@@ -93,6 +93,8 @@ function fullTables(): Record<string, Row[]> {
           numInfant: 0,
           apiReference: "HM-123",
           email: " guest@example.com ",
+          country2: "TW",
+          phone: "+81 90-1234-5678",
           infoItems: Array.from({ length: 50 }, (_, i) => ({ code: `X${i}`, text: "noise".repeat(20) })),
         },
       },
@@ -251,6 +253,9 @@ describe("대화 열기 — 결과는 바꾸기 전과 같다", () => {
     expect(thread).toMatchSnapshot();
     expect(thread?.messages.find((m) => m.id === uuid("d", 3))?.body).not.toContain("482193");
     expect(thread?.reservation).toMatchObject({ adults: 2, children: 1, totalGuests: 3, channelReference: "HM-123", guestEmail: "guest@example.com" });
+    // 나라는 slim 원본(country2)에서 판정되고, 전화번호는 화면으로 나가지 않는다.
+    expect(thread?.reservation?.guestCountry).toEqual({ code: "TW", source: "channel" });
+    expect(JSON.stringify(thread)).not.toContain("1234-5678");
     expect(thread?.messages.map((m) => m.authorName)).toEqual([null, "Kim", null, null, null, null]);
   });
 
@@ -315,7 +320,7 @@ describe("대화 열기 — 읽기 묶음", () => {
     expect(reservationReads).toHaveLength(1);
     const columns = reservationReads[0].columns ?? "";
     expect(columns).not.toMatch(/(^|,\s*)raw_payload(\s*,|$)/);
-    for (const key of ["numAdult", "numChild", "apiReference", "email", "guestEmail"]) expect(columns).toContain(`raw_payload->${key}`);
+    for (const key of ["numAdult", "numChild", "apiReference", "email", "guestEmail", "country2", "country", "phone", "mobile"]) expect(columns).toContain(`raw_payload->${key}`);
     expect(columns).not.toContain("infoItems");
   });
 

@@ -2119,6 +2119,30 @@ const FALLBACK_DICTIONARY = {
     },
   },
   /**
+   * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
+   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
+   */
+  worldClock: {
+    title: "World clock",
+    basis: "Differences from Tokyo",
+    chipLabel: "Tokyo · Seoul",
+    chipShort: "Tokyo",
+    chipAria: "World clock — Tokyo · Seoul {time}",
+    day: "Day",
+    night: "Night",
+    offsetHours: "{sign}{h}h",
+    offsetHoursMinutes: "{sign}{h}h {m}m",
+    offsetBase: "Base",
+    dayTomorrow: "Tomorrow",
+    dayYesterday: "Yesterday",
+    zones: { koreaJapan: "Korea · Japan", sydney: "Australia · Sydney", taipei: "Taipei · Singapore · HK", london: "UK · London", paris: "Europe · Paris · Berlin", newYork: "US East · New York", losAngeles: "US West · LA" },
+    cities: { sydney: "Sydney", newYork: "New York", losAngeles: "LA", toronto: "Toronto", vancouver: "Vancouver" },
+    localTime: "Local time",
+    cityBasis: "{city} time",
+    fromPhone: "Estimated from phone",
+    nightNotice: "It's night for the guest ({time}). You can still send — they may read it in the morning.",
+  },
+  /**
    * Beds24 크레딧 게이지(2026-11-18) — PC 상단 줄 · 요약 창 · 자동화 관제실 · 모바일. docs/product/36-automation-control.md
    * 클라이언트 컴포넌트에 통째로 넘긴다 — 함수 값을 두지 않는다(`{n}` 자리표시 + replace).
    */
@@ -12239,6 +12263,30 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       reviewsStaleLines: "마지막 수집 {time}|GitHub Actions → 「Beds24 external review sync」를 확인해 주세요.",
     },
   },
+  /**
+   * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
+   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
+   */
+  worldClock: {
+    title: "세계 시각",
+    basis: "도쿄와의 시차",
+    chipLabel: "도쿄 · 서울",
+    chipShort: "도쿄",
+    chipAria: "세계 시각 — 도쿄 · 서울 {time}",
+    day: "낮",
+    night: "밤",
+    offsetHours: "{sign}{h}시간",
+    offsetHoursMinutes: "{sign}{h}시간 {m}분",
+    offsetBase: "기준",
+    dayTomorrow: "내일",
+    dayYesterday: "어제",
+    zones: { koreaJapan: "한국 · 일본", sydney: "호주 · 시드니", taipei: "대만 · 싱가포르 · 홍콩", london: "영국 · 런던", paris: "유럽 · 파리 · 베를린", newYork: "미국 동부 · 뉴욕", losAngeles: "미국 서부 · LA" },
+    cities: { sydney: "시드니", newYork: "뉴욕", losAngeles: "LA", toronto: "토론토", vancouver: "밴쿠버" },
+    localTime: "현지 시각",
+    cityBasis: "{city} 기준",
+    fromPhone: "전화번호로 추정",
+    nightNotice: "손님 쪽은 지금 밤이에요({time}). 보내도 되지만 아침에 읽을 수 있어요.",
+  },
   beds24Credit: {
     name: "Beds24",
     paused: "Beds24 쉬는 중",
@@ -22178,6 +22226,30 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       reviewsStale: "外部レビュー収集が {days}日止まっています",
       reviewsStaleLines: "最終収集 {time}|GitHub Actions →「Beds24 external review sync」を確認してください。",
     },
+  },
+  /**
+   * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
+   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
+   */
+  worldClock: {
+    title: "世界時計",
+    basis: "東京との時差",
+    chipLabel: "東京 · ソウル",
+    chipShort: "東京",
+    chipAria: "世界時計 — 東京 · ソウル {time}",
+    day: "昼",
+    night: "夜",
+    offsetHours: "{sign}{h}時間",
+    offsetHoursMinutes: "{sign}{h}時間{m}分",
+    offsetBase: "基準",
+    dayTomorrow: "翌日",
+    dayYesterday: "前日",
+    zones: { koreaJapan: "韓国 · 日本", sydney: "オーストラリア · シドニー", taipei: "台湾 · シンガポール · 香港", london: "イギリス · ロンドン", paris: "ヨーロッパ · パリ · ベルリン", newYork: "アメリカ東部 · ニューヨーク", losAngeles: "アメリカ西部 · LA" },
+    cities: { sydney: "シドニー", newYork: "ニューヨーク", losAngeles: "LA", toronto: "トロント", vancouver: "バンクーバー" },
+    localTime: "現地時刻",
+    cityBasis: "{city}基準",
+    fromPhone: "電話番号から推定",
+    nightNotice: "現地では今、夜です（{time}）。送信はできますが、朝に読まれるかもしれません。",
   },
   beds24Credit: {
     name: "Beds24",

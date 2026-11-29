@@ -1,4 +1,4 @@
-import { resolveGuestCountry, type GuestCountrySource } from "@/lib/guest-country";
+import { resolveGuestCountry, type GuestCountry, type GuestCountrySource } from "@/lib/guest-country";
 
 /**
  * 판매 캘린더 — 예약 상세 패널이 보여줄 값. **순수하다**(DB·네트워크를 모른다).
@@ -124,16 +124,28 @@ function identifier(record: Record<string, unknown>, key: string): string | null
   return text(record, key);
 }
 
+/**
+ * 예약 원본(`raw_payload` 또는 같은 키의 작은 원본) → 손님 나라. 규칙은 `resolveGuestCountry` —
+ * `country2` 는 ISO 코드로 믿고, `country` 는 언어 코드로 본다. 예약 상세와 손님 메시지 대화 머리가 같이 쓴다.
+ */
+export function guestCountryOfPayload(payload: unknown): GuestCountry | null {
+  const raw = asRecord(payload);
+  return resolveGuestCountry({
+    isoCode: text(raw, "country2"),
+    languageOrCountry: text(raw, "country"),
+    phones: [text(raw, "phone"), text(raw, "mobile")],
+  });
+}
+
 export function buildOpsReservationDetail(row: ReservationDetailRow): OpsReservationDetail {
   const raw = asRecord(row.raw_payload);
 
   const mobile = text(raw, "mobile");
   const phone = text(raw, "phone");
-  const country = resolveGuestCountry({
-    channelCode: text(raw, "country2") ?? text(raw, "country"),
-    phones: [phone, mobile],
-  });
-  const countryText = country ? null : text(raw, "country");
+  const country = guestCountryOfPayload(raw);
+  // 두 글자는 언어 코드(`ZH` …)라 글자로 띄우면 나라처럼 보인다 — 나라명 같은 긴 글자만 그대로 둔다.
+  const rawCountry = text(raw, "country");
+  const countryText = country || (rawCountry && /^[A-Za-z]{2}$/.test(rawCountry)) ? null : rawCountry;
 
   const address = [text(raw, "address"), text(raw, "city"), text(raw, "state"), text(raw, "postcode")]
     .filter((part): part is string => !!part)

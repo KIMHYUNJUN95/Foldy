@@ -24,6 +24,7 @@ import { hasGuestContactDetails, type OpsReservationDetail } from "@/lib/ops-res
 import { formatPhoneDisplay } from "@/lib/phone-format";
 import { spwDate, type SpwCopy } from "@/components/admin/ops/ops-price-panel";
 import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building-names";
+import { GuestLocalTime, guestCountryOf, hasGuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { isPendingBarKind } from "@/components/admin/ops/ops-bar-kind";
 import { OpsReservationMessages, type ReservationMessagesCopy } from "@/components/admin/ops/ops-reservation-messages";
 import "./ops-calendar-panels-white.css";
@@ -60,6 +61,8 @@ import "./ops-calendar-panels-white.css";
  */
 
 export type ReservationCardCopy = ReservationEditCopy & ReservationMoveCopy & ReservationMessagesCopy & {
+  /** 손님 현지 시각 줄 — 페이지가 `dictionary.worldClock` 을 붙여 넘긴다. */
+  worldClock: WorldClockCopy;
   pendingInquiryNotice: string;
   pendingRequestNotice: string;
   statusInquiry: string;
@@ -510,6 +513,14 @@ export function OpsReservationPanel({
                       ) : (
                         detail.countryText
                       ),
+                    )}
+                    {/* 손님 현지 시각 — 한국 · 일본 · 모르는 나라는 줄째 없다. */}
+                    {row(
+                      "localTime",
+                      copy.worldClock.localTime,
+                      hasGuestLocalTime(guestCountryOf(detail)) ? (
+                        <GuestLocalTime copy={copy.worldClock} country={guestCountryOf(detail)} showSource={false} />
+                      ) : null,
                     )}
                     {row("lang", copy.rpLanguage, detail.language ? languageName(detail.language, localeTag) : null)}
                     {row("address", copy.rpAddress, detail.address, detail.address)}

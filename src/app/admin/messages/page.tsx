@@ -194,6 +194,7 @@ export default async function AdminMessagesPage({
           key={inboxListKey(status)}
           organizationId={organizationId}
           copy={copy}
+          clockCopy={dict.worldClock}
           shared={dict.admin.shared}
           locale={locale}
           data={data}

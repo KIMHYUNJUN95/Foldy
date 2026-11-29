@@ -11,6 +11,7 @@
  */
 
 import type { ResolvedDraft, ThreadLinkView } from "@/lib/guest-messages/task-link-model";
+import type { GuestCountry } from "@/lib/guest-country";
 import { computeWaiting } from "@/lib/guest-messages/waiting";
 import {
   OTA_SENDABLE_CHANNELS,
@@ -409,6 +410,8 @@ export type InboxReservationSummary = {
   channelReference: string | null;
   /** 직접 예약일 때만(답장 대신 이메일로 — 시안 States). */
   guestEmail: string | null;
+  /** 손님 나라(채널 값 → 전화번호 추정) — 대화 머리 「현지 시각」 줄. 전화번호 자체는 넘기지 않는다. */
+  guestCountry: GuestCountry | null;
 };
 
 export type InboxThread = {

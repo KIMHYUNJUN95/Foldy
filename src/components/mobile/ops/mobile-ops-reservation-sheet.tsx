@@ -45,6 +45,7 @@ import { haptic } from "@/lib/haptics";
 import { isPendingBarKind } from "@/components/admin/ops/ops-bar-kind";
 import { OpsReservationMessages } from "@/components/admin/ops/ops-reservation-messages";
 import { useBuildingName } from "@/components/shared/building-names";
+import { GuestLocalTime, guestCountryOf, hasGuestLocalTime } from "@/components/shared/guest-local-time";
 
 /**
  * 모바일 예약 시트 — 상세 · 수정 · 취소. Claude Design 시안 `5a 예약 상세 · 수기 예약 시트 v3`(5a~5d, 2026-10-02 사용자 확정).
@@ -426,6 +427,13 @@ export function MobileOpsReservationSheet({
                         {countryText}
                         {detail.countrySource === "phone" && <small> · {copy.rpCountryFromPhone}</small>}
                       </>
+                    ) : null,
+                  )}
+                  {row(
+                    "localTime",
+                    copy.worldClock.localTime,
+                    hasGuestLocalTime(guestCountryOf(detail)) ? (
+                      <GuestLocalTime copy={copy.worldClock} country={guestCountryOf(detail)} showSource={false} />
                     ) : null,
                   )}
                   {row("lang", copy.rpLanguage, languageText)}

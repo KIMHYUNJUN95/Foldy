@@ -37,6 +37,7 @@ import { buildingBaseFor, loadBuildingGuestInfo, loadBuildingGuestInfos, type Bu
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { getReservationGuests } from "@/lib/reservation-guests";
+import { guestCountryOfPayload } from "@/lib/ops-reservation-detail";
 import { GUEST_PAYLOAD_KEYS, slimPayloadOf, slimPayloadSelect } from "@/lib/reservation-payload-slim";
 import { signGuestMessageMedia } from "@/lib/guest-messages/media-copy-server";
 import { imageViewsFor, providerAttachmentCount } from "@/lib/guest-messages/message-media";
@@ -692,7 +693,18 @@ async function loadTranslations(
  * 대화 하나에 읽는 예약 원본 키 — 인원(`getReservationGuests`) · 채널 예약 번호 · 손님 이메일(아래 `readString`).
  * 원본을 통째로 받지 않고 JSON 경로로 이 키만 받는다(2026-11-19 성능). **읽는 키가 늘면 여기에도 넣는다** — 빠진 키는 조용히 「값 없음」.
  */
-const THREAD_PAYLOAD_KEYS: readonly string[] = [...GUEST_PAYLOAD_KEYS, "apiReference", "api_reference", "email", "guestEmail"];
+// 나라 · 전화는 손님 현지 시각(나라 추정)에만 쓰고 화면으로는 나라 코드만 나간다.
+const THREAD_PAYLOAD_KEYS: readonly string[] = [
+  ...GUEST_PAYLOAD_KEYS,
+  "apiReference",
+  "api_reference",
+  "email",
+  "guestEmail",
+  "country2",
+  "country",
+  "phone",
+  "mobile",
+];
 const THREAD_RESERVATION_SELECT = slimPayloadSelect(THREAD_PAYLOAD_KEYS);
 
 /** 발송 줄 — 최근 것부터 이만큼(보이는 메시지 수와 같다). 꽉 차면 화면이 쓰는 줄(열린 줄 · 보이는 메시지의 줄)을 더 읽는다. */
@@ -915,6 +927,7 @@ export async function loadInboxThread(
       channelReference: readString(payload, ["apiReference", "api_reference"]),
       // 손님 이메일은 답장할 길이 없을 때(직접 예약)만 보인다 — 개인정보를 필요한 자리에만.
       guestEmail: row.replyBlock === "direct_booking" ? readString(payload, ["email", "guestEmail"]) : null,
+      guestCountry: guestCountryOfPayload(payload),
     },
     sendEnabled: options.sendEnabled,
     autoRuns,

@@ -42,27 +42,54 @@ describe("countryFromPhone", () => {
 });
 
 describe("resolveGuestCountry", () => {
-  it("채널이 준 국가가 먼저다 — 번호는 추정일 뿐이다", () => {
-    expect(resolveGuestCountry({ channelCode: "ca", phones: ["14155552671"] })).toEqual({
-      code: "CA",
-      source: "channel",
-    });
+  const none = { isoCode: null, languageOrCountry: null };
+
+  it("country2(ISO)가 먼저다 — 번호는 추정일 뿐이다", () => {
+    expect(resolveGuestCountry({ ...none, isoCode: "ca", phones: ["14155552671"] })).toEqual({ code: "CA", source: "channel" });
+    // 언어 코드와 겹치는 값도 country2 에 있으면 실제 나라다(운영 실측).
+    expect(resolveGuestCountry({ ...none, isoCode: "AR", phones: ["+971501234567"] })).toEqual({ code: "AR", source: "channel" });
   });
 
-  it("채널 값이 없으면 번호로 채우고, 출처를 phone 으로 적는다", () => {
-    expect(resolveGuestCountry({ channelCode: "", phones: ["14155552671"] })).toEqual({
-      code: "US",
-      source: "phone",
-    });
+  it("country2 의 별칭 UK 는 GB", () => {
+    expect(resolveGuestCountry({ ...none, isoCode: "UK", phones: [] })).toEqual({ code: "GB", source: "channel" });
+  });
+
+  it("값이 없으면 번호로 채우고, 출처를 phone 으로 적는다", () => {
+    expect(resolveGuestCountry({ ...none, isoCode: "", phones: ["14155552671"] })).toEqual({ code: "US", source: "phone" });
   });
 
   it("처음으로 나라가 나오는 번호를 쓴다", () => {
-    expect(
-      resolveGuestCountry({ channelCode: null, phones: ["09012345678", "61412345678"] }),
-    ).toEqual({ code: "AU", source: "phone" });
+    expect(resolveGuestCountry({ ...none, phones: ["09012345678", "61412345678"] })).toEqual({ code: "AU", source: "phone" });
   });
 
   it("둘 다 없으면 모른다", () => {
-    expect(resolveGuestCountry({ channelCode: null, phones: [null, ""] })).toBeNull();
+    expect(resolveGuestCountry({ ...none, phones: [null, ""] })).toBeNull();
+  });
+
+  it("country 칸은 언어 코드 — 전화번호가 먼저다", () => {
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "AR", phones: ["971501234567"] })).toEqual({ code: "AE", source: "phone" });
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "ZH", phones: ["+886912345678"] })).toEqual({ code: "TW", source: "phone" });
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "PT", phones: ["+5511987654321"] })).toEqual({ code: "BR", source: "phone" });
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "ja", phones: ["14155552671"] })).toEqual({ code: "US", source: "phone" });
+  });
+
+  it("번호로 모르면 나라가 하나로 정해지는 언어만 나라로 읽는다", () => {
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "KO", phones: [] })).toEqual({ code: "KR", source: "channel" });
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "he", phones: ["09012345678"] })).toEqual({ code: "IL", source: "channel" });
+    for (const [lang, code] of [["JA", "JP"], ["VI", "VN"], ["DA", "DK"], ["CS", "CZ"], ["EL", "GR"]]) {
+      expect(resolveGuestCountry({ ...none, languageOrCountry: lang, phones: [] })?.code).toBe(code);
+    }
+  });
+
+  it("여러 나라에서 쓰는 언어 · 나라가 아닌 값은 모른다", () => {
+    // UK 는 이 칸에선 우크라이나어 — 영국이 아니다.
+    for (const value of ["UK", "SW", "ZH", "PT", "AR", "ES", "MO", "19", "XL", "EN"]) {
+      expect(resolveGuestCountry({ ...none, languageOrCountry: value, phones: [] })).toBeNull();
+    }
+  });
+
+  it("ISO 에 없는 country2 는 믿지 않고 번호로 넘어간다", () => {
+    expect(resolveGuestCountry({ ...none, isoCode: "XX", phones: ["61412345678"] })).toEqual({ code: "AU", source: "phone" });
+    expect(resolveGuestCountry({ ...none, isoCode: "EN", phones: [] })).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOpsReservationDetail,
+  guestCountryOfPayload,
   hasGuestContactDetails,
   type ReservationDetailRow,
 } from "@/lib/ops-reservation-detail";
@@ -107,6 +108,24 @@ describe("buildOpsReservationDetail", () => {
     expect(detail.countryText).toBe("Republic of Korea");
   });
 
+  it("country 칸의 언어 코드 — 번호가 먼저, 없으면 정해지는 언어만, 두 글자는 글자로 띄우지 않는다", () => {
+    expect(buildOpsReservationDetail(row({ country: "KO", phone: "", mobile: "" })).countryCode).toBe("KR");
+    const zh = buildOpsReservationDetail(row({ country: "ZH", phone: "886912345678" }));
+    expect(zh.countryCode).toBe("TW");
+    expect(zh.countrySource).toBe("phone");
+    const unknown = buildOpsReservationDetail(row({ country: "SW", phone: "", mobile: "" }));
+    expect(unknown.countryCode).toBeNull();
+    expect(unknown.countryText).toBeNull();
+  });
+
+  it("country2 의 UK 는 영국(GB), country 칸의 UK 는 우크라이나어라 나라 모름", () => {
+    const iso = buildOpsReservationDetail(row({ country2: "UK", phone: "", mobile: "" }));
+    expect(iso.countryCode).toBe("GB");
+    const lang = buildOpsReservationDetail(row({ country: "UK", phone: "", mobile: "" }));
+    expect(lang.countryCode).toBeNull();
+    expect(lang.countryText).toBeNull();
+  });
+
   it("주소는 채워진 조각만 이어 붙인다", () => {
     const detail = buildOpsReservationDetail(
       row({ address: "1-2-3 Shinjuku", city: "Tokyo", postcode: "", state: "" }),
@@ -154,5 +173,20 @@ describe("hasGuestContactDetails", () => {
     expect(hasGuestContactDetails(buildOpsReservationDetail(row({ email: "a@example.com" })))).toBe(true);
     expect(hasGuestContactDetails(buildOpsReservationDetail(row({ phone: "+81-90-0000-0000" })))).toBe(true);
     expect(hasGuestContactDetails(buildOpsReservationDetail(row({ city: "Tokyo" })))).toBe(true);
+  });
+});
+
+describe("guestCountryOfPayload — 손님 메시지 대화 머리도 같은 판정", () => {
+  it("country2 는 믿고, country 는 언어 코드로 본다", () => {
+    expect(guestCountryOfPayload({ country2: "AR", phone: "+971501234567" })).toEqual({ code: "AR", source: "channel" });
+    expect(guestCountryOfPayload({ country: "AR", phone: "971501234567" })).toEqual({ code: "AE", source: "phone" });
+    expect(guestCountryOfPayload({ country: "KO" })).toEqual({ code: "KR", source: "channel" });
+    expect(guestCountryOfPayload({ country: "ZH", phone: "+886912345678" })).toEqual({ code: "TW", source: "phone" });
+    expect(guestCountryOfPayload({ country: "PT", phone: "+5511987654321" })).toEqual({ code: "BR", source: "phone" });
+    expect(guestCountryOfPayload({ country2: "UK" })).toEqual({ code: "GB", source: "channel" });
+    expect(guestCountryOfPayload({ country: "UK" })).toBeNull();
+    expect(guestCountryOfPayload({ country: "SW" })).toBeNull();
+    expect(guestCountryOfPayload({ country: "ZH", mobile: "+44 7400 123456" })).toEqual({ code: "GB", source: "phone" });
+    expect(guestCountryOfPayload(null)).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import "@/components/admin/shared/adm-dropdown.css";
 import { useAdminNavBadges } from "@/components/admin/admin-nav-badges";
 import { Beds24CreditGauge } from "@/components/admin/beds24-credit-gauge";
 import { NotificationBell } from "@/components/admin/notification-bell";
+import { WorldClockChip } from "@/components/admin/world-clock-chip";
 import { useSession } from "@/components/providers/session-provider";
 import {
   adminNavigation,
@@ -131,6 +132,8 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
               <div className="top__crumb">{orgName} · {c.crumbOps}</div>
               <div className="top__h">{title}</div>
             </div>
+            {/* 세계 시각 — 도쿄(= 서울) 칩, 누르면 손님이 많은 7곳. 검색칸 왼쪽에 서서 오른쪽 묶음을 민다(world-clock.css). */}
+            <WorldClockChip copy={dictionary.worldClock} />
             {/* 판매 캘린더 권한이 있으면 예약 검색(고객명 · 예약번호 · 전화번호 → 예약 상세 패널).
                 없으면 예전 자리 표시 입력 그대로 — 그 사람에게 열어 줄 패널이 없다. */}
             {canAccessOpsAdmin(session) ? (

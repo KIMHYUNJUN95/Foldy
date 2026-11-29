@@ -1,0 +1,14 @@
+/* 손님 현지 시각 — 예약 상세 · 손님 메시지(2026-11-29). 글자 색은 놓인 자리를 따르고, 덧붙인 설명만 옅게(대비 4.5:1 이상). */
+.glt { font-variant-numeric: tabular-nums; }
+/* 단어 중간(「전화 / 번호로」)에서 끊기지 않게 — 한국어는 어절 단위, 일본어는 구 단위로만 줄을 바꾼다. */
+.glt:lang(ko) { word-break: keep-all; }
+.glt:lang(ja) { word-break: auto-phrase; }
+/* 「도시 시각 낮/밤」 한 묶음은 붙여 둔다 — 줄바꿈은 「 · 」 사이에서만. */
+.glt__seg { white-space: nowrap; }
+.glt__label { color: var(--muted-foreground); }
+.glt__time--hold { visibility: hidden; }
+.glt__muted { color: var(--muted-foreground); font-size: 0.92em; }
+/* 답장 칸 위 밤 안내 — 막지 않는 조용한 한 줄(상자 · 테두리 없음). */
+.glt-night { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); text-wrap: pretty; }
+.glt-night:lang(ko) { word-break: keep-all; }
+.glt-night:lang(ja) { word-break: auto-phrase; }

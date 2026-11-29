@@ -100,6 +100,7 @@ function thread(messages: InboxMessage[], patch: Partial<InboxThread> = {}): Inb
       bookingNumber: "70001",
       channelReference: null,
       guestEmail: null,
+      guestCountry: null,
     },
     sendEnabled: false,
     autoRuns: [],

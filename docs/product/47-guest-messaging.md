@@ -599,6 +599,19 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 - **실시간(§5-9)과 함께**: 화면이 지금 받은 처리 끝 범위(`doneCursor` · `doneHasMore`)를 줄 다시 읽기에 보내 서버가 그 범위로 창 판정 — 더 불러온 줄도 실시간으로 바뀌고, 범위 밖 줄은 끼어들지 않는다. 따라잡기(목록 다시 읽기)는 펼친 범위까지(`doneUntil`, 최대 1000개 — 넘으면 거기서 자르고 더 불러오기로 잇는다). 붙이기는 리듀서 `appendDone`: 이미 있는 id 는 지금 값을 두고, 보낸 뒤 통째 읽기가 있었거나 커서가 달라졌으면 버리고, 그 뒤에 보낸 줄 읽기가 가진 id 는 붙이지 않는다. 필터가 바뀌면(서버가 새 목록) 펼친 범위는 첫 묶음으로.
 - 시험: `guest-messages-inbox-paging.test.ts`(정렬 · 커서 · SQL 식 · 끝까지 넘기기 · 필터 · 조직 · 따라잡기 · 실시간 창 · 리듀서).
 
+### 5-17. 손님 현지 시각 (2026-11-29, 커밋 전)
+
+- **대화 머리**(PC `.gm-thead` 이름 아래 · 모바일 대화 머리 둘째 줄): 「현지 시각 03:12 · 밤」. 나라는 연결된 예약 원본의 `country2` · `country` · `phone` · `mobile` 만 읽어
+  서버가 정하고(`guestCountryOfPayload`, 예약 상세와 같은 판정 — `country2` = ISO 로 믿음, `country` = 언어 코드로 보고 전화번호 먼저, 번호로 모를 때만 KO · JA · HE · VI · DA · CS · EL 을 나라로(`country` 의 UK 는 우크라이나어라 제외).
+  자세한 규칙 33 「예약 상세」 · 나라 판정 규칙) 화면으로는 **나라 코드 · 출처만** 나간다(`InboxReservationSummary.guestCountry` — 전화번호는 안 나감).
+  출처가 전화번호면 「· 전화번호로 추정」 작은 글자. DB · 마이그레이션 없음.
+- **답장 칸 위 밤 안내**: 손님 쪽이 밤(현지 21:00~08:00)이면 답장 칸 위에 조용한 한 줄 「손님 쪽은 지금 밤이에요(03:12). 보내도 되지만 아침에 읽을 수 있어요.」 —
+  막지 않는다. 내부 메모 쓰기 · 답장 막힘(직접 예약 등)일 때는 안 보인다. 미국 · 캐나다(두 시각)는 둘 다 밤일 때만.
+- **숨김**: 한국 · 일본(KR · JP, 시차 없음) · 나라 모름 · 표에 없는 나라(`src/lib/world-clock.ts` `guestClockPlan` — 주요 나라 40곳, 틀린 시각보다 안 보이는 편).
+  호주 = 시드니 기준(「시드니 기준」 표기), 미국 = 뉴욕 · LA, 캐나다 = 토론토 · 밴쿠버.
+- 미국 · 캐나다처럼 두 도시가 나오는 줄은 두 줄까지 접혀 보이고(폰 대화 머리 포함), 넘치면 말줄임 + `title` 에 전체. 모바일 대화 머리 단추의 접근 가능한 이름은 손님 이름만(`aria-labelledby`) — 1분마다 바뀌는 시각은 이름에 섞지 않는다.
+- 시각은 분 단위 · 분 경계에 맞춰 갱신(`useMinuteNow`), 서머타임은 `Intl.DateTimeFormat timeZone` 으로만. 문구 `dictionary.worldClock` — 페이지가 `clockCopy` 로 넘긴다(클라이언트에서 사전 전체를 부르지 않음). 시험: `world-clock.test.ts` · `use-minute-now.test.ts` · `guest-country.test.ts` · `ops-reservation-detail.test.ts` · `guest-messages-thread-perf.test.ts`(country2 → guestCountry 연결).
+
 ## 6. 추가 기능 (D5)
 
 ### 6-1. 기다린 시간 표시

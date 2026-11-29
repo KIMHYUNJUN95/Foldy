@@ -1,0 +1,63 @@
+/* 세계 시각 — 관리자 상단 줄 칩 + 팝오버(2026-11-29). docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」.
+   칩은 검색칸과 같은 높이 · 바탕(36px · #f4f4f7 · 9px). 상자 테두리 · 세로 구분선 · 왼쪽 막대 없음, 줄 구분은 공용 0.5px var(--separator).
+   낮 · 밤은 아이콘 색 + 글자(「낮」「밤」) 같이 — 색만으로 가르지 않는다. 움직임은 transform / opacity, 동작 줄이기면 끈다. */
+
+.adm .wclk { position: relative; flex: none; margin-left: auto; }
+/* 칩이 검색칸 왼쪽에 서므로 오른쪽으로 미는 일은 칩이 맡는다. */
+.adm .wclk + .search { margin-left: 0; }
+
+.adm .wclk__chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 36px; padding: 0 12px; box-sizing: border-box;
+  border: 0; border-radius: 9px; background: #f4f4f7; color: var(--adm-muted);
+  font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;
+  transition: background-color 140ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.adm .wclk__chip:hover, .adm .wclk__chip[aria-expanded="true"] { background: #ececf1; }
+.adm .wclk__chip:active { transform: scale(0.97); }
+.adm .wclk__chip:focus-visible { outline: 2px solid var(--adm-primary); outline-offset: 2px; }
+.adm .wclk__ic { display: inline-flex; width: 15px; height: 15px; flex: none; color: var(--adm-muted); }
+.adm .wclk__ic svg { width: 15px; height: 15px; }
+.adm .wclk__t { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.adm .wclk__t.is-hold { visibility: hidden; }
+/* 1360px 아래(1280 en · ja)에서는 짧은 이름 — 상단 줄이 줄바꿈되지 않게. */
+.adm .wclk__lb--short { display: none; }
+@media (max-width: 1359px) {
+  .adm .wclk__lb--full { display: none; }
+  .adm .wclk__lb--short { display: inline; }
+}
+
+/* ── 팝오버 — 칩 오른쪽 위 기준으로 커짐(.96 → 1, 160ms). 크레딧 · 알림 팝오버와 같은 움직임. ── */
+.adm .wclk__pop {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 50;
+  width: 340px; max-width: calc(100vw - 32px); box-sizing: border-box;
+  padding: 16px 18px 6px; border-radius: 16px; background: #fff;
+  box-shadow: 0 1px 2px rgba(22, 20, 31, 0.06), 0 12px 32px -6px rgba(22, 20, 31, 0.18);
+  transform-origin: top right; animation: wclk-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  color: var(--ink); text-align: left; outline: none;
+}
+@keyframes wclk-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+.adm .wclk__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 0.5px solid var(--separator); }
+.adm .wclk__head b { font-size: 15px; font-weight: 600; }
+.adm .wclk__head span { font-size: 12px; color: var(--adm-muted); }
+.adm .wclk__list { list-style: none; margin: 0; padding: 0; }
+.adm .wclk__row {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  min-height: 48px; padding: 6px 0; box-sizing: border-box; border-bottom: 0.5px solid var(--separator);
+}
+.adm .wclk__row:last-child { border-bottom: 0; }
+.adm .wclk__dn { display: inline-flex; color: #b06d12; }
+.adm .wclk__dn.is-night { color: #5a30cf; }
+.adm .wclk__dn svg { width: 16px; height: 16px; }
+.adm .wclk__nm { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.adm .wclk__nm small { display: block; margin-top: 1px; font-size: 12px; color: var(--adm-muted); font-variant-numeric: tabular-nums; }
+.adm .wclk__row.is-base .wclk__nm small { color: var(--primary-ink); }
+.adm .wclk__tm { display: flex; align-items: baseline; gap: 6px; }
+.adm .wclk__tm b { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.adm .wclk__tm small { min-width: 2em; font-size: 12px; color: var(--adm-muted); text-align: right; }
+
+@media (prefers-reduced-motion: reduce) {
+  .adm .wclk__pop { animation: none; }
+  .adm .wclk__chip { transition: background-color 140ms ease; }
+  .adm .wclk__chip:active { transform: none; }
+}

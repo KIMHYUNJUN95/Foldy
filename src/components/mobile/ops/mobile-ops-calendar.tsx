@@ -114,7 +114,7 @@ import "./mobile-ops-calendar-white.css";
  * 오른쪽 고정 패널 · X 버튼)은 `.mops-panel` 아래에서 걷는다 — 시트 계약(X 없음, 끌기 · 스크림 · Esc)을 따른다.
  */
 
-type Copy = Dictionary["opsAdmin"]["calendar"];
+type Copy = Dictionary["opsAdmin"]["calendar"] & { worldClock: Dictionary["worldClock"] };
 
 type PropertyPill = { name: string; href: string; selected: boolean };
 

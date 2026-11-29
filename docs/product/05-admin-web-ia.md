@@ -1540,6 +1540,18 @@ Management Console" → Current Implementation Note.
 다른 콘솔 로더들은 내부에서 `loadError` 플래그로 접어 화면을 유지한다. 위 셋도 같은 방식으로
 바꾸는 것이 낫지만, 우선 **떨어질 곳을 제대로 만들어 두는 것**을 먼저 했다.
 
+## 상단 줄 — 세계 시각 (2026-11-29)
+
+상단 줄 **검색칸 왼쪽**에 칩 하나 「도쿄 · 서울 23:01」 + 해/달 아이콘(`src/components/admin/world-clock-chip.tsx`, 스타일 `world-clock.css`).
+모든 관리자에게 보인다(권한 없음 — 시계일 뿐). 칩은 검색칸과 같은 36px · `#f4f4f7` 바탕 · 9px 모서리, 진짜 `<button>`(`aria-expanded` · `aria-haspopup="dialog"`).
+1360px 아래(1280 en · ja)에서는 짧은 이름(「도쿄」 · 「東京」 · 「Tokyo」)만 — 상단 줄이 줄바꿈되지 않게.
+
+- 누르면 340px 팝오버(크레딧 · 알림 창과 같은 움직임 — 오른쪽 위에서 .96 → 1, 160ms · 동작 줄이기면 바로). 바깥 누르기 · Esc(포커스는 칩으로) · Tab 으로 벗어나면 닫힌다. 열리면 포커스가 창으로 간다.
+- 7줄(동쪽 → 서쪽): 한국 · 일본(기준, `Asia/Tokyo`) · 호주 · 시드니 · 대만 · 싱가포르 · 홍콩(`Asia/Taipei`) · 영국 · 런던 · 유럽 · 파리 · 베를린(`Europe/Paris`) · 미국 동부 · 뉴욕 · 미국 서부 · LA.
+  줄마다 현지 시각 · 도쿄 대비 시차 글자(「+2시간」 「−14시간」 「+1시간 30분」, 날짜가 다르면 「· 내일/어제」) · 낮/밤 글자 + 해/달 아이콘(색만으로 가르지 않는다). 밤 = 현지 21:00~08:00.
+- **분 단위만**(초 없음) · `tabular-nums` · 분이 바뀌는 순간에 다시 그린다(`useMinuteNow` — 다음 분 경계까지 `setTimeout` 하나를 화면 전체가 나눠 씀, 탭이 다시 보이면 바로 맞춤). 시계 글자는 `aria-live` 없음. 서버 그림 · 붙기 전엔 같은 폭의 빈 자리(hydration 어긋남 없음).
+- 시차 · 서머타임은 `Intl.DateTimeFormat` 의 `timeZone` 으로만 계산한다(`src/lib/world-clock.ts`, 고정 오프셋 없음). 문구 `dictionary.worldClock`(ko · ja · en).
+
 ## 상단 줄 — Beds24 크레딧 게이지 (2026-11-18)
 
 상단 줄 검색 오른쪽 · 알림 종 왼쪽에 **Beds24 크레딧 게이지**(`src/components/admin/beds24-credit-gauge.tsx`)가 있다.

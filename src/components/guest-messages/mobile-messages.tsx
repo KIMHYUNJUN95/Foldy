@@ -8,6 +8,7 @@
  * 태블릿 칸은 다른 문서(iframe)라 목록과 대화가 따로 구독한다.
  */
 
+import { GuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { haptic } from "@/lib/haptics";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -313,6 +314,7 @@ export function MobileThreadScreen({
   conversationId,
   initial,
   copy,
+  clockCopy,
   locale,
   canReply,
   canManage = false,
@@ -325,6 +327,8 @@ export function MobileThreadScreen({
   conversationId: string;
   initial: InboxThread | null;
   copy: GmCopy;
+  /** 손님 현지 시각 · 밤 안내 문구(`dictionary.worldClock`). */
+  clockCopy: WorldClockCopy;
   locale: string;
   canReply: boolean;
   canManage?: boolean;
@@ -360,6 +364,7 @@ export function MobileThreadScreen({
   // 만들기 칸에 쓰던 값 — 「손님 말 고르기」로 시트가 닫혔다 다시 열려도 잇는다(만들거나 시트를 닫으면 비운다).
   const taskDraftRef = useRef<TaskFormDraft | null>(null);
   const subId = useId();
+  const nameId = useId();
 
   const afterChange = () => {
     controller.refresh();
@@ -458,10 +463,11 @@ export function MobileThreadScreen({
   return (
     <div className="gm-root gm-mthread">
       <div className="gm-mthread__head">
-        {/* 이름이 버튼의 이름이 된다 — 「예약 정보 보기」는 덧붙인 설명(aria-describedby)으로 읽는다. */}
-        <button type="button" className="gm-mthread__who" onClick={() => setSheet("info")} aria-describedby={subId}>
-          <h1>{row.guestName || copy.guestUnknown}</h1>
+        {/* 버튼 이름은 손님 이름만(1분마다 바뀌는 시각이 이름에 섞이지 않게) — 「예약 정보 보기」는 덧붙인 설명으로 읽는다. */}
+        <button type="button" className="gm-mthread__who" onClick={() => setSheet("info")} aria-labelledby={nameId} aria-describedby={subId}>
+          <h1 id={nameId}>{row.guestName || copy.guestUnknown}</h1>
           <span className="gm-mthread__sub">{sub}</span>
+          <GuestLocalTime className="gm-mthread__local" copy={clockCopy} country={thread.reservation.guestCountry} withLabel />
           <span id={subId} className="gm-sr-only">
             {copy.bookingInfo}
           </span>
@@ -537,6 +543,7 @@ export function MobileThreadScreen({
             organizationId={organizationId}
             thread={thread}
             copy={copy}
+            clockCopy={clockCopy}
             locale={locale}
             canReply={canReply}
             canManageReplies={canManage}

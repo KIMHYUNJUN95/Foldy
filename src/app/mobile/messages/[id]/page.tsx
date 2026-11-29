@@ -35,6 +35,7 @@ export default async function MobileMessageThreadPage({ params }: { params: Prom
           conversationId={id}
           initial={result.thread}
           copy={dict.guestMessages}
+          clockCopy={dict.worldClock}
           locale={locale}
           canReply={session.capabilities.includes("guest_messages.reply")}
           canManage={session.capabilities.includes("guest_messages.manage")}

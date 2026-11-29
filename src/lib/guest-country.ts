@@ -75,21 +75,69 @@ export function countryFromPhone(raw: string | null | undefined): string | null 
 }
 
 /**
- * 손님 국가를 정한다 — **채널 값 우선, 없으면 전화번호.**
+ * 채널이 쓰는 별칭 — ISO 에는 `GB` 지만 `UK` 로 오는 예약이 있다.
+ */
+const COUNTRY_ALIASES: Record<string, string> = { UK: "GB" };
+
+/**
+ * `country` 칸(= `country2` 가 빈 예약)은 거의 다 **언어 코드**다(2026-11-29 운영 실측: KO 1487 · JA 666 ·
+ * ZH 296 · HE · SW · DA · VI …). 그래서 전화번호를 먼저 보고, 번호로도 모를 때만 **나라가 하나로 정해지는
+ * 언어**를 나라로 읽는다. `ZH` · `PT` · `ES` · `AR` 처럼 여러 나라에서 쓰는 언어는 버린다. 이 칸의 `UK` 는
+ * 우크라이나어라 영국으로 읽지 않는다(`UK`→GB 는 `country2` 별칭만).
+ */
+const LANGUAGE_AS_COUNTRY: Record<string, string> = {
+  CS: "CZ",
+  DA: "DK",
+  EL: "GR",
+  HE: "IL",
+  JA: "JP",
+  KO: "KR",
+  VI: "VN",
+};
+
+function twoLetters(raw: string | null | undefined): string | null {
+  const value = (raw ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(value) ? value : null;
+}
+
+/**
+ * `country2` → ISO 코드. 채워져 있으면 진짜 나라 코드다(운영에서 `AR` · `SV` · `MS` 도 실제 나라였다).
+ * libphonenumber 메타데이터의 나라 목록에 있는 값만 믿는다 — `XX` 같은 값은 `null`.
+ */
+export function isoCountry(raw: string | null | undefined): string | null {
+  const value = twoLetters(raw);
+  if (!value) return null;
+  const code = COUNTRY_ALIASES[value] ?? value;
+  return Object.hasOwn(METADATA.countries, code) ? code : null;
+}
+
+/** `country` 칸의 언어 코드 → 나라. 나라가 하나로 정해지는 언어만, 나머지는 `null`. */
+export function countryFromLanguage(raw: string | null | undefined): string | null {
+  const value = twoLetters(raw);
+  return value ? (LANGUAGE_AS_COUNTRY[value] ?? null) : null;
+}
+
+/**
+ * 손님 국가를 정한다.
  *
- * `channelCode` 는 채널이 준 ISO 코드(대소문자 무관). 전화번호는 여러 개를 받아 **처음으로
- * 나라가 나오는 것**을 쓴다(전화 → 휴대폰 순).
+ * 1. `isoCode`(Beds24 `country2`)가 나라 코드면 그대로 — `channel`.
+ * 2. 아니면 전화번호(전화 → 휴대폰 순, 처음으로 나라가 나오는 것) — `phone`.
+ * 3. 번호로도 모르면 `languageOrCountry`(Beds24 `country`, 대개 언어 코드)를 위 표로 — `channel`.
+ * 4. 그 밖에는 모른다.
  */
 export function resolveGuestCountry(args: {
-  channelCode: string | null | undefined;
+  isoCode: string | null | undefined;
+  languageOrCountry: string | null | undefined;
   phones: Array<string | null | undefined>;
 }): GuestCountry | null {
-  const channel = (args.channelCode ?? "").trim().toUpperCase();
-  if (/^[A-Z]{2}$/.test(channel)) return { code: channel, source: "channel" };
+  const iso = isoCountry(args.isoCode);
+  if (iso) return { code: iso, source: "channel" };
 
   for (const phone of args.phones) {
     const code = countryFromPhone(phone);
     if (code) return { code, source: "phone" };
   }
-  return null;
+
+  const fromLanguage = countryFromLanguage(args.languageOrCountry);
+  return fromLanguage ? { code: fromLanguage, source: "channel" } : null;
 }

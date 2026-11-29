@@ -7,6 +7,7 @@
  * 2단계 범위: 대화 탭만(자동 안내 · 정해 둔 문구 · 설정 탭은 그 단계에서 — 빈 탭을 그리지 않는다).
  */
 
+import { GuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { haptic } from "@/lib/haptics";
 import { setAutoRunPausedAction } from "@/app/admin/messages/auto-actions";
 import { AccessCodesSection } from "@/components/guest-messages/access-codes";
@@ -79,6 +80,7 @@ type Shared = Dictionary["admin"]["shared"];
 export function MessagesConsole({
   organizationId,
   copy,
+  clockCopy,
   shared,
   locale,
   data,
@@ -97,6 +99,8 @@ export function MessagesConsole({
   /** 실시간 구독 필터(조직) — 권한 · 조직 판정은 서버 액션이 다시 한다. */
   organizationId: string;
   copy: GmCopy;
+  /** 손님 현지 시각 · 밤 안내 문구(`dictionary.worldClock`). */
+  clockCopy: WorldClockCopy;
   shared: Shared;
   locale: string;
   data: InboxListData | null;
@@ -431,6 +435,7 @@ export function MessagesConsole({
               <div className="gm-thead__who">
                 <b className="gm-thead__name">{thread.conversation.guestName || copy.guestUnknown}</b>
                 <ThreadMetaLine row={thread.conversation} copy={copy} locale={locale} now={now} />
+                <GuestLocalTime className="gm-thead__local" copy={clockCopy} country={thread.reservation.guestCountry} withLabel />
               </div>
               <div className="gm-thead__actions">
                 <AdmDropdown
@@ -512,6 +517,7 @@ export function MessagesConsole({
                 organizationId={organizationId}
                 thread={thread}
                 copy={copy}
+                clockCopy={clockCopy}
                 locale={locale}
                 canReply={canReply}
                 variant="pc"

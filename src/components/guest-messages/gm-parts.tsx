@@ -79,6 +79,7 @@ import { messagePlainText, messageTextForTranslation } from "@/lib/guest-message
 import { TaskLinkLine } from "@/components/guest-messages/task-create";
 import { insertLanguageFor } from "@/lib/guest-messages/guest-info-model";
 import type { LinkSurface, ThreadLinkView } from "@/lib/guest-messages/task-link-model";
+import { GuestNightNotice, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import "@/components/guest-messages/guest-messages.css";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/components/shell/use-body-scroll-lock";
@@ -855,6 +856,7 @@ export function Composer({
   organizationId,
   thread,
   copy,
+  clockCopy,
   locale,
   canReply,
   variant,
@@ -869,6 +871,8 @@ export function Composer({
   organizationId: string;
   thread: InboxThread;
   copy: GmCopy;
+  /** 답장 칸 위 밤 안내 문구(`dictionary.worldClock`). */
+  clockCopy: WorldClockCopy;
   locale: string;
   canReply: boolean;
   variant: "pc" | "phone";
@@ -1266,6 +1270,10 @@ export function Composer({
           notify={notify}
           onWriteNote={() => setMode("note")}
         />
+      ) : null}
+      {/* 손님 쪽이 밤이면 조용한 안내 한 줄 — 보내기는 그대로(내부 메모 쓸 때는 안 보인다). */}
+      {!blocked && mode === "reply" ? (
+        <GuestNightNotice className="gm-composer__night" copy={clockCopy} country={thread.reservation.guestCountry} />
       ) : null}
 
       {preview.kind === "ready" || preview.kind === "failed" ? (

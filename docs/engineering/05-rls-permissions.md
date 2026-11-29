@@ -2231,7 +2231,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   (예: 도메인 이전 때) `clientIpFromHeaders`(`src/lib/auth-attempt-limit.ts`)를 다시 볼 것.
 - 테스트: `src/lib/__tests__/auth-attempt-limit.test.ts` · `auth-actions-attempt-limit.test.ts`.
 
-## 2026-11-27 request-images 비공개 버킷 (`202611270001_request_images_private.sql` · `202611270002_request_image_owners.sql`, **운영 적용 전 — 0002 → 앱 코드 → 0001 순서**)
+## 2026-11-27 request-images 비공개 버킷 (`202611270001_request_images_private.sql` · `202611270002_request_image_owners.sql`, **운영 적용 완료 2026-11-29 — 0002 → 앱 코드 → 0001 순서대로**)
 
 - 버킷 `request-images` 를 `public = false` 로. 예전엔 공개 주소만 알면 로그인 없이 누구나 사진을 열었다(분실물 · 수리 · 근태 정정 · 게스트 피드백 등).
   올리기 · 지우기 · 읽기(1시간 안 내 업로드) 정책은 그대로 — 바꾸는 것은 `buckets.public` 하나. `202605210008` 의 upsert(`public = excluded.public`)는 다시 돌리지 않는다(되돌아가 공개가 됨).

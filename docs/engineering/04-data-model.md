@@ -934,7 +934,7 @@ request-images   -- shared image bucket; path: {org_id}/{request_type}/{request_
                  -- server (service role) only, not in the list: bug-reports, complaint-images,
                  --   complaint-comment-images. 5-part paths (transport, annual leave) have own policies.
                  -- details: docs/engineering/05-rls-permissions.md 「2026-11-20 request-images 폴더 되살리기」
-                 -- PRIVATE from 2026-11-27 (202611270001, not yet applied — app code first). Stored values stay
+                 -- PRIVATE from 2026-11-27 (202611270001, applied to production 2026-11-29). Stored values stay
                  --   public-URL-shaped; screens draw requestImageSrc() → /api/request-images/{path}, which checks
                  --   org membership (+ uploader = storage.objects.owner_id via service-role-only
                  --   public.request_image_owners(text[]) (202611270002) / attendance.manage / leave.approve for

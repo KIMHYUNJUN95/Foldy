@@ -34,6 +34,7 @@ import { AdminUndoToast } from "../shared/admin-undo-toast";
 import { ImageLightbox } from "@/components/shell/image-lightbox";
 import { receiptEvidenceState } from "@/lib/transport-receipt-ui";
 import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
+import { useTransportDetail } from "./use-transport-detail";
 import {
   adminTransportStatusPill,
   formatAdminYen,
@@ -194,7 +195,7 @@ export function AttendanceTransportClient({
   void liveKpi;
 
   return (
-    <div style={{ position: "relative" }}>
+    <div className="att-rest" style={{ position: "relative" }}>
       <div className="toolbar" style={{ marginTop: 4 }}>
         <div className="lviews" role="tablist" style={{ margin: 0 }}>
           {TABS.map((t) => {
@@ -215,13 +216,15 @@ export function AttendanceTransportClient({
           })}
         </div>
         <span className="toolbar__spacer" />
-        <AdminExportButtons
-          onExportXls={() => exportMonthlyTransportWorkbook(ym)}
-          onExportPdf={() => exportMonthlyTransportReport(ym)}
-          disabled={rows.length === 0}
-          onToast={showToast}
-          labels={shared}
-        />
+        {/* 이달 제출 전체가 0건일 때만 한 쌍을 그리지 않는다 — 탭 0건으로는 숨기지 않음(2026-11-29) */}
+        {rows.length > 0 ? (
+          <AdminExportButtons
+            onExportXls={() => exportMonthlyTransportWorkbook(ym)}
+            onExportPdf={() => exportMonthlyTransportReport(ym)}
+            onToast={showToast}
+            labels={shared}
+          />
+        ) : null}
       </div>
 
       {rows.length === 0 || visible.length === 0 ? (
@@ -356,8 +359,18 @@ function TransportPanel({
   onStatusChange: (userId: string, status: TransportReportStatus, toast: string) => void;
   onToast: (msg: string) => void;
 }) {
-  const [detail, setDetail] = useState<AdminTransportDetailResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const { detail, setDetail } = useTransportDetail<AdminTransportDetailResult>(
+    row.userId,
+    ym,
+    row.status,
+    loadAdminTransportDetail,
+    (res) => {
+      // 월 값이 잘못된 것(invalid_month)과 그 밖의 읽기 실패(forbidden · error)는 문구를 나눈다. not_found 는 문구 없음.
+      if (res && !res.ok && res.reason === "not_found") return;
+      setErr(res && !res.ok && res.reason === "invalid_month" ? c.trDetailInvalidMonth : c.trActionLoadFailed);
+    },
+  );
   const [pending, startTransition] = useTransition();
   const [modal, setModal] = useState<"reject" | "requestFix" | "reopen" | null>(null);
   // 승인 직후 0.65초 — 버튼이 초록 「승인됨」 + 체크를 보여 준 뒤 다음 직원으로.
@@ -369,25 +382,6 @@ function TransportPanel({
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose, {
     disabled: modal !== null || lightboxIndex !== null,
   });
-
-  useEffect(() => {
-    let cancelled = false;
-    loadAdminTransportDetail(row.userId, ym)
-      .then((res) => {
-        if (cancelled) return;
-        setDetail(res);
-        if (!res.ok && res.reason !== "not_found") {
-          // 월 값이 잘못된 것(invalid_month)과 그 밖의 읽기 실패(forbidden · error)는 문구를 나눈다.
-          setErr(res.reason === "invalid_month" ? c.trDetailInvalidMonth : c.trActionLoadFailed);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setErr(c.trActionLoadFailed);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [row.userId, ym, c.trActionLoadFailed, c.trDetailInvalidMonth]);
 
   const pill = adminTransportStatusPill(row.status, c);
   const detailOk = detail && detail.ok ? detail : null;
@@ -686,7 +680,7 @@ function TransportPanel({
                     </Ic>
                     {c.trPanelResolvedNote(
                       pill.label,
-                      report ? c.panelPermRole : c.panelPermRole,
+                      detailOk?.reviewerName || c.panelPermRole,
                       fmtSubmitted(report?.reviewedAt ?? null, localeTag) ?? "—",
                     )}
                   </div>

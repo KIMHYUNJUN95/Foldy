@@ -573,3 +573,18 @@ export function filterLeaveLedger<T extends LeaveLedgerFilterable>(entries: read
     return true;
   });
 }
+
+/**
+ * 상태 탭 숫자(「전체 N」 · 상태별) — 지금 보이는 기간 · 검색 조건으로 센다. 상태 조건만 빼서, 어느 탭을 골라도
+ * 다른 탭 숫자가 그대로다. 예전에는 장부 전체(`entries`)를 세서 기간 밖 줄까지 「전체 7」 에 들어가 보이는 5줄과
+ * 어긋났다(2026-11-29 근태 unslop 버그 f).
+ */
+export function countLeaveLedgerByStatus<T extends LeaveLedgerFilterable>(
+  entries: readonly T[],
+  f: LeaveLedgerFilter,
+): { all: number; byStatus: Partial<Record<string, number>> } {
+  const visible = filterLeaveLedger(entries, { ...f, status: null });
+  const byStatus: Partial<Record<string, number>> = {};
+  for (const e of visible) byStatus[e.status] = (byStatus[e.status] ?? 0) + 1;
+  return { all: visible.length, byStatus };
+}

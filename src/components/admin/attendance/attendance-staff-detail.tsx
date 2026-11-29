@@ -1,6 +1,6 @@
 "use client";
 
-import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
+import { attendanceRoleLabel, sessionInOutText, sessionTimeLabels } from "@/lib/attendance-console-labels";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -106,7 +106,7 @@ export function AttendanceStaffDetail({
   const trPill = adminTransportStatusPill(data.transport.status, c);
 
   return (
-    <div style={{ position: "relative" }}>
+    <div className="att-rest" style={{ position: "relative" }}>
       <Link
         className="uhead__back"
         href={`/admin/attendance/payroll?ym=${data.ym}`}
@@ -311,7 +311,7 @@ export function AttendanceStaffDetail({
                 </Link>
               </div>
             </div>
-            <div className="card__body" style={{ paddingTop: 6 }}>
+            <div className="card__body">
               <div className="psum">
                 <span className="psum__amt">
                   <span className="yen">{c.yenSym}</span>
@@ -376,7 +376,7 @@ export function AttendanceStaffDetail({
               </Link>
             </div>
           </div>
-          <div className="card__body" style={{ paddingTop: 6 }}>
+          <div className="card__body">
             {data.transport.loadError ? (
               <div className="locknote" role="alert">
                 {c.trLoadFailedValue}
@@ -457,6 +457,7 @@ function DayRowItem({
   const pill = sessionStatusPill(session, c);
   const hasIn = session.clockInLabel != null;
   const hasOut = session.clockOutLabel != null;
+  const times = sessionTimeLabels(session.clockInLabel, session.clockOutLabel, c);
 
   return (
     <div className={`dayrow${selected ? " sel" : ""}`} onClick={onClick} {...rowActivateProps(onClick)}>
@@ -470,9 +471,9 @@ function DayRowItem({
       <div className="dayrow__b">
         {hasIn || hasOut ? (
           <span className="dayrow__times">
-            {hasIn ? session.clockInLabel : <span className="none">{c.missingOut}</span>}{" "}
+            {times.inMissing ? <span className="none">{times.inLabel}</span> : times.inLabel}{" "}
             <span className="arr">→</span>{" "}
-            {hasOut ? session.clockOutLabel : <span className="none">{c.missingOut}</span>}
+            {times.outMissing ? <span className="none">{times.outLabel}</span> : times.outLabel}
           </span>
         ) : (
           <span className="dayrow__times">
@@ -498,7 +499,7 @@ function DayRowItem({
           {issue ? (
             <>
               <span className="sep" />
-              <span style={{ color: "var(--warn)", fontWeight: 800 }}>{issue}</span>
+              <span style={{ color: "var(--warn)", fontWeight: 600 }}>{issue}</span>
             </>
           ) : null}
         </div>
@@ -578,7 +579,7 @@ function DaySessionPanel({
                   <span className="dim-cell">{c.staffNoSessions}</span>
                 ) : (
                   <span className="mono">
-                    {session.clockInLabel ?? "—"} → {session.clockOutLabel ?? c.missingOut}
+                    {sessionInOutText(session.clockInLabel, session.clockOutLabel, c)}
                   </span>
                 )}
               </span>

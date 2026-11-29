@@ -18,10 +18,34 @@ export function attendanceMethodLabel(method: string | null | undefined, c: Meth
   }
 }
 
-/** 역할 코드 → 사전 이름. 비어 있으면 「—」, 사전에 없는 값은 코드 그대로(새 역할이 생겨도 빈칸이 되지 않게). */
+/** 역할 코드 → 사전 이름. 비어 있거나 사전에 없는 값은 「—」 — 역할 코드(`part_time_staff` 같은)는 화면에 찍지 않는다(2026-11-29). */
 export function attendanceRoleLabel(role: string | null | undefined, roles: Record<string, string>): string {
-  if (!role) return "—";
-  return roles[role] ?? role;
+  if (!role || !Object.hasOwn(roles, role)) return "—";
+  return roles[role] || "—";
+}
+
+/** 직원 상세 날짜 행의 「출근 → 퇴근」 — 빠진 쪽마다 맞는 문구(출근이 없는데 퇴근 문구가 나오던 것 고침, 2026-11-29). */
+export function sessionTimeLabels(
+  clockIn: string | null | undefined,
+  clockOut: string | null | undefined,
+  c: { missingIn: string; missingOut: string },
+): { inLabel: string; inMissing: boolean; outLabel: string; outMissing: boolean } {
+  return {
+    inLabel: clockIn ?? c.missingIn,
+    inMissing: clockIn == null,
+    outLabel: clockOut ?? c.missingOut,
+    outMissing: clockOut == null,
+  };
+}
+
+/** 날짜 패널 「출퇴근」 한 줄 — 날짜 행과 같은 빠진 쪽 문구(출근이 없으면 「—」 대신 출근 미기록, 2026-11-29 리뷰). */
+export function sessionInOutText(
+  clockIn: string | null | undefined,
+  clockOut: string | null | undefined,
+  c: { missingIn: string; missingOut: string },
+): string {
+  const t = sessionTimeLabels(clockIn, clockOut, c);
+  return `${t.inLabel} → ${t.outLabel}`;
 }
 
 function parseYmd(ymd: string): { y: number; m: number; d: number } | null {

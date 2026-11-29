@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeAnnualLeaveSummary,
+  countLeaveLedgerByStatus,
   filterLeaveLedger,
   getScheduledGrants,
   leaveSpansOverlap,
@@ -197,5 +198,27 @@ describe("filterLeaveLedger — 화면과 내보내기 같은 규칙", () => {
     expect(filterLeaveLedger(rows, { status: "approved", query: "", from: "2026-10-01", to: "2026-10-31" })).toHaveLength(1);
     expect(filterLeaveLedger(rows, { status: null, query: "", from: "2026-10-02", to: "2026-10-31" })).toHaveLength(1);
     expect(filterLeaveLedger(rows, { status: null, query: "sato", from: "2026-10-01", to: "2026-10-31" })[0].applicantName).toBe("Sato");
+  });
+});
+
+describe("countLeaveLedgerByStatus — 상태 탭 숫자는 지금 보이는 기간 · 검색 기준(2026-11-29 근태 unslop 버그 f)", () => {
+  const rows = [
+    { status: "approved", processedAt: "2026/10/01 09:00", applicantName: "Kim", reason: "rest", documentNumber: "AL-1", processorName: "Lee" },
+    { status: "approved", processedAt: "2026/09/20 09:00", applicantName: "Kim", reason: "old", documentNumber: "AL-0", processorName: "Lee" },
+    { status: "rejected", processedAt: "2026/10/15 18:00", applicantName: "Sato", reason: "trip", documentNumber: null, processorName: null },
+  ];
+  it("「전체」 · 상태별 숫자가 기간 밖 줄을 세지 않는다(보이는 줄 수와 같다)", () => {
+    const f = { status: null, query: "", from: "2026-10-01", to: "2026-10-31" } as const;
+    const counts = countLeaveLedgerByStatus(rows, f);
+    expect(counts.all).toBe(filterLeaveLedger(rows, f).length);
+    expect(counts.all).toBe(2);
+    expect(counts.byStatus.approved).toBe(1);
+    expect(counts.byStatus.rejected).toBe(1);
+  });
+  it("상태 탭을 골라도 다른 탭 숫자는 그대로(상태 조건은 세지 않는다), 검색은 반영", () => {
+    const counts = countLeaveLedgerByStatus(rows, { status: "approved", query: "sato", from: "2026-09-01", to: "2026-10-31" });
+    expect(counts.all).toBe(1);
+    expect(counts.byStatus.rejected).toBe(1);
+    expect(counts.byStatus.approved ?? 0).toBe(0);
   });
 });

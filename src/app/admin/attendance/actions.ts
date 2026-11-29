@@ -1847,6 +1847,8 @@ export type AdminTransportDetailResult =
       items: AdminTransportItemView[];
       missingCount: number;
       linkedCount: number;
+      /** 승인 · 반려한 사람 이름(같은 조직 보고서의 reviewed_by_user_id). 없거나 못 읽으면 null → 화면은 역할 이름. */
+      reviewerName: string | null;
     }
   | { ok: false; reason: "forbidden" | "not_found" | "error" | "invalid_month" };
 
@@ -2475,7 +2477,10 @@ export async function loadAdminTransportDetail(
   }
 
   const allPaths = items.flatMap((it) => it.images.map((img) => img.storagePath));
-  const { urlByPath } = await signTransportReceiptPaths(service, allPaths);
+  const [{ urlByPath }, reviewerName] = await Promise.all([
+    signTransportReceiptPaths(service, allPaths),
+    report.reviewedByUserId ? getProfileName(service, report.reviewedByUserId) : Promise.resolve(null),
+  ]);
 
   const views: AdminTransportItemView[] = items.map((it: TransportItemRow) => {
     const wc = it.workContext ?? {};
@@ -2499,7 +2504,7 @@ export async function loadAdminTransportDetail(
   const missingCount = items.filter((it) => it.imageCount === 0).length;
   const linkedCount = items.filter((it) => it.entryMode === "linked").length;
 
-  return { ok: true, report, items: views, missingCount, linkedCount };
+  return { ok: true, report, items: views, missingCount, linkedCount, reviewerName };
 }
 
 export type AdminTransportReceiptUrlsResult =

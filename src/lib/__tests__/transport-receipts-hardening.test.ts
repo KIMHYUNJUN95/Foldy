@@ -434,6 +434,20 @@ describe("관리자 — 달 검사 · 다시 받기", () => {
     expect(await loadAdminTransportDetail(USER, "2026-11")).toEqual({ ok: false, reason: "error" });
   });
 
+  it("loadAdminTransportDetail: 처리한 사람 이름을 함께 돌려준다(없으면 null) — 패널이 역할 글자 대신 이름을 보이게", async () => {
+    seed("approved", 0);
+    const { loadAdminTransportDetail } = await admin();
+    const none = await loadAdminTransportDetail(USER, "2026-11");
+    if (!none.ok) throw new Error("unreachable");
+    expect(none.reviewerName).toBeNull();
+
+    fake.tables.transport_reimbursement_reports[0].reviewed_by_user_id = "boss-1";
+    fake.tables.profiles = [{ id: "boss-1", name: "김대표" }];
+    const named = await loadAdminTransportDetail(USER, "2026-11");
+    if (!named.ok) throw new Error("unreachable");
+    expect(named.reviewerName).toBe("김대표");
+  });
+
   it("refreshAdminTransportReceiptUrlsAction: 권한 · 조직 확인 뒤 주소", async () => {
     seed("submitted", 1);
     fake.buckets[LEGACY].add(pathOf("old-0.jpg"));

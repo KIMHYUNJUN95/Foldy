@@ -1061,3 +1061,9 @@ should be defined separately when the reimbursement module is implemented.
 | 변경 기록에 「퇴근 미기록」(`abandoned`) 상태가 영어 코드 그대로 나왔다 | `statusAbandoned` 글자(ko/ja/en) |
 
 검토했지만 그대로 둔 것: 시급 · 고용형태 변경과 마감 · 교통비 저장은 한 트랜잭션이 아니다(중간 실패 시 이력이 닫힌 채 남을 수 있음 — 드묾, DB 함수로 묶는 건 별도 작업).
+
+## PC 근태 남은 화면 unslop (2026-11-29)
+
+표시만 바뀌고 근태 · 급여 · 연차 계산은 그대로다. 함께 고친 것: 교통비 패널 「처리한 사람」은 실제 이름(`reviewerName`),
+직원 상세에서 출근 없이 퇴근만 있는 줄은 「출근 기록 없음」, 모르는 역할 코드는 「—」, 연차 이력 탭 숫자는 지금 기간 · 검색 기준.
+상세 · 버그 목록: `24-attendance-workflow.md` 「PC 근태 콘솔 남은 화면 다듬기」.

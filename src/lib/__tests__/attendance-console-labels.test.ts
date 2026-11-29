@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { attendanceMethodLabel, attendanceRoleLabel, formatAdminDate, formatLeaveRange } from "@/lib/attendance-console-labels";
+import {
+  attendanceMethodLabel,
+  attendanceRoleLabel,
+  formatAdminDate,
+  formatLeaveRange,
+  sessionInOutText,
+  sessionTimeLabels,
+} from "@/lib/attendance-console-labels";
 import { LONG_SHIFT_SEC, reviewReason, type ReviewReasonInput } from "@/lib/attendance-review-reason";
 import { getDictionary, locales } from "@/lib/i18n";
 
@@ -53,11 +60,12 @@ describe("attendanceMethodLabel", () => {
 });
 
 describe("attendanceRoleLabel", () => {
-  it("코드는 사전 이름으로, 비면 대시, 모르는 값은 그대로", () => {
+  it("코드는 사전 이름으로, 비면 대시, 모르는 값도 코드를 찍지 않고 대시", () => {
     const roles = getDictionary("ko").roles as Record<string, string>;
     expect(attendanceRoleLabel("part_time_staff", roles)).toBe("아르바이트");
     expect(attendanceRoleLabel(null, roles)).toBe("—");
-    expect(attendanceRoleLabel("brand_new", roles)).toBe("brand_new");
+    expect(attendanceRoleLabel("brand_new", roles)).toBe("—");
+    expect(attendanceRoleLabel("Role_X", roles)).toBe("—");
   });
   it("모든 로캘에서 알려진 역할은 코드가 아니다", () => {
     for (const locale of locales) {
@@ -77,4 +85,28 @@ describe("날짜 표기", () => {
     expect(formatLeaveRange("2026-11-24", "2026-11-24")).toBe("11/24");
     expect(formatLeaveRange("2026-11-24", "2026-11-25")).toBe("11/24 – 11/25");
   });
+});
+
+describe("sessionTimeLabels — 직원 상세 날짜 행 출근 → 퇴근", () => {
+  for (const locale of locales) {
+    const c = getDictionary(locale).admin.attendanceConsole;
+    it(`${locale}: 출근이 없으면 출근 미기록, 퇴근이 없으면 퇴근 미기록 문구`, () => {
+      expect(sessionTimeLabels(null, "18:00", c)).toEqual({ inLabel: c.missingIn, inMissing: true, outLabel: "18:00", outMissing: false });
+      expect(sessionTimeLabels("09:00", null, c)).toEqual({ inLabel: "09:00", inMissing: false, outLabel: c.missingOut, outMissing: true });
+      expect(c.missingIn).toBeTruthy();
+      expect(c.missingIn).not.toBe(c.missingOut);
+    });
+  }
+});
+
+describe("sessionInOutText — 날짜 패널 출퇴근 한 줄(날짜 행과 같은 규칙)", () => {
+  for (const locale of locales) {
+    const c = getDictionary(locale).admin.attendanceConsole;
+    it(`${locale}: 출근이 없으면 「—」 가 아니라 출근 미기록 문구`, () => {
+      expect(sessionInOutText(null, "18:00", c)).toBe(`${c.missingIn} → 18:00`);
+      expect(sessionInOutText(null, "18:00", c)).not.toContain("—");
+      expect(sessionInOutText("09:00", null, c)).toBe(`09:00 → ${c.missingOut}`);
+      expect(sessionInOutText("09:00", "18:00", c)).toBe("09:00 → 18:00");
+    });
+  }
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
@@ -12,14 +13,12 @@ import {
   exportLeaveLedgerWorkbook,
 } from "@/app/admin/attendance/leave/actions";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
-import { filterLeaveLedger, leaveLedgerProcessedKey, type LeaveLedgerFilter } from "@/lib/annual-leave";
+import { countLeaveLedgerByStatus, filterLeaveLedger, leaveLedgerProcessedKey, type LeaveLedgerFilter } from "@/lib/annual-leave";
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
 function roleLabel(role: string | null, dictionary: Dictionary): string {
-  if (!role) return "—";
-  const map = dictionary.roles as Record<string, string>;
-  return map[role] ?? role;
+  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -115,14 +114,11 @@ export function LeaveLedgerView({
   );
   const filtered = useMemo(() => filterLeaveLedger(entries, filter), [entries, filter]);
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const e of entries) c[e.status] = (c[e.status] ?? 0) + 1;
-    return c;
-  }, [entries]);
+  // 탭 숫자도 지금 기간 · 검색 기준(버그 f — 예전엔 장부 전체를 세서 보이는 줄 수와 어긋났다).
+  const counts = useMemo(() => countLeaveLedgerByStatus(entries, filter), [entries, filter]);
 
   return (
-    <div>
+    <div className="att-rest">
       <div className="toolbar">
         <AdminDateRangePicker
           from={range.from}
@@ -149,7 +145,7 @@ export function LeaveLedgerView({
             onClick={() => setStatusFilter(null)}
           >
             {lc.ledgerFilterAll}
-            <span className="cnt">{entries.length}</span>
+            <span className="cnt">{counts.all}</span>
           </button>
           {STATUS_ORDER.map((s) => (
             <button
@@ -159,7 +155,7 @@ export function LeaveLedgerView({
               onClick={() => setStatusFilter(s)}
             >
               {statusPill(s, lc).label}
-              <span className="cnt">{counts[s] ?? 0}</span>
+              <span className="cnt">{counts.byStatus[s] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -176,13 +172,15 @@ export function LeaveLedgerView({
             aria-label={lc.ledgerSearchPlaceholder}
           />
         </div>
-        <AdminExportButtons
-          onExportXls={() => exportLeaveLedgerWorkbook(filter)}
-          onExportPdf={() => exportLeaveLedgerReport(filter)}
-          disabled={filtered.length === 0}
-          onToast={onToast}
-          labels={shared}
-        />
+        {/* 장부 전체가 0건일 때만 한 쌍을 그리지 않는다 — 탭 · 검색 결과 0건으로는 숨기지 않아 검색칸이 튀지 않음(2026-11-29 리뷰) */}
+        {entries.length > 0 ? (
+          <AdminExportButtons
+            onExportXls={() => exportLeaveLedgerWorkbook(filter)}
+            onExportPdf={() => exportLeaveLedgerReport(filter)}
+            onToast={onToast}
+            labels={shared}
+          />
+        ) : null}
       </div>
 
       {filtered.length === 0 ? (

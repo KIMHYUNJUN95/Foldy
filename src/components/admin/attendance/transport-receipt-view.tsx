@@ -10,6 +10,7 @@ import { getDictionary, type Locale } from "@/lib/i18n";
 import { refreshAdminTransportReceiptUrlsAction } from "@/app/admin/attendance/actions";
 import { useBodyScrollLock } from "@/components/shell/use-body-scroll-lock";
 import { receiptEvidenceState } from "@/lib/transport-receipt-ui";
+import { useBuildingName } from "@/components/shared/building-names";
 import { adminTransportStatusPill } from "../shared/admin-format";
 import "@/components/admin/admin-console.css";
 import "@/components/admin/shared/adm-dropdown.css";
@@ -43,6 +44,8 @@ export function TransportReceiptView({
   const nf = useMemo(() => new Intl.NumberFormat(localeTag), [localeTag]);
   const yen = useCallback((n: number) => `${c.yenSym}${nf.format(n)}`, [c.yenSym, nf]);
   const pill = adminTransportStatusPill(data.reportStatus, c);
+  const buildingName = useBuildingName();
+  const placeOf = (it: AdminReceiptItem) => (it.buildingLabel ? buildingName(it.buildingLabel) : it.contextLabel) || "—";
 
   // 서명 주소는 10분 — 다시 받으면 항목별로 갈아 끼운다. 그림이 깨진 주소는 `broken` 에 모아 「불러오지 못함」으로 본다.
   const [items, setItems] = useState<AdminReceiptItem[]>(data.items);
@@ -205,43 +208,26 @@ export function TransportReceiptView({
   const focus = focusIdx !== null ? photos[focusIdx] : null;
 
   return (
-    <div className="adm" style={{ minHeight: "100dvh", background: "var(--bg)", display: "flex", flexDirection: "column" }}>
+    <div className="adm rcv att-rest">
       {/* 헤더 */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "6px 12px",
-          padding: "14px 22px",
-          borderBottom: "1px solid var(--line)",
-          background: "var(--adm-surface)",
-          position: "sticky",
-          top: 0,
-          zIndex: 5,
-        }}
-      >
-        <span className="ic" style={{ color: "var(--adm-primary)" }}>
+      <div className="rcv__head">
+        <span className="ic rcv__ic">
           <Receipt />
         </span>
-        <div style={{ fontSize: 16, fontWeight: 600, color: "var(--ink)", minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere" }}>
-          {data.staffName}
-        </div>
+        <div className="rcv__name">{data.staffName}</div>
         <span className={`pill ${pill.cls}`}>
           <span className="d" />
           {pill.label}
         </span>
-        <span style={{ color: "var(--adm-muted)", fontSize: 13 }}>{data.monthLabel}</span>
-        <span style={{ marginLeft: "auto", fontSize: 13, color: "var(--adm-muted)" }}>
+        <span className="rcv__month">{data.monthLabel}</span>
+        <span className="rcv__count">
           {c.trReceiptCount(items.length)} · {c.trReceiptPhotoCount(photos.length)}
         </span>
-        <span className="mono" style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>
-          {yen(data.totalAmount)}
-        </span>
+        <span className="mono rcv__total">{yen(data.totalAmount)}</span>
       </div>
 
       {items.length === 0 ? (
-        <div style={{ flex: 1, display: "grid", placeItems: "center" }}>
+        <div className="rcv__empty">
           <div className="state">
             <span className="state__ic empty">
               <span className="ic">
@@ -254,14 +240,8 @@ export function TransportReceiptView({
           </div>
         </div>
       ) : (
-        <div style={{ padding: "20px 22px 40px" }}>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
-              gap: 16,
-            }}
-          >
+        <div className="rcv__body">
+          <div className="rcv__grid">
             {photos.map((cell, i) => (
               <button
                 key={`${cell.item.itemId}-${cell.photoNo}`}
@@ -272,18 +252,9 @@ export function TransportReceiptView({
                   setZoomIdx(null);
                   setFocusIdx(i);
                 }}
-                style={{
-                  padding: 0,
-                  border: "1px solid var(--line)",
-                  borderRadius: 12,
-                  overflow: "hidden",
-                  background: "var(--adm-surface)",
-                  cursor: "zoom-in",
-                  textAlign: "left",
-                  boxShadow: "0 4px 14px -10px rgba(31,42,68,.4)",
-                }}
+                className="rcv__tile"
               >
-                <div style={{ position: "relative", aspectRatio: "3 / 4", background: "var(--surface2)" }}>
+                <div className="rcv__ph">
                   <Image
                     src={cell.url}
                     alt=""
@@ -293,35 +264,17 @@ export function TransportReceiptView({
                     onError={() => setBroken((prev) => new Set(prev).add(cell.url))}
                   />
                   {cell.photoCount > 1 ? (
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: 6,
-                        right: 6,
-                        fontSize: 10,
-                        fontWeight: 800,
-                        color: "#fff",
-                        background: "rgba(0,0,0,.55)",
-                        borderRadius: 6,
-                        padding: "1px 6px",
-                      }}
-                    >
+                    <span className="rcv__no">
                       {cell.photoNo}/{cell.photoCount}
                     </span>
                   ) : null}
                 </div>
-                <div style={{ padding: "8px 10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: "var(--ink)" }}>
-                      {fmtDate(cell.item.usageDate, localeTag)}
-                    </span>
-                    <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
-                      {yen(cell.item.amountYen)}
-                    </span>
+                <div className="rcv__cap">
+                  <div className="rcv__capr">
+                    <span className="rcv__date">{fmtDate(cell.item.usageDate, localeTag)}</span>
+                    <span className="mono rcv__amt">{yen(cell.item.amountYen)}</span>
                   </div>
-                  <div style={{ marginTop: 2, fontSize: 11, color: "var(--adm-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {cell.item.buildingLabel || cell.item.contextLabel || "—"}
-                  </div>
+                  <div className="rcv__place">{placeOf(cell.item)}</div>
                 </div>
               </button>
             ))}
@@ -331,16 +284,10 @@ export function TransportReceiptView({
               <div
                 key={`failed-${item.itemId}`}
                 role="alert"
-                style={{
-                  border: "1px dashed var(--line)",
-                  borderRadius: 12,
-                  background: "var(--adm-surface)",
-                  display: "flex",
-                  flexDirection: "column",
-                }}
+                className="rcv__tile rcv__tile--gap"
               >
-                <div style={{ aspectRatio: "3 / 4", display: "grid", placeItems: "center", color: "var(--warn)", padding: 10 }}>
-                  <span style={{ display: "grid", placeItems: "center", gap: 8, fontSize: 12, fontWeight: 700, textAlign: "center" }}>
+                <div className="rcv__ph rcv__ph--gap">
+                  <span className="rcv__gapmsg">
                     <span className="ic">
                       <ImageOff />
                     </span>
@@ -355,18 +302,12 @@ export function TransportReceiptView({
                     </button>
                   </span>
                 </div>
-                <div style={{ padding: "8px 10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: "var(--ink)" }}>
-                      {fmtDate(item.usageDate, localeTag)}
-                    </span>
-                    <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
-                      {yen(item.amountYen)}
-                    </span>
+                <div className="rcv__cap">
+                  <div className="rcv__capr">
+                    <span className="rcv__date">{fmtDate(item.usageDate, localeTag)}</span>
+                    <span className="mono rcv__amt">{yen(item.amountYen)}</span>
                   </div>
-                  <div style={{ marginTop: 2, fontSize: 11, color: "var(--adm-muted)" }}>
-                    {item.buildingLabel || item.contextLabel || "—"}
-                  </div>
+                  <div className="rcv__place">{placeOf(item)}</div>
                 </div>
               </div>
             ))}
@@ -375,34 +316,22 @@ export function TransportReceiptView({
             {missingItems.map((item) => (
               <div
                 key={`empty-${item.itemId}`}
-                style={{
-                  border: "1px dashed var(--line)",
-                  borderRadius: 12,
-                  background: "var(--adm-surface)",
-                  display: "flex",
-                  flexDirection: "column",
-                }}
+                className="rcv__tile rcv__tile--gap"
               >
-                <div style={{ aspectRatio: "3 / 4", display: "grid", placeItems: "center", color: "var(--warn)" }}>
-                  <span style={{ display: "grid", placeItems: "center", gap: 6, fontSize: 12, fontWeight: 700 }}>
+                <div className="rcv__ph rcv__ph--gap">
+                  <span className="rcv__gapmsg">
                     <span className="ic">
                       <ImageOff />
                     </span>
                     {c.trReceiptMissing}
                   </span>
                 </div>
-                <div style={{ padding: "8px 10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: "var(--ink)" }}>
-                      {fmtDate(item.usageDate, localeTag)}
-                    </span>
-                    <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
-                      {yen(item.amountYen)}
-                    </span>
+                <div className="rcv__cap">
+                  <div className="rcv__capr">
+                    <span className="rcv__date">{fmtDate(item.usageDate, localeTag)}</span>
+                    <span className="mono rcv__amt">{yen(item.amountYen)}</span>
                   </div>
-                  <div style={{ marginTop: 2, fontSize: 11, color: "var(--adm-muted)" }}>
-                    {item.buildingLabel || item.contextLabel || "—"}
-                  </div>
+                  <div className="rcv__place">{placeOf(item)}</div>
                 </div>
               </div>
             ))}
@@ -434,10 +363,10 @@ export function TransportReceiptView({
             onClick={(e) => e.stopPropagation()}
             style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 12px", padding: "14px 18px", color: "#fff" }}
           >
-            <span style={{ fontSize: 14, fontWeight: 800 }}>{fmtDate(focus.item.usageDate, localeTag)}</span>
-            <span className="mono" style={{ fontSize: 14, fontWeight: 700 }}>{yen(focus.item.amountYen)}</span>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>{fmtDate(focus.item.usageDate, localeTag)}</span>
+            <span className="mono" style={{ fontSize: 14, fontWeight: 600 }}>{yen(focus.item.amountYen)}</span>
             {focus.item.buildingLabel ? (
-              <span style={{ fontSize: 13, opacity: 0.8 }}>· {focus.item.buildingLabel}</span>
+              <span style={{ fontSize: 13, opacity: 0.8 }}>· {buildingName(focus.item.buildingLabel)}</span>
             ) : null}
             <span style={{ marginLeft: "auto", fontSize: 12, opacity: 0.8 }}>
               {focusIdx! + 1} / {photos.length}
@@ -447,7 +376,7 @@ export function TransportReceiptView({
               target="_blank"
               rel="noopener"
               onClick={(e) => e.stopPropagation()}
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#fff", fontSize: 13, fontWeight: 700, textDecoration: "none", opacity: 0.9 }}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#fff", fontSize: 13, fontWeight: 500, textDecoration: "none", opacity: 0.9 }}
             >
               <span className="ic"><ExternalLink /></span>
               {c.trReceiptOpenOriginal}

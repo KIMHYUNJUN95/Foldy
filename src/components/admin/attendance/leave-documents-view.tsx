@@ -1,6 +1,7 @@
 /* i18n-ignore-file -- 정해진 일본 회사 휴가 양식; 고정된 도메인 문서이며 앱 UI 가 아님. */
 "use client";
 
+import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Download, FileText, Users } from "lucide-react";
 import type { LeaveDurationUnit, LeaveType } from "@/lib/annual-leave-approvals-server";
@@ -14,9 +15,7 @@ function Ic({ children }: { children: React.ReactNode }) {
 }
 
 function roleLabel(role: string | null, dictionary: Dictionary): string {
-  if (!role) return "—";
-  const map = dictionary.roles as Record<string, string>;
-  return map[role] ?? role;
+  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -220,7 +219,7 @@ export function LeaveDocumentsView({
 
   if (documents.length === 0 || !doc) {
     return (
-      <div className="card">
+      <div className="card att-rest">
         <div className="state">
           <span className="state__ic empty">
             <span className="ic">
@@ -235,7 +234,7 @@ export function LeaveDocumentsView({
   }
 
   return (
-    <div className="dwrap">
+    <div className="dwrap att-rest">
       <div className="dlist">
         <div className="dlist__h">
           <Ic>

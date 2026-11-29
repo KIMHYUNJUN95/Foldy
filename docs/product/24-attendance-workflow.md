@@ -1298,3 +1298,45 @@ QR 정책 · `authenticated` 실행 불가. 진짜 동시 실행은 PGlite 로 �
 - **개요 문구.** 급여 요약 문장은 「예상 급여에서 빠진 기록 {n}건 — 검토 · 정정이 끝나면 자동 반영」(n = 위 「제외 기록」 카드와 같은 `payExcluded`, 0이면 숨김). 합계 계산은 그대로. 긴급 = 전체이면 「모두 긴급」 · 「N건 · 모두 긴급」.
 - **급여 검토 「시급만 보기」 스위치**(`.export-toggle`)는 평평한 스위치(켜짐 = 보라 트랙). 추가수당 빈 상태는 아이콘 없는 한 줄. 한 문장짜리 안내 · 빈 상태 끝 마침표 제거(여러 문장은 유지).
 - 굵기 800~950 큰 숫자 · 제목 → 600, 연차 승인 목록 이름 동그라미 32px(`.qtbl .who .avatar` — 너비가 없어 찌그러졌었다), `.btn--pri` 단색, `admin-console.css` 미사용 규칙 61묶음 삭제(`rsum` `rtbl` `lvsubtab` `apbanner` … 쓰는 TSX 없음 확인).
+
+## PC 근태 콘솔 남은 화면 다듬기 — unslop (2026-11-29, 시안 승인)
+
+시안: 지금 vs 제안 캡처(`~/foldy-test-stack/att-unslop/shots`, 기준 CSS `prop.css`). 대상 10화면 — 출근자 명단 · 교통비 목록 · 교통비 패널 ·
+교통비 영수증(`/admin/attendance/transport/receipt`) · 직원 상세 · 연차 팀 캘린더 · 직원 잔여 · 잔여 고치기 상자 · 문서 · 이력.
+개요 · 검토 목록 · 급여 · 시급 · 연차 승인 심사는 그대로(공용 CSS 를 바꿔도 이 다섯 화면이 달라지지 않게 맞춤). 급여 · 연차 계산은 바뀌지 않는다.
+
+- **시각 규칙** — 보라(`--primary`)만 강조색, 일요일 `#c4364b`, 구분선 0.5px `#E4E3E9`, 세로 구분선 · 카드 테두리 · 왼쪽 막대 없음,
+  고른 줄은 옅은 보라 바탕(`#F4F1FD`), 글자 굵기 600 이하, 간격 4px 단위, 숫자 `tabular-nums`. 단추는 누르면 `scale(.97)` 160ms
+  (`transition-property` 를 적어 둠). 모두 `admin-console.css` 제자리 수정(덮어쓰기 층 · `!important` 없음).
+- **범위 클래스 `.att-rest` (2026-11-29 리뷰)** — 공용 클래스(`.btn` · `.qtbl` · `.pill` · `.fld` · `.typebadge` · `.psum` · `.uhead` · `.fseg` ·
+  `.chipbtn` · `.qsearch` · `.lviews` 단추 등)는 origin/main 값 그대로 두고, 바뀐 값은 원래 규칙 바로 뒤에 `.att-rest <선택자>` 로만 씀.
+  10화면의 맨 바깥 요소에 `att-rest` 를 붙인다(명단 `.aroster` · 교통비 목록 바깥 div · 영수증 `.rcv` · 직원 상세 바깥 div · 팀 캘린더 `.calcard` ·
+  잔여 · 이력 바깥 div · 문서 `.dwrap`/빈 카드). 원래 규칙에 있고 새 값에서 뺀 속성은 초기값으로 되돌려 적는다(예: `.psum` `border:none`).
+  연차 화면 위 탭 줄(`.lviews` · `.lvw-subbar`, `leave-queue-client.tsx`)은 승인 심사와 같은 것이라 바꾸지 않는다. 이 10화면 전용 클래스
+  (`dlist` · `demp` · `ddoc` · `tt*` · `ttbar*` · `trp-*` · `ro-*` · `rcv__*` 등)만 범위 없이 고친다. 확인: 개요 · 검토 목록 · 급여 · 시급 · 연차 승인 ·
+  수리 · 분실물 · 발주 · 캘린더 · 청소 10화면을 origin/main CSS 와 픽셀 비교 — 모두 같음.
+- **출근자 명단** — 전화 단추는 아이콘만(20px, 누르는 칸 34px, `aria-label` i18n), 줄은 누를 수 없으니 손 모양 · 호버 없음.
+  근무지는 건물 이름 번역(`useBuildingName`).
+- **교통비 영수증** — 흰 머리줄(구분선 · 붙어 있음) + 회색 바탕 타일(모서리 12, 테두리 없음). 증빙 없음 · 실패 타일도 같은 모양에
+  글자만 주의색. 장소는 건물 이름 번역.
+- **연차 팀 캘린더** — 승인 완료만(대기 연차는 넣지 않음 — 사용자 결정 대기). 막대는 유형 색 대신 보라 하나(`.ttbar--approved`),
+  유형 범례 없앰, 제목 옆에 「승인 완료만 표시」. 반차 꼬리표는 사전(`durationAmTag` · `durationPmTag`).
+- **직원 잔여** — 잔여 상자 테두리 없음 · 이름 굵기 500, 표 사이 `minisep` 없앰, 안내 상자 위 간격은 `locknote--gap`(급여 · 시급의 안내 상자는 그대로).
+- **내보내기** — 교통비 목록(이달 제출 전체) · 연차 잔여(직원 전체) · 이력(장부 전체)이 0건일 때만 Excel · PDF 짝을 숨김(예전엔 회색 비활성).
+  탭 · 검색 결과가 0건인 것으로는 숨기지 않는다 — 짝이 사라져 검색칸이 옆으로 튀던 것 고침(2026-11-29 리뷰).
+- **문서 목록 호버** — 목록 바탕이 `--card2` 라 호버는 한 단계 진한 `--adm-surface`. 팀 캘린더 막대의 반차 꼬리표(`.ttbar__h`)는 진한 보라
+  `#5a30cf` 바탕 흰 글자(대비 4.5:1 이상).
+- **이력 검색칸** 최소 폭 240px.
+
+고친 버그(테스트 먼저):
+- a. 교통비 패널 「처리한 사람」에 이름 대신 권한 이름이 나옴 → `loadAdminTransportDetail` 이 `reviewerName` 을 함께 돌려줌.
+- b. 직원 상세 하루 줄에서 출근 없이 퇴근만 있으면 빈칸 → `sessionTimeLabels()` 가 「출근 기록 없음」(`missingIn`).
+- c. 모르는 역할 코드가 코드 그대로 보임 → `attendanceRoleLabel()` 이 「—」.
+- d. 팀 캘린더 반차 꼬리표가 한국어 고정 → 사전 키.
+- e. 팀 캘린더 유형 색이 정의 안 된 `--violet` 을 씀 → 유형 색을 없애고 보라 하나.
+- f. 이력 「전체 7」 인데 기본 기간에 5줄만 보임 — 탭 숫자가 장부 전체를 셌다 → `countLeaveLedgerByStatus()` 가 지금 기간 · 검색 기준으로 셈
+  (상태 조건만 빼서 다른 탭 숫자는 그대로).
+- g. 교통비 패널을 연 채 승인 · 반려되면 처리자가 역할 이름으로 남음 → `useTransportDetail()` 이 상태가 바뀌면 상세를 다시 읽음
+  (`src/lib/__tests__/transport-detail-reload.test.tsx`).
+- h. 직원 상세 날짜 패널 「출퇴근」 이 출근 없을 때 「—」 → 날짜 행과 같은 `sessionInOutText()`(「출근 기록 없음 → 18:00」).
+- 건물 이름 점검(2026-11-29): 명단 근무지 필터 · 직원 상세 세션 근무지 · 확인 대기 퇴근 지점 · 교통비 항목 장소는 **서버가 이미 보는 사람 언어로 바꿔 내려 준다**(`localizeAttendanceSiteName()` · `localizeStoredPlaceText()`, `src/lib/attendance-site-display.ts`) — 화면에서 `useBuildingName()` 을 또 씌우지 않는다. 교통비 Excel · PDF 도 서버가 세션 언어로 바꾼다. 시험: `admin-building-name-localize.test.ts`.

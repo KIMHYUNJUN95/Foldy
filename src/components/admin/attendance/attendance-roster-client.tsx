@@ -10,6 +10,7 @@ import type { RosterDay, RosterEntry, RosterStatusKey } from "@/lib/attendance-r
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import type { WeeklyLimitChip } from "@/lib/staff-documents/weekly-limit";
 import { WeeklyLimitBadge } from "@/components/shared/weekly-limit-badge";
+import { useBuildingName } from "@/components/shared/building-names";
 
 type Att = Dictionary["admin"]["attendanceConsole"];
 
@@ -88,6 +89,7 @@ export function AttendanceRosterClient({
 }: Props) {
   const expiredCards = new Set(expiredCardUserIds);
   const c = getDictionary(locale).admin.attendanceConsole;
+  const buildingName = useBuildingName();
   const [rosterDay, setRosterDay] = useState(initialRosterDay);
   const [todayDate, setTodayDate] = useState(initialTodayDate);
   const [liveTime, setLiveTime] = useState(() => timeLabel(localeTag));
@@ -151,7 +153,7 @@ export function AttendanceRosterClient({
   // 화이트 리디자인(2026-10-13, 시안 AttRoster-PC): 날짜 제목 + 실시간 한 줄 · 근무지 · 상태 고르기 → 숫자 넷(근무 중 · 퇴근 완료 ·
   // 검토 필요 · 무효 세션) → 표(직원 · 근무지 · 출근 · 퇴근 · 휴게 · 상태 · 전화). 날짜 고르기는 근태 탭 줄의 공용 피커 그대로.
   return (
-    <div className="aroster ro-w">
+    <div className="aroster ro-w att-rest">
       <div className="toolbar ro-head">
         <b className="ro-date">{shortDate}</b>
         {isToday ? (
@@ -259,10 +261,13 @@ export function AttendanceRosterClient({
               <tbody>
                 {rows.map((e) => {
                   const meta = statusMeta(e.statusKey, c);
+                  // 출퇴근 현장 이름은 건물 정규 명칭(아라키초B 등)일 수 있어 그릴 때만 보는 사람 언어로 바꾼다.
                   const site =
                     e.clockOutSiteName && e.clockOutSiteName !== e.siteName
-                      ? `${e.siteName} → ${e.clockOutSiteName}`
-                      : e.siteName || c.rosterSiteUnknown;
+                      ? `${buildingName(e.siteName)} → ${buildingName(e.clockOutSiteName)}`
+                      : e.siteName
+                        ? buildingName(e.siteName)
+                        : c.rosterSiteUnknown;
                   const canCall = !!meta.active && !!e.phoneNumber;
                   return (
                     <tr key={e.sessionId}>

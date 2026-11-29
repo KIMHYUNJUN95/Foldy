@@ -17,20 +17,6 @@ type CalLeave = {
   dur: LeaveQueueItem["durationUnit"];
 };
 
-// 휴가 종류별 막대 강조색(--c) / 배경(--b) — CSS 변수, 핸드오프와 정확히 일치.
-function typeAccent(type: LeaveType): { c: string; b: string } {
-  switch (type) {
-    case "paid":
-      return { c: "var(--info)", b: "var(--info-bg)" };
-    case "annual":
-      return { c: "var(--violet)", b: "var(--violet-bg)" };
-    case "special":
-      return { c: "var(--warn)", b: "var(--warn-bg)" };
-    default:
-      return { c: "var(--adm-muted)", b: "var(--adm-surface)" };
-  }
-}
-
 function typeLabel(type: LeaveType, lc: Lc): string {
   switch (type) {
     case "paid":
@@ -232,7 +218,7 @@ export function LeaveTeamCalendar({
   }).format(new Date(Date.UTC(y, m - 1, 1)));
 
   return (
-    <div className="card calcard">
+    <div className="card calcard att-rest">
       <div className="calcard__head">
         <span className="card__t">{lc.calendarTitle}</span>
         <div className="calnav">
@@ -255,21 +241,7 @@ export function LeaveTeamCalendar({
             </button>
           )}
         </div>
-        <span className="pill pill--done">
-          <span className="d" />
-          {lc.calendarApprovedOnly}
-        </span>
-        <span className="lcal__legend">
-          {(["paid", "annual", "special", "other"] as LeaveType[]).map((t) => {
-            const accent = typeAccent(t);
-            return (
-              <span className="lcal__lg" key={t}>
-                <span className="dot" style={{ background: accent.c }} />
-                {typeLabel(t, lc)}
-              </span>
-            );
-          })}
-        </span>
+        <span className="calcard__note">{lc.calendarApprovedOnly}</span>
       </div>
 
       <div className="tt">
@@ -314,7 +286,6 @@ export function LeaveTeamCalendar({
             </div>
             <div className="ttbars">
               {segs.map((sg) => {
-                const accent = typeAccent(sg.leave.type);
                 const left = (sg.startDow / 7) * 100;
                 const width = (sg.span / 7) * 100;
                 const showHalf = sg.span === 1 && sg.leave.dur !== "full";
@@ -322,21 +293,17 @@ export function LeaveTeamCalendar({
                   <button
                     type="button"
                     key={`${sg.leave.id}-${sg.startDow}`}
-                    className={`ttbar${sg.contL ? " cl" : ""}${sg.contR ? " cr" : ""}`}
-                    style={
-                      {
-                        left: `calc(${left}% + 4px)`,
-                        width: `calc(${width}% - 8px)`,
-                        top: 30 + sg.lane * 26,
-                        "--c": accent.c,
-                        "--b": accent.b,
-                      } as React.CSSProperties
-                    }
+                    className={`ttbar ttbar--approved${sg.contL ? " cl" : ""}${sg.contR ? " cr" : ""}`}
+                    style={{
+                      left: `calc(${left}% + 4px)`,
+                      width: `calc(${width}% - 8px)`,
+                      top: 30 + sg.lane * 26,
+                    }}
                     title={`${sg.leave.name} · ${typeLabel(sg.leave.type, lc)}`}
                     onClick={() => onSelect(sg.leave.id)}
                   >
                     {showHalf ? (
-                      <span className="ttbar__h">{sg.leave.dur === "am" ? "AM" : "PM"}</span>
+                      <span className="ttbar__h">{sg.leave.dur === "am" ? lc.durationAmTag : lc.durationPmTag}</span>
                     ) : null}
                     <span className="ttbar__nm">{sg.leave.name.split(" ")[0]}</span>
                   </button>
@@ -347,7 +314,7 @@ export function LeaveTeamCalendar({
         ))}
       </div>
 
-      <div className="locknote">
+      <div className="locknote locknote--gap">
         <span className="ic">
           <Info />
         </span>

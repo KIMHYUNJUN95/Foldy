@@ -1,5 +1,6 @@
 "use client";
 
+import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
 import { rowActivateProps } from "@/components/admin/shared/row-activate";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -21,9 +22,7 @@ import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 type Lc = Dictionary["admin"]["leaveConsole"];
 
 function roleLabel(role: string | null, dictionary: Dictionary): string {
-  if (!role) return "—";
-  const map = dictionary.roles as Record<string, string>;
-  return map[role] ?? role;
+  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>);
 }
 
 function fmtMd(iso: string): string {
@@ -72,21 +71,23 @@ export function LeaveBalanceView({
   const selectedEmp = selected ? employees.find((e) => e.userId === selected) ?? null : null;
 
   return (
-    <div>
+    <div className="att-rest">
       <div className="toolbar">
-        <div style={{ display: "flex", alignItems: "center", fontSize: 12, color: "var(--adm-muted)", fontWeight: 600 }}>
+        <div style={{ display: "flex", alignItems: "center", fontSize: 12, color: "var(--adm-muted)", fontWeight: 500 }}>
           <span>{lc.balanceRegularCount(String(employees.length))}</span>
           <span className="sep" />
           <span>{lc.balanceHourlyExcludedNote}</span>
         </div>
         <span className="toolbar__spacer" />
-        <AdminExportButtons
-          onExportXls={() => exportLeaveBalanceWorkbook()}
-          onExportPdf={() => exportLeaveBalanceReport()}
-          disabled={employees.length === 0}
-          onToast={onToast}
-          labels={shared}
-        />
+        {/* 직원 전체가 0명일 때만 한 쌍을 그리지 않는다(필터 결과 기준 아님, 2026-11-29) */}
+        {employees.length > 0 ? (
+          <AdminExportButtons
+            onExportXls={() => exportLeaveBalanceWorkbook()}
+            onExportPdf={() => exportLeaveBalanceReport()}
+            onToast={onToast}
+            labels={shared}
+          />
+        ) : null}
       </div>
 
       {employees.length === 0 ? (
@@ -155,7 +156,7 @@ export function LeaveBalanceView({
                           <span className={`pbar${baseRem <= 3 ? " warn" : ""}`} style={{ width: 64 }}>
                             <i style={{ width: `${pct}%` }} />
                           </span>
-                          <span className={`mono${baseRem < 0 ? " lv-neg" : ""}`} style={{ fontWeight: 800 }}>
+                          <span className={`mono${baseRem < 0 ? " lv-neg" : ""}`} style={{ fontWeight: 600 }}>
                             {baseRem}
                             <span style={{ color: "var(--faint)", fontWeight: 600 }}> / {e.grant}</span>
                           </span>
@@ -167,7 +168,7 @@ export function LeaveBalanceView({
                         </div>
                       )}
                     </td>
-                    <td className="mono" style={{ fontWeight: 800 }}>
+                    <td className="mono" style={{ fontWeight: 600 }}>
                       {e.bonus ? (
                         <>
                           {e.bonus - e.usedBonus}
@@ -218,7 +219,7 @@ export function LeaveBalanceView({
         </div>
       )}
 
-      <div className="locknote" style={{ marginTop: 13 }}>
+      <div className="locknote locknote--gap">
         <span className="ic">
           <Info />
         </span>
@@ -442,14 +443,12 @@ function EmployeeDrawer({
               </div>
               <div className="balrow__k">{lc.balanceCellPaid}</div>
             </div>
-            <div className="minisep" />
             <div className="balrow__cell">
               <div className="balrow__v" style={{ color: "var(--warn)" }}>
                 {emp.bonus ? bonusRem : "—"}
               </div>
               <div className="balrow__k">{lc.balanceCellSpecial}</div>
             </div>
-            <div className="minisep" />
             <div className="balrow__cell">
               <div className="balrow__v">{emp.usedBase + emp.usedBonus}</div>
               <div className="balrow__k">{lc.balanceCellUsed}</div>

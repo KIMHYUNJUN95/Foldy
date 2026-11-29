@@ -109,3 +109,6 @@
 - 서버: 순수 규칙 `src/lib/payroll-approval.ts` · 읽기 `src/lib/payroll-approval-server.ts` · 액션 `src/actions/payroll-approval.ts`(PC · 모바일 공용). 상태 바꾸기는 「지금 상태가 X 일 때만」 조건부 update — 동시에 두 사람이 누르면 하나는 `conflict`.
 
 - **결재 요청 순서 (2026-11-25)**: 지난 지급 체크 청소를 상태 전환보다 먼저 한다. 청소가 실패하면 회차는 준비 중 그대로 `error` 로 돌아가 다시 누를 수 있다(체크는 지급 중에만 생기므로 준비 중 회차에서 지우는 것은 안전).
+
+> 2026-11-29 PC 근태 unslop: 교통비 승인 처리 화면(목록 · 패널 · 영수증)은 모양만 바뀌었다 — 패널 「처리한 사람」이 권한 이름 대신 실제
+> 이름, 0건인 달은 Excel · PDF 짝을 숨김, 영수증 장소는 건물 이름 번역. 승인 · 금액 규칙은 그대로(`24-attendance-workflow.md` 맨 아래).

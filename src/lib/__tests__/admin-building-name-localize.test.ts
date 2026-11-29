@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localizeStoredPlaceText } from "@/lib/attendance-site-display";
+import { localizeAttendanceSiteName, localizeStoredPlaceText } from "@/lib/attendance-site-display";
 import { getDictionary } from "@/lib/i18n";
 import { resolveRequestLocation } from "@/lib/request-location";
 
@@ -34,5 +34,32 @@ describe("localizeStoredPlaceText", () => {
 
   it("모르는 글자는 그대로", () => {
     expect(localizeStoredPlaceText("Shinjuku Station", "ja")).toBe("Shinjuku Station");
+  });
+});
+
+/**
+ * 근태 PC 의 근무지 이름(명단 근무지 필터 · 직원 상세 세션 · 확인 대기 퇴근 지점 · 교통비 항목)은 서버가 보는 사람 언어로
+ * 바꿔서 내려 준다(2026-11-29 점검 — 화면 쪽에 useBuildingName 을 또 씌우지 않는다). 근무지에 숙소가 이어져 있으면 그
+ * 숙소의 언어별 표시 이름, 없으면 알려진 건물 · 사무실 이름.
+ */
+describe("localizeAttendanceSiteName", () => {
+  const linked = {
+    name: "아라키초A",
+    properties: { display_name_ko: "아라키초A", display_name_ja: "荒木町A", display_name_en: "Arakicho A" },
+  };
+
+  it("숙소가 이어진 근무지는 숙소의 언어별 표시 이름", () => {
+    expect(localizeAttendanceSiteName(linked, "ja-JP")).toBe("荒木町A");
+    expect(localizeAttendanceSiteName(linked, "en-US")).toBe("Arakicho A");
+    expect(localizeAttendanceSiteName(linked, "ko-KR")).toBe("아라키초A");
+  });
+
+  it("숙소가 없으면 알려진 건물 이름 · 사무실을 사전으로", () => {
+    expect(localizeAttendanceSiteName({ name: "아라키초A", properties: null }, "en-US")).toBe(en.arakicho_a);
+    expect(localizeAttendanceSiteName({ name: "사무실" }, "ja-JP")).toBe(getDictionary("ja").attendance.siteOffice);
+  });
+
+  it("모르는 이름은 그대로", () => {
+    expect(localizeAttendanceSiteName({ name: "Shinjuku Station" }, "en-US")).toBe("Shinjuku Station");
   });
 });

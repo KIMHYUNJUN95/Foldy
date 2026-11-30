@@ -23,7 +23,7 @@ const KO: OffsetCopy = {
 const NOV = new Date("2026-11-29T14:01:00Z");
 
 describe("readZone", () => {
-  it("도쿄 23:01 기준 — 7줄 시각 · 시차 · 날짜", () => {
+  it("도쿄 23:01 기준 — 12줄 시각 · 시차 · 날짜", () => {
     const rows = Object.fromEntries(
       WORLD_CLOCK_ZONES.map((zone) => {
         const r = readZone(NOV, zone.timeZone);
@@ -32,12 +32,17 @@ describe("readZone", () => {
     );
     expect(rows).toEqual({
       koreaJapan: "23:01 기준",
+      auckland: "03:01 +4시간 · 내일",
       sydney: "01:01 +2시간 · 내일",
       taipei: "22:01 −1시간",
-      london: "14:01 −9시간",
+      bangkok: "21:01 −2시간",
+      india: "19:31 −3시간 30분",
+      israel: "16:01 −7시간",
       paris: "15:01 −8시간",
+      london: "14:01 −9시간",
       newYork: "09:01 −14시간",
       losAngeles: "06:01 −17시간",
+      hawaii: "04:01 −19시간",
     });
   });
 
@@ -126,6 +131,34 @@ describe("readZone", () => {
 
   it("초는 버린다 — 59초여도 같은 분", () => {
     expect(readZone(new Date("2026-11-29T14:01:59Z"), "Asia/Tokyo").time).toBe("23:01");
+  });
+});
+
+describe("WORLD_CLOCK_ZONES 순서와 새 줄", () => {
+  it.each([
+    ["겨울", new Date("2026-11-30T03:00:00Z")],
+    ["여름", new Date("2026-07-01T03:00:00Z")],
+  ])("%s — 기준(도쿄) 다음부터 동 → 서로 엄격히 내려간다", (_label, date) => {
+    const offsets = WORLD_CLOCK_ZONES.map((zone) => readZone(date, zone.timeZone).offsetMinutes);
+    expect(WORLD_CLOCK_ZONES).toHaveLength(12);
+    // 첫 줄은 기준이라 따로 둔다(오클랜드가 도쿄보다 동쪽).
+    for (let i = 2; i < offsets.length; i++) expect(offsets[i]).toBeLessThan(offsets[i - 1]);
+  });
+
+  it("인도 −210분 · 「−3시간 30분」", () => {
+    const r = readZone(NOV, "Asia/Kolkata");
+    expect(r.offsetMinutes).toBe(-210);
+    expect(formatOffset(r, KO)).toBe("−3시간 30분");
+  });
+
+  it("오클랜드 서머타임 — 11월 +4시간, 7월 +3시간", () => {
+    expect(readZone(NOV, "Pacific/Auckland").offsetMinutes).toBe(240);
+    expect(readZone(new Date("2026-07-01T03:00:00Z"), "Pacific/Auckland").offsetMinutes).toBe(180);
+  });
+
+  it("하와이 −19시간 · 도쿄 15:00 이면 전날 20:00", () => {
+    const r = readZone(new Date("2026-11-30T06:00:00Z"), "Pacific/Honolulu");
+    expect(r).toMatchObject({ time: "20:00", offsetMinutes: -19 * 60, dayShift: -1 });
   });
 });
 

@@ -15,15 +15,20 @@ export const BASE_TIME_ZONE = "Asia/Tokyo";
 export const NIGHT_START_HOUR = 21;
 export const NIGHT_END_HOUR = 8;
 
-/** 상단 줄 팝오버의 7줄 — 기준(도쿄) 먼저, 나머지는 동 → 서(시차 순). */
+/** 상단 줄 팝오버의 12줄 — 기준(도쿄) 먼저, 나머지는 동 → 서(시차 순). 실제 체크인 손님 나라 집계(2025-12~) 기준. */
 export const WORLD_CLOCK_ZONES = [
   { key: "koreaJapan", timeZone: "Asia/Tokyo" },
+  { key: "auckland", timeZone: "Pacific/Auckland" },
   { key: "sydney", timeZone: "Australia/Sydney" },
   { key: "taipei", timeZone: "Asia/Taipei" },
-  { key: "london", timeZone: "Europe/London" },
+  { key: "bangkok", timeZone: "Asia/Bangkok" },
+  { key: "india", timeZone: "Asia/Kolkata" },
+  { key: "israel", timeZone: "Asia/Jerusalem" },
   { key: "paris", timeZone: "Europe/Paris" },
+  { key: "london", timeZone: "Europe/London" },
   { key: "newYork", timeZone: "America/New_York" },
   { key: "losAngeles", timeZone: "America/Los_Angeles" },
+  { key: "hawaii", timeZone: "Pacific/Honolulu" },
 ] as const;
 
 export type WorldClockZoneKey = (typeof WORLD_CLOCK_ZONES)[number]["key"];

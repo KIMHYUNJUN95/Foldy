@@ -11,7 +11,7 @@ import "./world-clock.css";
  * 세계 시각 — 관리자 콘솔 상단 줄, 검색칸 왼쪽(2026-11-29).
  *
  * 도메인 계약: docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」. 계산은 `src/lib/world-clock.ts` 한 곳.
- * 칩은 도쿄(= 서울) 시각, 누르면 7곳 팝오버. 분 단위만 — 분이 바뀌는 순간에 다시 그린다(`useMinuteNow`).
+ * 칩은 도쿄(= 서울) 시각, 누르면 12곳 팝오버. 분 단위만 — 분이 바뀌는 순간에 다시 그린다(`useMinuteNow`).
  * 시계 글자는 읽어 주지 않는다(aria-live 없음) — 1분마다 읽히면 소음이다.
  */
 export function WorldClockChip({ copy }: { copy: Dictionary["worldClock"] }) {

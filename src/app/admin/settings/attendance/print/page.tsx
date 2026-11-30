@@ -12,6 +12,8 @@ type PageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
+const CARDS_PER_SHEET = 6;
+
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -60,6 +62,8 @@ export default async function AttendanceQrPrintPage({ searchParams }: PageProps)
 
   const printable = cards.filter((card) => card.svg);
   const skipped = cards.filter((card) => !card.svg);
+  // A4 한 장 = 6칸. 마지막 장의 남은 칸을 화면에서만 옅은 점선으로 채운다(인쇄엔 안 나감).
+  const blankCount = printable.length === 0 ? 0 : (CARDS_PER_SHEET - (printable.length % CARDS_PER_SHEET)) % CARDS_PER_SHEET;
 
   return (
     <main className="qrsheet">
@@ -90,6 +94,9 @@ export default async function AttendanceQrPrintPage({ searchParams }: PageProps)
             <div className="qrcard__q" dangerouslySetInnerHTML={{ __html: card.svg as string }} />
             <div className="qrcard__n">{card.name}</div>
           </section>
+        ))}
+        {Array.from({ length: blankCount }, (_, index) => (
+          <div aria-hidden="true" className="qrcard qrcard--blank" key={`blank-${index}`} />
         ))}
       </div>
     </main>

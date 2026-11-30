@@ -146,10 +146,10 @@ function RulesTab({ copy, initial, busy, onSave }: { copy: CleaningAssignCopy; i
                 <b className={rule.enabled ? "" : "is-off"}>{text.title}</b>
                 <span>{text.desc}</span>
               </div>
-              <button type="button" className="cas-icon" aria-label={copy.moveUp} disabled={busy || index === 0} onClick={() => move(index, -1)}>
+              <button type="button" className="cas-icon is-move" aria-label={copy.moveUp} disabled={busy || index === 0} onClick={() => move(index, -1)}>
                 ↑
               </button>
-              <button type="button" className="cas-icon" aria-label={copy.moveDown} disabled={busy || index === rules.length - 1} onClick={() => move(index, 1)}>
+              <button type="button" className="cas-icon is-move" aria-label={copy.moveDown} disabled={busy || index === rules.length - 1} onClick={() => move(index, 1)}>
                 ↓
               </button>
               <button
@@ -165,7 +165,7 @@ function RulesTab({ copy, initial, busy, onSave }: { copy: CleaningAssignCopy; i
           );
         })}
         <div style={{ paddingTop: 14 }}>
-          <button type="button" className="cas-btn is-gray" disabled={busy} onClick={() => commit(DEFAULT_ASSIGN_RULES.map((r) => ({ ...r })))}>
+          <button type="button" className="cas-textbtn" disabled={busy} onClick={() => commit(DEFAULT_ASSIGN_RULES.map((r) => ({ ...r })))}>
             {copy.resetRules}
           </button>
         </div>
@@ -208,7 +208,8 @@ function FixedTab({
   const people = new Map(view.people.map((p) => [p.userId, p]));
   const entriesOf = (name: string) => overrides[name] ?? view.fixed.filter((row) => row.propertyName === name).map((row) => ({ tier: row.tier, userId: row.userId }));
   const entries = entriesOf(property);
-  const maxTier = Math.max(3, ...entries.map((e) => e.tier)) + extraTiers;
+  // 아무도 없는 건물은 빈 순위를 쌓지 않고 안내 한 줄 + 1순위만.
+  const maxTier = (entries.length === 0 ? 1 : Math.max(3, ...entries.map((e) => e.tier))) + extraTiers;
   const commit = (next: Array<{ userId: string; tier: number }>) => {
     setOverrides({ ...overrides, [property]: next });
     onSave(property, next);
@@ -227,7 +228,7 @@ function FixedTab({
             }}
           >
             <span>{label(name)}</span>
-            <small>{entriesOf(name).length || "—"}</small>
+            {entriesOf(name).length > 0 ? <small>{entriesOf(name).length}</small> : null}
           </button>
         ))}
       </nav>
@@ -238,6 +239,7 @@ function FixedTab({
         <span className="cas-hintline" style={{ paddingBottom: 6 }}>
           {copy.fixedSub}
         </span>
+        {entries.length === 0 ? <p className="cas-tierhint">{copy.tierEmpty}</p> : null}
         {Array.from({ length: maxTier }, (_, i) => i + 1).map((tier) => {
           const tierText = fill(copy.tierLabel, { n: tier });
           const members = entries.filter((e) => e.tier === tier);
@@ -357,7 +359,6 @@ function PeopleTab({
             <input
               className="cas-memo"
               value={memos[p.userId] ?? p.profile.memo ?? ""}
-              placeholder={copy.memoPlaceholder}
               maxLength={200}
               aria-label={`${p.name} ${copy.colMemo}`}
               onChange={(event) => setMemos({ ...memos, [p.userId]: event.target.value })}

@@ -249,15 +249,13 @@ export type CleaningAssignCopy = {
   colTrainer: string;
   colFixed: string;
   colMemo: string;
-  memoPlaceholder: string;
   roomsTitle: string;
   roomsSub: string;
-  headcount: string; // "보통 {n}명"
+  headcount: string; // "{n}명" — 큰 방 숫자 칸(2026-12-01 「보통」 뺌)
   saved: string;
   // ── 비교표 ──
   compareTitle: string;
   excludeToggle: string;
-  payNote: string;
   avgPerRoom: string;
   avgMinutes: string;
   flagged: string; // "평균에서 {n}% 넘게 벗어남"
@@ -269,7 +267,15 @@ export type CleaningAssignCopy = {
   checkNone: string;
   attendanceLink: string;
   readGuide: string;
-  chartCaption: string;
+  chartCaption: string; // 그래프 제목 "청소한 방과 급여"
+  chartX: string;
+  chartY: string;
+  chartAvg: string; // "평균 {v}/방"
+  legHigh: string;
+  legLow: string;
+  legIn: string;
+  legOut: string;
+  offCount: string; // "벗어난 사람"
   colDays: string;
   colAssigned: string;
   colCleaned: string;
@@ -277,7 +283,10 @@ export type CleaningAssignCopy = {
   colPay: string;
   colPerRoom: string;
   colPerMinutes: string;
-  colSignal: string;
+  colSignal: string; // Excel · PDF 칸 이름(화면은 colDiff)
+  colDiff: string; // "평균과 차이"
+  diffHigh: string; // "높음"
+  diffLow: string; // "낮음"
   sigHigh: string; // "방당 급여 평균보다 {n}% 높음 — 확인"
   sigLow: string; // "방당 급여 평균보다 {n}% 낮음"
   sigTrainee: string;
@@ -288,6 +297,7 @@ export type CleaningAssignCopy = {
   hoursUnit: string; // "{n}시간"
   daysUnit: string; // "{n}일"
   compareEmpty: string;
+  tierEmpty: string; // 고정 인력 빈 건물 안내 한 줄
   // ── 모바일 — 내 시프트 ──
   /** 2026-10-22 다듬기(HIG) — 내 시프트 · 오늘 내 방 */
   applyNextMonth: string; // "{m}월 신청"
@@ -753,12 +763,12 @@ const ko: CleaningAssignCopy = {
   always1: "견습은 혼자 두지 않아요 — 매니저 · 견습 담당이 있는 방에만",
   always2: "같은 사람을 같은 방에 두 번 넣지 않아요",
   always3: "큰 방은 보통 인원까지 채워요",
-  always4: "그날 신청한 사람만 제안해요 — 신청 안 한 사람은 「대신 넣기」로",
+  always4: "그날 신청한 사람만 제안해요 — 신청 안 한 사람은 ‘대신 넣기’로",
   rule_fixed_staff: "건물 고정 인력 먼저",
-  rule_fixed_staff_desc: "「건물별 고정 인력」의 1순위 → 2순위 → 3순위, 그날 신청한 사람만",
+  rule_fixed_staff_desc: "‘건물별 고정 인력’의 1순위 → 2순위 → 3순위, 그날 신청한 사람만",
   rule_fewest_rooms: "배정 전인 사람 먼저 · 방이 적은 사람 먼저",
   rule_fewest_rooms_desc: "방이 0개인 사람부터, 그다음 그날 방이 적은 순 — 고르게 나눠요",
-  rule_priority: "「우선 배정」 표시 먼저",
+  rule_priority: "‘우선 배정’ 표시 먼저",
   rule_priority_desc: "사람별에서 켜 둔 사람(일 잘하는 · 자주 나오는 고정 인력)",
   rule_same_building: "같은 건물끼리 묶기",
   rule_same_building_desc: "이미 그 건물에 방이 있는 사람 먼저 — 건물 사이 이동을 줄여요",
@@ -782,14 +792,12 @@ const ko: CleaningAssignCopy = {
   colTrainer: "견습 담당",
   colFixed: "고정 건물",
   colMemo: "메모 (관리자만)",
-  memoPlaceholder: "관리자끼리만 봐요",
   roomsTitle: "큰 방 · 보통 인원",
   roomsSub: "보통 2명이 들어가는 방을 정해 두면 제안이 그 인원만큼 채워요. 나머지는 1명.",
-  headcount: "보통 {n}명",
+  headcount: "{n}명",
   saved: "저장했어요",
   compareTitle: "청소 월 비교표",
   excludeToggle: "견습 · 직원 빼고 비교",
-  payNote: "급여는 근태 · 급여 화면 값 그대로",
   avgPerRoom: "평균 방당 급여",
   avgMinutes: "평균 방당 시간",
   flagged: "평균에서 {n}% 넘게 벗어남",
@@ -799,9 +807,17 @@ const ko: CleaningAssignCopy = {
   checkMinutes: "방당 {min}분",
   checkMore: "{n}명 더 · 표에서 신호 있는 사람만 보기",
   checkNone: "이번 달은 평균에서 크게 벗어난 사람이 없어요",
-  attendanceLink: "출근 기록 보기",
-  readGuide: "방당 급여 = 그달 급여 ÷ 청소한 방(자기 기록이 있는 방만 1개). 벗어났다고 잘못은 아니에요 — 다른 일 · 큰 방 · 이동이 많았을 수 있어요.",
-  chartCaption: "청소한 방(가로) · 급여(세로) — 선은 평균 방당 급여",
+  attendanceLink: "출근 기록",
+  readGuide: "방당 급여 = 그달 급여 ÷ 청소한 방(자기 기록이 있는 방만 1개). 벗어났다고 잘못은 아니에요 — 다른 일 · 큰 방 · 이동이 많았을 수 있어요. 급여는 근태 · 급여 화면 값 그대로예요.",
+  chartCaption: "청소한 방과 급여",
+  chartX: "청소한 방",
+  chartY: "급여",
+  chartAvg: "평균 {v}/방",
+  legHigh: "평균보다 높음",
+  legLow: "평균보다 낮음",
+  legIn: "범위 안",
+  legOut: "비교에서 뺌",
+  offCount: "벗어난 사람",
   colDays: "근무일",
   colAssigned: "배정 방",
   colCleaned: "청소한 방",
@@ -810,16 +826,20 @@ const ko: CleaningAssignCopy = {
   colPerRoom: "방당 급여",
   colPerMinutes: "방당 시간",
   colSignal: "신호",
+  colDiff: "평균과 차이",
+  diffHigh: "높음",
+  diffLow: "낮음",
   sigHigh: "방당 급여 평균보다 {n}% 높음 — 확인",
   sigLow: "방당 급여 평균보다 {n}% 낮음",
   sigTrainee: "견습 — 비교에서 빠짐",
   sigStaff: "직원 — 비교에서 빠짐",
-  showAll: "전체 보기",
-  showFlagged: "신호 있는 사람만",
+  showAll: "전체",
+  showFlagged: "확인할 사람",
   minutesUnit: "분",
   hoursUnit: "{n}시간",
   daysUnit: "{n}일",
   compareEmpty: "이 달에는 배정 기록이 없어요",
+  tierEmpty: "아직 아무도 없어요 — 1순위부터 넣으면 그날 신청한 사람 중에서 먼저 들어가요",
   applyNextMonth: "{m}월 신청",
   nextMonthDue: "{m}월 신청은 월말까지 · {n}일 남음",
   nextShift: "다음 근무",
@@ -1299,14 +1319,12 @@ const ja: CleaningAssignCopy = {
   colTrainer: "見習い担当",
   colFixed: "固定の建物",
   colMemo: "メモ（管理者のみ）",
-  memoPlaceholder: "管理者同士だけが見ます",
   roomsTitle: "大部屋 · 通常人数",
   roomsSub: "通常2人で入る部屋を決めておくと、提案がその人数まで埋めます。ほかは1人。",
-  headcount: "通常{n}人",
+  headcount: "{n}人",
   saved: "保存しました",
   compareTitle: "清掃 月比較表",
   excludeToggle: "見習い · 社員を除いて比較",
-  payNote: "給与は勤怠 · 給与画面の値をそのまま",
   avgPerRoom: "平均 1室あたり給与",
   avgMinutes: "平均 1室あたり時間",
   flagged: "平均から{n}%以上ずれ",
@@ -1316,9 +1334,17 @@ const ja: CleaningAssignCopy = {
   checkMinutes: "1室あたり{min}分",
   checkMore: "あと{n}人 · 表でシグナルのある人だけ表示",
   checkNone: "今月は平均から大きくずれた人はいません",
-  attendanceLink: "出勤記録を見る",
-  readGuide: "1室あたり給与 = その月の給与 ÷ 清掃した部屋（自分の記録がある部屋だけ1室）。ずれていても誤りとは限りません — ほかの業務 · 大部屋 · 移動が多かった可能性があります。",
-  chartCaption: "清掃した部屋（横）· 給与（縦）— 線は平均 1室あたり給与",
+  attendanceLink: "出勤記録",
+  readGuide: "1室あたり給与 = その月の給与 ÷ 清掃した部屋（自分の記録がある部屋だけ1室）。ずれていても誤りとは限りません — ほかの業務 · 大部屋 · 移動が多かった可能性があります。給与は勤怠 · 給与画面の値をそのまま使います。",
+  chartCaption: "清掃した部屋と給与",
+  chartX: "清掃した部屋",
+  chartY: "給与",
+  chartAvg: "平均 {v}/室",
+  legHigh: "平均より高い",
+  legLow: "平均より低い",
+  legIn: "範囲内",
+  legOut: "比較から除外",
+  offCount: "ずれが大きい人",
   colDays: "勤務日",
   colAssigned: "割り当て部屋",
   colCleaned: "清掃した部屋",
@@ -1327,16 +1353,20 @@ const ja: CleaningAssignCopy = {
   colPerRoom: "1室あたり給与",
   colPerMinutes: "1室あたり時間",
   colSignal: "シグナル",
+  colDiff: "平均との差",
+  diffHigh: "高い",
+  diffLow: "低い",
   sigHigh: "1室あたり給与が平均より{n}%高い — 確認",
   sigLow: "1室あたり給与が平均より{n}%低い",
   sigTrainee: "見習い — 比較から除外",
   sigStaff: "社員 — 比較から除外",
-  showAll: "すべて表示",
-  showFlagged: "シグナルのある人だけ",
+  showAll: "すべて",
+  showFlagged: "確認する人",
   minutesUnit: "分",
   hoursUnit: "{n}時間",
   daysUnit: "{n}日",
   compareEmpty: "この月は割り当ての記録がありません",
+  tierEmpty: "まだ誰もいません — 1順位から入れると、その日申請した人の中で先に入ります",
   applyNextMonth: "{m}月を申請",
   nextMonthDue: "{m}月の申請は月末まで · あと{n}日",
   nextShift: "次の勤務",
@@ -1816,14 +1846,12 @@ const en: CleaningAssignCopy = {
   colTrainer: "Trainer",
   colFixed: "Regular in",
   colMemo: "Note (managers only)",
-  memoPlaceholder: "Only managers see this",
   roomsTitle: "Large rooms · usual headcount",
   roomsSub: "Mark rooms that usually take 2 people and suggestions fill them to that number. Others take 1.",
-  headcount: "Usually {n}",
+  headcount: "{n}",
   saved: "Saved",
   compareTitle: "Cleaning monthly comparison",
   excludeToggle: "Exclude trainees and staff",
-  payNote: "Pay comes straight from Attendance · Payroll",
   avgPerRoom: "Average pay per room",
   avgMinutes: "Average time per room",
   flagged: "More than {n}% off average",
@@ -1833,9 +1861,17 @@ const en: CleaningAssignCopy = {
   checkMinutes: "{min} min per room",
   checkMore: "{n} more · show only flagged people in the table",
   checkNone: "Nobody is far off the average this month",
-  attendanceLink: "View attendance",
-  readGuide: "Pay per room = monthly pay ÷ rooms cleaned (each room with your own record counts as 1). Being off isn't a mistake — other work, large rooms or travel may explain it.",
-  chartCaption: "Rooms cleaned (across) · pay (up) — the line is average pay per room",
+  attendanceLink: "Attendance",
+  readGuide: "Pay per room = monthly pay ÷ rooms cleaned (each room with your own record counts as 1). Being off isn't a mistake — other work, large rooms or travel may explain it. Pay comes straight from Attendance · Payroll.",
+  chartCaption: "Rooms cleaned and pay",
+  chartX: "Rooms cleaned",
+  chartY: "Pay",
+  chartAvg: "Average {v}/room",
+  legHigh: "Above average",
+  legLow: "Below average",
+  legIn: "Within range",
+  legOut: "Left out",
+  offCount: "Off average",
   colDays: "Days",
   colAssigned: "Assigned",
   colCleaned: "Cleaned",
@@ -1844,16 +1880,20 @@ const en: CleaningAssignCopy = {
   colPerRoom: "Per room",
   colPerMinutes: "Min per room",
   colSignal: "Signal",
+  colDiff: "vs average",
+  diffHigh: "high",
+  diffLow: "low",
   sigHigh: "{n}% above average pay per room — check",
   sigLow: "{n}% below average pay per room",
   sigTrainee: "Trainee — not compared",
   sigStaff: "Staff — not compared",
-  showAll: "Show all",
-  showFlagged: "Flagged only",
+  showAll: "All",
+  showFlagged: "To check",
   minutesUnit: " min",
   hoursUnit: "{n} h",
   daysUnit: "{n}",
   compareEmpty: "No assignments this month",
+  tierEmpty: "No one yet — people in tier 1 go first among those who signed up that day",
   applyNextMonth: "Apply for {mon}",
   nextMonthDue: "{mon} applications close at month end · {n} days left",
   nextShift: "Next shift",

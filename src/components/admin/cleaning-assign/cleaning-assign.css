@@ -202,6 +202,16 @@
 .adm .cas-set { display: grid; grid-template-columns: minmax(0, 760px) minmax(0, 1fr); gap: 56px; align-items: start; }
 .adm .cas-rule { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 6px 4px; border-bottom: .5px solid #e4e3e9; background: #fff; transition: background 150ms ease; }
 .adm .cas-rule.is-drag { background: #f4f1fd; border-radius: 10px; }
+/* ↑↓ 는 올린 줄 · 키보드 초점이 있는 줄에만 — 자리는 그대로 둬서 줄이 흔들리지 않는다 */
+.adm .cas-rule .cas-icon.is-move { opacity: 0; transition: opacity 150ms ease; }
+.adm .cas-rule:hover, .adm .cas-rule:focus-within { background: #f7f6fa; }
+.adm .cas-rule:hover .cas-icon.is-move, .adm .cas-rule:focus-within .cas-icon.is-move { opacity: 1; }
+.adm .cas-rule:hover .cas-icon.is-move:disabled, .adm .cas-rule:focus-within .cas-icon.is-move:disabled { opacity: .3; cursor: default; }
+@media (hover: none) { .adm .cas-rule .cas-icon.is-move { opacity: 1; } .adm .cas-rule .cas-icon.is-move:disabled { opacity: .3; } }
+.adm .cas-textbtn { height: 36px; padding: 0; border: 0; background: none; color: #6b6878; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.adm .cas-textbtn:hover:not(:disabled) { color: #16141f; }
+.adm .cas-textbtn:disabled { opacity: .5; cursor: default; }
+.adm .cas-tierhint { margin: 0; padding: 12px 0 4px; font-size: 13px; color: #6b6878; }
 .adm .cas-rule__grip { width: 20px; color: #a8a5b3; cursor: grab; letter-spacing: -2px; user-select: none; }
 .adm .cas-rule__n { width: 22px; font-size: 15px; font-weight: 600; color: #6b6878; }
 .adm .cas-rule__main { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -234,14 +244,17 @@
 .adm .cas-trow.is-head { min-height: 36px; font-size: 12px; color: #6b6878; }
 .adm .cas-trow > b { font-size: 15px; font-weight: 600; }
 .adm .cas-trow .cas-dim { font-size: 13px; color: #6b6878; }
-.adm .cas-memo { height: 36px; width: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: #f7f6fa; font: inherit; font-size: 13px; color: #16141f; }
+.adm .cas-memo { height: 36px; width: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; box-shadow: inset 0 -.5px 0 #e4e3e9; font: inherit; font-size: 13px; color: #16141f; }
 .adm .cas-memo:focus { outline: 2px solid #7a52e6; }
+/* 기본 출근 시각 — 공용 시간 선택기의 코드용 글꼴 대신 본문 글꼴 + 자릿수 맞춤(이 표만) */
+.adm .cas-trow .atp__trigger { font-family: inherit; font-weight: 500; font-variant-numeric: tabular-nums; }
 .adm .cas-rooms-set { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 32px; }
 .adm .cas-roomset { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: .5px solid #e4e3e9; }
 .adm .cas-roomset b { font-size: 15px; font-weight: 600; }
 .adm .cas-step { display: inline-flex; align-items: center; gap: 4px; }
-.adm .cas-step button { width: 32px; height: 32px; border: 0; border-radius: 8px; background: #f4f4f7; font: inherit; font-size: 16px; cursor: pointer; }
-.adm .cas-step span { min-width: 56px; text-align: center; font-size: 13px; }
+.adm .cas-step button { width: 32px; height: 32px; border: 0; border-radius: 8px; background: #f4f4f7; font: inherit; font-size: 16px; cursor: pointer; transition: opacity 150ms ease; }
+.adm .cas-step button:disabled { opacity: .35; cursor: default; }
+.adm .cas-step span { min-width: 56px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 .adm .cas-step span.is-big { color: #5a30cf; font-weight: 600; }
 
 /* 비교표 */
@@ -250,7 +263,6 @@
 .adm .cas-cmp-nums > div { display: flex; flex-direction: column; gap: 4px; }
 .adm .cas-cmp-nums span, .adm .cas-cmp-nums button { font-size: 13px; color: #6b6878; }
 .adm .cas-cmp-nums b { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
-.adm .cas-cmp-nums b.is-warn { color: #c5282e; }
 .adm .cas-check-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 52px; border-bottom: .5px solid #e4e3e9; }
 .adm .cas-check-row b { font-size: 15px; font-weight: 600; }
 .adm .cas-check-row span { font-size: 14px; color: #3a3746; }
@@ -262,11 +274,31 @@
 .adm .cas-crow.is-head { min-height: 36px; font-size: 12px; color: #6b6878; }
 .adm .cas-crow.is-dim { opacity: .6; }
 .adm .cas-crow .r { text-align: right; font-variant-numeric: tabular-nums; }
-.adm .cas-crow .is-hi { color: #b4232a; font-weight: 600; }
-.adm .cas-crow .is-lo { color: #8a4b00; font-weight: 600; }
-.adm .cas-crow .sig { font-size: 13px; color: #6b6878; }
-.adm .cas-crow .sig.is-hi { color: #b4232a; font-weight: 600; }
-.adm .cas-crow .sig.is-lo { color: #8a4b00; font-weight: 600; }
+.adm .cas-crow .cas-per { font-weight: 600; }
+.adm .cas-crow .sig { font-size: 13px; color: #6b6878; font-variant-numeric: tabular-nums; }
+/* 평균과 차이 — 색은 점에만, 글자는 본문 색(2026-12-01 시안 CttjvawB…) */
+.adm .cas-crow .sig.is-hi, .adm .cas-crow .sig.is-lo { display: inline-flex; align-items: center; gap: 8px; color: #16141f; font-size: 14px; font-weight: 500; }
+.adm .cas-crow .sig.is-hi::before, .adm .cas-crow .sig.is-lo::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c5282e; }
+.adm .cas-crow .sig.is-lo::before { background: #d98a1f; }
+.adm .cas-crow .sig small { font-size: 13px; font-weight: 400; color: #6b6878; }
+.adm .cas-thr { width: 240px; }
+.adm .cas-link { display: inline-flex; align-items: center; min-height: 36px; padding: 0 4px; border-radius: 8px; color: #5a30cf; font-weight: 500; white-space: nowrap; text-decoration: none; }
+.adm .cas-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.adm .cas-link:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
+.adm .cas-chart { max-width: 100%; height: auto; overflow: visible; font-variant-numeric: tabular-nums; }
+.adm .cas-chart__halo { stroke: #fff; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
+.adm .cas-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: #6b6878; }
+.adm .cas-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.adm .cas-legend i { width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
+.adm .cas-legend i.is-high { background: #c5282e; }
+.adm .cas-legend i.is-low { background: #d98a1f; }
+.adm .cas-legend i.is-in { background: #7a52e6; }
+.adm .cas-legend i.is-out { background: #fff; border: 1.5px solid #a8a5b3; }
+/* 표 위 「전체 / 확인할 사람」 — 같은 .cas-seg 의 작은 크기 */
+.adm .cas-seg.is-sm { align-self: flex-start; gap: 2px; padding: 3px; border-radius: 10px; }
+.adm .cas-seg.is-sm > button { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 400; cursor: pointer; }
+.adm .cas-seg.is-sm > button.on { background: #fff; color: #16141f; font-weight: 500; }
+.adm .cas-seg.is-sm > button span { margin-left: 6px; color: #8b8797; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1180px) {
   .adm .cas-grid, .adm .cas-set, .adm .cas-cmp-top { grid-template-columns: minmax(0, 1fr); }

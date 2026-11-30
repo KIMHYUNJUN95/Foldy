@@ -11,6 +11,7 @@ import { AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast
 import type { Dictionary } from "@/lib/i18n";
 import { fill, type CleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import { computeCompare, devText, flaggedRows, type CompareComputedRow } from "@/lib/cleaning-assign/compare";
+import { layoutCompareChart, type ChartTone } from "@/lib/cleaning-assign/compare-chart";
 import type { CompareRow } from "@/lib/cleaning-assign/data";
 import { FLAG_THRESHOLD_OPTIONS } from "@/lib/cleaning-assign/rules";
 import { yen } from "./format";
@@ -27,6 +28,11 @@ type Shared = Dictionary["admin"]["shared"];
 
 type Row = CompareComputedRow;
 
+const DOT_FILL: Record<ChartTone, string> = { high: "#C5282E", in: "#7A52E6", low: "#D98A1F", out: "#FFFFFF" };
+
+/** 「75.0」 → 「75」 · 「66.5」 그대로 — 끝의 .0 만 뗀다. */
+const hoursText = (minutes: number) => (minutes / 60).toFixed(1).replace(/\.0$/, "");
+
 export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, locale, shared }: { rows: CompareRow[]; ym: string; threshold: number; copy: CleaningAssignCopy; locale: string; shared: Shared }) {
   const [exclude, setExclude] = useState(true);
   const [threshold, setThreshold] = useState(initialThreshold);
@@ -41,35 +47,40 @@ export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, loc
   const checks = flagged.slice(0, 3);
   const table = onlyFlagged ? flagged : data.rows;
 
-  // 점 그래프 — 가로 청소한 방 · 세로 급여.
+  // 점 그래프 — 가로 청소한 방 · 세로 급여. 자리 계산은 순수 모듈(`layoutCompareChart`).
+  const avgLabel = fill(copy.chartAvg, { v: yen(data.avg) });
   const chart = useMemo(() => {
-    const counted = data.rows.filter((row) => row.cleaned > 0);
-    const maxX = Math.max(10, ...counted.map((row) => row.cleaned)) * 1.1;
-    const maxY = Math.max(10000, ...counted.map((row) => row.pay)) * 1.1;
-    const W = 460;
-    const x0 = 44;
-    const y0 = 260;
-    const sx = (v: number) => x0 + (v / maxX) * (W - x0 - 20);
-    const sy = (v: number) => y0 - (v / maxY) * (y0 - 16);
-    const lineEndX = Math.min(maxX, maxY / Math.max(1, data.avg));
-    return {
-      dots: counted.map((row) => ({ flagged: row.dev !== null && Math.abs(row.dev) > threshold, high: (row.dev ?? 0) > 0, name: row.name, x: sx(row.cleaned), y: sy(row.pay), dim: Boolean(row.excluded), dev: row.dev })),
-      line: data.avg > 0 ? { x1: sx(0), x2: sx(lineEndX), y1: sy(0), y2: sy(lineEndX * data.avg) } : null,
-      maxX,
-      maxY,
-      sx,
-      sy,
-    };
-  }, [data, threshold]);
+    const tone = (row: Row): ChartTone => (row.excluded ? "out" : row.dev !== null && row.dev > threshold ? "high" : row.dev !== null && row.dev < -threshold ? "low" : "in");
+    const points = data.rows.filter((row) => row.cleaned > 0).map((row) => ({ dev: row.dev, key: row.userId, name: row.name, pay: row.pay, rooms: row.cleaned, tone: tone(row) }));
+    return layoutCompareChart(points, data.avg, { avgLabel, width: 460 });
+  }, [data, threshold, avgLabel]);
 
   const signal = (row: Row) => {
     if (row.excluded === "trainee") return { className: "sig", text: copy.sigTrainee };
     if (row.excluded === "staff") return { className: "sig", text: copy.sigStaff };
     if (row.dev === null) return { className: "sig", text: "—" };
-    if (row.dev > threshold) return { className: "sig is-hi", text: fill(copy.sigHigh, { n: row.dev }) };
-    if (row.dev < -threshold) return { className: "sig is-lo", text: fill(copy.sigLow, { n: Math.abs(row.dev) }) };
-    return { className: "sig", text: `${row.dev >= 0 ? "+" : "−"}${Math.abs(row.dev)}%` };
+    if (row.dev > threshold) return { className: "sig is-hi", text: devText(row.dev), word: copy.diffHigh };
+    if (row.dev < -threshold) return { className: "sig is-lo", text: devText(row.dev), word: copy.diffLow };
+    return { className: "sig", text: devText(row.dev) };
   };
+
+  const thresholdPicker = (
+    <div className="cas-thr">
+      <AdmDropdown
+        size="sm"
+        value={String(threshold)}
+        ariaLabel={fill(copy.flagged, { n: threshold })}
+        onChange={(value) => {
+          const next = Number(value);
+          setThreshold(next);
+          startTransition(async () => {
+            await saveFlagThreshold({ threshold: next });
+          });
+        }}
+        options={FLAG_THRESHOLD_OPTIONS.map((n) => ({ label: fill(copy.flagged, { n }), value: String(n) }))}
+      />
+    </div>
+  );
 
   return (
     <div className="cas">
@@ -94,8 +105,8 @@ export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, loc
           <input type="checkbox" checked={exclude} onChange={(event) => setExclude(event.target.checked)} />
           {copy.excludeToggle}
         </label>
+        {rows.length > 0 ? thresholdPicker : null}
         <span className="cas-sp" />
-        <span className="cas-hintline">{copy.payNote}</span>
         <AdminExportButtons
           onExportXls={() => exportCompareWorkbook({ exclude, threshold, ym })}
           onExportPdf={() => exportCompareReport({ exclude, threshold, ym })}
@@ -124,22 +135,8 @@ export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, loc
                   </b>
                 </div>
                 <div>
-                  <div style={{ maxWidth: 220 }}>
-                    <AdmDropdown
-                      size="sm"
-                      value={String(threshold)}
-                      ariaLabel={fill(copy.flagged, { n: threshold })}
-                      onChange={(value) => {
-                        const next = Number(value);
-                        setThreshold(next);
-                        startTransition(async () => {
-                          await saveFlagThreshold({ threshold: next });
-                        });
-                      }}
-                      options={FLAG_THRESHOLD_OPTIONS.map((n) => ({ label: fill(copy.flagged, { n }), value: String(n) }))}
-                    />
-                  </div>
-                  <b className={flagged.length > 0 ? "is-warn" : ""}>
+                  <span>{copy.offCount}</span>
+                  <b>
                     {flagged.length}
                     <small style={{ fontSize: 13, fontWeight: 500, color: "#6b6878", marginLeft: 2 }}>{copy.unitPerson}</small>
                   </b>
@@ -160,8 +157,9 @@ export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, loc
                       {" · "}
                       {fill(copy.checkMinutes, { min: row.perMinutes ?? 0 })}
                     </span>
-                    <Link className="cas-btn is-gray" href={`/admin/attendance/staff/${row.userId}?ym=${ym}`}>
+                    <Link className="cas-link" href={`/admin/attendance/staff/${row.userId}?ym=${ym}`}>
                       {copy.attendanceLink}
+                      <span aria-hidden="true"> ›</span>
                     </Link>
                   </div>
                 ))}
@@ -178,42 +176,79 @@ export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, loc
 
             <figure className="cas-fig">
               <figcaption>{copy.chartCaption}</figcaption>
-              <svg role="img" aria-label={copy.chartCaption} width="460" height="290" viewBox="0 0 460 290">
-                <line x1="44" y1="260" x2="440" y2="260" stroke="#E4E3E9" />
-                <line x1="44" y1="16" x2="44" y2="260" stroke="#E4E3E9" />
-                <text x="44" y="280" fontSize="11" fill="#6B6878">
-                  0
+              <svg role="img" aria-label={copy.chartCaption} className="cas-chart" width={chart.width} height={chart.height} viewBox={`0 0 ${chart.width} ${chart.height}`}>
+                {chart.yTicks.map((tick) => (
+                  <g key={tick.value}>
+                    <line x1={chart.x0} x2={chart.right} y1={tick.y} y2={tick.y} stroke="#EEEDF2" />
+                    <text x={chart.x0 - 8} y={tick.y + 4} fontSize="11" fill="#6B6878" textAnchor="end">
+                      {yen(tick.value)}
+                    </text>
+                  </g>
+                ))}
+                <line x1={chart.x0} x2={chart.right} y1={chart.y0} y2={chart.y0} stroke="#D8D6DF" />
+                {chart.xTicks.map((tick) => (
+                  <text key={tick.value} x={tick.x} y={chart.y0 + 18} fontSize="11" fill="#6B6878" textAnchor="middle">
+                    {tick.value}
+                  </text>
+                ))}
+                <text x={chart.right} y={chart.y0 + 36} fontSize="11" fill="#6B6878" textAnchor="end">
+                  {`${copy.chartX} →`}
                 </text>
-                <text x="400" y="280" fontSize="11" fill="#6B6878">
-                  {Math.round(chart.maxX)}
+                <text x={chart.x0 - 8} y={chart.top - 10} fontSize="11" fill="#6B6878" textAnchor="end">
+                  {copy.chartY}
                 </text>
-                <text x="0" y="22" fontSize="11" fill="#6B6878">
-                  {yen(chart.maxY)}
-                </text>
-                {chart.line ? <line x1={chart.line.x1} y1={chart.line.y1} x2={chart.line.x2} y2={chart.line.y2} stroke="#B9A6F2" strokeWidth="1.5" strokeDasharray="4 4" /> : null}
+                {chart.avgLine ? (
+                  <>
+                    <line x1={chart.avgLine.x1} y1={chart.avgLine.y1} x2={chart.avgLine.x2} y2={chart.avgLine.y2} stroke="#A896EA" strokeWidth="1.5" strokeDasharray="4 4" />
+                    <text x={chart.avgLine.labelX} y={chart.avgLine.labelY} fontSize="11" fill="#5B3FC4" className="cas-chart__halo">
+                      {avgLabel}
+                    </text>
+                  </>
+                ) : null}
                 {chart.dots.map((dot) => (
-                  <g key={dot.name + dot.x}>
-                    <circle cx={dot.x} cy={dot.y} r={dot.flagged ? 6 : 5} fill={dot.dim ? "#FFFFFF" : dot.flagged ? (dot.high ? "#C5282E" : "#D98A1F") : "#7A52E6"} stroke={dot.dim ? "#A8A5B3" : "#FFFFFF"} strokeWidth="1.5">
-                      <title>{dot.name}</title>
-                    </circle>
-                    {dot.flagged ? (
-                      <text x={dot.x + 9} y={dot.y + 4} fontSize="12" fontWeight="600" fill={dot.high ? "#B4232A" : "#8A4B00"}>
-                        {`${dot.name} ${devText(dot.dev ?? 0)}`}
-                      </text>
-                    ) : null}
+                  <circle key={dot.key} cx={dot.cx} cy={dot.cy} r={dot.r} fill={DOT_FILL[dot.tone]} stroke={dot.tone === "out" ? "#A8A5B3" : "#FFFFFF"} strokeWidth="2">
+                    <title>{`${dot.name} · ${fill(copy.checkLine, { pay: yen(dot.pay), rooms: dot.rooms })}`}</title>
+                  </circle>
+                ))}
+                {chart.labels.map((label) => (
+                  <g key={label.key} aria-hidden="true">
+                    {label.leader ? <line x1={label.leader.x1} y1={label.leader.y1} x2={label.leader.x2} y2={label.leader.y2} stroke="#C9C6D3" /> : null}
+                    <text x={label.x} y={label.y} fontSize="12" fill="#1D1B24" textAnchor={label.anchor} className="cas-chart__halo">
+                      {label.name} <tspan fill="#6B6878">{label.pct}</tspan>
+                    </text>
                   </g>
                 ))}
               </svg>
+              <div className="cas-legend" style={{ paddingLeft: chart.x0 }}>
+                {(
+                  [
+                    ["high", copy.legHigh],
+                    ["low", copy.legLow],
+                    ["in", copy.legIn],
+                    ["out", copy.legOut],
+                  ] as const
+                ).map(([tone, text]) => (
+                  <span key={tone}>
+                    <i className={`is-${tone}`} aria-hidden="true" />
+                    {text}
+                  </span>
+                ))}
+              </div>
             </figure>
           </div>
 
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className={`cas-btn ${onlyFlagged ? "is-ghost" : "is-soft"}`} onClick={() => setOnlyFlagged(false)}>
-              {copy.showAll}
-            </button>
-            <button type="button" className={`cas-btn ${onlyFlagged ? "is-soft" : "is-ghost"}`} onClick={() => setOnlyFlagged(true)}>
-              {copy.showFlagged}
-            </button>
+          <div className="cas-seg is-sm" role="group" aria-label={copy.compareTitle}>
+            {(
+              [
+                [false, copy.showAll, data.rows.length],
+                [true, copy.showFlagged, flagged.length],
+              ] as const
+            ).map(([value, text, n]) => (
+              <button key={text} type="button" aria-pressed={onlyFlagged === value} className={onlyFlagged === value ? "on" : ""} onClick={() => setOnlyFlagged(value)}>
+                {text}
+                <span>{n}</span>
+              </button>
+            ))}
           </div>
           <div className="cas-table" role="table" aria-label={copy.compareTitle}>
             <div className="cas-crow is-head" role="row">
@@ -225,25 +260,24 @@ export function AssignCompare({ rows, ym, threshold: initialThreshold, copy, loc
               <span className="r">{copy.colPay}</span>
               <span className="r">{copy.colPerRoom} ↓</span>
               <span className="r">{copy.colPerMinutes}</span>
-              <span>{copy.colSignal}</span>
+              <span>{copy.colDiff}</span>
             </div>
             {table.map((row) => {
               const sig = signal(row);
-              const hi = row.dev !== null && row.dev > threshold;
-              const lo = row.dev !== null && row.dev < -threshold;
               return (
                 <div key={row.userId} className={`cas-crow${row.excluded ? " is-dim" : ""}`} role="row">
                   <span style={{ fontSize: 15, fontWeight: 600 }}>{row.name}</span>
                   <span>{fill(copy.daysUnit, { n: row.days })}</span>
                   <span className="r">{row.assigned}</span>
                   <span className="r">{row.cleaned}</span>
-                  <span className="r">{fill(copy.hoursUnit, { n: (row.paidMinutes / 60).toFixed(1) })}</span>
+                  <span className="r">{fill(copy.hoursUnit, { n: hoursText(row.paidMinutes) })}</span>
                   <span className="r">{yen(row.pay)}</span>
-                  <span className={`r${hi ? " is-hi" : lo ? " is-lo" : ""}`} style={{ fontWeight: 700 }}>
-                    {row.perRoom === null ? "—" : yen(row.perRoom)}
-                  </span>
+                  <span className="r cas-per">{row.perRoom === null ? "—" : yen(row.perRoom)}</span>
                   <span className="r">{row.perMinutes === null ? "—" : `${row.perMinutes}${copy.minutesUnit}`}</span>
-                  <span className={sig.className}>{sig.text}</span>
+                  <span className={sig.className}>
+                    {sig.text}
+                    {sig.word ? <small>{sig.word}</small> : null}
+                  </span>
                 </div>
               );
             })}

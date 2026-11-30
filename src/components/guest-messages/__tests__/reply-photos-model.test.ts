@@ -24,6 +24,7 @@ const item = (id: string, status: AttachItem["status"] = "uploading"): AttachIte
   status,
   progress: status === "ready" ? 1 : 0,
   path: status === "ready" ? `org/conv/out/u/${id}.jpg` : null,
+  note: null,
 });
 
 const MB = 1024 * 1024;
@@ -229,7 +230,7 @@ describe("buildAttachItems — leaving the conversation while photos are being p
     let n = 0;
     const d: Parameters<typeof buildAttachItems>[1] = {
       room: () => 5,
-      prepare: async () => ({ ok: true as const, blob: new Blob(["x"]), mime: "image/jpeg" as const }),
+      prepare: async () => ({ ok: true as const, blob: new Blob(["x"]), mime: "image/jpeg" as const, note: null }),
       createUrl: () => {
         const url = `blob:${(n += 1)}`;
         created.push(url);
@@ -248,7 +249,7 @@ describe("buildAttachItems — leaving the conversation while photos are being p
   it("builds uploading items and reports unreadable ones", async () => {
     let i = 0;
     const { d, notices } = deps({
-      prepare: async () => ((i += 1) === 2 ? { ok: false as const, reason: "unreadable" as const } : { ok: true as const, blob: new Blob(["x"]), mime: "image/jpeg" as const }),
+      prepare: async () => ((i += 1) === 2 ? { ok: false as const, reason: "unreadable" as const } : { ok: true as const, blob: new Blob(["x"]), mime: "image/jpeg" as const, note: null }),
     });
     const items = await buildAttachItems([file(), file(), file()], d);
     expect(items).toHaveLength(2);
@@ -264,7 +265,7 @@ describe("buildAttachItems — leaving the conversation while photos are being p
       prepare: async () => {
         calls += 1;
         if (calls === 2) disposed = true;
-        return { ok: true as const, blob: new Blob(["x"]), mime: "image/jpeg" as const };
+        return { ok: true as const, blob: new Blob(["x"]), mime: "image/jpeg" as const, note: null };
       },
     });
     const items = await buildAttachItems([file(), file(), file()], d);
@@ -281,5 +282,73 @@ describe("buildAttachItems — leaving the conversation while photos are being p
     const items = await promise;
     expect(items).toHaveLength(1);
     expect(revoked).toHaveLength(2);
+  });
+});
+
+describe("GIF — 큰 GIF 고르기 · 멈춘 사진 안내(47 §4-1)", () => {
+  const choice = (id: string): AttachItem => ({ ...item(id), mime: "image/gif", status: "gif_choice" });
+
+  it("a big GIF waiting for the choice blocks sending and shows the question first", () => {
+    const state = photoComposerState([item("a", "ready"), choice("b")], null);
+    expect(state.choosing).toBe(true);
+    expect(photosBusy(state)).toBe(true);
+    expect(canSendWithPhotos("hi", state, "reply")).toBe(false);
+    expect(photoHintKey(state)).toBe("gif_choice");
+    // 메모 칸 · 막힌 대화에선 사진 줄이 꺼져 있어 묻지 않는다.
+    expect(photosBusy(photoComposerState([choice("b")], "note"))).toBe(false);
+  });
+
+  it("converted turns only a waiting GIF into an uploading still JPEG", () => {
+    const blob = new Blob(["jpg"]);
+    let state = attachReducer([choice("b")], { type: "converted", id: "b", blob, mime: "image/jpeg", previewUrl: "blob:new" });
+    expect(state[0]).toMatchObject({ status: "uploading", progress: 0, mime: "image/jpeg", note: "still", previewUrl: "blob:new", path: null });
+    expect(state[0].blob).toBe(blob);
+    // 이미 올라가는 칸에는 다시 적용하지 않는다.
+    state = attachReducer([item("c")], { type: "converted", id: "c", blob, mime: "image/jpeg", previewUrl: "blob:x" });
+    expect(state[0]).toMatchObject({ mime: "image/jpeg", note: null, previewUrl: "blob:c" });
+  });
+
+  it("at the 5-photo limit the limit hint wins over the still note", () => {
+    const five: AttachItem[] = ["a", "b", "c", "d", "e"].map((id) => ({ ...item(id, "ready"), note: id === "a" ? ("still" as const) : null }));
+    const state = photoComposerState(five, null);
+    expect(state.still).toBe(true);
+    expect(photoHintKey(state)).toBe("max");
+  });
+
+  it("a still photo adds the still note once uploads are done", () => {
+    const still: AttachItem = { ...item("a", "ready"), note: "still" };
+    const state = photoComposerState([still], null);
+    expect(state.still).toBe(true);
+    expect(photoHintKey(state)).toBe("still");
+    expect(photoHintKey(photoComposerState([{ ...item("a"), note: "still" }], null))).toBe("wait");
+    expect(canSendWithPhotos("", state, "reply")).toBe(true);
+  });
+
+  it("buildAttachItems keeps a choice GIF out of the upload queue (status gif_choice, mime gif)", async () => {
+    let n = 0;
+    const items = await buildAttachItems([new File(["g"], "a.gif", { type: "image/gif" })], {
+      room: () => 5,
+      prepare: async (f) => ({ ok: "choice" as const, blob: f }),
+      createUrl: () => `blob:${(n += 1)}`,
+      revoke: () => {},
+      isDisposed: () => false,
+      nextId: () => "g1",
+      onNotice: () => {},
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: "g1", status: "gif_choice", mime: "image/gif", note: null, path: null });
+  });
+
+  it("buildAttachItems carries the still note from prepare", async () => {
+    const items = await buildAttachItems([new File(["g"], "a.gif", { type: "image/gif" })], {
+      room: () => 5,
+      prepare: async () => ({ ok: true as const, blob: new Blob(["j"]), mime: "image/jpeg" as const, note: "still" as const }),
+      createUrl: () => "blob:1",
+      revoke: () => {},
+      isDisposed: () => false,
+      nextId: () => "s1",
+      onNotice: () => {},
+    });
+    expect(items[0]).toMatchObject({ status: "uploading", mime: "image/jpeg", note: "still" });
   });
 });

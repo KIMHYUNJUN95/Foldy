@@ -8,29 +8,52 @@
 
 import { compressImageFile } from "@/components/announcements/announcement-image-uploader";
 import { getPublicSupabaseEnv } from "@/lib/env";
-import { isReplyPhotoMime, type ReplyPhotoMime } from "@/lib/guest-messages/reply-photos";
-import { REPLY_PHOTO_SHRINK, compressionStep } from "@/components/guest-messages/reply-photos-model";
+import { REPLY_PHOTO_LIMITS } from "@/lib/guest-messages/reply-photos";
+import { REPLY_PHOTO_SHRINK, compressionStep, type PreparedPhoto } from "@/components/guest-messages/reply-photos-model";
 
-export type PreparedReplyPhoto =
-  | { ok: true; blob: File; mime: ReplyPhotoMime }
-  | { ok: false; reason: "unreadable" | "too_large" };
+export type { PreparedPhoto as PreparedReplyPhoto };
 
-/** 공용 압축으로 JPEG 로 줄이고, 3MB 를 넘으면 한 번 더 줄인다(사용자 결정 3). 열 수 없는 사진(변환 못 한 HEIC 등)은 막는다(결정 6). */
-export async function prepareReplyPhoto(file: File): Promise<PreparedReplyPhoto> {
+const isGif = (file: File) => file.type === "image/gif";
+
+/**
+ * 고른 사진 한 장을 올릴 모양으로(47 §4-1 「사진 답장」).
+ * - GIF + GIF 받는 채널(Airbnb): 줄이지 않고 원본 그대로(움직임 그대로). 3MB 넘으면 `choice` — 사람이 「멈춘 사진으로」를 고를 때까지 둔다.
+ * - GIF + GIF 안 받는 채널(Booking.com): 첫 장면 JPEG 로 바꾸고 `note: "still"`(칸에 「움직이지 않는 사진으로 보내요」).
+ * - 그 밖: 공용 압축으로 JPEG 로 줄이고, 3MB 를 넘으면 한 번 더 줄인다(사용자 결정 3). 열 수 없는 사진(변환 못 한 HEIC 등)은 막는다(결정 6).
+ */
+export async function prepareReplyPhoto(file: File, options: { acceptsGif: boolean }): Promise<PreparedPhoto> {
+  if (isGif(file) && options.acceptsGif) {
+    if (file.size <= 0) return { ok: false, reason: "unreadable" }; // 빈 파일은 「너무 커요」가 아니라 열 수 없는 사진
+    if (file.size <= REPLY_PHOTO_LIMITS.maxBytes) return { ok: true, blob: file, mime: "image/gif", note: null };
+    return { ok: "choice", blob: file };
+  }
+  const result = await toJpeg(file);
+  return result.ok === true && isGif(file) ? { ...result, note: "still" } : result;
+}
+
+/** 큰 GIF 를 「멈춘 사진으로」 고름 — 첫 장면 JPEG(`note: "still"`). */
+export async function convertGifToStill(file: Blob): Promise<PreparedPhoto> {
+  const source = file instanceof File ? file : new File([file], "photo.gif", { type: "image/gif" });
+  const result = await toJpeg(source);
+  return result.ok === true ? { ...result, note: "still" } : result;
+}
+
+/** 공용 압축으로 JPEG — 결과가 JPEG 가 아니면(그리기 못 함 → 원본이 그대로 돌아옴) 열 수 없는 사진으로 본다(GIF 가 몰래 새지 않게). */
+async function toJpeg(file: File): Promise<PreparedPhoto> {
   const once = async (options: Parameters<typeof compressImageFile>[1]) => {
     try {
       const out = await compressImageFile(file, options);
-      return isReplyPhotoMime(out.type) ? out : null;
+      return out.type === "image/jpeg" ? out : null;
     } catch {
       return null;
     }
   };
   const first = await once({ type: "image/jpeg" });
   if (!first) return { ok: false, reason: "unreadable" };
-  if (compressionStep(first.size, 0) === "ok") return { ok: true, blob: first, mime: first.type as ReplyPhotoMime };
+  if (compressionStep(first.size, 0) === "ok") return { ok: true, blob: first, mime: "image/jpeg", note: null };
   const second = await once({ type: "image/jpeg", ...REPLY_PHOTO_SHRINK });
   if (!second) return { ok: false, reason: "unreadable" };
-  if (compressionStep(second.size, 1) === "ok") return { ok: true, blob: second, mime: second.type as ReplyPhotoMime };
+  if (compressionStep(second.size, 1) === "ok") return { ok: true, blob: second, mime: "image/jpeg", note: null };
   return { ok: false, reason: "too_large" };
 }
 

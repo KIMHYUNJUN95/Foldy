@@ -53,7 +53,7 @@
   - 한 줄에 `attachment`(base64) · `attachmentName` · `attachmentMimeType` 를 실으면 보낸다. 글 + 사진을 한 줄에 실으면 Airbnb 에 **메시지 두 개**가 생기고, 돌려받는 번호는 사진 쪽 것.
   - 사진만 보내면 `success:true` 인데 **번호가 없다** — 되돌아옴(웹훅)이 몇 초 뒤 온다(본문에 `<img>` 태그).
   - 취소된 예약에 보내면 `success:false` · 「message could not be sent」.
-  - Foldy 는 JPEG · PNG 만 보낸다(두 채널 공통). 구현 §4-1 「사진 답장」.
+  - Foldy 는 JPEG · PNG 를 보내고, **GIF 는 Airbnb 만**(명세대로, 2026-11-30 — 움직임 그대로) · Booking.com 은 GIF 를 첫 장면 JPEG 로 바꿔 보낸다. 구현 §4-1 「사진 답장」. **Airbnb GIF 는 명세만 보고 만들었다 — 실제 보내기 시험은 아직**(운영 적용 뒤 Airbnb 예약 하나로 확인).
 - 메시지 쓰기에 필요한 scope 는 문서에 분명하지 않다. 읽기 전용 장기 토큰으로는 쓸 수 없다.
 
 ### 3-3. 웹훅
@@ -265,9 +265,12 @@ Beds24 예약 웹훅 ──▶ /api/beds24/webhook (기존) ──▶ 메시지 
 
 #### 사진 답장 (2026-11-30, 사용자 승인 설계)
 
-- **한도**: 한 답장에 5장 · JPEG / PNG 만 · 한 장 3MB(화면이 긴 변 1600px JPEG 로 줄여 올리고, 그래도 넘으면 1200px · 품질 0.6 으로 한 번 더 — 또 넘으면 「사진이 너무 커요」로 막는다). 사진만 보내도 된다. 내부 메모 · 미니 답장 칸 · 초안에는 사진을 넣지 않는다. Airbnb · Booking.com 예약만(그 밖 OTA → `photo_channel`). 취소된 예약 → `booking_not_sendable`.
+- **GIF (2026-11-30)**: 채널마다 받는 형식은 **한 규칙**(`replyPhotoMimesFor(channel)` · `isReplyPhotoMimeForChannel` · `channelAcceptsGif` — `src/lib/guest-messages/reply-photos.ts`): Airbnb = JPEG · PNG · GIF, Booking.com = JPEG · PNG.
+  화면: Airbnb 대화의 GIF 는 줄이지 않고 원본 그대로(`image/gif` · 경로 `.gif`) — 3MB 넘으면 칸에 「GIF가 너무 커요 — 멈춘 사진으로 보낼까요?」를 묻고(말없이 바꾸지 않는다) 「멈춘 사진」을 누르면 첫 장면 JPEG 로 바꿔 올리고, 싫으면 ✕ 로 뺀다. Booking.com 대화의 GIF 는 첫 장면 JPEG 로 바꾸고 칸에 「멈춤」 꼬리표 + 안내 「움직이지 않는 사진으로 보내요」. 바꾸지 못하면(그리기 실패 → 원본 GIF 가 그대로 돌아옴) 「이 사진은 열 수 없어요」로 막는다(GIF 가 몰래 새지 않게).
+  서버가 세 곳에서 채널 형식을 다시 본다: 올림 자리 받기(`prepareGuestReplyPhotoUpload` — 아니면 `photo_type`) · 넣기(`sendGuestReply` — `photo_type`) · 발송 작업(`loadOutboxPhoto` — 이 채널이 받지 않는 형식이면 내려받지 않고 `failed · attachment_invalid`, 어댑터도 `photo_channel` 로 거절). 앞 바이트에 GIF(`47 49 46 38 37|39 61`)를 더했다. DB 함수는 `202611300002_guest_message_reply_photo_gif.sql`(같은 인자 create or replace) — 대화의 `channel` = 'airbnb' 일 때만 `image/gif`, 경로 끝이 형식과 맞아야 한다(.jpg · .png · .gif). `p_provider` 는 늘 'beds24' 라 채널은 대화 줄에서 읽는다. **운영 적용 전**(DB 먼저든 앱 먼저든 깨지지 않는다 — 앱만 먼저면 Airbnb GIF 답장이 「bad photo」로 넣기 실패, 글 · JPEG 는 그대로).
+- **한도**: 한 답장에 5장 · JPEG / PNG(+ Airbnb 만 GIF) · 한 장 3MB(화면이 긴 변 1600px JPEG 로 줄여 올리고, 그래도 넘으면 1200px · 품질 0.6 으로 한 번 더 — 또 넘으면 「사진이 너무 커요」로 막는다). 사진만 보내도 된다. 내부 메모 · 미니 답장 칸 · 초안에는 사진을 넣지 않는다. Airbnb · Booking.com 예약만(그 밖 OTA → `photo_channel`). 취소된 예약 → `booking_not_sendable`.
 - **올리기**: 사진 바이트는 서버 액션을 지나지 않는다(1MB 한도). `prepareGuestReplyPhotoUpload({ conversationId, count, mimes })`(`src/actions/guest-messages.ts`, 공용 — 답장과 같은 `guest_messages.reply`, 실패는 `forbidden` 등으로 돌려줌) 가 조직 · 대화 · 채널 · 취소를 보고
-  `guest-message-media` 버킷 `<조직>/<대화>/out/<올림 uuid>/<n>.jpg|png` 의 **서명된 올림 자리**를 준다. 화면은 `uploadToSignedUrl` 과 같은 요청을 XHR 로 바로 올리고(진행 고리를 실제 올린 바이트로 그리려고 — `reply-photo-upload.ts`), 그 경로를 `sendGuestReply({ ..., photos })` 로 보낸다. 화면은 §5-18.
+  `guest-message-media` 버킷 `<조직>/<대화>/out/<올림 uuid>/<n>.jpg|png|gif` 의 **서명된 올림 자리**를 준다. 화면은 `uploadToSignedUrl` 과 같은 요청을 XHR 로 바로 올리고(진행 고리를 실제 올린 바이트로 그리려고 — `reply-photo-upload.ts`), 그 경로를 `sendGuestReply({ ..., photos })` 로 보낸다. 화면은 §5-18.
 - **넣기**(`sendGuestReply` · DB 함수 `guest_message_enqueue_reply(…, p_photos)`): 서버가 경로 모양 · 조직 · 대화(`isOrgOutgoingMediaPath` — 받은 사진 사본의 `isOrgMediaPath` 는 그대로) · 저장소에 실제로 있는지 · 크기 · 형식(저장소 형식 정보가 없으면 거절) · **파일 앞 바이트**(넣을 때 한 번 읽는다 — 아니면 `photo_type`) · 채널 · 취소를 **다시** 본다.
   DB 함수는 대화가 그 조직 것인지(아니면 22023)와 경로 머리(`<조직>/<대화>/out/`) · `..` · 형식 · 장 수 · 빈 답장만 다시 본다 — 경로 전체 모양은 앱(`parseReplyPhotoPath`)이 본다. 글 줄 `created_at` = `p_now`(사진 줄 + n ms 보다 늘 앞).
   두 번 누름이 사진 줄 키(`<키>:p<n>`)에서만 부딪치면 23505 로 그대로 실패한다(엉뚱한 번호를 돌려주지 않음).
@@ -279,8 +282,8 @@ Beds24 예약 웹훅 ──▶ /api/beds24/webhook (기존) ──▶ 메시지 
   한 바퀴 예산: 사진 `OUTBOX_PHOTO_LIMIT`(5)장. 라우트 maxDuration 60초 안에서 마감 직전에 시작한 묶음도 끝나게 — **마감 = 함수 시작 + 60 − POST 20(`BEDS24_SEND_TIMEOUT_MS`) − 사진 내려받기 8(`OUTBOX_PHOTO_DOWNLOAD_TIMEOUT_MS`) − 저장 여유 12 = 20초**(`outboxDeadlineFrom`). 발송 라우트 · 자동 안내 라우트는 함수 시작 때 마감 하나를 재서 모든 조직에 넘기고(조직마다 다시 세지 않음), 마감이 지나면 남은 조직은 부르지 않는다(`time_budget`, 다음 5분 실행이 집음 — 자동 안내 라우트는 계획 · 큐 넣기만 하고 보내기를 건너뜀). `after()` 바퀴는 자기 시작부터 20초. POST 시간 제한을 넘으면 「모름」 · 다시 안 보냄. 못 한 줄과 **그 뒤 같은 대화 줄**은 다음 바퀴(queued 그대로, 순서 유지).
   묶음(POST) 하나가 끝날 때마다 바로 저장한다(`onGroupDone`) — 429 · 시간 한도 · 던짐으로 중간에 멈춰도 나간 사진은 `sent` 로 남고, 다음 바퀴가 나머지를 순서대로 보낸다.
   어댑터가 던지면 **보내던 묶음**(POST 중 · 결과 없음)만 `uncertain · runner_error`, 아직 보내지 않은 잡은 줄은 `queued` 로 되돌린다(예: 5장 중 셋째에서 던짐 → sent · sent · uncertain · queued · queued).
-  보내기 직전에 예약 취소를 다시 보고(막히면 부르지 않고 `failed · booking_not_sendable`), 저장소에서 사진을 받아 앞 바이트(JPEG `FF D8 FF` · PNG `89 50 4E 47`) · 크기를 본 뒤 메모리에서만 base64.
-  사진 내려받기는 8초 시간 제한(멈춘 저장소 = 잠깐 실패). 저장소를 잠깐 못 읽으면 5분 뒤 다시(시도 +1, 그 뒤 같은 대화 줄도 미룸) — 3번째도 못 읽으면 `failed · attachment_unavailable`(다시 보내기 됨 — **다시 보내기는 시도 횟수를 0 으로**, 3번 규칙이 새로 시작). 경로 거절 · 앞 바이트 다름 · 크기 넘음은 바로 `failed · attachment_invalid`(다시 보내기 안 됨). 이름은 서버가 정한 `photo-<n>.jpg|png`.
+  보내기 직전에 예약 취소를 다시 보고(막히면 부르지 않고 `failed · booking_not_sendable`), 저장소에서 사진을 받아 앞 바이트(JPEG `FF D8 FF` · PNG `89 50 4E 47` · GIF `47 49 46 38 37|39 61`) · 크기를 본 뒤 메모리에서만 base64.
+  사진 내려받기는 8초 시간 제한(멈춘 저장소 = 잠깐 실패). 저장소를 잠깐 못 읽으면 5분 뒤 다시(시도 +1, 그 뒤 같은 대화 줄도 미룸) — 3번째도 못 읽으면 `failed · attachment_unavailable`(다시 보내기 됨 — **다시 보내기는 시도 횟수를 0 으로**, 3번 규칙이 새로 시작). 경로 거절 · 앞 바이트 다름 · 크기 넘음은 바로 `failed · attachment_invalid`(다시 보내기 안 됨). 이름은 서버가 정한 `photo-<n>.jpg|png|gif`.
   **크레딧: 사진 한 장 = Beds24 호출 한 번**(글 + 사진 5장 답장 = 6번).
   번호 없는 `success:true` 는 `sent`, 「could not be sent」 거절은 `booking_not_sendable`(다시 보내기 안 됨). 크레딧은 다른 답장과 같이 `withBeds24CreditScope` 안. 로그에는 큐 줄 id 만(경로 · 바이트 없음).
 - **되돌아옴 잇기 시각**: 보낸 시각 → 없으면 발송 작업이 마지막으로 잡은 시각(`claimed_at` — 다시 보내기 · 429 로 밀린 줄) → 만든 시각 순으로 본다.
@@ -648,7 +651,8 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 - **움직임**: 들어옴 scale .95 + 투명 200ms `cubic-bezier(0.23,1,0.32,1)`(@starting-style) · 뺌 150ms 뒤 남은 칸 FLIP 200ms · 누름 ＋ .97 · ✕ .9 · 보내기 .94 · 줄인 움직임 설정이면 투명 150ms 만. transform · opacity 만 움직인다.
 - 서명 올림 자리는 서버가 `createSignedUploadUrl(path)`(덮어쓰기 없음)로 만든다 — 덮어쓰기 여부는 토큰을 만들 때 정해지고, 화면의 `x-upsert: false` 는 같은 값을 다시 보낼 뿐이다. 경로마다 새 올림 uuid 라 다른 답장의 사진을 덮을 자리도 없다.
 - 공용 조각: 오류 문구 `errorText` · 확인 창 `GmConfirm` 은 `gm-common.tsx`(`gm-parts` 가 예전 경로로 다시 내보냄 — 사진 조각과 서로 부르지 않게).
-- 문구 `guestMessages.photo*`(ko · ja · en). 시험: `src/components/guest-messages/__tests__/reply-photos-model.test.ts`.
+- **GIF**(2026-11-30, §4-1 「사진 답장」 GIF): 파일 칸 `accept="image/*"` 가 GIF 를 포함한다. Airbnb 대화는 3MB 까지 GIF 를 그대로(움직임 그대로) 올린다. 3MB 넘는 GIF 는 올리지 않고 칸에 어두운 덮개 + 「멈춘 사진」(누르면 첫 장면 JPEG 로 바꿔 올림 · `aria-label` 「사진 n 멈춘 사진으로 바꿔 보내기」, ✕ 로 빼기), 안내 줄은 「GIF가 너무 커요 — 멈춘 사진으로 보낼까요?」 · 고를 때까지 보내기 꺼짐(번역 확인 창 포함). Booking.com 대화(또는 바꾸기로 고른 GIF)는 칸 왼쪽 아래 작은 「멈춤」 꼬리표(움직임 없음, 읽기 프로그램에는 「사진 n은 움직이지 않는 사진으로 보내요」) + 안내 뒤 「· 움직이지 않는 사진으로 보내요」(5장 꽉 차면 한도 안내가 먼저, 빈 GIF 파일은 「이 사진은 열 수 없어요」). 상태 `gif_choice` · 칸 `note: "still"` · 줄이기 `reply-photo-upload.ts` `prepareReplyPhoto(file, { acceptsGif })` · `convertGifToStill`.
+- 문구 `guestMessages.photo*`(ko · ja · en). 시험: `src/components/guest-messages/__tests__/reply-photos-model.test.ts` · `reply-photo-upload-gif.test.ts` · `src/lib/__tests__/guest-messages-reply-photos.test.ts`(GIF 채널 규칙 · 서버 액션 · 발송) · `guest-message-reply-photo-gif-sql.test.ts`(PGlite).
 - **알고 둔 한계**: 올렸지만 보내지 않은 사진은 지우지 않는다(§4-1 ①). HEIC 는 브라우저가 열 수 있을 때만(사파리 됨, 크롬 · 안드로이드 대부분 「열 수 없어요」).
 
 **목록 줄 다시 그림(2026-11-30, 시안 08)**: 목록 줄의 얼굴 동그라미(`gm-ava`)를 뺐다 — 줄 사이 구분선(공용 0.5px · #E4E3E9 · 글자 시작점)이 이름 시작점에서 시작한다(PC 12px · 모바일 8px, 폴드 · 태블릿도 같은 칸 안쪽 여백). 채널 이름 뒤 「·」 는 따로 둔 조각(`gm-row__sep`)이지만 글자 사이 「 · 」 와 똑같이 공백 + 점 + 공백으로 그리고 줄 간격(6px)은 음수 여백으로 지워, 한 줄의 점 간격이 모두 같다(글이 없으면 「·」 도 안 나온다).
@@ -766,6 +770,7 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 | 사진 | 받은 사진 · 링크 보이기 + Foldy 사본 — **구현 2026-11-13**(§5-8, 마이그레이션 `202611130007` **운영 적용 2026-11-13** · 따라잡기 라우트 정기 실행 없음) |
 | 정기 실행 | 보정 조회 · 발송 · 자동 안내 pg_cron — **운영 적용 2026-11-13**(`202611130006`, `src/lib/guest-messages/cron-auth.ts`) |
 | 운영 반영 (사진 답장, 2026-11-30) | ① `202611300001_guest_message_reply_photos.sql` 운영 적용 → ② 앱 배포. **앱을 먼저 내면 받기 웹훅 · 보정 조회 · 모든 발송이 깨진다**(새 칸을 읽음). 되돌리기: 앱을 되돌리기 **전에** 남은 사진 줄을 취소한다(`update guest_message_outbox set status='cancelled', error_code='rollback' where status='queued' and jsonb_array_length(attachments) > 0` — 예전 앱은 사진 줄을 빈 글로 보낸다). 모두 사용자 허락 뒤 |
+| 운영 반영 (사진 GIF, 2026-11-30 — 운영 적용 전) | `202611300002_guest_message_reply_photo_gif.sql` — 같은 인자 create or replace 라 **앱과 어느 쪽이 먼저여도 깨지지 않는다**(앱만 먼저면 Airbnb GIF 답장만 「bad photo」로 넣기 실패 · 글 · JPEG · PNG 는 그대로). 되돌리기: queued GIF 줄을 `cancelled` 로 한 뒤 `202611300001` 의 「2. 답장 넣기」 함수 정의를 다시 돌린다. 적용 뒤 Airbnb 예약 하나로 GIF 실제 발송 확인(아직 안 함). |
 | 운영 반영 | **확정 (2026-11-12 사용자)** 순서: ① 마이그레이션 `202611130001` → `0005` 운영 적용(코드보다 먼저) ② 코드 배포 ③ 정기 실행 `202611130006` 적용(라우트가 pg_cron 토큰을 받는 코드가 나간 뒤 — Supabase pg_cron: 보정 조회 15분 · 발송 5분 · 자동 안내 5분) ④ 과거 가져오기 재기 모드 → 실제 가져오기는 밤에(동기화와 크레딧을 나눠 씀) ⑤ 실제 OTA 예약 하나로 답장 시험 뒤에만 `GUEST_MESSAGES_SEND_ENABLED=1`. 알고 둔 점: 발송 플래그는 SQL 이 모르므로, 꺼져 있는 동안에도 보낼 시각이 된 queued 줄이 있으면 발송 잡이 5분마다 라우트를 부르고 라우트는 202 로 끝난다(크레딧 안 씀, 07). 모두 사용자 허락 뒤 |
 | 나중 | AI 답장 초안(AI 기능 때) · 푸시 알림(알림 일괄 구현 때) · 이메일 어댑터(직접 예약 손님) · OTA 직접 연동 |
 

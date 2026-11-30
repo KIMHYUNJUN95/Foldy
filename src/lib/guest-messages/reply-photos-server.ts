@@ -13,9 +13,12 @@ import type { Database } from "@/types/database";
 import { autoBookingStatus } from "@/lib/guest-messages/auto-model";
 import type { AttachmentLoad } from "@/lib/guest-messages/outbox";
 import { GUEST_MEDIA_BUCKET } from "@/lib/guest-messages/message-media";
+import type { GuestChannelKey } from "@/lib/guest-messages/types";
 import {
   REPLY_PHOTO_LIMITS,
   isOrgOutgoingMediaPath,
+  isPhotoSendableChannel,
+  isReplyPhotoMimeForChannel,
   outboxPhotoOf,
   replyPhotoSendName,
   type ParsedReplyPhotoPath,
@@ -104,9 +107,15 @@ export async function verifyReplyPhotoObjects(
   return { ok: true, photos: out };
 }
 
-/** 파일 앞 바이트가 그 형식인가(JPEG FF D8 FF · PNG 89 50 4E 47) — 올린 쪽이 붙인 형식 이름만 믿지 않는다. */
+/** 파일 앞 바이트가 그 형식인가(JPEG FF D8 FF · PNG 89 50 4E 47 · GIF 「GIF87a」/「GIF89a」) — 올린 쪽이 붙인 형식 이름만 믿지 않는다. */
 export function hasImageSignature(bytes: Uint8Array, mime: ReplyPhotoMime): boolean {
   if (mime === "image/jpeg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mime === "image/gif")
+    return (
+      bytes.length > 6 &&
+      bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
+      (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61
+    );
   return bytes.length > 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
 }
 
@@ -115,17 +124,24 @@ export const OUTBOX_PHOTO_DOWNLOAD_TIMEOUT_MS = 8_000;
 
 /**
  * 발송 큐 사진 줄 → Beds24 에 실을 사진(base64).
- * - 경로가 이 조직 · 이 대화 것이 아님 · 비었음 · 3MB 넘음 · 앞 바이트가 그 형식이 아님 → `permanent`(다시 해도 같다).
+ * - 경로가 이 조직 · 이 대화 것이 아님 · 이 채널이 받지 않는 형식(Booking.com 의 GIF 등) · 비었음 · 3MB 넘음 · 앞 바이트가 그 형식이 아님
+ *   → `permanent`(다시 해도 같다).
  * - 저장소에서 못 읽음 → 잠깐 실패(발송 큐가 몇 번 더 해 본다).
  */
 export async function loadOutboxPhoto(
   supabase: Client,
   organizationId: string,
   row: { id: string; conversation_id: string; attachments: unknown },
+  channel: GuestChannelKey | null,
 ): Promise<AttachmentLoad> {
   const photo = outboxPhotoOf(row.attachments);
   if (!photo || !isOrgOutgoingMediaPath(photo.path, organizationId, row.conversation_id)) {
     console.error("[guest-messages/reply-photos] outbox photo path refused", { outboxId: row.id });
+    return { ok: false, permanent: true };
+  }
+  // 사진 안 되는 채널은 어댑터가 `photo_channel` 로 거절한다(예전 그대로). 사진 되는 채널인데 그 형식을 안 받으면(Booking.com 의 GIF) 여기서.
+  if (isPhotoSendableChannel(channel) && !isReplyPhotoMimeForChannel(channel, photo.mime)) {
+    console.error("[guest-messages/reply-photos] outbox photo type not accepted by channel", { outboxId: row.id });
     return { ok: false, permanent: true };
   }
   let bytes: Buffer;

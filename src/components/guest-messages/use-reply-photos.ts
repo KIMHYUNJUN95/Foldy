@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { prepareGuestReplyPhotoUpload } from "@/actions/guest-messages";
 import { REPLY_PHOTO_LIMITS } from "@/lib/guest-messages/reply-photos";
-import { prepareReplyPhoto, uploadReplyPhoto } from "@/components/guest-messages/reply-photo-upload";
+import { convertGifToStill, prepareReplyPhoto, uploadReplyPhoto } from "@/components/guest-messages/reply-photo-upload";
 import { attachReducer, buildAttachItems, remainingSlots, type AttachItem } from "@/components/guest-messages/reply-photos-model";
 
 export type ReplyPhotoNotice = "too_large" | "unreadable" | "max" | "failed";
@@ -16,7 +16,14 @@ export type ReplyPhotoNotice = "too_large" | "unreadable" | "max" | "failed";
 let seq = 0;
 const nextId = () => `rp-${Date.now().toString(36)}-${(seq += 1)}`;
 
-export function useReplyPhotos(conversationId: string, onNotice: (notice: ReplyPhotoNotice) => void) {
+/**
+ * `acceptsGif` = 이 대화 채널이 GIF 를 받는다(Airbnb — `channelAcceptsGif`). 아니면 GIF 는 첫 장면 JPEG 로 바뀌어 올라간다.
+ */
+export function useReplyPhotos(
+  conversationId: string,
+  onNotice: (notice: ReplyPhotoNotice) => void,
+  acceptsGif = false,
+) {
   const [items, dispatch] = useReducer(attachReducer, []);
   /** 고른 뒤 줄에 들어오기 전(줄이는 중)인 묶음 수 — 그동안 보내기를 끈다. */
   const [compressing, setCompressing] = useState(0);
@@ -91,7 +98,7 @@ export function useReplyPhotos(conversationId: string, onNotice: (notice: ReplyP
       try {
         fit = await buildAttachItems(files, {
           room: () => remainingSlots(itemsRef.current),
-          prepare: prepareReplyPhoto,
+          prepare: (file) => prepareReplyPhoto(file, { acceptsGif }),
           createUrl: (blob) => URL.createObjectURL(blob),
           revoke: (url) => URL.revokeObjectURL(url),
           isDisposed: () => disposedRef.current,
@@ -108,7 +115,52 @@ export function useReplyPhotos(conversationId: string, onNotice: (notice: ReplyP
       }
       itemsRef.current = [...itemsRef.current, ...fit];
       dispatch({ type: "add", items: fit });
-      await upload(fit);
+      // 큰 GIF(고르기 기다림)는 올리지 않는다 — 「멈춘 사진으로」를 누르면 그때 바꿔 올린다.
+      await upload(fit.filter((item) => item.status === "uploading"));
+    },
+    [upload, acceptsGif],
+  );
+
+  /** 큰 GIF → 「멈춘 사진으로」: 첫 장면 JPEG 로 바꿔 올린다. 바꾸지 못하면 칸을 빼고 알린다. */
+  const convertGif = useCallback(
+    async (id: string) => {
+      const item = itemsRef.current.find((current) => current.id === id);
+      if (!item || item.status !== "gif_choice") return;
+      setCompressing((count) => count + 1);
+      let result: Awaited<ReturnType<typeof convertGifToStill>>;
+      try {
+        result = await convertGifToStill(item.blob);
+      } catch {
+        result = { ok: false, reason: "unreadable" };
+      } finally {
+        if (!disposedRef.current) setCompressing((count) => Math.max(0, count - 1));
+      }
+      if (disposedRef.current) return;
+      const current = itemsRef.current.find((row) => row.id === id);
+      // 바꾸는 동안 사진을 뺐다.
+      if (!current || current.status !== "gif_choice") return;
+      if (result.ok !== true) {
+        URL.revokeObjectURL(current.previewUrl);
+        itemsRef.current = itemsRef.current.filter((row) => row.id !== id);
+        dispatch({ type: "remove", id });
+        noticeRef.current(result.ok === false ? result.reason : "unreadable");
+        return;
+      }
+      const previewUrl = URL.createObjectURL(result.blob);
+      URL.revokeObjectURL(current.previewUrl);
+      const next: AttachItem = {
+        ...current,
+        blob: result.blob,
+        mime: result.mime,
+        previewUrl,
+        status: "uploading",
+        progress: 0,
+        path: null,
+        note: "still",
+      };
+      itemsRef.current = itemsRef.current.map((row) => (row.id === id ? next : row));
+      dispatch({ type: "converted", id, blob: result.blob, mime: result.mime, previewUrl });
+      await upload([next]);
     },
     [upload],
   );
@@ -148,5 +200,5 @@ export function useReplyPhotos(conversationId: string, onNotice: (notice: ReplyP
     dispatch({ type: "removeMany", ids });
   }, []);
 
-  return { items, compressing, addFiles, remove, retry, removeMany, max: REPLY_PHOTO_LIMITS.maxCount };
+  return { items, compressing, addFiles, remove, retry, convertGif, removeMany, max: REPLY_PHOTO_LIMITS.maxCount };
 }

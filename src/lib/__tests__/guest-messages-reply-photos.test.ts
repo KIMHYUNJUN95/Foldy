@@ -42,12 +42,17 @@ import {
   type OutboxUpdate,
 } from "@/lib/guest-messages/outbox";
 import {
+  channelAcceptsGif,
   isImagesOnlyEcho,
   isOrgOutgoingMediaPath,
+  isPhotoSendableChannel,
+  isReplyPhotoMimeForChannel,
+  replyPhotoMimesFor,
   replyPhotoPath,
+  replyPhotoSendName,
   validateReplyPhotoPaths,
 } from "@/lib/guest-messages/reply-photos";
-import { hasImageSignature } from "@/lib/guest-messages/reply-photos-server";
+import { hasImageSignature, loadOutboxPhoto } from "@/lib/guest-messages/reply-photos-server";
 import type { NormalizedMessage } from "@/lib/guest-messages/types";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -60,7 +65,7 @@ const UPLOAD = uuid(700);
 const RES = uuid(300);
 const KEY = "key-12345678";
 
-const photoPath = (n: number, mime: "image/jpeg" | "image/png" = "image/jpeg", conv = CONV, org = ORG) =>
+const photoPath = (n: number, mime: "image/jpeg" | "image/png" | "image/gif" = "image/jpeg", conv = CONV, org = ORG) =>
   replyPhotoPath({ organizationId: org, conversationId: conv, uploadId: UPLOAD, index: n, mime });
 
 describe("경로 확인", () => {
@@ -94,6 +99,66 @@ describe("경로 확인", () => {
     expect(hasImageSignature(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), "image/jpeg")).toBe(true);
     expect(hasImageSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]), "image/png")).toBe(true);
     expect(hasImageSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]), "image/jpeg")).toBe(false);
+  });
+});
+
+describe("GIF — 채널마다 받는 형식(Airbnb 만 GIF)", () => {
+  const GIF89A = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01];
+  const GIF87A = [0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x01];
+
+  it("채널 → 형식 규칙 하나", () => {
+    expect(replyPhotoMimesFor("airbnb")).toEqual(["image/jpeg", "image/png", "image/gif"]);
+    expect(replyPhotoMimesFor("booking")).toEqual(["image/jpeg", "image/png"]);
+    expect(replyPhotoMimesFor("expedia")).toEqual([]);
+    expect(replyPhotoMimesFor(null)).toEqual([]);
+    expect(isReplyPhotoMimeForChannel("airbnb", "image/gif")).toBe(true);
+    expect(isReplyPhotoMimeForChannel("booking", "image/gif")).toBe(false);
+    expect(isReplyPhotoMimeForChannel("booking", "image/png")).toBe(true);
+    expect(isReplyPhotoMimeForChannel("airbnb", "image/webp")).toBe(false);
+    expect(isReplyPhotoMimeForChannel("agoda", "image/jpeg")).toBe(false);
+    expect(channelAcceptsGif("airbnb")).toBe(true);
+    expect(channelAcceptsGif("booking")).toBe(false);
+    expect(isPhotoSendableChannel("airbnb")).toBe(true);
+    expect(isPhotoSendableChannel("booking")).toBe(true);
+    expect(isPhotoSendableChannel("vrbo")).toBe(false);
+  });
+
+  it("GIF 경로 · 이름 · 앞 바이트(GIF87a · GIF89a)", () => {
+    expect(photoPath(1, "image/gif")).toBe(`${ORG}/${CONV}/out/${UPLOAD}/1.gif`);
+    expect(validateReplyPhotoPaths([photoPath(1, "image/gif")], ORG, CONV)).toMatchObject({ ok: true, photos: [{ mime: "image/gif" }] });
+    expect(replyPhotoSendName(2, "image/gif")).toBe("photo-2.gif");
+    expect(hasImageSignature(new Uint8Array(GIF89A), "image/gif")).toBe(true);
+    expect(hasImageSignature(new Uint8Array(GIF87A), "image/gif")).toBe(true);
+    expect(hasImageSignature(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x38, 0x61, 0x01]), "image/gif")).toBe(false);
+    expect(hasImageSignature(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0]), "image/gif")).toBe(false);
+    expect(hasImageSignature(new Uint8Array(GIF89A), "image/jpeg")).toBe(false);
+  });
+
+  it("Beds24 어댑터 — Booking.com 의 GIF 는 부르지 않고 photo_channel, Airbnb 의 GIF 는 그대로 싣는다", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify([{ success: true, new: { id: 77 } }]), { status: 200 }));
+    const adapter = adapterWith(fetchImpl);
+    const gif = { base64: "R0lG", name: "photo-1.gif", mimeType: "image/gif" };
+    const refused = await adapter.send([{ outboxId: "b1", providerBookingId: "1", body: "", channel: "booking", attachment: gif }]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(refused.items).toEqual([{ outboxId: "b1", ok: false, reason: "photo_channel" }]);
+    expect(beds24MessagePayload({ outboxId: "a1", providerBookingId: "1", body: "", channel: "airbnb", attachment: gif }, 1)).toEqual({
+      bookingId: 1,
+      attachment: "R0lG",
+      attachmentName: "photo-1.gif",
+      attachmentMimeType: "image/gif",
+    });
+  });
+
+  it("발송 직전 사진 읽기 — Booking.com 대화의 GIF 줄은 내려받지 않고 다시 해도 안 될 실패", async () => {
+    const download = vi.fn(async () => ({ data: new Blob([new Uint8Array(GIF89A)]), error: null }));
+    const client = { storage: { from: () => ({ download }) } } as never;
+    const row = { id: "o1", conversation_id: CONV, attachments: [{ path: photoPath(1, "image/gif"), mime: "image/gif", bytes: 7, name: "photo-1.gif" }] };
+    expect(await loadOutboxPhoto(client, ORG, row, "booking")).toEqual({ ok: false, permanent: true });
+    expect(download).not.toHaveBeenCalled();
+    expect(await loadOutboxPhoto(client, ORG, row, "airbnb")).toEqual({
+      ok: true,
+      attachment: { base64: Buffer.from(GIF89A).toString("base64"), name: "photo-1.gif", mimeType: "image/gif" },
+    });
   });
 });
 
@@ -316,6 +381,7 @@ let fake: ReturnType<typeof createFakeSupabase>;
 let storageFiles: Map<string, { size: number; mimetype?: string; head?: number[] }>;
 const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0];
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d];
+const GIF_HEAD = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01];
 let signedUploads: string[];
 let enqueueSeq = 0;
 
@@ -378,7 +444,7 @@ function setup(conv: Record<string, unknown> = {}, reservations: Array<Record<st
     download: async (path: string) => {
       const file = storageFiles.get(path);
       if (!file) return { data: null, error: { message: "nf" } };
-      const head = file.head ?? (path.endsWith(".png") ? PNG_HEAD : JPEG_HEAD);
+      const head = file.head ?? (path.endsWith(".png") ? PNG_HEAD : path.endsWith(".gif") ? GIF_HEAD : JPEG_HEAD);
       return { data: new Blob([new Uint8Array(head)]), error: null };
     },
   };
@@ -424,6 +490,38 @@ describe("prepareGuestReplyPhotoUpload", () => {
     setup({ reservation_id: RES }, [{ id: RES, organization_id: ORG, status: "cancelled", raw_payload: { status: "cancelled" } }]);
     expect(await prepareGuestReplyPhotoUpload({ conversationId: CONV, count: 1, mimes: ["image/jpeg"] })).toEqual({ ok: false, errorKey: "booking_not_sendable" });
     expect(signedUploads).toEqual([]);
+  });
+});
+
+describe("GIF — 서버 액션이 채널마다 막는다", () => {
+  it("올림 자리: Airbnb 는 GIF 자리(.gif)를 주고, Booking.com 은 photo_type 으로 막는다", async () => {
+    const ok = await prepareGuestReplyPhotoUpload({ conversationId: CONV, count: 1, mimes: ["image/gif"] });
+    if (!ok.ok) throw new Error("expected ok");
+    expect(ok.uploads[0]).toMatchObject({ mime: "image/gif", path: `${ORG}/${CONV}/out/${ok.uploadId}/1.gif` });
+    setup({ channel: "booking" });
+    signedUploads = [];
+    expect(await prepareGuestReplyPhotoUpload({ conversationId: CONV, count: 2, mimes: ["image/jpeg", "image/gif"] })).toEqual({ ok: false, errorKey: "photo_type" });
+    expect(signedUploads).toEqual([]);
+    expect(await prepareGuestReplyPhotoUpload({ conversationId: CONV, count: 1, mimes: ["image/png"] })).toMatchObject({ ok: true });
+  });
+
+  it("답장 넣기: Airbnb 는 GIF 를 그대로 넘기고, Booking.com 은 GIF 가 있으면 넣지 않는다 · 앞 바이트가 GIF 가 아니면 photo_type", async () => {
+    const gifHead = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01];
+    storageFiles.set(photoPath(1, "image/gif"), { size: 2_000_000, mimetype: "image/gif", head: gifHead });
+    const send = () => sendGuestReply({ conversationId: CONV, body: "", idempotencyKey: KEY, photos: [photoPath(1, "image/gif")] });
+    expect(await send()).toMatchObject({ ok: true });
+    expect(fake.rpcCalls.find((c) => c.name === "guest_message_enqueue_reply")?.args).toMatchObject({
+      p_photos: [{ path: photoPath(1, "image/gif"), mime: "image/gif", bytes: 2_000_000, name: "photo-1.gif" }],
+    });
+
+    setup({ channel: "booking" });
+    storageFiles.set(photoPath(1, "image/gif"), { size: 2_000_000, mimetype: "image/gif", head: gifHead });
+    expect(await send()).toEqual({ ok: false, errorKey: "photo_type" });
+    expect(fake.rpcCalls.filter((c) => c.name === "guest_message_enqueue_reply")).toEqual([]);
+
+    setup();
+    storageFiles.set(photoPath(1, "image/gif"), { size: 10, mimetype: "image/gif", head: JPEG_HEAD });
+    expect(await send()).toEqual({ ok: false, errorKey: "photo_type" });
   });
 });
 

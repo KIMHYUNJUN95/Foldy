@@ -111,6 +111,7 @@ export function ReplyPhotoStrip({
   onAdd,
   onRemove,
   onRetry,
+  onConvert,
 }: {
   items: readonly AttachItem[];
   variant: "pc" | "phone";
@@ -122,6 +123,8 @@ export function ReplyPhotoStrip({
   onAdd: (files: File[]) => void;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
+  /** 큰 GIF → 「멈춘 사진으로」(Airbnb 대화에서 3MB 넘는 GIF). */
+  onConvert?: (id: string) => void;
 }) {
   const listRef = useRef<HTMLUListElement | null>(null);
   const addRef = useRef<HTMLInputElement | null>(null);
@@ -213,6 +216,26 @@ export function ReplyPhotoStrip({
                       transform="rotate(-90 15 15)"
                     />
                   </svg>
+                </span>
+              ) : null}
+              {item.status === "gif_choice" ? (
+                <button
+                  type="button"
+                  className="gm-att__veil gm-att__veil--choice"
+                  aria-label={fill(copy.photoGifStillAria, { n })}
+                  title={copy.photoGifTooLarge}
+                  onClick={() => {
+                    haptic("light");
+                    onConvert?.(item.id);
+                  }}
+                >
+                  <span className="gm-att__retry gm-att__retry--choice">{copy.photoGifStillAction}</span>
+                </button>
+              ) : null}
+              {item.note === "still" && item.status !== "gif_choice" ? (
+                <span className="gm-att__badge" title={copy.photoGifStill}>
+                  <span aria-hidden="true">{copy.photoGifStillBadge}</span>
+                  <span className="gm-sr-only">{fill(copy.photoGifStillItem, { n })}</span>
                 </span>
               ) : null}
               {item.status === "failed" ? (

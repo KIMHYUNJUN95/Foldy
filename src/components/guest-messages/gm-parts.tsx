@@ -91,7 +91,7 @@ import {
   photoComposerState,
   photoHintKey,
 } from "@/components/guest-messages/reply-photos-model";
-import { REPLY_PHOTO_LIMITS, isPhotoSendableChannel } from "@/lib/guest-messages/reply-photos";
+import { REPLY_PHOTO_LIMITS, channelAcceptsGif, isPhotoSendableChannel } from "@/lib/guest-messages/reply-photos";
 import { autoBookingStatus } from "@/lib/guest-messages/auto-model";
 import { GmConfirm, errorText, type GmNotify } from "@/components/guest-messages/gm-common";
 
@@ -978,7 +978,7 @@ export function Composer({
       "error",
     );
   };
-  const photosApi = useReplyPhotos(row.id, photoNotice);
+  const photosApi = useReplyPhotos(row.id, photoNotice, channelAcceptsGif(row.channel));
   const photoChannelOk = isPhotoSendableChannel(row.channel);
   const bookingCancelled = autoBookingStatus(thread.reservation.bookingStatus, row.bookingStatus) === "cancelled";
   const photoBlock = photoBlockReason({ mode, cancelled: bookingCancelled, channelOk: photoChannelOk });
@@ -1208,7 +1208,11 @@ export function Composer({
   const hintWithPhotos =
     photoHint === "wait"
       ? copy.photoWaitUpload
-      : photoHint === "max"
+      : photoHint === "gif_choice"
+        ? copy.photoGifTooLarge
+        : photoHint === "still"
+          ? `${hint} · ${copy.photoGifStill}`
+          : photoHint === "max"
         ? `${hint} · ${fill(copy.photoMax, { n: REPLY_PHOTO_LIMITS.maxCount })}`
         : photoHint === "separate"
           ? `${hint} · ${copy.photoSeparateHint}`
@@ -1230,6 +1234,7 @@ export function Composer({
       onAdd={addPhotos}
       onRemove={photosApi.remove}
       onRetry={photosApi.retry}
+      onConvert={(id) => void photosApi.convertGif(id)}
     />
   ) : null;
   // 번역 언어 고르기 — 칩 대신 드롭다운 하나(시각 규칙). 폰은 짧은 이름, PC 는 손님 언어에 「손님 언어」 꼬리표.

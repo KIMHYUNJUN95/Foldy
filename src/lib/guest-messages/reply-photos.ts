@@ -1,9 +1,11 @@
 /**
  * 손님 답장에 붙이는 사진 — **순수 모듈**(서버 · 화면 · 시험). docs/product/47-guest-messaging.md §4-1 「사진 답장」
  *
- * - 한 답장에 5장까지 · JPEG / PNG 만 · 한 장 3MB 까지(앱이 긴 변 1600px JPEG 로 줄여 올린다 · Beds24 시험 2026-11-30: Airbnb jpeg/png/gif, Booking.com jpeg/png).
+ * - 한 답장에 5장까지 · 한 장 3MB 까지(앱이 긴 변 1600px JPEG 로 줄여 올린다).
+ * - 형식은 채널이 받는 것(Beds24 문서 2026-11-30): Airbnb JPEG · PNG · GIF, Booking.com JPEG · PNG — `replyPhotoMimesFor()` 하나가 기준
+ *   (화면 · 서버 액션 · 발송 작업 · DB 함수 202611300002 가 같은 규칙). GIF 는 줄이지 않고 그대로(움직임 그대로) 보낸다.
  * - 사진은 Airbnb · Booking.com 예약에만(다른 OTA 는 Beds24 문서에 사진 지원이 없다). 취소된 예약은 Beds24 가 거절한다.
- * - 올리는 곳: guest-message-media 버킷 `<조직>/<대화>/out/<올림 번호 uuid>/<n>.jpg|png` — 받은 사진 사본(`isOrgMediaPath`, 4칸)과
+ * - 올리는 곳: guest-message-media 버킷 `<조직>/<대화>/out/<올림 번호 uuid>/<n>.jpg|png|gif` — 받은 사진 사본(`isOrgMediaPath`, 4칸)과
  *   다른 모양이고 따로 확인한다.
  */
 
@@ -15,17 +17,36 @@ export const REPLY_PHOTO_LIMITS = {
   maxBytes: 3 * 1024 * 1024,
 } as const;
 
-export type ReplyPhotoMime = "image/jpeg" | "image/png";
+export type ReplyPhotoMime = "image/jpeg" | "image/png" | "image/gif";
 
-export const REPLY_PHOTO_MIMES: readonly ReplyPhotoMime[] = ["image/jpeg", "image/png"];
+/** 어느 채널이든 받을 수 있는 형식 전체(경로 · 저장 모양 확인용). 채널마다 되는 것은 `replyPhotoMimesFor()`. */
+export const REPLY_PHOTO_MIMES: readonly ReplyPhotoMime[] = ["image/jpeg", "image/png", "image/gif"];
 
-const EXT: Record<ReplyPhotoMime, "jpg" | "png"> = { "image/jpeg": "jpg", "image/png": "png" };
-const MIME_OF_EXT: Record<string, ReplyPhotoMime> = { jpg: "image/jpeg", png: "image/png" };
+const EXT: Record<ReplyPhotoMime, "jpg" | "png" | "gif"> = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif" };
+const MIME_OF_EXT: Record<string, ReplyPhotoMime> = { jpg: "image/jpeg", png: "image/png", gif: "image/gif" };
 
-const PHOTO_CHANNELS: readonly GuestChannelKey[] = ["airbnb", "booking"];
+/** 채널 → 보낼 수 있는 사진 형식(Beds24 문서: Airbnb jpeg/png/gif · Booking.com jpeg/png). 사진이 안 되는 채널은 빈 목록. */
+const CHANNEL_PHOTO_MIMES: Partial<Record<GuestChannelKey, readonly ReplyPhotoMime[]>> = {
+  airbnb: ["image/jpeg", "image/png", "image/gif"],
+  booking: ["image/jpeg", "image/png"],
+};
+
+export function replyPhotoMimesFor(channel: GuestChannelKey | null | undefined): readonly ReplyPhotoMime[] {
+  return (channel && CHANNEL_PHOTO_MIMES[channel]) || [];
+}
+
+/** 이 채널 대화에 이 형식을 보낼 수 있나 — 화면 · 서버 액션 · 발송 작업이 함께 쓰는 하나뿐인 규칙. */
+export function isReplyPhotoMimeForChannel(channel: GuestChannelKey | null | undefined, mime: unknown): mime is ReplyPhotoMime {
+  return typeof mime === "string" && (replyPhotoMimesFor(channel) as readonly string[]).includes(mime);
+}
+
+/** GIF 를 그대로(움직임 그대로) 보낼 수 있는 채널인가. 아니면 화면이 첫 장면을 JPEG 로 바꿔 보낸다. */
+export function channelAcceptsGif(channel: GuestChannelKey | null | undefined): boolean {
+  return isReplyPhotoMimeForChannel(channel, "image/gif");
+}
 
 export function isPhotoSendableChannel(channel: GuestChannelKey | null | undefined): boolean {
-  return !!channel && PHOTO_CHANNELS.includes(channel);
+  return replyPhotoMimesFor(channel).length > 0;
 }
 
 export function isReplyPhotoMime(value: unknown): value is ReplyPhotoMime {
@@ -43,7 +64,7 @@ export function replyPhotoPath(args: {
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const OUT_PATH_RE = new RegExp(`^(${UUID})/(${UUID})/out/(${UUID})/([1-5])\\.(jpg|png)$`);
+const OUT_PATH_RE = new RegExp(`^(${UUID})/(${UUID})/out/(${UUID})/([1-5])\\.(jpg|png|gif)$`);
 
 export type ParsedReplyPhotoPath = {
   organizationId: string;

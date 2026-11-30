@@ -287,7 +287,10 @@ This project uses Tokyo operating dates in several important flows.
   (`tasks.project_id` set) allow up to 20 task-level photos; regular tasks and update-log photos stay
   at 5. Implemented via a `maxImages` prop (uploader + create/edit form) with the cap re-applied
   server-side. See `docs/engineering/09-todo-task-technical-design.md` → Images.
-- Client-side compression is part of the current policy.
+- Client-side compression is part of the current policy. **Exception (2026-11-30):** guest-message reply
+  GIFs to **Airbnb** are uploaded uncompressed (to keep the animation), capped at 3MB and re-checked
+  server-side (channel mime rule + GIF magic bytes); larger GIFs need the user's explicit "send as still"
+  choice. Booking.com GIFs are still converted to JPEG. See `docs/product/47-guest-messaging.md` §4-1 「사진 답장」.
 - Storage path validation and RLS expectations already exist. Do not bypass them casually.
 
 ### 9. Deletion policy is sensitive

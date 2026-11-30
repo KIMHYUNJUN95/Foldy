@@ -21,7 +21,7 @@ import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { resolveCooldownSeconds } from "@/lib/beds24/sync-locks";
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import { extractBeds24WebhookMessages } from "@/lib/guest-messages/beds24-normalize";
-import { isPhotoSendableChannel } from "@/lib/guest-messages/reply-photos";
+import { isReplyPhotoMimeForChannel } from "@/lib/guest-messages/reply-photos";
 import {
   OTA_SENDABLE_CHANNELS,
   type ChannelCreditSnapshot,
@@ -198,7 +198,8 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
           refused.push({ outboxId: item.outboxId, ok: false, reason: refusal });
           continue;
         }
-        if (item.attachment && !isPhotoSendableChannel(item.channel)) {
+        // 사진 안 되는 채널 · 그 채널이 받지 않는 형식(Booking.com 의 GIF) — Beds24 를 부르지 않는다(발송 작업도 앞에서 막는다).
+        if (item.attachment && !isReplyPhotoMimeForChannel(item.channel, item.attachment.mimeType)) {
           refused.push({ outboxId: item.outboxId, ok: false, reason: "photo_channel" });
           continue;
         }

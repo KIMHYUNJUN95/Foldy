@@ -1683,6 +1683,29 @@ body:has(.gm-cand-m) .toast-dock [role="status"],
 .gm-att__veil--failed { background: rgba(22, 20, 31, 0.66); cursor: pointer; padding: 4px; }
 .gm-att__retry { font-size: 11px; font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .gm-att__veil--failed:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+/* 큰 GIF(Airbnb) — 올리지 않고 「멈춘 사진」 고르기를 기다린다. 못 올림 가림막과 같은 모양(빨강 없음 · 사람이 고를 일이라). */
+/* 글자는 오른쪽 위 ✕(top 4 + 22px)와 겹치지 않게 위를 28px 비우고, 낱말 가운데서 끊지 않는다(ja 「静止画に」 한 줄 · en 「Send / still」 낱말 단위). */
+.gm-att__veil--choice { background: rgba(22, 20, 31, 0.6); cursor: pointer; padding: 28px 4px 4px; }
+.gm-att__retry--choice { word-break: keep-all; } /* 넘칠 때만 .gm-att__retry 의 overflow-wrap:anywhere 가 끊는다(글자 크기 1.35배) */
+.gm-att__veil--choice:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+/* 멈춘 사진(JPEG)으로 보내는 GIF — 왼쪽 아래 작은 꼬리표(움직임 없음, 늘 보이는 정보라). */
+.gm-att__badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(22, 20, 31, 0.66);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
 .gm-att__x {
   position: absolute;
   top: 4px;

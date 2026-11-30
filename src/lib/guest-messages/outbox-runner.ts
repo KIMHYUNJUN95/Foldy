@@ -298,7 +298,7 @@ export async function runGuestOutbox(
       deadlineMs,
       loadAttachment: async (outboxRow) => {
         const row = rowById.get(outboxRow.id);
-        return row ? loadOutboxPhoto(supabase, organizationId, row) : { ok: false, permanent: true };
+        return row ? loadOutboxPhoto(supabase, organizationId, row, outboxRow.channel) : { ok: false, permanent: true };
       },
       onGroupDone: persist,
     }));

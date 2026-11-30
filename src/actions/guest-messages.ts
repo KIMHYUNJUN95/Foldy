@@ -62,6 +62,7 @@ import {
   REPLY_PHOTO_LIMITS,
   isPhotoSendableChannel,
   isReplyPhotoMime,
+  isReplyPhotoMimeForChannel,
   replyPhotoPath,
   validateReplyPhotoPaths,
   type ReplyPhotoMime,
@@ -411,6 +412,9 @@ export async function prepareGuestReplyPhotoUpload(input: {
     if (block) return { ok: false, errorKey: block };
     const photoBlock = await photoReplyBlock(supabase, auth.organizationId, conversation);
     if (photoBlock) return photoBlock;
+    // 형식은 채널마다(Airbnb 만 GIF) — 화면이 Booking.com 에 GIF 를 그대로 올리려 하면 자리를 주지 않는다.
+    const channelKey = toChannelKey(conversation.channel);
+    if (!mimes.every((mime) => isReplyPhotoMimeForChannel(channelKey, mime))) return { ok: false, errorKey: "photo_type" };
 
     const uploadId = crypto.randomUUID();
     const uploads: Array<{ path: string; token: string; mime: ReplyPhotoMime }> = [];
@@ -467,6 +471,9 @@ export async function sendGuestReply(input: {
     if (hasPhotos) {
       const photoBlock = await photoReplyBlock(supabase, auth.organizationId, conversation);
       if (photoBlock) return photoBlock;
+      const channelKey = toChannelKey(conversation.channel);
+      if (!photoPaths.photos.every((photo) => isReplyPhotoMimeForChannel(channelKey, photo.mime)))
+        return { ok: false, errorKey: "photo_type" };
       const verified = await verifyReplyPhotoObjects(
         supabase,
         photoPaths.photos.map((photo, i) => ({ ...photo, path: photoPaths.paths[i] })),

@@ -6,7 +6,14 @@
 import { REPLY_PHOTO_LIMITS, type ReplyPhotoMime } from "@/lib/guest-messages/reply-photos";
 import type { InboxMessage } from "@/lib/guest-messages/inbox-model";
 
-export type AttachStatus = "uploading" | "ready" | "failed";
+/**
+ * `gif_choice` = Airbnb 대화에 3MB 넘는 GIF — 올리지 않고 「멈춘 사진으로 보낼까요?」를 기다린다(말없이 바꾸지 않는다).
+ * 고르면 `converted` 로 첫 장면 JPEG 가 되어 올라가고, 싫으면 빼면 된다.
+ */
+export type AttachStatus = "uploading" | "ready" | "failed" | "gif_choice";
+
+/** `still` = GIF 를 첫 장면 JPEG 로 바꿔 보낸다(Booking.com 등 GIF 안 받는 채널 · 큰 GIF 를 바꾸기로 고름). */
+export type AttachNote = "still" | null;
 
 export type AttachItem = {
   id: string;
@@ -19,6 +26,7 @@ export type AttachItem = {
   progress: number;
   /** 올리기가 끝난 저장 경로(`ready` 일 때만). */
   path: string | null;
+  note: AttachNote;
 };
 
 export type AttachAction =
@@ -27,6 +35,8 @@ export type AttachAction =
   | { type: "uploaded"; id: string; path: string }
   | { type: "failed"; id: string }
   | { type: "retry"; id: string }
+  /** 큰 GIF → 첫 장면 JPEG(`gif_choice` 일 때만). 미리 보기도 바꾼 사진으로. */
+  | { type: "converted"; id: string; blob: Blob; mime: ReplyPhotoMime; previewUrl: string }
   | { type: "remove"; id: string }
   | { type: "removeMany"; ids: readonly string[] }
   | { type: "clear" };
@@ -50,6 +60,12 @@ export function attachReducer(state: AttachItem[], action: AttachAction): Attach
     case "retry":
       return state.map((item) =>
         item.id === action.id && item.status === "failed" ? { ...item, status: "uploading", progress: 0, path: null } : item,
+      );
+    case "converted":
+      return state.map((item) =>
+        item.id === action.id && item.status === "gif_choice"
+          ? { ...item, blob: action.blob, mime: action.mime, previewUrl: action.previewUrl, status: "uploading", progress: 0, path: null, note: "still" }
+          : item,
       );
     case "remove":
       return state.filter((item) => item.id !== action.id);
@@ -87,6 +103,10 @@ export type PhotoComposerState = {
   full: boolean;
   uploading: boolean;
   failed: boolean;
+  /** 큰 GIF 가 「멈춘 사진으로 보낼까요?」를 기다린다 — 고르거나 뺄 때까지 보내지 않는다. */
+  choosing: boolean;
+  /** 멈춘 사진(JPEG)으로 바꿔 보내는 GIF 가 있다. */
+  still: boolean;
   /** 고른 사진을 아직 줄이는 중(줄에 들어오기 전) — 이때 보내면 글만 나간다. */
   compressing: boolean;
   /** 보낼 경로(고른 순서). 막혔으면 빈 목록 — 글만 나간다. */
@@ -107,6 +127,8 @@ export function photoComposerState(
     full,
     uploading: active && items.some((item) => item.status === "uploading"),
     failed: active && items.some((item) => item.status === "failed"),
+    choosing: active && items.some((item) => item.status === "gif_choice"),
+    still: active && items.some((item) => item.note === "still"),
     compressing: active && compressing > 0,
     readyPaths: active ? items.filter((item) => item.status === "ready" && item.path).map((item) => item.path as string) : [],
     count: items.length,
@@ -120,9 +142,9 @@ export function canSendWithPhotos(text: string, photos: PhotoComposerState, mode
   return Boolean(text.trim()) || photos.readyPaths.length > 0;
 }
 
-/** 줄이는 중 · 올리는 중 · 못 올린 사진이 있다 — 이때는 어느 단추로도 보내지 않는다(번역 확인 창 포함). */
+/** 줄이는 중 · 올리는 중 · 못 올린 사진 · 고르기를 기다리는 큰 GIF 가 있다 — 이때는 어느 단추로도 보내지 않는다(번역 확인 창 포함). */
 export function photosBusy(photos: PhotoComposerState): boolean {
-  return photos.compressing || photos.uploading || photos.failed;
+  return photos.compressing || photos.uploading || photos.failed || photos.choosing;
 }
 
 /**
@@ -134,14 +156,16 @@ export function sentPhotoSelection(items: readonly AttachItem[], block: PhotoBlo
   return { ids: ready.map((item) => item.id), paths: ready.map((item) => item.path as string) };
 }
 
-export type PhotoHintKey = "wait" | "max" | "separate" | null;
+export type PhotoHintKey = "wait" | "gif_choice" | "still" | "max" | "separate" | null;
 
-/** 안내 줄 뒤에 붙일 사진 안내(못 올림은 따로 빨간 줄). */
+/** 안내 줄 뒤에 붙일 사진 안내(못 올림은 따로 빨간 줄). 큰 GIF 고르기가 먼저(사람이 눌러야 끝난다). */
 export function photoHintKey(photos: PhotoComposerState): PhotoHintKey {
   if (photos.compressing) return "wait";
   if (!photos.visible) return null;
+  if (photos.choosing) return "gif_choice";
   if (photos.uploading) return "wait";
-  if (photos.full) return "max";
+  if (photos.full) return "max"; // 5장 한도 안내가 멈춘 사진 안내보다 먼저
+  if (photos.still) return "still";
   return "separate";
 }
 
@@ -224,10 +248,19 @@ export function photoGroupView(messages: readonly InboxMessage[]): PhotoGroupVie
 
 // ── 고른 사진 → 줄 칸 ─────────────────────────────────────────────────────────
 
+/**
+ * 고른 사진 한 장을 올릴 모양으로 — `reply-photo-upload.ts` `prepareReplyPhoto` 가 만든다.
+ * `choice` = 큰 GIF(Airbnb): 원본을 미리 보기로 두고 사람이 고를 때까지 올리지 않는다.
+ */
+export type PreparedPhoto =
+  | { ok: true; blob: Blob; mime: ReplyPhotoMime; note: AttachNote }
+  | { ok: "choice"; blob: Blob }
+  | { ok: false; reason: "unreadable" | "too_large" };
+
 export type BuildAttachDeps = {
   /** 지금 남은 자리(줄이는 동안 바뀔 수 있어 매번 묻는다). */
   room: () => number;
-  prepare: (file: File) => Promise<{ ok: true; blob: Blob; mime: ReplyPhotoMime } | { ok: false; reason: "unreadable" | "too_large" }>;
+  prepare: (file: File) => Promise<PreparedPhoto>;
   createUrl: (blob: Blob) => string;
   revoke: (url: string) => void;
   /** 대화를 떠났다(화면이 닫힘 · 다른 대화) — 만든 미리 보기를 놓고 멈춘다. */
@@ -236,7 +269,7 @@ export type BuildAttachDeps = {
   onNotice: (notice: "max" | "unreadable" | "too_large") => void;
 };
 
-/** 고른 파일을 줄여 「올리는 중」 칸으로. 떠났으면 빈 목록(만든 미리 보기 주소는 모두 놓는다). */
+/** 고른 파일을 줄여 「올리는 중」 칸으로(큰 GIF 는 「고르기 기다림」 칸). 떠났으면 빈 목록(만든 미리 보기 주소는 모두 놓는다). */
 export async function buildAttachItems(files: readonly File[], deps: BuildAttachDeps): Promise<AttachItem[]> {
   const images = files.filter((file) => !file.type || file.type.startsWith("image/"));
   if (images.length === 0) return [];
@@ -252,8 +285,21 @@ export async function buildAttachItems(files: readonly File[], deps: BuildAttach
       drop(ready);
       return [];
     }
-    if (!result.ok) {
+    if (result.ok === false) {
       deps.onNotice(result.reason);
+      continue;
+    }
+    if (result.ok === "choice") {
+      ready.push({
+        id: deps.nextId(),
+        previewUrl: deps.createUrl(result.blob),
+        blob: result.blob,
+        mime: "image/gif",
+        status: "gif_choice",
+        progress: 0,
+        path: null,
+        note: null,
+      });
       continue;
     }
     ready.push({
@@ -264,6 +310,7 @@ export async function buildAttachItems(files: readonly File[], deps: BuildAttach
       status: "uploading",
       progress: 0,
       path: null,
+      note: result.note,
     });
   }
   // 줄이는 동안 다른 고르기가 자리를 채웠을 수 있다 — 넘친 것은 버린다.

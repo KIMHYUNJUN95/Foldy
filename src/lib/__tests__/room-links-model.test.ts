@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  countBuildingListings,
+  countUnitsMissingGuestLink,
   findDuplicateListingIds,
+  otherUnitsMissingGuestLink,
   groupRoomLinks,
   isChannelUrl,
   mergeManualRoomLinks,
@@ -267,5 +270,46 @@ describe("직접 추가한 건물 · 객실 (2026-10-15)", () => {
     expect(validateManualName("x".repeat(41), [])).toEqual({ error: "name_long", ok: false });
     expect(validateManualName("x".repeat(40), [])).toMatchObject({ ok: true });
     expect(validateManualName("sky  101", ["SKY 101"])).toEqual({ error: "name_taken", ok: false });
+  });
+});
+
+describe("게스트 링크 없음 — 유닛 기준 (2026-11-30)", () => {
+  const unit = (guestUrl: string | null, selling = false) => ({ airbnb: guestUrl === "none" ? null : { guestUrl }, selling });
+  const rows = [
+    // K302 — 판매 중 계정에 링크 없음
+    { units: [unit(null, true)] },
+    // 오쿠보A 독채 — 판매 중 링크는 있고 쉬는 유닛 하나가 비었다
+    { units: [unit("https://a/1", true), unit(null), unit("https://a/3")] },
+    // Airbnb 링크가 아예 없는 유닛도 빠진 것으로 센다
+    { units: [unit("https://b/1", true), unit("none")] },
+    { units: [unit("https://c/1", true)] },
+  ];
+
+  it("화면 머리 숫자는 링크가 빠진 유닛 전부", () => {
+    expect(countUnitsMissingGuestLink(rows)).toBe(3);
+  });
+
+  it("줄마다 판매 중 계정 말고 비어 있는 유닛 수", () => {
+    expect(rows.map((row) => otherUnitsMissingGuestLink(row, row.units[0]))).toEqual([0, 1, 1, 0]);
+  });
+});
+
+describe("건물 리스팅 수 — 링크가 있는 것만 (2026-11-30)", () => {
+  const airbnb = { guestUrl: null };
+  const building = {
+    booking: { guestUrl: null },
+    rows: [
+      // 독채 한 줄에 유닛 셋 — 둘만 Airbnb 링크가 있다
+      { units: [{ airbnb }, { airbnb }, { airbnb: null }] },
+      { units: [{ airbnb: null }] },
+    ],
+  };
+
+  it("Airbnb 링크가 있는 유닛 + Booking.com 건물 링크", () => {
+    expect(countBuildingListings(building)).toBe(3);
+  });
+
+  it("Booking.com 링크가 없으면 Airbnb 만", () => {
+    expect(countBuildingListings({ ...building, booking: null })).toBe(2);
   });
 });

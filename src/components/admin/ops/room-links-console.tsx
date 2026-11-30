@@ -22,7 +22,13 @@ import type {
   RoomLinkUnitView,
   RoomLinkView,
 } from "@/lib/room-links";
-import { ROOM_LINK_NAME_MAX, type RoomLinkChannel } from "@/lib/room-links-model";
+import {
+  countBuildingListings,
+  countUnitsMissingGuestLink,
+  otherUnitsMissingGuestLink,
+  ROOM_LINK_NAME_MAX,
+  type RoomLinkChannel,
+} from "@/lib/room-links-model";
 import { useBuildingName } from "@/components/shared/building-names";
 import "./room-links-white.css";
 
@@ -136,11 +142,11 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
   );
   // 직접 추가한 객실도 한 줄 = 객실 하나 · 리스팅은 링크가 있는 것만으로 같이 센다.
   const totals = useMemo(() => {
-    const units = all.flatMap((entry) => entry.row.units);
     return {
-      // Airbnb 는 객실마다, Booking.com 은 건물마다 하나.
-      listings: units.filter((unit) => unit.airbnb).length + data.buildings.filter((b) => b.booking).length,
-      noGuest: units.filter((unit) => !unit.airbnb?.guestUrl).length,
+      // Airbnb 는 유닛마다, Booking.com 은 건물마다 하나 — 건물 머리 「리스팅 N」을 더한 값 — 같은 함수(2026-11-30).
+      listings: data.buildings.reduce((sum, building) => sum + countBuildingListings(building), 0),
+      // 링크가 빠진 유닛 전부 — 모바일 머리와 같은 함수(2026-11-30).
+      noGuest: countUnitsMissingGuestLink(all.map((entry) => entry.row)),
       rooms: all.length,
     };
   }, [all, data.buildings]);
@@ -193,6 +199,7 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
     const units = orderUnits(entry.row);
     const sellers = units.filter((unit) => unit.selling);
     const resting = units.filter((unit) => !unit.selling);
+    const othersMissing = otherUnitsMissingGuestLink(entry.row, primary);
     return (
       <div
         className={`rlw-row${on ? " on" : ""}`}
@@ -232,6 +239,9 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
             <span className="rlw-row__url">{shortUrl(guestUrl)}</span>
           ) : (
             <span className="rlw-row__miss">{copy.guestMissing}</span>
+          )}
+          {guestUrl && othersMissing > 0 && (
+            <span className="rlw-row__others">{fill(w.unitsMissing, { n: othersMissing })}</span>
           )}
           {listingId && (
             <span className="rlw-row__id">
@@ -286,7 +296,6 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
     </div>
   );
 
-  const unitTotal = (target: RoomLinkBuildingView) => target.rows.reduce((sum, r) => sum + r.units.length, 0);
   const lastEdited = row
     ? row.units
         .map((unit) => unit.airbnb?.updatedAt)
@@ -383,7 +392,7 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
                     >
                       <span>{shownBuilding(item)}</span>
                       {item.manualId && <span className="rlw-tag">{w.manualTag}</span>}
-                      <span className="rlw-bld__n">{unitTotal(item)}</span>
+                      <span className="rlw-bld__n">{item.rows.length}</span>
                     </button>
                   );
                 })}
@@ -435,7 +444,7 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
                         {building.manualId && <span className="rlw-tag">{w.manualTag}</span>}
                         <span>
                           {fill(copy.statRooms, { n: building.rows.length })}
-                          {building.manualId ? "" : ` · ${fill(copy.statListings, { n: unitTotal(building) })}`}
+                          {building.manualId ? "" : ` · ${fill(copy.statListings, { n: countBuildingListings(building) })}`}
                         </span>
                         {building.manualId && (
                           <>

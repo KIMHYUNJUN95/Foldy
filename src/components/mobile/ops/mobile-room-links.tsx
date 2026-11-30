@@ -8,6 +8,7 @@ import { useBuildingName } from "@/components/shared/building-names";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary } from "@/lib/i18n";
 import type { RoomLinkBuildingView, RoomLinkRowView, RoomLinksPageData, RoomLinkUnitView } from "@/lib/room-links";
+import { countBuildingListings, countUnitsMissingGuestLink, otherUnitsMissingGuestLink } from "@/lib/room-links-model";
 import "./mobile-room-links.css";
 
 /**
@@ -96,10 +97,8 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
 
   const totals = useMemo(() => {
     const rows = data.buildings.flatMap((building) => building.rows);
-    const noGuest = rows.filter((row) => {
-      const target = copyTarget(row);
-      return target && !target.airbnb?.guestUrl;
-    }).length;
+    // 링크가 빠진 유닛 전부 — PC 요약과 같은 함수(2026-11-30). 쉬는 계정의 빈 링크는 줄의 「링크 없는 유닛 N」.
+    const noGuest = countUnitsMissingGuestLink(rows);
     return { noGuest, rooms: rows.length };
   }, [data.buildings]);
 
@@ -212,7 +211,7 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
               >
                 <span className="mrl-tab__n">{item.name}</span>
                 {item.manualId && <span className="mrl-tag">{m.manualTag}</span>}
-                <b>{item.rows.reduce((sum, r) => sum + r.units.length, 0)}</b>
+                <b>{item.rows.length}</b>
               </button>
             );
           })}
@@ -318,6 +317,7 @@ function RoomRow({
   const guest = target?.airbnb?.guestUrl ?? null;
   const dup = row.units.some((unit) => unit.airbnb?.listingId && duplicates.has(unit.airbnb.listingId));
   const copied = target ? copiedKey === unitKey(target) : false;
+  const othersMissing = otherUnitsMissingGuestLink(row, guest ? target : null);
   return (
     <div className={`mrl-row${on ? " is-on" : ""}`} style={{ "--i": Math.min(index, 12) } as React.CSSProperties}>
       <button aria-pressed={on} className="mrl-row__open" onClick={onOpen} type="button">
@@ -336,6 +336,9 @@ function RoomRow({
             <span className="is-ok">{fill(m.unitSelling, { u: target.unitLabel })}</span>
           ) : (
             <span className="is-bad">{noGuest}</span>
+          )}
+          {othersMissing > 0 && !row.manualRoomId && (guest || !target) && (
+            <span className="mrl-row__dup">{fill(m.unitsMissing, { n: othersMissing })}</span>
           )}
           {dup && <span className="mrl-row__dup">{m.idDuplicate}</span>}
         </span>
@@ -369,7 +372,7 @@ function BuildingHead({
   const m = copy.mWhite;
   const booking = building.booking;
   const key = `booking:${building.manualId ?? building.name}`;
-  const listings = building.rows.reduce((sum, row) => sum + row.units.length, 0);
+  const listings = countBuildingListings(building);
   return (
     <section className="mrl-bh">
       <div className="mrl-bh__t">

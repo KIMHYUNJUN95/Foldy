@@ -332,3 +332,5 @@
   .adm .rlw-btn:active:not(:disabled), .adm .rlw-bld:active, .adm .rlw-tbtn:active:not(:disabled),
   .adm .rlw-addlink:active, .adm .rlw-dbtn:active:not(:disabled) { transform: none; }
 }
+/* 판매 중 링크는 있는데 쉬는 유닛 링크가 빈 줄 — 요약 숫자와 줄을 맞춘다(2026-11-30). */
+.adm .rlw-row__others { font-size: 12px; font-weight: 500; color: var(--rlw-red); }

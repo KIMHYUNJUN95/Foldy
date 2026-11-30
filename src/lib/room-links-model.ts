@@ -424,3 +424,36 @@ export function parseRoomLinkInput(input: {
   if (!hostUrl && !guestUrl && !memo) return { empty: true, ok: true };
   return { empty: false, guestUrl, hostUrl, listingId, memo, ok: true };
 }
+
+/** 「게스트 링크 없음」을 셀 때 쓰는 유닛 모양 — 화면 뷰(`RoomLinkUnitView`)가 그대로 맞는다. */
+type GuestLinkUnit = { airbnb: { guestUrl: string | null } | null };
+
+const missingGuestLink = (unit: GuestLinkUnit) => !unit.airbnb?.guestUrl;
+
+/**
+ * 「게스트 링크 없음 N」 — **링크가 빠진 유닛 전부**(쉬는 계정 · 직접 추가 객실 포함, 2026-11-30 확정).
+ * PC 요약 · 모바일 머리가 같은 숫자를 보이도록 두 화면 모두 이것만 쓴다.
+ */
+export function countUnitsMissingGuestLink(rows: readonly { units: readonly GuestLinkUnit[] }[]): number {
+  return rows.reduce((sum, row) => sum + row.units.filter(missingGuestLink).length, 0);
+}
+
+/** 줄이 가리키는 유닛(판매 중 계정) 말고 게스트 링크가 빠진 유닛 수 — 줄의 「링크 없는 유닛 N」. */
+export function otherUnitsMissingGuestLink<U extends GuestLinkUnit>(
+  row: { units: readonly U[] },
+  target: U | null | undefined,
+): number {
+  return row.units.filter((unit) => unit !== target && missingGuestLink(unit)).length;
+}
+
+/**
+ * 건물의 「리스팅 N」 — **링크가 있는 것만**: Airbnb 링크가 붙은 유닛 + Booking.com 건물 링크(있으면 1).
+ * 화면 맨 위 「리스팅」은 건물마다 이 수를 더한 값이다(2026-11-30, 전엔 건물 머리가 유닛 수를 그대로 썼다).
+ */
+export function countBuildingListings(building: {
+  booking: unknown | null;
+  rows: readonly { units: readonly { airbnb: unknown | null }[] }[];
+}): number {
+  const airbnb = building.rows.reduce((sum, row) => sum + row.units.filter((unit) => unit.airbnb).length, 0);
+  return airbnb + (building.booking ? 1 : 0);
+}

@@ -328,7 +328,7 @@ export function SavedRepliesManager({
               </span>
             </div>
           ) : null}
-          <label className="gm-notch" style={{ marginTop: 8 }}>
+          <label className="gm-notch">
             <span className="gm-notch__label">{copy.replyTitleLabel}</span>
             <input
               className="gm-notch__input"

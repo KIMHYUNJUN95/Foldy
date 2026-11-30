@@ -125,7 +125,8 @@ export function MessagesSettings({
 
   return (
     <div className="gm-root gm-settings">
-      <section className="gm-set" aria-labelledby="gm-set-conn">
+      <section className="gm-set gm-set--split" aria-labelledby="gm-set-conn">
+        <div className="gm-set__main">
         <div className="gm-set__head">
           <h2 id="gm-set-conn" className="gm-set__title">
             {copy.connectionTitle}
@@ -140,40 +141,6 @@ export function MessagesSettings({
           </span>
         </div>
         <p className="gm-set__body">{copy.connectionBody}</p>
-        <div className="gm-credit">
-          {credit.known ? (
-            <>
-              <div className="gm-credit__nums">
-                <b className="gm-credit__big">{credit.remaining}</b>
-                <span className="gm-credit__of">{fill(credit.limitAssumed ? copy.creditOfAssumed : copy.creditOf, { limit: credit.limit })}</span>
-                <span className="gm-credit__reset">
-                  {fill(copy.creditResetsIn, { time: fill(copy.secondsShort, { m: Math.floor(resetsIn / 60), s: resetsIn % 60 }) })}
-                </span>
-              </div>
-              <div
-                className="gm-credit__bar"
-                role="img"
-                aria-label={fill(copy.creditBarLabel, { limit: credit.limit, used: credit.used, reserve: credit.reserve })}
-              >
-                <span className="gm-credit__used" style={{ width: `${credit.usedPct}%` }} />
-                <span className="gm-credit__reserve" style={{ width: `${credit.reservePct}%` }} />
-              </div>
-              <div className="gm-credit__legend">
-                <span>
-                  <i aria-hidden="true" />
-                  {fill(copy.creditUsed, { n: credit.used })}
-                </span>
-                <span>
-                  <i aria-hidden="true" data-k="reserve" />
-                  {fill(copy.creditReserved, { n: credit.reserve })}
-                </span>
-              </div>
-              {credit.belowReserve ? <span className="gm-set__error">{copy.creditBelow}</span> : null}
-            </>
-          ) : (
-            <span className="gm-hint">{copy.creditUnknown}</span>
-          )}
-        </div>
         <div className="gm-stat">
           <span className="gm-stat__k">{copy.statLastWebhook}</span>
           <span className="gm-stat__v" data-tone={stallTone}>
@@ -213,6 +180,42 @@ export function MessagesSettings({
             </Link>
           ) : null}
         </div>
+        </div>
+        <div className="gm-set__side gm-set__side--panel">
+        <div className="gm-credit">
+          {credit.known ? (
+            <>
+              <div className="gm-credit__nums">
+                <b className="gm-credit__big">{credit.remaining}</b>
+                <span className="gm-credit__of">{fill(credit.limitAssumed ? copy.creditOfAssumed : copy.creditOf, { limit: credit.limit })}</span>
+                <span className="gm-credit__reset">
+                  {fill(copy.creditResetsIn, { time: fill(copy.secondsShort, { m: Math.floor(resetsIn / 60), s: resetsIn % 60 }) })}
+                </span>
+              </div>
+              <div
+                className="gm-credit__bar"
+                role="img"
+                aria-label={fill(copy.creditBarLabel, { limit: credit.limit, used: credit.used, reserve: credit.reserve })}
+              >
+                <span className="gm-credit__used" style={{ width: `${credit.usedPct}%` }} />
+                <span className="gm-credit__reserve" style={{ width: `${credit.reservePct}%` }} />
+              </div>
+              <div className="gm-credit__legend">
+                <span>
+                  <i aria-hidden="true" />
+                  {fill(copy.creditUsed, { n: credit.used })}
+                </span>
+                <span>
+                  <i aria-hidden="true" data-k="reserve" />
+                  {fill(copy.creditReserved, { n: credit.reserve })}
+                </span>
+              </div>
+              {credit.belowReserve ? <span className="gm-set__error">{copy.creditBelow}</span> : null}
+            </>
+          ) : (
+            <span className="gm-hint">{copy.creditUnknown}</span>
+          )}
+        </div>
         <div className="gm-set__row">
           <span className="gm-set__label">
             <b>{copy.reserveTitle}</b>
@@ -242,6 +245,7 @@ export function MessagesSettings({
           <span className="gm-unit">{copy.unitHours}</span>
         </div>
         {footSave}
+        </div>
       </section>
 
       <BackfillSection copy={copy} locale={locale} now={now} initial={backfill} notify={showToast} />
@@ -344,11 +348,31 @@ function BackfillSection({
   const resumeAfter = status?.resumeAfter && Date.parse(status.resumeAfter) > now.getTime() ? status.resumeAfter : null;
 
   return (
-    <section className="gm-set gm-set--wide gm-backfill" aria-labelledby="gm-set-backfill">
+    <section className="gm-set gm-set--split gm-backfill" aria-labelledby="gm-set-backfill">
+      <div className="gm-set__main">
       <h2 id="gm-set-backfill" className="gm-set__title">
         {copy.backfillTitle}
       </h2>
       <p className="gm-set__body">{copy.backfillBody}</p>
+      <div className="gm-backfill__actions">
+        {state === "idle" ? (
+          <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" disabled={pending} onClick={() => run(false)}>
+            {copy.backfillStart}
+          </button>
+        ) : null}
+        {state === "paused" || state === "failed" ? (
+          <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" disabled={pending} onClick={() => run(false)}>
+            {copy.backfillResume}
+          </button>
+        ) : null}
+        {state === "paused" || state === "failed" || state === "done" ? (
+          <button type="button" className="gm-btn gm-btn--lg" disabled={pending} onClick={() => setConfirmRestart(true)}>
+            {copy.backfillRestart}
+          </button>
+        ) : null}
+      </div>
+      </div>
+      <div className="gm-set__side">
       <div className="gm-stat">
         <span className="gm-stat__k">{copy.backfillMeasure}</span>
         <span className="gm-stat__v">
@@ -388,22 +412,6 @@ function BackfillSection({
           {status.lastRunAt ? <span>{fill(copy.backfillLastRun, { time: formatWhen(status.lastRunAt, locale, now) })}</span> : null}
         </div>
       ) : null}
-      <div className="gm-backfill__actions">
-        {state === "idle" ? (
-          <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" disabled={pending} onClick={() => run(false)}>
-            {copy.backfillStart}
-          </button>
-        ) : null}
-        {state === "paused" || state === "failed" ? (
-          <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" disabled={pending} onClick={() => run(false)}>
-            {copy.backfillResume}
-          </button>
-        ) : null}
-        {state === "paused" || state === "failed" || state === "done" ? (
-          <button type="button" className="gm-btn gm-btn--lg" disabled={pending} onClick={() => setConfirmRestart(true)}>
-            {copy.backfillRestart}
-          </button>
-        ) : null}
       </div>
       {confirmRestart ? (
         <GmConfirm

@@ -24,6 +24,7 @@ import {
 } from "@/app/admin/messages/auto-actions";
 import { useLiveChanges } from "@/components/shared/live-refresh";
 import { autoRunLiveSources } from "@/lib/live-sources";
+import { upcomingFilterState } from "@/lib/guest-messages/auto-run-filter";
 import { idsOfKind, liveKeysOf, mergeAutoRuns, mergeRuleCounts } from "@/lib/guest-messages/live-merge";
 import { AdmDropdown, useDdMenuEdgeFlip } from "@/components/admin/shared/adm-dropdown";
 import { AdminTimePicker } from "@/components/admin/shared/admin-time-picker";
@@ -422,6 +423,18 @@ export function AutoMessagesManager({
     },
   });
 
+  const filterState = upcomingFilterState(list.length, runFilter, list.map((rule) => rule.id));
+  const filterReset = filterState.resetNeeded;
+  // 규칙이 줄어 거를 게 없어지면(또는 고른 규칙이 지워지면) 필터를 「전체」로 되돌리고 목록을 다시 읽는다.
+  useEffect(() => {
+    if (!filterReset) return;
+    // 필터를 되돌린 같은 순간 목록도 다시 읽어야 해서(렌더 중 setState 로는 읽기를 못 건다) 효과에서 한다.
+    runFilterRef.current = "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRunFilter("");
+    void fetchRuns("");
+  }, [filterReset]);
+
   if (rules === null) {
     return (
       <div className="gm-root gm-settings">
@@ -664,18 +677,20 @@ export function AutoMessagesManager({
         <section className="gm-auto__upcoming" aria-label={copy.autoUpcomingTitle}>
           <div className="gm-set__head">
             <h2 className="gm-set__title">{copy.autoUpcomingTitle}</h2>
-            <span className="gm-auto__filter">
-              <AdmDropdown
-                size="sm"
-                ariaLabel={copy.autoUpcomingFilter}
-                value={runFilter}
-                options={[{ value: "", label: copy.autoUpcomingAll }, ...list.map((rule) => ({ value: rule.id, label: rule.name }))]}
-                onChange={(value) => {
-                  setRunFilter(value);
-                  startTransition(() => refreshRuns(value));
-                }}
-              />
-            </span>
+            {filterState.show ? (
+              <span className="gm-auto__filter">
+                <AdmDropdown
+                  size="sm"
+                  ariaLabel={copy.autoUpcomingFilter}
+                  value={runFilter}
+                  options={[{ value: "", label: copy.autoUpcomingAll }, ...list.map((rule) => ({ value: rule.id, label: rule.name }))]}
+                  onChange={(value) => {
+                    setRunFilter(value);
+                    startTransition(() => refreshRuns(value));
+                  }}
+                />
+              </span>
+            ) : null}
           </div>
           <p className="gm-set__body">{copy.autoUpcomingBody}</p>
           {upcoming === null ? <p className="gm-set__error">{copy.autoLoadFailed}</p> : null}
@@ -729,7 +744,7 @@ export function AutoMessagesManager({
               </span>
             </div>
           ) : null}
-          <label className="gm-notch" style={{ marginTop: 8 }}>
+          <label className="gm-notch">
             <span className="gm-notch__label">{copy.autoNameLabel}</span>
             <input
               className="gm-notch__input"

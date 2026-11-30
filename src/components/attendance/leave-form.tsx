@@ -251,6 +251,8 @@ export function LeaveForm({
           <span>{c.fDaysLabel}</span>
           <b>{isBereavement ? c.fBereaveDays : half ? c.fHalf : c.fDays(rangeDays)}</b>
         </div>
+        {isBereavement ? <p className="lvw-hint lvw-hint--days">{c.fBereaveHint}</p> : null}
+        {isUnpaid ? <p className="lvw-hint lvw-hint--days">{c.fOtherUnpaidHint}</p> : null}
 
         <div className="lnf">
           <label className="lnf__l" htmlFor="lvw-reason">
@@ -274,7 +276,7 @@ export function LeaveForm({
           </label>
           <input
             id="lvw-emg"
-            className={`lnf__in mono${emergencyErr ? " err" : ""}`}
+            className={`lnf__in${emergencyErr ? " err" : ""}`}
             inputMode="tel"
             placeholder={c.fEmgPh}
             value={emergency}
@@ -283,8 +285,6 @@ export function LeaveForm({
         </div>
         {emergencyErr ? <p className="lvw-err">{c.fEmgErr}</p> : null}
 
-        {isBereavement ? <p className="lvw-hint">{c.fBereaveHint}</p> : null}
-        {isUnpaid ? <p className="lvw-hint">{c.fOtherUnpaidHint}</p> : null}
         {submitErr ? <p className="lvw-err" role="alert">{leaveSubmitErrorText(submitErr, c)}</p> : null}
 
         <div className="lvw-acts">

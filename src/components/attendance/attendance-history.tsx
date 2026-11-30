@@ -283,6 +283,7 @@ function HistRow({ s, copy, onClick }: { s: AttendanceSessionView; copy: Attenda
   const worked = live ?? s.workedSec;
   const plus = nextDayOffset(s);
   const tag = rowTag(s, copy);
+  // 진행 중은 왼쪽 「09:30 → 진행 중」 이 이미 말한다 — 오른쪽에 같은 글을 또 쓰지 않는다(2026-11-30).
   const method = methodLabel(s.clockInMethod, copy);
   const meta = [
     s.clockInSiteName ?? "—",
@@ -300,7 +301,7 @@ function HistRow({ s, copy, onClick }: { s: AttendanceSessionView; copy: Attenda
       </span>
       <span className="atth-row__r">
         <b>{worked != null && (s.clockOutLabel || s.status === "open") ? fmtDur(worked, copy.durationHour, copy.durationMin) : "—"}</b>
-        {tag.text ? <span className={tag.tone ? `is-${tag.tone}` : undefined}>{tag.text}</span> : null}
+        {tag.text && s.status !== "open" ? <span className={tag.tone ? `is-${tag.tone}` : undefined}>{tag.text}</span> : null}
       </span>
     </button>
   );

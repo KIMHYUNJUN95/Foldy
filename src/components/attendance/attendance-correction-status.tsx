@@ -127,7 +127,7 @@ export function AttendanceCorrectionStatus({
 
       <dl className="corrst-dl">
         <dt>{copy.corrRowRequested}</dt>
-        <dd className="mono">
+        <dd className="corrst-dl__time">
           {request.desiredClockInLabel ?? "—"} → {request.desiredClockOutLabel ?? "—"}
         </dd>
         <dt>{copy.corrDetailSite}</dt>

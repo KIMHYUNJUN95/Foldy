@@ -75,6 +75,9 @@
   color: var(--ink);
 }
 
+/* 큰 화면 제목 — 근태 다른 화면(`attendance.css` `.att .ptitle` 34/41 · 600 · -0.02em)과 같은 값. 예외 · 입사일 설정 화면이 쓴다(2026-11-30). */
+.lv .ptitle { margin: 4px 2px 0; font-size: 34px; line-height: 41px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+
 /* ── 칩 ── */
 .lv .chip {
   display: inline-flex;
@@ -422,7 +425,6 @@
   flex: 1;
   background: var(--att-primary);
   color: #fff;
-  box-shadow: 0 16px 30px -14px rgb(122 82 230 / 0.55);
 }
 
 /* ── L2 · 신청서 작성 (종이 양식 디지털화) ── */
@@ -861,6 +863,9 @@
   padding: 40px 22px 24px;
   min-height: calc(100dvh - 140px);
 }
+/* 왼쪽 맞춤(예외 · 입사일 설정) — 아이콘 타일 없이 제목 · 설명이 왼쪽에서 시작 */
+.lv .exwrap--left { align-items: stretch; text-align: left; padding: 16px 2px 24px; }
+.lv .exwrap--left .exwrap__s { max-width: none; }
 .lv .exwrap__ic {
   width: 78px;
   height: 78px;
@@ -933,7 +938,7 @@
 }
 .lv .exbtn .ic { font-size: 19px; display: inline-flex; }
 .lv .exbtn .ic svg { width: 19px; height: 19px; }
-.lv .exbtn--pri { background: var(--att-primary); color: #fff; box-shadow: 0 16px 30px -14px rgb(122 82 230 / 0.55); }
+.lv .exbtn--pri { background: var(--att-primary); color: #fff; }
 .lv .exbtn--ghost { background: var(--att-surface); color: var(--ink-soft); margin-top: 10px; }
 
 /* ── C · 신청 취소 — BottomSheet 내부 콘텐츠 (.lv-sheet 는 <body>로 포털된 시트 래퍼) ── */
@@ -1025,7 +1030,7 @@
 .lv-sheet .lbtn .ic { font-size: 18px; display: inline-flex; }
 .lv-sheet .lbtn .ic svg { width: 18px; height: 18px; }
 .lv-sheet .lbtn--ghost { background: var(--att-surface); color: var(--ink-soft); }
-.lv-sheet .lbtn--danger { background: var(--danger); color: #fff; box-shadow: 0 14px 28px -14px hsl(4 62% 46% / 0.6); }
+.lv-sheet .lbtn--danger { background: var(--danger); color: #fff; }
 .lv-sheet .lbtn--danger-soft { background: var(--danger-bg); color: var(--danger); }
 .lv-sheet .lbtn--primary { background: var(--att-primary); color: #fff; box-shadow: 0 14px 28px -14px rgb(122 82 230 / 0.6); }
 .lv-sheet .lbtn.dim { opacity: 0.5; }
@@ -1284,7 +1289,6 @@
 .lvw .lnf__in { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid #e0e0e6; border-radius: 12px; background: #fff; font: inherit; font-size: 15px; color: var(--ink); text-align: left; cursor: pointer; outline: none; transition: border-color 150ms ease, box-shadow 150ms ease; }
 .lvw .lnf__in:focus, .lvw .lnf__in:focus-visible { border-color: #7a52e6; box-shadow: 0 0 0 4px #eee8fc; }
 .lvw .lnf__in.err { border-color: #e5484d; }
-.lvw .lnf__in.mono { font-family: var(--mono); font-weight: 600; }
 .lvw .lnf__in svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
 .lvw .lnf__in::placeholder { color: #b4b1bf; font-weight: 400; }
 .lvw .lnf__ta { display: block; min-height: 96px; padding: 12px 14px 24px; line-height: 1.55; resize: none; cursor: text; }
@@ -1301,6 +1305,8 @@
 .lvw .lvw-hint { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
 /* 안 A(2026-11-11) — 기간 날짜 줄. 원래 휴무로 뺀 날은 옅게 + 「원래 휴무」 이름표. 칸이 좁으면 줄바꿈. */
 .lvw .lvw-hint--tight { margin: 2px 0 8px; }
+/* 경조 · 무급 안내는 사용 일수 바로 아래(위 8 · 아래는 다음 칸 위 여백 16). 2026-11-30 */
+.lvw .lvw-hint--days { margin: 8px 0 0; text-wrap: pretty; }
 .lvw .lvw-offdays { display: flex; flex-wrap: wrap; gap: 6px; }
 .lvw .lvw-offday { min-width: 64px; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; color: #3a3746; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; transition: transform 120ms ease, background-color 160ms ease; }
 .lvw .lvw-offday:active { transform: scale(0.97); }

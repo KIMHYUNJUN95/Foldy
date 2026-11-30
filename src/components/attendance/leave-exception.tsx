@@ -72,14 +72,10 @@ export function LeaveException({ locale, variant }: { locale: string; variant: "
 
   return (
     <div className="lv" style={{ padding: 0 }}>
-      <div className="pagehead" style={{ padding: "4px 2px 0" }}>
-        <span className="pagehead__crumb">{c.crumb}</span>
-        <span className="pagehead__t">{c.appTitle}</span>
-      </div>
+      <h1 className="ptitle">{c.appTitle}</h1>
 
       {variant === "loadFailed" ? (
-        <div className="exwrap" role="alert">
-          <div className="exwrap__ic ic-danger">{AttIcon.warn}</div>
+        <div className="exwrap exwrap--left" role="alert">
           <h3 className="exwrap__t">{c.exLoadFailedT}</h3>
           <p className="exwrap__s">{c.exLoadFailedS}</p>
           <div className="exwrap__cta">
@@ -92,8 +88,7 @@ export function LeaveException({ locale, variant }: { locale: string; variant: "
           </div>
         </div>
       ) : variant === "missing" ? (
-        <div className="exwrap">
-          <div className="exwrap__ic ic-soft">{AttIcon.calendar}</div>
+        <div className="exwrap exwrap--left">
           <h3 className="exwrap__t">{c.exMissT}</h3>
           <p className="exwrap__s">{c.exMissS}</p>
 
@@ -144,7 +139,6 @@ export function LeaveException({ locale, variant }: { locale: string; variant: "
 
           <div className="exwrap__cta">
             <button type="button" className="exbtn exbtn--pri" disabled={saving} onClick={askConfirm}>
-              <AIc>{AttIcon.check}</AIc>
               {c.exMissCta}
             </button>
             <Link className="exbtn exbtn--ghost" href="/mobile/attendance">
@@ -153,8 +147,7 @@ export function LeaveException({ locale, variant }: { locale: string; variant: "
           </div>
         </div>
       ) : (
-        <div className="exwrap">
-          <div className="exwrap__ic ic-info">{AttIcon.clock}</div>
+        <div className="exwrap exwrap--left">
           <p className="exwrap__ey">{c.exWaitEy}</p>
           <h3 className="exwrap__t">{c.exWaitT}</h3>
           <p className="exwrap__s">{c.exWaitS}</p>
@@ -174,7 +167,6 @@ export function LeaveException({ locale, variant }: { locale: string; variant: "
           </div>
           <div className="exwrap__cta">
             <button type="button" className="exbtn exbtn--pri">
-              <AIc>{AttIcon.shield}</AIc>
               {c.exWaitCta}
             </button>
             <Link className="exbtn exbtn--ghost" href="/mobile/attendance">
@@ -196,7 +188,6 @@ export function LeaveException({ locale, variant }: { locale: string; variant: "
               </p>
               <div className="exwrap__cta">
                 <button type="button" className="exbtn exbtn--pri" disabled={saving} onClick={submit}>
-                  <AIc>{AttIcon.check}</AIc>
                   {c.exSetupConfirmOk}
                 </button>
                 <button type="button" className="exbtn exbtn--ghost" disabled={saving} onClick={close}>

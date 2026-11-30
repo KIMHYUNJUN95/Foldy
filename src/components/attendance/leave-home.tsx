@@ -136,7 +136,6 @@ export function LeaveHome({
         </Link>
         <div className="lvw-links">
           <Link href="/mobile/attendance/leave/calendar">{c.calTitle} ›</Link>
-          <Link href="/mobile/attendance/leave/history">{c.histTitle} ›</Link>
         </div>
       </div>
 

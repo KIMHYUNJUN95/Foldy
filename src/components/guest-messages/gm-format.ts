@@ -229,8 +229,20 @@ export function outboxErrorText(key: OutboxErrorKey, copy: GmCopy, channel: stri
   }
 }
 
-export function initialOf(name: string | null, fallback: string): string {
-  return Array.from((name ?? "").trim() || fallback)[0]?.toUpperCase() ?? "·";
+/** 정해 둔 문구 줄 — 세 언어가 다 있으면 null(아무것도 안 그림), 빠진 언어만 「영어 없음」 식으로. */
+export function missingLangsLabel(
+  bodies: Record<"ko" | "ja" | "en", string>,
+  copy: Pick<GmCopy, "langAutonymKo" | "langAutonymJa" | "langAutonymEn" | "replyLangsNone" | "replyLangsMissing">,
+): string | null {
+  const names: Array<[string, string]> = [
+    [bodies.ko, copy.langAutonymKo],
+    [bodies.ja, copy.langAutonymJa],
+    [bodies.en, copy.langAutonymEn],
+  ];
+  const missing = names.filter(([body]) => !body.trim()).map(([, name]) => name);
+  if (missing.length === 0) return null;
+  if (missing.length === names.length) return copy.replyLangsNone;
+  return copy.replyLangsMissing.replace("{lang}", missing.join(" · "));
 }
 
 export function newIdempotencyKey(): string {

@@ -19,7 +19,7 @@ import {
 } from "@/app/admin/messages/actions";
 import { AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
 import { GmConfirm } from "@/components/guest-messages/gm-parts";
-import { fill, type GmCopy } from "@/components/guest-messages/gm-format";
+import { fill, missingLangsLabel, type GmCopy } from "@/components/guest-messages/gm-format";
 import { GUEST_LANGS, type GuestLang, type Localized } from "@/lib/guest-messages/guest-info-model";
 import type { SavedReply } from "@/lib/guest-messages/saved-replies-server";
 import { SAVED_REPLY_LIMITS, SAVED_REPLY_VARIABLES, type SavedReplyVariable } from "@/lib/guest-messages/saved-reply-model";
@@ -238,11 +238,6 @@ export function SavedRepliesManager({
     });
   };
 
-  const langsOf = (bodies: Localized) => {
-    const names = GUEST_LANGS.filter((l) => bodies[l].trim()).map((l) => copy[LANG_KEY[l]]);
-    return names.length ? names.join(" · ") : copy.replyLangsNone;
-  };
-
   return (
     <div className="gm-root gm-replies">
       <section className="gm-replies__list" aria-label={copy.repliesListLabel}>
@@ -264,7 +259,9 @@ export function SavedRepliesManager({
             <span>{copy.repliesEmptyHint}</span>
           </div>
         ) : null}
-        {list.map((reply, index) => (
+        {list.map((reply, index) => {
+          const missingLangs = missingLangsLabel(reply.bodies, copy);
+          return (
           <div key={reply.id} className="gm-reply-row" data-selected={editing?.id === reply.id ? "" : undefined}>
             <button
               type="button"
@@ -278,7 +275,7 @@ export function SavedRepliesManager({
               </b>
               <span>{reply.bodies[lang] || reply.bodies.en || reply.bodies.ko || reply.bodies.ja}</span>
             </button>
-            <span className="gm-reply-row__langs">{langsOf(reply.bodies)}</span>
+            {missingLangs ? <span className="gm-reply-row__langs">{missingLangs}</span> : null}
             <span className="gm-reply-row__move">
               <button
                 type="button"
@@ -300,7 +297,8 @@ export function SavedRepliesManager({
               </button>
             </span>
           </div>
-        ))}
+          );
+        })}
       </section>
 
       {editing ? (

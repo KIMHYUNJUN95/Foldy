@@ -452,7 +452,7 @@ function Filters<T extends string>({
           }}
         >
           {item.label}
-          {item.count !== undefined ? <b>{item.count}</b> : null}
+          {item.count !== undefined ? <b data-zero={item.count === 0 ? "" : undefined}>{item.count}</b> : null}
         </button>
       ))}
       {trailing}

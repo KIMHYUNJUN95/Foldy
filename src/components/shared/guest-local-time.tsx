@@ -56,6 +56,7 @@ export function GuestLocalTime({
   copy,
   withLabel = false,
   showSource = true,
+  compact = false,
   className,
 }: {
   country: GuestCountry | null | undefined;
@@ -63,6 +64,8 @@ export function GuestLocalTime({
   withLabel?: boolean;
   /** 바로 위 국가 줄이 이미 「전화번호로 추정」을 적는 자리(예약 상세)에서는 끈다. */
   showSource?: boolean;
+  /** 대화 머리 칩 — 도시 하나 + 시각 + 낮/밤만. 전체 문구는 title 로 남긴다. */
+  compact?: boolean;
   className?: string;
 }) {
   const now = useMinuteNow();
@@ -75,21 +78,26 @@ export function GuestLocalTime({
   ].filter((note): note is string => !!note);
   const parts = reading ? readingParts(reading, copy) : null;
   const text = parts ? parts.join(" · ") : null;
+  const shownParts = parts && compact ? parts.slice(0, 1) : parts;
+  const firstIsNight = reading ? (reading.kind === "single" ? reading.isNight : reading.entries[0]?.isNight) : false;
 
   return (
-    <span className={`glt${className ? ` ${className}` : ""}`} title={text ? [text, ...notes].join(" · ") : undefined}>
-      {withLabel ? <span className="glt__label">{copy.localTime} </span> : null}
-      {parts ? (
+    <span
+      className={`glt${className ? ` ${className}` : ""}`}
+      data-night={compact && firstIsNight ? "" : undefined}
+      title={text ? [text, ...notes].join(" · ") : undefined}>
+      {withLabel && !compact ? <span className="glt__label">{copy.localTime} </span> : null}
+      {shownParts ? (
         <span className="glt__time">
-          <Parts parts={parts} />
+          <Parts parts={shownParts} />
         </span>
       ) : (
         // 붙기 전 — 같은 폭을 잡아 두기만(읽히지 않게).
         <span aria-hidden="true" className="glt__time glt__time--hold">
-          <Parts parts={holdParts(plan, copy)} />
+          <Parts parts={compact ? holdParts(plan, copy).slice(0, 1) : holdParts(plan, copy)} />
         </span>
       )}
-      {notes.map((note) => (
+      {(compact ? [] : notes).map((note) => (
         // 시각이 비어 있을 땐 설명도 같이 숨긴다 — 「전화번호로 추정」만 먼저 떠 있지 않게(자리는 잡는다).
         <span aria-hidden={text ? undefined : true} className={`glt__muted${text ? "" : " glt__time--hold"}`} key={note}>
           {" · "}

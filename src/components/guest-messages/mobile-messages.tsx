@@ -467,7 +467,7 @@ export function MobileThreadScreen({
         <button type="button" className="gm-mthread__who" onClick={() => setSheet("info")} aria-labelledby={nameId} aria-describedby={subId}>
           <h1 id={nameId}>{row.guestName || copy.guestUnknown}</h1>
           <span className="gm-mthread__sub">{sub}</span>
-          <GuestLocalTime className="gm-mthread__local" copy={clockCopy} country={thread.reservation.guestCountry} withLabel />
+          <GuestLocalTime className="gm-mthread__local" copy={clockCopy} country={thread.reservation.guestCountry} compact />
           <span id={subId} className="gm-sr-only">
             {copy.bookingInfo}
           </span>

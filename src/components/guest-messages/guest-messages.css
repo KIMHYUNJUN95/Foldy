@@ -2,7 +2,7 @@
  * 손님 메시지함 — PC 콘솔 · 모바일 3폭 공용(2026-11-13, 시안 R2Main · R2PhoneThread · Fold · Tablet · States).
  * docs/product/47-guest-messaging.md §5
  * 사용자 시각 규칙: 세로 구분선 · 카드 테두리 · 상자 구역 없음 / 구분선 0.5px #E4E3E9 / 고른 줄 옅은 보라 배경(왼쪽 막대 금지) /
- * 상태는 회색 글자 / 급함 #c4364b / 주 버튼 #7A52E6 / 입력칸 흰 바탕 1px #E0E0E6 · 둥근 12 · 위에 걸친 라벨.
+ * 상태는 회색 글자 / 급함 #c4364b / 주 버튼 #7A52E6 / 입력칸 #f7f7f9 테두리 없음 · 둥근 16(누르면 흰 바탕 + 옅은 보라 고리) · 라벨은 스크린리더 전용(2026-11-30 unslop).
  * 변수 이름은 `--gm-*`(콘솔 · 전역 토큰과 겹치지 않게 — admin-console.css 머리 주석).
  */
 
@@ -50,7 +50,8 @@
   white-space: nowrap;
   transition:
     transform 140ms var(--gm-ease),
-    background-color 140ms ease;
+    background-color 150ms ease,
+    color 150ms ease;
 }
 .gm-btn:hover:not(:disabled) { background: #efeff3; }
 .gm-btn:active:not(:disabled) { transform: scale(0.97); }
@@ -58,6 +59,13 @@
 .gm-btn[aria-pressed="true"] { background: var(--gm-select); font-weight: 600; }
 .gm-btn--primary { background: var(--gm-primary); color: #fff; font-weight: 600; }
 .gm-btn--primary:hover:not(:disabled) { background: var(--gm-primary-press); }
+/* 답장 칸 보내기 — 비어 있으면 회색(눌릴 듯 보이지 않게). */
+.gm-composer__bar > .gm-btn--primary:disabled { background: #ececf0; color: #9a98a6; opacity: 1; }
+/* PC 답장 도구 줄 — 조용한 글자(버튼 알약 없음). 보내기만 보라. */
+.gm-composer__bar .gm-btn:not(.gm-btn--primary) { background: none; color: var(--gm-muted); padding: 0 8px; }
+.gm-composer__bar .gm-btn:not(.gm-btn--primary):hover:not(:disabled) { background: var(--gm-fill); }
+.gm-composer__bar .gm-btn[aria-pressed="true"] { background: var(--gm-select); color: var(--gm-ink); }
+.adm .gm-composer__bar .dd__btn { border: 0; background: none; color: var(--gm-muted); box-shadow: none; }
 .gm-btn--lg { min-height: 40px; border-radius: 12px; padding: 0 20px; font-size: 14px; }
 .gm-btn--sm { min-height: 30px; font-size: 12px; padding: 0 10px; }
 .gm-btn:focus-visible,
@@ -81,24 +89,14 @@
   color: inherit;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color 120ms ease;
+  transition:
+    transform 140ms var(--gm-ease),
+    background-color 120ms ease;
 }
+.gm-row:active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) { .gm-row:hover { background: var(--gm-fill); } }
 .gm-row[aria-current="true"],
 .gm-row[data-selected] { background: var(--gm-select); }
-.gm-ava {
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 18px;
-  background: var(--gm-fill);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 600;
-}
 .gm-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .gm-row__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .gm-row__name { font-size: 14px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -107,11 +105,12 @@
 .gm-row__wait[data-tone="urgent"] { color: var(--gm-urgent); }
 .gm-row__line { font-size: 13px; color: var(--gm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gm-row__line[data-unread] { color: var(--gm-ink); }
-.gm-row__meta { display: flex; gap: 6px; min-width: 0; font-size: 12px; color: var(--gm-muted); }
+.gm-row__meta { display: flex; gap: 4px; min-width: 0; font-size: 12px; color: var(--gm-muted); }
 .gm-row__metatext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .gm-row__channel { flex: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--gm-ink); }
 .gm-row__channel .gm-dot { width: 7px; height: 7px; }
-.gm-row__channel + .gm-row__metatext::before { content: "·"; margin-right: 6px; color: var(--gm-muted); }
+/* 채널 이름 뒤 점 간격을 「건물 · 방 · 상태」 점과 같게(한 칸 공백). */
+.gm-row__channel + .gm-row__metatext::before { content: "· "; color: var(--gm-muted); }
 .gm-row__alert { flex: none; font-weight: 600; }
 .gm-row__alert[data-tone="urgent"] { color: var(--gm-urgent); }
 
@@ -125,17 +124,20 @@
 .gm-msg--guest { align-self: flex-start; }
 .gm-msg--host,
 .gm-msg--note { align-self: flex-end; align-items: flex-end; }
-.gm-bubble { padding: 12px 14px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity 200ms ease; }
+.gm-bubble { padding: 12px 14px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; transition:
+    opacity 200ms ease-out,
+    transform 200ms ease-out;
+}
 @supports (transition-behavior: allow-discrete) {
   .gm-bubble {
-    @starting-style { opacity: 0; }
+    @starting-style { opacity: 0; transform: translateY(8px); }
   }
 }
 .gm-bubble--guest { background: var(--gm-fill); border-radius: 16px 16px 16px 6px; }
 .gm-bubble--host { background: var(--gm-select); border-radius: 16px 16px 6px 16px; }
 .gm-msg--host[data-status="queued"] .gm-bubble--host,
 .gm-msg--host[data-status="sending"] .gm-bubble--host { opacity: 0.72; }
-.gm-bubble--note { background: #fbf7e8; border-radius: 16px 16px 6px 16px; }
+.gm-bubble--note { background: #f4f4f6; color: #3d3a48; border-radius: 16px 16px 6px 16px; }
 .gm-msg__foot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--gm-muted); }
 .gm-msg__foot svg { flex: none; }
 /* 상태 글자 앞 아이콘은 글자와 한 줄(Tailwind preflight 가 svg 를 block 으로 만든다). */
@@ -189,49 +191,38 @@
 .gm-composer__bar > .gm-btn--primary { flex: none; margin-left: auto; }
 .gm-composer--phone .gm-composer__hint { margin-left: 4px; text-align: left; }
 .gm-composer--phone .gm-composer__night { margin-left: 4px; }
+/* 폰 답장: 도구는 글자 한 줄, 번역 고르기는 투명 13px. */
+.gm-composer--phone { gap: 6px; }
+.gm-composer--phone .gm-tools { gap: 2px; }
+.gm-composer--phone .gm-select--target { background-color: transparent; padding-left: 8px; color: var(--gm-muted); font-size: 13px; height: 28px; }
 .gm-composer__readonly { margin: 0; font-size: 13px; color: var(--gm-muted); }
 .gm-field { position: relative; display: block; flex: 1; min-width: 0; }
-.gm-field__label {
-  position: absolute;
-  left: 12px;
-  top: -8px;
-  z-index: 1;
-  padding: 0 4px;
-  background: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--gm-muted);
-  max-width: calc(100% - 24px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* 라벨은 스크린리더 전용 — 입력 칸이 한 덩어리로 보이게(접근성 이름은 그대로). */
+.gm-field__label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .gm-field__input {
   display: block;
   width: 100%;
   box-sizing: border-box;
   resize: none;
-  border: 1px solid var(--gm-input);
-  border-radius: 12px;
-  background: #fff;
-  padding: 14px 16px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--gm-fill);
+  padding: 14px 16px;
   font: inherit;
   font-size: 14px;
   line-height: 1.6;
   color: var(--gm-ink);
   transition:
-    border-color 140ms ease,
+    background-color 140ms ease,
     box-shadow 140ms ease;
 }
 /* 자리 글자도 대비 4.5:1 이상(흰 바탕에 #6b6878 ≈ 5.6:1). */
 .gm-field__input::placeholder { color: var(--gm-muted); }
-.gm-field__input:focus { outline: none; border-color: var(--gm-primary); box-shadow: 0 0 0 4px var(--gm-select); }
-.gm-field:focus-within .gm-field__label { color: var(--gm-primary); }
-.gm-field[data-mode="note"] .gm-field__input { background: #fffdf5; }
-.gm-field[data-mode="note"] .gm-field__label { background: #fffdf5; }
+/* 누르면 흰 바탕 + 옅은 보라 고리(테두리 대신). */
+.gm-field__input:focus { outline: none; background: #fff; box-shadow: 0 0 0 1px var(--gm-input), 0 0 0 4px #f3effd; }
 .gm-field__input:disabled { background: var(--gm-fill); }
-.gm-composer--phone .gm-field__input { border-radius: 18px; font-size: 15px; line-height: 1.4; padding: 12px 16px; }
-.gm-composer--phone .gm-field__label { left: 14px; font-size: 11px; }
+/* 폰: 보내기 원이 입력 안 오른쪽 아래에 앉는다 — 글자가 원 밑으로 들어가지 않게 오른쪽 56. */
+.gm-composer--phone .gm-field__input { border-radius: 22px; font-size: 15px; line-height: 1.4; padding: 12px 56px 12px 16px; }
 /* 도구 줄은 가로로 넘기지 않는다 — 좁거나 글자가 크면 다음 줄로(번역 언어는 입력 칸 아래 줄, 2026-11-13 리뷰). */
 .gm-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 /* PC 번역 언어 드롭다운: 버튼은 칸 폭 안에서 줄이고, 메뉴는 긴 en/ja 이름도 한 줄로(줄바꿈 · 잘림 없이) 연다. */
@@ -248,13 +239,13 @@
   align-items: center;
   gap: 6px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 8px;
   border: 0;
   border-radius: 10px;
-  background: var(--gm-fill);
+  background: none;
   font: inherit;
   font-size: 13px;
-  color: var(--gm-ink);
+  color: var(--gm-muted);
   white-space: nowrap;
 }
 .gm-chipbtn[aria-pressed="true"] { background: var(--gm-select); font-weight: 600; }
@@ -271,10 +262,16 @@
   justify-content: center;
   transition:
     transform 140ms var(--gm-ease),
-    opacity 140ms ease;
+    background-color 150ms ease,
+    color 150ms ease;
 }
 .gm-send-round:active:not(:disabled) { transform: scale(0.94); }
-.gm-send-round:disabled { opacity: 0.4; }
+/* 비었을 땐 눌릴 듯한 옅은 보라 대신 회색 — 글자가 들어오면 보라로 150ms. */
+.gm-send-round:disabled { background: #ececf0; color: #9a98a6; }
+.gm-composer--phone .gm-composer__row { position: relative; }
+.gm-composer--phone .gm-send-round { position: absolute; right: 4px; bottom: 4px; width: 38px; height: 38px; }
+/* 보이는 원은 38 — 누르는 자리는 44 로 넓힌다(HIG). */
+.gm-composer--phone .gm-send-round::before { content: ""; position: absolute; inset: -3px; }
 .gm-preview { display: flex; flex-direction: column; gap: 8px; }
 .gm-preview__title { font-size: 14px; font-weight: 700; }
 .gm-blocked { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--gm-fill); }
@@ -330,13 +327,24 @@
   background: var(--gm-pane);
 }
 @media (max-width: 1360px) { .gm-console__list { width: 340px; } }
-.gm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 0 10px 12px; }
+.gm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 2px 0 12px 16px; }
 .gm-filters .gm-select { white-space: nowrap; }
+/* 필터는 글자만(첫 번째 = 상태만 진하게). PC(.adm) · 모바일(.dd-scope) 같은 모양 — 공용 드롭다운 규칙보다 한 칸 더 구체적으로. */
+.adm .gm-filters .dd__btn,
+.gm-mselects.dd-scope .dd__btn { position: relative; height: 28px; gap: 3px; padding: 0 2px; border: 0; border-radius: 8px; background: none; box-shadow: none; font-size: 13px; font-weight: 400; color: var(--gm-muted); }
+.adm .gm-filters .dd__btn::before,
+.gm-mselects.dd-scope .dd__btn::before { content: ""; position: absolute; inset: -8px -4px; }
+.adm .gm-filters .dd:first-child .dd__btn,
+.gm-mselects.dd-scope .dd:first-child .dd__btn { color: var(--gm-ink); font-weight: 600; }
+.adm .gm-filters .dd.open .dd__btn,
+.gm-mselects.dd-scope .dd.open .dd__btn { box-shadow: none; }
+.adm .gm-filters .dd__chev svg,
+.gm-mselects.dd-scope .dd__chev svg { width: 12px; height: 12px; }
 .gm-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
 /* 목록 줄을 감싼 접힘 칸(.row-collapse grid)이 긴 미리보기 글에 밀려 넓어지지 않게. */
 .gm-mrows .row-collapse,
 .gm-scroll .row-collapse { grid-template-columns: minmax(0, 1fr); }
-/* 줄 사이 0.5px 구분선 — 공용 규칙대로 글자 시작점(줄 여백 + 동그라미 36 + 간격 12)부터. */
+/* 줄 사이 0.5px 구분선 — 앞에 아이콘이 없는 줄은 내용 여백(줄 안쪽 여백)부터. */
 .gm-mrows > * + *,
 .gm-scroll > * + * { position: relative; }
 .gm-mrows > * + *::before,
@@ -345,12 +353,12 @@
   position: absolute;
   top: 0;
   right: 12px;
-  left: calc(12px + 36px + 12px);
+  left: 12px;
   height: 0.5px;
   background: var(--gm-sep);
   pointer-events: none;
 }
-.gm-mrows > * + *::before { left: calc(8px + 36px + 12px); right: 8px; }
+.gm-mrows > * + *::before { left: 8px; right: 8px; }
 /* 고른 줄의 위 · 아래 구분선은 숨긴다(바탕색과 겹쳐 보이지 않게). */
 .gm-scroll > *:has(.gm-row[aria-current="true"])::before,
 .gm-scroll > *:has(.gm-row[aria-current="true"]) + *::before,
@@ -370,28 +378,41 @@
 }
 .gm-thead__who { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .gm-thead__name { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 손님 현지 시각(2026-11-29) — 머리 줄 아래 작은 한 줄. 한국 · 일본 · 모르는 나라면 줄째 없다. */
-/* 현지 시각 — 두 도시(미국 · 캐나다)는 길어서 두 줄까지 허용, 그 너머는 말줄임(전체는 title). */
+/* 손님 현지 시각 — 짧은 칩 하나(달 아이콘 + 시각 + 낮/밤, 도시 둘이면 첫 도시만). 전체 문구는 title 로 남는다(2026-11-30 unslop). */
 .gm-thead__local,
 .gm-mthread__local {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #eef0f8;
+  color: #2f3a66;
   font-size: 12px;
-  color: var(--gm-muted);
-  white-space: normal;
-  text-wrap: pretty;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-/* 「전화 / 번호로」처럼 단어 중간에서 끊기지 않게 — ja 는 keep-all 이면 한자 사이에서 못 끊어 넘치므로 구 단위. */
-.gm-thead__local:lang(ko),
-.gm-mthread__local:lang(ko) { word-break: keep-all; }
-.gm-thead__local:lang(ja),
-.gm-mthread__local:lang(ja) { word-break: auto-phrase; }
-.gm-thead__actions { flex: none; display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 8px; position: relative; }
+.gm-thead__local[data-night]::before,
+.gm-mthread__local[data-night]::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.gm-thead__actions { flex: none; display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 8px; position: relative; }
+/* 머리 버튼 — 「처리 끝」(.gm-btn--primary)만 보라 채움, 번역 보기 · 나중에는 조용한 글자. */
+.gm-thead__actions > .gm-btn:not(.gm-btn--primary) { background: none; color: var(--gm-muted); }
+.gm-thead__actions > .gm-btn:not(.gm-btn--primary):hover:not(:disabled) { background: var(--gm-fill); }
+.gm-thead__actions > .gm-btn--primary { padding: 0 14px; }
+.adm .gm-thead__actions .dd__btn { border: 0; background: none; color: var(--gm-muted); font-size: 13px; font-weight: 400; box-shadow: none; }
 .gm-tbody { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 28px; display: flex; flex-direction: column; }
-.gm-tfoot { flex: none; padding: 14px 28px 18px; border-top: 0.5px solid var(--gm-sep); }
+.gm-tfoot { flex: none; padding: 12px 28px 16px; border-top: 0.5px solid var(--gm-sep); }
 .gm-console__panel {
   width: 320px;
   flex: none;
@@ -447,15 +468,12 @@
 /* ══ 모바일 ═══════════════════════════════════════════════════════════════ */
 .gm-mlist-head { display: flex; flex-direction: column; gap: 12px; margin-bottom: 8px; }
 .gm-mlist-head h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
-.gm-mselects { display: flex; gap: 8px; flex-wrap: wrap; }
+.gm-mselects { display: flex; gap: 16px; flex-wrap: wrap; }
 /* 세 고르기는 공용 드롭다운(.dd, admin-console.css) — 줄이 바뀌어도 줄 폭을 채운다(혼자 남은 칸이 짧게 떠 보이지 않게) ·
    글자는 한 줄, 넘치면 말줄임. 넓은 화면(폴드 ↑)은 내용 폭. 버튼만 모바일 필터 칸 모양(회색 바탕 · 테두리 없음), 열린 메뉴는 공용 카드 그대로. */
-.gm-mselects > .dd { flex: 1 1 auto; min-width: 0; }
-@media (min-width: 600px) { .gm-mselects > .dd { flex: 0 1 auto; } }
-.gm-mselects.dd-scope .dd__btn { height: 34px; gap: 6px; padding: 0 10px 0 12px; border: 0; border-radius: 10px; background: var(--gm-fill); font-size: 13px; font-weight: 400; color: var(--gm-ink); }
+/* 글자 필터 — 줄 폭을 채우지 않고 내용 폭만(말줄임은 .dd__val 이 처리). */
+.gm-mselects > .dd { flex: 0 1 auto; min-width: 0; }
 .gm-mselects.dd-scope .dd__btn:hover { border-color: transparent; }
-.gm-mselects.dd-scope .dd.open .dd__btn { box-shadow: 0 0 0 3px var(--gm-select); }
-.gm-mselects.dd-scope .dd__chev svg { width: 14px; height: 14px; }
 .gm-select {
   appearance: none;
   -webkit-appearance: none;
@@ -715,8 +733,9 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0 !import
 .gm-set__badge i { width: 8px; height: 8px; border-radius: 4px; background: #2f9e6b; }
 .gm-set__badge[data-tone="urgent"] i { background: var(--gm-urgent); }
 .gm-set__body { margin: 0 0 12px; font-size: 13px; color: var(--gm-muted); line-height: 1.6; max-width: 62ch; }
-.gm-set__row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 0; box-shadow: inset 0 -0.5px 0 var(--gm-sep); }
-.gm-set__row:last-of-type { box-shadow: none; }
+.gm-set__row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; }
+/* 칸마다 구분선 대신 묶음 사이 간격으로 나눈다. */
+.gm-set + .gm-set { margin-top: 32px; }
 /* 단위 드롭다운 폭을 고정해 숫자 칸이 줄마다 같은 자리에 서게(분 · 시간 · 分 · 時間 · min · hours). */
 .gm-set__row > .gm-num + * { flex: none; min-width: 84px; }
 .gm-set__label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -807,8 +826,11 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0 !import
 .gm-reply-row__main b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .gm-reply-row__main span { font-size: 12px; color: var(--gm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gm-reply-row__main:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 4px; border-radius: 6px; }
-.gm-reply-row__langs { width: 140px; flex: none; font-size: 12px; color: var(--gm-muted); }
-.gm-reply-row__move { display: flex; gap: 2px; flex: none; }
+.gm-reply-row__langs { flex: none; font-size: 12px; color: var(--gm-muted); white-space: nowrap; }
+.gm-reply-row__move { display: flex; gap: 2px; flex: none; opacity: 0.35; transition: opacity 140ms ease; }
+.gm-reply-row:hover .gm-reply-row__move,
+.gm-reply-row:focus-within .gm-reply-row__move { opacity: 1; }
+@media (hover: none) { .gm-reply-row__move { opacity: 1; } }
 .gm-iconbtn-sm { width: 32px; height: 32px; border: 0; border-radius: 9px; background: transparent; color: var(--gm-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .gm-iconbtn-sm:hover:not(:disabled) { background: var(--gm-fill); color: var(--gm-ink); }
 .gm-iconbtn-sm:disabled { opacity: 0.35; cursor: default; }
@@ -864,6 +886,7 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0 !import
 
 /* ── 자동 안내 탭 (5단계, 시안 Rules) — 목록 칸 바탕 · 세로 구분선 없음 · 고른 줄 옅은 보라 ── */
 .gm-auto .gm-replies__list { gap: 2px; }
+.gm-auto .gm-empty { margin: 0 auto; padding-top: 32px; }
 .gm-auto__off { margin: 0 0 8px; padding: 10px 14px; border-radius: 12px; background: #f1f0f4; font-size: 13px; color: var(--gm-muted); line-height: 1.5; }
 .gm-auto__head { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 0 12px; font-size: 12px; color: var(--gm-muted); }
 .gm-auto__head > span:first-child { flex: 1; min-width: 0; }
@@ -979,15 +1002,16 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0 !import
 .gm-tpanel__title { margin: 0; font-size: 14px; font-weight: 700; }
 .gm-tpanel__hint { margin: 0; }
 .gm-tpanel__links { display: flex; flex-direction: column; }
-.gm-tkinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gm-tkinds { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .gm-tkind {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 12px;
-  background: #fff; font: inherit; font-size: 13px; line-height: 1.3; color: var(--gm-ink); text-align: left; cursor: pointer;
+  position: relative; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: none; font: inherit; font-size: 13px; line-height: 1.3; color: var(--gm-muted); text-align: left; cursor: pointer;
   transition: background-color 140ms ease, transform 140ms var(--gm-ease);
 }
-.gm-tkind svg { flex: none; }
+.gm-tkind::before { content: ""; position: absolute; inset: -6px -4px; }
+.gm-tkind svg { flex: none; width: 14px; height: 14px; }
 .gm-tkind span { min-width: 0; overflow-wrap: anywhere; }
-@media (hover: hover) and (pointer: fine) { .gm-tkind:hover { background: var(--gm-select); } }
+@media (hover: hover) and (pointer: fine) { .gm-tkind:hover { color: var(--gm-ink); } }
 .gm-tkind:active { transform: scale(0.97); }
 .gm-tkind:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
 
@@ -1334,16 +1358,17 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
 .gm-field[data-ai] .gm-field__input[aria-busy="true"] { min-height: 112px; }
 .gm-field[data-ai] .gm-field__input::-webkit-scrollbar { display: none; }
 .gm-composer--phone .gm-field[data-ai] .gm-field__input[aria-busy="true"] { min-height: 132px; }
-.gm-field[data-ai][data-draft] .gm-field__input { border-color: var(--gm-ai); }
+.gm-field[data-ai][data-draft] .gm-field__input { box-shadow: inset 0 0 0 1.5px var(--gm-ai); }
+.gm-field[data-ai][data-draft] .gm-field__input:focus { box-shadow: inset 0 0 0 1.5px var(--gm-ai), 0 0 0 4px #f3effd; }
 .ax-backdrop {
   position: absolute;
   inset: 0;
   overflow: hidden;
   box-sizing: border-box;
-  border: 1.5px solid transparent;
-  border-radius: 12px;
-  background: #fff;
-  padding: 14px 16px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--gm-fill);
+  padding: 14px 16px;
   font-size: 14px;
   line-height: 1.6;
   color: transparent;
@@ -1352,7 +1377,8 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
   word-break: normal;
   pointer-events: none;
 }
-.gm-composer--phone .ax-backdrop { border-radius: 18px; padding: 12px 16px; font-size: 15px; line-height: 1.4; }
+.gm-composer--phone .ax-backdrop { border-radius: 22px; padding: 12px 56px 12px 16px; font-size: 15px; line-height: 1.4; }
+.gm-field:focus-within .ax-backdrop { background: #fff; }
 .ax-tok {
   color: transparent;
   background: var(--gm-select);
@@ -1364,17 +1390,17 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
 .ax-tok--check { background: #f3f2f6; box-shadow: 0 0 0 2px #f3f2f6; border-bottom: 1.5px dashed #a8a5b3; border-radius: 4px 4px 0 0; }
 .ax-shimmer {
   position: absolute;
-  inset: 1.5px;
+  inset: 0;
   z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 18px 16px;
-  border-radius: 11px;
-  background: #fff;
+  border-radius: 16px;
+  background: var(--gm-fill);
   pointer-events: none;
 }
-.gm-composer--phone .ax-shimmer { border-radius: 17px; }
+.gm-composer--phone .ax-shimmer { border-radius: 22px; }
 .ax-shimmer i {
   display: block;
   height: 10px;
@@ -1442,6 +1468,7 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
 .gm-cand-filters { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 .gm-cand-filter { min-height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13px; color: var(--gm-muted); white-space: nowrap; cursor: pointer; }
 .gm-cand-filter b { font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.gm-cand-filter b[data-zero] { font-weight: 400; color: #74717f; }
 .gm-cand-filter[aria-pressed="true"] { background: var(--gm-select); color: var(--gm-pri-ink); font-weight: 600; }
 .gm-cand-filter:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 1px; }
 .gm-cand-sort { margin-left: auto; font-size: 13px; color: var(--gm-muted); white-space: nowrap; }

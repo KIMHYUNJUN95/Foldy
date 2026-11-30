@@ -435,7 +435,7 @@ export function MessagesConsole({
               <div className="gm-thead__who">
                 <b className="gm-thead__name">{thread.conversation.guestName || copy.guestUnknown}</b>
                 <ThreadMetaLine row={thread.conversation} copy={copy} locale={locale} now={now} />
-                <GuestLocalTime className="gm-thead__local" copy={clockCopy} country={thread.reservation.guestCountry} withLabel />
+                <GuestLocalTime className="gm-thead__local" copy={clockCopy} country={thread.reservation.guestCountry} compact />
               </div>
               <div className="gm-thead__actions">
                 <AdmDropdown
@@ -475,7 +475,7 @@ export function MessagesConsole({
                         {copy.reopen}
                       </button>
                     ) : (
-                      <button type="button" className="gm-btn" disabled={controller.pending} onClick={() => markDone(true)}>
+                      <button type="button" className="gm-btn gm-btn--primary" disabled={controller.pending} onClick={() => markDone(true)}>
                         <CheckIcon />
                         {copy.done}
                       </button>

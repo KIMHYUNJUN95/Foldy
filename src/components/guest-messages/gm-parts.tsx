@@ -59,7 +59,6 @@ import {
   formatShortRange,
   formatStayParts,
   formatTime,
-  initialOf,
   languageName,
   lastLineText,
   newIdempotencyKey,
@@ -184,9 +183,6 @@ export function ConversationRowBody({
           : null;
   return (
     <>
-      <span className="gm-ava" aria-hidden="true">
-        {initialOf(row.guestName, copy.guestUnknown)}
-      </span>
       <span className="gm-row__main">
         <span className="gm-row__top">
           <b className="gm-row__name" data-unread={unread ? "" : undefined}>

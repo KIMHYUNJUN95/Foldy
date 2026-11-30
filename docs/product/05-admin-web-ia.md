@@ -1641,6 +1641,9 @@ Management Console" → Current Implementation Note.
   「관리자 화면 권한이 없어요」(28px) · 회색 설명 두 줄 · **회색 캡슐 로그아웃**(보조 동작) · 맨 아래 휴대폰 앱 한 줄(휴대폰 아이콘). 로고는 왼쪽 위에 작게.
   작은 영문 라벨 · 회색 안내 상자는 뺐다. 메뉴 권한 없음(`AdminNoAccess`) — 카드 · 그림자 없이 본문 가운데에 아이콘 · 제목(17px) · 설명만.
   시안: https://claude.ai/artifact/SvFryUcRbE7bBRY8PenJqR
+- **다듬기(2026-11-30, unslop 시안 승인):** 공용 오류 화면(`AppErrorScreen`)과 한 모양으로 — 바탕 흰색, 자물쇠는 모서리 16 네모(#F2F1F6),
+  제목 24px · 줄 균형(영어 마지막 단어만 떨어지던 것 해결), 로그아웃은 모서리 12 · 높이 44 · 최소 폭 160 회색 단추, 휴대폰 안내 글자 #6B6977(대비 5.4:1,
+  예전 #86868B 3.3:1 은 기준 미달), 내용은 살짝 위(아래 여백 12vh 추가). 문구 · 동작 · 권한은 그대로. 시안: https://claude.ai/artifact/ArCWXzwsi3CuEBhdHJJCAY
 
 ## 실시간 갱신 (2026-10-29)
 

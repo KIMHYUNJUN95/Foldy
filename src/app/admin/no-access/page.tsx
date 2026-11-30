@@ -12,8 +12,8 @@ import { getCurrentAppSession } from "@/lib/session";
  * 폰 너비로만 떠서 어색했다(사용자). 폰 · 태블릿은 미들웨어가 `/admin` 을 먼저 `/mobile` 로 보내므로 여기 오지 않는다.
  * 관리자 셸(메뉴)은 그리지 않는다 — 들어갈 수 없는 곳의 메뉴를 보여 주지 않는다. docs/product/05-admin-web-ia.md
  *
- * 모양(2026-10-22 Apple 스타일 시안 승인): 카드 없이 연회색 바탕 가운데 — 아이콘 · 제목 · 설명 · 회색 캡슐 로그아웃(보조 동작) ·
- * 맨 아래 휴대폰 앱 한 줄. 로고는 왼쪽 위에 작게.
+ * 모양(2026-10-22 Apple 스타일 시안 승인 → 2026-11-30 다듬기): 카드 없이 흰 바탕 가운데(살짝 위) — 네모 자물쇠 · 제목 · 설명 ·
+ * 회색 로그아웃(보조 동작) · 맨 아래 휴대폰 앱 한 줄. 공용 오류 화면(AppErrorScreen)과 같은 아이콘 · 단추 모양. 로고는 왼쪽 위에 작게.
  */
 export default async function AdminNoAccessPage() {
   const [state, session] = await Promise.all([getOnboardingState(), getCurrentAppSession()]);
@@ -26,27 +26,27 @@ export default async function AdminNoAccessPage() {
   const copy = dictionary.admin.shared;
 
   return (
-    <main className="relative flex min-h-[100svh] items-center justify-center bg-[#f5f5f7] px-6 py-16 text-[#1d1d1f]">
+    <main className="relative flex min-h-[100svh] items-center justify-center bg-white px-6 pb-[calc(4rem+12vh)] pt-16 text-[#16141f]">
       <div className="absolute left-8 top-7 flex items-center gap-2">
         <FoldyMark size={24} />
         <span className="wordmark text-[16px]">Foldy</span>
       </div>
-      <section className="flex w-full max-w-[400px] flex-col items-center text-center">
-        <span className="flex size-16 items-center justify-center rounded-full bg-[#e8e8ed] text-[#6e6e73]">
-          <LockKeyhole aria-hidden="true" size={28} strokeWidth={1.8} />
+      <section className="flex w-full max-w-[360px] flex-col items-center text-center">
+        <span className="flex size-16 items-center justify-center rounded-2xl bg-[#f2f1f6] text-[#5f5d6b]">
+          <LockKeyhole aria-hidden="true" size={26} strokeWidth={1.75} />
         </span>
-        <h1 className="mt-6 text-[28px] font-semibold leading-[34px] tracking-[-0.02em]">{copy.noAccessConsoleTitle}</h1>
-        <p className="mt-2.5 whitespace-pre-line text-[15px] leading-[22px] text-[#6e6e73]">{copy.noAccessConsoleBody}</p>
-        <form action={signOut} className="mt-8">
+        <h1 className="mt-5 text-balance text-[24px] font-semibold leading-8 tracking-[-0.01em]">{copy.noAccessConsoleTitle}</h1>
+        <p className="mt-2 whitespace-pre-line text-pretty break-keep text-[15px] leading-[22px] text-[#5f5d6b]">{copy.noAccessConsoleBody}</p>
+        <form action={signOut} className="mt-7">
           <input name="next" type="hidden" value="/auth/login?next=/admin" />
           <button
-            className="h-11 rounded-full bg-[#e8e8ed] px-7 text-[15px] font-medium text-[#1d1d1f] transition-[background-color,transform] duration-150 hover:bg-[#dedee3] active:scale-[0.97]"
+            className="h-11 min-w-[160px] rounded-xl bg-[#f2f1f6] px-7 text-[15px] font-medium text-[#16141f] transition-[background-color,transform] duration-150 hover:bg-[#e9e7f0] active:scale-[0.97]"
             type="submit"
           >
             {dictionary.common.logout}
           </button>
         </form>
-        <p className="mt-10 flex items-center gap-1.5 text-[13px] leading-[18px] text-[#86868b]">
+        <p className="mt-8 flex items-center gap-1.5 text-[13px] leading-[18px] text-[#6b6977]">
           <Smartphone aria-hidden="true" size={14} strokeWidth={2} />
           {copy.noAccessConsoleHelp}
         </p>

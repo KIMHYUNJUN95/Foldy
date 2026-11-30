@@ -2,7 +2,9 @@
  * Beds24 채널 어댑터 — `receive` · `send` · `markRead`. docs/product/47-guest-messaging.md §3 · §4 · §4-1
  *
  * - `receive`: 웹훅 본문만 읽는다(Beds24 호출 없음 · 크레딧 0) — `beds24-normalize.ts`.
- * - `send`: `POST /bookings/messages` 에 `[{ bookingId, message }]` 를 **한 번에**(배열).
+ * - `send`: `POST /bookings/messages` 에 `[{ bookingId, message }]` 를 **한 번에**(배열). 사진 줄은
+ *   `{ bookingId, attachment, attachmentName, attachmentMimeType }`(글이 없으면 `message` 없이) — 발송 큐가 사진마다 따로 부른다.
+ *   사진 성공은 번호 없이 `success: true` 만 오기도 한다 — 보낸 것으로 본다(되돌아옴이 몇 초 뒤 번호를 준다).
  *   **OTA 허용 목록**(`OTA_SENDABLE_CHANNELS`)만 보낸다 — 직접 예약은 `direct_booking`, 채널을 모르면 `unknown_channel`(호출하지 않음).
  * - `markRead`: 같은 엔드포인트에 `[{ id, read: true }]`(다시 보내도 같은 결과라 안전).
  * - 부르기 전에 `gate` 를 본다(Beds24 동기화 멈춤 · 계정 쿨다운) — 막혀 있으면 부르지 않고 `rate_limited`.
@@ -19,6 +21,7 @@ import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { resolveCooldownSeconds } from "@/lib/beds24/sync-locks";
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import { extractBeds24WebhookMessages } from "@/lib/guest-messages/beds24-normalize";
+import { isPhotoSendableChannel } from "@/lib/guest-messages/reply-photos";
 import {
   OTA_SENDABLE_CHANNELS,
   type ChannelCreditSnapshot,
@@ -110,11 +113,30 @@ export function readBeds24PostResult(
   return { status: "unknown" };
 }
 
+/** 취소된 예약에 사진을 보내면 Beds24 가 주는 거절 문구(2026-11-30 시험). */
+export function isNotSendableDetail(detail: string): boolean {
+  return /could not be sent/i.test(detail);
+}
+
+export function beds24MessagePayload(item: OutboundItem, bookingId: number): Record<string, unknown> {
+  if (!item.attachment) return { bookingId, message: item.body };
+  return {
+    bookingId,
+    ...(item.body.trim() ? { message: item.body } : {}),
+    attachment: item.attachment.base64,
+    attachmentName: item.attachment.name,
+    attachmentMimeType: item.attachment.mimeType,
+  };
+}
+
 type PostResult =
   | { kind: "response"; status: number; json: unknown; credit: ChannelCreditSnapshot }
   | { kind: "blocked"; retryAfterSec: number }
   | { kind: "pre_send"; errorCode: string }
   | { kind: "network_error" };
+
+/** Beds24 보내기 POST 한 번의 시간 제한 — 발송 바퀴 마감 계산(`outboxDeadlineFrom`)에 들어간다(라우트 60초 안). */
+export const BEDS24_SEND_TIMEOUT_MS = 20_000;
 
 export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): GuestMessageChannelAdapter {
   const fetchImpl =
@@ -136,6 +158,8 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
         headers: { accept: "application/json", "content-type": "application/json", token: token.token },
         body: JSON.stringify(payload),
         cache: "no-store",
+        // 사진 한 장 POST 가 매달려 발송 작업 시간 한도(60초)를 넘기지 않게 — 시간 초과는 아래 network_error(「모름」, 다시 안 보냄).
+        signal: AbortSignal.timeout(BEDS24_SEND_TIMEOUT_MS),
       });
       const credit = snapshotFromHeaders(response.headers, now());
       await safeCall(() => deps.onCredit?.(credit));
@@ -174,6 +198,10 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
           refused.push({ outboxId: item.outboxId, ok: false, reason: refusal });
           continue;
         }
+        if (item.attachment && !isPhotoSendableChannel(item.channel)) {
+          refused.push({ outboxId: item.outboxId, ok: false, reason: "photo_channel" });
+          continue;
+        }
         const bookingId = toBeds24Id(item.providerBookingId);
         if (bookingId === null) {
           refused.push({ outboxId: item.outboxId, ok: false, reason: "invalid_booking_id" });
@@ -184,7 +212,7 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
       const emptyCredit: ChannelCreditSnapshot = { remaining: null, resetsAt: null, requestCost: null };
       if (sendable.length === 0) return { kind: "sent", items: refused, credit: emptyCredit };
 
-      const result = await post(sendable.map(({ item, bookingId }) => ({ bookingId, message: item.body })));
+      const result = await post(sendable.map(({ item, bookingId }) => beds24MessagePayload(item, bookingId)));
       if (result.kind === "blocked") {
         return { kind: "rate_limited", retryAfterSec: result.retryAfterSec, credit: emptyCredit, items: refused };
       }
@@ -209,7 +237,8 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
         const parsed = readBeds24PostResult(rows[index]);
         if (parsed.status === "ok") return { outboxId: item.outboxId, ok: true, externalId: parsed.externalId };
         if (parsed.status === "rejected") {
-          return { outboxId: item.outboxId, ok: false, reason: "provider_rejected", detail: parsed.detail };
+          const reason = item.attachment && isNotSendableDetail(parsed.detail) ? "booking_not_sendable" : "provider_rejected";
+          return { outboxId: item.outboxId, ok: false, reason, detail: parsed.detail };
         }
         return { outboxId: item.outboxId, ok: false, reason: "uncertain" };
       });

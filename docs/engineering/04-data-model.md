@@ -2772,3 +2772,19 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 정리: pg_cron `auth-attempts-cleanup`(매시 23분)이 하루 지난 줄을 지운다.
 - 권한 · 이유: `05-rls-permissions.md` 「로그인 · 메일 보내기 시도 제한」. 타입: `src/types/database.ts` 에 표 · 함수 추가.
 - 배포 순서: 마이그레이션 먼저. 코드만 먼저 나가면 함수가 없어 오류 → fail open(제한 없이 지금처럼 동작, 로그만 남음).
+
+## 2026-11-30 손님 답장 사진 — `guest_message_outbox` 사진 칸 · 넣기 함수 `p_photos` (`202611300001_guest_message_reply_photos.sql`, **로컬만 — 운영 적용 전**)
+
+기준 문서: `docs/product/47-guest-messaging.md` §4-1 「사진 답장」.
+
+- `guest_message_outbox.attachments` jsonb not null default `'[]'` — 사진 줄이면 사진 하나 `[{ path, mime, bytes, name }]`(**base64 없음** — 보낼 때 저장소에서 읽는다). 조건: 배열 · 5개까지.
+- `guest_message_outbox.reply_group_id` uuid(null = 예전 · 글만 답장) — 같은 답장의 글 줄 · 사진 줄 묶음, 첫 줄 id. 부분 색인 `guest_message_outbox_reply_group_idx`.
+- `guest_message_outbox.group_index` smallint not null default 0(0 = 글, 1~5 = 사진 차례, 조건 0..5).
+- 글 칸 조건 `guest_message_outbox_body_check` 를 `length(btrim(body)) > 0 or jsonb_array_length(attachments) > 0` 로 바꿈(사진 줄은 빈 글).
+- 대기 메시지 줄(`guest_messages`)의 사진: `attachments` 에 `{ kind: "outgoing_photo", path, mime, bytes, name }`(칸 추가 없음). 받은 사진 사본(`media_*`)과 다른 모양.
+- `guest_message_enqueue_reply(…, p_body_lang, p_photos jsonb default '[]')` — 예전 10인자 판은 지우고 11인자 하나. 처음에 대화가 `p_organization_id` 것인지 본다(아니면 22023).
+  **DB 는 경로 머리(`<조직>/<대화>/out/`) · `..` · jpeg/png · 5장 · 빈 답장만 본다(22023) — 경로 전체 모양(올림 uuid · `<n>.jpg|png`) · 저장소에 있음 · 3MB · 앞 바이트는 앱(`parseReplyPhotoPath` · `verifyReplyPhotoObjects`)이 본다.**
+  글 줄(있으면, `created_at` = `p_now`) → 사진 줄 차례로, 사진 줄 `created_at` = `p_now` + n ms, 키 `<키>:p<n>`. 넣다가 고유 키가 부딪쳤는데 받은 키 줄이 없으면(사진 줄 키만) 23505 로 다시 던진다. 같은 키 다시 → 글 + 사진 경로 목록이 같아야 `same_body`. `security definer` · `search_path = ''` · 실행은 service_role 만.
+- `guest_message_claim_outbox(p_organization_id, p_ids uuid[], p_now)` returns setof `guest_message_outbox` — 발송 작업의 잡기(예전 앱의 조건부 update 대신). `queued` → `sending` + `claimed_at`, 단 답장 줄은 같은 대화에 먼저 만든(`(created_at, id)`) 끝나지 않은 답장 줄 — `sending`, 또는 이번에 같이 잡지 않는 `queued`(시도 시각 전 · 목록 밖) — 이 있으면 잡지 않는다(자동 안내 줄은 무관). 조직마다 `pg_advisory_xact_lock` 로 잡기를 한 줄로. `security definer` · `search_path = ''` · 실행은 service_role 만.
+- 배포 순서: **마이그레이션 먼저, 그다음 앱.** 앱만 먼저 나가면 `p_photos` 인자 · 새 칸이 없어 답장 넣기 · 받기 웹훅의 되돌아옴 읽기(`attachments, group_index, claimed_at`) · 발송 잡기가 모두 실패한다. 되돌리기는 앱보다 먼저 queued 사진 줄을 `cancelled` 로(47 「운영 반영」).
+- 시험: `src/lib/__tests__/guest-message-reply-photos-sql.test.ts`(PGlite 로 두 번 적용 · 권한 · 줄 모양 · 거절 · 조직 확인 · 글 줄 시각 · 키 부딪침 · 잡기 — 앞 줄 sending / 미뤄진 queued 면 안 잡음 · 같이 받으면 잡음 · 끝난 줄은 안 막음 · 다른 대화 · 자동 안내 · 다른 조직). PGlite 는 저장소 의존성이 아니라 `FOLDY_PGLITE_DIR` 이 있을 때만 DB 칸을 돈다 — 보통 `npm test` 에서는 파일 내용 확인만(DB 칸은 건너뜀). 진짜 동시 두 번 누름은 한 연결 PGlite 로 재현할 수 없어, 부딪침은 키를 미리 넣어 흉내 낸다. 타입: `src/types/database.ts`.

@@ -2276,3 +2276,14 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 테스트: `src/lib/__tests__/request-image-src.test.ts` · `request-images-route.test.ts`(할 일 · 메모 · 제안 참여자 302 · 비참여자 403 · 지운 할 일 403 · 올린 사람 302 ·
   버그 신고자 · 검토자 · 개발자 302) · `attendance-correction-request.test.ts`(사진 주인).
 
+## 2026-11-30 손님 답장 사진 — 올림 자리 · 경로 확인 (`202611300001_guest_message_reply_photos.sql`, 운영 적용 전)
+
+기준 문서: `docs/product/47-guest-messaging.md` §4-1 「사진 답장」.
+
+- 버킷 `guest-message-media` 정책은 그대로(읽기 = 경로 첫 칸 조직의 `guest_messages.view`, 넣기 정책 없음). 직원 화면은 **서명된 올림 주소**(service_role 이 만든 `createSignedUploadUrl` 토큰)로만 올린다.
+- `prepareGuestReplyPhotoUpload`(`src/actions/guest-messages.ts`, 공용): `getCurrentAppSession` + 조직 + `guest_messages.view` · `guest_messages.reply`(답장과 같은 문), 아니면 `forbidden`(redirect 없음).
+  대화는 `organization_id` 조건으로 읽고, 채널(Airbnb · Booking.com) · 예약 취소(예약 줄은 `organization_id` 조건)를 본 뒤 `<내 조직>/<그 대화>/out/<새 uuid>/<n>.jpg|png` 자리만 만든다.
+- `sendGuestReply({ photos })`: 경로를 `isOrgOutgoingMediaPath`(조직 **과** 대화가 맞아야 — 받은 사진 사본용 `isOrgMediaPath` 는 넓히지 않음)로 보고, 저장소에 실제로 있는지 · 크기 · 형식 · 채널 · 취소를 다시 본다. DB 함수도 경로 접두어를 한 번 더 본다.
+- 발송 작업은 사진을 받기 전에 경로를 다시 보고(`loadOutboxPhoto`), 앞 바이트로 형식을 확인한다. 로그에는 큐 줄 id 만.
+- 대화 읽기의 서명(`signGuestMessageMedia`)은 `outgoing_photo` 도 **이 조직 경로만** 서명한다.
+- `guest_message_enqueue_reply` 새 판: anon · authenticated · PUBLIC 실행 회수, service_role 만(PGlite 확인).

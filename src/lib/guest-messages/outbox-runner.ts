@@ -20,10 +20,18 @@ import type { Beds24CreditActor } from "@/lib/beds24/credit-usage-types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { createServerBeds24GuestMessageAdapter } from "@/lib/guest-messages/adapter-server";
-import { processOutboxBatch, OUTBOX_BATCH_LIMIT, type OutboxRow } from "@/lib/guest-messages/outbox";
+import { processOutboxBatch, OUTBOX_BATCH_LIMIT, type OutboxRow, type OutboxUpdate } from "@/lib/guest-messages/outbox";
 import { toChannelKey } from "@/lib/guest-messages/inbox-model";
 import { AUTO_LATE_GRACE_MS, autoBookingStatus } from "@/lib/guest-messages/auto-model";
 import type { GuestMessageChannelAdapter } from "@/lib/guest-messages/types";
+import { isPhotoOutboxRow, outboxPhotoOf } from "@/lib/guest-messages/reply-photos";
+import {
+  cancelledConversationIds,
+  loadOutboxPhoto,
+  OUTBOX_PHOTO_DOWNLOAD_TIMEOUT_MS,
+} from "@/lib/guest-messages/reply-photos-server";
+import { BEDS24_SEND_TIMEOUT_MS } from "@/lib/guest-messages/beds24-adapter";
+import type { Json } from "@/types/database";
 
 type Client = SupabaseClient<Database>;
 
@@ -32,7 +40,7 @@ export function isGuestMessageSendEnabled(flag: string | undefined = process.env
 }
 
 export type RunGuestOutboxResult =
-  | { ran: false; reason: "disabled" | "empty" | "not_claimed" }
+  | { ran: false; reason: "disabled" | "empty" | "not_claimed" | "time_budget" }
   | {
       ran: true;
       sent: number;
@@ -51,6 +59,7 @@ type DueRow = {
   body: string;
   conversation_id: string;
   created_by: string | null;
+  attachments: unknown;
 };
 
 /**
@@ -81,9 +90,13 @@ export async function runGuestOutbox(
     now?: Date;
     enabled?: boolean;
     adapter?: Pick<GuestMessageChannelAdapter, "send">;
+    /** 새 묶음을 시작하지 않는 시각(ms, `Date.now()` 기준). 라우트는 함수 시작부터 잰 `outboxDeadlineFrom()` 을 넘긴다. */
+    deadlineMs?: number;
   } = {},
 ): Promise<RunGuestOutboxResult> {
   if (!(deps.enabled ?? isGuestMessageSendEnabled())) return { ran: false, reason: "disabled" };
+  const deadlineMs = deps.deadlineMs ?? outboxDeadlineFrom(Date.now());
+  if (Date.now() >= deadlineMs) return { ran: false, reason: "time_budget" };
   const now = deps.now ?? new Date();
   const nowIso = now.toISOString();
 
@@ -112,15 +125,14 @@ export async function runGuestOutbox(
   }
   if (dueIds.length === 0) return { ran: false, reason: "empty" };
 
-  // 잡기 — 다른 작업이 먼저 잡은 줄 · 그 사이 고치거나 취소한 줄은 빠진다. **보낼 글은 잡을 때 돌려받은 값**을 쓴다
-  // (읽은 뒤 잡기 전에 직원이 글을 고치면 옛 글이 나가던 틈을 막는다).
-  const claimed = await supabase
-    .from("guest_message_outbox")
-    .update({ status: "sending", claimed_at: nowIso })
-    .eq("organization_id", organizationId)
-    .in("id", dueIds)
-    .eq("status", "queued")
-    .select("id, kind, attempts, next_try_at, created_at, body, conversation_id, created_by");
+  // 잡기(DB 함수 guest_message_claim_outbox) — 다른 작업이 먼저 잡은 줄 · 그 사이 고치거나 취소한 줄은 빠진다. 같은 대화에
+  // 먼저 만든 끝나지 않은 답장 줄(보내는 중 · 미뤄져 아직 차례가 아님)이 있으면 그 줄도 이번에 잡지 않는다 — 동시 두 바퀴 ·
+  // 미룬 줄 뒤의 줄이 순서를 앞지르지 않게(47 §4-1). **보낼 글은 잡을 때 돌려받은 값**을 쓴다(읽은 뒤 고친 글이 옛 글로 나가지 않게).
+  const claimed = await supabase.rpc("guest_message_claim_outbox", {
+    p_organization_id: organizationId,
+    p_ids: dueIds,
+    p_now: nowIso,
+  });
   if (claimed.error) throw new Error(`outbox claim failed: ${claimed.error.message}`);
   const claimedRows = ((claimed.data ?? []) as DueRow[]).sort((x, y) => (x.created_at < y.created_at ? -1 : x.created_at > y.created_at ? 1 : 0));
   if (claimedRows.length === 0) return { ran: false, reason: "not_claimed" };
@@ -134,7 +146,7 @@ export async function runGuestOutbox(
   const conversationIds = [...new Set(rows.map((row) => row.conversation_id))];
   const conversations = await supabase
     .from("guest_conversations")
-    .select("id, provider, provider_booking_id, channel")
+    .select("id, provider, provider_booking_id, channel, reservation_id, booking_status")
     .eq("organization_id", organizationId)
     .in("id", conversationIds);
   if (conversations.error) {
@@ -148,9 +160,18 @@ export async function runGuestOutbox(
         provider: string;
         provider_booking_id: string;
         channel: string | null;
+        reservation_id: string | null;
+        booking_status: string | null;
       }>
     ).map((row) => [row.id, row]),
   );
+
+  // 사진 줄은 보내기 직전에 예약 취소를 한 번 더 본다 — 취소된 예약은 Beds24 가 사진을 거절하니 부르지 않는다.
+  const photoConversations = [...new Set(rows.filter(isPhotoOutboxRow).map((row) => row.conversation_id))]
+    .map((id) => byConversation.get(id))
+    .filter((row): row is NonNullable<typeof row> => !!row);
+  const cancelledForPhotos =
+    photoConversations.length > 0 ? await cancelledConversationIds(supabase, organizationId, photoConversations) : new Set<string>();
 
   const state = await supabase
     .from("guest_message_channel_state")
@@ -177,11 +198,91 @@ export async function runGuestOutbox(
       body: row.body,
       provider_booking_id: conversation?.provider_booking_id ?? "",
       channel: toChannelKey(conversation?.channel ?? null),
+      attachments: row.attachments,
+      conversationId: row.conversation_id,
+      blockedReason: isPhotoOutboxRow(row) && cancelledForPhotos.has(row.conversation_id) ? "booking_not_sendable" : null,
     };
   });
 
-  const adapter = deps.adapter ?? createServerBeds24GuestMessageAdapter(supabase, organizationId);
+  const baseAdapter = deps.adapter ?? createServerBeds24GuestMessageAdapter(supabase, organizationId);
+  // 지금 POST 중인 줄 — 던졌을 때 이 줄만 「모름」(나갔을 수도 있음), 아직 안 보낸 줄은 queued 로 되돌린다.
+  let inFlight: string[] = [];
+  const adapter: Pick<GuestMessageChannelAdapter, "send"> = {
+    send: (items) => {
+      inFlight = items.map((item) => item.outboxId);
+      return baseAdapter.send(items);
+    },
+  };
+  const rowById = new Map(rows.map((row) => [row.id, row]));
   const creditActor = await resolveOutboxCreditActor(supabase, rows);
+  const counts = { sent: 0, failed: 0, uncertain: 0, requeued: 0 };
+  const handled = new Set<string>();
+  const autoResults: Array<{ id: string; status: "sent" | "failed" }> = [];
+
+  // 묶음(POST) 하나가 끝날 때마다 바로 저장 — 사진 여러 장 중간에 바퀴가 끊겨도(시간 한도 · 던짐) 나간 줄은 sent 로 남는다.
+  const persist = async (updates: OutboxUpdate[]) => {
+    for (const update of updates) {
+      handled.add(update.id);
+      const saved = await supabase
+        .from("guest_message_outbox")
+        .update({
+          status: update.status,
+          attempts: update.attempts,
+          next_try_at: update.next_try_at,
+          error_code: update.error_code,
+          external_id: update.external_id,
+          sent_at: update.sent_at,
+        })
+        .eq("organization_id", organizationId)
+        .eq("id", update.id)
+        .eq("status", "sending")
+        .select("id");
+      if (saved.error) {
+        console.error("[guest-messages/outbox] result save failed", {
+          outboxId: update.id,
+          error: saved.error.message,
+        });
+        // 결과를 못 적었다 — sending 으로 두면 다음 바퀴가 못 집고, queued 로 되돌리면 두 번 나갈 수 있다. 「모름」으로.
+        await markUncertain(supabase, organizationId, [update.id], "save_failed");
+        counts.uncertain += 1;
+        continue;
+      }
+      if ((saved.data ?? []).length === 0) {
+        // 그 사이 멈춘 줄 풀기가 uncertain 으로 바꿨다(아주 느린 바퀴). 결과는 적지 않고 남긴다 — 되돌아온 host 메시지가 합친다.
+        console.error("[guest-messages/outbox] result save matched no row", {
+          outboxId: update.id,
+          status: update.status,
+        });
+      } else if (update.status === "sent") counts.sent += 1;
+      else if (update.status === "failed") counts.failed += 1;
+      else if (update.status === "uncertain") counts.uncertain += 1;
+      else counts.requeued += 1;
+
+      const row = rowById.get(update.id);
+      if ((update.status === "sent" || update.status === "failed") && row?.kind === "auto") {
+        autoResults.push({ id: update.id, status: update.status });
+      }
+      // 실제로 나간 줄은 저장 결과와 상관없이 메시지 줄에 잇는다(나간 글이 화면에서 「보내는 중」으로 남지 않게).
+      if (update.status === "sent" && update.sent_at) {
+        const conversation = row ? byConversation.get(row.conversation_id) : undefined;
+        if (row && conversation) {
+          await linkSentMessage(supabase, {
+            organizationId,
+            kind: row.kind,
+            conversationId: row.conversation_id,
+            provider: conversation.provider,
+            outboxId: update.id,
+            externalId: update.external_id,
+            body: row.body,
+            attachments: row.attachments,
+            sentAt: update.sent_at,
+          });
+        }
+      }
+    }
+    inFlight = [];
+  };
+
   let result;
   try {
     result = await withBeds24CreditScope({ actor: creditActor, organizationId }, () => processOutboxBatch({
@@ -194,78 +295,24 @@ export async function runGuestOutbox(
         requestCost: stateRow?.last_request_cost ?? null,
       },
       now,
+      deadlineMs,
+      loadAttachment: async (outboxRow) => {
+        const row = rowById.get(outboxRow.id);
+        return row ? loadOutboxPhoto(supabase, organizationId, row) : { ok: false, permanent: true };
+      },
+      onGroupDone: persist,
     }));
   } catch (error) {
-    // 어댑터는 던지지 않게 만들었지만, 던지면 잡은 줄을 「모름」으로 둔다 — 나갔을 수도 있으니 다시 보내지 않는다.
-    await markUncertain(supabase, organizationId, [...claimedIds], "runner_error");
+    // 어댑터는 던지지 않게 만들었지만, 던지면 보내던 묶음(결과 없음)만 「모름」 — 나갔을 수도 있으니 다시 보내지 않는다.
+    // 아직 보내지 않은 잡은 줄은 queued 로 되돌린다(만든 순서는 잡기 조건이 지킨다).
+    const sending = new Set(inFlight.filter((id) => !handled.has(id)));
+    await markUncertain(supabase, organizationId, [...sending], "runner_error");
+    await requeue(supabase, organizationId, [...claimedIds].filter((id) => !handled.has(id) && !sending.has(id)));
+    if (autoResults.length > 0) await syncAutoRuns(supabase, organizationId, autoResults);
     throw error;
   }
 
-  const counts = { sent: 0, failed: 0, uncertain: 0, requeued: 0 };
-  const handled = new Set<string>();
-  const rowById = new Map(rows.map((row) => [row.id, row]));
-
-  for (const update of result.updates) {
-    handled.add(update.id);
-    const saved = await supabase
-      .from("guest_message_outbox")
-      .update({
-        status: update.status,
-        attempts: update.attempts,
-        next_try_at: update.next_try_at,
-        error_code: update.error_code,
-        external_id: update.external_id,
-        sent_at: update.sent_at,
-      })
-      .eq("organization_id", organizationId)
-      .eq("id", update.id)
-      .eq("status", "sending")
-      .select("id");
-    if (saved.error) {
-      console.error("[guest-messages/outbox] result save failed", {
-        outboxId: update.id,
-        error: saved.error.message,
-      });
-      // 결과를 못 적었다 — sending 으로 두면 다음 바퀴가 못 집고, queued 로 되돌리면 두 번 나갈 수 있다. 「모름」으로.
-      await markUncertain(supabase, organizationId, [update.id], "save_failed");
-      counts.uncertain += 1;
-      continue;
-    }
-    if ((saved.data ?? []).length === 0) {
-      // 그 사이 멈춘 줄 풀기가 uncertain 으로 바꿨다(아주 느린 바퀴). 결과는 적지 않고 남긴다 — 되돌아온 host 메시지가 합친다.
-      console.error("[guest-messages/outbox] result save matched no row", {
-        outboxId: update.id,
-        status: update.status,
-      });
-    } else if (update.status === "sent") counts.sent += 1;
-    else if (update.status === "failed") counts.failed += 1;
-    else if (update.status === "uncertain") counts.uncertain += 1;
-    else counts.requeued += 1;
-
-    // 실제로 나간 줄은 저장 결과와 상관없이 메시지 줄에 잇는다(나간 글이 화면에서 「보내는 중」으로 남지 않게).
-    if (update.status === "sent" && update.sent_at) {
-      const row = rowById.get(update.id);
-      const conversation = row ? byConversation.get(row.conversation_id) : undefined;
-      if (row && conversation) {
-        await linkSentMessage(supabase, {
-          organizationId,
-          kind: row.kind,
-          conversationId: row.conversation_id,
-          provider: conversation.provider,
-          outboxId: update.id,
-          externalId: update.external_id,
-          body: row.body,
-          sentAt: update.sent_at,
-        });
-      }
-    }
-  }
-
   // 자동 안내 실행 줄의 결과(5단계) — 보냄 · 못 보냄만 옮긴다(모름은 queued 그대로, 화면이 큐 상태를 같이 본다).
-  const autoResults = result.updates.filter(
-    (update): update is typeof update & { status: "sent" | "failed" } =>
-      (update.status === "sent" || update.status === "failed") && rowById.get(update.id)?.kind === "auto",
-  );
   if (autoResults.length > 0) await syncAutoRuns(supabase, organizationId, autoResults);
 
   const leftover = [...claimedIds].filter((id) => !handled.has(id));
@@ -387,6 +434,20 @@ async function dropStaleAutoRows(supabase: Client, organizationId: string, rows:
 /** 확인 못 한 예약의 자동 안내를 붙잡아 둘 때 다음 시도까지(Beds24 값으로 다시 쓰이길 기다림). */
 export const AUTO_UNVERIFIED_HOLD_MS = 30 * 60_000;
 
+/** 발송 라우트(`/api/guest-messages/outbox` · `/auto`)의 maxDuration 과 같게 둔다. */
+export const OUTBOX_ROUTE_MAX_MS = 60_000;
+/** 마감 뒤 남기는 여유 — 마지막 묶음의 결과 저장 · 메시지 줄 잇기 · 대화 상태 · 남은 줄 되돌리기. */
+export const OUTBOX_SAVE_MARGIN_MS = 12_000;
+
+/**
+ * 새 묶음 · 새 조직을 시작하지 않는 시각. 마감 직전에 시작한 묶음도 60초 안에 끝나야 한다:
+ * 60 − POST 시간 제한 20(`BEDS24_SEND_TIMEOUT_MS`) − 사진 내려받기 8(`OUTBOX_PHOTO_DOWNLOAD_TIMEOUT_MS`) − 저장 여유 12 = 시작 뒤 20초.
+ * 라우트는 함수 시작 시각을 넘긴다(조직마다 다시 세지 않게).
+ */
+export function outboxDeadlineFrom(startMs: number): number {
+  return startMs + OUTBOX_ROUTE_MAX_MS - BEDS24_SEND_TIMEOUT_MS - OUTBOX_PHOTO_DOWNLOAD_TIMEOUT_MS - OUTBOX_SAVE_MARGIN_MS;
+}
+
 /** sending 으로 잡힌 채 이 시간이 지나면 멈춘 것으로 본다(보내기 한 번은 길어야 수십 초). */
 export const OUTBOX_STUCK_MINUTES = 10;
 
@@ -440,6 +501,7 @@ async function linkSentMessage(
     outboxId: string;
     externalId: string | null;
     body: string;
+    attachments?: unknown;
     sentAt: string;
   },
 ): Promise<void> {
@@ -476,6 +538,7 @@ async function linkSentMessage(
       body: args.body,
       sent_at: args.sentAt,
       outbox_id: args.outboxId,
+      attachments: pendingPhotoAttachments(args.attachments),
     });
     if (inserted.error && inserted.error.code !== "23505") {
       console.error("[guest-messages/outbox] message insert failed", {
@@ -519,4 +582,12 @@ async function syncAutoRuns(
       .in("status", status === "sent" ? ["queued", "failed"] : ["queued"]);
     if (saved.error) console.error("[guest-messages/outbox] auto run sync failed", saved.error.code ?? saved.error.message);
   }
+}
+
+/** 사진 줄의 대기 메시지 줄이 없어 새로 넣을 때 — 답장 넣기(`guest_message_enqueue_reply`)와 같은 `outgoing_photo` 모양. */
+function pendingPhotoAttachments(attachments: unknown): Json {
+  const photo = outboxPhotoOf(attachments);
+  if (!photo) return [];
+  const bytes = Array.isArray(attachments) ? Number((attachments[0] as { bytes?: unknown })?.bytes) || 0 : 0;
+  return [{ kind: "outgoing_photo", path: photo.path, mime: photo.mime, bytes, name: photo.name }];
 }

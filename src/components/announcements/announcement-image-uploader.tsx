@@ -40,20 +40,24 @@ type Props = {
   variant?: "default" | "white";
 };
 
-export async function compressImageFile(file: File): Promise<File> {
-  // GIF: 애니메이션을 보존하기 위해 압축 생략
-  if (file.type === "image/gif") return file;
+/** `type` 을 주면 그 형식으로만 낸다(GIF 도 줄임) — 손님 답장 사진은 JPEG 로(47 §4-1). */
+export type CompressOptions = { maxDim?: number; quality?: number; type?: "image/jpeg" };
 
+export async function compressImageFile(file: File, options: CompressOptions = {}): Promise<File> {
+  // GIF: 애니메이션을 보존하기 위해 압축 생략
+  if (file.type === "image/gif" && !options.type) return file;
+
+  const maxDim = options.maxDim ?? MAX_DIM;
   const bitmap = await createImageBitmap(file);
   let { width, height } = bitmap;
 
-  if (width > MAX_DIM || height > MAX_DIM) {
+  if (width > maxDim || height > maxDim) {
     if (width >= height) {
-      height = Math.round((height * MAX_DIM) / width);
-      width = MAX_DIM;
+      height = Math.round((height * maxDim) / width);
+      width = maxDim;
     } else {
-      width = Math.round((width * MAX_DIM) / height);
-      height = MAX_DIM;
+      width = Math.round((width * maxDim) / height);
+      height = maxDim;
     }
   }
 
@@ -62,12 +66,18 @@ export async function compressImageFile(file: File): Promise<File> {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return file;
+  // JPEG 로 바꿀 때 투명한 곳이 검게 나오지 않게 흰 바탕.
+  if (options.type === "image/jpeg") {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
 
   // PNG 는 PNG 유지(투명도 보존), WebP 는 WebP 유지, 나머지는 → JPEG
-  const outputType =
-    file.type === "image/png"
+  const outputType = options.type
+    ? options.type
+    : file.type === "image/png"
       ? "image/png"
       : file.type === "image/webp"
         ? "image/webp"
@@ -85,7 +95,7 @@ export async function compressImageFile(file: File): Promise<File> {
         resolve(new File([blob], `${baseName}.${ext}`, { type: outputType }));
       },
       outputType,
-      COMPRESS_QUALITY,
+      options.quality ?? COMPRESS_QUALITY,
     );
   });
 }

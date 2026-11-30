@@ -3,6 +3,7 @@
  * docs/product/47-guest-messaging.md §4 「중복 막기」 · 「보낸 메시지 되돌아옴」 · §6-1
  */
 
+import { isImagesOnlyEcho, isPhotoOutboxRow } from "@/lib/guest-messages/reply-photos";
 import type { GuestConversationStatus, NormalizedMessage } from "@/lib/guest-messages/types";
 
 /**
@@ -17,13 +18,18 @@ export type SentOutboxRow = {
   body: string;
   sent_at: string | null;
   created_at?: string | null;
+  /** 발송 작업이 마지막으로 잡은 시각 — 다시 보내기 · 429 로 밀린 줄은 만든 시각보다 실제로 나간 때에 가깝다. */
+  claimed_at?: string | null;
+  /** 사진 답장 줄이면 사진 하나(`[{ path, mime, bytes, name }]`). 글 줄 · 예전 줄은 비었거나 없음. */
+  attachments?: unknown;
+  group_index?: number | null;
 };
 
 export type EchoMerge = {
   message: NormalizedMessage;
   outboxId: string;
-  /** 외부 번호로 맞췄나(아니면 같은 글 · 가까운 시각으로 맞춤). */
-  matchedBy: "external_id" | "body";
+  /** 외부 번호로 맞췄나 · 같은 글 + 가까운 시각 · 사진만 온 되돌아옴을 가장 오래된 사진 줄에(47 §4). */
+  matchedBy: "external_id" | "body" | "photo";
 };
 
 export type IngestPlan = {
@@ -37,6 +43,17 @@ export type IngestPlan = {
 
 /** 번호를 모르는 보낸 줄을 글로 맞출 때 허용하는 시각 차이. */
 export const ECHO_BODY_MATCH_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 사진만 온 되돌아옴을 번호 없는 사진 줄에 맞출 때 — 줄의 보낸 시각보다 5분 앞 ~ 15분 뒤(Beds24 사진 되돌아옴은 몇 초 뒤에 온다).
+ * 글이 없으니 글로 맞출 수 없어 짧게 잡는다.
+ */
+export const ECHO_PHOTO_MATCH_BEFORE_MS = 5 * 60 * 1000;
+export const ECHO_PHOTO_MATCH_AFTER_MS = 15 * 60 * 1000;
+
+function rowTime(row: SentOutboxRow): number {
+  return Date.parse(row.sent_at ?? row.claimed_at ?? row.created_at ?? "");
+}
 
 function normalizeBody(body: string): string {
   return body.replace(/\s+/g, " ").trim();
@@ -60,6 +77,17 @@ export function planIngest(args: {
     if (row.external_id) byExternal.set(row.external_id, row);
   }
 
+  // 사진만 온 되돌아옴: sent → uncertain → sending 순(앞 사진의 되돌아옴이 다음 sending 사진에 붙지 않게, 「모름」 사진이 뒤 sent 사진의
+  // 되돌아옴을 가로채지 않게). sending 은 POST 성공 뒤 저장 전(함수 잘림 · 웹훅이 먼저)일 수 있어 후보로 두되, 잡은 시각이
+  // 되돌아옴보다 앞인 줄만 — 직원이 Airbnb 앱에서 직접 보낸 사진이 그 뒤에 잡힌(아직 POST 전) 줄에 붙지 않게.
+  const statusRank = (row: SentOutboxRow) => (row.status === "sending" ? 2 : row.status === "uncertain" ? 1 : 0);
+  const photoRows = args.sentOutbox
+    .filter((row) => !row.external_id && isPhotoOutboxRow(row))
+    .sort(
+      (a, b) =>
+        statusRank(a) - statusRank(b) || rowTime(a) - rowTime(b) || (a.group_index ?? 0) - (b.group_index ?? 0),
+    );
+
   const ordered = [...args.incoming].sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt));
   for (const message of ordered) {
     if (seen.has(message.externalId) || args.existingExternalIds.has(message.externalId)) {
@@ -82,6 +110,7 @@ export function planIngest(args: {
         (row) =>
           !row.external_id &&
           !usedOutbox.has(row.id) &&
+          !isPhotoOutboxRow(row) &&
           normalizeBody(row.body) === target &&
           Math.abs(Date.parse(row.sent_at ?? row.created_at ?? message.sentAt) - sentAt) <= ECHO_BODY_MATCH_WINDOW_MS,
       );
@@ -89,6 +118,19 @@ export function planIngest(args: {
         usedOutbox.add(byBody.id);
         echoMerges.push({ message, outboxId: byBody.id, matchedBy: "body" });
         continue;
+      }
+      if (isImagesOnlyEcho(message)) {
+        const byPhoto = photoRows.find((row) => {
+          if (usedOutbox.has(row.id)) return false;
+          const diff = sentAt - rowTime(row);
+          if (row.status === "sending") return diff >= 0 && diff <= ECHO_PHOTO_MATCH_AFTER_MS;
+          return diff >= -ECHO_PHOTO_MATCH_BEFORE_MS && diff <= ECHO_PHOTO_MATCH_AFTER_MS;
+        });
+        if (byPhoto) {
+          usedOutbox.add(byPhoto.id);
+          echoMerges.push({ message, outboxId: byPhoto.id, matchedBy: "photo" });
+          continue;
+        }
       }
     }
     inserts.push(message);

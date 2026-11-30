@@ -40,7 +40,7 @@ import { getReservationGuests } from "@/lib/reservation-guests";
 import { guestCountryOfPayload } from "@/lib/ops-reservation-detail";
 import { GUEST_PAYLOAD_KEYS, slimPayloadOf, slimPayloadSelect } from "@/lib/reservation-payload-slim";
 import { signGuestMessageMedia } from "@/lib/guest-messages/media-copy-server";
-import { imageViewsFor, providerAttachmentCount } from "@/lib/guest-messages/message-media";
+import { imageViewsFor, outgoingImageViewsFor, providerAttachmentCount } from "@/lib/guest-messages/message-media";
 import {
   effectiveRowState,
   isRetryableOutbox,
@@ -709,7 +709,7 @@ const THREAD_RESERVATION_SELECT = slimPayloadSelect(THREAD_PAYLOAD_KEYS);
 
 /** 발송 줄 — 최근 것부터 이만큼(보이는 메시지 수와 같다). 꽉 차면 화면이 쓰는 줄(열린 줄 · 보이는 메시지의 줄)을 더 읽는다. */
 const THREAD_OUTBOX_LIMIT = THREAD_MESSAGE_LIMIT;
-const THREAD_OUTBOX_COLUMNS = "id, kind, status, error_code, next_try_at";
+const THREAD_OUTBOX_COLUMNS = "id, kind, status, error_code, next_try_at, reply_group_id";
 /** 목록 경고(`strongestOutboxAlert`)가 보는 상태 — 이 줄들은 몇 개든 다 읽는다. */
 const ALERT_OUTBOX_STATUSES: OutboxDisplayStatus[] = ["queued", "sending", "failed", "uncertain"];
 
@@ -719,6 +719,7 @@ type ThreadOutboxRow = {
   status: OutboxDisplayStatus;
   error_code: string | null;
   next_try_at: string | null;
+  reply_group_id?: string | null;
 };
 
 /** 먼저 출발시킨 읽기가 기다리기 전에 실패해도 「처리 안 된 실패」로 새지 않게 — 결과 · 실패는 돌려준 약속으로 그대로 받는다. */
@@ -877,7 +878,10 @@ export async function loadInboxThread(
       sentAt: row.sent_at,
       authorName: row.author_user_id ? (authors.get(row.author_user_id) ?? null) : null,
       attachmentCount: providerAttachmentCount(row.attachments),
-      images: imageViewsFor(row.body, signedMedia.get(row.id) ?? null),
+      images: [
+        ...imageViewsFor(row.body, signedMedia.get(row.id) ?? null),
+        ...outgoingImageViewsFor(row.attachments, signedMedia.get(row.id) ?? null),
+      ],
       outbox: outbox
         ? {
             id: outbox.id,
@@ -887,6 +891,7 @@ export async function loadInboxThread(
             nextTryAt: outbox.next_try_at,
             retryable: isRetryableOutbox(outbox.status, outbox.error_code),
             locked: isAuto && !visibility.canManageAuto,
+            replyGroupId: outbox.reply_group_id ?? null,
           }
         : null,
     };

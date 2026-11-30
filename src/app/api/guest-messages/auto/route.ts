@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { runAutoMessagePlanner } from "@/lib/guest-messages/auto-scheduler";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
-import { isGuestMessageSendEnabled, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabled, outboxDeadlineFrom, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 손님 메시지 자동 안내 한 바퀴 — docs/product/47-guest-messaging.md §5-6.
@@ -18,6 +18,8 @@ export const maxDuration = 60;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function handle(request: NextRequest) {
+  // 보내기 마감은 함수 시작부터 잰다(`outboxDeadlineFrom`). 지나면 큐에 넣기만 하고, 보내기는 발송 라우트 다음 실행이 한다.
+  const deadlineMs = outboxDeadlineFrom(Date.now());
   const auth = await authorizeGuestMessagesCron(request, getSupabaseServiceClient);
   if (!auth.ok) return NextResponse.json({ ok: false, error: auth.status === 404 ? "not_found" : "forbidden" }, { status: auth.status });
 
@@ -42,7 +44,12 @@ async function handle(request: NextRequest) {
   for (const organizationId of organizationIds) {
     try {
       const plan = await runAutoMessagePlanner(supabase, organizationId, { enqueue: sendEnabled });
-      const outbox = sendEnabled && plan.enqueued > 0 ? await runGuestOutbox(supabase, organizationId) : null;
+      const outbox =
+        sendEnabled && plan.enqueued > 0
+          ? Date.now() >= deadlineMs
+            ? ({ ran: false, reason: "time_budget" } as const)
+            : await runGuestOutbox(supabase, organizationId, { deadlineMs })
+          : null;
       results.push({ organizationId, ...plan, outbox: outbox?.ran ? outbox : (outbox?.reason ?? null) });
     } catch (error) {
       console.error("[guest-messages/auto] run failed", error instanceof Error ? error.message : "unknown");

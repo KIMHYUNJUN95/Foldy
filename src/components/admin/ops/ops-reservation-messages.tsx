@@ -32,6 +32,8 @@ export type ReservationMessagesCopy = {
   rmUnread: string;
   rmOpen: string;
   rmEmpty: string;
+  /** 글 없이 사진만 있는 메시지 자리(사진 답장 · 받은 사진). */
+  rmPhoto: string;
   rmGuest: string;
   rmHost: string;
   rmInputLabel: string;
@@ -223,7 +225,7 @@ export function OpsReservationMessages({
                   {message.direction === "guest" ? copy.rmGuest : copy.rmHost}
                   <time dateTime={message.sentAt}>{stamp(message.sentAt, localeTag)}</time>
                 </span>
-                <p className="rmsg__body">{message.bodyTranslated ?? message.body}</p>
+                <p className="rmsg__body">{message.bodyTranslated ?? (message.photoOnly ? copy.rmPhoto : message.body)}</p>
                 {failed && outbox && (
                   <span className="rmsg__fail">
                     {copy.rmOutboxFailed}

@@ -4572,6 +4572,7 @@ export type Database = {
       }
       guest_message_outbox: {
         Row: {
+          attachments: Json
           attempts: number
           body: string
           claimed_at: string | null
@@ -4580,17 +4581,20 @@ export type Database = {
           created_by: string | null
           error_code: string | null
           external_id: string | null
+          group_index: number
           id: string
           idempotency_key: string
           kind: "reply" | "auto"
           next_try_at: string
           organization_id: string
+          reply_group_id: string | null
           rule_id: string | null
           sent_at: string | null
           status: "queued" | "sending" | "sent" | "uncertain" | "failed" | "cancelled"
           updated_at: string
         }
         Insert: {
+          attachments?: Json
           attempts?: number
           body: string
           claimed_at?: string | null
@@ -4599,17 +4603,20 @@ export type Database = {
           created_by?: string | null
           error_code?: string | null
           external_id?: string | null
+          group_index?: number
           id?: string
           idempotency_key: string
           kind: "reply" | "auto"
           next_try_at?: string
           organization_id: string
+          reply_group_id?: string | null
           rule_id?: string | null
           sent_at?: string | null
           status?: "queued" | "sending" | "sent" | "uncertain" | "failed" | "cancelled"
           updated_at?: string
         }
         Update: {
+          attachments?: Json
           attempts?: number
           body?: string
           claimed_at?: string | null
@@ -4618,11 +4625,13 @@ export type Database = {
           created_by?: string | null
           error_code?: string | null
           external_id?: string | null
+          group_index?: number
           id?: string
           idempotency_key?: string
           kind?: "reply" | "auto"
           next_try_at?: string
           organization_id?: string
+          reply_group_id?: string | null
           rule_id?: string | null
           sent_at?: string | null
           status?: "queued" | "sending" | "sent" | "uncertain" | "failed" | "cancelled"
@@ -8546,6 +8555,41 @@ export type Database = {
         }
         Returns: boolean
       }
+      guest_message_claim_outbox: {
+        Args: {
+          p_ids: string[]
+          p_now?: string
+          p_organization_id: string
+        }
+        Returns: {
+          attachments: Json
+          attempts: number
+          body: string
+          claimed_at: string | null
+          conversation_id: string
+          created_at: string
+          created_by: string | null
+          error_code: string | null
+          external_id: string | null
+          group_index: number
+          id: string
+          idempotency_key: string
+          kind: "reply" | "auto"
+          next_try_at: string
+          organization_id: string
+          reply_group_id: string | null
+          rule_id: string | null
+          sent_at: string | null
+          status: "queued" | "sending" | "sent" | "uncertain" | "failed" | "cancelled"
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "guest_message_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       guest_message_save_settings: {
         Args: {
           p_credit_reserve: number
@@ -8600,6 +8644,7 @@ export type Database = {
           p_organization_id: string
           p_original: string | null
           p_original_lang: string | null
+          p_photos?: Json
           p_provider: string
           p_user_id: string
         }

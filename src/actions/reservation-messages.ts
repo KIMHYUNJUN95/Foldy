@@ -40,6 +40,8 @@ export type ReservationMessagePreview = {
   body: string;
   /** 손님 말: 직원 언어 번역(있으면). 우리 답장: 직원이 쓴 원문(번역해서 보냈을 때). */
   bodyTranslated: string | null;
+  /** 글 없이 사진만(사진 답장 줄 · 받은 사진) — 화면이 빈 말풍선 대신 「사진」을 보인다. */
+  photoOnly: boolean;
   sentAt: string;
   /** 우리 답장의 발송 큐 상태(없으면 null — 채널에서 직접 쓴 답 등). */
   outbox: { id: string; status: string; retryable: boolean } | null;
@@ -167,7 +169,7 @@ export async function loadReservationMessages(reservationId: string): Promise<Lo
 
     const recent = await db()
       .from("guest_messages")
-      .select("id, direction, body, body_translated, sent_at, outbox_id")
+      .select("id, direction, body, body_translated, sent_at, outbox_id, attachments")
       .eq("organization_id", auth.organizationId)
       .eq("conversation_id", conversation.id)
       .in("direction", ["guest", "host"])
@@ -181,6 +183,7 @@ export async function loadReservationMessages(reservationId: string): Promise<Lo
       body_translated: string | null;
       sent_at: string;
       outbox_id: string | null;
+      attachments: unknown;
     }>;
 
     // 안 읽음 = 마지막 우리 답장 뒤 손님 메시지 — 대화에 저장된 수가 없으니 따로 센다(최근 몇 줄만 세면 모자란다, 2026-11-26).
@@ -216,6 +219,7 @@ export async function loadReservationMessages(reservationId: string): Promise<Lo
         direction: row.direction,
         body: row.body,
         bodyTranslated: row.body_translated,
+        photoOnly: row.body.trim() === "" && Array.isArray(row.attachments) && row.attachments.length > 0,
         sentAt: row.sent_at,
         outbox: box ? { id: box.id, status: box.status, retryable: isRetryableOutbox(box.status, box.error_code) } : null,
       };

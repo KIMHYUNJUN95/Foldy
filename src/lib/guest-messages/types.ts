@@ -79,6 +79,8 @@ export type OutboundItem = {
   providerBookingId: string;
   body: string;
   channel: GuestChannelKey | null;
+  /** 사진 답장 줄 — 사진 한 장(메모리에서만 base64, DB · 로그에 남기지 않는다). 이 줄은 혼자 한 POST 로 나간다(47 §4-1). */
+  attachment?: { base64: string; name: string; mimeType: string };
 };
 
 export type SendItemResult =
@@ -90,7 +92,16 @@ export type SendItemResult =
        * `uncertain` — 요청은 나갔는데 이 줄의 결과가 응답에 없다. **다시 보내지 않는다**(되돌아옴으로 확인).
        * 나머지는 보내지 않았거나 Beds24 가 거절했다 — 다시 보내도 같다.
        */
-      reason: "direct_booking" | "unknown_channel" | "provider_rejected" | "invalid_booking_id" | "uncertain";
+      reason:
+        | "direct_booking"
+        | "unknown_channel"
+        | "provider_rejected"
+        | "invalid_booking_id"
+        | "uncertain"
+        /** 사진: 이 예약에는 보낼 수 없다(취소 등 — Beds24 「message could not be sent」 · 보내기 전 취소 확인). */
+        | "booking_not_sendable"
+        /** 사진: Airbnb · Booking.com 이 아닌 채널. */
+        | "photo_channel";
       detail?: string;
     };
 

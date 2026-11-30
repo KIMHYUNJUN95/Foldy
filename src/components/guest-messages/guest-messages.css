@@ -105,12 +105,12 @@
 .gm-row__wait[data-tone="urgent"] { color: var(--gm-urgent); }
 .gm-row__line { font-size: 13px; color: var(--gm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gm-row__line[data-unread] { color: var(--gm-ink); }
-.gm-row__meta { display: flex; gap: 4px; min-width: 0; font-size: 12px; color: var(--gm-muted); }
+.gm-row__meta { display: flex; gap: 6px; min-width: 0; font-size: 12px; color: var(--gm-muted); }
+/* 채널 이름 뒤 「 · 」 는 글자 사이 「 · 」 와 똑같은 공백 + 점 + 공백 — 음수 여백으로 줄 gap(6px)을 지운다(2026-11-30 시안 08). */
+.gm-row__sep { flex: none; margin: 0 -6px; white-space: pre; color: var(--gm-muted); }
 .gm-row__metatext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .gm-row__channel { flex: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--gm-ink); }
 .gm-row__channel .gm-dot { width: 7px; height: 7px; }
-/* 채널 이름 뒤 점 간격을 「건물 · 방 · 상태」 점과 같게(한 칸 공백). */
-.gm-row__channel + .gm-row__metatext::before { content: "· "; color: var(--gm-muted); }
 .gm-row__alert { flex: none; font-weight: 600; }
 .gm-row__alert[data-tone="urgent"] { color: var(--gm-urgent); }
 
@@ -344,7 +344,7 @@
 /* 목록 줄을 감싼 접힘 칸(.row-collapse grid)이 긴 미리보기 글에 밀려 넓어지지 않게. */
 .gm-mrows .row-collapse,
 .gm-scroll .row-collapse { grid-template-columns: minmax(0, 1fr); }
-/* 줄 사이 0.5px 구분선 — 앞에 아이콘이 없는 줄은 내용 여백(줄 안쪽 여백)부터. */
+/* 줄 사이 0.5px 구분선 — 공용 규칙대로 글자 시작점(줄 여백)부터. 얼굴 동그라미는 2026-11-30 시안 08 에서 뺐다. */
 .gm-mrows > * + *,
 .gm-scroll > * + * { position: relative; }
 .gm-mrows > * + *::before,
@@ -1620,3 +1620,139 @@ body:has(.gm-cand-m) .toast-dock [role="status"],
   .gm-cand-spin { animation-duration: 1.6s; }
   .gm-cand-opt__dot { transition: none; }
 }
+
+/* ── 답장 사진(47 §5 「사진 붙이기」, 2026-11-30) ─────────────────────────────
+   답장 칸 위 넣은 사진 줄 — PC 72px · 폰 64px(가로로 넘김, 스크롤바 없음) · 폴드 이상 72px.
+   움직임은 transform · opacity 만: 들어옴 .95 + 투명 200ms · 뺌 150ms(남은 칸 FLIP 200ms 는 스크립트) · 줄인 움직임이면 투명 150ms. */
+.gm-chipbtn--icon { width: 40px; padding: 0; justify-content: center; }
+.gm-att-btn svg { flex: none; }
+.gm-att-btn:disabled { opacity: 0.4; cursor: default; }
+.gm-att-reason { display: block; }
+.gm-att { --att: 64px; min-width: 0; }
+.gm-att--pc { --att: 72px; }
+@media (min-width: 600px) { .gm-att--phone { --att: 72px; } }
+.gm-att__list {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.gm-att__list::-webkit-scrollbar { display: none; }
+.gm-att--pc .gm-att__list { flex-wrap: wrap; overflow: visible; }
+.gm-att__item {
+  position: relative;
+  flex: none;
+  width: var(--att);
+  height: var(--att);
+  border-radius: 12px;
+  background: rgba(22, 20, 31, 0.06);
+  transition:
+    transform 200ms var(--gm-ease),
+    opacity 200ms var(--gm-ease);
+}
+@starting-style {
+  .gm-att__item { opacity: 0; transform: scale(0.95); }
+}
+.gm-att__item[data-leaving] {
+  opacity: 0;
+  transform: scale(0.95);
+  transition:
+    transform 150ms ease-in,
+    opacity 150ms ease-in;
+  pointer-events: none;
+}
+.gm-att__img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
+.gm-att__veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(22, 20, 31, 0.38);
+  color: #fff;
+  font: inherit;
+}
+.gm-att__veil--failed { background: rgba(22, 20, 31, 0.66); cursor: pointer; padding: 4px; }
+.gm-att__retry { font-size: 11px; font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.gm-att__veil--failed:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+.gm-att__x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(22, 20, 31, 0.62);
+  color: #fff;
+  transition: transform 140ms var(--gm-ease);
+}
+/* 누를 자리는 보이는 동그라미보다 넓게. */
+.gm-att__x::after { content: ""; position: absolute; inset: -8px; }
+.gm-att__x:active { transform: scale(0.9); }
+.gm-att__x:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 1px; }
+.gm-att__item--add { background: none; }
+.gm-att__add {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px dashed #cfcdd8;
+  border-radius: 12px;
+  background: var(--gm-fill);
+  color: var(--gm-muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 140ms var(--gm-ease);
+}
+.gm-att__add:active { transform: scale(0.97); }
+.gm-att__add:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+.gm-att__count { font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* 대화의 보낸 사진 — 보내는 중은 흐리게 + 사진마다 고리, 못 보낸 사진에만 표시. */
+.gm-msg--host[data-status="sending"] .gm-photos { opacity: 0.72; }
+.gm-photo__ring,
+.gm-photo__fail {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+}
+.gm-photo__ring {
+  border: 2.5px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  animation: gm-photo-spin 900ms linear infinite;
+}
+.gm-photo__fail { display: flex; align-items: center; justify-content: center; background: var(--gm-urgent); color: #fff; }
+@keyframes gm-photo-spin { to { transform: rotate(360deg); } }
+@media (pointer: coarse) {
+  .gm-chipbtn--icon { width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gm-att__item,
+  .gm-att__item[data-leaving] { transform: none; transition: opacity 150ms ease; }
+  @starting-style { .gm-att__item { transform: none; } }
+  .gm-att__x, .gm-att__add { transition: none; }
+  .gm-photo__ring { animation: none; }
+}
+.gm-composer__bar .gm-btn--primary:active:not(:disabled) { transform: scale(0.94); }
+.gm-att__add:disabled { opacity: 0.4; cursor: default; }

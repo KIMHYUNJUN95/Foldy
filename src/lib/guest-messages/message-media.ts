@@ -16,6 +16,7 @@ import {
   isSignedAirbnbImageUrl,
   messageImages,
 } from "@/lib/guest-messages/message-body";
+import { isOutgoingPhoto, outgoingPhotosOf } from "@/lib/guest-messages/reply-photos";
 
 export const GUEST_MEDIA_BUCKET = "guest-message-media";
 
@@ -73,7 +74,7 @@ export function isStoredMedia(value: unknown): value is StoredMediaAttachment {
 /** 통로가 준 첨부 수(사본 줄은 빼고) — 대화 줄 「사진 n장」 · 업무 미리 보기. */
 export function providerAttachmentCount(attachments: unknown): number {
   if (!Array.isArray(attachments)) return 0;
-  return attachments.filter((item) => !isStoredMedia(item)).length;
+  return attachments.filter((item) => !isStoredMedia(item) && !isOutgoingPhoto(item)).length;
 }
 
 export function storedMediaOf(attachments: unknown): StoredMediaAttachment[] {
@@ -305,10 +306,36 @@ export type MessageImageView = {
   fallback: string | null;
   stored: boolean;
   unavailable: boolean;
+  /**
+   * 우리가 답장에 붙여 올린 사진(47 §4-1) — 본문에 사진 조각이 없어 본문 순서로 찾을 수 없다. `imageViewsFor` 뒤에 붙고,
+   * 화면은 본문 조각과 따로 그린다. `sourceUrl` 은 `outgoing:<n>`(바깥 주소 아님).
+   */
+  outgoing?: boolean;
 };
 
 /** 사본 서명 URL 한 쌍 — 작은 사진이 없으면 null(큰 사진을 쓴다). */
 export type SignedMedia = { full: string; thumb: string | null };
+
+/** 서명 열쇠 — 보낸 사진은 바깥 주소가 없어 저장 경로로 찾는다. */
+export function outgoingPhotoKey(path: string): string {
+  return `outgoing:${path}`;
+}
+
+/** 보낸 사진 줄의 사진(`outgoing_photo`) → 보기. 서명을 못 받았으면 `unavailable`. */
+export function outgoingImageViewsFor(attachments: unknown, signed: Record<string, SignedMedia> | null): MessageImageView[] {
+  return outgoingPhotosOf(attachments).map((photo, index) => {
+    const copy = signed?.[outgoingPhotoKey(photo.path)] ?? null;
+    return {
+      sourceUrl: `outgoing:${index}`,
+      thumb: copy ? (copy.thumb ?? copy.full) : "",
+      full: copy?.full ?? "",
+      fallback: null,
+      stored: Boolean(copy),
+      unavailable: !copy,
+      outgoing: true,
+    };
+  });
+}
 
 export function imageViewsFor(body: string, signed: Record<string, SignedMedia> | null, now: Date = new Date()): MessageImageView[] {
   return messageImages(body).map((image) => {

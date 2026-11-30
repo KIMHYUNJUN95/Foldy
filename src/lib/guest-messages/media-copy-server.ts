@@ -20,7 +20,9 @@ import {
   type MediaCopyTarget,
   type SignedMedia,
   type StoredMediaAttachment,
+  outgoingPhotoKey,
 } from "@/lib/guest-messages/message-media";
+import { outgoingPhotosOf, parseReplyPhotoPath } from "@/lib/guest-messages/reply-photos";
 
 /**
  * 손님 메시지 사진 사본 — 받아 와서 비공개 버킷에 올리고 `attachments` 에 적는다. docs/product/47 §5-8.
@@ -362,6 +364,11 @@ export async function signGuestMessageMedia(
       if (!isOrgMediaPath(item.path, organizationId)) continue;
       const thumbPath = item.thumbPath && isOrgMediaPath(item.thumbPath, organizationId) ? item.thumbPath : null;
       wanted.push({ messageId: row.id, sourceUrl: item.sourceUrl, path: item.path, thumbPath });
+    }
+    // 우리가 보낸 답장 사진(47 §4-1) — 이 조직 경로만. 작은 그림이 따로 없어 원본 하나를 서명한다.
+    for (const photo of outgoingPhotosOf(row.attachments)) {
+      if (parseReplyPhotoPath(photo.path)?.organizationId !== organizationId) continue;
+      wanted.push({ messageId: row.id, sourceUrl: outgoingPhotoKey(photo.path), path: photo.path, thumbPath: null });
     }
   }
   if (wanted.length === 0) return out;

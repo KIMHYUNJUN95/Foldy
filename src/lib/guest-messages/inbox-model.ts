@@ -326,7 +326,17 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 /** 발송 큐 오류 → 화면 문구 키. */
 export type OutboxErrorKey =
-  "directBooking" | "unknownChannel" | "rejected" | "invalidBooking" | "uncertain" | "rateLimited" | "notConfigured" | "other";
+  | "directBooking"
+  | "unknownChannel"
+  | "rejected"
+  | "invalidBooking"
+  | "uncertain"
+  | "rateLimited"
+  | "notConfigured"
+  | "bookingNotSendable"
+  | "photoChannel"
+  | "photoUnavailable"
+  | "other";
 
 export function outboxErrorKey(code: string | null | undefined): OutboxErrorKey {
   switch (code) {
@@ -338,6 +348,13 @@ export function outboxErrorKey(code: string | null | undefined): OutboxErrorKey 
       return "rejected";
     case "invalid_booking_id":
       return "invalidBooking";
+    case "booking_not_sendable":
+      return "bookingNotSendable";
+    case "photo_channel":
+      return "photoChannel";
+    case "attachment_unavailable":
+    case "attachment_invalid":
+      return "photoUnavailable";
     case "uncertain":
       return "uncertain";
     case "rate_limited":
@@ -352,11 +369,17 @@ export function outboxErrorKey(code: string | null | undefined): OutboxErrorKey 
   }
 }
 
-/** 다시 보내기가 의미 있는 실패인가 — 직접 예약 · 채널 모름은 다시 보내도 같다. */
+/** 다시 보내기가 의미 있는 실패인가 — 직접 예약 · 채널 모름 · 취소된 예약 · 사진 안 되는 채널 · 사진 파일 자체가 잘못됨은 다시 보내도 같다. */
 export function isRetryableOutbox(status: string, errorCode: string | null): boolean {
   if (status === "uncertain") return true;
   if (status !== "failed") return false;
-  return errorCode !== "direct_booking" && errorCode !== "unknown_channel";
+  return (
+    errorCode !== "direct_booking" &&
+    errorCode !== "unknown_channel" &&
+    errorCode !== "booking_not_sendable" &&
+    errorCode !== "photo_channel" &&
+    errorCode !== "attachment_invalid"
+  );
 }
 
 // ── 대화 한 건(화면으로 넘기는 모양) ─────────────────────────────────────────
@@ -371,6 +394,8 @@ export type InboxMessageOutbox = {
   retryable: boolean;
   /** 이 사람이 고치기 · 취소 · 다시 보내기를 할 수 없다(자동 안내는 `guest_messages.manage` 만 — 47 §5-6 임시 결정). */
   locked: boolean;
+  /** 같은 답장(글 + 사진)의 묶음 번호 — 첫 줄 id(47 §4-1). 화면이 같은 답장의 사진 줄을 한 말풍선으로 묶는다. */
+  replyGroupId?: string | null;
 };
 
 export type InboxMessage = {

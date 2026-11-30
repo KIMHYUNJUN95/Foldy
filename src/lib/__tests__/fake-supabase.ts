@@ -86,6 +86,38 @@ function logicFilter(term: string): Filter {
   return (row) => (operator !== "is" && (valueOf(row, column) ?? null) === null ? false : !base(row));
 }
 
+/**
+ * `guest_message_claim_outbox`(202611300001) 의 거울 — 같은 조직 · 목록 안 · queued 줄을 sending 으로 잡는다. 답장 줄은 같은 대화에
+ * 먼저 만든(created_at, id) 끝나지 않은 답장 줄(sending, 또는 이번에 같이 잡지 않는 queued)이 있으면 잡지 않는다.
+ */
+function claimOutbox(args: Record<string, unknown>, tables: Record<string, Row[]>) {
+  const org = args.p_organization_id;
+  const ids = new Set(args.p_ids as string[]);
+  const now = Date.parse(String(args.p_now));
+  const rows = tables.guest_message_outbox ?? [];
+  const key = (row: Row) => `${String(row.created_at)}|${String(row.id)}`;
+  const takenNow = (row: Row) => ids.has(String(row.id)) && Date.parse(String(row.next_try_at)) <= now;
+  const blocked = (row: Row) =>
+    row.kind === "reply" &&
+    rows.some(
+      (e) =>
+        e.organization_id === org &&
+        e.conversation_id === row.conversation_id &&
+        e.kind === "reply" &&
+        e.id !== row.id &&
+        key(e) < key(row) &&
+        (e.status === "sending" || (e.status === "queued" && !takenNow(e))),
+    );
+  const picked = rows.filter(
+    (row) => row.organization_id === org && ids.has(String(row.id)) && row.status === "queued" && !blocked(row),
+  );
+  for (const row of picked) {
+    row.status = "sending";
+    row.claimed_at = String(args.p_now);
+  }
+  return { data: picked.map((row) => ({ ...row })), error: null };
+}
+
 export function createFakeSupabase(
   tables: Record<string, Row[]>,
   /** 이름별 가짜 DB 함수(없으면 `{ data: true }`). 같은 표 묶음을 받아 직접 고친다. */
@@ -295,6 +327,7 @@ export function createFakeSupabase(
       rpcCalls.push({ args, name });
       const handler = rpcHandlers[name];
       if (handler) return handler(args as Record<string, unknown>, tables);
+      if (name === "guest_message_claim_outbox") return claimOutbox(args as Record<string, unknown>, tables);
       return { data: true, error: null };
     },
   };

@@ -224,6 +224,12 @@ export function outboxErrorText(key: OutboxErrorKey, copy: GmCopy, channel: stri
       return copy.errRateLimited;
     case "notConfigured":
       return copy.errNotConfigured;
+    case "bookingNotSendable":
+      return copy.errBookingNotSendable;
+    case "photoChannel":
+      return copy.errPhotoChannel;
+    case "photoUnavailable":
+      return copy.errPhotoUnavailable;
     default:
       return copy.errOther;
   }

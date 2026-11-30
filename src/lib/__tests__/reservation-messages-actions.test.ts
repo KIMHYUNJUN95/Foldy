@@ -170,6 +170,20 @@ describe("loadReservationMessages", () => {
     expect(result.blocked).toBeNull();
   });
 
+  it("글 없는 사진 답장 줄은 photoOnly — 화면이 빈 말풍선 대신 「사진」", async () => {
+    const outgoing = message(6, "host", "2026-11-25T04:00:00.000Z", {
+      body: "",
+      attachments: [{ kind: "outgoing_photo", path: "x", mime: "image/jpeg", bytes: 1, name: "photo-1.jpg" }],
+    });
+    tables.guest_messages.push(outgoing);
+    const result = await loadReservationMessages(RES);
+    if (!result.ok) throw new Error(result.errorKey);
+    expect(result.messages.map((row) => [row.body, row.photoOnly])).toEqual([
+      ["m5", false],
+      ["", true],
+    ]);
+  });
+
   it("attaches outbox state to host messages and marks failed sends retryable", async () => {
     tables.guest_messages = tables.guest_messages.filter((row) => row.direction !== "guest" || row.body === "m1");
     const result = await loadReservationMessages(RES);

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
-import { isGuestMessageSendEnabled, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabled, outboxDeadlineFrom, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 손님 메시지 발송 큐 한 바퀴 — docs/product/47-guest-messaging.md §4-1 · 2단계.
@@ -13,6 +13,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 async function handle(request: NextRequest) {
+  // 마감은 함수 시작부터 잰다 — 조직마다 다시 세면 60초를 넘긴다(`outboxDeadlineFrom`).
+  const deadlineMs = outboxDeadlineFrom(Date.now());
   const auth = await authorizeGuestMessagesCron(request, getSupabaseServiceClient);
   if (!auth.ok) return NextResponse.json({ ok: false, error: auth.status === 404 ? "not_found" : "forbidden" }, { status: auth.status });
   if (!isGuestMessageSendEnabled()) return NextResponse.json({ ok: true, disabled: true }, { status: 202 });
@@ -23,11 +25,16 @@ async function handle(request: NextRequest) {
     console.error("[guest-messages/outbox] organization lookup failed", orgs.error.message);
     return NextResponse.json({ ok: false, error: "organization_lookup_failed" }, { status: 500 });
   }
-  const results: Array<{ organizationId: string; ran: boolean; error?: string }> = [];
+  const results: Array<{ organizationId: string; ran: boolean; reason?: string; error?: string }> = [];
   for (const { id } of (orgs.data ?? []) as Array<{ id: string }>) {
+    if (Date.now() >= deadlineMs) {
+      // 남은 조직은 다음 실행(5분)이 집는다.
+      results.push({ organizationId: id, ran: false, reason: "time_budget" });
+      continue;
+    }
     try {
-      const result = await runGuestOutbox(supabase, id);
-      results.push({ organizationId: id, ran: result.ran });
+      const result = await runGuestOutbox(supabase, id, { deadlineMs });
+      results.push({ organizationId: id, ran: result.ran, ...(result.ran ? {} : { reason: result.reason }) });
     } catch (error) {
       console.error("[guest-messages/outbox] run failed", error instanceof Error ? error.message : "unknown");
       results.push({ organizationId: id, ran: false, error: "run_failed" });

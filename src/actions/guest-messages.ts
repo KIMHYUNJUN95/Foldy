@@ -30,6 +30,7 @@ import {
   parseChannelFilter,
   replyBlockReason,
   resolveSnoozeUntil,
+  toChannelKey,
   type InboxListData,
   type InboxStatusFilter,
   type InboxThread,
@@ -57,6 +58,16 @@ import { messageTextForTranslation } from "@/lib/guest-messages/message-body";
 import { ASSIST_PLACEHOLDER_LABELS, hasUnfilledPlaceholder } from "@/lib/guest-messages/ai-assist-model";
 import { attachReplyToPairs, draftPlaceholdersFor, recordAssistSent } from "@/lib/guest-messages/ai-assist-server";
 import { hasVoyageKey } from "@/lib/guest-messages/ai-config";
+import {
+  REPLY_PHOTO_LIMITS,
+  isPhotoSendableChannel,
+  isReplyPhotoMime,
+  replyPhotoPath,
+  validateReplyPhotoPaths,
+  type ReplyPhotoMime,
+} from "@/lib/guest-messages/reply-photos";
+import { cancelledConversationIds, verifyReplyPhotoObjects } from "@/lib/guest-messages/reply-photos-server";
+import { GUEST_MEDIA_BUCKET } from "@/lib/guest-messages/message-media";
 
 const ALL_ASSIST_PLACEHOLDERS = Object.values(ASSIST_PLACEHOLDER_LABELS).flatMap((labels) => Object.values(labels));
 
@@ -72,7 +83,14 @@ export type GuestMessageErrorKey =
   | "translation_unavailable"
   | "translation_budget"
   /** AI 초안의 채우지 않은 자리 표시(「[출입 비밀번호]」 등)가 남은 채 보내려 함 — 49 §4. */
-  | "assist_placeholder";
+  | "assist_placeholder"
+  /** 사진 답장(47 §4-1): Airbnb · Booking.com 이 아님 · 취소된 예약 · 6장 이상 · 올린 사진이 없음 · 3MB 넘음 · JPEG/PNG 아님. */
+  | "photo_channel"
+  | "booking_not_sendable"
+  | "too_many_photos"
+  | "photo_missing"
+  | "photo_too_large"
+  | "photo_type";
 
 type Failure = { ok: false; errorKey: GuestMessageErrorKey };
 type Ok = { ok: true };
@@ -343,6 +361,72 @@ export async function getGuestConversation(conversationId: string): Promise<GetG
 
 export type SendGuestReplyResult = { ok: true; outboxId: string; duplicate: boolean; sendEnabled: boolean } | Failure;
 
+export type PrepareGuestReplyPhotoUploadResult =
+  | {
+      ok: true;
+      /** 이 올림의 번호 — 같은 답장의 사진은 같은 폴더(`<조직>/<대화>/out/<uploadId>/`). */
+      uploadId: string;
+      /** 고른 순서대로. 화면은 `path` · `token` 으로 `storage.from(bucket).uploadToSignedUrl(path, token, file, { contentType: mime })`. */
+      uploads: Array<{ path: string; token: string; mime: ReplyPhotoMime }>;
+      bucket: string;
+      maxBytes: number;
+    }
+  | Failure;
+
+/** 사진 답장 보낼 수 있는 대화인가 — 채널(Airbnb · Booking.com) · 예약 취소. 읽기 실패는 던진다. */
+async function photoReplyBlock(
+  supabase: ReturnType<typeof db>,
+  organizationId: string,
+  conversation: { id: string; channel: string | null; reservation_id: string | null; booking_status: string | null },
+): Promise<Failure | null> {
+  if (!isPhotoSendableChannel(toChannelKey(conversation.channel))) return { ok: false, errorKey: "photo_channel" };
+  const cancelled = await cancelledConversationIds(supabase, organizationId, [conversation], { strict: true });
+  return cancelled.has(conversation.id) ? { ok: false, errorKey: "booking_not_sendable" } : null;
+}
+
+/**
+ * 답장 사진 올릴 자리 받기(47 §4-1) — 사진 바이트는 서버 액션을 지나지 않는다(1MB 한도). 서명된 올림 주소를 돌려주고,
+ * 화면이 저장소에 바로 올린 뒤 그 `path` 들을 `sendGuestReply({ photos })` 로 보낸다. 권한은 답장과 같다.
+ */
+export async function prepareGuestReplyPhotoUpload(input: {
+  conversationId: string;
+  count: number;
+  mimes: string[];
+}): Promise<PrepareGuestReplyPhotoUploadResult> {
+  const auth = await gate(true);
+  if (!auth.ok) return auth;
+  if (typeof input?.conversationId !== "string" || !UUID_RE.test(input.conversationId)) return { ok: false, errorKey: "invalid" };
+  const count = input.count;
+  if (!Number.isInteger(count) || count < 1) return { ok: false, errorKey: "invalid" };
+  if (count > REPLY_PHOTO_LIMITS.maxCount) return { ok: false, errorKey: "too_many_photos" };
+  if (!Array.isArray(input.mimes) || input.mimes.length !== count) return { ok: false, errorKey: "invalid" };
+  if (!input.mimes.every(isReplyPhotoMime)) return { ok: false, errorKey: "photo_type" };
+  const mimes = input.mimes as ReplyPhotoMime[];
+
+  const supabase = db();
+  try {
+    const conversation = await loadConversationRow(supabase, auth.organizationId, input.conversationId);
+    if (!conversation) return { ok: false, errorKey: "not_found" };
+    const block = replyBlockReason(conversation.channel);
+    if (block) return { ok: false, errorKey: block };
+    const photoBlock = await photoReplyBlock(supabase, auth.organizationId, conversation);
+    if (photoBlock) return photoBlock;
+
+    const uploadId = crypto.randomUUID();
+    const uploads: Array<{ path: string; token: string; mime: ReplyPhotoMime }> = [];
+    for (const [i, mime] of mimes.entries()) {
+      const path = replyPhotoPath({ organizationId: auth.organizationId, conversationId: conversation.id, uploadId, index: i + 1, mime });
+      const signed = await supabase.storage.from(GUEST_MEDIA_BUCKET).createSignedUploadUrl(path);
+      if (signed.error || !signed.data) throw new Error(`signed upload failed: ${signed.error?.message ?? "no data"}`);
+      uploads.push({ path, token: signed.data.token, mime });
+    }
+    return { ok: true, uploadId, uploads, bucket: GUEST_MEDIA_BUCKET, maxBytes: REPLY_PHOTO_LIMITS.maxBytes };
+  } catch (error) {
+    logFailure("photo_upload", error);
+    return { ok: false, errorKey: "failed" };
+  }
+}
+
 /**
  * 답장 보내기 — 발송 큐 줄 + 대기 메시지 줄(`outbox_id` 로 이음). 같은 `idempotencyKey` 로 두 번 오면 첫 줄을 돌려준다.
  * `original` 은 번역해서 보낼 때 직원이 쓴 원문(화면 표시용 — `body_translated`, 언어는 세션 언어).
@@ -356,15 +440,21 @@ export async function sendGuestReply(input: {
   bodyLang?: string | null;
   /** AI 초안(`draftGuestReply` 의 `draftId`)에서 시작한 답장 — 자리 표시 검사 · 「그대로 / 고쳐 보냄」 기록(49 §8). */
   assistDraftId?: string | null;
+  /** `prepareGuestReplyPhotoUpload` 로 올린 사진 경로(고른 순서, 5장까지). 사진이 있으면 글은 비워도 된다(47 §4-1). */
+  photos?: string[] | null;
 }): Promise<SendGuestReplyResult> {
   const auth = await gate(true);
   if (!auth.ok) return auth;
   if (typeof input?.conversationId !== "string" || !UUID_RE.test(input.conversationId)) return { ok: false, errorKey: "invalid" };
   if (!isValidIdempotencyKey(input.idempotencyKey)) return { ok: false, errorKey: "invalid" };
   const body = typeof input.body === "string" ? input.body.trim() : "";
-  if (!body) return { ok: false, errorKey: "invalid" };
+  const photoPaths = validateReplyPhotoPaths(input.photos, auth.organizationId, input.conversationId);
+  if (!photoPaths.ok) return { ok: false, errorKey: photoPaths.errorKey };
+  const hasPhotos = photoPaths.paths.length > 0;
+  if (!body && !hasPhotos) return { ok: false, errorKey: "invalid" };
   if (Array.from(body).length > MAX_REPLY_CHARS) return { ok: false, errorKey: "too_long" };
-  const original = typeof input.original === "string" && input.original.trim() ? input.original.trim().slice(0, MAX_REPLY_CHARS) : null;
+  const original =
+    body && typeof input.original === "string" && input.original.trim() ? input.original.trim().slice(0, MAX_REPLY_CHARS) : null;
   const assistDraftId = typeof input.assistDraftId === "string" && UUID_RE.test(input.assistDraftId) ? input.assistDraftId : null;
 
   const supabase = db();
@@ -373,6 +463,20 @@ export async function sendGuestReply(input: {
     if (!conversation) return { ok: false, errorKey: "not_found" };
     const block = replyBlockReason(conversation.channel);
     if (block) return { ok: false, errorKey: block };
+    let photos: Array<{ path: string; mime: string; bytes: number; name: string }> = [];
+    if (hasPhotos) {
+      const photoBlock = await photoReplyBlock(supabase, auth.organizationId, conversation);
+      if (photoBlock) return photoBlock;
+      const verified = await verifyReplyPhotoObjects(
+        supabase,
+        photoPaths.photos.map((photo, i) => ({ ...photo, path: photoPaths.paths[i] })),
+      );
+      if (!verified.ok) {
+        if (verified.errorKey === "failed") throw new Error("photo verify failed");
+        return { ok: false, errorKey: verified.errorKey };
+      }
+      photos = verified.photos;
+    }
     // 초안 id 가 없어도 늘 본다 — 다시 만들기가 실패해 옛 초안이 답장 칸에 남은 채 보내는 경우도 막는다.
     // 직원 원문(original)과 손님에게 갈 글(body) 둘 다. 세 언어 자리 표시 전부 + 날것 토큰 + (있으면) 그 초안의 자리 표시.
     const draftPlaceholders = assistDraftId ? ((await draftPlaceholdersFor(supabase, auth.organizationId, assistDraftId)) ?? []) : [];
@@ -399,6 +503,7 @@ export async function sendGuestReply(input: {
       p_user_id: auth.userId,
       p_now: sentAt.toISOString(),
       p_body_lang: bodyLang,
+      p_photos: photos,
     });
     if (enqueued.error) throw new Error(`enqueue failed: ${enqueued.error.message}`);
     const row = (Array.isArray(enqueued.data) ? enqueued.data[0] : enqueued.data) as
@@ -416,7 +521,7 @@ export async function sendGuestReply(input: {
     const outboxId = row.outbox_id;
 
     // 도우미를 쓰는 조직에서만(키 있음) — 초안 결과 기록 · 질문 줄에 이번 답 붙이기. 실패는 삼킨다.
-    if (assistDraftId || hasVoyageKey()) {
+    if (body && (assistDraftId || hasVoyageKey())) {
       after(async () => {
         if (assistDraftId)
           await recordAssistSent(supabase, {
@@ -711,6 +816,7 @@ export async function retryGuestOutbox(outboxId: string, options: { confirmUncer
         status: "queued",
         next_try_at: new Date().toISOString(),
         error_code: null,
+        attempts: 0,
       })
       .eq("organization_id", auth.organizationId)
       .eq("id", outboxId)

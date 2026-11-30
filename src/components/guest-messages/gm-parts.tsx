@@ -80,35 +80,23 @@ import { insertLanguageFor } from "@/lib/guest-messages/guest-info-model";
 import type { LinkSurface, ThreadLinkView } from "@/lib/guest-messages/task-link-model";
 import { GuestNightNotice, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import "@/components/guest-messages/guest-messages.css";
-import { createPortal } from "react-dom";
-import { useBodyScrollLock } from "@/components/shell/use-body-scroll-lock";
+import { PhotoAddButton, ReplyPhotoStrip, SentPhotoGroup } from "@/components/guest-messages/reply-photo-parts";
+import { useReplyPhotos, type ReplyPhotoNotice } from "@/components/guest-messages/use-reply-photos";
+import {
+  canSendWithPhotos,
+  groupOutgoingPhotos,
+  photosBusy,
+  sentPhotoSelection,
+  photoBlockReason,
+  photoComposerState,
+  photoHintKey,
+} from "@/components/guest-messages/reply-photos-model";
+import { REPLY_PHOTO_LIMITS, isPhotoSendableChannel } from "@/lib/guest-messages/reply-photos";
+import { autoBookingStatus } from "@/lib/guest-messages/auto-model";
+import { GmConfirm, errorText, type GmNotify } from "@/components/guest-messages/gm-common";
 
-export type GmNotify = (message: string, tone?: "ok" | "error") => void;
-
-export function errorText(key: GuestMessageErrorKey, copy: GmCopy): string {
-  switch (key) {
-    case "forbidden":
-      return copy.forbidden;
-    case "too_long":
-      return fill(copy.tooLong, { n: MAX_REPLY_CHARS });
-    case "stale":
-      return copy.stale;
-    case "direct_booking":
-      return copy.errDirectBooking;
-    case "unknown_channel":
-      return copy.errUnknownChannel;
-    case "assist_placeholder":
-      return copy.errAssistPlaceholder;
-    case "not_found":
-      return copy.notFound;
-    case "translation_budget":
-      return copy.translateBudget;
-    case "translation_unavailable":
-      return copy.translateFailed;
-    default:
-      return copy.actionFailed;
-  }
-}
+// 예전 경로(`gm-parts`)로 부르는 곳이 많아 그대로 내보낸다 — 정의는 `gm-common`(사진 조각과 서로 부르지 않게).
+export { GmConfirm, errorText, type GmNotify };
 
 /** 「건물 · 방」 — 방 라벨에 건물 이름이 이미 있으면 그대로 바꿔 그리고, 없으면 붙인다. */
 export function usePlaceLabel() {
@@ -215,7 +203,14 @@ export function ConversationRowBody({
             />
             {channelName(row.channel, copy)}
           </span>
-          <span className="gm-row__metatext">{meta}</span>
+          {meta ? (
+            <>
+              <span className="gm-row__sep" aria-hidden="true">
+                {" · "}
+              </span>
+              <span className="gm-row__metatext">{meta}</span>
+            </>
+          ) : null}
         </span>
         {match ? <span className="gm-row__hit">{searchHitText(match, copy)}</span> : null}
       </span>
@@ -378,7 +373,7 @@ export function ThreadMessages({
 
   // 말 · 업무 링크 줄을 시각 순으로 한 줄에(링크는 만든 시각 자리, 6단계).
   const groups = useMemo(() => {
-    type Entry = { key: string; at: string; message?: InboxMessage; link?: ThreadLinkView };
+    type Entry = { key: string; at: string; message?: InboxMessage; link?: ThreadLinkView; photos?: InboxMessage[] };
     const entries: Entry[] = thread.messages.map((m) => ({ key: m.id, at: m.sentAt, message: m }));
     for (const link of thread.links ?? []) {
       const index = entries.findIndex((e) => e.at > link.createdAt);
@@ -386,8 +381,25 @@ export function ThreadMessages({
       if (index < 0) entries.push(entry);
       else entries.splice(index, 0, entry);
     }
-    const out: Array<{ day: string; items: Entry[] }> = [];
+    // 같은 답장의 사진 줄(한 장씩 따로 나간 줄)은 말풍선 하나로 묶는다(47 §5 「사진 붙이기」).
+    const merged: Entry[] = [];
     for (const e of entries) {
+      const prev = merged[merged.length - 1];
+      if (e.message && prev?.photos) {
+        const joined = groupOutgoingPhotos([...prev.photos, e.message]);
+        if (joined.length === 1 && joined[0].kind === "photos") {
+          prev.photos.push(e.message);
+          continue;
+        }
+      }
+      if (e.message && groupOutgoingPhotos([e.message])[0].kind === "photos") {
+        merged.push({ ...e, photos: [e.message] });
+        continue;
+      }
+      merged.push(e);
+    }
+    const out: Array<{ day: string; items: Entry[] }> = [];
+    for (const e of merged) {
       const day = tokyoDateOf(e.at) ?? "";
       const last = out[out.length - 1];
       if (last && last.day === day) last.items.push(e);
@@ -412,6 +424,22 @@ export function ThreadMessages({
           {group.items.map((entry) => {
             if (entry.link) {
               return <TaskLinkLine key={entry.key} link={entry.link} copy={copy} locale={locale} surface={surface} />;
+            }
+            if (entry.photos) {
+              return (
+                <SentPhotoGroup
+                  key={entry.key}
+                  conversationId={thread.conversation.id}
+                  messages={entry.photos}
+                  copy={copy}
+                  locale={locale}
+                  channel={channel}
+                  canReply={canReply}
+                  sendEnabled={thread.sendEnabled}
+                  notify={notify}
+                  onChanged={onChanged}
+                />
+              );
             }
             const m = entry.message as InboxMessage;
             if (m.direction === "system") {
@@ -776,70 +804,6 @@ function HostMessage({
   );
 }
 
-/**
- * 가운데 확인 창(되돌릴 수 없는 일 — CLAUDE.md 의 확인 모달 예외). Esc · 바깥 누르기로 닫힌다.
- * `<body>` 로 띄우고(스크롤 칸 · 목록 줄 접힘 안에 갇히지 않게) 뒤 화면 스크롤을 잠근다. `.gm-root` 를 붙여 색 변수를 받는다.
- */
-export function GmConfirm({
-  title,
-  body,
-  confirmLabel,
-  cancelLabel,
-  onConfirm,
-  onCancel,
-}: {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  cancelLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const titleId = useId();
-  const confirmRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    confirmRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      // 다른 곳이 이미 처리한 Esc(예: 패널이 이 확인 창을 연 바로 그 Esc — 같은 키가 window 까지 올라온다)는 무시.
-      if (event.key === "Escape" && !event.defaultPrevented) onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
-  useBodyScrollLock(true);
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div className="gm-root gm-confirm" role="presentation" onClick={onCancel}>
-      <div
-        className="gm-confirm__card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <b id={titleId} className="gm-confirm__title">
-          {title}
-        </b>
-        <p className="gm-confirm__body">{body}</p>
-        <div className="gm-actions">
-          <button type="button" className="gm-btn" onClick={onCancel}>
-            {cancelLabel}
-          </button>
-          <button
-            type="button"
-            className="gm-btn gm-btn--primary"
-            ref={confirmRef}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 // ── 답장 칸 ───────────────────────────────────────────────────────────────────
 
 type Preview =
@@ -1000,6 +964,34 @@ export function Composer({
     },
   });
 
+  // 답장 사진(47 §5 「사진 붙이기」) — 내부 메모 · 취소된 예약 · 사진 안 되는 채널이면 숨기고 보내지 않는다(넣어 둔 사진은 그대로).
+  const photoNotice = (notice: ReplyPhotoNotice) => {
+    haptic("error");
+    notify(
+      notice === "too_large"
+        ? copy.photoTooLarge
+        : notice === "unreadable"
+          ? copy.photoUnreadable
+          : notice === "max"
+            ? fill(copy.photoMax, { n: REPLY_PHOTO_LIMITS.maxCount })
+            : copy.photoUploadFailed,
+      "error",
+    );
+  };
+  const photosApi = useReplyPhotos(row.id, photoNotice);
+  const photoChannelOk = isPhotoSendableChannel(row.channel);
+  const bookingCancelled = autoBookingStatus(thread.reservation.bookingStatus, row.bookingStatus) === "cancelled";
+  const photoBlock = photoBlockReason({ mode, cancelled: bookingCancelled, channelOk: photoChannelOk });
+  const photos = photoComposerState(photosApi.items, photoBlock, photosApi.compressing);
+  const photoReason =
+    !photoChannelOk || row.replyBlock ? null : photoBlock === "note" ? copy.photoNoteBlocked : photoBlock === "cancelled" ? copy.photoCancelled : null;
+  // 보내는 중 · 번역 확인 중에는 사진을 더 넣지 않는다 — 그 사이 넣은 사진이 이번 답장에서 빠지거나 지워지지 않게.
+  const photoAddLocked = photoBlock !== null || pending || preview.kind !== "none";
+  const addPhotos = (files: File[]) => {
+    if (photoAddLocked) return;
+    void photosApi.addFiles(files);
+  };
+
   // 대화가 바뀌면 칸을 비운다 — 부르는 쪽이 `key={대화 id}` 로 새로 그린다(효과 안 setState 대신).
 
   if (!canReply) {
@@ -1022,10 +1014,15 @@ export function Composer({
       notify(fill(copy.tooLong, { n: MAX_REPLY_CHARS }), "error");
       return;
     }
-    // 같은 글을 두 번 누르면 같은 키(서버가 한 줄만), 글이 바뀌었으면 새 키 — 고친 글이 옛 키로 묻히지 않게.
-    if (keyBodyRef.current !== null && keyBodyRef.current !== body)
+    // 줄이는 중 · 올리는 중 · 못 올린 사진이 있으면 어느 단추(번역 확인 창 포함)로도 보내지 않는다.
+    if (photosBusy(photos)) return;
+    const sent = sentPhotoSelection(photosApi.items, photoBlock);
+    const sendPhotos = sent.paths;
+    // 같은 글 · 사진을 두 번 누르면 같은 키(서버가 한 줄만), 바뀌었으면 새 키 — 고친 답장이 옛 키로 묻히지 않게.
+    const keyBody = `${body}\u0000${sendPhotos.join("\u0000")}`;
+    if (keyBodyRef.current !== null && keyBodyRef.current !== keyBody)
       keyRef.current = newIdempotencyKey();
-    keyBodyRef.current = body;
+    keyBodyRef.current = keyBody;
     startTransition(async () => {
       const result = await guestWrites.sendReply({
         conversationId: row.id,
@@ -1035,6 +1032,7 @@ export function Composer({
         bodyLang: original ? bodyLang : null,
         // 초안에서 온 글이면 서버가 그대로 보냄 / 고쳐 보냄을 기록한다(D6).
         assistDraftId: assist.draftId ?? undefined,
+        photos: sendPhotos.length > 0 ? sendPhotos : undefined,
       });
       if (result.ok) {
         // 성공 햅틱은 서버가 큐에 넣었다고 확인한 뒤에만(16 「햅틱 — 공용 규칙」).
@@ -1045,6 +1043,8 @@ export function Composer({
         // 보내는 동안 화면을 떠났어도 상태로는 못 비우므로 보관을 직접 지운다.
         clearDraft(body);
         setText("");
+        // 나간 사진만 뺀다 — 막혀서 글만 나갔으면(취소된 예약) 사진은 그대로 남는다.
+        photosApi.removeMany(sent.ids);
         setDraftText(null);
         setPreview({ kind: "none" });
         assist.sent();
@@ -1065,7 +1065,7 @@ export function Composer({
 
   const submit = () => {
     const body = text.trim();
-    if (!body || tooLong || pending || aiLoading) return;
+    if (!canSendWithPhotos(text, photos, mode) || tooLong || pending || aiLoading) return;
     if (mode === "reply" && slotsLeft.length > 0) return;
     if (mode === "note") {
       startTransition(async () => {
@@ -1086,7 +1086,8 @@ export function Composer({
       });
       return;
     }
-    if (target) {
+    // 사진만 보낼 때는 번역할 글이 없다.
+    if (target && body) {
       setPreview({ kind: "loading" });
       startTransition(async () => {
         const result = await previewReplyTranslation({
@@ -1203,6 +1204,34 @@ export function Composer({
         : targetName
         ? fill(copy.channelHintTranslated, { lang: targetName, channel })
         : fill(copy.channelHint, { channel });
+  const photoHint = photoHintKey(photos);
+  const hintWithPhotos =
+    photoHint === "wait"
+      ? copy.photoWaitUpload
+      : photoHint === "max"
+        ? `${hint} · ${fill(copy.photoMax, { n: REPLY_PHOTO_LIMITS.maxCount })}`
+        : photoHint === "separate"
+          ? `${hint} · ${copy.photoSeparateHint}`
+          : hint;
+  const sendDisabled =
+    pending || !canSendWithPhotos(text, photos, mode) || tooLong || sendBlocked || (mode === "reply" && Boolean(row.replyBlock));
+  const photoButton = (v: "pc" | "phone") =>
+    photoChannelOk && !row.replyBlock ? (
+      <PhotoAddButton variant={v} copy={copy} disabled={photoAddLocked || !photos.canAdd} onFiles={addPhotos} />
+    ) : null;
+  const photoStrip = photos.visible ? (
+    <ReplyPhotoStrip
+      items={photosApi.items}
+      variant={variant}
+      copy={copy}
+      canAdd={photos.canAdd}
+      addDisabled={photoAddLocked}
+      max={photosApi.max}
+      onAdd={addPhotos}
+      onRemove={photosApi.remove}
+      onRetry={photosApi.retry}
+    />
+  ) : null;
   // 번역 언어 고르기 — 칩 대신 드롭다운 하나(시각 규칙). 폰은 짧은 이름, PC 는 손님 언어에 「손님 언어」 꼬리표.
   const onTargetChange = (value: string) => {
     const next = value || null;
@@ -1308,7 +1337,7 @@ export function Composer({
                 <button
                   type="button"
                   className="gm-btn"
-                  disabled={pending}
+                  disabled={pending || !canSendWithPhotos(text, photos, mode)}
                   onClick={() => finishSend(text.trim(), null)}
                 >
                   {copy.sendOriginalInstead}
@@ -1316,7 +1345,7 @@ export function Composer({
                 <button
                   type="button"
                   className="gm-btn gm-btn--primary"
-                  disabled={pending || !translatedDraft.trim() || draftTooLong}
+                  disabled={pending || !translatedDraft.trim() || draftTooLong || photosBusy(photos)}
                   onClick={() =>
                     finishSend(
                       translatedDraft.trim(),
@@ -1348,7 +1377,7 @@ export function Composer({
                 <button
                   type="button"
                   className="gm-btn gm-btn--primary"
-                  disabled={pending}
+                  disabled={pending || !canSendWithPhotos(text, photos, mode)}
                   onClick={() => finishSend(text.trim(), null)}
                 >
                   {pending ? copy.sending : copy.sendOriginalInstead}
@@ -1363,6 +1392,7 @@ export function Composer({
           {assistLine}
           {variant === "phone" ? (
             <div className="gm-tools" data-swipe-back="off">
+              {photoButton("phone")}
               {insertTools}
               {!row.replyBlock || mode === "note" ? (
                 <button
@@ -1380,6 +1410,8 @@ export function Composer({
               ) : null}
             </div>
           ) : null}
+          {variant === "phone" && photoReason ? <span className="gm-hint gm-att-reason">{photoReason}</span> : null}
+          {photoStrip}
           <div className="gm-composer__row">
             <label
               className={fading && aiDraft ? "gm-field ax-fade" : "gm-field"}
@@ -1409,6 +1441,17 @@ export function Composer({
                   }
                 }}
                 onScroll={(event) => setFieldScroll(event.currentTarget.scrollTop)}
+                onPaste={
+                  variant === "pc"
+                    ? (event) => {
+                        // ⌘V · Ctrl+V 로 사진 붙이기(PC 만, 끌어 놓기는 없음 — 사용자 결정 5). 글이 함께 있으면 글은 그대로 들어간다.
+                        const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+                        if (files.length === 0 || photoAddLocked) return;
+                        if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+                        addPhotos(files);
+                      }
+                    : undefined
+                }
                 readOnly={aiLoading}
                 aria-busy={aiLoading || undefined}
                 onKeyDown={(event) => {
@@ -1442,13 +1485,7 @@ export function Composer({
                     ? copy.saveNote
                     : fill(copy.sendTo, { channel })
                 }
-                disabled={
-                  pending ||
-                  !text.trim() ||
-                  tooLong ||
-                  sendBlocked ||
-                  (mode === "reply" && Boolean(row.replyBlock))
-                }
+                disabled={sendDisabled}
                 onClick={submit}
               >
                 <svg
@@ -1477,8 +1514,15 @@ export function Composer({
               {sendErrorText}
             </span>
           ) : null}
+          {photos.failed ? (
+            <span className="gm-hint gm-urgent" role="alert">
+              {copy.photoUploadFailed}
+            </span>
+          ) : null}
+          {variant === "pc" && photoReason ? <span className="gm-hint gm-att-reason">{photoReason}</span> : null}
           {variant === "pc" ? (
             <div className="gm-composer__bar">
+              {photoButton("pc")}
               {insertTools}
               {!row.replyBlock || mode === "note" ? (
                 <button
@@ -1493,17 +1537,11 @@ export function Composer({
                 </button>
               ) : null}
               {targetSelect}
-              <span className="gm-hint gm-composer__hint">{hint}</span>
+              <span className="gm-hint gm-composer__hint">{hintWithPhotos}</span>
               <button
                 type="button"
                 className="gm-btn gm-btn--primary gm-btn--lg"
-                disabled={
-                  pending ||
-                  !text.trim() ||
-                  tooLong ||
-                  sendBlocked ||
-                  (mode === "reply" && Boolean(row.replyBlock))
-                }
+                disabled={sendDisabled}
                 onClick={submit}
               >
                 {pending || preview.kind === "loading"
@@ -1518,7 +1556,7 @@ export function Composer({
             <div className="gm-composer__langline">
               {targetSelect}
               <span className="gm-hint gm-composer__hint">
-                {preview.kind === "loading" ? copy.translating : hint}
+                {preview.kind === "loading" ? copy.translating : hintWithPhotos}
               </span>
             </div>
           )}

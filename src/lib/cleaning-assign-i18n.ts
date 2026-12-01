@@ -331,7 +331,8 @@ export type CleaningAssignCopy = {
   applyMode: string; // "신청하기"
   applyModeOff: string; // "켜면 날짜를 눌러 바로 신청 · 취소해요"
   applyModeNudge: string; // "신청하려면 먼저 켜 주세요"
-  applyModeCount: string; // "{mon} 신청 {n}일 · 누르면 바로 저장돼요" — {n} 은 숫자 넘김으로 따로 그린다
+  applyModeCount: string; // "{mon} 신청 {n}일" — {n} 은 숫자 넘김으로 따로 그린다. 글과 숫자가 한 덩어리라 줄이 갈리지 않는다
+  applyModeAutosave: string; // "누르면 바로 저장돼요" — 개수 아래 둘째 줄(2026-12-01)
   applyModeSaved: string; // "{mon} 신청 {n}일 · 저장돼 있어요"
   tapHintOn: string;
   tapHintOff: string;
@@ -873,7 +874,8 @@ const ko: CleaningAssignCopy = {
   applyMode: "신청하기",
   applyModeOff: "켜면 날짜를 눌러 바로 신청 · 취소해요",
   applyModeNudge: "신청하려면 먼저 켜 주세요",
-  applyModeCount: "{mon} 신청 {n}일 · 누르면 바로 저장돼요",
+  applyModeCount: "{mon} 신청 {n}일",
+  applyModeAutosave: "누르면 바로 저장돼요",
   applyModeSaved: "{mon} 신청 {n}일 · 저장돼 있어요",
   tapHintOn: "날짜를 누를 때마다 바로 저장돼요. 다 고르면 토글을 끄거나 화면을 나가면 돼요. 배정된 날은 눌러도 취소되지 않아요.",
   tapHintOff: "배정된 날을 누르면 방 · 출근 시각을 봐요.",
@@ -1403,7 +1405,8 @@ const ja: CleaningAssignCopy = {
   applyMode: "申請する",
   applyModeOff: "オンにすると日付を押してすぐ申請・取り消しできます",
   applyModeNudge: "申請するには先にオンにしてください",
-  applyModeCount: "{mon}の申請 {n}日 · 押すとすぐ保存されます",
+  applyModeCount: "{mon}の申請 {n}日",
+  applyModeAutosave: "押すとすぐ保存されます",
   applyModeSaved: "{mon}の申請 {n}日 · 保存済みです",
   tapHintOn: "日付を押すたびにすぐ保存されます。選び終えたらトグルをオフにするか、画面を離れてください。割り当て済みの日は押しても取り消されません。",
   tapHintOff: "割り当て済みの日を押すと部屋・出勤時刻を確認できます。",
@@ -1933,7 +1936,8 @@ const en: CleaningAssignCopy = {
   applyMode: "Apply",
   applyModeOff: "Turn on to apply or cancel by tapping dates",
   applyModeNudge: "Turn this on first to apply",
-  applyModeCount: "{mon}: {n} days applied · saved as you tap",
+  applyModeCount: "Days applied in {mon}: {n}",
+  applyModeAutosave: "Saved as you tap",
   applyModeSaved: "{mon}: {n} days applied · saved",
   tapHintOn: "Each tap is saved right away. When you are done, turn this off or leave the screen. Tapping an assigned day does not cancel it.",
   tapHintOff: "Tap an assigned day to see its rooms and start time.",

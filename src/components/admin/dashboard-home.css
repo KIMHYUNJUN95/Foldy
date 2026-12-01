@@ -23,7 +23,6 @@
 .adm .dh-kpi:first-child { padding-left: 0; }
 .adm .dh-kpi:hover .dh-kpi__v { color: var(--primary-ink); }
 .adm .dh-kpi:focus-visible { outline: 2px solid var(--adm-primary); outline-offset: -2px; }
-.adm .dh-kpi:active { transform: scale(.98); }
 .adm .dh-kpi__k { font-size: 13px; color: var(--adm-muted); }
 .adm .dh-kpi__v { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .adm .dh-kpi__v small { font-size: 14px; font-weight: 500; color: var(--text-3); margin-left: 4px; }
@@ -158,7 +157,6 @@
 .adm .dh-todo--action:hover .dh-todo__box { border-color: #7a52e6; }
 .adm .dh-todo__input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .adm .dh-todo__input:focus-visible + .dh-todo__box { box-shadow: 0 0 0 3px rgba(122, 82, 230, .25); }
-.adm .dh-todo--action:active .dh-todo__box { transform: scale(.92); }
 .adm .dh-todo__box { transition: transform 120ms ease-out, border-color 120ms ease; }
 .adm .dh-todo__box .ic { font-size: 12px; }
 .adm .dh-todo.is-done { color: var(--text-done); text-decoration: line-through; }

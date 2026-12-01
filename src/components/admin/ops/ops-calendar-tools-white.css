@@ -43,7 +43,6 @@
   transition: transform 140ms ease-out, color 140ms ease;
 }
 .adm .stw-link:hover { color: var(--stw-v-ink); }
-.adm .stw-link:active { transform: scale(0.97); }
 .adm .stw-link.is-mute { color: var(--stw-mute); font-weight: 500; }
 .adm .stw-link.is-mute:hover { color: var(--stw-ink); }
 .adm .stw-link svg { width: 14px; height: 14px; transition: transform 200ms var(--stw-ease); }
@@ -53,7 +52,6 @@
   height: 34px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
   white-space: nowrap; transition: transform 140ms ease-out, background-color 140ms ease, opacity 140ms ease;
 }
-.adm .stw-btn:active { transform: scale(0.97); }
 .adm .stw-btn:disabled { opacity: 0.6; cursor: default; transform: none; }
 .adm .stw-btn.is-pri { background: var(--stw-v); color: #fff; }
 .adm .stw-btn.is-pri:hover:not(:disabled) { background: #6b40e0; }
@@ -95,7 +93,6 @@
   font: inherit; font-size: 13px; color: #6b6878; cursor: pointer; white-space: nowrap;
   transition: background-color 160ms ease, color 160ms ease, transform 140ms ease-out;
 }
-.adm .stw-seg > button:active { transform: scale(0.97); }
 .adm .stw-seg > button.on { background: #fff; color: var(--stw-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, 0.12); }
 .adm .stw-seg > button:focus-visible { outline: 2px solid var(--stw-v); outline-offset: 1px; }
 
@@ -140,7 +137,6 @@
 .adm .stw-pane > .stw-msg { margin-bottom: 10px; }
 
 .adm .stw-more { display: block; margin: 6px auto 0; min-height: 40px; padding: 0 12px; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--stw-v); cursor: pointer; transition: transform 140ms ease-out; }
-.adm .stw-more:active { transform: scale(0.97); }
 .adm .stw-empty { margin: 0; padding: 28px 0; text-align: center; font-size: 13px; color: var(--stw-faint); }
 .adm .stw-note { margin: 16px 0 0; font-size: 12px; line-height: 1.55; color: var(--stw-faint); }
 .adm .stw-hint { margin: 10px 0 0; font-size: 12px; color: var(--stw-faint); }
@@ -177,7 +173,7 @@
   transition: background-color 140ms ease, transform 140ms ease-out;
 }
 @media (hover: hover) and (pointer: fine) { .adm .stw-row:hover { background: var(--stw-soft); } }
-.adm .stw-row:active { transform: scale(0.985); background: var(--stw-v-soft); }
+.adm .stw-row:active { background: var(--stw-v-soft); }
 .adm .stw-row:focus-visible { outline: 2px solid var(--stw-v); outline-offset: -2px; }
 .adm .stw-row__l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .adm .stw-row__name { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -229,7 +225,6 @@
   background: transparent; font: inherit; font-size: 13px; color: var(--stw-ink2); white-space: nowrap; cursor: pointer;
   transition: transform 140ms ease-out;
 }
-.adm .stw-vg__sort:active { transform: scale(0.97); }
 .adm .stw-vg__sort svg { width: 14px; height: 14px; color: var(--stw-mute); }
 .adm .stw-vg__list > .stw-item:first-child,
 .adm .stw-vg__list > .stw-item.is-first { border-top: 0; }
@@ -341,7 +336,6 @@
   display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 140ms ease, transform 140ms ease-out;
 }
 .adm .stw-ss .stw-x:hover { background: #f4f4f7; color: var(--stw-ink); }
-.adm .stw-ss .stw-x:active { transform: scale(0.95); }
 .adm .stw-ss .stw-x svg { width: 22px; height: 22px; }
 .adm .stw-ss__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 30px 24px; scrollbar-width: thin; }
 
@@ -403,7 +397,6 @@
   color: var(--stw-faint); cursor: pointer; white-space: nowrap; transition: color 140ms ease, transform 140ms ease-out;
 }
 .adm .stw-ss__sort:hover { color: var(--stw-ink2); }
-.adm .stw-ss__sort:active { transform: scale(0.97); }
 .adm .stw-ss__sort.on { color: var(--stw-ink); font-weight: 600; }
 
 .adm .stw-ss__props .stw-ss__name { width: 24%; }
@@ -411,7 +404,6 @@
   display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: transparent;
   font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer; transition: transform 140ms ease-out;
 }
-.adm .stw-ss__inc:active:not(:disabled) { transform: scale(0.97); }
 .adm .stw-ss__inc:disabled { cursor: default; }
 .adm .stw-ss__pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .stw-ck {
@@ -430,7 +422,6 @@
   color: var(--stw-mute); cursor: pointer; transition: color 140ms ease, transform 140ms ease-out;
 }
 .adm .stw-ss__open:hover { color: var(--stw-v); }
-.adm .stw-ss__open:active { transform: scale(0.97); }
 .adm .stw-ss__open svg { width: 14px; height: 14px; transition: transform 200ms var(--stw-ease); }
 .adm .stw-ss__open[aria-expanded="true"] { color: var(--stw-v-ink); }
 .adm .stw-ss__open[aria-expanded="true"] svg { transform: rotate(180deg); }

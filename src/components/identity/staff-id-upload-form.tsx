@@ -507,6 +507,7 @@ export function StaffIdUploadForm({
             prevYear: copy.upPrevYear,
             nextYear: copy.upNextYear,
             clear: copy.upClearDate,
+            chooseYear: copy.upChooseYear,
           }}
           locale={locale}
           // 마이넘버 만료일은 선택 칸이라 비울 수 있다 — 재류카드는 필수.

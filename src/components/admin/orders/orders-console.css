@@ -281,7 +281,6 @@
 .adm .ow-qr__age { font-size: 12px; color: #6b6878; white-space: nowrap; }
 .adm .ow-act { height: 44px; min-width: 72px; padding: 0 10px; border: 0; border-radius: 14px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #5a30cf; white-space: nowrap; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .ow-act:hover { background: #ece5fc; }
-.adm .ow-act:active { transform: scale(.97); }
 
 /* 전체 기록 표 */
 .adm .ow-gr__s { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -303,7 +302,6 @@
 .adm .ow-cal__wk { border-top: 0.5px solid var(--separator); }
 .adm .ow-day { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; min-height: 96px; padding: 10px 8px 8px; border: 0; border-radius: 12px; background: none; font: inherit; text-align: left; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .ow-day:hover { background: #faf9fc; }
-.adm .ow-day:active { transform: scale(.985); }
 .adm .ow-day.on { background: #f4f1fd; }
 .adm .ow-day.is-today.on { background: #faf9fc; }
 .adm .ow-day.is-blank { cursor: default; }

@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
+import { getDictionary } from "@/lib/i18n";
+import { clampMonthKey, datePickerYears, isDateOutOfRange } from "@/lib/date-picker-years";
 import "./date-picker-sheet.css";
 
 /**
@@ -19,6 +21,10 @@ import "./date-picker-sheet.css";
  *
  * 2026-10-15 화이트 리디자인(시안 DateSheet-Phone): 테두리 없는 화살표 · 달 이름 왼쪽 · 44px 날 · 고른 날 보라 원 ·
  * 오늘은 보라 글자 + 점 · 아래 「오늘 · 10월 15일」 옅은 보라 버튼. 달은 좌우로 밀어도 넘어가고, 넘길 때 그 방향에서 미끄러져 들어온다.
+ *
+ * 2026-12-01 연도 바로 고르기: 머리의 「1999년 9월 ▾」 를 누르면 몸통이 연도 칸(4열)으로 바뀌고, 해를 고르면 같은 달의
+ * 날 칸으로 돌아온다. 생년월일처럼 수십 년 전 날짜를 화살표 수십 번 없이 고르기 위해서다. `min` · `max` 를 주면 연도 칸 ·
+ * 달 넘김 · 날이 그 범위로 막힌다(생년월일은 max = 오늘).
  *
  * 날짜 계산은 전부 **Tokyo 운영일 문자열(YYYY-MM-DD)** 기준이다. `Date` 로 왕복시키면 자정 근처에서
  * 하루가 밀린다 — 이 저장소가 반복해서 겪은 종류의 버그다.
@@ -46,31 +52,73 @@ export function DatePickerSheet({
   onSelect,
   yearNav = false,
   onClear,
+  min,
+  max,
+  zIndexClassName,
+  showToday = true,
 }: {
   /** 현재 선택된 날짜(YYYY-MM-DD). 빈 문자열이면 고른 날 없이 오늘이 있는 달을 보여 준다. */
   value: string;
   /** Tokyo 운영일 기준 오늘. 서버가 계산해 내려준 값을 쓴다. */
   today: string;
   locale: string;
-  labels: { title: string; prevMonth: string; nextMonth: string; today: string; prevYear?: string; nextYear?: string; clear?: string };
+  labels: { title: string; prevMonth: string; nextMonth: string; today: string; prevYear?: string; nextYear?: string; clear?: string; chooseYear?: string };
   onClose: () => void;
   onSelect: (date: string) => void;
   /** 몇 년 뒤 날짜(재류카드 만료 등)용 — 머리에 « » 로 한 해씩 넘긴다. 기본은 달 넘김만. */
   yearNav?: boolean;
   /** 있으면 「오늘」 옆에 「비우기」(선택 칸 전용). */
   onClear?: () => void;
+  /** 고를 수 있는 첫날 · 마지막 날(YYYY-MM-DD). 생년월일은 max = 오늘. */
+  min?: string;
+  max?: string;
+  /** 다른 시트 위에 쌓을 때(BottomSheet 와 같은 뜻). */
+  zIndexClassName?: string;
+  /** false 면 「오늘」 단추를 뺀다 — 생년월일처럼 오늘이 답일 수 없는 칸(서버도 오늘은 거절). */
+  showToday?: boolean;
 }) {
-  const [cursor, setCursor] = useState(() => (value || today).slice(0, 7));
+  const [cursor, setCursor] = useState(() => clampMonthKey((value || today).slice(0, 7), min, max));
+  // 머리의 달 이름을 누르면 연도 칸으로 바뀐다(2026-12-01).
+  const [yearMode, setYearMode] = useState(false);
+  const yearListRef = useRef<HTMLDivElement | null>(null);
   // 넘긴 방향 — 새 달이 그쪽에서 들어온다(처음 열 때는 0, 움직이지 않음).
   const [dir, setDir] = useState<-1 | 0 | 1>(0);
   const [cy, cm] = cursor.split("-").map(Number);
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
 
-  const shiftMonth = (delta: -12 | -1 | 1 | 12) => {
+  const monthKeyAt = (delta: number) => {
     const idx = cy * 12 + (cm - 1) + delta;
+    return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`;
+  };
+  const canShift = (delta: number) => clampMonthKey(monthKeyAt(delta), min, max) === monthKeyAt(delta);
+
+  const shiftMonth = (delta: -12 | -1 | 1 | 12) => {
+    const next = clampMonthKey(monthKeyAt(delta), min, max);
+    if (next === cursor) return;
     setDir(delta < 0 ? -1 : 1);
-    setCursor(`${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`);
+    setCursor(next);
     haptic("light");
+  };
+
+  const years = datePickerYears({ today, value, cursorYear: cy, min, max });
+  const todayYear = Number(today.slice(0, 4));
+  // 소비처가 안 넘겨도 연도 단추 이름이 비지 않게 — 공용 문구로 채운다(기존 소비처 9곳 포함).
+  const chooseYearLabel = labels.chooseYear ?? getDictionary(locale).common.datePickerChooseYear;
+
+  // 연도 칸을 열면 보고 있던 해가 가운데 오게 — 시트 전체가 아니라 연도 목록만 스크롤한다.
+  useLayoutEffect(() => {
+    if (!yearMode) return;
+    const list = yearListRef.current;
+    const current = list?.querySelector<HTMLElement>("[aria-pressed='true']");
+    if (!list || !current) return;
+    list.scrollTop = current.offsetTop - list.clientHeight / 2 + current.offsetHeight / 2;
+  }, [yearMode]);
+
+  const pickYear = (year: number) => {
+    haptic("light");
+    setDir(0);
+    setCursor(clampMonthKey(`${year}-${String(cm).padStart(2, "0")}`, min, max));
+    setYearMode(false);
   };
 
   const monthLabel = new Intl.DateTimeFormat(locale, {
@@ -104,32 +152,68 @@ export function DatePickerSheet({
       ariaLabel={labels.title}
       header={
         <div className="dps-head">
-          <p className="dps-head__m" aria-live="polite">
-            {monthLabel}
-          </p>
-          {yearNav ? (
-            <button aria-label={labels.prevYear} className="dps-nav" onClick={() => shiftMonth(-12)} type="button">
-              <ChevronsLeft aria-hidden="true" size={20} />
+          <div className="dps-head__m">
+            <button
+              aria-expanded={yearMode}
+              aria-label={`${monthLabel} · ${chooseYearLabel}`}
+              className="dps-head__btn"
+              onClick={() => {
+                haptic("light");
+                setYearMode((open) => !open);
+              }}
+              type="button"
+            >
+              <span aria-live="polite">{monthLabel}</span>
+              <ChevronDown aria-hidden="true" className="dps-head__chev" size={18} strokeWidth={2.2} />
             </button>
-          ) : null}
-          <button aria-label={labels.prevMonth} className="dps-nav" onClick={() => shiftMonth(-1)} type="button">
-            <ChevronLeft aria-hidden="true" size={20} />
-          </button>
-          <button aria-label={labels.nextMonth} className="dps-nav" onClick={() => shiftMonth(1)} type="button">
-            <ChevronRight aria-hidden="true" size={20} />
-          </button>
-          {yearNav ? (
-            <button aria-label={labels.nextYear} className="dps-nav" onClick={() => shiftMonth(12)} type="button">
-              <ChevronsRight aria-hidden="true" size={20} />
-            </button>
-          ) : null}
+          </div>
+          {yearMode ? null : (
+            <>
+              {yearNav ? (
+                <button aria-label={labels.prevYear} className="dps-nav" disabled={!canShift(-12)} onClick={() => shiftMonth(-12)} type="button">
+                  <ChevronsLeft aria-hidden="true" size={20} />
+                </button>
+              ) : null}
+              <button aria-label={labels.prevMonth} className="dps-nav" disabled={!canShift(-1)} onClick={() => shiftMonth(-1)} type="button">
+                <ChevronLeft aria-hidden="true" size={20} />
+              </button>
+              <button aria-label={labels.nextMonth} className="dps-nav" disabled={!canShift(1)} onClick={() => shiftMonth(1)} type="button">
+                <ChevronRight aria-hidden="true" size={20} />
+              </button>
+              {yearNav ? (
+                <button aria-label={labels.nextYear} className="dps-nav" disabled={!canShift(12)} onClick={() => shiftMonth(12)} type="button">
+                  <ChevronsRight aria-hidden="true" size={20} />
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
       }
       onClose={onClose}
+      zIndexClassName={zIndexClassName}
     >
       {/* 고르면 바로 알리고(부모가 이동 등을 곧장 시작) 시트는 같은 움직임으로 미끄러져 닫힌다(2026-10-02). */}
       {({ close }) => (
         <div className="dps">
+          {yearMode ? (
+            <div className="dps-years" data-swipe-back="off" ref={yearListRef}>
+              <div className="dps-years__grid">
+                {years.map((year) => (
+                  <button
+                    aria-current={year === todayYear ? "date" : undefined}
+                    aria-pressed={year === cy}
+                    className={cn("dps-year", year === cy && "is-sel", year !== cy && year === todayYear && "is-today")}
+                    key={year}
+                    onClick={() => pickYear(year)}
+                    type="button"
+                  >
+                    {year}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="dps-dow">
             {dowLabels.map((d, i) => (
               <span className={i === 0 ? "is-sun" : undefined} key={`${d}-${i}`}>
@@ -172,6 +256,7 @@ export function DatePickerSheet({
                     aria-current={isToday ? "date" : undefined}
                     aria-pressed={isSelected}
                     className={cn("dps-day", isSelected && "is-sel", !isSelected && isToday && "is-today", isSun && "is-sun")}
+                    disabled={isDateOutOfRange(key, min, max)}
                     key={key}
                     onClick={() => {
                       haptic("light");
@@ -186,7 +271,10 @@ export function DatePickerSheet({
               })}
             </div>
           </div>
+          </>
+          )}
 
+          {onClear || showToday ? (
           <div className="dps-foot">
             {onClear ? (
               <button
@@ -202,8 +290,10 @@ export function DatePickerSheet({
                 {labels.clear}
               </button>
             ) : null}
+            {showToday ? (
             <button
               className="dps-today"
+              disabled={isDateOutOfRange(today, min, max)}
               onClick={() => {
                 haptic("light");
                 onSelect(today);
@@ -213,7 +303,9 @@ export function DatePickerSheet({
             >
               {labels.today} · {todayText}
             </button>
+            ) : null}
           </div>
+          ) : null}
         </div>
       )}
     </BottomSheet>

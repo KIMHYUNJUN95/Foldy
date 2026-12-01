@@ -283,15 +283,19 @@ export function MyShiftView({ copy, locale, ym, today, nextYm, days, details, up
           <span className="shf-mode__text">
             <b>{copy.applyMode}</b>
             {applying ? (
-              <span className="shf-mode__count">
-                {countBefore}
-                <span className="shf-mode__n">
-                  <b key={tick} className={tick > 0 ? "is-tick" : undefined}>
-                    {appliedCount}
-                  </b>
+              <>
+                {/* 글 · 숫자는 한 덩어리(줄바꿈 없음), 「누르면 바로 저장돼요」는 그 아래 따로 — en 에서 「December: 0」 이 갈라지던 것(2026-12-01). */}
+                <span className="shf-mode__count">
+                  {countBefore}
+                  <span className="shf-mode__n">
+                    <b key={tick} className={tick > 0 ? "is-tick" : undefined}>
+                      {appliedCount}
+                    </b>
+                  </span>
+                  {countAfter}
                 </span>
-                {countAfter}
-              </span>
+                <span className="shf-mode__hint">{copy.applyModeAutosave}</span>
+              </>
             ) : (
               <span className={nudge > 0 ? "shf-mode__hint is-nudge" : "shf-mode__hint"}>{nudge > 0 ? copy.applyModeNudge : copy.applyModeOff}</span>
             )}

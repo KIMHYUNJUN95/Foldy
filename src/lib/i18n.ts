@@ -5923,6 +5923,12 @@ const FALLBACK_DICTIONARY = {
     close: "Close",
     permissionDeniedTitle: "No permission",
     permissionDeniedBody: "You don't have permission to do this. Please contact your organization's admin.",
+    // 공용 날짜 시트(DatePickerSheet) · 날짜 칸 단추(DateSheetField) — 2026-12-01 연도 바로 고르기
+    datePickerPrevMonth: "Previous month",
+    datePickerNextMonth: "Next month",
+    datePickerToday: "Today",
+    datePickerChooseYear: "Choose year",
+    datePickerPlaceholder: "Select date",
   },
   languages: { ko: "한국어", ja: "日本語", en: "English" },
   requestImages: {
@@ -8914,6 +8920,7 @@ const FALLBACK_DICTIONARY = {
     upPickDate: "Choose a date",
     upPrevYear: "Previous year",
     upNextYear: "Next year",
+    upChooseYear: "Choose year",
     upClearDate: "Clear",
     upPrevMonth: "Previous month",
     upNextMonth: "Next month",
@@ -16069,6 +16076,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       close: "닫기",
       permissionDeniedTitle: "권한이 없습니다",
       permissionDeniedBody: "이 작업을 수행할 권한이 없습니다. 소속 조직 관리자에게 문의하세요.",
+      // 공용 날짜 시트(DatePickerSheet) · 날짜 칸 단추(DateSheetField) — 2026-12-01 연도 바로 고르기
+      datePickerPrevMonth: "이전 달",
+      datePickerNextMonth: "다음 달",
+      datePickerToday: "오늘",
+      datePickerChooseYear: "연도 고르기",
+      datePickerPlaceholder: "날짜 선택",
     },
     requestImages: {
       addPhotos: "사진 추가",
@@ -18988,6 +19001,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       upPickDate: "날짜 고르기",
       upPrevYear: "이전 해",
       upNextYear: "다음 해",
+      upChooseYear: "연도 고르기",
       upClearDate: "비우기",
       upPrevMonth: "이전 달",
       upNextMonth: "다음 달",
@@ -26086,6 +26100,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       close: "閉じる",
       permissionDeniedTitle: "権限がありません",
       permissionDeniedBody: "この操作を行う権限がありません。所属組織の管理者にお問い合わせください。",
+      // 공용 날짜 시트(DatePickerSheet) · 날짜 칸 단추(DateSheetField) — 2026-12-01 연도 바로 고르기
+      datePickerPrevMonth: "前の月",
+      datePickerNextMonth: "次の月",
+      datePickerToday: "今日",
+      datePickerChooseYear: "年を選択",
+      datePickerPlaceholder: "日付を選択",
     },
     requestImages: {
       addPhotos: "写真を追加",
@@ -29005,6 +29025,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       upPickDate: "日付を選ぶ",
       upPrevYear: "前の年",
       upNextYear: "次の年",
+      upChooseYear: "年を選択",
       upClearDate: "クリア",
       upPrevMonth: "前の月",
       upNextMonth: "次の月",

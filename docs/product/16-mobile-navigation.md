@@ -621,7 +621,7 @@ Current rules:
     상단 바 자동 숨김도 다시 동작한다. 글이 짧으면 입력칸이 댓글 바로 아래에 온다(시안과 같음).
 - **Layout height**: the outer shell frame uses the live viewport height (`h-dvh`), while the centered max-width wrapper and inner safe-area column inherit that height with `h-full`. Earlier attempts that bound multiple nested containers to viewport units (`h-svh` everywhere, then mixed viewport units) caused real iPhone Safari / standalone gaps under the bottom bar and floating sidebar floors. New shell-height work should keep **one viewport-bound outer frame** and let nested shell boxes inherit from it.
 - **Native standalone touch contract (2026-06-22)**: global rules in `src/app/globals.css` keep the installed PWA feeling native — `-webkit-tap-highlight-color: transparent` (no grey tap-flash), `-webkit-touch-callout: none` + `user-select: none` on UI chrome (buttons / links / labels / `.tabbar` / `.wordmark`; body text and inputs stay selectable), `html, body { overscroll-behavior: none }` (no document rubber-band), and `@media (pointer: coarse) { input/textarea/select { font-size: 16px } }` so iOS never zoom-snaps on focus (oversized fields opt out with `data-keep-font-size`). When adding chrome, don't reintroduce tap-highlight or callouts; new inputs need ≥16px on touch. Tappable controls also get `touch-action: manipulation` (instant taps, no double-tap zoom) and `html` gets `text-size-adjust: 100%` (no iOS landscape text inflation).
-- **Native `<input type="date">` iOS fix (2026-07-17)**: on iOS Safari the native date field ignores the container box — it applies its own `-webkit-appearance` chrome and renders the value through `::-webkit-date-and-time-value` with an intrinsic width, centering, and margin, so the field stretched wide and the text sat off-baseline (reported on the account/profile 생년월일 field, `src/app/account/page.tsx`; onboarding shares the same input). Desktop was unaffected, so it only reproduced on real devices. Global rule in `src/app/globals.css` now resets `input[type="date"]` with `-webkit-appearance: none; appearance: none` (keeping `min-width: 0; max-width: 100%`) and forces `::-webkit-date-and-time-value { text-align: left; margin-inline: 0; margin-block: auto }` + `::-webkit-datetime-edit { padding: 0 }` so the field follows our `h-11 px-3` box and left-aligns the value. **Vertical-centering follow-up (2026-07-17):** the first cut used `margin: 0`, which also killed the UA's block-axis `auto` margin — that margin is what centers the value inside iOS's flex shadow container, so the digits sat high in the h-11 box (reported on 생년월일). Only the inline axis may be zeroed; `margin-block` must stay `auto`. This is the shared standard for any native date input — do not re-style date fields per-page.
+- **Native `<input type="date">` iOS fix (2026-07-17)**: on iOS Safari the native date field ignores the container box — it applies its own `-webkit-appearance` chrome and renders the value through `::-webkit-date-and-time-value` with an intrinsic width, centering, and margin, so the field stretched wide and the text sat off-baseline (reported on the account/profile 생년월일 field, `src/app/account/page.tsx`; onboarding shares the same input). Desktop was unaffected, so it only reproduced on real devices. Global rule in `src/app/globals.css` now resets `input[type="date"]` with `-webkit-appearance: none; appearance: none` (keeping `min-width: 0; max-width: 100%`) and forces `::-webkit-date-and-time-value { text-align: left; margin-inline: 0; margin-block: auto }` + `::-webkit-datetime-edit { padding: 0 }` so the field follows our `h-11 px-3` box and left-aligns the value. **Vertical-centering follow-up (2026-07-17):** the first cut used `margin: 0`, which also killed the UA's block-axis `auto` margin — that margin is what centers the value inside iOS's flex shadow container, so the digits sat high in the h-11 box (reported on 생년월일). Only the inline axis may be zeroed; `margin-block` must stay `auto`. This is the shared standard for any native date input — do not re-style date fields per-page. (2026-12-01: 이 생년월일 칸들은 이제 네이티브 입력이 아니라 공용 날짜 시트 단추다 — 아래 「Shared date-picker bottom sheet」 의 연도 바로 고르기. 전역 규칙은 남은 네이티브 입력용으로 그대로 둔다.)
 - **Keyboard native correctness (2026-06-22)**: mobile inputs set the right keyboard hints — `enterKeyHint` on single-line fields (login `next`/`go`, search `search`, comment composers `send`, invite `done`), search bars use `type="search"`, onboarding name/phone carry `autoComplete="name"`/`"tel"`, invite-code fields disable `autoCorrect`/`spellCheck`/`autoComplete`. New inputs should pick the correct `type`/`inputMode`/`enterKeyHint`/`autoComplete` rather than a bare `type="text"`.
 - **Route transitions — 화면 전환 (2026-06-22 → 2026-10-21 네이티브 점검으로 다시 짬)**: 전환은 이제 `MobileShell` 이 **본문 칸
   (`[data-shell-column]`)에만** 건다(예전 `src/app/mobile/template.tsx` 는 셸 통째로 — 탭바 · 위 줄까지 — 밀었고, 섹션이 바뀔 때만 돌아
@@ -673,6 +673,7 @@ Current rules:
     `globals.css` 한 곳에서 **모바일 셸(`[data-shell-frame]`) · 시트(`[data-sheet]`) 안의 링크 · 버튼 · `role="button"` · `summary`** 가 누르는
     동안 `filter: opacity(0.6)` 로 옅어진다(터치 기기만 — `pointer: coarse`).
     - **50ms 늦게** 옅어진다 — 스크롤하려고 댄 손가락에 줄이 깜빡이지 않게(iOS 스크롤 뷰와 같은 원리). 떼면 바로 돌아온다.
+    - 이 규칙은 모바일 전용이다. PC `/admin` 의 누름 반응은 따로 하나 있다(`admin-console.css` 맨 아래, 0.97 줄어듦 — `docs/product/05-admin-web-ia.md` 「PC 누름 반응」).
     - **가장 안쪽 것만** — 카드 링크 안의 버튼을 누르면 버튼만(`:has`).
     - **빼는 것**: 자기 `active:` 유틸리티가 있는 요소(두 번 반응 안 함) · 탭바 · `.add-tile` · 자기 가로 손짓이 있는 줄(`[data-swipe-back="off"]`
       안) · 화면을 밀거나 시트를 끄는 동안(`html[data-gesture]` — 스와이프 엔진 · `useSheetDragDismiss` 가 건다) · 개별로 `data-press="off"`.
@@ -841,6 +842,21 @@ Current rules:
   console is separate**: it keeps the `.calpop` `AdminDatePicker` per §4a, and the two are never
   mixed. First caller: the cleaning day switcher; other mobile screens should reuse this rather than
   hand-rolling a calendar.
+  **연도 바로 고르기(2026-12-01, 시안 https://claude.ai/artifact/5E5WhXq61H4QejiP9twx7E):** 머리의 달 이름(「September 1999」)이
+  단추가 됐다 — 옆에 보라(#7a52e6) 꺾쇠 ▾(열리면 180° 돌아감), `aria-expanded`, 선택 문구 `labels.chooseYear` 가 있으면 이름 =
+  「달 이름 · 연도 고르기」. 누르면 몸통이 연도 칸(4열 · 48px · 고른 해 보라 알약 · 올해 보라 글자)으로 바뀌고 세로 스크롤(스크롤바 숨김,
+  보던 해가 가운데), 그동안 ‹ › « » 는 숨긴다. 해를 고르면 같은 달의 날 칸으로 돌아온다. 범위는 새 선택 prop `min` · `max`(YYYY-MM-DD)
+  — 주면 연도 칸 · 달 넘김 화살표 · 날 · 「오늘」 이 그 밖에서 막히고, 없으면 1940 ~ 올해 + 10(이미 저장된 값 · 보던 해는 범위 밖이어도
+  포함, `src/lib/date-picker-years.ts`). 등장은 200ms ease-out `scale(.97)` + 투명도, 꺾쇠 회전 200ms, 움직임 줄이기면 둘 다 끔.
+  다른 시트 위에 쌓을 때는 `zIndexClassName` 를 그대로 `BottomSheet` 에 넘긴다. 기존 소비처는 머리를 누를 수 있게 된 것 말고 그대로 —
+  `labels.chooseYear` 를 안 넘기면 시트가 `common.datePickerChooseYear` 로 채워 단추 이름이 늘 「달 이름 · 연도 고르기」다.
+  선택 prop `showToday={false}` 는 아래 「오늘」 단추를 뺀다(생년월일).
+  **생년월일 칸(2026-12-01):** 계정(`/account` 모바일 셸 폼 · 모바일 내 계정 고치기 시트) · 온보딩 대체 프로필 폼 · 재류카드 확인 화면의
+  네이티브 `<input type="date">` 를 없애고 공용 `DateSheetField`(`src/components/shell/date-sheet-field.tsx` — 「1999.09.11」 단추 +
+  오른쪽 달력 아이콘 + 숨은 `name` 입력, 값은 그대로 YYYY-MM-DD) → `DatePickerSheet`(max = 도쿄 오늘, 「오늘」 단추 없음)로 바꿨다.
+  서버 `isValidBirthDate` 도 도쿄 날짜 문자열 비교로 바꿔 「도쿄 오늘보다 앞」만 받는다(예전엔 UTC 자정과 견줘 같은 오늘이 도쿄 0~9시엔 거절 · 뒤엔 통과). 내 계정 고치기 시트 안에서는
+  `z-[90]` 로 한 겹 더 쌓고, Esc · 스크림은 맨 위 시트만 닫는다. 문구 `common.datePickerPrevMonth` ·
+  `datePickerNextMonth` · `datePickerToday` · `datePickerChooseYear` · `datePickerPlaceholder`, `idCard.upChooseYear`(ko/ja/en).
 - **Fallback screens use the real app icon (2026-08-04)**: `error.tsx` and `/offline` were drawing a
   gradient box with an italic "S" — a mark that exists nowhere else in the product and is not the
   logo. Both now render `public/icons/icon-192.png`, the same PWA icon `not-found.tsx` and the splash

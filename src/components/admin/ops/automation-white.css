@@ -89,7 +89,6 @@
   transition: background-color 160ms ease, border-radius 160ms ease, transform 160ms var(--atw-ease);
 }
 .adm .atw-job:hover { background: #faf9fc; }
-.adm .atw-job:active { transform: scale(.99); }
 .adm .atw-job.is-on { background: var(--atw-v-bg); border-radius: 12px; border-top-color: transparent; }
 .adm .atw-job.is-on + .atw-job { border-top-color: transparent; }
 .adm .atw-job__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -142,7 +141,6 @@
   transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--atw-ease), opacity 160ms ease;
 }
 .adm .atw-btn:hover:not(:disabled) { background: #ececf1; }
-.adm .atw-btn:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-btn:disabled { opacity: .45; cursor: not-allowed; }
 .adm .atw-btn.is-tint { height: 40px; padding: 0 16px; border-radius: 10px; background: var(--atw-v-bg); color: var(--atw-v-ink); font-size: 14px; }
 .adm .atw-btn.is-tint:hover:not(:disabled) { background: #ebe4fc; }
@@ -174,7 +172,6 @@
   transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--atw-ease);
 }
 .adm .atw-seg > button:hover { color: var(--atw-ink); }
-.adm .atw-seg > button:active { transform: scale(.97); }
 .adm .atw-seg > .on { background: #fff; color: var(--atw-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
 
 /* 공용 날짜 · 시각 피커(§4a) 의 단추만 흰 화면 말투로 — 달력 팝오버는 콘솔 공용 그대로. */
@@ -255,7 +252,6 @@
   cursor: pointer; transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--atw-ease);
 }
 .adm .atw-day.is-on { background: var(--atw-v); color: #fff; }
-.adm .atw-day:active:not(:disabled) { transform: scale(.94); }
 .adm .atw-day:disabled { cursor: default; }
 .adm .atw-chips { flex-wrap: wrap; gap: 6px; }
 .adm .atw-chip {
@@ -263,7 +259,6 @@
   cursor: pointer; transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--atw-ease);
 }
 .adm .atw-chip.is-on { background: var(--atw-v-bg); color: var(--atw-v-ink); font-weight: 600; }
-.adm .atw-chip:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-chip:disabled { cursor: default; }
 .adm .atw-inl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--atw-mute); }
 .adm .atw-num { width: 64px; height: 40px; text-align: center; }
@@ -286,7 +281,6 @@
   transition: background-color 160ms ease, transform 160ms var(--atw-ease);
 }
 .adm .atw-ck.is-on i { background: var(--atw-v); }
-.adm .atw-ck:active:not(:disabled) i { transform: scale(.9); }
 .adm .atw-ck:disabled { cursor: default; color: var(--atw-faint); }
 .adm .atw-log { font-size: 13px; color: var(--atw-ink3); }
 .adm .atw-save { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -357,6 +351,4 @@
   .adm .atw-draw path { animation: none; stroke-dashoffset: 0; }
   .adm .atw-tabs__bar[data-ready="1"], .adm .atw-switch, .adm .atw-switch i, .adm .atw-job, .adm .atw-btn, .adm .atw-seg > button, .adm .atw-day,
   .adm .atw-chip, .adm .atw-ck i { transition: none; }
-  .adm .atw-job:active, .adm .atw-btn:active:not(:disabled), .adm .atw-seg > button:active, .adm .atw-day:active:not(:disabled),
-  .adm .atw-chip:active:not(:disabled), .adm .atw-ck:active:not(:disabled) i { transform: none; }
 }

@@ -28,7 +28,6 @@
   cursor: pointer; white-space: nowrap; transition: background-color 160ms ease, transform 160ms var(--ocw-ease);
 }
 .adm .rcw-link:hover { background: #f4f4f7; }
-.adm .rcw-link:active { transform: scale(.97); }
 
 /* ── A vs B 한 줄 ── */
 .adm .rcw-periods { margin-top: 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
@@ -42,7 +41,6 @@
   transition: background-color 160ms ease, transform 160ms var(--ocw-ease);
 }
 .adm .rcw-pick__btn:hover, .adm .rcw-pick.open .rcw-pick__btn { background: #f4f4f7; }
-.adm .rcw-pick__btn:active { transform: scale(.97); }
 .adm .rcw-pick__btn .chev { width: 13px; height: 13px; color: var(--ocw-faint); transition: transform 200ms var(--ocw-ease); }
 .adm .rcw-pick.open .rcw-pick__btn .chev { transform: rotate(180deg); }
 .adm .rcw-pop {
@@ -59,7 +57,6 @@
   cursor: pointer; white-space: nowrap; transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--ocw-ease);
 }
 .adm .rcw-quick:hover { background: #f4f4f7; }
-.adm .rcw-quick:active { transform: scale(.97); }
 .adm .rcw-quick.on { color: var(--ocw-v-ink); font-weight: 600; }
 .adm .rcw-inc { margin-left: auto; }
 
@@ -167,5 +164,4 @@
 @media (prefers-reduced-motion: reduce) {
   .adm .rcw-pop, .adm .rcw-scale .mk, .adm .rcw-dr .tr i, .adm .rcw-kpi .tr i, .adm .rcw-drow, .adm .rcw-drow .bars i { animation: none; }
   .adm .rcw-link, .adm .rcw-pick__btn, .adm .rcw-pick__btn .chev, .adm .rcw-quick, .adm .rcw-drow .bars i { transition: none; }
-  .adm .rcw-link:active, .adm .rcw-pick__btn:active, .adm .rcw-quick:active { transform: none; }
 }

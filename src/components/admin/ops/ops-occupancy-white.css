@@ -35,7 +35,6 @@
   transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--ocw-ease);
 }
 .adm .ocw-seg > button:hover, .adm .ocw-seg > a:hover { color: var(--ocw-ink); }
-.adm .ocw-seg > button:active, .adm .ocw-seg > a:active { transform: scale(.97); }
 .adm .ocw-seg > .on { background: #fff; color: var(--ocw-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
 
 .adm .ocw-period { display: inline-flex; align-items: center; gap: 2px; flex: none; }
@@ -47,7 +46,6 @@
 .adm .ocw-arw svg, .adm .ocw-period .amp__arw svg { width: 16px; height: 16px; }
 .adm .ocw-period .amp__arw .ic { font-size: 16px; color: inherit; }
 .adm .ocw-arw:hover, .adm .ocw-period .amp__arw:hover { background: #f4f4f7; color: var(--ocw-ink); }
-.adm .ocw-arw:active, .adm .ocw-period .amp__arw:active { transform: scale(.94); }
 .adm .ocw-period .amp { gap: 2px; }
 .adm .ocw-period .amp__label {
   min-width: 0; height: 34px; padding: 0 26px 0 10px; border: 0; border-radius: 9px; background: transparent;
@@ -84,7 +82,6 @@
 }
 .adm .ocw-inc__btn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .ocw-inc__btn:hover, .adm .ocw-inc.open .ocw-inc__btn { background: #f4f4f7; }
-.adm .ocw-inc__btn:active { transform: scale(.97); }
 .adm .ocw-inc__btn .chev { width: 14px; height: 14px; flex: none; color: var(--ocw-faint); transition: transform 200ms var(--ocw-ease); }
 .adm .ocw-inc.open .ocw-inc__btn .chev { transform: rotate(180deg); }
 .adm .ocw-inc__menu {
@@ -148,7 +145,6 @@
   position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: 0; border: 0; background: transparent; cursor: pointer;
   transition: transform 160ms var(--ocw-ease);
 }
-.adm .ocw-col:active { transform: scale(.97); }
 .adm .ocw-col__v {
   position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--ocw-mute); line-height: 1;
   animation: ocw-fade 400ms ease both; animation-delay: calc(240ms + var(--i, 0) * 25ms);
@@ -191,7 +187,6 @@
 .adm .ocw-row { cursor: pointer; transition: background-color 140ms ease; }
 .adm .ocw-row:hover { background: #faf9fc; }
 .adm .ocw-row.open { background: var(--ocw-v-bg); }
-.adm .ocw-row:active td:first-child .ocw-bn { transform: scale(.98); }
 .adm .ocw-bn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; transition: transform 160ms var(--ocw-ease); transform-origin: left center; }
 .adm .ocw-bn .tw { width: 14px; height: 14px; flex: none; color: var(--ocw-faint); transition: transform 200ms var(--ocw-ease); }
 .adm .ocw-row.open .ocw-bn .tw { transform: rotate(90deg); color: var(--ocw-v-ink); }
@@ -247,7 +242,6 @@
 }
 @keyframes ocw-cell { from { opacity: 0; transform: scale(.94); } }
 .adm .ocw-hc:hover { box-shadow: inset 0 0 0 1.5px rgba(90, 48, 207, .55); color: var(--ocw-ink); }
-.adm .ocw-hc:active { transform: scale(.96); }
 .adm .ocw-hc.low { color: #a3202a; }
 .adm .ocw-hc.na { background: transparent; box-shadow: inset 0 0 0 1px #ececf0; }
 .adm .ocw-hc.off { opacity: .45; }
@@ -267,7 +261,6 @@
   font-size: 13px; color: var(--ocw-ink); text-decoration: none; transition: background-color 140ms ease, transform 160ms var(--ocw-ease);
 }
 .adm .ocw-sr:hover { background: var(--ocw-v-bg); color: var(--ocw-ink); }
-.adm .ocw-sr:active { transform: scale(.98); }
 .adm .ocw-sr .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .ocw-sr .n b { font-family: var(--mono, "Geist Mono", monospace); font-weight: 600; }
 .adm .ocw-sr .n span { color: var(--ocw-faint); }
@@ -298,7 +291,6 @@
   transition: transform 160ms var(--ocw-ease), box-shadow 140ms ease;
 }
 .adm a.ocw-fc:hover { box-shadow: inset 0 0 0 1.5px rgba(90, 48, 207, .55); color: var(--ocw-ink); }
-.adm a.ocw-fc:active { transform: scale(.97); }
 .adm .ocw-fc b { font-size: 14px; font-weight: 600; }
 .adm .ocw-fc span { font-size: 11px; color: #4c4958; }
 .adm .ocw-fc.off { opacity: .45; }
@@ -324,7 +316,6 @@
 }
 .adm .ocw-sec + .ocw-wr { margin-top: 12px; }
 .adm .ocw-wr:hover { background: #faf9fc; color: var(--ocw-ink); }
-.adm .ocw-wr:active { transform: scale(.99); }
 .adm .ocw-wr > b { font-weight: 600; }
 .adm .ocw-wr .m { color: var(--ocw-faint); }
 .adm .ocw-wr .v { margin-left: auto; font-weight: 600; }
@@ -351,8 +342,6 @@
   .adm .ocw-fcol, .adm .ocw-fcol .track i, .adm .ocw-cmprow .bars i, .adm .ocw-inc__menu, .adm .ocw-inc__opt .ck svg, .adm .ocw-toast { animation: none; }
   .adm .ocw-seg > button, .adm .ocw-seg > a, .adm .ocw-arw, .adm .ocw-period .amp__arw, .adm .ocw-inc__btn, .adm .ocw-inc__btn .chev, .adm .ocw-col,
   .adm .ocw-bn, .adm .ocw-bn .tw, .adm .ocw-hc, .adm .ocw-fc, .adm .ocw-sr, .adm .ocw-wr, .adm .ocw-body { transition: none; }
-  .adm .ocw-col:active, .adm .ocw-hc:active, .adm a.ocw-fc:active, .adm .ocw-sr:active, .adm .ocw-wr:active, .adm .ocw-seg > *:active,
-  .adm .ocw-inc__btn:active, .adm .ocw-row:active td:first-child .ocw-bn { transform: none; }
 }
 
 /* 넓은 화면에선 위 줄을 한 줄로 — 비교 글자가 먼저 줄어든다(탭마다 줄 수가 달라지지 않게).

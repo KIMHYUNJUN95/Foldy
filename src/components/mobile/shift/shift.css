@@ -34,7 +34,7 @@
 .shf-mode__text > b { font-size: 17px; font-weight: 600; line-height: 22px; }
 .shf-mode__hint { font-size: 13px; line-height: 18px; color: #6b6878; }
 .shf-mode__hint.is-nudge { color: #5a30cf; font-weight: 600; }
-.shf-mode__count { display: flex; align-items: baseline; flex-wrap: wrap; font-size: 13px; line-height: 18px; color: #3b2a7a; font-weight: 500; white-space: pre; }
+.shf-mode__count { display: flex; align-items: baseline; font-size: 13px; line-height: 18px; color: #3b2a7a; font-weight: 500; white-space: pre; }
 .shf-mode__n { display: inline-flex; height: 18px; overflow: hidden; }
 .shf-mode__n b { display: inline-block; font-weight:600; font-variant-numeric: tabular-nums; }
 .shf-mode__n b.is-tick { animation: shf-tick 260ms cubic-bezier(.23, 1, .32, 1); }

@@ -167,8 +167,8 @@ export function IdCardFlow({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [picker, setPicker] = useState<IdDocumentField | null>(null);
-  /** 만료일 공용 날짜 시트(대신 올리기 화면과 같은 `DatePickerSheet`, 2026-12-01). */
-  const [expiryOpen, setExpiryOpen] = useState(false);
+  /** 생년월일 · 만료일 공용 날짜 시트(대신 올리기 화면과 같은 `DatePickerSheet`, 2026-12-01). */
+  const [dateOpen, setDateOpen] = useState<"birthDate" | "expiresOn" | null>(null);
   const [savedStatus, setSavedStatus] = useState<IdDocumentFields | null>(null);
 
   const sides: Side[] = kind === "residence_card" ? ["front", "back"] : ["front"];
@@ -539,7 +539,7 @@ export function IdCardFlow({
                 kind={kind}
                 locale={locale}
                 name={key}
-                onOpen={() => (key === "expiresOn" ? setExpiryOpen(true) : setPicker(key))}
+                onOpen={() => (key === "expiresOn" || key === "birthDate" ? setDateOpen(key) : setPicker(key))}
                 onChange={(v) => update(key, v)}
                 todayKey={todayKey}
                 unsure={unsure.includes(key) && readFields?.[key] === fields[key]}
@@ -553,25 +553,30 @@ export function IdCardFlow({
             {submitting ? copy.submitting : copy.submit}
           </button>
         </div>
-        {expiryOpen && (
+        {dateOpen && (
           <DatePickerSheet
             labels={{
-              title: idFieldLabel(copy, kind, "expiresOn"),
+              title: idFieldLabel(copy, kind, dateOpen),
               prevMonth: copy.upPrevMonth,
               nextMonth: copy.upNextMonth,
               today: copy.upToday,
               prevYear: copy.upPrevYear,
               nextYear: copy.upNextYear,
               clear: copy.upClearDate,
+              chooseYear: copy.upChooseYear,
             }}
             locale={locale}
+            // 생년월일은 오늘까지만(연도 바로 고르기로 수십 년 전으로 한 번에), 만료일은 한 해 넘기기.
+            max={dateOpen === "birthDate" ? todayKey : undefined}
             // 마이넘버 만료일은 선택 칸이라 비울 수 있다 — 재류카드는 필수(staff-id-upload-form 과 같은 규칙).
-            onClear={kind === "my_number_card" ? () => update("expiresOn", "") : undefined}
-            onClose={() => setExpiryOpen(false)}
-            onSelect={(value) => update("expiresOn", value)}
+            onClear={dateOpen === "expiresOn" && kind === "my_number_card" ? () => update("expiresOn", "") : undefined}
+            onClose={() => setDateOpen(null)}
+            onSelect={(value) => update(dateOpen, value)}
+            // 생년월일은 「오늘」 단추 없음 — 오늘 태어난 직원은 없고 서버(isValidBirthDate)도 오늘은 거절한다.
+            showToday={dateOpen !== "birthDate"}
             today={todayKey}
-            value={fields.expiresOn}
-            yearNav
+            value={fields[dateOpen]}
+            yearNav={dateOpen === "expiresOn"}
           />
         )}
         {picker && (
@@ -676,8 +681,8 @@ function FieldRow({
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
       </button>
     );
-  } else if (name === "expiresOn") {
-    // 만료일은 공용 날짜 시트(`DatePickerSheet`, 한 해 넘기기) — 네이티브 date 입력은 OS 달력이라 앱 달력과 어긋난다.
+  } else if (DATE_FIELDS.includes(name)) {
+    // 생년월일 · 만료일은 공용 날짜 시트(`DatePickerSheet`, 달 이름을 눌러 연도 바로 고르기) — 네이티브 date 입력은 OS 달력이라 앱 달력과 어긋난다.
     // 이름 = 칸 이름 + 고른 날짜(대신 올리기 화면과 같은 방식). 값은 그대로 YYYY-MM-DD.
     control = (
       // eslint-disable-next-line jsx-a11y/role-supports-aria-props
@@ -687,26 +692,14 @@ function FieldRow({
         aria-invalid={errText ? true : undefined}
         aria-labelledby={`${id}-lbl ${id}-val`}
         className="idc__value idc__value--pick"
-        data-empty={fields.expiresOn ? undefined : ""}
+        data-empty={fields[name] ? undefined : ""}
         id={id}
         onClick={onOpen}
         type="button"
       >
-        <span id={`${id}-val`}>{fields.expiresOn ? formatDateKey(fields.expiresOn, locale) : copy.upPickDate}</span>
+        <span id={`${id}-val`}>{fields[name] ? formatDateKey(fields[name], locale) : copy.upPickDate}</span>
         <Calendar aria-hidden="true" size={16} strokeWidth={1.8} />
       </button>
-    );
-  } else if (DATE_FIELDS.includes(name)) {
-    // 생년월일은 수십 년 전이라 공용 시트(달 · 한 해 넘기기)로는 수십 번 눌러야 한다 — 연도 바로 고르기가 생길 때까지 OS 입력 유지.
-    control = (
-      <input
-        aria-describedby={describe}
-        className="idc__value"
-        id={id}
-        onChange={(e) => onChange(e.target.value)}
-        type="date"
-        value={fields[name]}
-      />
     );
   } else {
     control = (

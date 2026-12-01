@@ -25,7 +25,6 @@
   flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; padding: 0; border: 0; background: transparent; cursor: pointer;
   transition: transform 160ms var(--ocw-ease);
 }
-.adm .rvw-col:active { transform: scale(.97); }
 .adm .rvw-col__b, .adm .rvw-col__p {
   display: block; transform-origin: bottom; animation: ocw-grow 500ms var(--ocw-ease) both; animation-delay: calc(var(--i, 0) * 25ms);
   transition: opacity 160ms ease;
@@ -111,7 +110,6 @@
 @media (hover: hover) and (pointer: fine) {
   .adm .rvw-mc:hover { box-shadow: inset 0 0 0 1.5px rgba(90, 48, 207, .45); }
 }
-.adm .rvw-mc:active { transform: scale(.96); }
 .adm .rvw-mc.fut { background: repeating-linear-gradient(135deg, #f4f1fd 0 4px, #fff 4px 8px); box-shadow: inset 0 0 0 1px #dcd0fa; }
 .adm .rvw-mc.on, .adm .rvw-mc.on:hover { box-shadow: inset 0 0 0 2px var(--ocw-v); }
 .adm .rvw-mc.na { background: transparent; box-shadow: inset 0 0 0 1px #ececf0; cursor: default; }
@@ -160,5 +158,4 @@
 @media (prefers-reduced-motion: reduce) {
   .adm .rvw-col__b, .adm .rvw-col__p, .adm .rvw-stack, .adm .rvw-chr, .adm .rvw-mc, .adm .rvw-detail, .adm .rvw-rr { animation: none; }
   .adm .rvw-col, .adm .rvw-col__b, .adm .rvw-col__p, .adm .rvw-mc { transition: none; }
-  .adm .rvw-col:active, .adm .rvw-mc:active { transform: none; }
 }

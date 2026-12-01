@@ -15,6 +15,7 @@ import { GenderSegmented } from "@/components/account/gender-segmented";
 import { legalHref } from "@/components/legal/legal-page-shell";
 import { LanguageSegmented } from "@/components/account/language-segmented";
 import { DateFormField } from "@/components/admin/shared/date-form-field";
+import { DateSheetField } from "@/components/shell/date-sheet-field";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -148,11 +149,8 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
         <div className="grid gap-3.5 @2xl:grid-cols-2">
         <div className="grid gap-1.5 text-sm font-semibold">
           <span>{dictionary.onboarding.birthDateLabel}</span>
-          {/* 관리 콘솔에서는 네이티브 date input 이 금지다(CLAUDE.md §4a) — 공용 `AdminDatePicker`
-              를 쓴다. 다만 이 화면은 **모바일 셸에서도 열리고**(`shellMode`) `.adp` 스타일은
-              `admin-console.css` 안에서 `.adm` 스코프로만 정의되므로, 모바일에서는 앱 표준 date
-              input 을 그대로 쓴다(§4a 는 관리 콘솔 한정 규칙이며 모바일 입력은 iOS 정렬까지
-              이미 맞춰져 있다). */}
+          {/* 관리 콘솔은 공용 `AdminDatePicker`(CLAUDE.md §4a, `.adp` 는 `.adm` 스코프 전용), 모바일 셸은
+              공용 날짜 시트(연도 바로 고르기, 2026-12-01) — 두 규격을 섞지 않는다. */}
           {shellMode === "admin" ? (
             <DateFormField
               ariaLabel={dictionary.onboarding.birthDateLabel}
@@ -167,12 +165,20 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
               placeholder={dictionary.onboarding.birthDatePlaceholder}
             />
           ) : (
-            <Input
-              className={inputCls}
+            <DateSheetField
+              className="h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 text-sm font-normal text-foreground shadow-sm outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15"
               defaultValue={session.user.birthDate ?? ""}
+              labels={{
+                title: dictionary.onboarding.birthDateLabel,
+                prevMonth: dictionary.common.datePickerPrevMonth,
+                nextMonth: dictionary.common.datePickerNextMonth,
+                today: dictionary.common.datePickerToday,
+                chooseYear: dictionary.common.datePickerChooseYear,
+                placeholder: dictionary.common.datePickerPlaceholder,
+              }}
+              locale={session.user.preferredLanguage}
+              max="today"
               name="birthDate"
-              placeholder={dictionary.onboarding.birthDatePlaceholder}
-              type="date"
             />
           )}
           <span className="text-xs font-normal text-muted-foreground">
@@ -436,6 +442,14 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             name: dictionary.onboarding.fullNamePlaceholder,
             birthDate: dictionary.onboarding.birthDateLabel,
             birthDateHint: dictionary.onboarding.birthDateHint,
+            datePicker: {
+              title: dictionary.onboarding.birthDateLabel,
+              prevMonth: dictionary.common.datePickerPrevMonth,
+              nextMonth: dictionary.common.datePickerNextMonth,
+              today: dictionary.common.datePickerToday,
+              chooseYear: dictionary.common.datePickerChooseYear,
+              placeholder: dictionary.common.datePickerPlaceholder,
+            },
             phone: dictionary.onboarding.phonePlaceholder,
             phoneHint: dictionary.onboarding.phoneHint,
             gender: dictionary.onboarding.genderLabel,

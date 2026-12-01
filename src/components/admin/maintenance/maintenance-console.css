@@ -256,7 +256,6 @@
 .adm .mcard { padding: 14px 16px !important; border: 0 !important; border-radius: 14px !important; background: #f7f7f9 !important; box-shadow: none !important; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .mcard::before { display: none !important; }
 .adm .mcard:hover { background: #f1f0f5 !important; }
-.adm .mcard:active { transform: scale(.985); }
 .adm .mcard.sel { background: #f1ecfd !important; }
 .adm .mcard__kick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #6b6878; }
 .adm .mcard__kick > * + *::before { content: "·"; margin-right: 6px; color: #c9c6d3; }

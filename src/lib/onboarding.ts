@@ -4,6 +4,7 @@ import type { Role } from "@/config/roles";
 import { defaultsToAdminSurface } from "@/config/roles";
 import { isLocale, type Locale } from "@/lib/i18n";
 import { getIdentityRows, sortMembershipsByJoinedAt } from "@/lib/identity-rows";
+import { tokyoToday } from "@/lib/tokyo-date";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
@@ -69,11 +70,15 @@ export function isValidPhone(phone: string): boolean {
   return digits.length >= 7 && digits.length <= 15;
 }
 
-export function isValidBirthDate(value: string): boolean {
+/**
+ * 생년월일 = 올바른 YYYY-MM-DD 이고 **도쿄 오늘보다 앞**. 예전엔 `new Date(값)`(UTC 자정)를 지금과 견줘
+ * 같은 「오늘」이 도쿄 0~9시엔 거절 · 9시 뒤엔 통과했다(2026-12-01) — 문자열로 도쿄 날짜끼리 비교한다.
+ */
+export function isValidBirthDate(value: string, today: string = tokyoToday()): boolean {
   const trimmed = value.trim();
   if (!trimmed || !/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
-  const birthDate = new Date(trimmed);
-  return !Number.isNaN(birthDate.getTime()) && birthDate < new Date();
+  if (Number.isNaN(new Date(trimmed).getTime())) return false;
+  return trimmed < today;
 }
 
 const PROFILE_GENDER_VALUES: ProfileGender[] = ["female", "male"];

@@ -38,7 +38,6 @@
   cursor: pointer; transition: background 150ms ease, transform 140ms ease;
 }
 .adm .atw-nav__add:hover { background: #6b43dc; }
-.adm .atw-nav__add:active { transform: scale(.97); }
 .adm .atw-nav__i {
   display: flex; align-items: center; gap: 10px; width: 100%;
   height: 38px; padding: 0 10px; border: 0; border-radius: 9px;
@@ -46,7 +45,6 @@
   cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 140ms ease;
 }
 .adm .atw-nav__i:hover { background: #f7f7f9; }
-.adm .atw-nav__i:active { transform: scale(.98); }
 .adm .atw-nav__i.on { background: #f4f1fd; color: #5a30cf; font-weight: 600; }
 .adm .atw-nav__ic { width: 18px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
 .adm .atw-nav__i.on .atw-nav__ic { color: #7a52e6; }
@@ -100,7 +98,6 @@
 }
 .adm .atw-dd svg { color: var(--text-3); }
 .adm .atw-dd:hover { background: #f4f4f7; }
-.adm .atw-dd:active { transform: scale(.97); }
 .adm .atw-dd.on { color: #5a30cf; font-weight: 600; }
 .adm .atw-dd.on svg { color: #7a52e6; }
 .adm .atw-dd.is-sel { margin-left: auto; font-weight: 600; }
@@ -134,7 +131,6 @@
 .adm .atw-pillbtn:hover:not(:disabled) { background: #6b43dc; }
 .adm .atw-pillbtn.is-red { background: #c5282e; }
 .adm .atw-pillbtn.is-red:hover:not(:disabled) { background: #b02127; }
-.adm .atw-pillbtn:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-pillbtn:disabled { background: #f2f2f5; color: #b4b1bf; cursor: default; }
 .adm .atw-icon {
   display: grid; place-items: center; width: 40px; height: 40px; flex: none;
@@ -142,7 +138,6 @@
   transition: background 150ms ease, color 150ms ease, transform 140ms ease;
 }
 .adm .atw-icon:hover { background: #f4f4f7; color: #3a3746; }
-.adm .atw-icon:active { transform: scale(.94); }
 .adm .atw-icon.is-red { color: #c5282e; }
 .adm .atw-icon.is-red:hover { background: #fdecec; color: #c5282e; }
 /* 상세 머리 줄의 휴지통은 평소 회색, 올렸을 때만 빨강(2026-11-26) — 늘 빨강이면 패널에서 가장 눈에 띈다. */
@@ -156,7 +151,6 @@
   font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer;
   transition: background 150ms ease, opacity 150ms ease, transform 140ms ease;
 }
-.adm .atw-btn:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-btn:disabled { opacity: .45; cursor: default; }
 .adm .atw-btn.is-ghost { background: #f4f4f7; color: #3a3746; }
 .adm .atw-btn.is-ghost:hover:not(:disabled) { background: #ececf1; }
@@ -182,7 +176,6 @@
 }
 .adm .atw-seg button b { margin-left: 4px; font-weight: 500; color: var(--text-3); }
 .adm .atw-seg button.on { background: #fff; color: #16141f; font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
-.adm .atw-seg button:active { transform: scale(.97); }
 
 /* ── 묶음 · 줄 ── */
 .adm .atw-sec { margin-top: 22px; }
@@ -272,7 +265,6 @@
 .adm .atw-ring path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 260ms cubic-bezier(.65, 0, .35, 1) 70ms; }
 .adm .atw-ring:not(.is-static):hover { color: #b4b1bf; }
 .adm .atw-ring:not(.is-static):hover path { stroke-dashoffset: 0; }
-.adm .atw-ring:not(.is-static):active { transform: scale(.88); }
 .adm .atw-ring.p-medium { background: #f2f6fd; box-shadow: inset 0 0 0 2px #2f6fde; }
 .adm .atw-ring.p-medium:hover { color: #2f6fde; }
 .adm .atw-ring.p-important { background: #fdf6ea; box-shadow: inset 0 0 0 2px #d98a1f; }
@@ -298,7 +290,6 @@
   border: 0; border-radius: 7px; background: #fff; box-shadow: inset 0 0 0 1.6px #b4b1bf; color: transparent;
   cursor: pointer; transition: background 160ms ease, box-shadow 160ms ease, transform 140ms ease;
 }
-.adm .atw-pick:active { transform: scale(.9); }
 .adm .atw-pick.on { background: #7a52e6; box-shadow: none; color: #fff; }
 .adm .atw-dot { display: grid; place-items: center; width: 22px; height: 22px; flex: none; }
 .adm .atw-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #b4b1bf; }
@@ -344,7 +335,6 @@
 }
 .adm .atw-achip svg { color: var(--text-3); }
 .adm .atw-achip:hover { background: #ececf1; }
-.adm .atw-achip:active { transform: scale(.97); }
 .adm .atw-achip.set { background: #f4f1fd; color: #5a30cf; }
 .adm .atw-achip.set svg { color: #7a52e6; }
 .adm .atw-achip.set.is-red { background: #fdf3f4; color: #c5282e; }
@@ -409,7 +399,6 @@
   cursor: pointer; transition: transform 160ms ease-out, background-color 150ms ease, color 150ms ease;
 }
 .adm .atw-prog:hover:not(:disabled) { background: #ecebf1; }
-.adm .atw-prog:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-prog:disabled { cursor: default; }
 .adm .atw-prog__dot {
   width: 8px; height: 8px; flex: none; box-sizing: border-box; border: 1.5px solid #9a97a6; border-radius: 50%;
@@ -426,12 +415,11 @@
 .adm .atw-ph {
   position: relative; display: grid; place-items: center; width: 64px; height: 64px; flex: none; overflow: hidden;
   padding: 0; border: 0; border-radius: 10px; background: #f2f2f5; cursor: zoom-in;
-  transition: transform 140ms ease, background 150ms ease;
+  transition: transform 140ms ease, background 150ms ease, scale 140ms ease-out;
   animation: atw-zoom 220ms cubic-bezier(.23, 1, .32, 1) both;
 }
 @keyframes atw-zoom { from { opacity: 0; transform: scale(.94); } }
 .adm .atw-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.adm .atw-ph:active { transform: scale(.96); }
 .adm .atw-ph.is-add { background: #f4f4f7; color: #7a52e6; cursor: pointer; animation: none; }
 .adm .atw-ph.is-add:hover { background: #ececf1; }
 .adm .atw-ph.is-busy { cursor: progress; }
@@ -473,7 +461,6 @@
   display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%;
   background: #7a52e6; color: #fff; cursor: pointer; transition: opacity 160ms ease, transform 160ms ease;
 }
-.adm .atw-send:active:not(:disabled) { transform: scale(.92); }
 .adm .atw-send:disabled { opacity: 0; transform: scale(.8); pointer-events: none; }
 .adm .atw-d__notephotos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .adm .atw-d__lock { display: flex; align-items: center; gap: 6px; }
@@ -595,7 +582,6 @@
 .adm .atw-rpt__ht span { font-size: 13px; color: #6b6878; font-variant-numeric: tabular-nums; }
 .adm .atw-rpt__x { display: grid; place-items: center; width: 40px; height: 40px; flex: none; margin: -6px -8px 0 0; border: 0; border-radius: 10px; background: transparent; color: #6b6878; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .atw-rpt__x:hover { background: #f4f4f7; }
-.adm .atw-rpt__x:active { transform: scale(.94); }
 .adm .atw-rpt__state { margin: 0; padding: 24px 0; text-align: center; font-size: 14px; color: #6b6878; }
 .adm .atw-rpt__pickh { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
 .adm .atw-rpt__pickh b { font-size: 13px; color: #3a3746; }
@@ -619,7 +605,6 @@
 .adm .atw-rpt__hint button { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; height: 28px; padding: 0 2px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; color: #6b6878; cursor: pointer; white-space: nowrap; }
 .adm .atw-rpt__f { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
 .adm .atw-rpt__btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 18px; border: 0; border-radius: 14px; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background 150ms ease, transform 140ms ease, opacity 150ms ease; }
-.adm .atw-rpt__btn:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-rpt__btn:disabled { opacity: .5; cursor: default; }
 .adm .atw-rpt__btn.is-ghost { padding: 0 12px; background: transparent; color: #6b6878; }
 .adm .atw-rpt__btn.is-gray { margin-left: auto; background: #f4f4f7; color: #3a3746; }
@@ -630,7 +615,6 @@
 .adm .atw-rpt__f { position: relative; }
 .adm .atw-rpt__wchip { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px 0 14px; border: 0; border-radius: 12px; background: #f4f4f7; color: #3a3746; font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .atw-rpt__wchip:hover:not(:disabled) { background: #ececf1; }
-.adm .atw-rpt__wchip:active:not(:disabled) { transform: scale(.97); }
 .adm .atw-rpt__wchip:disabled { opacity: .5; cursor: default; }
 .adm .atw-rpt__wchip .k { color: #6b6878; }
 .adm .atw-rpt__wchip b { font-weight: 600; color: #16141f; }

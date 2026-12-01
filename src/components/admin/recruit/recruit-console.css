@@ -234,7 +234,6 @@
 .adm .rcw-bulk b { font-size: 14px; font-weight: 600; }
 .adm .rcw-bulk > span:not(.rcw-sp) { font-size: 12px; color: #6b6878; }
 .adm .rcw-bulk__go { height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: #7a52e6; font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; transition: transform 140ms ease, opacity 150ms ease; }
-.adm .rcw-bulk__go:active { transform: scale(.97); }
 .adm .rcw-bulk__go:disabled { opacity: .55; }
 .adm .rcw-bulk__clear { height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: #5a30cf; cursor: pointer; }
 @keyframes rcw-up { from { opacity: 0; transform: translateY(6px); } }
@@ -257,7 +256,6 @@
 @keyframes rcw-in { from { opacity: 0; transform: translateY(4px); } }
 /* 보이는 상자(17px)보다 누르는 면적이 넓다 — 빗나가면 선택이 아니라 화면이 바뀐다(2026-09-10 제보). */
 .adm .rcw-pick { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -5px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; }
-.adm .rcw-pick:active .rcw-box { transform: scale(.88); }
 .adm .rcw-who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .adm .rcw-who__h { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .adm .rcw-who__h b { font-size: 15px; font-weight: 600; color: #16141f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -273,7 +271,6 @@
 .adm .rcw-act { display: flex; justify-content: flex-end; }
 .adm .rcw-adv { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: #f4f1fd; font: inherit; font-size: 12px; font-weight: 600; color: #5a30cf; white-space: nowrap; cursor: pointer; opacity: 0; transition: opacity 120ms ease, transform 140ms ease; }
 .adm .rcw-tr:hover .rcw-adv, .adm .rcw-tr:focus-within .rcw-adv, .adm .rcw-tr.on .rcw-adv, .adm .rcw-adv:focus-visible { opacity: 1; }
-.adm .rcw-adv:active { transform: scale(.96); }
 @media (hover: none), (pointer: coarse) { .adm .rcw-adv { opacity: 1; } }
 .adm .rcw-pager { display: flex; align-items: center; gap: 6px; padding: 14px 12px 4px; font-size: 13px; color: #6b6878; }
 .adm .rcw-pg { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 9px; background: #f4f4f7; color: #16141f; cursor: pointer; }
@@ -302,7 +299,6 @@
 .adm .rcw-ph__ic:hover, .adm .rcw-ph__x:hover { background: #f4f4f7; }
 .adm .rcw-ph__ic.is-danger { color: #c5282e; }
 .adm .rcw-ph__ic.is-danger:hover { background: #fdecec; }
-.adm .rcw-ph__ic:active, .adm .rcw-ph__x:active { transform: scale(.94); }
 .adm .rcw-ph__x { margin-right: -12px; }
 .adm .rcw-pb { display: flex; flex-direction: column; gap: 16px; padding: 4px 24px 24px; }
 .adm .rcw-contact { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #3a3746; }
@@ -333,7 +329,6 @@
 .adm .rcw-file { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; border-radius: 12px; background: #f7f7f9; color: #16141f; text-decoration: none; transition: background 150ms ease, transform 140ms ease; }
 .adm .rcw-file svg { width: 18px; height: 18px; flex: none; color: #7a52e6; }
 .adm .rcw-file:hover { background: #f1f0f5; }
-.adm .rcw-file:active { transform: scale(.99); }
 .adm .rcw-file__n { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .rcw-file__a { font-size: 12px; color: #6b6878; white-space: nowrap; }
 .adm .rcw-nf { position: relative; }
@@ -348,7 +343,6 @@
 .adm .rcw-pf__note { align-self: center; font-size: 13px; color: #6b6878; text-align: center; }
 .adm .rcw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 14px; border: 0; border-radius: 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 150ms ease, transform 140ms ease, opacity 150ms ease; }
 .adm .rcw-btn svg { width: 15px; height: 15px; }
-.adm .rcw-btn:active:not(:disabled) { transform: scale(.98); }
 .adm .rcw-btn:disabled { opacity: .55; cursor: default; }
 .adm .rcw-btn.is-pri { background: #7a52e6; color: #fff; font-size: 15px; }
 .adm .rcw-btn.is-pri:hover:not(:disabled) { background: #6b43dc; }

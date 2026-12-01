@@ -52,7 +52,6 @@
 .dhm-fd { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 10px; border: 0; border-radius: 14px; background: transparent; font: inherit; text-align: left; cursor: pointer; transition: background 160ms ease, scale 140ms var(--dhm-out); animation: dhm-in 520ms var(--dhm-out) calc(1500ms + var(--i, 0) * 80ms) backwards; }
 .dhm-panel.is-swapped .dhm-fd { animation-delay: calc(120ms + var(--i, 0) * 40ms); }
 .dhm-fd:hover { background: rgba(122, 82, 230, 0.06); }
-.dhm-fd:active { scale: 0.98; }
 .dhm-fd:focus-visible { outline: 2px solid #7a52e6; outline-offset: -2px; }
 .dhm-fd > i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .dhm-fd > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -106,7 +105,6 @@
 .dhm-tl i.n { background: #7a52e6; }
 .dhm-act { margin-top: auto; display: flex; align-items: center; gap: 16px; padding-top: 8px; }
 .dhm-go { height: 38px; padding: 0 12px 0 16px; border-radius: 19px; background: linear-gradient(180deg, #8a63f0, #6a3fe0); box-shadow: 0 10px 20px -10px rgba(91, 43, 214, 0.8); color: #fff; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; transition: scale 140ms var(--dhm-out); }
-.dhm-go:active { scale: 0.97; }
 .dhm-ln { font-size: 13.5px; font-weight: 600; color: #7a52e6; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; }
 .dhm-go svg, .dhm-ln svg { width: 15px; height: 15px; }
 

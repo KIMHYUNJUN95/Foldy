@@ -14,7 +14,6 @@
   transition: background-color 140ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .adm .wclk__chip:hover, .adm .wclk__chip[aria-expanded="true"] { background: #ececf1; }
-.adm .wclk__chip:active { transform: scale(0.97); }
 .adm .wclk__chip:focus-visible { outline: 2px solid var(--adm-primary); outline-offset: 2px; }
 .adm .wclk__ic { display: inline-flex; width: 15px; height: 15px; flex: none; color: var(--adm-muted); }
 .adm .wclk__ic svg { width: 15px; height: 15px; }
@@ -61,5 +60,4 @@
 @media (prefers-reduced-motion: reduce) {
   .adm .wclk__pop { animation: none; }
   .adm .wclk__chip { transition: background-color 140ms ease; }
-  .adm .wclk__chip:active { transform: none; }
 }

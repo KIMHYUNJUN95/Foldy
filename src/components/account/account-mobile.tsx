@@ -24,6 +24,7 @@ import { MyReportsList, type MyReportRow } from "@/components/account/my-reports
 import { saveMemberBank } from "@/actions/payroll-bank";
 import { BankForm, bankSummary } from "@/components/shared/payroll-bank/payroll-bank";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { DateSheetField, type DateSheetFieldLabels } from "@/components/shell/date-sheet-field";
 import { haptic } from "@/lib/haptics";
 import type { MemberBank } from "@/lib/payroll-bank";
 import type { PayrollBankCopy } from "@/lib/payroll-bank-i18n";
@@ -52,7 +53,7 @@ export type AccountMobileCopy = {
     blocked: string; blockedCount: string; reports: string; reportsCount: string; editHint: string; save: string; cancel: string;
     version: string; versionWeb: string;
   };
-  name: string; birthDate: string; birthDateHint: string; phone: string; phoneHint: string; gender: string; genderHint: string;
+  name: string; birthDate: string; birthDateHint: string; datePicker: DateSheetFieldLabels; phone: string; phoneHint: string; gender: string; genderHint: string;
   genderOptions: Record<Gender, string>; language: string; languages: Record<Locale, string>;
   organizationName: string; role: string; logout: string; saved: string; errorText: string | null;
   incomplete: { title: string; body: string } | null;
@@ -424,7 +425,16 @@ export function AccountMobile({ user, organization, bottomTabsLabel, blockedUser
                 <IdentitySheetFields copy={copy.identity} initial={user.identity} locale={locale} saveLabel={w.save} />
               ) : null}
               {editing === "birthDate" ? (
-                <input aria-label={copy.birthDate} defaultValue={user.birthDate ?? ""} name="birthDate" type="date" />
+                // 공용 날짜 시트를 고치기 시트 위에 한 겹 더 쌓는다(z-[90]) — Esc · 스크림은 맨 위 시트만 닫는다(2026-12-01).
+                <DateSheetField
+                  className="acw-sh__date"
+                  defaultValue={user.birthDate ?? ""}
+                  labels={copy.datePicker}
+                  locale={locale}
+                  max="today"
+                  name="birthDate"
+                  zIndexClassName="z-[90]"
+                />
               ) : null}
               {editing === "phoneNumber" ? (
                 <input aria-label={copy.phone} autoComplete="tel" defaultValue={user.phoneNumber} inputMode="tel" name="phoneNumber" required type="tel" />

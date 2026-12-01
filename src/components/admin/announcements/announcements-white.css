@@ -15,7 +15,6 @@
 .adm .anw-seg button { height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; color: #6b6878; white-space: nowrap; cursor: pointer; transition: background 160ms ease, color 160ms ease, transform 140ms ease; }
 .adm .anw-seg button b { margin-left: 4px; font-weight: 500; color: var(--text-3); }
 .adm .anw-seg button.on { background: #fff; color: #16141f; font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
-.adm .anw-seg button:active:not(:disabled) { transform: scale(.97); }
 .adm .anw-seg.is-small button { height: 28px; padding: 0 10px; font-size: 12px; }
 /* 패널 읽음 · 안 읽음 탭: 보이는 높이는 28px 그대로, 누르는 자리는 위아래로 6px 씩 넓혀 40px(2026-11-20, 2차). */
 .adm .anw-seg.is-small button { position: relative; }
@@ -23,9 +22,7 @@
 .adm .anw-new { display: inline-flex; align-items: center; gap: 6px; height: 40px; margin-left: auto; padding: 0 16px 0 12px; border: 0; border-radius: 10px; background: var(--primary); font: inherit; font-size: 14px; font-weight: 600; color: #fff; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .anw-new svg { width: 16px; height: 16px; }
 .adm .anw-new:hover { background: var(--primary-hover); }
-.adm .anw-new:active { transform: scale(.97); }
 .adm .anw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 14px; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 150ms ease, transform 140ms ease, opacity 150ms ease; }
-.adm .anw-btn:active:not(:disabled) { transform: scale(.97); }
 .adm .anw-btn:disabled { opacity: .55; cursor: default; }
 .adm .anw-btn.is-gray { background: #f4f4f7; color: #3a3746; }
 .adm .anw-btn.is-gray:hover:not(:disabled) { background: #ececf1; }
@@ -82,7 +79,6 @@
 .adm .anw-ic:hover { background: #f4f4f7; }
 .adm .anw-ic.is-danger { color: #c5282e; }
 .adm .anw-ic.is-danger:hover { background: #fdecec; }
-.adm .anw-ic:active { transform: scale(.94); }
 .adm .anw-hd__x { margin-right: -10px; }
 .adm .anw-pb { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 0 24px 24px; animation: anw-fade 220ms ease both; }
 @keyframes anw-fade { from { opacity: 0; } }
@@ -90,7 +86,6 @@
 .adm .anw-shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .adm .anw-shot { position: relative; aspect-ratio: 4 / 3; overflow: hidden; padding: 0; border: 0; border-radius: 10px; background: #f2f2f5; cursor: zoom-in; transition: transform 140ms ease; }
 .adm .anw-shot img { object-fit: cover; border-radius: inherit; outline: 1px solid rgba(0, 0, 0, .08); outline-offset: -1px; }
-.adm .anw-shot:active { transform: scale(.97); }
 .adm .anw-reads { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .adm .anw-reads__h { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; }
 .adm .anw-reads__h > b { font-size: 15px; }
@@ -148,7 +143,6 @@
 .adm .anw-pic.is-add { display: grid; place-items: center; border: 0; background: #f4f4f7; color: var(--primary); cursor: pointer; animation: none; transition: background 150ms ease, transform 140ms ease; }
 .adm .anw-pic.is-add svg { width: 22px; height: 22px; }
 .adm .anw-pic.is-add:hover { background: #ececf1; }
-.adm .anw-pic.is-add:active { transform: scale(.96); }
 .adm .anw-pic__x { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: rgba(22, 20, 31, .62); color: #fff; cursor: pointer; }
 .adm .anw-pic__x svg { width: 14px; height: 14px; }
 /* 26px 동그라미는 그대로 두고 누르는 자리만 사방 8px 넓힌다(42px). 사진 칸이 overflow:hidden 이라 안쪽으로만 넓어진다. */
@@ -167,7 +161,6 @@
 .adm .anw-roles { display: flex; flex-wrap: wrap; gap: 6px; }
 .adm .anw-roles button { height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: #f4f4f7; font: inherit; font-size: 13px; color: #4c4958; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 140ms ease; }
 .adm .anw-roles button.on { background: var(--primary-tint); color: var(--primary-ink); font-weight: 600; }
-.adm .anw-roles button:active:not(:disabled) { transform: scale(.96); }
 .adm .anw-sws { display: flex; flex-direction: column; }
 .adm .anw-swrow { display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 0.5px solid var(--separator); }
 .adm .anw-swrow__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

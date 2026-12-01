@@ -23,7 +23,6 @@
   color: #d9ccfb; font: inherit; font-weight:600; cursor: pointer; transition: background-color 160ms ease, transform 160ms cubic-bezier(.23, 1, .32, 1);
 }
 .adm .adm-undo__btn:hover { background: rgba(255, 255, 255, .2); }
-.adm .adm-undo__btn:active { transform: scale(.96); }
 .adm .adm-undo__btn:disabled { opacity: .5; cursor: progress; }
 
 /* ── 한 번 클릭 확정: 자물쇠 딸깍 · 초록으로 차오름 ── */

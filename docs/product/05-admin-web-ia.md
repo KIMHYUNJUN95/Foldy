@@ -1528,6 +1528,24 @@ Management Console" → Current Implementation Note.
 
 
 
+## PC 누름 반응 — 공용 규칙 하나 (2026-12-01)
+
+화면마다 흩어져 있던 요소별 `:active { transform: scale() }` 174개(값 13가지)를 걷고, `src/components/admin/admin-console.css` 맨 아래의
+공용 규칙 하나로 모았다. 모바일 `globals.css` 「누름 반응」의 PC 판이다.
+
+- **작은 컨트롤**(`button` · `[role="button"]` · `[role="tab"]` · `summary` · 버튼 모양 링크)은 누르는 동안 `scale: 0.97`,
+  `transition: scale 140ms ease-out`(특이도 0 — 요소가 자기 `transition` 을 가졌으면 그쪽이 이긴다). `transform` 이 아니라 `scale` 속성이라
+  요소 자신의 `transform`(가운데 맞춤 · 회전)과 부딪치지 않는다.
+- **줄 · 카드 · 큰 상자**(`.qrow--link` `.lfw-tr` `.cxw-rv` `.dh-kpi` `.mcard` `.atw-job` `.rcw-pick` `.dhm-fd` …)는 줄어들지 않고 `:active` 때
+  바탕만 `var(--adm-surface)`(#f4f4f7) 로 옅어진다. 달력 막대(`.admcal__bar` `.opsg__bar`)와 자기 `:active` 바탕이 있는 `.stw-row` 는 줄지도 않고 공용 바탕도 쓰지 않는다.
+  `role="button"` 인 큰 칸(`.atw-cc` `.rcw-tr` `.demp` `.ddoc` `.cl-tile` `.cl-setrow`)과 큰 단추 줄(`.acw-row` `.rptile` `.mitem` `.psc-uprow` `.ow-cal__row` `.tphoto__drop` …)도 여기에 속한다.
+- **가장 안쪽만**: 눌린 `button` · `[role="button"]` · `a` 를 품은 조상은 줄지도 않고 바탕도 옅어지지 않는다(`:not(:has(button:active, [role="button"]:active, a:active))`, 모바일과 같은 뜻). 칸 안의 작은 버튼을 눌러도 칸 전체가 줄지 않는다.
+- **예외**: `.ahold`(길게 눌러 확정)는 자기 `transform: scale` 이 있어 공용 줄어듦에서 뺀다(겹치면 0.94). `.panel-scrim` 도 뺀다. 자기 `transition` 을 가진 `label.atw-ph.is-add` · `.scw-sf__input` 은 공용 목록에 넣고 각자 `transition` 에 `scale` 만 더했다.
+- **끄기**: `data-press="off"`(요소 또는 조상) · `:disabled` · `aria-disabled="true"`. 시스템 「동작 줄이기」면 줄어들지 않는다.
+- **새 화면 규칙**: 요소별 `:active { transform: scale() }` 를 새로 두지 않는다. 줄 · 카드가 button/a 면 위 공용 규칙의 두 클래스 목록
+  (줄어듦 제외 · 바탕 옅음)에 클래스를 함께 넣는다.
+- 남긴 것: 스위치 손잡이 늘어남(`.atw-switch` 등) · 새로고침 회전(`.usi-regen`) · 위치 이동(`ops__gapbtn`) · 인쇄용 `print.css`(`/admin` 셸 밖).
+
 ## 에러 바운더리 (2026-08-05)
 
 `/admin/*` 이 던지면 `src/app/admin/error.tsx` 가 받는다. 그전에는 루트 `src/app/error.tsx` 의

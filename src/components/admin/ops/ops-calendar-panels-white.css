@@ -78,7 +78,6 @@
   transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 140ms var(--spw-ease);
 }
 .adm .spw-seg button.on { background: #fff; color: var(--spw-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, 0.12); cursor: default; }
-.adm .spw-seg button:not(.on):active { transform: scale(0.97); }
 
 /* ── 공용 글자 ── */
 .adm .spw-label { font-size: 12px; font-weight: 600; color: var(--spw-mute); }
@@ -208,7 +207,6 @@
 .adm .spw-chip.is-quiet { color: var(--spw-faint); }
 .adm .spw-chip.on { background: var(--spw-v); color: #fff; font-weight: 700; }
 .adm .spw-chip:disabled { opacity: 0.45; cursor: default; }
-.adm .spw-chip:not(:disabled):active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) {
   .adm .spw-chip:not(:disabled):not(.on):hover { background: #ececf0; }
 }
@@ -264,7 +262,6 @@
   margin-left: auto; flex: none; height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: #fff; color: var(--spw-red);
   font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform 140ms var(--spw-ease);
 }
-.adm .spw-gap__pick:active:not(:disabled) { transform: scale(0.97); }
 .adm .spw-gap__pick:disabled { opacity: 0.45; cursor: default; }
 .adm .spw-gap.is-screen.is-zero span { color: var(--spw-faint); }
 .adm .spw-nights { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 6px; }
@@ -281,7 +278,6 @@
   transition: background-color 160ms ease, color 160ms ease, transform 140ms var(--spw-ease);
 }
 .adm .spw-choice.on { background: var(--spw-v); color: #fff; font-weight: 700; }
-.adm button.spw-choice:active { transform: scale(0.97); }
 .adm .spw-choice.is-input { display: flex; align-items: center; gap: 4px; padding: 0 12px; font-size: 14px; color: var(--spw-faint); cursor: text; }
 .adm .spw-choice.is-input input {
   width: 100%;
@@ -314,7 +310,6 @@
   transition: background-color 160ms ease, color 160ms ease, transform 140ms var(--spw-ease);
 }
 .adm .spw-pill.on { background: var(--spw-v); color: #fff; font-weight: 600; }
-.adm .spw-pill:not(:disabled):active { transform: scale(0.97); }
 .adm .spw-pill:disabled { opacity: 0.5; cursor: default; }
 .adm .spw-release {
   display: flex;
@@ -341,7 +336,6 @@
   cursor: pointer;
   transition: transform 140ms var(--spw-ease);
 }
-.adm .spw-release__btn:not(:disabled):active { transform: scale(0.97); }
 .adm .spw-release__btn:disabled { opacity: 0.5; cursor: default; }
 
 /* ── 확인 상자(빨강) · 키-값 줄 ── */
@@ -386,7 +380,6 @@
 }
 .adm .spw-copy svg { width: 15px; height: 15px; }
 .adm .spw-copy.on { color: var(--spw-green); }
-.adm .spw-copy:active { transform: scale(0.94); }
 @media (hover: hover) and (pointer: fine) {
   .adm .spw-copy:hover { background: var(--spw-gray); color: var(--spw-ink2); }
 }
@@ -419,7 +412,6 @@
 .adm .spw-btn.is-soft { background: var(--spw-v-soft); color: var(--spw-v-ink); }
 .adm .spw-btn.is-soft-danger { background: var(--spw-red-soft); color: var(--spw-red); }
 .adm .spw-btn:disabled { opacity: 0.4; cursor: default; }
-.adm .spw-btn:not(:disabled):active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) {
   .adm .spw-btn:not(:disabled):hover { background: #ececf0; }
   .adm .spw-btn.is-primary:not(:disabled):hover { background: #6b40e0; }
@@ -447,7 +439,6 @@
   transition: background-color 160ms ease, transform 140ms var(--spw-ease);
 }
 .adm .spw-x svg { width: 22px; height: 22px; }
-.adm .spw-x:active { transform: scale(0.94); }
 @media (hover: hover) and (pointer: fine) {
   .adm .spw-x:hover { background: var(--spw-gray); }
 }
@@ -494,7 +485,6 @@
   transition: background-color 160ms ease, transform 140ms var(--spw-ease);
 }
 .adm .spw-step__btn:disabled { opacity: 0.4; cursor: default; }
-.adm .spw-step__btn:not(:disabled):active { transform: scale(0.94); }
 .adm .spw-step__v { min-width: 18px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; animation: spw-pop 160ms var(--spw-ease) both; }
 .adm .spw-fill { display: flex; gap: 6px; }
 .adm .spw-fill__opt {
@@ -519,7 +509,6 @@
 .adm .spw-fill__opt.on { background: var(--spw-v-soft); }
 .adm .spw-fill__opt.on span, .adm .spw-fill__opt.on b { color: var(--spw-v-ink); }
 .adm .spw-fill__opt:disabled { opacity: 0.5; cursor: default; }
-.adm .spw-fill__opt:not(:disabled):active { transform: scale(0.98); }
 .adm .spw-nightly { font-size: 13px; }
 .adm .spw-nightly summary { cursor: pointer; padding: 2px 0 4px; font-size: 12px; font-weight: 600; color: var(--spw-mute); }
 .adm .spw-nightly table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -569,9 +558,6 @@
   .adm .spw-seg button, .adm .spw-chip, .adm .spw-choice, .adm .spw-pill, .adm .spw-btn, .adm .spw-copy, .adm .spw-x,
   .adm .spw-step__btn, .adm .spw-fill__opt, .adm .spw-release__btn, .adm .spw-field__in, .adm .spw-field__area,
   .adm .spw-field__box { transition: none; }
-  .adm .spw-seg button:active, .adm .spw-chip:active, .adm .spw-choice:active, .adm .spw-pill:active, .adm .spw-btn:active,
-  .adm .spw-copy:active, .adm .spw-x:active, .adm .spw-step__btn:active, .adm .spw-fill__opt:active,
-  .adm .spw-release__btn:active { transform: none; }
 }
 
 /* ── 예약 옮기기(2026-10-19, 시안 SalesMovePick-PC · SalesMoveDone-PC) ──
@@ -583,7 +569,6 @@
 .adm .spw-move__row.is-free { color: #16141f; cursor: pointer; transition: background-color 160ms ease, transform 120ms ease; }
 .adm .spw-move__row.is-free span { color: #1f7a4d; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) { .adm .spw-move__row.is-free:hover { background: #f7f7f9; } }
-.adm .spw-move__row.is-free:active { transform: scale(.985); }
 .adm .spw-move__row.on, .adm .spw-move__row.on:hover { background: #f4f1fd; }
 .adm .spw-move__row.on span { color: #5a30cf; }
 .adm .spw-move__ck { width: 18px; height: 18px; color: #7a52e6; stroke-width: 2.6; }
@@ -595,7 +580,6 @@
 .adm .spw-toast__ok { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; background: #1f7a4d; display: inline-flex; align-items: center; justify-content: center; }
 .adm .spw-toast__ok svg { width: 13px; height: 13px; stroke-width: 3; }
 .adm .spw-toast__btn { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: rgba(255, 255, 255, .14); font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; transition: transform 120ms ease; }
-.adm .spw-toast__btn:active { transform: scale(.97); }
 .adm .spw-toast__btn:disabled { opacity: .6; cursor: default; }
 @keyframes spw-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 @media (prefers-reduced-motion: reduce) { .adm .spw-toast { animation: none; } }

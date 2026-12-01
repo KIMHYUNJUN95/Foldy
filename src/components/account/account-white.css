@@ -78,6 +78,13 @@
   color: #16141f; outline: none; box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow 160ms ease; -webkit-appearance: none; appearance: none;
 }
 .acw-sh input:focus { box-shadow: inset 0 0 0 1.5px #7a52e6; }
+/* 생년월일 — 공용 날짜 시트를 여는 단추(2026-12-01). 입력칸과 같은 회색 칸. */
+.acw-sh__date {
+  width: 100%; height: 52px; padding: 0 14px; border: 0; border-radius: 14px; background: #f4f4f7; font: inherit; font-size: 16px;
+  color: #16141f; outline: none; box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow 160ms ease;
+}
+.acw-sh__date:focus-visible { box-shadow: inset 0 0 0 1.5px #7a52e6; }
+.acw-sh__date[data-empty] > span { color: var(--text-3); }
 .acw-sh__hint { font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .acw-sh__g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .acw-sh__g button {

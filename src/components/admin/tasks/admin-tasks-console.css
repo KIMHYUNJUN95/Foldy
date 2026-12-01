@@ -167,13 +167,11 @@
 .adm .wdchip.sun { color: var(--danger); }
 .adm .wdchip.sat { color: var(--adm-primary); }
 .adm .wdchip:hover { background: var(--adm-surface); }
-.adm .wdchip:active { transform: scale(.94); }
 .adm .wdchip.on,
 .adm .wdchip.on.sun,
 .adm .wdchip.on.sat { background: var(--adm-primary); border-color: var(--adm-primary); color: #fff; }
 .adm .wdchip:focus-visible { outline: 2px solid var(--adm-primary); outline-offset: 2px; }
 .adm .wdpick__hint { margin: 8px 2px 0; font-size: 11.5px; font-weight: 600; color: var(--adm-muted); }
-@media (prefers-reduced-motion: reduce) { .adm .wdchip:active { transform: none; } }
 .adm .sch__foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 0.5px solid var(--separator); background: var(--card2); }
 .adm .sch__foot .btn { flex: 1; }
 .adm .shp { width: 320px; transform-origin: top left; }

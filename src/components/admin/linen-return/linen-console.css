@@ -159,7 +159,6 @@
 .adm .lnm-step:not(.has):not(.is-total) > b { font-weight: 400; color: #b9b7c4; }
 @keyframes lnm-tick { from { opacity: .3; transform: translateY(-4px); } }
 .adm .lnm-st { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: #f4f4f7; color: #3a3746; cursor: pointer; transition: transform 120ms ease; }
-.adm .lnm-st:active { transform: scale(.92); }
 .adm .lnm-st.is-plus { background: #f1ecfd; color: #5a30cf; }
 .adm .lnm-st.is-hidden { visibility: hidden; }
 .adm .lnm-st svg { width: 15px; height: 15px; }

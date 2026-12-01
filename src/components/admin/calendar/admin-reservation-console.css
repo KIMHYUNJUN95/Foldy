@@ -1445,12 +1445,10 @@
 .adm .acw-month .amp__label:hover { background: #f4f4f7; }
 .adm .acw-month .amp__arw { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #3a3746; transition: background 150ms ease, transform 140ms ease; }
 .adm .acw-month .amp__arw:hover { background: #f4f4f7; }
-.adm .acw-month .amp__arw:active { transform: scale(.94); }
 .adm .acw-month { display: flex; align-items: center; gap: 2px; margin-left: 6px; }
 .adm .acw-ib { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px; background: transparent; color: #3a3746; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .acw-ib svg { width: 16px; height: 16px; }
 .adm .acw-ib:hover { background: #f4f4f7; }
-.adm .acw-ib:active { transform: scale(.94); }
 .adm .acw-ib.is-sm { width: 32px; height: 32px; border-radius: 8px; color: var(--text-3); }
 .adm .acw-ib.is-sm svg { width: 13px; height: 13px; }
 .adm .acw-link { display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: #5a30cf; text-decoration: none; cursor: pointer; }
@@ -1468,7 +1466,6 @@
 .adm .acw-fresh.is-spin svg { transform: rotate(360deg); }
 .adm .acw-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform 140ms ease; }
 .adm .acw-btn.is-pri { background: #7a52e6; color: #fff; }
-.adm .acw-btn:active:not(:disabled) { transform: scale(.97); }
 .adm .acw-btn:disabled { opacity: .55; }
 
 /* 월간 보드 */
@@ -1506,7 +1503,6 @@
 .adm .acw .admcal__cell.is-today { background: #f4f1fd; }
 .adm .acw .admcal__bar { top: 8px; height: 28px; padding: 0 8px; gap: 5px; border: 0; border-radius: 8px; background: var(--acw-bar-tint, #e8e6ef); color: #16141f; box-shadow: none; font-size: 12px; font-weight: 500; transform-origin: left center; transition: background 150ms ease, filter 150ms ease, transform 140ms ease, box-shadow 150ms ease; animation: acw-bar-in 360ms cubic-bezier(.23, 1, .32, 1) both; }
 .adm .acw .admcal__bar:hover { filter: brightness(.96); }
-.adm .acw .admcal__bar:active { transform: scale(.98); }
 .adm .acw .admcal__bar.is-selected { background: #e6ddfb; box-shadow: 0 0 0 2px #7a52e6; }
 .adm .acw .admcal__bar.is-clamped-left, .adm .acw .admcal__bar.is-clamped-right { border-radius: 8px; }
 .adm .acw .admcal__bar.is-clamped-left { border-top-left-radius: 0; border-bottom-left-radius: 0; }
@@ -1573,7 +1569,6 @@
 .adm .acw-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 6px; margin: -2px -6px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-size: 13px; color: #16141f; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .acw-copy.is-big { font-size: 18px; font-weight: 600; }
 .adm .acw-copy:hover { background: #f4f4f7; }
-.adm .acw-copy:active { transform: scale(.97); }
 .adm .acw-copy:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
 .adm .acw-copy__ic { width: 13px; height: 13px; color: var(--text-3); opacity: 0; transition: opacity 120ms ease; }
 .adm .acw-copy.is-big .acw-copy__ic { width: 14px; height: 14px; opacity: 1; }
@@ -1594,7 +1589,6 @@
 .adm .acw-lsec { display: flex; flex-direction: column; gap: 6px; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .adm .acw-lcard { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 12px 14px; border: 0; border-radius: 12px; background: #f6f6f9; font: inherit; text-align: left; color: #16141f; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .acw-lcard:hover { background: #efeff4; }
-.adm .acw-lcard:active { transform: scale(.98); }
 .adm .acw-lcard b { font-size: 15px; font-weight: 600; }
 .adm .acw-lcard span { font-size: 13px; color: #6b6878; }
 .adm .acw-lempty { margin: 0; font-size: 14px; color: #6b6878; }
@@ -1611,7 +1605,6 @@
 .adm .acw-phone > span { flex: 1; min-width: 0; font-size: 15px; color: #16141f; }
 .adm .acw-sq { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 0; border-radius: 12px; background: #f4f4f7; color: #4c4958; cursor: pointer; transition: transform 140ms ease, background 150ms ease; }
 .adm .acw-sq svg { width: 18px; height: 18px; }
-.adm .acw-sq:active { transform: scale(.95); }
 .adm .acw-sq.is-pri { background: #7a52e6; color: #fff; }
 .adm .acw-nf { position: relative; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .adm .acw-nf label { position: absolute; top: 8px; left: 11px; z-index: 1; padding: 0 5px; background: #fff; font-size: 12px; line-height: 16px; font-weight: 600; color: #6b6878; }

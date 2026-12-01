@@ -61,10 +61,11 @@ describe("leaveCalendarMonth (휴가 캘린더 머리)", () => {
 describe("소스 계약", () => {
   const read = (rel: string) => readFileSync(path.resolve(rel), "utf8");
 
-  it("재류카드 만료일은 공용 DatePickerSheet 로 고른다", () => {
+  it("재류카드 만료일 · 생년월일은 공용 DatePickerSheet 로 고른다(네이티브 date 입력 없음)", () => {
     const src = read("src/components/identity/id-card-flow.tsx");
     expect(src).toContain("<DatePickerSheet");
-    expect(src).toMatch(/name === "expiresOn"\) \{[\s\S]*?aria-haspopup="dialog"/);
+    expect(src).toMatch(/DATE_FIELDS\.includes\(name\)\) \{[\s\S]*?aria-haspopup="dialog"/);
+    expect(src).not.toContain('type="date"');
   });
 
   it("할 일 일정 팝오버 달력은 공용 .adp__ 격자 + shiftMonthKey 이고 Date.UTC 달 산술이 없다", () => {

@@ -62,7 +62,6 @@
 .adm .usw-ic { display: grid; place-items: center; width: 40px; height: 40px; flex: none; margin-top: -4px; border: 0; border-radius: 10px; background: transparent; color: #6b6878; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .usw-ic svg { width: 20px; height: 20px; }
 .adm .usw-ic:hover { background: #f4f4f7; }
-.adm .usw-ic:active { transform: scale(.94); }
 .adm .usw-ph__x { margin-right: -10px; }
 .adm .usw-pb { display: flex; flex-direction: column; gap: 16px; padding: 0 24px 28px; animation: usw-fade 220ms ease both; }
 @keyframes usw-fade { from { opacity: 0; } }
@@ -82,7 +81,6 @@
 .adm .usw-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 2px; padding: 3px; border-radius: 10px; background: #f2f2f5; }
 .adm .usw-seg button { height: 40px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; color: #6b6878; cursor: pointer; transition: background 160ms ease, color 160ms ease, transform 140ms ease; }
 .adm .usw-seg button.on { background: #fff; color: #16141f; font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
-.adm .usw-seg button:active:not(:disabled) { transform: scale(.97); }
 .adm .usw-seg button:disabled { cursor: default; }
 
 .adm .usw-perm { display: flex; flex-direction: column; padding-top: 16px; border-top: 0.5px solid var(--separator); }
@@ -114,12 +112,10 @@
 .adm .usw-xp__q { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .adm .usw-xp__q > button { height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: #fff; font: inherit; font-size: 13px; color: #3a3746; cursor: pointer; transition: transform 140ms ease; }
 .adm .usw-xp__q > button.on { background: var(--primary); color: #fff; font-weight: 600; }
-.adm .usw-xp__q > button:active { transform: scale(.96); }
 .adm .usw-xp__q .datepick { height: 40px; padding: 0 10px; border: 0; border-radius: 9px; background: #fff; font-size: 13px; font-weight: 500; color: #3a3746; }
 .adm .usw-xp__go { display: flex; justify-content: flex-end; gap: 6px; }
 
 .adm .usw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 150ms ease, transform 140ms ease, opacity 150ms ease; }
-.adm .usw-btn:active:not(:disabled) { transform: scale(.97); }
 .adm .usw-btn:disabled { opacity: .55; cursor: default; }
 .adm .usw-btn.is-pri { background: var(--primary); color: #fff; }
 .adm .usw-btn.is-pri:hover:not(:disabled) { background: var(--primary-hover); }
@@ -164,7 +160,6 @@
 .adm .usi-regen svg { width: 14px; height: 14px; }
 .adm .usi-submit { height: 44px; border: 0; border-radius: 12px; background: var(--primary); font: inherit; font-size: 15px; font-weight: 600; color: #fff; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .usi-submit:hover:not(:disabled) { background: var(--primary-hover); }
-.adm .usi-submit:active:not(:disabled) { transform: scale(.98); }
 .adm .usi-submit:disabled { opacity: .55; cursor: default; }
 /* 초대 목록 칸 — 1280 에서 목록 폭 764(본문 1152 − 폼 340 − 간격 48), 좌우 여백 24 를 빼면 740.
    코드 112(13자 고정폭 · 굵기 500) · 이름 나머지(최소 64, 1280 에서 약 72) · 역할 136(ja 「アルバイトリーダー」 117 + 여유) · 사용 72 · 기한 184(en 「Until 2026.12.31 30 days left」 한 줄)
@@ -199,7 +194,6 @@
 .adm .usi-ib svg { width: 16px; height: 16px; }
 .adm .usi-ib:hover { background: #f4f4f7; color: #16141f; }
 .adm .usi-ib.is-danger:hover { background: #fdecec; color: #c5282e; }
-.adm .usi-ib:active { transform: scale(.94); }
 /* 복사 결과 — 단추 자리(40×40) 그대로, 아이콘만 체크(초록) · ✕(빨강)로 바뀐다(2026-11-19, 글자 칩이 기한 칸을 덮던 것). */
 .adm .usi-copy { position: relative; }
 .adm .usi-copy.is-copied { color: #1f7a4d; }
@@ -228,7 +222,6 @@
 /* 권한 묶음(2026-10-22) — 기능별로 접고 펴기 · 「켜진 것만 보기」. 줄 모양(.usw-pr)은 그대로. */
 .adm .usw-perm__h { justify-content: flex-start; align-items: center; gap: 8px; }
 .adm .usw-only { margin-left: auto; height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: #f2f2f5; font: inherit; font-size: 12px; font-weight: 500; color: #3a3746; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
-.adm .usw-only:active { transform: scale(.97); }
 .adm .usw-only.on { background: var(--primary); color: #fff; font-weight: 600; }
 .adm .usw-pg + .usw-pg { border-top: 0.5px solid var(--separator); }
 .adm .usw-pg.is-open { padding-bottom: 6px; }
@@ -244,7 +237,6 @@
 .adm .usw-help { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: #a3a0ae; vertical-align: -3px; cursor: pointer; transition: color 150ms ease, transform 120ms ease; }
 .adm .usw-help svg { width: 14px; height: 14px; }
 .adm .usw-help:hover, .adm .usw-help.on { color: var(--primary); }
-.adm .usw-help:active { transform: scale(.9); }
 .adm .usw-help-t { margin: 0 0 12px; padding: 9px 11px; border-radius: 10px; background: #f6f5f9; font-size: 12px; line-height: 18px; color: #3a3746; animation: usw-help-in 180ms cubic-bezier(.23, 1, .32, 1); }
 @keyframes usw-help-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 
@@ -264,6 +256,5 @@
 .adm .usw-remove { margin-top: 24px; padding-top: 12px; border-top: 0.5px solid var(--separator); }
 .adm .usw-remove__btn { height: 40px; padding: 0 10px; margin-left: -10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: #c5282e; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .adm .usw-remove__btn:hover { background: #fdf1f1; }
-.adm .usw-remove__btn:active { transform: scale(.97); }
 .adm .usw-remove__btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .adm .usw-remove__btn { transition: none; } }

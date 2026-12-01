@@ -1,11 +1,21 @@
 /* 모바일 공용 날짜 고르기 시트 — 화이트 리디자인(2026-10-15, 시안 DateSheet-Phone). */
 .dps-head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
-.dps-head__m { flex: 1; margin: 0; font-size: 18px; font-weight:600; letter-spacing: -0.02em; color: #16141f; }
+.dps-head__m { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight:600; letter-spacing: -0.02em; color: #16141f; }
+/* 달 이름 = 연도 고르기 단추(2026-12-01). 글자는 그대로, 옆 보라 꺾쇠만 단추임을 알린다. */
+.dps-head__btn {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 12px;
+  background: transparent; font: inherit; color: inherit; letter-spacing: inherit; text-align: left;
+  transition: transform 140ms ease-out, background-color 140ms ease;
+}
+.dps-head__btn:active { background: #f4f4f7; }
+.dps-head__chev { flex: none; color: #7a52e6; transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.dps-head__btn[aria-expanded="true"] .dps-head__chev { transform: rotate(180deg); }
 .dps-nav {
   width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: #3a3746;
   display: flex; align-items: center; justify-content: center; transition: transform 140ms ease-out, background-color 140ms ease;
 }
 .dps-nav:active { background: #f4f4f7; }
+.dps-nav:disabled { opacity: .3; }
 
 .dps { padding-bottom: 6px; }
 .dps-dow { display: grid; grid-template-columns: repeat(7, 1fr); }
@@ -32,6 +42,30 @@
 .dps-day.is-today::after {
   content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #7a52e6;
 }
+.dps-day:disabled { color: #c9c7d1; }
+.dps-day:disabled::after { display: none; }
+
+/* 연도 칸 — 날 칸(7열 × 최대 6줄)과 비슷한 높이라 바꿔도 시트가 크게 출렁이지 않는다. */
+.dps-years {
+  height: 308px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
+}
+.dps-years::-webkit-scrollbar { display: none; }
+.dps-years__grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 0;
+  transform-origin: top center; animation: dps-years-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes dps-years-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
+.dps-year {
+  height: 48px; border: 0; border-radius: 999px; background: transparent;
+  font: inherit; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; color: #16141f;
+  transition: transform 140ms ease-out, background-color 160ms ease, color 160ms ease;
+}
+.dps-year:active { background: #f4f1fd; }
+.dps-year.is-sel { background: #7a52e6; color: #ffffff; font-weight: 600; }
+.dps-year.is-today { color: #5a30cf; font-weight: 700; }
+
 @keyframes dps-pop { from { transform: scale(0.82); } }
 
 .dps-today {
@@ -42,10 +76,10 @@
 .dps-foot { display: flex; gap: 8px; margin-top: 14px; }
 .dps-foot .dps-today { flex: 1; margin-top: 0; }
 .dps-clear { flex: none; height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; font-size: 14px; font-weight: 600; color: #3a3746; transition: transform 140ms ease-out; }
-.dps-clear:disabled { opacity: .45; }
+.dps-clear:disabled, .dps-today:disabled { opacity: .45; }
 
 @media (prefers-reduced-motion: reduce) {
-  .dps-grid.is-next, .dps-grid.is-prev, .dps-day.is-sel { animation: none; }
-  .dps-nav, .dps-day, .dps-today, .dps-clear { transition: none; }
-  .dps-nav:active, .dps-day:active, .dps-today:active, .dps-clear:active { transform: none; }
+  .dps-grid.is-next, .dps-grid.is-prev, .dps-day.is-sel, .dps-years__grid { animation: none; }
+  .dps-nav, .dps-day, .dps-today, .dps-clear, .dps-head__btn, .dps-head__chev, .dps-year { transition: none; }
+  .dps-nav:active, .dps-day:active, .dps-today:active, .dps-clear:active, .dps-head__btn:active, .dps-year:active { transform: none; }
 }

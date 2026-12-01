@@ -11,6 +11,7 @@ import {
   type InviteCodeFieldCopy,
 } from "@/app/onboarding/invite-code-field";
 import type { Locale } from "@/lib/i18n";
+import { DateSheetField, type DateSheetFieldLabels } from "@/components/shell/date-sheet-field";
 
 const GRADIENT = "var(--primary)";
 const SHADOW = "0 18px 36px -20px rgb(122 82 230 / 0.7)";
@@ -43,6 +44,8 @@ export type ProfileFormCopy = {
   birthDateLabel: string;
   birthDatePlaceholder: string;
   birthDateHint: string;
+  /** 생년월일 칸 공용 날짜 시트(연도 바로 고르기) 문구. */
+  datePicker: DateSheetFieldLabels;
   genderLabel: string;
   genderPlaceholder: string;
   genderOptions: Record<string, string>;
@@ -100,13 +103,14 @@ export function ProfileForm({
         </label>
         <label className="block space-y-2">
           <span className="text-sm font-semibold text-foreground">{copy.birthDateLabel}</span>
-          <input
+          {/* 네이티브 date 입력 대신 공용 날짜 시트 — 연도를 바로 골라 수십 년 전으로 한 번에 간다(2026-12-01). */}
+          <DateSheetField
             className={inputClass}
-            name="birthDate"
-            placeholder={copy.birthDatePlaceholder}
             defaultValue={defaultBirthDate}
-            required
-            type="date"
+            labels={{ ...copy.datePicker, title: copy.birthDateLabel }}
+            locale={locale}
+            max="today"
+            name="birthDate"
           />
           <span className="block text-[13px] font-medium leading-5 text-muted-foreground">
             {copy.birthDateHint}

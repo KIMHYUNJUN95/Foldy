@@ -42,8 +42,12 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const organizationIdParam = request.nextUrl.searchParams.get("organizationId");
-  if (organizationIdParam && !isUuid(organizationIdParam)) {
+  // 회사 지정은 필수다(2026-12-01). 지정하지 않으면 예전엔 활성 회사 전부에 같은 Beds24 방을 썼다.
+  const organizationIdParam = request.nextUrl.searchParams.get("organizationId")?.trim() || null;
+  if (!organizationIdParam) {
+    return NextResponse.json({ error: "organization_id_required" }, { status: 400 });
+  }
+  if (!isUuid(organizationIdParam)) {
     return NextResponse.json({ error: "invalid_organization_id" }, { status: 400 });
   }
 
@@ -57,7 +61,7 @@ async function handle(request: NextRequest) {
       : undefined;
 
     const result = await backfillBeds24RoomMaster(supabase, {
-      organizationId: organizationIdParam ?? undefined,
+      organizationId: organizationIdParam,
       externalPropertyIds,
     });
 

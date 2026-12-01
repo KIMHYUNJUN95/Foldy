@@ -26,7 +26,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { BEDS24_INACTIVE_MIN_STAY_THRESHOLD } from "@/lib/rooms";
 import { roomLabelCandidates } from "@/lib/beds24/room-label-candidates";
-import { buildRoomIdentityUpdate } from "@/lib/beds24/room-identity";
+import { buildNewRoomInsert, buildRoomIdentityUpdate } from "@/lib/beds24/room-identity";
+import { acquireBeds24Lock } from "@/lib/beds24/sync-locks";
+import type { Beds24InventorySyncResult } from "@/lib/beds24/inventory-sync";
 
 type RawPayload = Record<string, unknown>;
 
@@ -49,30 +51,15 @@ function readStr(record: RawPayload, keys: string[]): string | null {
   return null;
 }
 
-function readNum(record: RawPayload, keys: string[]): number | null {
-  for (const key of keys) {
-    const v = record[key];
-    if (typeof v === "number" && isFinite(v)) return Math.round(v);
-    if (typeof v === "string") {
-      const n = parseInt(v, 10);
-      if (!isNaN(n)) return n;
-    }
-  }
-  return null;
-}
-
 export type Beds24RoomSyncFields = {
   propertyName: string | null;
   externalPropertyId: string | null;
   roomLabel: string | null;
   externalRoomId: string | null;
-  minimumStay: number | null;
 };
 
-// NOTE: minimumStay 는 Beds24 v2 예약 웹훅 페이로드에 없다.
-// GET /v2/inventory/rooms 로만 얻을 수 있는 방 재고 설정이다.
-// 예약 웹훅으로 동기화된 방은 항상 minimumStay=null -> 비활성으로 저장된다.
-// 권위 모드를 켜려면 별도의 재고 API 호출로 minimumStay 를 채워야 한다.
+// 최소숙박은 예약 웹훅 페이로드에 없다(재고 값이다). 그래서 방 동기화는 최소숙박 · 상태를 읽지도 쓰지도 않는다
+// — 캘린더 동기화(`inventory-sync.ts`)가 주인이다(2026-12-01).
 export function extractBeds24RoomSyncFields(payload: RawPayload): Beds24RoomSyncFields {
   return {
     propertyName: readStr(payload, [
@@ -100,16 +87,6 @@ export function extractBeds24RoomSyncFields(payload: RawPayload): Beds24RoomSync
     externalRoomId: readStr(payload, [
       "roomId",
       "room_id",
-    ]),
-    // minimumStay 는 예약 웹훅에 없다(재고 필드이다).
-    // 나중 페이로드 형식에 포함될 수 있으니 그래도 찾아 본다.
-    minimumStay: readNum(payload, [
-      "minimumStay",
-      "minimum_stay",
-      "minStay",
-      "min_stay",
-      "minNights",
-      "min_nights",
     ]),
   };
 }
@@ -326,12 +303,19 @@ async function findFreeRoomLabel(
  * 로 방을 찾으므로, **roomId 가 곧 정체성**이다. 라벨을 정체성으로 삼으면 서로 다른 유닛이
  * 한 행에 겹쳐 앉는다.
  */
+type SavedRoom = { id: string; inserted: boolean; status: "active" | "inactive" };
+
+function toSavedRoom(data: unknown, inserted: boolean): SavedRoom | null {
+  const row = data as { id: string; status?: string | null } | null;
+  if (!row?.id) return null;
+  return { id: row.id, inserted, status: row.status === "inactive" ? "inactive" : "active" };
+}
+
 async function upsertRoom(
   organizationId: string,
   propertyId: string,
   roomLabel: string,
   externalRoomId: string | null,
-  minimumStay: number | null,
   supabase: SupabaseClient<Database>,
   /**
    * 가격 소스 연결. **`undefined` 는 「모른다」 — 저장된 값을 건드리지 않는다.**
@@ -344,27 +328,26 @@ async function upsertRoom(
    * `null` 은 「소스가 없다(자기가 소스)」로, 방 마스터 동기화만 넘긴다.
    */
   priceSourceRoomId?: string | null,
-): Promise<string | null> {
-  const status = classifyBeds24Room(minimumStay);
+): Promise<SavedRoom | null> {
+  // 최소숙박 · 상태는 **여기서 쓰지 않는다** — 주인은 캘린더(`inventory-sync.ts`). 아래 세 경로 모두 같다(2026-12-01).
   const shared = {
     organization_id: organizationId,
     property_id: propertyId,
-    status,
     external_provider: "beds24" as const,
     external_room_id: externalRoomId,
-    external_minimum_stay: minimumStay,
-    external_price_source_room_id: priceSourceRoomId ?? null,
   };
 
   // external_room_id 가 없는 방은 예전처럼 라벨로 맞출 수밖에 없다(구분할 다른 값이 없다).
+  // 최소숙박 · 상태 칸은 보내지 않는다 — 이미 있는 방이면 저장값을 지키고(예전엔 웹훅의 null 로 덮어
+  // 비활성 방이 active 로 되살아났다), 새 방이면 DB 기본값(최소숙박 비움 · active)으로 들어간다.
   if (!externalRoomId) {
     const result = await supabase
       .from("rooms")
       .upsert(
-        { ...shared, name: roomLabel, room_label: roomLabel },
+        { ...buildRoomIdentityUpdate(shared, priceSourceRoomId), name: roomLabel, room_label: roomLabel },
         { onConflict: "organization_id,room_label" },
       )
-      .select("id")
+      .select("id, status")
       .single();
     if (result.error) {
       console.error("[beds24/sync] room upsert failed (no external id)", {
@@ -373,7 +356,8 @@ async function upsertRoom(
       });
       return null;
     }
-    return (result.data as { id: string } | null)?.id ?? null;
+    // 캘린더 동기화는 external_room_id 로만 방을 찾으므로, 이 방은 「새로 넣은 방」으로 셀 필요가 없다.
+    return toSavedRoom(result.data, false);
   }
 
   const existing = await supabase
@@ -415,7 +399,7 @@ async function upsertRoom(
       .from("rooms")
       .update({ ...identity, name: targetLabel, room_label: targetLabel })
       .eq("id", existingRow.id)
-      .select("id")
+      .select("id, status")
       .single();
     if (updated.error) {
       console.error("[beds24/sync] room update failed", {
@@ -425,7 +409,7 @@ async function upsertRoom(
       });
       return null;
     }
-    return (updated.data as { id: string } | null)?.id ?? null;
+    return toSavedRoom(updated.data, false);
   }
 
   if (targetLabel !== roomLabel) {
@@ -437,8 +421,8 @@ async function upsertRoom(
 
   const inserted = await supabase
     .from("rooms")
-    .insert({ ...shared, name: targetLabel, room_label: targetLabel })
-    .select("id")
+    .insert(buildNewRoomInsert(shared, targetLabel, priceSourceRoomId))
+    .select("id, status")
     .single();
 
   if (inserted.error) {
@@ -450,11 +434,7 @@ async function upsertRoom(
     return null;
   }
 
-  if (status === "inactive") {
-    console.log(`[beds24/sync] room "${targetLabel}" stored as inactive (min_stay=${minimumStay ?? "null"})`);
-  }
-
-  return (inserted.data as { id: string } | null)?.id ?? null;
+  return toSavedRoom(inserted.data, true);
 }
 
 export type Beds24SyncResult = {
@@ -479,12 +459,27 @@ export type Beds24PropertyRoomSnapshot = {
   }>;
 };
 
+/**
+ * 새 방을 넣은 건물에서 돌린 캘린더 동기화의 결과(건물마다 한 줄).
+ *
+ * - `synced` — 캘린더 값으로 채웠다.
+ * - `default_only` — 캘린더를 못 읽어 `/properties` 기본값으로 **비어 있던 방만** 채웠다. 다음 캘린더 동기화가 바로잡는다.
+ * - `skipped` — 부르지 않았거나(10분 락이 잡혀 있음 등) 아무것도 쓰지 못했다. `reason` 에 사유.
+ * - `failed` — 예외가 났다.
+ */
+export type Beds24CalendarFollowUp = {
+  externalPropertyId: string;
+  status: "synced" | "default_only" | "skipped" | "failed";
+  reason: string | null;
+};
+
 export type Beds24RoomMasterSyncResult = {
   activeRooms: number;
   inactiveRooms: number;
   processedProperties: number;
   processedRooms: number;
   skipped: string[];
+  calendarFollowUp: Beds24CalendarFollowUp[];
 };
 
 export async function syncBeds24PropertyAndRoom(
@@ -521,41 +516,80 @@ export async function syncBeds24PropertyAndRoom(
     return { propertyId, roomId: null, roomStatus: null, skipped };
   }
 
-  if (fields.minimumStay === null) {
-    // 이 줄은 오래 **거짓말을 하고 있었다** (2026-08-07 정정). 예전에는 min_stay 가 없으면
-    // inactive 로 저장했지만, 그 정책은 실제 운영 객실을 캘린더에서 숨겨 버려 2026-06-18 에
-    // 폐기됐다 — `classifyBeds24Room(null)` 은 **active** 를 돌려준다. 그런데 로그 문구만 옛
-    // 정책 그대로 남아, 장애 조사 때마다 "웹훅이 방을 비활성으로 바꾸고 있다"는 잘못된 단서를
-    // 흘리고 있었다. 실제 동작과 맞춘다.
-    console.log(
-      `[beds24/sync] room "${fields.roomLabel}" minimum_stay absent from payload -> stored as active (unknown min-stay must not hide a real room)`,
-    );
-  }
-
-  const roomId = await upsertRoom(
+  // 새 방이면 최소숙박 비움 · active 로 들어간다. 값은 그 건물의 다음 캘린더 동기화가 채운다 — 웹훅 경로는
+  // 건물별 10분 간격 동기화(`process-webhook-booking.ts` → `syncBeds24InventoryMinimumStayThrottled`)라
+  // 바로 채워진다는 보장은 없다(락이 잡혀 있으면 다음 차례까지 비움 · active).
+  const room = await upsertRoom(
     organizationId,
     propertyId,
     fields.roomLabel,
     fields.externalRoomId,
-    fields.minimumStay,
     supabase,
   );
-
-  const roomStatus = classifyBeds24Room(fields.minimumStay);
+  const roomId = room?.id ?? null;
+  // 페이로드 값이 아니라 **저장된** 상태를 알린다.
+  const roomStatus = room?.status ?? null;
 
   return { propertyId, roomId, roomStatus, skipped };
 }
 
+/** 새 방을 넣은 건물의 캘린더 최소숙박 동기화. 결과는 `Beds24CalendarFollowUp` 한 줄(건물 id 빼고). */
+type SyncPropertyMinimumStay = (
+  organizationId: string,
+  externalPropertyId: string,
+  supabase: SupabaseClient<Database>,
+) => Promise<Omit<Beds24CalendarFollowUp, "externalPropertyId">>;
+
+/** 캘린더 동기화 결과 → 후속 결과 한 줄. **순수 함수**. */
+export function describeCalendarFollowUp(
+  result: Beds24InventorySyncResult,
+): Omit<Beds24CalendarFollowUp, "externalPropertyId"> {
+  if (result.skipped.length > 0) return { status: "skipped", reason: result.skipped.join(",") };
+  if (result.source === "room_default") return { status: "default_only", reason: "inventory:calendar-unavailable" };
+  return { status: "synced", reason: null };
+}
+
+/**
+ * 기본 후속 동기화 — 웹훅과 **같은 건물별 10분 락**(`inventoryWebhookSyncLockName`)을 잡고 돈다. 잡으면 그 만료까지
+ * 웹훅이 같은 건물 캘린더를 다시 부르지 않는다. 이미 잡혀 있으면 부르지 않고 `skipped` 로 알린다(그 사이 새 방은
+ * 비움 · active, 다음 동기화가 채운다). `inventory-sync.ts` 와 서로 import 하므로 늦게 불러온다.
+ */
+const defaultSyncPropertyMinimumStay: SyncPropertyMinimumStay = async (organizationId, externalPropertyId, supabase) => {
+  const { INVENTORY_WEBHOOK_SYNC_INTERVAL_MS, inventoryWebhookSyncLockName, syncBeds24InventoryMinimumStay } =
+    await import("@/lib/beds24/inventory-sync");
+  const lock = await acquireBeds24Lock(
+    supabase,
+    inventoryWebhookSyncLockName(organizationId, externalPropertyId),
+    "beds24-room-master",
+    INVENTORY_WEBHOOK_SYNC_INTERVAL_MS,
+  );
+  if (!lock.acquired) {
+    return { status: "skipped", reason: lock.reason === "busy" ? "inventory:lock-held" : "inventory:lock-error" };
+  }
+  return describeCalendarFollowUp(await syncBeds24InventoryMinimumStay(organizationId, externalPropertyId, supabase));
+};
+
+const STATUS_READ_CHUNK = 100;
+
+/**
+ * 방 마스터(`/properties` 스냅숏)를 한 회사에 맞춘다 — **방의 존재 · 이름 · 소속 · 가격 연결만**.
+ *
+ * 최소숙박 · 상태는 쓰지 않는다(2026-12-01): 새 방은 비움 · active 로 넣고, 새 방이 생긴 건물만 캘린더 동기화를
+ * 한 번 돌려 채운다. 보고하는 활성/비활성 수는 스냅숏 값이 아니라 **동기화가 끝난 뒤 저장된 rooms 의 상태**다
+ * (스냅숏 minStay 는 방 기본값이라 은퇴 유닛도 1로 보여 「전부 활성」으로 잘못 셌다).
+ */
 export async function syncBeds24PropertyRoomSnapshotForOrganization(
   organizationId: string,
   snapshot: Beds24PropertyRoomSnapshot[],
   supabase: SupabaseClient<Database>,
+  options: { syncMinimumStay?: SyncPropertyMinimumStay } = {},
 ): Promise<Beds24RoomMasterSyncResult> {
+  const syncMinimumStay = options.syncMinimumStay ?? defaultSyncPropertyMinimumStay;
   let processedProperties = 0;
-  let processedRooms = 0;
-  let activeRooms = 0;
-  let inactiveRooms = 0;
+  // 같은 방이 두 번 처리될 수 있다(스냅숏에 같은 방 번호 · 라벨 겹침) — 집합으로 세어 수가 어긋나지 않게 한다.
+  const processedRoomIds = new Set<string>();
   const skipped: string[] = [];
+  const calendarFollowUp: Beds24CalendarFollowUp[] = [];
 
   for (const property of snapshot) {
     if (!property.propertyName || !property.externalPropertyId) {
@@ -575,6 +609,7 @@ export async function syncBeds24PropertyRoomSnapshotForOrganization(
       continue;
     }
     processedProperties += 1;
+    let insertedInProperty = 0;
 
     for (const room of property.rooms) {
       if (!room.roomLabel || !room.externalRoomId) {
@@ -582,35 +617,75 @@ export async function syncBeds24PropertyRoomSnapshotForOrganization(
         continue;
       }
 
-      const roomId = await upsertRoom(
+      const saved = await upsertRoom(
         organizationId,
         propertyId,
         room.roomLabel,
         room.externalRoomId,
-        room.minimumStay,
         supabase,
         room.priceSourceRoomId ?? null,
       );
 
-      if (!roomId) {
+      if (!saved) {
         skipped.push(`room:upsert-failed:${room.externalRoomId}`);
         continue;
       }
 
-      processedRooms += 1;
-      if (classifyBeds24Room(room.minimumStay) === "active") {
-        activeRooms += 1;
-      } else {
-        inactiveRooms += 1;
+      processedRoomIds.add(saved.id);
+      if (saved.inserted) insertedInProperty += 1;
+    }
+
+    if (insertedInProperty > 0) {
+      let followUp: Omit<Beds24CalendarFollowUp, "externalPropertyId">;
+      try {
+        followUp = await syncMinimumStay(organizationId, property.externalPropertyId, supabase);
+      } catch (error) {
+        console.error("[beds24/sync] min-stay sync after new rooms failed", {
+          externalPropertyId: property.externalPropertyId,
+          error,
+        });
+        followUp = { status: "failed", reason: "inventory:exception" };
       }
+      if (followUp.status !== "synced") {
+        // 새 방이 비움 · active 로 남는다(또는 기본값으로만 채워졌다) — 응답과 로그에 보이게 한다.
+        console.warn("[beds24/sync] calendar follow-up after new rooms did not complete", {
+          externalPropertyId: property.externalPropertyId,
+          ...followUp,
+        });
+      }
+      calendarFollowUp.push({ externalPropertyId: property.externalPropertyId, ...followUp });
+    }
+  }
+
+  // 저장된 상태로 센다(동기화가 끝난 뒤). 읽기에 실패하면 숫자를 지어내지 않고 0 으로 두고 사유를 남긴다.
+  let activeRooms = 0;
+  let inactiveRooms = 0;
+  // 방이 수백 개면 `in (...)` 이 URL 길이를 넘으므로 100개씩 나눠 읽는다.
+  const ids = [...processedRoomIds];
+  for (let start = 0; start < ids.length; start += STATUS_READ_CHUNK) {
+    const stored = await supabase
+      .from("rooms")
+      .select("id, status")
+      .in("id", ids.slice(start, start + STATUS_READ_CHUNK));
+    if (stored.error) {
+      console.error("[beds24/sync] room status read failed", { error: stored.error });
+      skipped.push("room:status-read-failed");
+      activeRooms = 0;
+      inactiveRooms = 0;
+      break;
+    }
+    for (const row of (stored.data ?? []) as Array<{ status: string }>) {
+      if (row.status === "inactive") inactiveRooms += 1;
+      else activeRooms += 1;
     }
   }
 
   return {
     activeRooms,
+    calendarFollowUp,
     inactiveRooms,
     processedProperties,
-    processedRooms,
+    processedRooms: processedRoomIds.size,
     skipped,
   };
 }

@@ -22,10 +22,17 @@ type Beds24AccessTokenState =
       skipped: string;
     };
 
+/**
+ * 최소숙박 값의 출처. `calendar` = 날짜별로 설정한 값(활성/비활성을 가르는 진짜 값). `room_default` = 캘린더
+ * 읽기가 실패해 `/properties` 의 **방 기본값**(보통 1)으로 내려온 값 — 이 값으로는 저장된 값을 덮지 않는다.
+ */
+export type InventoryMinimumStaySource = "calendar" | "room_default";
+
 type InventoryFetchResult = {
   endpointTried: string | null;
   rows: InventoryRoomMinimumStay[];
   skippedReason: string | null;
+  source: InventoryMinimumStaySource | null;
 };
 
 export type Beds24InventorySyncResult = {
@@ -34,6 +41,8 @@ export type Beds24InventorySyncResult = {
   matchedRooms: number;
   updatedRooms: number;
   skipped: string[];
+  /** 쓴 값의 출처. `room_default` 면 캘린더를 못 읽어 비어 있던 방만 기본값으로 채웠다는 뜻이다. */
+  source?: InventoryMinimumStaySource | null;
 };
 
 export type Beds24InventoryBackfillPropertyResult = {
@@ -263,12 +272,12 @@ async function fetchInventoryMinimumStays(
 ): Promise<InventoryFetchResult> {
   const env = getOptionalBeds24ApiEnv();
   if (!env) {
-    return { endpointTried: null, rows: [], skippedReason: "inventory:missing-env" };
+    return { endpointTried: null, rows: [], skippedReason: "inventory:missing-env", source: null };
   }
 
   const accessTokenState = await resolveBeds24AccessToken();
   if (!accessTokenState.ok) {
-    return { endpointTried: null, rows: [], skippedReason: accessTokenState.skipped };
+    return { endpointTried: null, rows: [], skippedReason: accessTokenState.skipped, source: null };
   }
 
   const date = toJstDateString(new Date());
@@ -304,7 +313,7 @@ async function fetchInventoryMinimumStays(
       const json = (await response.json()) as unknown;
       const rows = extractInventoryRows(json);
       if (rows.length > 0) {
-        return { endpointTried: url, rows, skippedReason: null };
+        return { endpointTried: url, rows, skippedReason: null, source: "calendar" };
       }
       lastSkippedReason = "inventory:no-calendar-min-stay-rows";
     } catch (error) {
@@ -314,8 +323,9 @@ async function fetchInventoryMinimumStays(
   }
 
   // ── 2) 폴백: 객실 설정 ──────────────────────────────────────────────────
-  // 캘린더가 실패하거나 값을 주지 않으면 종전과 동일하게 `/properties` 를 읽는다. 이 경로를
-  // 남겨두는 이유는 회귀 방지다 — 캘린더 호출이 막혀도 동기화가 종전 수준으로는 계속 돈다.
+  // 캘린더가 실패하거나 값을 주지 않으면 `/properties` 를 읽는다. 단 이 값은 **방 기본값**이라
+  // 활성/비활성을 가를 수 없다 — `source: "room_default"` 로 표시해, 최소숙박이 비어 있는 방만 채우게 한다
+  // (`planInventoryRoomUpdates`). 예전엔 이 값으로 저장값을 덮어 은퇴 유닛이 1박 · active 로 되살아났다(2026-12-01).
   try {
     const response = await beds24Fetch(propertiesUrl, {
       headers: {
@@ -333,6 +343,7 @@ async function fetchInventoryMinimumStays(
           endpointTried: propertiesUrl,
           rows,
           skippedReason: null,
+          source: "room_default",
         };
       }
       lastSkippedReason = "inventory:no-property-min-stay-rows";
@@ -350,19 +361,33 @@ async function fetchInventoryMinimumStays(
     endpointTried: lastEndpoint,
     rows: [],
     skippedReason: lastSkippedReason ?? "inventory:no-minimum-stay-rows",
+    source: null,
   };
 }
+
+export type InventoryRoomUpdate = {
+  externalRoomId: string;
+  minimumStay: number;
+  status: "active" | "inactive";
+  /** `true` 면 최소숙박이 비어 있는 행만 쓴다(방 기본값 출처). */
+  onlyWhereMinimumStayIsNull: boolean;
+};
 
 /**
  * 어느 방을 써야 하나 — **순수 함수**. 우리 표에 있는 방(`matchedRooms`) 중 최소숙박이나 상태가 실제로 다른
  * 방만 고른다. 같은 `external_room_id` 행이 여럿이면 하나라도 다르면 쓴다(예전과 같은 조건으로 전부 갱신).
+ *
+ * 출처가 `room_default`(캘린더 실패 → `/properties` 기본값)면 **최소숙박이 비어 있는 행만** 채운다. 이미 값이
+ * 있는 방은 건너뛰고 `skippedBecauseDefault` 로 센다 — 기본값 1로 50/99박 은퇴 유닛을 되살리지 않는다.
  */
 export function planInventoryRoomUpdates(
   minimumStayByExternalRoomId: Map<string, number>,
   currentRows: Array<{ external_room_id: string | null; external_minimum_stay: number | null; status: string }>,
+  source: InventoryMinimumStaySource = "calendar",
 ): {
   matchedRooms: number;
-  updates: Array<{ externalRoomId: string; minimumStay: number; status: "active" | "inactive" }>;
+  skippedBecauseDefault: number;
+  updates: InventoryRoomUpdate[];
 } {
   const rowsByExternalId = new Map<string, Array<{ external_minimum_stay: number | null; status: string }>>();
   for (const row of currentRows) {
@@ -370,17 +395,26 @@ export function planInventoryRoomUpdates(
     rowsByExternalId.set(row.external_room_id, [...(rowsByExternalId.get(row.external_room_id) ?? []), row]);
   }
   let matchedRooms = 0;
-  const updates: Array<{ externalRoomId: string; minimumStay: number; status: "active" | "inactive" }> = [];
+  let skippedBecauseDefault = 0;
+  const updates: InventoryRoomUpdate[] = [];
   for (const [externalRoomId, minimumStay] of minimumStayByExternalRoomId) {
     const rows = rowsByExternalId.get(externalRoomId);
     if (!rows || rows.length === 0) continue;
     matchedRooms += 1;
     const status = classifyBeds24Room(minimumStay);
+    if (source === "room_default") {
+      if (rows.some((row) => row.external_minimum_stay === null)) {
+        updates.push({ externalRoomId, minimumStay, status, onlyWhereMinimumStayIsNull: true });
+      } else if (rows.some((row) => row.external_minimum_stay !== minimumStay || row.status !== status)) {
+        skippedBecauseDefault += 1;
+      }
+      continue;
+    }
     if (rows.some((row) => row.external_minimum_stay !== minimumStay || row.status !== status)) {
-      updates.push({ externalRoomId, minimumStay, status });
+      updates.push({ externalRoomId, minimumStay, status, onlyWhereMinimumStayIsNull: false });
     }
   }
-  return { matchedRooms, updates };
+  return { matchedRooms, skippedBecauseDefault, updates };
 }
 
 /**
@@ -445,7 +479,10 @@ export async function syncBeds24InventoryMinimumStay(
     };
   }
 
-  const { endpointTried, rows, skippedReason } = await fetchInventoryMinimumStays(externalPropertyId, organizationId);
+  const { endpointTried, rows, skippedReason, source } = await fetchInventoryMinimumStays(
+    externalPropertyId,
+    organizationId,
+  );
   if (rows.length === 0) {
     return {
       attempted: skippedReason !== "inventory:missing-env",
@@ -485,17 +522,24 @@ export async function syncBeds24InventoryMinimumStay(
     status: string;
   }>;
 
-  const changes = planInventoryRoomUpdates(deduped, currentRows);
+  const changes = planInventoryRoomUpdates(deduped, currentRows, source ?? "calendar");
   const matchedRooms = changes.matchedRooms;
+  if (changes.skippedBecauseDefault > 0) {
+    console.warn("[beds24/inventory] calendar unavailable — kept stored min-stay instead of room defaults", {
+      externalPropertyId,
+      skippedBecauseDefault: changes.skippedBecauseDefault,
+    });
+  }
   let updatedRooms = 0;
-  for (const { externalRoomId, minimumStay, status } of changes.updates) {
-    const result = await supabase
+  for (const { externalRoomId, minimumStay, status, onlyWhereMinimumStayIsNull } of changes.updates) {
+    let query = supabase
       .from("rooms")
       .update({ external_minimum_stay: minimumStay, status })
       .eq("organization_id", organizationId)
       .eq("external_provider", "beds24")
-      .eq("external_room_id", externalRoomId)
-      .select("id");
+      .eq("external_room_id", externalRoomId);
+    if (onlyWhereMinimumStayIsNull) query = query.is("external_minimum_stay", null);
+    const result = await query.select("id");
 
     if (result.error) {
       console.error("[beds24/inventory] room update failed", { externalRoomId, minimumStay, error: result.error });
@@ -510,6 +554,7 @@ export async function syncBeds24InventoryMinimumStay(
     matchedRooms,
     updatedRooms,
     skipped: matchedRooms > 0 ? [] : ["inventory:no-room-match"],
+    source: source ?? "calendar",
   };
 }
 

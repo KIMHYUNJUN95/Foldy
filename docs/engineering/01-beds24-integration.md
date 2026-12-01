@@ -281,7 +281,7 @@ Verification update (2026-05-25):
 
 - Real Beds24 `properties?includeAllRooms=true` responses contain `roomTypes[].id` and `roomTypes[].minStay`.
 - Real `inventory/rooms/calendar` calls are currently returning room rows with empty `calendar: []` for the tested same-day request, so they are not yet sufficient on their own for authoritative classification.
-- Foldy now uses `properties?includeAllRooms=true` as the primary minimum-stay sync source and keeps `inventory/rooms/calendar` as a fallback for future/date-specific refinement.
+- ~~Foldy now uses `properties?includeAllRooms=true` as the primary minimum-stay sync source~~ — **낡은 내용(2026-12-01 정정).** 지금은 **최소숙박 = 캘린더(`inventory/rooms/calendar?includeMinStay=true`), 방 이름 · 가격 연결 = `/properties`** 다. `/properties` 의 `minStay` 는 방 기본값(보통 1)이라 활성/비활성을 가를 수 없고, 캘린더가 실패했을 때 최소숙박이 **비어 있는 방만** 채우는 데 쓴다(아래 「2026-12-01 최소숙박 덮어쓰기 4곳」).
 
 Booking room-identity correction (2026-05-26, extended 2026-06-02):
 
@@ -378,13 +378,13 @@ Foldy preference:
 - full room-master bootstrap for **all buildings and all rooms** is also available:
   - dev-only route: `POST /api/dev/beds24/backfill-room-master`
   - source: `GET /properties?includeAllRooms=true`
-  - behavior: upserts all Beds24 properties and all roomTypes into `properties`/`rooms` before reservation/webhook traffic
-  - default target: all active organizations in Foldy (optionally scope with `?organizationId=<uuid>`)
+  - behavior: upserts all Beds24 properties and all roomTypes into `properties`/`rooms` before reservation/webhook traffic — **방의 존재 · 이름 · 소속 · 가격 연결만**. 최소숙박 · 상태는 쓰지 않는다(새 방 = 비움 · active, 새 방이 생긴 건물만 캘린더 동기화 1회).
+  - target: **`?organizationId=<uuid>` 필수**(없으면 400 `organization_id_required`, 2026-12-01). 「활성 회사 전부」 기본값은 없앴다.
 - dev helper script:
   - `scripts/dev/beds24-backfill-inventory.sh`
   - example: `BEDS24_WEBHOOK_SECRET=... bash scripts/dev/beds24-backfill-inventory.sh`
   - `scripts/dev/beds24-backfill-room-master.sh`
-  - example: `BEDS24_WEBHOOK_SECRET=... bash scripts/dev/beds24-backfill-room-master.sh`
+  - example: `BEDS24_WEBHOOK_SECRET=... bash scripts/dev/beds24-backfill-room-master.sh <organization-uuid> [propertyId,...]` (회사 인자 필수)
 
 Failure semantics now exposed in sync result:
 
@@ -1283,9 +1283,12 @@ Beds24 는 예약을 취소했다가 다시 살려도 **`cancelTime` 을 지우�
 Beds24 에 객실을 새로 만들어도 Foldy `rooms` 에는 **첫 예약 웹훅이 올 때까지 생기지 않는다.**
 최소 숙박 동기화(`syncBeds24InventoryMinimumStay`)는 **이미 있는 방만** 고치기 때문이다.
 
-**방 마스터 백필(`backfill-room-master`)은 쓰지 않는다** — `/properties` 의 `minStay`(기본값 1)를 그 건물
-모든 방에 써서, 캘린더 최소 숙박 50박 이상으로 꺼 둔 방들이 잠깐 「사용」으로 뒤집힌다(아라키초A 는 11개).
-이 덮어쓰기는 따로 고칠 과제로 남긴다.
+~~**방 마스터 백필(`backfill-room-master`)은 쓰지 않는다** — `/properties` 의 `minStay`(기본값 1)를 그 건물
+모든 방에 써서, 캘린더 최소 숙박 50박 이상으로 꺼 둔 방들이 잠깐 「사용」으로 뒤집힌다(아라키초A 는 11개).~~
+
+> **2026-12-01: 원인 4곳 고침 · 백필 다시 써도 됨(회사 지정 필수).** 아래 「2026-12-01 최소숙박 덮어쓰기 4곳」 참고.
+> `?organizationId=<uuid>&propertyId=<건물>` 로 그 건물만 돌리면 새 방은 비움 · active 로 들어가고, 새 방이 생긴 건물마다 캘린더 동기화를
+> **건물별 10분 락 아래에서** 한 번 돈다. 락이 잡혀 있거나 캘린더가 실패하면 응답 `calendarFollowUp` 에 사유가 남는다(아래 표 e).
 
 순서:
 
@@ -1299,6 +1302,26 @@ Beds24 에 객실을 새로 만들어도 Foldy `rooms` 에는 **첫 예약 웹�
 601 은 다른 층과 방향이 반대다 — 다른 층은 `602`(끔) 가 가격 원본이고 `602_2` 를 파는데, 601 은 `601` 을 팔고
 (2박 · 가격 원본) `601_2` 를 끈다(99박 · 가격은 `601` 을 따름). 두 방향 모두 같은 규칙(50박 이상 = 끔)으로 돈다.
 결과: 601 한 줄, 요금 366일(2026-10-20 ~ 2027-10-20). 도어 비밀번호(`property-map-links.ts`)는 아직 없다.
+
+## 2026-12-01 최소숙박 덮어쓰기 4곳 — 주인은 캘린더 하나
+
+규칙: **최소숙박 · 상태(50박 이상 = `inactive`)의 주인은 캘린더 동기화(`inventory-sync.ts`) 하나다.** 방 마스터 ·
+웹훅 방 동기화는 방의 존재 · 이름 · 소속 · 가격 연결만 맞춘다. 덮어쓰던 곳 4곳(+1)을 고쳤다(마이그레이션 없음).
+
+| # | 어디 | 예전 | 지금 |
+| --- | --- | --- | --- |
+| a | `inventory-sync.ts` `fetchInventoryMinimumStays` · `planInventoryRoomUpdates` | 캘린더가 실패하면 `/properties` 기본값(1)으로 **저장값을 덮음** → 50/99박 은퇴 유닛이 1박 · active 로 | 결과에 출처 `source: "calendar" \| "room_default"`. `room_default` 면 **최소숙박이 비어 있는 행만** 채우고(`is null` 조건으로 쓰기), 값이 있는 방은 건너뛰어 `skippedBecauseDefault` 로 세고 경고 로그 |
+| b | `room-sync.ts` `upsertRoom` 새 방 | 스냅숏 minStay(1)로 넣음 | `buildNewRoomInsert()`(`room-identity.ts`) — **비움 · active**. 새 방이 생긴 건물만 `syncBeds24InventoryMinimumStay` 1회 |
+| b' | `room-sync.ts` `upsertRoom` 방 번호 없는 방(라벨 upsert) | 라벨이 겹치면 minStay · status 를 덮음(웹훅의 null → 비활성 방이 active) | 최소숙박 · 상태 칸을 보내지 않음 — 있는 방은 저장값 유지, 새 방은 DB 기본값(비움 · active) |
+| c | `room-sync.ts` `syncBeds24PropertyRoomSnapshotForOrganization` 보고 숫자 | 스냅숏 minStay 로 활성/비활성을 셈(은퇴 유닛도 「활성」) | 동기화가 끝난 뒤 **저장된 `rooms.status`** 로 셈. 웹훅 `roomStatus` 도 저장값 |
+| d | `properties-room-master-sync.ts` `backfillBeds24RoomMaster` | 회사를 안 주면 **활성 회사 전부**에 같은 Beds24 방을 씀 | `organizationId` 필수(없으면 Beds24 를 부르기 전에 throw). dev 라우트 400 `organization_id_required`, 스크립트 회사 인자 필수(값은 퍼센트 인코딩) |
+| e | 새 방 뒤 캘린더 후속 동기화 | 결과를 버림 · 락 없이 호출 | 웹훅과 **같은 건물별 10분 락**(`inventoryWebhookSyncLockName`, 잡은 쪽 `beds24-room-master`)을 잡고 돈다. 결과는 `calendarFollowUp: {externalPropertyId, status, reason}[]` — `synced` · `default_only`(캘린더 실패 → 비어 있던 방만 `/properties` 기본값, **다음 캘린더 동기화가 성공하면 바로잡힘** — 단 락은 실패해도 10분 만료까지 남으므로, 그 사이 웹훅은 캘린더를 다시 읽지 않고 최대 10분 뒤 차례에 바로잡힌다) · `skipped`(락이 잡혀 있으면 `inventory:lock-held`, 캘린더를 부르지 않음 — 새 방은 비움 · active 로 다음 차례까지) · `failed`. `synced` 가 아니면 경고 로그. 보고 숫자는 처리한 방 id 를 겹침 없이 모아 100개씩 읽어 센다 |
+
+**웹훅으로 처음 생긴 방**도 비움 · active 로 들어가고, 값은 그 건물의 **다음 (10분 간격) 캘린더 동기화**가 채운다 — 즉시 채워진다는 보장은 없다.
+
+테스트: `beds24-inventory-room-updates.test.ts`(room_default 3개) · `beds24-room-insert-shape.test.ts` ·
+`beds24-room-master-target.test.ts`(회사 필수 · 저장값으로 세기 · 새 방 → 캘린더 1회 · 라벨 방 보존 · 예외 → failed · 같은 방 두 번) ·
+`beds24-minstay-real-paths.test.ts`(진짜 `syncBeds24InventoryMinimumStay` 를 가짜 DB 위에서: 기본값은 빈 방만 · 99박 보존, 새 방 → 락 → 캘린더 99박 · 락 잡힘 → skipped · 캘린더 실패 → default_only).
 
 ## 2026-11-18 크레딧 사용 기록 — 누가 · 어디에 · 얼마
 

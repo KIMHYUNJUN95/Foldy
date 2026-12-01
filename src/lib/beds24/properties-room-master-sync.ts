@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import {
+  type Beds24CalendarFollowUp,
   type Beds24PropertyRoomSnapshot,
   syncBeds24PropertyRoomSnapshotForOrganization,
 } from "@/lib/beds24/room-sync";
@@ -15,6 +16,8 @@ type Beds24AccessTokenState =
 
 export type Beds24RoomMasterBackfillOrgResult = {
   activeRooms: number;
+  /** 새 방이 생긴 건물의 캘린더 후속 동기화 결과 — 막혔으면 여기 사유가 보인다. */
+  calendarFollowUp: Beds24CalendarFollowUp[];
   inactiveRooms: number;
   organizationId: string;
   processedProperties: number;
@@ -245,31 +248,21 @@ async function fetchBeds24PropertySnapshot(): Promise<
   }
 }
 
-async function getTargetOrganizationIds(
-  supabase: SupabaseClient<Database>,
-  organizationId?: string,
-) {
-  if (organizationId) {
-    return [organizationId];
-  }
-
-  const result = await supabase
-    .from("organizations")
-    .select("id")
-    .eq("status", "active")
-    .order("created_at", { ascending: true });
-
-  if (result.error) {
-    throw new Error(`master sync org query failed: ${result.error.message}`);
-  }
-
-  return ((result.data ?? []) as Array<{ id: string }>).map((row) => row.id);
-}
-
+/**
+ * Beds24 `/properties` 스냅숏으로 **한 회사**의 방 마스터를 맞춘다.
+ *
+ * 회사 지정은 필수다(2026-12-01). 예전엔 지정하지 않으면 활성 회사 **전부**에 같은 Beds24 계정의 방을 써서,
+ * 다른 회사에 남의 방이 생길 수 있었다. Beds24 를 부르기 전에 멈춘다.
+ */
 export async function backfillBeds24RoomMaster(
   supabase: SupabaseClient<Database>,
-  options?: { organizationId?: string; externalPropertyIds?: string[] },
+  options: { organizationId: string; externalPropertyIds?: string[] },
 ): Promise<Beds24RoomMasterBackfillResult> {
+  const organizationId = options?.organizationId?.trim();
+  if (!organizationId) {
+    throw new Error("backfillBeds24RoomMaster: organizationId is required");
+  }
+
   const fetched = await fetchBeds24PropertySnapshot();
   if (!fetched.snapshot) {
     return {
@@ -286,7 +279,7 @@ export async function backfillBeds24RoomMaster(
   // 이름이 Beds24 쪽 값으로 덮이거나 객실이 늘어난다. 실제로 2026-09-11 에 스테이아리 한 곳만
   // 채우려는데 Arakicho A 객실이 하나 함께 늘어나는 상황이 있었다. 「이 건물만」이라고 말할 수
   // 있어야 한다.
-  const only = options?.externalPropertyIds?.map((id) => id.trim()).filter(Boolean);
+  const only = options.externalPropertyIds?.map((id) => id.trim()).filter(Boolean);
   const snapshot = only?.length
     ? fetched.snapshot.filter((property) => only.includes(String(property.externalPropertyId)))
     : fetched.snapshot;
@@ -300,25 +293,19 @@ export async function backfillBeds24RoomMaster(
     };
   }
 
-  const targetOrgIds = await getTargetOrganizationIds(supabase, options?.organizationId);
-  const organizations: Beds24RoomMasterBackfillOrgResult[] = [];
-
-  for (const organizationId of targetOrgIds) {
-    const result = await syncBeds24PropertyRoomSnapshotForOrganization(
-      organizationId,
-      snapshot,
-      supabase,
-    );
-
-    organizations.push({
+  const result = await syncBeds24PropertyRoomSnapshotForOrganization(organizationId, snapshot, supabase);
+  // 활성/비활성 수는 동기화가 끝난 뒤 **저장된 rooms 상태**다(스냅숏 minStay 가 아니다).
+  const organizations: Beds24RoomMasterBackfillOrgResult[] = [
+    {
       activeRooms: result.activeRooms,
+      calendarFollowUp: result.calendarFollowUp,
       inactiveRooms: result.inactiveRooms,
       organizationId,
       processedProperties: result.processedProperties,
       processedRooms: result.processedRooms,
       skipped: result.skipped,
-    });
-  }
+    },
+  ];
 
   // 실제로 동기화한 범위를 보고한다. 필터를 걸었는데 전체 개수를 돌려주면 「26개 중 몇 개가
   // 들어갔나」를 확인할 수 없다.

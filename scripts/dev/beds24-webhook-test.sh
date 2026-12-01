@@ -14,8 +14,9 @@
 #   ok: true on success
 #   reservationId: UUID of the upserted reservation
 #   roomSync: { propertyId, roomId, roomStatus, skipped }
-#     roomStatus will be "inactive" for webhook-synced rooms (no minimumStay in payload)
-#     roomStatus becomes "active" only after inventory sync populates external_minimum_stay
+#     roomStatus is the STORED status. A room first created by a webhook is "active" with
+#     external_minimum_stay = null (the payload has no min-stay); the calendar min-stay sync
+#     (10-min per-property throttle) later fills it and sets "inactive" when min-stay >= 50.
 #   inventorySync: { attempted, endpointTried, matchedRooms, updatedRooms, skipped }
 
 SAMPLE="${1:-scripts/dev/beds24-webhook-sample.json}"

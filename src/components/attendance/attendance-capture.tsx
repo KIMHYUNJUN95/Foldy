@@ -34,6 +34,7 @@ import {
 } from "@/app/mobile/attendance/actions";
 import { extractAttendanceToken } from "@/lib/attendance-qr";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
+import { formatAttendanceDistance } from "@/lib/attendance-format-distance";
 import { hasNativePlugin } from "@/lib/native-app";
 import { haptic } from "@/lib/haptics";
 
@@ -88,6 +89,37 @@ function getGpsOnce(): Promise<Gps> {
   });
 }
 
+const tokyoTimeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Tokyo" });
+
+/** 도쿄 HH:mm — 분이 바뀌는 순간에 맞춰 갱신한다. */
+function useTokyoClock(enabled: boolean): string {
+  const [text, setText] = useState(() => tokyoTimeFormat.format(new Date()));
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(() => {
+        setText(tokyoTimeFormat.format(new Date()));
+        schedule();
+      }, 60000 - (Date.now() % 60000) + 50);
+    };
+    // 백그라운드에서 타이머가 멈췄다 돌아오면 시각을 다시 맞춘다.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      setText(tokyoTimeFormat.format(new Date()));
+      schedule();
+    };
+    schedule();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [enabled]);
+  return text;
+}
+
 export function AttendanceCapture({
   mode = "in",
   locale,
@@ -137,6 +169,7 @@ export function AttendanceCapture({
 
   const isOut = activeMode === "out";
   const isQrLanding = qrToken !== null;
+  const tokyoTime = useTokyoClock(isQrLanding);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current != null) {
@@ -332,52 +365,61 @@ export function AttendanceCapture({
     </button>
   );
 
-  // ── QR 딥링크 랜딩: 방금 스캔한 건물의 출근 / 퇴근 선택 ──
+  // ── QR 딥링크 랜딩: 카메라 없이 흰 화면 한 장 — 건물 · 지금 시각 · 위치 · 출근 / 퇴근 (시안 qr-unslop, 2026-12-01) ──
   if (isQrLanding) {
     const submitting = phase === "submitting";
     const unusable = qrSiteName === null;
     return toBody(
-      <div className="att capw capw--land" data-native-back-overlay="">
+      <div className="att capw capw--light" data-native-back-overlay="">
         {exit}
-        <div className="capw__top">
-          <h1>{unusable ? copy.qrLandingInvalidTitle : copy.landingRead}</h1>
-          <p>{unusable ? copy.qrLandingInvalidSub : copy.landingSite.replace("{site}", qrSiteName ?? "")}</p>
-        </div>
-        <div className="capw__frame is-idle" aria-hidden="true">
-          <span className="capw__c tl" />
-          <span className="capw__c tr" />
-          <span className="capw__c bl" />
-          <span className="capw__c br" />
-        </div>
-        <div className={`capw__gps is-${gpsTone}`}>
-          <i aria-hidden="true" />
-          {gpsText}
-        </div>
-
-        <div className="capw__panel">
+        <div className="capl">
+          <span className="capl__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path className="capr__check" d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+          </span>
+          {unusable ? null : <p className="capl__k">{copy.landingScanned}</p>}
+          <h1>{unusable ? copy.qrLandingInvalidTitle : qrSiteName}</h1>
+          {unusable ? <p className="capl__k">{copy.qrLandingInvalidSub}</p> : null}
+          {unusable ? null : (
+            <div className="capl__rows">
+              <div className="capl__row">
+                <span>{copy.landingNow}</span>
+                <b className="capl__time">{tokyoTime}</b>
+              </div>
+              <div className="capl__row">
+                <span>{copy.landingPlace}</span>
+                <b>
+                  <i className={`is-${gpsTone}`} aria-hidden="true" />
+                  {gpsText}
+                </b>
+              </div>
+            </div>
+          )}
+          {trustedDeviceName && !unusable ? (
+            <>
+              <p className="capl__s">{copy.qrLandingRememberedAs.replace("{name}", trustedDeviceName)}</p>
+              <p className="capl__s">{copy.qrLandingRememberedHint}</p>
+            </>
+          ) : null}
           {unusable ? (
-            <Link href="/mobile/attendance/capture?mode=in" className="capw-btn">
+            <Link href="/mobile/attendance/capture?mode=in" className="capl__btn capl__btn--solo">
               {copy.qrLandingScanInstead}
             </Link>
           ) : (
             <>
-              <span className="capw__panel-k">{copy.landingSite.replace("{site}", qrSiteName ?? "")}</span>
-              <b className="capw__panel-t">{copy.landingAsk}</b>
-              {trustedDeviceName ? (
-                <span className="capw__panel-s">{copy.qrLandingRememberedAs.replace("{name}", trustedDeviceName)}</span>
-              ) : null}
-              <div className="capw__duo">
-                <button type="button" className="capw-btn" disabled={submitting} onClick={() => void submit(qrToken, "in")}>
+              <p className="capl__ask">{copy.landingAsk}</p>
+              <div className="capl__duo">
+                <button type="button" className="capl__btn" disabled={submitting} onClick={() => void submit(qrToken, "in")}>
                   {copy.landingIn}
                 </button>
-                <button type="button" className="capw-btn capw-btn--ghost" disabled={submitting} onClick={() => void submit(qrToken, "out")}>
+                <button type="button" className="capl__btn capl__btn--ghost" disabled={submitting} onClick={() => void submit(qrToken, "out")}>
                   {copy.landingOut}
                 </button>
               </div>
-              {trustedDeviceName ? <span className="capw__panel-s">{copy.qrLandingRememberedHint}</span> : null}
             </>
           )}
-          <Link href="/mobile/attendance/correction" className="capw__link">
+          <Link href="/mobile/attendance/correction" className="capl__link">
             {copy.scanNoQr} ›
           </Link>
         </div>
@@ -483,7 +525,7 @@ function ResultSheet({
         copy.resultRadiusTitle,
         [
           copy.resultRadiusDetail(result.siteName ?? copy.resultSiteFallback, result.radiusMeters ?? "—"),
-          copy.resultRadiusDistance(result.distanceMeters ?? "—"),
+          copy.resultRadiusDistance(result.distanceMeters !== undefined ? formatAttendanceDistance(result.distanceMeters) : "—"),
         ],
         "retry",
         true,

@@ -1255,6 +1255,7 @@ The five approved batch features have mobile entry points in `src/config/navigat
 - **Staff Suggestions:** side-menu entry and customizable-bottom-bar candidate.
 - **Internal Board:** side-menu entry and customizable-bottom-bar candidate.
 - **Attendance:** Home quick action, side-menu entry, and customizable-bottom-bar candidate; QR/GPS capture remains PWA-specific.
+  - 출근 QR 링크 랜딩(2026-12-01): 카메라 없는 흰 화면 한 장(건물 · 도쿄 시각 · 위치 · 출근/퇴근), 폰은 위 시작, 폴드 · 태블릿은 세로 가운데. 상세는 `24-attendance-workflow.md`.
 
 Future navigation additions must also update the side-menu badge table and `getMobileNavBadges()` when the feature carries an unprocessed count. New nav labels require ko/ja/en i18n keys.
 

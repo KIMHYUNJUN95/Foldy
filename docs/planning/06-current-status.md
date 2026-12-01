@@ -2,6 +2,7 @@
 
 ## ▶ 다음에 할 일 (인수인계 — 2026-10-23 기준, 다른 노트북에서 이어가기)
 
+- 2026-12-01 · 공용 디자인 규칙 위반 8묶음 한 번에 고침 — ① 날짜 고르기 공용화(재류카드 만료일 공용 시트 · PC 할 일 팝업 `.adp` · 연차 팀 캘린더 `shiftMonthKey`) ② 시트 안 뒤로 단추 없앰 ③ 구분선 0.5px · 점선 카드 · 왼쪽 막대 정리 ④ 대문자 · 넓은 자간 이름표 보통 글자 ⑤ 따로 만든 토스트 5곳 → 공용 `TaskToast`(`low` · `under` · `raised`) ⑥ 작은 것(내보내기 이름표 서버로 · 날짜 검사 `isCalendarYmd`) ⑦ 굵기 700↑ → 600(큰 제목 · 금액만 둠) ⑧ 누를 때 작아짐 → 공용 누름 반응 하나(범위에 `[role=dialog]` · `[data-native-back-overlay]` · `[data-press-scope]` · `.idc`, 손짓 영역은 brightness, PC `/admin` 은 그대로) — 시안 https://claude.ai/artifact/GEeFBsutdTDJHeE6DrA5kq, `docs/product/16` · `28`. 커밋 전.
 - 2026-12-01 · 직원 서류 상세 · 대신 올리기 · 근태 정정 요청 unslop 구현(확인함이면 초록 줄 + 다시 요청 · 새 카드, 만료 사진 다시 불러오기, 600px↑ 2열, 빈 칸 한 줄 · 만료일 공용 날짜 시트, 사유 격자 · 내 정정 요청 폰 · 폴드에도) — 시안 https://claude.ai/artifact/VPYYG15XGCf3afgrdhV2HV, `docs/product/41` · `24` · `05`. 커밋 전.
 - 2026-12-01 · 출퇴근 QR 찍기 화면 unslop 구현(QR 링크 흰 화면 한 장 · 스캔 대비 · 범위 밖 문구 해요체 + km) — `docs/product/24` · `16`. 커밋 전.
 - 2026-12-01 · 수리 · 분실물 · 주문 요청 등록 폼 unslop 구현(자리 표시 글 통일 · 종류 알약 · 긴급도 세그먼트 · 보내는 사람 한 줄 · 폴드 600 · 태블릿 두 칸) — 시안 https://claude.ai/artifact/6Zu1WapgxDVznJPz22sASm, `docs/product/08` · `09` · `10` · `16`. 커밋 전.

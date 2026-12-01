@@ -59,7 +59,7 @@ export function MobileOpsStatusFilterSheet({
           <legend className="pb-2 text-[17px] font-semibold text-slate-900" id={titleId}>
             {copy.statusFilter}
           </legend>
-          <ul className="divide-y divide-[#E4E3E9]">
+          <ul className="divide-y-[0.5px] divide-[var(--separator)]">
             {OPS_STATUS_FILTER_KEYS.map((key) => {
               const on = draft.includes(key);
               return (

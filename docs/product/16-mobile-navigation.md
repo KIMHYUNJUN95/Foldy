@@ -679,6 +679,14 @@ Current rules:
     - `opacity` 가 아니라 `filter: opacity()` · `!important` 인 이유: 목록 줄 대부분의 등장 애니메이션(`ntw-in` 등)이 끝난 뒤에도 opacity 를
       쥐고 있어 지연이 안 걸렸고(바로 옅어짐), `transition-colors` 같은 유틸리티에 지연 transition 이 졌다. 누르는 동안만 걸린다.
     - 새 화면은 따로 넣을 필요 없다. 다른 반응(작아짐 · 배경색)을 원하면 그 요소에 `active:` 를 쓰면 공용 규칙이 빠진다.
+    - **요소별 눌림 크기 변화 없앰 (2026-12-01)**: 모바일 화면 CSS · 컴포넌트의 `:active { transform: scale() }` 와 `active:scale-*` 유틸리티
+      (약 200곳)를 걷어내 눌림은 위 옅어짐 하나로 맞춘다. **남긴 것**: 탭바 항목 · FAB(`.tkw-fab` `.lnw-fab`) · 더하기 타일 · 스위치(`.maf-switch` `.mat-switch`) ·
+      손짓의 일부(셔터 `.idc-cam__shutter` · 체크 `.tkw-ck` · 밀어서 나오는 버튼 `.tkw-swipe`) · 줄 안쪽만 눌리는 카드(`.sgw-row` `.bgw-row` `.acw-row` `.nfw-row` 의 자식) ·
+      날짜 숫자 · 체크 알맹이 같은 안쪽 조각 · 새 글 알약 · 공용 `ui/button.tsx`(청소로 돌아가기 버튼이 씀) · PC `/admin` · 로그인 · 인쇄 화면(공용 규칙 범위 밖).
+      **범위 넓힘 (2026-12-01 검사 뒤)**: 셸 · 시트 밖의 body 포털 겹화면(`[role="dialog"]` · `[data-native-back-overlay]` — 출퇴근 QR 찍기 · 직원 통화 · 자동화 확인 모달)과
+      셸 없는 화면(루트에 `data-press-scope` — 오류 · 404 · 예약 바로가기, 재류카드 `.idc`)도 같은 규칙에 들어온다. 로그인 `.aw-btn` 은 셸 밖이라 자기 눌림(scale)을 유지.
+      자기 가로 손짓 영역 안이라 공용 규칙에서 빠지는 `.mops-bar-r` `.mops-blk` `.mrl-tab` `.lvw-offday` `.tkw-when__chip` `.gm-att__x` `.gm-att__add` 는 `filter: brightness` 로 직접 표시.
+      `data-press="off"` 는 자체 scale 때문에 달았던 것만 걷었다(`sgw-pk__go` · `sgw-c__send`); `gm-newpill` 은 안쪽 scale 이 남아 유지.
 - **줄 접힘 · 즉시 반영 — 공용 (2026-10-21 네이티브 점검)**: 목록에서 줄을 지우면 서버를 기다리지 않고 바로 높이가 접히며 흐려지고 아래 줄이
   부드럽게 올라온다 — 감싸는 요소에 `.row-collapse`(globals.css), 빠지는 동안 `data-leaving`, 실패하면 속성을 떼서 다시 편다. 알림 목록
   (`.nfw-item[data-gone]`) · 할 일(`is-leaving`)은 이미 같은 방식이었고, 이번에 연차 임시저장 밀어서 지우기에 붙였다. 상태 바꾸기는
@@ -788,6 +796,10 @@ Current rules:
   탭은 바뀐 채였다. 이제 잡아서 탭을 저장 전으로 되돌리고 `haptic("error")` + 셸 알약(「탭을 저장하지 못했어요」, `common.bottomNavSaveFailed`,
   3.2초 · 밀어서 치움). 알약은 PTR 로 transform 이 걸리는 판 밖(`<main>` 바로 아래)에 둔다.
     근태 교통비 명세의 `trn-toast` 는 자체 나가는 움직임이 있어 그대로. 새 모바일 토스트는 이 훅을 쓴다.
+  - **토스트는 모두 공용 도크 (2026-12-01)**: 내 시프트 · 사용자 관리(`MobileUsersToast`) · 급여 · 운영 캘린더(`MobileOpsToast`) · 자동화 `Toast` 의
+    자체 토스트 CSS(`.shf-toast` `.muw-toast` `.mpp-toast` `.mops-toast` `.mat-toast`)를 없애고 `TaskToast` 하나로 옮겼다 — 같은 `.toast-dock` 자리 ·
+    모양 · `useToastMotion` 움직임. `TaskToast` 확장(전부 선택): `action.icon`(null 이면 글자만) · `elevated`(z-95) · `under`(시트 아래 z-75 — 운영 캘린더 · 시프트 · 사용자 관리) · `low`(폴드 · 태블릿에서 바닥 24px, `raised` 면 96px — 위 5개가 예전 자리를 지키게; 그 밖의 `TaskToast` 는 모든 폭에서 탭바 위 도크 그대로) · `raised`(자동화 설정 아래 바 위로, 폰 +117px) ·
+    `iconSpin`(처리 중) · `lifeMs`(남은 시간 줄 `.toast-life`) · `onBodyClick` · `role`(오류는 `alert`). 되돌리기 · 오류 톤 · 자동 닫힘 시간은 그대로.
 - **Double-submit guard (2026-06-22)**: `<form action={serverAction}>` submit buttons use the shared `SubmitButton` (`ui/submit-button.tsx`, `useFormStatus`) which disables + shows a spinner while the action is in flight — prevents double-submit and the dead-button feel. New server-action forms should use it (or `disabled={isPending}` with `useTransition`).
 - **Calendar gesture isolation (2026-06-22, 2026-10-08 갱신)**: the horizontal calendar grid `stopPropagation`s its touch events (pull-to-refresh) and carries `data-swipe-back="off"` so a horizontal scroll never triggers the screen swipe-back (React `stopPropagation` does not stop the swipe engine's native listener — the marker does). Any full-width horizontal scroller or drag grid inside the shell should carry the same marker; see 「뒤로가기 — 화면 스와이프」.
 - **Tab re-tap scrolls to top (2026-06-22)**: tapping the already-active bottom tab `preventDefault`s the navigation and smooth-scrolls the content container to top (native behavior) instead of a no-op.
@@ -1405,3 +1417,8 @@ Future navigation additions must also update the side-menu badge table and `getM
   - `/mobile/directory`: 얼굴 동그라미 회색(#f1f0f5 · #4b4858), 나만 옅은 보라. 역할은 이름 옆 작은 회색 글자 — 묶음 이름과 겹치면 빼고 역할 코드로 짧은 말(아르바이트 = 안 보임 · 아르바이트 리더 = 「리더」 · 현장 관리자 = 「관리자」, `directoryRoleTag()` · `mobile.directory.roleTagPartLeader` · `roleTagFieldManager`), 둘째 줄은 번호만. 태블릿 고른 줄 #f4f4f6, 프로필 정보 줄은 「가입」만(`labelPhone` · `labelRole` 키 삭제), 안내는 칸 가운데. 문서 17 「직원 목록 unslop 2차」.
 - **사용자 관리 unslop (2026-11-19)**: 탭 「멤버 · 초대 · 서류」 · 켠 탭 숫자 회색, 서류 칩 · 「확인 대기」 → 6px 점 + 잉크 글자, 굵기 600 상한, 누르는 자리 44px(작은 알약 · 도움말은 `::after` 로 넓힘), 휴지통 대신 상세 맨 아래 「멤버에서 빼기」(44px). 폴드 레일 · 태블릿 2분할 그대로. 문서 17 「직원 목록 unslop 다듬기」.
 - **청소 현황판 unslop (2026-11-16)**: 「손이 필요한 방」 주황 카드 → 투명 + 6px 점, 「담당 없음」 회색 글자 + 점, 「넣기」 옅은 보라 알약, 필터 44px. 상세는 `37-cleaning-shift-assignment.md` 「2026-11-16 unslop 다듬기」.
+
+### 시트 · 구분선 · 굵기 정리 (2026-12-01)
+- 시트 안에 뒤로가기 단추를 두지 않는다(교통비 날짜 시트 · 판매 캘린더 빈 기간 선택 시트의 뒤로 단추 제거 — 닫기는 끌기 · 바깥 · Esc, 되돌아가기는 기존 칩).
+- 구분선은 공용 하나(0.5px · `--separator`). 세로 구분선 · 카드 테두리 · 점선 테두리 없음.
+- 모바일 글자 굵기 700 이상은 한 화면의 큰 제목(약 22px 이상)과 금액 · 큰 숫자만, 나머지는 600. 대문자 + 자간 라벨은 문장 표기로.

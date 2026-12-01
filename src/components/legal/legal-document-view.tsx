@@ -14,7 +14,7 @@ export function LegalDocumentView({ document, locale }: { document: LegalDocumen
       <div className="mt-6 space-y-6">
         {document.sections.map((section) => (
           <section className="scroll-mt-6" id={section.id} key={section.heading}>
-            <h2 className="text-[16px] font-extrabold tracking-[-0.01em]">{section.heading}</h2>
+            <h2 className="text-[16px] font-semibold tracking-[-0.01em]">{section.heading}</h2>
             {section.paragraphs?.map((paragraph) => (
               <p className="mt-2 text-[14px] leading-7 text-slate-700" key={paragraph}>
                 {paragraph}

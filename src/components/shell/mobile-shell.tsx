@@ -969,7 +969,7 @@ export function MobileShell({
                     {(badges.notifications ?? 0) > 0 ? (
                       <span
                         aria-label={String(badges.notifications)}
-                        className="absolute right-[6px] top-[6px] flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-[3px] text-[9px] font-extrabold leading-[14px] text-white"
+                        className="absolute right-[6px] top-[6px] flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-[3px] text-[9px] font-semibold leading-[14px] text-white"
                       >
                         {(badges.notifications ?? 0) > 99 ? "99+" : badges.notifications}
                       </span>
@@ -980,7 +980,7 @@ export function MobileShell({
                     className="flex size-[38px] items-center justify-center"
                     href="/account?mode=mobile"
                   >
-                    <span className="flex size-[34px] items-center justify-center rounded-full bg-[#ede7fc] text-[13px] font-bold text-[#5a30cf]">
+                    <span className="flex size-[34px] items-center justify-center rounded-full bg-[#ede7fc] text-[13px] font-semibold text-[#5a30cf]">
                       {Array.from(session.user.name?.trim() || "·")[0]}
                     </span>
                   </Link>

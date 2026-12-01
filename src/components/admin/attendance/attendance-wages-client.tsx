@@ -927,7 +927,7 @@ function WagePanel({
                               style={{
                                 fontSize: 11,
                                 color: "var(--adm-muted)",
-                                fontWeight: 700,
+                                fontWeight: 600,
                                 marginLeft: 3,
                               }}
                             >

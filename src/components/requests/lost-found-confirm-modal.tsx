@@ -48,7 +48,7 @@ export function LostFoundConfirmModal({
             <ClipboardCheck className="size-6" aria-hidden="true" />
           </div>
           <h3
-            className="text-xl font-black tracking-tight text-foreground"
+            className="text-xl font-semibold tracking-tight text-foreground"
             id="lostfound-confirm-title"
           >
             {title}
@@ -69,7 +69,7 @@ export function LostFoundConfirmModal({
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5"
                   key={row.label}
                 >
-                  <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {row.label}
                   </span>
                   <span className="truncate text-right text-sm font-semibold text-foreground">
@@ -83,7 +83,7 @@ export function LostFoundConfirmModal({
           {children}
           <div className="flex flex-col gap-2 pt-1">
             <button
-              className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-black text-primary-foreground shadow-glass transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-glass transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
               disabled={pending}
               onClick={onConfirm}
               type="button"
@@ -91,7 +91,7 @@ export function LostFoundConfirmModal({
               {confirmLabel}
             </button>
             <Button
-              className="h-12 w-full rounded-xl font-bold"
+              className="h-12 w-full rounded-xl font-semibold"
               disabled={pending}
               onClick={requestCancel}
               type="button"

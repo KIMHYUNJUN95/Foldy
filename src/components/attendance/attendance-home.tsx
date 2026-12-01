@@ -242,7 +242,7 @@ function ReminderPrompt({ sessionId, copy }: { sessionId: string; copy: Attendan
         <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-[18px] bg-amber-100 text-amber-600 ring-1 ring-amber-200/70 [&>svg]:size-7">
           {AttIcon.warn}
         </div>
-        <h3 className="text-[19px] font-extrabold tracking-[-0.02em] text-foreground">
+        <h3 className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
           {copy.reminderTitle}
         </h3>
         <p className="mx-auto mt-1.5 max-w-[300px] text-[13.5px] leading-relaxed text-muted-foreground">
@@ -258,7 +258,7 @@ function ReminderPrompt({ sessionId, copy }: { sessionId: string; copy: Attendan
             type="button"
             onClick={onStillWorking}
             disabled={busy}
-            className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-primary text-[15px] font-bold text-white shadow-[0_6px_16px_-6px_rgba(30,41,84,0.5)] transition active:scale-[0.98] disabled:opacity-60"
+            className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-primary text-[15px] font-semibold text-white shadow-[0_6px_16px_-6px_rgba(30,41,84,0.5)] disabled:opacity-60"
           >
             {copy.ringWorking}
           </button>
@@ -266,7 +266,7 @@ function ReminderPrompt({ sessionId, copy }: { sessionId: string; copy: Attendan
             type="button"
             onClick={onLeftWork}
             disabled={busy}
-            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-border bg-surface text-[15px] font-bold text-foreground transition active:scale-[0.98] disabled:opacity-60 [&>svg]:size-[18px] [&>svg]:text-muted-foreground"
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-border bg-surface text-[15px] font-semibold text-foreground disabled:opacity-60 [&>svg]:size-[18px] [&>svg]:text-muted-foreground"
           >
             {AttIcon.edit}
             {copy.reminderLeft}

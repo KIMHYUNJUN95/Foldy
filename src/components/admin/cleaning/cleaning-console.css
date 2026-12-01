@@ -29,29 +29,29 @@
 .adm .panel .cstat--progress .d { background: var(--info); }
 .adm .panel .cstat--pending .d { background: var(--adm-muted); }
 .adm .panel .cstat--cancelled .d { background: var(--faint); }
-.adm .cpanel__type { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--adm-muted); margin-top: 2px; }
+.adm .cpanel__type { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight:600; color: var(--adm-muted); margin-top: 2px; }
 .adm .cpanel__type .ic { font-size: 15px; }
 .adm .durbig { display: flex; align-items: baseline; gap: 8px; padding: 13px 15px; border-radius: 13px; background: var(--card2); border: 1px solid var(--line-soft); }
 .adm .durbig__v { font-family: var(--mono); font-size: 24px; font-weight: 900; letter-spacing: -0.02em; }
-.adm .durbig__lbl { font-size: 11.5px; font-weight: 700; color: var(--adm-muted); margin-left: auto; }
+.adm .durbig__lbl { font-size: 11.5px; font-weight:600; color: var(--adm-muted); margin-left: auto; }
 .adm .timespan { display: flex; align-items: center; gap: 0; }
 .adm .timenode { text-align: center; }
-.adm .timenode__lbl { font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
-.adm .timenode__t { font-family: var(--mono); font-size: 16px; font-weight: 900; color: var(--ink); margin-top: 3px; }
+.adm .timenode__lbl { font-size: 10px; font-weight:600; letter-spacing: 0; text-transform: none; color: var(--faint); }
+.adm .timenode__t { font-family: var(--mono); font-size: 16px; font-weight:600; color: var(--ink); margin-top: 3px; }
 .adm .timemid { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 0 12px; }
-.adm .timemid__n { font-family: var(--mono); font-size: 11px; font-weight: 800; color: var(--adm-primary); }
+.adm .timemid__n { font-family: var(--mono); font-size: 11px; font-weight:600; color: var(--adm-primary); }
 .adm .timeline2 { width: 100%; height: 2px; background: var(--line); position: relative; margin-top: 6px; }
 .adm .timeline2::before, .adm .timeline2::after { content: ""; position: absolute; top: -2px; width: 6px; height: 6px; border-radius: 999px; background: var(--adm-primary); }
 .adm .timeline2::before { left: 0; }
 .adm .timeline2::after { right: 0; }
 .adm .staffpill { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line-soft); }
-.adm .staffpill__av { width: 34px; height: 34px; border-radius: 9px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; flex: 0 0 auto; }
-.adm .staffpill__nm { font-size: 13.5px; font-weight: 800; }
+.adm .staffpill__av { width: 34px; height: 34px; border-radius: 9px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight:600; flex: 0 0 auto; }
+.adm .staffpill__nm { font-size: 13.5px; font-weight:600; }
 .adm .staffpill__s { font-size: 11px; font-weight: 600; color: var(--adm-muted); margin-top: 1px; }
 .adm .proxynote { display: flex; gap: 11px; padding: 12px 14px; border-radius: 13px; background: color-mix(in oklab, #8a5cc7 10%, var(--card2)); border: 1px solid color-mix(in oklab, #8a5cc7 22%, transparent); }
 .adm .proxynote__ic { width: 30px; height: 30px; border-radius: 8px; background: color-mix(in oklab, #8a5cc7 14%, #fff); color: #6a3fae; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .adm .proxynote__ic .ic { font-size: 16px; }
-.adm .proxynote__t { font-size: 12px; font-weight: 800; color: #6a3fae; }
+.adm .proxynote__t { font-size: 12px; font-weight:600; color: #6a3fae; }
 .adm .proxynote__s { font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-top: 3px; line-height: 1.5; }
 .adm .rptile--issue .rptile__ic { background: var(--warn-bg); color: var(--warn); }
 .adm .rptile--issue:hover { border-color: color-mix(in oklab, var(--warn) 40%, var(--line)); }
@@ -60,13 +60,13 @@
 
 /* ── 강제 완료 모달: 시각 선택 필드 (두 칸 시각 행은 공용 .fld2 재사용) ── */
 .adm .mrow { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line-soft); }
-.adm .mrow__rm { font-family: var(--mono); font-size: 16px; font-weight: 900; color: var(--ink); }
+.adm .mrow__rm { font-family: var(--mono); font-size: 16px; font-weight:600; color: var(--ink); }
 .adm .mrow__b { flex: 1; min-width: 0; }
-.adm .mrow__t { font-size: 12.5px; font-weight: 800; }
+.adm .mrow__t { font-size: 12.5px; font-weight:600; }
 .adm .mrow__s { font-size: 11px; font-weight: 600; color: var(--adm-muted); margin-top: 2px; }
-.adm .mdur { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); padding: 10px 13px; border-radius: 11px; background: var(--info-bg); }
+.adm .mdur { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight:600; color: var(--ink-soft); padding: 10px 13px; border-radius: 11px; background: var(--info-bg); }
 .adm .mdur .ic { font-size: 16px; color: var(--info); flex: 0 0 auto; }
-.adm .mdur b { font-family: var(--mono); font-weight: 900; color: color-mix(in oklab, var(--info) 62%, var(--ink)); }
+.adm .mdur b { font-family: var(--mono); font-weight:600; color: color-mix(in oklab, var(--info) 62%, var(--ink)); }
 
 /* 오늘이 아닌 날짜를 보고 있을 때의 한계 안내. 오류(red)가 아니라 정보(navy tint)다 —
    잘못된 게 아니라 숫자를 해석하는 방법을 알려주는 줄이다(2026-08-04). */
@@ -133,7 +133,7 @@
 
 /* 구역 머리 — 제목 · 개수 · 오른쪽 진행 막대 */
 .adm .cl-sec { display: flex; align-items: center; gap: 8px; margin: 26px 0 12px; }
-.adm .cl-sec b { font-size: 15px; font-weight: 700; color: #16141f; }
+.adm .cl-sec b { font-size: 15px; font-weight:600; color: #16141f; }
 .adm .cl-sec__c { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .adm .cl-sec__prog { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #6b6878; white-space: nowrap; }
 .adm .cl-sec--col { margin-top: 0; }
@@ -148,7 +148,7 @@
 .adm .cl-tile.sel { background: #f1ecfd; box-shadow: inset 0 0 0 2px #7a52e6; }
 .adm .cl-tile:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
 .adm .cl-tile__top { display: flex; align-items: center; gap: 8px; }
-.adm .cl-tile__rm { font-family: var(--mono); font-size: 16px; font-weight: 700; color: #16141f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm .cl-tile__rm { font-family: var(--mono); font-size: 16px; font-weight:600; color: #16141f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .cl-tile__badges { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .adm .cl-tile__type { font-size: 13px; color: #6b6878; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .cl-tile__foot { display: flex; align-items: center; gap: 7px; margin-top: 6px; min-width: 0; }
@@ -163,7 +163,7 @@
 .adm .cl-st--progress { background: #ede7fc; color: #5a30cf; }
 .adm .cl-st--done { background: #e7f5ec; color: #1f7a45; }
 .adm .cl-st--cancelled { background: #fff; color: var(--text-done); }
-.adm .cl-av { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #ede7fc; color: #5a30cf; font-size: 11px; font-weight: 700; flex: 0 0 auto; }
+.adm .cl-av { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #ede7fc; color: #5a30cf; font-size: 11px; font-weight:600; flex: 0 0 auto; }
 .adm .cl-av--none { background: #ececf0; color: var(--text-3); }
 .adm .cl-av--lg { width: 34px; height: 34px; font-size: 13px; background: #fff; }
 
@@ -182,7 +182,7 @@
 .adm .cl-setrow { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 8px; margin: 0 -8px; border-top: 0.5px solid var(--separator); border-radius: 10px; cursor: pointer; }
 .adm .cl-setrow:hover { background: #f7f7f9; }
 .adm .cl-setrow.sel { background: #f1ecfd; }
-.adm .cl-setrow__rm { font-size: 14px; font-weight: 700; min-width: 64px; color: #16141f; }
+.adm .cl-setrow__rm { font-size: 14px; font-weight:600; min-width: 64px; color: #16141f; }
 .adm .cl-setrow__b { flex: 1; min-width: 0; }
 .adm .cl-setrow__t { font-size: 14px; font-weight: 500; color: #16141f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .cl-setrow__s { font-size: 13px; color: var(--text-3); margin-top: 2px; }

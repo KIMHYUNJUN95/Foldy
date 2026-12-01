@@ -45,10 +45,10 @@ export default async function ReservationShortcutPage({ params }: { params: Prom
   const denied = result.kind === "denied";
 
   return (
-    <main className="min-h-[100svh] bg-background px-6 py-[max(28px,env(safe-area-inset-top))] text-foreground">
+    <main data-press-scope="" className="min-h-[100svh] bg-background px-6 py-[max(28px,env(safe-area-inset-top))] text-foreground">
       <section className="mx-auto flex min-h-[calc(100svh-56px)] w-full max-w-[420px] flex-col justify-center">
         <div className="rounded-[28px] border border-border bg-surface px-6 py-7 shadow-[0_24px_70px_-42px_rgba(16,24,40,0.5)]">
-          <p className="text-[12px] font-black uppercase tracking-[0.16em] text-primary">{copy.deniedEyebrow}</p>
+          <p className="text-[12px] font-semibold text-primary">{copy.deniedEyebrow}</p>
           <h1 className="mt-3 text-[22px] font-black leading-tight tracking-[-0.03em] text-foreground">
             {denied ? copy.deniedTitle : copy.invalidTitle}
           </h1>
@@ -56,12 +56,12 @@ export default async function ReservationShortcutPage({ params }: { params: Prom
             {denied ? copy.deniedBody : copy.invalidBody}
           </p>
           {denied ? (
-            <p className="mt-4 rounded-2xl bg-muted px-4 py-3 text-[13px] font-bold leading-5 text-muted-foreground">
+            <p className="mt-4 rounded-2xl bg-muted px-4 py-3 text-[13px] font-semibold leading-5 text-muted-foreground">
               {copy.deniedHelp}
             </p>
           ) : null}
           <Link
-            className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-primary text-[15px] font-black text-primary-foreground active:scale-[0.99]"
+            className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-primary text-[15px] font-semibold text-primary-foreground "
             href={homeHref}
           >
             {copy.home}

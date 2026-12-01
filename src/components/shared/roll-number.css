@@ -10,7 +10,7 @@
 @keyframes rolln-roll { 0% { transform: translateY(0); filter: blur(0); } 22% { filter: blur(2px); } 60% { filter: blur(0); } 100% { transform: translateY(calc(var(--to) * 1.1em)); filter: blur(0); } }
 .rolln.is-bumped::after { content: ""; position: absolute; inset: -2px -6px; border-radius: 8px; background: rgba(122, 82, 230, .14); opacity: 0; pointer-events: none; animation: rolln-wash 1400ms cubic-bezier(.23, 1, .32, 1) both; }
 @keyframes rolln-wash { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
-.rolln__delta { position: absolute; left: 100%; top: -4px; margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: #ede7fc; color: #5a30cf; font-size: 11px; font-weight: 700; letter-spacing: 0; line-height: 1.5; white-space: nowrap; opacity: 0; animation: rolln-delta 2400ms cubic-bezier(.23, 1, .32, 1) 200ms both; }
+.rolln__delta { position: absolute; left: 100%; top: -4px; margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: #ede7fc; color: #5a30cf; font-size: 11px; font-weight:600; letter-spacing: 0; line-height: 1.5; white-space: nowrap; opacity: 0; animation: rolln-delta 2400ms cubic-bezier(.23, 1, .32, 1) 200ms both; }
 .rolln__delta.is-down { background: #fdecec; color: #c5282e; }
 @keyframes rolln-delta { 0% { opacity: 0; transform: translateY(6px) scale(.9); } 14% { opacity: 1; transform: translateY(0) scale(1); } 80% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .rolln__strip, .rolln.is-bumped::after { animation-duration: 1ms !important; animation-delay: 0ms !important; } }

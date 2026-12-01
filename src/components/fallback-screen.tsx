@@ -1,11 +1,11 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 
-// 자기 active: 유틸리티가 있어 전역 누름 규칙(globals.css)에서 빠진다 — 0.97 / 160ms 를 여기서 한 번만 정한다.
+// 셸 밖 화면이라 `data-press-scope` 로 전역 누름 규칙(globals.css)에 들어간다 — 눌림 표시는 그 규칙 하나.
 export const FALLBACK_PRIMARY =
-  "flex h-12 w-full items-center justify-center rounded-[14px] bg-primary text-[15px] font-semibold text-primary-foreground transition-transform duration-[160ms] ease-out active:scale-[0.97]";
+  "flex h-12 w-full items-center justify-center rounded-[14px] bg-primary text-[15px] font-semibold text-primary-foreground";
 export const FALLBACK_SECONDARY =
-  "mt-2.5 flex h-11 w-full items-center justify-center text-[14px] font-semibold text-primary transition-transform duration-[160ms] ease-out active:scale-[0.97]";
+  "mt-2.5 flex h-11 w-full items-center justify-center text-[14px] font-semibold text-primary";
 
 /** 오류 · 404 · 사용할 수 없음 공용 모양 (`app-error-screen.tsx` 와 같은 치수). */
 export function FallbackScreen({
@@ -22,6 +22,7 @@ export function FallbackScreen({
   return (
     <main
       className="flex min-h-svh items-center justify-center bg-background pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-center text-foreground"
+      data-press-scope=""
       lang={locale}
     >
       <div className="w-full max-w-[340px]">

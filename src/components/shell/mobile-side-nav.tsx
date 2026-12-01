@@ -134,7 +134,7 @@ export function MobileSideNav({
         </span>
         <span className="max-w-full truncate px-0.5">{getNavigationTabLabel(item, locale)}</span>
         {count > 0 && (
-          <span className="absolute left-[37px] top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9.5px] font-bold text-white ring-2 ring-[#f7f7f9]">
+          <span className="absolute left-[37px] top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9.5px] font-semibold text-white ring-2 ring-[#f7f7f9]">
             {badgeText(count)}
           </span>
         )}
@@ -166,7 +166,7 @@ export function MobileSideNav({
         {count > 0 && (
           <span
             className={cn(
-              "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-extrabold tabular-nums",
+              "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-semibold tabular-nums",
               item.id === "notifications" || item.id === "requests"
                 ? "bg-[#e5484d] text-white"
                 : "text-text-3",
@@ -221,14 +221,14 @@ export function MobileSideNav({
             <Bell aria-hidden="true" className="size-[21px]" />
           </span>
           {notifications > 0 && (
-            <span className="absolute right-0.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9.5px] font-bold text-white">
+            <span className="absolute right-0.5 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9.5px] font-semibold text-white">
               {badgeText(notifications)}
             </span>
           )}
         </Link>
         <Link
           aria-label={labels.account}
-          className="mt-1 flex size-[34px] items-center justify-center rounded-full bg-[#ede7fc] text-[13px] font-bold text-[#5a30cf]"
+          className="mt-1 flex size-[34px] items-center justify-center rounded-full bg-[#ede7fc] text-[13px] font-semibold text-[#5a30cf]"
           href="/account?mode=mobile"
         >
           {userName.slice(0, 1)}
@@ -266,7 +266,7 @@ export function MobileSideNav({
           >
             <Bell aria-hidden="true" className="size-[18px]" />
             {notifications > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-extrabold text-white ring-2 ring-background">
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-semibold text-white ring-2 ring-background">
                 {badgeText(notifications)}
               </span>
             )}
@@ -296,11 +296,11 @@ export function MobileSideNav({
             className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[11px] px-2 py-1.5 transition-colors hover:bg-muted"
             href="/account?mode=mobile"
           >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#ede7fc] text-[12.5px] font-bold text-[#5a30cf]">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#ede7fc] text-[12.5px] font-semibold text-[#5a30cf]">
               {userName.slice(0, 1)}
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-extrabold">{userName}</span>
+              <span className="block truncate text-[13px] font-semibold">{userName}</span>
               <span className="block truncate text-[11px] font-semibold text-muted-foreground">{userRole}</span>
             </span>
           </Link>

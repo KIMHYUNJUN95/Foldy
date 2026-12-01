@@ -242,7 +242,7 @@ export function MaintenanceLinkedForm({
                   <button
                     aria-pressed={urgency === tone}
                     className={cn(
-                      "rounded-full border px-4 py-2 text-sm font-bold transition-colors active:scale-95",
+                      "rounded-full border px-4 py-2 text-sm font-semibold transition-colors ",
                       urgencyChipClass(tone, urgency === tone),
                     )}
                     key={tone}

@@ -116,7 +116,7 @@ export function SuggestionCommentComposer({
             padding: "6px 16px",
             color: "#c0392b",
             fontSize: "12px",
-            fontWeight: 700,
+            fontWeight: 600,
           }}
         >
           {error}

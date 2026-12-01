@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOpsDay, isOpsMonthKey, isOpsPeriod } from "@/lib/ops-export-labels";
 import {
   EXPORT_MAX_COLUMNS,
   EXPORT_MAX_ROWS,
@@ -22,16 +23,29 @@ describe("내보내기 크기 상한", () => {
   });
   it("세 내보내기 입력", () => {
     const rows = new Array(EXPORT_MAX_ROWS + 1).fill({});
-    expect(opsRevenuePayloadFits({ rows, monthLabels: [], monthly: [], monthlyTotal: [] } as never)).toBe(false);
-    expect(opsRevenuePayloadFits({ rows: [], monthLabels: [], monthly: [{ values: new Array(61) }], monthlyTotal: [] } as never)).toBe(false);
-    expect(opsRevenuePayloadFits({ rows: [], monthLabels: [], monthly: [], monthlyTotal: [] } as never)).toBe(true);
+    expect(opsRevenuePayloadFits({ rows, months: [], monthly: [], monthlyTotal: [] } as never)).toBe(false);
+    expect(opsRevenuePayloadFits({ rows: [], months: [], monthly: [{ values: new Array(61) }], monthlyTotal: [] } as never)).toBe(false);
+    expect(opsRevenuePayloadFits({ rows: [], months: [], monthly: [], monthlyTotal: [] } as never)).toBe(true);
     expect(opsComparePayloadFits({ rows } as never)).toBe(false);
     expect(opsComparePayloadFits({ rows: [] } as never)).toBe(true);
     expect(
-      opsOccupancyPayloadFits({ rows: [], roomMonthLabels: [], rooms: [], forwardMonthLabels: new Array(61), forward: [], forwardTotal: [] } as never),
+      opsOccupancyPayloadFits({ rows: [], roomMonths: [], rooms: [], forwardMonths: new Array(61), forward: [], forwardTotal: [] } as never),
     ).toBe(false);
     expect(
-      opsOccupancyPayloadFits({ rows: [], roomMonthLabels: [], rooms: [], forwardMonthLabels: [], forward: [], forwardTotal: [] } as never),
+      opsOccupancyPayloadFits({ rows: [], roomMonths: [], rooms: [], forwardMonths: [], forward: [], forwardTotal: [] } as never),
     ).toBe(true);
+  });
+});
+
+describe("내보내기 날짜 검사", () => {
+  it("없는 날짜 · 달은 거절하고 실제 날짜만 받는다", () => {
+    expect(isOpsMonthKey("2026-12")).toBe(true);
+    expect(isOpsMonthKey("2026-13")).toBe(false);
+    expect(isOpsMonthKey("2026-00")).toBe(false);
+    expect(isOpsDay("2026-02-28")).toBe(true);
+    expect(isOpsDay("2026-02-31")).toBe(false);
+    expect(isOpsDay("2026-13-45")).toBe(false);
+    expect(isOpsPeriod({ mode: "custom", range: { from: "2026-12-01", to: "2026-12-31" } })).toBe(true);
+    expect(isOpsPeriod({ mode: "custom", range: { from: "2026-13-45", to: "2026-12-31" } })).toBe(false);
   });
 });

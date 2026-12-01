@@ -17,7 +17,7 @@
 @media (max-width: 1180px) { .adm .opsbar--5 { grid-template-columns: repeat(3, 1fr); } }
 
 /* 뷰 바의 읽기 전용 안내 칩 */
-.adm .robadge { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--adm-muted); font-size: 11.5px; font-weight: 700; }
+.adm .robadge { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--adm-muted); font-size: 11.5px; font-weight:600; }
 .adm .robadge .ic { font-size: 15px; color: var(--faint); }
 
 /* ── 상태 알약 — 유지보수 전용 변형(진행 중은 공용 것을 재사용) ── */
@@ -54,13 +54,13 @@
 .adm .cat .ic { font-size: 14px; color: var(--faint); flex: 0 0 auto; }
 
 /* ── 파생 경고 배지(점유 / 경과) ── */
-.adm .occ { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 7px; font-size: 10.5px; font-weight: 800; background: color-mix(in oklab, var(--warn) 15%, #fff); color: color-mix(in oklab, var(--warn) 72%, var(--ink)); border: 1px dashed color-mix(in oklab, var(--warn) 45%, transparent); white-space: nowrap; }
+.adm .occ { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 7px; font-size: 10.5px; font-weight:600; background: color-mix(in oklab, var(--warn) 15%, #fff); color: color-mix(in oklab, var(--warn) 72%, var(--ink)); border: 1px dashed color-mix(in oklab, var(--warn) 45%, transparent); white-space: nowrap; }
 .adm .occ .ic { font-size: 12px; }
 .adm .agingtag { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 500; color: var(--danger); }
 .adm .agingtag .ic { font-size: 13px; }
 
 /* ── 사진 개수 배지 ── */
-.adm .phcount { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 7px; font-size: 10.5px; font-weight: 800; background: var(--adm-surface); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.adm .phcount { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 7px; font-size: 10.5px; font-weight:600; background: var(--adm-surface); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .adm .phcount .ic { font-size: 13px; color: var(--adm-muted); }
 .adm .phcount.is-none { color: var(--faint); }
 .adm .phcount.is-none .ic { color: var(--faint); }
@@ -108,7 +108,7 @@
 .adm .mcard__sp { flex: 1; }
 .adm .mcard__foot { display: flex; align-items: center; gap: 8px; padding-top: 9px; border-top: 0.5px solid var(--separator); }
 .adm .mcard__rep { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 400; color: var(--adm-muted); min-width: 0; }
-.adm .mcard__av { width: 20px; height: 20px; border-radius: 6px; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; flex: 0 0 auto; }
+.adm .mcard__av { width: 20px; height: 20px; border-radius: 6px; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight:600; flex: 0 0 auto; }
 .adm .mcard__rep span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .mcard__el { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--adm-muted); white-space: nowrap; flex: 0 0 auto; }
 .adm .mcard__el .ic { font-size: 13px; color: var(--faint); }
@@ -116,7 +116,7 @@
 .adm .mcard__el.is-late .ic { color: var(--danger); }
 
 /* 열 안의 작은 빈 상태 */
-.adm .mnone { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 20px 10px; font-size: 12px; font-weight: 700; color: var(--faint); text-align: center; }
+.adm .mnone { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 20px 10px; font-size: 12px; font-weight:600; color: var(--faint); text-align: center; }
 .adm .mnone .ic { font-size: 15px; }
 
 /* ── 목록 / 이력 표 세부 ── */
@@ -136,14 +136,14 @@
 .adm .pgal--res { grid-template-columns: repeat(3, 1fr); }
 .adm .pshot { position: relative; aspect-ratio: 4 / 3; border-radius: 11px; border: 1px solid var(--line); overflow: hidden; background: repeating-linear-gradient(135deg, var(--card2) 0 9px, var(--adm-surface) 9px 18px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--faint); }
 .adm .pshot .ic { font-size: 20px; }
-.adm .pshot__n { font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.02em; }
+.adm .pshot__n { font-family: var(--mono); font-size: 9.5px; font-weight:600; letter-spacing: 0.02em; }
 /* 실제 사진(2026-07-14, 백엔드 연결). 위의 줄무늬 배경은 로딩/빈 상태의
    배경으로 남고, 불러온 이미지가 그 위를 덮는다. 타일을 클릭하면 원본 크기를 새 탭에서 연다. */
 .adm a.pshot { cursor: pointer; padding: 0; gap: 0; transition: border-color 0.14s ease, transform 0.14s ease; }
 .adm a.pshot:hover { border-color: var(--adm-primary); transform: translateY(-1px); }
 .adm .pshot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .adm .pshot--res { background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--done) 9%, var(--card2)) 0 9px, color-mix(in oklab, var(--done) 5%, var(--adm-surface)) 9px 18px); color: color-mix(in oklab, var(--done) 55%, var(--faint)); }
-.adm .pnophoto { display: flex; align-items: center; gap: 8px; padding: 14px; border-radius: 12px; background: var(--card2); border: 1px dashed var(--line); font-size: 12px; font-weight: 700; color: var(--faint); }
+.adm .pnophoto { display: flex; align-items: center; gap: 8px; padding: 14px; border-radius: 12px; background: var(--card2); border: 1px dashed var(--line); font-size: 12px; font-weight:600; color: var(--faint); }
 .adm .pnophoto .ic { font-size: 16px; }
 
 /* 설명 + 메모 */
@@ -156,14 +156,14 @@
 .adm .occnote { display: flex; gap: 11px; padding: 12px 14px; border-radius: 13px; background: color-mix(in oklab, var(--warn) 10%, #fff); border: 1px solid color-mix(in oklab, var(--warn) 32%, transparent); }
 .adm .occnote__ic { width: 30px; height: 30px; border-radius: 8px; background: color-mix(in oklab, var(--warn) 16%, #fff); color: color-mix(in oklab, var(--warn) 70%, var(--ink)); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .adm .occnote__ic .ic { font-size: 16px; }
-.adm .occnote__t { font-size: 12px; font-weight: 800; color: color-mix(in oklab, var(--warn) 68%, var(--ink)); }
+.adm .occnote__t { font-size: 12px; font-weight:600; color: color-mix(in oklab, var(--warn) 68%, var(--ink)); }
 .adm .occnote__s { font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-top: 3px; line-height: 1.5; }
 
 /* 모바일 처리 안내(이 대시보드는 감독 전용) */
 .adm .mobnote { display: flex; gap: 10px; align-items: center; padding: 11px 13px; border-radius: 12px; background: var(--info-bg); border: 1px solid color-mix(in oklab, var(--info) 20%, transparent); }
 .adm .mobnote__ic { color: var(--info); flex: 0 0 auto; display: flex; }
 .adm .mobnote__ic .ic { font-size: 17px; }
-.adm .mobnote__t { font-size: 11.5px; font-weight: 700; color: color-mix(in oklab, var(--info) 55%, var(--ink)); line-height: 1.5; }
+.adm .mobnote__t { font-size: 11.5px; font-weight:600; color: color-mix(in oklab, var(--info) 55%, var(--ink)); line-height: 1.5; }
 
 /* 연결된 기록 타일 — 유지보수 종류(기본 .rptile 은 공용) */
 .adm .rptile--clean .rptile__ic { background: var(--done-bg); color: var(--done); }
@@ -201,7 +201,7 @@
 .adm .cfrec__ic { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--adm-surface); color: var(--adm-muted); }
 .adm .cfrec__ic .ic { font-size: 16px; }
 .adm .cfrec__b { flex: 1; min-width: 0; }
-.adm .cfrec__t { font-size: 13px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm .cfrec__t { font-size: 13px; font-weight:600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .cfrec__s { font-size: 11px; font-weight: 600; color: var(--adm-muted); margin-top: 2px; }
 .adm .btn--danger { background: var(--danger); color: #fff; box-shadow: 0 10px 22px -16px hsl(4 62% 46% / 0.8); }
 .adm .btn--danger:hover { filter: brightness(1.06); }

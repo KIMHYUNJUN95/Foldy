@@ -51,7 +51,7 @@
 .mpp-sub { font-size: 13px; line-height: 1.35; color: var(--mpp-soft); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mpp-amt { flex: none; font-size: 16px; font-weight: 600; }
 .mpp-amt.is-none, .mpp-tbl__net.is-none { color: var(--mpp-soft); }
-.mpp-av { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: #ede7fc; color: var(--mpp-link); font-size: 16px; font-weight: 700; }
+.mpp-av { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: #ede7fc; color: var(--mpp-link); font-size: 16px; font-weight:600; }
 .mpp-av--lg { width: 44px; height: 44px; font-size: 18px; }
 .mpp-av--sm { width: 36px; height: 36px; font-size: 15px; }
 .mpp-dot { display: inline-flex; align-items: baseline; gap: 6px; color: var(--mpp-mid); }
@@ -192,21 +192,9 @@
   .mpp-pane .mpp-fl__sign { height: 44px; }
 }
 
-/* ── 토스트(body 포털) — 사용자 관리와 같은 알약, 시트(z 80) 위 ── */
-.mpp-toast { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; gap: 8px; min-height: 48px; max-width: 460px; margin: 0 auto; padding: 0 6px 0 18px; box-sizing: border-box; overflow: hidden; border-radius: 24px; background: #1f1d29; color: #fff; font-size: 15px; box-shadow: 0 10px 30px -10px rgba(22, 20, 31, .5); animation: mpp-toast 220ms cubic-bezier(.23, 1, .32, 1) both; }
-.mpp-toast.is-bad { background: #3a1518; }
-.mpp-toast > svg { width: 18px; height: 18px; flex: none; color: #ff8a8e; }
-.mpp-toast > span { flex: 1; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; }
-.mpp-toast button { flex: none; height: 44px; padding: 0 12px; border: 0; background: transparent; color: #c9b8ff; font-size: 15px; font-weight: 600; }
-.mpp-toast__life { position: absolute; left: 24px; right: 24px; bottom: 2px; height: 2px; border-radius: 1px; background: #9b7bf0; transform-origin: left; animation: mpp-life linear forwards; }
-@keyframes mpp-toast { from { opacity: 0; transform: translateY(8px); } }
-@keyframes mpp-life { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@media (min-width: 600px) { .mpp-toast { bottom: calc(24px + env(safe-area-inset-bottom)); } }
-
 @media (prefers-reduced-motion: reduce) {
-  .mpp-main, .mpp-toast { animation: none !important; }
+  .mpp-main { animation: none !important; }
   .mpp-main, .mpp-arrow, .mpp-res, .mpp-p__net b { transition: none !important; }
-  .mpp-toast__life { display: none; }
 }
 .mpp button, .mpp select, .mpp-sheet button { touch-action: manipulation; }
 
@@ -273,7 +261,7 @@
 
 .mpp-ps { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--mpp-ink); }
 .mpp-ps__head { padding: 4px 20px 0; }
-.mpp-ps__head h2 { margin: 0; font-size: 19px; font-weight: 700; overflow-wrap: anywhere; }
+.mpp-ps__head h2 { margin: 0; font-size: 19px; font-weight:600; overflow-wrap: anywhere; }
 .mpp-ps__head p { margin: 2px 0 0; font-size: 13px; color: var(--mpp-soft); overflow-wrap: anywhere; }
 .mpp-ps__seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin-top: 14px; padding: 3px; border-radius: 11px; background: #f2f2f5; }
 .mpp-ps__seg button { min-height: 36px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 14px; color: #55545f; }

@@ -115,7 +115,6 @@ button.cbd-row { cursor: pointer; }
 .cbd-cta { min-height: 50px; padding: 0 16px; border: 0; border-radius: 14px; background: #7a52e6; color: #fff; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; transition: opacity 160ms ease, transform 160ms cubic-bezier(.23, 1, .32, 1); }
 .cbd-cta:disabled { background: #e4e3e9; color: #8e8c99; cursor: default; }
 .cbd-cta[aria-busy="true"] { opacity: .6; }
-.cbd-cta:not(:disabled):active { transform: scale(.98); }
 .cbd-note { font-size: 13px; line-height: 18px; color: #6b6878; text-align: center; }
 
 .cbd-pane { display: none; }

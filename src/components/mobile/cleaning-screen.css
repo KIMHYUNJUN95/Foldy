@@ -52,7 +52,6 @@
 .cln-active__acts { display: flex; flex-direction: column; gap: 10px; }
 .cln-active__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .cln-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 10px; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: transform 0.12s; }
-.cln-btn:active { transform: scale(0.98); }
 .cln-btn svg { width: 17px; height: 17px; color: #7a52e6; flex: 0 0 auto; }
 .cln-btn--pri { height: 50px; border-radius: 14px; background: #7a52e6; color: #fff; font-size: 16px; }
 .cln-btn--soft { background: #f4f4f7; color: #16141f; }
@@ -65,7 +64,7 @@
 .cln-group__t { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--text-3); }
 .cln-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 0; box-sizing: border-box; }
 .cln-row + .cln-row { border-top: 0.5px solid var(--separator); }
-.cln-row__rm { flex: 0 0 auto; min-width: 56px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace), monospace; font-size: 15px; font-weight: 700; }
+.cln-row__rm { flex: 0 0 auto; min-width: 56px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace), monospace; font-size: 15px; font-weight:600; }
 .cln-row__b { flex: 1; min-width: 0; }
 .cln-row__t { margin: 0; font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cln-row__s { margin: 2px 0 0; font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -89,7 +88,6 @@
 
 /* 기타 — 화면엔 한 줄, 고르기는 시트(HIG 2차, 시안 A2CleanMan3-*, 2026-10-20). 예전 유리 드롭다운 · 옛 파랑 버튼 대신. */
 .cln-mo { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform 0.12s; }
-.cln-mo:active { transform: scale(0.99); }
 .cln-mo__ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: #f4f1fd; color: #7a52e6; }
 .cln-mo__ic svg { width: 18px; height: 18px; }
 .cln-mo__b { flex: 1; min-width: 0; }
@@ -110,7 +108,6 @@
 /* 객실 — 번호 버튼만(층 묶음 없음). 폰 5열, 태블릿 가운데 카드 6열. */
 .cln-ms__rooms { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 12px; flex: none; }
 .cln-ms__rooms button { height: 44px; min-width: 0; padding: 0 2px; border: 0; border-radius: 10px; background: #f4f4f7; font-family: var(--font-mono, ui-monospace), monospace; font-size: 15px; font-weight: 600; color: #16141f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; transition: background-color 0.16s, color 0.16s, transform 0.12s; }
-.cln-ms__rooms button:active:not(:disabled) { transform: scale(0.96); }
 .cln-ms__rooms button.on { background: #7a52e6; color: #fff; }
 .cln-ms__rooms button.is-blocked { background: transparent; box-shadow: inset 0 0 0 1px #eeedf2; color: #b4b1bf; font-weight: 500; cursor: default; }
 .cln-ms__lab { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--text-3); }
@@ -122,7 +119,6 @@
 /* 시작 — 고르기 전 회색 「객실을 고르세요」, 고른 뒤 보라 「{객실} 청소 시작」 50. */
 .cln-ms__go { display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 50px; margin-top: 20px; border: 0; border-radius: 14px; background: #7a52e6; font: inherit; font-size: 16px; font-weight: 600; color: #fff; cursor: pointer; transition: background-color 0.16s, color 0.16s, transform 0.12s; }
 .cln-ms__go svg { width: 17px; height: 17px; }
-.cln-ms__go:active:not(:disabled) { transform: scale(0.98); }
 .cln-ms__go:disabled { background: #f4f4f7; color: var(--text-3); cursor: default; }
 .cln-ms__go:disabled svg { color: #b4b1bf; }
 @media (min-width: 1000px) and (min-height: 600px) {
@@ -180,7 +176,7 @@
 
 /* 지난 날 끝내지 못한 청소 닫기(문서 45 C12) — 오늘 내 방과 같은 두 단추. */
 .cln-stale { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 12px; background: #fdf3e6; color: #6b4210; }
-.cln-stale b { font-size: 15px; font-weight: 700; }
+.cln-stale b { font-size: 15px; font-weight:600; }
 .cln-stale p { margin: 0; font-size: 13px; line-height: 19px; }
 .cln-stale__hint { opacity: .85; }
 .cln-stale__acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }

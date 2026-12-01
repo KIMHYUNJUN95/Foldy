@@ -1,11 +1,11 @@
 /* 모바일 공용 날짜 고르기 시트 — 화이트 리디자인(2026-10-15, 시안 DateSheet-Phone). */
 .dps-head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
-.dps-head__m { flex: 1; margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: #16141f; }
+.dps-head__m { flex: 1; margin: 0; font-size: 18px; font-weight:600; letter-spacing: -0.02em; color: #16141f; }
 .dps-nav {
   width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: #3a3746;
   display: flex; align-items: center; justify-content: center; transition: transform 140ms ease-out, background-color 140ms ease;
 }
-.dps-nav:active { transform: scale(0.92); background: #f4f4f7; }
+.dps-nav:active { background: #f4f4f7; }
 
 .dps { padding-bottom: 6px; }
 .dps-dow { display: grid; grid-template-columns: repeat(7, 1fr); }
@@ -26,8 +26,8 @@
   transition: transform 140ms ease-out, background-color 160ms ease, color 160ms ease;
 }
 .dps-day.is-sun { color: #c5282e; }
-.dps-day:active { transform: scale(0.9); background: #f4f1fd; }
-.dps-day.is-sel { background: #7a52e6; color: #ffffff; font-weight: 700; animation: dps-pop 260ms cubic-bezier(0.23, 1, 0.32, 1); }
+.dps-day:active { background: #f4f1fd; }
+.dps-day.is-sel { background: #7a52e6; color: #ffffff; font-weight:600; animation: dps-pop 260ms cubic-bezier(0.23, 1, 0.32, 1); }
 .dps-day.is-today { color: #5a30cf; font-weight: 700; }
 .dps-day.is-today::after {
   content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #7a52e6;
@@ -38,13 +38,11 @@
   margin-top: 14px; width: 100%; height: 48px; border: 0; border-radius: 12px; background: #f4f1fd;
   font: inherit; font-size: 14px; font-weight: 600; color: #5a30cf; transition: transform 140ms ease-out;
 }
-.dps-today:active { transform: scale(0.98); }
 /* 「비우기」(선택 칸만, onClear) — 오늘 옆 흰 보조 단추. */
 .dps-foot { display: flex; gap: 8px; margin-top: 14px; }
 .dps-foot .dps-today { flex: 1; margin-top: 0; }
 .dps-clear { flex: none; height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; font-size: 14px; font-weight: 600; color: #3a3746; transition: transform 140ms ease-out; }
 .dps-clear:disabled { opacity: .45; }
-.dps-clear:active:not(:disabled) { transform: scale(0.97); }
 
 @media (prefers-reduced-motion: reduce) {
   .dps-grid.is-next, .dps-grid.is-prev, .dps-day.is-sel { animation: none; }

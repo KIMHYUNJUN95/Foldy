@@ -109,7 +109,7 @@ function LegalBody({
   const doc = documents[tab];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {header ?? <p className="pb-3 text-[18px] font-bold text-foreground">{copy.title}</p>}
+      {header ?? <p className="pb-3 text-[18px] font-semibold text-foreground">{copy.title}</p>}
       <div className={`${gutter} flex gap-6 border-b border-[var(--separator)]`} role="tablist">
         {(["terms", "privacy"] as const).map((key) => (
           <button
@@ -131,7 +131,7 @@ function LegalBody({
         <div className="mt-5 space-y-6">
           {doc.sections.map((section) => (
             <section id={section.id} key={section.heading}>
-              <h3 className="text-[15px] font-bold text-foreground">{section.heading}</h3>
+              <h3 className="text-[15px] font-semibold text-foreground">{section.heading}</h3>
               {section.paragraphs?.map((paragraph) => (
                 <p className="mt-2 text-[15px] leading-[1.7] text-[#3a3746]" key={paragraph}>
                   {paragraph}
@@ -199,7 +199,7 @@ function LegalModal({
           documents={documents}
           header={
             <div className="flex items-start justify-between pb-3">
-              <p className="text-[20px] font-bold text-foreground">{copy.title}</p>
+              <p className="text-[20px] font-semibold text-foreground">{copy.title}</p>
               <button
                 aria-label={copy.close}
                 className="-mr-2 -mt-1 flex size-10 items-center justify-center rounded-[10px] text-[#6b6878] hover:bg-[#f7f7f9]"

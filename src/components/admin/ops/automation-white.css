@@ -206,19 +206,19 @@
   font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", "Hiragino Sans", sans-serif; font-size: 15px; line-height: 1.55; color: #1d1c1d;
 }
 .adm .atw-slack__h { display: flex; align-items: baseline; gap: 8px; }
-.adm .atw-slack__h b { font-size: 15px; font-weight: 800; }
+.adm .atw-slack__h b { font-size: 15px; font-weight:600; }
 .adm .atw-slack__tag { font-size: 11px; color: #616061; background: #eee; border-radius: 3px; padding: 0 4px; }
 .adm .atw-slack__time { font-size: 12px; color: #616061; }
 .adm .atw-slack__msg { display: flex; flex-direction: column; }
 .adm .atw-slack__ln { white-space: pre-wrap; word-break: break-word; min-height: 1.55em; }
-.adm .atw-slack__ln b { font-weight: 700; }
+.adm .atw-slack__ln b { font-weight:600; }
 .adm .atw-slack__note { font-size: 13px; color: var(--atw-faint); padding: 6px 0; }
 .adm .atw-card { margin-top: 4px; display: flex; flex-direction: column; gap: 8px; }
-.adm .atw-card__h { font-size: 17px; font-weight: 800; }
+.adm .atw-card__h { font-size: 17px; font-weight:600; }
 .adm .atw-card__f { display: flex; flex-direction: column; gap: 6px; }
 .adm .atw-card__f > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .adm .atw-card__f span { display: flex; flex-direction: column; }
-.adm .atw-card__f span b { font-weight: 700; }
+.adm .atw-card__f span b { font-weight:600; }
 .adm .atw-card__c { font-size: 13px; color: #616061; }
 .adm .atw-card__l { color: #1264a3; font-weight: 600; }
 .adm .atw-foot { display: flex; align-items: center; gap: 12px; }

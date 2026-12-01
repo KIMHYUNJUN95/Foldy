@@ -58,7 +58,7 @@ export function DeleteAccountSheet({ copy, triggerClassName }: { copy: Copy; tri
         <BottomSheet
           ariaLabel={copy.deleteAccountTitle}
           header={
-            <h3 className="text-xl font-black">{copy.deleteAccountTitle}</h3>
+            <h3 className="text-xl font-semibold">{copy.deleteAccountTitle}</h3>
           }
           onClose={() => setOpen(false)}
         >
@@ -77,7 +77,7 @@ export function DeleteAccountSheet({ copy, triggerClassName }: { copy: Copy; tri
               ) : null}
               <form action={onDelete} className="mt-4 space-y-2">
                 <SubmitButton
-                  className="h-12 w-full rounded-xl font-black"
+                  className="h-12 w-full rounded-xl font-semibold"
                   variant="destructive"
                 >
                   {copy.deleteAccountConfirm}

@@ -24,11 +24,11 @@ export default async function SupportPage({ searchParams }: PageProps) {
         <p className="mt-3 text-[14.5px] leading-7">{content.summary}</p>
 
         <section className="mt-6 rounded-xl border border-border bg-muted/20 px-4 py-4">
-          <h2 className="text-[16px] font-extrabold">{content.contactHeading}</h2>
+          <h2 className="text-[16px] font-semibold">{content.contactHeading}</h2>
           <p className="mt-2 text-[14px] leading-7 text-slate-700">{content.contactBody}</p>
           {supportEmail ? (
             <a
-              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13.5px] font-bold text-primary-foreground"
+              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13.5px] font-semibold text-primary-foreground"
               href={`mailto:${supportEmail}?subject=${encodeURIComponent("[Foldy] " + content.title)}`}
             >
               {t.contactEmailCta}
@@ -40,11 +40,11 @@ export default async function SupportPage({ searchParams }: PageProps) {
         </section>
 
         <section className="mt-8">
-          <h2 className="text-[16px] font-extrabold">{content.faqHeading}</h2>
+          <h2 className="text-[16px] font-semibold">{content.faqHeading}</h2>
           <dl className="mt-3 divide-y-[0.5px] divide-[var(--separator)]">
             {content.faqs.map((faq) => (
               <div className="py-3.5" key={faq.q}>
-                <dt className="text-[14px] font-bold">{faq.q}</dt>
+                <dt className="text-[14px] font-semibold">{faq.q}</dt>
                 <dd className="mt-1 text-[14px] leading-7 text-slate-700">{faq.a}</dd>
               </div>
             ))}

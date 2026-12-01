@@ -36,7 +36,7 @@
 .shf-mode__hint.is-nudge { color: #5a30cf; font-weight: 600; }
 .shf-mode__count { display: flex; align-items: baseline; flex-wrap: wrap; font-size: 13px; line-height: 18px; color: #3b2a7a; font-weight: 500; white-space: pre; }
 .shf-mode__n { display: inline-flex; height: 18px; overflow: hidden; }
-.shf-mode__n b { display: inline-block; font-weight: 700; font-variant-numeric: tabular-nums; }
+.shf-mode__n b { display: inline-block; font-weight:600; font-variant-numeric: tabular-nums; }
 .shf-mode__n b.is-tick { animation: shf-tick 260ms cubic-bezier(.23, 1, .32, 1); }
 .shf-sw { position: relative; width: 51px; height: 31px; flex: none; padding: 0; border: 0; border-radius: 16px; background: #e4e3e9; cursor: pointer; transition: background 180ms ease; }
 .shf-sw i { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(22, 20, 31, .18); transition: transform 180ms cubic-bezier(.23, 1, .32, 1), width 180ms cubic-bezier(.23, 1, .32, 1); }
@@ -47,13 +47,6 @@
 @keyframes shf-nudge { 0%, 100% { background-color: transparent; } 30% { background-color: #efeafb; } }
 @keyframes shf-knob-nudge { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(5px); } 55% { transform: translateX(-2px); } }
 @keyframes shf-tick { from { transform: translateY(55%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-
-/* 끈 뒤 「N월 신청 N일 · 저장돼 있어요」 — 공용 토스트 움직임(useToastMotion), 탭바 위 */
-.shf-toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 100px); z-index: 60; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 999px; background: #1c1a24; color: #fff; font-size: 15px; font-weight: 500; white-space: nowrap; box-shadow: 0 8px 24px rgba(20, 16, 40, .22); animation: shf-toast-in 260ms cubic-bezier(.23, 1, .32, 1) both; }
-.shf-toast svg { width: 18px; height: 18px; flex: none; fill: none; }
-.shf-toast circle { stroke: #c9b8f7; stroke-width: 1.6; }
-.shf-toast path { stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; animation: shf-ring-draw 320ms cubic-bezier(.23, 1, .32, 1) 120ms both; }
-@keyframes shf-toast-in { from { transform: translate(-50%, 12px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 
 /* 달력 */
 .shf-calbox { display: flex; flex-direction: column; gap: 4px; }
@@ -71,7 +64,7 @@
 .shf-day__m { height: 15px; font-size: 12px; line-height: 15px; font-weight: 600; white-space: nowrap; }
 .shf-day.is-past .shf-day__n, .shf-day.is-worked .shf-day__n { color: #aeaeb2; }
 .shf-day.is-assigned .shf-day__n { background: #7a52e6; color: #fff; font-weight: 600; }
-.shf-day.is-assigned .shf-day__m { color: #5a30cf; font-weight: 700; }
+.shf-day.is-assigned .shf-day__m { color: #5a30cf; font-weight:600; }
 .shf-day.is-waiting .shf-day__n { color: #3b2a7a; font-weight: 500; }
 /* 신청 원 — SVG 로 그려서 넣을 때 12시부터 한 바퀴 그린다(is-just-on), 뺄 때 줄며 사라진다(is-just-off). */
 .shf-day__t { position: relative; }
@@ -119,7 +112,6 @@
 
 /* 버튼 — 주요 동작은 둥근 알약 하나, 취소 요청은 빨간 글자 */
 .shf-btn { display: inline-flex; align-items: center; justify-content: center; height: 50px; padding: 0 28px; border: 0; border-radius: 999px; font: inherit; font-size: 17px; font-weight: 600; text-decoration: none; cursor: pointer; transition: transform 160ms cubic-bezier(.23, 1, .32, 1), opacity 150ms ease; }
-.shf-btn:active:not(:disabled) { transform: scale(.97); }
 .shf-btn:disabled { opacity: .5; }
 .shf-btn.is-pri { background: #7a52e6; color: #fff; }
 .shf-btn.is-gray { background: #f4f4f7; color: #3a3746; }
@@ -180,7 +172,7 @@
 .shf-fact { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; box-sizing: border-box; border-bottom: .5px solid #e4e3e9; text-decoration: none; color: inherit; }
 .shf-fact > span { width: 88px; flex: none; font-size: 15px; color: #6b6878; }
 .shf-fact > b { flex: 1; min-width: 0; font-size: 17px; font-weight: 400; line-height: 22px; font-variant-numeric: tabular-nums; }
-.shf-fact > b.is-code { font-weight: 700; letter-spacing: .06em; }
+.shf-fact > b.is-code { font-weight:600; letter-spacing: .06em; }
 .shf-fact.is-link > span { flex: 1; width: auto; font-size: 17px; color: #7a52e6; }
 .shf-now__inline { display: none; padding-top: 16px; }
 /* 청소 중 — 큰 흐른 시간(이 화면의 기억 포인트) + 시작 시각, 분실물 · 고장 바로가기. 「보통 N분」은 기록이 쌓이면(문서 37 「남은 것」). */
@@ -229,7 +221,6 @@
 
 /* 폴드(≥ 600) — 가운데 넓게, 칸 키우기, 청소 시작은 본문 안 */
 @media (min-width: 600px) {
-  .shf-toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); }
   .shf-main { max-width: 600px; margin: 0 auto; padding: 16px 32px 32px; }
   .shf-day { height: 66px; }
   .shf-day__n { width: 42px; height: 42px; }
@@ -256,7 +247,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .shf-day__n, .shf-btn, .shf-prog__bar i, .shf-sw, .shf-sw i { transition: none; }
-  .shf-day__ring, .shf-day__ring circle, .shf-day__n, .shf-mode, .shf-sw, .shf-mode__n b, .shf-toast, .shf-toast path { animation: none !important; }
+  .shf-day__ring, .shf-day__ring circle, .shf-day__n, .shf-mode, .shf-sw, .shf-mode__n b { animation: none !important; }
   .shf-day.is-free .shf-day__ring { display: none; }
   .shf-timer__t, .shf-cap.is-live::before { animation: none; }
 }

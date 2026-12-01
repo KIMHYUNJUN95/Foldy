@@ -9,7 +9,9 @@ import { buildAdminTableWorkbookBase64, type AdminTableSheet } from "@/lib/admin
 import { opsRevenuePayloadFits } from "@/lib/admin-export-limits";
 import { getDictionary } from "@/lib/i18n";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
-import { changePct } from "@/lib/ops-revenue";
+import { changePct, type RevenueMode, type RevenueRange } from "@/lib/ops-revenue";
+import { isOpsMonthKey, isOpsPeriod, opsMonthLong, opsPeriodLabel } from "@/lib/ops-export-labels";
+import { localizeBuildingName } from "@/lib/room-label-normalization";
 
 // 공용 계약(CLAUDE.md §4b): 버튼은 <AdminExportButtons>, 워크북은 buildAdminTableWorkbookBase64,
 // 인쇄본은 buildAdminTableReportHtml — 같은 입력 형태. 로케일은 서버가 세션에서 정한다.
@@ -27,13 +29,14 @@ export type OpsRevenueExportRow = {
 };
 
 export type OpsRevenueExportPayload = {
-  rangeLabel: string;
+  /** 기간 — 글자는 서버가 세션 로케일로 만든다(§4b). */
+  mode: RevenueMode;
+  range: RevenueRange;
+  /** 건물 이름은 정식(한국어) 이름 그대로 — 서버가 보는 사람 언어로 바꾼다. */
   rows: OpsRevenueExportRow[];
   total: OpsRevenueExportRow;
-  /** 「건물 × 월」 시트 — 머리 글자와 건물마다 달별 매출. */
-  monthLabels: string[];
-  /** 15달의 처음 – 끝(「건물 × 월」 시트 제목). */
-  monthRangeLabel: string;
+  /** 「건물 × 월」 시트 — 달 키(`YYYY-MM`) 순서대로 건물마다 달별 매출. 머리 글자 · 제목은 서버가 만든다. */
+  months: string[];
   monthly: Array<{ name: string; values: Array<number | null> }>;
   /** 합계에 넣은 건물의 달별 합. */
   monthlyTotal: number[];
@@ -41,9 +44,19 @@ export type OpsRevenueExportPayload = {
 
 const yen = (value: number, localeTag: string) => `¥${Math.round(value).toLocaleString(localeTag)}`;
 
-function sheetsOf(payload: OpsRevenueExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
-  const t = getDictionary(meta.locale).opsRevenue;
+function sheetsOf(input: OpsRevenueExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
+  const dict = getDictionary(meta.locale);
+  const t = dict.opsRevenue;
   const tag = meta.localeTag;
+  const bName = (name: string) => localizeBuildingName(name, dict.cleaning.buildingLabels);
+  const payload = {
+    ...input,
+    monthLabels: input.months.map((month) => opsMonthLong(month, tag)),
+    monthRangeLabel: `${opsMonthLong(input.months[0], tag)} – ${opsMonthLong(input.months[input.months.length - 1], tag)}`,
+    monthly: input.monthly.map((row) => ({ ...row, name: bName(row.name) })),
+    rangeLabel: opsPeriodLabel(input.mode, input.range, tag, t.fiscalLabel),
+    rows: input.rows.map((row) => ({ ...row, name: bName(row.name) })),
+  };
   const pct = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)}%`);
   const money = (value: number | null) => (value === null ? "—" : yen(value, tag));
   const change = (row: OpsRevenueExportRow) => {
@@ -109,6 +122,17 @@ function sheetsOf(payload: OpsRevenueExportPayload, meta: AdminExportMeta): Admi
   ];
 }
 
+/** 크기 상한 + 클라이언트가 보낸 기간 · 달 키 모양 검사(글자는 서버가 만든다). */
+function revenuePayloadValid(payload: OpsRevenueExportPayload): boolean {
+  return (
+    opsRevenuePayloadFits(payload) &&
+    isOpsPeriod(payload) &&
+    Array.isArray(payload.months) &&
+    payload.months.length > 0 &&
+    payload.months.every(isOpsMonthKey)
+  );
+}
+
 async function requireRevenueExport() {
   const session = await requireAdminSession();
   return canAccessOpsAdmin(session) ? session : null;
@@ -117,7 +141,7 @@ async function requireRevenueExport() {
 export async function exportOpsRevenueWorkbook(payload: OpsRevenueExportPayload): Promise<AdminWorkbookExportResult> {
   const session = await requireRevenueExport();
   if (!session) return { ok: false, reason: "error" };
-  if (!opsRevenuePayloadFits(payload)) return { ok: false, reason: "error" };
+  if (!revenuePayloadValid(payload)) return { ok: false, reason: "error" };
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);
@@ -140,7 +164,7 @@ export async function exportOpsRevenueWorkbook(payload: OpsRevenueExportPayload)
 export async function exportOpsRevenueReport(payload: OpsRevenueExportPayload): Promise<AdminReportExportResult> {
   const session = await requireRevenueExport();
   if (!session) return { ok: false, reason: "error" };
-  if (!opsRevenuePayloadFits(payload)) return { ok: false, reason: "error" };
+  if (!revenuePayloadValid(payload)) return { ok: false, reason: "error" };
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);

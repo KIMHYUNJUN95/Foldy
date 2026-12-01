@@ -343,8 +343,8 @@
   box-shadow: 0 8px 18px -18px rgba(20, 32, 43, 0.42);
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--faint);
 }
 
@@ -622,8 +622,8 @@
 .adm .admcal__legend-label {
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--faint);
 }
 
@@ -835,8 +835,8 @@
 .adm .admcal__table th {
   color: var(--faint);
   font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .adm .admcal__table-group td {
@@ -1087,7 +1087,7 @@
   font-size: 10px;
   font-weight: 600;
   color: var(--faint);
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .adm .admcal__stay-node strong {
@@ -1183,7 +1183,7 @@
   color: var(--faint);
   font-size: 10px;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 .adm .admcal__kv-list dd {

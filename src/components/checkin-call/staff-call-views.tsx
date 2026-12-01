@@ -14,7 +14,7 @@ import "./staff-call.css";
 
 export type StaffCallCopy = Dictionary["checkinCall"];
 
-const PRESS = "transition-transform duration-[120ms] ease-[cubic-bezier(.23,1,.32,1)] active:scale-[.97]";
+const PRESS = "";
 // BottomSheet 기본(z-80)이나 콘솔 패널 위로 — 어느 화면에서든 전화가 보여야 한다.
 const CALL_Z = "z-[200]";
 export const STAY_SHEET_Z = "z-[210]";

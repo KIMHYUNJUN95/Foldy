@@ -150,7 +150,7 @@ export function LanguageSheet({ locale, next, view }: LanguageSheetProps) {
         <BottomSheet onClose={() => setOpen(null)} ariaLabel={SHEET_TITLE}>
           {({ close }) => (
             <div className="pt-1">
-              <p className="mb-[14px] text-center text-[15px] font-extrabold text-foreground">
+              <p className="mb-[14px] text-center text-[15px] font-semibold text-foreground">
                 {SHEET_TITLE}
               </p>
               {OPTIONS.map((o) => {
@@ -169,14 +169,14 @@ export function LanguageSheet({ locale, next, view }: LanguageSheetProps) {
                     <span
                       className={
                         active
-                          ? "flex size-[30px] flex-none items-center justify-center rounded-full bg-primary text-[13px] font-extrabold text-primary-foreground"
-                          : "flex size-[30px] flex-none items-center justify-center rounded-full bg-muted text-[13px] font-extrabold text-[#3a3746]"
+                          ? "flex size-[30px] flex-none items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-primary-foreground"
+                          : "flex size-[30px] flex-none items-center justify-center rounded-full bg-muted text-[13px] font-semibold text-[#3a3746]"
                       }
                     >
                       {o.flag}
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[15px] font-bold text-foreground">{o.name}</span>
+                      <span className="block text-[15px] font-semibold text-foreground">{o.name}</span>
                       <span className="mt-px block text-[11.5px] font-semibold text-text-done">
                         {o.roman}
                       </span>

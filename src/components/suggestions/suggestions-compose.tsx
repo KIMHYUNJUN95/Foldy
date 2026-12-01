@@ -288,7 +288,7 @@ export function SuggestionsCompose({
     <div className="sgw sgw-c">
       <div className="sgw-c__bar">
         <h1>{isEdit ? copy.editTitle : copy.composeTitle}</h1>
-        <button className="sgw-c__send" data-press="off" disabled={isPending} onClick={submit} type="button">
+        <button className="sgw-c__send" disabled={isPending} onClick={submit} type="button">
           {isPending ? pendingLabel : idleLabel}
         </button>
       </div>

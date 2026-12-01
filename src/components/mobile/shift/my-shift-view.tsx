@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { requestShiftCancel, toggleMyShift } from "@/app/mobile/shift/actions";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useIsTablet } from "@/components/shell/split-list";
-import { useToastMotion } from "@/components/shell/use-toast-motion";
+import { TaskToast } from "@/components/tasks/task-toast";
 import { dayLabel, monthName, monthTitle, timeLabel, weekdayShort } from "@/components/admin/cleaning-assign/format";
 import { fill, type CleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import type { MyShiftDay, MyShiftDetail } from "@/lib/cleaning-assign/data";
@@ -55,7 +55,6 @@ export function MyShiftView({ copy, locale, ym, today, nextYm, days, details, up
   const [tick, setTick] = useState(0);
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const toastRef = useToastMotion<HTMLDivElement>(() => setSavedToast(null));
   const queue = useRef<Promise<void>>(Promise.resolve());
   const inflight = useRef(0);
   const failed = useRef<Set<string>>(new Set());
@@ -400,15 +399,7 @@ export function MyShiftView({ copy, locale, ym, today, nextYm, days, details, up
         </aside>
       ) : null}
 
-      {savedToast ? (
-        <div ref={toastRef} className="shf-toast" role="status">
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <circle cx="9" cy="9" r="8" />
-            <path d="M5.4 9.2l2.4 2.4 4.8-5" pathLength={100} />
-          </svg>
-          <span>{savedToast}</span>
-        </div>
-      ) : null}
+      {savedToast ? <TaskToast icon={Check} low message={savedToast} under onDismiss={() => setSavedToast(null)} /> : null}
 
       {sheetDate ? (
         <BottomSheet onClose={() => setSheetDate(null)} ariaLabel={dayLabel(sheetDate, locale)}>

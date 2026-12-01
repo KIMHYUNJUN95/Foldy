@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import { CircleAlert } from "lucide-react";
-import { useToastMotion } from "@/components/shell/use-toast-motion";
+import { TaskToast } from "@/components/tasks/task-toast";
 
 /** 급여 준비 알림 — 한 줄 먹색 알약. `undo` 는 6초 · 줄어드는 줄, `done` 2초, `bad` 5초(빨간 기운). 모양은 사용자 관리와 같은 가족. */
 export type PayrollToastState = { id: number; kind: "undo" | "done" | "bad"; text: string; onUndo?: () => void };
@@ -20,26 +19,19 @@ export function PayrollToast({ toast, undoLabel, onDismiss }: { toast: PayrollTo
     const timer = setTimeout(() => dismissRef.current(), wait);
     return () => clearTimeout(timer);
   }, [wait]);
-  const ref = useToastMotion<HTMLDivElement>(onDismiss);
-
+  // 모양 · 위치 · 움직임(밀어서 치우기 · 사라질 때)은 공용 토스트(`TaskToast` + `useToastMotion`) 하나.
   if (typeof document === "undefined") return null;
-  return createPortal(
-    <div className={`mpp-toast${toast.kind === "bad" ? " is-bad" : ""}`} ref={ref} role={toast.kind === "bad" ? "alert" : "status"}>
-      {toast.kind === "bad" ? <CircleAlert aria-hidden="true" /> : null}
-      <span>{toast.text}</span>
-      {toast.kind === "undo" && toast.onUndo ? (
-        <button
-          type="button"
-          onClick={() => {
-            toast.onUndo?.();
-            onDismiss();
-          }}
-        >
-          {undoLabel}
-        </button>
-      ) : null}
-      {toast.kind === "undo" ? <i className="mpp-toast__life" aria-hidden="true" style={{ animationDuration: `${wait}ms` }} /> : null}
-    </div>,
-    document.body,
+  return (
+    <TaskToast
+      action={toast.kind === "undo" && toast.onUndo ? { label: undoLabel, icon: null, onAction: () => { toast.onUndo?.(); onDismiss(); } } : undefined}
+      elevated
+      low
+      icon={toast.kind === "bad" ? CircleAlert : undefined}
+      lifeMs={toast.kind === "undo" ? wait : undefined}
+      message={toast.text}
+      onDismiss={onDismiss}
+      role={toast.kind === "bad" ? "alert" : "status"}
+      tone={toast.kind === "bad" ? "danger" : "neutral"}
+    />
   );
 }

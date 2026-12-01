@@ -434,7 +434,7 @@ export function AttendancePay({
                       }}
                     >
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 800 }}>{d.dateLabel}</div>
+                        <div style={{ fontSize: 13, fontWeight: 600 }}>{d.dateLabel}</div>
                         <div className="mono" style={{ fontSize: 12, color: "var(--att-muted)", marginTop: 3 }}>
                           {s.clockInLabel ?? "--:--"} –{" "}
                           {s.clockOutLabel ?? (s.excludeReason === "open" ? copy.sessOpen : copy.histNoRecord)}

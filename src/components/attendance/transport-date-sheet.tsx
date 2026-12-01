@@ -4,13 +4,6 @@ import { useMemo, useState } from "react";
 import "./transport.css";
 import type { Dictionary } from "@/lib/i18n";
 
-function ArrowLeft() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path d="M19 12H5M11 6l-6 6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 function ChevLeft() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -47,8 +40,6 @@ type Props = {
   localeTag: string;
   /** 확인(날짜 확정) → 부모가 폼으로 복귀시킴. */
   onConfirm: (iso: string) => void;
-  /** 뒤로(날짜 변경 없이) → 폼으로 복귀. */
-  onBack: () => void;
   /**
    * 'YYYY-MM' — 정산서의 달. 주면 그 달만 고를 수 있다(달 이동 · 다른 달 칸 · 그 달이 아닐 때의 「오늘」 잠금).
    * 서버도 같은 판정을 한다(`createTransportItemAction` — 사용일은 정산서 달 안).
@@ -60,7 +51,7 @@ type Props = {
  * 캘린더 패널 — BottomSheet를 직접 들지 않는다.
  * 항목 추가 시트 내부에서 폼과 "교체"되어 단일 시트로 표시된다(겹침 방지).
  */
-export function CalendarPanel({ value, dict, localeTag, onConfirm, onBack, monthKey }: Props) {
+export function CalendarPanel({ value, dict, localeTag, onConfirm, monthKey }: Props) {
   const t = dict.transport;
   const today = todayTokyo();
   const locked = Boolean(monthKey && /^\d{4}-\d{2}$/.test(monthKey));
@@ -130,16 +121,9 @@ export function CalendarPanel({ value, dict, localeTag, onConfirm, onBack, month
   return (
     <div className="trn trn-cal-root">
       <div className="trn-cal">
-        {/* Header: 뒤로 + 월 네비게이션 */}
+        {/* Header: 월 네비게이션 (시트 안 뒤로 단추 없음 — 확인 단추 · 끌어내리기 · 스크림으로 닫는다) */}
         <div className="trn-cal-head">
-          <button
-            type="button"
-            className="trn-cal-nav"
-            onClick={onBack}
-            aria-label={t.calConfirm}
-          >
-            <ArrowLeft />
-          </button>
+          <span className="trn-cal-spacer" />
           <div className="trn-cal-navgrp">
             <button
               type="button"

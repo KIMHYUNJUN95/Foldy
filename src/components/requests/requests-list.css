@@ -33,7 +33,7 @@
 .row-collapse > .rqw-row { transition: background 150ms ease, transform 140ms ease, padding 260ms var(--ease-out), min-height 260ms var(--ease-out); }
 .row-collapse[data-leaving] > .rqw-row { min-height: 0; padding-block: 0; border-top-width: 0; }
 .row-collapse:first-child[data-leaving] + .row-collapse > .rqw-row { border-top-width: 0; }
-.rqw-row:active { transform: scale(.99); background: #faf9fc; }
+.rqw-row:active { background: #faf9fc; }
 @media (hover: hover) { .rqw-row:hover { background: #faf9fc; } }
 .rqw-row__ic { display: grid; place-items: center; width: 28px; flex: none; color: #6b6878; }
 .rqw-row__ic svg { width: 19px; height: 19px; stroke-width: 1.7; }
@@ -64,7 +64,6 @@
 .rqw-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .rqw-quick a { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px 8px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: #f7f7f9; color: #16141f; font-size: 14px; font-weight: 500; line-height: 1.2; text-decoration: none; transition: background 150ms ease, transform 140ms ease; }
 .rqw-quick a > span { min-width: 0; text-align: left; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
-.rqw-quick a:active { transform: scale(.97); }
 @media (hover: hover) { .rqw-quick a:hover { background: #f1f0f5; } }
 .rqw-quick a svg { width: 17px; height: 17px; flex: none; color: #7a52e6; }
 @media (prefers-reduced-motion: reduce) { .rqw-row, .rqw-quick a { transition: none; } }
@@ -106,7 +105,6 @@
 @keyframes mdw-pop-lfa { from { transform: scale(.4); opacity: 0; } }
 .lfa-sheet__foot { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-top: 10px; }
 .lfa-sheet__foot button { height: 48px; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: transform 140ms ease; }
-.lfa-sheet__foot button:active { transform: scale(.98); }
 .lfa-sheet__reset { background: #f4f4f7; color: #3a3746; }
 .lfa-sheet__reset:disabled { opacity: .45; }
 .lfa-sheet__apply { background: #7a52e6; color: #fff; }

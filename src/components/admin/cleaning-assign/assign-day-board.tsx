@@ -1253,8 +1253,15 @@ function AddRoomDialog({
           <span>{copy.peopleOptional}</span>
           <div className="cas-chips">
             {userIds.map((id) => (
-              <button key={id} type="button" className="cas-chip is-x" onClick={() => setUserIds(userIds.filter((u) => u !== id))}>
-                {people.find((p) => p.userId === id)?.name} ✕
+              <button
+                key={id}
+                type="button"
+                className="cas-chip is-x"
+                aria-label={copy.removePerson.replace("{name}", people.find((p) => p.userId === id)?.name ?? "")}
+                onClick={() => setUserIds(userIds.filter((u) => u !== id))}
+              >
+                {people.find((p) => p.userId === id)?.name}
+                <X aria-hidden="true" size={12} strokeWidth={2.2} style={{ marginLeft: 4 }} />
               </button>
             ))}
           </div>

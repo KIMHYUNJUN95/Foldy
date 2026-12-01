@@ -482,7 +482,7 @@ export function LeaveRequestModal({
                 })}
               </div>
               {keepOneHint ? (
-                <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--danger)" }}>{lc.formOffDayKeepOne}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--danger)" }}>{lc.formOffDayKeepOne}</span>
               ) : null}
             </div>
           ) : null}
@@ -523,7 +523,7 @@ export function LeaveRequestModal({
           </div>
 
           {submitErr ? (
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--danger)" }}>{submitErr}</div>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--danger)" }}>{submitErr}</div>
           ) : null}
         </div>
 

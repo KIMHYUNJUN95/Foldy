@@ -289,7 +289,7 @@ export function ImageLightbox({
     >
       {/* 상단 글래스 바 — 카운터 + 닫기. */}
       <div className="flex items-center justify-between px-4 pb-3 pt-[max(14px,env(safe-area-inset-top))]">
-        <span className="rounded-full bg-white/12 px-3 py-1 text-[12.5px] font-bold tabular-nums text-white/90 backdrop-blur-md ring-1 ring-inset ring-white/15">
+        <span className="rounded-full bg-white/12 px-3 py-1 text-[12.5px] font-semibold tabular-nums text-white/90 backdrop-blur-md ring-1 ring-inset ring-white/15">
           {activeIndex + 1} / {urls.length}
         </span>
         <button

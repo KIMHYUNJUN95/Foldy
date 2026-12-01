@@ -36,7 +36,7 @@
 .mrl-h__t { display: flex; flex-direction: column; gap: 4px; }
 .mrl-h h1 { margin: 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -0.02em; }
 .mrl-h p { margin: 0; font-size: 13px; color: var(--mrl-soft); }
-.mrl-h p b { font-weight: 700; }
+.mrl-h p b { font-weight:600; }
 .mrl-search {
   display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 12px; background: var(--mrl-field);
 }
@@ -61,14 +61,13 @@
   transition: color 180ms ease, transform 160ms var(--mrl-ease);
 }
 .mrl-tab b { font-weight: 500; color: var(--text-done); transition: color 180ms ease; }
-.mrl-tab.is-on { color: var(--mrl-ink); font-weight: 700; }
+.mrl-tab.is-on { color: var(--mrl-ink); font-weight:600; }
 .mrl-tab.is-on b { color: var(--mrl-pri); }
-.mrl-tab:active { transform: scale(.97); }
 
 /* ── 건물 머리 ── */
 .mrl-bh { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; border-bottom: 0.5px solid var(--separator); animation: mrl-fade 220ms ease both; }
 .mrl-bh__t { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-.mrl-bh h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.mrl-bh h2 { margin: 0; font-size: 18px; font-weight:600; letter-spacing: -0.02em; }
 .mrl-bh__t span { font-size: 13px; color: var(--mrl-faint); }
 .mrl-bh__addr { margin: 0; font-size: 13px; line-height: 1.5; color: var(--mrl-soft); }
 .mrl-bh__addr a { font-weight: 600; color: var(--mrl-pri-ink); text-decoration: none; }
@@ -92,7 +91,7 @@
 }
 .mrl-tl svg { width: 13px; height: 13px; }
 .mrl-tl.is-ink { color: var(--mrl-ink2); }
-.mrl-tl:active { transform: scale(.97); opacity: .7; }
+.mrl-tl:active { opacity: .7; }
 
 /* ── 객실 줄 ── */
 .mrl-list { display: flex; flex-direction: column; }
@@ -124,7 +123,6 @@
   transition: transform 160ms var(--mrl-ease), background-color 200ms ease, color 200ms ease;
 }
 .mrl-copy.is-sm { height: 36px; min-width: 60px; padding: 0 12px; }
-.mrl-copy:active { transform: scale(.97); }
 .mrl-copy.is-done { background: var(--mrl-green-bg); color: var(--mrl-green); }
 /* 줄 안 「복사」는 연보라 알약 대신 보라 글자 단추(누름 칸 44px 유지) · 줄의 「판매 중」은 회색(2026-11-30 unslop) */
 .mrl-row .mrl-copy:not(.is-sm), .mrl-row .mrl-copy.is-done { min-width: 56px; padding: 0 8px; background: transparent; }
@@ -142,7 +140,7 @@
 .mrl-u { display: flex; flex-direction: column; gap: 6px; padding: 16px 0; border-top: 0.5px solid var(--separator); }
 .mrl-u:first-child { border-top: 0; }
 .mrl-u__t { display: flex; align-items: center; gap: 10px; }
-.mrl-u__t b { font-size: 15px; font-weight: 700; }
+.mrl-u__t b { font-size: 15px; font-weight:600; }
 .mrl-u__on { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--mrl-soft); }
 .mrl-u__on i { width: 6px; height: 6px; border-radius: 50%; background: var(--mrl-green); }
 .mrl-u__off { font-size: 12px; color: var(--mrl-faint); }
@@ -152,12 +150,11 @@
 .mrl-u__url.is-bad { font-weight: 600; }
 .mrl-big {
   display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 48px; margin-top: 4px; border: 0; border-radius: 12px;
-  background: var(--mrl-sel); font-size: 15px; font-weight: 700; color: var(--mrl-pri-ink); cursor: pointer;
+  background: var(--mrl-sel); font-size: 15px; font-weight:600; color: var(--mrl-pri-ink); cursor: pointer;
   transition: transform 160ms var(--mrl-ease), background-color 200ms ease, color 200ms ease;
 }
 .mrl-big.is-pri { background: var(--mrl-pri); color: #fff; }
 .mrl-big.is-done { background: var(--mrl-green-bg); color: var(--mrl-green); }
-.mrl-big:active { transform: scale(.97); }
 .mrl-u__links { display: flex; flex-wrap: wrap; gap: 0 22px; margin-bottom: -8px; }
 .mrl-u__memo { margin: 4px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--mrl-field); font-size: 12.5px; line-height: 1.5; color: var(--mrl-ink2); }
 .mrl-d__foot { margin: 0; padding-top: 12px; border-top: 0.5px solid var(--separator); font-size: 12px; color: var(--mrl-faint); }
@@ -203,7 +200,6 @@
   .mrl-row, .mrl-bh, .mrl-pane .mrl-d { animation: none !important; }
   .mrl-check path { animation: none; stroke-dashoffset: 0; }
   .mrl-tab, .mrl-tab b, .mrl-copy, .mrl-big, .mrl-tl { transition: none !important; }
-  .mrl-tab:active, .mrl-copy:active, .mrl-big:active, .mrl-tl:active { transform: none !important; }
 }
 
 /* HIG 다듬기 2차(2026-10-20, HIG 캔버스 A2Links-* · 지금 A2LinksNow-*): 아래 줄 15 · 건물 탭 15 · 건물 이름 22 · 주소 15 · Booking 줄 13 ·
@@ -230,3 +226,5 @@
 @media (min-width: 1000px) and (min-height: 600px) {
   .mrl-tab b { font-size: 13px; }
 }
+/* 공용 누름 규칙(globals.css)은 자기 가로 손짓 영역(data-swipe-back="off") 안을 빼므로 눌림을 여기서 직접 — scale 대신 살짝 어둡게(2026-12-01). */
+.mrl-tab:active { filter: brightness(0.9); }

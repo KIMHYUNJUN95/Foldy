@@ -1041,7 +1041,7 @@ export function RequestsFilterView({
             {activeChips.map((chip) => (
               <button
                 key={chip.id}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/80 bg-white/80 px-2.5 py-1 text-[12px] font-bold text-slate-700 shadow-[0_8px_18px_-18px_rgba(31,58,95,0.4)] transition-colors hover:bg-slate-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200/80 bg-white/80 px-2.5 py-1 text-[12px] font-semibold text-slate-700 shadow-[0_8px_18px_-18px_rgba(31,58,95,0.4)] transition-colors hover:bg-slate-50"
                 onClick={chip.onClear}
                 type="button"
               >
@@ -1271,7 +1271,7 @@ export function RequestsFilterView({
               </div>
               <div>
                 <h3
-                  className="text-lg font-black tracking-tight text-foreground"
+                  className="text-lg font-semibold tracking-tight text-foreground"
                   id="delete-confirm-title"
                 >
                   {deleteCopy.confirmTitle}
@@ -1281,7 +1281,7 @@ export function RequestsFilterView({
                 </p>
               </div>
               <div className="w-full rounded-2xl border border-border/60 bg-muted/40 px-3 py-2.5">
-                <p className="truncate text-sm font-black text-foreground">
+                <p className="truncate text-sm font-semibold text-foreground">
                   {deleteTarget.title}
                 </p>
               </div>
@@ -1297,7 +1297,7 @@ export function RequestsFilterView({
               ) : null}
               <div className="grid grid-cols-2 gap-2">
                 <button
-                  className="inline-flex h-12 items-center justify-center rounded-xl border border-border bg-background/70 text-sm font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
+                  className="inline-flex h-12 items-center justify-center rounded-xl border border-border bg-background/70 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
                   disabled={isDeleting}
                   onClick={close}
                   type="button"
@@ -1305,7 +1305,7 @@ export function RequestsFilterView({
                   {deleteCopy.cancel}
                 </button>
                 <button
-                  className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl bg-red-500 text-sm font-black text-white transition-colors hover:bg-red-600 disabled:opacity-40"
+                  className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl bg-red-500 text-sm font-semibold text-white transition-colors hover:bg-red-600 disabled:opacity-40"
                   disabled={isDeleting}
                   onClick={handleConfirmDelete}
                   type="button"

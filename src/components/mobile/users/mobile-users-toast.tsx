@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import { CircleAlert } from "lucide-react";
-import { useToastMotion } from "@/components/shell/use-toast-motion";
+import { TaskToast } from "@/components/tasks/task-toast";
 
 /**
  * 모바일 사용자 관리 알림 — 판매 캘린더와 같은 **한 줄 알약**(먹색, 탭 바 위). 2026-10-20 시안 ⑦.
@@ -25,27 +24,19 @@ export function MobileUsersToast({ toast, undoLabel, onDismiss }: { toast: Users
     const timer = setTimeout(() => onDismissRef.current(), wait);
     return () => clearTimeout(timer);
   }, [wait]);
-  // 옆 · 아래로 밀면 치워진다 · 사라질 때 살짝 내려가며 흐려진다 — 모바일 토스트 공용(`useToastMotion`, 2026-10-21).
-  const ref = useToastMotion<HTMLDivElement>(onDismiss);
-
+  // 모양 · 위치 · 움직임(밀어서 치우기 · 사라질 때)은 공용 토스트(`TaskToast` + `useToastMotion`) 하나.
   if (typeof document === "undefined") return null;
-  return createPortal(
-    <div className={`muw-toast${toast.kind === "bad" ? " is-bad" : ""}`} ref={ref} role={toast.kind === "bad" ? "alert" : "status"}>
-      {toast.kind === "bad" ? <CircleAlert aria-hidden="true" /> : null}
-      <span>{toast.text}</span>
-      {toast.kind === "undo" && toast.onUndo ? (
-        <button
-          type="button"
-          onClick={() => {
-            toast.onUndo?.();
-            onDismiss();
-          }}
-        >
-          {undoLabel}
-        </button>
-      ) : null}
-      {toast.kind === "undo" ? <i className="muw-toast__life" aria-hidden="true" style={{ animationDuration: `${wait}ms` }} /> : null}
-    </div>,
-    document.body,
+  return (
+    <TaskToast
+      action={toast.kind === "undo" && toast.onUndo ? { label: undoLabel, icon: null, onAction: () => { toast.onUndo?.(); onDismiss(); } } : undefined}
+      low
+      under
+      icon={toast.kind === "bad" ? CircleAlert : undefined}
+      lifeMs={toast.kind === "undo" ? wait : undefined}
+      message={toast.text}
+      onDismiss={onDismiss}
+      role={toast.kind === "bad" ? "alert" : "status"}
+      tone={toast.kind === "bad" ? "danger" : "neutral"}
+    />
   );
 }

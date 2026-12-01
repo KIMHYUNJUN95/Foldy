@@ -26,10 +26,10 @@ export function PermissionDeniedSheet({
           <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-slate-50 text-slate-400">
             <Lock className="size-6" aria-hidden="true" />
           </span>
-          <p className="text-[15px] font-extrabold text-foreground">{title}</p>
+          <p className="text-[15px] font-semibold text-foreground">{title}</p>
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">{body}</p>
           <button
-            className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground"
+            className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground"
             onClick={close}
             type="button"
           >

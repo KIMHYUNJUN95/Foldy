@@ -83,7 +83,7 @@ export function GenderSegmented({
             onClick={() => select(option.code)}
             className={`relative z-[2] flex flex-1 items-center justify-center text-[13.5px] transition-colors ${
               isActive
-                ? "font-bold text-primary"
+                ? "font-semibold text-primary"
                 : "font-semibold text-muted-foreground"
             }`}
           >

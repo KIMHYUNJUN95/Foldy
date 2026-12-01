@@ -111,11 +111,16 @@ summary,
      써서 opacity 는 애니메이션에 묶여 지연(transition)이 안 걸린다 — 바로 옅어져 스크롤 때 깜빡였다. `!important` 는 화면의
      `transition-colors` 같은 유틸리티를 누르는 동안만 이기려고. 떼면 바로 돌아온다.
    - 화면을 밀거나 시트를 끄는 동안(`html[data-gesture]`)과 자기 가로 손짓이 있는 줄(`data-swipe-back="off"`) 안은 빼고,
-     개별로 끌 때는 `data-press="off"`. 상세 docs/product/16-mobile-navigation.md 「누름 반응」. */
+     개별로 끌 때는 `data-press="off"`.
+   - 범위(2026-12-01 넓힘): 셸 · 시트 밖 body 포털 겹화면(`[role="dialog"]` · `[data-native-back-overlay]` — 출퇴근 QR · 직원 통화 · 확인 모달)과
+     셸 없는 화면(`data-press-scope` — 오류 · 404 · 예약 바로가기, `.idc` 재류카드 흐름)도 들어온다.
+   - 요소별 `:active { transform: scale() }` 는 두지 않는다(2026-12-01 걷음). 예외: 탭바 · FAB · 더하기 타일 · 스위치 · 손짓의 일부 · `ui/button.tsx` ·
+     로그인 `.aw-btn`(셸 밖) · 줄 안쪽만 눌리는 카드(`.sgw-row` `.bgw-row` `.acw-row` `.nfw-row` 의 자식 — 줄 전체가 아니라 내용만 살짝 눌리는 의도된 모양) ·
+     `.sgw-own :is(a, button)`(내 글 줄 안의 작은 단추 — 줄 안쪽 눌림과 같은 계열). 상세 docs/product/16-mobile-navigation.md 「누름 반응」. */
 @layer base {
   @media (pointer: coarse) {
     html:not([data-gesture])
-      :where([data-shell-frame], [data-sheet])
+      :where([data-shell-frame], [data-sheet], [data-press-scope], [role="dialog"], [data-native-back-overlay], .idc)
       :where(a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary):not(
         [class*="active:"],
         [data-press="off"],
@@ -413,6 +418,39 @@ body:lang(ja) {
 .toast-dock {
   bottom: calc(var(--tabbar-h) + 40px);
 }
+/* 화면 바닥에 저장 줄 같은 고정 바가 탭바 위에 붙어 있을 때(자동화 설정 칸) — 그 위로. */
+.toast-dock--raised {
+  bottom: calc(var(--tabbar-h) + 117px);
+}
+/* `low` 토스트(시프트 · 사용자 관리 · 급여 · 운영 캘린더 · 자동화)만: 폴드 · 태블릿 · PC 는 하단 탭바가 없다 — 예전 자리인 화면 바닥 가까이.
+   그 밖의 `TaskToast`(투두 · 손님 메시지 · 청소 …)는 모든 폭에서 위 도크 자리를 지킨다(투두 선택 바 · FAB 와 겹치지 않게). */
+@media (min-width: 600px) {
+  .toast-dock--low {
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .toast-dock--low.toast-dock--raised {
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* 되돌릴 수 있는 시간 — 알약 아래 가는 줄이 줄어든다(`TaskToast` 의 `lifeMs`). */
+.toast-life {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: #9b7bf0;
+  transform-origin: left;
+  animation: toast-life linear forwards;
+}
+@keyframes toast-life {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-life { display: none; }
+}
 @keyframes toast-pop {
   from {
     opacity: 0;
@@ -589,7 +627,7 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
   color: #5a30cf;
 }
 .tabbar__item.is-active .lbl {
-  font-weight: 700;
+  font-weight:600;
 }
 .tabbar__fab {
   flex: 1;
@@ -622,7 +660,7 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 }
 .tabbar__fab .lbl {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--primary);
 }
 
@@ -648,7 +686,7 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 }
 .add-sheet__title {
   font-size: 17px;
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: -0.02em;
   margin: 0;
   white-space: nowrap;
@@ -717,7 +755,7 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 }
 .add-tile__label {
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--foreground);
 }
 
@@ -726,7 +764,7 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 .wordmark {
   font-family: var(--font-sans);
   font-style: normal;
-  font-weight: 700;
+  font-weight:600;
   letter-spacing: -0.03em;
 }
 

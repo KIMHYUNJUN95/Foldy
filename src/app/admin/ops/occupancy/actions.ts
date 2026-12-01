@@ -10,6 +10,9 @@ import { opsOccupancyPayloadFits } from "@/lib/admin-export-limits";
 import { getDictionary } from "@/lib/i18n";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { occupancyGrade } from "@/lib/ops-occupancy";
+import type { RevenueMode, RevenueRange } from "@/lib/ops-revenue";
+import { isOpsDay, isOpsMonthKey, isOpsPeriod, opsMonthLong, opsMonthShort, opsPeriodLabel } from "@/lib/ops-export-labels";
+import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 
 // 공용 계약(CLAUDE.md §4b): 버튼은 <AdminExportButtons>, 워크북은 buildAdminTableWorkbookBase64,
 // 인쇄본은 buildAdminTableReportHtml — 같은 입력 형태. 로케일은 서버가 세션에서 정한다.
@@ -24,25 +27,44 @@ export type OpsOccupancyExportRow = {
 };
 
 export type OpsOccupancyExportPayload = {
-  rangeLabel: string;
+  /** 기간 · 달 · 오늘은 날짜 키로 보낸다 — 글자는 서버가 세션 로케일로 만든다(§4b). 건물 · 객실 이름은 정식(한국어) 이름 그대로. */
+  mode: RevenueMode;
+  range: RevenueRange;
   rows: OpsOccupancyExportRow[];
   total: OpsOccupancyExportRow;
   /** 「객실 × 월」 — 12달. 값은 가동률(%), 문 열기 전은 `null`. */
-  roomMonthLabels: string[];
-  roomRangeLabel: string;
-  rooms: Array<{ name: string; values: Array<number | null> }>;
+  roomMonths: string[];
+  rooms: Array<{ property: string; label: string; values: Array<number | null> }>;
   /** 「앞으로 6달」 — 건물마다 달별 잡힌 판매 박 · 전체 박. */
-  forwardMonthLabels: string[];
-  forwardLabel: string;
+  forwardMonths: string[];
+  /** 「앞으로 6달」 기준일(도쿄 오늘, `YYYY-MM-DD`). */
+  today: string;
   forward: Array<{ name: string; cells: Array<{ occupied: number; available: number }> }>;
   forwardTotal: Array<{ occupied: number; available: number }>;
 };
 
-function sheetsOf(payload: OpsOccupancyExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
+function sheetsOf(input: OpsOccupancyExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
   const dict = getDictionary(meta.locale);
   const t = dict.opsOccupancy;
   const r = dict.opsRevenue;
   const tag = meta.localeTag;
+  const bName = (name: string) => localizeBuildingName(name, dict.cleaning.buildingLabels);
+  const payload = {
+    ...input,
+    forward: input.forward.map((row) => ({ ...row, name: bName(row.name) })),
+    forwardLabel: t.forwardBadge.replace("{today}", input.today),
+    forwardMonthLabels: input.forwardMonths.map((month) => opsMonthLong(month, tag)),
+    rangeLabel: opsPeriodLabel(input.mode, input.range, tag, r.fiscalLabel),
+    roomMonthLabels: input.roomMonths.map((month) => opsMonthShort(month, tag)),
+    roomRangeLabel: t.roomsRange
+      .replace("{from}", opsMonthLong(input.roomMonths[0], tag))
+      .replace("{to}", opsMonthLong(input.roomMonths[input.roomMonths.length - 1], tag)),
+    rooms: input.rooms.map((room) => ({
+      name: `${bName(room.property)} ${localizeRoomPlaceLabel(room.label, dict.cleaning.buildingLabels)}`,
+      values: room.values,
+    })),
+    rows: input.rows.map((row) => ({ ...row, name: bName(row.name) })),
+  };
   const n = (value: number) => value.toLocaleString(tag);
   const pctOf = (occupied: number, available: number) => (available > 0 ? (occupied / available) * 100 : null);
   const pct = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)}%`);
@@ -120,6 +142,18 @@ function sheetsOf(payload: OpsOccupancyExportPayload, meta: AdminExportMeta): Ad
   ];
 }
 
+/** 크기 상한 + 클라이언트가 보낸 기간 · 달 키 · 기준일 모양 검사(글자는 서버가 만든다). */
+function occupancyPayloadValid(payload: OpsOccupancyExportPayload): boolean {
+  return (
+    opsOccupancyPayloadFits(payload) &&
+    isOpsPeriod(payload) &&
+    payload.roomMonths.length > 0 &&
+    payload.roomMonths.every(isOpsMonthKey) &&
+    payload.forwardMonths.every(isOpsMonthKey) &&
+    isOpsDay(payload.today)
+  );
+}
+
 async function requireOccupancyExport() {
   const session = await requireAdminSession();
   return canAccessOpsAdmin(session) ? session : null;
@@ -128,7 +162,7 @@ async function requireOccupancyExport() {
 export async function exportOpsOccupancyWorkbook(payload: OpsOccupancyExportPayload): Promise<AdminWorkbookExportResult> {
   const session = await requireOccupancyExport();
   if (!session) return { ok: false, reason: "error" };
-  if (!opsOccupancyPayloadFits(payload)) return { ok: false, reason: "error" };
+  if (!occupancyPayloadValid(payload)) return { ok: false, reason: "error" };
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);
@@ -151,7 +185,7 @@ export async function exportOpsOccupancyWorkbook(payload: OpsOccupancyExportPayl
 export async function exportOpsOccupancyReport(payload: OpsOccupancyExportPayload): Promise<AdminReportExportResult> {
   const session = await requireOccupancyExport();
   if (!session) return { ok: false, reason: "error" };
-  if (!opsOccupancyPayloadFits(payload)) return { ok: false, reason: "error" };
+  if (!occupancyPayloadValid(payload)) return { ok: false, reason: "error" };
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);

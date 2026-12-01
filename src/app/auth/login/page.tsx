@@ -75,7 +75,7 @@ function ErrorBanner({ message }: { message: string }) {
   return (
     <div className="banner banner--danger">
       <span className="banner__ic"><Ic>{Warn}</Ic></span>
-      <div className="banner__s" style={{ color: "var(--danger)", fontWeight: 700 }}>{message}</div>
+      <div className="banner__s" style={{ color: "var(--danger)", fontWeight: 600 }}>{message}</div>
     </div>
   );
 }

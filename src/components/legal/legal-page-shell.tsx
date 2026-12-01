@@ -65,7 +65,7 @@ export function LegalPageShell({
       <div className="mx-auto w-full max-w-[760px] px-4 pb-16 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <Link
-            className="text-[13px] font-bold text-muted-foreground transition-colors hover:text-foreground"
+            className="text-[13px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
             href="/"
           >
             ← {t.backToApp}
@@ -75,7 +75,7 @@ export function LegalPageShell({
               <Link
                 aria-current={code === locale ? "true" : undefined}
                 className={cn(
-                  "rounded-full px-2.5 py-1 text-[12px] font-bold transition-colors",
+                  "rounded-full px-2.5 py-1 text-[12px] font-semibold transition-colors",
                   code === locale
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:bg-muted/60",
@@ -95,7 +95,7 @@ export function LegalPageShell({
             <Link
               aria-current={tab.key === active ? "page" : undefined}
               className={cn(
-                "shrink-0 rounded-full border px-3.5 py-2 text-[13px] font-bold transition-colors",
+                "shrink-0 rounded-full border px-3.5 py-2 text-[13px] font-semibold transition-colors",
                 tab.key === active
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-border bg-surface text-slate-600 hover:bg-muted/60",

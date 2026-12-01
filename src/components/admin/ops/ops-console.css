@@ -84,7 +84,7 @@
   padding: 6px 12px;
   border-radius: 9px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--adm-muted);
   white-space: nowrap;
   letter-spacing: -0.01em;
@@ -181,7 +181,7 @@
   background: color-mix(in oklab, var(--adm-primary) 8%, var(--card));
   color: var(--adm-primary);
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   white-space: nowrap;
   letter-spacing: -0.01em;
 }
@@ -216,7 +216,7 @@
   padding: 5px 11px;
   border-radius: 8px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--adm-muted);
   white-space: nowrap;
 }
@@ -228,10 +228,9 @@
 
 .ops__nav {
   display: inline-flex;
-  border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--card);
+  background: var(--surface2);
 }
 .ops__nav > * {
   height: 31px;
@@ -239,10 +238,9 @@
   display: flex;
   align-items: center;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
 }
-.ops__nav > * + * { border-left: 1px solid var(--line-soft); }
 
 /*
  * 가로축 라벨이 곧 **달력 방아쇠**다.
@@ -261,7 +259,7 @@
   justify-content: center;
   gap: 8px;
   font-size: 13px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -278,7 +276,7 @@
   padding: 0 13px;
   border-radius: 10px;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight:600;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink-soft);
@@ -358,7 +356,7 @@
   font-weight: 600;
   line-height: 1.55;
 }
-.ops__notice strong { font-weight: 800; }
+.ops__notice strong { font-weight:600; }
 
 /* ── 격자 ───────────────────────────────────────────────────────────── */
 
@@ -730,7 +728,7 @@
   padding: 64px 24px;
   text-align: center;
 }
-.ops__empty h2 { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+.ops__empty h2 { font-size: 15px; font-weight:600; letter-spacing: -0.02em; }
 .ops__empty p {
   font-size: 12.5px;
   font-weight: 600;
@@ -770,7 +768,7 @@
   padding: 0 13px;
   border-radius: 10px;
   font-size: 12.5px;
-  font-weight: 800;
+  font-weight:600;
   border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
   background: var(--danger-bg);
   color: var(--danger);
@@ -787,7 +785,7 @@
   background: var(--danger);
   color: #fff;
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -877,8 +875,8 @@
 .opsg__axis {
   font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--faint);
   margin-left: 5px;
   white-space: nowrap;
@@ -1153,7 +1151,6 @@
 .opsp__nx {
   flex: 1 1 0;
   padding: 11px 13px 12px;
-  border-left: 1px solid color-mix(in oklab, var(--adm-primary) 30%, var(--line));
   background: color-mix(in oklab, var(--adm-primary) 5%, var(--card));
 }
 .opsp__lbl {
@@ -1162,8 +1159,8 @@
   gap: 6px;
   font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--faint);
   /* 높이 고정 — 「변경」 쪽에만 %배지가 붙어 줄이 높아지면 두 칸의 가격 줄이 어긋났다(2026-10-01). */
   height: 14px;
@@ -1390,7 +1387,7 @@
 }
 .ops__meta.stale {
   color: var(--danger);
-  font-weight: 700;
+  font-weight:600;
 }
 .ops__meta.stale .ops__dot2 { background: var(--danger); }
 /* 실시간 연결 점(`beds24-live-dot.tsx`) — 초록 = 연결, 회색 = 끊김·재연결 중. */
@@ -1487,7 +1484,7 @@
   color: var(--danger);
   font-variant-numeric: tabular-nums;
 }
-.opsms__num span { font-size: 14px; font-weight: 800; color: var(--danger); }
+.opsms__num span { font-size: 14px; font-weight:600; color: var(--danger); }
 .opsms__desc {
   margin-top: 8px;
   font-size: 10.5px;
@@ -1505,7 +1502,7 @@
   background: var(--surface2);
   color: var(--soft);
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: -0.02em;
   text-align: center;
   cursor: pointer;
@@ -1522,7 +1519,7 @@
   min-width: 0;
   border-style: dashed;
   color: var(--faint);
-  font-weight: 700;
+  font-weight:600;
   cursor: text;
 }
 .opsms__custom::-webkit-outer-spin-button,
@@ -1552,14 +1549,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-weight: 700;
+  font-weight:600;
 }
-.opsms__rm { flex: 0 0 auto; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.opsms__rm { flex: 0 0 auto; font-weight:600; letter-spacing: -0.02em; color: var(--ink); }
 .opsms__dt {
   flex: 0 0 auto;
   margin-left: auto;
   color: var(--soft);
-  font-weight: 700;
+  font-weight:600;
   font-variant-numeric: tabular-nums;
 }
 .opsms__wd { margin-left: 4px; color: var(--muted); font-weight: 600; }
@@ -1635,7 +1632,7 @@
   height: 13px;
   border-radius: 3px;
   font-size: 9px;
-  font-weight: 700;
+  font-weight:600;
   font-variant-numeric: tabular-nums;
 }
 .ops__msk.one { background: hsl(146 48% 88%); color: hsl(146 60% 24%); }
@@ -1664,7 +1661,7 @@
 }
 .opsbk__sum {
   font-size: 13px;
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: -0.02em;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -1683,9 +1680,9 @@
   gap: 8px;
   font-size: 10.5px;
 }
-.opsbk__rm { font-weight: 800; letter-spacing: -0.02em; min-width: 38px; }
+.opsbk__rm { font-weight:600; letter-spacing: -0.02em; min-width: 38px; }
 .opsbk__dt { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-.opsbk__more { margin-top: 5px; font-size: 10px; font-weight: 700; color: var(--faint); }
+.opsbk__more { margin-top: 5px; font-size: 10px; font-weight:600; color: var(--faint); }
 
 .opsbk__empty {
   padding: 14px 12px;
@@ -1708,7 +1705,7 @@
   border-radius: 11px;
   background: color-mix(in oklab, var(--danger) 5%, var(--card));
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   line-height: 1.5;
   color: var(--soft);
 }
@@ -1740,7 +1737,7 @@
 }
 .opsbk__whyLabel {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--muted);
 }
 .opsbk__chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1752,7 +1749,7 @@
   background: var(--surface2);
   color: var(--soft);
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   cursor: pointer;
 }
 .opsbk__chip:hover:not(:disabled) { border-color: color-mix(in oklab, var(--ink) 30%, var(--line)); }
@@ -1900,7 +1897,7 @@
 .opsbk__row2 .fld input { min-width: 0; width: 100%; }
 .opsbk__nights {
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
@@ -1976,7 +1973,7 @@
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--soft);
 }
 /* 채널 색 점 — 격자 막대 색과 같다. 격자에서 본 색으로 찾는다. */
@@ -1990,14 +1987,14 @@
 .opsbk__opt.booking .opsbk__optl::before { background: var(--ops-bkng); }
 .opsbk__optv {
   font-size: 15px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 
 .opsbk__pct { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.opsbk__pctl { margin-right: 3px; font-size: 11px; font-weight: 800; color: var(--muted); }
+.opsbk__pctl { margin-right: 3px; font-size: 11px; font-weight:600; color: var(--muted); }
 .opsbk__pctbtn {
   height: 26px;
   padding: 0 9px;
@@ -2006,7 +2003,7 @@
   background: var(--card);
   color: var(--soft);
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -2019,14 +2016,14 @@
   background: var(--warn-bg);
   color: color-mix(in oklab, var(--warn) 82%, var(--ink));
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   line-height: 1.5;
 }
 
 /* 밤별 내역 — 2박 이상일 때만, 접어서. 열 이름을 반드시 단다. */
 .opsbk__nightly summary {
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--muted);
   cursor: pointer;
 }
@@ -2041,7 +2038,7 @@
   padding: 4px 0;
   text-align: right;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--muted);
   border-bottom: 0.5px solid var(--separator);
 }
@@ -2055,13 +2052,13 @@
 .opsbk__nightly td:first-child {
   text-align: left;
   color: var(--muted);
-  font-weight: 700;
+  font-weight:600;
 }
 
 .opsbk__msg {
   margin: 0;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--danger);
   line-height: 1.5;
 }
@@ -2111,12 +2108,12 @@
 .opsrp__name {
   margin-top: 10px;
   font-size: 21px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.02em;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.opsrp__where { margin-top: 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.opsrp__where { margin-top: 2px; font-size: 13px; font-weight:600; color: var(--muted); }
 .opsrp__chan,
 .opsrp__tag {
   display: inline-flex;
@@ -2125,7 +2122,7 @@
   padding: 0 9px;
   border-radius: 7px;
   font-size: 11.5px;
-  font-weight: 800;
+  font-weight:600;
   background: var(--adm-surface);
   color: var(--soft);
 }
@@ -2139,9 +2136,9 @@
 .opsrp__h {
   margin: 0;
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight:600;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--muted);
 }
 
@@ -2156,9 +2153,9 @@
   background: var(--adm-surface);
 }
 .opsrp__node { display: flex; flex-direction: column; gap: 1px; }
-.opsrp__node strong { font-size: 16px; font-weight: 900; color: var(--ink); font-variant-numeric: tabular-nums; }
-.opsrp__nl { font-size: 10.5px; font-weight: 800; color: var(--muted); }
-.opsrp__wd { font-size: 11.5px; font-weight: 700; color: var(--soft); }
+.opsrp__node strong { font-size: 16px; font-weight:600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.opsrp__nl { font-size: 10.5px; font-weight:600; color: var(--muted); }
+.opsrp__wd { font-size: 11.5px; font-weight:600; color: var(--soft); }
 .opsrp__line {
   flex: 1;
   display: flex;
@@ -2170,7 +2167,7 @@
   padding: 0 8px;
   background: var(--adm-surface);
   font-size: 11.5px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--adm-primary);
 }
 
@@ -2184,7 +2181,7 @@
   border-bottom: 0.5px solid var(--separator);
 }
 .opsrp__row:last-child { border-bottom: none; }
-.opsrp__row dt { flex: 0 0 104px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.opsrp__row dt { flex: 0 0 104px; font-size: 12px; font-weight:600; color: var(--muted); }
 .opsrp__row dd {
   flex: 1;
   min-width: 0;
@@ -2193,7 +2190,7 @@
   align-items: flex-start;
   gap: 6px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -2251,10 +2248,10 @@
   background: var(--adm-surface);
 }
 .opsrp__msgbox.note { background: var(--warn-bg); }
-.opsrp__ml { font-size: 11px; font-weight: 800; color: var(--muted); }
+.opsrp__ml { font-size: 11px; font-weight:600; color: var(--muted); }
 .opsrp__more summary {
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--soft);
   cursor: pointer;
 }
@@ -2270,7 +2267,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--muted);
 }
 .opsrp__spin {
@@ -2281,7 +2278,7 @@
   border-top-color: var(--adm-primary);
   animation: opsg-spin 0.8s linear infinite;
 }
-.opsrp__err { margin: 0; font-size: 12px; font-weight: 700; color: var(--danger); line-height: 1.5; }
+.opsrp__err { margin: 0; font-size: 12px; font-weight:600; color: var(--danger); line-height: 1.5; }
 
 /* 되돌릴 수 없다는 것을 **버튼 옆이 아니라 본문에** 적는다 — 버튼 라벨은 짧아서 안 읽힌다. */
 .opsrp__warn {
@@ -2291,7 +2288,7 @@
   background: var(--danger-bg);
   color: color-mix(in oklab, var(--danger) 85%, var(--ink));
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   line-height: 1.55;
 }
 .adm .panel__foot .opsrp__danger {
@@ -2308,7 +2305,7 @@
   background: var(--adm-surface);
   color: var(--muted);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight:600;
   white-space: nowrap;
 }
 
@@ -2330,11 +2327,11 @@
   font-weight: 600;
   line-height: 1.55;
 }
-.opsrp__ok { margin: 0; font-size: 12px; font-weight: 700; color: var(--done); line-height: 1.5; }
+.opsrp__ok { margin: 0; font-size: 12px; font-weight:600; color: var(--done); line-height: 1.5; }
 /* 채널 예약의 총액을 고칠 때 — 손님 청구액은 안 바뀐다는 것을 칸 바로 아래에. */
 .opsrp__warnline {
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   line-height: 1.5;
   color: color-mix(in oklab, var(--warn) 82%, var(--ink));
 }
@@ -2373,21 +2370,21 @@
   color: var(--ink-soft);
   font: inherit;
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   cursor: pointer;
 }
 .opsrb__btn:hover { background: var(--adm-surface); }
-.opsrb__err { margin: 6px 0 0; font-size: 11.5px; font-weight: 700; color: var(--danger); }
+.opsrb__err { margin: 6px 0 0; font-size: 11.5px; font-weight:600; color: var(--danger); }
 
 /* ── 큰방 위쪽 정렬 (STAY ARI Apartment Hotel) ─────────────────────────
- * 켜면 큰방이 건물 묶음 맨 위에 모이고, 객실명 칸 왼쪽에 강조선이 붙어 묶음임을 드러낸다.
+ * 켜면 큰방이 건물 묶음 맨 위에 모이고, 객실명 칸에 옅은 보라 배경이 깔려 묶음임을 드러낸다.
  */
 .opsg__editbtn.opsg__large.on {
   border-color: color-mix(in oklab, var(--adm-primary) 45%, transparent);
   background: color-mix(in oklab, var(--adm-primary) 8%, transparent);
   color: var(--adm-primary);
 }
-.opsg__row.large .opsg__label { box-shadow: inset 3px 0 0 var(--adm-primary); }
+.opsg__row.large .opsg__label { background: color-mix(in oklab, var(--adm-primary) 6%, transparent); }
 
 /* ── 오늘 빈방만 ── 켜면 가격 개입 성공과 같은 채움(도구줄의 필터 토글 한 가지 모양). */
 .opsg__editbtn.opsg__vacant.on {
@@ -2508,7 +2505,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--soft);
 }
 .opshc__date {
@@ -2525,7 +2522,7 @@
   background: var(--primary-soft);
   color: var(--adm-primary);
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: 0.02em;
 }
 .opshc__price {
@@ -2543,7 +2540,7 @@
   border-radius: 7px;
   background: var(--card2);
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
@@ -2555,9 +2552,9 @@
   justify-content: space-between;
   margin: 9px 0 6px;
   font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight:600;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--faint);
 }
 .opshc__count { letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
@@ -2600,7 +2597,7 @@
 .opshc__kind {
   flex: none;
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--muted);
 }
 .opshc__kind.is-minStay { color: hsl(146 40% 30%); }
@@ -2633,7 +2630,7 @@
   border-radius: 5px;
   background: color-mix(in oklab, currentColor 10%, transparent);
   font-style: normal;
-  font-weight: 700;
+  font-weight:600;
 }
 
 .opshc__meta {
@@ -2652,7 +2649,7 @@
   border-radius: 5px;
   background: var(--warn-bg);
   color: var(--warn);
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: 0.01em;
 }
 
@@ -2740,13 +2737,13 @@
 .opshs__item:not(.is-send) .opshs__meta { margin-bottom: 5px; }
 .opshs__item.is-send .opshs__meta { margin-top: 4px; }
 .opshs__when { font-weight: 600; color: var(--muted); }
-.opshs__by { font-weight: 700; color: var(--soft); }
+.opshs__by { font-weight:600; color: var(--soft); }
 .opshs__done { margin-left: auto; }
 .opshs__src {
   padding: 0 6px;
   border-radius: 5px;
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: 0.01em;
 }
 .opshs__src.is-app { background: var(--primary-soft); color: var(--adm-primary); }
@@ -2764,7 +2761,7 @@
 .opshs__kind {
   flex: none;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--muted);
 }
 .opshs__kind.is-minStay { color: hsl(146 40% 30%); }
@@ -2792,9 +2789,9 @@
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight:600;
 }
-.opshs__status em { font-style: normal; font-weight: 700; opacity: 0.8; }
+.opshs__status em { font-style: normal; font-weight:600; opacity: 0.8; }
 .opshs__status.is-succeeded { background: var(--done-bg); color: var(--done); }
 .opshs__status.is-partial { background: var(--warn-bg); color: var(--warn); }
 .opshs__status.is-failed { background: var(--danger-bg); color: var(--danger); }
@@ -2810,7 +2807,7 @@
   border-radius: 9px;
   background: var(--warn-bg);
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: color-mix(in oklab, var(--warn) 82%, var(--ink));
 }
 
@@ -2829,10 +2826,10 @@
   align-items: baseline;
   gap: 7px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--danger);
 }
-.opshs__err b { flex: none; font-weight: 800; }
+.opshs__err b { flex: none; font-weight:600; }
 .opshs__errdetail {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -2853,7 +2850,7 @@
   border-radius: 11px;
   background: var(--danger-bg);
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--danger);
 }
 .opshs__sendnow {
@@ -2869,7 +2866,7 @@
   background: var(--danger);
   color: #fff;
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   cursor: pointer;
 }
 .opshs__sendnow:disabled { opacity: 0.7; cursor: default; }
@@ -2882,7 +2879,7 @@
   padding: 8px 11px;
   border-radius: 10px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
 }
 .opshs__result.is-ok { background: var(--done-bg); color: var(--done); }
 .opshs__result.is-warn { background: var(--warn-bg); color: var(--warn); }
@@ -2897,7 +2894,7 @@
   border: none;
   background: none;
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--adm-primary);
   cursor: pointer;
 }
@@ -2925,14 +2922,14 @@
   background: var(--card);
   color: var(--soft);
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   white-space: nowrap;
   cursor: pointer;
 }
 .opshs__revertBtn svg { width: 12px; height: 12px; }
 .opshs__revertBtn:hover { border-color: color-mix(in oklab, var(--adm-primary) 40%, var(--line)); color: var(--adm-primary); }
 .opshs__revertBtn.is-go { border-color: var(--adm-primary); background: var(--adm-primary); color: #fff; }
-.opshs__revertMsg { font-size: 11px; font-weight: 700; line-height: 1.5; }
+.opshs__revertMsg { font-size: 11px; font-weight:600; line-height: 1.5; }
 .opshs__revertMsg.is-ok { color: var(--ok, #1f7a4d); }
 .opshs__revertMsg.is-warn { color: var(--warn); }
 .opshs__cells {
@@ -2961,7 +2958,7 @@
 .opshs__cellkind {
   margin-left: 6px;
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--muted);
 }
 .opshs__cellkind.is-minStay { color: hsl(146 40% 30%); }
@@ -2973,7 +2970,7 @@
   background: var(--card2);
   border: 1px solid var(--line-soft);
   font-size: 10px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--muted);
 }
 .opshs__cval {
@@ -2993,8 +2990,8 @@
   color: var(--muted);
   text-align: center;
 }
-.opshs__note { padding: 7px 10px; border-radius: 9px; background: var(--warn-bg); color: var(--warn); font-weight: 700; }
-.opshs__link { margin-left: 8px; border: none; background: none; font-weight: 800; color: var(--adm-primary); cursor: pointer; }
+.opshs__note { padding: 7px 10px; border-radius: 9px; background: var(--warn-bg); color: var(--warn); font-weight:600; }
+.opshs__link { margin-left: 8px; border: none; background: none; font-weight:600; color: var(--adm-primary); cursor: pointer; }
 .opshs__more {
   display: block;
   width: 100%;
@@ -3004,7 +3001,7 @@
   border-radius: 10px;
   background: var(--card2);
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--soft);
   cursor: pointer;
 }
@@ -3180,18 +3177,18 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
 .opsss__title {
   margin: 0;
   font-size: 18px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
-.opsss__range { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+.opsss__range { font-size: 13px; font-weight:600; color: var(--ink-soft); }
 .opsss__days {
   padding: 2px 9px;
   border-radius: var(--r-pill);
   background: var(--primary-soft);
   color: var(--adm-primary);
   font-size: 11px;
-  font-weight: 800;
+  font-weight:600;
 }
 .opsss__chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .opsss__chip {
@@ -3201,7 +3198,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   background: var(--card2);
   color: var(--ink-soft);
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   white-space: nowrap;
 }
 .opsss__chip.all { border-style: dashed; color: var(--adm-muted); }
@@ -3212,7 +3209,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   flex-wrap: wrap;
   gap: 6px 10px;
 }
-.opsss__picklabel { font-size: 11.5px; font-weight: 800; color: var(--adm-muted); white-space: nowrap; }
+.opsss__picklabel { font-size: 11.5px; font-weight:600; color: var(--adm-muted); white-space: nowrap; }
 .opsss__pickchips { display: flex; flex-wrap: wrap; gap: 5px; }
 .opsss__pickchip {
   display: inline-flex;
@@ -3225,7 +3222,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   background: transparent;
   color: var(--adm-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -3252,7 +3249,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   color: var(--ink-soft);
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   cursor: pointer;
 }
 .opsss__basisbtn svg { width: 14px; height: 14px; }
@@ -3322,7 +3319,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--adm-muted);
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -3361,10 +3358,10 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
 /* 전년 동기(2026-10-05) — 총매출 밑에 작게. 증감 색은 저쪽 매출 대시보드와 같다(오름 빨강 · 내림 파랑). */
 .opsss__yoy { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .opsss__yoyline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; font-size: 12px; }
-.opsss__yoyk { color: rgb(255 255 255 / 0.66); font-weight: 700; }
-.opsss__yoyv { color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+.opsss__yoyk { color: rgb(255 255 255 / 0.66); font-weight:600; }
+.opsss__yoyv { color: #fff; font-weight:600; font-variant-numeric: tabular-nums; }
 .opsss__yoyv.dim { color: rgb(255 255 255 / 0.66); font-weight: 600; }
-.opsss__chg { font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.opsss__chg { font-size: 11.5px; font-weight:600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .opsss__chg.up { color: #dc2626; }
 .opsss__chg.down { color: #2563eb; }
 .opsss__flowmain .opsss__chg.up { color: #ffb4b4; }
@@ -3381,7 +3378,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   color: #fff;
   font: inherit;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   text-align: left;
   cursor: pointer;
 }
@@ -3399,18 +3396,18 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   border-radius: var(--ss-radius);
   box-shadow: var(--ss-shadow);
 }
-.opsss__yoydiff { margin: 0; font-size: 12px; font-weight: 800; color: var(--ink); }
+.opsss__yoydiff { margin: 0; font-size: 12px; font-weight:600; color: var(--ink); }
 .opsss__yoycmp { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0; font-size: 11.5px; color: var(--ink-soft); }
-.opsss__yoycmp b { font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.opsss__yoycmp b { font-weight:600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .opsss__yoygroups { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .opsss__yoygroups > li { padding: 8px 10px; border-radius: 10px; background: var(--card2); border: 1px solid var(--line-soft); }
 .opsss__yoyg { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
-.opsss__yoyg b { font-weight: 800; color: var(--ink); min-width: 0; }
-.opsss__yoytag { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
+.opsss__yoyg b { font-weight:600; color: var(--ink); min-width: 0; }
+.opsss__yoytag { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight:600; white-space: nowrap; }
 .opsss__yoytag.not_open { background: var(--primary-soft); color: var(--adm-primary); }
 .opsss__yoytag.no_sales { background: var(--adm-surface); color: var(--ink-soft); }
-.opsss__yoyamt { margin-left: auto; flex: none; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
-.opsss__yoyrooms { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 11.5px; color: var(--ink-soft); font-weight: 700; }
+.opsss__yoyamt { margin-left: auto; flex: none; font-weight:600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.opsss__yoyrooms { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 11.5px; color: var(--ink-soft); font-weight:600; }
 .opsss__yoyrooms em { font-style: normal; color: var(--faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 .opsss__heroval {
   font-size: 34px;
@@ -3443,12 +3440,12 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   background: var(--adm-surface);
   color: var(--ink-soft);
   font-size: 15px;
-  font-weight: 800;
+  font-weight:600;
   line-height: 1;
 }
 .opsss__flowstep.net .opsss__op { background: var(--adm-primary); color: #fff; }
 .opsss__flowtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.opsss__flowval { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }
+.opsss__flowval { font-size: 19px; font-weight:600; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }
 .opsss__flowstep.net .opsss__flowval { color: var(--primary-ink); }
 
 /* 네 칸 — 가동률 · ADR · RevPAR · 빈방. 높이를 맞춘다. */
@@ -3477,7 +3474,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   padding-top: 6px;
   border-top: 1px dashed var(--line);
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   line-height: 1.35;
 }
@@ -3501,7 +3498,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   box-shadow: var(--ss-shadow);
 }
 .opsss__cardhead { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
-.opsss__h3 { margin: 0; font-size: 13.5px; font-weight: 900; color: var(--ink); letter-spacing: -0.01em; }
+.opsss__h3 { margin: 0; font-size: 13.5px; font-weight:600; color: var(--ink); letter-spacing: -0.01em; }
 .opsss__legend { display: flex; flex-wrap: wrap; gap: 5px; }
 .opsss__lchip {
   display: inline-flex;
@@ -3512,12 +3509,12 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   border-radius: var(--r-pill);
   background: var(--card2);
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   white-space: nowrap;
 }
 .opsss__lchip .opsss__sw { margin-right: 0; }
-.opsss__lpct { color: var(--faint); font-weight: 800; }
+.opsss__lpct { color: var(--faint); font-weight:600; }
 .opsss__stack {
   display: flex;
   gap: 2px;
@@ -3532,7 +3529,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   min-width: 3px;
   overflow: hidden;
 }
-.opsss__segpct { font-size: 10.5px; font-weight: 800; color: #fff; letter-spacing: -0.01em; }
+.opsss__segpct { font-size: 10.5px; font-weight:600; color: #fff; letter-spacing: -0.01em; }
 .opsss__seg.airbnb, .opsss__sw.airbnb { background: var(--ss-abnb); }
 .opsss__seg.booking, .opsss__sw.booking { background: var(--ss-bkng); }
 .opsss__seg.direct, .opsss__sw.direct { background: var(--ss-dir); }
@@ -3573,7 +3570,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   padding-top: 4px;
   background: var(--card);
   font-size: 11px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--faint);
   letter-spacing: 0.01em;
   border-bottom-color: var(--line);
@@ -3598,17 +3595,17 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
 .opsss__sort:focus-visible { outline: 2px solid var(--adm-primary); outline-offset: 1px; }
 .opsss__sort.on { color: var(--adm-primary); }
 .opsss__sort svg { width: 12px; height: 12px; flex: none; }
-.opsss__table tbody th { font-weight: 800; color: var(--ink); }
+.opsss__table tbody th { font-weight:600; color: var(--ink); }
 .opsss__table td { font-weight: 600; color: var(--ink-soft); }
 .opsss__table .dim { color: var(--faint); font-weight: 600; }
-.opsss__table .strong { font-weight: 800; color: var(--ink); }
+.opsss__table .strong { font-weight:600; color: var(--ink); }
 .opsss__table tbody tr { transition: background-color 0.12s ease; }
 .opsss__table tbody tr:hover { background: color-mix(in oklab, var(--adm-primary) 4%, transparent); }
 .opsss__table tfoot th,
 .opsss__table tfoot td {
   border-bottom: none;
   border-top: 1.5px solid var(--line);
-  font-weight: 800;
+  font-weight:600;
   color: var(--ink);
 }
 .opsss__ellip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -3646,7 +3643,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   vertical-align: middle;
 }
 .opsss__mix .opsss__seg { display: flex; align-items: center; justify-content: center; min-width: 3px; }
-.opsss__mixpct { font-size: 9.5px; font-weight: 800; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+.opsss__mixpct { font-size: 9.5px; font-weight:600; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
 .opsss__occcell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .opsss__minibar {
   width: 48px;
@@ -3678,7 +3675,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   background: none;
   color: var(--ink);
   font: inherit;
-  font-weight: 800;
+  font-weight:600;
   cursor: pointer;
   text-align: left;
 }
@@ -3692,7 +3689,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   padding-bottom: 6px;
   animation: opsssRoomIn 0.16s ease both;
 }
-.opsss__table tr.is-room th { padding-left: 29px; font-weight: 700; color: var(--ink-soft); }
+.opsss__table tr.is-room th { padding-left: 29px; font-weight:600; color: var(--ink-soft); }
 .opsss__roomname { display: block; overflow: hidden; text-overflow: ellipsis; }
 .opsss__offcat { margin-left: 2px; color: var(--faint); }
 @keyframes opsssRoomIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
@@ -3706,7 +3703,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   padding: 64px 16px;
   color: var(--adm-muted);
   font-size: 13px;
-  font-weight: 700;
+  font-weight:600;
 }
 .opsss__state p { margin: 0; }
 .opsss__retry {
@@ -3717,7 +3714,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
   background: var(--card);
   color: var(--adm-primary);
   font: inherit;
-  font-weight: 800;
+  font-weight:600;
   cursor: pointer;
 }
 .opsss__top.sk { grid-template-rows: auto auto; }
@@ -3797,7 +3794,7 @@ button.ops__gapbtn:focus-visible { outline: 2px solid var(--danger); outline-off
     content: attr(data-label);
     color: var(--faint);
     font-size: 11px;
-    font-weight: 700;
+    font-weight:600;
   }
   .opsss__ptable tr.is-room { padding-left: 18px; background: var(--card2); }
   .opsss__ptable tr.is-room > * { background: none; }

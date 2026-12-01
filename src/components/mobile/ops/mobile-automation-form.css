@@ -56,7 +56,6 @@
 /* 44px 손가락 칸 — 눈에 보이는 원은 40 */
 .maf-day::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
 .maf-day.is-on { background: var(--maf-pri); color: #fff; animation: maf-pop 280ms var(--maf-spring); }
-.maf-day:active { transform: scale(.92); }
 @keyframes maf-pop { 0% { transform: scale(.86); } 100% { transform: scale(1); } }
 
 /* 스위치 */
@@ -84,7 +83,7 @@
   font-size: 18px; line-height: 1; color: var(--maf-body); transition: transform 140ms ease, background 150ms ease;
 }
 .maf-step__b::after { content: ""; position: absolute; inset: -2px; }
-.maf-step__b:active:not(:disabled) { transform: scale(.92); background: #ecebf0; }
+.maf-step__b:active:not(:disabled) { background: #ecebf0; }
 .maf-step__b:disabled { color: #c9c6d2; }
 .maf-step__v { display: block; min-width: 52px; overflow: hidden; text-align: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .maf-step__v span { display: inline-block; }
@@ -102,7 +101,6 @@
 }
 .maf-pill::after { content: ""; position: absolute; inset: -2px 0; }
 .maf-pill.is-on { background: var(--maf-sel); color: var(--maf-sel-ink); font-weight: 600; }
-.maf-pill:active { transform: scale(.97); }
 
 /* 받는 곳 */
 .maf-dest { gap: 8px; }
@@ -124,7 +122,6 @@
 .maf-lang.is-on { background: var(--maf-sel); color: var(--maf-sel-ink); }
 .maf-lang.is-on i { background: var(--maf-pri); box-shadow: none; }
 .maf-lang.is-on i svg { animation: maf-pop 240ms var(--maf-spring); }
-.maf-lang:active { transform: scale(.97); }
 
 /* 변경 이력 */
 .maf-log { padding: 6px 0; font-size: 13px; line-height: 1.5; color: #4c4958; overflow-wrap: anywhere; }
@@ -143,7 +140,6 @@
 .maf-btn.is-gray { background: var(--maf-fill2, #f4f4f7); color: var(--maf-body, #3a3746); }
 .maf-btn.is-primary { padding: 0 18px; background: #7a52e6; color: #fff; }
 .maf-btn.is-wide { width: 100%; }
-.maf-btn:active:not(:disabled) { transform: scale(.97); }
 .maf-btn:disabled { opacity: .5; }
 .maf-btn.is-primary.is-done { opacity: 1; background: #1f7a4d; }
 .maf-draw path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: maf-draw 420ms var(--maf-ease, ease) 60ms forwards; }
@@ -190,7 +186,6 @@
   flex: none; height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: #fff;
   font-size: 13px; font-weight: 600; color: var(--maf-pri-ink); transition: transform 140ms ease;
 }
-.maf-band__b:active:not(:disabled) { transform: scale(.97); }
 .maf-band__b:disabled { opacity: .5; }
 
 .maf-agroup { display: flex; flex-direction: column; min-width: 0; }
@@ -207,7 +202,7 @@
   flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -10px -12px -10px 0;
   border: 0; border-radius: 12px; background: transparent; color: var(--maf-faint); transition: transform 140ms ease, color 150ms ease;
 }
-.maf-ar__rm:active:not(:disabled) { transform: scale(.92); color: var(--maf-red); }
+.maf-ar__rm:active:not(:disabled) { color: var(--maf-red); }
 .maf-ar__field { position: relative; display: block; }
 .maf-ar__ok {
   position: absolute; right: 12px; top: 50%; display: flex; color: var(--maf-green); pointer-events: none;
@@ -264,7 +259,6 @@
   -webkit-tap-highlight-color: transparent;
 }
 .maf-code.is-on { background: #f4f1fd; color: #3a2394; }
-.maf-code:active { transform: scale(.95); }
 .maf-sheet__foot { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; flex: none; }
 .maf-sheet .maf-input { padding-right: 14px; }
 

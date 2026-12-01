@@ -240,8 +240,8 @@
   gap: 8px;
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--att-muted);
   margin: 18px 2px 10px;
 }
@@ -731,8 +731,8 @@
 .lv .exwrap__ey {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--att-muted);
   margin: 0 0 8px;
 }
@@ -898,8 +898,8 @@
 .lv-sheet .dpick__sumk {
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--att-muted);
 }
 .lv-sheet .dpick__sumv { font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; }
@@ -1091,7 +1091,6 @@
 .lvw .lvw-row__v.is-draft, .lvw .lvw-row__v.is-cancelled { color: var(--text-3); font-weight: 500; }
 .lvw a.lvw-row:active { background: #faf9fc; }
 .lvw .lvw-cta { display: flex; align-items: center; justify-content: center; height: 50px; margin-top: 18px; border-radius: 14px; background: #7a52e6; color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; transition: background 150ms ease, transform 120ms ease; }
-.lvw .lvw-cta:active { transform: scale(0.98); }
 .lvw .lvw-links { display: flex; gap: 18px; margin-top: 14px; }
 .lvw .lvw-links a { font-size: 14px; font-weight: 600; color: #6b6878; text-decoration: none; }
 .lvw .lvw-sec { display: flex; justify-content: space-between; align-items: baseline; margin-top: 22px; padding-bottom: 6px; }
@@ -1143,7 +1142,6 @@
 .lvw .lvw-q { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: #3a3746; }
 .lvw .lvw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .lvw .lvw-chip { height: 38px; padding: 0 14px; border: 0; border-radius: 19px; background: #f4f4f7; font: inherit; font-size: 14px; color: #3a3746; cursor: pointer; transition: transform 120ms ease; }
-.lvw .lvw-chip:active { transform: scale(0.97); }
 .lvw .lvw-chip.on { background: #7a52e6; color: #fff; font-weight: 600; }
 .lvw .lvw-days { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .lvw .lvw-days span { flex: none; white-space: nowrap; font-size: 13px; color: #6b6878; } /* en 「Days used」가 두 줄로 접히지 않게 — 긴 값(「Bereavement leave · 3 days fixed」)이 오른쪽에서 줄바꿈 */
@@ -1156,7 +1154,6 @@
 .lvw .lvw-hint--days { margin: 8px 0 0; text-wrap: pretty; }
 .lvw .lvw-offdays { display: flex; flex-wrap: wrap; gap: 6px; }
 .lvw .lvw-offday { min-width: 64px; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; color: #3a3746; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; transition: transform 120ms ease, background-color 160ms ease; }
-.lvw .lvw-offday:active { transform: scale(0.97); }
 .lvw .lvw-offday__d { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lvw .lvw-offday.is-off { background: #fff; box-shadow: inset 0 0 0 1px #e4e3e9; color: var(--text-3); }
 .lvw .lvw-offday.is-off .lvw-offday__d { text-decoration: line-through; }
@@ -1164,7 +1161,6 @@
 .lvw .lvw-acts { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 20px; }
 .lvw .lvw-btn { height: 50px; border: 0; border-radius: 14px; background: #7a52e6; color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: transform 120ms ease, background 150ms ease; }
 .lvw .lvw-btn:hover { background: #6b40e0; }
-.lvw .lvw-btn:active { transform: scale(0.98); }
 .lvw .lvw-btn:disabled { opacity: .6; cursor: default; }
 .lvw .lvw-btn--ghost { background: #f4f4f7; color: #3a3746; }
 .lvw .lvw-btn--ghost:hover { background: #ececf0; }
@@ -1278,7 +1274,6 @@
 .lvd-acts { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 28px; }
 .lvd-btn { display: flex; align-items: center; justify-content: center; height: 50px; border-radius: 14px; background: #f4f4f7; color: #3a3746; font-size: 15px; font-weight: 600; text-decoration: none; transition: transform 160ms ease-out; }
 .lvd-btn.is-pri { background: #7a52e6; color: #fff; }
-.lvd-btn:active { transform: scale(0.97); }
 .lvd-btn:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
 .lvd-btn.is-pri:focus-visible { outline-color: #5a30cf; }
 @keyframes lvd-pop { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
@@ -1293,3 +1288,5 @@
   .lvd-btn { transition: none; }
   .lvd-btn:active { transform: none; }
 }
+/* 공용 누름 규칙(globals.css)은 자기 가로 손짓 영역(data-swipe-back="off") 안을 빼므로 눌림을 여기서 직접 — scale 대신 살짝 어둡게(2026-12-01). */
+.lvw .lvw-offday:active { filter: brightness(0.94); }

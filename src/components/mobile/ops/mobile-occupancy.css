@@ -35,7 +35,7 @@
 .moc-arrow svg { width: 16px; height: 16px; }
 .moc-mlabel { gap: 4px; height: 36px; padding: 0 4px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--moc-ink); white-space: nowrap; }
 .moc-mlabel svg { width: 14px; height: 14px; color: var(--moc-faint); }
-.moc-arrow:active, .moc-mlabel:active { transform: scale(.97); background: #f4f4f7; }
+.moc-arrow:active, .moc-mlabel:active { background: #f4f4f7; }
 .moc-arrow:focus-visible, .moc-mlabel:focus-visible, .moc-row:focus-visible, .moc-col:focus-visible { outline: 2px solid var(--moc-pri); outline-offset: 2px; }
 
 /* ── 링 + 숫자 넷 ── */
@@ -79,7 +79,7 @@
   min-height: 31px; font-size: 13px; color: var(--moc-ink); text-decoration: none;
   border-radius: 8px; transition: transform 140ms ease, background 150ms ease; -webkit-tap-highlight-color: transparent;
 }
-.moc-row:active { transform: scale(.97); background: #f7f7f9; }
+.moc-row:active { background: #f7f7f9; }
 .moc-row__n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .moc-row__v { text-align: right; font-weight: 600; }
 .moc-row.is-low .moc-row__v { color: var(--moc-red); }
@@ -115,7 +115,6 @@
   position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px;
   padding: 0; border: 0; background: none; font: inherit; cursor: pointer; transition: transform 140ms ease; -webkit-tap-highlight-color: transparent;
 }
-.moc-col:active { transform: scale(.97); }
 .moc-col__v { font-size: 10px; color: var(--moc-soft); }
 .moc-col__b {
   display: block; width: 100%; height: calc(var(--h) * var(--plot)); border-radius: 5px 5px 2px 2px; background: #c2aef6;
@@ -159,7 +158,7 @@
 }
 
 /* ── 달 고르기 시트(body 포털) ── */
-.moc-sheet__h { padding: 4px 20px 8px; font-size: 15px; font-weight: 700; color: #16141f; }
+.moc-sheet__h { padding: 4px 20px 8px; font-size: 15px; font-weight:600; color: #16141f; }
 .moc-sheet { display: flex; flex-direction: column; max-height: 60dvh; overflow-y: auto; padding: 0 12px 8px; }
 .moc-sheet__m {
   display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 12px;
@@ -167,8 +166,7 @@
   transition: transform 140ms ease, background 150ms ease; -webkit-tap-highlight-color: transparent;
 }
 .moc-sheet__m span { font-size: 12px; font-weight: 600; color: #5a30cf; }
-.moc-sheet__m.on { background: #f4f1fd; font-weight: 700; color: #5a30cf; }
-.moc-sheet__m:active { transform: scale(.97); }
+.moc-sheet__m.on { background: #f4f1fd; font-weight:600; color: #5a30cf; }
 
 @media (prefers-reduced-motion: reduce) {
   .moc-in, .moc-ring__arc, .moc-bar__track i, .moc-fwd__bar i, .moc-col__b { animation: none !important; }

@@ -34,7 +34,7 @@
 }
 .nfw-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .nfw-t { font-size: 15px; font-weight: 500; line-height: 1.35; color: var(--nfw-ink); letter-spacing: -0.01em; }
-.nfw-row[data-unread] .nfw-t { font-weight: 700; }
+.nfw-row[data-unread] .nfw-t { font-weight:600; }
 .nfw-o { max-width: 100%; font-size: 13px; line-height: 1.45; color: var(--nfw-ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nfw-m { margin-top: 2px; font-size: 12px; color: var(--nfw-faint); font-variant-numeric: tabular-nums; }
 .nfw-more {
@@ -71,13 +71,12 @@
 .nfw-h__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .nfw-h h1 { margin: 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -0.02em; }
 .nfw-h p { margin: 0; font-size: 13px; color: var(--nfw-faint); }
-.nfw-h p b { font-weight: 700; color: var(--nfw-pri-ink); }
+.nfw-h p b { font-weight:600; color: var(--nfw-pri-ink); }
 .nfw-tbtn {
   flex: none; min-height: 44px; display: flex; align-items: center; padding: 0 8px; border: 0; background: transparent;
   font-size: 14px; font-weight: 600; color: var(--nfw-soft); white-space: nowrap; cursor: pointer; border-radius: 14px;
   transition: transform 140ms var(--nfw-ease), opacity 160ms ease;
 }
-.nfw-tbtn:active { transform: scale(.96); }
 .nfw-tbtn[data-tone="pri"] { color: var(--nfw-pri-ink); }
 .nfw-tbtn:disabled { opacity: .45; cursor: default; }
 .nfw-h__acts { display: flex; margin-right: -8px; margin-top: -6px; }
@@ -95,7 +94,7 @@
   font-size: 14px; color: var(--nfw-faint); white-space: nowrap; cursor: pointer; transition: color 180ms ease;
 }
 .nfw-tab b { font-weight: 500; color: var(--text-done); }
-.nfw-tab[aria-selected="true"] { color: var(--nfw-ink); font-weight: 700; }
+.nfw-tab[aria-selected="true"] { color: var(--nfw-ink); font-weight:600; }
 .nfw-tab[aria-selected="true"] b { color: var(--nfw-pri); }
 
 .nfw-list { display: flex; flex-direction: column; }
@@ -131,7 +130,6 @@
 .nfw-sw[data-dragging] .nfw-act { transition: none; }
 .nfw-act[data-kind="read"] { background: var(--nfw-pri-soft); color: var(--nfw-pri-ink); }
 .nfw-act[data-kind="delete"] { background: var(--nfw-red); color: #fff; }
-.nfw-act:active { transform: scale(.94); }
 /* 끝까지 밀면(놓으면 지움) — 읽음 타일이 비키고 지우기 타일이 살짝 커진다. */
 .nfw-sw[data-armed] .nfw-act[data-kind="read"] { opacity: 0; transform: scale(.7); transition: opacity 140ms ease, transform 200ms var(--nfw-ease); }
 .nfw-sw[data-armed] .nfw-act[data-kind="delete"] { transform: scale(1.08); transition: transform 220ms var(--nfw-spring); }
@@ -155,9 +153,8 @@
 }
 .nfw-bar button {
   flex: 1; height: 52px; border: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px;
-  font-size: 15px; font-weight: 700; cursor: pointer; transition: transform 140ms var(--nfw-ease), opacity 160ms ease;
+  font-size: 15px; font-weight:600; cursor: pointer; transition: transform 140ms var(--nfw-ease), opacity 160ms ease;
 }
-.nfw-bar button:active { transform: scale(.97); }
 .nfw-bar button:disabled { opacity: .45; cursor: default; transform: none; }
 .nfw-bar__all { background: var(--nfw-field); color: #3a3746; }
 .nfw-bar__del { background: #e5484d; color: #fff; }
@@ -166,13 +163,12 @@
 /* 모두 지우기 확인 — 공용 BottomSheet 안(body 로 포털되므로 .nfw 밖 규칙). */
 .nfw-cf { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 4px 4px; text-align: center; color: #16141f; }
 .nfw-cf__ic { width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fdecec; color: #c5282e; margin-bottom: 4px; }
-.nfw-cf h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.nfw-cf h2 { margin: 0; font-size: 18px; font-weight:600; letter-spacing: -0.02em; }
 .nfw-cf p { margin: 0; font-size: 13px; line-height: 1.6; color: #6b6878; }
 .nfw-cf__go {
   width: 100%; height: 52px; margin-top: 14px; border: 0; border-radius: 14px; background: #e5484d; color: #fff; font: inherit;
-  font-size: 15px; font-weight: 700; cursor: pointer; transition: transform 140ms cubic-bezier(.23, 1, .32, 1);
+  font-size: 15px; font-weight:600; cursor: pointer; transition: transform 140ms cubic-bezier(.23, 1, .32, 1);
 }
-.nfw-cf__go:active { transform: scale(.97); }
 .nfw-cf__no { width: 100%; height: 48px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #6b6878; cursor: pointer; }
 
 /* 태블릿 가로 2분할 — 목록과 칸 사이 세로줄 없음. */
@@ -190,7 +186,7 @@
 }
 @keyframes nfw-pop-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 .nfw-pop__h { display: flex; align-items: center; gap: 8px; padding: 16px 18px 10px; }
-.nfw-pop__h b { font-size: 15px; font-weight: 700; color: var(--nfw-ink); }
+.nfw-pop__h b { font-size: 15px; font-weight:600; color: var(--nfw-ink); }
 .nfw-pop__h span { font-size: 12px; color: var(--nfw-faint); }
 .nfw-pop__h button { margin-left: auto; min-height: 32px; padding: 0 4px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--nfw-pri-ink); cursor: pointer; }
 .nfw-pop__h button:disabled { color: var(--nfw-mute); cursor: default; }

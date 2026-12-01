@@ -177,7 +177,7 @@ export function CleaningRecordsView({
   // 기록 상세 — 폰 · 폴드는 바텀시트, 태블릿 가로는 오른쪽 칸(2026-10-05 넓은 화면 대응). 내용은 하나.
   const detailHeader = (selected: CleaningRecordItem) => (
       <>
-        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+        <p className="text-[11px] font-medium text-muted-foreground">
           {r.detailTitle}
         </p>
         <p className="mt-1 text-[19px] font-semibold leading-snug tracking-[-0.02em] text-foreground">

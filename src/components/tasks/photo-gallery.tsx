@@ -145,7 +145,7 @@ export function PhotoGallery({
           <div className="-mx-1 grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {urls.map((url, i) => (
               <button
-                className="group relative aspect-square overflow-hidden rounded-2xl border border-border bg-muted/30 transition-transform active:scale-[0.97]"
+                className="group relative aspect-square overflow-hidden rounded-2xl border border-border bg-muted/30"
                 key={keys[i]}
                 onClick={() => openLightbox(i)}
                 type="button"

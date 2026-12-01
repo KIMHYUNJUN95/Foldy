@@ -86,30 +86,30 @@ export function InviteCodeField({
     const roleLabel = copy.roleCategories[preview.roleCategory] ?? preview.roleCategory;
     return (
       <div className="space-y-2">
-        <span className="text-sm font-bold text-foreground">{copy.label}</span>
+        <span className="text-sm font-semibold text-foreground">{copy.label}</span>
         <div className="overflow-hidden rounded-xl border border-primary/30 bg-primary/[0.05] shadow-[0_1px_0_rgba(255,255,255,0.62)_inset]">
           <div className="flex items-center justify-between border-b border-primary/15 px-4 py-3">
-            <span className="font-mono text-sm font-bold tracking-[0.04em] text-foreground">
+            <span className="font-mono text-sm font-semibold tracking-[0.04em] text-foreground">
               {code.trim().toUpperCase()}
             </span>
-            <span className="rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-extrabold text-primary">
+            <span className="rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary">
               {copy.verifiedBadge}
             </span>
           </div>
           <dl className="grid grid-cols-2 gap-3 px-4 py-3">
             <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+              <dt className="text-[11px] font-semibold text-muted-foreground">
                 {copy.orgLabel}
               </dt>
-              <dd className="mt-0.5 truncate text-sm font-extrabold text-foreground">
+              <dd className="mt-0.5 truncate text-sm font-semibold text-foreground">
                 {preview.organizationName}
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+              <dt className="text-[11px] font-semibold text-muted-foreground">
                 {copy.roleLabel}
               </dt>
-              <dd className="mt-0.5 truncate text-sm font-extrabold text-foreground">
+              <dd className="mt-0.5 truncate text-sm font-semibold text-foreground">
                 {roleLabel}
               </dd>
             </div>
@@ -118,7 +118,7 @@ export function InviteCodeField({
         <button
           type="button"
           onClick={reset}
-          className="text-[13px] font-bold text-primary underline-offset-2 hover:underline"
+          className="text-[13px] font-semibold text-primary underline-offset-2 hover:underline"
         >
           {copy.changeCode}
         </button>
@@ -129,7 +129,7 @@ export function InviteCodeField({
   // ── 입력 / 확인 상태 ──
   return (
     <div className="space-y-2">
-      <span className="text-sm font-bold text-foreground">{copy.label}</span>
+      <span className="text-sm font-semibold text-foreground">{copy.label}</span>
       <div className="flex gap-2">
         <input
           autoCapitalize="characters"
@@ -151,14 +151,14 @@ export function InviteCodeField({
           type="button"
           onClick={verify}
           disabled={status === "verifying"}
-          className="h-[54px] flex-none rounded-[14px] px-5 text-sm font-black text-white disabled:opacity-60"
+          className="h-[54px] flex-none rounded-[14px] px-5 text-sm font-semibold text-white disabled:opacity-60"
           style={{ background: GRADIENT }}
         >
           {copy.verifyCta}
         </button>
       </div>
       {errorKey && (
-        <p className="text-[13px] font-bold leading-5 text-red-600">
+        <p className="text-[13px] font-semibold leading-5 text-red-600">
           {copy.errors[errorKey] ?? errorKey}
         </p>
       )}

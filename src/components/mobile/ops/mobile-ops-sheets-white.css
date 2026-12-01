@@ -94,11 +94,10 @@
   border-radius: 10px;
   transition: transform 140ms ease-out, color 140ms ease-out;
 }
-.msw-link:active { transform: scale(0.97); color: var(--msw-ink); }
+.msw-link:active { color: var(--msw-ink); }
 
 /* ── 누름 반응(공용) ── */
 .msw-press { transition: transform 140ms ease-out, background-color 160ms ease-out, color 160ms ease-out, opacity 160ms ease-out; }
-.msw-press:active:not(:disabled) { transform: scale(0.97); }
 
 /* ── 현재 · 변경 상자 ── */
 .msw-cmp { display: flex; gap: 8px; }
@@ -209,7 +208,6 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
   color: var(--msw-soft);
   transition: transform 140ms ease-out, background-color 180ms ease-out, color 180ms ease-out;
 }
-.msw-opt:active:not(:disabled) { transform: scale(0.97); }
 .msw-opt.on { background: var(--msw-violet); color: #fff; font-weight: 700; }
 .msw-opt.mute { color: var(--msw-faint); }
 .msw-opt:disabled { opacity: 0.45; }
@@ -385,7 +383,6 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
   vertical-align: middle;
   transition: transform 140ms ease-out, color 160ms ease-out;
 }
-.msw-kv .cp:active { transform: scale(0.96); }
 .msw-kv .cp.on { color: var(--msw-green); }
 .msw-blk-h { font-size: 15px; font-weight: 700; color: var(--msw-red); padding: 4px 0 6px; }
 .msw-sum .ln { display: flex; justify-content: space-between; gap: 10px; min-height: 30px; align-items: center; font-size: 14px; }
@@ -458,7 +455,6 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
   color: #fff;
   transition: transform 140ms ease-out, opacity 180ms ease-out, background-color 180ms ease-out;
 }
-.msw-btn:active:not(:disabled) { transform: scale(0.97); }
 .msw-btn:disabled { opacity: 0.38; }
 .msw-btn.ghost { background: var(--msw-fill); color: var(--msw-soft); font-size: 15px; }
 .msw-btn.red { background: var(--msw-red-btn); }
@@ -498,7 +494,6 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
   text-align: left;
   transition: transform 140ms ease-out, background-color 180ms ease-out;
 }
-.msw-fill:active:not(:disabled) { transform: scale(0.98); }
 .msw-fill span { font-size: 12px; color: var(--msw-muted); }
 .msw-fill b { font-size: 16px; font-weight: 700; color: var(--msw-ink); }
 .msw-fill.on { background: var(--msw-violet-bg2); }
@@ -588,7 +583,6 @@ details.msw-nightly[open] > summary::before { transform: rotate(90deg); }
 .msw-mv-row span { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msw-mv-row.is-free { color: #16141f; transition: background-color 160ms ease, transform 120ms ease; }
 .msw-mv-row.is-free span { color: #1f7a4d; font-weight: 600; }
-.msw-mv-row.is-free:active { transform: scale(0.985); }
 .msw-mv-row.on { background: #f4f1fd; }
 .msw-mv-row.on span { color: #5a30cf; }
 .msw-mv-ck { width: 18px; height: 18px; color: #7a52e6; stroke-width: 2.6; }
@@ -600,7 +594,6 @@ details.msw-nightly[open] > summary::before { transform: rotate(90deg); }
   background: #f7f7f9; font: inherit; text-align: left; color: #16141f; width: 100%;
   transition: background-color 160ms ease, transform 120ms ease;
 }
-button.msw-mv-date:active { transform: scale(0.99); }
 .msw-mv-date.is-on { background: #f4f1fd; }
 .msw-mv-date__ic { flex: none; width: 18px; height: 18px; color: #6b6878; }
 .msw-mv-date.is-on .msw-mv-date__ic { color: #7a52e6; }
@@ -634,7 +627,7 @@ button.msw-mv-date:active { transform: scale(0.99); }
   width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: #3a3746;
   display: flex; align-items: center; justify-content: center; transition: transform 140ms ease-out, background-color 140ms ease;
 }
-.msw-mc-nav:active { transform: scale(0.92); background: #f4f4f7; }
+.msw-mc-nav:active { background: #f4f4f7; }
 .msw-mc-nav:disabled { color: #c9c7d1; }
 .msw-mc-dow { display: grid; grid-template-columns: repeat(7, 1fr); }
 .msw-mc-dow span { height: 28px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--text-done); }
@@ -657,7 +650,6 @@ button.msw-mv-date:active { transform: scale(0.99); }
 }
 .msw-mc-day.is-sun { color: #c5282e; }
 .msw-mc-day.is-stay { color: #5a30cf; font-weight: 600; }
-.msw-mc-day:not(:disabled):active { transform: scale(0.9); }
 .msw-mc-day:disabled { color: #c9c7d1; }
 .msw-mc-day.is-in { background: #7a52e6; color: #fff; font-weight: 700; animation: msw-mc-pop 260ms cubic-bezier(0.23, 1, 0.32, 1); }
 .msw-mc-day.is-out { background: #fff; color: #5a30cf; font-weight: 700; box-shadow: inset 0 0 0 1.5px #7a52e6; }

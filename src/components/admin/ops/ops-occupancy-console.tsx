@@ -102,7 +102,6 @@ export function OpsOccupancyConsole({
   initialTab: OccupancyTab;
 }) {
   const bName = useBuildingName();
-  const bRoom = useRoomPlaceLabel();
   const router = useRouter();
   const [navPending, startNav] = useTransition();
   const [tab, setTab] = useState<OccupancyTab>(initialTab);
@@ -206,25 +205,23 @@ export function OpsOccupancyConsole({
     return {
       forward: data.properties.map((p) => ({
         cells: data.forwardMonths.map((month) => fwdCell(data.forwardCells[month]?.[p.name])),
-        name: bName(p.name),
+        name: p.name,
       })),
-      forwardLabel: fill(copy.forwardBadge, { today: data.today }),
-      forwardMonthLabels: data.forwardMonths.map((month) => monthLong(month)),
+      forwardMonths: data.forwardMonths,
       forwardTotal: data.forwardMonths.map((month) => fwdCell(totalOf(data.forwardCells[month]))),
-      rangeLabel: rangeLabel(data.mode, data.range),
-      roomMonthLabels: months12.map((month) => monthShort(month)),
-      roomRangeLabel: fill(copy.roomsRange, {
-        from: monthLong(months12[0]),
-        to: monthLong(anchor),
-      }),
+      mode: data.mode,
+      range: data.range,
+      roomMonths: months12,
       rooms: roomSeries.map((room) => ({
-        name: `${bName(room.property)} ${bRoom(room.label)}`,
+        label: room.label,
+        property: room.property,
         values: room.values,
       })),
       rows: data.properties
         .filter((p) => (data.rangeCells[p.name]?.availableNights ?? 0) > 0)
-        .map((p) => row(bName(p.name), metricsOf(data.rangeCells[p.name] ?? sumMetrics([])), metricsOf(data.previousRangeCells[p.name] ?? sumMetrics([])))),
-      total: row(fill(rcopy.totalRow, { n: inNames.length }), current, previous),
+        .map((p) => row(p.name, metricsOf(data.rangeCells[p.name] ?? sumMetrics([])), metricsOf(data.previousRangeCells[p.name] ?? sumMetrics([])))),
+      today: data.today,
+      total: row("", current, previous),
     };
   };
 

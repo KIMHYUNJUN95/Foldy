@@ -24,7 +24,6 @@
 .bdw-head__rep svg { width: 12px; height: 12px; }
 .bdw-compose { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 2px; flex: none; font-size: 14px; font-weight: 600; color: #7a52e6; text-decoration: none; transition: transform 140ms ease; }
 .bdw-compose svg { width: 15px; height: 15px; }
-.bdw-compose:active { transform: scale(.97); }
 
 /* 태그 — 글자 탭(상자 · 칩 없음) */
 .bdw-tabs { display: flex; gap: 18px; margin: 0 -20px 6px; padding: 0 20px; overflow-x: auto; scrollbar-width: none; }
@@ -69,7 +68,6 @@
 .bdw-rx b { display: inline-block; font-weight: 600; color: #3a3746; }
 .bdw-rx.is-mine { background: #f1ecfd; color: #5a30cf; }
 .bdw-rx.is-mine b { color: #5a30cf; }
-.bdw-rx:active { transform: scale(.92); }
 .bdw-rx:disabled { cursor: default; }
 .bdw-rx.is-add { width: 44px; padding: 0; justify-content: center; color: var(--text-3); font-size: 17px; }
 .bdw-rx.is-add svg { width: 16px; height: 16px; transition: transform 200ms cubic-bezier(.23, 1, .32, 1); }
@@ -81,7 +79,6 @@
 .bdw-foot__meta { margin-left: auto; font-size: 12px; color: var(--text-3); text-decoration: none; white-space: nowrap; }
 
 .bdw-more { display: flex; align-items: center; justify-content: center; width: 100%; height: 46px; margin-top: 8px; border: 0; border-radius: 14px; background: #f4f4f7; font: inherit; font-size: 14px; font-weight: 600; color: #3a3746; cursor: pointer; transition: transform 140ms ease; }
-.bdw-more:active { transform: scale(.97); }
 .bdw-more:disabled { opacity: .6; }
 .bdw-err { margin: 10px 0 0; text-align: center; font-size: 12px; color: #c5282e; }
 .bdw-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 64px 20px; text-align: center; font-size: 13px; color: #6b6878; }
@@ -107,11 +104,10 @@
 .bdw-gal__ph { position: relative; aspect-ratio: 1; overflow: hidden; padding: 0; border: 0; border-radius: 10px; background: #f2f2f5; cursor: zoom-in; transition: transform 140ms ease; }
 .bdw-gal__ph.is-hero { grid-column: span 2; aspect-ratio: 16 / 9; }
 .bdw-gal__ph img { object-fit: cover; outline: 1px solid rgba(0, 0, 0, .08); outline-offset: -1px; }
-.bdw-gal__ph:active { transform: scale(.98); }
 
 /* 첨부 파일 — 회색 둥근 줄(상자 테두리 없음) */
 .bdw-file { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 14px; box-sizing: border-box; border: 0; border-radius: 12px; background: #f7f7f9; font: inherit; color: #16141f; text-align: left; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
-.bdw-file:active { background: #f0eff4; transform: scale(.99); }
+.bdw-file:active { background: #f0eff4; }
 .bdw-file:disabled { opacity: .6; }
 .bdw-file.is-static { cursor: default; }
 .bdw-file.is-static:active { background: #f7f7f9; transform: none; }
@@ -147,7 +143,6 @@
 .bdw-c__pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .bdw-c__pic { position: relative; width: 64px; height: 64px; overflow: hidden; padding: 0; border: 0; border-radius: 10px; background: #f2f2f5; cursor: zoom-in; transition: transform 140ms ease; }
 .bdw-c__pic img { object-fit: cover; }
-.bdw-c__pic:active { transform: scale(.96); }
 .bdw-c .bdw-icon { width: 44px; height: 44px; margin: -12px -12px -8px 0; color: #b4b1bf; }
 .bdw-c .bdw-icon svg { width: 16px; height: 16px; }
 
@@ -160,7 +155,6 @@
 .bdw-cmp__in input::placeholder { color: #8b8898; }
 .bdw-cmp__btn { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; flex: none; border: 0; border-radius: 50%; background: #f4f4f7; color: #6b6878; cursor: pointer; transition: transform 140ms ease, opacity 150ms ease, background 150ms ease; }
 .bdw-cmp__btn svg { width: 18px; height: 18px; }
-.bdw-cmp__btn:active { transform: scale(.94); }
 .bdw-cmp__btn:disabled { opacity: .45; cursor: default; }
 .bdw-cmp__btn.is-send { background: #7a52e6; color: #fff; }
 .bdw-cmp__err { margin: 0 0 8px; font-size: 12px; color: #c5282e; }
@@ -196,7 +190,6 @@
 .bdw-nf__in.is-ta { padding: 12px 14px; font-size: 14px; line-height: 1.5; }
 
 .bdw-btn { display: flex; align-items: center; justify-content: center; gap: 6px; height: 50px; width: 100%; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; transition: transform 140ms ease, background 150ms ease, opacity 150ms ease; }
-.bdw-btn:active { transform: scale(.97); }
 .bdw-btn:disabled { opacity: .45; cursor: default; transform: none; }
 .bdw-btn.is-pri { background: #7a52e6; color: #fff; }
 .bdw-btn.is-gray { background: #f4f4f7; color: #3a3746; }
@@ -247,7 +240,6 @@
 .bdw-tile__x svg { width: 11px; height: 11px; }
 .bdw-tile__x::after { content: ""; position: absolute; inset: -8px; }
 .bdw-tile.is-add { display: flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: #f4f4f7; color: #7a52e6; cursor: pointer; transition: transform 140ms ease; }
-.bdw-tile.is-add:active { transform: scale(.96); }
 .bdw-tile.is-add svg { width: 20px; height: 20px; }
 .bdw-tiles__n { padding-bottom: 2px; font-size: 12px; color: var(--text-3); }
 .bdw-linkbtn { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 44px; padding: 0 2px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #5a30cf; cursor: pointer; }
@@ -255,7 +247,6 @@
 .bdw-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .bdw-tg { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: #f4f4f7; font: inherit; font-size: 13px; color: #4c4958; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 140ms ease; }
 .bdw-tg::after { content: ""; position: absolute; inset: -4px 0; }
-.bdw-tg:active { transform: scale(.96); }
 .bdw-tg.is-on { background: #f1ecfd; color: #5a30cf; font-weight: 600; }
 .bdw-tg.is-on svg { width: 12px; height: 12px; }
 .bdw-tg.is-ghost { color: var(--text-3); }

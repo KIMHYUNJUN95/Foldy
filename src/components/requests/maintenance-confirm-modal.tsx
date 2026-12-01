@@ -67,7 +67,7 @@ export function MaintenanceConfirmModal({
           <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15">
             <ClipboardCheck className="size-6" aria-hidden="true" />
           </div>
-          <h3 className="text-xl font-black tracking-tight text-foreground">
+          <h3 className="text-xl font-semibold tracking-tight text-foreground">
             {title}
           </h3>
           <p className="mt-1.5 text-sm font-medium leading-6 text-muted-foreground">
@@ -86,7 +86,7 @@ export function MaintenanceConfirmModal({
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5"
                   key={row.label}
                 >
-                  <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {row.label}
                   </span>
                   <span className="truncate text-right text-sm font-semibold text-foreground">
@@ -95,12 +95,12 @@ export function MaintenanceConfirmModal({
                 </div>
               ))}
               <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-semibold text-muted-foreground">
                   {urgencyLabel}
                 </span>
                 <span
                   className={cn(
-                    "rounded-full px-3 py-1 text-xs font-bold",
+                    "rounded-full px-3 py-1 text-xs font-semibold",
                     URGENCY_TONE_CLASSES[urgencyTone],
                   )}
                 >
@@ -113,7 +113,7 @@ export function MaintenanceConfirmModal({
           {children}
           <div className="flex flex-col gap-2 pt-1">
             <button
-              className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-black text-primary-foreground shadow-glass transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-glass transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
               disabled={pending}
               onClick={onConfirm}
               ref={confirmRef}
@@ -122,7 +122,7 @@ export function MaintenanceConfirmModal({
               {confirmLabel}
             </button>
             <Button
-              className="h-12 w-full rounded-xl font-bold"
+              className="h-12 w-full rounded-xl font-semibold"
               disabled={pending}
               onClick={close}
               type="button"

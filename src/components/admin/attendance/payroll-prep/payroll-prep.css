@@ -49,7 +49,7 @@
 .adm .ppr-nm__l { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .adm .ppr-nm em { font-style: normal; font-size: 12px; color: var(--ppr-gray); }
 .adm .ppr-jp { font-family: "Noto Sans JP", "Noto Sans KR", sans-serif; }
-.adm .ppr-av { width: 30px; height: 30px; flex: none; border-radius: 50%; background: #EDE7FC; color: var(--ppr-link); font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+.adm .ppr-av { width: 30px; height: 30px; flex: none; border-radius: 50%; background: #EDE7FC; color: var(--ppr-link); font-size: 13px; font-weight:600; display: grid; place-items: center; }
 .adm .ppr-av.lg { width: 48px; height: 48px; font-size: 20px; }
 .adm .ppr-sum { display: grid; column-gap: 12px; padding: 0 12px; min-height: 46px; align-items: center; font-weight: 600; border-top: 0.5px solid var(--ppr-sep); font-size: 14px; }
 .adm .ppr.has-panel .ppr-sum { grid-template-columns: 1.9fr .7fr 1fr 1fr; }
@@ -77,7 +77,7 @@
 /* 지난달 값 가져오기 확인 창 */
 .adm .ppr-cm { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 32, .45); }
 .adm .ppr-cm__box { width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; box-sizing: border-box; background: #fff; border-radius: 18px; padding: 24px; outline: none; box-shadow: 0 24px 60px -20px rgba(22, 20, 31, .4); }
-.adm .ppr-cm__box h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+.adm .ppr-cm__box h2 { margin: 0 0 6px; font-size: 18px; font-weight:600; }
 .adm .ppr-cm__box p { margin: 0; font-size: 13.5px; color: #3A3746; }
 .adm .ppr-cm__list { margin-top: 14px; display: flex; flex-direction: column; }
 .adm .ppr-cm__row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 4px; border: 0; border-top: 0.5px solid var(--ppr-sep); background: transparent; font: inherit; text-align: left; color: var(--ppr-ink); cursor: pointer; }
@@ -96,7 +96,7 @@
 
 .adm .ppr-bar { position: sticky; bottom: 0; z-index: 5; margin: 24px -32px -60px; padding: 0 32px; min-height: 72px; box-sizing: border-box; background: #fff; box-shadow: 0 -14px 28px -22px rgba(22, 20, 31, .3); display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; }
 .adm .ppr-bar .k { font-size: 12px; color: var(--ppr-gray); display: block; }
-.adm .ppr-bar .v { font-size: 20px; font-weight: 700; }
+.adm .ppr-bar .v { font-size: 20px; font-weight:600; }
 .adm .ppr-bar .v2 { font-size: 16px; font-weight: 600; }
 .adm .ppr-bar__r { margin-left: auto; display: flex; align-items: center; gap: 16px; font-size: 13px; color: #3A3746; }
 .adm .ppr-go { height: 42px; padding: 0 20px; border-radius: 12px; border: 0; background: #E4E3E9; color: var(--ppr-gray); font-size: 14px; font-weight: 600; white-space: nowrap; }
@@ -173,7 +173,7 @@
 .adm .ppa-tr { min-height: 46px; font-size: 14px; border-top: 0.5px solid var(--ppr-sep); }
 .adm .ppa-grp { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 18px 12px 6px; font-size: 13px; color: var(--ppr-gray); }
 .adm .ppa-grp b { color: var(--ppr-ink); font-size: 14px; }
-.adm .ppa-tot { min-height: 52px; margin-top: 6px; font-size: 15px; font-weight: 700; border-top: 1px solid var(--ppr-ink); }
+.adm .ppa-tot { min-height: 52px; margin-top: 6px; font-size: 15px; font-weight:600; border-top: 1px solid var(--ppr-ink); }
 .adm .ppa-aside { flex: 0 1 300px; min-width: 260px; }
 .adm .ppa-aside h2 { margin: 0 0 18px; font-size: 13px; font-weight: 400; color: var(--ppr-gray); }
 .adm .ppa-h3 { margin: 0 0 4px; font-size: 13px; font-weight: 400; color: var(--ppr-gray); }

@@ -147,7 +147,6 @@ export function SuggestionsUserPicker({
           </div>
           <button
             className="sgw-pk__go"
-            data-press="off"
             onClick={() => {
               onConfirm(selected);
               close();

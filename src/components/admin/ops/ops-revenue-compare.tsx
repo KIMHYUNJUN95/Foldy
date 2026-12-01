@@ -191,10 +191,10 @@ export function OpsRevenueCompareConsole({
   const exportPayload = (): OpsCompareExportPayload => {
     const side = (m: RevenueMetrics) => ({ available: m.availableNights, occupied: m.occupiedNights, revenue: m.revenue });
     return {
-      aLabel,
-      bLabel,
+      a: data.a,
+      b: data.b,
       rows: inNames
-        .map((name) => ({ a: side(metricsOf(data.aCells[name] ?? sumMetrics([]))), b: side(metricsOf(data.bCells[name] ?? sumMetrics([]))), name: bName(name) }))
+        .map((name) => ({ a: side(metricsOf(data.aCells[name] ?? sumMetrics([]))), b: side(metricsOf(data.bCells[name] ?? sumMetrics([]))), name }))
         .filter((row) => row.a.revenue !== 0 || row.b.revenue !== 0),
       total: { a: side(aTot), b: side(bTot) },
     };

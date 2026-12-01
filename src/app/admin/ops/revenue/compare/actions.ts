@@ -10,6 +10,9 @@ import { opsComparePayloadFits } from "@/lib/admin-export-limits";
 import { getDictionary } from "@/lib/i18n";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { changePctOrNull } from "@/lib/ops-revenue-compare";
+import { isOpsPeriod, opsPeriodLabel } from "@/lib/ops-export-labels";
+import { localizeBuildingName } from "@/lib/room-label-normalization";
+import type { RevenueMode, RevenueRange } from "@/lib/ops-revenue";
 
 // 공용 계약(CLAUDE.md §4b): 버튼은 <AdminExportButtons>, 워크북은 buildAdminTableWorkbookBase64,
 // 인쇄본은 buildAdminTableReportHtml — 같은 입력 형태. 로케일은 서버가 세션에서 정한다.
@@ -18,17 +21,24 @@ import { changePctOrNull } from "@/lib/ops-revenue-compare";
 export type OpsCompareExportSide = { revenue: number; occupied: number; available: number };
 
 export type OpsCompareExportPayload = {
-  aLabel: string;
-  bLabel: string;
+  /** 두 기간 — 글자는 서버가 세션 로케일로 만든다(§4b). 건물 이름은 정식(한국어) 이름 그대로 보낸다. */
+  a: { mode: RevenueMode; range: RevenueRange };
+  b: { mode: RevenueMode; range: RevenueRange };
   total: { a: OpsCompareExportSide; b: OpsCompareExportSide };
   rows: Array<{ name: string; a: OpsCompareExportSide; b: OpsCompareExportSide }>;
 };
 
-function sheetsOf(payload: OpsCompareExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
+function sheetsOf(input: OpsCompareExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
   const dict = getDictionary(meta.locale);
   const t = dict.opsRevenueCompare;
   const r = dict.opsRevenue;
   const tag = meta.localeTag;
+  const payload = {
+    ...input,
+    aLabel: opsPeriodLabel(input.a.mode, input.a.range, tag, r.fiscalLabel),
+    bLabel: opsPeriodLabel(input.b.mode, input.b.range, tag, r.fiscalLabel),
+    rows: input.rows.map((row) => ({ ...row, name: localizeBuildingName(row.name, dict.cleaning.buildingLabels) })),
+  };
   const yen = (v: number) => `¥${Math.round(v).toLocaleString(tag)}`;
   const n = (v: number) => Math.round(v).toLocaleString(tag);
   const occ = (s: OpsCompareExportSide) => (s.available > 0 ? (s.occupied / s.available) * 100 : null);
@@ -117,7 +127,7 @@ async function requireCompareExport() {
 export async function exportOpsCompareWorkbook(payload: OpsCompareExportPayload): Promise<AdminWorkbookExportResult> {
   const session = await requireCompareExport();
   if (!session) return { ok: false, reason: "error" };
-  if (!opsComparePayloadFits(payload)) return { ok: false, reason: "error" };
+  if (!opsComparePayloadFits(payload) || !isOpsPeriod(payload.a) || !isOpsPeriod(payload.b)) return { ok: false, reason: "error" };
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);
@@ -131,7 +141,7 @@ export async function exportOpsCompareWorkbook(payload: OpsCompareExportPayload)
 export async function exportOpsCompareReport(payload: OpsCompareExportPayload): Promise<AdminReportExportResult> {
   const session = await requireCompareExport();
   if (!session) return { ok: false, reason: "error" };
-  if (!opsComparePayloadFits(payload)) return { ok: false, reason: "error" };
+  if (!opsComparePayloadFits(payload) || !isOpsPeriod(payload.a) || !isOpsPeriod(payload.b)) return { ok: false, reason: "error" };
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);

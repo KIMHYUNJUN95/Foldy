@@ -177,21 +177,21 @@ export function OpsRevenueConsole({
       revpar: cur.availableNights > 0 ? cur.revpar : null,
     });
     return {
-      monthLabels: data.months.map((month) => monthLong(month)),
-      monthRangeLabel: `${monthLong(data.months[0])} – ${monthLong(data.months[data.months.length - 1])}`,
+      mode: data.mode,
+      months: data.months,
       monthlyTotal: data.months.map((month) => inNames.reduce((sum, name) => sum + (data.monthCells[month]?.[name]?.revenue ?? 0), 0)),
       monthly: data.properties.map((p) => ({
-        name: bName(p.name),
+        name: p.name,
         values: data.months.map((month) => {
           const cell = data.monthCells[month]?.[p.name];
           return cell && cell.revenue > 0 ? cell.revenue : null;
         }),
       })),
-      rangeLabel: rangeLabel(data.mode, data.range),
+      range: data.range,
       rows: data.properties
         .filter((p) => (data.rangeCells[p.name]?.revenue ?? 0) > 0 || (data.previousRangeCells[p.name]?.revenue ?? 0) > 0)
-        .map((p) => row(bName(p.name), metricsOf(data.rangeCells[p.name] ?? sumMetrics([])), metricsOf(data.previousRangeCells[p.name] ?? sumMetrics([])))),
-      total: row(fill(copy.totalRow, { n: included.size }), current, previous),
+        .map((p) => row(p.name, metricsOf(data.rangeCells[p.name] ?? sumMetrics([])), metricsOf(data.previousRangeCells[p.name] ?? sumMetrics([])))),
+      total: row("", current, previous),
     };
   };
 

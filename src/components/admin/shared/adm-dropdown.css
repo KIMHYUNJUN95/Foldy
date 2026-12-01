@@ -32,7 +32,7 @@
    드롭다운 스타일을 추가하지 말 것 (예전 칩형 `.adp` 드롭다운은 폐기됨).
    =================================================================== */
 :is(.adm, .dd-scope) .dd { position: relative; }
-:is(.adm, .dd-scope) .dd__btn { width: 100%; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13.5px; font-weight: 700; text-align: left; cursor: pointer; }
+:is(.adm, .dd-scope) .dd__btn { width: 100%; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13.5px; font-weight:600; text-align: left; cursor: pointer; }
 :is(.adm, .dd-scope) .dd__btn:hover { border-color: color-mix(in oklab, var(--adm-primary) 34%, var(--line)); }
 :is(.adm, .dd-scope) .dd__btn:disabled { opacity: 0.5; cursor: not-allowed; }
 :is(.adm, .dd-scope) .dd__btn--sm { height: 38px; border-radius: 10px; font-size: 12.5px; padding: 0 11px; }
@@ -58,17 +58,17 @@
 :is(.adm, .dd-scope) .dd--search .dd__menu { right: 0; width: auto; max-width: none; }
 :is(.adm, .dd-scope) .dd__opt__k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(.adm, .dd-scope) .dd__opt__k:has(> b) { white-space: normal; overflow: visible; }
-:is(.adm, .dd-scope) .dd__opt { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; border: none; background: none; text-align: left; font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
+:is(.adm, .dd-scope) .dd__opt { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; border: none; background: none; text-align: left; font-size: 13px; font-weight:600; color: var(--ink-soft); cursor: pointer; }
 :is(.adm, .dd-scope) .dd__opt:hover { background: var(--card2); color: var(--ink); }
 :is(.adm, .dd-scope) .dd__opt.on { background: var(--primary-soft); color: var(--adm-primary); }
 :is(.adm, .dd-scope) .dd__opt:focus-visible { outline: none; background: var(--card2); color: var(--ink); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--adm-primary) 45%, transparent); }
 :is(.adm, .dd-scope) .dd__opt.on:focus-visible { background: var(--primary-soft); color: var(--adm-primary); }
 :is(.adm, .dd-scope) .dd__menu--instant { animation: none; }
 :is(.adm, .dd-scope) .dd__opt__k { flex: 1; min-width: 0; }
-:is(.adm, .dd-scope) .dd__opt__k b { display: block; font-size: 13px; font-weight: 800; color: inherit; letter-spacing: -0.01em; }
+:is(.adm, .dd-scope) .dd__opt__k b { display: block; font-size: 13px; font-weight:600; color: inherit; letter-spacing: -0.01em; }
 :is(.adm, .dd-scope) .dd__opt__k small { display: block; font-size: 11.5px; font-weight: 500; color: var(--adm-muted); margin-top: 2px; line-height: 1.4; }
 :is(.adm, .dd-scope) .dd__opt.on .dd__opt__k small { color: color-mix(in oklab, var(--adm-primary) 70%, var(--adm-muted)); }
-:is(.adm, .dd-scope) .dd__opt__key { display: block; font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--faint); letter-spacing: -0.02em; margin-top: 3px; }
+:is(.adm, .dd-scope) .dd__opt__key { display: block; font-family: var(--mono); font-size: 10.5px; font-weight:600; color: var(--faint); letter-spacing: -0.02em; margin-top: 3px; }
 :is(.adm, .dd-scope) .dd__opt.on .dd__opt__key { color: color-mix(in oklab, var(--adm-primary) 62%, var(--faint)); }
 :is(.adm, .dd-scope) .dd__menu--wide .dd__opt { align-items: flex-start; }
 :is(.adm, .dd-scope) .dd__menu--wide .dd__chk { margin-top: 2px; }

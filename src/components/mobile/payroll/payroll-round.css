@@ -20,7 +20,7 @@
 .mpr-card > svg { width: 20px; height: 20px; flex: none; color: var(--mpp-soft); }
 .mpr-card:focus-visible { outline: 2px solid var(--mpp-pri); outline-offset: 2px; }
 .mpr-card__mini { display: flex; gap: 4px; flex: none; }
-.mpr-card__mini i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--mpp-pri); color: var(--mpp-link); font-style: normal; font-size: 11px; font-weight: 700; transform: rotate(-8deg); }
+.mpr-card__mini i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--mpp-pri); color: var(--mpp-link); font-style: normal; font-size: 11px; font-weight:600; transform: rotate(-8deg); }
 .mpr-card__mini i.is-wait { border: 1.5px dashed #b9b6c6; transform: none; }
 .mpr-card__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mpr-card__t small { font-size: 12.5px; font-weight: 600; color: var(--mpp-link); }
@@ -76,7 +76,7 @@
 .mpr-tr__wide { display: none; }
 .mpr-tr__net { flex: none; font-weight: 600; }
 .mpr-tr .r { text-align: right; }
-.mpr-tr--tot { justify-content: space-between; font-weight: 700; }
+.mpr-tr--tot { justify-content: space-between; font-weight:600; }
 .mpr-grp__h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 16px 0 4px; font-size: 13px; color: var(--mpp-soft); }
 .mpr-grp__h b { font-size: 14px; color: var(--mpp-ink); }
 

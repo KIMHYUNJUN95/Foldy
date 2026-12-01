@@ -250,12 +250,12 @@ export const AnnouncementImageUploader = forwardRef<
         {/* 추가 버튼 — 한도에 도달하면 숨김 */}
         {items.length < maxImages && (
           <button
-            className="flex size-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border bg-background/40 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/40 hover:text-foreground active:scale-95"
+            className="flex size-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border bg-background/40 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/40 hover:text-foreground "
             onClick={() => pickInputRef.current?.click()}
             type="button"
           >
             <Camera className="size-5 text-muted-foreground/80" aria-hidden="true" />
-            <span className="text-[11px] font-bold tracking-tight">{addImagesLabel}</span>
+            <span className="text-[11px] font-semibold tracking-tight">{addImagesLabel}</span>
           </button>
         )}
 
@@ -275,7 +275,7 @@ export const AnnouncementImageUploader = forwardRef<
             />
             <button
               aria-label={imageRemoveLabel}
-              className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white transition-transform hover:scale-105 active:scale-95"
+              className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white transition-transform hover:scale-105 "
               onClick={() => removeItem(item.id)}
               type="button"
             >

@@ -24,7 +24,7 @@
 .drw-r:nth-of-type(n + 4) { animation-delay: 90ms; }
 @keyframes drw-in { from { opacity: 0; transform: translateY(4px); } }
 .drw-r__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
-.drw-av { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--drw-tint); color: var(--drw-pri-ink); font-size: 15px; font-weight: 700; }
+.drw-av { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--drw-tint); color: var(--drw-pri-ink); font-size: 15px; font-weight:600; }
 .drw-av.is-lg { width: 56px; height: 56px; font-size: 21px; }
 .drw-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .drw-t b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

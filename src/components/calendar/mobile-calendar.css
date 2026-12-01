@@ -16,11 +16,10 @@
 .mcw-h__t { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.03em; color: var(--mcw-ink); }
 .mcw-h__pick { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; transition: transform 140ms ease; }
 .mcw-h__pick svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
-.mcw-h__pick:active { transform: scale(.98); }
 .mcw-month { display: flex; align-items: center; gap: 2px; flex: none; font-size: 14px; font-weight: 600; }
 .mcw-ib { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 0; border-radius: 10px; background: transparent; color: #3a3746; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
 .mcw-ib svg { width: 16px; height: 16px; }
-.mcw-ib:active { transform: scale(.94); background: #f4f4f7; }
+.mcw-ib:active { background: #f4f4f7; }
 .mcw-ib.is-sm { width: 40px; height: 40px; color: var(--text-3); }
 .mcw-ib.is-sm svg { width: 14px; height: 14px; }
 
@@ -58,7 +57,7 @@
 .mcw-bar { position: absolute; z-index: 20; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 8px; background: #e8e6ef; font: inherit; font-size: 12px; font-weight: 500; color: var(--mcw-ink); white-space: nowrap; overflow: hidden; cursor: pointer; transform-origin: left center; transition: background 150ms ease, filter 150ms ease, transform 140ms ease, box-shadow 150ms ease; animation: mcw-bar-in 360ms cubic-bezier(.23, 1, .32, 1) both; -webkit-tap-highlight-color: transparent; }
 .mcw-bar.is-airbnb { background: #fbdde7; }
 .mcw-bar.is-booking { background: #dce8fb; }
-.mcw-bar:active { transform: scale(.98); filter: brightness(.96); }
+.mcw-bar:active { filter: brightness(.96); }
 .mcw-bar.is-on { background: #e6ddfb; box-shadow: 0 0 0 2px var(--mcw-pri); }
 .mcw-bar.is-cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .mcw-bar.is-cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
@@ -96,7 +95,6 @@
 .mcw-li__t span { font-size: 13px; color: var(--mcw-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mcw-call { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--mcw-tint); color: var(--mcw-pri-ink); transition: transform 140ms ease; -webkit-tap-highlight-color: transparent; }
 .mcw-call svg { width: 18px; height: 18px; }
-.mcw-call:active { transform: scale(.94); }
 .mcw-none { margin: 0; padding: 28px 0; font-size: 13px; color: var(--mcw-faint); text-align: center; }
 @keyframes mcw-in { from { opacity: 0; transform: translateY(4px); } }
 
@@ -132,7 +130,6 @@
 .mcw-dphone > span { flex: 1; min-width: 0; font-size: 15px; }
 .mcw-sq { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 0; border-radius: 12px; background: #f4f4f7; color: #4c4958; cursor: pointer; transition: transform 140ms ease, background 150ms ease; -webkit-tap-highlight-color: transparent; }
 .mcw-sq svg { width: 18px; height: 18px; }
-.mcw-sq:active { transform: scale(.95); }
 .mcw-sq.is-pri { background: var(--mcw-pri); color: #fff; }
 .mcw-sq.is-done { color: #1f7a4d; }
 .mcw-sq.is-done svg path, .mcw-sq.is-done svg polyline, .mcw-done svg path, .mcw-done svg polyline, .mcw-link svg polyline { stroke-dasharray: 24; animation: mcw-draw 260ms cubic-bezier(.23, 1, .32, 1) both; }
@@ -153,7 +150,7 @@
 /* 건물 고르기 */
 .mcw-blist { display: flex; flex-direction: column; }
 .mcw-brow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 10px; margin: 0 -10px; border-radius: 12px; color: inherit; text-decoration: none; transition: background 150ms ease, transform 140ms ease; }
-.mcw-brow:active { transform: scale(.99); background: #faf9fc; }
+.mcw-brow:active { background: #faf9fc; }
 .mcw-brow.on { background: var(--mcw-sel); }
 .mcw-brow__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mcw-brow__t b { font-size: 15px; font-weight: 600; }
@@ -226,19 +223,17 @@
 .mcw-bar[data-squeezed] > * { visibility: hidden; }
 .mcw-month__pick { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--mcw-ink); cursor: pointer; transition: transform 140ms ease; }
 .mcw-month__pick svg { width: 16px; height: 16px; color: var(--text-3); }
-.mcw-month__pick:active { transform: scale(.97); }
 /* 고른 날 요약 — 격자 아래 한 줄, 누르면 그날 목록. */
 .mcw-sum { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 8px 0 4px; padding: 0 12px; border: 0; border-radius: 12px; background: #f6f4fc; font: inherit; font-size: 15px; color: var(--mcw-ink); text-align: left; cursor: pointer; transition: transform 140ms ease, background 150ms ease; }
 .mcw-sum b { font-weight: 600; white-space: nowrap; }
 .mcw-sum span { flex: 1; min-width: 0; font-size: 13px; color: var(--mcw-soft); }
 .mcw-sum svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
-.mcw-sum:active { transform: scale(.98); background: #efebfa; }
+.mcw-sum:active { background: #efebfa; }
 /* 목록 기준일 — 누르면 날짜 고르기. */
 .mcw-ref { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--mcw-ink); cursor: pointer; transition: transform 140ms ease; }
 .mcw-ref span { font-size: 13px; color: var(--mcw-soft); }
 .mcw-ref b { font-weight: 600; }
 .mcw-ref svg { width: 16px; height: 16px; color: var(--text-3); }
-.mcw-ref:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) {
   .mcw-day b, .mcw-month__pick, .mcw-sum, .mcw-ref { transition: none; }
 }

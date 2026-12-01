@@ -45,7 +45,7 @@ function relativeTime(iso: string, locale: Locale): string {
 
 const linkBtn: React.CSSProperties = {
   fontSize: "11px",
-  fontWeight: 700,
+  fontWeight: 600,
   color: "var(--faint)",
   padding: "0 2px",
 };

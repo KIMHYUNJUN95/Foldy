@@ -63,10 +63,10 @@ export default function OfflinePage() {
       />
       {COPY.map((copy) => (
         <div className="flex flex-col items-center gap-3" data-offline-lang={copy.lang} key={copy.lang} lang={copy.lang}>
-          <h1 className="mt-2 text-[19px] font-black tracking-[-0.02em]">{copy.title}</h1>
+          <h1 className="mt-2 text-[19px] font-semibold tracking-[-0.02em]">{copy.title}</h1>
           <p className="text-[13.5px] font-medium leading-relaxed text-muted-foreground">{copy.body}</p>
           <button
-            className="mt-2 h-11 rounded-full bg-primary px-6 text-[14px] font-bold text-primary-foreground"
+            className="mt-2 h-11 rounded-full bg-primary px-6 text-[14px] font-semibold text-primary-foreground"
             data-offline-retry=""
             type="button"
           >

@@ -456,9 +456,7 @@ export function MobileOpsCalendar({
   );
   const [gapLength, setGapLength] = useState<OpsVacantGapLength>("all");
   const [gapSort, setGapSort] = useState<OpsVacantGapSort>("near");
-  /** 목록에서 고른 구간의 칸 — 지금 선택이 이것 그대로일 때만 가격 시트에 「‹ 빈 구간」. */
-  const [gapPickCells, setGapPickCells] = useState<OpsSelectionCell[] | null>(null);
-  const gapReturn = gapPickCells !== null && isExactCellSelection(selectedKeys, selection.length, gapPickCells);
+  /** 목록에서 고른 빈 구간의 칸 — 지금 선택이 이것 그대로인지(`gapsPicked`) 판정. 시트 안 뒤로 단추는 없다(되돌아가기는 빈 구간 칩). */
   const gapsPicked = isExactCellSelection(selectedKeys, selection.length, selectableGaps);
   const openWith = (cells: OpsSelectionCell[], kind: PanelKind) => {
     if (cells.length === 0 || !canWrite) return;
@@ -472,7 +470,6 @@ export function MobileOpsCalendar({
       return;
     }
     const cells = opsVacantGapCells(gap);
-    setGapPickCells(cells);
     openWith(cells, "price");
   };
   const roomTitleOf = (roomKey: string) => {
@@ -1918,13 +1915,6 @@ export function MobileOpsCalendar({
           {({ close }) =>
             panelKind === "price" ? (
               <>
-              {gapReturn && (
-                <button className="mops-sheetback" onClick={() => setOverlay({ kind: "gaps" })} type="button">
-                  <ChevronLeft aria-hidden="true" />
-                  {copy.vgBack}
-                  <b>{vacantGaps.length}</b>
-                </button>
-              )}
               <MobileOpsPriceSheet
                 cells={editableCells}
                 copy={copy}

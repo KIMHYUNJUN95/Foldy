@@ -143,7 +143,7 @@ a.mops-pill { padding-inline: 14px; }
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--dur-press, 0.14s) ease, border-color 0.18s ease;
 }
-.mops-range:active { transform: scale(0.96); border-color: var(--primary); }
+.mops-range:active { border-color: var(--primary); }
 .mops-range > svg { flex: none; width: 14px; height: 14px; color: var(--primary); }
 .mops-range > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* 폭 375px 아래(작은 안드로이드 · 영어 「30 days / Monthly」)에서는 기간이 잘렸다(실측) — 아이콘을 빼고 토글을 조인다. */
@@ -606,7 +606,6 @@ a.mops-pill { padding-inline: 14px; }
   white-space: nowrap;
   transition: transform var(--dur-press, 0.14s) ease;
 }
-.mops-dock__act:active { transform: scale(0.97); }
 .mops-dock__act svg { width: 16px; height: 16px; color: var(--muted-foreground); }
 .mops-dock__act.go { background: var(--primary); border-color: var(--primary); color: #fff; }
 .mops-dock__act.go svg { color: #fff; }
@@ -768,13 +767,6 @@ a.mops-pill { padding-inline: 14px; }
   transition: transform var(--dur-press, 0.14s) ease, background-color 0.18s ease, color 0.18s ease,
     border-color 0.18s ease;
 }
-.mops-pill:active,
-.mops-chip:active:not(:disabled),
-.mops-nav:active,
-.mops-today:active,
-.mops-seg a:active {
-  transform: scale(0.95);
-}
 /* 건물 · 기간을 바꾸는 중 — 새 격자가 올 때까지 흐리게(바로 반응이 보이게). 격자는 계속 넘길 수 있다. */
 .mops-grid { transition: opacity 0.2s ease; }
 .mops.is-nav .mops-grid { opacity: 0.45; }
@@ -908,7 +900,6 @@ a.mops-pill { padding-inline: 14px; }
   touch-action: manipulation;
   transition: transform var(--dur-press, 0.14s) ease, background-color 0.18s ease;
 }
-.mps-pre button:active:not(:disabled) { transform: scale(0.95); }
 .mps-pre .dn { color: var(--mops-danger); }
 .mps-pre .up { color: var(--mops-done); }
 .mps-pre .on { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 14px -8px color-mix(in oklab, var(--primary) 80%, transparent); }
@@ -965,66 +956,12 @@ a.mops-pill { padding-inline: 14px; }
   touch-action: manipulation;
   transition: transform var(--dur-press, 0.14s) ease, opacity 0.18s ease, background-color 0.18s ease;
 }
-.mps-btn:active:not(:disabled) { transform: scale(0.97); }
 .mps-btn.ghost { background: var(--mops-bg2); color: var(--mops-soft); }
 .mps-btn.main { background: var(--primary); color: #fff; }
 .mps-btn.main.danger { background: var(--mops-danger); }
 /* 비활성 — 같은 버튼 · 같은 문구를 흐리게(사용자 지시). 입력하면 그 자리에서 진해진다. */
 .mps-btn.main:disabled { opacity: 0.35; }
 
-/* ── 알림 — 탭 바 위, **한 줄짜리 작은 알약**(2026-10-02 사용자 지적으로 줄임) ───────────────────────── */
-.mops-toast {
-  position: fixed;
-  z-index: 75;
-  left: 50%;
-  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  max-width: calc(100vw - 32px);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--primary) 82%, black);
-  color: #fff;
-  box-shadow: 0 10px 24px -12px rgba(2, 6, 23, 0.55);
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  animation: mops-toast-in 0.36s cubic-bezier(0.32, 0.72, 0, 1);
-}
-.mops-toast:has(.mops-toast__act) { padding-right: 5px; }
-.mops-toast.bad { background: hsl(4 58% 38%); }
-.mops-toast__tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mops-toast__spin {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 99px;
-  border: 2px solid rgb(255 255 255 / 0.3);
-  border-top-color: #fff;
-  animation: mops-spin 0.8s linear infinite;
-}
-.mops-toast__ok { flex: none; width: 16px; height: 16px; border-radius: 99px; background: #22a06b; display: grid; place-items: center; }
-.mops-toast__ok svg { width: 10px; height: 10px; stroke-width: 3.5; }
-.mops-toast__act {
-  flex: none;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.18);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  -webkit-tap-highlight-color: transparent;
-}
-@keyframes mops-toast-in { from { transform: translate(-50%, 12px); opacity: 0; } }
-@keyframes mops-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .mops-toast { animation: none; }
-  .mops-toast__spin { animation-duration: 2s; }
-}
 
 /* ── 최소숙박 · 차단 시트 v3(Claude Design `4a 최소숙박 · 차단 시트 v3`, 2026-10-02 사용자 확정) ─────────────
  * 뼈대(머리 · 본문 · 목록 · 바닥 버튼 · 알림 줄 · 확인 카드)는 가격 시트의 `.mps-*` 를 그대로 쓴다. 여기는 두 시트만의 부품. */
@@ -1075,7 +1012,6 @@ a.mops-pill { padding-inline: 14px; }
   touch-action: manipulation;
 }
 .mms-seg > button { transition: transform var(--dur-press, 0.14s) ease, background-color 0.18s ease; }
-.mms-seg > button:active { transform: scale(0.96); }
 .mms-seg > .on,
 .mms-cust.on { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 14px -8px color-mix(in oklab, var(--primary) 80%, transparent); }
 .mms-cust { display: flex; align-items: center; padding: 0 10px; }
@@ -1244,8 +1180,6 @@ a.mops-pill { padding-inline: 14px; }
 .mrs-act svg { width: 18px; height: 18px; color: var(--primary); }
 .mrs-act > .off,
 .mrs-act > button:disabled { opacity: 0.4; }
-.mrs-act > a:active,
-.mrs-act > button:active:not(:disabled) { transform: scale(0.96); }
 
 /* 손님 요청 · 메모 */
 .mrs-msg { display: grid; gap: 4px; padding: 11px 12px; border-radius: 14px; background: color-mix(in oklab, var(--mops-warn-bg) 60%, white); border: 1px solid hsl(35 80% 38% / 0.2); }

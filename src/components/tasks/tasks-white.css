@@ -41,7 +41,7 @@
 .tkw-head h1 { margin: 0; font-size: 34px; font-weight: 600; letter-spacing: -0.02em; line-height: 41px; }
 .tkw-head__s { font-size: 15px; line-height: 1.4; color: var(--text-3); }
 .tkw-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; margin-right: -10px; border: 0; border-radius: 12px; background: transparent; color: #4c4958; cursor: pointer; transition: background 150ms ease, transform 140ms ease; }
-.tkw-icon:active { background: #f4f4f7; transform: scale(.97); }
+.tkw-icon:active { background: #f4f4f7; }
 .tkw-icon svg { width: 19px; height: 19px; }
 .tkw-icon.is-on { color: #5a30cf; }
 .tkw-icon__dot { position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: #7a52e6; box-shadow: 0 0 0 2px #fff; }
@@ -102,7 +102,7 @@
 .tkw-rtag.is-bad { color: #c5282e; }
 .tkw-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -8px -12px -8px 0; border: 0; border-radius: 14px; background: transparent; color: #4c4958; cursor: pointer; transition: transform 140ms var(--ease-out), background 150ms ease; }
 .tkw-more svg { width: 18px; height: 18px; }
-.tkw-more:active { transform: scale(.94); background: #f4f4f7; }
+.tkw-more:active { background: #f4f4f7; }
 .tkw-more:disabled { opacity: .4; cursor: default; }
 .tkw-tl:disabled { opacity: .4; cursor: default; }
 .tkw-tl.is-red { color: #c5282e; }
@@ -181,7 +181,7 @@ button.tkw-ck:active { transform: scale(.88); }
 /* 줄 끝 「+ 작업 추가」 */
 .tkw-add { display: flex; align-items: center; gap: 10px; height: 44px; margin-top: 2px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 500; color: var(--text-3); text-decoration: none; cursor: pointer; transition: transform 140ms ease, color 150ms ease; }
 .tkw-add svg { width: 16px; height: 16px; color: #7a52e6; }
-.tkw-add:active { transform: scale(.97); color: #5a30cf; }
+.tkw-add:active { color: #5a30cf; }
 
 /* 빈 화면 */
 .tkw-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 20px; text-align: center; font-size: 13px; line-height: 1.5; color: #6b6878; animation: tkw-fade 240ms ease both; }
@@ -239,7 +239,6 @@ button.tkw-ck:active { transform: scale(.88); }
 .tkw-cal__wk span.is-sun { color: #c4364b; }
 .tkw-cal__grid { row-gap: 4px; margin-bottom: 18px; }
 .tkw-cal__d { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; width: 44px; height: 46px; margin: 0 auto; padding: 8px 0 0; box-sizing: border-box; border: 0; border-radius: 12px; background: transparent; font: inherit; font-size: 15px; color: #16141f; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 180ms ease, color 180ms ease, transform 140ms ease; }
-.tkw-cal__d:active { transform: scale(.94); }
 .tkw-cal__d.is-today { color: #5a30cf; font-weight: 600; }
 .tkw-cal__d.is-sel { background: #7a52e6; color: #fff; font-weight: 600; }
 .tkw-cal__dots { display: flex; gap: 2px; height: 5px; }
@@ -252,7 +251,6 @@ button.tkw-ck:active { transform: scale(.88); }
 
 /* ── 프로젝트 ── */
 .tkw-prow { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 0.5px solid var(--separator); color: inherit; text-decoration: none; animation: tkw-in 320ms cubic-bezier(.23, 1, .32, 1) both; transition: transform 140ms ease; }
-.tkw-prow:active { transform: scale(.99); }
 .tkw-prow__top { display: flex; align-items: center; gap: 10px; }
 .tkw-prow__t { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tkw-prow__t span { color: #b4b1bf; font-weight: 500; }
@@ -297,7 +295,6 @@ button.tkw-ck:active { transform: scale(.88); }
 .tkw-qa__in::placeholder { color: #8b8898; }
 .tkw-qa__btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .tkw-btn { display: flex; align-items: center; justify-content: center; gap: 6px; height: 50px; width: 100%; padding: 0 8px; box-sizing: border-box; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer; transition: transform 140ms ease, background 150ms ease, opacity 150ms ease; }
-.tkw-btn:active { transform: scale(.97); }
 .tkw-btn:disabled { opacity: .45; cursor: default; transform: none; }
 .tkw-btn.is-pri { background: #7a52e6; color: #fff; }
 .tkw-btn.is-soft { background: #f4f1fd; color: #5a30cf; }
@@ -341,7 +338,6 @@ button.tkw-ck:active { transform: scale(.88); }
 .tkw-d__note { margin: -8px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .tkw-ph { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tkw-ph__add { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; border: 0; border-radius: 10px; background: #f4f4f7; color: #7a52e6; text-decoration: none; transition: transform 140ms ease; }
-.tkw-ph__add:active { transform: scale(.96); }
 .tkw-ph__add svg { width: 16px; height: 16px; }
 .tkw-ph__n { margin-left: 4px; font-size: 12px; color: var(--text-3); }
 .tkw-dl { display: grid; grid-template-columns: 72px minmax(0, 1fr); row-gap: 12px; margin: 0; padding-top: 16px; border-top: 0.5px solid var(--separator); font-size: 14px; }
@@ -373,7 +369,6 @@ button.tkw-ck:active { transform: scale(.88); }
 .tkw-up__ib svg { width: 17px; height: 17px; }
 .tkw-up__ib.is-on { color: #5a30cf; }
 .tkw-up__ib.is-send { background: #7a52e6; color: #fff; }
-.tkw-up__ib:active { transform: scale(.92); }
 .tkw-up__ib:disabled { opacity: .5; }
 .tkw-up__photos { padding: 10px; border-radius: 14px; background: #f7f7f9; }
 .tkw-err { margin: 0; font-size: 12px; font-weight: 600; color: #c5282e; }
@@ -412,7 +407,6 @@ button.tkw-nf__in .tkw-nf__v small { display: block; margin-top: 2px; font-size:
 .tkw-fsec__l small { font-size: 11px; font-weight: 500; color: var(--text-3); }
 .tkw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tkw-chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: #f4f4f7; font: inherit; font-size: 13px; color: #4c4958; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 140ms ease; }
-.tkw-chip:active { transform: scale(.96); }
 .tkw-chip.is-on { background: #f1ecfd; color: #5a30cf; font-weight: 600; }
 .tkw-chip svg { width: 12px; height: 12px; }
 .tkw-chip .tkw-pdot { margin-right: 0; }
@@ -495,7 +489,6 @@ button.tkw-nf__in .tkw-nf__v small { display: block; margin-top: 2px; font-size:
 .tkw-rpt__btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: 50px; padding: 0 12px; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 600; transition: transform 140ms ease, opacity 150ms ease; }
 .tkw-rpt__btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tkw-rpt__btn svg { width: 17px; height: 17px; flex: none; }
-.tkw-rpt__btn:active:not(:disabled) { transform: scale(.97); }
 .tkw-rpt__btn:disabled { opacity: .5; }
 .tkw-rpt__btn.is-gray { background: #f4f4f7; color: #3a3746; }
 .tkw-rpt__btn.is-pri { background: #7a52e6; color: #fff; }
@@ -514,7 +507,6 @@ button.tkw-nf__in .tkw-nf__v small { display: block; margin-top: 2px; font-size:
 .tkw-when__q { display: flex; gap: 6px; margin: 0 -20px; padding: 0 20px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .tkw-when__q::-webkit-scrollbar { display: none; }
 .tkw-when__chip { flex: none; height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: #f2f2f5; font: inherit; font-size: 15px; color: #3a3746; white-space: nowrap; cursor: pointer; transition: background 120ms ease, color 120ms ease, transform 120ms ease; }
-.tkw-when__chip:active:not(:disabled) { transform: scale(.97); }
 .tkw-when__chip[aria-checked="true"] { background: #7a52e6; color: #fff; font-weight: 600; }
 .tkw-when__chip:disabled { background: #f7f7f9; color: #c9c7d1; text-decoration: line-through; cursor: default; }
 .tkw-when__rd { display: flex; align-items: baseline; gap: 10px; margin: 0; min-height: 48px; }
@@ -531,7 +523,7 @@ button.tkw-nf__in .tkw-nf__v small { display: block; margin-top: 2px; font-size:
 .tkw-rpt__banner button { flex: none; min-height: 44px; padding: 0 10px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #5a30cf; cursor: pointer; }
 .tkw-rpt__msg.is-info { color: #5a30cf; }
 .tkw-rpt__undo { margin-left: auto; min-height: 44px; margin-block: -12px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #5a30cf; cursor: pointer; transition: background-color 120ms ease, transform 120ms ease; }
-.tkw-rpt__undo:active:not(:disabled) { background: #f4f1fd; transform: scale(.97); }
+.tkw-rpt__undo:active:not(:disabled) { background: #f4f1fd; }
 .tkw-rpt .num { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .tkw-rpt__box, .tkw-rpt__box svg, .tkw-rpt__btn { transition: none; }
@@ -549,3 +541,5 @@ button.tkw-nf__in .tkw-nf__v small { display: block; margin-top: 2px; font-size:
 .tkw-sk .row-collapse + .tkw-sk__h { padding-top: 20px; }
 .tkw-sk__btn { min-height: 44px; padding: 0 0 0 12px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #7a52e6; cursor: pointer; white-space: nowrap; }
 .tkw-sk__more { align-self: flex-start; padding-left: 0; border-top: 0.5px solid var(--separator); width: 100%; text-align: left; }
+/* 공용 누름 규칙(globals.css)은 자기 가로 손짓 영역(data-swipe-back="off") 안을 빼므로 눌림을 여기서 직접 — scale 대신 살짝 어둡게(2026-12-01). */
+.tkw-when__chip:active:not(:disabled) { filter: brightness(0.94); }

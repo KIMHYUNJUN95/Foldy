@@ -143,6 +143,7 @@ import { AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast
 import { haptic } from "@/lib/haptics";
 import { selectRecentSkippedDays, selectUpcomingSkippedDays } from "@/lib/task-skipped-days";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
+import { ymdShift } from "@/lib/tokyo-date";
 import { AdminTimePicker } from "@/components/admin/shared/admin-time-picker";
 import { compressImageFile } from "@/components/announcements/announcement-image-uploader";
 import { formatUpdateStampTokyo } from "@/lib/tasks-date-label";
@@ -4165,8 +4166,9 @@ export function AdminTasksConsole({
       setPop({ ...p, draft });
     };
     const [cy, cmm] = p.calMonth.split("-").map(Number);
-    const firstDow = new Date(Date.UTC(cy, cmm - 1, 1)).getUTCDay();
-    const dim = new Date(Date.UTC(cy, cmm, 0)).getUTCDate();
+    // 달 칸은 달 키 · 날짜 키 산술로만(CLAUDE.md §4a) — 1일의 요일, 말일 = 다음 달 1일 하루 전.
+    const firstDow = weekdayIndex(`${p.calMonth}-01`);
+    const dim = Number(ymdShift(`${shiftMonthKey(p.calMonth, 1)}-01`, -1).slice(8, 10));
     const qd = (iso: string) => `${fmtShort(iso, locale)} (${fmtWeekday(iso, locale)})`;
     const quick = (label: string, icon: ReactNode, iso: string, mod: string) => (
       <button
@@ -4178,10 +4180,7 @@ export function AdminTasksConsole({
         <span className="qopt__d">{iso ? qd(iso) : ""}</span>
       </button>
     );
-    const shiftCal = (delta: number) => {
-      const nm = new Date(Date.UTC(cy, cmm - 1 + delta, 1));
-      setPop({ ...p, calMonth: `${nm.getUTCFullYear()}-${String(nm.getUTCMonth() + 1).padStart(2, "0")}` });
-    };
+    const shiftCal = (delta: number) => setPop({ ...p, calMonth: shiftMonthKey(p.calMonth, delta) });
     const wdHead = ["0", "1", "2", "3", "4", "5", "6"].map((_, i) =>
       new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : locale === "en" ? "en-US" : "ko-KR", {
         weekday: "narrow",
@@ -4212,35 +4211,41 @@ export function AdminTasksConsole({
           {quick(dict.schQNextWeekend, <CalendarDays size={14} />, nextSat, "wend")}
           {quick(dict.schQNoDate, <CalendarX2 size={14} />, "", "none")}
         </div>
+        {/* 빠른 선택 · 시간 · 반복과 한 팝오버에 묶인 통합 피커라 트리거형 AdminDatePicker 를 겹쳐 띄우지 않고,
+            달력 격자만 공용 단일 날짜 피커와 같은 마크업 · 클래스(`.adp__hd/.adp__nav/.adp__wd/.adp__grid/.adp__cell`)로
+            그린다 — 모양 · 오늘 점 · 고른 날이 다른 콘솔 날짜 피커와 같다(CLAUDE.md §4a, 2026-12-01). */}
         <div className="sch__cal">
-          <div className="cal-head">
-            <button className="cal-nav" onClick={() => shiftCal(-1)}>
-              <ChevronLeft size={15} />
+          <div className="adp__hd">
+            <button type="button" className="adp__nav" aria-label={dict.calPreviousMonth} onClick={() => shiftCal(-1)}>
+              <ChevronLeft aria-hidden="true" />
             </button>
-            <b>{fmtMonthTitle(cy, cmm, locale)}</b>
-            <button className="cal-nav" onClick={() => shiftCal(1)}>
-              <ChevronRight size={15} />
+            <span className="adp__ml">{fmtMonthTitle(cy, cmm, locale)}</span>
+            <button type="button" className="adp__nav" aria-label={dict.calNextMonth} onClick={() => shiftCal(1)}>
+              <ChevronRight aria-hidden="true" />
             </button>
           </div>
-          <div className="cal-wd">
+          <div className="adp__wd">
             {wdHead.map((w, i) => (
-              <span key={i} className={i === 0 ? "sun" : i === 6 ? "sat" : ""}>
+              <span key={i} className={i === 0 ? "sun" : undefined}>
                 {w}
               </span>
             ))}
           </div>
-          <div className="cal-grid">
+          <div className="adp__grid">
             {Array.from({ length: firstDow }).map((_, i) => (
-              <button key={`pad${i}`} className="cal-c pad" />
+              <span key={`pad${i}`} aria-hidden="true" className="adp__cell is-blank" />
             ))}
             {Array.from({ length: dim }).map((_, i) => {
               const dd = i + 1;
-              const iso = `${cy}-${String(cmm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
-              const wd = weekdayIndex(iso);
+              const iso = `${p.calMonth}-${String(dd).padStart(2, "0")}`;
+              const isSel = iso === sel0;
               return (
                 <button
                   key={iso}
-                  className={`cal-c ${wd === 0 ? "sun" : wd === 6 ? "sat" : ""} ${iso === today ? "today" : ""} ${iso === sel0 ? "sel" : ""}`}
+                  type="button"
+                  aria-pressed={isSel}
+                  aria-current={iso === today ? "date" : undefined}
+                  className={`adp__cell${isSel ? " sel" : ""}${iso === today ? " today" : ""}`}
                   onClick={() => set({ date: iso })}
                 >
                   {dd}

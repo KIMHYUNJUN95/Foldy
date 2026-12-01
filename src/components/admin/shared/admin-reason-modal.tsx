@@ -72,7 +72,7 @@ export function AdminReasonModal({
           padding: 20,
         }}
       >
-        <div style={{ fontSize: 15, fontWeight: 900, color: "var(--ink)", marginBottom: 6 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)", marginBottom: 6 }}>
           {title}
         </div>
         <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--adm-muted)", marginBottom: 12 }}>
@@ -98,7 +98,7 @@ export function AdminReasonModal({
           }}
         />
         {errorText ? (
-          <div style={{ marginTop: 8, fontSize: 11.5, fontWeight: 700, color: "var(--danger)" }}>
+          <div style={{ marginTop: 8, fontSize: 11.5, fontWeight: 600, color: "var(--danger)" }}>
             {errorText}
           </div>
         ) : null}

@@ -39,13 +39,13 @@ export function NativeUpdateGate({ copy }: { copy: Dictionary["appShell"] }) {
       <div className="w-full max-w-[340px]">
         {/* eslint-disable-next-line @next/next/no-img-element -- 앱 아이콘 그대로(최적화 엔드포인트 불필요) */}
         <img alt="" className="mx-auto mb-5 size-16 rounded-[15px]" height={64} src="/icons/icon-192.png" width={64} />
-        <h1 className="mb-2.5 text-[20px] font-bold leading-snug text-foreground" id="native-update-title">
+        <h1 className="mb-2.5 text-[20px] font-semibold leading-snug text-foreground" id="native-update-title">
           {copy.updateTitle}
         </h1>
         <p className="text-[14px] leading-relaxed text-muted-foreground">{copy.updateBody}</p>
         {storeUrl ? (
           <a
-            className="mt-6 flex h-12 w-full items-center justify-center rounded-[14px] bg-primary text-[15px] font-bold text-primary-foreground"
+            className="mt-6 flex h-12 w-full items-center justify-center rounded-[14px] bg-primary text-[15px] font-semibold text-primary-foreground"
             href={storeUrl}
           >
             {copy.updateAction}

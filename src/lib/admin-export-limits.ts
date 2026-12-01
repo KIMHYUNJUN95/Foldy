@@ -27,10 +27,10 @@ type Loose = Record<string, unknown>;
 
 export function opsOccupancyPayloadFits(p: Loose): boolean {
   return exportSizeWithinLimits(
-    [p.rows, p.rooms, p.forward, p.forwardTotal, p.roomMonthLabels, p.forwardMonthLabels],
+    [p.rows, p.rooms, p.forward, p.forwardTotal, p.roomMonths, p.forwardMonths],
     [
-      (p.roomMonthLabels as unknown[])?.length,
-      (p.forwardMonthLabels as unknown[])?.length,
+      (p.roomMonths as unknown[])?.length,
+      (p.forwardMonths as unknown[])?.length,
       widestInner(p.rooms, "values"),
       widestInner(p.forward, "cells"),
       (p.forwardTotal as unknown[])?.length,
@@ -40,8 +40,8 @@ export function opsOccupancyPayloadFits(p: Loose): boolean {
 
 export function opsRevenuePayloadFits(p: Loose): boolean {
   return exportSizeWithinLimits(
-    [p.rows, p.monthly, p.monthLabels, p.monthlyTotal],
-    [(p.monthLabels as unknown[])?.length, widestInner(p.monthly, "values"), (p.monthlyTotal as unknown[])?.length],
+    [p.rows, p.monthly, p.months, p.monthlyTotal],
+    [(p.months as unknown[])?.length, widestInner(p.monthly, "values"), (p.monthlyTotal as unknown[])?.length],
   );
 }
 

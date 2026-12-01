@@ -47,7 +47,7 @@ export function MyReportsList({
 
   return (
     <div className={bare ? "" : "rounded-xl border border-border px-4 py-3"}>
-      {bare ? null : <p className="text-sm font-bold">{copy.title}</p>}
+      {bare ? null : <p className="text-sm font-semibold">{copy.title}</p>}
       {failed ? (
         <p className="mt-1 text-[13px] font-semibold text-destructive" role="alert">
           {copy.failed}
@@ -69,8 +69,8 @@ export function MyReportsList({
               <button
                 className={
                   bare
-                    ? "h-10 shrink-0 rounded-full bg-[#f4f4f7] px-4 text-[13px] font-semibold text-[#5a30cf] transition-transform active:scale-[.97] disabled:opacity-50"
-                    : "shrink-0 rounded-full border border-border px-3 py-1 text-[12.5px] font-bold text-primary disabled:opacity-50"
+                    ? "h-10 shrink-0 rounded-full bg-[#f4f4f7] px-4 text-[13px] font-semibold text-[#5a30cf] disabled:opacity-50"
+                    : "shrink-0 rounded-full border border-border px-3 py-1 text-[12.5px] font-semibold text-primary disabled:opacity-50"
                 }
                 disabled={pendingId === r.id}
                 onClick={() => onWithdraw(r.id)}

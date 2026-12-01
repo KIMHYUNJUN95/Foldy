@@ -128,7 +128,7 @@ export function BoardMentionSheet({
               <Users className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-extrabold tracking-[-0.01em]">
+              <div className="text-[13.5px] font-semibold tracking-[-0.01em]">
                 @{copy.mentionAll}
               </div>
               <div className="mt-0.5 text-[11.5px] font-semibold text-muted-foreground">
@@ -163,7 +163,7 @@ export function BoardMentionSheet({
               >
                 <BoardAvatar initial={m.name.charAt(0)} color={m.avatarColor} size={32} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-extrabold tracking-[-0.01em]">
+                  <div className="text-[13.5px] font-semibold tracking-[-0.01em]">
                     {matchStart >= 0 ? (
                       <>
                         {m.name.slice(0, matchStart)}
@@ -195,7 +195,7 @@ export function BoardMentionSheet({
           type="button"
           onClick={confirm}
           disabled={totalSelected === 0}
-          className="h-[48px] w-full rounded-[14px] bg-primary text-[14px] font-extrabold text-white disabled:bg-[#f4f4f7] disabled:text-text-done"
+          className="h-[48px] w-full rounded-[14px] bg-primary text-[14px] font-semibold text-white disabled:bg-[#f4f4f7] disabled:text-text-done"
         >
           {copy.mentionDone(totalSelected)}
         </button>

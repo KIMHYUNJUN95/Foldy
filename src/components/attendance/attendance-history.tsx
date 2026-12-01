@@ -194,7 +194,7 @@ function FlaggedSessionPicker({
                   <div className="srow__chips">
                     <StatusChips s={s} copy={copy} />
                   </div>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--att-muted)", flexShrink: 0 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "var(--att-muted)", flexShrink: 0 }}>
                     {d} ({wd})
                   </span>
                 </div>

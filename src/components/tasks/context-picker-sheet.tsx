@@ -830,7 +830,7 @@ function ContextPickerBody({
           {/* ── 단계: 방 + 예약 ── */}
           {isRoomStep ? (
             <>
-              <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              <p className="mb-2 text-[10.5px] font-semibold text-muted-foreground">
                 {copy.contextPickerRoom}
               </p>
               {roomsLoading ? (
@@ -863,7 +863,7 @@ function ContextPickerBody({
                 <>
                   {/* 기간이 있는 섹션 라벨 */}
                   <div className="mb-2 mt-[14px] flex items-center gap-1.5">
-                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    <p className="text-[10.5px] font-semibold text-muted-foreground">
                       {copy.contextPickerResSec}
                     </p>
                     {resPeriodLabel ? (

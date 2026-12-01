@@ -26,7 +26,7 @@ export default async function AccountDeletionPage({ searchParams }: PageProps) {
       <div className="mt-8 rounded-xl border border-border bg-muted/20 px-4 py-4">
         {supportEmail ? (
           <a
-            className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13.5px] font-bold text-primary-foreground"
+            className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13.5px] font-semibold text-primary-foreground"
             href={`mailto:${supportEmail}?subject=${encodeURIComponent(t.deletionRequestSubject)}`}
           >
             {t.deletionRequestCta}

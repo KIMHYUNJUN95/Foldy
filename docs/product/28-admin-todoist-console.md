@@ -506,7 +506,8 @@ Status: **Implemented (2026-07-27).** 이 문서는 대시보드(어드민 웹) 
 ### 12.4 공용 콘솔 계약 예외 (문서화)
 - 이 콘솔은 `/admin/*` 공용 콘솔 계약(§4 admin-console.css opsbar/qtbl/panel, §4a 공용 date picker,
   §4b 공용 export)을 **의도적으로 강제 적용하지 않는다** — Todoist 워크스페이스 독립 시각 언어(§3, §11).
-  일정 피커는 모바일과 동일한 통합 피커(팝오버)이며 공용 `AdminDatePicker`/`.calpop` 을 쓰지 않는다.
+  일정 피커는 모바일과 동일한 통합 피커(팝오버)라 공용 `AdminDatePicker` 트리거를 겹쳐 띄우지 않는다.
+  다만 안의 달력 격자는 2026-12-01부터 공용 `.adp__*` 마크업 · 달 이동은 `shiftMonthKey()` 를 쓴다(따로 만든 `.cal-*` 격자 삭제).
 - CSS 포팅 시 base `admin-console.css` 와 충돌한 3종을 리네임: `.subnav→.tsubnav`, `.empty→.tempty`,
   `.wgrid→.tgrid`. 셸(사이드바/탑바)은 AdminShell 이 소유.
 

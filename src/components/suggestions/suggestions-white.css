@@ -27,7 +27,6 @@
   font-size: 14px; font-weight: 600; color: var(--w-pri-ink); white-space: nowrap; text-decoration: none;
   transition: transform 140ms var(--w-ease);
 }
-.sgw-tbtn:active { transform: scale(.96); }
 
 /* 탭 — 글자만 */
 .sgw-tabs { display: flex; gap: 18px; margin-top: -6px; }
@@ -35,7 +34,6 @@
   display: inline-flex; align-items: center; gap: 5px; height: 44px; padding: 0 2px; border: 0; background: transparent;
   font-size: 15px; color: var(--w-faint); cursor: pointer; transition: color 180ms ease, transform 140ms var(--w-ease);
 }
-.sgw-tab:active { transform: scale(.97); }
 .sgw-tab b { font-weight: 500; color: var(--text-done); }
 .sgw-tab[aria-selected="true"] { color: var(--w-ink); font-weight: 600; }
 .sgw-tab[aria-selected="true"] b { color: var(--w-pri); }
@@ -46,7 +44,6 @@
   display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; border: 0; background: transparent;
   font-size: 13px; font-weight: 600; color: var(--w-ink2); cursor: pointer; white-space: nowrap; transition: transform 140ms var(--w-ease);
 }
-.sgw-filter__b:active { transform: scale(.97); }
 .sgw-filter__b svg { color: var(--w-faint); }
 .sgw-filter__s { font-size: 12px; color: var(--w-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -90,7 +87,6 @@
   font: inherit; font-size: 15px; color: var(--w-ink); text-align: left; cursor: pointer;
   transition: background-color 160ms ease, transform 140ms var(--w-ease);
 }
-.sgw-fs__o:active { transform: scale(.98); }
 .sgw-fs__o[aria-checked="true"] { background: var(--w-sel); font-weight: 600; }
 .sgw-fs__o span { flex: 1; }
 .sgw-fs__o em { font-style: normal; font-size: 13px; color: var(--w-faint); font-variant-numeric: tabular-nums; }
@@ -129,7 +125,6 @@
   height: 44px; border: 0; border-radius: 10px; background: var(--w-field); font-size: 13px; font-weight: 600; color: var(--w-ink2); cursor: pointer;
   transition: background-color 200ms ease, color 200ms ease, transform 140ms var(--w-ease), opacity 160ms ease;
 }
-.sgw-seg button:active { transform: scale(.97); }
 .sgw-seg button[aria-pressed="true"] { background: var(--w-pri); color: #fff; }
 .sgw-seg button:disabled { opacity: .6; cursor: default; }
 .sgw-perm { font-size: 13px; color: var(--w-faint); }
@@ -151,7 +146,6 @@
 .sg.sgw .csheet__att { width: 38px; height: 38px; border: 0; border-radius: 50%; background: transparent; color: var(--w-faint); }
 .sg.sgw .csheet__in { height: 44px; border: 0; background: transparent; padding: 0 4px; font-size: 16px; }
 .sg.sgw .csheet__send { width: 36px; height: 36px; border-radius: 50%; background: var(--w-pri); transition: transform 140ms var(--w-ease), opacity 160ms ease; }
-.sg.sgw .csheet__send:active { transform: scale(.94); }
 
 /* 보류 · 완료 메모 시트(공용 BottomSheet 안) */
 .sgw-rs { display: flex; flex-direction: column; gap: 12px; color: var(--w-ink); padding-bottom: 4px; }
@@ -169,7 +163,6 @@
   transition: transform 140ms var(--w-ease), opacity 160ms ease;
 }
 .sgw-rs__go[data-tone="done"] { background: var(--w-green); }
-.sgw-rs__go:active { transform: scale(.97); }
 .sgw-rs__go:disabled { opacity: .45; cursor: default; transform: none; }
 .sgw-rs__no { height: 44px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--w-soft); cursor: pointer; }
 .sgw-rs p[role="alert"] { margin: 0; font-size: 13px; color: var(--w-red); }
@@ -217,7 +210,6 @@
   font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer;
   transition: opacity 160ms var(--w-ease), transform 140ms var(--w-ease);
 }
-.sgw-c__send:active { transform: scale(.97); }
 .sgw-c__send:disabled { opacity: .6; cursor: default; transform: none; }
 .sgw-c__f { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .sgw-c__l { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 2px; font-size: 13px; font-weight: 600; color: var(--w-ink2); }
@@ -356,4 +348,3 @@ div.sgw-c__rc { cursor: default; padding-right: 6px; }
   flex: none; height: 50px; margin-top: 12px; border: 0; border-radius: 14px; background: var(--w-pri); color: #fff;
   font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: transform 140ms var(--w-ease);
 }
-.sgw-pk__go:active { transform: scale(.98); }

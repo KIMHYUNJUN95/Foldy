@@ -97,7 +97,7 @@
   background: transparent;
   font: inherit;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   display: inline-flex;
   align-items: center;
@@ -107,7 +107,7 @@
 }
 .sg .seg__b .n {
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight:600;
   background: var(--line);
   color: var(--ink-soft);
   padding: 1px 6px;
@@ -144,7 +144,7 @@
   background: var(--card);
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   display: inline-flex;
   align-items: center;
@@ -191,7 +191,7 @@
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight:600;
   padding: 3px 9px;
   border-radius: 999px;
   white-space: nowrap;
@@ -238,7 +238,7 @@
 }
 .sg .fcard__title {
   font-size: 15px;
-  font-weight: 800;
+  font-weight:600;
   letter-spacing: -0.02em;
   line-height: 1.35;
   margin-bottom: 5px;
@@ -264,7 +264,7 @@
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   white-space: nowrap;
 }
@@ -280,7 +280,7 @@
   background: var(--sg-surface);
   color: var(--ink-soft);
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -301,7 +301,7 @@
   align-items: center;
   gap: 9px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
 }
 .sg .fcard__meta .mi {
@@ -317,7 +317,7 @@
   align-items: center;
   gap: 4px;
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--sg-muted);
   background: var(--sg-surface);
   padding: 2px 7px;
@@ -357,7 +357,7 @@
 .sg .ctxbar__name {
   flex: 1;
   font-size: 19px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.03em;
 }
 .sg .ctxbar__save {
@@ -369,7 +369,7 @@
   color: #fff;
   font: inherit;
   font-size: 13px;
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .ctxbar__save.off {
   background: var(--sg-surface);
@@ -381,9 +381,9 @@
 }
 .sg .field__l {
   font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight:600;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--sg-muted);
   margin: 0 2px 8px;
   display: flex;
@@ -396,7 +396,7 @@
 }
 .sg .field__l .opt {
   color: var(--faint);
-  font-weight: 700;
+  font-weight:600;
   text-transform: none;
   letter-spacing: 0;
   white-space: nowrap;
@@ -418,7 +418,7 @@
   background: var(--sg-primary);
   color: #fff;
   font-size: 15px;
-  font-weight: 800;
+  font-weight:600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -430,7 +430,7 @@
 }
 .sg .recip__n {
   font-size: 14.5px;
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .recip__r {
   font-size: 11.5px;
@@ -440,7 +440,7 @@
 }
 .sg .recip__chg {
   font-size: 11.5px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--sg-primary);
   background: var(--card);
   border: 1px solid var(--line);
@@ -458,7 +458,7 @@
   background: var(--card);
   color: var(--ink-soft);
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight:600;
   width: 100%;
 }
 .sg .picker-empty .ic {
@@ -482,7 +482,7 @@
   border-radius: 999px;
   background: var(--sg-surface);
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
 }
 .sg .ref-chip .av {
@@ -500,7 +500,7 @@
   background: transparent;
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
 }
 .sg .ref-add .ic {
@@ -519,7 +519,7 @@
 .sg .inp--title {
   height: 50px;
   font-size: 16px;
-  font-weight: 700;
+  font-weight:600;
 }
 .sg textarea.inp {
   padding: 13px 14px;
@@ -549,7 +549,7 @@
   background: var(--card);
   font: inherit;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   /* 고정 라벨(예: "건물")을 한 줄로 유지 — 이게 없으면 줄바꿈될 수 있고
      행이 좁아지면 글자 단위로 세로로 쌓이는 것을 막는다. */
@@ -587,7 +587,7 @@
   gap: 3px;
   color: var(--sg-muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight:600;
 }
 .sg .photo-add .ic {
   font-size: 18px;
@@ -627,7 +627,7 @@
   background: var(--sg-surface);
   margin-bottom: 14px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   white-space: nowrap;
   overflow: hidden;
@@ -654,7 +654,7 @@
 }
 .sg .dtitle {
   font-size: 21px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.02em;
   line-height: 1.3;
   margin: 0 0 12px;
@@ -666,13 +666,13 @@
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight:600;
   padding: 5px 10px 5px 9px;
   border-radius: 999px;
   border: 1px solid color-mix(in oklab, currentColor 26%, transparent);
   font: inherit;
   font-size: 11px;
-  font-weight: 800;
+  font-weight:600;
   cursor: pointer;
   white-space: nowrap;
   transition: transform 0.12s, box-shadow 0.15s;
@@ -714,7 +714,7 @@
 }
 .sg .actbtn .cnt {
   font-size: 13px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
 }
 .sg .actbtn:active {
@@ -776,7 +776,7 @@
   background: var(--sg-primary);
   color: #fff;
   font-size: 10px;
-  font-weight: 800;
+  font-weight:600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -788,7 +788,7 @@
 }
 .sg .likesum__txt {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   text-align: left;
 }
@@ -821,7 +821,7 @@
 }
 .sg .sbtn__l {
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
 }
 .sg .sbtn__cur {
@@ -829,7 +829,7 @@
   align-items: center;
   gap: 7px;
   font-size: 14px;
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .sbtn__cur .d {
   width: 8px;
@@ -857,7 +857,7 @@
   gap: 6px;
   padding: 14px 16px max(18px, env(safe-area-inset-bottom));
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   background: linear-gradient(180deg, transparent, var(--bg) 30%);
 }
@@ -912,7 +912,7 @@
 }
 .sg .csheet__title {
   font-size: 14.5px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.01em;
 }
 .sg .csheet__x {
@@ -1037,7 +1037,7 @@
 }
 .sg .lsheet__title {
   font-size: 15px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.01em;
   text-align: center;
   margin: 0 0 8px;
@@ -1064,7 +1064,7 @@
   background: var(--sg-primary);
   color: #fff;
   font-size: 15px;
-  font-weight: 800;
+  font-weight:600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1074,7 +1074,7 @@
   flex: 1;
   min-width: 0;
   font-size: 14px;
-  font-weight: 800;
+  font-weight:600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1113,7 +1113,7 @@
   height: 34px;
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 800;
+  font-weight:600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1121,10 +1121,10 @@
 }
 .sg .route__l {
   font-size: 10px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  text-transform: none;
+  letter-spacing: 0;
   white-space: nowrap;
 }
 .sg .route__col {
@@ -1139,7 +1139,7 @@
 }
 .sg .route__n {
   font-size: 13px;
-  font-weight: 800;
+  font-weight:600;
   margin-top: 1px;
   white-space: nowrap;
   overflow: hidden;
@@ -1164,7 +1164,7 @@
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--ink-soft);
   background: var(--sg-surface);
   padding: 4px 10px;
@@ -1211,7 +1211,7 @@
 }
 .sg .holdbanner b {
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--hold);
 }
 .sg .holdbanner p {
@@ -1231,12 +1231,12 @@
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight:600;
   margin: 0 2px 13px;
 }
 .sg .clabel .n {
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   background: var(--sg-surface);
   padding: 1px 7px;
@@ -1259,7 +1259,7 @@
   height: 32px;
   border-radius: 10px;
   font-size: 12.5px;
-  font-weight: 800;
+  font-weight:600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1279,15 +1279,15 @@
 }
 .sg .cmt__n {
   font-size: 12.5px;
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .role-pill {
   font-size: 9px;
-  font-weight: 800;
+  font-weight:600;
   padding: 2px 6px;
   border-radius: 999px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .sg .role-recip {
   background: var(--primary-soft);
@@ -1319,7 +1319,7 @@
   gap: 5px;
   margin-top: 7px;
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   background: var(--sg-surface);
   padding: 4px 9px;
@@ -1335,7 +1335,7 @@
   gap: 8px;
   justify-content: center;
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   margin-bottom: 16px;
 }
@@ -1444,7 +1444,7 @@
   gap: 8px;
   font: inherit;
   font-size: 14px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--ink);
 }
 .sg .dbar__status .cur {
@@ -1467,7 +1467,7 @@
 }
 .sg .dbar__note {
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   text-align: center;
   margin-bottom: 9px;
@@ -1478,7 +1478,7 @@
   justify-content: center;
   gap: 6px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   padding: 11px;
 }
@@ -1548,7 +1548,7 @@
 }
 .sg .sheet__title {
   font-size: 18px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.02em;
   margin: 0 0 4px;
 }
@@ -1591,7 +1591,7 @@
 }
 .sg .statopt__n {
   font-size: 14.5px;
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .statopt__s {
   font-size: 11.5px;
@@ -1623,7 +1623,7 @@
   align-items: center;
   gap: 5px;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight:600;
   color: var(--hold);
   background: var(--hold-bg);
   padding: 2px 8px;
@@ -1664,7 +1664,7 @@
 }
 .sg .rsheet-h b {
   font-size: 17px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.02em;
 }
 .sg .rsheet-h p {
@@ -1678,7 +1678,7 @@
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   margin-bottom: 13px;
 }
@@ -1738,9 +1738,9 @@
 }
 .sg .glabel {
   font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight:600;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--sg-muted);
   margin: 14px 2px 8px;
 }
@@ -1771,7 +1771,7 @@
   background: var(--sg-surface);
   color: var(--ink-soft);
   font-size: 15px;
-  font-weight: 800;
+  font-weight:600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1787,7 +1787,7 @@
 }
 .sg .urow__n {
   font-size: 14.5px;
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .urow__r {
   font-size: 11.5px;
@@ -1836,7 +1836,7 @@
 }
 .sg .sgnotif-h .title {
   font-size: 17px;
-  font-weight: 900;
+  font-weight:600;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -1894,11 +1894,11 @@
 }
 .sg .notif__t {
   font-size: 13px;
-  font-weight: 700;
+  font-weight:600;
   line-height: 1.45;
 }
 .sg .notif__t b {
-  font-weight: 800;
+  font-weight:600;
 }
 .sg .notif__time {
   font-size: 11px;
@@ -1921,7 +1921,7 @@
   gap: 7px;
   margin-top: 14px;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--sg-muted);
   background: var(--sg-surface);
   padding: 10px;

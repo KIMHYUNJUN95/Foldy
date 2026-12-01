@@ -11,7 +11,9 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Calendar } from "lucide-react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import { IdCardCamera } from "@/components/identity/id-card-camera";
 import { readIdCard, submitIdCard } from "@/app/account/id-card/actions";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -165,6 +167,8 @@ export function IdCardFlow({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [picker, setPicker] = useState<IdDocumentField | null>(null);
+  /** 만료일 공용 날짜 시트(대신 올리기 화면과 같은 `DatePickerSheet`, 2026-12-01). */
+  const [expiryOpen, setExpiryOpen] = useState(false);
   const [savedStatus, setSavedStatus] = useState<IdDocumentFields | null>(null);
 
   const sides: Side[] = kind === "residence_card" ? ["front", "back"] : ["front"];
@@ -535,7 +539,7 @@ export function IdCardFlow({
                 kind={kind}
                 locale={locale}
                 name={key}
-                onOpen={() => setPicker(key)}
+                onOpen={() => (key === "expiresOn" ? setExpiryOpen(true) : setPicker(key))}
                 onChange={(v) => update(key, v)}
                 todayKey={todayKey}
                 unsure={unsure.includes(key) && readFields?.[key] === fields[key]}
@@ -549,6 +553,27 @@ export function IdCardFlow({
             {submitting ? copy.submitting : copy.submit}
           </button>
         </div>
+        {expiryOpen && (
+          <DatePickerSheet
+            labels={{
+              title: idFieldLabel(copy, kind, "expiresOn"),
+              prevMonth: copy.upPrevMonth,
+              nextMonth: copy.upNextMonth,
+              today: copy.upToday,
+              prevYear: copy.upPrevYear,
+              nextYear: copy.upNextYear,
+              clear: copy.upClearDate,
+            }}
+            locale={locale}
+            // 마이넘버 만료일은 선택 칸이라 비울 수 있다 — 재류카드는 필수(staff-id-upload-form 과 같은 규칙).
+            onClear={kind === "my_number_card" ? () => update("expiresOn", "") : undefined}
+            onClose={() => setExpiryOpen(false)}
+            onSelect={(value) => update("expiresOn", value)}
+            today={todayKey}
+            value={fields.expiresOn}
+            yearNav
+          />
+        )}
         {picker && (
           <OptionSheet
             copy={copy}
@@ -651,7 +676,28 @@ function FieldRow({
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
       </button>
     );
+  } else if (name === "expiresOn") {
+    // 만료일은 공용 날짜 시트(`DatePickerSheet`, 한 해 넘기기) — 네이티브 date 입력은 OS 달력이라 앱 달력과 어긋난다.
+    // 이름 = 칸 이름 + 고른 날짜(대신 올리기 화면과 같은 방식). 값은 그대로 YYYY-MM-DD.
+    control = (
+      // eslint-disable-next-line jsx-a11y/role-supports-aria-props
+      <button
+        aria-describedby={describe}
+        aria-haspopup="dialog"
+        aria-invalid={errText ? true : undefined}
+        aria-labelledby={`${id}-lbl ${id}-val`}
+        className="idc__value idc__value--pick"
+        data-empty={fields.expiresOn ? undefined : ""}
+        id={id}
+        onClick={onOpen}
+        type="button"
+      >
+        <span id={`${id}-val`}>{fields.expiresOn ? formatDateKey(fields.expiresOn, locale) : copy.upPickDate}</span>
+        <Calendar aria-hidden="true" size={16} strokeWidth={1.8} />
+      </button>
+    );
   } else if (DATE_FIELDS.includes(name)) {
+    // 생년월일은 수십 년 전이라 공용 시트(달 · 한 해 넘기기)로는 수십 번 눌러야 한다 — 연도 바로 고르기가 생길 때까지 OS 입력 유지.
     control = (
       <input
         aria-describedby={describe}
@@ -681,7 +727,7 @@ function FieldRow({
 
   return (
     <div className="idc__field" data-warn={warn ? "" : undefined} data-error={errText ? "" : undefined}>
-      <label className="idc__label" htmlFor={id}>{label}</label>
+      <label className="idc__label" htmlFor={id} id={`${id}-lbl`}>{label}</label>
       <div className="idc__control">
         {control}
         {warn && <span className="idc__warn" id={`${id}-warn`}>{warn}</span>}

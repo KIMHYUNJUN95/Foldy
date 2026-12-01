@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
-import { useToastMotion } from "@/components/shell/use-toast-motion";
+import { Check, CircleAlert, Loader2 } from "lucide-react";
+import { TaskToast } from "@/components/tasks/task-toast";
 import { haptic } from "@/lib/haptics";
 import type { MovedReservation } from "@/components/admin/ops/ops-reservation-move";
 
@@ -83,9 +83,6 @@ export function MobileOpsToast({
   }, [toast.kind]);
 
   const busy = toast.kind === "pending" || toast.kind === "undoing";
-  // 옆 · 아래로 밀면 치워진다(진행 중 제외) · 사라질 때 살짝 내려가며 흐려진다 — 모바일 토스트 공용(`useToastMotion`, 2026-10-21).
-  const ref = useToastMotion<HTMLDivElement>(busy ? undefined : onDismiss);
-
   if (typeof document === "undefined") return null;
   const n = String(toast.count);
   const bad = toast.kind === "partial" || toast.kind === "failed";
@@ -110,43 +107,19 @@ export function MobileOpsToast({
         ? copy.history
         : null;
 
-  return createPortal(
-    <div
-      aria-live="polite"
-      className={`mops-toast mops-vars${bad ? " bad" : ""}`}
-      onClick={busy ? undefined : onDismiss}
-      ref={ref}
-      role="status"
-    >
-      {busy ? (
-        <span aria-hidden="true" className="mops-toast__spin" />
-      ) : toast.kind === "done" ? (
-        <span aria-hidden="true" className="mops-toast__ok">
-          <svg fill="none" viewBox="0 0 16 16">
-            <path d="M4 8.4l2.6 2.6L12 5.4" />
-          </svg>
-        </span>
-      ) : null}
-      <span className="mops-toast__tx">
-        {title}
-      </span>
-      {action && (
-        <button
-          className="mops-toast__act"
-          onClick={(event) => {
-            event.stopPropagation();
-            onAction?.();
-          }}
-          type="button"
-        >
-          {action}
-        </button>
-      )}
-      {/* 되돌릴 수 있는 시간 — 알약 아래 가는 줄이 사라질 때까지 줄어든다(완료 + 되돌리기일 때만). */}
-      {toast.kind === "done" && action === copy.undo && wait ? (
-        <i aria-hidden="true" className="mops-toast__life" style={{ animationDuration: `${wait}ms` }} />
-      ) : null}
-    </div>,
-    document.body,
+  // 모양 · 위치 · 움직임(밀어서 치우기 — 진행 중 제외 · 사라질 때)은 공용 토스트(`TaskToast` + `useToastMotion`) 하나.
+  return (
+    <TaskToast
+      action={action && onAction ? { label: action, icon: null, onAction } : undefined}
+      low
+      under
+      icon={busy ? Loader2 : toast.kind === "done" ? Check : bad ? CircleAlert : undefined}
+      iconSpin={busy}
+      lifeMs={toast.kind === "done" && action === copy.undo && wait ? wait : undefined}
+      message={title ?? ""}
+      onBodyClick={busy ? undefined : onDismiss}
+      onDismiss={busy ? undefined : onDismiss}
+      tone={bad ? "danger" : "neutral"}
+    />
   );
 }

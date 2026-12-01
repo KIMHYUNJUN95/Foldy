@@ -312,7 +312,7 @@ export function TaskSchedulePicker({
                       className={cn(
                         "flex size-8 shrink-0 items-center justify-center rounded-full",
                         o.key === "today"
-                          ? "bg-emerald-50 text-emerald-600"
+                          ? "bg-primary/10 text-primary"
                           : o.key === "tomorrow"
                             ? "bg-amber-50 text-amber-600"
                             : o.key === "none"

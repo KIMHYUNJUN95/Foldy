@@ -594,7 +594,6 @@ function AddItemSheet({
               setUsageDate(d);
               close();
             }}
-            onBack={close}
           />
         )}
       </BottomSheet>

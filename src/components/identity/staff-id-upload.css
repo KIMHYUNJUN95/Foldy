@@ -34,7 +34,6 @@
 .siu--mobile .siu__card-ico::after { content: ""; position: absolute; left: 22px; top: 9px; width: 22px; height: 3px; border-radius: 2px; background: #e4e3e9; box-shadow: 0 6px 0 #e4e3e9, 0 12px 0 #ebeaf0; }
 .siu--mobile .siu__empty button { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; font-size: 14px; box-shadow: none; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
 .siu--mobile .siu__empty .siu__shoot { background: var(--siu-purple); color: #fff; }
-.siu--mobile .siu__empty button:active:not(:disabled) { transform: scale(.97); }
 .siu--mobile .siu__empty button:disabled { opacity: .5; }
 .siu--mobile .siu__slots { gap: 14px; }
 /* 모바일 만료일 — 다른 칸과 같은 모양의 단추, 누르면 공용 날짜 시트. */
@@ -68,7 +67,6 @@
 .siu__notice { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: #c4364b; }
 .siu__btns { display: flex; gap: 10px; margin-top: 16px; }
 .siu__btn { flex: 1; min-width: 0; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; border: 0; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; transition: transform 140ms ease, opacity 150ms ease, background 150ms ease; }
-.siu__btn:active:not(:disabled) { transform: scale(.97); }
 .siu__btn:disabled { opacity: .5; cursor: default; }
 .siu__btn--pri { background: var(--siu-purple); color: #fff; }
 .siu__btn--pri[data-saved] { opacity: 1; }

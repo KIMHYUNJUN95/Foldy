@@ -65,7 +65,7 @@
 .mcr-note__t {
   flex: 1;
   min-width: 0;
-  font-weight: 700;
+  font-weight:600;
   line-height: 1.35;
 }
 .mcr-note__v {
@@ -176,7 +176,7 @@
   margin: 18px 0 4px;
   color: var(--mcr-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight:600;
 }
 .mcr-lh span {
   font-weight: 600;
@@ -212,7 +212,7 @@
   font-weight: 500;
 }
 .mcr-row b {
-  font-weight: 700;
+  font-weight:600;
   font-variant-numeric: tabular-nums;
 }
 .mcr-row em {
@@ -295,7 +295,7 @@
 .mcr-sec__h h2 {
   margin: 0;
   font-size: 16px;
-  font-weight: 700;
+  font-weight:600;
 }
 .mcr-sec__h span {
   display: block;
@@ -356,7 +356,7 @@
   background: none;
   color: var(--mcr-pri);
   font: inherit;
-  font-weight: 700;
+  font-weight:600;
   white-space: nowrap;
 }
 /* 호출 줄은 글자 크기 1.35배에서도 윗줄 · 아랫줄로 내려가게. */
@@ -383,7 +383,7 @@
   color: var(--mcr-pri);
   font-size: 12px;
   font-style: normal;
-  font-weight: 700;
+  font-weight:600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

@@ -21,7 +21,7 @@ export function BugStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-[6px] font-extrabold",
+        "inline-flex items-center whitespace-nowrap rounded-[6px] font-semibold",
         size === "sm" && "px-2 py-[3px] text-[10.5px]",
         size === "md" && "px-[9px] py-[3px] text-[11px]",
         STATUS_STYLE[status],

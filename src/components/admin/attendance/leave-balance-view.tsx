@@ -18,6 +18,7 @@ import {
   saveEmployeeLeaveBaselineAction,
 } from "@/app/admin/attendance/leave/actions";
 import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
+import { leaveGrantSchedule } from "./leave-grant-schedule";
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
@@ -30,25 +31,6 @@ function fmtMd(iso: string): string {
 }
 function fmtYmd(iso: string): string {
   return iso.replace(/-/g, "/");
-}
-
-/** 입사일 기준 부여 일정: 6/18/30/42/54/66/78개월 → 10/11/12/14/16/18/20일, 48개월에 +4 보너스. */
-function grantSchedule(hire: string): { dateYm: string; amt: number; kind: "base" | "bonus" }[] {
-  const months = [6, 18, 30, 42, 54, 66, 78];
-  const amts = [10, 11, 12, 14, 16, 18, 20];
-  const [hy, hm, hd] = hire.split("-").map(Number);
-  const grantYm = (mo: number) => {
-    const dt = new Date(Date.UTC(hy, hm - 1 + mo, hd));
-    return `${dt.getUTCFullYear()}/${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
-  };
-  const events: { dateYm: string; amt: number; kind: "base" | "bonus" }[] = months.map((mo, i) => ({
-    dateYm: grantYm(mo),
-    amt: amts[i],
-    kind: "base",
-  }));
-  events.push({ dateYm: grantYm(48), amt: 4, kind: "bonus" });
-  events.sort((a, b) => (a.dateYm < b.dateYm ? -1 : 1));
-  return events;
 }
 
 export function LeaveBalanceView({
@@ -271,7 +253,7 @@ function EmployeeDrawer({
 
   const baseRem = emp.grant - emp.usedBase;
   const bonusRem = emp.bonus - emp.usedBonus;
-  const schedule = emp.hireDate ? grantSchedule(emp.hireDate) : [];
+  const schedule = emp.hireDate ? leaveGrantSchedule(emp.hireDate) : [];
   const nowYmValue = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" })
     .format(new Date())
     .slice(0, 7)

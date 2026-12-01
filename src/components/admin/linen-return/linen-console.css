@@ -20,7 +20,7 @@
 .adm .mtbl--linen .who { white-space: nowrap; }
 
 /* 등록 일시 셀의 요일 보조 표기 */
-.adm .qtbl .wdsub { font-size: 11px; font-weight: 700; color: var(--faint); margin-top: 2px; }
+.adm .qtbl .wdsub { font-size: 11px; font-weight:600; color: var(--faint); margin-top: 2px; }
 
 /* 수량 열 — 우측 정렬 + tabular numerals */
 .adm .qtbl th.num-h { text-align: right; }
@@ -30,7 +30,7 @@
 
 /* 반품 품목 셀 — 전체 품목을 한 줄로 나열하고, 선택한 품목만 강조 */
 .adm .qtbl .tt-items { font-size: 11px; font-weight: 600; color: var(--adm-muted); margin-top: 2px; }
-.adm .qtbl .tt-items .hit { color: var(--adm-primary); font-weight: 800; }
+.adm .qtbl .tt-items .hit { color: var(--adm-primary); font-weight:600; }
 .adm .qtbl .tt-items .dotsep { color: var(--faint); margin: 0 5px; }
 
 /* 품목별 수량 뷰 — 이 기간에 반품이 없던 품목 행 */
@@ -51,9 +51,9 @@
 /* ── 상세(읽기) — 반품 품목 ──────────────────────────────────────── */
 .adm .litems { display: flex; flex-direction: column; gap: 8px; }
 .adm .litem { display: flex; align-items: baseline; gap: 10px; padding: 11px 13px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line-soft); }
-.adm .litem__nm { flex: 1; min-width: 0; font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.45; }
-.adm .litem__qty { font-size: 13px; font-weight: 900; color: var(--adm-primary); font-variant-numeric: tabular-nums; font-family: var(--mono); white-space: nowrap; }
-.adm .litem__qty .u { font-family: var(--font); font-size: 10.5px; font-weight: 800; color: var(--adm-muted); margin-left: 2px; }
+.adm .litem__nm { flex: 1; min-width: 0; font-size: 13px; font-weight:600; color: var(--ink); line-height: 1.45; }
+.adm .litem__qty { font-size: 13px; font-weight:600; color: var(--adm-primary); font-variant-numeric: tabular-nums; font-family: var(--mono); white-space: nowrap; }
+.adm .litem__qty .u { font-family: var(--font); font-size: 10.5px; font-weight:600; color: var(--adm-muted); margin-left: 2px; }
 
 .adm .ltotal { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--primary-soft); border: 1px solid color-mix(in oklab, var(--adm-primary) 22%, transparent); }
 .adm .ltotal__k { flex: 1; font-size: 12px; font-weight: 800; color: var(--adm-primary); }
@@ -66,13 +66,13 @@
 .adm .rofield__ic { width: 30px; height: 30px; border-radius: 9px; background: var(--card); color: var(--adm-muted); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .adm .rofield__ic .ic { font-size: 15px; }
 .adm .rofield__b { min-width: 0; flex: 1; }
-.adm .rofield__k { display: block; font-size: 11px; font-weight: 800; color: var(--adm-muted); }
+.adm .rofield__k { display: block; font-size: 11px; font-weight:600; color: var(--adm-muted); }
 .adm .rofield__v { display: block; font-size: 13px; font-weight: 800; color: var(--ink-soft); margin-top: 2px; word-break: break-word; }
 .adm .rofield__tag { display: inline-flex; color: var(--faint); white-space: nowrap; flex: 0 0 auto; }
 .adm .rofield__tag .ic { font-size: 14px; }
 
 /* ── 상세(수정) — 품목 행 ────────────────────────────────────────── */
-.adm .lehead { display: grid; grid-template-columns: minmax(0, 1fr) 92px 38px; gap: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); margin-bottom: 2px; }
+.adm .lehead { display: grid; grid-template-columns: minmax(0, 1fr) 92px 38px; gap: 8px; font-size: 10.5px; font-weight:600; letter-spacing: 0; text-transform: none; color: var(--faint); margin-bottom: 2px; }
 .adm .lehead span:nth-child(2) { text-align: right; }
 .adm .lelines { display: flex; flex-direction: column; gap: 8px; }
 .adm .leline { display: grid; grid-template-columns: minmax(0, 1fr) 92px 38px; gap: 8px; align-items: center; }
@@ -85,14 +85,14 @@
 .adm .leline__del:disabled { opacity: 0.4; cursor: not-allowed; }
 .adm .leline__del .ic { font-size: 16px; }
 
-.adm .lerr { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--danger); margin-top: 8px; }
+.adm .lerr { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight:600; color: var(--danger); margin-top: 8px; }
 .adm .lerr .ic { font-size: 14px; flex: 0 0 auto; }
 
 /* ── 상세(수정) — 사진 추가/제거 (공용 .pgal/.pshot 위에 얹는다) ─────── */
 .adm .pshot__x { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; border-radius: 7px; border: none; background: rgba(20, 24, 32, 0.62); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .adm .pshot__x .ic { font-size: 12px; }
 .adm .pshot__x:hover { background: var(--danger); }
-.adm .phadd { display: inline-flex; align-items: center; gap: 7px; padding: 10px 13px; border-radius: 11px; border: 1px dashed var(--line); background: var(--card2); color: var(--adm-muted); font-size: 12px; font-weight: 800; cursor: pointer; }
+.adm .phadd { display: inline-flex; align-items: center; gap: 7px; padding: 10px 13px; border-radius: 11px; border: 1px dashed var(--line); background: var(--card2); color: var(--adm-muted); font-size: 12px; font-weight:600; cursor: pointer; }
 .adm .phadd:hover { border-color: color-mix(in oklab, var(--adm-primary) 40%, var(--line)); color: var(--adm-primary); }
 .adm .phadd.is-disabled { opacity: 0.5; cursor: not-allowed; }
 .adm .phadd .ic { font-size: 15px; }

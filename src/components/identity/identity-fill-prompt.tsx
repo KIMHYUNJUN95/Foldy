@@ -73,11 +73,11 @@ export function IdentityFillPrompt({
       {({ close }) => (
         <div className="grid gap-4 pb-2 pt-1">
           <div>
-            <p className="text-[18px] font-bold tracking-[-0.02em] text-foreground">{title}</p>
+            <p className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">{title}</p>
             <p className="mt-1.5 text-[14.5px] leading-[1.55] text-muted-foreground">{body}</p>
           </div>
           <Link
-            className="flex h-[52px] items-center justify-center rounded-[15px] bg-primary text-[15.5px] font-extrabold text-primary-foreground"
+            className="flex h-[52px] items-center justify-center rounded-[15px] bg-primary text-[15.5px] font-semibold text-primary-foreground"
             href={href}
             onClick={() => {
               later();
@@ -87,7 +87,7 @@ export function IdentityFillPrompt({
             {cta}
           </Link>
           <button
-            className="h-[44px] text-[14px] font-bold text-muted-foreground"
+            className="h-[44px] text-[14px] font-semibold text-muted-foreground"
             onClick={() => close()}
             type="button"
           >

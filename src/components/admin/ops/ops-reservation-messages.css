@@ -20,7 +20,7 @@
   border-radius: 999px;
   background: var(--rmsg-violet-bg);
   font-size: 11px;
-  font-weight: 700;
+  font-weight:600;
   color: var(--rmsg-violet-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -97,7 +97,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-weight: 700;
+  font-weight:600;
   color: inherit;
   text-decoration: underline;
   cursor: pointer;

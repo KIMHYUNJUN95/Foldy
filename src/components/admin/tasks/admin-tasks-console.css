@@ -4,9 +4,8 @@
  * 이 파일에는 예전 마크업을 그대로 쓰는 부분만 남았다: 일정 · 우선순위 · 공유 · 연결 팝오버, ⋯ 메뉴,
  * 업무일지 · 새 프로젝트 · 확인 · 반복 삭제 모달, 사진 업로더, 실행 취소 줄.
  *
- * 일정 팝오버의 작은 달력(`.cal-head/.cal-nav/.cal-wd/.cal-grid/.cal-c`)은 공용 `.calpop` 을 쓰지 않는
- * 문서화된 예외다(CLAUDE.md §4a) — 모바일의 날짜·빠른 선택·기간·반복 통합 피커와 짝을 맞춘다
- * (docs/product/28-admin-todoist-console.md §3, §5, §11).
+ * 일정 팝오버는 빠른 선택 · 시간 · 반복이 든 통합 피커라 팝오버 틀은 따로 두고, 안의 달력 격자만
+ * 공용 `.adp__*` 모양을 쓴다(2026-12-01 공용 규칙 정리 — docs/product/28-admin-todoist-console.md §12.4).
  * 명세: docs/product/28-admin-todoist-console.md
  */
 
@@ -30,7 +29,7 @@
 .adm .tempty__s { font-size: 13px; color: var(--adm-muted); margin: 7px 0 0; line-height: 1.6; max-width: 340px; }
 
 .adm .dp__top { display: flex; align-items: center; gap: 8px; padding: 13px 18px; border-bottom: 0.5px solid var(--separator); flex: 0 0 auto; }
-.adm .dp__crumb { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--adm-muted); display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.adm .dp__crumb { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--adm-muted); display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .adm .dp__crumb .ic { font-size: 15px; }
 .adm .dp__crumb b { color: var(--ink-soft); }
 .adm .dp__top .sp { flex: 1; }
@@ -125,25 +124,6 @@
 .adm .qopt__t { flex: 1; }
 .adm .qopt__d { font-size: 12px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
 .adm .sch__cal { padding: 6px 12px 10px; border-top: 0.5px solid var(--separator); }
-.adm .cal-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 8px; }
-.adm .cal-head b { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
-.adm .cal-nav { width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: var(--ink-soft); display: flex; align-items: center; justify-content: center; }
-.adm .cal-nav:hover { background: var(--adm-surface); }
-.adm .cal-nav .ic { font-size: 16px; }
-.adm .cal-wd { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 2px; }
-.adm .cal-wd span { text-align: center; font-size: 10.5px; font-weight: 600; color: var(--adm-muted); padding: 3px 0; }
-.adm .cal-wd .sun { color: var(--danger); }
-.adm .cal-wd .sat { color: var(--primary-lift); }
-.adm .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
-.adm .cal-c { height: 34px; border: none; background: transparent; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); position: relative; display: flex; align-items: center; justify-content: center; }
-.adm .cal-c:hover { background: var(--adm-surface); }
-.adm .cal-c.pad { pointer-events: none; color: transparent; }
-.adm .cal-c.sun { color: var(--danger); }
-.adm .cal-c.sat { color: var(--primary-lift); }
-.adm .cal-c.today { font-weight: 600; color: var(--adm-primary); }
-.adm .cal-c.today::after { content: ""; position: absolute; bottom: 5px; width: 4px; height: 4px; border-radius: 999px; background: var(--adm-primary); }
-.adm .cal-c.sel { background: var(--adm-primary); color: #fff; font-weight: 600; }
-.adm .cal-c.sel::after { display: none; }
 .adm .sch__exp { border-top: 0.5px solid var(--separator); }
 .adm .exp-h { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px; border: none; background: transparent; text-align: left; font-size: 13px; font-weight: 600; }
 .adm .exp-h:hover { background: var(--adm-surface); }
@@ -160,7 +140,7 @@
 .adm .time-in .atp { flex: 1; min-width: 0; }
 .adm .time-in .ochip { flex: none; white-space: nowrap; }
 .adm .sch .atp__pop { position: static; width: 100%; margin-top: 6px; box-shadow: none; }
-.adm .dur-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); margin: 4px 0 7px; }
+.adm .dur-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--faint); margin: 4px 0 7px; }
 .adm .opt-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .adm .ochip { height: 30px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .adm .ochip:hover { background: var(--adm-surface); }
@@ -348,7 +328,7 @@
 .adm .ctxp__search button { position: absolute; right: 7px; top: 7px; width: 20px; height: 20px; border: none; border-radius: 999px; background: transparent; color: var(--faint); display: flex; align-items: center; justify-content: center; }
 .adm .ctxp__search button:hover { background: var(--adm-surface); }
 
-.adm .ctxp__seclabel { display: flex; align-items: baseline; gap: 4px; margin: 4px 2px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--adm-muted); }
+.adm .ctxp__seclabel { display: flex; align-items: baseline; gap: 4px; margin: 4px 2px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--adm-muted); }
 .adm .ctxp__seclabel--res { margin-top: 14px; }
 .adm .ctxp__secperiod { text-transform: none; letter-spacing: normal; font-weight: 600; color: var(--faint); }
 
@@ -422,14 +402,3 @@
 /* 참여자가 연 공유 피커에서 기존 참여자 행 — 부르기만 되고 빼기는 안 되므로 잠근 상태로 보인다. */
 .adm .urow:disabled { cursor: default; opacity: 0.55; }
 .adm .urow:disabled:hover { background: transparent; }
-
-/* ── CJK 자간 보정 (2026-09-09) — 한글·가나에는 라틴 기준 letter-spacing 을 씌우지 않는다.
-   docs/design/00-design-direction.md → "Typography — CJK Rules" */
-:lang(ko) .adm .dp__crumb,
-:lang(ja) .adm .dp__crumb,
-:lang(ko) .adm .dur-lbl,
-:lang(ja) .adm .dur-lbl,
-:lang(ko) .adm .ctxp__seclabel,
-:lang(ja) .adm .ctxp__seclabel {
-  letter-spacing: 0;
-}

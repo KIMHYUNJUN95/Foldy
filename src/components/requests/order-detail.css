@@ -46,7 +46,6 @@
 .odw-act { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .odw-act__btns { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .odw-btn { height: 50px; border: 0; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; transition: background 150ms ease, transform 140ms ease, opacity 150ms ease; }
-.odw-btn:active { transform: scale(.98); }
 .odw-btn:disabled { opacity: .5; }
 .odw-btn.is-gray { background: #f4f4f7; color: #3a3746; }
 .odw-btn.is-pri { background: #7a52e6; color: #fff; }
@@ -84,7 +83,6 @@
 .odw-cal__g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
 .odw-cal__wd span { padding-bottom: 4px; text-align: center; font-size: 12px; color: var(--text-3); }
 .odw-day { position: relative; height: 44px; border: 0; border-radius: 12px; background: transparent; font: inherit; font-size: 15px; color: #16141f; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
-.odw-day:active { transform: scale(.94); }
 .odw-day.is-in { background: #f1ecfd; border-radius: 0; }
 .odw-day.is-sel { background: #7a52e6; color: #fff; font-weight: 600; }
 .odw-day.is-today { font-weight: 600; }
@@ -108,7 +106,6 @@
 .odc-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
 .odc-wd span { padding-bottom: 4px; text-align: center; font-size: 12px; color: var(--text-3); }
 .odc-day { position: relative; height: 44px; border: 0; border-radius: 12px; background: transparent; font: inherit; font-size: 15px; color: #16141f; font-variant-numeric: tabular-nums; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
-.odc-day:active { transform: scale(.94); }
 .odc-day.is-today { font-weight: 600; }
 .odc-day.has::after { content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #7a52e6; }
 .odc-day.is-sel { background: #7a52e6; color: #fff; font-weight: 600; }

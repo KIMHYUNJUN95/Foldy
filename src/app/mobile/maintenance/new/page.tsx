@@ -147,13 +147,13 @@ export default async function MaintenanceNewPage({ searchParams }: PageProps) {
                 <dt className="font-semibold text-muted-foreground">
                   {dict.cleaning.manualBuildingLabel}
                 </dt>
-                <dd className="font-black">
+                <dd className="font-semibold">
                   {localizeBuildingName(reservationPrefill.propertyName, dict.cleaning.buildingLabels)}
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-3">
                 <dt className="font-semibold text-muted-foreground">{copy.room}</dt>
-                <dd className="font-black">
+                <dd className="font-semibold">
                   {reservationPrefill.roomLabel === reservationPrefill.propertyName
                     ? localizeBuildingName(reservationPrefill.roomLabel, dict.cleaning.buildingLabels)
                     : reservationPrefill.roomLabel}
@@ -163,7 +163,7 @@ export default async function MaintenanceNewPage({ searchParams }: PageProps) {
                 <dt className="font-semibold text-muted-foreground">
                   {dict.admin.calendar.guestName}
                 </dt>
-                <dd className="font-black">{reservationPrefill.guestName}</dd>
+                <dd className="font-semibold">{reservationPrefill.guestName}</dd>
               </div>
               <div className="flex items-start justify-between gap-3">
                 <dt className="font-semibold text-muted-foreground">

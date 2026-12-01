@@ -51,7 +51,7 @@ import { actionResult } from "@/lib/action-result";
 import { haptic } from "@/lib/haptics";
 import type { Beds24CreditCopy } from "@/lib/beds24-credit-view";
 import "./mobile-automation.css";
-import { useToastMotion } from "@/components/shell/use-toast-motion";
+import { TaskToast } from "@/components/tasks/task-toast";
 import { useAutomationLive } from "@/components/admin/ops/use-automation-live";
 
 /**
@@ -840,13 +840,7 @@ function ConfirmModal({ confirm, keep, onClose }: { confirm: Confirm; keep: stri
 }
 
 function Toast({ text, settings, onDismiss }: { text: string; settings: boolean; onDismiss: () => void }) {
-  // 밀어서 치우기 · 사라질 때 움직임은 모바일 토스트 공용(`useToastMotion`, 2026-10-21).
-  const ref = useToastMotion<HTMLDivElement>(onDismiss);
+  // 모양 · 위치 · 밀어서 치우기 · 사라질 때 움직임은 공용 토스트(`TaskToast` + `useToastMotion`) 하나.
   if (typeof document === "undefined") return null;
-  return createPortal(
-    <div aria-live="polite" className={`mat-toast${settings ? " is-raised" : ""}`} ref={ref} role="status">
-      {text}
-    </div>,
-    document.body,
-  );
+  return <TaskToast elevated low message={text} onDismiss={onDismiss} raised={settings} />;
 }

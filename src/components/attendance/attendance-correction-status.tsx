@@ -191,7 +191,7 @@ export function AttendanceCorrectionStatus({
       {confirmCancel ? (
         <BottomSheet ariaLabel={copy.corrCancelConfirmTitle} onClose={() => setConfirmCancel(false)}>
           <div className="px-1 pb-1">
-            <p className="text-[16px] font-extrabold tracking-[-0.01em] text-foreground">
+            <p className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">
               {copy.corrCancelConfirmTitle}
             </p>
             <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
@@ -199,14 +199,14 @@ export function AttendanceCorrectionStatus({
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
-                className="h-12 flex-1 rounded-2xl border border-border bg-surface text-[14px] font-bold text-foreground"
+                className="h-12 flex-1 rounded-2xl border border-border bg-surface text-[14px] font-semibold text-foreground"
                 onClick={() => setConfirmCancel(false)}
                 type="button"
               >
                 {copy.corrCancelKeep}
               </button>
               <button
-                className="h-12 flex-1 rounded-2xl bg-rose-600 text-[14px] font-extrabold text-white transition-opacity disabled:opacity-50"
+                className="h-12 flex-1 rounded-2xl bg-rose-600 text-[14px] font-semibold text-white transition-opacity disabled:opacity-50"
                 disabled={cancelling}
                 onClick={runCancel}
                 type="button"

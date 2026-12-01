@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Info, UserPlus } from "lucide-react";
 import type { LeaveQueueItem, LeaveType } from "@/lib/annual-leave-approvals-server";
 import type { Dictionary, Locale } from "@/lib/i18n";
+import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
@@ -44,6 +45,19 @@ type WeekSeg = {
   lane: number;
 };
 
+export type LeaveCalendarNav = "y-1" | "m-1" | "m+1" | "y+1" | "today";
+
+/**
+ * 휴가 캘린더 머리(« ‹ 달 › »  · 오늘)의 다음 달 키. 달 키 산술(`shiftMonthKey`)만 쓴다(CLAUDE.md §4a).
+ * 예전에는 `setM` 업데이터 안에서 `setY` 를 불러 연도를 넘겼다 — 업데이터가 두 번 도는 개발 StrictMode 에서
+ * 12월 → 1월이 두 해를 건너뛸 수 있는 모양이었다.
+ */
+export function leaveCalendarMonth(monthKey: string, nav: LeaveCalendarNav, todayDate: string): string {
+  if (nav === "today") return todayDate.slice(0, 7);
+  const delta = nav === "y-1" ? -12 : nav === "y+1" ? 12 : nav === "m-1" ? -1 : 1;
+  return shiftMonthKey(monthKey, delta);
+}
+
 function weekdayLabels(locale: Locale): string[] {
   const base = new Date(Date.UTC(2026, 0, 4)); // 일요일
   const tag = locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US";
@@ -76,16 +90,18 @@ export function LeaveTeamCalendar({
   const todayY = Number(todayDate.slice(0, 4));
   const todayM = Number(todayDate.slice(5, 7));
   const todayD = Number(todayDate.slice(8, 10));
-  const [y, setY] = useState(todayY);
-  const [m, setM] = useState(todayM); // 1-12
+  const [monthKey, setMonthKey] = useState(() => todayDate.slice(0, 7));
+  const y = Number(monthKey.slice(0, 4));
+  const m = Number(monthKey.slice(5, 7)); // 1-12
   // 빈 날짜 칸을 클릭하면 그 위치(뷰포트 좌표)에 붙는 팝오버.
   const [dayMenu, setDayMenu] = useState<{ iso: string; x: number; y: number } | null>(null);
 
   const WD = weekdayLabels(locale);
 
   const { weeks } = useMemo(() => {
-    const firstDow = new Date(y, m - 1, 1).getDay();
-    const daysInMonth = new Date(y, m, 0).getDate();
+    // 달력 날짜 계산은 UTC 정규화로 — 기기 시간대와 상관없이 같은 요일 · 말일.
+    const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const mm = String(m).padStart(2, "0");
     const mStart = `${y}-${mm}-01`;
     const mEnd = `${y}-${mm}-${String(daysInMonth).padStart(2, "0")}`;
@@ -192,23 +208,12 @@ export function LeaveTeamCalendar({
     ? new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US", {
         month: "long",
         day: "numeric",
-      }).format(new Date(`${dayMenu.iso}T00:00:00`))
+        timeZone: "UTC",
+      }).format(new Date(`${dayMenu.iso}T00:00:00Z`))
     : "";
 
-  function nav(delta: "y-1" | "m-1" | "m+1" | "y+1" | "today") {
-    if (delta === "today") {
-      setY(todayY);
-      setM(todayM);
-      return;
-    }
-    if (delta === "y-1") setY((v) => v - 1);
-    if (delta === "y+1") setY((v) => v + 1);
-    if (delta === "m-1") {
-      setM((v) => (v === 1 ? (setY((yy) => yy - 1), 12) : v - 1));
-    }
-    if (delta === "m+1") {
-      setM((v) => (v === 12 ? (setY((yy) => yy + 1), 1) : v + 1));
-    }
+  function nav(delta: LeaveCalendarNav) {
+    setMonthKey((current) => leaveCalendarMonth(current, delta, todayDate));
   }
 
   const monthLabel = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US", {

@@ -21,15 +21,13 @@
 .bgw-h p { margin: 0; font-size: 13px; color: var(--w-faint); }
 .bgw-cta {
   flex: none; height: 44px; display: inline-flex; align-items: center; gap: 2px; padding: 0 16px; border-radius: 14px; background: var(--w-pri);
-  color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap;
+  color: #fff; font-size: 14px; font-weight:600; text-decoration: none; white-space: nowrap;
   box-shadow: 0 8px 18px -10px rgba(122, 82, 230, .7); transition: transform 140ms var(--w-ease);
 }
-.bgw-cta:active { transform: scale(.96); }
 .bgw-link {
   flex: none; min-height: 44px; display: inline-flex; align-items: center; padding: 0 8px; margin: 6px -8px 0 0; border-radius: 10px;
   font-size: 14px; font-weight: 600; color: var(--w-pri-ink); text-decoration: none; white-space: nowrap; transition: transform 140ms var(--w-ease);
 }
-.bgw-link:active { transform: scale(.96); }
 
 /* 목록 줄 */
 .bgw-list { display: flex; flex-direction: column; }
@@ -79,7 +77,7 @@
 .bgw-fl:focus-within > span { color: var(--w-pri-ink); }
 .bgw-fl :is(input, textarea)::placeholder { color: var(--w-mute); }
 .bgw-ph { display: flex; flex-direction: column; gap: 8px; }
-.bgw-ph__l { font-size: 13px; font-weight: 700; color: var(--w-ink); }
+.bgw-ph__l { font-size: 13px; font-weight:600; color: var(--w-ink); }
 .bgw-ph__l span { font-weight: 400; color: var(--w-faint); }
 .bgw-ph__g { display: flex; flex-wrap: wrap; gap: 8px; }
 .bgw-tile {
@@ -95,14 +93,12 @@
   width: 72px; height: 96px; border: 0; border-radius: 12px; background: var(--w-field); color: var(--w-pri); display: flex; align-items: center;
   justify-content: center; cursor: pointer; transition: transform 140ms var(--w-ease);
 }
-.bgw-add:active { transform: scale(.96); }
 .bgw-err { margin: 0; font-size: 13px; color: var(--w-red); }
 .bgw-send {
-  position: relative; height: 52px; border: 0; border-radius: 14px; background: var(--w-pri); color: #fff; font-size: 16px; font-weight: 700;
+  position: relative; height: 52px; border: 0; border-radius: 14px; background: var(--w-pri); color: #fff; font-size: 16px; font-weight:600;
   display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
   transition: transform 140ms var(--w-ease), opacity 160ms ease, background-color 200ms ease;
 }
-.bgw-send:active { transform: scale(.97); }
 .bgw-send:disabled { opacity: .45; cursor: default; transform: none; }
 .bgw-send[data-state="busy"], .bgw-send[data-state="done"] { opacity: 1; }
 .bgw-send[data-state="done"] { background: var(--w-green); }
@@ -125,23 +121,20 @@
   height: 44px; border: 0; border-radius: 10px; background: var(--w-field); font-size: 13px; font-weight: 600; color: var(--w-ink2); cursor: pointer;
   transition: background-color 200ms ease, color 200ms ease, transform 140ms var(--w-ease), opacity 160ms ease;
 }
-.bgw-seg button:active { transform: scale(.97); }
 .bgw-seg button[aria-pressed="true"] { background: var(--w-pri); color: #fff; }
 .bgw-seg button:disabled { opacity: .6; cursor: default; }
 .bgw-del {
   align-self: flex-start; min-height: 44px; margin-left: -8px; padding: 0 8px; border: 0; background: transparent; border-radius: 10px;
   font-size: 14px; font-weight: 600; color: var(--w-red); cursor: pointer; transition: transform 140ms var(--w-ease);
 }
-.bgw-del:active { transform: scale(.96); }
 
 /* 삭제 확인 — 가운데 작은 창(삭제 확인은 의도된 예외) */
 .bgw-cf { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 0 32px; background: rgba(2, 6, 23, .45); animation: bgw-fade 180ms ease both; }
 .bgw-cf__c { width: 100%; max-width: 320px; padding: 22px; border-radius: 22px; background: #fff; text-align: center; color: #16141f; animation: bgw-pop 220ms cubic-bezier(.23, 1, .32, 1) both; }
-.bgw-cf__c b { font-size: 16px; font-weight: 700; }
+.bgw-cf__c b { font-size: 16px; font-weight:600; }
 .bgw-cf__c p { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: #6b6878; }
 .bgw-cf__a { display: flex; gap: 8px; margin-top: 18px; }
-.bgw-cf__a button { flex: 1; height: 46px; border: 0; border-radius: 13px; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; transition: transform 140ms cubic-bezier(.23, 1, .32, 1); }
-.bgw-cf__a button:active { transform: scale(.97); }
+.bgw-cf__a button { flex: 1; height: 46px; border: 0; border-radius: 13px; font: inherit; font-size: 14px; font-weight:600; cursor: pointer; transition: transform 140ms cubic-bezier(.23, 1, .32, 1); }
 .bgw-cf__no { background: #f4f4f7; color: #3a3746; }
 .bgw-cf__go { background: #e5484d; color: #fff; }
 
@@ -224,7 +217,6 @@
 .bgw-fl :is(input, textarea):focus { background: #fff; border-color: var(--w-pri); }
 .bgw-form__main, .bgw-form__side { display: flex; flex-direction: column; gap: 20px; }
 .bgw-send { font-weight: 600; transition: transform 160ms var(--w-ease), background-color 200ms ease, color 200ms ease; }
-.bgw-send:active { transform: scale(.97); }
 .bgw-send:disabled:not([data-state]) { opacity: 1; background: var(--w-field); color: var(--w-soft); }
 .bgw-form > .bgw-note, .bgw-form__side > .bgw-note { text-align: left; margin-top: -8px; }
 .bgw-cf__c b { font-weight: 600; }

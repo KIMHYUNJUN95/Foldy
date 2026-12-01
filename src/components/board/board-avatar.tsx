@@ -28,7 +28,7 @@ export function BoardAvatar({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-[#f1ecfd] font-bold text-[#5a30cf]",
+        "inline-flex shrink-0 items-center justify-center rounded-full bg-[#f1ecfd] font-semibold text-[#5a30cf]",
         sizeMap[size],
         className,
       )}

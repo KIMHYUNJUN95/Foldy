@@ -2524,6 +2524,12 @@ export function OpsCalendarGrid({
                   )}
                 </div>
                 <div className="scw-tools__right">
+                <ScwLiveStatus
+                  label={`${copy.roomCount.replace("{count}", String(status.roomTotal))} · ${status.label}`}
+                  offLabel={copy.liveOff}
+                  stale={status.stale}
+                  title={copy.syncedHint}
+                />
                   {/* 빈 구간 — 보는 기간의 팔 수 있는 빈 밤을 구간으로 묶은 목록(2026-10-29). */}
                   <button
                     aria-haspopup="dialog"
@@ -2758,12 +2764,6 @@ export function OpsCalendarGrid({
           {/* ── 범례 줄 — 상태(가격 신선도 · 실시간 연결 · 반영 중) + 표시 읽는 법 ── */}
           {mode === "off" && (
             <div className="scw-legend">
-              <ScwLiveStatus
-                label={`${copy.roomCount.replace("{count}", String(status.roomTotal))} · ${status.label}`}
-                offLabel={copy.liveOff}
-                stale={status.stale}
-                title={copy.syncedHint}
-              />
               {writesInFlight > 0 && (
                 <span className="scw-lg is-writing" role="status">
                   <i className="scw-lg__pulse" />

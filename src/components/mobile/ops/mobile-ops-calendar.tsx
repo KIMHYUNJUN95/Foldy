@@ -33,6 +33,7 @@ import { haptic } from "@/lib/haptics";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import type { Dictionary } from "@/lib/i18n";
+import { monthHeaderLabels } from "@/lib/ops-month-labels";
 import { assignBarLanes, assignBlockLanes } from "@/lib/ops-bar-lanes";
 import { isPendingBarKind, opsBarLaneRank, opsBarPrefix } from "@/components/admin/ops/ops-bar-kind";
 import { MobileOpsStatusFilterSheet } from "@/components/mobile/ops/mobile-ops-status-filter-sheet";
@@ -724,11 +725,8 @@ export function MobileOpsCalendar({
       }),
     [blockedCells, dates, pendingPrices, rateAt, roomKeys, soldCells],
   );
-  /** 달 줄 「2026년 10월」 — 첫 열과 달이 바뀌는 열에만. 문구 대신 기기 언어 형식(`localeTag`)을 쓴다. */
-  const monthLabel = useMemo(() => {
-    const format = new Intl.DateTimeFormat(copy.localeTag, { month: "long", timeZone: "UTC", year: "numeric" });
-    return (date: string) => format.format(new Date(`${date.slice(0, 7)}-01T00:00:00Z`));
-  }, [copy.localeTag]);
+  /** 달 줄 「12월」 — 연도는 위 기간 단추에 있다. 다음 달 이름과 3칸 안이면 앞 이름은 뺀다. */
+  const monthLabels = useMemo(() => monthHeaderLabels(days, copy.localeTag), [copy.localeTag, days]);
 
   // ── 패널에 넘길 모양 ───────────────────────────────────────────────────────
   const panelCells: PanelCell[] = selection
@@ -1742,7 +1740,7 @@ export function MobileOpsCalendar({
             <div className="mops-corner" />
             {days.map((day, index) => (
               <div className="mops-mo" key={day.date}>
-                {(index === 0 || day.startsMonth) && <span>{monthLabel(day.date)}</span>}
+                {monthLabels[index] && <span>{monthLabels[index]}</span>}
               </div>
             ))}
           </div>

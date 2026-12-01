@@ -157,7 +157,7 @@
 .adm .usi-sum > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 22px; font-size: 13px; color: #16141f; }
 .adm .usi-sum dt { color: #6b6878; }
 .adm .usi-sum dd { margin: 0; display: flex; align-items: center; gap: 4px; }
-.adm .usi-code { font-family: var(--font-mono, ui-monospace), monospace; font-weight: 600; }
+.adm .usi-code { font-family: var(--font-mono, ui-monospace), monospace; font-weight: 500; }
 .adm .usi-regen { display: grid; place-items: center; width: 40px; height: 40px; margin: -9px -10px -9px 0; border: 0; border-radius: 10px; background: transparent; color: #6b6878; cursor: pointer; transition: transform 300ms cubic-bezier(.23, 1, .32, 1); }
 .adm .usi-regen:hover { background: #f4f4f7; }
 .adm .usi-regen:active { transform: rotate(-90deg); }
@@ -166,10 +166,10 @@
 .adm .usi-submit:hover:not(:disabled) { background: var(--primary-hover); }
 .adm .usi-submit:active:not(:disabled) { transform: scale(.98); }
 .adm .usi-submit:disabled { opacity: .55; cursor: default; }
-/* 초대 목록 칸(2026-11-19) — 1280 에서 목록 폭 764(본문 1152 − 폼 340 − 간격 48), 좌우 여백 24 를 빼면 740.
-   코드 104(13자 고정폭) · 이름 나머지(최소 88, 1280 에서 108) · 역할 124(ja 「アルバイトリーダー」 117) · 사용 92 · 기한 128(「2026.11.07 期限切れ」 · 「Expired 2026.11.07」)
-   · 단추 124(40 × 3 + 2 × 2) · 간격 12 × 5. 고정 합 632 → 이름 108. 1440 에서는 이름 268(화면 확인). */
-.adm .usi-th, .adm .usi-tr { display: grid; grid-template-columns: 104px minmax(88px, 1fr) 124px 92px 128px 124px; column-gap: 12px; align-items: center; padding: 0 12px; }
+/* 초대 목록 칸 — 1280 에서 목록 폭 764(본문 1152 − 폼 340 − 간격 48), 좌우 여백 24 를 빼면 740.
+   코드 112(13자 고정폭 · 굵기 500) · 이름 나머지(최소 64, 1280 에서 약 72) · 역할 136(ja 「アルバイトリーダー」 117 + 여유) · 사용 72 · 기한 184(en 「Until 2026.12.31 30 days left」 한 줄)
+   · 단추 124(40 × 3 + 2 × 2) · 간격 8 × 5. 고정 합 628 + 40. 1440 에서는 이름이 더 넓다. */
+.adm .usi-th, .adm .usi-tr { display: grid; grid-template-columns: 112px minmax(64px, 1fr) 136px 72px 184px 124px; column-gap: 8px; align-items: center; padding: 0 12px; }
 .adm .usi-th > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .usi-th { padding-bottom: 8px; border-bottom: 0.5px solid var(--separator); font-size: 12px; color: #6b6878; }
 .adm .usi-tr { min-height: 56px; border-top: 0.5px solid var(--separator); transition: background 150ms ease; animation: usw-in 300ms cubic-bezier(.23, 1, .32, 1) both; }
@@ -186,7 +186,11 @@
 .adm .usi-use { display: flex; align-items: center; gap: 8px; }
 .adm .usi-bar { flex: 1; height: 6px; border-radius: 3px; background: #efeff3; overflow: hidden; }
 .adm .usi-bar i { display: block; height: 100%; border-radius: 3px; background: var(--primary); transform-origin: left; animation: usi-fill 500ms cubic-bezier(.23, 1, .32, 1) both; }
-.adm .usi-tr.is-dead .usi-bar i { background: #c9c6d3; }
+.adm .usi-tr.is-dead .usi-bar { display: none; }
+.adm .usi-tr .usi-until { white-space: normal; line-height: 18px; }
+.adm .usi-left { margin-left: 6px; font-style: normal; font-size: 12px; color: #6b6878; white-space: nowrap; }
+.adm .usi-sub { margin: 18px 0 0; padding: 0 12px 8px; font-size: 13px; line-height: 18px; color: #6b6878; }
+.adm .usi-rows > .usi-sub + .usi-tr { border-top: 0; }
 @keyframes usi-fill { from { transform: scaleX(0); } }
 .adm .usi-use small { font-size: 12px; color: #6b6878; }
 .adm .usi-acts { display: flex; justify-content: flex-end; align-items: center; gap: 2px; overflow: visible !important; }

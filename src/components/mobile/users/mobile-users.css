@@ -160,7 +160,9 @@ html:lang(en) .muw-kv > span:first-child, html:lang(ja) .muw-kv > span:first-chi
 .muw-inv.is-new { background: #f4f1fd; border-image: none; border-top-color: transparent; }
 .muw-inv-wrap + .muw-inv-wrap > .muw-inv.is-new,
 .muw-inv-wrap:has(> .muw-inv.is-new) + .muw-inv-wrap > .muw-inv { border-image: none; border-top-color: transparent; }
-.muw-inv .muw-rt { font-size: 17px; font-weight: 600; }
+.muw-inv .muw-rt { font-size: 17px; font-weight: 500; }
+.muw-inv .muw-rn { display: block; font-size: 14px; line-height: 20px; color: #6f6c7c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muw-sub { margin: 18px 0 4px; font-size: 13px; font-weight: 500; line-height: 18px; color: #6f6c7c; }
 /* 보조 줄(역할 · 0 / 10회 · 11월 22일까지) — 한국어는 한 줄, 영어 · 일본어처럼 길면 « · » 에서 두 줄(잘라 숨기지 않는다). */
 .muw-inv .muw-rm { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .muw-inv.is-end .muw-rt { color: #6f6c7c; }

@@ -15,6 +15,7 @@ import { loadStaffDocumentRoster } from "@/lib/staff-documents/roster-server";
 import { listManageableOrganizations, selectableInviteRoles } from "@/lib/invite-codes-server";
 import { getDictionary } from "@/lib/i18n";
 import { inviteFormDefaults } from "@/lib/invite-code-gen";
+import { inviteDaysLeft, inviteDaysLeftText, inviteState, splitInvitesByState } from "@/lib/invite-list";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { dotDateOfIso } from "@/lib/users-display";
 import { requireAdminSession } from "@/lib/admin-session";
@@ -91,9 +92,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
   const dayText = (iso: string) => dotDateOfIso(iso);
   // 코드 하나의 상태 — 쓸 수 있음 / 꺼 둠 / 다 씀 / 만료. 끝난 코드는 회색 줄로 내린다.
   const rows = inviteCodes.map((invite) => {
-    const expired = Boolean(invite.expires_at) && new Date(invite.expires_at as string).getTime() <= now;
-    const usedUp = invite.used_count >= invite.max_uses;
-    const state = !invite.is_active ? "off" : usedUp ? "used" : expired ? "expired" : "live";
+    const state = inviteState(invite, now);
     const until =
       state === "off"
         ? tabs.wInvOff
@@ -104,9 +103,13 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
             : invite.expires_at
               ? tabs.wInvUntil.replace("{date}", dayText(invite.expires_at))
               : "—";
-    return { invite, state, until };
+    const daysLeft = state === "live" ? inviteDaysLeft(invite.expires_at, today) : null;
+    const leftText =
+      daysLeft === null ? null : inviteDaysLeftText(daysLeft, { daysLeft: tabs.wInvDaysLeft, today: tabs.wInvDaysLeftToday });
+    return { invite, state, until, leftText };
   });
-  const liveCount = rows.filter((row) => row.state === "live").length;
+  const { live: liveRows, ended: endedRows } = splitInvitesByState(rows);
+  const liveCount = liveRows.length;
   // 탭 숫자 — 멤버 목록 탭과 같은 기준(이 조직의 멤버십 수).
   const { count: memberCount } =
     session.organization.id === "platform"
@@ -128,6 +131,60 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           ? settings.success.inviteDeleted
           : null;
 
+  const renderRow = ({ invite, state, until, leftText }: (typeof rows)[number]) => (
+    <div key={invite.id} className={`usi-tr${state === "live" ? "" : " is-dead"}`}>
+      <span className="usi-code">{invite.code}</span>
+      <span title={organizationNames.size > 1 ? organizationNames.get(invite.organization_id) : undefined}>{invite.name}</span>
+      <span>{dictionary.roles[invite.default_role]}</span>
+      <span className="usi-use">
+        <span className="usi-bar">
+          <i style={{ width: `${Math.min(100, Math.round((invite.used_count / Math.max(invite.max_uses, 1)) * 100))}%` }} />
+        </span>
+        <small className="num">
+          {invite.used_count} / {invite.max_uses}
+        </small>
+      </span>
+      <span className="num usi-until">
+        {until}
+        {leftText ? <em className="usi-left">{leftText}</em> : null}
+      </span>
+      <span className="usi-acts">
+        {state === "live" ? (
+          <InviteCopyButton
+            code={invite.code}
+            labels={{ copy: tabs.wInvCopy, copied: tabs.wInvCopied, failed: tabs.wInvCopyFailed }}
+          />
+        ) : null}
+        {state === "live" || state === "off" ? (
+          <form action={invite.is_active ? deactivateInviteCode : activateInviteCode}>
+            <input name="inviteCodeId" type="hidden" value={invite.id} />
+            <input name="organizationId" type="hidden" value={invite.organization_id} />
+            <button
+              type="submit"
+              className="usi-ib"
+              aria-label={invite.is_active ? tabs.wInvTurnOff : tabs.wInvTurnOn}
+              title={invite.is_active ? tabs.wInvTurnOff : tabs.wInvTurnOn}
+            >
+              {invite.is_active ? <Ban aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
+            </button>
+          </form>
+        ) : null}
+        <InviteDeleteButton
+          inviteCodeId={invite.id}
+          organizationId={invite.organization_id}
+          labels={{
+            aria: tabs.wInvDelete,
+            title: tabs.wInvDeleteTitle,
+            summary: `${invite.code} · ${invite.name}`,
+            body: tabs.wInvDeleteBody,
+            keep: tabs.wKeep,
+            confirm: tabs.deleteBtn,
+          }}
+        />
+      </span>
+    </div>
+  );
+
   return (
     <AdminShell activeItem="users" title={dictionary.admin.users.title}>
       {/* 화이트 리디자인(2026-10-14, 시안 Invite-PC): 상자 없이 왼쪽 새 코드 폼 · 오른쪽 코드 표. */}
@@ -141,7 +198,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           <section aria-labelledby="usi-new">
             <div className="usi-h">
               <b id="usi-new">{tabs.wInvNew}</b>
-              <span>{tabs.wInvNewHint}</span>
+              <span>{organizations.length > 1 ? tabs.wInvNewHint : tabs.mInvNewHint}</span>
             </div>
             {flash || errorKey ? (
               <p className={`usi-msg${errorKey ? " is-bad" : ""}`} role="status">
@@ -204,56 +261,13 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
             </div>
             {rows.length === 0 ? <p className="usi-empty">{tabs.wInvEmpty}</p> : null}
             <div className="usi-rows">
-              {rows.map(({ invite, state, until }) => (
-                <div key={invite.id} className={`usi-tr${state === "live" ? "" : " is-dead"}`}>
-                  <span className="usi-code">{invite.code}</span>
-                  <span title={organizationNames.size > 1 ? organizationNames.get(invite.organization_id) : undefined}>{invite.name}</span>
-                  <span>{dictionary.roles[invite.default_role]}</span>
-                  <span className="usi-use">
-                    <span className="usi-bar">
-                      <i style={{ width: `${Math.min(100, Math.round((invite.used_count / Math.max(invite.max_uses, 1)) * 100))}%` }} />
-                    </span>
-                    <small className="num">
-                      {invite.used_count} / {invite.max_uses}
-                    </small>
-                  </span>
-                  <span className="num">{until}</span>
-                  <span className="usi-acts">
-                    {state === "live" ? (
-                      <InviteCopyButton
-                        code={invite.code}
-                        labels={{ copy: tabs.wInvCopy, copied: tabs.wInvCopied, failed: tabs.wInvCopyFailed }}
-                      />
-                    ) : null}
-                    {state === "live" || state === "off" ? (
-                      <form action={invite.is_active ? deactivateInviteCode : activateInviteCode}>
-                        <input name="inviteCodeId" type="hidden" value={invite.id} />
-                        <input name="organizationId" type="hidden" value={invite.organization_id} />
-                        <button
-                          type="submit"
-                          className="usi-ib"
-                          aria-label={invite.is_active ? tabs.wInvTurnOff : tabs.wInvTurnOn}
-                          title={invite.is_active ? tabs.wInvTurnOff : tabs.wInvTurnOn}
-                        >
-                          {invite.is_active ? <Ban aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
-                        </button>
-                      </form>
-                    ) : null}
-                    <InviteDeleteButton
-                      inviteCodeId={invite.id}
-                      organizationId={invite.organization_id}
-                      labels={{
-                        aria: tabs.wInvDelete,
-                        title: tabs.wInvDeleteTitle,
-                        summary: `${invite.code} · ${invite.name}`,
-                        body: tabs.wInvDeleteBody,
-                        keep: tabs.wKeep,
-                        confirm: tabs.deleteBtn,
-                      }}
-                    />
-                  </span>
-                </div>
-              ))}
+              {liveRows.map(renderRow)}
+              {endedRows.length > 0 ? (
+                <p className="usi-sub">
+                  {tabs.wInvEnded} <span className="num">{endedRows.length}</span>
+                </p>
+              ) : null}
+              {endedRows.map(renderRow)}
             </div>
           </section>
         </div>

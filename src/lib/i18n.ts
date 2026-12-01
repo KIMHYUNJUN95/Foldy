@@ -5422,6 +5422,9 @@ const FALLBACK_DICTIONARY = {
         wInvAdvanced: "Change details",
         wInvAdvancedClose: "Hide details",
         wInvDays: "{n} day|{n} days",
+        wInvEnded: "Ended codes",
+        wInvDaysLeft: "{n} day left|{n} days left",
+        wInvDaysLeftToday: "Until today",
         wInvTimes: "{n} use|{n} uses",
         // 모바일 사용자 관리(2026-10-20) — /mobile/users. 나머지 문구는 위 w* 를 같이 쓴다.
         mSub: "Member roles, permissions and invite codes",
@@ -15560,6 +15563,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
           wInvAdvanced: "세부 설정 바꾸기",
           wInvAdvancedClose: "세부 설정 접기",
           wInvDays: "{n}일",
+          wInvEnded: "끝난 코드",
+          wInvDaysLeft: "{n}일 남음",
+          wInvDaysLeftToday: "오늘까지",
           wInvTimes: "{n}회",
           // 모바일 사용자 관리(2026-10-20) — /mobile/users. 나머지 문구는 위 w* 를 같이 쓴다.
           mSub: "멤버 역할 · 권한과 초대코드",
@@ -25562,6 +25568,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
           wInvAdvanced: "詳細設定を変更",
           wInvAdvancedClose: "詳細設定を閉じる",
           wInvDays: "{n}日",
+          wInvEnded: "終了したコード",
+          wInvDaysLeft: "残り{n}日",
+          wInvDaysLeftToday: "今日まで",
           wInvTimes: "{n}回",
           // モバイルのユーザー管理(2026-10-20) — /mobile/users。ほかの文言は上の w* を共用。
           mSub: "メンバーの役割・権限と招待コード",

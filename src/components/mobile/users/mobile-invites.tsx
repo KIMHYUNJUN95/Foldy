@@ -11,6 +11,7 @@ import { countText } from "@/lib/count-text";
 import { haptic } from "@/lib/haptics";
 import { settleAction } from "@/lib/settle-action";
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { splitInvitesByState } from "@/lib/invite-list";
 import { buildInviteName, generateInviteCode } from "@/lib/invite-code-gen";
 import { dotDateKey } from "@/lib/users-display";
 import { MobileUsersHead } from "./mobile-users-head";
@@ -26,6 +27,7 @@ import "./mobile-users.css";
 export type MobileInviteRow = {
   id: string;
   code: string;
+  name: string;
   organizationId: string;
   role: string;
   used: number;
@@ -106,7 +108,8 @@ export function MobileInvites({
   const org = organizations.find((item) => item.id === orgId);
   const days = Math.max(0, Math.round((Date.parse(`${expiresAt}T00:00:00+09:00`) - Date.parse(`${today}T00:00:00+09:00`)) / 86_400_000));
   const expiresText = dotDateKey(expiresAt);
-  const live = rows.filter((row) => row.state === "live").length;
+  const { live: liveRows, ended: endedRows } = splitInvitesByState(rows);
+  const live = liveRows.length;
 
   async function copy(row: MobileInviteRow) {
     const ok = await copyTextToClipboard(row.code);
@@ -225,7 +228,7 @@ export function MobileInvites({
               spellCheck={false}
             />
           ) : (
-            <b className="muw-mono" style={{ fontSize: 17, fontWeight: 600 }}>
+            <b className="muw-mono" style={{ fontSize: 17, fontWeight: 500 }}>
               {code}
             </b>
           )}
@@ -294,6 +297,51 @@ export function MobileInvites({
     </section>
   );
 
+  const renderRow = (row: MobileInviteRow) => {
+    const end = row.state !== "live";
+    const isCopied = copied === row.id;
+    return (
+      <div key={row.id} className="muw-inv-wrap row-collapse" data-leaving={leavingId === row.id ? "" : undefined}>
+        <div className={`muw-inv${end ? " is-end" : ""}${freshId === row.id ? " is-new" : ""}`}>
+          <span className="muw-rb">
+            <span className="muw-rt muw-mono">{row.code}</span>
+            {row.name ? <span className="muw-rn">{row.name}</span> : null}
+            <span className="muw-rm num">
+              {c.mInvMeta
+                .replace("{role}", roleLabel(row.role))
+                .replace("{used}", String(row.used))
+                .replace("{max}", String(row.max))
+                .replace("{until}", row.until)
+                // 덩어리(역할 · 횟수 · 기한) 안은 줄바꿈 없는 칸 — 영어 · 일본어에서 넘치면 « · » 에서만 두 줄로.
+                .split(" · ")
+                .map((part) => part.replace(/ /g, "\u00a0"))
+                .join(" · ")}
+            </span>
+          </span>
+          <button
+            type="button"
+            className={`muw-copy${isCopied ? " is-done" : ""}`}
+            aria-label={isCopied ? c.wInvCopied : c.wInvCopy}
+            style={end ? { visibility: "hidden" } : undefined}
+            onClick={() => copy(row)}
+          >
+            {isCopied ? (
+              <>
+                <Check aria-hidden="true" strokeWidth={2.4} />
+                <span role="status">{c.wInvCopied}</span>
+              </>
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
+          </button>
+          <button type="button" className="muw-ic muw-more" aria-label={c.mInvMore} aria-haspopup="dialog" onClick={() => setSheet({ more: row })}>
+            <Ellipsis aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const list = (
     <section aria-labelledby="muw-inv-list">
       <h2 className="muw-gh" id="muw-inv-list" style={{ marginTop: 18 }}>
@@ -304,49 +352,13 @@ export function MobileInvites({
         <p className="muw-note">{c.wInvEmpty}</p>
       ) : (
         <div>
-          {rows.map((row) => {
-            const end = row.state !== "live";
-            const isCopied = copied === row.id;
-            return (
-              <div key={row.id} className="muw-inv-wrap row-collapse" data-leaving={leavingId === row.id ? "" : undefined}>
-              <div className={`muw-inv${end ? " is-end" : ""}${freshId === row.id ? " is-new" : ""}`}>
-                <span className="muw-rb">
-                  <span className="muw-rt muw-mono">{row.code}</span>
-                  <span className="muw-rm num">
-                    {c.mInvMeta
-                      .replace("{role}", roleLabel(row.role))
-                      .replace("{used}", String(row.used))
-                      .replace("{max}", String(row.max))
-                      .replace("{until}", row.until)
-                      // 덩어리(역할 · 횟수 · 기한) 안은 줄바꿈 없는 칸 — 영어 · 일본어에서 넘치면 « · » 에서만 두 줄로.
-                      .split(" · ")
-                      .map((part) => part.replace(/ /g, "\u00a0"))
-                      .join(" · ")}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className={`muw-copy${isCopied ? " is-done" : ""}`}
-                  aria-label={isCopied ? c.wInvCopied : c.wInvCopy}
-                  disabled={end}
-                  onClick={() => copy(row)}
-                >
-                  {isCopied ? (
-                    <>
-                      <Check aria-hidden="true" strokeWidth={2.4} />
-                      <span role="status">{c.wInvCopied}</span>
-                    </>
-                  ) : (
-                    <Copy aria-hidden="true" />
-                  )}
-                </button>
-                <button type="button" className="muw-ic muw-more" aria-label={c.mInvMore} aria-haspopup="dialog" onClick={() => setSheet({ more: row })}>
-                  <Ellipsis aria-hidden="true" />
-                </button>
-              </div>
-              </div>
-            );
-          })}
+          {liveRows.map(renderRow)}
+          {endedRows.length > 0 ? (
+            <h3 className="muw-sub">
+              {c.wInvEnded} <span className="num">{endedRows.length}</span>
+            </h3>
+          ) : null}
+          {endedRows.map(renderRow)}
         </div>
       )}
     </section>

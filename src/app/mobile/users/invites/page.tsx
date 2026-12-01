@@ -2,6 +2,7 @@ import { MobileInvites, type MobileInviteRow } from "@/components/mobile/users/m
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getDictionary } from "@/lib/i18n";
 import { inviteFormDefaults } from "@/lib/invite-code-gen";
+import { inviteDaysLeft, inviteDaysLeftText, inviteState } from "@/lib/invite-list";
 import { dotDateOfIso } from "@/lib/users-display";
 import { listManageableOrganizations, selectableInviteRoles } from "@/lib/invite-codes-server";
 import { getMobileNavBadges } from "@/lib/nav-badges";
@@ -59,9 +60,8 @@ export default async function MobileInvitesPage() {
   // 초대 폼 처음 값(조직 = 지금 보고 있는 조직)은 PC 와 같은 함수(2026-11-19 — 예전엔 목록 첫 조직이었다).
   const formDefaults = inviteFormDefaults(organizations, session.organization.id, today);
   const rows: MobileInviteRow[] = invites.map((invite) => {
-    const expired = Boolean(invite.expires_at) && new Date(invite.expires_at as string).getTime() <= now;
-    const usedUp = invite.used_count >= invite.max_uses;
-    const state = !invite.is_active ? "off" : usedUp ? "used" : expired ? "expired" : "live";
+    const state = inviteState(invite, now);
+    const daysLeft = state === "live" ? inviteDaysLeft(invite.expires_at, today) : null;
     const until =
       state === "off"
         ? c.wInvOff
@@ -69,12 +69,13 @@ export default async function MobileInvitesPage() {
           ? c.wInvUsedUp
           : state === "expired"
             ? c.wInvExpired.replace("{date}", dayText(invite.expires_at as string))
-            : invite.expires_at
-              ? c.wInvUntil.replace("{date}", dayText(invite.expires_at))
+            : daysLeft !== null
+              ? inviteDaysLeftText(daysLeft, { daysLeft: c.wInvDaysLeft, today: c.wInvDaysLeftToday })
               : "—";
     return {
       id: invite.id,
       code: invite.code,
+      name: invite.name,
       organizationId: invite.organization_id,
       role: invite.default_role,
       used: invite.used_count,

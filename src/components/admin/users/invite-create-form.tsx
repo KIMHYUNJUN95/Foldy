@@ -143,6 +143,7 @@ export function InviteCreateForm({
   return (
     <form action={submit} className="usi-form" aria-busy={pending}>
       <input type="hidden" name="organizationId" value={organizationId} />
+      {organizations.length > 1 ? (
       <div className="usi-fd">
         <span className="usi-fd__l" aria-hidden="true">{copy.organization}</span>
         <AdmDropdown
@@ -156,6 +157,7 @@ export function InviteCreateForm({
           ariaLabel={copy.organization}
         />
       </div>
+      ) : null}
 
       <input type="hidden" name="defaultRole" value={role} />
       <div className="usi-fd">

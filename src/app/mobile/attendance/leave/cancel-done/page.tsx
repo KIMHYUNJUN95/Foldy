@@ -8,7 +8,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getMyLeaveRequest } from "@/lib/annual-leave-requests-server";
 
-// C3 · 취소 완료 — 잔여 연차 복구 안내. 전체 화면(하단 탭바 숨김).
+// C3 · 취소 완료 — 승인 전 취소라 잔여 연차는 그대로라는 안내. 전체 화면(하단 탭바 숨김).
 // 기간 · 일수는 주소 값을 그대로 찍지 않고 **본인 신청을 서버에서 다시 읽는다**(2026-11-11) — 주소를 고치면 아무 숫자나 보였다.
 export default async function MobileLeaveCancelDonePage({
   searchParams,
@@ -33,7 +33,8 @@ export default async function MobileLeaveCancelDonePage({
   }
 
   const navBadges = await navBadgesPromise;
-  const copy = getDictionary(session.user.preferredLanguage).leave;
+  const lang = session.user.preferredLanguage;
+  const copy = getDictionary(lang).leave;
   const request =
     typeof params.id === "string" && params.id
       ? await getMyLeaveRequest(getSupabaseServiceClient(), session.organization.id, session.user.id, params.id)
@@ -45,7 +46,9 @@ export default async function MobileLeaveCancelDonePage({
     <MobileShell activeItem="attendance" badges={navBadges} title={copy.appTitle} hideBottomNav>
       <LeaveCancelDone
         copy={copy}
-        period={`${request.startDate} – ${request.endDate}`}
+        lang={lang}
+        startDate={request.startDate}
+        endDate={request.endDate}
         days={request.daysCount}
       />
     </MobileShell>

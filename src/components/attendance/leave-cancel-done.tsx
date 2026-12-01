@@ -1,52 +1,58 @@
 import Link from "next/link";
 import "./leave.css";
-import { AIc, AttIcon } from "./att-icons";
+import { formatLeaveDays, formatLeaveRange, type LeaveDoneLang } from "@/lib/annual-leave-done-format";
 import type { Dictionary } from "@/lib/i18n";
 
-// C3 · 취소 완료 — 취소됨 + 잔여 연차 복구 안내. period/days는 cancelLeaveRequestAction 결과를
-// page.tsx가 쿼리 파라미터로 넘겨준 실제 값이다.
-// 디자인 cancelDone() 재현.
+// 취소 완료 — 연차는 승인 때만 차감되고 취소는 requested 상태만 가능하므로 「복구」가 아니라 「그대로」라고 알린다.
+// 기간 · 일수는 page.tsx 가 서버에서 다시 읽은 본인 신청 값.
 
 type LeaveCopy = Dictionary["leave"];
 
-export function LeaveCancelDone({ copy: c, period, days }: { copy: LeaveCopy; period: string; days: number }) {
+export function LeaveCancelDone({
+  copy: c,
+  lang,
+  startDate,
+  endDate,
+  days,
+}: {
+  copy: LeaveCopy;
+  lang: LeaveDoneLang;
+  startDate: string;
+  endDate: string;
+  days: number;
+}) {
   return (
-    <div className="lv" style={{ padding: 0 }}>
-      <div className="pagehead" style={{ padding: "4px 2px 0" }}>
-        <span className="pagehead__crumb">{c.crumb}</span>
-        <span className="pagehead__t">{c.appTitle}</span>
-      </div>
-
-      <div className="exwrap">
-        <div className="exwrap__ic ic-info">{AttIcon.undo}</div>
-        <p className="exwrap__ey">{c.statusCancelled}</p>
-        <h3 className="exwrap__t">{c.cancelDoneT}</h3>
-        <p className="exwrap__s">{c.cancelDoneS}</p>
-        <div className="exwrap__note">
-          <div className="exrow">
-            <span className="exrow__k">{c.rPeriod}</span>
-            <span className="exrow__v mono">{period}</span>
+    <div className="lv">
+      <div className="lvd">
+        <div className="lvd-l">
+          <div className="lvd-mark is-gray" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M9 14L4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 010 11H11" />
+            </svg>
           </div>
-          <div className="exrow">
-            <span className="exrow__k">{c.rDays}</span>
-            <span className="exrow__v mono">
-              {days}
-              {c.unitD}
-            </span>
-          </div>
-          <div className="exrow">
-            <span className="exrow__k">{c.restored}</span>
-            <span className="exrow__v mono pri">
-              +{days}
-              {c.unitD}
-            </span>
-          </div>
+          <h1>{c.cancelDoneT}</h1>
+          <p className="lvd-sub">{c.cancelDoneS}</p>
         </div>
-        <div className="exwrap__cta">
-          <Link className="exbtn exbtn--pri" href="/mobile/attendance/leave/history">
-            <AIc>{AttIcon.list}</AIc>
-            {c.goHistBtn}
-          </Link>
+        <div className="lvd-r">
+          <div className="lvd-rows">
+            <div className="lvd-row">
+              <span>{c.rPeriod}</span>
+              <b>{formatLeaveRange(startDate, endDate, lang)}</b>
+            </div>
+            <div className="lvd-row">
+              <span>{c.rDays}</span>
+              <b>{formatLeaveDays(days, c.dayOne, c.dayMany)}</b>
+            </div>
+          </div>
+          <div className="lvd-acts">
+            <Link className="lvd-btn" href="/mobile/attendance/leave">
+              {c.goHome}
+            </Link>
+            <Link className="lvd-btn is-pri" href="/mobile/attendance/leave/history">
+              {c.goHist}
+            </Link>
+          </div>
         </div>
       </div>
     </div>

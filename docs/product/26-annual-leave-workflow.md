@@ -160,11 +160,17 @@ This slice added request submission + self-cancel. Migration
   have been actively wrong.
 - `leave-home.tsx`'s recent-requests list and pending-count mini-stat, and `leave-history.tsx`'s full
   list + status filter + self-cancel, all read real data now — no more `RECENT`/`REQS` mock arrays.
-- `leave-done.tsx` and `leave-cancel-done.tsx` show the actual submitted/cancelled request's real
-  data (via `?id=`/`?start=&end=&days=` query params) instead of hardcoded `MOCK` constants. The
-  approval-timeline display on the done screen still always shows "step 2 of 4" as current, since
-  every request that reaches this screen is freshly `requested` (no approval action exists yet to
-  move it further).
+- `leave-done.tsx` and `leave-cancel-done.tsx` (redesigned 2026-12-01) read the real request via `?id=`
+  (server re-read, never trusting the URL). Layout: 44px round mark + 28/34 title + grey subtitle, 48px
+  value rows with 0.5px separators, inline buttons at the end of the content ("연차 홈" grey 1fr /
+  "신청 내역 보기" purple 2fr — no fixed bottom bar), two columns at `tablet:`. Done screen rows: type ·
+  dates (Intl, e.g. "12월 7일 (월) – 12월 8일 (화)", one day if same) · days (English day/days) ·
+  emergency contact · request no. Progress is 3 steps: submitted (time formatted in Asia/Tokyo) →
+  waiting for approval (current; "one of the approvers confirms" — approvers are the vice president /
+  CEO, one is enough, no hard-coded approver name) → confirmed on approval (leave form auto-created).
+  Cancel screen: "신청을 취소했어요 / 승인 전에 취소해서 남은 연차는 그대로예요" with dates + days only —
+  balance is deducted only on approval and only `requested` requests can be cancelled, so there is no
+  "restored +N" line. Formatting helpers: `src/lib/annual-leave-done-format.ts`.
 - Usage deduction (approved requests reducing `computeAnnualLeaveSummary`'s `usedDays`/
   `specialUsedDays`) is still not wired — there's no way for a request to reach `approved` status yet.
 

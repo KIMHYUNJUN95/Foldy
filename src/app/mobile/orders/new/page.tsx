@@ -60,7 +60,7 @@ export default async function MobileOrderNewPage({ searchParams }: PageProps) {
   return (
     <MobileShell activeItem="requests" badges={navBadges} hideBottomNav title={copy.title}>
       {/* 화이트 리디자인(2026-10-14, 시안 OrderNew-Phone · Order-Fold): 상자 없는 제목 줄 → 폼. 폴드 · 태블릿은 520px 가운데 열. */}
-      <div className="ofw-page">
+      <div className="ofw-page is-split">
         <div className="ofw-head">
           <h1>{copy.wHeading}</h1>
           <p>{copy.wSub}</p>

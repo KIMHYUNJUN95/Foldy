@@ -15,6 +15,7 @@ import {
   type OrderLineItem,
   type OrderLinkDomain,
 } from "@/components/requests/order-item-row";
+import { RequesterLine } from "@/components/requests/request-form-kit";
 import { PhotoUploadStrip, usePhotoUpload } from "@/components/requests/photo-upload-progress";
 import type { Dictionary } from "@/lib/i18n";
 import { localizePropertyName } from "@/lib/room-label-normalization";
@@ -234,128 +235,126 @@ export function OrderCreateForm({
 
   return (
     <>
-      <form className="ofw" onSubmit={handleSubmit} ref={formRef}>
-        {sharedBannerKind !== null ? (
-          <p className={cn("ofw-banner", sharedBannerKind === "error" && "is-err")}>
-            <span>{sharedBannerKind === "error" ? copy.shareInvalidUrl : copy.shareInjected}</span>
-            <button aria-label={copy.cancel} onClick={() => setSharedBannerKind(null)} type="button">
-              <X aria-hidden="true" />
-            </button>
-          </p>
-        ) : null}
-
-        <section className="ofw-sec">
-          <div className={cn("ofw-nf ofw-dd", buildingOpen && "is-open")} ref={buildingRef}>
-            <span className="ofw-nf__l">{copy.building}</span>
-            <button
-              aria-expanded={buildingOpen}
-              aria-haspopup="listbox"
-              className={cn("ofw-nf__in ofw-dd__btn", !building && "is-ph")}
-              disabled={buildings.length === 0}
-              onClick={() => setBuildingOpen(!buildingOpen)}
-              type="button"
-            >
-              <span>{buildingName}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
-            {buildingOpen && buildings.length > 0 ? (
-              <ul className="ofw-dd__menu" role="listbox">
-                {buildings.map((b) => (
-                  <li key={b} role="option" aria-selected={building === b}>
-                    <button
-                      className={building === b ? "on" : ""}
-                      onClick={() => {
-                        setBuilding(b);
-                        setBuildingOpen(false);
-                        setFormMessage(null);
-                      }}
-                      type="button"
-                    >
-                      {localizePropertyName(b, buildingLabels)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-          <div className="ofw-nf">
-            <span className="ofw-nf__l">{copy.reporter}</span>
-            <div className="ofw-nf__in ofw-ro">
-              <span>{reporterName}</span>
-              <em>{copy.wAuto}</em>
-            </div>
-          </div>
-        </section>
-
-        <section className="ofw-sec ofw-items">
-          <div className="ofw-sec__h">
-            <b>{copy.itemsTitle}</b>
-            <span className="num">{copy.wItemsCount.replace("{n}", String(items.length)).replace("{max}", String(ORDER_ITEM_LIMITS.maxItems))}</span>
-          </div>
-          <p className="ofw-hint">{copy.wTitleHint}</p>
-          {items.map((item, index) => (
-            <OrderItemRow
-              canRemove={items.length > 1}
-              copy={copy}
-              domain={linkDomains[item.id]}
-              errors={itemErrors[item.id] ?? []}
-              imgCopy={imgCopy}
-              index={index}
-              item={item}
-              key={item.id}
-              onChange={updateItem}
-              onPasteLink={pasteLink}
-              onPhotosChange={handlePhotosChange}
-              onRemove={removeItem}
-              photos={itemPhotos[item.id] ?? []}
-            />
-          ))}
-          {items.length < ORDER_ITEM_LIMITS.maxItems ? (
-            <button className="ofw-add" onClick={addItem} type="button">
-              <Plus aria-hidden="true" />
-              {copy.addItem}
-            </button>
+      <form className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
+        <div className="ofw-col ofw-col-l">
+          {sharedBannerKind !== null ? (
+            <p className={cn("ofw-banner", sharedBannerKind === "error" && "is-err")}>
+              <span>{sharedBannerKind === "error" ? copy.shareInvalidUrl : copy.shareInjected}</span>
+              <button aria-label={copy.cancel} onClick={() => setSharedBannerKind(null)} type="button">
+                <X aria-hidden="true" />
+              </button>
+            </p>
           ) : null}
-        </section>
 
-        <section className="ofw-sec">
-          <div className="ofw-urg">
-            <span className="ofw-k">{copy.urgency}</span>
-            <div className="ofw-seg" role="radiogroup" aria-label={copy.urgency}>
-              {(["normal", "high"] as const).map((tone) => (
-                <button
-                  aria-checked={urgency === tone}
-                  className={urgency === tone ? "on" : ""}
-                  key={tone}
-                  onClick={() => {
-                    haptic("light");
-                    setUrgency(tone);
-                  }}
-                  role="radio"
-                  type="button"
-                >
-                  {tone === "normal" ? copy.urgencyNormal : copy.urgencyHigh}
-                </button>
-              ))}
+          <section className="ofw-sec">
+            <div className={cn("ofw-nf ofw-dd", buildingOpen && "is-open")} ref={buildingRef}>
+              <span className="ofw-nf__l">{copy.building}</span>
+              <button
+                aria-expanded={buildingOpen}
+                aria-haspopup="listbox"
+                className={cn("ofw-nf__in ofw-dd__btn", !building && "is-ph")}
+                disabled={buildings.length === 0}
+                onClick={() => setBuildingOpen(!buildingOpen)}
+                type="button"
+              >
+                <span>{buildingName}</span>
+                <ChevronDown aria-hidden="true" />
+              </button>
+              {buildingOpen && buildings.length > 0 ? (
+                <ul className="ofw-dd__menu" role="listbox">
+                  {buildings.map((b) => (
+                    <li key={b} role="option" aria-selected={building === b}>
+                      <button
+                        className={building === b ? "on" : ""}
+                        onClick={() => {
+                          setBuilding(b);
+                          setBuildingOpen(false);
+                          setFormMessage(null);
+                        }}
+                        type="button"
+                      >
+                        {localizePropertyName(b, buildingLabels)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
-          </div>
-          <label className="ofw-nf">
-            <span className="ofw-nf__l">{copy.wReasonOpt}</span>
-            <textarea
-              className="ofw-nf__in ofw-ta"
-              onChange={(e) => setReason(e.target.value)}
-              placeholder={copy.reasonPlaceholder}
-              rows={2}
-              value={reason}
-            />
-          </label>
-        </section>
+          </section>
 
-        {formMessage ? <p className="ofw-err">{formMessage}</p> : null}
+          <section className="ofw-sec ofw-items">
+            <div className="ofw-sec__h">
+              <b>{copy.itemsTitle}</b>
+              <span className="num">{copy.wItemsCount.replace("{n}", String(items.length)).replace("{max}", String(ORDER_ITEM_LIMITS.maxItems))}</span>
+            </div>
+            <p className="ofw-hint">{copy.wTitleHint}</p>
+            {items.map((item, index) => (
+              <OrderItemRow
+                canRemove={items.length > 1}
+                copy={copy}
+                domain={linkDomains[item.id]}
+                errors={itemErrors[item.id] ?? []}
+                imgCopy={imgCopy}
+                index={index}
+                item={item}
+                key={item.id}
+                onChange={updateItem}
+                onPasteLink={pasteLink}
+                onPhotosChange={handlePhotosChange}
+                onRemove={removeItem}
+                photos={itemPhotos[item.id] ?? []}
+              />
+            ))}
+            {items.length < ORDER_ITEM_LIMITS.maxItems ? (
+              <button className="ofw-add" onClick={addItem} type="button">
+                <Plus aria-hidden="true" />
+                {copy.addItem}
+              </button>
+            ) : null}
+          </section>
+        </div>
 
-        <button className="ofw-submit" disabled={isPending} type="submit">
-          {copy.wSubmit}
-        </button>
+        <div className="ofw-col ofw-col-r">
+          <section className="ofw-sec">
+            <div className="ofw-urg">
+              <span className="ofw-k">{copy.urgency}</span>
+              <div className="ofw-seg" role="radiogroup" aria-label={copy.urgency}>
+                {(["normal", "high"] as const).map((tone) => (
+                  <button
+                    aria-checked={urgency === tone}
+                    className={urgency === tone ? "on" : ""}
+                    key={tone}
+                    onClick={() => {
+                      haptic("light");
+                      setUrgency(tone);
+                    }}
+                    role="radio"
+                    type="button"
+                  >
+                    {tone === "normal" ? copy.urgencyNormal : copy.urgencyHigh}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="ofw-nf">
+              <span className="ofw-nf__l">{copy.wReasonOpt}</span>
+              <textarea
+                className="ofw-nf__in ofw-ta"
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={copy.reasonPlaceholder}
+                rows={2}
+                value={reason}
+              />
+            </label>
+          </section>
+
+          {formMessage ? <p className="ofw-err">{formMessage}</p> : null}
+
+          <RequesterLine label={copy.wFrom} name={reporterName} />
+          <button className="ofw-submit" disabled={isPending} type="submit">
+            {copy.wSubmit}
+          </button>
+        </div>
       </form>
 
       {confirmOpen ? (

@@ -9,7 +9,7 @@ import {
   type AnnouncementImageUploaderHandle,
 } from "@/components/announcements/announcement-image-uploader";
 import type { UrgencyTone } from "@/components/requests/maintenance-confirm-modal";
-import { ChoiceTiles, ConfirmFormSheet, PickField, ReadonlyField } from "@/components/requests/request-form-kit";
+import { ChoiceTiles, ConfirmFormSheet, PickField, RequesterLine } from "@/components/requests/request-form-kit";
 import { PhotoUploadStrip, usePhotoUpload } from "@/components/requests/photo-upload-progress";
 import type { Dictionary } from "@/lib/i18n";
 import { maintenanceCategories } from "@/lib/maintenance-constants";
@@ -167,8 +167,8 @@ export function MaintenanceCreateForm({
 
   return (
     <>
-      {/* 화이트 리디자인(2026-10-14, 시안 MaintNew-Phone · MaintNewConfirm-Phone · MaintNew-Fold): 이름표 칸 → 카테고리 타일 → 긴급도 4칸 → 확인 시트. */}
-      <form action={createMaintenanceReport} className="ofw" onSubmit={handleSubmit} ref={formRef}>
+      {/* 화이트 리디자인(2026-10-14, 시안 MaintNew-Phone · MaintNewConfirm-Phone · MaintNew-Fold): 이름표 칸 → 종류 알약 → 긴급도 세그먼트 → 확인 시트. 2026-12-01: 태블릿 두 칸 · 보내는 사람 한 줄. */}
+      <form action={createMaintenanceReport} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
         <input name="cleaningSessionId" type="hidden" value={cleaningSessionId} />
         <input name="propertyName" type="hidden" value={selectedBuilding} />
         <input name="guestName" type="hidden" value={linkedGuestName} />
@@ -177,85 +177,90 @@ export function MaintenanceCreateForm({
         <input name="category" type="hidden" value={selectedCategory} />
         <input name="priority" type="hidden" value={urgency} />
 
-        <section className="ofw-sec">
-          <PickField
-            label={copy.form.building}
-            onChange={(v) => {
-              setSelectedBuilding(v);
-              setSelectedRoom("");
-              setValidationError(null);
-            }}
-            options={buildings.map((b) => ({ value: b, label: localizePropertyName(b, buildingLabels) }))}
-            placeholder={copy.form.buildingPlaceholder}
-            value={selectedBuilding}
-          />
-          <PickField
-            disabled={!selectedBuilding}
-            emptyText={copy.form.noRoomsInBuilding}
-            label={copy.room}
-            onChange={(v) => {
-              setSelectedRoom(v);
-              setValidationError(null);
-            }}
-            options={[
-              { value: BUILDING_ONLY_ROOM, label: copy.form.roomBuildingOnly },
-              ...availableRooms.map((r) => ({ value: r, label: r })),
-            ]}
-            placeholder={selectedBuilding ? copy.form.roomPlaceholderSelectRoom : copy.form.roomPlaceholderSelectBuilding}
-            value={selectedRoom}
-          />
-          <p className="ofw-field-hint">{copy.wRoomHint}</p>
-        </section>
+        <div className="ofw-col ofw-col-l">
+          <section className="ofw-sec">
+            <PickField
+              label={copy.form.building}
+              onChange={(v) => {
+                setSelectedBuilding(v);
+                setSelectedRoom("");
+                setValidationError(null);
+              }}
+              options={buildings.map((b) => ({ value: b, label: localizePropertyName(b, buildingLabels) }))}
+              placeholder={copy.form.buildingPlaceholder}
+              value={selectedBuilding}
+            />
+            <PickField
+              disabled={!selectedBuilding}
+              emptyText={copy.form.noRoomsInBuilding}
+              label={copy.room}
+              onChange={(v) => {
+                setSelectedRoom(v);
+                setValidationError(null);
+              }}
+              options={[
+                { value: BUILDING_ONLY_ROOM, label: copy.form.roomBuildingOnly },
+                ...availableRooms.map((r) => ({ value: r, label: r })),
+              ]}
+              placeholder={selectedBuilding ? copy.form.roomPlaceholderSelectRoom : copy.form.roomPlaceholderSelectBuilding}
+              value={selectedRoom}
+            />
+            <p className="ofw-field-hint">{copy.wRoomHint}</p>
+          </section>
 
-        <section className="ofw-sec">
-          <label className="ofw-nf">
-            <span className="ofw-nf__l">{copy.issueTitle}</span>
-            <input autoComplete="off" className="ofw-nf__in" name="issueTitle" placeholder={copy.issueTitlePlaceholder} type="text" />
-          </label>
-          <ChoiceTiles
-            label={copy.wCategory}
-            onChange={setSelectedCategory}
-            options={maintenanceCategories.map((key) => ({ value: key, label: copy.form.categories[key] }))}
-            value={selectedCategory}
-          />
-          <ChoiceTiles
-            cols={4}
-            dangerValue="urgent"
-            label={copy.wUrgency}
-            onChange={(v) => setUrgency(v as UrgencyTone)}
-            options={urgencyOptions}
-            value={urgency}
-          />
-          <label className="ofw-nf">
-            <span className="ofw-nf__l">{copy.wDescOpt}</span>
-            <textarea className="ofw-nf__in ofw-ta" name="description" placeholder={copy.descriptionPlaceholder} rows={3} />
-          </label>
-        </section>
+          <section className="ofw-sec">
+            <label className="ofw-nf">
+              <span className="ofw-nf__l">{copy.issueTitle}</span>
+              <input autoComplete="off" className="ofw-nf__in" name="issueTitle" placeholder={copy.issueTitlePlaceholder} type="text" />
+            </label>
+            <ChoiceTiles
+              label={copy.wCategory}
+              layout="wrap"
+              onChange={setSelectedCategory}
+              options={maintenanceCategories.map((key) => ({ value: key, label: copy.form.categories[key] }))}
+              value={selectedCategory}
+            />
+            <ChoiceTiles
+              dangerValue="urgent"
+              label={copy.wUrgency}
+              layout="seg"
+              onChange={(v) => setUrgency(v as UrgencyTone)}
+              options={urgencyOptions}
+              value={urgency}
+            />
+          </section>
+        </div>
 
-        <section className="ofw-sec">
-          <AnnouncementImageUploader
-            addImagesLabel={imgCopy.addPhotos}
-            errorCountExceeded={imgCopy.errorCount}
-            errorSizeExceeded={imgCopy.errorSize}
-            errorTypeInvalid={imgCopy.errorType}
-            imageAttachmentsLabel={copy.wPhotosOpt}
-            imageLimitLabel={imgCopy.limit}
-            imageRemoveLabel={imgCopy.remove}
-            ref={uploaderRef}
-            variant="white"
-          />
-          <ReadonlyField label={copy.reporter} tail={copy.wAuto} value={reporterName} />
-        </section>
+        <div className="ofw-col ofw-col-r">
+          <section className="ofw-sec">
+            <label className="ofw-nf">
+              <span className="ofw-nf__l">{copy.wDescOpt}</span>
+              <textarea className="ofw-nf__in ofw-ta" name="description" placeholder={copy.descriptionPlaceholder} rows={3} />
+            </label>
+            <AnnouncementImageUploader
+              addImagesLabel={imgCopy.addPhotos}
+              errorCountExceeded={imgCopy.errorCount}
+              errorSizeExceeded={imgCopy.errorSize}
+              errorTypeInvalid={imgCopy.errorType}
+              imageAttachmentsLabel={copy.wPhotosOpt}
+              imageLimitLabel={imgCopy.limit}
+              imageRemoveLabel={imgCopy.remove}
+              ref={uploaderRef}
+              variant="white"
+            />
+          </section>
 
-        {validationError ? (
-          <p className="ofw-err" role="alert">
-            {validationError}
-          </p>
-        ) : null}
+          {validationError ? (
+            <p className="ofw-err" role="alert">
+              {validationError}
+            </p>
+          ) : null}
 
-        <button className="ofw-submit" disabled={isPending} type="submit">
-          {copy.wSubmit}
-        </button>
+          <RequesterLine label={copy.wFrom} name={reporterName} />
+          <button className="ofw-submit" disabled={isPending} type="submit">
+            {copy.wSubmit}
+          </button>
+        </div>
       </form>
 
       {confirmOpen ? (

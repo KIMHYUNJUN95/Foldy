@@ -8,7 +8,7 @@ import {
   AnnouncementImageUploader,
   type AnnouncementImageUploaderHandle,
 } from "@/components/announcements/announcement-image-uploader";
-import { ChoiceTiles, ConfirmFormSheet, PickField, ReadonlyField } from "@/components/requests/request-form-kit";
+import { ChoiceTiles, ConfirmFormSheet, PickField, RequesterLine } from "@/components/requests/request-form-kit";
 import { PhotoUploadStrip, usePhotoUpload } from "@/components/requests/photo-upload-progress";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import { tokyoToday } from "@/lib/tokyo-date";
@@ -164,7 +164,7 @@ export function LostFoundCreateForm({
   return (
     <>
       {/* 화이트 리디자인(2026-10-14, 시안 LFNew-Phone · LFNewConfirm-Phone · LFNew-Fold): 상자 없이 이름표 칸 → 분류 타일 → 확인 시트. */}
-      <form action={createLostItem} className="ofw" onSubmit={handleSubmit} ref={formRef}>
+      <form action={createLostItem} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
         <input name="cleaningSessionId" type="hidden" value={cleaningSessionId} />
         <input name="guestName" type="hidden" value={linkedGuestName} />
         <input name="reservationId" type="hidden" value={linkedReservationId} />
@@ -172,73 +172,78 @@ export function LostFoundCreateForm({
         <input name="roomLabel" type="hidden" value={selectedRoom} />
         <input name="category" type="hidden" value={selectedCategory} />
 
-        <section className="ofw-sec">
-          <PickField
-            label={copy.form.building}
-            onChange={(v) => {
-              setSelectedBuilding(v);
-              setSelectedRoom("");
-              setValidationError(null);
-            }}
-            options={buildings.map((b) => ({ value: b, label: localizePropertyName(b, buildingLabels) }))}
-            placeholder={copy.form.buildingPlaceholder}
-            value={selectedBuilding}
-          />
-          <PickField
-            disabled={!selectedBuilding}
-            emptyText={copy.form.noRoomsInBuilding}
-            label={copy.room}
-            onChange={(v) => {
-              setSelectedRoom(v);
-              setValidationError(null);
-            }}
-            options={availableRooms.map((r) => ({ value: r, label: r }))}
-            placeholder={selectedBuilding ? copy.form.roomPlaceholderSelectRoom : copy.form.roomPlaceholderSelectBuilding}
-            value={selectedRoom}
-          />
-        </section>
+        <div className="ofw-col ofw-col-l">
+          <section className="ofw-sec">
+            <PickField
+              label={copy.form.building}
+              onChange={(v) => {
+                setSelectedBuilding(v);
+                setSelectedRoom("");
+                setValidationError(null);
+              }}
+              options={buildings.map((b) => ({ value: b, label: localizePropertyName(b, buildingLabels) }))}
+              placeholder={copy.form.buildingPlaceholder}
+              value={selectedBuilding}
+            />
+            <PickField
+              disabled={!selectedBuilding}
+              emptyText={copy.form.noRoomsInBuilding}
+              label={copy.room}
+              onChange={(v) => {
+                setSelectedRoom(v);
+                setValidationError(null);
+              }}
+              options={availableRooms.map((r) => ({ value: r, label: r }))}
+              placeholder={selectedBuilding ? copy.form.roomPlaceholderSelectRoom : copy.form.roomPlaceholderSelectBuilding}
+              value={selectedRoom}
+            />
+          </section>
 
-        <section className="ofw-sec">
-          <label className="ofw-nf">
-            <span className="ofw-nf__l">{copy.itemName}</span>
-            <input autoComplete="off" className="ofw-nf__in" name="itemName" placeholder={copy.itemNamePlaceholder} type="text" />
-          </label>
-          <ChoiceTiles
-            label={copy.wCategory}
-            onChange={setSelectedCategory}
-            options={lostItemCategories.map((key) => ({ value: key, label: copy.categoryLabels[key] }))}
-            value={selectedCategory}
-          />
-          <label className="ofw-nf">
-            <span className="ofw-nf__l">{copy.wMemoOpt}</span>
-            <textarea className="ofw-nf__in ofw-ta" name="memo" placeholder={copy.memoPlaceholder} rows={2} />
-          </label>
-        </section>
+          <section className="ofw-sec">
+            <label className="ofw-nf">
+              <span className="ofw-nf__l">{copy.itemName}</span>
+              <input autoComplete="off" className="ofw-nf__in" name="itemName" placeholder={copy.itemNamePlaceholder} type="text" />
+            </label>
+            <ChoiceTiles
+              label={copy.wCategory}
+              layout="wrap"
+              onChange={setSelectedCategory}
+              options={lostItemCategories.map((key) => ({ value: key, label: copy.categoryLabels[key] }))}
+              value={selectedCategory}
+            />
+          </section>
+        </div>
 
-        <section className="ofw-sec">
-          <AnnouncementImageUploader
-            addImagesLabel={imgCopy.addPhotos}
-            errorCountExceeded={imgCopy.errorCount}
-            errorSizeExceeded={imgCopy.errorSize}
-            errorTypeInvalid={imgCopy.errorType}
-            imageAttachmentsLabel={copy.wPhotosOpt}
-            imageLimitLabel={imgCopy.limit}
-            imageRemoveLabel={imgCopy.remove}
-            ref={uploaderRef}
-            variant="white"
-          />
-          <ReadonlyField label={copy.reporter} tail={copy.wAuto} value={reporterName} />
-        </section>
+        <div className="ofw-col ofw-col-r">
+          <section className="ofw-sec">
+            <label className="ofw-nf">
+              <span className="ofw-nf__l">{copy.wMemoOpt}</span>
+              <textarea className="ofw-nf__in ofw-ta" name="memo" placeholder={copy.memoPlaceholder} rows={2} />
+            </label>
+            <AnnouncementImageUploader
+              addImagesLabel={imgCopy.addPhotos}
+              errorCountExceeded={imgCopy.errorCount}
+              errorSizeExceeded={imgCopy.errorSize}
+              errorTypeInvalid={imgCopy.errorType}
+              imageAttachmentsLabel={copy.wPhotosOpt}
+              imageLimitLabel={imgCopy.limit}
+              imageRemoveLabel={imgCopy.remove}
+              ref={uploaderRef}
+              variant="white"
+            />
+          </section>
 
-        {validationError ? (
-          <p className="ofw-err" role="alert">
-            {validationError}
-          </p>
-        ) : null}
+          {validationError ? (
+            <p className="ofw-err" role="alert">
+              {validationError}
+            </p>
+          ) : null}
 
-        <button className="ofw-submit" disabled={isPending} type="submit">
-          {copy.reportButton}
-        </button>
+          <RequesterLine label={copy.wFrom} name={reporterName} />
+          <button className="ofw-submit" disabled={isPending} type="submit">
+            {copy.wSubmit}
+          </button>
+        </div>
       </form>
 
       {confirmOpen ? (

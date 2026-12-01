@@ -28,8 +28,6 @@
 .ofw-nf__in::placeholder { color: #8b8898; }
 .ofw-nf__in.is-err { border-color: #c5282e; }
 .ofw-ta { display: block; height: auto; min-height: 76px; padding: 12px 14px; line-height: 1.5; resize: none; }
-.ofw-ro { justify-content: space-between; }
-.ofw-ro em { font-style: normal; font-size: 12px; color: #6b6878; }
 .ofw-grow { flex: 1; }
 
 /* 건물 고르기 */
@@ -83,8 +81,9 @@
 /* 긴급도 · 보내기 */
 .ofw-urg { display: flex; flex-direction: column; gap: 8px; }
 .ofw-k { font-size: 13px; font-weight: 600; color: #3a3746; }
-.ofw-seg { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 10px; background: #f2f2f5; }
-.ofw-seg button { min-width: 64px; height: 38px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; color: #6b6878; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.ofw-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 12px; background: #f2f2f5; }
+.ofw-seg button { min-width: 0; height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 14px; color: #6b6878; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.ofw-seg button:active { transform: scale(.97); }
 .ofw-seg button.on { background: #fff; color: #16141f; font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
 .ofw-seg button.on:last-child { color: #c5282e; }
 .ofw-submit, .ofw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 50px; border: 0; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; transition: transform 140ms ease, opacity 150ms ease; }
@@ -129,6 +128,14 @@
 .ofw-tiles button:active { transform: scale(.97); }
 .ofw-tiles button.on { background: #f4f1fd; color: #5a30cf; font-weight: 600; }
 .ofw-tiles button.on.is-danger { background: #fdecec; color: #c5282e; }
+/* 종류 타일(수리 · 분실물): 3칸 격자 → 글자 폭 알약이 줄바꿈(외톨이 「기타」 없음) */
+.ofw-tiles.is-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+.ofw-tiles.is-wrap button { min-height: 40px; padding: 0 16px; border-radius: 12px; transition: background 160ms ease, color 160ms ease, transform 160ms cubic-bezier(.23, 1, .32, 1); }
+/* 긴급도(수리): 주문 폼 .ofw-seg 와 같은 한 줄 세그먼트 */
+.ofw-tiles.is-seg { gap: 2px; padding: 3px; border-radius: 12px; background: #f2f2f5; }
+.ofw-tiles.is-seg button { min-height: 38px; padding: 0 4px; border-radius: 9px; background: transparent; color: #6b6878; font-weight: 500; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.ofw-tiles.is-seg button.on { background: #fff; color: #16141f; font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
+.ofw-tiles.is-seg button.on.is-danger { background: #fff; color: #c5282e; }
 .ofw-tiles button:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
 .ofw-dd__empty { padding: 12px; font-size: 13px; color: #6b6878; }
 .ofw-field-hint { margin: -8px 0 0; font-size: 12px; color: #6b6878; }
@@ -149,7 +156,7 @@
 .ofw-photos__th img { width: 100%; height: 100%; object-fit: cover; }
 .ofw-photos__th button { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: rgba(22, 20, 31, .62); color: #fff; }
 .ofw-photos__th button svg { width: 12px; height: 12px; }
-@media (prefers-reduced-motion: reduce) { .ofw-photos__th { animation: none; } .ofw-tiles button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ofw-photos__th { animation: none; } .ofw-tiles button, .ofw-seg button { transition: none; } .ofw-tiles button:active, .ofw-seg button:active { transform: none; } }
 .ofw-kick { font-size: 13px; font-weight: 600; color: #5a30cf; }
 .ofw-linked { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 0.5px solid var(--separator); }
 .ofw-linked p { margin: 0; font-size: 13px; font-weight: 600; color: #5a30cf; }
@@ -160,3 +167,19 @@
 /* 모바일 목록 · 메뉴는 스크롤바를 보이지 않는다(스크롤은 그대로). */
 .ofw-dd__menu, .ofw-sheet__list { scrollbar-width: none; -ms-overflow-style: none; }
 .ofw-dd__menu::-webkit-scrollbar, .ofw-sheet__list::-webkit-scrollbar { display: none; }
+
+/* 수리 · 분실물 · 주문 등록 폼(2026-12-01 다듬기, 캔버스 https://claude.ai/artifact/6Zu1WapgxDVznJPz22sASm) —
+   .ofw.is-split 은 두 묶음(왼 · 오른)으로 나뉜다. 폰 · 폴드는 한 열로 쌓이고, 태블릿은 두 칸. 불만 접수 폼은 쓰지 않는다. */
+.ofw-col { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.ofw-col-r > .ofw-sec:first-child { padding-top: 20px; border-top: 0.5px solid var(--separator); }
+.ofw-who { margin: 0 0 -10px; font-size: 13px; color: #6b6878; }
+.ofw-who b { margin-left: 6px; font-weight: 600; color: #16141f; }
+@media (min-width: 600px) { .ofw-page.is-split { max-width: 600px; } }
+@media (min-width: 1000px) and (min-height: 600px) {
+  .ofw-page.is-split { max-width: 980px; margin: 0; padding: 8px 8px 40px; }
+  .ofw-page.is-split .ofw-head { margin-bottom: 24px; }
+  .ofw-page.is-split .ofw-head h1 { font-size: 28px; line-height: 34px; }
+  .ofw.is-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 56px; align-items: start; }
+  .ofw.is-split > .ofw-col-r { position: sticky; top: 24px; }
+  .ofw-col-r > .ofw-sec:first-child { padding-top: 0; border-top: 0; }
+}

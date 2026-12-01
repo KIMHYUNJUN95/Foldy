@@ -228,7 +228,7 @@ air_conditioning_heating: 에어컨/난방 / エアコン・暖房 / AC & Heatin
 wifi: 와이파이 / Wi-Fi / Wi-Fi
 furniture: 가구 / 家具 / Furniture
 appliance: 가전 / 家電 / Appliance
-cleaning_condition: 청소상태 / 清掃状態 / Cleaning Condition
+cleaning_condition: 청소 상태 / 清掃状態 / Cleaning Condition
 supplies: 소모품 / 消耗品 / Supplies
 damage: 파손 / 破損 / Damage
 other: 기타 / その他 / Other
@@ -563,3 +563,11 @@ When created from an active cleaning timer, the request should automatically lin
 - 건물 · 방은 대화의 예약에서 미리 채우고, 직원이 고른 자리가 예약과 같을 때만 예약을 잇는다. 손님 사진은 옮기지 않는다(Beds24 에 있음). 「급함」 처음 값 = 숙박 중인 손님.
 - **같은 요청 id 로 두 번 와도 신고 한 건** — 메시지 화면이 만든 요청 id(`submissionId`)로 기존 중복 막기 규칙을 그대로 쓴다(응답이 끊겨 다시 눌러도 한 건). 돌려받은 신고가 이 사람이 10분 안에 만든 것이 아니면 대화에 잇지 않는다(`conflict`, 47 §5-7).
 - 상세(PC 패널 · 모바일)에 **「손님 메시지에서 · 손님 이름」** 링크 — 메시지에서 만든 신고이고 보는 사람이 `guest_messages.view` 를 가졌을 때만. PC `?report=<id>` 로 패널이 바로 열린다. 신고를 끝내면(`closed`) 그 대화 답장 칸에 「해결됐어요」 초안이 들어간다(보내지 않음). 문서 47 §6-4 · §5-7. 링크는 `guest_message_links`(202611130005, 운영 적용 2026-11-13).
+
+## 등록 폼 unslop 다듬기 (2026-12-01, 시안 https://claude.ai/artifact/6Zu1WapgxDVznJPz22sASm)
+
+- **수리 신고 폼**: 왼쪽 = 위치(건물 · 객실 · 안내) + 무엇(제목 · 종류 · 긴급도) / 오른쪽 = 설명 · 사진 · 보내는 사람 · 오류 · 「수리 신고 보내기」. 폰에서는 설명이 사진 바로 앞으로 옮겨졌다(승인된 순서).
+- 이름표 「카테고리」 → 「종류」(ja 種類 · en Type). 종류는 3칸 격자 대신 글자 폭 알약이 줄바꿈(높이 40 · 좌우 16 · 반지름 12). 청소상태 → 「청소 상태」(ko, 어드민 목록 · 필터도 같이). 긴급도는 한 줄 4칸 세그먼트(고른 것은 흰 칸, 「긴급」은 빨간 글자).
+- 자리 표시 글을 세 폼이 같게(건물 선택 · 건물을 먼저 골라 주세요 · 객실 선택, 끝에 「…」 · 마침표 없음). 「보내는 사람 {이름}」은 칸이 아니라 보내기 단추 바로 위 조용한 한 줄(`RequesterLine`) — 세 폼 같은 자리. 서버 값은 원래 읽기 전용 칸이 보내지 않았고(보고자는 서버가 세션에서 채움) 숨은 입력도 그대로다.
+- 폴드(≥600px): 한 열 600px. 태블릿(≥1000px · ≥600px 높이): 최대 980px 왼쪽 정렬, 제목 28/34, 폼은 두 칸(1.15fr | 1fr, 간격 56) · 오른쪽 칸은 `sticky top 24`. 폰 · 폴드는 같은 묶음이 한 열로 쌓이고 구분선은 그대로(`.ofw-col-r > .ofw-sec:first-child`). 불만 접수 폼은 `.is-split` 을 쓰지 않아 그대로.
+- 누르면 `scale(.97)`(160ms), 움직임 줄이기에서는 끈다.

@@ -1,7 +1,7 @@
 "use client";
 
 // 요청 등록 폼 공용 조각 — 화이트 리디자인(2026-10-14, 시안 LFNew-Phone · MaintNew-Phone · OrderNew-Phone).
-// 이름표(notched) 고르기 칸 · 3칸 고르기 타일 · 읽기 전용 칸 · 확인 시트. 모양은 order-form.css 의 .ofw-* 를 쓴다.
+// 이름표(notched) 고르기 칸 · 고르기 타일 · 보내는 사람 한 줄 · 확인 시트. 모양은 order-form.css 의 .ofw-* 를 쓴다.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
@@ -92,6 +92,7 @@ export function ChoiceTiles({
   onChange,
   cols = 3,
   dangerValue,
+  layout = "grid",
 }: {
   label: string;
   options: PickOption[];
@@ -99,6 +100,8 @@ export function ChoiceTiles({
   onChange: (value: string) => void;
   cols?: 3 | 4;
   dangerValue?: string;
+  /** wrap = 글자 폭 알약이 줄바꿈 · seg = 한 줄 세그먼트(4칸). 기본 grid 는 불만 접수 폼이 그대로 쓴다. */
+  layout?: "grid" | "wrap" | "seg";
 }) {
   const id = useId();
   return (
@@ -106,7 +109,7 @@ export function ChoiceTiles({
       <span className="ofw-k" id={id}>
         {label}
       </span>
-      <div className={cn("ofw-tiles", cols === 4 && "is-4")} role="radiogroup" aria-labelledby={id}>
+      <div className={cn("ofw-tiles", (cols === 4 || layout === "seg") && "is-4", layout === "wrap" && "is-wrap", layout === "seg" && "is-seg")} role="radiogroup" aria-labelledby={id}>
         {options.map((o) => {
           const on = o.value === value;
           return (
@@ -130,15 +133,13 @@ export function ChoiceTiles({
   );
 }
 
-export function ReadonlyField({ label, value, tail }: { label: string; value: string; tail: string }) {
+/** 보내는 사람 — 칸 대신 보내기 단추 바로 위 조용한 한 줄(수리 · 분실물 · 주문 폼 공통). */
+export function RequesterLine({ label, name }: { label: string; name: string }) {
   return (
-    <div className="ofw-nf">
-      <span className="ofw-nf__l">{label}</span>
-      <div className="ofw-nf__in ofw-ro">
-        <span>{value}</span>
-        <em>{tail}</em>
-      </div>
-    </div>
+    <p className="ofw-who">
+      {label}
+      <b>{name}</b>
+    </p>
   );
 }
 

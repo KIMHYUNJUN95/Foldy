@@ -334,6 +334,11 @@ Implementation note:
   — and linen-return create/edit. When set, the content's bottom padding shrinks since there is no tab
   bar to clear; every feature is still reachable from the side menu. Use sparingly — the default
   tabbed shell remains the norm.
+  **Create-page adaptation (2026-12-01, canvas https://claude.ai/artifact/6Zu1WapgxDVznJPz22sASm):** these
+  three pages use `.ofw-page.is-split` + `.ofw.is-split` (two column wrappers `.ofw-col-l` / `.ofw-col-r`).
+  Phone stacks them in one column; fold (≥ 600px) is a single 600px column; tablet is a two-column grid
+  (`1.15fr | 1fr`, gap 56, max 980px, left aligned, sticky right column). The complaint create page
+  shares the kit but does not opt in.
 
 Bottom-bar labels (left 2 / center FAB / right 2):
 

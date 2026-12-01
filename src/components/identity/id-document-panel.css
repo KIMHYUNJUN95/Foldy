@@ -14,22 +14,32 @@
 .idp__photo { display: block; padding: 0; background: none; border: 0; text-align: left; cursor: pointer; min-width: 0; color: var(--muted-foreground); font-size: 11.5px; }
 .idp__photo img { display: block; width: 100%; aspect-ratio: 85.6 / 54; object-fit: cover; border-radius: 8px; border: 1px solid #e4e3e9; background: #f4f2fa; transition: opacity 160ms ease; }
 .idp__photo:hover img { opacity: .88; }
-.idp__photo span { display: block; margin-top: 3px; }
+.idp__photo > span { display: block; margin-top: 3px; }
+/* 서명 URL(10분)이 만료돼 사진을 못 불러오면 — 카드 비율 회색 칸 + 다시 불러오기. */
+.idp__photo-fail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; aspect-ratio: 85.6 / 54; padding: 8px; border-radius: 8px; background: #f4f4f7; color: #6f6c7c; font-size: 12.5px; font-weight: 500; text-align: center; cursor: default; }
+.idp__photo-fail svg { flex: none; }
+.idp__photo-fail button { min-height: 44px; padding: 0 10px; border: 0; background: none; font: inherit; font-weight: 600; color: #5a30cf; cursor: pointer; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.idp__photo-fail button:active { transform: scale(0.97); }
 .idp__kv { margin: 10px 0 0; }
 .idp__kv div { display: flex; gap: 10px; padding: 7px 0; border-bottom: 0.5px solid #e4e3e9; font-size: 13px; }
 .idp__kv div:last-child { border-bottom: 0; }
 .idp__kv dt { flex: none; width: 92px; color: var(--muted-foreground); }
 .idp__kv dd { margin: 0; flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.idp__kv dd.is-empty { color: #9a97a6; font-weight: 400; }
 .idp__kv div[data-edited] dd::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 999px; background: var(--primary); vertical-align: middle; }
 .idp__meta { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted-foreground); }
+/* 확인함 — 주 단추 대신 초록 옅은 줄 하나(누가 · 언제). */
+.idp__ok { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: #eef7f1; color: #1f6a43; font-size: 13px; font-weight: 500; line-height: 1.45; }
+.idp__ok svg { flex: none; }
+.idp__ok span { color: #3f7a5a; font-weight: 400; }
 .idp__verify { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; font-weight: 600; }
 .idp__verify a { display: inline-flex; align-items: center; min-height: 44px; color: var(--primary-ink); text-decoration: underline; text-underline-offset: 2px; }
 .idp__verify button { height: 44px; padding: 0 10px; border-radius: 8px; background: #f4f2fa; color: var(--foreground); }
 .idp__actions { display: flex; gap: 8px; margin-top: 12px; }
-.idp__btn { flex: 1; height: 44px; border-radius: 10px; font-size: 13.5px; font-weight: 600; background: #f4f4f7; color: var(--foreground); transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+.idp__btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-width: 0; padding: 6px 10px; min-height: 44px; line-height: 1.25; text-align: center; text-decoration: none; border-radius: 10px; font-size: 13.5px; font-weight: 600; background: #f4f4f7; color: var(--foreground); transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
 .idp__btn--pri { background: var(--primary); color: #fff; }
 .idp__btn:disabled { opacity: .5; }
-.idp__btn:active:not(:disabled) { transform: scale(0.98); }
+.idp__btn:active:not(:disabled) { transform: scale(0.97); }
 .idp__return textarea { width: 100%; margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid #e4e3e9; font-size: 13.5px; resize: vertical; background: var(--surface); color: var(--foreground); }
 .idp__error { margin: 8px 0 0; font-size: 12.5px; font-weight: 600; color: #c4364b; }
 .idp__print { display: inline-flex; align-items: center; gap: 5px; height: 44px; padding: 0 12px; border-radius: 10px; background: #f4f2fa; color: var(--foreground); font-size: 12.5px; font-weight: 600; text-decoration: none; }

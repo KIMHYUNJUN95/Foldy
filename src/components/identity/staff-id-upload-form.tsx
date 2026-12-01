@@ -13,11 +13,12 @@
 
 import "./staff-id-upload.css";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Camera, Check, Upload } from "lucide-react";
+import { Calendar, Camera, Check, Upload } from "lucide-react";
 import { discardStaffIdUpload, prepareStaffIdUpload, saveStaffIdDocumentByAdmin } from "@/actions/staff-documents";
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
+import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import { fileToCardJpeg } from "@/components/identity/id-card-camera";
-import { extraActivityLabel, idFieldLabel, workRestrictionLabel } from "@/components/identity/id-card-flow";
+import { extraActivityLabel, formatDateKey, idFieldLabel, workRestrictionLabel } from "@/components/identity/id-card-flow";
 import { haptic } from "@/lib/haptics";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import {
@@ -32,6 +33,7 @@ import {
   type IdFieldErrorKey,
 } from "@/lib/staff-documents/fields";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { tokyoToday } from "@/lib/tokyo-date";
 
 type Side = "front" | "back";
 type Photo = { path: string; url: string; fileName: string };
@@ -77,6 +79,7 @@ export function StaffIdUploadForm({
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [expiryOpen, setExpiryOpen] = useState(false);
   const fileInputs = useRef<Partial<Record<Side, HTMLInputElement | null>>>({});
   // 사진을 올렸는데 저장하지 않고 폼이 사라지면(취소 · 다른 사람 · 화면 나가기) 서버에서 지운다 — 개인정보 사진을 남기지 않게.
   const pending = useRef<{ uploaded: boolean; saved: boolean }>({ uploaded: false, saved: false });
@@ -252,16 +255,17 @@ export function StaffIdUploadForm({
           </>
         ) : (
           <div className="siu__empty" data-busy={loading ? "" : undefined}>
+            <i aria-hidden="true" className="siu__card-ico" />
             {loading ? (
               <span role="status">{copy.upUploading}</span>
             ) : (
               <>
-                <button type="button" onClick={() => cameraInputs.current[side]?.click()} disabled={saving}>
+                <button className="siu__shoot" type="button" onClick={() => cameraInputs.current[side]?.click()} disabled={saving} aria-label={`${sideLabel(side)} · ${copy.upCamera}`}>
                   <Camera aria-hidden="true" size={18} />
-                  {copy.upCamera}
+                  {copy.upCameraShort}
                 </button>
-                <button type="button" onClick={() => fileInputs.current[side]?.click()} disabled={saving}>
-                  {copy.upPick}
+                <button type="button" onClick={() => fileInputs.current[side]?.click()} disabled={saving} aria-label={`${sideLabel(side)} · ${copy.upPick}`}>
+                  {copy.upPickShort}
                 </button>
               </>
             )}
@@ -394,15 +398,22 @@ export function StaffIdUploadForm({
             />
           </div>
         ) : (
-          <input
+          // 이름 = 칸 이름 + 고른 날짜. aria-invalid 는 다른 칸과 같게 오류를 읽히려고(스크린 리더는 단추에서도 읽는다).
+          // eslint-disable-next-line jsx-a11y/role-supports-aria-props
+          <button
             aria-describedby={describe}
+            aria-haspopup="dialog"
             aria-invalid={errText ? true : undefined}
-            className="siu__in"
+            aria-labelledby={`${id}-lbl ${id}-val`}
+            className="siu__in siu__in--date"
+            data-empty={fields.expiresOn ? undefined : ""}
             id={id}
-            onChange={(event) => update(key, event.target.value)}
-            type="date"
-            value={fields.expiresOn}
-          />
+            onClick={() => setExpiryOpen(true)}
+            type="button"
+          >
+            <span id={`${id}-val`}>{fields.expiresOn ? formatDateKey(fields.expiresOn, locale) : copy.upPickDate}</span>
+            <Calendar aria-hidden="true" size={18} strokeWidth={1.6} />
+          </button>
         );
     } else {
       control = (
@@ -423,7 +434,7 @@ export function StaffIdUploadForm({
     }
     return (
       <div className={`siu__f siu__f--${key}`} data-error={errText ? "" : undefined} key={key}>
-        <label className="siu__fl" htmlFor={key === "expiresOn" && variant === "pc" ? undefined : id}>
+        <label className="siu__fl" htmlFor={key === "expiresOn" && variant === "pc" ? undefined : id} id={`${id}-lbl`}>
           {label}
         </label>
         {control}
@@ -486,6 +497,27 @@ export function StaffIdUploadForm({
           </div>
         </div>
       </div>
+      {expiryOpen ? (
+        <DatePickerSheet
+          labels={{
+            title: idFieldLabel(copy, kind, "expiresOn"),
+            prevMonth: shared.datePrevMonth,
+            nextMonth: shared.dateNextMonth,
+            today: shared.dateToday,
+            prevYear: copy.upPrevYear,
+            nextYear: copy.upNextYear,
+            clear: copy.upClearDate,
+          }}
+          locale={locale}
+          // 마이넘버 만료일은 선택 칸이라 비울 수 있다 — 재류카드는 필수.
+          onClear={kind === "my_number_card" ? () => update("expiresOn", "") : undefined}
+          onClose={() => setExpiryOpen(false)}
+          onSelect={(value) => update("expiresOn", value)}
+          today={tokyoToday()}
+          value={fields.expiresOn}
+          yearNav
+        />
+      ) : null}
     </section>
   );
 }

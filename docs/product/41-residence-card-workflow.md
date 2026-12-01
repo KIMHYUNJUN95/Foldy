@@ -120,6 +120,19 @@
 - 모바일 사용자 관리(`/mobile/users`) 상세에도 같은 칸(폴드 · 태블릿 대응).
 - 문구 ko · ja · en.
 - 2026-11-19 unslop: 상태는 점 + 잉크 글자(`.idp__chip`), 값 굵기 500, 재류자격은 화면 언어 번역 + 작게 원문(`residenceStatusDisplay`, 사전 `idCard.residenceStatusNames`), 국적 코드는 나라 이름, 날짜 「2026.11.19」. 버튼 폰 44 · 콘솔 40. 문서 17 「직원 목록 unslop 다듬기」.
+- 2026-12-01 docs-corr unslop(시안 https://claude.ai/artifact/VPYYG15XGCf3afgrdhV2HV):
+  - `IdDocumentPanel`(PC · 모바일 공용): **확인함이면 「확인함」 주 단추를 그리지 않고** 메타 아래 초록 옅은 줄 「확인함 · {확인한 사람} · {날짜}」(`.idp__ok`, 메타의 확인 줄은 여기로 옮김 — 다시 요청은 메타에 그대로).
+    확인함일 때 단추 줄 = 「다시 요청」 + 「새 카드 대신 올리기」(선택 prop `newCardHref` — 모바일 서류 상세만 `?upload=1` 을 넘김, PC 는 다시 요청 하나 + 기존 아래 링크). 모바일 아래 `.muw-dnew` 는 확인함일 때 뺌(중복).
+    사진(10분 서명 URL)을 못 불러오면 카드 비율 회색 칸 + 「사진 링크가 만료됐어요」 + 「사진 다시 불러오기」(`router.refresh()` 로 새 주소). 빈 값 「—」 은 흐린 회색(`.is-empty`).
+  - 모바일 서류 상세(`mobile-staff-doc-detail.tsx`): 이름 아래는 국적만. 600px↑(`.muw-doc-detail` 안에서만) 왼쪽 5 사진 세로 · 오른쪽 7 칸 · 메타 · 확인 줄 · 단추. PC 패널 배치는 그대로.
+  - 대신 올리기 모바일: 빈 앞 · 뒷면은 낮은 한 줄(작은 카드 그림 · 보라 「찍기」 · 흰 「파일」), 만료일은 기본 날짜 입력 대신 같은 모양 단추 → 공용 `DatePickerSheet`. 문구 `idCard.upNewCardShort` · `upCameraShort` · `upPickShort` · `upPickDate` · `photoExpired` · `photoReload`(ko/ja/en).
+  - 리뷰 · 캡처 뒤 고침(같은 날):
+    - 사진 만료는 `onError` 에 더해 img 가 붙을 때 `complete && naturalWidth === 0` 도 실패로 본다(SSR img 가 하이드레이션 전에 실패하면 onError 를 놓침, `isBrokenImage`).
+    - 만료일 단추는 글자 왼쪽 · 달력 오른쪽 한 줄(다른 칸과 같은 높이). 접근성 이름 = 칸 이름 + 고른 날짜(`aria-labelledby`), 오류면 `aria-invalid`.
+    - 만료일 시트는 `DatePickerSheet` 의 opt-in `yearNav`(« » 한 해씩)를 켬. 마이넘버만 opt-in `onClear`(「비우기」), 재류카드는 없음. 값이 비면 오늘 달만 보여 주고 고른 날로 칠하지 않음. 문구 `idCard.upPrevYear` · `upNextYear` · `upClearDate`(ko/ja/en). 다른 화면의 시트는 기본 그대로.
+    - 600px↑ 대신 올리기 단추 줄은 저장 위 · 취소 아래 세로(폴드 ja 「確認済みとして保存」 한 줄 유지), 태블릿 오른쪽 칸은 가로 그대로.
+    - 태블릿 2분할 오른쪽 칸(`html[data-pane]`)의 서류 상세는 사진 두 장 나란히 위 · 정보 아래로 쌓음(2열이면 오른쪽 칸이 150px 로 끼었음).
+  - 테스트 `src/lib/__tests__/docs-corr-unslop-render.test.tsx`.
 
 ## 8. 단계
 

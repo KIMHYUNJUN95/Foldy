@@ -39,9 +39,15 @@
   font: inherit; font-size: 14px; font-weight: 600; color: #5a30cf; transition: transform 140ms ease-out;
 }
 .dps-today:active { transform: scale(0.98); }
+/* 「비우기」(선택 칸만, onClear) — 오늘 옆 흰 보조 단추. */
+.dps-foot { display: flex; gap: 8px; margin-top: 14px; }
+.dps-foot .dps-today { flex: 1; margin-top: 0; }
+.dps-clear { flex: none; height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; font-size: 14px; font-weight: 600; color: #3a3746; transition: transform 140ms ease-out; }
+.dps-clear:disabled { opacity: .45; }
+.dps-clear:active:not(:disabled) { transform: scale(0.97); }
 
 @media (prefers-reduced-motion: reduce) {
   .dps-grid.is-next, .dps-grid.is-prev, .dps-day.is-sel { animation: none; }
-  .dps-nav, .dps-day, .dps-today { transition: none; }
-  .dps-nav:active, .dps-day:active, .dps-today:active { transform: none; }
+  .dps-nav, .dps-day, .dps-today, .dps-clear { transition: none; }
+  .dps-nav:active, .dps-day:active, .dps-today:active, .dps-clear:active { transform: none; }
 }

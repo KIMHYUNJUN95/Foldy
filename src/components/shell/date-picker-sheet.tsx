@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
@@ -44,25 +44,31 @@ export function DatePickerSheet({
   labels,
   onClose,
   onSelect,
+  yearNav = false,
+  onClear,
 }: {
-  /** 현재 선택된 날짜(YYYY-MM-DD). */
+  /** 현재 선택된 날짜(YYYY-MM-DD). 빈 문자열이면 고른 날 없이 오늘이 있는 달을 보여 준다. */
   value: string;
   /** Tokyo 운영일 기준 오늘. 서버가 계산해 내려준 값을 쓴다. */
   today: string;
   locale: string;
-  labels: { title: string; prevMonth: string; nextMonth: string; today: string };
+  labels: { title: string; prevMonth: string; nextMonth: string; today: string; prevYear?: string; nextYear?: string; clear?: string };
   onClose: () => void;
   onSelect: (date: string) => void;
+  /** 몇 년 뒤 날짜(재류카드 만료 등)용 — 머리에 « » 로 한 해씩 넘긴다. 기본은 달 넘김만. */
+  yearNav?: boolean;
+  /** 있으면 「오늘」 옆에 「비우기」(선택 칸 전용). */
+  onClear?: () => void;
 }) {
-  const [cursor, setCursor] = useState(() => value.slice(0, 7));
+  const [cursor, setCursor] = useState(() => (value || today).slice(0, 7));
   // 넘긴 방향 — 새 달이 그쪽에서 들어온다(처음 열 때는 0, 움직이지 않음).
   const [dir, setDir] = useState<-1 | 0 | 1>(0);
   const [cy, cm] = cursor.split("-").map(Number);
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
 
-  const shiftMonth = (delta: -1 | 1) => {
+  const shiftMonth = (delta: -12 | -1 | 1 | 12) => {
     const idx = cy * 12 + (cm - 1) + delta;
-    setDir(delta);
+    setDir(delta < 0 ? -1 : 1);
     setCursor(`${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`);
     haptic("light");
   };
@@ -101,12 +107,22 @@ export function DatePickerSheet({
           <p className="dps-head__m" aria-live="polite">
             {monthLabel}
           </p>
+          {yearNav ? (
+            <button aria-label={labels.prevYear} className="dps-nav" onClick={() => shiftMonth(-12)} type="button">
+              <ChevronsLeft aria-hidden="true" size={20} />
+            </button>
+          ) : null}
           <button aria-label={labels.prevMonth} className="dps-nav" onClick={() => shiftMonth(-1)} type="button">
             <ChevronLeft aria-hidden="true" size={20} />
           </button>
           <button aria-label={labels.nextMonth} className="dps-nav" onClick={() => shiftMonth(1)} type="button">
             <ChevronRight aria-hidden="true" size={20} />
           </button>
+          {yearNav ? (
+            <button aria-label={labels.nextYear} className="dps-nav" onClick={() => shiftMonth(12)} type="button">
+              <ChevronsRight aria-hidden="true" size={20} />
+            </button>
+          ) : null}
         </div>
       }
       onClose={onClose}
@@ -148,7 +164,7 @@ export function DatePickerSheet({
               {cells.map((day, i) => {
                 if (day === null) return <span key={`pad-${i}`} />;
                 const key = ymdOf(cy, cm, day);
-                const isSelected = key === value;
+                const isSelected = value !== "" && key === value;
                 const isToday = key === today;
                 const isSun = (lead + day - 1) % 7 === 0;
                 return (
@@ -171,17 +187,33 @@ export function DatePickerSheet({
             </div>
           </div>
 
-          <button
-            className="dps-today"
-            onClick={() => {
-              haptic("light");
-              onSelect(today);
-              close();
-            }}
-            type="button"
-          >
-            {labels.today} · {todayText}
-          </button>
+          <div className="dps-foot">
+            {onClear ? (
+              <button
+                className="dps-clear"
+                disabled={value === ""}
+                onClick={() => {
+                  haptic("light");
+                  onClear();
+                  close();
+                }}
+                type="button"
+              >
+                {labels.clear}
+              </button>
+            ) : null}
+            <button
+              className="dps-today"
+              onClick={() => {
+                haptic("light");
+                onSelect(today);
+                close();
+              }}
+              type="button"
+            >
+              {labels.today} · {todayText}
+            </button>
+          </div>
         </div>
       )}
     </BottomSheet>

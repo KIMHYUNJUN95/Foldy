@@ -3644,10 +3644,12 @@
 .att.att--corrw .corrw-reason { margin-top: 18px; }
 .att.att--corrw .corrw-q { font-size: 13px; font-weight: 600; color: #3a3746; margin-bottom: 8px; }
 .att.att--corrw .corrw-q span { font-weight: 500; color: var(--text-3); }
-.att.att--corrw .corrw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.att.att--corrw .corrw-chip { height: 38px; padding: 0 14px; border: 0; border-radius: 19px; background: #f4f4f7; font: inherit; font-size: 14px; color: #3a3746; cursor: pointer; transition: background 150ms ease, transform 120ms ease; }
+/* 사유 — 같은 크기 칸 격자(2026-12-01 docs-corr unslop): 폰 2열 · 600px↑ 3열, 44 · 12, 긴 라벨(en)은 칸 안에서 줄바꿈. */
+.att.att--corrw .corrw-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.att.att--corrw .corrw-chip { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; font-size: 15px; line-height: 1.25; color: #3a3746; text-align: center; overflow-wrap: anywhere; cursor: pointer; transition: background 150ms ease, transform 120ms ease; }
 .att.att--corrw .corrw-chip:active { transform: scale(0.97); }
-.att.att--corrw .corrw-chip.on { background: #7a52e6; color: #fff; font-weight: 600; }
+.att.att--corrw .corrw-chip.on { background: #f1ecfd; color: #5a30cf; font-weight: 600; box-shadow: inset 0 0 0 1.5px #7a52e6; }
+@media (min-width: 600px) { .att.att--corrw .corrw-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .att.att--corrw .corrw-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .att.att--corrw .corrw-photos { margin-top: 22px; }
 .att.att--corrw .corrw-photos__row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -3661,11 +3663,24 @@
 .att.att--corrw .corrw-submit:hover { background: #6b40e0; }
 .att.att--corrw .corrw-submit:active { transform: scale(0.98); }
 .att.att--corrw .corrw-submit:disabled { opacity: .6; cursor: default; }
-.att.att--corrw .corrw-help { margin: 10px 0 0; font-size: 12px; color: var(--text-3); text-align: center; text-wrap: pretty; } /* ja 「…されませ / ん。」처럼 한 글자만 다음 줄로 떨어지지 않게 */
-.att.att--corrw .corrw-mine { display: none; }
+.att.att--corrw .corrw-help { margin: 10px 0 0; font-size: 13px; color: var(--text-3); text-align: center; text-wrap: pretty; } /* ja 「…されませ / ん。」처럼 한 글자만 다음 줄로 떨어지지 않게 */
+/* 내 정정 요청 — 폰 · 폴드는 폼 아래, 태블릿 가로는 아래 블록이 오른쪽 sticky 로 바꾼다. */
+.att.att--corrw .corrw-mine { margin-top: 36px; }
+.att.att--corrw .corrw-mine__h { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 0 4px; }
+.att.att--corrw .corrw-mine__h b { font-size: 17px; font-weight: 600; color: var(--ink); }
+.att.att--corrw .corrw-mine__h span { font-size: 13px; color: var(--text-3); }
+.att.att--corrw .corrw-mine__empty { margin: 12px 0; font-size: 15px; color: var(--text-3); }
+.att.att--corrw .corrw-mine__row { display: flex; align-items: center; gap: 12px; min-height: 62px; border-top: 0.5px solid #e4e3e9; color: inherit; text-decoration: none; }
+.att.att--corrw .corrw-mine__row:first-of-type { border-top: 0; }
+.att.att--corrw .corrw-mine__b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.att.att--corrw .corrw-mine__b b { font-size: 15px; font-weight: 600; color: var(--ink); }
+.att.att--corrw .corrw-mine__b span { font-size: 13px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att.att--corrw .corrw-mine__s { font-size: 13px; font-weight: 600; color: var(--text-3); white-space: nowrap; }
+.att.att--corrw .corrw-mine__s.is-requested, .att.att--corrw .corrw-mine__s.is-in_review { color: #5a30cf; }
+.att.att--corrw .corrw-mine__s.is-rejected { color: #c5282e; }
 @media (min-width: 1000px) and (min-height: 600px) {
   .att.att--corrw { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.8fr); column-gap: 36px; align-items: start; }
-  .att.att--corrw .corrw-mine { display: block; position: sticky; top: 12px; }
+  .att.att--corrw .corrw-mine { display: block; margin-top: 0; position: sticky; top: 12px; }
   .att.att--corrw .corrw-mine__h { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0 10px; }
   .att.att--corrw .corrw-mine__h b { font-size: 17px; font-weight: 600; color: var(--ink); }
   .att.att--corrw .corrw-mine__h span { font-size: 12px; color: var(--text-3); }
@@ -3742,10 +3757,7 @@
 .att .nf__l { font-size: 13px; }
 .att .nf__in { min-height: 50px; font-size: 16px; }
 .att.att--corrw .corrw-q { font-size: 15px; }
-.att.att--corrw .corrw-chip { height: 44px; border-radius: 22px; font-size: 15px; }
-.att.att--corrw .corrw-chip.on { background: #f1ecfd; color: #5a30cf; }
 .att.att--corrw .corrw-thumb button::before { content: ""; position: absolute; inset: -11px; }
-.att.att--corrw .corrw-help { font-size: 13px; }
 @media (min-width: 1000px) and (min-height: 600px) {
   .att.att--histw .atth-right__h { align-items: center; min-height: 44px; padding: 0; }
   .att.att--histw .atth-right__h b { font-weight: 600; }

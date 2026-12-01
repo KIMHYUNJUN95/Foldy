@@ -10,7 +10,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IdDocumentPanel } from "@/components/identity/id-document-panel";
 import { StaffIdUploadForm } from "@/components/identity/staff-id-upload-form";
-import { statusLabel } from "@/components/identity/id-card-flow";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import type { StaffDocRosterRow } from "@/lib/staff-documents/roster";
 import type { IdDocumentView } from "@/lib/staff-documents/server";
@@ -36,7 +35,6 @@ export function MobileStaffDocDetail({
   const idc = dict.idCard;
   const canUpload = Boolean(row.kind) && (!row.isSelf || isDeveloperViewer);
   const href = `/mobile/users/documents/${row.userId}`;
-  const kindLabel = (kind: string | null | undefined) => (kind === "residence_card" ? idc.titleResidence : kind === "my_number_card" ? idc.titleMyNumber : null);
 
   if (upload || !doc) {
     return (
@@ -70,9 +68,17 @@ export function MobileStaffDocDetail({
       <div className="muw-dh">
         <h1>{row.name || "—"}</h1>
       </div>
-      <p className="muw-dsub">{[row.nationalityName, kindLabel(doc.kind), statusLabel(idc, doc.status)].filter(Boolean).join(" · ")}</p>
-      <IdDocumentPanel canReview={!row.isSelf || isDeveloperViewer} doc={doc} locale={locale} printHref={`/account/id-card/print?u=${row.userId}`} />
-      {canUpload ? (
+      {/* 서류 종류 · 상태는 바로 아래 패널 머리에 있다 — 여기는 국적만. */}
+      {row.nationalityName ? <p className="muw-dsub">{row.nationalityName}</p> : null}
+      <IdDocumentPanel
+        canReview={!row.isSelf || isDeveloperViewer}
+        doc={doc}
+        locale={locale}
+        newCardHref={canUpload ? `${href}?upload=1` : null}
+        printHref={`/account/id-card/print?u=${row.userId}`}
+      />
+      {/* 확인함이면 패널 단추 줄에 같은 링크가 있다. */}
+      {canUpload && doc.status !== "confirmed" ? (
         <Link className="muw-dnew" href={`${href}?upload=1`} replace>
           {idc.upNewCard}
         </Link>

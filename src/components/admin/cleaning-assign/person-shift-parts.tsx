@@ -22,6 +22,25 @@ export function psPersonLine(person: PersonShift["person"], copy: CleaningAssign
     .join(" · ");
 }
 
+export function PersonShiftLegend({ copy }: { copy: CleaningAssignCopy }) {
+  const items = [
+    ["a", copy.psLegendAssigned],
+    ["w", copy.psLegendApplied],
+    ["d", copy.psLegendWorked],
+    ["c", copy.psLegendCheck],
+  ] as const;
+  return (
+    <ul className="psc-legend" aria-label={copy.psSection}>
+      {items.map(([k, label]) => (
+        <li key={k}>
+          <i className={k} aria-hidden />
+          {label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function PersonShiftStats({ summary, copy }: { summary: PersonShift["summary"]; copy: CleaningAssignCopy }) {
   const items = [
     [summary.applied, copy.psUnitDay, copy.psStatApplied],

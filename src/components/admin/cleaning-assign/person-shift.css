@@ -1,5 +1,5 @@
 /* 사람별 시프트 달력 — PC 패널(.psc-pc) · 모바일 화면(.psv)이 같이 쓴다. 시안 https://claude.ai/artifact/72AoNdG58EEJw5JB8oAqtX
-   칸 모양은 알바 「내 시프트」(shift.css)와 같게: 채운 보라 원 = 배정 · 옅은 보라 빈 원 = 신청 · 흐린 숫자 + 「없음」.
+   칸 모양은 알바 「내 시프트」(shift.css)와 같게: 채운 보라 원 = 배정 · 아주 옅은 보라(#cdbff5 1.4px) 빈 원 + 보통 굵기 검정 숫자 = 신청 · 흐린 숫자 + 「없음」.
    관리자만: 회색 원 = 일한 날 · 주황 원 = 기록 없음 · 주황 점 = 취소 요청. 흰 바탕 · 0.5px #E4E3E9 구분선 · 선택은 옅은 보라 바탕.
    docs/product/37-cleaning-shift-assignment.md 「4-6」 */
 
@@ -14,12 +14,13 @@
 .psc-wd.is-sun { color: #c5282e; }
 .psc-day { display: flex; flex-direction: column; align-items: center; gap: 2px; height: 58px; padding: 3px 0 0; border: 0; border-radius: 14px; background: transparent; font: inherit; color: #16141f; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 160ms ease; }
 .psc-day.is-sel { background: #efeafb; }
+@media (hover: hover) and (pointer: fine) { .psc-day:hover:not(.is-sel) { background: #f6f5f9; } }
 .psc-day__n { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 19px; font-weight: 400; font-variant-numeric: tabular-nums; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
-.psc-day:active .psc-day__n { transform: scale(.92); }
+.psc-day:active .psc-day__n { transform: scale(.95); }
 .psc-day__t { position: relative; }
-.psc-day__m { height: 14px; font-size: 12px; line-height: 14px; font-weight: 500; color: #8e8a99; white-space: nowrap; letter-spacing: -.02em; }
+.psc-day__m { height: 14px; font-size: 12px; line-height: 14px; font-weight: 500; color: #8e8a99; white-space: nowrap; letter-spacing: 0; }
 .psc-day__ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.psc-day__ring circle { fill: none; stroke: #a98ef0; stroke-width: 1.6; }
+.psc-day__ring circle { fill: none; stroke: #cdbff5; stroke-width: 1.4; }
 .psc-day__flag { position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%; background: #f07b1a; box-shadow: 0 0 0 2px #fff; }
 .psc-day.is-before .psc-day__n, .psc-day.is-none .psc-day__n { color: #aeaeb2; }
 .psc-day.is-worked .psc-day__n { background: #f2f2f7; color: #3a3746; }
@@ -28,11 +29,11 @@
 .psc-day.is-assigned .psc-day__n, .psc-day.is-request .psc-day__n { background: #7a52e6; color: #fff; font-weight: 600; }
 .psc-day.is-assigned .psc-day__m { color: #5a30cf; font-weight: 600; }
 .psc-day.is-request .psc-day__m { color: #b4500a; font-weight: 600; }
-.psc-day.is-waiting .psc-day__n { color: #3b2a7a; font-weight: 500; }
+.psc-day.is-waiting .psc-day__n { color: #16141f; font-weight: 400; }
 .psc-day.is-today .psc-day__n { color: #7a52e6; font-weight: 600; }
 .psc-day.is-today.is-assigned .psc-day__n, .psc-day.is-today.is-request .psc-day__n { color: #fff; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #16141f; }
 
-.psc-cap { display: block; padding-bottom: 2px; font-size: 13px; line-height: 18px; color: #6b6878; }
+.psc-cap { display: block; padding-bottom: 4px; font-size: 15px; font-weight: 600; line-height: 20px; color: #16141f; }
 .psc-empty { margin: 4px 0 0; font-size: 15px; color: #6b6878; }
 .psc-up { display: flex; flex-direction: column; }
 .psc-uprow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
@@ -41,7 +42,7 @@
 .psc-uprow__d b { font-size: 19px; font-weight: 600; line-height: 23px; font-variant-numeric: tabular-nums; }
 .psc-uprow__main { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; border-bottom: .5px solid #e4e3e9; }
 .psc-uprow__main b { font-size: 16px; font-weight: 600; line-height: 21px; }
-.psc-uprow__main b.is-waiting { color: #3b2a7a; }
+.psc-uprow__main b.is-waiting { color: #6b6878; font-weight: 500; }
 .psc-uprow__main b.is-request { color: #b4500a; }
 .psc-uprow__main span { font-size: 14px; line-height: 19px; color: #6b6878; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -83,6 +84,17 @@
 .psc-pc .psc-detail__head { font-size: 20px; line-height: 26px; }
 .psc-pc .psc-btn { height: 36px; border-radius: 10px; }
 
+/* 범례 한 줄 — 점 4개(배정 · 신청 · 일한 날 · 확인할 날). 폰 13px, PC 패널 12px */
+.psc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 18px; color: #6b6878; }
+.psc-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.psc-legend i { position: relative; width: 12px; height: 12px; flex: none; border-radius: 50%; }
+.psc-legend i.a { background: #7a52e6; }
+.psc-legend i.w { box-shadow: inset 0 0 0 1.4px #cdbff5; }
+.psc-legend i.d { background: #e9e8ee; }
+.psc-legend i.c { background: #fff1e5; }
+.psc-legend i.c::after { content: ""; position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: #f07b1a; box-shadow: 0 0 0 1.5px #fff; }
+.psc-pc .psc-legend { font-size: 12px; gap: 4px 12px; }
+
 /* 사용자 상세(모바일) 「시프트」 줄 — 이번 주 7칸은 달력과 같은 색 규칙 */
 .psr { display: flex; flex-direction: column; margin-top: 22px; }
 .psr-cap { padding: 0 4px 2px; font-size: 20px; font-weight: 600; color: #16141f; }
@@ -100,7 +112,7 @@
 .psr-d i.is-worked { background: #f2f2f7; color: #3a3746; }
 .psr-d i.is-noRecord { background: #fff1e5; color: #b4500a; font-weight: 600; }
 .psr-d i.is-assigned, .psr-d i.is-request { background: #7a52e6; color: #fff; font-weight: 600; }
-.psr-d i.is-waiting { box-shadow: inset 0 0 0 1.6px #a98ef0; color: #3b2a7a; }
+.psr-d i.is-waiting { box-shadow: inset 0 0 0 1.4px #cdbff5; color: #16141f; }
 .psr-d i.is-today:not(.is-assigned):not(.is-request) { color: #7a52e6; font-weight: 600; }
 .psr-d i.is-today.is-assigned, .psr-d i.is-today.is-request { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #16141f; }
 .psr-link:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; border-radius: 8px; }

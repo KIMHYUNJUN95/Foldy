@@ -452,7 +452,10 @@ export type CleaningAssignCopy = {
   psApplyFor: string;
   psRemoveApply: string;
   psCall: string;
-  psLegend: string;
+  psLegendAssigned: string;
+  psLegendApplied: string;
+  psLegendWorked: string;
+  psLegendCheck: string;
   psSection: string;
   psRowTitle: string;
   psRowNext: string;
@@ -930,7 +933,7 @@ const ko: CleaningAssignCopy = {
   psUnitRoom: "개",
   psBaseStart: "기본 출근 {time}",
   psSameMonth: "보드와 같은 달",
-  psUpcoming: "다가오는 일정 · 날짜를 누르면 그날 방",
+  psUpcoming: "다가오는 일정",
   psUpcomingEmpty: "앞으로 신청한 날이 없어요",
   psStWorked: "일함",
   psStNoRecord: "기록 없음",
@@ -966,7 +969,10 @@ const ko: CleaningAssignCopy = {
   psApplyFor: "대신 신청",
   psRemoveApply: "신청 빼기",
   psCall: "전화하기",
-  psLegend: "채운 원은 배정(방 수), 빈 원은 신청 · 배정 전, 회색 원은 일한 날, 주황은 확인할 날(기록 없음 · 취소 요청)이에요. 이 사람이 「내 시프트」에서 보는 달력과 같은 모양이에요.",
+  psLegendAssigned: "배정",
+  psLegendApplied: "신청 · 배정 전",
+  psLegendWorked: "일한 날",
+  psLegendCheck: "확인할 날",
   psSection: "시프트",
   psRowTitle: "{mon} 신청 {a}일 · 배정 {b}일",
   psRowNext: "다음 근무 {rel} {time} · 방 {n}개",
@@ -1457,7 +1463,7 @@ const ja: CleaningAssignCopy = {
   psUnitRoom: "室",
   psBaseStart: "基本出勤 {time}",
   psSameMonth: "ボードと同じ月",
-  psUpcoming: "今後の予定 · 日付を押すとその日の部屋",
+  psUpcoming: "今後の予定",
   psUpcomingEmpty: "今後の申請はありません",
   psStWorked: "勤務",
   psStNoRecord: "記録なし",
@@ -1493,7 +1499,10 @@ const ja: CleaningAssignCopy = {
   psApplyFor: "代わりに申請",
   psRemoveApply: "申請を外す",
   psCall: "電話する",
-  psLegend: "塗りつぶしの円は割り当て(部屋数)、白い円は申請 · 割り当て前、グレーの円は勤務した日、オレンジは確認が必要な日(記録なし · キャンセル依頼)です。この人が「マイシフト」で見るカレンダーと同じ形です。",
+  psLegendAssigned: "配置済み",
+  psLegendApplied: "申請 · 配置前",
+  psLegendWorked: "勤務済み",
+  psLegendCheck: "要確認",
   psSection: "シフト",
   psRowTitle: "{mon} 申請 {a}日 · 割り当て {b}日",
   psRowNext: "次の勤務 {rel} {time} · {n}室",
@@ -1984,7 +1993,7 @@ const en: CleaningAssignCopy = {
   psUnitRoom: " rooms",
   psBaseStart: "Usually starts {time}",
   psSameMonth: "Same month as the board",
-  psUpcoming: "Coming up · tap a date for that day's rooms",
+  psUpcoming: "Coming up",
   psUpcomingEmpty: "No upcoming applications",
   psStWorked: "Worked",
   psStNoRecord: "No record",
@@ -2020,7 +2029,10 @@ const en: CleaningAssignCopy = {
   psApplyFor: "Apply for them",
   psRemoveApply: "Remove application",
   psCall: "Call",
-  psLegend: "Filled circles are assigned days (room count), outlined circles are applied but not assigned yet, grey circles are days worked, and orange marks days to check (no record · cancel request). It's the same calendar this person sees in My shifts.",
+  psLegendAssigned: "Assigned",
+  psLegendApplied: "Applied",
+  psLegendWorked: "Worked",
+  psLegendCheck: "Check",
   psSection: "Shifts",
   psRowTitle: "{mon}: applied {a} · assigned {b}",
   psRowNext: "Next shift {rel} {time} · {n} rooms",

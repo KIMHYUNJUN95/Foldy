@@ -9,7 +9,7 @@ import { assignFailText, cancelRequestFailText, fill, type CleaningAssignCopy } 
 import type { PersonShift } from "@/lib/cleaning-assign/person-shift";
 import { haptic } from "@/lib/haptics";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
-import { PersonShiftCalendar, PersonShiftDay, PersonShiftStats, PersonShiftUpcoming, psPersonLine } from "./person-shift-parts";
+import { PersonShiftCalendar, PersonShiftDay, PersonShiftLegend, PersonShiftStats, PersonShiftUpcoming, psPersonLine } from "./person-shift-parts";
 import type { PsAction } from "./person-shift-text";
 
 /**
@@ -148,7 +148,7 @@ export function AssignPersonPanel({
                 <PersonShiftUpcoming data={data} copy={copy} locale={locale} today={today} label={label} limit={5} onPick={pick} />
               )}
             </div>
-            <p className="cas-pp__legend">{copy.psLegend}</p>
+            <PersonShiftLegend copy={copy} />
           </>
         ) : (
           <div className="cas-pp__loading" aria-busy="true" />

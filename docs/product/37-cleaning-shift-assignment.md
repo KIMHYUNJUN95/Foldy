@@ -301,7 +301,7 @@
 알바 · 직원 한 명의 스케줄을 보려고(사용자 지시 「관리자는 그 사용자 개인의 시프트 캘린더도 볼 수 있어야 해」).
 시안 https://claude.ai/artifact/72AoNdG58EEJw5JB8oAqtX (지금 화면 + PC ①~③ · 모바일 ④~⑧).
 
-- **달력 모양은 그 사람이 「내 시프트」에서 보는 것과 같다** — 채운 보라 원 + 「N방」 = 배정, 옅은 보라 빈 원 = 신청 · 배정 전, 흐린 숫자 + 「없음」 = 배정 없음.
+- **달력 모양은 그 사람이 「내 시프트」에서 보는 것과 같다** — 채운 보라 원 + 「N방」 = 배정, 아주 옅은 보라(#cdbff5 1.4px) 빈 원 + 보통 굵기 검정 숫자 = 신청 · 배정 전(2026-12-01 unslop: 배정 채운 원과 다투지 않게), 흐린 숫자 + 「없음」 = 배정 없음.
   관리자만 보는 것: **회색 원 + 「N방」 = 일한 날**(그 사람 청소 기록 있음), **주황 원 + 「기록 없음」** = 지난 날 배정됐는데 그 사람 청소 기록
   (`cleaning_sessions.staff_user_id` 중 **청소한 기록** — 완료 · 처리 끝 아님, `isCleanedRecord` · 문서 45 C15)이 하나도 없는 날(안 나옴 · 다른 사람이 함 · 「청소 시작」 안 누름 · 취소 · 시작만 하고 안 끝냄 — 확인용, 이름은 사용자 확정. 2026-11-09 전엔 취소 기록도 「일한 날」로 셌다),
   **채운 원 + 주황 점 + 「취소 요청」**.
@@ -313,10 +313,11 @@
   `src/actions/cleaning-assign-guards.ts`(서버 전용, 액션 아님) 하나를 관리자 액션과 같이 쓴다. 권한 없으면 `forbidden` 결과, redirect 없음.)
 - **PC**: 월 보기에서 **이름을 누르면** 오른쪽 공용 `.panel`(420px, 가림막 없음 — 보드를 그대로 쓸 수 있다). 다른 이름을 누르거나 ↑↓ · 패널의 ⌃⌄ 로
   바로 다음 사람, Esc 로 닫기. 고른 사람 줄 · 고른 날 열이 옅은 보라. 보드는 패널 폭만큼 비켜 앉는다. PC 에만 [하루 보기에서 고치기 / 넣기 / 열기].
-  날짜를 고르지 않았으면 「다가오는 일정」(오늘부터 5개). 데이터는 `loadPersonShiftForPanel` 서버 액션 — 보드가 새로 읽힐 때(실시간 신호 · 동작 뒤) 다시 읽는다.
+  날짜를 고르지 않았으면 구획 제목 「다가오는 일정」(15px 600, 안내 문구 없음) 아래 오늘부터 5개(신청 줄 글자는 회색 500). 데이터는 `loadPersonShiftForPanel` 서버 액션 — 보드가 새로 읽힐 때(실시간 신호 · 동작 뒤) 다시 읽는다.
 - **모바일**: 사용자 상세(`/mobile/users/[id]`)에 **「시프트」 줄** — 「10월 신청 N일 · 배정 N일」 · 다음 근무 · 이번 주 7칸(달력과 같은 색). 누르면
-  `/mobile/users/[id]/shift?ym=`(id = 멤버십 id). 폰 = 날짜 → 공용 바텀 시트(버튼 세로 · [전화하기]), 폴드 = 달력 아래에 그날, 태블릿 가로 = 오른쪽 옅은 회색 칸.
+  `/mobile/users/[id]/shift?ym=`(id = 멤버십 id). 폰 = 날짜 → 공용 바텀 시트(버튼 48px · 주 단추 한 줄 전체, 보조 둘은 2열 나란히, 보조 하나만 남으면 한 줄 전체), 폴드 = 달력 아래에 그날, 태블릿 가로 = 오른쪽 옅은 회색 칸.
   실시간 신호(`cleaning_assign`)로 다시 읽는다.
+- **범례(2026-12-01 사람별 시프트 unslop, 시안 https://claude.ai/artifact/L5GFEpHD7M32ppKo9qMFjG)**: 긴 설명 문단 대신 점 4개 한 줄(`PersonShiftLegend` · `.psc-legend` — 배정 / 신청 · 배정 전 / 일한 날 / 확인할 날, 폰 13px · PC 패널 12px). 머리 이름 600 · 자간 0, 날짜 칸 PC 마우스 올림 배경, 누름 scale .95, PC 패널 「보드와 같은 달」 글자는 왼쪽 위(align-self flex-start). 문구 `psLegend*` 4개 · `psUpcoming` 줄임.
 - 권한: **`cleaning.assign`**(배정 화면과 같은 정보). 모바일 줄은 그 키가 있고 그 사람이 현장 인원일 때만 그린다. 화면은 키가 없으면 사용자 상세로 돌려보낸다.
 - 파일: 데이터 `src/lib/cleaning-assign/person-shift.ts`(`loadPersonShift`) · 공용 조각 `src/components/admin/cleaning-assign/person-shift-parts.tsx` ·
   `person-shift-text.ts` · `person-shift.css` · PC `assign-person-panel.tsx` · 모바일 `src/components/mobile/shift/person-shift-view.tsx` · `member-shift-row.tsx` ·

@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { resolveCancelRequest, toggleApplicationForUser } from "@/actions/cleaning-assign-shift";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 import { dayLabel, monthTitle } from "@/components/admin/cleaning-assign/format";
-import { PersonShiftCalendar, PersonShiftDay, PersonShiftStats, PersonShiftUpcoming, psPersonLine } from "@/components/admin/cleaning-assign/person-shift-parts";
+import { PersonShiftCalendar, PersonShiftDay, PersonShiftLegend, PersonShiftStats, PersonShiftUpcoming, psPersonLine } from "@/components/admin/cleaning-assign/person-shift-parts";
 import type { PsAction } from "@/components/admin/cleaning-assign/person-shift-text";
 import { useBuildingName } from "@/components/shared/building-names";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
@@ -140,7 +140,7 @@ export function PersonShiftView({
           </p>
         ) : null}
         {!isTablet ? isFold && selected ? day(selected) : <PersonShiftUpcoming data={data} copy={copy} locale={locale} today={today} label={building} limit={4} onPick={pick} /> : null}
-        <p className="shf-hint">{copy.psLegend}</p>
+        <PersonShiftLegend copy={copy} />
       </div>
 
       {isTablet ? (

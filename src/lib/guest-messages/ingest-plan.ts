@@ -3,7 +3,7 @@
  * docs/product/47-guest-messaging.md §4 「중복 막기」 · 「보낸 메시지 되돌아옴」 · §6-1
  */
 
-import { isImagesOnlyEcho, isPhotoOutboxRow } from "@/lib/guest-messages/reply-photos";
+import { isImagesOnlyEcho, splitEchoImages, isPhotoOutboxRow } from "@/lib/guest-messages/reply-photos";
 import type { GuestConversationStatus, NormalizedMessage } from "@/lib/guest-messages/types";
 
 /**
@@ -23,13 +23,18 @@ export type SentOutboxRow = {
   /** 사진 답장 줄이면 사진 하나(`[{ path, mime, bytes, name }]`). 글 줄 · 예전 줄은 비었거나 없음. */
   attachments?: unknown;
   group_index?: number | null;
+  /** 답장 묶음 — 글이 있는 사진 답장이면 글 줄 id. Booking.com 글 + 첫 사진(한 줄로 나감)의 짝을 찾는 데 쓴다. */
+  reply_group_id?: string | null;
 };
 
 export type EchoMerge = {
   message: NormalizedMessage;
   outboxId: string;
-  /** 외부 번호로 맞췄나 · 같은 글 + 가까운 시각 · 사진만 온 되돌아옴을 가장 오래된 사진 줄에(47 §4). */
-  matchedBy: "external_id" | "body" | "photo";
+  /**
+   * 외부 번호로 맞췄나 · 같은 글 + 가까운 시각 · 사진만 온 되돌아옴을 가장 오래된 사진 줄에(47 §4) · `merged` = Booking.com 글 +
+   * 첫 사진을 한 줄로 보낸 것의 되돌아옴(글 + 사진)이 글 줄에 맞았을 때 그 짝 사진 줄(같은 번호를 같이 받는다).
+   */
+  matchedBy: "external_id" | "body" | "photo" | "merged";
 };
 
 export type IngestPlan = {
@@ -74,7 +79,10 @@ export function planIngest(args: {
   const usedOutbox = new Set<string>();
   const byExternal = new Map<string, SentOutboxRow>();
   for (const row of args.sentOutbox) {
-    if (row.external_id) byExternal.set(row.external_id, row);
+    if (!row.external_id) continue;
+    // Booking.com 글 + 첫 사진은 두 큐 줄이 같은 번호를 갖는다 — 글 줄(group_index 0)에 잇는다.
+    const prev = byExternal.get(row.external_id);
+    if (!prev || (row.group_index ?? 0) < (prev.group_index ?? 0)) byExternal.set(row.external_id, row);
   }
 
   // 사진만 온 되돌아옴: sent → uncertain → sending 순(앞 사진의 되돌아옴이 다음 sending 사진에 붙지 않게, 「모름」 사진이 뒤 sent 사진의
@@ -105,18 +113,40 @@ export function planIngest(args: {
         continue;
       }
       const target = normalizeBody(message.body);
+      // 글 + 사진이 한 메시지로 되돌아왔다(Booking.com 글 + 첫 사진) — 사진을 뺀 글로도 맞춘다(큐 줄 글도 같은 함수로 정리).
+      const echoSplit = splitEchoImages(message.body);
+      const withPhoto = (echoSplit.hadImages || message.attachments.length > 0) && echoSplit.text !== "";
       const sentAt = Date.parse(message.sentAt);
+      // 사진을 뺀 글로 맞추는 건 첫 사진과 한 줄로 나간 글 줄만 — 같은 글을 앞서 글만 보낸 줄이 가로채지 않게.
+      const mergedPhotoOf = (textRow: SentOutboxRow) =>
+        args.sentOutbox.find(
+          (row) =>
+            !row.external_id &&
+            !usedOutbox.has(row.id) &&
+            isPhotoOutboxRow(row) &&
+            row.group_index === 1 &&
+            row.reply_group_id === textRow.id,
+        ) ?? null;
       const byBody = args.sentOutbox.find(
         (row) =>
           !row.external_id &&
           !usedOutbox.has(row.id) &&
           !isPhotoOutboxRow(row) &&
-          normalizeBody(row.body) === target &&
+          (normalizeBody(row.body) === target ||
+            (withPhoto && splitEchoImages(row.body).text === echoSplit.text && mergedPhotoOf(row) !== null)) &&
           Math.abs(Date.parse(row.sent_at ?? row.created_at ?? message.sentAt) - sentAt) <= ECHO_BODY_MATCH_WINDOW_MS,
       );
       if (byBody) {
         usedOutbox.add(byBody.id);
         echoMerges.push({ message, outboxId: byBody.id, matchedBy: "body" });
+        if (withPhoto) {
+          // 같이 실려 나간 첫 사진 줄도 같은 되돌아옴으로 끝낸다(따로 오는 되돌아옴이 없다).
+          const companion = mergedPhotoOf(byBody);
+          if (companion) {
+            usedOutbox.add(companion.id);
+            echoMerges.push({ message, outboxId: companion.id, matchedBy: "merged" });
+          }
+        }
         continue;
       }
       if (isImagesOnlyEcho(message)) {

@@ -3,7 +3,10 @@
  *
  * - `receive`: 웹훅 본문만 읽는다(Beds24 호출 없음 · 크레딧 0) — `beds24-normalize.ts`.
  * - `send`: `POST /bookings/messages` 에 `[{ bookingId, message }]` 를 **한 번에**(배열). 사진 줄은
- *   `{ bookingId, attachment, attachmentName, attachmentMimeType }`(글이 없으면 `message` 없이) — 발송 큐가 사진마다 따로 부른다.
+ *   `{ bookingId, message?, attachment, attachmentName, attachmentMimeType }` — 발송 큐가 사진마다 따로 부른다. Airbnb 는 글이
+ *   없으면 `message` 없이. **Booking.com 은 사진에 글이 꼭 있어야 한다**(글 없는 사진은 「message could not be sent」로 거절 —
+ *   2026-12-02 확정 예약에서 확인): 발송 큐가 글 + 첫 사진을 한 줄로, 나머지 사진에 「(n/N)」을 붙여 준다. 그래도 글이 빈 Booking.com
+ *   사진이 오면 여기서 「(1/1)」을 채운다(마지막 안전망).
  *   사진 성공은 번호 없이 `success: true` 만 오기도 한다 — 보낸 것으로 본다(되돌아옴이 몇 초 뒤 번호를 준다).
  *   **OTA 허용 목록**(`OTA_SENDABLE_CHANNELS`)만 보낸다 — 직접 예약은 `direct_booking`, 채널을 모르면 `unknown_channel`(호출하지 않음).
  * - `markRead`: 같은 엔드포인트에 `[{ id, read: true }]`(다시 보내도 같은 결과라 안전).
@@ -21,7 +24,7 @@ import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { resolveCooldownSeconds } from "@/lib/beds24/sync-locks";
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import { extractBeds24WebhookMessages } from "@/lib/guest-messages/beds24-normalize";
-import { isReplyPhotoMimeForChannel } from "@/lib/guest-messages/reply-photos";
+import { bookingPhotoCaption, isReplyPhotoMimeForChannel } from "@/lib/guest-messages/reply-photos";
 import {
   OTA_SENDABLE_CHANNELS,
   type ChannelCreditSnapshot,
@@ -113,16 +116,12 @@ export function readBeds24PostResult(
   return { status: "unknown" };
 }
 
-/** 취소된 예약에 사진을 보내면 Beds24 가 주는 거절 문구(2026-11-30 시험). */
-export function isNotSendableDetail(detail: string): boolean {
-  return /could not be sent/i.test(detail);
-}
-
 export function beds24MessagePayload(item: OutboundItem, bookingId: number): Record<string, unknown> {
   if (!item.attachment) return { bookingId, message: item.body };
+  const message = item.body.trim() ? item.body : item.channel === "booking" ? bookingPhotoCaption(1, 1) : null;
   return {
     bookingId,
-    ...(item.body.trim() ? { message: item.body } : {}),
+    ...(message !== null ? { message } : {}),
     attachment: item.attachment.base64,
     attachmentName: item.attachment.name,
     attachmentMimeType: item.attachment.mimeType,
@@ -237,10 +236,9 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
       const sent: SendItemResult[] = sendable.map(({ item }, index) => {
         const parsed = readBeds24PostResult(rows[index]);
         if (parsed.status === "ok") return { outboxId: item.outboxId, ok: true, externalId: parsed.externalId };
-        if (parsed.status === "rejected") {
-          const reason = item.attachment && isNotSendableDetail(parsed.detail) ? "booking_not_sendable" : "provider_rejected";
-          return { outboxId: item.outboxId, ok: false, reason, detail: parsed.detail };
-        }
+        // 줄 단위 거절은 이유를 모른다 — 「message could not be sent」도 취소 예약만의 문구가 아니다(확정 예약의 글 없는 Booking.com
+        // 사진에서도 나옴). 그래서 늘 provider_rejected(다시 보내기 가능). booking_not_sendable 은 보내기 전 취소 확인에서만.
+        if (parsed.status === "rejected") return { outboxId: item.outboxId, ok: false, reason: "provider_rejected", detail: parsed.detail };
         return { outboxId: item.outboxId, ok: false, reason: "uncertain" };
       });
       return { kind: "sent", items: [...refused, ...sent], credit: result.credit };

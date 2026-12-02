@@ -438,7 +438,7 @@ export async function ingestConversationMessages(
     const since = new Date(args.now.getTime() - ECHO_LOOKBACK_MS).toISOString();
     const outbox = await supabase
       .from("guest_message_outbox")
-      .select("id, status, external_id, body, sent_at, created_at, claimed_at, attachments, group_index")
+      .select("id, status, external_id, body, sent_at, created_at, claimed_at, attachments, group_index, reply_group_id")
       .eq("organization_id", args.organizationId)
       .eq("conversation_id", conversation.id)
       .in("status", ["sent", "sending", "uncertain"])

@@ -60,6 +60,9 @@ type DueRow = {
   conversation_id: string;
   created_by: string | null;
   attachments: unknown;
+  /** 잡기 함수(`guest_message_claim_outbox`)는 표 줄 전체(o.*)를 돌려준다 — 답장 묶음(글 줄 id)과 순서(0 = 글, 1~5 = 사진). */
+  reply_group_id?: string | null;
+  group_index?: number | null;
 };
 
 /**
@@ -173,6 +176,14 @@ export async function runGuestOutbox(
   const cancelledForPhotos =
     photoConversations.length > 0 ? await cancelledConversationIds(supabase, organizationId, photoConversations) : new Set<string>();
 
+  // Booking.com 사진 줄은 글이 꼭 있어야 한다 — 글 + 첫 사진 합치기 · 「(n/N)」에 쓸 묶음 정보(묶음 번호 · 순서는 잡은 줄에 있고,
+  // 그 답장의 사진 수 N 만 따로 센다).
+  const photoGroups = await readBookingPhotoGroups(
+    supabase,
+    organizationId,
+    rows.filter((row) => isPhotoOutboxRow(row) && toChannelKey(byConversation.get(row.conversation_id)?.channel ?? null) === "booking"),
+  );
+
   const state = await supabase
     .from("guest_message_channel_state")
     .select("credit_reserve, last_credit_remaining, last_credit_reset_at, last_request_cost")
@@ -201,6 +212,7 @@ export async function runGuestOutbox(
       attachments: row.attachments,
       conversationId: row.conversation_id,
       blockedReason: isPhotoOutboxRow(row) && cancelledForPhotos.has(row.conversation_id) ? "booking_not_sendable" : null,
+      ...photoGroups.get(row.id),
     };
   });
 
@@ -209,7 +221,7 @@ export async function runGuestOutbox(
   let inFlight: string[] = [];
   const adapter: Pick<GuestMessageChannelAdapter, "send"> = {
     send: (items) => {
-      inFlight = items.map((item) => item.outboxId);
+      inFlight = items.flatMap((item) => [item.outboxId, ...(item.companionOutboxIds ?? [])]);
       return baseAdapter.send(items);
     },
   };
@@ -220,63 +232,90 @@ export async function runGuestOutbox(
   const autoResults: Array<{ id: string; status: "sent" | "failed" }> = [];
 
   // 묶음(POST) 하나가 끝날 때마다 바로 저장 — 사진 여러 장 중간에 바퀴가 끊겨도(시간 한도 · 던짐) 나간 줄은 sent 로 남는다.
+  // Booking.com 글 + 첫 사진(한 줄로 나감)은 **한 문장으로** 같이 적는다 — 글 줄만 번호와 함께 적히고 사진 줄이 못 적히면
+  // (저장 실패 · 바퀴가 끊김) 나중 되돌아옴이 중복으로 걸러져 사진 줄이 「모름」에 남고, 다시 보내면 같은 사진이 또 나간다.
   const persist = async (updates: OutboxUpdate[]) => {
+    const pending = new Map(updates.map((update) => [update.id, update]));
     for (const update of updates) {
-      handled.add(update.id);
+      if (!pending.has(update.id)) continue;
+      const companion = updates.find((other) => other.pairedWith === update.id && pending.has(other.id));
+      const group = companion ? [update, companion] : [update];
+      if (update.pairedWith && pending.has(update.pairedWith)) continue; // 짝 글 줄과 같이 적는다
+      group.forEach((row) => pending.delete(row.id));
+      const ids = group.map((row) => row.id);
+      const sameAttempts = group.every((row) => row.attempts === update.attempts);
+      const sameNextTry = group.every((row) => row.next_try_at === update.next_try_at);
       const saved = await supabase
         .from("guest_message_outbox")
         .update({
           status: update.status,
-          attempts: update.attempts,
-          next_try_at: update.next_try_at,
           error_code: update.error_code,
           external_id: update.external_id,
           sent_at: update.sent_at,
+          ...(sameAttempts ? { attempts: update.attempts } : {}),
+          ...(sameNextTry ? { next_try_at: update.next_try_at } : {}),
         })
         .eq("organization_id", organizationId)
-        .eq("id", update.id)
+        .in("id", ids)
         .eq("status", "sending")
         .select("id");
       if (saved.error) {
         console.error("[guest-messages/outbox] result save failed", {
-          outboxId: update.id,
+          outboxIds: ids,
           error: saved.error.message,
         });
         // 결과를 못 적었다 — sending 으로 두면 다음 바퀴가 못 집고, queued 로 되돌리면 두 번 나갈 수 있다. 「모름」으로.
-        await markUncertain(supabase, organizationId, [update.id], "save_failed");
-        counts.uncertain += 1;
+        group.forEach((row) => handled.add(row.id));
+        await markUncertain(supabase, organizationId, ids, "save_failed");
+        counts.uncertain += ids.length;
         continue;
       }
-      if ((saved.data ?? []).length === 0) {
-        // 그 사이 멈춘 줄 풀기가 uncertain 으로 바꿨다(아주 느린 바퀴). 결과는 적지 않고 남긴다 — 되돌아온 host 메시지가 합친다.
-        console.error("[guest-messages/outbox] result save matched no row", {
-          outboxId: update.id,
-          status: update.status,
-        });
-      } else if (update.status === "sent") counts.sent += 1;
-      else if (update.status === "failed") counts.failed += 1;
-      else if (update.status === "uncertain") counts.uncertain += 1;
-      else counts.requeued += 1;
-
-      const row = rowById.get(update.id);
-      if ((update.status === "sent" || update.status === "failed") && row?.kind === "auto") {
-        autoResults.push({ id: update.id, status: update.status });
+      const savedIds = new Set(((saved.data ?? []) as Array<{ id: string }>).map((row) => row.id));
+      if (!sameAttempts || !sameNextTry) {
+        // 짝의 시도 횟수 · 다음 시도 시각만 다를 때(드묾) — 상태는 이미 같이 적었고, 이 둘은 줄마다(못 적어도 상태는 맞다).
+        for (const row of group.filter((r) => savedIds.has(r.id))) {
+          const extra = await supabase
+            .from("guest_message_outbox")
+            .update({ attempts: row.attempts, next_try_at: row.next_try_at })
+            .eq("organization_id", organizationId)
+            .eq("id", row.id);
+          if (extra.error) console.error("[guest-messages/outbox] attempts save failed", { outboxId: row.id, error: extra.error.message });
+        }
       }
-      // 실제로 나간 줄은 저장 결과와 상관없이 메시지 줄에 잇는다(나간 글이 화면에서 「보내는 중」으로 남지 않게).
-      if (update.status === "sent" && update.sent_at) {
-        const conversation = row ? byConversation.get(row.conversation_id) : undefined;
-        if (row && conversation) {
-          await linkSentMessage(supabase, {
-            organizationId,
-            kind: row.kind,
-            conversationId: row.conversation_id,
-            provider: conversation.provider,
-            outboxId: update.id,
-            externalId: update.external_id,
-            body: row.body,
-            attachments: row.attachments,
-            sentAt: update.sent_at,
+
+      for (const row of group) {
+        handled.add(row.id);
+        if (!savedIds.has(row.id)) {
+          // 그 사이 멈춘 줄 풀기가 uncertain 으로 바꿨다(아주 느린 바퀴). 결과는 적지 않고 남긴다 — 되돌아온 host 메시지가 합친다.
+          console.error("[guest-messages/outbox] result save matched no row", {
+            outboxId: row.id,
+            status: row.status,
           });
+        } else if (row.status === "sent") counts.sent += 1;
+        else if (row.status === "failed") counts.failed += 1;
+        else if (row.status === "uncertain") counts.uncertain += 1;
+        else counts.requeued += 1;
+
+        const due = rowById.get(row.id);
+        if ((row.status === "sent" || row.status === "failed") && due?.kind === "auto") {
+          autoResults.push({ id: row.id, status: row.status });
+        }
+        // 실제로 나간 줄은 저장 결과와 상관없이 메시지 줄에 잇는다(나간 글이 화면에서 「보내는 중」으로 남지 않게).
+        if (row.status === "sent" && row.sent_at) {
+          const conversation = due ? byConversation.get(due.conversation_id) : undefined;
+          if (due && conversation) {
+            await linkSentMessage(supabase, {
+              organizationId,
+              kind: due.kind,
+              conversationId: due.conversation_id,
+              provider: conversation.provider,
+              outboxId: row.id,
+              externalId: row.external_id,
+              body: due.body,
+              attachments: due.attachments,
+              sentAt: row.sent_at,
+            });
+          }
         }
       }
     }
@@ -590,4 +629,41 @@ function pendingPhotoAttachments(attachments: unknown): Json {
   if (!photo) return [];
   const bytes = Array.isArray(attachments) ? Number((attachments[0] as { bytes?: unknown })?.bytes) || 0 : 0;
   return [{ kind: "outgoing_photo", path: photo.path, mime: photo.mime, bytes, name: photo.name }];
+}
+
+/**
+ * Booking.com 사진 줄의 묶음 정보 — `reply_group_id` · `group_index`(잡은 줄 그대로) · 그 답장의 사진 수(조직 안에서 센다). 세기를
+ * 못 하면 사진 수만 빈 값(로그만): 사진은 그래도 「(n/N)」 글을 달고 나간다(N 만 틀릴 수 있다) — 글 없는 사진이 나가는 일은 없다.
+ */
+async function readBookingPhotoGroups(
+  supabase: Client,
+  organizationId: string,
+  photoRows: readonly DueRow[],
+): Promise<Map<string, Pick<OutboxRow, "replyGroupId" | "groupIndex" | "groupPhotoCount">>> {
+  const out = new Map<string, Pick<OutboxRow, "replyGroupId" | "groupIndex" | "groupPhotoCount">>();
+  if (photoRows.length === 0) return out;
+  const groupIds = [...new Set(photoRows.map((row) => row.reply_group_id).filter((id): id is string => !!id))];
+  const counts = new Map<string, number>();
+  if (groupIds.length > 0) {
+    const members = await supabase
+      .from("guest_message_outbox")
+      .select("reply_group_id, group_index")
+      .eq("organization_id", organizationId)
+      .in("reply_group_id", groupIds);
+    if (members.error) {
+      console.error("[guest-messages/outbox] photo group read failed", { error: members.error.message });
+    } else {
+      for (const member of (members.data ?? []) as Array<{ reply_group_id: string | null; group_index: number | null }>) {
+        if (member.reply_group_id && (member.group_index ?? 0) >= 1) counts.set(member.reply_group_id, (counts.get(member.reply_group_id) ?? 0) + 1);
+      }
+    }
+  }
+  for (const row of photoRows) {
+    out.set(row.id, {
+      replyGroupId: row.reply_group_id ?? null,
+      groupIndex: row.group_index ?? null,
+      groupPhotoCount: row.reply_group_id ? counts.get(row.reply_group_id) ?? null : null,
+    });
+  }
+  return out;
 }

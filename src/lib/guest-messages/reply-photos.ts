@@ -152,15 +152,51 @@ export function replyPhotoSendName(index: number, mime: ReplyPhotoMime): string 
 const IMG_TAG_RE = /<img\b[^>]*>/gi;
 
 /**
+ * Booking.com 사진 줄에 붙이는 글 — 「(n/N)」. Booking.com 은 글 없는 사진을 거절한다(Beds24 「message could not be sent」, 47 §4-1).
+ * 손님에게 그대로 보이는 번호라 번역 문구가 아니다(모든 언어 같은 모양). n = 이 답장의 몇 번째 사진, N = 이 답장의 사진 수.
+ */
+export function bookingPhotoCaption(index: number, total: number): string {
+  const n = Math.max(1, Math.floor(index));
+  return `(${n}/${Math.max(n, Math.floor(total))})`;
+}
+
+const PHOTO_CAPTION_RE = /^\(\s*\d{1,2}\s*\/\s*\d{1,2}\s*\)$/;
+
+/** 글이 `bookingPhotoCaption` 모양뿐인가(되돌아옴 맞추기에서 사진 줄로 보려고). */
+export function isPhotoCaption(text: string): boolean {
+  return PHOTO_CAPTION_RE.test(text.trim());
+}
+
+/**
+ * 본문에서 사진(앵커 · `<img>`)을 뺀 글과, 사진이 있었는지 — 글 + 첫 사진을 한 번에 보낸 Booking.com 되돌아옴을 글 줄에 맞출 때.
+ * 주소는 정리된 주소로 남긴다 — 비교하는 두 쪽(되돌아옴 · 큐 줄 글)을 같은 함수로 돌려 맞춘다.
+ */
+export function splitEchoImages(body: string): { text: string; hadImages: boolean } {
+  const source = body ?? "";
+  const stripped = source.replace(IMG_TAG_RE, " ");
+  let hadImages = stripped !== source;
+  const parts: string[] = [];
+  for (const segment of parseMessageBody(stripped)) {
+    if (segment.type === "image") hadImages = true;
+    else if (segment.type === "text") parts.push(segment.text);
+    else parts.push(` ${segment.href} `);
+  }
+  return { text: parts.join("").replace(/\s+/g, " ").trim(), hadImages };
+}
+
+/**
  * 되돌아온 host 메시지가 「사진만」인가 — 우리가 사진 줄로 보낸 것의 되돌아옴. 본문이 사진 앵커 · `<img>` 태그 · 공백뿐이거나,
- * 본문이 비었고 첨부가 있을 때. 글이 한 글자라도 있으면 아니다(글 줄은 글로 맞춘다).
+ * 본문이 비었고 첨부가 있을 때. 글이 한 글자라도 있으면 아니다(글 줄은 글로 맞춘다). 단 Booking.com 사진 줄의 번호 글
+ * 「(n/N)」(`bookingPhotoCaption`)만 있으면 글로 치지 않는다 — 사진이 같이 있을 때만.
  */
 export function isImagesOnlyEcho(message: { body: string; attachments?: readonly unknown[] }): boolean {
   const body = message.body ?? "";
   const stripped = body.replace(IMG_TAG_RE, " ");
   const hadImgTag = stripped !== body;
   const segments = parseMessageBody(stripped).filter((segment) => segment.type !== "text" || segment.text.trim());
-  if (segments.some((segment) => segment.type !== "image")) return false;
-  if (segments.length > 0 || hadImgTag) return true;
+  const texts = segments.filter((segment) => segment.type === "text").map((segment) => (segment as { text: string }).text).join("");
+  const rest = isPhotoCaption(texts) ? segments.filter((segment) => segment.type !== "text") : segments;
+  if (rest.some((segment) => segment.type !== "image")) return false;
+  if (rest.length > 0 || hadImgTag) return true;
   return (message.attachments?.length ?? 0) > 0;
 }

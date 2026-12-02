@@ -79,8 +79,16 @@ export type OutboundItem = {
   providerBookingId: string;
   body: string;
   channel: GuestChannelKey | null;
-  /** 사진 답장 줄 — 사진 한 장(메모리에서만 base64, DB · 로그에 남기지 않는다). 이 줄은 혼자 한 POST 로 나간다(47 §4-1). */
+  /**
+   * 사진 답장 줄 — 사진 한 장(메모리에서만 base64, DB · 로그에 남기지 않는다). 이 줄은 혼자 한 POST 로 나간다(47 §4-1).
+   * Booking.com 은 사진에 글이 꼭 있어야 한다 — 글 + 첫 사진은 한 줄로(`body` = 글), 나머지 사진은 `body` = 「(n/N)」.
+   */
   attachment?: { base64: string; name: string; mimeType: string };
+  /**
+   * 이 한 줄에 같이 실려 나간 다른 큐 줄(Booking.com 글 + 첫 사진 — 글 줄이 `outboxId`, 첫 사진 줄이 여기). 어댑터는 쓰지 않는다 —
+   * 발송 작업이 결과를 두 줄에 똑같이 적고, 던졌을 때 두 줄 다 「모름」으로 둔다.
+   */
+  companionOutboxIds?: string[];
 };
 
 export type SendItemResult =
@@ -98,7 +106,10 @@ export type SendItemResult =
         | "provider_rejected"
         | "invalid_booking_id"
         | "uncertain"
-        /** 사진: 이 예약에는 보낼 수 없다(취소 등 — Beds24 「message could not be sent」 · 보내기 전 취소 확인). */
+        /**
+         * 사진: 이 예약에는 보낼 수 없다 — **보내기 전 취소 확인에서만**(발송 작업이 예약 취소를 봤을 때). Beds24 의
+         * 「message could not be sent」는 이유를 모르니(2026-12-02 확정 예약에서도 나옴) `provider_rejected`.
+         */
         | "booking_not_sendable"
         /** 사진: Airbnb · Booking.com 이 아닌 채널. */
         | "photo_channel";

@@ -15,6 +15,11 @@
  *   순서로 나간다. 자동 안내는 답장 뒤.
  * - 한 바퀴 예산: 사진은 `OUTBOX_PHOTO_LIMIT` 장까지, 시간은 `deadlineMs` 까지(발송 작업의 실행 시간 한도 60초 안에 끝나게).
  *   못 한 줄은 `deferredIds`(그대로 queued) — **그 뒤 같은 대화의 줄도 함께 미룬다**(손님에게 순서가 뒤바뀌지 않게).
+ * - **Booking.com 사진은 글이 꼭 있어야 한다**(글 없는 사진은 Beds24 가 「message could not be sent」로 거절, 2026-12-02):
+ *   - 글이 있는 답장: 글 줄과 첫 사진 줄(group_index 1)을 **한 POST · 한 줄**(`message` = 글 + 사진)로 — 두 큐 줄의 결과는 늘 같다
+ *     (같은 번호로 sent, 또는 둘 다 failed · uncertain). 글 줄이 이번 바퀴에 같이 잡혔을 때만 합친다.
+ *   - 그 밖의 사진(2번째부터 · 사진만 답장 · 다시 보내기에서 글 줄이 이미 나간 사진): `message` = 「(n/N)」(`bookingPhotoCaption`).
+ *   Airbnb 등 다른 채널은 그대로(사진은 글 없이 따로).
  * - 사진 줄: 보내기 전에 예약이 취소됐으면(`blockedReason`) 부르지 않고 `failed · booking_not_sendable`. 사진 읽기(`loadAttachment`)가
  *   - 잠깐 실패(저장소 오류): `OUTBOX_PRE_SEND_RETRY_SEC` 뒤 다시(시도 +1), `OUTBOX_ATTACHMENT_TRIES` 번째면 `failed · attachment_unavailable`.
  *   - 다시 해도 안 될 실패(경로 거절 · 형식 바이트 다름 · 크기 넘음): 바로 `failed · attachment_invalid`.
@@ -27,7 +32,7 @@
  */
 
 import { effectiveCreditReserve, estimateBatchCost, knownRemainingCredit } from "@/lib/guest-messages/credit";
-import { isPhotoOutboxRow } from "@/lib/guest-messages/reply-photos";
+import { bookingPhotoCaption, isPhotoOutboxRow } from "@/lib/guest-messages/reply-photos";
 import type {
   ChannelCreditSnapshot,
   GuestChannelKey,
@@ -53,6 +58,12 @@ export type OutboxRow = {
   blockedReason?: "booking_not_sendable" | null;
   /** 같은 대화의 줄 순서를 지키는 데 쓴다(없으면 줄마다 따로 본다). */
   conversationId?: string;
+  /** 답장 묶음(`reply_group_id`) — 사진 줄만. 글이 있는 답장이면 글 줄의 id 와 같다. */
+  replyGroupId?: string | null;
+  /** 묶음 안 순서(`group_index`) — 글 0, 사진 1~5. */
+  groupIndex?: number | null;
+  /** 이 답장의 사진 수(Booking.com 「(n/N)」의 N). 모르면 n. */
+  groupPhotoCount?: number | null;
 };
 
 export type AttachmentLoad =
@@ -70,6 +81,11 @@ export type OutboxUpdate = {
   error_code: string | null;
   external_id: string | null;
   sent_at: string | null;
+  /**
+   * Booking.com 글 + 첫 사진을 한 줄로 보낸 묶음의 사진 줄이면 그 글 줄 id — 두 줄은 같은 결과라 발송 작업이 한 문장으로 같이 적는다
+   * (한쪽만 적힌 채 끊기면 되돌아옴이 중복으로 걸러져 사진 줄이 「모름」에 영영 남는다).
+   */
+  pairedWith?: string;
 };
 
 export type ProcessOutboxResult = {
@@ -149,7 +165,15 @@ export async function processOutboxBatch(input: {
     }
     if (photo) {
       photos += 1;
-      groups.push([row]);
+      const textRow = mergeableTextRow(row, textGroup);
+      if (textGroup && textRow) {
+        // Booking.com 글 + 첫 사진 → 한 줄. 글 줄을 글 묶음에서 빼서 사진과 같은 묶음으로.
+        textGroup.splice(textGroup.indexOf(textRow), 1);
+        if (textGroup.length === 0) groups.splice(groups.indexOf(textGroup), 1);
+        groups.push([textRow, row]);
+      } else {
+        groups.push([row]);
+      }
       textGroup = null;
     } else {
       texts += 1;
@@ -179,21 +203,39 @@ export async function processOutboxBatch(input: {
 
   return { updates, deferredIds, credit, stoppedReason };
 
-  async function sendGroup(group: OutboxRow[], out: OutboxUpdate[]): Promise<void> {
-    const photoRow = isPhotoOutboxRow(group[0]) ? group[0] : null;
+  async function sendGroup(planned: OutboxRow[], out: OutboxUpdate[]): Promise<void> {
+    let group = planned;
+    const photoRow = group.find(isPhotoOutboxRow) ?? null;
+    // 합친 묶음(Booking.com 글 + 첫 사진)의 글 줄. 사진을 못 보내게 되면 글 줄만 글로 보낸다.
+    let carrier = photoRow && group.length > 1 ? group.find((row) => row !== photoRow) ?? null : null;
     let attachment: OutboundItem["attachment"];
     if (photoRow) {
       const fail = (error_code: string, extra: Partial<OutboxUpdate> = {}) =>
         out.push({ id: photoRow.id, status: "failed", attempts: photoRow.attempts + 1, next_try_at: photoRow.next_try_at, error_code, external_id: null, sent_at: null, ...extra });
-      if (photoRow.blockedReason) return void fail(photoRow.blockedReason);
-      const loaded: AttachmentLoad = input.loadAttachment ? await input.loadAttachment(photoRow) : { ok: false, permanent: true };
-      if (!loaded.ok) {
-        if (loaded.permanent) return void fail("attachment_invalid");
-        if (photoRow.attempts + 1 >= OUTBOX_ATTACHMENT_TRIES) return void fail("attachment_unavailable");
-        held.add(holdKey(photoRow));
-        return void fail("attachment_unavailable", { status: "queued", next_try_at: iso(nowMs + OUTBOX_PRE_SEND_RETRY_SEC * 1000) });
+      const dropPhoto = () => {
+        group = group.filter((row) => row !== photoRow);
+        carrier = null;
+        return group.length === 0;
+      };
+      const loaded: AttachmentLoad | null = photoRow.blockedReason
+        ? null
+        : input.loadAttachment
+          ? await input.loadAttachment(photoRow)
+          : { ok: false, permanent: true };
+      if (!loaded) {
+        fail(photoRow.blockedReason!);
+        if (dropPhoto()) return;
+      } else if (!loaded.ok) {
+        if (loaded.permanent) fail("attachment_invalid");
+        else if (photoRow.attempts + 1 >= OUTBOX_ATTACHMENT_TRIES) fail("attachment_unavailable");
+        else {
+          held.add(holdKey(photoRow));
+          fail("attachment_unavailable", { status: "queued", next_try_at: iso(nowMs + OUTBOX_PRE_SEND_RETRY_SEC * 1000) });
+        }
+        if (dropPhoto()) return;
+      } else {
+        attachment = loaded.attachment;
       }
-      attachment = loaded.attachment;
     }
     if (group[0].kind === "auto") {
       const remaining = knownRemainingCredit(credit, nowMs);
@@ -204,13 +246,24 @@ export async function processOutboxBatch(input: {
       }
     }
 
-    const items: OutboundItem[] = group.map((row) => ({
-      outboxId: row.id,
-      providerBookingId: row.provider_booking_id,
-      body: row.body,
-      channel: row.channel,
-      ...(attachment ? { attachment } : {}),
-    }));
+    // 합친 묶음은 Beds24 에 한 줄(글 줄 id) — 사진 줄은 그 줄의 짝(`companionOutboxIds`)으로 따라가 결과를 똑같이 받는다.
+    const companionOf = new Map<string, OutboxRow>();
+    if (carrier && photoRow) companionOf.set(carrier.id, photoRow);
+    const items: OutboundItem[] = group
+      .filter((row) => !(carrier && row === photoRow))
+      .map((row) => {
+        const companion = companionOf.get(row.id);
+        const photo = companion ?? (row === photoRow ? row : null);
+        return {
+          outboxId: row.id,
+          providerBookingId: row.provider_booking_id,
+          body: row === photoRow && row.channel === "booking" ? bookingCaptionFor(row) : row.body,
+          channel: row.channel,
+          ...(photo && attachment ? { attachment } : {}),
+          ...(companion ? { companionOutboxIds: [companion.id] } : {}),
+        };
+      });
+    const sentFrom = out.length;
     const outcome = await input.adapter.send(items);
     credit = mergeCredit(credit, outcome.credit);
     const byId = new Map(group.map((row) => [row.id, row]));
@@ -219,14 +272,17 @@ export async function processOutboxBatch(input: {
     for (const item of outcome.items) {
       const row = byId.get(item.outboxId);
       if (!row) continue;
-      handled.add(row.id);
-      const attempts = row.attempts + 1;
-      if (item.ok) {
-        out.push({ id: row.id, status: "sent", attempts, next_try_at: row.next_try_at, error_code: null, external_id: item.externalId, sent_at: iso(nowMs) });
-      } else if (item.reason === "uncertain") {
-        out.push({ id: row.id, status: "uncertain", attempts, next_try_at: row.next_try_at, error_code: "uncertain", external_id: null, sent_at: null });
-      } else {
-        out.push({ id: row.id, status: "failed", attempts, next_try_at: row.next_try_at, error_code: item.reason, external_id: null, sent_at: null });
+      const companion = companionOf.get(row.id);
+      for (const target of companion ? [row, companion] : [row]) {
+        handled.add(target.id);
+        const attempts = target.attempts + 1;
+        if (item.ok) {
+          out.push({ id: target.id, status: "sent", attempts, next_try_at: target.next_try_at, error_code: null, external_id: item.externalId, sent_at: iso(nowMs) });
+        } else if (item.reason === "uncertain") {
+          out.push({ id: target.id, status: "uncertain", attempts, next_try_at: target.next_try_at, error_code: "uncertain", external_id: null, sent_at: null });
+        } else {
+          out.push({ id: target.id, status: "failed", attempts, next_try_at: target.next_try_at, error_code: item.reason, external_id: null, sent_at: null });
+        }
       }
     }
 
@@ -250,5 +306,25 @@ export async function processOutboxBatch(input: {
       // 설정 · 토큰이 없으면 다음 묶음도 같다 — 멈춘다.
       if (outcome.phase === "pre_send") stoppedReason = "pre_send";
     }
+    if (carrier && photoRow) {
+      for (const update of out.slice(sentFrom)) if (update.id === photoRow.id) update.pairedWith = carrier.id;
+    }
   }
+}
+
+/**
+ * Booking.com 글 + 첫 사진을 합칠 글 줄 — 사진 줄이 Booking.com · 묶음의 첫 사진(group_index 1)이고, 그 묶음의 글 줄
+ * (id = reply_group_id)이 바로 앞 글 묶음에 같이 잡혀 있을 때만. 사진만 답장은 reply_group_id 가 사진 줄 자신이라 합칠 글이 없다.
+ */
+function mergeableTextRow(photo: OutboxRow, textGroup: OutboxRow[] | null): OutboxRow | null {
+  if (!textGroup || photo.channel !== "booking" || photo.groupIndex !== 1) return null;
+  const groupId = photo.replyGroupId;
+  if (!groupId || groupId === photo.id) return null;
+  return textGroup.find((row) => row.id === groupId && row.body.trim() !== "") ?? null;
+}
+
+/** Booking.com 사진 줄 혼자 나갈 때의 글 「(n/N)」. */
+function bookingCaptionFor(row: OutboxRow): string {
+  const index = row.groupIndex && row.groupIndex > 0 ? row.groupIndex : 1;
+  return bookingPhotoCaption(index, Math.max(row.groupPhotoCount ?? index, index));
 }

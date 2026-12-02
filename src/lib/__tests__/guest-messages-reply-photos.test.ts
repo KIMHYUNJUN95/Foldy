@@ -30,7 +30,7 @@ vi.mock("@/lib/guest-messages/adapter-server", () => ({
 }));
 
 import { prepareGuestReplyPhotoUpload, sendGuestReply } from "@/actions/guest-messages";
-import { beds24MessagePayload, createBeds24GuestMessageAdapter, isNotSendableDetail } from "@/lib/guest-messages/beds24-adapter";
+import { beds24MessagePayload, createBeds24GuestMessageAdapter } from "@/lib/guest-messages/beds24-adapter";
 import { planIngest } from "@/lib/guest-messages/ingest-plan";
 import { outgoingImageViewsFor, outgoingPhotoKey, providerAttachmentCount } from "@/lib/guest-messages/message-media";
 import {
@@ -42,8 +42,10 @@ import {
   type OutboxUpdate,
 } from "@/lib/guest-messages/outbox";
 import {
+  bookingPhotoCaption,
   channelAcceptsGif,
   isImagesOnlyEcho,
+  isPhotoCaption,
   isOrgOutgoingMediaPath,
   isPhotoSendableChannel,
   isReplyPhotoMimeForChannel,
@@ -211,6 +213,75 @@ describe("되돌아옴 맞추기", () => {
     expect(isImagesOnlyEcho({ body: 'Hi <img src="x">' })).toBe(false);
   });
 
+  it("Booking.com 사진의 번호 글 「(n/N)」만 붙은 되돌아옴도 사진만으로 본다(사진이 있을 때만)", () => {
+    expect(isImagesOnlyEcho({ body: '(2/3) <img src="https://a0.muscache.com/im/pictures/x.jpg">' })).toBe(true);
+    expect(isImagesOnlyEcho({ body: "(1/1)", attachments: [{ url: "x" }] })).toBe(true);
+    expect(isImagesOnlyEcho({ body: "(1/1)" })).toBe(false);
+    expect(isImagesOnlyEcho({ body: "Room (1/2) map", attachments: [{ url: "x" }] })).toBe(false);
+  });
+
+  it("Booking.com 글 + 첫 사진(한 줄로 나감)의 번호 없는 되돌아옴 — 글 줄과 짝 사진 줄을 같은 번호로, 새 줄 없음", () => {
+    const plan = planIngest({
+      incoming: [
+        hostEcho({ externalId: "m1", body: 'Here is the map <img src="https://a0.muscache.com/im/pictures/1.jpg">' }),
+        hostEcho({ externalId: "m2", body: '(2/2) <img src="https://a0.muscache.com/im/pictures/2.jpg">', sentAt: "2026-11-30T02:00:06.000Z" }),
+      ],
+      existingExternalIds: new Set(),
+      sentOutbox: [
+        { id: "t", status: "uncertain", external_id: null, body: "Here is the map", sent_at: null, created_at: "2026-11-30T02:00:00.000Z", attachments: [], group_index: 0, reply_group_id: "t" },
+        { ...photoRow("p1", 1), status: "uncertain", reply_group_id: "t" },
+        { ...photoRow("p2", 2), reply_group_id: "t" },
+      ],
+    });
+    expect(plan.echoMerges.map((m) => [m.message.externalId, m.outboxId, m.matchedBy])).toEqual([
+      ["m1", "t", "body"],
+      ["m1", "p1", "merged"],
+      ["m2", "p2", "photo"],
+    ]);
+    expect(plan.inserts).toEqual([]);
+  });
+
+  it("글만 온 되돌아옴(Airbnb 처럼 따로)은 사진 줄을 짝으로 가져가지 않는다", () => {
+    const plan = planIngest({
+      incoming: [hostEcho({ externalId: "m1", body: "Here is the map https://maps.app/x" })],
+      existingExternalIds: new Set(),
+      sentOutbox: [
+        { id: "t", status: "sent", external_id: null, body: "Here is the map https://maps.app/x", sent_at: "2026-11-30T02:00:00.000Z", attachments: [], group_index: 0, reply_group_id: "t" },
+        { ...photoRow("p1", 1), reply_group_id: "t" },
+      ],
+    });
+    expect(plan.echoMerges.map((m) => [m.outboxId, m.matchedBy])).toEqual([["t", "body"]]);
+  });
+
+  it("글 + 사진 되돌아옴은 사진과 한 줄로 나간 글 줄에만 — 앞서 같은 글을 글만 보낸 줄이 가로채지 않는다", () => {
+    const plan = planIngest({
+      incoming: [hostEcho({ externalId: "m1", body: 'Here is the map <img src="https://a0.muscache.com/im/pictures/1.jpg">' })],
+      existingExternalIds: new Set(),
+      sentOutbox: [
+        { id: "old", status: "uncertain", external_id: null, body: "Here is the map", sent_at: null, created_at: "2026-11-30T01:00:00.000Z", attachments: [], group_index: 0, reply_group_id: null },
+        { id: "t", status: "uncertain", external_id: null, body: "Here is the map", sent_at: null, created_at: "2026-11-30T02:00:00.000Z", attachments: [], group_index: 0, reply_group_id: "t" },
+        { ...photoRow("p1", 1), status: "uncertain", reply_group_id: "t" },
+      ],
+    });
+    expect(plan.echoMerges.map((m) => [m.outboxId, m.matchedBy])).toEqual([
+      ["t", "body"],
+      ["p1", "merged"],
+    ]);
+  });
+
+  it("같은 번호를 가진 글 + 첫 사진 큐 줄 — 번호로 맞추면 글 줄에", () => {
+    const plan = planIngest({
+      incoming: [hostEcho({ externalId: "x9", body: "Here is the map" })],
+      existingExternalIds: new Set(),
+      sentOutbox: [
+        { ...photoRow("p1", 1), external_id: "x9", reply_group_id: "t" },
+        { id: "t", status: "sent", external_id: "x9", body: "Here is the map", sent_at: "2026-11-30T02:00:00.000Z", attachments: [], group_index: 0, reply_group_id: "t" },
+      ],
+    });
+    expect(plan.echoMerges.map((m) => [m.outboxId, m.matchedBy])).toEqual([["t", "external_id"]]);
+    expect(plan.inserts).toEqual([]);
+  });
+
   it("사진만 → 가장 오래된 번호 없는 사진 줄에 차례로(15분 안)", () => {
     const plan = planIngest({
       incoming: [
@@ -315,7 +386,7 @@ describe("발송 — 사진은 한 장씩", () => {
     ]);
   });
 
-  it("「could not be sent」 거절은 booking_not_sendable, 다음 사진은 그대로 보낸다", async () => {
+  it("「could not be sent」 거절은 provider_rejected(이유 모름 · 다시 보내기 가능), 다음 사진은 그대로 보낸다", async () => {
     let call = 0;
     const fetchImpl = vi.fn(async () => {
       call += 1;
@@ -330,7 +401,7 @@ describe("발송 — 사진은 한 장씩", () => {
       loadAttachment: async () => ({ ok: true, attachment: { base64: "B64", name: "photo-1.jpg", mimeType: "image/jpeg" } }),
     });
     expect(result.updates.map((u) => [u.id, u.status, u.error_code])).toEqual([
-      ["p1", "failed", "booking_not_sendable"],
+      ["p1", "failed", "provider_rejected"],
       ["p2", "sent", null],
     ]);
   });
@@ -369,8 +440,172 @@ describe("발송 — 사진은 한 장씩", () => {
       attachmentMimeType: "image/png",
     });
     expect(beds24MessagePayload({ outboxId: "o", providerBookingId: "1", body: "hi", channel: "airbnb" }, 1)).toEqual({ bookingId: 1, message: "hi" });
-    expect(isNotSendableDetail("Message could not be sent")).toBe(true);
-    expect(isNotSendableDetail("not allowed")).toBe(false);
+    // Booking.com 사진은 글이 꼭 — 빈 글이 와도 「(1/1)」(마지막 안전망).
+    expect(beds24MessagePayload({ outboxId: "o", providerBookingId: "1", body: " ", channel: "booking", attachment: { base64: "B", name: "photo-1.jpg", mimeType: "image/jpeg" } }, 1)).toEqual({
+      bookingId: 1,
+      message: "(1/1)",
+      attachment: "B",
+      attachmentName: "photo-1.jpg",
+      attachmentMimeType: "image/jpeg",
+    });
+  });
+});
+
+describe("발송 — Booking.com 사진은 글과 함께(47 §4-1)", () => {
+  const load = async (row: OutboxRow): Promise<AttachmentLoad> => ({ ok: true, attachment: { base64: `B64-${row.id}`, name: `photo-${row.id}.jpg`, mimeType: "image/jpeg" } });
+  const bookingGroup = (n: number, over: Partial<OutboxRow> = {}) =>
+    outboxRow({ id: `p${n}`, channel: "booking", attachments: photoAttachments(n), created_at: `2026-11-30T01:59:00.00${n}Z`, replyGroupId: "t", groupIndex: n, groupPhotoCount: 3, ...over });
+  const recorder = (reply: (item: Record<string, unknown>) => unknown) => {
+    const bodies: Array<Array<Record<string, unknown>>> = [];
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as Array<Record<string, unknown>>;
+      bodies.push(payload);
+      return response(200, payload.map(reply));
+    });
+    return { bodies, fetchImpl };
+  };
+
+  it("번호 글 모양", () => {
+    expect(bookingPhotoCaption(1, 1)).toBe("(1/1)");
+    expect(bookingPhotoCaption(2, 5)).toBe("(2/5)");
+    expect(bookingPhotoCaption(3, 1)).toBe("(3/3)");
+    expect(isPhotoCaption(" (2/5) ")).toBe(true);
+    expect(isPhotoCaption("(2/5) hi")).toBe(false);
+  });
+
+  it("글 + 첫 사진은 한 줄(message = 글), 나머지 사진은 「(n/N)」 — 두 큐 줄은 같은 번호로 sent", async () => {
+    const { bodies, fetchImpl } = recorder((item) => (item.message === "Here is the map" ? { success: true, new: { id: 777 } } : { success: true }));
+    const result = await processOutboxBatch({
+      rows: [outboxRow({ id: "t", channel: "booking", body: "Here is the map" }), bookingGroup(1), bookingGroup(2), bookingGroup(3)],
+      adapter: adapterWith(fetchImpl),
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: load,
+    });
+    expect(bodies).toEqual([
+      [{ bookingId: 96951347, message: "Here is the map", attachment: "B64-p1", attachmentName: "photo-p1.jpg", attachmentMimeType: "image/jpeg" }],
+      [{ bookingId: 96951347, message: "(2/3)", attachment: "B64-p2", attachmentName: "photo-p2.jpg", attachmentMimeType: "image/jpeg" }],
+      [{ bookingId: 96951347, message: "(3/3)", attachment: "B64-p3", attachmentName: "photo-p3.jpg", attachmentMimeType: "image/jpeg" }],
+    ]);
+    expect(result.updates.map((u) => [u.id, u.status, u.external_id])).toEqual([
+      ["t", "sent", "777"],
+      ["p1", "sent", "777"],
+      ["p2", "sent", null],
+      ["p3", "sent", null],
+    ]);
+  });
+
+  it("합친 줄이 거절되면 글 줄 · 첫 사진 줄 둘 다 failed · provider_rejected(같은 결과)", async () => {
+    const { fetchImpl } = recorder(() => ({ success: false, errors: [{ message: "message could not be sent" }] }));
+    const result = await processOutboxBatch({
+      rows: [outboxRow({ id: "t", channel: "booking", body: "Hi" }), bookingGroup(1, { groupPhotoCount: 1 })],
+      adapter: adapterWith(fetchImpl),
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: load,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result.updates.map((u) => [u.id, u.status, u.error_code])).toEqual([
+      ["t", "failed", "provider_rejected"],
+      ["p1", "failed", "provider_rejected"],
+    ]);
+  });
+
+  it("사진만 답장(한 장) — 「(1/1)」", async () => {
+    const { bodies, fetchImpl } = recorder(() => ({ success: true }));
+    await processOutboxBatch({
+      rows: [bookingGroup(1, { replyGroupId: "p1", groupPhotoCount: 1 })],
+      adapter: adapterWith(fetchImpl),
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: load,
+    });
+    expect(bodies[0][0].message).toBe("(1/1)");
+  });
+
+  it("다시 보내기 — 글 줄이 이미 나간 첫 사진은 혼자 「(1/N)」, 묶음 정보를 몰라도 글 없이 나가지 않는다", async () => {
+    const { bodies, fetchImpl } = recorder(() => ({ success: true }));
+    await processOutboxBatch({
+      rows: [bookingGroup(1), outboxRow({ id: "x", channel: "booking", attachments: photoAttachments(4), created_at: "2026-11-30T01:59:01.000Z" })],
+      adapter: adapterWith(fetchImpl),
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: load,
+    });
+    expect(bodies.map((b) => b[0].message)).toEqual(["(1/3)", "(1/1)"]);
+  });
+
+  it("첫 사진을 못 읽으면 사진 줄만 실패하고 글 줄은 글로 나간다", async () => {
+    const { bodies, fetchImpl } = recorder(() => ({ success: true, new: { id: 5 } }));
+    const result = await processOutboxBatch({
+      rows: [outboxRow({ id: "t", channel: "booking", body: "Hi" }), bookingGroup(1)],
+      adapter: adapterWith(fetchImpl),
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: async () => ({ ok: false, permanent: true }),
+    });
+    expect(bodies).toEqual([[{ bookingId: 96951347, message: "Hi" }]]);
+    expect(result.updates.map((u) => [u.id, u.status, u.error_code])).toEqual([
+      ["p1", "failed", "attachment_invalid"],
+      ["t", "sent", null],
+    ]);
+  });
+
+  it("합친 줄이 429 면 글 줄 · 첫 사진 줄 둘 다 queued 로, 시도 횟수는 그대로 · 사진 줄에 짝 표시", async () => {
+    const send = vi.fn(async () => ({ kind: "rate_limited" as const, retryAfterSec: 60, credit: unknownCredit, items: [] }));
+    const result = await processOutboxBatch({
+      rows: [outboxRow({ id: "t", channel: "booking", body: "Hi", attempts: 2 }), bookingGroup(1, { attempts: 2, groupPhotoCount: 1 })],
+      adapter: { send },
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: load,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.updates.map((u) => [u.id, u.status, u.attempts, u.next_try_at, u.pairedWith ?? null])).toEqual([
+      ["t", "queued", 2, "2026-11-30T02:01:00.000Z", null],
+      ["p1", "queued", 2, "2026-11-30T02:01:00.000Z", "t"],
+    ]);
+  });
+
+  it("합친 줄이 연결 오류 · 시간 초과(결과 모름)면 둘 다 uncertain — 다시 보내지 않는다", async () => {
+    for (const errorCode of ["network_error", "timeout"]) {
+      const send = vi.fn(async () => ({ kind: "failed" as const, phase: "uncertain" as const, errorCode, credit: null, items: [] }));
+      const result = await processOutboxBatch({
+        rows: [outboxRow({ id: "t", channel: "booking", body: "Hi" }), bookingGroup(1, { groupPhotoCount: 1 })],
+        adapter: { send },
+        creditReserve: 20,
+        credit: unknownCredit,
+        now,
+        loadAttachment: load,
+      });
+      expect(result.updates.map((u) => [u.id, u.status, u.attempts, u.error_code, u.pairedWith ?? null])).toEqual([
+        ["t", "uncertain", 1, errorCode, null],
+        ["p1", "uncertain", 1, errorCode, "t"],
+      ]);
+    }
+  });
+
+  it("Airbnb 는 그대로 — 글 줄 따로, 사진은 글 없이", async () => {
+    const { bodies, fetchImpl } = recorder((item) => (item.attachment ? { success: true } : { success: true, new: { id: 1 } }));
+    await processOutboxBatch({
+      rows: [outboxRow({ id: "t", body: "Hi" }), bookingGroup(1, { channel: "airbnb" }), bookingGroup(2, { channel: "airbnb" })],
+      adapter: adapterWith(fetchImpl),
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+      loadAttachment: load,
+    });
+    expect(bodies).toEqual([
+      [{ bookingId: 96951347, message: "Hi" }],
+      [{ bookingId: 96951347, attachment: "B64-p1", attachmentName: "photo-p1.jpg", attachmentMimeType: "image/jpeg" }],
+      [{ bookingId: 96951347, attachment: "B64-p2", attachmentName: "photo-p2.jpg", attachmentMimeType: "image/jpeg" }],
+    ]);
   });
 });
 
@@ -674,6 +909,87 @@ describe("발송 작업 — 사진 줄", () => {
     });
     await expect(run(send, () => new Uint8Array(JPEG_HEAD))).rejects.toThrow();
     expect(fake.tables.guest_message_outbox.map((row) => row.status)).toEqual(["sent", "sent", "uncertain", "queued"]);
+  });
+
+  const groupText = () => ({
+    ...photoOutbox(uuid(560), 0),
+    body: "Here is the map",
+    attachments: [],
+    group_index: 0,
+    created_at: "2026-11-30T01:00:00.000Z",
+    idempotency_key: KEY,
+  });
+  const sentItems = (items: Array<{ outboxId: string }>) => ({
+    kind: "sent" as const,
+    items: items.map((item) => ({ outboxId: item.outboxId, ok: true as const, externalId: "991" })),
+    credit: null,
+  });
+
+  it("Booking.com 대화 — DB 의 묶음(reply_group_id · group_index)으로 글 + 첫 사진을 한 줄, 둘째는 「(2/2)」 · 세 줄 다 sent", async () => {
+    setup({ channel: "booking" });
+    fake.tables.guest_message_outbox.push(groupText(), photoOutbox(uuid(561), 1), photoOutbox(uuid(562), 2));
+    const send = vi.fn(async (items: Array<{ outboxId: string }>) => sentItems(items));
+    await run(send, () => new Uint8Array(JPEG_HEAD));
+    const sent = send.mock.calls.map(([items]) => (items as Array<{ outboxId: string; body: string; attachment?: { name: string }; companionOutboxIds?: string[] }>)[0]);
+    expect(sent.map((item) => [item.outboxId, item.body, item.attachment?.name ?? null, item.companionOutboxIds ?? []])).toEqual([
+      [uuid(560), "Here is the map", "photo-1.jpg", [uuid(561)]],
+      [uuid(562), "(2/2)", "photo-2.jpg", []],
+    ]);
+    expect(fake.tables.guest_message_outbox.map((row) => [row.status, row.external_id ?? null])).toEqual([
+      ["sent", "991"],
+      ["sent", "991"],
+      ["sent", "991"],
+    ]);
+  });
+
+  it("Booking.com 합친 줄에서 어댑터가 던지면 글 줄 · 첫 사진 줄 둘 다 uncertain(다시 보내지 않음)", async () => {
+    setup({ channel: "booking" });
+    fake.tables.guest_message_outbox.push(groupText(), photoOutbox(uuid(561), 1), photoOutbox(uuid(562), 2));
+    const send = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    await expect(run(send, () => new Uint8Array(JPEG_HEAD))).rejects.toThrow();
+    expect(fake.tables.guest_message_outbox.map((row) => row.status)).toEqual(["uncertain", "uncertain", "queued"]);
+  });
+
+  it("Booking.com 합친 줄의 결과는 한 문장으로 같이 적는다 — 그 저장이 실패하면 두 줄 다 uncertain(한쪽만 sent 로 남지 않음)", async () => {
+    setup({ channel: "booking" });
+    fake.tables.guest_message_outbox.push(groupText(), photoOutbox(uuid(561), 1));
+    const client = fake.client as unknown as { from: (table: string) => Record<string, unknown> };
+    const realFrom = client.from;
+    let failSave = true;
+    client.from = (table: string) => {
+      const api = realFrom(table);
+      if (table !== "guest_message_outbox") return api;
+      const realUpdate = api.update as (value: Record<string, unknown>) => Record<string, unknown>;
+      api.update = (value: Record<string, unknown>) => {
+        const chain = realUpdate(value);
+        if (value.status === "sent" && failSave) {
+          failSave = false;
+          chain.select = () => Promise.resolve({ data: null, error: { message: "boom" } });
+        }
+        return chain;
+      };
+      return api;
+    };
+    const send = vi.fn(async (items: Array<{ outboxId: string }>) => sentItems(items));
+    await run(send, () => new Uint8Array(JPEG_HEAD));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(fake.tables.guest_message_outbox.map((row) => [row.status, row.error_code ?? null, row.external_id ?? null])).toEqual([
+      ["uncertain", "save_failed", null],
+      ["uncertain", "save_failed", null],
+    ]);
+  });
+
+  it("Booking.com 합친 줄의 sent 는 두 줄을 한 번에 적는다", async () => {
+    setup({ channel: "booking" });
+    fake.tables.guest_message_outbox.push(groupText(), photoOutbox(uuid(561), 1));
+    const send = vi.fn(async (items: Array<{ outboxId: string }>) => sentItems(items));
+    await run(send, () => new Uint8Array(JPEG_HEAD));
+    const sentWrites = fake.writes.filter(
+      (w) => w.table === "guest_message_outbox" && w.op === "update" && (w.payload as { status?: string }).status === "sent",
+    );
+    expect(sentWrites.map((w) => (w.matched ?? []).map((row) => row.id))).toEqual([[uuid(560), uuid(561)]]);
   });
 
   const textOutbox = (id: string, at: string) => ({

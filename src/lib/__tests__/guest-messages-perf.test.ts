@@ -244,7 +244,7 @@ describe("웹훅 넣기 — 왕복 줄이기", () => {
     expect(db.inFlight.guest_messages.max).toBeGreaterThanOrEqual(3);
     // 자동 안내 줄 읽기는 앞당기지 않는다 — 찾기 · 메아리 읽기 **뒤에** 한 번(발송 처리와 겹칠 때 낡은 줄을 읽지 않게).
     const autoIndex = db.reads.findIndex((read) => read.table === "guest_message_outbox" && read.columns === "id, external_id");
-    const echoIndex = db.reads.findIndex((read) => read.table === "guest_message_outbox" && read.columns === "id, status, external_id, body, sent_at, created_at, claimed_at, attachments, group_index");
+    const echoIndex = db.reads.findIndex((read) => read.table === "guest_message_outbox" && read.columns === "id, status, external_id, body, sent_at, created_at, claimed_at, attachments, group_index, reply_group_id");
     const lastLookup = db.reads.map((read) => read.columns).lastIndexOf("external_id, read_at");
     expect(db.reads.filter((read) => read.table === "guest_message_outbox" && read.columns === "id, external_id")).toHaveLength(1);
     expect(echoIndex).toBeGreaterThan(lastLookup);

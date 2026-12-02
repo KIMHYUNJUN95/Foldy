@@ -410,7 +410,7 @@ Editable fields during `submitted`:
 
 After status leaves `submitted`, the main suggestion body becomes author read-only.
 
-**잠금은 DB 가 정한다(2026-12-02, `202612020006`, 운영 미적용).** `update_staff_suggestion` 은 13개 인자(`p_author` 추가) —
+**잠금은 DB 가 정한다(2026-12-02, `202612020006`, 운영 적용 완료 2026-12-02 · 함수 13인자 · anon 권한 없음 · authenticated SELECT 만 확인).** `update_staff_suggestion` 은 13개 인자(`p_author` 추가) —
 UPDATE 에 `created_by_user_id = p_author and status = 'submitted'` 를 걸고, 고친 줄이 없으면 `suggestion_locked`(P0001)를 던진다
 (참조 다시 쓰기도 같은 거래라 함께 되돌려짐). 서버 액션은 이 오류를 `?error=locked` 로 돌린다. `deleteStaffSuggestion` 도
 DELETE 에 `created_by_user_id` · `status = 'submitted'` 를 걸고 `.select("id")` 로 지운 줄을 센다 — 0줄 `{ ok:false, error:"locked" }`,

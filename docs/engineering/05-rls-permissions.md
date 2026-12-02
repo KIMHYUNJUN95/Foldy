@@ -2392,7 +2392,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `guest_message_enqueue_reply` 새 판: anon · authenticated · PUBLIC 실행 회수, service_role 만(PGlite 확인).
 
 
-## 제안함 직접 쓰기 회수 · 수정 잠금(2026-12-02) (`202612020006_staff_suggestions_lock_and_revoke`, **운영 미적용**)
+## 제안함 직접 쓰기 회수 · 수정 잠금(2026-12-02) (`202612020006_staff_suggestions_lock_and_revoke`, **운영 적용 완료 2026-12-02 · 함수 13인자 · anon 권한 없음 · authenticated SELECT 만 확인**)
 
 - **왜:** 2026-12-02 운영 확인 — 제안함 네 표에 anon 이 TRUNCATE 포함 모든 권한, authenticated 가 INSERT · UPDATE · DELETE 를 갖고 있었다.
   쓰기 RLS 정책이 없어 줄 단위 쓰기는 막혀 있었지만 TRUNCATE 는 RLS 를 타지 않는다. 게시판 · 버그 신고(`202611250004`)와 같은 방식으로

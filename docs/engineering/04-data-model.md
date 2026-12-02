@@ -2829,7 +2829,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 시험: `src/lib/__tests__/guest-message-reply-photos-sql.test.ts`(PGlite 로 두 번 적용 · 권한 · 줄 모양 · 거절 · 조직 확인 · 글 줄 시각 · 키 부딪침 · 잡기 — 앞 줄 sending / 미뤄진 queued 면 안 잡음 · 같이 받으면 잡음 · 끝난 줄은 안 막음 · 다른 대화 · 자동 안내 · 다른 조직). PGlite 는 저장소 의존성이 아니라 `FOLDY_PGLITE_DIR` 이 있을 때만 DB 칸을 돈다 — 보통 `npm test` 에서는 파일 내용 확인만(DB 칸은 건너뜀). 진짜 동시 두 번 누름은 한 연결 PGlite 로 재현할 수 없어, 부딪침은 키를 미리 넣어 흉내 낸다. 타입: `src/types/database.ts`.
 
 
-## 2026-12-02 제안함 직접 쓰기 회수 · 수정 잠금(2026-12-02) (`202612020006_staff_suggestions_lock_and_revoke.sql`, **운영 미적용**)
+## 2026-12-02 제안함 직접 쓰기 회수 · 수정 잠금(2026-12-02) (`202612020006_staff_suggestions_lock_and_revoke.sql`, **운영 적용 완료 2026-12-02 · 함수 13인자 · anon 권한 없음 · authenticated SELECT 만 확인**)
 
 - 표 모양은 그대로. `update_staff_suggestion` 을 12개 → **13개 인자**(`p_author uuid` 를 셋째로)로 다시 만든다(예전 함수 drop). UPDATE 에
   `created_by_user_id = p_author and status = 'submitted'` 조건, 고친 줄이 없으면 `suggestion_locked`(P0001). `security definer` ·

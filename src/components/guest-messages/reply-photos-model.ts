@@ -105,6 +105,42 @@ export function dragCarriesFiles(types: ArrayLike<string> | null | undefined): b
   return Array.from(types).includes("Files");
 }
 
+// ── 고른 파일의 형식 판정(47 §4-1 「사진 답장」 — 형식 표) ─────────────────────
+
+type FileLike = { type: string; name: string };
+
+const HEIC_MIMES = new Set(["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"]);
+const HEIC_EXT_RE = /\.(heic|heif)$/i;
+
+/**
+ * HEIC/HEIF(아이폰 사진)인가 — 형식 표시가 HEIC 이거나, 형식 표시가 없을 때(빈 문자열 · `application/octet-stream`, PC 크롬이 자주
+ * 이렇게 준다) 이름 끝이 .heic/.heif. 형식 표시가 다른 사진(JPEG 등)이면 이름만으로 HEIC 로 보지 않는다.
+ */
+export function isHeicFile(file: FileLike): boolean {
+  const type = (file.type || "").toLowerCase();
+  if (HEIC_MIMES.has(type)) return true;
+  return (type === "" || type === "application/octet-stream") && HEIC_EXT_RE.test(file.name || "");
+}
+
+/** 사진으로 받아 볼 파일인가(고르기 · 붙여넣기 · 끌어 놓기 공통) — `image/*`, 형식 표시가 없는 파일, HEIC. 열 수 없으면 「열 수 없는 사진」. */
+export function isPhotoCandidate(file: FileLike): boolean {
+  return !file.type || file.type.startsWith("image/") || isHeicFile(file);
+}
+
+/** 앱이 줄이는 긴 변(공용 압축 기본값과 같다) — 이보다 큰 PNG 는 JPEG 로 줄인다. */
+export const REPLY_PHOTO_MAX_DIM = 1600;
+
+/**
+ * PNG 를 PNG 그대로 보낼지 — 채널이 PNG 를 받고(Airbnb · Booking.com 모두), 3MB 이하이며, 긴 변이 줄이기 기준(1600px) 이하일 때만.
+ * 아니면 지금처럼 JPEG 로 줄인다(투명한 곳은 흰 바탕).
+ */
+export function keepPngAsIs(input: { mime: string; bytes: number; width: number; height: number; acceptsPng: boolean }): boolean {
+  if (input.mime !== "image/png" || !input.acceptsPng) return false;
+  if (!(input.bytes > 0) || input.bytes > REPLY_PHOTO_LIMITS.maxBytes) return false;
+  if (!(input.width > 0) || !(input.height > 0)) return false;
+  return Math.max(input.width, input.height) <= REPLY_PHOTO_MAX_DIM;
+}
+
 export type PhotoComposerState = {
   /** 사진 줄을 보일지(막혔으면 숨김 — 상태는 그대로). */
   visible: boolean;
@@ -280,7 +316,7 @@ export type BuildAttachDeps = {
 
 /** 고른 파일을 줄여 「올리는 중」 칸으로(큰 GIF 는 「고르기 기다림」 칸). 떠났으면 빈 목록(만든 미리 보기 주소는 모두 놓는다). */
 export async function buildAttachItems(files: readonly File[], deps: BuildAttachDeps): Promise<AttachItem[]> {
-  const images = files.filter((file) => !file.type || file.type.startsWith("image/"));
+  const images = files.filter(isPhotoCandidate);
   if (images.length === 0) return [];
   const room = deps.room();
   if (room === 0 || images.length > room) deps.onNotice("max");

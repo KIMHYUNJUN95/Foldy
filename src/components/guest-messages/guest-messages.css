@@ -1630,8 +1630,8 @@ body:has(.gm-cand-m) .toast-dock [role="status"],
 .gm-att-btn svg { flex: none; }
 .gm-att-btn:disabled { opacity: 0.4; cursor: default; }
 .gm-att-reason { display: block; }
-/* 끌어 놓기(PC) — 답장 칸 위에 옅은 보라 윤곽 + 안내. 움직임은 투명만(줄인 움직임 설정에서도 그대로 — 위치 이동 없음). */
-.gm-composer--pc { position: relative; }
+/* 끌어 놓기(PC · 모바일 태블릿 폭 — data-dropzone) — 답장 칸 위에 옅은 보라 윤곽 + 안내. 움직임은 투명만(줄인 움직임 설정에서도 그대로 — 위치 이동 없음). */
+.gm-composer--pc, .gm-composer[data-dropzone] { position: relative; }
 .gm-drop {
   position: absolute;
   inset: -6px;

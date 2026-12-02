@@ -18,11 +18,13 @@ const nextId = () => `rp-${Date.now().toString(36)}-${(seq += 1)}`;
 
 /**
  * `acceptsGif` = 이 대화 채널이 GIF 를 받는다(Airbnb — `channelAcceptsGif`). 아니면 GIF 는 첫 장면 JPEG 로 바뀌어 올라간다.
+ * `acceptsPng` = 이 대화 채널이 PNG 를 받는다(Airbnb · Booking.com). 받으면 작은 PNG 는 PNG 그대로 올라간다(`keepPngAsIs`).
  */
 export function useReplyPhotos(
   conversationId: string,
   onNotice: (notice: ReplyPhotoNotice) => void,
   acceptsGif = false,
+  acceptsPng = false,
 ) {
   const [items, dispatch] = useReducer(attachReducer, []);
   /** 고른 뒤 줄에 들어오기 전(줄이는 중)인 묶음 수 — 그동안 보내기를 끈다. */
@@ -98,7 +100,7 @@ export function useReplyPhotos(
       try {
         fit = await buildAttachItems(files, {
           room: () => remainingSlots(itemsRef.current),
-          prepare: (file) => prepareReplyPhoto(file, { acceptsGif }),
+          prepare: (file) => prepareReplyPhoto(file, { acceptsGif, acceptsPng }),
           createUrl: (blob) => URL.createObjectURL(blob),
           revoke: (url) => URL.revokeObjectURL(url),
           isDisposed: () => disposedRef.current,
@@ -118,7 +120,7 @@ export function useReplyPhotos(
       // 큰 GIF(고르기 기다림)는 올리지 않는다 — 「멈춘 사진으로」를 누르면 그때 바꿔 올린다.
       await upload(fit.filter((item) => item.status === "uploading"));
     },
-    [upload, acceptsGif],
+    [upload, acceptsGif, acceptsPng],
   );
 
   /** 큰 GIF → 「멈춘 사진으로」: 첫 장면 JPEG 로 바꿔 올린다. 바꾸지 못하면 칸을 빼고 알린다. */

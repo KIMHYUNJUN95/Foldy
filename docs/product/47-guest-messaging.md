@@ -269,7 +269,18 @@ Beds24 예약 웹훅 ──▶ /api/beds24/webhook (기존) ──▶ 메시지 
 - **GIF (2026-11-30)**: 채널마다 받는 형식은 **한 규칙**(`replyPhotoMimesFor(channel)` · `isReplyPhotoMimeForChannel` · `channelAcceptsGif` — `src/lib/guest-messages/reply-photos.ts`): Airbnb = JPEG · PNG · GIF, Booking.com = JPEG · PNG.
   화면: Airbnb 대화의 GIF 는 줄이지 않고 원본 그대로(`image/gif` · 경로 `.gif`) — 3MB 넘으면 칸에 「GIF가 너무 커요 — 멈춘 사진으로 보낼까요?」를 묻고(말없이 바꾸지 않는다) 「멈춘 사진」을 누르면 첫 장면 JPEG 로 바꿔 올리고, 싫으면 ✕ 로 뺀다. Booking.com 대화의 GIF 는 첫 장면 JPEG 로 바꾸고 칸에 「멈춤」 꼬리표 + 안내 「움직이지 않는 사진으로 보내요」. 바꾸지 못하면(그리기 실패 → 원본 GIF 가 그대로 돌아옴) 「이 사진은 열 수 없어요」로 막는다(GIF 가 몰래 새지 않게).
   서버가 세 곳에서 채널 형식을 다시 본다: 올림 자리 받기(`prepareGuestReplyPhotoUpload` — 아니면 `photo_type`) · 넣기(`sendGuestReply` — `photo_type`) · 발송 작업(`loadOutboxPhoto` — 이 채널이 받지 않는 형식이면 내려받지 않고 `failed · attachment_invalid`, 어댑터도 `photo_channel` 로 거절). 앞 바이트에 GIF(`47 49 46 38 37|39 61`)를 더했다. DB 함수는 `202611300002_guest_message_reply_photo_gif.sql`(같은 인자 create or replace) — 대화의 `channel` = 'airbnb' 일 때만 `image/gif`, 경로 끝이 형식과 맞아야 한다(.jpg · .png · .gif). `p_provider` 는 늘 'beds24' 라 채널은 대화 줄에서 읽는다. **운영 적용 전**(DB 먼저든 앱 먼저든 깨지지 않는다 — 앱만 먼저면 Airbnb GIF 답장이 「bad photo」로 넣기 실패, 글 · JPEG 는 그대로).
-- **한도**: 한 답장에 5장 · JPEG / PNG(+ Airbnb 만 GIF) · 한 장 3MB(화면이 긴 변 1600px JPEG 로 줄여 올리고, 그래도 넘으면 1200px · 품질 0.6 으로 한 번 더 — 또 넘으면 「사진이 너무 커요」로 막는다). 사진만 보내도 된다. 내부 메모 · 미니 답장 칸 · 초안에는 사진을 넣지 않는다. Airbnb · Booking.com 예약만(그 밖 OTA → `photo_channel`). 취소된 예약 → `booking_not_sendable`.
+- **형식 · 입력 넓힘 (2026-12-02, 마이그레이션 없음)**: 화면이 고른 사진을 이렇게 바꾼다(서버 · 발송 작업 · DB 함수는 이미 JPEG · PNG 를 받아 그대로 — `.png` 경로 · 앞 바이트 `89 50 4E 47` · 버킷 형식 목록 확인).
+
+  | 고른 사진 | Airbnb | Booking.com |
+  |---|---|---|
+  | JPEG · WebP 등 | 긴 변 1600px JPEG | 같음 |
+  | PNG — 3MB 이하 **그리고** 긴 변 1600px 이하 | **PNG 그대로**(투명 그대로) | 같음 |
+  | PNG — 그보다 큼 | JPEG 로 줄임(투명한 곳 흰 바탕) | 같음 |
+  | GIF | 3MB 까지 그대로 · 넘으면 「멈춘 사진」 고르기 | 첫 장면 JPEG(「멈춤」) |
+  | HEIC/HEIF(아이폰 사진) | 브라우저가 열면(사파리) 그대로 JPEG 로 줄임 · 못 열면(PC 크롬 등) 그때만 `heic-to`(libheif)를 불러 JPEG 로 바꾼 뒤 줄임 · 그래도 실패면 「이 사진은 열 수 없어요」 | 같음 |
+
+  판정은 순수 함수 `keepPngAsIs` · `isHeicFile`(형식 표시 `image/heic|heif`, 또는 형식 표시가 없거나 `application/octet-stream` 인데 이름이 .heic/.heif) · `isPhotoCandidate`(`reply-photos-model.ts`). `heic-to` 는 **HEIC 를 골랐고 브라우저가 못 열 때만** 동적 `import()` — 일반 번들에 들어가지 않는다. 입력 길(넣기 단추 · 붙여넣기 · 끌어 놓기)은 §5-18.
+- **한도**: 한 답장에 5장 · JPEG / PNG(+ Airbnb 만 GIF) · 한 장 3MB(화면이 긴 변 1600px JPEG 로 줄여 올리고 — 작은 PNG 는 그대로, 위 표 — 그래도 넘으면 1200px · 품질 0.6 으로 한 번 더 — 또 넘으면 「사진이 너무 커요」로 막는다). 사진만 보내도 된다. 내부 메모 · 미니 답장 칸 · 초안에는 사진을 넣지 않는다. Airbnb · Booking.com 예약만(그 밖 OTA → `photo_channel`). 취소된 예약 → `booking_not_sendable`.
 - **올리기**: 사진 바이트는 서버 액션을 지나지 않는다(1MB 한도). `prepareGuestReplyPhotoUpload({ conversationId, count, mimes })`(`src/actions/guest-messages.ts`, 공용 — 답장과 같은 `guest_messages.reply`, 실패는 `forbidden` 등으로 돌려줌) 가 조직 · 대화 · 채널 · 취소를 보고
   `guest-message-media` 버킷 `<조직>/<대화>/out/<올림 uuid>/<n>.jpg|png|gif` 의 **서명된 올림 자리**를 준다. 화면은 `uploadToSignedUrl` 과 같은 요청을 XHR 로 바로 올리고(진행 고리를 실제 올린 바이트로 그리려고 — `reply-photo-upload.ts`), 그 경로를 `sendGuestReply({ ..., photos })` 로 보낸다. 화면은 §5-18.
 - **넣기**(`sendGuestReply` · DB 함수 `guest_message_enqueue_reply(…, p_photos)`): 서버가 경로 모양 · 조직 · 대화(`isOrgOutgoingMediaPath` — 받은 사진 사본의 `isOrgMediaPath` 는 그대로) · 저장소에 실제로 있는지 · 크기 · 형식(저장소 형식 정보가 없으면 거절) · **파일 앞 바이트**(넣을 때 한 번 읽는다 — 아니면 `photo_type`) · 채널 · 취소를 **다시** 본다.
@@ -650,7 +661,7 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 
 서버 · DB 는 §4-1 「사진 답장」. 화면은 PC 콘솔 · 모바일 대화가 같은 `Composer`(`gm-parts.tsx`) — 사진 조각은 `reply-photo-parts.tsx` · 상태 `use-reply-photos.ts` · 규칙(순수) `reply-photos-model.ts` · 올리기 `reply-photo-upload.ts`.
 
-- **넣기 단추**: PC 는 도구 줄 맨 앞 「사진 넣기」(`gm-btn` + 사진 아이콘), 폰 · 폴드 · 태블릿은 도구 줄 맨 앞 아이콘만 칩(`gm-chipbtn--icon` 40×32, 터치 기기 44, `aria-label` 「사진 넣기」). 숨긴 파일 칸 `accept="image/*" multiple`. PC 는 답장 칸에 **⌘V · Ctrl+V 로 사진 붙이기**도 된다(사용자 결정 5). **PC 끌어 놓기**(2026-12-02, 폰 · 폴드 · 태블릿은 없음): 바탕화면 · 폴더의 파일을 답장 칸(사진 줄 · 입력 칸 · 아래 줄 전체)으로 끌어 놓으면 단추 · 붙이기와 **같은 `addPhotos`** 로 들어간다 — 5장 한도 · 채널별 형식 · GIF · 「열 수 없어요」 · 「사진은 5장까지」 알림이 그대로(이미지가 아닌 파일은 단추와 같이 「이 사진은 열 수 없어요」). 파일을 끌 때만 반응(`dragCarriesFiles` — `dataTransfer.types` 에 `Files`; 글 · 링크 끌기는 무시) · 안쪽 칸을 넘나드는 깜빡임은 깊이 수로 막는다. 끄는 동안 답장 칸 위에 옅은 보라 점선 윤곽 + 「여기에 놓으면 사진이 들어가요」(`photoDropHere`, 140ms 투명, 위치 움직임 없음 · 줄인 움직임 설정이면 거의 즉시). 막힌 곳(내부 메모 · 취소된 예약 · 사진 안 되는 채널 · 답장 막힘 · 보내는 중 · 번역 확인 중)은 윤곽 없이 놓아도 아무 일 없다(브라우저가 파일을 열지 않게 `preventDefault` 만). Airbnb · Booking.com 이 아닌 대화 · 답장 막힌 대화에는 단추가 없다.
+- **넣기 단추**: PC 는 도구 줄 맨 앞 「사진 넣기」(`gm-btn` + 사진 아이콘), 폰 · 폴드 · 태블릿은 도구 줄 맨 앞 아이콘만 칩(`gm-chipbtn--icon` 40×32, 터치 기기 44, `aria-label` 「사진 넣기」). 숨긴 파일 칸 `accept="image/*" multiple`. 답장 칸에 **사진 붙이기**(PC ⌘V · Ctrl+V — 사용자 결정 5, **모바일도 2026-12-02** — 길게 눌러 붙여넣기 등 클립보드에 사진 파일이 있으면 같은 `addPhotos`, 글 붙여넣기는 그대로, 막힌 상태는 PC 와 같음). **끌어 놓기**(PC 2026-12-02 · **모바일 태블릿 폭 ≥1000×≥600(`useIsTablet`) 2026-12-02** — 폰 · 폴드는 없음): 바탕화면 · 폴더의 파일을 답장 칸(사진 줄 · 입력 칸 · 아래 줄 전체)으로 끌어 놓으면 단추 · 붙이기와 **같은 `addPhotos`** 로 들어간다 — 5장 한도 · 채널별 형식 · GIF · 「열 수 없어요」 · 「사진은 5장까지」 알림이 그대로(이미지가 아닌 파일은 단추와 같이 「이 사진은 열 수 없어요」). 파일을 끌 때만 반응(`dragCarriesFiles` — `dataTransfer.types` 에 `Files`; 글 · 링크 끌기는 무시) · 안쪽 칸을 넘나드는 깜빡임은 깊이 수로 막는다. 끄는 동안 답장 칸 위에 옅은 보라 점선 윤곽 + 「여기에 놓으면 사진이 들어가요」(`photoDropHere`, 140ms 투명, 위치 움직임 없음 · 줄인 움직임 설정이면 거의 즉시). 막힌 곳(내부 메모 · 취소된 예약 · 사진 안 되는 채널 · 답장 막힘 · 보내는 중 · 번역 확인 중)은 윤곽 없이 놓아도 아무 일 없다(브라우저가 파일을 열지 않게 `preventDefault` 만). Airbnb · Booking.com 이 아닌 대화 · 답장 막힌 대화에는 단추가 없다.
 - **넣은 사진 줄**(답장 칸 바로 위 `gm-att`): PC 72px 칸, 폰 64px 가로로 넘김(스크롤바 없음), 폴드 이상(≥600px) 72px. 끝에 「＋ n/5」 칸(5장이면 사라짐, 숫자는 고정폭). 사진마다 ✕(22px 어두운 반투명, 누를 자리 넓힘).
   올리는 중 = 옅은 덮개 + **실제 올린 바이트로 도는 고리**. 못 올림 = 어두운 덮개 + 「다시 올리기」(폰은 짧게 「다시」 · 「再試行」 · 「Retry」) — 사진 전체가 다시 올리기 단추, 그 사진만 새 자리로 다시 올린다.
 - **안내 줄**: 사진이 있으면 안내 뒤 「· 사진은 한 장씩 따로 메시지로 나가요」, 5장이면 「· 사진은 5장까지」, 올리는 중이면 안내가 「사진이 다 올라가면 보낼 수 있어요」. 못 올린 사진이 있으면 빨간 줄 「올리지 못한 사진이 있어요 — 다시 올리거나 빼 주세요」.
@@ -661,9 +672,18 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 - **움직임**: 들어옴 scale .95 + 투명 200ms `cubic-bezier(0.23,1,0.32,1)`(@starting-style) · 뺌 150ms 뒤 남은 칸 FLIP 200ms · 누름 ＋ .97 · ✕ .9 · 보내기 .94 · 줄인 움직임 설정이면 투명 150ms 만. transform · opacity 만 움직인다.
 - 서명 올림 자리는 서버가 `createSignedUploadUrl(path)`(덮어쓰기 없음)로 만든다 — 덮어쓰기 여부는 토큰을 만들 때 정해지고, 화면의 `x-upsert: false` 는 같은 값을 다시 보낼 뿐이다. 경로마다 새 올림 uuid 라 다른 답장의 사진을 덮을 자리도 없다.
 - 공용 조각: 오류 문구 `errorText` · 확인 창 `GmConfirm` 은 `gm-common.tsx`(`gm-parts` 가 예전 경로로 다시 내보냄 — 사진 조각과 서로 부르지 않게).
-- **GIF**(2026-11-30, §4-1 「사진 답장」 GIF): 파일 칸 `accept="image/*"` 가 GIF 를 포함한다. Airbnb 대화는 3MB 까지 GIF 를 그대로(움직임 그대로) 올린다. 3MB 넘는 GIF 는 올리지 않고 칸에 어두운 덮개 + 「멈춘 사진」(누르면 첫 장면 JPEG 로 바꿔 올림 · `aria-label` 「사진 n 멈춘 사진으로 바꿔 보내기」, ✕ 로 빼기), 안내 줄은 「GIF가 너무 커요 — 멈춘 사진으로 보낼까요?」 · 고를 때까지 보내기 꺼짐(번역 확인 창 포함). Booking.com 대화(또는 바꾸기로 고른 GIF)는 칸 왼쪽 아래 작은 「멈춤」 꼬리표(움직임 없음, 읽기 프로그램에는 「사진 n은 움직이지 않는 사진으로 보내요」) + 안내 뒤 「· 움직이지 않는 사진으로 보내요」(5장 꽉 차면 한도 안내가 먼저, 빈 GIF 파일은 「이 사진은 열 수 없어요」). 상태 `gif_choice` · 칸 `note: "still"` · 줄이기 `reply-photo-upload.ts` `prepareReplyPhoto(file, { acceptsGif })` · `convertGifToStill`.
+- **GIF**(2026-11-30, §4-1 「사진 답장」 GIF): 파일 칸 `accept="image/*"` 가 GIF 를 포함한다. Airbnb 대화는 3MB 까지 GIF 를 그대로(움직임 그대로) 올린다. 3MB 넘는 GIF 는 올리지 않고 칸에 어두운 덮개 + 「멈춘 사진」(누르면 첫 장면 JPEG 로 바꿔 올림 · `aria-label` 「사진 n 멈춘 사진으로 바꿔 보내기」, ✕ 로 빼기), 안내 줄은 「GIF가 너무 커요 — 멈춘 사진으로 보낼까요?」 · 고를 때까지 보내기 꺼짐(번역 확인 창 포함). Booking.com 대화(또는 바꾸기로 고른 GIF)는 칸 왼쪽 아래 작은 「멈춤」 꼬리표(움직임 없음, 읽기 프로그램에는 「사진 n은 움직이지 않는 사진으로 보내요」) + 안내 뒤 「· 움직이지 않는 사진으로 보내요」(5장 꽉 차면 한도 안내가 먼저, 빈 GIF 파일은 「이 사진은 열 수 없어요」). 상태 `gif_choice` · 칸 `note: "still"` · 줄이기 `reply-photo-upload.ts` `prepareReplyPhoto(file, { acceptsGif, acceptsPng })` · `convertGifToStill`.
 - 문구 `guestMessages.photo*`(ko · ja · en). 시험: `src/components/guest-messages/__tests__/reply-photos-model.test.ts` · `reply-photo-upload-gif.test.ts` · `src/lib/__tests__/guest-messages-reply-photos.test.ts`(GIF 채널 규칙 · 서버 액션 · 발송) · `guest-message-reply-photo-gif-sql.test.ts`(PGlite).
-- **알고 둔 한계**: 올렸지만 보내지 않은 사진은 지우지 않는다(§4-1 ①). HEIC 는 브라우저가 열 수 있을 때만(사파리 됨, 크롬 · 안드로이드 대부분 「열 수 없어요」).
+- **입력 방법 · 형식 (2026-12-02)**:
+
+  | 입력 | PC | 폰 · 폴드 | 태블릿(≥1000×≥600) |
+  |---|---|---|---|
+  | 「사진 넣기」 단추(`accept="image/*"`) | ○ | ○ | ○ |
+  | 붙여넣기(클립보드 사진 파일) | ○ | ○ (2026-12-02) | ○ (2026-12-02) |
+  | 끌어 놓기 + 보라 윤곽(`.gm-drop`) + 창 가드 | ○ | ✕ | ○ (2026-12-02) |
+
+  셋 다 `addPhotos` 한 길(5장 · 채널 형식 · 알림 그대로). 형식 변환(PNG 그대로 · HEIC → JPEG)은 §4-1 「사진 답장」 표. 태블릿 끌어 놓기는 HTML 끌기 이벤트만 쓰고 모바일 셸의 뒤로 밀기(터치 이벤트)와 겹치지 않는다 — 끌기가 시작되면 브라우저가 터치를 `touchcancel` 로 끝낸다. 붙여넣기 · 끌어 놓기 파일 거르기는 `isPhotoCandidate`(형식 표시 없는 HEIC 도 통과). 시험 `reply-photo-formats.test.ts`.
+- **알고 둔 한계**: 올렸지만 보내지 않은 사진은 지우지 않는다(§4-1 ①). HEIC 는 2026-12-02 부터 브라우저가 못 열어도 `heic-to` 로 바꾼다(처음 한 번 약 3MB 내려받음 · 큰 사진은 몇 초) — 파일 고르기 `accept="image/*"` 에서 HEIC 가 보이는지는 OS 형식 등록에 따른다(맥 크롬 보임, 윈도는 HEIF 확장이 있으면). `heic-to` 는 LGPL-3.0(libheif) — 바꾸지 않은 npm 패키지를 따로 불러 쓰는 방식.
 
 **목록 줄 다시 그림(2026-11-30, 시안 08)**: 목록 줄의 얼굴 동그라미(`gm-ava`)를 뺐다 — 줄 사이 구분선(공용 0.5px · #E4E3E9 · 글자 시작점)이 이름 시작점에서 시작한다(PC 12px · 모바일 8px, 폴드 · 태블릿도 같은 칸 안쪽 여백). 채널 이름 뒤 「·」 는 따로 둔 조각(`gm-row__sep`)이지만 글자 사이 「 · 」 와 똑같이 공백 + 점 + 공백으로 그리고 줄 간격(6px)은 음수 여백으로 지워, 한 줄의 점 간격이 모두 같다(글이 없으면 「·」 도 안 나온다).
 

@@ -86,6 +86,7 @@ import { useReplyPhotos, type ReplyPhotoNotice } from "@/components/guest-messag
 import {
   canSendWithPhotos,
   dragCarriesFiles,
+  isPhotoCandidate,
   groupOutgoingPhotos,
   photosBusy,
   sentPhotoSelection,
@@ -93,7 +94,8 @@ import {
   photoComposerState,
   photoHintKey,
 } from "@/components/guest-messages/reply-photos-model";
-import { REPLY_PHOTO_LIMITS, channelAcceptsGif, isPhotoSendableChannel } from "@/lib/guest-messages/reply-photos";
+import { REPLY_PHOTO_LIMITS, channelAcceptsGif, isPhotoSendableChannel, isReplyPhotoMimeForChannel } from "@/lib/guest-messages/reply-photos";
+import { useIsTablet } from "@/components/shell/split-list";
 import { autoBookingStatus } from "@/lib/guest-messages/auto-model";
 import { GmConfirm, errorText, type GmNotify } from "@/components/guest-messages/gm-common";
 
@@ -980,7 +982,7 @@ export function Composer({
       "error",
     );
   };
-  const photosApi = useReplyPhotos(row.id, photoNotice, channelAcceptsGif(row.channel));
+  const photosApi = useReplyPhotos(row.id, photoNotice, channelAcceptsGif(row.channel), isReplyPhotoMimeForChannel(row.channel, "image/png"));
   const photoChannelOk = isPhotoSendableChannel(row.channel);
   const bookingCancelled = autoBookingStatus(thread.reservation.bookingStatus, row.bookingStatus) === "cancelled";
   const photoBlock = photoBlockReason({ mode, cancelled: bookingCancelled, channelOk: photoChannelOk });
@@ -993,14 +995,17 @@ export function Composer({
     if (photoAddLocked) return;
     void photosApi.addFiles(files);
   };
-  // PC 끌어 놓기 — 사진 넣기 단추 · ⌘V 와 같은 `addPhotos` 로 들어간다(같은 한도 · 형식 · 알림). 막힌 곳(내부 메모 · 취소 · 보내는 중)은 겉그림 없이 받지 않는다.
+  // 끌어 놓기(PC · 모바일 태블릿 폭 ≥1000×≥600) — 사진 넣기 단추 · 붙여넣기와 같은 `addPhotos` 로 들어간다(같은 한도 · 형식 · 알림).
+  // 막힌 곳(내부 메모 · 취소 · 보내는 중)은 겉그림 없이 받지 않는다. 폰 · 폴드는 끌어 놓기 없음(예전 그대로).
+  const isTablet = useIsTablet();
+  const dropEnabled = variant === "pc" || isTablet;
   const [dropActive, setDropActive] = useState(false);
   const dragDepth = useRef(0);
   const dropLocked = photoAddLocked || Boolean(row.replyBlock);
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   // 답장 칸을 살짝 빗나가 놓아도 브라우저가 파일을 열어 쓰던 답장이 날아가지 않게, 칸 밖 파일 끌기는 창에서 막는다(글 · 링크 끌기는 그대로).
   useEffect(() => {
-    if (variant !== "pc") return;
+    if (!dropEnabled) return;
     const outside = (event: globalThis.DragEvent) =>
       dragCarriesFiles(event.dataTransfer?.types) && !(event.target instanceof Node && composerRootRef.current?.contains(event.target));
     const onOver = (event: globalThis.DragEvent) => {
@@ -1017,9 +1022,9 @@ export function Composer({
       window.removeEventListener("dragover", onOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, [variant]);
+  }, [dropEnabled]);
   const dragHandlers =
-    variant === "pc"
+    dropEnabled
       ? {
           onDragEnter: (event: DragEvent<HTMLDivElement>) => {
             if (!dragCarriesFiles(event.dataTransfer.types)) return;
@@ -1349,7 +1354,7 @@ export function Composer({
     ) : null;
 
   return (
-    <div ref={composerRootRef} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} {...dragHandlers}>
+    <div ref={composerRootRef} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} data-dropzone={dropEnabled ? "" : undefined} {...dragHandlers}>
       {dropActive ? (
         <div className="gm-drop" aria-hidden="true">
           <span className="gm-drop__text">{copy.photoDropHere}</span>
@@ -1509,17 +1514,13 @@ export function Composer({
                   }
                 }}
                 onScroll={(event) => setFieldScroll(event.currentTarget.scrollTop)}
-                onPaste={
-                  variant === "pc"
-                    ? (event) => {
-                        // ⌘V · Ctrl+V 로 사진 붙이기(PC 만 — 사용자 결정 5). 글이 함께 있으면 글은 그대로 들어간다.
-                        const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
-                        if (files.length === 0 || photoAddLocked) return;
-                        if (!event.clipboardData.getData("text/plain")) event.preventDefault();
-                        addPhotos(files);
-                      }
-                    : undefined
-                }
+                onPaste={(event) => {
+                  // 사진 붙이기(⌘V · Ctrl+V · 모바일 길게 눌러 붙여넣기 — 2026-12-02 모바일도). 글이 함께 있으면 글은 그대로 들어간다.
+                  const files = Array.from(event.clipboardData.files).filter(isPhotoCandidate);
+                  if (files.length === 0 || photoAddLocked) return;
+                  if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+                  addPhotos(files);
+                }}
                 readOnly={aiLoading}
                 aria-busy={aiLoading || undefined}
                 onKeyDown={(event) => {

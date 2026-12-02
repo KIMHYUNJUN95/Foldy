@@ -60,6 +60,10 @@ export function silenceAlert(
 export async function collectHealthAlerts(supabase: Client, organizationId: string, now: Date): Promise<HealthAlert[]> {
   const alerts: HealthAlert[] = [];
   const since = new Date(now.getTime() - LOOKBACK_MS).toISOString();
+  // 예약 맞추기 기록은 전체 실행(`organization_id` 없음 — 정기 실행은 늘 이것) 또는 **이 조직만** 실행한 것(`?organizationId=`)만 본다
+  // (2026-12-02). 다른 조직만 보정한 기록이 이 조직의 멈춤을 가리거나, 그 실패가 이 조직 경보로 오면 안 된다.
+  // 207(일부 실패)은 「돌았다」로 센다(< 400) — pg_cron 의 건너뛰기 기준(`beds24_reconcile_cron_fire`)과 같다.
+  const reconcileScope = `organization_id.is.null,organization_id.eq.${organizationId}`;
 
   const [webhook, reconcileOk, reconcileFailed, priceFailed, priceOpen, review] = await Promise.all([
     supabase
@@ -74,6 +78,7 @@ export async function collectHealthAlerts(supabase: Client, organizationId: stri
       .from("beds24_webhook_events")
       .select("received_at")
       .eq("trigger_source", "reconciliation")
+      .or(reconcileScope)
       .lt("http_status", 400)
       .order("received_at", { ascending: false })
       .limit(1)
@@ -82,6 +87,7 @@ export async function collectHealthAlerts(supabase: Client, organizationId: stri
       .from("beds24_webhook_events")
       .select("id, received_at, error_message")
       .eq("trigger_source", "reconciliation")
+      .or(reconcileScope)
       .gte("http_status", 400)
       .gte("received_at", since)
       .order("received_at", { ascending: true })

@@ -9,7 +9,7 @@ import {
 } from "@/lib/beds24/unverified-recheck";
 import { recordBeds24ReconciliationEvent } from "@/lib/beds24/webhook-events";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { requestMatchesSecret } from "@/lib/api-secret";
+import { authorizeCronSecretOrVaultToken } from "@/lib/cron-token-auth";
 
 // Beds24 예약 수집의 운영 보정(안전망).
 //
@@ -19,9 +19,10 @@ import { requestMatchesSecret } from "@/lib/api-secret";
 // 빠진 것을 upsert 한다. 그래서 누락되었거나 전달되지 않은 웹훅이
 // 캘린더에서 보이지 않게 남지 않고 다음 실행 때 복구된다.
 //
-// Vercel Cron 이 매일 실행한다(vercel.json 참고). Beds24 웹훅 시크릿으로
-// 수동 실행도 가능하다. 개발 전용 backfill 라우트가 아니며 운영에서 실행해도
-// 안전하고 의도적으로 멱등이다(순수 upsert).
+// 트리거 셋(2026-12-02): ① Supabase pg_cron 6시간마다(주 경로 — `202612020001_beds24_reconcile_cron.sql`,
+// 최근 5시간 안에 성공한 보정이 있으면 건너뛴다) ② GitHub Actions 6시간마다(`.github/workflows/beds24-reconcile.yml`)
+// ③ Vercel Cron 하루 한 번(vercel.json). GitHub 스케줄이 늦거나 몇 번씩 건너뛰어(2026-12-01 세 번 연속) pg_cron 을 더했다.
+// 개발 전용 backfill 라우트가 아니며 운영에서 실행해도 안전하고 의도적으로 멱등이다(순수 upsert).
 
 export const dynamic = "force-dynamic";
 // 한 구간에 수백 행을 보충하면 기본 서버리스 타임아웃을 넘을 수 있어
@@ -29,14 +30,19 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * 보정 호출 인증 — `Authorization: Bearer <CRON_SECRET>` 하나(Vercel Cron 자동 · GitHub Actions · 수동).
- * `BEDS24_WEBHOOK_SECRET` 은 받지 않는다(2026-11-13) — Beds24 웹훅 설정 화면에 보이는 값이라. 쿼리(`?secret=`)도 안 받는다.
- * `CRON_SECRET` 이 서버에 없으면 닫혀 있다(404).
+ * 보정 호출 인증 — `Authorization: Bearer` 만(쿼리 `?secret=` 은 안 받는다).
+ *  - `CRON_SECRET` — Vercel Cron 자동 · GitHub Actions · 수동.
+ *  - pg_cron Vault 토큰 — `beds24_reconcile_cron_token_ok()` 로 맞는지만 묻는다(값은 앱이 모른다).
+ * `BEDS24_WEBHOOK_SECRET` 은 받지 않는다(2026-11-13) — Beds24 웹훅 설정 화면에 보이는 값이라.
+ * `CRON_SECRET` 이 서버에 없고 토큰도 아니면 닫혀 있다(404). 틀린 값은 403.
  */
-function authorize(request: NextRequest): { ok: true } | { ok: false; status: number } {
-  const cronSecret = process.env.CRON_SECRET?.trim();
-  if (!cronSecret) return { ok: false, status: 404 };
-  return requestMatchesSecret(request, [cronSecret]) ? { ok: true } : { ok: false, status: 403 };
+function authorize(request: NextRequest) {
+  return authorizeCronSecretOrVaultToken(
+    request,
+    () => getSupabaseServiceClient(),
+    "beds24_reconcile_cron_token_ok",
+    "beds24/reconcile",
+  );
 }
 
 function isUuid(value: string | null) {
@@ -50,7 +56,7 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ ok: true, paused: true }, { status: 202 });
   }
 
-  const auth = authorize(request);
+  const auth = await authorize(request);
   if (!auth.ok) {
     return NextResponse.json({ ok: false, error: auth.status === 404 ? "not_found" : "forbidden" }, { status: auth.status });
   }

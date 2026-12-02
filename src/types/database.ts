@@ -8791,6 +8791,8 @@ export type Database = {
       beds24_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
       guest_messages_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
       guest_messages_cron_fire: { Args: { p_kind: string }; Returns: string }
+      beds24_reconcile_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
+      beds24_reconcile_cron_fire: { Args: never; Returns: string }
       apply_membership_change: {
         Args: {
           p_actor_user_id: string

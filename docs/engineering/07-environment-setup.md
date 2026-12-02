@@ -313,7 +313,7 @@ Usage:
   | `POST · GET /api/beds24/webhook` | Beds24 (예약 · 가격 V1 배달, 커스텀 헤더) | `BEDS24_WEBHOOK_SECRET` — `x-beds24-webhook-secret` · Bearer · `?secret=` | **503** `not_configured` (예전엔 통과) |
   | `/api/beds24/tick` | Supabase pg_cron (Vault `beds24_tick_token`) · 사람 | Bearer `CRON_SECRET` · Vault 토큰 | 토큰 대조만 |
   | `/api/beds24/messages-reconcile` · `messages-backfill` | pg_cron (`guest_messages_cron_token`) · 사람 | Bearer `CRON_SECRET` · Vault 토큰 (`cron-auth.ts`) | 404 |
-  | `/api/beds24/reconcile` | Vercel Cron (자동 Bearer) + GitHub Actions `beds24-reconcile.yml` | Bearer `CRON_SECRET` | 404 |
+  | `/api/beds24/reconcile` | pg_cron (`beds24_reconcile_cron_token`, 2026-12-02) + Vercel Cron (자동 Bearer) + GitHub Actions `beds24-reconcile.yml` | Bearer `CRON_SECRET` · Vault 토큰 (`cron-token-auth.ts`) | 404 |
   | `/api/beds24/reviews-sync` · `reviews-sync/health` | GitHub Actions `beds24-reviews-sync.yml` · `beds24-reconcile.yml` | Bearer `CRON_SECRET` | 404 |
   | `/api/beds24/reviews-sync/relink` | 사람(일회성) | Bearer `CRON_SECRET` | 404 |
   | `/api/beds24/rates-sync` | GitHub Actions `beds24-rates-sync.yml` | Bearer `CRON_SECRET` | 404 |
@@ -483,6 +483,61 @@ select vault.update_secret(
 `beds24_tick_url` 을 `vault.update_secret(id, 'https://<새 도메인>/api/beds24/tick')` 로 고친다.
 잠시 끄려면 `select cron.unschedule('beds24-tick');`, 다시 켜려면 마이그레이션 ④의 `cron.schedule` 문을 다시 실행한다.
 
+### Beds24 예약 보정 정기 실행 (pg_cron + pg_net + Vault, 2026-12-02)
+
+예약 보정(`/api/beds24/reconcile`)을 **6시간마다 확실히** 돌린다. 지금까지 트리거는 GitHub Actions(`13 */6 * * *`) ·
+Vercel Cron(Hobby 라 하루 한 번, `0 19 * * *`)뿐이었는데 GitHub 스케줄이 몇 시간씩 늦고, 2026-12-01 에는 세 번 연속
+건너뛰어 자동화 관제실의 16시간 경보(`HEALTH_RECONCILE_STALE_MS`)가 울렸다(웹훅은 정상 — 빠진 데이터 없음).
+
+- 마이그레이션 `202612020001_beds24_reconcile_cron.sql` 이 전부 만든다 — Vault 토큰 `beds24_reconcile_cron_token`
+  (SQL 안에서 난수, 값은 어디에도 안 나옴), 함수 2개(`beds24_reconcile_cron_token_ok` · `beds24_reconcile_cron_fire`,
+  둘 다 SECURITY DEFINER · `search_path = ''` · service_role 만 실행), pg_cron 잡 `beds24-reconcile`
+  (`43 */6 * * *` — 00:43 · 06:43 · 12:43 · 18:43 UTC, GitHub 의 :13 과 엇갈림). **새 환경변수는 없다.**
+- 주소는 손님 메시지와 **같은 Vault `guest_messages_cron_base_url`** 을 쓴다(앱 주소 하나 — 도메인을 옮기면 한 번만 바꾼다).
+  없으면 마이그레이션이 `https://stay-ops-two.vercel.app` 로 만든다.
+- **최근 5시간 안에 성공한 전체 보정**(`beds24_webhook_events` 의 `trigger_source = 'reconciliation'` · `http_status < 400` ·
+  `organization_id is null`)이 있으면 부르지 않고 `recent` 로 끝난다 — GitHub · Vercel · 수동 실행이 제때 돌았으면 **pg_cron 쪽만**
+  한 번 더 부르지 않는다. GitHub · Vercel 은 이 기준 없이 늘 돌므로 pg_cron 실행과 하루 1~2번 겹칠 수 있다(보정은 멱등 — 크레딧만
+  조금 더 씀). 최악의 간격은 약 11시간(16시간 경보 전).
+- 「성공」에는 **207(일부 실패)도 들어간다** — 자동화 관제실 「예약 맞추기 성공 없음」 경보(`src/lib/automation/health.ts`)와 같은 기준.
+- 한 조직만 수동 보정한 기록(`?organizationId=` — 그때만 `organization_id` 가 채워진다)은 다른 조직을 맞추지 않았으므로 건너뛰기에
+  세지 않는다. 관제실 경보는 조직마다 「전체 실행 + 그 조직만 실행한 기록」을 본다(다른 조직 기록은 안 봄, 2026-12-02).
+- 라우트는 `CRON_SECRET` 또는 이 토큰을 받는다(공용 `src/lib/cron-token-auth.ts` — 손님 메시지 라우트와 같은 규칙).
+  `BEDS24_SYNC_PAUSED` 면 202 로 아무것도 안 한다.
+- 배포 순서: 라우트(토큰을 받게 바뀐 코드)가 **먼저 배포된 뒤** 마이그레이션을 적용한다. 거꾸로 하면 그 사이 pg_cron 호출이
+  403 으로 끝날 뿐 해는 없다(GitHub · Vercel 은 그대로 돈다).
+- GitHub Actions `beds24-reconcile.yml` · `vercel.json` 크론은 **보조로 그대로 둔다**(보정은 멱등).
+
+확인(값을 출력하지 않는 쿼리만 쓴다):
+
+```sql
+-- 최근 판단 결과: recent / not_configured / fired
+select start_time, status, return_message
+  from cron.job_run_details
+ where jobid = (select jobid from cron.job where jobname = 'beds24-reconcile')
+ order by start_time desc limit 20;
+
+-- 라우트가 돌려준 요약(몇 시간 보관)
+select created, status_code, left(content, 300) from net._http_response order by created desc limit 10;
+
+-- 보정 기록(어느 트리거든 같은 표에 남는다)
+select received_at, http_status, processed_count, succeeded_count, error_message
+  from public.beds24_webhook_events
+ where trigger_source = 'reconciliation'
+ order by received_at desc limit 20;
+```
+
+**토큰 교체** — 「Beds24 틱」과 같은 방식(`vault.decrypted_secrets` 를 select 하지 않는다):
+
+```sql
+select vault.update_secret(
+  (select id from vault.secrets where name = 'beds24_reconcile_cron_token'),
+  encode(extensions.gen_random_bytes(32), 'hex')
+);
+```
+
+잠시 끄려면 `select cron.unschedule('beds24-reconcile');`, 다시 켜려면 마이그레이션 ④의 `cron.schedule` 문을 다시 실행한다.
+
 ### 자동화 틱 · Slack 채널 (2026-10-06)
 
 자동화 관제실(`/admin/ops/automation`)의 정시 발송 · 재시도 · 변동 재전송 · 정정본 · 취소/당일예약 알림을 **1분 안에** 처리한다.
@@ -585,6 +640,9 @@ Reconciliation safety net (production):
 - Driven by Vercel Cron (`vercel.json`, `0 19 * * *` UTC) **and** — since 2026-07-22 — an independent
   GitHub Actions schedule (`.github/workflows/beds24-reconcile.yml`, every 6h). Webhooks remain the primary
   update path; this only heals dropped/never-delivered webhook events.
+- **Third trigger, now primary (2026-12-02):** Supabase pg_cron `beds24-reconcile` (every 6h at :43) — see
+  「Beds24 예약 보정 정기 실행」 below. GitHub's schedule itself proved unreliable (hours late; three runs in a
+  row skipped on 2026-12-01 → 16h stale alert). GitHub Actions and Vercel Cron stay as backups.
 - **Why two triggers (2026-07-22):** the Vercel cron was found to have silently stopped firing for days
   (0 invocations for both crons — a Vercel-side scheduling failure, not code/token: the endpoint returns
   HTTP 200 when hit manually). The GitHub Actions schedule is a redundant external trigger that does not

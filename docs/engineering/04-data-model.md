@@ -2224,6 +2224,16 @@ pg_cron 잡 `beds24-tick` (`* * * * *`) → `select public.beds24_tick_if_needed
 (SQL 안에서 난수 생성) · `beds24_tick_url`. 판단 조건은 `src/lib/beds24/tick-plan.ts` `decideBeds24Tick`
 과 같게 유지한다(`src/lib/__tests__/beds24-tick-plan.test.ts` 가 이름·한도 일치를 검사).
 
+**예약 보정 정기 실행 (`202612020001_beds24_reconcile_cron.sql`, 2026-12-02 · 운영 미적용)** — 표 없음.
+
+| 함수 | 시그니처 | 하는 일 |
+| --- | --- | --- |
+| `beds24_reconcile_cron_token_ok` | `(p_token text) returns boolean` | Vault `beds24_reconcile_cron_token` 과 SHA-256 다이제스트끼리 비교. 값은 돌려주지 않는다. 32자 미만은 거부 |
+| `beds24_reconcile_cron_fire` | `() returns text` | 최근 5시간 안에 성공한 전체 보정(`beds24_webhook_events` 의 `trigger_source = 'reconciliation'` · `http_status < 400`(207 포함) · `organization_id is null`)이 있으면 `recent`, Vault 값이 없으면 `not_configured`, 아니면 `net.http_post` 로 `/api/beds24/reconcile` 호출 후 `fired` |
+
+둘 다 `SECURITY DEFINER` · `search_path = ''` · service_role 만 실행. 주소는 Vault `guest_messages_cron_base_url`
+(손님 메시지와 공용). pg_cron 잡 `beds24-reconcile` (`43 */6 * * *`) → `select public.beds24_reconcile_cron_fire()`.
+
 ## 2026-10-01 `beds24_block_logs` 차단 사유 컬럼
 
 - `purpose text` — `repair` · `cleaning` · `owner` · `other` 중 하나 또는 null(체크 제약). 차단을 **걸 때만**.

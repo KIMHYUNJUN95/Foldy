@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { HEALTH_WEBHOOK_SILENT_MS, silenceAlert, type HealthAlert } from "@/lib/automation/health";
+import { collectHealthAlerts, HEALTH_WEBHOOK_SILENT_MS, silenceAlert, type HealthAlert } from "@/lib/automation/health";
 import { buildFailureAlertText, buildHealthAlertText } from "@/lib/automation/messages";
 import { dictionaries } from "@/lib/i18n";
 
@@ -55,5 +55,44 @@ describe("시스템 경보", () => {
     expect(issue).toContain("AA302(94292271)");
     expect(issue).not.toContain("job=");
     expect(copy.failure.title).toBe("🚨 *{title}*");
+  });
+});
+
+/**
+ * 2026-12-02 — 예약 맞추기 경보는 「전체 실행(organization_id 없음) + 이 조직만 실행한 기록」만 본다.
+ * 다른 회사가 자기 조직만 수동 보정한 기록이 이 조직의 「멈춤」을 가리거나, 그 회사의 실패가 이 조직 경보로 오면 안 된다.
+ */
+describe("시스템 경보 — 예약 맞추기 기록의 조직 범위", () => {
+  type Call = { table: string; filters: Array<[string, ...unknown[]]> };
+
+  function fakeClient() {
+    const calls: Call[] = [];
+    const from = (table: string) => {
+      const call: Call = { table, filters: [] };
+      calls.push(call);
+      const builder: Record<string, unknown> = {};
+      const chain = (name: string) => (...args: unknown[]) => {
+        call.filters.push([name, ...args]);
+        return builder;
+      };
+      for (const name of ["select", "eq", "lt", "gte", "in", "or", "is", "order", "limit"]) builder[name] = chain(name);
+      builder.maybeSingle = () => Promise.resolve({ data: null, error: null });
+      builder.then = (resolve: (v: unknown) => unknown) => resolve({ data: [], error: null });
+      return builder;
+    };
+    return { calls, client: { from } };
+  }
+
+  it("성공 · 실패 조회 둘 다 전체 실행 또는 이 조직 기록만", async () => {
+    const org = "11111111-1111-4111-8111-111111111111";
+    const fake = fakeClient();
+    await collectHealthAlerts(fake.client as never, org, new Date("2026-12-02T00:00:00Z"));
+    const reconcileCalls = fake.calls.filter((c) =>
+      c.filters.some(([name, col, value]) => name === "eq" && col === "trigger_source" && value === "reconciliation"),
+    );
+    expect(reconcileCalls).toHaveLength(2);
+    for (const call of reconcileCalls) {
+      expect(call.filters).toContainEqual(["or", `organization_id.is.null,organization_id.eq.${org}`]);
+    }
   });
 });

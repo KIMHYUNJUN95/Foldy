@@ -18,6 +18,12 @@ name: Beds24 reconcile safety net
 # cron stays broken. vercel.json's cron is kept as a redundant second trigger
 # (reconcile is idempotent — a double run is harmless).
 #
+# 2026-12-02: GitHub's schedule itself proved unreliable (runs hours late, and on
+# 2026-12-01 three runs in a row were skipped → the 16h stale alert fired). The
+# PRIMARY trigger is now Supabase pg_cron (supabase/migrations/202612020001_beds24_reconcile_cron.sql,
+# every 6h at :43, skipped when a successful reconcile already ran within 5h).
+# This workflow and the Vercel cron stay as backup triggers.
+#
 # SETUP (one-time): add a repository secret named CRON_SECRET
 #   (GitHub → repo Settings → Secrets and variables → Actions → New repository secret)
 #   whose value matches CRON_SECRET on the Vercel production project.

@@ -1131,7 +1131,7 @@ curl -o /dev/null -w '%{http_code}\n' \
   `android/capacitor.settings.gradle` 과 같아야 한다), iOS 는 Xcode 에서 SPM 패키지를 다시 받고(File → Packages → Resolve Package Versions),
   Android 는 Gradle 동기화 — ML Kit 문서 스캐너는 Google Play 서비스가 있는 **실기기**에서만 돈다(에뮬레이터는 실패 → 웹 카메라).
 
-### 회사별 설정 `organization_settings` — env 스위치의 회사 칸 (2026-12-02, PMS 0-A-1 · 마이그레이션 `202612020007` · `202612020008`, 운영 적용 전)
+### 회사별 설정 `organization_settings` — env 스위치의 회사 칸 (2026-12-02, PMS 0-A-1 · 마이그레이션 `202612020007` · `202612020008`, 운영 적용 완료 2026-12-02)
 
 env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은 회사 칸과 합쳐서 정한다.
 

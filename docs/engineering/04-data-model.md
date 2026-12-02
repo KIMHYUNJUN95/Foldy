@@ -2838,7 +2838,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   authenticated 는 insert · update · delete · truncate · references · trigger 회수하고 **select 만**. 쓰기는 서버 액션의 service role 만.
 - 배포 순서: **앱 배포 직전에 적용.** 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포. 자세한 것은 `05-rls-permissions.md` 같은 이름 절.
 
-## 2026-12-02 `organization_settings` — 회사마다 한 줄인 플랫폼 설정 + 한도 두 겹 함수 (`202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql`, **로컬만 — 운영 적용 전**, PMS 0-A-1 ③④⑤)
+## 2026-12-02 `organization_settings` — 회사마다 한 줄인 플랫폼 설정 + 한도 두 겹 함수 (`202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql`, **운영 적용 완료 2026-12-02**, PMS 0-A-1 ③④⑤)
 
 - 표 `organization_settings`(PK `organization_id` → `organizations` on delete cascade). 비밀 아닌 값만(Slack 주소 같은 비밀은 0-A-2).
   | 칸 | 기본 | 뜻 |

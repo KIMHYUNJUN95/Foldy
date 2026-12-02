@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | 0-A ① | 최소숙박 덮어쓰기 버그 | 「어디서 온 값인지」를 달고, **방 기본값은 이미 있는 값을 절대 덮지 않는다**. 방 마스터 백필은 회사를 꼭 지정해야 돈다 | 없음(코드만) |
 | 0-A ② | 크론 주소 하드코딩 | GitHub 저장소 변수 `APP_BASE_URL` (비밀 아님) + 지금 주소를 기본값으로 | 선택: `202612010004_cron_base_url_vault.sql` |
-| 0-A ③ | 한 회사용 env → 회사별 설정 | **0-A-1 구현됨 — 202612020007/8, 운영 적용 전.** `organization_settings` 표 하나(비밀 아닌 값 · 칸 7개). env 는 「플랫폼 비상 스위치」. Slack 주소(비밀) · Vault · `organization_secret_refs` 는 **0-A-2** | `202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql` (0-A-2 는 따로) |
+| 0-A ③ | 한 회사용 env → 회사별 설정 | **0-A-1 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** `organization_settings` 표 하나(비밀 아닌 값 · 칸 7개). env 는 「플랫폼 비상 스위치」. Slack 주소(비밀) · Vault · `organization_secret_refs` 는 **0-A-2** | `202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql` (0-A-2 는 따로) |
 | 0-E | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 not null + 기본값(Asia/Tokyo · JPY · JP), `properties` 에는 비워 두면 회사 값을 물려받는 칸. 읽기 도우미 `src/lib/org-locale.ts`. 도쿄 코드는 **지금 안 바꾼다** | `202612010005_org_locale_columns.sql` |
 | 0-B | 조직 선택 · 전환 | 세션이 `profiles.last_used_organization_id` 를 **읽는다**(지금은 안 읽음). 전환은 서버 액션 → **전체 새로 불러오기**(실시간 채널 · 모듈 캐시 · SW 화면 캐시를 한 번에 비움). 소속이 2개 이상일 때만 전환 단추 | `202612010006_org_switch_guard.sql` (선택) |
 
@@ -142,7 +142,7 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 
 ## 0-A ③ 한 회사용 env 를 회사별 설정으로
 
-> **상태: 0-A-1 구현됨 — 202612020007/8, 운영 적용 전(2026-12-02, 커밋 안 함).** 아래 설계 중 (가) · (다) · (라)와 env 스위치 3개 · AI 사업 설명이 0-A-1 이다.
+> **상태: 0-A-1 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02, main 98c569f0).** 아래 설계 중 (가) · (다) · (라)와 env 스위치 3개 · AI 사업 설명이 0-A-1 이다.
 > (나) Slack 주소 · Vault · `organization_secret_refs` 는 **0-A-2** 로 넘겼다. 건물 이름 규칙 같은 회사별 데이터 규칙은 **0-D**.
 > 실제 구현과 이 설계가 다른 곳은 「0-A-1 구현 기준」(바로 아래)이 맞다.
 >

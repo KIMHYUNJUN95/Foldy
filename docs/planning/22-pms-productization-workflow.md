@@ -154,7 +154,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 0-A-2 Slack 웹훅 → `organization_secret_refs` + Vault + 「Slack 주소 넣기」 화면
 - [x] (12-01) 전역 env 스위치 → 조직 설정: `GUEST_MESSAGES_SEND_ENABLED` · `CHECKIN_KIOSK_REQUIRE_MRZ` · `BEDS24_WEBHOOK_CAPTURE_MESSAGES` (env 는 플랫폼 비상 정지로만 남김)
 - [x] (12-01) AI 프롬프트의 「Tokyo 소규모 숙소」 → 조직 데이터(`ai-assist-server.ts:532` · `reply-candidates-server.ts:370 · 381`)
-- [ ] 검사 · 커밋 · 푸시 · (필요 시) 운영 마이그레이션 — 0-A-1 검사 통과(2026-12-02, 문서 · DB/RLS · 코드 3개 → 고침 → 재확인), 작업 트리 `pms-0a1` 커밋 대기. 남은 것: 로컬 DB 두 회사 실제 역할 시험(docker 없음) · 운영 env 3개 값 확인 · 운영 0007 → 0008 → 코드 배포
+- [x] 검사 · 커밋 · 푸시 · 운영 마이그레이션 — 0-A-1 검사 통과(2026-12-02, 문서 · DB/RLS · 코드 3개 → 고침 → 재확인) · main `98c569f0` 푸시 · 배포 · **운영 0007 · 0008 적용 확인(2026-12-02)**: 회사 2곳 모두 설정 줄 · 백필 값 맞음, 표 authenticated 권한 0 · RLS 켜짐, 새 함수 4개 있음 · authenticated/anon 실행 불가. 운영 env: 보내기 = 값 있음(가려짐) · 원문 기록 = 없음(꺼짐) · MRZ = 없음(필수) → 회사 칸과 합쳐도 지금 동작 그대로. 남은 것: 로컬 DB 두 회사 실제 역할 시험(docker 없음 — 다음 DB 작업 때)
 
 **0-E 나라 칸** (소 · Sonnet)
 - [ ] 조직 · 숙소에 시간대 · 통화 · 나라 칸 추가(기본값 = Asia/Tokyo · JPY · JP, 우리 조직 백필). 기존 도쿄 코드는 그대로, 새 코드부터 이 칸 사용

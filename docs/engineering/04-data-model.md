@@ -2224,7 +2224,7 @@ pg_cron 잡 `beds24-tick` (`* * * * *`) → `select public.beds24_tick_if_needed
 (SQL 안에서 난수 생성) · `beds24_tick_url`. 판단 조건은 `src/lib/beds24/tick-plan.ts` `decideBeds24Tick`
 과 같게 유지한다(`src/lib/__tests__/beds24-tick-plan.test.ts` 가 이름·한도 일치를 검사).
 
-**예약 보정 정기 실행 (`202612020001_beds24_reconcile_cron.sql`, 2026-12-02 · 운영 미적용)** — 표 없음.
+**예약 보정 정기 실행 (`202612020001_beds24_reconcile_cron.sql`, 2026-12-02 · 운영 적용 완료)** — 표 없음.
 
 | 함수 | 시그니처 | 하는 일 |
 | --- | --- | --- |

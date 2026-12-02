@@ -1532,7 +1532,7 @@ service-role 로 읽으므로 **조직을 쿼리에 직접 건다**(`organizatio
 - `/api/beds24/tick` 은 사람 세션이 아니라 토큰으로 연다 — Vault 토큰(pg_net 호출), 또는 `CRON_SECRET`.
   `Authorization: Bearer` 로만 받는다(쿼리 문자열은 접근 로그에 남는다). `BEDS24_WEBHOOK_SECRET` 은 2026-11-13 부터
   받지 않는다 — Beds24 웹훅 설정 화면에 보이는 값이라(라우트별 표: `docs/engineering/07-environment-setup.md` 「API 라우트별 비밀값」).
-- 예약 보정 정기 실행 `202612020001`(2026-12-02, 운영 미적용): `beds24_reconcile_cron_token_ok(text)` ·
+- 예약 보정 정기 실행 `202612020001`(2026-12-02, 운영 적용 완료): `beds24_reconcile_cron_token_ok(text)` ·
   `beds24_reconcile_cron_fire()` 도 같은 방식 — `SECURITY DEFINER` · `search_path = ''` · `revoke all … from public, anon,
   authenticated` + `grant execute … to service_role`. `/api/beds24/reconcile` 은 `CRON_SECRET` 또는 Vault 토큰
   (`beds24_reconcile_cron_token`) Bearer 만 받는다(공용 `src/lib/cron-token-auth.ts`, 손님 메시지 라우트와 같은 규칙). `CRON_SECRET` 이 서버에 없으면 틀린 토큰도 404(닫힌 채), 있으면 틀린 값은 403.

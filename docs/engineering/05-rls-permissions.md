@@ -2244,7 +2244,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   (예: 도메인 이전 때) `clientIpFromHeaders`(2026-12-02 부터 `src/lib/client-ip.ts`)를 다시 볼 것.
 - 테스트: `src/lib/__tests__/auth-attempt-limit.test.ts` · `auth-actions-attempt-limit.test.ts`.
 
-## 로그인 계정 잠금 · 보안 문자 · 공개 입구 IP 제한(2026-12-02) (`202612020005_auth_attempts_lockout`, 운영 적용 2026-12-02 · 훅 켜기는 대시보드에서 따로)
+## 로그인 계정 잠금 · 보안 문자 · 공개 입구 IP 제한(2026-12-02) (`202612020005_auth_attempts_lockout`, 운영 적용 2026-12-02 · Custom Access Token 훅 대시보드에서 켬 2026-12-02)
 
 위 2026-11-26 제한을 넓혔다. 판정 · 기록은 DB 함수가 한 거래 안에서(같은 키는 advisory lock), 앱은 `src/lib/auth-attempt-limit.ts` 하나로만 부른다.
 
@@ -2318,6 +2318,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **알려진 남은 점**:
   - 이메일만 알면 남의 계정을 10번 틀려 잠글 수 있다 — 보안 문자는 3번째 실패 **뒤**부터라 4~10번째 시도, 곧 **보안 문자 7번**을 통과해야 하지만
     사람이면 된다. 주인은 메일로 풀 수 있고(안내 메일은 하루 한 번) 관리자도 풀 수 있다.
+    **2026-12-02 사용자 결정: 받아들임(A)** — 손으로 해야 하고 · 풀기가 쉽고 · 데이터가 새지 않음. 「같은 사람」 판정을 더하는 안(B)은 IP · 기기로만 가를 수 있어
+    공격은 못 막고 진짜 맞혀 보기를 놓칠 수 있어 하지 않는다. 실제 일부러 잠그기가 생기면 `auth_attempts` · `auth_account_locks` 기록을 보고 다시 판단.
   - **공개 anon 키로 Supabase Auth 를 바로 부르는 비밀번호 맞혀 보기는 세지 않는다** — 훅은 잠긴 계정의 토큰만 막고, 틀린 비밀번호는 Supabase 가
     훅 전에 거절하므로 우리 실패 세기 · 보안 문자에 안 잡힌다. 그쪽은 **Supabase 자체 IP 별 한도로만** 묶인다. Supabase 내장 CAPTCHA(모든 Auth 호출에
     보안 문자 요구 — 가입 · 재설정 · 앱 흐름 전부 바뀜)는 **나중 결정**.

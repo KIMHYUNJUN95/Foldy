@@ -114,6 +114,8 @@
 .sgw-body { margin: 0; font-size: 15px; line-height: 1.7; color: var(--w-ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sgw-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .sgw-photos > * { display: block; aspect-ratio: 1; border-radius: 12px; background: var(--w-field) center / cover no-repeat; transition: transform 140ms var(--w-ease); }
+/* 사진은 공용 사진 보기를 여는 단추(2026-12-02) — 단추 기본 테두리 · 여백을 지운다. */
+.sgw-photos > button { width: 100%; padding: 0; border: 0; cursor: zoom-in; }
 
 .sgw-sec { display: flex; flex-direction: column; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .sgw-sec > b { font-size: 15px; font-weight: 600; margin-bottom: 4px; }

@@ -3,12 +3,16 @@
 /**
  * 버그 신고 상세 — 화이트 리디자인(2026-10-15, 목록 · 폼 시안과 같은 말투).
  * 위: `BR-xxxx` · 상태 색 글자 / 제목 / 「신고자 · 날짜 시간」 → 설명 → 화면 사진 → (검토자) 「상태 바꾸기」 4칸 → (작성자 · 접수 상태) 삭제.
- * 예전 키-값 표와 상태 바꾸기 시트는 제안함 상세와 같은 4칸 버튼으로 바꿨다. 삭제 확인은 가운데 작은 창(의도된 예외) 그대로.
+ * 예전 키-값 표와 상태 바꾸기 시트는 제안함 상세와 같은 4칸 버튼으로 바꿨다. 삭제 확인은 가운데 작은 창(의도된 예외) —
+ * 2026-12-02 부터 게시판과 같은 공용 `BoardConfirm`(Esc · 초점 가두기 · 진행 중 표시). 삭제 실패는 브라우저 경고창 대신
+ * 화면 안 빨간 한 줄, 화면 사진은 새 탭 대신 공용 사진 보기(`ImageLightbox`).
  * See docs/product/25-bug-report-workflow.md 「화이트 리디자인 — 모바일」.
  */
 
 import { useState, useTransition } from "react";
 import { RequestImage } from "@/components/request-image";
+import { BoardConfirm } from "@/components/board/board-confirm";
+import { ImageLightbox } from "@/components/shell/image-lightbox";
 import { useRouter } from "next/navigation";
 import {
   bugStatusLabel,
@@ -20,7 +24,6 @@ import { deleteBugReportAction, setBugReportStatus } from "../actions";
 import { formatBugCode } from "../bugs-list-client";
 import "@/components/bugs/bugs-white.css";
 import { haptic } from "@/lib/haptics";
-import { requestImageSrc } from "@/lib/request-image-src";
 
 const STATUSES: BugStatus[] = ["submitted", "reviewing", "fixed", "closed"];
 
@@ -54,18 +57,24 @@ export function BugDetailClient({ copy, bug, viewerIsAuthor, isReviewer, isDevel
   const [pendingStatus, setPendingStatus] = useState<BugStatus | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, startDelete] = useTransition();
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null);
 
   // 삭제 조건: 작성자 본인 + status === "submitted" (플랫폼 개발자는 언제나)
   const canDelete = isDeveloper || (viewerIsAuthor && bug.status === "submitted");
   const shownStatus = pendingStatus ?? bug.status;
 
   function onConfirmDelete() {
-    setShowDeleteConfirm(false);
-    startTransition(async () => {
+    if (isDeleting) return;
+    setDeleteError(null);
+    // 확인 창은 서버 답이 올 때까지 열어 둔다(「진행 중」 표시) — 실패하면 닫고 화면 안에 이유를 보여 준다.
+    startDelete(async () => {
       const result = await deleteBugReportAction(bug.id);
       if ("error" in result) {
         haptic("error");
-        window.alert(copy.detailDeleteError);
+        setShowDeleteConfirm(false);
+        setDeleteError(copy.detailDeleteError);
         return;
       }
       haptic("success");
@@ -133,12 +142,23 @@ export function BugDetailClient({ copy, bug, viewerIsAuthor, isReviewer, isDevel
       {bug.imageUrls.length > 0 ? (
         <div className="bgw-shots">
           {bug.imageUrls.map((url, idx) => (
-            <a href={requestImageSrc(url)} key={url} rel="noreferrer" target="_blank">
-              <RequestImage alt={`${copy.screenshotAlt} ${idx + 1}`} className="object-cover" fill sizes="50vw" src={url} />
-            </a>
+            <button
+              aria-label={`${copy.screenshotAlt} ${idx + 1}`}
+              key={url}
+              onClick={() => setPhotoIndex(idx)}
+              type="button"
+            >
+              <RequestImage alt="" className="object-cover" fill sizes="50vw" src={url} />
+            </button>
           ))}
         </div>
       ) : null}
+      <ImageLightbox
+        closeLabel={copy.photoClose}
+        onClose={() => setPhotoIndex(null)}
+        openIndex={photoIndex}
+        urls={bug.imageUrls}
+      />
 
       {isReviewer ? (
         <section className="bgw-sec">
@@ -166,29 +186,39 @@ export function BugDetailClient({ copy, bug, viewerIsAuthor, isReviewer, isDevel
       ) : null}
 
       {canDelete ? (
-        <button className="bgw-del" onClick={() => setShowDeleteConfirm(true)} type="button">
+        <button
+          className="bgw-del"
+          disabled={isDeleting}
+          onClick={() => {
+            setDeleteError(null);
+            setShowDeleteConfirm(true);
+          }}
+          type="button"
+        >
           {copy.detailActionDelete}
         </button>
+      ) : null}
+      {deleteError ? (
+        <p className="bgw-err" role="alert">
+          {deleteError}
+        </p>
       ) : null}
 
       {isReviewer ? null : <p className="bgw-note">{w.note}</p>}
 
-      {/* 삭제 확인 모달 (center-aligned — board 패턴과 동일한 의도된 예외) */}
+      {/* 삭제 확인 — 게시판과 같은 공용 가운데 창(의도된 BottomSheet 예외). */}
       {showDeleteConfirm ? (
-        <div className="bgw-cf" onClick={() => setShowDeleteConfirm(false)} role="dialog" aria-modal="true">
-          <div className="bgw-cf__c" onClick={(e) => e.stopPropagation()}>
-            <b>{copy.detailDeleteConfirmTitle}</b>
-            <p>{copy.detailDeleteConfirmBody}</p>
-            <div className="bgw-cf__a">
-              <button className="bgw-cf__no" onClick={() => setShowDeleteConfirm(false)} type="button">
-                {copy.detailDeleteConfirmCancel}
-              </button>
-              <button className="bgw-cf__go" onClick={onConfirmDelete} type="button">
-                {copy.detailDeleteConfirmCta}
-              </button>
-            </div>
-          </div>
-        </div>
+        <BoardConfirm
+          body={copy.detailDeleteConfirmBody}
+          cancelLabel={copy.detailDeleteConfirmCancel}
+          confirmLabel={copy.detailDeleteConfirmCta}
+          onCancel={() => {
+            if (!isDeleting) setShowDeleteConfirm(false);
+          }}
+          onConfirm={onConfirmDelete}
+          pending={isDeleting}
+          title={copy.detailDeleteConfirmTitle}
+        />
       ) : null}
     </div>
   );

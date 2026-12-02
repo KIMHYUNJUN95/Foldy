@@ -40,6 +40,7 @@ import {
 } from "./suggestion-compose-errors";
 import { dropFromReferences, pickRecipient, pickReferences } from "./suggestion-compose-pick";
 import { requestImageSrc } from "@/lib/request-image-src";
+import { STAFF_SUGGESTION_BODY_MAX, STAFF_SUGGESTION_TITLE_MAX } from "@/lib/suggestions";
 
 const MAX_PHOTOS = 5;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -114,6 +115,8 @@ export function SuggestionsCompose({
     () => splitServerError(serverError).form,
   );
   const [isPending, startTransition] = useTransition();
+  // 고른 사진을 줄이는 중 — 이 동안 보내기를 막는다(2026-12-02, 예전엔 줄이는 중에 보내면 그 사진이 빠졌다).
+  const [compressing, setCompressing] = useState(false);
   // 서버까지 간 시도 번호 — 같은 `?error=` 가 두 번 와도 시도가 끝날 때마다 다시 보이게(nextServerErrorSync).
   const [sentAttempt, setSentAttempt] = useState(0);
   const [errorSync, setErrorSync] = useState<ServerErrorSync>({
@@ -171,24 +174,40 @@ export function SuggestionsCompose({
     const selected = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (selected.length === 0) return;
-    if (selected.some((f) => !ALLOWED_TYPES.includes(f.type))) return;
-    if (selected.some((f) => f.size > MAX_BYTES)) return;
-    if (existingImages.length + photos.length + selected.length > MAX_PHOTOS) {
-      setFieldErrors((prev) => ({ ...prev, photos: "too_many_photos" }));
+    // 고를 수 없는 사진은 말없이 버리지 않고 사진 칸 아래에 이유를 보여 준다(2026-12-02).
+    const pickError: ComposeErrorKey | null = selected.some((f) => !ALLOWED_TYPES.includes(f.type))
+      ? "unsupported_photo"
+      : selected.some((f) => f.size > MAX_BYTES)
+        ? "photo_too_large"
+        : existingImages.length + photos.length + selected.length > MAX_PHOTOS
+          ? "too_many_photos"
+          : null;
+    if (pickError) {
+      setFieldErrors((prev) => ({ ...prev, photos: pickError }));
+      announce(pickError);
       return;
     }
     clearField("photos");
-    const items = await Promise.all(
-      selected.map(async (file) => {
-        const compressed = await compressImageFile(file);
-        return {
-          id: `${Date.now()}-${Math.random()}`,
-          file: compressed,
-          previewUrl: URL.createObjectURL(compressed),
-        } satisfies PreviewItem;
-      }),
-    );
-    setPhotos((prev) => [...prev, ...items]);
+    setCompressing(true);
+    try {
+      const items = await Promise.all(
+        selected.map(async (file) => {
+          const compressed = await compressImageFile(file);
+          return {
+            id: `${Date.now()}-${Math.random()}`,
+            file: compressed,
+            previewUrl: URL.createObjectURL(compressed),
+          } satisfies PreviewItem;
+        }),
+      );
+      setPhotos((prev) => [...prev, ...items]);
+    } catch {
+      // 읽을 수 없는 사진(깨진 파일 · 브라우저가 못 여는 형식)은 말없이 빠지지 않게 이유를 보여 준다.
+      setFieldErrors((prev) => ({ ...prev, photos: "unsupported_photo" }));
+      announce("unsupported_photo");
+    } finally {
+      setCompressing(false);
+    }
   }
 
   function removePhoto(id: string) {
@@ -214,7 +233,7 @@ export function SuggestionsCompose({
   }
 
   function submit() {
-    if (isPending) return;
+    if (isPending || compressing) return;
     const errors = validateCompose({ hasRecipient: Boolean(recipient), title, body });
     const first = firstInvalidField(errors);
     setFieldErrors(errors);
@@ -288,8 +307,14 @@ export function SuggestionsCompose({
     <div className="sgw sgw-c">
       <div className="sgw-c__bar">
         <h1>{isEdit ? copy.editTitle : copy.composeTitle}</h1>
-        <button className="sgw-c__send" disabled={isPending} onClick={submit} type="button">
-          {isPending ? pendingLabel : idleLabel}
+        <button
+          aria-busy={compressing || undefined}
+          className="sgw-c__send"
+          disabled={isPending || compressing}
+          onClick={submit}
+          type="button"
+        >
+          {isPending ? pendingLabel : compressing ? copy.compressing : idleLabel}
         </button>
       </div>
       {formError ? <p className="sgw-c__err sgw-c__err--form">{msg(formError)}</p> : null}
@@ -377,6 +402,7 @@ export function SuggestionsCompose({
         <input
           className="sgw-c__in"
           id="sgw-c-title"
+          maxLength={STAFF_SUGGESTION_TITLE_MAX}
           onChange={(e) => {
             setTitle(e.target.value);
             clearField("title");
@@ -396,6 +422,7 @@ export function SuggestionsCompose({
         <textarea
           className="sgw-c__in sgw-c__in--area"
           id="sgw-c-body"
+          maxLength={STAFF_SUGGESTION_BODY_MAX}
           onChange={(e) => {
             setBody(e.target.value);
             clearField("body");
@@ -471,6 +498,7 @@ export function SuggestionsCompose({
           {copy.fieldPhotos} <span className="opt">{copy.fieldPhotosHint}</span>
         </div>
         <div
+          aria-busy={compressing || undefined}
           aria-describedby={fieldErrors.photos ? errId("photos") : undefined}
           aria-label={copy.fieldPhotos}
           className="sgw-c__photos"

@@ -9202,6 +9202,7 @@ export type Database = {
       }
       update_staff_suggestion: {
         Args: {
+          p_author: string
           p_body: string
           p_category: string
           p_id: string

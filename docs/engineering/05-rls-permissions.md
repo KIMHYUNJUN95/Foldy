@@ -2390,3 +2390,16 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 발송 작업은 사진을 받기 전에 경로를 다시 보고(`loadOutboxPhoto`), 앞 바이트로 형식을 확인한다. 로그에는 큐 줄 id 만.
 - 대화 읽기의 서명(`signGuestMessageMedia`)은 `outgoing_photo` 도 **이 조직 경로만** 서명한다.
 - `guest_message_enqueue_reply` 새 판: anon · authenticated · PUBLIC 실행 회수, service_role 만(PGlite 확인).
+
+
+## 제안함 직접 쓰기 회수 · 수정 잠금(2026-12-02) (`202612020006_staff_suggestions_lock_and_revoke`, **운영 미적용**)
+
+- **왜:** 2026-12-02 운영 확인 — 제안함 네 표에 anon 이 TRUNCATE 포함 모든 권한, authenticated 가 INSERT · UPDATE · DELETE 를 갖고 있었다.
+  쓰기 RLS 정책이 없어 줄 단위 쓰기는 막혀 있었지만 TRUNCATE 는 RLS 를 타지 않는다. 게시판 · 버그 신고(`202611250004`)와 같은 방식으로
+  anon 은 전부, authenticated 는 select 만 남긴다. 읽기는 지금처럼 사용자 클라이언트 + SELECT 정책(`can_view_staff_suggestion`).
+- **수정 경쟁:** `update_staff_suggestion` 이 작성자 · 접수 상태를 UPDATE 안에서 다시 본다(`p_author` 인자) — 서버 액션이 먼저 읽은 뒤
+  받는 사람이 상태를 바꿔도 덮어쓰지 않는다(`suggestion_locked` → 화면 `?error=locked`). 삭제도 DELETE 에 같은 조건.
+- **서버 액션 쪽(같은 날):** 댓글 수정 · 삭제는 지금도 참여자인지 다시 확인, 건물 · 객실 id 는 `linkedContextBelongsToOrg` 로 회사 확인,
+  글자 수 상한(`too_long`), 상태 같은 값 다시 누름은 아무것도 안 씀.
+- 시험: `src/lib/__tests__/staff-suggestions-lock-revoke.test.ts`(PGlite — 잠금 · 다른 작성자 · 참조 되돌림 · 권한 표).
+- 배포 순서: 앱 배포 직전에 적용. 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포.

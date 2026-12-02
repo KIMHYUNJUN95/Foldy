@@ -13,13 +13,16 @@
 
 import { useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   deleteStaffSuggestion,
   updateStaffSuggestionStatus,
 } from "@/app/mobile/suggestions/actions";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { ImageLightbox } from "@/components/shell/image-lightbox";
+import { useRoomPlaceLabel } from "@/components/shared/building-names";
 import type { Dictionary, Locale } from "@/lib/i18n";
-import type { StaffSuggestionStatus } from "@/lib/suggestions";
+import { STAFF_SUGGESTION_NOTE_MAX, type StaffSuggestionStatus } from "@/lib/suggestions";
 import {
   localizeSuggestionCategory,
   localizeSuggestionPropertyName,
@@ -68,6 +71,10 @@ export function SuggestionsDetail({
   const [isStatusPending, startStatus] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, startDelete] = useTransition();
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null);
+  const router = useRouter();
+  const roomPlace = useRoomPlaceLabel();
   const hydrated = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -80,10 +87,19 @@ export function SuggestionsDetail({
   const isRecipient = data.viewerCanChangeStatus;
 
   function removeSuggestion() {
+    setDeleteError(null);
     startDelete(async () => {
       const fd = new FormData();
       fd.set("suggestionId", data.id);
-      await deleteStaffSuggestion(fd);
+      // 성공하면 서버가 목록으로 보낸다. 실패는 결과로 돌아온다(2026-12-02 — 예전엔 말없이 그대로였다).
+      const result = await deleteStaffSuggestion(fd);
+      if (result && !result.ok) {
+        haptic("error");
+        setConfirmDelete(false);
+        setDeleteError(result.error === "locked" ? copy.errors.locked : copy.errors.save_failed);
+        // 잠김 = 받는 사람이 검토를 시작함 — 새 상태를 받아 수정 · 삭제 줄을 거둔다.
+        if (result.error === "locked") router.refresh();
+      }
     });
   }
 
@@ -106,7 +122,7 @@ export function SuggestionsDetail({
       setPendingTarget(null);
       if (!result.ok) {
         haptic("error");
-        setStatusError(copy.errors.save_failed);
+        setStatusError(result.error === "too_long" ? copy.errors.too_long : copy.errors.save_failed);
         return;
       }
       haptic("success");
@@ -133,7 +149,10 @@ export function SuggestionsDetail({
 
   const categoryLabel = localizeSuggestionCategory(data.category, locale);
   const propertyLabel = localizeSuggestionPropertyName(data.propertyName, locale);
-  const kicker = [categoryLabel, propertyLabel, data.roomLabel].filter(Boolean) as string[];
+  // 독채는 객실 라벨이 건물 이름과 같다 — 두 번 찍지 않는다. 객실 라벨도 건물 부분이 있으면 지역화한다.
+  const roomLabel =
+    data.roomLabel && data.roomLabel !== data.propertyName ? roomPlace(data.roomLabel) : null;
+  const kicker = [categoryLabel, propertyLabel, roomLabel].filter(Boolean) as string[];
   const refs = data.references.map((r) => r.name || "—").join(", ");
   const meta = [
     `${data.author.name || "—"} → ${data.recipient.name || "—"}`,
@@ -155,8 +174,8 @@ export function SuggestionsDetail({
           <span className="sgw-st" data-s={data.status}>
             {copy.status[data.status]}
           </span>
-          {kicker.map((k) => (
-            <span key={k} style={{ display: "contents" }}>
+          {kicker.map((k, i) => (
+            <span key={`${i}-${k}`} style={{ display: "contents" }}>
               <span aria-hidden="true" className="sgw-dot">
                 ·
               </span>
@@ -188,6 +207,11 @@ export function SuggestionsDetail({
           )}
         </div>
       ) : null}
+      {deleteError ? (
+        <p className="sgw-err" role="alert">
+          {deleteError}
+        </p>
+      ) : null}
 
       {data.status === "on_hold" && data.holdReason ? (
         <div className="sgw-note">
@@ -206,17 +230,23 @@ export function SuggestionsDetail({
       {data.imageUrls.length ? (
         <div className="sgw-photos">
           {data.imageUrls.map((url, i) => (
-            <a
+            // 새 탭 대신 공용 사진 보기(확대 · 넘기기 · 닫기)로 연다(2026-12-02).
+            <button
               aria-label={`${w.photosAlt} ${i + 1}`}
-              href={requestImageSrc(url)}
               key={url}
-              rel="noreferrer"
+              onClick={() => setPhotoIndex(i)}
               style={{ backgroundImage: `url(${requestImageSrc(url)})` }}
-              target="_blank"
+              type="button"
             />
           ))}
         </div>
       ) : null}
+      <ImageLightbox
+        closeLabel={copy.photoClose}
+        onClose={() => setPhotoIndex(null)}
+        openIndex={photoIndex}
+        urls={data.imageUrls}
+      />
 
       <section className="sgw-sec">
         <b>{w.comments.replace("{n}", String(data.comments.length))}</b>
@@ -291,6 +321,7 @@ export function SuggestionsDetail({
                 </div>
                 <textarea
                   aria-label={isHold ? copy.holdField : copy.doneField}
+                  maxLength={STAFF_SUGGESTION_NOTE_MAX}
                   onChange={(e) => (isHold ? setHoldReason(e.target.value) : setCompletionNote(e.target.value))}
                   placeholder={isHold ? copy.holdPlaceholder : copy.donePlaceholder}
                   rows={4}

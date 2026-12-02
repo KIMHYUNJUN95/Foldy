@@ -18,6 +18,7 @@ import { uploadRequestImages } from "@/components/requests/request-image-upload"
 import type { Dictionary } from "@/lib/i18n";
 import { Ic, SgIcon } from "./sg-icons";
 import { haptic } from "@/lib/haptics";
+import { STAFF_SUGGESTION_COMMENT_MAX } from "@/lib/suggestions";
 
 const MAX_PHOTOS = 5;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -36,32 +37,49 @@ export function SuggestionCommentComposer({
   const [photos, setPhotos] = useState<PreviewItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // 고른 사진을 줄이는 중 — 이 동안 보내기를 막는다(2026-12-02, 줄이는 중에 보내면 사진이 빠졌다).
+  const [compressing, setCompressing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const canSend = (text.trim().length > 0 || photos.length > 0) && !isPending;
+  const canSend = (text.trim().length > 0 || photos.length > 0) && !isPending && !compressing;
 
   async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (selected.length === 0) return;
-    if (selected.some((f) => !ALLOWED_TYPES.includes(f.type))) return;
-    if (selected.some((f) => f.size > MAX_BYTES)) return;
+    // 고를 수 없는 사진은 말없이 버리지 않고 이유를 보여 준다(2026-12-02).
+    if (selected.some((f) => !ALLOWED_TYPES.includes(f.type))) {
+      setError(copy.errors.unsupported_photo);
+      return;
+    }
+    if (selected.some((f) => f.size > MAX_BYTES)) {
+      setError(copy.errors.photo_too_large);
+      return;
+    }
     if (photos.length + selected.length > MAX_PHOTOS) {
       setError(copy.errors.too_many_photos);
       return;
     }
     setError(null);
-    const items = await Promise.all(
-      selected.map(async (file) => {
-        const compressed = await compressImageFile(file);
-        return {
-          id: `${Date.now()}-${Math.random()}`,
-          file: compressed,
-          previewUrl: URL.createObjectURL(compressed),
-        } satisfies PreviewItem;
-      }),
-    );
-    setPhotos((prev) => [...prev, ...items]);
+    setCompressing(true);
+    try {
+      const items = await Promise.all(
+        selected.map(async (file) => {
+          const compressed = await compressImageFile(file);
+          return {
+            id: `${Date.now()}-${Math.random()}`,
+            file: compressed,
+            previewUrl: URL.createObjectURL(compressed),
+          } satisfies PreviewItem;
+        }),
+      );
+      setPhotos((prev) => [...prev, ...items]);
+    } catch {
+      // 읽을 수 없는 사진은 말없이 빠지지 않게 이유를 보여 준다.
+      setError(copy.errors.unsupported_photo);
+    } finally {
+      setCompressing(false);
+    }
   }
 
   function removePhoto(id: string) {
@@ -96,7 +114,7 @@ export function SuggestionCommentComposer({
       const result = await createStaffSuggestionComment(fd);
       if (!result.ok) {
         haptic("error");
-        setError(copy.errors.save_failed);
+        setError(result.error === "too_long" ? copy.errors.too_long : copy.errors.save_failed);
         return;
       }
       haptic("light");
@@ -120,6 +138,15 @@ export function SuggestionCommentComposer({
           }}
         >
           {error}
+        </p>
+      ) : null}
+      {compressing ? (
+        <p
+          aria-live="polite"
+          role="status"
+          style={{ margin: 0, padding: "6px 16px 0", color: "var(--muted-foreground)", fontSize: "12px" }}
+        >
+          {copy.compressing}
         </p>
       ) : null}
       {photos.length > 0 ? (
@@ -173,8 +200,9 @@ export function SuggestionCommentComposer({
         <button
           type="button"
           className="csheet__att"
+          aria-label={copy.attachPhoto}
           onClick={() => fileRef.current?.click()}
-          disabled={photos.length >= MAX_PHOTOS}
+          disabled={photos.length >= MAX_PHOTOS || compressing}
         >
           {SgIcon.paperclip}
         </button>
@@ -182,6 +210,7 @@ export function SuggestionCommentComposer({
           type="text"
           enterKeyHint="send"
           className="csheet__in"
+          maxLength={STAFF_SUGGESTION_COMMENT_MAX}
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={copy.commentPlaceholder}
@@ -199,6 +228,7 @@ export function SuggestionCommentComposer({
           disabled={!canSend}
           style={!canSend ? { opacity: 0.5 } : undefined}
           aria-label={copy.commentSend}
+          aria-busy={compressing || isPending || undefined}
         >
           {isPending ? <Ic>{SgIcon.send}</Ic> : SgIcon.send}
         </button>

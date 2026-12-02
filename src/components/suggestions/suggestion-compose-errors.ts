@@ -12,7 +12,11 @@ export type ComposeErrorKey =
   | "missing_recipient"
   | "invalid_recipient"
   | "too_many_photos"
+  | "unsupported_photo"
+  | "photo_too_large"
   | "upload_failed"
+  | "too_long"
+  | "locked"
   | "save_failed";
 
 export type ComposeFieldErrors = Partial<Record<ComposeField, ComposeErrorKey>>;
@@ -26,7 +30,13 @@ const FIELD_OF: Record<ComposeErrorKey, ComposeField | null> = {
   missing_title: "title",
   missing_body: "body",
   too_many_photos: "photos",
+  unsupported_photo: "photos",
+  photo_too_large: "photos",
   upload_failed: null,
+  // 서버 글자 수 상한(2026-12-02) — 제목 · 본문 중 어느 쪽인지 서버가 나누지 않아 보내기 근처 한 줄로.
+  too_long: null,
+  // 확인 뒤 받는 사람이 검토를 시작해 수정이 거절됨(202612020006).
+  locked: null,
   save_failed: null,
 };
 

@@ -2827,3 +2827,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 배포 순서: **마이그레이션 먼저, 그다음 앱.** 앱만 먼저 나가면 `p_photos` 인자 · 새 칸이 없어 답장 넣기 · 받기 웹훅의 되돌아옴 읽기(`attachments, group_index, claimed_at`) · 발송 잡기가 모두 실패한다. 되돌리기는 앱보다 먼저 queued 사진 줄을 `cancelled` 로(47 「운영 반영」).
 - **GIF (2026-11-30, `202611300002_guest_message_reply_photo_gif.sql`, 운영 적용 전)**: `guest_message_enqueue_reply` 를 같은 11인자로 create or replace(drop 없음 · 권한 다시 service_role 만). 대화 줄의 `channel` 을 함께 읽어 **'airbnb' 이면 jpeg · png · gif, 아니면 jpeg · png** 만 받고(`p_provider` 는 늘 'beds24' 라 채널은 대화에서), 경로 끝이 형식과 맞아야 한다(`.jpg` · `.png` · `.gif`, 아니면 22023 `bad photo`). `guest_message_outbox.attachments` 설명에 `.gif`(Airbnb 만). 표 · 조건 · 색인 · `guest_message_claim_outbox` 는 그대로, 버킷은 이미 gif 를 받는다. 앱 규칙은 `replyPhotoMimesFor(channel)`(`src/lib/guest-messages/reply-photos.ts`) 하나. 적용 순서는 어느 쪽이 먼저여도 깨지지 않는다(앱만 먼저면 Airbnb GIF 답장만 넣기 실패). 되돌리기 = `202611300001` 의 함수 정의를 다시 돌림(queued GIF 줄은 먼저 cancelled). 시험: `src/lib/__tests__/guest-message-reply-photo-gif-sql.test.ts`(PGlite — Airbnb GIF 넣기 · Booking GIF 거절 · 확장자 다름 · webp 거절 · 권한 · 설명).
 - 시험: `src/lib/__tests__/guest-message-reply-photos-sql.test.ts`(PGlite 로 두 번 적용 · 권한 · 줄 모양 · 거절 · 조직 확인 · 글 줄 시각 · 키 부딪침 · 잡기 — 앞 줄 sending / 미뤄진 queued 면 안 잡음 · 같이 받으면 잡음 · 끝난 줄은 안 막음 · 다른 대화 · 자동 안내 · 다른 조직). PGlite 는 저장소 의존성이 아니라 `FOLDY_PGLITE_DIR` 이 있을 때만 DB 칸을 돈다 — 보통 `npm test` 에서는 파일 내용 확인만(DB 칸은 건너뜀). 진짜 동시 두 번 누름은 한 연결 PGlite 로 재현할 수 없어, 부딪침은 키를 미리 넣어 흉내 낸다. 타입: `src/types/database.ts`.
+
+
+## 2026-12-02 제안함 직접 쓰기 회수 · 수정 잠금(2026-12-02) (`202612020006_staff_suggestions_lock_and_revoke.sql`, **운영 미적용**)
+
+- 표 모양은 그대로. `update_staff_suggestion` 을 12개 → **13개 인자**(`p_author uuid` 를 셋째로)로 다시 만든다(예전 함수 drop). UPDATE 에
+  `created_by_user_id = p_author and status = 'submitted'` 조건, 고친 줄이 없으면 `suggestion_locked`(P0001). `security definer` ·
+  `search_path = public` · 실행은 service_role 만. 타입: `src/types/database.ts`(`p_author`).
+- 권한: `staff_suggestions` · `staff_suggestion_references` · `staff_suggestion_comments` · `staff_suggestion_events` — anon 모든 권한 회수,
+  authenticated 는 insert · update · delete · truncate · references · trigger 회수하고 **select 만**. 쓰기는 서버 액션의 service role 만.
+- 배포 순서: **앱 배포 직전에 적용.** 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포. 자세한 것은 `05-rls-permissions.md` 같은 이름 절.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { getDictionary, locales } from "@/lib/i18n";
+import { exceedsSuggestionLimit, STAFF_SUGGESTION_TITLE_MAX } from "@/lib/suggestions";
 import {
   firstInvalidField,
   splitServerError,
@@ -46,6 +47,13 @@ describe("splitServerError", () => {
     expect(splitServerError("__proto__")).toEqual({ fields: {}, form: "save_failed" });
   });
 
+  it("사진 종류 · 크기 오류는 사진 칸, 잠김 · 글자 수 초과는 보내기 근처 한 줄(2026-12-02)", () => {
+    expect(splitServerError("unsupported_photo")).toEqual({ fields: { photos: "unsupported_photo" }, form: null });
+    expect(splitServerError("photo_too_large")).toEqual({ fields: { photos: "photo_too_large" }, form: null });
+    expect(splitServerError("locked")).toEqual({ fields: {}, form: "locked" });
+    expect(splitServerError("too_long")).toEqual({ fields: {}, form: "too_long" });
+  });
+
   it("없으면 오류도 없다", () => {
     expect(splitServerError(null)).toEqual({ fields: {}, form: null });
     expect(splitServerError("")).toEqual({ fields: {}, form: null });
@@ -74,5 +82,26 @@ describe("제안함 쓰기 문구", () => {
       expect(copy.saving).not.toBe(en.saving);
       expect(copy.removeReference).not.toBe(en.removeReference);
     }
+  });
+
+  it.each(locales)("%s — 새 오류 · 사진 문구가 모두 있다(2026-12-02)", (locale) => {
+    const copy = getDictionary(locale).mobile.suggestions;
+    for (const key of ["locked", "too_long", "unsupported_photo", "photo_too_large"] as const) {
+      expect(copy.errors[key]).toBeTruthy();
+    }
+    expect(copy.attachPhoto).toBeTruthy();
+    expect(copy.compressing).toMatch(/…$/);
+    expect(copy.photoClose).toBeTruthy();
+    expect(getDictionary(locale).bugs.photoClose).toBeTruthy();
+  });
+});
+
+describe("exceedsSuggestionLimit", () => {
+  it("입력 칸 maxLength 와 같은 UTF-16 길이로 센다 — 한도까지는 통과, 넘으면 막는다", () => {
+    expect(exceedsSuggestionLimit("가".repeat(STAFF_SUGGESTION_TITLE_MAX), STAFF_SUGGESTION_TITLE_MAX)).toBe(false);
+    expect(exceedsSuggestionLimit("가".repeat(STAFF_SUGGESTION_TITLE_MAX + 1), STAFF_SUGGESTION_TITLE_MAX)).toBe(true);
+    // 그림 문자 한 개는 UTF-16 두 칸 — 입력 칸(maxLength)과 같게 센다.
+    expect(exceedsSuggestionLimit("😀".repeat(STAFF_SUGGESTION_TITLE_MAX / 2), STAFF_SUGGESTION_TITLE_MAX)).toBe(false);
+    expect(exceedsSuggestionLimit("😀".repeat(STAFF_SUGGESTION_TITLE_MAX / 2 + 1), STAFF_SUGGESTION_TITLE_MAX)).toBe(true);
   });
 });

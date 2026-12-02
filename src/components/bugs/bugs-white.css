@@ -113,7 +113,8 @@
 .bgw-dh__m { font-size: 13px; color: var(--w-soft); }
 .bgw-body { margin: 0; font-size: 15px; line-height: 1.7; color: var(--w-ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bgw-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.bgw-shots a { position: relative; display: block; height: 140px; overflow: hidden; border-radius: 12px; background: var(--w-field); }
+.bgw-shots a,
+.bgw-shots button { position: relative; display: block; width: 100%; height: 140px; padding: 0; border: 0; overflow: hidden; border-radius: 12px; background: var(--w-field); cursor: zoom-in; }
 .bgw-sec { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 0.5px solid var(--separator); }
 .bgw-sec__t { font-size: 13px; font-weight: 600; color: var(--w-ink2); }
 .bgw-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }

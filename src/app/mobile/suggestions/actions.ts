@@ -5,10 +5,16 @@ import { revalidatePath } from "next/cache";
 import { notifySuggestionParticipants } from "@/lib/notifications/create";
 import { getShareableUsers } from "@/lib/tasks";
 import {
+  STAFF_SUGGESTION_BODY_MAX,
+  STAFF_SUGGESTION_COMMENT_MAX,
   STAFF_SUGGESTION_MAX_IMAGES,
+  STAFF_SUGGESTION_NOTE_MAX,
   STAFF_SUGGESTION_STATUSES,
+  STAFF_SUGGESTION_TITLE_MAX,
+  exceedsSuggestionLimit,
   type StaffSuggestionStatus,
 } from "@/lib/suggestions";
+import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { isOwnerOrPlatformDeveloper, isPlatformDeveloper } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -25,6 +31,8 @@ type SuggestionEditRpcClient = {
     args: {
       p_id: string;
       p_org: string;
+      /** 작성자 — 함수가 UPDATE 에 `created_by_user_id = p_author and status = 'submitted'` 를 건다(202612020006). */
+      p_author: string;
       p_title: string;
       p_body: string;
       p_category: string | null;
@@ -54,6 +62,24 @@ function parseStringArray(value: string): string[] {
 }
 
 const NEW = "/mobile/suggestions/new";
+
+/** 제목 · 본문 글자 수 상한(2026-12-02) — 넘으면 `too_long`. */
+function composeTooLong(title: string, body: string): boolean {
+  return (
+    exceedsSuggestionLimit(title, STAFF_SUGGESTION_TITLE_MAX) ||
+    exceedsSuggestionLimit(body, STAFF_SUGGESTION_BODY_MAX)
+  );
+}
+
+/**
+ * 건물 · 방 id 가 이 조직 것인지(2026-12-02). 예전엔 화면이 보낸 id 를 그대로 저장했다.
+ * 이름(`propertyName` · `roomLabel`)은 고르기 화면이 준 값을 그대로 쓴다 — 건물 이름은 정규 이름(번역 전)이고 방 이름은
+ * 표시용 이름이다. id 만 검사한다.
+ */
+async function suggestionContextValid(organizationId: string, propertyId: string | null, roomId: string | null) {
+  if (!propertyId && !roomId) return true;
+  return linkedContextBelongsToOrg(organizationId, { propertyId, roomId, reservationId: null });
+}
 
 /**
  * 제안 · 댓글 사진 주소 — 우리 Storage 의 `{조직}/suggestion-images/{무작위 id}/{파일}` 아래만 받는다(2026-10-26).
@@ -105,13 +131,20 @@ export async function createStaffSuggestion(formData: FormData) {
   if (!title) redirect(`${NEW}?error=missing_title`);
   if (!body) redirect(`${NEW}?error=missing_body`);
   if (!recipientId) redirect(`${NEW}?error=missing_recipient`);
+  if (composeTooLong(title, body)) redirect(`${NEW}?error=too_long`);
   if (!areSuggestionImageUrls(imageUrls, session.organization.id)) redirect(`${NEW}?error=save_failed`);
   if ((await newRequestImagesOwnedBy(getSupabaseServiceClient(), imageUrls, [], session.user.id)) !== true) {
     redirect(`${NEW}?error=save_failed`);
   }
+  if (!(await suggestionContextValid(session.organization.id, propertyId, roomId))) {
+    redirect(`${NEW}?error=save_failed`);
+  }
 
   // 같은 조직의 활성 구성원(작성자 제외). 받는 사람과 참조를 한 곳에서 검증한다.
-  const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
+  // 목록을 못 읽으면(빈 목록) 「받는 사람을 고를 수 없음」이 아니라 저장 실패로 돌려보낸다(2026-12-02).
+  const shareable = await getShareableUsers(session);
+  if (shareable.length === 0) redirect(`${NEW}?error=save_failed`);
+  const allowed = new Set(shareable.map((u) => u.id));
   if (recipientId === session.user.id || !allowed.has(recipientId)) {
     redirect(`${NEW}?error=invalid_recipient`);
   }
@@ -156,7 +189,11 @@ export async function createStaffSuggestion(formData: FormData) {
       .insert(referenceRows);
     if (refError) {
       // 부모를 롤백해 참조가 일부만 들어간 제안이 남지 않게 한다.
-      await supabase.from("staff_suggestions").delete().eq("id", id);
+      await supabase
+        .from("staff_suggestions")
+        .delete()
+        .eq("id", id)
+        .eq("organization_id", session.organization.id);
       redirect(`${NEW}?error=save_failed`);
     }
   }
@@ -223,6 +260,7 @@ export async function updateStaffSuggestion(formData: FormData) {
   if (!title) redirect(`${EDIT}?error=missing_title`);
   if (!body) redirect(`${EDIT}?error=missing_body`);
   if (!recipientId) redirect(`${EDIT}?error=missing_recipient`);
+  if (composeTooLong(title, body)) redirect(`${EDIT}?error=too_long`);
 
   const supabase = getSupabaseServiceClient();
   const { data: rawCurrent } = await supabase
@@ -251,13 +289,34 @@ export async function updateStaffSuggestion(formData: FormData) {
   ) {
     redirect(`${EDIT}?error=save_failed`);
   }
+  if (!(await suggestionContextValid(session.organization.id, propertyId, roomId))) {
+    redirect(`${EDIT}?error=save_failed`);
+  }
 
-  const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
-  if (recipientId === session.user.id || !allowed.has(recipientId)) {
+  // 받는 사람 · 참조 검증(2026-12-02). 이미 저장된 받는 사람 · 참조는 그 사이 퇴사 · 비활성이 됐어도 그대로 통과한다 —
+  // 예전엔 그런 제안은 제목 오타 하나도 고칠 수 없었다(「고를 수 없는 받는 사람」). 새로 고른 사람만 활성 구성원 목록과 맞춘다.
+  const { data: currentRefRows, error: currentRefError } = await supabase
+    .from("staff_suggestion_references")
+    .select("user_id")
+    .eq("organization_id", session.organization.id)
+    .eq("suggestion_id", suggestionId);
+  if (currentRefError) redirect(`${EDIT}?error=save_failed`);
+  const keptRefIds = new Set(((currentRefRows ?? []) as { user_id: string }[]).map((r) => r.user_id));
+  const recipientIsNew = recipientId !== previousRecipientId;
+  const uniqueRefIds = Array.from(new Set(referenceIds));
+  const needsLookup = recipientIsNew || uniqueRefIds.some((uid) => !keptRefIds.has(uid));
+  let allowed = new Set<string>();
+  if (needsLookup) {
+    const shareable = await getShareableUsers(session);
+    // 목록을 못 읽으면(빈 목록) 「받는 사람을 고를 수 없음」이 아니라 저장 실패로 돌려보낸다.
+    if (shareable.length === 0) redirect(`${EDIT}?error=save_failed`);
+    allowed = new Set(shareable.map((u) => u.id));
+  }
+  if (recipientId === session.user.id || (recipientIsNew && !allowed.has(recipientId))) {
     redirect(`${EDIT}?error=invalid_recipient`);
   }
-  const references = Array.from(new Set(referenceIds)).filter(
-    (uid) => uid !== session.user.id && uid !== recipientId && allowed.has(uid),
+  const references = uniqueRefIds.filter(
+    (uid) => uid !== session.user.id && uid !== recipientId && (keptRefIds.has(uid) || allowed.has(uid)),
   );
 
   // 원자적 수정: RPC 가 한 트랜잭션에서 행을 갱신하고 참조를 다시 맞춘다(삭제 + 삽입).
@@ -269,6 +328,7 @@ export async function updateStaffSuggestion(formData: FormData) {
   ).rpc("update_staff_suggestion", {
     p_id: suggestionId,
     p_org: session.organization.id,
+    p_author: session.user.id,
     p_title: title,
     p_body: body,
     p_category: category || null,
@@ -281,6 +341,8 @@ export async function updateStaffSuggestion(formData: FormData) {
     p_reference_ids: references,
   });
   if (rpcError) {
+    // 위에서 확인한 뒤 받는 사람이 검토를 시작했으면 함수가 `suggestion_locked` 로 거절한다(202612020006).
+    if (rpcError.message.includes("suggestion_locked")) redirect(`${EDIT}?error=locked`);
     redirect(`${EDIT}?error=save_failed`);
   }
   const oldIds = new Set((oldRefsData ?? []) as string[]);
@@ -324,9 +386,14 @@ export async function updateStaffSuggestion(formData: FormData) {
   redirect(`/mobile/suggestions/${suggestionId}`);
 }
 
+/** 삭제 실패 — `locked` 는 작성자 아님 · 이미 검토 시작(접수 아님) · 없는 글, `save_failed` 는 DB 오류. 성공하면 목록으로 이동한다. */
+export type DeleteSuggestionResult = { ok: false; error: "locked" | "save_failed" };
+
 // 작성자가 제안 본문을 삭제한다 — `status = 'submitted'` 일 때만 가능. 완전 삭제이며,
 // 참조와 댓글은 cascade 로 지워진다.
-export async function deleteStaffSuggestion(formData: FormData) {
+// 2026-12-02: DELETE 자체에 작성자 · 접수 상태 조건을 건다(확인과 삭제 사이에 받는 사람이 검토를 시작하면 지우지 않는다).
+// 지워진 행이 없거나 오류면 결과로 돌려줘 화면이 알려 준다 — 예전엔 결과를 보지 않고 목록으로 갔다.
+export async function deleteStaffSuggestion(formData: FormData): Promise<DeleteSuggestionResult> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) {
     redirect("/mobile/suggestions");
@@ -335,24 +402,16 @@ export async function deleteStaffSuggestion(formData: FormData) {
   if (!suggestionId) redirect("/mobile/suggestions");
 
   const supabase = getSupabaseServiceClient();
-  const { data: rawCurrent } = await supabase
-    .from("staff_suggestions")
-    .select("id, created_by_user_id, status")
-    .eq("id", suggestionId)
-    .eq("organization_id", session.organization.id)
-    .maybeSingle();
-  const current = rawCurrent as
-    | { id: string; created_by_user_id: string; status: string }
-    | null;
-  if (!current || current.created_by_user_id !== session.user.id || current.status !== "submitted") {
-    redirect(`/mobile/suggestions/${suggestionId}`);
-  }
-
-  await supabase
+  const { data: deleted, error } = await supabase
     .from("staff_suggestions")
     .delete()
     .eq("id", suggestionId)
-    .eq("organization_id", session.organization.id);
+    .eq("organization_id", session.organization.id)
+    .eq("created_by_user_id", session.user.id)
+    .eq("status", "submitted")
+    .select("id");
+  if (error) return { ok: false, error: "save_failed" };
+  if (!deleted || deleted.length === 0) return { ok: false, error: "locked" };
 
   revalidatePath("/mobile/suggestions");
   redirect("/mobile/suggestions");
@@ -370,8 +429,30 @@ export type CommentActionResult =
   | { ok: true }
   | {
       ok: false;
-      error: "unauthorized" | "forbidden" | "empty" | "too_many_photos" | "not_found" | "save_failed";
+      error:
+        | "unauthorized"
+        | "forbidden"
+        | "empty"
+        | "too_many_photos"
+        | "too_long"
+        | "not_found"
+        | "save_failed";
     };
+
+/** 지금 이 제안의 참여자(작성자 · 받는 사람 · 참조)이거나 플랫폼 개발자인지. 참조에서 빠진 사람은 더 못 쓴다(2026-12-02). */
+function isSuggestionParticipant(
+  session: { user: { id: string; role: Parameters<typeof isPlatformDeveloper>[0] } },
+  participants: { authorId: string; recipientId: string; referenceIds: string[] },
+): boolean {
+  const uid = session.user.id;
+  return (
+    uid === participants.authorId ||
+    uid === participants.recipientId ||
+    participants.referenceIds.includes(uid) ||
+    // 플랫폼 개발자는 모든 건의를 보고 상태도 바꾸므로 댓글도 단다(2026-10-23).
+    isPlatformDeveloper(session.user.role)
+  );
+}
 
 function commentImageUrls(formData: FormData): string[] {
   return formData
@@ -426,6 +507,7 @@ export async function createStaffSuggestionComment(
   const imageUrls = commentImageUrls(formData);
   if (!suggestionId) return { ok: false, error: "not_found" };
   if (!body && imageUrls.length === 0) return { ok: false, error: "empty" };
+  if (exceedsSuggestionLimit(body, STAFF_SUGGESTION_COMMENT_MAX)) return { ok: false, error: "too_long" };
   // 5장 상한은 잘라 버리지 않고 거절한다 · 우리 Storage 주소만(2026-10-26).
   if (imageUrls.length > STAFF_SUGGESTION_MAX_IMAGES) return { ok: false, error: "too_many_photos" };
   if (!areSuggestionImageUrls(imageUrls, session.organization.id)) return { ok: false, error: "save_failed" };
@@ -438,13 +520,7 @@ export async function createStaffSuggestionComment(
   if (!participants) return { ok: false, error: "not_found" };
 
   const uid = session.user.id;
-  const isParticipant =
-    uid === participants.authorId ||
-    uid === participants.recipientId ||
-    participants.referenceIds.includes(uid) ||
-    // 플랫폼 개발자는 모든 건의를 보고 상태도 바꾸므로 댓글도 단다(2026-10-23).
-    isPlatformDeveloper(session.user.role);
-  if (!isParticipant) return { ok: false, error: "forbidden" };
+  if (!isSuggestionParticipant(session, participants)) return { ok: false, error: "forbidden" };
 
   const insert: Database["public"]["Tables"]["staff_suggestion_comments"]["Insert"] = {
     organization_id: session.organization.id,
@@ -491,6 +567,7 @@ export async function updateStaffSuggestionComment(
   const imageUrls = commentImageUrls(formData);
   if (!commentId) return { ok: false, error: "not_found" };
   if (!body && imageUrls.length === 0) return { ok: false, error: "empty" };
+  if (exceedsSuggestionLimit(body, STAFF_SUGGESTION_COMMENT_MAX)) return { ok: false, error: "too_long" };
 
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
@@ -508,8 +585,12 @@ export async function updateStaffSuggestionComment(
   if (!comment || comment.organization_id !== session.organization.id) {
     return { ok: false, error: "not_found" };
   }
-  // 수정은 제안 상태와 상관없이 댓글 작성자만 할 수 있다.
+  // 수정은 제안 상태와 상관없이 댓글 작성자만 할 수 있다 — 그리고 지금도 참여자여야 한다(2026-12-02: 참조에서 빠졌거나
+  // 받는 사람이 바뀐 뒤엔 자기 댓글이라도 고칠 수 없다. 글을 못 보는 사람이 쓰는 것을 막는다).
   if (comment.created_by_user_id !== session.user.id) return { ok: false, error: "forbidden" };
+  const editParticipants = await loadParticipantIds(supabase, session.organization.id, comment.suggestion_id);
+  if (!editParticipants) return { ok: false, error: "not_found" };
+  if (!isSuggestionParticipant(session, editParticipants)) return { ok: false, error: "forbidden" };
   if (imageUrls.length > STAFF_SUGGESTION_MAX_IMAGES) return { ok: false, error: "too_many_photos" };
   if (
     !areSuggestionImageUrls(imageUrls, session.organization.id, comment.image_urls ?? []) ||
@@ -555,6 +636,10 @@ export async function deleteStaffSuggestionComment(
     return { ok: false, error: "not_found" };
   }
   if (comment.created_by_user_id !== session.user.id) return { ok: false, error: "forbidden" };
+  // 지금도 참여자여야 한다(수정과 같은 규칙, 2026-12-02).
+  const deleteParticipants = await loadParticipantIds(supabase, session.organization.id, comment.suggestion_id);
+  if (!deleteParticipants) return { ok: false, error: "not_found" };
+  if (!isSuggestionParticipant(session, deleteParticipants)) return { ok: false, error: "forbidden" };
 
   const { error } = await supabase
     .from("staff_suggestion_comments")
@@ -583,6 +668,7 @@ export type StatusActionResult =
         | "invalid_status"
         | "missing_hold_reason"
         | "missing_completion_note"
+        | "too_long"
         | "not_found"
         | "save_failed";
     };
@@ -604,11 +690,17 @@ export async function updateStaffSuggestionStatus(
   if (targetStatus === "completed" && !completionNote) {
     return { ok: false, error: "missing_completion_note" };
   }
+  if (
+    exceedsSuggestionLimit(holdReason, STAFF_SUGGESTION_NOTE_MAX) ||
+    exceedsSuggestionLimit(completionNote, STAFF_SUGGESTION_NOTE_MAX)
+  ) {
+    return { ok: false, error: "too_long" };
+  }
 
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
     .from("staff_suggestions")
-    .select("id, recipient_user_id, organization_id, created_by_user_id, title")
+    .select("id, recipient_user_id, organization_id, created_by_user_id, title, status, hold_reason, completion_note")
     .eq("id", suggestionId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -618,10 +710,20 @@ export async function updateStaffSuggestionStatus(
     organization_id: string;
     created_by_user_id: string;
     title: string;
+    status: StaffSuggestionStatus;
+    hold_reason: string | null;
+    completion_note: string | null;
   } | null;
   if (!sug) return { ok: false, error: "not_found" };
   // 받는 사람만 — 작성자와 참조 사용자는 상태를 바꿀 수 없다. 플랫폼 개발자는 예외(2026-10-23).
   if (!isOwnerOrPlatformDeveloper(session.user, sug.recipient_user_id)) return { ok: false, error: "forbidden" };
+
+  // 같은 상태 · 같은 메모면 아무것도 하지 않는다(2026-12-02) — 예전엔 같은 「검토 중」을 다시 눌러도 기록 줄과 알림이
+  // 또 생겼다. 보류 · 완료는 메모를 고치는 경우가 있으니 메모가 바뀌었을 때만 저장한다.
+  const noteUnchanged =
+    (targetStatus !== "on_hold" || holdReason === (sug.hold_reason ?? "")) &&
+    (targetStatus !== "completed" || completionNote === (sug.completion_note ?? ""));
+  if (targetStatus === sug.status && noteUnchanged) return { ok: true };
 
   // 대상 상태가 요구하는 메모를 저장하고, 다른 메모는 그대로 둔다(그 상태가 활성이 아니면
   // 상세 화면에서 숨겨진다).
@@ -637,12 +739,16 @@ export async function updateStaffSuggestionStatus(
   if (error) return { ok: false, error: "save_failed" };
 
   // 변경을 스레드 이벤트로 기록해, 댓글 시트에서 인라인 상태 로그를 보여줄 수 있게 한다.
-  await supabase.from("staff_suggestion_events").insert({
+  // 기록 줄은 부가 정보라 실패해도 상태 변경은 그대로 두고 서버 로그에만 남긴다(2026-12-02 — 예전엔 결과를 보지 않았다).
+  const { error: eventError } = await supabase.from("staff_suggestion_events").insert({
     organization_id: session.organization.id,
     suggestion_id: suggestionId,
     actor_user_id: session.user.id,
     status: targetStatus,
   });
+  if (eventError) {
+    console.error("[suggestions] status event insert failed:", eventError.message);
+  }
 
   // 작성자와 참조 사용자에게 알린다(상태를 바꾼 받는 사람은 제외).
   const { data: refRows } = await supabase

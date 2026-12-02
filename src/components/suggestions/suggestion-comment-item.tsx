@@ -16,6 +16,7 @@ import type { Dictionary, Locale } from "@/lib/i18n";
 import type { SuggestionComment, SuggestionViewerRole } from "@/lib/suggestions-queries";
 import { Ic, SgIcon } from "./sg-icons";
 import { haptic } from "@/lib/haptics";
+import { STAFF_SUGGESTION_COMMENT_MAX } from "@/lib/suggestions";
 
 const ROLE_CLS: Record<SuggestionViewerRole, string> = {
   author: "role-author",
@@ -88,7 +89,7 @@ export function SuggestionCommentItem({
       const result = await updateStaffSuggestionComment(fd);
       if (!result.ok) {
         haptic("error");
-        setError(copy.errors.save_failed);
+        setError(result.error === "too_long" ? copy.errors.too_long : copy.errors.save_failed);
         return;
       }
       haptic("success");
@@ -133,6 +134,7 @@ export function SuggestionCommentItem({
           <div>
             <textarea
               className="inp"
+              maxLength={STAFF_SUGGESTION_COMMENT_MAX}
               rows={2}
               value={editText}
               onChange={(e) => setEditText(e.target.value)}

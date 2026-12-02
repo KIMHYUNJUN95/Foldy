@@ -410,6 +410,16 @@ Editable fields during `submitted`:
 
 After status leaves `submitted`, the main suggestion body becomes author read-only.
 
+**잠금은 DB 가 정한다(2026-12-02, `202612020006`, 운영 미적용).** `update_staff_suggestion` 은 13개 인자(`p_author` 추가) —
+UPDATE 에 `created_by_user_id = p_author and status = 'submitted'` 를 걸고, 고친 줄이 없으면 `suggestion_locked`(P0001)를 던진다
+(참조 다시 쓰기도 같은 거래라 함께 되돌려짐). 서버 액션은 이 오류를 `?error=locked` 로 돌린다. `deleteStaffSuggestion` 도
+DELETE 에 `created_by_user_id` · `status = 'submitted'` 를 걸고 `.select("id")` 로 지운 줄을 센다 — 0줄 `{ ok:false, error:"locked" }`,
+DB 오류 `save_failed`, 성공은 목록으로 redirect. 수정 때 그대로 둔 받는 사람 · 참조는 비활성이어도 통과, 새로 고른 사람만
+`getShareableUsers` 와 대조(빈 목록 = 저장 실패). 건물 · 객실 id 는 `linkedContextBelongsToOrg`(`src/lib/task-linked-context.ts`)로
+이 회사 것인지 확인. 글자 수 상한은 `src/lib/suggestions.ts` 의 `STAFF_SUGGESTION_*_MAX`(제목 120 · 본문 5000 · 댓글 2000 · 메모 1000,
+입력 칸 `maxLength` 와 같은 UTF-16 길이로 셈 — 그림 문자는 2칸) → `too_long`. 시험: `src/lib/__tests__/staff-suggestions-lock-revoke.test.ts`(PGlite).
+배포 순서: 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포.
+
 ### Recipient Status Update
 
 Only the recipient can update:
@@ -442,6 +452,7 @@ Comment permissions:
 - insert: any visible participant
 - update/delete: comment author only
 - comment edit/delete is not blocked by suggestion status
+- **2026-12-02:** edit/delete also re-checks that the comment author is **still a participant** (`isSuggestionParticipant` — author · recipient · reference · platform developer); otherwise `forbidden`. Status update skips a no-op (same status · same note → no update, no event) and logs an events insert error (`console.error("[suggestions] …")`).
 
 ## RLS Direction
 

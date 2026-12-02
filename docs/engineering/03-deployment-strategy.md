@@ -351,7 +351,7 @@ Play 에 올릴 AAB 는 **업로드 키**로 서명한다(Play App Signing 이 �
 - **이름:** 깃허브 저장소 `KIMHYUNJUN95/Stay-Ops` → **`KIMHYUNJUN95/Foldy`**, Vercel 프로젝트 `stay-ops` → **`foldy`** (사용자 지시).
   깃허브는 옛 주소를 새 주소로 넘겨 주므로 옛 `origin` 으로도 push · fetch 된다(새로 받는 곳은 `https://github.com/KIMHYUNJUN95/Foldy.git`).
   **앱 주소 `stay-ops-two.vercel.app` 은 그대로** — 출시 전 새 도메인을 사면 그때 한 번에 옮긴다(바꿀 곳: `capacitor.config.ts` ·
-  `.github/workflows` 의 예약 작업 5개 · Supabase pg_cron 3개 · Supabase Auth 주소 · Beds24 웹훅 · 구글 OAuth). 아래 「Initial Web Hosting」.
+  저장소 변수 `APP_BASE_URL`(워크플로 5개) · Supabase Vault `app_cron_base_url`(pg_cron 틱 4개, `202612020002` 적용 뒤) · `guest_messages_cron_base_url` · Supabase Auth 주소 · Beds24 웹훅 · 구글 OAuth). 아래 「Initial Web Hosting」.
 - **`.github/workflows/ci.yml` — 푸시마다 검사:** main 푸시 · PR 마다 `npm ci` → lint → `tsc --noEmit` → `npm test` → `npm run build`
   (Node 24, Vercel 과 같음). 비밀값 없이 공개 값 자리에 가짜 값만 넣는다 — .env 없는 깨끗한 복사본에서 끝까지 도는 것 확인.
   문서(`docs/**` · `*.md`)만 바뀐 커밋은 건너뛴다. **배포를 막지는 않는다**(Vercel 은 따로 배포) — 깨진 커밋을 몇 분 안에 알리는 용도.

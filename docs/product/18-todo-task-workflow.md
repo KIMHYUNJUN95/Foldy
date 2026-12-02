@@ -1281,7 +1281,7 @@ Task completion was re-introduced (it had been removed in the 2026-06-12 IA clea
   다시 예약하면 이전 것을 취소하고 새로 넣는다. 액션 `src/actions/task-report-schedule.ts`(`scheduleDailyReport` · `cancelDailyReportSchedule` ·
   `getReportSchedule` · `listReportSchedules`). 예약할 때 권한 · 빈 일지는 지금 보내기와 같은 판정(`generateDailyReport`).
 - 보내기: pg_cron 이 **매 분** `task_report_tick_if_needed()` — 보낼 때가 된 예약이 있을 때만 pg_net 으로 `/api/tasks/report-tick`(토큰은 Vault
-  `task_report_tick_token`, 주소 `task_report_tick_url`). 라우트는 `claim_due_task_report_schedules`(원자적으로 'sending', `for update skip locked`)로 가져가
+  `task_report_tick_token`, 주소 `task_report_tick_url` — `202612020002` 적용 뒤에는 Vault `app_cron_base_url` 이 있으면 그 값 + 경로가 먼저). 라우트는 `claim_due_task_report_schedules`(원자적으로 'sending', `for update skip locked`)로 가져가
   **보내기 직전에 권한을 다시 보고**(`canSendDailyReport` — 퇴사 · 비활성 · 역할 변경) Slack 으로 보낸다. 'sending' 에서 10분 넘게 멈춘 것은 다시 보내지 않고
   실패(stuck) — 두 번 나가는 것보다 「못 보냄」이 낫다. Slack 보내기 본체는 지금 보내기와 같은 `src/lib/daily-report-slack.ts`. 감사 기록 `scheduled: true`.
   **2026-10-29** 「지금 보내기」도 '보내는 중'으로 잡을 때 `claimed_at` 을 적는다(전엔 안 적어서 도중에 멈추면 영영 안 풀리고 그 날짜가 계속 「보내는 중」으로 막혔다).

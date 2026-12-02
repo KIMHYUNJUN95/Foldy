@@ -52,11 +52,13 @@ jobs:
     steps:
       - name: Trigger external review collection
         env:
-          SYNC_URL: https://stay-ops-two.vercel.app/api/beds24/reviews-sync
+          APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://stay-ops-two.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           FULL: ${{ inputs.full }}
         run: |
           set -uo pipefail
+          APP_BASE_URL="${APP_BASE_URL%/}"
+          SYNC_URL="${APP_BASE_URL}/api/beds24/reviews-sync"
           if [ -z "${CRON_SECRET}" ]; then
             echo "::error::CRON_SECRET repository secret is not set — add it in repo Settings → Secrets → Actions (same value as Vercel production CRON_SECRET)."
             exit 1

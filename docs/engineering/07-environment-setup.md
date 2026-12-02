@@ -327,6 +327,10 @@ Usage:
   2. 배포(코드 + 워크플로가 같은 커밋 — 배포 전에 워크플로가 먼저 돌아도 옛 라우트가 `CRON_SECRET` Bearer 를 이미 받으므로 끊기지 않는다).
   3. **배포 직후** — Actions 탭에서 5개 워크플로(`Beds24 reconcile` · `Beds24 reviews sync` · `Beds24 rates sync` · `Beds24 price job worker` · recruit sync 를 `full` 로)를 수동 실행해 HTTP 200(워커는 200/202) 확인.
   4. 확인 뒤 저장소 시크릿 `BEDS24_WEBHOOK_SECRET` 은 워크플로가 더 쓰지 않는다 — 지워도 된다(Vercel 쪽 값은 웹훅용으로 그대로).
+- **크론이 부르는 앱 주소 (PMS 0-A ②, 2026-12-02 — 커밋 전)** — 설계: `docs/engineering/17-appendix/17a-0ABE.md` 「0-A ②」. 주소는 두 곳에서만 정한다.
+  - **GitHub Actions** — 저장소 **변수**(Settings → Secrets and variables → Actions → **Variables** 탭, 비밀 아님) `APP_BASE_URL`. 앱을 부르는 워크플로 5개(`beds24-reconcile` · `beds24-reviews-sync` · `beds24-rates-sync` · `beds24-price-job-worker` · `recruit-sync`)가 단계 `env:` 에 `APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://stay-ops-two.vercel.app' }}` 를 두고, 스크립트 첫 줄에서 끝 `/` 를 뗀 뒤(`APP_BASE_URL="${APP_BASE_URL%/}"`) `"${APP_BASE_URL}/api/…"` 로 주소를 만든다. **변수를 만들지 않으면 지금과 똑같다.** 가드 테스트 `src/lib/__tests__/workflow-base-url.test.ts` 가 다른 자리에 주소를 다시 박으면 실패한다. `CRON_SECRET` 헤더는 그대로.
+  - **Supabase pg_cron** — Vault 비밀 `app_cron_base_url`(origin 만, 끝 `/` 없음). 마이그레이션 `202612020002_cron_base_url_vault.sql`(**미적용 — 운영 적용은 사용자 허락 뒤 대시보드**)이 `public.app_cron_base_url()`(security definer · `search_path = ''` · service_role 만 — 값을 앞뒤 공백 · 끝 `/` 떼고 돌려주고, 없거나 비면 null)을 만들고, 1분 틱 함수 4개(`beds24_tick_if_needed` · `automation_tick_if_needed` · `ops_stats_tick_if_needed` · `task_report_tick_if_needed`)를 같은 이름으로 다시 정의한다. 주소 고르는 순서: ① `app_cron_base_url` 이 있으면 그 값 + 작업 경로 ② 없으면 작업별 옛 Vault 주소(`beds24_tick_url` · `automation_tick_url` · `ops_stats_tick_url` · `task_report_tick_url`)를 지금과 똑같이 ③ 둘 다 없으면 지금처럼 `not_configured`. 그래서 적용만 해서는 아무것도 바뀌지 않는다(값 확인 불필요). 크론 작업(`beds24-tick` · `automation-tick` · `ops-stats-tick` · `task-report-tick`)은 이름 · 일정 · 본문 그대로(본문에 주소가 없었다). 작업별 옛 주소는 ①을 넣고 4개 틱이 `fired` 뒤 HTTP 200 인 것을 본 다음 지워도 된다. 손님 메시지 크론(`guest_messages_cron_base_url`)과 체크인 크론(`checkin_sync_url` · `checkin_retention_url`)은 아직 따로다.
+  - **도메인을 옮길 때**: ① GitHub 저장소 변수 `APP_BASE_URL` = `https://새-도메인` ② SQL Editor 에서 Vault 값 하나만 — `select vault.create_secret('https://새-도메인', 'app_cron_base_url', 'App origin pg_cron ticks call (no trailing slash).');`(이미 있으면 `vault.update_secret((select id from vault.secrets where name = 'app_cron_base_url'), 'https://새-도메인')`) ③ `guest_messages_cron_base_url` · `checkin_*_url` 도 같이 — **할 일(나중에 합치기)**: `guest_messages_cron_base_url` 은 앱 주소를 담는 두 번째 Vault 값이다(손님 메시지 크론 · 2026-12-02 `202612020001` 의 `beds24-reconcile` pg_cron 이 읽음). 아직 `app_cron_base_url` 로 합치지 않았다 ④ Actions 수동 실행 · `cron.job_run_details` 로 `fired` 뒤 HTTP 200 확인. 오타면 모든 크론이 404 — `beds24-reconcile` 의 `HEALTH_URL` 단계가 실패로 알린다.
 - 웹훅 로그에는 본문 표본을 남기지 않고(키 · 길이만), 저장하는 거절 본문 · 실패 배치 본문은 20,000자 상한(넘으면 표본 4,000자 + 길이, 실패 배치 2026-11-26). 웹훅의 순서 · 되읽기 확인(못 읽으면 본문 적용 · 자동 안내 없음, 429 차단기) · 예약 수 · 처리 시간(20초) 상한 · `?secret=` 를 헤더로 옮기는 방법은 `01-beds24-integration.md` 「2026-11-26 웹훅 순서 · 확인 · 상한」. `/api/recruit/sync` 최신분(`mode=recent`)은 `{ok, count}` 만 돌려준다.
 - Existing Beds24-linked properties can be backfilled locally through `POST /api/dev/beds24/backfill-inventory`
 
@@ -437,7 +441,7 @@ Beds24 URL 을 저쪽 주소로 되돌리면 즉시 원상복구된다. 그 사�
   (Slack 은 기존 `SLACK_DAILY_REPORT_WEBHOOK_URL`). 손으로 부를 때는 `CRON_SECRET`.
 - Vault `task_report_tick_token`(SQL 안에서 난수, 출력하지 않음) · `task_report_tick_url` = `https://stay-ops-two.vercel.app/api/tasks/report-tick`.
 - 할 일이 없으면 `idle` 을 돌려주고 Vercel 함수는 뜨지 않는다. 확인: `cron.job_run_details` 에서 jobname `task-report-tick`(idle / not_configured / fired).
-- 도메인이 바뀌면 `vault.update_secret` 으로 `task_report_tick_url` 을 같이 바꾼다(Beds24 틱 주소와 함께).
+- 도메인이 바뀌면 `vault.update_secret` 으로 `task_report_tick_url` 을 같이 바꾼다(Beds24 틱 주소와 함께). `202612020002` 적용 뒤에는 Vault `app_cron_base_url` 하나만 넣으면 이 값보다 먼저 쓰인다(위 「크론이 부르는 앱 주소」).
 
 ### Beds24 틱 (pg_cron + pg_net + Vault, 2026-09-30)
 
@@ -480,7 +484,7 @@ select vault.update_secret(
 ```
 
 라우트는 매 요청 Vault 와 대조하므로 재배포가 필요 없다. 도메인이 바뀌면 같은 방식으로
-`beds24_tick_url` 을 `vault.update_secret(id, 'https://<새 도메인>/api/beds24/tick')` 로 고친다.
+`beds24_tick_url` 을 `vault.update_secret(id, 'https://<새 도메인>/api/beds24/tick')` 로 고친다(`202612020002` 적용 뒤에는 Vault `app_cron_base_url` 하나만 넣으면 4개 틱 모두 그 값이 먼저 — 위 「크론이 부르는 앱 주소」).
 잠시 끄려면 `select cron.unschedule('beds24-tick');`, 다시 켜려면 마이그레이션 ④의 `cron.schedule` 문을 다시 실행한다.
 
 ### Beds24 예약 보정 정기 실행 (pg_cron + pg_net + Vault, 2026-12-02)

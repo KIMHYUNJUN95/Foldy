@@ -49,10 +49,12 @@ jobs:
     steps:
       - name: Trigger Beds24 reconciliation
         env:
-          RECONCILE_URL: https://stay-ops-two.vercel.app/api/beds24/reconcile
+          APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://stay-ops-two.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -euo pipefail
+          APP_BASE_URL="${APP_BASE_URL%/}"
+          RECONCILE_URL="${APP_BASE_URL}/api/beds24/reconcile"
           if [ -z "${CRON_SECRET}" ]; then
             echo "::error::CRON_SECRET repository secret is not set — add it in repo Settings → Secrets → Actions (same value as Vercel production CRON_SECRET)."
             exit 1
@@ -81,10 +83,12 @@ jobs:
       - name: Check external review collection freshness
         if: always()
         env:
-          HEALTH_URL: https://stay-ops-two.vercel.app/api/beds24/reviews-sync/health
+          APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://stay-ops-two.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -uo pipefail
+          APP_BASE_URL="${APP_BASE_URL%/}"
+          HEALTH_URL="${APP_BASE_URL}/api/beds24/reviews-sync/health"
           if [ -z "${CRON_SECRET}" ]; then
             echo "::error::CRON_SECRET repository secret is not set — add it in repo Settings → Secrets → Actions (same value as Vercel production CRON_SECRET)."
             exit 1

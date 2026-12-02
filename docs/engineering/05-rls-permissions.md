@@ -1509,6 +1509,15 @@ service-role 로 읽으므로 **조직을 쿼리에 직접 건다**(`organizatio
 - 쓰는 곳: 재고 웹훅(`price-webhook.ts`) · 틱 · `/api/beds24/rates-sync`(전부 서비스 롤). 안전망이 건물을 읽을 때는
   행에 적힌 `organization_id` 로 `syncBeds24RoomRates` 를 부르고, 그 함수가 모든 쿼리에 그 조직을 직접 건다.
 
+## 2026-12-02 `app_cron_base_url()` — 크론 앱 주소, service_role 전용
+
+마이그레이션 `202612020002_cron_base_url_vault.sql` (PMS 0-A ②, 운영 미적용).
+
+- `public.app_cron_base_url()`: `SECURITY DEFINER`(Vault `app_cron_base_url` 읽기) · `search_path = ''` ·
+  `revoke all … from public, anon, authenticated` + `grant execute … to service_role`. 돌려주는 값은 공개 정보(앱 origin)뿐이고,
+  없거나 비면 null. 부르는 곳은 1분 틱 함수 4개(`beds24_tick_if_needed` · `automation_tick_if_needed` · `ops_stats_tick_if_needed` ·
+  `task_report_tick_if_needed`, 모두 같은 마이그레이션에서 같은 권한으로 다시 정의)뿐이다. 조직 데이터를 읽지 않는다.
+
 ## 2026-09-30 `beds24_deferred_refreshes` · Beds24 틱 함수 — service_role 전용
 
 마이그레이션 `202609300003_beds24_deferred_refreshes.sql` · `202609300004_beds24_tick_cron.sql` (운영 미적용).

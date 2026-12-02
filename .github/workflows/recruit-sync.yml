@@ -67,13 +67,15 @@ jobs:
     steps:
       - name: Pull job applications from Firestore
         env:
-          SYNC_URL: https://stay-ops-two.vercel.app/api/recruit/sync
+          APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://stay-ops-two.vercel.app' }}
           # 19:20 UTC 스케줄과 수동 full 실행만 전량으로 돈다.
           FULL: ${{ inputs.full == true || github.event.schedule == '20 19 * * *' }}
           # 전량 훑기만 시크릿을 요구한다(2026-10-19) — 다른 크론과 같은 저장소 시크릿 `CRON_SECRET`(2026-11-13).
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -uo pipefail
+          APP_BASE_URL="${APP_BASE_URL%/}"
+          SYNC_URL="${APP_BASE_URL}/api/recruit/sync"
 
           url="${SYNC_URL}"
           if [ "${FULL}" = "true" ]; then url="${url}?mode=full"; fi

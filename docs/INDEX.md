@@ -77,9 +77,16 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Self Check-in Kiosk](./product/43-self-checkin-kiosk.md) | Draft | Building-tablet self check-in — decision record (23 decisions, Hotelsmart survey) |
 | [Self Check-in QA · Rollout Plan](./planning/20-self-checkin-qa-rollout-plan.md) | Draft | QA gates, device checklist, pilot → all buildings, staff ops guide, schedule |
 | [CLAUDE.md Rules — Detail](./planning/21-claude-rules-detail.md) | Active | Full wording of the project rules; root `CLAUDE.md` is the short version (2026-11-15) |
+| [PMS Productization — Workflow · Tracker](./planning/22-pms-productization-workflow.md) | 진행 중 | Per-stage workflow (design → confirm → implement → review → two-org test → commit), done/open checklist for stages 0~6, open decisions K1~K4 |
 | [Self Check-in PRD](./product/44-self-checkin-prd.md) | Draft | Requirements (FR/NFR), personas, journeys, KPIs, risks, acceptance criteria |
 | [Self Check-in Staff Call](./product/46-self-checkin-staff-call.md) | Living | Tablet ↔ staff call on demand — decisions, states, API contract, LiveKit tokens, screens |
 | [Guest Messaging](./product/47-guest-messaging.md) | 구현 중(2~6단계 커밋 전) | OTA guest messages via Beds24 (webhook-first, credit budget, channel adapter), auto messages, response targets, usage view, building info card, message → task |
+| [PMS Productization](./product/50-pms-productization.md) | 기획 | Selling Foldy to other operators — current structure audit, Beds24 API v2 scope, Japan rules (명부 · 숙박세 · 적격청구서), decisions D1~D10, phase plan (4차: 0 바닥 → 1~4 주력 · 집주인 → 5 판매 준비 …) |
+| [AI Guest Messaging Product](./product/51-ai-guest-messaging-product.md) | 기획 | 주력 ① — multi-company AI replies, knowledge base, self-setup wizard, AI handoff queue shared by all three main products |
+| [Owner Management](./product/52-owner-management.md) | 기획 | 운영대행(B) — owners, contracts (fee type as settings), monthly owner statements (Excel + PDF), owner portal `/portal` |
+| [AI Pricing Product](./product/53-ai-pricing-product.md) | 기획 | 주력 ② — PriceLabs A+, price-owner lock per date × room, overrides, change log source |
+| [Self Check-in Productization](./product/54-self-checkin-productization.md) | 기획 | 주력 ③ — remove company hardcoding, door codes as secrets (Vault), regional legal rule table |
+| [Reports](./product/55-reports.md) | 기획 | Beds24-style reports without 60 copies — one report = measure × date basis (stay-night split · check-in · check-out · booking · invoice · payment) × grouping × filters, named presets, Excel + PDF |
 
 ## Design Docs
 
@@ -103,6 +110,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Staff Suggestions Technical Design](./engineering/12-staff-suggestions-technical-design.md) | Living | Implemented visibility-aware suggestion technical design |
 | [Bug Report Technical Design](./engineering/13-bug-report-technical-design.md) | Living | Implemented bug-report schema, RLS, actions, and notification design |
 | [Self Check-in Technical Design](./engineering/16-self-checkin-technical-design.md) | Draft | Kiosk tablet stack (Capacitor + Kotlin plugins), checkin schema, API, native plugins |
+| [Multi-tenant Foundation](./engineering/17-multi-tenant-foundation.md) | Draft | PMS 제품화 0단계 설계 — 조직별 Beds24 연결 · 건물 데이터 · 조직 고르기 · 조직 분리 점검 · 지역 설정 (부록 `17-appendix/`) |
 
 ## Archive
 

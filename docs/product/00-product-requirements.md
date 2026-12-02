@@ -319,7 +319,7 @@ These are useful but should not block the first version:
 
 - Tax/deduction and salaried payroll accounting (the implemented payroll scope is operational hourly gross pay; see `docs/product/21-attendance-payroll-workflow.md`)
 - Shift scheduling
-- Full PMS integration
+- Full PMS integration (2026-11-30: 제품화 계획으로 다시 다룸 — `50-pms-productization.md`)
 - Accounting
 - Customer-facing guest app
 - AI automation

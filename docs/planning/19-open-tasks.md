@@ -50,7 +50,7 @@
 | C6 | D-U-N-S 영문 법인명 · 주소가 Apple 조회 도구와 맞는지 | 17 A1 |
 | C7 | 개인정보처리방침(재류카드 조항 포함) · 약관 법무 검토 + 법인명 · 주소 기재 | 17 D1 |
 | C10 | **로그인 잠금 배포(2026-12-02)** — ✅ Turnstile 위젯 「Foldy 로그인」(호스트 `stay-ops-two.vercel.app` · 관리형) · ✅ Vercel Production 에 `NEXT_PUBLIC_TURNSTILE_SITE_KEY` · `TURNSTILE_SECRET_KEY`(미리보기는 넣지 않음 — 위젯 호스트가 운영 주소뿐) · ✅ 운영 마이그레이션 `202612020005` 적용 · ✅ main 푸시(`1694fd20`) · ✅ Custom Access Token 훅 `public.auth_lock_access_token_hook` 켬(2026-12-02, Auth Hooks 화면 ENABLED) · ✅ 실제 확인 2026-12-02: 구글 로그인 정상 · 없는 이메일 3번 틀림 → Turnstile 「성공!」 표시. 👤 남은 일: 앱(WebView)에서 보안 문자 한 번 확인. 새 도메인으로 옮길 때 위젯 호스트에 새 도메인 추가. ✅ 남의 계정 일부러 잠그기 위험 받아들임(2026-12-02 사용자 결정 A). 남은 결정: Supabase 기본 CAPTCHA(모든 Auth 호출) | 05-rls 2026-12-02 |
-| C11 | **알바 급여 점검 수정 배포(2026-12-02, 커밋 전)** — 커밋 · 푸시 허락 뒤: ① 운영 대시보드에서 `202612020101_payroll_hardening.sql` 먼저 적용 → ② 그 뒤 앱 배포(순서 반대면 손 입력 저장 · 지급 체크 · 계좌 저장이 오류) | 40 §6 · 05-rls |
+| C11 | ~~알바 급여 점검 수정 배포~~ — **끝남 2026-12-03**: 커밋 dccd2c46 main 푸시 · 운영 `202612020101` 적용 · 확인(함수 7개 service_role 만 · 트리거 · 표 권한 0). 남은 사용자 할 일: 기존 급여 계좌 6명분 대표가 통장과 한 번 대조 | 40 §6 · 05-rls |
 | C8 | 채용 사이트 Firestore 규칙 배포(firebase 토큰 만료로 막힘 — `chat_rooms` 무인증 읽기) | 06 · 30 |
 | C9 | ~~운영 마이그레이션 `202611200002_guest_name_search.sql` 적용~~ **적용됨(2026-11-26 운영 확인 — `guest_name_key` 칸 · `guest_conversation_search` 함수 있음)** — 손님 이름 검색 저장 칸 · 색인 · 도우미 권한. 적용 중 `guest_conversations` 표가 0.5초쯤 잠긴다(9,200줄 실측). 되돌리기는 파일 머리 | 47 §5-10 · 04 |
 

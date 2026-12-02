@@ -2440,7 +2440,7 @@ RLS 켜짐 · 정책 없음 — service_role 만(GRANT `all to service_role`, au
 읽기 = `loadPayrollRound`(`src/lib/payroll-approval-server.ts`) ← `getPayrollPrep`. 상태 바꾸기는 `.eq("status", 지금)` 조건부 update(0줄이면 `conflict`).
 잠금: `preparing` 이 아니면 `payroll_month_inputs` 쓰기 · 근태 마감 풀기가 막힌다. 셋 다 RLS 켜짐 · 정책 없음 — service_role 만(GRANT `all to service_role`).
 
-## 2026-12-02 알바 급여 점검 수정 (`202612020101_payroll_hardening`, **운영 미적용**)
+## 2026-12-02 알바 급여 점검 수정 (`202612020101_payroll_hardening`, **운영 적용 완료 2026-12-03**)
 
 - **`member_bank_accounts.pending_changed_by`** uuid → `profiles(id)` on delete set null — 확인 대기를 만든 사람. 계좌를 바꾸면 본인 · 관리자 모두
   `pending=true` + 바꾼 사람을 적는다(예전 「관리자 저장 = 바로 확인」은 없어짐). 확인하면 null. 바꾼 사람은 확인하지 못한다(조직 대표 `owner` 만 예외 — 전무 · 플랫폼 개발자는 예외 없음, `bankConfirmBlock`).

@@ -2411,7 +2411,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `organization_settings`: RLS 켬. 정책은 **select 하나** — `organization_id = any ((select public.current_user_active_organization_ids())::uuid[])`(같은 회사 활성 멤버). insert · update · delete 정책 없음. **GRANT: authenticated = 없음(2026-12-02 검토 L6 — 정책은 남겨 둠), anon = 없음, service_role = 전부** → 지금은 서버가 service 클라이언트로만 읽는다. **설정 화면 생길 때 관리자 읽기로 다시 연다**(authenticated select grant 추가 · 필요하면 정책을 관리자 권한으로 좁힘). 지금 바꾸는 화면은 없다(운영 SQL 로만 — 한도 칸은 앞으로도 플랫폼 운영자만).
 - 0008 함수 4개는 `revoke all … from public, anon, authenticated` 뒤 `grant execute … to service_role` 만. 서버 코드(`ai-assist-server.ts` · `reply-candidates-server.ts` · `review-translate.ts`)가 service 클라이언트로 부르고, 회사 id 는 서버 세션에서 온 값만 넘긴다.
 - 스위치 판정은 서버에서만: 발송(`isGuestMessageSendEnabledForOrg`) · 원문 기록(`isWebhookCaptureEnabledForOrg`, 한 배달에 든 회사 **모두** 켜야 기록 — 예약 하나라도 회사를 못 찾으면 기록 안 함 · 회사 칸 확인이 3초 넘으면 기록 안 함) · MRZ(태블릿 `/api/kiosk/find`, 기기의 회사로).
-## 알바 급여 점검 수정(2026-12-02) (`202612020101_payroll_hardening`, **운영 미적용** — 마이그레이션 먼저, 앱은 그 뒤)
+## 알바 급여 점검 수정(2026-12-02) (`202612020101_payroll_hardening`, **운영 적용 완료 2026-12-03** — 함수 7개 service_role 만 · 트리거 · 표 권한 0 확인)
 
 - **표 권한 회수.** 급여 표 8개(`payroll_month_approvals` · `payroll_month_approval_events` · `payroll_payment_checks` · `payroll_month_inputs` ·
   `payroll_member_settings` · `org_payroll_settings` · `member_bank_accounts` · `member_bank_account_changes`)는 RLS 켜짐 · 정책 없음이라 행은 원래 못 읽었지만

@@ -130,7 +130,7 @@
 - 테이블: `payroll_month_approvals`(회차 상태 · 스냅샷 · 결재 칸) · `payroll_month_approval_events` · `payroll_payment_checks`(사람 · 달마다 봉투 · 본인 확인 · 이체) — 마이그레이션 `202610260001_payroll_approvals.sql`, 데이터 모델 `docs/engineering/04-data-model.md`.
 - 서버: 순수 규칙 `src/lib/payroll-approval.ts` · 읽기 `src/lib/payroll-approval-server.ts` · 액션 `src/actions/payroll-approval.ts`(PC · 모바일 공용). 상태 바꾸기는 「지금 상태가 X 일 때만」 조건부 update — 동시에 두 사람이 누르면 하나는 `conflict`.
 
-- **동시에 눌러도 어긋나지 않게 (2026-12-02, `202612020101_payroll_hardening`, 운영 미적용)**: 상태 확인 + 쓰기를 DB 함수 하나 · 회차 줄 잠금으로 묶었다.
+- **동시에 눌러도 어긋나지 않게 (2026-12-02, `202612020101_payroll_hardening`, 운영 적용 완료 2026-12-03)**: 상태 확인 + 쓰기를 DB 함수 하나 · 회차 줄 잠금으로 묶었다.
   `payroll_write_month_inputs`(손 입력 · 지난달 값 가져오기 · 그 되돌리기 — 준비 중일 때만) · `payroll_set_payment_check`(지급 중 · 지급 완료일 때만) ·
   `payroll_round_rollback`(되돌리기 — 지급 체크가 하나라도 있으면 `has_checks`) · **`payroll_request_approval`(결재 요청)** · **`payroll_bank_save` · `payroll_bank_confirm`(계좌 저장 · 확인 + 바뀐 기록 한 거래)**.
   모두 `service_role` 만 실행, 누가 부를 수 있는지는 서버 액션이 먼저 본다.

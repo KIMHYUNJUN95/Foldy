@@ -96,6 +96,15 @@ export function photoBlockReason(input: { mode: "reply" | "note"; cancelled: boo
   return null;
 }
 
+/**
+ * 끌어 놓기(PC) — 끌려 오는 것이 「파일」인가. 글 · 링크 끌기(`text/plain` · `text/uri-list`)는 무시한다.
+ * `dragenter` · `dragover` 에서는 파일 내용을 읽을 수 없고 `types` 만 보인다.
+ */
+export function dragCarriesFiles(types: ArrayLike<string> | null | undefined): boolean {
+  if (!types) return false;
+  return Array.from(types).includes("Files");
+}
+
 export type PhotoComposerState = {
   /** 사진 줄을 보일지(막혔으면 숨김 — 상태는 그대로). */
   visible: boolean;

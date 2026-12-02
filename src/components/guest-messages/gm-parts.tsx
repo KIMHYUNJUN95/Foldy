@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
   useTransition,
+  type DragEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -84,6 +85,7 @@ import { PhotoAddButton, ReplyPhotoStrip, SentPhotoGroup } from "@/components/gu
 import { useReplyPhotos, type ReplyPhotoNotice } from "@/components/guest-messages/use-reply-photos";
 import {
   canSendWithPhotos,
+  dragCarriesFiles,
   groupOutgoingPhotos,
   photosBusy,
   sentPhotoSelection,
@@ -991,6 +993,62 @@ export function Composer({
     if (photoAddLocked) return;
     void photosApi.addFiles(files);
   };
+  // PC 끌어 놓기 — 사진 넣기 단추 · ⌘V 와 같은 `addPhotos` 로 들어간다(같은 한도 · 형식 · 알림). 막힌 곳(내부 메모 · 취소 · 보내는 중)은 겉그림 없이 받지 않는다.
+  const [dropActive, setDropActive] = useState(false);
+  const dragDepth = useRef(0);
+  const dropLocked = photoAddLocked || Boolean(row.replyBlock);
+  const composerRootRef = useRef<HTMLDivElement | null>(null);
+  // 답장 칸을 살짝 빗나가 놓아도 브라우저가 파일을 열어 쓰던 답장이 날아가지 않게, 칸 밖 파일 끌기는 창에서 막는다(글 · 링크 끌기는 그대로).
+  useEffect(() => {
+    if (variant !== "pc") return;
+    const outside = (event: globalThis.DragEvent) =>
+      dragCarriesFiles(event.dataTransfer?.types) && !(event.target instanceof Node && composerRootRef.current?.contains(event.target));
+    const onOver = (event: globalThis.DragEvent) => {
+      if (!outside(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    };
+    const onDrop = (event: globalThis.DragEvent) => {
+      if (outside(event)) event.preventDefault();
+    };
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [variant]);
+  const dragHandlers =
+    variant === "pc"
+      ? {
+          onDragEnter: (event: DragEvent<HTMLDivElement>) => {
+            if (!dragCarriesFiles(event.dataTransfer.types)) return;
+            event.preventDefault();
+            dragDepth.current += 1;
+            if (!dropLocked) setDropActive(true);
+          },
+          onDragOver: (event: DragEvent<HTMLDivElement>) => {
+            if (!dragCarriesFiles(event.dataTransfer.types)) return;
+            event.preventDefault(); // 이게 없으면 브라우저가 파일을 열어 버린다.
+            event.dataTransfer.dropEffect = dropLocked ? "none" : "copy";
+          },
+          onDragLeave: (event: DragEvent<HTMLDivElement>) => {
+            if (!dragCarriesFiles(event.dataTransfer.types)) return;
+            // 안쪽 칸을 넘나들 때 enter · leave 가 짝으로 오므로 깊이로 센다(깜빡임 방지).
+            dragDepth.current = Math.max(0, dragDepth.current - 1);
+            if (dragDepth.current === 0) setDropActive(false);
+          },
+          onDrop: (event: DragEvent<HTMLDivElement>) => {
+            if (!dragCarriesFiles(event.dataTransfer.types)) return;
+            event.preventDefault();
+            dragDepth.current = 0;
+            setDropActive(false);
+            if (dropLocked) return;
+            const files = Array.from(event.dataTransfer.files);
+            if (files.length > 0) addPhotos(files);
+          },
+        }
+      : {};
 
   // 대화가 바뀌면 칸을 비운다 — 부르는 쪽이 `key={대화 id}` 로 새로 그린다(효과 안 setState 대신).
 
@@ -1291,7 +1349,12 @@ export function Composer({
     ) : null;
 
   return (
-    <div className={`gm-composer gm-composer--${variant}`} data-mode={mode}>
+    <div ref={composerRootRef} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} {...dragHandlers}>
+      {dropActive ? (
+        <div className="gm-drop" aria-hidden="true">
+          <span className="gm-drop__text">{copy.photoDropHere}</span>
+        </div>
+      ) : null}
       {blocked ? (
         <BlockedNotice
           block={blocked}
@@ -1449,7 +1512,7 @@ export function Composer({
                 onPaste={
                   variant === "pc"
                     ? (event) => {
-                        // ⌘V · Ctrl+V 로 사진 붙이기(PC 만, 끌어 놓기는 없음 — 사용자 결정 5). 글이 함께 있으면 글은 그대로 들어간다.
+                        // ⌘V · Ctrl+V 로 사진 붙이기(PC 만 — 사용자 결정 5). 글이 함께 있으면 글은 그대로 들어간다.
                         const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
                         if (files.length === 0 || photoAddLocked) return;
                         if (!event.clipboardData.getData("text/plain")) event.preventDefault();

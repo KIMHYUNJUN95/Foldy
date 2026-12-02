@@ -4,6 +4,7 @@ import {
   buildAttachItems,
   canSendWithPhotos,
   compressionStep,
+  dragCarriesFiles,
   groupOutgoingPhotos,
   photoBlockReason,
   photoComposerState,
@@ -350,5 +351,15 @@ describe("GIF — 큰 GIF 고르기 · 멈춘 사진 안내(47 §4-1)", () => {
       onNotice: () => {},
     });
     expect(items[0]).toMatchObject({ status: "uploading", mime: "image/jpeg", note: "still" });
+  });
+});
+
+describe("dragCarriesFiles", () => {
+  it("파일 끌기만 true — 글 · 링크 끌기와 빈 값은 false", () => {
+    expect(dragCarriesFiles(["Files"])).toBe(true);
+    expect(dragCarriesFiles(["text/plain", "Files"])).toBe(true);
+    expect(dragCarriesFiles(["text/plain", "text/uri-list"])).toBe(false);
+    expect(dragCarriesFiles([])).toBe(false);
+    expect(dragCarriesFiles(null)).toBe(false);
   });
 });

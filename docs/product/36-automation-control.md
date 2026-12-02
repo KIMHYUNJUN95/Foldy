@@ -645,7 +645,7 @@ JI HYEUN CHANG · Booking                     매출 *¥4,786,364*
 - **실패 알림 받는 곳이 아직 없다** — `SLACK_OPS_ALERT_WEBHOOK_URL` 미설정 · 「실패 알림」 자동화 꺼짐 → 실패해도 아무 데도 안 간다. 받는 곳을 정해 켜야 한다(사용자).
 - 청소 명단 정정본 조건은 위 「청소 명단 — 저쪽 설계와 대조 후 맞춘 것」(이름만 바뀐 것은 제외 · 묶어 보내기 · 하루 8번).
 - ~~켠 뒤 24시간 안에는 켜기 전 취소가 다시 저장되면 알림이 갈 수 있다~~ → 실제로 일어나 고침(아래 「취소 · 당일예약 — 켠 뒤에 생긴 일만, 실시간」).
-- 1분 틱 주소는 Vault(`automation_tick_url` = `https://stay-ops-two.vercel.app/api/automation/tick`) — 운영 도메인을 바꾸면 같이 바꾼다. 마이그레이션 `202612020002`(PMS 0-A ②, 미적용) 적용 뒤에는 Vault `app_cron_base_url` 이 있으면 그 값 + `/api/automation/tick` 이 먼저, 없으면 이 값 그대로(`docs/engineering/07-environment-setup.md` 「크론이 부르는 앱 주소」).
+- 1분 틱 주소는 Vault(`automation_tick_url` = `https://stay-ops-two.vercel.app/api/automation/tick`) — 운영 도메인을 바꾸면 같이 바꾼다. 마이그레이션 `202612020002`(PMS 0-A ②, 2026-12-02 운영 적용)부터는 Vault `app_cron_base_url` 이 있으면 그 값 + `/api/automation/tick` 이 먼저, 없으면 이 값 그대로(`docs/engineering/07-environment-setup.md` 「크론이 부르는 앱 주소」).
 - 「예약 데이터 N분 전」은 6시간 정합성 마지막 성공 시각 — 6시간 안팎은 정상, 관문은 24시간. 트리거(2026-12-02~): **Supabase pg_cron `beds24-reconcile`(`43 */6 * * *`, 주 경로 — 최근 5시간 안에 성공이 있으면 건너뜀)** · GitHub Actions `13 */6 * * *`(지연 잦음 — 2026-12-01 세 번 연속 건너뛰어 16시간 경보) · Vercel 하루 한 번(보조). 설정: docs/engineering/07 「Beds24 예약 보정 정기 실행」.
 - `automation_runs` 는 보관 기한 없이 쌓인다(하루 수십 줄 — 당장 문제 없음).
 - 청소 명단 「셋팅해야 하는 객실」 = **그날 체크인인데 그날 체크아웃이 없는 방**(전날 비어 있던 방 — 저쪽과 같다). 예: 10/8 다카다노바바 3층은 10/7 퇴실 → 10/8 Dana Mae Del Rosario 입실이라 청소가 아니라 **셋팅** 칸에 나온다.

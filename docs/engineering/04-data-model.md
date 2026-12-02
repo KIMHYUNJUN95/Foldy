@@ -2234,7 +2234,7 @@ pg_cron 잡 `beds24-tick` (`* * * * *`) → `select public.beds24_tick_if_needed
 둘 다 `SECURITY DEFINER` · `search_path = ''` · service_role 만 실행. 주소는 Vault `guest_messages_cron_base_url`
 (손님 메시지와 공용). pg_cron 잡 `beds24-reconcile` (`43 */6 * * *`) → `select public.beds24_reconcile_cron_fire()`.
 
-**2026-12-02 `202612020002_cron_base_url_vault.sql` (PMS 0-A ②, 미적용)** — `public.app_cron_base_url()`(`SECURITY DEFINER` · `search_path = ''` ·
+**2026-12-02 `202612020002_cron_base_url_vault.sql` (PMS 0-A ②, 2026-12-02 운영 적용)** — `public.app_cron_base_url()`(`SECURITY DEFINER` · `search_path = ''` ·
 service_role 만): Vault `app_cron_base_url` 을 앞뒤 공백 · 끝 `/` 떼고 돌려주고, 없거나 비면 null.
 1분 틱 함수 4개(`beds24_tick_if_needed` · `automation_tick_if_needed` · `ops_stats_tick_if_needed` · `task_report_tick_if_needed`)는 같은 이름 ·
 인자로 다시 정의되어 주소를 ① `app_cron_base_url() || '/api/…'` ② 없으면 작업별 `*_tick_url` 그대로 ③ 둘 다 없으면 `not_configured` 순으로 고른다.

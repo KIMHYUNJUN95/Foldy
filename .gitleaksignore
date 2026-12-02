@@ -4,3 +4,7 @@ c614aef1b86820e07f56da3baae9b1dae1bc0622:supabase/migrations/202609300004_beds24
 c614aef1b86820e07f56da3baae9b1dae1bc0622:supabase/migrations/202609300004_beds24_tick_cron.sql:generic-api-key:121
 # 테스트용 가짜 QR 토큰 — DB attendance_qr_tokens 에 없음(해시로 대조, 0건)
 ddf5b060cd53e83b870777936a59eee9e32de536:src/lib/__tests__/attendance-qr.test.ts:generic-api-key:10
+# 2026-12-02 크론 주소 설정화(c30b1abd) — vault 비밀값 「이름」(beds24_tick_url · beds24_tick_token)일 뿐 값이 아님
+c30b1abd07cb14695b2f331d3418102af40214e2:supabase/migrations/202612020002_cron_base_url_vault.sql:generic-api-key:88
+c30b1abd07cb14695b2f331d3418102af40214e2:supabase/migrations/202612020002_cron_base_url_vault.sql:generic-api-key:303
+c30b1abd07cb14695b2f331d3418102af40214e2:src/lib/__tests__/cron-base-url-sql.test.ts:generic-api-key:83

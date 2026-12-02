@@ -1511,7 +1511,7 @@ service-role 로 읽으므로 **조직을 쿼리에 직접 건다**(`organizatio
 
 ## 2026-12-02 `app_cron_base_url()` — 크론 앱 주소, service_role 전용
 
-마이그레이션 `202612020002_cron_base_url_vault.sql` (PMS 0-A ②, 운영 미적용).
+마이그레이션 `202612020002_cron_base_url_vault.sql` (PMS 0-A ②, 2026-12-02 운영 적용).
 
 - `public.app_cron_base_url()`: `SECURITY DEFINER`(Vault `app_cron_base_url` 읽기) · `search_path = ''` ·
   `revoke all … from public, anon, authenticated` + `grant execute … to service_role`. 돌려주는 값은 공개 정보(앱 origin)뿐이고,

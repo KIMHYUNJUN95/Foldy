@@ -232,6 +232,10 @@ Notes / cautions:
 - A quick tunnel exposes the dev server **publicly** to anyone with the URL — use it only for short testing sessions and stop cloudflared when done.
 - Log into the app **through the tunnel URL** on the phone first; the temp-QR page needs an org-scoped session on that origin (otherwise it returns `no_org_context`). Auth callback origin is derived from the request host, so login over the tunnel domain works.
 
+## 오픈소스 라이선스 목록 (2026-12-03)
+
+- 운영 의존성(`package.json` `dependencies`)을 추가 · 변경하면 `npm run licenses:generate` 를 다시 돌려 `src/lib/legal/open-source-licenses.json` 을 같이 커밋한다(`/legal/licenses` 가 이 파일을 읽고, 단위 테스트가 어긋남을 잡는다).
+
 ## Google OAuth
 
 Required later for Google login:

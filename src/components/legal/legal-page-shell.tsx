@@ -9,7 +9,7 @@ import {
 } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-export type LegalPageKey = "terms" | "privacy" | "support" | "deletion";
+export type LegalPageKey = "terms" | "privacy" | "support" | "deletion" | "licenses";
 
 const LOCALE_COOKIE = "stayops_locale";
 
@@ -18,6 +18,7 @@ const PAGE_PATHS: Record<LegalPageKey, string> = {
   privacy: "/legal/privacy",
   support: "/support",
   deletion: "/legal/account-deletion",
+  licenses: "/legal/licenses",
 };
 
 /** 로그인 없이 여는 공개 페이지라 세션 대신 로그인 화면과 같은 순서로 언어를 고른다:
@@ -58,6 +59,7 @@ export function LegalPageShell({
     { key: "privacy", label: t.navPrivacy },
     { key: "support", label: t.navSupport },
     { key: "deletion", label: t.navDeletion },
+    { key: "licenses", label: t.navLicenses },
   ];
 
   return (

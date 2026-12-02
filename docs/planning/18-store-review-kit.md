@@ -122,6 +122,7 @@
 | 카테고리 | App Store: 비즈니스(주) · 생산성(부) / Google Play: 비즈니스 |
 | 지원 URL | `<앱 주소>/support` |
 | 개인정보처리방침 URL | `<앱 주소>/legal/privacy` |
+| 오픈소스 라이선스 URL | `<앱 주소>/legal/licenses` (heic-to · libheif LGPL-3.0 고지 포함, 2026-12-03) |
 | 저작권 | © 2026 株式会社Haru (영문 법인명은 D&B 등록명과 맞춘다) |
 | 가격 | 무료 · 앱 내 구매 없음 · 광고 없음 |
 

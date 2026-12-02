@@ -812,3 +812,103 @@ export const supportContent: Record<Locale, SupportContent> = {
     ],
   },
 };
+
+/**
+ * 오픈소스 라이선스 페이지(`/legal/licenses`) 문구 (2026-12-03). 패키지 목록 · 라이선스 전문은 여기 두지 않고
+ * `src/lib/legal/open-source-licenses.json`(`npm run licenses:generate`)에서 읽는다 — 이름 · 전문은 번역하지 않는다.
+ */
+export type OpenSourceContent = {
+  title: string;
+  summary: string;
+  lgplHeading: string;
+  lgplParagraphs: string[];
+  lgplLinksHeading: string;
+  lgplLinks: { label: string; href: string }[];
+  allHeading: string;
+  allSummary: string;
+  viewText: string;
+  noText: string;
+  sourceLabel: string;
+  licenseLabel: string;
+  lgplBadge: string;
+};
+
+export const HEIC_TO_REPO_URL = "https://github.com/hoppergee/heic-to";
+export const LIBHEIF_REPO_URL = "https://github.com/strukturag/libheif";
+export const LGPL_TEXT_URL = "https://www.gnu.org/licenses/lgpl-3.0.txt";
+export const GPL_TEXT_URL = "https://www.gnu.org/licenses/gpl-3.0.txt";
+
+const lgplLinks = (
+  heicTo: string,
+  libheif: string,
+  text: string,
+  gpl: string,
+): OpenSourceContent["lgplLinks"] => [
+  { label: heicTo, href: HEIC_TO_REPO_URL },
+  { label: libheif, href: LIBHEIF_REPO_URL },
+  { label: text, href: LGPL_TEXT_URL },
+  { label: gpl, href: GPL_TEXT_URL },
+];
+
+export const openSourceContent: Record<Locale, OpenSourceContent> = {
+  ko: {
+    title: "오픈소스 라이선스",
+    summary:
+      "Foldy는 아래 오픈소스 소프트웨어를 사용합니다. 각 소프트웨어의 저작권은 해당 저작권자에게 있으며, 각자의 라이선스 조건에 따라 사용합니다.",
+    lgplHeading: "LGPL-3.0 라이선스 소프트웨어",
+    lgplParagraphs: [
+      "손님 답장에 붙이는 HEIC 사진을 JPEG 로 바꾸기 위해 heic-to(LGPL-3.0)를 사용합니다. heic-to 는 HEIC/HEIF 해독 라이브러리 libheif(LGPL-3.0)를 포함해 배포됩니다.",
+      "Foldy 는 heic-to 를 수정하지 않고 배포된 그대로 쓰며, HEIC 사진을 고를 때에만 별도 모듈로 따로 불러옵니다(Foldy 코드와 한 덩어리로 합치지 않습니다).",
+      "heic-to 와 libheif 의 원본 소스 코드와 GNU LGPL 3.0 전문은 아래 주소에서 받을 수 있습니다.",
+    ],
+    lgplLinksHeading: "원본 소스 · 라이선스 전문",
+    lgplLinks: lgplLinks("heic-to 소스 저장소", "libheif 소스 저장소", "GNU LGPL 3.0 전문", "GNU GPL 3.0 전문(LGPL 이 참조)"),
+    allHeading: "사용 중인 오픈소스 전체",
+    allSummary: "Foldy 가 직접 사용하는 운영 의존성 목록입니다(개발용 도구 제외). 목록은 자동으로 만들어집니다.",
+    viewText: "전문 보기",
+    noText: "라이선스 전문 파일이 패키지에 없습니다. 저장소를 확인해 주세요.",
+    sourceLabel: "저장소",
+    licenseLabel: "라이선스",
+    lgplBadge: "LGPL",
+  },
+  ja: {
+    title: "オープンソースライセンス",
+    summary:
+      "Foldy は以下のオープンソースソフトウェアを使用しています。各ソフトウェアの著作権は各著作権者に帰属し、それぞれのライセンス条件に従って使用しています。",
+    lgplHeading: "LGPL-3.0 ライセンスのソフトウェア",
+    lgplParagraphs: [
+      "お客様への返信に添付する HEIC 写真を JPEG に変換するため、heic-to（LGPL-3.0）を使用しています。heic-to は HEIC/HEIF のデコードライブラリ libheif（LGPL-3.0）を含んで配布されています。",
+      "Foldy は heic-to を改変せず配布されたまま使用し、HEIC 写真を選んだときだけ別モジュールとして個別に読み込みます（Foldy のコードと一体化しません）。",
+      "heic-to と libheif の元のソースコードおよび GNU LGPL 3.0 の全文は、以下のアドレスから入手できます。",
+    ],
+    lgplLinksHeading: "元のソース・ライセンス全文",
+    lgplLinks: lgplLinks("heic-to ソースリポジトリ", "libheif ソースリポジトリ", "GNU LGPL 3.0 全文", "GNU GPL 3.0 全文（LGPL が参照）"),
+    allHeading: "使用中のオープンソース一覧",
+    allSummary: "Foldy が直接使用する本番依存関係の一覧です（開発用ツールを除く）。一覧は自動生成されます。",
+    viewText: "全文を見る",
+    noText: "パッケージにライセンス全文のファイルがありません。リポジトリをご確認ください。",
+    sourceLabel: "リポジトリ",
+    licenseLabel: "ライセンス",
+    lgplBadge: "LGPL",
+  },
+  en: {
+    title: "Open-source licenses",
+    summary:
+      "Foldy uses the open-source software listed below. Each project's copyright belongs to its authors, and each is used under its own license terms.",
+    lgplHeading: "LGPL-3.0 licensed software",
+    lgplParagraphs: [
+      "To convert HEIC photos attached to guest replies into JPEG, Foldy uses heic-to (LGPL-3.0). heic-to is distributed with libheif (LGPL-3.0), a HEIC/HEIF decoding library.",
+      "Foldy uses heic-to unmodified, exactly as published, and loads it as a separate module only when a HEIC photo is picked (it is not merged into Foldy's own code).",
+      "The original source code of heic-to and libheif, and the full text of the GNU LGPL 3.0, are available at the addresses below.",
+    ],
+    lgplLinksHeading: "Original source · full license text",
+    lgplLinks: lgplLinks("heic-to source repository", "libheif source repository", "Full text of the GNU LGPL 3.0", "Full text of the GNU GPL 3.0 (referenced by the LGPL)"),
+    allHeading: "All open-source packages in use",
+    allSummary: "Production dependencies Foldy uses directly (development tools excluded). This list is generated automatically.",
+    viewText: "View full text",
+    noText: "This package ships no license file. Please check its repository.",
+    sourceLabel: "Repository",
+    licenseLabel: "License",
+    lgplBadge: "LGPL",
+  },
+};

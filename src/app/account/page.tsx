@@ -346,6 +346,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
               ["terms", dictionary.legal.navTerms],
               ["privacy", dictionary.legal.navPrivacy],
               ["support", dictionary.legal.navSupport],
+              ["licenses", dictionary.legal.navLicenses],
             ] as const
           ).map(([key, label]) => (
             <Link
@@ -509,6 +510,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             { href: legalHref("terms", locale), label: dictionary.legal.navTerms },
             { href: legalHref("privacy", locale), label: dictionary.legal.navPrivacy },
             { href: legalHref("support", locale), label: dictionary.legal.navSupport },
+            { href: legalHref("licenses", locale), label: dictionary.legal.navLicenses },
           ]}
           myReports={reportRows}
           organization={{

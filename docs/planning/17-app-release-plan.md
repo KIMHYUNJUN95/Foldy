@@ -76,6 +76,7 @@
 | B5 | **웹에서 계정 삭제 요청 경로** | 🤖 | [x] 2026-10-06 | `/legal/account-deletion`(ko/ja/en) — Play Console 「계정 삭제 URL」에 이 주소. 로그인 불가 시 메일 요청은 본인 확인 후 30일 이내 처리(운영 약속) |
 | B5-1 | **계정 삭제 시 남는 칸** — 성별 · 입사일 | 👤 결정 | [x] 2026-10-06 | 고용 기록으로 남긴다(결정 로그). 코드 변경 없음 |
 | B6 | **심사용 데모 조직 · 계정 · 샘플 데이터** | 🤖 (+👤 확인) | [x] 2026-10-15 운영 DB 적용(조직 「Foldy Demo」 · 로그인 확인). 첫 적용 때 공지 `is_important` NOT NULL 로 중단 → 스크립트 수정(행마다 같은 칸 · 건물 유무로 샘플 재투입 판단) | `scripts/dev/seed-review-demo.js`. 내용 · 원칙: `18-store-review-kit.md` §6 |
+| ✅ | 오픈소스 라이선스 페이지 `/legal/licenses` (LGPL-3.0 heic-to · libheif 고지, 목록 자동 생성) | 🤖 | [x] 2026-12-03 | 코드 · 문서 완료 · 커밋 대기 |
 | ✅ | 개인정보처리방침 · 이용약관 · 고객지원 페이지 | 🤖 | [x] `dfc5e6a` 2026-10-06 | `/legal/privacy` · `/legal/terms` · `/support` (ko/ja/en) |
 | ✅ | 문의 메일 환경 변수 `NEXT_PUBLIC_SUPPORT_EMAIL` | 👤 | [x] 2026-10-06 | Vercel Production 에 설정 · 반영 확인 |
 | ✅ | 앱 안 계정 삭제 | — | [x] (기존) | 계정 → 보안 → 계정 삭제 |

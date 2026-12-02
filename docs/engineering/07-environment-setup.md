@@ -287,6 +287,7 @@ Usage:
 - `BEDS24_API_BASE_URL`: Beds24 API base URL
 - `BEDS24_API_TOKEN`: short-lived Beds24 access token for direct inventory/property calls
 - `BEDS24_API_REFRESH_TOKEN`: long-lived Beds24 refresh token used to mint access tokens when `BEDS24_API_TOKEN` is unset or expired
+- `BEDS24_GUEST_MESSAGES_CONNECT_ENABLED`: 선택 · 기본 막힘(2026-12-02 PMS 0-C-1). 정확히 `1`(앞뒤 공백 무시)일 때만 회사별 Beds24 **손님 메시지 전용 연결**(`purpose = guest_messages`)을 새로 만들 수 있다 — 그 밖의 값 · 미설정이면 서버 액션이 `disabled`. 예약용 연결(`reservations`)과 지금 env 토큰 동기화 · 웹훅 · 크론에는 영향 없음. 0-C-2(연결별 손님 메시지 동기화) 전에는 켜지 않는다. **임시 — 시험 계정 확인 뒤 지움, 조직 설정으로 옮기지 않음.** 설계: `docs/engineering/17-appendix/17b-0C.md` 「0-C-1 구현(202612020012)」.
 - `DEEPL_API_KEY`: DeepL API key used to translate external reviews on demand. **Server-only** — never expose it to the browser. Optional: without it the review detail simply offers no translate button and the original text still renders. Free-tier keys end in `:fx`; the host is picked automatically (`api-free.deepl.com` vs `api.deepl.com`), or override with `DEEPL_API_URL`. Usage is capped in code at 450,000 characters per calendar month against DeepL API Free's 500,000 so a burst cannot overshoot the free tier. See `docs/product/25-complaint-workflow.md` → "Review Translation".
 - 손님 메시지 과거 가져오기(2026-11-13, `docs/product/47-guest-messaging.md` §4-0-2): 새 환경변수 없음. **정기 실행에 넣지 않는다** — 손으로 `curl "$APP_URL/api/beds24/messages-backfill?organizationId=<조직 id>&mode=measure" -H "Authorization: Bearer $CRON_SECRET"`(또는 pg_cron Vault 토큰 — 2026-11-13 부터 `authorizeGuestMessagesCron`. 운영 CRON_SECRET 은 Vercel 에서 Sensitive 라 꺼낼 수 없으므로, 운영 전체 가져오기는 SQL Editor 에서 잠깐 거는 잡 `guest-messages-backfill-once`(3분마다 `pages=20`, `net.http_post` + Vault 토큰)로 돌리고 끝나면 `cron.unschedule`) 로 먼저 비용을 재고(넣지 않음), `mode` 를 빼고 부르면 10페이지씩 이어 받는다(`pages=1~20`, `restart=1` 은 처음부터, 재기는 5분에 한 번). 관리 화면 단추(`guest_messages.manage`)도 같은 함수를 부른다 — 그 설정 페이지는 `maxDuration = 300`. **`BEDS24_DEFAULT_ORGANIZATION_ID` 는 가져오기에 쓰이지 않는다** — 건물 · 객실 매핑이 없는 예약은 넣지 않고 「못 넣음」으로만 센다(가져오기 전에 매핑을 먼저 채울 것). 크레딧은 남은 것이 100(가져오기 선) 근처면 멈추고 다음 실행이 이어 받는다. 마이그레이션 `202611130002` 적용 전에는 쓰지 말 것.
 - 손님 메시지 3 · 4단계(2026-11-13, 47 §5-5): 새 환경변수 없음. 마이그레이션 `202611130003_guest_messages_stage3_4.sql` 은 운영 적용 2026-11-13 — 적용 전에는 설정 탭 「정해 둔 문구」 · 건물 손님용 정보 읽기/저장이 실패로 보인다(읽기 실패 안내). 적용 순서: `202611130001` → `202611130002` → `202611130003`.
@@ -583,6 +584,8 @@ SLACK_AUTOMATION_<KEY>_WEBHOOK_URL=https://hooks.slack.com/services/…   # KEY 
 - 실패 알림 자동화가 꺼져 있거나 받는 곳이 없으면 자동화 실패는 기존 `SLACK_OPS_ALERT_WEBHOOK_URL` 로 간다.
 - **`AUTOMATION_ENV_CHANNELS_ORG_ID`**(2026-12-03) — 위 채널 변수들과 `SLACK_OPS_ALERT_WEBHOOK_URL` 을 쓸 **회사 id 하나**. 이 회사만 채널을
   보고 · 저장하고 · 보낸다. 비어 있으면 아무 회사도 못 쓴다(다른 회사 관제실은 「연결된 Slack 채널 없음」). Production 에만, 값은 문서에 적지 않는다.
+- 실패 알림 자동화가 꺼져 있거나 받는 곳이 없으면 자동화 실패는 그 회사의 운영 경보 자리(`ops_alert`)로 간다 — 기본 회사는 `SLACK_OPS_ALERT_WEBHOOK_URL`.
+- **2026-12-02 (0-A-2) 이 env 채널은 기본 회사(`PLATFORM_HOME_ORGANIZATION_ID`)만 탄다.** 다른 회사는 아래 「Slack 연결(회사별)」의 봇 채널 · 회사 웹훅을 쓴다.
 - 알림의 「Foldy 에서 열기」 링크는 `NEXT_PUBLIC_APP_URL`(없으면 `APP_BASE_URL` → `VERCEL_PROJECT_PRODUCTION_URL`)로 만든다.
 
 ## Recruit (채용 지원서 수신)
@@ -828,13 +831,38 @@ in client variables, documentation, source code, or browser logs. The report sen
 existing daily-report permission server-side. Leaving it unset keeps report generation/copy working
 and returns a localized "not configured" message for Slack send.
 
+### Slack 연결(회사별) — 0-A-2 (2026-12-02, 운영 적용 전)
+
+한 회사용 Slack env(`SLACK_DAILY_REPORT_WEBHOOK_URL` · `SLACK_OPS_ALERT_WEBHOOK_URL` · `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL`)는
+이제 **기본 회사 한 곳의 기본값**일 뿐이다. 받는 곳 순서: 봇 채널(OAuth) → 회사 웹훅(Vault) → 기본 회사만 env → 보내지 않음.
+설계 · 호출부: `docs/engineering/17-appendix/17a-0ABE.md` 「(나) (b)」.
+
+```txt
+PLATFORM_HOME_ORGANIZATION_ID=      # env Slack 을 탈 회사(운영 = Haru 조직 id). 비면 BEDS24_DEFAULT_ORGANIZATION_ID, 둘 다 비면 아무도 env 를 못 탄다
+SLACK_CLIENT_ID=                    # Slack 앱 「Basic Information」
+SLACK_CLIENT_SECRET=                # 서버 전용 · 절대 클라이언트 변수 금지
+SLACK_STATE_SECRET=                 # OAuth 상태값 HMAC 서명 키(난수 32바이트 이상, 서버 전용)
+SLACK_OAUTH_REDIRECT_URI=           # https://<배포 주소>/api/integrations/slack/callback
+```
+
+- **운영 마이그레이션(0009~0011) 적용 · 배포 전에 Vercel 에 `PLATFORM_HOME_ORGANIZATION_ID`(= 운영 Haru 조직 id)를 먼저 넣는다(필수).** 없으면 `BEDS24_DEFAULT_ORGANIZATION_ID` 로 대신 정하지만
+  이 대체는 **임시**다 — `PLATFORM_HOME` 을 넣은 뒤 코드에서 대체를 지운다(Beds24 회사별 연결 0-C-1 과 같이). 둘 다 비면 null(닫힘) — Haru 의 업무일지 · 자동화 · 경보 Slack 이 조용히 끊긴다(서버 로그에 한 번 경고).
+- OAuth 가 끝나면 `/admin/ops/automation?slack=<코드>` 로 돌아간다(연결 화면이 생기면 `SLACK_SETTINGS_PATH` 하나만 바꿈). 설치 시작은 `integrations.manage` 가 없으면 `?slack=forbidden`.
+- **Slack 워크스페이스 하나 = 회사 하나.** 같은 앱 · 같은 워크스페이스는 같은 봇 토큰을 주므로, 두 회사가 나눠 쓰면 한쪽이 끊을 때 다른 회사도 끊긴다 — 0011 이 막는다.
+- 봇 연결(OAuth)은 `SLACK_CLIENT_ID` · `SLACK_CLIENT_SECRET` · `SLACK_STATE_SECRET` · `SLACK_OAUTH_REDIRECT_URI` 넷이 다 있어야 켜진다. 없으면 회사 웹훅 넣기만 쓸 수 있다.
+- Slack 앱 설정(api.slack.com/apps): 「OAuth & Permissions」 → Redirect URL 에 `SLACK_OAUTH_REDIRECT_URI` 와 같은 주소 하나 · Bot Token Scopes 6개
+  `chat:write` · `chat:write.public` · `channels:read` · `groups:read` · `channels:manage` · `groups:write`. 다른 회사도 깔 수 있게 「Manage Distribution」 공개 배포를 켠다.
+- 봇 토큰 · 회사 웹훅 주소는 Vault(`organization_secret_refs`)에만 있다. 화면 · 로그에는 끝 4자리 · 채널 이름만.
+
 ### Slack operator alerts — a *different* channel (2026-08-07)
 
 ```txt
 SLACK_OPS_ALERT_WEBHOOK_URL=
 ```
 
-Used only by `src/lib/slack-notify.ts` (currently: the external-review freshness check). **Do not
+Used by `src/lib/slack-notify.ts` (the external-review freshness check — platform alert, env only) and,
+since 0-A-2 (2026-12-02), as the **home organization's** `ops_alert` fallback for automation failure /
+system alerts (`src/lib/automation/channels.ts` `postOpsAlert`). **Do not
 point this at the daily-report webhook.** That channel is where field staff post work logs; a
 "review collection looks stalled" alert there reaches people who cannot act on it and pushes real
 logs off screen. Different audience → different channel.
@@ -943,6 +971,11 @@ GUEST_AI_FAKE=
 
 SLACK_DAILY_REPORT_WEBHOOK_URL=
 SLACK_OPS_ALERT_WEBHOOK_URL=
+PLATFORM_HOME_ORGANIZATION_ID=
+SLACK_CLIENT_ID=
+SLACK_CLIENT_SECRET=
+SLACK_STATE_SECRET=
+SLACK_OAUTH_REDIRECT_URI=
 
 NEXT_PUBLIC_VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=

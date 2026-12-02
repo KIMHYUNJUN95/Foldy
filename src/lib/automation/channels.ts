@@ -1,36 +1,32 @@
 import "server-only";
 
 import { CHANNEL_KEY_PATTERN } from "@/lib/automation/jobs";
+import { automationSlackTarget } from "@/lib/org-integration-rules";
+import {
+  hasSlackDestination,
+  listOrgAutomationChannels,
+  sendSlackMessage,
+  type AutomationChannelEntry,
+} from "@/lib/slack/destination";
 
 /**
- * 자동화 Slack 채널 — **Vercel 환경변수**에서 찾는다(2026-10-06 사용자 결정).
+ * 자동화 Slack 채널 — **회사별 받는 곳**을 거친다(0-A-2, 2026-12-02).
  *
- * 도메인 계약: docs/product/36-automation-control.md 「데이터」 · docs/engineering/07-environment-setup.md
+ * 도메인 계약: docs/product/36-automation-control.md 「데이터」 · docs/engineering/17-appendix/17a-0ABE.md 「(나)」
  *
- * 이름 규칙 `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL`. 서버가 이 접두어의 변수를 모아 채널 목록을 만든다 — 채널을
- * 늘리려면 Vercel 에 변수를 넣고 재배포하면 되고 코드는 안 바뀐다. 표(`automation_destinations`)에는 KEY 만 둔다.
+ * 표(`automation_destinations`)에는 채널 KEY 만 둔다. KEY → Slack 자리 `automation.<lower(KEY)>` 로 바꿔
+ * `sendSlackMessage` 가 고른다: 봇 채널 → 회사 웹훅 비밀 → **기본 회사(Haru)만** env `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL`.
+ * Haru 는 env 를 그대로 쓰므로 지금 동작이 바뀌지 않는다. 다른 회사는 env 를 절대 타지 않는다.
  *
- * 업무일지용 `SLACK_DAILY_REPORT_WEBHOOK_URL`(src/actions/task-report.ts)과 **이름이 겹치지 않는다** —
- * 저쪽 프로젝트가 같은 이름을 일일 리포트에 썼지만 우리는 다른 채널이다.
- *
- * 주소 전체는 절대 로그 · 화면에 내지 않는다(경로에 토큰이 있다 — `slack-notify.ts` 와 같은 규칙). 화면에는 끝 4자리만.
- *
- * **환경변수 채널은 한 회사 것**(2026-12-03 점검 H1) — 배포 하나의 환경변수는 모든 회사가 같이 보므로
- * `AUTOMATION_ENV_CHANNELS_ORG_ID` 인 회사만 목록 · 저장 · 발송에 쓴다. 다른 회사는 빈 목록이고, 변수가 없으면
- * 아무 회사도 못 쓴다(닫힌 쪽). 회사별 Slack 연결 화면은 다음 단계(문서 36 「회사별 Slack(다음)」).
+ * 업무일지(`daily_report`) · 운영 경보(`ops_alert`)와 자리 이름이 겹치지 않는다.
+ * 주소 · 토큰은 절대 로그 · 화면에 내지 않는다. 화면에는 끝 4자리만.
  */
 
-const ENV_PATTERN = /^SLACK_AUTOMATION_([A-Z0-9_]{1,40})_WEBHOOK_URL$/;
+export type AutomationChannel = AutomationChannelEntry;
 
-export type AutomationChannel = { key: string; last4: string; valid: boolean };
-
-function validWebhook(url: string): boolean {
-  try {
-    const endpoint = new URL(url);
-    return endpoint.protocol === "https:" && endpoint.hostname === "hooks.slack.com";
-  } catch {
-    return false;
-  }
+/** 회사가 쓸 수 있는 자동화 채널 KEY 목록(봇 채널 + 회사 웹훅 + Haru 만 env). */
+export async function listAutomationChannels(organizationId: string): Promise<AutomationChannel[]> {
+  return listOrgAutomationChannels(organizationId);
 }
 
 export function envChannelsAllowed(organizationId: string, env: NodeJS.ProcessEnv = process.env): boolean {
@@ -38,24 +34,15 @@ export function envChannelsAllowed(organizationId: string, env: NodeJS.ProcessEn
   return !!owner && owner === organizationId;
 }
 
-/** 기존 운영 경보 채널(`SLACK_OPS_ALERT_WEBHOOK_URL`)로 자동화 실패를 대신 보내도 되는 회사인지. */
-export function opsAlertWebhookAllowed(organizationId: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  return envChannelsAllowed(organizationId, env) && !!env.SLACK_OPS_ALERT_WEBHOOK_URL?.trim();
-}
+export type SlackSendResult = { ok: true } | { ok: false; reason: string };
 
-export function listAutomationChannels(organizationId: string, env: NodeJS.ProcessEnv = process.env): AutomationChannel[] {
-  if (!envChannelsAllowed(organizationId, env)) return [];
-  const channels: AutomationChannel[] = [];
-  for (const [name, value] of Object.entries(env)) {
-    const match = ENV_PATTERN.exec(name);
-    if (!match || !value?.trim()) continue;
-    const url = value.trim();
-    channels.push({ key: match[1], last4: url.slice(-4), valid: validWebhook(url) });
-  }
-  return channels.sort((a, b) => a.key.localeCompare(b.key));
+/**
+ * Slack 이 카드(Block Kit) 모양을 거절했나 — 웹훅은 http_400, 봇(chat.postMessage)은 invalid_blocks 계열.
+ * 그러면 실행기가 같은 알림을 글 모양으로 바로 다시 보낸다.
+ */
+export function isCardRejection(reason: string): boolean {
+  return reason === "http_400" || reason === "invalid_blocks" || reason === "invalid_blocks_format";
 }
-
-export type SlackSendResult = { ok: true } | { ok: false; reason: "channel_missing" | "bad_host" | `http_${number}` | "fetch_failed" };
 
 /** `blocks` 가 있으면 카드(Block Kit)로, `text` 는 잠금화면 알림 · 카드를 못 그리는 곳의 한 줄. */
 export async function postToAutomationChannel(
@@ -64,29 +51,23 @@ export async function postToAutomationChannel(
   text: string,
   blocks?: Array<Record<string, unknown>>,
 ): Promise<SlackSendResult> {
-  if (!envChannelsAllowed(organizationId) || !CHANNEL_KEY_PATTERN.test(channelKey)) return { ok: false, reason: "channel_missing" };
-  const url = process.env[`SLACK_AUTOMATION_${channelKey}_WEBHOOK_URL`]?.trim();
-  if (!url) return { ok: false, reason: "channel_missing" };
-  if (!validWebhook(url)) {
-    console.warn(`[automation/slack] webhook host rejected for ${channelKey} (len=${url.length})`);
-    return { ok: false, reason: "bad_host" };
-  }
-  try {
-    const response = await fetch(url, {
-      body: JSON.stringify(blocks && blocks.length > 0 ? { blocks, text } : { text }),
-      cache: "no-store",
-      headers: { "Content-Type": "application/json; charset=utf-8" },
-      method: "POST",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.warn(`[automation/slack] ${channelKey} rejected: ${response.status} ${detail.slice(0, 200)}`);
-      return { ok: false, reason: `http_${response.status}` };
-    }
-    return { ok: true };
-  } catch (error) {
-    console.warn(`[automation/slack] ${channelKey} fetch failed:`, error instanceof Error ? error.message : error);
-    return { ok: false, reason: "fetch_failed" };
-  }
+  if (!CHANNEL_KEY_PATTERN.test(channelKey)) return { ok: false, reason: "channel_missing" };
+  const sent = await sendSlackMessage(organizationId, automationSlackTarget(channelKey), {
+    text,
+    blocks: blocks && blocks.length > 0 ? blocks : undefined,
+  });
+  if (sent.ok) return { ok: true };
+  // 받는 곳 없음은 예전 이름 그대로(실행 기록 reason · 화면이 이 값을 쓴다).
+  return { ok: false, reason: sent.reason === "not_configured" ? "channel_missing" : sent.reason };
+}
+
+/** 운영 경보 자리(`ops_alert`)로 갈 곳이 있나 — Haru 는 env `SLACK_OPS_ALERT_WEBHOOK_URL`, 다른 회사는 봇 · 회사 웹훅. */
+export async function hasOpsAlertRoute(organizationId: string): Promise<boolean> {
+  return hasSlackDestination(organizationId, "ops_alert");
+}
+
+/** 운영 경보 한 줄 — 없으면 not_configured. 던지지 않는다. */
+export async function postOpsAlert(organizationId: string, text: string): Promise<SlackSendResult> {
+  const sent = await sendSlackMessage(organizationId, "ops_alert", { text });
+  return sent.ok ? { ok: true } : { ok: false, reason: sent.reason };
 }

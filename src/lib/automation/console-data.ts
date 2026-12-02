@@ -1,6 +1,6 @@
 import "server-only";
 
-import { listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
+import { hasOpsAlertRoute, listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
 import { checkReservationGate, loadDestinations, loadJobs, loadPropertyLabeler, AUTOMATION_BUILDING_ORDER } from "@/lib/automation/data";
 import {
   AUTOMATION_JOB_KEYS,
@@ -89,12 +89,12 @@ export async function getAutomationPageData(session: AppSession, locale: Locale)
   return { ...live, credit, renderedAt };
 }
 
-/** 우리 DB 만 읽는다(Beds24 · Slack 등 바깥 호출 없음) — 쿼리 7번(+ 설정 기록을 쓴 사람이 있으면 이름 1번). */
+/** 우리 DB 만 읽는다(Beds24 · Slack 등 바깥 호출 없음) — 쿼리 7번(+ Slack 받는 곳 읽기)(+ 설정 기록을 쓴 사람이 있으면 이름 1번). */
 export async function getAutomationLiveData(session: AppSession, locale: Locale): Promise<AutomationLiveData> {
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
   const now = new Date();
-  const [jobs, destinations, runs, logs, gate, labeler] = await Promise.all([
+  const [jobs, destinations, runs, logs, gate, labeler, channels, opsAlertRoute] = await Promise.all([
     loadJobs(supabase, organizationId),
     loadDestinations(supabase, organizationId),
     supabase
@@ -111,6 +111,9 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
       .limit(100),
     checkReservationGate(supabase, now),
     loadPropertyLabeler(supabase, organizationId),
+    // 받는 곳 이름 목록 · 운영 경보 자리 — 회사별(봇 채널 · 회사 웹훅, Haru 만 env). 바깥 호출 없음(DB · Vault 읽기만).
+    listAutomationChannels(organizationId),
+    hasOpsAlertRoute(organizationId),
   ]);
 
   const actorIds = [...new Set((logs.data ?? []).map((row) => row.actor_id).filter((id): id is string => !!id))];
@@ -152,7 +155,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
   return {
     buildings: AUTOMATION_BUILDING_ORDER.map((name) => ({ label: labeler(name, locale), name })),
     canManage: session.capabilities.includes("automation.manage"),
-    channels: listAutomationChannels(),
+    channels,
     gate: { ageMinutes: gate.ageMinutes, ok: gate.ok },
     jobs: AUTOMATION_JOB_KEYS.map((jobKey) => {
       const job = jobs[jobKey];
@@ -172,9 +175,8 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
         weekdays: job.weekdays,
       };
     }),
-    // 실패 알림이 어디로든 갈 수 있나 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있거나, 기존 운영 경보 채널이 있으면.
-    opsAlertConfigured:
-      (jobs.failure_alert.enabled && destinations.failure_alert.length > 0) || !!process.env.SLACK_OPS_ALERT_WEBHOOK_URL?.trim(),
+    // 실패 알림이 어디로든 갈 수 있나 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있거나, 그 회사의 운영 경보 자리(ops_alert)가 있으면.
+    opsAlertConfigured: (jobs.failure_alert.enabled && destinations.failure_alert.length > 0) || opsAlertRoute,
     today,
     yesterday: ymdShift(today, -1),
   };

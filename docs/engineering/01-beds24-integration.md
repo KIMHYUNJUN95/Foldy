@@ -1546,3 +1546,16 @@ Beds24 V2 크레딧은 **계정 단위 5분 창**(한도 200 — `x-five-min-lim
   route 의 `query: true` 를 지운다.
 - 코드: `src/app/api/beds24/webhook/route.ts` · `src/lib/beds24/webhook-booking-guard.ts` · 테스트
   `src/lib/__tests__/beds24-webhook-booking-guard.test.ts` · `beds24-webhook-route-limits.test.ts`.
+
+## 2026-12-02 회사별 연결(PMS 0-C-1) — 초대 코드로 연결 · 토큰 갱신 (커밋 전 · 운영 DB 적용 전)
+
+기준 문서: `docs/engineering/17-appendix/17b-0C.md` 「0-C-1 구현(202612020012)」(흐름 · 결과 키 · 확인 대기 · 0-C-2 로 넘기는 것).
+
+- **지금 env 토큰(`BEDS24_API_TOKEN` · `BEDS24_API_REFRESH_TOKEN`)으로 도는 동기화 · 웹훅 · 크론은 바뀌지 않는다.** 이 단계는 회사가 초대 코드로 연결 줄을 만들고 refresh token 을 Vault 에 넣는 것까지 — 그 토큰으로 동기화하는 건 0-C-2.
+- 호출하는 Beds24 엔드포인트(근거: apiV2.yaml): `GET /authentication/setup`(헤더 `code` · `deviceName` → `token` · `expiresIn` · `refreshToken`) · `GET /authentication/details`(헤더 `token` → `validToken` · `token.ownerId` · `token.scopes` · `token.onlyPropertyId`) · `GET /authentication/token`(헤더 `refreshToken` → `token` · `expiresIn`, 새 `refreshToken` 이 오면 Vault 에 저장) · `DELETE /authentication/token`(실패 정리 · 다시 연결 뒤 옛 토큰) · `GET /properties?includeAllRooms=true`(쪽 넘김) · `GET /accounts?includeUsage=true`(`usage.numProperties`).
+- **폴링 없음** — 연결할 때 한 번 · 토큰이 필요할 때 갱신만. access token 은 서버 메모리(연결 id 별)에만, 만료 60초 전부터 새로 받음.
+- 크레딧 기록: 모든 호출이 `beds24Fetch` 를 지나며 `credential_key = 'integration:<연결 id>'` 로 `beds24_credit_usage` 에 남는다(누가 = 연결한 사람, 회사 = 세션 회사). `'main'` 계정 크레딧 줄(`beds24_sync_locks.account_credit`)은 건드리지 않음 — 연결판 계정 크레딧 줄은 0-C-2.
+- 토큰 · 초대 코드는 응답 · 로그 · `metadata` 에 없다. 로그는 상태 코드 · 오류 코드만.
+- 범위 확인: 예약용 = `read/write:bookings` · `read:bookings-personal` · `read:bookings-financial` · `read/write:inventory` · `read:properties` · `read:accounts`, 손님 메시지 = `read/write:bookings` · `read:bookings-personal` · `read:properties`. `all:X` 를 read + write 로 보는 것은 실제 토큰 확인 전 가정.
+- 코드: `src/lib/beds24/integration-rules.ts` · `integration-adapter.ts` · `integration-store.ts` · `integration-store-types.ts` · `src/actions/beds24-connection.ts`. 시험: `src/lib/__tests__/beds24-integration-*.test.ts`(fetch 가짜만 — 실제 Beds24 호출 없음).
+

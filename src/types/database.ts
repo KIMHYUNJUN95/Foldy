@@ -2302,6 +2302,7 @@ export type Database = {
       beds24_sync_locks: {
         Row: {
           expires_at: string
+          integration_id: string | null
           locked_at: string
           locked_by: string | null
           metadata: Json
@@ -2311,6 +2312,7 @@ export type Database = {
         }
         Insert: {
           expires_at: string
+          integration_id?: string | null
           locked_at?: string
           locked_by?: string | null
           metadata?: Json
@@ -2320,11 +2322,42 @@ export type Database = {
         }
         Update: {
           expires_at?: string
+          integration_id?: string | null
           locked_at?: string
           locked_by?: string | null
           metadata?: Json
           name?: string
           reason?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      beds24_integration_sync_state: {
+        Row: {
+          integration_id: string
+          organization_id: string
+          bookings_modified_cursor: string | null
+          last_full_sweep_at: string | null
+          messages_cursor: string | null
+          reviews_cursor: string | null
+          updated_at: string
+        }
+        Insert: {
+          integration_id: string
+          organization_id: string
+          bookings_modified_cursor?: string | null
+          last_full_sweep_at?: string | null
+          messages_cursor?: string | null
+          reviews_cursor?: string | null
+          updated_at?: string
+        }
+        Update: {
+          integration_id?: string
+          organization_id?: string
+          bookings_modified_cursor?: string | null
+          last_full_sweep_at?: string | null
+          messages_cursor?: string | null
+          reviews_cursor?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -6044,6 +6077,106 @@ export type Database = {
         }
         Relationships: []
       }
+      organization_integrations: {
+        Row: {
+          id: string
+          organization_id: string
+          provider: "slack" | "beds24" | "pricelabs"
+          purpose: string
+          method: string
+          status: "connected" | "needs_reconnect" | "error" | "disconnected"
+          display_label: string | null
+          external_account_id: string | null
+          scopes: string[]
+          metadata: Json
+          last_success_at: string | null
+          last_error_at: string | null
+          last_error_code: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          provider: "slack" | "beds24" | "pricelabs"
+          purpose: string
+          method: string
+          status?: "connected" | "needs_reconnect" | "error" | "disconnected"
+          display_label?: string | null
+          external_account_id?: string | null
+          scopes?: string[]
+          metadata?: Json
+          last_success_at?: string | null
+          last_error_at?: string | null
+          last_error_code?: string | null
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          provider?: "slack" | "beds24" | "pricelabs"
+          purpose?: string
+          method?: string
+          status?: "connected" | "needs_reconnect" | "error" | "disconnected"
+          display_label?: string | null
+          external_account_id?: string | null
+          scopes?: string[]
+          metadata?: Json
+          last_success_at?: string | null
+          last_error_at?: string | null
+          last_error_code?: string | null
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_integrations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organization_secret_refs: {
+        Row: {
+          organization_id: string
+          purpose: string
+          vault_secret_id: string
+          last4: string | null
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          purpose: string
+          vault_secret_id: string
+          last4?: string | null
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          purpose?: string
+          vault_secret_id?: string
+          last4?: string | null
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_secret_refs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_settings: {
         Row: {
           organization_id: string
@@ -6054,6 +6187,7 @@ export type Database = {
           beds24_webhook_capture_messages: boolean
           checkin_kiosk_require_mrz: boolean
           ai_business_description: string | null
+          guest_messages_fallback_to_primary: boolean
           created_at: string
           updated_at: string
         }
@@ -6066,6 +6200,7 @@ export type Database = {
           beds24_webhook_capture_messages?: boolean
           checkin_kiosk_require_mrz?: boolean
           ai_business_description?: string | null
+          guest_messages_fallback_to_primary?: boolean
           created_at?: string
           updated_at?: string
         }
@@ -6078,6 +6213,7 @@ export type Database = {
           beds24_webhook_capture_messages?: boolean
           checkin_kiosk_require_mrz?: boolean
           ai_business_description?: string | null
+          guest_messages_fallback_to_primary?: boolean
           created_at?: string
           updated_at?: string
         }
@@ -6086,6 +6222,59 @@ export type Database = {
             foreignKeyName: "organization_settings_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organization_slack_targets: {
+        Row: {
+          organization_id: string
+          target: string
+          channel_id: string | null
+          channel_name: string | null
+          is_private: boolean
+          enabled: boolean
+          status: "unchecked" | "ok" | "not_in_channel" | "channel_not_found" | "archived" | "error"
+          last_success_at: string | null
+          last_error_at: string | null
+          last_error_code: string | null
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          target: string
+          channel_id?: string | null
+          channel_name?: string | null
+          is_private?: boolean
+          enabled?: boolean
+          status?: "unchecked" | "ok" | "not_in_channel" | "channel_not_found" | "archived" | "error"
+          last_success_at?: string | null
+          last_error_at?: string | null
+          last_error_code?: string | null
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          target?: string
+          channel_id?: string | null
+          channel_name?: string | null
+          is_private?: boolean
+          enabled?: boolean
+          status?: "unchecked" | "ok" | "not_in_channel" | "channel_not_found" | "archived" | "error"
+          last_success_at?: string | null
+          last_error_at?: string | null
+          last_error_code?: string | null
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_slack_targets_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
             referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
@@ -8811,6 +9000,18 @@ export type Database = {
       translation_usage_since_org: {
         Args: { p_organization_id: string; p_since: string }
         Returns: number
+      }
+      write_org_secret: {
+        Args: { p_organization_id: string; p_purpose: string; p_secret: string; p_last4: string | null; p_actor: string | null }
+        Returns: string
+      }
+      read_org_secret: {
+        Args: { p_organization_id: string; p_purpose: string }
+        Returns: string | null
+      }
+      delete_org_secret: {
+        Args: { p_organization_id: string; p_purpose: string }
+        Returns: boolean
       }
       guest_reply_cluster_stats: {
         Args: { p_organization_id: string; p_centroid: string; p_max_distance: number; p_since: string }

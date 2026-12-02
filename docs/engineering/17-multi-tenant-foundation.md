@@ -22,7 +22,7 @@
 
 | 묶음 | 무엇을 | 핵심 | 크기 |
 | --- | --- | --- | --- |
-| **0-A** | 작은 정리 세 가지 | ① 최소 숙박 덮어쓰기 버그(조직 지정 필수) ② 크론 주소를 설정으로 ③ 한 회사용 env → `organization_settings` + 비밀 참조. **0-A-1(설정 표 · 두 겹 한도 · env 스위치 3개 · AI 사업 설명) 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** 비밀 참조 · Slack · Vault 는 0-A-2 | 소~중 |
+| **0-A** | 작은 정리 세 가지 | ① 최소 숙박 덮어쓰기 버그(조직 지정 필수) ② 크론 주소를 설정으로 ③ 한 회사용 env → `organization_settings` + 비밀 참조. **0-A-1(설정 표 · 두 겹 한도 · env 스위치 3개 · AI 사업 설명) 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** 비밀 참조 · Slack · Vault 는 0-A-2 — **0-A-2 서버 · DB 구현됨(202612020011, 운영 적용 전 · 화면 없음, 2026-12-02)** | 소~중 |
 | **0-E** | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 칸 4개(기본값 = 지금 값). 도쿄 코드는 **지금 안 바꾸고**, 새 코드부터 이 칸을 읽는다 | 소 |
 | **0-B** | 조직 고르기 · 바꾸기 | 세션이 `profiles.last_used_organization_id` 를 읽는다. 바꾸기 = 서버 액션 → 화면 전체 새로 불러오기 | 중 |
 | **0-F** (새) | 조직 분리 점검 | RLS 는 「소속 조직 전부」를 연다 → 모든 쿼리 · 서버 액션이 **선택한 조직**으로 거르는지 전수 점검 + 막는 장치 | 중~대 |
@@ -63,20 +63,26 @@
 
 초안 셋을 코드와 대조해 다른 곳 여섯 군데를 정했다. **부록과 다르면 이 절이 맞다.**
 
-### 2-1. 비밀 참조 표 — 「두 표 + 한 가지 Vault 길」
+### 2-1. 비밀 참조 표 — 「표 하나 + 한 가지 Vault 길」 (2026-12-02 PMS (a) 에서 바꿈 — 구현 `202612020009`)
 
 - 초안: 0-A 는 `organization_secret_refs(organization_id, purpose)`(Slack 주소 등)에 「0-C 도 Beds24 용도를 여기에 더한다」고 적었고,
-  0-C 는 따로 `integration_connection_secrets(connection_id, kind)` 를 만들었다.
-- **정한 답:** 표는 **둘로 두되**, Vault 에 닿는 길 · 이름 규칙 · 정리 작업은 **하나**로 한다.
-  - `organization_secret_refs` — 조직이 주인인 비밀(Slack 웹훅 주소 등). 키 `(organization_id, purpose)`.
-  - `integration_connection_secrets` — 연결이 주인인 비밀(refresh/access token · 웹훅 비밀값). 키 `(connection_id, kind)`, `version` 칸, 연결 지우면 같이 지워짐.
-  - 공통 내부 함수 `private.vault_put_secret(name, value)` · `private.vault_read_secret(name)` · `private.vault_delete_secret(name)` 를 0-A 마이그레이션에서 먼저 만든다.
-    `write_org_secret` · `read_org_secret`(0-A)과 `integration_put_secret` · `integration_read_secret`(0-C)은 이 위의 얇은 껍데기다. 실행 권한은 모두 service_role 만, `search_path=''`.
-  - Vault 이름 규칙 하나: `org:<조직 id>:<purpose>` · `integration:<연결 id>:<kind>` · `platform:<purpose>`(예: 파트너 토큰 `platform:beds24_partner_token`).
-    부록 17b 의 `integration:platform:…` 은 `platform:…` 로 바꾼다.
-  - 「참조 없는 Vault 줄 지우기」 매일 작업도 하나(세 접두어 모두 봄).
-- **이유:** 한 표에 「주인 종류」 칸을 두면 외래 키를 걸 수 없어 연결을 끊을 때 참조가 남는다. 연결 비밀은 토큰 버전 비교(CAS) · 끊기 절차가 따로 필요하다.
-  대신 Vault 를 만지는 코드를 한 곳으로 모아 감사 · 정리 · 권한을 한 번만 맞춘다.
+  0-C 는 따로 `integration_connection_secrets(connection_id, kind)` 를 만들었다. 한때 「두 표」로 정했으나 공용 연동 표를 지으며 **하나로 합쳤다.**
+- **정한 답(구현됨):** 비밀 참조는 **`organization_secret_refs` 하나**. `integration_connection_secrets` 는 만들지 않는다.
+  - 키 `(organization_id, purpose)`. `purpose` 는 공용 규칙 `^[a-z][a-z0-9]*(\.[a-z0-9_]+)+$`(≤ 100자) — 예 `slack.bot_token` ·
+    `slack.webhook.daily_report` · `beds24.refresh_token` · `beds24.webhook_secret` · `pricelabs.api_key`. 연결은
+    `organization_integrations`(회사 × 공급자 × 용도, 끊긴 것 빼고 한 줄)라 「회사 + purpose」 로 연결 비밀도 가리킨다.
+  - Vault 에 닿는 길은 `write_org_secret` · `read_org_secret` · `delete_org_secret` 셋뿐(security definer · `search_path=''` · service_role 만).
+    `private.vault_*` 내부 함수 층은 두지 않았다.
+  - Vault 이름 규칙: `org:<조직 id>:<purpose>`. 플랫폼 비밀(파트너 토큰 등)은 `platform:<purpose>` — 0-C 파트너 방식에서 정한다.
+  - **고아 정리 = 트리거.** `organization_secret_refs` 의 AFTER DELETE 트리거(`organization_secret_refs_delete_vault`, security definer ·
+    `search_path=''` · 실행 회수)가 지워진 참조의 Vault 줄을 지운다 — 직접 delete · `delete_org_secret` · 조직 삭제 cascade 모두.
+    덮어쓰기(update)는 같은 Vault 줄을 `vault.update_secret` 으로 고치므로 트리거를 타지 않는다. **매일 정리 작업은 두지 않는다.**
+    `delete_org_secret` 은 참조 없이 남은 같은 이름 Vault 줄도 지운다.
+  - 토큰 버전 비교(CAS) · 갱신 잠금처럼 연결 비밀에만 필요한 것은 0-C-1(Beds24)에서 따로 정한다 — 0009 에는 `version` 칸이 없다.
+    → 0-C-1 결정(2026-12-02): Beds24 갱신(`GET /authentication/token`)은 refresh token 을 바꾸지 않고 access token 만 주므로 **CAS · 갱신 잠금을 두지 않는다**
+      (서버 여러 대가 같이 갱신해도 각자 access token 을 받을 뿐). access token 은 저장하지 않고 서버 메모리에만. 17b-0C 「0-C-1 구현(202612020012)」.
+- **이유:** 연결 표가 「회사 × 공급자 × 용도」 한 줄이 되어 연결 id 없이도 비밀을 가리킬 수 있고, 조직 FK + 트리거로 끊김 · 조직 삭제 때
+  참조와 Vault 줄이 같이 사라진다. Vault 를 만지는 코드가 함수 셋으로 모여 감사 · 권한을 한 번만 맞춘다.
 
 ### 2-2. 「우리 조직」 개념 하나 — `PLATFORM_HOME_ORGANIZATION_ID`
 
@@ -85,7 +91,7 @@
 - **정한 답:** 「우리 조직」은 **이전 기간에만 쓰는 예비값 하나**다.
   - 읽는 곳은 `src/lib/platform-home.ts` 의 `getPlatformHomeOrganizationId()` 하나. 값은 `PLATFORM_HOME_ORGANIZATION_ID ?? BEDS24_DEFAULT_ORGANIZATION_ID`(0-A 에서 새 env 를 안 넣어도 지금과 같음).
   - 0-A: 조직 비밀 · 설정의 env 예비값은 이 조직에만 적용.
-  - 0-C: Beds24 쪽은 이 함수를 쓰지 않는다. 옛 웹훅 주소는 `integration_connections.is_legacy_default = true` 인 연결로 간다. `db` 모드가 14일 문제 없으면 Beds24 코드에서 이 함수 호출이 0 이 된다.
+  - 0-C: Beds24 쪽은 이 함수를 쓰지 않는다. 옛 웹훅 주소는 우리 회사 연결(`organization_integrations` 의 Beds24 줄 — 옛 초안의 `integration_connections.is_legacy_default`, 표시 방법은 0-C-1 에서 정함)로 간다. `db` 모드가 14일 문제 없으면 Beds24 코드에서 이 함수 호출이 0 이 된다.
   - 마지막 정리(별도 허락): Slack 비밀을 Vault 로 옮긴 뒤 두 env 모두 지운다. **목표는 「우리 조직」 env 0개.**
 - **이유:** 이름이 둘이면 둘 중 하나만 바꾸는 사고가 난다. 예비값은 한 곳에서 읽고, 쓰는 곳이 줄어드는 것을 테스트(`platform-home-callers.test.ts`, 허용 목록이 늘면 실패)로 본다.
 
@@ -203,6 +209,19 @@
 
 ### 4-1. 번호 · 순서
 
+> **실제 번호(2026-12-02 기준 — 아래 옛 계획표보다 이것이 맞다).** 실제 파일은 `20261202` 뒤 네 자리로 세었다.
+>
+> | 번호 | 묶음 | 파일 | 상태 |
+> | --- | --- | --- | --- |
+> | 0007 | 0-A-1 | `202612020007_organization_settings.sql` | 운영 적용 완료 |
+> | 0008 | 0-A-1 | `202612020008_org_usage_caps.sql` | 운영 적용 완료 |
+> | 0009 | PMS (a) | `202612020009_organization_integrations.sql` — 공용 연동 표(`organization_integrations` · `organization_secret_refs` · `organization_slack_targets`) · 비밀 함수 3개 · Vault 정리 트리거 · `organization_settings.guest_messages_fallback_to_primary` | 작성 · 운영 적용 전 |
+> | 0010 | PMS (a) | `202612020010_integration_capabilities.sql` — 권한 키 `integrations.read` · `integrations.manage` 시드(**0009 와 따로**). 대표 · 전무 기본 + 개인 부여, 개발자 통과(2026-12-02 Q2 답) | 작성 · 운영 적용 전 |
+> | 0011 | 0-A-2 | `202612020011_slack_integration.sql` — 한 Slack 워크스페이스는 한 회사에만(부분 유니크 인덱스 하나, 표 · 함수 변화 없음). 앱: 받는 곳 고르기 · OAuth · 서버 액션 · 호출부(17a 「(나) (b)」) | 작성 · 운영 적용 전 · 화면 없음 |
+> | 0012 | 0-C-1 | `202612020012_beds24_integration.sql` — 다른 회사 계정 가드 트리거 · 크레딧 기록 열쇠 check(`main` · `integration:<id>`) · `beds24_sync_locks.integration_id` · `beds24_integration_sync_state`(17b-0C 「0-C-1 구현」) | 작성 · 운영 적용 전 |
+>
+> 아래 표는 구현 전 계획이다. 0002(비밀 층) · 0008~0012(0-C 연결 표 · 함수 · 권한 키)는 위 0009~0012 로 바뀌었다.
+
 지금 마지막 파일은 `202611300002_guest_message_reply_photo_gif.sql`. 0단계는 `20261201` 뒤 네 자리로 한 줄로 센다.
 
 | 번호 | 묶음 | 파일 | 내용 | 먼저 있어야 | 되돌리기 | 운영 적용 |
@@ -218,7 +237,7 @@
 | 0009 | 0-C | `202612010009_integration_connection_functions.sql` | 부록 17b §4 함수(틱 제외), 실행 권한 서비스 롤만 | 0008 | drop | 허락 |
 | 0010 | 0-C | `202612010010_integration_per_connection_state.sql` | 커서 · 잠금 · 크레딧 묶음 · 작업 일정 표 | 0008 | drop | 허락 |
 | 0011 | 0-C | `202612010011_beds24_connection_id_columns.sql` | 기존 표에 빈 값 허용 `connection_id` + 인덱스 + `beds24_webhook_events.dedupe_key` 부분 고유 | 0008 | 칸 drop(`env` 모드에선 읽는 코드 없음) | 허락 |
-| 0012 | 0-C | `202612010012_integration_capabilities.sql` | 권한 키 `integrations.read` · `integrations.manage` 시드(Q2 답 뒤) | 0008 | 시드 줄 삭제 | 허락 |
+| 0012 | 0-C | ~~`202612010012_integration_capabilities.sql`~~ **바뀜** — 실제 `202612020010` 로 먼저 만듦(위 실제 번호 표) | 권한 키 `integrations.read` · `integrations.manage` 시드 | — | 시드 줄 삭제 | 허락 |
 | — | 0-C | 데이터: `scripts/dev/integration-seed-legacy-connection.ts` | Haru 연결 한 줄(`is_legacy_default`) · env 토큰과 웹훅 비밀값을 Vault 로(출력은 지문 12자만) · `connection_id` 채우기 · 옛 커서/크레딧 복사 | 0009~0011 | `--undo`(연결 revoke + 칸 null) | **운영 데이터 변경 — 따로 허락** |
 | 0013 | 0-C | `202612010013_beds24_tick_fanout.sql` | `beds24_tick_if_needed()` 새 정의(옛 큐 + 새 일정 둘 다 봄 — `env` 모드에서도 같은 동작) | 시드 | 옛 본문 재정의(`…_rollback.sql` 미리 준비) | 허락 · **Fable 검토 뒤** |
 | 0014 | 0-D | `202612010014_buildings.sql` | `buildings`(+ 비워 두면 조직 값인 `timezone` · `country_code`) · `building_aliases` · `properties.building_id` · `rooms` 운영 칸, RLS | 0005 | drop | 허락 |
@@ -322,7 +341,7 @@
 이미 정한 것(D1~D4 · K1~K4)과 이 문서가 정한 것(§2 · §3 추천)은 뺐다. 각 줄 「추천 — 이유」.
 
 1. **Q1 출입 번호 교체** — `property-map-links.ts` 의 건물 출입 번호가 Git 이력에 남아 있다. 코드에서 빼는 것과 별도로 실제 번호를 바꿀까요? → **추천: 바꾼다** — 제품이 되면 저장소를 볼 사람이 늘고, 이력은 지울 수 없다.
-2. **Q2 연동 권한 키** — 새 권한 `integrations.read`(owner · manager) · `integrations.manage`(owner 만)로 시작할까요? → **추천: 예** — Beds24 연결은 회사 전체 예약을 바꾸는 열쇠라 owner 만 바꾸는 게 맞다.
+2. **Q2 연동 권한 키** — ~~새 권한 `integrations.read`(owner · manager) · `integrations.manage`(owner 만)로 시작할까요?~~ **바뀜.** → **답: 대표 · 전무 + 개인 부여, 개발자 통과(2026-12-02)** — 두 키 모두 대표 · 전무가 기본, 그 밖은 대표 · 전무가 개인 부여(키마다 따로), 개발자는 platform_bypass. Beds24 연결은 회사 전체 예약을 바꾸는 열쇠라 좁게 시작한다. 비밀값은 끝 4자리만. 구현: `202612020010` · `src/config/capabilities.ts`.
 3. **Q3 0-F 끝나기 전 다른 조직 소속 막기** — 0-F 전수 점검이 끝날 때까지 「이미 다른 조직에 소속된 사람」의 합류를 막을까요? → **추천: 막는다** — 섞임은 두 조직 소속자에게서만 생기므로 가장 싼 안전장치다.
 4. **Q4 연결을 끊을 때 데이터** — 가져온 예약 · 손님 메시지 · 리뷰를 그대로 둘까요? → **추천: 둔다(「연결 끊김」 표시)** — 다시 연결하거나 보관 기록으로 써야 하고, 지우기는 되돌릴 수 없다.
 5. **Q5 대리 보기** — 우리(플랫폼)가 소속 없이 고객 회사 화면을 보는 기능이 0단계에 필요한가요? → **추천: 0단계엔 없음, 9단계(유료 판매, 문서 50 §9 4차 번호)에 고객 동의 + 읽기 전용 + 감사 기록으로** — 지금 만들면 0-F 점검 범위가 두 배가 된다. 0단계에서는 0-G 가 지금 있는 플랫폼 관리자 통로를 오히려 닫는다.
@@ -363,7 +382,7 @@
 | C4 | 크레딧은 **계정 단위 5분 100**. 응답 헤더 이름이 문서마다 다르다 — yaml `X-FiveMinCreditLimit` · `X-FiveMinCreditLimit-Remaining` · `X-FiveMinCreditLimit-ResetsIn` · `X-RequestCost` / wiki `x-five-min-limit-remaining` · `x-five-min-limit-resets-in` · `x-request-cost`. 넘으면 429 · 「Usage limit exceeded」 | 크레딧 장부를 연결(=계정)별로, 두 이름 묶음을 대소문자 구분 없이 다 읽고 없으면 보수적으로 추정, 429 는 물러섰다 다시 + 화면에 상태 표시. 남은 양이 기준 아래면 낮은 우선순위 작업(가격 15분)부터 미룸 |
 | C5 | `organization` 헤더 값이 yaml 은 「이름」, wiki 는 「토큰」 | 파트너 방식 호출부를 어댑터 한 곳에 모으고 값 종류를 설정으로. 심사 답(문서 22 §5-1) 뒤 확정 |
 | C6 | 연결 고객 목록 `/organizations/users` 는 yaml 에 「Coming soon」 | 파트너 방식: 30분마다 확인 + 화면 「지금 확인」 단추, 어떤 호출이든 403 이면 그 연결을 「끊김」으로. 목록 엔드포인트가 열리기 전엔 403 신호만으로 |
-| C7 | 연결 상태에 「Beds24 계정 막힘」이 필요(결제 미납 · 정지 시 401/403 이 계속) | 연결 상태 값: `active` · `needs_reauth` · `disconnected` · `account_blocked`. 막힘이면 크론이 그 연결을 건너뛰고 owner 에게 한 번만 알림 |
+| C7 | 연결 상태에 「Beds24 계정 막힘」이 필요(결제 미납 · 정지 시 401/403 이 계속) | 연결 상태 값(`organization_integrations.status`, 0009): `connected` · `needs_reconnect` · `error` · `disconnected`. 계정 막힘은 `status='error'` + `last_error_code='account_blocked'`. 막힘이면 크론이 그 연결을 건너뛰고 owner 에게 한 번만 알림 |
 | C8 | `invoices` · `channels` 등은 Alpha, `properties` 쓰기는 Beta | 어댑터에서 기능별 스위치 뒤에 두고, 0단계에서는 부르지 않는다(7단계 객실 마스터 · 8단계 청구에서 다시 판단) |
 
 ### 9-2. 0-A 에 더할 것 — **0-A-1 구현됨(2026-12-02, 202612020007/8, 운영 적용 완료 2026-12-02 · main 98c569f0)**
@@ -395,7 +414,7 @@
 - **개인정보 가리기 한 곳:** 모델 · 임베딩으로 보내는 모든 글은 공용 함수 하나를 거친다(지금은 저장용 `:225,469` 과 전송용 `hideSecrets` — 정의 `ai-assist-server.ts:110`, 쓰는 곳 `:643 · :664 · :686` — 가 따로). 이름 · 전화 · 이메일 · 예약번호 · 방 비밀번호 · 여권 번호.
 - **키 · 한도 · 비용:** AI · 번역 공급자 키는 플랫폼 키 기본 + 조직 키(선택, Vault). 사용량 기록 표에 `organization_id` 를 넣고(문서 50 §4-7), 월 한도 판단을 조직별로. `GUEST_AI_MONTHLY_CAP_USD` 는 플랫폼 비상 상한으로만 남김. **지금 비용 합계 함수 `guest_reply_assist_cost_since`(`202611180002_guest_reply_assist.sql:206`)에 조직 인자가 없다** — 모든 회사 합으로 계산되므로 조직별로 바꾼다(문서 51).
 - **지시문:** 코드 상수 → 조직 설정(이름 · 지역 · 언어 · 말투) + 건물 데이터로 조립. 우리 회사 문구는 Haru 조직 설정 값으로 옮겨 **우리 동작은 그대로**.
-- **PriceLabs(3단계, 문서 53):** 연결은 0-C `integration_connections` 에 `provider = 'pricelabs'` 로(조직당 여러 연결) · 조직별 Customer API 키(Vault) · 리스팅 매핑 표(PriceLabs 리스팅 id ↔ 객실 id) · 조직별 호출 큐(분당 60 한도). 가격 주인 표시 · 잠금은 날짜 × 객실 단위로 판매 캘린더 쓰기 경로(`beds24_price_jobs`) 앞에서 막는다. `price_change_logs` 에 **출처 칸(`source`)** 을 더해 PriceLabs 가 쓴 값과 사람이 쓴 값을 나눈다 — 지금은 `changed_by_name="Beds24"` 로 섞여 가격 개입 판정(`ops-price-attribution.ts`)이 부풀어 오른다(문서 53 §2-4).
+- **PriceLabs(3단계, 문서 53):** 연결은 공용 `organization_integrations` 에 `provider = 'pricelabs'` · `purpose = 'pricing'` 으로(0009 는 회사 × 공급자 × 용도 살아 있는 연결 하나 — 조직당 여러 연결이 필요하면 3단계에서 다시 정함) · 조직별 Customer API 키(Vault) · 리스팅 매핑 표(PriceLabs 리스팅 id ↔ 객실 id) · 조직별 호출 큐(분당 60 한도). 가격 주인 표시 · 잠금은 날짜 × 객실 단위로 판매 캘린더 쓰기 경로(`beds24_price_jobs`) 앞에서 막는다. `price_change_logs` 에 **출처 칸(`source`)** 을 더해 PriceLabs 가 쓴 값과 사람이 쓴 값을 나눈다 — 지금은 `changed_by_name="Beds24"` 로 섞여 가격 개입 판정(`ops-price-attribution.ts`)이 부풀어 오른다(문서 53 §2-4).
 - **실시간 · 브랜딩 · 인덱스(12-01 감사 함께):** `postgres_changes` 구독 7곳 중 조직 필터는 3곳뿐 → 0-F 에 넣는다. 체크인 앱 4개 언어에 박힌 숙소 이름 · `kiosk/complete.ts:79` 열쇠함 규칙 → 0-D. 단 **0-D 는 건물별 공개 여부 칸으로 옮기기만** 한다 — 번호마다 「손님용/직원용」 표시는 출입 번호 비밀 칸(Vault)과 함께 4단계 일이다(문서 54 §5). 표 128개 중 조직 인덱스 약 37개 → 0-F 에서 실제 쿼리로 재고 더한다.
 
 ### 9-5. 운영 회사 → 집주인 → 숙소 3단 (2026-12-01 4차, 문서 50 D9 · §4-9 — 개요)

@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { postToAutomationChannel } from "@/lib/automation/channels";
+import { hasOpsAlertRoute, isCardRejection, postOpsAlert, postToAutomationChannel } from "@/lib/automation/channels";
 import { collectHealthAlerts, type HealthAlert } from "@/lib/automation/health";
 import { reservationShortcutPath } from "@/lib/reservation-shortcut";
 import {
@@ -64,7 +64,6 @@ import { computeNextWake, hhmmToMinutes, isPastRetryDeadline, isScheduledSendDue
 import { acquireBeds24Lock, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
 import { getDictionary } from "@/lib/i18n";
 import { getCanonicalPropertyName, getDisplayRoomLabel, getCanonicalRoomLabel } from "@/lib/room-label-normalization";
-import { postSlackText } from "@/lib/slack-notify";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { ymdShift } from "@/lib/tokyo-date";
 import type { Database, Json } from "@/types/database";
@@ -157,14 +156,15 @@ async function deliver(supabase: Client, item: Delivery): Promise<DeliveryResult
     return "failed";
   }
 
+  // 받는 곳은 회사별(0-A-2) — 봇 채널 → 회사 웹훅 → Haru 만 env. 다른 회사는 env 로 새지 않는다.
   let sent = item.slack
-    ? await postToAutomationChannel(item.destination.channelKey, item.slack.text, item.slack.blocks)
-    : await postToAutomationChannel(item.destination.channelKey, item.text);
-  // 안전망 — Slack 이 카드 모양을 거절하면(400 · invalid_blocks 등) 같은 알림을 **글 모양으로 바로 다시** 보낸다.
+    ? await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.slack.text, item.slack.blocks)
+    : await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.text);
+  // 안전망 — Slack 이 카드 모양을 거절하면(웹훅 400 · 봇 invalid_blocks) 같은 알림을 **글 모양으로 바로 다시** 보낸다.
   // 카드 모양 문제로 알림 자체가 안 나가는 일이 없게(2026-10-07 사용자 요구 「문제없이 발송」).
-  if (item.slack && !sent.ok && sent.reason === "http_400") {
+  if (item.slack && !sent.ok && isCardRejection(sent.reason)) {
     console.warn("[automation] card rejected — sending as text", { job: item.jobKey });
-    sent = await postToAutomationChannel(item.destination.channelKey, item.text);
+    sent = await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.text);
   }
   await supabase
     .from("automation_runs")
@@ -296,8 +296,8 @@ async function recordSkip(
 // ── 실패 알림 ────────────────────────────────────────────────────────────
 
 /**
- * 실패 알림 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있으면 거기로(언어마다), 아니면 기존 운영 경보 채널
- * (`SLACK_OPS_ALERT_WEBHOOK_URL`)로. **업무 채널로 대신 보내지 않는다**(저쪽은 일일 → 청소 채널로 넘겼다).
+ * 실패 알림 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있으면 거기로(언어마다), 아니면 그 회사의 운영 경보 자리
+ * (`ops_alert` — 봇 · 회사 웹훅, Haru 만 env `SLACK_OPS_ALERT_WEBHOOK_URL`)로. **업무 채널로 대신 보내지 않는다**(저쪽은 일일 → 청소 채널로 넘겼다).
  * 같은 제목 · 내용은 15분 동안 한 번(저쪽 `sync_alert_dedupe` 와 같은 창).
  */
 export async function notifyAutomationFailure(
@@ -330,7 +330,7 @@ export async function notifyAutomationFailure(
       }
       return;
     }
-    await postSlackText(buildFailureAlertText(getDictionary("ko").automationMessages, failure, today));
+    await postOpsAlert(organizationId, buildFailureAlertText(getDictionary("ko").automationMessages, failure, today));
   } catch (error) {
     console.error("[automation] failure alert failed", error instanceof Error ? error.message : error);
   }
@@ -370,8 +370,8 @@ async function sendSystemAlert(supabase: Client, organizationId: string, alert: 
     }
     return result;
   }
-  // 기존 운영 경보 채널(SLACK_OPS_ALERT_WEBHOOK_URL) — 설정돼 있을 때만, 같은 사건은 한 번(줄을 먼저 잡는다).
-  if (!process.env.SLACK_OPS_ALERT_WEBHOOK_URL?.trim()) return "no_route";
+  // 그 회사의 운영 경보 자리(ops_alert — Haru 는 env SLACK_OPS_ALERT_WEBHOOK_URL) — 있을 때만, 같은 사건은 한 번(줄을 먼저 잡는다).
+  if (!(await hasOpsAlertRoute(organizationId))) return "no_route";
   const claimed = await supabase
     .from("automation_runs")
     .insert({ dedupe_key: `system:${alert.key}:ops`, job_key: "failure_alert", meta: { health: alert.kind } as Json, organization_id: organizationId, reason: "sending", status: "failed", trigger: "event" })
@@ -379,7 +379,7 @@ async function sendSystemAlert(supabase: Client, organizationId: string, alert: 
     .single();
   if (claimed.error) return claimed.error.code === "23505" ? "duplicate" : "failed";
   const text = buildHealthAlertText(getDictionary("ko").automationMessages, alert, today);
-  const posted = await postSlackText(text);
+  const posted = await postOpsAlert(organizationId, text);
   await supabase
     .from("automation_runs")
     .update(posted.ok ? { message: text, reason: null, status: "sent" } : { message: text, reason: posted.reason, status: "failed" })

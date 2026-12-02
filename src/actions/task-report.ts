@@ -17,7 +17,8 @@ export type SlackSendFailureReason =
   | "not_configured"
   | "too_long";
 
-export type SendDailyReportToSlackResult = { ok: true } | { ok: false; reason: SlackSendFailureReason };
+/** `code` — 보내기 실패(error)의 짧은 원인(예: timeout · http_500). 비밀 없음. 화면 문구는 아직 reason 으로만 고른다. */
+export type SendDailyReportToSlackResult = { ok: true } | { ok: false; reason: SlackSendFailureReason; code?: string };
 
 // ── 현지화 템플릿 조각 ─────────────────────────────────────────────────
 // i18n-ignore-start: 서버 액션 보고서 현지화 템플릿은 여기에 모아 둔다.
@@ -230,9 +231,9 @@ export async function generateDailyReport(date: string): Promise<DailyReportResu
 }
 
 /**
- * 본인이 검토한 일일 보고서를 회사 단일 Slack 채널에 올린다.
+ * 본인이 검토한 일일 보고서를 그 회사의 업무일지 Slack 자리(`daily_report`)에 올린다.
  *
- * 웹훅 URL 은 `SLACK_DAILY_REPORT_WEBHOOK_URL` 에만 두며 클라이언트는 받지 않는다.
+ * 받는 곳은 회사별(봇 채널 → 회사 웹훅 → Haru 만 env `SLACK_DAILY_REPORT_WEBHOOK_URL`). 주소 · 토큰은 클라이언트가 받지 않는다.
  * 기존 보고서 템플릿과 사용자의 최종 수정이 그대로 Slack 에 나가도록 텍스트 영역 본문은
  * 일부러 바꾸지 않고 보낸다. 먼저 다시 생성하는 것은 권한 + 빈 보고서
  * 가드이지 수정한 텍스트를 대체하는 것이 아니다.
@@ -244,9 +245,9 @@ export async function sendDailyReportToSlack(
   // 실패 사유를 서버 로그에 남긴다. 이 액션은 throw 하지 않고 결과 객체로 실패를 돌려주므로
   // Vercel 런타임 **에러** 로그에 아무것도 안 남는다. 2026-08-04 "모바일에서 Slack 전송이 안
   // 된다"를 추적할 때 POST 200 만 보이고 어느 분기인지 알 수 없었다(청소 액션과 같은 교훈).
-  const fail = (reason: SlackSendFailureReason) => {
+  const fail = (reason: SlackSendFailureReason, code?: string): SendDailyReportToSlackResult => {
     console.warn(`[report] slack send blocked: ${reason}`);
-    return { ok: false as const, reason };
+    return code ? { ok: false, reason, code } : { ok: false, reason };
   };
 
   const day = String(date ?? "").trim();
@@ -258,13 +259,14 @@ export async function sendDailyReportToSlack(
   const generated = await generateDailyReport(day);
   if (!generated.ok) return fail(generated.reason);
 
-  const posted = await postDailyReportToSlack(text);
-  if (!posted.ok) return fail(posted.reason);
+  // 받는 곳은 회사별(0-A-2) — 위 generateDailyReport 가 회사 세션을 이미 확인했다. 없으면 막는다(다른 회사 채널로 새지 않게).
+  const session = await getCurrentAppSession();
+  if (!session || !hasOrganizationContext(session)) return fail("forbidden");
+
+  const posted = await postDailyReportToSlack(session.organization.id, text);
+  if (!posted.ok) return fail(posted.reason, posted.code);
 
   // 감사 기록 — 실패가 **이미 전달된** Slack 메시지를 실패로 보이게 만들면 안 된다(삼키지 않고 로그만, 공용 본체).
-  const session = await getCurrentAppSession();
-  if (session && hasOrganizationContext(session)) {
-    await logDailyReportSent({ organizationId: session.organization.id, userId: session.user.id, date: day, characterCount: text.length });
-  }
+  await logDailyReportSent({ organizationId: session.organization.id, userId: session.user.id, date: day, characterCount: text.length });
   return { ok: true };
 }

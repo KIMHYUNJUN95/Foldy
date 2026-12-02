@@ -249,7 +249,7 @@ export async function saveAutomationJob(
   if (!session) return { error: "forbidden", ok: false };
   if (!isAutomationJobKey(input.jobKey)) return { error: "invalid", ok: false };
   const jobKey = input.jobKey;
-  const known = new Set(listAutomationChannels().map((channel) => channel.key));
+  const known = new Set((await listAutomationChannels(session.organization.id)).map((channel) => channel.key));
   const draft = parseSaveFields(input, known);
   // 기준은 그 사이 연결이 끊긴 채널을 들 수 있다 — 모양만 본다. 기준을 안 보내는 예전 탭(배포 전 화면)은
   // 합치지 않고 예전처럼 초안 전체를 저장한다(`null`). 시각 순서는 합친 결과 한 곳에서만 본다.
@@ -411,7 +411,8 @@ export async function setAutomationEnabled(jobKey: string, enabled: boolean): Pr
   // 화면(확인 창)과 같은 판정(`canEnableAutomation`)을 서버가 다시 한다.
   const [jobs, destinations] = await Promise.all([loadJobs(supabase, organizationId), enabled ? loadDestinations(supabase, organizationId) : null]);
   if (destinations) {
-    const guard = canEnableAutomation(destinations[jobKey], listAutomationChannels().map((channel) => channel.key));
+    const channels = await listAutomationChannels(organizationId);
+    const guard = canEnableAutomation(destinations[jobKey], channels.map((channel) => channel.key));
     if (!guard.ok) return { error: guard.error, ok: false };
   }
   const current = jobs[jobKey];

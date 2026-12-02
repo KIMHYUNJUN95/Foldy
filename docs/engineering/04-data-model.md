@@ -2860,3 +2860,55 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   - 옛 함수(v1 · `translation_usage_since`)는 남긴다 — 코드만 되돌려도 돈다.
 - 「이번 달」 = 도쿄 달(`tokyoMonthBounds`) — AI 한도 · 번역 장부(플랫폼 합 · 회사 합) 모두.
 - 되돌리기 SQL 은 두 파일 머리에 있다 — 순서 **코드 먼저 → 0008 → 0007**. 타입: `src/types/database.ts`(FK `organization_settings_organization_id_fkey` 포함).
+
+## 2026-12-02 공용 연동 표 — `organization_integrations` · `organization_secret_refs` · `organization_slack_targets` (`202612020009_organization_integrations.sql`, **운영 적용 전**, PMS (a) — 0-A-2 Slack · 0-C-1 Beds24 의 바탕)
+
+- 앱 코드: Slack 은 0-A-2(아래, 0011 과 같이 적용해야 함) · Beds24 는 0-C-1. 0009 만 적용하면 동작 변화 없음. 값 규칙 상수는 `src/lib/org-integration-rules.ts`(SQL check 와 글자까지 같게 — 시험 `src/lib/__tests__/organization-integrations-sql.test.ts`).
+- 표 `organization_integrations`(PK `id` uuid · `organization_id` → `organizations` on delete cascade) — 회사 · 공급자 · 용도마다 연결 한 줄. **비밀 없음.**
+  | 칸 | 규칙 |
+  | --- | --- |
+  | `provider` | `slack` · `beds24` · `pricelabs` |
+  | `purpose` | slack `workspace` · beds24 `reservations` \| `guest_messages` · pricelabs `pricing` (공급자 × 용도 check) |
+  | `method` | slack `oauth` \| `webhook` · beds24 `invite_code` \| `partner` · pricelabs `api_key` (공급자 × 방식 check) |
+  | `status` | `connected`(기본) · `needs_reconnect` · `error` · `disconnected` |
+  | `display_label` (≤ 120) · `external_account_id` (≤ 200) | 표시 이름 · 상대 쪽 계정 id |
+  | `scopes text[]` 기본 `{}` · `metadata jsonb` 기본 `{}`(객체만) | metadata 에 **비밀 금지**(토큰 · 웹훅 주소 · 비밀번호) |
+  | `last_success_at` · `last_error_at` · `last_error_code` | 오류 코드는 짧은 코드만 `^[A-Za-z0-9_.:-]{1,64}$`(원문 · 응답 본문 금지) |
+  | `created_by` → `auth.users` on delete set null · `created_at` · `updated_at`(트리거 `set_updated_at`) | |
+  - 부분 유니크 `organization_integrations_active_uidx (organization_id, provider, purpose) where status <> 'disconnected'` — 살아 있는 연결은 하나, 끊긴 줄은 기록으로 여러 개. 일반 색인 `organization_integrations_organization_id_idx (organization_id)` 따로(RLS 조회 · 조직 삭제 cascade 용 — 부분 색인은 `status <> 'disconnected'` 조건이 붙은 조회에만 쓰임).
+- 표 `organization_secret_refs`(PK `(organization_id, purpose)` · org cascade) — 회사 비밀의 **Vault 참조만**. `vault_secret_id uuid not null` · `last4 text null (≤ 4)` · `updated_by` → `auth.users` set null · `updated_at`.
+  - `purpose` = `<공급자>.<이름>[.<이름>…]`, 소문자 · 숫자 · `_`, ≤ 100자 — 정규식 `^[a-z][a-z0-9]*(\.[a-z0-9_]+)+$` (예: `beds24.refresh_token` · `beds24.webhook_secret` · `slack.bot_token` · `slack.webhook.daily_report`). 대문자 · 빈칸 · 빈 값 · `-` · 빈 마디는 거절.
+  - Vault 이름 = `org:<조직 id>:<purpose>`(비밀값 없음), 설명 = `Foldy organization secret: <purpose>`.
+- 표 `organization_slack_targets`(PK `(organization_id, target)` · org cascade) — Slack 알림 자리마다 채널 · 상태.
+  - `target` 정규식 `^(daily_report|ops_alert|automation\.[a-z0-9_]{1,40})$`. 자동화는 `automation_destinations.channel_key` 단위 — `target = 'automation.' || lower(channel_key)`(channel_key check `^[A-Z0-9_]{1,40}$` 와 같은 40자 한도, 앱 `automationSlackTarget()`).
+  - `channel_id`(null 가능 — 웹훅 방식은 채널이 주소에 묶여 있음, 값은 `^[A-Z0-9]{1,32}$`) · `channel_name`(≤ 100) · `is_private` 기본 false · `enabled` 기본 true.
+  - `status`: `unchecked`(기본) · `ok` · `not_in_channel` · `channel_not_found` · `archived` · `error`. `last_success_at` · `last_error_at` · `last_error_code`(위와 같은 짧은 코드) · `updated_by` → `auth.users` · `updated_at`(트리거).
+- 함수(모두 `security definer` · `set search_path = ''` · 실행은 service_role 만):
+  - `write_org_secret(p_organization_id uuid, p_purpose text, p_secret text, p_last4 text, p_actor uuid) returns uuid` — 참조가 있으면 `vault.update_secret`, 없으면(같은 이름 고아 Vault 줄이 있으면 그 줄을 이어 쓰고) `vault.create_secret` + 참조 upsert. **Vault id 만 돌려줌(비밀값 안 돌려줌).** 검사: 없는 조직 `invalid_organization` · 이름 규칙 `invalid_purpose` · 빈 비밀(null · 공백만) `empty_secret` · last4 5자 이상 `invalid_last4`. 동시 쓰기: `(회사, 이름)` 마다 `pg_advisory_xact_lock` — 처음 쓰기엔 잠글 참조 줄이 없으므로 줄 잠금 대신 advisory 잠금, Vault 이름 유일이 두 번째 안전망.
+  - `read_org_secret(p_organization_id uuid, p_purpose text) returns text` — `vault.decrypted_secrets` 평문, 없으면 null.
+  - `delete_org_secret(p_organization_id uuid, p_purpose text) returns boolean` — 같은 잠금 뒤 참조 줄을 지운다(→ 트리거가 그 Vault 줄을 지움) + 참조 없이 남은 같은 이름 고아 Vault 줄도 지움. 지운 것이 있으면 true.
+  - 트리거 `organization_secret_refs_delete_vault`(AFTER DELETE, 줄마다) — 지워진 참조의 Vault 줄을 지운다. 직접 delete · `delete_org_secret` · 조직 삭제 cascade 모두 탄다. update(덮어쓰기)는 타지 않음. 함수는 security definer · `search_path=''` · 실행 회수(grant 없음). **매일 정리 작업 없음.**
+- `organization_settings.guest_messages_fallback_to_primary boolean not null default false` — Beds24 손님 메시지 전용 연결(`guest_messages`)이 없을 때 예약용 연결(`reservations`)로 대신 읽고 보낼지. 이미 있는 줄도 false.
+- 되돌리기 SQL 은 파일 머리에 있다 — 순서 **코드 먼저 → 0009**(참조 줄을 먼저 지워 트리거가 Vault 줄을 지우게 한 뒤 트리거 · 함수 · 표 drop). 타입: `src/types/database.ts`(세 표 · 새 칸 · 함수 3개).
+- 권한 키 시드 `202612020010_integration_capabilities.sql`(**운영 적용 전**, 표 · 칸 변화 없음 — `capability_policies` 2줄 · `capability_roles` 4줄): `integrations.read` · `integrations.manage` = 대표 · 전무 기본 + 개인 부여, 개발자 통과(2026-12-02 사용자 결정). 0009 의 select 정책이 이 키를 본다. 자세히는 `05-rls-permissions.md` 「공용 연동 표」.
+- **0-A-2 Slack `202612020011_slack_integration.sql`**(**운영 적용 전**, 표 · 칸 · 함수 변화 없음 — 타입 그대로): 부분 유니크 인덱스 `organization_integrations_slack_team_uidx` — `(external_account_id)` where `provider='slack' and purpose='workspace' and status<>'disconnected' and external_account_id is not null`. 한 Slack 팀(`T…`)은 살아 있는 연결 한 회사에만. 적용 전 중복 확인 SQL · 되돌리기(`drop index`)는 파일 머리.
+  - 이 표들을 쓰는 앱(0-A-2): OAuth 봇 연결 = `provider='slack' · purpose='workspace' · method='oauth'` · `external_account_id` = 팀 id · `scopes` · 토큰은 비밀 `slack.bot_token`. 웹훅만 쓰는 회사 = `method='webhook'`(팀 없음) + 비밀 `slack.webhook.<target>`. 자리 채널 = `organization_slack_targets`(봇 방식만 `channel_id`), 보내기 결과로 `status` · `last_success_at` · `last_error_*` 를 고친다. 받는 곳 순서 · 호출부는 `docs/engineering/17-appendix/17a-0ABE.md` 「(나) (b)」.
+
+## 2026-12-02 Beds24 회사별 연결 — `202612020012_beds24_integration.sql` (**운영 적용 전**, PMS 0-C-1)
+
+설계 · 흐름: `docs/engineering/17-appendix/17b-0C.md` 「0-C-1 구현(202612020012)」. 지금 env 토큰 동기화 · 웹훅 · 크론은 이 칸들을 쓰지 않는다(0-C-2).
+
+- `organization_integrations` Beds24 줄 쓰임: purpose `reservations`(먼저) · `guest_messages`, method `invite_code`, `external_account_id` = Beds24 `ownerId`(문자열),
+  `metadata` = `{ property_ids: string[], visible_property_count, total_property_count|null, room_count, only_property_id|null, partial_view, partial_view_acknowledged?, truncated?, last_reconnected_at?, last_reconnected_by?, refresh_rejected_unknown_streak? }` — `refresh_rejected_unknown_streak` = 판단 안 되는 refresh 거절 연속 횟수(성공 시 0, 3번째에 운영 경보 한 번). 갱신 쓰기는 `status` · `last_reconnected_at` · 이 칸을 조건으로 건 조건부 update(17b-0C)
+  (`truncated: true` = 숙소 목록이 쪽 상한 20쪽에 걸림 — 센 수로 일부 여부를 정하지 않음 · `last_reconnected_*` = 다시 연결한 사람 · 시각, 표에 `updated_by` 칸이 없어서 여기).
+  `status` 쓰임: 연결 · 다시 연결 = `connected` · 갱신 토큰이 분명히 무효 = `needs_reconnect`(`refresh_token_invalid` · `missing_refresh_token`) · 비밀 저장과 되돌리기 둘 다 실패 = `error`(`secret_write_failed`).
+  refresh token 은 `organization_secret_refs` purpose `beds24.reservations.refresh_token` · `beds24.guest_messages.refresh_token`(웹훅 비밀 이름 `beds24.webhook_secret` 은 0-C-2).
+- 색인 `organization_integrations_external_account_idx (provider, external_account_id) where status <> 'disconnected' and external_account_id is not null` ·
+  유니크 색인 `organization_integrations_id_org_uidx (id, organization_id)`(연결별 표가 회사까지 묶어 참조).
+- 트리거 `organization_integrations_beds24_account_guard`(BEFORE INSERT · UPDATE OF provider · status · external_account_id · organization_id, security definer · `search_path=''`) —
+  같은 Beds24 계정을 다른 회사가 살아 있는 연결로 가지면 `external_account_in_other_org` 오류. 계정 단위 `pg_advisory_xact_lock` 으로 동시 저장도 줄 세움.
+- `beds24_credit_usage.credential_key` check(한 번에 거는 `add constraint` — 운영 적용 전 `select distinct credential_key from public.beds24_credit_usage;` 가 `'main'` 한 줄인지 확인): `'main'` 또는 `^integration:<uuid 소문자>$`(FK 없음 — 실패한 연결 시도 · 지운 연결 기록 유지) + 부분 색인 `beds24_credit_usage_integration_key_idx (credential_key, called_at desc) where credential_key <> 'main'`.
+- `beds24_sync_locks.integration_id uuid null` → `organization_integrations(id)` on delete cascade · check `integration_id is null or right(name, 37) = ':' || integration_id` · 부분 색인. null = 지금 env 잠금.
+- 표 `beds24_integration_sync_state` — PK `integration_id` · `organization_id` · `bookings_modified_cursor` · `last_full_sweep_at` · `messages_cursor` · `reviews_cursor`(timestamptz null) · `updated_at`(트리거).
+  복합 FK `(integration_id, organization_id)` → `organization_integrations(id, organization_id)` on delete cascade. RLS 켬 · 정책 없음 · service_role 만. 0-C-1 은 표만(읽고 쓰기 0-C-2).
+- 되돌리기 SQL 은 파일 머리(코드 먼저). 타입: `src/types/database.ts`(`beds24_sync_locks.integration_id` · `beds24_integration_sync_state`).

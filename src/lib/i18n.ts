@@ -5328,6 +5328,8 @@ const FALLBACK_DICTIONARY = {
           "ops_calendar.write": "On the sales calendar: change prices, minimum stay, blocks and manual bookings, and edit, move or cancel reservations. Changes go straight to Airbnb and Booking.com.",
           "room_links.access": "See, connect and edit each room’s Airbnb and Booking.com listing links.",
           "automation.manage": "Turn Slack auto-sends (cleaning roster, alerts, etc.) on or off, change the time, channel and language, and send right now.",
+          "integrations.read": "See which outside services (Slack, Beds24, PriceLabs) are connected, when, and the last error. Keys and tokens are never shown — only their last 4 characters. Owner and managing director have it by default.",
+          "integrations.manage": "Connect, reconnect or disconnect Slack, Beds24 and PriceLabs, choose Slack channels, and enter or replace keys. A Beds24 connection changes the whole company’s reservations, so give this carefully. Viewing alone needs “Connections — view”.",
           "job_application.read": "See the applicant list, applications and résumés (personal data).",
           "job_application.triage": "Change an application’s stage (review, interview, hired, not hired, etc.).",
           "job_application.delete": "Delete applications and résumé files. This can’t be undone.",
@@ -5499,6 +5501,14 @@ const FALLBACK_DICTIONARY = {
           "automation.manage": {
             label: "Automation — settings & sending",
             desc: "Turn Slack automations on/off, change times, recipients and languages, send now, enter cleaner names",
+          },
+          "integrations.read": {
+            label: "Connections — view",
+            desc: "See Slack · Beds24 · PriceLabs connection status and the last error. Keys show only their last 4 characters",
+          },
+          "integrations.manage": {
+            label: "Connections — connect · change",
+            desc: "Connect, reconnect or disconnect Slack · Beds24 · PriceLabs, pick Slack channels, enter keys",
           },
           "board.moderate": {
             label: "Board — handle reports",
@@ -15520,6 +15530,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "ops_calendar.write": "판매 캘린더에서 가격 · 최소 숙박 · 방 막기 · 수기 예약, 예약 수정 · 옮기기 · 취소를 해요. 바꾼 내용은 Airbnb · Booking.com 에 바로 나가요.",
             "room_links.access": "객실별 Airbnb · Booking.com 리스팅 링크를 보고 연결 · 편집해요.",
             "automation.manage": "Slack 자동 발송(청소 명단 · 알림 등)을 켜고 끄고, 보낼 시각 · 받는 곳 · 언어를 바꾸고, 지금 바로 보내요.",
+            "integrations.read": "Slack · Beds24 · PriceLabs 가 연결돼 있는지, 언제 연결했는지, 마지막 오류를 봐요. 키 · 토큰은 보이지 않고 끝 4자리만 보여요. 대표 · 전무는 처음부터 켜져 있어요.",
+            "integrations.manage": "Slack · Beds24 · PriceLabs 를 연결하고, 다시 연결하고, 끊고, Slack 채널을 고르고, 키를 넣거나 바꿔요. Beds24 연결은 회사 전체 예약을 바꾸니 꼭 필요한 사람에게만 주세요. 보기만 하려면 「외부 연결 — 보기」만 켜면 돼요.",
             "job_application.read": "채용 지원자 목록과 지원서 · 이력서를 봐요(개인정보).",
             "job_application.triage": "지원서의 심사 단계를 바꿔요(검토 · 면접 · 합격 · 불합격 등).",
             "job_application.delete": "지원서와 이력서 파일을 지워요. 되돌릴 수 없어요.",
@@ -15691,6 +15703,14 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "automation.manage": {
               label: "자동화 — 설정 · 발송",
               desc: "Slack 자동화 발송 켜기/끄기 · 시각 · 받는 곳 · 언어 변경, 지금 보내기, 청소 명단 담당자 입력",
+            },
+            "integrations.read": {
+              label: "외부 연결 — 보기",
+              desc: "Slack · Beds24 · PriceLabs 연결 상태와 마지막 오류 보기. 키는 끝 4자리만 보여요",
+            },
+            "integrations.manage": {
+              label: "외부 연결 — 연결 · 바꾸기",
+              desc: "Slack · Beds24 · PriceLabs 연결 · 다시 연결 · 끊기, Slack 채널 고르기, 키 넣기",
             },
             "board.moderate": {
               label: "게시판 — 신고 처리",
@@ -25577,6 +25597,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "ops_calendar.write": "販売カレンダーで価格・最低泊数・ブロック・手入力予約、予約の修正・移動・取消をします。変更は Airbnb・Booking.com にすぐ反映されます。",
             "room_links.access": "客室ごとの Airbnb・Booking.com のリスティングリンクを見て、連結・編集します。",
             "automation.manage": "Slack の自動送信（清掃名簿・通知など）をオン・オフし、送信時刻・送り先・言語を変え、今すぐ送ります。",
+            "integrations.read": "Slack・Beds24・PriceLabs の連携状態、接続日時、最後のエラーを見られます。キー・トークンは表示されず、末尾4文字だけです。代表・専務は最初からオンです。",
+            "integrations.manage": "Slack・Beds24・PriceLabs の接続・再接続・解除、Slack チャンネルの指定、キーの入力・変更ができます。Beds24 の連携は会社全体の予約を変えるので、必要な人にだけ付与してください。見るだけなら「外部連携 — 閲覧」だけで足ります。",
             "job_application.read": "採用応募者の一覧と応募書類・履歴書を見ます（個人情報）。",
             "job_application.triage": "応募書類の選考段階を変えます（確認・面接・合格・不合格など）。",
             "job_application.delete": "応募書類と履歴書ファイルを削除します。元に戻せません。",
@@ -25748,6 +25770,14 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "automation.manage": {
               label: "自動化 — 設定 · 送信",
               desc: "Slack 自動化の送信オン/オフ · 時刻 · 送信先 · 言語の変更、今すぐ送信、清掃リストの担当者入力",
+            },
+            "integrations.read": {
+              label: "外部連携 — 閲覧",
+              desc: "Slack · Beds24 · PriceLabs の連携状態と最後のエラーを見る。キーは末尾4文字だけ表示",
+            },
+            "integrations.manage": {
+              label: "外部連携 — 接続 · 変更",
+              desc: "Slack · Beds24 · PriceLabs の接続 · 再接続 · 解除、Slack チャンネルの指定、キーの入力",
             },
             "board.moderate": {
               label: "掲示板 — 報告の対応",

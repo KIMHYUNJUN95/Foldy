@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Copy } from "lucide-react";
-import { returnPayroll, setAccountantSent, setPaymentChecks } from "@/actions/payroll-approval";
+import { returnPayroll, setAccountantSent, setPaymentChecks, undoPayrollApproval } from "@/actions/payroll-approval";
 import { haptic } from "@/lib/haptics";
 import { usableAccount, type MemberBank } from "@/lib/payroll-bank";
 import { bankTypeLabel, type PayrollBankCopy } from "@/lib/payroll-bank-i18n";
@@ -67,7 +67,21 @@ export function PayrollPayView({
       return kept;
     });
   }
+  // 요청이 오가는 동안 그 사람 · 그 체크 단추는 잠근다(두 번 눌러 켜고 끄기가 엇갈리지 않게, 2026-12-02).
+  const [inflight, setInflight] = useState<ReadonlySet<Key>>(() => new Set());
+  const lock = (ids: string[], kind: PaymentCheckKind, on: boolean) =>
+    setInflight((cur) => {
+      const next = new Set(cur);
+      for (const id of ids) {
+        const k: Key = `${id}:${kind}`;
+        if (on) next.add(k);
+        else next.delete(k);
+      }
+      return next;
+    });
+  const busyKey = (row: PrepRow, kind: PaymentCheckKind) => inflight.has(`${row.userId}:${kind}`);
   const [taxPending, startTax] = useTransition();
+  const [undoPending, startUndo] = useTransition();
   const [bulkPending, startBulk] = useTransition();
   const [revertOpen, setRevertOpen] = useState(false);
 
@@ -98,7 +112,9 @@ export function PayrollPayView({
   /** 체크 켜고 끄기 — 성공하면 「되돌리기」 토스트, 전원 끝나면 「지급이 모두 끝났어요」. */
   const write = async (row: PrepRow, kind: PaymentCheckKind, on: boolean, fromUndo = false) => {
     setOverMany([row.userId], kind, on);
+    lock([row.userId], kind, true);
     const res = await setPaymentChecks({ ym, userIds: [row.userId], kind, on }).catch(() => ({ ok: false as const, reason: "error" as const }));
+    lock([row.userId], kind, false);
     if (!res.ok) {
       setOverMany([row.userId], kind, undefined);
       onFail(res.reason);
@@ -109,20 +125,19 @@ export function PayrollPayView({
       showToast({ kind: "done", text: copy.paidAllToast });
     } else if (fromUndo) {
       showToast({ kind: "done", text: copy.undone });
-    } else if (on) {
+    } else {
+      // 켜기 · 끄기 모두 되돌리기 토스트(2026-12-02 — 실수로 끈 체크도 한 번에 되살린다).
       showToast({
         kind: "undo",
-        text: fillCopy(copy.checkToast, { name: row.name, what: kindLabel(kind) }),
-        onUndo: () => void write(row, kind, false, true),
+        text: fillCopy(on ? copy.checkToast : copy.uncheckToast, { name: row.name, what: kindLabel(kind) }),
+        onUndo: () => void write(row, kind, !on, true),
       });
-    } else {
-      showToast({ kind: "done", text: fillCopy(copy.uncheckToast, { name: row.name, what: kindLabel(kind) }) });
     }
     refresh();
   };
 
   const toggle = (row: PrepRow, kind: PaymentCheckKind) => {
-    if (!editable) return;
+    if (!editable || busyKey(row, kind)) return;
     const on = !isOn(row, kind);
     if (kind === "received" && on && !isOn(row, "envelope")) return;
     if (kind === "envelope" && !on && isOn(row, "received")) return;
@@ -136,11 +151,13 @@ export function PayrollPayView({
     const ids = pendingTransfer.map((r) => r.userId);
     haptic("light");
     setOverMany(ids, "transfer", true);
+    lock(ids, "transfer", true);
     startBulk(async () => {
       const res = await setPaymentChecks({ ym, userIds: ids, kind: "transfer", on: true }).catch(() => ({
         ok: false as const,
         reason: "error" as const,
       }));
+      lock(ids, "transfer", false);
       if (!res.ok) {
         setOverMany(ids, "transfer", undefined);
         onFail(res.reason);
@@ -163,10 +180,12 @@ export function PayrollPayView({
   const undoBulk = async (ids: string[]) => {
     if (ids.length === 0) return;
     setOverMany(ids, "transfer", false);
+    lock(ids, "transfer", true);
     const res = await setPaymentChecks({ ym, userIds: ids, kind: "transfer", on: false }).catch(() => ({
       ok: false as const,
       reason: "error" as const,
     }));
+    lock(ids, "transfer", false);
     if (!res.ok) {
       setOverMany(ids, "transfer", undefined);
       onFail(res.reason);
@@ -195,6 +214,23 @@ export function PayrollPayView({
     });
   };
 
+  // 「내 결재 취소」 — 사장 칸을 내가 찍었고 지급 체크가 아직 없을 때(서버 `undoableSlot` + roundRollback, 2026-12-02).
+  const myUndo = round.myUndoSlot;
+  const cancelMine = () => {
+    if (!myUndo || undoPending) return;
+    const slot = myUndo;
+    haptic("light");
+    startUndo(async () => {
+      const res = await undoPayrollApproval(ym, slot).catch(() => ({ ok: false as const, reason: "error" as const }));
+      if (!res.ok) {
+        onFail(res.reason);
+        return;
+      }
+      showToast({ kind: "done", text: copy.myApprovalCancelled });
+      refresh();
+    });
+  };
+
   const revert = async (reason: string): Promise<boolean> => {
     const res = await returnPayroll(ym, reason).catch(() => ({ ok: false as const, reason: "error" as const }));
     if (!res.ok) {
@@ -207,7 +243,7 @@ export function PayrollPayView({
     return true;
   };
 
-  /** 이체 줄의 계좌 — 이체에는 확인한 계좌(확인 전이면 이전 계좌)를 쓴다. 계좌를 볼 권한이 없으면 그리지 않는다. */
+  /** 이체 줄의 계좌 — 이체에는 확인된 계좌만 쓴다(확인 전 변경이면 이전 계좌, 확인한 적이 없으면 이체 불가). 계좌를 볼 권한이 없으면 그리지 않는다. */
   const canSeeBanks = Object.keys(banks).length > 0 || rows.some((r) => r.issues.includes("bank_missing"));
   const copyNumber = async (value: string) => {
     let ok = false;
@@ -218,13 +254,15 @@ export function PayrollPayView({
       // 권한 없음 — 아래 실패 알림
     }
     haptic(ok ? "light" : "error");
-    showToast({ kind: ok ? "done" : "bad", text: ok ? copy.bankCopied : copy.errorSave });
+    showToast({ kind: ok ? "done" : "bad", text: ok ? copy.bankCopied : copy.copyFailed });
   };
   const bankLine = (row: PrepRow) => {
     if (!canSeeBanks) return null;
     const bank = banks[row.userId];
     if (!bank) return <small className="mpr-bank__miss">{copy.issues.bank_missing}</small>;
     const acct = usableAccount(bank);
+    // 이체는 확인된 계좌만(2026-12-02) — 확인한 적이 없으면 번호를 보이지 않는다.
+    if (!acct) return <small className="mpr-bank__miss">{copy.bankNoConfirmed}</small>;
     return (
       <span className="mpr-bank">
         <small className="mpr-bank__b">
@@ -238,7 +276,7 @@ export function PayrollPayView({
             <Copy aria-hidden="true" />
           </button>
         </span>
-        {bank.pending ? <small>{copy.bankBeforeConfirm}</small> : null}
+        {bank.pending ? <small>{copy.bankPendingPayNote}</small> : null}
       </span>
     );
   };
@@ -272,6 +310,18 @@ export function PayrollPayView({
             {monthLabel} · {paydayLabel}
           </span>
         </div>
+        {myUndo && !anyCheck ? (
+          <button
+            type="button"
+            className="mpr-lnk"
+            disabled={undoPending}
+            aria-busy={undoPending}
+            title={copy.cancelMyApprovalHint}
+            onClick={cancelMine}
+          >
+            {copy.cancelMyApproval}
+          </button>
+        ) : null}
         {showRevert ? (
           <button
             type="button"
@@ -329,14 +379,14 @@ export function PayrollPayView({
                     <span className="mpr-prow__cks">
                       <CheckButton
                         ariaLabel={`${row.name} · ${copy.envelope}`}
-                        disabled={!editable || rec}
+                        disabled={!editable || rec || busyKey(row, "envelope")}
                         label={copy.envelope}
                         on={env}
                         onClick={() => toggle(row, "envelope")}
                       />
                       <CheckButton
                         ariaLabel={`${row.name} · ${copy.received}`}
-                        disabled={!editable || !env}
+                        disabled={!editable || !env || busyKey(row, "received")}
                         label={copy.received}
                         on={rec}
                         onClick={() => toggle(row, "received")}
@@ -378,7 +428,7 @@ export function PayrollPayView({
                       <span className="mpr-prow__cks">
                         <CheckButton
                           ariaLabel={`${row.name} · ${copy.transferDone}`}
-                          disabled={!editable}
+                          disabled={!editable || busyKey(row, "transfer")}
                           label={copy.transferDone}
                           on={isOn(row, "transfer")}
                           onClick={() => toggle(row, "transfer")}

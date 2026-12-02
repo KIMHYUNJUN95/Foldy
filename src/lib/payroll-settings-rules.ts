@@ -1,3 +1,4 @@
+import type { Role } from "@/config/roles";
 import { addDaysKey, dayOfWeek, japanHolidayOf, type JapanHolidayKey } from "@/lib/japan-holidays";
 
 /**
@@ -139,4 +140,14 @@ export function parseInsuranceRates(raw: unknown): Record<string, number> {
     if (/^\d{4}$/.test(year) && Number.isFinite(n) && n >= 0 && n < 100) out[year] = n;
   }
   return out;
+}
+
+/**
+ * 결재자(전무 · 사장 칸)를 바꿀 수 있는 사람 — 조직의 대표(`owner`)만(2026-12-02 급여 점검 · 리드 검토).
+ * 전무 · 플랫폼 개발자도 안 된다 — 전무는 결재 칸 당사자라 스스로 결재 구조를 바꾸면 안 되고, 코드에 「대표만」 게이트에
+ * 플랫폼을 넣는 기존 관례가 없다.
+ * 급여 담당(`payroll.manage`)이 스스로를 결재자로 넣어 혼자 결재까지 끝내지 못하게. 값이 그대로면 누구나 통과.
+ */
+export function canChangePayrollApprovers(role: Role): boolean {
+  return role === "owner";
 }

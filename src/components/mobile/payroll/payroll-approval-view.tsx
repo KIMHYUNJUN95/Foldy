@@ -75,7 +75,7 @@ export function PayrollApprovalView({
     });
   };
 
-  const undo = async (slot: ApprovalSlot) => {
+  const undo = async (slot: ApprovalSlot, text: string = copy.undone) => {
     const res = await undoPayrollApproval(ym, slot).catch(() => ({ ok: false as const, reason: "error" as const }));
     if (!res.ok) {
       onFail(res.reason);
@@ -83,8 +83,15 @@ export function PayrollApprovalView({
     }
     haptic("light");
     setFresh(null);
-    showToast({ kind: "done", text: copy.undone });
+    showToast({ kind: "done", text });
     refresh();
+  };
+
+  // 「내 결재 취소」 — 토스트가 사라진 뒤에도, 다음 칸이 찍히기 전이면 늘 보인다(2026-12-02).
+  const myUndo = !myTurn ? round.myUndoSlot : null;
+  const cancelMine = () => {
+    if (!myUndo || pending) return;
+    start(() => undo(myUndo, copy.myApprovalCancelled));
   };
 
   const cancelRequest = () => {
@@ -148,6 +155,18 @@ export function PayrollApprovalView({
           {copy.approve}
         </button>
       ) : null}
+      {myUndo ? (
+        <button
+          type="button"
+          className="mpr-btn mpr-btn--sec"
+          disabled={pending}
+          aria-busy={pending}
+          title={copy.cancelMyApprovalHint}
+          onClick={cancelMine}
+        >
+          {copy.cancelMyApproval}
+        </button>
+      ) : null}
       {!myTurn && canCancel ? (
         <button type="button" className="mpr-btn mpr-btn--sec" disabled={pending} aria-busy={pending} onClick={cancelRequest}>
           {copy.cancelRequest}
@@ -155,8 +174,13 @@ export function PayrollApprovalView({
       ) : null}
     </div>
   );
-  const waitLine = !myTurn ? <p className="mpr-wait">{canManage ? copy.approvalWait : statusLabel(copy, round.status)}</p> : null;
-  const hasActions = Boolean(myTurn) || canCancel;
+  // 내가 요청한 회차의 사장 칸 — 결재 단추 대신 안내 한 줄(PC 와 같음, 대표는 예외).
+  const waitLine = !myTurn ? (
+    <p className="mpr-wait">
+      {round.myTurnBlockedRequester ? copy.requesterBlockedNotice : canManage ? copy.approvalWait : statusLabel(copy, round.status)}
+    </p>
+  ) : null;
+  const hasActions = Boolean(myTurn) || canCancel || Boolean(myUndo);
 
   return (
     <div className="mpr-ap">

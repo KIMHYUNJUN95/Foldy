@@ -41,6 +41,10 @@ export function roundFailMessage(copy: PayrollPrepCopy, reason: string): string 
       return copy.reasonRequired;
     case "locked":
       return copy.errorLocked;
+    case "requester_cannot_approve":
+      return copy.errorRequesterCannotApprove;
+    case "stale":
+      return copy.errorStale;
     default:
       return copy.errorSave;
   }

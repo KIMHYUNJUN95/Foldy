@@ -49,6 +49,14 @@ export type PayrollBankCopy = {
   errForbidden: string;
   copy: string;
   copied: string;
+  /** 2026-12-02 급여 점검 — 관리자 변경도 확인 전 · 바꾼 사람은 확인 못 함 · 복사 실패. */
+  copyFailed: string;
+  pendingByAdmin: string; // "{date} 관리자가 바꿨어요"
+  pendingFirstByAdmin: string; // "{date} 관리자가 처음 적었어요"
+  pendingFirstSubNoPay: string;
+  samePersonNote: string;
+  errSamePerson: string;
+  savedPendingToast: string;
   loading: string;
   loadFailed: string;
 };
@@ -57,7 +65,7 @@ const ko: PayrollBankCopy = {
   section: "급여",
   title: "급여 계좌",
   selfHint: "급여가 들어갈 계좌예요. 바꾸면 급여 담당자가 확인한 뒤부터 이 계좌로 보내요.",
-  adminHint: "관리자가 바꾸면 바로 확인된 계좌로 써요. 본인에게도 보여요.",
+  adminHint: "바꾸면 다른 급여 담당자가 확인한 뒤부터 이 계좌로 보내요. 본인에게도 보여요.",
   bankName: "은행",
   branchName: "지점",
   accountType: "종류",
@@ -97,6 +105,13 @@ const ko: PayrollBankCopy = {
   errForbidden: "이 계좌를 고칠 권한이 없어요",
   copy: "계좌번호 복사",
   copied: "계좌번호를 복사했어요",
+  copyFailed: "복사하지 못했어요",
+  pendingByAdmin: "{date} 관리자가 바꿨어요",
+  pendingFirstByAdmin: "{date} 관리자가 처음 적었어요",
+  pendingFirstSubNoPay: "확인 전에는 이체하지 않아요. 번호가 맞는지 확인해 주세요",
+  samePersonNote: "내가 바꾼 계좌라 다른 담당자가 확인해야 해요",
+  errSamePerson: "직접 바꾼 계좌는 다른 담당자가 확인해야 해요",
+  savedPendingToast: "저장했어요. 다른 담당자가 확인하면 이 계좌로 보내요",
   loading: "불러오는 중…",
   loadFailed: "계좌를 불러오지 못했어요",
 };
@@ -105,7 +120,7 @@ const ja: PayrollBankCopy = {
   section: "給与",
   title: "給与振込口座",
   selfHint: "給与が振り込まれる口座です。変更すると、給与担当が確認した後からこの口座に振り込みます。",
-  adminHint: "管理者が変更した口座はそのまま確認済みになります。本人にも表示されます。",
+  adminHint: "変更すると、別の給与担当が確認した後からこの口座に振り込みます。本人にも表示されます。",
   bankName: "銀行",
   branchName: "支店",
   accountType: "種別",
@@ -145,6 +160,13 @@ const ja: PayrollBankCopy = {
   errForbidden: "この口座を変更する権限がありません",
   copy: "口座番号をコピー",
   copied: "口座番号をコピーしました",
+  copyFailed: "コピーできませんでした",
+  pendingByAdmin: "{date} 管理者が変更しました",
+  pendingFirstByAdmin: "{date} 管理者が初めて登録しました",
+  pendingFirstSubNoPay: "確認するまでは振り込みません。番号が正しいか確認してください",
+  samePersonNote: "自分で変更した口座のため、別の担当者が確認してください",
+  errSamePerson: "自分で変更した口座は別の担当者が確認する必要があります",
+  savedPendingToast: "保存しました。別の担当者が確認するとこの口座に振り込みます",
   loading: "読み込み中…",
   loadFailed: "口座を読み込めませんでした",
 };
@@ -153,7 +175,7 @@ const en: PayrollBankCopy = {
   section: "Pay",
   title: "Pay account",
   selfHint: "The bank account your pay goes to. If you change it, pay goes here once payroll has checked it.",
-  adminHint: "Changes made by an admin count as checked right away. The staff member sees them too.",
+  adminHint: "After a change, pay goes here once another payroll admin checks it. The staff member sees it too.",
   bankName: "Bank",
   branchName: "Branch",
   accountType: "Type",
@@ -193,6 +215,13 @@ const en: PayrollBankCopy = {
   errForbidden: "You can’t change this account",
   copy: "Copy account number",
   copied: "Account number copied",
+  copyFailed: "Couldn’t copy",
+  pendingByAdmin: "Changed by an admin on {date}",
+  pendingFirstByAdmin: "First entered by an admin on {date}",
+  pendingFirstSubNoPay: "No transfer until it’s checked. Check that the number is right",
+  samePersonNote: "You changed this account, so another admin needs to check it",
+  errSamePerson: "Another admin needs to check an account you changed",
+  savedPendingToast: "Saved. Pay goes here once another admin checks it",
   loading: "Loading…",
   loadFailed: "Couldn’t load the account",
 };

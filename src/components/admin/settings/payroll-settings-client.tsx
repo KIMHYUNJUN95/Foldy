@@ -55,6 +55,7 @@ export function PayrollSettingsClient({
   today,
   thisYear,
   locale,
+  canEditApprovers,
 }: {
   copy: PayrollSettingsCopy;
   initial: OrgPayrollSettings;
@@ -63,6 +64,8 @@ export function PayrollSettingsClient({
   today: string;
   thisYear: number;
   locale: Locale;
+  /** 결재자 바꾸기는 대표만(2026-12-02) — 아니면 드롭다운을 잠그고 안내 한 줄. 서버도 같은 규칙. */
+  canEditApprovers: boolean;
 }) {
   const [companyName, setCompanyName] = useState(initial.companyName);
   const companyInput = useRef<HTMLInputElement>(null);
@@ -124,7 +127,7 @@ export function PayrollSettingsClient({
   async function persist(field: Field, patch: OrgPayrollSettingsPatch, value: FieldValue) {
     const { state, ticket } = beginSave(fieldOf(field));
     putField(field, state);
-    const res = await saveOrgPayrollSettings(patch);
+    const res = await saveOrgPayrollSettings(patch).catch(() => ({ ok: false as const, reason: "error" as const }));
     const settled = settleSaveResponse(
       fieldOf(field),
       ticket,
@@ -137,7 +140,9 @@ export function PayrollSettingsClient({
                 ? copy.errorForbidden
                 : res.reason === "same_approver"
                   ? copy.sameApproverError
-                  : copy.errorSave,
+                  : res.reason === "approver_owner_only"
+                    ? copy.approverOwnerOnly
+                    : copy.errorSave,
           },
     );
     putField(field, settled.state);
@@ -186,6 +191,7 @@ export function PayrollSettingsClient({
   }
 
   async function pickApprover(which: "senmu" | "president", id: string) {
+    if (!canEditApprovers) return;
     const otherId = which === "senmu" ? president : senmu;
     if (id && id === otherId) {
       setApproverError(true);
@@ -301,6 +307,7 @@ export function PayrollSettingsClient({
           ariaLabel={label}
           ariaDescribedBy={approverErrorText ? "stwp-approver-err" : undefined}
           placeholder={copy.approverNone}
+          disabled={!canEditApprovers}
         />
       </div>
     </div>
@@ -393,7 +400,7 @@ export function PayrollSettingsClient({
                 {approverErrorText}
               </p>
             ) : null}
-            <p className="stwp-note">{copy.approvalNote}</p>
+            <p className="stwp-note">{canEditApprovers ? copy.approvalNote : copy.approverOwnerOnlyNote}</p>
           </section>
 
           <section className="stwp-sec">

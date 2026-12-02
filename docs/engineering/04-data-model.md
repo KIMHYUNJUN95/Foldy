@@ -2440,6 +2440,24 @@ RLS 켜짐 · 정책 없음 — service_role 만(GRANT `all to service_role`, au
 읽기 = `loadPayrollRound`(`src/lib/payroll-approval-server.ts`) ← `getPayrollPrep`. 상태 바꾸기는 `.eq("status", 지금)` 조건부 update(0줄이면 `conflict`).
 잠금: `preparing` 이 아니면 `payroll_month_inputs` 쓰기 · 근태 마감 풀기가 막힌다. 셋 다 RLS 켜짐 · 정책 없음 — service_role 만(GRANT `all to service_role`).
 
+## 2026-12-02 알바 급여 점검 수정 (`202612020101_payroll_hardening`, **운영 미적용**)
+
+- **`member_bank_accounts.pending_changed_by`** uuid → `profiles(id)` on delete set null — 확인 대기를 만든 사람. 계좌를 바꾸면 본인 · 관리자 모두
+  `pending=true` + 바꾼 사람을 적는다(예전 「관리자 저장 = 바로 확인」은 없어짐). 확인하면 null. 바꾼 사람은 확인하지 못한다(조직 대표 `owner` 만 예외 — 전무 · 플랫폼 개발자는 예외 없음, `bankConfirmBlock`).
+  확인은 `pending=true` + 다섯 칸(은행 · 지점 · 종류 · 번호 · 가타카나) + `pending_changed_by` 가 연 화면과 같을 때만. 지급 · 명세서는 `confirmed_*` 만 쓴다(`usableAccount`).
+  **백필**: 이미 `pending=true` 인 예전 줄(본인 변경만 대기였음)은 `pending_changed_by = user_id`. 트리거 `member_bank_accounts_fill_pending_changed_by`(BEFORE INSERT/UPDATE)가
+  `pending` 인데 칸이 비면 `coalesce(updated_by, user_id)` 로 채운다(배포 틈에 옛 앱이 써도).
+- 함수 7개(SECURITY DEFINER · `search_path=public` · 실행은 `service_role` 만):
+  `payroll_write_month_inputs(org, month, actor, rows jsonb)` — 회차 줄 FOR SHARE, `preparing` 일 때만 `payroll_month_inputs` upsert(아니면 `payroll_locked` 예외) ·
+  `payroll_set_payment_check(org, month, user, kind, on, actor)` → `ok` / `not_paying` / `order` ·
+  `payroll_round_rollback(org, month, from, to, actor)` → `ok` / `conflict` / `has_checks`(회차 줄 FOR UPDATE 뒤 지급 체크 다시 봄) ·
+  `payroll_month_inputs_version(org, month)` → text(md5 지문: 그 달 손 입력 사람별 `updated_at` + 조직 `payroll_member_settings` 사람별 `updated_at` + 조직 `hourly_rate_history` id · 시급 · 기간 — 줄을 지워도 바뀜) ·
+  `payroll_request_approval(org, month, actor, inputs_version, status, snapshot, requested_at, senmu, president)` → `ok` / `conflict` / `stale`(회차 줄 FOR UPDATE 뒤 지문 다시 비교, 같으면 지급 체크 청소 + 전환) ·
+  `payroll_bank_save(org, user, actor, account jsonb, pending, history jsonb)` → setof `member_bank_accounts`(계좌 upsert + 기록 한 줄) ·
+  `payroll_bank_confirm(org, user, actor, expect jsonb)` → setof `member_bank_accounts`(조건이 다르면 빈 결과, 맞으면 확인 + `confirmed` 기록 한 줄).
+- 표 권한: 급여 표 8개는 anon · authenticated 표 권한 모두 회수, 근태 표 11개는 anon 전부 · authenticated 쓰기만 회수(읽기 정책 · 실시간은 그대로). `docs/engineering/05-rls-permissions.md` 같은 날짜 절.
+- 배포 순서: 마이그레이션 먼저 → 앱.
+
 ## 2026-10-26 `member_bank_accounts` · `member_bank_account_changes` · `payroll_month_inputs.payment_method_override` (`202610260003`)
 
 알바 급여 — 급여 계좌 · 그 달만 지급 방식(`docs/product/39` 「지급 방식 · 지난달 값 · 급여 계좌 구현」).
@@ -2447,7 +2465,7 @@ RLS 켜짐 · 정책 없음 — service_role 만(GRANT `all to service_role`, au
 **`member_bank_accounts`** — 사람마다 한 줄(PK `organization_id, user_id`).
 `bank_name` · `branch_name` · `account_type`(`ordinary` / `current`) · `account_number`(check `^[0-9]{7}$`) · `holder_kana` — 지금 적힌 계좌.
 `pending`(본인이 바꾸고 아직 확인 전) · `confirmed_bank_name` … `confirmed_holder_kana`(마지막으로 확인된 계좌 — 확인 전 이체는 이쪽) · `confirmed_by/at` · `updated_by/at` · `created_at`.
-관리자가 저장하면 `confirmed_*` = 지금 값 · `pending=false`. 확인은 지금 번호 · 은행이 그대로일 때만(`.eq` 조건 — 그 사이 본인이 또 바꾸면 확인되지 않음).
+관리자가 저장하면 `confirmed_*` = 지금 값 · `pending=false`(→ 2026-12-02 부터 관리자 저장도 확인 대기, 위 절). 확인은 지금 번호 · 은행이 그대로일 때만(`.eq` 조건 — 그 사이 본인이 또 바꾸면 확인되지 않음).
 
 **`member_bank_account_changes`** — 등록 · 변경 · 확인마다 한 줄(`id` identity, 조직 · 사람 · `kind` created/updated/confirmed · `by_self` · `changed_by` ·
 `prev_bank_name` · `prev_last4` · `new_bank_name` · `new_last4` · `created_at`). 번호 전체는 남기지 않는다. 지우지 않음.

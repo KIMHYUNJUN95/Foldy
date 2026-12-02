@@ -24,7 +24,7 @@ import { requireRead } from "@/lib/attendance-read";
 import { breakSecondsBySession } from "@/lib/attendance-pay-calculation";
 import { computePayrollKintai, type KintaiAudit } from "@/lib/payroll-kintai";
 import { loadMemberBanks } from "@/lib/payroll-bank-server";
-import { canConfirmBank, type MemberBank } from "@/lib/payroll-bank";
+import { bankConfirmBlock, type MemberBank } from "@/lib/payroll-bank";
 
 /**
  * 알바 급여 P3 — 급여 준비 읽기(서버 전용, service role). PC 근태 › 급여 · 모바일 급여 준비가 같이 쓴다.
@@ -57,7 +57,7 @@ export type PayrollPrepData = {
    * 이체 목록 · 「계좌 바뀜」 확인에 쓴다. docs/product/39 §3-A
    */
   banks: Record<string, MemberBank>;
-  /** 줄마다 「확인함」 단추를 보일지 — 서버가 `canConfirmBank` 로 계산한다(본인 계좌는 대표 계열만). */
+  /** 줄마다 「확인함」 단추를 보일지 — 서버가 `bankConfirmBlock` 으로 계산한다(본인 계좌는 대표 계열만 · 바꾼 사람은 못 함). */
   bankConfirmable: Record<string, boolean>;
 };
 
@@ -112,6 +112,8 @@ const EMPTY_ROUND: PayrollRound = {
   paidPeople: 0,
   events: [],
   myTurn: null,
+  myTurnBlockedRequester: false,
+  myUndoSlot: null,
   viewerIsApprover: false,
   approversReady: false,
   lastReturn: null,
@@ -150,14 +152,25 @@ export async function getPayrollPrep(session: AppSession, ym: string): Promise<P
   const payday = paydayFor(ym, org.payDay);
   const companyName = org.companyName;
   if (!canView || !payrollPrepAvailable(ym)) return { ...emptyData(ym, payday), companyName, canView, canManage, canApprove };
-  const { round, snapshot } = await loadPayrollRound(service, organizationId, ym, session.user.id, org, canApprove);
+  const { round, snapshot } = await loadPayrollRound(service, organizationId, ym, session.user.id, session.user.role, org, canApprove);
   const banksFor = async (rows: readonly PrepRow[]): Promise<Record<string, MemberBank>> =>
     canViewPayroll ? Object.fromEntries(await loadMemberBanks(service, organizationId, rows.map((r) => r.userId))) : {};
-  const confirmableFor = (rows: readonly PrepRow[]): Record<string, boolean> =>
+  // 확인 단추 — 권한 + 「바꾼 사람은 확인하지 못한다」(same_person, 2026-12-02).
+  const confirmableFor = (rows: readonly PrepRow[], banks: Record<string, MemberBank>): Record<string, boolean> =>
     Object.fromEntries(
-      rows.map((r) => [r.userId, canConfirmBank({ role: session.user.role, isSelf: r.userId === session.user.id, canManage })]),
+      rows.map((r) => [
+        r.userId,
+        bankConfirmBlock({
+          role: session.user.role,
+          viewerId: session.user.id,
+          isSelf: r.userId === session.user.id,
+          canManage,
+          pendingChangedBy: banks[r.userId]?.pendingChangedBy ?? null,
+        }) === null,
+      ]),
     );
   if (snapshot) {
+    const snapBanks = await banksFor(snapshot.rows);
     // 잠긴 달 — 요청 때 굳힌 값 그대로(근태 · 설정이 그 뒤 바뀌어도 결재한 숫자가 안 바뀐다).
     return {
       ym,
@@ -171,11 +184,12 @@ export async function getPayrollPrep(session: AppSession, ym: string): Promise<P
       rows: snapshot.rows,
       totals: snapshot.totals,
       round,
-      banks: await banksFor(snapshot.rows),
-      bankConfirmable: confirmableFor(snapshot.rows),
+      banks: snapBanks,
+      bankConfirmable: confirmableFor(snapshot.rows, snapBanks),
     };
   }
   const prep = await loadPrepRows(service, organizationId, ym, payday, org.employmentInsuranceRates);
+  const prepBanks = await banksFor(prep.rows);
   return {
     ...prep,
     companyName,
@@ -183,8 +197,8 @@ export async function getPayrollPrep(session: AppSession, ym: string): Promise<P
     canManage,
     canApprove,
     round,
-    banks: await banksFor(prep.rows),
-    bankConfirmable: confirmableFor(prep.rows),
+    banks: prepBanks,
+    bankConfirmable: confirmableFor(prep.rows, prepBanks),
   };
 }
 

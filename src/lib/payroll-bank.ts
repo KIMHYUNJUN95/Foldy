@@ -2,7 +2,8 @@
  * 알바 급여 — 급여 계좌 순수 규칙(서버 · 화면 공용, DB 없음). docs/product/39 §3-A 「급여 계좌」.
  *
  * - 칸: 은행 · 지점 · 종류(보통 / 당좌) · 번호(숫자 7자리, 짧으면 앞을 0으로 채움) · 명의(가타카나 — 히라가나 · 반각은 바꿔 받음).
- * - 본인이 바꾸면 `pending` — 확인 전 이체는 마지막으로 확인한 계좌(없으면 지금 값)로 보낸다(2026-10-26 결정 3).
+ * - 누가 바꾸든 `pending`(2026-12-02 — 관리자가 남의 계좌를 바꿔도 확인 전). 바꾼 사람은 `pending_changed_by`, 그 사람은 확인하지 못한다.
+ *   확인 전 이체는 마지막으로 확인한 계좌로만 보낸다(확인한 적이 없으면 이체 불가).
  * - 보기: 본인 + `payroll.view`. 목록에선 끝 4자리만, 패널 · 이체 목록에선 전체.
  */
 
@@ -23,8 +24,10 @@ export type BankAccount = {
 export type MemberBank = {
   /** 지금 적힌 계좌(본인이 바꿨으면 확인 전 값). */
   current: BankAccount;
-  /** 본인이 바꾸고 아직 급여 담당이 확인하지 않음. */
+  /** 바뀌고 아직 급여 담당이 확인하지 않음. */
   pending: boolean;
+  /** 확인 전 변경을 한 사람 — 그 사람은 확인하지 못한다(same_person). */
+  pendingChangedBy: string | null;
   /** 마지막으로 확인한 계좌 — 처음부터 본인이 적고 아직 확인 전이면 null. */
   confirmed: BankAccount | null;
   updatedAt: string;
@@ -41,9 +44,32 @@ export type BankChange = {
   newLast4: string | null;
 };
 
-/** 이체에 쓰는 계좌 — 확인 전이면 이전에 확인한 계좌, 그것도 없으면 지금 값. */
-export function usableAccount(bank: MemberBank): BankAccount {
-  return bank.pending && bank.confirmed ? bank.confirmed : bank.current;
+/**
+ * 이체에 쓰는 계좌 — **확인된 계좌만**(2026-12-02 급여 점검). 확인 전 변경이 있으면 이전에 확인한 계좌,
+ * 확인한 적이 한 번도 없으면 null(이체 불가 — 화면은 「확인된 계좌 없음」).
+ * 예전 행(확인 칸 없이 pending=false)은 지금 값이 곧 확인된 값이라 지금 값을 쓴다.
+ */
+export function usableAccount(bank: MemberBank): BankAccount | null {
+  if (bank.confirmed) return bank.confirmed;
+  return bank.pending ? null : bank.current;
+}
+
+/**
+ * 확인 단추 판정 + 「바꾼 사람은 확인하지 못한다」(same_person). 예외는 조직의 대표(`owner`) 한 명뿐 —
+ * 대표가 직접 바꾼 것만 대표가 확인할 수 있다(대표 계좌는 대표만 확인하는 규칙 2026-11-26). 전무 · 플랫폼 개발자는 예외 없음.
+ */
+export function bankConfirmBlock(input: {
+  role: Role;
+  viewerId: string;
+  isSelf: boolean;
+  canManage: boolean;
+  pendingChangedBy: string | null;
+}): "forbidden" | "same_person" | null {
+  if (!canConfirmBank(input)) return "forbidden";
+  if (input.pendingChangedBy && input.pendingChangedBy === input.viewerId && input.role !== "owner") {
+    return "same_person";
+  }
+  return null;
 }
 
 export function last4(accountNumber: string): string {

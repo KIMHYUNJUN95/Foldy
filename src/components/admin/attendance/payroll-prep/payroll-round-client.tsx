@@ -1,5 +1,6 @@
 "use client";
 
+import { usePollingRefresh } from "@/lib/use-polling-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { Locale } from "@/lib/i18n";
 import type { PayrollPrepData } from "@/lib/payroll-prep-server";
@@ -37,6 +38,8 @@ export function PayrollRoundClient({
   canViewBank: boolean;
 }) {
   const copy = getPayrollPrepCopy(locale);
+  // 결재 · 지급 단계는 다른 사람(결재자 · 지급 담당)이 같이 움직인다 — 급여 테이블은 SELECT 정책이 없어 realtime 대신 폴링.
+  usePollingRefresh(stage !== "prep" && data.round.status !== "sent_to_accountant");
   const [toast, setToast] = useState<Toast | null>(null);
   const [plain, setPlain] = useState<string | null>(null);
   const [undoPending, startUndo] = useTransition();

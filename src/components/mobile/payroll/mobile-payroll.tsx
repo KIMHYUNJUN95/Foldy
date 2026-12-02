@@ -1,5 +1,6 @@
 "use client";
 
+import { usePollingRefresh } from "@/lib/use-polling-refresh";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -86,6 +87,8 @@ export function MobilePayroll({
 
   const showToast = (next: Omit<PayrollToastState, "id">) => setToast((prev) => ({ ...next, id: (prev?.id ?? 0) + 1 }));
   const refresh = () => startRefresh(() => router.refresh());
+  // 결재 · 지급 단계는 다른 사람과 같이 움직인다 — 급여 테이블은 SELECT 정책이 없어 realtime 대신 폴링(2026-12-02).
+  usePollingRefresh(phase !== "prep" && status !== "sent_to_accountant");
   const [requestPending, startRequest] = useTransition();
   const [carry, setCarry] = useState<{ fromYm: string; counts: Record<CarryField, number> } | null>(null);
   const [carryLoading, setCarryLoading] = useState(false);
@@ -210,7 +213,13 @@ export function MobilePayroll({
     setBankBusy(null);
     if (!res.ok) {
       haptic("error");
-      showToast({ kind: "bad", text: res.reason === "forbidden" ? copy.errorForbidden : copy.errorSave });
+      showToast({ kind: "bad", text:
+          res.reason === "same_person"
+            ? copy.errorBankSamePerson
+            : res.reason === "forbidden"
+              ? copy.errorForbidden
+              : copy.errorSave,
+      });
       return;
     }
     haptic("success");
@@ -572,7 +581,7 @@ export function MobilePayroll({
           ) : null}
           {phase === "approval" && data.canManage && !round.myTurn ? (
             <div className="mpp-phone-go">
-              <p>{copy.approvalWait}</p>
+              <p>{round.myTurnBlockedRequester ? copy.requesterBlockedNotice : copy.approvalWait}</p>
               {!anyApproved ? (
                 <button
                   type="button"

@@ -119,7 +119,7 @@ function SlipPicker({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const money = new Intl.NumberFormat(localeTag);
-  const sorted = [...rows].sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const sorted = [...rows].sort((a, b) => a.name.localeCompare(b.name, localeTag));
   const q = fold(query);
   const shown = sorted.filter(
     (r) =>

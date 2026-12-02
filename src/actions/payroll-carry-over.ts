@@ -106,25 +106,20 @@ function toRow(patch: CarryPatch) {
   return row;
 }
 
-async function writeAll(ctx: Ctx, ym: string, entries: readonly CarryEntry[]): Promise<boolean> {
-  const now = new Date().toISOString();
-  const rows = entries.map((e) => ({
-    organization_id: ctx.organizationId,
-    user_id: e.userId,
-    target_month: `${ym}-01`,
-    ...toRow(e.patch),
-    updated_by: ctx.viewerId,
-    updated_at: now,
-  }));
-  // 사람마다 바뀌는 칸이 달라 한 번에 upsert 하면 빠진 칸이 기본값으로 덮인다 — 한 줄씩.
-  for (const row of rows) {
-    const res = await ctx.service.from("payroll_month_inputs").upsert(row, { onConflict: "organization_id,user_id,target_month" });
-    if (res.error) {
-      console.error("[payroll-carry] upsert failed:", res.error.message);
-      return false;
-    }
+/** 손 입력 여러 줄 쓰기 — 회차가 준비 중일 때만(DB 한 거래 · 회차 줄 FOR SHARE, 202612020101). 패치에 있는 칸만 바뀐다. */
+async function writeAll(ctx: Ctx, ym: string, entries: readonly CarryEntry[]): Promise<"ok" | "locked" | "error"> {
+  const res = await ctx.service.rpc("payroll_write_month_inputs", {
+    p_org: ctx.organizationId,
+    p_month: `${ym}-01`,
+    p_actor: ctx.viewerId,
+    p_rows: entries.map((e) => ({ user_id: e.userId, patch: toRow(e.patch) })),
+  });
+  if (res.error) {
+    if (res.error.message.includes("payroll_locked")) return "locked";
+    console.error("[payroll-carry] write failed:", res.error.message);
+    return "error";
   }
-  return true;
+  return "ok";
 }
 
 function cleanFields(raw: unknown): CarryField[] | null {
@@ -151,7 +146,8 @@ export async function runPayrollCarryOver(input: { ym: string; fields: CarryFiel
   if (!p) return { ok: false, reason: "error" };
   const { entries, people, cells } = p.result;
   if (entries.length > 0) {
-    if (!(await writeAll(ctx, input.ym, entries))) return { ok: false, reason: "error" };
+    const w = await writeAll(ctx, input.ym, entries);
+    if (w !== "ok") return { ok: false, reason: w };
     await bestEffortWrite(
       "audit_logs: payroll_month_input_carry_over",
       ctx.service.from("audit_logs").insert({
@@ -213,7 +209,8 @@ export async function undoPayrollCarryOver(input: { ym: string; entries: CarryEn
     }
   }
   if (undo.length > 0) {
-    if (!(await writeAll(ctx, input.ym, undo))) return { ok: false, reason: "error" };
+    const w = await writeAll(ctx, input.ym, undo);
+    if (w !== "ok") return { ok: false, reason: w };
     revalidatePath("/admin/attendance/payroll");
     revalidatePath("/mobile/payroll");
   }

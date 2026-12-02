@@ -74,6 +74,9 @@ export type PayrollSettingsCopy = {
   approverNone: string;
   approvalNote: string;
   sameApproverError: string;
+  /** 결재자 바꾸기는 대표만(2026-12-02). */
+  approverOwnerOnly: string;
+  approverOwnerOnlyNote: string;
   secInsurance: string;
   insuranceRateValue: string; // "1,000분의 {n}"
   insuranceRatePrefix: string;
@@ -171,6 +174,8 @@ const ko: PayrollSettingsCopy = {
   approverNone: "정하지 않음",
   approvalNote: "급여를 넘기기 전에 이 순서로 확인을 받아요. 같은 사람을 두 번 고를 수 없어요.",
   sameApproverError: "전무와 사장은 다른 사람이어야 해요.",
+  approverOwnerOnly: "결재자는 대표만 바꿀 수 있어요.",
+  approverOwnerOnlyNote: "결재자는 대표만 바꿀 수 있어요. 바꿔야 하면 대표에게 요청해 주세요.",
   secInsurance: "고용보험 근로자 부담률",
   insuranceRateValue: "1,000분의 {n}",
   insuranceRatePrefix: "1,000분의",
@@ -287,6 +292,8 @@ const ja: PayrollSettingsCopy = {
   approverNone: "未設定",
   approvalNote: "給与を確定する前にこの順で確認を受けます。同じ人を2回選ぶことはできません。",
   sameApproverError: "専務と社長は別の人にしてください。",
+  approverOwnerOnly: "決裁者は代表のみ変更できます。",
+  approverOwnerOnlyNote: "決裁者は代表のみ変更できます。変更が必要な場合は代表に依頼してください。",
   secInsurance: "雇用保険 労働者負担率",
   insuranceRateValue: "1,000分の{n}",
   insuranceRatePrefix: "1,000分の",
@@ -403,6 +410,8 @@ const en: PayrollSettingsCopy = {
   approverNone: "Not set",
   approvalNote: "Payroll is checked in this order before it goes out. You can't pick the same person twice.",
   sameApproverError: "専務 and 社長 must be different people.",
+  approverOwnerOnly: "Only the owner can change approvers.",
+  approverOwnerOnlyNote: "Only the owner can change approvers. Ask the owner if they need to change.",
   secInsurance: "Employment insurance — employee rate",
   insuranceRateValue: "{n} per 1,000",
   insuranceRatePrefix: "per 1,000",

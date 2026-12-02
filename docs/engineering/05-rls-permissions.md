@@ -960,7 +960,8 @@ Read (SELECT) policies — "own rows, or org-wide for privileged admins" unless 
 - `employment_type_history` / `hourly_rate_history`: own rows (the monthly pay view shows the user their
   own type/rate segments) or privileged admin. Other users' wage figures never leak to non-admins.
 - `attendance_pay_allowances` (implemented 2026-07-10, migration `202607100001`): read-only RLS —
-  `has_active_membership(org) AND (target_user_id = auth.uid() OR can_manage_attendance_payroll(org))`.
+  `has_active_membership(org) AND (target_user_id = auth.uid() OR can_view_payroll(org))` (권한 키로 바뀜 —
+  `202610210005_capability_per_person`; 문서 정정 2026-12-02).
   Org-wide (`target_user_id IS NULL`) rows reach a worker only through the service-role monthly pay view,
   never a direct client read. No write policies; `createAttendanceAllowance` / `cancelAttendanceAllowance`
   (service-role, `isAttendancePayrollAdmin`-gated) perform all writes and reject changes to a finalized
@@ -972,8 +973,9 @@ Read (SELECT) policies — "own rows, or org-wide for privileged admins" unless 
 / `transport_reimbursement_items` / `transport_reimbursement_item_images` are **read-only RLS, no write
 policies** (same pattern as the attendance foundation — all authoritative writes go through service-role
 server actions; `service_role` bypasses RLS). SELECT policy on all three: `has_active_membership(org)`
-**AND** (`user_id = auth.uid()` OR `can_manage_attendance_payroll(org)`) — i.e. own rows for any active
-member, org-wide for org owner / `attendance_payroll_admin` / platform admin. This is the **same
+**AND** (`user_id = auth.uid()` OR `can_manage_transport(org)`) — i.e. own rows for any active
+member, org-wide for holders of the `transport` capability (`202610210005_capability_per_person` replaced the
+original `can_manage_attendance_payroll`; 문서 정정 2026-12-02). This is the **same
 privilege helper as payroll, but a fully separate dataset** from `attendance_month_snapshots`. Reuses
 the shared `set_updated_at()` trigger.
 
@@ -2409,3 +2411,19 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `organization_settings`: RLS 켬. 정책은 **select 하나** — `organization_id = any ((select public.current_user_active_organization_ids())::uuid[])`(같은 회사 활성 멤버). insert · update · delete 정책 없음. **GRANT: authenticated = 없음(2026-12-02 검토 L6 — 정책은 남겨 둠), anon = 없음, service_role = 전부** → 지금은 서버가 service 클라이언트로만 읽는다. **설정 화면 생길 때 관리자 읽기로 다시 연다**(authenticated select grant 추가 · 필요하면 정책을 관리자 권한으로 좁힘). 지금 바꾸는 화면은 없다(운영 SQL 로만 — 한도 칸은 앞으로도 플랫폼 운영자만).
 - 0008 함수 4개는 `revoke all … from public, anon, authenticated` 뒤 `grant execute … to service_role` 만. 서버 코드(`ai-assist-server.ts` · `reply-candidates-server.ts` · `review-translate.ts`)가 service 클라이언트로 부르고, 회사 id 는 서버 세션에서 온 값만 넘긴다.
 - 스위치 판정은 서버에서만: 발송(`isGuestMessageSendEnabledForOrg`) · 원문 기록(`isWebhookCaptureEnabledForOrg`, 한 배달에 든 회사 **모두** 켜야 기록 — 예약 하나라도 회사를 못 찾으면 기록 안 함 · 회사 칸 확인이 3초 넘으면 기록 안 함) · MRZ(태블릿 `/api/kiosk/find`, 기기의 회사로).
+## 알바 급여 점검 수정(2026-12-02) (`202612020101_payroll_hardening`, **운영 미적용** — 마이그레이션 먼저, 앱은 그 뒤)
+
+- **표 권한 회수.** 급여 표 8개(`payroll_month_approvals` · `payroll_month_approval_events` · `payroll_payment_checks` · `payroll_month_inputs` ·
+  `payroll_member_settings` · `org_payroll_settings` · `member_bank_accounts` · `member_bank_account_changes`)는 RLS 켜짐 · 정책 없음이라 행은 원래 못 읽었지만
+  기본 권한으로 남은 TRUNCATE · REFERENCES · TRIGGER 를 anon · authenticated 에서 모두 회수. 예전 근태 표 11개(`202606170001`)는 anon 전부,
+  authenticated 는 insert · update · delete · truncate · references · trigger 회수 — select(본인 · `can_view_payroll` 정책 · 실시간)는 그대로.
+- **새 함수 7개**(`payroll_write_month_inputs` · `payroll_set_payment_check` · `payroll_round_rollback` · `payroll_month_inputs_version` · `payroll_request_approval` ·
+  `payroll_bank_save` · `payroll_bank_confirm`)는 SECURITY DEFINER · `search_path = public`,
+  `public` · anon · authenticated 실행 회수, `service_role` 만 실행. 누가 부를 수 있는지는 서버 액션이 먼저 본다(`payroll.manage` · 결재자 본인 등).
+  상태 확인과 쓰기를 회차 줄 잠금(FOR SHARE / FOR UPDATE) 한 거래로 묶어, 잠긴 달 손 입력 · 지급 체크 뒤 되돌리기 같은 경쟁을 DB 에서 막는다.
+- **서버 권한 규칙(앱).** 결재자 칸 저장은 조직 대표(`owner`)만 — 전무 · 플랫폼 개발자도 불가(`canChangePayrollApprovers`). 계좌 확인은 바꾼 사람 본인이 못 함(`same_person`,
+  예외는 대표 `owner` 뿐). 결재 요청자는 사장 칸 결재 불가(`requester_cannot_approve`, 예외는 대표 `owner` 뿐 — 화면은 단추 대신 안내).
+  계좌 저장 · 확인과 바뀐 기록은 한 거래(`payroll_bank_*`), 결재 요청은 손 입력 · 사람별 설정 · 시급 이력 지문이 다르면 `stale`.
+  트리거 함수 `member_bank_accounts_fill_pending_changed_by`(search_path=public, 실행 권한 public · anon · authenticated 회수).
+- **실시간 없음 → 폴링.** 급여 표에 SELECT 정책이 없어 Supabase realtime 신호가 오지 않는다. 결재 · 지급 화면은 30초 · 탭 복귀 때 `router.refresh()`(`src/lib/use-polling-refresh.ts`).
+  읽기 정책을 열어 실시간을 쓰지 않는다 — 금액 · 계좌가 웹소켓으로 흐르게 된다.

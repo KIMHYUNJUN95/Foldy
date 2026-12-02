@@ -11,7 +11,7 @@ import type { BankAccount, BankAccountType, BankChange, MemberBank } from "@/lib
 type Service = ReturnType<typeof getSupabaseServiceClient>;
 
 export const MEMBER_BANK_SELECT =
-  "user_id, bank_name, branch_name, account_type, account_number, holder_kana, pending, confirmed_bank_name, confirmed_branch_name, confirmed_account_type, confirmed_account_number, confirmed_holder_kana, updated_at";
+  "user_id, bank_name, branch_name, account_type, account_number, holder_kana, pending, confirmed_bank_name, confirmed_branch_name, confirmed_account_type, confirmed_account_number, confirmed_holder_kana, pending_changed_by, updated_at";
 
 export type MemberBankRow = {
   user_id: string;
@@ -26,6 +26,7 @@ export type MemberBankRow = {
   confirmed_account_type: string | null;
   confirmed_account_number: string | null;
   confirmed_holder_kana: string | null;
+  pending_changed_by: string | null;
   updated_at: string;
 };
 
@@ -51,6 +52,7 @@ export function rowToMemberBank(row: MemberBankRow): MemberBank {
       holderKana: row.holder_kana,
     },
     pending: Boolean(row.pending),
+    pendingChangedBy: row.pending ? (row.pending_changed_by ?? null) : null,
     confirmed,
     updatedAt: row.updated_at,
   };

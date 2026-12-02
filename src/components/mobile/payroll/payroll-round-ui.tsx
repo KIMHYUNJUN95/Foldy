@@ -25,6 +25,8 @@ export type RoundFail =
   | "has_checks"
   | "order"
   | "locked"
+  | "requester_cannot_approve"
+  | "stale"
   | "error";
 
 export function failText(copy: PayrollPrepCopy, reason: RoundFail): string {
@@ -45,6 +47,10 @@ export function failText(copy: PayrollPrepCopy, reason: RoundFail): string {
       return copy.errorOrder;
     case "locked":
       return copy.errorLocked;
+    case "requester_cannot_approve":
+      return copy.errorRequesterCannotApprove;
+    case "stale":
+      return copy.errorStale;
     default:
       return copy.errorSave;
   }

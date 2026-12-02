@@ -25,7 +25,8 @@ import "./payroll-prep.css";
 
 /**
  * 결재(PC) — 시안 「R · 제안 · PC 결재」. 왼쪽 사장 확인표(요청 때 굳힌 숫자, 보기만) · 오른쪽 도장 칸 · 기록 · 급여 파일.
- * 아래 줄: 내 차례면 「돌려보내기」 · 「결재」(한 번 클릭 + 실행 취소), 요청한 사람이면 「요청 취소」.
+ * 아래 줄: 내 차례면 「돌려보내기」 · 「결재」(한 번 클릭 + 실행 취소), 관리 권한이면 아무도 안 찍었을 때 「요청 취소」,
+ * 내가 찍었고 다음 칸이 아직이면 「내 결재 취소」(토스트가 사라진 뒤에도).
  * docs/product/40 §4-3.
  */
 export function PayrollApprovalView({
@@ -50,6 +51,12 @@ export function PayrollApprovalView({
   const [returnError, setReturnError] = useState<string | null>(null);
   // 방금 찍은 도장 — 서버 값이 오기 전에도 바로 찍히고(이름은 그 칸의 결재자), 「찍힘」 모션을 한 번 탄다.
   const [stamped, setStamped] = useState<{ slot: ApprovalSlot; at: string } | null>(null);
+  // 서버가 새 회차를 주면(결재 반영 · 되돌리기 · 다른 사람의 변경) 방금 찍은 표시는 서버 값을 따른다 — 모바일과 같음.
+  const [seenRound, setSeenRound] = useState(round);
+  if (seenRound !== round) {
+    setSeenRound(round);
+    if (stamped && !(stamped.slot === "senmu" ? round.senmu?.approvedAt : round.president.approvedAt)) setStamped(null);
+  }
 
   const money = new Intl.NumberFormat(localeTag);
   const num = (n: number | null) => (n == null ? "—" : money.format(n));
@@ -64,18 +71,20 @@ export function PayrollApprovalView({
   const turn = currentSlot(round.status);
   const myTurn = round.myTurn;
   const nobodyApproved = !round.senmu?.approvedAt && !round.president.approvedAt;
-  const canCancel = data.canManage && !myTurn && turn !== null && nobodyApproved;
+  const canCancel = data.canManage && turn !== null && nobodyApproved;
+  // 「내 결재 취소」 — 내가 찍었고 다음 칸이 아직 찍히기 전(서버 `undoableSlot`, 2026-12-02).
+  const myUndo = !myTurn ? round.myUndoSlot : null;
 
   function approve() {
     if (!myTurn) return;
     const slot = myTurn;
     startAction(async () => {
-      const res = await approvePayroll(ym);
+      const res = await approvePayroll(ym).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!res.ok) return fail(res.reason);
       setStamped({ slot, at: new Date().toISOString() });
       stay();
       announce(fillCopy(copy.approvedToast, { slot: slotLabel(copy, slot) }), async () => {
-        const back = await undoPayrollApproval(ym, slot);
+        const back = await undoPayrollApproval(ym, slot).catch(() => ({ ok: false as const, reason: "error" as const }));
         if (!back.ok) return fail(back.reason);
         setStamped(null);
         stay();
@@ -84,9 +93,21 @@ export function PayrollApprovalView({
     });
   }
 
+  function cancelMine() {
+    if (!myUndo) return;
+    const slot = myUndo;
+    startAction(async () => {
+      const res = await undoPayrollApproval(ym, slot).catch(() => ({ ok: false as const, reason: "error" as const }));
+      if (!res.ok) return fail(res.reason);
+      setStamped(null);
+      stay();
+      notice(copy.myApprovalCancelled);
+    });
+  }
+
   function cancelRequest() {
     startAction(async () => {
-      const res = await cancelPayrollApprovalRequest(ym);
+      const res = await cancelPayrollApprovalRequest(ym).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!res.ok) return fail(res.reason);
       router.replace(stageHref(ym, "prep"), { scroll: false });
       notice(copy.cancelledToast);
@@ -97,7 +118,7 @@ export function PayrollApprovalView({
     if (!reason.trim()) return setReturnError(copy.reasonRequired);
     setReturnError(null);
     startAction(async () => {
-      const res = await returnPayroll(ym, reason);
+      const res = await returnPayroll(ym, reason).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!res.ok) {
         if (res.reason === "reason_required") return setReturnError(copy.reasonRequired);
         setReturning(false);
@@ -262,6 +283,12 @@ export function PayrollApprovalView({
         <span className="ppr-bar__r">
           {myTurn ? (
             <>
+              {/* 내 차례여도 아무도 안 찍었으면 요청을 거둘 수 있다(관리 권한 + 결재자 겸임, 2026-12-02). */}
+              {canCancel ? (
+                <button type="button" className="ppr-btn" disabled={pending} onClick={cancelRequest}>
+                  {copy.cancelRequest}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="ppr-btn"
@@ -279,7 +306,19 @@ export function PayrollApprovalView({
             </>
           ) : turn ? (
             <>
-              <span>{copy.approvalWait}</span>
+              {/* 내가 요청한 회차의 사장 칸 — 늘 실패할 결재 단추 대신 한 줄(대표는 예외라 여기 안 옴). */}
+              <span>{round.myTurnBlockedRequester ? copy.requesterBlockedNotice : copy.approvalWait}</span>
+              {myUndo ? (
+                <button
+                  type="button"
+                  className="ppr-btn"
+                  disabled={pending}
+                  title={copy.cancelMyApprovalHint}
+                  onClick={cancelMine}
+                >
+                  {copy.cancelMyApproval}
+                </button>
+              ) : null}
               {canCancel ? (
                 <button type="button" className="ppr-btn" disabled={pending} onClick={cancelRequest}>
                   {copy.cancelRequest}

@@ -167,7 +167,6 @@ export type PayrollPrepCopy = {
   bankFirstLine: string;
   bankConfirm: string;
   bankConfirmedToast: string;
-  bankBeforeConfirm: string;
   bankView: string;
   bankAdd: string;
   bankCopy: string;
@@ -211,6 +210,21 @@ export type PayrollPrepCopy = {
   undone: string;
   errorSave: string;
   errorForbidden: string;
+  /** 2026-12-02 급여 점검 수정. */
+  errorRequesterCannotApprove: string;
+  /** 결재 요청 — 계산한 뒤 다른 담당자가 손 입력을 바꿈(202612020101 stale). */
+  errorStale: string;
+  /** 사장 결재 차례지만 내가 요청한 사람이라 찍을 수 없음 — 단추 대신 한 줄. */
+  requesterBlockedNotice: string;
+  cancelMyApproval: string;
+  cancelMyApprovalHint: string;
+  myApprovalCancelled: string;
+  copyFailed: string;
+  bankPendingPayNote: string;
+  /** 확인한 계좌가 한 번도 없음 — 이체할 계좌 없음. */
+  bankNoConfirmed: string;
+  /** 직접 바꾼 계좌는 다른 담당자가 확인(same_person). */
+  errorBankSamePerson: string;
   minutesShort: string; // "{h}:{m}"
   yen: string; // "{n}엔"
   prevMonth: string;
@@ -387,7 +401,6 @@ const ko: PayrollPrepCopy = {
   bankFirstLine: "{date} 본인이 처음 적음 · {to}",
   bankConfirm: "확인함",
   bankConfirmedToast: "{name} 계좌를 확인했어요",
-  bankBeforeConfirm: "확인 전 · 이전 계좌로",
   bankView: "보기",
   bankAdd: "계좌 넣기",
   bankCopy: "계좌번호 복사",
@@ -431,6 +444,16 @@ const ko: PayrollPrepCopy = {
   undone: "되돌렸어요",
   errorSave: "저장하지 못했어요. 다시 해 주세요.",
   errorForbidden: "입력 권한이 없어요.",
+  errorRequesterCannotApprove: "결재를 요청한 사람은 사장 결재를 할 수 없어요",
+  errorStale: "방금 다른 담당자가 입력을 바꿨어요. 다시 확인하고 요청해 주세요",
+  requesterBlockedNotice: "요청한 사람은 사장 결재를 할 수 없어요 — 다른 담당자가 요청해야 해요",
+  cancelMyApproval: "내 결재 취소",
+  cancelMyApprovalHint: "다음 결재 전이라 취소할 수 있어요",
+  myApprovalCancelled: "결재를 취소했어요",
+  copyFailed: "복사하지 못했어요",
+  bankPendingPayNote: "계좌 변경 확인 전 — 지급은 확인된 계좌로",
+  bankNoConfirmed: "확인된 계좌 없음 — 계좌 확인 뒤 이체",
+  errorBankSamePerson: "직접 바꾼 계좌는 다른 담당자가 확인해야 해요",
   minutesShort: "{h}:{m}",
   yen: "{n}엔",
   prevMonth: "이전 달",
@@ -607,7 +630,6 @@ const ja: PayrollPrepCopy = {
   bankFirstLine: "{date} 本人が初めて登録 · {to}",
   bankConfirm: "確認済みにする",
   bankConfirmedToast: "{name}の口座を確認しました",
-  bankBeforeConfirm: "確認前 · 以前の口座へ",
   bankView: "見る",
   bankAdd: "口座を登録",
   bankCopy: "口座番号をコピー",
@@ -651,6 +673,16 @@ const ja: PayrollPrepCopy = {
   undone: "元に戻しました",
   errorSave: "保存できませんでした。もう一度お試しください。",
   errorForbidden: "入力する権限がありません。",
+  errorRequesterCannotApprove: "決裁を依頼した人は社長決裁ができません",
+  errorStale: "ほかの担当者が入力を変更しました。もう一度確認して依頼してください",
+  requesterBlockedNotice: "依頼した人は社長決裁ができません — ほかの担当者が依頼してください",
+  cancelMyApproval: "自分の決裁を取消",
+  cancelMyApprovalHint: "次の決裁前なので取り消せます",
+  myApprovalCancelled: "決裁を取り消しました",
+  copyFailed: "コピーできませんでした",
+  bankPendingPayNote: "口座変更の確認待ち — 支給は確認済みの口座へ",
+  bankNoConfirmed: "確認済みの口座なし — 口座確認後に振込",
+  errorBankSamePerson: "自分で変更した口座は別の担当者が確認する必要があります",
   minutesShort: "{h}:{m}",
   yen: "{n}円",
   prevMonth: "前の月",
@@ -827,7 +859,6 @@ const en: PayrollPrepCopy = {
   bankFirstLine: "{date} first entered by staff · {to}",
   bankConfirm: "Mark checked",
   bankConfirmedToast: "Checked {name}’s account",
-  bankBeforeConfirm: "Not checked · paying to previous account",
   bankView: "View",
   bankAdd: "Add account",
   bankCopy: "Copy account number",
@@ -871,6 +902,16 @@ const en: PayrollPrepCopy = {
   undone: "Undone",
   errorSave: "Couldn’t save. Try again.",
   errorForbidden: "You don’t have permission to edit this.",
+  errorRequesterCannotApprove: "The person who requested approval can’t give the president’s approval",
+  errorStale: "Someone else just changed the inputs. Check again, then request approval",
+  requesterBlockedNotice: "You requested this, so you can’t give the president’s approval — someone else needs to request it",
+  cancelMyApproval: "Cancel my approval",
+  cancelMyApprovalHint: "You can cancel until the next approval",
+  myApprovalCancelled: "Approval cancelled",
+  copyFailed: "Couldn’t copy",
+  bankPendingPayNote: "Account change not confirmed — pay to the confirmed account",
+  bankNoConfirmed: "No confirmed account — transfer after it’s checked",
+  errorBankSamePerson: "Another admin needs to check an account you changed",
   minutesShort: "{h}:{m}",
   yen: "¥{n}",
   prevMonth: "Previous month",

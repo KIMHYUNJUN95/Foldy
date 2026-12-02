@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Copy } from "lucide-react";
-import { returnPayroll, setAccountantSent, setPaymentChecks } from "@/actions/payroll-approval";
+import { returnPayroll, setAccountantSent, setPaymentChecks, undoPayrollApproval } from "@/actions/payroll-approval";
 import {
   exportPayrollBookReport,
   exportPayrollBookWorkbook,
@@ -101,6 +101,17 @@ export function PayrollPayView({
   // 이번에 누른 체크만 그리기 모션을 탄다(처음 열 때 전부 그려지지 않게).
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [busy, startBusy] = useTransition();
+  // 요청이 오가는 동안 그 사람 · 그 체크 단추는 잠근다(두 번 눌러 켜고 끄기가 엇갈리지 않게, 2026-12-02).
+  const [inflight, setInflight] = useState<ReadonlySet<string>>(() => new Set());
+  const lock = (ids: string[], kind: PaymentCheckKind, on: boolean) =>
+    setInflight((cur) => {
+      const next = new Set(cur);
+      for (const id of ids) {
+        if (on) next.add(key(id, kind));
+        else next.delete(key(id, kind));
+      }
+      return next;
+    });
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState<string | null>(null);
 
@@ -142,9 +153,11 @@ export function PayrollPayView({
   function toggle(ids: string[], kind: PaymentCheckKind, on: boolean, message: string) {
     if (ids.length === 0) return;
     mark(ids, kind, on);
+    lock(ids, kind, true);
     startBusy(async () => {
       const wasPaid = status === "paid";
-      const res = await setPaymentChecks({ ym, userIds: ids, kind, on });
+      const res = await setPaymentChecks({ ym, userIds: ids, kind, on }).catch(() => ({ ok: false as const, reason: "error" as const }));
+      lock(ids, kind, false);
       if (!res.ok) {
         unmark(ids, kind);
         return fail(res.reason);
@@ -158,7 +171,9 @@ export function PayrollPayView({
       }
       announce(res.status === "paid" && !wasPaid ? copy.paidAllToast : message, async () => {
         mark(changed, kind, !on);
-        const back = await setPaymentChecks({ ym, userIds: changed, kind, on: !on });
+        lock(changed, kind, true);
+        const back = await setPaymentChecks({ ym, userIds: changed, kind, on: !on }).catch(() => ({ ok: false as const, reason: "error" as const }));
+        lock(changed, kind, false);
         if (!back.ok) {
           unmark(changed, kind);
           return fail(back.reason);
@@ -177,12 +192,12 @@ export function PayrollPayView({
 
   function setSent(on: boolean) {
     startBusy(async () => {
-      const res = await setAccountantSent(ym, on);
+      const res = await setAccountantSent(ym, on).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!res.ok) return fail(res.reason);
       stay();
       if (!on) return notice(copy.undone);
       announce(copy.taxSentToast, async () => {
-        const back = await setAccountantSent(ym, false);
+        const back = await setAccountantSent(ym, false).catch(() => ({ ok: false as const, reason: "error" as const }));
         if (!back.ok) return fail(back.reason);
         stay();
         notice(copy.undone);
@@ -190,11 +205,24 @@ export function PayrollPayView({
     });
   }
 
+  // 「내 결재 취소」 — 사장 칸을 내가 찍었고 지급 체크가 아직 없을 때(서버 `undoableSlot` + roundRollback, 2026-12-02).
+  const myUndo = round.myUndoSlot;
+  function cancelMine() {
+    if (!myUndo || busy) return;
+    const slot = myUndo;
+    startBusy(async () => {
+      const res = await undoPayrollApproval(ym, slot).catch(() => ({ ok: false as const, reason: "error" as const }));
+      if (!res.ok) return fail(res.reason);
+      router.replace(stageHref(ym, "approval"), { scroll: false });
+      notice(copy.myApprovalCancelled);
+    });
+  }
+
   function revert(reason: string) {
     if (!reason.trim()) return setRevertError(copy.reasonRequired);
     setRevertError(null);
     startBusy(async () => {
-      const res = await returnPayroll(ym, reason);
+      const res = await returnPayroll(ym, reason).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!res.ok) {
         if (res.reason === "reason_required") return setRevertError(copy.reasonRequired);
         setReverting(false);
@@ -241,7 +269,8 @@ export function PayrollPayView({
         type="button"
         className={`ppy-ck${on ? " on" : ""}${fresh.has(k) ? " fresh" : ""}`}
         aria-pressed={on}
-        disabled={!canCheck || blocked}
+        disabled={!canCheck || blocked || inflight.has(k)}
+        aria-busy={inflight.has(k) || undefined}
         onClick={() => toggleOne(row, kind)}
       >
         <span className="ppy-ck__o" aria-hidden="true">
@@ -266,13 +295,15 @@ export function PayrollPayView({
       // 권한 없음 — 아래에서 실패로 알림
     }
     haptic(ok ? "light" : "error");
-    notice(ok ? copy.bankCopied : copy.errorSave);
+    notice(ok ? copy.bankCopied : copy.copyFailed);
   }
 
   function accountCell(r: PrepRow) {
     const bank = data.banks[r.userId];
     if (!bank) return <span className="ppy-acct ppy-acct--none">{copy.issues.bank_missing}</span>;
     const a = usableAccount(bank);
+    // 이체는 확인된 계좌만(2026-12-02) — 확인한 적이 없으면 번호를 보이지 않는다.
+    if (!a) return <span className="ppy-acct ppy-acct--none">{copy.bankNoConfirmed}</span>;
     return (
       <span className="ppy-acct">
         <span className="ppy-acct__b ppr-jp">
@@ -286,7 +317,7 @@ export function PayrollPayView({
             <Copy aria-hidden="true" size={15} />
           </button>
         </span>
-        {bank.pending ? <small>{copy.bankBeforeConfirm}</small> : null}
+        {bank.pending ? <small>{copy.bankPendingPayNote}</small> : null}
       </span>
     );
   }
@@ -329,6 +360,17 @@ export function PayrollPayView({
               </span>
             ))}
           </p>
+        ) : null}
+        {myUndo && !anyPaymentCheck(checks) ? (
+          <button
+            type="button"
+            className="ppr-lnk ppy-revert"
+            disabled={busy}
+            title={copy.cancelMyApprovalHint}
+            onClick={cancelMine}
+          >
+            {copy.cancelMyApproval}
+          </button>
         ) : null}
         {canRevert ? (
           <button

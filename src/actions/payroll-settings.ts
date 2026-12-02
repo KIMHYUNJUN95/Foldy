@@ -10,6 +10,7 @@ import {
   MAX_DEPENDENTS,
   PAYMENT_METHODS,
   WITHHOLDING_CLASSES,
+  canChangePayrollApprovers,
   parseInsuranceRates,
   type MemberPayrollSetting,
   type PaymentMethod,
@@ -162,7 +163,7 @@ export async function saveMemberPayrollSetting(input: {
 
 export type SaveOrgPayrollSettingsResult =
   | { ok: true }
-  | { ok: false; reason: "forbidden" | "invalid" | "same_approver" | "not_member" | "error" };
+  | { ok: false; reason: "forbidden" | "invalid" | "same_approver" | "approver_owner_only" | "not_member" | "error" };
 
 export type OrgPayrollSettingsPatch = {
   companyName?: string;
@@ -215,6 +216,14 @@ export async function saveOrgPayrollSettings(patch: OrgPayrollSettingsPatch): Pr
     if (!(field in patch)) continue;
     const value = patch[field];
     if (value !== null && typeof value !== "string") return { ok: false, reason: "invalid" };
+    const currentValue = field === "senmuApproverId" ? (current?.senmu_approver_id ?? null) : (current?.president_approver_id ?? null);
+    const column = field === "senmuApproverId" ? "senmu_approver_id" : "president_approver_id";
+    if ((value ?? null) === currentValue) {
+      update[column] = currentValue;
+      continue;
+    }
+    // 결재자 바꾸기는 대표만 — 급여 담당이 자기를 결재자로 넣지 못하게(2026-12-02).
+    if (!canChangePayrollApprovers(session.user.role)) return { ok: false, reason: "approver_owner_only" };
     if (value) {
       const m = await service
         .from("memberships")

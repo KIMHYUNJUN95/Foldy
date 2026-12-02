@@ -148,13 +148,20 @@ export function AttendancePayrollClient({
     const items = undo?.items ?? [];
     startUndo(async () => {
       let failed = false;
+      let locked = false;
       for (const it of items) {
-        const res = await reopenAttendanceMonth({ userId: it.userId, ym, reason: c.payUndoReason });
+        const res = await reopenAttendanceMonth({ userId: it.userId, ym, reason: c.payUndoReason }).catch(
+          () => ({ ok: false as const, reason: "error" as const }),
+        );
         if (res.ok) setRows((prev) => prev.map((r) => (r.userId === it.userId ? reopenedRow(r) : r)));
-        else failed = true;
+        else {
+          failed = true;
+          // 급여가 결재에 들어가 잠긴 달 — 「실패」 대신 무엇을 해야 하는지 알려 준다(2026-12-02).
+          if (res.reason === "payroll_locked") locked = true;
+        }
       }
       setUndo(null);
-      showToast(failed ? c.actionFailed : c.payActionDoneReopen);
+      showToast(locked ? c.payReopenLocked : failed ? c.actionFailed : c.payActionDoneReopen);
     });
   }
 

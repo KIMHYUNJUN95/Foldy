@@ -176,7 +176,8 @@ export function BankForm({
     setBad(null);
     setFailed(null);
     setBusy(true);
-    const res = await onSubmit(parsed.account);
+    // 부르는 쪽이 던져도 busy 가 풀리고 오류 한 줄이 뜨게(2026-12-02).
+    const res = await onSubmit(parsed.account).catch(() => ({ ok: false as const, field: undefined, message: copy.errSave }));
     setBusy(false);
     if (!res.ok) {
       if (res.field) setBad(res.field);
@@ -285,25 +286,40 @@ export function BankPendingNote({
   localeTag,
   onConfirm,
   busy,
+  ownerId,
+  samePerson,
 }: {
   bank: MemberBank;
   copy: PayrollBankCopy;
   localeTag: string;
   onConfirm?: () => void;
   busy?: boolean;
+  /** 계좌 주인 — 바꾼 사람이 본인인지 관리자인지 가른다. */
+  ownerId?: string;
+  /** 내가 바꾼 변경이라 다른 담당자가 확인해야 함(same_person). */
+  samePerson?: boolean;
 }) {
   if (!bank.pending) return null;
   const date = formatBankDay(bank.updatedAt, localeTag);
   const prev = bank.confirmed;
+  const byAdmin = Boolean(ownerId && bank.pendingChangedBy && bank.pendingChangedBy !== ownerId);
+  const title = prev
+    ? byAdmin
+      ? copy.pendingByAdmin
+      : copy.pendingAdmin
+    : byAdmin
+      ? copy.pendingFirstByAdmin
+      : copy.pendingFirst;
   return (
     <div className="pbk-note">
       <span className="pbk-note__t">
-        <b>{fillCopy(prev ? copy.pendingAdmin : copy.pendingFirst, { date })}</b>
+        <b>{fillCopy(title, { date })}</b>
         <span>
           {prev
             ? fillCopy(copy.pendingAdminSub, { prev: `${prev.bankName} ${maskedNumber(prev.accountNumber)}` })
-            : copy.pendingFirstSub}
+            : copy.pendingFirstSubNoPay}
         </span>
+        {samePerson ? <span>{copy.samePersonNote}</span> : null}
       </span>
       {onConfirm ? (
         <button type="button" className="pbk-btn" disabled={busy} onClick={onConfirm}>
@@ -353,7 +369,9 @@ export function MemberBankBlock({
   useEffect(() => {
     if (initial) return;
     let alive = true;
-    void getMemberBank({ userId }).then((res) => {
+    void getMemberBank({ userId })
+      .catch(() => ({ ok: false as const, reason: "error" as const }))
+      .then((res) => {
       if (!alive) return;
       if (res.ok) {
         setDetail(res);
@@ -400,7 +418,11 @@ export function MemberBankBlock({
           variant={variant}
           onCancel={() => setEditing(false)}
           onSubmit={async (account) => {
-            const res = await saveMemberBank({ userId, account });
+            const res = await saveMemberBank({ userId, account }).catch(() => ({
+              ok: false as const,
+              reason: "error" as const,
+              field: undefined,
+            }));
             if (!res.ok) {
               return {
                 ok: false as const,
@@ -411,27 +433,39 @@ export function MemberBankBlock({
             haptic("success");
             apply(res);
             setEditing(false);
-            onToast?.(copy.savedToast);
+            onToast?.(res.bank?.pending ? copy.savedPendingToast : copy.savedToast);
             return { ok: true as const };
           }}
         />
       ) : bank ? (
         <>
-          <BankBook account={bank.current} copy={copy} onCopied={(ok) => onToast?.(ok ? copy.copied : copy.errSave)} />
+          <BankBook account={bank.current} copy={copy} onCopied={(ok) => onToast?.(ok ? copy.copied : copy.copyFailed)} />
           <BankPendingNote
             bank={bank}
             copy={copy}
             localeTag={localeTag}
             busy={busy}
+            ownerId={userId}
+            samePerson={detail.confirmBlockedSamePerson}
             onConfirm={
               detail.canConfirm
                 ? async () => {
+                    if (busy) return;
                     setBusy(true);
-                    const res = await confirmMemberBank({ userId });
+                    const res = await confirmMemberBank({ userId }).catch(() => ({
+                      ok: false as const,
+                      reason: "error" as const,
+                    }));
                     setBusy(false);
                     if (!res.ok) {
                       haptic("error");
-                      onToast?.(copy.errSave);
+                      onToast?.(
+                        res.reason === "same_person"
+                          ? copy.errSamePerson
+                          : res.reason === "forbidden"
+                            ? copy.errForbidden
+                            : copy.errSave,
+                      );
                       return;
                     }
                     haptic("success");
@@ -456,5 +490,5 @@ export function bankSummary(bank: MemberBank | null | undefined): string | null 
   return `${bank.current.bankName} ${maskedNumber(bank.current.accountNumber)}`;
 }
 
-/** 이체에 쓸 계좌(확인 전이면 이전 계좌). */
+/** 이체에 쓸 계좌 — 확인된 계좌만(확인한 적 없으면 null). */
 export { usableAccount };

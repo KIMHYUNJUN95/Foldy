@@ -162,28 +162,23 @@ export async function savePayrollMonthInput(input: {
     update.prev_adjustment_month = `${shiftYm(input.ym, -1)}-01`;
   }
 
-  const saved = await service
-    .from("payroll_month_inputs")
-    .upsert(
-      {
-        organization_id: organizationId,
-        user_id: input.userId,
-        target_month: targetMonth,
-        ...update,
-        updated_by: session.user.id,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "organization_id,user_id,target_month" },
-    )
-    .select(PAYROLL_MONTH_INPUT_SELECT)
-    .single();
-  if (saved.error || !saved.data) {
-    console.error("[payroll-prep] month input upsert failed:", saved.error?.message);
+  // 회차 상태 확인 + 쓰기를 DB 한 거래로(회차 줄 FOR SHARE) — 위 잠금 확인 뒤 결재 요청이 끼어들어도 잠긴 달에 쓰지 않는다. 202612020101.
+  const saved = await service.rpc("payroll_write_month_inputs", {
+    p_org: organizationId,
+    p_month: targetMonth,
+    p_actor: session.user.id,
+    p_rows: [{ user_id: input.userId, patch: update }],
+  });
+  if (saved.error) {
+    if (saved.error.message.includes("payroll_locked")) return { ok: false, reason: "locked" };
+    console.error("[payroll-prep] month input write failed:", saved.error.message);
     return { ok: false, reason: "error" };
   }
+  const savedRow = (saved.data ?? [])[0];
+  if (!savedRow) return { ok: false, reason: "error" };
 
   const before = rowToPrepManual(beforeRes.data);
-  const after = rowToPrepManual(saved.data);
+  const after = rowToPrepManual(savedRow);
   await bestEffortWrite(
     "audit_logs: payroll_month_input_update",
     service.from("audit_logs").insert({

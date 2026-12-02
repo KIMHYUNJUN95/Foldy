@@ -135,11 +135,11 @@ export function PayrollPrepClient({
   const canRequest = canManage && ready && round.approversReady && round.status === "preparing";
   function requestApproval() {
     startRequest(async () => {
-      const res = await requestPayrollApproval(ym);
+      const res = await requestPayrollApproval(ym).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!res.ok) return notice(failMessage(res.reason));
       router.replace(stageHref(ym, "approval"), { scroll: false });
       announce(copy.requestedToast, async () => {
-        const back = await cancelPayrollApprovalRequest(ym);
+        const back = await cancelPayrollApprovalRequest(ym).catch(() => ({ ok: false as const, reason: "error" as const }));
         if (!back.ok) return notice(failMessage(back.reason));
         router.replace(stageHref(ym, "prep"), { scroll: false });
         notice(copy.cancelledToast);
@@ -152,7 +152,7 @@ export function PayrollPrepClient({
     patch: Partial<PrepManual>,
     field: string,
   ): Promise<boolean> {
-    const res = await savePayrollMonthInput({ userId: row.userId, ym, patch });
+    const res = await savePayrollMonthInput({ userId: row.userId, ym, patch }).catch(() => ({ ok: false as const, reason: "error" as const }));
     if (!res.ok) {
       notice(failMessage(res.reason));
       return false;
@@ -163,7 +163,7 @@ export function PayrollPrepClient({
         userId: row.userId,
         ym,
         patch: res.before,
-      });
+      }).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!back.ok) return notice(failMessage(back.reason));
       refresh();
       notice(copy.undone);
@@ -179,7 +179,7 @@ export function PayrollPrepClient({
     const res = await saveMemberPayrollSetting({
       userId: row.userId,
       patch: { withholdingClass: cls },
-    });
+    }).catch(() => ({ ok: false as const, reason: "error" as const }));
     if (!res.ok) return notice(failMessage(res.reason));
     refresh();
     announce(
@@ -188,7 +188,7 @@ export function PayrollPrepClient({
         const back = await saveMemberPayrollSetting({
           userId: row.userId,
           patch: { withholdingClass: prev },
-        });
+        }).catch(() => ({ ok: false as const, reason: "error" as const }));
         if (!back.ok) return notice(failMessage(back.reason));
         refresh();
         notice(copy.undone);
@@ -218,7 +218,7 @@ export function PayrollPrepClient({
     refresh();
     const entries = res.entries;
     announce(fillCopy(copy.carryDone, { people: res.people, cells: res.cells }), async () => {
-      const back = await undoPayrollCarryOver({ ym, entries });
+      const back = await undoPayrollCarryOver({ ym, entries }).catch(() => ({ ok: false as const, reason: "error" as const }));
       if (!back.ok) return notice(failMessage(back.reason));
       refresh();
       notice(copy.undone);
@@ -228,9 +228,9 @@ export function PayrollPrepClient({
   async function confirmBank(row: PrepRow) {
     if (confirmingBank) return;
     setConfirmingBank(row.userId);
-    const res = await confirmMemberBank({ userId: row.userId });
+    const res = await confirmMemberBank({ userId: row.userId }).catch(() => ({ ok: false as const, reason: "error" as const }));
     setConfirmingBank(null);
-    if (!res.ok) return notice(copy.errorSave);
+    if (!res.ok) return notice(res.reason === "same_person" ? copy.errorBankSamePerson : copy.errorSave);
     refresh();
     notice(fillCopy(copy.bankConfirmedToast, { name: row.name }));
   }

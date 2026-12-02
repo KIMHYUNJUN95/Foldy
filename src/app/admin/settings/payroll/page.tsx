@@ -7,6 +7,7 @@ import "@/components/admin/settings/settings-white.css";
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
+import { canChangePayrollApprovers } from "@/lib/payroll-settings-rules";
 import { loadOrgPayrollSettings } from "@/lib/payroll-settings-server";
 import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -72,6 +73,7 @@ export default async function AdminPayrollSettingsPage() {
           today={today}
           thisYear={Number(today.slice(0, 4))}
           locale={locale}
+          canEditApprovers={canChangePayrollApprovers(session.user.role)}
         />
       </div>
     </AdminShell>

@@ -1,3 +1,4 @@
+import type { Role } from "@/config/roles";
 import type { PrepRow, PrepTotals } from "@/lib/payroll-prep";
 import type { Payday } from "@/lib/payroll-settings-rules";
 
@@ -35,6 +36,36 @@ export function isRoundLocked(status: PayrollRoundStatus): boolean {
 export function currentSlot(status: PayrollRoundStatus): ApprovalSlot | null {
   if (status === "approval_senmu") return "senmu";
   if (status === "approval_president") return "president";
+  return null;
+}
+
+/**
+ * 이 회차를 결재 요청한 사람은 사장(마지막) 칸을 찍지 못한다 — 요청한 사람이 혼자 지급까지 열지 못하게.
+ * **예외: 조직 대표(`owner`)** — 작은 회사는 대표 혼자 급여를 맡기도 하고, 대표는 최종 책임자다(계좌 same_person 의
+ * 대표 예외와 같은 기준, 2026-12-02 리드 검토). 전무 · 플랫폼 개발자 · 급여 담당은 예외 없음.
+ * 같은 사람이 전무 · 사장 두 칸을 맡지 못하는 규칙(same_approver)은 설정 저장에서 따로 지킨다.
+ */
+export function requesterBlockedFromSlot(
+  slot: ApprovalSlot,
+  requestedBy: string | null | undefined,
+  actorId: string,
+  actorRole: Role,
+): boolean {
+  return slot === "president" && Boolean(requestedBy) && requestedBy === actorId && actorRole !== "owner";
+}
+
+/**
+ * 「내 결재 취소」를 보일 칸 — 내가 찍었고 다음 칸이 아직 움직이지 않았을 때(서버 `undoPayrollApproval` 과 같은 조건).
+ * 전무 칸 = 사장 결재 대기 중 · 사장 칸 = 지급 중(지급 체크가 있으면 서버가 conflict 로 막는다). 2026-12-02.
+ */
+export function undoableSlot(input: {
+  status: PayrollRoundStatus;
+  senmuApprovedBy: string | null | undefined;
+  presidentApprovedBy: string | null | undefined;
+  viewerId: string;
+}): ApprovalSlot | null {
+  if (input.status === "approval_president" && input.senmuApprovedBy === input.viewerId) return "senmu";
+  if (input.status === "paying" && input.presidentApprovedBy === input.viewerId) return "president";
   return null;
 }
 
@@ -150,8 +181,12 @@ export type PayrollRound = {
   events: PayrollRoundEvent[];
   /** 지금 보는 사람이 이 회차의 전무 · 사장 결재자인지(`payroll.approve` 도 있음) — 「결재 되돌리기」 보이기. */
   viewerIsApprover: boolean;
-  /** 지금 보는 사람이 결재할 차례인 칸. */
+  /** 지금 보는 사람이 결재할 차례인 칸. 요청한 사람이라 사장 칸을 못 찍으면 null(`myTurnBlockedRequester`). */
   myTurn: ApprovalSlot | null;
+  /** 내 차례(사장 칸)지만 내가 결재를 요청한 사람이라 찍을 수 없음 — 단추 대신 안내 한 줄. */
+  myTurnBlockedRequester: boolean;
+  /** 내가 찍었고 아직 되돌릴 수 있는 칸 — 「내 결재 취소」 단추(`undoableSlot`). */
+  myUndoSlot: ApprovalSlot | null;
   /** 설정 › 급여에 사장 결재자가 있는지 — 없으면 결재 요청을 못 한다. */
   approversReady: boolean;
   /** 마지막 돌려보내기 · 되돌리기 — 급여 준비에서 이유를 보여 준다. */

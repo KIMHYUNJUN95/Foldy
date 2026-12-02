@@ -5627,6 +5627,7 @@ export type Database = {
           account_number: string
           holder_kana: string
           pending: boolean
+          pending_changed_by: string | null
           confirmed_bank_name: string | null
           confirmed_branch_name: string | null
           confirmed_account_type: string | null
@@ -5647,6 +5648,7 @@ export type Database = {
           account_number: string
           holder_kana: string
           pending?: boolean
+          pending_changed_by?: string | null
           confirmed_bank_name?: string | null
           confirmed_branch_name?: string | null
           confirmed_account_type?: string | null
@@ -5667,6 +5669,7 @@ export type Database = {
           account_number?: string
           holder_kana?: string
           pending?: boolean
+          pending_changed_by?: string | null
           confirmed_bank_name?: string | null
           confirmed_branch_name?: string | null
           confirmed_account_type?: string | null
@@ -8983,6 +8986,44 @@ export type Database = {
           p_ttl_ms: number
         }
         Returns: boolean
+      }
+      payroll_write_month_inputs: {
+        Args: { p_org: string; p_month: string; p_actor: string; p_rows: Json }
+        Returns: Database["public"]["Tables"]["payroll_month_inputs"]["Row"][]
+      }
+      payroll_set_payment_check: {
+        Args: { p_org: string; p_month: string; p_user: string; p_kind: string; p_on: boolean; p_actor: string }
+        Returns: string
+      }
+      payroll_round_rollback: {
+        Args: { p_org: string; p_month: string; p_from: string; p_to: string; p_actor?: string | null }
+        Returns: string
+      }
+      payroll_month_inputs_version: {
+        Args: { p_org: string; p_month: string }
+        Returns: string
+      }
+      payroll_request_approval: {
+        Args: {
+          p_org: string
+          p_month: string
+          p_actor: string
+          p_inputs_version: string
+          p_status: string
+          p_snapshot: Json
+          p_requested_at: string
+          p_senmu_approver: string | null
+          p_president_approver: string | null
+        }
+        Returns: string
+      }
+      payroll_bank_save: {
+        Args: { p_org: string; p_user: string; p_actor: string; p_account: Json; p_pending: boolean; p_history: Json }
+        Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
+      }
+      payroll_bank_confirm: {
+        Args: { p_org: string; p_user: string; p_actor: string; p_expect: Json }
+        Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
       }
       can_manage_attendance_payroll: {
         Args: { target_organization_id: string }

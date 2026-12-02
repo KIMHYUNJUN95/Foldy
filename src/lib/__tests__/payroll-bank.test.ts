@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canConfirmBank, maskedNumber, parseBankInput, sameAccount, usableAccount, type BankAccount } from "@/lib/payroll-bank";
+import { bankConfirmBlock, canConfirmBank, maskedNumber, parseBankInput, sameAccount, usableAccount, type BankAccount } from "@/lib/payroll-bank";
 import { getPayrollBankCopy } from "@/lib/payroll-bank-i18n";
 
 /** 급여 계좌 규칙(docs/product/39 §3-A). 계좌는 모두 가짜. */
@@ -44,23 +44,58 @@ describe("parseBankInput", () => {
   });
 });
 
-describe("usableAccount — 확인 전엔 이전에 확인한 계좌(결정 3)", () => {
+describe("usableAccount — 이체는 확인된 계좌만(2026-12-02)", () => {
   const prev = base as BankAccount;
   const next: BankAccount = { ...prev, bankName: "りそな銀行", accountNumber: "0098812" };
+  const bank = (over: Partial<Parameters<typeof usableAccount>[0]>) => ({
+    current: next,
+    pending: false,
+    pendingChangedBy: null,
+    confirmed: null,
+    updatedAt: "",
+    ...over,
+  });
   it("확인 전 + 이전 계좌 있음 → 이전 계좌", () => {
-    expect(usableAccount({ current: next, pending: true, confirmed: prev, updatedAt: "" })).toBe(prev);
+    expect(usableAccount(bank({ pending: true, confirmed: prev }))).toBe(prev);
   });
-  it("처음 등록(확인한 계좌 없음) → 지금 값", () => {
-    expect(usableAccount({ current: next, pending: true, confirmed: null, updatedAt: "" })).toBe(next);
+  it("처음 등록(확인한 계좌 없음) → 이체 불가(null)", () => {
+    expect(usableAccount(bank({ pending: true, confirmed: null }))).toBeNull();
   });
-  it("확인됨 → 지금 값", () => {
-    expect(usableAccount({ current: next, pending: false, confirmed: next, updatedAt: "" })).toBe(next);
+  it("확인됨 → 확인한 값", () => {
+    expect(usableAccount(bank({ pending: false, confirmed: next }))).toBe(next);
+  });
+  it("예전 행(확인 칸 없이 pending=false) → 지금 값", () => {
+    expect(usableAccount(bank({ pending: false, confirmed: null }))).toBe(next);
   });
   it("가림 · 같은 계좌", () => {
     expect(maskedNumber("0098812")).toBe("•••8812");
     expect(sameAccount(prev, { ...prev })).toBe(true);
     expect(sameAccount(prev, next)).toBe(false);
     expect(sameAccount(null, null)).toBe(true);
+  });
+});
+
+describe("bankConfirmBlock — 바꾼 사람은 확인하지 못한다", () => {
+  const input = { viewerId: "u-admin", isSelf: false, canManage: true, pendingChangedBy: null as string | null };
+  it("권한 없음 → forbidden", () => {
+    expect(bankConfirmBlock({ ...input, role: "office_admin", canManage: false })).toBe("forbidden");
+  });
+  it("남이 바꾼 것 → 확인 가능", () => {
+    expect(bankConfirmBlock({ ...input, role: "office_admin", pendingChangedBy: "u-staff" })).toBeNull();
+  });
+  it("내가 바꾼 남의 계좌 → same_person", () => {
+    expect(bankConfirmBlock({ ...input, role: "office_admin", pendingChangedBy: "u-admin" })).toBe("same_person");
+  });
+  it("대표(owner)만 자기가 바꾼 것도 확인 가능(대표 계좌는 대표만 확인 규칙과 맞춤)", () => {
+    expect(bankConfirmBlock({ ...input, role: "owner", pendingChangedBy: "u-admin" })).toBeNull();
+    expect(bankConfirmBlock({ ...input, role: "owner", isSelf: true, pendingChangedBy: "u-admin" })).toBeNull();
+  });
+  it("전무 · 플랫폼 개발자는 자기가 바꾼 것을 확인 못 함(예외 없음)", () => {
+    for (const role of ["senior_managing_director", "developer_super_admin"] as const) {
+      expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-admin" })).toBe("same_person");
+      expect(bankConfirmBlock({ ...input, role, isSelf: true, pendingChangedBy: "u-admin" })).toBe("same_person");
+      expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-other" })).toBeNull();
+    }
   });
 });
 

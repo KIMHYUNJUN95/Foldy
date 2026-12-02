@@ -1,12 +1,13 @@
 "use server";
 
+import type { Role } from "@/config/roles";
+import type { Json } from "@/types/database";
 import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
 import { bestEffortWrite } from "@/lib/db-write-guard";
 import {
-  anyPaymentCheck,
   canRequestApproval,
   checkFitsMethod,
   currentSlot,
@@ -15,6 +16,7 @@ import {
   paidCount,
   parseRoundStatus,
   parseSnapshot,
+  requesterBlockedFromSlot,
   statusAfterApprove,
   type ApprovalSlot,
   type PaymentCheckKind,
@@ -46,6 +48,8 @@ type Fail =
   | "reason_required"
   | "has_checks"
   | "order"
+  | "requester_cannot_approve"
+  | "stale"
   | "error";
 
 export type PayrollRoundActionResult = { ok: true; status: PayrollRoundStatus } | { ok: false; reason: Fail };
@@ -56,6 +60,7 @@ const MAX_REASON = 300;
 type Ctx = {
   organizationId: string;
   actorId: string;
+  actorRole: Role;
   service: ReturnType<typeof getSupabaseServiceClient>;
 };
 
@@ -66,7 +71,7 @@ async function context(ym: unknown, capability: "payroll.manage" | "payroll.appr
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
   if (!(await attendanceCan(service, organizationId, session.user.id, capability))) return "forbidden";
-  return { organizationId, actorId: session.user.id, service };
+  return { organizationId, actorId: session.user.id, actorRole: session.user.role, service };
 }
 
 function revalidate() {
@@ -93,25 +98,51 @@ async function logEvent(
   );
 }
 
-/** 지금 상태가 `from` 일 때만 바꾼다. 바뀐 줄이 없으면 누가 먼저 바꾼 것 → conflict. */
+/**
+ * 지금 상태가 `from` 일 때만 바꾼다. 바뀐 줄이 없으면 누가 먼저 바꾼 것 → conflict.
+ * `requestedAt` 을 주면 그 결재 요청 회차일 때만(되돌린 뒤 다시 올린 회차에 옛 화면의 결재가 찍히지 않게).
+ */
 async function transition(
   ctx: Ctx,
   ym: string,
   from: PayrollRoundStatus,
   patch: Record<string, unknown>,
+  requestedAt?: string | null,
 ): Promise<"ok" | "conflict" | "error"> {
-  const res = await ctx.service
+  let q = ctx.service
     .from("payroll_month_approvals")
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq("organization_id", ctx.organizationId)
     .eq("target_month", `${ym}-01`)
-    .eq("status", from)
-    .select("status");
+    .eq("status", from);
+  if (requestedAt !== undefined) q = requestedAt === null ? q.is("requested_at", null) : q.eq("requested_at", requestedAt);
+  const res = await q.select("status");
   if (res.error) {
     console.error("[payroll-approval] transition failed:", res.error.message);
     return "error";
   }
   return (res.data ?? []).length > 0 ? "ok" : "conflict";
+}
+
+/** 지급 중 회차 되돌리기 — `payroll_round_rollback`(202612020101). 지급 체크가 하나라도 있으면 has_checks. */
+async function roundRollback(
+  ctx: Ctx,
+  ym: string,
+  from: "paying",
+  to: "preparing" | "approval_president",
+): Promise<"ok" | "conflict" | "has_checks" | "error"> {
+  const res = await ctx.service.rpc("payroll_round_rollback", {
+    p_org: ctx.organizationId,
+    p_month: `${ym}-01`,
+    p_from: from,
+    p_to: to,
+    p_actor: ctx.actorId,
+  });
+  if (res.error) {
+    console.error("[payroll-approval] rollback failed:", res.error.message);
+    return "error";
+  }
+  return res.data === "ok" || res.data === "conflict" || res.data === "has_checks" ? res.data : "error";
 }
 
 const CLEARED = {
@@ -148,6 +179,13 @@ export async function requestPayrollApproval(ym: string): Promise<PayrollRoundAc
   if (!org.presidentApproverId) return { ok: false, reason: "no_approver" };
 
   const payday = paydayFor(ym, org.payDay);
+  // 손 입력 판(버전)을 **계산용으로 읽기 전에** 잡아 둔다 — 요청 함수가 회차 줄을 잠근 뒤 다시 보고, 그 사이 입력이
+  // 바뀌었으면 stale(2026-12-02 점검: 요청 · 손 입력 경합). 판은 DB 가 셈한다(시각 비교는 늦게 커밋된 쓰기를 놓친다).
+  const version = await ctx.service.rpc("payroll_month_inputs_version", { p_org: ctx.organizationId, p_month: `${ym}-01` });
+  if (version.error || typeof version.data !== "string") {
+    console.error("[payroll-approval] inputs version read failed:", version.error?.message);
+    return { ok: false, reason: "error" };
+  }
   // 근태 · 급여 입력을 읽다 실패하면 계산하지 않고 오류(2026-11-11) — 빈 휴게 · 잘린 근무로 결재 숫자를 굳히지 않는다.
   let live: Awaited<ReturnType<typeof loadPrepRows>>;
   try {
@@ -170,46 +208,24 @@ export async function requestPayrollApproval(ym: string): Promise<PayrollRoundAc
   // 한 사람이 두 칸을 겸하지 않는다 — 전무 = 사장이면 사장 칸만(문서 40 §4-3).
   const senmuId = org.senmuApproverId && org.senmuApproverId !== org.presidentApproverId ? org.senmuApproverId : null;
   const status = firstApprovalStatus(senmuId);
-  const values = {
-    status,
-    snapshot,
-    requested_by: ctx.actorId,
-    requested_at: now,
-    senmu_approver_id: senmuId,
-    president_approver_id: org.presidentApproverId,
-    senmu_approved_by: null,
-    senmu_approved_at: null,
-    president_approved_by: null,
-    president_approved_at: null,
-    paid_at: null,
-    sent_by: null,
-    sent_at: null,
-  };
-  // 지난 회차의 지급 체크가 남아 있으면 지운다(돌려보내기 뒤 다시 요청 — 체크가 있으면 되돌릴 수 없으니 보통 없음).
-  // **상태를 넘기기 전에** 지운다 — 지우다 실패해도 회차는 그대로 준비 중이라 다시 눌러 복구된다(문서 40 §4-3:
-  // 체크는 지급 중에만 생기고, 준비 중으로 돌아온 회차의 체크는 어차피 다음 요청이 지운다).
-  const cleared = await ctx.service
-    .from("payroll_payment_checks")
-    .delete()
-    .eq("organization_id", ctx.organizationId)
-    .eq("target_month", `${ym}-01`);
-  if (cleared.error) {
-    console.error("[payroll-approval] stale payment checks cleanup failed:", cleared.error.message);
+  // 상태 확인 · 입력 판 비교 · 지난 지급 체크 지우기 · 스냅샷 쓰기를 한 거래로 — `payroll_request_approval`(202612020101).
+  const res = await ctx.service.rpc("payroll_request_approval", {
+    p_org: ctx.organizationId,
+    p_month: `${ym}-01`,
+    p_actor: ctx.actorId,
+    p_inputs_version: version.data,
+    p_status: status,
+    p_snapshot: snapshot as unknown as Json,
+    p_requested_at: now,
+    p_senmu_approver: senmuId,
+    p_president_approver: org.presidentApproverId,
+  });
+  if (res.error) {
+    console.error("[payroll-approval] request failed:", res.error.message);
     return { ok: false, reason: "error" };
   }
-  if (row) {
-    const r = await transition(ctx, ym, "preparing", values);
-    if (r !== "ok") return { ok: false, reason: r };
-  } else {
-    const ins = await ctx.service.from("payroll_month_approvals").insert({
-      organization_id: ctx.organizationId,
-      target_month: `${ym}-01`,
-      ...values,
-      updated_at: now,
-    });
-    // 같은 달 줄이 막 생겼으면(동시에 두 번) 기본 키가 막는다.
-    if (ins.error) return { ok: false, reason: ins.error.code === "23505" ? "conflict" : "error" };
-  }
+  if (res.data === "conflict" || res.data === "stale") return { ok: false, reason: res.data };
+  if (res.data !== "ok") return { ok: false, reason: "error" };
   await logEvent(ctx, ym, "request");
   revalidate();
   return { ok: true, status };
@@ -241,6 +257,7 @@ export async function approvePayroll(ym: string): Promise<PayrollRoundActionResu
   if (!row || !slot) return { ok: false, reason: "conflict" };
   const approverId = slot === "senmu" ? row.senmu_approver_id : row.president_approver_id;
   if (approverId !== ctx.actorId) return { ok: false, reason: "forbidden" };
+  if (requesterBlockedFromSlot(slot, row.requested_by, ctx.actorId, ctx.actorRole)) return { ok: false, reason: "requester_cannot_approve" };
   const next = statusAfterApprove(slot);
   const now = new Date().toISOString();
   const r = await transition(
@@ -250,6 +267,7 @@ export async function approvePayroll(ym: string): Promise<PayrollRoundActionResu
     slot === "senmu"
       ? { status: next, senmu_approved_by: ctx.actorId, senmu_approved_at: now }
       : { status: next, president_approved_by: ctx.actorId, president_approved_at: now },
+    row.requested_at ?? null,
   );
   if (r !== "ok") return { ok: false, reason: r };
   await logEvent(ctx, ym, "approve", { slot });
@@ -271,13 +289,8 @@ export async function undoPayrollApproval(ym: string, slot: ApprovalSlot): Promi
     if (r !== "ok") return { ok: false, reason: r };
   } else {
     if (status !== "paying" || row.president_approved_by !== ctx.actorId) return { ok: false, reason: "conflict" };
-    const checks = checksById(await readPaymentCheckRows(ctx.service, ctx.organizationId, ym));
-    if (anyPaymentCheck(checks)) return { ok: false, reason: "has_checks" };
-    const r = await transition(ctx, ym, status, {
-      status: "approval_president",
-      president_approved_by: null,
-      president_approved_at: null,
-    });
+    // 지급 체크 확인 + 되돌리기를 DB 한 거래로(회차 줄 FOR UPDATE) — 그 사이 들어온 체크를 놓치지 않는다.
+    const r = await roundRollback(ctx, ym, "paying", "approval_president");
     if (r !== "ok") return { ok: false, reason: r };
   }
   await logEvent(ctx, ym, "undo_approve", { slot });
@@ -296,7 +309,7 @@ export async function returnPayroll(ym: string, reason: string): Promise<Payroll
   const why = cleanReason(reason);
   if (!why) return { ok: false, reason: "reason_required" };
   const service = getSupabaseServiceClient();
-  const ctx: Ctx = { organizationId: session.organization.id, actorId: session.user.id, service };
+  const ctx: Ctx = { organizationId: session.organization.id, actorId: session.user.id, actorRole: session.user.role, service };
   const [canApprove, canManage, row] = await Promise.all([
     attendanceCan(service, ctx.organizationId, ctx.actorId, "payroll.approve"),
     attendanceCan(service, ctx.organizationId, ctx.actorId, "payroll.manage"),
@@ -309,11 +322,7 @@ export async function returnPayroll(ym: string, reason: string): Promise<Payroll
   if (!slot && status !== "paying") return { ok: false, reason: "conflict" };
   const isApprover = canApprove && (ctx.actorId === row.senmu_approver_id || ctx.actorId === row.president_approver_id);
   if (slot ? !isApprover : !(isApprover || canManage)) return { ok: false, reason: "forbidden" };
-  if (status === "paying") {
-    const checks = checksById(await readPaymentCheckRows(service, ctx.organizationId, ym));
-    if (anyPaymentCheck(checks)) return { ok: false, reason: "has_checks" };
-  }
-  const r = await transition(ctx, ym, status, CLEARED);
+  const r = status === "paying" ? await roundRollback(ctx, ym, "paying", "preparing") : await transition(ctx, ym, status, CLEARED);
   if (r !== "ok") return { ok: false, reason: r };
   await logEvent(ctx, ym, slot ? "return" : "revert", { slot, reason: why });
   revalidate();
@@ -370,26 +379,22 @@ export async function setPaymentChecks(input: {
     if (kind === "envelope" && !on && cur?.receivedAt) return { ok: false, reason: "order" };
     const by = on ? ctx.actorId : null;
     const at = on ? now : null;
-    const patch =
-      kind === "envelope"
-        ? { envelope_by: by, envelope_at: at }
-        : kind === "received"
-          ? { received_by: by, received_at: at }
-          : { transferred_by: by, transferred_at: at };
-    const res = await ctx.service.from("payroll_payment_checks").upsert(
-      {
-        organization_id: ctx.organizationId,
-        user_id: userId,
-        target_month: `${ym}-01`,
-        ...patch,
-        updated_at: now,
-      },
-      { onConflict: "organization_id,user_id,target_month" },
-    );
+    // 회차 상태 확인 + 체크 쓰기를 DB 한 거래로(회차 줄 FOR SHARE) — 되돌리기와 엇갈리지 않는다. 202612020101.
+    const res = await ctx.service.rpc("payroll_set_payment_check", {
+      p_org: ctx.organizationId,
+      p_month: `${ym}-01`,
+      p_user: userId,
+      p_kind: kind,
+      p_on: on,
+      p_actor: ctx.actorId,
+    });
     if (res.error) {
-      console.error("[payroll-approval] check upsert failed:", res.error.message);
+      console.error("[payroll-approval] check write failed:", res.error.message);
       return { ok: false, reason: "error" };
     }
+    if (res.data === "not_paying") return { ok: false, reason: "conflict" };
+    if (res.data === "order") return { ok: false, reason: "order" };
+    if (res.data !== "ok") return { ok: false, reason: "error" };
     checks[userId] = {
       ...(cur ?? EMPTY_PAYMENT_CHECK),
       ...(kind === "envelope"

@@ -5,14 +5,14 @@ import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
-import { bestEffortWrite } from "@/lib/db-write-guard";
-import { canConfirmBank, last4, parseBankInput, sameAccount, type BankChange, type BankField, type MemberBank } from "@/lib/payroll-bank";
+import { bankConfirmBlock, last4, parseBankInput, sameAccount, type BankChange, type BankField, type MemberBank } from "@/lib/payroll-bank";
 import { loadBankHistory, MEMBER_BANK_SELECT, rowToMemberBank, type MemberBankRow } from "@/lib/payroll-bank-server";
 
 /**
  * 급여 계좌 — 읽기 · 쓰기 · 확인(본인 내 계정 · PC 근태 › 시급 패널 · 모바일 사용자 상세 · 급여 준비가 같이 부른다 → src/actions).
  * 보기 = 본인 또는 `payroll.view`. 고치기 = 본인 또는 `payroll.manage`. 확인 = `payroll.manage`(본인 계좌는 owner 계열만 — `canConfirmBank`).
- * 본인이 바꾸면 확인 전(`pending`), 관리자가 바꾸면 바로 확인됨. 막히면 redirect 대신 `forbidden`. docs/product/39 §3-A
+ * 누가 바꾸든 확인 전(`pending`, 바꾼 사람 = `pending_changed_by`) — 바꾼 사람은 확인하지 못한다(`same_person`, 대표 제외).
+ * 이체는 확인된 계좌로만(2026-12-02 급여 점검). 계좌 쓰기 · 확인과 바뀐 기록은 한 거래(`payroll_bank_save` · `payroll_bank_confirm`). 막히면 redirect 대신 `forbidden`. docs/product/39 §3-A · 40
  */
 
 export type MemberBankDetail = {
@@ -20,13 +20,15 @@ export type MemberBankDetail = {
   history: BankChange[];
   /** 이 사람 계좌를 고칠 수 있는지(본인 또는 payroll.manage). */
   canEdit: boolean;
-  /** 확인함을 누를 수 있는지(payroll.manage). */
+  /** 확인함을 누를 수 있는지(payroll.manage + 바꾼 사람이 아님). */
   canConfirm: boolean;
+  /** 확인 권한은 있지만 내가 바꾼 변경이라 다른 담당자가 확인해야 함. */
+  confirmBlockedSamePerson: boolean;
 };
 
 export type MemberBankResult =
   | ({ ok: true } & MemberBankDetail)
-  | { ok: false; reason: "forbidden" | "invalid" | "not_member" | "error"; field?: BankField };
+  | { ok: false; reason: "forbidden" | "invalid" | "not_member" | "same_person" | "error"; field?: BankField };
 
 type Ctx = {
   service: ReturnType<typeof getSupabaseServiceClient>;
@@ -73,14 +75,31 @@ async function readBank(ctx: Ctx, userId: string): Promise<{ ok: true; row: Memb
   return { ok: true, row: (res.data as MemberBankRow | null) ?? null };
 }
 
+function confirmBlock(ctx: Ctx, row: MemberBankRow | null) {
+  return bankConfirmBlock({
+    role: ctx.viewerRole,
+    viewerId: ctx.viewerId,
+    isSelf: ctx.isSelf,
+    canManage: ctx.canManage,
+    pendingChangedBy: row?.pending ? (row.pending_changed_by ?? null) : null,
+  });
+}
+
 async function detail(ctx: Ctx, userId: string, row: MemberBankRow | null): Promise<MemberBankResult> {
+  const block = confirmBlock(ctx, row);
   return {
     ok: true,
     bank: row ? rowToMemberBank(row) : null,
     history: await loadBankHistory(ctx.service, ctx.organizationId, userId),
     canEdit: ctx.isSelf || ctx.canManage,
-    canConfirm: canConfirmBank({ role: ctx.viewerRole, isSelf: ctx.isSelf, canManage: ctx.canManage }),
+    canConfirm: block === null,
+    confirmBlockedSamePerson: block === "same_person",
   };
+}
+
+/** setof 를 돌려주는 함수(rpc)의 첫 줄. */
+function firstRow(data: unknown): MemberBankRow | null {
+  return Array.isArray(data) && data.length > 0 ? (data[0] as MemberBankRow) : null;
 }
 
 function revalidate() {
@@ -104,7 +123,7 @@ export async function getMemberBank(input: { userId: string }): Promise<MemberBa
   return detail(ctx, input.userId, read.row);
 }
 
-/** 계좌 저장 — 본인이면 확인 전, 관리자(payroll.manage)가 다른 사람 것을 바꾸면 바로 확인됨. */
+/** 계좌 저장 — 누가 바꾸든 확인 전(이전에 확인한 계좌로 되돌린 건 제외). 바꾼 사람을 `pending_changed_by` 에 남긴다. */
 export async function saveMemberBank(input: { userId: string; account: unknown }): Promise<MemberBankResult> {
   const ctx = await context(input?.userId);
   if (!ctx) return { ok: false, reason: "forbidden" };
@@ -121,113 +140,74 @@ export async function saveMemberBank(input: { userId: string; account: unknown }
   const before = read.row ? rowToMemberBank(read.row) : null;
   if (before && sameAccount(before.current, next)) return detail(ctx, input.userId, read.row);
 
-  // 본인 변경은 확인 전 — 단, 이전에 확인한 계좌로 되돌린 거면 확인할 게 없다.
+  // 누가 바꾸든 확인 전 — 단, 이전에 확인한 계좌로 되돌린 거면 확인할 게 없다(2026-12-02: 관리자 변경도 확인 전).
   const bySelf = ctx.isSelf;
-  const pending = bySelf && !sameAccount(before?.confirmed ?? null, next);
-  const now = new Date().toISOString();
-  const confirmedFields = bySelf
-    ? {}
-    : {
-        confirmed_bank_name: next.bankName,
-        confirmed_branch_name: next.branchName,
-        confirmed_account_type: next.accountType,
-        confirmed_account_number: next.accountNumber,
-        confirmed_holder_kana: next.holderKana,
-        confirmed_by: ctx.viewerId,
-        confirmed_at: now,
-      };
-  const saved = await ctx.service
-    .from("member_bank_accounts")
-    .upsert(
-      {
-        organization_id: ctx.organizationId,
-        user_id: input.userId,
-        bank_name: next.bankName,
-        branch_name: next.branchName,
-        account_type: next.accountType,
-        account_number: next.accountNumber,
-        holder_kana: next.holderKana,
-        pending,
-        ...confirmedFields,
-        updated_by: ctx.viewerId,
-        updated_at: now,
-      },
-      { onConflict: "organization_id,user_id" },
-    )
-    .select(MEMBER_BANK_SELECT)
-    .single();
-  if (saved.error || !saved.data) {
-    console.error("[payroll-bank] upsert failed:", saved.error?.message);
-    return { ok: false, reason: "error" };
-  }
-
-  await bestEffortWrite(
-    "member_bank_account_changes: save",
-    ctx.service.from("member_bank_account_changes").insert({
-      organization_id: ctx.organizationId,
-      user_id: input.userId,
+  const pending = !sameAccount(before?.confirmed ?? null, next);
+  // 계좌 쓰기 + 바뀐 기록 한 줄을 한 거래로 — `payroll_bank_save`(202612020101). 기록이 실패하면 계좌도 안 바뀐다.
+  const saved = await ctx.service.rpc("payroll_bank_save", {
+    p_org: ctx.organizationId,
+    p_user: input.userId,
+    p_actor: ctx.viewerId,
+    p_account: {
+      bank_name: next.bankName,
+      branch_name: next.branchName,
+      account_type: next.accountType,
+      account_number: next.accountNumber,
+      holder_kana: next.holderKana,
+    },
+    p_pending: pending,
+    p_history: {
       kind: before ? "updated" : "created",
       by_self: bySelf,
-      changed_by: ctx.viewerId,
       prev_bank_name: before?.current.bankName ?? null,
       prev_last4: before ? last4(before.current.accountNumber) : null,
       new_bank_name: next.bankName,
       new_last4: last4(next.accountNumber),
-    }),
-  );
+    },
+  });
+  const savedRow = firstRow(saved.data);
+  if (saved.error || !savedRow) {
+    console.error("[payroll-bank] save failed:", saved.error?.message);
+    return { ok: false, reason: "error" };
+  }
   revalidate();
-  return detail(ctx, input.userId, saved.data as MemberBankRow);
+  return detail(ctx, input.userId, savedRow);
 }
 
-/** 본인이 바꾼 계좌를 급여 담당이 확인 — 이 뒤로 이체에 새 계좌를 쓴다. */
+/** 바뀐 계좌를 (바꾼 사람이 아닌) 급여 담당이 확인 — 이 뒤로 이체에 새 계좌를 쓴다. 다섯 칸이 연 화면과 같을 때만. */
 export async function confirmMemberBank(input: { userId: string }): Promise<MemberBankResult> {
   const ctx = await context(input?.userId);
   if (!ctx) return { ok: false, reason: "forbidden" };
-  if (!canConfirmBank({ role: ctx.viewerRole, isSelf: ctx.isSelf, canManage: ctx.canManage })) return { ok: false, reason: "forbidden" };
   const read = await readBank(ctx, input.userId);
   if (!read.ok) return { ok: false, reason: "error" };
+  const block = confirmBlock(ctx, read.row);
+  if (block) return { ok: false, reason: block };
   if (!read.row) return { ok: false, reason: "invalid" };
   if (!read.row.pending) return detail(ctx, input.userId, read.row);
-  const now = new Date().toISOString();
-  const saved = await ctx.service
-    .from("member_bank_accounts")
-    .update({
-      pending: false,
-      confirmed_bank_name: read.row.bank_name,
-      confirmed_branch_name: read.row.branch_name,
-      confirmed_account_type: read.row.account_type,
-      confirmed_account_number: read.row.account_number,
-      confirmed_holder_kana: read.row.holder_kana,
-      confirmed_by: ctx.viewerId,
-      confirmed_at: now,
-    })
-    .eq("organization_id", ctx.organizationId)
-    .eq("user_id", input.userId)
-    // 확인 창을 연 뒤 본인이 또 바꿨으면 그 값은 확인하지 않는다.
-    .eq("account_number", read.row.account_number)
-    .eq("bank_name", read.row.bank_name)
-    .select(MEMBER_BANK_SELECT)
-    .maybeSingle();
+  // 확인 + 기록 한 줄을 한 거래로 — `payroll_bank_confirm`(202612020101). 연 화면의 다섯 칸 · 바꾼 사람이 그대로일 때만
+  // (확인 창을 연 뒤 또 바뀌었으면 그 값은 확인하지 않는다 — 빈 결과).
+  const saved = await ctx.service.rpc("payroll_bank_confirm", {
+    p_org: ctx.organizationId,
+    p_user: input.userId,
+    p_actor: ctx.viewerId,
+    p_expect: {
+      bank_name: read.row.bank_name,
+      branch_name: read.row.branch_name,
+      account_type: read.row.account_type,
+      account_number: read.row.account_number,
+      holder_kana: read.row.holder_kana,
+      pending_changed_by: read.row.pending_changed_by ?? null,
+    },
+  });
   if (saved.error) {
     console.error("[payroll-bank] confirm failed:", saved.error.message);
     return { ok: false, reason: "error" };
   }
-  if (!saved.data) {
+  const savedRow = firstRow(saved.data);
+  if (!savedRow) {
     const again = await readBank(ctx, input.userId);
     return again.ok ? detail(ctx, input.userId, again.row) : { ok: false, reason: "error" };
   }
-  await bestEffortWrite(
-    "member_bank_account_changes: confirm",
-    ctx.service.from("member_bank_account_changes").insert({
-      organization_id: ctx.organizationId,
-      user_id: input.userId,
-      kind: "confirmed",
-      by_self: false,
-      changed_by: ctx.viewerId,
-      new_bank_name: read.row.bank_name,
-      new_last4: last4(read.row.account_number),
-    }),
-  );
   revalidate();
-  return detail(ctx, input.userId, saved.data as MemberBankRow);
+  return detail(ctx, input.userId, savedRow);
 }

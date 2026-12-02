@@ -189,7 +189,11 @@ insert into public.capability_roles (capability, role) values
   ('checkin.manage', 'owner'::organization_role),
   ('checkin.manage', 'senior_managing_director'::organization_role),
   ('checkin.call', 'owner'::organization_role),
-  ('checkin.call', 'senior_managing_director'::organization_role);
+  ('checkin.call', 'senior_managing_director'::organization_role),
+  ('integrations.read', 'owner'::organization_role),
+  ('integrations.read', 'senior_managing_director'::organization_role),
+  ('integrations.manage', 'owner'::organization_role),
+  ('integrations.manage', 'senior_managing_director'::organization_role);
 
 delete from public.capability_policies;
 insert into public.capability_policies (capability, individual_grant, individual_deny, platform_bypass) values
@@ -239,7 +243,9 @@ insert into public.capability_policies (capability, individual_grant, individual
   ('checkin.view', true, false, true),
   ('checkin.documents', true, false, true),
   ('checkin.manage', true, false, true),
-  ('checkin.call', true, false, true);
+  ('checkin.call', true, false, true),
+  ('integrations.read', true, false, true),
+  ('integrations.manage', true, false, true);
 -- <<< generated
 
 -- ---------------------------------------------------------------------------

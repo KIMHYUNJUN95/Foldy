@@ -97,7 +97,14 @@ describe("loadAutomationLive", () => {
       expect("credit" in result.data).toBe(false);
       expect("renderedAt" in result.data).toBe(false);
     }
-    expect(state.tables.sort()).toEqual(["automation_runs", "automation_setting_logs"]);
+    // 0-A-2(2026-12-02): 받는 곳 목록 · 운영 경보 자리를 회사별로 읽는다(연결 줄 · 비밀 참조 — 우리 DB 만, Slack 호출 없음).
+    expect(state.tables.sort()).toEqual([
+      "automation_runs",
+      "automation_setting_logs",
+      "organization_integrations",
+      "organization_integrations",
+      "organization_secret_refs",
+    ]);
   });
   it("읽기 실패는 failed(오류 내용은 넘기지 않음)", async () => {
     state.fail = true;

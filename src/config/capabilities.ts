@@ -700,6 +700,38 @@ export const CAPABILITIES = {
     systemOnly: false,
     developerOnly: false,
   },
+  /**
+   * 외부 연결(Slack · Beds24 · PriceLabs) 보기 — 연결 상태 · 마지막 오류 · 연결 시각
+   * (`organization_integrations` · `organization_slack_targets` 의 RLS 읽기 키, 202612020009 · 202612020010).
+   *
+   * 2026-12-02 사용자 결정: 대표 · 전무가 기본, 개발자는 platform_bypass 로 통과, 그 밖의 사람은 대표 · 전무가
+   * 개인 부여로만 연다. Beds24 연결은 회사 전체 예약을 바꾸는 열쇠라서 처음부터 좁게 시작한다.
+   * 비밀값(토큰 · 웹훅 비밀)은 이 키로도 보이지 않는다 — 화면에는 끝 4자리만(`organization_secret_refs.last4`).
+   * 설계: docs/engineering/17-multi-tenant-foundation.md §2-1 · 05-rls-permissions.md 「공용 연동 표」.
+   */
+  "integrations.read": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
+  /**
+   * 외부 연결 바꾸기 — 연결 · 다시 연결 · 끊기 · Slack 채널 지정 · 비밀값 넣기/바꾸기(서버 액션이 확인).
+   * 보기와 같은 정책(2026-12-02 사용자 결정 — 대표 · 전무 기본 + 개인 부여, 개발자 통과). 개인 부여는 키마다 따로라
+   * 보기만 준 사람이 바꾸지는 못한다. 비밀값은 바꾼 뒤에도 끝 4자리만 보인다.
+   */
+  "integrations.manage": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
 } as const satisfies Record<string, CapabilityPolicy>;
 
 export type Capability = keyof typeof CAPABILITIES;

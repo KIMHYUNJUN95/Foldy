@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       await finish({ status: "failed", error: "forbidden" });
       continue;
     }
-    const posted = await postDailyReportToSlack(row.body);
+    const posted = await postDailyReportToSlack(row.organization_id, row.body);
     if (!posted.ok) {
       failed += 1;
       await finish({ status: "failed", error: posted.reason });

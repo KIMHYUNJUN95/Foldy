@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { envChannelsAllowed, opsAlertWebhookAllowed, postToAutomationChannel } from "@/lib/automation/channels";
+import { envChannelsAllowed, hasOpsAlertRoute, isCardRejection, postOpsAlert, postToAutomationChannel } from "@/lib/automation/channels";
 import { collectHealthAlerts, type HealthAlert } from "@/lib/automation/health";
 import { reservationShortcutPath } from "@/lib/reservation-shortcut";
 import {
@@ -69,7 +69,6 @@ import { computeNextWake, hhmmToMinutes, isPastRetryDeadline, isScheduledSendDue
 import { acquireBeds24Lock, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
 import { getDictionary } from "@/lib/i18n";
 import { getCanonicalPropertyName, getDisplayRoomLabel, getCanonicalRoomLabel } from "@/lib/room-label-normalization";
-import { postSlackText } from "@/lib/slack-notify";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { ymdShift } from "@/lib/tokyo-date";
 import type { Database, Json } from "@/types/database";
@@ -162,12 +161,13 @@ async function deliver(supabase: Client, item: Delivery): Promise<DeliveryResult
     return "failed";
   }
 
+  // 받는 곳은 회사별(0-A-2) — 봇 채널 → 회사 웹훅 → Haru 만 env. 다른 회사는 env 로 새지 않는다.
   let sent = item.slack
     ? await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.slack.text, item.slack.blocks)
     : await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.text);
-  // 안전망 — Slack 이 카드 모양을 거절하면(400 · invalid_blocks 등) 같은 알림을 **글 모양으로 바로 다시** 보낸다.
+  // 안전망 — Slack 이 카드 모양을 거절하면(웹훅 400 · 봇 invalid_blocks) 같은 알림을 **글 모양으로 바로 다시** 보낸다.
   // 카드 모양 문제로 알림 자체가 안 나가는 일이 없게(2026-10-07 사용자 요구 「문제없이 발송」).
-  if (item.slack && !sent.ok && sent.reason === "http_400") {
+  if (item.slack && !sent.ok && isCardRejection(sent.reason)) {
     console.warn("[automation] card rejected — sending as text", { job: item.jobKey });
     sent = await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.text);
   }
@@ -292,17 +292,18 @@ async function recordSkip(
 // ── 실패 알림 ────────────────────────────────────────────────────────────
 
 /**
- * 운영 경보 채널(`SLACK_OPS_ALERT_WEBHOOK_URL`)로 대신 보내기 — **`AUTOMATION_ENV_CHANNELS_ORG_ID` 회사만**(2026-12-03 점검 H1).
- * 다른 회사는 보내지 않고 「받을 곳 없음」 건너뜀 줄만 남긴다(관제실 기록에서 보이게). 보내는 회사는 줄을 먼저 잡아 같은 키는
- * 한 번만, 실패하면 키를 놓는다(다음 틱 · 다음 구간에 다시).
+/**
+ * 그 회사의 운영 경보 자리(`ops_alert` — 봇 · 회사 웹훅, 기본 회사만 env `SLACK_OPS_ALERT_WEBHOOK_URL`)로 대신 보내기.
+ * 받을 곳이 없으면 보내지 않고 「받을 곳 없음」 건너뜀 줄만 남긴다(관제실 기록에서 보이게 — 기본 회사는 남기지 않는다).
+ * 보내는 회사는 줄을 먼저 잡아 같은 키는 한 번만, 실패하면 키를 놓는다(다음 틱 · 다음 구간에 다시).
  */
 async function sendOpsFallback(
   supabase: Client,
   organizationId: string,
   input: { dedupeKey: string; text: string; meta: Record<string, unknown> },
 ): Promise<"sent" | "duplicate" | "failed" | "no_route"> {
-  if (!opsAlertWebhookAllowed(organizationId)) {
-    // 지정한 회사인데 웹훅만 없으면 기록하지 않는다 — 나중에 연결하면 계속되는 문제가 그때 한 번 나간다.
+  if (!(await hasOpsAlertRoute(organizationId))) {
+    // 기본 회사인데 경로만 없으면 기록하지 않는다 — 나중에 연결하면 계속되는 문제가 그때 한 번 나간다.
     if (!envChannelsAllowed(organizationId)) {
       await recordSkip(supabase, organizationId, "failure_alert", {
         dedupeKey: `${input.dedupeKey}:no_route`,
@@ -320,7 +321,7 @@ async function sendOpsFallback(
     .select("id")
     .single();
   if (claimed.error) return claimed.error.code === "23505" ? "duplicate" : "failed";
-  const posted = await postSlackText(input.text);
+  const posted = await postOpsAlert(organizationId, input.text);
   await supabase
     .from("automation_runs")
     .update(
@@ -336,9 +337,9 @@ async function sendOpsFallback(
 }
 
 /**
- * 실패 알림 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있으면 거기로(언어마다), 아니면 운영 경보 채널(`sendOpsFallback`).
+ * 실패 알림 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있으면 거기로(언어마다), 아니면 그 회사의 운영 경보 자리(`sendOpsFallback`).
  * **업무 채널로 대신 보내지 않는다**(저쪽은 일일 → 청소 채널로 넘겼다).
- * 같은 제목 · 내용은 15분 동안 한 번(저쪽 `sync_alert_dedupe` 와 같은 창) — 운영 경보 채널도 같은 키로.
+ * 같은 제목 · 내용은 15분 동안 한 번(저쪽 `sync_alert_dedupe` 와 같은 창) — 운영 경보 자리도 같은 키로.
  */
 export async function notifyAutomationFailure(
   supabase: Client,
@@ -418,7 +419,7 @@ async function sendSystemAlert(supabase: Client, organizationId: string, alert: 
     }
     return result;
   }
-  // 운영 경보 채널 — 같은 사건은 한 번(줄을 먼저 잡는다, 실패하면 키를 놓아 다음 점검에 다시).
+  // 그 회사의 운영 경보 자리 — 같은 사건은 한 번(줄을 먼저 잡는다, 실패하면 키를 놓아 다음 점검에 다시).
   return sendOpsFallback(supabase, organizationId, {
     dedupeKey: `system:${alert.key}:ops`,
     meta: { health: alert.kind },

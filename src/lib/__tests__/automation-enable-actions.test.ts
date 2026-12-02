@@ -21,7 +21,7 @@ vi.mock("@/lib/admin-session", () => ({
   }),
 }));
 vi.mock("@/lib/ops-admin", () => ({ canAccessOpsAdmin: () => true }));
-vi.mock("@/lib/automation/channels", () => ({ listAutomationChannels: () => state.channels }));
+vi.mock("@/lib/automation/channels", () => ({ listAutomationChannels: async () => state.channels }));
 vi.mock("@/lib/automation/data", () => ({
   loadAutomationBuildings: async () => [],
   loadAssignees: vi.fn(),

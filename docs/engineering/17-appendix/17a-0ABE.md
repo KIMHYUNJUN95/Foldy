@@ -201,6 +201,65 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 
 **(나) Slack 주소(비밀) → 비밀 보관 자리** — **0-A-2 로 넘김(0-A-1 범위 아님)**
 
+> **(a) 공용 표 구현됨 — 202612020009, 운영 적용 전**(2026-12-02). 아래 설계에서 바뀐 점: `purpose` 는 Slack 전용이 아니라
+> 공용 규칙 `^[a-z][a-z0-9]*(\.[a-z0-9_]+)+$`(≤ 100자, 예 `slack.webhook.daily_report` · `slack.bot_token` · `beds24.refresh_token`),
+> `last4` · `updated_by` 칸 추가, 지우기 함수 `delete_org_secret` 추가, 연결 표 `organization_integrations` · Slack 자리 표
+> `organization_slack_targets` 를 같은 파일에서 만든다. 참조 줄을 지우면 AFTER DELETE 트리거가 Vault 줄도 지운다(매일 정리 작업 없음).
+> Slack 자리 이름은 `daily_report` · `ops_alert` · 자동화는 `'automation.' || lower(channel_key)`(`automationSlackTarget()`).
+> 번호: 0009 = 공용 표 · 0010 = 권한 키 시드(따로, 대표 · 전무 + 개인 부여 · 개발자 통과 — 2026-12-02) · **0011 = 0-A-2 Slack** · 0012 = 0-C-1 Beds24. 자세한 칸 · 권한은 `docs/engineering/04-data-model.md` · `05-rls-permissions.md`
+> 「공용 연동 표」. 앱 도우미(`src/lib/org-secrets.ts`)와 호출부는 0-A-2 몫.
+>
+> **(b) 0-A-2 Slack 서버 · DB 구현됨 — 202612020011, 운영 적용 전 · 화면 없음**(2026-12-02). 아래 옛 설계(웹훅만)에서 바뀐 점:
+> - **받는 곳 고르기 한 곳** `src/lib/slack/destination.ts` `resolveSlackDestination(org, target)`: ① 봇 채널(OAuth 연결 `connected`
+>   + 그 자리 `organization_slack_targets` 가 켜져 있고 상태가 `not_in_channel` · `channel_not_found` · `archived` 아님) →
+>   ② 회사 웹훅 비밀(`slack.webhook.<target>`, Vault) → ③ **기본 회사만** env(`SLACK_DAILY_REPORT_WEBHOOK_URL` ·
+>   `SLACK_OPS_ALERT_WEBHOOK_URL` · `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL`) → 없음(`not_configured`, 보내지 않음).
+>   한 번에 한 곳만 — 봇이 실패해도 웹훅으로 다시 보내지 않는다. DB 읽기 실패는 「없음」으로 본다.
+>   기본 회사 = `PLATFORM_HOME_ORGANIZATION_ID`, 비어 있으면 `BEDS24_DEFAULT_ORGANIZATION_ID`, 둘 다 비면 env 를 아무도 못 탄다(`src/lib/platform-home.ts`).
+> - **호출부 바꿈**(Haru 는 env 그대로라 주소 · 본문 같음): 자동화 `postToAutomationChannel(org, key, …)`(`channels.ts`) ·
+>   실행기 카드 거절 → 글 다시 보내기는 웹훅 `http_400` + 봇 `invalid_blocks(_format)`(`isCardRejection`) · 실패 알림 / 시스템 경보
+>   `postOpsAlert` · `hasOpsAlertRoute`(`runner.ts`) · 관제실 채널 목록 · 「경보 갈 곳 있음」 회사별(`console-data.ts`) · 저장 / 켜기 검사
+>   (`ops-automation.ts`) · 업무일지 `postDailyReportToSlack(org, text)`(지금 보내기 · 예약 틱). 바꾸지 않음: Beds24 리뷰 동기화
+>   건강 경보(`src/app/api/beds24/reviews-sync/health/route.ts` → `slack-notify.ts`, 플랫폼 경보라 env 그대로).
+> - **OAuth(봇)**: `GET /api/integrations/slack/install` → Slack 동의 → `GET /api/integrations/slack/callback` → `/admin/ops/automation?slack=<코드>`
+>   로 돌아감(있는 화면 — 연결 화면이 생기면 `SLACK_SETTINGS_PATH` 상수 하나만 바꾼다. 설치 시작도 `integrations.manage` 없으면 `?slack=forbidden`). 상태값은 HMAC 서명(`SLACK_STATE_SECRET`) + httpOnly 쿠키(10분, 경로 `/api/integrations/slack`) 둘 다 맞아야 한다.
+>   봇 권한 6개 `chat:write` · `chat:write.public` · `channels:read` · `groups:read` · `channels:manage` · `groups:write`.
+>   토큰은 Vault `slack.bot_token`. 다시 연결은 같은 줄을 고친다 · 다른 워크스페이스면 자리 채널 · 채널 목록 캐시를 비운다. **옛 토큰은 `auth.revoke`
+>   하지 않고 우리 Vault 에서만 새 토큰으로 덮어쓴다**(2026-12-02 재리뷰 — 같은 앱 · 같은 워크스페이스는 같은 봇 토큰이라, 확인 뒤 다른 회사가 옛 팀을
+>   잡으면 무효화가 그 회사를 끊는다). **옛 워크스페이스의 앱 제거는 그 워크스페이스 관리자가 Slack 에서.** 끊기(`disconnectSlackIntegration`)의
+>   revoke 는 남긴다 — 우리 줄이 살아 있는 동안 0011 부분 유니크 인덱스가 다른 회사의 같은 팀 연결을 막는다.
+>   같은 회사가 동시에 설치해 23505 가 나면 이긴 줄이 우리 회사 것인지 다시 읽어 되돌리지 않고(이긴 토큰을 지우지 않음) 그 줄을 고친다 — 다른 회사
+>   것일 때만 `workspace_in_use`. **경합은 닫힌 쪽으로(fail-closed)**: 비밀 → 줄 순서는 두고(줄을 먼저 바꾸면 connected 줄이 옛 토큰을 가리키는 틈이
+>   생긴다), 모든 쓰기 뒤 Vault 토큰 = 내가 쓴 토큰 · 살아 있는 줄 팀 = 내 팀인지 다시 읽어 맞춰 본다. 어긋나거나, 23505 뒤 다시 쓰기 · 줄 고치기가
+>   실패하면(줄 고치기 23505 = 그 사이 다른 회사가 팀을 잡음 포함) 우리 줄을 `needs_reconnect`(`last_error_code = install_conflict`)로 내리고
+>   **우리 Vault 토큰을 지운 뒤** `install_conflict` 를 돌려준다(콜백 `?slack=install_conflict`). 토큰 팀 ≠ 줄 팀으로 남으면 나중 끊기의 revoke 가
+>   다른 회사를 끊을 수 있어서다. 내려갈 때 **운영 경보 한 번**: 플랫폼 기본 회사(`PLATFORM_HOME_ORGANIZATION_ID`)의 `ops_alert` 로
+>   `postOpsAlert` 재사용, 내용은 회사 id · 이유 코드만(토큰 없음). 줄을 내리고 토큰을 지운 뒤 보내므로 끊긴 회사 봇은 타지 않고, 경보 실패도 결과는
+>   `install_conflict` 그대로(다시 보내지 않음). 같은 회사 · 같은 팀(= 같은 토큰) 동시 연결은 다시 확인이 통과해 둘 다 `ok`. 화면 문구(예정, 화면 단계에서
+>   i18n ko · ja · en): 「동시에 연결을 시도해서 다시 연결이 필요해요」. 시험 `slack-failure-paths.test.ts` B6 · B7(끼어든 순서 A 비밀 → B 비밀 → B 줄
+>   → A 줄 포함) · 「install_conflict 운영 경보 · 같은 팀 동시 연결」.
+>   **남은 틈:** 23505 가 아닌 줄 쓰기 실패는 옛 토큰으로 되돌리고 needs_reconnect 표시를 안 함. 같은 회사 요청이 겹치면 어긋날 수 있음. 0-C-2 이후에
+>   다룸(로그는 회사 id · 오류 코드만).
+>   **한 Slack 워크스페이스는 한 회사에만**(0011 부분 유니크 인덱스 + 앱 사전 검사). **Slack 워크스페이스 하나 = 회사 하나 — 봇 토큰을 나눠 쓰면
+>   한쪽이 끊을 때 다른 회사도 끊긴다**(같은 앱 · 같은 워크스페이스는 같은 토큰). 운영에서 잠금을 풀 때(회사가 옮겨 가는데 옛 회사가 안 끊음)는
+>   **플랫폼 관리자가 옛 회사 줄을 `disconnected` 로 바꾸는** 것이 절차다(0011 잠금 코드는 그대로). `workspace_in_use` 화면 안내는 화면 단계 몫.
+>   끊기는 토큰 지움 + `disconnected`, 자리 채널은 남김 · 채널 목록 캐시 비움. **토큰 지우기가 실패하면 `secret_failed` 로 돌려주고 `disconnected` 로 바꾸지 않는다.**
+> - **서버 액션** `src/actions/slack-integration.ts`(관리 웹 전용, `forbidden` 반환): 보기 `getSlackIntegrationStatus`(`integrations.read`) ·
+>   나머지 `integrations.manage` — `saveSlackWebhook` · `testSlackConnection` · `testSlackTarget` · `listSlackChannels` ·
+>   `createSlackChannel` · `setSlackTargetChannel` · `recheckSlackTarget` · `disconnectSlack`. 화면에는 끝 4자리 · 채널 이름만.
+> - **오류 → 상태**(`src/lib/slack/errors.ts`): `not_in_channel` · `channel_not_found` → 자리 상태 그대로 · `is_archived` → `archived` ·
+>   `token_revoked` · `account_inactive` · `invalid_auth` → 연결 `needs_reconnect` · `ratelimited`(429) · `fetch_failed` · `timeout` · `http_5xx` 는
+>   「다시 시도 가능」 표시만(실제로 다시 보내지 않는다). 보내기 결과는 연결 / 자리 줄 `last_error_code` · `last_error_at` 에 기록하되 기록 실패가 보내기를 막지 않는다.
+>   업무일지 웹훅에 10초 제한이 새로 붙었다 — 넘으면 던지지 않고 `timeout`, `sendDailyReportToSlack` 은 `{ reason: 'error', code: 'timeout' }`.
+>   env 주소 모양이 틀린 것(`bad_host` · `invalid_url`)은 예전처럼 `not_configured`.
+> - **봇 실패 → 운영 경보(고리 없음)**: 자동화 보내기 실패 → `notifyAutomationFailure(send_failed)` → 실패 알림 받는 곳 또는 `ops_alert` 로 **한 번**.
+>   그 경보 보내기가 또 실패해도 새 알림을 만들지 않는다. 토큰이 끊긴(`needs_reconnect`) 회사는 경보도 봇을 타지 않는다
+>   (`src/lib/__tests__/slack-failure-paths.test.ts`). 업무일지 실패는 경보로 가지 않고 지금 보내기는 결과로, 예약 틱은 예약 줄 오류로 남는다.
+> - **운영 적용 전 체크리스트**: ① Vercel 에 `PLATFORM_HOME_ORGANIZATION_ID`(= Haru 조직 id) 넣기(필수 — `BEDS24_DEFAULT_ORGANIZATION_ID` 대체는 임시, 넣은 뒤 코드에서 지움)
+>   ② 0009 → 0010 → 0011 순서 적용 ③ OAuth 를 켤 때만 `SLACK_CLIENT_ID` · `SLACK_CLIENT_SECRET` · `SLACK_STATE_SECRET` · `SLACK_OAUTH_REDIRECT_URI`.
+> - **남은 것**: 설정 화면(`/admin/settings/integrations`)과 문구 · 관제실 「채널이 없어요」 안내 문구(i18n `noChannels` · `channelHint`,
+>   아직 env 안내)를 새 연결 방식으로 바꾸기 — 화면 작업 몫.
+
 Slack incoming webhook 주소는 그 자체가 쓰기 권한이라 비밀이다. **0-C 의 K1(회사별 Beds24 열쇠를 어디에 두나)과 같은 방식**을 쓴다.
 K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기도 같게 설계한다:
 

@@ -36,6 +36,7 @@ import {
   MAX_CAPTURED_MESSAGES_CHARS,
   prepareCapturedMessagesPayload,
   shouldCaptureWebhookMessages,
+  shouldCaptureWebhookMessagesForOrgs,
 } from "@/lib/guest-messages/webhook-ingest";
 
 const RECEIVED = "2026-11-12T03:00:00.000Z";
@@ -858,6 +859,47 @@ describe("settings + capture flag", () => {
     expect(shouldCaptureWebhookMessages(ENVELOPE, "0")).toBe(false);
     expect(shouldCaptureWebhookMessages({ ...ENVELOPE, messages: [] }, "1")).toBe(false);
     expect(shouldCaptureWebhookMessages({ booking: { id: 1 } }, "1")).toBe(false);
+  });
+});
+
+describe("원문 기록 = env AND 배달에 든 회사들의 칸(PMS 0-A-1 ④)", () => {
+  const ORG_A = "00000000-0000-4000-8000-00000000000a";
+  const ORG_B = "00000000-0000-4000-8000-00000000000b";
+  const run = (opts: { flag?: string; orgs: Record<string, string | null>; allowed: string[] }) =>
+    shouldCaptureWebhookMessagesForOrgs({
+      body: ENVELOPE,
+      bookingPayloads: [ENVELOPE.booking, { ...ENVELOPE.booking, id: 2, propertyId: 999 }],
+      flag: opts.flag ?? "1",
+      resolveOrganizationId: async ({ externalPropertyId }) => opts.orgs[externalPropertyId ?? ""] ?? null,
+      orgAllowsCapture: async (id) => opts.allowed.includes(id),
+    });
+
+  it("env 가 꺼져 있으면 회사 칸을 읽지 않고 끔", async () => {
+    const orgAllowsCapture = vi.fn(async () => true);
+    await expect(
+      shouldCaptureWebhookMessagesForOrgs({
+        body: ENVELOPE,
+        bookingPayloads: [ENVELOPE.booking],
+        flag: undefined,
+        resolveOrganizationId: async () => ORG_A,
+        orgAllowsCapture,
+      }),
+    ).resolves.toBe(false);
+    expect(orgAllowsCapture).not.toHaveBeenCalled();
+  });
+
+  it("배달에 든 회사가 모두 켜야 기록(원문에 모든 예약이 같이 실린다)", async () => {
+    const orgs = { "176431": ORG_A, "999": ORG_B };
+    await expect(run({ orgs, allowed: [ORG_A, ORG_B] })).resolves.toBe(true);
+    await expect(run({ orgs, allowed: [ORG_A] })).resolves.toBe(false);
+  });
+
+  it("회사를 못 정하면 기록하지 않는다", async () => {
+    await expect(run({ orgs: {}, allowed: [ORG_A] })).resolves.toBe(false);
+  });
+
+  it("한 예약이라도 회사를 못 정하면 기록하지 않는다(정해진 회사가 켜 두어도 — L1)", async () => {
+    await expect(run({ orgs: { "176431": ORG_A }, allowed: [ORG_A, ORG_B] })).resolves.toBe(false);
   });
 });
 

@@ -92,8 +92,33 @@ describe("태블릿 찾기 — 여권 띠(MRZ)", () => {
     expect((await response.json()).error).toBe("mrz_required");
   });
 
-  it("CHECKIN_KIOSK_REQUIRE_MRZ=false 면 옛 앱처럼 이름만으로 찾는다", async () => {
+  it("CHECKIN_KIOSK_REQUIRE_MRZ=false 이고 회사 칸도 꺼져 있으면 옛 앱처럼 이름만으로 찾는다", async () => {
     vi.stubEnv("CHECKIN_KIOSK_REQUIRE_MRZ", "false");
+    db.tables.organization_settings = [{ organization_id: "org-1", checkin_kiosk_require_mrz: false }];
+    expect((await byPassport({ lastName: "ERIKSSON", firstName: "ANNA" })).status).toBe(200);
+  });
+
+  // PMS 0-A-1 ④ — 필수 = env OR 회사 칸. 새 회사(행 없음)는 필수.
+  it("env 가 false 여도 회사 칸이 켜져 있으면 띠 필수", async () => {
+    vi.stubEnv("CHECKIN_KIOSK_REQUIRE_MRZ", "false");
+    db.tables.organization_settings = [{ organization_id: "org-1", checkin_kiosk_require_mrz: true }];
+    const response = await byPassport({ lastName: "ERIKSSON", firstName: "ANNA" });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe("mrz_required");
+  });
+
+  it("env 가 false 여도 회사 설정 행이 없으면(새 회사) 띠 필수", async () => {
+    vi.stubEnv("CHECKIN_KIOSK_REQUIRE_MRZ", "false");
+    db.tables.organization_settings = [];
+    expect((await byPassport({ lastName: "ERIKSSON", firstName: "ANNA" })).status).toBe(400);
+  });
+
+  it("다른 회사의 칸은 보지 않는다", async () => {
+    vi.stubEnv("CHECKIN_KIOSK_REQUIRE_MRZ", "false");
+    db.tables.organization_settings = [
+      { organization_id: "org-1", checkin_kiosk_require_mrz: false },
+      { organization_id: "org-2", checkin_kiosk_require_mrz: true },
+    ];
     expect((await byPassport({ lastName: "ERIKSSON", firstName: "ANNA" })).status).toBe(200);
   });
 

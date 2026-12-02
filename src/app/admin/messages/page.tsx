@@ -14,7 +14,7 @@ import { loadChannelOverview, loadStallNotice } from "@/lib/guest-messages/chann
 import { inboxListKey, inboxSearchSlotKey, normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
 import { INBOX_STATUS_FILTERS, UUID_RE, parseChannelFilter, type InboxStatusFilter } from "@/lib/guest-messages/inbox-model";
 import { loadAutoPreviewBookings, loadAutoRuleSummaries, loadUpcomingAutoRuns } from "@/lib/guest-messages/auto-rules-server";
-import { isGuestMessageSendEnabled } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { creatableKinds } from "@/lib/guest-messages/task-link-model";
 import { countPendingCandidates } from "@/lib/guest-messages/reply-candidates-server";
 import { loadSavedReplies } from "@/lib/guest-messages/saved-replies-server";
@@ -86,10 +86,11 @@ export default async function AdminMessagesPage({
       console.error(`[guest-messages] auto ${what} read failed`, error instanceof Error ? error.message : "unknown");
       return null;
     };
-    const [rules, upcoming, previewBookings] = await Promise.all([
+    const [rules, upcoming, previewBookings, sendEnabled] = await Promise.all([
       loadAutoRuleSummaries(db, organizationId).catch(logFail("rules")),
       loadUpcomingAutoRuns(db, organizationId).catch(logFail("upcoming")),
       loadAutoPreviewBookings(db, organizationId).catch(logFail("preview bookings")),
+      isGuestMessageSendEnabledForOrg(db, organizationId),
     ]);
     const buildings = PROPERTY_MAP_META.map((meta) => ({
       key: CANONICAL_TO_BUILDING_KEY[meta.canonicalName],
@@ -105,7 +106,7 @@ export default async function AdminMessagesPage({
           upcoming={upcoming}
           previewBookings={previewBookings ?? []}
           buildings={buildings}
-          sendEnabled={isGuestMessageSendEnabled()}
+          sendEnabled={sendEnabled}
         />
       </div>
     );

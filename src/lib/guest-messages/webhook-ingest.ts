@@ -37,6 +37,38 @@ export function shouldCaptureWebhookMessages(body: unknown, flag: string | undef
   return hasNonEmptyMessagesArray(body);
 }
 
+/**
+ * 회사별 원문 기록(PMS 0-A-1 ④) — env `=1` AND 이 배달에 든 예약들의 회사가 **모두** 칸(`beds24_webhook_capture_messages`)을 켰을 때만.
+ * 원문 하나에 모든 예약이 같이 실리므로 한 회사라도 꺼 두었거나, 한 예약이라도 회사를 못 정하면 기록하지 않는다.
+ * 회사 정하기 · 칸 읽기는 주입(라우트가 `resolveMessageOrganization` · `isWebhookCaptureEnabledForOrg` 를 넘긴다).
+ */
+export async function shouldCaptureWebhookMessagesForOrgs(args: {
+  body: unknown;
+  bookingPayloads: readonly Beds24JsonRecord[];
+  resolveOrganizationId: (ids: { externalPropertyId: string | null; externalRoomId: string | null }) => Promise<string | null>;
+  orgAllowsCapture: (organizationId: string) => Promise<boolean>;
+  flag?: string | undefined;
+}): Promise<boolean> {
+  const flag = "flag" in args ? args.flag : process.env.BEDS24_WEBHOOK_CAPTURE_MESSAGES;
+  if (!shouldCaptureWebhookMessages(args.body, flag)) return false;
+  const organizationIds = new Set<string>();
+  for (const payload of args.bookingPayloads) {
+    const context = readBookingContext(payload);
+    const organizationId = await args.resolveOrganizationId({
+      externalPropertyId: context?.externalPropertyId ?? null,
+      externalRoomId: context?.externalRoomId ?? null,
+    });
+    // 한 예약이라도 회사를 못 정하면 기록하지 않는다 — 원문에 그 예약도 같이 실린다(2026-12-02 검토 L1).
+    if (!organizationId) return false;
+    organizationIds.add(organizationId);
+  }
+  if (organizationIds.size === 0) return false;
+  for (const organizationId of organizationIds) {
+    if (!(await args.orgAllowsCapture(organizationId))) return false;
+  }
+  return true;
+}
+
 /** 임시 원문 상한(글자). 넘으면 앞부분 표본 + 길이만(거절 배달 `capRejectedBody` 와 같은 방식, 메시지 이력이 길어 상한은 넉넉히). */
 export const MAX_CAPTURED_MESSAGES_CHARS = 60_000;
 export const CAPTURED_MESSAGES_SAMPLE_CHARS = 12_000;

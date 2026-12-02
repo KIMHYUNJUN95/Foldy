@@ -220,3 +220,78 @@ describe("손님 메시지 번역 사용량(translation_usage) 합치기 — 202
     expect(await createTranslationBudget({ strict: true }).reserve(10)).toBe(false);
   });
 });
+
+describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 0-A-1 ③", () => {
+  const OTHER = "00000000-0000-4000-8000-000000000901";
+  beforeEach(() => {
+    process.env.DEEPL_API_KEY = "k:fx";
+  });
+  afterEach(() => {
+    delete process.env.DEEPL_API_KEY;
+  });
+
+  const rpcArgs: Array<{ name: string; args: Record<string, unknown> }> = [];
+  function withDb(settings: Record<string, unknown>[], rpc: Record<string, number>, rows: Record<string, unknown>[] = []) {
+    const fake = createComplaintsFakeDb({
+      tables: { external_reviews: [reviewRow()], review_translations: rows, organization_settings: settings },
+    });
+    const calls: string[] = [];
+    rpcArgs.length = 0;
+    state.db = new Proxy(fake.client as object, {
+      get(target, key) {
+        if (key === "rpc")
+          return async (name: string, args: Record<string, unknown>) => (
+            calls.push(name), rpcArgs.push({ name, args }), { data: rpc[name] ?? 0, error: null }
+          );
+        return (target as Record<string | symbol, unknown>)[key];
+      },
+    });
+    return calls;
+  }
+
+  it("회사 한도가 없으면 회사 쪽은 읽지 않는다(지금 질의 그대로)", async () => {
+    const calls = withDb([], { translation_usage_since: 100 });
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(true);
+    expect(calls).toEqual(["translation_usage_since"]);
+  });
+
+  it("회사 한도가 낮으면 그 회사 합(리뷰 + 손님 메시지)으로 막는다 — 다른 회사 리뷰는 안 센다", async () => {
+    const row = (org: string, n: number) => ({
+      id: `r-${org}`,
+      organization_id: org,
+      external_review_id: "x",
+      source_part: "review",
+      target_locale: "ko",
+      translated_text: "x",
+      source_char_count: n,
+      translated_at: thisMonth,
+      source_text_hash: "x",
+    });
+    const settings = [{ organization_id: ORG, translation_monthly_char_cap: 1_000 }];
+    const calls = withDb(settings, { translation_usage_since: 0, translation_usage_since_org: 500 }, [row(ORG, 400), row(OTHER, 90_000)]);
+    const budget = createTranslationBudget({ organizationId: ORG });
+    expect(await budget.reserve(100)).toBe(true); // 400 + 500 + 100 = 1,000
+    expect(await budget.reserve(1)).toBe(false);
+    expect(calls).toContain("translation_usage_since_org");
+  });
+
+  it("달 시작 = 도쿄 1일 0시 — 플랫폼 합 · 회사 합 모두(UTC 1일 0시 아님, L5)", async () => {
+    vi.useFakeTimers();
+    // 2026-11-30T16:00Z = 도쿄 12월 1일 01:00 → 12월 달. UTC 로 자르면 11월이 된다.
+    vi.setSystemTime(new Date("2026-11-30T16:00:00.000Z"));
+    try {
+      withDb([{ organization_id: ORG, translation_monthly_char_cap: 1_000 }], { translation_usage_since: 0, translation_usage_since_org: 0 });
+      await createTranslationBudget({ organizationId: ORG }).reserve(1);
+      const sinces = rpcArgs.map((call) => call.args.p_since);
+      expect(rpcArgs.map((call) => call.name).sort()).toEqual(["translation_usage_since", "translation_usage_since_org"]);
+      expect(new Set(sinces)).toEqual(new Set(["2026-12-01T00:00:00+09:00"]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("회사 한도는 45만 자를 넘지 못한다", async () => {
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: 9_000_000 }], { translation_usage_since: 449_995 });
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(false);
+  });
+});

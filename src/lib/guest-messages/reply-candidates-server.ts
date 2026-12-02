@@ -20,8 +20,9 @@ import {
   tokyoMonthBounds,
   tokyoMonthsAgoStart,
 } from "@/lib/guest-messages/ai-assist-model";
-import { callGuestJsonModel, parseVector, savedReplyVectors, secretsOf, type GuestJsonCall } from "@/lib/guest-messages/ai-assist-server";
-import { GUEST_AI_CONFIG, guestAiMonthlyCapMicroUsd, hasAnthropicKey, hasVoyageKey, isGuestAiFake } from "@/lib/guest-messages/ai-config";
+import { callGuestJsonModel, guestAiCapsFor, parseVector, savedReplyVectors, secretsOf, type GuestJsonCall } from "@/lib/guest-messages/ai-assist-server";
+import { buildGuestInfoSystem, buildSavedReplySystem } from "@/lib/guest-messages/ai-business-context";
+import { GUEST_AI_CONFIG, hasAnthropicKey, hasVoyageKey, isGuestAiFake } from "@/lib/guest-messages/ai-config";
 import { GUEST_LANGS, type GuestLang, type Localized } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo, loadBuildingGuestInfos, saveBuildingGuestInfo, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import {
@@ -48,6 +49,8 @@ import {
 import { settleStaleRun } from "@/lib/guest-messages/reply-candidates-view";
 import { validateSavedReplyInput } from "@/lib/guest-messages/saved-reply-model";
 import { createSavedReply, loadSavedReplies } from "@/lib/guest-messages/saved-replies-server";
+import { getOrgAiBusinessPhrase } from "@/lib/org-settings";
+import { isMissingRpcFunctionError } from "@/lib/org-settings-model";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 import type { Database, Json } from "@/types/database";
 
@@ -286,13 +289,25 @@ export type StartRunResult = { ok: true; runId: string } | { ok: false; error: "
 /** 실행 줄 하나 잡기 — 조직마다 하나만, 한 달 상한 안에서 `runReserveMicroUsd` 를 먼저 잡는다(DB 함수, 잠금 안). */
 export async function startCandidateRun(db: Client, organizationId: string, userId: string, now = new Date()): Promise<StartRunResult> {
   if (!candidatesAvailable()) return { ok: false, error: "unavailable" };
-  const { data, error } = await db.rpc("guest_reply_candidate_run_start", {
+  // 두 겹 한도(회사 · 플랫폼) — 문서 17a 「0-A ③」.
+  const caps = await guestAiCapsFor(db, organizationId);
+  const baseArgs = {
     p_organization_id: organizationId,
     p_user_id: userId,
     p_since: tokyoMonthBounds(now).start,
-    p_cap_micro_usd: guestAiMonthlyCapMicroUsd(),
     p_reserve_micro_usd: CANDIDATE_RULES.runReserveMicroUsd,
+  };
+  let started = await db.rpc("guest_reply_candidate_run_start_v2", {
+    ...baseArgs,
+    p_org_cap_micro_usd: caps.orgCapMicroUsd,
+    p_platform_cap_micro_usd: caps.platformCapMicroUsd,
   });
+  // 마이그레이션 202612020008 전(코드가 먼저 나감): v2 함수가 없으면 예전 v1(플랫폼 전체 한도 하나)로 — 검토 M2.
+  if (started.error && isMissingRpcFunctionError(started.error.code)) {
+    console.error("[guest-candidates] run_start_v2 missing — falling back to v1 (platform cap only)", { code: started.error.code });
+    started = await db.rpc("guest_reply_candidate_run_start", { ...baseArgs, p_cap_micro_usd: caps.platformCapMicroUsd });
+  }
+  const { data, error } = started;
   if (error) {
     console.error("[guest-candidates] run start failed", { code: error.code });
     return { ok: false, error: "failed" };
@@ -364,28 +379,6 @@ const GUEST_INFO_SCHEMA = {
   required: ["fields"],
   additionalProperties: false,
 } as const;
-
-const NEVER_SECRETS = `Never write any door code, entry code, keypad or keybox number, lock code, room passcode, Wi-Fi network name or Wi-Fi password — not even partly, not even as an example. Masked parts appear as […]; never guess what they were. If an answer only makes sense with such a value, skip it.`;
-
-export const SAVED_REPLY_SYSTEM = `You help the staff of a small group of short-stay accommodation buildings in Tokyo turn questions guests ask again and again into reusable saved replies.
-You get groups of similar guest questions, each with the replies staff actually sent, newest first.
-For each group write one saved reply that works for any building:
-- Newer replies win. If replies disagree, follow the newest ones and say so in "note".
-- Use only these placeholders where a guest-specific value belongs: {guest_name} {checkin_date} {checkout_date} {nights} {building} {room}. No other braces.
-- Do not include building-specific facts (addresses, times that differ by building, codes). Those belong to the building info, not to a saved reply.
-- ${NEVER_SECRETS}
-- "title": a short name staff will see (Korean about 2–8 words). "question": the typical question in one short line. "body": the reply, polite and short, in Korean, Japanese and English. "note": one short line for staff, or empty strings.
-- Set "skip": true (with empty strings) for a group that is a one-off, depends on one booking, complains about something specific, or would need a secret.
-Return exactly one entry per group, using the group's index.`;
-
-export const GUEST_INFO_SYSTEM = `You read replies the staff of one short-stay building in Tokyo sent to guests, and pull out the building's standing guest information.
-Only these fields: checkIn (check-in time and how), checkOut (check-out time and how), luggage (luggage storage before check-in / after check-out), parking, trash (rubbish sorting and where to put it), directions (how to get to the building).
-Rules:
-- Use only what the replies say. Each value must be backed by the numbered replies listed in "support".
-- Newer replies win. If replies give different answers over time (for example check-out 10:00 earlier, 11:00 later), return each distinct answer as its own option with its own support — do not merge them.
-- Keep each value short and written for guests, in Korean, Japanese and English.
-- ${NEVER_SECRETS}
-- Skip a field (leave it out) when the replies do not clearly state it.`;
 
 type JsonCall = GuestJsonCall;
 
@@ -624,6 +617,8 @@ async function extractSavedReplies(
   const batches: Array<typeof masked> = [];
   for (let start = 0; start < masked.length; start += CANDIDATE_RULES.clustersPerCall) batches.push(masked.slice(start, start + CANDIDATE_RULES.clustersPerCall));
 
+  // 지시문 첫 줄 「어떤 숙소인가」 = 회사 데이터(PMS 0-A-1 ⑤). 한 번만 읽는다.
+  const savedReplySystem = isGuestAiFake() ? "" : buildSavedReplySystem(await getOrgAiBusinessPhrase(db, organizationId));
   let made = 0;
   await eachLimited(batches, 3, async (batch) => {
     if (!budgetLeft(totals)) return;
@@ -638,7 +633,7 @@ async function extractSavedReplies(
     let parsed: unknown;
     if (isGuestAiFake()) parsed = fakeSavedReplyOutput(batch);
     else {
-      const call = await callJsonModel(SAVED_REPLY_SYSTEM, user, SAVED_REPLY_SCHEMA, 6000);
+      const call = await callJsonModel(savedReplySystem, user, SAVED_REPLY_SCHEMA, 6000);
       addUsage(totals, call);
       if (!call.ok) return;
       parsed = call.parsed;
@@ -705,6 +700,7 @@ async function extractGuestInfo(
     seen.set(key, set);
   }
 
+  const guestInfoSystem = isGuestAiFake() ? "" : buildGuestInfoSystem(await getOrgAiBusinessPhrase(db, organizationId));
   let made = 0;
   await eachLimited(buildings, 4, async (building) => {
     const property = building.canonicalName;
@@ -741,7 +737,7 @@ async function extractGuestInfo(
     let parsed: unknown;
     if (isGuestAiFake()) parsed = fakeGuestInfoOutput(replies, open);
     else {
-      const call = await callJsonModel(GUEST_INFO_SYSTEM, user, GUEST_INFO_SCHEMA, 4000);
+      const call = await callJsonModel(guestInfoSystem, user, GUEST_INFO_SCHEMA, 4000);
       addUsage(totals, call);
       if (!call.ok) return;
       parsed = call.parsed;

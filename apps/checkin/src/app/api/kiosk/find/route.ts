@@ -17,6 +17,7 @@ import {
   pickByCode,
 } from "@/lib/kiosk/find";
 import { parseMrzStrip } from "@/lib/kiosk/mrz";
+import { readOrgRequiresMrz } from "@/lib/kiosk/org-settings";
 import { discardAttempts, markSucceeded, priorAttempts, recordPending } from "@/lib/guest/attempts";
 import { holdSession, kioskStayOf, readNameCandidates, readStayLanguage, readStaysByCode, type KioskStayRow } from "@/lib/kiosk/store";
 import { createCheckinServiceClient } from "@/lib/supabase/service";
@@ -57,7 +58,12 @@ export async function POST(request: Request) {
     const input = parsed.data;
     const now = new Date();
     // 성 · 이름만으로는 방 번호까지 열리므로 띠가 기본 필수(2026-11-13). 틀림으로 세지 않는다 — 추측이 아니라 앱 쪽 문제다.
-    if (input.mode === "passport" && !input.mrz_raw && kioskRequireMrz(process.env.CHECKIN_KIOSK_REQUIRE_MRZ)) {
+    // 필수 = env OR 회사 칸(PMS 0-A-1 ④) — 새 회사(설정 행 없음)는 필수.
+    if (
+      input.mode === "passport" &&
+      !input.mrz_raw &&
+      (kioskRequireMrz(process.env.CHECKIN_KIOSK_REQUIRE_MRZ) || (await readOrgRequiresMrz(db, device.organization_id)))
+    ) {
       return json({ ok: false, error: "mrz_required" }, 400);
     }
 

@@ -2,11 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { runAutoMessagePlanner } from "@/lib/guest-messages/auto-scheduler";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
 import { isGuestMessageSendEnabled, outboxDeadlineFrom, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 손님 메시지 자동 안내 한 바퀴 — docs/product/47-guest-messaging.md §5-6.
 //
-// 조직마다: 계획(실행 줄 만들기 · 고치기) → 발송이 켜져 있으면(GUEST_MESSAGES_SEND_ENABLED=1) 보낼 시각이 된 줄을 큐에 넣고 →
+// 조직마다: 계획(실행 줄 만들기 · 고치기) → 발송이 켜져 있으면(env GUEST_MESSAGES_SEND_ENABLED=1 AND 회사 칸 guest_messages_send_enabled) 보낼 시각이 된 줄을 큐에 넣고 →
 // 기존 발송 작업 한 바퀴(직원 답장 먼저 · 자동 안내는 같은 POST 로 묶음 · 크레딧 선). Beds24 는 그 발송 작업만 부른다.
 // 정기 실행은 Supabase pg_cron 5분(`202611130006_guest_messages_cron.sql`, **운영 미적용** — 켜 둔 규칙이 있을 때만 부름). vercel.json 에는 없다.
 // 인가: `Authorization: Bearer <CRON_SECRET 또는 pg_cron 토큰>`(`authorizeGuestMessagesCron`). 둘 다 없으면 닫힌 채(404), 틀리면 403.
@@ -39,18 +40,20 @@ async function handle(request: NextRequest) {
     organizationIds = ((orgs.data ?? []) as Array<{ id: string }>).map((row) => row.id);
   }
 
+  // 플랫폼 스위치(env) AND 회사 칸(organization_settings.guest_messages_send_enabled) — PMS 0-A-1 ④.
   const sendEnabled = isGuestMessageSendEnabled();
   const results: Array<Record<string, unknown>> = [];
   for (const organizationId of organizationIds) {
     try {
-      const plan = await runAutoMessagePlanner(supabase, organizationId, { enqueue: sendEnabled });
+      const orgSendEnabled = sendEnabled && (await isGuestMessageSendEnabledForOrg(supabase, organizationId));
+      const plan = await runAutoMessagePlanner(supabase, organizationId, { enqueue: orgSendEnabled });
       const outbox =
-        sendEnabled && plan.enqueued > 0
+        orgSendEnabled && plan.enqueued > 0
           ? Date.now() >= deadlineMs
             ? ({ ran: false, reason: "time_budget" } as const)
-            : await runGuestOutbox(supabase, organizationId, { deadlineMs })
+            : await runGuestOutbox(supabase, organizationId, { deadlineMs, enabled: orgSendEnabled })
           : null;
-      results.push({ organizationId, ...plan, outbox: outbox?.ran ? outbox : (outbox?.reason ?? null) });
+      results.push({ organizationId, sendEnabled: orgSendEnabled, ...plan, outbox: outbox?.ran ? outbox : (outbox?.reason ?? null) });
     } catch (error) {
       console.error("[guest-messages/auto] run failed", error instanceof Error ? error.message : "unknown");
       results.push({ organizationId, error: "run_failed" });

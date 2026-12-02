@@ -389,6 +389,27 @@ describe("발송 작업", () => {
     expect(fake.rpcCalls.map((call) => call.name)).toContain("guest_conversation_apply_messages");
   });
 
+  it("회사별 칸 — env 켬 · A 회사 켬 · B 회사 끔이면 B 는 disabled(칸을 실제로 읽는다, PMS 0-A-1 ④)", async () => {
+    vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
+    fake.tables.organization_settings = [
+      { organization_id: ORG, guest_messages_send_enabled: true },
+      { organization_id: OTHER_ORG, guest_messages_send_enabled: false },
+    ];
+    await sendGuestReply({ conversationId: AIRBNB, body: "Hi", idempotencyKey: KEY });
+    const send = vi.fn(async (items: Array<{ outboxId: string }>) => ({
+      kind: "sent" as const,
+      items: items.map((item) => ({ outboxId: item.outboxId, ok: true as const, externalId: "beds24-556" })),
+      credit: { remaining: 900, resetsAt: null, requestCost: 1 },
+    }));
+    expect(await runGuestOutbox(fake.client as never, OTHER_ORG, { adapter: { send } })).toEqual({ ran: false, reason: "disabled" });
+    expect(send).not.toHaveBeenCalled();
+    const result = await runGuestOutbox(fake.client as never, ORG, { adapter: { send }, now: new Date(Date.now() + 1000) });
+    expect(result).toMatchObject({ ran: true, sent: 1 });
+    // 줄이 없는 회사 = 새 회사 기본값(꺼짐).
+    fake.tables.organization_settings = [];
+    expect(await runGuestOutbox(fake.client as never, ORG, { adapter: { send } })).toEqual({ ran: false, reason: "disabled" });
+  });
+
   it("어댑터가 던지면 잡은 줄을 「모름」으로 — 다시 보내지 않는다", async () => {
     await sendGuestReply({ conversationId: AIRBNB, body: "Hi", idempotencyKey: KEY });
     const send = vi.fn(async () => {

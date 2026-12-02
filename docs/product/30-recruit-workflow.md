@@ -132,6 +132,8 @@ Body:   { source?: "applications" | "applicants",
 2026-10-15 스토어 심사용 데모 조직(「Foldy Demo」)이 생겨 운영 DB 의 조직이 둘이 됐다 — 운영 Vercel 에는
 `RECRUIT_ORGANIZATION_ID` 를 Haru 조직으로 **반드시** 지정한다. 없으면 동기화가 매번 거부된다(10-15~16 하루 215회).
 
+**2026-12-02 PMS 0-A-1 — 회사 칸이 먼저**: `organization_settings.recruit_ingest_enabled` 가 켜진 회사가 **정확히 하나**면 그 회사(env 보다 먼저). **둘 이상이면 멈춘다**(env 가 있어도 — 남의 회사로 새지 않게). 켜진 회사가 없으면 위 방식(env → 유일한 조직 → 거부) 그대로. 판정 `pickRecruitOrganization`(`src/lib/org-settings-model.ts`), 읽기 `src/lib/recruit/ingest.ts`. 첫 고객 회사의 칸은 운영 SQL 로 켠다(07 「회사별 설정」).
+
 ## 4. 지원서 필드
 
 채용 사이트 폼(`ApplicationPage.tsx`)의 제출 객체를 그대로 받는다.

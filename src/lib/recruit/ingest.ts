@@ -2,6 +2,7 @@ import "server-only";
 import { resolveFirestoreProjectId } from "@/lib/recruit/firestore";
 import { normalizeApplication, type NormalizedApplication, type RecruitSource } from "@/lib/recruit/payload";
 import { isAllowedResumeSourceUrl } from "@/lib/recruit/resume-source";
+import { isMissingSettingsTableError, pickRecruitOrganization } from "@/lib/org-settings-model";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -30,29 +31,59 @@ export type IngestResult =
   | { ok: false; error: "invalid_payload" | "no_organization" | "write_failed" };
 
 /**
- * 지원서가 속할 조직.
+ * 지원서가 속할 조직(PMS 0-A-1 ③, 문서 30 「대상 회사」).
  *
- * 지금은 단일 조직 운영이라 `RECRUIT_ORGANIZATION_ID` 가 없으면 **유일한 조직**을 쓴다. 조직이 둘
- * 이상인데 환경변수가 없으면 **추측하지 않고 거부한다** — 남의 조직으로 지원서가 새는 것이 가장
- * 나쁜 실패다(조직 격리는 서버 관심사, CLAUDE.md §6).
+ * 1. `organization_settings.recruit_ingest_enabled = true` 인 회사가 **정확히 하나**면 그 회사.
+ * 2. 둘 이상이면 **멈춘다** — 어느 회사 지원서인지 메일만으로는 모른다. 남의 조직으로 지원서가 새는 것이
+ *    가장 나쁜 실패다(조직 격리는 서버 관심사, CLAUDE.md §6).
+ * 3. 하나도 없으면(운영 적용 SQL 전 · 표가 아직 없음) 예전 방식: `RECRUIT_ORGANIZATION_ID` → 조직이 하나뿐이면
+ *    그 조직 → 아니면 거부.
+ * 4. 표를 읽다 다른 오류(권한 · 연결 …)가 나면 **거부**(닫힌 쪽, 2026-12-02 검토 M1). 표가 없을 때(42P01 · PGRST205)만 3번.
+ * 켜진 회사와 env `RECRUIT_ORGANIZATION_ID` 가 다르면 경고 한 줄(켜진 회사가 이긴다 — 검토 L4).
  */
 export async function resolveRecruitOrganizationId(): Promise<string | null> {
-  const configured = process.env.RECRUIT_ORGANIZATION_ID?.trim();
-  if (configured) return configured;
-
   const supabase = getSupabaseServiceClient();
-  const { data, error } = await supabase.from("organizations").select("id").limit(2);
-  if (error) {
-    console.error("[recruit/ingest] organization lookup failed:", error.message);
-    return null;
+  let enabledIds: string[] = [];
+  const enabled = await supabase
+    .from("organization_settings")
+    .select("organization_id")
+    .eq("recruit_ingest_enabled", true)
+    .limit(2);
+  if (enabled.error) {
+    if (!isMissingSettingsTableError(enabled.error.code)) {
+      console.error("[recruit/ingest] organization_settings lookup failed — refusing:", enabled.error.code ?? "unknown");
+      return null;
+    }
+    console.error("[recruit/ingest] organization_settings table missing — falling back to env:", enabled.error.code);
+  } else {
+    enabledIds = (enabled.data ?? []).map((row) => row.organization_id);
   }
-  if (!data || data.length !== 1) {
-    console.error(
-      `[recruit/ingest] cannot resolve organization (found ${data?.length ?? 0}). Set RECRUIT_ORGANIZATION_ID.`,
+
+  const envId = process.env.RECRUIT_ORGANIZATION_ID?.trim() || null;
+  let onlyOrgIds: string[] = [];
+  if (enabledIds.length === 0 && !envId) {
+    const { data, error } = await supabase.from("organizations").select("id").limit(2);
+    if (error) {
+      console.error("[recruit/ingest] organization lookup failed:", error.message);
+      return null;
+    }
+    onlyOrgIds = (data ?? []).map((row) => row.id);
+  }
+
+  const pick = pickRecruitOrganization({ enabledIds, envId, onlyOrgIds });
+  if (pick.source === "settings" && envId && envId !== pick.organizationId) {
+    console.warn(
+      "[recruit/ingest] RECRUIT_ORGANIZATION_ID differs from the organization with recruit_ingest_enabled — using the settings one. Remove or fix the env value.",
     );
-    return null;
   }
-  return data[0].id;
+  if (pick.source === "multiple_enabled") {
+    console.error("[recruit/ingest] more than one organization has recruit_ingest_enabled — refusing. Turn it on for one only.");
+  } else if (pick.source === "ambiguous") {
+    console.error(
+      `[recruit/ingest] cannot resolve organization (found ${onlyOrgIds.length}). Turn on organization_settings.recruit_ingest_enabled or set RECRUIT_ORGANIZATION_ID.`,
+    );
+  }
+  return pick.organizationId;
 }
 
 /**

@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | 0-A ① | 최소숙박 덮어쓰기 버그 | 「어디서 온 값인지」를 달고, **방 기본값은 이미 있는 값을 절대 덮지 않는다**. 방 마스터 백필은 회사를 꼭 지정해야 돈다 | 없음(코드만) |
 | 0-A ② | 크론 주소 하드코딩 | GitHub 저장소 변수 `APP_BASE_URL` (비밀 아님) + 지금 주소를 기본값으로 | 선택: `202612010004_cron_base_url_vault.sql` |
-| 0-A ③ | 한 회사용 env → 회사별 설정 | `organization_settings` 표 하나(비밀 아닌 값) + Slack 주소는 **비밀 보관 자리**(0-C K1 과 같은 방식). env 는 「우리 회사 기본값」으로만 남겨 동작 변화 0 | `202612010001` ~ `202612010003` |
+| 0-A ③ | 한 회사용 env → 회사별 설정 | **0-A-1 구현됨 — 202612020007/8, 운영 적용 전.** `organization_settings` 표 하나(비밀 아닌 값 · 칸 7개). env 는 「플랫폼 비상 스위치」. Slack 주소(비밀) · Vault · `organization_secret_refs` 는 **0-A-2** | `202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql` (0-A-2 는 따로) |
 | 0-E | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 not null + 기본값(Asia/Tokyo · JPY · JP), `properties` 에는 비워 두면 회사 값을 물려받는 칸. 읽기 도우미 `src/lib/org-locale.ts`. 도쿄 코드는 **지금 안 바꾼다** | `202612010005_org_locale_columns.sql` |
 | 0-B | 조직 선택 · 전환 | 세션이 `profiles.last_used_organization_id` 를 **읽는다**(지금은 안 읽음). 전환은 서버 액션 → **전체 새로 불러오기**(실시간 채널 · 모듈 캐시 · SW 화면 캐시를 한 번에 비움). 소속이 2개 이상일 때만 전환 단추 | `202612010006_org_switch_guard.sql` (선택) |
 
@@ -142,6 +142,21 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 
 ## 0-A ③ 한 회사용 env 를 회사별 설정으로
 
+> **상태: 0-A-1 구현됨 — 202612020007/8, 운영 적용 전(2026-12-02, 커밋 안 함).** 아래 설계 중 (가) · (다) · (라)와 env 스위치 3개 · AI 사업 설명이 0-A-1 이다.
+> (나) Slack 주소 · Vault · `organization_secret_refs` 는 **0-A-2** 로 넘겼다. 건물 이름 규칙 같은 회사별 데이터 규칙은 **0-D**.
+> 실제 구현과 이 설계가 다른 곳은 「0-A-1 구현 기준」(바로 아래)이 맞다.
+>
+> **0-A-1 구현 기준**
+> - 칸 7개: `guest_ai_monthly_cap_micro_usd` · `translation_monthly_char_cap` · `recruit_ingest_enabled` · `guest_messages_send_enabled` ·
+>   `beds24_webhook_capture_messages` · `checkin_kiosk_require_mrz` · `ai_business_description`(+ `created_at` · `updated_at`).
+> - 실제 동작: 발송 · 원문 기록 = **env AND 회사 칸**, 여권 띠(MRZ) = **env OR 회사 칸**(안전한 쪽). env 는 플랫폼 비상 스위치.
+> - 이미 있는 회사는 마이그레이션이 「env 를 따른다」 값 + 지금 지시문 구절로 백필(동작 변화 0). **새 회사 설정 줄은 자동으로 만들지 않고, 줄 없음 = 새 회사 기본값**
+>   (발송 · 원문 기록 꺼짐, MRZ 필수, 설명 없음). **새 회사는 Beds24 연결 뒤 원문 기록 · 보내기를 직접 켬.**
+> - 권한: service_role 만. RLS 는 켜고 「같은 회사 활성 멤버 select」 정책은 두되 `authenticated` 에 표 권한을 주지 않는다 — 설정 화면 생길 때 관리자 읽기로 다시 연다.
+> - 한도 두 겹: 회사 한도 ≤ 플랫폼 한도. 잠금은 기존 전체 잠금 하나(회사별 잠금 없음). v2 함수가 없으면(PGRST202 · 42883) v1 + 플랫폼 한도로 돈다.
+> - 「이번 달」 = `tokyoMonthBounds` — AI 한도 · 번역 장부(플랫폼 합 · 회사 합) 모두.
+> - 되돌리기 순서: **코드 먼저 → 0008 → 0007**.
+
 ### 지금 상태
 
 | env | 읽는 곳 (파일:줄) | 지금 뜻 |
@@ -169,17 +184,22 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 | `guest_ai_monthly_cap_micro_usd` | bigint null, check ≥ 0 | null | null = 플랫폼 기본(env) 사용 |
 | `translation_monthly_char_cap` | integer null, check ≥ 0 | null | null = 플랫폼 기본 사용 |
 | `recruit_ingest_enabled` | boolean not null | false | 채용 지원서 받기 켜기 |
+| `guest_messages_send_enabled` | boolean not null | false | 손님 메시지 실제 발송(env AND) |
+| `beds24_webhook_capture_messages` | boolean not null | false | 웹훅 메시지 원문 기록(env AND) |
+| `checkin_kiosk_require_mrz` | boolean not null | true | 태블릿 여권 띠 필수(env OR) |
+| `ai_business_description` | text null, ≤ 500자 | null | AI 지시문 「어떤 숙소인가」 구절(데이터) |
 | `created_at` · `updated_at` | timestamptz | now() | 기존 `set_updated_at` 트리거 |
 
 - 왜 표 하나: 이미 `org_payroll_settings` · `property_settings` · `cleaning_assign_settings` · `guest_message_save_settings` 처럼
   **기능별 표**가 있지만, 이 셋은 「플랫폼 한도 · 연동 켜기」라 회사 설정 화면 한 곳에 모인다. 앞으로 0-E 값과 헷갈리지 않게
   시간대 · 통화는 `organizations` 행에 둔다(0-E).
-- RLS: 켜고, **select 만** 같은 회사 멤버에게(`organization_id = any(capability_organization_ids('settings.manage'))` — 기존 키 이름은 구현 때
-  `src/config/capabilities.ts` 에서 확인). insert · update · delete 정책 없음 → 서버 액션이 권한 확인 뒤 service 로 쓴다(기존 설정 표들과 같은 모양).
+- RLS(구현): 켜고, 정책은 「같은 회사 활성 멤버 select」(`current_user_active_organization_ids()`) 하나만 미리 둔다. 다만 **지금은 `authenticated` 에 표 권한을 주지 않아**
+  service_role 만 읽고 쓴다 — 설정 화면 생길 때 관리자 읽기로 다시 연다(grant 추가 · 필요하면 정책을 관리자 권한으로 좁힘). insert · update · delete 정책 없음.
   한도 칸은 **플랫폼 운영자만** 바꾼다(회사가 자기 한도를 올리면 안 됨) — 서버 액션에서 `platform_admins` 확인.
-- 행이 없으면 「전부 기본」으로 읽는다(도우미가 처리) → 백필 없어도 동작 변화 0. 그래도 `insert … select id from organizations on conflict do nothing` 으로 한 줄씩 만들어 둔다.
+- 행이 없으면 **새 회사 기본값**으로 읽는다(도우미가 처리). 이미 있는 회사만 마이그레이션이 「env 를 따른다」 값으로 한 줄씩 백필한다(`on conflict do nothing`, 조직 id 하드코딩 없음).
+  새 회사 줄은 자동으로 만들지 않는다.
 
-**(나) Slack 주소(비밀) → 비밀 보관 자리**
+**(나) Slack 주소(비밀) → 비밀 보관 자리** — **0-A-2 로 넘김(0-A-1 범위 아님)**
 
 Slack incoming webhook 주소는 그 자체가 쓰기 권한이라 비밀이다. **0-C 의 K1(회사별 Beds24 열쇠를 어디에 두나)과 같은 방식**을 쓴다.
 K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기도 같게 설계한다:
@@ -202,12 +222,11 @@ K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기
 - 한도는 **두 겹**: 회사 한도(`organization_settings`, null 이면 env 기본) **그리고** 플랫폼 전체 한도(env, 지금 값). 둘 중 하나라도 넘으면 막는다.
   지금 회사 하나뿐일 때 「회사 합계 = 전체 합계」라 동작이 같다.
 - SQL: 새 마이그레이션에서 `guest_reply_assist_reserve_v2(p_organization_id, …, p_org_cap_micro_usd, p_platform_cap_micro_usd)` 를 만든다.
-  안에서 `pg_advisory_xact_lock(hashtext('guest_reply_assist:' || p_organization_id))` 로 같은 회사 동시 예약을 줄 세우고
-  (기존 함수가 쓰던 잠금 방식을 구현 때 확인해 맞춘다), 회사 합계는 `where organization_id = p_organization_id and created_at >= 이번 달 시작`
+  잠금은 **기존 전체 잠금 `hashtext('guest_reply_assist_cap')` 하나만**(구현 — 회사별 잠금은 두지 않음, 교착 없음 · v1 과 같은 줄), 회사 합계는 `where organization_id = p_organization_id and created_at >= 이번 달 시작`
   (기존 `(organization_id, created_at)` 성격의 인덱스 확인 — 없으면 같은 마이그레이션에서 추가). 옛 함수는 **남겨 두고** 코드가 v2 로 옮긴 뒤 다음 정리 때 지운다(되돌리기 쉬움).
 - 번역: `translation_usage_since(p_since, p_organization_id default null)` 로 인자를 더한 새 함수(기존 이름 유지 시 시그니처가 달라 새 함수가 된다 →
   `translation_usage_since_org` 로 따로 만드는 것을 권장). `monthlyCharsUsed(orgId)` 가 회사 합 · 전체 합 둘 다 보고 둘 다 검사.
-- 「이번 달」 경계: 지금 `tokyoMonthBounds`(`src/lib/guest-messages/ai-assist-model.ts:435`)를 쓴다. 0-E 뒤에는 회사 시간대를 쓰는 게 맞지만
+- 「이번 달」 경계: `tokyoMonthBounds`(`src/lib/guest-messages/ai-assist-model.ts:435`)를 쓴다 — 번역 장부도 같은 경계로 맞췄다(예전엔 UTC 1일 0시). 0-E 뒤에는 회사 시간대를 쓰는 게 맞지만
   **이번엔 바꾸지 않는다**(돈 한도의 경계가 바뀌면 이번 달 계산이 흔들림). 0-E 목록에 올려 둔다.
 
 **(라) 채용 지원서**
@@ -220,10 +239,12 @@ K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기
 
 ### 마이그레이션 (이름 · 순서)
 
-1. `202612010001_organization_settings.sql` — 표 · RLS · grant · 회사마다 한 줄 백필(`on conflict do nothing`).
-2. `202612010002_organization_secret_refs.sql` — 표 · read/write 함수(security definer, `search_path=''`, service_role 만). 0-C 와 같이 쓰므로 0-C 설계가 확정되면 그쪽과 합쳐도 된다.
-3. `202612010003_org_usage_caps.sql` — `guest_reply_assist_reserve_v2` · `translation_usage_since_org` · 필요 인덱스.
-4. (선택) `202612010004_cron_base_url_vault.sql` — 0-A ②.
+구현된 이름(0-A-1):
+
+1. `202612020007_organization_settings.sql` — 표(칸 7개) · RLS · grant(service_role 만) · 이미 있는 회사 백필(`on conflict do nothing`).
+2. `202612020008_org_usage_caps.sql` — `guest_reply_assist_cost_since_org` · `guest_reply_assist_reserve_v2` · `guest_reply_candidate_run_start_v2` · `translation_usage_since_org`(인덱스는 이미 있음).
+
+0-A-2 로 넘긴 것: `organization_secret_refs` · read/write 함수(Vault) — 0-C 와 같이 설계. (선택) 크론 주소 Vault — 0-A ②.
 
 모두 **새로 더하기만** 한다. 기존 표 · 함수를 지우지 않는다. `src/types/database.ts` 는 같은 작업에서 갱신.
 
@@ -233,7 +254,7 @@ K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기
 - `src/lib/__tests__/guest-ai-cap.test.ts`: 회사 한도 null → env 기본 · 회사 한도 · 전체 한도 각각 넘을 때 막힘.
 - `src/lib/__tests__/review-translate-budget.test.ts`: `monthlyCharsUsed` 가 회사 · 전체 둘 다 검사.
 - `src/lib/__tests__/recruit-target-org.test.ts`: 켜진 회사 0 · 1 · 2개 → env 대체 / 그 회사 / 멈춤.
-- DB(로컬 스택만): `authenticated` 로 `organization_secret_refs` select → 0행/거부, `read_org_secret` 실행 → 권한 없음. `organization_settings` 는 다른 회사 행이 안 보임.
+- DB(로컬 스택만): `authenticated` 로 `organization_secret_refs` select → 0행/거부, `read_org_secret` 실행 → 권한 없음. `organization_settings` 는 authenticated 표 권한 없음 → 거부(L6, 설정 화면 생길 때 다시 연다).
 - 운영 DB 에는 쓰지 않는다.
 
 ### 되돌리기

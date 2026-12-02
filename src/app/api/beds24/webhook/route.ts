@@ -16,11 +16,17 @@ import { requestMatchesSecret } from "@/lib/api-secret";
 import { planAutoMessagesAfterWebhook } from "@/lib/guest-messages/auto-scheduler";
 import { copyPendingGuestMessageMedia } from "@/lib/guest-messages/media-copy-server";
 import { healEmojiAfterWebhook } from "@/lib/guest-messages/emoji-repair";
+import { resolveMessageOrganization } from "@/lib/guest-messages/org-resolve";
+import { isWebhookCaptureEnabledForOrg } from "@/lib/org-settings";
 import {
   ingestBeds24WebhookMessages,
   prepareCapturedMessagesPayload,
   shouldCaptureWebhookMessages,
+  shouldCaptureWebhookMessagesForOrgs,
 } from "@/lib/guest-messages/webhook-ingest";
+
+/** 원문 기록 회사 판정 상한(ms) — 넘으면 기록하지 않고 관측 기록을 남긴다(L2). */
+const CAPTURE_ORG_LOOKUP_TIMEOUT_MS = 3_000;
 
 /**
  * 가격 웹훅이 건물 다시 읽기(「창이 끝나면 한 번 더」면 최대 20초 대기 + 건물 하나 동기화)를 응답
@@ -402,13 +408,37 @@ export async function POST(request: NextRequest) {
   // 일부 예약 처리에 실패하면 재생/디버깅을 위해 그 원문 본문을 보관한다.
   const anyFailed = failed > 0;
   const durationMs = Math.round(performance.now() - startedAt);
-  // 손님 메시지 임시 원문 기록(V1, docs/product/47 §3-4) — `BEDS24_WEBHOOK_CAPTURE_MESSAGES=1` 일 때만, 메시지가 실린 배달만.
+  // 손님 메시지 임시 원문 기록(V1, docs/product/47 §3-4) — `BEDS24_WEBHOOK_CAPTURE_MESSAGES=1` AND 회사 칸일 때만, 메시지가 실린 배달만.
   // 실제 배달 모양을 확인하면 끈다. 표는 같은 beds24_webhook_events(모드 `messages_capture`). 첨부는 길이만, 크기 상한.
   // 실패 배치는 원문(재처리용)을 남기되 거절 배달과 같은 20,000자 상한(2026-11-26).
-  const captureMessages = shouldCaptureWebhookMessages(body);
-  const keepRaw = anyFailed || captureMessages;
-  after(() =>
-    recordBeds24WebhookEvent({
+  // PMS 0-A-1 ④ — env AND 이 배달에 든 회사들의 칸(organization_settings.beds24_webhook_capture_messages). 응답 뒤에 판정한다.
+  // 회사 판정이 실패하거나 느리면(CAPTURE_ORG_LOOKUP_TIMEOUT_MS) 기록하지 않고(닫힌 쪽) 관측 기록은 바로 남긴다 — 2026-12-02 검토 L2.
+  after(async () => {
+    let captureTimer: ReturnType<typeof setTimeout> | undefined;
+    const captureMessages = shouldCaptureWebhookMessages(body)
+      ? await Promise.race([
+          shouldCaptureWebhookMessagesForOrgs({
+            body,
+            bookingPayloads,
+            resolveOrganizationId: async (ids) =>
+              (await resolveMessageOrganization(supabase, ids, organizationIdDefault)).organizationId,
+            orgAllowsCapture: (organizationId) => isWebhookCaptureEnabledForOrg(supabase, organizationId),
+          }).catch((error: unknown) => {
+            console.error("[beds24/webhook] capture org check failed — not capturing", {
+              error: error instanceof Error ? error.name : "unknown",
+            });
+            return false;
+          }),
+          new Promise<false>((resolve) => {
+            captureTimer = setTimeout(() => {
+              console.warn("[beds24/webhook] capture org check timed out — not capturing");
+              resolve(false);
+            }, CAPTURE_ORG_LOOKUP_TIMEOUT_MS);
+          }),
+        ]).finally(() => clearTimeout(captureTimer))
+      : false;
+    const keepRaw = anyFailed || captureMessages;
+    await recordBeds24WebhookEvent({
       supabase,
       durationMs,
       httpStatus: anyFailed ? 207 : 200,
@@ -420,8 +450,8 @@ export async function POST(request: NextRequest) {
           : undefined,
       contentType: keepRaw ? contentType : undefined,
       extraModes: captureMessages ? ["messages_capture"] : undefined,
-    }),
-  );
+    });
+  });
 
   // 손님 메시지 받기(docs/product/47 §4) — 예약 처리가 끝난 뒤, 응답 뒤에. Beds24 를 새로 부르지 않는다(크레딧 0).
   // 안에서 모든 오류를 삼킨다 — 예약 처리 결과 · 웹훅 응답에 영향이 없다. 바깥 try 는 혹시 모를 동기 예외까지 막는다.

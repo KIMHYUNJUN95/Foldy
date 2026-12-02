@@ -9,7 +9,7 @@
  *   권한 키만 개인 부여해도 폰에서 답장할 수 있어야 한다(키가 기준, 문서 14).
  * - 쓰기는 service_role 로, **조직 필터를 항상 명시**한다(RLS 는 일반 사용자에게 몇 칸만 연다 — 05 「손님 메시지」).
  * - 답장은 발송 큐 줄 + 대기 메시지 줄(같은 `outbox_id`)로 넣고, 실제 Beds24 발송은 `after()` 의 발송 작업이 한다.
- *   `GUEST_MESSAGES_SEND_ENABLED=1` 이 아니면 줄은 `queued` 그대로(화면: 「보낼 차례 기다림」).
+ *   `GUEST_MESSAGES_SEND_ENABLED=1` AND 회사 칸(`organization_settings.guest_messages_send_enabled`)이 아니면 줄은 `queued` 그대로(화면: 「보낼 차례 기다림」).
  * - 조직 id 는 언제나 세션에서 온다(클라이언트가 보낸 값을 쓰지 않는다).
  */
 
@@ -51,6 +51,7 @@ import {
 import { normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
 import { parseDoneCursor, type DoneCursor } from "@/lib/guest-messages/inbox-paging";
 import { isGuestMessageSendEnabled, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -341,10 +342,11 @@ export async function getGuestConversation(conversationId: string): Promise<GetG
   if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) return { ok: false, errorKey: "invalid" };
   try {
     // 메뉴 숫자도 같이 — 대화 화면에서 처리 끝 · 나중에 · 답장 뒤 다시 읽을 때 탭바 · 서랍 · 레일 숫자를 고친다(47 §5-9).
+    const sendEnabled = await isGuestMessageSendEnabledForOrg(db(), auth.organizationId);
     const { thread, navAwaitingCount } = await withNavCount(
       auth.organizationId,
       loadInboxThread(db(), auth.organizationId, conversationId, {
-        sendEnabled: isGuestMessageSendEnabled(),
+        sendEnabled,
         locale: auth.locale,
         visibility: visibilityOf(auth.capabilities),
         viewerUserId: auth.userId,
@@ -496,7 +498,7 @@ export async function sendGuestReply(input: {
         ? input.bodyLang
         : null;
 
-    const sendEnabled = isGuestMessageSendEnabled();
+    const sendEnabled = await isGuestMessageSendEnabledForOrg(supabase, auth.organizationId);
     const sentAt = new Date();
     // 큐 줄 + 대기 메시지 줄을 DB 함수 하나로(그 사이에 발송 작업이 큐 줄만 보내는 틈이 없게). 같은 키면 첫 줄을 돌려준다.
     const enqueued = await supabase.rpc("guest_message_enqueue_reply", {
@@ -712,7 +714,7 @@ export async function translateGuestMessage(messageId: string, lang?: string | n
     const result = await deeplTranslate({
       text,
       targetLang: STAFF_DEEPL[viewLang],
-      budget: createTranslationBudget({ strict: true }),
+      budget: createTranslationBudget({ strict: true, organizationId: auth.organizationId }),
     });
     if (result.status !== "ok") {
       return {
@@ -768,7 +770,7 @@ export async function previewReplyTranslation(input: {
       text,
       targetLang: target,
       sourceLang: STAFF_DEEPL[auth.locale].slice(0, 2),
-      budget: createTranslationBudget({ strict: true }),
+      budget: createTranslationBudget({ strict: true, organizationId: auth.organizationId }),
     });
     if (result.status !== "ok") {
       return {

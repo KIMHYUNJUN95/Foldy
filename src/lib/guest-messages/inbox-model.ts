@@ -443,7 +443,7 @@ export type InboxThread = {
   conversation: InboxConversationRow;
   messages: InboxMessage[];
   reservation: InboxReservationSummary;
-  /** 실제 Beds24 발송이 켜져 있나(`GUEST_MESSAGES_SEND_ENABLED`). 꺼져 있으면 답장은 큐에 남는다. */
+  /** 실제 Beds24 발송이 켜져 있나(env `GUEST_MESSAGES_SEND_ENABLED` AND 회사 칸 `guest_messages_send_enabled`). 꺼져 있으면 답장은 큐에 남는다. */
   sendEnabled: boolean;
   /** 이 예약의 자동 안내(5단계 — 보낼 예정 · 보냄 · 막힘). 표가 없거나 읽기 실패면 빈 목록. */
   autoRuns: AutoRunView[];

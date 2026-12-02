@@ -2403,3 +2403,9 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   글자 수 상한(`too_long`), 상태 같은 값 다시 누름은 아무것도 안 씀.
 - 시험: `src/lib/__tests__/staff-suggestions-lock-revoke.test.ts`(PGlite — 잠금 · 다른 작성자 · 참조 되돌림 · 권한 표).
 - 배포 순서: 앱 배포 직전에 적용. 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포.
+
+## 회사별 설정 `organization_settings` · 한도 두 겹 함수(2026-12-02) (`202612020007` · `202612020008`, **로컬만 — 운영 적용 전**, PMS 0-A-1)
+
+- `organization_settings`: RLS 켬. 정책은 **select 하나** — `organization_id = any ((select public.current_user_active_organization_ids())::uuid[])`(같은 회사 활성 멤버). insert · update · delete 정책 없음. **GRANT: authenticated = 없음(2026-12-02 검토 L6 — 정책은 남겨 둠), anon = 없음, service_role = 전부** → 지금은 서버가 service 클라이언트로만 읽는다. **설정 화면 생길 때 관리자 읽기로 다시 연다**(authenticated select grant 추가 · 필요하면 정책을 관리자 권한으로 좁힘). 지금 바꾸는 화면은 없다(운영 SQL 로만 — 한도 칸은 앞으로도 플랫폼 운영자만).
+- 0008 함수 4개는 `revoke all … from public, anon, authenticated` 뒤 `grant execute … to service_role` 만. 서버 코드(`ai-assist-server.ts` · `reply-candidates-server.ts` · `review-translate.ts`)가 service 클라이언트로 부르고, 회사 id 는 서버 세션에서 온 값만 넘긴다.
+- 스위치 판정은 서버에서만: 발송(`isGuestMessageSendEnabledForOrg`) · 원문 기록(`isWebhookCaptureEnabledForOrg`, 한 배달에 든 회사 **모두** 켜야 기록 — 예약 하나라도 회사를 못 찾으면 기록 안 함 · 회사 칸 확인이 3초 넘으면 기록 안 함) · MRZ(태블릿 `/api/kiosk/find`, 기기의 회사로).

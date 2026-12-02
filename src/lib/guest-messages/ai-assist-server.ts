@@ -16,6 +16,9 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildDraftSystemPrompt } from "@/lib/guest-messages/ai-business-context";
+import { getOrgAiBusinessPhrase, getOrgSettings } from "@/lib/org-settings";
+import { guestAiCapAllows, isMissingRpcFunctionError, resolveGuestAiCaps, type GuestAiCaps } from "@/lib/org-settings-model";
 import {
   assistTextOf,
   assistTopicFlags,
@@ -366,9 +369,30 @@ export async function monthlyCostMicroUsd(db: Client, now: Date): Promise<number
   return Number(data ?? 0);
 }
 
-async function capReachedSafe(db: Client, now: Date): Promise<boolean> {
+/** 이번 달(도쿄) 이 회사가 쓴 비용(micro USD). 읽지 못하면 던진다. */
+async function orgMonthlyCostMicroUsd(db: Client, organizationId: string, now: Date): Promise<number> {
+  const { data, error } = await db.rpc("guest_reply_assist_cost_since_org", {
+    p_organization_id: organizationId,
+    p_since: tokyoMonthBounds(now).start,
+  });
+  if (error) throw new Error(`assist org cost read failed: ${error.code ?? "unknown"}`);
+  return Number(data ?? 0);
+}
+
+/** 두 겹 한도(문서 17a 「0-A ③」): 회사 한도(회사 칸 ?? 플랫폼 기본, 플랫폼보다 클 수 없음) · 플랫폼 전체 한도. */
+export async function guestAiCapsFor(db: Client, organizationId: string): Promise<GuestAiCaps> {
+  const settings = await getOrgSettings(db, organizationId);
+  return resolveGuestAiCaps(settings.guestAiMonthlyCapMicroUsd, guestAiMonthlyCapMicroUsd());
+}
+
+async function capReachedSafe(db: Client, organizationId: string, now: Date): Promise<boolean> {
   try {
-    return (await monthlyCostMicroUsd(db, now)) + GUEST_AI_CONFIG.draftReserveMicroUsd > guestAiMonthlyCapMicroUsd();
+    const [caps, orgSpent, platformSpent] = await Promise.all([
+      guestAiCapsFor(db, organizationId),
+      orgMonthlyCostMicroUsd(db, organizationId, now),
+      monthlyCostMicroUsd(db, now),
+    ]);
+    return !guestAiCapAllows({ orgSpent, platformSpent, reserve: GUEST_AI_CONFIG.draftReserveMicroUsd, caps });
   } catch {
     return false;
   }
@@ -517,7 +541,7 @@ export async function buildAssistOverview(
   const [vectors, similar, capReached] = await Promise.all([
     savedReplyVectors(db, organizationId, prepared.replies),
     findSimilar(db, organizationId, conversation, prepared.question, prepared.embedding, now),
-    capReachedSafe(db, now),
+    capReachedSafe(db, organizationId, now),
   ]);
   const suggestions = rankSuggestions(prepared.embedding.vector, prepared.replies, vectors).map(({ savedReplyId, title, score }) => ({
     savedReplyId,
@@ -528,43 +552,7 @@ export async function buildAssistOverview(
 }
 
 // ── 초안 ──────────────────────────────────────────────────────────────────────
-
-const SYSTEM_PROMPT = `You draft replies for the staff of a small group of short-stay accommodation buildings in Tokyo.
-A staff member reads your draft, edits it and decides whether to send it. You never talk to the guest directly.
-
-Facts — where they may come from:
-- ONLY from "Reservation", "Building notes" and "Saved replies" in the request. Those are current.
-- "Past replies" are earlier answers to similar questions from other guests and other rooms. Use them ONLY for tone,
-  structure and what kind of answer is expected. Never copy facts from them (prices, times, rules, facilities, addresses,
-  room numbers, links). Parts shown as […] were removed on purpose; never try to fill them.
-- If a fact you need is not in the current sources, do not guess: write the sentence neutrally and add it to "checks".
-
-Secrets:
-- Never write a door code, room password, key box number or Wi-Fi password yourself. You do not know them.
-  Where the guest needs the room's door code, write the token {entry_code_room}. Where the guest needs the Wi-Fi name
-  and password, write the token {wifi} on its own line. {wifi} becomes a complete labelled line (name and password with
-  their labels), so do not put "Wi-Fi:" or any label in front of it. Use no other tokens.
-- Never include other guests' names, phone numbers, emails or links.
-
-Policies are defaults, not promises. Late check-out, early check-in, luggage storage, room changes and anything "free"
-depend on that day's next guest, cleaning schedule and room status. Write such answers as "we will check" rather than
-a definite yes or no, add the uncertain sentence to "checks", and set needsHuman = true.
-
-Set needsHuman = true when the message involves: cancellation, refund, payment or charges, repair or damage costs,
-date changes, extending the stay, changing the number of guests, noise, security, something broken, facility problems,
-cleanliness complaints, lost items, or any of the day-dependent requests above.
-
-Use kind = "direct" (and leave text empty) when the question can only be answered by looking at this specific
-reservation's live situation — e.g. whether the room is ready right now, approving a special fee, a date change,
-a lost item, a breakdown that needs someone on site. Otherwise use kind = "draft".
-
-Output:
-- text: the reply, in the language requested in the request (the staff member's language — it is translated for the
-  guest later). Plain text, short, warm and polite, no markdown, no signature placeholder.
-- checks: up to 4 items. Each "text" MUST be copied exactly, character for character, from your reply text (a sentence
-  or phrase the staff should verify). "why": a short reason in the same language as the reply.
-- needsHuman: boolean as described above.
-- reason: one short sentence in the reply language explaining needsHuman or the "direct" choice, or "" if none.`;
+// 지시문은 ai-business-context.ts 의 buildDraftSystemPrompt — 첫 줄 「어떤 숙소인가」 만 회사 데이터(PMS 0-A-1 ⑤).
 
 const OUTPUT_SCHEMA = {
   type: "object",
@@ -811,16 +799,27 @@ export async function buildAssistDraft(
 
   // 한도 확인 + 비용 잡아 두기를 DB 잠금 하나 안에서(동시에 눌러도 한도를 크게 넘지 않게). 부른 뒤 같은 줄을 실제 값으로 바꾼다.
   const draftId = randomUUID();
-  const reserved = await db.rpc("guest_reply_assist_reserve", {
+  const orgSettings = await getOrgSettings(db, organizationId);
+  const caps = resolveGuestAiCaps(orgSettings.guestAiMonthlyCapMicroUsd, guestAiMonthlyCapMicroUsd());
+  const reserveArgs = {
     p_organization_id: organizationId,
     p_conversation_id: conversation.id,
     p_user_id: viewer.userId,
     p_draft_id: draftId,
     p_message_id: prepared.question.id,
     p_since: tokyoMonthBounds(now).start,
-    p_cap_micro_usd: guestAiMonthlyCapMicroUsd(),
     p_reserve_micro_usd: GUEST_AI_CONFIG.draftReserveMicroUsd,
+  };
+  let reserved = await db.rpc("guest_reply_assist_reserve_v2", {
+    ...reserveArgs,
+    p_org_cap_micro_usd: caps.orgCapMicroUsd,
+    p_platform_cap_micro_usd: caps.platformCapMicroUsd,
   });
+  // 마이그레이션 202612020008 전(코드가 먼저 나감): v2 함수가 없으면 예전 v1(플랫폼 전체 한도 하나)로 — 검토 M2.
+  if (reserved.error && isMissingRpcFunctionError(reserved.error.code)) {
+    console.error("[guest-ai] reserve_v2 missing — falling back to v1 (platform cap only)", { code: reserved.error.code });
+    reserved = await db.rpc("guest_reply_assist_reserve", { ...reserveArgs, p_cap_micro_usd: caps.platformCapMicroUsd });
+  }
   if (reserved.error) {
     console.error("[guest-ai] cap reserve failed", { code: reserved.error.code });
     return { ok: false, errorKey: "unavailable" };
@@ -849,7 +848,8 @@ export async function buildAssistDraft(
   const counts = await loadGuestCounts(db, organizationId, conversation.reservation_id);
   const user = buildUserPrompt({ lang: viewer.lang, conversation, counts, prepared, savedReplies: savedTexts, similar });
 
-  const call = await callDraftModel(SYSTEM_PROMPT, user, viewer.lang);
+  const system = buildDraftSystemPrompt(await getOrgAiBusinessPhrase(db, organizationId, orgSettings));
+  const call = await callDraftModel(system, user, viewer.lang);
   const usage = {
     model: call.model,
     input_tokens: call.inputTokens,

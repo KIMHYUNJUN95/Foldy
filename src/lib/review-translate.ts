@@ -15,13 +15,15 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { tokyoMonthBounds } from "@/lib/guest-messages/ai-assist-model";
+import { getOrgSettings } from "@/lib/org-settings";
+import { resolveTranslationCaps, translationBudgetAllows, type TranslationCaps } from "@/lib/org-settings-model";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 export type TranslationPart = "review" | "positive" | "negative" | "headline" | "private";
 export type TranslationLocale = "ko" | "ja" | "en";
 
 /** 이 값에 도달하면 새 번역 요청을 중단한다. 무료 한도 500,000자에 대한 안전 여유. */
-const MONTHLY_CHAR_BUDGET = 450_000;
 
 const DEEPL_TARGET: Record<TranslationLocale, string> = {
   ko: "KO",
@@ -97,20 +99,38 @@ async function sumTranslationUsage(db: SupabaseClient, monthStartIso: string): P
   }
 }
 
+/**
+ * 회사 한 곳의 이번 달 사용량(리뷰 번역 + 손님 메시지 번역) — 회사 한도(organization_settings.translation_monthly_char_cap)
+ * 가 플랫폼 한도보다 낮을 때만 읽는다(PMS 0-A-1 ③). 읽지 못하면 null — 부르는 쪽이 전체 합으로 대신 센다(안전한 쪽).
+ */
+async function orgMonthlyCharsUsed(db: SupabaseClient, organizationId: string, monthStartIso: string): Promise<number | null> {
+  const reviews = await sumMonthlyChars(db, monthStartIso, true, organizationId);
+  if (reviews === "missing_column" || !Number.isFinite(reviews)) return null;
+  try {
+    const { data, error } = await db.rpc("translation_usage_since_org", { p_organization_id: organizationId, p_since: monthStartIso });
+    if (error) return null;
+    const value = typeof data === "number" ? data : Number(data);
+    return Number.isFinite(value) && value >= 0 ? reviews + value : null;
+  } catch {
+    return null;
+  }
+}
+
 async function sumMonthlyChars(
   db: SupabaseClient,
   monthStartIso: string,
   useSourceCount: boolean,
+  organizationId?: string,
 ): Promise<number | "missing_column"> {
   const PAGE = 1000;
   let sum = 0;
   for (let start = 0; ; start += PAGE) {
-    const { data, error } = await db
+    let query = db
       .from("review_translations")
       .select(useSourceCount ? "id, source_char_count, translated_text" : "id, translated_text")
-      .gte("translated_at", monthStartIso)
-      .order("id", { ascending: true })
-      .range(start, start + PAGE - 1);
+      .gte("translated_at", monthStartIso);
+    if (organizationId) query = query.eq("organization_id", organizationId);
+    const { data, error } = await query.order("id", { ascending: true }).range(start, start + PAGE - 1);
     if (error && useSourceCount && isMissingColumn(error)) return "missing_column";
     // 사용량을 모르면 한도를 지킬 수 없다 — 새 번역을 멈추는 쪽으로(한도 소진으로 본다).
     if (error) return Number.POSITIVE_INFINITY;
@@ -129,20 +149,31 @@ async function sumMonthlyChars(
  */
 export type TranslationBudget = { reserve(chars: number): Promise<boolean>; refund(chars: number): void };
 
-export function createTranslationBudget(options: { strict?: boolean } = {}): TranslationBudget {
-  let used: Promise<number> | null = null;
+/**
+ * 두 겹 한도(PMS 0-A-1 ③): 플랫폼 전체 450,000자(모든 회사가 DeepL 키 하나를 같이 씀) + 회사 한도
+ * (`organization_settings.translation_monthly_char_cap`, 비면 플랫폼과 같음 · 플랫폼보다 클 수 없음).
+ * 회사 한도가 플랫폼과 같으면 회사 합 ≤ 전체 합이라 회사 쪽은 읽지 않는다 — 지금 동작 · 질의 그대로.
+ */
+export function createTranslationBudget(options: { strict?: boolean; organizationId?: string } = {}): TranslationBudget {
+  let used: Promise<{ globalUsed: number; orgUsed: number; caps: TranslationCaps }> | null = null;
   let reserved = 0;
   return {
     async reserve(chars) {
       if (!used) {
         const db = untyped(getSupabaseServiceClient() as unknown as SupabaseClient<unknown>);
-        const monthStart = new Date();
-        monthStart.setUTCDate(1);
-        monthStart.setUTCHours(0, 0, 0, 0);
-        used = monthlyCharsUsed(db, monthStart.toISOString(), options.strict === true);
+        // 달 시작 = 도쿄 날짜 기준(플랫폼 합 · 회사 합 같이) — 2026-12-02 검토 L5. 예전엔 UTC 1일 0시(도쿄 9시)였다.
+        const since = tokyoMonthBounds(new Date()).start;
+        used = (async () => {
+          const globalUsed = await monthlyCharsUsed(db, since, options.strict === true);
+          const orgCap = options.organizationId ? (await getOrgSettings(db, options.organizationId)).translationMonthlyCharCap : null;
+          const caps = resolveTranslationCaps(orgCap);
+          if (!options.organizationId || caps.orgCap >= caps.platformCap) return { globalUsed, orgUsed: 0, caps };
+          const orgUsed = (await orgMonthlyCharsUsed(db, options.organizationId, since)) ?? globalUsed;
+          return { globalUsed, orgUsed, caps };
+        })();
       }
-      const base = await used;
-      if (base + reserved + chars > MONTHLY_CHAR_BUDGET) return false;
+      const { globalUsed, orgUsed, caps } = await used;
+      if (!translationBudgetAllows({ globalUsed: globalUsed + reserved, orgUsed: orgUsed + reserved, add: chars, caps })) return false;
       reserved += chars;
       return true;
     },
@@ -276,7 +307,7 @@ export async function translateReviewPart(input: {
     text: sourceText,
     targetLang: DEEPL_TARGET[targetLocale],
     sourceLang: sourceLang ? sourceLang.slice(0, 2) : null,
-    budget: input.budget ?? createTranslationBudget(),
+    budget: input.budget ?? createTranslationBudget({ organizationId: input.organizationId }),
   });
   if (deepl.status !== "ok") return deepl;
   const translated = deepl.text;

@@ -6044,6 +6044,53 @@ export type Database = {
         }
         Relationships: []
       }
+      organization_settings: {
+        Row: {
+          organization_id: string
+          guest_ai_monthly_cap_micro_usd: number | null
+          translation_monthly_char_cap: number | null
+          recruit_ingest_enabled: boolean
+          guest_messages_send_enabled: boolean
+          beds24_webhook_capture_messages: boolean
+          checkin_kiosk_require_mrz: boolean
+          ai_business_description: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          guest_ai_monthly_cap_micro_usd?: number | null
+          translation_monthly_char_cap?: number | null
+          recruit_ingest_enabled?: boolean
+          guest_messages_send_enabled?: boolean
+          beds24_webhook_capture_messages?: boolean
+          checkin_kiosk_require_mrz?: boolean
+          ai_business_description?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          guest_ai_monthly_cap_micro_usd?: number | null
+          translation_monthly_char_cap?: number | null
+          recruit_ingest_enabled?: boolean
+          guest_messages_send_enabled?: boolean
+          beds24_webhook_capture_messages?: boolean
+          checkin_kiosk_require_mrz?: boolean
+          ai_business_description?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organizations: {
         Row: {
           created_at: string
@@ -8731,6 +8778,39 @@ export type Database = {
           p_reserve_micro_usd: number
         }
         Returns: { outcome: string; run_id: string | null }[]
+      }
+      guest_reply_assist_cost_since_org: {
+        Args: { p_organization_id: string; p_since: string }
+        Returns: number
+      }
+      guest_reply_assist_reserve_v2: {
+        Args: {
+          p_organization_id: string
+          p_conversation_id: string
+          p_user_id: string
+          p_draft_id: string
+          p_message_id: string
+          p_since: string
+          p_org_cap_micro_usd: number
+          p_platform_cap_micro_usd: number
+          p_reserve_micro_usd: number
+        }
+        Returns: boolean
+      }
+      guest_reply_candidate_run_start_v2: {
+        Args: {
+          p_organization_id: string
+          p_user_id: string
+          p_since: string
+          p_org_cap_micro_usd: number
+          p_platform_cap_micro_usd: number
+          p_reserve_micro_usd: number
+        }
+        Returns: { outcome: string; run_id: string | null }[]
+      }
+      translation_usage_since_org: {
+        Args: { p_organization_id: string; p_since: string }
+        Returns: number
       }
       guest_reply_cluster_stats: {
         Args: { p_organization_id: string; p_centroid: string; p_max_distance: number; p_since: string }

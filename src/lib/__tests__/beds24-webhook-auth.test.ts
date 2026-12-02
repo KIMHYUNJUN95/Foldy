@@ -39,6 +39,7 @@ vi.mock("@/lib/guest-messages/webhook-ingest", () => ({
   ingestBeds24WebhookMessages: async () => undefined,
   prepareCapturedMessagesPayload: () => null,
   shouldCaptureWebhookMessages: () => false,
+  shouldCaptureWebhookMessagesForOrgs: async () => false,
 }));
 
 import { GET, POST } from "@/app/api/beds24/webhook/route";

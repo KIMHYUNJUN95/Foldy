@@ -138,6 +138,8 @@ beforeEach(() => {
     guest_message_outbox: [{ id: uuid(700), organization_id: ORG, status: "failed", error_code: "network" }],
     properties: [],
     rooms: [],
+    // 회사 칸 켜짐(PMS 0-A-1 ④) — 실제 발송 = env AND 이 칸.
+    organization_settings: [{ organization_id: ORG, guest_messages_send_enabled: true }],
   };
   // 가짜 DB 는 새 줄에 「id-N」을 붙인다 — 실제 DB 처럼 uuid 로(보내기 액션이 uuid 를 검사한다).
   const conversations = tables.guest_conversations;
@@ -276,6 +278,13 @@ describe("sendReservationMessage", () => {
       channel: "airbnb",
     });
     expect(tables.guest_message_outbox.at(-1)).toMatchObject({ conversation_id: result.conversationId, body: "Welcome" });
+  });
+
+  it("env 가 켜져 있어도 회사 칸이 꺼져 있으면 sendEnabled false(PMS 0-A-1 ④)", async () => {
+    vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
+    tables.organization_settings = [];
+    const result = await sendReservationMessage({ reservationId: RES, body: "Hello", idempotencyKey: KEY });
+    expect(result).toMatchObject({ ok: true, sendEnabled: false });
   });
 
   it("reports sendEnabled when sending is switched on", async () => {

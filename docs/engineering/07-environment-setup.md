@@ -278,8 +278,8 @@ Usage:
 
 - `BEDS24_WEBHOOK_SECRET`: verifies incoming Beds24 webhook deliveries (`/api/beds24/webhook`). **Required in production (2026-11-13)** — unset means the webhook answers `503 not_configured` and nothing is stored. See 「API 라우트별 비밀값」 below.
 - `BEDS24_PRICE_WEBHOOK_FORWARD_URL`: 선택. 받은 Beds24 **가격** 배달만 그대로 넘길 주소 — 예약 배달(손님 정보)은 넘기지 않는다(2026-11-26)(줄바꿈/쉼표로 여러 개). **미설정이 기본이고 그때는 아무 데도 넘기지 않는다.** 전환기에만 쓴다 — 아래 「Beds24 재고(가격) 웹훅 전환」 참고
-- `BEDS24_WEBHOOK_CAPTURE_MESSAGES`: 선택 · **임시**(2026-11-12, `docs/product/47-guest-messaging.md` §3-4 V1). `1` 이면 손님 메시지(`messages` 배열)가 실린 예약 웹훅 원문을 `beds24_webhook_events.raw_payload` 에 남긴다(모드 `messages_capture`, 첨부는 길이만 · 6만 자 상한). 기본 꺼짐. **끄는 법**: 이 환경변수를 지우고 재배포 → 사용자 컨펌 뒤 SQL Editor 에서 `delete from public.beds24_webhook_events where 'messages_capture' = any(modes) and failed_count = 0;`(원문에 손님 개인정보가 있다 — 47 §3-4)
-- `GUEST_MESSAGES_SEND_ENABLED`: 선택 · 코드 기본 꺼짐(2026-11-13, `docs/product/47-guest-messaging.md` §5-4). **운영은 켜져 있다**(2026-11-26 운영 DB 확인 — 첫 발송 2026-11-16, 11-24 까지 Airbnb 답장 19건 모두 `sent` · Beds24 메시지 번호 받음 · 오류 0. 켠 날짜 기록은 없어 첫 발송일 기준). **`1` 일 때만** 손님 메시지 답장을 실제로 Beds24 로 보낸다. 꺼져 있으면 답장은 발송 큐에 `queued` 로 쌓이기만 하고 화면에 「보낼 차례 기다림 · 발송이 아직 꺼져 있어요」가 보인다. 켜기 전에 47 §3-4 V1~V4 확인 + 사용자 허락. 발송 작업은 보내기 · 다시 보내기 뒤 `after()` 로만 돌고(목록 · 대화 읽기는 부작용 없음), 10분 넘게 `sending` 인 줄은 다시 보내지 않고 `uncertain` 으로 푼다. 수동 실행은 `POST /api/guest-messages/outbox`(`Authorization: Bearer $CRON_SECRET`, 정기 실행은 아직 안 붙임).
+- `BEDS24_WEBHOOK_CAPTURE_MESSAGES`: 선택 · **임시**(2026-11-12, `docs/product/47-guest-messaging.md` §3-4 V1). **2026-12-02 PMS 0-A-1: 플랫폼 비상 스위치 — 실제 기록 = 이 값 `1` AND 배달에 든 회사 모두의 `organization_settings.beds24_webhook_capture_messages`**(아래 「회사별 설정」). `1` 이면 손님 메시지(`messages` 배열)가 실린 예약 웹훅 원문을 `beds24_webhook_events.raw_payload` 에 남긴다(모드 `messages_capture`, 첨부는 길이만 · 6만 자 상한). 기본 꺼짐. **끄는 법**: 이 환경변수를 지우고 재배포 → 사용자 컨펌 뒤 SQL Editor 에서 `delete from public.beds24_webhook_events where 'messages_capture' = any(modes) and failed_count = 0;`(원문에 손님 개인정보가 있다 — 47 §3-4)
+- `GUEST_MESSAGES_SEND_ENABLED`: 선택 · 코드 기본 꺼짐(2026-11-13, `docs/product/47-guest-messaging.md` §5-4). **2026-12-02 PMS 0-A-1: 플랫폼 비상 스위치 — 실제 발송 = 이 값 `1` AND 회사 칸 `organization_settings.guest_messages_send_enabled`**(아래 「회사별 설정」). **운영은 켜져 있다**(2026-11-26 운영 DB 확인 — 첫 발송 2026-11-16, 11-24 까지 Airbnb 답장 19건 모두 `sent` · Beds24 메시지 번호 받음 · 오류 0. 켠 날짜 기록은 없어 첫 발송일 기준). **`1` 일 때만** 손님 메시지 답장을 실제로 Beds24 로 보낸다. 꺼져 있으면 답장은 발송 큐에 `queued` 로 쌓이기만 하고 화면에 「보낼 차례 기다림 · 발송이 아직 꺼져 있어요」가 보인다. 켜기 전에 47 §3-4 V1~V4 확인 + 사용자 허락. 발송 작업은 보내기 · 다시 보내기 뒤 `after()` 로만 돌고(목록 · 대화 읽기는 부작용 없음), 10분 넘게 `sending` 인 줄은 다시 보내지 않고 `uncertain` 으로 푼다. 수동 실행은 `POST /api/guest-messages/outbox`(`Authorization: Bearer $CRON_SECRET`, 정기 실행은 아직 안 붙임).
 - `BEDS24_API_BASE_URL`: Beds24 API base URL
 - `BEDS24_API_TOKEN`: short-lived Beds24 access token for direct inventory/property calls
 - `BEDS24_API_REFRESH_TOKEN`: long-lived Beds24 refresh token used to mint access tokens when `BEDS24_API_TOKEN` is unset or expired
@@ -601,6 +601,7 @@ Usage:
   채용 사이트 쪽과 함께 바꾼다.
 - `RECRUIT_ORGANIZATION_ID`: 지원서가 속할 조직. 생략하면 유일한 조직을 쓰고, 조직이 둘 이상이면
   추측하지 않고 거부한다. **현재 조직은 1개라 설정 불필요**(2026-09-09 확인).
+  **2026-12-02 PMS 0-A-1**: `organization_settings.recruit_ingest_enabled` 가 켜진 회사가 정확히 하나면 그 회사가 먼저(env 보다), 둘 이상이면 멈춤, 없으면 위 방식 그대로(문서 30 「조직 결정」).
 
 ### Firestore 서비스 계정 (2026-09-11 — 공개 읽기를 잠글 때 필요)
 
@@ -794,7 +795,7 @@ it builds the report deterministically from the day's completed tasks with a loc
 
 - `VOYAGE_API_KEY` — 뜻 숫자(임베딩, `voyage-4` 1024). 없으면 도우미 줄 자체가 안 뜬다(`unavailable`), 메시지함은 그대로.
 - `ANTHROPIC_API_KEY` — 초안(`claude-sonnet-5-5`). 위 재류카드 읽기와 같은 키를 쓴다. 없으면 초안만 `unavailable`(문구 추천은 계속).
-- `GUEST_AI_MONTHLY_CAP_USD` — 한 달(도쿄) 초안 비용 상한, 기본 30(비어 있으면 기본값, `0` 이면 초안 끔). 모든 조직 합.
+- `GUEST_AI_MONTHLY_CAP_USD` — 한 달(도쿄) 초안 비용 상한, 기본 30(비어 있으면 기본값, `0` 이면 초안 끔). 모든 조직 합. **2026-12-02 PMS 0-A-1: 이 값은 플랫폼 전체 한도이자 회사 한도의 기본값** — 회사 칸 `organization_settings.guest_ai_monthly_cap_micro_usd` 가 있으면 그 회사는 그 값(플랫폼 한도보다 클 수 없음), 둘 다 검사.
 - `GUEST_AI_FAKE=1` — 로컬 시험용. 외부 호출 없이 가짜 숫자 · 고정 초안. `VERCEL_ENV=production` · `NODE_ENV=production` 에서는 무시.
 - 백필 `scripts/dev/guest-reply-pairs-backfill.ts` 는 `.env` 를 읽지 않는다 — 환경 변수를 직접 넘기고, 로컬 주소가 아니면 `--allow-remote` 없이 멈춘다.
 
@@ -1129,3 +1130,27 @@ curl -o /dev/null -w '%{http_code}\n' \
   새 환경 변수는 없다. `npm install` 뒤 `npx cap sync` 를 한 번 돌리고(이미 커밋된 `ios/App/CapApp-SPM/Package.swift` ·
   `android/capacitor.settings.gradle` 과 같아야 한다), iOS 는 Xcode 에서 SPM 패키지를 다시 받고(File → Packages → Resolve Package Versions),
   Android 는 Gradle 동기화 — ML Kit 문서 스캐너는 Google Play 서비스가 있는 **실기기**에서만 돈다(에뮬레이터는 실패 → 웹 카메라).
+
+### 회사별 설정 `organization_settings` — env 스위치의 회사 칸 (2026-12-02, PMS 0-A-1 · 마이그레이션 `202612020007` · `202612020008`, 운영 적용 전)
+
+env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은 회사 칸과 합쳐서 정한다.
+
+| 스위치 | 실제 동작 | 새 회사(설정 행 없음) | 이미 있는 회사(마이그레이션 백필) | 표를 못 읽을 때 |
+| --- | --- | --- | --- | --- |
+| `GUEST_MESSAGES_SEND_ENABLED` | env `1` **AND** `guest_messages_send_enabled` | 꺼짐 | true(env 를 따름) | env 를 따름 |
+| `BEDS24_WEBHOOK_CAPTURE_MESSAGES` | env `1` **AND** 배달에 든 회사 모두의 `beds24_webhook_capture_messages` | 꺼짐 | true | env 를 따름 |
+| `CHECKIN_KIOSK_REQUIRE_MRZ` | env 필수(`≠ false`) **OR** `checkin_kiosk_require_mrz` | 필수 | false(env 를 따름) | env 를 따름 |
+
+한도: AI 답장 도우미 = 회사 한도(칸 · null 이면 `GUEST_AI_MONTHLY_CAP_USD`) AND 플랫폼 한도(`GUEST_AI_MONTHLY_CAP_USD`). 번역 = 회사 한도(칸 · null 이면 450,000자) AND 전체 450,000자. 채용 = `recruit_ingest_enabled` 켜진 회사 하나.
+
+**👤 운영 env 값 확인 필요** — 위 표는 env 와 합쳐지므로, 적용 전에 운영 Vercel 의 세 값이 지금 무엇인지(값만 — 비밀 아님) 확인한다. 발송은 켜져 있다고 기록돼 있다(2026-11-26).
+
+**운영 반영 순서(사용자 허락 뒤 · SQL Editor)** — `202612020007` → `202612020008` 적용 → 코드 배포. 되돌리기는 거꾸로(코드 먼저 → 0008 → 0007).
+이미 있는 회사는 마이그레이션 백필(「env 를 따른다」 값 + 지금 AI 지시문 구절 `ai_business_description`)만으로 **지금과 같게** 돈다 — 운영에 따로 넣을 설명 SQL 은 없다.
+
+- **새 회사 설정 줄은 자동으로 만들지 않고, 줄 없음 = 새 회사 기본값**(발송 · 원문 기록 꺼짐 · MRZ 필수 · 설명 없음 = 회사 이름만 쓴 일반 문장).
+- **새 회사는 Beds24 연결 뒤 원문 기록 · 보내기를 직접 켬**(지금은 운영 SQL `insert … on conflict (organization_id) do update`, 설정 화면이 생기면 그 화면 — 사용자 허락 뒤).
+- 데모 등 첫 고객이 아닌 회사는 백필로 발송 · 원문 기록 칸이 켜져 있다 → 필요하면 그 회사 칸만 끈다(회사 id 는 SQL Editor 에서 확인, 문서에 적지 않음).
+- 채용: `recruit_ingest_enabled` 를 켠 회사가 없으면 예전처럼 `RECRUIT_ORGANIZATION_ID` 를 따른다. 켠 회사와 env 가 다르면 켠 회사가 이기고 경고 한 줄.
+- 원문 기록 판정: 배달 속 예약 중 회사를 못 찾은 것이 하나라도 있으면 기록 안 함, 회사 칸 확인이 3초 안에 안 끝나면 기록 안 함(경고 로그).
+- AI 한도 v2 함수가 아직 없으면(PGRST202 · 42883) v1 함수 + 플랫폼 한도로 돈다(코드가 마이그레이션보다 먼저 나가도 멈추지 않음).

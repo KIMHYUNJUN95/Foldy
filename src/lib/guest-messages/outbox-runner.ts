@@ -32,9 +32,14 @@ import {
 } from "@/lib/guest-messages/reply-photos-server";
 import { BEDS24_SEND_TIMEOUT_MS } from "@/lib/guest-messages/beds24-adapter";
 import type { Json } from "@/types/database";
+import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 
 type Client = SupabaseClient<Database>;
 
+/**
+ * 플랫폼 비상 스위치만(env `GUEST_MESSAGES_SEND_ENABLED=1`). 회사마다의 실제 발송 여부는
+ * `isGuestMessageSendEnabledForOrg`(env AND `organization_settings.guest_messages_send_enabled`, PMS 0-A-1 ④).
+ */
 export function isGuestMessageSendEnabled(flag: string | undefined = process.env.GUEST_MESSAGES_SEND_ENABLED): boolean {
   return flag?.trim() === "1";
 }
@@ -97,7 +102,7 @@ export async function runGuestOutbox(
     deadlineMs?: number;
   } = {},
 ): Promise<RunGuestOutboxResult> {
-  if (!(deps.enabled ?? isGuestMessageSendEnabled())) return { ran: false, reason: "disabled" };
+  if (!(deps.enabled ?? (await isGuestMessageSendEnabledForOrg(supabase, organizationId)))) return { ran: false, reason: "disabled" };
   const deadlineMs = deps.deadlineMs ?? outboxDeadlineFrom(Date.now());
   if (Date.now() >= deadlineMs) return { ran: false, reason: "time_budget" };
   const now = deps.now ?? new Date();

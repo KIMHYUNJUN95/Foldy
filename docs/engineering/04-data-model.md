@@ -2837,3 +2837,26 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 권한: `staff_suggestions` · `staff_suggestion_references` · `staff_suggestion_comments` · `staff_suggestion_events` — anon 모든 권한 회수,
   authenticated 는 insert · update · delete · truncate · references · trigger 회수하고 **select 만**. 쓰기는 서버 액션의 service role 만.
 - 배포 순서: **앱 배포 직전에 적용.** 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포. 자세한 것은 `05-rls-permissions.md` 같은 이름 절.
+
+## 2026-12-02 `organization_settings` — 회사마다 한 줄인 플랫폼 설정 + 한도 두 겹 함수 (`202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql`, **로컬만 — 운영 적용 전**, PMS 0-A-1 ③④⑤)
+
+- 표 `organization_settings`(PK `organization_id` → `organizations` on delete cascade). 비밀 아닌 값만(Slack 주소 같은 비밀은 0-A-2).
+  | 칸 | 기본 | 뜻 |
+  | --- | --- | --- |
+  | `guest_ai_monthly_cap_micro_usd` bigint null | null | 이 회사 AI 답장 도우미 한 달 상한. null = 플랫폼 기본(env `GUEST_AI_MONTHLY_CAP_USD`). 플랫폼 상한을 넘을 수 없다 |
+  | `translation_monthly_char_cap` int null | null | 이 회사 번역 한 달 글자 상한. null = 450,000(플랫폼 전체와 같음) |
+  | `recruit_ingest_enabled` bool | false | 채용 지원서를 이 회사로 받는다(정확히 한 회사만 켤 것) |
+  | `guest_messages_send_enabled` bool | **false** | 손님 메시지 실제 발송 = env `GUEST_MESSAGES_SEND_ENABLED=1` **AND** 이 칸 |
+  | `beds24_webhook_capture_messages` bool | **false** | 웹훅 메시지 원문 기록 = env `BEDS24_WEBHOOK_CAPTURE_MESSAGES=1` **AND** 이 칸 |
+  | `checkin_kiosk_require_mrz` bool | **true** | 태블릿 여권 찾기 띠 필수 = env 필수(`≠ false`) **OR** 이 칸 |
+  | `ai_business_description` text null (≤ 500자) | null | AI 지시문의 「어떤 숙소인가」 한 구절(데이터 — 앱이 한 줄 · 200자로 다듬어 넣음) |
+- 칸 기본 = **새 회사 기본값**(발송 · 원문 기록 꺼짐, MRZ 필수). 마이그레이션은 이미 있는 회사 모두를 「env 를 따른다」 값(발송 true · 원문 기록 true · MRZ false) + 지금 AI 지시문 구절(`ai_business_description` = 'a small group of short-stay accommodation buildings in Tokyo')로 백필 — env 와 AND/OR 로 합쳐지고 지시문도 같아 적용 전후 동작이 같다(운영 조직 id 를 마이그레이션에 넣지 않음).
+- **새 회사 설정 줄은 자동으로 만들지 않고, 줄 없음 = 새 회사 기본값.** **새 회사는 Beds24 연결 뒤 원문 기록 · 보내기를 직접 켬.**
+- 앱 읽기: `src/lib/org-settings.ts`(server-only) · 순수 판정 `src/lib/org-settings-model.ts`. **행이 없으면 새 회사 기본값**, **표가 아직 없으면(42P01 · PGRST205) 「env 를 따른다」**(코드가 마이그레이션보다 먼저 나가도 운영 회사가 멈추지 않게), **그 밖의 읽기 오류는 닫힌 쪽**(새 회사 기본값). 태블릿 앱은 `apps/checkin/src/lib/kiosk/org-settings.ts`(같은 규칙, MRZ 칸만).
+- 함수(0008, 모두 `set search_path = ''`, 실행은 service_role 만):
+  - `guest_reply_assist_cost_since_org(org, since)` — 그 회사 AI 비용 합(초안 줄 + 후보 실행).
+  - `guest_reply_assist_reserve_v2(org, conv, user, draft, message, since, org_cap, platform_cap, reserve)` · `guest_reply_candidate_run_start_v2(org, user, since, org_cap, platform_cap, reserve)` — 회사 합 · 플랫폼 합 **둘 다** 검사. 잠금은 기존 전체 잠금(`hashtext('guest_reply_assist_cap')`) 하나만(회사별 잠금 없음 — v1 과 같은 줄, 교착 없음). 회사 한도는 플랫폼 한도보다 클 수 없다(앱이 작은 쪽으로 자름). v2 가 없으면(PGRST202 · 42883) 앱이 v1 + 플랫폼 한도로 돌아간다.
+  - `translation_usage_since_org(org, since)` — 그 회사 번역 글자 합.
+  - 옛 함수(v1 · `translation_usage_since`)는 남긴다 — 코드만 되돌려도 돈다.
+- 「이번 달」 = 도쿄 달(`tokyoMonthBounds`) — AI 한도 · 번역 장부(플랫폼 합 · 회사 합) 모두.
+- 되돌리기 SQL 은 두 파일 머리에 있다 — 순서 **코드 먼저 → 0008 → 0007**. 타입: `src/types/database.ts`(FK `organization_settings_organization_id_fkey` 포함).

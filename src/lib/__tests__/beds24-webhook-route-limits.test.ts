@@ -72,6 +72,7 @@ vi.mock("@/lib/guest-messages/webhook-ingest", () => ({
   ingestBeds24WebhookMessages: async () => ({ mediaMessageIds: {}, emojiSuspects: [] }),
   prepareCapturedMessagesPayload: () => null,
   shouldCaptureWebhookMessages: () => false,
+  shouldCaptureWebhookMessagesForOrgs: async () => false,
 }));
 
 import { BEDS24_WEBHOOK_MAX_BOOKINGS, BOOKING_LOOP_BUDGET_MS, GET, POST } from "@/app/api/beds24/webhook/route";

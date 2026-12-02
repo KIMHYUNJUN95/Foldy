@@ -166,7 +166,7 @@ export async function translateReviewAction(reviewId: string): Promise<Translate
   ];
 
   // 한도는 한 번 읽어 조각들이 나눠 쓴다 — 조각마다 옛 합계로 따로 판정하지 않게.
-  const budget = createTranslationBudget();
+  const budget = createTranslationBudget({ organizationId });
   const results = await Promise.all(
     parts
       .filter((entry): entry is { part: TranslationPart; text: string } => Boolean(entry.text?.trim()))

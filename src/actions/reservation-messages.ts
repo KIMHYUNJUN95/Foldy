@@ -23,7 +23,7 @@ import {
   replyBlockReason,
   UUID_RE,
 } from "@/lib/guest-messages/inbox-model";
-import { isGuestMessageSendEnabled } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { ensureConversationForBooking, resolveConversationSeed } from "@/lib/guest-messages/store";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -158,7 +158,7 @@ export async function loadReservationMessages(reservationId: string): Promise<Lo
     if (!reservation) return { ok: false, errorKey: "not_found" };
     const bookingId = bookingIdOf(reservation);
     const conversation = await findConversation(auth.organizationId, reservation, bookingId);
-    const sendEnabled = isGuestMessageSendEnabled();
+    const sendEnabled = await isGuestMessageSendEnabledForOrg(db(), auth.organizationId);
     const access = auth.canReply ? "reply" : "view";
     // 직접 · 수기 예약은 Beds24 번호가 없어도 「직접 예약」 안내가 맞다 — 「채널 모름」은 채널도 모를 때만(2026-11-26).
     const blocked = blockOf(conversation, reservation.source) ?? (bookingId ? null : "unknown_channel");

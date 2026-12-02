@@ -92,7 +92,7 @@ function near(args: Row, tables: Tables) {
 }
 
 const RPC = {
-  guest_reply_candidate_run_start: (args: Row, tables: Tables) => {
+  guest_reply_candidate_run_start_v2: (args: Row, tables: Tables) => {
     const runs = (tables.guest_reply_candidate_runs ??= []);
     if (runs.some((run) => run.organization_id === args.p_organization_id && run.status === "running")) {
       return { data: [{ outcome: "busy", run_id: null }], error: null };
@@ -299,6 +299,41 @@ describe("뽑기 — 비밀은 후보가 되지 않고, 넣기 전엔 아무것�
   it("조직마다 한 번에 하나 — 진행 중이면 busy", async () => {
     expect(await runReplyCandidates()).toEqual({ ok: true });
     expect(await runReplyCandidates()).toEqual({ ok: false, errorKey: "busy" });
+  });
+
+  it.each(["PGRST202", "42883"])("v2 실행 시작 함수가 없으면(%s, 마이그레이션 0008 전) v1 으로 — 플랫폼 한도 하나", async (code) => {
+    const rpc = RPC as Record<string, unknown>;
+    const v2 = RPC.guest_reply_candidate_run_start_v2;
+    const v1Calls: Row[] = [];
+    rpc.guest_reply_candidate_run_start_v2 = () => ({ data: null, error: { code } });
+    rpc.guest_reply_candidate_run_start = (args: Row, tables: Tables) => {
+      v1Calls.push(args);
+      return v2(args, tables);
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await runReplyCandidates()).toEqual({ ok: true });
+      expect(v1Calls).toHaveLength(1);
+      expect(v1Calls[0]).toHaveProperty("p_cap_micro_usd");
+      expect(v1Calls[0]).not.toHaveProperty("p_org_cap_micro_usd");
+      expect(v1Calls[0]).not.toHaveProperty("p_platform_cap_micro_usd");
+    } finally {
+      rpc.guest_reply_candidate_run_start_v2 = v2;
+      delete rpc.guest_reply_candidate_run_start;
+    }
+  });
+
+  it("v2 실행 시작 함수의 다른 오류는 v1 으로 넘어가지 않는다", async () => {
+    const rpc = RPC as Record<string, unknown>;
+    const v2 = RPC.guest_reply_candidate_run_start_v2;
+    rpc.guest_reply_candidate_run_start_v2 = () => ({ data: null, error: { code: "57014" } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await runReplyCandidates()).toMatchObject({ ok: false });
+      expect(fake.rpcCalls.some((c) => c.name === "guest_reply_candidate_run_start")).toBe(false);
+    } finally {
+      rpc.guest_reply_candidate_run_start_v2 = v2;
+    }
   });
 
   it("키가 없으면 사용할 수 없음(모델 · 임베딩 부르지 않음)", async () => {

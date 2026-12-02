@@ -120,7 +120,10 @@ export function passportNumberConflict(
   return sameName.length > 0 && !sameName.some((guest) => passportNumberKey(guest.passport_number!) === scanned);
 }
 
-/** 여권 찾기에 띠(MRZ)가 꼭 있어야 하나. 기본 필수 — 옛 앱을 잠시 받아야 할 때만 `CHECKIN_KIOSK_REQUIRE_MRZ=false`. */
+/**
+ * 여권 찾기에 띠(MRZ)가 꼭 있어야 하나(env 쪽). 기본 필수 — 옛 앱을 잠시 받아야 할 때만 `CHECKIN_KIOSK_REQUIRE_MRZ=false`.
+ * 실제 판정 = 이 값 OR 회사 칸(`organization_settings.checkin_kiosk_require_mrz`, 라우트 /api/kiosk/find · PMS 0-A-1 ④).
+ */
 export function kioskRequireMrz(value: string | undefined): boolean {
   return value?.trim().toLowerCase() !== "false";
 }

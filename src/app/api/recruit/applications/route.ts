@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ingestJobApplication } from "@/lib/recruit/ingest";
 import type { RecruitSource } from "@/lib/recruit/payload";
 import { requestMatchesSecret } from "@/lib/api-secret";
+import { takeRateLimit } from "@/lib/auth-attempt-limit";
+import { clientIpFromHeaders } from "@/lib/client-ip";
 
 /**
  * 채용 지원서 수신 엔드포인트 (2026-09-09).
@@ -56,7 +58,18 @@ export async function POST(request: NextRequest) {
     console.error("[recruit/webhook] RECRUIT_WEBHOOK_SECRET is not set — rejecting delivery");
     return NextResponse.json({ ok: false, error: "not_configured" }, { status: 503 });
   }
+  // 시크릿 맞혀 보기 막기(2026-12-02): 시크릿을 먼저 본다 — 맞으면 절대 막지 않는다(정상 전송 · 백필 묶음).
+  // 틀리면 그 IP 의 「틀림」을 한 번에 세고 · 판정한다(보기만 하는 단계 없음). 1시간 10번을 넘으면 429.
+  // IP 는 바꿀 수 있어 소음 · 로그만 줄인다 — 실제 방어는 시크릿 길이(32바이트↑, 07-environment-setup).
   if (!requestMatchesSecret(request, [requiredSecret], { headers: ["x-recruit-webhook-secret"] })) {
+    const ip = clientIpFromHeaders(request.headers);
+    const limited = ip ? await takeRateLimit("recruit", { ip }) : { allowed: true as const };
+    if (!limited.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "too_many_attempts" },
+        { status: 429, headers: { "Retry-After": String(limited.retryAfterSeconds) } },
+      );
+    }
     return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
 

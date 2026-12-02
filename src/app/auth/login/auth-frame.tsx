@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LanguageSheet } from "@/app/auth/login/language-sheet";
 import { FoldyMark } from "@/components/brand/foldy-mark";
 import { NavCachePurge } from "@/components/shell/nav-cache-purge";
+import { RecoveryHashBridge } from "@/app/auth/login/recovery-hash-bridge";
 import { LegalLink } from "@/components/legal/legal-overlay";
 import { legalOverlayProps } from "@/components/legal/legal-overlay-props";
 import { legalHref } from "@/components/legal/legal-page-shell";
@@ -49,6 +50,7 @@ export function AuthFrame({
     // 로만 언어를 바꾼 첫 방문에는 실제 화면 언어와 어긋난다.
     <div className="authw" lang={locale}>
       <NavCachePurge />
+      <RecoveryHashBridge lang={locale} />
       <header className="authw__top">
         <div className="authw__brand">
           <FoldyMark />

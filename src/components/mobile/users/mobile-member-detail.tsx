@@ -11,6 +11,7 @@ import {
   revokePermissionOverrideAction,
   setMemberRole,
   setMemberStatus,
+  unlockMemberLogin,
 } from "@/actions/users";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
@@ -76,6 +77,8 @@ function errorText(code: string | undefined, dict: Dict): string {
       return c.errMinApprover;
     case "hourly_excluded":
       return c.errHourly;
+    case "not_locked":
+      return c.errNotLocked;
     case "expiry_in_past":
     case "invalid_expiry":
       return c.errExpiry;
@@ -497,6 +500,23 @@ export function MobileMemberDetail({
             </div>
           </div>
           {panel.lastOwner ? <p className="muw-note">{c.wLastOwnerNote}</p> : null}
+          {m.loginLocked ? (
+            <>
+              <div className="muw-kv">
+                <span>{c.loginKey}</span>
+                <span className="muw-doc is-expired">{c.loginLockedChip}</span>
+                <button
+                  type="button"
+                  className="val muw-unlock"
+                  disabled={pending}
+                  onClick={() => run(() => unlockMemberLogin(m.membershipId), c.wToastUnlocked)}
+                >
+                  {c.unlockLogin}
+                </button>
+              </div>
+              <p className="muw-note">{c.loginLockedNote}</p>
+            </>
+          ) : null}
 
           {payrollSlot}
 

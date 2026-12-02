@@ -4,6 +4,7 @@ import { useFormStatus } from "react-dom";
 import { useEffect, useState, useId } from "react";
 import "./login-motion.css";
 import { signInWithEmailPassword } from "@/app/auth/actions";
+import { TurnstileWidget } from "@/app/auth/login/turnstile-widget";
 
 function EyeIcon() {
   return (
@@ -74,6 +75,8 @@ export function EmailLoginForm({
   next,
   lang,
   failed = false,
+  captchaSiteKey = null,
+  captchaPrompt,
 }: {
   copy: EmailLoginFormCopy;
   forgotHref: string;
@@ -82,6 +85,9 @@ export function EmailLoginForm({
   lang: string;
   /** 직전 시도가 틀려서 돌아왔으면 버튼이 한 번 흔들린다. */
   failed?: boolean;
+  /** 같은 계정이 여러 번 틀린 뒤에만 — 있으면 보안 문자를 띄운다. */
+  captchaSiteKey?: string | null;
+  captchaPrompt: string;
 }) {
   const fieldId = useId();
   const [showPassword, setShowPassword] = useState(false);
@@ -151,6 +157,13 @@ export function EmailLoginForm({
           <a href={forgotHref}>{copy.forgot}</a>
         </div>
       </div>
+
+      {captchaSiteKey && (
+        <div className="field">
+          <p className="field__l">{captchaPrompt}</p>
+          <TurnstileWidget siteKey={captchaSiteKey} lang={lang} />
+        </div>
+      )}
 
       <SubmitButton label={copy.loginCta} failed={failed} />
     </form>

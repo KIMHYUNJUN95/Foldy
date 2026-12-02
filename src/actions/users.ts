@@ -24,6 +24,7 @@ import {
   targetLock,
 } from "@/lib/user-management-guard";
 import { logUserAudit } from "@/lib/user-audit";
+import { unlockAccount } from "@/lib/auth-attempt-limit";
 import type { Database } from "@/types/database";
 
 type MembershipRow = Database["public"]["Tables"]["memberships"]["Row"];
@@ -254,6 +255,56 @@ export async function setMemberRole(membershipId: string, role: string, expected
   if (changed.revoked.length > 0) {
     await logUserAudit({ ...audit, action: "member.permissions_auto_revoke", metadata: { keys: changed.revoked } });
   }
+  revalidateMember(membershipId);
+  return { ok: true };
+}
+
+/**
+ * 로그인 잠금 풀기(2026-12-02) — 같은 계정 10번 틀려 잠긴 사람(`auth_account_locks`). 사용자 관리 권한(`user.manage`) + 대상
+ * 조직 확인 + 보호 대상 게이트는 다른 변경과 같다. 대상은 활성 · 정지 멤버만, 다른 조직에도 속한 사람은 이 조직 대표급만.
+ * 잠금은 이메일(해시) 기준이라 인증 이메일을 읽어 푼다. 누가 풀었는지는
+ * `auth_account_locks.unlocked_by` 와 사용자 변경 기록(`member.login_unlock`)에 남는다. 잠겨 있지 않았으면 `not_locked`.
+ */
+export async function unlockMemberLogin(membershipId: string): Promise<ActionResult> {
+  const ctx = await resolveActor(membershipId);
+  if ("error" in ctx) return { ok: false, error: ctx.error };
+  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))) {
+    return { ok: false, error: "forbidden" };
+  }
+  // 제외된 멤버(이 조직과 더는 관계없음)는 풀지 않는다 — 활성 · 정지만.
+  if (ctx.membership.status !== "active" && ctx.membership.status !== "suspended") return { ok: false, error: "invalid_member" };
+  const blocked = await guardProtectedTarget(ctx);
+  if (blocked) return { ok: false, error: blocked };
+  // 잠금은 계정(이메일) 하나라 다른 조직에도 걸린다 — 다른 조직에도 속한 사람은 이 조직 대표급(또는 플랫폼 관리자)만 푼다.
+  const otherOrgs = await countOtherOrgMemberships(ctx.membership, false);
+  if (otherOrgs === null) return { ok: false, error: "save_failed" };
+  if (
+    otherOrgs > 0 &&
+    !isDeveloper(ctx.actorRole) &&
+    !(await isTopAdminInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))
+  ) {
+    return { ok: false, error: "protected_member" };
+  }
+
+  const { data, error } = await getSupabaseServiceClient().auth.admin.getUserById(ctx.membership.user_id);
+  const email = data?.user?.email;
+  if (error || !email) return { ok: false, error: "save_failed" };
+
+  const result = await unlockAccount({
+    email,
+    method: "admin",
+    userId: ctx.membership.user_id,
+    actorUserId: ctx.actorUserId,
+  });
+  if (!result.ok) return { ok: false, error: "save_failed" };
+  if (!result.unlocked) return { ok: false, error: "not_locked" };
+
+  await logUserAudit({
+    organizationId: ctx.membership.organization_id,
+    actorUserId: ctx.actorUserId,
+    targetId: membershipId,
+    action: "member.login_unlock",
+  });
   revalidateMember(membershipId);
   return { ok: true };
 }

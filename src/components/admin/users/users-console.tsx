@@ -18,6 +18,7 @@ import {
   revokePermissionOverrideAction,
   setMemberRole,
   setMemberStatus,
+  unlockMemberLogin,
 } from "@/actions/users";
 import { capabilityGroupOf, groupPermissionRows } from "@/config/capability-groups";
 import { isOrgTopAdmin, officeAdminAssignableRoles, organizationRoles, type Role } from "@/config/roles";
@@ -82,6 +83,8 @@ function errorText(code: string | undefined, dict: Dict): string {
     case "expiry_in_past":
     case "invalid_expiry":
       return c.errExpiry;
+    case "not_locked":
+      return c.errNotLocked;
     default:
       return c.errSaveFailed;
   }
@@ -309,6 +312,7 @@ export function UsersConsole({
                       const chip = idDocChip(m.idDoc, c);
                       return chip ? <span className={`usw-doc is-${chip.kind}`}>{chip.label}</span> : null;
                     })()}
+                    {m.loginLocked ? <span className="usw-doc is-expired">{c.loginLockedChip}</span> : null}
                   </span>
                   <span>{m.email || "—"}</span>
                 </span>
@@ -698,6 +702,23 @@ function MemberPanel({
                 </button>
               </div>
               {panel.lastOwner ? <p className="usw-note">{c.wLastOwnerNote}</p> : null}
+              {m.loginLocked ? (
+                <>
+                  <span className="usw-set__k">{c.loginKey}</span>
+                  <div className="usw-lock">
+                    <span className="usw-doc is-expired">{c.loginLockedChip}</span>
+                    <button
+                      type="button"
+                      className="usw-btn is-gray"
+                      disabled={pending}
+                      onClick={() => run(() => unlockMemberLogin(m.membershipId), c.wToastUnlocked)}
+                    >
+                      {c.unlockLogin}
+                    </button>
+                  </div>
+                  <p className="usw-note usw-lock__note">{c.loginLockedNote}</p>
+                </>
+              ) : null}
             </div>
           )}
 

@@ -7,6 +7,7 @@ import { CAPABILITY_KEYS, canBeDenied, capabilityPolicy, evaluateCapability } fr
 import { HIDDEN_CAPABILITIES } from "@/config/capability-groups";
 import { resolveCapabilities } from "@/lib/capabilities-server";
 import { getDictionary } from "@/lib/i18n";
+import { findLockedEmails } from "@/lib/auth-attempt-limit";
 import { listMemberOverrides } from "@/lib/permission-overrides-server";
 import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
@@ -38,6 +39,8 @@ export type DirectoryMemberVM = {
   isDeveloper: boolean;
   /** 신분 서류 상태(칩용) — `staff_documents.view` 가 없으면 항상 null, 서류가 없어도 null. */
   idDoc: IdDocumentBadge | null;
+  /** 로그인 잠김(같은 계정 10번 틀림, `auth_account_locks`) — 「잠김」 표시 · 「잠금 풀기」. */
+  loginLocked: boolean;
 };
 
 export type PermRowVM = {
@@ -68,6 +71,7 @@ export type MemberPanelVM = {
     isSelf: boolean;
     isDeveloper: boolean;
     teamId: string | null;
+    loginLocked: boolean;
   };
   teams: { id: string; name: string; kind: string }[];
   perms: PermRowVM[];
@@ -156,7 +160,10 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
 
   // 서류 상태는 권한이 있을 때만 읽는다(없으면 데이터 자체가 화면으로 안 간다). 플랫폼 세션은 한 조직이 아니라 제외.
   const canViewIdDocs = session.capabilities.includes("staff_documents.view") && session.organization.id !== "platform";
-  const idDocByUser = canViewIdDocs ? await loadIdDocumentBadges(session.organization.id) : new Map<string, IdDocumentBadge>();
+  const [idDocByUser, lockedEmails] = await Promise.all([
+    canViewIdDocs ? loadIdDocumentBadges(session.organization.id) : Promise.resolve(new Map<string, IdDocumentBadge>()),
+    findLockedEmails([...emailMap.values()]),
+  ]);
 
   const members: DirectoryMemberVM[] = memberships.map((membership) => {
     const profile = profileMap.get(membership.user_id);
@@ -172,6 +179,7 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
       isSelf: membership.user_id === session.user.id,
       isDeveloper: devIds.has(membership.user_id),
       idDoc: membership.organization_id === session.organization.id ? idDocByUser.get(membership.user_id) ?? null : null,
+      loginLocked: lockedEmails.has((emailMap.get(membership.user_id) ?? "").trim().toLowerCase()),
     };
   });
   return { members, memberships, profileMap, emailMap, devIds, canViewIdDocs };
@@ -298,6 +306,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
       isSelf,
       isDeveloper: devIds.has(selected.user_id),
       teamId: selected.team_id ?? null,
+      loginLocked: directory.members.find((member) => member.membershipId === selected.id)?.loginLocked ?? false,
     },
     teams,
     perms,

@@ -74,9 +74,24 @@ Implementation note:
 
 Auth 시도 제한 (2026-11-26, `202611260005`):
 
-- 로그인 · 가입 · 확인 메일 다시 보내기 · 비밀번호 재설정은 앱이 먼저 `public.auth_attempts` 로 센다(`src/lib/auth-attempt-limit.ts`). 새 환경 변수 없음 — 기존 `SUPABASE_SERVICE_ROLE_KEY` 로 부른다.
+- 로그인 · 가입 · 확인 메일 다시 보내기 · 비밀번호 재설정은 앱이 먼저 `public.auth_attempts` 로 센다(`src/lib/auth-attempt-limit.ts`). 기존 `SUPABASE_SERVICE_ROLE_KEY` 로 부른다(2026-12-02 부터 보안 문자 키 2개 추가 — 아래).
 - 마이그레이션이 없는 환경(로컬 등)에서는 함수 호출이 실패해 fail open(로그 `[auth-attempt-limit]` 만)으로 동작한다.
 - Supabase 대시보드 Auth → Rate Limits 의 「IP Address Forwarding」(`Sb-Forwarded-For`)은 앱이 아직 쓰지 않는다. 쓰려면 비밀 키(`sb_secret_…`) 전용 Auth 클라이언트가 필요해 결정 대기(`05-rls-permissions.md` 같은 날 항목).
+
+로그인 계정 잠금 · 보안 문자 (2026-12-02, `202612020005`):
+
+- `NEXT_PUBLIC_TURNSTILE_SITE_KEY` · `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile. 같은 계정이 1시간 안 3번 틀리면 로그인 화면에 보안 문자가 뜨고, 우리 서버가 확인한다.
+  로컬(NODE_ENV ≠ production)에서 비워 두면 Cloudflare 「항상 통과」 시험 키를 쓴다. **운영 · 미리보기(Vercel)에는 둘 다 넣는다** — 비밀 키가 없으면 보안 문자 단계에서 로그인이 막힌다.
+  Cloudflare 대시보드 위젯에 허용 도메인(운영 주소 · 미리보기 주소 · 로컬은 시험 키라 필요 없음)을 넣는다.
+- 잠금 안내 메일 · 「비밀번호를 잊었어요」 메일 모두 Supabase 「Reset password」 템플릿을 그대로 쓴다(서비스 클라이언트 · implicit 흐름). 링크가
+  `/auth/callback?flow=recovery…` 로 돌아오므로 Supabase Auth → URL Configuration 의 Redirect URLs 에 운영 주소 `/auth/callback` 이 있어야 한다(기존 재설정과 같음).
+- **`SUPABASE_SERVICE_ROLE_KEY` 를 바꾸면(교체 · 유출 대응) 모든 로그인 잠금 · 시도 세기가 초기화된다.** 시도 기록 해시 키가 그 값에서 파생되므로
+  지난 줄 · 잠금이 새 해시와 맞지 않는다 — 잠긴 계정이 모두 풀린 것과 같다. 교체 뒤 필요하면 관리자가 의심 계정을 다시 살핀다.
+- 👤 **로그인 잠금 Access Token 훅 켜기**(마이그레이션 `202612020005` 적용 **뒤**, 코드 배포 뒤): Supabase 대시보드 → Authentication → Hooks →
+  「Custom Access Token」 추가 → 종류 **Postgres** → 스키마 `public` · 함수 `auth_lock_access_token_hook` → 켜기. 켜면 잠긴 계정은 Supabase Auth 를
+  바로 불러도 토큰을 못 받고, 잠길 때 열려 있던 세션도 다음 갱신(약 1시간 안)에 끝난다. 켠 뒤 확인: 잠기지 않은 계정으로 로그인 · 새로 고침이 그대로 되는지.
+  **되돌리기**: 같은 화면에서 훅을 끄면 바로 예전처럼(앱 잠금만) 동작한다 — 함수 · 표는 그대로 둬도 된다. 훅은 안에서 오류가 나면 통과시키므로(fail open)
+  훅 고장으로 모두 로그인 못 하는 일은 없지만, 이상하면 먼저 끈다.
 
 ## App URL
 
@@ -580,7 +595,10 @@ Usage:
 
 - `RECRUIT_WEBHOOK_SECRET`: `POST /api/recruit/applications` 의 공유 시크릿. **미설정이면 수신을
   거부한다(503).** 개인정보가 들어오는 입구라 기본값이 거부다. 값은 채용 사이트의 Cloud Functions
-  쪽에도 같은 값으로 넣는다 — **클라이언트 번들에는 절대 넣지 않는다.**
+  쪽에도 같은 값으로 넣는다 — **클라이언트 번들에는 절대 넣지 않는다.** **32바이트 이상 무작위 값**이어야 한다
+  (예: `openssl rand -base64 32` 로 만든 값). 맞혀 보기를 막는 건 이 길이다 — 틀린 시크릿의 IP 한도(1시간 10번 → 429)는 소음 · 로그만 줄이고,
+  IP 를 바꿔 가며 보내면 피할 수 있다. 👤 운영 · 미리보기 값의 **길이를 확인**할 것(값은 출력 · 공유하지 않는다 — 길이만). 짧으면 새로 만들어
+  채용 사이트 쪽과 함께 바꾼다.
 - `RECRUIT_ORGANIZATION_ID`: 지원서가 속할 조직. 생략하면 유일한 조직을 쓰고, 조직이 둘 이상이면
   추측하지 않고 거부한다. **현재 조직은 1개라 설정 불필요**(2026-09-09 확인).
 

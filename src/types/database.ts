@@ -1932,6 +1932,39 @@ export type Database = {
           },
         ]
       }
+      auth_account_locks: {
+        Row: {
+          email_hash: string
+          id: number
+          locked_at: string
+          reason: string
+          unlock_method: string | null
+          unlocked_at: string | null
+          unlocked_by: string | null
+          user_id: string | null
+        }
+        Insert: {
+          email_hash: string
+          id?: never
+          locked_at?: string
+          reason?: string
+          unlock_method?: string | null
+          unlocked_at?: string | null
+          unlocked_by?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          email_hash?: string
+          id?: never
+          locked_at?: string
+          reason?: string
+          unlock_method?: string | null
+          unlocked_at?: string | null
+          unlocked_by?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       auth_attempts: {
         Row: {
           action: string
@@ -1939,6 +1972,7 @@ export type Database = {
           id: number
           key_hash: string
           key_kind: string
+          succeeded: boolean | null
         }
         Insert: {
           action: string
@@ -1946,6 +1980,7 @@ export type Database = {
           id?: never
           key_hash: string
           key_kind: string
+          succeeded?: boolean | null
         }
         Update: {
           action?: string
@@ -1953,6 +1988,7 @@ export type Database = {
           id?: never
           key_hash?: string
           key_kind?: string
+          succeeded?: boolean | null
         }
         Relationships: []
       }
@@ -9096,6 +9132,62 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      auth_lock_access_token_hook: {
+        Args: { event: Json }
+        Returns: Json
+      }
+      auth_lock_user_id: {
+        Args: { p_email: string | null }
+        Returns: string | null
+      }
+      auth_login_begin: {
+        Args: {
+          p_captcha_after: number
+          p_captcha_passed: boolean
+          p_captcha_window_seconds: number
+          p_email?: string | null
+          p_email_hash: string
+          p_ip_hash: string | null
+          p_ip_limit: number
+          p_ip_window_seconds: number
+          p_lock_after: number
+          p_lock_window_seconds: number
+        }
+        Returns: {
+          attempt_id: number | null
+          locked_now: boolean
+          retry_after_seconds: number
+          status: string
+        }[]
+      }
+      auth_login_failure_count: {
+        Args: { p_email_hash: string; p_window_seconds: number }
+        Returns: number
+      }
+      auth_login_finish: {
+        Args: {
+          p_attempt_id: number
+          p_captcha_window_seconds: number
+          p_email?: string | null
+          p_lock_after: number
+          p_lock_window_seconds: number
+          p_outcome: string
+        }
+        Returns: { failures: number; locked: boolean; locked_now: boolean }[]
+      }
+      take_rate_limit: {
+        Args: {
+          p_action: string
+          p_ip_hash: string | null
+          p_ip_limit: number
+          p_key_hash: string | null
+          p_key_kind: string
+          p_key_limit: number
+          p_record?: boolean
+          p_window_seconds: number
+        }
+        Returns: number
       }
       take_auth_attempt: {
         Args: {

@@ -93,6 +93,7 @@ export function MobileUsersList({
         const chip = idDocChip(m.idDoc, c);
         return chip ? <span className={`muw-doc is-${chip.kind}`}>{chip.label}</span> : null;
       })()}
+      {m.loginLocked ? <span className="muw-doc is-expired">{c.loginLockedChip}</span> : null}
       <ChevronRight className="muw-chev" aria-hidden="true" />
     </Link>
   );

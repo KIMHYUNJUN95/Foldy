@@ -41,4 +41,12 @@ describe("formatMemberHistory", () => {
     expect(lines).toHaveLength(8);
     expect(lines[0].meta).toContain("김현준");
   });
+
+  it("로그인 잠금 풀기 — 세 언어", () => {
+    const one = (locale: "ko" | "ja" | "en") =>
+      formatMemberHistory([item("member.login_unlock", {})], { dict: getDictionary(locale), locale, teams })[0].text;
+    expect(one("ko")).toBe("로그인 잠금 풀기");
+    expect(one("ja")).toBe("ログインロックを解除");
+    expect(one("en")).toBe("Sign-in lock lifted");
+  });
 });

@@ -27,6 +27,7 @@ export type UserAuditAction =
   | "member.permission_revoke"
   | "member.permissions_auto_revoke"
   | "member.delete"
+  | "member.login_unlock"
   | "invite.create"
   | "invite.active"
   | "invite.delete";

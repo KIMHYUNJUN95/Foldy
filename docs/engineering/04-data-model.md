@@ -2790,6 +2790,27 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 권한 · 이유: `05-rls-permissions.md` 「로그인 · 메일 보내기 시도 제한」. 타입: `src/types/database.ts` 에 표 · 함수 추가.
 - 배포 순서: 마이그레이션 먼저. 코드만 먼저 나가면 함수가 없어 오류 → fail open(제한 없이 지금처럼 동작, 로그만 남음).
 
+## 2026-12-02 `auth_attempts` 넓히기 · `auth_account_locks` — 로그인 계정 잠금 · 보안 문자 · 공개 입구 제한 (`202612020005_auth_attempts_lockout.sql`, 운영 적용 2026-12-02)
+
+- `public.auth_attempts`: `action` 에 `invite` · `recruit` · `client_error` · `lock_notice`(잠금 안내 메일, 이메일당 하루 한 번) 추가, `key_kind` 에 `user` 추가(제약을 지우고 다시). 새 칸 `succeeded` boolean —
+  `sign_in` 이메일 줄만(먼저 false, 성공하면 true). 해시는 이제 sha256 이 아니라 HMAC-SHA256(서버 비밀값) 64자.
+- `public.auth_account_locks`: `id` bigint identity PK · `email_hash` text(64자) · `user_id` uuid → `auth.users` on delete set null(잠글 때 그 이메일의 계정 id — 없는 주소면 비움, 풀 때도 채움 · `(user_id) where unlocked_at is null` 색인) ·
+  `reason` text(`too_many_failures`) · `locked_at` timestamptz 기본 `now()` · `unlocked_at` · `unlocked_by` uuid → `auth.users` · `unlock_method` text
+  (`password_reset` · `admin`), 조건 `unlocked_at` 과 `unlock_method` 는 같이 비거나 같이 참. 풀리지 않은 잠금은 이메일당 하나(부분 유일 색인). 전역 표(조직 없음).
+  풀리지 않은 잠금은 지우지 않는다. 풀린 줄은 이틀 뒤 크론이 지운다(아래).
+- 함수(모두 SECURITY DEFINER · `search_path=''` · service_role 만): `auth_login_failure_count(email_hash, window) → integer` ·
+  `take_rate_limit(action, key_kind, key_hash, ip_hash, window, key_limit, ip_limit, record=true) → integer`(0 = 통과, 그 밖 = 기다릴 초) ·
+  `auth_login_begin(...) → (status, retry_after_seconds, attempt_id, locked_now)` · `auth_login_finish(attempt_id, outcome, ...) → (locked_now, failures, locked)`
+  (`locked` = 지금 풀리지 않은 잠금이 있다 — 성공인데 잠겨 있으면 그 줄을 지우고 true).
+  `auth_login_begin` · `auth_login_finish` 는 끝 인자 `p_email`(소문자 이메일, 저장 안 함)로 `auth_lock_user_id(p_email) → uuid` 를 불러 잠금 줄 `user_id` 를 채운다.
+  한도 숫자는 앱(`LOGIN_RULES` · `RATE_LIMITS`, `src/lib/auth-attempt-limit.ts`)이 넘긴다.
+- Access Token 훅 `auth_lock_access_token_hook(event jsonb) → jsonb`(SECURITY DEFINER 없음 · `supabase_auth_admin` 만 실행): 안 풀린 잠금이 있는 `user_id`
+  면 403 `account_locked`. `supabase_auth_admin` 에 `user_id` · `unlocked_at` 칸 select + 정책 `auth_account_locks_auth_admin_read`. 대시보드에서 켜야 동작.
+- 정리: 기존 크론 `auth-attempts-cleanup` 이 하루 지난 `auth_attempts` 줄을 지운다(잠금 창 24시간과 같다 — `LOGIN_RULES.lockWindowSeconds` 를 늘리면 크론도).
+  새 크론 `auth-account-locks-cleanup`(매일 `41 3 * * *` UTC)이 `unlocked_at < now() - interval '2 days'` 인 잠금 줄을 지운다(202611260005 와 같은 모양).
+- 권한 · 흐름: `05-rls-permissions.md` 「로그인 계정 잠금 · 보안 문자 · 공개 입구 IP 제한(2026-12-02)」. 타입: `src/types/database.ts`.
+- 배포 순서: 마이그레이션 먼저. `take_auth_attempt` 는 남겨 둠.
+
 ## 2026-11-30 손님 답장 사진 — `guest_message_outbox` 사진 칸 · 넣기 함수 `p_photos` (`202611300001_guest_message_reply_photos.sql`, **로컬만 — 운영 적용 전**)
 
 기준 문서: `docs/product/47-guest-messaging.md` §4-1 「사진 답장」.

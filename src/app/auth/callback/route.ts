@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getOnboardingState } from "@/lib/onboarding";
 import { sanitizeNextPath } from "@/lib/safe-redirect";
+import { isLocale } from "@/lib/i18n";
 import { getDeviceSurfaceFromHeaders } from "@/lib/mobile-device";
 import { normalizePathForSurface } from "@/lib/surface-routing";
 
@@ -36,6 +37,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  // ── 비밀번호 재설정 메일(서비스 클라이언트 · 암시적 흐름) ──────────────────
+  // 토큰은 `#access_token…&type=recovery` 조각에 있어 서버는 못 본다. 조각은 리디렉트를 따라가므로 새 비밀번호 화면으로
+  // 바로 보내 `RecoveryHashBridge` 가 받게 한다(이미 로그인된 브라우저도 온보딩 · 홈으로 새지 않게 상태 판정 전에).
+  if (!code && url.searchParams.get("flow") === "recovery") {
+    const target = new URL("/auth/login", url.origin);
+    target.searchParams.set("view", "email");
+    target.searchParams.set("mode", "new_password");
+    if (safeNext) target.searchParams.set("next", safeNext);
+    const lang = url.searchParams.get("lang");
+    if (lang && isLocale(lang)) target.searchParams.set("lang", lang);
+    return NextResponse.redirect(target);
+  }
+
   // ── PKCE / 매직링크 코드를 세션으로 교환 ─────────────────────────
   if (code) {
     const supabase = await getSupabaseServerClient();
@@ -44,6 +58,12 @@ export async function GET(request: NextRequest) {
 
     if (exchangeError) {
       const loginUrl = new URL("/auth/login", url.origin);
+      // Access Token 훅이 잠긴 계정에 토큰을 거절했다(Google 로그인 등) — 잠김 화면으로.
+      if (exchangeError.message.toLowerCase().includes("account_locked")) {
+        loginUrl.searchParams.set("view", "locked");
+        if (safeNext) loginUrl.searchParams.set("next", safeNext);
+        return NextResponse.redirect(loginUrl);
+      }
       loginUrl.searchParams.set("error", exchangeError.message);
       if (safeNext) loginUrl.searchParams.set("next", safeNext);
       return NextResponse.redirect(loginUrl);

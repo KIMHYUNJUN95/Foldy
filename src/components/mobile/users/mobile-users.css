@@ -85,6 +85,7 @@ html:lang(en) .muw-kv > span:first-child, html:lang(ja) .muw-kv > span:first-chi
 .muw-kv > a svg { width: 18px; height: 18px; margin-left: auto; color: var(--primary); }
 .muw-kv .val { margin-left: auto; display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 0 0 12px; border: 0; background: transparent; font-size: 16px; color: #3a3746; cursor: pointer; }
 .muw-kv .val:disabled { cursor: default; color: #6f6c7c; }
+.muw-kv .muw-unlock { font-weight: 600; color: var(--primary-ink); }
 .muw-sec { display: flex; align-items: baseline; gap: 8px; margin-top: 22px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .muw-sec span { font-size: 13px; font-weight: 500; color: #6f6c7c; }
 .muw-note { margin: 6px 0 4px; font-size: 13px; line-height: 18px; color: #6f6c7c; }

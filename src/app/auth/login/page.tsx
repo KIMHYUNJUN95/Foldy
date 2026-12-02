@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { signInWithGoogle, signOut } from "@/app/auth/actions";
+import { requestPasswordReset, signInWithGoogle, signOut } from "@/app/auth/actions";
 import { AuthFrame } from "@/app/auth/login/auth-frame";
 import { FoldyMark } from "@/components/brand/foldy-mark";
 import { GreetingLine } from "@/components/shared/greeting-line";
@@ -20,13 +20,23 @@ import { getDictionary, resolvePreSessionLocale, type Locale } from "@/lib/i18n"
 import { getDeviceSurfaceFromHeaders, isMobileUserAgent } from "@/lib/mobile-device";
 import { getOnboardingState } from "@/lib/onboarding";
 import { sanitizeNextPath } from "@/lib/safe-redirect";
+import { turnstileSiteKey } from "@/lib/turnstile";
 
 const LOCALE_COOKIE = "stayops_locale";
 
+/** k***@example.com — 앞 한 글자와 도메인만. */
+function maskEmail(email: string) {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "***";
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
+
 type LoginPageProps = {
   searchParams: Promise<{
+    captcha?: string;
     email?: string;
     error?: string;
+    retry?: string;
     lang?: string;
     mode?: string;
     next?: string;
@@ -95,7 +105,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const dictionary = getDictionary(locale);
   const t = dictionary.auth;
   const c = t.console;
-  const errorMessage = resolveAuthErrorMessage(params.error, dictionary);
+  const errorMessage = resolveAuthErrorMessage(params.error, dictionary, params.retry);
 
   // 모바일 우선 로그인: 폰/태블릿에서는 로그인 후 항상 모바일 앱으로
   // 보낸다 — 역할 기반 관리자 기본값과 ?next=/admin/... 값을 덮어쓴다.
@@ -167,11 +177,16 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   // ===== 새 비밀번호 (recovery) =====
   if (params.view === "email" && params.mode === "new_password") {
+    // 어느 계정의 비밀번호를 바꾸는지 보여 준다 — 남이 보낸 링크로 그 사람 계정에 들어온 것을 알아차리게.
+    const recoveryEmail = state.user?.email ? maskEmail(state.user.email) : null;
     return (
       <AuthFrame locale={locale} next={effectiveNext} view="email" mobileCopy={showMobileCopy}>
         <div className="aw-head">
           <h1 className="aw-title">{t.email.newPasswordTitle}</h1>
           <p className="aw-lede">{t.email.newPasswordSubtitle}</p>
+          {recoveryEmail && (
+            <p className="aw-lede">{t.email.newPasswordFor.replace("{email}", recoveryEmail)}</p>
+          )}
         </div>
         {errorMessage && <ErrorBanner message={errorMessage} />}
         <div className="aw-gap-l">
@@ -321,6 +336,37 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     );
   }
 
+  // ===== 로그인 잠김(같은 계정 10번 틀림) — 저절로 안 풀린다. 재설정 메일 또는 관리자 「잠금 풀기」 =====
+  if (params.view === "locked") {
+    const l = t.locked;
+    return (
+      <AuthFrame locale={locale} next={effectiveNext} view="email" backHref={emailHref} mobileCopy={showMobileCopy}>
+        <div className="aw-status authw__col--center" style={{ flex: 1 }}>
+          <span className="aw-status__ic" style={{ background: "#fdecec", color: "#c5282e" }}><Ic>{Lock}</Ic></span>
+          <span className="aw-status__ey" style={{ color: "#c5282e" }}>{l.eyebrow}</span>
+          <h1 className="aw-title">{l.title}</h1>
+          <p className="aw-lede">{l.body}</p>
+          {params.email && (
+            <span className="aw-status__email"><Ic>{Mail}</Ic>{params.email}</span>
+          )}
+          <div className="aw-stack aw-gap-m">
+            {params.email ? (
+              <form action={requestPasswordReset} className="aw-stack">
+                <input type="hidden" name="email" value={params.email} />
+                <input type="hidden" name="next" value={effectiveNext} />
+                <input type="hidden" name="lang" value={locale} />
+                <button type="submit" className="aw-btn">{l.resetCta}</button>
+              </form>
+            ) : (
+              <Link href={forgotHref} className="aw-btn">{l.resetCta}</Link>
+            )}
+          </div>
+          <p className="aw-note">{l.adminNote}</p>
+        </div>
+      </AuthFrame>
+    );
+  }
+
   // ===== 이메일 가입 =====
   if (params.view === "email" && params.mode === "signup") {
     return (
@@ -399,6 +445,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             next={effectiveNext}
             lang={locale}
             failed={Boolean(errorMessage)}
+            captchaSiteKey={params.captcha === "1" ? turnstileSiteKey() : null}
+            captchaPrompt={t.email.captchaPrompt}
           />
         </div>
       </AuthFrame>

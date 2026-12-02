@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { takeRateLimit } from "@/lib/auth-attempt-limit";
+import { clientIpFromHeaders } from "@/lib/client-ip";
 
 /**
  * 화면(브라우저 · 앱 WebView)에서 난 오류를 서버 로그로 받는다 (2026-10-09, 앱 출시 준비 — 오류 수집).
@@ -9,6 +11,7 @@ import { NextResponse } from "next/server";
  * - 로그인 없이도 받는다(로그인 전 화면에서도 오류가 난다). 사용자 · 조직 ID 는 받지 않는다(개인과 연결하지 않음 —
  *   App Store 개인정보 라벨 「진단 › 충돌 · 기타 진단 데이터, 신원과 연결 안 됨」, `18-store-review-kit.md`).
  * - 주소는 경로만 받는다(쿼리에 로그인 코드 · 토큰이 있을 수 있다). 클라이언트: `src/lib/client-error-report.ts`.
+ * - 로그를 채우는 남용을 막으려고 IP 당 10분 60번(2026-12-02, `auth_attempts`). 넘으면 429.
  */
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -25,6 +28,13 @@ function pathOnly(value: unknown): string | null {
 }
 
 export async function POST(request: Request) {
+  const ip = clientIpFromHeaders(request.headers);
+  if (ip) {
+    const limit = await takeRateLimit("client_error", { ip });
+    if (!limit.allowed) {
+      return new NextResponse(null, { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } });
+    }
+  }
   const raw = await request.text().catch(() => "");
   if (!raw || raw.length > MAX_BODY_BYTES) return new NextResponse(null, { status: 204 });
 

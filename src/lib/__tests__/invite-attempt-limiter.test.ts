@@ -1,26 +1,38 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INVITE_CODE_MIN_LENGTH, generateInviteCode } from "@/lib/invite-code-gen";
-import {
-  INVITE_ATTEMPT_LIMIT,
-  INVITE_ATTEMPT_WINDOW_MS,
-  resetInviteAttempts,
-  takeInviteAttempt,
-} from "@/lib/invite-attempt-limiter";
 
-beforeEach(() => resetInviteAttempts());
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "198.51.100.4, 10.0.0.1" }),
+}));
 
-describe("초대 코드 시도 제한", () => {
-  it("10분 10번까지, 그 뒤는 막는다", () => {
-    for (let i = 0; i < INVITE_ATTEMPT_LIMIT; i += 1) expect(takeInviteAttempt("u1", 1000)).toBe(true);
-    expect(takeInviteAttempt("u1", 2000)).toBe(false);
+const limiter = vi.hoisted(() => ({
+  calls: [] as Array<{ action: string; subject: unknown }>,
+  allowed: true,
+}));
+vi.mock("@/lib/auth-attempt-limit", () => ({
+  takeRateLimit: async (action: string, subject: unknown) => {
+    limiter.calls.push({ action, subject });
+    return limiter.allowed ? { allowed: true } : { allowed: false, retryAfterSeconds: 120 };
+  },
+}));
+
+import { takeInviteAttempt } from "@/lib/invite-attempt-limiter";
+
+beforeEach(() => {
+  limiter.calls = [];
+  limiter.allowed = true;
+});
+
+describe("초대 코드 시도 제한 — DB(take_rate_limit)로 센다", () => {
+  it("사용자 id 와 요청 IP 를 함께 'invite' 한도로 넘긴다(인스턴스 메모리 아님)", async () => {
+    expect(await takeInviteAttempt("user-1")).toBe(true);
+    expect(limiter.calls).toEqual([{ action: "invite", subject: { key: "user-1", ip: "198.51.100.4" } }]);
   });
-  it("사용자마다 따로 센다", () => {
-    for (let i = 0; i < INVITE_ATTEMPT_LIMIT; i += 1) takeInviteAttempt("u1", 1000);
-    expect(takeInviteAttempt("u2", 1000)).toBe(true);
-  });
-  it("창이 지나면 다시 열린다", () => {
-    for (let i = 0; i < INVITE_ATTEMPT_LIMIT; i += 1) takeInviteAttempt("u1", 1000);
-    expect(takeInviteAttempt("u1", 1000 + INVITE_ATTEMPT_WINDOW_MS)).toBe(true);
+
+  it("DB 판정이 막으면 false", async () => {
+    limiter.allowed = false;
+    expect(await takeInviteAttempt("user-1")).toBe(false);
   });
 });
 

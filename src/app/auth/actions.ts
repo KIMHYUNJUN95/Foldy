@@ -13,7 +13,17 @@ import {
 } from "@/lib/surface-routing";
 import { forgetTrustedDevice } from "@/lib/attendance-trusted-device";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import { clientIpFromHeaders, takeAuthAttempt, type AuthAttemptAction } from "@/lib/auth-attempt-limit";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import {
+  LOGIN_RULES,
+  beginLoginAttempt,
+  finishLoginAttempt,
+  takeRateLimit,
+  unlockAccount,
+  type RateLimitAction,
+} from "@/lib/auth-attempt-limit";
+import { clientIpFromHeaders } from "@/lib/client-ip";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 
 const LOCALE_COOKIE = "stayops_locale";
 
@@ -36,10 +46,43 @@ async function getAppUrl() {
   return process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 }
 
-/** Supabase Auth 를 부르기 전 시도 제한(202611260005). 한도면 `too_many_attempts` 로 돌려보낸다. */
-async function enforceAuthAttemptLimit(action: AuthAttemptAction, email: string, errorUrl: string) {
-  const allowed = await takeAuthAttempt(action, { email, ip: clientIpFromHeaders(await headers()) });
-  if (!allowed) redirect(`${errorUrl}&error=too_many_attempts`);
+const retryMinutes = (seconds: number) => Math.max(1, Math.ceil(seconds / 60));
+
+/** Supabase Auth 를 부르기 전 시도 제한(202612020005). 한도면 `too_many_attempts` + 남은 분으로 돌려보낸다. */
+async function enforceRateLimit(action: RateLimitAction, email: string, errorUrl: string) {
+  const result = await takeRateLimit(action, { key: email, ip: clientIpFromHeaders(await headers()) });
+  if (!result.allowed) redirect(`${errorUrl}&error=too_many_attempts&retry=${retryMinutes(result.retryAfterSeconds)}`);
+}
+
+/**
+ * 비밀번호 재설정 메일. 요청한 사람(쿠키 클라이언트)의 PKCE 로 보내면 링크가 그 브라우저에서만 열리므로(잠금 안내 메일은
+ * 시도한 사람이 요청자다), 모든 재설정 메일을 서비스 클라이언트(암시적 흐름 — 링크가 `#access_token…&type=recovery` 로
+ * 돌아옴, `RecoveryHashBridge` 가 받는다)로 보낸다. 가입하지 않은 주소면 Supabase 가 아무것도 보내지 않는다.
+ */
+async function sendPasswordResetMail(email: string, next: string, langParam: string) {
+  return getSupabaseServiceClient().auth.resetPasswordForEmail(email, {
+    redirectTo: `${await getAppUrl()}/auth/callback?flow=recovery&next=${encodeURIComponent(next)}${langParam}`,
+  });
+}
+
+/**
+ * 계정이 막 잠겼을 때 주인에게 알린다. 따로 보내는 메일 서비스가 없어 비밀번호 재설정 메일을 보낸다 — 메일을 받은 주인은
+ * 그 링크로 새 비밀번호를 정하면 잠금도 함께 풀린다(`updatePassword`). 같은 이메일에 하루 한 번만(풀고 다시 잠겨도) —
+ * 남의 주소로 메일 폭탄을 만들지 못하게.
+ */
+async function sendLockNotice(email: string, next: string, langParam: string) {
+  try {
+    const quota = await takeRateLimit("lock_notice", { key: email, ip: null });
+    if (!quota.allowed) return;
+    const { error } = await sendPasswordResetMail(email, next, langParam);
+    if (error) console.error("[auth-lock] notice failed", error.message);
+  } catch (error) {
+    console.error("[auth-lock] notice failed", error instanceof Error ? error.message : error);
+  }
+}
+
+function lockedRedirect(email: string, next: string, langParam: string): never {
+  redirect(`/auth/login?view=locked&next=${encodeURIComponent(next)}${langParam}&email=${encodeURIComponent(email)}`);
 }
 
 async function getCurrentSurface() {
@@ -106,8 +149,26 @@ function isValidPassword(password: string, email?: string): boolean {
   return true;
 }
 
+const MAIL_LINK_MAX_AGE_SECONDS = 60 * 60;
+
+/** 접근 토큰의 amr 에 1시간 안의 메일 링크 확인(recovery · otp)이 있는가. 시각이 없으면 아니라고 본다. */
+function isMailLinkSession(amr: unknown, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
+  if (!Array.isArray(amr)) return false;
+  return amr.some((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const { method, timestamp } = entry as { method?: unknown; timestamp?: unknown };
+    if (method !== "recovery" && method !== "otp") return false;
+    if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return false;
+    return nowSeconds - timestamp <= MAIL_LINK_MAX_AGE_SECONDS;
+  });
+}
+
 function mapSupabaseError(message: string): string {
   const m = message.toLowerCase();
+  // Access Token 훅(202612020005 ⑥)이 잠긴 계정에 돌려주는 메시지.
+  if (m.includes("account_locked")) {
+    return "account_locked";
+  }
   if (m.includes("invalid login credentials") || m.includes("invalid credentials")) {
     return "invalid_credentials";
   }
@@ -120,7 +181,21 @@ function mapSupabaseError(message: string): string {
   if (m.includes("rate limit") || m.includes("security purposes")) {
     return "rate_limit";
   }
-  return encodeURIComponent(message);
+  if (m.includes("same password") || m.includes("should be different")) {
+    return "same_password";
+  }
+  if (m.includes("weak") || m.includes("password should") || m.includes("pwned") || m.includes("leaked")) {
+    return "weak_password";
+  }
+  if (m.includes("invalid email") || m.includes("unable to validate email") || (m.includes("email address") && m.includes("invalid"))) {
+    return "invalid_email";
+  }
+  if (m.includes("signups not allowed") || m.includes("signup is disabled") || m.includes("signups are disabled")) {
+    return "signup_disabled";
+  }
+  // 처음 보는 Supabase 오류 원문(영어)은 화면에 넘기지 않는다 — 로그에만.
+  console.error("[auth] supabase error", message);
+  return "generic";
 }
 
 function buildBlockedRedirect(
@@ -171,13 +246,45 @@ export async function signInWithEmailPassword(formData: FormData) {
   if (!email) redirect(`${errorBase}&error=missing_email`);
   if (!password) redirect(`${errorBase}&error=missing_password`);
 
-  await enforceAuthAttemptLimit("sign_in", email, errorBase);
+  // 계정 잠금 · 보안 문자 · IP 한도 — Supabase 에 비밀번호를 보내기 전에 판정한다(잠긴 계정은 맞는 비밀번호도 거절).
+  const ip = clientIpFromHeaders(await headers());
+  const captchaToken = String(formData.get("cf-turnstile-response") ?? "").trim();
+  const captchaPassed = captchaToken ? await verifyTurnstileToken(captchaToken, ip) : false;
+  const emailParam = `&email=${encodeURIComponent(email)}`;
+  const gate = await beginLoginAttempt({ email, ip, captchaPassed });
+
+  if (gate.status === "locked") {
+    if (gate.lockedNow) await sendLockNotice(email, next, langParam);
+    lockedRedirect(email, next, langParam);
+  }
+  if (gate.status === "ip_limited") {
+    redirect(`${errorBase}&error=login_ip_limited&retry=${retryMinutes(gate.retryAfterSeconds)}${emailParam}`);
+  }
+  if (gate.status === "needs_captcha") {
+    redirect(`${errorBase}&error=${captchaToken ? "captcha_failed" : "captcha_required"}&captcha=1${emailParam}`);
+  }
 
   const supabase = await getSupabaseServerClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
-    redirect(`${errorBase}&error=${mapSupabaseError(error.message)}`);
+    const code = mapSupabaseError(error.message);
+    // 틀린 비밀번호만 센다. 그 밖(메일 미확인 · Supabase 한도 등)은 이번 시도를 없던 일로.
+    const result = await finishLoginAttempt(gate.attemptId, code === "invalid_credentials" ? "failure" : "void", email);
+    // Access Token 훅이 거절했다 — 이 계정 id 에 풀리지 않은 잠금이 있다(예: 이메일을 바꾸기 전 주소로 잠김).
+    if (code === "account_locked") lockedRedirect(email, next, langParam);
+    if (result.lockedNow) {
+      await sendLockNotice(email, next, langParam);
+      lockedRedirect(email, next, langParam);
+    }
+    const captcha = result.failures >= LOGIN_RULES.captchaAfter ? "&captcha=1" : "";
+    redirect(`${errorBase}&error=${code}${captcha}${emailParam}`);
+  }
+  const finished = await finishLoginAttempt(gate.attemptId, "success");
+  if (finished.locked) {
+    // begin 과 finish 사이에 다른 요청이 잠갔다 — 방금 열린 이 세션만 닫고 잠김 화면으로(주인의 다른 기기 세션은 두기).
+    await supabase.auth.signOut({ scope: "local" });
+    lockedRedirect(email, next, langParam);
   }
 
   // 세션이 설정됨 — 온보딩 상태를 확인해 그에 맞게 보낸다.
@@ -231,7 +338,7 @@ export async function signUpWithEmail(formData: FormData) {
   if (confirm !== null && String(confirm) !== password) redirect(`${errorBase}&error=password_mismatch`);
   if (!isValidPassword(password, email)) redirect(`${errorBase}&error=weak_password`);
 
-  await enforceAuthAttemptLimit("sign_up", email, errorBase);
+  await enforceRateLimit("sign_up", email, errorBase);
 
   const callbackNext = preserveOnboardingLang(next, lang);
 
@@ -281,7 +388,7 @@ export async function resendSignupConfirmation(formData: FormData) {
 
   if (!email) redirect(`/auth/login?view=email&mode=signup&next=${encodeURIComponent(next)}${langParam}&error=missing_email`);
 
-  await enforceAuthAttemptLimit("resend_signup", email, base);
+  await enforceRateLimit("resend_signup", email, base);
 
   const callbackNext = preserveOnboardingLang(next, lang);
   const supabase = await getSupabaseServerClient();
@@ -312,22 +419,15 @@ export async function requestPasswordReset(formData: FormData) {
   if (!email) redirect(`${errorBase}&error=missing_email`);
 
   // 한도 판정은 계정이 있든 없든 같다 — 이 오류로 가입 여부가 드러나지 않는다.
-  await enforceAuthAttemptLimit("password_reset", email, errorBase);
+  await enforceRateLimit("password_reset", email, errorBase);
 
-  const supabase = await getSupabaseServerClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${await getAppUrl()}/auth/callback?next=${encodeURIComponent(
-      `/auth/login?view=email&mode=new_password&next=${encodeURIComponent(next)}${langParam}`,
-    )}`,
-  });
+  const { error } = await sendPasswordResetMail(email, next, langParam);
 
   if (error) {
-    const code =
-      error.message.toLowerCase().includes("rate limit") ||
-      error.message.toLowerCase().includes("security purposes")
-        ? "rate_limit"
-        : encodeURIComponent(error.message);
-    redirect(`${errorBase}&error=${code}`);
+    const m = error.message.toLowerCase();
+    if (m.includes("rate limit") || m.includes("security purposes")) redirect(`${errorBase}&error=rate_limit`);
+    // 그 밖의 오류도 화면에는 「보냈어요」 — 원문은 로그에만(가입 여부 · 영어 원문을 드러내지 않는다).
+    console.error("[auth] password reset failed", error.message);
   }
 
   // 이메일이 존재하든 말든 항상 성공 화면으로 보낸다.
@@ -339,6 +439,7 @@ export async function requestPasswordReset(formData: FormData) {
  * 복구 토큰은 콜백 라우트에서 이미 Supabase 가 검증했고
  * (코드를 세션으로 교환함), 따라서 이 액션이 실행될 때
  * 사용자는 이미 인증된 상태다.
+ * 바꾼 뒤에는 이 기기 세션을 닫고 로그인 화면(`sent=password_updated`, `next` · `lang` 유지)으로 보낸다.
  */
 export async function updatePassword(formData: FormData) {
   const password = String(formData.get("password") ?? "");
@@ -355,15 +456,26 @@ export async function updatePassword(formData: FormData) {
   if (!isValidPassword(password)) redirect(`${errorBase}&error=weak_password`);
 
   const supabase = await getSupabaseServerClient();
+  // 잠금은 메일 링크(recovery · otp)로 연 세션만 푼다 — 그냥 로그인한 세션(잠기기 전에 열려 있던 것 포함)은 비밀번호만 바꾼다.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const claims = claimsData?.claims;
+  const fromMailLink = isMailLinkSession(claims?.amr);
+
   const { error } = await supabase.auth.updateUser({ password });
 
-  if (error) {
-    const code = error.message.toLowerCase().includes("same password")
-      ? "same_password"
-      : encodeURIComponent(error.message);
-    redirect(`${errorBase}&error=${code}`);
+  if (error) redirect(`${errorBase}&error=${mapSupabaseError(error.message)}`);
+
+  if (fromMailLink && typeof claims?.email === "string" && claims.email && typeof claims.sub === "string") {
+    await unlockAccount({
+      email: claims.email,
+      method: "password_reset",
+      userId: claims.sub,
+      actorUserId: claims.sub,
+    });
   }
 
+  // 남의 재설정 링크로 심어진 세션을 이 화면 너머로 못 쓰게 — 이 기기 세션만 닫고 새 비밀번호로 다시 로그인시킨다.
+  await supabase.auth.signOut({ scope: "local" });
   redirect(
     `/auth/login?view=email&next=${encodeURIComponent(next)}${langParam}&sent=password_updated`,
   );

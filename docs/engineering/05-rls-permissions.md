@@ -2193,7 +2193,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **게시판 태그**: 서버가 정리 — 개수 10 · 길이 30(`normalizeBoardTags`, `src/lib/board.ts`).
 - **ops 내보내기 3곳**(가동률 · 매출 · 두 기간 비교): 줄 20000 · 칸 60 상한(`src/lib/admin-export-limits.ts`), 넘으면 `error`. 손님 메시지 `propertyName` 200자 상한.
 - **`/api/recruit/sync`** 최신분 스로틀: 조건부 update 로 `last_run_at` 을 먼저 잡은 요청만 실행(동시 요청 중 하나).
-- **초대 코드 시도 제한**: 사용자당 10분 10번(미리보기 + 가입 합산) + 6자 미만 즉시 invalid(`src/lib/invite-attempt-limiter.ts`). **서버 인스턴스 메모리라 인스턴스마다 따로 센다(최선 노력)** — 확실한 제한은 시도 기록 표(마이그레이션)가 필요해 결정 대기.
+- **초대 코드 시도 제한**: 사용자당 10분 10번 + IP 당 10분 30번(미리보기 + 가입 합산) + 6자 미만 즉시 invalid(`src/lib/invite-attempt-limiter.ts`). 2026-12-02 부터 DB(`take_rate_limit`, `202612020005`)로 센다 — 인스턴스를 넘어 맞는다. 아래 「로그인 계정 잠금 · 보안 문자 · 공개 입구 IP 제한(2026-12-02)」.
 
 ## 청소 시각 서버 고정 · organization_id 잠금(2026-11-26) (`202611260003_cleaning_timing_guard_and_org_id_locks`, **운영 적용 완료 2026-11-26** — 트리거 8개 확인)
 
@@ -2241,8 +2241,96 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **알려진 남은 점 2**: 공개 anon 키로 Supabase Auth 엔드포인트를 바로 부르면 이 앱 제한을 건너뛴다 — 그쪽은 Supabase 자체 IP 별 제한만 걸리고
   이메일별 제한은 없다.
 - **알려진 남은 점 3**: `x-forwarded-for` 첫 값을 믿는 건 Vercel 이 그 헤더를 덮어쓰기 때문이다. 앞에 Cloudflare 같은 프록시를 두게 되면
-  (예: 도메인 이전 때) `clientIpFromHeaders`(`src/lib/auth-attempt-limit.ts`)를 다시 볼 것.
+  (예: 도메인 이전 때) `clientIpFromHeaders`(2026-12-02 부터 `src/lib/client-ip.ts`)를 다시 볼 것.
 - 테스트: `src/lib/__tests__/auth-attempt-limit.test.ts` · `auth-actions-attempt-limit.test.ts`.
+
+## 로그인 계정 잠금 · 보안 문자 · 공개 입구 IP 제한(2026-12-02) (`202612020005_auth_attempts_lockout`, 운영 적용 2026-12-02 · 훅 켜기는 대시보드에서 따로)
+
+위 2026-11-26 제한을 넓혔다. 판정 · 기록은 DB 함수가 한 거래 안에서(같은 키는 advisory lock), 앱은 `src/lib/auth-attempt-limit.ts` 하나로만 부른다.
+
+- **로그인(계정 = 이메일 기준)** — `signInWithEmailPassword`(`src/app/auth/actions.ts`)가 Supabase 를 부르기 **전에** `auth_login_begin` 으로 판정:
+  1. 잠긴 계정 → **맞는 비밀번호라도** Supabase 를 부르지 않고 `/auth/login?view=locked`. 시간이 지나도 저절로 안 풀린다.
+  2. 같은 IP 가 10분 안 30번(계정 상관없이) → `error=login_ip_limited&retry=분`.
+  3. 1시간 안 3번 틀림 → 보안 문자(Cloudflare Turnstile) 필요. 토큰은 **우리 서버가** siteverify 로 확인(`src/lib/turnstile.ts`, 5초 넘으면 실패). 없으면
+     `captcha_required`, 틀리면 `captcha_failed` + `captcha=1` 로 같은 화면.
+  4. 통과면 먼저 「실패」로 적고 Supabase 를 부른다 → 성공이면 `success`(실패 세기 처음부터), `invalid_credentials` 만 `failure`, 그 밖 오류는
+     `void`(지움 — 비밀번호를 확인 못 했으니 세지 않음). 24시간 안 실패가 10번에 닿으면 그때 잠근다. 성공 반영이 실패하면 한 번 더 부른다.
+  5. 성공이어도 begin 과 finish 사이에 다른 요청이 잠갔으면 `auth_login_finish` 가 `locked = true`(그 줄은 지움) → 방금 열린 **이 기기 세션만**
+     `signOut({ scope: "local" })` 하고 잠김 화면으로(주인의 다른 기기 세션은 건드리지 않음).
+  - 잠금이 새로 생기면 **계정 주인에게 비밀번호 재설정 메일**을 보낸다 — **같은 이메일에 하루 한 번**(`take_rate_limit('lock_notice')`, 풀고 다시 잠겨도).
+    메일 문구는 Supabase 재설정 템플릿 그대로(「잠겼다」는 말은 없음).
+  - **모든 재설정 메일**(잠금 안내 · 「비밀번호를 잊었어요」 `requestPasswordReset`)은 서비스 클라이언트 `resetPasswordForEmail`(implicit 흐름 — 요청한
+    브라우저에 묶이지 않음)로 보낸다. 링크는 `/auth/callback?flow=recovery&next=…&lang=…` → 콜백이 코드 없이 `flow=recovery` 면 바로
+    `/auth/login?view=email&mode=new_password` 로 보내고(조각 `#access_token…&type=recovery` 는 리디렉트를 따라간다), 로그인 화면의 `RecoveryHashBridge`
+    (`src/app/auth/login/recovery-hash-bridge.tsx`)가 세션으로 바꾼다. 다리는 **새 비밀번호 화면에서만** 움직이고(다른 주소에 조각을 붙여 남의 세션을 심는
+    login CSRF 방지), **이 브라우저에 다른 사람 세션이 열려 있으면 덮어쓰지 않는다**(`error=recovery_other_session`). 새 비밀번호 화면은 바꿀 계정의
+    가린 이메일(`k***@example.com`)을 보여 준다. 한도는 그대로(이메일 1시간 3번 · IP 1시간 10번).
+  - **풀기**: ① 메일 링크로 연 세션에서 새 비밀번호 정하기 — `updatePassword` 가 접근 토큰 `amr` 에 **1시간 안의** `recovery` 또는 `otp`
+    (`{method, timestamp}`, 시각이 없으면 아니라고 봄)가 있을 때만 `unlockAccount(method: password_reset)`. 그냥 로그인한 세션(잠기기 전에 열려 있던 것 포함) ·
+    오래된 메일 링크 세션은 비밀번호만 바뀌고 잠금은 그대로. 새 비밀번호를 정하면 **이 기기 세션을 닫고**(`signOut({ scope: "local" })`) 로그인 화면
+    (`sent=password_updated` — 「새 비밀번호로 로그인해 주세요」, `next` · `lang` 유지)으로 보낸다 — 남의 재설정 링크로 심어진 세션(login CSRF)을 비밀번호
+    화면 너머로 쓸 수 없다.
+    ② 사용자 관리 권한이 있는 관리자가 「잠금 풀기」(`unlockMemberLogin`, `src/actions/users.ts` — `resolveActor` · `actorCanManageUsersInOrg` ·
+    `guardProtectedTarget` 로 **같은 조직** 멤버만, 대상은 **활성 · 정지** 멤버만(제외면 `invalid_member`). 잠금은 계정 하나라 다른 조직에도 걸리므로
+    **다른 조직에도 속한 사람은 이 조직 대표급(owner · 전무) 또는 플랫폼 관리자만** — 아니면 `protected_member`. 감사 기록 `member.login_unlock`).
+    풀린 시각 뒤의 실패만 다시 센다.
+  - 잠김 표시: PC 사용자 관리 목록 · 패널, 모바일 직원 목록 · 상세에 「로그인 잠김」(`findLockedEmails` — 해시 50개씩 나눠 묻는다(GET 주소 길이),
+    읽기 실패면 표시 없음).
+  - 없는 주소도 똑같이 세고 잠근다(가입 여부를 드러내지 않음). 메일은 Supabase 가 없는 주소엔 보내지 않는다.
+- **그 밖 한도(`take_rate_limit`, 막힌 시도는 남기지 않음)**:
+  - 가입: 이메일 1시간 3번 · IP 1시간 5번. 확인 메일 다시 보내기 · 비밀번호 재설정: 이메일 1시간 3번 · IP 1시간 10번 → `too_many_attempts&retry=분`.
+    재설정은 한도 안이면 Supabase 오류가 나도 화면은 「보냈어요」(Supabase 자체 한도만 `rate_limit`).
+  - 초대 코드: 사용자 10분 10번 · IP 10분 30번(예전 인스턴스 메모리 → DB).
+  - `POST /api/recruit/applications`: **시크릿을 먼저 본다** — 맞으면 절대 막지 않는다(정상 전송 · 백필). 틀리면 그 IP 의 「틀림」을 한 번에 세고 판정
+    (`record:true`, 보기만 하는 단계 없음) → 1시간 10번을 넘으면 429 + `Retry-After`, 그 안이면 403. **이 한도는 틀린 요청의 소음 · 로그를
+    줄이는 것뿐이다** — IP 는 바꿔 가며 보낼 수 있으므로 맞혀 보기를 실제로 막는 건 시크릿 길이다. 맞는 시크릿은 IP 가 한도를 넘어도 받는다(가짜 IP 로
+    진짜 보내는 쪽을 막지 못하게). 그래서 운영 `RECRUIT_WEBHOOK_SECRET` 은 **32바이트 이상 무작위 값**이어야 한다(`07-environment-setup.md`).
+  - `POST /api/client-errors`: IP 당 10분 60번 → 429 + `Retry-After`.
+- **IP**: `src/lib/client-ip.ts` — Vercel 위(`VERCEL=1`)에선 `x-vercel-forwarded-for` → `x-forwarded-for` 첫 값 → `x-real-ip`. 없으면 IP 한도는 건너뛴다.
+  Vercel 밖(로컬 · 앞에 다른 프록시)에서는 손님이 헤더를 마음대로 넣을 수 있다 — 프록시를 더 두면 다시 볼 것.
+- **원문 없음**: 이메일 · IP · 사용자 id 는 HMAC-SHA256(키 = `SUPABASE_SERVICE_ROLE_KEY` 에서 고정 이름표 `foldy/auth-attempt-key/v1` 로 파생) 64자만 DB 로.
+  키를 바꾸면(서비스 키 교체) 지난 기록 · 잠금이 새 해시와 안 맞는다 — 잠금이 사실상 풀린다.
+- **정리 크론**: `auth-attempts-cleanup`(매시, 하루 지난 `auth_attempts`) · `auth-account-locks-cleanup`(매일 03:41 UTC, 풀린 지 이틀 지난 잠금 —
+  풀리지 않은 잠금은 그대로). 잠금 창(`LOGIN_RULES.lockWindowSeconds` 24시간)은 하루 지우기 크론과 묶여 있다 — 늘리면 크론도 같이.
+- **Supabase Auth 직접 호출도 막기 — Access Token 훅(⑥ `public.auth_lock_access_token_hook`, Pro 플랜이라 비밀번호 확인 훅은 못 씀)**:
+  - 잠글 때 서버가 소문자 이메일을 넘기면 DB 가 `auth.users.id` 를 찾아 잠금 줄 `user_id` 에 넣는다(`auth_lock_user_id` — 이메일 원문은 저장하지 않음,
+    없는 주소면 비움). `(user_id) where unlocked_at is null` 인덱스.
+  - Supabase 가 접근 토큰을 만들 때마다(로그인 · 토큰 갱신) 훅을 부른다. 그 사용자에게 안 풀린 잠금이 있으면
+    `{"error":{"http_code":403,"message":"account_locked"}}` → 토큰이 안 나온다. **anon 키로 `/token?grant_type=password` 를 바로 불러 맞는 비밀번호를
+    넣어도, Google 로그인도** 잠긴 계정은 세션을 못 받는다.
+  - **예외(통과)**: 메일 링크 로그인(`recovery` · `otp` · `magiclink` · `email/signup` · `invite`) — 잠긴 주인이 재설정 메일로 들어와 비밀번호를 정해야
+    하므로. `token_refresh` 는 접근 토큰 `amr` 에 **1시간 안의** `recovery` · `otp`(시각이 숫자일 때만)가 있을 때만 통과.
+  - **잠길 때 이미 열려 있던 세션은 다음 갱신 때 죽는다 — 길어도 접근 토큰 수명(약 1시간) 안.** 갱신이 403 이면 auth-js 가 세션을 지우고
+    (`_callRefreshToken` → `_removeSession`) 미들웨어 `getClaims()` 가 사용자 없음 → 로그인 화면으로 보낸다.
+  - 앱 쪽: 비밀번호 로그인이 `account_locked` 로 거절되면(앱 잠금과 훅 사이 경합 등) 시도는 `void`(세지 않음) → 잠김 화면. 콜백(`/auth/callback`)
+    코드 교환이 `account_locked` 면 `?view=locked`. 그 밖 화면은 `auth.errors.account_locked` 문구(ko · ja · en).
+  - 권한: SECURITY DEFINER **없음**(Supabase 문서 권장) · `search_path = ''` · 실행은 `supabase_auth_admin` 만(public · anon · authenticated 회수).
+    `supabase_auth_admin` 에 `auth_account_locks` 의 `user_id` · `unlocked_at` **두 칸만** select + 그 역할 전용 select 정책
+    `auth_account_locks_auth_admin_read`. 다른 역할은 여전히 정책 없음.
+  - **fail open**: 훅 안에서 어떤 오류가 나도(`exception when others`) event 를 그대로 돌려준다 — 훅 고장으로 모두가 로그인 못 하는 일은 없다.
+  - **켜기는 대시보드에서**(마이그레이션만으로는 안 켜진다): `07-environment-setup.md` 「로그인 잠금 Access Token 훅 켜기」. 끄면 바로 원래대로.
+  - 풀기(`unlockAccount`)는 이메일 해시 **또는 같은 `user_id`**(uuid 일 때만) 의 안 풀린 잠금을 함께 푼다 — 잠긴 뒤 이메일을 바꾼 계정도 훅에서 풀리게.
+- **표 · 함수 권한**: `auth_attempts` · `auth_account_locks` RLS 켬 · anon/authenticated 권한 없음 · service_role 만(예외: 위 훅용 `supabase_auth_admin`
+  두 칸 읽기 정책). 함수 5개(`auth_login_failure_count` · `auth_lock_user_id` · `take_rate_limit` · `auth_login_begin` · `auth_login_finish`)
+  SECURITY DEFINER · `search_path = ''` · service_role 만 실행.
+- **fail open**: DB 함수 오류 · 네트워크 오류면 `[auth-attempt-limit]` 로그만 남기고 통과(잠금 판정도 건너뜀). 보안 문자는 반대로 **닫힘** —
+  운영에서 `TURNSTILE_SECRET_KEY` 가 없거나 Cloudflare 에 못 닿으면 보안 문자 단계에서 로그인이 막힌다(그 전 단계는 그대로).
+- **알려진 남은 점**:
+  - 이메일만 알면 남의 계정을 10번 틀려 잠글 수 있다 — 보안 문자는 3번째 실패 **뒤**부터라 4~10번째 시도, 곧 **보안 문자 7번**을 통과해야 하지만
+    사람이면 된다. 주인은 메일로 풀 수 있고(안내 메일은 하루 한 번) 관리자도 풀 수 있다.
+  - **공개 anon 키로 Supabase Auth 를 바로 부르는 비밀번호 맞혀 보기는 세지 않는다** — 훅은 잠긴 계정의 토큰만 막고, 틀린 비밀번호는 Supabase 가
+    훅 전에 거절하므로 우리 실패 세기 · 보안 문자에 안 잡힌다. 그쪽은 **Supabase 자체 IP 별 한도로만** 묶인다. Supabase 내장 CAPTCHA(모든 Auth 호출에
+    보안 문자 요구 — 가입 · 재설정 · 앱 흐름 전부 바뀜)는 **나중 결정**.
+  - 훅은 `user_id` 가 있는 잠금만 본다 — 계정이 생기기 **전에** 그 이메일로 잠긴 줄은 `user_id` 가 비어 있어 훅은 안 막고 앱 잠금만 막는다.
+  - 훅이 켜져 있지 않으면(대시보드 단계 전 · 끈 뒤) 앱 잠금만 동작한다.
+  - **`SUPABASE_SERVICE_ROLE_KEY` 를 바꾸면 모든 잠금 · 시도 세기가 초기화된다** — 해시 키가 그 값에서 나오므로 지난 줄이 새 해시와 안 맞는다
+    (`07-environment-setup.md` 에도 적음). 따로 해시 비밀값 환경 변수는 두지 않았다.
+  - Google 로그인도 잠긴 계정이면 훅이 거절한다(앱 잠금 화면으로) — 주인은 재설정 메일 또는 관리자 풀기로만 다시 들어온다.
+  - Turnstile 은 Cloudflare 대시보드에 허용 도메인(운영 · 미리보기 주소)을 넣어야 하고, Capacitor 앱(WebView)에서도 한 번 확인할 것.
+- **배포 순서**: 마이그레이션 먼저 → 코드. 코드만 먼저 나가면 함수가 없어 fail open(제한 없이 동작). 예전 `take_auth_attempt` 는 남겨 둠(다음 정리 때 지움).
+- 테스트: `src/lib/__tests__/auth-attempt-limit.test.ts` · `auth-actions-attempt-limit.test.ts` · `turnstile-client-ip.test.ts` ·
+  `auth-attempt-limit-pglite.test.ts`(`FOLDY_PGLITE_DIR` — 훅 판정 · 권한 · fail open 포함) · `auth-errors-account-locked.test.ts` · `invite-attempt-limiter.test.ts` · `users-hardening.test.ts`(`unlockMemberLogin`) · `member-history.test.ts` ·
+  `recruit-route-rate-limit.test.ts`.
 
 ## 2026-11-27 request-images 비공개 버킷 (`202611270001_request_images_private.sql` · `202611270002_request_image_owners.sql`, **운영 적용 완료 2026-11-29 — 0002 → 앱 코드 → 0001 순서대로**)
 

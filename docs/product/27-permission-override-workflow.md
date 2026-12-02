@@ -180,6 +180,7 @@ that already handles role/status changes.
 - **바뀐 것:** `setMemberRole` 이 역할이 실제로 바뀌면 개인 부여 · 차단을 전부 회수(`revokeAllMemberOverrides`, 감사 `member.permissions_auto_revoke`)하고
   `attendance_payroll_admin = false` · `leave_approver_role = null` 로 되돌린다. 계기: 오피스 관리자 → 아르바이트 리더로 바꾼 사람에게 연차 결재자 ·
   급여 담당이 그대로 남아 있었다. 토스트가 「개인 권한 초기화」를 알린다(ko/ja/en). 실행 취소는 역할만 되돌린다(회수된 권한은 다시 줘야 함).
+- **(2026-12-02) 감사 동작 추가:** `member.login_unlock` — 관리자가 멤버의 로그인 잠금을 풀었을 때(`unlockMemberLogin`). 메타 없음. 문서 17 「로그인 잠김 표시 · 잠금 풀기」.
 - **연차 결재자 끄기:** 시급제 역할(`part_time_staff` · `staff`)은 결재자로 **켤 수만** 없다. 전에는 끄기도 막혀 남은 표시를 지울 수 없었다.
 - **운영 데이터(Haru):** 대표 · 전무 · 활성 개발자를 뺀 전원을 같은 날 역할 기본으로 되돌렸다(개인 부여 · 차단 회수, 급여 담당 · 결재자 끔).
 

@@ -74,6 +74,9 @@ export function formatMemberHistory(
       case "member.permissions_auto_revoke":
         text = c.histAutoRevoke.replace("{n}", String(Array.isArray(m.keys) ? m.keys.length : 0));
         break;
+      case "member.login_unlock":
+        text = c.histLoginUnlock;
+        break;
       default:
         text = null;
     }

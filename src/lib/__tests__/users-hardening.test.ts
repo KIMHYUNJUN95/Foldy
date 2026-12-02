@@ -20,6 +20,27 @@ vi.mock("next/navigation", () => ({
 }));
 
 const audit = vi.hoisted(() => ({ calls: [] as Array<{ action: string }> }));
+// 초대 코드 시도 제한은 DB 함수(take_rate_limit)라 여기선 사용자별 창 없는 계수기로 흉내 낸다 — 판정 자체는
+// auth-attempt-limit-pglite.test.ts 가 실제 SQL 로 확인한다.
+const inviteAttempts = vi.hoisted(() => new Map<string, number>());
+vi.mock("@/lib/invite-attempt-limiter", () => ({
+  takeInviteAttempt: async (userId: string) => {
+    const n = (inviteAttempts.get(userId) ?? 0) + 1;
+    inviteAttempts.set(userId, n);
+    return n <= 10;
+  },
+}));
+const locks = vi.hoisted(() => ({
+  calls: [] as Array<Record<string, unknown>>,
+  result: { ok: true, unlocked: true },
+}));
+vi.mock("@/lib/auth-attempt-limit", () => ({
+  unlockAccount: async (input: Record<string, unknown>) => {
+    locks.calls.push(input);
+    return locks.result;
+  },
+  findLockedEmails: async () => new Set<string>(),
+}));
 vi.mock("@/lib/user-audit", () => ({
   USER_AUDIT_TARGET: "membership",
   INVITE_AUDIT_TARGET: "invite_code",
@@ -65,6 +86,7 @@ vi.mock("@/lib/supabase/service", () => ({
     },
     auth: {
       admin: {
+        getUserById: async (id: string) => ({ data: { user: { id, email: `${id}@example.com` } }, error: null }),
         updateUserById: async (...args: unknown[]) => {
           state.authCalls.push({ fn: "updateUserById", args });
           state.order.push("auth:updateUserById");
@@ -166,6 +188,8 @@ beforeEach(() => {
   state.rpcFail = null;
   state.beforeRpc = null;
   audit.calls = [];
+  locks.calls = [];
+  locks.result = { ok: true, unlocked: true };
   seed();
 });
 
@@ -273,6 +297,65 @@ describe("setMemberStatus", () => {
     expect(await setMemberStatus("m-staff", "active")).toEqual({ ok: false, error: "save_failed" });
     expect(state.order).toEqual(["auth:updateUserById", "rpc:apply_membership_change", "auth:updateUserById"]);
     expect(state.authCalls.map((call) => (call.args[1] as { ban_duration: string }).ban_duration)).toEqual(["none", "876000h"]);
+  });
+});
+
+describe("unlockMemberLogin", () => {
+  it("관리자가 풀면 그 사람 로그인 이메일 잠금을 admin 으로 풀고 기록한다", async () => {
+    const { unlockMemberLogin } = await import("@/actions/users");
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: true });
+    expect(locks.calls).toEqual([{ email: "staff1@example.com", method: "admin", userId: "staff1", actorUserId: "actor" }]);
+    expect(audit.calls.map((c) => c.action)).toEqual(["member.login_unlock"]);
+  });
+
+  it("사용자 관리 권한이 없으면 forbidden — 풀지도 기록하지도 않는다", async () => {
+    const { unlockMemberLogin } = await import("@/actions/users");
+    state.actor = "staff2";
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: false, error: "forbidden" });
+    expect(locks.calls).toHaveLength(0);
+    expect(audit.calls).toHaveLength(0);
+  });
+
+  it("다른 조직 멤버는 풀 수 없다", async () => {
+    const { unlockMemberLogin } = await import("@/actions/users");
+    db.tables.memberships.push({ id: "m-other", organization_id: ORG_B, user_id: "other1", role: "staff", status: "active" });
+    const result = await unlockMemberLogin("m-other");
+    expect(result.ok).toBe(false);
+    expect(locks.calls).toHaveLength(0);
+  });
+
+  it("제외된 멤버는 풀지 않는다(invalid_member), 정지 멤버는 푼다", async () => {
+    const { unlockMemberLogin } = await import("@/actions/users");
+    const staff = db.tables.memberships.find((row) => row.id === "m-staff")!;
+    staff.status = "removed";
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: false, error: "invalid_member" });
+    expect(locks.calls).toHaveLength(0);
+    staff.status = "suspended";
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: true });
+    expect(locks.calls).toHaveLength(1);
+  });
+
+  it("다른 조직에도 속한 사람은 이 조직 대표급만 — 사용자 관리 권한만 있는 사무 관리자는 protected_member", async () => {
+    const { unlockMemberLogin } = await import("@/actions/users");
+    db.tables.memberships.push({ id: "m-staff-b", organization_id: ORG_B, user_id: "staff1", role: "staff", status: "suspended" });
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
+    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    state.actor = "oa";
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: false, error: "protected_member" });
+    expect(locks.calls).toHaveLength(0);
+    // 같은 사무 관리자도 이 조직에만 속한 사람은 푼다.
+    expect(await unlockMemberLogin("m-staff2")).toEqual({ ok: true });
+    // 대표(owner)는 다른 조직에도 속한 사람을 푼다.
+    state.actor = "actor";
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: true });
+    expect(locks.calls.map((c) => c.email)).toEqual(["staff2@example.com", "staff1@example.com"]);
+  });
+
+  it("이미 풀려 있으면 not_locked, 기록 없음", async () => {
+    const { unlockMemberLogin } = await import("@/actions/users");
+    locks.result = { ok: true, unlocked: false };
+    expect(await unlockMemberLogin("m-staff")).toEqual({ ok: false, error: "not_locked" });
+    expect(audit.calls).toHaveLength(0);
   });
 });
 
@@ -540,11 +623,10 @@ describe("onboarding", () => {
 
   it("초대 미리보기 — 6자 미만은 바로 invalid, 한 사용자가 10분에 10번 넘게 시도하면 막는다", async () => {
     const { previewInviteCode } = await import("@/app/onboarding/actions");
-    const { resetInviteAttempts } = await import("@/lib/invite-attempt-limiter");
-    resetInviteAttempts();
+    inviteAttempts.clear();
     expect(await previewInviteCode("AB12")).toEqual({ ok: false, errorKey: "invalid_invite" });
     for (let i = 0; i < 10; i += 1) await previewInviteCode(`NOPE-${i}00`);
     expect(await previewInviteCode("NOPE-999")).toEqual({ ok: false, errorKey: "invite_rate_limited" });
-    resetInviteAttempts();
+    inviteAttempts.clear();
   });
 });

@@ -224,6 +224,8 @@
   pointer-events: none;
 }
 .authw .field:focus-within .field__l { color: var(--aw-primary); }
+/* 보안 문자(Turnstile) — 위젯 높이 65px 를 미리 잡아 둬 불러오는 동안 버튼이 밀리지 않게. */
+.authw .aw-captcha { min-height: 65px; margin-top: 8px; }
 .authw .inp { position: relative; display: flex; }
 .authw .inp input {
   width: 100%;

@@ -53,7 +53,7 @@
   - 한 줄에 `attachment`(base64) · `attachmentName` · `attachmentMimeType` 를 실으면 보낸다. 글 + 사진을 한 줄에 실으면 Airbnb 에 **메시지 두 개**가 생기고, 돌려받는 번호는 사진 쪽 것.
   - 사진만 보내면 `success:true` 인데 **번호가 없다** — 되돌아옴(웹훅)이 몇 초 뒤 온다(본문에 `<img>` 태그).
   - 취소된 예약에 보내면 `success:false` · 「message could not be sent」.
-  - **2026-12-02 Booking.com(확정 예약)**: 글 없이 사진만 실은 줄도 같은 「message could not be sent」로 거절됐다 — Booking.com 은 사진에 **글(`message`)이 꼭 있어야 한다**고 보고 고쳤다(§4-1 「Booking.com 사진은 글과 함께」). 이 거절 문구는 이유를 알려 주지 않으므로 취소로 읽지 않는다(`provider_rejected`). **고친 뒤 Booking.com 사진이 실제로 나가는 것은 아직 못 봤다**(운영 배포 뒤 확정 예약 하나로 확인).
+  - **2026-12-02 Booking.com(확정 예약)**: 글 없이 사진만 실은 줄도 같은 「message could not be sent」로 거절됐다 — Booking.com 은 사진에 **글(`message`)이 꼭 있어야 한다**고 보고 고쳤다(§4-1 「Booking.com 사진은 글과 함께」). 이 거절 문구는 이유를 알려 주지 않으므로 취소로 읽지 않는다(`provider_rejected`). **확인됨(2026-12-02 운영, 확정 예약)**: 고친 뒤 ① 사진만 보낸 답장(「(1/1)」 글이 붙어 나감) ② 글 + 사진 답장(글 줄 · 사진 줄이 같은 Beds24 메시지 번호 하나, 대화에 한 줄) 둘 다 `sent`. 같은 사진만 보내기가 고치기 전엔 거절 · 고친 뒤엔 성공해 「Booking.com 은 글 없는 사진을 거절한다」로 본다(실패 사례 1건 기준 — Beds24 화면에서 글 없는 사진을 보내 보면 완전히 확정).
   - Foldy 는 JPEG · PNG 를 보내고, **GIF 는 Airbnb 만**(명세대로, 2026-11-30 — 움직임 그대로) · Booking.com 은 GIF 를 첫 장면 JPEG 로 바꿔 보낸다. 구현 §4-1 「사진 답장」. **Airbnb GIF 는 명세만 보고 만들었다 — 실제 보내기 시험은 아직**(운영 적용 뒤 Airbnb 예약 하나로 확인).
 - 메시지 쓰기에 필요한 scope 는 문서에 분명하지 않다. 읽기 전용 장기 토큰으로는 쓸 수 없다.
 

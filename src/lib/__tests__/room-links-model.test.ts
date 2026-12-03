@@ -6,11 +6,15 @@ import {
   otherUnitsMissingGuestLink,
   groupRoomLinks,
   isChannelUrl,
+  listedCanonicalBuildingNames,
   mergeManualRoomLinks,
   normalizeManualName,
   pickSellingUnits,
   parseAirbnbListingId,
   parseRoomLinkInput,
+  pickRowCopyUnit,
+  normalizeLinkUrl,
+  ROOM_LINK_URL_MAX,
   type RoomLinkRecord,
   validateManualName,
 } from "@/lib/room-links-model";
@@ -169,7 +173,7 @@ describe("링크 검증", () => {
     expect(parsed).toEqual({
       empty: false,
       guestUrl: "https://airbnb.co.kr/h/abo1",
-      hostUrl: "https://www.airbnb.co.kr/hosting/listings/editor/31627968/details/photo-tour",
+      hostUrl: "https://www.airbnb.com/hosting/listings/editor/31627968/details/photo-tour",
       listingId: "31627968",
       memo: null,
       ok: true,
@@ -311,5 +315,114 @@ describe("건물 리스팅 수 — 링크가 있는 것만 (2026-11-30)", () => 
 
   it("Booking.com 링크가 없으면 Airbnb 만", () => {
     expect(countBuildingListings({ ...building, booking: null })).toBe(2);
+  });
+});
+
+describe("링크 검증 강화 (2026-12-03 점검)", () => {
+  it("Airbnb 는 정해 둔 도메인(과 그 하위)만 — airbnb.evil.com 같은 가짜는 거절", () => {
+    for (const ok of [
+      "https://www.airbnb.com/rooms/1",
+      "https://airbnb.co.kr/h/abo1",
+      "https://ko.airbnb.com/h/x",
+      "https://www.airbnb.jp/rooms/1",
+      "https://abnb.me/x",
+      "https://a.abnb.me/x",
+    ]) {
+      expect(isChannelUrl(ok, "airbnb"), ok).toBe(true);
+    }
+    for (const bad of [
+      "https://airbnb.evil.com/h/x",
+      "https://airbnb.com.evil.net/h/x",
+      "https://www.airbnb.xyz/h/x",
+      "https://notairbnb.com/h/x",
+      "https://abnb.me.evil.com/x",
+    ]) {
+      expect(isChannelUrl(bad, "airbnb"), bad).toBe(false);
+    }
+    expect(isChannelUrl("https://booking.com.evil.net/x", "booking")).toBe(false);
+  });
+
+  it("http:// 주소는 거절한다(호스트 · 게스트 · Booking 모두) — https 만", () => {
+    expect(normalizeLinkUrl("http://airbnb.co.kr/h/abo1")).toBeNull();
+    expect(parseRoomLinkInput({ channel: "airbnb", guest: "http://airbnb.co.kr/h/abo1", host: "", memo: "" })).toEqual({
+      error: "guest_insecure",
+      ok: false,
+    });
+    expect(
+      parseRoomLinkInput({ channel: "airbnb", guest: "", host: "http://www.airbnb.com/hosting/listings/editor/31627968", memo: "" }),
+    ).toEqual({ error: "host_insecure", ok: false });
+    expect(parseRoomLinkInput({ channel: "booking", guest: "http://www.booking.com/hotel/jp/x.html", host: "", memo: "" })).toEqual({
+      error: "guest_insecure",
+      ok: false,
+    });
+  });
+
+  it(`주소는 ${2048}자까지 — 넘으면 잘못된 주소`, () => {
+    expect(ROOM_LINK_URL_MAX).toBe(2048);
+    const long = `https://airbnb.co.kr/h/${"a".repeat(2048)}`;
+    expect(normalizeLinkUrl(long)).toBeNull();
+    expect(parseRoomLinkInput({ channel: "airbnb", guest: long, host: "", memo: "" })).toEqual({ error: "guest_invalid", ok: false });
+  });
+
+  it("리스팅 ID 숫자만 넣으면 회사 나라와 무관한 www.airbnb.com 편집 주소", () => {
+    const parsed = parseRoomLinkInput({ channel: "airbnb", guest: "", host: "31627968", memo: "" });
+    expect(parsed).toMatchObject({ hostUrl: "https://www.airbnb.com/hosting/listings/editor/31627968/details/photo-tour" });
+  });
+});
+
+describe("줄 복사 대상 — PC · 모바일 같은 규칙 (2026-12-03)", () => {
+  const u = (id: string, selling: boolean, manual = false) => ({ airbnb: { guestUrl: `https://airbnb.com/h/${id}` }, manual, roomId: id, selling });
+
+  it("판매 중 계정이 있으면 그 계정", () => {
+    expect(pickRowCopyUnit({ units: [u("a", false), u("b", true)] })?.roomId).toBe("b");
+  });
+
+  it("쉬는 계정의 링크는 절대 고르지 않는다 — 유닛이 하나뿐이어도", () => {
+    expect(pickRowCopyUnit({ units: [u("a", false)] })).toBeNull();
+    expect(pickRowCopyUnit({ units: [u("a", false), u("b", false)] })).toBeNull();
+  });
+
+  it("직접 추가한 객실(판매 정보 없음)은 그 한 유닛", () => {
+    expect(pickRowCopyUnit({ units: [u("m", false, true)] })?.roomId).toBe("m");
+  });
+});
+
+describe("링크를 붙일 수 있는 Beds24 쪽 건물 = 화면에 보이는 Beds24 쪽 건물", () => {
+  it("Beds24 건물 이름 ∪ 직접 추가 객실이 붙은 건물 이름(null 제외)", () => {
+    const names = listedCanonicalBuildingNames(["아라키초A"], [
+      { canonicalName: "가부키초" },
+      { canonicalName: null },
+      { canonicalName: "아라키초A" },
+    ]);
+    expect([...names].sort()).toEqual(["가부키초", "아라키초A"]);
+  });
+
+  it("mergeManualRoomLinks 가 보여 주는 Beds24 쪽 건물과 정확히 같다(목록 · 저장 검사가 어긋나지 않게)", () => {
+    const manualRooms = [
+      { canonicalName: "가부키초", id: "k1", manualBuildingId: null, name: "K901" },
+      { canonicalName: null, id: "r1", manualBuildingId: "b1", name: "101" },
+    ];
+    const merged = mergeManualRoomLinks({
+      buildingOrder: [],
+      buildings: [{ manualId: null, name: "아라키초A", rows: [] }],
+      links: [],
+      manualBuildings: [{ createdAt: "2026-10-15T00:00:00Z", id: "b1", name: "신주쿠 B", sortOrder: 0 }],
+      manualRooms,
+    });
+    const shown = merged.filter((b) => !b.manualId).map((b) => b.name).sort();
+    expect([...listedCanonicalBuildingNames(["아라키초A"], manualRooms)].sort()).toEqual(shown);
+  });
+});
+
+describe("normalizeLinkUrl — 스킴 없는 주소에 포트", () => {
+  it("airbnb.co.kr:443/rooms/1 은 https 주소로 읽는다(스킴 오인 금지)", () => {
+    expect(normalizeLinkUrl("airbnb.co.kr:443/rooms/1")).toBe("https://airbnb.co.kr/rooms/1");
+    expect(normalizeLinkUrl("www.booking.com:8443/hotel/jp/x.html")).toBe("https://www.booking.com:8443/hotel/jp/x.html");
+  });
+
+  it("javascript: · data: 같은 다른 스킴은 여전히 받지 않는다", () => {
+    expect(normalizeLinkUrl("javascript:alert(1)")).toBeNull();
+    expect(normalizeLinkUrl("data:text/html,hi")).toBeNull();
+    expect(normalizeLinkUrl("ftp://airbnb.com/x")).toBeNull();
   });
 });

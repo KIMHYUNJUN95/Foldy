@@ -1648,9 +1648,10 @@ Management Console" → Current Implementation Note.
 판매 캘린더와 **따로 주는 권한**(`room_links.access`) — 사용자 상세 → 권한에서 개인 부여, 대표 · 전무는 역할로 받는다.
 권한이 없으면 메뉴가 안 보이고, 주소로 들어와도 `/admin` 으로 보낸다.
 
-- 배치(시안 1b): 위 집계 · 검색 → 왼쪽 건물 목록 → 가운데 객실 카드 → 오른쪽 상세 패널(건물 주소 · 지도 · 유닛별 Airbnb /
-  Booking.com 링크 열기 · 복사 · 편집). 1180px 아래에서는 패널이 아래로 내려간다.
-- 스타일은 `src/components/admin/ops/room-links-white.css`(`.adm .rl__*`, 콘솔 토큰만). 문구는 `dictionary.roomLinks`(ko/ja/en).
+- 배치(2026-10-15 화이트 리디자인 · 2026-11-30 unslop): 위 요약 한 줄 · 검색 → 왼쪽 건물 목록 → 가운데 **객실 표**(건물 머리 ·
+  Booking.com 건물 줄 · 객실 줄, 카드 아님) → 오른쪽 상세(유닛별 Airbnb 링크 열기 · 복사 · 편집). 줄 「복사」 대상은 모바일과 같은
+  `pickRowCopyUnit`(쉬는 계정 제외), 저장은 `expectedUpdatedAt` 로 먼저 고친 사람 보호(2026-12-03).
+- 스타일은 `src/components/admin/ops/room-links-white.css`(`.adm .rlw-*`, 콘솔 토큰만). 문구는 `dictionary.roomLinks`(ko/ja/en, 표 화면은 `roomLinks.white`).
 - 도메인 계약: `docs/product/35-room-links.md`.
 
 ## 권한 없음 화면 (2026-10-21)

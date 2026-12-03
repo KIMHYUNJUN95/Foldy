@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, ExternalLink, Search } from "lucide-react";
+import { ChevronRight, CircleAlert, ExternalLink, Search } from "lucide-react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useIsTablet } from "@/components/shell/split-list";
-import { useBuildingName } from "@/components/shared/building-names";
+import { TaskToast } from "@/components/tasks/task-toast";
+import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building-names";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary } from "@/lib/i18n";
 import type { RoomLinkBuildingView, RoomLinkRowView, RoomLinksPageData, RoomLinkUnitView } from "@/lib/room-links";
-import { countBuildingListings, countUnitsMissingGuestLink, otherUnitsMissingGuestLink } from "@/lib/room-links-model";
+import {
+  countBuildingListings,
+  countUnitsMissingGuestLink,
+  otherUnitsMissingGuestLink,
+  pickRowCopyUnit,
+} from "@/lib/room-links-model";
 import "./mobile-room-links.css";
 
 /**
@@ -37,11 +43,15 @@ const shortDate = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "num
 const COPIED_MS = 1600;
 
 type Selected = { building: RoomLinkBuildingView; row: RoomLinkRowView };
+/** 고른 객실 — 객체가 아니라 **키**(건물 키 + 줄 키)로 들고 있다가 지금 데이터에서 찾는다(2026-12-03 점검: 새로 읽힌 뒤
+ *  예전 객체가 남아 낡은 링크를 보이던 문제). 건물 키는 PC 와 같다 — 직접 추가 `m:<id>`, Beds24 `b:<정규 이름>`. */
+type SelectedKey = { building: string; row: string };
 
-/** 줄의 「복사」가 가리키는 계정 — 지금 판매 중인 유닛. 유닛이 하나뿐이면 그 유닛. */
-function copyTarget(row: RoomLinkRowView): RoomLinkUnitView | null {
-  return row.units.find((unit) => unit.selling) ?? (row.units.length === 1 ? row.units[0] : null);
-}
+const BUILDING_KEY = (building: RoomLinkBuildingView, canonicalName: string) =>
+  building.manualId ? `m:${building.manualId}` : `b:${canonicalName}`;
+
+/** 줄의 「복사」가 가리키는 계정 — PC 표와 같은 규칙(`pickRowCopyUnit`: 판매 중 · 직접 추가만, 쉬는 계정은 복사 안 함). */
+const copyTarget = (row: RoomLinkRowView): RoomLinkUnitView | null => pickRowCopyUnit(row);
 
 const unitKey = (unit: RoomLinkUnitView) => `unit:${unit.roomId}`;
 
@@ -49,6 +59,8 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
   const m = copy.mWhite;
   // Beds24 건물 이름(과 독채 객실 이름)은 한국어 정규 명칭 — 보는 사람 언어로(2026-10-22). 직접 추가한 건물은 사람이 적은 이름이라 그대로.
   const bName = useBuildingName();
+  // 유닛 라벨은 Beds24 `room_label` 그대로라 「아라키초A 101」처럼 건물 이름이 앞에 붙어 올 수 있다 — 건물 부분만 보는 사람 언어로.
+  const placeLabel = useRoomPlaceLabel();
   const data = useMemo(
     () => ({
       ...rawData,
@@ -58,17 +70,25 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
           : {
               ...building,
               name: bName(building.name),
-              rows: building.rows.map((row) => (row.label === building.name ? { ...row, label: bName(row.label) } : row)),
+              rows: building.rows.map((row) => ({
+                ...row,
+                label: row.label === building.name ? bName(row.label) : row.label,
+                units: row.units.map((unit) => (unit.manual ? unit : { ...unit, unitLabel: placeLabel(unit.unitLabel) })),
+              })),
             },
       ),
     }),
-    [rawData, bName],
+    [rawData, bName, placeLabel],
   );
+  // 화면 이름은 보는 사람 언어로 바뀌므로, 키 · 검색에 쓸 정규 이름은 원래 데이터에서(같은 순서).
+  const canonicalNames = useMemo(() => rawData.buildings.map((building) => building.name), [rawData.buildings]);
+  const keyOf = (index: number) => BUILDING_KEY(data.buildings[index], canonicalNames[index]);
   const isTablet = useIsTablet();
   const [buildingIndex, setBuildingIndex] = useState(0);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Selected | null>(null);
+  const [selectedKey, setSelectedKey] = useState<SelectedKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState<number | null>(null);
   const [live, setLive] = useState("");
   const timer = useRef<number | null>(null);
 
@@ -84,7 +104,13 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      return; // 복사가 막힌 브라우저 — 「게스트 페이지 ↗」로 열어서 쓴다.
+      // 복사가 막힌 브라우저 · 권한 거절 — 말없이 넘어가지 않고 알린다(2026-12-03). 「게스트 페이지 ↗」로 열어서 쓸 수 있다.
+      haptic("error");
+      setCopiedKey(null);
+      const id = Date.now();
+      setCopyFailed(id);
+      window.setTimeout(() => setCopyFailed((current) => (current === id ? null : current)), 2400);
+      return;
     }
     setCopiedKey(key);
     setLive(copy.copied);
@@ -105,18 +131,20 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
   const needle = query.trim().toLowerCase();
   const results = useMemo(() => {
     if (!needle) return [];
-    return data.buildings.flatMap((building) =>
-      building.rows
+    // 보이는 이름(보는 사람 언어) · 정규 이름(한국어) · Booking.com 건물 링크(숙소 ID · 손님 페이지)까지 — PC 검색과 같은 범위.
+    return data.buildings.flatMap((building, index) => {
+      const buildingValues = [building.name, canonicalNames[index], building.booking?.listingId, building.booking?.guestUrl];
+      return building.rows
         .filter((row) =>
           [
-            building.name,
+            ...buildingValues,
             row.label,
             ...row.units.flatMap((unit) => [unit.unitLabel, unit.airbnb?.listingId, unit.airbnb?.guestUrl]),
           ].some((value) => value && value.toLowerCase().includes(needle)),
         )
-        .map((row) => ({ building, row })),
-    );
-  }, [data.buildings, needle]);
+        .map((row) => ({ building, row }));
+    });
+  }, [canonicalNames, data.buildings, needle]);
 
   const head = (
     <header className="mrl-h">
@@ -154,7 +182,15 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
     );
   }
 
-  const building = data.buildings[Math.min(buildingIndex, data.buildings.length - 1)];
+  const currentIndex = Math.min(buildingIndex, data.buildings.length - 1);
+  const building = data.buildings[currentIndex];
+  // 고른 키를 지금 데이터에서 찾는다 — 객실이 지워졌으면 고른 것도 없어진다.
+  const selected: Selected | null = (() => {
+    if (!selectedKey) return null;
+    const index = data.buildings.findIndex((_, i) => keyOf(i) === selectedKey.building);
+    const found = index < 0 ? undefined : data.buildings[index].rows.find((item) => item.key === selectedKey.row);
+    return found ? { building: data.buildings[index], row: found } : null;
+  })();
   // 태블릿 가로는 오른쪽 칸이 늘 무언가를 보인다 — 고른 객실, 없으면 지금 건물의 첫 객실.
   const paneSelection: Selected | null =
     selected ?? (building.rows[0] ? { building, row: building.rows[0] } : null);
@@ -162,8 +198,9 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
   const pickBuilding = (index: number) => {
     setQuery("");
     setBuildingIndex(index);
-    setSelected(null);
+    setSelectedKey(null);
   };
+  const keyOfBuilding = (owner: RoomLinkBuildingView) => keyOf(data.buildings.indexOf(owner));
 
   const row = (owner: RoomLinkBuildingView, item: RoomLinkRowView, index: number, showBuilding: boolean) => (
     <RoomRow
@@ -176,7 +213,7 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
       noGuest={copy.guestMissing}
       on={isOn(item)}
       onCopy={copyLink}
-      onOpen={() => setSelected({ building: owner, row: item })}
+      onOpen={() => setSelectedKey({ building: keyOfBuilding(owner), row: item.key })}
       row={item}
     />
   );
@@ -253,10 +290,23 @@ export function MobileRoomLinks({ data: rawData, copy }: { data: RoomLinksPageDa
         <BottomSheet
           ariaLabel={`${selected.building.name} ${selected.row.label}`}
           className="flex max-h-[86dvh] flex-col"
-          onClose={() => setSelected(null)}
+          onClose={() => setSelectedKey(null)}
         >
           {detail(selected)}
         </BottomSheet>
+      )}
+
+      {copyFailed !== null && (
+        <TaskToast
+          elevated
+          icon={CircleAlert}
+          key={copyFailed}
+          message={copy.copyFailed}
+          onBodyClick={() => setCopyFailed(null)}
+          onDismiss={() => setCopyFailed(null)}
+          role="alert"
+          tone="danger"
+        />
       )}
 
       {/* 복사 결과는 버튼이 「✓ 복사됨」으로 직접 보인다 — 화면 읽기 프로그램에만 한 줄. */}

@@ -26,10 +26,11 @@ import {
   countBuildingListings,
   countUnitsMissingGuestLink,
   otherUnitsMissingGuestLink,
+  pickRowCopyUnit,
   ROOM_LINK_NAME_MAX,
   type RoomLinkChannel,
 } from "@/lib/room-links-model";
-import { useBuildingName } from "@/components/shared/building-names";
+import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building-names";
 import "./room-links-white.css";
 
 /**
@@ -60,9 +61,12 @@ function orderUnits(row: RoomLinkRowView) {
   return [...row.units].sort((a, b) => Number(b.selling) - Number(a.selling));
 }
 
-/** 표의 복사 · 링크 넣기가 가리키는 유닛 — 지금 판매 중인 계정, 없으면 첫 유닛. */
-function primaryUnit(row: RoomLinkRowView) {
-  return row.units.find((unit) => unit.selling) ?? row.units[0];
+/**
+ * 표 한 줄이 **보여 주는** 유닛 — 복사 대상(`pickRowCopyUnit`: 판매 중 · 직접 추가)이 있으면 그것, 없으면(모두 쉬는 중)
+ * 첫 유닛. 복사 단추는 복사 대상이 있을 때만 — 쉬는 계정 링크는 표에서 복사하지 않는다(모바일과 같은 규칙).
+ */
+function displayUnit(row: RoomLinkRowView) {
+  return pickRowCopyUnit(row) ?? row.units[0];
 }
 
 /** 도쿄 기준 「월/일」 — 마지막 수정 표시. */
@@ -91,6 +95,9 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
   const shownBuilding = (building: RoomLinkBuildingView) => (building.manualId ? building.name : bName(building.name));
   const shownRow = (building: RoomLinkBuildingView, row: RoomLinkRowView) =>
     !building.manualId && row.label === building.name ? bName(row.label) : row.label;
+  // 유닛 라벨은 Beds24 `room_label` 그대로라 「아라키초A 101」처럼 건물 이름이 앞에 붙어 올 수 있다 — 건물 부분만 보는 사람 언어로(2026-12-03).
+  const placeLabel = useRoomPlaceLabel();
+  const shownUnit = (unit: RoomLinkUnitView) => (unit.manual ? unit.unitLabel : placeLabel(unit.unitLabel));
   const [selection, setSelection] = useState<Selection>(() => ({
     building: data.buildings[0] ? buildingKey(data.buildings[0]) : "",
     row: null,
@@ -125,7 +132,9 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      return; // 복사가 막힌 브라우저 — 「게스트 페이지 ↗」로 열어서 쓴다.
+      // 복사가 막힌 브라우저 · 권한 거절 — 말없이 넘어가지 않고 알린다(2026-12-03). 「게스트 페이지 ↗」로 열어서 쓸 수 있다.
+      flash(copy.copyFailed);
+      return;
     }
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
     setCopiedKey(key);
@@ -192,7 +201,8 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
   const renderRow = (entry: { building: RoomLinkBuildingView; row: RoomLinkRowView }, index: number, showBuilding: boolean) => {
     const target = { building: buildingKey(entry.building), row: entry.row.key };
     const on = !needle && target.building === bKey && row?.key === entry.row.key;
-    const primary = primaryUnit(entry.row);
+    const copyUnit = pickRowCopyUnit(entry.row);
+    const primary = displayUnit(entry.row);
     const guestUrl = primary?.airbnb?.guestUrl ?? null;
     const hostUrl = primary?.airbnb?.hostUrl ?? null;
     const listingId = primary?.airbnb?.listingId ?? null;
@@ -208,8 +218,15 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
         style={{ "--i": Math.min(index, 14) } as CSSProperties}
       >
         <span className="rlw-row__room">
-          {showBuilding && <small>{shownBuilding(entry.building)}</small>}
-          <button aria-pressed={on} className="rlw-row__sel" onClick={() => select(target)} type="button">
+          {/* 좁은 칸에서 말줄임 — 전체 이름은 title 로(2026-12-03). */}
+          {showBuilding && <small title={shownBuilding(entry.building)}>{shownBuilding(entry.building)}</small>}
+          <button
+            aria-pressed={on}
+            className="rlw-row__sel"
+            onClick={() => select(target)}
+            title={shownRow(entry.building, entry.row)}
+            type="button"
+          >
             {shownRow(entry.building, entry.row)}
           </button>
         </span>
@@ -222,13 +239,13 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
               {sellers.map((unit) => (
                 <span className="rlw-sell" key={unit.roomId}>
                   <i aria-hidden="true" />
-                  {fill(w.unitSelling, { u: unit.unitLabel })}
+                  {fill(w.unitSelling, { u: shownUnit(unit) })}
                 </span>
               ))}
               {resting.map((unit, restIndex) => (
                 <span className="rlw-rest" key={unit.roomId}>
                   {sellers.length > 0 || restIndex > 0 ? " · " : ""}
-                  <span>{fill(w.unitResting, { u: unit.unitLabel })}</span>
+                  <span>{fill(w.unitResting, { u: shownUnit(unit) })}</span>
                 </span>
               ))}
             </>
@@ -236,7 +253,9 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
         </span>
         <span className="rlw-row__guest">
           {guestUrl ? (
-            <span className="rlw-row__url">{shortUrl(guestUrl)}</span>
+            <span className="rlw-row__url" title={guestUrl}>
+              {shortUrl(guestUrl)}
+            </span>
           ) : (
             <span className="rlw-row__miss">{copy.guestMissing}</span>
           )}
@@ -251,15 +270,15 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
           )}
         </span>
         <span className="rlw-row__acts" onClick={(event) => event.stopPropagation()}>
-          {guestUrl ? (
+          {guestUrl && copyUnit ? (
             <CopyButton
-              done={copiedKey === `row:${primary.roomId}`}
+              done={copiedKey === `row:${copyUnit.roomId}`}
               label={w.copyShort}
-              onCopy={() => copyLink(`row:${primary.roomId}`, guestUrl)}
+              onCopy={() => copyLink(`row:${copyUnit.roomId}`, guestUrl)}
               variant="soft"
               w={w}
             />
-          ) : primary ? (
+          ) : !guestUrl && primary ? (
             <button
               className="rlw-btn is-add"
               onClick={() => {
@@ -813,12 +832,13 @@ function UnitBlock({
   onSaved: (message: string) => void;
 }) {
   const w = copy.white;
+  const placeLabel = useRoomPlaceLabel();
   const link = unit.airbnb;
   const copyKey = `pane:${unit.roomId}`;
   return (
     <section className={`rlw-unit${unit.selling ? " is-now" : ""}`}>
       <div className="rlw-unit__h">
-        <b className="rlw-mono">{unit.unitLabel}</b>
+        <b className="rlw-mono">{unit.manual ? unit.unitLabel : placeLabel(unit.unitLabel)}</b>
         {/* 판매 중 표시는 유닛 하나인 방에도 붙인다(2026-10-02 사용자 지시). 직접 추가한 객실은 판매 정보가 없어 링크 유무만. */}
         {unit.manual ? (
           link?.guestUrl ? (
@@ -942,8 +962,13 @@ function errorText(copy: Copy, error: ActionError) {
       return copy.errHostChannel;
     case "guest_channel":
       return copy.errGuestChannel;
+    case "host_insecure":
+    case "guest_insecure":
+      return copy.errHttpsOnly;
     case "memo_long":
       return copy.errMemoLong;
+    case "conflict":
+      return copy.errConflict;
     default:
       return copy.errSaveFailed;
   }
@@ -962,8 +987,8 @@ function LinkEditor({
 }: {
   channel: RoomLinkChannel;
   link: RoomLinkView | null;
-  /** 저장 대상(객실 유닛 · 건물)은 부르는 쪽이 정한다. */
-  save: (form: LinkForm) => Promise<SaveRoomLinkResult>;
+  /** 저장 대상(객실 유닛 · 건물)은 부르는 쪽이 정한다. `expectedUpdatedAt` = 폼을 열 때 본 버전(동시 수정 막기). */
+  save: (form: LinkForm & { expectedUpdatedAt: string | null }) => Promise<SaveRoomLinkResult>;
   copy: Copy;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -973,6 +998,8 @@ function LinkEditor({
     host: link?.hostUrl ?? "",
     memo: link?.memo ?? "",
   });
+  // 폼을 연 순간의 버전 — 그 사이 화면이 새로 읽혀도 이 값으로 보낸다(본 적 없는 내용을 덮지 않게, 2026-12-03).
+  const [seenUpdatedAt] = useState<string | null>(() => link?.updatedAt ?? null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const hostLabel = channel === "airbnb" ? copy.host : copy.extranet;
@@ -980,7 +1007,7 @@ function LinkEditor({
   const save = () => {
     setError(null);
     startTransition(async () => {
-      const result = await submit(form);
+      const result = await submit({ ...form, expectedUpdatedAt: seenUpdatedAt });
       if (!result.ok) {
         setError(errorText(copy, result.error));
         return;
@@ -1239,7 +1266,9 @@ function ConfirmDelete({
     target.kind === "room"
       ? w.delRoomBody
       : target.rooms > 0
-        ? fill(w.delBuildingBody, { n: target.rooms })
+        ? target.rooms === 1
+          ? w.delBuildingBodyOne
+          : fill(w.delBuildingBody, { n: target.rooms })
         : w.delBuildingBodyEmpty;
   const run = () => {
     setError(null);

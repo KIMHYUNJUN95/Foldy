@@ -6,6 +6,7 @@ import { opsUnitRoomKey, ROOM_AXIS_SEPARATOR } from "@/lib/ops-room-key";
 import {
   findDuplicateListingIds,
   groupRoomLinks,
+  listedCanonicalBuildingNames,
   mergeManualRoomLinks,
   type RoomLinkChannel,
   ROOM_LINK_SELLING_WINDOW_DAYS,
@@ -165,6 +166,8 @@ export async function getRoomLinksPageData(session: AppSession, locale: Locale):
     else if (row.manual_room_id) manualLinks.push(toRecord(row, row.manual_room_id));
   }
 
+  // 건물 순서: 캘린더 순서 목록은 **정렬 힌트**일 뿐 — 목록에 있는 이름만 그 순서, 나머지는 이름순(다른 회사엔 영향 없음).
+  // 보이는 건물은 언제나 이 회사의 Beds24 객실 · 직접 추가한 건물에서만 나온다.
   const beds24Grouped = groupRoomLinks({
     buildingOrder: CALENDAR_BUILDING_ORDER,
     links,
@@ -198,7 +201,9 @@ export async function getRoomLinksPageData(session: AppSession, locale: Locale):
     })),
   });
 
-  const metaByName = new Map(metas.map((meta) => [meta.canonicalName, meta]));
+  // 주소 · 지도는 **이 회사가 저장한 건물 정보**(`updatedAt` 있음)만 붙인다 — 코드의 기본 건물 목록(`PROPERTY_MAP_META`)은
+  // 한 회사의 것이라, 다른 회사 건물 이름이 우연히 같아도 그 주소가 새어 나가지 않게(2026-12-03 점검).
+  const metaByName = new Map(metas.filter((meta) => meta.updatedAt).map((meta) => [meta.canonicalName, meta]));
   return {
     buildings: grouped.map((building) => {
       // 직접 추가한 건물은 건물 정보(주소 · 지도)가 없다 — 이름이 우연히 같아도 붙이지 않는다.
@@ -231,7 +236,9 @@ export async function getRoomLinksPageData(session: AppSession, locale: Locale):
 }
 
 /**
- * 직접 추가할 때 이름이 겹치면 안 되는 Beds24 쪽 이름들 — 건물 이름과 건물별 객실(행) 이름.
+ * 이 회사의 Beds24 건물 이름과 건물별 객실(행) 이름 — **회사 자기 객실 목록이 기준**(2026-12-03 점검: 예전엔 한 회사의
+ * 건물 9개를 미리 채워, 다른 회사에도 없는 건물이 생기고 그 이름으로 직접 추가가 막혔다).
+ * 쓰는 곳: 직접 추가 이름 겹침 검사 · Booking.com 건물 링크 저장 대상 확인 · 객실 직접 추가 대상 건물 확인.
  * 화면과 같은 행 키(`opsUnitRoomKey`)로 계산한다. 운영 종료 유닛도 넣는다(겹치면 헷갈리므로 더 엄격하게).
  * 호출부(서버 액션)가 `room_links.access` 를 먼저 확인한다.
  */
@@ -239,7 +246,7 @@ export async function loadBeds24RoomLinkNames(organizationId: string): Promise<M
   const supabase = getSupabaseServiceClient();
   const result = await fetchRoomCatalogRows(organizationId, supabase);
   if (result.error) throw new Error(result.error.message);
-  const names = new Map<string, Set<string>>(CALENDAR_BUILDING_ORDER.map((name) => [name, new Set<string>()]));
+  const names = new Map<string, Set<string>>();
   for (const row of result.data) {
     const property = Array.isArray(row.properties) ? row.properties[0] : row.properties;
     const key = opsUnitRoomKey({ propertyName: property?.name, roomLabel: row.room_label });
@@ -251,4 +258,21 @@ export async function loadBeds24RoomLinkNames(organizationId: string): Promise<M
     names.set(building, labels);
   }
   return names;
+}
+
+/**
+ * 링크 저장 · 객실 직접 추가가 받는 Beds24 쪽 건물 이름 — 화면 목록과 같은 기준(`listedCanonicalBuildingNames`:
+ * 이 회사 Beds24 건물 ∪ 직접 추가 객실이 붙은 건물). 호출부(서버 액션)가 `room_links.access` 를 먼저 확인한다.
+ */
+export async function loadRoomLinkCanonicalBuildings(organizationId: string): Promise<Set<string>> {
+  const supabase = getSupabaseServiceClient();
+  const [beds24, manualRooms] = await Promise.all([
+    loadBeds24RoomLinkNames(organizationId),
+    supabase.from("room_link_rooms").select("canonical_name").eq("organization_id", organizationId).not("canonical_name", "is", null),
+  ]);
+  if (manualRooms.error) throw new Error(manualRooms.error.message);
+  return listedCanonicalBuildingNames(
+    beds24.keys(),
+    (manualRooms.data ?? []).map((row) => ({ canonicalName: row.canonical_name })),
+  );
 }

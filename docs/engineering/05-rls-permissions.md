@@ -1634,7 +1634,7 @@ service-role 로 읽으므로 **조직을 쿼리에 직접 건다**(`organizatio
 
 ## 2026-10-15 룸 링크 직접 추가 — `room_link_buildings` · `room_link_rooms`
 
-마이그레이션 `202610150002_room_link_manual_entries.sql`(**운영 적용 전** — 검토 후 적용).
+마이그레이션 `202610150002_room_link_manual_entries.sql`(운영 적용 — 2026-12-03 점검에서 운영 DB 에 표 · 정책이 있는 것을 확인).
 
 - 두 표 모두 기존 룸 링크 표와 같은 모양: SELECT `to authenticated using (organization_id = any ((select public.capability_organization_ids('room_links.access'))::uuid[]))`
   (정책 `room links readers can read manual buildings` / `… manual rooms`) · 플랫폼 관리자 FOR ALL(`platform admins can manage manual buildings` / `… rooms`).
@@ -1642,6 +1642,7 @@ service-role 로 읽으므로 **조직을 쿼리에 직접 건다**(`organizatio
   `room_links.access` 와 대상의 조직을 다시 확인한 뒤 service-role 로 한다. Beds24 객실(`rooms`)은 이 액션들이 건드리지 않는다.
 - 권한: `select` → `authenticated`, `all` → `service_role`, `anon` 회수.
 - `room_listing_links.manual_room_id` · `building_listing_links.manual_building_id` 는 새 열일 뿐 — 두 표의 기존 정책이 그대로 덮는다(조직 · 권한 판정 같음).
+- 이 표들의 쓰기 · TRUNCATE 표 권한은 2026-12-03 에 회수했다 — 아래 「룸 링크 점검 수정(2026-12-03)」.
 
 ## 2026-10-06 자동화 — 보기 `ops_admin.access` / 쓰기 `automation.manage`
 
@@ -2467,3 +2468,15 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 권한 화면 묶음: `staff_documents.view` 는 「관리자 웹 · 사용자 · 직원 서류」(access) 묶음으로 옮김(결정 A, UI 묶음만 — DB 데이터 변경 없음).
 - 테스트: `src/lib/__tests__/staff-documents-hardening-migration.test.ts`(PGlite, 실제 역할로 42501 · 정책 식 · 함수 한도 · 버킷).
 
+## 룸 링크 점검 수정(2026-12-03) (`202612030201_room_links_hardening`, **운영 미적용 — 사용자 확인 대기**)
+
+- **표 권한**: `room_listing_links` · `building_listing_links` · `room_link_buildings` · `room_link_rooms` 에서 anon · authenticated 의
+  insert · update · delete · **truncate** · references · trigger 회수(Supabase 기본 grant 가 남아 있었다 — TRUNCATE 는 RLS 를 거치지 않아
+  로그인만 한 사람이 표를 비울 수 있었다). authenticated `select` 와 읽기 정책(`room_links.access`)은 그대로. 쓰기는 서버 액션(service role)만.
+- **이름 유일(대소문자 무시)**: `room_link_buildings_org_name_ci_key (organization_id, lower(name))` ·
+  `room_link_rooms_manual_building_name_ci_key (manual_building_id, lower(name))` · `room_link_rooms_canonical_name_ci_key
+  (organization_id, canonical_name, lower(name))`. 겹친 줄이 있으면 마이그레이션이 멈춘다(사전 확인 SQL 은 파일 머리).
+- **주소 길이**: `room_listing_links_url_length` · `building_listing_links_url_length` — `host_url` · `guest_url` 2048자 이하(not valid → validate).
+- **앱 문(같은 작업)**: 링크 저장 · 지우기는 `expectedUpdatedAt` 로 먼저 고친 사람을 덮지 않는다(충돌 = `conflict`). 롤백 delete 도
+  `organization_id` 를 건다. Booking 건물 저장은 그 회사 Beds24 건물 목록으로 검사(우리 회사 상수 제거).
+- 테스트: `src/lib/__tests__/room-links-hardening-migration.test.ts`(PGlite — 적용 전 TRUNCATE 빈틈 재현 → 적용 뒤 42501 · 대소문자 23505 · 길이 23514 · 다시 적용).

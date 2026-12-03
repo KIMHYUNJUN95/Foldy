@@ -2287,6 +2287,10 @@ Beds24 에 없는 건물 · 객실을 룸 링크에서만 만든다. 캘린더 �
 - `building_listing_links.manual_building_id → room_link_buildings (on delete cascade)` 추가, `canonical_name` 은 null 허용으로 — 체크
   `building_listing_links_one_building`, 유일 `(manual_building_id, channel)`. 이름이 아니라 id 로 붙여 건물 이름을 바꿔도 링크가 따라간다.
 - 직접 추가한 건물을 지우면 그 객실 → 링크까지 연쇄로 지워진다(hard delete). 쓰기는 서버 액션(service-role)만.
+- **2026-12-03 `202612030201_room_links_hardening`(운영 미적용)**: 이름 유일을 **대소문자 무시**로 더한다 —
+  `room_link_buildings (organization_id, lower(name))` · `room_link_rooms (manual_building_id, lower(name))` /
+  `(organization_id, canonical_name, lower(name))`(부분). `room_listing_links` · `building_listing_links` 의 `host_url` · `guest_url` 2048자
+  체크(`*_url_length`). 네 표의 anon · authenticated 쓰기 · TRUNCATE 권한 회수. 열 변화 없음(`database.ts` 그대로).
 
 ## 2026-10-05 근태 마감 유일 인덱스 · 수기 예약 멱등 키
 

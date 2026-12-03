@@ -293,33 +293,112 @@ export function mergeManualRoomLinks(args: {
   return [...fixed, ...manual];
 }
 
+/**
+ * 링크를 붙이거나 객실을 직접 추가할 수 있는 **Beds24 쪽 건물 이름** = 이 회사 Beds24 건물 이름 ∪ 직접 추가 객실이 붙은
+ * 건물 이름(`room_link_rooms.canonical_name`, null 제외). `mergeManualRoomLinks` 가 화면에 보여 주는 Beds24 쪽 건물과
+ * 같은 기준이다 — 목록에 보이는데 저장은 `not_found` 가 되는 어긋남을 막는다(2026-12-03 리뷰).
+ */
+export function listedCanonicalBuildingNames(
+  beds24BuildingNames: Iterable<string>,
+  manualRooms: Iterable<{ canonicalName: string | null }>,
+): Set<string> {
+  const names = new Set(beds24BuildingNames);
+  for (const room of manualRooms) if (room.canonicalName) names.add(room.canonicalName);
+  return names;
+}
+
 // ── 링크 입력 검증 ─────────────────────────────────────────────────────
 
-/** 앞뒤 공백 제거 · 스킴 없으면 https 를 붙여 URL 로 읽는다. http(s) 가 아니면 null. */
+/** 링크 주소 최대 길이 — DB 체크 제약(`*_url_length`, 202612030201)과 같다. */
+export const ROOM_LINK_URL_MAX = 2048;
+
+/** `http://` 로 시작하는 주소 — 손님에게 보낼 링크라 https 만 받는다(2026-12-03, 운영 http 링크 0개 확인). */
+export function isInsecureLinkUrl(raw: string | null | undefined): boolean {
+  return /^http:\/\//i.test(String(raw ?? "").trim());
+}
+
+/**
+ * 앞뒤 공백 제거 · 스킴 없으면 https 를 붙여 URL 로 읽는다. **https 만**(http 는 null — 이유는 `isInsecureLinkUrl`),
+ * `ROOM_LINK_URL_MAX` 자를 넘으면 null.
+ */
 export function normalizeLinkUrl(raw: string | null | undefined): string | null {
   const value = String(raw ?? "").trim();
-  if (!value) return null;
-  const withScheme = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+  if (!value || value.length > ROOM_LINK_URL_MAX) return null;
+  // 스킴은 `://` 가 있을 때만 본다 — `airbnb.co.kr:443/rooms/1` 을 스킴 `airbnb.co.kr:` 로 읽지 않게(2026-12-03).
+  // `javascript:` · `data:` 같은 건 https:// 를 붙이면 호스트가 깨져 null 이 된다.
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
   try {
     const url = new URL(withScheme);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.protocol !== "https:") return null;
     if (!url.hostname.includes(".")) return null;
-    return url.toString();
+    const normalized = url.toString();
+    return normalized.length > ROOM_LINK_URL_MAX ? null : normalized;
   } catch {
     return null;
   }
 }
 
-/** 채널에 맞는 주소인가 — Airbnb 는 `airbnb.*`(나라별 도메인), Booking.com 은 `booking.com`. */
+/**
+ * Airbnb 가 쓰는 도메인 — **이 목록과 같거나 그 하위 도메인**만 Airbnb 링크로 본다(2026-12-03 점검: 예전 정규식은
+ * `airbnb.evil.com` 도 받았다). 나라별 도메인이 새로 필요하면 여기에 더한다.
+ */
+export const AIRBNB_DOMAINS: readonly string[] = [
+  "airbnb.com",
+  "airbnb.co.kr",
+  "airbnb.jp",
+  "airbnb.co.jp",
+  "airbnb.com.tw",
+  "airbnb.com.hk",
+  "airbnb.cn",
+  "airbnb.com.sg",
+  "airbnb.co.uk",
+  "airbnb.ie",
+  "airbnb.ca",
+  "airbnb.com.au",
+  "airbnb.co.nz",
+  "airbnb.fr",
+  "airbnb.de",
+  "airbnb.es",
+  "airbnb.it",
+  "airbnb.nl",
+  "airbnb.be",
+  "airbnb.ch",
+  "airbnb.at",
+  "airbnb.pt",
+  "airbnb.se",
+  "airbnb.dk",
+  "airbnb.no",
+  "airbnb.fi",
+  "airbnb.pl",
+  "airbnb.cz",
+  "airbnb.gr",
+  "airbnb.ru",
+  "airbnb.co.in",
+  "airbnb.com.br",
+  "airbnb.mx",
+  "airbnb.com.ar",
+  "airbnb.cl",
+  "airbnb.co.id",
+  "airbnb.com.my",
+  "airbnb.co.th",
+  "abnb.me",
+];
+const BOOKING_DOMAINS: readonly string[] = ["booking.com"];
+
+const onDomain = (host: string, domains: readonly string[]) =>
+  domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+
+/** 채널에 맞는 주소인가 — https 이고, Airbnb 는 `AIRBNB_DOMAINS`, Booking.com 은 `booking.com`(각각 하위 도메인 포함). */
 export function isChannelUrl(url: string, channel: RoomLinkChannel): boolean {
-  let host: string;
+  let parsed: URL;
   try {
-    host = new URL(url).hostname.toLowerCase();
+    parsed = new URL(url);
   } catch {
     return false;
   }
-  if (channel === "airbnb") return /(^|\.)airbnb\.[a-z.]+$/.test(host) || host === "abnb.me" || host.endsWith(".abnb.me");
-  return host === "booking.com" || host.endsWith(".booking.com");
+  if (parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  return onDomain(host, channel === "airbnb" ? AIRBNB_DOMAINS : BOOKING_DOMAINS);
 }
 
 /**
@@ -332,9 +411,9 @@ export function parseAirbnbListingId(url: string | null | undefined): string | n
   return match ? match[1] : null;
 }
 
-/** 리스팅 ID → Airbnb 호스트 편집 화면 주소(저쪽 데이터와 같은 형식). */
+/** 리스팅 ID → Airbnb 호스트 편집 화면 주소. 나라 도메인 없이 `www.airbnb.com`(어느 회사든 로그인한 언어로 열린다). */
 export function airbnbHostUrlFor(listingId: string): string {
-  return `https://www.airbnb.co.kr/hosting/listings/editor/${listingId}/details/photo-tour`;
+  return `https://www.airbnb.com/hosting/listings/editor/${listingId}/details/photo-tour`;
 }
 
 /** Booking.com 숙소 ID — 엑스트라넷 주소의 `hotel_id` 값. */
@@ -373,7 +452,14 @@ export function cleanBookingGuestUrl(url: string): string {
   }
 }
 
-export type RoomLinkInputError = "host_invalid" | "guest_invalid" | "host_channel" | "guest_channel" | "memo_long";
+export type RoomLinkInputError =
+  | "host_invalid"
+  | "guest_invalid"
+  | "host_insecure"
+  | "guest_insecure"
+  | "host_channel"
+  | "guest_channel"
+  | "memo_long";
 
 /**
  * 편집 패널 입력을 저장할 값으로 바꾼다. 호스트 칸에 **ID 숫자만** 넣어도 된다 — Airbnb 는 리스팅 편집 화면,
@@ -400,6 +486,7 @@ export function parseRoomLinkInput(input: {
       listingId = hostRaw;
       hostUrl = input.channel === "airbnb" ? airbnbHostUrlFor(hostRaw) : bookingExtranetUrlFor(hostRaw);
     } else {
+      if (isInsecureLinkUrl(hostRaw)) return { error: "host_insecure", ok: false };
       hostUrl = normalizeLinkUrl(hostRaw);
       if (!hostUrl) return { error: "host_invalid", ok: false };
       if (!isChannelUrl(hostUrl, input.channel)) return { error: "host_channel", ok: false };
@@ -414,6 +501,7 @@ export function parseRoomLinkInput(input: {
 
   let guestUrl: string | null = null;
   if (input.guest.trim()) {
+    if (isInsecureLinkUrl(input.guest)) return { error: "guest_insecure", ok: false };
     guestUrl = normalizeLinkUrl(input.guest);
     if (!guestUrl) return { error: "guest_invalid", ok: false };
     if (!isChannelUrl(guestUrl, input.channel)) return { error: "guest_channel", ok: false };
@@ -456,4 +544,18 @@ export function countBuildingListings(building: {
 }): number {
   const airbnb = building.rows.reduce((sum, row) => sum + row.units.filter((unit) => unit.airbnb).length, 0);
   return airbnb + (building.booking ? 1 : 0);
+}
+
+/**
+ * 줄의 「복사」가 가리키는 유닛 — **PC 표 · 모바일 줄이 같이 쓰는 하나의 규칙**(2026-12-03 점검).
+ * - 지금 판매 중인 계정(여럿이면 앞의 것 — 화면 순서).
+ * - 판매 정보가 없는 직접 추가 객실(한 줄 = 유닛 하나)이면 그 유닛.
+ * - 그 밖(모든 계정이 쉬는 중 · 유닛 하나인데 쉬는 중)은 `null` — **쉬는 계정의 링크를 손님에게 보내지 않게** 복사 단추를 감춘다.
+ *   쉬는 계정 링크는 상세에서 계정을 보고 직접 복사한다.
+ */
+export function pickRowCopyUnit<U extends { selling: boolean; manual: boolean }>(row: { units: readonly U[] }): U | null {
+  const selling = row.units.find((unit) => unit.selling);
+  if (selling) return selling;
+  if (row.units.length === 1 && row.units[0].manual) return row.units[0];
+  return null;
 }

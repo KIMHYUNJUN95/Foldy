@@ -12,10 +12,12 @@ import {
   type CleaningRoomOptionGroup,
 } from "@/actions/ops-automation";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { actionResult } from "@/lib/action-result";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import type { AutomationPageData } from "@/lib/automation/console-data";
 import type { AutomationLocale } from "@/lib/automation/jobs";
 import type { Dictionary } from "@/lib/i18n";
+import { haptic } from "@/lib/haptics";
 import { ymdShift } from "@/lib/tokyo-date";
 import { MobileConfirm, Rich, errorTextOf, fill } from "./mobile-automation-settings";
 import "./mobile-automation-form.css";
@@ -80,7 +82,7 @@ export function MobileAutomationAssign({
   const reload = useCallback(() => {
     reloadSeqRef.current += 1;
     const seq = reloadSeqRef.current;
-    loadAssigneeBoard(date, userLocale).then((result) => {
+    actionResult(() => loadAssigneeBoard(date, userLocale), "save_failed").then((result) => {
       if (seq !== reloadSeqRef.current) return;
       if (!result.ok) {
         flash(errorTextOf(copy, result.error));
@@ -106,8 +108,9 @@ export function MobileAutomationAssign({
     const value = names[room.roomKey] ?? "";
     if (value === room.names) return;
     startBusy(async () => {
-      const result = await saveCleaningAssignee({ date, names: value, roomKey: room.roomKey });
+      const result = await actionResult(() => saveCleaningAssignee({ date, names: value, roomKey: room.roomKey }), "save_failed");
       if (!result.ok) return flash(errorTextOf(copy, result.error));
+      haptic("success");
       setRooms((current) => current.map((item) => (item.roomKey === room.roomKey ? { ...item, names: value.trim() } : item)));
       setSavedKey(room.roomKey);
       flash(a.saved);
@@ -116,7 +119,7 @@ export function MobileAutomationAssign({
 
   const removeRoom = (room: AssigneeRoomView) => {
     startBusy(async () => {
-      const result = await removeCleaningExtraRoom({ date, roomKey: room.roomKey });
+      const result = await actionResult(() => removeCleaningExtraRoom({ date, roomKey: room.roomKey }), "save_failed");
       if (!result.ok) return flash(errorTextOf(copy, result.error));
       flash(a.extraRemoved);
       reload();
@@ -126,10 +129,10 @@ export function MobileAutomationAssign({
   const changed = (rooms ?? []).filter((room) => sent && room.sentNames !== null && (names[room.roomKey] ?? "").trim() !== (room.sentNames ?? ""));
   const sendCorrection = () => {
     startBusy(async () => {
-      const result = await sendAutomationNow({ correction: true, date, jobKey: "cleaning_list" });
+      const result = await actionResult(() => sendAutomationNow({ correction: true, date, jobKey: "cleaning_list" }), "save_failed");
       setConfirming(false);
       if (!result.ok) return flash(errorTextOf(copy, result.error));
-      flash(a.correctionSent);
+      flash(result.sent === 0 && result.failed === 0 ? copy.preview.alreadySent : a.correctionSent);
       reload();
     });
   };
@@ -368,7 +371,7 @@ function AddRoomSheet({
   const add = () => {
     if (!picked) return;
     startBusy(async () => {
-      const result = await addCleaningExtraRoom({ date, note, roomKey: picked });
+      const result = await actionResult(() => addCleaningExtraRoom({ date, note, roomKey: picked }), "save_failed");
       if (!result.ok) return flash(errorTextOf(copy, result.error));
       flash(a.extraAdded);
       onAdded();

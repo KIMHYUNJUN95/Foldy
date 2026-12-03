@@ -2480,7 +2480,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 3. **저장 본체** `src/lib/room-links-write.ts` — 룸 링크 화면 액션과 같이 쓰는 본체가 `canAccessRoomLinks` 를 다시 보고, 조직 확인 ·
    `expectedUpdatedAt`(줄이 없으면 `null` = 새로 만듦, 메모만 남은 빈 줄이면 그 줄의 `updated_at` — 실제 주소가 있으면 `conflict`) · https/도메인 검사를 그대로 거친다.
 
-## 룸 링크 점검 수정(2026-12-03) (`202612030201_room_links_hardening`, **운영 미적용 — 사용자 확인 대기**)
+## 룸 링크 점검 수정(2026-12-03) (`202612030201_room_links_hardening`, **운영 적용 완료 2026-12-03**)
 
 - **표 권한**: `room_listing_links` · `building_listing_links` · `room_link_buildings` · `room_link_rooms` 에서 anon · authenticated 의
   insert · update · delete · **truncate** · references · trigger 회수(Supabase 기본 grant 가 남아 있었다 — TRUNCATE 는 RLS 를 거치지 않아
@@ -2492,3 +2492,12 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **앱 문(같은 작업)**: 링크 저장 · 지우기는 `expectedUpdatedAt` 로 먼저 고친 사람을 덮지 않는다(충돌 = `conflict`). 롤백 delete 도
   `organization_id` 를 건다. Booking 건물 저장은 그 회사 Beds24 건물 목록으로 검사(우리 회사 상수 제거).
 - 테스트: `src/lib/__tests__/room-links-hardening-migration.test.ts`(PGlite — 적용 전 TRUNCATE 빈틈 재현 → 적용 뒤 42501 · 대소문자 23505 · 길이 23514 · 다시 적용).
+
+## 자동화 관제실 점검 수정(2026-12-03) (`202612030401_automation_hardening`, **운영 미적용**)
+
+- **표 권한**: `automation_jobs` · `automation_destinations` · `automation_runs` · `automation_setting_logs` · `cleaning_list_assignees` ·
+  `cleaning_list_extra_rooms` 에서 anon · authenticated 의 insert · update · delete · truncate · references · trigger **와 select** 회수.
+  관제실 · 모바일 화면 · 틱은 모두 서버(service role)에서 읽고 쓰므로 브라우저 직접 읽기가 필요 없다. RLS 정책은 그대로(되돌리기 = select 다시 grant, 파일 머리말).
+- **앱 문(같은 작업)**: 환경변수 Slack 채널 · 운영 경보 채널은 `AUTOMATION_ENV_CHANNELS_ORG_ID` 회사만(없으면 아무도) · 틱은 활성 회사만 ·
+  건물 목록은 그 회사 활성 객실 카탈로그. 36 「점검 수정(2026-12-03)」.
+- 테스트: `src/lib/__tests__/automation-hardening-migration.test.ts`(PGlite).

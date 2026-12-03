@@ -311,6 +311,7 @@ export function MobileAutomationSettings({
         return;
       }
       settle(ticket, result.version, result.saved);
+      haptic("success");
       flash(s.saved);
       setJustSaved(true);
       router.refresh();
@@ -351,7 +352,7 @@ export function MobileAutomationSettings({
   const fieldLabel = (key: string) => {
     if (key.startsWith("assignee:")) return s.fields.assignee;
     if (key.startsWith("extra:")) return copy.assign.addRoom;
-    return (s.fields as Record<string, string>)[key] ?? key;
+    return (s.fields as Record<string, string>)[key] ?? s.fields.other;
   };
   const scalar = (value: unknown) =>
     typeof value === "boolean" ? (value ? copy.on : copy.off) : typeof value === "string" || typeof value === "number" ? String(value) : null;
@@ -582,7 +583,7 @@ export function MobileAutomationSettings({
           </button>
         </div>
       ))}
-      <span className="maf-note maf-hint">{s.channelHint}</span>
+      {data.envChannelsAllowed ? <span className="maf-note maf-hint">{s.channelHint}</span> : null}
 
       <span className="maf-h">{s.history}</span>
       {job.logs.length === 0 ? (

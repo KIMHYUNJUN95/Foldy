@@ -6,8 +6,8 @@ import { getDictionary } from "@/lib/i18n";
 import { canEnableAutomation } from "@/lib/automation/enable-guard";
 import { listAutomationChannels } from "@/lib/automation/channels";
 import {
-  AUTOMATION_BUILDING_ORDER,
   loadAssignees,
+  loadAutomationBuildings,
   loadAssigneesForModel,
   loadCleaningRoomOptions,
   loadCleaningListModel,
@@ -15,6 +15,7 @@ import {
   loadJobs,
   loadPropertyLabeler,
   withLocalizedCodes,
+  type StoredJob,
 } from "@/lib/automation/data";
 import { AUTOMATION_JOB_KIND, isAutomationJobKey, isAutomationLocale, type AutomationJobKey } from "@/lib/automation/jobs";
 import { buildPreview, sendJobNow } from "@/lib/automation/runner";
@@ -145,7 +146,7 @@ export async function loadAssigneeBoard(
   const organizationId = session.organization.id;
   try {
     const jobs = await loadJobs(supabase, organizationId);
-    const [model, labeler, lastSent, options] = await Promise.all([
+    const [model, labeler, lastSent, options, buildingOrder] = await Promise.all([
       loadCleaningListModel(supabase, organizationId, date, jobs.cleaning_list.settings.excludedProperties),
       loadPropertyLabeler(supabase, organizationId),
       supabase
@@ -159,16 +160,17 @@ export async function loadAssigneeBoard(
         .limit(1)
         .maybeSingle(),
       loadCleaningRoomOptions(supabase, organizationId),
+      loadAutomationBuildings(supabase, organizationId),
     ]);
     // 청소 배정이 있는 방은 배정한 이름(Slack 명단과 같은 값 — docs/product/37).
     const names = await loadAssigneesForModel(supabase, organizationId, date, model);
     const label = (name: string) => labeler(name, locale);
-    // 건물 제목 · 순서는 Slack 청소 명단과 같게(「오쿠보A」, 다카다노바바 → 오쿠보 → 스테이아리).
+    // 건물 제목 · 순서는 Slack 청소 명단과 같게(회사 건물 · 자동화 순서 — `loadAutomationBuildings`).
     const messageCopy = getDictionary(locale).automationMessages;
     const headerLabel = (name: string) => automationBuildingLabel(messageCopy, "cleaning", name, label);
     const orderOf = (name: string) => {
-      const index = AUTOMATION_BUILDING_ORDER.indexOf(name);
-      return index < 0 ? AUTOMATION_BUILDING_ORDER.length : index;
+      const index = buildingOrder.indexOf(name);
+      return index < 0 ? buildingOrder.length : index;
     };
     const localized = withLocalizedCodes(model, label);
     const sentMeta = (lastSent.data?.meta ?? null) as { names?: Record<string, string> } | null;
@@ -199,7 +201,7 @@ export async function loadAssigneeBoard(
     const excludedBuildings = new Set(jobs.cleaning_list.settings.excludedProperties);
     const groups = new Map<string, CleaningRoomOptionGroup>();
     for (const option of options) {
-      if (!AUTOMATION_BUILDING_ORDER.includes(option.propertyName) || excludedBuildings.has(option.propertyName)) continue;
+      if (!buildingOrder.includes(option.propertyName) || excludedBuildings.has(option.propertyName)) continue;
       const group = groups.get(option.propertyName) ?? { label: headerLabel(option.propertyName), propertyName: option.propertyName, rooms: [] };
       group.rooms.push({ code: option.code || label(option.propertyName), roomKey: option.roomKey });
       groups.set(option.propertyName, group);
@@ -249,7 +251,7 @@ export async function saveAutomationJob(
   if (!session) return { error: "forbidden", ok: false };
   if (!isAutomationJobKey(input.jobKey)) return { error: "invalid", ok: false };
   const jobKey = input.jobKey;
-  const known = new Set(listAutomationChannels().map((channel) => channel.key));
+  const known = new Set(listAutomationChannels(session.organization.id).map((channel) => channel.key));
   const draft = parseSaveFields(input, known);
   // 기준은 그 사이 연결이 끊긴 채널을 들 수 있다 — 모양만 본다. 기준을 안 보내는 예전 탭(배포 전 화면)은
   // 합치지 않고 예전처럼 초안 전체를 저장한다(`null`). 시각 순서는 합친 결과 한 곳에서만 본다.
@@ -258,62 +260,89 @@ export async function saveAutomationJob(
 
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
-  const [jobs, currentDestinations] = await Promise.all([loadJobs(supabase, organizationId), loadDestinations(supabase, organizationId)]);
-  const current = jobs[jobKey];
-  const merged = base
-    ? mergeAutomationSave({
-        base,
-        current: {
-          destinations: currentDestinations[jobKey],
-          retryUntil: current.retryUntil,
-          sendTime: current.sendTime,
-          settings: current.settings,
-          weekdays: current.weekdays,
-        },
-        draft,
-      })
-    : draft;
-  // 시각 순서는 합친 결과로만 본다. 내 초안만 틀렸으면 invalid, 내 값은 맞았는데 다른 사람이 방금 바꾼 칸과 합치니
-  // 틀렸으면 conflict — 한쪽을 몰래 버리지 않고 아무것도 쓰지 않는다.
-  if (merged.retryUntil < merged.sendTime) {
-    return { error: draft.retryUntil < draft.sendTime ? "invalid" : "conflict", ok: false };
-  }
-  const { destinations, retryUntil, sendTime, settings, weekdays } = merged;
-  // 켜져 있는 자동화를 받는 곳 0곳으로 저장하면 다음 발송이 조용히 건너뛴다 — 막고 이유를 알려 준다(끄지는 않는다).
-  // 꺼진 것을 저장하거나 끄려고 저장하는 것은 그대로 된다.
-  if (current.enabled && !canEnableAutomation(destinations, [...known]).ok) return { error: "no_destination", ok: false };
   const now = new Date();
-  const nextWake = computeNextWake(
-    {
-      enabled: current.enabled,
-      lastDoneOn: current.lastDoneOn,
-      recheckEveryMinutes: settings.resend.debounceMinutes,
-      recheckUntil: settings.resend.enabled ? settings.resend.until : null,
-      retryUntil,
-      sendTime,
-      weekdays,
-    },
-    now,
-  );
+  const nowIso = now.toISOString();
 
-  const upsert = await supabase.from("automation_jobs").upsert(
-    {
-      job_key: jobKey,
+  // 설정 줄은 **읽은 버전(updated_at)일 때만** 고친다(2026-12-03 점검 4d). 그 사이 다른 사람이 저장했으면(0줄) 한 번 다시
+  // 읽어 그 값 위에 내 칸만 다시 얹는다. 또 밀리면 conflict — 남의 저장을 조건 없는 upsert 로 덮지 않는다.
+  type WriteAttempt =
+    | { fail: Fail }
+    | { retry: true }
+    | { error: string }
+    | { written: { current: StoredJob; currentDestinations: Awaited<ReturnType<typeof loadDestinations>>; merged: AutomationSaveFields } };
+  const writeJob = async (): Promise<WriteAttempt> => {
+    const [jobs, currentDestinations] = await Promise.all([loadJobs(supabase, organizationId), loadDestinations(supabase, organizationId)]);
+    const current = jobs[jobKey];
+    const merged = base
+      ? mergeAutomationSave({
+          base,
+          current: {
+            destinations: currentDestinations[jobKey],
+            retryUntil: current.retryUntil,
+            sendTime: current.sendTime,
+            settings: current.settings,
+            weekdays: current.weekdays,
+          },
+          draft,
+        })
+      : draft;
+    // 시각 순서는 합친 결과로만 본다. 내 초안만 틀렸으면 invalid, 내 값은 맞았는데 다른 사람이 방금 바꾼 칸과 합치니
+    // 틀렸으면 conflict — 한쪽을 몰래 버리지 않고 아무것도 쓰지 않는다.
+    if (merged.retryUntil < merged.sendTime) {
+      return { fail: { error: draft.retryUntil < draft.sendTime ? "invalid" : "conflict", ok: false } as Fail };
+    }
+    // 켜져 있는 자동화를 받는 곳 0곳으로 저장하면 다음 발송이 조용히 건너뛴다 — 막고 이유를 알려 준다(끄지는 않는다).
+    // 꺼진 것을 저장하거나 끄려고 저장하는 것은 그대로 된다.
+    if (current.enabled && !canEnableAutomation(merged.destinations, [...known]).ok) return { fail: { error: "no_destination", ok: false } as Fail };
+    const nextWake = computeNextWake(
+      {
+        enabled: current.enabled,
+        lastDoneOn: current.lastDoneOn,
+        recheckEveryMinutes: merged.settings.resend.debounceMinutes,
+        recheckUntil: merged.settings.resend.enabled ? merged.settings.resend.until : null,
+        retryUntil: merged.retryUntil,
+        sendTime: merged.sendTime,
+        weekdays: merged.weekdays,
+      },
+      now,
+    );
+    const row = {
       next_wake_at: AUTOMATION_JOB_KIND[jobKey] === "scheduled" ? (nextWake?.toISOString() ?? null) : null,
-      organization_id: organizationId,
-      retry_until: retryUntil,
-      send_time: sendTime,
-      settings: settings as unknown as Json,
-      updated_at: now.toISOString(),
+      retry_until: merged.retryUntil,
+      send_time: merged.sendTime,
+      settings: merged.settings as unknown as Json,
+      updated_at: nowIso,
       updated_by: session.user.id,
-      weekdays,
-    },
-    { onConflict: "organization_id,job_key" },
-  );
-  if (upsert.error) {
-    console.error("[automation] save job failed", { code: upsert.error.code });
+      weekdays: merged.weekdays,
+    };
+    if (current.stored && current.updatedAt) {
+      const updated = await supabase
+        .from("automation_jobs")
+        .update(row)
+        .eq("organization_id", organizationId)
+        .eq("job_key", jobKey)
+        .eq("updated_at", current.updatedAt)
+        .select("job_key");
+      if (updated.error) return { error: updated.error.code ?? "update" };
+      if ((updated.data ?? []).length === 0) return { retry: true as const };
+    } else {
+      const inserted = await supabase.from("automation_jobs").insert({ ...row, job_key: jobKey, organization_id: organizationId });
+      if (inserted.error?.code === "23505") return { retry: true as const };
+      if (inserted.error) return { error: inserted.error.code ?? "insert" };
+    }
+    return { written: { current, currentDestinations, merged } };
+  };
+
+  let attempt = await writeJob();
+  if ("retry" in attempt) attempt = await writeJob();
+  if ("fail" in attempt) return attempt.fail;
+  if ("retry" in attempt) return { error: "conflict", ok: false };
+  if ("error" in attempt) {
+    console.error("[automation] save job failed", { code: attempt.error });
     return { error: "save_failed", ok: false };
   }
+  const { current, currentDestinations, merged } = attempt.written;
+  const { destinations, retryUntil, sendTime, settings, weekdays } = merged;
 
   // 받는 곳: **새 것을 먼저 넣고(upsert) 빠진 것만 지운다.** 예전처럼 다 지우고 넣으면 넣기가 실패했을 때 받는 곳이 통째로
   // 사라져 다음 발송이 「받는 곳 없음」으로 건너뛴다.
@@ -321,6 +350,7 @@ export async function saveAutomationJob(
   // 여기서 실패하면 **앞에서 바꾼 설정 줄과 받는 곳을 저장 전으로 되돌린다**(2026-10-26). 전에는 설정(시각 · 요일)만 바뀌고
   // 받는 곳은 옛것인 반쯤 저장된 상태가 남았는데, 화면은 「저장 실패」라 사람은 아무것도 안 바뀐 줄 알았다.
   const restore = async (step: string) => {
+    // 되돌리기도 **이 저장이 쓴 줄일 때만**(updated_at = 이 저장 시각) — 그 사이 다른 사람이 쓴 값은 두고 간다.
     console.error("[automation] save job failed — restoring", { jobKey, step });
     const jobRestored = current.stored
       ? await supabase
@@ -330,12 +360,13 @@ export async function saveAutomationJob(
             retry_until: current.retryUntil,
             send_time: current.sendTime,
             settings: current.settings as unknown as Json,
-            updated_at: current.updatedAt ?? now.toISOString(),
+            updated_at: current.updatedAt ?? nowIso,
             weekdays: current.weekdays,
           })
           .eq("organization_id", organizationId)
           .eq("job_key", jobKey)
-      : await supabase.from("automation_jobs").delete().eq("organization_id", organizationId).eq("job_key", jobKey);
+          .eq("updated_at", nowIso)
+      : await supabase.from("automation_jobs").delete().eq("organization_id", organizationId).eq("job_key", jobKey).eq("updated_at", nowIso);
     const previous = currentDestinations[jobKey];
     const destRestored =
       previous.length > 0
@@ -398,7 +429,7 @@ export async function saveAutomationJob(
     ),
   );
   revalidatePath("/admin/ops/automation");
-  return { ok: true, saved: merged, version: now.toISOString() };
+  return { ok: true, saved: merged, version: nowIso };
 }
 
 export async function setAutomationEnabled(jobKey: string, enabled: boolean): Promise<{ ok: true } | Fail> {
@@ -411,7 +442,7 @@ export async function setAutomationEnabled(jobKey: string, enabled: boolean): Pr
   // 화면(확인 창)과 같은 판정(`canEnableAutomation`)을 서버가 다시 한다.
   const [jobs, destinations] = await Promise.all([loadJobs(supabase, organizationId), enabled ? loadDestinations(supabase, organizationId) : null]);
   if (destinations) {
-    const guard = canEnableAutomation(destinations[jobKey], listAutomationChannels().map((channel) => channel.key));
+    const guard = canEnableAutomation(destinations[jobKey], listAutomationChannels(organizationId).map((channel) => channel.key));
     if (!guard.ok) return { error: guard.error, ok: false };
   }
   const current = jobs[jobKey];
@@ -433,7 +464,8 @@ export async function setAutomationEnabled(jobKey: string, enabled: boolean): Pr
   const toggled = {
     enabled,
     // 이벤트형은 켠 순간부터 본다 — 켜기 전에 바뀐 예약으로 알림이 몰려 가지 않게.
-    ...(AUTOMATION_JOB_KIND[jobKey] === "event" && enabled ? { event_cursor: now.toISOString() } : {}),
+    // 이미 켜진 것을 다시 켜면(두 탭 · 두 번 누름) 그대로 둔다 — 되돌리면 그 사이 생긴 취소를 건너뛴다(2026-12-03 점검 4e).
+    ...(AUTOMATION_JOB_KIND[jobKey] === "event" && enabled && !current.enabled ? { event_cursor: now.toISOString() } : {}),
     // 꺼짐 → 켜짐일 때만 켠 시각을 새로 적는다 — 취소 · 당일예약 알림은 이 뒤에 생긴 일만 보낸다.
     ...(enabled && !current.enabled ? { enabled_at: now.toISOString() } : {}),
     next_wake_at: nextWake?.toISOString() ?? null,

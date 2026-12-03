@@ -1,7 +1,7 @@
 import "server-only";
 
-import { listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
-import { checkReservationGate, loadDestinations, loadJobs, loadPropertyLabeler, AUTOMATION_BUILDING_ORDER } from "@/lib/automation/data";
+import { envChannelsAllowed, listAutomationChannels, opsAlertWebhookAllowed, type AutomationChannel } from "@/lib/automation/channels";
+import { checkReservationGate, loadDestinations, loadJobs, loadPropertyLabeler, loadAutomationBuildings } from "@/lib/automation/data";
 import {
   AUTOMATION_JOB_KEYS,
   AUTOMATION_JOB_KIND,
@@ -69,6 +69,8 @@ export type AutomationPageData = {
   channels: AutomationChannel[];
   gate: { ok: boolean; ageMinutes: number | null };
   opsAlertConfigured: boolean;
+  /** 이 회사가 환경변수 Slack 채널을 쓸 수 있나 — 「Vercel 환경변수로 채널 추가」 안내는 이때만(다른 회사엔 의미 없는 운영자 안내). */
+  envChannelsAllowed: boolean;
   buildings: Array<{ name: string; label: string }>;
   /** Beds24 크레딧 칸 첫 값(「오늘」). 읽기 실패면 null — 화면이 오류 칸을 보인다. */
   credit: Beds24CreditDetail | null;
@@ -94,7 +96,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
   const now = new Date();
-  const [jobs, destinations, runs, logs, gate, labeler] = await Promise.all([
+  const [jobs, destinations, runs, logs, gate, labeler, buildingNames] = await Promise.all([
     loadJobs(supabase, organizationId),
     loadDestinations(supabase, organizationId),
     supabase
@@ -111,6 +113,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
       .limit(100),
     checkReservationGate(supabase, now),
     loadPropertyLabeler(supabase, organizationId),
+    loadAutomationBuildings(supabase, organizationId, { includeNonOperational: true }),
   ]);
 
   const actorIds = [...new Set((logs.data ?? []).map((row) => row.actor_id).filter((id): id is string => !!id))];
@@ -150,9 +153,10 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
 
   const today = tokyoToday();
   return {
-    buildings: AUTOMATION_BUILDING_ORDER.map((name) => ({ label: labeler(name, locale), name })),
+    buildings: buildingNames.map((name) => ({ label: labeler(name, locale), name })),
     canManage: session.capabilities.includes("automation.manage"),
-    channels: listAutomationChannels(),
+    channels: listAutomationChannels(organizationId),
+    envChannelsAllowed: envChannelsAllowed(organizationId),
     gate: { ageMinutes: gate.ageMinutes, ok: gate.ok },
     jobs: AUTOMATION_JOB_KEYS.map((jobKey) => {
       const job = jobs[jobKey];
@@ -172,9 +176,8 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
         weekdays: job.weekdays,
       };
     }),
-    // 실패 알림이 어디로든 갈 수 있나 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있거나, 기존 운영 경보 채널이 있으면.
-    opsAlertConfigured:
-      (jobs.failure_alert.enabled && destinations.failure_alert.length > 0) || !!process.env.SLACK_OPS_ALERT_WEBHOOK_URL?.trim(),
+    // 실패 알림이 어디로든 갈 수 있나 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있거나, 이 회사가 기존 운영 경보 채널을 쓸 수 있으면.
+    opsAlertConfigured: (jobs.failure_alert.enabled && destinations.failure_alert.length > 0) || opsAlertWebhookAllowed(organizationId),
     today,
     yesterday: ymdShift(today, -1),
   };

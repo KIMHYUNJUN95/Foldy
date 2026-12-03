@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { AUTOMATION_BUILDING_ORDER, cleaningRoomCode } from "@/lib/automation/data";
+import { LEGACY_BUILDING_ORDER_HINT, cleaningRoomCode } from "@/lib/automation/data";
 import { defaultJobConfig, parseSettings } from "@/lib/automation/jobs";
 import {
   alertPlatformLabel,
@@ -215,7 +215,7 @@ describe("청소 · 셋팅 명단", () => {
   // 2026-10-07 — 「청소 방 직접 추가」 · 데이터 경고 · 정정본은 현장 일이 바뀔 때만.
   it("직접 더한 방은 청소 칸에 메모(없으면 「추가 청소」)로, 정보가 빠진 예약은 끝에 경고로", () => {
     const text = buildCleaningListMessage({
-      buildingOrder: AUTOMATION_BUILDING_ORDER,
+      buildingOrder: LEGACY_BUILDING_ORDER_HINT,
       copy: dictionaries.ko.automationMessages,
       model: {
         ...model,
@@ -398,7 +398,7 @@ describe("취소된 예약의 원래 금액", () => {
     expect(card.rows[2][0]).toEqual({ label: "취소 금액", value: "¥245,532" });
     expect(card.notify).toContain("¥245,532");
     const stats = computeDailyStats({
-      buildingOrder: AUTOMATION_BUILDING_ORDER,
+      buildingOrder: LEGACY_BUILDING_ORDER_HINT,
       canonicalProperty: getCanonicalPropertyName,
       channels: ["airbnb", "booking"],
       excludedProperties: [],
@@ -429,7 +429,7 @@ describe("메시지 표시 형식 — 저쪽 이름 · 순서 (2026-10-07)", () 
   });
 
   it("건물 순서 = 저쪽 청소 명단 순서(다카다노바바 → 오쿠보 → 스테이아리), 사노 맨 끝", () => {
-    expect([...AUTOMATION_BUILDING_ORDER]).toEqual([
+    expect([...LEGACY_BUILDING_ORDER_HINT]).toEqual([
       "아라키초A", "아라키초B", "가부키초", "다카다노바바", "오쿠보A", "오쿠보B", "오쿠보C", "STAY ARI Apartment Hotel", "사노",
     ]);
   });
@@ -443,7 +443,7 @@ describe("메시지 표시 형식 — 저쪽 이름 · 순서 (2026-10-07)", () 
 
   it("정정본 머리말에 ↻ 아이콘", () => {
     const text = buildCleaningListMessage({
-      buildingOrder: AUTOMATION_BUILDING_ORDER,
+      buildingOrder: LEGACY_BUILDING_ORDER_HINT,
       copy: dictionaries.ko.automationMessages,
       correction: true,
       model: { cleaning: [], setting: [], targetDate: "2026-10-07" },

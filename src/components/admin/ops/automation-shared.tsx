@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { effectiveDestinations, effectiveMessageCount } from "@/lib/automation/enable-guard";
 import { previewAutomationMessage } from "@/actions/ops-automation";
+import { actionResult } from "@/lib/action-result";
 import type { AutomationJobView, AutomationPageData, AutomationRunView } from "@/lib/automation/console-data";
 import type { AutomationJobKey, AutomationLocale } from "@/lib/automation/jobs";
 import type { AlertCard } from "@/lib/automation/messages";
@@ -249,7 +250,8 @@ export function useAutomationPreview(
 
   useEffect(() => {
     let alive = true;
-    previewAutomationMessage({ date, jobKey, locale: lang }).then((result) => {
+    // 네트워크 끊김 · 서버 오류로 던져도 「만드는 중」에 멈추지 않게 실패 결과로 받는다.
+    actionResult(() => previewAutomationMessage({ date, jobKey, locale: lang }), "save_failed").then((result) => {
       if (!alive) return;
       setPreview({ card: result.ok ? result.card : null, key: requestKey, text: result.ok ? result.text : null });
       if (!result.ok) onError(result.error);

@@ -23,7 +23,7 @@ vi.mock("@/lib/admin-session", () => ({
 vi.mock("@/lib/ops-admin", () => ({ canAccessOpsAdmin: () => true }));
 vi.mock("@/lib/automation/channels", () => ({ listAutomationChannels: () => state.channels }));
 vi.mock("@/lib/automation/data", () => ({
-  AUTOMATION_BUILDING_ORDER: [],
+  loadAutomationBuildings: async () => [],
   loadAssignees: vi.fn(),
   loadAssigneesForModel: vi.fn(),
   loadCleaningListModel: vi.fn(),
@@ -41,7 +41,7 @@ vi.mock("@/lib/automation/data", () => ({
       sendTime: "08:00",
       settings: { channels: [], excludedProperties: [], resend: { debounceMinutes: 10, enabled: false, maxPerDay: 3, until: "18:00" } },
       stored: true,
-      updatedAt: null,
+      updatedAt: "2026-12-03T00:00:00.000Z",
       weekdays: [0, 1, 2, 3, 4, 5, 6],
       ...state.job,
     },
@@ -58,12 +58,12 @@ vi.mock("@/lib/supabase/service", () => {
     for (const method of ["update", "upsert", "insert", "delete"]) {
       node[method] = (payload?: Record<string, unknown>) => {
         state.writes.push(`${table}.${method}`);
-        if (table === "automation_jobs" && method === "upsert" && payload) state.jobUpserts.push(payload);
+        if (table === "automation_jobs" && method !== "delete" && payload) state.jobUpserts.push(payload);
         if (table === "automation_destinations" && method === "upsert" && payload) state.destUpserts.push(payload as never);
         return node;
       };
     }
-    for (const method of ["eq", "in", "select"]) node[method] = () => node;
+    for (const method of ["eq", "in", "select", "is"]) node[method] = () => node;
     node.then = (resolve: (value: unknown) => void) => resolve({ data: [{ job_key: "cleaning_list" }], error: null });
     return node;
   };

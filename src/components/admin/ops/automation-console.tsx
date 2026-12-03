@@ -216,7 +216,7 @@ export function AutomationConsole({
   const data = useAutomationLive(serverData);
   const [selected, setSelected] = useState<AutomationJobKey>("daily_report");
   const [tab, setTab] = useState<Tab>("preview");
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [confirmOn, setConfirmOn] = useState(false);
   const [justSaved, setJustSaved] = useState<AutomationJobKey | null>(null);
   const [pending, startTransition] = useTransition();
@@ -224,13 +224,27 @@ export function AutomationConsole({
   const job = data.jobs.find((item) => item.jobKey === selected) ?? data.jobs[0];
   const view = !data.canManage;
 
+  // 같은 문구를 잇달아 띄워도 앞 타이머가 새 알림을 지우지 않게 번호로 구분한다 · 화면을 떠나면 타이머를 지운다.
+  const toastSeqRef = useRef(0);
+  const timersRef = useRef<{ toast: number | null; saved: number | null }>({ saved: null, toast: null });
   const flash = useCallback((text: string) => {
-    setToast(text);
-    window.setTimeout(() => setToast((current) => (current === text ? null : current)), 2200);
+    toastSeqRef.current += 1;
+    const id = toastSeqRef.current;
+    setToast({ id, text });
+    if (timersRef.current.toast !== null) window.clearTimeout(timersRef.current.toast);
+    timersRef.current.toast = window.setTimeout(() => setToast((current) => (current?.id === id ? null : current)), 2200);
   }, []);
   const onSaved = useCallback((jobKey: AutomationJobKey) => {
     setJustSaved(jobKey);
-    window.setTimeout(() => setJustSaved((current) => (current === jobKey ? null : current)), 1800);
+    if (timersRef.current.saved !== null) window.clearTimeout(timersRef.current.saved);
+    timersRef.current.saved = window.setTimeout(() => setJustSaved(null), 1800);
+  }, []);
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      if (timers.toast !== null) window.clearTimeout(timers.toast);
+      if (timers.saved !== null) window.clearTimeout(timers.saved);
+    };
   }, []);
 
   const errorText = useCallback((code: string) => (copy.errors as Record<string, string>)[code] ?? copy.errors.save_failed, [copy.errors]);
@@ -458,8 +472,8 @@ export function AutomationConsole({
         />
       ) : null}
       {toast ? (
-        <div className="atw-toast" role="status">
-          {toast}
+        <div className="atw-toast" key={toast.id} role="status">
+          {toast.text}
         </div>
       ) : null}
     </div>
@@ -581,11 +595,17 @@ function PreviewPane({
     startSend(async () => {
       const result = await actionResult(() => sendAutomationNow(asCorrection ? { correction: true, date, jobKey: job.jobKey } : { date, jobKey: job.jobKey }), "save_failed");
       if (!result.ok) return flash(errorText(result.error));
+      // 보냄 0 · 실패 0 = 같은 내용을 방금 보냈거나 아직 보내는 중(중복 방지 키) — 「보냈어요」라고 하지 않는다.
+      if (result.sent === 0 && result.failed === 0) return flash(copy.preview.alreadySent);
       flash(asCorrection ? copy.assign.correctionSent : fill(copy.preview.sentToast, { failed: result.failed, sent: result.sent }));
       setDone(true);
-      window.setTimeout(() => setDone(false), 1800);
     });
   };
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [done]);
 
   const channel = job.destinations.find((item) => item.locales.includes(lang)) ?? job.destinations[0] ?? null;
   const hydrated = useHydrated();
@@ -798,7 +818,7 @@ function AssignPane({
     startBusy(async () => {
       const result = await actionResult(() => sendAutomationNow({ correction: true, date, jobKey: "cleaning_list" }), "save_failed");
       if (!result.ok) return flash(errorText(result.error));
-      flash(copy.assign.correctionSent);
+      flash(result.sent === 0 && result.failed === 0 ? copy.preview.alreadySent : copy.assign.correctionSent);
       reload();
     });
   };
@@ -978,7 +998,6 @@ function HistoryPane({
 }) {
   const w = copy.white;
   const [message, setMessage] = useState<string | null>(null);
-  const rawTitleId = useId();
   const open = (id: string) => {
     actionResult(() => loadAutomationRunMessage(id), "save_failed").then((result) => {
       if (!result.ok) return flash(errorText(result.error));
@@ -1035,22 +1054,45 @@ function HistoryPane({
           ))}
         </tbody>
       </table>
-      {message !== null ? (
-        <div className="atw-scrim" onClick={() => setMessage(null)} role="presentation">
-          <div aria-labelledby={rawTitleId} aria-modal="true" className="atw-modal is-wide" onClick={(event) => event.stopPropagation()} role="dialog">
-            <div className="atw-modal__t" id={rawTitleId}>
-              {w.raw}
-            </div>
-            <div className="atw-modal__pre">{message}</div>
-            <div className="atw-modal__f">
-              <button className="atw-btn" onClick={() => setMessage(null)} type="button">
-                {copy.history.close}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {message !== null ? <RawMessageDialog closeLabel={copy.history.close} message={message} onClose={() => setMessage(null)} title={w.raw} /> : null}
     </>
+  );
+}
+
+/** 보낸 원문 창 — Esc · 바깥 누름으로 닫고, 열 때 「닫기」에 초점, 닫으면 누른 「원문」으로 초점을 돌려준다. */
+function RawMessageDialog({ title, message, closeLabel, onClose }: { title: string; message: string; closeLabel: string; onClose: () => void }) {
+  const titleId = useId();
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      before?.focus?.();
+    };
+  }, []);
+  return (
+    <div className="atw-scrim" onClick={onClose} role="presentation">
+      <div aria-labelledby={titleId} aria-modal="true" className="atw-modal is-wide" onClick={(event) => event.stopPropagation()} role="dialog">
+        <div className="atw-modal__t" id={titleId}>
+          {title}
+        </div>
+        <div className="atw-modal__pre">{message}</div>
+        <div className="atw-modal__f">
+          <button className="atw-btn" onClick={onClose} ref={closeButtonRef} type="button">
+            {closeLabel}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1178,7 +1220,7 @@ function SettingsPane({
   const fieldLabel = (key: string) => {
     if (key.startsWith("assignee:")) return copy.settings.fields.assignee;
     if (key.startsWith("extra:")) return copy.assign.addRoom;
-    return (copy.settings.fields as Record<string, string>)[key] ?? key;
+    return (copy.settings.fields as Record<string, string>)[key] ?? copy.settings.fields.other;
   };
   const scalar = (value: unknown) =>
     typeof value === "boolean" ? (value ? copy.on : copy.off) : typeof value === "string" || typeof value === "number" ? String(value) : null;
@@ -1427,7 +1469,7 @@ function SettingsPane({
             </span>
           </div>
         ))}
-        <span className="atw-note">{copy.settings.channelHint}</span>
+        {data.envChannelsAllowed ? <span className="atw-note">{copy.settings.channelHint}</span> : null}
       </div>
 
       <div className="atw-sec">

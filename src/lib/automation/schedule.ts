@@ -64,6 +64,29 @@ export function isScheduledSendDue(job: ScheduleInput, now: Date): boolean {
   return clock.minutes >= hhmmToMinutes(job.sendTime) && clock.minutes <= hhmmToMinutes(job.retryUntil);
 }
 
+/**
+ * 틱의 정시 분기 — 발송 창 안이고 **다음에 깰 시각(`nextWakeAt`)이 지났을 때만**(2026-12-03 점검 4a).
+ * 실패 · 데이터 대기 뒤 「5분 뒤 다시」로 미뤄 둔 것을 매 분 다시 보내지 않게.
+ */
+export function isScheduledSendDueNow(job: ScheduleInput & { nextWakeAt: string | null }, now: Date): boolean {
+  return isScheduledSendDue(job, now) && (!job.nextWakeAt || Date.parse(job.nextWakeAt) <= now.getTime());
+}
+
+/**
+ * 마지막 재시도 창을 놓친 날(2026-12-03 점검 5) — 오늘이 보내는 요일 · 오늘 못 끝냄 · 창(발송 시각~재시도 마감)이 지남 ·
+ * **깨기로 한 시각이 오늘 창 안**(틱이 바빠 그 분들을 놓침). 시각을 바꿔 다음 깨는 시각이 창 밖으로 옮겨진 경우는 아니다.
+ */
+export function missedSendWindow(job: ScheduleInput & { nextWakeAt: string | null }, now: Date): boolean {
+  if (!job.enabled || !job.nextWakeAt) return false;
+  const clock = tokyoClock(now);
+  if (!job.weekdays.includes(clock.weekday) || job.lastDoneOn === clock.date) return false;
+  const start = hhmmToMinutes(job.sendTime);
+  const end = hhmmToMinutes(job.retryUntil);
+  if (clock.minutes <= end) return false;
+  const wake = tokyoClock(new Date(job.nextWakeAt));
+  return wake.date === clock.date && wake.minutes >= start && wake.minutes <= end;
+}
+
 /** 오늘 이후로 처음 오는 「요일이 맞는 날의 발송 시각」. 없으면 null(요일을 하나도 안 골랐다). */
 export function nextScheduledSend(job: ScheduleInput, now: Date): Date | null {
   if (!job.enabled || job.weekdays.length === 0) return null;

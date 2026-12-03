@@ -14,6 +14,10 @@ import { CHANNEL_KEY_PATTERN } from "@/lib/automation/jobs";
  * 저쪽 프로젝트가 같은 이름을 일일 리포트에 썼지만 우리는 다른 채널이다.
  *
  * 주소 전체는 절대 로그 · 화면에 내지 않는다(경로에 토큰이 있다 — `slack-notify.ts` 와 같은 규칙). 화면에는 끝 4자리만.
+ *
+ * **환경변수 채널은 한 회사 것**(2026-12-03 점검 H1) — 배포 하나의 환경변수는 모든 회사가 같이 보므로
+ * `AUTOMATION_ENV_CHANNELS_ORG_ID` 인 회사만 목록 · 저장 · 발송에 쓴다. 다른 회사는 빈 목록이고, 변수가 없으면
+ * 아무 회사도 못 쓴다(닫힌 쪽). 회사별 Slack 연결 화면은 다음 단계(문서 36 「회사별 Slack(다음)」).
  */
 
 const ENV_PATTERN = /^SLACK_AUTOMATION_([A-Z0-9_]{1,40})_WEBHOOK_URL$/;
@@ -29,7 +33,18 @@ function validWebhook(url: string): boolean {
   }
 }
 
-export function listAutomationChannels(env: NodeJS.ProcessEnv = process.env): AutomationChannel[] {
+export function envChannelsAllowed(organizationId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const owner = env.AUTOMATION_ENV_CHANNELS_ORG_ID?.trim();
+  return !!owner && owner === organizationId;
+}
+
+/** 기존 운영 경보 채널(`SLACK_OPS_ALERT_WEBHOOK_URL`)로 자동화 실패를 대신 보내도 되는 회사인지. */
+export function opsAlertWebhookAllowed(organizationId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return envChannelsAllowed(organizationId, env) && !!env.SLACK_OPS_ALERT_WEBHOOK_URL?.trim();
+}
+
+export function listAutomationChannels(organizationId: string, env: NodeJS.ProcessEnv = process.env): AutomationChannel[] {
+  if (!envChannelsAllowed(organizationId, env)) return [];
   const channels: AutomationChannel[] = [];
   for (const [name, value] of Object.entries(env)) {
     const match = ENV_PATTERN.exec(name);
@@ -44,11 +59,12 @@ export type SlackSendResult = { ok: true } | { ok: false; reason: "channel_missi
 
 /** `blocks` 가 있으면 카드(Block Kit)로, `text` 는 잠금화면 알림 · 카드를 못 그리는 곳의 한 줄. */
 export async function postToAutomationChannel(
+  organizationId: string,
   channelKey: string,
   text: string,
   blocks?: Array<Record<string, unknown>>,
 ): Promise<SlackSendResult> {
-  if (!CHANNEL_KEY_PATTERN.test(channelKey)) return { ok: false, reason: "channel_missing" };
+  if (!envChannelsAllowed(organizationId) || !CHANNEL_KEY_PATTERN.test(channelKey)) return { ok: false, reason: "channel_missing" };
   const url = process.env[`SLACK_AUTOMATION_${channelKey}_WEBHOOK_URL`]?.trim();
   if (!url) return { ok: false, reason: "channel_missing" };
   if (!validWebhook(url)) {

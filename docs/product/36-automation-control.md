@@ -441,7 +441,8 @@ Hotelsmart 자동 수집은 약관(제10조 10호) 때문에 하지 않는다. *
 - 실패 알림은 **자동화 실패**(보내기 실패 · 관문 막힘으로 마감 · 처리 오류)만 모은다. 「실패 알림」이 꺼져 있거나 받는 곳이 없으면 기존 운영 경보 채널로.
   저쪽 `sendSyncAlert` 21곳(Beds24 동기화 실패 등) 연결은 다음 단계.
 - 객실 코드: AA·AB·K·T(층)·스테이아리는 **숫자만**(`107`) — 오쿠보는 건물 이름. 건물 순서는 **저쪽 청소 명단 순서**
-  (`AUTOMATION_BUILDING_ORDER`: … 다카다노바바 → 오쿠보A·B·C → 스테이아리 → 사노). 2026-10-07 바꿈 — 아래 「표시 형식」.
+  (… 다카다노바바 → 오쿠보A·B·C → 스테이아리 → 사노). 2026-10-07 바꿈 — 아래 「표시 형식」. 2026-12-03 부터 건물 목록은 **회사의 활성 객실
+  카탈로그**(`loadAutomationBuildings`)에서 오고, 이 순서는 첫 고객 건물 이름 힌트(`LEGACY_BUILDING_ORDER_HINT`)로만 남는다 — 아래 「점검 수정(2026-12-03)」.
 - 알림의 「Foldy 에서 열기」 링크 = **예약 바로가기** `/go/reservation/<예약 id>`(2026-10-07 — 아래 「예약 바로가기 링크」).
   주소 앞부분은 `NEXT_PUBLIC_APP_URL`(없으면 `APP_BASE_URL` → Vercel 운영 주소).
 
@@ -501,7 +502,7 @@ Slack 에 남은 저쪽 **마지막 자동 발송**(일일 9/27 · 9/28, 청소 
 - 관제실 미리보기의 보내는 사람 = 실제 Slack 과 같게 **우리 앱 아이콘 + 「Foldy Automation」**(Slack 앱 이름). 예전 「S」 글자 아바타는 뺐다.
   실제 Slack 아이콘은 Slack 앱 Basic Information → Display Information 에서 `public/icons/icon-512.png` 를 올린다(사용자).
 - 건물 이름 덮어쓰기는 사전 `automationMessages.buildings.{cleaning,daily}`(오쿠보 · 사노만), 나머지는 건물 정보 · 공용 이름.
-  코드: `automationBuildingLabel` · `alertPlatformLabel`(`messages.ts`), `AUTOMATION_BUILDING_ORDER` · `cleaningRoomCode`(`data.ts`).
+  코드: `automationBuildingLabel` · `alertPlatformLabel`(`messages.ts`), `loadAutomationBuildings` · `orderAutomationBuildings` · `cleaningRoomCode`(`data.ts`).
   회귀 테스트: `src/lib/__tests__/automation.test.ts` 「메시지 표시 형식」.
 
 ### 폰 가독성 — 알림 · 일일 리포트 (2026-10-07 사용자 요구)
@@ -1097,3 +1098,60 @@ Beds24 는 **5분마다 200 크레딧**을 준다. 다 쓰면 Foldy 가 Beds24 �
 - 폰 · 폴드 · 태블릿 모두 한 칸 세로 배치(폭만 넓어짐). 햅틱은 누름 · 다시 시도에 `light`.
 
 문구는 `dictionary.beds24Credit`(ko · ja · en) 한 곳. 클라이언트에 통째로 넘기므로 함수 값 없음(`dictionary-serializable.test.ts`).
+
+## 점검 수정 (2026-12-03)
+
+다른 회사에 팔았을 때 깨지는 곳 · 논리 버그를 고친 묶음(읽기 전용 감사 3개 → 사용자 승인 순서대로).
+
+**다른 회사 격리**
+- **환경변수 Slack 채널은 한 회사 것** — `SLACK_AUTOMATION_*_WEBHOOK_URL` · `SLACK_OPS_ALERT_WEBHOOK_URL` 은 `AUTOMATION_ENV_CHANNELS_ORG_ID`
+  (Vercel, 회사 id 하나) 인 회사만 목록 · 저장 · 발송에 쓴다. 변수가 없거나 비면 **아무 회사도 못 쓴다**(닫힌 쪽). 다른 회사 관제실은
+  「이 회사에 연결된 Slack 채널이 아직 없어요」(`settings.noChannels`). 설정 칸의 「Vercel 환경변수로 채널 추가」 안내(`settings.channelHint`)는
+  그 회사에만 보인다(`AutomationPageData.envChannelsAllowed`, PC · 모바일). 코드: `channels.ts`
+  `envChannelsAllowed` · `opsAlertWebhookAllowed` · `listAutomationChannels(orgId)` · `postToAutomationChannel(orgId, …)`.
+- **운영 경보 채널 대신 보내기**(실패 알림 · 시스템 경보)도 같은 회사만. 다른 회사는 Slack 을 부르지 않고 `skipped` · 이유 `no_route`
+  줄만 남긴다(내역에 「실패 알림 받을 곳 없음 — 「실패 알림」에 채널을 연결해 주세요」). 대신 보내기도 줄을 먼저 잡고(`…:ops` 키) 보낸다.
+- **건물 목록 · 순서 · 방 코드는 회사 데이터에서** — 일일 리포트 0건 줄 · 청소 명단 순서 · 담당자 방 목록 · 데이터 점검의 「아는 건물」이
+  모두 `loadAutomationBuildings(orgId)`(활성 객실 카탈로그의 건물). 운영 순서 힌트(`LEGACY_BUILDING_ORDER_HINT`)는 첫 고객(환경변수 채널 회사,
+  `envChannelsAllowed`)에만 — 다른 회사는 같은 이름이 있어도 이름순.
+  - **사노(현장 운영에서 뺀 건물)**: 일일 리포트 · 관제실 건물 고르기 · 데이터 점검은 `{ includeNonOperational: true }` 로 **포함**(파는
+    건물이라 리포트 줄이 있어야 한다), 청소 명단 · 담당자 방 목록은 기본값으로 **뺀다**(예전 그대로).
+  - **일일 리포트 줄 = 카탈로그 건물 ∪ 어제 신규 · 취소가 잡힌 건물**(`computeDailyReportStats`, `data.ts`) — 방이 모두 비활성이거나 최소
+    숙박 50 이상이라 카탈로그에서 빠진 건물의 예약도 합계에 들어가므로 자기 줄을 받는다(줄 합 = 합계). 순서 · 힌트 규칙은 같다.
+    청소 명단 · 데이터 점검은 카탈로그 그대로.
+  - 카탈로그를 못 읽으면 **던진다**(`getActiveRoomCatalogOrThrow`, `rooms.ts`) — 「건물 0곳」 리포트를 보내지 않고 틱의 실패 · 재시도로.
+    다른 화면의 `getActiveRoomCatalog` 는 그대로.
+  방 코드 접두어(AA · K …)는 첫 고객 건물 이름일 때만 — 다른 회사는 방 이름 그대로. 새 열은 만들지 않았다(PMS 0단계에서
+  `properties.sort_order` · `room_code_prefix` 로 옮길 일, 19번).
+- 틱은 `organizations.status = 'active'` 인 회사만 돈다(멈춤 · 보관 회사 건너뜀).
+- 마이그레이션 `202612030401_automation_hardening.sql` — 자동화 4표 + 청소 명단 2표에서 anon · authenticated 의 쓰기 · TRUNCATE · TRIGGER ·
+  REFERENCES **와 SELECT** 를 거둔다(화면은 모두 service-role 서버 읽기라 직접 읽기 권한이 필요 없다). RLS 정책은 그대로. **운영 미적용.**
+
+**논리 버그**
+- 정시 발송은 재시도 대기 시각(`nextWakeAt`) 전에는 다시 보내지 않는다(`isScheduledSendDueNow`) — 실패 뒤 매 분 재발송하던 것.
+- 실패한 줄은 중복 방지 키를 놓아 준다(`failedRunPatch` — `#failed#id`, 원래 키는 `meta.retryKey`) — 운영 경보 대신 보내기 · 멈춘 줄 정리 포함.
+- 마감까지 「보내는 중」으로 남은 정시 발송은 끝내되 「결과 모름」 실패 알림(`result_unknown`, ko · ja · en).
+- 설정 저장은 읽은 `updated_at` 일 때만 고친다(조건부 update · 한 번 다시 읽어 합치기 · 그래도 밀리면 `conflict`). 되돌리기도 같은 조건.
+- 이미 켜진 이벤트형을 다시 켜도 `event_cursor` 를 되돌리지 않는다(꺼짐 → 켜짐일 때만).
+- 「지금 보내기」 · 정정본은 30초 구간 + **보낼 내용 지문**(sha256 앞 12자) 키 — 같은 내용을 두 번 눌러도 한 번, 그 사이 담당자를 고친
+  정정본은 내용이 달라 나간다. 겹쳐서 아무것도 안 나갔으면(보냄 0 · 실패 0) PC · 모바일 모두 「이미 보냈거나 보내는 중이에요 — 새로 나간
+  것은 없어요」(`preview.alreadySent`, ko · ja · en) — 「보냈어요」라고 하지 않는다. 하루 재전송 횟수는 사람이 보낸 정정본을 세지 않는다.
+- 마지막 재시도 분들을 틱이 놓쳐 창이 지나면(오늘 보내는 요일 · 오늘 못 끝냄 · 깨기로 한 시각이 오늘 창 안 — `missedSendWindow`) 조용히 내일로
+  넘기지 않고 「{자동화} 오늘 보내지 못함」 실패 알림(`not_sent`, ko · ja · en)을 **하루 한 번**(키에 도쿄 날짜) 보낸다. 발송 시각을 바꿔
+  깨는 시각이 창 밖으로 옮겨진 날은 알리지 않는다.
+- 이벤트 겹쳐 보기는 보낸 것 + 2시간 안의 실패만 건너뛴다(오래된 실패는 다시 본다).
+- 시스템 점검은 10분 락(`automation_health`, 9.5분 TTL, 풀지 않음) — 10분 배수 분을 놓쳐도 다음 틱이 따라잡는다.
+- 처리 오류 경보에 DB 오류 원문을 싣지 않는다.
+
+**화면**
+- 모바일 확인 창은 공용 `MobileConfirm`(실행만 막는 `okDisabled` 추가 · 닫히면 연 단추로 초점을 돌려줌 — 청소 현황판 · 자동화 설정도 같이) · 액션 호출은 모두 `actionResult` · 저장 성공 햅틱 `success`.
+- 알림 타이머는 번호로 구분하고 화면을 떠나면 지운다(PC · 모바일). PC 원문 창은 Esc · 첫 초점 「닫기」 · 닫으면 누른 자리로 초점.
+- 설정 기록의 모르는 칸 이름은 원래 키 대신 「기타 설정」(`settings.fields.other`). 영어 복수형은 라벨 먼저(「Recipients 2 · Messages 3」).
+- 폴드는 그대로 — 위 「모바일 자동화」의 가운데 540px 한 칸이 의도된 배치.
+
+**받아들인 한계**
+- 취소 시각이 없으면 `modifiedTime` 으로 대신한다(`reservation-fields.ts` `cancelInstantOf`) — 취소 뒤 다른 수정이 있으면 늦게 잡힐 수 있다.
+- 보내는 도중 끊긴 재전송은 다시 보낼 때 한 번 겹칠 수 있다(결과를 모르는 쪽을 놓치는 것보다 낫다).
+- 예약 데이터 관문(`checkReservationGate`)은 아직 회사별이 아니다 — 19번 「자동화 회사별 Beds24 상태 · 틱 시간 예산」.
+- 회사마다 자기 Slack 을 연결하는 길(OAuth)은 다음 단계 — 그때 환경변수 채널은 첫 고객 전용으로 남긴다.
+

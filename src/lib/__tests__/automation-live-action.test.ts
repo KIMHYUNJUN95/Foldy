@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * 관제실 실시간 갱신 액션(`loadAutomationLive`) — 페이지와 같은 문을 다시 보고, 크레딧(· Beds24)은 읽지 않는다(2026-11-18).
@@ -32,7 +32,7 @@ vi.mock("@/lib/beds24/credit-usage-read", () => ({
   },
 }));
 vi.mock("@/lib/automation/data", () => ({
-  AUTOMATION_BUILDING_ORDER: [],
+  loadAutomationBuildings: async () => [],
   checkReservationGate: async () => ({ ageMinutes: 1, lastSyncAt: null, ok: true }),
   loadAssignees: vi.fn(),
   loadAssigneesForModel: vi.fn(),
@@ -102,5 +102,22 @@ describe("loadAutomationLive", () => {
   it("읽기 실패는 failed(오류 내용은 넘기지 않음)", async () => {
     state.fail = true;
     expect(await loadAutomationLive()).toEqual({ error: "failed", ok: false });
+  });
+});
+
+describe("환경변수 채널 안내는 그 회사에만(점검 A)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("AUTOMATION_ENV_CHANNELS_ORG_ID 회사면 envChannelsAllowed=true", async () => {
+    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "org");
+    const result = await loadAutomationLive();
+    expect(result.ok && result.data.envChannelsAllowed).toBe(true);
+  });
+  it("다른 회사 · 값이 비면 false — 「Vercel 환경변수로 채널 추가」 안내를 숨긴다", async () => {
+    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "someone-else");
+    const other = await loadAutomationLive();
+    expect(other.ok && other.data.envChannelsAllowed).toBe(false);
+    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "");
+    const unset = await loadAutomationLive();
+    expect(unset.ok && unset.data.envChannelsAllowed).toBe(false);
   });
 });

@@ -2,17 +2,18 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { postToAutomationChannel } from "@/lib/automation/channels";
+import { envChannelsAllowed, opsAlertWebhookAllowed, postToAutomationChannel } from "@/lib/automation/channels";
 import { collectHealthAlerts, type HealthAlert } from "@/lib/automation/health";
 import { reservationShortcutPath } from "@/lib/reservation-shortcut";
 import {
-  AUTOMATION_BUILDING_ORDER,
   checkReservationGate,
   cleaningRoomCode,
   loadAssigneesForModel,
   loadCleaningListModel,
   loadDailyReportReservations,
   loadDestinations,
+  computeDailyReportStats,
+  loadAutomationBuildings,
   loadJobs,
   loadPropertyLabeler,
   toStoredJob,
@@ -35,7 +36,6 @@ import {
   buildDailyReportMessage,
   buildReservationAlertCard,
   cleaningStructureKey,
-  computeDailyStats,
   dailySnapshotOf,
   fill,
   isFreshCancellation,
@@ -54,13 +54,18 @@ import {
 } from "@/lib/automation/reservation-fields";
 import {
   claimConflictKind,
-  isScheduledRunDone,
+  countAutoResends,
+  EVENT_RETRY_WINDOW_MS,
+  eventPairsToSkip,
+  failedRunPatch,
   latestSentByTarget,
+  manualDedupeSuffix,
   planFollowUpTargets,
+  scheduledOutcome,
   targetKey,
   type SentRunRow,
 } from "@/lib/automation/delivery-state";
-import { computeNextWake, hhmmToMinutes, isPastRetryDeadline, isScheduledSendDue, tokyoClock } from "@/lib/automation/schedule";
+import { computeNextWake, hhmmToMinutes, isPastRetryDeadline, isScheduledSendDueNow, missedSendWindow, tokyoClock } from "@/lib/automation/schedule";
 import { acquireBeds24Lock, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
 import { getDictionary } from "@/lib/i18n";
 import { getCanonicalPropertyName, getDisplayRoomLabel, getCanonicalRoomLabel } from "@/lib/room-label-normalization";
@@ -158,34 +163,30 @@ async function deliver(supabase: Client, item: Delivery): Promise<DeliveryResult
   }
 
   let sent = item.slack
-    ? await postToAutomationChannel(item.destination.channelKey, item.slack.text, item.slack.blocks)
-    : await postToAutomationChannel(item.destination.channelKey, item.text);
+    ? await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.slack.text, item.slack.blocks)
+    : await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.text);
   // 안전망 — Slack 이 카드 모양을 거절하면(400 · invalid_blocks 등) 같은 알림을 **글 모양으로 바로 다시** 보낸다.
   // 카드 모양 문제로 알림 자체가 안 나가는 일이 없게(2026-10-07 사용자 요구 「문제없이 발송」).
   if (item.slack && !sent.ok && sent.reason === "http_400") {
     console.warn("[automation] card rejected — sending as text", { job: item.jobKey });
-    sent = await postToAutomationChannel(item.destination.channelKey, item.text);
+    sent = await postToAutomationChannel(item.organizationId, item.destination.channelKey, item.text);
   }
   await supabase
     .from("automation_runs")
     .update(
       sent.ok
         ? { reason: null, status: "sent" }
-        : {
-            // 실패하면 중복 방지 키를 **놓아 준다** — 안 그러면 재시도가 이 줄에 막혀 「이미 처리됨」이 되고 한 통도 안 나간 채
-            // 오늘 일이 끝난다(2026-10-07 디버깅에서 발견). 원래 키는 meta 에 남겨 이벤트 재시도가 그 키로 다시 잡는다.
-            dedupe_key: item.dedupeKey ? failedDedupeKey(item.dedupeKey, claimed.data.id) : null,
-            meta: { ...(item.meta ?? {}), ...(item.slack ? { slack: item.slack } : {}), retryKey: item.dedupeKey ?? null } as Json,
+        : // 실패하면 중복 방지 키를 **놓아 준다** — 안 그러면 재시도가 이 줄에 막혀 「이미 처리됨」이 되고 한 통도 안 나간 채
+          // 오늘 일이 끝난다(2026-10-07 디버깅에서 발견). 원래 키는 meta 에 남겨 이벤트 재시도가 그 키로 다시 잡는다.
+          (failedRunPatch({
+            dedupeKey: item.dedupeKey ?? null,
+            meta: { ...(item.meta ?? {}), ...(item.slack ? { slack: item.slack } : {}) },
             reason: sent.reason,
-            status: "failed",
-          },
+            runId: claimed.data.id,
+          }) as Database["public"]["Tables"]["automation_runs"]["Update"]),
     )
     .eq("id", claimed.data.id);
   return sent.ok ? "sent" : "failed";
-}
-
-function failedDedupeKey(dedupeKey: string, runId: string): string {
-  return `${dedupeKey}#failed#${runId}`;
 }
 
 /**
@@ -207,18 +208,13 @@ async function releaseStuckClaims(supabase: Client, now: Date): Promise<void> {
     const meta = (row.meta ?? {}) as Record<string, unknown>;
     await supabase
       .from("automation_runs")
-      .update({
-        dedupe_key: row.dedupe_key ? failedDedupeKey(row.dedupe_key, row.id) : null,
-        meta: { ...meta, retryKey: row.dedupe_key ?? null } as Json,
-        reason: "interrupted",
-      })
+      .update(failedRunPatch({ dedupeKey: row.dedupe_key, meta, reason: "interrupted", runId: row.id }) as Database["public"]["Tables"]["automation_runs"]["Update"])
       .eq("id", row.id)
       .eq("reason", "sending");
   }
 }
 
-/** 이벤트 알림(취소 · 당일예약) 실패분 재시도 — 최근 이만큼 안의 실패만, 한 알림당 이 횟수까지. */
-const EVENT_RETRY_WINDOW_MS = 2 * 60 * 60 * 1000;
+/** 이벤트 알림(취소 · 당일예약) 실패분 재시도 — 최근 `EVENT_RETRY_WINDOW_MS` 안의 실패만, 한 알림당 이 횟수까지. */
 const EVENT_RETRY_MAX_ATTEMPTS = 3;
 
 /**
@@ -296,23 +292,71 @@ async function recordSkip(
 // ── 실패 알림 ────────────────────────────────────────────────────────────
 
 /**
- * 실패 알림 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있으면 거기로(언어마다), 아니면 기존 운영 경보 채널
- * (`SLACK_OPS_ALERT_WEBHOOK_URL`)로. **업무 채널로 대신 보내지 않는다**(저쪽은 일일 → 청소 채널로 넘겼다).
- * 같은 제목 · 내용은 15분 동안 한 번(저쪽 `sync_alert_dedupe` 와 같은 창).
+ * 운영 경보 채널(`SLACK_OPS_ALERT_WEBHOOK_URL`)로 대신 보내기 — **`AUTOMATION_ENV_CHANNELS_ORG_ID` 회사만**(2026-12-03 점검 H1).
+ * 다른 회사는 보내지 않고 「받을 곳 없음」 건너뜀 줄만 남긴다(관제실 기록에서 보이게). 보내는 회사는 줄을 먼저 잡아 같은 키는
+ * 한 번만, 실패하면 키를 놓는다(다음 틱 · 다음 구간에 다시).
+ */
+async function sendOpsFallback(
+  supabase: Client,
+  organizationId: string,
+  input: { dedupeKey: string; text: string; meta: Record<string, unknown> },
+): Promise<"sent" | "duplicate" | "failed" | "no_route"> {
+  if (!opsAlertWebhookAllowed(organizationId)) {
+    // 지정한 회사인데 웹훅만 없으면 기록하지 않는다 — 나중에 연결하면 계속되는 문제가 그때 한 번 나간다.
+    if (!envChannelsAllowed(organizationId)) {
+      await recordSkip(supabase, organizationId, "failure_alert", {
+        dedupeKey: `${input.dedupeKey}:no_route`,
+        meta: input.meta,
+        reason: "no_route",
+        targetDate: null,
+        trigger: "event",
+      });
+    }
+    return "no_route";
+  }
+  const claimed = await supabase
+    .from("automation_runs")
+    .insert({ dedupe_key: input.dedupeKey, job_key: "failure_alert", meta: input.meta as Json, organization_id: organizationId, reason: "sending", status: "failed", trigger: "event" })
+    .select("id")
+    .single();
+  if (claimed.error) return claimed.error.code === "23505" ? "duplicate" : "failed";
+  const posted = await postSlackText(input.text);
+  await supabase
+    .from("automation_runs")
+    .update(
+      posted.ok
+        ? { message: input.text, reason: null, status: "sent" }
+        : ({
+            ...failedRunPatch({ dedupeKey: input.dedupeKey, meta: input.meta, reason: posted.reason, runId: claimed.data.id }),
+            message: input.text,
+          } as Database["public"]["Tables"]["automation_runs"]["Update"]),
+    )
+    .eq("id", claimed.data.id);
+  return posted.ok ? "sent" : "failed";
+}
+
+/**
+ * 실패 알림 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있으면 거기로(언어마다), 아니면 운영 경보 채널(`sendOpsFallback`).
+ * **업무 채널로 대신 보내지 않는다**(저쪽은 일일 → 청소 채널로 넘겼다).
+ * 같은 제목 · 내용은 15분 동안 한 번(저쪽 `sync_alert_dedupe` 와 같은 창) — 운영 경보 채널도 같은 키로.
  */
 export async function notifyAutomationFailure(
   supabase: Client,
   organizationId: string,
   failure: AutomationFailure,
+  now = new Date(),
+  /** `day` = 하루 한 번(도쿄 날짜가 키) — 기본은 15분 창. */
+  window: "15min" | "day" = "15min",
 ): Promise<void> {
-  const bucket = Math.floor(Date.now() / (15 * 60 * 1000));
+  const today = tokyoClock(now).date;
+  const bucket = window === "day" ? today : String(Math.floor(now.getTime() / (15 * 60 * 1000)));
   const key = hashOf(JSON.stringify(failure));
-  const today = tokyoClock(new Date()).date;
   try {
-    const [jobs, destinations] = await Promise.all([loadJobs(supabase, organizationId), loadDestinations(supabase, organizationId)]);
-    const job = jobs.failure_alert;
-    const targets = destinations.failure_alert;
-    if (job.enabled && targets.length > 0) {
+    // 설정을 못 읽으면(DB 장애 — 바로 그 때문에 알리는 중일 수 있다) 운영 경보 채널로 넘어간다.
+    const targets = await Promise.all([loadJobs(supabase, organizationId), loadDestinations(supabase, organizationId)])
+      .then(([jobs, destinations]) => (jobs.failure_alert.enabled ? destinations.failure_alert : []))
+      .catch(() => []);
+    if (targets.length > 0) {
       for (const destination of targets) {
         for (const locale of destination.locales) {
           const text = buildFailureAlertText(getDictionary(locale).automationMessages, failure, today);
@@ -330,7 +374,11 @@ export async function notifyAutomationFailure(
       }
       return;
     }
-    await postSlackText(buildFailureAlertText(getDictionary("ko").automationMessages, failure, today));
+    await sendOpsFallback(supabase, organizationId, {
+      dedupeKey: `failure_alert:${key}:${bucket}:ops`,
+      meta: { failure: failure.kind },
+      text: buildFailureAlertText(getDictionary("ko").automationMessages, failure, today),
+    });
   } catch (error) {
     console.error("[automation] failure alert failed", error instanceof Error ? error.message : error);
   }
@@ -370,25 +418,21 @@ async function sendSystemAlert(supabase: Client, organizationId: string, alert: 
     }
     return result;
   }
-  // 기존 운영 경보 채널(SLACK_OPS_ALERT_WEBHOOK_URL) — 설정돼 있을 때만, 같은 사건은 한 번(줄을 먼저 잡는다).
-  if (!process.env.SLACK_OPS_ALERT_WEBHOOK_URL?.trim()) return "no_route";
-  const claimed = await supabase
-    .from("automation_runs")
-    .insert({ dedupe_key: `system:${alert.key}:ops`, job_key: "failure_alert", meta: { health: alert.kind } as Json, organization_id: organizationId, reason: "sending", status: "failed", trigger: "event" })
-    .select("id")
-    .single();
-  if (claimed.error) return claimed.error.code === "23505" ? "duplicate" : "failed";
-  const text = buildHealthAlertText(getDictionary("ko").automationMessages, alert, today);
-  const posted = await postSlackText(text);
-  await supabase
-    .from("automation_runs")
-    .update(posted.ok ? { message: text, reason: null, status: "sent" } : { message: text, reason: posted.reason, status: "failed" })
-    .eq("id", claimed.data.id);
-  return posted.ok ? "sent" : "failed";
+  // 운영 경보 채널 — 같은 사건은 한 번(줄을 먼저 잡는다, 실패하면 키를 놓아 다음 점검에 다시).
+  return sendOpsFallback(supabase, organizationId, {
+    dedupeKey: `system:${alert.key}:ops`,
+    meta: { health: alert.kind },
+    text: buildHealthAlertText(getDictionary("ko").automationMessages, alert, today),
+  });
 }
 
-/** 시스템 경보 점검 주기 — 1분 틱 중 10분마다(pg 함수도 이 분에 틱을 깨운다 — 202610080001). */
-const HEALTH_EVERY_MINUTES = 10;
+/**
+ * 시스템 경보 점검 주기 — 10분 락(`automation_health`)이 비었을 때(2026-12-03 점검). 예전에는 「10분 배수 분」에만 돌아
+ * 그 분의 틱이 바쁨 · 실패로 빠지면 다음 10분까지 점검이 없었다. 락은 풀지 않는다 — 만료(약 10분)가 다음 점검 시각이다.
+ * pg 함수는 지금처럼 10분 배수 분에 틱을 깨운다(202610080001).
+ */
+const HEALTH_LOCK = "automation_health";
+const HEALTH_LOCK_TTL_MS = 9.5 * 60_000;
 
 async function runHealthChecks(supabase: Client, organizationIds: string[], now: Date): Promise<string> {
   let sent = 0;
@@ -421,18 +465,22 @@ async function buildDaily(
   locales: AutomationLocale[],
   previous: DailySnapshot | null,
 ): Promise<{ built: BuiltMessages; stats: DailyStats }> {
-  const [reservations, label] = await Promise.all([
+  const [reservations, label, buildingOrder] = await Promise.all([
     loadDailyReportReservations(supabase, organizationId, reportDate),
     loadPropertyLabeler(supabase, organizationId),
+    loadAutomationBuildings(supabase, organizationId, { includeNonOperational: true }),
   ]);
-  const stats = computeDailyStats({
-    buildingOrder: AUTOMATION_BUILDING_ORDER,
-    canonicalProperty: getCanonicalPropertyName,
-    channels: job.settings.channels,
-    excludedProperties: job.settings.excludedProperties,
-    reportDate,
-    reservations,
-  });
+  const stats = computeDailyReportStats(
+    {
+      buildingOrder,
+      canonicalProperty: getCanonicalPropertyName,
+      channels: job.settings.channels,
+      excludedProperties: job.settings.excludedProperties,
+      reportDate,
+      reservations,
+    },
+    envChannelsAllowed(organizationId),
+  );
   const byLocale: Partial<Record<AutomationLocale, string>> = {};
   for (const locale of locales) {
     const copy = getDictionary(locale).automationMessages;
@@ -455,9 +503,10 @@ async function buildCleaning(
   locales: AutomationLocale[],
   correction: boolean,
 ): Promise<{ built: BuiltMessages; model: CleaningListModel }> {
-  const [model, label] = await Promise.all([
+  const [model, label, buildingOrder] = await Promise.all([
     loadCleaningListModel(supabase, organizationId, targetDate, job.settings.excludedProperties),
     loadPropertyLabeler(supabase, organizationId),
+    loadAutomationBuildings(supabase, organizationId),
   ]);
   // 청소 배정이 있으면 배정한 이름이 수기 담당자보다 먼저(docs/product/37).
   const names = await loadAssigneesForModel(supabase, organizationId, targetDate, model);
@@ -466,7 +515,7 @@ async function buildCleaning(
     const copy = getDictionary(locale).automationMessages;
     const plainLabel = (name: string) => label(name, locale);
     byLocale[locale] = buildCleaningListMessage({
-      buildingOrder: AUTOMATION_BUILDING_ORDER,
+      buildingOrder,
       copy,
       correction,
       // 오쿠보 줄의 방 자리는 건물 이름 그대로(`*오쿠보A*`), 제목도 같은 이름(2026-11-09 동 표시 뺌).
@@ -539,6 +588,7 @@ async function buildAlert(
   reservation: AutomationReservation,
   locale: AutomationLocale,
   labeler?: (name: string, locale: AutomationLocale) => string,
+  now = new Date(),
 ): Promise<{ card: AlertCard; text: string; slack: SlackPayload }> {
   const label = labeler ?? (await loadPropertyLabeler(supabase, organizationId));
   const canonical = getCanonicalPropertyName(reservation.propertyName);
@@ -553,7 +603,7 @@ async function buildAlert(
     propertyLabel: label(canonical, locale),
     reservation,
     roomLabel: room,
-    today: tokyoClock(new Date()).date,
+    today: tokyoClock(now).date,
   });
   return { card, slack: { blocks: alertCardBlocks(card), text: card.notify }, text: alertCardText(card) };
 }
@@ -612,7 +662,7 @@ async function lastSentMeta(
 ): Promise<{ meta: Record<string, unknown>; byTarget: Map<string, SentRunRow>; resendsToday: number } | null> {
   const result = await supabase
     .from("automation_runs")
-    .select("id, channel_key, locale, meta, trigger, created_at")
+    .select("id, actor_id, channel_key, locale, meta, trigger, created_at")
     .eq("organization_id", organizationId)
     .eq("job_key", jobKey)
     .eq("target_date", targetDate)
@@ -621,9 +671,7 @@ async function lastSentMeta(
     .limit(300);
   const rows = result.data ?? [];
   if (rows.length === 0) return null;
-  const resendsToday = new Set(
-    rows.filter((row) => row.trigger === "resend" || row.trigger === "correction").map((row) => row.created_at.slice(0, 16)),
-  ).size;
+  const resendsToday = countAutoResends(rows);
   const byTarget = latestSentByTarget(
     rows.map((row) => ({ channel_key: row.channel_key, id: row.id, locale: row.locale, meta: (row.meta ?? {}) as Record<string, unknown> })),
   );
@@ -676,7 +724,7 @@ async function runScheduledJob(supabase: Client, organizationId: string, job: St
       trigger,
     });
     if (giveUp) {
-      await notifyAutomationFailure(supabase, organizationId, { date: targetDate, jobKey, kind: "gate_stale", lastSyncAt: gate.lastSyncAt });
+      await notifyAutomationFailure(supabase, organizationId, { date: targetDate, jobKey, kind: "gate_stale", lastSyncAt: gate.lastSyncAt }, now);
       await updateJobState(supabase, organizationId, jobKey, {
         last_done_on: today,
         next_wake_at: computeNextWake({ ...job, lastDoneOn: today, recheckUntil: null }, now)?.toISOString() ?? null,
@@ -698,12 +746,14 @@ async function runScheduledJob(supabase: Client, organizationId: string, job: St
   // 청소 명단 — 필수 정보가 빠진 예약이 있으면 명단 끝 경고와 별도로 관리자에게도 알린다(정시 발송 한 번만).
   const issues = (built.meta.dataIssues as Array<{ code: string; bookingId: string }> | undefined) ?? [];
   if (jobKey === "cleaning_list" && issues.length > 0 && result.sent > 0) {
-    await notifyAutomationFailure(supabase, organizationId, { date: targetDate, issues, kind: "data_issue" });
+    await notifyAutomationFailure(supabase, organizationId, { date: targetDate, issues, kind: "data_issue" }, now);
   }
 
-  const done = isScheduledRunDone({ failed: result.failed, inFlight: result.inFlight, pastDeadline: isPastRetryDeadline(job, now) });
-  if (result.failed > 0) {
-    await notifyAutomationFailure(supabase, organizationId, { date: targetDate, failed: result.failed, jobKey, kind: "send_failed", sent: result.sent });
+  const { alert, done } = scheduledOutcome({ failed: result.failed, inFlight: result.inFlight, pastDeadline: isPastRetryDeadline(job, now) });
+  if (alert === "send_failed") {
+    await notifyAutomationFailure(supabase, organizationId, { date: targetDate, failed: result.failed, jobKey, kind: "send_failed", sent: result.sent }, now);
+  } else if (alert === "result_unknown") {
+    await notifyAutomationFailure(supabase, organizationId, { date: targetDate, jobKey, kind: "result_unknown", sent: result.sent, unknown: result.inFlight }, now);
   }
   await updateJobState(supabase, organizationId, jobKey, {
     ...(done ? { last_done_on: today } : {}),
@@ -813,6 +863,7 @@ export async function sendJobNow(
   organizationId: string,
   jobKey: AutomationJobKey,
   input: { actorId: string; date: string; correction?: boolean },
+  now = new Date(),
 ): Promise<{ sent: number; failed: number; reason?: "no_destination" | "no_sample" }> {
   const [jobs, destinationsByJob] = await Promise.all([loadJobs(supabase, organizationId), loadDestinations(supabase, organizationId)]);
   const job = jobs[jobKey];
@@ -839,16 +890,19 @@ export async function sendJobNow(
     const byLocale: BuiltMessages["byLocale"] = {};
     const slackByLocale: NonNullable<BuiltMessages["slackByLocale"]> = {};
     for (const locale of locales) {
-      const alert = await buildAlert(supabase, organizationId, jobKey, sample, locale, labeler);
+      const alert = await buildAlert(supabase, organizationId, jobKey, sample, locale, labeler, now);
       byLocale[locale] = alert.text;
       slackByLocale[locale] = alert.slack;
     }
     built = { byLocale, meta: { reservationId: sample.id }, slackByLocale, targetDate: null };
   }
+  const trigger = input.correction ? "correction" : "manual";
+  // 30초 구간 + 내용 지문 키 — 같은 내용 두 번 누름은 한 통, 고친 내용은 나간다(2026-12-03 점검 4e). 실패한 통은 키를 놓는다.
+  const contentKey = hashOf(JSON.stringify(built.byLocale)).slice(0, 12);
   return sendBuilt(supabase, organizationId, jobKey, destinations, built, {
     actorId: input.actorId,
-    dedupeSuffix: null,
-    trigger: input.correction ? "correction" : "manual",
+    dedupeSuffix: manualDedupeSuffix(trigger, now, contentKey),
+    trigger,
   });
 }
 
@@ -916,7 +970,7 @@ async function scanEventJob(supabase: Client, organizationId: string, job: Store
       for (const destination of destinations) {
         if (alreadySent.has(`${reservation.id}|${destination.channelKey}`)) continue;
         for (const locale of destination.locales) {
-          const alert = await buildAlert(supabase, organizationId, jobKey, reservation, locale, labeler);
+          const alert = await buildAlert(supabase, organizationId, jobKey, reservation, locale, labeler, now);
           const result = await deliver(supabase, {
             dedupeKey: `${jobKey}:${reservation.id}:${destination.channelKey}:${locale}`,
             destination,
@@ -934,7 +988,7 @@ async function scanEventJob(supabase: Client, organizationId: string, job: Store
       }
     }
     if (failed > 0) {
-      await notifyAutomationFailure(supabase, organizationId, { date: null, failed, jobKey, kind: "send_failed", sent: 0 });
+      await notifyAutomationFailure(supabase, organizationId, { date: null, failed, jobKey, kind: "send_failed", sent: 0 }, now);
     }
   }
 
@@ -943,7 +997,7 @@ async function scanEventJob(supabase: Client, organizationId: string, job: Store
   return `scanned:${rows.length}:${matches.length}${retried > 0 ? `:retried:${retried}` : ""}`;
 }
 
-/** 이번 틱 전에 이벤트 알림으로 보낸 「예약 | 채널」 — 언어 무관 중복 방지. */
+/** 이번 틱 전에 이벤트 알림으로 보낸(또는 재시도 창 안에서 실패한) 「예약 | 채널」 — 언어 무관 중복 방지 · 실패분은 재시도가 맡는다. */
 async function loadSentEventPairs(
   supabase: Client,
   organizationId: string,
@@ -955,11 +1009,11 @@ async function loadSentEventPairs(
   if (reservationIds.length === 0) return pairs;
   const result = await supabase
     .from("automation_runs")
-    .select("channel_key, rid:meta->>reservationId")
+    .select("channel_key, status, created_at, rid:meta->>reservationId")
     .eq("organization_id", organizationId)
     .eq("job_key", jobKey)
     .eq("trigger", "event")
-    .eq("status", "sent")
+    .in("status", ["sent", "failed"])
     .in("meta->>reservationId", reservationIds)
     .lt("created_at", now.toISOString());
   if (result.error) {
@@ -967,10 +1021,10 @@ async function loadSentEventPairs(
     console.error("[automation] sent pair read failed", { code: result.error.code, job: jobKey });
     return pairs;
   }
-  for (const row of (result.data ?? []) as unknown as Array<{ channel_key: string | null; rid: string | null }>) {
-    if (row.rid && row.channel_key) pairs.add(`${row.rid}|${row.channel_key}`);
-  }
-  return pairs;
+  return eventPairsToSkip(
+    (result.data ?? []) as unknown as Array<{ channel_key: string | null; rid: string | null; status: string; created_at: string }>,
+    now,
+  );
 }
 
 // ── 1분 틱 ────────────────────────────────────────────────────────────────
@@ -985,18 +1039,26 @@ export async function runAutomationTick(supabase: Client, now = new Date()): Pro
     await releaseStuckClaims(supabase, now);
     const rows = await supabase.from("automation_jobs").select("*").eq("enabled", true);
     if (rows.error) throw new Error(rows.error.message);
-    if (tokyoClock(now).minutes % HEALTH_EVERY_MINUTES === 0) {
-      const organizationIds = [...new Set((rows.data ?? []).map((row) => row.organization_id))];
+    // 활성 회사만 — 멈춘(suspended) · 보관(archived) 회사의 켜 둔 자동화는 돌리지 않는다(2026-12-03 점검).
+    const candidateOrgs = [...new Set((rows.data ?? []).map((row) => row.organization_id))];
+    const active = candidateOrgs.length
+      ? await supabase.from("organizations").select("id").in("id", candidateOrgs).eq("status", "active")
+      : { data: [], error: null };
+    if (active.error) throw new Error(active.error.message);
+    const activeOrgs = new Set((active.data ?? []).map((row) => row.id));
+    const jobRows = (rows.data ?? []).filter((row) => activeOrgs.has(row.organization_id));
+    const organizationIds = candidateOrgs.filter((id) => activeOrgs.has(id));
+    if (organizationIds.length > 0 && (await acquireBeds24Lock(supabase, HEALTH_LOCK, "automation-tick", HEALTH_LOCK_TTL_MS)).acquired) {
       results.push({ jobKey: "system_health", organizationId: organizationIds.join(","), result: await runHealthChecks(supabase, organizationIds, now) });
     }
-    for (const row of rows.data ?? []) {
+    for (const row of jobRows) {
       const job = toStoredJob(row);
       const organizationId = row.organization_id;
       try {
         let result = "skip";
         if (AUTOMATION_JOB_KIND[job.jobKey] === "event") {
           if (job.jobKey !== "failure_alert") result = await scanEventJob(supabase, organizationId, job, now);
-        } else if (isScheduledSendDue(job, now)) {
+        } else if (isScheduledSendDueNow(job, now)) {
           result = await runScheduledJob(supabase, organizationId, job, now);
         } else if (job.nextWakeAt && Date.parse(job.nextWakeAt) <= now.getTime()) {
           result =
@@ -1004,6 +1066,10 @@ export async function runAutomationTick(supabase: Client, now = new Date()): Pro
               ? await recheckJob(supabase, organizationId, job, now)
               : "rescheduled";
           if (result === "rescheduled") {
+            // 마지막 재시도 분들을 틱이 바빠 놓쳤으면 조용히 내일로 넘기지 않고 하루 한 번 알린다(2026-12-03 점검 5).
+            if (missedSendWindow(job, now)) {
+              await notifyAutomationFailure(supabase, organizationId, { date: tokyoClock(now).date, jobKey: job.jobKey, kind: "not_sent" }, now, "day");
+            }
             await updateJobState(supabase, organizationId, job.jobKey, {
               next_wake_at:
                 computeNextWake({ ...job, recheckEveryMinutes: job.settings.resend.debounceMinutes, recheckUntil: job.settings.resend.enabled ? job.settings.resend.until : null }, now)?.toISOString() ?? null,
@@ -1015,7 +1081,8 @@ export async function runAutomationTick(supabase: Client, now = new Date()): Pro
         const message = error instanceof Error ? error.message : String(error);
         console.error("[automation] job failed", { job: job.jobKey, message });
         results.push({ jobKey: job.jobKey, organizationId, result: "error" });
-        await notifyAutomationFailure(supabase, organizationId, { error: message, jobKey: job.jobKey, kind: "error" });
+        // Slack 에는 DB · 내부 오류 원문을 싣지 않는다(표 이름 · 제약 이름이 샌다) — 원문은 서버 로그에만.
+        await notifyAutomationFailure(supabase, organizationId, { error: "", jobKey: job.jobKey, kind: "error" }, now);
         if (AUTOMATION_JOB_KIND[job.jobKey] === "scheduled") {
           await updateJobState(supabase, organizationId, job.jobKey, {
             next_wake_at: computeNextWake({ ...job, recheckUntil: null }, now, { retryAfterFailure: true })?.toISOString() ?? null,

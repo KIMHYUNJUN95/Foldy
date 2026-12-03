@@ -1,7 +1,6 @@
 "use client";
 
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
-import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { loadAutomationRunMessage, sendAutomationNow, setAutomationEnabled } from "@/actions/ops-automation";
@@ -38,6 +37,7 @@ import {
   type AutomationCopy,
 } from "@/components/admin/ops/automation-shared";
 import { MobileCreditSection } from "@/components/mobile/ops/beds24-credit-mobile";
+import { MobileConfirm } from "@/components/mobile/mobile-confirm";
 import { MobileAutomationAssign } from "@/components/mobile/ops/mobile-automation-assign";
 import { MobileAutomationSettings } from "@/components/mobile/ops/mobile-automation-settings";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
@@ -127,11 +127,22 @@ export function MobileAutomation({
 
   // ── 알림(탭 바 위 작은 알약) ──
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  // 같은 밀리초에 두 번 띄워도 겹치지 않게 번호를 센다 · 화면을 떠나면 타이머를 지운다.
+  const toastSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
   const flash = useCallback((text: string) => {
-    const id = Date.now();
+    toastSeqRef.current += 1;
+    const id = toastSeqRef.current;
     setToast({ id, text });
-    window.setTimeout(() => setToast((current) => (current?.id === id ? null : current)), 2400);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast((current) => (current?.id === id ? null : current)), 2400);
   }, []);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
   const errorText = useCallback((code: string) => errorTextOf(copy, code), [copy]);
 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -572,6 +583,8 @@ function PreviewPane({
           haptic("error");
           return flash(errorText(result.error));
         }
+        // 보냄 0 · 실패 0 = 같은 내용을 방금 보냈거나 아직 보내는 중 — 「보냈어요」라고 하지 않는다.
+        if (result.sent === 0 && result.failed === 0) return flash(copy.preview.alreadySent);
         haptic("success");
         flash(asCorrection ? copy.assign.correctionSent : fill(copy.preview.sentToast, { failed: result.failed, sent: result.sent }));
         setDone(true);
@@ -783,59 +796,37 @@ function HistoryPane({
 
 // ── 확인 창 · 알림 ────────────────────────────────────────────────────────
 
-/** 가운데 확인 창(「그대로 두기 / 실행」) — 의도된 BottomSheet 예외(되돌리기 어려운 일: 켜기 · 지금 보내기). 첫 초점은 「그대로 두기」. */
+/**
+ * 가운데 확인 창(「그대로 두기 / 실행」) — 의도된 BottomSheet 예외(되돌리기 어려운 일: 켜기 · 지금 보내기). 공용 `MobileConfirm`
+ * (설정 · 담당자 탭과 같은 창 — 첫 초점 「그대로 두기」 · Esc · 바깥 누름 · 실행 중 잠금).
+ */
 function ConfirmModal({ confirm, keep, onClose }: { confirm: Confirm; keep: string; onClose: () => void }) {
   const [busy, startBusy] = useTransition();
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
+  return (
+    <MobileConfirm
+      body={
+        <>
+          {confirm.body}
+          {confirm.warnings.map((warning) => (
+            <span className="mat-cf__w" key={warning}>
+              {warning}
+            </span>
+          ))}
+        </>
       }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
-
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div
-      className="mat-scrim"
-      onClick={busy ? undefined : onClose}
-      // 셸의 마우스 당겨서 새로고침으로 올라가지 않게(포털도 React 트리로는 올라간다).
-      onPointerDown={(event) => event.stopPropagation()}
-      role="presentation"
-    >
-      <div aria-label={confirm.title} aria-modal="true" className="mat-cf" onClick={(event) => event.stopPropagation()} role="dialog">
-        <p className="mat-cf__t">{confirm.title}</p>
-        <p className="mat-cf__b">{confirm.body}</p>
-        {confirm.warnings.map((warning) => (
-          <p className="mat-cf__w" key={warning}>
-            {warning}
-          </p>
-        ))}
-        <div className="mat-cf__f">
-          {/* 첫 초점은 「그대로 두기」 — Enter 한 번에 Slack 으로 나가지 않게. */}
-          <button autoFocus className="mat-btn" disabled={busy} onClick={onClose} type="button">
-            {keep}
-          </button>
-          <button
-            className="mat-btn is-primary"
-            disabled={busy || confirm.blocked === true}
-            onClick={() =>
-              startBusy(async () => {
-                await confirm.run();
-                onClose();
-              })
-            }
-            type="button"
-          >
-            {confirm.ok}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+      busy={busy}
+      keepLabel={keep}
+      okDisabled={confirm.blocked === true}
+      okLabel={confirm.ok}
+      onKeep={onClose}
+      onOk={() =>
+        startBusy(async () => {
+          await confirm.run();
+          onClose();
+        })
+      }
+      title={confirm.title}
+    />
   );
 }
 

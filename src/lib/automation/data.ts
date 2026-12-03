@@ -15,7 +15,7 @@ import {
   type AutomationJobKey,
   type AutomationLocale,
 } from "@/lib/automation/jobs";
-import type { CleaningDataIssue, CleaningListModel, CleaningListRoom } from "@/lib/automation/messages";
+import { computeDailyStats, type CleaningDataIssue, type CleaningListModel, type CleaningListRoom, type DailyStats } from "@/lib/automation/messages";
 import {
   AUTOMATION_RESERVATION_SELECT,
   toAutomationReservation,
@@ -34,7 +34,8 @@ import {
   isExcludedOperationalRoom,
   localizePropertyName,
 } from "@/lib/room-label-normalization";
-import { getActiveRoomCatalog } from "@/lib/rooms";
+import { envChannelsAllowed } from "@/lib/automation/channels";
+import { getActiveRoomCatalog, getActiveRoomCatalogOrThrow } from "@/lib/rooms";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { tokyoDayStart, ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
@@ -137,10 +138,11 @@ export async function loadPropertyLabeler(
 }
 
 /**
- * 자동화 메시지의 건물 순서 — **저쪽 청소 명단 순서**(`CLEANING_BUILDING_ORDER`: 스테이아리가 오쿠보 뒤). 판매 캘린더 순서와
- * 다르다. 일일 리포트도 같은 순서를 쓰고 사노는 맨 끝(2026-10-07 사용자 결정).
+ * 건물 순서 힌트 — 첫 고객(우리 회사)의 **저쪽 청소 명단 순서**(스테이아리가 오쿠보 뒤 · 사노 맨 끝, 2026-10-07 사용자 결정).
+ * 판매 캘린더 순서와 다르다. **건물 목록 자체는 회사 데이터**(`loadAutomationBuildings`)다. 힌트는 첫 고객(환경변수 채널 회사)에만
+ * 쓰고, 다른 회사는 같은 이름이 있어도 이름순(2026-12-03 점검 H2). 회사마다 순서를 고르는 칸(`properties.sort_order` 등)은 PMS 0단계 후속(19 B13).
  */
-export const AUTOMATION_BUILDING_ORDER: readonly string[] = [
+export const LEGACY_BUILDING_ORDER_HINT: readonly string[] = [
   "아라키초A",
   "아라키초B",
   "가부키초",
@@ -151,6 +153,52 @@ export const AUTOMATION_BUILDING_ORDER: readonly string[] = [
   "STAY ARI Apartment Hotel",
   "사노",
 ];
+
+/**
+ * 건물 이름(운영 표준) → 자동화 순서. `useHint` 면 힌트에 있는 건물이 힌트 순서로 앞, 나머지는 이름순 — 힌트는 첫 고객
+ * (환경변수 채널 회사, `envChannelsAllowed`)만. 다른 회사는 이름순. 겹친 이름은 한 번.
+ */
+export function orderAutomationBuildings(names: Iterable<string>, useHint: boolean): string[] {
+  const unique = [...new Set(names)];
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  if (!useHint) return unique.sort(byName);
+  const hinted = LEGACY_BUILDING_ORDER_HINT.filter((name) => unique.includes(name));
+  const rest = unique.filter((name) => !LEGACY_BUILDING_ORDER_HINT.includes(name)).sort(byName);
+  return [...hinted, ...rest];
+}
+
+/**
+ * 이 회사의 자동화 건물 — 활성 객실 카탈로그에 방이 있는 건물, 자동화 순서로.
+ * - `includeNonOperational`: 현장 운영에서 뺀 건물(사노)도 — **일일 리포트 · 관제실 건물 고르기 · 데이터 점검**(파는 건물이라 리포트 줄이 있어야 한다).
+ * - 기본(빼고): **청소 명단 · 담당자 방 목록**(예전에도 사노는 청소 명단에 없었다).
+ * 카탈로그를 못 읽으면 던진다 — 「건물 0곳」 리포트를 보내지 않고 틱의 실패 · 재시도로 넘긴다.
+ */
+export async function loadAutomationBuildings(
+  supabase: Client,
+  organizationId: string,
+  options: { includeNonOperational?: boolean } = {},
+): Promise<string[]> {
+  const catalog = await getActiveRoomCatalogOrThrow(organizationId, supabase, {
+    includeNonOperationalProperties: options.includeNonOperational === true,
+  });
+  return orderAutomationBuildings(
+    catalog.map((item) => item.propertyName),
+    envChannelsAllowed(organizationId),
+  );
+}
+
+/**
+ * 일일 리포트 숫자 — 건물 줄 = 카탈로그 건물 ∪ **어제 신규 · 취소가 잡힌 건물**(운영 표준 이름). 방이 모두 비활성 · 최소 숙박 50 이상이라
+ * 카탈로그에서 빠진 건물의 예약도 합계에는 들어가니, 자기 줄이 있어야 줄 합 = 합계다. 순서는 `orderAutomationBuildings`(같은 힌트 규칙).
+ * 청소 명단 · 데이터 점검은 카탈로그 그대로.
+ */
+export function computeDailyReportStats(input: Parameters<typeof computeDailyStats>[0], useHint: boolean): DailyStats {
+  const first = computeDailyStats(input);
+  const listed = new Set(first.buildings.map((item) => item.propertyName));
+  const missing = [...first.newDetails, ...first.cancelDetails].map((item) => item.propertyName).filter((name) => !listed.has(name));
+  if (missing.length === 0) return first;
+  return computeDailyStats({ ...input, buildingOrder: orderAutomationBuildings([...input.buildingOrder, ...missing], useHint) });
+}
 
 /**
  * 일일 리포트 재료 — 이번 달 예약(예약 시각 기준)과 어제 근처에 취소된 예약.
@@ -192,7 +240,10 @@ export async function loadDailyReportReservations(
   return [...booked.data, ...cancelled.data].map(toAutomationReservation);
 }
 
-/** 방 코드 — 현장이 부르는 이름(저쪽 `formatCleaningRoomCode`, 스테이아리만 숫자만). 오쿠보처럼 건물 = 방이면 null(건물 이름을 쓴다). */
+/**
+ * 방 코드 — 현장이 부르는 이름(저쪽 `formatCleaningRoomCode`, 스테이아리만 숫자만). 오쿠보처럼 건물 = 방이면 null(건물 이름을 쓴다).
+ * 접두어(AA · K · T …)는 첫 고객 건물 이름에만 붙는다 — 다른 회사 건물은 방 이름 그대로(회사별 접두어 칸은 PMS 0단계 후속).
+ */
 export function cleaningRoomCode(canonicalProperty: string, canonicalRoom: string): string | null {
   if (canonicalRoom === canonicalProperty) return null;
   const display = getDisplayRoomLabel(canonicalProperty, canonicalRoom);
@@ -345,7 +396,7 @@ export async function findCleaningDataIssues(supabase: Client, organizationId: s
       .or(`check_in_date.eq.${date},check_out_date.eq.${date}`),
   );
   if (result.error) throw new Error(result.error.message);
-  const known = new Set(AUTOMATION_BUILDING_ORDER);
+  const known = new Set(await loadAutomationBuildings(supabase, organizationId, { includeNonOperational: true }));
   const issues: CleaningDataIssue[] = [];
   for (const row of (result.data ?? []) as unknown as Array<Record<string, unknown>>) {
     const propertyName = String(row.property_name ?? "").trim();

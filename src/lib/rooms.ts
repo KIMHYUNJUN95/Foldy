@@ -354,6 +354,20 @@ export async function getActiveRoomCatalog(
   return buildActiveRoomCatalog(result.data, options);
 }
 
+/**
+ * `getActiveRoomCatalog` 와 같은 판정이되 **읽기 오류는 던지고**, 방이 하나도 없으면 빈 배열.
+ * 「건물 0곳」과 「못 읽음」을 구분해야 하는 곳(자동화 — 틱이 실패로 잡고 다시 한다)용. 다른 호출자는 그대로.
+ */
+export async function getActiveRoomCatalogOrThrow(
+  organizationId: string,
+  supabase: SupabaseClient<Database>,
+  options: ActiveRoomCatalogOptions = {},
+): Promise<ActiveRoomCatalogItem[]> {
+  const result = await fetchRoomCatalogRows(organizationId, supabase);
+  if (result.error) throw new Error("room_catalog_read_failed");
+  return buildActiveRoomCatalog(result.data, options) ?? [];
+}
+
 /** 읽어 온 `rooms` 행 → 활성 객실 카탈로그. 행이 하나도 없으면 `undefined`(판정 전 상태). */
 export function buildActiveRoomCatalog(
   rows: RoomCatalogRow[],

@@ -237,26 +237,8 @@
 }
 
 /* ── 가운데 확인 창 · 알림 · 원문 시트(body 포털) ── */
-.mat-scrim {
-  position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 24px;
-  background: rgba(2, 6, 23, .45); animation: mat-fade 180ms ease both;
-}
-.mat-cf {
-  width: min(360px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 22px 20px 18px; border-radius: 20px; background: #fff; color: #16141f;
-  box-shadow: 0 24px 48px -12px rgba(22, 20, 31, .3); animation: mat-pop 240ms cubic-bezier(.23, 1, .32, 1) both;
-}
-.mat-cf__t { margin: 0; font-size: 17px; font-weight: 600; }
-.mat-cf__b { margin: 0; font-size: 14px; line-height: 1.55; color: #3a3746; }
-.mat-cf__w { margin: 0; font-size: 13px; line-height: 1.5; color: #9a6b00; }
-.mat-cf__f { display: flex; gap: 8px; margin-top: 6px; }
-.mat-cf .mat-btn {
-  flex: 1; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 14px; background: #f4f4f7;
-  font: inherit; font-size: 15px; font-weight: 600; color: #3a3746; cursor: pointer; transition: transform 160ms cubic-bezier(.23, 1, .32, 1), opacity 160ms ease;
-  -webkit-tap-highlight-color: transparent;
-}
-.mat-cf .mat-btn.is-primary { background: #7a52e6; color: #fff; }
-.mat-cf .mat-btn:disabled { opacity: .5; }
-.mat-cf .mat-btn:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
+/* 확인 창은 공용 MobileConfirm(.maf-cf) — 경고 줄만 여기서. */
+.mat-cf__w { display: block; margin-top: 8px; font-size: 13px; line-height: 1.5; color: #9a6b00; }
 
 .mat-sheet__h { padding: 4px 20px 8px; font-size: 15px; font-weight: 600; color: #16141f; }
 .mat-sheet { max-height: 64dvh; overflow-y: auto; padding: 0 20px 12px; }
@@ -293,7 +275,7 @@
 .mat-tab { font-size: 15px; }
 .mat-seg > button { position: relative; height: 30px; font-size: 15px; }
 .mat-seg > button::before { content: ""; position: absolute; inset: -7px 0; }
-.mat-btn, .mat-cf .mat-btn { min-height: 50px; }
+.mat-btn { min-height: 50px; }
 .mat-run__at { font-size: 16px; }
 .mat-run__d { font-size: 13px; }
 .mat-run__st, .mat-link { font-size: 15px; }
@@ -303,14 +285,12 @@
 @keyframes mat-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
 @keyframes mat-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes mat-dot { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
-@keyframes mat-pop { from { opacity: 0; transform: scale(.96) translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes mat-draw { to { stroke-dashoffset: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .mat-detail, .mat-pt, .mat-pt__dot, .mat-now, .mat-now__bar, .mat-job, .mat-pane, .mat-slack__c.is-in, .mat-run,
-  .mat-scrim, .mat-cf { animation: none !important; }
+  .mat-detail, .mat-pt, .mat-pt__dot, .mat-now, .mat-now__bar, .mat-job, .mat-pane, .mat-slack__c.is-in, .mat-run { animation: none !important; }
   .mat-draw path { animation: none; stroke-dashoffset: 0; }
-  .mat-job, .mat-switch, .mat-switch i, .mat-tab, .mat-btn, .mat-link, .mat-date, .mat-seg > button, .mat-cf .mat-btn { transition: none !important; }
+  .mat-job, .mat-switch, .mat-switch i, .mat-tab, .mat-btn, .mat-link, .mat-date, .mat-seg > button { transition: none !important; }
   .mat-tabs__bar[data-ready="1"] { transition: none; }
-  .mat-job:active, .mat-switch:active, .mat-btn:active, .mat-link:active, .mat-date:active, .mat-seg > button:active, .mat-cf .mat-btn:active { transform: none !important; }
+  .mat-job:active, .mat-switch:active, .mat-btn:active, .mat-link:active, .mat-date:active, .mat-seg > button:active { transform: none !important; }
 }

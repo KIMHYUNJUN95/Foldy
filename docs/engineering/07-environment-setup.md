@@ -581,6 +581,8 @@ SLACK_AUTOMATION_<KEY>_WEBHOOK_URL=https://hooks.slack.com/services/…   # KEY 
 - 주소는 화면 · 로그에 나오지 않는다(끝 4자리만). `hooks.slack.com` 이 아니면 「주소 오류」로 표시하고 보내지 않는다.
 - **`SLACK_DAILY_REPORT_WEBHOOK_URL`(업무일지) 과 다른 변수다.** 저쪽 STAY ARI Manager 가 같은 이름을 일일 리포트에 썼지만 우리 쪽은 업무일지 채널이다.
 - 실패 알림 자동화가 꺼져 있거나 받는 곳이 없으면 자동화 실패는 기존 `SLACK_OPS_ALERT_WEBHOOK_URL` 로 간다.
+- **`AUTOMATION_ENV_CHANNELS_ORG_ID`**(2026-12-03) — 위 채널 변수들과 `SLACK_OPS_ALERT_WEBHOOK_URL` 을 쓸 **회사 id 하나**. 이 회사만 채널을
+  보고 · 저장하고 · 보낸다. 비어 있으면 아무 회사도 못 쓴다(다른 회사 관제실은 「연결된 Slack 채널 없음」). Production 에만, 값은 문서에 적지 않는다.
 - 알림의 「Foldy 에서 열기」 링크는 `NEXT_PUBLIC_APP_URL`(없으면 `APP_BASE_URL` → `VERCEL_PROJECT_PRODUCTION_URL`)로 만든다.
 
 ## Recruit (채용 지원서 수신)

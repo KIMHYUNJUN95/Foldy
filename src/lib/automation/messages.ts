@@ -713,6 +713,8 @@ export function buildHealthAlertText(copy: MessageCopy, alert: HealthAlert, toda
 export type AutomationFailure =
   | { kind: "send_failed"; jobKey: AutomationJobKeyLike; date: string | null; sent: number; failed: number }
   | { kind: "gate_stale"; jobKey: AutomationJobKeyLike; date: string; lastSyncAt: string | null }
+  | { kind: "result_unknown"; jobKey: AutomationJobKeyLike; date: string; sent: number; unknown: number }
+  | { kind: "not_sent"; jobKey: AutomationJobKeyLike; date: string }
   | { kind: "error"; jobKey: AutomationJobKeyLike; error: string }
   | { kind: "data_issue"; date: string; issues: CleaningDataIssue[] };
 
@@ -736,6 +738,18 @@ export function buildFailureAlertText(copy: MessageCopy, failure: AutomationFail
         failed: failure.failed,
         sent: failure.sent,
       });
+      break;
+    case "result_unknown":
+      title = fill(f.resultUnknown, { job: job(failure.jobKey) });
+      lines = fill(f.resultUnknownLines, {
+        date: fill(f.datePrefix, { date: dayLabel(copy, failure.date, today) }),
+        sent: failure.sent,
+        unknown: failure.unknown,
+      });
+      break;
+    case "not_sent":
+      title = fill(f.notSent, { job: job(failure.jobKey) });
+      lines = fill(f.notSentLines, { date: fill(f.datePrefix, { date: dayLabel(copy, failure.date, today) }) });
       break;
     case "gate_stale":
       title = fill(f.gateStale, { job: job(failure.jobKey) });

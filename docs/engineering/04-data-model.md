@@ -2287,7 +2287,7 @@ Beds24 에 없는 건물 · 객실을 룸 링크에서만 만든다. 캘린더 �
 - `building_listing_links.manual_building_id → room_link_buildings (on delete cascade)` 추가, `canonical_name` 은 null 허용으로 — 체크
   `building_listing_links_one_building`, 유일 `(manual_building_id, channel)`. 이름이 아니라 id 로 붙여 건물 이름을 바꿔도 링크가 따라간다.
 - 직접 추가한 건물을 지우면 그 객실 → 링크까지 연쇄로 지워진다(hard delete). 쓰기는 서버 액션(service-role)만.
-- **2026-12-03 `202612030201_room_links_hardening`(운영 미적용)**: 이름 유일을 **대소문자 무시**로 더한다 —
+- **2026-12-03 `202612030201_room_links_hardening`(운영 적용 완료 2026-12-03)**: 이름 유일을 **대소문자 무시**로 더한다 —
   `room_link_buildings (organization_id, lower(name))` · `room_link_rooms (manual_building_id, lower(name))` /
   `(organization_id, canonical_name, lower(name))`(부분). `room_listing_links` · `building_listing_links` 의 `host_url` · `guest_url` 2048자
   체크(`*_url_length`). 네 표의 anon · authenticated 쓰기 · TRUNCATE 권한 회수. 열 변화 없음(`database.ts` 그대로).
@@ -2317,6 +2317,9 @@ Beds24 에 없는 건물 · 객실을 룸 링크에서만 만든다. 캘린더 �
 
 - `reservations (organization_id, updated_at)` 인덱스 추가 — 이벤트형 자동화가 매 분 커서 뒤 변경을 본다.
 - 함수 `automation_tick_if_needed()` · `automation_tick_token_ok()`, pg_cron `automation-tick`.
+- **2026-12-03 `202612030401_automation_hardening`(운영 미적용)**: 위 6표(`automation_*` 4 · `cleaning_list_assignees` ·
+  `cleaning_list_extra_rooms`)에서 anon · authenticated 표 권한(select 포함)을 모두 거둔다 — 읽기 · 쓰기는 서버(service role)만. 열 · 정책 변화 없음.
+  `automation_runs.reason` 에 `no_route`(운영 경보 대신 보내기 경로 없음) · 실패 알림 `meta.failure = result_unknown` 이 새로 쓰인다(36 「점검 수정(2026-12-03)」).
 
 ## 2026-10-06 `board_reports` · `user_blocks` — 게시판 신고 · 차단
 

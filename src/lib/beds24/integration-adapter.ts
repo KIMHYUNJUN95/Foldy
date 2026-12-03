@@ -186,13 +186,16 @@ function asObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-/** 받은 refresh token 을 Beds24 에서 지운다(실패해도 결과는 바꾸지 않는다 — 로그엔 상태 코드만). */
+/**
+ * 받은 refresh token 을 Beds24 에서 지운다. 실패해도 throw 하지 않는다(로그엔 상태 코드만).
+ * 돌려주는 값 = Beds24 가 실제로 받아들였는지(2xx). 부르는 쪽 결과는 바꾸지 않는다 — 끊기의 `revoked` 표시에만 쓴다.
+ */
 async function revokeRefreshToken(
   base: string,
   refreshToken: string,
   hint: Beds24CreditHint,
   fetchImpl: typeof fetch,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const response = await beds24Fetch(
       `${base}/authentication/token`,
@@ -201,8 +204,10 @@ async function revokeRefreshToken(
       fetchImpl,
     );
     if (!response.ok) console.warn("[beds24/integration] revoke failed", response.status);
+    return response.ok;
   } catch {
     console.warn("[beds24/integration] revoke failed", "network");
+    return false;
   }
 }
 
@@ -591,8 +596,30 @@ export async function reconnectBeds24Integration(
     try {
       await store.markReconnected(input.organizationId, row.id, { scopes: inspected.scopes, metadata });
     } catch {
-      // 비밀은 이미 새것(같은 계정)이라 그대로 둔다 — 다음 refresh 가 새 토큰을 쓴다. 상태 표시만 실패.
+      // 그 사이 다른 요청이 이 줄을 끊었으면(markReconnected 는 끊긴 줄을 건드리지 않음 → no_row) 방금 쓴 새 비밀이
+      // 끊긴 줄 뒤에 살아 남는다 → 다시 읽어 disconnected 면 새 토큰을 Beds24 에서 폐기하고, 비밀은 아래 조건일 때만 지운다.
+      // 그 밖(DB 오류 등)은 비밀이 이미 새것(같은 계정)이라 그대로 둔다 — 다음 refresh 가 새 토큰을 쓴다. 상태 표시만 실패.
       console.error("[beds24/integration] reconnect mark failed");
+      let current: Beds24IntegrationRecord | null = null;
+      try {
+        current = await store.getById(input.organizationId, row.id);
+      } catch {
+        current = null;
+      }
+      if (current?.status === "disconnected") {
+        // 비밀은 (회사, 용도) 하나라 줄과 1:1 이 아니다 — 그 사이 같은 용도의 새 연결이 생겨 자기 비밀을 썼을 수 있다.
+        // 지우기는 ① 같은 용도의 산 줄이 없고 ② 지금 비밀이 이 호출이 쓴 값일 때만. 받은 토큰 폐기는 항상.
+        try {
+          const live = await store.listActive(input.organizationId);
+          const stored = live.some((r) => r.purpose === row.purpose)
+            ? null
+            : await store.readRefreshToken(input.organizationId, row.purpose);
+          if (stored === refreshToken) await store.deleteRefreshToken(input.organizationId, row.purpose);
+        } catch {
+          console.error("[beds24/integration] reconnect cleanup: secret delete failed");
+        }
+        await revokeRefreshToken(base, refreshToken, { ...hint, action: "token.delete" }, fetchImpl);
+      }
       return { ok: false, error: "unavailable" };
     }
 
@@ -655,6 +682,111 @@ async function sendUnknownRejectionAlert(deps: Beds24AdapterDeps, organizationId
   } catch {
     console.error("[beds24/integration] ops alert failed");
   }
+}
+
+export type Beds24DisconnectInput = {
+  organizationId: string;
+  integrationId: string;
+};
+
+export type Beds24DisconnectResult =
+  | { ok: true; revoked: boolean }
+  | { ok: false; error: "not_found" | "guest_messages_first" | "unavailable" };
+
+/**
+ * 연결 끊기(PMS 0-C-3) — 줄은 남기고(상태 disconnected) 비밀값은 지운다.
+ *   * 예약용(기본) 연결은 손님 메시지 연결이 살아 있으면 끊지 않는다(guest_messages_first) — 말없이 하위 연결이
+ *     멈추지 않게, 손님 메시지 연결부터 끊게 한다(설계 시안의 「함께 멈춤」 대신 막기 · 문서 56 §끊기).
+ *   * 비밀은 줄이 아니라 (회사, 용도) 하나에 묶인다 — 같은 용도의 산 줄은 하나(부분 유니크). 그래서 「이 용도 비밀
+ *     지우기」는 같은 용도의 더 새로운 산 연결이 가진 비밀을 지우면 안 된다.
+ *   * 순서: ① 토큰 T1 읽기 → ② (T1 이 있으면) 비밀 지우기 → ③ 상태 disconnected(조건부) → ④ 다시 읽어 T2 →
+ *     ⑤ T1 · T2 폐기(같은 값은 한 번, best effort).
+ *     - ① 읽기 오류 · ② 지우기 실패: 아무것도 바꾸지 않고 unavailable — 줄이 그대로 보여 다시 누르면 처음부터.
+ *       (T1 이 null 이면 지울 · 폐기할 것이 없을 뿐 — 계속.)
+ *     - ③ 이 실패하면 unavailable. 비밀은 이미 지워져 T1 은 어디에도 안 남으니 T1 만 폐기한다(다시 누르면 끊김으로 끝남).
+ *       ③ 에서 줄이 이미 끊겨 있으면(다른 요청이 먼저) 그대로 ok.
+ *     - ④ T2 가 있으면 ②와 ③ 사이에 다시 연결이 끼어 새 비밀을 쓴 것 → 같은 용도의 산 줄이 없을 때만 지우고
+ *       폐기한다. 산 줄이 있으면 그 연결의 비밀이라 지우지도 폐기하지도 않는다. 지우기 실패는 로그만.
+ *     - 상태를 비밀 뒤에 바꾸는 까닭: 비밀 지우기가 실패해도 줄이 「연결됨」으로 남아 다시 시도할 수 있게.
+ *       다시 연결이 ③ 뒤에 끝나면 그쪽 markReconnected 가 끊긴 줄에서 실패하고 자기 토큰을 정리한다
+ *       (reconnectBeds24Integration — 같은 조건: 산 줄 없음 · 비밀이 자기 값일 때만 지움).
+ *   * `revoked` = 시도한 폐기가 모두 받아들여졌는지(시도가 없으면 false). 서버 액션은 이 값을 클라이언트에 넘기지 않는다.
+ */
+export async function disconnectBeds24Integration(
+  input: Beds24DisconnectInput,
+  deps: Beds24AdapterDeps,
+): Promise<Beds24DisconnectResult> {
+  const { store } = deps;
+  const row = await store.getById(input.organizationId, input.integrationId);
+  if (!row || row.status === "disconnected") return { ok: false, error: "not_found" };
+  if (row.purpose === "reservations") {
+    const active = await store.listActive(input.organizationId);
+    if (active.some((r) => r.purpose === "guest_messages" && r.id !== row.id)) return { ok: false, error: "guest_messages_first" };
+  }
+
+  const fetchImpl = beds24FetchImpl(deps);
+  const base = trimBase(deps.baseUrl);
+  const hint = hintFor(row.id, input.organizationId, "auth", "token.delete");
+  const revokeAll = async (tokens: (string | null)[]) => {
+    const unique = [...new Set(tokens.filter((t): t is string => Boolean(t)))];
+    let allOk = unique.length > 0;
+    for (const token of unique) {
+      if (!(await revokeRefreshToken(base, token, hint, fetchImpl))) allOk = false;
+    }
+    return allOk;
+  };
+
+  // ① 읽기
+  let first: string | null;
+  try {
+    first = await store.readRefreshToken(input.organizationId, row.purpose);
+  } catch {
+    console.warn("[beds24/integration] disconnect: token read failed");
+    return { ok: false, error: "unavailable" };
+  }
+
+  // ② 비밀 지우기 — 실패하면 아무것도 바꾸지 않는다(줄 그대로 → 다시 시도).
+  if (first) {
+    try {
+      await store.deleteRefreshToken(input.organizationId, row.purpose);
+    } catch (error) {
+      console.error("[beds24/integration] disconnect: secret delete failed", error instanceof Error ? error.message : "unknown");
+      return { ok: false, error: "unavailable" };
+    }
+  }
+
+  // ③ 상태 표시(조건부 — 이미 끊긴 줄이면 false 지만 결과는 같다)
+  try {
+    await store.markDisconnected(input.organizationId, row.id);
+  } catch (error) {
+    console.error("[beds24/integration] disconnect failed", error instanceof Error ? error.message : "unknown");
+    if (first) await revokeAll([first]); // 비밀은 이미 지웠다 — 어디에도 안 남은 토큰
+    return { ok: false, error: "unavailable" };
+  }
+  clearBeds24IntegrationTokenCache(row.id);
+
+  // ④ 다시 읽기 — ②와 ③ 사이에 다시 연결이 새 비밀을 썼는지
+  let slipped: string | null = null;
+  try {
+    const second = await store.readRefreshToken(input.organizationId, row.purpose);
+    if (second) {
+      const live = await store.listActive(input.organizationId);
+      if (!live.some((r) => r.purpose === row.purpose)) {
+        slipped = second;
+        try {
+          await store.deleteRefreshToken(input.organizationId, row.purpose);
+        } catch (error) {
+          console.error("[beds24/integration] disconnect: late secret delete failed", error instanceof Error ? error.message : "unknown");
+        }
+      }
+    }
+  } catch {
+    console.warn("[beds24/integration] disconnect: re-read failed");
+  }
+
+  // ⑤ 폐기(best effort · 같은 값은 한 번)
+  const revoked = await revokeAll([first, slipped]);
+  return { ok: true, revoked };
 }
 
 export async function refreshBeds24Integration(ref: IntegrationRef, deps: Beds24AdapterDeps): Promise<Beds24RefreshResult> {

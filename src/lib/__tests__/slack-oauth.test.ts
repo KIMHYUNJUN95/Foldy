@@ -186,7 +186,7 @@ describe("callback 라우트", () => {
     const state = await startInstall();
     okInstall();
     const res = await callbackGET(callbackRequest({ code: "c1", state }, state));
-    expect(location(res).toString()).toBe("https://app.example.com/admin/ops/automation?slack=connected");
+    expect(location(res).toString()).toBe("https://app.example.com/admin/settings/integrations?slack=connected");
     expect(h.db.secrets.get(`${ORG}|slack.bot_token`)).toBe(BOT_TOKEN);
     expect(integrations()).toHaveLength(1);
     expect(integrations()[0]).toMatchObject({

@@ -34,6 +34,11 @@ describe("split pane detail patterns", () => {
     expect(matchesDetail(P.staffDocs, "/mobile/users/documents/cb934ba7-66b2-49a9-abdc-3fff26fa80ab")).toBe(true);
     expect(matchesDetail(P.staffDocs, "/mobile/users/documents/cb934ba7-66b2-49a9-abdc-3fff26fa80ab?upload=1")).toBe(true);
     expect(matchesDetail(P.staffDocs, "/mobile/users/documents")).toBe(false);
+    // 연결(PMS 0-C-3) — Slack · Beds24 상세만 칸으로, 목록 자체는 아니다.
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/slack")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/beds24?slack=connected")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations")).toBe(false);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/pricelabs")).toBe(false);
   });
 
   it("notifications open any feature detail in the pane, nothing else (2026-10-05)", () => {

@@ -87,6 +87,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [AI Pricing Product](./product/53-ai-pricing-product.md) | 기획 | 주력 ② — PriceLabs A+, price-owner lock per date × room, overrides, change log source |
 | [Self Check-in Productization](./product/54-self-checkin-productization.md) | 기획 | 주력 ③ — remove company hardcoding, door codes as secrets (Vault), regional legal rule table |
 | [Reports](./product/55-reports.md) | 기획 | Beds24-style reports without 60 copies — one report = measure × date basis (stay-night split · check-in · check-out · booking · invoice · payment) × grouping × filters, named presets, Excel + PDF |
+| [Integrations Settings](./product/56-integrations-settings.md) | 구현(1차) | 설정 › 연결 — Slack(알림마다 채널 · 웹훅 · 끊기) · Beds24(코드 넣기 → 확인 → 끝 · 다시 연결 · 끊기 · 연결 더하기 · 기본 연결로 받기), PC `/admin/settings/integrations` · 모바일 `/mobile/settings/integrations`, PMS 0-C-3 |
 
 ## Design Docs
 

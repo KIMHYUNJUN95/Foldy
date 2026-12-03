@@ -1,0 +1,233 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * 0-C-3 연결 화면 Beds24 액션 — 상태 읽기 · 끊기 · 얇은 감싸기(연결 · 다시 연결 · 대체 스위치).
+ * 권한(read / manage) · forbidden · 오류 매핑 · 응답 · 로그에 비밀 없음. Beds24 는 fetch 흉내만, 저장소는 메모리 흉내.
+ */
+
+vi.mock("server-only", () => ({}));
+
+const ORG = "aaaaaaaa-0000-4000-8000-000000000001";
+const RES_ID = "c0ffee00-0000-4000-8000-000000000001";
+const GUEST_ID = "c0ffee00-0000-4000-8000-000000000002";
+const REFRESH = "RT-SECRET-123abc";
+const SECRETS = [REFRESH, "4242"];
+
+type Session = { capabilities: string[]; organization: { id: string }; user: { id: string; role: string } };
+
+const state = vi.hoisted(() => ({
+  auth: null as unknown,
+  rows: [] as Record<string, unknown>[],
+  secrets: new Map<string, string>(),
+  statusFails: false,
+  fallback: false,
+  fallbackWrites: [] as boolean[],
+  fetchCalls: [] as { method: string; path: string }[],
+}));
+
+function session(caps: string[] = ["admin_web.access", "integrations.read", "integrations.manage"], orgId = ORG): Session {
+  return { capabilities: caps, organization: { id: orgId }, user: { id: "11111111-0000-4000-8000-000000000001", role: "owner" } };
+}
+
+vi.mock("@/lib/admin-session", () => ({ getAdminSessionForApi: async () => state.auth }));
+vi.mock("@/lib/session", () => ({
+  hasOrganizationContext: (s: { organization: { id: string } }) => s.organization.id !== "platform",
+}));
+vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => null }));
+
+const memoryStore = vi.hoisted(() => () => ({
+  async listActive(organizationId: string) {
+    return state.rows.filter((r) => r.organizationId === organizationId && r.status !== "disconnected");
+  },
+  async getById(organizationId: string, id: string) {
+    return state.rows.find((r) => r.id === id && r.organizationId === organizationId) ?? null;
+  },
+  async isAccountActiveInOtherOrg() {
+    return false;
+  },
+  async insertConnection() {
+    return { ok: true };
+  },
+  async deleteConnection() {},
+  async writeRefreshToken() {},
+  async readRefreshToken(organizationId: string, purpose: string) {
+    return state.secrets.get(`${organizationId}:${purpose}`) ?? null;
+  },
+  async deleteRefreshToken(organizationId: string, purpose: string) {
+    state.secrets.delete(`${organizationId}:${purpose}`);
+  },
+  async markDisconnected(organizationId: string, id: string) {
+    const row = state.rows.find((r) => r.id === id && r.organizationId === organizationId && r.status !== "disconnected");
+    if (!row) return false;
+    row.status = "disconnected";
+    return true;
+  },
+  async markRefreshSuccess() {
+    return "applied" as const;
+  },
+  async markRefreshFailure() {
+    return "applied" as const;
+  },
+  async markReconnected() {},
+  async readGuestMessagesFallback() {
+    return state.fallback;
+  },
+}));
+
+vi.mock("@/lib/beds24/integration-store", () => ({
+  createSupabaseBeds24IntegrationStore: () => memoryStore(),
+  writeGuestMessagesFallbackSetting: async (_db: unknown, _org: string, enabled: boolean) => {
+    state.fallbackWrites.push(enabled);
+  },
+}));
+
+vi.mock("@/lib/beds24/integration-status", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/beds24/integration-status")>()),
+  readBeds24Connections: async (organizationId: string) => {
+    if (state.statusFails) throw new Error("beds24_status_read_failed:XX000");
+    return state.rows
+      .filter((r) => r.organizationId === organizationId && r.status !== "disconnected")
+      .map((r) => ({ id: r.id, purpose: r.purpose, status: r.status, propertyIds: ["1", "2"] }));
+  },
+}));
+
+import {
+  connectBeds24,
+  disconnectBeds24Connection,
+  getBeds24IntegrationStatus,
+  reconnectBeds24,
+  setBeds24GuestMessagesFallback,
+} from "@/actions/beds24-integration";
+import { toBeds24ConnectionView } from "@/lib/beds24/integration-status";
+
+const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+  state.fetchCalls.push({ method: (init?.method ?? "GET").toUpperCase(), path: url.pathname });
+  return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+});
+
+function row(id: string, purpose: string, status = "connected") {
+  return { id, organizationId: ORG, purpose, method: "invite_code", status, externalAccountId: "4242", scopes: [], metadata: {}, lastErrorCode: null };
+}
+
+let logSpies: ReturnType<typeof vi.spyOn>[] = [];
+beforeEach(() => {
+  state.auth = { ok: true, session: session() };
+  state.rows = [];
+  state.secrets = new Map();
+  state.statusFails = false;
+  state.fallback = false;
+  state.fallbackWrites = [];
+  state.fetchCalls = [];
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("BEDS24_GUEST_MESSAGES_CONNECT_ENABLED", "");
+  logSpies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+});
+afterEach(() => {
+  for (const spy of logSpies) {
+    const text = JSON.stringify(spy.mock.calls);
+    expect(text).not.toContain(REFRESH);
+    spy.mockRestore();
+  }
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("getBeds24IntegrationStatus — 보기 권한", () => {
+  it("integrations.read 만 있어도 보인다 · canManage false", async () => {
+    state.auth = { ok: true, session: session(["admin_web.access", "integrations.read"]) };
+    state.rows = [row(RES_ID, "reservations")];
+    const result = await getBeds24IntegrationStatus();
+    expect(result).toMatchObject({ ok: true, status: { canManage: false, guestMessagesConnectEnabled: false, guestMessagesFallback: false } });
+    if (result.ok) expect(result.status.connections.map((c) => c.id)).toEqual([RES_ID]);
+  });
+
+  it("manage 가 있으면 canManage true · 막음 스위치 \"1\" 이면 손님 메시지 더하기 열림 · 대체 스위치 값", async () => {
+    vi.stubEnv("BEDS24_GUEST_MESSAGES_CONNECT_ENABLED", "1");
+    state.fallback = true;
+    const result = await getBeds24IntegrationStatus();
+    expect(result).toMatchObject({ ok: true, status: { canManage: true, guestMessagesConnectEnabled: true, guestMessagesFallback: true } });
+  });
+
+  it("read 가 없거나 · 로그인 안 됨 · 회사 없음(플랫폼) → forbidden", async () => {
+    state.auth = { ok: true, session: session(["admin_web.access", "integrations.manage"]) };
+    expect(await getBeds24IntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
+    state.auth = { ok: false, error: "unauthenticated" };
+    expect(await getBeds24IntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
+    state.auth = { ok: true, session: session(undefined, "platform") };
+    expect(await getBeds24IntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("읽기 실패 → load_failed(오류 원문 안 돌려줌)", async () => {
+    state.statusFails = true;
+    expect(await getBeds24IntegrationStatus()).toEqual({ ok: false, error: "load_failed" });
+  });
+});
+
+describe("disconnectBeds24Connection — 바꾸기 권한", () => {
+  it("manage: 끊기 성공 → { ok: true } · Beds24 토큰 DELETE · 비밀 지움 · 응답에 비밀 없음", async () => {
+    state.rows = [row(RES_ID, "reservations")];
+    state.secrets.set(`${ORG}:reservations`, REFRESH);
+    const result = await disconnectBeds24Connection({ integrationId: RES_ID });
+    expect(result).toEqual({ ok: true });
+    for (const s of SECRETS) expect(JSON.stringify(result)).not.toContain(s);
+    expect(state.rows[0].status).toBe("disconnected");
+    expect(state.secrets.size).toBe(0);
+    expect(state.fetchCalls.filter((c) => c.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("read 만 있으면 forbidden · 아무것도 안 바뀜", async () => {
+    state.auth = { ok: true, session: session(["admin_web.access", "integrations.read"]) };
+    state.rows = [row(RES_ID, "reservations")];
+    expect(await disconnectBeds24Connection({ integrationId: RES_ID })).toEqual({ ok: false, error: "forbidden" });
+    expect(state.rows[0].status).toBe("connected");
+  });
+
+  it("id 모양이 틀리면 invalid · 없는 연결은 not_found", async () => {
+    expect(await disconnectBeds24Connection({ integrationId: "nope" })).toEqual({ ok: false, error: "invalid" });
+    expect(await disconnectBeds24Connection({ integrationId: RES_ID })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("손님 메시지 연결이 있으면 예약용 끊기는 guest_messages_first", async () => {
+    state.rows = [row(RES_ID, "reservations"), row(GUEST_ID, "guest_messages")];
+    expect(await disconnectBeds24Connection({ integrationId: RES_ID })).toEqual({ ok: false, error: "guest_messages_first" });
+    expect(await disconnectBeds24Connection({ integrationId: GUEST_ID })).toEqual({ ok: true });
+  });
+});
+
+describe("얇은 감싸기 — 0-C-1 액션과 같은 권한 · 결과", () => {
+  it("read 만 있으면 연결 · 다시 연결 · 대체 스위치 모두 forbidden", async () => {
+    state.auth = { ok: true, session: session(["admin_web.access", "integrations.read"]) };
+    expect(await connectBeds24({ code: "ABC", purpose: "reservations" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await reconnectBeds24({ integrationId: RES_ID, code: "ABC" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await setBeds24GuestMessagesFallback(true)).toEqual({ ok: false, error: "forbidden" });
+    expect(state.fallbackWrites).toEqual([]);
+  });
+
+  it("손님 메시지 연결은 막음 스위치가 닫혀 있으면 disabled(서버 판정)", async () => {
+    state.rows = [row(RES_ID, "reservations")];
+    expect(await connectBeds24({ code: "ABC", purpose: "guest_messages" })).toEqual({ ok: false, error: "disabled" });
+  });
+
+  it("대체 스위치: manage 면 저장", async () => {
+    expect(await setBeds24GuestMessagesFallback(true)).toEqual({ ok: true, enabled: true });
+    expect(state.fallbackWrites).toEqual([true]);
+  });
+});
+
+describe("toBeds24ConnectionView — 화면 모양", () => {
+  it("숙소 번호 · 숫자만 · 계정 번호 · 모르는 용도는 빠짐", () => {
+    const view = toBeds24ConnectionView({
+      id: RES_ID,
+      purpose: "reservations",
+      method: "invite_code",
+      status: "connected",
+      external_account_id: "4242",
+      created_at: "2026-12-02T00:00:00Z",
+      metadata: { property_ids: ["11", 12], visible_property_count: 2, total_property_count: 3, room_count: 7, partial_view: true },
+    });
+    expect(view).toMatchObject({ propertyIds: ["11", "12"], visiblePropertyCount: 2, totalPropertyCount: 3, roomCount: 7, partialView: true });
+    expect(JSON.stringify(view)).not.toContain("4242");
+    expect(toBeds24ConnectionView({ id: "x", purpose: "pricing" })).toBeNull();
+  });
+});

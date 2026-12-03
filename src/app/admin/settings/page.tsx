@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
+import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { hasOrganizationContext } from "@/lib/session";
 import { AdminShell } from "@/components/shell/admin-shell";
 import "@/components/admin/settings/settings-white.css";
@@ -24,6 +25,9 @@ export default async function AdminSettingsPage({
   }
   if (session.capabilities.includes("payroll.manage") && hasOrganizationContext(session)) {
     redirect(`/admin/settings/payroll${suffix}`);
+  }
+  if (canOpenIntegrationsSettings(session)) {
+    redirect(`/admin/settings/integrations${suffix}`);
   }
   if (session.user.role === "developer_super_admin") {
     redirect(`/admin/settings/organization${suffix}`);

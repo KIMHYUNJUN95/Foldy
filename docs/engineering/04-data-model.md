@@ -2972,3 +2972,4 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 표 `beds24_integration_sync_state` — PK `integration_id` · `organization_id` · `bookings_modified_cursor` · `last_full_sweep_at` · `messages_cursor` · `reviews_cursor`(timestamptz null) · `updated_at`(트리거).
   복합 FK `(integration_id, organization_id)` → `organization_integrations(id, organization_id)` on delete cascade. RLS 켬 · 정책 없음 · service_role 만. 0-C-1 은 표만(읽고 쓰기 0-C-2).
 - 되돌리기 SQL 은 파일 머리(코드 먼저). 타입: `src/types/database.ts`(`beds24_sync_locks.integration_id` · `beds24_integration_sync_state`).
+- **0-C-3 연결 화면 1차(2026-12-03, 표 · 칸 · 마이그레이션 변화 없음):** 끊기 = `organization_integrations.status='disconnected'` 로 줄은 남기고 `organization_secret_refs` 의 refresh token 은 지운다(`disconnectBeds24Integration` — 비밀 지우기 실패면 상태를 바꾸지 않음). 끊긴 줄은 화면 · 「연결 더하기」 판정에서 빠지고, 같은 용도로 새로 연결하면 새 줄. 화면 `docs/product/56-integrations-settings.md`.

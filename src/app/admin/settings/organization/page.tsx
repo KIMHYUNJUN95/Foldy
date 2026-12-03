@@ -16,6 +16,7 @@ import { pickSettingsOrganization } from "@/lib/settings-display";
 import { dotDateOfIso } from "@/lib/users-display";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
+import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 
 type PageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -90,6 +91,7 @@ export default async function AdminOrganizationSettingsPage({ searchParams }: Pa
           settings={settings}
           showOrganization
           showPayroll={session.capabilities.includes("payroll.manage")}
+          showIntegrations={canOpenIntegrationsSettings(session)}
           payrollLabel={getPayrollSettingsCopy(session.user.preferredLanguage).tab}
         />
 

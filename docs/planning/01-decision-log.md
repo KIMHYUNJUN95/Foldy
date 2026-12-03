@@ -2,6 +2,12 @@
 
 This file records important project decisions.
 
+## 2026-12-03 — PMS 0-C-3: 연결 끊기는 줄을 `disconnected` 로 남김 · 비밀만 실제 삭제 (CLAUDE.md §9 예외, 사용자 결정)
+
+- 결정(사용자, 2026-12-03): `organization_integrations` 의 연결을 끊으면 줄은 지우지 않고 `status='disconnected'` 로 남긴다. 그 연결의 비밀(Vault · `organization_secret_refs`)은 **완전히 지운다**(되살리기 없음).
+- 왜: 0009 스키마의 부분 유니크 색인(산 줄만 하나)이 이 모양을 전제로 하고 Slack 끊기(0-A-2)도 같다. 다시 연결 · 「언제 끊겼나」 기록에 줄이 필요하다. 비밀이 없으니 남은 줄로는 아무것도 부를 수 없다.
+- 범위: 연결 줄만. 다른 엔티티의 삭제 정책(기본 실제 삭제 · `tasks` 만 소프트 삭제)은 그대로. 회사 것인 `beds24.webhook_secret` 은 끊기에서 지우지 않는다. 문서 56 「끊기」 · `docs/engineering/04-data-model.md`.
+
 ## 2026-12-02 Booking.com 사진 답장은 글과 함께 · 거절은 provider_rejected (마이그레이션 없음, 커밋 안 함 — 컨펌 대기)
 
 - 원인: Booking.com 확정 예약에 사진만(`message` 없이) 보낸 줄이 Beds24 「message could not be sent」로 거절됐고, 이 문구를 취소로 읽어 `booking_not_sendable`(다시 보내기 안 됨)로 잘못 붙였다.

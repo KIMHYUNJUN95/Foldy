@@ -1,6 +1,6 @@
 "use server";
 
-// Slack 연결 서버 액션 — 회사 설정 「연결」 화면(/admin/settings/integrations, 화면은 다음 단계 — 그 전 OAuth 는 SLACK_SETTINGS_PATH 로 돌아감)이 부른다.
+// Slack 연결 서버 액션 — 회사 설정 「연결」 화면(/admin/settings/integrations · /mobile/settings/integrations, PMS 0-C-3 · 문서 56)이 부른다.
 // 설계: docs/engineering/17-appendix/17a-0ABE.md 「(나)」 · 05-rls-permissions.md 「integrations.*」.
 //
 //   * 바꾸기 · Slack 부르기 = integrations.manage, 상태 읽기 = integrations.read. 막히면 { ok:false, error:'forbidden' }

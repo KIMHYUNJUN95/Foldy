@@ -6,7 +6,7 @@ import type { Dictionary } from "@/lib/i18n";
 // 초대코드는 2026-07-13 에 `/admin/users/invites` 로 옮겨져 여기 탭이 아니다.
 // 조직 설정은 플랫폼 개발자 전용이라 권한이 없으면 탭 자체를 노출하지 않는다.
 
-export type SettingsTab = "organization" | "attendance" | "payroll";
+export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations";
 
 type Settings = Dictionary["admin"]["settings"];
 
@@ -16,6 +16,7 @@ export function SettingsSubnav({
   showOrganization,
   showPayroll = false,
   showAttendance = true,
+  showIntegrations = false,
   payrollLabel,
 }: {
   active: SettingsTab;
@@ -26,10 +27,12 @@ export function SettingsSubnav({
   showPayroll?: boolean;
   /** 출퇴근 현장 탭 노출 여부 — `attendance.settings` 가 있는 사람(급여만 가진 사람은 끈다). */
   showAttendance?: boolean;
+  /** 연결 탭 노출 여부(PMS 0-C-3) — `integrations.read` 가 있는 사람. 문서 56. */
+  showIntegrations?: boolean;
   payrollLabel?: string;
 }) {
   // 탭이 하나뿐이면 탭 줄 자체가 군더더기라 그리지 않는다.
-  if (Number(showOrganization) + Number(showPayroll) + Number(showAttendance) < 2) return null;
+  if (Number(showOrganization) + Number(showPayroll) + Number(showAttendance) + Number(showIntegrations) < 2) return null;
   const w = settings.white;
   return (
     <nav className="stw-tabs" aria-label={settings.settingsTitle}>
@@ -41,6 +44,11 @@ export function SettingsSubnav({
       {showPayroll ? (
         <Link className={active === "payroll" ? "on" : undefined} href="/admin/settings/payroll" aria-current={active === "payroll" ? "page" : undefined}>
           {payrollLabel}
+        </Link>
+      ) : null}
+      {showIntegrations ? (
+        <Link className={active === "integrations" ? "on" : undefined} href="/admin/settings/integrations" aria-current={active === "integrations" ? "page" : undefined}>
+          {w.tabIntegrations}
         </Link>
       ) : null}
       {showOrganization ? <Link className={active === "organization" ? "on" : undefined} href="/admin/settings/organization" aria-current={active === "organization" ? "page" : undefined}>

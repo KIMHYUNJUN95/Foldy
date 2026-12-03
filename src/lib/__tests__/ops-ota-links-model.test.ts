@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  bookingHostSaveError,
   buildOtaCalendarPayload,
   buildOtaReservationUrl,
+  detectBookingHostPaste,
   detectPastedOtaLink,
   otaBuildingOfRoomKey,
   otaConnectInput,
+  resolveBookingHostUrl,
   selectRoomOtaLinks,
 } from "@/lib/ops-ota-links-model";
 
@@ -61,8 +64,19 @@ describe("selectRoomOtaLinks — 객실별 링크 고르기", () => {
       key: "Building A::201",
       units: [unit("r1", false, link("https://www.airbnb.com/hosting/listings/editor/1/x", null)), unit("r2", true, link(host, guest))],
     });
-    expect(view).toEqual({ airbnb: link(host, guest), booking, canConnectAirbnb: true, roomKey: "Building A::201" });
-    expect(targets.airbnbUnit).toEqual({ existing: { memo: "", updatedAt: null }, hasLink: true, manual: false, roomId: "r2" });
+    expect(view).toEqual({
+      airbnb: link(host, guest),
+      booking,
+      canConnectAirbnb: true,
+      canConnectBookingHost: false,
+      roomKey: "Building A::201",
+    });
+    expect(targets.airbnbUnit).toEqual({
+      existing: { guestUrl: guest, memo: "", updatedAt: null },
+      hasLink: true,
+      manual: false,
+      roomId: "r2",
+    });
   });
 
   it("모든 계정이 쉬면 호스트 화면만 — 손님 페이지는 보내지 않는다", () => {
@@ -85,9 +99,15 @@ describe("selectRoomOtaLinks — 객실별 링크 고르기", () => {
 
   it("링크가 하나도 없으면 둘 다 null, 계정이 하나면 연결할 수 있다", () => {
     const { view, targets } = selectRoomOtaLinks(building(), { key: "k", units: [unit("r1", false, null)] });
-    expect(view).toEqual({ airbnb: null, booking: null, canConnectAirbnb: true, roomKey: "k" });
+    expect(view).toEqual({ airbnb: null, booking: null, canConnectAirbnb: true, canConnectBookingHost: false, roomKey: "k" });
     expect(targets.airbnbUnit).toEqual({ existing: null, hasLink: false, manual: false, roomId: "r1" });
-    expect(targets.booking).toEqual({ building: "Building A", existing: null, hasLink: false, manualBuildingId: null });
+    expect(targets.booking).toEqual({
+      building: "Building A",
+      existing: null,
+      hasHost: false,
+      hasLink: false,
+      manualBuildingId: null,
+    });
   });
 
   it("메모만 있고 주소가 빈 줄 — 비어 보이고, 연결은 그 줄의 updated_at 으로 고친다(메모 유지)", () => {
@@ -99,7 +119,7 @@ describe("selectRoomOtaLinks — 객실별 링크 고르기", () => {
     expect(view.airbnb).toBeNull();
     expect(view.booking).toBeNull();
     expect(targets.airbnbUnit).toEqual({
-      existing: { memo: "keep me", updatedAt: "2026-12-01T00:00:00Z" },
+      existing: { guestUrl: null, memo: "keep me", updatedAt: "2026-12-01T00:00:00Z" },
       hasLink: false,
       manual: false,
       roomId: "r1",
@@ -198,5 +218,110 @@ describe("buildOtaReservationUrl — 예약 상세 주소", () => {
     expect(buildOtaReservationUrl({ channel: "airbnb", reference: null })).toBeNull();
     expect(buildOtaReservationUrl({ channel: "airbnb", reference: "HM/../x" })).toBeNull();
     expect(buildOtaReservationUrl({ channel: "booking", hotelId: "1234567", reference: "abc123" })).toBeNull();
+  });
+});
+
+describe("Booking.com 관리 화면 — 숙소 ID 로 주소 만들기", () => {
+  const extranet = (id: string) => `https://admin.booking.com/hotel/hoteladmin/extranet_ng/manage/home.html?hotel_id=${id}`;
+  const guestPage = "https://www.booking.com/hotel/jp/a.html";
+
+  it("저장된 관리 화면 주소가 있으면 그대로(숙소 ID 보다 먼저)", () => {
+    expect(resolveBookingHostUrl({ hostUrl: "https://admin.booking.com/x?hotel_id=1111111", listingId: "2222222" })).toBe(
+      "https://admin.booking.com/x?hotel_id=1111111",
+    );
+  });
+
+  it("주소가 비어 있고 숙소 ID 가 있으면 엑스트라넷 홈 주소", () => {
+    expect(resolveBookingHostUrl({ hostUrl: null, listingId: "1234567" })).toBe(extranet("1234567"));
+  });
+
+  it("숙소 ID 가 없거나 모양이 틀리면 없음", () => {
+    expect(resolveBookingHostUrl({ hostUrl: null, listingId: null })).toBeNull();
+    expect(resolveBookingHostUrl({ hostUrl: null, listingId: "12" })).toBeNull();
+    expect(resolveBookingHostUrl({ hostUrl: null, listingId: "abc1234" })).toBeNull();
+    expect(resolveBookingHostUrl(null)).toBeNull();
+  });
+
+  it("손님 페이지 + 숙소 ID 줄 — 관리 화면 열기가 생기고 「관리 화면 연결」은 안 보인다", () => {
+    const { view, targets } = selectRoomOtaLinks(
+      { booking: { guestUrl: guestPage, hostUrl: null, listingId: "1234567" }, manualId: null, name: "Building A" },
+      { key: "k", units: [unit("r1", true, null)] },
+    );
+    expect(view.booking).toEqual({ guestUrl: guestPage, hostUrl: extranet("1234567") });
+    expect(view.canConnectBookingHost).toBe(false);
+    expect(targets.booking).toMatchObject({ hasHost: true, hasLink: true });
+  });
+
+  it("숙소 ID 만 있는 줄(주소 둘 다 빔)도 관리 화면 열기", () => {
+    const { view } = selectRoomOtaLinks(
+      { booking: { guestUrl: null, hostUrl: null, listingId: "1234567" }, manualId: null, name: "Building A" },
+      { key: "k", units: [unit("r1", true, null)] },
+    );
+    expect(view.booking).toEqual({ guestUrl: null, hostUrl: extranet("1234567") });
+  });
+});
+
+describe("「관리 화면 연결」 — 보일 조건 · 붙인 주소 검증", () => {
+  const guestPage = "https://www.booking.com/hotel/jp/a.html";
+
+  it("손님 페이지만 있고 숙소 ID 도 없으면 보인다(손님 주소 · 메모 · updated_at 을 저장 대상에 남긴다)", () => {
+    const { view, targets } = selectRoomOtaLinks(
+      {
+        booking: { guestUrl: guestPage, hostUrl: null, listingId: null, memo: "m", updatedAt: "2026-12-01T00:00:00Z" },
+        manualId: null,
+        name: "Building A",
+      },
+      { key: "k", units: [unit("r1", true, null)] },
+    );
+    expect(view.canConnectBookingHost).toBe(true);
+    expect(view.booking).toEqual({ guestUrl: guestPage, hostUrl: null });
+    expect(targets.booking).toEqual({
+      building: "Building A",
+      existing: { guestUrl: guestPage, memo: "m", updatedAt: "2026-12-01T00:00:00Z" },
+      hasHost: false,
+      hasLink: true,
+      manualBuildingId: null,
+    });
+  });
+
+  it("관리 화면 주소가 있거나 Booking.com 줄이 없으면 안 보인다", () => {
+    const withHost = selectRoomOtaLinks(building(link("https://admin.booking.com/x?hotel_id=1234567", guestPage)), {
+      key: "k",
+      units: [unit("r1", true, null)],
+    });
+    expect(withHost.view.canConnectBookingHost).toBe(false);
+    const none = selectRoomOtaLinks(building(), { key: "k", units: [unit("r1", true, null)] });
+    expect(none.view.canConnectBookingHost).toBe(false);
+  });
+
+  it("숙소 ID 가 있는 Booking.com 관리 화면 주소만 받는다", () => {
+    const pasted = "https://admin.booking.com/hotel/hoteladmin/extranet_ng/manage/home.html?hotel_id=1234567&ses=abc";
+    expect(detectBookingHostPaste(pasted)).toEqual({
+      link: { channel: "booking", id: "1234567", url: pasted },
+      ok: true,
+    });
+  });
+
+  it("손님 페이지 · Airbnb · ID 없는 주소는 not_booking_host, 주소가 아니면 원래 오류", () => {
+    expect(detectBookingHostPaste(guestPage)).toEqual({ error: "not_booking_host", ok: false });
+    expect(detectBookingHostPaste("https://www.airbnb.com/rooms/12345678")).toEqual({ error: "not_booking_host", ok: false });
+    expect(detectBookingHostPaste("https://admin.booking.com/hotel/hoteladmin/")).toEqual({ error: "not_booking_host", ok: false });
+    expect(detectBookingHostPaste("")).toEqual({ error: "empty", ok: false });
+    expect(detectBookingHostPaste("http://admin.booking.com/x?hotel_id=1234567")).toEqual({ error: "insecure", ok: false });
+    expect(detectBookingHostPaste("https://example.com/?hotel_id=1234567")).toEqual({ error: "not_ota", ok: false });
+  });
+});
+
+describe("bookingHostSaveError — 「관리 화면 연결」 저장 오류", () => {
+  it("손님 주소 오류는 저장돼 있던 옛 손님 주소 문제로 바꾼다", () => {
+    expect(bookingHostSaveError("guest_invalid")).toBe("stored_guest_invalid");
+    expect(bookingHostSaveError("guest_insecure")).toBe("stored_guest_invalid");
+    expect(bookingHostSaveError("guest_channel")).toBe("stored_guest_invalid");
+  });
+
+  it("나머지 오류는 그대로", () => {
+    expect(bookingHostSaveError("conflict")).toBe("conflict");
+    expect(bookingHostSaveError("host_invalid")).toBe("host_invalid");
+    expect(bookingHostSaveError("forbidden")).toBe("forbidden");
   });
 });

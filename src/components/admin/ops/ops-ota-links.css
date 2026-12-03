@@ -128,6 +128,24 @@
 .ota__again {
   margin: 0 0 0 auto;
 }
+/* 「관리 화면 연결」 칸 접기 — 붙여 넣기 단추 아래 가운데, 글자 단추. */
+.ota__close {
+  align-self: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: #6b6a75;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ota__close:focus-visible {
+  outline: 2px solid var(--primary, #7a52e6);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
 
 .ota__connect {
   display: flex;

@@ -1,12 +1,19 @@
 "use client";
 
 import { type CSSProperties, useEffect, useId, useRef, useState, useTransition } from "react";
-import { Check, ClipboardPaste, Copy, ExternalLink, Share } from "lucide-react";
-import { connectRoomOtaLink, type ConnectRoomOtaLinkResult, loadRoomOtaLinks } from "@/actions/ops-ota-links";
+import { Check, ClipboardPaste, Copy, ExternalLink, Link2, Share } from "lucide-react";
+import {
+  connectBookingHostLink,
+  type ConnectBookingHostResult,
+  connectRoomOtaLink,
+  type ConnectRoomOtaLinkResult,
+  loadRoomOtaLinks,
+} from "@/actions/ops-ota-links";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary } from "@/lib/i18n";
 import {
   buildOtaReservationUrl,
+  detectBookingHostPaste,
   detectPastedOtaLink,
   otaBuildingOfRoomKey,
   type PastedOtaLink,
@@ -25,6 +32,8 @@ import "./ops-ota-links.css";
  * - 손님 페이지: 모바일 = 「보내기」(공유 시트, 없거나 실패하면 복사 + 알림 · 사용자가 닫으면 조용히), PC = 「링크 복사」.
  * - 둘 다 없으면 「복사한 주소 붙여 넣기」 → 채널 · ID 확인 → 「{객실} 에 연결」(공용 액션 저장, 서버 확인 뒤 햅틱).
  *   클립보드를 못 읽으면 입력 칸으로 바꾼다.
+ * - Booking.com 묶음에 손님 페이지만 있으면(관리 화면 주소도, 숙소 ID 도 없음) 묶음 안에 「관리 화면 연결」 줄 → 같은 붙여 넣기
+ *   UI(`OtaConnect`, `target="booking_host"`)로 관리 화면 주소를 받아 관리 화면만 채운다(`connectBookingHostLink`).
  */
 export type OtaCopy = Pick<
   Dictionary["opsAdmin"]["calendar"],
@@ -56,11 +65,19 @@ export type OtaCopy = Pick<
   | "otaErrSave"
   | "otaOpenReservationAirbnb"
   | "otaOpenReservationBooking"
+  | "otaConnectBookingHost"
+  | "otaBookingHostHint"
+  | "otaBookingHostLabel"
+  | "otaErrNotBookingHost"
+  | "otaClose"
+  | "otaErrStoredGuest"
 >;
 
 const CHANNEL_NAME = { airbnb: "Airbnb", booking: "Booking.com" } as const;
 
-type ErrorCode = Extract<ConnectRoomOtaLinkResult, { ok: false }>["error"];
+type ErrorCode =
+  | Extract<ConnectRoomOtaLinkResult, { ok: false }>["error"]
+  | Extract<ConnectBookingHostResult, { ok: false }>["error"];
 
 function errorText(copy: OtaCopy, code: ErrorCode): string {
   switch (code) {
@@ -79,6 +96,10 @@ function errorText(copy: OtaCopy, code: ErrorCode): string {
       return copy.otaErrNotOta;
     case "pick_account":
       return copy.otaErrPickAccount;
+    case "not_booking_host":
+      return copy.otaErrNotBookingHost;
+    case "stored_guest_invalid":
+      return copy.otaErrStoredGuest;
     case "conflict":
       return copy.otaErrConflict;
     default:
@@ -111,6 +132,8 @@ export function OpsOtaLinksBody({
   const [reload, setReload] = useState(0);
   // 줄 안 복사 결과(알림 함수가 없는 PC 팝오버) — 성공 「복사했어요」 · 실패 「복사하지 못했어요」를 같은 자리에.
   const [copied, setCopied] = useState<{ key: string; failed: boolean } | null>(null);
+  // Booking.com 「관리 화면 연결」 붙여 넣기 칸이 열려 있나.
+  const [hostConnectOpen, setHostConnectOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -202,6 +225,12 @@ export function OpsOtaLinksBody({
     );
   }
 
+  const reloadLinks = () => {
+    setHostConnectOpen(false);
+    setState({ status: "loading" });
+    setReload((n) => n + 1);
+  };
+
   const guestLabel = guestAction === "share" ? copy.otaSendGuest : copy.otaCopyGuest;
   const GuestIcon = guestAction === "share" ? Share : Copy;
   const groups = [
@@ -218,6 +247,37 @@ export function OpsOtaLinksBody({
             {group.title}
           </h3>
           <ul className="ota__rows">
+            {group.key === "booking" && links.canConnectBookingHost ? (
+              hostConnectOpen ? (
+                <li>
+                  <OtaConnect
+                    copy={copy}
+                    onCancel={() => setHostConnectOpen(false)}
+                    onConflict={() => {
+                      // 그 사이 누가 관리 화면을 먼저 연결했거나 줄을 고쳤다 — 다시 읽는다.
+                      onNotice?.(copy.otaErrConflict, "info");
+                      reloadLinks();
+                    }}
+                    onConnected={(next) => {
+                      haptic("success");
+                      onNotice?.(copy.otaConnected, "done");
+                      setHostConnectOpen(false);
+                      setState({ links: next, status: "ready" });
+                    }}
+                    roomKey={roomKey}
+                    roomLabel={roomLabel}
+                    target="booking_host"
+                  />
+                </li>
+              ) : (
+                <li>
+                  <button className="ota__row" onClick={() => setHostConnectOpen(true)} type="button">
+                    <Link2 aria-hidden="true" className="ota__ico" size={18} />
+                    <span>{copy.otaConnectBookingHost}</span>
+                  </button>
+                </li>
+              )
+            ) : null}
             {group.link.hostUrl ? (
               <li>
                 <a className="ota__row" href={group.link.hostUrl} rel="noopener noreferrer" target="_blank">
@@ -251,21 +311,32 @@ export function OpsOtaLinksBody({
   );
 }
 
-/** 링크가 하나도 없을 때 — 복사한 주소로 바로 연결(룸 링크 화면에 가지 않고). */
+/**
+ * 복사한 주소로 바로 연결(룸 링크 화면에 가지 않고).
+ * - `target="any"`(기본) — 링크가 하나도 없을 때. Airbnb · Booking.com 어느 주소든 받는다(`connectRoomOtaLink`).
+ * - `target="booking_host"` — Booking.com 묶음의 「관리 화면 연결」. 숙소 ID 가 있는 관리 화면 주소만 받고
+ *   (`detectBookingHostPaste`, 서버가 다시 검증) 관리 화면만 채운다(`connectBookingHostLink`). 「닫기」로 접는다.
+ */
 function OtaConnect({
   copy,
+  onCancel,
   onConflict,
   onConnected,
   roomKey,
   roomLabel,
+  target = "any",
 }: {
   copy: OtaCopy;
+  /** `booking_host` 칸을 접는다. */
+  onCancel?: () => void;
   /** 그 사이 다른 사람이 먼저 연결했다(`conflict`) — 부모가 다시 읽는다. */
   onConflict: () => void;
   onConnected: (links: RoomOtaLinks) => void;
   roomKey: string;
   roomLabel: string;
+  target?: "any" | "booking_host";
 }) {
+  const hostOnly = target === "booking_host";
   const [mode, setMode] = useState<"idle" | "input">("idle");
   const [text, setText] = useState("");
   const [detected, setDetected] = useState<PastedOtaLink | null>(null);
@@ -276,7 +347,7 @@ function OtaConnect({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const check = (value: string) => {
-    const result = detectPastedOtaLink(value);
+    const result = hostOnly ? detectBookingHostPaste(value) : detectPastedOtaLink(value);
     if (result.ok) {
       setDetected(result.link);
       setError(null);
@@ -310,7 +381,8 @@ function OtaConnect({
   const connect = () => {
     if (!detected) return;
     startTransition(async () => {
-      const result = await connectRoomOtaLink({ roomKey, text: detected.url });
+      const input = { roomKey, text: detected.url };
+      const result = hostOnly ? await connectBookingHostLink(input) : await connectRoomOtaLink(input);
       if (result.ok) onConnected(result.links);
       else if (result.error === "conflict") onConflict();
       else setError(errorText(copy, result.error));
@@ -337,15 +409,21 @@ function OtaConnect({
           </p>
         ) : null}
         <button className="ota__primary" disabled={pending} onClick={connect} type="button">
-          {copy.otaConnect.replace("{room}", roomLabel)}
+          {hostOnly ? copy.otaConnectBookingHost : copy.otaConnect.replace("{room}", roomLabel)}
         </button>
+        {onCancel ? (
+          <button className="ota__close" disabled={pending} onClick={onCancel} type="button">
+            {copy.otaClose}
+          </button>
+        ) : null}
       </div>
     );
   }
 
+  const inputLabel = hostOnly ? copy.otaBookingHostLabel : copy.otaPasteLabel;
   return (
     <div className="ota__connect">
-      <p className="ota__empty">{copy.otaEmpty}</p>
+      <p className="ota__empty">{hostOnly ? copy.otaBookingHostHint : copy.otaEmpty}</p>
       {mode === "input" ? (
         <form
           className="ota__form"
@@ -355,7 +433,7 @@ function OtaConnect({
           }}
         >
           <label className="sr-only" htmlFor={inputId}>
-            {copy.otaPasteLabel}
+            {inputLabel}
           </label>
           <input
             aria-describedby={error ? errorId : undefined}
@@ -366,7 +444,7 @@ function OtaConnect({
             id={inputId}
             inputMode="url"
             onChange={(event) => setText(event.target.value)}
-            placeholder={copy.otaPasteLabel}
+            placeholder={inputLabel}
             ref={inputRef}
             spellCheck={false}
             type="url"
@@ -386,6 +464,11 @@ function OtaConnect({
         <p className="ota__error" id={errorId} role="alert">
           {error}
         </p>
+      ) : null}
+      {onCancel ? (
+        <button className="ota__close" onClick={onCancel} type="button">
+          {copy.otaClose}
+        </button>
       ) : null}
     </div>
   );
@@ -455,8 +538,11 @@ export function OpsOtaPopover({
     const below = window.innerHeight - rect.bottom;
     const up = below < 260 && rect.top > below;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    // 시작 위치에서 화면 끝까지 남은 높이(위아래 8px 여유, 420px 상한) — 넘치면 팝오버 안에서 스크롤한다.
+    const room = up ? rect.top - 4 - 8 : window.innerHeight - (rect.bottom + 4) - 8;
     return {
       left,
+      maxHeight: Math.max(0, Math.min(420, room)),
       origin: `${up ? "bottom" : "top"} ${left < rect.left - 4 ? "right" : "left"}`,
       top: up ? undefined : rect.bottom + 4,
       bottom: up ? window.innerHeight - rect.top + 4 : undefined,
@@ -509,6 +595,7 @@ export function OpsOtaPopover({
         "--ota-origin": place.origin,
         bottom: place.bottom,
         left: place.left,
+        maxHeight: place.maxHeight,
         top: place.top,
       } as CSSProperties}
       tabIndex={-1}

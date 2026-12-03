@@ -3,6 +3,9 @@
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { canAccessOpsAdmin, canAccessRoomLinks } from "@/lib/ops-admin";
 import {
+  type BookingHostPasteError,
+  bookingHostSaveError,
+  detectBookingHostPaste,
   detectPastedOtaLink,
   otaConnectInput,
   type PastedOtaLinkError,
@@ -111,6 +114,62 @@ export async function connectRoomOtaLink(input: { roomKey: string; text: string 
     });
   }
   if (!saved.ok) return { error: saved.error, ok: false };
+
+  const after = await findRoom(session, roomKey).catch(() => null);
+  if (!after) return { error: "load_failed", ok: false };
+  return { links: after.view, ok: true };
+}
+
+export type ConnectBookingHostResult =
+  | { ok: true; links: RoomOtaLinks }
+  | {
+      ok: false;
+      error:
+        | BookingHostPasteError
+        | "forbidden"
+        | "not_found"
+        | "load_failed"
+        | "stored_guest_invalid"
+        | Exclude<SaveRoomLinkResult, { ok: true }>["error"];
+    };
+
+/**
+ * Booking.com 묶음의 「관리 화면 연결」 — 손님 페이지만 저장된 건물에 **관리 화면 주소(숙소 ID)만** 채운다(2026-12-03).
+ * - 붙인 주소가 숙소 ID(`hotel_id`)가 있는 Booking.com 관리 화면 주소가 아니면 `not_booking_host`(서버에서 다시 읽는다).
+ * - 관리 화면 주소가 이미 있으면(저장된 주소 · 숙소 ID 로 만든 주소) `conflict` — 고치기는 룸 링크 화면.
+ * - 저장된 **손님 주소 · 메모는 그대로** 다시 넣고, 그 줄의 `updated_at`(`expectedUpdatedAt`)일 때만 쓴다 — 그 사이 바뀌었으면 `conflict`.
+ *   저장 본체는 룸 링크와 같은 `saveBuildingListingLinkFor`(권한 재확인 · 입력 재검증 · 조직 건물 확인).
+ */
+export async function connectBookingHostLink(input: { roomKey: string; text: string }): Promise<ConnectBookingHostResult> {
+  const session = await requireOtaLinkSession();
+  if (!session) return { error: "forbidden", ok: false };
+  const roomKey = String(input?.roomKey ?? "").trim();
+  if (!roomKey) return { error: "not_found", ok: false };
+
+  const detected = detectBookingHostPaste(String(input?.text ?? ""));
+  if (!detected.ok) return { error: detected.error, ok: false };
+
+  let found: Awaited<ReturnType<typeof findRoom>>;
+  try {
+    found = await findRoom(session, roomKey);
+  } catch {
+    return { error: "load_failed", ok: false };
+  }
+  if (!found) return { error: "not_found", ok: false };
+
+  const target = found.targets.booking;
+  if (target.hasHost) return { error: "conflict", ok: false };
+  const saved = await saveBuildingListingLinkFor(session, {
+    building: target.building,
+    channel: "booking",
+    expectedUpdatedAt: target.existing?.updatedAt ?? null,
+    guest: target.existing?.guestUrl ?? "",
+    host: detected.link.id,
+    manualBuildingId: target.manualBuildingId,
+    memo: target.existing?.memo ?? "",
+  });
+  // 손님 주소 오류는 붙인 주소가 아니라 저장돼 있던 옛 손님 주소 문제 — 따로 알린다.
+  if (!saved.ok) return { error: bookingHostSaveError(saved.error), ok: false };
 
   const after = await findRoom(session, roomKey).catch(() => null);
   if (!after) return { error: "load_failed", ok: false };

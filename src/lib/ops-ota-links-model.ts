@@ -10,6 +10,7 @@
  */
 import { ROOM_AXIS_SEPARATOR } from "@/lib/ops-room-key";
 import {
+  bookingExtranetUrlFor,
   isChannelUrl,
   isInsecureLinkUrl,
   normalizeLinkUrl,
@@ -63,8 +64,11 @@ export function otaBuildingOfRoomKey(roomKey: string): string {
 // ── 객실 하나의 링크 고르기 ─────────────────────────────────────────────
 
 type LinkView = { hostUrl: string | null; guestUrl: string | null };
-/** 저장된 줄 — 서버만 `updatedAt` · `memo` 를 채운다(낙관적 동시성 · 메모 보존용, 브라우저로 보내지 않는다). */
-type StoredLink = LinkView & { updatedAt?: string | null; memo?: string | null };
+/**
+ * 저장된 줄 — 서버만 `updatedAt` · `memo` 를 채운다(낙관적 동시성 · 메모 보존용, 브라우저로 보내지 않는다).
+ * `listingId` 는 Booking.com 숙소 ID(`building_listing_links.listing_id`) — 관리 화면 주소가 비어 있을 때 주소를 만든다.
+ */
+type StoredLink = LinkView & { updatedAt?: string | null; memo?: string | null; listingId?: string | null };
 type UnitView = { roomId: string; selling: boolean; manual: boolean; airbnb: StoredLink | null };
 type RowView = { key: string; units: readonly UnitView[] };
 type BuildingView = { name: string; manualId: string | null; booking: StoredLink | null };
@@ -76,25 +80,53 @@ export type RoomOtaLinks = {
   booking: LinkView | null;
   /** 붙여 넣은 Airbnb 주소를 연결할 계정이 정해져 있나 — 여러 계정이 다 쉬는 중이면 `false`(룸 링크에서 계정을 골라야 한다). */
   canConnectAirbnb: boolean;
+  /**
+   * Booking.com 묶음에 손님 페이지는 있는데 관리 화면 주소가(숙소 ID 로도) 없나 — 그러면 묶음 안에 「관리 화면 연결」 줄을 보인다.
+   * 이 값은 권한 A 를 통과한 읽기에서만 온다(연결 권한 = 읽기 권한).
+   */
+  canConnectBookingHost: boolean;
 };
 
 /**
  * 저장 대상에 이미 있는 줄 — 주소가 **비어 있는** 줄(메모만 남은 줄)이면 그 줄의 `updatedAt` 으로 고친다
  * (낙관적 동시성 유지, 메모는 그대로). 줄이 없으면 `null` → 새로 만든다.
  */
-export type RoomOtaExistingRow = { updatedAt: string | null; memo: string };
+export type RoomOtaExistingRow = { updatedAt: string | null; memo: string; guestUrl: string | null };
 
 /** 서버가 저장할 때 쓰는 대상 — 브라우저로 보내지 않는다. `hasLink` 는 **실제 주소가 있나**(빈 줄은 없는 것). */
 export type RoomOtaConnectTargets = {
   airbnbUnit: { roomId: string; manual: boolean; hasLink: boolean; existing: RoomOtaExistingRow | null } | null;
-  booking: { building: string; manualBuildingId: string | null; hasLink: boolean; existing: RoomOtaExistingRow | null };
+  booking: {
+    building: string;
+    manualBuildingId: string | null;
+    hasLink: boolean;
+    /** 관리 화면 주소가 있나(저장된 주소 또는 숙소 ID 로 만든 주소) — 「관리 화면 연결」은 이게 `false` 일 때만. */
+    hasHost: boolean;
+    existing: RoomOtaExistingRow | null;
+  };
 };
 
 const existingRow = (link: StoredLink | null): RoomOtaExistingRow | null =>
-  link ? { memo: link.memo ?? "", updatedAt: link.updatedAt ?? null } : null;
+  link ? { guestUrl: link.guestUrl || null, memo: link.memo ?? "", updatedAt: link.updatedAt ?? null } : null;
 
 const nonEmpty = (link: StoredLink | null): LinkView | null =>
   link && (link.hostUrl || link.guestUrl) ? { guestUrl: link.guestUrl || null, hostUrl: link.hostUrl || null } : null;
+
+/**
+ * Booking.com 관리 화면 주소 — 저장된 주소가 있으면 그대로, 비어 있으면 숙소 ID(`listing_id`, 숫자 4자리 이상)로
+ * 엑스트라넷 홈 주소를 만든다(룸 링크 저장과 같은 `bookingExtranetUrlFor`). 둘 다 없으면 `null`.
+ */
+export function resolveBookingHostUrl(link: { hostUrl?: string | null; listingId?: string | null } | null): string | null {
+  if (!link) return null;
+  if (link.hostUrl) return link.hostUrl;
+  const id = link.listingId?.trim();
+  return id && HOTEL_ID.test(id) ? bookingExtranetUrlFor(id) : null;
+}
+
+const bookingView = (link: StoredLink | null): LinkView | null => {
+  if (!link) return null;
+  return nonEmpty({ guestUrl: link.guestUrl, hostUrl: resolveBookingHostUrl(link) });
+};
 
 /**
  * 객실 한 줄에서 Airbnb · Booking.com 링크를 고른다.
@@ -116,6 +148,8 @@ export function selectRoomOtaLinks(
   // 연결 대상: 파는 계정, 아니면 계정이 하나뿐일 때 그 계정.
   const connectUnit = copyUnit ?? (row.units.length === 1 ? row.units[0] : null);
 
+  const booking = bookingView(building.booking);
+
   return {
     targets: {
       airbnbUnit: connectUnit
@@ -129,14 +163,16 @@ export function selectRoomOtaLinks(
       booking: {
         building: building.name,
         existing: existingRow(building.booking),
-        hasLink: nonEmpty(building.booking) !== null,
+        hasHost: Boolean(booking?.hostUrl),
+        hasLink: booking !== null,
         manualBuildingId: building.manualId,
       },
     },
     view: {
       airbnb: airbnb && (airbnb.hostUrl || airbnb.guestUrl) ? airbnb : null,
-      booking: nonEmpty(building.booking),
+      booking,
       canConnectAirbnb: connectUnit !== null,
+      canConnectBookingHost: Boolean(booking && booking.guestUrl && !booking.hostUrl),
       roomKey: row.key,
     },
   };
@@ -189,6 +225,31 @@ export function otaConnectInput(link: PastedOtaLink): { channel: RoomLinkChannel
   }
   if (link.id) return { channel: "booking", guest: "", host: link.id };
   return { channel: "booking", guest: link.url, host: "" };
+}
+
+/** 「관리 화면 연결」에 붙인 주소가 Booking.com 관리 화면(숙소 ID 가 있는 주소)이 아닐 때. */
+export type BookingHostPasteError = PastedOtaLinkError | "not_booking_host";
+
+/**
+ * 「관리 화면 연결」(Booking.com 묶음 안) — 붙인 글에서 **숙소 ID(`hotel_id`)가 있는 Booking.com 관리 화면 주소**만 받는다.
+ * 손님 페이지 주소 · Airbnb 주소 · ID 없는 주소는 `not_booking_host`. 화면 · 서버가 같이 쓴다(서버가 다시 검증).
+ */
+export function detectBookingHostPaste(
+  text: string | null | undefined,
+): { ok: true; link: PastedOtaLink & { channel: "booking"; id: string } } | { ok: false; error: BookingHostPasteError } {
+  const detected = detectPastedOtaLink(text);
+  if (!detected.ok) return detected;
+  const { link } = detected;
+  if (link.channel !== "booking" || !link.id) return { error: "not_booking_host", ok: false };
+  return { link: { ...link, channel: "booking", id: link.id }, ok: true };
+}
+
+/**
+ * 「관리 화면 연결」 저장 오류 → 화면 오류 코드. 이 경로는 **저장돼 있던 손님 주소를 그대로 다시 넣으므로**, 손님 주소 검사
+ * 오류(`guest_*`)는 붙인 주소가 아니라 옛 손님 주소 문제다 — `stored_guest_invalid`(룸 링크에서 고치라고 안내). 나머지는 그대로.
+ */
+export function bookingHostSaveError<E extends string>(error: E): E | "stored_guest_invalid" {
+  return error === "guest_invalid" || error === "guest_insecure" || error === "guest_channel" ? "stored_guest_invalid" : error;
 }
 
 // ── 예약 → 채널 예약 상세 ───────────────────────────────────────────────

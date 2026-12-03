@@ -300,7 +300,14 @@ export async function loadOpsOtaCalendarPayload(session: AppSession): Promise<Op
   return buildOtaCalendarPayload({ bookingRows: result.data ?? [], canAccessRoomLinks: true });
 }
 
-type OtaStoredLink = { hostUrl: string | null; guestUrl: string | null; memo: string | null; updatedAt: string | null };
+type OtaStoredLink = {
+  hostUrl: string | null;
+  guestUrl: string | null;
+  memo: string | null;
+  updatedAt: string | null;
+  /** Booking.com 숙소 ID — 관리 화면 주소가 비어 있을 때 주소를 만든다(`resolveBookingHostUrl`). Airbnb 줄은 안 읽는다. */
+  listingId?: string | null;
+};
 
 export type RoomOtaRowSource = {
   building: { name: string; manualId: string | null; booking: OtaStoredLink | null };
@@ -320,9 +327,16 @@ export type RoomOtaRowSource = {
 export async function loadRoomOtaRowSource(session: AppSession, roomKey: string): Promise<RoomOtaRowSource | null> {
   const organizationId = session.organization.id;
   const supabase = getSupabaseServiceClient();
-  const toStored = (row: { host_url: string | null; guest_url: string | null; memo: string | null; updated_at: string | null }) => ({
+  const toStored = (row: {
+    host_url: string | null;
+    guest_url: string | null;
+    memo: string | null;
+    updated_at: string | null;
+    listing_id?: string | null;
+  }): OtaStoredLink => ({
     guestUrl: row.guest_url,
     hostUrl: row.host_url,
+    listingId: row.listing_id ?? null,
     memo: row.memo,
     updatedAt: row.updated_at,
   });
@@ -355,14 +369,14 @@ export async function loadRoomOtaRowSource(session: AppSession, roomKey: string)
     const bookingRow = manualBuildingId
       ? supabase
           .from("building_listing_links")
-          .select("host_url, guest_url, memo, updated_at")
+          .select("host_url, guest_url, listing_id, memo, updated_at")
           .eq("organization_id", organizationId)
           .eq("channel", "booking")
           .eq("manual_building_id", manualBuildingId)
           .maybeSingle()
       : supabase
           .from("building_listing_links")
-          .select("host_url, guest_url, memo, updated_at")
+          .select("host_url, guest_url, listing_id, memo, updated_at")
           .eq("organization_id", organizationId)
           .eq("channel", "booking")
           .eq("canonical_name", buildingName)
@@ -412,7 +426,7 @@ export async function loadRoomOtaRowSource(session: AppSession, roomKey: string)
       .in("room_id", ids),
     supabase
       .from("building_listing_links")
-      .select("host_url, guest_url, memo, updated_at")
+      .select("host_url, guest_url, listing_id, memo, updated_at")
       .eq("organization_id", organizationId)
       .eq("channel", "booking")
       .eq("canonical_name", buildingName)

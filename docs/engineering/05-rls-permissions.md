@@ -2480,6 +2480,15 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 3. **저장 본체** `src/lib/room-links-write.ts` — 룸 링크 화면 액션과 같이 쓰는 본체가 `canAccessRoomLinks` 를 다시 보고, 조직 확인 ·
    `expectedUpdatedAt`(줄이 없으면 `null` = 새로 만듦, 메모만 남은 빈 줄이면 그 줄의 `updated_at` — 실제 주소가 있으면 `conflict`) · https/도메인 검사를 그대로 거친다.
 
+**Booking.com 「관리 화면 연결」 쓰기 경로(2026-12-03 추가)** — 공용 액션 `connectBookingHostLink`(같은 파일). 위 세 겹을 그대로 거친다:
+권한 A 재확인(없으면 `forbidden`) → 붙인 글을 서버에서 다시 읽어 **숙소 ID(`hotel_id`)가 있는 Booking.com 관리 화면 주소**인지 확인(`detectBookingHostPaste`, 아니면
+`not_booking_host`) → `loadRoomOtaRowSource` 로 세션 조직의 그 건물 Booking.com 줄을 다시 읽고, 관리 화면 주소가 이미 있으면(저장된 주소 · `listing_id` 로 만든 주소)
+`conflict` → `saveBuildingListingLinkFor` 에 **저장돼 있던 손님 주소 · 메모를 그대로** 넣고 host 만 숙소 ID 로 채워, 그 줄의 `updated_at`(`expectedUpdatedAt`)일 때만 쓴다
+(그 사이 바뀌었으면 `conflict`). 이 경로에서 손님 주소 검사 오류(`guest_*`)는 옛 저장 값 문제라 `stored_guest_invalid`(「저장된 손님 페이지 주소에 문제가 있어요…」)로 알린다.
+일반 연결(`connectRoomOtaLink`)은 이제 **`listing_id` 만 있는 Booking.com 줄(주소 둘 다 빔)도 「연결된 것」으로 본다** — 숙소 ID 로 관리 화면 주소를 만들 수 있으므로
+`conflict` 를 돌려 그 줄을 덮어쓰지 않는다(예전엔 빈 줄로 보고 주소를 채웠다). 표 · RLS · 마이그레이션 변경 없음.
+읽기에서 `building_listing_links.listing_id` 를 함께 읽어(조직 조건 그대로) host 가 비었을 때 엑스트라넷 주소를 만든다 — 브라우저로는 만든 주소만 간다.
+
 ## 룸 링크 점검 수정(2026-12-03) (`202612030201_room_links_hardening`, **운영 적용 완료 2026-12-03**)
 
 - **표 권한**: `room_listing_links` · `building_listing_links` · `room_link_buildings` · `room_link_rooms` 에서 anon · authenticated 의

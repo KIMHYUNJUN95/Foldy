@@ -68,6 +68,9 @@ export function isMisroutedSupabaseCallback(
   params: URLSearchParams,
 ) {
   if (pathname === "/auth/callback") return false;
+  // /api/* 는 Supabase 가 돌려보내는 곳이 아니다. 외부 OAuth(Slack 등)가 자기 `?code=` 를 싣고 돌아오는 자리라
+  // 여기서 가로채면 code 가 지워져 연결이 늘 실패한다(Slack 연결 2026-12-03 발견).
+  if (pathname.startsWith("/api/")) return false;
   return (
     params.has("code") || params.has("error_code") || params.has("error_description")
   );

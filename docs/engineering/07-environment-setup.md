@@ -859,6 +859,7 @@ SLACK_OAUTH_REDIRECT_URI=           # https://<배포 주소>/api/integrations/s
 - **Slack 워크스페이스 하나 = 회사 하나.** 같은 앱 · 같은 워크스페이스는 같은 봇 토큰을 주므로, 두 회사가 나눠 쓰면 한쪽이 끊을 때 다른 회사도 끊긴다 — 0011 이 막는다.
 - 봇 연결(OAuth)은 `SLACK_CLIENT_ID` · `SLACK_CLIENT_SECRET` · `SLACK_STATE_SECRET` · `SLACK_OAUTH_REDIRECT_URI` 넷이 다 있어야 켜진다. 없으면 회사 웹훅 넣기만 쓸 수 있다.
 - Slack 앱 설정(api.slack.com/apps): 「OAuth & Permissions」 → Redirect URL 에 `SLACK_OAUTH_REDIRECT_URI` 와 같은 주소 하나 · Bot Token Scopes 6개
+- `middleware.ts` 는 `?code=` 가 붙은 요청을 Supabase 콜백으로 보고 `/auth/callback` 으로 돌리지만 **`/api/*` 는 빼 둔다** — 외부 OAuth(Slack 등) 돌아오기 주소는 반드시 `/api/` 아래에 둔다. 빼기 전에는 Slack 의 `code` 가 지워져 연결이 늘 「연결을 마치지 못했어요」로 끝났다(2026-12-03).
   `chat:write` · `chat:write.public` · `channels:read` · `groups:read` · `channels:manage` · `groups:write`. 다른 회사도 깔 수 있게 「Manage Distribution」 공개 배포를 켠다.
 - 봇 토큰 · 회사 웹훅 주소는 Vault(`organization_secret_refs`)에만 있다. 화면 · 로그에는 끝 4자리 · 채널 이름만.
 

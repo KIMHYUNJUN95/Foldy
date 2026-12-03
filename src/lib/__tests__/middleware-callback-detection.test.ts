@@ -59,3 +59,15 @@ describe("middleware — 콜백 재전송", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 });
+
+describe("middleware — 외부 OAuth 돌아오기(/api/*)는 건드리지 않는다", () => {
+  it("Slack 설치 돌아오기의 ?code= 를 Supabase 콜백으로 보지 않는다", () => {
+    const params = new URLSearchParams("code=slack-code&state=s");
+    expect(isMisroutedSupabaseCallback("/api/integrations/slack/callback", params)).toBe(false);
+  });
+
+  it("/api/* 의 ?code= 는 리다이렉트 없이 통과한다(code 가 지워지지 않음)", async () => {
+    const res = await middleware(req("/api/integrations/slack/callback?code=slack-code&state=s"));
+    expect(res.headers.get("location")).toBeNull();
+  });
+});

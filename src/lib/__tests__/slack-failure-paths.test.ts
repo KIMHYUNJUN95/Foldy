@@ -152,8 +152,8 @@ describe("A2 봇 보내기 실패 → 기록 · 다시 연결 · 운영 경보(�
 });
 
 describe("A3 OAuth 돌아갈 화면", () => {
-  it("있는 관리자 화면(자동화 관제실)으로 돌아간다", () => {
-    expect(SLACK_SETTINGS_PATH).toBe("/admin/ops/automation");
+  it("회사 설정 「연결」 화면(0-C-3)으로 돌아간다", () => {
+    expect(SLACK_SETTINGS_PATH).toBe("/admin/settings/integrations");
   });
 });
 

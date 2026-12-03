@@ -18,16 +18,15 @@ import { withBeds24CreditScope, userCreditActor } from "@/lib/beds24/credit-ledg
 import {
   connectBeds24Integration,
   reconnectBeds24Integration,
-  type Beds24AdapterDeps,
   type Beds24ConnectResult,
   type Beds24ReconnectResult,
 } from "@/lib/beds24/integration-adapter";
+import { beds24IntegrationAdapterDeps } from "@/lib/beds24/integration-deps";
 import {
-  beds24ApiBaseUrl,
   isBeds24GuestMessagesConnectEnabled,
   isBeds24IntegrationPurpose,
 } from "@/lib/beds24/integration-rules";
-import { createSupabaseBeds24IntegrationStore, writeGuestMessagesFallbackSetting } from "@/lib/beds24/integration-store";
+import { writeGuestMessagesFallbackSetting } from "@/lib/beds24/integration-store";
 import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -43,14 +42,7 @@ export type Beds24ReconnectActionResult =
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function adapterDeps(): Beds24AdapterDeps {
-  return {
-    store: createSupabaseBeds24IntegrationStore(),
-    fetchImpl: (url, init) => fetch(url, init),
-    now: Date.now,
-    baseUrl: beds24ApiBaseUrl(process.env.BEDS24_API_BASE_URL),
-  };
-}
+const adapterDeps = beds24IntegrationAdapterDeps;
 
 export async function connectBeds24WithInviteCode(input: { code: string; purpose: string }): Promise<Beds24ConnectActionResult> {
   const auth = await getAdminSessionForApi();

@@ -11,6 +11,7 @@ vi.mock("@/lib/automation/channels", () => ({ postOpsAlert: postOpsAlertMock }))
 import {
   clearBeds24IntegrationTokenCache,
   connectBeds24Integration,
+  disconnectBeds24Integration,
   getBeds24IntegrationAdapter,
   reconnectBeds24Integration,
   refreshBeds24Integration,
@@ -46,7 +47,8 @@ const REFRESH = "RT-SECRET-123abc";
 const ACCESS = "AT-SECRET-456def";
 const ACCESS_2 = "AT-SECRET-NEW-999";
 const REFRESH_2 = "RT-SECRET-ROTATED-777";
-const SECRETS = [CODE, REFRESH, ACCESS, ACCESS_2, REFRESH_2];
+const REFRESH_3 = "RT-SECRET-NEWCONN-555";
+const SECRETS = [CODE, REFRESH, ACCESS, ACCESS_2, REFRESH_2, REFRESH_3];
 
 const ALL_RES_SCOPES = [
   "all:bookings",
@@ -133,6 +135,16 @@ type MemoryStore = Beds24IntegrationStore & {
   failSecretWrite?: boolean;
   failDelete?: boolean;
   failMarkReconnected?: boolean;
+  failSecretDelete?: boolean;
+  failSecretRead?: boolean;
+  /** 저장소 호출 순서(끊기 순서 시험용). */
+  ops: string[];
+  /** writeRefreshToken 직후에 부른다(경합 시험 — 그 사이 끊기). */
+  afterSecretWrite?: () => void;
+  /** deleteRefreshToken 직후에 부른다(경합 시험 — 끊기의 비밀 지우기와 상태 표시 사이에 다시 연결). */
+  afterSecretDelete?: () => void;
+  /** markDisconnected 직후에 부른다(경합 시험 — 표시 뒤 같은 용도 새 연결). */
+  afterMarkDisconnected?: () => void;
   secretActors: Map<string, string | null>;
   fallback: boolean;
 };
@@ -142,6 +154,7 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
     rows: [...rows],
     secrets: new Map(),
     secretActors: new Map(),
+    ops: [],
     otherOrgAccounts: new Set(),
     fallback: false,
     async listActive(organizationId) {
@@ -170,8 +183,12 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
       if (store.failSecretWrite) throw new Error("vault down");
       store.secrets.set(`${organizationId}:${purpose}`, token);
       store.secretActors.set(`${organizationId}:${purpose}`, actorUserId);
+      store.ops.push("writeRefreshToken");
+      store.afterSecretWrite?.();
     },
     async readRefreshToken(organizationId, purpose) {
+      store.ops.push("readRefreshToken");
+      if (store.failSecretRead) throw new Error("vault down");
       return store.secrets.get(`${organizationId}:${purpose}`) ?? null;
     },
     // 실제 저장소와 같은 조건부 update — guard 가 있으면 status · metadata 칸(->> 글자 값)이 읽은 값과 같을 때만.
@@ -198,6 +215,20 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
       r.lastErrorCode = null;
       r.scopes = patch.scopes;
       r.metadata = patch.metadata;
+    },
+    async deleteRefreshToken(organizationId, purpose) {
+      store.ops.push("deleteRefreshToken");
+      if (store.failSecretDelete) throw new Error("vault down");
+      store.secrets.delete(`${organizationId}:${purpose}`);
+      store.afterSecretDelete?.();
+    },
+    async markDisconnected(organizationId, id) {
+      store.ops.push("markDisconnected");
+      const r = store.rows.find((x) => x.id === id && x.organizationId === organizationId && x.status !== "disconnected");
+      if (!r) return false;
+      r.status = "disconnected";
+      store.afterMarkDisconnected?.();
+      return true;
     },
     async readGuestMessagesFallback() {
       return store.fallback;
@@ -623,6 +654,58 @@ describe("다시 연결 — 같은 줄에 비밀만 교체", () => {
     expect(store.rows[0]).toMatchObject({ status: "needs_reconnect", lastErrorCode: "refresh_token_invalid" });
   });
 
+  it("다시 연결 도중 끊기(markReconnected no_row): 다시 읽어 disconnected 면 새 토큰 폐기 · 비밀 지움 · unavailable", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    // 새 비밀을 쓴 직후 다른 요청이 이 줄을 끊었다(끊기는 옛 비밀을 이미 지움 — 새 비밀은 아직 남은 상태).
+    store.afterSecretWrite = () => {
+      store.rows[0].status = "disconnected";
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(store.rows[0].status).toBe("disconnected");
+  });
+
+  it("다시 연결 도중 끊기 + 그 사이 같은 용도 새 연결: 새 연결의 비밀은 지우지 않는다 · 이 호출이 받은 토큰만 폐기", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    // 새 비밀을 쓴 직후 이 줄이 끊기고, 같은 용도의 새 연결이 생겨 자기 비밀(REFRESH_3)을 썼다.
+    store.afterSecretWrite = () => {
+      store.rows[0].status = "disconnected";
+      store.rows.push(reservationsRow({ id: "c0ffee00-0000-4000-8000-000000000009" }));
+      store.secrets.set(`${ORG}:reservations`, REFRESH_3);
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_3);
+    expect(store.ops).not.toContain("deleteRefreshToken");
+  });
+
+  it("다시 연결 도중 끊기 + 비밀이 이미 다른 값: 산 줄이 없어도 지우지 않는다(이 호출이 쓴 값일 때만)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    store.afterSecretWrite = () => {
+      store.rows[0].status = "disconnected";
+      store.secrets.set(`${ORG}:reservations`, REFRESH_3);
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_3);
+  });
+
   it("상태 표시(markReconnected)만 실패: unavailable · 옛 토큰 · 새 토큰 모두 DELETE 0번 · Vault 는 새 비밀(다음 다시 연결이 정리)", async () => {
     const row = brokenRow();
     const store = memoryStore([row]);
@@ -689,6 +772,209 @@ describe("connect — 첫 연결 · 용도마다 하나", () => {
     });
     expect(store.secrets.size).toBe(0);
     expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+  });
+});
+
+describe("끊기(0-C-3) — 줄은 남기고 비밀 지움", () => {
+  const guestRow = () =>
+    reservationsRow({ id: "c0ffee00-0000-4000-8000-000000000002", purpose: "guest_messages", externalAccountId: "5151" });
+
+  it("예약용 끊기: Beds24 토큰 DELETE 한 번 · 비밀 지움 · 상태 disconnected · 응답에 비밀 없음", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: true, revoked: true });
+    expectNoSecrets(result);
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("손님 메시지 연결이 살아 있으면 예약용은 끊지 않는다(guest_messages_first) · Beds24 안 부름", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row, guestRow()]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: false, error: "guest_messages_first" });
+    expect(calls).toHaveLength(0);
+    expect(store.rows[0].status).toBe("connected");
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+  });
+
+  it("손님 메시지 연결은 따로 끊을 수 있다(예약용은 그대로)", async () => {
+    const guest = guestRow();
+    const store = memoryStore([reservationsRow(), guest]);
+    store.secrets.set(`${ORG}:guest_messages`, REFRESH_2);
+    const { fetchImpl } = beds24Mock(happy());
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: guest.id }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: true, revoked: true });
+    expect(store.rows.map((r) => r.status)).toEqual(["connected", "disconnected"]);
+  });
+
+  it("다른 회사 줄 · 이미 끊긴 줄: not_found · Beds24 안 부름", async () => {
+    const store = memoryStore([reservationsRow({ organizationId: "bbbbbbbb-0000-4000-8000-000000000009" }), reservationsRow({ id: "c0ffee00-0000-4000-8000-000000000003", status: "disconnected" })]);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: "c0ffee00-0000-4000-8000-000000000001" }, deps(store, fetchImpl))).toEqual({ ok: false, error: "not_found" });
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: "c0ffee00-0000-4000-8000-000000000003" }, deps(store, fetchImpl))).toEqual({ ok: false, error: "not_found" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("Beds24 폐기가 실패해도 끊기는 계속(비밀 지움 · disconnected)", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl } = beds24Mock({ ...happy(), revoke: "throw" });
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl));
+    expect(result.ok).toBe(true);
+    expect(store.rows[0].status).toBe("disconnected");
+  });
+
+  it("비밀 지우기 실패: unavailable · 줄은 connected 그대로(화면에 남음) · Beds24 폐기 0번 → 다시 누르면 정상으로 끝남", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.failSecretDelete = true;
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(store.rows[0].status).toBe("connected");
+    expect(store.ops).not.toContain("markDisconnected");
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(calls).toHaveLength(0);
+
+    store.failSecretDelete = false;
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("경합: 비밀 지우기와 상태 표시 사이에 다시 연결이 새 비밀을 쓰면 — 다시 읽어 지우고 옛 토큰 · 새 토큰 모두 폐기", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.afterSecretDelete = () => {
+      store.afterSecretDelete = undefined;
+      store.secrets.set(`${ORG}:reservations`, REFRESH_3); // 다시 연결이 같은 줄에 새 비밀을 씀
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH, REFRESH_3]);
+  });
+
+  it("경합: 표시 뒤 같은 용도의 새 연결(새 줄)이 생기면 그 비밀은 지우지도 폐기하지도 않는다", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.afterMarkDisconnected = () => {
+      store.rows.push(reservationsRow({ id: "c0ffee00-0000-4000-8000-000000000009" }));
+      store.secrets.set(`${ORG}:reservations`, REFRESH_3);
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.rows[1].status).toBe("connected");
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_3);
+    expect(store.ops.filter((op) => op === "deleteRefreshToken")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("같은 토큰은 한 번만 폐기한다(다시 읽은 값이 처음 값과 같을 때)", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.afterSecretDelete = () => {
+      store.afterSecretDelete = undefined;
+      store.secrets.set(`${ORG}:reservations`, REFRESH); // 같은 값이 다시 써짐
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("상태 표시 실패: unavailable · 비밀은 이미 지움 → 어디에도 안 남은 옛 토큰은 폐기(best effort) · 다시 누르면 줄이 끊김으로 끝남", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const original = store.markDisconnected;
+    store.markDisconnected = async () => {
+      throw new Error("db down");
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(store.rows[0].status).toBe("connected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+    store.markDisconnected = original;
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: false });
+    expect(store.rows[0].status).toBe("disconnected");
+  });
+
+  it("표시할 때 줄이 이미 끊겨 있어도(다른 요청이 먼저) ok", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.afterSecretDelete = () => {
+      store.afterSecretDelete = undefined;
+      store.rows[0].status = "disconnected";
+    };
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+  });
+
+  it("토큰 읽기 실패: unavailable · 비밀 그대로 · 줄 그대로 · Beds24 안 부름 → 다시 누르면 정상으로 끝남", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.failSecretRead = true;
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(store.rows[0].status).toBe("connected");
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(store.ops).not.toContain("deleteRefreshToken");
+    expect(calls).toHaveLength(0);
+
+    store.failSecretRead = false;
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+  });
+
+  it("순서: 토큰 읽기 → 비밀 지우기 → 상태 disconnected → 다시 읽기 → Beds24 폐기", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl } = beds24Mock({ ...happy(), revoke: okJson({}) });
+    const realFetch = fetchImpl;
+    const wrapped = (async (input: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "DELETE") store.ops.push("revoke");
+      return realFetch(input, init);
+    }) as typeof fetch;
+    await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, wrapped));
+    expect(store.ops).toEqual(["readRefreshToken", "deleteRefreshToken", "markDisconnected", "readRefreshToken", "revoke"]);
+  });
+
+  it("Beds24 폐기가 실패하면 revoked: false(실제 결과) — 끊기는 계속", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl } = beds24Mock({ ...happy(), revoke: { status: 500 } });
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: false });
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+  });
+
+  it("비밀이 없으면 Beds24 를 부르지 않고 끊는다(revoked: false)", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: false });
+    expect(calls).toHaveLength(0);
   });
 });
 

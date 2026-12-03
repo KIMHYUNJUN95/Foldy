@@ -492,6 +492,8 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
   한 줄로 보임). 둘 다 없으면 「권한이 없어요」 한 줄.
 - **탭**: 밑줄 탭 「출퇴근 현장 | 급여 | 조직 설정 · 개발자」(2026-11-12 한 줄로)(`SettingsSubnav`, `.stw-tabs`). 보이는 탭이 하나면 숨긴다.
   「급여」(2026-10-25, 알바 급여 P1)는 `payroll.manage` 가 있을 때만 — 현장 관리 권한 없이 급여 권한만 있으면 랜딩이 `/admin/settings/payroll` 로 보낸다.
+  「연결」(2026-12-03, PMS 0-C-3)은 `integrations.read` 가 있을 때만 — 현장 · 급여 권한 없이 이것만 있으면 랜딩이 `/admin/settings/integrations` 로 보낸다.
+- **연결**(`/admin/settings/integrations`, 2026-12-03 PMS 0-C-3 1차): 왼쪽 목록(알림 보내기 = Slack 업무일지 · 자동화 알림 · 운영 알림 / 예약 · 가격 = Beds24 · PriceLabs 「준비 중」, 줄마다 상태 점 + 낱말) + 오른쪽 패널(`?item=slack|beds24`, 아무것도 안 고르면 안내 한 줄). Slack 패널 = 연결 · 알림마다 채널(줄 아래 펼침 고르기 · 새 채널) · 시험 · 다시 확인 · 웹훅(끝 4자리) · 끊기, Beds24 패널 = ① 코드 넣기 → ② 확인(빠진 권한 줄만 빨강) → ③ 끝 · 다시 연결 · 끊기 · 연결 더하기 · 「잠깐 기본 연결로 받기」. `integrations.manage` 가 없으면 단추 없이 읽기만. 화면 조각은 `src/components/integrations/*`(모바일과 같은 것). `docs/product/56-integrations-settings.md`.
 - **급여**(`/admin/settings/payroll`): 왼쪽 会社名 · 매월 지급일(1~28) · 専務 · 社長 결재자 · 雇用保険 근로자 부담률(연도별 줄, 없는 해는 「요율 입력」),
   오른쪽 400px 「앞으로 12달 지급일」(토 · 일 · 공휴일이면 앞 평일, 옮긴 달은 이유). 칸을 벗어나면(blur · Enter) 바로 저장 + 짧은 알림. `docs/product/39` 「P1 구현」.
 - **출퇴근 현장**: 상자 없는 표(현장 + 인쇄 이름 · 연결 건물 · 반경 · QR 상태) + 오른쪽 패널. 위 한 줄

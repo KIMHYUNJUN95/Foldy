@@ -18,16 +18,14 @@ import { getHistoryIndex, getHistoryUrl } from "@/lib/swipe-back/history-tracker
 import { trackScreen } from "@/lib/swipe-back/snapshot-store";
 import { updateBottomNavTabs } from "@/app/account/actions";
 import {
-  canSeeNavItem,
+  canSeeMobileNavItem as canSeeMobileNavItemFor,
   customizableBottomNavItems,
-  isMobileOpsAdminNavItem,
   getNavigationTabLabel,
   mobileNavBugs,
   mobileOpsAdminNavigation,
   mobileSidebarNavigation,
   resolveBottomNavItems,
 } from "@/config/navigation";
-import { hasAdminWebAccess } from "@/config/capabilities";
 import { haptic } from "@/lib/haptics";
 import { commitScreenEntrance, consumeScreenEntrance, setNavDirection, type ScreenEntrance } from "@/lib/nav-direction";
 import { getDictionary } from "@/lib/i18n";
@@ -670,9 +668,8 @@ export function MobileShell({
   // 권한이 붙은 항목은 권한이 없으면 하단 바에 고정돼 있어도 그리지 않는다(운영 관리자 메뉴는 애초에 후보가 아니다).
   // 판매 캘린더 페이지는 권한 키에 더해 **관리자 웹 역할**도 요구한다(쓰기 액션이 `requireAdminSession` 을 거친다).
   // 메뉴도 같은 두 조건으로 거른다 — 키만 받은 현장 역할에게 메뉴를 보여 주면 눌러도 홈으로 튕긴다(2026-10-01).
-  const canSeeMobileNavItem = (item: { id: string }) =>
-    canSeeNavItem(item, session.capabilities) &&
-    (!isMobileOpsAdminNavItem(item.id) || hasAdminWebAccess(session));
+  // 설정 › 연결(0-C-3)도 같은 두 조건(서버 액션이 관리자 세션을 거친다) — 사이드 메뉴도 이 필터를 쓴다.
+  const canSeeMobileNavItem = (item: { id: string }) => canSeeMobileNavItemFor(item, session);
   const opsNavItems = mobileOpsAdminNavigation.filter(canSeeMobileNavItem);
   const bottomItems = resolveBottomNavItems(navTabIds).filter(canSeeMobileNavItem);
   const splitAt = Math.ceil(bottomItems.length / 2);
@@ -848,7 +845,7 @@ export function MobileShell({
               work: dictionary.common.menuGroupWork,
             }}
             locale={locale}
-            menuItems={mobileSidebarNavigation.filter((item) => canSeeNavItem(item, session.capabilities))}
+            menuItems={mobileSidebarNavigation.filter(canSeeMobileNavItem)}
             onClose={closeSidebar}
             open={sidebarOpen}
             opsItems={opsNavItems}
@@ -873,7 +870,7 @@ export function MobileShell({
             notifications: dictionary.navigation.utility.notifications,
           }}
           locale={locale}
-          menuItems={mobileSidebarNavigation.filter((item) => canSeeNavItem(item, session.capabilities))}
+          menuItems={mobileSidebarNavigation.filter(canSeeMobileNavItem)}
           onEdit={() => setCreateOpen(true)}
           onMenu={openSidebar}
           opsItems={opsNavItems}

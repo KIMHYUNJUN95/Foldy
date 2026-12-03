@@ -1,0 +1,116 @@
+"use server";
+
+/**
+ * Beds24 연결 화면 액션(PMS 0-C-3) — 설정 「연결」 화면(/admin/settings/integrations · /mobile/settings/integrations)이 부르는 한 곳.
+ * 설계: docs/product/56-integrations-settings.md · docs/engineering/17-appendix/17b-0C.md 「0-C-3」.
+ *
+ * - 연결 · 다시 연결 · 손님 메시지 대체 스위치는 0-C-1 의 `beds24-connection.ts` 를 **그대로 부른다**(얇은 감싸기) —
+ *   권한 · 막음 스위치 · 크레딧 범위 · 응답 모양이 한 곳에만 있게. 이 파일은 화면에 필요한 **상태 읽기 · 끊기**를 더한다.
+ * - 공용 액션 규칙: redirect 없이 `forbidden`(getAdminSessionForApi). 회사는 세션에서만.
+ * - 보기 = integrations.read, 바꾸기(연결 · 다시 연결 · 끊기 · 대체 스위치) = integrations.manage.
+ * - 응답 · 로그에 초대 코드 · 토큰 · 계정 번호 없음 — 숙소 번호 · 숫자 · 상태 · 오류 코드만.
+ */
+
+import {
+  connectBeds24WithInviteCode,
+  reconnectBeds24WithInviteCode,
+  setGuestMessagesFallbackToPrimary,
+  type Beds24ConnectActionResult,
+  type Beds24ReconnectActionResult,
+} from "@/actions/beds24-connection";
+import { getAdminSessionForApi } from "@/lib/admin-session";
+import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
+import { disconnectBeds24Integration } from "@/lib/beds24/integration-adapter";
+import { beds24IntegrationAdapterDeps } from "@/lib/beds24/integration-deps";
+import { isBeds24GuestMessagesConnectEnabled } from "@/lib/beds24/integration-rules";
+import { readBeds24Connections, type Beds24ConnectionView } from "@/lib/beds24/integration-status";
+import { hasOrganizationContext, type AppSession } from "@/lib/session";
+
+export type Beds24IntegrationStatusView = {
+  connections: Beds24ConnectionView[];
+  /** 손님 메시지 연결 더하기가 열려 있나 — 서버 막음 스위치(BEDS24_GUEST_MESSAGES_CONNECT_ENABLED)를 서버에서 계산한 값. */
+  guestMessagesConnectEnabled: boolean;
+  /** 손님 메시지 연결이 없을 때 기본 연결로 받기(organization_settings.guest_messages_fallback_to_primary). */
+  guestMessagesFallback: boolean;
+  /** 이 사람이 바꿀 수 있나(integrations.manage) — 화면은 버튼만 숨기고, 서버 액션이 다시 확인한다. */
+  canManage: boolean;
+};
+
+type Forbidden = { ok: false; error: "forbidden" };
+const FORBIDDEN: Forbidden = { ok: false, error: "forbidden" };
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function sessionWith(capability: "integrations.read" | "integrations.manage"): Promise<AppSession | null> {
+  const auth = await getAdminSessionForApi();
+  if (!auth.ok) return null;
+  if (!hasOrganizationContext(auth.session)) return null;
+  if (!auth.session.capabilities.includes(capability)) return null;
+  return auth.session;
+}
+
+export async function getBeds24IntegrationStatus(): Promise<
+  { ok: true; status: Beds24IntegrationStatusView } | Forbidden | { ok: false; error: "load_failed" }
+> {
+  const session = await sessionWith("integrations.read");
+  if (!session) return FORBIDDEN;
+  const organizationId = session.organization.id;
+  try {
+    const deps = beds24IntegrationAdapterDeps();
+    const [connections, guestMessagesFallback] = await Promise.all([
+      readBeds24Connections(organizationId),
+      deps.store.readGuestMessagesFallback(organizationId),
+    ]);
+    return {
+      ok: true,
+      status: {
+        connections,
+        guestMessagesConnectEnabled: isBeds24GuestMessagesConnectEnabled(process.env.BEDS24_GUEST_MESSAGES_CONNECT_ENABLED),
+        guestMessagesFallback,
+        canManage: session.capabilities.includes("integrations.manage"),
+      },
+    };
+  } catch {
+    console.error("[beds24-integration] status read failed");
+    return { ok: false, error: "load_failed" };
+  }
+}
+
+/** 첫 연결 · 연결 더하기 — 0-C-1 액션 그대로. */
+export async function connectBeds24(input: { code: string; purpose: string }): Promise<Beds24ConnectActionResult> {
+  return connectBeds24WithInviteCode(input);
+}
+
+/** 다시 연결 — 「코드만 다시 넣어 이어 붙임」(같은 줄 · 같은 계정). 0-C-1 액션 그대로. */
+export async function reconnectBeds24(input: { integrationId: string; code: string }): Promise<Beds24ReconnectActionResult> {
+  return reconnectBeds24WithInviteCode(input);
+}
+
+/** 「잠깐 기본 연결로 받기」 스위치 — 0-C-1 액션 그대로. */
+export async function setBeds24GuestMessagesFallback(enabled: boolean) {
+  return setGuestMessagesFallbackToPrimary({ enabled });
+}
+
+export type Beds24DisconnectActionResult =
+  | { ok: true }
+  | Forbidden
+  | { ok: false; error: "invalid" | "not_found" | "guest_messages_first" | "unavailable" };
+
+/** 연결 끊기 — 줄은 남기고(disconnected) 비밀은 지운다. 손님 메시지 연결이 있으면 예약용은 먼저 끊지 못한다. */
+export async function disconnectBeds24Connection(input: { integrationId: string }): Promise<Beds24DisconnectActionResult> {
+  const session = await sessionWith("integrations.manage");
+  if (!session) return FORBIDDEN;
+  if (!input || typeof input !== "object" || typeof input.integrationId !== "string" || !UUID_PATTERN.test(input.integrationId)) {
+    return { ok: false, error: "invalid" };
+  }
+  const organizationId = session.organization.id;
+  try {
+    const result = await withBeds24CreditScope({ actor: userCreditActor({ id: session.user.id }), organizationId }, () =>
+      disconnectBeds24Integration({ organizationId, integrationId: input.integrationId.toLowerCase() }, beds24IntegrationAdapterDeps()),
+    );
+    // 폐기 시도 여부(revoked)는 화면에 필요 없다.
+    return result.ok ? { ok: true } : result;
+  } catch {
+    console.error("[beds24-integration] disconnect failed");
+    return { ok: false, error: "unavailable" };
+  }
+}

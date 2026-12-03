@@ -26,6 +26,7 @@ import {
   Newspaper,
   Package,
   Recycle,
+  Plug,
   Settings,
   Sparkles,
   SprayCan,
@@ -40,7 +41,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
-import type { Capability } from "@/config/capabilities";
+import { hasAdminWebAccess, type Capability } from "@/config/capabilities";
 import {
   getLocalizedText,
   localizedNavigationLabels,
@@ -326,6 +327,16 @@ export const mobileSidebarNavigation = [
     icon: UserCog,
     capability: "user.manage",
   },
+  // 연결(PMS 0-C-3, 2026-12-03) — 회사의 Slack · Beds24 연결 상태 · 연결하기. 데스크톱 `/admin/settings/integrations` 의
+  // 모바일판. 보기 키 `integrations.read`(대표 · 전무 기본 + 개인 부여) — 바꾸기는 화면 안에서 `integrations.manage`.
+  // See docs/product/56-integrations-settings.md.
+  {
+    id: "integrations",
+    label: localizedNavigationLabels.mobile.integrations,
+    href: "/mobile/settings/integrations",
+    icon: Plug,
+    capability: "integrations.read",
+  },
 ] as const satisfies readonly NavigationItem[];
 
 /**
@@ -370,8 +381,16 @@ export const customizableBottomNavItems = [
  * 판매 캘린더는 쓰기 액션이 관리자 세션을 거쳐 역할도 본다. 가동률 · 매출 · 자동화는 데스크톱 페이지가 관리자 웹 역할을 요구해서 같다.
  * **룸 링크는 아니다** — 보기 · 열기 · 복사뿐이라 권한 키만
  * 받으면 현장 역할도 쓴다(2026-10-05, 사용자 상세에서 개인 부여).
+ * 설정 › 연결(`integrations`, 0-C-3)도 여기 — 화면의 서버 액션이 `getAdminSessionForApi()` 를 거쳐 관리자 웹을 요구한다.
+ * 페이지 문(`src/app/mobile/settings/integrations/gate.ts`)도 같은 `canSeeMobileNavItem` 을 쓴다.
  */
-const MOBILE_ADMIN_WEB_ONLY_IDS: ReadonlySet<string> = new Set(["ops-calendar", "ops-occupancy", "ops-revenue", "ops-automation"]);
+const MOBILE_ADMIN_WEB_ONLY_IDS: ReadonlySet<string> = new Set([
+  "ops-calendar",
+  "ops-occupancy",
+  "ops-revenue",
+  "ops-automation",
+  "integrations",
+]);
 export function isMobileOpsAdminNavItem(id: string): boolean {
   return MOBILE_ADMIN_WEB_ONLY_IDS.has(id);
 }
@@ -384,6 +403,20 @@ export function canSeeNavItem(item: object, capabilities: readonly string[] | nu
   const { capability, orCapabilities } = item as { capability?: Capability; orCapabilities?: readonly Capability[] };
   if (!capability) return true;
   return [capability, ...(orCapabilities ?? [])].some((key) => capabilities?.includes(key));
+}
+
+/**
+ * 모바일 셸 메뉴(사이드 · 하단 탭 · 탭 편집 후보) 공용 필터 — 권한 키 + (해당 항목이면) 관리자 웹.
+ * 페이지 문이 같은 함수를 쓰면 메뉴와 문이 갈라지지 않는다. UX 필터일 뿐(실제 차단은 페이지 · 서버 액션 · RLS).
+ */
+export function canSeeMobileNavItem(
+  item: { id: string },
+  session: { capabilities: readonly string[] } | null | undefined,
+): boolean {
+  return (
+    canSeeNavItem(item, session?.capabilities) &&
+    (!isMobileOpsAdminNavItem(item.id) || hasAdminWebAccess(session))
+  );
 }
 
 /** 저장된 하단 내비 id 를 순서 있는 내비 항목으로 바꾼다(최대 개수 적용). */

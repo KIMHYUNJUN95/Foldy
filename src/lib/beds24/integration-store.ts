@@ -176,6 +176,28 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
       return typeof data === "string" && data ? data : null;
     },
 
+    async deleteRefreshToken(organizationId, purpose: Beds24IntegrationPurpose) {
+      const { error } = await db.rpc("delete_org_secret", {
+        p_organization_id: organizationId,
+        p_purpose: BEDS24_SECRET_PURPOSES[purpose],
+      } as never);
+      if (error) throw new Error(`beds24_secret_delete_failed:${error.code ?? "unknown"}`);
+    },
+
+    async markDisconnected(organizationId, id) {
+      // 줄은 남기고 상태만 끊김으로(이력 · 다시 연결 안내용). 이미 끊긴 줄은 건드리지 않는다.
+      const { data, error } = await db
+        .from("organization_integrations")
+        .update({ status: "disconnected", updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("organization_id", organizationId)
+        .eq("provider", "beds24")
+        .neq("status", "disconnected")
+        .select("id");
+      if (error) throw new Error(`beds24_integration_disconnect_failed:${error.code ?? "unknown"}`);
+      return (data ?? []).length === 1;
+    },
+
     async markRefreshSuccess(organizationId, id, options) {
       const patch: IntegrationUpdate = { last_success_at: new Date().toISOString(), last_error_code: null, last_error_at: null };
       if (options?.metadata) patch.metadata = options.metadata as Json;

@@ -77,6 +77,15 @@ vi.mock("@/lib/beds24/integration-store", () => ({
       if (!row) throw new Error("beds24_integration_reconnect_failed:no_row");
       Object.assign(row, { status: "connected", scopes: patch.scopes, metadata: patch.metadata, lastErrorCode: null });
     },
+    async deleteRefreshToken(organizationId: string, purpose: string) {
+      state.secrets.delete(`${organizationId}:${purpose}`);
+    },
+    async markDisconnected(organizationId: string, id: string) {
+      const row = state.rows.find((r) => r.id === id && r.organizationId === organizationId && r.status !== "disconnected");
+      if (!row) return false;
+      row.status = "disconnected";
+      return true;
+    },
     async readGuestMessagesFallback() {
       return false;
     },

@@ -53,6 +53,8 @@ const FEATURE_DETAIL_PATTERNS = {
   users: /^\/mobile\/users\/(?!invites$|documents$)[^/]+$/,
   /** 사용자 관리 › 서류(재류카드 R4, 2026-10-26) — 한 사람 서류 · 대신 올리기. */
   staffDocs: /^\/mobile\/users\/documents\/[^/]+$/,
+  /** 연결(PMS 0-C-3, 2026-12-03) — Slack · Beds24 연결 하나. 문서 56. */
+  integrations: /^\/mobile\/settings\/integrations\/(slack|beds24)$/,
 } as const satisfies Record<string, RegExp>;
 
 export const SPLIT_DETAIL_PATTERNS = {

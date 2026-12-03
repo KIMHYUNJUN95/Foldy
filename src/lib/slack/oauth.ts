@@ -27,11 +27,11 @@ export const SLACK_OAUTH_COOKIE = "foldy_slack_oauth";
 export const SLACK_OAUTH_COOKIE_PATH = "/api/integrations/slack";
 export const SLACK_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 /**
- * OAuth install · callback 이 돌아갈 화면 — **이 상수 하나**만 쓴다. 연결 화면(/admin/settings/integrations)은 아직 없어서
- * 지금 Slack 받는 곳을 다루는 자동화 관제실로 보낸다(`?slack=<코드>` 는 그대로). 연결 화면을 만드는 단계에서 여기만 바꾼다.
- * 관제실 문(`ops_admin.access`)이 없는 사람은 그 화면이 /admin 으로 돌려보낸다.
+ * OAuth install · callback 이 돌아갈 화면 — **이 상수 하나**만 쓴다. 회사 설정 「연결」 화면(PMS 0-C-3)의 Slack 자리로
+ * 돌아간다(`?slack=<코드>` 는 그대로 — 화면이 결과 문구를 띄운다). 보기 권한(integrations.read)이 없으면 그 화면이
+ * 설정 규칙대로 돌려보낸다.
  */
-export const SLACK_SETTINGS_PATH = "/admin/ops/automation";
+export const SLACK_SETTINGS_PATH = "/admin/settings/integrations";
 
 export type SlackOAuthConfig = { clientId: string; clientSecret: string; stateSecret: string; redirectUri: string };
 

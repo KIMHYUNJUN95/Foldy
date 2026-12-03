@@ -1444,3 +1444,9 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 시트 안에 뒤로가기 단추를 두지 않는다(교통비 날짜 시트 · 판매 캘린더 빈 기간 선택 시트의 뒤로 단추 제거 — 닫기는 끌기 · 바깥 · Esc, 되돌아가기는 기존 칩).
 - 구분선은 공용 하나(0.5px · `--separator`). 세로 구분선 · 카드 테두리 · 점선 테두리 없음.
 - 모바일 글자 굵기 700 이상은 한 화면의 큰 제목(약 22px 이상)과 금액 · 큰 숫자만, 나머지는 600. 대문자 + 자간 라벨은 문장 표기로.
+
+### 설정 › 연결 (2026-12-03, PMS 0-C-3 1차 · 커밋 전)
+- 왼쪽 메뉴 줄 「연결」(`navigation.ts` 항목 `integrations`, 아이콘 Plug) — `integrations.read` **+ 관리자 웹 접근**(`MOBILE_ADMIN_WEB_ONLY_IDS`)이 있을 때만 보인다. 메뉴 필터는 공용 `canSeeMobileNavItem(item, session)`(`navigation.ts`) 하나 — `mobile-shell.tsx` 메뉴와 화면 문(`gate.ts`)이 같은 함수라 메뉴에 없는 사람은 주소로도 못 들어온다. 주소 `/mobile/settings/integrations`(목록) · `/slack` · `/beds24`(상세).
+- 목록은 `SplitList detail="integrations"`(`split-pane.ts` 패턴 `/mobile/settings/integrations/<slack|beds24>`) — 폰은 목록 → 상세 이동, 태블릿은 오른쪽 칸. 폴드는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px — 셸 760px 대체 칸이 아니라 스스로 배치). 폰 토스트는 탭 바 위 공용 도크 높이(`--tabbar-h + 40px`).
+- 상세는 PC 패널과 같은 컴포넌트(`variant="mobile"`). Slack 채널 고르기는 공용 `BottomSheet`(X 없음), 끊기는 가운데 확인 창. 뒤로 단추 없음(밀어서 뒤로).
+- 권한 없는 사람은 `/mobile` 로, 바꾸기 권한(`integrations.manage`)이 없으면 단추 없이 읽기만. `loading.tsx` 는 `@/app/mobile/loading` 재수출. 자세한 내용 `docs/product/56-integrations-settings.md`.

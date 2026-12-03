@@ -86,6 +86,10 @@ export interface Beds24IntegrationStore {
     actorUserId: string | null,
   ): Promise<void>;
   readRefreshToken(organizationId: string, purpose: Beds24IntegrationPurpose): Promise<string | null>;
+  /** 끊기 — 이 용도의 refresh token 비밀값을 지운다(없으면 그대로). 실패하면 throw. */
+  deleteRefreshToken(organizationId: string, purpose: Beds24IntegrationPurpose): Promise<void>;
+  /** 끊기 — 줄 상태를 disconnected 로(이미 끊긴 줄은 그대로 · false). 실패하면 throw. */
+  markDisconnected(organizationId: string, id: string): Promise<boolean>;
   /** 마지막 성공 시각 · 오류 비움(상태는 바꾸지 않음). metadata 를 주면 그것도. guard 가 있으면 조건부. */
   markRefreshSuccess(
     organizationId: string,

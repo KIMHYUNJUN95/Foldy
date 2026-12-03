@@ -20,7 +20,7 @@ import {
   readBookingContext,
   redactMessageAttachments,
 } from "@/lib/guest-messages/beds24-normalize";
-import { resolveMessageOrganization, type ResolvedOrganization } from "@/lib/guest-messages/org-resolve";
+import { resolveMessageOrganization, type MessageOrganizationPin, type ResolvedOrganization } from "@/lib/guest-messages/org-resolve";
 import {
   groupMessagesByBooking,
   ingestConversationMessages,
@@ -119,6 +119,8 @@ export async function ingestBeds24WebhookMessages(args: {
   body: unknown;
   bookingPayloads: readonly Beds24JsonRecord[];
   results: readonly ProcessWebhookBookingResult[];
+  /** 연결 주소(0-C-2a) — 연결 줄의 회사로 고정 · 연결이 본 숙소 번호(`org-resolve.ts`). */
+  pinOrganization?: MessageOrganizationPin;
   now?: Date;
 }): Promise<WebhookIngestSummary> {
   const summary: WebhookIngestSummary = {
@@ -140,7 +142,7 @@ export async function ingestBeds24WebhookMessages(args: {
     summary.assumedUtcTimes = warnAssumedUtcTimes(messages, "webhook");
 
     const resolveOrg = (externalPropertyId: string | null, externalRoomId: string | null) =>
-      resolveMessageOrganization(args.supabase, { externalPropertyId, externalRoomId });
+      resolveMessageOrganization(args.supabase, { externalPropertyId, externalRoomId }, args.pinOrganization);
 
     // 예약마다 조직 찾기는 서로 기다릴 일이 없다 — 동시에(2026-11-19 성능). 같은 예약 번호는 처음 것만, 넣는 순서는 본문 순서 그대로.
     const pending: Array<{ context: NormalizedBookingContext; reservationId: string | null }> = [];

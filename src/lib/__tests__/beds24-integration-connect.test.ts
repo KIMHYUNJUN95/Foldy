@@ -80,6 +80,12 @@ vi.mock("@/lib/beds24/integration-store", () => ({
     async deleteRefreshToken(organizationId: string, purpose: string) {
       state.secrets.delete(`${organizationId}:${purpose}`);
     },
+    async writeWebhookSecret(organizationId: string, secret: string) {
+      state.secrets.set(`${organizationId}:webhook`, secret);
+    },
+    async deleteWebhookSecret(organizationId: string) {
+      state.secrets.delete(`${organizationId}:webhook`);
+    },
     async markDisconnected(organizationId: string, id: string) {
       const row = state.rows.find((r) => r.id === id && r.organizationId === organizationId && r.status !== "disconnected");
       if (!row) return false;

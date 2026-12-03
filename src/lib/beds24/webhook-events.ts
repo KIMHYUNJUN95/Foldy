@@ -84,6 +84,8 @@ export async function recordBeds24WebhookRejection(params: {
   reason: string;
   rawBody: unknown;
   contentType: string | null;
+  /** 연결 주소(0-C-2a)로 온 배달 — 연결 줄의 회사. 옛 주소는 비운다(예전 그대로). */
+  organizationId?: string | null;
 }): Promise<void> {
   try {
     let rawPayload: unknown = params.rawBody;
@@ -95,6 +97,7 @@ export async function recordBeds24WebhookRejection(params: {
     }
 
     await params.supabase.from("beds24_webhook_events").insert({
+      ...(params.organizationId ? { organization_id: params.organizationId } : {}),
       trigger_source: "webhook",
       http_status: params.httpStatus,
       processed_count: 0,

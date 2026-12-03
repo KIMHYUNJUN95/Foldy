@@ -273,18 +273,21 @@ export async function processBeds24PriceWebhook(args: {
   supabase: SupabaseClient<Database>;
   /** 배달에 조직 정보가 없으므로 방으로 거슬러 찾는다. */
   fallbackOrganizationId?: string | null;
+  /** 연결 주소(0-C-2a) — 이 회사의 방에서만 찾는다(다른 회사 방이면 모르는 방). */
+  organizationId?: string | null;
 }): Promise<PriceWebhookResult> {
   const signal = extractPriceWebhookSignal(args.body);
   if (!signal) return { handled: false, reason: "not_a_price_delivery" };
 
   // roomId → 우리 방 → 건물. 모르는 방이면 **Beds24 를 부르지 않고 끝낸다**(저쪽과 같다) —
   // 남의 계정 웹훅이나 폐기된 방으로 API 크레딧을 쓰지 않기 위해서다.
-  const roomResult = await args.supabase
+  let roomQuery = args.supabase
     .from("rooms")
     .select("organization_id, properties(external_property_id)")
     .eq("external_provider", "beds24")
-    .eq("external_room_id", signal.externalRoomId)
-    .maybeSingle();
+    .eq("external_room_id", signal.externalRoomId);
+  if (args.organizationId) roomQuery = roomQuery.eq("organization_id", args.organizationId);
+  const roomResult = await roomQuery.maybeSingle();
 
   if (roomResult.error) {
     console.error("[beds24/price-webhook] room lookup failed", roomResult.error);

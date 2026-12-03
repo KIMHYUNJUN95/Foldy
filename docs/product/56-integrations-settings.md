@@ -64,7 +64,7 @@
 - **끊기** → 확인 창 → `disconnectBeds24`. **예약 연결은 손님 메시지 연결이 살아 있으면 막는다**(`guest_messages_first` — 시안의 「함께 멈춤」 대신 먼저 손님 메시지를 끊게 함). 이때 화면 확인 창은 끊기 단추 없이 안내만(「손님 메시지 연결을 먼저 끊어 주세요」 + 「닫기」 하나) — 서버도 같은 코드로 막는다.
   - 줄은 **지우지 않고 `disconnected` 로 남는다**(다시 연결 · 기록용 — CLAUDE.md §9 「기본은 실제 삭제」의 예외, 사용자 결정 2026-12-03 · 결정 로그). 그 연결의 refresh token 비밀은 **완전히 지운다**(Vault · `organization_secret_refs`, 되살리기 없음). 비밀은 줄이 아니라 (회사, 용도) 하나에 묶이므로(같은 용도 산 줄은 하나) 「이 용도 비밀 지우기」가 더 새로운 연결의 비밀을 지우지 않게 짠다. 순서: ① 토큰 T1 읽기(읽기 오류면 아무것도 안 바꾸고 「잠시 안 돼요」, 비어 있으면 지울 것 없음) → ② T1 이 있으면 비밀 지움(**실패하면 아무것도 안 바꾸고 「잠시 안 돼요」 — 줄이 「연결됨」으로 그대로 보여 다시 누르면 처음부터**) → ③ 줄 `disconnected` 표시(조건부 — 이미 끊긴 줄이면 그대로 성공) · 토큰 캐시 비움 → ④ 비밀을 다시 읽어 T2 가 있으면(②와 ③ 사이에 다시 연결이 끼어든 것) **같은 용도의 산 줄이 없을 때만** 지움(실패는 로그만) → ⑤ T1 · (지운) T2 를 Beds24 에서 폐기(같은 값은 한 번, best effort). ③ 이 실패하면 「잠시 안 돼요」 — 비밀은 이미 지워졌으니 T1 만 폐기하고, 다시 누르면 끊김으로 끝난다.
   - **보장**: 비밀 지우기가 실패하면 연결은 화면에 그대로 남아 다시 시도할 수 있다. 같은 용도의 더 새로운 산 연결이 가진 비밀은 끊기 · 다시 연결 정리 어느 쪽도 **지우지도 폐기하지도 않는다**.
-  - 회사 웹훅 비밀(`beds24.webhook_secret`)은 **끊어도 지우지 않는다** — 연결 하나가 아니라 회사 몫이고 다른 연결 · 다시 연결이 같은 값을 쓴다.
+  - 회사 웹훅 비밀(`beds24.webhook_secret`)은 회사 몫이라 **그 회사의 마지막 산 연결을 끊을 때만 지운다**(0-C-2a, 2026-12-03) — 다른 산 연결이 있으면(예: 손님 메시지만 끊기) 남겨 예약 웹훅이 계속 받는다. 지우기는 연결이 「끊김」으로 바뀐 **뒤에만**, 직전에 산 연결이 없는지 다시 보고 한다. 실패해도 끊기는 끝나고 로그만 남는다(산 연결이 없어 그 비밀로는 아무 배달도 못 받음). 비밀 만들기 · 연결 주소 보여 주기 화면은 아직 없음(서버 `issueBeds24WebhookSecretAction` 만).
   - 누가 끊었는지는 **아직 적지 않는다**(1차 한계 — 감사 기록은 2차).
   - 끊는 사이 같은 줄을 다시 연결하던 요청이 끝나면, 다시 연결 쪽이 줄을 한 번 더 읽어 끊겨 있으면 자기가 받은 새 토큰은 늘 폐기하고, 비밀은 **같은 용도의 산 줄이 없고 · 지금 비밀이 자기가 쓴 값일 때만** 지운 뒤 `unavailable` 로 끝낸다(끊김이 이긴다 — 시험 `beds24-integration-adapter.test.ts`).
 - 보이는 숙소 번호 목록(읽기만) + 「다음 단계에서 숙소 짝짓기」. 가짜 단추 없음.
@@ -79,7 +79,7 @@
 - 모바일 폭: 폰 한 단 · **폴드(≥600)** 는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px · 줄 키 72px · 상세 머리 52px 로고) · **태블릿** 목록은 `SplitList` 목록 | 상세 칸 — 폴드 규칙은 화면 폭 기준이라 목록 칸에도 걸리므로 `.split-list[data-split="on"] .split-list__list` 덮어쓰기로 목록 칸은 폰 여백 · 줄 키(64px)로 되돌린다(상세 칸은 iframe 안 폭으로 다시 판단). 단추 · 상태 낱말 · 단계 · 카드 제목은 en/ja 에서 줄바꿈(`white-space: normal` · `overflow-wrap: anywhere`).
 - 페이지: `src/app/admin/settings/integrations/page.tsx` · `src/app/mobile/settings/integrations/{page,slack/page,beds24/page,gate}.ts(x)` + `loading.tsx` 셋.
 - 읽기: `src/lib/integrations/screen-data.ts`(server-only, 상태 + 자동화 자리 이름).
-- 액션: Slack `src/actions/slack-integration.ts`(0-A-2 그대로 + 끊기) · Beds24 화면용 `src/actions/beds24-integration.ts`(상태 · 연결 · 다시 연결 · 대체 스위치 · 끊기, 시험 `beds24-integration-actions.test.ts`). 연결 상태 보기 `src/lib/beds24/integration-status.ts`, 공용 의존성 `integration-deps.ts`.
+- 액션: Slack `src/actions/slack-integration.ts`(0-A-2 그대로 + 끊기) · Beds24 화면용 `src/actions/beds24-integration.ts`(상태 · 연결 · 다시 연결 · 대체 스위치 · 끊기 · 웹훅 비밀 만들기(0-C-2a, 화면 없음), 시험 `beds24-integration-actions.test.ts`). 연결 상태 보기 `src/lib/beds24/integration-status.ts`, 공용 의존성 `integration-deps.ts`.
 - 문구: `dictionary.integrations`(ko · ja · en) · 설정 탭 `admin.settings.white.tabIntegrations`.
 
 ## 7. 2차로 미룬 것

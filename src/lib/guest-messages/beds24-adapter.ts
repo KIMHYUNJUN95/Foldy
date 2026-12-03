@@ -13,11 +13,20 @@
  * - 부르기 전에 `gate` 를 본다(Beds24 동기화 멈춤 · 계정 쿨다운) — 막혀 있으면 부르지 않고 `rate_limited`.
  * - 응답마다 크레딧 헤더(`readBeds24Credits`)를 `onCredit` 으로 넘긴다. 429 는 `resets-in` 으로 다시 시도 시각을 정하고 `onRateLimited`.
  * - **보내기는 멱등이 아니다**: 요청이 나간 뒤의 실패(네트워크 끊김 · 5xx · 응답 줄 빠짐)는 `uncertain` — 발송 큐가 다시 보내지 않는다.
+ * - 401 은 토큰 거절(처리 전) — 캐시를 비우고 **새 토큰이 이전과 다를 때만 한 번** 다시(고정 토큰 env 면 다시 보내지 않음).
+ *   두 POST · 토큰 갱신을 합쳐 POST 한 번의 시간 제한(`BEDS24_SEND_TIMEOUT_MS`) 안에서만 — 시간이 모자라면 다시 보내지 않는다.
+ *   다시 못 보냈거나 또 401 이면 `pre_send`(`token_http_401` — 발송 큐가 미룬다). 403 은 토큰 범위 · 권한 문제일 수 있어 새 토큰으로도
+ *   같으므로 다시 보내지 않고 그 밖의 4xx 와 같이 `rejected`. Beds24 가 준 이유는 로그에 남긴다(2026-12-03 점검 수정).
  *
  * 토큰은 기존 캐시(`access-token.ts`). 토큰 · 본문은 로그에 남기지 않는다.
  */
 
-import { resolveBeds24AccessToken, type Beds24TokenState } from "@/lib/beds24/access-token";
+import {
+  BEDS24_TOKEN_REFRESH_TIMEOUT_MS,
+  invalidateBeds24AccessToken,
+  resolveBeds24AccessToken,
+  type Beds24TokenState,
+} from "@/lib/beds24/access-token";
 import { createBeds24LedgerFetch } from "@/lib/beds24/credit-ledger";
 import { readBeds24Credits } from "@/lib/beds24/credits";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
@@ -41,6 +50,8 @@ export type Beds24CallGate = () => Promise<{ blocked: false } | { blocked: true;
 export type Beds24AdapterDeps = {
   fetchImpl?: typeof fetch;
   resolveToken?: () => Promise<Beds24TokenState>;
+  /** 토큰 거절(401) 뒤 캐시 비우기. 기본: `invalidateBeds24AccessToken`. */
+  invalidateToken?: () => void;
   baseUrl?: string | null;
   now?: () => number;
   /** 기본: `BEDS24_SYNC_PAUSED` 만. 서버용(`adapter-server.ts`)은 계정 쿨다운도 본다. */
@@ -76,6 +87,18 @@ function snapshotFromHeaders(headers: Headers, nowMs: number): ChannelCreditSnap
     requestCost: credit.requestCost,
     ...(credit.limit !== undefined ? { limit: credit.limit } : {}),
   };
+}
+
+
+/** 4xx 응답 본문의 거절 이유(짧게) — 로그용. 토큰 · 본문은 담지 않는다. */
+export function beds24RejectionDetail(json: unknown): string | null {
+  const record = Array.isArray(json) ? json[0] : json;
+  if (!record || typeof record !== "object") return null;
+  const value = (record as Record<string, unknown>).error ?? (record as Record<string, unknown>).message;
+  if (typeof value === "string" && value.trim()) return value.trim().slice(0, 200);
+  const errors = (record as Record<string, unknown>).errors;
+  const first = Array.isArray(errors) && errors[0] && typeof errors[0] === "object" ? (errors[0] as Record<string, unknown>).message : null;
+  return typeof first === "string" && first.trim() ? first.trim().slice(0, 200) : null;
 }
 
 async function safeCall(fn: (() => Promise<void> | void) | undefined) {
@@ -134,13 +157,16 @@ type PostResult =
   | { kind: "pre_send"; errorCode: string }
   | { kind: "network_error" };
 
-/** Beds24 보내기 POST 한 번의 시간 제한 — 발송 바퀴 마감 계산(`outboxDeadlineFrom`)에 들어간다(라우트 60초 안). */
+/** Beds24 보내기 POST 한 번의 시간 제한 — 발송 바퀴 마감 계산(`outboxDeadlineFrom`)에 들어간다(라우트 60초 안). 401 다시 보내기도 이 안에서. */
 export const BEDS24_SEND_TIMEOUT_MS = 20_000;
+/** 401 뒤 다시 보낼 때 두 번째 POST 에 적어도 남아 있어야 하는 시간. */
+const BEDS24_RETRY_MIN_MS = 5_000;
 
 export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): GuestMessageChannelAdapter {
   const fetchImpl =
     deps.fetchImpl ?? createBeds24LedgerFetch({ feature: "guest_messages", action: "messages.send", job: "guest_messages_send" });
   const resolveToken = deps.resolveToken ?? (() => resolveBeds24AccessToken("guest-messages"));
+  const invalidateToken = deps.invalidateToken ?? invalidateBeds24AccessToken;
   const now = deps.now ?? Date.now;
   const gate = deps.gate ?? defaultBeds24Gate;
   const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : getOptionalBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "") ?? null;
@@ -149,16 +175,32 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
     if (!baseUrl) return { kind: "pre_send", errorCode: "missing_env" };
     const gated = await gate();
     if (gated.blocked) return { kind: "blocked", retryAfterSec: gated.retryAfterSec };
+    const startedAt = now();
+    const left = () => BEDS24_SEND_TIMEOUT_MS - (now() - startedAt);
     const token = await resolveToken();
     if (!token.ok) return { kind: "pre_send", errorCode: token.skipped };
+    // 토큰 해석(갱신이면 최대 5초)도 창 안 — 첫 POST 도 남은 시간만(한 번 보내기 전체가 20초를 넘지 않게).
+    const first = await postWith(token.token, payload, Math.max(1, left()));
+    if (first.kind !== "response" || first.status !== 401) return first;
+    const rejected: PostResult = { kind: "pre_send", errorCode: "token_http_401" };
+    invalidateToken();
+    if (left() < BEDS24_TOKEN_REFRESH_TIMEOUT_MS + BEDS24_RETRY_MIN_MS) return rejected;
+    const fresh = await resolveToken();
+    if (!fresh.ok) return { kind: "pre_send", errorCode: fresh.skipped };
+    if (fresh.token === token.token || left() < BEDS24_RETRY_MIN_MS) return rejected;
+    const second = await postWith(fresh.token, payload, left());
+    return second.kind === "response" && second.status === 401 ? rejected : second;
+  }
+
+  async function postWith(token: string, payload: unknown[], timeoutMs: number): Promise<PostResult> {
     try {
       const response = await fetchImpl(`${baseUrl}/bookings/messages`, {
         method: "POST",
-        headers: { accept: "application/json", "content-type": "application/json", token: token.token },
+        headers: { accept: "application/json", "content-type": "application/json", token },
         body: JSON.stringify(payload),
         cache: "no-store",
         // 사진 한 장 POST 가 매달려 발송 작업 시간 한도(60초)를 넘기지 않게 — 시간 초과는 아래 network_error(「모름」, 다시 안 보냄).
-        signal: AbortSignal.timeout(BEDS24_SEND_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const credit = snapshotFromHeaders(response.headers, now());
       await safeCall(() => deps.onCredit?.(credit));
@@ -229,6 +271,7 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
         return { kind: "failed", phase: "uncertain", errorCode: `http_${result.status}`, credit: result.credit, items: refused };
       }
       if (result.status < 200 || result.status >= 300) {
+        console.warn("[guest-messages/beds24] send rejected", { status: result.status, detail: beds24RejectionDetail(result.json) });
         return { kind: "failed", phase: "rejected", errorCode: `http_${result.status}`, credit: result.credit, items: refused };
       }
 
@@ -256,6 +299,7 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
         return { kind: "rate_limited", retryAfterSec: await rateLimited(result.credit), credit: result.credit };
       }
       if (result.status < 200 || result.status >= 300) {
+        console.warn("[guest-messages/beds24] mark read rejected", { status: result.status, detail: beds24RejectionDetail(result.json) });
         return { kind: "failed", errorCode: `http_${result.status}`, credit: result.credit };
       }
       return { kind: "ok", credit: result.credit };

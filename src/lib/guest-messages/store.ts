@@ -434,6 +434,7 @@ export async function ingestConversationMessages(
   );
 
   let sentOutbox: SentOutboxRow[] = [];
+  let pairedOutboxIds = new Set<string>();
   if (args.messages.some((message) => message.direction === "host" && !existingIds.has(message.externalId))) {
     const since = new Date(args.now.getTime() - ECHO_LOOKBACK_MS).toISOString();
     const outbox = await supabase
@@ -442,9 +443,25 @@ export async function ingestConversationMessages(
       .eq("organization_id", args.organizationId)
       .eq("conversation_id", conversation.id)
       .in("status", ["sent", "sending", "uncertain"])
-      .gte("created_at", since);
+      .gte("created_at", since)
+      .order("created_at", { ascending: true });
     if (outbox.error) throw new Error(`outbox read failed: ${outbox.error.message}`);
     sentOutbox = (outbox.data ?? []) as SentOutboxRow[];
+    // 번호 없는 큐 줄 중 메시지 줄은 이미 번호가 있는 것 — 되돌아옴이 이미 붙었다. 같은 글이 또 와도 그 줄에 다시 붙이지 않는다.
+    const unpaired = sentOutbox.filter((row) => !row.external_id).map((row) => row.id);
+    if (unpaired.length > 0) {
+      const linked = await supabase
+        .from("guest_messages")
+        .select("outbox_id, external_id")
+        .eq("organization_id", args.organizationId)
+        .in("outbox_id", unpaired);
+      if (linked.error) throw new Error(`outbox pairing read failed: ${linked.error.message}`);
+      pairedOutboxIds = new Set(
+        ((linked.data ?? []) as Array<{ outbox_id: string | null; external_id: string | null }>)
+          .filter((row) => row.outbox_id && row.external_id)
+          .map((row) => row.outbox_id as string),
+      );
+    }
   }
 
   const plan = planIngest({
@@ -452,6 +469,7 @@ export async function ingestConversationMessages(
     existingExternalIds: existingIds,
     existingUnreadExternalIds: existingUnread,
     sentOutbox,
+    pairedOutboxIds,
   });
   const nowIso = args.now.toISOString();
   result.duplicates = plan.duplicates;

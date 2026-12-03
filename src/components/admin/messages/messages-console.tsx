@@ -52,6 +52,7 @@ import { useLiveChanges } from "@/components/shared/live-refresh";
 import { guestInboxLiveSources, guestThreadLiveSources } from "@/lib/live-sources";
 import { idsOfKind, liveKeysOf, pruneLocalLeaving, touchesThread } from "@/lib/guest-messages/live-merge";
 import { leavesStatusList, stateAfterAction } from "@/lib/guest-messages/row-leave";
+import { selectionAfterFilterChange } from "@/components/guest-messages/inbox-selection";
 import { settleWrite } from "@/lib/guest-messages/settle-write";
 import { StallNoticeLine } from "@/components/guest-messages/stall-notice";
 import { BuildingGuestInfoPanel } from "@/components/admin/messages/building-guest-info-panel";
@@ -148,6 +149,22 @@ export function MessagesConsole({
     const pruned = pruneLocalLeaving(leaving, list?.rows ?? []);
     if (pruned !== leaving) setLeaving(pruned);
   }
+  // 업무 만들기(6단계) — 열면 오른쪽 패널이 만들기 칸이 되고 손님 말을 눌러 붙인다(시안 R2Task).
+  const [taskKind, setTaskKind] = useState<LinkTargetType | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  // 필터를 바꿔 새 목록이 오면 고른 대화가 새 목록에 없을 때 선택을 옮긴다(안 그러면 오른쪽에 필터 밖 대화가 남는다).
+  const filterKey = `${status}|${building ?? ""}|${channel}`;
+  const [seenFilterKey, setSeenFilterKey] = useState(filterKey);
+  if (seenFilterKey !== filterKey) {
+    setSeenFilterKey(filterKey);
+    const next = selectionAfterFilterChange(selected, data?.rows, selectedId);
+    if (next !== selected) {
+      setSelected(next);
+      setSnoozeOpen(false);
+      setTaskKind(null);
+      setPicked(new Set());
+    }
+  }
   const controller = useThread(selected, initialThread);
   const thread = controller.thread;
   const follow = useThreadFollow(thread);
@@ -180,9 +197,6 @@ export function MessagesConsole({
     onFlush: () => refreshThread(),
     onCatchUp: () => refreshThread(),
   });
-  // 업무 만들기(6단계) — 열면 오른쪽 패널이 만들기 칸이 되고 손님 말을 눌러 붙인다(시안 R2Task).
-  const [taskKind, setTaskKind] = useState<LinkTargetType | null>(null);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const openTask = (kind: LinkTargetType) => {
     setTaskKind(kind);
     if (picked.size === 0 && thread) {

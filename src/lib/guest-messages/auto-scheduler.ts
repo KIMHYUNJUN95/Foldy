@@ -803,11 +803,26 @@ async function enqueueDueAutoRuns(
 
 const SOURCE_ID_RE = /^\d{1,15}$/;
 
-/** 켜 둔 자동 안내 규칙이 하나라도 있는 조직. 읽기 실패(표 없음 포함)는 빈 집합 — 웹훅 뒤 계획을 건너뛴다. */
-async function loadOrgsWithEnabledRules(db: Client): Promise<Set<string>> {
-  const { data, error } = await untyped(db).from("auto_message_rules").select("organization_id").eq("enabled", true).limit(PAGE);
-  if (error) return new Set();
-  return new Set(((data ?? []) as Array<{ organization_id: string }>).map((row) => row.organization_id));
+/**
+ * 켜 둔 자동 안내 규칙이 하나라도 있는 조직. 읽기 실패(표 없음 포함)는 던진다 — 「켜 둔 규칙 없음」과 구분되게(2026-12-03 점검 수정).
+ * 부르는 쪽(웹훅 뒤 계획)은 잡아서 오류 로그를 남기고 그 계획만 건너뛴다(웹훅 응답 · 예약 처리와 무관, 정기 실행이 다시 계획).
+ * 규칙이 많아도 빠지는 회사가 없게 끝까지 페이지로 읽는다(2026-12-03 점검 수정 — 전에는 첫 1,000줄만).
+ */
+export async function loadOrgsWithEnabledRules(db: Client): Promise<Set<string>> {
+  const orgs = new Set<string>();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await untyped(db)
+      .from("auto_message_rules")
+      .select("organization_id")
+      .eq("enabled", true)
+      .order("organization_id", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(`enabled rules read failed: ${error.message}`);
+    const rows = (data ?? []) as Array<{ organization_id: string }>;
+    for (const row of rows) orgs.add(row.organization_id);
+    if (rows.length < PAGE) return orgs;
+  }
 }
 
 /**
@@ -822,7 +837,7 @@ export async function planAutoMessagesAfterWebhook(
 ): Promise<void> {
   try {
     // 켜 둔 규칙이 있는 조직만 — 하나도 없으면(기본값 · 대부분의 웹훅) 예약 조회 · 앞부분 LIKE 를 아예 하지 않는다.
-    // 표가 아직 없으면(202611130004 전) 여기서 조용히 끝난다.
+    // 규칙 표를 못 읽으면(표 없음 포함) 던진다 — 아래 catch 가 오류 로그를 남기고 이번 계획만 건너뛴다(정기 실행이 다시 계획).
     const enabledOrgs = await loadOrgsWithEnabledRules(db);
     if (enabledOrgs.size === 0) return;
     const reservationIds = new Set<string>();
@@ -863,7 +878,7 @@ export async function planAutoMessagesAfterWebhook(
       try {
         await runAutoMessagePlanner(db, organizationId, { now, reservationIds: [...ids], enqueue: false });
       } catch (error) {
-        // 표가 아직 없으면(202611130004 전) 조용히 넘어간다 — 웹훅 · 예약 처리와 무관.
+        // 한 조직의 계획 실패는 오류 로그만 남기고 다음 조직으로 — 웹훅 · 예약 처리와 무관.
         console.error("[guest-messages/auto] webhook plan failed", error instanceof Error ? error.message : "unknown");
       }
     }

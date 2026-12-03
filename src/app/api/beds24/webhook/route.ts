@@ -421,7 +421,7 @@ export async function POST(request: NextRequest) {
             body,
             bookingPayloads,
             resolveOrganizationId: async (ids) =>
-              (await resolveMessageOrganization(supabase, ids, organizationIdDefault)).organizationId,
+              (await resolveMessageOrganization(supabase, ids)).organizationId,
             orgAllowsCapture: (organizationId) => isWebhookCaptureEnabledForOrg(supabase, organizationId),
           }).catch((error: unknown) => {
             console.error("[beds24/webhook] capture org check failed — not capturing", {
@@ -462,7 +462,6 @@ export async function POST(request: NextRequest) {
         body,
         bookingPayloads,
         results,
-        organizationIdDefault,
       });
       // 방금 들어온 메시지의 Airbnb 사진만 Foldy 저장소로 복사(47 §5-8) — 밀린 것은 건드리지 않는다(따라잡기 라우트 몫).
       // 조직마다 6개 · 20초, 던지지 않음. Beds24 호출 없음.

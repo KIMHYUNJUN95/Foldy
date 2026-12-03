@@ -70,13 +70,15 @@ export function planIngest(args: {
   /** 이미 있는 줄 중 `read_at` 이 비어 있는 번호. */
   existingUnreadExternalIds?: ReadonlySet<string>;
   sentOutbox: readonly SentOutboxRow[];
+  /** 메시지 줄이 이미 Beds24 번호를 가진 큐 줄 — 되돌아옴이 이미 붙었다(큐 줄 번호 쓰기만 놓침). 다시 짝짓지 않는다. */
+  pairedOutboxIds?: ReadonlySet<string>;
 }): IngestPlan {
   const inserts: NormalizedMessage[] = [];
   const markRead = new Set<string>();
   const echoMerges: EchoMerge[] = [];
   let duplicates = 0;
   const seen = new Set<string>();
-  const usedOutbox = new Set<string>();
+  const usedOutbox = new Set<string>(args.pairedOutboxIds ?? []);
   const byExternal = new Map<string, SentOutboxRow>();
   for (const row of args.sentOutbox) {
     if (!row.external_id) continue;

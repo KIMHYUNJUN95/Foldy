@@ -609,7 +609,7 @@ describe("웹훅 뒤 그 예약만 다시 읽기", () => {
 describe("웹훅 받기가 다시 읽을 예약을 돌려준다", () => {
   it("「?」가 든 새 줄이 들어간 예약만, 예약마다 한 번", async () => {
     const { ingestBeds24WebhookMessages } = await import("@/lib/guest-messages/webhook-ingest");
-    const fake = seedDb();
+    const fake = seedDb({ properties: [{ id: "p1", organization_id: ORG, external_provider: "beds24", external_property_id: "1" }] });
     const summary = await ingestBeds24WebhookMessages({
       supabase: fake.client as never,
       body: {
@@ -621,7 +621,6 @@ describe("웹훅 받기가 다시 읽을 예약을 돌려준다", () => {
       },
       bookingPayloads: [{ id: 5001, propertyId: 1, roomId: 2, status: "confirmed" }],
       results: [],
-      organizationIdDefault: ORG,
       now: NOW,
     });
     expect(summary.emojiSuspects).toEqual([

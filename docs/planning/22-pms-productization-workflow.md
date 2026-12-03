@@ -186,6 +186,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 공급자 어댑터 인터페이스 — Beds24 가 첫 구현, 연결 · 동기화 · 쓰기를 뒤로 모음
 - [ ] `beds24_sync_state`(전역 한 줄) · `beds24_sync_locks` · 크레딧 장부(`credential_key='main'`)를 연결별로 — 크레딧 헤더 이름 두 가지 다 읽기(문서 17 §9-1)
 - [ ] 웹훅 조직 판별(K2) — 주소 id + **연결별 비밀 헤더**(Beds24 에 서명 없음), `BEDS24_DEFAULT_ORGANIZATION_ID` 떨어뜨리기 제거
+  - 2026-12-03 손님 메시지 갈래는 먼저 끝: 웹훅 받기 · 보정 조회가 매핑 한 회사일 때만 넣고 기본 회사로 떨어지지 않음(`org-resolve.ts` · `webhook-ingest.ts` · `reconcile.ts`, 엄격 읽기 `readMappedOrganizationIds({strict})`). 과거 가져오기도 엄격 읽기(`backfill.ts`). 남은 곳: 예약 처리 갈래(`pickWebhookOrganizationId` 기본값) · 연결별 주소 id · 비밀 헤더 · 출입 코드 가림이 코드에 박힌 건물 목록(`buildingBaseFor`) 기준 — 지금은 목록에 없는 건물이면 숫자를 모두 가림, 회사 DB(`property_operation_infos`) 기준으로 바꾸기. · 여러 회사가 Beds24 계정 하나를 같이 쓸 때 401 → 토큰 갱신이 서로 토큰을 밀어낼 수 있는지 Beds24 문서로 확인(추측, 폭주는 아님 — 한 번만 다시 보내고 5분 미룸).
 - [ ] 토큰 갱신은 응답 `expiresIn` 을 읽음(고정값 금지), 30일 안 쓰면 만료되는 refresh 대비 상태 표시
 - [ ] 파트너 토큰 방식: 연결 고객 목록 30분 확인 + 「지금 확인」, 403 = 연결 끊김
 - [ ] 크론(정합 6시간 · 매일 · 가격 15분)이 연결마다 돌게, 크레딧 한도는 계정별

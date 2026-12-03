@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
-import { isGuestMessageSendEnabled, outboxDeadlineFrom, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
+import { isGuestMessageSendEnabled, outboxDeadlineFrom, rotateOrganizations, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 손님 메시지 발송 큐 한 바퀴 — docs/product/47-guest-messaging.md §4-1 · 2단계.
@@ -26,7 +26,9 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "organization_lookup_failed" }, { status: 500 });
   }
   const results: Array<{ organizationId: string; ran: boolean; reason?: string; error?: string }> = [];
-  for (const { id } of (orgs.data ?? []) as Array<{ id: string }>) {
+  // 실행마다 시작 회사를 바꾼다 — 시간 한도에 걸려도 늘 같은 회사가 밀리지 않게.
+  const organizationIds = rotateOrganizations(((orgs.data ?? []) as Array<{ id: string }>).map((row) => row.id), Date.now());
+  for (const id of organizationIds) {
     if (Date.now() >= deadlineMs) {
       // 남은 조직은 다음 실행(5분)이 집는다.
       results.push({ organizationId: id, ran: false, reason: "time_budget" });
@@ -41,7 +43,8 @@ async function handle(request: NextRequest) {
     }
   }
   const failed = results.some((row) => row.error);
-  return NextResponse.json({ ok: !failed, results }, { status: failed ? 207 : 200 });
+  const skipped = results.filter((row) => row.reason === "time_budget").length;
+  return NextResponse.json({ ok: !failed, skipped, results }, { status: failed ? 207 : 200 });
 }
 
 export async function GET(request: NextRequest) {

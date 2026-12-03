@@ -26,15 +26,16 @@ function isUuid(value: string | null) {
 }
 
 async function handle(request: NextRequest) {
-  if (isBeds24SyncPaused()) {
-    return NextResponse.json({ ok: true, paused: true }, { status: 202 });
-  }
+  // 인가가 먼저 — 멈춤 상태도 인가된 호출에만 알려 준다(2026-12-03 점검 수정).
   const auth = await authorizeGuestMessagesCron(request, getSupabaseServiceClient);
   if (!auth.ok) {
     return NextResponse.json(
       { ok: false, error: auth.status === 404 ? "not_found" : "forbidden" },
       { status: auth.status },
     );
+  }
+  if (isBeds24SyncPaused()) {
+    return NextResponse.json({ ok: true, paused: true }, { status: 202 });
   }
 
   const organizationIdParam = request.nextUrl.searchParams.get("organizationId");

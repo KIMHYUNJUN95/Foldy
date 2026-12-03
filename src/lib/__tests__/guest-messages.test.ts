@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createBeds24GuestMessageAdapter, outboundChannelRefusal } from "@/lib/guest-messages/beds24-adapter";
+import { BEDS24_SEND_TIMEOUT_MS, createBeds24GuestMessageAdapter, outboundChannelRefusal } from "@/lib/guest-messages/beds24-adapter";
 import {
   classifyGuestChannel,
   extractBeds24WebhookMessages,
@@ -19,7 +19,7 @@ import {
   type ConversationStateFields,
 } from "@/lib/guest-messages/ingest-plan";
 import { decideMessageOrganization, decideReconcileOrganization } from "@/lib/guest-messages/org-resolve";
-import { processOutboxBatch, type OutboxRow } from "@/lib/guest-messages/outbox";
+import { OUTBOX_PRE_SEND_MAX_AGE_MS, processOutboxBatch, type OutboxRow } from "@/lib/guest-messages/outbox";
 import { getDictionary } from "@/lib/i18n";
 import { bookingStateCategory, computeWaiting, isLongWait } from "@/lib/guest-messages/waiting";
 import { waitBadge, waitingText } from "@/components/guest-messages/gm-format";
@@ -540,7 +540,7 @@ describe("processOutboxBatch", () => {
     expect(result.updates).toEqual([expect.objectContaining({ id: "r1", status: "uncertain" })]);
   });
 
-  it("pre-send failures (env / token) re-queue without counting an attempt and stop the round", async () => {
+  it("pre-send failures (env / token) re-queue with the attempt count unchanged and stop the round", async () => {
     const { adapter, calls } = fakeAdapter(() => ({ kind: "failed", phase: "pre_send", errorCode: "guest-messages:missing-token", credit: null, items: [] }));
     const result = await processOutboxBatch({
       rows: [row({ id: "r1", attempts: 3 }), row({ id: "a1", kind: "auto" })],
@@ -555,6 +555,27 @@ describe("processOutboxBatch", () => {
     ]);
     expect(result.stoppedReason).toBe("pre_send");
     expect(result.deferredIds).toEqual(["a1"]);
+  });
+
+  it("pre-send failures stop re-queuing once the row is older than the age cap — fails with the token reason (2026-12-03)", async () => {
+    const { adapter } = fakeAdapter(() => ({ kind: "failed", phase: "pre_send", errorCode: "token_http_401", credit: null, items: [] }));
+    const old = new Date(now.getTime() - OUTBOX_PRE_SEND_MAX_AGE_MS).toISOString();
+    const result = await processOutboxBatch({
+      rows: [row({ id: "r1", attempts: 1, created_at: old })],
+      adapter,
+      creditReserve: 20,
+      credit: unknownCredit,
+      now,
+    });
+    expect(result.updates).toEqual([
+      expect.objectContaining({ id: "r1", status: "failed", attempts: 1, error_code: "token_http_401" }),
+    ]);
+  });
+
+  it("pre-send failures never use up the photo-download tries (attempts) — a young row keeps re-queuing", async () => {
+    const { adapter } = fakeAdapter(() => ({ kind: "failed", phase: "pre_send", errorCode: "token_http_401", credit: null, items: [] }));
+    const result = await processOutboxBatch({ rows: [row({ id: "r1", attempts: 2 })], adapter, creditReserve: 20, credit: unknownCredit, now });
+    expect(result.updates).toEqual([expect.objectContaining({ id: "r1", status: "queued", attempts: 2, error_code: "token_http_401" })]);
   });
 
   it("a 4xx rejection fails without retry", async () => {
@@ -670,6 +691,114 @@ describe("Beds24 adapter send / markRead", () => {
     expect(bad).toMatchObject({ kind: "failed", phase: "rejected", errorCode: "http_400" });
   });
 
+  it("401 / 403: clears the token cache and retries once with a fresh token (2026-12-03)", async () => {
+    const tokens = ["old", "new"];
+    const invalidateToken = vi.fn();
+    const seen: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const token = String((init?.headers as Record<string, string>).token);
+      seen.push(token);
+      return token === "old" ? response(401, { error: "Token is invalid" }) : response(200, [{ success: true, new: { id: 77 } }]);
+    });
+    const adapter = adapterWith(fetchImpl, { resolveToken: async () => ({ ok: true, token: tokens.shift() ?? "new" }), invalidateToken });
+    const outcome = await adapter.send([{ outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" }]);
+    expect(seen).toEqual(["old", "new"]);
+    expect(invalidateToken).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ kind: "sent", items: [{ outboxId: "o1", ok: true, externalId: "77" }] });
+  });
+
+  it("401 twice is pre_send (nothing was processed) — never rejected, never retried a third time", async () => {
+    const invalidateToken = vi.fn();
+    const fetchImpl = vi.fn(async () => response(401, { error: "denied" }));
+    let issued = 0;
+    const adapter = adapterWith(fetchImpl, { invalidateToken, resolveToken: async () => ({ ok: true, token: `t${++issued}` }) });
+    const send = await adapter.send([{ outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" }]);
+    expect(send).toMatchObject({ kind: "failed", phase: "pre_send", errorCode: "token_http_401" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const read = await adapter.markRead(["5001"]);
+    expect(read).toMatchObject({ kind: "failed", errorCode: "token_http_401" });
+    expect(invalidateToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("403 is not retried with a new token (scope / permission) — rejected like other 4xx", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const invalidateToken = vi.fn();
+    const fetchImpl = vi.fn(async () => response(403, { error: "no access to property" }));
+    const send = await adapterWith(fetchImpl, { invalidateToken }).send([{ outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" }]);
+    expect(send).toMatchObject({ kind: "failed", phase: "rejected", errorCode: "http_403" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(invalidateToken).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("401 with a fixed token (refresh gives the same token) is pre_send at once — no second POST", async () => {
+    const invalidateToken = vi.fn();
+    const fetchImpl = vi.fn(async () => response(401, { error: "denied" }));
+    const outcome = await adapterWith(fetchImpl, { invalidateToken }).send([{ outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" }]);
+    expect(outcome).toMatchObject({ kind: "failed", phase: "pre_send", errorCode: "token_http_401" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(invalidateToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("first POST also gets only the time left after the token lookup — one send stays inside the 20s window", async () => {
+    let clock = nowMs;
+    const timeouts: number[] = [];
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      timeouts.push(ms);
+      return real(ms);
+    });
+    const fetchImpl = vi.fn(async () => response(200, [{ success: true, new: { id: 77 } }]));
+    await adapterWith(fetchImpl, {
+      now: () => clock,
+      resolveToken: async () => {
+        clock += 4_000;
+        return { ok: true, token: "t" };
+      },
+    }).send([{ outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" }]);
+    spy.mockRestore();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(timeouts).toEqual([BEDS24_SEND_TIMEOUT_MS - 4_000]);
+  });
+  it("401 retry stays inside one POST time limit — late 401 is pre_send, the retry POST gets only the time left", async () => {
+    let clock = nowMs;
+    const tokens = ["old", "new"];
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const slow = vi.fn(async () => {
+      clock += BEDS24_SEND_TIMEOUT_MS - 1_000;
+      return response(401, {});
+    });
+    const late = await adapterWith(slow, { now: () => clock, resolveToken: async () => ({ ok: true, token: tokens.shift() ?? "new" }) }).send([
+      { outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" },
+    ]);
+    expect(late).toMatchObject({ kind: "failed", phase: "pre_send", errorCode: "token_http_401" });
+    expect(slow).toHaveBeenCalledTimes(1);
+
+    clock = nowMs;
+    const again = ["old", "new"];
+    const quick = vi.fn(async (_url: string, init?: RequestInit) => {
+      signals.push(init?.signal);
+      clock += 2_000;
+      return String((init?.headers as Record<string, string>).token) === "old" ? response(401, {}) : response(200, [{ success: true, new: { id: 5 } }]);
+    });
+    const ok = await adapterWith(quick, { now: () => clock, resolveToken: async () => ({ ok: true, token: again.shift() ?? "new" }) }).send([
+      { outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" },
+    ]);
+    expect(ok).toMatchObject({ kind: "sent" });
+    expect(quick).toHaveBeenCalledTimes(2);
+    expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it("400 stays rejected and the Beds24 reason is logged (no token)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchImpl = vi.fn(async () => response(400, { success: false, error: "bookingId not found" }));
+    const outcome = await adapterWith(fetchImpl).send([{ outboxId: "o1", providerBookingId: "111", body: "a", channel: "airbnb" }]);
+    expect(outcome).toMatchObject({ kind: "failed", phase: "rejected", errorCode: "http_400" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("[guest-messages/beds24] send rejected", { status: 400, detail: "bookingId not found" });
+    warn.mockRestore();
+  });
+
   it("429 returns retry-after from resets-in and triggers the account cooldown", async () => {
     const onRateLimited = vi.fn();
     const adapter = adapterWith(
@@ -709,17 +838,19 @@ describe("Beds24 adapter send / markRead", () => {
 describe("organization routing", () => {
   const A = "org-a";
   const B = "org-b";
-  it("flags organizations decided only by the default fallback", () => {
-    expect(decideMessageOrganization([A], B)).toEqual({ organizationId: A, viaFallback: false });
-    expect(decideMessageOrganization([], B)).toEqual({ organizationId: B, viaFallback: true });
-    expect(decideMessageOrganization([], null)).toEqual({ organizationId: null, viaFallback: false });
+  it("message organization only from a mapping to exactly one org — never the server default (2026-12-03)", () => {
+    expect(decideMessageOrganization([A])).toEqual({ organizationId: A });
+    expect(decideMessageOrganization([A, A])).toEqual({ organizationId: A });
+    expect(decideMessageOrganization([])).toEqual({ organizationId: null });
+    expect(decideMessageOrganization([A, B])).toEqual({ organizationId: null });
   });
-  it("reconcile: mapping wins, an existing conversation in another org is a mismatch (skipped)", () => {
-    expect(decideReconcileOrganization({ mapped: [A], existing: [A], fallback: null })).toEqual({ organizationId: A, viaFallback: false, mismatch: false });
-    expect(decideReconcileOrganization({ mapped: [A], existing: [B], fallback: null })).toEqual({ organizationId: null, viaFallback: false, mismatch: true });
-    expect(decideReconcileOrganization({ mapped: [], existing: [B], fallback: A })).toEqual({ organizationId: B, viaFallback: false, mismatch: false });
-    expect(decideReconcileOrganization({ mapped: [], existing: [A, B], fallback: null })).toMatchObject({ organizationId: null, mismatch: true });
-    expect(decideReconcileOrganization({ mapped: [], existing: [], fallback: A })).toEqual({ organizationId: A, viaFallback: true, mismatch: false });
+  it("reconcile: mapping wins, an existing conversation in another org is a mismatch (skipped), no default fallback", () => {
+    expect(decideReconcileOrganization({ mapped: [A], existing: [A] })).toEqual({ organizationId: A, mismatch: false });
+    expect(decideReconcileOrganization({ mapped: [A], existing: [B] })).toEqual({ organizationId: null, mismatch: true });
+    expect(decideReconcileOrganization({ mapped: [], existing: [B] })).toEqual({ organizationId: B, mismatch: false });
+    expect(decideReconcileOrganization({ mapped: [], existing: [A, B] })).toMatchObject({ organizationId: null, mismatch: true });
+    expect(decideReconcileOrganization({ mapped: [], existing: [] })).toEqual({ organizationId: null, mismatch: false });
+    expect(decideReconcileOrganization({ mapped: [A, B], existing: [] })).toEqual({ organizationId: null, mismatch: false });
   });
 });
 
@@ -918,7 +1049,6 @@ describe("webhook ingest never throws", () => {
         body: ENVELOPE,
         bookingPayloads: [ENVELOPE.booking],
         results: [],
-        organizationIdDefault: "00000000-0000-4000-8000-000000000001",
       }),
     ).resolves.toMatchObject({ messages: 2 });
     errorSpy.mockRestore();

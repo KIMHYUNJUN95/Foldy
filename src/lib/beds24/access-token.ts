@@ -14,6 +14,14 @@ export type Beds24TokenState = { ok: true; token: string } | { ok: false; skippe
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
+/** 토큰 갱신 요청의 시간 제한 — 발송의 401 다시 보내기가 POST 시간 제한 안에 끝나게(시간 초과는 refresh-request-error). */
+export const BEDS24_TOKEN_REFRESH_TIMEOUT_MS = 5_000;
+
+/** Beds24 가 토큰을 401 로 거절했을 때 — 캐시를 비워 다음 해석이 새로 받게(403 은 권한 부족이라 비우지 않는다). */
+export function invalidateBeds24AccessToken(): void {
+  cachedToken = null;
+}
+
 export async function resolveBeds24AccessToken(prefix = "beds24"): Promise<Beds24TokenState> {
   const env = getOptionalBeds24ApiEnv();
   if (!env) return { ok: false, skipped: `${prefix}:missing-env` };
@@ -29,6 +37,7 @@ export async function resolveBeds24AccessToken(prefix = "beds24"): Promise<Beds2
         method: "GET",
         headers: { accept: "application/json", refreshToken: env.refreshToken },
         cache: "no-store",
+        signal: AbortSignal.timeout(BEDS24_TOKEN_REFRESH_TIMEOUT_MS),
       },
       { feature: "auth", action: "token.refresh", job: prefix },
     );

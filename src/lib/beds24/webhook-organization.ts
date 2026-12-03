@@ -23,10 +23,15 @@ export function pickWebhookOrganizationId(args: {
   return fallback;
 }
 
-/** Beds24 건물 id → 조직, 없으면 Beds24 객실 id → 조직. 읽기 실패는 「매핑 없음」과 같다. */
+/**
+ * Beds24 건물 id → 조직, 없으면 Beds24 객실 id → 조직.
+ * 기본: 읽기 실패는 「매핑 없음」과 같다(예약 처리 — 기본값으로 떨어진다).
+ * `strict`: 읽기 실패를 던진다 — 손님 메시지 받기 · 보정 조회는 「매핑 없음」(넣지 않음)과 「못 읽음」(다음에 다시)을 나눠야 한다.
+ */
 export async function readMappedOrganizationIds(
   supabase: SupabaseClient<Database>,
   ids: { externalPropertyId: string | null; externalRoomId: string | null },
+  options: { strict?: boolean } = {},
 ): Promise<string[]> {
   if (ids.externalPropertyId) {
     const result = await supabase
@@ -34,6 +39,7 @@ export async function readMappedOrganizationIds(
       .select("organization_id")
       .eq("external_provider", "beds24")
       .eq("external_property_id", ids.externalPropertyId);
+    if (result.error && options.strict) throw new Error(`property mapping read failed: ${result.error.message}`);
     const orgIds = ((result.data ?? []) as Array<{ organization_id: string }>).map((row) => row.organization_id);
     if (!result.error && orgIds.length > 0) return orgIds;
   }
@@ -43,6 +49,7 @@ export async function readMappedOrganizationIds(
       .select("organization_id")
       .eq("external_provider", "beds24")
       .eq("external_room_id", ids.externalRoomId);
+    if (result.error && options.strict) throw new Error(`room mapping read failed: ${result.error.message}`);
     if (!result.error) {
       return ((result.data ?? []) as Array<{ organization_id: string }>).map((row) => row.organization_id);
     }

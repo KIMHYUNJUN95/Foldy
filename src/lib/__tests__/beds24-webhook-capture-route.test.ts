@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   planned: [] as Array<Array<{ sourceReservationId?: unknown }>>,
   resolveCalls: [] as unknown[][],
   captureCalls: [] as unknown[][],
-  resolve: async (): Promise<{ organizationId: string | null; viaFallback: boolean }> => ({ organizationId: "org-a", viaFallback: false }),
+  resolve: async (): Promise<{ organizationId: string | null }> => ({ organizationId: "org-a" }),
   allow: async (): Promise<boolean> => true,
 }));
 const SUPABASE = vi.hoisted(() => ({ marker: "service-client" }));
@@ -125,16 +125,16 @@ beforeEach(() => {
   state.events = [];
   state.resolveCalls = [];
   state.captureCalls = [];
-  state.resolve = async () => ({ organizationId: "org-a", viaFallback: false });
+  state.resolve = async () => ({ organizationId: "org-a" });
   state.allow = async () => true;
 });
 
 describe("라우트 → 원문 기록 회사 판정", () => {
-  it("회사 찾기에 service 클라이언트 · 예약의 건물/방 번호 · 기본 회사를, 칸 읽기에 찾은 회사를 넘긴다", async () => {
+  it("회사 찾기에 service 클라이언트 · 예약의 건물/방 번호만(기본 회사는 넘기지 않음 — 2026-12-03), 칸 읽기에 찾은 회사를 넘긴다", async () => {
     await POST(post(BODY));
     await settle();
     expect(state.resolveCalls).toEqual([
-      [SUPABASE, { externalPropertyId: "176431", externalRoomId: "708660" }, "org-default"],
+      [SUPABASE, { externalPropertyId: "176431", externalRoomId: "708660" }],
     ]);
     expect(state.captureCalls).toEqual([[SUPABASE, "org-a"]]);
     expect(state.events).toHaveLength(1);

@@ -11,7 +11,7 @@ import { REPLY_PHOTO_LIMITS } from "@/lib/guest-messages/reply-photos";
 import { convertGifToStill, prepareReplyPhoto, uploadReplyPhoto } from "@/components/guest-messages/reply-photo-upload";
 import { attachReducer, buildAttachItems, remainingSlots, type AttachItem } from "@/components/guest-messages/reply-photos-model";
 
-export type ReplyPhotoNotice = "too_large" | "unreadable" | "max" | "failed";
+export type ReplyPhotoNotice = "too_large" | "unreadable" | "max" | "failed" | "discarded";
 
 let seq = 0;
 const nextId = () => `rp-${Date.now().toString(36)}-${(seq += 1)}`;
@@ -47,6 +47,8 @@ export function useReplyPhotos(
       setCompressing(0);
       for (const controller of controllers.values()) controller.abort();
       controllers.clear();
+      // 대화를 바꾸면 붙여 둔 사진은 버린다(의도) — 사진이 있었을 때만 조용히 알린다.
+      if (itemsRef.current.length > 0) noticeRef.current("discarded");
       for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
       itemsRef.current = [];
     };

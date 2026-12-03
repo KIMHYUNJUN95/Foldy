@@ -1,44 +1,52 @@
 /**
- * 메시지 → 조직. 예약 처리와 같은 규칙(우리 DB 매핑 → 서버 기본값, `webhook-organization.ts`) — 페이로드의 조직 id 는 믿지 않는다.
- * 매핑이 없어 **기본값(`BEDS24_DEFAULT_ORGANIZATION_ID`)으로만** 정해진 경우를 알려 준다(넣기는 하되 경고 로그).
+ * 메시지 → 조직. 우리 DB 매핑(건물 · 객실 → 조직)만 쓴다 — 페이로드의 조직 id 는 믿지 않는다(`webhook-organization.ts`).
+ *
+ * 예약 처리와 달리 **서버 기본값(`BEDS24_DEFAULT_ORGANIZATION_ID`)으로 떨어지지 않는다**(2026-12-03 점검 수정): 손님 말은
+ * 한 번 잘못 들어가면 다른 회사 직원이 읽는다. 매핑이 정확히 한 회사일 때만 그 회사, 없거나 여럿이면 넣지 않는다.
+ * 매핑을 **못 읽은** 경우는 「매핑 없음」이 아니라 실패(`readFailed`) — 부르는 쪽이 실패로 세고 다음 보정 조회가 다시 본다.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
-import { pickWebhookOrganizationId, readMappedOrganizationIds } from "@/lib/beds24/webhook-organization";
+import { readMappedOrganizationIds } from "@/lib/beds24/webhook-organization";
 
-export type ResolvedOrganization = { organizationId: string | null; viaFallback: boolean };
+export type ResolvedOrganization = { organizationId: string | null; readFailed?: boolean };
 
-/** 순수 — 매핑 결과 + 기본값 → 조직 · 기본값으로만 정해졌나. */
-export function decideMessageOrganization(mapped: readonly string[], fallback: string | null): ResolvedOrganization {
-  const organizationId = pickWebhookOrganizationId({ mappedOrganizationIds: mapped, fallbackOrganizationId: fallback });
-  const viaFallback = organizationId !== null && !mapped.includes(organizationId);
-  return { organizationId, viaFallback };
+/** 순수 — 매핑이 정확히 한 회사일 때만 그 회사. */
+export function decideMessageOrganization(mapped: readonly string[]): ResolvedOrganization {
+  const unique = [...new Set(mapped.filter(Boolean))];
+  return { organizationId: unique.length === 1 ? unique[0] : null };
 }
 
 export async function resolveMessageOrganization(
   supabase: SupabaseClient<Database>,
   ids: { externalPropertyId: string | null; externalRoomId: string | null },
-  fallback: string | null,
 ): Promise<ResolvedOrganization> {
-  return decideMessageOrganization(await readMappedOrganizationIds(supabase, ids), fallback);
+  try {
+    return decideMessageOrganization(await readMappedOrganizationIds(supabase, ids, { strict: true }));
+  } catch (error) {
+    console.error("[guest-messages/org] mapping read failed", error instanceof Error ? error.message : "unknown");
+    return { organizationId: null, readFailed: true };
+  }
 }
 
 /**
  * 예약 하나의 조직 정하기 — 순수. `mapped` = 매핑 조직들, `existing` = 그 예약 번호의 기존 대화가 있는 조직들.
+ * 매핑이 한 회사면 그 회사(기존 대화가 다른 회사면 섞임 — 넣지 않음). 매핑으로 못 정하면 기존 대화가 한 회사일 때만 그 회사.
+ * `fallback` 은 받지 않는다(항상 null — 옛 호출 모양만 남김).
  */
 export function decideReconcileOrganization(args: {
   mapped: readonly string[];
   existing: readonly string[];
-  fallback: string | null;
-}): { organizationId: string | null; viaFallback: boolean; mismatch: boolean } {
-  const byMapping = decideMessageOrganization(args.mapped, args.fallback);
+  fallback?: null;
+}): { organizationId: string | null; mismatch: boolean } {
+  const byMapping = decideMessageOrganization(args.mapped).organizationId;
   const existing = [...new Set(args.existing)];
-  if (byMapping.organizationId && !byMapping.viaFallback) {
-    const mismatch = existing.length > 0 && !existing.includes(byMapping.organizationId);
-    return { organizationId: mismatch ? null : byMapping.organizationId, viaFallback: false, mismatch };
+  if (byMapping) {
+    const mismatch = existing.length > 0 && !existing.includes(byMapping);
+    return { organizationId: mismatch ? null : byMapping, mismatch };
   }
-  if (existing.length === 1) return { organizationId: existing[0], viaFallback: false, mismatch: false };
-  if (existing.length > 1) return { organizationId: null, viaFallback: false, mismatch: true };
-  return { organizationId: byMapping.organizationId, viaFallback: byMapping.viaFallback, mismatch: false };
+  if (existing.length === 1) return { organizationId: existing[0], mismatch: false };
+  if (existing.length > 1) return { organizationId: null, mismatch: true };
+  return { organizationId: null, mismatch: false };
 }

@@ -269,10 +269,21 @@ export async function runGuestOutbox(
           outboxIds: ids,
           error: saved.error.message,
         });
-        // 결과를 못 적었다 — sending 으로 두면 다음 바퀴가 못 집고, queued 로 되돌리면 두 번 나갈 수 있다. 「모름」으로.
+        // 결과를 못 적었다 — sending 으로 두면 다음 바퀴가 못 집는다. 나갔을 수 있는 줄만 「모름」(queued 면 두 번 나갈 수 있다),
+        // 확실히 안 나간 줄은 계획한 결과(실패 · 미룸)를 줄마다 한 번 더 적는다 — 거절된 줄을 queued 로 되돌리면 곧바로 다시
+        // 보낸다(2026-12-03 점검 수정). 또 못 적으면 sending 에 남고 멈춘 줄 풀기가 「모름」으로 닫는다(다시 보내지 않음).
         group.forEach((row) => handled.add(row.id));
-        await markUncertain(supabase, organizationId, ids, "save_failed");
-        counts.uncertain += ids.length;
+        const split = splitSaveFailure(group);
+        await markUncertain(supabase, organizationId, split.uncertain, "save_failed");
+        const rewritten = await rewriteResults(supabase, organizationId, split.rewrite);
+        // 실패로 다시 적힌 자동 안내 줄은 실행 줄도 맞춘다 — 아니면 큐는 failed 인데 실행 줄은 「보내는 중」에 남는다.
+        for (const row of split.rewrite) {
+          if (row.status === "failed" && rewritten.has(row.id) && rowById.get(row.id)?.kind === "auto") {
+            autoResults.push({ id: row.id, status: "failed" });
+          }
+        }
+        counts.uncertain += split.uncertain.length;
+        counts.requeued += split.rewrite.filter((row) => row.status === "queued").length;
         continue;
       }
       const savedIds = new Set(((saved.data ?? []) as Array<{ id: string }>).map((row) => row.id));
@@ -506,6 +517,52 @@ async function releaseStuckSending(supabase: Client, organizationId: string, now
     .select("id");
   if (released.error) console.error("[guest-messages/outbox] stuck release failed", released.error.message);
   else if ((released.data ?? []).length > 0) console.warn("[guest-messages/outbox] released stuck sending rows", released.data!.length);
+}
+
+/** 결과 저장 실패 때 줄 나누기 — 나갔을 수 있는 줄(sent · uncertain)은 「모름」, 확실히 안 나간 줄(failed · queued)은 그 결과를 다시 적기. */
+export function splitSaveFailure<T extends Pick<OutboxUpdate, "id" | "status">>(group: readonly T[]): { uncertain: string[]; rewrite: T[] } {
+  const uncertain: string[] = [];
+  const rewrite: T[] = [];
+  for (const row of group) {
+    if (row.status === "sent" || row.status === "uncertain") uncertain.push(row.id);
+    else rewrite.push(row);
+  }
+  return { uncertain, rewrite };
+}
+
+/** 줄마다 결과를 다시 적는다 — 실제로 적힌 줄 id 를 돌려준다(그 사이 다른 상태가 된 줄 · 저장 실패는 빠짐). */
+async function rewriteResults(supabase: Client, organizationId: string, rows: readonly OutboxUpdate[]): Promise<Set<string>> {
+  const written = new Set<string>();
+  for (const row of rows) {
+    const saved = await supabase
+      .from("guest_message_outbox")
+      .update({ status: row.status, error_code: row.error_code, attempts: row.attempts, next_try_at: row.next_try_at })
+      .eq("organization_id", organizationId)
+      .eq("id", row.id)
+      .eq("status", "sending")
+      .select("id");
+    if (saved.error) console.error("[guest-messages/outbox] result rewrite failed", { outboxId: row.id, error: saved.error.message });
+    else if ((saved.data ?? []).length > 0) written.add(row.id);
+  }
+  return written;
+}
+
+/**
+ * 정기 실행의 조직 순서 — id 순으로 놓고 실행 시각(5분 칸)마다 시작점을 한 칸씩 민다. 늘 같은 순서면 시간 한도에 걸릴 때
+ * 뒤쪽 회사가 매번 밀린다(2026-12-03 점검 수정). DB 칸 없이 시각만으로 돌린다.
+ * 전제: 크론 간격 = `slotMs`(pg_cron 5분). 간격이 칸의 배수면 늘 같은 칸에 떨어져 돌지 않으니 간격을 바꾸면 `slotMs` 도 같이 바꾼다.
+ */
+export function rotateOrganizations(ids: readonly string[], nowMs: number, slotMs = 5 * 60_000): string[] {
+  const sorted = [...new Set(ids)].sort();
+  if (sorted.length < 2) return sorted;
+  const start = Math.floor(nowMs / slotMs) % sorted.length;
+  return [...sorted.slice(start), ...sorted.slice(0, start)];
+}
+
+/** 자동 안내 라우트가 새 조직의 계획을 시작하지 않는 시각 — 60초 안에 마지막 계획 · 응답까지 끝나게. */
+export const AUTO_PLAN_MARGIN_MS = 15_000;
+export function autoPlanDeadlineFrom(startMs: number): number {
+  return startMs + OUTBOX_ROUTE_MAX_MS - AUTO_PLAN_MARGIN_MS;
 }
 
 async function markUncertain(supabase: Client, organizationId: string, ids: string[], code: string): Promise<void> {

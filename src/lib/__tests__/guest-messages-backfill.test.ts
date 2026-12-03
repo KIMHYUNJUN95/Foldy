@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 
 const account = vi.hoisted(() => ({ value: null as null | { remaining: number | null; resetsAt: number | null; requestCost: number | null; recordedAt: number; source: string } }));
 const cooldown = vi.hoisted(() => ({ active: false, activated: [] as unknown[] }));
-const mapping = vi.hoisted(() => ({ byProperty: {} as Record<string, string[]> }));
+const mapping = vi.hoisted(() => ({ byProperty: {} as Record<string, string[]>, readFails: false }));
 const credits = vi.hoisted(() => ({ recorded: [] as unknown[] }));
 
 vi.mock("@/lib/beds24/account-credit", () => ({
@@ -19,8 +19,14 @@ vi.mock("@/lib/beds24/sync-locks", () => ({
 }));
 vi.mock("@/lib/beds24/webhook-organization", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/beds24/webhook-organization")>()),
-  readMappedOrganizationIds: async (_supabase: unknown, args: { externalPropertyId: string | null }) =>
-    mapping.byProperty[args.externalPropertyId ?? ""] ?? [],
+  // 실제 함수처럼 strict 일 때만 읽기 실패를 던지고, 아니면 「매핑 없음」(빈 배열)으로 삼킨다.
+  readMappedOrganizationIds: async (_supabase: unknown, args: { externalPropertyId: string | null }, options?: { strict?: boolean }) => {
+    if (mapping.readFails) {
+      if (options?.strict) throw new Error("mapping read failed");
+      return [];
+    }
+    return mapping.byProperty[args.externalPropertyId ?? ""] ?? [];
+  },
 }));
 vi.mock("@/lib/guest-messages/adapter-server", () => ({
   recordGuestMessageCredit: async (...args: unknown[]) => {
@@ -176,6 +182,7 @@ beforeEach(() => {
   cooldown.active = false;
   cooldown.activated = [];
   mapping.byProperty = { "176431": [ORG] };
+  mapping.readFails = false;
   credits.recorded = [];
 });
 
@@ -371,6 +378,21 @@ describe("backfillGuestMessageHistory — organization routing", () => {
     expect(warn).toHaveBeenCalledWith("[guest-messages/backfill] booking skipped — organization", { providerBookingId: "200", reason: "unknown" });
     expect(state(db)).toMatchObject({ unrouted_count: 2 });
     warn.mockRestore();
+  });
+});
+
+describe("backfillGuestMessageHistory — mapping read failure", () => {
+  it("매핑을 못 읽으면 「매핑 없음」(unrouted)이 아니라 실패 예약 — 커서를 넘기지 않는다", async () => {
+    mapping.readFails = true;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const db = makeDb();
+    const { fetchImpl } = fetchFrom({ 1: () => pageResponse([raw(1, 100, "2024-01-01T00:00:00Z")], false) });
+    const result = await backfillGuestMessageHistory(ORG, {}, deps(db, fetchImpl));
+    expect(result.unrouted).toBe(0);
+    expect(result.stoppedEarly).toBe("failed_bookings");
+    expect(state(db)).toMatchObject({ status: "failed", next_page: 1, unrouted_count: 0, last_error: "failed_bookings" });
+    expect(db.tables.guest_conversations ?? []).toHaveLength(0);
+    error.mockRestore();
   });
 });
 

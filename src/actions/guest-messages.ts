@@ -14,6 +14,7 @@
  */
 
 import { after } from "next/server";
+import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
 import type { Capability } from "@/config/capabilities";
 import {
   MAX_NOTE_CHARS,
@@ -766,10 +767,15 @@ export async function previewReplyTranslation(input: {
     if (!isAllowedReplyTarget(auth.locale, guestLanguage, language)) return { ok: false, errorKey: "translation_unavailable" };
     const target = deeplTargetFor(language);
     if (!target) return { ok: false, errorKey: "translation_unavailable" };
+    const sourceLang = STAFF_DEEPL[auth.locale].slice(0, 2);
+    // 같은 글 · 같은 언어의 다시 미리보기는 짧은 캐시(회사 id 가 키에 — 회사끼리 섞이지 않음). 캐시에서 나가면 사용량도 안 센다.
+    const cacheKey = replyPreviewKey({ organizationId: auth.organizationId, text, sourceLang, targetLang: target });
+    const cached = readReplyPreview(cacheKey);
+    if (cached !== null) return { ok: true, text: cached, language };
     const result = await deeplTranslate({
       text,
       targetLang: target,
-      sourceLang: STAFF_DEEPL[auth.locale].slice(0, 2),
+      sourceLang,
       budget: createTranslationBudget({ strict: true, organizationId: auth.organizationId }),
     });
     if (result.status !== "ok") {
@@ -779,6 +785,7 @@ export async function previewReplyTranslation(input: {
       };
     }
     await recordTranslationUsage(auth.organizationId, "guest_reply", result.chars);
+    writeReplyPreview(cacheKey, result.text);
     return { ok: true, text: result.text, language };
   } catch (error) {
     logFailure("preview translate", error);

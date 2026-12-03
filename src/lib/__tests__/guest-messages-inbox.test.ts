@@ -43,6 +43,7 @@ vi.mock("@/lib/guest-messages/adapter-server", () => ({
   },
 }));
 
+import { clearReplyPreviewCache } from "@/lib/guest-messages/reply-preview-cache";
 import {
   addGuestInternalNote,
   getGuestConversation,
@@ -167,6 +168,7 @@ async function sendOne(body = "Hi"): Promise<string> {
 }
 
 beforeEach(() => {
+  clearReplyPreviewCache();
   state.session = { organization: { id: ORG }, user: { id: USER, preferredLanguage: "ko" }, capabilities: ALL };
   state.after = [];
   state.deeplCalls = 0;
@@ -604,6 +606,32 @@ describe("번역 언어 고르기 — 2026-11-13", () => {
       errorKey: "translation_unavailable",
     });
     expect(state.deeplCalls).toBe(2);
+  });
+
+  it("같은 글 · 같은 언어를 다시 미리보면 캐시 — DeepL · 사용량 기록 없이, 다른 회사 캐시는 쓰지 않는다(2026-12-03)", async () => {
+    const first = await previewReplyTranslation({ conversationId: AIRBNB, text: "체크인은 3시" });
+    expect(first).toMatchObject({ ok: true, text: "번역문", language: "en" });
+    state.deepl = { status: "ok", text: "바뀐 번역", detectedSourceLanguage: "EN", chars: 12 };
+    expect(await previewReplyTranslation({ conversationId: AIRBNB, text: "체크인은 3시" })).toEqual(first);
+    expect(state.deeplCalls).toBe(1);
+    expect(await previewReplyTranslation({ conversationId: AIRBNB, text: "체크인은 3시", targetLang: "ja" })).toMatchObject({ text: "바뀐 번역" });
+    expect(state.deeplCalls).toBe(2);
+    // 같은 글이라도 다른 회사 키 — 캐시에서 꺼내지 않는다.
+    const { readReplyPreview, replyPreviewKey } = await import("@/lib/guest-messages/reply-preview-cache");
+    expect(readReplyPreview(replyPreviewKey({ organizationId: OTHER_ORG, text: "체크인은 3시", sourceLang: "KO", targetLang: "EN-US" }))).toBeNull();
+    expect(readReplyPreview(replyPreviewKey({ organizationId: ORG, text: "체크인은 3시", sourceLang: "KO", targetLang: "EN-US" }))).toBe("번역문");
+  });
+
+  it("미리보기 캐시는 10분 뒤 · 200개를 넘으면 오래된 것부터 버린다", async () => {
+    const { readReplyPreview, writeReplyPreview, REPLY_PREVIEW_MAX_ENTRIES, REPLY_PREVIEW_TTL_MS } = await import(
+      "@/lib/guest-messages/reply-preview-cache"
+    );
+    writeReplyPreview("k0", "v0", 0);
+    expect(readReplyPreview("k0", REPLY_PREVIEW_TTL_MS - 1)).toBe("v0");
+    expect(readReplyPreview("k0", REPLY_PREVIEW_TTL_MS)).toBeNull();
+    for (let i = 0; i <= REPLY_PREVIEW_MAX_ENTRIES; i += 1) writeReplyPreview(`k${i}`, `v${i}`, 0);
+    expect(readReplyPreview("k0", 1)).toBeNull();
+    expect(readReplyPreview(`k${REPLY_PREVIEW_MAX_ENTRIES}`, 1)).toBe(`v${REPLY_PREVIEW_MAX_ENTRIES}`);
   });
 
   it("손님 언어를 몰라도 영어 · 일본어로는 번역해서 보낼 수 있다", async () => {

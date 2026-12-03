@@ -412,10 +412,13 @@ function headerCounts(
   return { awaitingCount };
 }
 
-type BuildingMap = Map<string, BuildingGuestInfo>;
+export type BuildingMap = Map<string, BuildingGuestInfo>;
 
-/** 코드 가리기에 쓸 건물 정보 — 한 요청에 **한 번만** 읽는다. 못 읽으면 null(그때는 코드처럼 보이는 숫자를 모두 가린다). */
-async function loadBuildingMap(db: Client, organizationId: string): Promise<BuildingMap | null> {
+/**
+ * 코드 가리기에 쓸 건물 정보 — 한 요청에 **한 번만** 읽는다. 못 읽으면 null(그때는 코드처럼 보이는 숫자를 모두 가린다).
+ * 예약 패널 최근 메시지(`src/actions/reservation-messages.ts`)도 같은 함수로 읽는다(2026-12-03).
+ */
+export async function loadBuildingMap(db: Client, organizationId: string): Promise<BuildingMap | null> {
   try {
     return new Map((await loadBuildingGuestInfos(db, organizationId)).map((building) => [building.canonicalName, building]));
   } catch {
@@ -432,11 +435,22 @@ export function maskHostLines(
   for (const row of rows) {
     const line = lastLines.get(row.id);
     if (!line || line.direction !== "host") continue;
-    const base = buildingBaseFor(row.property_name);
-    line.body = buildings
-      ? maskEntryCodes(line.body, codesOf(base ? (buildings.get(base.canonicalName) ?? null) : null))
-      : maskAllCodeLike(line.body);
+    line.body = maskHostText(buildings, row.property_name, line.body);
   }
+}
+
+/**
+ * 우리 쪽 글 한 줄에서 그 건물의 출입 코드를 가린다 — 건물 정보를 못 읽었거나(null) 그 건물을 못 찾으면 코드처럼 보이는 숫자를 모두 가린다.
+ * 메시지함 목록(`maskHostLines`)과 예약 패널 최근 메시지가 같이 쓴다(2026-12-03).
+ */
+export function maskHostText(buildings: BuildingMap | null, propertyName: string | null, text: string): string {
+  if (!buildings) return maskAllCodeLike(text);
+  // 건물을 못 찾거나(목록에 없는 이름 · 다른 회사 건물) 그 건물 정보가 없으면 더 가리는 쪽으로(2026-12-03 점검).
+  // 남은 일: 건물 찾기를 회사 DB(`property_operation_infos`) 기준으로 — 47 Q10.
+  const base = buildingBaseFor(propertyName);
+  const building = base ? buildings.get(base.canonicalName) : undefined;
+  if (!building) return maskAllCodeLike(text);
+  return maskEntryCodes(text, codesOf(building));
 }
 
 export type InboxRowsResult = {

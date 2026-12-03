@@ -2,7 +2,8 @@
  * Beds24 예약 웹훅 → 손님 메시지 (2026-11-12, 47 §4). `/api/beds24/webhook` 이 예약 처리 **뒤에**, 응답 뒤(`after()`)에 부른다.
  *
  * - Beds24 를 새로 부르지 않는다(크레딧 0). 본문에 실린 `messages` 만 쓴다.
- * - 조직은 예약 처리와 같은 규칙(`org-resolve.ts`). 기본값으로만 정해진 예약은 경고 로그를 남긴다(넣기는 한다).
+ * - 조직은 우리 DB 매핑만(`org-resolve.ts`) — 매핑이 정확히 한 회사일 때만 넣는다. 서버 기본값(`BEDS24_DEFAULT_ORGANIZATION_ID`)으로
+ *   떨어지지 않는다(못 정하면 `skippedNoOrganization`, 매핑을 못 읽으면 `failedBookings` — 보정 조회가 다시 본다, 2026-12-03 점검 수정).
  * - 메시지가 없어도 그 조직의 `last_webhook_at` 은 고친다(「받는 통로 멈춤」 판단, §6-2).
  * - 「?」가 든 새 줄이 들어간 예약은 `emojiSuspects` 로 돌려준다 — 라우트가 응답 뒤 그 예약만 API 로 다시 읽어 이모지를 되살린다(47 §4-0-3).
  * - **절대 던지지 않는다** — 예약 처리는 이미 끝났고, 여기 실패가 웹훅 응답을 바꾸면 안 된다.
@@ -105,7 +106,6 @@ export type WebhookIngestSummary = {
   merged: number;
   duplicates: number;
   skippedNoOrganization: number;
-  viaFallbackOrganization: number;
   assumedUtcTimes: number;
   failedBookings: number;
   /** 조직 → 이번에 새로 들어간 메시지 id — 응답 뒤 사진 사본(47 §5-8)은 이 줄들만(밀린 것은 따라잡기 라우트). */
@@ -119,7 +119,6 @@ export async function ingestBeds24WebhookMessages(args: {
   body: unknown;
   bookingPayloads: readonly Beds24JsonRecord[];
   results: readonly ProcessWebhookBookingResult[];
-  organizationIdDefault: string | null;
   now?: Date;
 }): Promise<WebhookIngestSummary> {
   const summary: WebhookIngestSummary = {
@@ -128,7 +127,6 @@ export async function ingestBeds24WebhookMessages(args: {
     merged: 0,
     duplicates: 0,
     skippedNoOrganization: 0,
-    viaFallbackOrganization: 0,
     assumedUtcTimes: 0,
     failedBookings: 0,
     mediaMessageIds: {},
@@ -142,7 +140,7 @@ export async function ingestBeds24WebhookMessages(args: {
     summary.assumedUtcTimes = warnAssumedUtcTimes(messages, "webhook");
 
     const resolveOrg = (externalPropertyId: string | null, externalRoomId: string | null) =>
-      resolveMessageOrganization(args.supabase, { externalPropertyId, externalRoomId }, args.organizationIdDefault);
+      resolveMessageOrganization(args.supabase, { externalPropertyId, externalRoomId });
 
     // 예약마다 조직 찾기는 서로 기다릴 일이 없다 — 동시에(2026-11-19 성능). 같은 예약 번호는 처음 것만, 넣는 순서는 본문 순서 그대로.
     const pending: Array<{ context: NormalizedBookingContext; reservationId: string | null }> = [];
@@ -174,14 +172,15 @@ export async function ingestBeds24WebhookMessages(args: {
       const context = entry?.context ?? group.find((message) => message.booking)?.booking ?? null;
       const organization = entry?.organization ?? (await resolveOrg(first.externalPropertyId, first.externalRoomId));
       const organizationId = organization.organizationId;
+      if (organization.readFailed) {
+        summary.failedBookings += 1;
+        console.error("[guest-messages/webhook] organization mapping read failed — skipped", { providerBookingId, messages: group.length });
+        continue;
+      }
       if (!organizationId) {
         summary.skippedNoOrganization += group.length;
         console.warn("[guest-messages/webhook] no organization for booking — skipped", { providerBookingId, messages: group.length });
         continue;
-      }
-      if (organization.viaFallback) {
-        summary.viaFallbackOrganization += 1;
-        console.warn("[guest-messages/webhook] organization only from BEDS24_DEFAULT_ORGANIZATION_ID", { providerBookingId });
       }
       touched.set(organizationId, true);
       try {

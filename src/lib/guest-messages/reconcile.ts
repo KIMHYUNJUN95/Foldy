@@ -4,14 +4,16 @@
  * **한 번 실행 = 계정 전체를 한 번 읽기**(2026-11-12 검토 반영): `GET /bookings/messages?filter=unread&maxAge=2&page=N` 을 읽고,
  * 예약마다 조직을 정해(웹훅과 같은 매핑 규칙) 웹훅과 **같은 함수**(`ingestConversationMessages`)로 넣는다.
  *
- * 조직 정하기: 매핑(건물 · 객실 → 조직)이 먼저. 매핑이 없으면 그 예약의 기존 대화가 있는 조직(하나일 때), 그래도 없으면 서버 기본값(경고).
- * 매핑 조직과 기존 대화 조직이 다르면 **넣지 않고 로그**(조직 섞임 방지).
+ * 조직 정하기: 매핑(건물 · 객실 → 조직)이 정확히 한 회사면 그 회사. 매핑으로 못 정하면 그 예약의 기존 대화가 있는 조직(하나일 때).
+ * 그래도 없으면 **넣지 않는다**(`noOrganization` — 서버 기본값으로 떨어지지 않는다, 2026-12-03 점검 수정 · 과거 가져오기와 같은 규칙).
+ * 매핑을 못 읽으면 그 예약은 `failedBookings`(다음 실행이 다시 본다). 매핑 조직과 기존 대화 조직이 다르면 **넣지 않고 로그**(조직 섞임 방지).
  *
  * 크레딧:
  * - Beds24 동기화 멈춤 · 계정 쿨다운이면 부르지 않는다.
- * - 계정 전체 마지막 기록(`readBeds24AccountCredit`, 리셋 전만 믿음)이 남겨 둘 선(`effectiveCreditReserve`) 아래면 부르지 않는다.
+ * - 계정 전체 마지막 기록(`readBeds24AccountCredit`, 리셋 전만 믿음)이 남겨 둘 선(`reconcileCreditReserve`) 아래면 부르지 않는다.
  * - 페이지마다 헤더를 기록하고(계정 + 조직 사본, 저크레딧이면 계정 쿨다운), 선 아래로 내려가면 남은 페이지를 미룬다. 429 면 계정 쿨다운.
- * - `last_reconcile_at` 은 한 페이지라도 읽었을 때만, 실패 이유는 `last_reconcile_error`.
+ * - `last_reconcile_at` 은 한 페이지라도 읽었을 때만, 실패 이유는 `last_reconcile_error`. 페이지 상한에 닿으면 `stoppedEarly: "max_pages"`
+ *   (응답에만 — 정상 종료라 `last_reconcile_error` 에는 적지 않는다).
  *
  * 정기 실행: Supabase pg_cron 15분(`202611130006_guest_messages_cron.sql`, 운영 미적용 — 적용은 사용자 허락 뒤).
  */
@@ -39,6 +41,7 @@ import {
   recordChannelState,
   resolveConversationSeed,
 } from "@/lib/guest-messages/store";
+import { SETTINGS_LIMITS } from "@/lib/guest-messages/settings-model";
 import { readGuestMessageSettings, type NormalizedMessage } from "@/lib/guest-messages/types";
 import { warnAssumedUtcTimes } from "@/lib/guest-messages/webhook-ingest";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -47,7 +50,7 @@ export const RECONCILE_MAX_AGE_DAYS = 2;
 export const RECONCILE_MAX_PAGES = 10;
 
 export type ReconcileSkip = "paused" | "cooldown" | "low_credit" | "missing_env" | "token";
-export type ReconcileStop = "low_credit" | "rate_limited" | "http_error" | "request_error";
+export type ReconcileStop = "low_credit" | "rate_limited" | "http_error" | "request_error" | "max_pages";
 
 export type ReconcileResult = {
   attempted: boolean;
@@ -60,7 +63,6 @@ export type ReconcileResult = {
   otherOrganization: number;
   noOrganization: number;
   organizationMismatch: number;
-  viaFallbackOrganization: number;
   failedBookings: number;
   assumedUtcTimes: number;
 };
@@ -98,14 +100,15 @@ export async function reconcileGuestMessages(
     otherOrganization: 0,
     noOrganization: 0,
     organizationMismatch: 0,
-    viaFallbackOrganization: 0,
     failedBookings: 0,
     assumedUtcTimes: 0,
   };
 
   const finish = async () => {
     const nowIso = now().toISOString();
-    const error = result.stoppedEarly ?? result.skipped ?? (result.failedBookings > 0 ? "failed_bookings" : null);
+    // 페이지 상한(max_pages)은 정상 종료 — 장애 칸에 적지 않는다(화면이 빨간 오류로 보임, 다음 실행이 이어 읽음).
+    const stop = result.stoppedEarly === "max_pages" ? null : result.stoppedEarly;
+    const error = stop ?? result.skipped ?? (result.failedBookings > 0 ? "failed_bookings" : null);
     for (const organizationId of organizationIds) {
       await recordChannelState(supabase, organizationId, {
         ...(result.pages > 0 ? { last_reconcile_at: nowIso } : {}),
@@ -130,17 +133,18 @@ export async function reconcileGuestMessages(
     return finish();
   }
 
-  // 남겨 둘 선 — 조직 설정 중 가장 큰 값과 계정 저크레딧 선 중 큰 쪽(계정 단위 크레딧이라).
-  const states = organizationIds.length
-    ? await supabase
-        .from("guest_message_channel_state")
-        .select("organization_id, settings, night_pause, credit_reserve, stall_hours")
-        .in("organization_id", [...organizationIds])
-    : { data: [] as Array<{ credit_reserve: number }> };
-  const reserves = ((states.data ?? []) as Array<Parameters<typeof readGuestMessageSettings>[0]>).map(
-    (row) => readGuestMessageSettings(row).creditReserve,
+  // 남겨 둘 선 — 한 회사만 보는 실행(「지금 확인하기」)은 그 회사 값, 여러 회사 실행은 플랫폼 기본값(`reconcileCreditReserve`).
+  const states =
+    organizationIds.length === 1
+      ? await supabase
+          .from("guest_message_channel_state")
+          .select("organization_id, settings, night_pause, credit_reserve, stall_hours")
+          .eq("organization_id", organizationIds[0])
+      : { data: [] };
+  const reserve = reconcileCreditReserve(
+    organizationIds.length,
+    ((states.data ?? []) as Array<Parameters<typeof readGuestMessageSettings>[0]>)[0] ?? null,
   );
-  const reserve = effectiveCreditReserve(Math.max(readGuestMessageSettings(null).creditReserve, ...reserves));
 
   const nowMs = now().getTime();
   const account = await readBeds24AccountCredit(supabase, nowMs);
@@ -201,6 +205,10 @@ export async function reconcileGuestMessages(
       if (message) collected.push(message);
     }
     if (!parsed.nextPageExists) break;
+    if (page === maxPages) {
+      result.stoppedEarly = "max_pages";
+      break;
+    }
     const remaining = knownRemainingCredit(credit, pageMs);
     if (remaining !== null && remaining < reserve) {
       result.stoppedEarly = "low_credit";
@@ -210,15 +218,15 @@ export async function reconcileGuestMessages(
   result.fetched = collected.length;
   result.assumedUtcTimes = warnAssumedUtcTimes(collected, "reconcile");
 
-  const fallbackOrganizationId = process.env.BEDS24_DEFAULT_ORGANIZATION_ID?.trim() || null;
   const wanted = new Set(organizationIds);
   for (const [providerBookingId, group] of groupMessagesByBooking(collected)) {
     const first = group[0];
     try {
-      const mapped = await readMappedOrganizationIds(supabase, {
-        externalPropertyId: first.externalPropertyId,
-        externalRoomId: first.externalRoomId,
-      });
+      const mapped = await readMappedOrganizationIds(
+        supabase,
+        { externalPropertyId: first.externalPropertyId, externalRoomId: first.externalRoomId },
+        { strict: true },
+      );
       const existing = await supabase
         .from("guest_conversations")
         .select("organization_id")
@@ -228,7 +236,6 @@ export async function reconcileGuestMessages(
       const decision = decideReconcileOrganization({
         mapped,
         existing: ((existing.data ?? []) as Array<{ organization_id: string }>).map((row) => row.organization_id),
-        fallback: fallbackOrganizationId,
       });
       if (decision.mismatch) {
         result.organizationMismatch += group.length;
@@ -243,10 +250,6 @@ export async function reconcileGuestMessages(
       if (!wanted.has(organizationId)) {
         result.otherOrganization += group.length;
         continue;
-      }
-      if (decision.viaFallback) {
-        result.viaFallbackOrganization += 1;
-        console.warn("[guest-messages/reconcile] organization only from BEDS24_DEFAULT_ORGANIZATION_ID", { providerBookingId });
       }
       const seed = await resolveConversationSeed(supabase, {
         organizationId,
@@ -277,6 +280,21 @@ export async function reconcileGuestMessages(
   }
 
   return finish();
+}
+
+/**
+ * 보정 조회가 남겨 둘 크레딧 선. Beds24 계정 하나를 모든 회사가 같이 쓰는 지금 구조에서, 여러 회사를 한 번에 읽는 실행은
+ * **플랫폼 기본값**만 쓴다 — 한 회사가 선을 높여도(최대 150) 다른 회사의 받기 보정을 멈추지 않게(2026-12-03 점검 수정).
+ * 회사 값은 그 회사 차례에서만: 한 회사 실행(「지금 확인하기」) · 발송 큐 · 과거 가져오기 · 이모지 되살리기.
+ * 어느 쪽이든 서버 상한(`SETTINGS_LIMITS.reserveMax`)으로 자르고, 계정 저크레딧 선 아래로는 내리지 않는다.
+ */
+export function reconcileCreditReserve(
+  organizationCount: number,
+  singleOrganizationState: Parameters<typeof readGuestMessageSettings>[0],
+): number {
+  const base = readGuestMessageSettings(null).creditReserve;
+  const chosen = organizationCount === 1 ? readGuestMessageSettings(singleOrganizationState).creditReserve : base;
+  return effectiveCreditReserve(Math.min(chosen, SETTINGS_LIMITS.reserveMax));
 }
 
 /** 라우트가 실패로 볼 결과인가. */

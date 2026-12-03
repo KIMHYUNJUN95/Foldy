@@ -6,6 +6,8 @@
  *
  * - 권한은 손님 메시지함과 같은 키: 보기 `guest_messages.view`, 답장은 `view` **와** `reply`. 관리자 웹 권한은 요구하지 않는다
  *   (모바일 판매 캘린더에서도 부른다 — 47 §8 「키가 기준」). 거부는 redirect 없이 `forbidden`.
+ * - 출입 코드 가림(2026-12-03): 메시지함 목록과 같은 판정(`canSeeStaffCodes` — `guest_messages.manage` 또는 `property_info.edit`)이
+ *   거짓이면 우리 쪽 글(원문 · 번역 원문)의 그 건물 코드를 같은 함수(`maskHostText`)로 가린다. 47 Q10.
  * - 예약 ↔ 대화: 먼저 `guest_conversations.reservation_id = reservations.id`, 없으면 Beds24 예약 번호
  *   (`raw_payload.id` / `bookId` / `source_reservation_id` 머리 — `providerBookingIdOf`) = `provider_booking_id`.
  * - 첫 메시지(대화가 아직 없음)는 받기 · 자동 안내와 같은 `ensureConversationForBooking`(고유 제약 + 23505 다시 읽기)으로 만들고,
@@ -23,6 +25,8 @@ import {
   replyBlockReason,
   UUID_RE,
 } from "@/lib/guest-messages/inbox-model";
+import { canSeeStaffCodes } from "@/lib/guest-messages/access-codes";
+import { loadBuildingMap, maskHostText } from "@/lib/guest-messages/inbox-server";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { ensureConversationForBooking, resolveConversationSeed } from "@/lib/guest-messages/store";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -63,7 +67,7 @@ export type LoadReservationMessagesResult =
     }
   | Failure;
 
-type Gate = { ok: true; organizationId: string; canReply: boolean } | Failure;
+type Gate = { ok: true; organizationId: string; canReply: boolean; canSeeCodes: boolean } | Failure;
 
 async function gate(write: boolean): Promise<Gate> {
   const session = await getCurrentAppSession().catch(() => null);
@@ -72,7 +76,7 @@ async function gate(write: boolean): Promise<Gate> {
   if (!caps.includes("guest_messages.view")) return { ok: false, errorKey: "forbidden" };
   const canReply = caps.includes("guest_messages.reply");
   if (write && !canReply) return { ok: false, errorKey: "forbidden" };
-  return { ok: true, organizationId: session.organization.id, canReply };
+  return { ok: true, organizationId: session.organization.id, canReply, canSeeCodes: canSeeStaffCodes(caps) };
 }
 
 function db() {
@@ -80,7 +84,7 @@ function db() {
 }
 
 type ReservationPick = { id: string; source: string | null; source_reservation_id: string | null; raw_payload: unknown };
-type ConversationPick = { id: string; channel: string | null; last_reply_at: string | null };
+type ConversationPick = { id: string; channel: string | null; last_reply_at: string | null; property_name: string | null };
 
 function rawString(payload: unknown, key: string): string | null {
   if (!payload || typeof payload !== "object") return null;
@@ -115,7 +119,7 @@ async function findConversation(
   reservation: ReservationPick,
   bookingId: string | null,
 ): Promise<ConversationPick | null> {
-  const columns = "id, channel, last_reply_at";
+  const columns = "id, channel, last_reply_at, property_name";
   const byReservation = await db()
     .from("guest_conversations")
     .select(columns)
@@ -212,13 +216,19 @@ export async function loadReservationMessages(reservationId: string): Promise<Lo
         outboxById.set(row.id, row);
     }
 
+    // 출입 코드 가림 — 메시지함 목록과 같다: 우리 쪽 글(host)만, 건물 정보는 한 번만 읽는다(못 읽으면 숫자를 모두 가림).
+    const needsMask = !auth.canSeeCodes && preview.some((row) => row.direction === "host");
+    const buildings = needsMask ? await loadBuildingMap(db(), auth.organizationId) : null;
+    const shown = (row: (typeof preview)[number], text: string | null): string | null =>
+      text === null || !needsMask || row.direction !== "host" ? text : maskHostText(buildings, conversation.property_name, text);
+
     const messages: ReservationMessagePreview[] = preview.reverse().map((row) => {
       const box = row.outbox_id ? outboxById.get(row.outbox_id) : undefined;
       return {
         id: row.id,
         direction: row.direction,
-        body: row.body,
-        bodyTranslated: row.body_translated,
+        body: shown(row, row.body) ?? "",
+        bodyTranslated: shown(row, row.body_translated),
         photoOnly: row.body.trim() === "" && Array.isArray(row.attachments) && row.attachments.length > 0,
         sentAt: row.sent_at,
         outbox: box ? { id: box.id, status: box.status, retryable: isRetryableOutbox(box.status, box.error_code) } : null,

@@ -2034,11 +2034,18 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 
 | 표 | authenticated SELECT | authenticated UPDATE | INSERT · DELETE |
 | --- | --- | --- | --- |
-| `guest_conversations` | `guest_messages.view` | `guest_messages.view` **와** `guest_messages.reply`, 칸 권한 `status` · `snooze_until` 만 | 권한 없음(서버만) |
+| `guest_conversations` | `guest_messages.view` | ~~`guest_messages.view` **와** `guest_messages.reply`, 칸 권한 `status` · `snooze_until` 만~~ **2026-12-03 회수 — 쓰기는 서버 액션만**(`202612030501`, 칸 권한 · 정책 「guest conversations: repliers can update status」 drop) | 권한 없음(서버만) |
 | `guest_messages` | `guest_messages.view` | 권한 없음 | 권한 없음 |
 | `guest_message_outbox` | `guest_messages.view` | 권한 없음 | 권한 없음 |
-| `guest_message_channel_state` | `guest_messages.manage` | `guest_messages.manage`, 칸 권한 `settings` · `night_pause` · `credit_reserve` · `stall_hours` 만 | 권한 없음 |
+| `guest_message_channel_state` | `guest_messages.manage` | ~~`guest_messages.manage`, 칸 권한 `settings` · `night_pause` · `credit_reserve` · `stall_hours` 만~~ **2026-12-03 회수 — 쓰기는 서버 액션만**(`202612030501`, 칸 권한 · 정책 「guest message channel state: managers can update settings」 drop) | 권한 없음 |
 
+- **2026-12-03 손님 메시지 점검 수정(`202612030501_guest_messages_hardening`, 운영 미적용 — 적용은 사용자 컨펌):** 위 표의 authenticated UPDATE 두 줄을 회수했다.
+  앱은 두 표를 서버 액션(service_role)으로만 쓴다 — 처리 끝 · 나중에 = `src/actions/guest-messages.ts`(`view` **와** `reply` 확인), 설정 = `src/app/admin/messages/actions.ts`(`manage` 확인 · 값 검사).
+  브라우저 · 사용자 세션 클라이언트에서 이 표를 update 하는 코드는 없었다(grep 확인). 칸 권한이 남아 있으면 브라우저에서 PostgREST 로 바로 PATCH 해 서버 검사(값 범위 등)를 건너뛸 수 있었다.
+  `revoke update (…) … from authenticated` + 표 전체 UPDATE 도 public · anon · authenticated 에서 회수 + UPDATE 정책 둘 `drop policy if exists`. SELECT 권한 · 정책은 그대로. 다시 돌려도 안전.
+  확인: 로컬 Supabase 에 두 번 적용 → authenticated · anon 의 두 표 칸 UPDATE 권한 0줄 · UPDATE 정책 0개 · SELECT 정책 2개(viewers can read · managers can read) 그대로 · 표 권한은 authenticated SELECT 만.
+  시험 `src/lib/__tests__/guest-messages-hardening-migration.test.ts`(파일 정적 검사 + PGlite 실제 역할: 적용 전 authenticated UPDATE 통과(빈틈 재현) → 적용 뒤 42501, SELECT · service_role 통과).
+  아래 2026-11-12 확인 줄의 「상태 고치기 통과 · 설정 고치기 통과」는 그때 기록이다.
 - 판정은 모두 `(select is_platform_admin()) or has_capability(organization_id, (select auth.uid()), '<키>')` — 활성 멤버 · 역할 기본값(전무 = owner) · 개인 부여 · 차단(대표 · 전무 면역)을 같이 본다. `auth.uid()` 만 보는 정책은 없다.
 - 크레딧 기록 칸(`last_credit_*` · `last_*_at`)은 일반 사용자가 못 쓴다 — 서버가 받은 응답 헤더만 쓴다. 대화의 조직 · 예약 · 손님 칸도 못 바꾼다.
 - 하위 표는 `(conversation_id, organization_id)` 복합 외래 키라 다른 조직 대화에 메시지 · 큐 줄을 붙일 수 없다(service_role 이라도). 메시지 중복 막기도 조직마다(`(organization_id, provider, external_id)`).
@@ -2056,7 +2063,7 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 ## 2026-11-13 손님 메시지 2단계 — 서버 액션 권한 · 새 표 · 함수 (`202611130001_guest_messages_stage2`, 운영 적용 2026-11-13)
 
 - 화면 쓰기는 모두 서버 액션 `src/actions/guest-messages.ts`(service_role + `organization_id` 조건). 읽기 · 번역 = `guest_messages.view`, 답장 · 내부 메모 · 처리 끝 · 나중에 · 큐 고치기/취소/다시 보내기 = `view` **와** `reply`. 관리자 웹 권한은 따로 요구하지 않는다(알바 개인 부여 — 47 §8). 다른 조직 대화 id 는 `not_found`. 읽기(목록 · 대화)는 발송 작업을 걸지 않는다(부작용 없음).
-- **판매 캘린더 예약 패널 — 손님 메시지(2026-11-26):** `src/actions/reservation-messages.ts`(PC · 모바일 공용). `loadReservationMessages` = `guest_messages.view`, `sendReservationMessage` = `view` **와** `reply` 를 서버가 확인한 뒤 service_role 로 읽고 쓴다(모든 조회에 `organization_id` 조건, 다른 조직 예약은 `not_found`). 권한이 없으면 redirect 대신 `forbidden` 결과. 대화가 없으면 첫 메시지 때 예약 · 채널에 묶인 대화를 만든다 — 멱등 키 · 글 길이 · 직접 예약 검사를 통과한 뒤에만. 발송은 메시지함과 같은 `guest_message_enqueue_reply` 함수.
+- **판매 캘린더 예약 패널 — 손님 메시지(2026-11-26):** `src/actions/reservation-messages.ts`(PC · 모바일 공용). `loadReservationMessages` = `guest_messages.view`, `sendReservationMessage` = `view` **와** `reply` 를 서버가 확인한 뒤 service_role 로 읽고 쓴다(모든 조회에 `organization_id` 조건, 다른 조직 예약은 `not_found`). 권한이 없으면 redirect 대신 `forbidden` 결과. **출입 코드 가림(2026-12-03):** 최근 메시지도 메시지함 목록과 같은 판정(`canSeeStaffCodes` — `guest_messages.manage` 또는 `property_info.edit`)이 거짓이면 우리 쪽 글(`body` · `body_translated`)의 그 건물 코드를 같은 함수(`maskHostText`, `src/lib/guest-messages/inbox-server.ts`)로 가린다 — 건물 정보를 못 읽거나, 대화의 건물이 코드 건물 목록(`buildingBaseFor`)에 없거나 그 건물 정보가 없으면 코드처럼 보이는 숫자를 모두 가림(메시지함 목록 `maskHostLines` 도 같은 함수라 같이 바뀜, 2026-12-03 점검 — 그전엔 목록에 없는 건물이면 가리지 않았다). 손님 말은 그대로(47 Q10, 시험 `reservation-messages-code-mask.test.ts`). 남은 일: 건물 찾기를 회사 DB(`property_operation_infos`) 기준으로. 대화가 없으면 첫 메시지 때 예약 · 채널에 묶인 대화를 만든다 — 멱등 키 · 글 길이 · 직접 예약 검사를 통과한 뒤에만. 발송은 메시지함과 같은 `guest_message_enqueue_reply` 함수.
 - 대화의 작성자 이름은 그 조직 `memberships` 에 있는 사람만 profiles 에서 읽는다.
 - 번역 캐시 `guest_message_translations` 는 없는 언어만 채운다 — 보기 권한만 가진 사람이 다른 사람이 본 번역을 바꿀 수 없다.
 - `translation_usage` · `guest_message_translations`: RLS 켬 · 정책 없음 · `anon` · `authenticated` 권한 회수, `service_role` 만.

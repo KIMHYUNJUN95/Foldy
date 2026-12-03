@@ -47,6 +47,7 @@ import {
   type InboxThread,
 } from "@/lib/guest-messages/inbox-model";
 import { haptic } from "@/lib/haptics";
+import { settleWrite } from "@/lib/guest-messages/settle-write";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 import { isLongWait } from "@/lib/guest-messages/waiting";
@@ -686,7 +687,10 @@ function HostMessage({
     okText: string,
   ) => {
     startTransition(async () => {
-      const result = await work();
+      const result = await settleWrite(async () => {
+        const r = await work();
+        return r.ok ? { ok: true as const } : { ok: false as const, errorKey: r.errorKey ?? ("failed" as const) };
+      });
       if (result.ok) {
         haptic("success");
         notify(okText);
@@ -970,6 +974,10 @@ export function Composer({
 
   // 답장 사진(47 §5 「사진 붙이기」) — 내부 메모 · 취소된 예약 · 사진 안 되는 채널이면 숨기고 보내지 않는다(넣어 둔 사진은 그대로).
   const photoNotice = (notice: ReplyPhotoNotice) => {
+    if (notice === "discarded") {
+      notify(copy.photoDiscarded);
+      return;
+    }
     haptic("error");
     notify(
       notice === "too_large"
@@ -1153,11 +1161,13 @@ export function Composer({
     if (target && body) {
       setPreview({ kind: "loading" });
       startTransition(async () => {
-        const result = await previewReplyTranslation({
-          conversationId: row.id,
-          text: body,
-          targetLang: target,
-        });
+        const result = await settleWrite(() =>
+          previewReplyTranslation({
+            conversationId: row.id,
+            text: body,
+            targetLang: target,
+          }),
+        );
         if (result.ok) {
           setTranslatedDraft(result.text);
           setPreview({

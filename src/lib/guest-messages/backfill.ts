@@ -333,10 +333,12 @@ async function ingestPage(
   for (const [providerBookingId, group] of groupMessagesByBooking(messages)) {
     const first = group[0];
     try {
-      const mapped = await readMappedOrganizationIds(supabase, {
-        externalPropertyId: first.externalPropertyId,
-        externalRoomId: first.externalRoomId,
-      });
+      // 매핑을 못 읽으면 「매핑 없음」(unrouted)이 아니라 실패 예약 — 다시 돌리면 다시 본다(보정 조회와 같게, 2026-12-03 점검 수정).
+      const mapped = await readMappedOrganizationIds(
+        supabase,
+        { externalPropertyId: first.externalPropertyId, externalRoomId: first.externalRoomId },
+        { strict: true },
+      );
       const existing = await supabase
         .from("guest_conversations")
         .select("organization_id")

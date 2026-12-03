@@ -103,6 +103,12 @@ export const OUTBOX_PHOTO_LIMIT = 5;
 export const OUTBOX_ATTACHMENT_TRIES = 3;
 /** 보내기 전 실패(설정 · 토큰)의 다시 시도 간격. */
 export const OUTBOX_PRE_SEND_RETRY_SEC = 5 * 60;
+/**
+ * 보내기 전 실패(설정 · 토큰 · 토큰 거절)로 미룰 수 있는 기간 — 줄을 만든 지(`created_at`) 이만큼 지났으면 그 이유로 `failed`
+ * (직원이 「다시 보내기」). 전에는 끝없이 미뤘다(2026-12-03 점검 수정). 횟수(`attempts`)로 세지 않는다 — 그 칸은 사진 읽기
+ * 다시 시도(`OUTBOX_ATTACHMENT_TRIES`)가 쓰므로, 토큰 거절 몇 번이 사진 시도를 먹으면 안 된다. 자동 안내의 「6시간 늦으면 안 보냄」과 같은 길이.
+ */
+export const OUTBOX_PRE_SEND_MAX_AGE_MS = 6 * 60 * 60_000;
 
 function mergeCredit(prev: ChannelCreditSnapshot, next: ChannelCreditSnapshot | null): ChannelCreditSnapshot {
   if (!next) return prev;
@@ -296,7 +302,14 @@ export async function processOutboxBatch(input: {
     } else if (outcome.kind === "failed") {
       for (const row of rest) {
         if (outcome.phase === "pre_send") {
-          out.push({ id: row.id, status: "queued", attempts: row.attempts, next_try_at: iso(nowMs + OUTBOX_PRE_SEND_RETRY_SEC * 1000), error_code: outcome.errorCode, external_id: null, sent_at: null });
+          // 요청이 처리되기 전이라 메시지 탓이 아니다 — 시도 횟수는 그대로, 만든 지 오래된 줄만 그만둔다.
+          const createdMs = Date.parse(row.created_at);
+          const tooOld = Number.isFinite(createdMs) && nowMs - createdMs >= OUTBOX_PRE_SEND_MAX_AGE_MS;
+          out.push(
+            tooOld
+              ? { id: row.id, status: "failed", attempts: row.attempts, next_try_at: row.next_try_at, error_code: outcome.errorCode, external_id: null, sent_at: null }
+              : { id: row.id, status: "queued", attempts: row.attempts, next_try_at: iso(nowMs + OUTBOX_PRE_SEND_RETRY_SEC * 1000), error_code: outcome.errorCode, external_id: null, sent_at: null },
+          );
         } else if (outcome.phase === "uncertain") {
           out.push({ id: row.id, status: "uncertain", attempts: row.attempts + 1, next_try_at: row.next_try_at, error_code: outcome.errorCode, external_id: null, sent_at: null });
         } else {

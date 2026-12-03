@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { beds24Fetch } from "@/lib/beds24/credit-ledger";
+import { beds24Fetch, isBeds24RefusedResponse } from "@/lib/beds24/credit-ledger";
 import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import { classifyBeds24Room } from "@/lib/beds24/room-sync";
 import { acquireBeds24Lock } from "@/lib/beds24/sync-locks";
@@ -237,6 +237,8 @@ async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
       cache: "no-store",
     }, { feature: "auth", action: "token.refresh", job: "inventory_sync" });
 
+    if (isBeds24RefusedResponse(response)) return { ok: false, skipped: "inventory:not-scoped" };
+
     if (!response.ok) {
       console.warn("[beds24/inventory] access token refresh failed", { status: response.status });
       return {
@@ -456,6 +458,21 @@ export async function syncBeds24InventoryMinimumStayThrottled(
 }
 
 export async function syncBeds24InventoryMinimumStay(
+  organizationId: string,
+  externalPropertyId: string | null,
+  supabase: SupabaseClient<Database>,
+): Promise<Beds24InventorySyncResult> {
+  // 회사 범위 밖에서 불려도(백필 · 방 동기화 후속) 그 회사 연결 · env 범위로만 Beds24 를 부른다(마지막 수정 1a).
+  const { ensureBeds24OrganizationScope } = await import("@/lib/beds24/sync-targets-server");
+  return ensureBeds24OrganizationScope(
+    supabase,
+    organizationId,
+    () => syncInventoryMinimumStayInScope(organizationId, externalPropertyId, supabase),
+    (reason) => ({ attempted: false, endpointTried: null, matchedRooms: 0, updatedRooms: 0, skipped: [`inventory:no-scope:${reason}`] }),
+  );
+}
+
+async function syncInventoryMinimumStayInScope(
   organizationId: string,
   externalPropertyId: string | null,
   supabase: SupabaseClient<Database>,

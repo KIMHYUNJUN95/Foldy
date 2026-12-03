@@ -8,8 +8,15 @@ vi.mock("@/lib/supabase/service", () => ({
   },
 }));
 
+const scopeState = vi.hoisted(() => ({ scope: { kind: "env" } as Record<string, unknown> }));
+vi.mock("@/lib/beds24/sync-targets-server", () => ({
+  resolveBeds24OrganizationScope: async () => scopeState.scope,
+}));
+
+import { currentBeds24Credential } from "@/lib/beds24/credential-context";
 import {
   BEDS24_CREDIT_WINDOW_MAX_ROWS,
+  getBeds24CreditSnapshot,
   getBeds24CreditCalls,
   getBeds24CreditDetail,
   getBeds24CreditSummary,
@@ -266,5 +273,70 @@ describe("최근 호출 한 장 — 기간 · 거르기 · 커서", () => {
     const { client } = fakeClient([windowRow(0)]);
     const detail = await getBeds24CreditDetail("org-1", "today", { supabase: client, nowMs: NOW });
     expect(detail.recentCalls).toMatchObject({ calls: [], hasMore: false });
+  });
+});
+
+describe("0-C-2b-2 ⑪ 회사 연결의 크레딧 열쇠로 읽는다 — env 넘기기 뒤에도 화면이 비지 않게", () => {
+  const CONN = "0c2b2000-0000-4000-8000-00000000000a";
+  const credential = { organizationId: "org-1", integrationId: CONN, baseUrl: "https://beds24.test", resolveToken: async () => ({ ok: true as const, token: "t" }) };
+
+  function recordingClient() {
+    const rpcArgs: unknown[] = [];
+    const eqs: Array<[string, unknown]> = [];
+    const lockNames: unknown[] = [];
+    const rpc = (_name: string, args: unknown) => {
+      rpcArgs.push(args);
+      const builder = { order: () => builder, range: () => Promise.resolve({ data: [], error: null }) };
+      return builder;
+    };
+    const from = (table: string) => {
+      const chain: Record<string, unknown> = {};
+      for (const key of ["select", "or", "gte", "is", "order", "limit"]) chain[key] = () => chain;
+      chain.eq = (column: string, value: unknown) => {
+        if (table === "beds24_sync_locks" && column === "name") lockNames.push(value);
+        else eqs.push([column, value]);
+        return chain;
+      };
+      chain.maybeSingle = () => {
+        lockNames.push(`scope:${currentBeds24Credential()?.integrationId ?? "none"}`);
+        return Promise.resolve({ data: null, error: null });
+      };
+      chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
+      return chain;
+    };
+    return { client: { rpc, from } as never, rpcArgs, eqs, lockNames };
+  }
+
+  it("연결이 있으면 integration:<id> 열쇠 · 그 연결의 계정 크레딧 · 쿨다운 줄", async () => {
+    scopeState.scope = { kind: "integration", credential };
+    const { client, rpcArgs, eqs, lockNames } = recordingClient();
+    await getBeds24CreditDetail("org-1", "today", { supabase: client, nowMs: NOW });
+    expect(rpcArgs[0]).toMatchObject({ p_credential_key: `integration:${CONN}` });
+    expect(eqs).toContainEqual(["credential_key", `integration:${CONN}`]);
+    expect(lockNames).toContain(`account_credit:${CONN}`);
+    expect(lockNames).toContain(`scope:${CONN}`);
+    scopeState.scope = { kind: "env" };
+  });
+
+  it("기본 회사 env 면 예전 그대로 'main'", async () => {
+    const { client, rpcArgs, eqs, lockNames } = recordingClient();
+    await getBeds24CreditSummary("org-1", { supabase: client, nowMs: NOW });
+    expect(rpcArgs[0]).toMatchObject({ p_credential_key: "main" });
+    expect(lockNames).toContain("account_credit");
+    expect(eqs).toEqual([]);
+  });
+
+  it("연결이 없는 회사는 아무것도 읽지 않는다 — 기본 회사 계정의 「계정 전체 작업」 줄이 남에게 보이지 않게", async () => {
+    scopeState.scope = { kind: "none", reason: "no_connection" };
+    const { client, rpcArgs, lockNames } = recordingClient();
+    const detail = await getBeds24CreditDetail("org-1", "today", { supabase: client, nowMs: NOW });
+    const calls = await getBeds24CreditCalls("org-1", { range: "today" }, { supabase: client, nowMs: NOW });
+    const snapshot = await getBeds24CreditSnapshot("org-1", { supabase: client, nowMs: NOW });
+    expect(rpcArgs).toEqual([]);
+    expect(lockNames).toEqual([]);
+    expect(detail.total).toBe(0);
+    expect(calls.calls).toEqual([]);
+    expect(snapshot.remaining ?? null).toBeNull();
+    scopeState.scope = { kind: "env" };
   });
 });

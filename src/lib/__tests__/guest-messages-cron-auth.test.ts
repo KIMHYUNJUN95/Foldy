@@ -31,7 +31,7 @@ describe("손님 메시지 정기 실행 인가", () => {
   it("CRON_SECRET 이 맞으면 DB 에 묻지 않고 통과", async () => {
     vi.stubEnv("CRON_SECRET", SECRET);
     const fake = db({ data: false, error: null });
-    expect(await authorizeGuestMessagesCron(req(SECRET), fake.client)).toEqual({ ok: true });
+    expect(await authorizeGuestMessagesCron(req(SECRET), fake.client)).toEqual({ ok: true, via: "cron_secret" });
     expect(fake.calls).toHaveLength(0);
     expect(fake.made.count).toBe(0);
   });
@@ -39,7 +39,7 @@ describe("손님 메시지 정기 실행 인가", () => {
   it("pg_cron 토큰은 guest_messages_cron_token_ok 로 대조 — 맞으면 통과(CRON_SECRET 이 없어도)", async () => {
     vi.stubEnv("CRON_SECRET", "");
     const fake = db({ data: true, error: null });
-    expect(await authorizeGuestMessagesCron(req(TOKEN), fake.client)).toEqual({ ok: true });
+    expect(await authorizeGuestMessagesCron(req(TOKEN), fake.client)).toEqual({ ok: true, via: "vault_token" });
     expect(fake.calls).toEqual([["guest_messages_cron_token_ok", { p_token: TOKEN }]]);
   });
 

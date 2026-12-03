@@ -21,6 +21,9 @@ const state = vi.hoisted(() => ({
   targets: [] as unknown[],
   calls: [] as Array<{ orgs: string[]; credential: string | null; baseUrl: unknown }>,
   throwFor: null as string | null,
+  deadlines: [] as Array<number | undefined>,
+  clock: 0,
+  spendMs: {} as Record<string, number>,
 }));
 
 vi.mock("@/lib/beds24/sync-targets-server", () => ({
@@ -52,12 +55,16 @@ function result(org: string, inserted: number, over: Partial<ReconcileResult> = 
 }
 
 vi.mock("@/lib/guest-messages/reconcile", () => ({
-  reconcileGuestMessages: vi.fn(async (orgs: string[], deps: { baseUrl?: unknown }) => {
+  reconcileGuestMessages: vi.fn(
+    async (orgs: string[], deps: { baseUrl?: unknown; deadlineMs?: number }) => {
     const credential = currentBeds24Credential();
     state.calls.push({ orgs, credential: credential?.integrationId ?? null, baseUrl: deps.baseUrl });
+    state.deadlines.push(deps.deadlineMs);
+    state.clock += state.spendMs[orgs[0]] ?? 0;
     if (state.throwFor && orgs.includes(state.throwFor)) throw new Error("boom");
     return result(orgs[0], orgs[0] === HOME ? 2 : 1, { creditsRemaining: orgs[0] === HOME ? 900 : 300 });
   }),
+  isReconcileFailure: () => false,
 }));
 
 import { mergeReconcileResults, reconcileGuestMessagesByTarget } from "@/lib/guest-messages/reconcile-targets";
@@ -65,7 +72,14 @@ import { mergeReconcileResults, reconcileGuestMessagesByTarget } from "@/lib/gue
 const supabase = {} as never;
 
 beforeEach(() => {
+  vi.restoreAllMocks();
+  // 돌아가며 순서(0-C-2b-2)의 회전 수 0 — 계획 순서 그대로.
+  vi.spyOn(Date, "now").mockReturnValue(0);
+  vi.spyOn(performance, "now").mockImplementation(() => state.clock);
   state.calls = [];
+  state.deadlines = [];
+  state.clock = 0;
+  state.spendMs = {};
   state.throwFor = null;
   vi.stubEnv("BEDS24_DEFAULT_ORGANIZATION_ID", ORG_C);
 });
@@ -117,6 +131,37 @@ describe("reconcileGuestMessagesByTarget", () => {
     const run = await reconcileGuestMessagesByTarget([ORG_C], { supabase });
     expect(state.calls).toEqual([]);
     expect(run.result.skipped).toBe("missing_env");
+  });
+});
+
+describe("0-C-2b-2 ⑧ 손님 메시지 보정 — 대상마다 시간 몫 · 돌아가며 순서", () => {
+  const three = [
+    { kind: "env", organizationIds: [HOME], fallbackOrganizationId: HOME },
+    { kind: "integration", organizationId: ORG_B, integrationId: CONN_B, use: "guest_messages" },
+    { kind: "integration", organizationId: ORG_C, integrationId: CONN_C, use: "primary" },
+  ] satisfies GuestMessagesTarget[];
+
+  it("대상마다 자기 마감(몫)을 받는다 — 남은 시간을 남은 대상 수로 나눔", async () => {
+    state.targets = three;
+    await reconcileGuestMessagesByTarget([HOME, ORG_B, ORG_C], { supabase });
+    // 앞 대상이 시간을 안 썼으면 남은 45초를 남은 둘이 나눈다.
+    expect(state.deadlines).toEqual([15_000, 22_500, 45_000]);
+  });
+
+  it("15분마다 시작 대상이 한 칸씩 밀린다", async () => {
+    state.targets = three;
+    vi.spyOn(Date, "now").mockReturnValue(15 * 60 * 1000 + 5);
+    await reconcileGuestMessagesByTarget([HOME, ORG_B, ORG_C], { supabase });
+    expect(state.calls.map((c) => c.orgs[0])).toEqual([ORG_B, ORG_C, HOME]);
+  });
+
+  it("앞 대상이 시간을 다 쓰면 뒤 대상은 돌지 않고 timeBudgetSkipped 로 남는다(실패로 세지 않음)", async () => {
+    state.targets = three;
+    state.spendMs[HOME] = 41_000;
+    const run = await reconcileGuestMessagesByTarget([HOME, ORG_B, ORG_C], { supabase });
+    expect(state.calls.map((c) => c.orgs[0])).toEqual([HOME]);
+    expect(run.failedTargets).toBe(0);
+    expect(run.timeBudgetSkipped).toEqual([ORG_B, ORG_C]);
   });
 });
 

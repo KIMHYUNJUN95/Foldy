@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
 import { syncOrganizationReviews } from "@/lib/beds24/reviews-sync";
+import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import {
   claimReviewSyncSlice,
   getReviewSyncStatus,
@@ -62,9 +63,11 @@ export async function syncReviewsNowStep(input: { runId: string | null }): Promi
   const organizationId = session.organization.id;
   const supabase = getSupabaseServiceClient();
 
-  // 크레딧은 계정 단위다 — 다른 경로가 429 를 맞아 쉬는 중이면 여기서도 쉰다.
-  const cooldown = await getBeds24Cooldown(supabase);
-  if (cooldown.active) return { error: "cooldown", ok: false, retryAt: cooldown.until };
+  // 크레딧은 계정 단위다 — 다른 경로가 429 를 맞아 쉬는 중이면 여기서도 쉰다. 이 회사 연결의 쿨다운(0-C-2b-2 ⑨). 실행 잠금은
+  // 이름에 회사가 이미 들어 있고 `reviews-sync-manual` 이 그 이름으로 직접 읽으므로 범위 밖 그대로 둔다.
+  // 쓸 연결이 없으면 기본 회사의 쿨다운을 보지 않는다 — 그대로 돌려 수집 쪽이 「연결 없음」으로 끝낸다(수정 작은 2).
+  const cooldown = await inBeds24OrganizationScope(supabase, organizationId, () => getBeds24Cooldown(supabase), () => null);
+  if (cooldown?.active) return { error: "cooldown", ok: false, retryAt: cooldown.until };
 
   let runId = typeof input.runId === "string" && input.runId ? input.runId : null;
   if (!runId) {

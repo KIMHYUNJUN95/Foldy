@@ -50,7 +50,7 @@ export async function checkGuestMessagesNow(): Promise<CheckNowResult> {
     if (claimed.data !== true) return { ok: false, errorKey: "too_soon" };
 
     const { result } = await withBeds24CreditScope({ actor: access.actor, organizationId: access.organizationId }, () =>
-      reconcileGuestMessagesByTarget([access.organizationId], { supabase: db }),
+      reconcileGuestMessagesByTarget([access.organizationId], { supabase: db, trigger: "manual" }),
     );
     const counts = result.organizations[access.organizationId] ?? { inserted: 0, merged: 0 };
     revalidatePath("/admin/messages");

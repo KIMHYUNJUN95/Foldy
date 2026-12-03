@@ -1,4 +1,4 @@
-import { beds24Fetch } from "@/lib/beds24/credit-ledger";
+import { beds24Fetch, isBeds24RefusedResponse } from "@/lib/beds24/credit-ledger";
 import { currentBeds24ApiEnv, currentBeds24Credential, type Beds24TokenState } from "@/lib/beds24/credential-context";
 
 /**
@@ -43,6 +43,8 @@ export async function resolveBeds24AccessToken(prefix = "beds24"): Promise<Beds2
       },
       { feature: "auth", action: "token.refresh", job: prefix },
     );
+    // 우리 마지막 문이 막은 것(기본 회사가 아님 · 막음 범위)은 토큰 고장이 아니다 — 「토큰 무효」로 남기지 않는다.
+    if (isBeds24RefusedResponse(response)) return { ok: false, skipped: `${prefix}:not-scoped` };
     if (!response.ok) {
       return {
         ok: false,

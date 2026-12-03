@@ -23,6 +23,7 @@ import {
 } from "@/lib/automation/reservation-fields";
 import { resolveReservationNumber } from "@/lib/reservation-display-id";
 import { getCleaningTargets } from "@/lib/cleaning-targets";
+import { resolveBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { excludePendingInquiries } from "@/lib/beds24/reservation-status";
 import { getDictionary } from "@/lib/i18n";
 import {
@@ -442,12 +443,32 @@ export async function loadAssignees(supabase: Client, organizationId: string, da
 /** 예약 데이터 관문 — 증분 정합성이 24시간 안에 돌았나(저쪽 `assertReservationDataReady` 의 24시간). */
 export const RESERVATION_GATE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 그 회사 연결의 바뀐 시각 커서(PMS 0-C-2b-2) — 연결이면 `beds24_integration_sync_state`, 기본 회사 env 면 옛 한 줄, 둘 다 없으면 null
+ * (기본 회사 커서로 남의 관문을 통과시키지 않는다).
+ */
+async function readOrganizationBookingsCursor(supabase: Client, organizationId: string): Promise<string | null> {
+  const scope = await resolveBeds24OrganizationScope(supabase, organizationId);
+  if (scope.kind === "none") return null;
+  if (scope.kind === "env") {
+    const result = await supabase.from("beds24_sync_state").select("last_modified_cursor").eq("id", true).maybeSingle();
+    return result.data?.last_modified_cursor ?? null;
+  }
+  const result = await supabase
+    .from("beds24_integration_sync_state")
+    .select("bookings_modified_cursor")
+    .eq("integration_id", scope.credential.integrationId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  return result.data?.bookings_modified_cursor ?? null;
+}
+
 export async function checkReservationGate(
   supabase: Client,
   now: Date,
+  organizationId: string,
 ): Promise<{ ok: boolean; lastSyncAt: string | null; ageMinutes: number | null }> {
-  const result = await supabase.from("beds24_sync_state").select("last_modified_cursor").eq("id", true).maybeSingle();
-  const lastSyncAt = result.data?.last_modified_cursor ?? null;
+  const lastSyncAt = await readOrganizationBookingsCursor(supabase, organizationId);
   if (!lastSyncAt) return { ageMinutes: null, lastSyncAt: null, ok: false };
   const age = now.getTime() - Date.parse(lastSyncAt);
   return { ageMinutes: Math.round(age / 60_000), lastSyncAt, ok: age <= RESERVATION_GATE_MAX_AGE_MS };

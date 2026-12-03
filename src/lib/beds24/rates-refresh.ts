@@ -72,7 +72,7 @@ export async function refreshOpsCalendarRates(args: {
     if (cooldown.active) return "cooldown";
 
     // 쓰기 작업 중이면 물러난다. 지금 쓴 값을 옛 값으로 덮으면 「되돌아갔다」로 보인다.
-    if (await hasPendingPriceJobs(args.supabase)) return "yielded_to_price_job";
+    if (await hasPendingPriceJobs(args.supabase, args.organizationId)) return "yielded_to_price_job";
 
     // 같은 화면을 여럿이 동시에 열어도 한 번만 당긴다.
     const lock = await acquireBeds24Lock(

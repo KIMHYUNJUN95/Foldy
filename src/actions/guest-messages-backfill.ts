@@ -15,6 +15,7 @@
 import { after } from "next/server";
 import { backfillGuestMessageHistory, readGuestMessageBackfillState, type BackfillMeasure } from "@/lib/guest-messages/backfill";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
+import { resolveGuestMessagesSendTarget, withGuestMessagesOrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import type { Beds24CreditActor } from "@/lib/beds24/credit-usage-types";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -110,20 +111,28 @@ export async function startGuestMessageBackfill(
   const restart = input?.restart === true;
   try {
     if (mode === "measure") {
-      const measured = await withBeds24CreditScope({ actor: access.actor, organizationId }, () =>
-        backfillGuestMessageHistory(organizationId, { mode: "measure" }),
+      const scoped = await withBeds24CreditScope({ actor: access.actor, organizationId }, () =>
+        withGuestMessagesOrganizationCredential(organizationId, () => backfillGuestMessageHistory(organizationId, { mode: "measure" })),
       );
+      if (!scoped.ok) return { ok: false, errorKey: "failed" };
+      const measured = scoped.value;
       if (measured.skipped === "too_soon") return { ok: false, errorKey: "too_soon" };
       return { ok: true, status: await readStatus(organizationId) };
     }
     const current = await readStatus(organizationId);
     if (current.status === "running") return { ok: false, errorKey: "busy" };
     if (current.status === "done" && !restart) return { ok: false, errorKey: "done" };
+    // 뒤에서 돌기 전에 자격을 먼저 본다 — 연결이 없으면 시작했다고 답하지 않는다(수정 작은 5).
+    const target = await resolveGuestMessagesSendTarget(organizationId);
+    if (target.kind === "none") return { ok: false, errorKey: "failed" };
     after(async () => {
       try {
-        await withBeds24CreditScope({ actor: access.actor, organizationId }, () =>
-          backfillGuestMessageHistory(organizationId, { mode: "run", restart }),
+        const scoped = await withBeds24CreditScope({ actor: access.actor, organizationId }, () =>
+          withGuestMessagesOrganizationCredential(organizationId, () =>
+            backfillGuestMessageHistory(organizationId, { mode: "run", restart }),
+          ),
         );
+        if (!scoped.ok) console.warn("[guest-messages/backfill] no connection", { reason: scoped.reason });
       } catch (error) {
         console.error("[guest-messages/backfill] run failed", error instanceof Error ? error.message : "unknown");
       }

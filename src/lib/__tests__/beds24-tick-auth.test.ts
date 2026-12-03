@@ -25,11 +25,11 @@ vi.mock("@/lib/beds24/sync-locks", () => ({
   getBeds24Cooldown: async () => null,
 }));
 vi.mock("@/lib/beds24/price-job-queue", () => ({ hasPendingPriceJobs: async () => false }));
-vi.mock("@/lib/beds24/price-job-worker", () => ({ runNextPriceJob: async () => null }));
-vi.mock("@/lib/beds24/price-webhook", () => ({
-  priceWebhookRunLockName: () => "x",
-  refreshBeds24Property: async () => ({}),
+vi.mock("@/lib/beds24/price-job-targets", () => ({
+  runNextScopedPriceJob: async () => null,
+  scopedPriceJobDeps: () => ({}),
 }));
+vi.mock("@/lib/beds24/tick-deferred", () => ({ refreshDeferredBeds24Properties: async () => [] }));
 
 import { POST } from "@/app/api/beds24/tick/route";
 

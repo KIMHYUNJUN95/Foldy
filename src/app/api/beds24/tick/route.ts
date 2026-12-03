@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { hasPendingPriceJobs } from "@/lib/beds24/price-job-queue";
-import { runNextPriceJob, type PriceJobOutcome } from "@/lib/beds24/price-job-worker";
-import { priceWebhookRunLockName, refreshBeds24Property } from "@/lib/beds24/price-webhook";
+import type { PriceJobOutcome } from "@/lib/beds24/price-job-worker";
+import { planPriceJobOrganizations, runNextScopedPriceJob, scopedPriceJobDeps } from "@/lib/beds24/price-job-targets";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
-import { acquireBeds24Lock, getBeds24Cooldown, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
+import { refreshDeferredBeds24Properties, type DeferredRefreshRow } from "@/lib/beds24/tick-deferred";
+import { acquireBeds24Lock, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
 import {
   BEDS24_TICK_LOCK,
   DEFERRED_REFRESH_MAX_ATTEMPTS,
@@ -25,6 +25,10 @@ import { safeEqualSecret } from "@/lib/api-secret";
  *
  * 한 번에 한 가지만 한다(`decideBeds24Tick`) — 가격 작업이 남았으면 작업, 없으면 미뤄 둔 건물
  * 재조회. 남은 것은 다음 틱(1분 뒤)이 이어받는다.
+ *
+ * PMS 0-C-2b-2 수정 A: 「가격 작업이 남았다」는 **돌 수 있는 회사**(쓸 연결이 있고 그 연결이 쿨다운이 아닌)의 작업만 센다
+ * (`planPriceJobOrganizations` — 연결이 아예 없는 회사 작업은 거기서 큐에서 뺀다). 쿨다운도 회사 연결 범위에서 본다.
+ * 가격 작업을 골랐는데 하나도 안 돌았으면(잠금 · 방금 쿨다운) 같은 틱에서 미룬 재조회로 넘어간다.
  */
 
 export const dynamic = "force-dynamic";
@@ -35,8 +39,6 @@ const MAX_RUNTIME_MS = 45_000;
 const MAX_REFRESHES_PER_RUN = 10;
 /** 라우트 수명(60초)과 같다 — 도는 동안 SQL 이 「busy」로 건너뛴다. */
 const TICK_LOCK_TTL_MS = 60_000;
-/** 웹훅의 건물 락과 같은 수명. */
-const REFRESH_LOCK_TTL_MS = 55_000;
 
 /** 토큰은 `Authorization: Bearer` 로만 받는다 — 쿼리에 실으면 접근 로그에 남는다. */
 async function authorize(
@@ -57,79 +59,6 @@ async function authorize(
   return checked.data === true;
 }
 
-type DeferredRow = {
-  external_property_id: string;
-  organization_id: string;
-  attempts: number;
-};
-
-type RefreshOutcome =
-  | { externalPropertyId: string; result: "refreshed"; rows: number }
-  | { externalPropertyId: string; result: "yielded"; reason: "cooldown" | "price_job" }
-  | { externalPropertyId: string; result: "failed"; attempts: number }
-  | { externalPropertyId: string; result: "busy" };
-
-async function refreshDeferred(
-  supabase: ReturnType<typeof getSupabaseServiceClient>,
-  rows: DeferredRow[],
-  startedAt: number,
-): Promise<RefreshOutcome[]> {
-  const outcomes: RefreshOutcome[] = [];
-  for (const row of rows) {
-    if (Date.now() - startedAt > MAX_RUNTIME_MS) break;
-    const externalPropertyId = row.external_property_id;
-
-    // 웹훅이 지금 이 건물을 읽고 있으면 넘긴다 — 그 읽기가 끝나며 이 줄을 지운다.
-    const lockName = priceWebhookRunLockName(externalPropertyId);
-    const lock = await acquireBeds24Lock(supabase, lockName, "beds24-tick", REFRESH_LOCK_TTL_MS);
-    if (!lock.acquired) {
-      outcomes.push({ externalPropertyId, result: "busy" });
-      continue;
-    }
-
-    try {
-      const refreshed = await refreshBeds24Property(
-        supabase,
-        row.organization_id,
-        externalPropertyId,
-        "tick",
-      );
-      if (refreshed.yielded) {
-        // 쿨다운이 다시 켜졌거나 새 가격 작업이 들어왔다. 나머지도 똑같이 물러나므로 여기서 멈춘다.
-        outcomes.push({ externalPropertyId, reason: refreshed.yielded, result: "yielded" });
-        break;
-      }
-      if (refreshed.skipped.length === 0) {
-        outcomes.push({ externalPropertyId, result: "refreshed", rows: refreshed.rows });
-        continue;
-      }
-
-      const attempts = row.attempts + 1;
-      const updated = await supabase
-        .from("beds24_deferred_refreshes")
-        .update({
-          attempts,
-          last_error: refreshed.skipped.join(",").slice(0, 500),
-          reason: "failed",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("external_property_id", externalPropertyId);
-      if (updated.error) {
-        console.error("[beds24/tick] attempt count update failed", {
-          code: updated.error.code,
-          externalPropertyId,
-        });
-      }
-      outcomes.push({ attempts, externalPropertyId, result: "failed" });
-      // 429 로 실패했다면 쿨다운이 방금 켜졌다. 나머지 건물도 같은 벽에 부딪친다.
-      if ((await getBeds24Cooldown(supabase)).active) break;
-    } finally {
-      await releaseBeds24Lock(supabase, lockName, lock.lockId);
-    }
-  }
-  return outcomes;
-}
-
 async function handle(request: NextRequest) {
   if (isBeds24SyncPaused()) {
     return NextResponse.json({ ok: true, paused: true }, { status: 202 });
@@ -147,9 +76,12 @@ async function handle(request: NextRequest) {
 
   const startedAt = Date.now();
   try {
-    const [cooldown, pendingPriceJobs, deferredResult] = await Promise.all([
-      getBeds24Cooldown(supabase),
-      hasPendingPriceJobs(supabase),
+    const [plan, deferredResult] = await Promise.all([
+      // 회사 고르기 DB 오류는 「지금 못 봄」 — 500 대신 503 으로 끝내고 다음 틱(1분 뒤)이 다시 본다(마지막 수정 작은 1).
+      planPriceJobOrganizations(scopedPriceJobDeps(supabase)).catch((error: unknown) => {
+        console.error("[beds24/tick] price job plan failed", { message: error instanceof Error ? error.message : "unknown" });
+        return null;
+      }),
       supabase
         .from("beds24_deferred_refreshes")
         .select("external_property_id, organization_id, attempts")
@@ -157,39 +89,46 @@ async function handle(request: NextRequest) {
         .order("requested_at", { ascending: true })
         .limit(MAX_REFRESHES_PER_RUN),
     ]);
+    if (!plan) return NextResponse.json({ action: "unavailable", ok: false }, { status: 503 });
     if (deferredResult.error) {
       console.error("[beds24/tick] deferred refresh read failed", { code: deferredResult.error.code });
     }
-    const deferredRows = (deferredResult.data ?? []) as DeferredRow[];
+    const deferredRows = (deferredResult.data ?? []) as DeferredRefreshRow[];
 
     const action = decideBeds24Tick({
-      cooldownActive: cooldown.active,
+      // 남은 가격 작업 회사가 모두 그 연결 쿨다운이고 다른 할 일이 없을 때만 「쿨다운」.
+      cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0,
       deferredRefreshes: deferredRows.length,
-      pendingPriceJobs,
+      pendingPriceJobs: plan.ready.length > 0,
     });
 
     if (action === "run_price_jobs") {
       const outcomes: PriceJobOutcome[] = [];
       for (let index = 0; index < MAX_JOBS_PER_RUN; index += 1) {
         if (Date.now() - startedAt > MAX_RUNTIME_MS) break;
-        const outcome = await runNextPriceJob(supabase);
+        const outcome = await runNextScopedPriceJob({ organizations: plan.ready }, scopedPriceJobDeps(supabase));
         outcomes.push(outcome);
         // 비었거나 · 락 · 쿨다운이면 멈춘다. 쿨다운으로 되돌린 작업(`requeued`)도 — 다음 틱이
         // 쿨다운이 끝난 뒤 이어받는다.
         if (!outcome.ran || outcome.status === "requeued") break;
       }
+      // 하나도 못 보냈으면 이번 틱을 비우지 않는다 — 미룬 재조회는 회사마다 쿨다운 · 가격 작업을 보고 스스로 물러난다.
+      if (!outcomes.some((outcome) => outcome.ran) && deferredRows.length > 0) {
+        const refreshes = await refreshDeferredBeds24Properties(supabase, deferredRows, startedAt);
+        return NextResponse.json({ action, ok: true, outcomes, refreshes });
+      }
       return NextResponse.json({ action, ok: true, outcomes });
     }
 
     if (action === "refresh_deferred") {
-      const refreshes = await refreshDeferred(supabase, deferredRows, startedAt);
+      const refreshes = await refreshDeferredBeds24Properties(supabase, deferredRows, startedAt);
       return NextResponse.json({ action, ok: true, refreshes });
     }
 
     return NextResponse.json({
       action,
       ok: true,
-      ...(action === "cooldown" ? { remainingSec: cooldown.remainingSec } : {}),
+      ...(action === "cooldown" ? { cooling: plan.cooling.length } : {}),
     });
   } catch (error) {
     console.error("[beds24/tick] failed", error);

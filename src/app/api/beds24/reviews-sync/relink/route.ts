@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { relinkReviewRooms } from "@/lib/beds24/review-room-relink";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { requestMatchesSecret } from "@/lib/api-secret";
 
@@ -81,14 +82,22 @@ async function handle(request: NextRequest) {
 
   const results = [];
   for (const organizationId of organizationIds) {
-    const relink = await relinkReviewRooms({
-      organizationId,
-      // 나이 제한 없음 — 이 라우트의 존재 이유가 «과거 전량»이다.
-      lookupMaxAgeDays: null,
-      allowLookup: !skipLookup,
-      maxLookupRequests: MAX_LOOKUP_REQUESTS,
-    });
-    results.push({ organizationId, ...relink });
+    const run = (allowLookup: boolean) =>
+      relinkReviewRooms({
+        organizationId,
+        // 나이 제한 없음 — 이 라우트의 존재 이유가 «과거 전량»이다.
+        lookupMaxAgeDays: null,
+        allowLookup,
+        maxLookupRequests: MAX_LOOKUP_REQUESTS,
+      });
+    if (skipLookup) {
+      results.push({ organizationId, ...(await run(false)) });
+      continue;
+    }
+    // Beds24 조회는 그 회사 자격 범위 안에서만(PMS 0-C-2b-2 ⑨). 연결이 없으면 DB 안 재연결만.
+    const scoped = await withBeds24OrganizationCredential(getSupabaseServiceClient(), organizationId, () => run(true));
+    if (scoped.ok) results.push({ organizationId, ...scoped.value });
+    else results.push({ organizationId, lookupSkipped: scoped.reason, ...(await run(false)) });
   }
 
   return NextResponse.json({ ok: true, skipLookup, results });

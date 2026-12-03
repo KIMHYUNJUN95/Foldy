@@ -3,6 +3,10 @@ import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { handleBeds24WebhookGet, handleBeds24WebhookPost, type Beds24WebhookScope } from "@/lib/beds24/webhook-handler";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
+import { withBeds24Credential } from "@/lib/beds24/credential-context";
+import { runAsBeds24Env } from "@/lib/beds24/credit-ledger";
+import { resolveBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 export { BEDS24_WEBHOOK_MAX_BOOKINGS, BOOKING_LOOP_BUDGET_MS } from "@/lib/beds24/webhook-handler";
 
@@ -43,6 +47,38 @@ function homeScope(): Beds24WebhookScope | NextResponse {
 }
 
 /**
+ * 기본 회사가 Beds24 연결을 가지면(env 넘기기 뒤) 그 연결 자격 범위 안에서 처리한다(PMS 0-C-2b-2 ⑨) — 크론 · 연결 주소와
+ * 같은 잠금 · 쿨다운 이름. 연결 줄이 없을 때만 env(바깥 범위를 비우고 기본 회사 이름으로).
+ *
+ * env 로 조용히 돌아가지 않는다(수정 C):
+ * - 옮겨 담은 연결이 「다시 연결 필요」 등으로 쓸 수 없으면(`none`) 받기만 하고(202 `deferred`) 처리하지 않는다 — 다시 연결한 뒤
+ *   정합 크론의 수정 시각 커서가 그 사이 바뀐 예약을 다시 읽는다.
+ * - 연결 조회가 DB 오류면 503 — Beds24 가 다시 보낸다. 서비스 클라이언트 설정 오류는 202 `service_not_configured`.
+ */
+async function inHomeScope(organizationId: string, fn: () => Promise<Response>): Promise<Response> {
+  // 서비스 클라이언트 설정 오류(환경값 없음)는 다시 보내도 안 낫는다 — 받기만 하고(202) 정합 크론이 따라잡는다(마지막 수정 작은 2).
+  let db: ReturnType<typeof getSupabaseServiceClient>;
+  try {
+    db = getSupabaseServiceClient();
+  } catch (error) {
+    console.error("[beds24/webhook] service client not configured — delivery deferred", { message: error instanceof Error ? error.message : "unknown" });
+    return NextResponse.json({ ok: true, deferred: "service_not_configured" }, { status: 202 });
+  }
+  let picked: Awaited<ReturnType<typeof resolveBeds24OrganizationScope>>;
+  try {
+    picked = await resolveBeds24OrganizationScope(db, organizationId);
+  } catch (error) {
+    console.error("[beds24/webhook] home scope lookup failed — retry later", { message: error instanceof Error ? error.message : "unknown" });
+    return NextResponse.json({ ok: false, error: "scope_lookup_failed" }, { status: 503 });
+  }
+  if (picked.kind === "none") {
+    console.warn("[beds24/webhook] home connection not usable — delivery deferred", { reason: picked.reason });
+    return NextResponse.json({ ok: true, deferred: picked.reason }, { status: 202 });
+  }
+  return picked.kind === "integration" ? withBeds24Credential(picked.credential, fn) : runAsBeds24Env(organizationId, fn);
+}
+
+/**
  * **재고(가격) 웹훅의 V1 배달** — `GET ?roomId=…&action=…&propId=…`.
  *
  * Beds24 는 재고 웹훅을 `GET` + 질의 파라미터로도 보낸다(저쪽 원본 `functions/index.js`
@@ -61,7 +97,7 @@ export async function GET(request: NextRequest) {
   if (denied) return denied;
   const scope = homeScope();
   if (scope instanceof NextResponse) return scope;
-  return handleBeds24WebhookGet(request, scope);
+  return inHomeScope(scope.organizationId, () => handleBeds24WebhookGet(request, scope));
 }
 
 export async function POST(request: NextRequest) {
@@ -73,5 +109,5 @@ export async function POST(request: NextRequest) {
   if (denied) return denied;
   const scope = homeScope();
   if (scope instanceof NextResponse) return scope;
-  return handleBeds24WebhookPost(request, scope, startedAt);
+  return inHomeScope(scope.organizationId, () => handleBeds24WebhookPost(request, scope, startedAt));
 }

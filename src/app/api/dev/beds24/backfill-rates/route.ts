@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { buildRoomRatesWindow, syncBeds24RoomRates } from "@/lib/beds24/room-rates-sync";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -81,8 +82,10 @@ async function handle(request: NextRequest) {
 
     const organizations = [];
     for (const organizationId of organizationIds) {
-      const result = await syncBeds24RoomRates(organizationId, supabase, window);
-      organizations.push({ organizationId, ...result });
+      const scoped = await withBeds24OrganizationCredential(supabase, organizationId, () =>
+        syncBeds24RoomRates(organizationId, supabase, window),
+      );
+      organizations.push(scoped.ok ? { organizationId, ...scoped.value } : { organizationId, skipped: scoped.reason });
     }
 
     return NextResponse.json({ ok: true, window, organizations });

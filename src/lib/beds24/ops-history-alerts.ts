@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getBeds24Cooldown } from "@/lib/beds24/sync-locks";
+import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { countStalledJobs, SEND_STALL_MINUTES } from "@/lib/ops-history";
 import type { Database } from "@/types/database";
 
@@ -43,7 +44,8 @@ export async function countOpsHistoryAlerts(
       .eq("organization_id", organizationId)
       .eq("status", "failed")
       .gte("created_at", since),
-    getBeds24Cooldown(supabase).catch(() => null),
+    // 이 회사 연결의 쿨다운(PMS 0-C-2b-2 수정) — 연결이 없으면 기본 회사의 쿨다운을 보지 않는다.
+    inBeds24OrganizationScope(supabase, organizationId, () => getBeds24Cooldown(supabase), () => null).catch(() => null),
   ]);
   const stalled = countStalledJobs(
     (stalledJobs.data ?? []) as Array<{ status: string; error: string | null }>,

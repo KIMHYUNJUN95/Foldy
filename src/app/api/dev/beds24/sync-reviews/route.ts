@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { syncOrganizationReviews } from "@/lib/beds24/reviews-sync";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // Beds24 외부 리뷰 수집을 위한 로컬 전용 트리거. 운영 크론(/api/beds24/reviews-sync)과 수집 경로는
 // 같지만 한 조직으로 범위를 좁히고, 크론이 맡기 전에 첫 가져오기를 리허설할 수 있도록
@@ -70,12 +72,11 @@ async function handle(request: NextRequest) {
   const limit = rawLimit !== null && Number.isInteger(Number(rawLimit)) ? Number(rawLimit) : undefined;
 
   try {
-    const result = await syncOrganizationReviews({
-      organizationId,
-      sinceDays: sinceDays ?? undefined,
-      offset,
-      limit,
-    });
+    const scoped = await withBeds24OrganizationCredential(getSupabaseServiceClient(), organizationId, () =>
+      syncOrganizationReviews({ organizationId, sinceDays: sinceDays ?? undefined, offset, limit }),
+    );
+    if (!scoped.ok) return NextResponse.json({ ok: false, error: "no_beds24_scope", reason: scoped.reason }, { status: 409 });
+    const result = scoped.value;
 
     return NextResponse.json({ ok: true, organizationId, sinceDays: sinceDays ?? 90, ...result });
   } catch (error) {

@@ -31,8 +31,10 @@ import {
   releaseBeds24Lock,
   shouldCooldownForCredit,
 } from "@/lib/beds24/sync-locks";
+import { expireStalePriceJobs, priceJobStaleCutoffIso } from "@/lib/beds24/price-job-stale";
 import { encodePriceJobWait, type PriceJobWaitReason } from "@/lib/beds24/price-job-wait";
 import type { Database } from "@/types/database";
+import { beds24ScopedName } from "@/lib/beds24/credential-context";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
 
@@ -61,14 +63,14 @@ const VERIFY_BATCH_SIZE = 20;
 /** 링크 전파에 시간이 걸린다 — 바로 안 맞으면 조금 쉬고 다시 읽는다. */
 const VERIFY_ATTEMPTS = 3;
 /** 15분 넘게 `processing` 이면 죽은 것으로 보고 되돌린다. */
-const STUCK_JOB_MS = 15 * 60 * 1000;
+export const STUCK_JOB_MS = 15 * 60 * 1000;
 
 type Client = SupabaseClient<Database>;
 
 type JobRow = Database["public"]["Tables"]["beds24_price_jobs"]["Row"];
 
 export type PriceJobOutcome =
-  | { ran: false; reason: "cooldown" | "lock_busy" | "lock_error" | "empty" }
+  | { ran: false; reason: "cooldown" | "lock_busy" | "lock_error" | "empty" | "no_connection" }
   | {
       ran: true;
       jobId: string;
@@ -162,14 +164,15 @@ function toReadSegments(room: CalendarRoomData | undefined): CalendarReadSegment
  * 서버리스에서는 **함수가 중간에 사라지는 일이 정상 범주다.** 되돌리지 않으면 그 작업은
  * 영영 `processing` 으로 남고, 사람은 「처리 중」만 보며 기다린다.
  */
-async function recoverStuckJobs(supabase: Client): Promise<number> {
+async function recoverStuckJobs(supabase: Client, organizationId?: string): Promise<number> {
   const cutoff = new Date(Date.now() - STUCK_JOB_MS).toISOString();
-  const result = await supabase
+  let query = supabase
     .from("beds24_price_jobs")
     .update({ started_at: null, status: "queued" })
     .eq("status", "processing")
-    .lt("started_at", cutoff)
-    .select("id");
+    .lt("started_at", cutoff);
+  if (organizationId) query = query.eq("organization_id", organizationId);
+  const result = await query.select("id");
   if (result.error) {
     console.error("[beds24/price-job] stuck recovery failed", result.error);
     return 0;
@@ -196,7 +199,7 @@ async function touchWorkerLock(supabase: Client, lockId: string): Promise<void> 
   const result = await supabase
     .from("beds24_sync_locks")
     .update({ locked_at: nowIso, updated_at: nowIso })
-    .eq("name", PRICE_JOB_LOCK)
+    .eq("name", beds24ScopedName(PRICE_JOB_LOCK))
     .eq("metadata->>lockId", lockId);
   if (result.error) console.error("[beds24/price-job] lock heartbeat failed", result.error);
 }
@@ -212,27 +215,26 @@ async function touchWorkerLock(supabase: Client, lockId: string): Promise<void> 
  * 살아 있는 워커는 작업을 `processing` 으로 두거나, 작업을 끝낸 뒤 후처리 중이면 박동을 친다.
  * 회수는 **본 그 잠금일 때만**(lockId 비교) — 그 사이 누가 새로 잡았으면 건드리지 않는다.
  */
-async function breakOrphanedWorkerLock(supabase: Client): Promise<boolean> {
+async function breakOrphanedWorkerLock(supabase: Client, organizationId?: string): Promise<boolean> {
+  // 연결 범위 안이면 잠금 이름이 '<이름>:<연결 id>' 다(0-C-2b-2 ⑨) — 그 연결의 잠금 · 그 회사 작업만 본다.
+  const lockName = beds24ScopedName(PRICE_JOB_LOCK);
   const current = await supabase
     .from("beds24_sync_locks")
     .select("locked_at, metadata")
-    .eq("name", PRICE_JOB_LOCK)
+    .eq("name", lockName)
     .maybeSingle();
   const row = current.data as { locked_at: string | null; metadata: { lockId?: string } | null } | null;
   const lockId = row?.metadata?.lockId;
   if (current.error || !row?.locked_at || !lockId) return false;
   if (Date.now() - new Date(row.locked_at).getTime() < ORPHAN_LOCK_GRACE_MS) return false;
 
-  const processing = await supabase
-    .from("beds24_price_jobs")
-    .select("id")
-    .eq("status", "processing")
-    .limit(1)
-    .maybeSingle();
+  let processingQuery = supabase.from("beds24_price_jobs").select("id").eq("status", "processing");
+  if (organizationId) processingQuery = processingQuery.eq("organization_id", organizationId);
+  const processing = await processingQuery.limit(1).maybeSingle();
   if (processing.error || processing.data) return false;
 
   // 만료 판정은 DB 시계(`beds24_try_lock`)라 해제도 DB 가 한다 — 앱 시계로 적으면 어긋난 만큼 계속 「점유 중」이다.
-  const released = await supabase.rpc("beds24_release_lock", { p_lock_id: lockId, p_name: PRICE_JOB_LOCK });
+  const released = await supabase.rpc("beds24_release_lock", { p_lock_id: lockId, p_name: lockName });
   const broke = !released.error && released.data === true;
   if (broke) console.warn("[beds24/price-job] 고아 잠금 회수", { lockedAt: row.locked_at });
   return broke;
@@ -242,9 +244,17 @@ async function breakOrphanedWorkerLock(supabase: Client): Promise<boolean> {
  * 가장 오래된 `queued` 하나를 **원자적으로** 가져온다.
  *
  * 조건부 갱신이라 두 워커가 동시에 시도해도 하나만 가져간다 — 가져간 쪽만 행을 돌려받는다.
+ * 7일 넘은 작업은 집지 않고 먼저 `failed` · `stale:max_age` 로 끝낸다 — 다시 연결 뒤 첫 tick · 「지금 보내기」가 계획 단계를
+ * 거치지 않아도 묵은 값을 보내지 않게(PMS 0-C-2b-2 세 번째 수정). 끝내기가 실패해도 집는 조건이 나이를 다시 본다.
  */
 async function claimNextJob(supabase: Client, organizationId?: string): Promise<JobRow | null> {
-  let candidateQuery = supabase.from("beds24_price_jobs").select("id").eq("status", "queued");
+  try {
+    await expireStalePriceJobs(supabase, { organizationId, reason: "max_age" });
+  } catch (error) {
+    console.error("[beds24/price-job] stale expire before claim failed", error);
+  }
+  const cutoff = priceJobStaleCutoffIso();
+  let candidateQuery = supabase.from("beds24_price_jobs").select("id").eq("status", "queued").gte("created_at", cutoff);
   if (organizationId) candidateQuery = candidateQuery.eq("organization_id", organizationId);
   const candidate = await candidateQuery
     .order("created_at", { ascending: true })
@@ -257,8 +267,9 @@ async function claimNextJob(supabase: Client, organizationId?: string): Promise<
     // 대기 사유(`encodePriceJobWait`)는 다시 집는 순간 지운다 — 이제 기다리는 게 아니다.
     .update({ error: null, started_at: new Date().toISOString(), status: "processing" })
     .eq("id", (candidate.data as { id: string }).id)
-    // **여기가 원자성의 핵심** — 아직 queued 일 때만 내 것이 된다.
+    // **여기가 원자성의 핵심** — 아직 queued 일 때만 내 것이 된다. 나이도 다시 본다.
     .eq("status", "queued")
+    .gte("created_at", cutoff)
     .select("*")
     .maybeSingle();
   if (claimed.error || !claimed.data) return null;
@@ -584,7 +595,7 @@ async function runNextPriceJobInScope(
     PRICE_JOB_LOCK_TTL_MS,
   );
   // 잡은 워커가 **죽었는데** 잠금이 남았으면 회수하고 한 번 더 잡는다(`breakOrphanedWorkerLock`).
-  if (!lock.acquired && lock.reason === "busy" && (await breakOrphanedWorkerLock(supabase))) {
+  if (!lock.acquired && lock.reason === "busy" && (await breakOrphanedWorkerLock(supabase, options.organizationId))) {
     lock = await acquireBeds24Lock(supabase, PRICE_JOB_LOCK, JOB_LOCK_OWNER, PRICE_JOB_LOCK_TTL_MS);
   }
   if (!lock.acquired) {
@@ -595,7 +606,7 @@ async function runNextPriceJobInScope(
   const lockId = lock.lockId;
 
   try {
-    await recoverStuckJobs(supabase);
+    await recoverStuckJobs(supabase, options.organizationId);
     const job = await claimNextJob(supabase, options.organizationId);
     if (!job) return { ran: false, reason: "empty" };
     updateBeds24CreditScope({

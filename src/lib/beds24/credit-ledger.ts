@@ -4,7 +4,13 @@ import { after } from "next/server";
 import type { Database } from "@/types/database";
 import { recordBeds24AccountCredit } from "@/lib/beds24/account-credit";
 import { readBeds24Credits } from "@/lib/beds24/credits";
-import { currentBeds24Credential } from "@/lib/beds24/credential-context";
+import { resolveCooldownSeconds } from "@/lib/beds24/sync-locks";
+import {
+  currentBeds24Credential,
+  currentBeds24EnvOrganizationId,
+  withBeds24EnvScope,
+} from "@/lib/beds24/credential-context";
+import { beds24EnvTokenAdopted } from "@/lib/beds24/env-adopt-guard";
 import { beds24IntegrationCredentialKey } from "@/lib/beds24/integration-rules";
 import {
   BEDS24_DEFAULT_CREDENTIAL_KEY,
@@ -50,6 +56,11 @@ export type Beds24CreditHint = {
   /** 바깥에 사람이 없을 때 「자동 — 무슨 작업」. */
   job?: string;
   credentialKey?: string;
+  /**
+   * 연결 토큰을 직접 쓰는 호출의 표시(세 번째 수정 · 작은 2) — `integration-adapter` 가 모듈 안에 숨긴 심볼을 등록하고 그것만 붙인다.
+   * 마지막 문은 열쇠 글자(`integration:<id>`)가 아니라 이 표시로만 범위 밖 호출을 통과시킨다.
+   */
+  integrationCall?: symbol;
 };
 
 type Client = SupabaseClient<Database>;
@@ -289,19 +300,139 @@ async function recordCall(ctx: Beds24CreditCallContext, response: Response | nul
  * Beds24 를 부르는 유일한 fetch. 동작은 `fetch` 그대로다(던지면 그대로 던지고, 응답은 그대로 돌려준다) —
  * 그 사이에 기록만 더한다(계정 값은 최대 `BEDS24_ACCOUNT_CREDIT_WAIT_MS` 기다림, 사용 줄은 기다리지 않음). 응답 본문은 읽지 않는다.
  */
+/** 호출부가 시간 제한을 따로 주지 않은 Beds24 호출의 기본 시간 제한(PMS 0-C-2b-2). 서버리스 함수 한도(60초)보다 짧게. */
+export const BEDS24_FETCH_TIMEOUT_MS = 30_000;
+
+/** 모든 호출에 시간 제한 signal 을 붙인다(호출마다 새 타이머 — 이미 signal 이 있으면 둘 다). */
+export function withBeds24Timeout(fetchImpl: typeof fetch, timeoutMs: number): typeof fetch {
+  return (input, init) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return fetchImpl(input, { ...init, signal });
+  };
+}
+
+/**
+ * 연결별 429 쉬기(PMS 0-C-2b-2) — 키 = 연결 id, 값 = 다시 불러도 되는 시각(ms).
+ *
+ * 한 회사 연결이 429 를 맞으면 **그 연결만** 리셋까지 Beds24 를 부르지 않고 합성 429 를 돌려준다 — 같은 함수 안에서 그 회사의
+ * 나머지 호출이 또 429 를 맞으며 시간을 쓰지 않게(다음 회사 차례가 굶지 않게). 함수 하나 안의 기억이다 — 함수를 넘는 쉬기는
+ * 연결 이름 쿨다운(`activateBeds24Cooldown`, `api_cooldown:<id>`)이 맡는다. env 경로(범위 밖)는 건드리지 않는다.
+ */
+const connectionPause = new Map<string, number>();
+
+export function beds24ConnectionPausedUntil(integrationId: string, nowMs = Date.now()): number | null {
+  const until = connectionPause.get(integrationId);
+  if (until === undefined) return null;
+  if (until <= nowMs) {
+    connectionPause.delete(integrationId);
+    return null;
+  }
+  return until;
+}
+
+export function clearBeds24ConnectionPause(integrationId?: string): void {
+  if (integrationId) connectionPause.delete(integrationId);
+  else connectionPause.clear();
+}
+
+const PAUSED_HEADER = "x-foldy-beds24-paused";
+
+function pausedResponse(untilMs: number): Response {
+  const resetsIn = Math.max(1, Math.ceil((untilMs - Date.now()) / 1000));
+  return new Response(JSON.stringify({ success: false, error: "foldy_connection_paused" }), {
+    status: 429,
+    headers: { "content-type": "application/json", "x-five-min-limit-resets-in": String(resetsIn), [PAUSED_HEADER]: "1" },
+  });
+}
+
+/** Beds24 가 아니라 우리 쪽 연결별 쉬기가 돌려준 429 인가 — 새 실패로 기록하거나 backoff 를 켜지 않는다(수정 작은 4). */
+export function isBeds24PausedResponse(response: Response): boolean {
+  return response.headers.get(PAUSED_HEADER) === "1";
+}
+
+/**
+ * env 토큰(기본 회사 Beds24 계정)은 기본 회사만(PMS 0-C-2b-2 ⑨ · 마지막 수정 1). 범위로 감싸지 않은 경로가 남아 있어도
+ * 남의 계정으로 읽고 쓰지 않게 막는 마지막 문.
+ * - 회사는 hint 가 아니라 **env 범위**(`runAsBeds24Env`)로 판정한다 — 범위가 없으면 「회사 모름」으로 거절. hint 는 사용량 기록에만.
+ * - 기본 회사 값이 비었거나(`platform-home.ts` 와 같은 규칙 — 닫힘) 범위 회사가 기본 회사가 아니면 거절.
+ * - 기본 회사에 끊기지 않은 예약 연결이 있으면(adopt 됨) 거절 — 60초 기억, 확인 실패는 닫힘(`env-adopt-guard.ts`).
+ */
+async function envTokenRefusal(): Promise<{ organizationId: string | null } | null> {
+  const home = process.env.PLATFORM_HOME_ORGANIZATION_ID?.trim();
+  const scoped = currentBeds24EnvOrganizationId();
+  if (!home || scoped !== home) return { organizationId: scoped };
+  if (await beds24EnvTokenAdopted(home)) return { organizationId: scoped };
+  return null;
+}
+
+const REFUSED_HEADER = "x-foldy-beds24-refused";
+
+function notScopedResponse(organizationId: string | null): Response {
+  console.error("[beds24] 연결 범위 밖 호출 거절 — env 토큰은 adopt 전 기본 회사의 env 범위에서만", { organizationId });
+  return new Response(JSON.stringify({ success: false, error: "beds24_org_not_scoped" }), {
+    status: 403,
+    headers: { "content-type": "application/json", [REFUSED_HEADER]: "1" },
+  });
+}
+
+/** Beds24 가 아니라 우리 쪽 마지막 문이 거절한 응답인가 — 토큰 고장(401 · 403)과 구분한다. */
+export function isBeds24RefusedResponse(response: Response): boolean {
+  return response.headers.get(REFUSED_HEADER) === "1";
+}
+
+/**
+ * env 분기 실행(PMS 0-C-2b-2 수정 B · C · 마지막 수정 1a) — 바깥 연결 범위를 env 범위로 바꾸고, 사용량 회사를 기본 회사로 둔다.
+ * env 토큰 호출은 **이 안에서만** 나간다. 범위 고르기가 env 를 돌려줬을 때(= 기본 회사이고 연결 줄이 없을 때)만 쓴다.
+ */
+export function runAsBeds24Env<T>(homeOrganizationId: string, fn: () => Promise<T>): Promise<T> {
+  return withBeds24EnvScope(homeOrganizationId, () => withBeds24CreditScope({ organizationId: homeOrganizationId }, fn));
+}
+
+let integrationCallMarker: symbol | null = null;
+
+/**
+ * `integration-adapter` 만 부른다(모듈을 읽을 때 한 번) — 그 모듈 안의 내보내지 않은 심볼을 등록한다. 다시 부르면 바뀐다(개발 중
+ * 다시 읽기) — 다른 곳이 부르면 어댑터 호출이 막혀 바로 드러난다.
+ */
+export function registerBeds24IntegrationCallMarker(marker: symbol): void {
+  integrationCallMarker = marker;
+}
+
+function isIntegrationCall(hint: Beds24CreditHint): boolean {
+  return integrationCallMarker !== null && hint.integrationCall === integrationCallMarker;
+}
+
 export async function beds24Fetch(
   url: string,
   init: RequestInit = {},
   hint: Beds24CreditHint = {},
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
+  const integrationId = currentBeds24Credential()?.integrationId ?? null;
+  if (integrationId) {
+    const pausedUntil = beds24ConnectionPausedUntil(integrationId);
+    if (pausedUntil !== null) return pausedResponse(pausedUntil);
+  }
   const ctx = resolveBeds24CreditContext(url, init.method ?? "GET", hint);
+  // 연결 토큰을 직접 쓰는 호출(연결 · 다시 연결 · 숙소 다시 보기 · refresh)은 env 토큰이 아니라 막지 않는다 — 어댑터의 숨긴 표시로만.
+  // hint 의 열쇠 글자(`integration:<id>` · `messages`)만으로는 넘지 못한다(세 번째 수정 · 작은 2).
+  const usesEnvToken = !integrationId && !isIntegrationCall(hint);
+  if (usesEnvToken) {
+    const refusal = await envTokenRefusal();
+    if (refusal) return notScopedResponse(refusal.organizationId);
+  }
+  const guarded = init.signal ? init : { ...init, signal: AbortSignal.timeout(BEDS24_FETCH_TIMEOUT_MS) };
   let response: Response;
   try {
-    response = await fetchImpl(url, init);
+    response = await fetchImpl(url, guarded);
   } catch (error) {
     await recordCall(ctx, null);
     throw error;
+  }
+  if (integrationId && response.status === 429) {
+    const seconds = resolveCooldownSeconds(readBeds24Credits(response.headers).resetsIn);
+    connectionPause.set(integrationId, Date.now() + seconds * 1000);
   }
   await recordCall(ctx, response);
   return response;

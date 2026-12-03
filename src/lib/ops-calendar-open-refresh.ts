@@ -4,6 +4,7 @@ import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledg
 import { refreshOpsCalendarRates } from "@/lib/beds24/rates-refresh";
 import { kickPriceJobWorker } from "@/lib/beds24/price-job-kick";
 import { hasPendingPriceJobs } from "@/lib/beds24/price-job-queue";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import type { OpsCalendarData } from "@/lib/ops-calendar";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -34,14 +35,17 @@ export function scheduleOpsCalendarOpenRefresh(
     const supabase = getSupabaseServiceClient();
     if (await hasPendingPriceJobs(supabase)) await kickPriceJobWorker(supabase);
     if (!canRefresh) return;
+    // 그 회사 Beds24 자격 범위 안에서(PMS 0-C-2b-2 ⑨) — 쿨다운 · 잠금 · 토큰이 그 연결 것. 연결이 없으면 읽지 않는다.
     await withBeds24CreditScope({ actor: userCreditActor(opener), organizationId }, () =>
-      refreshOpsCalendarRates({
-        externalPropertyIds: selectedExternalIds.length > 0 ? selectedExternalIds : undefined,
-        organizationId,
-        supabase,
-        syncedAt: data.ratesSyncedAt,
-        window: { from: firstVisibleDate, to: lastVisibleDate },
-      }),
+      withBeds24OrganizationCredential(supabase, organizationId, () =>
+        refreshOpsCalendarRates({
+          externalPropertyIds: selectedExternalIds.length > 0 ? selectedExternalIds : undefined,
+          organizationId,
+          supabase,
+          syncedAt: data.ratesSyncedAt,
+          window: { from: firstVisibleDate, to: lastVisibleDate },
+        }),
+      ),
     );
   });
 }

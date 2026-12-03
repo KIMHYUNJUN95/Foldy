@@ -16,6 +16,7 @@ import {
   issueBeds24WebhookSecret,
   getBeds24IntegrationAdapter,
   reconnectBeds24Integration,
+  recheckBeds24IntegrationProperties,
   refreshBeds24Integration,
 } from "@/lib/beds24/integration-adapter";
 import type {
@@ -25,16 +26,20 @@ import type {
   Beds24RowGuard,
 } from "@/lib/beds24/integration-store-types";
 import {
+  BEDS24_INTEGRATION_TIMEOUT_MS,
+  BEDS24_MAX_PROPERTY_PAGES,
+  BEDS24_RECONNECT_LOCK_TTL_MS,
   BEDS24_SECRET_PURPOSES,
   beds24DeviceName,
   beds24IntegrationCredentialKey,
   findMissingBeds24Scopes,
   isBeds24GuestMessagesConnectEnabled,
   isBeds24RefreshTokenDeadResponse,
-  resolveBeds24CredentialKey,
 } from "@/lib/beds24/integration-rules";
 import { decideGuestMessagesConnection } from "@/lib/integrations/guest-messages-fallback";
 import { IntegrationNotImplementedError } from "@/lib/integrations/adapter";
+import { clearBeds24ConnectionPause } from "@/lib/beds24/credit-ledger";
+import { withBeds24Credential } from "@/lib/beds24/credential-context";
 
 /**
  * 0-C-1 Beds24 회사별 연결 — 어댑터(connect · refresh) · 규칙 · 대체 판정.
@@ -141,6 +146,7 @@ type MemoryStore = Beds24IntegrationStore & {
   failSecretWrite?: boolean;
   failDelete?: boolean;
   failMarkReconnected?: boolean;
+  failExpireStale?: boolean;
   failSecretDelete?: boolean;
   failSecretRead?: boolean;
   /** 저장소 호출 순서(끊기 순서 시험용). */
@@ -153,6 +159,15 @@ type MemoryStore = Beds24IntegrationStore & {
   afterMarkDisconnected?: () => void;
   secretActors: Map<string, string | null>;
   fallback: boolean;
+  /** 다시 연결 잠금 — 연결 id → lockId. */
+  reconnectLocks: Map<string, string>;
+  failReconnectLock?: boolean;
+  /** refresh 잠금(프로세스 사이) — 연결 id → lockId. */
+  refreshLocks: Map<string, string>;
+  failRefreshLock?: boolean;
+  /** writeRefreshToken 이 몇 번째 호출부터 실패할지(1부터). */
+  failSecretWriteFrom?: number;
+  secretWriteCount: number;
 };
 
 function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
@@ -164,6 +179,31 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
     ops: [],
     otherOrgAccounts: new Set(),
     fallback: false,
+    reconnectLocks: new Map(),
+    refreshLocks: new Map(),
+    secretWriteCount: 0,
+    async tryRefreshLock(integrationId, lockId) {
+      store.ops.push("tryRefreshLock");
+      if (store.failRefreshLock) throw new Error("db down");
+      if (store.refreshLocks.has(integrationId)) return false;
+      store.refreshLocks.set(integrationId, lockId);
+      return true;
+    },
+    async releaseRefreshLock(integrationId, lockId) {
+      store.ops.push("releaseRefreshLock");
+      if (store.refreshLocks.get(integrationId) === lockId) store.refreshLocks.delete(integrationId);
+    },
+    async tryReconnectLock(integrationId, lockId) {
+      store.ops.push("tryReconnectLock");
+      if (store.failReconnectLock) throw new Error("db down");
+      if (store.reconnectLocks.has(integrationId)) return false;
+      store.reconnectLocks.set(integrationId, lockId);
+      return true;
+    },
+    async releaseReconnectLock(integrationId, lockId) {
+      store.ops.push("releaseReconnectLock");
+      if (store.reconnectLocks.get(integrationId) === lockId) store.reconnectLocks.delete(integrationId);
+    },
     async listActive(organizationId) {
       return store.rows.filter((r) => r.organizationId === organizationId && r.status !== "disconnected");
     },
@@ -187,7 +227,9 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
       store.rows = store.rows.filter((r) => !(r.id === id && r.organizationId === organizationId));
     },
     async writeRefreshToken(organizationId, purpose, token, actorUserId) {
+      store.secretWriteCount += 1;
       if (store.failSecretWrite) throw new Error("vault down");
+      if (store.failSecretWriteFrom !== undefined && store.secretWriteCount >= store.failSecretWriteFrom) throw new Error("vault down");
       store.secrets.set(`${organizationId}:${purpose}`, token);
       store.secretActors.set(`${organizationId}:${purpose}`, actorUserId);
       store.ops.push("writeRefreshToken");
@@ -214,7 +256,13 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
       if (failure.metadata) r.metadata = failure.metadata;
       return "applied";
     },
+    async expireStalePriceJobs(organizationId) {
+      store.ops.push(`expireStalePriceJobs:${organizationId}`);
+      if (store.failExpireStale) throw new Error("db down");
+      return 0;
+    },
     async markReconnected(organizationId, id, patch) {
+      store.ops.push("markReconnected");
       if (store.failMarkReconnected) throw new Error("db down");
       const r = store.rows.find((x) => x.id === id && x.organizationId === organizationId && x.status !== "disconnected");
       if (!r) throw new Error("no row");
@@ -592,6 +640,22 @@ describe("다시 연결 — 같은 줄에 비밀만 교체", () => {
     expect(calls.find((c) => c.path.includes("/authentication/setup"))!.headers.devicename).toBe(beds24DeviceName(row.id));
   });
 
+  it("예약 연결을 다시 연결하면 줄 표시(markReconnected) 전에 그 회사의 7일 넘은 가격 작업을 먼저 끝낸다 · 끝내기 실패해도 다시 연결은 계속(세 번째 수정)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    const first = await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, beds24Mock(happy()).fetchImpl));
+    expect(first).toMatchObject({ ok: true });
+    const expireAt = store.ops.indexOf(`expireStalePriceJobs:${ORG}`);
+    expect(expireAt).toBeGreaterThanOrEqual(0);
+    expect(expireAt).toBeLessThan(store.ops.indexOf("markReconnected"));
+
+    const again = memoryStore([brokenRow()]);
+    again.failExpireStale = true;
+    const second = await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(again, beds24Mock(happy()).fetchImpl));
+    expect(second).toMatchObject({ ok: true });
+  });
+
   it("다른 계정: account_mismatch · 받은 토큰 DELETE · 줄 · 비밀 그대로 · 숙소 안 셈", async () => {
     const row = brokenRow();
     const store = memoryStore([row]);
@@ -723,7 +787,7 @@ describe("다시 연결 — 같은 줄에 비밀만 교체", () => {
     expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_3);
   });
 
-  it("상태 표시(markReconnected)만 실패: unavailable · 옛 토큰 · 새 토큰 모두 DELETE 0번 · Vault 는 새 비밀(다음 다시 연결이 정리)", async () => {
+  it("상태 표시(markReconnected)만 실패: 옛 비밀로 되돌리고 받은 새 토큰만 DELETE · 줄 그대로(0-C-2b-2 ④)", async () => {
     const row = brokenRow();
     const store = memoryStore([row]);
     store.secrets.set(`${ORG}:reservations`, REFRESH_2);
@@ -732,9 +796,117 @@ describe("다시 연결 — 같은 줄에 비밀만 교체", () => {
     expect(
       await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
     ).toEqual({ ok: false, error: "unavailable" });
-    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
-    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_2);
     expect(store.rows[0]).toMatchObject({ status: "needs_reconnect" });
+  });
+
+  it("상태 표시 실패 + 옛 비밀 없음: 새 비밀을 지우고 받은 토큰 DELETE(0-C-2b-2 ④)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.failMarkReconnected = true;
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("상태 표시 실패 + 되돌리기도 실패: 새 비밀을 두고(살아 있는 토큰) 버려진 옛 토큰만 DELETE(0-C-2b-2 ④)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    store.failMarkReconnected = true;
+    store.failSecretWriteFrom = 2;
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH_2]);
+  });
+
+  it("상태 표시 실패 + 줄 다시 읽기도 실패: 그래도 옛 비밀로 되돌리고 받은 새 토큰 DELETE(수정 작은 3)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    store.failMarkReconnected = true;
+    const getById = store.getById.bind(store);
+    store.getById = async (organizationId, id) => {
+      if (store.ops.includes("writeRefreshToken")) throw new Error("db down");
+      return getById(organizationId, id);
+    };
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_2);
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("다시 연결 잠금 TTL 은 최악(초대 교환 + 숙소 20쪽 + 확인 · 폐기)보다 길다(수정 작은 3)", () => {
+    expect(BEDS24_RECONNECT_LOCK_TTL_MS).toBeGreaterThanOrEqual((BEDS24_MAX_PROPERTY_PAGES + 5) * BEDS24_INTEGRATION_TIMEOUT_MS);
+  });
+
+  it("상태 표시 실패 + 옛 비밀을 못 읽음: 되돌릴 값을 모르니 새 비밀을 두고 DELETE 0번", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    store.failMarkReconnected = true;
+    store.failSecretRead = true;
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+  });
+});
+
+describe("0-C-2b-2 ③ 다시 연결 두 번 겹침 — 연결별 잠금", () => {
+  const brokenRow = () =>
+    reservationsRow({ status: "needs_reconnect", lastErrorCode: "refresh_token_invalid", metadata: { property_ids: ["1", "2"], visible_property_count: 2 } });
+
+  it("다른 다시 연결이 잠금을 들고 있으면 Beds24 를 부르지 않고 unavailable(초대 코드를 쓰지 않음 · 비밀 그대로)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    store.reconnectLocks.set(row.id, "someone-else");
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(calls).toHaveLength(0);
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH_2);
+    expect(store.reconnectLocks.get(row.id)).toBe("someone-else");
+  });
+
+  it("잠금 확인 실패도 닫힌 쪽(unavailable · Beds24 안 부름)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    store.failReconnectLock = true;
+    const { fetchImpl, calls } = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("동시에 두 번: 하나만 Beds24 를 부르고, 끝나면 잠금을 푼다(실패해도)", async () => {
+    const row = brokenRow();
+    const store = memoryStore([row]);
+    const { fetchImpl } = beds24Mock(happy());
+    const [a, b] = await Promise.all([
+      reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+      reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl)),
+    ]);
+    expect([a.ok, b.ok].sort()).toEqual([false, true]);
+    expect(store.reconnectLocks.size).toBe(0);
+
+    store.failSecretWrite = true;
+    await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl));
+    expect(store.reconnectLocks.size).toBe(0);
   });
 });
 
@@ -1188,6 +1360,7 @@ describe("refresh", () => {
 
   it("일시 오류(5xx · 429 · 네트워크)는 상태를 바꾸지 않고 코드만 남긴다", async () => {
     for (const [token, code] of [[{ status: 502 }, "http_502"], [{ status: 429 }, "http_429"], ["throw", "network"]] as [Route, string][]) {
+      clearBeds24IntegrationTokenCache(); // 같은 연결 id 를 새 저장소로 — 앞 회차의 쉬기(0-C-2b-2)를 비운다
       const row = reservationsRow();
       const store = memoryStore([row]);
       store.secrets.set(`${ORG}:reservations`, REFRESH);
@@ -1251,6 +1424,7 @@ describe("refresh", () => {
 
   it("400 · 401 · 403 이어도 본문이 만료 · 무효를 분명히 말하지 않으면 refresh_rejected_unknown · 상태 그대로", async () => {
     for (const status of [400, 401, 403]) {
+      clearBeds24IntegrationTokenCache();
       const row = reservationsRow();
       const store = memoryStore([row]);
       store.secrets.set(`${ORG}:reservations`, REFRESH);
@@ -1283,6 +1457,7 @@ describe("refresh", () => {
     });
     const d = { ...deps(store, fetchImpl), opsAlert };
     for (let i = 1; i <= 4; i += 1) {
+      clearBeds24IntegrationTokenCache(); // 쉬기(0-C-2b-2)를 건너뛰어 연속 횟수만 본다
       expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toEqual({ ok: false, error: "unavailable" });
       expect(store.rows[0].metadata.refresh_rejected_unknown_streak).toBe(i);
       expect(opsAlert).toHaveBeenCalledTimes(i >= 3 ? 1 : 0);
@@ -1563,13 +1738,9 @@ describe("규칙", () => {
     expect(store.rows).toHaveLength(0);
   });
 
-  it("크레딧 기록 열쇠: 연결 id → integration:<id> · 'main' 은 env 조직이면서 DB 연결이 없을 때만", () => {
+  it("크레딧 기록 열쇠: 연결 id → integration:<id>('main' 고르기는 0-C-2b-2 ⑪ 에서 credit-usage-read 의 회사 범위로 옮김)", () => {
     const id = "c0ffee00-0000-4000-8000-000000000001";
     expect(beds24IntegrationCredentialKey(id)).toBe(`integration:${id}`);
-    expect(resolveBeds24CredentialKey({ organizationId: ORG, envOrganizationId: ORG, activeIntegrationId: null })).toBe("main");
-    expect(resolveBeds24CredentialKey({ organizationId: ORG, envOrganizationId: ORG, activeIntegrationId: id })).toBe(`integration:${id}`);
-    expect(resolveBeds24CredentialKey({ organizationId: OTHER_ORG, envOrganizationId: ORG, activeIntegrationId: null })).toBeNull();
-    expect(resolveBeds24CredentialKey({ organizationId: ORG, envOrganizationId: null, activeIntegrationId: null })).toBeNull();
   });
 
   it("손님 메시지 연결 더하기 막음 스위치: '1' 일 때만 열림(기본 막힘)", () => {
@@ -1801,5 +1972,405 @@ describe("env 토큰은 다시 연결 · 끊기에서 Beds24 에서 지우지 �
     const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl));
     expect(result).toEqual({ ok: true, revoked: true });
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+});
+
+describe("0-C-2b-2 ① refresh 한 번만(single-flight) · 연결별 쉬기(backoff)", () => {
+  const OTHER_ID = "c0ffee00-0000-4000-8000-000000000002";
+
+  /** 토큰 요청을 refreshToken 헤더로 나눠 답한다. hold 가 있으면 그 약속이 풀릴 때까지 기다린다. */
+  function tokenFetch(answers: Record<string, () => Route>, hold?: Promise<void>) {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const refreshToken = new Headers(init?.headers).get("refreshToken") ?? "";
+      calls.push(refreshToken);
+      if (hold) await hold;
+      const route = answers[refreshToken]?.();
+      if (!route || route === "hang") throw new Error("unexpected");
+      if (route === "throw") throw new TypeError("fetch failed");
+      return new Response(route.body === undefined ? null : JSON.stringify(route.body), { status: route.status });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, calls };
+  }
+
+  it("같은 연결을 동시에 여러 번 불러도 Beds24 토큰 요청은 한 번 · 모두 같은 결과", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) }, hold);
+    const d = deps(store, fetchImpl);
+    const pending = [1, 2, 3].map(() => refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    const results = await Promise.all(pending);
+    expect(calls).toHaveLength(1);
+    for (const result of results) expect(result).toMatchObject({ ok: true, accessToken: ACCESS_2 });
+  });
+
+  it("다른 회사가 같은 연결 id 로 불러도 함께 쓰지 않는다(not_found)", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const { fetchImpl } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) }, hold);
+    const d = deps(store, fetchImpl);
+    const mine = refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d);
+    const theirs = refreshBeds24Integration({ organizationId: OTHER_ORG, integrationId: row.id }, d);
+    release();
+    expect(await theirs).toEqual({ ok: false, error: "not_found" });
+    expect(await mine).toMatchObject({ ok: true });
+  });
+
+  it("일시 오류 뒤엔 그 연결만 잠시 쉰다(30초 · 두 번째 60초) — 다른 연결은 그대로 · 쉬는 동안 Beds24 안 부름", async () => {
+    const row = reservationsRow();
+    const other = reservationsRow({ id: OTHER_ID, organizationId: OTHER_ORG });
+    const store = memoryStore([row, other]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.secrets.set(`${OTHER_ORG}:reservations`, REFRESH_2);
+    let mineRoute: Route = { status: 502 };
+    const { fetchImpl, calls } = tokenFetch({
+      [REFRESH]: () => mineRoute,
+      [REFRESH_2]: () => okJson({ token: ACCESS, expiresIn: 3600 }),
+    });
+    let now = NOW;
+    const d = { store, fetchImpl, now: () => now, baseUrl: "https://api.beds24.com/v2/" };
+    const mine = () => refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d);
+
+    expect(await mine()).toEqual({ ok: false, error: "unavailable" });
+    expect(calls).toHaveLength(1);
+    now = NOW + 10_000;
+    expect(await mine()).toEqual({ ok: false, error: "unavailable" });
+    expect(calls).toHaveLength(1); // 쉬는 중 — 안 부름
+    // 다른 연결은 막히지 않는다
+    expect(await refreshBeds24Integration({ organizationId: OTHER_ORG, integrationId: OTHER_ID }, d)).toMatchObject({ ok: true, accessToken: ACCESS });
+    expect(calls).toEqual([REFRESH, REFRESH_2]);
+
+    now = NOW + 31_000;
+    expect(await mine()).toEqual({ ok: false, error: "unavailable" });
+    expect(calls.filter((c) => c === REFRESH)).toHaveLength(2);
+    now = NOW + 31_000 + 59_000;
+    await mine();
+    expect(calls.filter((c) => c === REFRESH)).toHaveLength(2); // 두 번째는 60초
+    now = NOW + 31_000 + 61_000;
+    mineRoute = okJson({ token: ACCESS_2, expiresIn: 3600 });
+    expect(await mine()).toMatchObject({ ok: true, accessToken: ACCESS_2 });
+    // 성공하면 쉬기가 풀린다 — 다음 실패는 다시 30초부터
+    expect(store.rows[0]).toMatchObject({ status: "connected", lastErrorCode: null });
+  });
+
+  it("쉬는 중이어도 다시 연결(캐시 비우기)하면 바로 다시 부른다", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    let route: Route = "throw";
+    const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => route });
+    const d = deps(store, fetchImpl);
+    expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toEqual({ ok: false, error: "unavailable" });
+    clearBeds24IntegrationTokenCache(row.id);
+    route = okJson({ token: ACCESS_2, expiresIn: 3600 });
+    expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("다른 프로세스가 다시 연결해 줄 표시(last_reconnected_at)가 바뀌면 이 프로세스의 쉬기 · 토큰 캐시를 버린다(마지막 수정 작은 6)", async () => {
+    const row = reservationsRow({ metadata: { last_reconnected_at: "2026-12-01T00:00:00.000Z" } });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    let route: Route = "throw";
+    const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => route, [REFRESH_2]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+    const d = deps(store, fetchImpl);
+    const refresh = () => refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d);
+    expect(await refresh()).toEqual({ ok: false, error: "unavailable" });
+    expect(await refresh()).toEqual({ ok: false, error: "unavailable" });
+    expect(calls).toHaveLength(1); // 쉬는 중
+    // 다른 프로세스에서 다시 연결 — 새 refresh token · 표시 변경(이 프로세스의 캐시 비우기는 불리지 않음)
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    store.rows[0].metadata = { last_reconnected_at: "2026-12-03T00:00:00.000Z" };
+    expect(await refresh()).toMatchObject({ ok: true, accessToken: ACCESS_2 });
+    expect(calls).toEqual([REFRESH, REFRESH_2]);
+    // 토큰 캐시도 표시에 묶인다 — 다시 바뀌면 캐시를 쓰지 않고 새로 받는다
+    expect(await refresh()).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+    store.rows[0].metadata = { last_reconnected_at: "2026-12-04T00:00:00.000Z" };
+    route = okJson({ token: ACCESS, expiresIn: 3600 });
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    expect(await refresh()).toMatchObject({ ok: true, accessToken: ACCESS });
+    expect(calls).toHaveLength(3);
+  });
+
+  it("needs_reconnect 로 바뀐 실패는 쉬기를 쓰지 않는다(줄 상태가 막음)", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => ({ status: 401, body: { error: "Token expired" } }) });
+    const d = deps(store, fetchImpl);
+    expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toEqual({ ok: false, error: "needs_reconnect" });
+    expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toEqual({ ok: false, error: "needs_reconnect" });
+    expect(calls).toHaveLength(1);
+  });
+
+  describe("수정 F — 프로세스 사이 refresh 겹침(DB 잠금 beds24_refresh:<연결 id>)", () => {
+    const DEAD = () => ({ status: 401, body: { error: "Token expired" } });
+
+    it("잡고 · 끝나면 푼다", async () => {
+      const row = reservationsRow();
+      const store = memoryStore([row]);
+      store.secrets.set(`${ORG}:reservations`, REFRESH);
+      const { fetchImpl } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+      expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toMatchObject({ ok: true });
+      expect(store.ops.filter((o) => o.endsWith("RefreshLock"))).toEqual(["tryRefreshLock", "releaseRefreshLock"]);
+      expect(store.refreshLocks.size).toBe(0);
+    });
+
+    it("진 쪽은 잠시 기다린 뒤 Vault 를 다시 읽는다 — 이긴 쪽이 회전한 새 토큰으로 돌고, 건강한 연결을 needs_reconnect 로 만들지 않는다", async () => {
+      const row = reservationsRow();
+      const store = memoryStore([row]);
+      store.secrets.set(`${ORG}:reservations`, REFRESH);
+      store.refreshLocks.set(row.id, "other-process");
+      const sleeps: number[] = [];
+      const sleep = async (ms: number) => {
+        sleeps.push(ms);
+        // 이긴 프로세스가 회전을 마쳤다 — 새 refresh token 을 쓰고 잠금을 풀었다.
+        store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+        store.refreshLocks.delete(row.id);
+      };
+      const { fetchImpl, calls } = tokenFetch({ [REFRESH]: DEAD, [REFRESH_2]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+      const result = await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, { ...deps(store, fetchImpl), sleep });
+      expect(result).toMatchObject({ ok: true, accessToken: ACCESS_2 });
+      expect(sleeps.length).toBeGreaterThan(0);
+      expect(calls).toEqual([REFRESH_2]);
+      expect(store.rows[0]).toMatchObject({ status: "connected", lastErrorCode: null });
+    });
+
+    it("기다려도 잠금이 안 풀리면 Beds24 를 부르지 않고 unavailable — 상태 · 오류 코드 그대로 · 쉬기도 켜지 않음", async () => {
+      const row = reservationsRow();
+      const store = memoryStore([row]);
+      store.secrets.set(`${ORG}:reservations`, REFRESH);
+      store.refreshLocks.set(row.id, "other-process");
+      const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+      const d = { ...deps(store, fetchImpl), sleep: async () => {} };
+      expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toEqual({ ok: false, error: "unavailable" });
+      expect(calls).toHaveLength(0);
+      expect(store.rows[0]).toMatchObject({ status: "connected", lastErrorCode: null });
+      store.refreshLocks.clear();
+      expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toMatchObject({ ok: true });
+    });
+
+    it("연결이 429 로 쉬는 동안(우리 쪽 쉬기 응답)은 http_429 를 기록하지 않고 쉬기(backoff)도 켜지 않는다(수정 작은 4)", async () => {
+      const row = reservationsRow();
+      const store = memoryStore([row]);
+      store.secrets.set(`${ORG}:reservations`, REFRESH);
+      // 실제처럼 그 연결 범위 안에서 refresh 한다(쉬기는 연결 범위로 걸린다).
+      const scoped = <T,>(fn: () => Promise<T>) =>
+        withBeds24Credential(
+          { organizationId: ORG, integrationId: row.id, baseUrl: "https://api.beds24.com/v2", resolveToken: async () => ({ ok: true as const, token: "x" }) },
+          fn,
+        );
+      const { fetchImpl: limited } = tokenFetch({ [REFRESH]: () => ({ status: 429, body: {} }) });
+      try {
+        await scoped(() => refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, limited)));
+        store.rows[0].lastErrorCode = null;
+        clearBeds24IntegrationTokenCache();
+        const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+        expect(await scoped(() => refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl)))).toEqual({
+          ok: false,
+          error: "unavailable",
+        });
+        expect(calls).toHaveLength(0);
+        expect(store.rows[0].lastErrorCode).toBeNull();
+        clearBeds24ConnectionPause(row.id);
+        expect(
+          await scoped(() => refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))),
+        ).toMatchObject({ ok: true });
+      } finally {
+        clearBeds24ConnectionPause();
+      }
+    });
+
+    it("진 쪽 기다림은 늘려 가며 모두 12초 안팎 — 이긴 쪽 Beds24 호출 제한(10초)을 덮는다 · 기다릴 때마다 캐시를 다시 본다(마지막 수정 작은 5)", async () => {
+      const row = reservationsRow();
+      const store = memoryStore([row]);
+      store.secrets.set(`${ORG}:reservations`, REFRESH);
+      store.refreshLocks.set(row.id, "other-process");
+      const sleeps: number[] = [];
+      const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+      const d = { ...deps(store, fetchImpl), sleep: async (ms: number) => void sleeps.push(ms) };
+      expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, d)).toEqual({ ok: false, error: "unavailable" });
+      expect(calls).toHaveLength(0);
+      for (let i = 1; i < sleeps.length; i += 1) expect(sleeps[i]).toBeGreaterThan(sleeps[i - 1]);
+      const total = sleeps.reduce((a, b) => a + b, 0);
+      expect(total).toBeGreaterThan(BEDS24_INTEGRATION_TIMEOUT_MS);
+      expect(total).toBeLessThanOrEqual(12_500);
+    });
+
+    it("잠금 확인이 DB 오류면 부르지 않고 unavailable(기록 없음)", async () => {
+      const row = reservationsRow();
+      const store = memoryStore([row]);
+      store.secrets.set(`${ORG}:reservations`, REFRESH);
+      store.failRefreshLock = true;
+      const { fetchImpl, calls } = tokenFetch({ [REFRESH]: () => okJson({ token: ACCESS_2, expiresIn: 3600 }) });
+      expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({
+        ok: false,
+        error: "unavailable",
+      });
+      expect(calls).toHaveLength(0);
+      expect(store.rows[0]).toMatchObject({ status: "connected", lastErrorCode: null });
+    });
+  });
+});
+
+describe("0-C-2b-2 ⑦ 동기화 때 숙소 다시 보기 — 토큰이 더는 못 보는 숙소는 건너뛰고 기록", () => {
+  const ref = { organizationId: ORG, integrationId: "c0ffee00-0000-4000-8000-000000000001" };
+
+  function setup(properties: Route | Route[], metadata = { property_ids: ["1", "2"], visible_property_count: 2 }) {
+    const row = reservationsRow({ metadata });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const mock = beds24Mock({ token: okJson({ token: ACCESS_2, expiresIn: 3600 }), properties });
+    return { row, store, mock };
+  }
+
+  it("연결 때 본 숙소 중 지금 안 보이는 것을 missing 으로 · 보이는 것만 allowed · metadata 에 기록", async () => {
+    const { row, store, mock } = setup(okJson({ success: true, data: [property(1), property(3)], pages: { nextPageExists: false } }));
+    const result = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl));
+    expect(result).toEqual({ ok: true, allowedPropertyIds: ["1", "3"], missingPropertyIds: ["2"] });
+    expect(row.metadata.missing_property_ids).toEqual(["2"]);
+    expect(row.metadata.property_ids_checked_at).toBe(new Date(NOW).toISOString());
+    // 연결 때 본 목록(property_ids)은 바꾸지 않는다 — 다시 보이면 missing 에서 빠진다.
+    expect(row.metadata.property_ids).toEqual(["1", "2"]);
+    expectNoSecrets(result);
+  });
+
+  it("다 보이면 missing 비움(전에 있던 기록도 지움)", async () => {
+    const { row, store, mock } = setup(okJson({ success: true, data: [property(1), property(2)], pages: { nextPageExists: false } }), {
+      property_ids: ["1", "2"],
+      visible_property_count: 2,
+      missing_property_ids: ["2"],
+    } as never);
+    const result = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl));
+    expect(result).toEqual({ ok: true, allowedPropertyIds: ["1", "2"], missingPropertyIds: [] });
+    expect(row.metadata.missing_property_ids).toEqual([]);
+  });
+
+  it("숙소 목록을 못 읽으면 ok:false — metadata 는 그대로(보정은 이 연결을 건너뜀)", async () => {
+    const { row, store, mock } = setup({ status: 500 });
+    const before = structuredClone(row.metadata);
+    const result = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl));
+    expect(result).toEqual({ ok: false, error: "properties_unavailable" });
+    expect(row.metadata).toEqual(before);
+  });
+
+  it("쪽 상한에 걸려 끝까지 못 셌으면(truncated) 빠진 것으로 보지 않는다 · allowed 는 null(좁히지 않음)", async () => {
+    const pages = Array.from({ length: 20 }, (_, i) =>
+      okJson({ success: true, data: [property(100 + i)], pages: { nextPageExists: true } }),
+    );
+    const { row, store, mock } = setup(pages);
+    const result = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl));
+    expect(result).toEqual({ ok: true, allowedPropertyIds: null, missingPropertyIds: [] });
+    expect(row.metadata.missing_property_ids).toBeUndefined();
+  });
+
+  it("기록 직전에 다른 처리가 줄을 바꿨으면(다시 연결 · 거절 수) 덮어쓰지 않는다 — refreshGuardFor(latest)", async () => {
+    const { row, store, mock } = setup(okJson({ success: true, data: [property(1)], pages: { nextPageExists: false } }));
+    const getById = store.getById.bind(store);
+    let done = false;
+    store.getById = async (organizationId, id) => {
+      const found = await getById(organizationId, id);
+      // 숙소 목록을 읽은 뒤의 첫 읽기(= 기록 직전 latest) 바로 뒤에 다른 요청이 줄을 바꾼다.
+      if (!done && found && mock.calls.some((c) => c.path.includes("/properties"))) {
+        done = true;
+        const snapshot = { ...found, metadata: { ...found.metadata } };
+        // 다른 요청이 그 사이에 다시 연결을 마쳤다(새 metadata).
+        row.metadata = { ...row.metadata, last_reconnected_at: "2026-12-03T00:00:00.000Z", property_ids: ["1", "2", "9"] };
+        return snapshot;
+      }
+      return found;
+    };
+    const result = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl));
+    expect(result).toMatchObject({ ok: true, missingPropertyIds: ["2"] });
+    expect(row.metadata.property_ids).toEqual(["1", "2", "9"]);
+    expect(row.metadata.last_reconnected_at).toBe("2026-12-03T00:00:00.000Z");
+    expect(row.metadata.missing_property_ids).toBeUndefined();
+  });
+
+  it("대상 몫이 끝났으면 숙소 목록을 부르지 않고 time_budget(수정 E) · 몫이 있으면 요청에 signal", async () => {
+    const { row, store, mock } = setup(okJson({ success: true, data: [property(1), property(2)], pages: { nextPageExists: false } }));
+    const before = structuredClone(row.metadata);
+    const late = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl), { deadlineMs: performance.now() - 1 });
+    expect(late).toEqual({ ok: false, error: "time_budget" });
+    expect(mock.calls.some((c) => c.path.includes("/properties"))).toBe(false);
+    expect(row.metadata).toEqual(before);
+
+    const inTime = await recheckBeds24IntegrationProperties(ref, deps(store, mock.fetchImpl), { deadlineMs: performance.now() + 20_000 });
+    expect(inTime).toMatchObject({ ok: true });
+    expect(mock.calls.filter((c) => c.path.includes("/properties")).every((c) => c.hasSignal)).toBe(true);
+  });
+
+  it("다른 회사의 연결 id 로는 못 본다(not_found) · 토큰 요청도 없음", async () => {
+    const { store, mock } = setup(okJson({ success: true, data: [], pages: { nextPageExists: false } }));
+    const result = await recheckBeds24IntegrationProperties({ ...ref, organizationId: OTHER_ORG }, deps(store, mock.fetchImpl));
+    expect(result).toEqual({ ok: false, error: "not_found" });
+    expect(mock.calls).toEqual([]);
+  });
+});
+
+describe("refresh 가 대상 몫을 안다(세 번째 수정 · 중간)", () => {
+  it("다른 쪽이 잠금을 쥐고 있으면 남은 몫보다 길게 자지 않고 time_budget · 상태 · 쉬기 기록 없음", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.refreshLocks.set(row.id, "someone-else");
+    const { fetchImpl, calls } = beds24Mock({ token: okJson({ token: ACCESS, expiresIn: 3600 }) });
+    const slept: number[] = [];
+    const sleep = async (ms: number) => {
+      slept.push(ms);
+    };
+    const result = await refreshBeds24Integration(
+      { organizationId: ORG, integrationId: row.id },
+      { ...deps(store, fetchImpl), sleep },
+      { deadlineMs: performance.now() + 800 },
+    );
+    expect(result).toEqual({ ok: false, error: "time_budget" });
+    expect(slept).toEqual([500]);
+    expect(calls).toHaveLength(0);
+    expect(store.rows[0]).toMatchObject({ status: "connected", lastErrorCode: null });
+    // 쉬기(backoff)를 켜지 않았다 — 잠금이 풀리면 몫 없는 다음 호출이 바로 부른다.
+    store.refreshLocks.delete(row.id);
+    expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toMatchObject({ ok: true });
+  });
+
+  it("토큰 요청에 몫 signal — 몫이 끝나 끊으면 time_budget · timeout 코드를 쓰지 않음", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = beds24Mock({ token: "hang" });
+    const result = await refreshBeds24Integration(
+      { organizationId: ORG, integrationId: row.id },
+      { ...deps(store, fetchImpl), timeoutMs: 10_000 },
+      { deadlineMs: performance.now() + 40 },
+    );
+    expect(result).toEqual({ ok: false, error: "time_budget" });
+    expect(calls.every((c) => c.hasSignal)).toBe(true);
+    expect(store.rows[0]).toMatchObject({ status: "connected", lastErrorCode: null });
+  });
+
+  it("몫이 이미 끝났으면 부르지 않음 · 숙소 다시 보기도 그 몫을 refresh 에 넘긴다", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const past = performance.now() - 1;
+    expect(await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl), { deadlineMs: past })).toEqual({
+      ok: false,
+      error: "time_budget",
+    });
+    expect(
+      await recheckBeds24IntegrationProperties({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl), { deadlineMs: past }),
+    ).toEqual({ ok: false, error: "time_budget" });
+    expect(calls).toHaveLength(0);
+    expect(store.ops).not.toContain("tryRefreshLock");
   });
 });

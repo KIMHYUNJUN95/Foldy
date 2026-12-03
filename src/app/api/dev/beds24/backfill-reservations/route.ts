@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { backfillBeds24Reservations } from "@/lib/beds24/reservations-backfill";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
+import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 function ensureDevOnly(request: NextRequest) {
@@ -65,11 +67,14 @@ async function handle(request: NextRequest) {
 
   try {
     const supabase = getSupabaseServiceClient();
-    const result = await backfillBeds24Reservations(supabase, {
-      organizationId: organizationIdParam ?? undefined,
-      dryRun,
-      ...windowOverride,
-    });
+    // 회사 하나씩, 그 회사 연결(또는 기본 회사 env) 범위로만 — 지정이 없으면 기본 회사(마지막 수정 1a).
+    const organizationId = organizationIdParam ?? getPlatformHomeOrganizationId();
+    if (!organizationId) return NextResponse.json({ error: "organization_required" }, { status: 400 });
+    const scoped = await withBeds24OrganizationCredential(supabase, organizationId, () =>
+      backfillBeds24Reservations(supabase, { organizationId, dryRun, ...windowOverride }),
+    );
+    if (!scoped.ok) return NextResponse.json({ ok: false, error: "no_beds24_scope", reason: scoped.reason }, { status: 409 });
+    const result = scoped.value;
 
     const mode = result.partial
       ? "partial_failure"

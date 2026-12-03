@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { beds24Fetch } from "@/lib/beds24/credit-ledger";
+import { beds24Fetch, isBeds24RefusedResponse } from "@/lib/beds24/credit-ledger";
 import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import {
   chooseStoredReservationId,
@@ -18,6 +18,7 @@ import { extractBeds24BookingCandidates } from "@/lib/beds24/booking-payload";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
+import { beds24DeadlinePassed, beds24DeadlineSignal } from "@/lib/beds24/sync-targets";
 
 type JsonRecord = Record<string, unknown>;
 type ReservationStatus = Database["public"]["Enums"]["reservation_status"];
@@ -217,6 +218,7 @@ async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
       headers: { accept: "application/json", refreshToken: env.refreshToken },
       cache: "no-store",
     }, { feature: "auth", action: "token.refresh", job: "reservations_sync" });
+    if (isBeds24RefusedResponse(response)) return { ok: false, skipped: "reservations:not-scoped" };
     if (!response.ok) {
       return {
         ok: false,
@@ -272,6 +274,7 @@ export function mergeBookingRows(primary: JsonRecord[], secondary: JsonRecord[])
 async function fetchBookingsFromUrl(
   url: string,
   token: string,
+  deadlineMs?: number,
 ): Promise<{
   rows: JsonRecord[];
   partial: boolean;
@@ -286,13 +289,26 @@ async function fetchBookingsFromUrl(
   let skippedReason: string | null = null;
 
   while (nextUrl && !seenPageUrls.has(nextUrl) && pageCount < 50) {
+    // 대상 몫이 끝났으면 다음 쪽을 부르지 않는다(PMS 0-C-2b-2 수정 E) — 부분으로 끝내 커서를 올리지 않는다.
+    if (beds24DeadlinePassed(deadlineMs)) {
+      return { rows: [], partial: true, failedPageUrl: nextUrl, skippedReason: "reservations:time_budget" };
+    }
     seenPageUrls.add(nextUrl);
     pageCount += 1;
 
-    const response = await beds24Fetch(nextUrl, {
-      headers: { accept: "application/json", token },
-      cache: "no-store",
-    }, { feature: "bookings_sync", action: "bookings.get", job: "reservations_sync" });
+    let response: Response;
+    try {
+      response = await beds24Fetch(nextUrl, {
+        headers: { accept: "application/json", token },
+        cache: "no-store",
+        ...(deadlineMs !== undefined ? { signal: beds24DeadlineSignal(deadlineMs) } : {}),
+      }, { feature: "bookings_sync", action: "bookings.get", job: "reservations_sync" });
+    } catch (error) {
+      if (deadlineMs !== undefined && error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+        return { rows: [], partial: true, failedPageUrl: nextUrl, skippedReason: "reservations:time_budget" };
+      }
+      throw error;
+    }
     if (!response.ok) {
       skippedReason = `reservations:http-${response.status}`;
       failedPageUrl = nextUrl;
@@ -316,6 +332,7 @@ async function fetchBookingsFromUrl(
 async function fetchBookingsVariant(
   urls: string[],
   token: string,
+  deadlineMs?: number,
 ): Promise<{
   endpointTried: string | null;
   rows: JsonRecord[];
@@ -329,7 +346,7 @@ async function fetchBookingsVariant(
   for (const url of urls) {
     lastEndpoint = url;
     try {
-      const result = await fetchBookingsFromUrl(url, token);
+      const result = await fetchBookingsFromUrl(url, token, deadlineMs);
       if (result.partial) {
         return {
           endpointTried: url,
@@ -363,7 +380,7 @@ async function fetchBookingsVariant(
   };
 }
 
-async function fetchBeds24Bookings(from: string, toExclusive: string) {
+async function fetchBeds24Bookings(from: string, toExclusive: string, deadlineMs?: number) {
   const env = currentBeds24ApiEnv();
   if (!env) {
     return {
@@ -388,8 +405,8 @@ async function fetchBeds24Bookings(from: string, toExclusive: string) {
   const activeUrls = buildBookingsUrls(env.baseUrl, from, toExclusive);
   const cancelledUrls = buildBookingsUrls(env.baseUrl, from, toExclusive, "cancelled");
 
-  const activeResult = await fetchBookingsVariant(activeUrls, tokenState.token);
-  const cancelledResult = await fetchBookingsVariant(cancelledUrls, tokenState.token);
+  const activeResult = await fetchBookingsVariant(activeUrls, tokenState.token, deadlineMs);
+  const cancelledResult = await fetchBookingsVariant(cancelledUrls, tokenState.token, deadlineMs);
   const rows = mergeBookingRows(activeResult.rows, cancelledResult.rows);
 
   const partial = activeResult.partial || cancelledResult.partial;
@@ -484,7 +501,7 @@ function cursorWithOverlap(cursorIso: string): string {
   return shifted.toISOString().slice(0, 19);
 }
 
-async function fetchBeds24BookingsModifiedSince(sinceIso: string) {
+async function fetchBeds24BookingsModifiedSince(sinceIso: string, deadlineMs?: number) {
   const env = currentBeds24ApiEnv();
   if (!env) {
     return {
@@ -505,10 +522,11 @@ async function fetchBeds24BookingsModifiedSince(sinceIso: string) {
       skippedReason: tokenState.skipped,
     };
   }
-  const activeResult = await fetchBookingsVariant(buildModifiedSinceUrls(env.baseUrl, sinceIso), tokenState.token);
+  const activeResult = await fetchBookingsVariant(buildModifiedSinceUrls(env.baseUrl, sinceIso), tokenState.token, deadlineMs);
   const cancelledResult = await fetchBookingsVariant(
     buildModifiedSinceUrls(env.baseUrl, sinceIso, "cancelled"),
     tokenState.token,
+    deadlineMs,
   );
   return combineModifiedSinceResults(activeResult, cancelledResult);
 }
@@ -606,9 +624,24 @@ function isIsoDate(value: string | undefined): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+/** 허용 숙소 목록(PMS 0-C-2b-2 ⑦)이 있으면 그 숙소의 예약만 — 숙소 id 를 모르는 예약은 보인다고 증명할 수 없어 건너뛴다. */
+export function isBeds24PropertyAllowed(propertyExternalId: string | null | undefined, allowed: ReadonlySet<string> | null): boolean {
+  if (allowed === null) return true;
+  return !!propertyExternalId && allowed.has(propertyExternalId);
+}
+
 export async function backfillBeds24Reservations(
   supabase: SupabaseClient<Database>,
-  options?: { organizationId?: string; dryRun?: boolean; from?: string; toExclusive?: string },
+  options?: {
+    organizationId?: string;
+    dryRun?: boolean;
+    from?: string;
+    toExclusive?: string;
+    /** 연결 토큰이 지금 보는 숙소(PMS 0-C-2b-2 ⑦) — 주면 그 밖 숙소의 예약은 쓰지 않는다(`property_not_visible`). */
+    allowedExternalPropertyIds?: readonly string[];
+    /** 대상 몫의 끝(`performance.now()` 시계, PMS 0-C-2b-2 수정 E) — 쪽마다 확인하고 요청마다 남은 시간(최대 30초)으로 끊는다. */
+    deadlineMs?: number;
+  },
 ): Promise<Beds24ReservationsBackfillResult> {
   // 기본 구간 = 이번 + 다음 운영 월(일일 정합 크론과 웹훅이 사용).
   // 한 번짜리 넓은 따라잡기(예: 개발 backfill 라우트)는 두 경계를 모두 덮어써서 먼 미래의
@@ -641,8 +674,8 @@ export async function backfillBeds24Reservations(
   const runStartedAt = new Date().toISOString();
 
   const fetched = useIncremental
-    ? await fetchBeds24BookingsModifiedSince(cursorWithOverlap(cursor))
-    : await fetchBeds24Bookings(from, toExclusive);
+    ? await fetchBeds24BookingsModifiedSince(cursorWithOverlap(cursor), options?.deadlineMs)
+    : await fetchBeds24Bookings(from, toExclusive, options?.deadlineMs);
   const { endpointTried, rows, skippedReason, partial, failedPageUrl } = fetched;
 
   // 바뀐 것이 없으면 정상이다 — 커서만 옮기고 끝낸다. 창 방식에서는 「0건 = 이상」이었지만
@@ -669,7 +702,10 @@ export async function backfillBeds24Reservations(
   if (rows.length === 0 || partial) {
     const skipReasons = [skippedReason ?? "reservations:no-bookings"];
     if (partial) {
-      skipReasons.unshift("reservations:partial-pagination-failed");
+      // 시간 몫으로 끊긴 것은 쪽 읽기 실패와 다른 일이다(마지막 수정 작은 4) — 연속 횟수는 보정 기록의 time_budget 으로 센다.
+      skipReasons.unshift(
+        skippedReason === "reservations:time_budget" ? "reservations:partial-time-budget" : "reservations:partial-pagination-failed",
+      );
     }
     return {
       attempted: skippedReason !== "reservations:missing-env",
@@ -860,7 +896,19 @@ export async function backfillBeds24Reservations(
   const preparedByKey = new Map<string, PreparedRow>();
 
   const resolvedBookings: Array<{ organizationId: string; booking: BookingRow; finalRoomLabel: string }> = [];
+  const allowedProperties = options?.allowedExternalPropertyIds ? new Set(options.allowedExternalPropertyIds.map(String)) : null;
   for (const booking of bookingRows) {
+    if (!isBeds24PropertyAllowed(booking.propertyExternalId, allowedProperties)) {
+      skippedRows += 1;
+      skippedReasons.push({
+        sourceReservationId: booking.sourceReservationId,
+        guestName: booking.guestName,
+        propertyName: booking.propertyName,
+        checkInDate: booking.checkInDate,
+        reason: "property_not_visible",
+      });
+      continue;
+    }
     const organizationId =
       (booking.propertyExternalId ? orgByExternalPropertyId.get(booking.propertyExternalId) : undefined) ??
       options?.organizationId;

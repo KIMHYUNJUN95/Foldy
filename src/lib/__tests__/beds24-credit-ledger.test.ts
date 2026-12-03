@@ -5,11 +5,13 @@ import {
   BEDS24_CREDIT_WRITE_TIMEOUT_MS,
   buildBeds24CreditUsageRow,
   resolveBeds24CreditContext,
+  runAsBeds24Env,
   updateBeds24CreditScope,
   userCreditActor,
   withBeds24CreditScope,
 } from "@/lib/beds24/credit-ledger";
 import type { Beds24CreditCallContext } from "@/lib/beds24/credit-usage-types";
+import { setBeds24EnvAdoptLookupForTests } from "@/lib/beds24/env-adopt-guard";
 
 const service = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/lib/supabase/service", () => ({
@@ -29,6 +31,19 @@ vi.mock("next/server", () => ({
     (afterState.byRequest[afterState.request] ??= []).push(fn);
   },
 }));
+
+/** env 경로 호출은 기본 회사의 env 범위 안에서만 나간다(beds24Fetch 마지막 문 · 마지막 수정 1). */
+const HOME = { organizationId: "org-home" };
+const fetchAsHome = (...args: Parameters<typeof beds24Fetch>) => runAsBeds24Env("org-home", () => beds24Fetch(...args));
+const savedHome = process.env.PLATFORM_HOME_ORGANIZATION_ID;
+beforeEach(() => {
+  process.env.PLATFORM_HOME_ORGANIZATION_ID = "org-home";
+  setBeds24EnvAdoptLookupForTests(async () => false);
+});
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.PLATFORM_HOME_ORGANIZATION_ID;
+  else process.env.PLATFORM_HOME_ORGANIZATION_ID = savedHome;
+});
 
 function resetAfter() {
   afterState.request = null;
@@ -128,7 +143,7 @@ describe("buildBeds24CreditUsageRow", () => {
 
 describe("beds24Fetch → 기록", () => {
   const call = (hint = {}) =>
-    beds24Fetch("https://api.beds24.com/v2/inventory/rooms/calendar", { method: "POST" }, hint, (async () =>
+    fetchAsHome("https://api.beds24.com/v2/inventory/rooms/calendar", { method: "POST" }, { ...HOME, ...hint }, (async () =>
       new Response("{}", { status: 200, headers: creditHeaders() })) as never);
   const settle = async () => {
     for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -222,7 +237,7 @@ describe("beds24Fetch", () => {
   it("응답을 그대로 돌려준다", async () => {
     const response = new Response("{}", { status: 429, headers: creditHeaders() });
     const fetchImpl = vi.fn(async () => response);
-    const got = await beds24Fetch("https://api.beds24.com/v2/inventory/rooms/calendar", { method: "POST" }, {}, fetchImpl as never);
+    const got = await fetchAsHome("https://api.beds24.com/v2/inventory/rooms/calendar", { method: "POST" }, HOME, fetchImpl as never);
     expect(got).toBe(response);
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
@@ -231,7 +246,7 @@ describe("beds24Fetch", () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("network");
     });
-    await expect(beds24Fetch("https://api.beds24.com/v2/bookings", {}, {}, fetchImpl as never)).rejects.toThrow("network");
+    await expect(fetchAsHome("https://api.beds24.com/v2/bookings", {}, HOME, fetchImpl as never)).rejects.toThrow("network");
   });
 
   it("사용 줄 insert 는 기다리지 않는다 — 끝나지 않는 insert 여도 응답은 바로", async () => {
@@ -240,7 +255,7 @@ describe("beds24Fetch", () => {
     try {
       const response = ok();
       const got = await Promise.race([
-        beds24Fetch("https://api.beds24.com/v2/bookings", { method: "POST" }, {}, (async () => response) as never),
+        fetchAsHome("https://api.beds24.com/v2/bookings", { method: "POST" }, HOME, (async () => response) as never),
         new Promise((resolve) => setTimeout(() => resolve("timeout"), 200)),
       ]);
       expect(got).toBe(response);
@@ -257,7 +272,7 @@ describe("beds24Fetch", () => {
     service.client = client;
     try {
       await withBeds24CreditScope({ actor: { kind: "user", userId: "gone", name: "박" } }, () =>
-        beds24Fetch("https://api.beds24.com/v2/bookings", {}, {}, (async () => new Response("{}", { status: 500 })) as never),
+        fetchAsHome("https://api.beds24.com/v2/bookings", {}, HOME, (async () => new Response("{}", { status: 500 })) as never),
       );
       await tick();
       await tick();
@@ -291,12 +306,12 @@ describe("beds24Fetch — DB 가 멈췄을 때 · 요청마다 after", () => {
     seenSignals.length = 0;
     try {
       const first = ok();
-      const firstCall = beds24Fetch("https://api.beds24.com/v2/bookings", { method: "POST" }, {}, (async () => first) as never);
+      const firstCall = fetchAsHome("https://api.beds24.com/v2/bookings", { method: "POST" }, HOME, (async () => first) as never);
       await vi.advanceTimersByTimeAsync(BEDS24_ACCOUNT_CREDIT_WAIT_MS);
       await expect(firstCall).resolves.toBe(first);
 
       const second = ok();
-      const secondCall = beds24Fetch("https://api.beds24.com/v2/inventory/rooms/calendar", {}, {}, (async () => second) as never);
+      const secondCall = fetchAsHome("https://api.beds24.com/v2/inventory/rooms/calendar", {}, HOME, (async () => second) as never);
       await vi.advanceTimersByTimeAsync(0);
       // 앞 호출의 멈춘 쓰기와 상관없이 바로 시작한다(앱 안에 줄이 없다).
       expect(db.inserts).toHaveLength(2);
@@ -324,9 +339,9 @@ describe("beds24Fetch — DB 가 멈췄을 때 · 요청마다 after", () => {
     const db = hangingClient();
     service.client = db.client;
     afterState.request = "worker";
-    await beds24Fetch("https://api.beds24.com/v2/inventory/rooms/calendar", { method: "POST" }, {}, (async () => ok()) as never);
+    await fetchAsHome("https://api.beds24.com/v2/inventory/rooms/calendar", { method: "POST" }, HOME, (async () => ok()) as never);
     afterState.request = "person";
-    await beds24Fetch("https://api.beds24.com/v2/bookings", { method: "POST" }, {}, (async () => ok()) as never);
+    await fetchAsHome("https://api.beds24.com/v2/bookings", { method: "POST" }, HOME, (async () => ok()) as never);
     expect(afterState.byRequest.worker).toHaveLength(2);
     expect(afterState.byRequest.person).toHaveLength(2);
   });
@@ -336,7 +351,7 @@ describe("beds24Fetch — DB 가 멈췄을 때 · 요청마다 after", () => {
     service.client = db.client;
     afterState.request = "req";
     const response = ok();
-    const call = beds24Fetch("https://api.beds24.com/v2/bookings", { method: "POST" }, {}, (async () => response) as never);
+    const call = fetchAsHome("https://api.beds24.com/v2/bookings", { method: "POST" }, HOME, (async () => response) as never);
     await vi.advanceTimersByTimeAsync(0);
     await expect(call).resolves.toBe(response);
     expect(db.rpcs).toHaveLength(1);

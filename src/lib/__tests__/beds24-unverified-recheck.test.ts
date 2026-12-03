@@ -160,6 +160,58 @@ describe("recheckUnverifiedBeds24Reservations", () => {
     expect(result).toMatchObject({ cleared: 1, stoppedReason: "budget" });
   });
 
+  it("숙소 범위를 주면 그 숙소 예약만 다시 읽는다 — 숙소를 모르는 행도 건너뜀(수정 작은 6)", async () => {
+    const fake = makeDb([
+      row(9001, { raw_payload: { id: 9001, propertyId: 77, [UNVERIFIED_MARKER_KEY]: MARK } }),
+      row(9002, { raw_payload: { id: 9002, propId: "88", [UNVERIFIED_MARKER_KEY]: MARK } }),
+      row(9003),
+    ]);
+    const { processBooking } = fakeProcessor(fake.tables);
+    const fetchBooking = vi.fn(async (id: string) => ({ ok: true as const, booking: { id: Number(id), status: "confirmed" } }));
+    const result = await recheckUnverifiedBeds24Reservations(fake.client as never, {
+      organizationId: ORG,
+      allowedExternalPropertyIds: ["77"],
+      fetchBooking,
+      processBooking,
+      gate: openGate(),
+    });
+    expect(fetchBooking.mock.calls.map((call) => call[0])).toEqual(["9001"]);
+    expect(result.candidates).toBe(1);
+  });
+
+  it("숙소 id 가 없는 행은 방 매핑(rooms → properties)으로 숙소를 찾는다 · 그래도 없으면 따로 세어 결과에 남긴다(마지막 수정 작은 9)", async () => {
+    const fake = createFakeSupabase({
+      properties: [
+        { id: "p-77", organization_id: ORG, external_provider: "beds24", external_property_id: "77" },
+        { id: "p-88", organization_id: ORG, external_provider: "beds24", external_property_id: "88" },
+        { id: "p-other", organization_id: OTHER, external_provider: "beds24", external_property_id: "77" },
+      ],
+      rooms: [
+        { id: "r1", organization_id: ORG, external_provider: "beds24", external_room_id: "501", property_id: "p-77" },
+        { id: "r2", organization_id: ORG, external_provider: "beds24", external_room_id: "502", property_id: "p-88" },
+        // 다른 회사의 같은 방 번호 — 섞이지 않는다
+        { id: "r3", organization_id: OTHER, external_provider: "beds24", external_room_id: "503", property_id: "p-other" },
+      ],
+      reservations: [
+        row(9101, { raw_payload: { id: 9101, roomId: 501, [UNVERIFIED_MARKER_KEY]: MARK } }),
+        row(9102, { raw_payload: { id: 9102, roomId: "502", [UNVERIFIED_MARKER_KEY]: MARK } }),
+        row(9103, { raw_payload: { id: 9103, roomId: 503, [UNVERIFIED_MARKER_KEY]: MARK } }),
+        row(9104),
+      ],
+    });
+    const { processBooking } = fakeProcessor(fake.tables);
+    const fetchBooking = vi.fn(async (id: string) => ({ ok: true as const, booking: { id: Number(id), status: "confirmed" } }));
+    const result = await recheckUnverifiedBeds24Reservations(fake.client as never, {
+      organizationId: ORG,
+      allowedExternalPropertyIds: ["77"],
+      fetchBooking,
+      processBooking,
+      gate: openGate(),
+    });
+    expect(fetchBooking.mock.calls.map((call) => call[0])).toEqual(["9101"]);
+    expect(result).toMatchObject({ candidates: 1, unknownProperty: 2 });
+  });
+
   it("organizationId 를 주면 그 조직만", async () => {
     const fake = makeDb([row(9001), row(7000, { organization_id: OTHER })]);
     const { processBooking } = fakeProcessor(fake.tables);
@@ -216,7 +268,7 @@ describe("recheckUnverifiedBeds24Reservations", () => {
       budgetMs: 7_999,
     });
     expect(fetchBooking).not.toHaveBeenCalled();
-    expect(result).toEqual({ candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, stoppedReason: "skipped_time" });
+    expect(result).toEqual({ candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, unknownProperty: 0, stoppedReason: "skipped_time" });
   });
 
   it("한 번 읽기 시한(5초)이 예산에 안 들어가면 더 읽지 않는다", async () => {

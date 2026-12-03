@@ -2,7 +2,13 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { BEDS24_SECRET_PURPOSES, isBeds24IntegrationPurpose, type Beds24IntegrationPurpose } from "@/lib/beds24/integration-rules";
+import {
+  BEDS24_RECONNECT_LOCK_TTL_MS,
+  BEDS24_REFRESH_LOCK_TTL_MS,
+  BEDS24_SECRET_PURPOSES,
+  isBeds24IntegrationPurpose,
+  type Beds24IntegrationPurpose,
+} from "@/lib/beds24/integration-rules";
 import type {
   Beds24InsertResult,
   Beds24IntegrationInsert,
@@ -16,6 +22,8 @@ import type {
   Beds24RowGuard,
 } from "@/lib/beds24/integration-store-types";
 import type { IntegrationStatus } from "@/lib/org-integration-rules";
+import { invalidateBeds24EnvAdoptCache } from "@/lib/beds24/env-adopt-guard";
+import { expireStalePriceJobs } from "@/lib/beds24/price-job-stale";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database, Json } from "@/types/database";
 
@@ -27,6 +35,9 @@ import type { Database, Json } from "@/types/database";
 
 type ServiceClient = SupabaseClient<Database>;
 type IntegrationRow = Database["public"]["Tables"]["organization_integrations"]["Row"];
+
+const BEDS24_RECONNECT_LOCK = "beds24_reconnect";
+const BEDS24_REFRESH_LOCK = "beds24_refresh";
 
 const COLUMNS = "id, organization_id, purpose, method, status, external_account_id, scopes, metadata, last_error_code";
 
@@ -138,7 +149,10 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
         created_by: row.createdBy,
         last_success_at: new Date().toISOString(),
       });
-      if (!error) return { ok: true };
+      if (!error) {
+        invalidateBeds24EnvAdoptCache();
+        return { ok: true };
+      }
       // 회사 · 제공자 · 용도마다 살아 있는 연결 하나(부분 유니크 색인) — 사전 확인과 동시 저장 사이의 경합.
       if (error.code === "23505") return { ok: false, reason: "already_connected" };
       // 202612020012 트리거 — 같은 Beds24 계정을 다른 회사가 쓰는 중.
@@ -153,6 +167,7 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
         .eq("id", id)
         .eq("organization_id", organizationId)
         .eq("provider", "beds24");
+      invalidateBeds24EnvAdoptCache();
       if (error) throw new Error(`beds24_integration_delete_failed:${error.code ?? "unknown"}`);
     },
 
@@ -213,6 +228,7 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
         .eq("provider", "beds24")
         .neq("status", "disconnected")
         .select("id");
+      invalidateBeds24EnvAdoptCache();
       if (error) throw new Error(`beds24_integration_disconnect_failed:${error.code ?? "unknown"}`);
       return (data ?? []).length === 1;
     },
@@ -231,6 +247,10 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
       if (failure.status) patch.status = failure.status;
       if (failure.metadata) patch.metadata = failure.metadata as Json;
       return guardedUpdate(db, organizationId, id, patch, guard, "mark failure");
+    },
+
+    async expireStalePriceJobs(organizationId) {
+      return expireStalePriceJobs(db, { organizationId, reason: "reconnected" });
     },
 
     async markReconnected(organizationId, id, patch: Beds24ReconnectPatch) {
@@ -252,6 +272,46 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
         .select("id");
       if (error) throw new Error(`beds24_integration_reconnect_failed:${error.code ?? "unknown"}`);
       if ((data ?? []).length !== 1) throw new Error("beds24_integration_reconnect_failed:no_row");
+    },
+
+    async tryReconnectLock(integrationId, lockId) {
+      const { data, error } = await db.rpc("beds24_try_integration_lock", {
+        p_integration_id: integrationId,
+        p_name: BEDS24_RECONNECT_LOCK,
+        p_locked_by: "reconnect",
+        p_ttl_ms: BEDS24_RECONNECT_LOCK_TTL_MS,
+        p_lock_id: lockId,
+      });
+      if (error) throw new Error(`beds24_reconnect_lock_failed:${error.code ?? "unknown"}`);
+      return data === true;
+    },
+
+    async releaseReconnectLock(integrationId, lockId) {
+      const { error } = await db.rpc("beds24_release_lock", {
+        p_lock_id: lockId,
+        p_name: `${BEDS24_RECONNECT_LOCK}:${integrationId}`,
+      });
+      if (error) console.error("[beds24/integration-store] reconnect lock release failed", error.code);
+    },
+
+    async tryRefreshLock(integrationId, lockId) {
+      const { data, error } = await db.rpc("beds24_try_integration_lock", {
+        p_integration_id: integrationId,
+        p_name: BEDS24_REFRESH_LOCK,
+        p_locked_by: "refresh",
+        p_ttl_ms: BEDS24_REFRESH_LOCK_TTL_MS,
+        p_lock_id: lockId,
+      });
+      if (error) throw new Error(`beds24_refresh_lock_failed:${error.code ?? "unknown"}`);
+      return data === true;
+    },
+
+    async releaseRefreshLock(integrationId, lockId) {
+      const { error } = await db.rpc("beds24_release_lock", {
+        p_lock_id: lockId,
+        p_name: `${BEDS24_REFRESH_LOCK}:${integrationId}`,
+      });
+      if (error) console.error("[beds24/integration-store] refresh lock release failed", error.code);
     },
 
     async readGuestMessagesFallback(organizationId) {

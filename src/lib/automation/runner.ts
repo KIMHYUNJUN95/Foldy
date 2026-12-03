@@ -714,7 +714,7 @@ async function runScheduledJob(supabase: Client, organizationId: string, job: St
     return "no_destination";
   }
 
-  const gate = await checkReservationGate(supabase, now);
+  const gate = await checkReservationGate(supabase, now, organizationId);
   if (!gate.ok) {
     const giveUp = isPastRetryDeadline(job, now);
     await recordSkip(supabase, organizationId, jobKey, {

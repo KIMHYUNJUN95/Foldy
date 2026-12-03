@@ -49,6 +49,11 @@ vi.mock("@/lib/beds24/calendar-client", async (importOriginal) => {
 
 let fake = createFakeSupabase({});
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => fake.client }));
+// 회사 범위 고르기는 이 시험의 대상이 아니다 — 기본 회사 env 처럼 그대로 안쪽을 부른다(범위 없음 = 부르지 않음은 beds24-scope-env-isolation 시험).
+vi.mock("@/lib/beds24/sync-targets-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/beds24/sync-targets-server")>()),
+  inBeds24OrganizationScope: async <T,>(_db: unknown, _org: string, fn: () => Promise<T>) => fn(),
+}));
 
 const {
   revertBlockChange,

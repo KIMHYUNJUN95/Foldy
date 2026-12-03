@@ -471,3 +471,64 @@ describe("B8 채널 목록 캐시", () => {
     expect(slack.requests.filter((r) => r.url.endsWith("conversations.list"))).toHaveLength(2);
   });
 });
+
+describe("0-C-2b-2 ⑤ 23505 가 아닌 실패는 「멀쩡해 보이는 연결」로 두지 않는다", () => {
+  const install = { token: NEW_TOKEN, teamId: "T222", teamName: "Team", botUserId: "U0BOT", scopes: ["chat:write"] };
+
+  function failConnectedUpdateOnce(mode: "error" | "throw") {
+    const from = h.db.client.from;
+    let fired = false;
+    h.db.client.from = (table: string) => {
+      const node = from(table) as unknown as Record<string, (...a: unknown[]) => unknown>;
+      if (table !== "organization_integrations") return node as never;
+      const update = node.update;
+      node.update = (p: unknown) => {
+        if (!fired && (p as { status?: string }).status === "connected") {
+          fired = true;
+          if (mode === "throw") throw new Error("socket hang up");
+          const stub: Record<string, unknown> = {};
+          stub.eq = () => stub;
+          stub.then = (resolve: (v: unknown) => unknown) => resolve({ data: null, error: { code: "57014", message: "timeout" } });
+          return stub;
+        }
+        return update(p);
+      };
+      return node as never;
+    };
+  }
+
+  it("줄 고치기가 23505 아닌 오류: 옛 토큰으로 되돌리고 줄은 needs_reconnect · install_save_failed", async () => {
+    connectBot(ORG, "T111", BOT_TOKEN);
+    failConnectedUpdateOnce("error");
+    expect(await completeSlackInstall(ORG, USER, install)).toEqual({ ok: false, error: "save_failed" });
+    expect(h.db.secrets.get(`${ORG}|slack.bot_token`)).toBe(BOT_TOKEN);
+    expect(integrationOf(ORG)).toMatchObject({ status: "needs_reconnect", last_error_code: "install_save_failed", last_error_at: expect.any(String) });
+  });
+
+  it("되돌리기(옛 토큰 다시 쓰기)마저 실패: 줄은 needs_reconnect · install_save_failed", async () => {
+    connectBot(ORG, "T111", BOT_TOKEN);
+    failConnectedUpdateOnce("error");
+    const rpc = h.db.client.rpc;
+    let writes = 0;
+    h.db.client.rpc = async (name: string, args: Record<string, unknown>) => {
+      if (name === "write_org_secret" && ++writes === 2) return { data: null, error: { code: "XX000", message: "vault down" } };
+      return rpc(name, args);
+    };
+    expect(await completeSlackInstall(ORG, USER, install)).toEqual({ ok: false, error: "save_failed" });
+    expect(integrationOf(ORG)).toMatchObject({ status: "needs_reconnect", last_error_code: "install_save_failed" });
+  });
+
+  it("도중에 던지면(그 밖의 실패): 살아 있는 줄을 needs_reconnect · install_failed 로", async () => {
+    connectBot(ORG, "T111", BOT_TOKEN);
+    failConnectedUpdateOnce("throw");
+    expect(await completeSlackInstall(ORG, USER, install)).toEqual({ ok: false, error: "save_failed" });
+    expect(integrationOf(ORG)).toMatchObject({ status: "needs_reconnect", last_error_code: "install_failed" });
+  });
+
+  it("처음 연결(줄 없음)의 insert 실패: 표시할 줄이 없으니 비밀만 지운다", async () => {
+    h.db.failWrites.add("organization_integrations");
+    expect(await completeSlackInstall(ORG, USER, install)).toEqual({ ok: false, error: "save_failed" });
+    expect(h.db.secrets.has(`${ORG}|slack.bot_token`)).toBe(false);
+    expect(integrationOf(ORG)).toBeUndefined();
+  });
+});

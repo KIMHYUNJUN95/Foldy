@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { withBeds24Credential } from "@/lib/beds24/credential-context";
+import { beds24IntegrationCredential } from "@/lib/beds24/sync-targets-server";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { handleBeds24WebhookGet, handleBeds24WebhookPost, type Beds24WebhookScope } from "@/lib/beds24/webhook-handler";
 import {
@@ -13,6 +15,9 @@ import { isPlatformHomeOrganization } from "@/lib/platform-home";
 // 설계: docs/engineering/17-appendix/17b-0C.md 「0-C-2a」.
 
 export const maxDuration = 60;
+
+/** 연결 토큰 refresh 의 마감(받은 때부터) — 잠금 대기 · 토큰 요청이 함수 시간(60초)을 넘지 않게 처리 몫을 남긴다(세 번째 수정). */
+const WEBHOOK_TOKEN_DEADLINE_MS = 40_000;
 
 type RouteContext = { params: Promise<{ integrationId: string }> };
 
@@ -34,13 +39,23 @@ async function integrationScope(request: NextRequest, context: RouteContext): Pr
   };
 }
 
+/** 그 연결 자격 범위 안에서 처리한다(PMS 0-C-2b-2 ⑨) — 잠금 · 쿨다운 · 토큰이 그 연결 것(크론과 같은 이름). */
+function inIntegrationScope<T>(scope: Beds24WebhookScope, startedAt: number, fn: () => Promise<T>): Promise<T> {
+  if (scope.kind !== "integration") return fn();
+  const credential = beds24IntegrationCredential(scope.organizationId, scope.integrationId, {
+    deadlineMs: startedAt + WEBHOOK_TOKEN_DEADLINE_MS,
+  });
+  return withBeds24Credential(credential, fn);
+}
+
 export async function GET(request: NextRequest, context: RouteContext) {
+  const startedAt = performance.now();
   if (isBeds24SyncPaused()) {
     return NextResponse.json({ ok: true, paused: true }, { status: 202 });
   }
   const scope = await integrationScope(request, context);
   if (!scope) return NextResponse.json(UNAUTHORIZED, { status: 401 });
-  return handleBeds24WebhookGet(request, scope);
+  return inIntegrationScope(scope, startedAt, () => handleBeds24WebhookGet(request, scope));
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
@@ -50,5 +65,5 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
   const scope = await integrationScope(request, context);
   if (!scope) return NextResponse.json(UNAUTHORIZED, { status: 401 });
-  return handleBeds24WebhookPost(request, scope, startedAt);
+  return inIntegrationScope(scope, startedAt, () => handleBeds24WebhookPost(request, scope, startedAt));
 }

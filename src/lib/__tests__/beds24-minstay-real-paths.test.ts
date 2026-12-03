@@ -4,6 +4,10 @@ import { createFakeSupabase } from "./fake-supabase";
 vi.mock("server-only", () => ({}));
 const fetchSpy = vi.fn();
 vi.mock("@/lib/beds24/credit-ledger", () => ({ beds24Fetch: (...args: unknown[]) => fetchSpy(...args) }));
+// 회사 범위 고르기는 beds24-inventory-scope 시험이 본다 — 여기서는 범위 안이라고 치고 동기화 내용만.
+vi.mock("@/lib/beds24/sync-targets-server", () => ({
+  ensureBeds24OrganizationScope: (_db: unknown, _org: string, fn: () => Promise<unknown>) => fn(),
+}));
 vi.mock("@/lib/env", () => ({
   getOptionalBeds24ApiEnv: () => ({ baseUrl: "https://beds24.test/api/v2/", accessToken: "t", refreshToken: null }),
 }));

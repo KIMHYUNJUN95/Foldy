@@ -24,6 +24,9 @@ export type Beds24IntegrationMetadata = {
   last_reconnected_by?: string | null;
   /** 판단 안 되는 refresh 거절(refresh_rejected_unknown)이 연속 몇 번인가 — 성공하면 0. 3번째에 운영 경보 한 번. */
   refresh_rejected_unknown_streak?: number;
+  /** 연결 때 본 숙소 중 마지막 보정에서 토큰이 못 본 것(PMS 0-C-2b-2 ⑦) · 그 확인 시각. 다시 보이면 빠진다. */
+  missing_property_ids?: string[];
+  property_ids_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -106,7 +109,25 @@ export interface Beds24IntegrationStore {
     failure: Beds24RefreshFailure,
     guard?: Beds24RowGuard,
   ): Promise<Beds24MarkResult>;
+  /**
+   * 그 회사의 7일 넘은 대기 가격 · 최소숙박 작업을 `failed` · `stale:reconnected` 로(PMS 0-C-2b-2 세 번째 수정) — 예약 연결을
+   * 다시 연결해 줄이 connected 가 되기 전에 부른다. 끝낸 수. 실패하면 throw(부르는 쪽은 기록만 — 보내는 순간에도 나이를 본다).
+   */
+  expireStalePriceJobs(organizationId: string): Promise<number>;
   /** 다시 연결 성공 표시(끊긴 줄은 건드리지 않음). 실패하면 throw. */
   markReconnected(organizationId: string, id: string, patch: Beds24ReconnectPatch): Promise<void>;
   readGuestMessagesFallback(organizationId: string): Promise<boolean>;
+  /**
+   * 다시 연결 잠금(PMS 0-C-2b-2) — 연결 하나에 다시 연결은 한 번에 하나만. 잡으면 true, 남이 들고 있으면 false, 확인 못 하면 throw.
+   * 잠금 줄 이름 `beds24_reconnect:<연결 id>`(beds24_try_integration_lock). 연결 줄이 지워지면 같이 지워진다.
+   */
+  tryReconnectLock(integrationId: string, lockId: string): Promise<boolean>;
+  /** 내 잠금일 때만 푼다(lockId 비교). 실패는 삼킨다 — TTL 이 지나면 저절로 풀린다. */
+  releaseReconnectLock(integrationId: string, lockId: string): Promise<void>;
+  /**
+   * refresh 잠금(PMS 0-C-2b-2 수정 F) — 프로세스 사이에서도 연결 하나의 refresh 는 한 번에 하나만. 이름 `beds24_refresh:<연결 id>`,
+   * 다시 연결 잠금과 같은 함수(beds24_try_integration_lock). 잡으면 true, 남이 들고 있으면 false, 확인 못 하면 throw.
+   */
+  tryRefreshLock(integrationId: string, lockId: string): Promise<boolean>;
+  releaseRefreshLock(integrationId: string, lockId: string): Promise<void>;
 }

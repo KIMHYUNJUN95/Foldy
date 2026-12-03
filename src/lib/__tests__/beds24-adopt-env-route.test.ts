@@ -14,12 +14,18 @@ const state = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ fn: string; args: unknown }>,
   adoptResult: { ok: true, created: true, integrationId: "" } as unknown,
   ready: true,
+  invalidations: 0,
 }));
 
 // 코드 스위치(0-C-2b-1 은 꺼 둠) — 아래 시험들은 켠 상태로, 끈 상태는 마지막 시험에서.
 vi.mock("@/lib/beds24/adopt-env-switch", () => ({ beds24AdoptEnvReady: () => state.ready }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/beds24/env-adopt-guard", () => ({
+  invalidateBeds24EnvAdoptCache: () => {
+    state.invalidations += 1;
+  },
+}));
 vi.mock("@/lib/beds24/integration-deps", () => ({ beds24IntegrationAdapterDeps: () => ({}) }));
 vi.mock("@/lib/beds24/integration-adapter", () => ({
   adoptEnvBeds24Connection: async (input: { organizationId: string; refreshToken: string }) => {
@@ -54,6 +60,7 @@ afterEach(() => {
   state.rpcCalls = [];
   state.adoptResult = { ok: true, created: true, integrationId: CONN };
   state.ready = true;
+  state.invalidations = 0;
 });
 
 describe("POST /api/beds24/adopt-env", () => {
@@ -110,5 +117,14 @@ describe("POST /api/beds24/adopt-env", () => {
     stubAll();
     state.ready = false;
     expect((await POST(req("wrong"))).status).toBe(403);
+  });
+
+  it("adopt 성공 뒤 이 인스턴스의 env 확인 기억을 지운다 · 실패면 안 지운다(세 번째 수정 · 작은 1)", async () => {
+    stubAll();
+    expect((await POST(req("cron-test"))).status).toBe(200);
+    expect(state.invalidations).toBe(1);
+    state.adoptResult = { ok: false, error: "unavailable" };
+    expect((await POST(req("cron-test"))).status).toBe(502);
+    expect(state.invalidations).toBe(1);
   });
 });

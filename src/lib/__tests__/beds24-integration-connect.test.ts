@@ -66,6 +66,10 @@ vi.mock("@/lib/beds24/integration-store", () => ({
     async readRefreshToken(organizationId: string, purpose: string) {
       return state.secrets.get(`${organizationId}:${purpose}`) ?? null;
     },
+    async tryReconnectLock() {
+      return true;
+    },
+    async releaseReconnectLock() {},
     async markRefreshSuccess() {
       return "applied" as const;
     },

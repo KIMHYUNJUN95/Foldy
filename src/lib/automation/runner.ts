@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { envChannelsAllowed, hasOpsAlertRoute, isCardRejection, postOpsAlert, postToAutomationChannel } from "@/lib/automation/channels";
+import { hasOpsAlertRoute, isCardRejection, postOpsAlert, postToAutomationChannel } from "@/lib/automation/channels";
 import { collectHealthAlerts, type HealthAlert } from "@/lib/automation/health";
 import { reservationShortcutPath } from "@/lib/reservation-shortcut";
 import {
@@ -67,6 +67,7 @@ import {
 } from "@/lib/automation/delivery-state";
 import { computeNextWake, hhmmToMinutes, isPastRetryDeadline, isScheduledSendDueNow, missedSendWindow, tokyoClock } from "@/lib/automation/schedule";
 import { acquireBeds24Lock, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
+import { isPlatformHomeOrganization } from "@/lib/platform-home";
 import { getDictionary } from "@/lib/i18n";
 import { getCanonicalPropertyName, getDisplayRoomLabel, getCanonicalRoomLabel } from "@/lib/room-label-normalization";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
@@ -292,7 +293,6 @@ async function recordSkip(
 // ── 실패 알림 ────────────────────────────────────────────────────────────
 
 /**
-/**
  * 그 회사의 운영 경보 자리(`ops_alert` — 봇 · 회사 웹훅, 기본 회사만 env `SLACK_OPS_ALERT_WEBHOOK_URL`)로 대신 보내기.
  * 받을 곳이 없으면 보내지 않고 「받을 곳 없음」 건너뜀 줄만 남긴다(관제실 기록에서 보이게 — 기본 회사는 남기지 않는다).
  * 보내는 회사는 줄을 먼저 잡아 같은 키는 한 번만, 실패하면 키를 놓는다(다음 틱 · 다음 구간에 다시).
@@ -304,7 +304,7 @@ async function sendOpsFallback(
 ): Promise<"sent" | "duplicate" | "failed" | "no_route"> {
   if (!(await hasOpsAlertRoute(organizationId))) {
     // 기본 회사인데 경로만 없으면 기록하지 않는다 — 나중에 연결하면 계속되는 문제가 그때 한 번 나간다.
-    if (!envChannelsAllowed(organizationId)) {
+    if (!isPlatformHomeOrganization(organizationId)) {
       await recordSkip(supabase, organizationId, "failure_alert", {
         dedupeKey: `${input.dedupeKey}:no_route`,
         meta: input.meta,
@@ -480,7 +480,7 @@ async function buildDaily(
       reportDate,
       reservations,
     },
-    envChannelsAllowed(organizationId),
+    isPlatformHomeOrganization(organizationId),
   );
   const byLocale: Partial<Record<AutomationLocale, string>> = {};
   for (const locale of locales) {

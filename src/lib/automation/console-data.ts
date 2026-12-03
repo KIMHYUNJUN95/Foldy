@@ -1,6 +1,6 @@
 import "server-only";
 
-import { envChannelsAllowed, hasOpsAlertRoute, listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
+import { hasOpsAlertRoute, listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
 import { checkReservationGate, loadDestinations, loadJobs, loadPropertyLabeler, loadAutomationBuildings } from "@/lib/automation/data";
 import {
   AUTOMATION_JOB_KEYS,
@@ -16,6 +16,7 @@ import type { Locale } from "@/lib/i18n";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoToday, ymdShift } from "@/lib/tokyo-date";
+import { isPlatformHomeOrganization } from "@/lib/platform-home";
 
 /**
  * 자동화 관제실 화면 데이터 — `/admin/ops/automation`.
@@ -159,7 +160,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
     buildings: buildingNames.map((name) => ({ label: labeler(name, locale), name })),
     canManage: session.capabilities.includes("automation.manage"),
     channels,
-    envChannelsAllowed: envChannelsAllowed(organizationId),
+    envChannelsAllowed: isPlatformHomeOrganization(organizationId),
     gate: { ageMinutes: gate.ageMinutes, ok: gate.ok },
     jobs: AUTOMATION_JOB_KEYS.map((jobKey) => {
       const job = jobs[jobKey];

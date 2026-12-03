@@ -29,11 +29,6 @@ export async function listAutomationChannels(organizationId: string): Promise<Au
   return listOrgAutomationChannels(organizationId);
 }
 
-export function envChannelsAllowed(organizationId: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const owner = env.AUTOMATION_ENV_CHANNELS_ORG_ID?.trim();
-  return !!owner && owner === organizationId;
-}
-
 export type SlackSendResult = { ok: true } | { ok: false; reason: string };
 
 /**

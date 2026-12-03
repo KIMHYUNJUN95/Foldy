@@ -111,7 +111,9 @@ describe("A2 봇 보내기 실패 → 기록 · 다시 연결 · 운영 경보(�
     await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "cancel_alert", kind: "send_failed", sent: 0 });
     // 연결이 needs_reconnect 라 ops_alert 는 봇을 타지 않는다 — 같은 끊긴 토큰으로 두 번째 요청이 나가지 않는다.
     expect(postMessages()).toHaveLength(1);
-    expect(h.db.tables.automation_runs).toHaveLength(0);
+    // 갈 곳이 없으면 「받을 곳 없음」 건너뜀 줄 하나만(관제실 기록용) — 보내기 · 새 알림은 없다.
+    expect(h.db.tables.automation_runs).toHaveLength(1);
+    expect(h.db.tables.automation_runs[0]).toMatchObject({ job_key: "failure_alert", reason: "no_route", status: "skipped" });
   });
 
   it("자리만 문제(channel_not_found)면 실패 알림이 같은 봇의 ops_alert 채널로 나간다", async () => {
@@ -135,7 +137,9 @@ describe("A2 봇 보내기 실패 → 기록 · 다시 연결 · 운영 경보(�
     await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "cancel_alert", kind: "send_failed", sent: 0 });
     expect(postMessages()).toHaveLength(2); // 원래 한 통 + 경보 한 통, 그 뒤로 없음
     expect(h.db.tables.organization_slack_targets.find((r) => r.target === "ops_alert")).toMatchObject({ status: "channel_not_found" });
-    expect(h.db.tables.automation_runs).toHaveLength(0);
+    // 잡아 둔 줄 하나가 실패로 남을 뿐 — 그 실패로 또 다른 알림 줄이 생기지 않는다.
+    expect(h.db.tables.automation_runs).toHaveLength(1);
+    expect(h.db.tables.automation_runs[0]).toMatchObject({ job_key: "failure_alert", status: "failed" });
   });
 
   it("실패 알림 받는 곳(failure_alert)으로 보내다 실패해도 실패 알림을 또 만들지 않는다", async () => {

@@ -1104,8 +1104,8 @@ Beds24 는 **5분마다 200 크레딧**을 준다. 다 쓰면 Foldy 가 Beds24 �
 다른 회사에 팔았을 때 깨지는 곳 · 논리 버그를 고친 묶음(읽기 전용 감사 3개 → 사용자 승인 순서대로).
 
 **다른 회사 격리**
-- **환경변수 Slack 채널은 한 회사 것** — `SLACK_AUTOMATION_*_WEBHOOK_URL` · `SLACK_OPS_ALERT_WEBHOOK_URL` 은 `AUTOMATION_ENV_CHANNELS_ORG_ID`
-  (Vercel, 회사 id 하나) 인 회사만 목록 · 저장 · 발송에 쓴다. 변수가 없거나 비면 **아무 회사도 못 쓴다**(닫힌 쪽). 다른 회사 관제실은
+- **환경변수 Slack 채널은 한 회사 것** — `SLACK_AUTOMATION_*_WEBHOOK_URL` · `SLACK_OPS_ALERT_WEBHOOK_URL` 은 기본 회사
+  (Vercel `PLATFORM_HOME_ORGANIZATION_ID`, 회사 id 하나 — 2026-12-03 합침: 비었을 때만 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID`, 두 값이 다르면 닫힘)만 목록 · 저장 · 발송에 쓴다. 변수가 없거나 비면 **아무 회사도 못 쓴다**(닫힌 쪽). 판정은 `src/lib/platform-home.ts` 하나. 다른 회사 관제실은
   「이 회사에 연결된 Slack 채널이 아직 없어요」(`settings.noChannels`). 설정 칸의 「Vercel 환경변수로 채널 추가」 안내(`settings.channelHint`)는
   그 회사에만 보인다(`AutomationPageData.envChannelsAllowed`, PC · 모바일). 코드: `channels.ts`
   `envChannelsAllowed` · `opsAlertWebhookAllowed` · `listAutomationChannels(orgId)` · `postToAutomationChannel(orgId, …)`.

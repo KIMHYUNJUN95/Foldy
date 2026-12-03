@@ -456,7 +456,10 @@ export async function handleBeds24WebhookPost(request: NextRequest, scope: Beds2
             body,
             bookingPayloads,
             resolveOrganizationId: async (ids) =>
-              (await resolveMessageOrganization(supabase, ids, messagePin(scope))).organizationId,
+              (scope.kind === "integration"
+                ? await resolveMessageOrganization(supabase, ids, messagePin(scope))
+                : await resolveMessageOrganization(supabase, ids)
+              ).organizationId,
             orgAllowsCapture: (organizationId) => isWebhookCaptureEnabledForOrg(supabase, organizationId),
           }).catch((error: unknown) => {
             console.error("[beds24/webhook] capture org check failed — not capturing", {

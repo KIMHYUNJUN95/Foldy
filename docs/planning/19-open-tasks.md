@@ -47,7 +47,7 @@
 13. **자동화 — 회사별 Beds24 동기화 상태 · 웹훅 건강 + 틱 회사별 시간 예산(PMS 0단계)** — 예약 데이터 관문(`checkReservationGate`)과
     시스템 점검의 동기화 상태가 아직 회사 하나 기준이고, 1분 틱이 회사 수만큼 길어진다. 회사별 상태 · 회사당 시간 상한을 붙인다. 건물 순서 ·
     방 코드 접두어도 이때 `properties.sort_order` · `room_code_prefix` 같은 데이터 칸으로 옮긴다(지금은 첫 고객 이름 힌트). (36 「점검 수정(2026-12-03)」)
-14. **자동화 — 회사마다 자기 Slack 연결** — 지금 Slack 채널은 Vercel 환경변수라 `AUTOMATION_ENV_CHANNELS_ORG_ID` 한 회사만 쓴다. 회사별 OAuth
+14. **자동화 — 회사마다 자기 Slack 연결** — 지금 Slack 채널은 Vercel 환경변수라 기본 회사(`PLATFORM_HOME_ORGANIZATION_ID`, 비었을 때만 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID`) 한 회사만 쓴다. 회사별 OAuth
     연결(받는 곳 · 실패 알림 채널)을 붙이고 환경변수 채널은 첫 고객 전용으로 남긴다. (36 「점검 수정(2026-12-03)」)
 
 ## C. 사용자 직접 할 일 (👤)
@@ -65,7 +65,7 @@
 | C11 | ~~알바 급여 점검 수정 배포~~ — **끝남 2026-12-03**: 커밋 dccd2c46 main 푸시 · 운영 `202612020101` 적용 · 확인(함수 7개 service_role 만 · 트리거 · 표 권한 0). 남은 사용자 할 일: 기존 급여 계좌 6명분 대표가 통장과 한 번 대조 | 40 §6 · 05-rls |
 | C12 | **채용 점검 수정 배포(2026-12-03, 커밋 전)** — 순서 지킬 것: ① 운영 마이그레이션 `202612030101_recruit_hardening.sql` → ② 운영자 SQL(마이그레이션 머리말, 받는 회사 한 곳에 `recruit_ingest_enabled` · `recruit_firestore_project_id` · `recruit_site_url` — 값은 문서 · 채팅에 적지 않음) → ③ 앱 배포. ②를 빼고 ③을 하면 지원서 받기가 멈춘다. 확인: `/api/recruit/sync` 응답 · 콘솔 「채용 사이트」 링크 · anon/authenticated 표 권한 0 + 칸 select | 30 · 05-rls · 07 |
 | C13 | ~~**룸 링크 점검 수정 배포(2026-12-03)**~~ ✅ 커밋 `2809bb0c` main 푸시 · 운영 적용 · 확인 완료(2026-12-03) — 운영 마이그레이션 `202612030201_room_links_hardening.sql`(네 표 anon/authenticated 쓰기 · TRUNCATE 회수 · 직접 추가 건물/객실 이름 대소문자 무시 유일 · 주소 2048자). 적용 전 파일 머리 「사전 확인」 SELECT 4개가 모두 0줄인지 확인. 앱은 마이그레이션 없이도 동작(순서 무관). 확인: 표 권한 select 만 · 색인 3개 · 제약 2개 | 35 · 05-rls · 04 |
-| C14 | **자동화 관제실 점검 수정 배포(2026-12-03, 커밋 전)** — 순서: ① Vercel Production 에 `AUTOMATION_ENV_CHANNELS_ORG_ID` = 우리 회사 id(Supabase `organizations.id`, 값은 문서에 적지 않음) 넣기 — **넣기 전에 배포하면 우리 회사 자동화 Slack 이 모두 멈춤** → ② 커밋 · 푸시 · 배포 → ③ 운영 마이그레이션 `202612030401_automation_hardening.sql` 대시보드 적용. 확인: 배포 다음 날 일일 리포트에 건물 9곳(사노 포함) · 청소 명단은 사노 빼고 8곳인지 | 36 「점검 수정(2026-12-03)」 |
+| C14 | **자동화 관제실 점검 수정 배포(2026-12-03, 커밋 전)** — 순서: ① Vercel Production 에 `AUTOMATION_ENV_CHANNELS_ORG_ID` = 우리 회사 id(Supabase `organizations.id`, 값은 문서에 적지 않음) 넣기 — **넣기 전에 배포하면 우리 회사 자동화 Slack 이 모두 멈춤** → ② 커밋 · 푸시 · 배포 → ③ 운영 마이그레이션 `202612030401_automation_hardening.sql` 대시보드 적용. 확인: 배포 다음 날 일일 리포트에 건물 9곳(사노 포함) · 청소 명단은 사노 빼고 8곳인지. **2026-12-03 env 하나로 합침(pms-0c2):** PMS 배포 전에 같은 값을 `PLATFORM_HOME_ORGANIZATION_ID` 로 옮기고 옛 값을 지운다(두 값이 다르면 닫힘) | 36 「점검 수정(2026-12-03)」 |
 | C15 | **손님 메시지 점검 수정 배포(2026-12-03, 커밋 전)** — ① 커밋 · 푸시 · 배포(앱은 원래 서버로만 써서 순서 무관) → ② 운영 마이그레이션 `202612030501_guest_messages_hardening.sql` 대시보드 적용(두 표 authenticated UPDATE 칸 권한 · UPDATE 정책 2개 회수). 확인: `pg_policies` 두 표 SELECT 정책만 · `column_privileges` authenticated 쓰기 0줄 · 배포 뒤 웹훅 메시지가 계속 들어오는지(조직 못 정한 메시지는 이제 버림 — 2026-12-03 운영 확인 기준 빠지는 건물 없음). `?secret=` 헤더 전환은 따로(Beds24 설정 먼저) | 47 「2026-12-03 점검 수정」 · eng 05 |
 | C8 | 채용 사이트 Firestore 규칙 배포(firebase 토큰 만료로 막힘 — `chat_rooms` 무인증 읽기) | 06 · 30 |
 | C9 | ~~운영 마이그레이션 `202611200002_guest_name_search.sql` 적용~~ **적용됨(2026-11-26 운영 확인 — `guest_name_key` 칸 · `guest_conversation_search` 함수 있음)** — 손님 이름 검색 저장 칸 · 색인 · 도우미 권한. 적용 중 `guest_conversations` 표가 0.5초쯤 잠긴다(9,200줄 실측). 되돌리기는 파일 머리 | 47 §5-10 · 04 |

@@ -93,7 +93,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   process.env.BEDS24_WEBHOOK_SECRET = SECRET;
-  process.env.PLATFORM_HOME_ORGANIZATION_ID = "org-default";
+  process.env.PLATFORM_HOME_ORGANIZATION_ID = "cccccccc-0000-4000-8000-0000000000c3";
   state.bookings = [];
   state.processed = [];
   state.unverifiedAts = [];

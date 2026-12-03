@@ -49,6 +49,7 @@ vi.mock("@/lib/beds24/access-token", () => ({
     if (credential) return credential.resolveToken();
     return { ok: true, token: "env-token" };
   },
+  invalidateBeds24AccessToken: () => undefined,
 }));
 
 import { createServerBeds24GuestMessageAdapter } from "@/lib/guest-messages/adapter-server";

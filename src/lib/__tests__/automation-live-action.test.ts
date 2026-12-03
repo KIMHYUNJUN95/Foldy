@@ -69,7 +69,7 @@ vi.mock("@/lib/supabase/service", () => {
 import { loadAutomationLive } from "@/actions/ops-automation";
 
 beforeEach(() => {
-  state.auth = { ok: true, session: session({ id: "org" }) };
+  state.auth = { ok: true, session: session({ id: "aaaaaaaa-0000-4000-8000-0000000000a1" }) };
   state.opsAccess = true;
   state.creditCalls = 0;
   state.tables = [];
@@ -114,16 +114,18 @@ describe("loadAutomationLive", () => {
 
 describe("환경변수 채널 안내는 그 회사에만(점검 A)", () => {
   afterEach(() => vi.unstubAllEnvs());
-  it("AUTOMATION_ENV_CHANNELS_ORG_ID 회사면 envChannelsAllowed=true", async () => {
-    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "org");
+  it("기본 회사(PLATFORM_HOME_ORGANIZATION_ID)면 envChannelsAllowed=true", async () => {
+    vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", "aaaaaaaa-0000-4000-8000-0000000000a1");
+    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "");
     const result = await loadAutomationLive();
     expect(result.ok && result.data.envChannelsAllowed).toBe(true);
   });
   it("다른 회사 · 값이 비면 false — 「Vercel 환경변수로 채널 추가」 안내를 숨긴다", async () => {
-    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "someone-else");
+    vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", "bbbbbbbb-0000-4000-8000-0000000000b2");
+    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "");
     const other = await loadAutomationLive();
     expect(other.ok && other.data.envChannelsAllowed).toBe(false);
-    vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "");
+    vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", "");
     const unset = await loadAutomationLive();
     expect(unset.ok && unset.data.envChannelsAllowed).toBe(false);
   });

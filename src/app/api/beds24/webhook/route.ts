@@ -40,7 +40,7 @@ function authorize(request: NextRequest): NextResponse | null {
 function homeScope(): Beds24WebhookScope | NextResponse {
   const organizationId = getPlatformHomeOrganizationId();
   if (!organizationId) {
-    console.error("[beds24/webhook] home_org_not_configured — PLATFORM_HOME_ORGANIZATION_ID is empty, rejecting delivery");
+    console.error("[beds24/webhook] home_org_not_configured — home org unresolved (empty, mismatch with legacy name, or not a UUID), rejecting delivery");
     return NextResponse.json({ ok: false, error: "not_configured" }, { status: 503 });
   }
   return { kind: "home", organizationId };

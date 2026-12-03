@@ -215,7 +215,9 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 >   ② 회사 웹훅 비밀(`slack.webhook.<target>`, Vault) → ③ **기본 회사만** env(`SLACK_DAILY_REPORT_WEBHOOK_URL` ·
 >   `SLACK_OPS_ALERT_WEBHOOK_URL` · `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL`) → 없음(`not_configured`, 보내지 않음).
 >   한 번에 한 곳만 — 봇이 실패해도 웹훅으로 다시 보내지 않는다. DB 읽기 실패는 「없음」으로 본다.
->   기본 회사 = `PLATFORM_HOME_ORGANIZATION_ID`, 비어 있으면 `BEDS24_DEFAULT_ORGANIZATION_ID`, 둘 다 비면 env 를 아무도 못 탄다(`src/lib/platform-home.ts`).
+>   기본 회사 = `PLATFORM_HOME_ORGANIZATION_ID`, 둘 다 비면 env 를 아무도 못 탄다(`src/lib/platform-home.ts`). `BEDS24_DEFAULT_ORGANIZATION_ID` 대체는 0-C-2a 에서 뺐다.
+>   **2026-12-03 env 하나로 합침:** 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID`(자동화 점검이 만든 같은 뜻의 값)는 `PLATFORM_HOME_ORGANIZATION_ID` 가 비었을 때만 대신 쓴다(경고 한 번).
+>   두 값이 다르면 닫힘(null, 경고 한 번). 자동화 호출부(`channels` · `runner` · `console-data` · `data`)는 이 함수만 쓴다 — 옛 이름을 직접 읽는 곳은 없다.
 > - **호출부 바꿈**(Haru 는 env 그대로라 주소 · 본문 같음): 자동화 `postToAutomationChannel(org, key, …)`(`channels.ts`) ·
 >   실행기 카드 거절 → 글 다시 보내기는 웹훅 `http_400` + 봇 `invalid_blocks(_format)`(`isCardRejection`) · 실패 알림 / 시스템 경보
 >   `postOpsAlert` · `hasOpsAlertRoute`(`runner.ts`) · 관제실 채널 목록 · 「경보 갈 곳 있음」 회사별(`console-data.ts`) · 저장 / 켜기 검사
@@ -255,7 +257,7 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 > - **봇 실패 → 운영 경보(고리 없음)**: 자동화 보내기 실패 → `notifyAutomationFailure(send_failed)` → 실패 알림 받는 곳 또는 `ops_alert` 로 **한 번**.
 >   그 경보 보내기가 또 실패해도 새 알림을 만들지 않는다. 토큰이 끊긴(`needs_reconnect`) 회사는 경보도 봇을 타지 않는다
 >   (`src/lib/__tests__/slack-failure-paths.test.ts`). 업무일지 실패는 경보로 가지 않고 지금 보내기는 결과로, 예약 틱은 예약 줄 오류로 남는다.
-> - **운영 적용 전 체크리스트**: ① Vercel 에 `PLATFORM_HOME_ORGANIZATION_ID`(= Haru 조직 id) 넣기(필수 — `BEDS24_DEFAULT_ORGANIZATION_ID` 대체는 임시, 넣은 뒤 코드에서 지움)
+> - **운영 적용 전 체크리스트**: ① Vercel 에 `PLATFORM_HOME_ORGANIZATION_ID`(= Haru 조직 id) 넣기(필수 — `BEDS24_DEFAULT_ORGANIZATION_ID` 대체는 0-C-2a 에서 지움. 운영에 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID` 가 있으면 같은 값으로 옮긴 뒤 옛 값을 지운다 — 두 값이 다르면 닫힘)
 >   ② 0009 → 0010 → 0011 순서 적용 ③ OAuth 를 켤 때만 `SLACK_CLIENT_ID` · `SLACK_CLIENT_SECRET` · `SLACK_STATE_SECRET` · `SLACK_OAUTH_REDIRECT_URI`.
 > - **남은 것**: 설정 화면(`/admin/settings/integrations`)과 문구 · 관제실 「채널이 없어요」 안내 문구(i18n `noChannels` · `channelHint`,
 >   아직 env 안내)를 새 연결 방식으로 바꾸기 — 화면 작업 몫.
@@ -324,7 +326,7 @@ K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기
 ### 위험 · 열린 질문
 
 - **K1 이 Vault 가 아니게 정해지면** (나)를 같이 바꾼다 — 그래서 앱은 `org-secrets.ts` 한 곳만 거친다.
-- `PLATFORM_HOME_ORGANIZATION_ID` 를 잘못 넣으면 Slack 이 끊긴다(조용히) → 서버 시작 로그 · 자동화 관제실에 「Slack 연결 안 됨」 표시.
+- `PLATFORM_HOME_ORGANIZATION_ID` 를 잘못 넣으면 Slack 이 끊긴다(조용히) → 서버 시작 로그 · 자동화 관제실에 「Slack 연결 안 됨」 표시. 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID` 와 값이 다르면 닫힘 + 로그 한 번(2026-12-03).
 - 회사 기본 한도(30달러 · 45만 자)를 두 번째 회사에도 그대로 줄지, 요금제별로 다르게 할지 — **사용자 결정**.
 
 ---

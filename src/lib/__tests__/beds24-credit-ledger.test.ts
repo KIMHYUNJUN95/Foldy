@@ -33,11 +33,11 @@ vi.mock("next/server", () => ({
 }));
 
 /** env 경로 호출은 기본 회사의 env 범위 안에서만 나간다(beds24Fetch 마지막 문 · 마지막 수정 1). */
-const HOME = { organizationId: "org-home" };
-const fetchAsHome = (...args: Parameters<typeof beds24Fetch>) => runAsBeds24Env("org-home", () => beds24Fetch(...args));
+const HOME = { organizationId: "aaaaaaaa-0000-4000-8000-0000000000a1" };
+const fetchAsHome = (...args: Parameters<typeof beds24Fetch>) => runAsBeds24Env("aaaaaaaa-0000-4000-8000-0000000000a1", () => beds24Fetch(...args));
 const savedHome = process.env.PLATFORM_HOME_ORGANIZATION_ID;
 beforeEach(() => {
-  process.env.PLATFORM_HOME_ORGANIZATION_ID = "org-home";
+  process.env.PLATFORM_HOME_ORGANIZATION_ID = "aaaaaaaa-0000-4000-8000-0000000000a1";
   setBeds24EnvAdoptLookupForTests(async () => false);
 });
 afterEach(() => {

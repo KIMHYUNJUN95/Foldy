@@ -11,6 +11,7 @@ import {
   withBeds24EnvScope,
 } from "@/lib/beds24/credential-context";
 import { beds24EnvTokenAdopted } from "@/lib/beds24/env-adopt-guard";
+import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
 import { beds24IntegrationCredentialKey } from "@/lib/beds24/integration-rules";
 import {
   BEDS24_DEFAULT_CREDENTIAL_KEY,
@@ -355,11 +356,12 @@ export function isBeds24PausedResponse(response: Response): boolean {
  * env 토큰(기본 회사 Beds24 계정)은 기본 회사만(PMS 0-C-2b-2 ⑨ · 마지막 수정 1). 범위로 감싸지 않은 경로가 남아 있어도
  * 남의 계정으로 읽고 쓰지 않게 막는 마지막 문.
  * - 회사는 hint 가 아니라 **env 범위**(`runAsBeds24Env`)로 판정한다 — 범위가 없으면 「회사 모름」으로 거절. hint 는 사용량 기록에만.
- * - 기본 회사 값이 비었거나(`platform-home.ts` 와 같은 규칙 — 닫힘) 범위 회사가 기본 회사가 아니면 거절.
+ * - 기본 회사는 `getPlatformHomeOrganizationId()` 하나로 판정(옛 이름 대체 · 두 값이 다르면 닫힘 · UUID 아니면 닫힘 포함).
+ *   기본 회사가 없거나 범위 회사가 기본 회사가 아니면 거절.
  * - 기본 회사에 끊기지 않은 예약 연결이 있으면(adopt 됨) 거절 — 60초 기억, 확인 실패는 닫힘(`env-adopt-guard.ts`).
  */
 async function envTokenRefusal(): Promise<{ organizationId: string | null } | null> {
-  const home = process.env.PLATFORM_HOME_ORGANIZATION_ID?.trim();
+  const home = getPlatformHomeOrganizationId();
   const scoped = currentBeds24EnvOrganizationId();
   if (!home || scoped !== home) return { organizationId: scoped };
   if (await beds24EnvTokenAdopted(home)) return { organizationId: scoped };

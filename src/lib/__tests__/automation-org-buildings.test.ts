@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * 자동화 건물 목록 · 순서는 회사 데이터에서(2026-12-03 점검 H2) — 활성 객실 카탈로그의 건물.
- * 첫 고객(환경변수 채널 회사)만 운영 순서 힌트를 쓰고, 다른 회사는 자기 건물 이름순. 새 열은 만들지 않았다.
+ * 첫 고객(기본 회사 `PLATFORM_HOME_ORGANIZATION_ID`)만 운영 순서 힌트를 쓰고, 다른 회사는 자기 건물 이름순. 새 열은 만들지 않았다.
  * 일일 리포트 · 관제실 건물 고르기 · 데이터 점검은 현장 운영에서 뺀 건물(사노)도 포함, 청소 명단은 예전처럼 뺀다.
  * 카탈로그 읽기 오류는 「건물 0곳」이 아니라 오류로 올린다(틱 실패 · 재시도 경로).
  * 도메인 계약: docs/product/36-automation-control.md 「점검 수정(2026-12-03)」.
@@ -41,14 +41,15 @@ function client(rows: unknown[], error: { message: string } | null = null) {
 // 객실 행 읽기는 회사 id 로 요청 안에서 접힐 수 있다 — 시험마다 새 id 를 쓴다(첫 고객 id 는 환경변수로 맞춘다).
 let orgSeq = 0;
 const ownerOrg = () => {
-  const id = `owner-${(orgSeq += 1)}`;
-  vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", id);
+  const id = `00000000-0000-4000-8000-${String((orgSeq += 1)).padStart(12, "0")}`;
+  vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", id);
   return id;
 };
 const otherOrg = () => `other-${(orgSeq += 1)}`;
 
 beforeEach(() => {
-  vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", OWNER);
+  vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", OWNER);
+  vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "");
 });
 afterEach(() => {
   vi.unstubAllEnvs();

@@ -2039,7 +2039,7 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 | `guest_message_outbox` | `guest_messages.view` | 권한 없음 | 권한 없음 |
 | `guest_message_channel_state` | `guest_messages.manage` | ~~`guest_messages.manage`, 칸 권한 `settings` · `night_pause` · `credit_reserve` · `stall_hours` 만~~ **2026-12-03 회수 — 쓰기는 서버 액션만**(`202612030501`, 칸 권한 · 정책 「guest message channel state: managers can update settings」 drop) | 권한 없음 |
 
-- **2026-12-03 손님 메시지 점검 수정(`202612030501_guest_messages_hardening`, 운영 미적용 — 적용은 사용자 컨펌):** 위 표의 authenticated UPDATE 두 줄을 회수했다.
+- **2026-12-03 손님 메시지 점검 수정(`202612030501_guest_messages_hardening`, **운영 적용 · 확인 완료 2026-12-03** — 두 표 authenticated UPDATE 0줄):** 위 표의 authenticated UPDATE 두 줄을 회수했다.
   앱은 두 표를 서버 액션(service_role)으로만 쓴다 — 처리 끝 · 나중에 = `src/actions/guest-messages.ts`(`view` **와** `reply` 확인), 설정 = `src/app/admin/messages/actions.ts`(`manage` 확인 · 값 검사).
   브라우저 · 사용자 세션 클라이언트에서 이 표를 update 하는 코드는 없었다(grep 확인). 칸 권한이 남아 있으면 브라우저에서 PostgREST 로 바로 PATCH 해 서버 검사(값 범위 등)를 건너뛸 수 있었다.
   `revoke update (…) … from authenticated` + 표 전체 UPDATE 도 public · anon · authenticated 에서 회수 + UPDATE 정책 둘 `drop policy if exists`. SELECT 권한 · 정책은 그대로. 다시 돌려도 안전.

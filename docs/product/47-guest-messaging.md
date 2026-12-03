@@ -806,7 +806,7 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 - **1단계에 키 등록(2026-11-12) — 기본 역할 확정 (2026-11-12 사용자)(Q2)**: 보기 · 답장은 대표 · 전무 · CS 직원, **관리는 대표 · 전무만**(자동 안내는 모든 손님에게 나가고 크레딧 선을 바꾸므로 — 검토 반영). 알바(아르바이트 · 리더)는 역할로 받지 않는다(필요하면 나중에 개인 부여).
   역할 사본은 새 마이그레이션 insert + `202609100001` 의 자동 생성 구간(레지스트리 사본 — `capability-registry.test.ts` 가 맞는지 본다, 기존 키 추가 때와 같은 방식).
   알바 · 야간 직원에게 줄 수 있게 개인 부여 · 차단을 열었다(기한은 묻지 않음 — 상시 업무). 사용자 화면에서는 「게스트 · 건물」 묶음에 보인다.
-- DB(RLS): 읽기는 `guest_messages.view`, 연결 상태 · 설정 읽기는 `guest_messages.manage`. **쓰기는 모두 서버 액션(service_role)만** — 대화 상태(`status` · `snooze_until`) · 설정 칸의 브라우저 직접 UPDATE 칸 권한과 정책은 2026-12-03 회수(`202612030501_guest_messages_hardening`, 운영 미적용). 처리 끝 · 나중에는 `src/actions/guest-messages.ts` 가 `view` **와** `reply`, 설정은 `src/app/admin/messages/actions.ts` 가 `manage` 를 확인한다 — `docs/engineering/05-rls-permissions.md` 「손님 메시지」.
+- DB(RLS): 읽기는 `guest_messages.view`, 연결 상태 · 설정 읽기는 `guest_messages.manage`. **쓰기는 모두 서버 액션(service_role)만** — 대화 상태(`status` · `snooze_until`) · 설정 칸의 브라우저 직접 UPDATE 칸 권한과 정책은 2026-12-03 회수(`202612030501_guest_messages_hardening`, 운영 적용 완료 2026-12-03). 처리 끝 · 나중에는 `src/actions/guest-messages.ts` 가 `view` **와** `reply`, 설정은 `src/app/admin/messages/actions.ts` 가 `manage` 를 확인한다 — `docs/engineering/05-rls-permissions.md` 「손님 메시지」.
 
 ## 9. 번역
 

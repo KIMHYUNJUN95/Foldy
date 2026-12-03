@@ -11,6 +11,6 @@ describe("급여 준비 계좌 확인 단추", () => {
   });
   it("재류카드 확인 update 에 조직 조건이 있다", () => {
     const src = readFileSync("src/app/account/id-card/actions.ts", "utf8");
-    expect(src).toMatch(/\.eq\("id", input\.documentId\)\s*\.eq\("organization_id", session\.organization\.id\);/);
+    expect(src).toMatch(/\.eq\("id", input\.documentId\)\s*\.eq\("organization_id", session\.organization\.id\)/);
   });
 });

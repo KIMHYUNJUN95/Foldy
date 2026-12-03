@@ -70,7 +70,8 @@ export function IdDocumentPanel({
     );
   }
 
-  const tone = expiryTone(doc.expiryDays);
+  // 마이넘버 카드는 만료 칩을 달지 않는다(취로 자격과 무관 — 날짜는 아래 칸에 그대로, 2026-12-03 점검 ⑦).
+  const tone = doc.kind === "my_number_card" ? null : expiryTone(doc.expiryDays);
   const photos = [
     { url: doc.frontUrl, label: copy.sideFront },
     { url: doc.backUrl, label: copy.sideBack },
@@ -88,9 +89,16 @@ export function IdDocumentPanel({
     }
     setError(null);
     startTransition(async () => {
-      const result = await reviewIdDocument({ documentId: doc.id, decision, reason });
+      const result = await reviewIdDocument({ documentId: doc.id, decision, reason, expectedStatus: doc.status });
       if (!result.ok) {
         haptic("error");
+        if (result.errorKey === "stale") {
+          // 그 사이 다른 사람이 처리했다 — 알리고 지금 상태로 다시 그린다(2026-12-03 점검 ②).
+          setError(copy.adminStale);
+          setReturning(false);
+          router.refresh();
+          return;
+        }
         setError(result.errorKey === "reason_required" ? copy.adminReasonRequired : copy.adminFailed);
         return;
       }

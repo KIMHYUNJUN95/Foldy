@@ -26,6 +26,7 @@ import {
   WORK_RESTRICTIONS,
   daysUntil,
   fieldsForKind,
+  isPermanentResident,
   normalizeIdFields,
   type IdDocumentField,
   type IdDocumentFields,
@@ -670,7 +671,9 @@ function FieldRow({
   const expired = name === "expiresOn" && (daysUntil(fields.expiresOn, todayKey) ?? 0) < 0;
   const warn = unsure ? copy.unsure : expired ? copy.expiredWarn : null;
   const errText = error === "card_number_invalid" ? copy.errCardNumber : error ? copy.errRequired : null;
-  const describe = [warn ? `${id}-warn` : null, errText ? `${id}-err` : null].filter(Boolean).join(" ") || undefined;
+  // 영주자는 재류 기한이 없다 — 카드 유효기간을 적으라는 안내(2026-12-03 점검 ⑧).
+  const hint = name === "expiresOn" && kind === "residence_card" && isPermanentResident(fields.residenceStatus) ? copy.fieldExpiresPermanentHint : null;
+  const describe = [hint ? `${id}-hint` : null, warn ? `${id}-warn` : null, errText ? `${id}-err` : null].filter(Boolean).join(" ") || undefined;
 
   let control;
   if (PICKED.includes(name)) {
@@ -723,6 +726,7 @@ function FieldRow({
       <label className="idc__label" htmlFor={id} id={`${id}-lbl`}>{label}</label>
       <div className="idc__control">
         {control}
+        {hint && <span className="idc__fhint" id={`${id}-hint`}>{hint}</span>}
         {warn && <span className="idc__warn" id={`${id}-warn`}>{warn}</span>}
         {errText && <span className="idc__err" id={`${id}-err`}>{errText}</span>}
       </div>

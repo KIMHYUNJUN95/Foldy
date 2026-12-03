@@ -8,7 +8,7 @@
  * - 확인 전(확인 대기 · 다시 요청) 서류도 뽑을 수 있지만 確認日 · 確認者 는 「未確認」, 「원본과 같음」 문장은 빠진다.
  */
 
-import type { ExtraActivity, IdDocumentKind, WorkRestriction } from "@/lib/staff-documents/fields";
+import { isPermanentResident, type ExtraActivity, type IdDocumentKind, type WorkRestriction } from "@/lib/staff-documents/fields";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 
 /** 카드에 적힌 그대로의 문구(출입국재류관리청 양식). */
@@ -165,7 +165,8 @@ export function buildPrintSheet(input: PrintSheetInput): PrintSheet {
     : [
         { label: "カード番号", value: text(doc.cardNumber) },
         { label: "在留資格", value: text(doc.residenceStatus) },
-        { label: "在留期間満了日", value: formatJaDate(doc.expiresOn) },
+        // 영주자는 재류 기한이 없다 — 이 칸에는 카드 앞면의 「このカードは…まで有効」 날짜가 들어 있다(2026-12-03 점검 ⑧).
+        { label: isPermanentResident(doc.residenceStatus) ? "カード有効期限" : "在留期間満了日", value: formatJaDate(doc.expiresOn) },
         { label: "就労制限", value: WORK_RESTRICTION_JA[doc.workRestriction as WorkRestriction] ?? EMPTY },
         { label: "資格外活動許可", value: EXTRA_ACTIVITY_JA[doc.extraActivity as ExtraActivity] ?? EMPTY },
         confirmer,

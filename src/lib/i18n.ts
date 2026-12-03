@@ -5279,7 +5279,7 @@ const FALLBACK_DICTIONARY = {
         wPermOnlyOn: "Only what’s on",
         wPermGroupCount: "{on} / {total} on",
         permGroups: {
-          access: "Admin web · users",
+          access: "Admin web · users · staff papers",
           attendance: "Attendance · payroll",
           cleaning: "Cleaning",
           requests: "Requests (repairs · lost & found · orders)",
@@ -5287,7 +5287,7 @@ const FALLBACK_DICTIONARY = {
           guest: "Guests · buildings",
           ops: "Operations (sales · revenue)",
           checkin: "Self check-in",
-          recruit: "Recruiting · staff papers",
+          recruit: "Recruiting",
         },
         /** 권한 줄 물음표 설명(2026-10-22) — 키마다 무엇을 열고 어디서 쓰고 끄면 어떻게 되는지. */
         permHelp: {
@@ -8864,6 +8864,7 @@ const FALLBACK_DICTIONARY = {
     } as Record<string, string>,
     fieldExpiresOnResidence: "Expires on",
     fieldExpiresOnMyNumber: "Valid until",
+    fieldExpiresPermanentHint: "Permanent residents: enter the card’s own validity date (“このカードは…まで有効です”).",
     fieldWorkRestriction: "Work restriction",
     fieldExtraActivity: "Extra-activity permit",
     fieldNameRoman: "Name (Latin letters)",
@@ -8928,6 +8929,7 @@ const FALLBACK_DICTIONARY = {
     adminDaysLeft: "{n} days left",
     adminExpired: "Expired",
     adminFailed: "Couldn’t save. Please try again.",
+    adminStale: "Someone else already handled this. Showing the latest status.",
     adminPhotoOpen: "View larger",
     adminUploadedByAdmin: "Uploaded by an admin {date}",
     upTitleResidence: "Upload {name}’s residence card",
@@ -15478,7 +15480,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
           wPermOnlyOn: "켜진 것만 보기",
           wPermGroupCount: "{on} / {total} 켜짐",
           permGroups: {
-            access: "관리자 웹 · 사용자",
+            access: "관리자 웹 · 사용자 · 직원 서류",
             attendance: "근태 · 급여",
             cleaning: "청소",
             requests: "요청 (수리 · 분실물 · 주문)",
@@ -15486,7 +15488,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             guest: "손님 · 건물",
             ops: "운영 (판매 · 매출)",
             checkin: "셀프 체크인",
-            recruit: "채용 · 직원 서류",
+            recruit: "채용",
           },
           /** 권한 줄 물음표 설명(2026-10-22) — 키마다 무엇을 열고 어디서 쓰고 끄면 어떻게 되는지. */
           permHelp: {
@@ -18985,6 +18987,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       },
       fieldExpiresOnResidence: "만료일",
       fieldExpiresOnMyNumber: "유효기간",
+      fieldExpiresPermanentHint: "영주자는 카드 앞면의 카드 유효기간(「このカードは…まで有効です」)을 적어 주세요.",
       fieldWorkRestriction: "취로 제한",
       fieldExtraActivity: "자격외활동",
       fieldNameRoman: "로마자 이름",
@@ -19049,6 +19052,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       adminDaysLeft: "{n}일 남음",
       adminExpired: "만료됨",
       adminFailed: "처리하지 못했어요. 다시 시도해 주세요.",
+      adminStale: "이미 다른 사람이 처리했어요. 지금 상태로 다시 보여 드려요.",
       adminPhotoOpen: "크게 보기",
       adminUploadedByAdmin: "{date} 관리자가 올림",
       upTitleResidence: "{name} 재류카드 올리기",
@@ -25542,7 +25546,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
           wPermOnlyOn: "オンだけ表示",
           wPermGroupCount: "{on} / {total} オン",
           permGroups: {
-            access: "管理Web · ユーザー",
+            access: "管理Web · ユーザー · 社員書類",
             attendance: "勤怠 · 給与",
             cleaning: "清掃",
             requests: "依頼（修理 · 落とし物 · 注文）",
@@ -25550,7 +25554,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             guest: "ゲスト · 建物",
             ops: "運営（販売 · 売上）",
             checkin: "セルフチェックイン",
-            recruit: "採用・社員書類",
+            recruit: "採用",
           },
           /** 권한 줄 물음표 설명(2026-10-22) — 키마다 무엇을 열고 어디서 쓰고 끄면 어떻게 되는지. */
           permHelp: {
@@ -29049,6 +29053,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       },
       fieldExpiresOnResidence: "在留期限",
       fieldExpiresOnMyNumber: "有効期限",
+      fieldExpiresPermanentHint: "永住者は、カード表面の「このカードは…まで有効です」の日付を入力してください。",
       fieldWorkRestriction: "就労制限",
       fieldExtraActivity: "資格外活動",
       fieldNameRoman: "ローマ字氏名",
@@ -29113,6 +29118,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       adminDaysLeft: "残り {n} 日",
       adminExpired: "期限切れ",
       adminFailed: "処理できませんでした。もう一度お試しください。",
+      adminStale: "すでに別の人が処理しました。最新の状態を表示します。",
       adminPhotoOpen: "拡大表示",
       adminUploadedByAdmin: "{date} 管理者が登録",
       upTitleResidence: "{name}さんの在留カードを登録",

@@ -7459,6 +7459,7 @@ export type Database = {
           user_id: string
           document_id: string
           printed_at: string
+          action: string
         }
         Insert: {
           id?: string
@@ -7467,6 +7468,7 @@ export type Database = {
           user_id: string
           document_id: string
           printed_at?: string
+          action?: string
         }
         Update: {
           id?: string
@@ -7475,6 +7477,7 @@ export type Database = {
           user_id?: string
           document_id?: string
           printed_at?: string
+          action?: string
         }
         Relationships: []
       }
@@ -8878,6 +8881,19 @@ export type Database = {
           p_document_id: string
           p_organization_id: string
           p_user_id: string
+        }
+        Returns: boolean
+      }
+      record_staff_id_ocr_read: {
+        Args: {
+          p_organization_id: string
+          p_user_id: string
+          p_document_id: string
+          p_consent_version: string
+          p_locale: string
+          p_since: string
+          p_user_limit: number
+          p_org_limit: number
         }
         Returns: boolean
       }

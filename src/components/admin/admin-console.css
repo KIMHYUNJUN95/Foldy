@@ -2103,6 +2103,8 @@
 .adm .adp__nav { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--ink-soft); cursor:pointer; }
 .adm .adp__nav:hover { background:var(--card2); border-color:color-mix(in oklab,var(--adm-primary) 30%,var(--line)); }
 .adm .adp__nav svg { width:16px; height:16px; }
+/* 화살표 묶음 — `yearStep` 이면 해(« ») + 달(‹ ›) 두 개씩. 세 피커 머리 간격은 같다(.amp__hd · .calpop__hd 와 lockstep, 2026-12-03). */
+.adm .adp__navs { display:inline-flex; align-items:center; gap:4px; }
 .adm .adp__wd { display:grid; grid-template-columns:repeat(7,1fr); margin-bottom:4px; }
 .adm .adp__wd span { text-align:center; font-size:10.5px; font-weight:600; color:var(--faint); padding:4px 0; }
 .adm .adp__wd span.sun { color:color-mix(in oklab,var(--danger) 60%,var(--faint)); }

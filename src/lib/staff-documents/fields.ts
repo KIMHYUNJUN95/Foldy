@@ -22,6 +22,14 @@ export const WORK_RESTRICTIONS: readonly WorkRestriction[] = [
 export const EXTRA_ACTIVITIES: readonly ExtraActivity[] = ["none", "weekly_28h", "per_certificate"];
 
 /** 카드에 적히는 그대로의 일본어. 자주 고르는 순. 목록에 없으면 「그 밖」으로 직접 적는다. */
+/**
+ * 영주자 — 재류 기한(在留期間)이 없어 만료일 칸에 **카드 유효기간**(앞면 「このカードは…まで有効です」)을 적는다(2026-12-03 점검 ⑧).
+ * 「永住者の配偶者等」는 기한이 있는 다른 자격이라 아니다.
+ */
+export function isPermanentResident(residenceStatus: string | null | undefined): boolean {
+  return (residenceStatus ?? "").trim() === "永住者";
+}
+
 export const RESIDENCE_STATUSES = [
   "永住者",
   "定住者",

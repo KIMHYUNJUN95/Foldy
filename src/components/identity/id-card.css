@@ -87,6 +87,8 @@
 .idc__value:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 .idc__value--pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; color: var(--foreground); }
 .idc__value--pick svg { flex: none; color: var(--muted-foreground); }
+/* 영주자 만료일 칸 안내(2026-12-03 점검 ⑧) */
+.idc__fhint { font-size: 12px; line-height: 1.5; color: var(--muted-foreground); }
 .idc__warn { font-size: 12px; font-weight:600; color: var(--idc-warn-fg); }
 .idc__err { font-size: 12px; font-weight:600; color: #c4364b; }
 .idc__field[data-error] .idc__label { color: #c4364b; }

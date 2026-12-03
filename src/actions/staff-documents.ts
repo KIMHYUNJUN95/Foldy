@@ -6,6 +6,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { STAFF_DOCUMENT_BUCKET } from "@/lib/staff-documents/server";
 import { loadUploadTarget } from "@/lib/staff-documents/roster-server";
 import { canReviewStaffDocuments } from "@/lib/staff-documents/review-access";
+import { alreadySavedCurrent, isUniqueViolation } from "@/lib/staff-documents/insert-retry";
 import {
   EMPTY_ID_FIELDS,
   adminUploadFields,
@@ -158,6 +159,10 @@ export async function saveStaffIdDocumentByAdmin(input: SaveStaffIdDocumentInput
     uploaded_by: session.user.id,
   });
   if (error) {
+    // 두 번 누르기 · 다시 보내기 — 앞 요청이 이미 끝까지 저장했으면 성공(2026-12-03 점검 ⑩).
+    if (isUniqueViolation(error) && (await alreadySavedCurrent(service, { documentId: input.documentId, organizationId: org, userId: input.userId }))) {
+      return { ok: true };
+    }
     console.error("[staff-documents] admin insert failed", error.code);
     return { ok: false, errorKey: "failed" };
   }
@@ -187,12 +192,15 @@ export async function saveStaffIdDocumentByAdmin(input: SaveStaffIdDocumentInput
 /**
  * 대신 올리기를 그만둘 때(취소 · 다른 사람으로 · 화면 닫기) 올려 둔 사진을 지운다 — 개인정보 사진이 행 없이 남지 않게.
  * 그 문서 id 로 저장된 행이 있으면 아무것도 지우지 않는다(이미 쓰는 사진). 창을 그냥 닫아 불리지 못하면 매일 정리 작업(`cleanupOrphanIdUploads`)이 지운다.
+ * 대상 확인은 올리기와 같다 — 자기 것 금지(개발자 예외) · 이 조직 활성 멤버(개발자 계정 제외)만(2026-12-03 점검 ⑬).
  */
 export async function discardStaffIdUpload(input: { userId: string; documentId: string }): Promise<{ ok: boolean }> {
   const session = await reviewerSession();
   if (!session) return { ok: false };
   if (!UUID.test(input.userId) || !UUID.test(input.documentId)) return { ok: false };
+  if (input.userId === session.user.id && session.user.role !== "developer_super_admin") return { ok: false };
   const org = session.organization.id;
+  if (!(await loadUploadTarget(org, input.userId))) return { ok: false };
   const service = getSupabaseServiceClient();
   const { data: row } = await service.from("staff_id_documents").select("id").eq("organization_id", org).eq("id", input.documentId).maybeSingle();
   if (row) return { ok: true };

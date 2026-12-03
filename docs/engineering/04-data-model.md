@@ -2902,3 +2902,14 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 코드 기본값(사이트 주소 · `haru-recruit` 프로젝트) · env 대체(`RECRUIT_ORGANIZATION_ID` → 유일한 조직)는 없어졌다. 도메인 규칙 · 배포 순서 ·
   운영자 SQL: `docs/product/30-recruit-workflow.md` 「2026-12-03 채용 점검 수정」.
 
+## 2026-12-03 직원 서류 점검 수정 (`202612030102_staff_documents_hardening.sql`, **운영 적용 완료(2026-12-03)**)
+
+`docs/product/41` 「점검 수정(2026-12-03)」. 순서: 마이그레이션 → 앱.
+
+- `staff_document_print_logs.action text not null default 'print'` + check `('view','print')` — `view` = 인쇄 화면을 서버가 그릴 때(열람), `print` = 인쇄 직전. 기존 줄은 `print`.
+- 함수 `record_staff_id_ocr_read(p_organization_id, p_user_id, p_document_id, p_consent_version, p_locale, p_since, p_user_limit, p_org_limit) → boolean`
+  — 조직 단위 `pg_advisory_xact_lock` 안에서 `staff_id_ocr_reads` 를 조직 단위 · (그 조직 안) 사람 단위로 세고 한도 안이면 한 줄 넣고 true(넘으면 넣지 않고 false).
+  security invoker · `search_path=''` · service_role 만 실행. `readIdCard` 가 도쿄 오늘 0시(`tokyoDayStart`)를 `p_since` 로 넘긴다.
+- 버킷 `staff-documents`: `file_size_limit` 8MB → **4MB(4194304)**, `allowed_mime_types` = `image/jpeg` 만.
+- 표 권한 · 정책 변화는 `05-rls-permissions.md` 「직원 서류 점검 수정(2026-12-03)」.
+

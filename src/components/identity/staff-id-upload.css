@@ -56,6 +56,8 @@
 .siu__in--select[data-empty] { color: #a3a0ad; }
 .siu__in--other { margin-top: 8px; }
 .siu__f[data-error] .siu__in { border-color: #c4364b; }
+/* 영주자 만료일 칸 안내(2026-12-03 점검 ⑧) */
+.siu__fhint { display: block; margin-top: 5px; font-size: 12px; line-height: 1.5; color: var(--siu-mute); }
 .siu__err { display: block; margin-top: 5px; font-size: 12px; font-weight: 600; color: #c4364b; }
 /* 대시보드 날짜 고르기(공용 `.adp`) — 칸 높이 · 테두리만 이름표 칸에 맞춘다. */
 .siu__f--expiresOn .adp { width: 100%; }

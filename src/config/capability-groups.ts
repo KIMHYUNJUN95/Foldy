@@ -6,7 +6,8 @@ import type { Capability } from "@/config/capabilities";
  * (`capability-groups.test.ts` 가 빠진 키를 잡는다). 묶음 이름은 `dictionary.admin.users.console.permGroups`.
  */
 export const CAPABILITY_GROUPS = [
-  { id: "access", keys: ["admin_web.access", "user.manage"] },
+  // 직원 서류(재류카드) 보기는 사용자 관리와 함께 묶는다 — 확인 · 인쇄 문이 `user.manage` 판정을 같이 본다(2026-12-03 결정 A).
+  { id: "access", keys: ["admin_web.access", "user.manage", "staff_documents.view"] },
   {
     id: "attendance",
     keys: [
@@ -27,7 +28,7 @@ export const CAPABILITY_GROUPS = [
   { id: "guest", keys: ["complaint.write", "complaint.manage", "complaint.comment", "property_info.edit", "guest_messages.view", "guest_messages.reply", "guest_messages.manage"] },
   { id: "ops", keys: ["ops_admin.access", "ops_calendar.write", "room_links.access", "automation.manage"] },
   { id: "checkin", keys: ["checkin.view", "checkin.documents", "checkin.manage", "checkin.call"] },
-  { id: "recruit", keys: ["job_application.read", "job_application.triage", "job_application.delete", "staff_documents.view"] },
+  { id: "recruit", keys: ["job_application.read", "job_application.triage", "job_application.delete"] },
 ] as const satisfies readonly { id: string; keys: readonly Capability[] }[];
 
 export type CapabilityGroupId = (typeof CAPABILITY_GROUPS)[number]["id"];

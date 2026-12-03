@@ -6,7 +6,9 @@ import { canReviewStaffDocuments } from "@/lib/staff-documents/review-access";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readIdCardPhotos, type OcrResult } from "@/lib/staff-documents/ocr";
 import { STAFF_DOCUMENT_BUCKET } from "@/lib/staff-documents/server";
-import { ID_CARD_CONSENT_VERSION, ocrLimitReached } from "@/lib/staff-documents/policy";
+import { ID_CARD_CONSENT_VERSION, OCR_DAILY_LIMIT_PER_ORG, OCR_DAILY_LIMIT_PER_USER } from "@/lib/staff-documents/policy";
+import { alreadySavedCurrent, isUniqueViolation } from "@/lib/staff-documents/insert-retry";
+import { loadUploadTarget } from "@/lib/staff-documents/roster-server";
 import { tokyoDayStart, tokyoToday } from "@/lib/tokyo-date";
 import {
   documentKindFor,
@@ -51,7 +53,8 @@ export type ReadIdCardInput = { documentId: string; frontPath: string; backPath:
 
 /**
  * 찍은 사진을 AI 로 읽어 칸을 미리 채운다. 동의하지 않았으면 부르지 않는다(손 입력).
- * 보내기 직전에 동의 기록(`staff_id_ocr_reads`)을 남기고, 같은 표로 하루 횟수를 센다(사람 10 · 조직 200, 도쿄 날짜). 기록을 못 남기면 보내지 않는다.
+ * 보내기 직전에 동의 기록(`staff_id_ocr_reads`)을 남기고, 같은 표로 하루 횟수를 센다(사람 10 · 조직 200, 도쿄 날짜) —
+ * 둘 다 DB 함수 `record_staff_id_ocr_read` 하나가 잠금 안에서 한다. 기록을 못 남기면 보내지 않는다.
  */
 export async function readIdCard(
   input: ReadIdCardInput,
@@ -71,24 +74,22 @@ export async function readIdCard(
   }
 
   const service = getSupabaseServiceClient();
-  const since = tokyoDayStart(tokyoToday());
-  const [userReads, orgReads] = await Promise.all([
-    service.from("staff_id_ocr_reads").select("id", { count: "exact", head: true }).eq("organization_id", org).eq("user_id", uid).gte("created_at", since),
-    service.from("staff_id_ocr_reads").select("id", { count: "exact", head: true }).eq("organization_id", org).gte("created_at", since),
-  ]);
-  if (userReads.error || orgReads.error) return { ok: false, reason: "failed" };
-  if (ocrLimitReached({ user: userReads.count ?? 0, organization: orgReads.count ?? 0 })) return { ok: false, reason: "rate_limited" };
-  const { error: logError } = await service.from("staff_id_ocr_reads").insert({
-    organization_id: org,
-    user_id: uid,
-    document_id: input.documentId,
-    consent_version: ID_CARD_CONSENT_VERSION,
-    locale: session.user.preferredLanguage,
+  // 하루 한도 세기 + 동의 기록 넣기를 DB 함수 하나(조직 단위 잠금)로 — 동시에 눌러도 한도를 넘지 않는다(2026-12-03 점검 ⑪).
+  const { data: allowed, error: logError } = await service.rpc("record_staff_id_ocr_read", {
+    p_organization_id: org,
+    p_user_id: uid,
+    p_document_id: input.documentId,
+    p_consent_version: ID_CARD_CONSENT_VERSION,
+    p_locale: session.user.preferredLanguage,
+    p_since: tokyoDayStart(tokyoToday()),
+    p_user_limit: OCR_DAILY_LIMIT_PER_USER,
+    p_org_limit: OCR_DAILY_LIMIT_PER_ORG,
   });
   if (logError) {
     console.error("[staff-documents] consent log failed", logError.code);
     return { ok: false, reason: "failed" };
   }
+  if (allowed !== true) return { ok: false, reason: "rate_limited" };
 
   const paths = kind === "residence_card" ? [input.frontPath, input.backPath as string] : [input.frontPath];
   const images = [];
@@ -178,6 +179,10 @@ export async function submitIdCard(input: SubmitIdCardInput): Promise<SubmitIdCa
     edited_fields: editedFieldsOf(readFields, fields, kind),
   });
   if (error) {
+    // 두 번 누르기 · 다시 보내기 — 앞 요청이 이미 끝까지 저장했으면 성공(2026-12-03 점검 ⑩).
+    if (isUniqueViolation(error) && (await alreadySavedCurrent(service, { documentId: input.documentId, organizationId: org, userId: uid }))) {
+      return { ok: true };
+    }
     console.error("[staff-documents] insert failed", error.code);
     return { ok: false, errorKey: "failed" };
   }
@@ -207,13 +212,28 @@ export async function submitIdCard(input: SubmitIdCardInput): Promise<SubmitIdCa
   return { ok: true };
 }
 
-export type ReviewIdDocumentInput = { documentId: string; decision: "confirm" | "return"; reason?: string };
+export type ReviewIdDocumentInput = {
+  documentId: string;
+  decision: "confirm" | "return";
+  reason?: string;
+  /** 화면이 본 상태 — 그 사이 다른 사람이 처리했으면 고치지 않고 `stale`(2026-12-03 점검 ②). */
+  expectedStatus: "pending" | "confirmed" | "returned";
+};
 
-/** 관리자 확인 — 「확인함」 또는 「다시 요청(사유)」. `staff_documents.view` + 사용자 관리가 있는 같은 조직 사람만(대신 올리기와 같은 문). */
-export async function reviewIdDocument(input: ReviewIdDocumentInput): Promise<{ ok: boolean; errorKey?: "forbidden" | "reason_required" | "failed" }> {
+const REVIEW_STATUSES = new Set(["pending", "confirmed", "returned"]);
+
+/**
+ * 관리자 확인 — 「확인함」 또는 「다시 요청(사유)」. `staff_documents.view` + 사용자 관리가 있는 같은 조직 사람만(대신 올리기와 같은 문).
+ * 대상은 이 조직 활성 멤버(개발자 계정 제외) — 목록 · 대신 올리기와 같은 `loadUploadTarget`(점검 ⑬).
+ * 바꾸기는 「지금 카드 · 화면이 본 상태」일 때만 — 0줄이면 다른 사람이 먼저 처리한 것(`stale`).
+ */
+export async function reviewIdDocument(
+  input: ReviewIdDocumentInput,
+): Promise<{ ok: boolean; errorKey?: "forbidden" | "reason_required" | "stale" | "failed" }> {
   const session = await memberSession();
   if (!session || !(await canReviewStaffDocuments(session))) return { ok: false, errorKey: "forbidden" };
   if (!UUID.test(input.documentId)) return { ok: false, errorKey: "forbidden" };
+  if (!REVIEW_STATUSES.has(input.expectedStatus)) return { ok: false, errorKey: "forbidden" };
   const reason = (input.reason ?? "").trim().slice(0, 300);
   if (input.decision === "return" && !reason) return { ok: false, errorKey: "reason_required" };
 
@@ -223,12 +243,15 @@ export async function reviewIdDocument(input: ReviewIdDocumentInput): Promise<{ 
     .select("id, organization_id, user_id, is_current")
     .eq("id", input.documentId)
     .maybeSingle();
-  if (!row || row.organization_id !== session.organization.id || !row.is_current) return { ok: false, errorKey: "forbidden" };
+  if (!row || row.organization_id !== session.organization.id) return { ok: false, errorKey: "forbidden" };
+  // 그 사이 새 카드가 올라와 이력이 됐으면 — 다른 사람이 처리한 것과 같다.
+  if (!row.is_current) return { ok: false, errorKey: "stale" };
   // 자기 서류는 스스로 확인 · 다시 요청하지 않는다 — 다른 관리자가 본다(2026-10-23 점검).
   // 단 개발자(developer_super_admin)는 막지 않는다 — 개발자는 모든 것을 할 수 있어야 한다(2026-10-23 사용자).
   if (row.user_id === session.user.id && session.user.role !== "developer_super_admin") return { ok: false, errorKey: "forbidden" };
+  if (!(await loadUploadTarget(session.organization.id, row.user_id))) return { ok: false, errorKey: "forbidden" };
 
-  const { error } = await service
+  const { data: updated, error } = await service
     .from("staff_id_documents")
     .update(
       input.decision === "confirm"
@@ -236,8 +259,12 @@ export async function reviewIdDocument(input: ReviewIdDocumentInput): Promise<{ 
         : { status: "returned", confirmed_by: session.user.id, confirmed_at: new Date().toISOString(), return_reason: reason },
     )
     .eq("id", input.documentId)
-    .eq("organization_id", session.organization.id);
+    .eq("organization_id", session.organization.id)
+    .eq("is_current", true)
+    .eq("status", input.expectedStatus)
+    .select("id");
   if (error) return { ok: false, errorKey: "failed" };
+  if (!updated || updated.length === 0) return { ok: false, errorKey: "stale" };
   // 「직원 서류」 탭(`/admin/users/documents` · `/mobile/users/documents`, R4)까지 — 그 아래 전부.
   revalidatePath("/admin/users", "layout");
   revalidatePath("/mobile/users", "layout");

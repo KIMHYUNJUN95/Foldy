@@ -77,6 +77,8 @@ const RESIDENCE_PROMPT = `These two photos are the front and back of a Japanese 
 Read the printed text and fill every field. Use "" when a field is not on the card or you cannot read it.
 - nameRoman: 氏名 in Latin letters exactly as printed (upper case, keep spaces and commas).
 - birthDate, expiresOn: YYYY-MM-DD. expiresOn = 在留期間（満了日）, the date in parentheses "(YYYY年MM月DD日)".
+  For a permanent resident (在留資格 永住者) the 在留期間 box has no end date — then use the card's own validity date
+  printed at the bottom of the front, "このカードは YYYY年MM月DD日まで有効です".
 - gender: "male" for 男 / M, "female" for 女 / F.
 - nationalityText: 国籍・地域 as printed.
 - address: the most recent 住居地 — if the back has an address change entry, use the newest one.

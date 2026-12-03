@@ -3,13 +3,17 @@
 // 공용 관리자 콘솔 날짜 선택기 프리미티브.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { shiftMonthKey } from "./admin-month-key";
 import { usePopoverAlign } from "./popover-align";
 
 export type AdminDatePickerLabels = {
   prevMonth: string;
   nextMonth: string;
   today: string;
+  /** `yearStep` 을 켰을 때 앞뒤 해 단추 이름(`dictionary.admin.shared.datePrevYear` · `dateNextYear`). */
+  prevYear?: string;
+  nextYear?: string;
   prevDay?: string;
   nextDay?: string;
   open?: string;
@@ -33,7 +37,12 @@ type InlineDatePickerProps = {
   localeTag: string;
   ariaLabel: string;
   placeholder?: string;
-  labels: Pick<AdminDatePickerLabels, "prevMonth" | "nextMonth" | "today">;
+  labels: Pick<AdminDatePickerLabels, "prevMonth" | "nextMonth" | "today" | "prevYear" | "nextYear">;
+  /**
+   * 머리에 앞뒤 **해** 단추(«  ») 를 더한다(기본 꺼짐, 2026-12-03). 재류카드 만료일처럼 몇 년 뒤 날짜를 고르는 칸용 —
+   * 달 화살표만으로는 수십 번 눌러야 한다. 켤 때는 `labels.prevYear` · `nextYear` 를 함께 넘긴다.
+   */
+  yearStep?: boolean;
 };
 
 type RosterNavDatePickerProps = {
@@ -82,6 +91,55 @@ function shiftDateKey(key: string, delta: number): string {
   const date = parseDateKey(key);
   date.setUTCDate(date.getUTCDate() + delta);
   return formatDateKey(date);
+}
+
+/** 달 · 해 넘기기 — 도쿄 달 키 정수 산술(`shiftMonthKey`, CLAUDE.md §4a). 해 = ±12달. */
+export function adminDatePickerStep(monthKey: string, deltaMonths: number): string {
+  return shiftMonthKey(monthKey, deltaMonths);
+}
+
+/**
+ * 단일 날짜 피커의 팝오버 머리(달 이름 + 화살표). `yearStep` 이면 바깥쪽에 해 단추가 붙는다.
+ * 그리기만 하는 조각이라 따로 내보낸다(정적 그리기 테스트).
+ */
+export function AdminDatePickerHeader({
+  month,
+  onMonthChange,
+  localeTag,
+  labels,
+  yearStep = false,
+}: {
+  month: string;
+  onMonthChange: (month: string) => void;
+  localeTag: string;
+  labels: Pick<AdminDatePickerLabels, "prevMonth" | "nextMonth" | "prevYear" | "nextYear">;
+  yearStep?: boolean;
+}) {
+  return (
+    <div className="adp__hd">
+      <span className="adp__navs">
+        {yearStep ? (
+          <button type="button" className="adp__nav" aria-label={labels.prevYear} onClick={() => onMonthChange(adminDatePickerStep(month, -12))}>
+            <ChevronsLeft aria-hidden="true" />
+          </button>
+        ) : null}
+        <button type="button" className="adp__nav" aria-label={labels.prevMonth} onClick={() => onMonthChange(adminDatePickerStep(month, -1))}>
+          <ChevronLeft aria-hidden="true" />
+        </button>
+      </span>
+      <span className="adp__ml">{monthLabel(month, localeTag)}</span>
+      <span className="adp__navs">
+        <button type="button" className="adp__nav" aria-label={labels.nextMonth} onClick={() => onMonthChange(adminDatePickerStep(month, 1))}>
+          <ChevronRight aria-hidden="true" />
+        </button>
+        {yearStep ? (
+          <button type="button" className="adp__nav" aria-label={labels.nextYear} onClick={() => onMonthChange(adminDatePickerStep(month, 12))}>
+            <ChevronsRight aria-hidden="true" />
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
 }
 
 function monthLabel(monthKey: string, localeTag: string): string {
@@ -135,6 +193,7 @@ function InlineDatePicker({
   ariaLabel,
   placeholder,
   labels,
+  yearStep = false,
 }: InlineDatePickerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
@@ -203,25 +262,13 @@ function InlineDatePicker({
       </button>
       {open ? (
         <div ref={popRef} className="adp__pop" data-align={align} role="dialog" aria-label={ariaLabel}>
-          <div className="adp__hd">
-            <button
-              type="button"
-              className="adp__nav"
-              aria-label={labels.prevMonth}
-              onClick={() => setCalendarMonth((month) => shiftDateKey(`${month}-01`, -1).slice(0, 7))}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </button>
-            <span className="adp__ml">{monthLabel(calendarMonth, localeTag)}</span>
-            <button
-              type="button"
-              className="adp__nav"
-              aria-label={labels.nextMonth}
-              onClick={() => setCalendarMonth((month) => shiftDateKey(`${month}-01`, 32).slice(0, 7))}
-            >
-              <ChevronRight aria-hidden="true" />
-            </button>
-          </div>
+          <AdminDatePickerHeader
+            labels={labels}
+            localeTag={localeTag}
+            month={calendarMonth}
+            onMonthChange={setCalendarMonth}
+            yearStep={yearStep}
+          />
           <div className="adp__wd">
             {dowLabels.map((label, i) => (
               <span key={`${label}-${i}`}>{label}</span>
@@ -383,7 +430,7 @@ function RosterNavDatePicker({
               className="adp__nav"
               aria-label={labels.prevMonth}
               onClick={() =>
-                setCalendarMonth((month) => shiftDateKey(`${month}-01`, -1).slice(0, 7))
+                setCalendarMonth((month) => adminDatePickerStep(month, -1))
               }
             >
               <ChevronLeft aria-hidden="true" />
@@ -395,7 +442,7 @@ function RosterNavDatePicker({
               aria-label={labels.nextMonth}
               disabled={!allowFuture && calendarMonth >= todayDate.slice(0, 7)}
               onClick={() =>
-                setCalendarMonth((month) => shiftDateKey(`${month}-01`, 32).slice(0, 7))
+                setCalendarMonth((month) => adminDatePickerStep(month, 1))
               }
             >
               <ChevronRight aria-hidden="true" />

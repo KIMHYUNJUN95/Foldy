@@ -7874,3 +7874,12 @@ Status: Confirmed (2026-10-19). 실제 Beds24 시험 대기.
 ## 2026-12-02 — PMS 0-A-1: env 는 플랫폼 비상 스위치 · 회사 칸과 AND/OR · 두 겹 한도 (문서 17 §9-2 · 17a)
 
 - 한 회사용이던 env 스위치 3개는 **플랫폼 비상 스위치**로만 남는다. 발송(`GUEST_MESSAGES_SEND_ENABLED`) · 웹훅 원문 기록(`BEDS24_WEBHOOK_CAPTURE_MESSAGES`) = **env AND 회사 칸**, 여권 띠(`CHECKIN_KIOSK_REQUIRE_MRZ`) = **env OR 회사 칸**(안전한 쪽). 이미 있는 회사는 백필로 동작 그대로, 새 회사 줄은 만들지 않고 줄 없음 = 닫힌 기본값 — 새 회사는 Beds24 연결 뒤 원문 기록 · 보내기를 직접 켬. AI 답장 · 번역 한도는 **두 겹(회사 한도 ≤ 플랫폼 한도)**, 하나라도 넘으면 막는다. AI 지시문의 「도쿄 소규모 숙소」는 회사 데이터(`ai_business_description`, 없으면 회사 이름)로.
+
+## 2026-12-03 — 재류카드 · 직원 서류 점검: 권한 묶음 A · 개발자 읽기 갈래 B (문서 41 「점검 수정(2026-12-03)」)
+
+- **A. `staff_documents.view` 는 권한 화면 「관리자 웹 · 사용자 · 직원 서류」(access) 묶음으로.** 서버 문이 `staff_documents.view` + 사용자 관리(`canReviewStaffDocuments`)라
+  「채용」 묶음에 두면 켜도 쓸 수 없었다. 묶음은 화면 표시용(`src/config/capability-groups.ts`)이라 DB 데이터는 바꾸지 않는다.
+- **B. DB 읽기 정책에서 `is_platform_admin()` 갈래를 뺀다, 앱 개발자 판정(platformBypass)은 유지.** 개발자 세션의 조직은 자기 활성 멤버십(없으면 `platform`)이라
+  앱에서는 다른 회사 서류로 건너갈 수 없고, DB 쪽은 표 권한 회수와 함께 개발자 계정의 회사 간 읽기 길을 닫는다(제품 원칙 — 다른 회사가 가입해도 그 회사 서류는 그 회사만).
+- 같이 정한 것: 세 표 authenticated 권한 모두 회수(앱은 service role 만) · 버킷 4MB · jpeg 만(2MB 는 정상 사진이 막힐 수 있음) · 마이넘버는 만료 묶음에서 뺌 · 영주자는 카드 유효기간을 만료일로.
+

@@ -38,10 +38,15 @@ export type StaffDocRosterRow = {
 
 const RANK: Record<RosterBucket, number> = { pending: 0, expired: 1, within30: 2, within90: 3, missing: 4, returned: 5, ok: 6 };
 
-export function rosterBucket(doc: { status: IdDocumentStatus; days: number | null } | null): RosterBucket {
+/**
+ * 마이넘버 카드는 취로 자격과 무관해 만료 묶음(만료 · 30일 · 90일)에 넣지 않는다 — 날짜는 줄에 그대로 보인다(2026-12-03 점검 ⑦).
+ * `kind` 를 주지 않으면 재류카드처럼 본다(예전 부르는 쪽 호환).
+ */
+export function rosterBucket(doc: { kind?: IdDocumentKind; status: IdDocumentStatus; days: number | null } | null): RosterBucket {
   if (!doc) return "missing";
   if (doc.status === "pending") return "pending";
   if (doc.status === "returned") return "returned";
+  if (doc.kind === "my_number_card") return "ok";
   const tone = expiryTone(doc.days);
   return tone === "expired" || tone === "within30" || tone === "within90" ? tone : "ok";
 }

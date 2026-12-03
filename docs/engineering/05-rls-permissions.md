@@ -1827,6 +1827,7 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 
 - 새 권한 키 **`staff_documents.view`**(직원 서류 — 보기): 역할 기본 대표 · 전무, 개인 부여 · 차단 가능, 개발자 통과. 사용자 화면 묶음 「채용 · 직원 서류」.
 - `staff_id_documents` RLS: **읽기만** — 본인 행 · 플랫폼 관리자 · 같은 조직 `has_capability(…, 'staff_documents.view')`. 쓰기 정책 없음(서버 액션 service role).
+  > **2026-12-03 부터**: authenticated 표 권한 자체가 없고, 정책에서 플랫폼 관리자 갈래도 빠졌다 — 맨 아래 「직원 서류 점검 수정(2026-12-03)」.
   서버 액션은 본인 경로 · 같은 조직 · 지금 카드인지 다시 확인한다(`reviewIdDocument` 는 세션의 `staff_documents.view` 필수).
 - 버킷 `staff-documents`(비공개, 8MB, jpeg/png/webp): **올리기만** 본인 — 경로 `{조직}/{auth.uid()}/{uuid}/{front|back}-{임의}.jpg` · 그 조직 활성 멤버.
   읽기 · 지우기 정책 없음 — 보기는 서버의 10분 서명 URL, 지우기는 서버(쓰지 않은 사진 · 개인번호가 보인 사진).
@@ -2450,4 +2451,19 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **권한 키** — 읽기 `job_application.read`, 상태 · 메모 `job_application.triage`, 삭제 `job_application.delete`(변경 없음).
 - **받는 회사** — `recruit_ingest_enabled` 가 켜진 회사 정확히 하나 + 그 회사의 `recruit_firestore_project_id`. env 는 있으면 같아야 한다
   (다르면 멈춤). env · 「유일한 조직」 대체 없음.
+
+## 직원 서류 점검 수정(2026-12-03) (`202612030102_staff_documents_hardening`, **운영 적용 완료(2026-12-03)**)
+
+- **표 권한**: `staff_id_documents` · `staff_document_print_logs` · `staff_id_ocr_reads` 에서 anon · authenticated 의 **모든** 권한 회수
+  (운영에 TRUNCATE · TRIGGER 가 남아 있었다. `202610230002` 가 준 authenticated select 도 회수 — 본인 · 확인 화면 모두 서버가 service role 로 읽고 Realtime 없음).
+  service_role 은 `grant all` 유지.
+- **읽기 정책** 「own or staff_documents.view can read id documents」를 `is_platform_admin()` 없이 다시 만듦(결정 B, `docs/planning/01`) —
+  본인 행 · 같은 조직 `has_capability(…, 'staff_documents.view')` 만. 표 권한이 없어 지금은 쓰이지 않는 안전망.
+  앱의 개발자 판정(platformBypass)은 유지: 개발자 세션 조직은 자기 활성 멤버십(없으면 `platform`)이라 다른 회사 서류로 건너가지 못한다.
+- **함수** `record_staff_id_ocr_read(…)` — service_role 만 실행(public · anon · authenticated 회수), security invoker.
+- **버킷** `staff-documents`: 4MB · jpeg 만. 저장소 insert 정책(본인 경로 · 활성 멤버)은 그대로, 읽기 정책 없음(서명 URL 만).
+- **앱 문(같은 작업)**: 인쇄 · 확인 대기 수 · 확인/다시 요청 대상은 **이 조직 활성 멤버 · 개발자 계정 제외**. 확인/다시 요청은 화면이 본 상태와 다르면 쓰지 않음(stale).
+  올리고 버린 사진 지우기는 본인 폴더 또는 (관리자) 이 조직 활성 대상 폴더만. 인쇄 화면 열람도 `staff_document_print_logs`(`action='view'`)에 남긴다.
+- 권한 화면 묶음: `staff_documents.view` 는 「관리자 웹 · 사용자 · 직원 서류」(access) 묶음으로 옮김(결정 A, UI 묶음만 — DB 데이터 변경 없음).
+- 테스트: `src/lib/__tests__/staff-documents-hardening-migration.test.ts`(PGlite, 실제 역할로 42501 · 정책 식 · 함수 한도 · 버킷).
 

@@ -90,20 +90,22 @@
 ## 4. 권한
 
 - **새 키 `staff_documents.view`(직원 서류 보기 · 인쇄 · 확인)** — 기본 대표 · 전무(개발자는 항상). 인사 담당 등은 사람마다 켬.
+  권한 화면에서는 **「관리자 웹 · 사용자 · 직원 서류」 묶음(access)** 에 보인다 — 사용자 관리와 함께 켜야 쓸 수 있어서(2026-12-03 결정 A, 예전엔 「채용」 묶음).
   - 확인 · 다시 요청 · 관리자 대신 올리기의 서버 문은 **`staff_documents.view` + 사용자 관리** 한 판정(`canReviewStaffDocuments`, `src/lib/staff-documents/review-access.ts`) — 화면 문과 같다(2026-11-26 점검: 예전엔 확인만 view 단독이었다).
 - 본인은 자기 카드만 올리기 · 보기. 다른 사람 것은 위 키 없이는 서버가 막음(UI 숨김만으로 막지 않는다).
 - 가타카나 이름 · 국적은 급여 담당(`wages.manage` · `payroll.view`)도 봄 — 명세서에 필요.
 
 ## 5. 저장 · 보안
 
-- 사진: **새 비공개 버킷**(예 `staff-documents`), 경로 `org/{조직}/user/{사람}/residence/{카드id}-{front|back}.jpg`. 공개 URL 없음, 볼 때마다 짧은 서명 URL.
-- 저장소 규칙: 본인 경로 올리기 · 읽기 + `staff_documents.view` 가진 같은 조직 사람 읽기. 다른 기능 사진과 섞지 않는다.
+- 사진: 비공개 버킷 `staff-documents`, 실제 경로 `{조직}/{사람}/{서류id}/{front|back}-{임의}.jpg`(§10). 공개 URL 없음, 볼 때마다 서버가 만든 **10분 서명 URL**.
+  버킷 상한 **4MB · `image/jpeg` 만**(2026-12-03 점검, 앱은 늘 JPEG 로 다시 만들어 올린다).
+- 저장소 규칙: 본인 경로 올리기만(활성 멤버). 읽기 정책은 없다 — 보기는 서버(service role) 서명 URL 로만. 다른 기능 사진과 섞지 않는다.
 - 이미지: 클라이언트 압축(기존 정책)하되 **글자가 읽히게** 긴 변 2000px · 품질 높게. 장수 = 앞 · 뒤 2장(5장 제한 안).
 - 데이터(설계 개요):
   - `profiles` 에 `name_ko` · `name_ja` · `name_en` · `name_katakana` · `nationality` (기존 `name` = 앱에 보이는 이름)
-  - `staff_residence_cards`(조직 · 사람 · 카드 번호 · 재류자격 · 만료일 · 就労制限 · 資格外活動 · 앞/뒤 경로 · 상태 · 확인자 · 확인 시각 · 요청 사유 · 지금 카드 여부)
-  - `staff_document_print_logs`(조직 · 인쇄한 사람 · 대상 · 시각)
-- RLS: 조직 범위 + 본인 / `staff_documents.view`.
+  - `staff_id_documents`(설계 때 이름 `staff_residence_cards` — 마이넘버까지 담게 바꿈: 조직 · 사람 · 종류 · 카드 번호 · 재류자격 · 만료일 · 就労制限 · 資格外活動 · 앞/뒤 경로 · 상태 · 확인자 · 확인 시각 · 요청 사유 · 지금 카드 여부)
+  - `staff_document_print_logs`(조직 · 인쇄한 사람 · 대상 · 서류 · 시각 · `action` 보기/인쇄)
+- 권한: 세 표(`staff_id_documents` · `staff_document_print_logs` · `staff_id_ocr_reads`) 모두 **anon · authenticated 표 권한 없음** — 서버(service role)만 읽고 쓴다(2026-12-03). 읽기 정책(본인 / `staff_documents.view`, 개발자 갈래 없음)은 남겨 둔 안전망.
 
 ## 6. 보관 · 삭제
 
@@ -271,7 +273,7 @@ A4 인쇄도 앞면만(マイナンバーカード（表面）写し). 개인번
 - **본인 안내** — `/mobile/attendance`(근태 홈) 오른쪽 칸(폰 · 폴드는 버튼 아래, 태블릿 가로는 오른쪽 칸 맨 위)에 차분한 카드 한 장, 누르면 `/account/id-card`:
   - 만료: 「재류카드 기간이 지났어요」 · 「새 카드를 등록해 주세요. 갱신 신청 중이라면 관리자에게 알려 주세요.」(옅은 빨강)
   - 30일 안: 「재류카드 기간이 N일 남았어요」(0일 = 「오늘까지예요」) · 「갱신했다면 새 카드를 등록해 주세요.」(옅은 보라)
-- **알림** `id_document_expiring`(마이그레이션 `202610230008_id_document_expiry_notification.sql` — 원래 0007 이었으나 번호가 먼저 쓰여 0008, **운영 적용 대기**):
+- **알림** `id_document_expiring`(마이그레이션 `202610230008_id_document_expiry_notification.sql` — 원래 0007 이었으나 번호가 먼저 쓰여 0008, 운영 적용 완료):
   - 매일 `/api/tasks/reminders` 크론에서 따로 감싸 돈다(`src/lib/notifications/id-document-reminders.ts`, 실패해도 다른 작업은 그대로). 조직 지정 실행이면 그 조직만.
   - 단계: **90일 전 · 30일 전 · 만료(만료일 다음 날부터, 한 번)**. 「건너간 뒤에도」 보낸다 — 남은 날 ≤ 문턱이면 그 단계, 크론이 빠진 다음 날에도 간다.
     가장 급한 단계 **하나만**: 등록할 때 이미 20일 남았으면 30일 알림만, 이미 지났으면 만료 알림만(뒤늦은 90일 알림 없음). 순수 함수 `dueIdDocExpiryStage`(`src/lib/staff-documents/expiry.ts`).
@@ -377,3 +379,21 @@ A4 인쇄도 앞면만(マイナンバーカード（表面）写し). 개인번
     `{조직}/{사람}/{문서id}/` 폴더에 그 문서 id 행이 없고 **안의 파일이 모두 24시간보다 오래됐을 때만** 지운다(올리는 중 · 이력 카드 사진은 안전). 한 번에 최대 100폴더.
     테스트 `src/lib/__tests__/staff-document-orphan-cleanup.test.ts`.
 - 테스트 `src/lib/__tests__/staff-document-roster.test.ts` · `split-pane.test.ts`(staffDocs). 문구 `admin.users.console.docs*` · `tabDocs` · `mTabDocs` · `idCard.up*`(ko/ja/en).
+
+### 점검 수정 (2026-12-03)
+
+재류카드 · 직원 서류 읽기 전용 점검(동작 · 권한/저장소 · 문구/문서)에서 나온 것을 한 번에 고쳤다. 마이그레이션 `202612030102_staff_documents_hardening.sql`(**운영 적용 완료(2026-12-03)**, 순서: 마이그레이션 → 앱).
+
+- **표 권한**: 세 표에서 anon · authenticated 의 모든 표 권한(TRUNCATE · TRIGGER 포함, authenticated select 도) 회수 — 앱은 service role 만 쓴다.
+- **읽기 정책**: `is_platform_admin()` 갈래를 뺐다(결정 B, `docs/planning/01`). 앱의 개발자 판정(platformBypass)은 그대로 — 개발자 세션 조직은 자기 멤버십(없으면 platform)이라 다른 회사로 건너가지 못한다.
+- **확인 · 다시 요청이 겹칠 때**: `reviewIdDocument` 는 화면이 본 상태(`expectedStatus`)와 다르면 쓰지 않고 `stale` — 패널 안 오류 문구 「이미 다른 사람이 처리했어요…」(`idCard.adminStale`)를 보이고 `router.refresh()` 로 새로 읽는다.
+  대상이 이 조직 활성 멤버(개발자 제외)인지도 본다. 올리고 버린 사진 지우기(`discardStaffIdUpload`)도 본인 · 같은 대상 폴더만.
+- **인쇄 화면 열람 기록**: 화면을 서버가 그릴 때 대상마다 `action='view'` 한 줄, 인쇄 직전엔 `'print'`. 인쇄 대상은 **이 조직 활성 멤버 · 개발자 계정 제외**(목록과 같다).
+- **자동 읽기 하루 한도**: 세기 → 넣기를 DB 함수 `record_staff_id_ocr_read`(조직 단위 잠금) 하나로 — 동시에 눌러도 사람 10(그 조직 안에서) · 조직 200 을 넘지 못한다. 기록을 못 남기면 보내지 않는다.
+- **같은 id 로 두 번 제출(23505)**: 다시 시도하지 않는다. 이미 저장된 행이 **같은 조직 · 같은 사람 · 지금 카드**이면 앞 요청이 끝까지 성공한 것이라 성공(`ok`)으로,
+  그 밖이면 `failed`(`src/lib/staff-documents/insert-retry.ts`, 제출 · 관리자 대신 올리기 둘 다). 앞 요청이 아직 지금 카드로 올리는 중(promote 진행 중)인 드문 순간에도 `failed` 로 보인다 — 다시 누르면 된다.
+- **만료 묶음**: 마이넘버 카드는 만료 칩 · 「곧 만료」 · 「만료」 묶음에서 뺀다(카드 유효기간은 근로 자격과 무관). 확인 대기 수(`countPending`)도 활성 멤버 · 개발자 제외.
+- **영주자**: 재류카드에 재류기간이 없어 카드 앞면의 「このカードは…まで有効です」 날짜를 만료일로 쓴다 — 자동 읽기 지시 · 입력 칸 도움말(`idCard.fieldExpiresPermanentHint`) · 인쇄 칸 이름 「カード有効期限」(그 밖은 「在留期間満了日」). 판정은 `isPermanentResident()` 하나.
+- **PC 대신 올리기 만료일**: 몇 년 뒤 만료일을 빨리 고르게 `AdminDatePicker` 에 `yearStep`(한 해 앞/뒤 단추, `shiftMonthKey` 로만 이동) — PC 대신 올리기 폼의 만료일 칸에만 켠다(다른 곳은 그대로).
+- **버킷**: 8MB → 4MB, png · webp 빼고 jpeg 만(2MB 는 잡음 많은 2000px 사진이 넘을 수 있어 고르지 않음).
+- 테스트 `staff-documents-hardening.test.ts` · `staff-documents-hardening-migration.test.ts`(PGlite, `FOLDY_PGLITE_DIR`) · `admin-date-picker-year-step.test.tsx`.

@@ -127,19 +127,24 @@ export type IdDocumentBadge = { status: IdDocumentStatus; tone: ExpiryTone | nul
 export async function loadIdDocumentBadges(organizationId: string): Promise<Map<string, IdDocumentBadge>> {
   const { data } = await getSupabaseServiceClient()
     .from("staff_id_documents")
-    .select("user_id, status, expires_on")
+    .select("user_id, kind, status, expires_on")
     .eq("organization_id", organizationId)
     .eq("is_current", true)
     .limit(5000);
   const today = tokyoToday();
   const map = new Map<string, IdDocumentBadge>();
-  for (const row of (data ?? []) as { user_id: string; status: IdDocumentStatus; expires_on: string | null }[]) {
-    map.set(row.user_id, { status: row.status, tone: expiryTone(row.expires_on ? daysUntil(row.expires_on, today) : null) });
+  for (const row of (data ?? []) as { user_id: string; kind: IdDocumentKind; status: IdDocumentStatus; expires_on: string | null }[]) {
+    // 마이넘버 카드는 만료 칩을 달지 않는다 — 취로 자격과 무관(목록 묶음 `rosterBucket` 과 같은 규칙, 2026-12-03 점검 ⑦).
+    const tone = row.kind === "my_number_card" ? null : expiryTone(row.expires_on ? daysUntil(row.expires_on, today) : null);
+    map.set(row.user_id, { status: row.status, tone });
   }
   return map;
 }
 
-/** 확인 대기 사람 수 — 목록 칩 · 「확인 대기 N」과 같은 기준(이 조직 멤버십이 있는 사람). 메뉴 숫자용이라 가볍게, 실패하면 0. */
+/**
+ * 확인 대기 사람 수 — 「직원 서류」 목록(`loadStaffDocumentRoster`)과 같은 기준: 이 조직 **활성** 멤버 · 개발자 계정 제외(2026-12-03 점검 ⑨).
+ * 메뉴 숫자용이라 가볍게, 실패하면 0.
+ */
 export async function countPendingIdDocumentPeople(organizationId: string): Promise<number> {
   try {
     const service = getSupabaseServiceClient();
@@ -152,8 +157,13 @@ export async function countPendingIdDocumentPeople(organizationId: string): Prom
       .limit(1000);
     const ids = [...new Set(((pending ?? []) as { user_id: string }[]).map((row) => row.user_id))];
     if (ids.length === 0) return 0;
-    const { data: members } = await service.from("memberships").select("user_id").eq("organization_id", organizationId).in("user_id", ids);
-    return new Set(((members ?? []) as { user_id: string }[]).map((row) => row.user_id)).size;
+    const [{ data: members, error: membersError }, { data: devs, error: devsError }] = await Promise.all([
+      service.from("memberships").select("user_id").eq("organization_id", organizationId).eq("status", "active").in("user_id", ids),
+      service.from("platform_admins").select("user_id").in("user_id", ids).eq("is_active", true),
+    ]);
+    if (membersError || devsError) return 0;
+    const devIds = new Set(((devs ?? []) as { user_id: string }[]).map((row) => row.user_id));
+    return new Set(((members ?? []) as { user_id: string }[]).map((row) => row.user_id).filter((id) => !devIds.has(id))).size;
   } catch {
     return 0;
   }

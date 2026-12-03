@@ -27,6 +27,7 @@ import {
   RESIDENCE_STATUSES,
   WORK_RESTRICTIONS,
   adminUploadFields,
+  isPermanentResident,
   type IdDocumentField,
   type IdDocumentFields,
   type IdDocumentKind,
@@ -311,7 +312,8 @@ export function StaffIdUploadForm({
     const label = idFieldLabel(copy, kind, key);
     const err = errors[key];
     const errText = err === "card_number_invalid" ? copy.errCardNumber : err ? copy.errRequired : null;
-    const describe = errText ? `${id}-err` : undefined;
+    const permanentHint = key === "expiresOn" && kind === "residence_card" && isPermanentResident(fields.residenceStatus);
+    const describe = [permanentHint ? `${id}-hint` : null, errText ? `${id}-err` : null].filter(Boolean).join(" ") || undefined;
     let control;
     if (key === "residenceStatus") {
       const known = (RESIDENCE_STATUSES as readonly string[]).includes(fields.residenceStatus);
@@ -390,11 +392,18 @@ export function StaffIdUploadForm({
           <div className="siu__date" data-empty={fields.expiresOn ? undefined : ""}>
             <AdminDatePicker
             ariaLabel={label}
-            labels={{ prevMonth: shared.datePrevMonth, nextMonth: shared.dateNextMonth, today: shared.dateToday }}
+            labels={{
+              prevMonth: shared.datePrevMonth,
+              nextMonth: shared.dateNextMonth,
+              today: shared.dateToday,
+              prevYear: shared.datePrevYear,
+              nextYear: shared.dateNextYear,
+            }}
             localeTag={locale}
             onChange={(value) => update(key, value)}
             placeholder={copy.choose}
             value={fields.expiresOn}
+            yearStep
             />
           </div>
         ) : (
@@ -438,6 +447,11 @@ export function StaffIdUploadForm({
           {label}
         </label>
         {control}
+        {permanentHint ? (
+          <span className="siu__fhint" id={`${id}-hint`}>
+            {copy.fieldExpiresPermanentHint}
+          </span>
+        ) : null}
         {errText ? (
           <span className="siu__err" id={`${id}-err`}>
             {errText}

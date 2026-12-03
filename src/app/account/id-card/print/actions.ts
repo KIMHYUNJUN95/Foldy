@@ -10,11 +10,11 @@ import { canPrintIdDocuments, recordPrint } from "@/lib/staff-documents/print-se
  */
 export async function recordIdDocumentPrint(userIds: string[]): Promise<{ ok: boolean; count?: number }> {
   const session = await getCurrentAppSession();
-  if (!session || !canPrintIdDocuments(session)) return { ok: false };
+  if (!session || !(await canPrintIdDocuments(session))) return { ok: false };
   const ids = parsePrintUserIds(Array.isArray(userIds) ? userIds.filter((v): v is string => typeof v === "string") : []);
   if (ids.length === 0) return { ok: false };
   try {
-    const count = await recordPrint(session, ids);
+    const count = await recordPrint(session, ids, "print");
     return { ok: count > 0, count };
   } catch (error) {
     console.error("[id-card/print] log failed", error instanceof Error ? error.message : error);

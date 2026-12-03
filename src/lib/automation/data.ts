@@ -35,7 +35,7 @@ import {
   isExcludedOperationalRoom,
   localizePropertyName,
 } from "@/lib/room-label-normalization";
-import { envChannelsAllowed } from "@/lib/automation/channels";
+import { isPlatformHomeOrganization } from "@/lib/platform-home";
 import { getActiveRoomCatalog, getActiveRoomCatalogOrThrow } from "@/lib/rooms";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { tokyoDayStart, ymdShift } from "@/lib/tokyo-date";
@@ -157,7 +157,7 @@ export const LEGACY_BUILDING_ORDER_HINT: readonly string[] = [
 
 /**
  * 건물 이름(운영 표준) → 자동화 순서. `useHint` 면 힌트에 있는 건물이 힌트 순서로 앞, 나머지는 이름순 — 힌트는 첫 고객
- * (환경변수 채널 회사, `envChannelsAllowed`)만. 다른 회사는 이름순. 겹친 이름은 한 번.
+ * (기본 회사, `isPlatformHomeOrganization`)만. 다른 회사는 이름순. 겹친 이름은 한 번.
  */
 export function orderAutomationBuildings(names: Iterable<string>, useHint: boolean): string[] {
   const unique = [...new Set(names)];
@@ -184,7 +184,7 @@ export async function loadAutomationBuildings(
   });
   return orderAutomationBuildings(
     catalog.map((item) => item.propertyName),
-    envChannelsAllowed(organizationId),
+    isPlatformHomeOrganization(organizationId),
   );
 }
 

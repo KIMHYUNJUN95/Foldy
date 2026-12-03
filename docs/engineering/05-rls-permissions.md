@@ -2514,7 +2514,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **표 권한**: `automation_jobs` · `automation_destinations` · `automation_runs` · `automation_setting_logs` · `cleaning_list_assignees` ·
   `cleaning_list_extra_rooms` 에서 anon · authenticated 의 insert · update · delete · truncate · references · trigger **와 select** 회수.
   관제실 · 모바일 화면 · 틱은 모두 서버(service role)에서 읽고 쓰므로 브라우저 직접 읽기가 필요 없다. RLS 정책은 그대로(되돌리기 = select 다시 grant, 파일 머리말).
-- **앱 문(같은 작업)**: 환경변수 Slack 채널 · 운영 경보 채널은 `AUTOMATION_ENV_CHANNELS_ORG_ID` 회사만(없으면 아무도) · 틱은 활성 회사만 ·
+- **앱 문(같은 작업)**: 환경변수 Slack 채널 · 운영 경보 채널은 기본 회사만(`PLATFORM_HOME_ORGANIZATION_ID` — 비었을 때만 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID`, 두 값이 다르면 아무도 · 2026-12-03 합침) · 틱은 활성 회사만 ·
   건물 목록은 그 회사 활성 객실 카탈로그. 36 「점검 수정(2026-12-03)」.
 - 테스트: `src/lib/__tests__/automation-hardening-migration.test.ts`(PGlite).
 
@@ -2531,7 +2531,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   `organization_integrations_slack_team_uidx (external_account_id) where provider='slack' and purpose='workspace' and status<>'disconnected' and external_account_id is not null`
   — **한 Slack 워크스페이스(팀)는 한 회사에만** 살아 있게 연결(다른 회사 채널로 새는 것 막기). 앱은 먼저 검사하고, 동시에 들어오면 23505 를 `workspace_in_use` 로 바꾼다 — 단 살아 있는 줄이 **같은 회사** 것이면(같은 회사 동시 설치) 되돌리지 않고 그 줄을 고친다. 같은 회사 경합은 **닫힌 쪽으로**: 쓰기 뒤 Vault 토큰 · 줄 팀이 내 것과 다르거나 다시 고치기가 실패하면 줄 `needs_reconnect`(`install_conflict`) + 우리 Vault 토큰 삭제(다른 회사 토큰 · Slack 은 건드리지 않음). 팀이 바뀔 때 옛 토큰 `auth.revoke` 는 하지 않는다(같은 워크스페이스 = 같은 토큰이라 다른 회사가 끊길 수 있음) — revoke 는 끊기 때만. **Slack 워크스페이스 하나 = 회사 하나 — 봇 토큰을 나눠 쓰면 한쪽이 끊을 때 다른 회사도 끊긴다.** 잠금 풀기는 플랫폼 관리자가 옛 회사 줄을 `disconnected` 로.
   - 서버 액션 `src/actions/slack-integration.ts`(관리 웹 · `getAdminSessionForApi` · `forbidden` 반환): 상태 보기 = `integrations.read`, 웹훅 저장 · 시험 · 채널 목록 · 채널 만들기 · 자리 채널 고르기 · 다시 확인 · 끊기 = `integrations.manage`. OAuth 라우트 `/api/integrations/slack/install` · `callback` 도 `integrations.manage` + 조직 세션, 상태값 HMAC + httpOnly 쿠키 둘 다 확인. 쓰기 · 비밀 읽기는 service 클라이언트(서버)만, 응답에는 끝 4자리 · 채널 이름만.
-  - **다른 회사로 env 가 새지 않게**: 한 회사용 env 웹훅은 `PLATFORM_HOME_ORGANIZATION_ID`(없으면 `BEDS24_DEFAULT_ORGANIZATION_ID`) 회사만 탄다(`src/lib/slack/destination.ts`). 두 env 가 비면 아무 회사도 못 탄다.
+  - **다른 회사로 env 가 새지 않게**: 한 회사용 env 웹훅은 `PLATFORM_HOME_ORGANIZATION_ID` 회사만 탄다(`src/lib/slack/destination.ts`, 판정 `src/lib/platform-home.ts`). `BEDS24_DEFAULT_ORGANIZATION_ID` 대체는 0-C-2a 에서 뺐고, 비었을 때만 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID` 를 대신 쓴다. 둘 다 비거나 두 값이 다르면 아무 회사도 못 탄다.
   - 시험: `src/lib/__tests__/slack-integration-sql.test.ts`(PGlite — 같은 팀 다른 회사 거절 · 끊긴 줄은 안 막음 · 웹훅 줄 팀 없음 여럿 가능 · 다시 켜기 update 도 막음) · `slack-integration-actions.test.ts`(권한 키별 forbidden) · `slack-oauth.test.ts`(상태값 위조 · 쿠키 없음 · 다른 회사) · `slack-callsites.test.ts`(다른 회사 env 안 탐) · `slack-failure-paths.test.ts`(동시 설치 · 끊기 비밀 실패 · 옛 토큰 · 캐시 · 경보 고리 없음 · timeout).
 
 ## Beds24 회사별 연결(2026-12-02) (`202612020012_beds24_integration`, **운영 적용 전**, PMS 0-C-1)

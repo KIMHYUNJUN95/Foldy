@@ -124,8 +124,8 @@ beforeEach(() => {
   vi.restoreAllMocks();
   process.env.BEDS24_WEBHOOK_SECRET = SECRET;
   process.env.BEDS24_WEBHOOK_CAPTURE_MESSAGES = "1";
-  // 옛 주소의 기본 회사는 PLATFORM_HOME(0-C-2a) — 단언(「org-default」)은 그대로, env 이름만 옮김.
-  process.env.PLATFORM_HOME_ORGANIZATION_ID = "org-default";
+  // 옛 주소의 기본 회사는 PLATFORM_HOME(0-C-2a) — 기본 회사 값은 UUID 모양이어야 해서(2026-12-03) UUID 로 맞춤.
+  process.env.PLATFORM_HOME_ORGANIZATION_ID = "cccccccc-0000-4000-8000-0000000000c3";
   delete process.env.BEDS24_DEFAULT_ORGANIZATION_ID;
   state.bookings = [BOOKING];
   state.events = [];
@@ -195,7 +195,7 @@ describe("옛 주소 — 0-C-2a 전후 같은 동작", () => {
     await POST(post(BODY));
     await settle();
     expect(Object.keys(state.processArgs[0]).sort()).toEqual(["organizationIdDefault", "payload", "supabase", "unverifiedAt"]);
-    expect(state.processArgs[0].organizationIdDefault).toBe("org-default");
+    expect(state.processArgs[0].organizationIdDefault).toBe("cccccccc-0000-4000-8000-0000000000c3");
     expect(state.resolveCalls[0]?.[2]).toBeUndefined();
     expect(state.events[0]).not.toHaveProperty("organizationId");
   });

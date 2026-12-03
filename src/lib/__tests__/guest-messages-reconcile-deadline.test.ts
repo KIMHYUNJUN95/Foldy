@@ -30,6 +30,7 @@ const db = {
     const chain = {
       select: () => chain,
       in: () => Promise.resolve({ data: [], error: null }),
+      eq: () => Promise.resolve({ data: [], error: null }),
     };
     return chain;
   },

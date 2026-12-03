@@ -89,7 +89,7 @@
 - 지금 코드: `BEDS24_DEFAULT_ORGANIZATION_ID` 를 6개 파일이 읽는다(`src/app/api/beds24/webhook/route.ts` · `src/lib/beds24/webhook-organization.ts` ·
   `src/lib/guest-messages/{webhook-ingest,reconcile,backfill,org-resolve}.ts`). 0-A 초안은 새 env `PLATFORM_HOME_ORGANIZATION_ID`, 0-C 초안은 「기본 조직 개념을 없앤다」.
 - **정한 답:** 「우리 조직」은 **이전 기간에만 쓰는 예비값 하나**다.
-  - 읽는 곳은 `src/lib/platform-home.ts` 의 `getPlatformHomeOrganizationId()` 하나. 값은 `PLATFORM_HOME_ORGANIZATION_ID ?? BEDS24_DEFAULT_ORGANIZATION_ID`(0-A 에서 새 env 를 안 넣어도 지금과 같음).
+  - 읽는 곳은 `src/lib/platform-home.ts` 의 `getPlatformHomeOrganizationId()` 하나. 값은 `PLATFORM_HOME_ORGANIZATION_ID`(0-C-2a 에서 `BEDS24_DEFAULT_ORGANIZATION_ID` 대체를 뺌). 2026-12-03 env 하나로 합침 — 비었을 때만 옛 이름 `AUTOMATION_ENV_CHANNELS_ORG_ID`, 두 값이 다르면 null(닫힘).
   - 0-A: 조직 비밀 · 설정의 env 예비값은 이 조직에만 적용.
   - 0-C: Beds24 쪽은 이 함수를 쓰지 않는다. 옛 웹훅 주소는 우리 회사 연결(`organization_integrations` 의 Beds24 줄 — 옛 초안의 `integration_connections.is_legacy_default`, 표시 방법은 0-C-1 에서 정함)로 간다. `db` 모드가 14일 문제 없으면 Beds24 코드에서 이 함수 호출이 0 이 된다.
   - 마지막 정리(별도 허락): Slack 비밀을 Vault 로 옮긴 뒤 두 env 모두 지운다. **목표는 「우리 조직」 env 0개.**

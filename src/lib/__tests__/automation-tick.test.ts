@@ -37,12 +37,20 @@ vi.mock("@/lib/automation/health", () => ({
     return [];
   },
 }));
-vi.mock("@/lib/slack-notify", () => ({
-  postSlackText: async (text: string) => {
-    state.posted.push(text);
-    return { ok: true };
-  },
-}));
+// 운영 경보 자리는 회사별 받는 곳(slack/destination)이 고른다 — 여기서는 기본 회사(env 웹훅)만 갈 곳이 있다고 본다.
+vi.mock("@/lib/automation/channels", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/automation/channels")>();
+  const { isPlatformHomeOrganization } = await import("@/lib/platform-home");
+  return {
+    ...actual,
+    hasOpsAlertRoute: async (organizationId: string) =>
+      isPlatformHomeOrganization(organizationId) && !!process.env.SLACK_OPS_ALERT_WEBHOOK_URL,
+    postOpsAlert: async (_organizationId: string, text: string) => {
+      state.posted.push(text);
+      return { ok: true };
+    },
+  };
+});
 
 function fakeClient() {
   const from = (table: string) => {
@@ -122,7 +130,8 @@ beforeEach(() => {
   state.posted = [];
   state.destinationsRead = 0;
   state.throwOnDestinations = null;
-  vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", ORG);
+  vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", ORG);
+  vi.stubEnv("AUTOMATION_ENV_CHANNELS_ORG_ID", "");
   vi.stubEnv("SLACK_OPS_ALERT_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/x");
 });
 

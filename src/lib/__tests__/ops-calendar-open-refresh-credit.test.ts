@@ -10,6 +10,9 @@ vi.mock("next/server", () => ({
   },
 }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({}) }));
+vi.mock("@/lib/beds24/sync-targets-server", () => ({
+  withBeds24OrganizationCredential: async (_db: unknown, _org: string, fn: () => Promise<unknown>) => ({ ok: true, value: await fn() }),
+}));
 vi.mock("@/lib/beds24/price-job-queue", () => ({ hasPendingPriceJobs: async () => false }));
 vi.mock("@/lib/beds24/price-job-kick", () => ({ kickPriceJobWorker: async () => {} }));
 vi.mock("@/lib/beds24/rates-refresh", async () => {

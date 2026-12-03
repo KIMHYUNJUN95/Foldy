@@ -124,12 +124,16 @@ export async function recordBeds24ReconciliationEvent(params: {
   result: Beds24ReservationsBackfillResult;
   organizationId?: string | null;
   errorMessage?: string | null;
+  /** 대상 시간 몫(PMS 0-C-2b-2) — `timed_out` · `target_skipped` + 이유(`time_budget` · `cooldown`). */
+  extraModes?: string[];
 }): Promise<void> {
   try {
     const { result } = params;
     const modes = ["reconciliation"];
     if (result.partial) modes.push("partial");
     if (!result.attempted) modes.push("not_attempted");
+    if (result.skipped.includes("reservations:partial-time-budget")) modes.push("time_budget");
+    for (const mode of params.extraModes ?? []) if (!modes.includes(mode)) modes.push(mode);
 
     const bookingSummary = {
       window: { from: result.from, toExclusive: result.toExclusive },
@@ -154,4 +158,28 @@ export async function recordBeds24ReconciliationEvent(params: {
   } catch (error) {
     console.error("[beds24/webhook-events] failed to record reconciliation event", error);
   }
+}
+
+/**
+ * 한 대상(회사, 없으면 env)의 예약 보정이 시간 몫으로 **연속** 몇 번 끊겼는지 — 최근 보정 기록 맨 앞부터 `time_budget` 이 이어진 수
+ * (마지막 수정 작은 4). 시간 몫 부분 실패는 커서를 올리지 않으니, 길게 이어지면 그 회사 예약 보정이 멈춘 것이다. 조회 오류면 null.
+ */
+export async function countReconcileTimeBudgetStreak(
+  supabase: SupabaseClient<Database>,
+  organizationId: string | null,
+  limit = 20,
+): Promise<number | null> {
+  const base = supabase.from("beds24_webhook_events").select("modes").eq("trigger_source", "reconciliation");
+  const scoped = organizationId ? base.eq("organization_id", organizationId) : base.is("organization_id", null);
+  const { data, error } = await scoped.order("received_at", { ascending: false }).limit(limit);
+  if (error) {
+    console.error("[beds24/webhook-events] time budget streak lookup failed", error.message);
+    return null;
+  }
+  let streak = 0;
+  for (const row of (data ?? []) as Array<{ modes: string[] | null }>) {
+    if (!row.modes?.includes("time_budget")) break;
+    streak += 1;
+  }
+  return streak;
 }

@@ -1,4 +1,5 @@
 import { after, NextResponse, type NextRequest } from "next/server";
+import { withGuestMessagesOrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
 import { isReconcileFailure } from "@/lib/guest-messages/reconcile";
@@ -57,7 +58,12 @@ async function handle(request: NextRequest) {
       return NextResponse.json({ ok: false, error: "invalid_limit" }, { status: 400 });
     }
     try {
-      const result = await repairEmojiDamagedMessages(organizationIdParam, { since, sinceId, maxBookings: limit });
+      // 그 회사 손님 메시지 자격 범위 안에서(PMS 0-C-2b-2 ⑨).
+      const scoped = await withGuestMessagesOrganizationCredential(organizationIdParam, () =>
+        repairEmojiDamagedMessages(organizationIdParam, { since, sinceId, maxBookings: limit }),
+      );
+      if (!scoped.ok) return NextResponse.json({ ok: false, error: "no_connection", reason: scoped.reason }, { status: 409 });
+      const result = scoped.value;
       if (result.skipped === "organization") {
         return NextResponse.json({ ok: false, error: "organization_not_found" }, { status: 404 });
       }
@@ -87,7 +93,7 @@ async function handle(request: NextRequest) {
   }
 
   try {
-    const { result, failedTargets, skipped } = await reconcileGuestMessagesByTarget(organizationIds, {
+    const { result, failedTargets, skipped, timeBudgetSkipped } = await reconcileGuestMessagesByTarget(organizationIds, {
       supabase: getSupabaseServiceClient(),
     });
     const failed = isReconcileFailure(result) || failedTargets > 0;
@@ -100,7 +106,11 @@ async function handle(request: NextRequest) {
         copyGuestMessageMediaForOrganizations(getSupabaseServiceClient(), mediaOrgs, { limit: 10, budgetMs: 30_000 }),
       );
     }
-    return NextResponse.json({ ok: !failed, result, failedTargets, skipped }, { status: failed ? 207 : 200 });
+    // 시간 몫이 모자라 돌지 못한 대상(timeBudgetSkipped)은 실패가 아니다 — 다음 15분 실행이 순서를 돌려 먼저 돈다.
+    return NextResponse.json(
+      { ok: !failed, result, failedTargets, skipped, timeBudgetSkipped },
+      { status: failed ? 207 : 200 },
+    );
   } catch (error) {
     // 자세한 오류는 서버 로그에만 — 응답에는 정해진 코드만.
     console.error("[guest-messages/reconcile] run failed", error instanceof Error ? error.message : "unknown");

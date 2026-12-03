@@ -189,6 +189,8 @@ export async function completeSlackInstall(organizationId: string, userId: strin
       if (oldToken) await writeOrgSecret(organizationId, SLACK_BOT_TOKEN_PURPOSE, oldToken, userId);
       else await deleteOrgSecret(organizationId, SLACK_BOT_TOKEN_PURPOSE);
       console.error("[slack] install save failed", { organizationId, code: error.code });
+      // 살아 있는 줄이 있었으면 「다시 연결 필요」로 내린다 — 되돌리기가 됐는지 확신할 수 없는 채로 connected 로 두지 않는다.
+      if (error.code !== "23505" && live) await markInstallFailed(organizationId, "install_save_failed");
       // 23505 = 다른 회사가 같은 워크스페이스를 먼저 잡았다(위 확인이 같은 회사 경쟁을 걸렀다).
       return { ok: false, error: error.code === "23505" ? "workspace_in_use" : "save_failed" };
     }
@@ -196,7 +198,28 @@ export async function completeSlackInstall(organizationId: string, userId: strin
     return finishInstall(organizationId, userId, teamChanged);
   } catch (error) {
     console.error("[slack] install threw", { message: error instanceof Error ? error.message.slice(0, 80) : "unknown" });
+    await markInstallFailed(organizationId, "install_failed");
     return { ok: false, error: "save_failed" };
+  }
+}
+
+/**
+ * 설치가 23505 아닌 이유로 중간에 실패했을 때 살아 있는 줄을 needs_reconnect + 오류 코드로 내린다(PMS 0-C-2b-2).
+ * Vault 와 줄이 맞는지 확신할 수 없으니 connected 로 남기지 않는다 — 화면이 「다시 연결」을 보여 준다. 비밀은 지우지 않는다
+ * (다른 회사와 겹친 경우가 아니다 — 그건 failInstallClosed). 이 쓰기마저 실패하면 로그만 — 던지지 않는다.
+ */
+async function markInstallFailed(organizationId: string, code: "install_save_failed" | "install_failed"): Promise<void> {
+  try {
+    const { error } = await db()
+      .from("organization_integrations")
+      .update({ status: "needs_reconnect", last_error_code: code, last_error_at: new Date().toISOString() } as never)
+      .eq("organization_id", organizationId)
+      .eq("provider", "slack")
+      .eq("purpose", "workspace")
+      .neq("status", "disconnected");
+    if (error) console.error("[slack] install failure mark failed", { code: error.code });
+  } catch {
+    console.error("[slack] install failure mark threw");
   }
 }
 

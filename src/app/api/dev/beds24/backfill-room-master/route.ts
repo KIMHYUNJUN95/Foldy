@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { backfillBeds24RoomMaster } from "@/lib/beds24/properties-room-master-sync";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 function ensureDevOnly(request: NextRequest) {
@@ -60,10 +61,11 @@ async function handle(request: NextRequest) {
       ? propertyIdsParam.split(",").map((id) => id.trim()).filter(Boolean)
       : undefined;
 
-    const result = await backfillBeds24RoomMaster(supabase, {
-      organizationId: organizationIdParam,
-      externalPropertyIds,
-    });
+    const scoped = await withBeds24OrganizationCredential(supabase, organizationIdParam, () =>
+      backfillBeds24RoomMaster(supabase, { organizationId: organizationIdParam, externalPropertyIds }),
+    );
+    if (!scoped.ok) return NextResponse.json({ ok: false, error: "no_beds24_scope", reason: scoped.reason }, { status: 409 });
+    const result = scoped.value;
 
     return NextResponse.json({
       ok: true,

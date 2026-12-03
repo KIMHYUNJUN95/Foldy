@@ -12,7 +12,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { withBeds24Credential } from "@/lib/beds24/credential-context";
-import { createBeds24LedgerFetch } from "@/lib/beds24/credit-ledger";
+import { createBeds24LedgerFetch, runAsBeds24Env } from "@/lib/beds24/credit-ledger";
 import { beds24ApiBaseUrl } from "@/lib/beds24/integration-rules";
 import { resolveGuestMessagesSendTarget, type GuestMessagesSendTarget } from "@/lib/beds24/sync-targets-server";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
@@ -90,7 +90,7 @@ export function createServerBeds24GuestMessageAdapter(supabase: Client, organiza
       console.error("[guest-messages] send target lookup failed", error instanceof Error ? error.message : "unknown");
       return fn(refuse("guest-messages:target-lookup-failed"));
     }
-    if (resolved.kind === "env") return fn(build());
+    if (resolved.kind === "env") return runAsBeds24Env(organizationId, () => fn(build()));
     if (resolved.kind === "integration") {
       return withBeds24Credential(resolved.credential, () => fn(build({ baseUrl: resolved.credential.baseUrl })));
     }

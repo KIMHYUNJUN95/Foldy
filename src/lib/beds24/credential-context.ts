@@ -24,14 +24,38 @@ export type Beds24Credential = {
 
 type Beds24ApiEnv = NonNullable<ReturnType<typeof getOptionalBeds24ApiEnv>>;
 
-const storage = new AsyncLocalStorage<Beds24Credential>();
+/**
+ * env 범위 — 기본 회사가 env 토큰으로 도는 중(`runAsBeds24Env` 만 건다). `beds24Fetch` 의 마지막 문은 hint 가 아니라 이 표시로
+ * 회사를 판정한다(PMS 0-C-2b-2 마지막 수정 1a) — 범위가 없는 env 호출은 「회사 모름」.
+ */
+type Beds24EnvScope = { envOrganizationId: string };
+
+const storage = new AsyncLocalStorage<Beds24Credential | Beds24EnvScope>();
+
+function credentialOf(store: Beds24Credential | Beds24EnvScope | undefined): Beds24Credential | undefined {
+  return store && !("envOrganizationId" in store) ? store : undefined;
+}
 
 export function withBeds24Credential<T>(credential: Beds24Credential, fn: () => Promise<T>): Promise<T> {
   return storage.run(credential, fn);
 }
 
+/**
+ * env 범위로 돈다(PMS 0-C-2b-2 수정 C · 마지막 수정 1a) — 바깥 연결 범위를 대신하므로 바깥 연결의 토큰 · 잠금 이름 · 쿨다운이
+ * env 경로 안으로 새지 않는다. 직접 부르지 말고 `runAsBeds24Env`(credit-ledger)를 쓴다 — 사용량 회사도 같이 맞춘다.
+ */
+export function withBeds24EnvScope<T>(organizationId: string, fn: () => Promise<T>): Promise<T> {
+  return storage.run({ envOrganizationId: organizationId }, fn);
+}
+
+/** 지금 env 범위의 회사(없으면 null — 연결 범위이거나 범위 없음). */
+export function currentBeds24EnvOrganizationId(): string | null {
+  const store = storage.getStore();
+  return store && "envOrganizationId" in store ? store.envOrganizationId : null;
+}
+
 export function currentBeds24Credential(): Beds24Credential | undefined {
-  return storage.getStore();
+  return credentialOf(storage.getStore());
 }
 
 /**
@@ -39,13 +63,13 @@ export function currentBeds24Credential(): Beds24Credential | undefined {
  * 범위 밖이면 `getOptionalBeds24ApiEnv()` 그대로.
  */
 export function currentBeds24ApiEnv(): Beds24ApiEnv | null {
-  const credential = storage.getStore();
+  const credential = currentBeds24Credential();
   if (credential) return { baseUrl: credential.baseUrl, accessToken: null, refreshToken: null };
   return getOptionalBeds24ApiEnv();
 }
 
 /** `beds24_sync_locks` 이름 — 범위 안이면 `<이름>:<연결 id>`(0012 check: right(name,37) = ':'||integration_id). */
 export function beds24ScopedName(name: string): string {
-  const credential = storage.getStore();
+  const credential = currentBeds24Credential();
   return credential ? `${name}:${credential.integrationId}` : name;
 }

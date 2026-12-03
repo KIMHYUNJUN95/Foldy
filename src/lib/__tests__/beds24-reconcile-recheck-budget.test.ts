@@ -25,7 +25,7 @@ vi.mock("@/lib/beds24/reservations-backfill", () => ({
     return { partial: false, fetchedRows: 1, incremental: true };
   },
 }));
-const recheck = vi.hoisted(() => vi.fn(async () => ({ candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, stoppedReason: null })));
+const recheck = vi.hoisted(() => vi.fn(async () => ({ candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, unknownProperty: 0, stoppedReason: null })));
 vi.mock("@/lib/beds24/unverified-recheck", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/beds24/unverified-recheck")>()),
   recheckUnverifiedBeds24Reservations: recheck,

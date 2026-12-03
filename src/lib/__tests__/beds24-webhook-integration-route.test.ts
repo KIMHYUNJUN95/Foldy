@@ -34,6 +34,8 @@ const state = vi.hoisted(() => ({
   emojiHeals: 0,
   creditReads: 0,
   paused: false,
+  scopes: [] as Array<string | null>,
+  credentialDeadlines: [] as Array<number | undefined>,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -119,12 +121,26 @@ vi.mock("@/lib/beds24/account-credit", () => ({
 }));
 vi.mock("@/lib/beds24/process-webhook-booking", () => ({
   processBeds24WebhookBooking: async (args: Record<string, unknown> & { payload: Record<string, unknown> }) => {
+    const { currentBeds24Credential } = await import("@/lib/beds24/credential-context");
     state.processArgs.push(args);
+    state.scopes.push(currentBeds24Credential()?.integrationId ?? null);
     return { ok: true, mode: "upserted", sourceReservationId: String(args.payload.id ?? ""), originalReservationId: "x", mappedStatus: "confirmed" };
   },
 }));
 vi.mock("@/lib/guest-messages/auto-scheduler", () => ({ planAutoMessagesAfterWebhook: async () => undefined }));
 vi.mock("@/lib/guest-messages/media-copy-server", () => ({ copyPendingGuestMessageMedia: async () => undefined }));
+// 이모지 복구의 회사 범위 고르기는 beds24-webhook-emoji-scope.test.ts 가 본다 — 여기선 바로 돈다.
+vi.mock("@/lib/beds24/sync-targets-server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/beds24/sync-targets-server")>();
+  return {
+  ...actual,
+  beds24IntegrationCredential: (organizationId: string, integrationId: string, options?: { deadlineMs?: number }) => {
+    state.credentialDeadlines.push(options?.deadlineMs);
+    return actual.beds24IntegrationCredential(organizationId, integrationId, options);
+  },
+  withGuestMessagesOrganizationCredential: async (_org: string, fn: () => Promise<unknown>) => ({ ok: true, value: await fn() }),
+  };
+});
 vi.mock("@/lib/guest-messages/emoji-repair", () => ({
   healEmojiAfterWebhook: async () => {
     state.emojiHeals += 1;
@@ -190,6 +206,8 @@ beforeEach(() => {
   state.guardArgs = [];
   state.gateAllows = [];
   state.processArgs = [];
+  state.scopes = [];
+  state.credentialDeadlines = [];
   state.priceCalls = [];
   state.forwarded = 0;
   state.events = [];
@@ -265,6 +283,13 @@ describe("연결 주소 — 통과하면 공용 처리기가 연결 줄의 회�
     expect(state.events[0]).toMatchObject({ organizationId: ORG_B });
     expect(state.emojiHeals).toBe(0);
     expect(state.forwarded).toBe(0);
+    // 0-C-2b-2 ⑨ 처리는 그 연결 자격 범위 안에서(잠금 · 쿨다운 · 토큰이 그 연결 것)
+    expect(state.scopes).toEqual([ID_B]);
+    // 세 번째 수정 · 중간 — 연결 토큰 refresh 가 함수 시간 안의 마감을 안다(받은 때 + 40초).
+    expect(state.credentialDeadlines).toHaveLength(1);
+    const deadline = state.credentialDeadlines[0]!;
+    expect(deadline - performance.now()).toBeGreaterThan(30_000);
+    expect(deadline - performance.now()).toBeLessThanOrEqual(40_000);
   });
 
   it("다른 회사(B) 가격 배달: env 토큰으로 다시 읽지 않는다 · 200 으로 받기만", async () => {
@@ -285,6 +310,7 @@ describe("연결 주소 — 통과하면 공용 처리기가 연결 줄의 회�
     await settle();
     // metadata.property_ids 가 없는 줄 → 빈 목록(같은 회사 매핑만 받음)
     expect(state.processArgs[0]).toMatchObject({ organizationIdDefault: ORG_HOME, pinOrganization: { propertyIds: [] }, envTokenAllowed: true });
+    expect(state.scopes).toEqual([ID_HOME]);
     expect(state.gateAllows).toEqual([true]);
     expect(state.emojiHeals).toBe(1);
 

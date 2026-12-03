@@ -2,10 +2,18 @@ import "server-only";
 
 import { randomBytes } from "node:crypto";
 
-import { beds24Fetch, type Beds24CreditHint } from "@/lib/beds24/credit-ledger";
+import {
+  beds24Fetch,
+  isBeds24PausedResponse,
+  registerBeds24IntegrationCallMarker,
+  withBeds24Timeout,
+  type Beds24CreditHint,
+} from "@/lib/beds24/credit-ledger";
 import { readBeds24Credits, type Beds24CreditInfo } from "@/lib/beds24/credits";
 import type { Beds24CreditFeature } from "@/lib/beds24/credit-usage-types";
 import {
+  BEDS24_INTEGRATION_TIMEOUT_MS,
+  BEDS24_MAX_PROPERTY_PAGES,
   beds24DeviceName,
   beds24IntegrationCredentialKey,
   findMissingBeds24Scopes,
@@ -21,6 +29,7 @@ import type {
 } from "@/lib/beds24/integration-store-types";
 import { postOpsAlert } from "@/lib/automation/channels";
 import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
+import { BEDS24_DEADLINE_FETCH_MAX_MS, beds24DeadlinePassed, beds24DeadlineSignal } from "@/lib/beds24/sync-targets";
 import { IntegrationNotImplementedError, type IntegrationAdapter, type IntegrationRef } from "@/lib/integrations/adapter";
 
 /**
@@ -51,6 +60,8 @@ export type Beds24AdapterDeps = {
   timeoutMs?: number;
   /** 운영 경보 — 기본은 플랫폼 기본 회사의 운영 경보 자리(`postOpsAlert`, Slack install_conflict 와 같은 경로). 실패해도 결과는 같다. */
   opsAlert?: (text: string) => Promise<unknown>;
+  /** 테스트용 — refresh 잠금 기다리기. 기본 setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 };
 
 export type Beds24ConnectInput = {
@@ -98,8 +109,9 @@ export type Beds24RefreshResult =
   /**
    * superseded = 이 refresh 가 도는 사이 다시 연결 등이 줄을 바꿨다 → 이번 회차만 건너뜀(오류로 세지 않음 · 오류 코드 안 씀).
    * 다음 회차는 새 토큰으로 다시 읽는다.
+   * time_budget = 부른 쪽 대상 몫(deadlineMs)이 끝나 잠금 대기 · 토큰 요청을 그만둠(상태 · 쉬기 기록 안 함, 세 번째 수정).
    */
-  | { ok: false; error: "not_found" | "needs_reconnect" | "unavailable" | "superseded" };
+  | { ok: false; error: "not_found" | "needs_reconnect" | "unavailable" | "superseded" | "time_budget" };
 
 /**
  * 이 오류 코드로 error 상태인 줄은 Beds24 를 부르지 않고 바로 needs_reconnect(사람이 다시 연결해야 풀림).
@@ -107,36 +119,60 @@ export type Beds24RefreshResult =
  */
 const REFRESH_BLOCKED_ERROR_CODES: ReadonlySet<string> = new Set(["account_blocked", "secret_write_failed"]);
 
-/**
- * Beds24 호출 하나의 시간 제한 — 기존 Beds24 클라이언트(calendar-client)에는 공용 기본값이 없어(호출마다 timeoutMs) 10초로 둔다.
- * 넘으면 일시 오류(refresh: 상태 그대로 · timeout 코드만). credit-ledger.ts 의 beds24Fetch(env 경로)는 바꾸지 않는다 — 0-C-2.
- */
-export const BEDS24_INTEGRATION_TIMEOUT_MS = 10_000;
+/** Beds24 호출 하나의 시간 제한(값은 integration-rules — 다시 연결 잠금 TTL 이 이 값에서 나온다). */
+export { BEDS24_INTEGRATION_TIMEOUT_MS };
 
 /** 판단 안 되는 refresh 거절이 이만큼 연속이면 운영 경보 한 번(그 뒤로는 안 보냄 · 성공하면 0 부터). */
 const REFRESH_REJECTED_UNKNOWN_ALERT_AT = 3;
 
 /** 만료 전 여유 — 이 안으로 들어오면 새로 받는다. */
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
-/** 숙소 목록 쪽 상한(쪽당 수십~100개 — 20쪽이면 충분). 넘으면 거기까지 센다. */
-const MAX_PROPERTY_PAGES = 20;
+const MAX_PROPERTY_PAGES = BEDS24_MAX_PROPERTY_PAGES;
+/**
+ * refresh 잠금을 남이 들고 있을 때 기다리기(수정 F · 마지막 수정 작은 5) — 늘려 가며 모두 12초. 이긴 쪽의 Beds24 호출 하나(10초 제한)가
+ * 끝날 만큼 기다린다. 그래도 안 풀리면 이번은 unavailable(기록 없음). 60초 라우트에서 기다림 12초 + 내 호출 10초 = 22초.
+ */
+const REFRESH_LOCK_WAITS_MS = [500, 1_000, 2_000, 3_500, 5_000] as const;
 
 type CachedToken = { accessToken: string; expiresAtMs: number };
 const tokenCache = new Map<string, CachedToken>();
 
-/** 테스트 · 연결 끊기(0-C-3) 때 비운다. id 를 주면 그 연결만. */
-export function clearBeds24IntegrationTokenCache(integrationId?: string): void {
-  if (integrationId) tokenCache.delete(integrationId);
-  else tokenCache.clear();
+/**
+ * 0-C-2b-2 — 같은 프로세스에서 같은 연결의 refresh 는 하나만 돈다(열쇠 `<회사>:<연결>` — 다른 회사가 같은 id 로 불러도 섞이지 않음).
+ * 일시 실패(unavailable) 뒤엔 **그 연결만** 잠시 쉰다(30초 → 60초 → … 최대 15분, 성공하면 0). 쉬는 동안은 Beds24 를 부르지 않고
+ * unavailable — 동기화 하나가 Beds24 호출마다 토큰을 다시 받으려다 실패를 거듭하지 않게. 다른 연결은 영향 없음.
+ */
+const refreshInFlight = new Map<string, Promise<Beds24RefreshResult>>();
+const REFRESH_BACKOFF_BASE_MS = 30_000;
+const REFRESH_BACKOFF_MAX_MS = 15 * 60_000;
+const refreshBackoff = new Map<string, { failures: number; untilMs: number }>();
+/**
+ * 쉬기 · 토큰 캐시를 만든 때의 줄 표시(`metadata.last_reconnected_at`, 마지막 수정 작은 6) — 다른 프로세스가 다시 연결하면 이 프로세스의
+ * 캐시 비우기는 불리지 않으니, 읽은 줄의 표시가 바뀌면 그 연결의 쉬기 · 캐시를 버린다.
+ */
+const rowMarkerSeen = new Map<string, string>();
+
+function forgetIfRowChanged(row: Beds24IntegrationRecord): void {
+  const marker = String((row.metadata as Record<string, unknown>).last_reconnected_at ?? "");
+  const seen = rowMarkerSeen.get(row.id);
+  if (seen !== undefined && seen !== marker) {
+    tokenCache.delete(row.id);
+    refreshBackoff.delete(row.id);
+  }
+  rowMarkerSeen.set(row.id, marker);
 }
 
-/** 모든 Beds24 호출에 시간 제한 signal 을 붙인다(호출마다 새 타이머 — 이미 signal 이 있으면 둘 다). */
-function withTimeout(fetchImpl: typeof fetch, timeoutMs: number): typeof fetch {
-  return (input, init) => {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-    return fetchImpl(input, { ...init, signal });
-  };
+/** 테스트 · 다시 연결 · 끊기 때 비운다(쉬기도 같이). id 를 주면 그 연결만. */
+export function clearBeds24IntegrationTokenCache(integrationId?: string): void {
+  if (integrationId) {
+    tokenCache.delete(integrationId);
+    refreshBackoff.delete(integrationId);
+    rowMarkerSeen.delete(integrationId);
+  } else {
+    tokenCache.clear();
+    refreshBackoff.clear();
+    rowMarkerSeen.clear();
+  }
 }
 
 function isTimeoutError(error: unknown): boolean {
@@ -144,15 +180,20 @@ function isTimeoutError(error: unknown): boolean {
 }
 
 function beds24FetchImpl(deps: Beds24AdapterDeps): typeof fetch {
-  return withTimeout(deps.fetchImpl ?? fetch, deps.timeoutMs ?? BEDS24_INTEGRATION_TIMEOUT_MS);
+  return withBeds24Timeout(deps.fetchImpl ?? fetch, deps.timeoutMs ?? BEDS24_INTEGRATION_TIMEOUT_MS);
 }
 
 function trimBase(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, "");
 }
 
+/** 연결 토큰 호출 표시 — 이 모듈 밖에서는 만들 수 없다(내보내지 않음). `beds24Fetch` 마지막 문이 이것만 통과시킨다. */
+const INTEGRATION_CALL = Symbol("beds24.integration-call");
+registerBeds24IntegrationCallMarker(INTEGRATION_CALL);
+
 function hintFor(integrationId: string, organizationId: string, feature: Beds24CreditFeature, action: string): Beds24CreditHint {
   return {
+    integrationCall: INTEGRATION_CALL,
     credentialKey: beds24IntegrationCredentialKey(integrationId),
     organizationId,
     feature,
@@ -224,7 +265,7 @@ async function revokeRefreshToken(
 }
 
 /** truncated = 쪽 상한(MAX_PROPERTY_PAGES)에 걸려 다음 쪽이 남은 채 멈춤 → 센 수는 「적어도」. */
-type PropertyCount = { ok: true; propertyIds: string[]; roomCount: number; truncated: boolean } | { ok: false };
+type PropertyCount = { ok: true; propertyIds: string[]; roomCount: number; truncated: boolean } | { ok: false; timedOut?: true };
 
 /** 이 토큰으로 보이는 숙소 · 방 수. 다음 쪽 링크는 같은 주소(origin)일 때만 따른다 — 토큰을 다른 곳에 보내지 않게. */
 async function countVisibleProperties(
@@ -232,6 +273,8 @@ async function countVisibleProperties(
   accessToken: string,
   hint: Beds24CreditHint,
   fetchImpl: typeof fetch,
+  /** 대상 몫의 끝(`performance.now()` 시계, PMS 0-C-2b-2 수정 E) — 쪽마다 확인 · 요청은 min(30초, 남은 몫). */
+  deadlineMs?: number,
 ): Promise<PropertyCount> {
   const baseOrigin = new URL(base).origin;
   const propertyIds: string[] = [];
@@ -239,9 +282,13 @@ async function countVisibleProperties(
   let truncated = false;
   let url: string | null = `${base}/properties?includeAllRooms=true&page=1`;
   for (let page = 1; url; page += 1) {
+    if (beds24DeadlinePassed(deadlineMs)) return { ok: false, timedOut: true };
     const response = await beds24Fetch(
       url,
-      { headers: { token: accessToken, accept: "application/json" } },
+      {
+        headers: { token: accessToken, accept: "application/json" },
+        ...(deadlineMs !== undefined ? { signal: beds24DeadlineSignal(deadlineMs) } : {}),
+      },
       { ...hint, feature: "rooms_sync", action: "properties.get" },
       fetchImpl,
     );
@@ -642,9 +689,6 @@ export async function reconnectBeds24Integration(
   if (!code) return { ok: false, error: "invalid" };
 
   const { store } = deps;
-  const fetchImpl = beds24FetchImpl(deps);
-  const base = trimBase(deps.baseUrl);
-  const now = deps.now ?? Date.now;
 
   // 사전 확인 — Beds24 를 부르기 전에.
   const row = await store.getById(input.organizationId, input.integrationId);
@@ -656,6 +700,37 @@ export async function reconnectBeds24Integration(
       ? null
       : ((await store.listActive(input.organizationId)).find((r) => r.purpose === "reservations") ?? null);
 
+  // 두 다시 연결이 겹치면 둘 다 옛 토큰을 읽고 각자 새 비밀을 써서 먼저 쓴 쪽 토큰이 버려진 채 살아 남는다 —
+  // Beds24 를 부르기 전에 연결별 잠금을 잡는다(초대 코드를 쓰지 않은 채 다시 시도할 수 있게).
+  const lockId = randomBytes(12).toString("hex");
+  let locked: boolean;
+  try {
+    locked = await store.tryReconnectLock(row.id, lockId);
+  } catch {
+    console.error("[beds24/integration] reconnect lock check failed");
+    return { ok: false, error: "unavailable" };
+  }
+  if (!locked) return { ok: false, error: "unavailable" };
+  try {
+    return await reconnectLocked(input, deps, row, reservations, code);
+  } finally {
+    await store.releaseReconnectLock(row.id, lockId).catch(() => {
+      console.error("[beds24/integration] reconnect lock release failed");
+    });
+  }
+}
+
+async function reconnectLocked(
+  input: Beds24ReconnectInput,
+  deps: Beds24AdapterDeps,
+  row: Beds24IntegrationRecord,
+  reservations: Beds24IntegrationRecord | null,
+  code: string,
+): Promise<Beds24ReconnectResult> {
+  const { store } = deps;
+  const fetchImpl = beds24FetchImpl(deps);
+  const base = trimBase(deps.baseUrl);
+  const now = deps.now ?? Date.now;
   const hint = hintFor(row.id, input.organizationId, "auth", "setup.get");
   const tokens = await exchangeInviteCode(base, code, row.id, hint, fetchImpl);
   if (!tokens.ok) return { ok: false, error: tokens.error };
@@ -695,10 +770,11 @@ export async function reconnectBeds24Integration(
     };
 
     let oldRefreshToken: string | null = null;
+    let oldKnown = true;
     try {
       oldRefreshToken = await store.readRefreshToken(input.organizationId, row.purpose);
     } catch {
-      oldRefreshToken = null; // 못 읽어도 다시 연결은 계속 — 옛 토큰만 못 지운다.
+      oldKnown = false; // 못 읽어도 다시 연결은 계속 — 옛 토큰만 못 지우고, 상태 표시가 실패해도 되돌리지 못한다.
     }
 
     try {
@@ -706,6 +782,15 @@ export async function reconnectBeds24Integration(
     } catch {
       console.error("[beds24/integration] reconnect secret write failed");
       return fail({ ok: false, error: "unavailable" });
+    }
+
+    // 줄이 connected 가 되면 그 회사 가격 작업이 바로 돈다 — 그 전에 7일 넘게 기다린 묵은 작업을 끝낸다(세 번째 수정).
+    if (row.purpose === "reservations") {
+      try {
+        await store.expireStalePriceJobs(input.organizationId);
+      } catch {
+        console.error("[beds24/integration] reconnect: stale price job expiry failed");
+      }
     }
 
     try {
@@ -716,12 +801,19 @@ export async function reconnectBeds24Integration(
       // 그 밖(DB 오류 등)은 비밀이 이미 새것(같은 계정)이라 그대로 둔다 — 다음 refresh 가 새 토큰을 쓴다. 상태 표시만 실패.
       console.error("[beds24/integration] reconnect mark failed");
       let current: Beds24IntegrationRecord | null = null;
+      let lookupFailed = false;
       try {
         current = await store.getById(input.organizationId, row.id);
       } catch {
-        current = null;
+        lookupFailed = true;
       }
-      if (current?.status === "disconnected") {
+      // 다시 읽기도 실패하면 줄이 살아 있다고 보고 되돌린다 — 새 비밀을 남긴 채 줄만 옛 상태로 두지 않게(수정 작은 3).
+      if (lookupFailed || (current && current.status !== "disconnected")) {
+        await rollbackReconnectSecret(deps, input.organizationId, row, refreshToken, oldKnown ? oldRefreshToken : undefined, hint, fetchImpl);
+        return { ok: false, error: "unavailable" };
+      }
+      // 줄이 없어졌거나(지움) 끊겼다.
+      {
         // 비밀은 (회사, 용도) 하나라 줄과 1:1 이 아니다 — 그 사이 같은 용도의 새 연결이 생겨 자기 비밀을 썼을 수 있다.
         // 지우기는 ① 같은 용도의 산 줄이 없고 ② 지금 비밀이 이 호출이 쓴 값일 때만. 받은 토큰 폐기는 항상.
         try {
@@ -755,6 +847,36 @@ export async function reconnectBeds24Integration(
     console.error("[beds24/integration] reconnect failed");
     return fail({ ok: false, error: "unavailable" });
   }
+}
+
+/**
+ * 다시 연결의 쓰기 순서는 **비밀 먼저, 줄 표시 나중**이다. 줄 표시(markReconnected)만 실패하고 줄이 살아 있으면 비밀을 옛 값으로
+ * 되돌린다(옛 비밀이 없었으면 지운다) → 줄 · 비밀이 다시 연결 전과 같아지고, 받은 새 토큰은 Beds24 에서 폐기한다.
+ * 되돌리기도 실패하면 새 비밀(살아 있는 토큰)을 그대로 두고, Vault 에서 밀려난 옛 토큰을 폐기한다(env 토큰이면 두기).
+ * 옛 값을 못 읽었으면(`old === undefined`) 되돌릴 값을 모르니 새 비밀을 두고 아무것도 폐기하지 않는다 — 줄은 needs_reconnect 그대로라
+ * 다음 다시 연결이 그 비밀을 옛 토큰으로 읽어 정리한다.
+ */
+async function rollbackReconnectSecret(
+  deps: Beds24AdapterDeps,
+  organizationId: string,
+  row: Beds24IntegrationRecord,
+  newRefreshToken: string,
+  old: string | null | undefined,
+  hint: Beds24CreditHint,
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  if (old === undefined) return;
+  const base = trimBase(deps.baseUrl);
+  const revokeHint = { ...hint, action: "token.delete" };
+  try {
+    if (old === null) await deps.store.deleteRefreshToken(organizationId, row.purpose);
+    else await deps.store.writeRefreshToken(organizationId, row.purpose, old, null);
+  } catch {
+    console.error("[beds24/integration] reconnect rollback: secret restore failed");
+    if (old && old !== newRefreshToken && !isEnvOwnedRefreshToken(old)) await revokeRefreshToken(base, old, revokeHint, fetchImpl);
+    return;
+  }
+  await revokeRefreshToken(base, newRefreshToken, revokeHint, fetchImpl);
 }
 
 /** refresh 시작 때 읽은 줄 상태 — 쓰기는 모두 이 값과 같을 때만(다시 연결이 끼면 0줄 → superseded). */
@@ -947,12 +1069,136 @@ export async function issueBeds24WebhookSecret(
   return { ok: true, secret, last4: secret.slice(-4) };
 }
 
-export async function refreshBeds24Integration(ref: IntegrationRef, deps: Beds24AdapterDeps): Promise<Beds24RefreshResult> {
+export type Beds24PropertyRecheckResult =
+  | {
+      ok: true;
+      /** 지금 이 토큰으로 보이는 숙소 id. null = 쪽 상한에 걸려 끝까지 못 셈(좁히지 않는다). */
+      allowedPropertyIds: string[] | null;
+      /** 연결 때 본 숙소(metadata.property_ids) 중 지금 안 보이는 것. */
+      missingPropertyIds: string[];
+    }
+  | { ok: false; error: "not_found" | "properties_unavailable" | "time_budget" | Exclude<Beds24RefreshResult, { ok: true }>["error"] };
+
+/**
+ * 동기화 때 숙소 다시 보기(PMS 0-C-2b-2 ⑦) — 연결 때 본 숙소 중 지금 토큰이 못 보는 것을 `metadata.missing_property_ids` 에
+ * 기록하고(바뀔 때만 · 확인 시각 `property_ids_checked_at`), 보정이 쓸 「보이는 숙소」를 돌려준다. 연결 때 목록(property_ids)은 그대로.
+ * 숙소 목록을 못 읽으면 ok:false — 호출부는 그 연결을 이번에 건너뛴다(못 본 채로 쓰지 않는다).
+ */
+export async function recheckBeds24IntegrationProperties(
+  ref: IntegrationRef,
+  deps: Beds24AdapterDeps,
+  options: { deadlineMs?: number } = {},
+): Promise<Beds24PropertyRecheckResult> {
+  const { organizationId, integrationId } = ref;
+  const row = await deps.store.getById(organizationId, integrationId);
+  if (!row || row.organizationId !== organizationId || row.status === "disconnected") return { ok: false, error: "not_found" };
+  const refreshed = await refreshBeds24Integration(ref, deps, { deadlineMs: options.deadlineMs });
+  if (!refreshed.ok) return { ok: false, error: refreshed.error };
+
+  const hint: Beds24CreditHint = { ...hintFor(integrationId, organizationId, "rooms_sync", "properties.get"), job: "integration_property_recheck" };
+  let visible: PropertyCount;
+  try {
+    visible = await countVisibleProperties(trimBase(deps.baseUrl), refreshed.accessToken, hint, beds24FetchImpl(deps), options.deadlineMs);
+  } catch (error) {
+    const aborted = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    visible = aborted && options.deadlineMs !== undefined ? { ok: false, timedOut: true } : { ok: false };
+  }
+  if (!visible.ok) return { ok: false, error: visible.timedOut ? "time_budget" : "properties_unavailable" };
+  if (visible.truncated) return { ok: true, allowedPropertyIds: null, missingPropertyIds: [] };
+
+  // refresh 가 metadata 를 바꿨을 수 있다(연속 거절 수) — 다시 읽은 줄 위에 쓴다.
+  const latest = (await deps.store.getById(organizationId, integrationId)) ?? row;
+  const seen = new Set(visible.propertyIds);
+  const expected = Array.isArray(latest.metadata.property_ids) ? latest.metadata.property_ids : [];
+  const missing = expected.filter((id) => !seen.has(id));
+  const previous = Array.isArray(latest.metadata.missing_property_ids) ? (latest.metadata.missing_property_ids as string[]) : null;
+  const changed = previous === null ? missing.length > 0 : [...previous].sort().join(",") !== [...missing].sort().join(",");
+  if (changed) {
+    const now = deps.now ?? Date.now;
+    const marked = await deps.store.markRefreshSuccess(organizationId, integrationId, {
+      // 읽은 뒤 다시 연결 · 거절 수가 바뀌었으면 쓰지 않는다(다음 동기화가 다시 본다) — 남의 새 metadata 를 덮지 않게.
+      guard: refreshGuardFor(latest),
+      metadata: { ...latest.metadata, missing_property_ids: missing, property_ids_checked_at: new Date(now()).toISOString() },
+    });
+    if (marked !== "applied") console.warn("[beds24/integration] property recheck not recorded", marked);
+  }
+  if (missing.length > 0) console.warn("[beds24/integration] properties no longer visible", { integrationId, missing: missing.length });
+  return { ok: true, allowedPropertyIds: visible.propertyIds, missingPropertyIds: missing };
+}
+
+/** 대상 몫(`performance.now()` 시계의 마감). 없으면 몫 없이 — 사람이 누른 동작 등. */
+type RefreshOptions = { deadlineMs?: number };
+
+const TIME_BUDGET: Beds24RefreshResult = { ok: false, error: "time_budget" };
+
+/** 남은 몫(ms). 마감이 없으면 Infinity. */
+function remainingBudgetMs(deadlineMs: number | undefined): number {
+  return deadlineMs === undefined || !Number.isFinite(deadlineMs) ? Infinity : deadlineMs - performance.now();
+}
+
+/**
+ * 같은 프로세스의 같은 연결 refresh 는 하나로 합친다. 마감은 처음 시작한 쪽 것이 실제 요청에 걸리고, 뒤에 붙은 쪽은 자기 몫이
+ * 끝나면 time_budget 으로 먼저 돌아간다(돌던 요청은 계속 — 결과는 캐시로 다음 회차가 쓴다).
+ */
+export function refreshBeds24Integration(
+  ref: IntegrationRef,
+  deps: Beds24AdapterDeps,
+  options: RefreshOptions = {},
+): Promise<Beds24RefreshResult> {
+  if (remainingBudgetMs(options.deadlineMs) <= 0) return Promise.resolve(TIME_BUDGET);
+  const key = `${ref.organizationId}:${ref.integrationId}`;
+  const running = refreshInFlight.get(key);
+  if (running) return withinBudget(running, options.deadlineMs);
+  const started = refreshWithBackoff(ref, deps, options).finally(() => refreshInFlight.delete(key));
+  refreshInFlight.set(key, started);
+  return started;
+}
+
+async function withinBudget(task: Promise<Beds24RefreshResult>, deadlineMs: number | undefined): Promise<Beds24RefreshResult> {
+  const remaining = remainingBudgetMs(deadlineMs);
+  if (remaining === Infinity) return task;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<Beds24RefreshResult>((resolve) => {
+    timer = setTimeout(() => resolve(TIME_BUDGET), Math.max(0, remaining));
+  });
+  try {
+    return await Promise.race([task, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshWithBackoff(ref: IntegrationRef, deps: Beds24AdapterDeps, options: RefreshOptions): Promise<Beds24RefreshResult> {
+  const now = deps.now ?? Date.now;
+  const result = await refreshOnce(ref, deps, () => {
+    const backoff = refreshBackoff.get(ref.integrationId);
+    return backoff !== undefined && now() < backoff.untilMs;
+  }, options);
+  if (result.ok) {
+    refreshBackoff.delete(ref.integrationId);
+  } else if (result.error === "unavailable" && !("backedOff" in result)) {
+    const failures = (refreshBackoff.get(ref.integrationId)?.failures ?? 0) + 1;
+    const waitMs = Math.min(REFRESH_BACKOFF_BASE_MS * 2 ** (failures - 1), REFRESH_BACKOFF_MAX_MS);
+    refreshBackoff.set(ref.integrationId, { failures, untilMs: now() + waitMs });
+  }
+  if (!result.ok && "backedOff" in result) return { ok: false, error: result.error };
+  return result;
+}
+
+type RefreshOnceResult = Beds24RefreshResult | { ok: false; error: "unavailable"; backedOff: true };
+
+async function refreshOnce(
+  ref: IntegrationRef,
+  deps: Beds24AdapterDeps,
+  backingOff: () => boolean,
+  options: RefreshOptions,
+): Promise<RefreshOnceResult> {
   const { store } = deps;
   const now = deps.now ?? Date.now;
   const { organizationId, integrationId } = ref;
   const row = await store.getById(organizationId, integrationId);
   if (!row || row.organizationId !== organizationId) return { ok: false, error: "not_found" };
+  forgetIfRowChanged(row);
 
   // 사람이 다시 연결해야 하는 줄 — Beds24 를 부르지 않는다(캐시도 쓰지 않음).
   if (
@@ -969,6 +1215,61 @@ export async function refreshBeds24Integration(ref: IntegrationRef, deps: Beds24
     return { ok: true, accessToken: cached.accessToken, expiresAt: new Date(cached.expiresAtMs).toISOString(), credits: null };
   }
   tokenCache.delete(integrationId);
+  if (backingOff()) return { ok: false, error: "unavailable", backedOff: true };
+
+  // 프로세스 사이 겹침(수정 F) — 같은 연결의 refresh 는 DB 잠금 `beds24_refresh:<연결 id>` 를 잡은 쪽 하나만 Beds24 를 부른다.
+  // 진 쪽은 잠시 기다렸다 다시 잡고, 잡으면 Vault 를 그때 읽는다(이긴 쪽이 회전한 새 refresh token). 끝내 못 잡으면 이번은
+  // unavailable — 아무것도 기록하지 않고 쉬기도 켜지 않는다(옛 토큰으로 불러 건강한 연결을 needs_reconnect 로 만들지 않게).
+  // 대상 몫이 있으면 남은 시간보다 길게 자지 않는다 — 다음 기다림이 몫을 넘으면 time_budget 으로 끝(기록 없음, 세 번째 수정).
+  const lockId = randomBytes(12).toString("hex");
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let locked = false;
+  try {
+    for (let attempt = 0; ; attempt += 1) {
+      locked = await store.tryRefreshLock(integrationId, lockId);
+      if (locked || attempt >= REFRESH_LOCK_WAITS_MS.length) break;
+      if (REFRESH_LOCK_WAITS_MS[attempt] >= remainingBudgetMs(options.deadlineMs)) return TIME_BUDGET;
+      await sleep(REFRESH_LOCK_WAITS_MS[attempt]);
+      const fresh = tokenCache.get(integrationId);
+      if (fresh && now() < fresh.expiresAtMs - TOKEN_EXPIRY_MARGIN_MS) {
+        return { ok: true, accessToken: fresh.accessToken, expiresAt: new Date(fresh.expiresAtMs).toISOString(), credits: null };
+      }
+    }
+  } catch {
+    console.error("[beds24/integration] refresh lock check failed");
+    return { ok: false, error: "unavailable", backedOff: true };
+  }
+  if (!locked) return { ok: false, error: "unavailable", backedOff: true };
+  try {
+    // 잠금을 기다린 사이 줄이 바뀌었을 수 있다(다시 연결 · 끊기) — 잡은 뒤의 줄로 판단한다.
+    const lockedRow = await store.getById(organizationId, integrationId);
+    if (!lockedRow || lockedRow.organizationId !== organizationId) return { ok: false, error: "not_found" };
+    if (remainingBudgetMs(options.deadlineMs) <= 0) return TIME_BUDGET;
+    return await refreshLocked(ref, deps, lockedRow, options);
+  } finally {
+    await store.releaseRefreshLock(integrationId, lockId).catch(() => {
+      console.error("[beds24/integration] refresh lock release failed");
+    });
+  }
+}
+
+async function refreshLocked(
+  ref: IntegrationRef,
+  deps: Beds24AdapterDeps,
+  row: Beds24IntegrationRecord,
+  options: RefreshOptions,
+): Promise<RefreshOnceResult> {
+  const { store } = deps;
+  const now = deps.now ?? Date.now;
+  const { organizationId, integrationId } = ref;
+  if (
+    row.status === "needs_reconnect" ||
+    row.status === "disconnected" ||
+    (row.status === "error" && row.lastErrorCode !== null && REFRESH_BLOCKED_ERROR_CODES.has(row.lastErrorCode))
+  ) {
+    tokenCache.delete(integrationId);
+    return { ok: false, error: "needs_reconnect" };
+  }
 
   // 이 회차의 모든 상태 쓰기는 guard 조건부 — 그 사이 다시 연결(status · last_reconnected_at 갱신)이 끼면 0줄 → superseded.
   const guard = refreshGuardFor(row);
@@ -994,14 +1295,25 @@ export async function refreshBeds24Integration(ref: IntegrationRef, deps: Beds24
   const base = trimBase(deps.baseUrl);
   const fetchImpl = beds24FetchImpl(deps);
   const hint: Beds24CreditHint = { ...hintFor(integrationId, organizationId, "auth", "token.get"), job: "integration_refresh" };
+  // 몫 signal 이 남은 몫으로 끊는가(30초 상한이 아니라) — 그때 끊긴 건 Beds24 탓이 아니라 우리 몫이 끝난 것.
+  const budgetSignal = beds24DeadlineSignal(options.deadlineMs);
+  const budgetBound = remainingBudgetMs(options.deadlineMs) <= BEDS24_DEADLINE_FETCH_MAX_MS;
   let response: Response;
   try {
-    response = await beds24Fetch(`${base}/authentication/token`, { headers: { refreshToken, accept: "application/json" } }, hint, fetchImpl);
+    response = await beds24Fetch(
+      `${base}/authentication/token`,
+      { headers: { refreshToken, accept: "application/json" }, ...(budgetSignal ? { signal: budgetSignal } : {}) },
+      hint,
+      fetchImpl,
+    );
   } catch (error) {
+    if (isTimeoutError(error) && budgetSignal?.aborted && budgetBound) return TIME_BUDGET;
     // 시간 제한 · 네트워크 = 일시 오류: 상태 그대로, 코드만.
     return recordFailure({ code: isTimeoutError(error) ? "timeout" : "network" }, { ok: false, error: "unavailable" });
   }
 
+  // 연결이 429 로 쉬는 중(우리 쪽 응답) — Beds24 를 부르지 않았다. 기록 · backoff 없이 이번만 건너뛴다.
+  if (isBeds24PausedResponse(response)) return { ok: false, error: "unavailable", backedOff: true };
   if (response.status === 400 || response.status === 401 || response.status === 403) {
     // 실제 응답 확인 대기(17b-0C) — 본문이 「token 이 만료 · 무효 · 취소됨」을 분명히 말할 때만 needs_reconnect.
     // 본문은 분류에만 쓰고 어디에도 남기지 않는다.

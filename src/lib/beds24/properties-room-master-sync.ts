@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { beds24Fetch } from "@/lib/beds24/credit-ledger";
+import { beds24Fetch, isBeds24RefusedResponse } from "@/lib/beds24/credit-ledger";
 import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import {
   type Beds24CalendarFollowUp,
@@ -91,6 +91,8 @@ async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
       },
       cache: "no-store",
     }, { feature: "auth", action: "token.refresh", job: "room_master_sync" });
+
+    if (isBeds24RefusedResponse(response)) return { ok: false, skipped: "master-sync:not-scoped" };
 
     if (!response.ok) {
       return {

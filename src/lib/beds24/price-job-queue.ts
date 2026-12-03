@@ -235,12 +235,10 @@ export async function enqueueBeds24PriceJob(args: {
 }
 
 /** 아직 안 끝난 작업이 있는가. 요금 동기화가 양보할지 판단할 때 쓴다. */
-export async function hasPendingPriceJobs(supabase: Client): Promise<boolean> {
-  const result = await supabase
-    .from("beds24_price_jobs")
-    .select("id")
-    .in("status", ["queued", "processing"])
-    .limit(1)
-    .maybeSingle();
+export async function hasPendingPriceJobs(supabase: Client, organizationId?: string): Promise<boolean> {
+  // 회사를 주면 그 회사 작업만(PMS 0-C-2b-2 ⑨) — 다른 회사 가격 작업이 이 회사 가격 읽기를 막지 않게.
+  let query = supabase.from("beds24_price_jobs").select("id").in("status", ["queued", "processing"]);
+  if (organizationId) query = query.eq("organization_id", organizationId);
+  const result = await query.limit(1).maybeSingle();
   return !result.error && !!result.data;
 }

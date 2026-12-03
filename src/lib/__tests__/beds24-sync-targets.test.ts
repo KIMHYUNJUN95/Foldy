@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   planBeds24ReservationTargets,
   planGuestMessagesTargets,
+  pickBeds24OrganizationTarget,
+  beds24RotationOffset,
+  beds24DeadlinePassed,
+  beds24DeadlineSignal,
+  rotateBeds24Targets,
   runBeds24Targets,
   type Beds24ConnectionRow,
 } from "@/lib/beds24/sync-targets";
@@ -189,5 +194,175 @@ describe("runBeds24Targets", () => {
       { target: "a", ok: false, error: "boom" },
       { target: "b", ok: true, value: "B" },
     ]);
+  });
+});
+
+describe("0-C-2b-2 ⑧ 대상마다 시간 몫 · 돌아가며 순서", () => {
+  it("남은 시간을 남은 대상 수로 나눠 대상마다 시작 · 마감을 준다(빨리 끝나면 다음 대상 몫이 커진다)", async () => {
+    let clock = 0;
+    const slots: Array<{ target: string; startedAtMs: number; deadlineMs: number }> = [];
+    const results = await runBeds24Targets(
+      ["a", "b", "c"],
+      async (target, slot) => {
+        slots.push({ target, ...slot });
+        clock += target === "a" ? 3_000 : 1_000;
+        return target;
+      },
+      { deadlineMs: 30_000, now: () => clock },
+    );
+    expect(slots).toEqual([
+      { target: "a", startedAtMs: 0, deadlineMs: 10_000 },
+      { target: "b", startedAtMs: 3_000, deadlineMs: 16_500 },
+      { target: "c", startedAtMs: 4_000, deadlineMs: 30_000 },
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  it("몫이 최소보다 작으면 돌리지 않고 time_budget 으로 남긴다 · 마감을 넘긴 대상은 timedOut", async () => {
+    let clock = 0;
+    const ran: string[] = [];
+    const results = await runBeds24Targets(
+      ["a", "b", "c"],
+      async (target) => {
+        ran.push(target);
+        clock += 25_000;
+        return target;
+      },
+      { deadlineMs: 30_000, now: () => clock, minSlotMs: 6_000 },
+    );
+    expect(ran).toEqual(["a"]);
+    expect(results).toEqual([
+      { target: "a", ok: true, value: "a", timedOut: true },
+      { target: "b", ok: false, error: "skipped:time_budget", skipped: "time_budget" },
+      { target: "c", ok: false, error: "skipped:time_budget", skipped: "time_budget" },
+    ]);
+  });
+
+  it("시간이 모자라면 돌아가며 순서의 뒤에서 자른다 — 앞(이번 차례) 대상을 건너뛰지 않는다(수정 E)", async () => {
+    let clock = 0;
+    const ran: string[] = [];
+    await runBeds24Targets(
+      ["a", "b", "c"],
+      async (target) => {
+        ran.push(target);
+        clock += 1_000;
+        return target;
+      },
+      { deadlineMs: 10_000, now: () => clock, minSlotMs: 5_000 },
+    );
+    // 10초 ÷ 3 = 3.3초 < 5초 라도 맨 앞 a 는 돈다(들어갈 수 있는 2개 몫으로).
+    expect(ran).toEqual(["a", "b", "c"]);
+
+    clock = 0;
+    const ran2: string[] = [];
+    const results = await runBeds24Targets(
+      ["a", "b", "c"],
+      async (target, slot) => {
+        ran2.push(target);
+        clock = slot.deadlineMs;
+        return target;
+      },
+      { deadlineMs: 10_000, now: () => clock, minSlotMs: 5_000 },
+    );
+    expect(ran2).toEqual(["a", "b"]);
+    expect(results[2]).toEqual({ target: "c", ok: false, error: "skipped:time_budget", skipped: "time_budget" });
+  });
+
+  it("마감 도우미 — 지났나 · 요청 signal 은 min(30초, 남은 몫), 마감 없으면 undefined(수정 E)", () => {
+    expect(beds24DeadlinePassed(undefined, () => 10)).toBe(false);
+    expect(beds24DeadlinePassed(Number.POSITIVE_INFINITY, () => 10)).toBe(false);
+    expect(beds24DeadlinePassed(10, () => 10)).toBe(true);
+    expect(beds24DeadlinePassed(11, () => 10)).toBe(false);
+    expect(beds24DeadlineSignal(undefined)).toBeUndefined();
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    beds24DeadlineSignal(100_000, () => 0);
+    beds24DeadlineSignal(5_000, () => 0);
+    beds24DeadlineSignal(5_000, () => 9_000);
+    expect(spy.mock.calls.map((c) => c[0])).toEqual([30_000, 5_000, 1]);
+    spy.mockRestore();
+  });
+
+  it("회전 수에 트리거 종류를 섞는다 — 같은 시간대의 다른 크론이 같은 회사부터 시작하지 않게(수정 E)", () => {
+    const sixHours = 6 * 60 * 60 * 1000;
+    const base = beds24RotationOffset(sixHours * 7, sixHours);
+    expect(beds24RotationOffset(sixHours * 7, sixHours, "pg_cron")).toBe(beds24RotationOffset(sixHours * 7, sixHours, "pg_cron"));
+    const kinds = ["pg_cron", "vercel_cron", "cron_secret"].map((k) => beds24RotationOffset(sixHours * 7, sixHours, k) - base);
+    expect(new Set(kinds.map((k) => k % 3)).size).toBeGreaterThan(1);
+    expect(kinds.every((k) => Number.isInteger(k) && k >= 0)).toBe(true);
+  });
+
+  it("skip 이 이유를 주면(예: 그 연결 쿨다운) 돌리지 않고 남긴다 — 다른 대상은 돈다", async () => {
+    const run = vi.fn(async (t: string) => t);
+    const results = await runBeds24Targets(["a", "b"], run, { skip: async (t) => (t === "a" ? "cooldown" : null) });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(results).toEqual([
+      { target: "a", ok: false, error: "skipped:cooldown", skipped: "cooldown" },
+      { target: "b", ok: true, value: "b" },
+    ]);
+  });
+
+  it("돌아가며 순서 — 실행마다 시작 대상이 하나씩 밀린다", () => {
+    expect(rotateBeds24Targets(["a", "b", "c"], 0)).toEqual(["a", "b", "c"]);
+    expect(rotateBeds24Targets(["a", "b", "c"], 1)).toEqual(["b", "c", "a"]);
+    expect(rotateBeds24Targets(["a", "b", "c"], 5)).toEqual(["c", "a", "b"]);
+    expect(rotateBeds24Targets([], 3)).toEqual([]);
+    const sixHours = 6 * 60 * 60 * 1000;
+    expect(beds24RotationOffset(sixHours * 7 + 5, sixHours)).toBe(7);
+    expect(beds24RotationOffset(sixHours * 8 - 1, sixHours)).toBe(7);
+  });
+});
+
+describe("0-C-2b-2 ⑦ 보정은 보이는 숙소의 예약만", () => {
+  it("허용 목록이 없으면 모두 · 있으면 그 숙소만 · 숙소 id 없는 예약은 허용 목록이 있을 때 건너뜀", async () => {
+    const { isBeds24PropertyAllowed } = await import("@/lib/beds24/reservations-backfill");
+    expect(isBeds24PropertyAllowed("9", null)).toBe(true);
+    expect(isBeds24PropertyAllowed(null, null)).toBe(true);
+    const allowed = new Set(["1"]);
+    expect(isBeds24PropertyAllowed("1", allowed)).toBe(true);
+    expect(isBeds24PropertyAllowed("2", allowed)).toBe(false);
+    expect(isBeds24PropertyAllowed(null, allowed)).toBe(false);
+  });
+});
+
+describe("0-C-2b-2 ⑨ 회사 하나의 Beds24 자격 고르기(크론 · 가격 작업 · 지연 새로 읽기)", () => {
+  const HOME_ORG = "home-org";
+  const OTHER_ORG = "other-org";
+  const row = (over: Partial<Beds24ConnectionRow>): Beds24ConnectionRow => ({
+    id: "c1",
+    organizationId: OTHER_ORG,
+    purpose: "reservations",
+    status: "connected",
+    ...over,
+  });
+  const pick = (connections: Beds24ConnectionRow[], org: string, envConfigured = true) =>
+    pickBeds24OrganizationTarget(
+      planBeds24ReservationTargets({ connections, homeOrganizationId: HOME_ORG, envConfigured, onlyOrganizationId: org }),
+    );
+
+  it("기본 회사이고 연결 줄이 없으면 env", () => {
+    expect(pick([], HOME_ORG)).toEqual({ kind: "env" });
+  });
+
+  it("기본 회사가 연결 줄로 옮겨 갔으면(adopt 뒤) 그 연결 — env 로 돌아가지 않는다", () => {
+    expect(pick([row({ id: "h1", organizationId: HOME_ORG })], HOME_ORG)).toEqual({
+      kind: "integration",
+      integrationId: "h1",
+    });
+  });
+
+  it("다른 회사는 그 회사 연결로만, env 는 절대 아니다", () => {
+    expect(pick([row({ id: "o1" })], OTHER_ORG)).toEqual({ kind: "integration", integrationId: "o1" });
+    expect(pick([], OTHER_ORG)).toEqual({ kind: "none", reason: "no_connection" });
+  });
+
+  it("다시 연결이 필요한 연결은 이유를 남기고 건너뛴다", () => {
+    expect(pick([row({ id: "o1", status: "needs_reconnect" })], OTHER_ORG)).toEqual({
+      kind: "none",
+      reason: "needs_reconnect",
+    });
+  });
+
+  it("기본 회사인데 env 도 연결도 없으면 missing_env", () => {
+    expect(pick([], HOME_ORG, false)).toEqual({ kind: "none", reason: "missing_env" });
   });
 });

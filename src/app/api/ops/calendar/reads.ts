@@ -1,4 +1,5 @@
 import { getBeds24Cooldown } from "@/lib/beds24/sync-locks";
+import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import {
   buildBlockSendEntry,
@@ -126,8 +127,8 @@ export async function readOpsSendLog(session: AppSession, args: { before?: strin
       .order("created_at", { ascending: false })
       .limit(SEND_LOG_PAGE),
     readRoomNames(session),
-    // 전역 쿨다운이 켜져 있으면 대기 작업은 「안 나감」이 아니라 「Beds24 한도 대기」다(`resolveSendWait`).
-    getBeds24Cooldown(supabase).catch(() => null),
+    // 쿨다운이 켜져 있으면 대기 작업은 「안 나감」이 아니라 「Beds24 한도 대기」다(`resolveSendWait`). 이 회사 연결의 쿨다운(0-C-2b-2 ⑨).
+    inBeds24OrganizationScope(supabase, session.organization.id, () => getBeds24Cooldown(supabase), () => null).catch(() => null),
   ]);
   if (jobs.error || blocks.error) return { error: "failed", ok: false };
 

@@ -25,7 +25,8 @@ import { forwardBeds24Delivery, parseForwardTargets } from "@/lib/beds24/webhook
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { planAutoMessagesAfterWebhook } from "@/lib/guest-messages/auto-scheduler";
 import { copyPendingGuestMessageMedia } from "@/lib/guest-messages/media-copy-server";
-import { healEmojiAfterWebhook } from "@/lib/guest-messages/emoji-repair";
+import { healEmojiAfterWebhook, type EmojiHealSuspect } from "@/lib/guest-messages/emoji-repair";
+import { withGuestMessagesOrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { resolveMessageOrganization } from "@/lib/guest-messages/org-resolve";
 import { isWebhookCaptureEnabledForOrg } from "@/lib/org-settings";
 import {
@@ -189,6 +190,22 @@ function pinnedArgs(scope: Beds24WebhookScope) {
 function messagePin(scope: Beds24WebhookScope) {
   return scope.kind === "integration" ? { organizationId: scope.organizationId, propertyIds: scope.propertyIds } : undefined;
 }
+/**
+ * 웹훅 뒤 이모지 복구를 회사마다 그 회사 손님 메시지 자격 범위 안에서(마지막 수정 작은 7) — 범위 없이 부르면 env 토큰 문이 거절한다.
+ * 범위를 못 고른 회사(다시 연결 필요 등)는 건너뛴다(다음 이모지 복구 크론이 다시 본다).
+ */
+export async function healWebhookEmojiInOrganizationScope(
+  supabase: ReturnType<typeof getSupabaseServiceClient>,
+  suspects: readonly EmojiHealSuspect[],
+): Promise<void> {
+  const byOrganization = new Map<string, EmojiHealSuspect[]>();
+  for (const suspect of suspects) byOrganization.set(suspect.organizationId, [...(byOrganization.get(suspect.organizationId) ?? []), suspect]);
+  for (const [organizationId, group] of byOrganization) {
+    const run = await withGuestMessagesOrganizationCredential(organizationId, () => healEmojiAfterWebhook(supabase, group), supabase);
+    if (!run.ok) console.warn("[beds24/webhook] emoji heal skipped — no Beds24 scope", { reason: run.reason });
+  }
+}
+
 function envTokenAllowed(scope: Beds24WebhookScope) {
   return scope.kind === "home" || scope.envTokenAllowed;
 }
@@ -492,7 +509,7 @@ export async function handleBeds24WebhookPost(request: NextRequest, scope: Beds2
             await copyPendingGuestMessageMedia(supabase, organizationId, { messageIds, limit: 6, budgetMs: 20_000 });
           }
         })(),
-        ingest.emojiSuspects.length > 0 && envTokenAllowed(scope) ? healEmojiAfterWebhook(supabase, ingest.emojiSuspects) : null,
+        ingest.emojiSuspects.length > 0 && envTokenAllowed(scope) ? healWebhookEmojiInOrganizationScope(supabase, ingest.emojiSuspects) : null,
       ]);
     } catch (error) {
       console.error("[beds24/webhook] guest message ingest failed", error instanceof Error ? error.message : "unknown");

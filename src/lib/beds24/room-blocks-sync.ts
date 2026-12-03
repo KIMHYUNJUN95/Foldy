@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { beds24Fetch } from "@/lib/beds24/credit-ledger";
+import { beds24Fetch, isBeds24RefusedResponse } from "@/lib/beds24/credit-ledger";
 import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
@@ -89,6 +89,7 @@ async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
       headers: { accept: "application/json", refreshToken: env.refreshToken },
       cache: "no-store",
     }, { feature: "auth", action: "token.refresh", job: "room_blocks_sync" });
+    if (isBeds24RefusedResponse(response)) return { ok: false, skipped: "room-blocks:not-scoped" };
     if (!response.ok) {
       return {
         ok: false,

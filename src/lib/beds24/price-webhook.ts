@@ -88,7 +88,7 @@ export async function refreshBeds24Property(
   const cooldown = await getBeds24Cooldown(supabase);
   const yielded = cooldown.active
     ? "cooldown"
-    : (await hasPendingPriceJobs(supabase))
+    : (await hasPendingPriceJobs(supabase, organizationId))
       ? "price_job"
       : null;
   if (yielded) {

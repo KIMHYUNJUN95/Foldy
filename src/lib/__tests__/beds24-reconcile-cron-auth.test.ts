@@ -59,6 +59,8 @@ vi.mock("@/lib/beds24/room-blocks-sync", () => ({ syncBeds24RoomBlocks: async ()
 vi.mock("@/lib/beds24/unverified-recheck", () => ({
   recheckUnverifiedBeds24Reservations: async () => null,
   unverifiedRecheckBudgetMs: () => null,
+  unverifiedRecheckBudgetUntilMs: () => null,
+  UNVERIFIED_RECHECK_ROUTE_DEADLINE_MS: 45_000,
 }));
 vi.mock("@/lib/beds24/webhook-events", () => ({ recordBeds24ReconciliationEvent: async () => undefined }));
 

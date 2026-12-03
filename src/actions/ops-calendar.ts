@@ -94,7 +94,8 @@ import {
   type ChangeGroup,
   type ChangeLogRow,
 } from "@/lib/ops-history";
-import { runNextPriceJob } from "@/lib/beds24/price-job-worker";
+import { runNextScopedPriceJob } from "@/lib/beds24/price-job-targets";
+import { inBeds24OrganizationScope, withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { updateBeds24CreditScope, userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
 import { readRoomNames } from "@/app/api/ops/calendar/reads";
 
@@ -391,6 +392,28 @@ export async function submitMinStayChange(args: {
 }
 
 /** 접수 직후 워커를 깨운다 — `src/lib/beds24/price-job-kick.ts`. */
+/**
+ * 쓰기 액션의 바깥 — 사용량 기록 범위 + 부른 직원 회사의 Beds24 연결 범위(PMS 0-C-2b-2 ⑨). 권한 검사는 안쪽 액션이 그대로 한다 —
+ * 여기서는 자격만 고른다(세션이 없으면 범위 없이 들어가 안쪽에서 `forbidden`). 쓸 연결이 없으면(연결 없음 · 「다시 연결 필요」)
+ * 안쪽을 부르지 않고 `onNone` 으로 끝낸다 — env 로 조용히 돌아가지 않는다(수정 C).
+ */
+async function inSessionBeds24Scope<T>(
+  feature: "block_write" | "booking_write",
+  fn: () => Promise<T>,
+  onNone: (reason: string) => T,
+): Promise<T> {
+  return withBeds24CreditScope({ feature }, async () => {
+    const auth = await getAdminSessionForApi();
+    if (!auth.ok) return fn();
+    return inBeds24OrganizationScope(getSupabaseServiceClient(), auth.session.organization.id, fn, onNone);
+  });
+}
+
+/** 쓸 Beds24 연결이 없을 때의 결과 — 화면은 기존 「Beds24 실패」 문구를 쓴다(`detail` 은 이유 코드). */
+function noBeds24Connection(reason: string) {
+  return { detail: `no_connection:${reason}`, error: "beds24_failed" as const, ok: false as const };
+}
+
 async function kickWorker(): Promise<void> {
   await kickPriceJobWorker(getSupabaseServiceClient());
 }
@@ -469,7 +492,11 @@ const BLOCK_MEMO_MAX = 200;
 async function runBlockChange(
   ...args: Parameters<typeof runBlockChangeInScope>
 ): ReturnType<typeof runBlockChangeInScope> {
-  return withBeds24CreditScope({ feature: "block_write" }, () => runBlockChangeInScope(...args));
+  return inSessionBeds24Scope("block_write", () => runBlockChangeInScope(...args), (reason) => ({
+    detail: `no_connection:${reason}`,
+    error: "beds24_unavailable" as const,
+    ok: false as const,
+  }));
 }
 
 async function runBlockChangeInScope(
@@ -795,7 +822,7 @@ const MANUAL_BOOKING_LOCK_TTL_MS = 90_000;
 export async function submitManualBooking(
   ...args: Parameters<typeof submitManualBookingInScope>
 ): ReturnType<typeof submitManualBookingInScope> {
-  return withBeds24CreditScope({ feature: "booking_write" }, () => submitManualBookingInScope(...args));
+  return inSessionBeds24Scope("booking_write", () => submitManualBookingInScope(...args), noBeds24Connection);
 }
 
 async function submitManualBookingInScope(args: {
@@ -1193,7 +1220,7 @@ export type ReservationEditResult =
 export async function submitReservationEdit(
   ...args: Parameters<typeof submitReservationEditInScope>
 ): ReturnType<typeof submitReservationEditInScope> {
-  return withBeds24CreditScope({ feature: "booking_write" }, () => submitReservationEditInScope(...args));
+  return inSessionBeds24Scope("booking_write", () => submitReservationEditInScope(...args), noBeds24Connection);
 }
 
 async function submitReservationEditInScope(args: {
@@ -1613,7 +1640,7 @@ const MOVE_LOCK_TTL_MS = 90_000;
 export async function submitReservationMove(
   ...args: Parameters<typeof submitReservationMoveInScope>
 ): ReturnType<typeof submitReservationMoveInScope> {
-  return withBeds24CreditScope({ feature: "booking_write" }, () => submitReservationMoveInScope(...args));
+  return inSessionBeds24Scope("booking_write", () => submitReservationMoveInScope(...args), noBeds24Connection);
 }
 
 async function submitReservationMoveInScope(args: {
@@ -1863,7 +1890,7 @@ export type CancelReservationResult =
 export async function submitReservationCancel(
   ...args: Parameters<typeof submitReservationCancelInScope>
 ): ReturnType<typeof submitReservationCancelInScope> {
-  return withBeds24CreditScope({ feature: "booking_write" }, () => submitReservationCancelInScope(...args));
+  return inSessionBeds24Scope("booking_write", () => submitReservationCancelInScope(...args), noBeds24Connection);
 }
 
 async function submitReservationCancelInScope(args: {
@@ -2327,16 +2354,18 @@ export async function sendPendingPriceJobs(): Promise<SendPendingResult> {
   try {
     // 첫 작업은 **기다린다**(보통 몇 초) — 결과를 사람에게 돌려주려고. 남은 것은 응답 뒤에.
     // 이 버튼은 **호출한 조직의 작업만** 집는다. 뒤이은 `kickWorker` 는 전역 워커(계정 하나)다.
-    const first = await runNextPriceJob(supabase, { organizationId: session.organization.id });
+    // 그 회사 자격 범위 안에서(PMS 0-C-2b-2 ⑨) — 연결이 없으면 보내지 않는다.
+    const first = await runNextScopedPriceJob({ organizationId: session.organization.id });
     if (first.ran && first.status !== "requeued") {
       after(kickWorker);
       return { ok: true, outcome: "sent" };
     }
     // `requeued` — 보내던 중 쿨다운에 걸려 남은 객실을 다시 대기로 돌렸다. 「보냄」이 아니다.
     if (first.ran || first.reason === "cooldown") {
-      const cooldown = await getBeds24Cooldown(supabase);
-      return { cooldownSec: cooldown.remainingSec, ok: false, outcome: "cooldown" };
+      const cooldown = await withBeds24OrganizationCredential(supabase, session.organization.id, () => getBeds24Cooldown(supabase));
+      return { cooldownSec: cooldown.ok ? cooldown.value.remainingSec : 0, ok: false, outcome: "cooldown" };
     }
+    if (first.reason === "no_connection") return { ok: false, outcome: "failed" };
     return { ok: first.reason === "empty", outcome: first.reason };
   } catch (error) {
     console.error("[ops/calendar] send now failed", error);

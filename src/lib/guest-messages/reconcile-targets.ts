@@ -3,8 +3,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { withBeds24Credential } from "@/lib/beds24/credential-context";
+import { runAsBeds24Env } from "@/lib/beds24/credit-ledger";
 import type { Beds24TargetSkip, GuestMessagesTarget } from "@/lib/beds24/sync-targets";
-import { runBeds24Targets } from "@/lib/beds24/sync-targets";
+import { beds24RotationOffset, rotateBeds24Targets, runBeds24Targets } from "@/lib/beds24/sync-targets";
 import { beds24IntegrationCredential, resolveGuestMessagesTargets } from "@/lib/beds24/sync-targets-server";
 import { reconcileGuestMessages, type ReconcileResult } from "@/lib/guest-messages/reconcile";
 import type { Database } from "@/types/database";
@@ -21,7 +22,14 @@ export type GuestMessagesReconcileRun = {
   failedTargets: number;
   /** 연결 · env 가 없어 돌지 않은 회사. */
   skipped: Beds24TargetSkip[];
+  /** 시간 몫이 모자라 이번에 돌지 못한 대상의 회사(PMS 0-C-2b-2) — 실패로 세지 않는다. 다음 실행에서 순서가 돌아 앞에 온다. */
+  timeBudgetSkipped: string[];
 };
+
+/** 한 실행(라우트 상한 60초)에서 대상들이 나눠 쓰는 시간. */
+export const GUEST_MESSAGES_RECONCILE_BUDGET_MS = 45_000;
+/** 15분 크론 한 번에 회전 한 칸. */
+const ROTATION_PERIOD_MS = 15 * 60 * 1000;
 
 function emptyResult(organizationIds: readonly string[]): ReconcileResult {
   return {
@@ -73,26 +81,41 @@ export function mergeReconcileResults(organizationIds: readonly string[], result
 
 export async function reconcileGuestMessagesByTarget(
   organizationIds: readonly string[],
-  options: { supabase: SupabaseClient<Database> },
+  options: { supabase: SupabaseClient<Database>; trigger?: "cron" | "manual" },
 ): Promise<GuestMessagesReconcileRun> {
   const { supabase } = options;
   const plan = await resolveGuestMessagesTargets(supabase, organizationIds);
-  const runs = await runBeds24Targets<GuestMessagesTarget, ReconcileResult>(plan.targets, (target) => {
-    if (target.kind === "env") {
-      return reconcileGuestMessages(target.organizationIds, { supabase });
-    }
-    const credential = beds24IntegrationCredential(target.organizationId, target.integrationId);
-    return withBeds24Credential(credential, () =>
-      reconcileGuestMessages([target.organizationId], {
-        supabase,
-        baseUrl: credential.baseUrl,
-      }),
-    );
-  });
+  const startedAt = performance.now();
+  const ordered = rotateBeds24Targets(plan.targets, beds24RotationOffset(Date.now(), ROTATION_PERIOD_MS, options.trigger === "manual" ? "manual" : undefined));
+  const runs = await runBeds24Targets<GuestMessagesTarget, ReconcileResult>(
+    ordered,
+    (target, slot) => {
+      if (target.kind === "env") {
+        return runAsBeds24Env(target.fallbackOrganizationId, () =>
+          reconcileGuestMessages(target.organizationIds, {
+            supabase,
+            deadlineMs: slot.deadlineMs,
+          }),
+        );
+      }
+      const credential = beds24IntegrationCredential(target.organizationId, target.integrationId, { deadlineMs: slot.deadlineMs });
+      return withBeds24Credential(credential, () =>
+        reconcileGuestMessages([target.organizationId], {
+          supabase,
+          baseUrl: credential.baseUrl,
+          deadlineMs: slot.deadlineMs,
+        }),
+      );
+    },
+    { deadlineMs: startedAt + GUEST_MESSAGES_RECONCILE_BUDGET_MS, now: () => performance.now() },
+  );
   const results = runs.flatMap((run) => (run.ok ? [run.value] : []));
   return {
     result: mergeReconcileResults(organizationIds, results),
-    failedTargets: runs.filter((run) => !run.ok).length,
+    failedTargets: runs.filter((run) => !run.ok && !run.skipped).length,
     skipped: plan.skipped,
+    timeBudgetSkipped: runs.flatMap((run) =>
+      !run.ok && run.skipped ? (run.target.kind === "env" ? [...run.target.organizationIds] : [run.target.organizationId]) : [],
+    ),
   };
 }

@@ -1,4 +1,5 @@
 import { after, NextResponse, type NextRequest } from "next/server";
+import { withGuestMessagesOrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { BACKFILL_MAX_PAGES_PER_CALL, backfillGuestMessageHistory, isBackfillFailure } from "@/lib/guest-messages/backfill";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
@@ -47,11 +48,12 @@ async function handle(request: NextRequest) {
   const mode = params.get("mode") === "measure" ? "measure" : "run";
 
   try {
-    const result = await backfillGuestMessageHistory(
-      organizationId as string,
-      { mode, restart: params.get("restart") === "1" },
-      { maxPages: pages },
+    // 그 회사 손님 메시지 자격 범위 안에서(PMS 0-C-2b-2 ⑨) — 연결이 없으면 env 토큰으로 부르지 않는다.
+    const scoped = await withGuestMessagesOrganizationCredential(organizationId as string, () =>
+      backfillGuestMessageHistory(organizationId as string, { mode, restart: params.get("restart") === "1" }, { maxPages: pages }),
     );
+    if (!scoped.ok) return NextResponse.json({ ok: false, error: "no_connection", reason: scoped.reason }, { status: 409 });
+    const result = scoped.value;
     const failed = isBackfillFailure(result);
     // 이번에 들어온 Airbnb 사진 일부를 복사(47 §5-8) — 응답 뒤, 40초 안(가져오기 240초 + 이것 < 300초). 나머지는 사진 가져오기 라우트.
     if (result.imported > 0) {

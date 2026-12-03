@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { beds24AdoptEnvReady } from "@/lib/beds24/adopt-env-switch";
+import { invalidateBeds24EnvAdoptCache } from "@/lib/beds24/env-adopt-guard";
 import { adoptEnvBeds24Connection } from "@/lib/beds24/integration-adapter";
 import { beds24IntegrationAdapterDeps } from "@/lib/beds24/integration-deps";
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
@@ -10,9 +11,9 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // PMS 0-C-2b-1 앱 쪽 1회 단계 — env refresh 토큰을 기본 회사(PLATFORM_HOME_ORGANIZATION_ID)의 Beds24 예약 연결 줄 + 회사 비밀(Vault)로
 // 옮기고, env 커서 · 쿨다운 · 계정 크레딧 줄을 그 연결 이름으로 복사한다(RPC beds24_adopt_env_state, 마이그레이션 202612030301).
-// 크론이 아니다 — 운영자가 0-C-2b-2 배포 뒤 한 번 부른다(순서: 마이그레이션 파일 머리말 · 문서 17b-0C 「0-C-2b-1 구현」).
+// 크론이 아니다 — 운영자가 0-C-2b-2 배포 뒤 한 번 부른다(순서: 문서 17b-0C 「0-C-2b-2 구현」 — 배포 → 마이그레이션 → 기본 회사 env → adopt).
 // 다시 불러도 같다. env 토큰은 지우지 · 취소하지 않는다. 토큰 · 비밀은 응답 · 로그에 넣지 않는다.
-// CRON_SECRET(Authorization: Bearer)만 — 없으면 404, 틀리면 403. 코드 스위치(adopt-env-switch.ts)가 꺼져 있으면 409 not_ready(0-C-2b-1 기본).
+// CRON_SECRET(Authorization: Bearer)만 — 없으면 404, 틀리면 403. 코드 스위치(adopt-env-switch.ts)가 꺼져 있으면 409 not_ready(0-C-2b-2 부터 켜짐).
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -32,6 +33,8 @@ export async function POST(request: NextRequest) {
   if (!adopted.ok) {
     return NextResponse.json({ ok: false, error: adopted.error }, { status: adopted.error === "unavailable" ? 502 : 409 });
   }
+  // 연결 줄이 생겼다(상태 복사 성공 여부와 별개) — 이 인스턴스는 바로 env 토큰을 거절한다(세 번째 수정).
+  invalidateBeds24EnvAdoptCache();
 
   const { data, error } = await getSupabaseServiceClient().rpc("beds24_adopt_env_state", {
     p_organization_id: organizationId,

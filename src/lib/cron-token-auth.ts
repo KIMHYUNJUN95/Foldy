@@ -32,14 +32,14 @@ export async function authorizeCronSecretOrVaultToken<F extends CronTokenFunctio
   getDb: () => CronTokenChecker<F>,
   tokenFunction: F,
   logTag: string,
-): Promise<{ ok: true } | { ok: false; status: 403 | 404 }> {
+): Promise<{ ok: true; via: "cron_secret" | "vault_token" } | { ok: false; status: 403 | 404 }> {
   const cronSecret = process.env.CRON_SECRET?.trim();
-  if (cronSecret && requestMatchesSecret(request, [cronSecret])) return { ok: true };
+  if (cronSecret && requestMatchesSecret(request, [cronSecret])) return { ok: true, via: "cron_secret" };
   const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (bearer && bearer.length >= MIN_TOKEN_LENGTH) {
     const checked = await getDb().rpc(tokenFunction, { p_token: bearer });
     if (checked.error) console.error(`[${logTag}] token check failed`, { code: checked.error.code ?? "unknown" });
-    else if (checked.data === true) return { ok: true };
+    else if (checked.data === true) return { ok: true, via: "vault_token" };
   }
   return { ok: false, status: cronSecret ? 403 : 404 };
 }

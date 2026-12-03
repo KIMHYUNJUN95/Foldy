@@ -29,6 +29,7 @@ import { readBeds24Credits } from "@/lib/beds24/credits";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { activateBeds24Cooldown, getBeds24Cooldown } from "@/lib/beds24/sync-locks";
 import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
+import { beds24DeadlineSignal } from "@/lib/beds24/sync-targets";
 import { recordGuestMessageCredit } from "@/lib/guest-messages/adapter-server";
 import { normalizeBeds24Message } from "@/lib/guest-messages/beds24-normalize";
 import { parseBeds24MessagesPage } from "@/lib/guest-messages/beds24-page";
@@ -50,7 +51,8 @@ export const RECONCILE_MAX_AGE_DAYS = 2;
 export const RECONCILE_MAX_PAGES = 10;
 
 export type ReconcileSkip = "paused" | "cooldown" | "low_credit" | "missing_env" | "token";
-export type ReconcileStop = "low_credit" | "rate_limited" | "http_error" | "request_error" | "max_pages";
+/** `max_pages` = 페이지 상한 · `time_budget` = 대상 하나의 시간 몫(PMS 0-C-2b-2)을 다 써 멈춤 — 둘 다 실패 · 오류 표시가 아니다(다음 실행이 이어 읽음). */
+export type ReconcileStop = "low_credit" | "rate_limited" | "http_error" | "request_error" | "max_pages" | "time_budget";
 
 export type ReconcileResult = {
   attempted: boolean;
@@ -76,6 +78,9 @@ export async function reconcileGuestMessages(
     baseUrl?: string | null;
     now?: () => Date;
     maxPages?: number;
+    /** 이 대상의 마감(`clock` 시계, PMS 0-C-2b-2). 지나면 다음 페이지를 읽지 않고 `time_budget` 으로 멈춘다. */
+    deadlineMs?: number;
+    clock?: () => number;
   } = {},
 ): Promise<ReconcileResult> {
   const supabase = deps.supabase ?? getSupabaseServiceClient();
@@ -106,8 +111,8 @@ export async function reconcileGuestMessages(
 
   const finish = async () => {
     const nowIso = now().toISOString();
-    // 페이지 상한(max_pages)은 정상 종료 — 장애 칸에 적지 않는다(화면이 빨간 오류로 보임, 다음 실행이 이어 읽음).
-    const stop = result.stoppedEarly === "max_pages" ? null : result.stoppedEarly;
+    // 페이지 상한(max_pages) · 시간 몫(time_budget)은 정상 종료 — 장애 칸에 적지 않는다(화면이 빨간 오류로 보임, 다음 실행이 이어 읽음).
+    const stop = result.stoppedEarly === "max_pages" || result.stoppedEarly === "time_budget" ? null : result.stoppedEarly;
     const error = stop ?? result.skipped ?? (result.failedBookings > 0 ? "failed_bookings" : null);
     for (const organizationId of organizationIds) {
       await recordChannelState(supabase, organizationId, {
@@ -163,13 +168,25 @@ export async function reconcileGuestMessages(
   result.attempted = true;
 
   const collected: NormalizedMessage[] = [];
+  const clock = deps.clock ?? (() => performance.now());
   for (let page = 1; page <= maxPages; page += 1) {
+    if (deps.deadlineMs !== undefined && clock() > deps.deadlineMs) {
+      result.stoppedEarly = "time_budget";
+      break;
+    }
     const url = `${baseUrl}/bookings/messages?filter=unread&maxAge=${RECONCILE_MAX_AGE_DAYS}&page=${page}`;
     let response: Response;
     try {
-      response = await fetchImpl(url, { headers: { accept: "application/json", token: token.token }, cache: "no-store" });
-    } catch {
-      result.stoppedEarly = "request_error";
+      response = await fetchImpl(url, {
+        headers: { accept: "application/json", token: token.token },
+        cache: "no-store",
+        // 요청 하나가 대상 몫을 넘기지 않게 — min(30초, 남은 몫)(PMS 0-C-2b-2 수정 E).
+        ...(deps.deadlineMs !== undefined ? { signal: beds24DeadlineSignal(deps.deadlineMs, clock) } : {}),
+      });
+    } catch (error) {
+      const timedOut =
+        deps.deadlineMs !== undefined && error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+      result.stoppedEarly = timedOut ? "time_budget" : "request_error";
       break;
     }
     const headerCredit = readBeds24Credits(response.headers);

@@ -111,7 +111,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
       .eq("organization_id", organizationId)
       .order("created_at", { ascending: false })
       .limit(100),
-    checkReservationGate(supabase, now),
+    checkReservationGate(supabase, now, organizationId),
     loadPropertyLabeler(supabase, organizationId),
     loadAutomationBuildings(supabase, organizationId, { includeNonOperational: true }),
     // 받는 곳 이름 목록 · 운영 경보 자리 — 회사별(봇 채널 · 회사 웹훅, Haru 만 env). 바깥 호출 없음(DB · Vault 읽기만).

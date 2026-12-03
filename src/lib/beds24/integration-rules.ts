@@ -25,20 +25,6 @@ export function beds24IntegrationCredentialKey(integrationId: string): string {
   return `integration:${integrationId}`;
 }
 
-/**
- * 크레딧 기록 열쇠 고르기. 'main'(env 토큰)은 **env 조직이면서 살아 있는 DB 연결이 아직 없을 때만** —
- * 0-C-2 에서 우리 회사가 DB 연결로 옮겨 가면 자연히 연결 열쇠가 된다. 둘 다 아니면 null(부를 토큰 없음).
- */
-export function resolveBeds24CredentialKey(input: {
-  organizationId: string;
-  envOrganizationId: string | null;
-  activeIntegrationId: string | null;
-}): string | null {
-  if (input.activeIntegrationId) return beds24IntegrationCredentialKey(input.activeIntegrationId);
-  if (input.envOrganizationId && input.organizationId === input.envOrganizationId) return "main";
-  return null;
-}
-
 /** Beds24 기기 이름 — 회사 · 사람 이름을 Beds24 에 보내지 않는다. 연결 id 앞 8자만. */
 export function beds24DeviceName(integrationId: string): string {
   return `foldy-${integrationId.replace(/-/g, "").slice(0, 8).toLowerCase()}`;
@@ -135,3 +121,21 @@ export function isBeds24RefreshTokenDeadResponse(text: string): boolean {
     return typeof value === "string" && TOKEN_DEAD_PATTERNS.some((pattern) => pattern.test(value));
   });
 }
+
+/**
+ * Beds24 호출 하나의 시간 제한 — 기존 Beds24 클라이언트(calendar-client)에는 공용 기본값이 없어(호출마다 timeoutMs) 10초로 둔다.
+ * 넘으면 일시 오류(refresh: 상태 그대로 · timeout 코드만).
+ */
+export const BEDS24_INTEGRATION_TIMEOUT_MS = 10_000;
+
+/** 숙소 목록 쪽 상한(쪽당 수십~100개 — 20쪽이면 충분). 넘으면 거기까지 센다. */
+export const BEDS24_MAX_PROPERTY_PAGES = 20;
+
+/**
+ * 다시 연결 잠금 TTL(PMS 0-C-2b-2 수정) — 최악의 실행보다 길어야 한다: 초대 교환 · 확인(2~3번) + 숙소 20쪽 + 옛 · 새 토큰 폐기,
+ * 모두 시간 제한까지 걸린 경우. 잠금이 먼저 풀리면 두 번째 다시 연결이 끼어든다.
+ */
+export const BEDS24_RECONNECT_LOCK_TTL_MS = (BEDS24_MAX_PROPERTY_PAGES + 6) * BEDS24_INTEGRATION_TIMEOUT_MS;
+
+/** refresh 잠금 TTL(프로세스 사이, 수정 F) — 토큰 요청 하나 + Vault 읽기 · 쓰기. 죽은 프로세스가 들고 있어도 이만큼 뒤 풀린다. */
+export const BEDS24_REFRESH_LOCK_TTL_MS = 3 * BEDS24_INTEGRATION_TIMEOUT_MS;

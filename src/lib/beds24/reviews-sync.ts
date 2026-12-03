@@ -42,7 +42,8 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
+import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
+import { withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import {
   BOOKING_SCORING_KEYS,
   calcRiskLevel,
@@ -333,7 +334,7 @@ function untyped(client: SupabaseClient<unknown>): SupabaseClient {
  * 조직의 리뷰를 수집한다. 90일 제한은 Booking.com만 서버 측(`from`)에서 되고,
  * Airbnb는 날짜 파라미터가 없어 전량을 받은 뒤 여기서 잘라낸다.
  */
-export async function syncOrganizationReviews(input: {
+type ReviewSyncInput = {
   organizationId: string;
   /** 초기 도입/복구용. 기본 90일. */
   sinceDays?: number;
@@ -341,7 +342,37 @@ export async function syncOrganizationReviews(input: {
   offset?: number;
   /** 이번 호출이 처리할 최대 대상 수. 없으면 전량 — 로컬/스크립트 전용. */
   limit?: number;
-}): Promise<ReviewSyncResult> {
+};
+
+/**
+ * 그 회사 Beds24 자격 범위 안에서 돈다(PMS 0-C-2b-2 ⑨) — 크론 · 「지금 가져오기」 · 개발 라우트 모두. 이미 범위 안이면 그대로.
+ * 연결이 없는 회사는 env 토큰(기본 회사 계정)으로 부르지 않고 `reviews-sync:no-connection:<이유>` 만 남긴다.
+ */
+export async function syncOrganizationReviews(input: ReviewSyncInput): Promise<ReviewSyncResult> {
+  const outer = currentBeds24Credential();
+  if (outer) {
+    // 바깥 범위가 다른 회사 연결이면 그 계정으로 이 회사 리뷰를 읽지 않는다(수정 작은 1).
+    if (outer.organizationId !== input.organizationId) throw new Error("reviews_sync_scope_mismatch");
+    return syncOrganizationReviewsInScope(input);
+  }
+  const scoped = await withBeds24OrganizationCredential(getSupabaseServiceClient(), input.organizationId, () =>
+    syncOrganizationReviewsInScope(input),
+  );
+  if (scoped.ok) return scoped.value;
+  return {
+    upserted: 0,
+    skipped: [`reviews-sync:no-connection:${scoped.reason}`],
+    requests: 0,
+    creditsRemaining: null,
+    stoppedEarly: false,
+    truncatedTargets: [],
+    dormantTargets: [],
+    totalTargets: 0,
+    nextOffset: null,
+  };
+}
+
+async function syncOrganizationReviewsInScope(input: ReviewSyncInput): Promise<ReviewSyncResult> {
   const { organizationId } = input;
   const sinceDays = input.sinceDays ?? 90;
   const offset = Math.max(0, input.offset ?? 0);

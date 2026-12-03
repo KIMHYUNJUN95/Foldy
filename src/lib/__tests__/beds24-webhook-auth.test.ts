@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({ priceCalls: 0, bookingCalls: 0 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({}) }));
+// 옛 주소의 기본 회사 범위 고르기 — 연결 줄 없음(env). 범위 없음 202 · DB 오류 503 은 beds24-webhook-home-scope 시험.
+vi.mock("@/lib/beds24/sync-targets-server", () => ({ resolveBeds24OrganizationScope: async () => ({ kind: "env" }) }));
 vi.mock("@/lib/beds24/sync-control", () => ({ isBeds24SyncPaused: () => false }));
 vi.mock("@/lib/beds24/webhook-forward", () => ({
   parseForwardTargets: () => [],

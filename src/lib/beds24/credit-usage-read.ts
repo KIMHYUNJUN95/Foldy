@@ -2,7 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { ACCOUNT_CREDIT } from "@/lib/beds24/account-credit";
+import { beds24ScopedName, withBeds24Credential, type Beds24Credential } from "@/lib/beds24/credential-context";
+import { beds24IntegrationCredentialKey } from "@/lib/beds24/integration-rules";
 import { getBeds24Cooldown } from "@/lib/beds24/sync-locks";
+import { resolveBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages, SUPABASE_PAGE_SIZE } from "@/lib/supabase/read-all-pages";
 import {
@@ -35,7 +38,10 @@ import {
  * 도메인 계약: docs/engineering/01-beds24-integration.md → 「크레딧 사용 기록」.
  *
  * 조직 격리: 창 집계 RPC · 최근 호출 모두 「이 조직 줄 + 조직 없는 줄(계정 전체 작업)」만 읽는다.
- * 다른 조직이 쓴 양은 「Foldy 밖」으로만 보인다(남은 값 차이). 지금은 토큰이 하나라 'main' 만 읽는다.
+ * 다른 조직이 쓴 양은 「Foldy 밖」으로만 보인다(남은 값 차이).
+ *
+ * 크레딧 열쇠 · 계정 크레딧 줄 · 쿨다운은 **그 회사 연결의 것**(PMS 0-C-2b-2 ⑪) — 연결이 있으면 `integration:<id>` · `account_credit:<id>`,
+ * 기본 회사 env 면 'main' · `account_credit`, 둘 다 없으면 아무것도 읽지 않는다(기본 회사 계정의 조직 없는 줄이 남에게 보이지 않게).
  */
 
 type Client = SupabaseClient<Database>;
@@ -48,11 +54,21 @@ const SUMMARY_LOOKBACK_MS = 6 * 60 * 1000;
  */
 export const BEDS24_CREDIT_WINDOW_MAX_ROWS = 50 * SUPABASE_PAGE_SIZE;
 
+type CreditView = { key: string; credential: Beds24Credential | null };
+
+async function resolveCreditView(supabase: Client, organizationId: string): Promise<CreditView | null> {
+  const scope = await resolveBeds24OrganizationScope(supabase, organizationId);
+  if (scope.kind === "integration") {
+    return { key: beds24IntegrationCredentialKey(scope.credential.integrationId), credential: scope.credential };
+  }
+  return scope.kind === "env" ? { key: BEDS24_DEFAULT_CREDENTIAL_KEY, credential: null } : null;
+}
+
 async function readAccountCreditRaw(supabase: Client): Promise<Beds24AccountCreditRaw | null> {
   const result = await supabase
     .from("beds24_sync_locks")
     .select("expires_at, metadata")
-    .eq("name", ACCOUNT_CREDIT)
+    .eq("name", beds24ScopedName(ACCOUNT_CREDIT))
     .maybeSingle();
   const row = result.data as { expires_at: string; metadata: unknown } | null;
   if (!row) return null;
@@ -68,18 +84,23 @@ async function readAccountCreditRaw(supabase: Client): Promise<Beds24AccountCred
   };
 }
 
-async function readSnapshot(supabase: Client, nowMs: number): Promise<Beds24CreditSnapshot> {
-  const [raw, cooldown] = await Promise.all([readAccountCreditRaw(supabase), getBeds24Cooldown(supabase)]);
-  const until = cooldown.active && cooldown.until ? Date.parse(cooldown.until) : null;
-  return buildBeds24CreditSnapshot(raw, until, nowMs);
+async function readSnapshot(supabase: Client, view: CreditView | null, nowMs: number): Promise<Beds24CreditSnapshot> {
+  if (!view) return buildBeds24CreditSnapshot(null, null, nowMs);
+  const read = async () => {
+    const [raw, cooldown] = await Promise.all([readAccountCreditRaw(supabase), getBeds24Cooldown(supabase)]);
+    const until = cooldown.active && cooldown.until ? Date.parse(cooldown.until) : null;
+    return buildBeds24CreditSnapshot(raw, until, nowMs);
+  };
+  return view.credential ? withBeds24Credential(view.credential, read) : read();
 }
 
-/** 게이지 값. 크레딧은 계정 단위라 조직과 상관없이 같지만, 부르는 쪽 모양을 다른 두 함수와 맞춘다. */
+/** 게이지 값 — 그 회사 연결 계정의 크레딧. */
 export async function getBeds24CreditSnapshot(
-  _organizationId: string,
+  organizationId: string,
   deps: Beds24CreditReadDeps = {},
 ): Promise<Beds24CreditSnapshot> {
-  return readSnapshot(deps.supabase ?? getSupabaseServiceClient(), deps.nowMs ?? Date.now());
+  const supabase = deps.supabase ?? getSupabaseServiceClient();
+  return readSnapshot(supabase, await resolveCreditView(supabase, organizationId), deps.nowMs ?? Date.now());
 }
 
 type WindowRow = Record<string, unknown>;
@@ -117,14 +138,15 @@ function mergeSplitWindowKeys(rows: readonly WindowRow[]): WindowRow[] {
   });
 }
 
-async function readWindows(supabase: Client, organizationId: string, fromMs: number, nowMs: number) {
+async function readWindows(supabase: Client, organizationId: string, view: CreditView | null, fromMs: number, nowMs: number) {
+  if (!view) return groupBeds24CreditWindows([], BEDS24_DEFAULT_CREDENTIAL_KEY);
   // 범위 끝은 읽기 시작 시각 하나로 — 모든 장이 같은 범위를 본다. 예전 +60초는 근거 기록이 없었고(시계 차이 대비로 보임),
   // 그 사이 시작된 호출이 장 사이에 끼어 창 키를 바꿨다. 시계가 앞선 서버의 줄은 다음 새로고침에 보인다.
   const args = {
     p_organization_id: organizationId,
     p_from: new Date(fromMs).toISOString(),
     p_to: new Date(nowMs).toISOString(),
-    p_credential_key: BEDS24_DEFAULT_CREDENTIAL_KEY,
+    p_credential_key: view.key,
   };
   const page = (from: number, to: number) =>
     supabase
@@ -158,7 +180,7 @@ async function readWindows(supabase: Client, organizationId: string, fromMs: num
     byKey.set(key, row);
   }
   const rows = parseBeds24CreditWindowRows([...byKey.values()]);
-  return groupBeds24CreditWindows(rows, BEDS24_DEFAULT_CREDENTIAL_KEY);
+  return groupBeds24CreditWindows(rows, view.key);
 }
 
 export async function getBeds24CreditSummary(
@@ -167,9 +189,10 @@ export async function getBeds24CreditSummary(
 ): Promise<Beds24CreditSummary> {
   const supabase = deps.supabase ?? getSupabaseServiceClient();
   const nowMs = deps.nowMs ?? Date.now();
+  const view = await resolveCreditView(supabase, organizationId);
   const [snapshot, windows] = await Promise.all([
-    readSnapshot(supabase, nowMs),
-    readWindows(supabase, organizationId, nowMs - SUMMARY_LOOKBACK_MS, nowMs),
+    readSnapshot(supabase, view, nowMs),
+    readWindows(supabase, organizationId, view, nowMs - SUMMARY_LOOKBACK_MS, nowMs),
   ]);
   return { snapshot, ...summarizeBeds24CreditCurrent(windows, snapshot, nowMs) };
 }
@@ -191,8 +214,15 @@ export type Beds24CreditCallQuery = {
  * 인덱스: `beds24_credit_usage_called_at_idx (called_at desc)` 로 위에서부터 읽고 id 는 같은 시각끼리만 정렬한다
  * (기록이 30일 보관이라 거르기가 드문 기능이어도 7일치 훑기가 가볍다 — 새 인덱스 없음).
  */
-async function readCallPage(supabase: Client, organizationId: string, query: Beds24CreditCallQuery, nowMs: number): Promise<Beds24CreditCallPage> {
+async function readCallPage(
+  supabase: Client,
+  organizationId: string,
+  view: CreditView | null,
+  query: Beds24CreditCallQuery,
+  nowMs: number,
+): Promise<Beds24CreditCallPage> {
   const since = beds24CreditRangeStart(query.range, nowMs);
+  if (!view) return { calls: [], hasMore: false, since };
   const org = `or(organization_id.eq.${organizationId},organization_id.is.null)`;
   const cursor = query.cursor;
   if (cursor && !isBeds24CreditCursor(cursor)) throw new Error("invalid cursor");
@@ -203,7 +233,7 @@ async function readCallPage(supabase: Client, organizationId: string, query: Bed
   let request = supabase
     .from("beds24_credit_usage")
     .select(CALL_COLUMNS)
-    .eq("credential_key", BEDS24_DEFAULT_CREDENTIAL_KEY)
+    .eq("credential_key", view.key)
     .or(logic)
     .gte("called_at", new Date(since).toISOString());
   const actor = query.filter?.actor ?? null;
@@ -244,7 +274,8 @@ export async function getBeds24CreditCalls(
   query: Beds24CreditCallQuery,
   deps: Beds24CreditReadDeps = {},
 ): Promise<Beds24CreditCallPage> {
-  return readCallPage(deps.supabase ?? getSupabaseServiceClient(), organizationId, query, deps.nowMs ?? Date.now());
+  const supabase = deps.supabase ?? getSupabaseServiceClient();
+  return readCallPage(supabase, organizationId, await resolveCreditView(supabase, organizationId), query, deps.nowMs ?? Date.now());
 }
 
 export async function getBeds24CreditDetail(
@@ -254,10 +285,11 @@ export async function getBeds24CreditDetail(
 ): Promise<Beds24CreditDetail> {
   const supabase = deps.supabase ?? getSupabaseServiceClient();
   const nowMs = deps.nowMs ?? Date.now();
+  const view = await resolveCreditView(supabase, organizationId);
   const [snapshot, windows, recentCalls] = await Promise.all([
-    readSnapshot(supabase, nowMs),
-    readWindows(supabase, organizationId, beds24CreditDetailFetchStart(range, nowMs), nowMs),
-    readCallPage(supabase, organizationId, { range }, nowMs),
+    readSnapshot(supabase, view, nowMs),
+    readWindows(supabase, organizationId, view, beds24CreditDetailFetchStart(range, nowMs), nowMs),
+    readCallPage(supabase, organizationId, view, { range }, nowMs),
   ]);
   return { snapshot, range, recentCalls, ...buildBeds24CreditDetailView(windows, snapshot, range, nowMs) };
 }

@@ -4,15 +4,30 @@ import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { syncBeds24RoomBlocks, type RoomBlockSyncResult } from "@/lib/beds24/room-blocks-sync";
 import {
   recheckUnverifiedBeds24Reservations,
-  unverifiedRecheckBudgetMs,
+  UNVERIFIED_RECHECK_ROUTE_DEADLINE_MS,
+  unverifiedRecheckBudgetUntilMs,
   type UnverifiedRecheckResult,
 } from "@/lib/beds24/unverified-recheck";
-import { recordBeds24ReconciliationEvent } from "@/lib/beds24/webhook-events";
+import type { Beds24ReservationsBackfillResult } from "@/lib/beds24/reservations-backfill";
+import { countReconcileTimeBudgetStreak, recordBeds24ReconciliationEvent } from "@/lib/beds24/webhook-events";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { authorizeCronSecretOrVaultToken } from "@/lib/cron-token-auth";
 import { withBeds24Credential } from "@/lib/beds24/credential-context";
-import { runBeds24Targets } from "@/lib/beds24/sync-targets";
-import { beds24IntegrationCredential, resolveBeds24ReservationTargets } from "@/lib/beds24/sync-targets-server";
+import { runAsBeds24Env } from "@/lib/beds24/credit-ledger";
+import { getBeds24Cooldown } from "@/lib/beds24/sync-locks";
+import {
+  beds24RotationOffset,
+  rotateBeds24Targets,
+  runBeds24Targets,
+  type Beds24ReservationTarget,
+  type Beds24TargetSkipReason,
+  type Beds24TargetSlot,
+} from "@/lib/beds24/sync-targets";
+import {
+  beds24IntegrationCredential,
+  recheckBeds24TargetProperties,
+  resolveBeds24ReservationTargets,
+} from "@/lib/beds24/sync-targets-server";
 
 // Beds24 예약 수집의 운영 보정(안전망).
 //
@@ -55,36 +70,103 @@ function isUuid(value: string | null) {
 
 type ReconcileRun = { status: number; body: Record<string, unknown> };
 
-/** 대상 하나 — env(범위 밖) 또는 연결(범위 안)에서 예약 보정 · 막힌 날 · 「확인 못 함」 다시 읽기 · 기록. 오류는 여기서 받아 500 몸으로. */
+/** 6시간마다 도는 크론 한 번에 회전 한 칸(PMS 0-C-2b-2). */
+const RECONCILE_ROTATION_PERIOD_MS = 6 * 60 * 60 * 1000;
+
+function emptyBackfillResult(skipped: string[]): Beds24ReservationsBackfillResult {
+  return {
+    attempted: false,
+    incremental: false,
+    endpointTried: null,
+    from: "",
+    toExclusive: "",
+    partial: false,
+    failedPageUrl: null,
+    fetchedRows: 0,
+    upsertedRows: 0,
+    cancelledUpsertedRows: 0,
+    skippedRows: 0,
+    recoveredRows: 0,
+    skipped,
+    skippedReasons: [],
+  };
+}
+
+/**
+ * 대상 하나 — env(범위 밖) 또는 연결(범위 안)에서 예약 보정 · 막힌 날 · 「확인 못 함」 다시 읽기 · 기록. 오류는 여기서 받아 500 몸으로.
+ * `slot` = 이 대상의 시간 몫(PMS 0-C-2b-2). 보정 뒤 몫이 지났으면 막힌 날 · 다시 읽기를 건너뛰고 기록에 `timed_out` 을 남긴다.
+ */
+/**
+ * 연결 대상의 숙소 범위(PMS 0-C-2b-2 ⑦). `allowed` = 지금 토큰이 보는 숙소(null = 좁히지 않음 · env 대상),
+ * `missing` = 연결 때 봤는데 지금 안 보이는 숙소 — 있으면 「확인 못 함」 다시 읽기를 건너뛴다(못 봐서 「없음」→ 취소 방지).
+ */
+type PropertyScope = { allowed: string[] | null; missing: string[] };
+
+/** 이만큼 연속으로 시간 몫에 끊기면 `console.error`(Vercel 로그 경보) — 15분 크론이면 45분 동안 커서가 멈춘 것. */
+const TIME_BUDGET_STREAK_ALERT = 3;
+
 async function reconcileOne(
   supabase: ReturnType<typeof getSupabaseServiceClient>,
   organizationId: string | undefined,
-  routeStartedAt: number,
+  slot: Beds24TargetSlot,
+  scope: PropertyScope = { allowed: null, missing: [] },
 ): Promise<ReconcileRun> {
+  const overDeadline = () => performance.now() > slot.deadlineMs;
   try {
-    const result = await backfillBeds24Reservations(supabase, { organizationId });
+    const result = await backfillBeds24Reservations(supabase, {
+      organizationId,
+      deadlineMs: slot.deadlineMs,
+      ...(scope.allowed ? { allowedExternalPropertyIds: scope.allowed } : {}),
+    });
 
     let roomBlocks: RoomBlockSyncResult | null = null;
-    try {
-      roomBlocks = await syncBeds24RoomBlocks(supabase, { organizationId });
-    } catch (error) {
-      console.error("[beds24/reconcile] room block sync failed", error);
-      roomBlocks = null;
+    // 보이는 숙소가 하나도 없으면 부르지 않는다 — 빈 목록은 막힌 날 동기화에서 「전 건물」로 읽힌다.
+    if (!overDeadline() && scope.allowed?.length !== 0) {
+      try {
+        roomBlocks = await syncBeds24RoomBlocks(supabase, {
+          organizationId,
+          ...(scope.allowed ? { externalPropertyIds: scope.allowed } : {}),
+        });
+      } catch (error) {
+        console.error("[beds24/reconcile] room block sync failed", error);
+        roomBlocks = null;
+      }
     }
 
     let unverifiedRecheck: UnverifiedRecheckResult | null = null;
     try {
-      const budgetMs = unverifiedRecheckBudgetMs(performance.now() - routeStartedAt);
+      const budgetMs = unverifiedRecheckBudgetUntilMs(performance.now(), slot.deadlineMs);
+      const skipReason = scope.missing.length > 0 ? "skipped_properties" : budgetMs === null ? "skipped_time" : null;
       unverifiedRecheck =
-        budgetMs === null
-          ? { candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, stoppedReason: "skipped_time" }
-          : await recheckUnverifiedBeds24Reservations(supabase, { organizationId, budgetMs });
+        skipReason !== null || budgetMs === null
+          ? { candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, unknownProperty: 0, stoppedReason: skipReason ?? "skipped_time" }
+          : await recheckUnverifiedBeds24Reservations(supabase, {
+              organizationId,
+              budgetMs,
+              ...(scope.allowed ? { allowedExternalPropertyIds: scope.allowed } : {}),
+            });
     } catch (error) {
       console.error("[beds24/reconcile] unverified recheck failed", error instanceof Error ? error.message : "unknown");
     }
 
     const httpStatus = result.partial ? 207 : 200;
-    await recordBeds24ReconciliationEvent({ supabase, httpStatus, result, organizationId: organizationId ?? null });
+    const extraModes = [...(overDeadline() ? ["timed_out"] : []), ...(scope.missing.length > 0 ? ["properties_missing"] : [])];
+    await recordBeds24ReconciliationEvent({
+      supabase,
+      httpStatus,
+      result,
+      organizationId: organizationId ?? null,
+      ...(extraModes.length > 0 ? { extraModes } : {}),
+    });
+
+    // 시간 몫으로 끊긴 보정은 커서를 올리지 않는다 — 연속 횟수를 보정 기록에서 세어 응답 · 로그에 남긴다(마지막 수정 작은 4).
+    const timeBudgetStreak =
+      result.partial && result.skipped.includes("reservations:partial-time-budget")
+        ? await countReconcileTimeBudgetStreak(supabase, organizationId ?? null)
+        : null;
+    if (timeBudgetStreak !== null && timeBudgetStreak >= TIME_BUDGET_STREAK_ALERT) {
+      console.error("[beds24/reconcile] time budget streak — reservations cursor not advancing", { organizationId: organizationId ?? null, streak: timeBudgetStreak });
+    }
 
     return {
       status: httpStatus,
@@ -100,6 +182,8 @@ async function reconcileOne(
         ...result,
         roomBlocks,
         unverifiedRecheck,
+        ...(scope.missing.length > 0 ? { missingPropertyIds: scope.missing } : {}),
+        ...(timeBudgetStreak !== null ? { timeBudgetStreak } : {}),
       },
     };
   } catch (error) {
@@ -108,27 +192,71 @@ async function reconcileOne(
     await recordBeds24ReconciliationEvent({
       supabase,
       httpStatus: 500,
-      result: {
-        attempted: true,
-        incremental: false,
-        endpointTried: null,
-        from: "",
-        toExclusive: "",
-        partial: true,
-        failedPageUrl: null,
-        fetchedRows: 0,
-        upsertedRows: 0,
-        cancelledUpsertedRows: 0,
-        skippedRows: 0,
-        recoveredRows: 0,
-        skipped: ["reconcile_failed"],
-        skippedReasons: [],
-      },
+      result: { ...emptyBackfillResult(["reconcile_failed"]), attempted: true, partial: true },
       organizationId: organizationId ?? null,
       errorMessage: message,
     });
     return { status: 500, body: { ok: false, error: "reconcile_failed" } };
   }
+}
+
+/**
+ * 돌리지 못한 대상(시간 몫 부족 · 그 연결 쿨다운)도 보정 기록에 한 줄 — 「성공」으로 세지 않게 400 이상(시간 503 · 쿨다운 429).
+ * 자동화 관제실 · pg_cron 은 http_status < 400 을 성공으로 본다.
+ */
+async function recordSkippedTarget(
+  supabase: ReturnType<typeof getSupabaseServiceClient>,
+  target: Beds24ReservationTarget,
+  reason: Beds24TargetSkipReason,
+): Promise<void> {
+  await recordBeds24ReconciliationEvent({
+    supabase,
+    httpStatus: reason === "cooldown" ? 429 : 503,
+    result: emptyBackfillResult([`target_skipped:${reason}`]),
+    organizationId: target.organizationId,
+    errorMessage: `target_skipped:${reason}`,
+    extraModes: ["target_skipped", reason],
+  });
+}
+
+/**
+ * 연결 대상 하나 — 그 연결 범위 안에서 숙소를 다시 보고(⑦) 보이는 숙소로만 보정한다. 숙소 목록을 못 읽으면 이번엔 쓰지 않는다
+ * (503 기록 · 다음 실행에서 다시).
+ */
+async function reconcileIntegration(
+  supabase: ReturnType<typeof getSupabaseServiceClient>,
+  target: Extract<Beds24ReservationTarget, { kind: "integration" }>,
+  slot: Beds24TargetSlot,
+): Promise<ReconcileRun> {
+  let recheck: Awaited<ReturnType<typeof recheckBeds24TargetProperties>>;
+  try {
+    recheck = await recheckBeds24TargetProperties(target.organizationId, target.integrationId, slot.deadlineMs);
+  } catch (error) {
+    console.error("[beds24/reconcile] property recheck failed", error instanceof Error ? error.message : "unknown");
+    recheck = { ok: false, error: "properties_unavailable" };
+  }
+  if (!recheck.ok) {
+    await recordBeds24ReconciliationEvent({
+      supabase,
+      httpStatus: 503,
+      result: emptyBackfillResult([`property_recheck:${recheck.error}`]),
+      organizationId: target.organizationId,
+      errorMessage: `property_recheck_failed:${recheck.error}`,
+      extraModes: ["property_recheck_failed"],
+    });
+    return { status: 503, body: { ok: false, error: "property_recheck_failed", reason: recheck.error } };
+  }
+  return reconcileOne(supabase, target.organizationId, slot, {
+    allowed: recheck.allowedPropertyIds,
+    missing: recheck.missingPropertyIds,
+  });
+}
+
+/** 대상의 자격 범위 안에서 돈다 — env 는 바깥 범위를 비우고 기본 회사 이름으로, 연결은 그 연결 범위. */
+function inTargetScope<V>(target: Beds24ReservationTarget, fn: () => Promise<V>, deadlineMs?: number): Promise<V> {
+  return target.kind === "env"
+    ? runAsBeds24Env(target.organizationId, fn)
+    : withBeds24Credential(beds24IntegrationCredential(target.organizationId, target.integrationId, { deadlineMs }), fn);
 }
 
 async function handle(request: NextRequest) {
@@ -166,16 +294,48 @@ async function handle(request: NextRequest) {
   }
 
   // 대상마다 차례로 — env 는 기본 회사 하나로 회사 범위(회사 없이 돌면 다른 회사 예약을 env 토큰으로 다시 읽어 취소할 수 있다),
-  // 연결은 그 연결 범위 · 그 회사로 고정.
-  const runs = await runBeds24Targets(plan.targets, (target) =>
-    target.kind === "env"
-      ? reconcileOne(supabase, target.organizationId, routeStartedAt)
-      : withBeds24Credential(beds24IntegrationCredential(target.organizationId, target.integrationId), () =>
-          reconcileOne(supabase, target.organizationId, routeStartedAt),
-        ),
+  // 연결은 그 연결 범위 · 그 회사로 고정. 시간은 대상마다 몫으로 나누고(0-C-2b-2), 순서는 실행마다 한 칸씩 돌린다.
+  // 트리거(pg_cron = Vault 토큰 · Vercel Cron · 그 밖 CRON_SECRET)를 회전에 섞는다 — 같은 6시간 안의 세 크론이 같은 회사부터 시작하지 않게.
+  const trigger =
+    auth.via === "vault_token"
+      ? "pg_cron"
+      : (request.headers.get("user-agent") ?? "").startsWith("vercel-cron")
+        ? "vercel_cron"
+        : undefined;
+  const ordered = rotateBeds24Targets(plan.targets, beds24RotationOffset(Date.now(), RECONCILE_ROTATION_PERIOD_MS, trigger));
+  const runs = await runBeds24Targets(
+    ordered,
+    (target, slot) =>
+      inTargetScope(
+        target,
+        () =>
+          target.kind === "env"
+            ? reconcileOne(supabase, target.organizationId, slot)
+            : reconcileIntegration(supabase, target, slot),
+        slot.deadlineMs,
+      ),
+    {
+      deadlineMs: routeStartedAt + UNVERIFIED_RECHECK_ROUTE_DEADLINE_MS,
+      now: () => performance.now(),
+      // 그 연결이 쿨다운 중이면 돌리지 않는다 — 바쁜 회사 하나가 남은 시간을 429 로 쓰지 않게. 확인 실패는 돈다(보정은 안전망).
+      skip: async (target) => {
+        try {
+          return (await inTargetScope(target, () => getBeds24Cooldown(supabase))).active ? "cooldown" : null;
+        } catch {
+          return null;
+        }
+      },
+    },
   );
+  for (const run of runs) {
+    if (!run.ok && run.skipped) await recordSkippedTarget(supabase, run.target, run.skipped);
+  }
   const outcomes: ReconcileRun[] = runs.map((run) =>
-    run.ok ? run.value : { status: 500, body: { ok: false, error: "reconcile_failed" } },
+    run.ok
+      ? run.value
+      : run.skipped
+        ? { status: 207, body: { ok: false, skipped: run.skipped } }
+        : { status: 500, body: { ok: false, error: "reconcile_failed" } },
   );
 
   if (outcomes.length === 1) {
@@ -196,6 +356,7 @@ async function handle(request: NextRequest) {
         organizationId: run.target.organizationId,
         integrationId: run.target.kind === "integration" ? run.target.integrationId : null,
         status: outcomes[i].status,
+        ...(run.ok && run.timedOut ? { timedOut: true } : {}),
         ...outcomes[i].body,
       })),
       skippedTargets: plan.skipped,

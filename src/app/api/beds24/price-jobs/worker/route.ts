@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { runNextPriceJob } from "@/lib/beds24/price-job-worker";
+import { runNextScopedPriceJob, scopedPriceJobDeps } from "@/lib/beds24/price-job-targets";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { requestMatchesSecret } from "@/lib/api-secret";
@@ -51,7 +51,7 @@ async function handle(request: NextRequest) {
     const supabase = getSupabaseServiceClient();
     for (let index = 0; index < MAX_JOBS_PER_RUN; index += 1) {
       if (Date.now() - startedAt > MAX_RUNTIME_MS) break;
-      const outcome = await runNextPriceJob(supabase);
+      const outcome = await runNextScopedPriceJob({}, scopedPriceJobDeps(supabase));
       outcomes.push(outcome);
       // 큐가 비었거나, 락·쿨다운에 막혔으면 더 돌 이유가 없다.
       if (!outcome.ran) break;

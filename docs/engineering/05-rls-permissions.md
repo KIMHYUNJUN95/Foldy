@@ -2468,6 +2468,18 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 권한 화면 묶음: `staff_documents.view` 는 「관리자 웹 · 사용자 · 직원 서류」(access) 묶음으로 옮김(결정 A, UI 묶음만 — DB 데이터 변경 없음).
 - 테스트: `src/lib/__tests__/staff-documents-hardening-migration.test.ts`(PGlite, 실제 역할로 42501 · 정책 식 · 함수 한도 · 버킷).
 
+## 판매 캘린더 OTA 바로가기(2026-12-03) — 권한 A = `ops_admin.access` **그리고** `room_links.access`
+
+마이그레이션 없음(룸 링크 표 · RLS 그대로). 세 겹으로 막는다:
+
+1. **페이지 값** — `loadOpsOtaCalendarPayload(session)`(`src/lib/room-links.ts`)는 `ops_admin.access` · `room_links.access` 중 하나라도 없으면 `null`
+   (판매 캘린더 페이지가 이미 `ops_admin.access` 로 막혀 있어도 다시 본다). 보내는 것은 건물 → Booking.com 숙소 ID 뿐(링크 주소 · 메모 없음).
+2. **공용 액션** `src/actions/ops-ota-links.ts` — `getAdminSessionForApi()` + `canAccessOpsAdmin` + `canAccessRoomLinks` 를 부를 때마다 확인,
+   없으면 `forbidden`(redirect 아님). 읽기 · 연결 모두 `loadRoomOtaRowSource(session, roomKey)`(`src/lib/room-links.ts`, service role)가 **세션 조직 조건을 건** 그 객실 한 줄 ·
+   그 줄 유닛의 30일 최소숙박 · 그 건물 Booking.com 줄만 읽어 행을 서버가 다시 찾는다(없는 키 · 다른 회사 키 → `not_found`) — 화면이 보낸 유닛 id 를 믿지 않는다.
+3. **저장 본체** `src/lib/room-links-write.ts` — 룸 링크 화면 액션과 같이 쓰는 본체가 `canAccessRoomLinks` 를 다시 보고, 조직 확인 ·
+   `expectedUpdatedAt`(줄이 없으면 `null` = 새로 만듦, 메모만 남은 빈 줄이면 그 줄의 `updated_at` — 실제 주소가 있으면 `conflict`) · https/도메인 검사를 그대로 거친다.
+
 ## 룸 링크 점검 수정(2026-12-03) (`202612030201_room_links_hardening`, **운영 미적용 — 사용자 확인 대기**)
 
 - **표 권한**: `room_listing_links` · `building_listing_links` · `room_link_buildings` · `room_link_rooms` 에서 anon · authenticated 의

@@ -540,3 +540,8 @@
   .adm .scw-float__bar, .adm .scw-float.is-shown .scw-float__bar { transform: none; transition: opacity 120ms ease; }
   .adm .scw-float__btn[data-tip]::after { transform: none; }
 }
+
+/* 「OTA 바로가기」(2026-12-03) — 편집 중이 아니면 객실 이름이 버튼. 생김새는 그대로, 눌러 볼 수 있다는 것만 호버로. */
+.adm .scw .opsg__rnbtn { border: 0; background: transparent; padding: 2px 4px; margin: 0 -4px; border-radius: 6px; font: inherit; font-size: 14px; font-weight: 700; color: var(--scw-ink); text-align: left; cursor: pointer; max-width: calc(100% + 8px); }
+.adm .scw .opsg__rnbtn:hover { background: #f2f1f6; }
+.adm .scw .opsg__rnbtn:focus-visible { outline: 2px solid var(--primary, #7a52e6); outline-offset: 0; }

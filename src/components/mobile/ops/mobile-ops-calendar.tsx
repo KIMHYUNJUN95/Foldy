@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, useTransition } from "react
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, TrendingDown } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, TrendingDown } from "lucide-react";
 import {
   revertBlockChange,
   revertPriceJob,
@@ -31,6 +31,8 @@ import { watchOpsWriteJob, type OpsWriteKind, type RunOpsWrite } from "@/compone
 import { Beds24LiveDot } from "@/components/shared/beds24-live-dot";
 import { haptic } from "@/lib/haptics";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { OpsOtaLinksBody } from "@/components/admin/ops/ops-ota-links";
+import type { OpsOtaCalendarPayload } from "@/lib/ops-ota-links-model";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import type { Dictionary } from "@/lib/i18n";
 import { monthHeaderLabels } from "@/lib/ops-month-labels";
@@ -150,7 +152,8 @@ type Overlay =
   | { kind: "reservation"; placement: OpsReservationPlacement }
   | { kind: "booking"; room: BookingPanelRoom; checkIn: string; checkOut: string }
   | { kind: "cellHistory"; roomKey: string; date: string }
-  | { kind: "blockInfo"; block: OpsCalendarBlock; roomTitle: string };
+  | { kind: "blockInfo"; block: OpsCalendarBlock; roomTitle: string }
+  | { kind: "ota"; roomKey: string; title: string };
 
 const BASE_PATH = "/mobile/ops/calendar";
 /** 칸 폭 · 트랙. CSS(`mobile-ops-calendar.css`)의 같은 이름 변수와 짝이다. */
@@ -211,6 +214,7 @@ export function MobileOpsCalendar({
   historyAlerts,
   jump,
   nav,
+  ota,
   properties,
   rows: rowsProp,
   selectedProperties,
@@ -233,6 +237,11 @@ export function MobileOpsCalendar({
   historyAlerts: number;
   jump: Jump;
   nav: Nav;
+  /**
+   * 「OTA 바로가기」(2026-12-03). 권한 A(판매 캘린더 + 룸 링크)를 통과했을 때만 서버가 보낸다 — `null` 이면 도구줄의
+   * 「OTA 바로가기」 줄 · 예약 상세의 「…에서 이 예약 열기」를 그리지 않는다.
+   */
+  ota: OpsOtaCalendarPayload | null;
   properties: PropertyPill[];
   rows: OpsGridRowData[];
   selectedProperties: string[];
@@ -1471,6 +1480,7 @@ export function MobileOpsCalendar({
     hadDockRef.current = hasDock;
   }, [days, hasDock, nav.statusFilter, rooms, rows]);
   const selRoomCount = new Set(selection.map((cell) => cell.roomKey)).size;
+  const otaRow = ota && selRoomCount === 1 && selection[0] ? rowByKey.get(selection[0].roomKey) ?? null : null;
   const scopeActive = isScopeActive(scope);
   const panelKind = overlay && (overlay.kind === "price" || overlay.kind === "minstay" || overlay.kind === "block") ? overlay.kind : null;
 
@@ -1874,6 +1884,23 @@ export function MobileOpsCalendar({
             canWrite={canWrite}
             labels={{ block: copy.mActBlock, clear: copy.mClearSel, minStay: copy.mActMinStay, price: copy.mActPrice }}
             onClear={clearSelection}
+            ota={
+              // 객실 하나만 골랐을 때만 — 객실 이름 탭은 어느 폭에서나 객실 축 선택이라 바로가기는 도구줄 한 줄로 둔다.
+              ota && selRoomCount === 1 && otaRow
+                ? {
+                    label: copy.otaShortcut,
+                    onClick: () =>
+                      setOverlay({
+                        kind: "ota",
+                        roomKey: otaRow.room.key,
+                        title:
+                          otaRow.room.displayRoomLabel === otaRow.room.propertyName
+                            ? bName(otaRow.room.propertyName)
+                            : `${roomName(otaRow.room)} · ${bName(otaRow.room.propertyName)}`,
+                      }),
+                  }
+                : null
+            }
             onOpen={(kind) => setOverlay({ kind })}
             summary={
               scopeSummary
@@ -2314,12 +2341,29 @@ export function MobileOpsCalendar({
         </BottomSheet>
       )}
 
+      {overlay?.kind === "ota" && ota && (
+        // 「OTA 바로가기」(2026-12-03, 시안 K2d3tnEp…) — 공용 BottomSheet(X 없음 · 태블릿은 가운데 카드). 제목은 작고 회색.
+        <BottomSheet ariaLabel={copy.otaShortcut} className="flex max-h-[88dvh] flex-col" onClose={() => setOverlay(null)}>
+          <p className="ota-sheet__title">{overlay.title}</p>
+          <OpsOtaLinksBody
+            copy={copy}
+            guestAction="share"
+            key={overlay.roomKey}
+            onNotice={(text, tone) => showToast({ kind: tone, text })}
+            roomKey={overlay.roomKey}
+            roomLabel={overlay.title}
+            size="sheet"
+          />
+        </BottomSheet>
+      )}
+
       {overlay?.kind === "reservation" && (
         // 예약 상세 · 수정 · 취소 — 모바일 전용 시트(시안 v3 5a~5d). 높이 고정(불러오는 동안 튀지 않게).
         <BottomSheet ariaLabel={copy.rpTitle} className="flex h-[88dvh] flex-col" onClose={() => setOverlay(null)}>
           {({ close }) => (
             <MobileOpsReservationSheet
               canWrite={canWrite}
+              otaHotelIds={ota?.bookingHotelIds ?? null}
               bar={overlay.placement.bar}
               copy={copy}
               key={overlay.placement.bar.id}
@@ -2513,6 +2557,7 @@ function MobileOpsDock({
   labels,
   onClear,
   onOpen,
+  ota,
   summary,
 }: {
   /** 없으면 가격 · 최소숙박 · 차단 단추를 숨긴다(칸 이력 같은 보기 단추만). */
@@ -2522,6 +2567,8 @@ function MobileOpsDock({
   labels: { price: string; minStay: string; block: string; clear: string };
   onClear: () => void;
   onOpen: (kind: PanelKind) => void;
+  /** 「OTA 바로가기」 한 줄(2026-12-03) — 객실 하나 · 권한 A 일 때만. */
+  ota: { label: string; onClick: () => void } | null;
   summary: string;
 }) {
   const [dragY, setDragY] = useState(0);
@@ -2603,6 +2650,12 @@ function MobileOpsDock({
             </button>
           ))}
         </div>
+      )}
+      {ota && (
+        <button className="mops-dock__act mops-dock__ota" onClick={ota.onClick} type="button">
+          <ExternalLink aria-hidden />
+          {ota.label}
+        </button>
       )}
     </div>
   );

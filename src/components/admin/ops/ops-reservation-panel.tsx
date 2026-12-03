@@ -27,6 +27,7 @@ import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building
 import { GuestLocalTime, guestCountryOf, hasGuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { isPendingBarKind } from "@/components/admin/ops/ops-bar-kind";
 import { OpsReservationMessages, type ReservationMessagesCopy } from "@/components/admin/ops/ops-reservation-messages";
+import { OpsOtaReservationLink, type OtaCopy } from "@/components/admin/ops/ops-ota-links";
 import "./ops-calendar-panels-white.css";
 
 /**
@@ -212,6 +213,7 @@ export function OpsReservationPanel({
   nights,
   onClose,
   onMoved,
+  otaHotelIds,
   propertyName,
   roomIds,
   roomKey,
@@ -221,7 +223,7 @@ export function OpsReservationPanel({
   bar: OpsCalendarBar;
   /** 판매 캘린더를 바꿀 수 있나(`ops_calendar.write`) — 없으면 수정 · 옮기기 · 취소 없이 닫기만(서버도 막는다). */
   canWrite?: boolean;
-  copy: ReservationCardCopy & SpwCopy;
+  copy: ReservationCardCopy & SpwCopy & Pick<OtaCopy, "otaOpenReservationAirbnb" | "otaOpenReservationBooking">;
   localeTag: string;
   /** 같은 건물의 줄 전부 — 「객실 옮기기」 후보. 비면 버튼을 숨긴다. */
   moveRooms?: MoveRoom[];
@@ -229,6 +231,11 @@ export function OpsReservationPanel({
   onClose: () => void;
   /** 옮긴 뒤 — 격자가 토스트 · 되돌리기를 띄운다. */
   onMoved?: (moved: MovedReservation) => void;
+  /**
+   * 「OTA 바로가기」(2026-12-03) — 권한 A 를 통과했을 때만 오는 건물 → Booking.com 숙소 ID. 없으면(`null`) 예약 번호 아래
+   * 「Airbnb/Booking.com 에서 이 예약 열기」를 그리지 않는다.
+   */
+  otaHotelIds?: Record<string, string> | null;
   propertyName: string;
   /** 예약 수정의 겹침 검사가 쓴다 — 그 행의 우리 `rooms.id`. */
   roomIds: string[];
@@ -578,6 +585,16 @@ export function OpsReservationPanel({
                     detail.cancelledAt ? stamp(detail.cancelledAt, localeTag) : null,
                   )}
                 </dl>
+                {/* 채널 예약 상세로 바로(2026-12-03) — 채널 번호 · 권한 A · (Booking.com 은) 숙소 ID 가 있을 때만. */}
+                <OpsOtaReservationLink
+                  channel={bar.channel}
+                  className="ota-resv spw-ota"
+                  copy={copy}
+                  hotelIds={otaHotelIds}
+                  propertyName={propertyName}
+                  reference={detail.channelReference}
+                  roomKey={roomKey}
+                />
               </section>
             </>
           )}

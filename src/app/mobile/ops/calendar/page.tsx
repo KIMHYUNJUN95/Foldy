@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { MobileOpsCalendar } from "@/components/mobile/ops/mobile-ops-calendar";
+import { loadOpsOtaCalendarPayload } from "@/lib/room-links";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
@@ -78,7 +79,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
     resolveOpsCalendarStatusFilter(session.user.id, { cancelled: params.cancelled, show: params.show }),
   ]);
   const showParam = serializeOpsStatusFilter(statusFilter);
-  const [data, badges, historyAlerts, credit] = await Promise.all([
+  const [data, badges, historyAlerts, credit, ota] = await Promise.all([
     getOpsCalendarData(session, {
       mode,
       month: params.ym,
@@ -93,6 +94,8 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
     countOpsHistoryAlerts(getSupabaseServiceClient(), session.organization.id),
     // Beds24 크레딧 한 줄의 첫 값 — 우리 DB 기록만 읽는다. 실패하면 줄을 안 그린다(캘린더는 그대로 연다).
     getBeds24CreditSnapshot(session.organization.id).catch(() => null),
+    // 「OTA 바로가기」 — 룸 링크 권한(권한 A)이 없으면 null 이라 링크 데이터가 브라우저로 가지 않는다.
+    loadOpsOtaCalendarPayload(session).catch(() => null),
   ]);
   // 서버 그림과 브라우저 첫 그림이 같은 카운트다운을 쓰게 — 그린 시각을 함께 넘긴다.
   const renderedAt = nowMs();
@@ -134,6 +137,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
         credit={{ copy: dictionary.beds24Credit, initial: credit, serverNow: renderedAt }}
         days={data.days}
         historyAlerts={historyAlerts}
+        ota={ota}
         jump={{
           base: {
             mode: data.mode,

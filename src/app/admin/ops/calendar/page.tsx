@@ -12,6 +12,7 @@ import { countOpsHistoryAlerts } from "@/lib/beds24/ops-history-alerts";
 import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOpsCalendarData, OPS_CALENDAR_ROLLING_DAYS } from "@/lib/ops-calendar";
+import { loadOpsOtaCalendarPayload } from "@/lib/room-links";
 import { scheduleOpsCalendarOpenRefresh } from "@/lib/ops-calendar-open-refresh";
 import { resolveOpsCalendarMode } from "@/lib/ops-calendar-mode-preference";
 import { resolveOpsCalendarStatusFilter } from "@/lib/ops-calendar-status-filter-preference";
@@ -86,7 +87,7 @@ export default async function OpsCalendarPage({
     resolveOpsCalendarStatusFilter(session.user.id, { cancelled: params.cancelled, show: params.show }),
   ]);
   const showParam = serializeOpsStatusFilter(statusFilter);
-  const [data, historyAlerts] = await Promise.all([
+  const [data, historyAlerts, ota] = await Promise.all([
     getOpsCalendarData(session, {
       mode,
       month: params.ym,
@@ -95,6 +96,8 @@ export default async function OpsCalendarPage({
       statusFilter,
     }),
     countOpsHistoryAlerts(getSupabaseServiceClient(), session.organization.id),
+    // 「OTA 바로가기」 — 룸 링크 권한(권한 A)이 없으면 null 이라 링크 데이터가 브라우저로 가지 않는다.
+    loadOpsOtaCalendarPayload(session).catch(() => null),
   ]);
 
   const isRolling = data.mode === "rolling";
@@ -189,6 +192,7 @@ export default async function OpsCalendarPage({
           days={data.days}
           hasRates={data.hasRates}
           historyAlerts={historyAlerts}
+          ota={ota}
           navBar={
             <>
               <div className="ops__seg scw-seg">

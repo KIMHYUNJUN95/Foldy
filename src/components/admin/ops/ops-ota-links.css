@@ -1,0 +1,292 @@
+/*
+ * 판매 캘린더 「OTA 바로가기」(2026-12-03, 시안 K2d3tnEp…) — 모바일 시트 본문 · PC 팝오버 · 예약 상세 버튼.
+ * 구분선은 공용 규칙(0.5px #E4E3E9, 글자 시작점부터). 카드 테두리 · 왼쪽 막대 없음.
+ */
+.ota {
+  --ota-row: 56px;
+  --ota-pad: 20px;
+  --ota-ico: 18px;
+  --ota-gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 12px;
+}
+.ota--popover {
+  --ota-row: 40px;
+  --ota-pad: 14px;
+  gap: 4px;
+  padding: 6px 0;
+}
+@media (pointer: coarse) {
+  .ota--popover {
+    --ota-row: 48px;
+  }
+}
+
+.ota__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px var(--ota-pad) 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b6a75;
+}
+.ota__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+.ota__dot.is-airbnb {
+  background: #ff385c;
+}
+.ota__dot.is-booking {
+  background: #003b95;
+}
+
+.ota__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ota__rows > li {
+  position: relative;
+}
+/* 줄 사이 구분선 — 글자 시작점(아이콘 다음)부터. */
+.ota__rows > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: calc(var(--ota-pad) + var(--ota-ico) + var(--ota-gap));
+  height: 0.5px;
+  background: #e4e3e9;
+}
+.ota__row {
+  display: flex;
+  align-items: center;
+  gap: var(--ota-gap);
+  width: 100%;
+  min-height: var(--ota-row);
+  padding: 0 var(--ota-pad);
+  border: 0;
+  background: transparent;
+  color: var(--foreground, #17161c);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.ota--popover .ota__row {
+  font-size: 14px;
+}
+.ota__row:hover {
+  background: #f6f5f9;
+}
+.ota__row:focus-visible {
+  outline: 2px solid var(--primary, #7a52e6);
+  outline-offset: -2px;
+}
+.ota__ico {
+  flex: none;
+  color: #6b6a75;
+}
+.ota__ico.is-done {
+  color: var(--primary, #7a52e6);
+}
+.ota__row .is-failed {
+  color: #c4364b;
+}
+
+.ota__note {
+  margin: 0;
+  padding: 14px var(--ota-pad);
+  font-size: 14px;
+  color: #6b6a75;
+}
+.ota__retry,
+.ota__again {
+  align-self: flex-start;
+  margin: 0 var(--ota-pad);
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #f2f1f6;
+  color: var(--foreground, #17161c);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ota__again {
+  margin: 0 0 0 auto;
+}
+
+.ota__connect {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px var(--ota-pad) 4px;
+}
+.ota__empty {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #4b4a55;
+}
+.ota__found {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border-radius: 12px;
+  background: #f6f5f9;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ota__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ota__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #e4e3e9;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  font: inherit;
+  font-size: 16px;
+}
+.ota__input:focus {
+  outline: 2px solid var(--primary, #7a52e6);
+  outline-offset: -1px;
+}
+.ota__primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--primary, #7a52e6);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ota--popover .ota__primary {
+  min-height: 40px;
+  font-size: 14px;
+}
+.ota__primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ota__error {
+  margin: 0;
+  font-size: 13px;
+  color: #c4364b;
+}
+
+/* ── PC 팝오버 — 객실 이름 칸에 붙는다. 열 때 트리거 쪽에서 살짝 커지며 나타난다. ── */
+.ota-pop {
+  position: fixed;
+  z-index: 60;
+  width: 320px;
+  max-height: min(420px, calc(100vh - 24px));
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  box-shadow:
+    0 12px 32px rgba(23, 22, 28, 0.14),
+    0 0 0 0.5px rgba(23, 22, 28, 0.08);
+  transform-origin: var(--ota-origin, top left);
+  animation: ota-pop-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ota-pop__title {
+  margin: 0;
+  padding: 12px 14px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #6b6a75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes ota-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ota-pop {
+    animation: none;
+  }
+}
+
+/* ── 모바일 시트 제목(객실 · 건물, 작고 회색) ── */
+.ota-sheet__title {
+  margin: 0;
+  padding: 2px 20px 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b6a75;
+}
+
+/* ── 예약 상세 「…에서 이 예약 열기」 ── */
+.ota-resv {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: #f3eefe;
+  color: #5b36c4;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ota-resv:hover {
+  background: #ebe3fd;
+}
+.ota-resv:focus-visible {
+  outline: 2px solid var(--primary, #7a52e6);
+  outline-offset: 2px;
+}
+.ota-resv--row {
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.ota-resv.spw-ota {
+  margin-top: 10px;
+}
+
+.ota-resv.msw-ota {
+  margin-top: 10px;
+}

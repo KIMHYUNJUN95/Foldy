@@ -1300,3 +1300,6 @@ a.mops-pill { padding-inline: 14px; }
 .mbs-fill i.a { background: var(--mops-abnb); }
 .mbs-fill i.k { background: var(--mops-bkng); }
 .mbs-fill.on { border-color: var(--primary); background: color-mix(in oklab, var(--primary) 9%, white); color: var(--primary); }
+
+/* 「OTA 바로가기」 한 줄(2026-12-03, 시안 K2d3tnEp…) — 객실 하나만 골랐을 때 도구줄 맨 아래 전체 폭. 「막기」처럼 중립. */
+.mops-dock__act.mops-dock__ota { width: 100%; height: 48px; }

@@ -2,6 +2,7 @@
 
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -109,6 +110,8 @@ import { OPS_OPEN_RESERVATION_EVENT } from "@/components/shell/admin-guest-searc
 import { loadOpsReservationPlacement } from "@/actions/ops-calendar-search";
 import { submitReservationMove } from "@/actions/ops-calendar";
 import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building-names";
+import { OpsOtaPopover, type OtaCopy } from "@/components/admin/ops/ops-ota-links";
+import type { OpsOtaCalendarPayload } from "@/lib/ops-ota-links-model";
 import {
   channelDisplayName,
   reservationMoveErrorText,
@@ -178,7 +181,7 @@ type Copy = {
   SalesSummaryCopy & { ssButton: string } &
   PriceWinsCopy &
   VacantGapsCopy & { vgToggle: string; vgHint: string; vgBack: string } &
-  RecentBookingsCopy & OpsStatusFilterCopy & {
+  RecentBookingsCopy & OpsStatusFilterCopy & OtaCopy & {
     rbToggle: string;
     pwToggle: string;
     pwList: string;
@@ -396,6 +399,8 @@ function blockGeometry(days: OpsCalendarDay[], startDate: string, endDate: strin
 /** 행이 부르는 동작. **참조가 안 바뀌는** 한 객체(ref)로 넘겨 행 메모가 깨지지 않게 한다. */
 type GridRowActions = {
   toggleRoomRow: (roomKey: string) => void;
+  /** 편집 중이 아닐 때 객실 이름을 누름 — 「OTA 바로가기」 팝오버(2026-12-03). */
+  openOta: (room: OpsCalendarRoom, anchor: HTMLElement) => void;
   startDraft: (room: BookingPanelRoom, date: string) => void;
   cancelDraft: () => void;
   commitDraft: (room: BookingPanelRoom, checkIn: string, checkOut: string) => void;
@@ -442,6 +447,8 @@ type GridRowProps = {
   large: boolean;
   /** 객실 축 선택에 이 행이 들어 있나. */
   scopeOn: boolean;
+  /** 「OTA 바로가기」를 쓸 수 있나(권한 A — 페이지가 `ota` 를 보냈을 때만). 편집 중이 아니면 이름이 버튼이 된다. */
+  otaEnabled: boolean;
   /** 이 행의 가격 개입 성공 막대 id(`|` 로 이음). 「가격 개입 성공」을 켰을 때만 채운다. */
   winIds: string;
   /** 「최근 예약」을 켰을 때 그중 가격 개입 성공에도 잡힌 막대 id(`|` 로 이음) — 막대 앞에 내림 화살표(2026-10-28). */
@@ -485,6 +492,7 @@ const OpsGridRow = memo(function OpsGridRow({
   priceWinsOnly,
   row,
   scopeOn,
+  otaEnabled,
   selectedDates,
   confirmedHidden,
   canWrite,
@@ -591,7 +599,20 @@ const OpsGridRow = memo(function OpsGridRow({
         {/* 선택 모드에서만 나오는 네모. 누를 수 있다는 것과 켜졌다는 것을
             한 번에 말한다 — 객실명만으로는 눌러도 되는지 알 수 없다. */}
         {editMode && <span className="opsg__rbox" />}
-        <span className="opsg__rn">{bRoom(room.displayRoomLabel)}</span>
+        {otaEnabled && !editMode ? (
+          // 편집 중이 아니면 이름 = 「OTA 바로가기」(2026-12-03). 편집 중엔 지금처럼 객실 축 고르기만.
+          <button
+            aria-haspopup="dialog"
+            className="opsg__rn opsg__rnbtn"
+            onClick={(event) => actions.current.openOta(room, event.currentTarget)}
+            title={copy.otaShortcut}
+            type="button"
+          >
+            {bRoom(room.displayRoomLabel)}
+          </button>
+        ) : (
+          <span className="opsg__rn">{bRoom(room.displayRoomLabel)}</span>
+        )}
       </div>
       <div className="opsg__tracks">
         {/* 가격. 값이 없으면 대시 — **0원이 아니다.** */}
@@ -832,6 +853,7 @@ export function OpsCalendarGrid({
   hasRates,
   historyAlerts,
   navBar,
+  ota,
   properties,
   propertyPicker,
   rows,
@@ -851,6 +873,11 @@ export function OpsCalendarGrid({
   hasRates: boolean;
   /** 도구 줄 왼쪽 — 30일/월간 · 앞뒤 · 날짜 점프 · 오늘(서버가 만든 이동). */
   navBar: ReactNode;
+  /**
+   * 「OTA 바로가기」(2026-12-03). 권한 A(판매 캘린더 + 룸 링크)를 통과했을 때만 서버가 보낸다 — `null` 이면 객실 이름
+   * 팝오버 · 예약 상세의 「…에서 이 예약 열기」를 그리지 않는다. 링크 주소는 열 때 공용 액션으로 따로 받는다.
+   */
+  ota: OpsOtaCalendarPayload | null;
   /** 건물 드롭다운(`OpsPropertyTabs`). 평소엔 도구 줄 오른쪽, 편집 중엔 범위 바의 「건물」. */
   propertyPicker: ReactNode;
   /** 범례 앞 상태 — 「객실 N · 가격 실시간 반영 중」, 낡았으면 빨강. */
@@ -1416,6 +1443,13 @@ export function OpsCalendarGrid({
     return recent.bookings.filter((booking) => visible.has(booking.roomKey));
   }, [recent.bookings, serverRooms]);
   const recentIds = useMemo(() => new Set((recentBookings ?? []).map((booking) => booking.reservationId)), [recentBookings]);
+  /** 「OTA 바로가기」 팝오버 — 누른 객실 이름 칸에 붙는다. */
+  const [otaPop, setOtaPop] = useState<{ anchor: HTMLElement; label: string; roomKey: string } | null>(null);
+  const closeOtaPop = useCallback(() => setOtaPop(null), []);
+  // 편집 모드로 들어가면 닫는다(렌더 중 조정 — 다시 나와도 저절로 열리지 않게).
+  if (editMode && otaPop) setOtaPop(null);
+  // 건물 · 빈방 필터가 바뀌어 그 줄이 표에서 빠졌으면 닫는다(떠 있는 팝오버가 없는 줄을 가리키지 않게).
+  if (otaPop && !rooms.some((room) => room.key === otaPop.roomKey)) setOtaPop(null);
   const [openBar, setOpenBar] = useState<{
     bar: OpsCalendarBar;
     roomLabel: string;
@@ -2075,6 +2109,7 @@ export function OpsCalendarGrid({
     consumeClick: () => false,
     holdBar: () => undefined,
     openBar: () => undefined,
+    openOta: () => undefined,
     startDraft: () => undefined,
     toggleRoomRow: () => undefined,
   });
@@ -2099,6 +2134,14 @@ export function OpsCalendarGrid({
         setBookingDraft({ checkIn: date, room });
       },
       toggleRoomRow,
+      openOta: (room, anchor) => {
+        cancelDraft();
+        setOtaPop((current) =>
+          current?.roomKey === room.key
+            ? null
+            : { anchor, label: `${bRoom(room.displayRoomLabel)} · ${bName(room.propertyName)}`, roomKey: room.key },
+        );
+      },
       holdBar: (bar, room, event) => {
         if (canWrite) moveFns.current.hold(bar, room, event);
       },
@@ -2933,6 +2976,7 @@ export function OpsCalendarGrid({
                 priceWinsOnly={priceWinsOnly || recentOnly}
                 row={row}
                 scopeOn={scope.roomKeys.includes(room.key)}
+                otaEnabled={ota !== null}
                 selectedDates={selectedDatesByRoom.get(room.key) ?? ""}
                 canWrite={canWrite}
                 confirmedHidden={confirmedHidden}
@@ -3228,10 +3272,22 @@ export function OpsCalendarGrid({
         />
       )}
 
+      {otaPop && ota && !editMode && (
+        <OpsOtaPopover
+          anchor={otaPop.anchor}
+          copy={copy}
+          key={otaPop.roomKey}
+          onClose={closeOtaPop}
+          roomKey={otaPop.roomKey}
+          roomLabel={otaPop.label}
+        />
+      )}
+
       {openBar && (
         <OpsReservationPanel
           bar={openBar.bar}
           canWrite={canWrite}
+          otaHotelIds={ota?.bookingHotelIds ?? null}
           key={openBar.bar.id}
           localeTag={copy.localeTag}
           propertyName={openBar.propertyName}

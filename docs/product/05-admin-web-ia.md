@@ -1653,6 +1653,10 @@ Management Console" → Current Implementation Note.
   `pickRowCopyUnit`(쉬는 계정 제외), 저장은 `expectedUpdatedAt` 로 먼저 고친 사람 보호(2026-12-03).
 - 스타일은 `src/components/admin/ops/room-links-white.css`(`.adm .rlw-*`, 콘솔 토큰만). 문구는 `dictionary.roomLinks`(ko/ja/en, 표 화면은 `roomLinks.white`).
 - 도메인 계약: `docs/product/35-room-links.md`.
+- **판매 캘린더 「OTA 바로가기」(2026-12-03)** — 판매 캘린더 + 룸 링크 권한이 둘 다 있으면(권한 A, 서버가 거른다) 편집 모드가 아닐 때
+  객실 이름이 단추가 되고, 누르면 이름 칸에 붙는 320px 팝오버(Airbnb · Booking.com 묶음, 줄 40px · 터치 48px, Esc · 바깥 클릭 닫기).
+  링크가 없으면 「복사한 주소 붙여 넣기」로 그 자리에서 연결. 예약 패널 「예약」 묶음에는 「Airbnb/Booking.com에서 이 예약 열기」(40px 옅은 보라, 새 탭).
+  열 너비 · 편집 모드 선택은 그대로. 자세히는 35번 「판매 캘린더 OTA 바로가기」.
 
 ## 권한 없음 화면 (2026-10-21)
 

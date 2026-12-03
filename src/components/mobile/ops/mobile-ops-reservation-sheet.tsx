@@ -46,6 +46,7 @@ import { isPendingBarKind } from "@/components/admin/ops/ops-bar-kind";
 import { OpsReservationMessages } from "@/components/admin/ops/ops-reservation-messages";
 import { useBuildingName } from "@/components/shared/building-names";
 import { GuestLocalTime, guestCountryOf, hasGuestLocalTime } from "@/components/shared/guest-local-time";
+import { OpsOtaReservationLink, type OtaCopy } from "@/components/admin/ops/ops-ota-links";
 
 /**
  * 모바일 예약 시트 — 상세 · 수정 · 취소. Claude Design 시안 `5a 예약 상세 · 수기 예약 시트 v3`(5a~5d, 2026-10-02 사용자 확정).
@@ -63,7 +64,8 @@ import { GuestLocalTime, guestCountryOf, hasGuestLocalTime } from "@/components/
  * - 저장 · 취소가 되면 부모가 시트를 닫고 알림을 띄운다.
  */
 
-export type MobileReservationSheetCopy = ReservationCardCopy & {
+export type MobileReservationSheetCopy = ReservationCardCopy &
+  Pick<OtaCopy, "otaOpenReservationAirbnb" | "otaOpenReservationBooking"> & {
   mrArrival: string;
   mrRefCopy: string;
   mrEditShort: string;
@@ -135,6 +137,7 @@ export function MobileOpsReservationSheet({
   onCancelled,
   onMoved,
   onSaved,
+  otaHotelIds,
   propertyName: rawPropertyName,
   roomIds,
   roomKey,
@@ -155,6 +158,8 @@ export function MobileOpsReservationSheet({
   moveRooms?: MoveRoom[];
   /** 옮긴 뒤 — 부모가 시트를 닫고 알림. */
   onMoved?: (moved: MovedReservation) => void;
+  /** 「OTA 바로가기」(2026-12-03) — 권한 A 일 때만 오는 건물 → Booking.com 숙소 ID. 없으면 「…에서 이 예약 열기」 줄 없음. */
+  otaHotelIds?: Record<string, string> | null;
   propertyName: string;
   roomIds: string[];
   roomKey: string;
@@ -470,6 +475,16 @@ export function MobileOpsReservationSheet({
                 {row("booked", copy.rpBookedAt, detail.bookedAt ? stamp(detail.bookedAt, localeTag) : null)}
                 {row("mod", copy.rpModifiedAt, detail.modifiedAt ? stamp(detail.modifiedAt, localeTag) : null)}
                 {row("cxl", copy.rpCancelledAt, detail.cancelledAt ? stamp(detail.cancelledAt, localeTag) : null)}
+                {/* 채널 예약 상세로 바로(2026-12-03) — 수기 예약 · 번호 없음 · 권한 없음이면 그리지 않는다. */}
+                <OpsOtaReservationLink
+                  channel={bar.channel}
+                  className="ota-resv ota-resv--row msw-ota"
+                  copy={copy}
+                  hotelIds={otaHotelIds}
+                  propertyName={rawPropertyName}
+                  reference={detail.channelReference}
+                  roomKey={roomKey}
+                />
               </div>
             </>
           )}

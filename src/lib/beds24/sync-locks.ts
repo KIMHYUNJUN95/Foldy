@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreditSignal } from "@/lib/beds24/calendar-client";
+import { beds24ScopedName, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import type { Database } from "@/types/database";
 
 /**
@@ -80,12 +81,22 @@ export async function acquireBeds24Lock(
   ttlMs: number,
 ): Promise<LockResult> {
   const lockId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  const claimed = await supabase.rpc("beds24_try_lock", {
-    p_lock_id: lockId,
-    p_locked_by: lockedBy,
-    p_name: name,
-    p_ttl_ms: Math.round(ttlMs),
-  });
+  // 연결 범위 안이면 '<이름>:<연결 id>' + integration_id(연결이 지워지면 잠금도 같이) — 202612030301.
+  const credential = currentBeds24Credential();
+  const claimed = credential
+    ? await supabase.rpc("beds24_try_integration_lock", {
+        p_integration_id: credential.integrationId,
+        p_lock_id: lockId,
+        p_locked_by: lockedBy,
+        p_name: name,
+        p_ttl_ms: Math.round(ttlMs),
+      })
+    : await supabase.rpc("beds24_try_lock", {
+        p_lock_id: lockId,
+        p_locked_by: lockedBy,
+        p_name: name,
+        p_ttl_ms: Math.round(ttlMs),
+      });
   if (claimed.error) {
     console.error("[beds24/lock] claim failed", { error: claimed.error, name });
     return { acquired: false, lockId: null, reason: "error" };
@@ -106,7 +117,7 @@ export async function releaseBeds24Lock(
   lockId: string | null,
 ): Promise<void> {
   if (!lockId) return;
-  const released = await supabase.rpc("beds24_release_lock", { p_lock_id: lockId, p_name: name });
+  const released = await supabase.rpc("beds24_release_lock", { p_lock_id: lockId, p_name: beds24ScopedName(name) });
   if (released.error) {
     console.error("[beds24/lock] release failed", { error: released.error, name });
     return;
@@ -129,7 +140,7 @@ export async function getBeds24Cooldown(supabase: Client): Promise<CooldownState
   const result = await supabase
     .from("beds24_sync_locks")
     .select("expires_at, reason")
-    .eq("name", API_COOLDOWN)
+    .eq("name", beds24ScopedName(API_COOLDOWN))
     .maybeSingle();
   const row = result.data as { expires_at: string; reason: string | null } | null;
   if (!row) return { active: false, reason: null, remainingSec: 0, until: null };
@@ -154,14 +165,16 @@ export async function activateBeds24Cooldown(
 ): Promise<number> {
   const cooldownSec = resolveCooldownSeconds(args.resetInSec, args.fallbackSec);
   const nowIso = new Date().toISOString();
+  const credential = currentBeds24Credential();
   await supabase.from("beds24_sync_locks").upsert(
     {
       expires_at: new Date(Date.now() + cooldownSec * 1000).toISOString(),
       locked_at: nowIso,
       locked_by: "beds24-api",
-      name: API_COOLDOWN,
+      name: beds24ScopedName(API_COOLDOWN),
       reason: args.reason,
       updated_at: nowIso,
+      ...(credential ? { integration_id: credential.integrationId } : {}),
     },
     { onConflict: "name" },
   );

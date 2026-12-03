@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 import { resolveBeds24AccessToken } from "./access-token";
@@ -246,7 +246,7 @@ export async function relinkReviewRooms(input: {
 
   // ── Beds24 조회 (크레딧을 쓰는 유일한 경로) ────────────────────────────────
   if (allowLookup && needLookup.length > 0) {
-    const env = getOptionalBeds24ApiEnv();
+    const env = currentBeds24ApiEnv();
     if (!env) {
       skipped.push("relink:missing-env");
     } else {

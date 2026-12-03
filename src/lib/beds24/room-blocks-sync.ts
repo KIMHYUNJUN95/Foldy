@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
 import { tokyoDateOf } from "@/lib/tokyo-date";
@@ -73,7 +73,9 @@ function readString(record: JsonRecord, keys: string[]): string | null {
 }
 
 async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
-  const env = getOptionalBeds24ApiEnv();
+  const credential = currentBeds24Credential();
+  if (credential) return credential.resolveToken();
+  const env = currentBeds24ApiEnv();
   if (!env) return { ok: false, skipped: "room-blocks:missing-env" };
   if (env.accessToken) return { ok: true, token: env.accessToken };
   if (!env.refreshToken) return { ok: false, skipped: "room-blocks:missing-token" };
@@ -185,7 +187,7 @@ async function fetchBlackoutSegments(
   window: { from: string; to: string },
   onlyPropertyIds?: ReadonlySet<string>,
 ): Promise<FetchOutcome> {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return {
       blocks: [],

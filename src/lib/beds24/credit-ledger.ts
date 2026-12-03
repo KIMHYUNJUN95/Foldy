@@ -4,6 +4,8 @@ import { after } from "next/server";
 import type { Database } from "@/types/database";
 import { recordBeds24AccountCredit } from "@/lib/beds24/account-credit";
 import { readBeds24Credits } from "@/lib/beds24/credits";
+import { currentBeds24Credential } from "@/lib/beds24/credential-context";
+import { beds24IntegrationCredentialKey } from "@/lib/beds24/integration-rules";
 import {
   BEDS24_DEFAULT_CREDENTIAL_KEY,
   type Beds24CreditActor,
@@ -116,17 +118,20 @@ export function resolveBeds24CreditContext(
   scope: Beds24CreditScope | undefined = scopeStorage.getStore(),
 ): Beds24CreditCallContext {
   // 범위의 job(크론 · 워커 입구)이 호출 지점 job 보다 이긴다 — 요금 작업 크론이 「calendar」로 남지 않게.
+  const credential = currentBeds24Credential();
   const actor: Beds24CreditActor =
     scope?.actor?.kind === "user"
       ? scope.actor
       : { kind: "auto", job: (scope?.actor?.kind === "auto" ? scope.actor.job : undefined) ?? hint.job ?? "unknown" };
   return {
-    organizationId: hint.organizationId ?? scope?.organizationId ?? null,
+    organizationId: hint.organizationId ?? scope?.organizationId ?? credential?.organizationId ?? null,
     feature: hint.feature ?? scope?.feature ?? inferBeds24CreditFeature(url, method),
     actor,
     action: hint.action ?? inferBeds24CreditAction(url, method),
     itemCount: hint.itemCount ?? null,
-    credentialKey: hint.credentialKey ?? BEDS24_DEFAULT_CREDENTIAL_KEY,
+    credentialKey:
+      hint.credentialKey ??
+      (credential ? beds24IntegrationCredentialKey(credential.integrationId) : BEDS24_DEFAULT_CREDENTIAL_KEY),
   };
 }
 
@@ -235,9 +240,17 @@ function accountCreditInput(response: ResponseSnapshot, nowMs: number) {
   };
 }
 
-/** 'account_credit' 은 지금 유일한 토큰(main)의 값이다. 다른 토큰이 생기면 그 토큰 줄을 따로 둔다. */
-function writesAccountCredit(ctx: Beds24CreditCallContext, response: ResponseSnapshot | null): response is ResponseSnapshot {
-  return Boolean(response) && (ctx.credentialKey ?? BEDS24_DEFAULT_CREDENTIAL_KEY) === BEDS24_DEFAULT_CREDENTIAL_KEY;
+const INTEGRATION_KEY_PREFIX = "integration:";
+
+/**
+ * 계정 크레딧 줄 — 'main'(env 토큰) = 'account_credit', 'integration:<id>' = 'account_credit:<id>'(0-C-2b-1).
+ * 그 밖의 열쇠는 쓰지 않는다(undefined).
+ */
+function accountCreditTarget(ctx: Beds24CreditCallContext): { integrationId: string | null } | undefined {
+  const key = ctx.credentialKey ?? BEDS24_DEFAULT_CREDENTIAL_KEY;
+  if (key === BEDS24_DEFAULT_CREDENTIAL_KEY) return { integrationId: null };
+  if (key.startsWith(INTEGRATION_KEY_PREFIX)) return { integrationId: key.slice(INTEGRATION_KEY_PREFIX.length) };
+  return undefined;
 }
 
 async function recordCall(ctx: Beds24CreditCallContext, response: Response | null): Promise<void> {
@@ -254,11 +267,15 @@ async function recordCall(ctx: Beds24CreditCallContext, response: Response | nul
         if (supabase) await insertUsageRow(supabase, row, signal);
       }),
     );
-    if (!writesAccountCredit(ctx, snapshot)) return;
+    const target = accountCreditTarget(ctx);
+    if (!snapshot || !target) return;
     const account = withDeadline("account write", async (signal) => {
       const supabase = await clientPromise;
       if (supabase) {
-        await recordBeds24AccountCredit(supabase, accountCreditInput(snapshot, nowMs), `${ctx.feature}:${ctx.action}`, nowMs, { signal });
+        await recordBeds24AccountCredit(supabase, accountCreditInput(snapshot, nowMs), `${ctx.feature}:${ctx.action}`, nowMs, {
+          signal,
+          integrationId: target.integrationId,
+        });
       }
     });
     keepAliveAfterResponse(account);

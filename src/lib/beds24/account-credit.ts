@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/database";
+import { beds24ScopedName } from "@/lib/beds24/credential-context";
 
 /**
  * Beds24 **계정 전체**의 마지막 크레딧 기록 (2026-11-12, docs/product/47-guest-messaging.md §4-1).
@@ -31,7 +32,8 @@ export async function recordBeds24AccountCredit(
   credit: { remaining: number | null; resetsAt: number | null; requestCost: number | null; limit?: number | null },
   source: string,
   nowMs: number = Date.now(),
-  options: { signal?: AbortSignal } = {},
+  /** integrationId 가 있으면 그 연결의 'account_credit:<id>' 줄(202612030301) — 없거나 null 이면 예전 'account_credit'. */
+  options: { signal?: AbortSignal; integrationId?: string | null } = {},
 ): Promise<void> {
   if (credit.remaining === null && credit.resetsAt === null && credit.requestCost === null) return;
   try {
@@ -47,6 +49,18 @@ export async function recordBeds24AccountCredit(
       ...(credit.resetsAt === null ? { expiresEstimated: true } : {}),
     } as unknown as Json;
     // 덮을지는 DB 함수의 판정표가 정한다 — 마이그레이션 202611180003 주석 · 01 「크레딧 사용 기록」.
+    if (options.integrationId) {
+      const named = supabase.rpc("beds24_record_account_credit_for", {
+        p_name: `${ACCOUNT_CREDIT}:${options.integrationId}`,
+        p_integration_id: options.integrationId,
+        p_expires_at: expiresAt,
+        p_source: source,
+        p_metadata: metadata,
+      });
+      const result = await (options.signal ? named.abortSignal(options.signal) : named);
+      if (result.error) console.error("[beds24/account-credit] write failed", result.error.message);
+      return;
+    }
     const rpcQuery = supabase.rpc("beds24_record_account_credit", {
       p_expires_at: expiresAt,
       p_source: source,
@@ -75,7 +89,7 @@ export async function readBeds24AccountCredit(supabase: Client, nowMs: number = 
   const result = await supabase
     .from("beds24_sync_locks")
     .select("expires_at, metadata")
-    .eq("name", ACCOUNT_CREDIT)
+    .eq("name", beds24ScopedName(ACCOUNT_CREDIT))
     .maybeSingle();
   const row = result.data as { expires_at: string; metadata: unknown } | null;
   if (!row || Date.parse(row.expires_at) <= nowMs) return null;

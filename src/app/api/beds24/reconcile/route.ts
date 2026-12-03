@@ -10,6 +10,9 @@ import {
 import { recordBeds24ReconciliationEvent } from "@/lib/beds24/webhook-events";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { authorizeCronSecretOrVaultToken } from "@/lib/cron-token-auth";
+import { withBeds24Credential } from "@/lib/beds24/credential-context";
+import { runBeds24Targets } from "@/lib/beds24/sync-targets";
+import { beds24IntegrationCredential, resolveBeds24ReservationTargets } from "@/lib/beds24/sync-targets-server";
 
 // Beds24 예약 수집의 운영 보정(안전망).
 //
@@ -50,74 +53,43 @@ function isUuid(value: string | null) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-async function handle(request: NextRequest) {
-  const routeStartedAt = performance.now();
-  if (isBeds24SyncPaused()) {
-    return NextResponse.json({ ok: true, paused: true }, { status: 202 });
-  }
+type ReconcileRun = { status: number; body: Record<string, unknown> };
 
-  const auth = await authorize(request);
-  if (!auth.ok) {
-    return NextResponse.json({ ok: false, error: auth.status === 404 ? "not_found" : "forbidden" }, { status: auth.status });
-  }
-
-  const organizationIdParam = request.nextUrl.searchParams.get("organizationId");
-  if (organizationIdParam && !isUuid(organizationIdParam)) {
-    return NextResponse.json({ ok: false, error: "invalid_organization_id" }, { status: 400 });
-  }
-
-  const supabase = getSupabaseServiceClient();
-
+/** 대상 하나 — env(범위 밖) 또는 연결(범위 안)에서 예약 보정 · 막힌 날 · 「확인 못 함」 다시 읽기 · 기록. 오류는 여기서 받아 500 몸으로. */
+async function reconcileOne(
+  supabase: ReturnType<typeof getSupabaseServiceClient>,
+  organizationId: string | undefined,
+  routeStartedAt: number,
+): Promise<ReconcileRun> {
   try {
-    const result = await backfillBeds24Reservations(supabase, {
-      organizationId: organizationIdParam ?? undefined,
-    });
+    const result = await backfillBeds24Reservations(supabase, { organizationId });
 
-    // 캘린더 블락도 같은 주기로 맞춘다. 블락은 웹훅이 아예 없어서(예약이 아니라 인벤토리
-    // 오버라이드다) **이 경로가 유일한 입구다** — 예약처럼 「웹훅이 주 경로, 여기는 안전망」이
-    // 아니라 여기서 안 가져오면 영영 안 들어온다.
-    //
-    // 예약 정합성과 성패를 묶지 않는다. 블락을 못 읽었다고 예약 결과까지 실패로 보고하면
-    // 워크플로가 빨간불이 되어 「예약이 안 들어온다」는 진짜 신호가 묻힌다.
     let roomBlocks: RoomBlockSyncResult | null = null;
     try {
-      roomBlocks = await syncBeds24RoomBlocks(supabase, {
-        organizationId: organizationIdParam ?? undefined,
-      });
+      roomBlocks = await syncBeds24RoomBlocks(supabase, { organizationId });
     } catch (error) {
       console.error("[beds24/reconcile] room block sync failed", error);
       roomBlocks = null;
     }
 
-    // 「확인 못 함」 표시 예약 다시 읽기 — 증분(`modifiedFrom`)은 Beds24 에서 안 바뀐 예약(지어낸 배달)을 다시 읽지 않아
-    // 표시가 영영 남는다. 블락 뒤에 둔다(블락은 이 경로가 유일한 입구라 먼저). 실패해도 정합 결과와 묶지 않는다.
-    // 예산은 라우트가 쓴 시간에 맞춘다(`min(15초, 45초 − 지난 시간)`) — 8초가 안 남으면 건너뛰고 `skipped_time`.
     let unverifiedRecheck: UnverifiedRecheckResult | null = null;
     try {
       const budgetMs = unverifiedRecheckBudgetMs(performance.now() - routeStartedAt);
       unverifiedRecheck =
         budgetMs === null
           ? { candidates: 0, cleared: 0, cancelled: 0, unavailable: 0, leftoverMarked: 0, stoppedReason: "skipped_time" }
-          : await recheckUnverifiedBeds24Reservations(supabase, {
-              organizationId: organizationIdParam ?? undefined,
-              budgetMs,
-            });
+          : await recheckUnverifiedBeds24Reservations(supabase, { organizationId, budgetMs });
     } catch (error) {
       console.error("[beds24/reconcile] unverified recheck failed", error instanceof Error ? error.message : "unknown");
     }
 
     const httpStatus = result.partial ? 207 : 200;
-    await recordBeds24ReconciliationEvent({
-      supabase,
-      httpStatus,
-      result,
-      organizationId: organizationIdParam ?? null,
-    });
+    await recordBeds24ReconciliationEvent({ supabase, httpStatus, result, organizationId: organizationId ?? null });
 
-    return NextResponse.json(
-      {
+    return {
+      status: httpStatus,
+      body: {
         ok: !result.partial,
-        // 증분에서 0건은 **정상**이다(바뀐 게 없는 날). 창 훑기에서 0건이라야 이상 신호다.
         mode: result.partial
           ? "partial_failure"
           : result.fetchedRows > 0
@@ -129,11 +101,10 @@ async function handle(request: NextRequest) {
         roomBlocks,
         unverifiedRecheck,
       },
-      { status: httpStatus },
-    );
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : "reconcile_failed";
-    console.error("[beds24/reconcile] failed", error);
+    console.error("[beds24/reconcile] failed", message);
     await recordBeds24ReconciliationEvent({
       supabase,
       httpStatus: 500,
@@ -153,11 +124,84 @@ async function handle(request: NextRequest) {
         skipped: ["reconcile_failed"],
         skippedReasons: [],
       },
-      organizationId: organizationIdParam ?? null,
+      organizationId: organizationId ?? null,
       errorMessage: message,
     });
-    return NextResponse.json({ ok: false, error: "reconcile_failed" }, { status: 500 });
+    return { status: 500, body: { ok: false, error: "reconcile_failed" } };
   }
+}
+
+async function handle(request: NextRequest) {
+  const routeStartedAt = performance.now();
+  if (isBeds24SyncPaused()) {
+    return NextResponse.json({ ok: true, paused: true }, { status: 202 });
+  }
+
+  const auth = await authorize(request);
+  if (!auth.ok) {
+    return NextResponse.json({ ok: false, error: auth.status === 404 ? "not_found" : "forbidden" }, { status: auth.status });
+  }
+
+  const organizationIdParam = request.nextUrl.searchParams.get("organizationId");
+  if (organizationIdParam && !isUuid(organizationIdParam)) {
+    return NextResponse.json({ ok: false, error: "invalid_organization_id" }, { status: 400 });
+  }
+
+  const supabase = getSupabaseServiceClient();
+
+  let plan: Awaited<ReturnType<typeof resolveBeds24ReservationTargets>>;
+  try {
+    plan = await resolveBeds24ReservationTargets(supabase, organizationIdParam);
+  } catch (error) {
+    console.error("[beds24/reconcile] target lookup failed", error instanceof Error ? error.message : "unknown");
+    return NextResponse.json({ ok: false, error: "target_lookup_failed" }, { status: 500 });
+  }
+  // 건너뛴 대상(다시 연결 필요 · env 없음 · 기본 회사 미설정)이 있으면 초록으로 끝내지 않는다 — 크론 감시가 잡게.
+  const hasSkips = plan.skipped.length > 0;
+  if (plan.targets.length === 0) {
+    return NextResponse.json(
+      { ok: !hasSkips, mode: "no_targets", skippedTargets: plan.skipped },
+      { status: hasSkips ? 207 : 200 },
+    );
+  }
+
+  // 대상마다 차례로 — env 는 기본 회사 하나로 회사 범위(회사 없이 돌면 다른 회사 예약을 env 토큰으로 다시 읽어 취소할 수 있다),
+  // 연결은 그 연결 범위 · 그 회사로 고정.
+  const runs = await runBeds24Targets(plan.targets, (target) =>
+    target.kind === "env"
+      ? reconcileOne(supabase, target.organizationId, routeStartedAt)
+      : withBeds24Credential(beds24IntegrationCredential(target.organizationId, target.integrationId), () =>
+          reconcileOne(supabase, target.organizationId, routeStartedAt),
+        ),
+  );
+  const outcomes: ReconcileRun[] = runs.map((run) =>
+    run.ok ? run.value : { status: 500, body: { ok: false, error: "reconcile_failed" } },
+  );
+
+  if (outcomes.length === 1) {
+    const [only] = outcomes;
+    const status = hasSkips && only.status === 200 ? 207 : only.status;
+    return NextResponse.json(
+      { ...only.body, ...(hasSkips ? { ok: false } : {}), skippedTargets: plan.skipped },
+      { status },
+    );
+  }
+  const allOk = !hasSkips && outcomes.every((o) => o.status === 200);
+  return NextResponse.json(
+    {
+      ok: allOk,
+      mode: "multi_target",
+      targets: runs.map((run, i) => ({
+        kind: run.target.kind,
+        organizationId: run.target.organizationId,
+        integrationId: run.target.kind === "integration" ? run.target.integrationId : null,
+        status: outcomes[i].status,
+        ...outcomes[i].body,
+      })),
+      skippedTargets: plan.skipped,
+    },
+    { status: allOk ? 200 : 207 },
+  );
 }
 
 export async function GET(request: NextRequest) {

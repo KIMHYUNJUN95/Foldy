@@ -30,7 +30,7 @@ import { readBeds24Credits } from "@/lib/beds24/credits";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { activateBeds24Cooldown, getBeds24Cooldown } from "@/lib/beds24/sync-locks";
 import { readMappedOrganizationIds } from "@/lib/beds24/webhook-organization";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { recordGuestMessageCredit } from "@/lib/guest-messages/adapter-server";
 import { normalizeBeds24Message } from "@/lib/guest-messages/beds24-normalize";
 import { effectiveCreditReserve, knownRemainingCredit } from "@/lib/guest-messages/credit";
@@ -254,7 +254,7 @@ async function preflight(
   deps: BackfillDeps,
   now: () => Date,
 ): Promise<PreflightOk | PreflightFail> {
-  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : getOptionalBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
+  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : currentBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
   if (!baseUrl) return { ok: false, reason: "missing_env", creditsRemaining: null, resumeAfter: null };
   if (isBeds24SyncPaused()) return { ok: false, reason: "paused", creditsRemaining: null, resumeAfter: null };
   const cooldown = await getBeds24Cooldown(supabase);
@@ -322,7 +322,7 @@ async function fetchPage(
 
 type PageIngest = { imported: number; duplicates: number; unrouted: number; failedBookingIds: string[] };
 
-/** 한 페이지 메시지를 예약별로 조직을 정해 넣는다(history: true). 기본 조직 값(BEDS24_DEFAULT_ORGANIZATION_ID)은 쓰지 않는다. */
+/** 한 페이지 메시지를 예약별로 조직을 정해 넣는다(history: true). 기본 회사로 떨어뜨리지 않는다. */
 async function ingestPage(
   supabase: Client,
   organizationId: string,

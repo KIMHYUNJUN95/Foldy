@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveBeds24AccessToken } from "@/lib/beds24/access-token";
 import { beds24Fetch, type Beds24CreditHint } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { detectExternalRateChanges, type RateSnapshot } from "@/lib/beds24/external-price-changes";
 import type { Database, Json } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
@@ -229,7 +229,7 @@ export async function syncBeds24RoomRates(
     externalPriceChanges: 0,
   };
 
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) return { ...empty, skipped: ["room-rates:missing-env"] };
   // 토큰 캐시는 `access-token.ts` 가 프로세스 전체에서 하나만 들고 있다 — 모듈마다 따로 두면
   // 한 요청 안에서 갱신이 여러 번 일어나고 실패 지점이 그만큼 늘어난다.

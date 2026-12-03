@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import { classifyBeds24Room } from "@/lib/beds24/room-sync";
 import { acquireBeds24Lock } from "@/lib/beds24/sync-locks";
 import type { Database } from "@/types/database";
@@ -208,7 +208,9 @@ function extractPropertyRows(value: unknown, targetPropertyId: string): Inventor
 }
 
 async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
-  const env = getOptionalBeds24ApiEnv();
+  const credential = currentBeds24Credential();
+  if (credential) return credential.resolveToken();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return { ok: false, skipped: "inventory:missing-env" };
   }
@@ -270,7 +272,7 @@ async function fetchInventoryMinimumStays(
   propId: string,
   organizationId: string,
 ): Promise<InventoryFetchResult> {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return { endpointTried: null, rows: [], skippedReason: "inventory:missing-env", source: null };
   }
@@ -440,7 +442,7 @@ export async function syncBeds24InventoryMinimumStayThrottled(
   externalPropertyId: string | null,
   supabase: SupabaseClient<Database>,
 ): Promise<Beds24InventorySyncResult | null> {
-  if (!externalPropertyId || !getOptionalBeds24ApiEnv()) {
+  if (!externalPropertyId || !currentBeds24ApiEnv()) {
     return syncBeds24InventoryMinimumStay(organizationId, externalPropertyId, supabase);
   }
   const lock = await acquireBeds24Lock(
@@ -458,7 +460,7 @@ export async function syncBeds24InventoryMinimumStay(
   externalPropertyId: string | null,
   supabase: SupabaseClient<Database>,
 ): Promise<Beds24InventorySyncResult> {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return {
       attempted: false,

@@ -6,7 +6,7 @@ import type { Database } from "@/types/database";
  *
  * 외부 페이로드의 조직 id 는 쓰지 않는다 — 웹훅 본문은 밖에서 오는 값이라, 그걸 믿으면 다른
  * 조직 표에 예약을 써 넣을 수 있다. 매핑이 없을 때(처음 보는 건물)만 서버가 정한 기본값
- * (세션 조직 · `BEDS24_DEFAULT_ORGANIZATION_ID`)으로 떨어진다.
+ * (세션 조직 · 기본 회사 `PLATFORM_HOME_ORGANIZATION_ID` · 연결 회사)으로 떨어진다.
  *
  * - 매핑에 기본값 조직이 있으면 기본값(세션 조직이 그 건물을 가진 경우 그대로).
  * - 매핑이 정확히 한 조직이면 그 조직.

@@ -184,13 +184,13 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 **0-C 조직별 Beds24 연결** (대 · Opus, 동시 실행 · 잠금은 Fable 검토)
 - [ ] 연결 테이블(조직 × 공급자, 토큰 저장(K1) · 범위 · 상태 · 웹훅 비밀값), 초대 코드 방식 + 파트너 토큰 방식 둘 다(D4)
 - [ ] 공급자 어댑터 인터페이스 — Beds24 가 첫 구현, 연결 · 동기화 · 쓰기를 뒤로 모음
-- [ ] `beds24_sync_state`(전역 한 줄) · `beds24_sync_locks` · 크레딧 장부(`credential_key='main'`)를 연결별로 — 크레딧 헤더 이름 두 가지 다 읽기(문서 17 §9-1)
+- [x] `beds24_sync_state`(전역 한 줄) · `beds24_sync_locks` · 크레딧 장부(`credential_key='main'`)를 연결별로 — 크레딧 헤더 이름 두 가지 다 읽기(문서 17 §9-1) — **0-C-2b-1 구현 2026-12-03(작업 트리 `pms-0c2`, 커밋 전 · 마이그레이션 `202612030301` 운영 미적용)**: 연결 범위(`withBeds24Credential`) 안에서는 커서 `beds24_integration_sync_state` · 잠금 · 쿨다운 · 계정 크레딧 `<이름>:<연결 id>` · 장부 `integration:<id>`. env 경로는 그대로(`'main'` 은퇴는 0-C-2b-2). 문서 17b 「0-C-2b-1 구현」
 - [x] 웹훅 조직 판별(K2) — 주소 id + **연결별 비밀 헤더**(Beds24 에 서명 없음), `BEDS24_DEFAULT_ORGANIZATION_ID` 떨어뜨리기 제거 — **0-C-2a 구현 2026-12-03(작업 트리 `pms-0c2`, 커밋 전 · 마이그레이션 없음)**: `/api/beds24/webhook/[integrationId]` + 헤더 `x-beds24-webhook-secret`(실패 모두 같은 401), 옛 주소는 `PLATFORM_HOME_ORGANIZATION_ID` 전용(비면 503). 남은 `BEDS24_DEFAULT_ORGANIZATION_ID`(손님 메시지 맞추기 · dev 스크립트)와 다른 회사 연결의 확인 · 가격은 0-C-2b. 문서 17b 「0-C-2a 구현」
   - 2026-12-03 손님 메시지 갈래는 먼저 끝: 웹훅 받기 · 보정 조회가 매핑 한 회사일 때만 넣고 기본 회사로 떨어지지 않음(`org-resolve.ts` · `webhook-ingest.ts` · `reconcile.ts`, 엄격 읽기 `readMappedOrganizationIds({strict})`). 과거 가져오기도 엄격 읽기(`backfill.ts`). 남은 곳: 예약 처리 갈래(`pickWebhookOrganizationId` 기본값) · 연결별 주소 id · 비밀 헤더 · 출입 코드 가림이 코드에 박힌 건물 목록(`buildingBaseFor`) 기준 — 지금은 목록에 없는 건물이면 숫자를 모두 가림, 회사 DB(`property_operation_infos`) 기준으로 바꾸기. · 여러 회사가 Beds24 계정 하나를 같이 쓸 때 401 → 토큰 갱신이 서로 토큰을 밀어낼 수 있는지 Beds24 문서로 확인(추측, 폭주는 아님 — 한 번만 다시 보내고 5분 미룸).
 - [ ] 토큰 갱신은 응답 `expiresIn` 을 읽음(고정값 금지), 30일 안 쓰면 만료되는 refresh 대비 상태 표시
 - [ ] 파트너 토큰 방식: 연결 고객 목록 30분 확인 + 「지금 확인」, 403 = 연결 끊김
-- [ ] 크론(정합 6시간 · 매일 · 가격 15분)이 연결마다 돌게, 크레딧 한도는 계정별
-- [ ] env 토큰 → 우리 조직 연결 한 줄로 옮기기(이전 기간엔 env 를 예비로), 확인 뒤 env 제거는 따로 허락
+- [ ] 크론(정합 6시간 · 매일 · 가격 15분)이 연결마다 돌게, 크레딧 한도는 계정별 — **0-C-2b-1(2026-12-03, 커밋 전)**: 예약 정합 `/api/beds24/reconcile` · 손님 메시지 보정 · 손님 메시지 보내기는 연결마다(하나 실패해도 다음은 돈다). 남은 것: 매일 · 가격 15분 · 리뷰 · tick(0-C-2b-2)
+- [ ] env 토큰 → 우리 조직 연결 한 줄로 옮기기(이전 기간엔 env 를 예비로), 확인 뒤 env 제거는 따로 허락 — **0-C-2b-1(2026-12-03, 커밋 전)**: 앱 쪽 1회 `POST /api/beds24/adopt-env`(CRON_SECRET) + RPC `beds24_adopt_env_state` 준비 — **실행은 0-C-2b-2 배포 뒤**. `BEDS24_DEFAULT_ORGANIZATION_ID` 은 코드에서 은퇴
 - [ ] 검사(Beds24 안전 감사 · RLS · 마이그레이션 영향) + 로컬 두 조직 시험 · 커밋 · 푸시 · 운영 마이그레이션 · 운영 동기화 정상 확인
 
 **0-D 건물 정보를 데이터로** (대 · Opus)

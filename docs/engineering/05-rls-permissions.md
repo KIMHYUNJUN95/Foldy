@@ -2493,7 +2493,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   `organization_id` 를 건다. Booking 건물 저장은 그 회사 Beds24 건물 목록으로 검사(우리 회사 상수 제거).
 - 테스트: `src/lib/__tests__/room-links-hardening-migration.test.ts`(PGlite — 적용 전 TRUNCATE 빈틈 재현 → 적용 뒤 42501 · 대소문자 23505 · 길이 23514 · 다시 적용).
 
-## 자동화 관제실 점검 수정(2026-12-03) (`202612030401_automation_hardening`, **운영 미적용**)
+## 자동화 관제실 점검 수정(2026-12-03) (`202612030401_automation_hardening`, **운영 적용 완료 2026-12-03** — anon · authenticated 권한 0줄 확인)
 
 - **표 권한**: `automation_jobs` · `automation_destinations` · `automation_runs` · `automation_setting_logs` · `cleaning_list_assignees` ·
   `cleaning_list_extra_rooms` 에서 anon · authenticated 의 insert · update · delete · truncate · references · trigger **와 select** 회수.

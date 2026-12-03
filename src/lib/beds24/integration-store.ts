@@ -184,6 +184,25 @@ export function createSupabaseBeds24IntegrationStore(db: ServiceClient = getSupa
       if (error) throw new Error(`beds24_secret_delete_failed:${error.code ?? "unknown"}`);
     },
 
+    async writeWebhookSecret(organizationId, secret, actorUserId) {
+      const { error } = await db.rpc("write_org_secret", {
+        p_organization_id: organizationId,
+        p_purpose: BEDS24_SECRET_PURPOSES.webhook,
+        p_secret: secret,
+        p_last4: last4(secret),
+        p_actor: actorUserId,
+      });
+      if (error) throw new Error(`beds24_webhook_secret_write_failed:${error.code ?? "unknown"}`);
+    },
+
+    async deleteWebhookSecret(organizationId) {
+      const { error } = await db.rpc("delete_org_secret", {
+        p_organization_id: organizationId,
+        p_purpose: BEDS24_SECRET_PURPOSES.webhook,
+      } as never);
+      if (error) throw new Error(`beds24_webhook_secret_delete_failed:${error.code ?? "unknown"}`);
+    },
+
     async markDisconnected(organizationId, id) {
       // 줄은 남기고 상태만 끊김으로(이력 · 다시 연결 안내용). 이미 끊긴 줄은 건드리지 않는다.
       const { data, error } = await db

@@ -11,16 +11,46 @@ import type { Database } from "@/types/database";
  * - 매핑에 기본값 조직이 있으면 기본값(세션 조직이 그 건물을 가진 경우 그대로).
  * - 매핑이 정확히 한 조직이면 그 조직.
  * - 매핑이 없거나 여러 조직으로 갈리면 기본값.
+ *
+ * `pinned`(연결 주소 `/api/beds24/webhook/[integrationId]`, PMS 0-C-2a): 기본값 = 연결 줄의 회사이고 **그 회사만** 고른다.
+ * (ii) 매핑에 그 회사가 있거나 (i) 매핑이 없고 숙소 번호가 연결이 본 숙소(`metadata.property_ids`)일 때만. 그 밖은 null(쓰지 않음) —
+ * 다른 회사 표에 쓰지도, 아직 매핑 없는 다른 회사 숙소 번호를 자동 생성으로 선점하지도 못하게.
+ * 방 번호도 본다(`roomOrganizationIds`): 그 방 번호가 다른 회사 방으로 이미 있으면 null — 같은 방 번호를 다른 회사에 복제하지 못하게.
  */
+export type WebhookOrganizationPin = { propertyIds: readonly string[] };
+
 export function pickWebhookOrganizationId(args: {
   mappedOrganizationIds: readonly string[];
   fallbackOrganizationId: string | null;
+  pinned?: { propertyIds: readonly string[]; externalPropertyId: string | null; roomOrganizationIds?: readonly string[] };
 }): string | null {
   const mapped = [...new Set(args.mappedOrganizationIds.filter(Boolean))];
   const fallback = args.fallbackOrganizationId?.trim() || null;
-  if (fallback && mapped.includes(fallback)) return fallback;
+  if (!args.pinned && fallback && mapped.includes(fallback)) return fallback;
+  if (args.pinned) {
+    if (fallback && args.pinned.roomOrganizationIds?.some((id) => id && id !== fallback)) return null;
+    if (fallback && mapped.includes(fallback)) return fallback;
+    if (mapped.length > 0) return null;
+    const propertyId = args.pinned.externalPropertyId?.trim();
+    return propertyId && args.pinned.propertyIds.includes(propertyId) ? fallback : null;
+  }
   if (mapped.length === 1) return mapped[0];
   return fallback;
+}
+
+/** Beds24 객실 id → 그 방을 가진 조직들(연결 주소 전용). 읽기 실패는 던진다 — 모르면 받지 않게(부르는 쪽이 null 처리). */
+export async function readRoomOrganizationIds(
+  supabase: SupabaseClient<Database>,
+  externalRoomId: string | null,
+): Promise<string[]> {
+  if (!externalRoomId) return [];
+  const result = await supabase
+    .from("rooms")
+    .select("organization_id")
+    .eq("external_provider", "beds24")
+    .eq("external_room_id", externalRoomId);
+  if (result.error) throw new Error("room_mapping_read_failed");
+  return ((result.data ?? []) as Array<{ organization_id: string }>).map((row) => row.organization_id);
 }
 
 /**

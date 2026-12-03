@@ -5,7 +5,7 @@
  * 설계: docs/product/56-integrations-settings.md · docs/engineering/17-appendix/17b-0C.md 「0-C-3」.
  *
  * - 연결 · 다시 연결 · 손님 메시지 대체 스위치는 0-C-1 의 `beds24-connection.ts` 를 **그대로 부른다**(얇은 감싸기) —
- *   권한 · 막음 스위치 · 크레딧 범위 · 응답 모양이 한 곳에만 있게. 이 파일은 화면에 필요한 **상태 읽기 · 끊기**를 더한다.
+ *   권한 · 막음 스위치 · 크레딧 범위 · 응답 모양이 한 곳에만 있게. 이 파일은 화면에 필요한 **상태 읽기 · 끊기 · 웹훅 비밀 만들기(0-C-2a)**를 더한다.
  * - 공용 액션 규칙: redirect 없이 `forbidden`(getAdminSessionForApi). 회사는 세션에서만.
  * - 보기 = integrations.read, 바꾸기(연결 · 다시 연결 · 끊기 · 대체 스위치) = integrations.manage.
  * - 응답 · 로그에 초대 코드 · 토큰 · 계정 번호 없음 — 숙소 번호 · 숫자 · 상태 · 오류 코드만.
@@ -20,10 +20,11 @@ import {
 } from "@/actions/beds24-connection";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
-import { disconnectBeds24Integration } from "@/lib/beds24/integration-adapter";
+import { disconnectBeds24Integration, issueBeds24WebhookSecret } from "@/lib/beds24/integration-adapter";
 import { beds24IntegrationAdapterDeps } from "@/lib/beds24/integration-deps";
 import { isBeds24GuestMessagesConnectEnabled } from "@/lib/beds24/integration-rules";
 import { readBeds24Connections, type Beds24ConnectionView } from "@/lib/beds24/integration-status";
+import { BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER } from "@/lib/beds24/webhook-integration-auth";
 import { hasOrganizationContext, type AppSession } from "@/lib/session";
 
 export type Beds24IntegrationStatusView = {
@@ -111,6 +112,42 @@ export async function disconnectBeds24Connection(input: { integrationId: string 
     return result.ok ? { ok: true } : result;
   } catch {
     console.error("[beds24-integration] disconnect failed");
+    return { ok: false, error: "unavailable" };
+  }
+}
+
+export type Beds24IssueWebhookSecretActionResult =
+  | { ok: true; secret: string; last4: string; webhookPath: string; headerName: string }
+  | Forbidden
+  | { ok: false; error: "invalid" | "not_found" | "unavailable" };
+
+/**
+ * 연결 주소 웹훅 비밀 만들기 · 바꾸기(PMS 0-C-2a) — 값은 이번 응답에서 한 번만 보여 준다(Beds24 웹훅 설정에 넣을 것).
+ * 회사당 하나라 다시 만들면 예전 값은 바로 안 맞는다. 화면은 다음 단계(0-C-2b) — 지금은 서버만.
+ */
+export async function issueBeds24WebhookSecretAction(input: { integrationId: string }): Promise<Beds24IssueWebhookSecretActionResult> {
+  const session = await sessionWith("integrations.manage");
+  if (!session) return FORBIDDEN;
+  if (!input || typeof input !== "object" || typeof input.integrationId !== "string" || !UUID_PATTERN.test(input.integrationId)) {
+    return { ok: false, error: "invalid" };
+  }
+  const organizationId = session.organization.id;
+  const integrationId = input.integrationId.toLowerCase();
+  try {
+    const result = await issueBeds24WebhookSecret(
+      { organizationId, integrationId, actorUserId: session.user.id },
+      beds24IntegrationAdapterDeps(),
+    );
+    if (!result.ok) return result;
+    return {
+      ok: true,
+      secret: result.secret,
+      last4: result.last4,
+      webhookPath: `/api/beds24/webhook/${integrationId}`,
+      headerName: BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER,
+    };
+  } catch {
+    console.error("[beds24-integration] webhook secret issue failed");
     return { ok: false, error: "unavailable" };
   }
 }

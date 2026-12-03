@@ -27,7 +27,12 @@ import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/be
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
-import { pickWebhookOrganizationId, readMappedOrganizationIds } from "@/lib/beds24/webhook-organization";
+import {
+  pickWebhookOrganizationId,
+  readMappedOrganizationIds,
+  readRoomOrganizationIds,
+  type WebhookOrganizationPin,
+} from "@/lib/beds24/webhook-organization";
 
 export type ProcessWebhookBookingResult =
   | {
@@ -408,21 +413,46 @@ async function upsertReservationByBookingIdentity(params: {
   };
 }
 
-/** 조직은 **우리 DB 매핑**이 정한다. 페이로드의 조직 id 는 믿지 않는다(`webhook-organization.ts`). */
+/**
+ * 조직은 **우리 DB 매핑**이 정한다. 페이로드의 조직 id 는 믿지 않는다(`webhook-organization.ts`).
+ * `pinOrganization` = 연결 주소(0-C-2a) — 연결 줄의 회사만. 같은 회사 매핑이거나 매핑 없이 연결이 본 숙소 번호일 때만,
+ * 그 밖은 null(쓰지 않음 · 숙소 자동 생성 없음) + 코드만 로그.
+ */
 export async function resolveWebhookOrganizationId(params: {
   payload: Beds24JsonRecord;
   organizationIdDefault: string | null;
   supabase: SupabaseClient<Database>;
   syncFields?: ReturnType<typeof extractBeds24RoomSyncFields>;
+  pinOrganization?: WebhookOrganizationPin;
 }): Promise<string | null> {
   const syncFields = params.syncFields ?? extractBeds24RoomSyncFields(params.payload);
-  return pickWebhookOrganizationId({
-    fallbackOrganizationId: params.organizationIdDefault,
-    mappedOrganizationIds: await readMappedOrganizationIds(params.supabase, {
-      externalPropertyId: syncFields.externalPropertyId,
-      externalRoomId: readBeds24ExternalRoomId(params.payload) ?? syncFields.externalRoomId,
-    }),
+  const externalRoomId = readBeds24ExternalRoomId(params.payload) ?? syncFields.externalRoomId;
+  const mappedOrganizationIds = await readMappedOrganizationIds(params.supabase, {
+    externalPropertyId: syncFields.externalPropertyId,
+    externalRoomId,
   });
+  if (!params.pinOrganization) {
+    return pickWebhookOrganizationId({ fallbackOrganizationId: params.organizationIdDefault, mappedOrganizationIds });
+  }
+  // 연결 주소: 숙소 매핑이 있으면 방을 읽지 않는 `readMappedOrganizationIds` 와 따로 방 번호의 주인도 본다.
+  let roomOrganizationIds: string[];
+  try {
+    roomOrganizationIds = await readRoomOrganizationIds(params.supabase, externalRoomId);
+  } catch {
+    console.warn("[beds24/webhook] pinned_room_read_failed");
+    return null;
+  }
+  const organizationId = pickWebhookOrganizationId({
+    pinned: { propertyIds: params.pinOrganization.propertyIds, externalPropertyId: syncFields.externalPropertyId, roomOrganizationIds },
+    fallbackOrganizationId: params.organizationIdDefault,
+    mappedOrganizationIds,
+  });
+  if (!organizationId) {
+    const fallback = params.organizationIdDefault?.trim();
+    const roomElsewhere = Boolean(fallback) && roomOrganizationIds.some((id) => id !== fallback);
+    console.warn(roomElsewhere ? "[beds24/webhook] pinned_room_other_organization" : "[beds24/webhook] pinned_property_not_allowed");
+  }
+  return organizationId;
 }
 
 export function readWebhookSourceReservationId(payload: Beds24JsonRecord): string | null {
@@ -468,6 +498,10 @@ export async function processBeds24WebhookBooking(params: {
   supabase: SupabaseClient<Database>;
   /** Beds24 에서 확인하지 못하고 본문으로 쓸 때만 — 저장 행에 「확인 못 함」 표시를 남긴다(`unverified-marker.ts`). */
   unverifiedAt?: string | null;
+  /** 연결 주소(0-C-2a) — 연결 줄의 회사로 고정 · 연결이 본 숙소 번호. */
+  pinOrganization?: WebhookOrganizationPin;
+  /** false = env 토큰(기본 회사 Beds24 계정)을 쓰는 단계(최소숙박 읽기)를 건너뛴다 — 다른 회사 연결 주소. 기본 true. */
+  envTokenAllowed?: boolean;
 }): Promise<ProcessWebhookBookingResult> {
   const { payload, supabase } = params;
   const sanitizedPayload = withUnverifiedMarker(sanitizeRawPayload(payload), params.unverifiedAt);
@@ -478,6 +512,7 @@ export async function processBeds24WebhookBooking(params: {
     organizationIdDefault: params.organizationIdDefault,
     supabase,
     syncFields,
+    ...(params.pinOrganization ? { pinOrganization: params.pinOrganization } : {}),
   });
 
   const sourceReservationId = readWebhookSourceReservationId(payload);
@@ -546,9 +581,11 @@ export async function processBeds24WebhookBooking(params: {
 
   // 최소숙박은 예약과 무관하다 — 응답 뒤에, 건물마다 10분에 한 번만 돈다(`inventory-sync.ts`).
   const externalPropertyIdForInventory = syncFields.externalPropertyId;
-  await runAfterResponse("inventory sync", () =>
-    syncBeds24InventoryMinimumStayThrottled(organizationId, externalPropertyIdForInventory, supabase),
-  );
+  if (params.envTokenAllowed !== false) {
+    await runAfterResponse("inventory sync", () =>
+      syncBeds24InventoryMinimumStayThrottled(organizationId, externalPropertyIdForInventory, supabase),
+    );
+  }
 
   // 예약의 property_name 을 운영자가 관리하는 프로퍼티
   // 마스터(방금 동기화한 property id 기준)에서 해석하며, 페이로드 propName 보다 우선한다.

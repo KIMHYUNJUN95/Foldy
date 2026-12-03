@@ -330,7 +330,8 @@ Usage:
 
   | 라우트 | 실제 호출자 | 받는 값 | 서버에 비밀값이 없으면 |
   | --- | --- | --- | --- |
-  | `POST · GET /api/beds24/webhook` | Beds24 (예약 · 가격 V1 배달, 커스텀 헤더) | `BEDS24_WEBHOOK_SECRET` — `x-beds24-webhook-secret` · Bearer · `?secret=` | **503** `not_configured` (예전엔 통과) |
+  | `POST · GET /api/beds24/webhook` | Beds24 (예약 · 가격 V1 배달, 커스텀 헤더) — **기본 회사(Haru) 전용** | `BEDS24_WEBHOOK_SECRET` — `x-beds24-webhook-secret` · Bearer · `?secret=` | **503** `not_configured` (예전엔 통과). 2026-12-03 부터 `PLATFORM_HOME_ORGANIZATION_ID` 가 비어도 503 |
+  | `POST · GET /api/beds24/webhook/<연결 id>` (0-C-2a) | Beds24 — 회사마다 자기 연결 주소 | 헤더 `x-beds24-webhook-secret` 만 = 그 연결 회사의 Vault `beds24.webhook_secret`(`?secret=` · Bearer · env 비밀은 안 받음) | 실패는 모두 같은 **401** `unauthorized`(없는 id · 끊긴 연결 · 비밀 없음 · 틀림). env 없음 |
   | `/api/beds24/tick` | Supabase pg_cron (Vault `beds24_tick_token`) · 사람 | Bearer `CRON_SECRET` · Vault 토큰 | 토큰 대조만 |
   | `/api/beds24/messages-reconcile` · `messages-backfill` | pg_cron (`guest_messages_cron_token`) · 사람 | Bearer `CRON_SECRET` · Vault 토큰 (`cron-auth.ts`) | 404 |
   | `/api/beds24/reconcile` | pg_cron (`beds24_reconcile_cron_token`, 2026-12-02) + Vercel Cron (자동 Bearer) + GitHub Actions `beds24-reconcile.yml` | Bearer `CRON_SECRET` · Vault 토큰 (`cron-token-auth.ts`) | 404 |
@@ -838,15 +839,15 @@ and returns a localized "not configured" message for Slack send.
 설계 · 호출부: `docs/engineering/17-appendix/17a-0ABE.md` 「(나) (b)」.
 
 ```txt
-PLATFORM_HOME_ORGANIZATION_ID=      # env Slack 을 탈 회사(운영 = Haru 조직 id). 비면 BEDS24_DEFAULT_ORGANIZATION_ID, 둘 다 비면 아무도 env 를 못 탄다
+PLATFORM_HOME_ORGANIZATION_ID=      # 기본 회사(운영 = Haru 조직 id) — env Slack · 옛 Beds24 웹훅 주소가 쓰는 회사. 비면 아무도 env 를 못 타고 옛 웹훅은 503
 SLACK_CLIENT_ID=                    # Slack 앱 「Basic Information」
 SLACK_CLIENT_SECRET=                # 서버 전용 · 절대 클라이언트 변수 금지
 SLACK_STATE_SECRET=                 # OAuth 상태값 HMAC 서명 키(난수 32바이트 이상, 서버 전용)
 SLACK_OAUTH_REDIRECT_URI=           # https://<배포 주소>/api/integrations/slack/callback
 ```
 
-- **운영 마이그레이션(0009~0011) 적용 · 배포 전에 Vercel 에 `PLATFORM_HOME_ORGANIZATION_ID`(= 운영 Haru 조직 id)를 먼저 넣는다(필수).** 없으면 `BEDS24_DEFAULT_ORGANIZATION_ID` 로 대신 정하지만
-  이 대체는 **임시**다 — `PLATFORM_HOME` 을 넣은 뒤 코드에서 대체를 지운다(Beds24 회사별 연결 0-C-1 과 같이). 둘 다 비면 null(닫힘) — Haru 의 업무일지 · 자동화 · 경보 Slack 이 조용히 끊긴다(서버 로그에 한 번 경고).
+- **운영 마이그레이션(0009~0011) 적용 · 배포 전에 Vercel 에 `PLATFORM_HOME_ORGANIZATION_ID`(= 운영 Haru 조직 id)를 먼저 넣는다(필수).** 2026-12-03(0-C-2a)부터 `BEDS24_DEFAULT_ORGANIZATION_ID` 대체는 **없다** — 비면 null(닫힘): Haru 의 업무일지 · 자동화 · 경보 Slack 이 조용히 끊기고(서버 로그에 한 번 경고), 옛 Beds24 웹훅 `/api/beds24/webhook` 은 비밀 확인 뒤 **503** `not_configured`(예약 · 손님 메시지 받기 멈춤, 로그 `home_org_not_configured`).
+- **`BEDS24_DEFAULT_ORGANIZATION_ID` 는 아직 지우지 않는다** — 손님 메시지 맞추기(`src/lib/guest-messages/reconcile.ts:213`)가 여전히 읽는다(0-C-2b 에서 정리). 값은 `PLATFORM_HOME_ORGANIZATION_ID` 와 **같은 Haru 조직 id** 여야 한다 — 배포 전에 Vercel 에서 두 값을 눈으로 맞대 본다(다르면 옛 웹훅과 맞추기가 서로 다른 회사로 넣는다).
 - OAuth 가 끝나면 `/admin/ops/automation?slack=<코드>` 로 돌아간다(연결 화면이 생기면 `SLACK_SETTINGS_PATH` 하나만 바꿈). 설치 시작은 `integrations.manage` 가 없으면 `?slack=forbidden`.
 - **Slack 워크스페이스 하나 = 회사 하나.** 같은 앱 · 같은 워크스페이스는 같은 봇 토큰을 주므로, 두 회사가 나눠 쓰면 한쪽이 끊을 때 다른 회사도 끊긴다 — 0011 이 막는다.
 - 봇 연결(OAuth)은 `SLACK_CLIENT_ID` · `SLACK_CLIENT_SECRET` · `SLACK_STATE_SECRET` · `SLACK_OAUTH_REDIRECT_URI` 넷이 다 있어야 켜진다. 없으면 회사 웹훅 넣기만 쓸 수 있다.

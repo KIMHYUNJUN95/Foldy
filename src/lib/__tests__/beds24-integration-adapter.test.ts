@@ -12,6 +12,7 @@ import {
   clearBeds24IntegrationTokenCache,
   connectBeds24Integration,
   disconnectBeds24Integration,
+  issueBeds24WebhookSecret,
   getBeds24IntegrationAdapter,
   reconnectBeds24Integration,
   refreshBeds24Integration,
@@ -130,6 +131,10 @@ function happy(overrides: Partial<MockOptions> = {}, scopes = ALL_RES_SCOPES): M
 type MemoryStore = Beds24IntegrationStore & {
   rows: Beds24IntegrationRecord[];
   secrets: Map<string, string>;
+  /** 회사 웹훅 비밀(beds24.webhook_secret) — 회사당 하나(0-C-2a). */
+  webhookSecrets: Map<string, { secret: string; actor: string | null }>;
+  failWebhookSecretDelete?: boolean;
+  failWebhookSecretWrite?: boolean;
   otherOrgAccounts: Set<string>;
   raceOnInsert?: "already_connected" | "other_org";
   failSecretWrite?: boolean;
@@ -153,6 +158,7 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
   const store: MemoryStore = {
     rows: [...rows],
     secrets: new Map(),
+    webhookSecrets: new Map(),
     secretActors: new Map(),
     ops: [],
     otherOrgAccounts: new Set(),
@@ -221,6 +227,16 @@ function memoryStore(rows: Beds24IntegrationRecord[] = []): MemoryStore {
       if (store.failSecretDelete) throw new Error("vault down");
       store.secrets.delete(`${organizationId}:${purpose}`);
       store.afterSecretDelete?.();
+    },
+    async writeWebhookSecret(organizationId, secret, actorUserId) {
+      store.ops.push("writeWebhookSecret");
+      if (store.failWebhookSecretWrite) throw new Error("vault down");
+      store.webhookSecrets.set(organizationId, { secret, actor: actorUserId });
+    },
+    async deleteWebhookSecret(organizationId) {
+      store.ops.push("deleteWebhookSecret");
+      if (store.failWebhookSecretDelete) throw new Error("vault down");
+      store.webhookSecrets.delete(organizationId);
     },
     async markDisconnected(organizationId, id) {
       store.ops.push("markDisconnected");
@@ -945,7 +961,7 @@ describe("끊기(0-C-3) — 줄은 남기고 비밀 지움", () => {
     expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
   });
 
-  it("순서: 토큰 읽기 → 비밀 지우기 → 상태 disconnected → 다시 읽기 → Beds24 폐기", async () => {
+  it("순서: 토큰 읽기 → 비밀 지우기 → 상태 disconnected → (마지막 연결이면) 웹훅 비밀 → 다시 읽기 → Beds24 폐기", async () => {
     const row = reservationsRow();
     const store = memoryStore([row]);
     store.secrets.set(`${ORG}:reservations`, REFRESH);
@@ -956,7 +972,7 @@ describe("끊기(0-C-3) — 줄은 남기고 비밀 지움", () => {
       return realFetch(input, init);
     }) as typeof fetch;
     await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, wrapped));
-    expect(store.ops).toEqual(["readRefreshToken", "deleteRefreshToken", "markDisconnected", "readRefreshToken", "revoke"]);
+    expect(store.ops).toEqual(["readRefreshToken", "deleteRefreshToken", "markDisconnected", "deleteWebhookSecret", "readRefreshToken", "revoke"]);
   });
 
   it("Beds24 폐기가 실패하면 revoked: false(실제 결과) — 끊기는 계속", async () => {
@@ -975,6 +991,159 @@ describe("끊기(0-C-3) — 줄은 남기고 비밀 지움", () => {
     const { fetchImpl, calls } = beds24Mock(happy());
     expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: false });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("끊기 + 웹훅 비밀(0-C-2a) — 회사의 마지막 연결을 끊으면 beds24.webhook_secret 도 지움", () => {
+  const guestRow = () =>
+    reservationsRow({ id: "c0ffee00-0000-4000-8000-000000000002", purpose: "guest_messages", externalAccountId: "5151" });
+  const HOOK = "WEBHOOK-SECRET-abcdef0123456789";
+
+  it("예약용(마지막 연결) 끊기: refresh token · 웹훅 비밀 둘 다 지움 · 다른 회사 웹훅 비밀은 그대로", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    store.webhookSecrets.set(OTHER_ORG, { secret: "OTHER-HOOK", actor: null });
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(store.webhookSecrets.has(ORG)).toBe(false);
+    expect(store.webhookSecrets.get(OTHER_ORG)?.secret).toBe("OTHER-HOOK");
+    expect(store.rows[0].status).toBe("disconnected");
+  });
+
+  it("손님 메시지 연결만 끊으면(예약용이 살아 있음) 웹훅 비밀은 남긴다 — 예약용 웹훅이 계속 받게", async () => {
+    const guest = guestRow();
+    const store = memoryStore([reservationsRow(), guest]);
+    store.secrets.set(`${ORG}:guest_messages`, REFRESH_2);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: guest.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.webhookSecrets.get(ORG)?.secret).toBe(HOOK);
+    expect(store.ops).not.toContain("deleteWebhookSecret");
+  });
+
+  it("웹훅 비밀은 상태 disconnected 성공 뒤에만 — refresh token 지우기가 실패하면 웹훅 비밀도 그대로(연결됨 줄이 계속 받음)", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    const realDelete = store.deleteRefreshToken.bind(store);
+    store.deleteRefreshToken = async () => {
+      throw new Error("vault down");
+    };
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(store.rows[0].status).toBe("connected");
+    expect(store.webhookSecrets.get(ORG)?.secret).toBe(HOOK);
+    expect(store.ops).not.toContain("deleteWebhookSecret");
+    store.deleteRefreshToken = realDelete;
+  });
+
+  it("상태 표시가 실패해도 웹훅 비밀은 그대로", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    store.markDisconnected = async () => {
+      throw new Error("db down");
+    };
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(store.webhookSecrets.get(ORG)?.secret).toBe(HOOK);
+    expect(store.ops).not.toContain("deleteWebhookSecret");
+  });
+
+  it("웹훅 비밀 지우기 실패(끊김 표시 뒤): 로그에 코드만 · 끊기는 성공으로 끝남", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    store.deleteWebhookSecret = async () => {
+      store.ops.push("deleteWebhookSecret");
+      throw new Error("beds24_webhook_secret_delete_failed:XX000");
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: true });
+    expect(store.rows[0].status).toBe("disconnected");
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(store.webhookSecrets.get(ORG)?.secret).toBe(HOOK);
+    const logged = errors.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(logged).toContain("webhook secret delete failed");
+    expect(logged).not.toContain(HOOK);
+    expect(logged).not.toContain(REFRESH);
+    errors.mockRestore();
+  });
+
+  it("지우기 직전에 다시 확인 — 그 사이 새 산 연결이 생기면 웹훅 비밀을 남긴다", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    const realMark = store.markDisconnected.bind(store);
+    store.markDisconnected = async (organizationId, id) => {
+      const result = await realMark(organizationId, id);
+      store.rows.push(guestRow());
+      return result;
+    };
+    const { fetchImpl } = beds24Mock(happy());
+    expect((await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).ok).toBe(true);
+    expect(store.webhookSecrets.get(ORG)?.secret).toBe(HOOK);
+    expect(store.ops).not.toContain("deleteWebhookSecret");
+  });
+
+  it("refresh token 이 이미 없어도(이전 시도에서 지움) 웹훅 비밀은 지운다", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.webhookSecrets.set(ORG, { secret: HOOK, actor: USER });
+    const { fetchImpl } = beds24Mock(happy());
+    expect(await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl))).toEqual({ ok: true, revoked: false });
+    expect(store.webhookSecrets.has(ORG)).toBe(false);
+  });
+});
+
+describe("웹훅 비밀 만들기(0-C-2a) — issueBeds24WebhookSecret", () => {
+  it("살아 있는 연결: 난수 32바이트 이상 · Vault 에 쓰고 끝 4자리 · 쓴 사람 기록 · 부를 때마다 새 값", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    const first = await issueBeds24WebhookSecret({ organizationId: ORG, integrationId: row.id, actorUserId: USER }, deps(store, beds24Mock(happy()).fetchImpl));
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(Buffer.from(first.secret, "base64url").length).toBeGreaterThanOrEqual(32);
+    expect(first.last4).toBe(first.secret.slice(-4));
+    expect(store.webhookSecrets.get(ORG)).toEqual({ secret: first.secret, actor: USER });
+    const second = await issueBeds24WebhookSecret({ organizationId: ORG, integrationId: row.id, actorUserId: USER }, deps(store, beds24Mock(happy()).fetchImpl));
+    expect(second.ok && second.secret).not.toBe(first.secret);
+    expect(store.webhookSecrets.get(ORG)?.secret).toBe(second.ok ? second.secret : "");
+  });
+
+  it("needs_reconnect 줄도 만들 수 있다(받기는 끊긴 줄만 막음)", async () => {
+    const row = reservationsRow({ status: "needs_reconnect" });
+    const store = memoryStore([row]);
+    expect((await issueBeds24WebhookSecret({ organizationId: ORG, integrationId: row.id, actorUserId: USER }, deps(store, beds24Mock(happy()).fetchImpl))).ok).toBe(true);
+  });
+
+  it("끊긴 줄 · 다른 회사 줄 · 없는 줄 → not_found · 아무것도 안 씀", async () => {
+    const store = memoryStore([
+      reservationsRow({ status: "disconnected" }),
+      reservationsRow({ id: "c0ffee00-0000-4000-8000-000000000007", organizationId: OTHER_ORG }),
+    ]);
+    const d = deps(store, beds24Mock(happy()).fetchImpl);
+    for (const integrationId of ["c0ffee00-0000-4000-8000-000000000001", "c0ffee00-0000-4000-8000-000000000007", "c0ffee00-0000-4000-8000-000000000099"]) {
+      expect(await issueBeds24WebhookSecret({ organizationId: ORG, integrationId, actorUserId: USER }, d)).toEqual({ ok: false, error: "not_found" });
+    }
+    expect(store.webhookSecrets.size).toBe(0);
+    expect(store.ops).not.toContain("writeWebhookSecret");
+  });
+
+  it("Vault 쓰기 실패 → unavailable · 값을 돌려주지 않음", async () => {
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.failWebhookSecretWrite = true;
+    const result = await issueBeds24WebhookSecret({ organizationId: ORG, integrationId: row.id, actorUserId: USER }, deps(store, beds24Mock(happy()).fetchImpl));
+    expect(result).toEqual({ ok: false, error: "unavailable" });
   });
 });
 

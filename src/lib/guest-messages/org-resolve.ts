@@ -8,12 +8,30 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
-import { readMappedOrganizationIds } from "@/lib/beds24/webhook-organization";
+import { pickWebhookOrganizationId, readMappedOrganizationIds } from "@/lib/beds24/webhook-organization";
 
 export type ResolvedOrganization = { organizationId: string | null; readFailed?: boolean };
 
-/** 순수 — 매핑이 정확히 한 회사일 때만 그 회사. */
-export function decideMessageOrganization(mapped: readonly string[]): ResolvedOrganization {
+/** 연결 주소(0-C-2a) — 그 연결의 회사 · 연결이 본 숙소 번호. */
+export type MessageOrganizationPin = { organizationId: string; propertyIds: readonly string[] };
+
+/**
+ * 순수 — 매핑이 정확히 한 회사일 때만 그 회사. `pinned`(연결 주소)면 그 회사만 고른다 — 매핑에 그 회사가 있거나, 매핑이 없고
+ * 숙소 번호가 연결이 본 숙소일 때(`pickWebhookOrganizationId`). 그 밖은 null.
+ */
+export function decideMessageOrganization(
+  mapped: readonly string[],
+  pinned?: MessageOrganizationPin & { externalPropertyId: string | null },
+): ResolvedOrganization {
+  if (pinned) {
+    return {
+      organizationId: pickWebhookOrganizationId({
+        mappedOrganizationIds: mapped,
+        fallbackOrganizationId: pinned.organizationId,
+        pinned: { propertyIds: pinned.propertyIds, externalPropertyId: pinned.externalPropertyId },
+      }),
+    };
+  }
   const unique = [...new Set(mapped.filter(Boolean))];
   return { organizationId: unique.length === 1 ? unique[0] : null };
 }
@@ -21,9 +39,11 @@ export function decideMessageOrganization(mapped: readonly string[]): ResolvedOr
 export async function resolveMessageOrganization(
   supabase: SupabaseClient<Database>,
   ids: { externalPropertyId: string | null; externalRoomId: string | null },
+  pin?: MessageOrganizationPin,
 ): Promise<ResolvedOrganization> {
   try {
-    return decideMessageOrganization(await readMappedOrganizationIds(supabase, ids, { strict: true }));
+    const mapped = await readMappedOrganizationIds(supabase, ids, { strict: true });
+    return decideMessageOrganization(mapped, pin ? { ...pin, externalPropertyId: ids.externalPropertyId } : undefined);
   } catch (error) {
     console.error("[guest-messages/org] mapping read failed", error instanceof Error ? error.message : "unknown");
     return { organizationId: null, readFailed: true };

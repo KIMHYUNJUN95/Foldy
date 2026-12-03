@@ -106,11 +106,11 @@ describe("기본 회사(PLATFORM_HOME) 판정", () => {
     expect(isPlatformHomeOrganization(OTHER)).toBe(false);
   });
 
-  it("비어 있으면 BEDS24_DEFAULT_ORGANIZATION_ID 로 대체(운영 Vercel 에 이미 있는 값 — Haru 가 끊기지 않음)", () => {
+  it("비어 있으면 BEDS24_DEFAULT_ORGANIZATION_ID 가 있어도 대체하지 않는다(0-C-2a 에서 임시 대체 뺌) — null", () => {
     vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", "  ");
     vi.stubEnv("BEDS24_DEFAULT_ORGANIZATION_ID", HOME);
-    expect(getPlatformHomeOrganizationId()).toBe(HOME);
-    expect(isPlatformHomeOrganization(OTHER)).toBe(false);
+    expect(getPlatformHomeOrganizationId()).toBeNull();
+    expect(isPlatformHomeOrganization(HOME)).toBe(false);
   });
 
   it("둘 다 비면 null(닫힘) + 오류 로그 — 어느 회사도 env 를 타지 않는다", () => {
@@ -230,10 +230,10 @@ describe("받는 곳 고르기 — 순서 1~4 · 회사 격리", () => {
     expect(await resolveSlackDestination(OTHER, "daily_report")).toBeNull();
   });
 
-  it("PLATFORM_HOME 비고 BEDS24_DEFAULT 만 있을 때: Haru → env · 다른 회사 → null", async () => {
+  it("PLATFORM_HOME 비고 BEDS24_DEFAULT 만 있을 때: 대체 없음 — Haru 도 env 를 못 탄다(0-C-2a)", async () => {
     vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", "");
     vi.stubEnv("BEDS24_DEFAULT_ORGANIZATION_ID", HOME);
-    expect(await resolveSlackDestination(HOME, "ops_alert")).toMatchObject({ source: "env" });
+    expect(await resolveSlackDestination(HOME, "ops_alert")).toBeNull();
     expect(await resolveSlackDestination(OTHER, "ops_alert")).toBeNull();
   });
 

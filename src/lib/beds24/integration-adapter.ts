@@ -1,5 +1,7 @@
 import "server-only";
 
+import { randomBytes } from "node:crypto";
+
 import { beds24Fetch, type Beds24CreditHint } from "@/lib/beds24/credit-ledger";
 import { readBeds24Credits, type Beds24CreditInfo } from "@/lib/beds24/credits";
 import type { Beds24CreditFeature } from "@/lib/beds24/credit-usage-types";
@@ -699,10 +701,13 @@ export type Beds24DisconnectResult =
  *     멈추지 않게, 손님 메시지 연결부터 끊게 한다(설계 시안의 「함께 멈춤」 대신 막기 · 문서 56 §끊기).
  *   * 비밀은 줄이 아니라 (회사, 용도) 하나에 묶인다 — 같은 용도의 산 줄은 하나(부분 유니크). 그래서 「이 용도 비밀
  *     지우기」는 같은 용도의 더 새로운 산 연결이 가진 비밀을 지우면 안 된다.
- *   * 순서: ① 토큰 T1 읽기 → ② (T1 이 있으면) 비밀 지우기 → ③ 상태 disconnected(조건부) → ④ 다시 읽어 T2 →
- *     ⑤ T1 · T2 폐기(같은 값은 한 번, best effort).
+ *   * 순서: ① 토큰 T1 읽기 → ② (T1 이 있으면) 비밀 지우기 → ③ 상태 disconnected(조건부) →
+ *     ③-1 회사에 산 연결이 하나도 안 남았으면(지우기 직전에 다시 확인) 웹훅 비밀 `beds24.webhook_secret` 지우기(0-C-2a) →
+ *     ④ 다시 읽어 T2 → ⑤ T1 · T2 폐기(같은 값은 한 번, best effort).
  *     - ① 읽기 오류 · ② 지우기 실패: 아무것도 바꾸지 않고 unavailable — 줄이 그대로 보여 다시 누르면 처음부터.
  *       (T1 이 null 이면 지울 · 폐기할 것이 없을 뿐 — 계속.)
+ *     - ③-1 은 ③ 이 성공한 뒤에만 — 「연결됨」 줄이 웹훅 비밀 없이 남아 받기가 조용히 멈추지 않게. 실패는 로그만(T2 와 같음);
+ *       남은 비밀은 맞는 산 연결 줄이 없어 아무 배달도 열지 못한다. 다른 산 연결(예: 손님 메시지만 끊기)이 있으면 지우지 않는다.
  *     - ③ 이 실패하면 unavailable. 비밀은 이미 지워져 T1 은 어디에도 안 남으니 T1 만 폐기한다(다시 누르면 끊김으로 끝남).
  *       ③ 에서 줄이 이미 끊겨 있으면(다른 요청이 먼저) 그대로 ok.
  *     - ④ T2 가 있으면 ②와 ③ 사이에 다시 연결이 끼어 새 비밀을 쓴 것 → 같은 용도의 산 줄이 없을 때만 지우고
@@ -719,9 +724,9 @@ export async function disconnectBeds24Integration(
   const { store } = deps;
   const row = await store.getById(input.organizationId, input.integrationId);
   if (!row || row.status === "disconnected") return { ok: false, error: "not_found" };
-  if (row.purpose === "reservations") {
-    const active = await store.listActive(input.organizationId);
-    if (active.some((r) => r.purpose === "guest_messages" && r.id !== row.id)) return { ok: false, error: "guest_messages_first" };
+  const active = await store.listActive(input.organizationId);
+  if (row.purpose === "reservations" && active.some((r) => r.purpose === "guest_messages" && r.id !== row.id)) {
+    return { ok: false, error: "guest_messages_first" };
   }
 
   const fetchImpl = beds24FetchImpl(deps);
@@ -765,6 +770,15 @@ export async function disconnectBeds24Integration(
   }
   clearBeds24IntegrationTokenCache(row.id);
 
+  // ③-1 웹훅 비밀(회사당 하나) — 지우기 직전에 산 연결이 없는지 다시 본다(그 사이 연결 더하기 · 다시 연결).
+  try {
+    if ((await store.listActive(input.organizationId)).length === 0) {
+      await store.deleteWebhookSecret(input.organizationId);
+    }
+  } catch (error) {
+    console.error("[beds24/integration] disconnect: webhook secret delete failed", error instanceof Error ? error.message : "unknown");
+  }
+
   // ④ 다시 읽기 — ②와 ③ 사이에 다시 연결이 새 비밀을 썼는지
   let slipped: string | null = null;
   try {
@@ -787,6 +801,37 @@ export async function disconnectBeds24Integration(
   // ⑤ 폐기(best effort · 같은 값은 한 번)
   const revoked = await revokeAll([first, slipped]);
   return { ok: true, revoked };
+}
+
+export type Beds24IssueWebhookSecretInput = {
+  organizationId: string;
+  integrationId: string;
+  actorUserId: string;
+};
+
+export type Beds24IssueWebhookSecretResult =
+  | { ok: true; secret: string; last4: string }
+  | { ok: false; error: "not_found" | "unavailable" };
+
+/**
+ * 연결 주소 웹훅 비밀 만들기 · 바꾸기(PMS 0-C-2a) — 난수 32바이트(base64url), Vault(`beds24.webhook_secret`)에 쓰고
+ * 값은 이번 한 번만 돌려준다(화면이 Beds24 에 넣을 수 있게). 표에는 끝 4자리만. 회사당 하나라 바꾸면 예전 값은 바로 안 맞는다.
+ * 끊긴 줄 · 다른 회사 줄은 not_found.
+ */
+export async function issueBeds24WebhookSecret(
+  input: Beds24IssueWebhookSecretInput,
+  deps: Pick<Beds24AdapterDeps, "store">,
+): Promise<Beds24IssueWebhookSecretResult> {
+  const row = await deps.store.getById(input.organizationId, input.integrationId);
+  if (!row || row.organizationId !== input.organizationId || row.status === "disconnected") return { ok: false, error: "not_found" };
+  const secret = randomBytes(32).toString("base64url");
+  try {
+    await deps.store.writeWebhookSecret(input.organizationId, secret, input.actorUserId);
+  } catch (error) {
+    console.error("[beds24/integration] webhook secret write failed", error instanceof Error ? error.message : "unknown");
+    return { ok: false, error: "unavailable" };
+  }
+  return { ok: true, secret, last4: secret.slice(-4) };
 }
 
 export async function refreshBeds24Integration(ref: IntegrationRef, deps: Beds24AdapterDeps): Promise<Beds24RefreshResult> {

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   bookings: [] as Array<Record<string, unknown>>,
   processed: [] as Array<Record<string, unknown>>,
+  processArgs: [] as Array<Record<string, unknown>>,
   unverifiedAts: [] as Array<string | null | undefined>,
   forwarded: 0,
   events: [] as Array<{ rawBody?: unknown; extraModes?: string[]; results: Array<{ mode: string }> }>,
@@ -67,6 +68,7 @@ vi.mock("@/lib/beds24/account-credit", () => ({ readBeds24AccountCredit: async (
 vi.mock("@/lib/beds24/process-webhook-booking", () => ({
   processBeds24WebhookBooking: async (args: { payload: Record<string, unknown>; unverifiedAt?: string | null }) => {
     state.processed.push(args.payload);
+    state.processArgs.push(args);
     state.unverifiedAts.push(args.unverifiedAt);
     return { ...state.processResult, sourceReservationId: String(args.payload.id ?? "") };
   },
@@ -120,9 +122,12 @@ beforeEach(() => {
   vi.restoreAllMocks();
   process.env.BEDS24_WEBHOOK_SECRET = SECRET;
   process.env.BEDS24_WEBHOOK_CAPTURE_MESSAGES = "1";
-  process.env.BEDS24_DEFAULT_ORGANIZATION_ID = "org-default";
+  // 옛 주소의 기본 회사는 PLATFORM_HOME(0-C-2a) — 단언(「org-default」)은 그대로, env 이름만 옮김.
+  process.env.PLATFORM_HOME_ORGANIZATION_ID = "org-default";
+  delete process.env.BEDS24_DEFAULT_ORGANIZATION_ID;
   state.bookings = [BOOKING];
   state.events = [];
+  state.processArgs = [];
   state.resolveCalls = [];
   state.captureCalls = [];
   state.resolve = async () => ({ organizationId: "org-a" });
@@ -180,5 +185,16 @@ describe("라우트 → 원문 기록 회사 판정", () => {
     await settle();
     expect(state.resolveCalls).toHaveLength(0);
     expect(state.events).toHaveLength(1);
+  });
+});
+
+describe("옛 주소 — 0-C-2a 전후 같은 동작", () => {
+  it("예약 처리에 기본 회사를 그대로 넘기고 회사 고정(pinned) · env 토큰 끄기 인자는 넘기지 않는다", async () => {
+    await POST(post(BODY));
+    await settle();
+    expect(Object.keys(state.processArgs[0]).sort()).toEqual(["organizationIdDefault", "payload", "supabase", "unverifiedAt"]);
+    expect(state.processArgs[0].organizationIdDefault).toBe("org-default");
+    expect(state.resolveCalls[0]?.[2]).toBeUndefined();
+    expect(state.events[0]).not.toHaveProperty("organizationId");
   });
 });

@@ -59,14 +59,23 @@ function post(query = "", headers: Record<string, string> = {}) {
 }
 
 const savedSecret = process.env.BEDS24_WEBHOOK_SECRET;
+const savedHome = process.env.PLATFORM_HOME_ORGANIZATION_ID;
+const savedDefault = process.env.BEDS24_DEFAULT_ORGANIZATION_ID;
 beforeEach(() => {
   state.priceCalls = 0;
   state.bookingCalls = 0;
   process.env.BEDS24_WEBHOOK_SECRET = SECRET;
+  // 옛 주소 = 기본 회사(PLATFORM_HOME) 전용(0-C-2a). 아래 기존 단언은 바꾸지 않았다 — env 이름만 옮김.
+  process.env.PLATFORM_HOME_ORGANIZATION_ID = "aaaaaaaa-0000-4000-8000-000000000001";
+  delete process.env.BEDS24_DEFAULT_ORGANIZATION_ID;
 });
 afterEach(() => {
   if (savedSecret === undefined) delete process.env.BEDS24_WEBHOOK_SECRET;
   else process.env.BEDS24_WEBHOOK_SECRET = savedSecret;
+  if (savedHome === undefined) delete process.env.PLATFORM_HOME_ORGANIZATION_ID;
+  else process.env.PLATFORM_HOME_ORGANIZATION_ID = savedHome;
+  if (savedDefault === undefined) delete process.env.BEDS24_DEFAULT_ORGANIZATION_ID;
+  else process.env.BEDS24_DEFAULT_ORGANIZATION_ID = savedDefault;
 });
 
 describe("Beds24 웹훅 — 비밀값이 서버에 없으면 닫힌다", () => {
@@ -112,5 +121,32 @@ describe("Beds24 웹훅 — 기존 전달 방식은 그대로 통과", () => {
   it("GET: ?secret= 쿼리(가격 V1 배달)", async () => {
     expect((await GET(get(`&secret=${SECRET}`))).status).toBe(200);
     expect(state.priceCalls).toBe(1);
+  });
+});
+
+describe("Beds24 웹훅(옛 주소) — 기본 회사(PLATFORM_HOME)가 없으면 닫힌다(0-C-2a)", () => {
+  it("POST: PLATFORM_HOME 이 비면 503 not_configured · BEDS24_DEFAULT_ORGANIZATION_ID 로 대체하지 않는다 · 처리 안 함", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    delete process.env.PLATFORM_HOME_ORGANIZATION_ID;
+    process.env.BEDS24_DEFAULT_ORGANIZATION_ID = "bbbbbbbb-0000-4000-8000-000000000002";
+    const response = await POST(post("", { "x-beds24-webhook-secret": SECRET }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ ok: false, error: "not_configured" });
+    expect(state.bookingCalls).toBe(0);
+    const logged = JSON.stringify(errors.mock.calls);
+    expect(logged).toContain("home_org_not_configured");
+    expect(logged).not.toContain(SECRET);
+    errors.mockRestore();
+  });
+  it("GET: PLATFORM_HOME 이 비면 503 · 가격 처리 안 함", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    process.env.PLATFORM_HOME_ORGANIZATION_ID = "  ";
+    expect((await GET(get(`&secret=${SECRET}`))).status).toBe(503);
+    expect(state.priceCalls).toBe(0);
+    errors.mockRestore();
+  });
+  it("비밀이 틀리면 기본 회사 설정과 상관없이 403(설정 상태를 밖에 알리지 않음)", async () => {
+    delete process.env.PLATFORM_HOME_ORGANIZATION_ID;
+    expect((await POST(post("", { "x-beds24-webhook-secret": "wrong" }))).status).toBe(403);
   });
 });

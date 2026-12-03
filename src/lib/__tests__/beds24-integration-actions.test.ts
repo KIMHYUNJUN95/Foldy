@@ -56,6 +56,12 @@ const memoryStore = vi.hoisted(() => () => ({
   async deleteRefreshToken(organizationId: string, purpose: string) {
     state.secrets.delete(`${organizationId}:${purpose}`);
   },
+  async writeWebhookSecret(organizationId: string, secret: string) {
+    state.secrets.set(`${organizationId}:webhook`, secret);
+  },
+  async deleteWebhookSecret(organizationId: string) {
+    state.secrets.delete(`${organizationId}:webhook`);
+  },
   async markDisconnected(organizationId: string, id: string) {
     const row = state.rows.find((r) => r.id === id && r.organizationId === organizationId && r.status !== "disconnected");
     if (!row) return false;
@@ -95,6 +101,7 @@ import {
   connectBeds24,
   disconnectBeds24Connection,
   getBeds24IntegrationStatus,
+  issueBeds24WebhookSecretAction,
   reconnectBeds24,
   setBeds24GuestMessagesFallback,
 } from "@/actions/beds24-integration";
@@ -192,6 +199,40 @@ describe("disconnectBeds24Connection — 바꾸기 권한", () => {
     state.rows = [row(RES_ID, "reservations"), row(GUEST_ID, "guest_messages")];
     expect(await disconnectBeds24Connection({ integrationId: RES_ID })).toEqual({ ok: false, error: "guest_messages_first" });
     expect(await disconnectBeds24Connection({ integrationId: GUEST_ID })).toEqual({ ok: true });
+  });
+});
+
+describe("issueBeds24WebhookSecretAction — 연결 주소 웹훅 비밀(0-C-2a)", () => {
+  it("manage: 새 비밀 32바이트 이상 · 끝 4자리 · 연결 주소 경로 · Vault 에 그 회사로 · 로그에 비밀 없음", async () => {
+    state.rows = [row(RES_ID, "reservations")];
+    const result = await issueBeds24WebhookSecretAction({ integrationId: RES_ID.toUpperCase() });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(Buffer.from(result.secret, "base64url").length).toBeGreaterThanOrEqual(32);
+    expect(result.last4).toBe(result.secret.slice(-4));
+    expect(result.webhookPath).toBe(`/api/beds24/webhook/${RES_ID}`);
+    expect(result.headerName).toBe("x-beds24-webhook-secret");
+    expect(state.secrets.get(`${ORG}:webhook`)).toBe(result.secret);
+    for (const spy of logSpies) expect(JSON.stringify(spy.mock.calls)).not.toContain(result.secret);
+  });
+
+  it("read 만 · 로그인 안 됨 · 플랫폼 세션 → forbidden · 아무것도 안 씀", async () => {
+    state.rows = [row(RES_ID, "reservations")];
+    state.auth = { ok: true, session: session(["admin_web.access", "integrations.read"]) };
+    expect(await issueBeds24WebhookSecretAction({ integrationId: RES_ID })).toEqual({ ok: false, error: "forbidden" });
+    state.auth = { ok: false, error: "unauthenticated" };
+    expect(await issueBeds24WebhookSecretAction({ integrationId: RES_ID })).toEqual({ ok: false, error: "forbidden" });
+    state.auth = { ok: true, session: session(undefined, "platform") };
+    expect(await issueBeds24WebhookSecretAction({ integrationId: RES_ID })).toEqual({ ok: false, error: "forbidden" });
+    expect(state.secrets.size).toBe(0);
+  });
+
+  it("id 모양이 틀리면 invalid · 없는 · 끊긴 연결은 not_found", async () => {
+    expect(await issueBeds24WebhookSecretAction({ integrationId: "nope" })).toEqual({ ok: false, error: "invalid" });
+    expect(await issueBeds24WebhookSecretAction({ integrationId: RES_ID })).toEqual({ ok: false, error: "not_found" });
+    state.rows = [row(RES_ID, "reservations", "disconnected")];
+    expect(await issueBeds24WebhookSecretAction({ integrationId: RES_ID })).toEqual({ ok: false, error: "not_found" });
+    expect(state.secrets.size).toBe(0);
   });
 });
 

@@ -10,6 +10,7 @@ import { filterRowsOfSameBeds24Booking, readBeds24OwnBookingId, toOriginalReserv
 import { resolveReservationStatusFromBeds24Record } from "@/lib/beds24/reservation-status";
 import { isUnverifiedMarker, UNVERIFIED_MARKER_KEY, UNVERIFIED_RECHECK_AT_KEY } from "@/lib/beds24/unverified-marker";
 import type { Database } from "@/types/database";
+import type { WebhookOrganizationPin } from "@/lib/beds24/webhook-organization";
 
 /**
  * 예약 웹훅을 적용하기 전에 거르는 두 가지 (2026-11-26 보안 점검).
@@ -239,6 +240,8 @@ export async function guardBeds24WebhookBooking(params: {
   loadStored?: typeof loadStoredBookingStates;
   loadCancelPayload?: typeof loadStoredCancelPayload;
   gate?: Beds24VerifyGate;
+  /** 연결 주소(0-C-2a) — 연결 줄의 회사로 고정 · 연결이 본 숙소 번호(`resolveWebhookOrganizationId`). */
+  pinOrganization?: WebhookOrganizationPin;
 }): Promise<WebhookBookingGuardOutcome> {
   const { payload, supabase } = params;
   const nowMs = params.nowMs ?? Date.now();
@@ -250,6 +253,7 @@ export async function guardBeds24WebhookBooking(params: {
     payload,
     organizationIdDefault: params.organizationIdDefault,
     supabase,
+    ...(params.pinOrganization ? { pinOrganization: params.pinOrganization } : {}),
   });
   const sourceReservationId = readWebhookSourceReservationId(payload);
   // 조직 · 번호가 없으면 처리기가 쓰지 않고 `missing_required_fields` 로 끝낸다.

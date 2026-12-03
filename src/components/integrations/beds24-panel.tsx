@@ -53,6 +53,8 @@ function errorOutcome(copy: IntegrationsCopy, error: string, missingScopes?: str
       return { kind: "error", text: copy.resultAlreadyConnected };
     case "reservations_first":
       return { kind: "error", text: copy.resultReservationsFirst };
+    case "use_env_adopt":
+      return { kind: "error", text: copy.resultUseEnvAdopt };
     case "not_found":
       return { kind: "error", text: copy.resultNotFound };
     case "forbidden":

@@ -10,6 +10,7 @@ vi.mock("@/lib/automation/channels", () => ({ postOpsAlert: postOpsAlertMock }))
 
 import {
   clearBeds24IntegrationTokenCache,
+  adoptEnvBeds24Connection,
   connectBeds24Integration,
   disconnectBeds24Integration,
   issueBeds24WebhookSecret,
@@ -1625,5 +1626,180 @@ describe("손님 메시지 대체 판정(아직 연결 안 함)", () => {
     expect(decideGuestMessagesConnection({ organizationId: ORG, guestMessages: gm, reservations: foreignRes, fallbackToPrimary: false })).toEqual(mismatch);
     expect(decideGuestMessagesConnection({ organizationId: ORG, guestMessages: null, reservations: foreignRes, fallbackToPrimary: true })).toEqual(mismatch);
     expect(decideGuestMessagesConnection({ organizationId: "", guestMessages: gm, reservations: res, fallbackToPrimary: true })).toEqual(mismatch);
+  });
+});
+
+describe("adoptEnvBeds24Connection — env refresh 토큰을 회사 연결로(0-C-2b-1 앱 쪽 1회)", () => {
+  const tokenOk = okJson({ token: ACCESS, expiresIn: 86400 });
+
+  it("새 줄 — imported_from_env 표시 · 비밀은 Vault 로만 · env 토큰은 취소하지 않음", async () => {
+    const store = memoryStore();
+    const { fetchImpl, calls } = beds24Mock(happy({ token: tokenOk }));
+    const result = await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(store, fetchImpl));
+    expect(result).toMatchObject({ ok: true, created: true });
+    expectNoSecrets(result);
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]).toMatchObject({ organizationId: ORG, purpose: "reservations", status: "connected", externalAccountId: "4242" });
+    expect(store.rows[0].metadata.imported_from_env).toBe(true);
+    expectNoSecrets(store.rows[0]);
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(calls.find((c) => c.path.includes("/authentication/token"))!.headers.refreshtoken).toBe(REFRESH);
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("다시 불러도 같은 줄 — Beds24 를 부르지 않음", async () => {
+    const store = memoryStore();
+    const first = beds24Mock(happy({ token: tokenOk }));
+    const a = await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(store, first.fetchImpl));
+    const second = beds24Mock(happy({ token: tokenOk }));
+    const b = await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(store, second.fetchImpl));
+    expect(b).toEqual({ ok: true, created: false, integrationId: a.ok ? a.integrationId : "" });
+    expect(second.calls).toHaveLength(0);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("초대 코드로 이미 연결된 회사 — already_connected, 손대지 않음", async () => {
+    const store = memoryStore();
+    await connectBeds24Integration({ organizationId: ORG, purpose: "reservations", code: CODE, actorUserId: USER }, deps(store, beds24Mock(happy()).fetchImpl));
+    const { fetchImpl, calls } = beds24Mock(happy({ token: tokenOk }));
+    const result = await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH_3 }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: false, error: "already_connected" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("토큰 거절 · 다른 회사 계정 · 비밀 저장 실패 — 줄 없음 · env 토큰 취소 안 함", async () => {
+    const rejected = memoryStore();
+    const r1 = beds24Mock(happy({ token: { status: 401, body: { error: "token expired" } } }));
+    expect(await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(rejected, r1.fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(rejected.rows).toHaveLength(0);
+
+    const other = memoryStore();
+    other.otherOrgAccounts.add("4242");
+    const r2 = beds24Mock(happy({ token: tokenOk }));
+    expect(await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(other, r2.fetchImpl))).toEqual({ ok: false, error: "other_org" });
+    expect(other.rows).toHaveLength(0);
+
+    const vaultDown = memoryStore();
+    vaultDown.failSecretWrite = true;
+    const r3 = beds24Mock(happy({ token: tokenOk }));
+    expect(await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(vaultDown, r3.fetchImpl))).toEqual({ ok: false, error: "unavailable" });
+    expect(vaultDown.rows).toHaveLength(0);
+
+    for (const c of [...r1.calls, ...r2.calls, ...r3.calls]) expect(c.method).not.toBe("DELETE");
+  });
+
+  it("표시 줄이 있는데 Vault 비밀이 없음 → 같은 계정 확인 뒤 env 토큰으로 다시 씀 · ok", async () => {
+    const row = reservationsRow({ metadata: { property_ids: ["1", "2"], imported_from_env: true } });
+    const store = memoryStore([row]);
+    const { fetchImpl, calls } = beds24Mock(happy({ token: tokenOk }));
+    const result = await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: true, created: false, integrationId: row.id });
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+    expect(store.rows).toHaveLength(1);
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("표시 줄 + 비밀 없음 + env 토큰이 다른 계정 → account_mismatch · 비밀 안 씀 · ok 아님", async () => {
+    const row = reservationsRow({ externalAccountId: "9999", metadata: { imported_from_env: true } });
+    const store = memoryStore([row]);
+    const { fetchImpl, calls } = beds24Mock(happy({ token: tokenOk }));
+    const result = await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: false, error: "account_mismatch" });
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("표시 줄 + 비밀 읽기 실패 / 다시 쓰기 실패 → unavailable(ok:true 를 돌려주지 않음)", async () => {
+    const row = reservationsRow({ metadata: { imported_from_env: true } });
+    const readDown = memoryStore([row]);
+    readDown.failSecretRead = true;
+    expect(
+      await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(readDown, beds24Mock(happy({ token: tokenOk })).fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+
+    const writeDown = memoryStore([reservationsRow({ metadata: { imported_from_env: true } })]);
+    writeDown.failSecretWrite = true;
+    expect(
+      await adoptEnvBeds24Connection({ organizationId: ORG, refreshToken: REFRESH }, deps(writeDown, beds24Mock(happy({ token: tokenOk })).fetchImpl)),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(writeDown.rows).toHaveLength(1);
+  });
+});
+
+describe("env 토큰은 다시 연결 · 끊기에서 Beds24 에서 지우지 않는다(0-C-2b-1)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("다시 연결: 옛 토큰이 env refresh 토큰과 같으면 DELETE 안 함", async () => {
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", REFRESH_2);
+    const row = reservationsRow({ status: "needs_reconnect" });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const result = await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl));
+    expect(result).toMatchObject({ ok: true });
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+  });
+
+  it("다시 연결: imported_from_env 줄이어도 표시만 이어 가고, 옛 토큰이 env 토큰과 다르면 보통처럼 DELETE", async () => {
+    const row = reservationsRow({ status: "needs_reconnect", metadata: { property_ids: ["1", "2"], imported_from_env: true } });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const result = await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl));
+    expect(result).toMatchObject({ ok: true });
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH_2]);
+    expect(store.rows[0].metadata.imported_from_env).toBe(true);
+  });
+
+  it("다시 연결: 보통 줄은 표시가 생기지 않는다", async () => {
+    const row = reservationsRow({ status: "needs_reconnect" });
+    const store = memoryStore([row]);
+    const { fetchImpl } = beds24Mock(happy());
+    await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, fetchImpl));
+    expect(store.rows[0].metadata.imported_from_env).toBeUndefined();
+  });
+
+  it("끊기: 비밀이 env refresh 토큰과 같으면 DELETE 안 함 · 비밀 · 상태는 정리", async () => {
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", REFRESH);
+    const row = reservationsRow();
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: true, revoked: false });
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+    expect(store.secrets.has(`${ORG}:reservations`)).toBe(false);
+    expect(store.rows[0].status).toBe("disconnected");
+  });
+
+  it("옮긴 줄을 새 토큰으로 다시 연결한 뒤 끊기 → 새 토큰은 DELETE(env 토큰만 지킴)", async () => {
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", REFRESH_2);
+    const row = reservationsRow({ status: "needs_reconnect", metadata: { property_ids: ["1", "2"], imported_from_env: true } });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH_2);
+    const reconnect = beds24Mock(happy());
+    expect(
+      await reconnectBeds24Integration({ organizationId: ORG, integrationId: row.id, code: CODE, actorUserId: USER }, deps(store, reconnect.fetchImpl)),
+    ).toMatchObject({ ok: true });
+    // 옛 토큰 = env 토큰 → 지키고, 표시는 이어 간다
+    expect(reconnect.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+    expect(store.rows[0].metadata.imported_from_env).toBe(true);
+    expect(store.secrets.get(`${ORG}:reservations`)).toBe(REFRESH);
+
+    const disconnect = beds24Mock(happy());
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, disconnect.fetchImpl));
+    expect(result).toEqual({ ok: true, revoked: true });
+    expect(disconnect.calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
+  });
+
+  it("끊기: imported_from_env 줄이어도 env 토큰이 없으면 보통처럼 DELETE", async () => {
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", "");
+    const row = reservationsRow({ metadata: { imported_from_env: true } });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const { fetchImpl, calls } = beds24Mock(happy());
+    const result = await disconnectBeds24Integration({ organizationId: ORG, integrationId: row.id }, deps(store, fetchImpl));
+    expect(result).toEqual({ ok: true, revoked: true });
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.headers.refreshtoken)).toEqual([REFRESH]);
   });
 });

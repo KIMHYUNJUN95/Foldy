@@ -42,7 +42,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import {
   BOOKING_SCORING_KEYS,
   calcRiskLevel,
@@ -359,7 +359,7 @@ export async function syncOrganizationReviews(input: {
     nextOffset: null,
   };
 
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     skipped.push("reviews-sync:missing-env");
     return result;

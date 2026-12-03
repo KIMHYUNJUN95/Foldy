@@ -28,7 +28,7 @@ import { createBeds24LedgerFetch } from "@/lib/beds24/credit-ledger";
 import { readBeds24Credits } from "@/lib/beds24/credits";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { activateBeds24Cooldown, getBeds24Cooldown } from "@/lib/beds24/sync-locks";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { recordGuestMessageCredit } from "@/lib/guest-messages/adapter-server";
 import { normalizeBeds24Message } from "@/lib/guest-messages/beds24-normalize";
 import { parseBeds24MessagesPage } from "@/lib/guest-messages/beds24-page";
@@ -118,7 +118,7 @@ export async function reconcileGuestMessages(
     return result;
   };
 
-  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : getOptionalBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
+  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : currentBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
   if (!baseUrl) {
     result.skipped = "missing_env";
     return finish();

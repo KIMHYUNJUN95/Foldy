@@ -1,5 +1,5 @@
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv, currentBeds24Credential, type Beds24TokenState } from "@/lib/beds24/credential-context";
 
 /**
  * Beds24 액세스 토큰 해석 + 프로세스 내 캐시.
@@ -10,7 +10,7 @@ import { getOptionalBeds24ApiEnv } from "@/lib/env";
  *
  * 토큰과 refreshToken 은 **절대 로그에 남기지 않는다.**
  */
-export type Beds24TokenState = { ok: true; token: string } | { ok: false; skipped: string };
+export type { Beds24TokenState };
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
@@ -23,7 +23,9 @@ export function invalidateBeds24AccessToken(): void {
 }
 
 export async function resolveBeds24AccessToken(prefix = "beds24"): Promise<Beds24TokenState> {
-  const env = getOptionalBeds24ApiEnv();
+  const credential = currentBeds24Credential();
+  if (credential) return credential.resolveToken();
+  const env = currentBeds24ApiEnv();
   if (!env) return { ok: false, skipped: `${prefix}:missing-env` };
   if (env.accessToken) return { ok: true, token: env.accessToken };
   if (!env.refreshToken) return { ok: false, skipped: `${prefix}:missing-token` };

@@ -272,3 +272,40 @@ describe("toBeds24ConnectionView — 화면 모양", () => {
     expect(toBeds24ConnectionView({ id: "x", purpose: "pricing" })).toBeNull();
   });
 });
+
+describe("기본 회사 + env Beds24 토큰 — 초대 코드 연결 막음(0-C-2b-1 use_env_adopt)", () => {
+  function stubHomeEnv(home: string) {
+    vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", home);
+    vi.stubEnv("BEDS24_API_BASE_URL", "https://beds24.test/v2");
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", REFRESH);
+  }
+
+  it("옮긴 줄이 없으면 예약 · 손님 메시지 연결 모두 use_env_adopt · Beds24 안 부름", async () => {
+    stubHomeEnv(ORG);
+    vi.stubEnv("BEDS24_GUEST_MESSAGES_CONNECT_ENABLED", "1");
+    expect(await connectBeds24({ code: "ABC", purpose: "reservations" })).toEqual({ ok: false, error: "use_env_adopt" });
+    expect(await connectBeds24({ code: "ABC", purpose: "guest_messages" })).toEqual({ ok: false, error: "use_env_adopt" });
+    expect(state.fetchCalls).toEqual([]);
+  });
+
+  it("옮긴 줄(imported_from_env)이 있으면 막지 않음 — 다음 규칙(이미 연결됨)으로", async () => {
+    stubHomeEnv(ORG);
+    state.rows = [{ ...row(RES_ID, "reservations"), metadata: { imported_from_env: true } }];
+    expect(await connectBeds24({ code: "ABC", purpose: "reservations" })).not.toEqual({ ok: false, error: "use_env_adopt" });
+  });
+
+  it("다른 회사 · env 토큰 없음 · 기본 회사 미설정이면 막지 않음", async () => {
+    stubHomeEnv("bbbbbbbb-0000-4000-8000-000000000002");
+    expect(await connectBeds24({ code: "ABC", purpose: "reservations" })).not.toEqual({ ok: false, error: "use_env_adopt" });
+    vi.unstubAllEnvs();
+    vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", ORG);
+    vi.stubEnv("BEDS24_API_BASE_URL", "");
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", "");
+    vi.stubEnv("BEDS24_API_TOKEN", "");
+    expect(await connectBeds24({ code: "ABC", purpose: "reservations" })).not.toEqual({ ok: false, error: "use_env_adopt" });
+    vi.stubEnv("PLATFORM_HOME_ORGANIZATION_ID", "");
+    vi.stubEnv("BEDS24_API_BASE_URL", "https://beds24.test/v2");
+    vi.stubEnv("BEDS24_API_REFRESH_TOKEN", REFRESH);
+    expect(await connectBeds24({ code: "ABC", purpose: "reservations" })).not.toEqual({ ok: false, error: "use_env_adopt" });
+  });
+});

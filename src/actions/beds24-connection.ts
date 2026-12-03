@@ -7,6 +7,9 @@
  * - 공용 액션 규칙: redirect 없이 `forbidden` — getAdminSessionForApi. 회사는 세션에서만.
  * - 연결: `integrations.manage` 권한. 손님 메시지 연결은 env 막음 스위치(BEDS24_GUEST_MESSAGES_CONNECT_ENABLED=1)가
  *   열려 있을 때만 — 지금은 손님 메시지가 env 토큰으로 돌고, 연결별 동기화는 0-C-2.
+ * - 기본 회사(PLATFORM_HOME_ORGANIZATION_ID) + env Beds24 토큰이 있으면 env 에서 옮긴 줄(imported_from_env)이 생기기 전까지
+ *   초대 코드 연결을 막는다(`use_env_adopt`) — 새 줄이 생기면 env 대상이 멈추는데 env 토큰은 그대로 살아 있어 두 길이 갈린다.
+ *   옮기기는 POST /api/beds24/adopt-env(0-C-2b-2 에서 켬). 다시 연결은 이미 있는 줄에만 하므로 따로 막지 않는다.
  * - 다시 연결: `integrations.manage` 권한. 같은 연결 줄에 비밀만 교체 — 새 토큰의 계정이 줄의 계정과 같을 때만(아니면 account_mismatch).
  * - 대체 스위치: `integrations.manage` 권한(역할 기본 + 개별 부여, 2026-12-02 foldy-04 판정) — 막히면 forbidden(redirect 없음).
  * - 초대 코드 · 토큰은 응답 · 로그에 남기지 않는다. 결과는 오류 키만.
@@ -27,13 +30,15 @@ import {
   isBeds24IntegrationPurpose,
 } from "@/lib/beds24/integration-rules";
 import { writeGuestMessagesFallbackSetting } from "@/lib/beds24/integration-store";
+import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
 import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 export type Beds24ConnectActionResult =
   | Exclude<Beds24ConnectResult, { ok: true }>
   | Omit<Extract<Beds24ConnectResult, { ok: true }>, "integrationId">
-  | { ok: false; error: "forbidden" | "disabled" };
+  | { ok: false; error: "forbidden" | "disabled" | "use_env_adopt" };
 
 export type Beds24ReconnectActionResult =
   | Exclude<Beds24ReconnectResult, { ok: true }>
@@ -62,12 +67,19 @@ export async function connectBeds24WithInviteCode(input: { code: string; purpose
 
   const organizationId = session.organization.id;
   try {
+    const deps = adapterDeps();
+    if (organizationId === getPlatformHomeOrganizationId() && getOptionalBeds24ApiEnv() !== null) {
+      const active = await deps.store.listActive(organizationId);
+      if (!active.some((r) => r.purpose === "reservations" && r.metadata?.imported_from_env === true)) {
+        return { ok: false, error: "use_env_adopt" };
+      }
+    }
     const result = await withBeds24CreditScope(
       { actor: userCreditActor({ id: session.user.id }), organizationId },
       () =>
         connectBeds24Integration(
           { organizationId, purpose, code: input.code, actorUserId: session.user.id },
-          adapterDeps(),
+          deps,
         ),
     );
     if (!result.ok) return result;

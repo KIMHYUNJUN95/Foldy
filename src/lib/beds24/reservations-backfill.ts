@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import {
   chooseStoredReservationId,
   isSameBeds24Booking,
@@ -200,7 +200,9 @@ function buildBookingsUrls(baseUrl: string, from: string, toExclusive: string, s
 }
 
 async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
-  const env = getOptionalBeds24ApiEnv();
+  const credential = currentBeds24Credential();
+  if (credential) return credential.resolveToken();
+  const env = currentBeds24ApiEnv();
   if (!env) return { ok: false, skipped: "reservations:missing-env" };
   if (env.accessToken) return { ok: true, token: env.accessToken };
   if (!env.refreshToken) return { ok: false, skipped: "reservations:missing-token" };
@@ -362,7 +364,7 @@ async function fetchBookingsVariant(
 }
 
 async function fetchBeds24Bookings(from: string, toExclusive: string) {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return {
       endpointTried: null,
@@ -412,7 +414,21 @@ async function fetchBeds24Bookings(from: string, toExclusive: string) {
  *
  * 커서가 없을 수 있는 경우: 첫 실행, 또는 커서가 깨진 경우.
  */
-async function readModifiedCursor(supabase: SupabaseClient<Database>): Promise<string | null> {
+export async function readBeds24ModifiedCursor(supabase: SupabaseClient<Database>): Promise<string | null> {
+  const credential = currentBeds24Credential();
+  if (credential) {
+    const scoped = await supabase
+      .from("beds24_integration_sync_state")
+      .select("bookings_modified_cursor")
+      .eq("integration_id", credential.integrationId)
+      .eq("organization_id", credential.organizationId)
+      .maybeSingle();
+    if (scoped.error) {
+      console.error("[beds24/reconcile] cursor read failed", scoped.error.message);
+      return null;
+    }
+    return (scoped.data as { bookings_modified_cursor: string | null } | null)?.bookings_modified_cursor ?? null;
+  }
   const { data, error } = await supabase
     .from("beds24_sync_state")
     .select("last_modified_cursor")
@@ -430,11 +446,27 @@ async function readModifiedCursor(supabase: SupabaseClient<Database>): Promise<s
  *
  * 실패했는데 옮기면 그 사이의 변경을 영원히 건너뛴다 — 조용히 빠지는 종류라 제일 나쁘다.
  */
-async function writeModifiedCursor(
+export async function writeBeds24ModifiedCursor(
   supabase: SupabaseClient<Database>,
   cursorIso: string,
   fullSweep: boolean,
 ): Promise<void> {
+  const credential = currentBeds24Credential();
+  if (credential) {
+    const nowIso = new Date().toISOString();
+    const scoped = await supabase.from("beds24_integration_sync_state").upsert(
+      {
+        integration_id: credential.integrationId,
+        organization_id: credential.organizationId,
+        bookings_modified_cursor: cursorIso,
+        updated_at: nowIso,
+        ...(fullSweep ? { last_full_sweep_at: nowIso } : {}),
+      },
+      { onConflict: "integration_id" },
+    );
+    if (scoped.error) console.error("[beds24/reconcile] cursor write failed", scoped.error.message);
+    return;
+  }
   const patch: Database["public"]["Tables"]["beds24_sync_state"]["Update"] = {
     last_modified_cursor: cursorIso,
     updated_at: new Date().toISOString(),
@@ -453,7 +485,7 @@ function cursorWithOverlap(cursorIso: string): string {
 }
 
 async function fetchBeds24BookingsModifiedSince(sinceIso: string) {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return {
       endpointTried: null,
@@ -603,7 +635,7 @@ export async function backfillBeds24Reservations(
    *  · 커서가 없을 때(첫 실행·커서 손상)
    *  · 호출부가 기간을 명시했을 때(일회성 넓은 백필)
    */
-  const cursor = explicitWindow ? null : await readModifiedCursor(supabase);
+  const cursor = explicitWindow ? null : await readBeds24ModifiedCursor(supabase);
   const useIncremental = cursor !== null;
   // 커서는 **수집을 시작하기 전** 시각으로 잡는다. 수집하는 동안 바뀐 것은 다음 번에 잡혀야 한다.
   const runStartedAt = new Date().toISOString();
@@ -616,7 +648,7 @@ export async function backfillBeds24Reservations(
   // 바뀐 것이 없으면 정상이다 — 커서만 옮기고 끝낸다. 창 방식에서는 「0건 = 이상」이었지만
   // 증분에서는 「0건 = 조용한 날」이라, 이것을 실패로 보고하면 매번 빨간불이 된다.
   if (useIncremental && !partial && rows.length === 0 && skippedReason === "reservations:no-bookings") {
-    await writeModifiedCursor(supabase, runStartedAt, false);
+    await writeBeds24ModifiedCursor(supabase, runStartedAt, false);
     return {
       attempted: true,
       incremental: true,
@@ -995,7 +1027,7 @@ export async function backfillBeds24Reservations(
   // 기간을 명시한 일회성 백필은 커서를 건드리지 않는다 — 그건 과거를 메우는 작업이지
   // 「어디까지 봤는가」를 앞당기는 작업이 아니다.
   if (!explicitWindow) {
-    await writeModifiedCursor(supabase, runStartedAt, !useIncremental);
+    await writeBeds24ModifiedCursor(supabase, runStartedAt, !useIncremental);
   }
 
   if (!dryRun && upsertedRows + recoveredRows > 0) {

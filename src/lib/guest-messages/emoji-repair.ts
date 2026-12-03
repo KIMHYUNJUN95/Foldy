@@ -26,7 +26,7 @@ import { createBeds24LedgerFetch } from "@/lib/beds24/credit-ledger";
 import { readBeds24Credits } from "@/lib/beds24/credits";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { activateBeds24Cooldown, getBeds24Cooldown } from "@/lib/beds24/sync-locks";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { recordGuestMessageCredit } from "@/lib/guest-messages/adapter-server";
 import { parseBeds24MessagesPage } from "@/lib/guest-messages/beds24-page";
 import { normalizeBeds24Message } from "@/lib/guest-messages/beds24-normalize";
@@ -412,7 +412,7 @@ export async function healEmojiAfterWebhook(
   try {
     const now = deps.now ?? (() => new Date());
     const deadlineAt = now().getTime() + EMOJI_HEAL_WEBHOOK_BUDGET_MS;
-    const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : getOptionalBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
+    const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : currentBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
     if (!baseUrl) return { ...result, skipped: "missing_env" };
     if (isBeds24SyncPaused()) return { ...result, skipped: "paused" };
     if ((await getBeds24Cooldown(supabase)).active) return { ...result, skipped: "cooldown" };
@@ -552,7 +552,7 @@ export async function repairEmojiDamagedMessages(
     return { ...result, skipped: "organization", nextCursor: null, nextCursorId: null };
   }
 
-  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : getOptionalBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
+  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : currentBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "");
   if (!baseUrl) return { ...result, skipped: "missing_env" };
   if (isBeds24SyncPaused()) return { ...result, skipped: "paused" };
   if ((await getBeds24Cooldown(supabase)).active) return { ...result, skipped: "cooldown" };

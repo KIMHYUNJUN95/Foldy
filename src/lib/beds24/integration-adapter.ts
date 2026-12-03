@@ -189,6 +189,16 @@ function asObject(value: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * env 경로가 아직 쓰는 refresh 토큰인가 — 다시 연결 · 끊기가 이 토큰을 Beds24 에서 지우면 env 경로(기본 회사)가 바로 멈춘다.
+ * 값이 env 의 `BEDS24_API_REFRESH_TOKEN` 과 같을 때만 지킨다. `imported_from_env` 표시로는 판단하지 않는다 — 표시는 다시 연결 뒤에도
+ * 이어 가므로, 표시로 지키면 그 뒤 받은 초대 코드 토큰이 끊어도 Beds24 에 살아 남는다.
+ */
+function isEnvOwnedRefreshToken(token: string): boolean {
+  const envToken = process.env.BEDS24_API_REFRESH_TOKEN?.trim();
+  return Boolean(envToken) && token === envToken;
+}
+
+/**
  * 받은 refresh token 을 Beds24 에서 지운다. 실패해도 throw 하지 않는다(로그엔 상태 코드만).
  * 돌려주는 값 = Beds24 가 실제로 받아들였는지(2xx). 부르는 쪽 결과는 바꾸지 않는다 — 끊기의 `revoked` 표시에만 쓴다.
  */
@@ -517,6 +527,108 @@ export async function connectBeds24Integration(input: Beds24ConnectInput, deps: 
   }
 }
 
+export type Beds24AdoptEnvResult =
+  | { ok: true; created: boolean; integrationId: string }
+  | { ok: false; error: "already_connected" | "other_org" | "account_mismatch" | "missing_scopes" | "unavailable" };
+
+/**
+ * env refresh 토큰을 기본 회사의 예약 연결 줄 + 회사 비밀(Vault)로 옮긴다 — PMS 0-C-2b-1 앱 쪽 1회 단계(POST /api/beds24/adopt-env).
+ * metadata.imported_from_env = true 로 표시(마이그레이션 202612030301 의 DO 블록 · beds24_adopt_env_state 가 이 줄을 찾는다).
+ * 이미 그 표시 줄이 있으면: Vault 비밀이 있으면 Beds24 를 부르지 않고 그대로(다시 불러도 같다). 비밀이 없으면 env 토큰이
+ * 그 줄과 같은 계정인지 확인한 뒤 비밀만 다시 쓴다(다른 계정 → account_mismatch). 비밀 없이 ok 를 돌려주지 않는다.
+ * 초대 코드로 연결된 줄이 있으면 손대지 않는다.
+ * **env 토큰은 어떤 경우에도 취소(DELETE)하지 않는다** — env 경로가 아직 쓰고, 되돌리기에도 필요하다.
+ */
+export async function adoptEnvBeds24Connection(
+  input: { organizationId: string; refreshToken: string },
+  deps: Beds24AdapterDeps,
+): Promise<Beds24AdoptEnvResult> {
+  const { store } = deps;
+  const active = await store.listActive(input.organizationId);
+  const existing = active.find((r) => r.purpose === "reservations");
+  if (existing && existing.metadata.imported_from_env !== true) return { ok: false, error: "already_connected" };
+  if (existing) {
+    try {
+      if (await store.readRefreshToken(input.organizationId, "reservations")) {
+        return { ok: true, created: false, integrationId: existing.id };
+      }
+    } catch {
+      console.error("[beds24/integration] adopt secret read failed");
+      return { ok: false, error: "unavailable" };
+    }
+  }
+
+  const fetchImpl = beds24FetchImpl(deps);
+  const base = trimBase(deps.baseUrl);
+  const integrationId = existing?.id ?? (deps.newId ?? (() => crypto.randomUUID()))();
+  const hint: Beds24CreditHint = { ...hintFor(integrationId, input.organizationId, "auth", "token.get"), job: "integration_adopt_env" };
+
+  try {
+    const response = await beds24Fetch(
+      `${base}/authentication/token`,
+      { headers: { refreshToken: input.refreshToken, accept: "application/json" } },
+      hint,
+      fetchImpl,
+    );
+    if (!response.ok) return { ok: false, error: "unavailable" };
+    const json = await readJson(response);
+    const accessToken = asString(json?.token);
+    if (!accessToken) return { ok: false, error: "unavailable" };
+    const expiresIn = typeof json?.expiresIn === "number" ? json.expiresIn : 0;
+
+    const inspected = await inspectToken(base, accessToken, "reservations", null, hint, fetchImpl, async (ownerId) => {
+      if (existing) return ownerId === existing.externalAccountId ? "go" : "stop";
+      return (await store.isAccountActiveInOtherOrg(input.organizationId, ownerId)) ? "stop" : "go";
+    });
+    if (!inspected.ok) {
+      if (inspected.error === "stopped") return { ok: false, error: existing ? "account_mismatch" : "other_org" };
+      if (inspected.error === "missing_scopes") return { ok: false, error: "missing_scopes" };
+      return { ok: false, error: "unavailable" };
+    }
+
+    if (existing) {
+      try {
+        await store.writeRefreshToken(input.organizationId, "reservations", input.refreshToken, null);
+      } catch {
+        console.error("[beds24/integration] adopt secret rewrite failed");
+        return { ok: false, error: "unavailable" };
+      }
+      if (expiresIn > 0) cacheAccessToken(existing.id, accessToken, expiresIn, deps.now ?? Date.now);
+      return { ok: true, created: false, integrationId: existing.id };
+    }
+
+    const inserted = await store.insertConnection({
+      id: integrationId,
+      organizationId: input.organizationId,
+      purpose: "reservations",
+      method: "invite_code",
+      externalAccountId: inspected.ownerId,
+      scopes: inspected.scopes,
+      metadata: { ...inspected.metadata, imported_from_env: true },
+      createdBy: null,
+    });
+    if (!inserted.ok) return { ok: false, error: inserted.reason };
+
+    try {
+      await store.writeRefreshToken(input.organizationId, "reservations", input.refreshToken, null);
+    } catch {
+      console.error("[beds24/integration] adopt secret write failed");
+      try {
+        await store.deleteConnection(input.organizationId, integrationId);
+      } catch {
+        console.error("[beds24/integration] adopt rollback delete failed");
+      }
+      return { ok: false, error: "unavailable" };
+    }
+
+    if (expiresIn > 0) cacheAccessToken(integrationId, accessToken, expiresIn, deps.now ?? Date.now);
+    return { ok: true, created: true, integrationId };
+  } catch {
+    console.error("[beds24/integration] adopt failed");
+    return { ok: false, error: "unavailable" };
+  }
+}
+
 /**
  * 다시 연결 — **같은 연결 줄(id)에 비밀만 교체.** 새 토큰의 계정(ownerId)이 줄의 external_account_id 와 같을 때만.
  * 다르면 account_mismatch + 받은 토큰을 DELETE 로 지운다. 회사는 부르는 쪽(세션)에서만 — 다른 회사 줄 id 는 not_found.
@@ -577,6 +689,7 @@ export async function reconnectBeds24Integration(
       ...(inspected.partial && sameProperties && previous.partial_view_acknowledged === true
         ? { partial_view_acknowledged: true }
         : {}),
+      ...(previous.imported_from_env === true ? { imported_from_env: true } : {}),
       last_reconnected_at: new Date(now()).toISOString(),
       last_reconnected_by: input.actorUserId,
     };
@@ -627,7 +740,7 @@ export async function reconnectBeds24Integration(
 
     clearBeds24IntegrationTokenCache(row.id);
     cacheAccessToken(row.id, accessToken, tokens.expiresIn, now);
-    if (oldRefreshToken && oldRefreshToken !== refreshToken) {
+    if (oldRefreshToken && oldRefreshToken !== refreshToken && !isEnvOwnedRefreshToken(oldRefreshToken)) {
       await revokeRefreshToken(base, oldRefreshToken, { ...hint, action: "token.delete" }, fetchImpl);
     }
     return {
@@ -733,7 +846,7 @@ export async function disconnectBeds24Integration(
   const base = trimBase(deps.baseUrl);
   const hint = hintFor(row.id, input.organizationId, "auth", "token.delete");
   const revokeAll = async (tokens: (string | null)[]) => {
-    const unique = [...new Set(tokens.filter((t): t is string => Boolean(t)))];
+    const unique = [...new Set(tokens.filter((t): t is string => Boolean(t)))].filter((t) => !isEnvOwnedRefreshToken(t));
     let allOk = unique.length > 0;
     for (const token of unique) {
       if (!(await revokeRefreshToken(base, token, hint, fetchImpl))) allOk = false;

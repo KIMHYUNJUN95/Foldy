@@ -11,7 +11,8 @@
  */
 
 import { revalidatePath } from "next/cache";
-import { reconcileGuestMessages, type ReconcileSkip, type ReconcileStop } from "@/lib/guest-messages/reconcile";
+import { type ReconcileSkip, type ReconcileStop } from "@/lib/guest-messages/reconcile";
+import { reconcileGuestMessagesByTarget } from "@/lib/guest-messages/reconcile-targets";
 import { RECONCILE_NOW_INTERVAL_MS } from "@/lib/guest-messages/settings-model";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
 import type { Beds24CreditActor } from "@/lib/beds24/credit-usage-types";
@@ -48,8 +49,8 @@ export async function checkGuestMessagesNow(): Promise<CheckNowResult> {
     if (claimed.error) throw new Error(claimed.error.message);
     if (claimed.data !== true) return { ok: false, errorKey: "too_soon" };
 
-    const result = await withBeds24CreditScope({ actor: access.actor, organizationId: access.organizationId }, () =>
-      reconcileGuestMessages([access.organizationId], { supabase: db }),
+    const { result } = await withBeds24CreditScope({ actor: access.actor, organizationId: access.organizationId }, () =>
+      reconcileGuestMessagesByTarget([access.organizationId], { supabase: db }),
     );
     const counts = result.organizations[access.organizationId] ?? { inserted: 0, merged: 0 };
     revalidatePath("/admin/messages");

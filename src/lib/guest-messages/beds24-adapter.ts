@@ -31,7 +31,7 @@ import { createBeds24LedgerFetch } from "@/lib/beds24/credit-ledger";
 import { readBeds24Credits } from "@/lib/beds24/credits";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { resolveCooldownSeconds } from "@/lib/beds24/sync-locks";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { extractBeds24WebhookMessages } from "@/lib/guest-messages/beds24-normalize";
 import { bookingPhotoCaption, isReplyPhotoMimeForChannel } from "@/lib/guest-messages/reply-photos";
 import {
@@ -169,7 +169,7 @@ export function createBeds24GuestMessageAdapter(deps: Beds24AdapterDeps = {}): G
   const invalidateToken = deps.invalidateToken ?? invalidateBeds24AccessToken;
   const now = deps.now ?? Date.now;
   const gate = deps.gate ?? defaultBeds24Gate;
-  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : getOptionalBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "") ?? null;
+  const baseUrl = (deps.baseUrl !== undefined ? deps.baseUrl : currentBeds24ApiEnv()?.baseUrl ?? null)?.replace(/\/$/, "") ?? null;
 
   async function post(payload: unknown[]): Promise<PostResult> {
     if (!baseUrl) return { kind: "pre_send", errorCode: "missing_env" };

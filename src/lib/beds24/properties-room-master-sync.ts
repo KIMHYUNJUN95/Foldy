@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv, currentBeds24Credential } from "@/lib/beds24/credential-context";
 import {
   type Beds24CalendarFollowUp,
   type Beds24PropertyRoomSnapshot,
@@ -63,7 +63,9 @@ function readNumber(record: JsonRecord, keys: string[]): number | null {
 }
 
 async function resolveBeds24AccessToken(): Promise<Beds24AccessTokenState> {
-  const env = getOptionalBeds24ApiEnv();
+  const credential = currentBeds24Credential();
+  if (credential) return credential.resolveToken();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return { ok: false, skipped: "master-sync:missing-env" };
   }
@@ -161,7 +163,7 @@ function readPriceSourceRoomId(room: JsonRecord, externalRoomId: string): string
 async function fetchBeds24PropertySnapshot(): Promise<
   { skipped: string[]; snapshot: Beds24PropertyRoomSnapshot[] } | { skipped: string[]; snapshot: null }
 > {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) {
     return { skipped: ["master-sync:missing-env"], snapshot: null };
   }

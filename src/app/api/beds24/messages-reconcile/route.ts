@@ -1,7 +1,8 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { authorizeGuestMessagesCron } from "@/lib/guest-messages/cron-auth";
-import { isReconcileFailure, reconcileGuestMessages } from "@/lib/guest-messages/reconcile";
+import { isReconcileFailure } from "@/lib/guest-messages/reconcile";
+import { reconcileGuestMessagesByTarget } from "@/lib/guest-messages/reconcile-targets";
 import { EMOJI_REPAIR_DEFAULT_BOOKINGS, EMOJI_REPAIR_MAX_BOOKINGS, repairEmojiDamagedMessages } from "@/lib/guest-messages/emoji-repair";
 import { isEmojiRepairFailure, parseEmojiRepairSince } from "@/lib/guest-messages/emoji-heal";
 import { copyGuestMessageMediaForOrganizations } from "@/lib/guest-messages/media-copy-server";
@@ -9,7 +10,8 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 손님 메시지 보정 조회 트리거 — docs/product/47-guest-messaging.md §4-0-1.
 //
-// 한 번 부르면 Beds24 계정 전체를 **한 번** 읽어 예약마다 조직을 정해 넣는다(`reconcileGuestMessages`).
+// 한 번 부르면 대상마다(기본 회사 env 한 번 + 회사 연결마다 한 번 — 0-C-2b-1 `reconcileGuestMessagesByTarget`) 그 계정을
+// 읽어 예약마다 조직을 정해 넣는다. 연결 대상은 그 연결의 회사로만 넣는다.
 // 정기 실행은 Supabase pg_cron 15분(`202611130006_guest_messages_cron.sql`, **운영 미적용**). vercel.json 에는 없다.
 // 인가: `Authorization: Bearer <CRON_SECRET 또는 pg_cron 토큰>`(`authorizeGuestMessagesCron`) — Beds24 웹훅 시크릿은 받지 않는다
 // (웹훅 주소에 실려 다니는 값이라). 둘 다 없으면 닫힌 채(404).
@@ -85,8 +87,10 @@ async function handle(request: NextRequest) {
   }
 
   try {
-    const result = await reconcileGuestMessages(organizationIds);
-    const failed = isReconcileFailure(result);
+    const { result, failedTargets, skipped } = await reconcileGuestMessagesByTarget(organizationIds, {
+      supabase: getSupabaseServiceClient(),
+    });
+    const failed = isReconcileFailure(result) || failedTargets > 0;
     // 새로 들어온 Airbnb 사진 복사(47 §5-8) — 응답 뒤, 작게. 밀린 것은 사진 가져오기 라우트가 맡는다.
     const mediaOrgs = Object.entries(result.organizations)
       .filter(([, bucket]) => bucket.inserted > 0)
@@ -96,7 +100,7 @@ async function handle(request: NextRequest) {
         copyGuestMessageMediaForOrganizations(getSupabaseServiceClient(), mediaOrgs, { limit: 10, budgetMs: 30_000 }),
       );
     }
-    return NextResponse.json({ ok: !failed, result }, { status: failed ? 207 : 200 });
+    return NextResponse.json({ ok: !failed, result, failedTargets, skipped }, { status: failed ? 207 : 200 });
   } catch (error) {
     // 자세한 오류는 서버 로그에만 — 응답에는 정해진 코드만.
     console.error("[guest-messages/reconcile] run failed", error instanceof Error ? error.message : "unknown");

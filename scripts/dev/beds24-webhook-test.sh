@@ -8,7 +8,8 @@
 #   - BEDS24_WEBHOOK_SECRET env var set — must match the dev server. If the server has no secret
 #     the webhook answers 503 {"error":"not_configured"} (fail-closed since 2026-11-13); a missing or
 #     wrong secret answers 403 {"error":"forbidden"}.
-#   - BEDS24_DEFAULT_ORGANIZATION_ID env var set to a valid org UUID
+#   - PLATFORM_HOME_ORGANIZATION_ID env var set to a valid org UUID (the legacy /api/beds24/webhook
+#     URL is home-org only; empty answers 503 not_configured). BEDS24_DEFAULT_ORGANIZATION_ID is retired.
 #
 # The response JSON shows:
 #   ok: true on success

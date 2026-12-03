@@ -28,10 +28,14 @@ vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => state.db,
 }));
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: vi.fn() }));
-vi.mock("@/lib/guest-messages/reconcile", () => ({
-  reconcileGuestMessages: vi.fn(async (orgs: string[]) => {
+vi.mock("@/lib/guest-messages/reconcile-targets", () => ({
+  reconcileGuestMessagesByTarget: vi.fn(async (orgs: string[]) => {
     state.reconcileCalls.push(orgs);
-    return { pages: 1, fetched: 3, skipped: null, stoppedEarly: null, organizations: { [orgs[0]]: { inserted: 2, merged: 1 } } };
+    return {
+      result: { pages: 1, fetched: 3, skipped: null, stoppedEarly: null, organizations: { [orgs[0]]: { inserted: 2, merged: 1 } } },
+      failedTargets: 0,
+      skipped: [],
+    };
   }),
 }));
 

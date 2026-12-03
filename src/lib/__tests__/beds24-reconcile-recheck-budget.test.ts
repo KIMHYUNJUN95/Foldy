@@ -8,6 +8,13 @@ import { NextRequest } from "next/server";
 const clock = vi.hoisted(() => ({ t: 0, backfillMs: 0 }));
 
 vi.mock("server-only", () => ({}));
+// 0-C-2b-1 — 대상 고르기는 「연결 줄 없음 → env 한 번」(지금 동작)으로 고정.
+vi.mock("@/lib/beds24/sync-targets-server", () => ({
+  resolveBeds24ReservationTargets: async () => ({ targets: [{ kind: "env", organizationId: "aaaaaaaa-0000-4000-8000-000000000001" }], skipped: [] }),
+  beds24IntegrationCredential: () => {
+    throw new Error("no integration targets in this test");
+  },
+}));
 vi.mock("@/lib/beds24/sync-control", () => ({ isBeds24SyncPaused: () => false }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({}) }));
 vi.mock("@/lib/beds24/webhook-events", () => ({ recordBeds24ReconciliationEvent: async () => undefined }));

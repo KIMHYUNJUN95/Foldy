@@ -9181,6 +9181,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      beds24_record_account_credit_for: {
+        Args: {
+          p_expires_at: string
+          p_integration_id: string | null
+          p_metadata: Json
+          p_name: string
+          p_source: string
+        }
+        Returns: undefined
+      }
       beds24_credit_usage_windows: {
         Args: {
           p_credential_key?: string
@@ -9251,6 +9261,23 @@ export type Database = {
       payroll_bank_confirm: {
         Args: { p_org: string; p_user: string; p_actor: string; p_expect: Json }
         Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
+      }
+      beds24_try_integration_lock: {
+        Args: {
+          p_integration_id: string
+          p_lock_id: string
+          p_locked_by: string
+          p_name: string
+          p_ttl_ms: number
+        }
+        Returns: boolean
+      }
+      beds24_adopt_env_state: {
+        Args: {
+          p_integration_id: string
+          p_organization_id: string
+        }
+        Returns: Json
       }
       can_manage_attendance_payroll: {
         Args: { target_organization_id: string }

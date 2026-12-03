@@ -1,6 +1,6 @@
 import { resolveBeds24AccessToken } from "@/lib/beds24/access-token";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
-import { getOptionalBeds24ApiEnv } from "@/lib/env";
+import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 
 /**
  * Beds24 `inventory/rooms/calendar` 한 곳으로 모은 호출부.
@@ -55,7 +55,7 @@ export function readCreditSignal(headers: Headers): CreditSignal {
 }
 
 async function resolveBase(): Promise<{ base: string; token: string } | { skipped: string }> {
-  const env = getOptionalBeds24ApiEnv();
+  const env = currentBeds24ApiEnv();
   if (!env) return { skipped: "beds24:missing-env" };
   const tokenState = await resolveBeds24AccessToken("beds24");
   if (!tokenState.ok) return { skipped: tokenState.skipped };

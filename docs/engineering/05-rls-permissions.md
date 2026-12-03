@@ -1480,11 +1480,16 @@ authenticated` + `grant execute … to service_role` 을 함께 넣었다 — �
 
 채용 지원서. 마이그레이션 `202609090001_job_applications.sql`.
 
+> **2026-09-10 부터 SELECT 는 역할이 아니라 `has_capability(organization_id, uid, 'job_application.read')`**(`202609100002`) —
+> 아래 「owner/전무/office_admin」 문구는 처음 판이다. **2026-12-03 부터 표 권한도 바뀌었다** — 맨 아래 「채용 점검 수정(2026-12-03)」.
+
 - SELECT: `has_org_role(organization_id, ['owner','senior_managing_director','office_admin'])`
   또는 활성 platform admin. **어드민 웹 접근 가능 전 역할에 열지 않는다** — `field_manager`·`staff`
   는 제외다. 지원서는 이름·연락처·주소·비자 정보가 함께 담긴 민감 개인정보다.
 - INSERT / UPDATE / DELETE 정책 **없음**. 수신 웹훅과 심사 서버 액션이 service-role 로 조직을
-  재확인한 뒤 쓴다(`external_reviews` 와 같은 방식). `authenticated` 에는 `select` grant 만 있다.
+  재확인한 뒤 쓴다(`external_reviews` 와 같은 방식). ~~`authenticated` 에는 `select` grant 만 있다.~~
+  **정정(2026-12-03 `202612030101`)**: 이제 표 단위 select 가 아니라 **칸 단위 select** — `id · organization_id · status · updated_at` 만
+  (실시간 신호용). 나머지 칸(이름 · 연락처 · 메모 · 원문 등)은 `authenticated` 로 못 읽는다. 맨 아래 「채용 점검 수정(2026-12-03)」.
 - `auth.uid()` 와 `platform_admins` 조회는 `(select ...)` 로 감싸 InitPlan 으로 만든다
   (`auth_rls_initplan`). `has_org_role(organization_id, ...)` 는 행 값을 인자로 받으므로 감싸지 않는다.
 
@@ -2427,3 +2432,22 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   트리거 함수 `member_bank_accounts_fill_pending_changed_by`(search_path=public, 실행 권한 public · anon · authenticated 회수).
 - **실시간 없음 → 폴링.** 급여 표에 SELECT 정책이 없어 Supabase realtime 신호가 오지 않는다. 결재 · 지급 화면은 30초 · 탭 복귀 때 `router.refresh()`(`src/lib/use-polling-refresh.ts`).
   읽기 정책을 열어 실시간을 쓰지 않는다 — 금액 · 계좌가 웹소켓으로 흐르게 된다.
+
+## 채용 점검 수정(2026-12-03) (`202612030101_recruit_hardening`, **운영 미적용**)
+
+- **표 권한** — `job_applications` · `job_application_deletions` · `recruit_sync_state` 에서 `anon` · `authenticated` 의 모든 표 권한을
+  회수(운영에 TRUNCATE 까지 남아 있었다). 앱은 service_role 로만 읽고 쓴다(`grant all … to service_role`).
+- **칸 단위 select** — `authenticated` 에 `job_applications` 의 **실시간 신호 칸 select 만** 다시 준다: `id · organization_id · status ·
+  updated_at`. 읽기 정책 식(`has_capability(organization_id, auth.uid(), 'job_application.read')`)이 보는 칸은 `organization_id` 하나라
+  이것으로 충분하다. 이름 · 연락처 · 메모 · 원문 · 이력서 원본 주소 등은 모두 빠진다(앱은 service_role 로 읽는다). 이유: 콘솔 실시간 신호(Realtime)가 select 정책 「job applications: capability can read」를 통과해야 하고,
+  Realtime 은 칸 권한이 없는 칸을 신호에서 지운다 — 이 grant 가 실제 방어선이다. publication 칸 목록(id · organization_id · status ·
+  updated_at)은 덧댄 방어.
+- **서버 쪽 조직 확인** — service_role 은 RLS 를 넘으므로 모든 읽기 · 쓰기가 `.eq("organization_id", session.organization.id)` 를 건다.
+  상태 변경은 `.eq("status", from)` 까지 걸고 실제 바뀐 줄 수를 센다(0건 · 일부만 = `stale`, 바뀐 `ids` 를 돌려준다). 메모는 `review_note` 가
+  처음 받은 값일 때만 — DB 함수 `recruit_save_review_note(p_organization_id, …)`(service_role 만 실행, `security invoker`)가 조직 · id · 본 메모를
+  한 문장으로 비교한다. 이력서 다시 서명(`openApplicationResume`)도 `job_application.read` + 조직 범위 줄의 `resume_path` 만, 그리고
+  경로가 `${org}/${id}/` 로 시작할 때만 서명한다. 받기(ingest)가 기존 줄을 고칠 때도 `organization_id` 조건을 건다.
+- **권한 키** — 읽기 `job_application.read`, 상태 · 메모 `job_application.triage`, 삭제 `job_application.delete`(변경 없음).
+- **받는 회사** — `recruit_ingest_enabled` 가 켜진 회사 정확히 하나 + 그 회사의 `recruit_firestore_project_id`. env 는 있으면 같아야 한다
+  (다르면 멈춤). env · 「유일한 조직」 대체 없음.
+

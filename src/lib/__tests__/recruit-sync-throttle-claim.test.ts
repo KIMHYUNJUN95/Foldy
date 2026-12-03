@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   row: null as null | { last_run_at: string | null; last_success_at: string | null },
   fetches: 0,
+  claimError: false,
+  target: { organizationId: "org-1", projectId: "proj-a1" } as null | { organizationId: string; projectId: string },
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/recruit/firestore", () => ({
@@ -18,7 +20,10 @@ vi.mock("@/lib/recruit/firestore", () => ({
   },
 }));
 vi.mock("@/lib/recruit/firestore-auth", () => ({ firestoreAuthState: () => "ok", hasFirestoreServiceAccount: () => false }));
-vi.mock("@/lib/recruit/ingest", () => ({ ingestJobApplication: async () => ({ ok: true, created: true }) }));
+vi.mock("@/lib/recruit/ingest", () => ({
+  ingestJobApplication: async () => ({ ok: true, created: true }),
+  resolveRecruitTarget: async () => state.target,
+}));
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({
     from: () => ({
@@ -28,6 +33,7 @@ vi.mock("@/lib/supabase/service", () => ({
         eq: () => ({
           or: (filter: string) => ({
             select: async () => {
+              if (state.claimError) return { data: null, error: { message: "boom" } };
               const cutoff = filter.split("last_run_at.lte.")[1];
               const row = state.row;
               if (!row || (row.last_run_at !== null && row.last_run_at > cutoff)) return { data: [], error: null };
@@ -47,7 +53,10 @@ import { POST } from "@/app/api/recruit/sync/route";
 const req = () => new NextRequest("http://localhost/api/recruit/sync", { method: "POST" });
 
 beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   state.fetches = 0;
+  state.claimError = false;
+  state.target = { organizationId: "org-1", projectId: "proj-a1" };
   state.row = { last_run_at: new Date(Date.now() - 10 * 60_000).toISOString(), last_success_at: new Date(Date.now() - 10 * 60_000).toISOString() };
 });
 
@@ -63,5 +72,17 @@ describe("채용 동기화 스로틀 선점", () => {
     const second = await (await POST(req())).json();
     expect(second.skipped).toBe("throttled");
     expect(state.fetches).toBe(1);
+  });
+  it("선점 쿼리가 실패하면 읽지 않고 건너뛴다(닫힌 쪽)", async () => {
+    state.claimError = true;
+    const body = await (await POST(req())).json();
+    expect(body.skipped).toBe("throttled");
+    expect(state.fetches).toBe(0);
+  });
+  it("연결된 회사가 없으면 Firestore 를 읽지 않는다", async () => {
+    state.target = null;
+    const body = await (await POST(req())).json();
+    expect(body.skipped).toBe("not_connected");
+    expect(state.fetches).toBe(0);
   });
 });

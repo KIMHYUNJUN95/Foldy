@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ingestJobApplication } from "@/lib/recruit/ingest";
+import { ingestJobApplication, resolveRecruitTarget } from "@/lib/recruit/ingest";
 import type { RecruitSource } from "@/lib/recruit/payload";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { takeRateLimit } from "@/lib/auth-attempt-limit";
@@ -8,8 +8,8 @@ import { clientIpFromHeaders } from "@/lib/client-ip";
 /**
  * 채용 지원서 수신 엔드포인트 (2026-09-09).
  *
- * 보내는 쪽은 채용 사이트(haru-recruit)의 Cloud Function `onApplicationCreated` 다. 이미 지원서
- * 생성 시점에 실행되고 있어(현재는 Slack 알림), 거기에 이 호출만 덧붙인다. 백필도 같은 경로다.
+ * 보내는 쪽은 채용 사이트의 Cloud Function 이다(예정 — 지금 실제로 들어오는 길은 끌어오기 `/api/recruit/sync`).
+ * 받는 회사는 회사 설정(`organization_settings.recruit_*`)으로 정한다 — 문서 30 「회사 연결」.
  *
  * **브라우저에서 부르지 않는다.** 공유 시크릿이 번들에 노출되기 때문이다. 반드시 함수(서버)에서만
  * 호출한다.
@@ -28,6 +28,9 @@ import { clientIpFromHeaders } from "@/lib/client-ip";
 export const dynamic = "force-dynamic";
 
 const SOURCES: readonly RecruitSource[] = ["applications", "applicants"];
+
+/** 한 번에 받는 최대 건수(2026-12-03 채용 점검). 넘으면 나눠 보내게 400 — 한 요청이 함수 시간을 다 쓰지 않게. */
+export const RECRUIT_MAX_ITEMS = 50;
 
 // 시크릿 비교는 공용 헬퍼(api-secret)가 상수 시간 · 길이 무관으로 한다 — 앞글자부터 다르면 즉시 반환하는
 // `===` 는 응답 시간으로 정답 접두사를 흘린다(공개 URL 이라 시도 횟수 제한 없음).
@@ -89,10 +92,18 @@ export async function POST(request: NextRequest) {
       : "applications";
 
   const rawItems = Array.isArray(body.items) ? body.items : [body];
+  if (rawItems.length > RECRUIT_MAX_ITEMS) {
+    return NextResponse.json({ ok: false, error: "too_many_items", max: RECRUIT_MAX_ITEMS }, { status: 400 });
+  }
   const items = rawItems.map((raw) => readItem(raw, fallbackSource)).filter((v): v is Item => v !== null);
 
   if (items.length === 0) {
     return NextResponse.json({ ok: false, error: "no_items" }, { status: 400 });
+  }
+
+  const target = await resolveRecruitTarget();
+  if (!target) {
+    return NextResponse.json({ ok: false, error: "not_connected" }, { status: 503 });
   }
 
   let created = 0;
@@ -106,6 +117,7 @@ export async function POST(request: NextRequest) {
       source: item.source,
       externalId: item.docId,
       document: item.document,
+      target,
     });
     if (result.ok) {
       if ("skipped" in result) skippedDeleted += 1;

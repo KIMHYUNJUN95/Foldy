@@ -124,26 +124,51 @@ export function translationBudgetAllows(input: {
   return globalUsed + add <= caps.platformCap && orgUsed + add <= caps.orgCap;
 }
 
-// ── 채용 지원서 대상 회사 ──────────────────────────────────────────────────────
-export type RecruitOrgPick = {
-  organizationId: string | null;
-  source: "settings" | "env" | "only_org" | "ambiguous" | "multiple_enabled";
-};
+// ── 채용 지원서 대상 회사 · 프로젝트 ──────────────────────────────────────────────
+export type RecruitTarget = { organizationId: string; projectId: string };
+
+export type RecruitTargetPick =
+  | { ok: true; target: RecruitTarget }
+  | {
+      ok: false;
+      reason: "none_enabled" | "multiple_enabled" | "no_project" | "env_org_mismatch" | "env_project_mismatch";
+    };
 
 /**
- * 켜진 회사(recruit_ingest_enabled) 정확히 하나 → 그 회사. 둘 이상 → 멈춤(남의 회사로 새지 않게).
- * 없으면 지금 방식: env RECRUIT_ORGANIZATION_ID → 회사가 하나뿐이면 그 회사 → 아니면 멈춤.
+ * 채용 지원서를 받을 회사 · Firestore 프로젝트(2026-12-03 채용 점검 — 회사 묶기).
+ *
+ * * 켜진 회사(recruit_ingest_enabled)가 **정확히 하나**여야 한다. 없으면 멈춤(예전 env · 유일 회사 대체 없음),
+ *   둘 이상이면 멈춤(남의 회사로 새지 않게).
+ * * 그 회사의 프로젝트 id(recruit_firestore_project_id)가 있어야 한다.
+ * * env `RECRUIT_ORGANIZATION_ID` · `RECRUIT_FIRESTORE_PROJECT_ID` 는 있으면 **같아야** 한다(다르면 멈춤) —
+ *   env 의 서비스 계정 · API 키가 다른 회사 프로젝트를 가리키는데 이 회사로 넣는 일을 막는다.
  */
-export function pickRecruitOrganization(input: {
-  enabledIds: string[];
-  envId: string | null;
-  onlyOrgIds: string[];
-}): RecruitOrgPick {
-  const enabled = [...new Set(input.enabledIds)];
-  if (enabled.length === 1) return { organizationId: enabled[0], source: "settings" };
-  if (enabled.length > 1) return { organizationId: null, source: "multiple_enabled" };
-  const env = input.envId?.trim();
-  if (env) return { organizationId: env, source: "env" };
-  if (input.onlyOrgIds.length === 1) return { organizationId: input.onlyOrgIds[0], source: "only_org" };
-  return { organizationId: null, source: "ambiguous" };
+export function pickRecruitTarget(input: {
+  enabled: { organizationId: string; projectId: string | null }[];
+  envOrgId: string | null | undefined;
+  envProjectId: string | null | undefined;
+}): RecruitTargetPick {
+  const byOrg = new Map(input.enabled.map((row) => [row.organizationId, row]));
+  if (byOrg.size === 0) return { ok: false, reason: "none_enabled" };
+  if (byOrg.size > 1) return { ok: false, reason: "multiple_enabled" };
+  const [row] = [...byOrg.values()];
+  const projectId = row.projectId?.trim();
+  if (!projectId) return { ok: false, reason: "no_project" };
+  const envOrg = input.envOrgId?.trim();
+  if (envOrg && envOrg !== row.organizationId) return { ok: false, reason: "env_org_mismatch" };
+  const envProject = input.envProjectId?.trim();
+  if (envProject && envProject !== projectId) return { ok: false, reason: "env_project_mismatch" };
+  return { ok: true, target: { organizationId: row.organizationId, projectId } };
+}
+
+/** 콘솔 「사이트」 단추 주소 — https 만, 아니면 null(= 연결 안 됨). */
+export function safeRecruitSiteUrl(raw: string | null | undefined): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
 }

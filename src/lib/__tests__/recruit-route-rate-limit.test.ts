@@ -9,7 +9,10 @@ const limit = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/auth-attempt-limit", () => ({ takeRateLimit: (...args: unknown[]) => limit.take(...args) }));
-vi.mock("@/lib/recruit/ingest", () => ({ ingestJobApplication: vi.fn(async () => ({ ok: true, created: true })) }));
+vi.mock("@/lib/recruit/ingest", () => ({
+  ingestJobApplication: vi.fn(async () => ({ ok: true, created: true })),
+  resolveRecruitTarget: vi.fn(async () => ({ organizationId: "org-1", projectId: "proj-a1" })),
+}));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/recruit/applications/route";

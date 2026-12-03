@@ -211,6 +211,8 @@
 .adm .rcw-sp { flex: 1; }
 .adm .rcw-site { text-decoration: none; }
 .adm .rcw-site svg { width: 16px; height: 16px; flex: none; color: var(--adm-muted); }
+/* 채용 사이트를 연결하지 않은 회사 — 링크 자리에 조용한 글자만(2026-12-03). */
+.adm .rcw-site-off { font-size: 13px; color: var(--adm-muted); white-space: nowrap; }
 .adm .rcw-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #6b6878; }
 .adm .rcw-live i { width: 6px; height: 6px; border-radius: 50%; background: #7a52e6; }
 .adm .rcw-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }

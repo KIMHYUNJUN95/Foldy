@@ -14,6 +14,9 @@ import type { ApplicationListRow } from "@/lib/recruit/applications";
  *
  * 전화는 **뒤 4자리만** 비교한다. 목록에 그 4자리만 내려오기 때문이고, 그건 문서에 적힌 검색
  * 방식이기도 하다(`ApplicationListRow.phoneTail`).
+ *
+ * **전화는 숫자만 비교한다(2026-12-03).** `12-34` · `090-1234` 처럼 하이픈을 섞어 쳐도 숫자만 남겨
+ * 뒤 4자리와 맞춘다 — 4자리보다 길게 치면(번호 전체를 붙여 넣은 경우) 그 끝이 뒤 4자리와 같을 때 맞는다.
  */
 export function filterApplicationsBySearch<T extends Pick<ApplicationListRow, "name" | "phoneTail">>(
   rows: readonly T[],
@@ -22,11 +25,12 @@ export function filterApplicationsBySearch<T extends Pick<ApplicationListRow, "n
   const needle = query.trim().toLowerCase();
   // 공백만 친 경우도 「검색 안 함」이다 — 빈 목록을 보여주면 다 사라진 것처럼 보인다.
   if (!needle) return rows;
-  return rows.filter(
-    (row) =>
-      row.name.toLowerCase().includes(needle) ||
-      (row.phoneTail !== null && row.phoneTail.includes(needle)),
-  );
+  const digits = needle.replace(/\D/g, "");
+  return rows.filter((row) => {
+    if (row.name.toLowerCase().includes(needle)) return true;
+    if (row.phoneTail === null || digits.length === 0) return false;
+    return row.phoneTail.includes(digits) || (digits.length >= 4 && digits.endsWith(row.phoneTail));
+  });
 }
 
 /**

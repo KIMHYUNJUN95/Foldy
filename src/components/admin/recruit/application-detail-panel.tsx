@@ -1,4 +1,5 @@
 import { FileText, X } from "lucide-react";
+import type { AdminActionErrorCopy } from "@/components/admin/shared/admin-action-error";
 import type { Dictionary } from "@/lib/i18n";
 import type { ApplicationDetail, ApplicationHistoryRow } from "@/lib/recruit/applications";
 import { resumeKindOf } from "@/lib/recruit/status";
@@ -20,6 +21,7 @@ import {
   RecruitNoteField,
   RecruitPanelActions,
   RecruitPrintIcon,
+  RecruitResumeLink,
   RecruitViewSheet,
 } from "./recruit-panel-client";
 
@@ -37,6 +39,8 @@ type Props = {
   history: ApplicationHistoryRow[];
   resumeUrl: string | null;
   copy: Dictionary["recruit"];
+  /** 처리 실패 문구(권한 · 그 사이 바뀜 · 실패) — `dictionary.admin.shared` 에서 고른 셋. */
+  errorCopy: AdminActionErrorCopy;
   closeHref: string;
 };
 
@@ -47,7 +51,7 @@ function stamp(iso: string | null): string {
   return day ? `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))} ${time}` : "—";
 }
 
-export function ApplicationDetailPanel({ application: a, history, resumeUrl, copy, closeHref }: Props) {
+export function ApplicationDetailPanel({ application: a, history, resumeUrl, copy, errorCopy, closeHref }: Props) {
   const resume = resumeKindOf(a.resumeFileName);
   const days = RECRUIT_WEEK_DAY_KEYS.map((key, index) => (a.workDays.includes(key) ? copy.weekDays[index] : null)).filter(Boolean);
   const join = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
@@ -65,7 +69,8 @@ export function ApplicationDetailPanel({ application: a, history, resumeUrl, cop
   const rows: [string, React.ReactNode][] = [
     [copy.wWorkable, join([
         localizeRecruitDaysPerWeek(a.daysPerWeek, choice),
-        days.join(""),
+        // ko · ja 요일은 한 글자라 붙여 쓰고(월화수), en 처럼 여러 글자면 「Mon · Tue」로 나눈다(붙이면 MonTue).
+        days.join(days.some((day) => (day ?? "").length > 1) ? " · " : ""),
         localizeRecruitDuration(a.duration, choice) ?? (a.isLegacyForm ? copy.notCollected : null),
       ]) || "—"],
     [copy.labelStart, localizeRecruitStartDate(a.startDate, choice) ?? "—"],
@@ -118,8 +123,9 @@ export function ApplicationDetailPanel({ application: a, history, resumeUrl, cop
               warn: copy.wDeleteWarn,
               keep: copy.wKeep,
               confirm: copy.deleteConfirm,
-              deleted: copy.deleted,
-              failed: copy.actionFailed,
+              failed: errorCopy.actionFailed,
+              stale: errorCopy.actionStale,
+              forbidden: errorCopy.actionForbidden,
             }}
           />
           <RecruitCloseLink href={closeHref} className="rcw-ph__x" label={copy.close}>
@@ -157,7 +163,7 @@ export function ApplicationDetailPanel({ application: a, history, resumeUrl, cop
                   <li key={row.id}>
                     <span className="rcw-hist__h">
                       <b className="num">{tokyoDateOf(row.appliedAt)?.replaceAll("-", ".") ?? "—"}</b>
-                      <span>{join([row.jobTitle, row.employmentType])}</span>
+                      <span>{join([row.jobTitle, localizeRecruitEmployment(row.employmentType, choice)])}</span>
                       <em>{copy.historyStoppedAt.replace("{status}", copy.status[row.status])}</em>
                     </span>
                     {/* 이전 판정 사유를 보지 않고 같은 결정을 반복하는 게 가장 큰 손실이다. */}
@@ -170,17 +176,17 @@ export function ApplicationDetailPanel({ application: a, history, resumeUrl, cop
 
           {a.hasResume ? (
             resumeUrl ? (
-              <a
+              <RecruitResumeLink
+                applicationId={a.id}
                 className="rcw-file"
                 href={resumeUrl}
-                target="_blank"
-                rel="noreferrer"
                 download={resume.previewable ? undefined : (a.resumeFileName ?? true)}
+                failedLabel={copy.resumeLinkFailed}
               >
                 <FileText aria-hidden="true" />
                 <span className="rcw-file__n">{a.resumeFileName ?? "—"}</span>
                 <span className="rcw-file__a">{resume.previewable ? copy.wOpenResume : copy.resumeDownload}</span>
-              </a>
+              </RecruitResumeLink>
             ) : (
               <p className="rcw-legacy">{copy.resumeUnavailable}</p>
             )
@@ -193,7 +199,7 @@ export function ApplicationDetailPanel({ application: a, history, resumeUrl, cop
           <RecruitNoteField key={a.id} application={a} copy={copy} />
         </div>
 
-        <RecruitPanelActions application={a} copy={copy} />
+        <RecruitPanelActions application={a} copy={copy} errorCopy={errorCopy} />
       </aside>
 
       {/* 화면에서는 숨어 있고 인쇄할 때만 나타나는 A4 지원서 한 장(`recruit-console.css` 의 `@media print`). */}

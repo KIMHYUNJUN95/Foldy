@@ -9,7 +9,8 @@ import {
   hasFirestoreServiceAccount,
   type FirestoreAuthState,
 } from "@/lib/recruit/firestore-auth";
-import { ingestJobApplication } from "@/lib/recruit/ingest";
+import { ingestJobApplication, resolveRecruitTarget } from "@/lib/recruit/ingest";
+import type { RecruitTarget } from "@/lib/org-settings-model";
 import type { RecruitSource } from "@/lib/recruit/payload";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Json } from "@/types/database";
@@ -114,7 +115,8 @@ async function readState() {
 /**
  * 최신분 실행 자리를 먼저 잡는다 — 조건부 update 로 `last_run_at` 을 지금으로 옮기고, 바뀐 줄이 있는 요청만 돈다.
  * 읽고 → 판단 → 실행 사이에 동시 요청이 끼면 둘 다 창을 통과하므로, 판정과 선점을 한 쿼리로 합친다(2026-11-26 점검).
- * 상태 줄이 없거나 쿼리가 실패하면 예전처럼 통과시킨다(쓰기 실패가 동기화를 막지 않는다).
+ * 쿼리가 실패하면 **건너뛴다**(닫힌 쪽, 2026-12-03 채용 점검) — 선점을 확인 못 한 채 돌면 콘솔을 여는 사람마다
+ * Firestore 를 읽게 된다. 다음 호출(5분 크론)이 다시 시도한다. 상태 줄이 없을 때는 호출부가 선점 없이 돈다(첫 실행).
  */
 async function claimRecentRun(): Promise<boolean> {
   const supabase = getSupabaseServiceClient();
@@ -127,8 +129,8 @@ async function claimRecentRun(): Promise<boolean> {
     .or(`last_run_at.is.null,last_run_at.lte.${cutoff}`)
     .select("id");
   if (error) {
-    console.warn("[recruit/sync] claim failed:", error.message);
-    return true;
+    console.warn("[recruit/sync] claim failed — skipping:", error.message);
+    return false;
   }
   return (data ?? []).length > 0;
 }
@@ -147,12 +149,18 @@ async function writeState(args: { ok: boolean; result: Json }) {
   if (error) console.warn("[recruit/sync] state write failed:", error.message);
 }
 
-async function ingestAll(records: FirestoreRecord[], source: RecruitSource, summary: SyncSummary) {
+async function ingestAll(
+  records: FirestoreRecord[],
+  source: RecruitSource,
+  summary: SyncSummary,
+  target: RecruitTarget,
+) {
   for (const record of records) {
     const result = await ingestJobApplication({
       source,
       externalId: record.docId,
       document: record.document,
+      target,
     });
     if (result.ok) {
       // 지운 지원서는 다시 넣지 않는다. 조용히 넘기지 말고 세어 둔다 — 「왜 안 들어오지」를
@@ -191,6 +199,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, skipped: "throttled", elapsedSeconds: elapsed });
   }
 
+  // 받을 회사 · 프로젝트를 한 번 정한다. 없으면 Firestore 를 읽지 않는다(문서 30 「회사 연결」).
+  const target = await resolveRecruitTarget();
+  if (!target) {
+    return NextResponse.json({ ok: true, skipped: "not_connected" });
+  }
+  const projectId = target.projectId;
+
   const summary: SyncSummary = {
     mode,
     created: 0,
@@ -205,14 +220,14 @@ export async function POST(request: NextRequest) {
   try {
     if (mode === "full") {
       // 정렬 없이 전량. `createdAt` 이 없는 구 문서까지 잡으려면 정렬을 걸면 안 된다.
-      const current = await fetchFirestoreCollection({ collection: "applications", apiKey });
+      const current = await fetchFirestoreCollection({ collection: "applications", projectId, apiKey });
       summary.read += current.length;
-      await ingestAll(current, "applications", summary);
+      await ingestAll(current, "applications", summary, target);
 
       try {
-        const legacy = await fetchFirestoreCollection({ collection: LEGACY_SOURCE, apiKey });
+        const legacy = await fetchFirestoreCollection({ collection: LEGACY_SOURCE, projectId, apiKey });
         summary.read += legacy.length;
-        await ingestAll(legacy, LEGACY_SOURCE, summary);
+        await ingestAll(legacy, LEGACY_SOURCE, summary, target);
       } catch (error) {
         // 구 컬렉션이 사라졌을 수 있다. 한쪽이 없다고 전체를 실패로 만들지 않는다.
         console.warn("[recruit/sync] legacy collection skipped:", error);
@@ -225,23 +240,25 @@ export async function POST(request: NextRequest) {
       const fresh = await fetchFirestoreCollectionSince({
         collection: "applications",
         since,
+        projectId,
         apiKey,
         limit: RECENT_LIMIT,
       });
       summary.since = since;
       summary.read += fresh.length;
-      await ingestAll(fresh, "applications", summary);
+      await ingestAll(fresh, "applications", summary, target);
     } else {
       // 성공 이력이 없다(첫 실행, 또는 상태 기록이 계속 실패 중). 기준 시각이 없으므로 최신
       // N건을 통째로 본다 — 조건 없이 읽는 유일한 경우다.
       const recent = await fetchFirestoreCollection({
         collection: "applications",
+        projectId,
         apiKey,
         orderBy: "createdAt desc",
         limit: RECENT_LIMIT,
       });
       summary.read += recent.length;
-      await ingestAll(recent, "applications", summary);
+      await ingestAll(recent, "applications", summary, target);
     }
   } catch (error) {
     // Firestore 를 못 읽었다. 규칙이 잠겼거나 프로젝트가 바뀐 경우다. **조용히 넘기지 않는다** —

@@ -6,7 +6,8 @@ import {
   envAllowsCapture,
   envAllowsSend,
   orgSettingsFromRow,
-  pickRecruitOrganization,
+  pickRecruitTarget,
+  safeRecruitSiteUrl,
   resolveGuestAiCaps,
   guestAiCapAllows,
   resolveTranslationCaps,
@@ -137,35 +138,43 @@ describe("번역 한도 두 겹", () => {
   });
 });
 
-describe("채용 지원서 대상 회사", () => {
-  it("켜진 회사가 정확히 하나면 그 회사(env 보다 먼저)", () => {
-    expect(pickRecruitOrganization({ enabledIds: ["org-a"], envId: "org-env", onlyOrgIds: ["org-a", "org-b"] })).toEqual({
-      organizationId: "org-a",
-      source: "settings",
+describe("채용 지원서 대상 회사 · 프로젝트", () => {
+  const A = { organizationId: "org-a", projectId: "proj-a1" };
+  it("켜진 회사가 정확히 하나 + 프로젝트 있음 → 그 회사 · 프로젝트", () => {
+    expect(pickRecruitTarget({ enabled: [A], envOrgId: null, envProjectId: null })).toEqual({
+      ok: true,
+      target: { organizationId: "org-a", projectId: "proj-a1" },
+    });
+    expect(pickRecruitTarget({ enabled: [A], envOrgId: "org-a", envProjectId: "proj-a1" }).ok).toBe(true);
+  });
+  it("켜진 회사가 없으면 멈춘다(env 회사로 대체하지 않음)", () => {
+    expect(pickRecruitTarget({ enabled: [], envOrgId: "org-env", envProjectId: "proj-env" })).toEqual({
+      ok: false,
+      reason: "none_enabled",
     });
   });
-
-  it("켜진 회사가 없으면 지금처럼 env", () => {
-    expect(pickRecruitOrganization({ enabledIds: [], envId: "org-env", onlyOrgIds: ["org-a", "org-b"] })).toEqual({
-      organizationId: "org-env",
-      source: "env",
-    });
-  });
-
-  it("켜진 회사도 env 도 없으면 회사가 하나일 때만 그 회사", () => {
-    expect(pickRecruitOrganization({ enabledIds: [], envId: null, onlyOrgIds: ["org-a"] })).toEqual({
-      organizationId: "org-a",
-      source: "only_org",
-    });
-    expect(pickRecruitOrganization({ enabledIds: [], envId: null, onlyOrgIds: ["org-a", "org-b"] })).toEqual({
-      organizationId: null,
-      source: "ambiguous",
-    });
-  });
-
-  it("켜진 회사가 둘 이상이면 멈춘다(env 가 있어도)", () => {
+  it("켜진 회사가 둘 이상이면 멈춘다", () => {
     expect(
-      pickRecruitOrganization({ enabledIds: ["org-a", "org-b"], envId: "org-a", onlyOrgIds: ["org-a", "org-b"] }),
-    ).toEqual({ organizationId: null, source: "multiple_enabled" });
+      pickRecruitTarget({ enabled: [A, { organizationId: "org-b", projectId: "proj-b1" }], envOrgId: "org-a", envProjectId: null }),
+    ).toEqual({ ok: false, reason: "multiple_enabled" });
+  });
+  it("프로젝트 id 가 없으면 멈춘다", () => {
+    expect(pickRecruitTarget({ enabled: [{ organizationId: "org-a", projectId: null }], envOrgId: null, envProjectId: null })).toEqual({
+      ok: false,
+      reason: "no_project",
+    });
+  });
+  it("env 회사 · 프로젝트가 설정과 다르면 멈춘다", () => {
+    expect(pickRecruitTarget({ enabled: [A], envOrgId: "org-b", envProjectId: null })).toEqual({ ok: false, reason: "env_org_mismatch" });
+    expect(pickRecruitTarget({ enabled: [A], envOrgId: null, envProjectId: "proj-other" })).toEqual({
+      ok: false,
+      reason: "env_project_mismatch",
+    });
+  });
+  it("사이트 주소는 https 만", () => {
+    expect(safeRecruitSiteUrl("https://recruit.example/jobs")).toBe("https://recruit.example/jobs");
+    expect(safeRecruitSiteUrl("http://recruit.example")).toBeNull();
+    expect(safeRecruitSiteUrl("javascript:alert(1)")).toBeNull();
+    expect(safeRecruitSiteUrl(null)).toBeNull();
   });
 });

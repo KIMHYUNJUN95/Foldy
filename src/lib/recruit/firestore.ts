@@ -22,11 +22,12 @@ import { getFirestoreAccessToken } from "@/lib/recruit/firestore-auth";
  * 도메인 계약: docs/product/30-recruit-workflow.md
  */
 
-/** 채용 사이트 Firebase 프로젝트. `haru-job-web/haru-job-react/.firebaserc` 의 default. */
-const DEFAULT_PROJECT_ID = "haru-recruit";
-
-export function resolveFirestoreProjectId(): string {
-  return process.env.RECRUIT_FIRESTORE_PROJECT_ID?.trim() || DEFAULT_PROJECT_ID;
+/**
+ * 읽을 Firebase 프로젝트는 **회사 설정**(`organization_settings.recruit_firestore_project_id`)에서 온다 —
+ * 호출부가 `resolveRecruitTarget()` 으로 정해 넘긴다. 코드 기본값은 두지 않는다(2026-12-03 채용 점검 — 회사 묶기).
+ */
+function documentsBase(projectId: string): string {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
 }
 
 /** 서비스 계정이 설정돼 있으면 인증 헤더를, 없으면 빈 객체를 준다(기존 동작). */
@@ -85,7 +86,7 @@ export type FirestoreRecord = { docId: string; document: Record<string, unknown>
  */
 export async function fetchFirestoreCollection(args: {
   collection: string;
-  projectId?: string;
+  projectId: string;
   /** 없으면 붙이지 않는다. 공개 읽기 규칙에서는 키가 필요 없다. */
   apiKey?: string | null;
   /** 예: "createdAt desc". 생략하면 Firestore 기본 순서(문서 ID). */
@@ -93,7 +94,6 @@ export async function fetchFirestoreCollection(args: {
   /** 총 읽기 상한. 생략하면 페이지를 끝까지 넘긴다. */
   limit?: number;
 }): Promise<FirestoreRecord[]> {
-  const projectId = args.projectId ?? resolveFirestoreProjectId();
   const out: FirestoreRecord[] = [];
   let pageToken: string | undefined;
 
@@ -101,9 +101,7 @@ export async function fetchFirestoreCollection(args: {
     const remaining = args.limit ? args.limit - out.length : 300;
     if (remaining <= 0) break;
 
-    const url = new URL(
-      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${args.collection}`,
-    );
+    const url = new URL(`${documentsBase(args.projectId)}/${args.collection}`);
     url.searchParams.set("pageSize", String(Math.min(remaining, 300)));
     if (args.orderBy) url.searchParams.set("orderBy", args.orderBy);
     if (args.apiKey) url.searchParams.set("key", args.apiKey);
@@ -145,14 +143,11 @@ export async function fetchFirestoreCollectionSince(args: {
   collection: string;
   /** 이 시각(ISO)보다 뒤에 생긴 문서만. 겹침 여유는 호출부가 이미 빼서 넘긴다. */
   since: string;
-  projectId?: string;
+  projectId: string;
   apiKey?: string | null;
   limit?: number;
 }): Promise<FirestoreRecord[]> {
-  const projectId = args.projectId ?? resolveFirestoreProjectId();
-  const url = new URL(
-    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`,
-  );
+  const url = new URL(`${documentsBase(args.projectId)}:runQuery`);
   if (args.apiKey) url.searchParams.set("key", args.apiKey);
 
   const response = await fetch(url, {

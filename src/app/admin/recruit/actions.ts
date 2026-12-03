@@ -25,11 +25,13 @@ import {
   isUuid,
   listJobApplicationsByIds,
   canReadJobApplications,
+  signResumeUrl,
   canTriageJobApplications,
   JOB_APPLICATION_STATUSES,
   type JobApplicationStatus,
 } from "@/lib/recruit/applications";
 import { RESUME_BUCKET } from "@/lib/recruit/ingest";
+import { normalizeReviewNote } from "@/lib/recruit/note";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -46,11 +48,20 @@ const CONSOLE_PATH = "/admin/recruit";
 const MAX_BULK_IDS = 500;
 
 export type RecruitActionResult =
-  | { ok: true; count?: number }
-  | { ok: false; error: "forbidden" | "not_found" | "invalid" | "failed" };
+  /** `ids` — 상태 변경에서 실제로 바뀐 지원서 id(일괄 일부 성공 때 화면이 그것만 선택에서 뺀다). */
+  | { ok: true; count?: number; ids?: string[] }
+  | { ok: false; error: "forbidden" | "not_found" | "invalid" | "failed" }
+  /**
+   * 그 사이 다른 사람이 바꿨다 — 화면이 본 값과 지금 값이 다르다(2026-12-03).
+   * `count` 는 그래도 바뀐 건수(일괄에서 일부만 바뀐 경우). 화면은 안내하고 새로 받는다.
+   */
+  | { ok: false; error: "stale"; count?: number; ids?: string[] };
 
-function isStatus(value: string): value is JobApplicationStatus {
-  return (JOB_APPLICATION_STATUSES as readonly string[]).includes(value);
+/** 상태 변경 한 건 — 화면이 본 상태(`from`)를 함께 보낸다. 지금 상태가 다르면 바꾸지 않는다. */
+export type RecruitStatusTarget = { id: string; from: string };
+
+function isStatus(value: unknown): value is JobApplicationStatus {
+  return typeof value === "string" && (JOB_APPLICATION_STATUSES as readonly string[]).includes(value);
 }
 
 /** 열람 권한. 목록·상세·내보내기가 쓴다. */
@@ -89,61 +100,123 @@ async function requireDeleteSession() {
  *
  * **조직 조건을 반드시 함께 건다.** id 만으로 업데이트하면 다른 조직의 지원서를 건드릴 수 있다 —
  * service-role 은 RLS 를 우회하므로 이 `.eq("organization_id", ...)` 가 유일한 방어선이다.
+ *
+ * **본 상태가 그대로일 때만 바꾼다(2026-12-03).** 두 사람이 같은 지원서를 동시에 옮기면 나중 사람이
+ * 앞사람 판단을 모르고 덮어썼다. 화면이 본 상태(`from`)별로 묶어 `status = from` 조건을 걸고,
+ * 실제로 바뀐 줄 수를 센다 — 0건 · 일부만이면 `stale`(그 사이 바뀜 · 지워짐 · 다른 회사).
  */
 export async function setApplicationStatus(
-  ids: string[],
+  targets: RecruitStatusTarget[],
   status: string,
 ): Promise<RecruitActionResult> {
   const session = await requireTriageSession();
   if (!session) return { ok: false, error: "forbidden" };
   if (!isStatus(status)) return { ok: false, error: "invalid" };
+  if (!Array.isArray(targets)) return { ok: false, error: "invalid" };
 
-  if (!Array.isArray(ids)) return { ok: false, error: "invalid" };
-  const targets = Array.from(
-    new Set(ids.filter((id): id is string => typeof id === "string").map((id) => id.trim()).filter(isUuid)),
-  );
-  if (targets.length === 0 || targets.length > MAX_BULK_IDS) return { ok: false, error: "invalid" };
+  const byFrom = new Map<JobApplicationStatus, Set<string>>();
+  const seen = new Set<string>();
+  for (const item of targets) {
+    if (!item || typeof item !== "object") return { ok: false, error: "invalid" };
+    const { id, from } = item as { id?: unknown; from?: unknown };
+    if (typeof id !== "string" || !isUuid(id.trim()) || !isStatus(from)) return { ok: false, error: "invalid" };
+    const key = id.trim();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    byFrom.set(from, (byFrom.get(from) ?? new Set()).add(key));
+  }
+  if (seen.size === 0 || seen.size > MAX_BULK_IDS) return { ok: false, error: "invalid" };
 
   const supabase = getSupabaseServiceClient();
-  const ok = await mustWrite(
-    "job_applications: status",
-    supabase
+  const changedAt = new Date().toISOString();
+  const changedIds: string[] = [];
+  for (const [from, ids] of byFrom) {
+    const { data, error } = await supabase
       .from("job_applications")
-      .update({
-        status,
-        status_changed_at: new Date().toISOString(),
-        status_changed_by_user_id: session.user.id,
-      })
+      .update({ status, status_changed_at: changedAt, status_changed_by_user_id: session.user.id })
       .eq("organization_id", session.organization.id)
-      .in("id", targets),
-  );
-  if (!ok) return { ok: false, error: "failed" };
+      .eq("status", from)
+      .in("id", Array.from(ids))
+      .select("id");
+    if (error) {
+      console.error("[recruit/actions] status failed:", error.message);
+      if (changedIds.length > 0) {
+        revalidatePath(CONSOLE_PATH);
+        // 앞 묶음은 이미 바뀌었다 — 화면이 그것만 선택에서 빼고 다시 누를 때 한 단계 더 가지 않게 stale 로 알린다.
+        return { ok: false, error: "stale", count: changedIds.length, ids: changedIds };
+      }
+      return { ok: false, error: "failed" };
+    }
+    for (const changedRow of data ?? []) changedIds.push(changedRow.id);
+  }
 
-  revalidatePath(CONSOLE_PATH);
-  return { ok: true, count: targets.length };
+  const changed = changedIds.length;
+  if (changed > 0) revalidatePath(CONSOLE_PATH);
+  if (changed < seen.size) return { ok: false, error: "stale", count: changed, ids: changedIds };
+  return { ok: true, count: changed, ids: changedIds };
 }
 
-/** 검토 메모. 면접 단계에서 「왜 멈췄는지」를 남기는 자리다 — 재지원 이력에 그대로 보인다. */
-export async function saveApplicationNote(id: string, note: string): Promise<RecruitActionResult> {
+/**
+ * 검토 메모. 면접 단계에서 「왜 멈췄는지」를 남기는 자리다 — 재지원 이력에 그대로 보인다.
+ *
+ * **남의 새 메모를 덮지 않는다(2026-12-03).** `expected` 는 화면이 처음 받은(또는 마지막으로 저장한)
+ * 메모다. 지금 DB 메모가 그것과 같을 때만 바꾼다. `updated_at` 으로 비교하지 않는 이유: 채용 사이트
+ * 다시 읽기(ingest)가 같은 줄의 `updated_at` 을 올리므로, 메모와 상관없는 갱신에도 저장이 막힌다.
+ *
+ * - 저장값 · 비교값 모두 `normalizeReviewNote`(앞뒤 공백 · 2000자 · 빈 값 = null)로 다듬는다 — 끝 줄바꿈이 있는
+ *   메모가 영영 stale 로 막히지 않게.
+ * - 비교는 DB 함수 `recruit_save_review_note` 안에서 한다(요청 본문) — `.eq("review_note", …)` 는 긴 메모를
+ *   주소(URL)에 실어 414 가 났다. 결과: ok · stale(그 사이 바뀜) · not_found(이 회사에 없음).
+ */
+export async function saveApplicationNote(
+  id: string,
+  note: string,
+  expected: string | null,
+): Promise<RecruitActionResult> {
   const session = await requireTriageSession();
   if (!session) return { ok: false, error: "forbidden" };
+  if (typeof id !== "string" || typeof note !== "string") return { ok: false, error: "invalid" };
+  if (expected !== null && typeof expected !== "string") return { ok: false, error: "invalid" };
   const target = id.trim();
   if (!isUuid(target)) return { ok: false, error: "invalid" };
 
-  const trimmed = note.trim();
-  const supabase = getSupabaseServiceClient();
-  const ok = await mustWrite(
-    "job_applications: note",
-    supabase
-      .from("job_applications")
-      .update({ review_note: trimmed.length > 0 ? trimmed.slice(0, 2000) : null })
-      .eq("organization_id", session.organization.id)
-      .eq("id", target),
-  );
-  if (!ok) return { ok: false, error: "failed" };
+  const { data, error } = await getSupabaseServiceClient().rpc("recruit_save_review_note", {
+    p_organization_id: session.organization.id,
+    p_id: target,
+    p_note: normalizeReviewNote(note),
+    p_expected: normalizeReviewNote(expected),
+  });
+  if (error) {
+    console.error("[recruit/actions] note failed:", error.message);
+    return { ok: false, error: "failed" };
+  }
+  if (data === "stale") return { ok: false, error: "stale" };
+  if (data === "not_found") return { ok: false, error: "not_found" };
+  if (data !== "ok") return { ok: false, error: "failed" };
 
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
+}
+
+/** 이력서 폴더(`${org}/${id}/`) 아래 파일을 모두 지운다 — 파일 이름이 바뀌어 여러 개 남은 경우까지. */
+async function removeResumeFolder(organizationId: string, applicationId: string, knownPath: string | null) {
+  const supabase = getSupabaseServiceClient();
+  const folder = `${organizationId}/${applicationId}`;
+  const bucket = supabase.storage.from(RESUME_BUCKET);
+  const paths = new Set<string>();
+  if (knownPath && knownPath.startsWith(`${folder}/`)) paths.add(knownPath);
+  const { data: listed, error: listError } = await bucket.list(folder, { limit: 1000 });
+  if (listError) console.warn("[recruit/actions] resume list failed:", listError.message);
+  for (const file of listed ?? []) {
+    if (file?.name) paths.add(`${folder}/${file.name}`);
+  }
+  if (paths.size === 0) return;
+  await bestEffortWrite(
+    "recruit-resumes: remove",
+    bucket.remove(Array.from(paths)).then(({ error }) => ({
+      error: error ? { message: error.message } : null,
+    })),
+  );
 }
 
 /**
@@ -153,10 +226,14 @@ export async function saveApplicationNote(id: string, note: string): Promise<Rec
  * **행을 먼저 지우고 파일을 지운다.** 파일부터 지우면, 행 삭제가 실패했을 때 화면에는 지원서가
  * 남아 있는데 첨부만 사라진 상태가 된다 — 담당자는 파일이 깨졌다고 판단한다.
  * 반대 순서에서 파일 삭제만 실패하면 아무도 접근할 수 없는 파일이 스토리지에 남을 뿐이다.
+ *
+ * 파일은 `resume_path` 하나가 아니라 **그 지원서 폴더 통째로** 지운다(2026-12-03) — 다시 읽기가
+ * 파일 이름을 바꿔 올린 적이 있으면 예전 파일이 폴더에 남는다.
  */
 export async function deleteApplication(id: string): Promise<RecruitActionResult> {
   const session = await requireDeleteSession();
   if (!session) return { ok: false, error: "forbidden" };
+  if (typeof id !== "string") return { ok: false, error: "invalid" };
   const target = id.trim();
   if (!isUuid(target)) return { ok: false, error: "invalid" };
 
@@ -198,17 +275,35 @@ export async function deleteApplication(id: string): Promise<RecruitActionResult
   );
   if (!deleted) return { ok: false, error: "failed" };
 
-  if (row.resume_path) {
-    await bestEffortWrite(
-      "recruit-resumes: remove",
-      supabase.storage.from(RESUME_BUCKET).remove([row.resume_path]).then(({ error }) => ({
-        error: error ? { message: error.message } : null,
-      })),
-    );
-  }
+  await removeResumeFolder(session.organization.id, target, row.resume_path);
 
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
+}
+
+/**
+ * 이력서 열기 — **누를 때마다 새로 서명한다(2026-12-03).** 패널을 렌더할 때 한 번 서명한 주소는
+ * 10분 뒤 죽는다. 패널을 오래 열어 두었다가 누르면 「만료」 오류 페이지가 떴다.
+ * 열람 권한 + 조직 범위로 그 지원서의 `resume_path` 를 다시 읽어 서명한다(주소를 클라이언트에서 받지 않는다).
+ */
+export async function openApplicationResume(
+  id: string,
+): Promise<{ ok: true; url: string } | { ok: false; error: "forbidden" | "not_found" | "invalid" | "failed" }> {
+  const session = await requireRecruitSession();
+  if (!session) return { ok: false, error: "forbidden" };
+  if (typeof id !== "string" || !isUuid(id.trim())) return { ok: false, error: "invalid" };
+  const { data, error } = await getSupabaseServiceClient()
+    .from("job_applications")
+    .select("resume_path")
+    .eq("organization_id", session.organization.id)
+    .eq("id", id.trim())
+    .maybeSingle();
+  if (error) return { ok: false, error: "failed" };
+  if (!data?.resume_path) return { ok: false, error: "not_found" };
+  // 그 지원서 폴더 밖 파일은 서명하지 않는다 — 원문이 잘못된 경로를 담아도 다른 회사 · 다른 지원서 파일이 열리지 않게.
+  if (!data.resume_path.startsWith(`${session.organization.id}/${id.trim()}/`)) return { ok: false, error: "not_found" };
+  const url = await signResumeUrl(data.resume_path);
+  return url ? { ok: true, url } : { ok: false, error: "failed" };
 }
 
 // ── 내보내기 ─────────────────────────────────────────────────────────────────
@@ -275,7 +370,7 @@ async function buildExportPayload(
     startDate: localizeRecruitStartDate(row.startDate, copy.choice) ?? "—",
     experience: row.hasIndustryExp ? copy.labelExperienceYes : copy.labelExperienceNo,
     visa: row.visaDaysLeft === null ? "—" : copy.chipVisaDays.replace("{n}", String(row.visaDaysLeft)),
-    resume: row.hasResume ? "O" : "—",
+    resume: row.hasResume ? copy.exportResumeYes : "—",
     status: row.status,
   }));
   // 파일 제목에도 「선택분」임을 남긴다. 1건짜리 파일에 「전체 기간」이 찍혀 있으면 나중에 받은 사람이 전수로 오해한다.

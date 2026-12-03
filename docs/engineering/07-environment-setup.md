@@ -585,8 +585,9 @@ SLACK_AUTOMATION_<KEY>_WEBHOOK_URL=https://hooks.slack.com/services/…   # KEY 
 
 ## Recruit (채용 지원서 수신)
 
-외부 채용 사이트(haru-recruit / Firebase)가 지원서를 밀어넣는 경로. 계약은
-`docs/product/30-recruit-workflow.md`.
+회사마다 연결한 외부 채용 사이트(Firebase)의 지원서를 받는 경로 — 지금은 **당겨오기**(`/api/recruit/sync`)가 주 경로이고
+아래 push 입구는 예비다. 어느 회사 · 어느 Firebase 프로젝트인지는 env 가 아니라 회사 설정 칸(`organization_settings.recruit_*`,
+2026-12-03 `202612030101`)이 정한다. 계약은 `docs/product/30-recruit-workflow.md`.
 
 Variables:
 
@@ -603,9 +604,16 @@ Usage:
   (예: `openssl rand -base64 32` 로 만든 값). 맞혀 보기를 막는 건 이 길이다 — 틀린 시크릿의 IP 한도(1시간 10번 → 429)는 소음 · 로그만 줄이고,
   IP 를 바꿔 가며 보내면 피할 수 있다. 👤 운영 · 미리보기 값의 **길이를 확인**할 것(값은 출력 · 공유하지 않는다 — 길이만). 짧으면 새로 만들어
   채용 사이트 쪽과 함께 바꾼다.
-- `RECRUIT_ORGANIZATION_ID`: 지원서가 속할 조직. 생략하면 유일한 조직을 쓰고, 조직이 둘 이상이면
-  추측하지 않고 거부한다. **현재 조직은 1개라 설정 불필요**(2026-09-09 확인).
-  **2026-12-02 PMS 0-A-1**: `organization_settings.recruit_ingest_enabled` 가 켜진 회사가 정확히 하나면 그 회사가 먼저(env 보다), 둘 이상이면 멈춤, 없으면 위 방식 그대로(문서 30 「조직 결정」).
+- `RECRUIT_ORGANIZATION_ID`: ~~지원서가 속할 조직. 생략하면 유일한 조직을 쓰고, 조직이 둘 이상이면
+  추측하지 않고 거부한다. 현재 조직은 1개라 설정 불필요(2026-09-09 확인).~~
+  ~~2026-12-02 PMS 0-A-1: `recruit_ingest_enabled` 가 켜진 회사가 정확히 하나면 그 회사가 먼저(env 보다), 둘 이상이면 멈춤, 없으면 위 방식 그대로.~~
+  (두 줄 모두 2026-12-03 부터 낡음 — 아래가 지금 규칙.)
+  **2026-12-03 채용 점검 수정(`202612030101`) — 위 대체는 없어졌다.** 받는 회사는 `recruit_ingest_enabled` 가 켜진 회사 **정확히 하나** +
+  그 회사의 `organization_settings.recruit_firestore_project_id` 뿐이다. `RECRUIT_ORGANIZATION_ID` · `RECRUIT_FIRESTORE_PROJECT_ID` 는
+  이제 **확인용** — 비워 둬도 되고, 넣으면 회사 칸과 **같아야** 한다(다르면 받지 않음). 「유일한 조직」 · `haru-recruit` 기본값도 없다.
+  배포 순서: 사전 확인(`select count(*) from public.organization_settings where recruit_ingest_enabled and recruit_firestore_project_id is null;`)
+  → 마이그레이션 → 운영자 SQL(문서 30 「2026-12-03 채용 점검 수정」, 자리표시만) → 사전 확인 다시(0건) → `validate constraint
+  organization_settings_recruit_ingest_needs_project` → 앱.
 
 ### Firestore 서비스 계정 (2026-09-11 — 공개 읽기를 잠글 때 필요)
 
@@ -641,7 +649,8 @@ RECRUIT_FIRESTORE_SERVICE_ACCOUNT=
 `POST /api/recruit/sync` + GitHub Actions `.github/workflows/recruit-sync.yml`(주기 실행 + 하루 1회
 전량). 이 경로는 **시크릿이 없다** — 외부 입력을 받지 않아 위조가 불가능하고, 남용은
 `recruit_sync_state` 의 60초 창으로 막는다. Firestore 는 공개 읽기라 API 키도 필요 없다
-(`RECRUIT_FIRESTORE_PROJECT_ID` 미설정 시 `haru-recruit` 를 쓴다).
+(~~`RECRUIT_FIRESTORE_PROJECT_ID` 미설정 시 코드 기본 프로젝트를 쓴다~~ — 2026-12-03 부터 기본값 없음, 회사 칸 `recruit_firestore_project_id` 를 쓴다.
+「환경변수 없이 돈다」도 이제 「회사 칸만 있으면 돈다」로 읽는다 — 받기 켬 회사 · 프로젝트 id 가 없으면 당겨오기는 아무것도 받지 않는다).
 
 **프로덕션 상태 (2026-09-09):** 아래 push 경로용 `RECRUIT_WEBHOOK_SECRET` 은 **아직 설정되지 않았다.**
 당겨오기가 그 자리를 대신하므로 지금 당장 막히는 것은 없다. 나중에 Cloud Function 을 붙일 때 설정한다.
@@ -1155,6 +1164,7 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
 - **새 회사 설정 줄은 자동으로 만들지 않고, 줄 없음 = 새 회사 기본값**(발송 · 원문 기록 꺼짐 · MRZ 필수 · 설명 없음 = 회사 이름만 쓴 일반 문장).
 - **새 회사는 Beds24 연결 뒤 원문 기록 · 보내기를 직접 켬**(지금은 운영 SQL `insert … on conflict (organization_id) do update`, 설정 화면이 생기면 그 화면 — 사용자 허락 뒤).
 - 데모 등 첫 고객이 아닌 회사는 백필로 발송 · 원문 기록 칸이 켜져 있다 → 필요하면 그 회사 칸만 끈다(회사 id 는 SQL Editor 에서 확인, 문서에 적지 않음).
-- 채용: `recruit_ingest_enabled` 를 켠 회사가 없으면 예전처럼 `RECRUIT_ORGANIZATION_ID` 를 따른다. 켠 회사와 env 가 다르면 켠 회사가 이기고 경고 한 줄.
+- 채용: ~~`recruit_ingest_enabled` 를 켠 회사가 없으면 예전처럼 `RECRUIT_ORGANIZATION_ID` 를 따른다. 켠 회사와 env 가 다르면 켠 회사가 이기고 경고 한 줄.~~
+  **2026-12-03(`202612030101`) 부터** 켠 회사가 없으면 받지 않고, env 가 켠 회사 · 프로젝트와 다르면 받지 않는다(위 「채용」 절).
 - 원문 기록 판정: 배달 속 예약 중 회사를 못 찾은 것이 하나라도 있으면 기록 안 함, 회사 칸 확인이 3초 안에 안 끝나면 기록 안 함(경고 로그).
 - AI 한도 v2 함수가 아직 없으면(PGRST202 · 42883) v1 함수 + 플랫폼 한도로 돈다(코드가 마이그레이션보다 먼저 나가도 멈추지 않음).

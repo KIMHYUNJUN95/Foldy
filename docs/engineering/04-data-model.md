@@ -483,6 +483,8 @@ unique (organization_id, source, source_reservation_id)
 `last_known_amount` 는 **서버 전용**(service_role)이다. `raw_payload` 를 고르거나 `excludePendingInquiries()` 로 거르는 조회는 서버 키 +
 `organization_id` 조건으로 읽는다. **새 칸을 더하면** 사용자 클라이언트가 읽어야 할 때 `grant select (새칸) on public.reservations to authenticated;`
 를 같은 마이그레이션에 넣는다(안 주면 그 칸을 고르는 사용자 조회가 permission denied). 칸 목록 · 경로: `docs/engineering/05-rls-permissions.md` → reservations.
+같은 방식의 칸 권한: `job_applications`(2026-12-03 `202612030101` — `authenticated` 는 실시간 신호 칸 `id · organization_id · status · updated_at` 만,
+아래 「2026-12-03 채용 점검 수정」).
 
 Status values (reservation_status enum):
 
@@ -2047,7 +2049,8 @@ Constraints / behavior:
   `resume_path`(비공개 버킷 `recruit-resumes` 경로)
 - 심사 — `status`, `status_changed_at`, `status_changed_by_user_id`, `review_note`
 - 시각 — `applied_at`(원본 접수 시각, 판독 불가 시 NULL), `imported_at`
-- `raw_payload jsonb` — **서버 전용** 원문 사본
+- `raw_payload jsonb` — **서버 전용** 원문 사본 (2026-12-03 `202612030101`: ≤ 64KB 제약 · `authenticated` 는 신호 칸 4개만 읽음 · 메모 저장 함수
+  `recruit_save_review_note` — 맨 아래 「2026-12-03 채용 점검 수정」)
 
 Constraints / behavior:
 
@@ -2864,6 +2867,8 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   | `guest_ai_monthly_cap_micro_usd` bigint null | null | 이 회사 AI 답장 도우미 한 달 상한. null = 플랫폼 기본(env `GUEST_AI_MONTHLY_CAP_USD`). 플랫폼 상한을 넘을 수 없다 |
   | `translation_monthly_char_cap` int null | null | 이 회사 번역 한 달 글자 상한. null = 450,000(플랫폼 전체와 같음) |
   | `recruit_ingest_enabled` bool | false | 채용 지원서를 이 회사로 받는다(정확히 한 회사만 켤 것) |
+  | `recruit_firestore_project_id` text null | null | (2026-12-03 `202612030101`) 이 회사 지원서를 읽어 올 Firebase 프로젝트 id. 없으면 받지 않음. `recruit_ingest_enabled = true` 면 꼭 있어야 함(제약) |
+  | `recruit_site_url` text null (https, ≤ 300자) | null | (2026-12-03) 채용 콘솔 「채용 사이트」 링크. 없으면 「연결 안 됨」 |
   | `guest_messages_send_enabled` bool | **false** | 손님 메시지 실제 발송 = env `GUEST_MESSAGES_SEND_ENABLED=1` **AND** 이 칸 |
   | `beds24_webhook_capture_messages` bool | **false** | 웹훅 메시지 원문 기록 = env `BEDS24_WEBHOOK_CAPTURE_MESSAGES=1` **AND** 이 칸 |
   | `checkin_kiosk_require_mrz` bool | **true** | 태블릿 여권 찾기 띠 필수 = env 필수(`≠ false`) **OR** 이 칸 |
@@ -2878,3 +2883,22 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   - 옛 함수(v1 · `translation_usage_since`)는 남긴다 — 코드만 되돌려도 돈다.
 - 「이번 달」 = 도쿄 달(`tokyoMonthBounds`) — AI 한도 · 번역 장부(플랫폼 합 · 회사 합) 모두.
 - 되돌리기 SQL 은 두 파일 머리에 있다 — 순서 **코드 먼저 → 0008 → 0007**. 타입: `src/types/database.ts`(FK `organization_settings_organization_id_fkey` 포함).
+
+## 2026-12-03 채용 점검 수정 (`202612030101_recruit_hardening.sql`, **운영 미적용**)
+
+- `organization_settings` 새 칸 `recruit_firestore_project_id` · `recruit_site_url` + 제약 3개(프로젝트 id 형식 · 사이트 주소 https 형식 ·
+  `organization_settings_recruit_ingest_needs_project` = 켰으면 프로젝트 id 필수). 앱은 이 두 칸을 `SETTINGS_COLUMNS` 에 넣지 않고 따로 읽는다
+  (마이그레이션 전 운영에서 설정 읽기 전체가 깨지지 않게). 판정 `pickRecruitTarget` · `safeRecruitSiteUrl`(`src/lib/org-settings-model.ts`).
+- `job_applications` 제약 `job_applications_raw_payload_size`(원문 ≤ 64KB, `not valid` — 기존 줄 검사 안 함).
+- `supabase_realtime` publication 의 `job_applications` 칸 목록을 `id · organization_id · status · updated_at` 로(PG15+).
+- 제약 `organization_settings_recruit_ingest_needs_project` 는 **`not valid`**(이미 켠 회사가 있어도 적용 실패 없음) — 운영자 SQL 로 프로젝트 id 를 넣고
+  사전 확인 0건이면 `validate constraint` 를 돌린다(문서 30 배포 순서).
+- 원문 크기는 앱이 DB 와 같은 방식으로 잰다(`jsonbTextBytes` = `octet_length(raw_payload::text)`, `src/lib/recruit/payload.ts`).
+- 함수 `public.recruit_save_review_note(p_organization_id uuid, p_id uuid, p_note text, p_expected text) returns text` — `security invoker`,
+  `search_path = ''`, **service_role 만 실행**(public · anon · authenticated 회수). 메모가 `p_expected` 와 같을 때(`is not distinct from`)만 바꾸고
+  `'ok'` · `'stale'` · `'not_found'` 를 돌려준다. 비교를 요청 본문 안에서 해 긴 메모가 주소(URL)에 실리지 않는다. 다듬기는 앱(`normalizeReviewNote`).
+- 표 권한 · 칸 권한(`authenticated` 는 `job_applications` 의 `id · organization_id · status · updated_at` select 만)은
+  `05-rls-permissions.md` 「채용 점검 수정(2026-12-03)」.
+- 코드 기본값(사이트 주소 · `haru-recruit` 프로젝트) · env 대체(`RECRUIT_ORGANIZATION_ID` → 유일한 조직)는 없어졌다. 도메인 규칙 · 배포 순서 ·
+  운영자 SQL: `docs/product/30-recruit-workflow.md` 「2026-12-03 채용 점검 수정」.
+

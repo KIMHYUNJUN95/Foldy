@@ -35,6 +35,12 @@ describe("filterApplicationsBySearch", () => {
     expect(filterApplicationsBySearch(rows, "5678").map((r) => r.name)).toEqual(["최민수"]);
   });
 
+  it("전화는 숫자만 비교 — 하이픈 · 번호 전체를 붙여 넣어도 찾는다(2026-12-03)", () => {
+    expect(filterApplicationsBySearch(rows, "12-34").map((r) => r.name)).toEqual(["최지민", "김민규"]);
+    expect(filterApplicationsBySearch(rows, "090-5555-5678").map((r) => r.name)).toEqual(["최민수"]);
+    expect(filterApplicationsBySearch(rows, "-").map((r) => r.name)).toEqual([]);
+  });
+
   it("전화번호가 없는 지원자 때문에 터지지 않는다", () => {
     expect(filterApplicationsBySearch(rows, "9999")).toHaveLength(0);
     expect(filterApplicationsBySearch(rows, "park").map((r) => r.name)).toEqual(["Park Jiwon"]);

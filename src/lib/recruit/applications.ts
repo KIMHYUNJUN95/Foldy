@@ -199,8 +199,49 @@ function toListRow(record: ListRecord, today: string, repeatCounts: Map<string, 
     industryExpRaw: record.has_industry_exp,
     visaAlert: visaAlertOf(daysLeft),
     visaDaysLeft: daysLeft,
-    repeatCount: record.phone ? (repeatCounts.get(record.phone) ?? 1) - 1 : 0,
+    repeatCount: (() => {
+      const key = phoneKeyOf(record.phone);
+      return key ? Math.max(0, (repeatCounts.get(key) ?? 1) - 1) : 0;
+    })(),
   };
+}
+
+/** 전화번호 비교 열쇠 — 숫자만(2026-12-03). 하이픈 · 공백 · `+` 가 달라도 같은 번호로 본다. 숫자가 없으면 null. */
+export function phoneKeyOf(phone: string | null | undefined): string | null {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  return digits.length > 0 ? digits : null;
+}
+
+/** 한 번에 읽는 줄 수 — PostgREST 기본 상한(1,000)과 같다. */
+const PAGE_ROWS = 1000;
+
+/**
+ * 조직의 지원서를 **끝까지** 읽는다(2026-12-03). PostgREST 는 `.range()` 없이 읽으면 1,000줄에서
+ * 조용히 자른다 — 그러면 단계 숫자 · 필터 선택지 · 재지원 수가 1,000건 넘는 회사에서 틀린다.
+ * `id` 순으로 1,000줄씩 넘긴다. 읽다 실패하면 null(부분 결과를 맞는 숫자처럼 보이지 않게).
+ */
+async function readAllApplications<T>(
+  columns: string,
+  organizationId: string,
+  narrow?: (query: ReturnType<typeof baseQuery>) => ReturnType<typeof baseQuery>,
+): Promise<T[] | null> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE_ROWS) {
+    let query = baseQuery(columns, organizationId);
+    if (narrow) query = narrow(query);
+    const { data, error } = await query.order("id", { ascending: true }).range(from, from + PAGE_ROWS - 1);
+    if (error) {
+      console.error("[recruit/applications] paged read failed:", error.message);
+      return null;
+    }
+    const page = (data ?? []) as unknown as T[];
+    out.push(...page);
+    if (page.length < PAGE_ROWS) return out;
+  }
+}
+
+function baseQuery(columns: string, organizationId: string) {
+  return getSupabaseServiceClient().from("job_applications").select(columns).eq("organization_id", organizationId);
 }
 
 /**
@@ -211,21 +252,15 @@ function toListRow(record: ListRecord, today: string, repeatCounts: Map<string, 
  * 「전화번호 일치로 자동 연결」이라고 근거를 밝힌다.
  */
 async function loadRepeatCounts(organizationId: string): Promise<Map<string, number>> {
-  const supabase = getSupabaseServiceClient();
-  const { data, error } = await supabase
-    .from("job_applications")
-    .select("phone")
-    .eq("organization_id", organizationId)
-    .not("phone", "is", null);
-  if (error) {
-    console.error("[recruit/applications] repeat count failed:", error.message);
-    return new Map();
-  }
+  const data = await readAllApplications<{ phone: string | null }>("phone", organizationId, (query) =>
+    query.not("phone", "is", null),
+  );
+  if (!data) return new Map();
   const counts = new Map<string, number>();
-  for (const row of data ?? []) {
-    const phone = row.phone;
-    if (!phone) continue;
-    counts.set(phone, (counts.get(phone) ?? 0) + 1);
+  for (const row of data) {
+    const key = phoneKeyOf(row.phone);
+    if (!key) continue;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
 }
@@ -233,10 +268,14 @@ async function loadRepeatCounts(organizationId: string): Promise<Map<string, num
 /** 목록 한 번에 읽는 최대 건수. 이만큼 오면 더 있을 수 있다(콘솔이 안내를 띄운다). */
 export const APPLICATION_LIST_LIMIT = 500;
 
+/**
+ * 목록. **읽기 실패는 `null`** 이다(2026-12-03) — 빈 배열로 돌려주면 화면이 「지원서 없음」으로
+ * 보여 담당자가 처리할 건이 없다고 판단한다. 화면은 null 이면 `AdminLoadError` 를 띄운다.
+ */
 export async function listJobApplications(args: {
   session: AppSession;
   filter: ApplicationFilter;
-}): Promise<ApplicationListRow[]> {
+}): Promise<ApplicationListRow[] | null> {
   if (!canReadJobApplications(args.session)) return [];
   const organizationId = args.session.organization.id;
   const supabase = getSupabaseServiceClient();
@@ -269,11 +308,42 @@ export async function listJobApplications(args: {
   ]);
   if (error) {
     console.error("[recruit/applications] list failed:", error.message);
-    return [];
+    return null;
   }
 
   const today = tokyoToday();
   return ((data ?? []) as unknown as ListRecord[]).map((row) => toListRow(row, today, repeatCounts));
+}
+
+/**
+ * 단계 탭 숫자 — **지금 걸린 서버 필터(기간 · 직무 · 고용 형태 · 첨부만)를 똑같이 건다(2026-12-03).**
+ * 예전엔 전체 요약(`summarizeJobApplications`)을 그대로 써서, 기간을 좁혀도 탭 숫자는 그대로라
+ * 「접수 12」 탭을 눌렀는데 3건만 나오는 일이 생겼다. 단계(status) 조건만 빼고 목록과 같은 조건이다.
+ * 검색어는 브라우저에서 거르므로 여기 들어가지 않는다(문서 30). 읽기 실패는 null.
+ */
+export async function countApplicationsByStatus(args: {
+  session: AppSession;
+  filter: ApplicationFilter;
+}): Promise<{ total: number; byStatus: Record<JobApplicationStatus, number> } | null> {
+  if (!canReadJobApplications(args.session)) return null;
+  const { filter } = args;
+  const data = await readAllApplications<{ status: JobApplicationStatus }>(
+    "status",
+    args.session.organization.id,
+    (query) => {
+      let q = query;
+      if (filter.jobTitle) q = q.eq("job_title", filter.jobTitle);
+      if (filter.employmentType) q = q.eq("employment_type", filter.employmentType);
+      if (filter.from) q = q.gte("applied_at", tokyoDayStart(filter.from));
+      if (filter.to) q = q.lt("applied_at", tokyoDayEndExclusive(filter.to));
+      if (filter.withResumeOnly) q = q.not("resume_source_url", "is", null);
+      return q;
+    },
+  );
+  if (!data) return null;
+  const byStatus: Record<JobApplicationStatus, number> = { pending: 0, screening: 0, interview: 0 };
+  for (const row of data) if (row.status in byStatus) byStatus[row.status] += 1;
+  return { total: data.length, byStatus };
 }
 
 /** 내보내기용 — 클라이언트가 넘긴 행 대신 id 로 DB 에서 다시 읽는다(조직 범위, 최대 500건). */
@@ -319,21 +389,19 @@ export async function summarizeJobApplications(session: AppSession): Promise<App
   };
   if (!canReadJobApplications(session)) return empty;
 
-  const supabase = getSupabaseServiceClient();
-  const { data, error } = await supabase
-    .from("job_applications")
-    .select("status, applied_at, resume_source_url, visa_period")
-    .eq("organization_id", session.organization.id);
-  if (error) {
-    console.error("[recruit/applications] summary failed:", error.message);
-    return empty;
-  }
+  const data = await readAllApplications<{
+    status: JobApplicationStatus;
+    applied_at: string | null;
+    resume_source_url: string | null;
+    visa_period: string | null;
+  }>("status, applied_at, resume_source_url, visa_period", session.organization.id);
+  if (!data) return empty;
 
   const today = tokyoToday();
   const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
   const summary = { ...empty, byStatus: { pending: 0, screening: 0, interview: 0 } };
 
-  for (const row of data ?? []) {
+  for (const row of data) {
     summary.total += 1;
     summary.byStatus[row.status] += 1;
     if (row.status === "pending") summary.pending += 1;
@@ -354,16 +422,15 @@ export async function listApplicationFacets(session: AppSession): Promise<{
   employmentTypes: string[];
 }> {
   if (!canReadJobApplications(session)) return { jobTitles: [], employmentTypes: [] };
-  const supabase = getSupabaseServiceClient();
-  const { data, error } = await supabase
-    .from("job_applications")
-    .select("job_title, employment_type")
-    .eq("organization_id", session.organization.id);
-  if (error) return { jobTitles: [], employmentTypes: [] };
+  const data = await readAllApplications<{ job_title: string | null; employment_type: string | null }>(
+    "job_title, employment_type",
+    session.organization.id,
+  );
+  if (!data) return { jobTitles: [], employmentTypes: [] };
 
   const jobTitles = new Set<string>();
   const employmentTypes = new Set<string>();
-  for (const row of data ?? []) {
+  for (const row of data) {
     if (row.job_title) jobTitles.add(row.job_title);
     if (row.employment_type) employmentTypes.add(row.employment_type);
   }
@@ -388,7 +455,7 @@ export async function getJobApplication(args: {
   if (error || !data) return null;
 
   const today = tokyoToday();
-  const repeatCounts = data.phone ? await loadRepeatCounts(args.session.organization.id) : new Map();
+  const repeatCounts = phoneKeyOf(data.phone) ? await loadRepeatCounts(args.session.organization.id) : new Map<string, number>();
   const base = toListRow(data as unknown as ListRecord, today, repeatCounts);
   const expiry = parseVisaExpiry(data.visa_period);
 
@@ -416,20 +483,32 @@ export async function getJobApplication(args: {
   };
 }
 
-/** 같은 전화번호의 다른 지원서 — 최신순. 이번 건은 제외한다. */
+/**
+ * 같은 전화번호의 다른 지원서 — 최신순. 이번 건은 제외한다.
+ *
+ * **숫자만 비교한다(2026-12-03).** 폼이 형식을 강제하지 않아 같은 사람이 `090-…` 와 `090 …` 로
+ * 적는다. DB 에서 숫자만 남겨 비교할 칸이 없으므로 조직의 전화번호를 끝까지 읽어 숫자로 맞춘 뒤,
+ * 맞은 id 만 다시 읽는다(재지원 수 `loadRepeatCounts` 와 같은 기준).
+ */
 export async function listApplicationHistory(args: {
   session: AppSession;
   id: string;
   phone: string | null;
 }): Promise<ApplicationHistoryRow[]> {
-  if (!args.phone || !canReadJobApplications(args.session)) return [];
-  const supabase = getSupabaseServiceClient();
-  const { data, error } = await supabase
+  const key = phoneKeyOf(args.phone);
+  if (!key || !canReadJobApplications(args.session)) return [];
+  const organizationId = args.session.organization.id;
+  const phones = await readAllApplications<{ id: string; phone: string | null }>("id, phone", organizationId, (query) =>
+    query.not("phone", "is", null),
+  );
+  if (!phones) return [];
+  const ids = phones.filter((row) => row.id !== args.id && phoneKeyOf(row.phone) === key).map((row) => row.id);
+  if (ids.length === 0) return [];
+  const { data, error } = await getSupabaseServiceClient()
     .from("job_applications")
     .select("id, applied_at, status, job_title, employment_type, days_per_week, review_note")
-    .eq("organization_id", args.session.organization.id)
-    .eq("phone", args.phone)
-    .neq("id", args.id)
+    .eq("organization_id", organizationId)
+    .in("id", ids.slice(0, 200))
     .order("applied_at", { ascending: false, nullsFirst: false });
   if (error) return [];
   return (data ?? []).map((row) => ({

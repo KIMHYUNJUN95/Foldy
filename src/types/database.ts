@@ -6053,6 +6053,8 @@ export type Database = {
           guest_ai_monthly_cap_micro_usd: number | null
           translation_monthly_char_cap: number | null
           recruit_ingest_enabled: boolean
+          recruit_firestore_project_id: string | null
+          recruit_site_url: string | null
           guest_messages_send_enabled: boolean
           beds24_webhook_capture_messages: boolean
           checkin_kiosk_require_mrz: boolean
@@ -6065,6 +6067,8 @@ export type Database = {
           guest_ai_monthly_cap_micro_usd?: number | null
           translation_monthly_char_cap?: number | null
           recruit_ingest_enabled?: boolean
+          recruit_firestore_project_id?: string | null
+          recruit_site_url?: string | null
           guest_messages_send_enabled?: boolean
           beds24_webhook_capture_messages?: boolean
           checkin_kiosk_require_mrz?: boolean
@@ -6077,6 +6081,8 @@ export type Database = {
           guest_ai_monthly_cap_micro_usd?: number | null
           translation_monthly_char_cap?: number | null
           recruit_ingest_enabled?: boolean
+          recruit_firestore_project_id?: string | null
+          recruit_site_url?: string | null
           guest_messages_send_enabled?: boolean
           beds24_webhook_capture_messages?: boolean
           checkin_kiosk_require_mrz?: boolean
@@ -8573,6 +8579,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      recruit_save_review_note: {
+        Args: { p_expected: string | null; p_id: string; p_note: string | null; p_organization_id: string }
+        Returns: string
+      }
       request_image_owners: {
         Args: { p_names: string[] }
         Returns: { name: string; owner_id: string | null }[]

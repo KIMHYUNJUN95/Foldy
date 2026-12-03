@@ -1,8 +1,7 @@
 import "server-only";
-import { resolveFirestoreProjectId } from "@/lib/recruit/firestore";
 import { normalizeApplication, type NormalizedApplication, type RecruitSource } from "@/lib/recruit/payload";
 import { isAllowedResumeSourceUrl } from "@/lib/recruit/resume-source";
-import { isMissingSettingsTableError, pickRecruitOrganization } from "@/lib/org-settings-model";
+import { pickRecruitTarget, type RecruitTarget } from "@/lib/org-settings-model";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -31,59 +30,40 @@ export type IngestResult =
   | { ok: false; error: "invalid_payload" | "no_organization" | "write_failed" };
 
 /**
- * 지원서가 속할 조직(PMS 0-A-1 ③, 문서 30 「대상 회사」).
+ * 지원서를 받을 회사 · Firestore 프로젝트(문서 30 「회사 연결」, 2026-12-03 채용 점검 — 회사 묶기).
  *
- * 1. `organization_settings.recruit_ingest_enabled = true` 인 회사가 **정확히 하나**면 그 회사.
- * 2. 둘 이상이면 **멈춘다** — 어느 회사 지원서인지 메일만으로는 모른다. 남의 조직으로 지원서가 새는 것이
- *    가장 나쁜 실패다(조직 격리는 서버 관심사, CLAUDE.md §6).
- * 3. 하나도 없으면(운영 적용 SQL 전 · 표가 아직 없음) 예전 방식: `RECRUIT_ORGANIZATION_ID` → 조직이 하나뿐이면
- *    그 조직 → 아니면 거부.
- * 4. 표를 읽다 다른 오류(권한 · 연결 …)가 나면 **거부**(닫힌 쪽, 2026-12-02 검토 M1). 표가 없을 때(42P01 · PGRST205)만 3번.
- * 켜진 회사와 env `RECRUIT_ORGANIZATION_ID` 가 다르면 경고 한 줄(켜진 회사가 이긴다 — 검토 L4).
+ * 1. `organization_settings.recruit_ingest_enabled = true` 인 회사가 **정확히 하나**이고, 그 회사에
+ *    `recruit_firestore_project_id` 가 있어야 한다. 없거나 둘 이상이면 **멈춘다**.
+ * 2. 예전의 env(`RECRUIT_ORGANIZATION_ID`) · 「조직이 하나뿐이면 그 조직」 대체는 **없다** — 다른 회사가 가입한 뒤
+ *    지원서가 엉뚱한 회사로 새는 것이 가장 나쁜 실패다(CLAUDE.md §6).
+ * 3. env `RECRUIT_ORGANIZATION_ID` · `RECRUIT_FIRESTORE_PROJECT_ID` 는 있으면 설정과 **같아야** 한다(다르면 멈춤).
+ *    env 의 서비스 계정 · API 키는 한 프로젝트용이라, 설정이 다른 회사를 가리키면 섞인다.
+ * 4. 표 읽기 오류는(표가 없을 때 포함) 모두 **거부**(닫힌 쪽).
  */
-export async function resolveRecruitOrganizationId(): Promise<string | null> {
+export async function resolveRecruitTarget(): Promise<RecruitTarget | null> {
   const supabase = getSupabaseServiceClient();
-  let enabledIds: string[] = [];
   const enabled = await supabase
     .from("organization_settings")
-    .select("organization_id")
+    .select("organization_id, recruit_firestore_project_id")
     .eq("recruit_ingest_enabled", true)
     .limit(2);
   if (enabled.error) {
-    if (!isMissingSettingsTableError(enabled.error.code)) {
-      console.error("[recruit/ingest] organization_settings lookup failed — refusing:", enabled.error.code ?? "unknown");
-      return null;
-    }
-    console.error("[recruit/ingest] organization_settings table missing — falling back to env:", enabled.error.code);
-  } else {
-    enabledIds = (enabled.data ?? []).map((row) => row.organization_id);
+    console.error("[recruit/ingest] organization_settings lookup failed — refusing:", enabled.error.code ?? "unknown");
+    return null;
   }
-
-  const envId = process.env.RECRUIT_ORGANIZATION_ID?.trim() || null;
-  let onlyOrgIds: string[] = [];
-  if (enabledIds.length === 0 && !envId) {
-    const { data, error } = await supabase.from("organizations").select("id").limit(2);
-    if (error) {
-      console.error("[recruit/ingest] organization lookup failed:", error.message);
-      return null;
-    }
-    onlyOrgIds = (data ?? []).map((row) => row.id);
+  const pick = pickRecruitTarget({
+    enabled: (enabled.data ?? []).map((row) => ({
+      organizationId: row.organization_id,
+      projectId: row.recruit_firestore_project_id ?? null,
+    })),
+    envOrgId: process.env.RECRUIT_ORGANIZATION_ID,
+    envProjectId: process.env.RECRUIT_FIRESTORE_PROJECT_ID,
+  });
+  if (!pick.ok) {
+    console.error(`[recruit/ingest] no recruit target — refusing (${pick.reason}). See docs/product/30-recruit-workflow.md.`);
+    return null;
   }
-
-  const pick = pickRecruitOrganization({ enabledIds, envId, onlyOrgIds });
-  if (pick.source === "settings" && envId && envId !== pick.organizationId) {
-    console.warn(
-      "[recruit/ingest] RECRUIT_ORGANIZATION_ID differs from the organization with recruit_ingest_enabled — using the settings one. Remove or fix the env value.",
-    );
-  }
-  if (pick.source === "multiple_enabled") {
-    console.error("[recruit/ingest] more than one organization has recruit_ingest_enabled — refusing. Turn it on for one only.");
-  } else if (pick.source === "ambiguous") {
-    console.error(
-      `[recruit/ingest] cannot resolve organization (found ${onlyOrgIds.length}). Turn on organization_settings.recruit_ingest_enabled or set RECRUIT_ORGANIZATION_ID.`,
-    );
-  }
-  return pick.organizationId;
+  return pick.target;
 }
 
 /**
@@ -137,11 +117,12 @@ async function readCapped(response: Response, maxBytes: number): Promise<Uint8Ar
  */
 async function copyResumeToStorage(args: {
   organizationId: string;
+  projectId: string;
   applicationId: string;
   sourceUrl: string;
   fileName: string | null;
 }): Promise<string | null> {
-  if (!isAllowedResumeSourceUrl(args.sourceUrl, resolveFirestoreProjectId())) {
+  if (!isAllowedResumeSourceUrl(args.sourceUrl, args.projectId)) {
     console.warn(`[recruit/ingest] resume source not allowed for ${args.applicationId}`);
     return null;
   }
@@ -227,12 +208,15 @@ export async function ingestJobApplication(args: {
   source: RecruitSource;
   externalId: string;
   document: Record<string, unknown>;
+  /** 묶음 처리(동기화 · 백필 · 여러 건 전송)는 한 번 정한 대상을 넘긴다. 없으면 여기서 정한다. */
+  target?: RecruitTarget;
 }): Promise<IngestResult> {
   const input = normalizeApplication(args);
   if (!input) return { ok: false, error: "invalid_payload" };
 
-  const organizationId = await resolveRecruitOrganizationId();
-  if (!organizationId) return { ok: false, error: "no_organization" };
+  const target = args.target ?? (await resolveRecruitTarget());
+  if (!target) return { ok: false, error: "no_organization" };
+  const organizationId = target.organizationId;
 
   const supabase = getSupabaseServiceClient();
 
@@ -276,6 +260,7 @@ export async function ingestJobApplication(args: {
     const { error } = await supabase
       .from("job_applications")
       .update(applicantColumns(input))
+      .eq("organization_id", organizationId)
       .eq("id", existing.id);
     if (error) {
       console.error("[recruit/ingest] update failed:", error.message);
@@ -307,18 +292,26 @@ export async function ingestJobApplication(args: {
   if (input.resumeSourceUrl && !resumeStored) {
     const path = await copyResumeToStorage({
       organizationId,
+      projectId: target.projectId,
       applicationId,
       sourceUrl: input.resumeSourceUrl,
       fileName: input.resumeFileName,
     });
     if (path) {
-      const { error } = await supabase
+      const { data: written, error } = await supabase
         .from("job_applications")
         .update({ resume_path: path })
-        .eq("id", applicationId);
+        .eq("organization_id", organizationId)
+        .eq("id", applicationId)
+        .select("id");
       if (error) {
         // 파일은 올라갔는데 경로를 못 적은 상태. 다음 전송 때 같은 경로로 덮어쓰며 복구된다.
         console.warn("[recruit/ingest] resume path write failed:", error.message);
+      } else if (!written || written.length === 0) {
+        // 파일을 받는 사이 지원서가 지워졌다 — 아무도 열 수 없는 파일을 남기지 않는다(삭제는 폴더째 지운다).
+        const { error: removeError } = await supabase.storage.from(RESUME_BUCKET).remove([path]);
+        if (removeError) console.warn("[recruit/ingest] orphan resume cleanup failed:", removeError.message);
+        return { ok: true, skipped: "deleted" };
       } else {
         resumeStored = true;
       }

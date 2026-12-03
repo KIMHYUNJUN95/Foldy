@@ -7,6 +7,8 @@
 - 관련 코드: `src/lib/recruit/*`, `src/app/api/recruit/applications/route.ts`,
   `src/app/admin/recruit/*`, `src/components/admin/recruit/*`
 - 관련 테이블: `job_applications`, 버킷 `recruit-resumes`
+- **2026-12-03 채용 점검 수정** — 회사 묶기(코드 기본값 · env 대체 없음) · 저장 동시성 · 숫자 1,000줄 · 표 권한. 맨 아래
+  「2026-12-03 채용 점검 수정」이 지금 기준이다(위 본문 중 그와 어긋나는 곳은 그쪽이 맞다). 마이그레이션 `202612030101` **운영 미적용**.
 - 관련 문서: `docs/engineering/04-data-model.md`, `docs/engineering/05-rls-permissions.md`,
   `docs/engineering/07-environment-setup.md`, `docs/product/04-organization-invitations.md`
 
@@ -132,7 +134,10 @@ Body:   { source?: "applications" | "applicants",
 2026-10-15 스토어 심사용 데모 조직(「Foldy Demo」)이 생겨 운영 DB 의 조직이 둘이 됐다 — 운영 Vercel 에는
 `RECRUIT_ORGANIZATION_ID` 를 Haru 조직으로 **반드시** 지정한다. 없으면 동기화가 매번 거부된다(10-15~16 하루 215회).
 
-**2026-12-02 PMS 0-A-1 — 회사 칸이 먼저**: `organization_settings.recruit_ingest_enabled` 가 켜진 회사가 **정확히 하나**면 그 회사(env 보다 먼저). **둘 이상이면 멈춘다**(env 가 있어도 — 남의 회사로 새지 않게). 켜진 회사가 없으면 위 방식(env → 유일한 조직 → 거부) 그대로. 판정 `pickRecruitOrganization`(`src/lib/org-settings-model.ts`), 읽기 `src/lib/recruit/ingest.ts`. 첫 고객 회사의 칸은 운영 SQL 로 켠다(07 「회사별 설정」).
+> **2026-12-03 부터 위 두 단락과 아래 0-A-1 단락은 모두 낡았다(대체됨)** — env · 「유일한 조직」 대체는 없어졌다. 지금 규칙은 맨 아래
+> 「2026-12-03 채용 점검 수정 · 회사 연결」(켜진 회사 정확히 하나 + 그 회사의 프로젝트 id, env 는 있으면 같아야 함).
+
+~~**2026-12-02 PMS 0-A-1 — 회사 칸이 먼저**: `organization_settings.recruit_ingest_enabled` 가 켜진 회사가 **정확히 하나**면 그 회사(env 보다 먼저). **둘 이상이면 멈춘다**(env 가 있어도 — 남의 회사로 새지 않게). 켜진 회사가 없으면 위 방식(env → 유일한 조직 → 거부) 그대로. 판정 `pickRecruitOrganization`(`src/lib/org-settings-model.ts`), 읽기 `src/lib/recruit/ingest.ts`. 첫 고객 회사의 칸은 운영 SQL 로 켠다(07 「회사별 설정」).~~ (2026-12-03 대체 — 판정은 `pickRecruitTarget`, 「켜진 회사가 없으면 위 방식」은 없음.)
 
 ## 4. 지원서 필드
 
@@ -179,7 +184,7 @@ Firestore Timestamp 는 전송 형태가 세 가지다(ISO 문자열 / `{_second
 받으면 우리 서버가 내부망·메타데이터 주소를 대신 열어 비공개 버킷에 담아 주게 된다. 그래서
 `isAllowedResumeSourceUrl`(`src/lib/recruit/resume-source.ts`)을 통과한 주소만 받는다 —
 `https:` · 호스트 `firebasestorage.googleapis.com` · 포트/계정 정보 없음 · 경로 `/v0/b/{버킷}/o/…` ·
-버킷은 채용 프로젝트(`RECRUIT_FIRESTORE_PROJECT_ID`, 기본 `haru-recruit`)의
+버킷은 그 회사의 채용 프로젝트(`organization_settings.recruit_firestore_project_id`, 2026-12-03 부터 — 코드 기본값 없음)의
 `{프로젝트}.firebasestorage.app` 또는 `{프로젝트}.appspot.com`. 받을 때도 **리다이렉트를 따라가지
 않고**(`redirect: "manual"`, 200 만 성공) **20초 타임아웃 · 10MB 상한**(버킷 `file_size_limit` 과
 같음, `content-length` 와 실제 읽은 바이트 둘 다)을 건다. 허용되지 않는 주소는 복사하지 않을 뿐
@@ -261,8 +266,12 @@ RLS 정책도 역할 배열이 아니라 `has_capability(org, uid, 'job_applicat
 
 이전 규칙(2026-09-09~09-10): `owner` / 전무 / `office_admin` 역할이면 자동 열람.
 
-쓰기는 service-role 전용이다. 수신 웹훅과 심사 서버 액션이 조직을 재확인한 뒤 쓴다
-(`external_reviews` 와 같은 방식). `authenticated` 에는 `select` 만 있다.
+쓰기는 service-role 전용이다. 수신 경로(당겨오기 · 보내기 함수)와 심사 서버 액션이 조직을 재확인한 뒤 쓴다
+(`external_reviews` 와 같은 방식). 2026-12-03 부터 `authenticated` 에는 `job_applications` 의 **실시간 신호 칸 select** 만 있고
+(`id` · `organization_id` · `status` · `updated_at` — 읽기 정책 식이 보는 칸은 `organization_id` 하나. 이름 · 연락처 · 메모 · 원문 등은 못 읽는다), `anon` · `authenticated` 의 나머지 표 권한(TRUNCATE 포함)은
+채용 표 3개 모두에서 회수했다(`202612030101`).
+
+**화면은 관리자 콘솔뿐이다.** 채용은 `/admin/recruit` 에만 있고 `/mobile` 화면은 없다(모바일 셸 규칙 대상 아님).
 
 ## 8. 보관·삭제
 
@@ -394,7 +403,7 @@ Excel·PDF 를 공용 `<AdminExportButtons>` + `buildAdminTable*` 로 낸다(CLA
 「지원이 들어오면 자동으로 보인다」는 두 층이다. 둘 다 있어야 성립한다.
 
 ```txt
-① 데이터가 들어온다   Cloud Function → 웹훅 → job_applications      (수 초)
+① 데이터가 들어온다   Foldy 가 Firestore 를 당겨온다(pull, §2-1) → job_applications   (최대 5분 · 콘솔 열 때 한 번)
 ② 화면이 갱신된다     job_applications 변경 → Realtime 신호 → 콘솔  (250ms 디바운스)
 ```
 
@@ -404,8 +413,11 @@ Excel·PDF 를 공용 `<AdminExportButtons>` + `buildAdminTable*` 로 낸다(CLA
 - **신호만 받고 행 데이터는 쓰지 않는다.** 지원서에는 이름·전화·주소·비자가 함께 들어 있다. 이걸
   웹소켓으로 흘리면 화면의 마스킹·권한 검사를 우회한 사본이 브라우저에 생긴다. 신호를 받으면
   `router.refresh()` 로 **서버 렌더를 다시 받는다** — 화면에 뜨는 값은 언제나 서버가 거른 결과다.
-- **구독도 RLS 를 통과해야 한다.** select 정책이 owner / 전무 / office_admin / platform_admin 으로
-  DB 레벨에서 막혀 있어(§7), 권한 없는 세션은 구독해도 신호조차 받지 못한다.
+- **구독도 RLS 를 통과해야 한다.** select 정책이 `has_capability(…, 'job_application.read')` 로
+  DB 레벨에서 막혀 있어(§7), 권한 없는 세션은 구독해도 신호조차 받지 못한다(옛 「owner / 전무 / office_admin」 문구는 2026-09-10 에 낡음).
+- **다시 붙으면 한 번 새로 받는다(2026-12-03).** 두 번째 이후의 `SUBSCRIBED` 에서만 `router.refresh()` — 노트북을 덮었다 열거나
+  와이파이가 바뀌는 사이 놓친 변경을 채운다. `CHANNEL_ERROR` · `TIMED_OUT` 마다 받지는 않는다(연결이 흔들릴 때 새로고침이 줄줄이
+  돌지 않게 — 클라이언트가 다시 붙으면 오는 `SUBSCRIBED` 한 번으로 메운다).
 - **250ms 디바운스.** 벌크 상태 전환은 행을 한 번에 여러 개 바꾼다. 디바운스가 없으면 그 수만큼
   서버 렌더가 돈다.
 - **숨겨진 탭은 미룬다.** 보이지 않는 화면을 위해 서버 렌더를 돌리는 건 낭비다. 탭이 다시 보일 때
@@ -476,7 +488,9 @@ Foldy 전량 훑기 **196건 정상**(`auth: service_account`).
 > 프로덕션 도메인은 `stay-ops-two.vercel.app` 이다. `07-environment-setup.md` 에 남아 있던
 > `stayops.vercel.app` 은 낡은 값이라 정정했다.
 
-### 채용 사이트 쪽 미결 사항 — **Firestore 가 공개 읽기 상태다 (2026-09-09 확인)**
+### ~~채용 사이트 쪽 미결 사항 — Firestore 가 공개 읽기 상태다 (2026-09-09 확인)~~
+
+> **해소됨 — 위 「닫힌 것 — Firestore 공개 읽기 (2026-09-11)」과 같은 내용의 이전 기록이다(중복).** 아래는 기록용으로만 둔다.
 
 **어드민 페이지가 Firebase Auth 를 쓰지 않는다.** 비밀번호가 `AdminPage.tsx` 에 상수로 박혀 있고
 브라우저에서 문자열 비교만 한다. 로그인한 사용자가 없으니 그 화면이 동작하려면 **Firestore 규칙이
@@ -742,9 +756,10 @@ Firestore 규칙은 `applications`/`applicants` 의 `create` 허용을 **유지*
 ## 채용 사이트 바로가기 (2026-10-22)
 
 지원서 목록 보기바 1줄, Excel/PDF 바로 앞에 「채용 사이트」(ja 「採用サイト」 · en "Careers site") 링크를 둔다. 누르면 **새 탭**에서
-지원자가 보는 채용 사이트(`https://stayari.web.app`)가 열린다 — 공고가 제대로 떠 있는지 확인하거나 링크를 남에게 보낼 때 쓴다.
-모양은 내보내기와 같은 `chipbtn`(바깥 링크 아이콘). 주소는 `recruit-console.tsx` 의 `RECRUIT_SITE_URL` 하나에 둔다 —
-`haru-recruit.web.app` 은 같은 번들의 복제본이라 하나만 건다. 권한은 목록을 볼 수 있는 사람이면 누구나(공개 사이트다).
+지원자가 보는 채용 사이트가 열린다 — 공고가 제대로 떠 있는지 확인하거나 링크를 남에게 보낼 때 쓴다.
+모양은 내보내기와 같은 `chipbtn`(바깥 링크 아이콘). 권한은 목록을 볼 수 있는 사람이면 누구나(공개 사이트다).
+**2026-12-03 부터 주소는 코드가 아니라 회사 설정** `organization_settings.recruit_site_url`(https 만, `safeRecruitSiteUrl`)이다.
+비어 있으면 링크 대신 회색 글자 「채용 사이트 연결 안 됨」(`recruit.siteNotConnected`)을 보인다.
 
 ## 2026-10-26 정합성 수정
 
@@ -764,3 +779,85 @@ Firestore 규칙은 `applications`/`applicants` 의 `create` 허용을 **유지*
 - 위쪽 공용 검색(`AdminGuestSearch`)은 예약 검색이라 「고객명 · 예약번호 · 전화번호」 문구가 맞다 — 채용 목록 검색은 목록 위의 별도 검색창이다.
 
 - **검색어 이스케이프 (2026-11-25)**: 지원서 검색은 `escapeIlikeFragment` 로 `, ( ) . * " % _ \` 를 뺀 뒤 `.or()` 에 넣는다(연차 대기열 검색도 같음) — 쉼표 · 괄호가 필터 문법을 깨 목록이 비던 문제.
+
+## 2026-12-03 채용 점검 수정
+
+채용 감사(보안 · 흐름) 결과를 한 번에 고쳤다. 마이그레이션 `202612030101_recruit_hardening.sql` — **운영 미적용**.
+
+### 회사 연결 — 코드에 박힌 회사 · 주소 없음
+
+Foldy 는 여러 회사가 쓰는 제품이라 우리 회사 값(사이트 주소 · Firebase 프로젝트 · env 대체)을 코드에서 뺐다.
+
+| 칸 (`organization_settings`) | 뜻 | 없으면 |
+| --- | --- | --- |
+| `recruit_ingest_enabled` | 이 회사로 지원서를 받는다 | 받지 않음 |
+| `recruit_firestore_project_id` | 읽어 올 Firebase 프로젝트 id(형식 제약) | 받지 않음 · 켤 수도 없음(제약 `…_recruit_ingest_needs_project`) |
+| `recruit_site_url` | 콘솔 「채용 사이트」 링크(https 만) | 「채용 사이트 연결 안 됨」 |
+
+- 대상 판정 `pickRecruitTarget`(`src/lib/org-settings-model.ts`): 켜진 회사가 **정확히 하나** + 그 회사의 프로젝트 id. 없거나
+  둘 이상이면 멈춘다. env `RECRUIT_ORGANIZATION_ID` · `RECRUIT_FIRESTORE_PROJECT_ID` 는 **대체가 아니라 확인용** — 있으면 같아야
+  하고 다르면 멈춘다(env 의 서비스 계정이 다른 프로젝트를 가리키는데 이 회사로 넣는 사고 방지). 예전의 「env → 유일한 조직」 ·
+  `haru-recruit` 기본값은 없어졌다.
+- 받기(ingest)도 프로젝트가 맞는지 다시 본다 — 다른 프로젝트에서 온 문서 · 이력서 버킷은 거부.
+- 동기화 스로틀 자리 잡기(claim)가 오류면 **건너뛴다**(오류인데 Firestore 를 훑지 않는다).
+- 회사가 스스로 연결하는 화면은 아직 없다 — 운영자 SQL 로 넣는다(19 백로그).
+
+**배포 순서: 사전 확인 → 마이그레이션 → 운영자 SQL(회사마다 한 번) → 사전 확인 다시 · validate → 앱.**
+
+1. 사전 확인 — `select count(*) from public.organization_settings where recruit_ingest_enabled and recruit_firestore_project_id is null;`
+   (마이그레이션 전엔 칸이 없어 실패하므로 `select count(*) … where recruit_ingest_enabled` 로 받기 켬 회사 수를 본다. 2026-12-03 운영 0곳.)
+2. 마이그레이션 — 제약 `…_recruit_ingest_needs_project` 는 **not valid** 라 이미 켠 회사가 있어도 실패하지 않는다(새로 쓰는 줄만 검사).
+3. 운영자 SQL — 받을 회사마다 프로젝트 id · 사이트 주소를 넣는다.
+4. 사전 확인 다시 → **0건**이면 `alter table public.organization_settings validate constraint organization_settings_recruit_ingest_needs_project;`
+5. 앱 배포.
+
+새 앱은 회사 설정이 없으면 받지 않으므로 SQL 을 앱보다 먼저 넣는다.
+운영자 SQL 은 마이그레이션 머리말에 있다(자리표시 `<ORG_ID>` · `<FIREBASE_PROJECT_ID>` · `https://<RECRUIT_SITE_HOST>` — 실제 값은
+문서 · 채팅에 적지 않는다). 되돌리기 순서도 같은 곳.
+
+### 저장이 「됐다」고 말하려면 실제로 바뀐 줄이 있어야 한다
+
+- **상태 변경** `setApplicationStatus(targets: {id, from}[], to)` — 화면이 본 상태(`from`)와 지금 상태가 같은 줄만 바꾼다. 실제
+  바뀐 줄 수가 요청 수보다 적으면 `stale`(0건이어도). 화면은 「그 사이 바뀜」(`admin.shared.actionStale`) 토스트 + 새로 불러오기.
+  상세 패널 · 목록 줄 버튼 · 일괄 「다음 단계」가 모두 같다.
+- **일괄 처리는 지금 목록에 있는 선택만** 보낸다(새로 불러온 뒤 사라진 줄은 빠짐). 서버는 **실제로 바뀐 id 목록**(`ids`)을 돌려주고,
+  화면은 그 줄만 선택에서 뺀다 — 일부만 바뀌면 **못 바뀐 줄만 선택에 남는다**(다시 눌러도 바뀐 줄이 한 단계 더 가지 않게). 내보내기도 같은 규칙.
+- **검토 메모** `saveApplicationNote(id, note, expected)` — 처음 받은 메모와 지금 메모가 같을 때만 덮어쓴다(남의 새 메모를 지우지
+  않는다, `updated_at` 은 받기가 올리므로 못 쓴다). 0건이면 `not_found` / `stale`, 문자열이 아니면 `invalid`.
+  - 비교는 DB 함수 `recruit_save_review_note`(service_role 만 실행)가 요청 본문 안에서 한다 — 예전 `.eq("review_note", 옛 메모)` 는 긴
+    메모가 주소(URL)에 실려 414 가 날 수 있었다.
+  - 저장값과 비교값을 **같은 방식으로 다듬는다**(`normalizeReviewNote` — 앞뒤 공백 · 2000자 · 빈 값 = 빈 메모). 끝 줄바꿈이 있는 메모도
+    다음 저장에서 stale 로 막히지 않는다.
+  - 화면은 저장을 **줄 세운다**(`createNoteSaveQueue`, `src/lib/recruit/note.ts`) — 저장 중에 또 저장하면 앞 저장이 끝난 뒤, 그 결과를
+    「본 메모」로 삼아 보낸다(내 메모끼리 stale 나지 않음). 줄 서 있는 동안 온 서버 값(새로고침)은 기억했다가 줄이 비면 기준으로
+    삼는다 — 그 사이 내 저장이 성공했으면 버린다(stale 뒤 다시 고친 저장이 패널을 다시 열 때까지 막히지 않게). 패널을 닫거나
+  다른 지원자로 넘어갈 때(·페이지를 떠날 때) 저장하고, 고치는 중이 아니면 다른 사람이 바꾼 메모를 따라간다.
+- 모든 버튼 동작은 try/catch — 서버 액션이 던져도 「처리하지 못했어요」 토스트.
+- 지원서 목록을 못 읽으면 빈 목록이 아니라 `AdminLoadError`(공용 「불러오지 못했어요」). 비어 보이면 놓친 지원자가 없는 줄 안다.
+- 상세 패널에서 지우면 패널은 닫히고 「삭제했어요」는 콘솔이 띄운다(`recruit:deleted` 이벤트).
+
+### 숫자 · 검색
+
+- 요약 · 단계 숫자 · 필터 선택지 · 재지원 수 · 이력은 **1,000줄에서 잘리지 않는다** — `readAllApplications` 가 `.range` 로 끝까지 읽는다.
+- **단계 탭 숫자는 지금 걸린 필터를 따른다** — 기간 · 직무 · 형태 · 첨부 필터와 같은 조건, 단계 조건만 뺌(`countApplicationsByStatus`).
+  검색어는 브라우저에서 거르므로 세지 않는다 — 탭 묶음 title 에 「숫자는 기간 · 직무 · 이력서 필터를 따릅니다. 검색어는 세지 않습니다.」. 못 읽으면 숫자를 그리지 않는다.
+- 전화번호 재지원 · 검색은 **숫자만** 비교한다(하이픈 · 공백 · `+` 무시, `phoneKeyOf`).
+- 화면의 전화번호 가림은 **뒤 4자리만** 보인다(`•••• 2222`).
+
+### 작은 것
+
+- 영어 희망 요일은 「Mon · Wed」처럼 ` · ` 로 잇는다(ko · ja 한 글자는 붙여 씀).
+- 이력 줄의 근무 형태는 `localizeRecruitEmployment` 로 언어에 맞게.
+- 내보내기의 이력서 칸 「있음」은 사전(`recruit.exportResumeYes`)에서.
+- **이력서 링크는 누를 때 다시 서명한다** — 새 서버 액션 `openApplicationResume(id)`(권한 · 조직 확인 뒤 서명 URL). 패널을 오래 열어 두어
+  링크가 만료돼도 열린다. 실패하면 「이력서를 열지 못했어요」.
+- 지원서 보기 · 삭제 확인 창은 Tab 이 창 안에서 돌고(포커스 가둠) 열릴 때 안전한 단추에 포커스.
+- **삭제는 이력서 폴더 통째로** — `${org}/${id}/` 아래 파일을 모두 지운다(예전 파일 이름이 남지 않게).
+- 원문(`raw_payload`)은 64KB 상한(앱이 먼저 줄이고 DB 제약은 새 줄부터). 앱은 DB 와 **같은 방식으로 잰다** — `jsonbTextBytes` 가
+  `octet_length(raw_payload::text)`(jsonb 글자 꼴, 「": "」 · 「, 」 띄어쓰기 포함)와 같은 값(PGlite 로 대조 시험).
+- **저장 못 하는 글자는 뺀다** — NUL(`\u0000`)과 짝 없는 서러게이트는 Postgres(text · jsonb)가 거부해 그 문서가 매 동기화마다 실패했다.
+  `normalizeApplication` 이 크기 재기 · 칸 옮기기 · 원문 저장 전에 모든 문자열(키 포함)에서 뺀다(`sanitizeRecruitValue`), 자른 자리의 반쪽 이모지도.
+- **이력서 열기는 그 지원서 폴더 안 파일만** — `resume_path` 가 `${org}/${id}/` 로 시작하지 않으면 서명하지 않는다(`not_found`).
+- 받기가 기존 줄을 고칠 때도 `organization_id` 조건을 함께 건다.
+- 회사를 지울 때 이력서 파일 정리는 이번에 하지 않았다 — 19 백로그.
+

@@ -1,18 +1,21 @@
 "use client";
 
 import { LiveWash } from "@/components/shared/live-wash";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, ExternalLink, MoveRight, Search, X } from "lucide-react";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
 import { AdminExportButtons } from "@/components/admin/shared/admin-export-buttons";
 import { AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
+import { adminActionErrorMessage } from "@/components/admin/shared/admin-action-error";
+import { RECRUIT_DELETED_EVENT } from "./recruit-panel-client";
 import {
   exportRecruitReport,
   exportRecruitWorkbook,
   setApplicationStatus,
   type RecruitExportRequest,
+  type RecruitStatusTarget,
 } from "@/app/admin/recruit/actions";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import type {
@@ -30,9 +33,6 @@ import {
 import { filterApplicationsBySearch, recruitSearchWithQuery } from "@/lib/recruit/search";
 import { nextStatusOf, type JobApplicationStatus } from "@/lib/recruit/status";
 import { tokyoDateOf } from "@/lib/tokyo-date";
-
-/** 지원자가 공고를 보고 지원하는 채용 사이트(haru-job-web, Firebase Hosting). 같은 번들이 haru-recruit.web.app 에도 있다. */
-const RECRUIT_SITE_URL = "https://stayari.web.app";
 
 /**
  * 채용 지원서 목록 — 디자인 「Foldy Recruiting Console」 1a·1d·1f 구현, 화이트 리디자인(2026-10-14, 시안 Recruit-PC).
@@ -59,6 +59,13 @@ type Props = {
   localeTag: string;
   rows: ApplicationListRow[];
   summary: ApplicationSummary;
+  /**
+   * 단계 탭 숫자 — 지금 걸린 기간 · 직무 · 형태 · 첨부 필터와 같은 조건(`countApplicationsByStatus`). 검색어는 브라우저에서
+   * 거르므로 세지 않는다(탭 묶음 title 에 적어 둔다). 읽기 실패면 null → 숫자를 그리지 않는다(틀린 숫자보다 낫다).
+   */
+  statusCounts: { total: number; byStatus: Record<JobApplicationStatus, number> } | null;
+  /** 이 회사의 채용 사이트 주소(`organization_settings.recruit_site_url`). 연결 안 한 회사는 null → 링크 대신 「연결 안 됨」. */
+  siteUrl: string | null;
   facets: { jobTitles: string[]; employmentTypes: string[] };
   filter: ApplicationFilter;
   selectedId: string | null;
@@ -74,6 +81,8 @@ export function RecruitConsole({
   localeTag,
   rows,
   summary,
+  statusCounts,
+  siteUrl,
   facets,
   filter,
   selectedId,
@@ -86,6 +95,18 @@ export function RecruitConsole({
   const [page, setPage] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const [pending, startTransition] = useTransition();
+  const errorCopy = {
+    actionFailed: copy.actionFailed,
+    actionForbidden: sharedCopy.actionForbidden,
+    actionStale: sharedCopy.actionStale,
+  };
+
+  // 상세 패널에서 지우면 패널은 사라진다 — 「삭제했어요」는 남는 콘솔이 띄운다.
+  useEffect(() => {
+    const onDeleted = () => showToast(copy.deleted);
+    window.addEventListener(RECRUIT_DELETED_EVENT, onDeleted);
+    return () => window.removeEventListener(RECRUIT_DELETED_EVENT, onDeleted);
+  }, [showToast, copy.deleted]);
 
   /** 필터는 전부 쿼리스트링이다 — 서버 렌더 한 번으로 끝나고, 링크로 공유된다. */
   function pushFilter(patch: Record<string, string | null>) {
@@ -130,40 +151,71 @@ export function RecruitConsole({
     [visibleRows, safePage],
   );
 
+  /** 선택 중 지금 목록에 실제로 있는 행 — 새로 불러온 뒤 사라진 id 는 벌크 · 내보내기에서 뺀다. */
+  const presentPicked = useMemo(() => {
+    const ids = new Set(picked);
+    return rows.filter((row) => ids.has(row.id));
+  }, [rows, picked]);
+
   function togglePick(id: string) {
     setPicked((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
   }
 
-  function advance(ids: string[], to: JobApplicationStatus) {
+  /**
+   * 상태 옮기기 — 화면이 본 상태(`from`)를 같이 보낸다(2026-12-03). 그 사이 다른 사람이 옮긴 건은 서버가 건드리지 않고
+   * stale 로 알려 준다 → 「그 사이 바뀜」 토스트 + 새로 불러오기.
+   * `onChanged` 는 **실제로 바뀐 id** 로 부른다 — 일괄이 일부만 성공하면 바뀐 것만 선택에서 빼고 실패한 것만 남긴다
+   * (다시 누를 때 이미 옮긴 건이 한 단계 더 가지 않게). 예외로 끝나면 무엇이 바뀌었는지 몰라 선택은 그대로 두고 새로 받는다.
+   */
+  function runStatusMoves(
+    moves: { targets: RecruitStatusTarget[]; to: JobApplicationStatus }[],
+    onChanged?: (changedIds: string[]) => void,
+  ) {
+    if (moves.length === 0) return;
     startTransition(async () => {
-      const result = await setApplicationStatus(ids, to);
-      showToast(result.ok ? copy.statusChanged : copy.actionFailed);
-      if (result.ok) {
-        setPicked([]);
+      try {
+        const results = await Promise.all(moves.map((move) => setApplicationStatus(move.targets, move.to)));
+        const changedIds = results.flatMap((result) => (result.ok || result.error === "stale" ? (result.ids ?? []) : []));
+        if (changedIds.length > 0) onChanged?.(changedIds);
+        const failed = results.find((result) => !result.ok);
+        if (!failed) {
+          showToast(copy.statusChanged);
+          return;
+        }
+        const reason = failed.ok ? undefined : failed.error;
+        showToast(adminActionErrorMessage(reason, errorCopy));
+        // 일부만 바뀌었거나 그 사이 바뀐 건이 있으면 지금 상태를 다시 받는다.
+        if (results.some((result) => result.ok || result.error === "stale" || result.error === "not_found")) router.refresh();
+      } catch {
+        showToast(copy.actionFailed);
+        router.refresh();
       }
     });
+  }
+
+  function advance(row: ApplicationListRow, to: JobApplicationStatus) {
+    runStatusMoves([{ targets: [{ id: row.id, from: row.status }], to }]);
   }
 
   /**
    * 벌크는 **다음 단계로 미는 것만** 가능하다. 선택한 건들의 상태가 섞여 있을 수 있으므로,
    * 각자의 다음 단계로 보낸다 — 「전부 면접으로」처럼 단계를 건너뛰지 않는다.
+   * **지금 목록에 있는 선택만** 보낸다 — 새로 불러온 뒤 사라진 행(다른 사람이 지움 · 다른 탭으로 감)은 빠진다.
    */
   function advancePicked() {
-    const byTarget = new Map<JobApplicationStatus, string[]>();
-    for (const id of picked) {
-      const row = rows.find((r) => r.id === id);
-      const to = row ? nextStatusOf(row.status) : null;
+    const byTarget = new Map<JobApplicationStatus, RecruitStatusTarget[]>();
+    for (const row of presentPicked) {
+      const to = nextStatusOf(row.status);
       if (!to) continue;
-      byTarget.set(to, [...(byTarget.get(to) ?? []), id]);
+      byTarget.set(to, [...(byTarget.get(to) ?? []), { id: row.id, from: row.status }]);
     }
-    if (byTarget.size === 0) return;
-    startTransition(async () => {
-      const results = await Promise.all(
-        Array.from(byTarget.entries()).map(([to, ids]) => setApplicationStatus(ids, to)),
-      );
-      showToast(results.every((r) => r.ok) ? copy.statusChanged : copy.actionFailed);
-      setPicked([]);
-    });
+    runStatusMoves(
+      Array.from(byTarget.entries()).map(([to, targets]) => ({ targets, to })),
+      (changedIds) => {
+        const changed = new Set(changedIds);
+        setPicked((prev) => prev.filter((id) => !changed.has(id)));
+      },
+    );
   }
 
   /**
@@ -175,8 +227,8 @@ export function RecruitConsole({
    * 목록은 이미 필터를 통과한 행이므로 여기서 다시 서버에 묻지 않는다.
    */
   const exportRows = useMemo(
-    () => (picked.length > 0 ? rows.filter((row) => picked.includes(row.id)) : visibleRows),
-    [rows, visibleRows, picked],
+    () => (presentPicked.length > 0 ? presentPicked : visibleRows),
+    [presentPicked, visibleRows],
   );
 
   // 행 내용은 보내지 않는다 — id 만 넘기고 서버가 DB 에서 다시 읽어 만든다.
@@ -185,16 +237,16 @@ export function RecruitConsole({
       ids: exportRows.map((row) => row.id),
       from: filter.from,
       to: filter.to,
-      selected: picked.length > 0,
+      selected: presentPicked.length > 0,
     }),
-    [exportRows, picked.length, filter.from, filter.to],
+    [exportRows, presentPicked.length, filter.from, filter.to],
   );
 
-  const statusTabs: { key: JobApplicationStatus | "all"; label: string; count: number }[] = [
-    { key: "pending", label: copy.status.pending, count: summary.byStatus.pending },
-    { key: "screening", label: copy.status.screening, count: summary.byStatus.screening },
-    { key: "interview", label: copy.status.interview, count: summary.byStatus.interview },
-    { key: "all", label: copy.statusAll, count: summary.total },
+  const statusTabs: { key: JobApplicationStatus | "all"; label: string; count: number | null }[] = [
+    { key: "pending", label: copy.status.pending, count: statusCounts?.byStatus.pending ?? null },
+    { key: "screening", label: copy.status.screening, count: statusCounts?.byStatus.screening ?? null },
+    { key: "interview", label: copy.status.interview, count: statusCounts?.byStatus.interview ?? null },
+    { key: "all", label: copy.statusAll, count: statusCounts?.total ?? null },
   ];
 
   /** 빈 상태에서 하나씩 떼어낼 수 있도록, 지금 걸린 조건을 사람이 읽을 문장으로 모은다. */
@@ -239,7 +291,7 @@ export function RecruitConsole({
       {/* 화이트 리디자인(2026-10-14, 시안 Recruit-PC · Recruit-Bulk-PC): 숫자 카드 넷을 빼고 단계 탭 숫자로 대신한다.
           1줄 = 단계 탭 · 실시간 · 내보내기, 2줄 = 기간 · 직무 · 고용형태 · 첨부만 · 검색. */}
       <div className="cviewbar rcw-bar">
-        <div className="lviews" role="tablist" style={{ margin: 0 }}>
+        <div className="lviews" role="tablist" style={{ margin: 0 }} title={copy.tabCountsFiltered}>
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -250,7 +302,7 @@ export function RecruitConsole({
               onClick={() => pushFilter({ status: tab.key === "pending" ? null : tab.key })}
             >
               {tab.label}
-              <b className="rcw-tabn">{tab.count}</b>
+              {tab.count === null ? null : <b className="rcw-tabn">{tab.count}</b>}
             </button>
           ))}
         </div>
@@ -259,10 +311,15 @@ export function RecruitConsole({
           {copy.wLive.replace("{n}", String(summary.today))}
         </span>
         <span className="rcw-sp" />
-        <a className="chipbtn rcw-site" href={RECRUIT_SITE_URL} rel="noopener noreferrer" target="_blank">
-          <ExternalLink aria-hidden="true" className="ic" />
-          {copy.wSite}
-        </a>
+        {siteUrl ? (
+          <a className="chipbtn rcw-site" href={siteUrl} rel="noopener noreferrer" target="_blank">
+            <ExternalLink aria-hidden="true" className="ic" />
+            {copy.wSite}
+          </a>
+        ) : (
+          // 회사마다 자기 채용 사이트를 연결한다 — 코드에 박힌 주소로 남의 사이트를 열지 않는다.
+          <span className="rcw-site-off">{copy.siteNotConnected}</span>
+        )}
         <AdminExportButtons
           onExportXls={() => exportRecruitWorkbook(exportPayload)}
           onExportPdf={() => exportRecruitReport(exportPayload)}
@@ -353,10 +410,10 @@ export function RecruitConsole({
         </p>
       ) : null}
 
-      {picked.length > 0 ? (
-        <div className="rcw-bulk" role="region" aria-label={copy.bulkSelected.replace("{n}", String(picked.length))}>
-          <b>{copy.bulkSelected.replace("{n}", String(picked.length))}</b>
-          <span>{copy.exportSelectedHint.replace("{n}", String(picked.length))}</span>
+      {presentPicked.length > 0 ? (
+        <div className="rcw-bulk" role="region" aria-label={copy.bulkSelected.replace("{n}", String(presentPicked.length))}>
+          <b>{copy.bulkSelected.replace("{n}", String(presentPicked.length))}</b>
+          <span>{copy.exportSelectedHint.replace("{n}", String(presentPicked.length))}</span>
           <span className="rcw-sp" />
           <button type="button" className="rcw-bulk__go" onClick={advancePicked} disabled={pending}>
             {copy.wBulkAdvance}
@@ -496,7 +553,7 @@ export function RecruitConsole({
                         disabled={pending}
                         onClick={(event) => {
                           event.stopPropagation();
-                          advance([row.id], next);
+                          advance(row, next);
                         }}
                       >
                         {copy.wAdvanceShort[next]}

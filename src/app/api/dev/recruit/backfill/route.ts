@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { fetchFirestoreCollection, resolveFirestoreProjectId } from "@/lib/recruit/firestore";
-import { ingestJobApplication } from "@/lib/recruit/ingest";
+import { fetchFirestoreCollection } from "@/lib/recruit/firestore";
+import { ingestJobApplication, resolveRecruitTarget } from "@/lib/recruit/ingest";
 import type { RecruitSource } from "@/lib/recruit/payload";
 
 /**
@@ -50,7 +50,10 @@ export async function POST(request: NextRequest) {
 
   // 읽기 자체는 `src/lib/recruit/firestore.ts` 가 한다 — 주기 동기화(`/api/recruit/sync`)와 **같은
   // 코드**다. 공개 읽기 규칙이라 API 키는 없어도 되고, 있으면 붙는다.
-  const projectId = resolveFirestoreProjectId();
+  // 받을 회사 · 프로젝트는 회사 설정에서 정한다(문서 30 「회사 연결」). 없으면 멈춘다.
+  const target = await resolveRecruitTarget();
+  if (!target) return NextResponse.json({ ok: false, error: "not_connected" }, { status: 409 });
+  const projectId = target.projectId;
   const apiKey = process.env.RECRUIT_FIRESTORE_API_KEY?.trim() || null;
 
   const summary: Record<string, unknown> = {};
@@ -78,6 +81,7 @@ export async function POST(request: NextRequest) {
         source: collection,
         externalId: doc.docId,
         document: doc.document,
+        target,
       });
       if (result.ok) {
         if ("skipped" in result) collectionSkipped += 1;

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { fileNameFromStorageUrl, normalizeApplication, toIsoTimestamp } from "@/lib/recruit/payload";
+import {
+  fileNameFromStorageUrl,
+  jsonbTextBytes,
+  normalizeApplication,
+  RECRUIT_FIELD_LIMITS,
+  RECRUIT_RAW_PAYLOAD_MAX_BYTES,
+  stripUnstorableChars,
+  toIsoTimestamp,
+} from "@/lib/recruit/payload";
 
 // 채용 사이트(haru-recruit) 실제 지원서 문서의 모양. ApplicationPage 의 제출 객체를 그대로 옮겼다.
 const REAL_DOC = {
@@ -168,5 +176,89 @@ describe("fileNameFromStorageUrl", () => {
   it("URL 이 없으면 null", () => {
     expect(fileNameFromStorageUrl(null)).toBeNull();
     expect(fileNameFromStorageUrl("https://example.com/nope")).toBeNull();
+  });
+});
+
+// 2026-12-03 채용 점검 — 입력 상한. 지원자가 마음대로 넣는 값이라 칸마다 길이를 자르고, 원문은 64KB 를 넘기지 않는다.
+describe("normalizeApplication — 입력 상한", () => {
+  it("칸 길이를 자른다", () => {
+    const out = normalizeApplication({
+      source: "applications",
+      externalId: "doc-1",
+      document: { name: "가".repeat(500), motivation: "a".repeat(20_000), phone: "1".repeat(200), days: Array(100).fill("월") },
+    });
+    expect(out).not.toBeNull();
+    expect(out!.applicantName.length).toBeLessThanOrEqual(RECRUIT_FIELD_LIMITS.short);
+    expect(out!.motivation!.length).toBeLessThanOrEqual(RECRUIT_FIELD_LIMITS.long);
+    expect(out!.phone!.length).toBeLessThanOrEqual(RECRUIT_FIELD_LIMITS.phone);
+    expect(out!.workDays.length).toBeLessThanOrEqual(RECRUIT_FIELD_LIMITS.listItems);
+  });
+  it("문서 id 가 너무 길면 거부", () => {
+    expect(normalizeApplication({ source: "applications", externalId: "x".repeat(300), document: { name: "a" } })).toBeNull();
+  });
+  it("원문이 64KB 를 넘으면 잘린 표시로 바꾼다", () => {
+    const out = normalizeApplication({
+      source: "applications",
+      externalId: "doc-2",
+      document: { name: "a", blob: "z".repeat(100_000) },
+    });
+    expect(jsonbTextBytes(out!.rawPayload)).toBeLessThanOrEqual(RECRUIT_RAW_PAYLOAD_MAX_BYTES);
+    expect(out!.rawPayload).toMatchObject({ _truncated: true });
+  });
+  it("크기는 DB(jsonb 글자 꼴)와 같은 방식으로 잰다 — 띄어쓰기 · 지수 숫자 포함", () => {
+    expect(jsonbTextBytes({ a: 1, b: [1, 2] })).toBe('{"a": 1, "b": [1, 2]}'.length);
+    expect(jsonbTextBytes([])).toBe(2);
+    expect(jsonbTextBytes({ k: "가" })).toBe(new TextEncoder().encode('{"k": "가"}').length);
+    expect(jsonbTextBytes({ n: 1e21 })).toBe('{"n": 1000000000000000000000}'.length);
+    expect(jsonbTextBytes({ n: 1.5e-7 })).toBe('{"n": 0.00000015}'.length);
+    expect(jsonbTextBytes({ s: 'q"\n' })).toBe('{"s": "q\\"\\n"}'.length);
+  });
+  it("JSON.stringify 로는 64KB 아래지만 jsonb 글자 꼴로 넘는 원문도 잘린 표시로 바꾼다(DB 거부로 받기 실패하지 않게)", () => {
+    const document = { name: "a", list: Array(25_000).fill(0) };
+    expect(new TextEncoder().encode(JSON.stringify(document)).length).toBeLessThan(RECRUIT_RAW_PAYLOAD_MAX_BYTES);
+    expect(jsonbTextBytes(document)).toBeGreaterThan(RECRUIT_RAW_PAYLOAD_MAX_BYTES);
+    const out = normalizeApplication({ source: "applications", externalId: "doc-3", document });
+    expect(out!.rawPayload).toMatchObject({ _truncated: true });
+    expect(jsonbTextBytes(out!.rawPayload)).toBeLessThanOrEqual(RECRUIT_RAW_PAYLOAD_MAX_BYTES);
+  });
+  it("작은 원문은 그대로", () => {
+    const doc = { name: "a", phone: "090-1234-5678" };
+    expect(normalizeApplication({ source: "applications", externalId: "d", document: doc })!.rawPayload).toEqual(doc);
+  });
+});
+
+describe("저장 못 하는 글자(NUL · 짝 없는 서러게이트)", () => {
+  it("칸 값 · 원문(키 포함)에서 모두 뺀다 — 짝 맞는 이모지는 그대로", () => {
+    const result = normalizeApplication({
+      source: "applications",
+      externalId: "doc\u0000-1",
+      document: {
+        ...REAL_DOC,
+        name: "김\u0000하루",
+        motivation: "깨진 \ud83d 글자 \udc00 끝 😀",
+        days: ["월\u0000", "\ud800수"],
+        "이상한\u0000키": { deep: ["x\udfffy"] },
+      },
+    });
+    expect(result).not.toBeNull();
+    expect(result!.externalId).toBe("doc-1");
+    expect(result!.applicantName).toBe("김하루");
+    expect(result!.motivation).toBe("깨진  글자  끝 😀");
+    expect(result!.workDays).toEqual(["월", "수"]);
+    const raw = JSON.stringify(result!.rawPayload);
+    expect(raw).not.toMatch(/\\u0000|\\ud[89ab][0-9a-f]{2}(?!\\ud[c-f])|\\ud[c-f][0-9a-f]{2}/i);
+    expect(result!.rawPayload).toHaveProperty("이상한키", { deep: ["xy"] });
+    expect(result!.rawPayload.name).toBe("김하루");
+  });
+
+  it("자른 자리에서 이모지가 반으로 갈려도 짝 없는 글자를 남기지 않는다", () => {
+    const max = RECRUIT_FIELD_LIMITS.long;
+    const result = normalizeApplication({
+      source: "applications",
+      externalId: "doc-2",
+      document: { ...REAL_DOC, motivation: `${"a".repeat(max - 1)}😀뒤` },
+    });
+    expect(result!.motivation).toBe("a".repeat(max - 1));
+    expect(stripUnstorableChars("a\ud83d")).toBe("a");
   });
 });

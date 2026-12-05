@@ -1,6 +1,6 @@
 # 22. PMS 제품화 — 작업 흐름 · 진행표
 
-> 상태: **진행 중** — 2026-11-30 작성, 2026-12-01 2차 조사 반영(단계 0~8 · 0-G · 마켓플레이스 대응 · 시범 고객 · 법무).
+> 상태: **진행 중** — 2026-11-30 작성, 2026-12-01 2차 조사 반영(단계 0~8 · 0-G · 마켓플레이스 대응 · 시범 고객 · 법무). 2026-12-05 기준 0단계: 0-A · 0-C(토큰 `expiresIn` · 파트너 토큰 방식 빼고) 운영 반영 끝, 다음 0-E.
 > 기준 문서: 제품 `50-pms-productization.md`(결정 D1~D6 · 구조 원칙 §4 · 단계 §9).
 > 이 파일은 **진행표**다. 일이 끝나면 그 줄을 `[x]` 로 바꾸고 날짜 · 커밋 해시를 적는다. 새 일이 생기면 해당 단계에 줄을 더한다.
 > 계획은 바뀔 수 있다(사용자). 바뀌면 문서 50 과 이 파일을 같은 작업에서 함께 고친다.
@@ -87,7 +87,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [x] 2026-12-01 규칙 — 「Foldy 는 판매하는 제품, 우리 회사는 고객 1번」 CLAUDE.md 규칙 11 · 문서 21 · 00 (커밋 `0561e32d` main 푸시)
 - [x] 2026-12-01 4차 — 사업 방향 D8(운영대행 B 먼저 · A 열어 둠 · 주력 AI 메시지 · AI 가격 · 셀프 체크인) · D9(운영 회사 → 집주인 → 숙소 3단) · D10(AI 는 처음부터 여러 회사용, 셀프 세팅 · 섞어 배우기 금지) → 문서 50 §0 · §1 · §4-9 · §9 · §10 · §11-2, 문서 17 §9-5. 코드는 바꾸지 않음
 - [x] 2026-12-01 4차 이어서 — 주력 설계 문서 4개 새로: 51 AI 손님 응대 · 52 집주인 관리 · 53 AI 가격 · 54 셀프 체크인 제품화. 문서 50 §9 단계 순서 다시 짬(0 바닥 → 1~4 주력 · 집주인 → 5 판매 준비 → 6 시범 고객 → … 10 신고), 문서 17 · 50 의 단계 번호 · 서로 부딪치는 곳 맞춤, 이 파일 §4 다시 짬. 코드는 바꾸지 않음
-- [ ] 위 문서 · 문구 변경 커밋 (작업 트리 `pms-plan`, **커밋 안 함 — 컨펌 대기**) → 푸시는 따로 허락
+- [x] 위 문서 · 문구 변경 커밋 — `46063b62` main 푸시
 
 ---
 
@@ -151,7 +151,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [x] 객실 마스터 다시 받기가 최소 숙박을 잘못 덮어쓰는 버그 — 실패 테스트 먼저 (엔지니어링 01) — 이미 main(de57ada1)
 - [x] GitHub 워크플로의 크론 주소 `stay-ops-two.vercel.app` 고정 → 설정값으로 (메모리 `domain-migration-pending` 목록과 맞춤) — 이미 main(크론 변수 · Vault)
 - [x] 한 조직용 env → 조직별 설정: `RECRUIT_ORGANIZATION_ID` · `GUEST_AI_MONTHLY_CAP_USD` · 번역/AI 사용량 장부 — 0-A-1 검토 통과 2026-12-02(Slack 웹훅은 0-A-2)
-- [ ] 0-A-2 Slack 웹훅 → `organization_secret_refs` + Vault + 「Slack 주소 넣기」 화면
+- [x] 0-A-2 Slack 웹훅 → `organization_secret_refs` + Vault + 「Slack 주소 넣기」 화면 — 커밋 `94bb8a3b` · 화면 `900637e3` · OAuth 고침 `2d32237a` main 푸시, 운영 0009~0011 적용, **2026-12-05 운영 연결 · 채널 고르기 · 시험 메시지 확인**
 - [x] (12-01) 전역 env 스위치 → 조직 설정: `GUEST_MESSAGES_SEND_ENABLED` · `CHECKIN_KIOSK_REQUIRE_MRZ` · `BEDS24_WEBHOOK_CAPTURE_MESSAGES` (env 는 플랫폼 비상 정지로만 남김)
 - [x] (12-01) AI 프롬프트의 「Tokyo 소규모 숙소」 → 조직 데이터(`ai-assist-server.ts:532` · `reply-candidates-server.ts:370 · 381`)
 - [x] 검사 · 커밋 · 푸시 · 운영 마이그레이션 — 0-A-1 검사 통과(2026-12-02, 문서 · DB/RLS · 코드 3개 → 고침 → 재확인) · main `98c569f0` 푸시 · 배포 · **운영 0007 · 0008 적용 확인(2026-12-02)**: 회사 2곳 모두 설정 줄 · 백필 값 맞음, 표 authenticated 권한 0 · RLS 켜짐, 새 함수 4개 있음 · authenticated/anon 실행 불가. 운영 env: 보내기 = 값 있음(가려짐) · 원문 기록 = 없음(꺼짐) · MRZ = 없음(필수) → 회사 칸과 합쳐도 지금 동작 그대로. 남은 것: 로컬 DB 두 회사 실제 역할 시험(docker 없음 — 다음 DB 작업 때)
@@ -182,16 +182,16 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 검사(RLS 감사 · 마이그레이션 영향) · 우리 조직 운영 영향 확인 · 커밋 · 푸시 · 운영 마이그레이션
 
 **0-C 조직별 Beds24 연결** (대 · Opus, 동시 실행 · 잠금은 Fable 검토)
-- [ ] 연결 테이블(조직 × 공급자, 토큰 저장(K1) · 범위 · 상태 · 웹훅 비밀값), 초대 코드 방식 + 파트너 토큰 방식 둘 다(D4)
-- [ ] 공급자 어댑터 인터페이스 — Beds24 가 첫 구현, 연결 · 동기화 · 쓰기를 뒤로 모음
-- [x] `beds24_sync_state`(전역 한 줄) · `beds24_sync_locks` · 크레딧 장부(`credential_key='main'`)를 연결별로 — 크레딧 헤더 이름 두 가지 다 읽기(문서 17 §9-1) — **0-C-2b-1 구현 2026-12-03(작업 트리 `pms-0c2`, 커밋 전 · 마이그레이션 `202612030301` 운영 미적용)**: 연결 범위(`withBeds24Credential`) 안에서는 커서 `beds24_integration_sync_state` · 잠금 · 쿨다운 · 계정 크레딧 `<이름>:<연결 id>` · 장부 `integration:<id>`. env 경로는 그대로(`'main'` 은퇴는 0-C-2b-2). 문서 17b 「0-C-2b-1 구현」
-- [x] 웹훅 조직 판별(K2) — 주소 id + **연결별 비밀 헤더**(Beds24 에 서명 없음), `BEDS24_DEFAULT_ORGANIZATION_ID` 떨어뜨리기 제거 — **0-C-2a 구현 2026-12-03(작업 트리 `pms-0c2`, 커밋 전 · 마이그레이션 없음)**: `/api/beds24/webhook/[integrationId]` + 헤더 `x-beds24-webhook-secret`(실패 모두 같은 401), 옛 주소는 `PLATFORM_HOME_ORGANIZATION_ID` 전용(비면 503). 남은 `BEDS24_DEFAULT_ORGANIZATION_ID`(손님 메시지 맞추기 · dev 스크립트)와 다른 회사 연결의 확인 · 가격은 0-C-2b. 문서 17b 「0-C-2a 구현」
+- [x] 연결 테이블(조직 × 공급자, 토큰 저장(K1) · 범위 · 상태 · 웹훅 비밀값), 초대 코드 방식 + 파트너 토큰 방식 둘 다(D4) — 표 0009 · 0012(`94bb8a3b`, 운영 적용), 초대 코드 방식 끝. 파트너 토큰 방식은 아래 줄에서
+- [x] 공급자 어댑터 인터페이스 — Beds24 가 첫 구현, 연결 · 동기화 · 쓰기를 뒤로 모음 — `src/lib/integrations/adapter.ts`(0-C-1), Beds24 connect · refresh 구현. 동기화는 연결 범위(`withBeds24Credential`)로 감쌈
+- [x] `beds24_sync_state`(전역 한 줄) · `beds24_sync_locks` · 크레딧 장부(`credential_key='main'`)를 연결별로 — 크레딧 헤더 이름 두 가지 다 읽기(문서 17 §9-1) — **0-C-2b-1 구현 2026-12-03(커밋 `d4c27eb7` main 푸시 · 운영 `202612030301` 적용, 2026-12-05 확인)**: 연결 범위(`withBeds24Credential`) 안에서는 커서 `beds24_integration_sync_state` · 잠금 · 쿨다운 · 계정 크레딧 `<이름>:<연결 id>` · 장부 `integration:<id>`. env 경로는 그대로(`'main'` 은퇴는 0-C-2b-2). 문서 17b 「0-C-2b-1 구현」
+- [x] 웹훅 조직 판별(K2) — 주소 id + **연결별 비밀 헤더**(Beds24 에 서명 없음), `BEDS24_DEFAULT_ORGANIZATION_ID` 떨어뜨리기 제거 — **0-C-2a 구현 2026-12-03(커밋 `7c1ef967` main 푸시 · 운영 반영. 운영 Vercel 의 `BEDS24_DEFAULT_ORGANIZATION_ID` 는 2026-12-05 지움)**: `/api/beds24/webhook/[integrationId]` + 헤더 `x-beds24-webhook-secret`(실패 모두 같은 401), 옛 주소는 `PLATFORM_HOME_ORGANIZATION_ID` 전용(비면 503). 남은 `BEDS24_DEFAULT_ORGANIZATION_ID`(손님 메시지 맞추기 · dev 스크립트)와 다른 회사 연결의 확인 · 가격은 0-C-2b. 문서 17b 「0-C-2a 구현」
   - 2026-12-03 손님 메시지 갈래는 먼저 끝: 웹훅 받기 · 보정 조회가 매핑 한 회사일 때만 넣고 기본 회사로 떨어지지 않음(`org-resolve.ts` · `webhook-ingest.ts` · `reconcile.ts`, 엄격 읽기 `readMappedOrganizationIds({strict})`). 과거 가져오기도 엄격 읽기(`backfill.ts`). 남은 곳: 예약 처리 갈래(`pickWebhookOrganizationId` 기본값) · 연결별 주소 id · 비밀 헤더 · 출입 코드 가림이 코드에 박힌 건물 목록(`buildingBaseFor`) 기준 — 지금은 목록에 없는 건물이면 숫자를 모두 가림, 회사 DB(`property_operation_infos`) 기준으로 바꾸기. · 여러 회사가 Beds24 계정 하나를 같이 쓸 때 401 → 토큰 갱신이 서로 토큰을 밀어낼 수 있는지 Beds24 문서로 확인(추측, 폭주는 아님 — 한 번만 다시 보내고 5분 미룸).
 - [ ] 토큰 갱신은 응답 `expiresIn` 을 읽음(고정값 금지), 30일 안 쓰면 만료되는 refresh 대비 상태 표시
 - [ ] 파트너 토큰 방식: 연결 고객 목록 30분 확인 + 「지금 확인」, 403 = 연결 끊김
-- [ ] 크론(정합 6시간 · 매일 · 가격 15분)이 연결마다 돌게, 크레딧 한도는 계정별 — **0-C-2b-1(2026-12-03, 커밋 전)**: 예약 정합 `/api/beds24/reconcile` · 손님 메시지 보정 · 손님 메시지 보내기는 연결마다(하나 실패해도 다음은 돈다). 남은 것: 매일 · 가격 15분 · 리뷰 · tick(0-C-2b-2)
-- [ ] env 토큰 → 우리 조직 연결 한 줄로 옮기기(이전 기간엔 env 를 예비로), 확인 뒤 env 제거는 따로 허락 — **0-C-2b-1(2026-12-03, 커밋 전)**: 앱 쪽 1회 `POST /api/beds24/adopt-env`(CRON_SECRET) + RPC `beds24_adopt_env_state` 준비 — **실행은 0-C-2b-2 배포 뒤**. `BEDS24_DEFAULT_ORGANIZATION_ID` 은 코드에서 은퇴
-- [ ] 검사(Beds24 안전 감사 · RLS · 마이그레이션 영향) + 로컬 두 조직 시험 · 커밋 · 푸시 · 운영 마이그레이션 · 운영 동기화 정상 확인
+- [x] 크론(정합 6시간 · 매일 · 가격 15분)이 연결마다 돌게, 크레딧 한도는 계정별 — **0-C-2b-1(커밋 `d4c27eb7`) · 0-C-2b-2(커밋 `989b3d60`, 남은 진입점 모두 연결 범위) — 운영 반영 끝**: 예약 정합 `/api/beds24/reconcile` · 손님 메시지 보정 · 손님 메시지 보내기는 연결마다(하나 실패해도 다음은 돈다). 남은 것: 매일 · 가격 15분 · 리뷰 · tick(0-C-2b-2)
+- [x] env 토큰 → 우리 조직 연결 한 줄로 옮기기(이전 기간엔 env 를 예비로), 확인 뒤 env 제거는 따로 허락 — **운영 adopt-env 실행 끝 · 기본 회사 연결 줄 생김(2026-12-05 확인). env 토큰 지우기는 아직 — 따로 허락** — 0-C-2b-1(2026-12-03): 앱 쪽 1회 `POST /api/beds24/adopt-env`(CRON_SECRET) + RPC `beds24_adopt_env_state` 준비 — **실행은 0-C-2b-2 배포 뒤**. `BEDS24_DEFAULT_ORGANIZATION_ID` 은 코드에서 은퇴
+- [x] 검사(Beds24 안전 감사 · RLS · 마이그레이션 영향) + 로컬 두 조직 시험 · 커밋 · 푸시 · 운영 마이그레이션 · 운영 동기화 정상 확인 — 2026-12-03~05: 운영 마이그레이션 6개 적용 · 배포 · 웹훅 · 크론 · 정합 정상, 동기화 커서 전진 확인(2026-12-05)
 
 **0-D 건물 정보를 데이터로** (대 · Opus)
 - [ ] 숙소(건물) 데이터에 표시 이름 ko · ja · en · 정렬 순서 · 지도 · 위치 · 건물 키, 우리 조직 값 백필
@@ -203,7 +203,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 
 **4차 자리 잡기 (문서 17 §9-4 · §9-5, 문서 51~54 — 0단계 안에서 같이)**
 - [ ] 0-D: `buildings.property_client_id` · `rooms.property_client_id` 자리(null 허용), 열쇠함 규칙은 건물별 공개 여부 칸으로 옮기기만
-- [ ] 0-C: 연결 표가 조직당 여러 연결 · `provider`(beds24 · pricelabs) 를 받게
+- [x] 0-C: 연결 표가 조직당 여러 연결 · `provider`(beds24 · pricelabs) 를 받게 — 0009 `provider` 3종(slack · beds24 · pricelabs) · 연결 더하기(0-C-3)
 - [ ] 0-F 시험: 집주인 사용자는 멤버 정책으로 아무것도 못 읽음 · B 조직에 A 조직 과거 답 · 리스팅 · KB 가 안 보임
 - [ ] `entitlements` 키 이름 예약: `client_management` · AI · 가격 · 체크인
 

@@ -216,6 +216,11 @@ Stop and ask before:
 스킬 67개는 `skillOverrides: off`, Slack 플러그인은 `enabledPlugins: false`. superpowers 의 「1%라도 관련 있으면 스킬부터」는
 CLAUDE.md 「Skills — the ones that fit」로 덮어쓴다 — 맞는 스킬만 부른다. 다시 쓰려면 해당 줄을 지우면 된다.
 
+**2026-12-06 갱신:** `.claude/` 는 git 에서 빠져 있어 작업 트리에는 `settings.local.json` 이 없다. 그래서 꺼 둔 스킬 목록
+(430개 — 동영상 · 3D · 다른 언어 · 다른 업종 · 겹치는 것)을 전역 `~/.claude/settings.json` 으로 옮겼다. `settings.local.json` 에는
+Foldy 메인 폴더 전용(프로젝트 스킬과 겹치는 3개 · Slack/GitHub 플러그인 끄기)만 남는다. 에이전트 정의(`.claude/agents/`)의
+예전 이름 StayOps · ivory/navy 색도 Foldy · 흰색/보라로 고쳤다.
+
 세션마다 읽히는 글도 줄였다(2026-11-15, 약 52KB → 32KB):
 - 루트 `CLAUDE.md` 는 **짧은 판**(규칙마다 한두 줄, 32KB → 17KB). 원문 전체는 `docs/planning/21-claude-rules-detail.md` —
   해당 영역을 작업하기 전에 그 섹션을 연다. 규칙을 바꾸면 두 파일을 같이 고친다.

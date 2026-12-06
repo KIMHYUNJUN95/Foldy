@@ -406,8 +406,9 @@ model — pass `model: "opus"` / `"fable"` explicitly when the work needs it) an
 
 The superpowers plugin injects "invoke a skill if there is even a 1% chance it applies" at session start. **In Foldy
 that rule is overridden by this file:** invoke a skill only when it clearly fits the task (the list below). Plain
-questions, lookups, status checks and doc-only edits need no skill. Video / 3D / slide / Slack-app / iOS-native skills
-are turned off for this project in `.claude/settings.local.json` (`skillOverrides`, Slack plugin disabled).
+questions, lookups, status checks and doc-only edits need no skill. Unneeded skills (430 — video / 3D / other
+languages / other industries etc.) are turned off globally in `~/.claude/settings.json` (`skillOverrides`, 2026-12-06,
+so worktree sessions get it too); Slack · GitHub plugins are disabled in `.claude/settings.local.json`.
 
 ### Use installed skills actively (ABSOLUTE, 2026-10-27 사용자 지시)
 

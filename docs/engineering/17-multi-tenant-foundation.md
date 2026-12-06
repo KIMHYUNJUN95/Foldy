@@ -23,7 +23,7 @@
 | 묶음 | 무엇을 | 핵심 | 크기 |
 | --- | --- | --- | --- |
 | **0-A** | 작은 정리 세 가지 | ① 최소 숙박 덮어쓰기 버그(조직 지정 필수) ② 크론 주소를 설정으로 ③ 한 회사용 env → `organization_settings` + 비밀 참조. **0-A-1(설정 표 · 두 겹 한도 · env 스위치 3개 · AI 사업 설명) 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** 비밀 참조 · Slack · Vault 는 0-A-2 — **0-A-2 서버 · DB 구현됨(202612020011, 운영 적용 전 · 화면 없음, 2026-12-02)** | 소~중 |
-| **0-E** | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 칸 4개(기본값 = 지금 값). 도쿄 코드는 **지금 안 바꾸고**, 새 코드부터 이 칸을 읽는다 | 소 |
+| **0-E** | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 칸 4개(not null · **DB 기본값 없음** — 기존 2곳만 지금 값으로 채움). 나라 프리셋 표 + 「출시됨」 스위치(가입은 출시 나라만, 지금 JP) · 시간대 · 통화 · 나라 바꾸기 잠금(2026-12-07 고침). 도쿄 코드는 **지금 안 바꾸고**, 새 코드부터 이 칸을 읽는다 | 소 |
 | **0-B** | 조직 고르기 · 바꾸기 | 세션이 `profiles.last_used_organization_id` 를 읽는다. 바꾸기 = 서버 액션 → 화면 전체 새로 불러오기 | 중 |
 | **0-F** (새) | 조직 분리 점검 | RLS 는 「소속 조직 전부」를 연다 → 모든 쿼리 · 서버 액션이 **선택한 조직**으로 거르는지 전수 점검 + 막는 장치 | 중~대 |
 | **0-G** (새, 12-01) | 플랫폼 운영자 분리 | `is_platform_admin()` 이 모든 회사의 개인 데이터(여권 · 재류카드 · 급여 · 손님 메시지)를 연다 → 운영자 역할을 회사 역할과 떼고, 비상 접근은 동의 · 시간 제한 · 감사 기록으로 (§9-3) | 중~대 |
@@ -108,7 +108,7 @@
 
 - 0-E 초안은 `organizations` 에 4칸 + `properties` 에 비워 두면 물려받는 `timezone` · `currency_code` · `country_code`. 0-D 초안의 `buildings` 에는 시간대가 없다.
 - **정한 답:**
-  - `organizations`: `timezone` · `currency_code` · `country_code` · `default_locale` (0-E, 그대로).
+  - `organizations`: `timezone` · `currency_code` · `country_code` · `default_locale` (0-E). **2026-12-07:** DB 기본값 없음 · 값은 나라 프리셋(`src/config/country-presets.ts`, 「출시됨」 스위치)에서 복사 · 시간대 · 통화 · 나라는 플랫폼 운영자만 바꿈(부록 17a 「0-E」).
   - **통화는 조직에만.** 숙소 · 건물별 통화는 두지 않는다(한 회사 장부는 한 통화. 필요해지면 8단계 청구 설계 때 다시).
   - **위치별 시간대 · 나라는 `buildings` 에**(비우면 조직 값). `properties` 에는 넣지 않는다. 칸은 0-D 의 `buildings` 생성 마이그레이션에 같이 넣는다.
   - 읽기: `getOrgLocale(orgId)`(0-E) · `getBuildingLocale(catalog, buildingId)`(0-D, 없으면 조직 값).
@@ -230,7 +230,7 @@
 | 0002 | 0-A ③ | `202612010002_secret_vault_layer.sql` | §2-1 공통 Vault 함수 · `organization_secret_refs` · `read/write_org_secret` · 참조 없는 Vault 줄 정리 작업 | 0001 | 함수 · 표 drop(값은 아직 env 에도 있음) | 허락 |
 | 0003 | 0-A ③ | `202612010003_org_usage_caps.sql` | `guest_reply_assist_reserve_v2`(조직별 advisory 잠금) · `translation_usage_since_org` | 0001 | 새 함수 drop(옛 함수는 그대로 남아 있음) | 허락 |
 | 0004 | 0-A ② | `202612010004_cron_base_url_vault.sql` (선택) | `app_cron_base_url()` 이 Vault `app_cron_base_url` 을 읽고, pg_cron 4개를 다시 등록 | 0002 | 옛 주소로 다시 등록(파일 아래 주석에 옛 본문) | 허락 · **크론 다시 등록 확인** |
-| 0005 | 0-E | `202612010005_org_locale_columns.sql` | `organizations.timezone` · `currency_code` · `country_code` · `default_locale` + 시간대 검사 트리거. **`properties` 칸 없음**(§2-4) | — | 칸 drop | 허락 |
+| 0005 | 0-E | `202612070001_org_locale_columns.sql`(2026-12-07 번호 고침 — 0-A · 0-C 가 12-02~03 번호를 썼다) | `organizations.timezone` · `currency_code` · `country_code` · `default_locale`(기존 행 채운 뒤 default 지움) + 시간대 검사 트리거 + 바꾸기 잠금 트리거. **`properties` 칸 없음**(§2-4) | — | 칸 drop | 허락 |
 | 0006 | 0-B | `202612010006_org_switch_guard.sql` (선택) | `profiles.last_used_organization_id` FK(`on delete set null`), 사용자 직접 쓰기 권한 없음 확인 | — | FK drop | 허락 |
 | 0007 | 0-F | `202612010007_selected_org_helper.sql` (선택 · 0-F 5단계) | `selected_organization_ids()` + C 1차 표 정책에서 도우미 교체 | 0006 | 정책을 옛 도우미로(파일 아래 주석) | 허락 · **두 조직 시험 결과 첨부** |
 | 0008 | 0-C | `202612010008_integration_connections.sql` | 연결 · 연결 비밀 · 연결 기록 표, RLS · GRANT, 기록 90일 보관 작업 | 0002 | drop(아무도 안 씀) | 허락 |
@@ -282,7 +282,7 @@
 | 1 | 0-A ① 최소 숙박 | `src/lib/beds24/{inventory-sync,room-sync,properties-room-master-sync}.ts` + 테스트 3개 | Opus (Beds24) | Beds24 안전 감사 · code-review | 실패 테스트 3개 먼저 → 통과 |
 | 2 | 0-A ② 크론 주소 | `.github/workflows/*` · 0004 | Sonnet(워크플로) · 0004 는 Opus | 마이그레이션 영향 | `workflow-base-url.test.ts`, 로컬 pg_cron 다시 등록 확인 |
 | 3 | 0-A ③ 조직 설정 · 비밀 | 0001~0003 · `src/lib/org-settings.ts` · `org-secrets.ts` · `platform-home.ts` · 채용 · Slack · AI/번역 한도 | Opus (마이그레이션 · RLS) | RLS 감사 · 마이그레이션 영향 | 한도 두 겹 경쟁 시험, env 예비값 = 지금 값 |
-| 4 | 0-E 나라 칸 | 0005 · `src/lib/org-locale.ts` · `zoned-date.ts` · 가드 | Opus (마이그레이션), 가드 테스트는 Sonnet 가능 | 도쿄 시간 · 마이그레이션 영향 | `no-new-tokyo-literal.test.ts` |
+| 4 | 0-E 나라 칸 | 0005 · `src/config/country-presets.ts` · `src/lib/org-locale.ts` · `zoned-date.ts` · 가드 · 회사 insert 위치 | Opus (마이그레이션), 가드 테스트는 Sonnet 가능 | 도쿄 시간 · 마이그레이션 영향 | `no-new-tokyo-literal.test.ts` |
 | 5 | 0-B 조직 고르기 | `src/lib/active-organization.ts` · `session.ts` · `onboarding.ts` · `src/actions/organization-switch.ts` · 스위처 UI · `org-storage.ts` · 0006 | Opus (로그인 · 권한), UI 는 같은 에이전트 | RLS 감사 · 모바일 셸 · i18n · 화면(폰/폴드/태블릿 × ko/ja/en, PC 1280/1440) | SW 켠 상태로 이전 조직 화면 0프레임 |
 | 6 | 0-F 분리 점검 | `src/lib/org-scope/*` · `eslint.config.mjs` · 가드 · 「고침」 판정 파일들(영역별 하위 묶음) · 0007 | Opus (설계 · 도우미 · RLS), 영역별 기계적 교체는 Sonnet 여러 개(영역 = 파일 담당) | RLS 감사(diff 마다) | 허용 목록 감소만 · 두 조직 시험 |
 | 7 | 0-C 연결 | `src/lib/integrations/**` · `src/lib/beds24/**`(0-A ① 머지 뒤) · `src/app/api/beds24/**` · 0008~0013 · 시드 스크립트 | Opus. **토큰 갱신 · 잠금 동시 실행(부록 17b §5 · §9-3)은 Fable 검토** | Beds24 안전 감사 · RLS · 마이그레이션 영향 · 경쟁 시험 | `env`→`shadow` 7일 불일치 0 → `db` 14일 `env_fallback_used` 0 |
@@ -348,7 +348,7 @@
 6. **Q6 한 조직 여러 Beds24 계정 · 한 계정 여러 조직** — 둘 다 막는 설계로 시작할까요? → **추천: 막는다** — 크레딧 · 웹훅 · 숙소 소유가 단순해지고, 필요하면 고유 제약만 풀면 된다.
 7. **Q7 파트너 토큰 주인** — Foldy 파트너 토큰 하나로 고객 계정에 붙는 구조로 갈까요? → **추천(2026-12-01 고침): 두 방식 다 첫날부터** — Beds24 마켓플레이스 심사가 진행 중이라(D4) 통과 전에는 고객이 만든 초대 코드(→ 고객 계정 토큰)로 붙고, 통과 뒤 파트너 토큰으로 옮긴다. 연결 표는 `auth_kind`(초대 코드 / 파트너) 칸으로 둘을 같이 담는다. 파트너 쪽 세부(헤더 · 크레딧 · 연결 목록)는 심사 답(문서 22 §5) 뒤 확정.
 8. **Q8 체크인 공개 주소** — 다른 조직용 `/p/<조직>/<건물키>` 를 새로 두고, 이미 인쇄된 `/p/<건물키>` QR 은 우리 조직 주소로 그대로 둘까요? → **추천: 예** — 붙어 있는 QR 을 다시 인쇄하지 않아도 된다. **문서 54 보탬(12-01):** 새 조직 주소에 조직 · 건물 키를 그대로 쓰면 공개 주소에서 어느 회사 어느 건물인지 드러나므로, 새 조직은 **무작위 링크 id**(`/p/<무작위>`)를 쓰고 이미 붙인 우리 QR 주소만 그대로 둔다(54-Q 참고).
-9. **Q9 새 조직 기본 언어** — `organizations.default_locale` 기본값을 `ja` 로 할까요(Haru 는 지금 쓰는 값으로 채움)? → **추천: ja** — 첫 판매 대상이 일본(D3)이다.
+9. **Q9 새 조직 기본 언어** — ~~`organizations.default_locale` 기본값을 `ja` 로 할까요?~~ **바뀜(2026-12-07, 사용자 — 다른 나라 출시 예정).** → **답: DB 기본값 없음, 나라 프리셋 값**(일본 = ja). 기존 2곳은 `ko`. 가입은 「출시됨」 나라만(지금 일본), 시간대 · 통화 · 나라는 처음 저장 뒤 플랫폼 운영자만 바꿈.
 10. **Q10 웹훅 비밀값 다시 보기** — 처음 한 번만 보여 주고 이후엔 「바꾸기」만 둘까요? → **추천: 한 번만** — 화면에서 다시 꺼낼 길이 없으면 새어 나갈 길도 준다.
 11. **Q11 0-D 범위 정리** — ① 방 키 → `room_id` 와 근무지 ↔ 건물 연결은 다음 묶음으로 미루고 ② 「빼는 규칙」 4개(운영 화면 · 판매 합계 · 임박 빈방 · 체크인)는 따로 켜고 끄며 ③ 안 쓰는 `properties.display_name_*` 는 마지막 정리 때 지울까요? → **추천: 셋 다 예** — 0-D 를 「화면 출력이 같다」로 검증 가능한 크기로 묶고, 오쿠보B 처럼 하나만 빠지는 경우가 이미 있다.
 12. **Q12 옛 V1 가격 웹훅** — Beds24 V1 가격 GET 웹훅(`?secret=` 붙은 주소)을 아직 쓰나요? → **추천: 안 쓰면 없앤다** — 주소에 비밀이 실리는 유일한 예외라 로그에 남을 수 있다.

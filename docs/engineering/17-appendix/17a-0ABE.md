@@ -15,7 +15,7 @@
 | 0-A ① | 최소숙박 덮어쓰기 버그 | 「어디서 온 값인지」를 달고, **방 기본값은 이미 있는 값을 절대 덮지 않는다**. 방 마스터 백필은 회사를 꼭 지정해야 돈다 | 없음(코드만) |
 | 0-A ② | 크론 주소 하드코딩 | GitHub 저장소 변수 `APP_BASE_URL` (비밀 아님) + 지금 주소를 기본값으로 | 선택: `202612010004_cron_base_url_vault.sql` |
 | 0-A ③ | 한 회사용 env → 회사별 설정 | **0-A-1 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** `organization_settings` 표 하나(비밀 아닌 값 · 칸 7개). env 는 「플랫폼 비상 스위치」. Slack 주소(비밀) · Vault · `organization_secret_refs` 는 **0-A-2** | `202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql` (0-A-2 는 따로) |
-| 0-E | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 not null + 기본값(Asia/Tokyo · JPY · JP), `properties` 에는 비워 두면 회사 값을 물려받는 칸. 읽기 도우미 `src/lib/org-locale.ts`. 도쿄 코드는 **지금 안 바꾼다** | `202612010005_org_locale_columns.sql` |
+| 0-E | 시간대 · 통화 · 나라 · 기본 언어 | **2026-12-07 고침:** `organizations` 에 not null · **DB 기본값 없음**(기존 2곳만 도쿄 · JPY · JP · ko 로 채움), 나라 프리셋 표 + 「출시됨」 스위치(지금 JP), 시간대 · 통화 · 나라 바꾸기 잠금(플랫폼 운영자만). `properties` 칸 없음. 읽기 도우미 `src/lib/org-locale.ts`. 도쿄 코드는 **지금 안 바꾼다** | `202612070001_org_locale_columns.sql` |
 | 0-B | 조직 선택 · 전환 | 세션이 `profiles.last_used_organization_id` 를 **읽는다**(지금은 안 읽음). 전환은 서버 액션 → **전체 새로 불러오기**(실시간 채널 · 모듈 캐시 · SW 화면 캐시를 한 번에 비움). 소속이 2개 이상일 때만 전환 단추 | `202612010006_org_switch_guard.sql` (선택) |
 
 ---
@@ -333,53 +333,75 @@ K1 권장안이 「Supabase Vault + service 전용 연결 표」이므로 여기
 
 # 0-E. 시간대 · 통화 · 나라 · 기본 언어
 
+> **2026-12-07 고침(사용자 결정 — 다른 나라 출시 대비).** 처음 초안(11-30)은 DB 기본값을 도쿄 · JPY · JP · ja 로 두고 `properties` 에 물려받는 칸을 두었다.
+> 바뀐 점: ① **DB 기본값 없음** — 새 회사는 나라를 꼭 고른다 ② **나라 프리셋 표 + 「출시됨」 스위치** — 가입은 출시된 나라만(지금 일본 하나)
+> ③ `properties` 칸 없음(본문 §2-4, 위치별 시간대는 0-D `buildings`) ④ **바꾸기 잠금** 트리거 — 대표(owner) RLS 가 `organizations` 모든 칸을 열어 두었기 때문.
+
 ### 지금 상태
 
-- `organizations` 는 id · name · slug · status · created_at · updated_at 뿐. `properties` 에는 `display_name_ko/ja/en` · `external_property_id` ·
-  `external_provider` · `property_type` · `status` 가 있고 시간대 · 통화는 없다.
-- `Asia/Tokyo` 글자가 `src` 152개 파일, `+09:00` 이 68개 파일(테스트 제외), 마이그레이션 10개(`Asia/Tokyo` 또는 `+09:00`). 엔(¥ · JPY) 표기 43개 파일(i18n 제외).
-- 나라 코드는 이미 규칙이 있다: `profiles.nationality` check `^[A-Z]{2}$`(`202610220006_profile_identity_names.sql:15`). 같은 모양을 따른다.
-- 언어 타입은 `public.app_language`(ko · ja · en, `202605090001_initial_foundation.sql:32`).
+- `organizations` 는 id · name · slug · status · created_at · updated_at 뿐. 시간대 · 통화 · 나라 칸이 없다.
+- RLS: 「owners can update organization」(`202605090001_initial_foundation.sql:192`)이 대표 · 플랫폼 관리자에게 **모든 칸** update 를 연다. 칸만 더하면 대표가 시간대 · 통화를 바로 바꿀 수 있다 → 아래 잠금 트리거.
+- `Asia/Tokyo` 글자가 `src` 151개 파일, `+09:00` 68개, 엔(¥ · JPY) 44개(i18n · 테스트 제외, 2026-12-07 다시 셈). 마이그레이션 10개(`Asia/Tokyo` 또는 `+09:00`).
+- 나라 코드 규칙은 이미 있다: `profiles.nationality` check `^[A-Z]{2}$`(`202610220006_profile_identity_names.sql:15`). 같은 모양을 따른다.
+- 언어 타입은 `public.app_language`(ko · ja · en, `202605090001_initial_foundation.sql:32`). 새 나라 언어는 이 타입에 값을 더하는 일 — 0-E 범위 밖.
 
-### 설계 — 컬럼
+### 설계 — 원칙 다섯
 
-`organizations` (반드시 값이 있다):
+1. **회사마다 나라 · 시간대 · 통화 · 기본 언어를 저장한다.** 반드시 값이 있고(not null), **DB 기본값은 두지 않는다** — 새 회사가 모르는 사이 일본으로 들어가는 일을 막는다.
+2. **나라별 값은 코드의 표 한 곳**(`src/config/country-presets.ts`)에 모은다. 회사를 만들 때 나라를 고르면 나머지를 채워 **회사 행에 복사해 저장**한다 — 나중에 프리셋을 고쳐도 이미 있는 회사 값은 흔들리지 않는다.
+3. **「출시됨」 스위치** — 가입 · 회사 만들기는 `launched: true` 인 나라만 고를 수 있다(지금 JP 하나). 급여 세금 · 숙박자 명부 같은 나라별 법 기능이 준비되지 않은 나라로 팔지 않는다. 서버 액션에서 막는다(화면만 아님).
+4. **시간대는 프리셋 값을 고칠 수 있다**(미국처럼 시간대가 여럿인 나라). 프리셋에 `timezones: string[]`(첫 값이 기본).
+5. **바꾸기 잠금** — 처음 저장한 뒤 `timezone` · `currency_code` · `country_code` 는 플랫폼 운영자만 바꾼다(과거 영업일 · 급여 날짜 어긋남 방지). `default_locale` 은 대표도 바꿀 수 있다(계산에 안 쓰임).
+
+### 설계 — 컬럼 (`organizations`)
 
 | 컬럼 | 타입 · 제약 | 기본 |
 | --- | --- | --- |
-| `timezone` | `text not null` · IANA 이름 검사(아래) | `'Asia/Tokyo'` |
-| `currency_code` | `text not null` · check `currency_code ~ '^[A-Z]{3}$'` | `'JPY'` |
-| `country_code` | `text not null` · check `country_code ~ '^[A-Z]{2}$'` | `'JP'` |
-| `default_locale` | `public.app_language not null` | `'ja'` (질문 — 아래) |
-
-`properties` (비워 두면 회사 값을 물려받는다):
-
-| 컬럼 | 타입 · 제약 |
-| --- | --- |
-| `timezone` | `text null` · 같은 IANA 검사 |
-| `currency_code` | `text null` · 같은 check |
-| `country_code` | `text null` · 같은 check |
+| `timezone` | `text not null` · IANA 이름 검사(트리거) | **없음** |
+| `currency_code` | `text not null` · check `currency_code ~ '^[A-Z]{3}$'` | **없음** |
+| `country_code` | `text not null` · check `country_code ~ '^[A-Z]{2}$'` | **없음** |
+| `default_locale` | `public.app_language not null` | **없음** |
 
 - `char(3)` 대신 `text + check` — Postgres 권장(`char` 는 공백을 채워 비교가 헷갈린다).
-- **IANA 검사**: check 제약 안에서는 다른 표(`pg_timezone_names`)를 볼 수 없고, 함수로 감싸 `immutable` 이라 속이면 덤프 복원 · 버전 업 때 깨질 수 있다.
-  그래서 **트리거**로 한다 — `public.assert_valid_timezone()` (`before insert or update of timezone`), 안에서
-  `if new.timezone is not null and not exists (select 1 from pg_catalog.pg_timezone_names where name = new.timezone) then raise exception …`.
-  `pg_timezone_names` 는 매번 목록을 만들어 느리지만 이 두 표는 거의 쓰지 않으므로 괜찮다.
-  추가로 앱 쪽에서도 `Intl.supportedValuesOf("timeZone")` 로 미리 걸러 화면에서 바로 알려 준다.
-- 통화 · 나라: 정규식만 DB 에 두고 **허용 목록은 앱**에(`Intl.supportedValuesOf("currency")`, 나라는 `Intl.DisplayNames` 로 이름이 나오는지). DB 에 ISO 전체 목록 표를 만들지 않는다 — 관리할 거리만 는다.
-- 기본값 + not null 로 컬럼을 더하면 기존 행은 기본값으로 채워진다(Postgres 11+ 는 표를 다시 쓰지 않음 — 잠금 짧음). 별도 백필 필요 없음.
-  `properties` 는 null 로 두는 것 자체가 「회사 값 따름」이라 백필 없음.
-- RLS: 새 정책 필요 없음(기존 행 정책을 따름). 단 `organizations` 행을 누가 update 할 수 있는지 확인 — 시간대 · 통화 변경은 **돈 · 날짜 계산을 흔드는 일**이라
-  플랫폼 운영자 또는 회사 owner 만, 서버 액션에서. (컬럼 단위 `grant update (...)` 가 이미 걸려 있으면 새 컬럼은 빠지게 둔다.)
-- **바꾸기 잠금(권장)**: 예약 · 급여 기록이 쌓인 뒤 시간대를 바꾸면 과거 「영업일」이 어긋난다. 처음 설정 뒤에는 플랫폼 운영자만 바꾸게 하고 화면엔 안내만.
+- **기존 회사 채우기:** 컬럼을 `default` 와 함께 더해 기존 행(Haru · Foldy Demo)을 채운 뒤 **같은 마이그레이션에서 `alter column … drop default`**. 값: `Asia/Tokyo` · `JPY` · `JP` · 기존 회사 `default_locale` = `ko`(지금 직원 대부분 한국어 — 바꾸면 이 줄만).
+  Postgres 11+ 는 default 로 컬럼을 더할 때 표를 다시 쓰지 않는다(잠금 짧음).
+- **IANA 검사**: check 안에서는 다른 표(`pg_timezone_names`)를 볼 수 없고, `immutable` 함수로 속이면 덤프 복원 · 버전 업 때 깨질 수 있다.
+  그래서 **트리거** `public.assert_valid_timezone()`(`before insert or update of timezone`) — `pg_catalog.pg_timezone_names` 에 없으면 예외. 이 표는 거의 쓰지 않으므로 느려도 괜찮다.
+  앱 쪽에서도 `Intl.supportedValuesOf("timeZone")` 로 미리 거른다.
+- 통화 · 나라: DB 는 정규식만. 허용 목록은 앱의 프리셋 표(출시 나라) + `Intl.supportedValuesOf("currency")`. DB 에 ISO 전체 목록 표를 만들지 않는다.
+- **잠금 트리거** `public.guard_org_locale_change()`(`before update of timezone, currency_code, country_code`): 값이 실제로 바뀌고(`is distinct from`) 호출자가
+  `public.is_platform_admin()` 이 아니며 서비스 역할도 아니면 예외(`org_locale_locked`). 컬럼 단위 grant 대신 트리거로 하는 이유 — 기존 owner 정책 · 다른 칸 update 를 건드리지 않는다.
+- RLS: 새 정책 없음(기존 행 정책).
+
+### 설계 — 나라 프리셋 `src/config/country-presets.ts`
+
+```ts
+export type CountryPreset = {
+  countryCode: string;        // ISO 3166-1 alpha-2
+  timezones: string[];        // IANA, 첫 값이 기본
+  currencyCode: string;       // ISO 4217
+  defaultLocale: Locale;      // app_language 안의 값만
+  launched: boolean;          // 가입 · 회사 만들기에서 고를 수 있는가
+};
+export const COUNTRY_PRESETS: readonly CountryPreset[] = [
+  { countryCode: "JP", timezones: ["Asia/Tokyo"], currencyCode: "JPY", defaultLocale: "ja", launched: true },
+  // 예시(출시 안 함): { countryCode: "KR", timezones: ["Asia/Seoul"], currencyCode: "KRW", defaultLocale: "ko", launched: false },
+];
+export function getLaunchedCountries(): CountryPreset[];
+export function resolveOrgLocaleFromCountry(countryCode: string, timezone?: string): OrgLocale; // 출시 안 된 나라 · 목록 밖 시간대 → 에러
+```
+
+- 나라 이름은 `Intl.DisplayNames([locale], { type: "region" })` 로 표시 — i18n 사전에 나라 이름을 넣지 않는다.
+- 0-E 에는 회사 만들기 화면이 없다(지금 회사 만들기는 플랫폼 운영자 경로뿐). **회사를 만드는 서버 코드가 있으면 이 함수로 네 칸을 채운다** — 없으면 DB not null 이 막는다. 회사 만들기 화면(가입 마법사)은 나중 단계에서 이 표를 쓴다.
 
 ### 마이그레이션
 
-`202612010005_org_locale_columns.sql`
-1. `alter table organizations add column timezone text not null default 'Asia/Tokyo', add column currency_code text not null default 'JPY' check (...), …`
-2. `alter table properties add column timezone text, …`
-3. `create function public.assert_valid_timezone()` + 트리거 두 개.
-4. `comment on column …` — 「새 코드는 `src/lib/org-locale.ts` 로 읽는다. 도쿄 코드는 0-E 범위 밖」.
+`202612070001_org_locale_columns.sql`
+1. `alter table organizations add column timezone text not null default 'Asia/Tokyo', add column currency_code text not null default 'JPY' check (...), add column country_code text not null default 'JP' check (...), add column default_locale public.app_language not null default 'ko'`.
+2. `alter table organizations alter column timezone drop default, …` (네 칸 모두).
+3. `public.assert_valid_timezone()` + 트리거 · `public.guard_org_locale_change()` + 트리거 (`security invoker`, `search_path` 고정).
+4. `comment on column …` — 「새 코드는 `src/lib/org-locale.ts` 로 읽는다. 바꾸기는 플랫폼 운영자만. 도쿄 코드는 0-E 범위 밖」.
+- 되돌리기(머리 주석): `drop trigger … · drop function … · alter table organizations drop column …`.
 
 ### 설계 — 읽기 도우미 `src/lib/org-locale.ts`
 
@@ -392,18 +414,18 @@ export type OrgLocale = {
   defaultLocale: Locale; // "ko" | "ja" | "en"
 };
 export const getOrgLocale = cache(async (organizationId: string): Promise<OrgLocale> => …);   // 요청당 한 번
-export async function getPropertyLocale(organizationId: string, propertyId: string): Promise<OrgLocale>; // 건물 값 ?? 회사 값
-export const DEFAULT_ORG_LOCALE: OrgLocale = { timezone: "Asia/Tokyo", currencyCode: "JPY", countryCode: "JP", defaultLocale: "ja" };
 ```
 
-- React `cache()` 로 요청 안에서 한 번만 읽는다(세션과 같은 방식). 요청을 넘는 캐시는 두지 않는다(회사 설정이 바뀌면 바로 반영).
-- 0-B 뒤에는 `AppSession.organization` 에 `locale: OrgLocale` 을 같이 실어 보내 왕복을 하나 줄인다(세션 배치에서 organizations 임베드에 컬럼만 더함).
+- **기본값 상수(`DEFAULT_ORG_LOCALE`)를 두지 않는다** — 행이 없거나 읽기 실패면 도쿄로 떨어지지 않고 에러(조용한 일본 기본값 금지, 원칙 1).
+- 건물별 값은 0-D 의 `getBuildingLocale(catalog, buildingId)`(비면 회사 값) — 0-E 에는 없다.
+- React `cache()` 로 요청 안에서 한 번만 읽는다. 요청을 넘는 캐시는 두지 않는다.
+- 0-B 뒤에는 `AppSession.organization` 에 `locale: OrgLocale` 을 같이 실어 왕복을 줄인다.
 - 클라이언트용: 필요한 값만 props 로(`timezone` · `currencyCode`). 클라이언트에서 DB 를 읽지 않는다.
 - 짝 도우미(새 코드 전용) `src/lib/zoned-date.ts`: `zonedToday(tz)`, `zonedDateOf(iso, tz)`, `zonedDayStart(dateKey, tz)`,
-  `zonedDayEndExclusive(dateKey, tz)`, `formatMoney(amount, currencyCode, locale)`(`Intl.NumberFormat`, 엔은 소수 0자리 — 통화별 자릿수는 Intl 이 안다).
-  **`+09:00` 같은 고정 오프셋 문자열은 못 쓴다**(일광절약 시간대). 그날 0시의 실제 오프셋을 `Intl.DateTimeFormat(…, { timeZone, timeZoneName: "longOffset" })` 로 구해 만든다.
-- 규칙(D3): 새 코드는 `Asia/Tokyo` · `"JPY"` · `¥` 를 직접 쓰지 않는다. 가드 테스트 `src/lib/__tests__/no-new-tokyo-literal.test.ts` —
-  지금 있는 파일 목록(152 · 68 · 43)을 **허용 목록으로 얼려** 두고 새 파일에 나타나면 실패. 목록은 고칠 때마다 줄어든다.
+  `zonedDayEndExclusive(dateKey, tz)`, `formatMoney(amount, currencyCode, locale)`(`Intl.NumberFormat`, 통화별 자릿수는 Intl 이 안다).
+  **`+09:00` 같은 고정 오프셋 문자열은 못 쓴다**(일광절약 시간대). 그날 0시의 실제 오프셋을 `Intl.DateTimeFormat(…, { timeZone, timeZoneName: "longOffset" })` 로 구한다.
+- 규칙(D3): 새 코드는 `Asia/Tokyo` · `"JPY"` · `¥` 를 직접 쓰지 않는다(예외: `country-presets.ts` · 테스트). 가드 테스트 `src/lib/__tests__/no-new-tokyo-literal.test.ts` —
+  지금 있는 파일 목록(151 · 68 · 44)을 **허용 목록으로 얼려** 두고 새 파일에 나타나면 실패. 목록은 줄어들기만 한다.
 
 ### 도쿄 도우미 목록 — 지금은 손대지 않고, 나중에 이렇게 바꾼다
 
@@ -438,20 +460,31 @@ export const DEFAULT_ORG_LOCALE: OrgLocale = { timezone: "Asia/Tokyo", currencyC
 바꾸는 방법(나중): 각 함수에 **마지막 인자 `tz = "Asia/Tokyo"`** 를 먼저 더해(호출부 변화 0) → 호출부가 하나씩 `session.organization.locale.timezone` 을 넘김 →
 다 넘긴 뒤 기본값 제거. `+09:00` 을 쓰는 68개 파일은 「도쿄 고정이라 맞다」와 「틀릴 수 있다」로 먼저 분류한다.
 
+### 새 나라 출시 때 할 일 (0-E 범위 밖 — 문서 22 「나라 확장」)
+
+0-E 는 「이 회사는 어느 나라인가」를 저장하는 바닥까지. 나라를 켜려면(`launched: true`) 먼저:
+1. 화면 언어 — 필요하면 `app_language` 값 추가 + `src/lib/i18n.ts` 사전(지금 ko · ja · en).
+2. 급여 세금 · 신고 — 원천세 갑/을/병은 일본 규칙. 나라별 규칙을 `country_code` 로 갈라 붙인다(급여 계산 방식 고정 규칙은 일본 회사에 그대로).
+3. 숙박자 명부 · 여권 확인(체크인) — 일본 여관업법 기준. 나라별 필수 항목 · 보관 기간.
+4. 위 도쿄 도우미 목록을 회사 시간대로 바꾸는 일(그 나라 회사가 쓰는 화면부터).
+5. 결제 · 청구 통화(8단계), 법무 · 약관(문서 50).
+
 ### 테스트
 
-- `src/lib/__tests__/org-locale.test.ts`: 건물 값 우선 · 비면 회사 값 · 행 없음 → `DEFAULT_ORG_LOCALE`.
-- `src/lib/__tests__/zoned-date.test.ts`: `Asia/Tokyo` 에서 `zonedDayStart` = 지금 `tokyoDayStart` 와 **같은 순간**(같음을 증명) ·
-  `America/New_York` 3월 · 11월 일광절약 전환일 · `Pacific/Kiritimati`(+14) · `Asia/Kolkata`(+05:30).
+- `src/config/__tests__/country-presets.test.ts`: 모든 프리셋의 시간대가 `Intl.supportedValuesOf("timeZone")` 안 · 통화가 `Intl.supportedValuesOf("currency")` 안 · `defaultLocale` 이 app 언어 안 ·
+  `resolveOrgLocaleFromCountry("KR")`(출시 안 됨) → 에러 · 목록 밖 시간대 → 에러 · `getLaunchedCountries()` = 지금 JP 하나.
+- `src/lib/__tests__/org-locale.test.ts`: 행 있음 → 값 · 행 없음/읽기 실패 → **에러**(도쿄로 떨어지지 않음).
+- `src/lib/__tests__/zoned-date.test.ts`: `Asia/Tokyo` 에서 `zonedDayStart` = 지금 `tokyoDayStart` 와 **같은 순간** ·
+  `America/New_York` 3월 · 11월 일광절약 전환일 · `Pacific/Kiritimati`(+14) · `Asia/Kolkata`(+05:30) · `formatMoney` JPY 0자리 · USD 2자리.
 - `src/lib/__tests__/no-new-tokyo-literal.test.ts`: 위 가드.
-- DB(로컬): `update organizations set timezone = 'Mars/Base'` → 예외 · `currency_code = 'yen'` → check 위반 · 새 회사 insert 시 기본값.
+- DB(로컬, 실제 역할): 기존 2곳 값 채워짐 · 새 회사 insert 에 네 칸 빠지면 not null 위반 · `timezone = 'Mars/Base'` → 예외 · `currency_code = 'yen'` → check 위반 ·
+  **대표 계정으로 `timezone` update → `org_locale_locked`** · 대표가 `name` · `default_locale` update → 통과 · 플랫폼 관리자 · 서비스 역할 `timezone` update → 통과.
 
-### 되돌리기 · 위험 · 열린 질문
+### 되돌리기 · 위험
 
-- 되돌리기: 컬럼 · 트리거는 아무 코드도 아직 읽지 않으므로 남겨 둬도 된다. 꼭 지우면 `drop trigger · drop function · alter table … drop column`.
-- 위험: 회사 시간대를 바꿀 수 있게 열면 과거 영업일이 어긋남 → 잠금(위).
-- 질문: ① `default_locale` 기본을 `ja`(일본 회사 손님 · 서류)로 둘지 `ko`(지금 직원 대부분)로 둘지. ② 건물마다 **통화**를 다르게 둘 일이 있는지
-  (한 회사가 일본 · 한국 건물을 함께 — 매출 합계가 두 통화가 됨). 없으면 `properties.currency_code` 는 빼는 게 단순하다(시간대 · 나라만 건물별).
+- 되돌리기: 아직 읽는 코드가 `org-locale.ts` 뿐이라 칸 · 트리거를 지워도 화면 영향 없음. `drop trigger · drop function · alter table … drop column`.
+- 위험: 회사를 만드는 서버 코드가 네 칸을 안 넣으면 not null 로 실패 → 구현 때 `organizations` insert 위치를 모두 찾아(`grep "from(\"organizations\").insert"` · 시드 · dev 스크립트 · 테스트 픽스처) 프리셋으로 채운다.
+- 정한 것(2026-12-07): 기본 언어 — 새 회사는 나라 프리셋 값(일본 = ja), 기존 2곳은 `ko` · 바꾸기 잠금 — 예(시간대 · 통화 · 나라는 플랫폼 운영자만).
 
 ---
 

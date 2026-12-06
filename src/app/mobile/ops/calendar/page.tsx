@@ -173,6 +173,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
           name,
           selected: selectedSet.has(name),
         }))}
+        readFailed={data.readFailed}
         rows={data.rows}
         selectedProperties={data.selectedProperties}
         staleRates={isOpsRatesStale({ ageMinutes: data.ratesAgeMinutes, pending: data.ratesPendingRefresh })}

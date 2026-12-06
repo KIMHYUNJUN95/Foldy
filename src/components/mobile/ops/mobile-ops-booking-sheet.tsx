@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { submitManualBooking } from "@/actions/ops-calendar";
+import { OPS_WRITE_UNCONFIRMED, settleOpsAction } from "@/components/admin/ops/ops-write-tracker";
 import {
   bookingErrorText,
   type BookingPanelCopy,
@@ -18,7 +19,7 @@ import {
   mdWeekday,
   useSuccessThen,
 } from "@/components/mobile/ops/mobile-ops-form";
-import { stayNights, validateManualBooking } from "@/lib/ops-manual-booking";
+import { BOOKING_LIMITS, stayNights, validateManualBooking } from "@/lib/ops-manual-booking";
 import { haptic } from "@/lib/haptics";
 import { useBuildingName } from "@/components/shared/building-names";
 
@@ -112,14 +113,19 @@ export function MobileOpsBookingSheet({
   const submit = () => {
     setError(null);
     startTransition(async () => {
-      const result = await submitManualBooking({
-        comments,
-        guestEmail,
-        guestPhone,
-        input,
-        requestKey,
-        roomIds: room.roomIds,
-      });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () =>
+          submitManualBooking({
+            comments,
+            guestEmail,
+            guestPhone,
+            input,
+            requestKey,
+            roomIds: room.roomIds,
+          }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         // 만들어짐 — 초록 체크(햅틱) 뒤 부모가 시트를 닫고 알림(「열기」).
         succeed(() => onCreated({ guestName: guestName.trim(), nights: nights.length, reservationId: result.reservationId }));
@@ -188,6 +194,7 @@ export function MobileOpsBookingSheet({
             autoComplete="off"
             className="msw-in"
             enterKeyHint="next"
+            maxLength={BOOKING_LIMITS.maxGuestName}
             onChange={(event) => setGuestName(event.target.value)}
             placeholder={copy.mbGuestPlaceholder}
             type="text"
@@ -207,6 +214,7 @@ export function MobileOpsBookingSheet({
               className="msw-in"
               enterKeyHint="next"
               inputMode="email"
+              maxLength={BOOKING_LIMITS.maxEmail}
               onChange={(event) => setGuestEmail(event.target.value)}
               placeholder="name@mail.com"
               type="email"
@@ -314,6 +322,7 @@ export function MobileOpsBookingSheet({
         <MswField label={optional(copy.mbComments)}>
           <textarea
             className="msw-in"
+            maxLength={BOOKING_LIMITS.maxNotes}
             onChange={(event) => setComments(event.target.value)}
             placeholder={copy.mbCommentsPlaceholder}
             rows={2}

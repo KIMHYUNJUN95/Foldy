@@ -282,6 +282,7 @@ export default async function OpsCalendarPage({
               tabs={propertyTabs}
             />
           }
+          readFailed={data.readFailed}
           rows={data.rows}
           statusCounts={data.statusCounts}
           statusFilter={statusFilter}

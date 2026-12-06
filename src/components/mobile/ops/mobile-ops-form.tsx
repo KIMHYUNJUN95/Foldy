@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { formatIncompletePhoneNumber, type MetadataJson } from "libphonenumber-js/core";
 import metadataModule from "libphonenumber-js/metadata.min";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
+import { BOOKING_LIMITS } from "@/lib/ops-manual-booking";
 import "./mobile-ops-sheets-white.css";
 
 /**
@@ -77,6 +78,7 @@ export function MswPhoneInput({
       disabled={disabled}
       enterKeyHint="next"
       inputMode="tel"
+      maxLength={BOOKING_LIMITS.maxPhone}
       onChange={(event) => {
         const next = phoneDigits(event.target.value);
         const shown = formatPhoneTyping(value) || value;

@@ -31,6 +31,11 @@ export function useRoomAvailability(args: {
   const [nightState, setNightState] = useState<Map<string, "free" | "taken">>(new Map());
   const [failed, setFailed] = useState(false);
   const requestedMonths = useRef(new Set<string>());
+  /**
+   * 실패한 달들 — 달은 나란히 읽히니 A 달 실패 뒤 B 달 성공이 안내를 걷으면 안 된다(2026-12-07 리뷰).
+   * 실패 안내는 이 묶음이 빌 때만 걷는다.
+   */
+  const failedMonths = useRef(new Set<string>());
 
   const loadMonths = (monthKey: string) => {
     const months = [monthKey, shiftMonthKey(monthKey, 1)].filter(
@@ -40,28 +45,40 @@ export function useRoomAvailability(args: {
     for (const month of months) requestedMonths.current.add(month);
     const from = `${months[0]}-01`;
     const toExclusive = `${shiftMonthKey(months[months.length - 1], 1)}-01`;
+    // 다시 열 때 재시도할 수 있게 표시를 거둔다. 그동안은 막힌 채로 둔다.
+    const markFailed = () => {
+      for (const month of months) {
+        requestedMonths.current.delete(month);
+        failedMonths.current.add(month);
+      }
+      setFailed(true);
+    };
     void loadRoomAvailability({
       excludeReservationId: args.excludeReservationId,
       from,
       roomIds: args.roomIds,
       roomKey: args.roomKey,
       toExclusive,
-    }).then((result) => {
-      if (!result.ok) {
-        // 다시 열 때 재시도할 수 있게 표시를 거둔다. 그동안은 막힌 채로 둔다.
-        for (const month of months) requestedMonths.current.delete(month);
-        setFailed(true);
-        return;
-      }
-      const taken = new Set([...result.booked, ...result.unsellable]);
-      setNightState((previous) => {
-        const next = new Map(previous);
-        for (const night of stayNights(from, toExclusive)) {
-          next.set(night, taken.has(night) ? "taken" : "free");
+    })
+      .then((result) => {
+        if (!result.ok) {
+          markFailed();
+          return;
         }
-        return next;
-      });
-    });
+        // 이 달들의 실패는 지운다 — 실패한 달이 하나도 안 남았을 때만 안내를 걷는다(2026-12-07).
+        for (const month of months) failedMonths.current.delete(month);
+        setFailed(failedMonths.current.size > 0);
+        const taken = new Set([...result.booked, ...result.unsellable]);
+        setNightState((previous) => {
+          const next = new Map(previous);
+          for (const night of stayNights(from, toExclusive)) {
+            next.set(night, taken.has(night) ? "taken" : "free");
+          }
+          return next;
+        });
+      })
+      // 네트워크 · 서버가 던져도 실패와 똑같이 — 달 표시를 거두고 안내를 띄운다(밤은 막힌 채).
+      .catch(markFailed);
   };
 
   // 열릴 때 한 번만 — 이후는 피커의 달 이동이 부른다.

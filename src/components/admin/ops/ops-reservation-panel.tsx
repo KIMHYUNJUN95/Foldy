@@ -13,6 +13,11 @@ import {
   submitReservationCancel,
   type CancelReservationResult,
 } from "@/actions/ops-calendar";
+import {
+  OPS_WRITE_UNCONFIRMED,
+  settleOpsAction,
+  type OpsWriteUnconfirmed,
+} from "@/components/admin/ops/ops-write-tracker";
 import { useRouter } from "next/navigation";
 import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11y";
 import {
@@ -20,6 +25,7 @@ import {
   type ReservationEditCopy,
 } from "@/components/admin/ops/ops-reservation-edit";
 import type { OpsCalendarBar } from "@/lib/ops-calendar";
+import { BOOKING_LIMITS } from "@/lib/ops-manual-booking";
 import { hasGuestContactDetails, type OpsReservationDetail } from "@/lib/ops-reservation-detail";
 import { formatPhoneDisplay } from "@/lib/phone-format";
 import { spwDate, type SpwCopy } from "@/components/admin/ops/ops-price-panel";
@@ -93,6 +99,7 @@ export type ReservationCardCopy = ReservationEditCopy & ReservationMoveCopy & Re
   rcErrBeds24: string;
   rcErrCooldown: string;
   rcErrNotApplied: string;
+  rcErrBadReason: string;
   rpTitle: string;
   rpLoading: string;
   rpLoadFailed: string;
@@ -140,8 +147,13 @@ const CHANNEL_LABEL: Record<string, string> = {
   manual: "Direct",
 };
 
-export function reservationCancelErrorText(copy: ReservationCardCopy, result: Extract<CancelReservationResult, { ok: false }>) {
+export function reservationCancelErrorText(
+  copy: ReservationCardCopy,
+  result: Extract<CancelReservationResult, { ok: false }> | OpsWriteUnconfirmed,
+) {
   switch (result.error) {
+    case "unconfirmed":
+      return copy.rsErrUnconfirmed;
     case "forbidden":
       return copy.rcErrForbidden;
     case "not_found":
@@ -156,6 +168,8 @@ export function reservationCancelErrorText(copy: ReservationCardCopy, result: Ex
       return copy.rcErrCooldown;
     case "not_applied":
       return copy.rcErrNotApplied;
+    case "bad_reason":
+      return copy.rcErrBadReason;
     default:
       return copy.rcErrBeds24;
   }
@@ -274,11 +288,16 @@ export function OpsReservationPanel({
   // 누른 한 건만 읽는다. 머리글은 격자 값으로 먼저 그려 두었으므로 기다리는 동안도 비지 않는다.
   useEffect(() => {
     let alive = true;
-    void loadReservationDetail(bar.id).then((result) => {
-      if (!alive) return;
-      if (result.ok) setDetail(result.detail);
-      else setLoadFailed(true);
-    });
+    void loadReservationDetail(bar.id)
+      .then((result) => {
+        if (!alive) return;
+        if (result.ok) setDetail(result.detail);
+        else setLoadFailed(true);
+      })
+      // 네트워크 · 서버가 던지면 「불러오는 중」에 멈추지 않고 실패 안내로(2026-12-07).
+      .catch(() => {
+        if (alive) setLoadFailed(true);
+      });
     return () => {
       alive = false;
     };
@@ -287,7 +306,11 @@ export function OpsReservationPanel({
   const cancel = () => {
     setMessage(copy.rcPending);
     startTransition(async () => {
-      const result = await submitReservationCancel({ reason, reservationId: bar.id });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () => submitReservationCancel({ reason, reservationId: bar.id }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         setMessage(copy.rcDone);
         // 우리 표를 못 맞췄으면 닫지 않고 「반영 지연」을 보여 준다 — 격자에 막대가 남아 있어 또 취소하려 들지 않게.
@@ -305,10 +328,14 @@ export function OpsReservationPanel({
   };
 
   const copyValue = (key: string, value: string) => {
-    void navigator.clipboard?.writeText(value).then(() => {
-      setCopied(key);
-      window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500);
-    });
+    // 권한 거부 · 보안 문맥이 아니면 거절된다 — 「복사됨」을 띄우지 않고 조용히 둔다(2026-12-07, 처리 안 된 거절 막기).
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => {
+        setCopied(key);
+        window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500);
+      })
+      .catch(() => undefined);
   };
 
   /** 값이 있는 줄만. 복사가 필요한 값(연락처·번호)에는 복사 버튼을 붙인다. */
@@ -701,6 +728,7 @@ export function OpsReservationPanel({
                   className="spw-field__area"
                   disabled={pending}
                   id="opsrp-reason"
+                  maxLength={BOOKING_LIMITS.maxCancelReason}
                   onChange={(event) => setReason(event.target.value)}
                   placeholder={copy.rcReasonPlaceholder}
                   rows={2}

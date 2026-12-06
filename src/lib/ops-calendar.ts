@@ -35,6 +35,7 @@ import {
   type OpsMergedRate,
 } from "@/lib/ops-rate-merge";
 import { buildBlockRanges } from "@/lib/ops-block-ranges";
+import { opsCalendarReadFailures } from "@/lib/ops-calendar-read-failures";
 import { loadUnitFullReadAt, loadUnitFullReadAtOrNull, withFullReadAt } from "@/lib/beds24/property-rates-state";
 import {
   attributePriceConversions,
@@ -1196,6 +1197,11 @@ export async function getOpsCalendarData(
   }
 
   return {
+    /**
+     * 실패한 읽기(2026-12-07 점검) — 차단 · 요금 읽기가 실패하면 격자는 비어 「막힌 날 없음 · 가격 없음」처럼 보인다.
+     * 화면이 경고를 띄운다(`opsCalendarReadFailedText`). 빈 목록 = 다 읽었다.
+     */
+    readFailed: opsCalendarReadFailures({ blocksError: blocksResult.error, ratesError: ratesResult.error }),
     /** 「예약 표시」 항목별 건수(보이는 객실 · 이 창). */
     statusCounts,
     /** 요금이 한 칸이라도 있는가. 하나도 없으면 화면이 「아직 안 들어옴」을 알린다. */

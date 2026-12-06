@@ -3638,3 +3638,51 @@ HIG 캔버스 「A2Sales-*」 승인 후 구현. 크기 · 대비만 바꾸고 �
   - 서버가 그래도 거절하면 `errBkTooManyRanges`(`{max}` 치환)를 `blockErrorText()` 가 보여 준다.
 - **문구**(`opsAdmin.calendar`, ko · ja · en): `bkLimitTitle` · `bkLimitBody` · `bkLimitHint` · `bkLimitFoot`(차단), `bkReleaseLimitTitle` · `bkReleaseLimitBody`(해제), 서버 실패용 `errBkTooManyRanges`. 자리표시는 `{max}` `{ranges}` `{over}` + `fillBlockLimitText()`(함수 값 없음). 처음 넣었던 `bkRangeLimitNote` · `bkReleaseRangeLimitNote` 는 지웠다.
 - **테스트**: `src/lib/__tests__/ops-block-limits.test.ts`(60 통과 · 61 초과 · 구간 세기 · `{over}` 계산(61→1 · 75→15) · 세 언어 새 키 · 채운 뒤 `{` 가 안 남음 · `blockErrorText` 치환), `ops-manual-booking-concurrency.test.ts`(`submitRoomBlock` 61구간 → `too_many_ranges`, Beds24 · 잠금 호출 없음).
+
+## 점검 수정 — 읽기 실패 경고 · 건물 이름 · 던짐 처리 · 노쇼 취소 · 이전 값 읽기 · 입력 상한 (2026-12-07, 기능별 점검)
+
+2026-12-03 읽기 전용 점검(중간 4 · 의도 확인 1 · 낮음 여럿) 중 추천 묶음 2 · 3 · 4 · 6 · 7 · 9 와 5(사용자 결정: 막기)를 고쳤다.
+1번(회사 건물 이름이 코드에 박힌 것 — `ops-urgent-vacant.ts` · `ops-sales-summary.ts` · `ops-large-rooms.ts`)은 회사 설정 칸 + 운영
+마이그레이션이 필요해 따로 한다. 8번(예약 수정 POST 예외 뒤 다시 읽기)은 이번 범위 밖.
+
+1. **요금 · 차단 읽기 실패를 화면에 알린다(점검 2).** 전에는 `console.error` 만 하고 빈 격자를 그려, 직원이 「차단 없음 · 가격 없음」으로
+   믿을 수 있었다. `loadOpsCalendar` 결과에 `readFailed: ("rates" | "blocks")[]`(`src/lib/ops-calendar-read-failures.ts` —
+   `opsCalendarReadFailures()` · 문구 고르기 `opsCalendarReadFailedText()`). PC 격자는 기존 `.scw-notice`(`role="status"`, 막지 않음 —
+   요금 실패 때는 「가격 없음」 안내를 숨김), 모바일은 범례 줄 위 `.mps-note.warn`. 요금 읽기가 실패하면 Beds24 에서 건 차단(blackout)도
+   요금 표에서 오므로 **요금 실패 = `readFailedBoth`**(「차단도 일부 빠졌을 수 있음」), 차단만 실패 = `readFailedBlocks`.
+   문구 `opsAdmin.calendar.readFailedTitle` · `readFailedBlocks` · `readFailedBoth`(ko · ja · en).
+2. **건물 이름은 그 언어로(점검 3).** PC 옮기기 완료 알림 · 초안 안내 · 최소 숙박 툴팁은 `bRoom()`, 모바일 옮기기 완료 알림은
+   `useRoomPlaceLabel()`. 서버 · 이력으로 보내는 값은 원래 이름 그대로.
+3. **서버 액션이 던져도 「반영 중」에 멈추지 않는다(점검 4 · 9).** 공용 `settleOpsAction(run, fallback)` · `submitOpsWrite()`
+   (`src/components/admin/ops/ops-write-tracker.ts`) — 던지면 호출한 쪽이 준 실패 결과로 바꿔, 미리 바꾼 값을 되돌리고 대기 표시를
+   풀고 실패 문구를 보인다. **던짐은 「결과 모름」이다** — 서버가 Beds24 에 이미 반영한 뒤 응답만 잃었을 수 있으므로 「아무것도 안 됐다」고
+   단정하지 않는다: 수기 예약 → `unconfirmed`(기존 `mbErrUnconfirmed`, 같은 패널에서 다시 누르면 같은 요청 키), 예약 수정 · 옮기기 ·
+   취소 · 옮기기 되돌리기 · 이력 되돌리기 → `unconfirmed`(공용 `rsErrUnconfirmed` 「됐는지 확인하지 못했어요. 다시 하기 전에 Beds24 에서
+   확인해 주세요.」, 상수 `OPS_WRITE_UNCONFIRMED`). 격자 `runWrite`(PC · 모바일, 가격 · 최소 숙박 접수)는 다시 보내도 같은 값이라
+   `enqueue_failed`, 차단/해제는 `beds24_unavailable`, 이력 「지금 보내기」는 대기 전송을 깨우기만 해 다시 눌러도 안전하므로 기존 실패 문구. 읽기: 칸 이력 · 가격 전환 목록 · `?resv` 열기 · 이력
+   패널(`loadChanges` · `loadSends` · 첫 읽기) · OTA 바로가기 · 최근 예약 · 예약 상세 · 빈 방 조회(`use-room-availability` 는 실패한 달 묶음이
+   비었을 때만 `failed` 를 지운다). 성공 햅틱은 그대로 서버가 성공이라고 한 뒤에만. 그 밖에: 옮길 후보에 날짜 키(`예약번호|도착일`)를 붙여 날짜를 바꾸면
+   예전 후보를 쓰지 않음, 이력 「지금 보내기」 `finally`, 클립보드 거절 처리.
+4. **노쇼 예약은 취소하지 않는다(점검 5, 사용자 결정 2026-12-07).** `submitReservationCancel` 이 `cancelled` 와 함께 `no_show` 도
+   `already_cancelled` 로 거절 — 수정 · 옮기기와 같은 기준. 화면은 원래 노쇼를 취소처럼 보여 취소 단추가 없었고, 서버만 비어 있었다.
+   노쇼 기록(노쇼 요금 · 채널 정산 근거)을 지키려는 것. 잘못 들어간 노쇼는 Beds24 에서 상태를 바꾸면 웹훅으로 따라온다.
+5. **가격 작업의 이전 값(되돌리기용)을 못 읽으면 보내지 않는다(점검 6).** 전에는 그래도 보내서 되돌리기가 0칸이 됐다.
+   `price-job-worker.ts` — 읽기 실패 시 본 작업과 흡수한 형제 작업을 모두 `queued`(`started_at: null`)로 되돌리고 다음 차례에 처음부터.
+   `MAX_BEFORE_READ_ATTEMPTS = 5` 번째도 실패하면 모두 `failed` · `error: "before_read_failed"` — 이력 패널 빨간 줄에 「이전 값을 읽지
+   못해 보내지 않았어요 — 다시 입력해 주세요」(`hsReasons.before_read_failed`). 실패한 작업을 다시 보내는 단추는 없다(다시 입력).
+   그리고 **회사마다 따로 돈다**(`runNextScopedPriceJob`, `price-job-targets.ts`) — 한 회사가 던져도 로그만 남기고 다음 회사로 넘어간다.
+   아무 회사도 못 돌았으면 첫 오류를 다시 던져 「지금 보내기」 실패 · 크론 오류 표시는 그대로.
+6. **서버 입력 검사(점검 7).** `BOOKING_LIMITS`(`src/lib/ops-manual-booking.ts`) — 성인 · 아이 각 99, 총액 1조(통화와 상관없는
+   쓰레기 값 막기용), 이름 200 · 이메일 254 · 전화 50 · 메모 2000 · 취소 사유 500자. 없는 날짜(`2026-02-31`)는 되돌려 읽어 거절
+   (`isRealCalendarDate`). 예약 수정은 이름 · 이메일 · 전화 · 메모가 문자열 또는 null 인지 보고, null 은 「지우기」(`""`)로 — 원래 비어
+   있으면 그 칸은 빠진다. 이미 2000자를 넘는 채널 메모는 원래 길이까지 허용하고 더 늘리는 것만 거절. 수기 예약의 비어 온 연락처 · 메모는
+   `""` 로(전에는 `.trim()` TypeError → 요청이 「결과 모름」에 묶임). 새 오류 `bad_text`(`mbErrBadText` 「입력한 글이 너무 길어요」) ·
+   `bad_reason`(`rcErrBadReason` 「취소 사유는 500자까지」). 상한 초과 인원 · 금액 · 없는 날짜는 기존 `bad_occupancy` · `bad_price` ·
+   `bad_dates` 를 다시 쓴다. 입력칸(PC · 모바일 수기 예약 · 예약 수정 · 취소 사유 · 공용 `MswPhoneInput`)에 같은 `maxLength`, PC 인원
+   단추는 99 에서 멈춘다.
+
+회귀 테스트: `ops-calendar-read-failures.test.ts`(요금만 실패해도 Both) · `src/components/admin/ops/__tests__/ops-write-submit.test.ts`(던짐 → 실패 결과) ·
+`ops-write-unconfirmed.test.ts`(던짐 → `unconfirmed`) ·
+`beds24-price-job-before-read.test.ts`(보내지 않음 · 형제 흡수 후 되돌림 · 5번째 `failed`) · `beds24-price-job-targets.test.ts`(한 회사
+실패가 다음 회사를 막지 않음) · `ops-booking-input-limits.test.ts` · `ops-manual-booking-concurrency.test.ts`(노쇼 취소 거절 · 사유 ·
+없는 날짜 · 긴 이메일 · 타입 · 비어 온 연락처 · `notes: null`).

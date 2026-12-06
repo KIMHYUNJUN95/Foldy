@@ -3,10 +3,11 @@
 import { useMemo, useState, useTransition } from "react";
 import { X } from "lucide-react";
 import { submitManualBooking, type ManualBookingResult } from "@/actions/ops-calendar";
+import { OPS_WRITE_UNCONFIRMED, settleOpsAction } from "@/components/admin/ops/ops-write-tracker";
 import { useRoomAvailability } from "@/components/admin/ops/use-room-availability";
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
 import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11y";
-import { MAX_STAY_NIGHTS, stayNights, validateManualBooking } from "@/lib/ops-manual-booking";
+import { BOOKING_LIMITS, MAX_STAY_NIGHTS, stayNights, validateManualBooking } from "@/lib/ops-manual-booking";
 import { formatPhoneInput } from "@/lib/phone-format";
 import { spwDate, type SpwCopy } from "@/components/admin/ops/ops-price-panel";
 import "./ops-calendar-panels-white.css";
@@ -93,6 +94,7 @@ export type BookingPanelCopy = {
   mbErrBadDates: string;
   mbErrPastArrival: string;
   mbErrBadPrice: string;
+  mbErrBadText: string;
   mbErrBadOccupancy: string;
   mbErrStayTooLong: string;
   mbErrForbidden: string;
@@ -147,6 +149,8 @@ export function bookingErrorText(copy: BookingPanelCopy, result: Extract<ManualB
       return copy.mbErrPastArrival;
     case "bad_price":
       return copy.mbErrBadPrice;
+    case "bad_text":
+      return copy.mbErrBadText;
     case "bad_occupancy":
       return copy.mbErrBadOccupancy;
     case "stay_too_long":
@@ -271,14 +275,19 @@ export function OpsBookingPanel({
   const submit = () => {
     setMessage(copy.mbPending);
     startTransition(async () => {
-      const result = await submitManualBooking({
-        comments,
-        guestEmail,
-        guestPhone,
-        input,
-        requestKey,
-        roomIds: room.roomIds,
-      });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () =>
+          submitManualBooking({
+            comments,
+            guestEmail,
+            guestPhone,
+            input,
+            requestKey,
+            roomIds: room.roomIds,
+          }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         setMessage(copy.mbDone);
         onClose();
@@ -315,8 +324,8 @@ export function OpsBookingPanel({
         <button
           aria-label={copy.spwPlus.replace("{label}", label)}
           className="spw-step__btn"
-          disabled={pending}
-          onClick={() => set(value + 1)}
+          disabled={pending || value >= BOOKING_LIMITS.maxGuests}
+          onClick={() => set(Math.min(BOOKING_LIMITS.maxGuests, value + 1))}
           type="button"
         >
           +
@@ -401,6 +410,7 @@ export function OpsBookingPanel({
               aria-required="true"
               className="spw-field__in"
               id="opsbk-guest"
+              maxLength={BOOKING_LIMITS.maxGuestName}
               onChange={(event) => setGuestName(event.target.value)}
               placeholder={copy.mbGuestPlaceholder}
               type="text"
@@ -422,6 +432,7 @@ export function OpsBookingPanel({
                 autoComplete="off"
                 className="spw-field__in is-sm"
                 id="opsbk-email"
+                maxLength={BOOKING_LIMITS.maxEmail}
                 onChange={(event) => setGuestEmail(event.target.value)}
                 placeholder="name@mail.com"
                 type="email"
@@ -438,6 +449,7 @@ export function OpsBookingPanel({
                 className="spw-field__in is-sm is-mono"
                 id="opsbk-phone"
                 inputMode="tel"
+                maxLength={BOOKING_LIMITS.maxPhone}
                 onChange={(event) => setGuestPhone(formatPhoneInput(event.target.value))}
                 placeholder="+81"
                 type="tel"
@@ -552,6 +564,7 @@ export function OpsBookingPanel({
             <textarea
               className="spw-field__area"
               id="opsbk-comments"
+              maxLength={BOOKING_LIMITS.maxNotes}
               onChange={(event) => setComments(event.target.value)}
               placeholder={copy.mbCommentsPlaceholder}
               rows={2}

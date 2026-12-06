@@ -34,7 +34,9 @@ export type ManualBookingError =
   | "past_arrival"
   | "bad_price"
   | "bad_occupancy"
-  | "stay_too_long";
+  | "stay_too_long"
+  /** 글이 너무 길거나 문자열이 아니다(이름 · 이메일 · 전화 · 메모, 2026-12-07). */
+  | "bad_text";
 
 /** Beds24 예약 한 건의 최대 숙박. 실수로 1년을 잡는 것을 막는다. */
 export const MAX_STAY_NIGHTS = 60;
@@ -52,22 +54,78 @@ export type ManualBookingInput = {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * 서버 입력 상한(2026-12-07 점검) — 실제 예약이 절대 닿지 않는 값이다. 회사 · 통화와 무관한 일반 상한이라
+ * 어느 회사에도 같다(금액은 통화 단위를 가정하지 않은 숫자 천장). 터무니없는 값 · 거대한 글이 Beds24 와 우리 표로 가는 것을 막는다.
+ */
+export const BOOKING_LIMITS = {
+  maxCancelReason: 500,
+  maxEmail: 254,
+  maxGuestName: 200,
+  /** 성인 · 아이 **각각**. */
+  maxGuests: 99,
+  maxNotes: 2000,
+  maxPhone: 50,
+  /** 넘침 · 쓰레기 값 막기용 천장일 뿐 — 단위가 큰 통화(VND · IDR 등)의 실제 총액도 넉넉히 통과한다. */
+  maxTotalPrice: 1_000_000_000_000,
+} as const;
+
+/** `YYYY-MM-DD` 이고 **달력에 있는 날**인가 — 정규식만으로는 `2026-02-31` 이 통과한다(되돌려 읽어 비교). */
+export function isRealCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/** 선택 글 칸 — 비었거나(`null` · `undefined` · 문자열) 상한 안이면 참. 문자열이 아니면 거짓. */
+export function isOptionalTextWithin(value: unknown, max: number): boolean {
+  if (value === null || value === undefined) return true;
+  return typeof value === "string" && value.trim().length <= max;
+}
+
+/** 수기 예약의 연락처 · 메모(입력과 따로 받는 칸) 검사. */
+export function validateBookingText(fields: {
+  guestEmail: unknown;
+  guestPhone: unknown;
+  comments: unknown;
+}): "bad_text" | null {
+  if (!isOptionalTextWithin(fields.guestEmail, BOOKING_LIMITS.maxEmail)) return "bad_text";
+  if (!isOptionalTextWithin(fields.guestPhone, BOOKING_LIMITS.maxPhone)) return "bad_text";
+  if (!isOptionalTextWithin(fields.comments, BOOKING_LIMITS.maxNotes)) return "bad_text";
+  return null;
+}
+
+/** 취소 사유 — 없어도 되고, 있으면 문자열 · 상한 안. */
+export function validateCancelReason(reason: unknown): "bad_reason" | null {
+  return isOptionalTextWithin(reason, BOOKING_LIMITS.maxCancelReason) ? null : "bad_reason";
+}
+
+/** 인원 한 칸 — 정수 · `min` 이상 · 상한 이하. */
+export function isGuestCountWithin(value: unknown, min: number): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= BOOKING_LIMITS.maxGuests;
+}
+
+/** 총액 — 유한한 숫자 · 0 이상 · 상한 이하. */
+export function isTotalPriceWithin(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= BOOKING_LIMITS.maxTotalPrice;
+}
+
 export function validateManualBooking(
   input: ManualBookingInput,
   today: string,
 ): ManualBookingError | null {
-  if (!input.roomKey.trim()) return "no_room";
+  if (typeof input.roomKey !== "string" || !input.roomKey.trim()) return "no_room";
+  if (typeof input.guestName !== "string") return "bad_text";
   if (!input.guestName.trim()) return "no_guest_name";
-  if (!DATE_PATTERN.test(input.arrival) || !DATE_PATTERN.test(input.departure)) return "bad_dates";
+  if (input.guestName.trim().length > BOOKING_LIMITS.maxGuestName) return "bad_text";
+  if (!isRealCalendarDate(input.arrival) || !isRealCalendarDate(input.departure)) return "bad_dates";
   // 체크아웃은 체크인 **다음 날 이상**이다. 같은 날이면 팔 밤이 없다.
   if (input.departure <= input.arrival) return "bad_dates";
   if (input.arrival < today) return "past_arrival";
   if (stayNights(input.arrival, input.departure).length > MAX_STAY_NIGHTS) return "stay_too_long";
-  if (input.totalPrice === null || !Number.isFinite(input.totalPrice) || input.totalPrice < 0) {
-    return "bad_price";
-  }
-  if (!Number.isInteger(input.numAdult) || input.numAdult < 1) return "bad_occupancy";
-  if (!Number.isInteger(input.numChild) || input.numChild < 0) return "bad_occupancy";
+  if (!isTotalPriceWithin(input.totalPrice)) return "bad_price";
+  if (!isGuestCountWithin(input.numAdult, 1)) return "bad_occupancy";
+  if (!isGuestCountWithin(input.numChild, 0)) return "bad_occupancy";
   return null;
 }
 

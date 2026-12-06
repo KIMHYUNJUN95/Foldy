@@ -2366,6 +2366,10 @@ const FALLBACK_DICTIONARY = {
       priceMissingTitle: "Prices are not loaded yet",
       priceMissingBody:
         "Reservations and blocks are live. Price and minimum stay still come from Beds24 and have never been imported — the top two tracks stay empty until then. An empty cell is not a price of zero.",
+      // 차단 · 요금 읽기 실패(2026-12-07) — 격자가 비어 「막힌 날 없음 · 가격 없음」처럼 보이지 않게 알린다.
+      readFailedTitle: "Some data could not be loaded",
+      readFailedBlocks: "Blocks could not be read. Some nights may be blocked even if they look open — refresh the page.",
+      readFailedBoth: "Prices and minimum stays could not be read, and some blocks may be missing too. Empty or open-looking cells may not match Beds24 — refresh the page.",
       emptyTitle: "No rooms to show",
       emptyBody: "No active rooms were found for this building.",
       // ── 선택 모드 (가격 수정) ─────────────────────────────────────────
@@ -2494,6 +2498,8 @@ const FALLBACK_DICTIONARY = {
       rcErrNoBookingId: "No Beds24 reservation number on this record, so it cannot be cancelled here.",
       rcErrBeds24: "Beds24 rejected the request. Nothing was cancelled.",
       rcErrNotApplied: "Beds24 accepted the request, but reading it back shows the reservation is not cancelled. Check it in Beds24.",
+      rcErrBadReason: "The cancellation reason can be up to 500 characters.",
+      rsErrUnconfirmed: "Couldn't confirm whether it went through. Check Beds24 before trying again.",
       rcErrCooldown: "Beds24 credits are cooling down. Try again shortly.",
       rbToggle: "Recent bookings",
       rbTitle: "Recent bookings",
@@ -2754,6 +2760,7 @@ const FALLBACK_DICTIONARY = {
       hsWaitRetryAt: "auto-resend after {time}",
       hsWaitRetrySoon: "auto-resending shortly",
       hsReasons: {
+        before_read_failed: "Couldn't read previous values, so this wasn't sent. Please re-enter it.",
         beds24_unavailable: "Beds24 did not respond",
         verify_mismatch: "Read-back mismatch — not applied",
         cooldown: "Beds24 credits cooling down",
@@ -2996,6 +3003,7 @@ const FALLBACK_DICTIONARY = {
       mbErrBadDates: "Check-out must be after check-in.",
       mbErrPastArrival: "Check-in cannot be in the past.",
       mbErrBadPrice: "Enter a valid total price.",
+      mbErrBadText: "Some text is too long. Shorten it and try again.",
       mbErrBadOccupancy: "At least one adult is required.",
       mbErrStayTooLong: "A stay longer than {max} nights cannot be created here.",
       mbErrForbidden: "You do not have permission.",
@@ -12836,6 +12844,10 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       priceMissingTitle: "가격은 아직 들어오지 않았습니다",
       priceMissingBody:
         "예약과 블락은 실제 데이터입니다. 가격과 최소 숙박일은 Beds24 에서 가져와야 하는데 아직 한 번도 가져온 적이 없어 위 두 줄이 비어 있습니다. 빈칸은 0원이 아닙니다.",
+      // 차단 · 요금 읽기 실패(2026-12-07) — 격자가 비어 「막힌 날 없음 · 가격 없음」처럼 보이지 않게 알린다.
+      readFailedTitle: "일부 정보를 불러오지 못했습니다",
+      readFailedBlocks: "차단을 읽지 못했습니다. 열려 보여도 막힌 날이 있을 수 있습니다 — 새로고침해 주세요.",
+      readFailedBoth: "가격 · 최소 숙박을 읽지 못했고, 차단도 일부 빠졌을 수 있습니다. 비어 있거나 열려 보이는 칸이 Beds24 와 다를 수 있습니다 — 새로고침해 주세요.",
       emptyTitle: "보여줄 객실이 없습니다",
       emptyBody: "이 건물에서 운영 중인 객실을 찾지 못했습니다.",
       // ── 선택 모드 (가격 수정) ─────────────────────────────────────────
@@ -12965,6 +12977,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       rcErrNoBookingId: "이 기록에 Beds24 예약번호가 없어 여기서는 취소할 수 없습니다.",
       rcErrBeds24: "Beds24 가 요청을 거부했습니다. 아무것도 취소되지 않았습니다.",
       rcErrNotApplied: "Beds24 가 요청은 받았지만 다시 읽어 보니 취소되지 않았어요. Beds24 에서 상태를 확인해 주세요.",
+      rcErrBadReason: "취소 사유는 500자까지 적을 수 있어요.",
+      rsErrUnconfirmed: "됐는지 확인하지 못했어요. 다시 하기 전에 Beds24 에서 확인해 주세요.",
       rcErrCooldown: "Beds24 크레딧이 쉬는 중입니다. 잠시 후 다시 시도하세요.",
       rbToggle: "최근 예약",
       rbTitle: "최근 예약",
@@ -13225,6 +13239,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       hsWaitRetryAt: "{time} 이후 자동 재전송",
       hsWaitRetrySoon: "곧 자동 재전송",
       hsReasons: {
+        before_read_failed: "이전 값을 읽지 못해 보내지 않았어요 — 다시 입력해 주세요",
         beds24_unavailable: "Beds24 응답 없음",
         verify_mismatch: "되읽기 불일치 — 반영 안 됨",
         cooldown: "Beds24 크레딧 쉬는 중",
@@ -13467,6 +13482,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       mbErrBadDates: "체크아웃은 체크인 다음 날부터입니다.",
       mbErrPastArrival: "지난 날짜로는 만들 수 없습니다.",
       mbErrBadPrice: "총액을 올바르게 적어 주세요.",
+      mbErrBadText: "입력한 글이 너무 길어요. 줄여서 다시 시도해 주세요.",
       mbErrBadOccupancy: "성인은 최소 1명입니다.",
       mbErrStayTooLong: "{max}박을 넘는 예약은 여기서 만들 수 없습니다.",
       mbErrForbidden: "권한이 없습니다.",
@@ -23132,6 +23148,10 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       priceMissingTitle: "料金はまだ取り込まれていません",
       priceMissingBody:
         "予約とブロックは実データです。料金と最低宿泊日数は Beds24 から取得する必要がありますが、まだ一度も取り込んでいないため上の2行は空です。空欄は0円ではありません。",
+      // 차단 · 요금 읽기 실패(2026-12-07) — 격자가 비어 「막힌 날 없음 · 가격 없음」처럼 보이지 않게 알린다.
+      readFailedTitle: "一部のデータを読み込めませんでした",
+      readFailedBlocks: "ブロックを読み込めませんでした。空いて見えてもブロックされている日があるかもしれません — ページを再読み込みしてください。",
+      readFailedBoth: "料金・最低宿泊日数を読み込めず、ブロックも一部表示されていない可能性があります。空欄や空いて見える日が Beds24 と異なる可能性があります — ページを再読み込みしてください。",
       emptyTitle: "表示できる客室がありません",
       emptyBody: "この建物で稼働中の客室が見つかりませんでした。",
       // ── 선택 모드 (가격 수정) ─────────────────────────────────────────
@@ -23260,6 +23280,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       rcErrNoBookingId: "この記録に Beds24 予約番号がないため、ここではキャンセルできません。",
       rcErrBeds24: "Beds24 がリクエストを拒否しました。何もキャンセルされていません。",
       rcErrNotApplied: "Beds24 はリクエストを受け付けましたが、読み直すとキャンセルされていません。Beds24 で状態を確認してください。",
+      rcErrBadReason: "キャンセル理由は500文字までです。",
+      rsErrUnconfirmed: "反映されたか確認できませんでした。もう一度操作する前に Beds24 で確認してください。",
       rcErrCooldown: "Beds24 のクレジットが回復待ちです。しばらくしてから再試行してください。",
       rbToggle: "最近の予約",
       rbTitle: "最近の予約",
@@ -23520,6 +23542,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       hsWaitRetryAt: "{time} 以降に自動再送信",
       hsWaitRetrySoon: "まもなく自動再送信",
       hsReasons: {
+        before_read_failed: "変更前の値を読めず送信しませんでした。もう一度入力してください",
         beds24_unavailable: "Beds24 が応答しません",
         verify_mismatch: "読み返し不一致 — 未反映",
         cooldown: "Beds24 クレジット回復待ち",
@@ -23762,6 +23785,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       mbErrBadDates: "チェックアウトはチェックインの翌日以降です。",
       mbErrPastArrival: "過去の日付では作成できません。",
       mbErrBadPrice: "合計金額を正しく入力してください。",
+      mbErrBadText: "入力が長すぎます。短くしてもう一度お試しください。",
       mbErrBadOccupancy: "大人は最低1名です。",
       mbErrStayTooLong: "{max}泊を超える予約はここでは作成できません。",
       mbErrForbidden: "権限がありません。",

@@ -39,6 +39,8 @@ import {
   resolveStayUnit,
   splitGuestName,
   stayNights,
+  validateBookingText,
+  validateCancelReason,
   validateManualBooking,
   type ManualBookingError,
   type ManualBookingInput,
@@ -845,7 +847,9 @@ async function submitManualBookingInScope(args: {
   if (!/^[A-Za-z0-9-]{8,64}$/.test(requestKey)) return { error: "beds24_failed", detail: "bad_request_key", ok: false };
 
   const today = toJstDateString(new Date());
-  const invalid = validateManualBooking(args.input, today);
+  const invalid =
+    validateManualBooking(args.input, today) ??
+    validateBookingText({ comments: args.comments, guestEmail: args.guestEmail, guestPhone: args.guestPhone });
   if (invalid) return { error: invalid, ok: false };
 
   const nights = stayNights(args.input.arrival, args.input.departure);
@@ -1014,20 +1018,21 @@ async function submitManualBookingInScope(args: {
         .is("booking_id", null);
 
     const { firstName, lastName } = splitGuestName(args.input.guestName);
+    // 연락처 · 메모는 비어 올 수 있다(`validateBookingText` 가 null · undefined 를 허용) — 여기서 던지면 요청 키가 잡힌 채 「모름」이 된다.
     let created: Awaited<ReturnType<typeof postBeds24Booking>>;
     try {
       created = await postBeds24Booking(
         {
           apiSource: "Direct",
           arrival: args.input.arrival,
-          comments: args.comments.trim(),
+          comments: (args.comments ?? "").trim(),
           departure: args.input.departure,
-          email: args.guestEmail.trim(),
+          email: (args.guestEmail ?? "").trim(),
           firstName,
           lastName,
           numAdult: args.input.numAdult,
           numChild: args.input.numChild,
-          phone: args.guestPhone.trim(),
+          phone: (args.guestPhone ?? "").trim(),
           price: args.input.totalPrice ?? 0,
           propertyId,
           roomId: Number(resolved.externalRoomId),
@@ -1285,6 +1290,13 @@ async function submitReservationEditInScope(args: {
     const same =
       typeof value === "string" && typeof before === "string" ? value.trim() === before.trim() : value === before;
     if (!same) (changes as Record<string, unknown>)[key] = typeof value === "string" ? value.trim() : value;
+  }
+  // 글 칸의 `null` 은 「지우기」다 — Beds24 에는 빈 문자열로 보낸다(타입 · 길이는 `validateBookingEdit` 가 본다).
+  for (const key of ["email", "phone", "notes"] as const) {
+    if (key in changes && changes[key] === null) {
+      if (original[key] === "") delete changes[key];
+      else changes[key] = "";
+    }
   }
 
   const today = toJstDateString(new Date());
@@ -1877,7 +1889,10 @@ export type CancelReservationResult =
       error:
         | "forbidden"
         | "not_found"
+        /** 이미 취소됐거나 노쇼다(2026-12-07 — 노쇼도 취소하지 않는다. 수정 · 옮기기와 같은 기준). */
         | "already_cancelled"
+        /** 취소 사유가 문자열이 아니거나 너무 길다(`BOOKING_LIMITS.maxCancelReason`, 2026-12-07). */
+        | "bad_reason"
         | "pending"
         | "no_booking_id"
         | "beds24_failed"
@@ -1901,6 +1916,8 @@ async function submitReservationCancelInScope(args: {
   const session = await requireOpsWriter();
   if (!session) return { error: "forbidden", ok: false };
   updateBeds24CreditScope({ actor: userCreditActor(session.user), organizationId: session.organization.id });
+  const badReason = validateCancelReason(args.reason);
+  if (badReason) return { error: badReason, ok: false };
 
   const supabase = getSupabaseServiceClient();
   const found = await supabase
@@ -1912,7 +1929,8 @@ async function submitReservationCancelInScope(args: {
   if (found.error || !found.data) return { error: "not_found", ok: false };
 
   const row = found.data as { id: string; status: string; raw_payload: unknown };
-  if (row.status === "cancelled") return { error: "already_cancelled", ok: false };
+  // 노쇼도 막는다 — 수정 · 옮기기와 같은 기준이고, 화면도 노쇼 막대를 취소처럼 그린다(2026-12-07 사용자 결정).
+  if (row.status === "cancelled" || row.status === "no_show") return { error: "already_cancelled", ok: false };
   if (isPendingReservationRow(row)) return { error: "pending", ok: false };
 
   const bookingId = readBeds24CancelTargetId(row.raw_payload);

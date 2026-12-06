@@ -27,7 +27,7 @@ import { OpsPriceWinsPanel } from "@/components/admin/ops/ops-price-wins-panel";
 import { OpsRecentBookingsPanel, recentRangeLabel } from "@/components/admin/ops/ops-recent-bookings-panel";
 import { useRecentBookings } from "@/components/admin/ops/use-recent-bookings";
 import { OpsSalesSummarySheet } from "@/components/admin/ops/ops-sales-summary-modal";
-import { watchOpsWriteJob, type OpsWriteKind, type RunOpsWrite } from "@/components/admin/ops/ops-write-tracker";
+import { OPS_WRITE_UNCONFIRMED, settleOpsAction, submitOpsWrite, watchOpsWriteJob, type OpsWriteKind, type RunOpsWrite } from "@/components/admin/ops/ops-write-tracker";
 import { Beds24LiveDot } from "@/components/shared/beds24-live-dot";
 import { haptic } from "@/lib/haptics";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
@@ -89,10 +89,11 @@ import { opsVacantRoomKeys } from "@/lib/ops-vacant-today";
 import { opsStayCellKeys } from "@/lib/ops-calendar-occupancy";
 import { opsVacantGapCells, opsVacantGaps, type OpsVacantGap, type OpsVacantGapLength, type OpsVacantGapSort } from "@/lib/ops-vacant-gaps";
 import { OpsVacantGapsPanel } from "@/components/admin/ops/ops-vacant-gaps-panel";
-import { useBuildingName } from "@/components/shared/building-names";
+import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building-names";
 import { MobileCreditNote } from "@/components/mobile/ops/beds24-credit-mobile";
 import type { Beds24CreditSnapshot } from "@/lib/beds24/credit-usage-types";
 import type { Beds24CreditCopy } from "@/lib/beds24-credit-view";
+import { opsCalendarReadFailedText, type OpsCalendarReadPart } from "@/lib/ops-calendar-read-failures";
 import "./mobile-ops-calendar.css";
 import "./mobile-ops-calendar-white.css";
 
@@ -216,6 +217,7 @@ export function MobileOpsCalendar({
   nav,
   ota,
   properties,
+  readFailed,
   rows: rowsProp,
   selectedProperties,
   staleRates,
@@ -243,6 +245,8 @@ export function MobileOpsCalendar({
    */
   ota: OpsOtaCalendarPayload | null;
   properties: PropertyPill[];
+  /** 실패한 읽기(차단 · 요금, 2026-12-07) — 있으면 격자 위에 경고 한 줄. 빈 목록 = 다 읽었다. */
+  readFailed: readonly OpsCalendarReadPart[];
   rows: OpsGridRowData[];
   selectedProperties: string[];
   staleRates: boolean;
@@ -253,6 +257,7 @@ export function MobileOpsCalendar({
   const [, startRefresh] = useTransition();
   // 건물 이름은 데이터에선 한국어 정규 명칭 — 화면에 그릴 때만 보는 사람 언어로(2026-10-22). 독채는 객실 이름 = 건물 이름이다.
   const bName = useBuildingName();
+  const bRoom = useRoomPlaceLabel();
   const roomName = (room: { propertyName: string; displayRoomLabel: string }) =>
     room.displayRoomLabel === room.propertyName ? bName(room.propertyName) : room.displayRoomLabel;
   /*
@@ -276,6 +281,7 @@ export function MobileOpsCalendar({
   const copy =
     !copyArrived || JSON.stringify(copyProp) === JSON.stringify(copyState.stable) ? copyState.stable : copyProp;
   if (copyArrived) setCopyState({ seen: copyProp, stable: copy });
+  const readFailedText = opsCalendarReadFailedText(readFailed, copy);
   const dates = useMemo(() => days.map((day) => day.date), [days]);
 
   /*
@@ -378,11 +384,14 @@ export function MobileOpsCalendar({
     if (!reservationId) return;
     url.searchParams.delete("resv");
     window.history.replaceState(window.history.state, "", url.toString());
-    void loadOpsReservationPlacement(reservationId).then((result) => {
-      // 취소 플래그를 두지 않는다 — 개발 모드 이중 실행에서 첫 실행이 주소를 떼고 정리되면
-      // 두 번째 실행은 `resv` 를 못 봐서 시트가 영영 안 열린다(데스크톱 격자와 같은 이유).
-      if (result.ok) setOverlay({ kind: "reservation", placement: result.placement });
-    });
+    void loadOpsReservationPlacement(reservationId)
+      .then((result) => {
+        // 취소 플래그를 두지 않는다 — 개발 모드 이중 실행에서 첫 실행이 주소를 떼고 정리되면
+        // 두 번째 실행은 `resv` 를 못 봐서 시트가 영영 안 열린다(데스크톱 격자와 같은 이유).
+        if (result.ok) setOverlay({ kind: "reservation", placement: result.placement });
+      })
+      // 못 찾으면 시트를 열지 않는다 — 기다리는 표시가 없어 조용히 둔다(처리 안 된 거절만 막는다).
+      .catch(() => undefined);
   }, []);
   // 필터가 방을 화면에서 지우면 그 방의 칸도 선택에서 뺀다 — 요약과 실제로 보내는 칸이 어긋나지 않게.
   // 칸 수 × 객실 수로 훑지 않는다(끄는 동안 렌더마다 돈다) — 객실 Map 으로 한 번에.
@@ -511,7 +520,10 @@ export function MobileOpsCalendar({
       days: days.length,
       properties: propertyKey ? propertyKey.split("\n") : [],
       start: windowStart,
-    }).then((result) => {
+    })
+      // 던져도(2026-12-07) 실패와 같게 — 목록이 「받는 중」에 멈추지 않는다.
+      .catch(() => ({ ok: false as const }))
+      .then((result) => {
       if (requestId !== conversionsRequestRef.current) return;
       if (!result.ok) {
         // 같은 창에서 이미 받은 목록이 있으면 그대로 둔다 — 처음부터 못 받았을 때만 실패로(데스크톱과 같다).
@@ -621,7 +633,8 @@ export function MobileOpsCalendar({
       for (const item of values) next.set(item.key, { token, value: item.value });
       return next;
     });
-    const result = await submit();
+    // 던져도(네트워크 · 서버 액션 오류) 접수 실패로 받는다 — 흐린 값이 남지 않게(2026-12-07).
+    const result = await submitOpsWrite(submit);
     if (!result.ok) {
       drop();
       return { result, settled: null };
@@ -654,13 +667,18 @@ export function MobileOpsCalendar({
   // 예약 옮기기 되돌리기 — 원래 객실 · 날짜로 같은 서버 동작을 한 번 더(PC 격자의 undoMove 와 같다).
   const undoMove = (moved: MovedReservation) => {
     showToast({ kind: "undoing", text: copy.mvPending });
-    void submitReservationMove({
-      arrival: moved.from.arrival,
-      departure: moved.from.departure,
-      reservationId: moved.reservationId,
-      targetRoomIds: moved.from.room.roomIds,
-      targetRoomKey: moved.from.room.roomKey,
-    }).then((result) => {
+    // 던져도 「되돌리는 중」 알림에 멈추지 않게 — 결과를 모르니 「확인하지 못함」 문구로(2026-12-07, 데스크톱과 같다).
+    void settleOpsAction(
+      () =>
+        submitReservationMove({
+          arrival: moved.from.arrival,
+          departure: moved.from.departure,
+          reservationId: moved.reservationId,
+          targetRoomIds: moved.from.room.roomIds,
+          targetRoomKey: moved.from.room.roomKey,
+        }),
+      OPS_WRITE_UNCONFIRMED,
+    ).then((result) => {
       if (result.ok) {
         showToast({ kind: "done", text: copy.mvUndone });
         startRefresh(() => router.refresh());
@@ -697,9 +715,16 @@ export function MobileOpsCalendar({
     toastSeqRef.current += 1;
     const id = toastSeqRef.current;
     setToast({ count, id, kind: "undoing", text: copy.mtUndoing.replace("{n}", String(count)) });
-    const result = target.blockAt
-      ? await revertBlockChange({ at: target.blockAt })
-      : await revertPriceJob({ jobId: target.jobId ?? "" });
+    let result: Awaited<ReturnType<typeof revertBlockChange>> | Awaited<ReturnType<typeof revertPriceJob>>;
+    try {
+      result = target.blockAt
+        ? await revertBlockChange({ at: target.blockAt })
+        : await revertPriceJob({ jobId: target.jobId ?? "" });
+    } catch {
+      // 던지면 「되돌리는 중」 알림이 멈추지 않게 실패로 바꾼다(2026-12-07).
+      setToast((current) => (current?.id === id ? { ...current, kind: "failed", text: copy.mtUndoFailed } : current));
+      return;
+    }
     setToast((current) =>
       current?.id === id
         ? {
@@ -811,9 +836,12 @@ export function MobileOpsCalendar({
     const room = rowByKey.get(cellHistoryTarget.roomKey)?.room;
     if (!room || room.roomIds.length === 0) return;
     let live = true;
-    void fetchOpsCellHistory({ date: cellHistoryTarget.date, roomIds: room.roomIds }).then((result) => {
-      if (live && result.ok) setCellHistory({ history: result.history, key: cellHistoryKey });
-    });
+    void fetchOpsCellHistory({ date: cellHistoryTarget.date, roomIds: room.roomIds })
+      .then((result) => {
+        if (live && result.ok) setCellHistory({ history: result.history, key: cellHistoryKey });
+      })
+      // 실패와 같게 둔다(처리 안 된 거절만 막는다).
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -1678,6 +1706,16 @@ export function MobileOpsCalendar({
         )}
       </div>
 
+      {/* 차단 · 요금 읽기 실패(2026-12-07) — 격자가 비어 「막힌 날 없음 · 가격 없음」으로 읽히지 않게. 막지는 않는다. */}
+      {readFailedText !== null && (
+        <p className="mps-note warn" role="status">
+          <i aria-hidden="true" />
+          <span>
+            <b>{copy.readFailedTitle}</b> {readFailedText}
+          </span>
+        </p>
+      )}
+
       {/* 상태 · 범례 한 줄 — 가격 신선도 · 실시간 점 · 반영 중 · 범례(데스크톱 위 줄 오른쪽 + 범례 줄). 넓은 화면에서도
           이 한 줄뿐이다(예전 범례를 따로 두지 않는다). */}
       <div aria-label={copy.mLegend} className="mops-meta" data-text-fixed="">
@@ -2030,9 +2068,11 @@ export function MobileOpsCalendar({
               ? () => {
                   const id = toast.openReservationId!;
                   setToast(null);
-                  void loadOpsReservationPlacement(id).then((result) => {
-                    if (result.ok) setOverlay({ kind: "reservation", placement: result.placement });
-                  });
+                  void loadOpsReservationPlacement(id)
+                    .then((result) => {
+                      if (result.ok) setOverlay({ kind: "reservation", placement: result.placement });
+                    })
+                    .catch(() => undefined);
                 }
               : toast.kind === "done" && toast.move
               ? () => undoMove(toast.move!)
@@ -2391,8 +2431,8 @@ export function MobileOpsCalendar({
                   move: moved,
                   text: (datesMoved ? copy.mvDoneDate : copy.mvDone)
                     .replace("{guest}", moved.guestName)
-                    .replace("{from}", moved.from.room.label)
-                    .replace("{to}", moved.to.room.label)
+                    .replace("{from}", bRoom(moved.from.room.label))
+                    .replace("{to}", bRoom(moved.to.room.label))
                     .replace("{in}", `${Number(moved.to.arrival.slice(5, 7))}/${Number(moved.to.arrival.slice(8, 10))}`),
                 });
                 startRefresh(() => router.refresh());

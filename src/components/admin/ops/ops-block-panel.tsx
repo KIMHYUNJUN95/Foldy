@@ -6,8 +6,10 @@ import {
   submitRoomUnblock,
   type BlockChangeCell,
   type BlockChangeError,
+  type BlockChangeResult,
   type BlockPurpose,
 } from "@/actions/ops-calendar";
+import { settleOpsAction } from "@/components/admin/ops/ops-write-tracker";
 import { exceedsBlockRangeLimit, fillBlockLimitText, MAX_BLOCK_RANGES } from "@/lib/ops-block-limits";
 import { groupSelectionIntoRanges } from "@/lib/ops-calendar-selection";
 import {
@@ -187,10 +189,14 @@ export function OpsBlockPanel({
     setMessage(copy.bkPending);
     setConfirming(false);
     startTransition(async () => {
-      const result =
-        mode === "block"
-          ? await submitRoomBlock({ cells: targets, memo: memo.trim() || null, purpose })
-          : await submitRoomUnblock({ cells: targets });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 늘 쓰던 실패 문구로(`settleOpsAction`).
+      const result = await settleOpsAction<BlockChangeResult>(
+        () =>
+          mode === "block"
+            ? submitRoomBlock({ cells: targets, memo: memo.trim() || null, purpose })
+            : submitRoomUnblock({ cells: targets }),
+        { error: "beds24_unavailable", ok: false },
+      );
       if (result.ok) {
         setMessage(mode === "block" ? copy.bkDoneBlock : copy.bkDoneRelease);
         if (mode === "block") {

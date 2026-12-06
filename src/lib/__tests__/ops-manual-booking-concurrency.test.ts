@@ -455,3 +455,117 @@ describe("submitRoomBlock — 방 잠금 · 바뀐 밤만 이력", () => {
     expect(unblockPayload[0].calendar.map((segment) => [segment.from, segment.to])).toEqual([["2030-01-10", "2030-01-10"]]);
   });
 });
+
+describe("2026-12-07 점검 — 취소 · 입력 검증(서버)", () => {
+  const seedReservation = (status: string) => {
+    fake.tables.reservations = [
+      {
+        check_in_date: "2030-01-10",
+        check_out_date: "2030-01-11",
+        guest_name: "Kim Guest",
+        id: "res-x",
+        organization_id: "org-1",
+        raw_payload: { bookId: 902, numAdult: 1, numChild: 0, price: 10000, roomId: 5001, status: 1 },
+        source: "beds24",
+        status,
+      },
+    ];
+  };
+
+  it("노쇼 예약은 취소하지 않는다 — already_cancelled, Beds24 를 부르지 않는다", async () => {
+    seedReservation("no_show");
+    const result = await submitReservationCancel({ reservationId: "res-x" });
+    expect(result).toEqual({ error: "already_cancelled", ok: false });
+    expect(postBookingCancel).not.toHaveBeenCalled();
+  });
+
+  it("취소 사유가 너무 길거나 문자열이 아니면 bad_reason, Beds24 를 부르지 않는다", async () => {
+    seedReservation("confirmed");
+    expect(await submitReservationCancel({ reason: "r".repeat(501), reservationId: "res-x" })).toEqual({
+      error: "bad_reason",
+      ok: false,
+    });
+    expect(await submitReservationCancel({ reason: 42 as unknown as string, reservationId: "res-x" })).toEqual({
+      error: "bad_reason",
+      ok: false,
+    });
+    expect(postBookingCancel).not.toHaveBeenCalled();
+  });
+
+  it("수기 예약 — 있을 수 없는 날짜 · 긴 이메일 · 문자열 아닌 메모는 Beds24 를 부르지 않고 거절", async () => {
+    const bad = await submitManualBooking({
+      ...request("key-hhhhhhhh"),
+      input: { ...request("key-hhhhhhhh").input, arrival: "2030-02-30", departure: "2030-03-02" },
+    });
+    expect(bad).toEqual({ error: "bad_dates", ok: false });
+    expect(await submitManualBooking({ ...request("key-iiiiiiii"), guestEmail: "e".repeat(300) })).toEqual({
+      error: "bad_text",
+      ok: false,
+    });
+    expect(await submitManualBooking({ ...request("key-jjjjjjjj"), comments: { x: 1 } as unknown as string })).toEqual({
+      error: "bad_text",
+      ok: false,
+    });
+    expect(postBooking).not.toHaveBeenCalled();
+  });
+
+  it("예약 수정 — 문자열 아닌 email · 상한 넘는 인원은 Beds24 를 부르지 않고 거절", async () => {
+    seedReservation("confirmed");
+    const typed = await submitReservationEdit({
+      changes: { email: 123 as unknown as string },
+      reservationId: "res-x",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+    expect(typed).toEqual({ error: "bad_text", ok: false });
+    const crowd = await submitReservationEdit({
+      changes: { numAdult: 100 },
+      reservationId: "res-x",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+    expect(crowd).toEqual({ error: "bad_occupancy", ok: false });
+    expect(postBookingUpdate).not.toHaveBeenCalled();
+  });
+
+  it("수기 예약 — 연락처 · 메모가 null/undefined 여도 던지지 않고 빈 값으로 보낸다", async () => {
+    fetchCalendar.mockResolvedValue(liveCalendar({ "2030-01-10": { numAvail: 1 }, "2030-01-11": { numAvail: 1 } }) as never);
+    postBooking.mockResolvedValue({ bookingId: "777", ok: true, raw: {} } as never);
+    const result = await submitManualBooking({
+      ...request("key-kkkkkkkk"),
+      comments: null as unknown as string,
+      guestEmail: undefined as unknown as string,
+      guestPhone: null as unknown as string,
+    });
+    expect(result).toMatchObject({ bookingId: "777", ok: true });
+    const sent = postBooking.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(sent).toMatchObject({ comments: "", email: "", phone: "" });
+  });
+
+  it("예약 수정 — notes: null 은 원래 비었으면 빠지고(no_changes), 원래 글이 있으면 \"\" 로 보낸다", async () => {
+    seedReservation("confirmed");
+    const empty = await submitReservationEdit({
+      changes: { notes: null as unknown as string },
+      reservationId: "res-x",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+    expect(empty).toEqual({ error: "no_changes", ok: false });
+    expect(postBookingUpdate).not.toHaveBeenCalled();
+
+    fake.tables.reservations[0].raw_payload = {
+      ...(fake.tables.reservations[0].raw_payload as Record<string, unknown>),
+      notes: "옛 메모",
+    };
+    postBookingUpdate.mockResolvedValue({ ok: true } as never);
+    await submitReservationEdit({
+      changes: { notes: null as unknown as string },
+      reservationId: "res-x",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+    expect(postBookingUpdate).toHaveBeenCalled();
+    const payload = JSON.stringify(postBookingUpdate.mock.calls[0]);
+    expect(payload).toContain('"notes":""');
+  });
+});

@@ -37,6 +37,36 @@ export type RunOpsWrite = (
   submit: () => Promise<PriceChangeResult>,
 ) => Promise<{ result: PriceChangeResult; settled: Promise<OpsWriteOutcome> | null }>;
 
+/**
+ * 쓰기 접수(`submit`)를 부른다 — **던지면**(네트워크 끊김 · 서버 액션 오류) 「접수 실패」 결과로 바꾼다(2026-12-07 점검).
+ * 예전에는 던짐이 `runWrite` 를 뚫고 나가 흐린 값과 「반영 중」이 영영 남았다. 실패 결과면 `runWrite` 가 흐린 값을
+ * 거두고, 패널은 늘 쓰던 접수 실패 문구(`errEnqueueFailed`)를 띄운다.
+ */
+export async function submitOpsWrite(submit: () => Promise<PriceChangeResult>): Promise<PriceChangeResult> {
+  return settleOpsAction(submit, { error: "enqueue_failed", ok: false });
+}
+
+/**
+ * 예약 쓰기(수기 예약 · 수정 · 옮기기 · 취소 · 옮기기 되돌리기)가 **던졌을 때**의 결과(2026-12-07 리뷰). 던짐은 요청이
+ * Beds24 까지 갔는지 모른다는 뜻이다 — 「아무것도 안 됐다」로 말하면 다시 눌러 겹칠 수 있다. 화면은 「됐는지 확인하지
+ * 못했다 — Beds24 에서 확인」 문구를 띄운다(수기 예약 `mbErrUnconfirmed` · 나머지 `rsErrUnconfirmed`).
+ */
+export const OPS_WRITE_UNCONFIRMED = { error: "unconfirmed", ok: false } as const;
+export type OpsWriteUnconfirmed = typeof OPS_WRITE_UNCONFIRMED;
+
+/**
+ * 판매 캘린더 서버 액션을 부르되 **던짐을 실패 결과로 바꾼다**(2026-12-07). 예약 옮기기 · 되돌리기처럼 결과 모양이 다른
+ * 액션도 같은 규칙 — 호출한 쪽이 「늘 쓰던 실패 문구」로 이어지는 실패 결과(`fallback`)를 준다. 그래야 대기 표시가 풀린다.
+ */
+export async function settleOpsAction<T, const F = T>(run: () => Promise<T>, fallback: F): Promise<T | F> {
+  try {
+    return await run();
+  } catch (error) {
+    console.error("[ops-calendar] server action threw", error);
+    return fallback;
+  }
+}
+
 const TERMINAL = new Set(["completed", "partial_failed", "failed"]);
 /** 워커는 보통 5~6초면 끝난다(저쪽 실측도 같다). 이만큼 기다리고도 안 끝나면 놓아 준다. */
 const WATCH_LIMIT_MS = 90_000;

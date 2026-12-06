@@ -5,6 +5,11 @@ import {
   submitReservationEdit,
   type ReservationEditResult,
 } from "@/actions/ops-calendar";
+import {
+  OPS_WRITE_UNCONFIRMED,
+  settleOpsAction,
+  type OpsWriteUnconfirmed,
+} from "@/components/admin/ops/ops-write-tracker";
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
 import { useRoomAvailability } from "@/components/admin/ops/use-room-availability";
 import {
@@ -15,7 +20,7 @@ import {
   type BookingEditDraft,
   type BookingEditError,
 } from "@/lib/ops-booking-edit";
-import { MAX_STAY_NIGHTS, stayNights } from "@/lib/ops-manual-booking";
+import { BOOKING_LIMITS, MAX_STAY_NIGHTS, stayNights } from "@/lib/ops-manual-booking";
 import type { OpsReservationDetail } from "@/lib/ops-reservation-detail";
 import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone-format";
 import type { SpwCopy } from "@/components/admin/ops/ops-price-panel";
@@ -66,6 +71,7 @@ export type ReservationEditCopy = {
   mbErrBadDates: string;
   mbErrPastArrival: string;
   mbErrBadPrice: string;
+  mbErrBadText: string;
   mbErrBadOccupancy: string;
   mbErrStayTooLong: string;
   rpNotes: string;
@@ -74,6 +80,8 @@ export type ReservationEditCopy = {
   rcErrNotFound: string;
   rcErrNoBookingId: string;
   rcErrBeds24: string;
+  /** 예약 쓰기가 던졌을 때 — 됐는지 모른다(2026-12-07). 수정 · 옮기기 · 취소 공용. */
+  rsErrUnconfirmed: string;
   rcErrCooldown: string;
   datePrev: string;
   dateNext: string;
@@ -90,9 +98,10 @@ export const CHANNEL_NAME: Record<BookingEditChannel, string> = {
 
 export function reservationEditErrorText(
   copy: ReservationEditCopy,
-  error: BookingEditError | Extract<ReservationEditResult, { ok: false }>["error"],
+  error: BookingEditError | Extract<ReservationEditResult, { ok: false }>["error"] | OpsWriteUnconfirmed["error"],
   dates: string[] = [],
 ): string {
+  if (error === "unconfirmed") return copy.rsErrUnconfirmed;
   const list = dates.map((date) => date.slice(5).replace("-", "/")).join(", ");
   switch (error) {
     case "no_changes":
@@ -109,6 +118,8 @@ export function reservationEditErrorText(
       return copy.mbErrStayTooLong.replace("{max}", String(MAX_STAY_NIGHTS));
     case "bad_price":
       return copy.mbErrBadPrice;
+    case "bad_text":
+      return copy.mbErrBadText;
     case "occupied":
       return copy.mbErrOccupied.replace("{dates}", list);
     case "no_active_unit":
@@ -200,12 +211,16 @@ export function OpsReservationEditForm({
     }
     setMessage(copy.rcPending);
     startTransition(async () => {
-      const result = await submitReservationEdit({ changes, reservationId, roomIds, roomKey });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () => submitReservationEdit({ changes, reservationId, roomIds, roomKey }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         onSaved(!!result.stale);
         return;
       }
-      setMessage(reservationEditErrorText(copy, result.error, result.conflictDates));
+      setMessage(reservationEditErrorText(copy, result.error, "conflictDates" in result ? result.conflictDates : []));
     });
   };
 
@@ -231,8 +246,8 @@ export function OpsReservationEditForm({
         <button
           aria-label={copy.spwPlus.replace("{label}", label)}
           className="spw-step__btn"
-          disabled={pending}
-          onClick={() => set(key, value + 1)}
+          disabled={pending || value >= BOOKING_LIMITS.maxGuests}
+          onClick={() => set(key, Math.min(BOOKING_LIMITS.maxGuests, value + 1))}
           type="button"
         >
           +
@@ -293,6 +308,7 @@ export function OpsReservationEditForm({
           <input
             className="spw-field__in"
             id="opsre-guest"
+            maxLength={BOOKING_LIMITS.maxGuestName}
             onChange={(event) => set("guestName", event.target.value)}
             type="text"
             value={draft.guestName}
@@ -305,6 +321,7 @@ export function OpsReservationEditForm({
           <input
             className="spw-field__in"
             id="opsre-email"
+            maxLength={BOOKING_LIMITS.maxEmail}
             onChange={(event) => set("email", event.target.value)}
             type="email"
             value={draft.email}
@@ -319,6 +336,7 @@ export function OpsReservationEditForm({
             className="spw-field__in is-mono"
             id="opsre-phone"
             inputMode="tel"
+            maxLength={BOOKING_LIMITS.maxPhone}
             onChange={(event) => set("phone", formatPhoneInput(event.target.value))}
             type="tel"
             value={draft.phone}
@@ -363,6 +381,7 @@ export function OpsReservationEditForm({
           <textarea
             className="spw-field__area"
             id="opsre-notes"
+            maxLength={BOOKING_LIMITS.maxNotes}
             onChange={(event) => set("notes", event.target.value)}
             rows={2}
             value={draft.notes}

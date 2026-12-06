@@ -12,6 +12,11 @@ import {
   type ReservationMoveResult,
   type ReservationMoveTarget,
 } from "@/actions/ops-calendar";
+import {
+  OPS_WRITE_UNCONFIRMED,
+  settleOpsAction,
+  type OpsWriteUnconfirmed,
+} from "@/components/admin/ops/ops-write-tracker";
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
 import { useRoomPlaceLabel } from "@/components/shared/building-names";
 import { MAX_STAY_NIGHTS, stayNights } from "@/lib/ops-manual-booking";
@@ -72,6 +77,8 @@ export type ReservationMoveCopy = {
   rcErrNoBookingId: string;
   rcErrCooldown: string;
   rcErrBeds24: string;
+  /** 예약 쓰기가 던졌을 때 — 됐는지 모른다(2026-12-07). 수정 · 옮기기 · 취소 공용. */
+  rsErrUnconfirmed: string;
   dateApply: string;
   dateNext: string;
   datePrev: string;
@@ -101,8 +108,9 @@ export function channelDisplayName(channel: string): string {
 
 export function reservationMoveErrorText(
   copy: ReservationMoveCopy,
-  result: Extract<ReservationMoveResult, { ok: false }>,
+  result: Extract<ReservationMoveResult, { ok: false }> | OpsWriteUnconfirmed,
 ): string {
+  if (result.error === "unconfirmed") return copy.rsErrUnconfirmed;
   const list = (result.conflictDates ?? []).map((date) => date.slice(5).replace("-", "/")).join(", ");
   switch (result.error) {
     case "same_place":
@@ -177,8 +185,17 @@ export function OpsReservationMoveForm({
   const [arrival, setArrival] = useState(bar.checkIn);
   const departure = addDays(arrival, nights);
   const datesChanged = arrival !== bar.checkIn;
-  const [targets, setTargets] = useState<Map<string, ReservationMoveTarget> | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  /*
+   * 후보는 읽은 날짜(`key`)와 함께 둔다(2026-12-07). 날짜를 바꾸면 새 답이 올 때까지 예전 날짜의 「비어 있음」을 쓰지 않는다 —
+   * 예전엔 앞 날짜 후보가 남아 새 날짜에 막힌 줄을 고를 수 있었다. 읽기가 실패 · 던지면 후보 없음 + 실패 안내.
+   */
+  const targetsKey = `${bar.id}|${arrival}`;
+  const [loaded, setLoaded] = useState<{ key: string; targets: Map<string, ReservationMoveTarget> | null } | null>(
+    null,
+  );
+  const current = loaded?.key === targetsKey ? loaded : null;
+  const targets = current?.targets ?? null;
+  const loadFailed = current !== null && current.targets === null;
   const [picked, setPicked] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -192,20 +209,21 @@ export function OpsReservationMoveForm({
       departure,
       reservationId: bar.id,
       rows: rooms.map((room) => ({ roomIds: room.roomIds, roomKey: room.roomKey })),
-    }).then((result) => {
-      if (!alive) return;
-      if (result.ok) {
-        setTargets(new Map(result.targets.map((target) => [target.roomKey, target])));
-        setLoadFailed(false);
-      } else {
-        setTargets(new Map());
-        setLoadFailed(true);
-      }
-    });
+    })
+      .then((result) => {
+        if (!alive) return;
+        setLoaded({
+          key: targetsKey,
+          targets: result.ok ? new Map(result.targets.map((target) => [target.roomKey, target])) : null,
+        });
+      })
+      .catch(() => {
+        if (alive) setLoaded({ key: targetsKey, targets: null });
+      });
     return () => {
       alive = false;
     };
-  }, [arrival, departure, datesChanged, bar.id, currentRoom.roomKey, rooms]);
+  }, [arrival, departure, datesChanged, bar.id, currentRoom.roomKey, rooms, targetsKey]);
 
   const pickedRoom = useMemo(() => rooms.find((room) => room.roomKey === picked) ?? null, [rooms, picked]);
   // 날짜가 바뀌어 고른 줄이 더는 비어 있지 않으면 고른 것을 푼다(그리는 동안 판단 — effect 로 상태를 다시 쓰지 않는다).
@@ -215,13 +233,18 @@ export function OpsReservationMoveForm({
     if (!pickedRoom || !pickedOk) return;
     setMessage(copy.mvPending);
     startTransition(async () => {
-      const result = await submitReservationMove({
-        arrival,
-        departure,
-        reservationId: bar.id,
-        targetRoomIds: pickedRoom.roomIds,
-        targetRoomKey: pickedRoom.roomKey,
-      });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () =>
+          submitReservationMove({
+            arrival,
+            departure,
+            reservationId: bar.id,
+            targetRoomIds: pickedRoom.roomIds,
+            targetRoomKey: pickedRoom.roomKey,
+          }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         onMoved({
           from: { arrival: bar.checkIn, departure: bar.checkOut, room: currentRoom },

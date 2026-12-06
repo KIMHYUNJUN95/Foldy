@@ -8,6 +8,7 @@ import {
   submitReservationMove,
   type ReservationMoveTarget,
 } from "@/actions/ops-calendar";
+import { OPS_WRITE_UNCONFIRMED, settleOpsAction } from "@/components/admin/ops/ops-write-tracker";
 import {
   reservationMoveErrorText,
   type MovedReservation,
@@ -38,7 +39,7 @@ import {
   type BookingEditDraft,
 } from "@/lib/ops-booking-edit";
 import type { OpsCalendarBar } from "@/lib/ops-calendar";
-import { stayNights } from "@/lib/ops-manual-booking";
+import { BOOKING_LIMITS, stayNights } from "@/lib/ops-manual-booking";
 import { MobileMoveCalendar, addDaysKey } from "@/components/mobile/ops/mobile-move-calendar";
 import { hasGuestContactDetails, type OpsReservationDetail } from "@/lib/ops-reservation-detail";
 import { haptic } from "@/lib/haptics";
@@ -181,11 +182,16 @@ export function MobileOpsReservationSheet({
 
   useEffect(() => {
     let alive = true;
-    void loadReservationDetail(bar.id).then((result) => {
-      if (!alive) return;
-      if (result.ok) setDetail(result.detail);
-      else setLoadFailed(true);
-    });
+    void loadReservationDetail(bar.id)
+      .then((result) => {
+        if (!alive) return;
+        if (result.ok) setDetail(result.detail);
+        else setLoadFailed(true);
+      })
+      // 네트워크 · 서버가 던지면 「불러오는 중」에 멈추지 않고 실패 안내로(2026-12-07).
+      .catch(() => {
+        if (alive) setLoadFailed(true);
+      });
     return () => {
       alive = false;
     };
@@ -203,16 +209,24 @@ export function MobileOpsReservationSheet({
   const leadDays = detail?.bookedAt ? daysBetween(detail.bookedAt, bar.checkIn) : null;
 
   const copyValue = (key: string, value: string) => {
-    void navigator.clipboard?.writeText(value).then(() => {
-      setCopied(key);
-      window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500);
-    });
+    // 권한 거부 · 보안 문맥이 아니면 거절된다 — 「복사됨」을 띄우지 않고 조용히 둔다(2026-12-07, 처리 안 된 거절 막기).
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => {
+        setCopied(key);
+        window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1500);
+      })
+      .catch(() => undefined);
   };
 
   const cancel = () => {
     setError(null);
     startTransition(async () => {
-      const result = await submitReservationCancel({ reason, reservationId: bar.id });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () => submitReservationCancel({ reason, reservationId: bar.id }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         succeed(onCancelled);
         return;
@@ -311,6 +325,7 @@ export function MobileOpsReservationSheet({
               <textarea
                 className="msw-in"
                 enterKeyHint="done"
+                maxLength={BOOKING_LIMITS.maxCancelReason}
                 onChange={(event) => setReason(event.target.value)}
                 placeholder={copy.rcReasonPlaceholder}
                 rows={2}
@@ -597,7 +612,11 @@ function MobileReservationEdit({
     }
     setError(null);
     startTransition(async () => {
-      const result = await submitReservationEdit({ changes, reservationId: bar.id, roomIds, roomKey });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () => submitReservationEdit({ changes, reservationId: bar.id, roomIds, roomKey }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         succeed(onSaved);
         return;
@@ -607,7 +626,7 @@ function MobileReservationEdit({
       setError(
         result.error === "room_busy"
           ? copy.mbErrRoomBusy
-          : reservationEditErrorText(copy, result.error, result.conflictDates),
+          : reservationEditErrorText(copy, result.error, "conflictDates" in result ? result.conflictDates : []),
       );
     });
   };
@@ -646,12 +665,19 @@ function MobileReservationEdit({
           )}
 
           <MswField label={copy.mbGuest}>
-            <input className="msw-in" onChange={(event) => set("guestName", event.target.value)} type="text" value={draft.guestName} />
+            <input
+              className="msw-in"
+              maxLength={BOOKING_LIMITS.maxGuestName}
+              onChange={(event) => set("guestName", event.target.value)}
+              type="text"
+              value={draft.guestName}
+            />
           </MswField>
           <MswField label={copy.mbEmail}>
             <input
               className="msw-in"
               inputMode="email"
+              maxLength={BOOKING_LIMITS.maxEmail}
               onChange={(event) => set("email", event.target.value)}
               type="email"
               value={draft.email}
@@ -682,7 +708,13 @@ function MobileReservationEdit({
             </span>
           </MswField>
           <MswField hint={copy.reNotesHint} label={copy.rpNotes}>
-            <textarea className="msw-in" onChange={(event) => set("notes", event.target.value)} rows={3} value={draft.notes} />
+            <textarea
+              className="msw-in"
+              maxLength={BOOKING_LIMITS.maxNotes}
+              onChange={(event) => set("notes", event.target.value)}
+              rows={3}
+              value={draft.notes}
+            />
           </MswField>
 
           {error && (
@@ -767,10 +799,15 @@ function MobileMoveForm({
       departure,
       reservationId: bar.id,
       rows: rooms.map((room) => ({ roomIds: room.roomIds, roomKey: room.roomKey })),
-    }).then((result) => {
-      if (!alive) return;
-      setLoaded({ key: targetsKey, targets: result.ok ? new Map(result.targets.map((target) => [target.roomKey, target])) : null });
-    });
+    })
+      .then((result) => {
+        if (!alive) return;
+        setLoaded({ key: targetsKey, targets: result.ok ? new Map(result.targets.map((target) => [target.roomKey, target])) : null });
+      })
+      // 던지면 「확인 중」에 멈추지 않고 실패 안내로(2026-12-07).
+      .catch(() => {
+        if (alive) setLoaded({ key: targetsKey, targets: null });
+      });
     return () => {
       alive = false;
     };
@@ -789,10 +826,13 @@ function MobileMoveForm({
       nights,
       reservationId: bar.id,
       rows: rooms.map((room) => ({ roomIds: room.roomIds, roomKey: room.roomKey })),
-    }).then((result) => {
-      if (!alive || !result.ok) return;
-      setFullByMonth((previous) => new Map(previous).set(viewMonth, new Set(result.fullDays)));
-    });
+    })
+      .then((result) => {
+        if (!alive || !result.ok) return;
+        setFullByMonth((previous) => new Map(previous).set(viewMonth, new Set(result.fullDays)));
+      })
+      // 막힌 날 표시는 보조 정보 — 실패하면 표시 없이 둔다(고른 날짜는 후보 읽기가 다시 확인한다).
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -825,13 +865,18 @@ function MobileMoveForm({
     if (!pickedRoom || !pickedOk) return;
     setError(null);
     startTransition(async () => {
-      const result = await submitReservationMove({
-        arrival,
-        departure,
-        reservationId: bar.id,
-        targetRoomIds: pickedRoom.roomIds,
-        targetRoomKey: pickedRoom.roomKey,
-      });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 결과를 모르니 「확인하지 못함」으로(`OPS_WRITE_UNCONFIRMED`).
+      const result = await settleOpsAction(
+        () =>
+          submitReservationMove({
+            arrival,
+            departure,
+            reservationId: bar.id,
+            targetRoomIds: pickedRoom.roomIds,
+            targetRoomKey: pickedRoom.roomKey,
+          }),
+        OPS_WRITE_UNCONFIRMED,
+      );
       if (result.ok) {
         onMoved({
           from: { arrival: bar.checkIn, departure: bar.checkOut, room: currentRoom },

@@ -137,10 +137,15 @@ export function OpsOtaLinksBody({
 
   useEffect(() => {
     let alive = true;
-    void loadRoomOtaLinks({ roomKey }).then((result) => {
-      if (!alive) return;
-      setState(result.ok ? { links: result.links, status: "ready" } : { status: "failed" });
-    });
+    void loadRoomOtaLinks({ roomKey })
+      .then((result) => {
+        if (!alive) return;
+        setState(result.ok ? { links: result.links, status: "ready" } : { status: "failed" });
+      })
+      // 던져도(2026-12-07) 「불러오는 중」에 멈추지 않게 — 실패로.
+      .catch(() => {
+        if (alive) setState({ status: "failed" });
+      });
     return () => {
       alive = false;
     };

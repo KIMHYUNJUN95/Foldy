@@ -1,4 +1,13 @@
-import { MAX_STAY_NIGHTS, splitGuestName, stayNights } from "@/lib/ops-manual-booking";
+import {
+  BOOKING_LIMITS,
+  isGuestCountWithin,
+  isOptionalTextWithin,
+  isRealCalendarDate,
+  isTotalPriceWithin,
+  MAX_STAY_NIGHTS,
+  splitGuestName,
+  stayNights,
+} from "@/lib/ops-manual-booking";
 
 /**
  * 예약 수정 — **순수 규칙만.** Beds24 왕복과 DB 는 호출부(`submitReservationEdit`)가 한다.
@@ -51,7 +60,9 @@ export type BookingEditError =
   | "bad_dates"
   | "past_arrival"
   | "stay_too_long"
-  | "bad_price";
+  | "bad_price"
+  /** 이름 · 이메일 · 전화 · 메모가 문자열이 아니거나 너무 길다(2026-12-07). */
+  | "bad_text";
 
 /** 채널 예약인가 — 날짜를 바꾸면 채널 쪽 예약은 그대로라 화면이 경고한다(2026-10-20). */
 export function isChannelBooking(channel: BookingEditChannel): boolean {
@@ -82,19 +93,25 @@ export function validateBookingEdit(args: {
   const keys = Object.keys(changes) as Array<keyof BookingEditDraft>;
   if (keys.length === 0) return "no_changes";
 
+  // 화면이 아니라 **서버 입력**이다 — 타입부터 본다. `null` 은 「지우기」로 허용(email · phone · notes).
+  if ("guestName" in changes && changes.guestName !== undefined && typeof changes.guestName !== "string") return "bad_text";
   if ("guestName" in changes && !(changes.guestName ?? "").trim()) return "no_guest_name";
+  if ("guestName" in changes && !isOptionalTextWithin(changes.guestName, BOOKING_LIMITS.maxGuestName)) return "bad_text";
+  if (!isOptionalTextWithin(changes.email, BOOKING_LIMITS.maxEmail)) return "bad_text";
+  if (!isOptionalTextWithin(changes.phone, BOOKING_LIMITS.maxPhone)) return "bad_text";
+  // 채널 예약에 이미 상한보다 긴 메모가 있을 수 있다 — 그 길이까지는 고칠 수 있게 하고, 그보다 늘리는 것만 막는다.
+  const notesMax = Math.max(BOOKING_LIMITS.maxNotes, typeof original.notes === "string" ? original.notes.trim().length : 0);
+  if (!isOptionalTextWithin(changes.notes, notesMax)) return "bad_text";
 
   const numAdult = changes.numAdult ?? original.numAdult;
   const numChild = changes.numChild ?? original.numChild;
-  if (!Number.isInteger(numAdult) || numAdult < 1) return "bad_occupancy";
-  if (!Number.isInteger(numChild) || numChild < 0) return "bad_occupancy";
+  if (!isGuestCountWithin(numAdult, 1)) return "bad_occupancy";
+  if (!isGuestCountWithin(numChild, 0)) return "bad_occupancy";
 
   if ("arrival" in changes || "departure" in changes) {
     const arrival = changes.arrival ?? original.arrival;
     const departure = changes.departure ?? original.departure;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(arrival) || !/^\d{4}-\d{2}-\d{2}$/.test(departure)) {
-      return "bad_dates";
-    }
+    if (!isRealCalendarDate(arrival) || !isRealCalendarDate(departure)) return "bad_dates";
     if (departure <= arrival) return "bad_dates";
     // 체크인을 **옮길 때만** 과거를 막는다. 묵고 있는 손님의 체크아웃을 늘리는 것은 정상이다.
     if ("arrival" in changes && arrival < args.today) return "past_arrival";
@@ -102,8 +119,7 @@ export function validateBookingEdit(args: {
   }
 
   if ("totalPrice" in changes) {
-    const price = changes.totalPrice;
-    if (price === null || price === undefined || !Number.isFinite(price) || price < 0) return "bad_price";
+    if (!isTotalPriceWithin(changes.totalPrice)) return "bad_price";
   }
   return null;
 }

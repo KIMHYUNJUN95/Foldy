@@ -5,8 +5,10 @@ import {
   submitRoomBlock,
   submitRoomUnblock,
   type BlockChangeCell,
+  type BlockChangeResult,
   type BlockPurpose,
 } from "@/actions/ops-calendar";
+import { settleOpsAction } from "@/components/admin/ops/ops-write-tracker";
 import { BLOCK_PURPOSE_ORDER, blockErrorText, type BlockPanelCopy } from "@/components/admin/ops/ops-block-panel";
 import type { PanelScopeSummary } from "@/components/admin/ops/ops-price-panel";
 import { exceedsBlockRangeLimit, fillBlockLimitText } from "@/lib/ops-block-limits";
@@ -123,10 +125,14 @@ export function MobileOpsBlockSheet({
     if (targets.length === 0) return;
     setError(null);
     startTransition(async () => {
-      const result =
-        mode === "block"
-          ? await submitRoomBlock({ cells: targets, memo: memo.trim() || null, purpose })
-          : await submitRoomUnblock({ cells: targets });
+      // 던져도(2026-12-07) 「처리 중」에 멈추거나 화면이 깨지지 않게 — 늘 쓰던 실패 문구로(`settleOpsAction`).
+      const result = await settleOpsAction<BlockChangeResult>(
+        () =>
+          mode === "block"
+            ? submitRoomBlock({ cells: targets, memo: memo.trim() || null, purpose })
+            : submitRoomUnblock({ cells: targets }),
+        { error: "beds24_unavailable", ok: false },
+      );
       if (result.ok) {
         // 완료 — 초록 체크(햅틱) 뒤 부모가 선택을 비우고 시트를 닫는다.
         succeed(() => onDone({ at: result.at, mode, nights: targets.length }));

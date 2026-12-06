@@ -67,7 +67,10 @@ export function useRecentBookings(args: {
       properties: propertyKey ? propertyKey.split("\n") : [],
       start: windowStart,
       to: activeCustom?.to ?? null,
-    }).then((result) => {
+    })
+      // 던져도(2026-12-07) 실패와 같게 — 「받는 중」에 멈추지 않는다.
+      .catch(() => ({ ok: false as const }))
+      .then((result) => {
       if (requestId !== requestRef.current) return;
       // 못 받으면 「받는 중」에 멈춰 두지 않는다 — 화면이 실패와 「다시 시도」를 띄운다.
       if (!result.ok) {

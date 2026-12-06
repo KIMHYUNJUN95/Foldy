@@ -64,6 +64,11 @@ const VERIFY_BATCH_SIZE = 20;
 const VERIFY_ATTEMPTS = 3;
 /** 15분 넘게 `processing` 이면 죽은 것으로 보고 되돌린다. */
 export const STUCK_JOB_MS = 15 * 60 * 1000;
+/**
+ * 「이전 값」 읽기가 이 횟수만큼 실패하면 다시 대기로 돌리지 않고 `failed`(`before_read_failed`)로 끝낸다(2026-12-07).
+ * 끝없이 되돌리면 같은 작업이 매 차례 맨 앞에서 실패해 그 회사의 다른 작업이 영영 못 나간다. 실패는 이력에 빨간 줄로 남는다.
+ */
+export const MAX_BEFORE_READ_ATTEMPTS = 5;
 
 type Client = SupabaseClient<Database>;
 
@@ -692,7 +697,42 @@ async function runNextPriceJobInScope(
             .order("stay_date", { ascending: true })
             .range(from, to),
         );
-        if (before.error) console.error("[beds24/price-job] 이전 값 읽기 실패", before.error);
+        if (before.error) {
+          // **보내지 않는다**(2026-12-07 점검). 예전에는 로그만 남기고 보내서 칸 이력의 이전 값이 비었고, 그 작업의 「되돌리기」가
+          // 0칸으로 끝났다 — 되돌릴 수 없는 쓰기를 사람이 모르게 한 셈이다. 아직 Beds24 에 아무것도 안 보낸 시점이라 흡수한
+          // 형제까지 대기로 되돌리고 던진다(방 목록 읽기 실패와 같은 처리). 다음 차례에 다시 합쳐져 처음부터 돈다 — 새 폴링 없음.
+          // `job.attempt_count` 는 집기 전 값이다 — 이번이 몇 번째인지는 +1.
+          if (job.attempt_count + 1 >= MAX_BEFORE_READ_ATTEMPTS) {
+            console.error("[beds24/price-job] previous values read failed — giving up", {
+              attempts: job.attempt_count + 1,
+              jobIds,
+            });
+            await supabase
+              .from("beds24_price_jobs")
+              .update({
+                completed_at: new Date().toISOString(),
+                error: "before_read_failed",
+                failed_room_ids: [],
+                processed_count: 0,
+                status: "failed",
+                total_count: targetRoomIds.length,
+              })
+              .in("id", jobIds);
+            return {
+              coalescedJobIds,
+              failed: targetRoomIds.length,
+              jobId: job.id,
+              ran: true,
+              status: "failed",
+              succeeded: 0,
+            };
+          }
+          await supabase
+            .from("beds24_price_jobs")
+            .update({ started_at: null, status: "queued" })
+            .in("id", jobIds);
+          throw new Error(`[beds24/price-job] previous values read failed: ${before.error.message}`);
+        }
         for (const rowValue of before.data) {
           beforeByCell.set(`${rowValue.room_id}|${rowValue.stay_date}`, {
             minStay: rowValue.min_stay,

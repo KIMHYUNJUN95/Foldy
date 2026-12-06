@@ -144,8 +144,21 @@ export async function runNextScopedPriceJob(
     if (plan.cooling.length > 0) last = { ran: false, reason: "cooldown" };
     else if (plan.waiting.length > 0 || plan.dropped.length > 0) last = { ran: false, reason: "no_connection" };
   }
+  // 한 회사의 오류(읽기 실패 등)가 그 뒤 회사들을 막지 않게 회사마다 따로 받는다(2026-12-07). 아무 회사도 못 돌았을 때만
+  // 첫 오류를 다시 던진다 — 「지금 보내기」 · 크론이 실패를 알아야 한다.
+  let firstError: unknown = null;
   for (const organizationId of organizations) {
-    const scoped = await deps.withOrganization(organizationId, () => deps.runForOrganization(organizationId));
+    let scoped: { ok: true; value: PriceJobOutcome } | { ok: false; reason: string };
+    try {
+      scoped = await deps.withOrganization(organizationId, () => deps.runForOrganization(organizationId));
+    } catch (error) {
+      console.error("[beds24/price-job] organization run failed", {
+        error: error instanceof Error ? error.message : String(error),
+        organizationId,
+      });
+      firstError ??= error;
+      continue;
+    }
     if (!scoped.ok) {
       if (last.ran === false && last.reason === "empty") last = { ran: false, reason: "no_connection" };
       continue;
@@ -153,5 +166,6 @@ export async function runNextScopedPriceJob(
     if (scoped.value.ran) return scoped.value;
     if (scoped.value.reason !== "empty") last = scoped.value;
   }
+  if (firstError !== null) throw firstError;
   return last;
 }

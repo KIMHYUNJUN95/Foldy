@@ -79,6 +79,8 @@ export type HistoryPanelCopy = {
   hsRevertSkipped: string;
   hsRevertNothing: string;
   hsRevertFailed: string;
+  /** 되돌리기가 던졌을 때 — 됐는지 모른다(2026-12-07). 예약 쓰기와 같은 문구. */
+  rsErrUnconfirmed: string;
   hsRevertPartial: string;
   panelCancel: string;
   bkPending: string;
@@ -283,8 +285,13 @@ export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?:
 
   // 「불러오는 중」 표시는 **부르는 쪽**이 켠다(버튼 · 첫 상태) — 이펙트 안에서 바로 상태를 바꾸지 않는다.
   const loadChanges = useCallback(async (before: string | null) => {
-    const result = await loadOpsChangeHistory({ before });
-    setChanges((previous) => applyChanges(previous, result, before));
+    try {
+      const result = await loadOpsChangeHistory({ before });
+      setChanges((previous) => applyChanges(previous, result, before));
+    } catch {
+      // 던져도(2026-12-07) 「불러오는 중」에 멈추지 않게 — 실패 상태로(다시 시도 버튼이 뜬다).
+      setChanges((previous) => ({ ...previous, status: "error" }));
+    }
   }, []);
 
   // ── Beds24 전송
@@ -297,7 +304,8 @@ export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?:
   const sendPagesRef = useRef(1);
 
   const loadSends = useCallback(async (before: string | null) => {
-    const result = await fetchOpsSendLog({ before });
+    // 던져도(2026-12-07) 실패와 같게 — 「불러오는 중」에 멈추지 않는다.
+    const result = await fetchOpsSendLog({ before }).catch(() => ({ ok: false as const }));
     if (!result.ok) {
       setSends((previous) => ({ ...previous, status: "error" }));
       return;
@@ -314,10 +322,15 @@ export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?:
   // 처음엔 변경 이력만 읽는다. 전송 탭은 처음 누를 때 읽는다 — 안 보는 탭까지 미리 읽을 이유가 없다.
   useEffect(() => {
     let alive = true;
-    void loadOpsChangeHistory({ before: null }).then((result) => {
-      if (!alive) return;
-      setChanges((previous) => applyChanges(previous, result, null));
-    });
+    void loadOpsChangeHistory({ before: null })
+      .then((result) => {
+        if (!alive) return;
+        setChanges((previous) => applyChanges(previous, result, null));
+      })
+      // 던져도(2026-12-07) 「불러오는 중」에 멈추지 않게 — 실패 상태로.
+      .catch(() => {
+        if (alive) setChanges((previous) => ({ ...previous, status: "error" }));
+      });
     return () => {
       alive = false;
     };
@@ -357,26 +370,43 @@ export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?:
   const sendNow = async () => {
     setKicking(true);
     setSendResult(null);
-    const result = await sendPendingPriceJobs();
-    const text = (copy.hsSendResult[result.outcome] ?? copy.hsSendResult.failed).replace(
-      "{n}",
-      String(result.cooldownSec ?? 0),
-    );
-    const ok = result.outcome === "sent" || result.outcome === "empty";
-    if (ok) haptic("success");
-    setSendResult({ text, tone: ok ? "ok" : "warn" });
-    await loadSends(null);
-    setKicking(false);
+    // 액션이 던져도(네트워크 · 서버 오류) 버튼이 「보내는 중」에 멈추지 않게 — 실패 문구를 띄우고 `finally` 에서 푼다(2026-12-07).
+    try {
+      const result = await sendPendingPriceJobs();
+      const text = (copy.hsSendResult[result.outcome] ?? copy.hsSendResult.failed).replace(
+        "{n}",
+        String(result.cooldownSec ?? 0),
+      );
+      const ok = result.outcome === "sent" || result.outcome === "empty";
+      if (ok) haptic("success");
+      setSendResult({ text, tone: ok ? "ok" : "warn" });
+      await loadSends(null);
+    } catch {
+      setSendResult({ text: copy.hsSendResult.failed, tone: "warn" });
+    } finally {
+      setKicking(false);
+    }
   };
 
   // 되돌리기 — 서버가 「그 뒤에 다시 바뀐 칸」을 걸러 낸다. 결과는 그 줄에 남기고 전송 로그를 다시 읽는다.
   const runRevert = async (jobId: string) => {
     setReverts((previous) => ({ ...previous, [jobId]: "pending" }));
-    const result = jobId.startsWith("beds24:")
-      ? await revertBeds24Change({ at: jobId.slice("beds24:".length) })
-      : jobId.startsWith("block:")
-        ? await revertBlockChange({ at: jobId.slice("block:".length) })
-        : await revertPriceJob({ jobId });
+    let result:
+      | Awaited<ReturnType<typeof revertPriceJob>>
+      | Awaited<ReturnType<typeof revertBeds24Change>>
+      | Awaited<ReturnType<typeof revertBlockChange>>;
+    try {
+      result = jobId.startsWith("beds24:")
+        ? await revertBeds24Change({ at: jobId.slice("beds24:".length) })
+        : jobId.startsWith("block:")
+          ? await revertBlockChange({ at: jobId.slice("block:".length) })
+          : await revertPriceJob({ jobId });
+    } catch {
+      // 던지면 그 줄이 「되돌리는 중」에 멈추지 않게 — 되돌려졌는지 모르니 「확인하지 못함」으로(2026-12-07).
+      setReverts((previous) => ({ ...previous, [jobId]: { text: copy.rsErrUnconfirmed, tone: "warn" } }));
+      void loadSends(null);
+      return;
+    }
     let next: { text: string; tone: "ok" | "warn" };
     if (result.ok) {
       const done = copy.hsRevertDone.replace("{n}", String(result.cells));

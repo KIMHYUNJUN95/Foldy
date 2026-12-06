@@ -189,3 +189,33 @@ describe("0-C-2b-2 수정 A — 틱이 못 돌 회사 작업에 막히지 않는
     expect(queries[1]).toEqual(["big"]);
   });
 });
+
+describe("2026-12-07 — 한 회사의 오류가 다른 회사를 막지 않는다", () => {
+  it("a 회사 실행이 던져도 b 회사는 돈다(a 는 로그만)", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { d, calls } = deps({
+      scopes: { a: "integration:a1", b: "integration:b1" },
+      runForOrganization: async (org) => {
+        calls.push({ org, scope: "x" });
+        if (org === "a") throw new Error("previous values read failed");
+        return sent(`job-${org}`);
+      },
+    });
+    expect(await runNextScopedPriceJob({}, d)).toMatchObject({ ran: true, jobId: "job-b" });
+    expect(calls.map((call) => call.org)).toEqual(["a", "b"]);
+    expect(errorLog).toHaveBeenCalled();
+    errorLog.mockRestore();
+  });
+
+  it("아무 회사도 돌지 못하고 오류가 있었으면 그 오류를 다시 던진다(「지금 보내기」가 실패를 알 수 있게)", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { d } = deps({
+      scopes: { a: "integration:a1" },
+      runForOrganization: async () => {
+        throw new Error("boom");
+      },
+    });
+    await expect(runNextScopedPriceJob({ organizationId: "a" }, d)).rejects.toThrow("boom");
+    errorLog.mockRestore();
+  });
+});

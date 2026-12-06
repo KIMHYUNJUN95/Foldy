@@ -61,6 +61,14 @@ import { stayNights } from "@/lib/ops-manual-booking";
 import { OpsBookingDraft } from "@/components/admin/ops/ops-booking-draft";
 import { OpsFloatBar, type FloatBarCopy } from "@/components/admin/ops/ops-float-bar";
 import {
+  opsCalendarReadFailedText,
+  type OpsCalendarReadFailedCopy,
+  type OpsCalendarReadPart,
+} from "@/lib/ops-calendar-read-failures";
+import {
+  OPS_WRITE_UNCONFIRMED,
+  settleOpsAction,
+  submitOpsWrite,
   watchOpsWriteJob,
   type OpsWriteKind,
   type RunOpsWrite,
@@ -165,7 +173,9 @@ type Copy = {
   blockMode: string;
   localeTag: string;
   gapSelectAll: string;
-} & PanelCopy &
+  readFailedTitle: string;
+} & OpsCalendarReadFailedCopy &
+  PanelCopy &
   MinStayPanelCopy &
   BlockPanelCopy &
   // 패널들이 문구를 더 받게 되면(화이트 리디자인 등) 여기도 따라간다 — 패널의 실제 prop 타입에서 읽는다.
@@ -670,7 +680,7 @@ const OpsGridRow = memo(function OpsGridRow({
                 title={
                   mixed
                     ? `${copy.msMixed}: ${mixed
-                        .map((unit) => `${unit.label} ${copy.minStay.replace("{n}", String(unit.minStay))}`)
+                        .map((unit) => `${bRoom(unit.label)} ${copy.minStay.replace("{n}", String(unit.minStay))}`)
                         .join(" · ")}`
                     : undefined
                 }
@@ -856,6 +866,7 @@ export function OpsCalendarGrid({
   ota,
   properties,
   propertyPicker,
+  readFailed,
   rows,
   status,
   statusCounts,
@@ -880,6 +891,8 @@ export function OpsCalendarGrid({
   ota: OpsOtaCalendarPayload | null;
   /** 건물 드롭다운(`OpsPropertyTabs`). 평소엔 도구 줄 오른쪽, 편집 중엔 범위 바의 「건물」. */
   propertyPicker: ReactNode;
+  /** 실패한 읽기(차단 · 요금, 2026-12-07) — 있으면 격자 위에 경고 한 줄. 빈 목록 = 다 읽었다. */
+  readFailed: readonly OpsCalendarReadPart[];
   /** 범례 앞 상태 — 「객실 N · 가격 실시간 반영 중」, 낡았으면 빨강. */
   status: { label: string; roomTotal: number; stale: boolean };
   days: OpsCalendarDay[];
@@ -937,6 +950,7 @@ export function OpsCalendarGrid({
   // 건물 · 독채 이름은 한국어 정규 명칭으로 온다 — 키 · 필터 · 서버로 보내는 값은 그대로, 그릴 때만 바꾼다(2026-10-23).
   const bName = useBuildingName();
   const bRoom = useRoomPlaceLabel();
+  const readFailedText = opsCalendarReadFailedText(readFailed, copy);
   const dates = useMemo(() => days.map((day) => day.date), [days]);
   const dayIndex = useMemo(() => new Map(dates.map((date, index) => [date, index])), [dates]);
   const serverRooms = useMemo(() => stableRows.map((row) => row.room), [stableRows]);
@@ -1152,7 +1166,8 @@ export function OpsCalendarGrid({
       return next;
     });
 
-    const result = await submit();
+    // 던져도(네트워크 · 서버 액션 오류) 접수 실패로 받는다 — 흐린 값 · 「반영 중」이 남지 않게(2026-12-07).
+    const result = await submitOpsWrite(submit);
     if (!result.ok) {
       // 접수조차 안 됐다 — 흐린 값을 거두고 원래 값으로 돌아간다.
       setPending((previous) => dropTokens(previous, new Set([token])));
@@ -1363,12 +1378,15 @@ export function OpsCalendarGrid({
     if (historyRequestsRef.current.has(requestKey)) return;
     historyRequestsRef.current.add(requestKey);
     const generation = refreshGeneration;
-    void fetchOpsCellHistory({ date: hoverCell.date, roomIds }).then((result) => {
-      historyRequestsRef.current.delete(requestKey);
-      // 실패하면 남겨 두지 않는다 — 카드는 「불러오는 중」으로 남고, 다음 호버가 다시 받는다.
-      if (!result.ok) return;
-      setHistoryCache((previous) => new Map(previous).set(cellKey, { generation, history: result.history }));
-    });
+    void fetchOpsCellHistory({ date: hoverCell.date, roomIds })
+      .then((result) => {
+        historyRequestsRef.current.delete(requestKey);
+        // 실패하면 남겨 두지 않는다 — 카드는 「불러오는 중」으로 남고, 다음 호버가 다시 받는다.
+        if (!result.ok) return;
+        setHistoryCache((previous) => new Map(previous).set(cellKey, { generation, history: result.history }));
+      })
+      // 던져도 요청 표시를 거둔다 — 남기면 그 칸은 다시 받지 않아 「불러오는 중」에 멈춘다(2026-12-07).
+      .catch(() => historyRequestsRef.current.delete(requestKey));
   }, [historyCache, hoverCell, refreshGeneration, serverRooms]);
 
   const [priceWinsOpen, setPriceWinsOpen] = useState(false);
@@ -1412,17 +1430,20 @@ export function OpsCalendarGrid({
       days: days.length,
       properties: propertyKey ? propertyKey.split("\n") : [],
       start: windowStart,
-    }).then((result) => {
-      if (requestId !== conversionsRequestRef.current) return;
-      if (!result.ok) {
-        // 같은 창에서 이미 받은 목록이 있으면 그대로 둔다(새로고침만 실패) — 처음부터 못 받았을 때만 실패로.
-        setConversionsState((prev) =>
-          prev && prev.propertyKey === conversionsKey && !prev.failed ? prev : { failed: true, list: [], propertyKey: conversionsKey },
-        );
-        return;
-      }
-      setConversionsState({ list: result.conversions, propertyKey: conversionsKey });
-    });
+    })
+      .catch(() => ({ ok: false as const }))
+      .then((result) => {
+        if (requestId !== conversionsRequestRef.current) return;
+        // 던져도(2026-12-07) 실패와 같게 — 아니면 목록이 「받는 중」에 멈춘다.
+        if (!result.ok) {
+          // 같은 창에서 이미 받은 목록이 있으면 그대로 둔다(새로고침만 실패) — 처음부터 못 받았을 때만 실패로.
+          setConversionsState((prev) =>
+            prev && prev.propertyKey === conversionsKey && !prev.failed ? prev : { failed: true, list: [], propertyKey: conversionsKey },
+          );
+          return;
+        }
+        setConversionsState({ list: result.conversions, propertyKey: conversionsKey });
+      });
   }, [conversionsKey, conversionsRetry, days.length, propertyKey, refreshGeneration, windowStart]);
   const conversionsFailed = Boolean(conversionsState?.failed && conversionsState.propertyKey === conversionsKey);
   /** 보이는 객실 것만(건물 필터를 따른다). `null` = 아직 받는 중(또는 실패 — `conversionsFailed`). */
@@ -1475,13 +1496,18 @@ export function OpsCalendarGrid({
   }, [moveToast]);
   const undoMove = (moved: MovedReservation) => {
     setMoveToast({ moved, phase: "undoing" });
-    void submitReservationMove({
-      arrival: moved.from.arrival,
-      departure: moved.from.departure,
-      reservationId: moved.reservationId,
-      targetRoomIds: moved.from.room.roomIds,
-      targetRoomKey: moved.from.room.roomKey,
-    }).then((result) => {
+    // 던져도 「되돌리는 중」에 멈추지 않게 — 결과를 모르니 「확인하지 못함」 문구로(2026-12-07).
+    void settleOpsAction(
+      () =>
+        submitReservationMove({
+          arrival: moved.from.arrival,
+          departure: moved.from.departure,
+          reservationId: moved.reservationId,
+          targetRoomIds: moved.from.room.roomIds,
+          targetRoomKey: moved.from.room.roomKey,
+        }),
+      OPS_WRITE_UNCONFIRMED,
+    ).then((result) => {
       if (result.ok) setMoveToast({ moved, phase: "undone" });
       else setMoveToast({ error: reservationMoveErrorText(copy, result), moved, phase: "done" });
     });
@@ -1659,13 +1685,18 @@ export function OpsCalendarGrid({
     setMoveConfirm({ ...confirm, error: null, pending: true });
     const fromRoom: MoveRoom = { label: confirm.from.displayRoomLabel, roomIds: confirm.from.roomIds, roomKey: confirm.from.key };
     const toRoom: MoveRoom = { label: confirm.to.displayRoomLabel, roomIds: confirm.to.roomIds, roomKey: confirm.to.key };
-    void submitReservationMove({
-      arrival: confirm.arrival,
-      departure: confirm.departure,
-      reservationId: confirm.bar.id,
-      targetRoomIds: toRoom.roomIds,
-      targetRoomKey: toRoom.roomKey,
-    }).then((result) => {
+    // 던져도 확인 창이 「옮기는 중」에 멈추지 않게 — 「확인하지 못함」 문구를 띄운다(2026-12-07).
+    void settleOpsAction(
+      () =>
+        submitReservationMove({
+          arrival: confirm.arrival,
+          departure: confirm.departure,
+          reservationId: confirm.bar.id,
+          targetRoomIds: toRoom.roomIds,
+          targetRoomKey: toRoom.roomKey,
+        }),
+      OPS_WRITE_UNCONFIRMED,
+    ).then((result) => {
       if (result.ok) {
         setMoveConfirm(null);
         setMoveToast({
@@ -1704,7 +1735,9 @@ export function OpsCalendarGrid({
         // 취소 플래그를 두지 않는다 — 개발 모드의 이중 실행에서 첫 실행이 주소를 떼고 곧바로
         // 정리되면, 두 번째 실행은 `resv` 를 못 봐서 패널이 영영 안 열린다.
         if (result.ok) setOpenBar(result.placement);
-      });
+      })
+        // 못 찾으면 패널을 열지 않는다 — 기다리는 표시가 없어 조용히 둔다(처리 안 된 거절만 막는다).
+        .catch(() => undefined);
     }
     return () => {
       window.removeEventListener(OPS_OPEN_RESERVATION_EVENT, onOpen);
@@ -2655,7 +2688,7 @@ export function OpsCalendarGrid({
                   <span>
                     {activeDraft
                       ? copy.mbPickCheckout
-                          .replace("{room}", activeDraft.room.label)
+                          .replace("{room}", bRoom(activeDraft.room.label))
                           .replace("{date}", shortDate(activeDraft.checkIn))
                       : copy.hintCreate}
                   </span>
@@ -2854,8 +2887,16 @@ export function OpsCalendarGrid({
             </div>
           )}
 
-          {/* 요금이 하나도 안 들어온 경우에만 알린다. 들어와 있으면 안내가 자리만 차지한다. */}
-          {!hasRates && (
+          {/* 차단 · 요금 읽기 실패(2026-12-07) — 격자가 비어 「막힌 날 없음 · 가격 없음」으로 읽히지 않게. 막지는 않는다. */}
+          {readFailedText !== null && (
+            <div className="scw-notice" role="status">
+              <b>{copy.readFailedTitle}</b>
+              <span>{readFailedText}</span>
+            </div>
+          )}
+
+          {/* 요금이 하나도 안 들어온 경우에만 알린다. 들어와 있으면 안내가 자리만 차지한다. 요금 읽기가 실패했으면 위 경고가 대신한다. */}
+          {!hasRates && !readFailed.includes("rates") && (
             <div className="scw-notice">
               <b>{copy.priceMissingTitle}</b>
               <span>{copy.priceMissingBody}</span>
@@ -3407,8 +3448,8 @@ export function OpsCalendarGrid({
               <span className="spw-toast__t">
                 {copy.mvDone
                   .replace("{guest}", moveToast.moved.guestName)
-                  .replace("{from}", moveToast.moved.from.room.label)
-                  .replace("{to}", moveToast.moved.to.room.label)}
+                  .replace("{from}", bRoom(moveToast.moved.from.room.label))
+                  .replace("{to}", bRoom(moveToast.moved.to.room.label))}
               </span>
               {moveToast.moved.stale && <span className="spw-toast__s">{copy.writeSyncDelayed}</span>}
               <button

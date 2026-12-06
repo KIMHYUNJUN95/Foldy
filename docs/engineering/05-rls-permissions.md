@@ -2560,3 +2560,20 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   - **크레딧 사용 화면 · 게이지:** service-role 읽기라 그 회사 연결 열쇠(`integration:<id>`) · 그 연결의 계정 크레딧 줄만 읽는다. 연결이 없는 회사는 아무것도 읽지 않는다 — 기본 회사 계정의 조직 없는 줄(`'main'`)이 다른 회사에 보이지 않게(`credit-usage-read.ts`).
   - 자동화 예약 관문은 그 회사 연결 커서만 본다(연결 없는 회사는 관문 닫힘 — 남의 커서로 통과하지 않음).
 - 시험: `src/lib/__tests__/beds24-integration-sql.test.ts`(PGlite — 가드 · check · 복합 FK · GRANT) · `beds24-integration-connect.test.ts`(권한 · 스위치 · 다시 연결 · 비밀 안 새는지) · `beds24-integration-adapter.test.ts`.
+
+## 회사 시간대 · 통화 · 나라 잠금(2026-12-07) (`202612070001_org_locale_columns`, **운영 미적용**, PMS 0-E)
+
+- **왜**: 기존 정책 「owners can update organization」(202605090001)이 대표에게 `organizations` 의 모든 칸 update 를 연다. 시간대 · 통화 · 나라는
+  날짜 · 급여 · 돈 계산의 기준이라 처음 저장한 뒤에는 플랫폼 운영자만 바꾼다. 정책 · 컬럼 grant 는 건드리지 않고 트리거로 막는다.
+- **`public.guard_org_locale_change()`** (before update of `timezone` · `currency_code` · `country_code`): 세 칸이 `is distinct from` 으로 실제 바뀔 때만 검사 —
+  `current_user` 가 `service_role` · `postgres` · `supabase_admin` 이거나 `public.is_platform_admin()` 이면 통과, 아니면
+  `org_locale_locked`(errcode 42501). 같은 값으로 update · `name` · `default_locale` 은 대표도 그대로 바꾼다.
+- **`public.assert_valid_timezone()`** (before insert or update of `timezone`): `pg_catalog.pg_timezone_names` 에 없는 이름은 `invalid_timezone`(22023) — 서비스 역할도 막힌다.
+- **주의 — SECURITY DEFINER**: 그런 함수 안에서는 `current_user` 가 함수 주인(보통 `postgres`)이라 잠금을 그냥 통과한다. 앞으로 `organizations` 를 쓰는
+  SECURITY DEFINER 함수를 만들면 **그 함수가 `public.is_platform_admin()` 을 직접 확인**해야 한다(지금은 그런 함수 없음).
+- 두 함수 모두 `security invoker` · `set search_path = ''` · public/anon/authenticated 실행 권한 회수. 새 RLS 정책 · grant 없음.
+- 테스트: `src/lib/__tests__/org-locale-migration.test.ts`(정적 + PGlite 실제 역할 — 대표 거부 · 운영자 · 서비스 역할 통과). 로컬 DB 확인 SQL: `scripts/dev/sql/0e-org-locale-checks.sql`(begin … rollback, 운영 DB 금지).
+- 확인(로컬 Supabase · Postgres 17, 2026-12-07 — 컨테이너 `supabase_db_local-sb` 에 그때까지의 마이그레이션 + 202612020101~202612030501 8개 + 이 파일을 psql 로 적용, 확인은 한 거래 안에서 하고 되돌림):
+  기존 회사가 Asia/Tokyo · JPY · JP · ko 로 채워짐 · 네 칸 기본값 0 · 네 칸 없이 insert → 23502 · `Mars/Base` → `invalid_timezone` · `yen` → check 위반 ·
+  대표(authenticated + 진짜 RLS)가 시간대 / 통화 / 나라 각각 바꾸면 `org_locale_locked` · 대표의 이름 · `default_locale` 변경과 같은 값 update 는 1줄 ·
+  회원 아닌 사람은 RLS 로 0줄 · 플랫폼 운영자 · `service_role` 은 세 칸 변경 통과. 운영은 미확인.

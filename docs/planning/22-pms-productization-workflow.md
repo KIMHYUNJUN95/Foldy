@@ -159,12 +159,15 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 **0-E 나라 칸** (소~중 · Opus — 마이그레이션 · 잠금 트리거, 가드 테스트는 Sonnet 가능)
 > 2026-12-07 설계 고침(사용자 — 「추후 다른 나라도 출시」): DB 기본값 없음 · 나라 프리셋 표 + 「출시됨」 스위치 · 바꾸기 잠금. 기준 부록 17a 「0-E」. 작업 트리 `pms-0e`.
 - [x] 설계 고침 — 부록 17a 「0-E」 · 문서 17 §1 · §2-4 · §4 · §5 · §7-Q9 (2026-12-07)
-- [ ] `organizations` 에 `timezone` · `currency_code` · `country_code` · `default_locale` (not null, **DB 기본값 없음** — 기존 2곳만 Asia/Tokyo · JPY · JP · ko 로 채운 뒤 default 지움) + 시간대 검사 트리거 + **바꾸기 잠금 트리거**(시간대 · 통화 · 나라는 플랫폼 운영자만) — `202612070001_org_locale_columns.sql`
-- [ ] 나라 프리셋 `src/config/country-presets.ts`(나라 → 시간대 목록 · 통화 · 기본 언어 · `launched`) — 지금 JP 만 출시. 회사를 만드는 서버 코드 · 시드 · 테스트 픽스처가 프리셋으로 네 칸을 채움
-- [ ] `src/lib/org-locale.ts`(`getOrgLocale`, 도쿄 기본값으로 떨어지지 않음) · `src/lib/zoned-date.ts`(새 코드용 날짜 · 돈 도우미) · 가드 `no-new-tokyo-literal.test.ts`(지금 파일 얼림). 기존 도쿄 코드는 그대로
-- [ ] 타입 · 04 데이터 모델 · 05 RLS(잠금) · 검사(도쿄 시간 · 마이그레이션 영향 · RLS, 로컬 DB 실제 역할: 대표 시간대 변경 거부) · 커밋 · 푸시 · 운영 마이그레이션(따로 허락)
+- [x] `organizations` 에 `timezone` · `currency_code` · `country_code` · `default_locale` (not null, **DB 기본값 없음** — 기존 2곳만 Asia/Tokyo · JPY · JP · ko 로 채운 뒤 default 지움) + 시간대 검사 트리거 + **바꾸기 잠금 트리거**(시간대 · 통화 · 나라는 플랫폼 운영자만) — `202612070001_org_locale_columns.sql`
+- [x] 나라 프리셋 `src/config/country-presets.ts`(나라 → 시간대 목록 · 통화 · 기본 언어 · `launched`) — 지금 JP 만 출시. 회사를 만드는 서버 코드 · 시드 · 테스트 픽스처가 프리셋으로 네 칸을 채움
+- [x] `src/lib/org-locale.ts`(`getOrgLocale`, 도쿄 기본값으로 떨어지지 않음) · `src/lib/zoned-date.ts`(새 코드용 날짜 · 돈 도우미) · 가드 `no-new-tokyo-literal.test.ts`(지금 파일 얼림). 기존 도쿄 코드는 그대로
+- [x] 구현(2026-12-07, 작업 트리 `pms-0e`) — 마이그레이션 · 타입 · 프리셋 · `org-locale` · `zoned-date` · 회사 insert 2곳(`admin/settings/actions.ts` · `scripts/dev/seed-review-demo.js`) · 가드 · 테스트 5개 · 04 · 05 문서. 로컬 DB 는 PGlite 로 실제 역할 시험(대표 시간대 변경 거부 확인), Supabase 로컬 스택 없음
+- [x] 독립 검사(코드 리뷰 · 도쿄 시간 · 마이그레이션 영향 · RLS — 치명 · 높음 없음, 고침 9개 반영 2026-12-07)
+- [ ] 커밋 · 푸시 · 운영 마이그레이션(따로 허락)
 
 **나라 확장 — 새 나라 출시 때(0-E 범위 밖, 부록 17a 「새 나라 출시 때 할 일」)**
+- [ ] 회사 만들기 폼에 나라 고르기 + 전용 오류 키(ko · ja · en) — 지금은 나라를 안 받고 출시 나라가 하나일 때만 그 나라로 채우며, 나라 · 시간대 오류는 모두 `invalid_organization` 으로 보인다. 두 번째 나라 출시 때 같이(안 하면 `country_required` 로 회사 만들기가 막힘)
 - [ ] 화면 언어 추가(`app_language` · i18n 사전 — 지금 ko · ja · en)
 - [ ] 급여 세금 · 신고 나라별 규칙(원천세 갑/을/병은 일본 — 일본 회사 계산 방식은 그대로)
 - [ ] 숙박자 명부 · 여권 확인 나라별 필수 항목 · 보관 기간

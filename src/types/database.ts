@@ -6291,27 +6291,39 @@ export type Database = {
       }
       organizations: {
         Row: {
+          country_code: string
           created_at: string
+          currency_code: string
+          default_locale: Database["public"]["Enums"]["app_language"]
           id: string
           name: string
           slug: string | null
           status: Database["public"]["Enums"]["organization_status"]
+          timezone: string
           updated_at: string
         }
         Insert: {
+          country_code: string
           created_at?: string
+          currency_code: string
+          default_locale: Database["public"]["Enums"]["app_language"]
           id?: string
           name: string
           slug?: string | null
           status?: Database["public"]["Enums"]["organization_status"]
+          timezone: string
           updated_at?: string
         }
         Update: {
+          country_code?: string
           created_at?: string
+          currency_code?: string
+          default_locale?: Database["public"]["Enums"]["app_language"]
           id?: string
           name?: string
           slug?: string | null
           status?: Database["public"]["Enums"]["organization_status"]
+          timezone?: string
           updated_at?: string
         }
         Relationships: []

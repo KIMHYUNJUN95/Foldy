@@ -97,10 +97,13 @@ async function main() {
   };
 
   // ── 조직 ──
+  // PMS 0-E — organizations 의 네 칸은 DB 기본값이 없다. 값은 src/config/country-presets.ts 의 JP 프리셋과 같게
+  // (이 파일은 plain JS 라 TS 를 import 하지 않고 그대로 적는다 — 프리셋을 바꾸면 여기도).
+  const DEMO_ORG_LOCALE = { timezone: "Asia/Tokyo", currency_code: "JPY", country_code: "JP", default_locale: "ja" };
   let org = must(await db.from("organizations").select("id").eq("slug", ORG_SLUG).maybeSingle(), "조직 조회");
   const orgIsNew = !org;
   if (!org) {
-    org = must(await db.from("organizations").insert({ name: ORG_NAME, slug: ORG_SLUG, status: "active" }).select("id").single(), "조직 생성");
+    org = must(await db.from("organizations").insert({ name: ORG_NAME, slug: ORG_SLUG, status: "active", ...DEMO_ORG_LOCALE }).select("id").single(), "조직 생성");
   }
   console.log(`\n조직 ${orgIsNew ? "생성" : "이미 있음"}: ${org.id}`);
 

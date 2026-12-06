@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { resolveOrgLocaleForNewOrganization, type OrgLocaleValues } from "@/config/country-presets";
 import type { Role } from "@/config/roles";
 import { createInviteCodeAs, deleteInviteCodeAs, setInviteCodeActiveAs } from "@/lib/invite-codes-server";
 import { getCurrentAppSession } from "@/lib/session";
@@ -60,10 +61,29 @@ export async function createOrganization(formData: FormData) {
     redirect("/admin/settings/organization?error=invalid_organization");
   }
 
+  // PMS 0-E — 나라 · 시간대 · 통화 · 기본 언어는 DB 기본값이 없다. 나라 프리셋(출시된 나라만)으로 채운다.
+  // 폼에 나라 칸이 아직 없어, 출시 나라가 하나일 때만 그 나라(src/config/country-presets.ts).
+  let orgLocale: OrgLocaleValues;
+  try {
+    orgLocale = resolveOrgLocaleForNewOrganization(
+      String(formData.get("countryCode") ?? ""),
+      String(formData.get("timezone") ?? "") || undefined,
+    );
+  } catch {
+    redirect("/admin/settings/organization?error=invalid_organization");
+  }
+
   const service = getSupabaseServiceClient();
   const { data, error } = await service
     .from("organizations")
-    .insert({ name, slug })
+    .insert({
+      name,
+      slug,
+      timezone: orgLocale.timezone,
+      currency_code: orgLocale.currencyCode,
+      country_code: orgLocale.countryCode,
+      default_locale: orgLocale.defaultLocale,
+    })
     .select("id, name, slug, status, created_at, updated_at")
     .single();
 

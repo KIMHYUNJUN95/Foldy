@@ -98,9 +98,20 @@ id uuid primary key
 name text not null
 slug text unique
 status text not null
+timezone text not null        -- 0-E(202612070001): IANA 이름, 트리거가 pg_timezone_names 로 검사
+currency_code text not null   -- 0-E: ISO 4217(예: JPY), check '^[A-Z]{3}$'
+country_code text not null    -- 0-E: ISO 3166-1 alpha-2(예: JP), check '^[A-Z]{2}$'
+default_locale app_language not null  -- 0-E: 회사 기본 화면 언어(ko · ja · en)
 created_at timestamptz
 updated_at timestamptz
 ```
+
+- **0-E 나라 칸(2026-12-07, `202612070001_org_locale_columns`, 운영 미적용)**: 네 칸 모두 **DB 기본값 없음** — 기존 회사는
+  `Asia/Tokyo` · `JPY` · `JP` · `ko` 로 채운 뒤 기본값을 지웠다. 새 회사는 서버가 나라 프리셋(`src/config/country-presets.ts`,
+  `launched` 인 나라만 — 지금 JP)에서 값을 복사해 넣는다(`resolveOrgLocaleForNewOrganization`). 새 코드는 `getOrgLocale(orgId)`
+  (`src/lib/org-locale.ts`, 도쿄 기본값으로 떨어지지 않음 — 못 읽으면 오류)와 `src/lib/zoned-date.ts` 로 읽는다. 기존 도쿄 코드는 그대로이고,
+  `src/lib/__tests__/no-new-tokyo-literal.test.ts` 가 새 파일에 `Asia/Tokyo` · `+09:00` · 엔화 표기가 생기지 않게 막는다.
+  시간대 · 통화 · 나라 바꾸기는 플랫폼 운영자 · 서비스 역할만(`05-rls-permissions.md` 「회사 시간대 · 통화 · 나라 잠금」).
 
 ## profiles
 

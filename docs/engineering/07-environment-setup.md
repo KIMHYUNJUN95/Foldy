@@ -1213,3 +1213,23 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
   **2026-12-03(`202612030101`) 부터** 켠 회사가 없으면 받지 않고, env 가 켠 회사 · 프로젝트와 다르면 받지 않는다(위 「채용」 절).
 - 원문 기록 판정: 배달 속 예약 중 회사를 못 찾은 것이 하나라도 있으면 기록 안 함, 회사 칸 확인이 3초 안에 안 끝나면 기록 안 함(경고 로그).
 - AI 한도 v2 함수가 아직 없으면(PGRST202 · 42883) v1 함수 + 플랫폼 한도로 돈다(코드가 마이그레이션보다 먼저 나가도 멈추지 않음).
+
+
+### 로컬 Supabase (2026-12-07)
+
+- Supabase CLI 는 Homebrew 로 설치(`brew install supabase/tap/supabase`, 3.5.0). Docker Desktop 이 켜져 있어야 한다.
+- 이 맥에는 2026-12-03 에 만든 로컬 스택 **`local-sb`** 가 있다(포트 54321 API · 54322 DB · 54324 메일). Docker 를 켜면 자동으로 다시 뜬다.
+  다른 작업 트리에서 `supabase start` 를 또 하면 포트가 겹쳐 실패한다 — 새 스택을 띄우지 말고 `local-sb` 를 쓴다.
+- 새 마이그레이션 적용: `docker exec -i supabase_db_local-sb psql -U postgres -v ON_ERROR_STOP=1 < supabase/migrations/<파일>.sql` 뒤
+  `supabase_migrations.schema_migrations` 에 version 한 줄을 넣는다. 적용된 번호와 저장소 파일을 `comm` 으로 대조해 빠진 것만 올린다
+  (같은 번호가 두 파일인 것은 로컬에 끝자리 0 · 1 을 붙여 들어가 있다).
+- 로컬은 운영과 `supabase link` 하지 않는다. 운영 키가 든 `.env` 는 그대로 두고, 앱을 로컬 DB 로 돌릴 때는 별도 env 를 쓴다.
+- 확인 SQL 은 begin … rollback 으로 감싸 로컬 데이터가 남지 않게 한다.
+
+### 회사 시간대 · 통화 · 나라 · 기본 언어 — `202612070001_org_locale_columns` (2026-12-07, PMS 0-E, **운영 미적용**)
+
+`organizations` 에 `timezone` · `currency_code` · `country_code` · `default_locale` (not null, **DB 기본값 없음**) + 시간대 검사 트리거 + 바꾸기 잠금 트리거. 기존 회사는 `Asia/Tokyo` · `JPY` · `JP` · `ko` 로 채워진다. 새 env 없음.
+
+- **운영 반영 순서(사용자 허락 뒤 · SQL Editor)** — 마이그레이션 적용 → **바로 이어서** 코드 배포. 그 사이 예전 앱의 「회사 만들기」(`createOrganization`, 플랫폼 운영자만)는 네 칸이 없어 23502(not null)로 실패한다 — **그 동안 회사를 만들지 않는다.** 반대 순서(코드 먼저)면 새 코드의 회사 만들기가 없는 칸 때문에 실패한다. 이 칸을 읽는 화면은 아직 없어 어느 순서든 화면 영향 없음.
+- **확인 SQL(읽기만)**: `select name, timezone, currency_code, country_code, default_locale from public.organizations;` — 모든 회사가 `Asia/Tokyo` · `JPY` · `JP` · `ko`. 로컬 · 시험 DB 역할 확인은 `scripts/dev/sql/0e-org-locale-checks.sql`(begin … rollback, 운영 금지).
+- **되돌리기**: 코드(회사 만들기의 네 칸)를 먼저 되돌린 뒤 마이그레이션 머리말의 SQL — 트리거 2개 · 함수 2개 drop → 네 칸 drop. 칸을 지우면 채운 값도 사라진다(지금은 모두 같은 값이라 다시 올리면 같아짐).

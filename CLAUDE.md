@@ -193,7 +193,7 @@ entities without explicit approval.
 
 구현 · 수정에는 **맞는 설치된 스킬을 `Skill` 도구로 실제 호출**하고 보고에 쓴 스킬을 적는다(없으면 없다고).
 superpowers 의 「1%라도 관련 있으면 스킬부터」는 Foldy 에서 이 파일이 덮어쓴다 — **분명히 맞는 스킬만.** 단순 질문 · 조회 · 상태 확인 ·
-문서만 고치는 일에는 스킬이 필요 없다. 필요 없는 스킬 430개(동영상 · 3D · 다른 언어 · 다른 업종 등)는 전역 `~/.claude/settings.json` 에서 꺼 두었다(2026-12-06 — 작업 트리 세션에도 적용).
+문서만 고치는 일에는 스킬이 필요 없다. 필요 없는 스킬은 전역 `~/.claude/settings.json` 에서 꺼 두었다 — 플러그인 스킬은 이 설정으로 안 꺼져서 ecc 플러그인은 통째로 끄고 필요한 65개만 `~/.claude/skills` · `commands` 로 옮겼다(2026-12-06 — 작업 트리 세션에도 적용).
 
 - 화면 · UI: `frontend-design` · `emil-design-eng` · `ui-ux-pro-max` · `apple-design-review` · `hallmark`
 - React · Next.js: `vercel-react-best-practices` — Supabase · DB · RLS: `supabase` · `supabase-postgres-best-practices`

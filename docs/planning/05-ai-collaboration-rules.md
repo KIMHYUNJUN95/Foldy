@@ -217,7 +217,10 @@ Stop and ask before:
 CLAUDE.md 「Skills — the ones that fit」로 덮어쓴다 — 맞는 스킬만 부른다. 다시 쓰려면 해당 줄을 지우면 된다.
 
 **2026-12-06 갱신:** `.claude/` 는 git 에서 빠져 있어 작업 트리에는 `settings.local.json` 이 없다. 그래서 꺼 둔 스킬 목록
-(430개 — 동영상 · 3D · 다른 언어 · 다른 업종 · 겹치는 것)을 전역 `~/.claude/settings.json` 으로 옮겼다. `settings.local.json` 에는
+을 전역 `~/.claude/settings.json` 으로 옮겼다. 단 개인 설정의 `skillOverrides` 는 **플러그인 스킬을 끄지 못한다**(Claude Code
+2.1.337 확인) — 그래서 ecc 플러그인은 `enabledPlugins` 에서 통째로 끄고, 필요한 스킬 · 명령 65개(React · Supabase · Kotlin ·
+판매 준비)와 리뷰 에이전트 5개만 `~/.claude/skills` · `commands` · `agents` 로 복사했다(ecc 업데이트는 따라가지 않음, ecc 훅 ·
+chrome-devtools MCP 도 같이 꺼짐 — 되돌리려면 ecc 를 다시 켠다). `settings.local.json` 에는
 Foldy 메인 폴더 전용(프로젝트 스킬과 겹치는 3개 · Slack/GitHub 플러그인 끄기)만 남는다. 에이전트 정의(`.claude/agents/`)의
 예전 이름 StayOps · ivory/navy 색도 Foldy · 흰색/보라로 고쳤다.
 

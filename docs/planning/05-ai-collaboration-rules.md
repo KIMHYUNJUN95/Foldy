@@ -222,7 +222,9 @@ CLAUDE.md 「Skills — the ones that fit」로 덮어쓴다 — 맞는 스킬�
 판매 준비)와 리뷰 에이전트 5개만 `~/.claude/skills` · `commands` · `agents` 로 복사했다(ecc 업데이트는 따라가지 않음, ecc 훅 ·
 chrome-devtools MCP 도 같이 꺼짐 — 되돌리려면 ecc 를 다시 켠다). `settings.local.json` 에는
 Foldy 메인 폴더 전용(프로젝트 스킬과 겹치는 3개 · Slack/GitHub 플러그인 끄기)만 남는다. 에이전트 정의(`.claude/agents/`)의
-예전 이름 StayOps · ivory/navy 색도 Foldy · 흰색/보라로 고쳤다.
+예전 이름 StayOps · ivory/navy 색도 Foldy · 흰색/보라로 고쳤다. ecc 의 위험 명령 확인은 전역 훅
+`~/.claude/hooks/danger-guard.sh` 가 대신한다 — 지우기 · 강제 푸시 · 되돌리기 · DB 지우기 명령 앞에서 사용자 확인을 받는다
+(명령 글자만 보므로 설명 글에 그 단어가 들어가도 멈출 수 있다).
 
 세션마다 읽히는 글도 줄였다(2026-11-15, 약 52KB → 32KB):
 - 루트 `CLAUDE.md` 는 **짧은 판**(규칙마다 한두 줄, 32KB → 17KB). 원문 전체는 `docs/planning/21-claude-rules-detail.md` —

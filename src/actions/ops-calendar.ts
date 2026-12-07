@@ -67,6 +67,8 @@ import {
   addedNights,
   buildBeds24BookingUpdate,
   diffBookingReadback,
+  judgeBookingReadbackAfterThrow,
+  type BookingThrowReadbackVerdict,
   validateBookingEdit,
   type BookingEditChanges,
   type BookingEditDraft,
@@ -1195,7 +1197,9 @@ export type ReservationEditResult =
         | "beds24_failed"
         /** Beds24 가 받았지만 다시 읽으니 날짜 · 인원 · 금액이 안 바뀌었다(2026-10-08). `detail` = 항목 코드. */
         | "not_applied"
-        | "cooldown";
+        | "cooldown"
+        /** 보내기가 던졌고(시간 초과 · 연결 끊김) 다시 읽기도 실패 — 반영됐는지 모른다(2026-12-07). 화면은 `rsErrUnconfirmed`. */
+        | "unconfirmed";
       /** 겹치거나 판매 유닛이 없는 밤. 화면이 날짜를 적어 준다. */
       conflictDates?: string[];
       detail?: string;
@@ -1418,6 +1422,9 @@ async function submitReservationEditInScope(args: {
 
     const updatePayload = buildBeds24BookingUpdate(bookingId, changes);
     let posted: Awaited<ReturnType<typeof postBeds24BookingUpdate>>;
+    let readbackAfterThrow: Record<string, unknown> | null = null;
+    let throwVerdict: BookingThrowReadbackVerdict | null = null;
+    let throwMessage = "";
     try {
       posted = await postBeds24BookingUpdate(updatePayload);
     } catch (error) {
@@ -1425,7 +1432,19 @@ async function submitReservationEditInScope(args: {
         await activateBeds24Cooldown(supabase, { reason: "rate_limit", resetInSec: error.resetInSec });
         return { error: "cooldown", ok: false };
       }
-      return { detail: error instanceof Error ? error.message : "unknown", error: "beds24_failed", ok: false };
+      // 시간 초과 · 연결 끊김 — **이미 바뀌었을 수 있다**(판매 캘린더 점검 8번, 2026-12-07). 옮기기와 같이 다시 읽어 판정하고,
+      // 읽지도 못하면 「실패」가 아니라 「결과 모름」 — 사람이 실패로 알고 다시 하거나 잘못 판단하지 않게.
+      const booking = await readBackAfterWriteThrow(supabase, bookingId);
+      if (!booking) {
+        console.error("[ops/reservation-edit] write threw and readback failed", { bookingId });
+        revalidateOpsCalendars();
+        return { error: "unconfirmed", ok: false };
+      }
+      // 판정은 보낸 모든 칸으로(`judgeBookingReadbackAfterThrow`) — 우리 표는 아래 정상 경로와 같이 다시 읽은 값으로 맞춘 뒤 돌려준다.
+      throwVerdict = judgeBookingReadbackAfterThrow(updatePayload, booking);
+      throwMessage = error instanceof Error ? error.message : "unknown";
+      readbackAfterThrow = booking;
+      posted = { ok: true };
     }
     if ("skipped" in posted) return { detail: posted.skipped, error: "beds24_failed", ok: false };
     if (!posted.ok) return { detail: posted.error, error: "beds24_failed", ok: false };
@@ -1436,7 +1455,8 @@ async function submitReservationEditInScope(args: {
     let notApplied: string[] = [];
     let stale = true;
     try {
-      const fetched = await fetchBeds24BookingById(bookingId);
+      // 던진 뒤 다시 읽어 이미 확인했으면 그 값을 그대로 쓴다 — Beds24 를 한 번 더 부르지 않는다.
+      const fetched = readbackAfterThrow ? { booking: readbackAfterThrow, ok: true as const } : await fetchBeds24BookingById(bookingId);
       if (!("skipped" in fetched) && fetched.ok) {
         notApplied = diffBookingReadback(updatePayload, fetched.booking);
         const saved = await processBeds24WebhookBooking({
@@ -1452,6 +1472,12 @@ async function submitReservationEditInScope(args: {
     }
 
     revalidateOpsCalendars();
+    if (throwVerdict && throwVerdict.kind !== "applied") {
+      console.error("[ops/reservation-edit] write threw; readback verdict", { bookingId, verdict: throwVerdict });
+      if (throwVerdict.kind === "none") return { detail: throwMessage, error: "beds24_failed", ok: false };
+      if (throwVerdict.kind === "partial") return { detail: throwVerdict.fields.join(","), error: "not_applied", ok: false };
+      return { error: "unconfirmed", ok: false };
+    }
     if (notApplied.length > 0) {
       console.error("[ops/reservation-edit] Beds24 readback mismatch", { bookingId, fields: notApplied });
       return { detail: notApplied.join(","), error: "not_applied", ok: false };
@@ -1638,6 +1664,25 @@ export async function loadReservationMoveMonth(args: {
 const MOVE_WRITE_TIMEOUT_MS = 20_000;
 const MOVE_READ_TIMEOUT_MS = 10_000;
 const MOVE_LOCK_TTL_MS = 90_000;
+
+/**
+ * 예약 쓰기(수정 · 옮기기)가 **던진 뒤**(시간 초과 · 연결 끊김) 그 예약을 다시 읽는다. 못 읽으면 `null`(반영됐는지 모른다).
+ * 시간 제한은 옮기기와 같다(`MOVE_READ_TIMEOUT_MS`). 다시 읽기가 속도 제한(429)이면 쿨다운을 켠다 — 결과는 그대로 `null`.
+ */
+async function readBackAfterWriteThrow(
+  supabase: ReturnType<typeof getSupabaseServiceClient>,
+  bookingId: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const check = await fetchBeds24BookingById(bookingId, { timeoutMs: MOVE_READ_TIMEOUT_MS });
+    return "skipped" in check || !check.ok ? null : check.booking;
+  } catch (error) {
+    if (error instanceof Beds24HttpError && error.isRateLimit) {
+      await activateBeds24Cooldown(supabase, { reason: "rate_limit", resetInSec: error.resetInSec });
+    }
+    return null;
+  }
+}
 
 /**
  * 예약 옮기기 — 같은 예약의 객실(과 직접 · 수기면 날짜)을 바꾼다(2026-10-19 사용자 확정).
@@ -1838,13 +1883,12 @@ async function submitReservationMoveInScope(args: {
       }
       // 시간 초과 · 연결 끊김 — **이미 옮겨졌을 수 있다.** 다시 읽어 옮겨졌으면 성공으로 이어 간다(아니면 실패 — 다시 눌러도
       // 같은 예약을 고치는 것이라 중복이 생기지 않는다).
-      posted = { ok: false, error: error instanceof Error ? error.message : "unknown" };
-      try {
-        const check = await fetchBeds24BookingById(bookingId, { timeoutMs: MOVE_READ_TIMEOUT_MS });
-        if (!("skipped" in check) && check.ok && diffMoveReadback(payload, check.booking).length === 0) posted = { ok: true };
-      } catch {
-        // 확인 못 함 — 실패로 둔다.
-      }
+      // 확인 못 함도 실패로 둔다.
+      const check = await readBackAfterWriteThrow(supabase, bookingId);
+      posted =
+        check && diffMoveReadback(payload, check).length === 0
+          ? { ok: true }
+          : { ok: false, error: error instanceof Error ? error.message : "unknown" };
     }
     if ("skipped" in posted) return { detail: posted.skipped, error: "beds24_failed", ok: false };
     if (!posted.ok) return { detail: posted.error, error: "beds24_failed", ok: false };

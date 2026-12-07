@@ -175,3 +175,46 @@ export function diffBookingReadback(payload: Record<string, unknown>, booking: R
   }
   return mismatched;
 }
+
+const READBACK_TEXT_KEYS = ["firstName", "lastName", "email", "phone", "notes"] as const;
+const READBACK_STRICT_KEYS = ["arrival", "departure", "numAdult", "numChild", "price"] as const;
+
+const normalizeReadbackText = (key: string, value: unknown) => {
+  const text = String(value ?? "").trim().replace(/\s+/g, " ");
+  return key === "phone" ? text.replace(/[^\d+]/g, "") : text;
+};
+
+/**
+ * 보내기가 **던진 뒤**(시간 초과 · 연결 끊김) 다시 읽은 예약으로 판정한다(2026-12-07, 판매 캘린더 점검 8번). 정상 응답 경로
+ * (`diffBookingReadback`)와 달리 **보낸 모든 칸**을 본다 — 이름 · 메모만 고친 수정이 날짜 · 인원 · 금액 대조로는 「다 맞음」이 되기 때문.
+ * 이름 · 이메일 · 전화 · 메모는 공백(전화는 숫자 · +)만 맞춰 같으면 반영, 다르거나 없으면 **확인 불가**(Beds24 가 형식을 손볼 수 있다).
+ *
+ * - `applied` — 보낸 칸이 다 반영됐다.
+ * - `none` — 확실히 안 맞는 날짜 · 인원 · 금액 칸이 있고, 반영이 확인된 칸은 하나도 없다(진짜 실패 — 확인 불가 글 칸이 있어도).
+ * - `partial` — 일부 칸이 안 바뀌었다(`fields` = 날짜 · 인원 · 금액 중 안 맞는 칸).
+ * - `unverifiable` — 날짜 · 인원 · 금액은 맞지만 확인할 수 없는 글 칸이 있다(`fields`).
+ */
+export type BookingThrowReadbackVerdict =
+  | { kind: "applied" }
+  | { kind: "none"; fields: string[] }
+  | { kind: "partial"; fields: string[] }
+  | { kind: "unverifiable"; fields: string[] };
+
+export function judgeBookingReadbackAfterThrow(
+  payload: Record<string, unknown>,
+  booking: Record<string, unknown>,
+): BookingThrowReadbackVerdict {
+  const mismatched = diffBookingReadback(payload, booking);
+  const strictApplied = READBACK_STRICT_KEYS.filter((key) => payload[key] !== undefined && !mismatched.includes(key));
+  const textSent = READBACK_TEXT_KEYS.filter((key) => payload[key] !== undefined);
+  const textApplied = textSent.filter(
+    (key) => booking[key] !== undefined && normalizeReadbackText(key, booking[key]) === normalizeReadbackText(key, payload[key]),
+  );
+  const unverifiable = textSent.filter((key) => !textApplied.includes(key));
+  if (mismatched.length > 0) {
+    const nothingApplied = strictApplied.length === 0 && textApplied.length === 0;
+    return { fields: mismatched, kind: nothingApplied ? "none" : "partial" };
+  }
+  if (unverifiable.length > 0) return { fields: unverifiable, kind: "unverifiable" };
+  return { kind: "applied" };
+}

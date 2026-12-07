@@ -71,6 +71,9 @@ const fetchCalendar = vi.mocked(calendarClient.fetchBeds24Calendar);
 const postBooking = vi.mocked(calendarClient.postBeds24Booking);
 const postBookingUpdate = vi.mocked(calendarClient.postBeds24BookingUpdate);
 const postBookingCancel = vi.mocked(calendarClient.postBeds24BookingCancel);
+const revalidate = vi.mocked((await import("next/cache")).revalidatePath);
+const cooldownOn = vi.mocked((await import("@/lib/beds24/sync-locks")).activateBeds24Cooldown);
+const processBooking = vi.mocked((await import("@/lib/beds24/process-webhook-booking")).processBeds24WebhookBooking);
 
 const PROPERTY = { external_property_id: "176431", name: "Test House" };
 const ROOM_KEY = opsUnitRoomKey({ propertyName: PROPERTY.name, roomLabel: "101" })!;
@@ -363,6 +366,276 @@ describe("submitReservationEdit — 우리 표 다시 맞추기(반영 지연)",
     });
 
     expect(result).toEqual({ ok: true });
+  });
+});
+
+/**
+ * 판매 캘린더 점검 8번(2026-12-07) — 수정 보내기가 **던지면**(시간 초과 · 연결 끊김) Beds24 가 이미 바꿨을 수 있다.
+ * 옮기기와 같이 다시 읽어 판정한다: 일치 = 성공 · 불일치 = 진짜 실패 · 못 읽음 = 「결과 모름」. 429 는 그대로 cooldown.
+ */
+describe("submitReservationEdit — 보내기가 던졌을 때 다시 읽어 판정", () => {
+  const seedReservation = () => {
+    fake.tables.reservations = [
+      {
+        check_in_date: "2030-01-10",
+        check_out_date: "2030-01-11",
+        guest_name: "Kim Guest",
+        id: "res-1",
+        organization_id: "org-1",
+        raw_payload: { bookId: 900, numAdult: 1, numChild: 0, price: 10000, roomId: 5001 },
+        source: "beds24",
+        status: "confirmed",
+      },
+    ];
+  };
+  const edit = () =>
+    submitReservationEdit({ changes: { numAdult: 2 }, reservationId: "res-1", roomIds: ["u1"], roomKey: ROOM_KEY });
+
+  beforeEach(() => {
+    fetchBooking.mockReset();
+    fetchBooking.mockResolvedValue({ error: "not_found", ok: false } as never);
+    processBooking.mockClear();
+  });
+
+  it("다시 읽어 보낸 값이 다 반영됐으면 성공 · 그 읽은 값으로 우리 표를 맞춘다", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({ booking: { id: 900, numAdult: 2 }, ok: true } as never);
+
+    const result = await edit();
+
+    expect(result).toEqual({ ok: true });
+    expect(processBooking).toHaveBeenCalledTimes(1);
+    expect(processBooking.mock.calls[0][0]).toMatchObject({ payload: { id: 900, numAdult: 2 } });
+    expect(fetchBooking).toHaveBeenCalledTimes(1);
+    expect(fetchBooking.mock.calls[0][1]).toEqual({ timeoutMs: 10_000 });
+  });
+
+  it("다시 읽으니 안 바뀌었으면 진짜 실패(beds24_failed) — 우리 표는 다시 읽은(원래) 값으로 맞춘다", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({ booking: { id: 900, numAdult: 1 }, ok: true } as never);
+
+    const result = await edit();
+
+    expect(result).toMatchObject({ error: "beds24_failed", ok: false });
+    expect(processBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it("다시 읽기도 실패하면 「결과 모름」(unconfirmed)", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("socket hang up"));
+    fetchBooking.mockRejectedValueOnce(new Error("timeout"));
+
+    const result = await edit();
+
+    expect(result).toEqual({ error: "unconfirmed", ok: false });
+    expect(processBooking).not.toHaveBeenCalled();
+  });
+
+  it("다시 읽기가 응답은 했지만 예약을 못 주면(not_found 등) 역시 「결과 모름」", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+
+    expect(await edit()).toEqual({ error: "unconfirmed", ok: false });
+  });
+
+  it("이름 · 메모만 고친 수정 — 다시 읽으니 옛 값이면 「반영됨」이 아니다(날짜 · 인원 · 금액 대조만으로는 확인 불가)", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({
+      booking: { arrival: "2030-01-10", departure: "2030-01-11", firstName: "Kim", id: 900, lastName: "Guest", notes: "" },
+      ok: true,
+    } as never);
+
+    const result = await submitReservationEdit({
+      changes: { guestName: "Lee Guest", notes: "late check-in" },
+      reservationId: "res-1",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+
+    expect(result.ok).toBe(false);
+  });
+
+  it("이름 · 메모가 다시 읽은 값과 같으면(공백만 다름) 반영된 것으로 본다", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({
+      booking: { firstName: "Lee", id: 900, lastName: "Guest", notes: " late  check-in " },
+      ok: true,
+    } as never);
+
+    const result = await submitReservationEdit({
+      changes: { guestName: "Lee Guest", notes: "late check-in" },
+      reservationId: "res-1",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+
+    expect(result).toEqual({ ok: true });
+  });
+
+  it("부분 반영(날짜만 들어가고 금액은 그대로) — not_applied(detail=price) · 다시 읽은 값으로 우리 표를 맞춘다", async () => {
+    seedReservation();
+    fetchCalendar.mockResolvedValue(liveCalendar({}) as never);
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({
+      booking: { arrival: "2030-01-10", departure: "2030-01-12", id: 900, price: 10000 },
+      ok: true,
+    } as never);
+
+    const result = await submitReservationEdit({
+      changes: { departure: "2030-01-12", totalPrice: 20000 },
+      reservationId: "res-1",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+
+    expect(result).toEqual({ detail: "price", error: "not_applied", ok: false });
+    expect(processBooking).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalled();
+  });
+
+  it("보낸 칸이 하나도 안 바뀌었으면(원래 값 그대로) beds24_failed · 우리 표는 다시 읽은 값으로 맞춘다", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({ booking: { id: 900, numAdult: 1, price: 10000 }, ok: true } as never);
+
+    const result = await submitReservationEdit({
+      changes: { numAdult: 2, totalPrice: 20000 },
+      reservationId: "res-1",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+
+    expect(result).toMatchObject({ error: "beds24_failed", ok: false });
+    expect(processBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it("날짜 + 메모를 고쳤는데 아무것도 안 들어갔으면 beds24_failed", async () => {
+    seedReservation();
+    fetchCalendar.mockResolvedValue(liveCalendar({}) as never);
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({ booking: { arrival: "2030-01-10", departure: "2030-01-11", id: 900, notes: "" }, ok: true } as never);
+
+    const result = await submitReservationEdit({
+      changes: { departure: "2030-01-12", notes: "late check-in" },
+      reservationId: "res-1",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+
+    expect(result).toMatchObject({ error: "beds24_failed", ok: false });
+  });
+
+  it("새 밤이 생기는 잠금 경로에서 던져도 다시 읽어 반영됐으면 성공 · 잠금은 놓는다", async () => {
+    seedReservation();
+    fetchCalendar.mockResolvedValue(liveCalendar({}) as never);
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({ booking: { arrival: "2030-01-10", departure: "2030-01-12", id: 900 }, ok: true } as never);
+
+    const result = await submitReservationEdit({
+      changes: { departure: "2030-01-12" },
+      reservationId: "res-1",
+      roomIds: ["u1"],
+      roomKey: ROOM_KEY,
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(fake.rpcCalls.filter((call) => call.name === "beds24_try_lock")).toHaveLength(1);
+    expect(fake.rpcCalls.filter((call) => call.name === "beds24_release_lock")).toHaveLength(1);
+  });
+
+  it("「결과 모름」 전에도 캘린더를 다시 그리게 한다", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    revalidate.mockClear();
+
+    expect(await edit()).toEqual({ error: "unconfirmed", ok: false });
+    expect(revalidate).toHaveBeenCalled();
+  });
+
+  it("다시 읽기가 429 면 쿨다운을 켜고 「결과 모름」", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockRejectedValueOnce(new calendarClient.Beds24HttpError(429, 30, true));
+    cooldownOn.mockClear();
+
+    expect(await edit()).toEqual({ error: "unconfirmed", ok: false });
+    expect(cooldownOn).toHaveBeenCalledTimes(1);
+  });
+
+  it("속도 제한(429)은 다시 읽지 않고 cooldown", async () => {
+    seedReservation();
+    postBookingUpdate.mockRejectedValueOnce(new calendarClient.Beds24HttpError(429, 30, true));
+
+    const result = await edit();
+
+    expect(result).toEqual({ error: "cooldown", ok: false });
+    expect(fetchBooking).not.toHaveBeenCalled();
+  });
+});
+
+describe("submitReservationMove — 보내기가 던졌을 때(회귀 · 2026-12-07)", () => {
+  const seedMove = () => {
+    fake.tables.reservations = [
+      {
+        check_in_date: "2030-01-10",
+        check_out_date: "2030-01-12",
+        guest_name: "Kim Guest",
+        id: "res-1",
+        organization_id: "org-1",
+        raw_payload: { bookId: 900, propertyId: "176431", roomId: 5001 },
+        source: "beds24",
+        status: "confirmed",
+      },
+    ];
+    fake.tables.rooms = [
+      { external_room_id: "5001", id: "u1", organization_id: "org-1", properties: PROPERTY, room_label: "101" },
+      { external_room_id: "5002", id: "u2", organization_id: "org-1", properties: PROPERTY, room_label: "102" },
+    ];
+    fake.tables.room_daily_rates = ["2030-01-10", "2030-01-11"].map((night) => ({
+      min_stay: 1,
+      organization_id: "org-1",
+      room_id: "u2",
+      stay_date: night,
+    }));
+    fake.tables.beds24_property_rates_state = [];
+  };
+  const target = opsUnitRoomKey({ propertyName: PROPERTY.name, roomLabel: "102" })!;
+  const move = () => submitReservationMove({ reservationId: "res-1", targetRoomIds: ["u2"], targetRoomKey: target });
+
+  beforeEach(() => {
+    fetchBooking.mockReset();
+    fetchBooking.mockResolvedValue({ error: "not_found", ok: false } as never);
+    fetchCalendar.mockResolvedValue({ credit: { remaining: 100, resetInSec: null }, roomsById: new Map(), truncated: false } as never);
+    cooldownOn.mockClear();
+  });
+
+  it("다시 읽어 옮겨졌으면 성공", async () => {
+    seedMove();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValue({ booking: { arrival: "2030-01-10", departure: "2030-01-12", id: 900, roomId: 5002 }, ok: true } as never);
+
+    expect(await move()).toEqual({ ok: true });
+  });
+
+  it("다시 읽으니 안 옮겨졌으면 beds24_failed", async () => {
+    seedMove();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockResolvedValueOnce({ booking: { id: 900, roomId: 5001 }, ok: true } as never);
+
+    expect(await move()).toMatchObject({ error: "beds24_failed", ok: false });
+  });
+
+  it("다시 읽기가 429 면 쿨다운만 더 켜고 결과는 그대로 beds24_failed", async () => {
+    seedMove();
+    postBookingUpdate.mockRejectedValueOnce(new Error("timeout"));
+    fetchBooking.mockRejectedValueOnce(new calendarClient.Beds24HttpError(429, 30, true));
+
+    expect(await move()).toMatchObject({ error: "beds24_failed", ok: false });
+    expect(cooldownOn).toHaveBeenCalledTimes(1);
   });
 });
 

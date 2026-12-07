@@ -3,6 +3,7 @@ import {
   addedNights,
   buildBeds24BookingUpdate,
   diffBookingReadback,
+  judgeBookingReadbackAfterThrow,
   diffBookingEdit,
   validateBookingEdit,
   type BookingEditDraft,
@@ -136,5 +137,42 @@ describe("diffBookingReadback — 수정 뒤 다시 읽은 값 대조 (2026-10-0
   it("보내지 않은 항목은 안 본다 · 어린이 빈칸은 0", () => {
     expect(diffBookingReadback({ id: 1, numChild: 0 }, { numAdult: 9 })).toEqual([]);
     expect(diffBookingReadback({ id: 1, price: 1000 }, {})).toEqual(["price"]);
+  });
+});
+
+describe("judgeBookingReadbackAfterThrow — 보내기가 던진 뒤 보낸 모든 칸 판정 (2026-12-07)", () => {
+  it("이름 · 메모만 보냈고 옛 값이 읽히면 확인 불가", () => {
+    expect(
+      judgeBookingReadbackAfterThrow({ firstName: "Lee", id: 1, lastName: "Guest", notes: "x" }, { firstName: "Kim", lastName: "Guest", notes: "" }),
+    ).toEqual({ fields: ["firstName", "notes"], kind: "unverifiable" });
+  });
+
+  it("글 칸은 공백 · 전화 형식만 다르면 반영", () => {
+    expect(
+      judgeBookingReadbackAfterThrow({ email: "a@b.c", id: 1, phone: "+81-90-1234-5678" }, { email: " a@b.c ", phone: "+81 9012345678" }),
+    ).toEqual({ kind: "applied" });
+  });
+
+  it("다시 읽은 예약에 그 칸이 없으면 확인 불가", () => {
+    expect(judgeBookingReadbackAfterThrow({ email: "a@b.c", id: 1 }, {})).toEqual({ fields: ["email"], kind: "unverifiable" });
+  });
+
+  it("날짜는 반영 · 금액은 아님 → partial, 하나도 안 바뀜 → none", () => {
+    expect(judgeBookingReadbackAfterThrow({ departure: "2030-01-12", id: 1, price: 2 }, { departure: "2030-01-12", price: 1 })).toEqual({
+      fields: ["price"],
+      kind: "partial",
+    });
+    expect(judgeBookingReadbackAfterThrow({ id: 1, numAdult: 2, price: 2 }, { numAdult: 1, price: 1 })).toEqual({
+      fields: ["numAdult", "price"],
+      kind: "none",
+    });
+  });
+
+  it("금액은 안 바뀌고 글 칸은 확인 불가 · 반영 확인된 칸 없음 → none", () => {
+    expect(judgeBookingReadbackAfterThrow({ id: 1, notes: "x", price: 2 }, { price: 1 })).toEqual({ fields: ["price"], kind: "none" });
+  });
+
+  it("금액은 안 바뀌고 메모는 반영 확인 → partial", () => {
+    expect(judgeBookingReadbackAfterThrow({ id: 1, notes: "x", price: 2 }, { notes: "x", price: 1 })).toEqual({ fields: ["price"], kind: "partial" });
   });
 });

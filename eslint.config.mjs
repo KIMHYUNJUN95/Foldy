@@ -1,10 +1,18 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import { orgScopePlugin } from "./eslint-rules/org-scope.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // PMS 0-F: 서비스 클라이언트로 조직 소유 표를 조직 조건 없이 쓰면 경고(문서 17 §3-3 4번). 경고만 — 문지기는 가드 테스트.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/__tests__/**", "src/**/*.test.{ts,tsx}", "src/lib/org-scope/**"],
+    plugins: { foldy: orgScopePlugin },
+    rules: { "foldy/org-scoped-service-query": "warn" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

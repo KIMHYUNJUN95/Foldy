@@ -8847,6 +8847,8 @@ const FALLBACK_DICTIONARY = {
       invalid_invite: "That code doesn't match. Check the code your admin gave you",
       membership_blocked:
         "This account cannot join with an invite code. Please contact an administrator.",
+      other_org_membership:
+        "You already belong to another company, so you cannot join with this invite code. Please contact your company administrator.",
       invite_join_failed: "Could not join with this invite code. Please try again.",
       invite_rate_limited: "Too many attempts. Please try again in a few minutes.",
       membership_failed: "Could not join the organization. Please try again.",
@@ -19245,6 +19247,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         invalid_invite: "코드가 맞지 않아요. 관리자에게 받은 코드를 다시 확인해 주세요",
         membership_blocked:
           "이 계정은 초대 코드로 가입할 수 없어요. 관리자에게 문의해 주세요",
+        other_org_membership:
+          "이미 다른 회사에 속해 있어 이 초대 코드로 가입할 수 없어요. 회사 관리자에게 문의해 주세요.",
         invite_join_failed: "초대 코드로 조직에 참여하지 못했어요. 다시 시도해 주세요",
         invite_rate_limited: "너무 여러 번 시도했어요. 잠시 뒤에 다시 해 주세요",
         membership_failed: "조직 참여에 실패했습니다. 다시 시도해 주세요.",
@@ -29584,6 +29588,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         invalid_invite: "コードが一致しません。管理者から受け取ったコードをもう一度確認してください",
         membership_blocked:
           "このアカウントは招待コードで参加できません。管理者にお問い合わせください。",
+        other_org_membership:
+          "すでに別の会社に所属しているため、この招待コードでは参加できません。会社の管理者にお問い合わせください。",
         invite_join_failed: "招待コードで組織に参加できませんでした。もう一度お試しください。",
         invite_rate_limited: "試行回数が多すぎます。しばらくしてからもう一度お試しください。",
         membership_failed: "組織への参加に失敗しました。もう一度お試しください。",

@@ -7,7 +7,7 @@
  * 하나로 합친다 — 사유가 갈리면 「이 코드는 있다(만료됐을 뿐)」를 맞혀 볼 수 있다. 미리보기(`previewInviteCode`)와 같은 규칙.
  * 사전의 그 세 문구는 남겨 둔다(다른 화면 · 예전 주소의 `?error=` 가 쓸 수 있다).
  */
-export const INVITE_ERROR_KEYS = new Set(["missing_invite", "invalid_invite", "membership_blocked"]);
+export const INVITE_ERROR_KEYS = new Set(["missing_invite", "invalid_invite", "membership_blocked", "other_org_membership"]);
 
 const HIDDEN_REASON_KEYS = new Set(["invite_expired", "invite_inactive", "invite_maxed"]);
 

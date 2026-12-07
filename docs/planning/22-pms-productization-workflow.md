@@ -182,9 +182,12 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 
 **0-F 조직 분리 점검** (중~대 · Opus)
 - [ ] 소속된 모든 조직이 RLS 로 열려 있어 조직 조건이 빠진 쿼리가 데이터를 섞는 문제 — `OrganizationId` 타입 · `orgScoped()` · ESLint 규칙 · 가드 테스트(허용 목록은 줄기만)
+  - [x] 1단계 목록(읽기만) — 구현(작업 트리 `pms-0b` 브랜치 `pms-0f` · 커밋 전, 2026-12-07): 조직 소유 표 136개(`checkin` 손 목록 2 포함) · 자식 표 7개 생성(`scripts/dev/org-owned-tables.ts` → `src/lib/org-scope/owned-tables.generated.ts`) · TS 컴파일러 API 검사기(`analyze-org-scope.ts`) · 목록 문서 17d(`scripts/dev/org-scope-inventory.ts`) — 체인 1,572 · 조건 있음 1,262 · 조건 없음 310(고침 102 · 고침(확인 필요) 44 · 부모로 확인 82 · 연결 단위 57 · 사람 단위 9 · 플랫폼 16) — 독립 리뷰 뒤 엄격하게(`.in/.or` 약한 조건 · 리터럴만 insert · 면제 주석 고정)
+  - [x] 2단계 장치(호출부 동작 변화 없음) — 구현(커밋 전, 2026-12-07): `OrganizationId` 브랜드 · `sessionOrganizationId` · `trustOrganizationId`(`organization-id.ts`) · `orgScoped()`(`org-scoped.ts`) · `forEachOrganization()`(`for-each-organization.ts`) · 허용 목록 `allowlist.ts`(천장 310, 줄기만 · 면제 주석 고정 0 · `.from(변수)` 16) · `orgScoped` upsert 는 onConflict 에 organization_id 필수 · update 로 조직 못 옮김 · 가드 테스트 `org-scoped-queries.test.ts` · ESLint 경고 `foldy/org-scoped-service-query`(`eslint-rules/org-scope.mjs`)
+  - [ ] 3단계 「고침」 146줄 영역별로 고치기(청소 9 → 캘린더 5 → 예약 13 → 메시지 14 → 근태/급여 33 → 나머지 72, 먼저 볼 줄 17d §2 · `trusted-device` · `users.ts deleteMember` 는 「고침」 3단계 메모) → 4단계 ESLint 오류로
 - [ ] 위험 큰 표(예약 · 손님 · 급여 등)에 선택 조직 기준 RLS 덧대기(문서 17 §3 안 C)
 - [ ] (12-01) 저장소 경로 정책도 조직 기준인지 — 공개 버킷 `announcement-images` · `getPublicUrl` 남은 곳 목록(문서 50 §2-2 8번)
-- [ ] 0-F 끝날 때까지 다른 조직 소속자의 합류 막기
+- [x] 0-F 끝날 때까지 다른 조직 소속자의 합류 막기 — 구현(커밋 전, 2026-12-07): `isBlockedCrossOrgJoin`(`src/lib/organization-switch-server.ts`) · 오류 키 `other_org_membership` · 스위치 env `ALLOW_CROSS_ORG_JOIN`(기본 꺼짐, 0-F 끝나면 켜거나 코드 삭제)
 
 **0-G 플랫폼 운영자 분리** (중~대 · Opus — 2026-12-01 새로)
 - [ ] 설계 — 「Foldy 운영자」와 회사 역할 분리, 개인 데이터(여권 · 재류카드 · 급여 · 손님 메시지) 기본 차단, 동의 · 시간 제한 · 감사 기록이 있는 비상 접근

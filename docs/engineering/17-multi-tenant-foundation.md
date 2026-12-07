@@ -142,6 +142,11 @@
 
 ## 3. 0-F 조직 분리 점검 (새 묶음)
 
+> **상태 (2026-12-07): 1 · 2단계 구현 — 작업 트리 `pms-0b` 브랜치 `pms-0f` · 커밋 전 · 호출부 동작 변화 없음.** 3단계(「고침」 고치기)부터 남음.
+> - 표 목록: `scripts/dev/org-owned-tables.ts` → `src/lib/org-scope/owned-tables.generated.ts`(조직 소유 136 · 자식 7, 도출 `derive-owned-tables.ts` — `checkin` 스키마는 `organization_id` 가 있어도 손 목록 `MANUAL_OWNED_TABLES`(`deletions` · `stay_tokens`, `claim_attempts` 는 칸이 없어 제외) · 리넨 자식 부모는 `CHILD_PARENT_OVERRIDES`)
+> - 검사기: `src/lib/org-scope/analyze-org-scope.ts`(TS 컴파일러 API) → 목록 문서 [`17-appendix/17d-org-scope-inventory.md`](./17-appendix/17d-org-scope-inventory.md)(`scripts/dev/org-scope-inventory.ts` 로 생성)
+> - 장치: `organization-id.ts`(`OrganizationId` · `sessionOrganizationId` · `trustOrganizationId`) · `org-scoped.ts`(`orgScoped`) · `for-each-organization.ts` · `allowlist.ts`(천장 310 · 면제 주석 고정 목록 `ORG_SCOPE_EXEMPTIONS` 천장 0 · `.from(변수)` 수 고정 `ORG_SCOPE_DYNAMIC_FROM` 16) · 가드 `src/lib/__tests__/org-scoped-queries.test.ts` · ESLint `eslint-rules/org-scope.mjs`(경고)
+
 ### 3-1. 문제
 
 - RLS 도우미 `capability_organization_ids(key)` · `has_active_membership(org)` · `has_org_role(org, …)` 는 **사용자가 속한 조직 전부**를 연다.
@@ -154,9 +159,11 @@
 
 1. **조직 소유 표 목록**을 `src/types/database.ts` 에서 뽑는다(`organization_id` 칸이 있는 표). 스크립트 `scripts/dev/org-owned-tables.ts` → `src/lib/org-scope/owned-tables.generated.ts`(커밋).
    `organization_id` 없이 부모를 따라가는 표(예: `stay_rooms` → `stays`)는 「부모 표」를 함께 적는다.
-2. **호출 위치 목록**: `.from("<조직 소유 표>")` 체인마다 같은 체인에 `.eq("organization_id", …)` · `.in("organization_id", …)` · `orgScoped()` 가 있는지 정적 검사(TypeScript 컴파일러 API, 정규식 아님).
-   결과를 `docs/engineering/17-appendix/17d-org-scope-inventory.md`(구현 때 생성)에 「파일:줄 · 표 · 클라이언트 종류(service/user) · 판정」으로.
+2. **호출 위치 목록**: `.from("<조직 소유 표>")` 체인마다 같은 체인에 **한 조직으로 좁히는** 조건(`.eq/.match/.filter(…, "eq", …)("organization_id")` · `organization_id` 키가 확실한 insert/upsert 리터럴 · `orgScoped()`)이 있는지 정적 검사. `.in/.or/.filter(≠eq)` · 키 뒤 펼침 · 리터럴 아닌 값은 「약한 조건」으로 조건 없음에 센다(TypeScript 컴파일러 API, 정규식 아님).
+   결과를 [`17-appendix/17d-org-scope-inventory.md`](./17-appendix/17d-org-scope-inventory.md)(자동 생성 — 손으로 고치지 않음)에 「파일:줄 · 표 · 클라이언트 종류(service/user/unknown) · 판정」으로.
+   2026-12-07 첫 결과: 체인 1,572 · 조건 있음 1,290 · 조건 없음 282 → 같은 날 독립 리뷰 뒤 엄격하게: 조건 있음 1,262 · **조건 없음 310**(약한 조건 51 포함 · 같은 파일 도우미 안 `.eq` 는 따라감). 검사기가 못 보는 것(조건 값의 출처 · 다른 파일 도우미 · 읽은 뒤 코드 비교 · `.from(변수)` 16곳)은 17d §1 끝 · §9.
 3. 판정 네 가지: **고침**(조건 추가) · **연결 단위**(0-C 에서 연결 → 조직) · **사람 단위**(예: 알림 설정, 조직과 무관) · **플랫폼**(조직 전체를 일부러 도는 크론 — 이유 주석 필수).
+   구현에서 둘을 더 씀: **고침(확인 필요)**(클라이언트 · 조건 위치를 검사기가 확정 못 함, `.in` 등 약한 조건 — 3단계에서 손으로) · **부모로 확인**(organization_id 없는 자식 표, 또는 입력 id 로 읽은 부모 행이 세션 조직인지 앞에서 확인 — 면제 주석이면 이유 8자 이상 필수). 판정 원본은 `src/lib/org-scope/allowlist.ts`(파일 · 표 · 둘러싼 함수별 수).
    출발점 목록은 부록 17a 「0-B 보안 — 서버 쪽 점검」 표.
 
 ### 3-3. 막는 장치 세 겹
@@ -167,15 +174,21 @@
      return {
        from<T extends OrgOwnedTable>(table: T) { /* select → .eq('organization_id', id) 자동,
          insert/upsert → 각 줄 organization_id 를 id 로 강제(다르면 throw), update/delete → .eq 자동 */ },
+         // upsert 는 onConflict 에 organization_id 필수(없으면 throw — 다른 조직의 같은 id 행을 덮어 옮기는 길)
+         // update 값의 organization_id 는 범위 조직과 같아야 함(다르면 throw — 행을 다른 조직으로 옮기지 못하게)
      };
    }
    ```
    - `OrganizationId` 는 브랜드 타입 — `getCurrentAppSession()` · `ConnectionContext` · 플랫폼 크론의 `forEachOrganization()` 에서만 만들어진다. 아무 문자열이나 못 넣는다.
+     구현: 세션은 `sessionOrganizationId(session)`(실제 `AppSession` 타입만 받음 · 플랫폼 전용 세션은 null), `as OrganizationId` 캐스트는 `src/lib/org-scope/` 밖에서 가드 테스트가 막음, 크론은 `forEachOrganization()`, 연결(0-C `withBeds24Credential` — `ConnectionContext` 이름은 아직 없음)은 옮길 때 `trustOrganizationId`. `AppSession` 모양은 그대로.
    - 부모를 따라가는 표는 도우미가 부모 조인 조건을 붙이거나, 허용 목록에서 「부모로 확인」 표시.
-2. **ESLint 규칙** (`eslint.config.mjs`, `no-restricted-syntax`): 서비스 클라이언트에서 조직 소유 표를 `.from()` 으로 직접 부르면 경고 → 목록을 다 고친 뒤 오류로.
-   예외는 `// org-scope: <판정> — <이유>` 주석이 붙은 줄만.
+2. **ESLint 규칙** (`eslint.config.mjs` → 작은 로컬 규칙 `foldy/org-scoped-service-query`, `eslint-rules/org-scope.mjs`): 서비스 클라이언트에서 조직 소유 표를 `.from()` 으로 직접 부르고 같은 체인에 조직 조건이 없으면 경고 → 목록을 다 고친 뒤 오류로.
+   예외는 `// org-scope: <연결 단위|사람 단위|플랫폼|부모로 확인> — <이유>` 주석이 **`.from` 줄(또는 바로 위 줄)** 에 붙은 것만(문장 첫 줄 주석이 여러 체인을 덮지 않게). insert/upsert 는 `organization_id` 키가 확실한 객체 리터럴(같은 함수의 변수 초기값까지)만 조건으로 봄, `.in` 은 조건 아님.
+   `no-restricted-syntax` 대신 로컬 규칙을 쓴 이유: 선택자로는 「수신자가 서비스 클라이언트인지 · 체인에 조건이 있는지 · 면제 주석」을 못 가려 경고가 1,000건 넘게 남. 얕은 검사(2026-12-07 경고 194건 · 오류 0)라 진짜 문지기는 가드 테스트.
 3. **가드 테스트** `src/lib/__tests__/org-scoped-queries.test.ts`(부록 17a 의 것을 정식으로): 위 정적 검사를 테스트로 돌림. 허용 목록은 줄 수가 **줄어들기만** 한다(늘면 실패).
    - 요청 사이 캐시 규칙(§2-5)도 여기서 검사: `unstable_cache` 의 키 배열에 조직 id 인자가 없으면 실패.
+   - 구현: 허용 목록과 **파일 · 표 · 함수별 수까지 같아야** 통과 — 새 「조건 없음」은 실패, 고친 뒤 목록에 남은 줄(낡은 줄)도 실패, 합 = 천장(`ORG_SCOPE_ALLOWLIST_CEILING`, 내리기만). 면제 주석의 판정 값 · 면제 주석 수(고정 목록 `ORG_SCOPE_EXEMPTIONS` 와 같아야, 천장 `ORG_SCOPE_EXEMPTION_CEILING` 내리기만 — 주석으로 천장 우회 불가) · `.from(변수)` 파일별 수(`ORG_SCOPE_DYNAMIC_FROM`) · `src/lib/org-scope/` 밖 `as OrganizationId` 캐스트 0 · 생성 파일 최신 여부 · `trustOrganizationId` 를 가져오는 파일(신뢰 경로만)도 검사. `"use cache"` 함수는 `organizationId` 인자가 있어야 함(지금 쓰는 곳 0).
+   - `orgScoped()` 타입 타협: 돌려주는 타입은 supabase-js 그 표의 쿼리 빌더 타입을 직접 적은 `OrgScopedQuery<T>`(열 · 행 타입 검사 유지 — `client.from()` 추론에 맡기면 조직 표 합집합을 펼쳐 `tsc` 가 메모리를 다 씀), 안에서 `.eq` 를 덧붙이려 한 번 넓힘. 대상은 `public` 스키마 조직 소유 표 — `checkin` 스키마 · 자식 표는 쓸 때 따로.
 
 ### 3-4. RLS 를 더 조일까 — 세 가지 안
 
@@ -194,14 +207,15 @@
 ### 3-5. 서비스 롤 길
 
 - 서비스 클라이언트를 쓰는 함수는 **`organizationId: OrganizationId` 를 필수 인자**로 받는다(기본값 · 생략 금지).
-- 조직 전부를 도는 크론은 `forEachOrganization(fn)`(활성 조직만, 하나 실패가 다른 조직을 멈추지 않음, 조직별 기록) 하나로. 0-C 이후 Beds24 크론은 조직이 아니라 **연결**을 돈다(`integration_claim_due_jobs`).
+- 조직 전부를 도는 크론은 `forEachOrganization(fn)`(활성 조직만 · 1000곳씩 나눠 끝까지 읽음, 하나 실패가 다른 조직을 멈추지 않음, 조직별 기록) 하나로. **`fn` 은 실패하면 throw** — `{ error }` 를 돌려주면 안전망으로 실패 처리하지만 throw 가 기본. 0-C 이후 Beds24 크론은 조직이 아니라 **연결**을 돈다(`integration_claim_due_jobs`).
 - 웹훅 · 공개 주소(체크인 `/p/…`)는 조직을 **주소의 연결 id · 건물 키 → DB 조회**로만 정한다. 몸통의 조직 id 는 무시.
 
 ### 3-6. 순서 · 끝나는 조건
 
 1. 목록(읽기만) → 2. `orgScoped` · 브랜드 타입 · `forEachOrganization` → 3. 「고침」 판정 영역별로 고치기(청소 → 캘린더 → 예약 → 메시지 → 근태/급여 → 나머지) → 4. ESLint 오류로 → 5. C 1차(선택 마이그레이션 0007).
 - **두 번째 회사에 소속을 주기 전에 1~4 가 끝나야 한다.** 그 전까지 초대 코드 합류는 「이미 다른 조직에 활성 소속이 있으면 거부」(코드 한 줄, `ORG_SELECTION_MODE=oldest` 일 때만).
-- 끝나는 조건: 허용 목록 = 「사람 단위 · 플랫폼 · 연결 단위」만, 두 조직 시험(§5-3) 통과.
+- 끝나는 조건: 허용 목록 = 「사람 단위 · 플랫폼 · 연결 단위 · 부모로 확인」만(**「고침」 · 「고침(확인 필요)」 0**), 남은 각 줄은 `.from` 줄 판정 주석으로 옮겨 `ORG_SCOPE_EXEMPTIONS` 에 고정(「부모로 확인」은 부모 행을 세션 조직으로 확인하는 위치를 이유에 적음), `.from(변수)` 16곳 손 확인, 두 조직 시험(§5-3) 통과.
+- 고정 목록은 **수만** 센다 — 한 줄 고치고 같은 파일 · 표 · 함수에 새 줄을 더하면 통과한다(3단계 리뷰에서 diff 로 확인).
 
 ---
 

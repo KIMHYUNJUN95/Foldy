@@ -1577,6 +1577,8 @@ Management Console" → Current Implementation Note.
 
 ## 상단 줄 — 내 메뉴 · 회사 바꾸기 (PMS 0-B UI, 2026-12-07)
 
+> 임시(PMS 0-F 끝날 때까지): 이미 다른 회사에 active 소속이 있는 사람은 초대 코드로 다른 회사에 합류할 수 없다(`other_org_membership`). 같은 회사 코드는 그대로 된다. 스위치 `ALLOW_CROSS_ORG_JOIN`.
+
 - 소속 active 회사가 **2곳 이상**(서버가 실은 `session.switchableOrganizations`)일 때만 오른쪽 위 아바타가 메뉴 단추가 된다(`AdminAccountMenu`, `src/components/shell/admin-account-menu.tsx`). 1곳이면 예전처럼 `/account?mode=admin` 링크.
 - 팝오버: 폭 280 · 모서리 16 · 그림자 + 0.5px 테두리. 머리(내 이름 · 지금 회사 · 역할) → 구분선 → 「내 정보」 · 「다른 회사로 이동 · N곳 더 〉」 → 구분선 → 「로그아웃」(`signOut` 폼).
 - 「다른 회사로 이동」은 **같은 카드** 안에서 회사 목록으로 바뀐다: 44px 머리(뒤로 단추 · 「회사 고르기」) + 회사 줄(모바일 시트와 같은 `OrgSwitchList`). 지금 회사 = `#f1ecfd` + 체크 + `aria-current`, 왼쪽 막대 없음.

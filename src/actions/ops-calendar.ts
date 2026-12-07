@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { logActivityAfterResponse } from "@/lib/activity-log";
-import { activityRoomsLabel, activityRoomsList } from "@/lib/activity-log-model";
+import { activityRoomsLabel, activityRoomsList, type ActivityChange } from "@/lib/activity-log-model";
 import { enqueueBeds24PriceJob, type PriceJobCellRequest } from "@/lib/beds24/price-job-queue";
 import {
   Beds24HttpError,
@@ -47,7 +47,7 @@ import {
   type ManualBookingError,
   type ManualBookingInput,
 } from "@/lib/ops-manual-booking";
-import { opsUnitRoomKey, resolveOpsRowRoomKey } from "@/lib/ops-room-key";
+import { opsUnitRoomKey, resolveOpsRowRoomKey, ROOM_AXIS_SEPARATOR } from "@/lib/ops-room-key";
 import { toJstDateString } from "@/lib/admin-calendar-dashboard";
 import {
   clearRoomBlock,
@@ -104,6 +104,16 @@ import { runNextScopedPriceJob } from "@/lib/beds24/price-job-targets";
 import { inBeds24OrganizationScope, withBeds24OrganizationCredential } from "@/lib/beds24/sync-targets-server";
 import { updateBeds24CreditScope, userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
 import { readRoomNames } from "@/app/api/ops/calendar/reads";
+
+/** 활동 로그의 방 이름 — 행 키(`건물::방`) → 정규 이름 `건물 방`. 화면 칸의 방 라벨은 건물이 없어 쓰지 않는다. */
+function activityRoomPlace(roomKey: string): string {
+  return roomKey.split(ROOM_AXIS_SEPARATOR).join(" ");
+}
+
+/** 예약 행 → 활동 로그 방 이름(`건물 방`). */
+function reservationActivityPlace(row: { property_name: string | null; room_label: string | null }): string | null {
+  return [row.property_name, row.room_label].filter(Boolean).join(" ") || null;
+}
 
 /**
  * 판매 캘린더의 **쓰기**.
@@ -338,13 +348,13 @@ export async function submitPriceChange(args: {
     action: "price.change",
     targetType: "price_job",
     targetId: queued.ok ? queued.jobId : null,
-    targetLabel: activityRoomsLabel(preview.rows.map((row) => row.roomLabel)),
+    targetLabel: activityRoomsLabel(preview.rows.map((row) => activityRoomPlace(row.roomKey))),
     groupKey: queued.ok ? queued.jobId : null,
     result: queued.ok ? "succeeded" : "failed",
     errorCode: queued.ok ? null : queued.error,
     changes: preview.rows.map((row) => ({
       field: "price",
-      subject: { room: row.roomLabel, date: row.date },
+      subject: { room: activityRoomPlace(row.roomKey), date: row.date },
       before: row.currentPrice,
       after: row.newPrice,
     })),
@@ -352,7 +362,7 @@ export async function submitPriceChange(args: {
       adjust_mode: args.input.kind,
       percent: args.input.kind === "percent" ? args.input.percent : null,
       cells: preview.rows.length,
-      rooms: activityRoomsList(preview.rows.map((row) => row.roomLabel)),
+      rooms: activityRoomsList(preview.rows.map((row) => activityRoomPlace(row.roomKey))),
     },
   });
   if (!queued.ok) return { error: queued.error, ok: false };
@@ -416,17 +426,17 @@ export async function submitMinStayChange(args: {
     action: "min_stay.change",
     targetType: "price_job",
     targetId: queued.ok ? queued.jobId : null,
-    targetLabel: activityRoomsLabel(args.cells.map((cell) => cell.roomLabel)),
+    targetLabel: activityRoomsLabel(args.cells.map((cell) => activityRoomPlace(cell.roomKey))),
     groupKey: queued.ok ? queued.jobId : null,
     result: queued.ok ? "succeeded" : "failed",
     errorCode: queued.ok ? null : queued.error,
     changes: args.cells.map((cell) => ({
       field: "min_stay",
-      subject: { room: cell.roomLabel, date: cell.date },
+      subject: { room: activityRoomPlace(cell.roomKey), date: cell.date },
       before: null,
       after: args.minStay,
     })),
-    metadata: { cells: args.cells.length, rooms: activityRoomsList(args.cells.map((cell) => cell.roomLabel)) },
+    metadata: { cells: args.cells.length, rooms: activityRoomsList(args.cells.map((cell) => activityRoomPlace(cell.roomKey))) },
   });
   if (!queued.ok) return { error: queued.error, ok: false };
 
@@ -557,6 +567,7 @@ async function runBlockChange(
 async function runBlockChangeInScope(
   args: { cells: BlockChangeCell[]; purpose?: string | null; memo?: string | null },
   mode: "block" | "unblock",
+  origin: "user" | "revert" = "user",
 ): Promise<BlockChangeResult> {
   const session = await requireOpsWriter();
   if (!session) return { error: "forbidden", ok: false };
@@ -644,14 +655,16 @@ async function runBlockChangeInScope(
     throw error;
   }
 
+  const labelByKey = new Map(args.cells.map((cell) => [cell.roomKey, cell.roomLabel]));
+  // 한 번 누른 것은 **같은 시각**으로 남긴다 — 변경 이력이 이 시각으로 한 줄로 묶는다(`groupChangeRows`).
+  const actedAt = new Date().toISOString();
+  const blockChanges: ActivityChange[] = [];
+
   // 예약이 있는 밤에도 **건다** — 남은 판매만 멈추는 용도라는 사용자 결정(2026-10-01 「차단이 예약과 겹치면 층을 나눈다」 ·
   // 2026-10-06 「차단 모드에서는 예약이 있는 밤도 고른다」). 그래서 여기서 예약 겹침은 보지 않는다.
   const writeLocked = async (): Promise<BlockChangeResult> => {
     let nights = 0;
     let appliedRanges = 0;
-    const labelByKey = new Map(args.cells.map((cell) => [cell.roomKey, cell.roomLabel]));
-    // 한 번 누른 것은 **같은 시각**으로 남긴다 — 변경 이력이 이 시각으로 한 줄로 묶는다(`groupChangeRows`).
-    const actedAt = new Date().toISOString();
     for (const range of ranges) {
       const units = unitsOfRange(range.roomKey);
 
@@ -676,6 +689,12 @@ async function runBlockChangeInScope(
       // **정말 바뀐 밤만** 적는다(`changedNights` — 쓰기 전 Beds24 상태 기준, 2026-10-26). 전에는 구간의 밤 전부를 「열림 → 막힘」
       // (풀기는 반대)으로 적어서, 되돌리기(`revertBlockChange` → `planRevertCells`)가 원래 있던 차단을 풀거나 원래 열려 있던
       // 밤을 막았다.
+      if (result.ok) {
+        const room = activityRoomPlace(range.roomKey);
+        for (const date of result.changedNights) {
+          blockChanges.push({ field: "blocked", subject: { room, date }, before: mode !== "block", after: mode === "block" });
+        }
+      }
       if (result.ok && result.changedNights.length > 0) {
         const historyRows = result.changedNights.map((date) => ({
           adjust_mode: "block",
@@ -745,7 +764,26 @@ async function runBlockChangeInScope(
   };
 
   try {
-    return await writeLocked();
+    const outcome = await writeLocked();
+    // 활동 로그 — 누른 한 번 = 한 줄(정말 바뀐 밤만 칸으로). 쓰기 실패도 남긴다(앞 구간이 반영됐을 수 있다).
+    if (!outcome.ok || blockChanges.length > 0) {
+      const rooms = [...new Set(ranges.map((range) => activityRoomPlace(range.roomKey)))];
+      await logActivityAfterResponse({
+        organizationId: session.organization.id,
+        actorUserId: session.user.id,
+        actorName: session.user.name,
+        feature: "sales_calendar",
+        action: origin === "revert" ? "block.revert" : mode === "block" ? "block.set" : "block.clear",
+        targetType: "room_block",
+        targetLabel: activityRoomsLabel(rooms),
+        groupKey: `block:${actedAt}`,
+        result: outcome.ok ? "succeeded" : "failed",
+        errorCode: outcome.ok ? null : outcome.error,
+        changes: blockChanges,
+        metadata: { rooms: activityRoomsList(rooms), nights: blockChanges.length, purpose },
+      });
+    }
+    return outcome;
   } finally {
     await releaseAll();
   }
@@ -980,6 +1018,8 @@ async function submitManualBookingInScope(args: {
       : { detail: "lock_error", error: "beds24_failed", ok: false };
   }
 
+  // 활동 로그 — Beds24 에 만들기를 보낸 뒤의 결과만 남긴다(그 전 거절은 화면 검사와 같은 것).
+  let createAttempted = false;
   const createLocked = async (): Promise<ManualBookingResult> => {
     // **겹침은 서버가 한 번 더 막는다.** 패널이 회색으로 칠해 두지만 화면은 몇 초 전의 사정이다
     // — 그 사이에 채널 예약이 들어올 수 있고, Beds24 는 수기 예약의 겹침을 막아 주지 않는다.
@@ -1073,6 +1113,7 @@ async function submitManualBookingInScope(args: {
     const { firstName, lastName } = splitGuestName(args.input.guestName);
     // 연락처 · 메모는 비어 올 수 있다(`validateBookingText` 가 null · undefined 를 허용) — 여기서 던지면 요청 키가 잡힌 채 「모름」이 된다.
     let created: Awaited<ReturnType<typeof postBeds24Booking>>;
+    createAttempted = true;
     try {
       created = await postBeds24Booking(
         {
@@ -1177,7 +1218,32 @@ async function submitManualBookingInScope(args: {
   };
 
   try {
-    return await createLocked();
+    const outcome = await createLocked();
+    if (createAttempted) {
+      const room = activityRoomPlace(row.roomKey);
+      const guestName = args.input.guestName.trim();
+      await logActivityAfterResponse({
+        organizationId: session.organization.id,
+        actorUserId: session.user.id,
+        actorName: session.user.name,
+        feature: "reservations",
+        action: "reservation.manual_create",
+        targetType: "reservation",
+        targetId: outcome.ok ? (outcome.reservationId ?? outcome.bookingId) : null,
+        targetLabel: [guestName, room].join(" · "),
+        result: outcome.ok ? "succeeded" : "failed",
+        errorCode: outcome.ok ? null : outcome.error,
+        // 연락처 · 메모는 남기지 않는다(개인정보).
+        changes: [
+          { field: "stay", before: null, after: `${args.input.arrival} → ${args.input.departure}` },
+          { field: "adults", before: null, after: args.input.numAdult },
+          { field: "children", before: null, after: args.input.numChild },
+          { field: "price", before: null, after: args.input.totalPrice ?? null },
+        ],
+        metadata: { booking_id: outcome.ok ? outcome.bookingId : null, guest_name: guestName, room },
+      });
+    }
+    return outcome;
   } finally {
     await releaseBeds24Lock(supabase, lockName, lock.lockId);
   }
@@ -1297,7 +1363,7 @@ async function submitReservationEditInScope(args: {
   const supabase = getSupabaseServiceClient();
   const found = await supabase
     .from("reservations")
-    .select("id, status, source, guest_name, check_in_date, check_out_date, raw_payload")
+    .select("id, status, source, guest_name, property_name, room_label, check_in_date, check_out_date, raw_payload")
     .eq("organization_id", session.organization.id)
     .eq("id", args.reservationId)
     .maybeSingle();
@@ -1307,6 +1373,8 @@ async function submitReservationEditInScope(args: {
     status: string;
     source: string;
     guest_name: string;
+    property_name: string | null;
+    room_label: string | null;
     check_in_date: string;
     check_out_date: string;
     raw_payload: unknown;
@@ -1385,6 +1453,7 @@ async function submitReservationEditInScope(args: {
     lockedAxis = { roomIds: axis.roomIds, roomKey: axis.roomKey };
   }
 
+  let editAttempted = false;
   const editLocked = async (): Promise<ReservationEditResult> => {
     if (lockedAxis) {
       const axis = lockedAxis;
@@ -1476,6 +1545,7 @@ async function submitReservationEditInScope(args: {
     let readbackAfterThrow: Record<string, unknown> | null = null;
     let throwVerdict: BookingThrowReadbackVerdict | null = null;
     let throwMessage = "";
+    editAttempted = true;
     try {
       posted = await postBeds24BookingUpdate(updatePayload);
     } catch (error) {
@@ -1536,17 +1606,59 @@ async function submitReservationEditInScope(args: {
     return stale ? { ok: true, stale: true } : { ok: true };
   };
 
-  if (!lockedAxis) return editLocked();
+  // 활동 로그 — Beds24 에 보낸 뒤의 결과만. 연락처 · 메모는 「바뀜」만 남기고 값은 남기지 않는다(개인정보).
+  const editAndLog = async (): Promise<ReservationEditResult> => {
+    const outcome = await editLocked();
+    if (editAttempted) {
+      await logActivityAfterResponse({
+        organizationId: session.organization.id,
+        actorUserId: session.user.id,
+        actorName: session.user.name,
+        feature: "reservations",
+        action: "reservation.edit",
+        targetType: "reservation",
+        targetId: row.id,
+        targetLabel: [row.guest_name, reservationActivityPlace(row)].filter(Boolean).join(" · ") || null,
+        result: outcome.ok ? "succeeded" : "failed",
+        errorCode: outcome.ok ? null : outcome.error,
+        changes: bookingEditActivityChanges(original, changes),
+        metadata: { booking_id: bookingId, guest_name: row.guest_name, room: reservationActivityPlace(row) },
+      });
+    }
+    return outcome;
+  };
+
+  if (!lockedAxis) return editAndLog();
   const lockName = manualBookingLockName(session.organization.id, lockedAxis.roomKey);
   const lock = await acquireBeds24Lock(supabase, lockName, session.user.id, MOVE_LOCK_TTL_MS);
   if (!lock.acquired) {
     return lock.reason === "busy" ? { error: "room_busy", ok: false } : { detail: "lock_error", error: "beds24_failed", ok: false };
   }
   try {
-    return await editLocked();
+    return await editAndLog();
   } finally {
     await releaseBeds24Lock(supabase, lockName, lock.lockId);
   }
+}
+
+/** 예약 수정 → 활동 로그 칸. 연락처 · 메모는 값 없이 「바뀜」만(개인정보). */
+function bookingEditActivityChanges(original: BookingEditDraft, changes: BookingEditChanges): ActivityChange[] {
+  const fields: Array<[keyof BookingEditDraft, string, boolean]> = [
+    ["guestName", "guest_name", true],
+    ["arrival", "check_in_date", true],
+    ["departure", "check_out_date", true],
+    ["numAdult", "adults", true],
+    ["numChild", "children", true],
+    ["totalPrice", "price", true],
+    ["email", "guest_email", false],
+    ["phone", "guest_phone", false],
+    ["notes", "notes", false],
+  ];
+  return fields.flatMap(([key, field, withValue]) => {
+    if (!(key in changes)) return [];
+    if (!withValue) return [{ field, before: null, after: null }];
+    return [{ field, before: original[key] ?? null, after: (changes[key] as string | number | null | undefined) ?? null }];
+  });
 }
 
 export type ReservationMoveResult =
@@ -1767,7 +1879,7 @@ async function submitReservationMoveInScope(args: {
   const supabase = getSupabaseServiceClient();
   const found = await supabase
     .from("reservations")
-    .select("id, status, source, check_in_date, check_out_date, raw_payload")
+    .select("id, status, source, guest_name, property_name, room_label, check_in_date, check_out_date, raw_payload")
     .eq("organization_id", session.organization.id)
     .eq("id", args.reservationId)
     .maybeSingle();
@@ -1776,6 +1888,9 @@ async function submitReservationMoveInScope(args: {
     id: string;
     status: string;
     source: string;
+    guest_name: string | null;
+    property_name: string | null;
+    room_label: string | null;
     check_in_date: string;
     check_out_date: string;
     raw_payload: unknown;
@@ -1870,6 +1985,7 @@ async function submitReservationMoveInScope(args: {
     return lock.reason === "busy" ? { error: "room_busy", ok: false } : { detail: "lock_error", error: "beds24_failed", ok: false };
   }
 
+  let moveAttempted = false;
   const moveLocked = async (): Promise<ReservationMoveResult> => {
     // 우리 표 — 이 예약 자신은 「찬 밤」으로 세지 않는다.
     const newNights = moveTargetNights({ next, original, sameRow, today });
@@ -1925,6 +2041,7 @@ async function submitReservationMoveInScope(args: {
 
     const payload = buildBeds24BookingMove(bookingId, { next, original, roomId: targetRoomId });
     let posted: Awaited<ReturnType<typeof postBeds24BookingUpdate>>;
+    moveAttempted = true;
     try {
       posted = await postBeds24BookingUpdate(payload, { timeoutMs: MOVE_WRITE_TIMEOUT_MS });
     } catch (error) {
@@ -1970,7 +2087,30 @@ async function submitReservationMoveInScope(args: {
   };
 
   try {
-    return await moveLocked();
+    const outcome = await moveLocked();
+    if (moveAttempted) {
+      const fromRoom = reservationActivityPlace(row);
+      const toRoom = activityRoomPlace(target.roomKey);
+      const moveChanges: ActivityChange[] = [];
+      if (fromRoom !== toRoom) moveChanges.push({ field: "room", before: fromRoom, after: toRoom });
+      if (next.arrival !== original.arrival) moveChanges.push({ field: "check_in_date", before: original.arrival, after: next.arrival });
+      if (next.departure !== original.departure) moveChanges.push({ field: "check_out_date", before: original.departure, after: next.departure });
+      await logActivityAfterResponse({
+        organizationId: session.organization.id,
+        actorUserId: session.user.id,
+        actorName: session.user.name,
+        feature: "reservations",
+        action: "reservation.move",
+        targetType: "reservation",
+        targetId: row.id,
+        targetLabel: [row.guest_name, toRoom].filter(Boolean).join(" · ") || null,
+        result: outcome.ok ? "succeeded" : "failed",
+        errorCode: outcome.ok ? null : outcome.error,
+        changes: moveChanges,
+        metadata: { booking_id: bookingId, guest_name: row.guest_name, room: toRoom },
+      });
+    }
+    return outcome;
   } finally {
     await releaseBeds24Lock(supabase, lockName, lock.lockId);
   }
@@ -2017,13 +2157,22 @@ async function submitReservationCancelInScope(args: {
   const supabase = getSupabaseServiceClient();
   const found = await supabase
     .from("reservations")
-    .select("id, status, raw_payload")
+    .select("id, status, guest_name, property_name, room_label, check_in_date, check_out_date, raw_payload")
     .eq("organization_id", session.organization.id)
     .eq("id", args.reservationId)
     .maybeSingle();
   if (found.error || !found.data) return { error: "not_found", ok: false };
 
-  const row = found.data as { id: string; status: string; raw_payload: unknown };
+  const row = found.data as {
+    id: string;
+    status: string;
+    guest_name: string | null;
+    property_name: string | null;
+    room_label: string | null;
+    check_in_date: string | null;
+    check_out_date: string | null;
+    raw_payload: unknown;
+  };
   // 노쇼도 막는다 — 수정 · 옮기기와 같은 기준이고, 화면도 노쇼 막대를 취소처럼 그린다(2026-12-07 사용자 결정).
   if (row.status === "cancelled" || row.status === "no_show") return { error: "already_cancelled", ok: false };
   if (isPendingReservationRow(row)) return { error: "pending", ok: false };
@@ -2031,48 +2180,74 @@ async function submitReservationCancelInScope(args: {
   const bookingId = readBeds24CancelTargetId(row.raw_payload);
   if (!bookingId) return { error: "no_booking_id", ok: false };
 
-  let result: Awaited<ReturnType<typeof postBeds24BookingCancel>>;
-  try {
-    result = await postBeds24BookingCancel({ bookingId, reason: args.reason });
-  } catch (error) {
-    if (error instanceof Beds24HttpError && error.isRateLimit) {
-      await activateBeds24Cooldown(supabase, { reason: "rate_limit", resetInSec: error.resetInSec });
-      return { error: "cooldown", ok: false };
+  // 활동 로그 — Beds24 에 취소를 보낸 뒤의 결과(실패 포함). 취소 사유 글은 남기지 않는다.
+  const cancelOnBeds24 = async (): Promise<CancelReservationResult> => {
+    let result: Awaited<ReturnType<typeof postBeds24BookingCancel>>;
+    try {
+      result = await postBeds24BookingCancel({ bookingId, reason: args.reason });
+    } catch (error) {
+      if (error instanceof Beds24HttpError && error.isRateLimit) {
+        await activateBeds24Cooldown(supabase, { reason: "rate_limit", resetInSec: error.resetInSec });
+        return { error: "cooldown", ok: false };
+      }
+      return {
+        detail: error instanceof Error ? error.message : "unknown",
+        error: "beds24_failed",
+        ok: false,
+      };
     }
-    return {
-      detail: error instanceof Error ? error.message : "unknown",
-      error: "beds24_failed",
-      ok: false,
-    };
-  }
-  if ("skipped" in result) return { detail: result.skipped, error: "beds24_failed", ok: false };
-  if (!result.ok) return { detail: result.error, error: "beds24_failed", ok: false };
+    if ("skipped" in result) return { detail: result.skipped, error: "beds24_failed", ok: false };
+    if (!result.ok) return { detail: result.error, error: "beds24_failed", ok: false };
 
-  // **다시 읽어 정말 취소됐는지 본다**(2026-10-08 — 응답만 믿지 않는다). 취소가 아니면 우리 표를 Beds24 그대로 맞추고
-  // 「반영 안 됨」. 다시 읽기 자체가 안 되면(네트워크) Beds24 가 받아들인 대로 화면을 바꾼다 — 웹훅이 오면 같은 값으로 덮인다.
-  let readback: Record<string, unknown> | null = null;
-  try {
-    const fetched = await fetchBeds24BookingById(bookingId);
-    if (!("skipped" in fetched) && fetched.ok) readback = fetched.booking;
-  } catch (error) {
-    console.error("[ops/reservation-cancel] readback failed", error);
-  }
-  if (readback && resolveReservationStatusFromBeds24Record(readback) !== "cancelled") {
-    console.error("[ops/reservation-cancel] Beds24 readback is not cancelled", { bookingId });
-    await processBeds24WebhookBooking({ organizationIdDefault: session.organization.id, payload: readback, supabase });
+    // **다시 읽어 정말 취소됐는지 본다**(2026-10-08 — 응답만 믿지 않는다). 취소가 아니면 우리 표를 Beds24 그대로 맞추고
+    // 「반영 안 됨」. 다시 읽기 자체가 안 되면(네트워크) Beds24 가 받아들인 대로 화면을 바꾼다 — 웹훅이 오면 같은 값으로 덮인다.
+    let readback: Record<string, unknown> | null = null;
+    try {
+      const fetched = await fetchBeds24BookingById(bookingId);
+      if (!("skipped" in fetched) && fetched.ok) readback = fetched.booking;
+    } catch (error) {
+      console.error("[ops/reservation-cancel] readback failed", error);
+    }
+    if (readback && resolveReservationStatusFromBeds24Record(readback) !== "cancelled") {
+      console.error("[ops/reservation-cancel] Beds24 readback is not cancelled", { bookingId });
+      await processBeds24WebhookBooking({ organizationIdDefault: session.organization.id, payload: readback, supabase });
+      revalidateOpsCalendars();
+      return { error: "not_applied", ok: false };
+    }
+    const marked = await supabase
+      .from("reservations")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("organization_id", session.organization.id)
+      .eq("id", row.id);
+    if (marked.error) console.error("[ops/reservation-cancel] local status update failed", { bookingId, code: marked.error.code });
+    await signalBeds24Change(session.organization.id, "reservations");
+
     revalidateOpsCalendars();
-    return { error: "not_applied", ok: false };
-  }
-  const marked = await supabase
-    .from("reservations")
-    .update({ status: "cancelled", updated_at: new Date().toISOString() })
-    .eq("organization_id", session.organization.id)
-    .eq("id", row.id);
-  if (marked.error) console.error("[ops/reservation-cancel] local status update failed", { bookingId, code: marked.error.code });
-  await signalBeds24Change(session.organization.id, "reservations");
-
-  revalidateOpsCalendars();
-  return marked.error ? { ok: true, stale: true } : { ok: true };
+    return marked.error ? { ok: true, stale: true } : { ok: true };
+  };
+  const outcome = await cancelOnBeds24();
+  const place = reservationActivityPlace(row);
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "reservations",
+    action: "reservation.cancel",
+    targetType: "reservation",
+    targetId: row.id,
+    targetLabel: [row.guest_name, place].filter(Boolean).join(" · ") || null,
+    result: outcome.ok ? "succeeded" : "failed",
+    errorCode: outcome.ok ? null : outcome.error,
+    changes: [{ field: "status", before: row.status, after: "cancelled" }],
+    metadata: {
+      booking_id: bookingId,
+      guest_name: row.guest_name,
+      room: place,
+      check_in_date: row.check_in_date,
+      check_out_date: row.check_out_date,
+    },
+  });
+  return outcome;
 }
 
 // ───────────────────────── 이력 · 전송 로그 ─────────────────────────
@@ -2299,7 +2474,7 @@ async function revertLogsOfField(
       // 이전이 열림(0)이면 푼다, 막힘(1)이면 다시 건다. 구간 상한(`MAX_BLOCK_RANGES`) 안으로 나눠 보낸다 — 큰 묶음이
       // 통째로 거절되지 않게(2026-10-19).
       for (const chunk of chunkCellsByRanges(cells, MAX_BLOCK_RANGES)) {
-        const result = await runBlockChange({ cells: chunk }, target === 0 ? "unblock" : "block");
+        const result = await runBlockChange({ cells: chunk }, target === 0 ? "unblock" : "block", "revert");
         if (!result.ok) return { appliedCells: appliedCells + (result.appliedNights ?? 0), error: "block_failed", ok: false };
         appliedCells += result.nights;
       }
@@ -2322,6 +2497,39 @@ async function revertLogsOfField(
     requestedBy: session.user.id,
     requestedByName: session.user.name,
     supabase,
+  });
+  // 활동 로그 — 되돌리기 접수 한 번 = 한 줄(돈이라 방 이름을 건물까지 한 번 읽는다). 실패도 남긴다.
+  const placeById = new Map<string, string>();
+  const placeRows = await supabase
+    .from("rooms")
+    .select("id, room_label, properties(name)")
+    .eq("organization_id", session.organization.id)
+    .in("id", [...new Set(plan.cells.map((cell) => cell.roomId))]);
+  for (const unit of (placeRows.data ?? []) as unknown as Array<{ id: string; room_label: string; properties: { name: string } | { name: string }[] | null }>) {
+    const property = Array.isArray(unit.properties) ? unit.properties[0] : unit.properties;
+    const roomKey = opsUnitRoomKey({ propertyName: property?.name, roomLabel: unit.room_label });
+    if (roomKey) placeById.set(unit.id, activityRoomPlace(roomKey));
+  }
+  const placeOf = (cell: { roomId: string; roomLabel: string | null }) => placeById.get(cell.roomId) ?? cell.roomLabel ?? "";
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "sales_calendar",
+    action: field === "price1" ? "price.revert" : "min_stay.revert",
+    targetType: "price_job",
+    targetId: queued.ok ? queued.jobId : null,
+    targetLabel: activityRoomsLabel(plan.cells.map(placeOf)),
+    groupKey: queued.ok ? queued.jobId : null,
+    result: queued.ok ? "succeeded" : "failed",
+    errorCode: queued.ok ? null : queued.error,
+    changes: plan.cells.map((cell) => ({
+      field: field === "price1" ? "price" : "min_stay",
+      subject: { room: placeOf(cell), date: cell.stayDate },
+      before: current.get(`${cell.roomId}|${cell.stayDate}`) ?? null,
+      after: cell.value,
+    })),
+    metadata: { cells: plan.cells.length, rooms: activityRoomsList(plan.cells.map(placeOf)) },
   });
   if (!queued.ok) return { error: queued.error, ok: false };
   after(kickWorker);

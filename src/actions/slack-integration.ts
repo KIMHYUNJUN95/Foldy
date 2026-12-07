@@ -8,6 +8,7 @@
 //   * 돌려주는 값에 토큰 · 웹훅 주소 없음 — 끝 4자리 · 짧은 코드만.
 
 import type { Capability } from "@/config/capabilities";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { isSlackTarget, type SlackTargetStatus } from "@/lib/org-integration-rules";
 import { deleteOrgSecret, writeOrgSecret } from "@/lib/org-secrets";
@@ -45,6 +46,36 @@ async function sessionWith(capability: Capability): Promise<AppSession | null> {
 
 const FORBIDDEN: Forbidden = { ok: false, error: "forbidden" };
 
+/**
+ * 활동 로그(docs/product/57) — 웹훅 주소 · 끝 4자리 · 봇 토큰은 절대 넣지 않는다. 자리(target) · 채널 이름 · 결과 코드만.
+ * 시험 보내기 · 다시 확인은 남기지 않는다(설정이 바뀌지 않음).
+ */
+async function logSlack(
+  session: AppSession,
+  action: string,
+  extra: {
+    targetLabel?: string | null;
+    changes?: { field: string; before: string | null; after: string | null }[];
+    result?: "succeeded" | "failed";
+    errorCode?: string | null;
+    metadata?: Record<string, string | boolean | null>;
+  } = {},
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "integrations",
+    action,
+    targetType: "slack_integration",
+    targetLabel: extra.targetLabel ?? null,
+    changes: extra.changes,
+    result: extra.result,
+    errorCode: extra.errorCode ?? null,
+    metadata: { provider: "slack", ...(extra.metadata ?? {}) },
+  });
+}
+
 export async function getSlackIntegrationStatus(): Promise<{ ok: true; status: SlackIntegrationStatusView } | Forbidden | { ok: false; error: "load_failed" }> {
   const session = await sessionWith("integrations.read");
   if (!session) return FORBIDDEN;
@@ -68,11 +99,21 @@ export async function saveSlackWebhook(
   const organizationId = session.organization.id;
   if (!value) {
     await deleteOrgSecret(organizationId, slackWebhookPurpose(target));
+    await logSlack(session, "integration.slack_webhook_clear", { targetLabel: target, metadata: { target } });
     return { ok: true, last4: null };
   }
   if (value.length > 500 || !isSlackWebhookUrl(value)) return { ok: false, error: "invalid_url" };
   const written = await writeOrgSecret(organizationId, slackWebhookPurpose(target), value, session.user.id);
-  if (!written.ok) return { ok: false, error: "save_failed" };
+  if (!written.ok) {
+    await logSlack(session, "integration.slack_webhook_save", {
+      targetLabel: target,
+      result: "failed",
+      errorCode: "save_failed",
+      metadata: { target },
+    });
+    return { ok: false, error: "save_failed" };
+  }
+  await logSlack(session, "integration.slack_webhook_save", { targetLabel: target, metadata: { target } });
   return { ok: true, last4: written.last4 };
 }
 
@@ -139,6 +180,10 @@ export async function createSlackChannel(
     }
     const raw = created.data.channel;
     if (!raw?.id || !/^[A-Z0-9]{1,32}$/.test(raw.id)) return { ok: false, error: "bad_response" };
+    await logSlack(session, "integration.slack_channel_create", {
+      targetLabel: `#${raw.name ?? normalized}`,
+      metadata: { private: raw.is_private === true },
+    });
     return {
       ok: true,
       existed: false,
@@ -191,10 +236,22 @@ export async function setSlackTargetChannel(
         } as never,
         { onConflict: "organization_id,target" },
       );
+    const channelLabel = typeof row.channel_name === "string" ? `#${row.channel_name}` : null;
     if (error) {
       console.error("[slack] target save failed", { code: error.code, target });
+      await logSlack(session, "integration.slack_target_channel", {
+        targetLabel: target,
+        result: "failed",
+        errorCode: "save_failed",
+        metadata: { target },
+      });
       return { ok: false, error: "save_failed" };
     }
+    await logSlack(session, "integration.slack_target_channel", {
+      targetLabel: target,
+      changes: [{ field: "slack_channel", before: null, after: channelLabel }],
+      metadata: { target },
+    });
     return { ok: true, status: row.status as SlackTargetStatus };
   } catch {
     return { ok: false, error: "save_failed" };
@@ -243,5 +300,11 @@ export async function disconnectSlack(): Promise<{ ok: true; revoked: boolean } 
   const session = await sessionWith("integrations.manage");
   if (!session) return FORBIDDEN;
   clearSlackChannelCache(session.organization.id);
-  return disconnectSlackIntegration(session.organization.id);
+  const result = await disconnectSlackIntegration(session.organization.id);
+  await logSlack(session, "integration.slack_disconnect", {
+    result: result.ok ? "succeeded" : "failed",
+    errorCode: result.ok ? null : result.error,
+    metadata: result.ok ? { revoked: result.revoked } : {},
+  });
+  return result;
 }

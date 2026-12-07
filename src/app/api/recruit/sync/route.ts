@@ -9,6 +9,7 @@ import {
   hasFirestoreServiceAccount,
   type FirestoreAuthState,
 } from "@/lib/recruit/firestore-auth";
+import { logSystemActivity } from "@/lib/activity-log";
 import { ingestJobApplication, resolveRecruitTargetResult } from "@/lib/recruit/ingest";
 import type { RecruitTarget } from "@/lib/org-settings-model";
 import type { RecruitSource } from "@/lib/recruit/payload";
@@ -185,8 +186,33 @@ function authorizeFullSync(request: NextRequest): boolean {
   return requestMatchesSecret(request, [process.env.CRON_SECRET]);
 }
 
+/**
+ * 활동 로그(docs/product/57) — 새 지원서가 들어왔거나 실패가 있을 때만 한 줄(5분마다 도는 빈 실행은 남기지 않는다).
+ * 지원자 이름 · 연락처 · 문서 id 는 넣지 않는다 — 건수만.
+ */
+async function logRecruitSync(
+  target: RecruitTarget,
+  mode: "recent" | "full",
+  counts: { created: number; failed: number },
+  errorCode: string | null,
+  trigger: "scheduler" | "console",
+) {
+  await logSystemActivity({
+    organizationId: target.organizationId,
+    source: "cron",
+    feature: "hiring",
+    action: "recruit.sync",
+    targetType: "job_application",
+    result: errorCode && counts.created === 0 ? "failed" : "succeeded",
+    errorCode,
+    // 최신분은 시크릿 없이도(채용 콘솔을 열 때) 불린다 — 예약 실행(시크릿 있음)과 구분해 남긴다.
+    metadata: { mode, trigger, created: counts.created, failed: counts.failed },
+  });
+}
+
 export async function POST(request: NextRequest) {
   const mode = request.nextUrl.searchParams.get("mode") === "full" ? "full" : "recent";
+  const trigger = authorizeFullSync(request) ? "scheduler" : "console";
   if (mode === "full" && !authorizeFullSync(request)) {
     return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
@@ -271,6 +297,7 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[recruit/sync] firestore read failed:", message);
     await writeState({ ok: false, result: { mode, error: message } });
+    await logRecruitSync(target, mode, { created: 0, failed: 0 }, "firestore_read_failed", trigger);
     // 최신분 호출은 콘솔 화면에서도 부르므로 내부 오류 문구를 돌려주지 않는다(2026-10-26) — 전량 훑기(시크릿)만 상세.
     return NextResponse.json(
       mode === "full"
@@ -281,6 +308,9 @@ export async function POST(request: NextRequest) {
   }
 
   await writeState({ ok: summary.failed.length === 0, result: summary as unknown as Json });
+  if (summary.created > 0 || summary.failed.length > 0) {
+    await logRecruitSync(target, mode, { created: summary.created, failed: summary.failed.length }, summary.failed.length > 0 ? "ingest_failed" : null, trigger);
+  }
 
   // 최신분(mode=recent)은 실패 상세 · 문서 ID 를 돌려주지 않고 {ok, count} 만(2026-10-26) — 시크릿 없이 부를 수 있는 경로다.
   if (mode === "recent") {

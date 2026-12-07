@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { canProcessOrders } from "@/lib/order-permissions";
 import {
   createOrderDeliveryUpdatedNotification,
@@ -71,6 +72,16 @@ export async function canCurrentUserProcessOrders(): Promise<boolean> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return false;
   return canProcessOrders(session.organization.id, session.user.id, session.user.role);
+}
+
+/** 배송일 한 칸 값 — 하루면 그 날, 범위면 「시작 → 끝」(화면이 날짜를 보는 사람 언어로 바꾼다). */
+function deliveryText(row: {
+  delivery_date?: string | null;
+  delivery_start_date?: string | null;
+  delivery_end_date?: string | null;
+}): string | null {
+  if (row.delivery_start_date && row.delivery_end_date) return `${row.delivery_start_date} → ${row.delivery_end_date}`;
+  return row.delivery_date ?? null;
 }
 
 // 허용되는 상태 전환(서버가 유일한 기준).
@@ -209,6 +220,25 @@ export async function updateOrderRequestStatus(
     return { ok: false, error: "invalid_transition" };
   }
 
+  // 활동 로그(docs/product/57) — 거절 사유 글은 넣지 않는다.
+  const deliveryAfter = input.targetStatus === "ordered" ? deliveryText(updatePayload) : null;
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "orders",
+    action: "order.status",
+    targetType: "order_requests",
+    targetId: current.id,
+    targetLabel: current.title,
+    changes: [
+      { field: "status", before: current.status, after: input.targetStatus },
+      ...(deliveryAfter || deliveryText(current)
+        ? [{ field: "delivery_date", before: deliveryText(current), after: deliveryAfter }]
+        : []),
+    ],
+  });
+
   if (input.targetStatus === "ordered") {
     const orderForNotification = {
       ...current,
@@ -289,7 +319,7 @@ export async function updateOrderDeliveryDate(
   const supabase = await getSupabaseServerClient();
   const { data: rawCurrent, error: fetchError } = await supabase
     .from("order_requests")
-    .select("id, status, reported_by_user_id, title, building_name, room_label")
+    .select("id, status, reported_by_user_id, title, building_name, room_label, delivery_date, delivery_start_date, delivery_end_date")
     .eq("id", input.orderId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -300,6 +330,9 @@ export async function updateOrderDeliveryDate(
     title: string;
     building_name: string;
     room_label: string;
+    delivery_date: string | null;
+    delivery_start_date: string | null;
+    delivery_end_date: string | null;
   } | null;
 
   if (fetchError) return { ok: false, error: "save_failed" };
@@ -338,6 +371,18 @@ export async function updateOrderDeliveryDate(
   if (!updatedRows || updatedRows.length === 0) {
     return { ok: false, error: "invalid_transition" };
   }
+
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "orders",
+    action: "order.delivery_date",
+    targetType: "order_requests",
+    targetId: current.id,
+    targetLabel: current.title,
+    changes: [{ field: "delivery_date", before: deliveryText(current), after: deliveryText(updatePayload) }],
+  });
 
   // 요청자에게 배송일이 바뀐 것을 알린다(수정한 본인에게는 알리지 않음).
   // 알림은 서버 키로 만든다(202611200003). 받는 사람이 이 조직의 active 멤버가 아니면 알림만 건너뛴다.

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { canAccessRoomLinks } from "@/lib/ops-admin";
 import { loadRoomLinkCanonicalBuildings } from "@/lib/room-links";
 import {
@@ -127,12 +128,27 @@ export async function saveRoomListingLinkFor(
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
   const manual = input.manual === true;
-  const room = await supabase
-    .from(manual ? "room_link_rooms" : "rooms")
-    .select("id")
-    .eq("organization_id", organizationId)
-    .eq("id", String(input.roomId ?? ""))
-    .maybeSingle();
+  // 활동 로그용 방 이름(`건물 방`)도 같은 읽기에서.
+  let room: { data: { id: string; place: string | null } | null; error: unknown };
+  if (manual) {
+    const found = await supabase
+      .from("room_link_rooms")
+      .select("id, name, canonical_name")
+      .eq("organization_id", organizationId)
+      .eq("id", String(input.roomId ?? ""))
+      .maybeSingle();
+    room = { data: found.data ? { id: found.data.id, place: [found.data.canonical_name, found.data.name].filter(Boolean).join(" ") } : null, error: found.error };
+  } else {
+    const found = await supabase
+      .from("rooms")
+      .select("id, room_label, properties(name)")
+      .eq("organization_id", organizationId)
+      .eq("id", String(input.roomId ?? ""))
+      .maybeSingle();
+    const row = found.data as { id: string; room_label: string; properties: { name: string } | { name: string }[] | null } | null;
+    const property = row ? (Array.isArray(row.properties) ? row.properties[0] : row.properties) : null;
+    room = { data: row ? { id: row.id, place: [property?.name, row.room_label].filter(Boolean).join(" ") } : null, error: found.error };
+  }
   if (room.error || !room.data) return { error: "not_found", ok: false };
   const roomColumn = manual ? "manual_room_id" : "room_id";
 
@@ -152,8 +168,28 @@ export async function saveRoomListingLinkFor(
         },
   });
   if (!written.ok) return written;
+  await logLinkSaved(session, { kind: "room", channel: input.channel, removed: written.removed, place: room.data.place, targetId: room.data.id });
   revalidateRoomLinks();
   return written;
+}
+
+/** 활동 로그 — 링크가 바뀌었다는 것만(주소 · 메모 값은 남기지 않는다). */
+async function logLinkSaved(
+  session: AppSession,
+  args: { kind: "room" | "building"; channel: string; removed: boolean; place: string | null; targetId: string | null },
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "sales_calendar",
+    action: args.removed ? "room_link.clear" : "room_link.save",
+    targetType: args.kind === "room" ? "room_listing_link" : "building_listing_link",
+    targetId: args.targetId,
+    targetLabel: args.place,
+    changes: [{ field: "link", before: null, after: null }],
+    metadata: { channel: args.channel, ...(args.kind === "room" ? { rooms: args.place ? [args.place] : [] } : { building_name: args.place }) },
+  });
 }
 
 export type SaveBuildingListingLinkInput = {
@@ -194,14 +230,16 @@ export async function saveBuildingListingLinkFor(
 
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
+  let place: string | null = building || null;
   if (manualBuildingId) {
     const owned = await supabase
       .from("room_link_buildings")
-      .select("id")
+      .select("id, name")
       .eq("organization_id", organizationId)
       .eq("id", manualBuildingId)
       .maybeSingle();
     if (owned.error || !owned.data) return { error: "not_found", ok: false };
+    place = owned.data.name;
   } else {
     const listed = await loadRoomLinkCanonicalBuildings(organizationId).catch(() => null);
     if (!listed) return { error: "save_failed", ok: false };
@@ -228,6 +266,7 @@ export async function saveBuildingListingLinkFor(
         },
   });
   if (!written.ok) return written;
+  await logLinkSaved(session, { kind: "building", channel: input.channel, removed: written.removed, place, targetId: manualBuildingId });
   revalidateRoomLinks();
   return written;
 }

@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { logActivityAfterResponse, type UserActivityEntry } from "@/lib/activity-log";
+import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import {
   createComplaint,
   createComplaintComment,
@@ -58,6 +59,21 @@ function collectImageUrls(formData: FormData): string[] {
     if (v) urls.push(v);
   }
   return Array.from(new Set(urls)).slice(0, 5);
+}
+
+/** 활동 로그(docs/product/57) — 제목 · 본문 · 손님 이름은 넣지 않는다(손님 정보). 방은 정규 이름으로 metadata.room. */
+async function logComplaint(
+  session: AppSession,
+  entry: Pick<UserActivityEntry, "action" | "targetType" | "targetId" | "changes" | "result" | "errorCode" | "metadata">,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "complaints",
+    targetType: "customer_complaint",
+    ...entry,
+  });
 }
 
 function revalidateComplaintSurfaces(complaintId?: string) {
@@ -127,6 +143,11 @@ export async function createComplaintAction(formData: FormData): Promise<CreateR
 
   try {
     const { id } = await createComplaint({ session, input });
+    await logComplaint(session, {
+      action: "complaint.create",
+      targetId: id,
+      metadata: input.roomLabel ? { room: input.roomLabel, platform: input.platform } : { platform: input.platform },
+    });
     revalidateComplaintSurfaces(id);
     return { id };
   } catch (err) {
@@ -155,6 +176,7 @@ export async function updateComplaintAction(id: string, formData: FormData): Pro
 
   try {
     await updateComplaint({ session, id, patch });
+    await logComplaint(session, { action: "complaint.update", targetId: id });
     revalidateComplaintSurfaces(id);
     return { ok: true };
   } catch (err) {
@@ -168,9 +190,11 @@ export async function deleteComplaintAction(id: string): Promise<OkResult> {
 
   try {
     await deleteComplaint({ session, id });
+    await logComplaint(session, { action: "complaint.delete", targetId: id });
     revalidateComplaintSurfaces(id);
     return { ok: true };
   } catch (err) {
+    await logComplaint(session, { action: "complaint.delete", targetId: id, result: "failed", errorCode: messageFor(err) });
     return { error: messageFor(err) };
   }
 }
@@ -181,6 +205,11 @@ export async function resolveComplaintAction(id: string): Promise<OkResult> {
 
   try {
     await resolveComplaint({ session, id });
+    await logComplaint(session, {
+      action: "complaint.resolve",
+      targetId: id,
+      changes: [{ field: "status", before: "open", after: "resolved" }],
+    });
     revalidateComplaintSurfaces(id);
     return { ok: true };
   } catch (err) {
@@ -194,6 +223,11 @@ export async function reopenComplaintAction(id: string): Promise<OkResult> {
 
   try {
     await reopenComplaint({ session, id });
+    await logComplaint(session, {
+      action: "complaint.reopen",
+      targetId: id,
+      changes: [{ field: "status", before: "resolved", after: "open" }],
+    });
     revalidateComplaintSurfaces(id);
     return { ok: true };
   } catch (err) {
@@ -222,6 +256,11 @@ export async function createComplaintCommentAction(
       content,
       imageUrls: urls,
       submissionId: typeof submissionId === "string" ? submissionId : null,
+    });
+    await logComplaint(session, {
+      action: "complaint.comment_create",
+      targetId: complaintId,
+      metadata: { comment_id: id, images: urls.length },
     });
     revalidateComplaintSurfaces(complaintId);
     return { id };
@@ -252,9 +291,17 @@ export async function deleteComplaintCommentAction(commentId: string): Promise<O
 
   try {
     await deleteComplaintComment({ session, commentId });
+    await logComplaint(session, { action: "complaint.comment_delete", targetType: "complaint_comment", targetId: commentId });
     revalidateComplaintSurfaces();
     return { ok: true };
   } catch (err) {
+    await logComplaint(session, {
+      action: "complaint.comment_delete",
+      targetType: "complaint_comment",
+      targetId: commentId,
+      result: "failed",
+      errorCode: messageFor(err),
+    });
     return { error: messageFor(err) };
   }
 }
@@ -280,6 +327,13 @@ export async function convertReviewToComplaintAction(
       title,
       description: description.trim() ? description.trim() : null,
     });
+    if (!alreadyLinked) {
+      await logComplaint(session, {
+        action: "complaint.from_review",
+        targetId: complaintId,
+        metadata: { external_review_id: reviewId },
+      });
+    }
     revalidateComplaintSurfaces(complaintId);
     revalidatePath(`/mobile/complaints/reviews/${reviewId}`);
     return { id: complaintId, alreadyLinked };

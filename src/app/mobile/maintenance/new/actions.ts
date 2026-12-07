@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { createMaintenanceRecord } from "@/lib/maintenance-create";
 import { getCurrentAppSession } from "@/lib/session";
 
@@ -31,13 +32,14 @@ export async function createMaintenanceReport(formData: FormData) {
   if (rawReservationId) sessionParams.set("reservationId", rawReservationId);
   const sessionParam = sessionParams.size > 0 ? `&${sessionParams.toString()}` : "";
 
+  const issueTitle = cleanText(formData.get("issueTitle"));
   const result = await createMaintenanceRecord(session, {
     id: cleanText(formData.get("id")),
     propertyName: cleanText(formData.get("propertyName")) || null,
     roomLabel: cleanText(formData.get("roomLabel")),
     // 「건물 전체」는 폼이 명시적 플래그를 보낸다(현지화 라벨 문자열 매칭을 쓰지 않는다).
     isBuildingOnly: cleanText(formData.get("isBuildingOnly")) === "1",
-    issueTitle: cleanText(formData.get("issueTitle")),
+    issueTitle,
     description: cleanText(formData.get("description")),
     category: cleanText(formData.get("category")),
     priority: cleanText(formData.get("priority")),
@@ -55,5 +57,16 @@ export async function createMaintenanceReport(formData: FormData) {
     }
     redirect(`/mobile/maintenance/new?error=${result.error}${sessionParam}`);
   }
+  // 활동 로그(docs/product/57) — 설명 글은 넣지 않는다.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "maintenance",
+    action: "maintenance.create",
+    targetType: "maintenance_reports",
+    targetId: result.id,
+    targetLabel: issueTitle,
+  });
   redirect(`/mobile/requests/maintenance/${result.id}?created=1`);
 }

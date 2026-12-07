@@ -75,7 +75,7 @@ export function ActivityLogDetail({
         ) : (
           <ul className="alg-d__chg">
             {visible.map((change, index) => {
-              const parts = changeParts(change, view);
+              const parts = changeParts(change, view, row.feature);
               return (
                 <li key={index}>
                   {parts.subject ? <span className="alg-d__subj">{parts.subject}</span> : null}

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { logCheckinActivity } from "@/lib/checkin/activity";
 import { checkinPropertyName } from "@/lib/checkin/model";
 import { checkinDb, checkinGate, runCheckinAction, throwOnCheckinError, writeCheckinAuditAfterChange } from "@/lib/checkin/server";
 import {
@@ -166,6 +167,15 @@ export async function saveCheckinPropertySettings(input: SaveCheckinSettingsInpu
         changed: value.staffPin === undefined ? changed : [...changed, "staff_pin"],
       },
     });
+    // 바뀐 칸 이름만 — 약관 · 안내 글 · 연락처 · PIN 값은 남기지 않는다(PIN 은 「바뀜」만).
+    const changedKeys = value.staffPin === undefined ? changed : [...changed, "staff_pin"];
+    if (changedKeys.length > 0 || !current) {
+      await logCheckinActivity(gate, "checkin.settings_update", {
+        targetType: "checkin_property",
+        propertyKey: input.propertyKey,
+        metadata: { changed: changedKeys, created: !current, terms_version_bumped: termsChanged },
+      });
+    }
     revalidatePath("/admin/checkin");
 
     const saved = await readSettingsRow(gate.organizationId, input.propertyKey);
@@ -236,6 +246,11 @@ export async function setCheckinStaffCallEnabled(propertyKey: string, enabled: b
       userId: gate.userId,
       action: "property_settings_updated",
       meta: { property_key: propertyKey, changed: ["staff_call_enabled"], enabled },
+    });
+    await logCheckinActivity(gate, "checkin.staff_call_setting", {
+      targetType: "checkin_property",
+      propertyKey,
+      changes: [{ field: "enabled", before: !enabled, after: enabled }],
     });
     revalidatePath("/admin/checkin/settings");
     return { ok: true, enabled };

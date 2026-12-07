@@ -8,6 +8,7 @@
 // 보고서는 `draft` 또는 `rejected` 상태일 때만 수정할 수 있고, 제출하면 관리자가 처리할 때까지 잠긴다.
 
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getDictionary } from "@/lib/i18n";
@@ -295,9 +296,20 @@ export async function createTransportItemAction(
     .maybeSingle();
   if (ins.error || !ins.data) return { ok: false, error: triggerErrorCode(ins.error?.message, "insert_failed") };
 
+  const itemId = (ins.data as { id: string }).id;
   await syncReportTotalAmountQuietly(service, organizationId, report.id);
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "attendance",
+    action: "attendance_transport_item_create",
+    targetType: "transport_item",
+    targetId: itemId,
+    changes: [{ field: "amount", before: null, after: input.amountYen }],
+    metadata: { report_id: report.id, usage_date: input.usageDate, entry_mode: input.entryMode },
+  });
   revalidatePath(TRANSPORT_PATH);
-  return { ok: true, itemId: (ins.data as { id: string }).id, reportId: report.id };
+  return { ok: true, itemId, reportId: report.id };
 }
 
 // ── 수정 ─────────────────────────────────────────────────────────────────
@@ -321,6 +333,8 @@ export type TransportActionResult = { ok: true } | { ok: false; error: string };
 type OwnItem = {
   id: string;
   report_id: string;
+  amount_yen: number;
+  usage_date: string;
   work_context: Record<string, string> | null;
   entry_mode: TransportEntryMode;
 };
@@ -337,7 +351,7 @@ async function loadOwnItem(
 ): Promise<{ ok: true; item: OwnItem; reportStatus: string } | { ok: false; error: string }> {
   const res = await untyped(service)
     .from("transport_reimbursement_items")
-    .select("id, report_id, user_id, organization_id, work_context, entry_mode")
+    .select("id, report_id, user_id, organization_id, work_context, entry_mode, amount_yen, usage_date")
     .eq("organization_id", organizationId)
     .eq("id", itemId)
     .maybeSingle();
@@ -359,7 +373,14 @@ async function loadOwnItem(
 
   return {
     ok: true,
-    item: { id: row.id, report_id: row.report_id, work_context: row.work_context, entry_mode: row.entry_mode },
+    item: {
+      id: row.id,
+      report_id: row.report_id,
+      amount_yen: row.amount_yen,
+      usage_date: row.usage_date,
+      work_context: row.work_context,
+      entry_mode: row.entry_mode,
+    },
     reportStatus: report.status,
   };
 }
@@ -435,6 +456,20 @@ export async function updateTransportItemAction(
   if (upd.error) return { ok: false, error: triggerErrorCode(upd.error.message, "update_failed") };
 
   await syncReportTotalAmountQuietly(service, organizationId, loaded.item.report_id);
+  // 금액만 「바뀐 값」으로. 메모 · 요약 글은 넣지 않는다.
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "attendance",
+    action: "attendance_transport_item_update",
+    targetType: "transport_item",
+    targetId: loaded.item.id,
+    changes:
+      "amount_yen" in update && update.amount_yen !== loaded.item.amount_yen
+        ? [{ field: "amount", before: loaded.item.amount_yen, after: update.amount_yen as number }]
+        : [],
+    metadata: { report_id: loaded.item.report_id, usage_date: loaded.item.usage_date },
+  });
   revalidatePath(TRANSPORT_PATH);
   return { ok: true, contextSummary: savedContextSummary };
 }
@@ -478,6 +513,16 @@ export async function deleteTransportItemAction(itemId: string): Promise<Transpo
   if (paths.length > 0) await removeTransportReceiptFiles(service, paths);
 
   await syncReportTotalAmountQuietly(service, organizationId, reportId);
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "attendance",
+    action: "attendance_transport_item_delete",
+    targetType: "transport_item",
+    targetId: itemId,
+    changes: [{ field: "amount", before: loaded.item.amount_yen, after: null }],
+    metadata: { report_id: reportId, usage_date: loaded.item.usage_date },
+  });
   revalidatePath(TRANSPORT_PATH);
   return { ok: true };
 }
@@ -737,6 +782,15 @@ export async function submitTransportReportAction(
   if (upd.error) return { ok: false, error: "submit_failed" };
   if (((upd.data ?? []) as unknown[]).length === 0) return { ok: false, error: "report_not_editable" };
 
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "attendance",
+    action: "attendance_transport_submit",
+    targetType: "transport_report",
+    targetId: report.id,
+    metadata: { ym: targetMonth, items: itemIds.length },
+  });
   revalidatePath(TRANSPORT_PATH);
   return { ok: true };
 }

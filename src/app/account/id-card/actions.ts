@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { canReviewStaffDocuments } from "@/lib/staff-documents/review-access";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -208,6 +209,16 @@ export async function submitIdCard(input: SubmitIdCardInput): Promise<SubmitIdCa
   const unused = [...names].filter((path) => path !== input.frontPath && path !== backPath);
   if (unused.length > 0) await service.storage.from(STAFF_DOCUMENT_BUCKET).remove(unused);
 
+  // 서류 번호 · 사진 경로 · 읽은 값은 넣지 않는다 — 서류 id · 종류만.
+  await logActivity({
+    organizationId: org,
+    actorUserId: uid,
+    feature: "staff_documents",
+    action: "staff_document.submit",
+    targetType: "staff_document",
+    targetId: input.documentId,
+    metadata: { subject_user_id: uid, kind },
+  });
   revalidatePath("/account");
   return { ok: true };
 }
@@ -230,6 +241,33 @@ const REVIEW_STATUSES = new Set(["pending", "confirmed", "returned"]);
 export async function reviewIdDocument(
   input: ReviewIdDocumentInput,
 ): Promise<{ ok: boolean; errorKey?: "forbidden" | "reason_required" | "stale" | "failed" }> {
+  const detail: { subjectUserId?: string } = {};
+  const result = await runReviewIdDocument(input, detail);
+  // 확인 · 다시 요청은 실패도 남긴다. 다시 요청 사유 글은 넣지 않는다. 회사 · 사람은 서버 세션에서만.
+  const session = await getCurrentAppSession().catch(() => null); // 기록용 — 실패해도 본 작업 결과를 바꾸지 않는다
+  if (session && hasOrganizationContext(session)) {
+    await logActivity({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      feature: "staff_documents",
+      action: "staff_document.review",
+      targetType: "staff_document",
+      targetId: typeof input?.documentId === "string" ? input.documentId : null,
+      result: result.ok ? "succeeded" : "failed",
+      errorCode: result.ok ? null : (result.errorKey ?? "failed"),
+      metadata: {
+        subject_user_id: detail.subjectUserId ?? null,
+        decision: input?.decision === "confirm" || input?.decision === "return" ? input.decision : null,
+      },
+    });
+  }
+  return result;
+}
+
+async function runReviewIdDocument(
+  input: ReviewIdDocumentInput,
+  detail: { subjectUserId?: string },
+): Promise<{ ok: boolean; errorKey?: "forbidden" | "reason_required" | "stale" | "failed" }> {
   const session = await memberSession();
   if (!session || !(await canReviewStaffDocuments(session))) return { ok: false, errorKey: "forbidden" };
   if (!UUID.test(input.documentId)) return { ok: false, errorKey: "forbidden" };
@@ -245,6 +283,7 @@ export async function reviewIdDocument(
     .eq("id", input.documentId)
     .maybeSingle();
   if (!row) return { ok: false, errorKey: "forbidden" };
+  detail.subjectUserId = row.user_id;
   // 그 사이 새 카드가 올라와 이력이 됐으면 — 다른 사람이 처리한 것과 같다.
   if (!row.is_current) return { ok: false, errorKey: "stale" };
   // 자기 서류는 스스로 확인 · 다시 요청하지 않는다 — 다른 관리자가 본다(2026-10-23 점검).

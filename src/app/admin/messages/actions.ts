@@ -9,6 +9,8 @@
  */
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { validateGuestMessageSettingsInput, type SettingsField } from "@/lib/guest-messages/settings-model";
 import { validateSavedReplyInput } from "@/lib/guest-messages/saved-reply-model";
@@ -24,13 +26,31 @@ import { UUID_RE } from "@/lib/guest-messages/inbox-model";
 import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
-type Gate = { ok: true; organizationId: string; userId: string } | { ok: false; errorKey: "forbidden" };
+type Gate = { ok: true; organizationId: string; userId: string; userName: string } | { ok: false; errorKey: "forbidden" };
 
 async function manageGate(): Promise<Gate> {
   const auth = await getAdminSessionForApi().catch(() => null);
   if (!auth?.ok || !hasOrganizationContext(auth.session)) return { ok: false, errorKey: "forbidden" };
   if (!auth.session.capabilities.includes("guest_messages.manage")) return { ok: false, errorKey: "forbidden" };
-  return { ok: true, organizationId: auth.session.organization.id, userId: auth.session.user.id };
+  return { ok: true, organizationId: auth.session.organization.id, userId: auth.session.user.id, userName: auth.session.user.name };
+}
+
+/** 활동 로그 — 손님 메시지 설정 · 정해 둔 문구. 문구 본문은 남기지 않는다(제목만). */
+async function logManage(
+  access: Extract<Gate, { ok: true }>,
+  args: { action: string; targetType: string; targetId?: string | null; targetLabel?: string | null; changes?: ActivityChange[] },
+) {
+  await logActivityAfterResponse({
+    organizationId: access.organizationId,
+    actorUserId: access.userId,
+    actorName: access.userName,
+    feature: "guest_messages",
+    action: args.action,
+    targetType: args.targetType,
+    targetId: args.targetId ?? null,
+    targetLabel: args.targetLabel ?? null,
+    changes: args.changes ?? [],
+  });
 }
 
 function revalidate() {
@@ -57,6 +77,14 @@ export async function saveGuestMessageSettings(input: unknown): Promise<SaveSett
         { onConflict: "organization_id" },
       );
     if (saved.error) throw new Error(saved.error.message);
+    await logManage(access, {
+      action: "guest_message_settings.save",
+      targetType: "guest_message_settings",
+      changes: [
+        { field: "credit_reserve", before: null, after: checked.value.creditReserve },
+        { field: "stall_hours", before: null, after: checked.value.stallHours },
+      ],
+    });
     revalidate();
     return { ok: true };
   } catch (error) {
@@ -98,6 +126,12 @@ export async function saveSavedReplyAction(input: {
       if (result.error === "conflict") return { ok: false, errorKey: "conflict", current: result.current };
       return { ok: false, errorKey: result.error === "save_failed" ? "failed" : result.error };
     }
+    await logManage(access, {
+      action: id ? "saved_reply.update" : "saved_reply.create",
+      targetType: "saved_reply",
+      targetId: result.reply.id,
+      targetLabel: result.reply.title,
+    });
     revalidate();
     return result;
   } catch (error) {
@@ -113,6 +147,7 @@ export async function deleteSavedReplyAction(id: string): Promise<{ ok: true } |
   try {
     const result = await deleteSavedReply(getSupabaseServiceClient(), access.organizationId, id);
     if (!result.ok) return { ok: false, errorKey: result.notFound ? "not_found" : "failed" };
+    await logManage(access, { action: "saved_reply.delete", targetType: "saved_reply", targetId: id, targetLabel: result.title ?? null });
     revalidate();
     return { ok: true };
   } catch (error) {
@@ -148,6 +183,11 @@ export async function setResolvedSavedReplyAction(
   try {
     const result = await setResolvedSavedReply(getSupabaseServiceClient(), access.organizationId, id);
     if (!result.ok) return { ok: false, errorKey: result.error === "not_found" ? "not_found" : "failed" };
+    await logManage(access, {
+      action: id ? "saved_reply.set_resolved" : "saved_reply.clear_resolved",
+      targetType: "saved_reply",
+      targetId: id,
+    });
     revalidate();
     return { ok: true };
   } catch (error) {

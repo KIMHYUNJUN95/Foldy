@@ -37,6 +37,7 @@ import type { Database } from "@/types/database";
 import { beds24ScopedName } from "@/lib/beds24/credential-context";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
+import { logSystemActivity } from "@/lib/activity-log";
 
 /**
  * 가격·최소숙박 작업 워커.
@@ -719,6 +720,7 @@ async function runNextPriceJobInScope(
                 total_count: targetRoomIds.length,
               })
               .in("id", jobIds);
+            await logPriceJobFailure(job, { errorCode: "before_read_failed", failed: targetRoomIds.length, total: targetRoomIds.length });
             return {
               coalescedJobIds,
               failed: targetRoomIds.length,
@@ -913,6 +915,14 @@ async function runNextPriceJobInScope(
       .from("beds24_price_jobs")
       .update(completion)
       .in("id", jobIds);
+    if (status !== "completed") {
+      await logPriceJobFailure(job, {
+        errorCode: failures[0]?.error ?? "unknown",
+        failed: failures.length,
+        partial: status === "partial_failed",
+        total: allResults.length,
+      });
+    }
 
     /*
      * 연결 유닛까지 퍼졌는지는 **완료를 기록한 뒤에** 본다. 안 퍼졌다고 작업을 실패로 만들지
@@ -966,6 +976,28 @@ async function runNextPriceJobInScope(
   } finally {
     await releaseBeds24Lock(supabase, PRICE_JOB_LOCK, lockId);
   }
+}
+
+/**
+ * 활동 로그 — 가격 · 최소 숙박 작업이 Beds24 에 다 들어가지 못했을 때만(성공은 직원 기록 `price.change` 가 이미 있다).
+ * 던지지 않는다.
+ */
+async function logPriceJobFailure(
+  job: JobRow,
+  args: { errorCode: string; failed: number; total: number; partial?: boolean },
+): Promise<void> {
+  await logSystemActivity({
+    organizationId: job.organization_id,
+    source: "price_job",
+    feature: "sales_calendar",
+    action: args.partial ? "price_job.partial_failed" : "price_job.failed",
+    targetType: "price_job",
+    targetId: job.id,
+    groupKey: job.id,
+    result: "failed",
+    errorCode: args.errorCode,
+    metadata: { job_type: job.job_type, failed: args.failed, total: args.total },
+  });
 }
 
 /**

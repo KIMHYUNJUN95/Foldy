@@ -1,11 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
+
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import {
   canManageLinenRecord,
   getActiveLinenItems,
   getLinenReturnRecordById,
   revalidateLinenReturnPaths,
+  type LinenReturnRecord,
 } from "@/lib/linen-returns";
 import {
   LINEN_MAX_PHOTOS,
@@ -14,8 +17,9 @@ import {
   linenRpcErrorReason,
   parseLinenLines,
 } from "@/lib/linen-return-rules";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import type { Json } from "@/types/database";
 
 function cleanText(value: FormDataEntryValue | null) {
   return String(value ?? "").trim();
@@ -28,6 +32,40 @@ function parseLines(value: string): unknown[] {
   } catch {
     return [];
   }
+}
+
+/** PC 콘솔(`linen_return_console_*`)과 같은 키 · 같은 모양, `surface: "mobile"`. 메모 본문은 남기지 않는다(있는지만). */
+async function logMobileLinen(
+  session: AppSession & { organization: { id: string } },
+  action: "linen_return_console_update" | "linen_return_console_delete",
+  record: LinenReturnRecord,
+  metadata: Record<string, Json>,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name ?? null,
+    feature: "linen",
+    action,
+    targetType: "linen_return_record",
+    targetId: record.id,
+    targetLabel: record.buildingName,
+    metadata: {
+      surface: "mobile",
+      building_name: record.buildingName,
+      registered_by_user_id: record.registeredByUserId,
+      registered_at: record.registeredAt,
+      ...metadata,
+    },
+  });
+}
+
+function linenSnapshot(record: { photoCount: number; hasNote: boolean; lines: { itemId: string; quantity: number }[] }): Json {
+  return {
+    photo_count: record.photoCount,
+    has_note: record.hasNote,
+    lines: record.lines.map((l) => ({ item_id: l.itemId, quantity: l.quantity })),
+  };
 }
 
 function listPath(building: string) {
@@ -73,6 +111,9 @@ export async function deleteLinenReturnRecord(formData: FormData) {
     redirect(`/mobile/linen-return/record/${recordId}?building=${encodeURIComponent(record.buildingName)}&error=delete_failed`);
   }
 
+  await logMobileLinen(session, "linen_return_console_delete", record, {
+    before: linenSnapshot({ photoCount: record.imageUrls.length, hasNote: Boolean(record.note), lines: record.lines }),
+  });
   revalidateLinenReturnPaths();
   redirect(listPath(record.buildingName));
 }
@@ -149,6 +190,10 @@ export async function updateLinenReturnRecord(formData: FormData) {
     redirect(editPath(recordId, building, reason ?? "save_failed"));
   }
 
+  await logMobileLinen(session, "linen_return_console_update", record, {
+    before: linenSnapshot({ photoCount: record.imageUrls.length, hasNote: Boolean(record.note), lines: record.lines }),
+    after: linenSnapshot({ photoCount: imageUrls.length, hasNote: Boolean(note), lines: parsed.lines }),
+  });
   revalidateLinenReturnPaths();
   redirect(`/mobile/linen-return/record/${recordId}?building=${encodeURIComponent(building)}`);
 }

@@ -10,6 +10,7 @@
 // 도메인 계약: docs/product/25-complaint-workflow.md → "External Review Fields", "Review Translation"
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { canWriteComplaint, createComplaint, uploadComplaintImage, type ComplaintInput } from "@/lib/complaints";
 import { getCurrentAppSession } from "@/lib/session";
 import { convertReviewToComplaint, getExternalReview } from "@/lib/external-reviews";
@@ -44,6 +45,19 @@ export async function convertReviewAction(reviewId: string): Promise<ConvertRevi
       review.negativeReviewText?.trim().slice(0, 60) ||
       `${review.provider} ${review.externalReviewId}`;
     const { complaintId, alreadyLinked } = await convertReviewToComplaint({ session, reviewId: id, title });
+    if (!alreadyLinked) {
+      // 활동 로그(docs/product/57) — 리뷰 글 · 제목은 넣지 않는다.
+      await logActivityAfterResponse({
+        organizationId: session.organization.id,
+        actorUserId: session.user.id,
+        actorName: session.user.name,
+        feature: "complaints",
+        action: "complaint.from_review",
+        targetType: "customer_complaint",
+        targetId: complaintId,
+        metadata: { external_review_id: id },
+      });
+    }
     revalidatePath("/admin/complaints");
     revalidatePath("/mobile/complaints");
     return { ok: true, complaintId, alreadyLinked };
@@ -108,6 +122,17 @@ export async function createManualComplaintAction(
 
   try {
     const { id } = await createComplaint({ session, input });
+    // 활동 로그 — 제목 · 본문 · 손님 이름은 넣지 않는다. 방은 정규 이름으로.
+    await logActivityAfterResponse({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      actorName: session.user.name,
+      feature: "complaints",
+      action: "complaint.create",
+      targetType: "customer_complaint",
+      targetId: id,
+      metadata: input.roomLabel ? { room: input.roomLabel, platform: input.platform } : { platform: input.platform },
+    });
     revalidatePath("/admin/complaints");
     revalidatePath("/mobile/complaints");
     return { id };

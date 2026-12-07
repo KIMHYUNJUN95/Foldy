@@ -30,10 +30,11 @@ import {
   type ActivityRowCore,
 } from "@/lib/activity-log-model";
 
-const MIGRATION = readFileSync(
-  join(process.cwd(), "supabase/migrations/202612070101_activity_log_foundation.sql"),
-  "utf8",
-);
+// 정책 표는 0101(바닥) 위에 0501(3단계 기능 · 예약 7년)이 덮어 쓴다 — 차례대로 읽어 나중 값이 이긴다.
+const MIGRATIONS = [
+  "supabase/migrations/202612070101_activity_log_foundation.sql",
+  "supabase/migrations/202612070501_activity_log_stage3_features.sql",
+].map((path) => readFileSync(join(process.cwd(), path), "utf8"));
 
 function row(partial: Partial<ActivityRowCore> & { id: string; created_at: string }): ActivityRowCore {
   return {
@@ -69,12 +70,14 @@ describe("기능 목록(레지스트리)", () => {
 
   it("DB 정책 표 시드가 레지스트리와 같다(보관 등급 · 필요 권한)", () => {
     const seed = new Map<string, { retention: string; cap: string | null }>();
-    const block = MIGRATION.slice(
-      MIGRATION.indexOf("insert into public.activity_log_feature_policies"),
-      MIGRATION.indexOf("on conflict (feature)"),
+    for (const migration of MIGRATIONS) {
+    const block = migration.slice(
+      migration.indexOf("insert into public.activity_log_feature_policies"),
+      migration.indexOf("on conflict (feature)"),
     );
     for (const match of block.matchAll(/\('([a-z_]+)', '(money|staff|system)', (null|'[a-z_.]+')\)/g)) {
       seed.set(match[1], { retention: match[2], cap: match[3] === "null" ? null : match[3].slice(1, -1) });
+    }
     }
     expect([...seed.keys()].sort()).toEqual([...ACTIVITY_FEATURE_KEYS].sort());
     for (const key of ACTIVITY_FEATURE_KEYS) {
@@ -95,11 +98,14 @@ describe("보관 등급", () => {
     expect(retentionClassFor("sales_calendar", "user")).toBe("money");
     expect(retentionClassFor("sales_calendar", "system")).toBe("money");
     expect(retentionClassFor("payroll", "user")).toBe("money");
+    // 예약은 금액(매출)이 들어 있어 Beds24 가 남긴 줄도 7년.
+    expect(retentionClassFor("reservations", "user")).toBe("money");
+    expect(retentionClassFor("reservations", "system")).toBe("money");
   });
   it("그 밖은 사람 = staff(2년), 시스템 = system(1년)", () => {
     expect(retentionClassFor("guest_messages", "user")).toBe("staff");
     expect(retentionClassFor("guest_messages", "system")).toBe("system");
-    expect(retentionClassFor("reservations", "system")).toBe("system");
+    expect(retentionClassFor("orders", "system")).toBe("system");
   });
 });
 
@@ -115,6 +121,9 @@ describe("옛 기록 action → 기능", () => {
     ["payroll_member_setting_update", "payroll"],
     ["linen_return_console_delete", "linen"],
     ["task_daily_report_slack_sent", "daily_report"],
+    ["staff_document.review", "staff_documents"],
+    ["checkin.device_revoke", "checkin"],
+    ["recruit.status", "hiring"],
     ["something_else", "other"],
   ])("%s → %s", (action, feature) => {
     expect(legacyFeatureForAction(action)).toBe(feature);
@@ -392,5 +401,43 @@ describe("값 그리기 — 아는 칸은 날 값으로 찍지 않는다", () =>
       targetTypes: {},
     };
     expect(activityValueText("price", 12000, ctx)).toBe("12,000");
+  });
+});
+
+describe("activityValueText — 기능별 상태 · 중요도 · 교통비 금액", () => {
+  const ctx = {
+    buildingLabels: {},
+    localeTag: "ko-KR",
+    currencyCode: "JPY",
+    statusLabels: { confirmed: "확정" },
+    statusByFeature: { orders: { closed: "닫힘" }, maintenance: { closed: "완료" } },
+    priorityLabels: { urgent: "긴급" },
+    yes: "예",
+    no: "아니요",
+    targetTypes: {},
+  };
+  it("같은 값(closed)도 기능마다 다른 이름, 없으면 예약 이름 → 원래 값", () => {
+    expect(activityValueText("status", "closed", ctx, "orders")).toBe("닫힘");
+    expect(activityValueText("status", "closed", ctx, "maintenance")).toBe("완료");
+    expect(activityValueText("status", "confirmed", ctx, "reservations")).toBe("확정");
+    expect(activityValueText("status", "weird", ctx, "orders")).toBe("weird");
+  });
+  it("중요도는 이름으로, 교통비 amount 는 회사 통화로", () => {
+    expect(activityValueText("priority", "urgent", ctx)).toBe("긴급");
+    expect(activityValueText("amount", 1200, ctx)).toContain("1,200");
+    expect(activityValueText("amount", 1200, ctx)).not.toBe("1,200");
+  });
+});
+
+describe("activityLog 상태 이름 사전 — 세 언어가 같은 기능 · 같은 값", () => {
+  it("statusValues · priorityValues 키가 ko · ja · en 에서 같다", () => {
+    const keysOf = (o: Record<string, Record<string, string>>) =>
+      Object.entries(o).map(([f, v]) => `${f}:${Object.keys(v).sort().join(",")}`).sort();
+    const en = getDictionary("en").activityLog;
+    for (const lang of ["ko", "ja"] as const) {
+      const d = getDictionary(lang).activityLog;
+      expect(keysOf(d.statusValues)).toEqual(keysOf(en.statusValues));
+      expect(Object.keys(d.priorityValues).sort()).toEqual(Object.keys(en.priorityValues).sort());
+    }
   });
 });

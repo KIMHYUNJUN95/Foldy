@@ -12,6 +12,7 @@
  * - 화면 단추는 다른 작업에서 붙인다(이 파일은 계약만).
  */
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { after } from "next/server";
 import { backfillGuestMessageHistory, readGuestMessageBackfillState, type BackfillMeasure } from "@/lib/guest-messages/backfill";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
@@ -41,11 +42,19 @@ export type GuestMessageBackfillStatus = {
 
 type Failure = { ok: false; errorKey: GuestMessageBackfillErrorKey };
 
-async function gate(): Promise<{ ok: true; organizationId: string; actor: Beds24CreditActor } | Failure> {
+async function gate(): Promise<
+  { ok: true; organizationId: string; userId: string; userName: string; actor: Beds24CreditActor } | Failure
+> {
   const session = await getCurrentAppSession().catch(() => null);
   if (!session || !hasOrganizationContext(session)) return { ok: false, errorKey: "forbidden" };
   if (!session.capabilities.includes("guest_messages.manage")) return { ok: false, errorKey: "forbidden" };
-  return { ok: true, organizationId: session.organization.id, actor: userCreditActor(session.user) };
+  return {
+    ok: true,
+    organizationId: session.organization.id,
+    userId: session.user.id,
+    userName: session.user.name,
+    actor: userCreditActor(session.user),
+  };
 }
 
 const IDLE: GuestMessageBackfillStatus = {
@@ -125,6 +134,16 @@ export async function startGuestMessageBackfill(
     // 뒤에서 돌기 전에 자격을 먼저 본다 — 연결이 없으면 시작했다고 답하지 않는다(수정 작은 5).
     const target = await resolveGuestMessagesSendTarget(organizationId);
     if (target.kind === "none") return { ok: false, errorKey: "failed" };
+    // 활동 로그 — Beds24 크레딧을 쓰는 실행이라 시작만 남긴다(측정은 읽기라 남기지 않는다).
+    await logActivityAfterResponse({
+      organizationId,
+      actorUserId: access.userId,
+      actorName: access.userName,
+      feature: "guest_messages",
+      action: "guest_message.backfill_start",
+      targetType: "guest_message_backfill",
+      metadata: { restart, from_page: restart ? 1 : current.nextPage },
+    });
     after(async () => {
       try {
         const scoped = await withBeds24CreditScope({ actor: access.actor, organizationId }, () =>

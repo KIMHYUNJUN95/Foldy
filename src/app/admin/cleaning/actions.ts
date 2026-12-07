@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/admin-session";
+import { logCleaningActivity } from "@/lib/cleaning-activity";
 import { signalCleaningAssignChange } from "@/lib/cleaning-assign/live";
 import {
   getAdminCleaningHistory,
@@ -322,7 +323,32 @@ export async function forceCompleteCleaningSession(
   if (!canForceCompleteCleaning(session)) {
     return { ok: false, reason: "forbidden" };
   }
+  const result = await forceCompleteCore(session, input);
+  // 강제 완료는 실패도 남긴다(57 §5). 메모는 있었는지만.
+  const room = canonicalizeSessionRoomLabel(input.sessionRoomLabel) ?? input.sessionRoomLabel.slice(0, 100);
+  const date = result.ok ? result.cleaningDate : input.cleaningDate;
+  await logCleaningActivity(session, "cleaning.force_complete", {
+    targetType: "cleaning_session",
+    targetId: result.ok ? result.sessionId : input.sessionId,
+    targetLabel: room,
+    changes: [{ field: "time", before: null, after: `${input.start}–${input.end}`, ...(date ? { subject: { date } } : {}) }],
+    metadata: {
+      room,
+      date: date ?? null,
+      staff_user_id: input.staffId,
+      task_type: input.taskType,
+      has_note: Boolean(input.note),
+      created: !input.sessionId,
+    },
+    ...(result.ok ? {} : { result: "failed" as const, errorCode: result.reason }),
+  });
+  return result;
+}
 
+async function forceCompleteCore(
+  session: Awaited<ReturnType<typeof requireAdminSession>>,
+  input: ForceCompleteCleaningInput,
+): Promise<ForceCompleteCleaningResult> {
   const roomLabel = canonicalizeSessionRoomLabel(input.sessionRoomLabel);
   const viewDate = resolveForceCompleteDate(input.cleaningDate, getCleaningOperatingDateKey());
   if (!input.staffId || !roomLabel || !viewDate) {
@@ -520,7 +546,19 @@ export async function undoForceCompleteCleaningSession(
   if (!row) return { ok: false, reason: "invalid" };
 
   const decision = decideForceCompleteUndo(row, { today: getCleaningOperatingDateKey(), expectedUpdatedAt });
-  if (!decision.ok) return { ok: false, reason: decision.reason };
+  // 완료 취소 — 실패(바뀜 · 만료)도 남긴다.
+  const undoLog = (extra: { result?: "failed"; errorCode?: string; deleted?: boolean }) =>
+    logCleaningActivity(session, "cleaning.force_complete_undo", {
+      targetType: "cleaning_session",
+      targetId: row.id,
+      targetLabel: row.room_label,
+      metadata: { room: row.room_label, date: row.cleaning_date, ...(extra.deleted !== undefined ? { deleted: extra.deleted } : {}) },
+      ...(extra.result ? { result: extra.result, errorCode: extra.errorCode ?? null } : {}),
+    });
+  if (!decision.ok) {
+    await undoLog({ result: "failed", errorCode: decision.reason });
+    return { ok: false, reason: decision.reason };
+  }
   const { snapshot, plan } = decision;
   if (!row.completed_by_admin) return { ok: false, reason: "expired" };
 
@@ -553,12 +591,17 @@ export async function undoForceCompleteCleaningSession(
       : await guard(service.from("cleaning_sessions").update(plan.fields)).not("completed_by_admin", "is", null).select("id, updated_at");
   if (error) {
     const kind = undoRestoreFailure(error);
+    await undoLog({ result: "failed", errorCode: kind });
     return { ok: false, reason: kind };
   }
-  if (!written || written.length === 0) return { ok: false, reason: "changed" };
+  if (!written || written.length === 0) {
+    await undoLog({ result: "failed", errorCode: "changed" });
+    return { ok: false, reason: "changed" };
+  }
 
   await afterForceComplete(organizationId);
   const deleted = plan.kind === "delete";
+  await undoLog({ deleted });
   return { ok: true, redo: forceCompleteRedoInput(row, deleted, deleted ? null : written[0].updated_at) };
 }
 

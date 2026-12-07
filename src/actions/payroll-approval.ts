@@ -97,6 +97,34 @@ async function logEvent(
       reason: extra.reason ?? null,
     }),
   );
+  // 로그 화면용 한 줄(`payroll_round_*`). 돌려보내기 사유 글은 결재 기록 표에만 둔다.
+  await logActivity({
+    organizationId: ctx.organizationId,
+    actorUserId: ctx.actorId,
+    feature: "payroll",
+    action: `payroll_round_${action}`,
+    targetType: "payroll_round",
+    targetId: ym,
+    metadata: { ym, slot: extra.slot ?? null },
+  });
+}
+
+/** 결재 단계 액션의 실패도 남긴다(성공은 `logEvent` 가 남긴다). 회사 · 사람은 서버 세션에서만 — 없으면 남기지 않는다. */
+async function logRoundFailure(action: string, ym: unknown, result: { ok: boolean; reason?: Fail }) {
+  if (result.ok) return;
+  const session = await getCurrentAppSession().catch(() => null); // 기록용 — 실패해도 본 작업 결과를 바꾸지 않는다
+  if (!session || !hasOrganizationContext(session)) return;
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "payroll",
+    action: `payroll_round_${action}`,
+    targetType: "payroll_round",
+    targetId: typeof ym === "string" ? ym : null,
+    result: "failed",
+    errorCode: result.reason ?? "error",
+    metadata: { ym: typeof ym === "string" ? ym : null },
+  });
 }
 
 /**
@@ -170,6 +198,12 @@ function cleanReason(v: unknown): string | null {
 
 /** 결재 요청 — 지금 값으로 다시 셈해 확인 필요가 0 이면 스냅샷을 굳히고 첫 결재 칸으로. */
 export async function requestPayrollApproval(ym: string): Promise<PayrollRoundActionResult> {
+  const result = await runRequestPayrollApproval(ym);
+  await logRoundFailure("request", ym, result);
+  return result;
+}
+
+async function runRequestPayrollApproval(ym: string): Promise<PayrollRoundActionResult> {
   const ctx = await context(ym, "payroll.manage");
   if (typeof ctx === "string") return { ok: false, reason: ctx };
   const [row, org] = await Promise.all([
@@ -250,6 +284,12 @@ export async function cancelPayrollApprovalRequest(ym: string): Promise<PayrollR
 
 /** 결재 — 지금 차례 칸의 결재자만. 전무 → 사장 결재 단계, 사장 → 지급 중. */
 export async function approvePayroll(ym: string): Promise<PayrollRoundActionResult & { slot?: ApprovalSlot }> {
+  const result = await runApprovePayroll(ym);
+  await logRoundFailure("approve", ym, result);
+  return result;
+}
+
+async function runApprovePayroll(ym: string): Promise<PayrollRoundActionResult & { slot?: ApprovalSlot }> {
   const ctx = await context(ym, "payroll.approve");
   if (typeof ctx === "string") return { ok: false, reason: ctx };
   const row = await readApprovalRow(ctx.service, ctx.organizationId, ym);
@@ -304,6 +344,12 @@ export async function undoPayrollApproval(ym: string, slot: ApprovalSlot): Promi
  * 결재 단계 = 이 회차의 전무 · 사장 결재자(`payroll.approve`). 지급 중 = 그 결재자 또는 급여 담당(`payroll.manage`).
  */
 export async function returnPayroll(ym: string, reason: string): Promise<PayrollRoundActionResult> {
+  const result = await runReturnPayroll(ym, reason);
+  await logRoundFailure("return", ym, result);
+  return result;
+}
+
+async function runReturnPayroll(ym: string, reason: string): Promise<PayrollRoundActionResult> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "forbidden" };
   if (typeof ym !== "string" || !YM_RE.test(ym) || !payrollPrepAvailable(ym)) return { ok: false, reason: "invalid" };

@@ -12,6 +12,8 @@
 // 이 단계에 없는 것: 정정 요청, 급여, 알림.
 
 import { revalidatePath } from "next/cache";
+import { logActivity, logActivityAfterResponse } from "@/lib/activity-log";
+import { clockChanges, orgWallClock } from "@/lib/activity-log-time";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import {
   rememberTrustedDevice,
@@ -174,6 +176,19 @@ export async function submitAttendanceScan(
           device_info: deviceInfo,
         })
     );
+  }
+
+  // 打刻 한 번에 로그 한 줄 — 더 읽지 않고, 넣기는 응답 뒤로. 회사 · 사람은 위에서 확인한 세션 · 기억된 기기에서만.
+  async function logPunch(action: "attendance_clock_in" | "attendance_clock_out", sessionId: string, siteId: string) {
+    await logActivityAfterResponse({
+      organizationId,
+      actorUserId: userId,
+      feature: "attendance",
+      action,
+      targetType: "attendance_session",
+      targetId: sessionId,
+      metadata: { site_id: siteId, trusted_device: !hasSession },
+    });
   }
 
   // 1) QR 토큰이 있어야 하고 이 조직의 활성 토큰이어야 한다.
@@ -368,6 +383,7 @@ export async function submitAttendanceScan(
     }
 
     await logAttempt({ success: true, failureReason: null, resolvedSiteId: site.id });
+    await logPunch("attendance_clock_in", (insertRes.data as { id: string }).id, site.id);
     // 打刻에 성공한 기기만 기억한다(또는 만료를 연장한다) — 실제로 현장에서 쓴 기기라는 증거가 있는 셈.
     await rememberTrustedDevice({ userId, organizationId, userAgent: input.userAgent ?? null });
     // 첫 출근 = 방금 넣은 것 말고 이 조직에 내 근무 기록이 없음. 세는 데 실패하면 평소 화면(false).
@@ -422,6 +438,7 @@ export async function submitAttendanceScan(
   }
 
   await logAttempt({ success: true, failureReason: null, resolvedSiteId: site.id });
+  await logPunch("attendance_clock_out", open.id, site.id);
 
   await rememberTrustedDevice({ userId, organizationId, userAgent: input.userAgent ?? null });
   return {
@@ -464,6 +481,23 @@ async function getOpenSessionId(
   return res.error ? null : (row?.id ?? null);
 }
 
+/** 휴게 한 번에 한 줄 — 더 읽지 않고 응답 뒤에 넣는다. */
+async function logBreak(
+  organizationId: string,
+  userId: string,
+  action: "attendance_break_start" | "attendance_break_end",
+  sessionId: string,
+) {
+  await logActivityAfterResponse({
+    organizationId,
+    actorUserId: userId,
+    feature: "attendance",
+    action,
+    targetType: "attendance_session",
+    targetId: sessionId,
+  });
+}
+
 /** 열린 세션에서 휴게를 시작한다. 열린 세션이 없거나 이미 휴게 중이면 실패한다. */
 export async function startBreak(): Promise<BreakActionResult> {
   const session = await getCurrentAppSession();
@@ -500,6 +534,7 @@ export async function startBreak(): Promise<BreakActionResult> {
     return { ok: false, reason: "error" };
   }
 
+  await logBreak(session.organization.id, session.user.id, "attendance_break_start", sessionId);
   revalidatePath("/mobile/attendance");
   return { ok: true };
 }
@@ -544,6 +579,7 @@ export async function endBreak(): Promise<BreakActionResult> {
   // 그 사이 다른 기기에서 먼저 끝냈다면 바뀐 줄이 없다 — 성공으로 돌려보내지 않는다.
   if ((upd.data ?? []).length === 0) return { ok: false, reason: "no_open_break" };
 
+  await logBreak(session.organization.id, session.user.id, "attendance_break_end", sessionId);
   revalidatePath("/mobile/attendance");
   return { ok: true };
 }
@@ -627,6 +663,14 @@ export async function cancelAttendanceCorrectionRequest(
   if (error) return { ok: false, reason: "error" };
   if (!data || (data as unknown[]).length === 0) return { ok: false, reason: "not_pending" };
 
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "attendance",
+    action: "attendance_correction_cancel",
+    targetType: "attendance_correction_request",
+    targetId: id,
+  });
   revalidatePath("/mobile/attendance");
   revalidatePath("/mobile/attendance/correction/status");
   revalidatePath("/mobile/attendance/history");
@@ -854,6 +898,23 @@ export async function createAttendanceCorrectionRequest(
       subjectName: session.user.name ?? null,
       correctionId: requestId,
     },
+  });
+
+  // 바라는 시각만 「바뀐 값」으로(지금 기록 → 바라는 값). 메모 · 사진은 넣지 않는다.
+  const wall = await orgWallClock(organizationId);
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "attendance",
+    action: "attendance_correction_request",
+    targetType: "attendance_correction_request",
+    targetId: requestId,
+    changes: clockChanges(
+      wall,
+      { in: sessionClockInAt, out: sessionClockOutAt },
+      { in: desiredClockInAt ?? sessionClockInAt, out: desiredClockOutAt ?? sessionClockOutAt },
+    ),
+    metadata: { session_id: sessionId, operating_date: baseDate, reason_type: input.reasonType, resubmitted: superseded },
   });
 
   revalidatePath("/mobile/attendance");

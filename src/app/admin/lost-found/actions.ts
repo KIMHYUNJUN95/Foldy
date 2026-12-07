@@ -10,6 +10,8 @@
 // 게이트를 잘못 써서 키를 꺼 둔 사람도 콘솔에서는 처리할 수 있었다).
 import { revalidatePath } from "next/cache";
 import { deleteLostItem } from "@/actions/request-delete";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
 import { requireAdminSession } from "@/lib/admin-session";
 import {
   isLostReturnMethod,
@@ -17,6 +19,7 @@ import {
   type LostReturnMethod,
 } from "@/lib/lost-found-constants";
 import { appendAdminRestoreMemo } from "@/lib/lost-found-memo";
+import type { AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { isCalendarYmd, tokyoToday, ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
@@ -49,6 +52,29 @@ function appendMemo(previous: string | null, addition: string): string | null {
   const prev = previous ?? "";
   const merged = addition ? (prev ? `${prev}\n${addition}` : addition) : prev;
   return merged || null;
+}
+
+/** 활동 로그(docs/product/57) — 메모 · 사유 · 송장번호는 넣지 않는다. 이름은 물건 이름(손님 정보 아님). */
+async function logLostItem(
+  session: AppSession,
+  action: string,
+  itemId: string,
+  itemName: string | null,
+  changes: ActivityChange[],
+  metadata?: Record<string, string | number | null>,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "lost_found",
+    action,
+    targetType: "lost_items",
+    targetId: itemId,
+    targetLabel: itemName,
+    changes,
+    metadata,
+  });
 }
 
 function revalidateItem(itemId: string) {
@@ -88,12 +114,12 @@ export async function returnLostItem(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("lost_items")
-    .select("id, status, handling_memo")
+    .select("id, status, handling_memo, item_name")
     .eq("id", input.itemId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (!existing) return { ok: false, reason: "not_found" };
-  const current = existing as { status: string; handling_memo: string | null };
+  const current = existing as { status: string; handling_memo: string | null; item_name: string };
   // 화면이 본 뒤 이미 종결됐다 — 새로 보고 다시.
   if (!isInProgressStatus(current.status)) return { ok: false, reason: "stale" };
 
@@ -117,6 +143,9 @@ export async function returnLostItem(input: {
   // 0행 = 읽은 뒤 다른 사람이 상태를 바꿨다.
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logLostItem(session, "lost_item.return", input.itemId, current.item_name, [
+    { field: "status", before: current.status, after: "returned" },
+  ], { return_method: input.method });
   revalidateItem(input.itemId);
   return { ok: true };
 }
@@ -134,12 +163,12 @@ export async function disposeLostItem(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("lost_items")
-    .select("id, status, handling_memo")
+    .select("id, status, handling_memo, item_name")
     .eq("id", input.itemId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (!existing) return { ok: false, reason: "not_found" };
-  const current = existing as { status: string; handling_memo: string | null };
+  const current = existing as { status: string; handling_memo: string | null; item_name: string };
   // 화면이 본 뒤 이미 종결됐다 — 새로 보고 다시.
   if (!isInProgressStatus(current.status)) return { ok: false, reason: "stale" };
 
@@ -160,6 +189,9 @@ export async function disposeLostItem(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logLostItem(session, "lost_item.dispose", input.itemId, current.item_name, [
+    { field: "status", before: current.status, after: "disposed" },
+  ]);
   revalidateItem(input.itemId);
   return { ok: true };
 }
@@ -182,7 +214,7 @@ export async function extendLostItemStorage(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("lost_items")
-    .select("id, status")
+    .select("id, status, item_name, hold_until")
     .eq("id", input.itemId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -213,6 +245,16 @@ export async function extendLostItemStorage(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logLostItem(
+    session,
+    "lost_item.extend",
+    input.itemId,
+    (existing as { item_name: string }).item_name,
+    [
+      { field: "hold_until", before: (existing as { hold_until: string | null }).hold_until, after: input.dueDate },
+      ...(nextStatus !== currentStatus ? [{ field: "status", before: currentStatus, after: nextStatus }] : []),
+    ],
+  );
   revalidateItem(input.itemId);
   return { ok: true };
 }
@@ -234,7 +276,7 @@ export async function correctLostItemStatus(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("lost_items")
-    .select("id, status, handling_memo")
+    .select("id, status, handling_memo, item_name")
     .eq("id", input.itemId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -284,6 +326,9 @@ export async function correctLostItemStatus(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logLostItem(session, "lost_item.status_correct", input.itemId, (existing as { item_name: string }).item_name, [
+    { field: "status", before: currentRow.status, after: input.status },
+  ]);
   revalidateItem(input.itemId);
   return { ok: true };
 }
@@ -301,14 +346,18 @@ export async function restoreLostItem(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("lost_items")
-    .select("id, status, handling_memo")
+    .select("id, status, handling_memo, item_name")
     .eq("id", input.itemId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (!existing) return { ok: false, reason: "not_found" };
 
   // 완료(폐기/반환) 건만 복원 대상 — 진행 중인 건은 정정/연장 경로가 담당한다.
-  const current = existing as { status: "disposed" | "returned" | InProgressStatus; handling_memo: string | null };
+  const current = existing as {
+    status: "disposed" | "returned" | InProgressStatus;
+    handling_memo: string | null;
+    item_name: string;
+  };
   if (current.status !== "disposed" && current.status !== "returned") {
     return { ok: false, reason: "stale" };
   }
@@ -340,6 +389,9 @@ export async function restoreLostItem(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logLostItem(session, "lost_item.restore", input.itemId, current.item_name, [
+    { field: "status", before: current.status, after: "stored" },
+  ]);
   revalidateItem(input.itemId);
   return { ok: true };
 }

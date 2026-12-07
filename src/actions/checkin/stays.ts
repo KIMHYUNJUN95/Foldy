@@ -13,6 +13,7 @@ import {
   writeCheckinAudit,
   writeCheckinAuditAfterChange,
 } from "@/lib/checkin/server";
+import { logCheckinActivity } from "@/lib/checkin/activity";
 import { loadCheckinArrivals, loadCheckinStayDetail, type CheckinStayDetail } from "@/lib/checkin/stays";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -137,7 +138,7 @@ export async function markCheckinStayVerified(stayId: string): Promise<MarkCheck
       .eq("id", stayId)
       .eq("status", "checked_in")
       .is("verified_at", null)
-      .select("id")
+      .select("id, property_key")
       .maybeSingle();
     throwOnCheckinError(error, "stays");
 
@@ -155,6 +156,8 @@ export async function markCheckinStayVerified(stayId: string): Promise<MarkCheck
     }
 
     await writeCheckinAuditAfterChange({ organizationId: gate.organizationId, userId: gate.userId, action: "stay_verified", stayId });
+    // 손님 이름은 남기지 않는다 — 대상은 건물까지, 예약은 id 로만.
+    await logCheckinActivity(gate, "checkin.stay_verified", { targetType: "checkin_stay", targetId: stayId, propertyKey: updated.property_key });
     revalidatePath("/admin/checkin");
     return { ok: true as const, verifiedAt: now, already: false };
   });

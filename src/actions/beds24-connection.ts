@@ -16,6 +16,7 @@
  * - 지금 돌고 있는 env 동기화 · 웹훅 · 크론은 이 파일과 상관없다.
  */
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { withBeds24CreditScope, userCreditActor } from "@/lib/beds24/credit-ledger";
 import {
@@ -32,7 +33,7 @@ import {
 import { writeGuestMessagesFallbackSetting } from "@/lib/beds24/integration-store";
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
-import { hasOrganizationContext } from "@/lib/session";
+import { hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 export type Beds24ConnectActionResult =
@@ -48,6 +49,30 @@ export type Beds24ReconnectActionResult =
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const adapterDeps = beds24IntegrationAdapterDeps;
+
+/**
+ * 활동 로그(docs/product/57) — 연결 코드 · 토큰 · 비밀은 절대 넣지 않는다. 용도 · 결과 코드 · 숫자만.
+ * 실패도 남긴다(누가 언제 연결을 시도했는지가 감사 대상).
+ */
+async function logBeds24(
+  session: AppSession,
+  action: string,
+  integrationId: string | null,
+  extra: { result?: "succeeded" | "failed"; errorCode?: string | null; metadata?: Record<string, string | number | boolean | null> },
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "integrations",
+    action,
+    targetType: "beds24_integration",
+    targetId: integrationId,
+    result: extra.result,
+    errorCode: extra.errorCode ?? null,
+    metadata: { provider: "beds24", ...(extra.metadata ?? {}) },
+  });
+}
 
 export async function connectBeds24WithInviteCode(input: { code: string; purpose: string }): Promise<Beds24ConnectActionResult> {
   const auth = await getAdminSessionForApi();
@@ -82,7 +107,17 @@ export async function connectBeds24WithInviteCode(input: { code: string; purpose
           deps,
         ),
     );
-    if (!result.ok) return result;
+    if (!result.ok) {
+      await logBeds24(session, "integration.beds24_connect", null, {
+        result: "failed",
+        errorCode: result.error,
+        metadata: { purpose },
+      });
+      return result;
+    }
+    await logBeds24(session, "integration.beds24_connect", result.integrationId, {
+      metadata: { purpose, outcome: result.result, properties: result.visiblePropertyCount, rooms: result.roomCount },
+    });
     // 연결 id 는 화면에 필요 없다 — 결과 · 숫자만.
     return {
       ok: true,
@@ -93,6 +128,11 @@ export async function connectBeds24WithInviteCode(input: { code: string; purpose
     };
   } catch {
     console.error("[beds24-connection] connect failed");
+    await logBeds24(session, "integration.beds24_connect", null, {
+      result: "failed",
+      errorCode: "unavailable",
+      metadata: { purpose },
+    });
     return { ok: false, error: "unavailable" };
   }
 }
@@ -133,7 +173,14 @@ export async function reconnectBeds24WithInviteCode(input: {
           adapterDeps(),
         ),
     );
-    if (!result.ok) return result;
+    const integrationId = input.integrationId.toLowerCase();
+    if (!result.ok) {
+      await logBeds24(session, "integration.beds24_reconnect", integrationId, { result: "failed", errorCode: result.error });
+      return result;
+    }
+    await logBeds24(session, "integration.beds24_reconnect", integrationId, {
+      metadata: { outcome: result.result, properties: result.visiblePropertyCount, rooms: result.roomCount },
+    });
     return {
       ok: true,
       result: result.result,
@@ -143,6 +190,10 @@ export async function reconnectBeds24WithInviteCode(input: {
     };
   } catch {
     console.error("[beds24-connection] reconnect failed");
+    await logBeds24(session, "integration.beds24_reconnect", input.integrationId.toLowerCase(), {
+      result: "failed",
+      errorCode: "unavailable",
+    });
     return { ok: false, error: "unavailable" };
   }
 }
@@ -160,6 +211,16 @@ export async function setGuestMessagesFallbackToPrimary(input: {
 
   try {
     await writeGuestMessagesFallbackSetting(getSupabaseServiceClient(), session.organization.id, input.enabled);
+    await logActivityAfterResponse({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      actorName: session.user.name,
+      feature: "integrations",
+      action: "integration.beds24_fallback",
+      targetType: "beds24_integration",
+      changes: [{ field: "guest_messages_fallback", before: !input.enabled, after: input.enabled }],
+      metadata: { provider: "beds24" },
+    });
     return { ok: true, enabled: input.enabled };
   } catch {
     console.error("[beds24-connection] fallback write failed");

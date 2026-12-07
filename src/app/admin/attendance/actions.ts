@@ -14,6 +14,8 @@
 // 마감, 대시보드 액션, 내보내기도 구현한다.
 
 import { logActivity } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
+import { clockChanges, orgWallClock } from "@/lib/activity-log-time";
 import { payrollMonthLockState } from "@/lib/payroll-approval-server";
 import { revalidatePath } from "next/cache";
 import { correctionMatchesFix } from "@/lib/attendance-correction-close";
@@ -198,6 +200,51 @@ function sessionApplyOutcome(res: UpdateSessionCheckedResult): "ok" | "overlap" 
 export async function approveCorrectionRequest(
   input: ApproveCorrectionInput,
 ): Promise<ReviewActionResult> {
+  const detail: CorrectionLogDetail = {};
+  const result = await runApproveCorrection(input, detail);
+  await logCorrectionDecision("attendance_correction_approve", input.requestId, result, detail);
+  return result;
+}
+
+type CorrectionLogDetail = {
+  subjectUserId?: string;
+  sessionId?: string | null;
+  clock?: {
+    before: { in: string | null; out: string | null };
+    after: { in: string | null; out: string | null };
+  };
+};
+
+/** 정정 승인 · 반려 기록 — 성공 · 실패 모두(실패는 errorCode). 세션 · 회사는 서버 세션에서만. */
+async function logCorrectionDecision(
+  action: "attendance_correction_approve" | "attendance_correction_reject",
+  requestId: string,
+  result: ReviewActionResult,
+  detail: CorrectionLogDetail,
+) {
+  const session = await getCurrentAppSession().catch(() => null); // 기록용 — 실패해도 본 작업 결과를 바꾸지 않는다
+  if (!session || !hasOrganizationContext(session)) return;
+  const organizationId = session.organization.id;
+  let changes: ActivityChange[] = [];
+  if (result.ok && detail.clock) changes = clockChanges(await orgWallClock(organizationId), detail.clock.before, detail.clock.after);
+  await logActivity({
+    organizationId,
+    actorUserId: session.user.id,
+    feature: "attendance",
+    action,
+    targetType: "attendance_correction_request",
+    targetId: typeof requestId === "string" ? requestId : null,
+    changes,
+    result: result.ok ? "succeeded" : "failed",
+    errorCode: result.ok ? null : result.reason,
+    metadata: { subject_user_id: detail.subjectUserId ?? null, session_id: detail.sessionId ?? null },
+  });
+}
+
+async function runApproveCorrection(
+  input: ApproveCorrectionInput,
+  detail: CorrectionLogDetail,
+): Promise<ReviewActionResult> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
   const organizationId = session.organization.id;
@@ -209,6 +256,8 @@ export async function approveCorrectionRequest(
 
   const request = await loadRequest(service, organizationId, input.requestId);
   if (!request) return { ok: false, reason: "not_found" };
+  detail.subjectUserId = request.requested_by_user_id;
+  detail.sessionId = request.session_id;
   if (request.status !== "requested" && request.status !== "in_review") {
     return { ok: false, reason: "invalid" };
   }
@@ -313,6 +362,11 @@ export async function approveCorrectionRequest(
       await updateAttendanceSessionChecked(service, organizationId, s.id, s.updated_at, update, approveInTx),
     );
 
+    detail.clock = {
+      before: { in: s.clock_in_at, out: s.clock_out_at },
+      after: { in: finalInAt ?? s.clock_in_at, out: finalOutAt ?? s.clock_out_at },
+    };
+
     // 권위 있는 변경을 감사 기록한다.
     const before = {
       clock_in_at: s.clock_in_at,
@@ -343,6 +397,7 @@ export async function approveCorrectionRequest(
     if (!validClockOrder(finalInAt, finalOutAt) || exceedsMaxShift(finalInAt, finalOutAt)) {
       return { ok: false, reason: "invalid" };
     }
+    detail.clock = { before: { in: null, out: null }, after: { in: finalInAt, out: finalOutAt } };
     const siteIdsToValidate = Array.from(
       new Set(
         [finalClockInSiteId, finalClockOutSiteId].filter((siteId): siteId is string =>
@@ -442,6 +497,17 @@ export async function rejectCorrectionRequest(
   requestId: string,
   comment: string,
 ): Promise<ReviewActionResult> {
+  const detail: CorrectionLogDetail = {};
+  const result = await runRejectCorrection(requestId, comment, detail);
+  await logCorrectionDecision("attendance_correction_reject", requestId, result, detail);
+  return result;
+}
+
+async function runRejectCorrection(
+  requestId: string,
+  comment: string,
+  detail: CorrectionLogDetail,
+): Promise<ReviewActionResult> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
   const organizationId = session.organization.id;
@@ -453,6 +519,8 @@ export async function rejectCorrectionRequest(
 
   const request = await loadRequest(service, organizationId, requestId);
   if (!request) return { ok: false, reason: "not_found" };
+  detail.subjectUserId = request.requested_by_user_id;
+  detail.sessionId = request.session_id;
   if (request.status !== "requested" && request.status !== "in_review") {
     return { ok: false, reason: "invalid" };
   }
@@ -744,6 +812,34 @@ function simpleWriteFailure(
 }
 
 /** 근무자의 출퇴근 세션을 수동으로 만든다 (권한 필요). */
+/** 관리자 근무 기록 손보기(직접 입력 · 수정 · 무효 · 복구) 기록. 사유 글은 넣지 않는다(근무 감사 표에 따로 남는다). */
+async function logSessionActivity(
+  organizationId: string,
+  actorId: string,
+  action:
+    | "attendance_session_create"
+    | "attendance_session_update"
+    | "attendance_session_invalidate"
+    | "attendance_session_restore",
+  target: { sessionId: string; userId: string; operatingDate: string },
+  clock?: {
+    before: { in: string | null; out: string | null };
+    after: { in: string | null; out: string | null };
+  },
+) {
+  const changes = clock ? clockChanges(await orgWallClock(organizationId), clock.before, clock.after) : [];
+  await logActivity({
+    organizationId,
+    actorUserId: actorId,
+    feature: "attendance",
+    action,
+    targetType: "attendance_session",
+    targetId: target.sessionId,
+    changes,
+    metadata: { subject_user_id: target.userId, operating_date: target.operatingDate },
+  });
+}
+
 export async function createManualAttendanceSession(
   input: CreateManualSessionInput,
 ): Promise<ManualSessionResult> {
@@ -860,6 +956,14 @@ export async function createManualAttendanceSession(
     clockOutAt,
     reason: input.reason.trim(),
   });
+
+  await logSessionActivity(
+    organizationId,
+    actorId,
+    "attendance_session_create",
+    { sessionId, userId: input.userId, operatingDate: input.operatingDate },
+    { before: { in: null, out: null }, after: { in: clockInAt, out: clockOutAt } },
+  );
 
   revalidateSelfView();
   return { ok: true, id: sessionId, correctionsClosed };
@@ -1003,6 +1107,20 @@ export async function updateAttendanceSessionAdmin(
     });
   }
 
+  await logSessionActivity(
+    organizationId,
+    actorId,
+    "attendance_session_update",
+    { sessionId: s.id, userId: s.user_id, operatingDate: s.operating_date },
+    {
+      before: { in: s.clock_in_at, out: s.clock_out_at },
+      after: {
+        in: clockInChanged ? (update.clock_in_at as string | null) : s.clock_in_at,
+        out: clockOutChanged ? (update.clock_out_at as string | null) : s.clock_out_at,
+      },
+    },
+  );
+
   revalidateSelfView();
   return { ok: true, updatedAt: updatedRow.updated_at, correctionsClosed };
 }
@@ -1060,6 +1178,12 @@ export async function invalidateAttendanceSession(
         after_json: after,
       })
   );
+
+  await logSessionActivity(organizationId, actorId, "attendance_session_invalidate", {
+    sessionId: s.id,
+    userId: s.user_id,
+    operatingDate: s.operating_date,
+  });
 
   revalidateSelfView();
   return { ok: true };
@@ -1135,6 +1259,12 @@ export async function restoreAttendanceSession(
         after_json: after,
       })
   );
+
+  await logSessionActivity(organizationId, actorId, "attendance_session_restore", {
+    sessionId: s.id,
+    userId: s.user_id,
+    operatingDate: s.operating_date,
+  });
 
   revalidateSelfView();
   return { ok: true };
@@ -1368,7 +1498,29 @@ export async function exportMonthlyPayrollWorkbook(
   };
 
   const base64 = await buildPayrollWorkbookBase64(wbRows, labels);
+  await logPayrollExport("monthly", "xlsx", ym, wbRows.length);
   return { ok: true, filename: `${c.payExportFileName}-${ym}.xlsx`, base64, rowCount: wbRows.length };
+}
+
+/** 급여 내보내기 기록 — 읽기 중 이것만 남긴다(급여가 회사 밖으로 나가는 순간). 금액 · 이름은 넣지 않는다. */
+async function logPayrollExport(
+  kind: "monthly" | "person",
+  format: "xlsx" | "pdf",
+  ym: string,
+  rows: number,
+  subjectUserId?: string,
+) {
+  const session = await getCurrentAppSession().catch(() => null); // 기록용 — 실패해도 본 작업 결과를 바꾸지 않는다
+  if (!session || !hasOrganizationContext(session)) return;
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "payroll",
+    action: "payroll_export",
+    targetType: "payroll_export",
+    targetId: ym,
+    metadata: { kind, format, ym, rows, subject_user_id: subjectUserId ?? null },
+  });
 }
 
 export type UserPayrollWorkbookResult =
@@ -1601,6 +1753,7 @@ export async function exportUserPayrollWorkbook(
   const result = await buildUserPayrollExportData(userId, ym);
   if (!result.ok) return result;
   const base64 = await buildUserPayrollWorkbookBase64(result.data, result.labels);
+  await logPayrollExport("person", "xlsx", ym, result.data.rows.length, userId);
   return {
     ok: true,
     filename: `${result.labels.title}-${compactFilePart(result.data.userName)}-${ym}.xlsx`,
@@ -1616,6 +1769,7 @@ export async function exportUserPayrollReport(
   const result = await buildUserPayrollExportData(userId, ym);
   if (!result.ok) return result;
   const html = buildUserPayrollReportHtml(result.data, result.labels, result.localeTag);
+  await logPayrollExport("person", "pdf", ym, result.data.rows.length, userId);
   return { ok: true, html, rowCount: result.data.rows.length };
 }
 
@@ -1687,6 +1841,7 @@ export async function exportMonthlyPayrollReport(
     },
     localeTag,
   );
+  await logPayrollExport("monthly", "pdf", ym, exportRows.length);
   return { ok: true, html, rowCount: exportRows.length };
 }
 
@@ -1749,6 +1904,30 @@ export async function setTransportReportReview(input: {
   action: TransportReviewAction;
   note?: string | null;
 }): Promise<TransportReviewResult> {
+  const detail: { subjectUserId?: string; ym?: string } = {};
+  const result = await runTransportReview(input, detail);
+  // 처리 결과는 실패도 남긴다(승인 · 반려). 처리 메모 글은 넣지 않는다.
+  const session = await getCurrentAppSession();
+  if (session && hasOrganizationContext(session)) {
+    await logActivity({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      feature: "attendance",
+      action: "attendance_transport_review",
+      targetType: "transport_report",
+      targetId: typeof input.reportId === "string" ? input.reportId : null,
+      result: result.ok ? "succeeded" : "failed",
+      errorCode: result.ok ? null : result.reason,
+      metadata: { decision: String(input.action), subject_user_id: detail.subjectUserId ?? null, ym: detail.ym ?? null },
+    });
+  }
+  return result;
+}
+
+async function runTransportReview(
+  input: { reportId: string; action: TransportReviewAction; note?: string | null },
+  detail: { subjectUserId?: string; ym?: string },
+): Promise<TransportReviewResult> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
   const organizationId = session.organization.id;
@@ -1775,6 +1954,8 @@ export async function setTransportReportReview(input: {
     .maybeSingle();
   const row = rRes.data as { status: string; organization_id: string; user_id: string; target_month: string } | null;
   if (!row) return { ok: false, reason: "not_found" };
+  detail.subjectUserId = row.user_id;
+  detail.ym = row.target_month.slice(0, 7);
   // 자기 정산서는 처리할 수 없다(2026-11-11) — 연차 자기 승인 금지와 같은 원칙. 다른 담당자가 처리한다.
   if (row.user_id === actorId) return { ok: false, reason: "self_review" };
 

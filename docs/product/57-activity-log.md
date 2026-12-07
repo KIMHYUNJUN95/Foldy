@@ -1,6 +1,6 @@
 # 57 · 활동 로그(「로그」)
 
-> 상태: **1단계 바닥 + 2단계 화면 구현(커밋 전)** — 2026-12-07. 시안 캔버스 VXwffdA4…(추천 5개 사용자 확정).
+> 상태: **1단계 바닥 · 2단계 화면(커밋 90359cb3) · 3단계 기능별 기록 — main 배포 · 운영 DB 0101 + 0501 적용 · 확인 끝** — 2026-12-07. 시안 캔버스 VXwffdA4…(추천 5개 사용자 확정).
 > 단계: 1단계 바닥(DB · 권한 · 기록 함수 · 조회 · 3곳 기록) → 2단계 화면(PC + 모바일, 폰 · 폴드 · 태블릿) → 3단계 기능별 기록 붙이기.
 > 관련: `docs/planning/01-decision-log.md` 2026-12-07 「활동 로그」 · `docs/engineering/04-data-model.md` §audit_logs ·
 > `docs/engineering/05-rls-permissions.md` 「활동 로그」 · PMS 0-G 「감사 로그 표」(`docs/planning/22-…`).
@@ -19,7 +19,7 @@
 | 보기 권한 | 새 권한 `activity_log.view` — 대표 · 전무 · 개발자 기본, 그 밖은 개인 부여로만 |
 | 민감 줄 | 그 기능 권한도 있어야 보임(근태 `attendance.manage` · 시급 `wages.manage` · 급여 `payroll.view` · 직원 서류 `staff_documents.view`). 서버 · RLS 둘 다 |
 | IP · 기기 | 대표(owner) · 개발자만 |
-| 보관 | 돈 7년(`money`) · 직원 2년(`staff`) · 시스템 1년(`system`). 돈 기능(판매 캘린더 · 근태 · 시급 · 급여)은 사람 · 시스템 모두 7년 |
+| 보관 | 돈 7년(`money`) · 직원 2년(`staff`) · 시스템 1년(`system`). 돈 기능(판매 캘린더 · 예약 · 근태 · 시급 · 급여)은 사람 · 시스템 모두 7년 |
 | 수정 · 삭제 | 불가(정리 함수 · 회사 삭제만 예외) |
 | 묶기 | 같은 사람 + 같은 행동 + 같은 대상 종류가 1분 안이면 한 묶음, 또는 같은 `group_key` |
 | 열 | 시각 · 누가 · 기능 · 행동 · 대상 · 바뀐 값 |
@@ -44,9 +44,23 @@
 
 ## 4. 기능 목록
 
-`src/config/activity-log-features.ts` — users · staff_documents · attendance · wages · payroll · linen · daily_report ·
-sales_calendar · reservations · guest_messages · other. 시스템 출처: beds24 · auto_guide · cron · reservation_job · price_job.
-기능을 더하면 **새 마이그레이션으로 정책 표도 맞춘다**(테스트가 다르면 실패).
+`src/config/activity-log-features.ts` — 26개: users · staff_documents · attendance · wages · payroll · linen · daily_report ·
+sales_calendar · reservations · guest_messages · tasks · cleaning · checkin · complaints · lost_found · maintenance · orders ·
+announcements · board · suggestions · bug_reports · hiring · settings · integrations · account · other.
+시스템 출처: beds24 · auto_guide · cron · reservation_job · price_job.
+
+- 보관: **돈 기록(7년)** = attendance · wages · payroll · sales_calendar · **reservations**(수기 예약 · 예약 수정에 금액이 있어서 —
+  Beds24 가 남긴 줄도 7년, 2026-12-07 3단계). 그 밖은 사람 2년 · 시스템 1년.
+- 민감(따로 권한): staff_documents(`staff_documents.view`) · attendance(`attendance.manage`) · wages(`wages.manage`) ·
+  payroll(`payroll.view`) · checkin(`checkin.view`) · hiring(`job_application.read`).
+- 기능을 더하면 **새 마이그레이션으로 정책 표도 맞춘다**(테스트가 0101 + 0501 시드를 합쳐 레지스트리와 비교 — 다르면 실패).
+  3단계의 새 15개 · 예약 7년은 `202612070501_activity_log_stage3_features.sql`(0101 은 1단계 그대로 두고 덮어 씀).
+- **모르면 막기(0501):** 정책 표에 없는 기능으로 넣으면 트리거가 넣기를 거절한다(예전엔 권한 없는 `other` 로 바꿔 넣었다 — 마이그레이션을
+  빠뜨린 민감 기능 줄이 아무나 보는 줄로 영구히 남을 수 있었다). 쓰는 함수는 던지지 않고 경고만 남긴다.
+- **action 으로 다시 확인:** 쓰는 쪽이 feature 를 잘못 적어도 action 접두사로 찾은 기능 정책과 더 엄한 쪽을 쓴다 — `member.` · `invite.` ·
+  `organization.` → users, `hourly_rate_` · `employment_type_` → wages, `attendance_` → attendance, `payroll_` · `org_payroll_` → payroll,
+  `linen_` → linen, `task_daily_report_` → daily_report, `staff_document.` → staff_documents, `checkin.` → checkin, `recruit.` → hiring
+  (SQL `activity_log_feature_for_action` · TS `legacyFeatureForAction` 같은 규칙).
 
 ## 5. 기록 쓰기
 
@@ -70,6 +84,31 @@ sales_calendar · reservations · guest_messages · other. 시스템 출처: bed
 | Beds24 웹훅 예약 | `reservation.created/updated/cancelled` | 시스템(beds24), `after()` 로 응답 뒤 기록, `group_key` = 한 배달. 변경은 저장된 값과 실제로 다른 칸(방 · 손님 · 체크인 · 체크아웃 · 상태)이 있을 때만 그 칸을 `changes` 로, 취소는 상태가 실제로 바뀐 배달만(재배달 중복 없음). 웹훅 HTTP 응답에는 활동 정보를 싣지 않는다 |
 | 기존 `audit_logs` 쓰던 곳 | 그대로(사용자 관리 · 근태 · 급여 · 리넨 · 업무일지 · 회사 바꾸기) | `logActivity` 로 옮김 |
 
+### 3단계에서 기록을 붙인 곳(2026-12-07)
+
+행동 키 전체는 `ACTIVITY_ACTIONS`(세 언어 사전과 테스트로 맞춤). 기능별로:
+
+| 기능 | 행동(접두사) | 비고 |
+| --- | --- | --- |
+| 판매 캘린더 | `price.revert` · `min_stay.revert` · `block.*` · `reservation.manual_create/edit/move/cancel` · `room_link.*` · `settings.sales_*` · `price_job.failed/partial_failed`(시스템) | 수기 예약 · 예약 수정은 `reservations` 기능(7년) |
+| 예약(웹훅) | `reservation.created/updated/cancelled` | 대상 방은 「건물 방」 정규 이름(`activityPlaceLabel`) |
+| 손님 메시지 | `guest_message.*`(메모 · 끝냄 · 미루기 · 다시 보내기 · 할 일 만들기 · 채우기) · `reply_candidate.*` · `saved_reply.*` · `auto_rule.*` · `auto_run.*` · `automation.*` · `guest_message_settings.save` | 메모 · 답장 본문은 넣지 않음 |
+| 근태 · 휴가 · 교통비 | `attendance_*`(출퇴근 · 휴식 · 정정 · 세션 · 휴가 · 교통비 · 수당) | 시각은 회사 시간대(`activity-log-time.ts`), 교통비 `amount` 는 회사 통화 |
+| 급여 | `payroll_*` · `hourly_rate_set` · `employment_type_set` | 계좌는 바뀌었다는 사실만(번호 없음) |
+| 직원 서류 | `staff_document.upload/submit/review/print` | 민감(`staff_documents.view`) |
+| 계정 | `account.login/logout/password_change/profile_update/delete` · `member.join` · `organization.switch` | 로그인 실패는 회사를 안전하게 알 수 없어 남기지 않음(`activity-log-login.ts`) |
+| 할 일 · 프로젝트 · 업무일지 | `task.*` · `task_project.*` · `daily_report.schedule*` | 삭제는 소프트 삭제라 `task.restore` 도 남김 |
+| 청소 | `cleaning.*` · `cleaning_assign.*` · `cleaning_list.*` | |
+| 체크인 | `checkin.*`(설정 · 직원 호출 · 기기 코드) | 민감(`checkin.view`) |
+| 리넨 | `linen_return.create`(모바일) · `linen_return_console_update/delete`(PC) | 메모 본문 대신 `has_note` |
+| 요청 | `complaint.*` · `lost_item.*` · `maintenance.*` · `order.*` | 상태 이름은 기능별 사전(`activityLog.statusValues`) |
+| 소통 | `announcement.*` · `board.*` · `suggestion.*` · `bug_report.*` | 글 · 댓글 본문은 넣지 않음 |
+| 채용 | `recruit.status/note/delete/sync` | 민감(`job_application.read`) |
+| 설정 · 연결 | `invite.*` · `member.*` · `integration.slack_*` · `integration.beds24_*`(연결 · 다시 연결 · 끊기 · 대체 · 웹훅 비밀) | |
+
+값 그리기: 상태는 **기능별 사전**(`activityLog.statusValues[feature]` → 없으면 예약 상태 사전), 중요도는 `activityLog.priorityValues`,
+돈 칸은 `price` · `amount`(`MONEY_FIELDS`). 같은 `closed` 라도 기능마다 이름이 달라 하나로 합치지 않는다.
+
 ## 6. 읽기
 
 `src/lib/activity-log-query.ts` — 서버 전용. service 클라이언트로 읽되 **회사 eq + 민감 줄 `.or()` 필터**를 앱이 직접 건다
@@ -88,18 +127,12 @@ sales_calendar · reservations · guest_messages · other. 시스템 출처: bed
 `ACTIVITY_ACTIONS` · `ACTIVITY_CHANGE_FIELDS`(`src/config/activity-log-features.ts`)이고, 테스트가 세 언어 사전과 정확히 같은지 본다
 (옛 행동 member.* · invite.* · 근태 · 급여 · 리넨 · 업무일지 포함). 새 행동을 쓰면 목록과 세 언어에 같이 더한다. 화면은 §9.
 
-## 7. 3단계 — 기록을 붙일 곳(서버 액션 수, 2026-12-07 셈)
+## 7. 아직 기록하지 않는 곳(3단계 끝, 2026-12-07)
 
-`export async function` 수 기준(읽기 함수 포함이라 실제 바꾸는 액션은 더 적다). ✔ = 이미 기록 있음.
-
-- 판매 캘린더 `actions/ops-calendar` 18(✔ 가격 · 최소 숙박 — 차단 · 수기 예약 · 예약 수정/옮기기 남음) · `app/admin/ops` 14 · `actions/ops-automation` 10
-- 손님 메시지 `actions/guest-messages` 14(✔ 답장) · 후보 9 · 도우미 4 · 업무 3 · 설정/채움/코드 4 · `app/admin/messages` 13
-- 근태 `app/admin/attendance` 37(✔ 일부) · `app/mobile/attendance` 17 · `app/mobile/shift` 6 — 급여 `payroll-*` 22(✔ 일부)
-- 사용자 `actions/users` 7 ✔ · 온보딩 6 · 계정 8 · 로그인 `app/auth/actions` 9
-- 할 일 `app/admin/tasks` 31 · `app/mobile/tasks` 34 · 업무일지 `task-report*` 7
-- 청소 `app/admin/cleaning` 5 · 배정 20 + `cleaning-assign-*` 5 · `app/mobile/cleaning` 4
-- 체크인 `actions/checkin` 19 · 불만 `complaints` 12 + 6 + 1 · 분실물 6 + 1 · 정비 2 + 1 · 발주 3 + 6 + 1 · 리넨 4 ✔ + 3
-- 공지 9 · 게시판 13 + 관리 5 · 제안 7 · 버그 5 · 채용 6 · 직원 서류 3 · 연결(Beds24 12 · Slack 9) · 설정 14(✔ 일부)
+- 읽기만 하는 함수(목록 · 내보내기 미리보기)는 남기지 않는다. 내보내기는 급여(`payroll_export`)만.
+- 손님 사전 등록(셀프 체크인 손님 웹)은 서버 코드가 아직 없다 — 생기면 `checkin` 으로.
+- 플랫폼 운영자의 회사 만들기 · 지우기는 0-G(운영자 분리)에서.
+- 로그인 실패(회사를 모름). Beds24 연결 · 끊기 · 웹훅 비밀은 기록한다(§5 설정 · 연결).
 
 ## 8. 남은 위험 · 할 일
 
@@ -111,7 +144,14 @@ sales_calendar · reservations · guest_messages · other. 시스템 출처: bed
   로 줄 수를 보고, 많으면 한가한 시간(도쿄 새벽)에 적용한다.
 - `created_at` 은 DB 가 `now()` 로 덮는다(옛 시각을 넣을 수 없음).
 - 묶기: 서버는 한 페이지 안에서 묶고, 화면은 받은 줄 전체로 다시 묶는다(「더 보기」로 이어 받아도 경계에서 둘로 갈리지 않음). 내보내기는 서버 묶기 그대로.
+- 체크인 기록의 숙소 이름은 아직 코드에 박힌 `CHECKIN_PROPERTIES` 에서 온다(제품 문제 — 셀프 체크인 회사 설정으로 옮길 때 같이).
+- 바뀐 칸 키 `enabled` · `notes` · `assignee` 는 여러 기능이 같이 쓴다 — 이름이 같은 뜻이라 하나의 사전 이름으로 둔다.
 - 최소 숙박 이전 값 미기록. 예약 가격은 예약 표에 칸이 없어 비교하지 않는다.
+- 쓰기는 한 번에 8줄까지 동시에 보낸다(일괄 삭제 · 크론이 수백 줄이어도 요청이 몰리지 않게).
+- 계정 탈퇴는 소속된 회사마다 한 줄(이미 나간 회사 제외). 채용 동기화 줄은 `metadata.trigger` 로 예약 실행(`scheduler`) · 콘솔 열기(`console`)를 나눈다.
+- 미룬 것(속도, 작음): 근태 정정 · 수당 기록이 응답 전에 회사 시각을 한 번 더 읽고 기다린다 · 청소 배정 기록이 이름 · 시작 시각을 한 번 더 읽는다.
+  응답 뒤(`after`)로 옮길 수 있지만 세션 읽기가 응답 뒤에도 되는지 확인이 필요해 이번엔 두었다.
+- 청소 배정 기록의 직원 이름은 그 회사 구성원에서만 찾는다. 취소 요청 거절은 실제로 바뀐 줄이 있을 때만 남긴다.
 - PostgREST `.or()` 한 식 · 커서 · 번역 찾기는 로컬 PostgREST 로 확인(2026-12-07, 임시 anon 정책으로 — 확인 뒤 지움).
 
 ## 9. 화면(2단계, 2026-12-07)

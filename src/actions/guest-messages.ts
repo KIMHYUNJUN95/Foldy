@@ -104,6 +104,7 @@ type Gate =
       ok: true;
       organizationId: string;
       userId: string;
+      userName: string;
       locale: "ko" | "ja" | "en";
       capabilities: readonly string[];
     }
@@ -118,6 +119,7 @@ async function gate(write: boolean): Promise<Gate> {
     ok: true,
     organizationId: session.organization.id,
     userId: session.user.id,
+    userName: session.user.name,
     locale: session.user.preferredLanguage,
     capabilities: session.capabilities,
   };
@@ -551,6 +553,7 @@ export async function sendGuestReply(input: {
     await logActivityAfterResponse({
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
+      actorName: auth.userName,
       feature: "guest_messages",
       action: "guest_message.reply",
       targetType: "guest_conversation",
@@ -570,6 +573,7 @@ export async function sendGuestReply(input: {
     await logActivityAfterResponse({
       organizationId: auth.organizationId,
       actorUserId: auth.userId,
+      actorName: auth.userName,
       feature: "guest_messages",
       action: "guest_message.reply",
       targetType: "guest_conversation",
@@ -603,6 +607,8 @@ export async function addGuestInternalNote(input: { conversationId: string; body
       author_user_id: auth.userId,
     });
     if (inserted.error) throw new Error(inserted.error.message);
+    // 메모 글은 남기지 않는다(대화가 원본).
+    await logConversationActivity(auth, "guest_message.note", conversation.id, conversation.guest_name);
     return { ok: true };
   } catch (error) {
     logFailure("note", error);
@@ -610,26 +616,50 @@ export async function addGuestInternalNote(input: { conversationId: string; body
   }
 }
 
+/** 활동 로그 — 대화에 한 일(메모 · 처리 끝 · 나중에 · 다시 보내기). 글 내용은 남기지 않는다. */
+async function logConversationActivity(
+  auth: Extract<Gate, { ok: true }>,
+  action: string,
+  conversationId: string,
+  guestName: string | null,
+  metadata?: Record<string, string>,
+) {
+  await logActivityAfterResponse({
+    organizationId: auth.organizationId,
+    actorUserId: auth.userId,
+    actorName: auth.userName,
+    feature: "guest_messages",
+    action,
+    targetType: "guest_conversation",
+    targetId: conversationId,
+    targetLabel: guestName,
+    metadata: metadata ?? {},
+  });
+}
+
 // ── 처리 끝 · 나중에 ─────────────────────────────────────────────────────────
 
 async function updateConversationStatus(
-  organizationId: string,
+  auth: Extract<Gate, { ok: true }>,
   conversationId: string,
   patch: {
     status: "awaiting" | "done" | "snoozed";
     snooze_until: string | null;
   },
+  activityAction: string,
 ): Promise<Ok | Failure> {
   if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) return { ok: false, errorKey: "invalid" };
   try {
     const updated = await db()
       .from("guest_conversations")
       .update(patch)
-      .eq("organization_id", organizationId)
+      .eq("organization_id", auth.organizationId)
       .eq("id", conversationId)
-      .select("id");
+      .select("id, guest_name");
     if (updated.error) throw new Error(updated.error.message);
-    if ((updated.data ?? []).length === 0) return { ok: false, errorKey: "not_found" };
+    const row = (updated.data ?? [])[0] as { id: string; guest_name: string | null } | undefined;
+    if (!row) return { ok: false, errorKey: "not_found" };
+    await logConversationActivity(auth, activityAction, row.id, row.guest_name, patch.snooze_until ? { snooze_until: patch.snooze_until } : undefined);
     return { ok: true };
   } catch (error) {
     logFailure("status", error);
@@ -641,10 +671,12 @@ async function updateConversationStatus(
 export async function setGuestConversationDone(conversationId: string, done: boolean): Promise<Ok | Failure> {
   const auth = await gate(true);
   if (!auth.ok) return auth;
-  return updateConversationStatus(auth.organizationId, conversationId, {
-    status: done ? "done" : "awaiting",
-    snooze_until: null,
-  });
+  return updateConversationStatus(
+    auth,
+    conversationId,
+    { status: done ? "done" : "awaiting", snooze_until: null },
+    done ? "guest_message.done" : "guest_message.reopen",
+  );
 }
 
 /** 「나중에」 — 도쿄 기준 시각까지 목록 「나중에」로. 끝나면 다시 답장 기다림(§6-1). */
@@ -656,7 +688,7 @@ export async function snoozeGuestConversation(
   if (!auth.ok) return auth;
   const until = input && typeof input === "object" ? resolveSnoozeUntil(input, new Date()) : null;
   if (!until) return { ok: false, errorKey: "invalid" };
-  const result = await updateConversationStatus(auth.organizationId, conversationId, { status: "snoozed", snooze_until: until });
+  const result = await updateConversationStatus(auth, conversationId, { status: "snoozed", snooze_until: until }, "guest_message.snooze");
   return result.ok ? { ok: true, snoozeUntil: until } : result;
 }
 
@@ -671,10 +703,12 @@ export async function unsnoozeGuestConversation(conversationId: string): Promise
     const guest = conversation.last_guest_at ? Date.parse(conversation.last_guest_at) : null;
     const reply = conversation.last_reply_at ? Date.parse(conversation.last_reply_at) : null;
     const waiting = guest !== null && (reply === null || guest > reply);
-    return updateConversationStatus(auth.organizationId, conversationId, {
-      status: waiting ? "awaiting" : "done",
-      snooze_until: null,
-    });
+    return updateConversationStatus(
+      auth,
+      conversationId,
+      { status: waiting ? "awaiting" : "done", snooze_until: null },
+      "guest_message.unsnooze",
+    );
   } catch (error) {
     logFailure("unsnooze", error);
     return { ok: false, errorKey: "failed" };
@@ -842,7 +876,7 @@ export async function retryGuestOutbox(outboxId: string, options: { confirmUncer
   try {
     const found = await supabase
       .from("guest_message_outbox")
-      .select("id, status, error_code")
+      .select("id, status, error_code, conversation_id")
       .eq("organization_id", auth.organizationId)
       .eq("id", outboxId)
       .maybeSingle();
@@ -851,6 +885,7 @@ export async function retryGuestOutbox(outboxId: string, options: { confirmUncer
       id: string;
       status: "failed" | "uncertain" | "queued" | "sending" | "sent" | "cancelled";
       error_code: string | null;
+      conversation_id: string | null;
     } | null;
     if (!row) return { ok: false, errorKey: "not_found" };
     if (!isRetryableOutbox(row.status, row.error_code)) return { ok: false, errorKey: "stale" };
@@ -870,6 +905,12 @@ export async function retryGuestOutbox(outboxId: string, options: { confirmUncer
     if (updated.error) throw new Error(updated.error.message);
     if ((updated.data ?? []).length === 0) return { ok: false, errorKey: "stale" };
     kickOutbox(auth.organizationId);
+    if (row.conversation_id) {
+      await logConversationActivity(auth, "guest_message.outbox_retry", row.conversation_id, null, {
+        outbox_id: row.id,
+        previous_status: row.status,
+      });
+    }
     return { ok: true };
   } catch (error) {
     logFailure("retry outbox", error);

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -74,6 +75,18 @@ export async function createBoardPost(
 
   const { error } = await service.from("board_posts").insert(insertData);
   if (error) return { error: "save_failed" };
+
+  // 활동 로그(docs/product/57) — 글 제목 · 본문은 넣지 않는다.
+  await logActivityAfterResponse({
+    organizationId: orgId,
+    actorUserId: user.id,
+    actorName: session.user.name,
+    feature: "board",
+    action: "board.post_create",
+    targetType: "board_post",
+    targetId: id,
+    metadata: { pinned: shouldPin, images: imageUrls.length, files: safeAttachments.length },
+  });
 
   revalidatePath("/mobile/board");
 

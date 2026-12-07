@@ -14,6 +14,7 @@
  * - 만든 뒤 `guest_message_links` 에 한 줄(service_role, 조직 필터). 링크만 실패하면 업무는 남기고 `linkFailed`.
  */
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { revalidatePath } from "next/cache";
 import { sessionHasFeature } from "@/config/features";
 import { GUEST_PROPERTY_NAME_MAX } from "@/lib/guest-messages/limits";
@@ -379,6 +380,19 @@ export async function createTaskFromGuestMessage(input: CreateTaskFromMessageInp
     createdBy: session.user.id,
   }).catch(() => ({ ok: false as const, error: "failed" as const }));
   if (!link.ok) console.error("[guest-messages] link insert failed", link.error);
+
+  // 활동 로그 — 업무 자체의 만들기 기록은 그 기능이 남긴다. 여기서는 「이 대화에서 만들었다」는 연결만(제목 · 본문 없이).
+  await logActivityAfterResponse({
+    organizationId,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "guest_messages",
+    action: "guest_message.task_create",
+    targetType: "guest_conversation",
+    targetId: conversation.id,
+    targetLabel: conversation.guestName,
+    metadata: { kind: input.kind, linked_id: targetId, link_failed: !link.ok },
+  });
 
   revalidatePath("/admin/messages");
   revalidatePath("/mobile/messages");

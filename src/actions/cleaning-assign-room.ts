@@ -3,6 +3,8 @@
 import { canAddPerson, canRemovePerson, ghostAssignRoom, personHasRoomRecord } from "@/lib/cleaning-assign/room-rules";
 import { loadAssignDayRooms, loadDaySessionRows } from "@/lib/cleaning-assign/rooms";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { cleaningPersonNames, logCleaningActivity } from "@/lib/cleaning-activity";
+import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import {
   guardAssignAction,
   assigner,
@@ -65,6 +67,13 @@ async function assignToRoomBody(input: { date: string; roomKey: string; userId: 
     if (undone.error) console.error("[cleaning-assign] assign rollback failed", { code: undone.error.code });
     return { ok: false, reason: "error" };
   }
+  const names = await cleaningPersonNames(session.organization.id, [input.userId]);
+  await logCleaningActivity(session, "cleaning_assign.assign", {
+    targetType: "cleaning_room",
+    targetLabel: room.sessionRoomLabel,
+    changes: [{ field: "assignee", before: null, after: names.get(input.userId) ?? null }],
+    metadata: { room: room.sessionRoomLabel, date: input.date, user_id: input.userId },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -104,6 +113,14 @@ async function unassignFromRoomBody(input: { date: string; roomKey: string; user
     return { ok: false, reason: "error" };
   }
   if ((result.data ?? []).length === 0) return { ok: false, reason: "conflict" };
+  const placeLabel = buildSessionRoomLabel(assignment.data.property_name, assignment.data.room_label);
+  const names = await cleaningPersonNames(session.organization.id, [input.userId]);
+  await logCleaningActivity(session, "cleaning_assign.unassign", {
+    targetType: "cleaning_room",
+    targetLabel: placeLabel,
+    changes: [{ field: "assignee", before: names.get(input.userId) ?? null, after: null }],
+    metadata: { room: placeLabel, date: input.date, user_id: input.userId },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }

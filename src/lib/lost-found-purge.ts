@@ -25,6 +25,9 @@ export type LostItemPurgeResult = {
   deleteFailures: number;
 };
 
+/** 회사별 결과 — 크론이 활동 로그를 회사마다 한 줄 남길 때 쓴다(docs/product/57). */
+export type LostItemPurgeOrgTally = Map<string, { deleted: number; failed: number }>;
+
 /**
  * 분실물 자동 삭제(docs/product/09 「자동 삭제」). 모든 조직의 `disposed` 행 중 90일 지난 것을 행마다 **사진 먼저 → 행 나중**.
  * 사진 삭제가 실패하면 행을 남겨 다음 날 다시 찾게 한다(행을 먼저 지우면 남은 사진을 다시 찾을 길이 없다).
@@ -33,7 +36,14 @@ export type LostItemPurgeResult = {
 export async function purgeDisposedLostItems(
   service: SupabaseClient<Database>,
   today = tokyoToday(),
+  perOrganization?: LostItemPurgeOrgTally,
 ): Promise<LostItemPurgeResult> {
+  const tally = (organizationId: string, key: "deleted" | "failed") => {
+    if (!perOrganization) return;
+    const entry = perOrganization.get(organizationId) ?? { deleted: 0, failed: 0 };
+    entry[key] += 1;
+    perOrganization.set(organizationId, entry);
+  };
   const { data, error } = await service
     .from("lost_items")
     .select("id, organization_id, handled_at, image_urls, handling_image_urls")
@@ -60,6 +70,7 @@ export async function purgeDisposedLostItems(
       if (removeFailed) {
         console.error("[lost-found/purge] storage remove failed:", removeFailed);
         result.photoFailures += 1;
+        tally(row.organization_id, "failed");
         continue;
       }
       result.photosRemoved += paths.length;
@@ -75,9 +86,13 @@ export async function purgeDisposedLostItems(
     if (deleteError) {
       console.error("[lost-found/purge] delete failed:", deleteError.message);
       result.deleteFailures += 1;
+      tally(row.organization_id, "failed");
       continue;
     }
-    if (deleted && deleted.length > 0) result.deleted += 1;
+    if (deleted && deleted.length > 0) {
+      result.deleted += 1;
+      tally(row.organization_id, "deleted");
+    }
   }
   return result;
 }

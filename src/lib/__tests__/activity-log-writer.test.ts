@@ -7,13 +7,20 @@ vi.mock("next/headers", () => ({
 
 const inserted: unknown[][] = [];
 let failInsert: "error" | "throw" | null = null;
+let slowInsert = false;
+let inFlight = 0;
+let peakInFlight = 0;
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({
     from: (table: string) => ({
-      insert: async (rows: unknown[]) => {
+      insert: async (rows: unknown) => {
         expect(table).toBe("audit_logs");
         if (failInsert === "throw") throw new Error("network down");
-        inserted.push(rows);
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        if (slowInsert) await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight -= 1;
+        inserted.push(Array.isArray(rows) ? rows : [rows]);
         return { error: failInsert === "error" ? { message: "boom" } : null };
       },
     }),
@@ -31,6 +38,9 @@ beforeEach(() => {
   inserted.length = 0;
   afterCallbacks.length = 0;
   failInsert = null;
+  slowInsert = false;
+  inFlight = 0;
+  peakInFlight = 0;
 });
 
 describe("buildActivityInsert", () => {
@@ -85,14 +95,24 @@ describe("logActivity", () => {
     ).resolves.toBe(false);
   });
 
-  it("시스템 줄 여러 개는 한 번에 넣고 IP 는 남기지 않는다", async () => {
+  it("시스템 줄 여러 개는 줄마다 회사 id 를 적어 넣고 IP 는 남기지 않는다", async () => {
     await logSystemActivities([
       { organizationId: ORG, feature: "reservations", action: "reservation.created", source: "beds24" },
       { organizationId: ORG, feature: "reservations", action: "reservation.cancelled", source: "beds24" },
     ]);
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0]).toHaveLength(2);
-    expect(inserted[0][0]).toMatchObject({ ip: null, user_agent: null });
+    expect(inserted).toHaveLength(2);
+    expect(inserted[0][0]).toMatchObject({ ip: null, user_agent: null, organization_id: ORG });
+    expect(inserted[1][0]).toMatchObject({ organization_id: ORG, action: "reservation.cancelled" });
+  });
+});
+
+describe("많은 줄 넣기", () => {
+  it("수백 줄도 동시에 8개까지만 보내고 모두 넣는다", async () => {
+    slowInsert = true;
+    const entries = Array.from({ length: 30 }, () => ({ organizationId: ORG, feature: "tasks" as const, action: "task.delete", source: "cron" as const }));
+    await expect(logSystemActivities(entries)).resolves.toBe(true);
+    expect(inserted).toHaveLength(30);
+    expect(peakInFlight).toBe(8);
   });
 });
 

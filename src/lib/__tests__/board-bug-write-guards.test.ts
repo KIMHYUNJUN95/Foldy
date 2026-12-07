@@ -73,6 +73,8 @@ vi.mock("@/lib/board-queries", () => ({
 vi.mock("@/lib/board-moderation", () => ({ canModerateBoard: () => true, isBoardReportReason: () => true }));
 vi.mock("@/lib/platform-developers", () => ({ displayRoleKey: () => "staff", fetchPlatformDeveloperIds: async () => new Set() }));
 
+const activityLog = vi.hoisted(() => vi.fn(async (entry: Record<string, unknown>) => void entry));
+vi.mock("@/lib/activity-log", () => ({ logActivity: activityLog, logActivityAfterResponse: activityLog }));
 const { pinBoardPost, unpinBoardPost, updateBoardPost, deleteBoardPost } = await import("@/app/mobile/board/[id]/actions");
 const { reportBoardContent, withdrawBoardReport, resolveBoardReport } = await import("@/actions/board-moderation");
 const { updateBugReport, deleteBugReport, updateBugReportStatus } = await import("@/lib/bug-reports");
@@ -230,6 +232,21 @@ describe("신고 쓰기 — 상태 · 조직 · 본인 조건(C)", () => {
     expect(await resolveBoardReport({ targetType: "post", postId: "p1", action: "remove" })).toEqual({ ok: true });
     const [u] = writes("board_posts");
     expect(u.filters).toEqual(expect.arrayContaining(["eq:id:p1", orgEq, "is:deleted_at:null"]));
+  });
+
+  it("활동 로그: 신고 처리(지움)는 board.report_remove 한 줄 · 본문 없음", async () => {
+    capabilities = ["board.moderate"];
+    activityLog.mockClear();
+    handler = (c) =>
+      c.table === "board_posts" && c.op === "select"
+        ? { data: { id: "p1", organization_id: ORG, deleted_at: null, body: "secret body" } }
+        : { data: [{ id: "r1" }] };
+    expect(await resolveBoardReport({ targetType: "post", postId: "p1", action: "remove" })).toEqual({ ok: true });
+    const entries = activityLog.mock.calls.map(([e]) => e);
+    expect(entries).toEqual([
+      expect.objectContaining({ organizationId: ORG, actorUserId: ME, feature: "board", action: "board.report_remove", targetType: "board_post", targetId: "p1" }),
+    ]);
+    expect(JSON.stringify(entries)).not.toContain("secret body");
   });
 });
 

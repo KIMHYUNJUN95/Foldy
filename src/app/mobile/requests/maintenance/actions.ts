@@ -13,6 +13,7 @@
 // 권한 없는 사용자에게도 "변경됨"이라고 응답하게 된다(구 어드민 액션의 실제 버그).
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import {
   isMaintenanceStatus,
   isMaintenanceTerminal,
@@ -83,7 +84,7 @@ export async function updateMaintenanceHandling(
   const supabase = await getSupabaseServerClient();
   const { data: existingRow } = await supabase
     .from("maintenance_reports")
-    .select("id, status, resolution_image_urls, updated_at")
+    .select("id, status, resolution_image_urls, updated_at, issue_title")
     .eq("id", reportId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -93,6 +94,7 @@ export async function updateMaintenanceHandling(
     status: MaintenanceStatus;
     resolution_image_urls: string[] | null;
     updated_at: string;
+    issue_title: string;
   };
 
   // 완료 사진은 덮어쓰지 않고 이어 붙인다(2026-10-26) — 예전엔 새로 올린 사진 목록으로 통째로 바꿔서, 상태만 바꾸려고
@@ -155,6 +157,19 @@ export async function updateMaintenanceHandling(
     return { ok: false, error: "forbidden" };
   }
 
+  // 활동 로그(docs/product/57) — 처리 메모는 넣지 않는다.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "maintenance",
+    action: "maintenance.handle",
+    targetType: "maintenance_reports",
+    targetId: reportId,
+    targetLabel: existing.issue_title,
+    changes: input.status !== existing.status ? [{ field: "status", before: existing.status, after: input.status }] : [],
+    metadata: { photos_added: mergedImages.length - previousImages.length },
+  });
   revalidatePath(`/mobile/requests/maintenance/${reportId}`);
   revalidatePath("/mobile/requests");
   revalidatePath("/admin/maintenance");

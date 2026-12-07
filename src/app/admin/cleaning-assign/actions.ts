@@ -18,6 +18,9 @@ import { canHoldRoom, canSwapPerson, applyHoldSteps, holdRemovedUserIds, holdUps
 import { loadAssignDayRooms, loadDaySessionRows, MAX_DEFER_DAYS } from "@/lib/cleaning-assign/rooms";
 import { FLAG_THRESHOLD_OPTIONS, isAssignRuleKey, normalizeAssignRules, TRAINEE_CHECK_STEP, type AssignRule } from "@/lib/cleaning-assign/rules";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { activityRoomsList } from "@/lib/activity-log-model";
+import { cleaningPersonNames, logCleaningActivity } from "@/lib/cleaning-activity";
+import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import {
   guardAssignAction,
   assigner,
@@ -105,6 +108,20 @@ async function reassignRoomsBody(input: { date: string; moves: RoomMove[] }): Pr
     return { ok: false, reason: "error" };
   }
   const applied = await Promise.all([...new Set(moves.map((m) => m.toUserId))].map((userId) => ensureApplication(organizationId, userId, input.date, session.user.id)));
+  const nameOf = new Map(members.map((m) => [m.userId, m.name]));
+  const movedRooms = [...new Set(moves.map((m) => roomBy.get(m.roomKey)?.sessionRoomLabel ?? m.roomKey))];
+  // 바꾸기 · 넘기기 · 실행 취소 한 번 = 한 줄(방마다 담당 변경).
+  await logCleaningActivity(session, "cleaning_assign.reassign", {
+    targetType: "cleaning_assignment",
+    targetLabel: input.date,
+    changes: moves.map((m) => ({
+      field: "assignee",
+      before: nameOf.get(m.fromUserId) ?? null,
+      after: nameOf.get(m.toUserId) ?? null,
+      subject: { room: roomBy.get(m.roomKey)?.sessionRoomLabel ?? m.roomKey, date: input.date },
+    })),
+    metadata: { date: input.date, rooms: activityRoomsList(movedRooms), count: moves.length },
+  });
   // 옮기기는 이미 저장됐다(트랜잭션) — 화면을 새로 읽게 하고 실패를 알린다.
   await changed(session.organization.id);
   if (applied.includes(false)) return { ok: false, reason: "error" };
@@ -146,13 +163,27 @@ async function applyDaySuggestionsBody(input: { date: string; onlyFixed?: boolea
       })),
       { ignoreDuplicates: true, onConflict: "organization_id,work_date,room_key,user_id" },
     )
-    .select("id");
+    .select("property_name, room_label, user_id");
   if (result.error) {
     console.error("[cleaning-assign] apply suggestions failed", { code: result.error.code });
     return { ok: false, reason: "error" };
   }
+  const addedRows = result.data ?? [];
+  if (addedRows.length > 0) {
+    await logCleaningActivity(session, "cleaning_assign.apply_suggestions", {
+      targetType: "cleaning_assignment",
+      targetLabel: input.date,
+      metadata: {
+        date: input.date,
+        added: addedRows.length,
+        only_fixed: Boolean(input.onlyFixed),
+        people_count: new Set(addedRows.map((r) => r.user_id)).size,
+        rooms: activityRoomsList([...new Set(addedRows.map((r) => buildSessionRoomLabel(r.property_name, r.room_label)))]),
+      },
+    });
+  }
   await changed(session.organization.id);
-  return { added: (result.data ?? []).length, ok: true };
+  return { added: addedRows.length, ok: true };
 }
 
 // ── 사람 — 대신 넣기 · 그날 일정 취소 · 취소 요청 처리 · 그날 출근 시각 ──────────────────────────
@@ -165,9 +196,17 @@ async function addApplicantForDayBody(input: { date: string; userId: string }): 
   const session = await assigner();
   if (!session) return { ok: false, reason: "forbidden" };
   if (!isEditableDate(input.date) || !isUuid(input.userId)) return { ok: false, reason: "invalid" };
-  if (!(await isFieldMember(session.organization.id, input.userId))) return { ok: false, reason: "invalid" };
+  const member = (await loadFieldMembers(getSupabaseServiceClient(), session.organization.id)).find((m) => m.userId === input.userId);
+  if (!member) return { ok: false, reason: "invalid" };
   // 「다시 넣기」 — 관리자 취소를 푸는 유일한 길.
   if (!(await ensureApplication(session.organization.id, input.userId, input.date, session.user.id, { revive: true }))) return { ok: false, reason: "error" };
+  await logCleaningActivity(session, "cleaning_assign.add_person", {
+    targetType: "staff",
+    targetId: input.userId,
+    targetLabel: member.name,
+    changes: [{ field: "work_day", before: null, after: input.date }],
+    metadata: { date: input.date },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -194,6 +233,13 @@ async function setDayStartTimeBody(input: { date: string; userId: string; time: 
     if (!(await ensureApplication(session.organization.id, input.userId, input.date, session.user.id))) return { ok: false, reason: "error" };
   }
   // 지우기(null)는 있는 신청 줄만 고친다 — 없는 줄을 새로 만들면 신청하지 않은 사람이 「관리자가 넣음」 신청자로 생긴다(A17).
+  const beforeRow = await getSupabaseServiceClient()
+    .from("cleaning_shift_applications")
+    .select("start_time")
+    .eq("organization_id", session.organization.id)
+    .eq("user_id", input.userId)
+    .eq("work_date", input.date)
+    .maybeSingle();
   const result = await getSupabaseServiceClient()
     .from("cleaning_shift_applications")
     .update({ start_time: minutes === null ? null : `${minutesToLabel(minutes).padStart(5, "0")}:00`, updated_at: new Date().toISOString() })
@@ -201,6 +247,18 @@ async function setDayStartTimeBody(input: { date: string; userId: string; time: 
     .eq("user_id", input.userId)
     .eq("work_date", input.date);
   if (result.error) return { ok: false, reason: "error" };
+  const beforeTime = beforeRow.data?.start_time ? String(beforeRow.data.start_time).slice(0, 5) : null;
+  const afterTime = minutes === null ? null : minutesToLabel(minutes).padStart(5, "0");
+  if (beforeTime !== afterTime) {
+    const names = await cleaningPersonNames(session.organization.id, [input.userId]);
+    await logCleaningActivity(session, "cleaning_assign.start_time", {
+      targetType: "staff",
+      targetId: input.userId,
+      targetLabel: names.get(input.userId) ?? null,
+      changes: [{ field: "start_time", before: beforeTime, after: afterTime, subject: { date: input.date } }],
+      metadata: { date: input.date },
+    });
+  }
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -224,8 +282,8 @@ async function addRoomForDayBody(input: { date: string; roomKey: string; note?: 
   const option = checked.option;
   const note = String(input.note ?? "").trim().slice(0, 60);
   // 함께 넣을 사람 중 그날 일정이 취소된 사람이 있으면 아무것도 쓰지 않고 알린다 — 조용히 빼면 방이 채워진 것처럼 보인다(2026-11-02).
-  const members = new Set((await loadFieldMembers(supabase, organizationId)).map((member) => member.userId));
-  const userIds = [...new Set((input.userIds ?? []).filter((id) => isUuid(id) && members.has(id)))].slice(0, 5);
+  const memberNames = new Map((await loadFieldMembers(supabase, organizationId)).map((member) => [member.userId, member.name]));
+  const userIds = [...new Set((input.userIds ?? []).filter((id) => isUuid(id) && memberNames.has(id)))].slice(0, 5);
   const cancelledPicked = await cancelledUserIds(organizationId, input.date, userIds);
   if (cancelledPicked === null) {
     console.error("[cleaning-assign] add room cancelled read failed");
@@ -285,6 +343,13 @@ async function addRoomForDayBody(input: { date: string; roomKey: string; note?: 
     const applied = await Promise.all(userIds.map((userId) => ensureApplication(organizationId, userId, input.date, session.user.id)));
     if (applied.includes(false)) return rollback(insertedIds);
   }
+  const placeLabel = buildSessionRoomLabel(option.propertyName, option.roomLabel);
+  await logCleaningActivity(session, "cleaning_assign.add_room", {
+    targetType: "cleaning_room",
+    targetLabel: placeLabel,
+    changes: userIds.map((userId) => ({ field: "assignee", before: null, after: memberNames.get(userId) ?? null })),
+    metadata: { room: placeLabel, date: input.date, has_note: Boolean(note) },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -391,6 +456,14 @@ async function holdRoomBody(input: { date: string; roomKey: string; originDate: 
       return { error: Boolean(undone.error) };
     },
   });
+  // 미루기 · 처리 끝(청소 안 함으로 닫기)은 실패도 남긴다. 사유 글은 남기지 않는다(있었는지만).
+  await logCleaningActivity(session, input.kind === "defer" ? "cleaning_assign.defer" : "cleaning_assign.resolve", {
+    targetType: "cleaning_room",
+    targetLabel: room.sessionRoomLabel,
+    changes: until ? [{ field: "until_date", before: null, after: until }] : [],
+    metadata: { room: room.sessionRoomLabel, date: input.date, origin_date: input.originDate, removed_count: removedUserIds.length, has_reason: Boolean(reason) },
+    ...(outcome === "ok" ? {} : { result: "failed" as const, errorCode: "error" }),
+  });
   // 되돌리기까지 실패하면 방이 미룸 · 처리 끝으로 남을 수 있다 — 어느 쪽이든 화면을 새로 읽게 한다.
   await changed(organizationId);
   return outcome === "ok" ? { ok: true } : { ok: false, reason: "error" };
@@ -476,6 +549,12 @@ async function releaseHoldBody(input: { date: string; roomKey: string; originDat
     },
   });
   if (outcome === "error") return { ok: false, reason: "error" };
+  const releasedRoom = room?.sessionRoomLabel ?? null;
+  await logCleaningActivity(session, "cleaning_assign.release_hold", {
+    targetType: "cleaning_room",
+    targetLabel: releasedRoom ?? input.roomKey,
+    metadata: { ...(releasedRoom ? { room: releasedRoom } : {}), date: input.date, origin_date: input.originDate, restored_count: restoreIds.length },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -545,13 +624,26 @@ async function applyMonthSuggestionsBody(input: { ym: string }): Promise<AssignO
       })),
       { ignoreDuplicates: true, onConflict: "organization_id,work_date,room_key,user_id" },
     )
-    .select("id");
+    .select("work_date, user_id");
   if (result.error) {
     console.error("[cleaning-assign] apply month failed", { code: result.error.code });
     return { ok: false, reason: "error" };
   }
+  const addedRows = result.data ?? [];
+  if (addedRows.length > 0) {
+    await logCleaningActivity(session, "cleaning_assign.apply_month", {
+      targetType: "cleaning_assignment",
+      targetLabel: input.ym,
+      metadata: {
+        month: input.ym,
+        added: addedRows.length,
+        days: new Set(addedRows.map((r) => r.work_date)).size,
+        people_count: new Set(addedRows.map((r) => r.user_id)).size,
+      },
+    });
+  }
   await changed(session.organization.id);
-  return { added: (result.data ?? []).length, ok: true };
+  return { added: addedRows.length, ok: true };
 }
 
 

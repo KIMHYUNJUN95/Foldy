@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requestMatchesSecret } from "@/lib/api-secret";
-import { purgeDisposedLostItems } from "@/lib/lost-found-purge";
+import { logSystemActivities } from "@/lib/activity-log";
+import { purgeDisposedLostItems, type LostItemPurgeOrgTally } from "@/lib/lost-found-purge";
+import { tokyoToday } from "@/lib/tokyo-date";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 분실물 자동 삭제 — 폐기 후 도쿄 기준 90일 지난 행과 그 사진(docs/product/09 「자동 삭제」).
@@ -25,7 +27,25 @@ async function handle(request: NextRequest) {
     );
   }
   try {
-    const result = await purgeDisposedLostItems(getSupabaseServiceClient());
+    const today = tokyoToday();
+    const perOrganization: LostItemPurgeOrgTally = new Map();
+    const result = await purgeDisposedLostItems(getSupabaseServiceClient(), today, perOrganization);
+    // 활동 로그(docs/product/57) — 회사마다 한 줄, 지운 것 · 실패가 있을 때만. 물건 이름은 넣지 않는다(건수만).
+    if (perOrganization.size > 0) {
+      await logSystemActivities(
+        Array.from(perOrganization, ([organizationId, counts]) => ({
+          organizationId,
+          source: "cron" as const,
+          feature: "lost_found" as const,
+          action: "lost_item.purge",
+          targetType: "lost_items",
+          result: counts.deleted === 0 ? ("failed" as const) : ("succeeded" as const),
+          errorCode: counts.deleted === 0 ? "purge_failed" : null,
+          groupKey: `lost_item.purge:${today}`,
+          metadata: { deleted: counts.deleted, failed: counts.failed, run_date: today },
+        })),
+      );
+    }
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     console.error("[lost-found/purge] failed", error instanceof Error ? error.message : "unknown");

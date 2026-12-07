@@ -10,6 +10,7 @@
 // 아무 상태로나 바꿀 수 있었다. 그 주소는 이제 콘솔로 넘겨 그 건을 연다(`?report=<id>`).
 import { revalidatePath } from "next/cache";
 import { deleteMaintenanceReport } from "@/actions/request-delete";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { requireAdminSession } from "@/lib/admin-session";
 import { isMaintenanceTerminal, type MaintenanceStatus } from "@/lib/maintenance-constants";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -47,7 +48,7 @@ export async function applyMaintenanceException(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("maintenance_reports")
-    .select("id, status, resolution_memo")
+    .select("id, status, resolution_memo, issue_title")
     .eq("id", input.reportId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -77,6 +78,19 @@ export async function applyMaintenanceException(input: {
 
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
+
+  // 활동 로그(docs/product/57) — 사유 메모는 넣지 않는다.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "maintenance",
+    action: input.kind === "force" ? "maintenance.force_close" : "maintenance.void",
+    targetType: "maintenance_reports",
+    targetId: input.reportId,
+    targetLabel: (existing as { issue_title: string }).issue_title,
+    changes: [{ field: "status", before: currentStatus, after: input.kind === "force" ? "closed" : "cancelled" }],
+  });
 
   revalidatePath("/admin/maintenance");
   revalidatePath(`/mobile/requests/maintenance/${input.reportId}`);

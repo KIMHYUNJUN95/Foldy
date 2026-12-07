@@ -2,6 +2,7 @@
 
 import type { Role } from "@/config/roles";
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
@@ -97,6 +98,30 @@ async function detail(ctx: Ctx, userId: string, row: MemberBankRow | null): Prom
   };
 }
 
+/**
+ * 계좌 기록 — 「계좌가 바뀌었다」만 남긴다. 은행 · 지점 · 번호 · 끝 4자리 · 이름은 넣지 않는다(값은 비움).
+ * 자세한 이력은 계좌 기록 표(`member_bank_account_changes`)에 있다.
+ */
+async function logBank(
+  ctx: Ctx,
+  action: "payroll_bank_update" | "payroll_bank_confirm",
+  userId: string,
+  metadata: { by_self?: boolean; pending?: boolean; kind?: string },
+  failed = false,
+) {
+  await logActivity({
+    organizationId: ctx.organizationId,
+    actorUserId: ctx.viewerId,
+    feature: "payroll",
+    action,
+    targetType: "payroll_bank",
+    targetId: userId,
+    changes: action === "payroll_bank_update" ? [{ field: "bank_account", before: null, after: null }] : [],
+    metadata: { subject_user_id: userId, ...metadata },
+    ...(failed ? { result: "failed" as const, errorCode: "error" } : {}),
+  });
+}
+
 /** setof 를 돌려주는 함수(rpc)의 첫 줄. */
 function firstRow(data: unknown): MemberBankRow | null {
   return Array.isArray(data) && data.length > 0 ? (data[0] as MemberBankRow) : null;
@@ -168,8 +193,10 @@ export async function saveMemberBank(input: { userId: string; account: unknown }
   const savedRow = firstRow(saved.data);
   if (saved.error || !savedRow) {
     console.error("[payroll-bank] save failed:", saved.error?.message);
+    await logBank(ctx, "payroll_bank_update", input.userId, { by_self: bySelf, pending, kind: before ? "updated" : "created" }, true);
     return { ok: false, reason: "error" };
   }
+  await logBank(ctx, "payroll_bank_update", input.userId, { by_self: bySelf, pending, kind: before ? "updated" : "created" });
   revalidate();
   return detail(ctx, input.userId, savedRow);
 }
@@ -201,6 +228,7 @@ export async function confirmMemberBank(input: { userId: string }): Promise<Memb
   });
   if (saved.error) {
     console.error("[payroll-bank] confirm failed:", saved.error.message);
+    await logBank(ctx, "payroll_bank_confirm", input.userId, {}, true);
     return { ok: false, reason: "error" };
   }
   const savedRow = firstRow(saved.data);
@@ -208,6 +236,7 @@ export async function confirmMemberBank(input: { userId: string }): Promise<Memb
     const again = await readBank(ctx, input.userId);
     return again.ok ? detail(ctx, input.userId, again.row) : { ok: false, reason: "error" };
   }
+  await logBank(ctx, "payroll_bank_confirm", input.userId, {});
   revalidate();
   return detail(ctx, input.userId, savedRow);
 }

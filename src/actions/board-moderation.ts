@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { canModerateBoard, isBoardReportReason } from "@/lib/board-moderation";
 
@@ -42,6 +43,31 @@ async function loadTarget(target: Target, orgId: string): Promise<{ authorId: st
     return null;
   }
   return { authorId: comment.created_by_user_id };
+}
+
+/**
+ * 활동 로그(docs/product/57) — 신고 메모 · 글 본문은 넣지 않는다(사유는 정해진 코드만). 대상은 글 또는 댓글 id.
+ * 차단 · 차단 풀기는 개인 설정이라 남기지 않는다(관리자에게 누가 누구를 막았는지 보이지 않게).
+ */
+async function logBoardModeration(
+  session: AppSession,
+  action: string,
+  target: Target,
+  options: { result?: "succeeded" | "failed"; errorCode?: string | null; metadata?: Record<string, string | null> } = {},
+) {
+  const isComment = target.targetType === "comment" && Boolean(target.commentId);
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "board",
+    action,
+    targetType: isComment ? "board_comment" : "board_post",
+    targetId: isComment ? (target.commentId ?? null) : target.postId,
+    result: options.result,
+    errorCode: options.errorCode ?? null,
+    metadata: { post_id: target.postId, ...(options.metadata ?? {}) },
+  });
 }
 
 function revalidateBoard(postId: string) {
@@ -109,6 +135,7 @@ export async function reportBoardContent(
     if (!reopened || reopened.length === 0) return { error: "already_reported" };
   }
 
+  await logBoardModeration(session, "board.report", input, { metadata: { reason: input.reason } });
   revalidateBoard(input.postId);
   return { ok: true };
 }
@@ -145,6 +172,17 @@ export async function withdrawBoardReport(reportId: string): Promise<ActionResul
   if (error) return { error: "save_failed" };
   if (!withdrawn || withdrawn.length === 0) return { error: "invalid" };
 
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "board",
+    action: "board.report_withdraw",
+    targetType: "board_report",
+    targetId: reportId,
+    changes: [{ field: "status", before: report.status, after: "withdrawn" }],
+    metadata: { post_id: report.post_id },
+  });
   revalidateBoard(report.post_id);
   revalidatePath("/account");
   revalidatePath("/admin/board-reports");
@@ -228,7 +266,10 @@ export async function resolveBoardReport(
           .eq("id", input.postId)
           .eq("organization_id", orgId)
           .is("deleted_at", null);
-        if (error) return { error: "save_failed" };
+        if (error) {
+          await logBoardModeration(session, "board.report_remove", input, { result: "failed", errorCode: "save_failed" });
+          return { error: "save_failed" };
+        }
       } else {
         // 아직 안 지워진 댓글만 — 이미 쓴 사람이 지웠으면 그 기록(지운 사람 · 시각)을 덮어쓰지 않는다.
         const { data, error } = await service
@@ -238,7 +279,10 @@ export async function resolveBoardReport(
           .eq("organization_id", orgId)
           .is("deleted_at", null)
           .select("id");
-        if (error) return { error: "save_failed" };
+        if (error) {
+          await logBoardModeration(session, "board.report_remove", input, { result: "failed", errorCode: "save_failed" });
+          return { error: "save_failed" };
+        }
         if (data && data.length > 0) removedCommentId = input.commentId ?? null;
       }
     }
@@ -267,9 +311,14 @@ export async function resolveBoardReport(
         .eq("id", removedCommentId)
         .eq("organization_id", orgId);
     }
+    await logBoardModeration(session, input.action === "remove" ? "board.report_remove" : "board.report_dismiss", input, {
+      result: "failed",
+      errorCode: "save_failed",
+    });
     return { error: "save_failed" };
   }
 
+  await logBoardModeration(session, input.action === "remove" ? "board.report_remove" : "board.report_dismiss", input);
   revalidateBoard(input.postId);
   return { ok: true };
 }

@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
   notifyBoardCommentMentions,
@@ -48,6 +49,27 @@ type PostMeta = {
 };
 
 /** 게시글 행을 조회(service-role)하고 보는 사람의 조직 소속인지 확인한다. 불일치면 null. */
+/** 활동 로그(docs/product/57) — 글 · 댓글 본문 · 제목은 넣지 않는다. 댓글 줄은 글 id 를 metadata 로. */
+async function logBoard(
+  session: AppSession,
+  action: string,
+  target: { postId: string; commentId?: string | null },
+  extra: { result?: "succeeded" | "failed"; errorCode?: string | null; metadata?: Record<string, string | number | boolean | null> } = {},
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "board",
+    action,
+    targetType: target.commentId ? "board_comment" : "board_post",
+    targetId: target.commentId ?? target.postId,
+    result: extra.result,
+    errorCode: extra.errorCode ?? null,
+    metadata: { ...(target.commentId ? { post_id: target.postId } : {}), ...(extra.metadata ?? {}) },
+  });
+}
+
 async function loadPostMeta(postId: string, orgId: string): Promise<PostMeta | null> {
   const service = getSupabaseServiceClient();
   const { data, error } = await service
@@ -158,6 +180,9 @@ export async function addBoardComment(
   if (error) return { error: "save_failed" };
 
   const commentId = (data as { id: string } | null)?.id ?? crypto.randomUUID();
+  await logBoard(session, "board.comment_create", { postId, commentId }, {
+    metadata: { images: imageUrls.length, mentions: mentionAll ? "all" : validatedMentions.length },
+  });
 
   // 멘션 알림 페이로드({actor} 본문 자리)용으로 댓글 작성자 표시 이름을 한 번만 조회한다.
   let actorName: string | null = null;
@@ -311,9 +336,18 @@ export async function deleteBoardComment(commentId: string): Promise<ActionResul
     .eq("organization_id", session.organization.id)
     .is("deleted_at", null)
     .select("id");
-  if (delError) return { error: "save_failed" };
+  if (delError) {
+    await logBoard(session, "board.comment_delete", { postId: comment.post_id, commentId }, {
+      result: "failed",
+      errorCode: "save_failed",
+    });
+    return { error: "save_failed" };
+  }
   if (!deleted || deleted.length === 0) return { error: "not_found" };
 
+  await logBoard(session, "board.comment_delete", { postId: comment.post_id, commentId }, {
+    metadata: { by_author: isAuthor },
+  });
   revalidateBoardComment(comment.post_id);
   return { ok: true };
 }
@@ -379,6 +413,7 @@ export async function restoreBoardComment(commentId: string): Promise<ActionResu
   if (restoreError) return { error: "save_failed" };
   if (!restored || restored.length === 0) return { error: "not_found" };
 
+  await logBoard(session, "board.comment_restore", { postId: comment!.post_id, commentId });
   revalidateBoardComment(comment!.post_id);
   return { ok: true };
 }
@@ -454,6 +489,9 @@ async function setPinned(postId: string, pinned: boolean): Promise<ActionResult>
   if (error) return { error: "save_failed" };
   if (!updated || updated.length === 0) return { error: "not_found" };
 
+  if (pinned !== post.is_pinned) {
+    await logBoard(session, pinned ? "board.post_pin" : "board.post_unpin", { postId });
+  }
   revalidateBoard(postId);
   return { ok: true };
 }
@@ -566,6 +604,15 @@ export async function updateBoardPost(
   if (error) return { error: "save_failed" };
   if (!updated || updated.length === 0) return { error: "not_found" };
 
+  const editedFields = (["title", "content", "tags", "image_urls", "file_attachments"] as const).filter(
+    (key) => patch[key] !== undefined,
+  );
+  await logBoard(session, "board.post_update", { postId }, {
+    metadata: {
+      fields: editedFields.join(","),
+      ...(patch.is_pinned !== undefined ? { pinned: patch.is_pinned } : {}),
+    },
+  });
   revalidateBoard(postId);
   return { ok: true };
 }
@@ -590,8 +637,12 @@ export async function deleteBoardPost(postId: string): Promise<ActionResult> {
     .eq("organization_id", session.organization.id)
     .is("deleted_at", null)
     .select("id");
-  if (error) return { error: "save_failed" };
+  if (error) {
+    await logBoard(session, "board.post_delete", { postId }, { result: "failed", errorCode: "save_failed" });
+    return { error: "save_failed" };
+  }
   // 0줄 = 그 사이 이미 지워짐(다른 기기 · 관리자). 지우려던 결과와 같으니 성공으로 두고 화면만 새로 그린다.
+  await logBoard(session, "board.post_delete", { postId }, { metadata: { by_author: isAuthor } });
 
   revalidateBoard(postId);
   return { ok: true };

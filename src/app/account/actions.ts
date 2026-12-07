@@ -13,6 +13,9 @@ import { isProfileGender, isValidBirthDate, isValidPhone, type ProfileGender } f
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { mustWrite } from "@/lib/db-write-guard";
+import { logActivity } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
+import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 
 export type DeleteAccountResult = { error: "last_owner" | "delete_failed" };
 
@@ -55,6 +58,12 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
   }
 
   const service = getSupabaseServiceClient();
+  // 로그를 남길 회사 · 이름은 지우기 전에 잡아 둔다(지운 뒤엔 세션 · 프로필 이름이 없다).
+  const appSession = await getCurrentAppSession().catch(() => null);
+  const logTarget =
+    appSession && hasOrganizationContext(appSession) && appSession.user.id === user.id
+      ? { organizationId: appSession.organization.id, actorName: appSession.user.name ?? null }
+      : null;
 
   // 어느 조직의 마지막 활성 대표면 탈퇴를 막는다(2026-11-11) — 아래 멤버십 「removed」 처리로 대표가 0 명인 조직이 생긴다.
   // DB 트리거(202611110003 `enforce_last_active_owner`)도 같은 경우를 막지만, 그 전에 묘비 처리가 끝나 버리므로 여기서 먼저 본다.
@@ -86,7 +95,13 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
   if (!tombstoned) return { error: "delete_failed" };
 
   // 모든 조직 멤버십에서 제거해 명단에 더는 나타나지 않게 한다.
-  const { error: removeError } = await service.from("memberships").update({ status: "removed" }).eq("user_id", user.id);
+  // 바뀐 소속(회사)을 돌려받아 회사마다 탈퇴 기록을 한 줄씩 남긴다.
+  const { data: removedMemberships, error: removeError } = await service
+    .from("memberships")
+    .update({ status: "removed" })
+    .eq("user_id", user.id)
+    .neq("status", "removed") // 이미 나간 회사에는 탈퇴 기록을 남기지 않는다(그 줄은 어차피 removed 그대로)
+    .select("organization_id");
   if (removeError) {
     console.error("[account delete] membership removal failed", removeError.message);
     return { error: removeError.message?.includes("last_owner") ? "last_owner" : "delete_failed" };
@@ -111,6 +126,27 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
     console.error("[account delete] auth deleteUser failed", deleteError.message);
     return { error: "delete_failed" };
   }
+
+  // 소속된 회사마다 한 줄(각 회사 로그에 남도록). 지금 회사는 소속 목록에 없어도 남긴다.
+  const logOrganizationIds = new Set<string>(
+    ((removedMemberships ?? []) as { organization_id: string | null }[])
+      .map((row) => row.organization_id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (logTarget) logOrganizationIds.add(logTarget.organizationId);
+  await Promise.all(
+    [...logOrganizationIds].map((organizationId) =>
+      logActivity({
+        organizationId,
+        actorUserId: user.id,
+        actorName: logTarget?.actorName ?? null,
+        feature: "account",
+        action: "account.delete",
+        targetType: "account",
+        targetId: user.id,
+      }),
+    ),
+  );
 
   redirect("/auth/login");
 }
@@ -221,6 +257,27 @@ export async function updateAccountProfile(formData: FormData) {
       toAccountRedirect(mode, "error=phone_duplicate");
     }
     toAccountRedirect(mode, "error=profile_failed");
+  }
+
+  // 언어만 바꾼 저장은 남기지 않는다. 전화 · 성별 · 생년월일은 바뀌었다는 것만(값은 비움).
+  const changes: ActivityChange[] = [];
+  if (nameChanged) changes.push({ field: "name", before: current.name ?? null, after: name });
+  if (phoneChanged) changes.push({ field: "phone_number", before: null, after: null });
+  if (genderChanged) changes.push({ field: "gender", before: null, after: null });
+  if (birthChanged) changes.push({ field: "birth_date", before: null, after: null });
+  if (changes.length > 0) {
+    const appSession = await getCurrentAppSession().catch(() => null);
+    if (appSession && hasOrganizationContext(appSession) && appSession.user.id === user.id) {
+      await logActivity({
+        organizationId: appSession.organization.id,
+        actorUserId: user.id,
+        feature: "account",
+        action: "account.profile_update",
+        targetType: "account",
+        targetId: user.id,
+        changes,
+      });
+    }
   }
 
   revalidatePath("/", "layout");

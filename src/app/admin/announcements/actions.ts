@@ -3,6 +3,8 @@
 import { redirect } from "next/navigation";
 import type { OrganizationRole } from "@/config/roles";
 import { organizationRoles } from "@/config/roles";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { getAnnouncementReadSummary } from "@/lib/announcements";
@@ -297,6 +299,33 @@ export async function cleanupAnnouncementImagePaths(
   await cleanupStoragePaths(validPaths);
 }
 
+/**
+ * 활동 로그(docs/product/57) — 본문은 넣지 않는다(제목만 대상 이름). 회사는 권한을 확인한 조직
+ * (`canCreateInOrganization` = 세션 조직 · 저장된 공지의 조직)이다.
+ */
+async function logAnnouncement(
+  userId: string,
+  organizationId: string,
+  action: string,
+  announcementId: string,
+  title: string,
+  changes: ActivityChange[] = [],
+  result: "succeeded" | "failed" = "succeeded",
+) {
+  await logActivityAfterResponse({
+    organizationId,
+    actorUserId: userId,
+    feature: "announcements",
+    action,
+    targetType: "announcement",
+    targetId: announcementId,
+    targetLabel: title,
+    changes,
+    result,
+    errorCode: result === "failed" ? "save_failed" : null,
+  });
+}
+
 export async function createAnnouncement(formData: FormData) {
   const userId = await getCurrentUserId();
   if (!userId) {
@@ -392,6 +421,9 @@ export async function createAnnouncement(formData: FormData) {
     });
   }
 
+  await logAnnouncement(userId, organizationId, "announcement.create", announcementId, title, [
+    { field: "status", before: null, after: status },
+  ]);
   announcementsRedirect("created=1");
 }
 
@@ -460,6 +492,9 @@ export async function updateAnnouncementStatus(formData: FormData) {
     });
   }
 
+  await logAnnouncement(userId, announcement.organization_id, "announcement.status", announcement.id, announcement.title, [
+    { field: "status", before: announcement.status, after: nextStatus },
+  ]);
   announcementsRedirect("statusUpdated=1");
 }
 
@@ -491,9 +526,11 @@ export async function deleteAnnouncement(formData: FormData) {
     .eq("organization_id", announcement.organization_id);
 
   if (error) {
+    await logAnnouncement(userId, announcement.organization_id, "announcement.delete", announcement.id, announcement.title, [], "failed");
     announcementsRedirect("error=save_failed");
   }
 
+  await logAnnouncement(userId, announcement.organization_id, "announcement.delete", announcement.id, announcement.title);
   await deleteAnnouncementNotifications(getSupabaseServiceClient(), {
     organizationId: announcement.organization_id,
     announcementId: announcement.id,
@@ -721,6 +758,14 @@ export async function saveAnnouncementConsole(
         targetRoles,
       });
     }
+    await logAnnouncement(
+      userId,
+      organizationId,
+      "announcement.update",
+      announcementId,
+      title,
+      existing.status !== status ? [{ field: "status", before: existing.status, after: status }] : [],
+    );
     return { ok: true };
   }
 
@@ -777,6 +822,9 @@ export async function saveAnnouncementConsole(
       targetRoles,
     });
   }
+  await logAnnouncement(userId, organizationId, "announcement.create", announcementId, title, [
+    { field: "status", before: null, after: status },
+  ]);
   return { ok: true };
 }
 
@@ -837,6 +885,9 @@ export async function setAnnouncementStatusConsole(
       targetRoles: announcement.target_roles,
     });
   }
+  await logAnnouncement(userId, announcement.organization_id, "announcement.status", announcement.id, announcement.title, [
+    { field: "status", before: announcement.status, after: nextStatus },
+  ]);
   return { ok: true };
 }
 
@@ -861,7 +912,11 @@ export async function deleteAnnouncementConsole(
     .eq("id", announcementId)
     .eq("organization_id", announcement.organization_id);
 
-  if (error) return { ok: false, error: "save_failed" };
+  if (error) {
+    await logAnnouncement(userId, announcement.organization_id, "announcement.delete", announcement.id, announcement.title, [], "failed");
+    return { ok: false, error: "save_failed" };
+  }
+  await logAnnouncement(userId, announcement.organization_id, "announcement.delete", announcement.id, announcement.title);
 
   // 공지가 지워진 뒤에 알림도 지운다(2026-11-12).
   await deleteAnnouncementNotifications(getSupabaseServiceClient(), {

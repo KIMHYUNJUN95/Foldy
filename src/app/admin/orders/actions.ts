@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { ActivityChange } from "@/lib/activity-log-model";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { requireAdminSession } from "@/lib/admin-session";
 import { buildAdminExportMeta, compactRangePart, type AdminExportMeta } from "@/lib/admin-export-meta";
 import type { AdminReportExportResult, AdminWorkbookExportResult } from "@/lib/admin-export-result";
@@ -189,6 +191,27 @@ function revalidateOrders() {
   revalidatePath("/mobile/requests");
 }
 
+/** 활동 로그(docs/product/57) — 사유 · 메모 · 품목 글은 넣지 않는다. */
+async function logOrderAction(
+  session: AppSession,
+  action: string,
+  orderId: string,
+  changes: ActivityChange[],
+  targetLabel: string | null = null,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "orders",
+    action,
+    targetType: "order_requests",
+    targetId: orderId,
+    targetLabel,
+    changes,
+  });
+}
+
 // 예외 개입의 공통 진입 가드: 세션 · 역할 게이트 · UUID.
 async function requireOrderAction(orderId: string) {
   const session = await requireAdminSession();
@@ -213,12 +236,16 @@ export async function rejectOrder(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("order_requests")
-    .select("id, status, admin_memo")
+    .select("id, status, admin_memo, title")
     .eq("id", input.orderId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (!existing) return { ok: false, reason: "not_found" };
-  const current = existing as { status: Database["public"]["Tables"]["order_requests"]["Row"]["status"]; admin_memo: string | null };
+  const current = existing as {
+    status: Database["public"]["Tables"]["order_requests"]["Row"]["status"];
+    admin_memo: string | null;
+    title: string;
+  };
   if (current.status === "closed") {
     return { ok: false, reason: "stale" };
   }
@@ -242,6 +269,7 @@ export async function rejectOrder(input: {
   // 0행 = 읽은 뒤 다른 사람이 상태를 바꿨다.
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logOrderAction(session, "order.reject", input.orderId, [{ field: "status", before: current.status, after: "closed" }], current.title);
   revalidateOrders();
   return { ok: true };
 }
@@ -257,7 +285,7 @@ export async function reopenOrder(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("order_requests")
-    .select("id, status")
+    .select("id, status, title")
     .eq("id", input.orderId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -283,6 +311,13 @@ export async function reopenOrder(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logOrderAction(
+    session,
+    "order.reopen",
+    input.orderId,
+    [{ field: "status", before: "closed", after: "requested" }],
+    (existing as { title: string }).title,
+  );
   revalidateOrders();
   return { ok: true };
 }
@@ -305,7 +340,7 @@ export async function correctOrderStatus(input: {
   const supabase = await getSupabaseServerClient();
   const { data: existing } = await supabase
     .from("order_requests")
-    .select("id, status, admin_memo, delivery_date, delivery_start_date")
+    .select("id, status, admin_memo, delivery_date, delivery_start_date, title")
     .eq("id", input.orderId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -315,6 +350,7 @@ export async function correctOrderStatus(input: {
     admin_memo: string | null;
     delivery_date: string | null;
     delivery_start_date: string | null;
+    title: string;
   };
   if (current.status === input.status) return { ok: false, reason: "invalid" };
 
@@ -350,6 +386,13 @@ export async function correctOrderStatus(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  await logOrderAction(
+    session,
+    "order.status_correct",
+    input.orderId,
+    [{ field: "status", before: current.status, after: input.status }],
+    current.title,
+  );
   revalidateOrders();
   return { ok: true };
 }
@@ -451,6 +494,19 @@ export async function editOrder(input: {
   if (error) return { ok: false, reason: "failed" };
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
+  const nextTitle = input.title.trim() || existingRow.title;
+  await logOrderAction(
+    session,
+    "order.edit",
+    input.orderId,
+    [
+      ...(nextTitle !== existingRow.title ? [{ field: "title", before: existingRow.title, after: nextTitle }] : []),
+      ...(previousItems.length !== nextItems.length
+        ? [{ field: "item_count", before: previousItems.length, after: nextItems.length }]
+        : []),
+    ],
+    nextTitle,
+  );
   revalidateOrders();
   return { ok: true };
 }

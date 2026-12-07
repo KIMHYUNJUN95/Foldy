@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { ActivityFeature } from "@/config/activity-log-features";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { canDeleteRequestRecord } from "@/lib/request-delete-rule";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { LOST_ITEM_PHOTO_COLUMNS, MAINTENANCE_PHOTO_COLUMNS, requestPhotoPaths, type RequestPhotoColumn } from "@/lib/request-photos";
@@ -46,6 +48,13 @@ async function removeRequestPhotos(
   }
 }
 
+/** 활동 로그(docs/product/57) — 표마다 기능 · 행동 · 이름 칸. 이름(물건 · 증상 · 주문 제목)은 손님 정보가 아니다. */
+const ACTIVITY_BY_TABLE: Record<RequestTable, { feature: ActivityFeature; action: string; labelColumn: string }> = {
+  lost_items: { feature: "lost_found", action: "lost_item.delete", labelColumn: "item_name" },
+  maintenance_reports: { feature: "maintenance", action: "maintenance.delete", labelColumn: "issue_title" },
+  order_requests: { feature: "orders", action: "order.delete", labelColumn: "title" },
+};
+
 function isValidUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
@@ -68,7 +77,9 @@ async function deleteRequestRow(table: RequestTable, id: string): Promise<Delete
   const photoColumns = PHOTO_COLUMNS[table] ?? [];
   const { data: existing, error: readError } = await supabase
     .from(table)
-    .select(["id", "reported_by_user_id", "status", ...photoColumns.map((c) => c.column)].join(", "))
+    .select(
+      ["id", "reported_by_user_id", "status", ACTIVITY_BY_TABLE[table].labelColumn, ...photoColumns.map((c) => c.column)].join(", "),
+    )
     .eq("id", id)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -86,7 +97,23 @@ async function deleteRequestRow(table: RequestTable, id: string): Promise<Delete
     // 상태 제약(docs/product/10 → Status constraint)은 주문만 — 이미 발주 나간 `ordered`/`received` 는 작성자 본인도 못 지운다.
     orderStatus: table === "order_requests" ? row.status : undefined,
   });
+  const activity = ACTIVITY_BY_TABLE[table];
+  const logDelete = (result: "succeeded" | "failed", errorCode: string | null = null) =>
+    logActivityAfterResponse({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      actorName: session.user.name,
+      feature: activity.feature,
+      action: activity.action,
+      targetType: table,
+      targetId: id,
+      targetLabel: typeof row[activity.labelColumn] === "string" ? (row[activity.labelColumn] as string) : null,
+      metadata: { status: row.status },
+      result,
+      errorCode,
+    });
   if (!allowed) {
+    await logDelete("failed", "unauthorized");
     return { ok: false, error: "unauthorized" };
   }
 
@@ -101,13 +128,16 @@ async function deleteRequestRow(table: RequestTable, id: string): Promise<Delete
   if (error) {
     const msg = error.message.toLowerCase();
     if (msg.includes("permission") || msg.includes("policy") || msg.includes("denied")) {
+      await logDelete("failed", "unauthorized");
       return { ok: false, error: "unauthorized" };
     }
+    await logDelete("failed", "delete_failed");
     return { ok: false, error: "delete_failed" };
   }
   if (!deleted || deleted.length === 0) {
     return { ok: false, error: "not_found" };
   }
+  await logDelete("succeeded");
   if (photoColumns.length > 0) await removeRequestPhotos(row, photoColumns, session.organization.id, id);
   revalidateAfterDelete(table === "lost_items" ? "lost-found" : table === "maintenance_reports" ? "maintenance" : "orders");
   return { ok: true };

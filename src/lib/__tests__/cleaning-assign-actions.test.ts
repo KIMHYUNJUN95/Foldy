@@ -58,6 +58,7 @@ vi.mock("@/lib/session", () => ({
 }));
 vi.mock("@/lib/cleaning", () => ({ getCleaningOperatingDateKey: () => DATE }));
 vi.mock("@/lib/cleaning-assign/live", () => ({ signalCleaningAssignChange: async () => {} }));
+vi.mock("@/lib/activity-log", () => ({ logActivityAfterResponse: async () => {} }));
 vi.mock("@/lib/cleaning-assign/data", () => ({
   computeDaySuggestions: async () => daySuggestions,
   computeMonthSuggestions: async () => ({ leftTotal: 0, openTotal: 0, shortDays: [], suggestions: [] }),
@@ -247,7 +248,7 @@ describe("점검 D (2026-11-09) — 서버가 다시 본다", () => {
       { propertyName: "아라키초A", roomKey: "k401", roomLabel: "401", userId: USER },
       { propertyName: "가부키초", roomKey: "k501", roomLabel: "501", userId: USER },
     ];
-    handler = (call) => (call.op === "upsert" ? { data: (call.payload as unknown[]).map((_, i) => ({ id: `a${i}` })) } : {});
+    handler = (call) => (call.op === "upsert" ? { data: (call.payload as object[]).map((row, i) => ({ ...row, id: `a${i}` })) } : {});
     await expect(applyDaySuggestions({ date: DATE, properties: ["아라키초A"] })).resolves.toEqual({ added: 1, ok: true });
     expect((opsOn("cleaning_assignments", "upsert")[0].payload as { room_key: string }[]).map((row) => row.room_key)).toEqual(["k401"]);
   });

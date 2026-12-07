@@ -209,6 +209,15 @@ export async function undoPayrollCarryOver(input: { ym: string; entries: CarryEn
   if (undo.length > 0) {
     const w = await writeAll(ctx, input.ym, undo);
     if (w !== "ok") return { ok: false, reason: w };
+    await logActivity({
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.viewerId,
+      feature: "payroll",
+      action: "payroll_month_input_carry_over_undo",
+      targetType: "payroll_month_inputs",
+      targetId: null,
+      metadata: { ym: input.ym, people: undo.length, cells },
+    });
     revalidatePath("/admin/attendance/payroll");
     revalidatePath("/mobile/payroll");
   }

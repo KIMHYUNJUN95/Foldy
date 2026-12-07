@@ -12,6 +12,7 @@
 //   현장이 넘길 수 있는 상태는 `isValidLostItemTransition`(`@/lib/lost-found-handling`) 하나가 정한다 — 보관 중 → 폐기 예정은 못 한다.
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import {
   isLostItemStatus,
   isLostReturnMethod,
@@ -95,7 +96,7 @@ export async function updateLostItemHandling(
   const supabase = await getSupabaseServerClient();
   const { data: existingRow } = await supabase
     .from("lost_items")
-    .select("id, status, handling_memo, handling_image_urls, updated_at")
+    .select("id, status, handling_memo, handling_image_urls, updated_at, item_name")
     .eq("id", itemId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -106,6 +107,7 @@ export async function updateLostItemHandling(
     handling_memo: string | null;
     handling_image_urls: string[] | null;
     updated_at: string;
+    item_name: string;
   };
 
   const currentStatus = existing.status;
@@ -180,6 +182,22 @@ export async function updateLostItemHandling(
     return { ok: false, error: "forbidden" };
   }
 
+  // 활동 로그(docs/product/57) — 메모 · 송장번호는 넣지 않는다. 상태가 그대로면 상태 칸 없이 「처리 기록 저장」만.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "lost_found",
+    action: "lost_item.handle",
+    targetType: "lost_items",
+    targetId: itemId,
+    targetLabel: existing.item_name,
+    changes: input.status !== currentStatus ? [{ field: "status", before: currentStatus, after: input.status }] : [],
+    metadata: {
+      photos_added: mergedImages.length - (existing.handling_image_urls ?? []).length,
+      ...(becomingReturned ? { return_method: returnMethod } : {}),
+    },
+  });
   revalidatePath(`/mobile/requests/lost-found/${itemId}`);
   revalidatePath("/mobile/requests");
   revalidatePath("/admin/lost-found");

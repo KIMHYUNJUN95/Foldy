@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { notifySuggestionParticipants } from "@/lib/notifications/create";
 import { getShareableUsers } from "@/lib/tasks";
 import {
@@ -15,7 +16,7 @@ import {
   type StaffSuggestionStatus,
 } from "@/lib/suggestions";
 import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
 import { isOwnerOrPlatformDeveloper, isPlatformDeveloper } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -77,6 +78,38 @@ function composeTooLong(title: string, body: string): boolean {
  * 이름(`propertyName` · `roomLabel`)은 고르기 화면이 준 값을 그대로 쓴다 — 건물 이름은 정규 이름(번역 전)이고 방 이름은
  * 표시용 이름이다. id 만 검사한다.
  */
+/**
+ * 활동 로그(docs/product/57). 제안은 참여자끼리만 보는 글이라 제목 · 본문 · 보류 사유 · 완료 메모 · 댓글은 넣지 않는다 —
+ * 무엇을 했는지(만들기 · 고치기 · 지우기 · 상태)만.
+ */
+async function logSuggestion(
+  session: AppSession,
+  action: string,
+  suggestionId: string,
+  extra: {
+    targetType?: string;
+    targetId?: string;
+    changes?: { field: string; before: string | null; after: string | null }[];
+    result?: "succeeded" | "failed";
+    errorCode?: string | null;
+    metadata?: Record<string, string | number | null>;
+  } = {},
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "suggestions",
+    action,
+    targetType: extra.targetType ?? "staff_suggestion",
+    targetId: extra.targetId ?? suggestionId,
+    changes: extra.changes,
+    result: extra.result,
+    errorCode: extra.errorCode ?? null,
+    metadata: { ...(extra.targetId ? { suggestion_id: suggestionId } : {}), ...(extra.metadata ?? {}) },
+  });
+}
+
 async function suggestionContextValid(organizationId: string, propertyId: string | null, roomId: string | null) {
   if (!propertyId && !roomId) return true;
   return linkedContextBelongsToOrg(organizationId, { propertyId, roomId, reservationId: null });
@@ -202,6 +235,11 @@ export async function createStaffSuggestion(formData: FormData) {
       redirect(`${NEW}?error=save_failed`);
     }
   }
+
+  await logSuggestion(session, "suggestion.create", id, {
+    changes: [{ field: "status", before: null, after: "submitted" }],
+    metadata: { references: references.length, images: imageUrls.length },
+  });
 
   // 받는 사람(created)과 참조된 사용자(referenced)에게 알린다. 작성자는 건너뛴다.
   await notifySuggestionParticipants(supabase, {
@@ -355,6 +393,9 @@ export async function updateStaffSuggestion(formData: FormData) {
     redirect(`${EDIT}?error=save_failed`);
   }
   const oldIds = new Set((oldRefsData ?? []) as string[]);
+  await logSuggestion(session, "suggestion.update", suggestionId, {
+    metadata: { recipient_changed: recipientId !== previousRecipientId ? 1 : 0, references: references.length },
+  });
 
   // 새로 추가된 참조 사용자에게 알린다.
   const added = references.filter((uid) => !oldIds.has(uid));
@@ -419,8 +460,12 @@ export async function deleteStaffSuggestion(formData: FormData): Promise<DeleteS
     .eq("created_by_user_id", session.user.id)
     .eq("status", "submitted")
     .select("id");
-  if (error) return { ok: false, error: "save_failed" };
+  if (error) {
+    await logSuggestion(session, "suggestion.delete", suggestionId, { result: "failed", errorCode: "save_failed" });
+    return { ok: false, error: "save_failed" };
+  }
   if (!deleted || deleted.length === 0) return { ok: false, error: "locked" };
+  await logSuggestion(session, "suggestion.delete", suggestionId);
 
   revalidatePath("/mobile/suggestions");
   redirect("/mobile/suggestions");
@@ -547,6 +592,11 @@ export async function createStaffSuggestionComment(
 
   // 댓글 작성자를 뺀 나머지 보이는 참여자(작성자 / 받는 사람 / 참조 사용자)에게 알린다.
   const commentId = (inserted as { id: string } | null)?.id ?? suggestionId;
+  await logSuggestion(session, "suggestion.comment_create", suggestionId, {
+    targetType: "staff_suggestion_comment",
+    targetId: commentId,
+    metadata: { images: imageUrls.length },
+  });
   await notifySuggestionParticipants(supabase, {
     organizationId: session.organization.id,
     suggestionId,
@@ -657,7 +707,16 @@ export async function deleteStaffSuggestionComment(
     .delete()
     .eq("id", commentId)
     .eq("organization_id", session.organization.id);
-  if (error) return { ok: false, error: "save_failed" };
+  const commentTarget = { targetType: "staff_suggestion_comment", targetId: commentId };
+  if (error) {
+    await logSuggestion(session, "suggestion.comment_delete", comment.suggestion_id, {
+      ...commentTarget,
+      result: "failed",
+      errorCode: "save_failed",
+    });
+    return { ok: false, error: "save_failed" };
+  }
+  await logSuggestion(session, "suggestion.comment_delete", comment.suggestion_id, commentTarget);
 
   revalidatePath(`/mobile/suggestions/${comment.suggestion_id}`);
   return { ok: true };
@@ -748,6 +807,9 @@ export async function updateStaffSuggestionStatus(
     .eq("id", suggestionId)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  await logSuggestion(session, "suggestion.status", suggestionId, {
+    changes: [{ field: "status", before: sug.status, after: targetStatus }],
+  });
 
   // 변경을 스레드 이벤트로 기록해, 댓글 시트에서 인라인 상태 로그를 보여줄 수 있게 한다.
   // 기록 줄은 부가 정보라 실패해도 상태 변경은 그대로 두고 서버 로그에만 남긴다(2026-12-02 — 예전엔 결과를 보지 않았다).

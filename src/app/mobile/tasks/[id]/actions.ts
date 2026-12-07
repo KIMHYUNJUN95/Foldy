@@ -56,6 +56,7 @@ import { isOwnerOrPlatformDeveloper } from "@/config/roles";
 import { newRequestImagesOwnedBy } from "@/lib/request-image-owners";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { bestEffortWrite, mustWrite } from "@/lib/db-write-guard";
+import { logTaskActivity, logTaskBulkActivity, taskEditChanges, taskSnapshot } from "@/lib/task-activity";
 import type { Database } from "@/types/database";
 
 type Session = NonNullable<Awaited<ReturnType<typeof getCurrentAppSession>>>;
@@ -158,6 +159,7 @@ export async function rescheduleOverdueTo(targetDate: string, taskIds: string[])
   const supabase = getSupabaseServiceClient();
   const orgId = session.organization.id;
   let ok = true;
+  const moved: TaskRecord[] = [];
   for (const t of overdue) {
     // 단발성만 — 반복은 isOverdueOwned 가 제외한다(회차별로 처리).
     const dueAt = new Date(`${date}T${t.timeLabel || "00:00"}:00+09:00`).toISOString();
@@ -166,7 +168,12 @@ export async function rescheduleOverdueTo(targetDate: string, taskIds: string[])
       supabase.from("tasks").update({ due_at: dueAt }).eq("id", t.id).eq("organization_id", orgId),
     );
     if (!saved) ok = false;
+    else moved.push(t);
   }
+  await logTaskBulkActivity(session, moved, "task.update", {
+    changes: moved.map((t) => ({ field: "due_date", before: tokyoDateOf(t.dueAt), after: date, subject: t.title })),
+    metadata: { bulk: "overdue_reschedule" },
+  });
   revalidatePath("/mobile/tasks");
   return { ok };
 }
@@ -193,8 +200,10 @@ export async function dismissOverdueTasks(taskIds: string[]): Promise<{ ok: bool
     .eq("organization_id", orgId);
   if (error) {
     console.error("[dismissOverdueTasks] update failed:", error.message);
+    await logTaskBulkActivity(session, overdue, "task.delete", { result: "failed", errorCode: "delete_failed" });
     return { ok: false };
   }
+  await logTaskBulkActivity(session, overdue, "task.delete", { metadata: { bulk: "overdue_dismiss" } });
   revalidatePath("/mobile/tasks");
   return { ok: true };
 }
@@ -233,6 +242,9 @@ export async function skipOccurrenceOn(taskId: string, occurrenceDate: string): 
   // 판정은 «없을 때만 넣기» 쓰기 한 번이 한다(2026-11-25) — 읽고 쓰는 사이에 들어온 완료를 덮어쓰지 않게.
   const skipped = await skipOccurrenceIfOpen({ taskId: id, organizationId, occurrenceDate: date });
   if (skipped !== "skipped") return { ok: false };
+  await logTaskActivity(session, task, "task.occurrence_skip", {
+    changes: [{ field: "skipped", before: false, after: true, subject: { date } }],
+  });
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   return { ok: true };
@@ -251,6 +263,9 @@ export async function unskipOccurrenceOn(taskId: string, occurrenceDate: string)
   const { session, task } = await requireSessionAndTask(id);
   if (!isOccurrenceDate(task, date)) return { ok: false };
   if (!(await clearSkippedOccurrenceState(id, date, session.organization.id))) return { ok: false };
+  await logTaskActivity(session, task, "task.occurrence_unskip", {
+    changes: [{ field: "skipped", before: true, after: false, subject: { date } }],
+  });
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   return { ok: true };
@@ -430,6 +445,21 @@ export async function updateTaskCore(formData: FormData) {
     title,
     `task_edited:${id}:${Date.now()}`,
   );
+  const edit = taskEditChanges(taskSnapshot(task), {
+    title,
+    description: description || null,
+    tags,
+    priority: update.priority,
+    dueAt,
+    scheduledDate: sched,
+    timeLabel,
+    recurrenceRule: nextRecurrenceRule,
+    imageCount: imageUrls.length,
+  });
+  await logTaskActivity(session, task, "task.update", {
+    changes: edit.changes,
+    ...(edit.fieldsChanged.length ? { metadata: { fields_changed: edit.fieldsChanged } } : {}),
+  });
   redirect(detailPath(id));
 }
 
@@ -458,6 +488,7 @@ export async function moveTaskToInbox(taskId: string): Promise<MoveToInboxResult
       .eq("organization_id", session.organization.id),
   );
   if (!moved) return { ok: false, reason: "save_failed" };
+  await logTaskActivity(session, task, "task.project_remove");
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   revalidateProjectPath(task.projectId);
@@ -507,6 +538,7 @@ export async function restoreTaskToProject(
       .eq("organization_id", session.organization.id),
   );
   if (!restored) return { ok: false };
+  await logTaskActivity(session, { ...task, projectId: pid }, "task.project_add");
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   revalidateProjectPath(pid);
@@ -579,6 +611,11 @@ export async function moveTaskToToday(formData: FormData) {
   }
   // 실패하면 스와이프해도 카드가 안 움직인다 — 조용히 목록으로 돌려보내면 「앱이 고장났다」로 읽힌다.
   const moved = await writeMoveTo(task, session.organization.id, today, "moveTaskToToday");
+  if (moved) {
+    await logTaskActivity(session, task, "task.update", {
+      changes: [{ field: "due_date", before: taskAnchorDate(task), after: today }],
+    });
+  }
   redirect(listPathForView(formData, moved ? undefined : "save_failed"));
 }
 
@@ -599,6 +636,11 @@ export async function moveTaskToTomorrow(formData: FormData) {
     redirect(listPathForView(formData, "duplicate_occurrence"));
   }
   const moved = await writeMoveTo(task, session.organization.id, tomorrow, "moveTaskToTomorrow");
+  if (moved) {
+    await logTaskActivity(session, task, "task.update", {
+      changes: [{ field: "due_date", before: taskAnchorDate(task), after: tomorrow }],
+    });
+  }
   redirect(listPathForView(formData, moved ? undefined : "save_failed"));
 }
 
@@ -672,6 +714,7 @@ export async function completeTask(
       task.title,
       `task_completed:${id}:${Date.now()}`,
     );
+    await logTaskActivity(session, task, "task.complete", { metadata: { occurrence_date: occ } });
     revalidatePath("/mobile/tasks");
     revalidatePath(detailPath(id));
     revalidateProjectPath(task.projectId);
@@ -714,6 +757,7 @@ export async function completeTask(
     task.title,
     `task_completed:${id}:${Date.now()}`,
   );
+  await logTaskActivity(session, task, "task.complete");
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   revalidateProjectPath(task.projectId);
@@ -750,6 +794,7 @@ export async function reopenTask(
           body: occ, // 어느 회차를 다시 열었는지(업무일지 상쇄용, completeTask 참고)
         })
     );
+    await logTaskActivity(session, task, "task.reopen", { metadata: { occurrence_date: occ } });
     revalidatePath("/mobile/tasks");
     revalidatePath(detailPath(id));
     revalidateProjectPath(task.projectId);
@@ -781,6 +826,7 @@ export async function reopenTask(
         update_type: "reopened",
       }),
     );
+    await logTaskActivity(session, task, "task.reopen");
   }
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
@@ -837,6 +883,9 @@ export async function setTaskProgress(
     });
   }
   await bestEffortWrite("task_updates: insert", supabase.from("task_updates").insert(logs));
+  await logTaskActivity(session, task, task.status === "completed" ? "task.reopen" : "task.progress", {
+    changes: [{ field: "in_progress", before: task.status === "in_progress", after: inProgress }],
+  });
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   revalidateProjectPath(task.projectId);
@@ -862,10 +911,10 @@ export async function shareTaskWithUsers(formData: FormData) {
     redirect(detailPath(id, "forbidden"));
   }
   const requested = parseStringArray(cleanText(formData.get("shareJson")));
-  const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
+  const shareNames = new Map((await getShareableUsers(session)).map((u) => [u.id, u.name]));
   const existing = new Set(task.participants.map((p) => p.userId));
   const newIds = Array.from(new Set(requested)).filter(
-    (uid) => uid !== session.user.id && allowed.has(uid) && !existing.has(uid),
+    (uid) => uid !== session.user.id && shareNames.has(uid) && !existing.has(uid),
   );
   if (newIds.length === 0) {
     redirect(detailPath(id));
@@ -919,6 +968,10 @@ export async function shareTaskWithUsers(formData: FormData) {
     task.title,
     `task_shared:${id}`,
   );
+  await logTaskActivity(session, task, "task.participants", {
+    changes: newIds.map((uid) => ({ field: "participant", before: null, after: shareNames.get(uid) ?? null })),
+    auditable: true,
+  });
   redirect(detailPath(id));
 }
 
@@ -942,6 +995,10 @@ export async function removeTaskParticipant(formData: FormData) {
         .eq("id", id)
         .eq("organization_id", session.organization.id),
     );
+    await logTaskActivity(session, task, "task.delete", {
+      metadata: { via: "author_leave" },
+      ...(deleted ? {} : { result: "failed" as const, errorCode: "delete_failed" }),
+    });
     redirect(deleted ? `/mobile/tasks?deleted=${id}` : detailPath(id, "save_failed"));
   }
 
@@ -974,6 +1031,11 @@ export async function removeTaskParticipant(formData: FormData) {
       supabase.from("tasks").update({ is_shared: false }).eq("id", id).eq("organization_id", session.organization.id),
     );
   }
+  await logTaskActivity(session, task, removingSelf ? "task.leave" : "task.participants", {
+    changes: [
+      { field: "participant", before: task.participants.find((p) => p.userId === targetUserId)?.name ?? null, after: null },
+    ],
+  });
 
   // 스스로 빠진 참여자는 더는 그 할 일을 보지 못한다.
   if (removingSelf) {
@@ -995,8 +1057,10 @@ export async function deleteTask(formData: FormData) {
     .eq("id", id)
     .eq("organization_id", session.organization.id);
   if (error) {
+    await logTaskActivity(session, task, "task.delete", { result: "failed", errorCode: "delete_failed" });
     redirect(detailPath(id, "delete_failed"));
   }
+  await logTaskActivity(session, task, "task.delete");
   // ?deleted=<id> → 목록이 restoreTask 를 부르는 "삭제했습니다 · 실행 취소" 토스트를 보여준다.
   redirect(`/mobile/tasks?deleted=${id}`);
 }
@@ -1011,11 +1075,13 @@ export async function restoreTask(taskId: string): Promise<{ ok: boolean }> {
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
     .from("tasks")
-    .select("created_by_user_id, project_id")
+    .select("created_by_user_id, project_id, title, is_shared")
     .eq("id", id)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
-  const row = data as { created_by_user_id: string; project_id: string | null } | null;
+  const row = data as
+    | { created_by_user_id: string; project_id: string | null; title: string; is_shared: boolean }
+    | null;
   if (!row) return { ok: false };
   // 작성자 · 프로젝트 주인 · 개발자이면서 열 수 있는 할 일만(canDeleteOrRestoreTask, 2026-11-25 — 관리자와 같은 판정).
   // 범위는 소프트 삭제된 행도 담는다. 프로젝트를 나간 작성자는 그 프로젝트 할 일을 되살리지 못한다.
@@ -1026,6 +1092,7 @@ export async function restoreTask(taskId: string): Promise<{ ok: boolean }> {
     .eq("id", id)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false };
+  await logTaskActivity(session, { id, title: row.title, isShared: row.is_shared, projectId: row.project_id }, "task.restore");
   revalidatePath("/mobile/tasks");
   return { ok: true };
 }
@@ -1061,20 +1128,26 @@ async function manageableListTaskIds(
   session: Parameters<typeof getTaskScope>[0],
   ids: string[],
   supabase: ReturnType<typeof getSupabaseServiceClient>,
-): Promise<string[] | null> {
+): Promise<{ ids: string[]; rows: ListTaskRow[] } | null> {
   const { data, error } = await supabase
     .from("tasks")
-    .select("id, created_by_user_id, project_id")
+    .select("id, created_by_user_id, project_id, title, is_shared")
     .in("id", ids)
     .eq("organization_id", session.organization.id);
   if (error) {
     console.error("[manageableListTaskIds] read failed:", error.message);
     return null;
   }
-  return manageableRows(
-    session,
-    (data ?? []) as Array<{ id: string; created_by_user_id: string; project_id: string | null }>,
-  );
+  const rows = (data ?? []) as ListTaskRow[];
+  return { ids: await manageableRows(session, rows), rows };
+}
+
+type ListTaskRow = { id: string; created_by_user_id: string; project_id: string | null; title: string; is_shared: boolean };
+
+function listLogTargets(rows: ListTaskRow[], ids: readonly string[]) {
+  return rows
+    .filter((r) => ids.includes(r.id))
+    .map((r) => ({ id: r.id, title: r.title, isShared: r.is_shared, projectId: r.project_id }));
 }
 
 /**
@@ -1101,8 +1174,9 @@ export async function deleteTasksInList(
     redirect("/mobile");
   }
   const supabase = getSupabaseServiceClient();
-  const targetIds = await manageableListTaskIds(session, ids, supabase);
-  if (!targetIds) return { deletedIds: [], failed: true };
+  const manageable = await manageableListTaskIds(session, ids, supabase);
+  if (!manageable) return { deletedIds: [], failed: true };
+  const targetIds = manageable.ids;
   if (targetIds.length === 0) return { deletedIds: [] };
   // 실제로 지워진 id 만 돌려준다 — 목록에서 남의 작업을 같이 골랐어도 그건 안 지워지므로,
   // "실행 취소" 가 지우지도 않은 작업을 되살리려 하면 안 된다(콘솔 `bulkDeleteConsoleTasks` 와 동일).
@@ -1115,9 +1189,15 @@ export async function deleteTasksInList(
   revalidatePath("/mobile/tasks");
   if (error) {
     console.error("[deleteTasksInList] write failed:", error.message);
+    await logTaskBulkActivity(session, listLogTargets(manageable.rows, targetIds), "task.delete", {
+      result: "failed",
+      errorCode: "delete_failed",
+    });
     return { deletedIds: [], failed: true };
   }
-  return { deletedIds: ((data ?? []) as Array<{ id: string }>).map((r) => r.id) };
+  const deletedIds = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+  await logTaskBulkActivity(session, listLogTargets(manageable.rows, deletedIds), "task.delete");
+  return { deletedIds };
 }
 
 /**
@@ -1134,8 +1214,9 @@ export async function restoreTasksInList(taskIds: string[]): Promise<{ ok: boole
   const supabase = getSupabaseServiceClient();
   // 삭제와 같은 대상만 되살린다(`manageableListTaskIds`) — 개발자도 열 수 있는 작업(getTaskScope)만,
   // 나간 프로젝트의 내 할 일은 빠진다(2026-11-25).
-  const targetIds = await manageableListTaskIds(session, ids, supabase);
-  if (!targetIds || targetIds.length === 0) return { ok: false };
+  const manageable = await manageableListTaskIds(session, ids, supabase);
+  const targetIds = manageable?.ids ?? [];
+  if (!manageable || targetIds.length === 0) return { ok: false };
   const restored = await mustWrite(
     "tasks: bulk restore",
     supabase
@@ -1144,6 +1225,7 @@ export async function restoreTasksInList(taskIds: string[]): Promise<{ ok: boole
       .in("id", targetIds)
       .eq("organization_id", session.organization.id),
   );
+  if (restored) await logTaskBulkActivity(session, listLogTargets(manageable.rows, targetIds), "task.restore");
   revalidatePath("/mobile/tasks");
   return { ok: restored };
 }
@@ -1295,5 +1377,6 @@ export async function addTaskUpdate(formData: FormData) {
     task.title,
     `task_note:${id}:${Date.now()}`,
   );
+  await logTaskActivity(session, task, "task.comment", { metadata: { photo_count: imageUrls.length } });
   redirect(detailPath(id));
 }

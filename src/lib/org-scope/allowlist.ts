@@ -221,6 +221,6 @@ export const ORG_SCOPE_DYNAMIC_FROM: Readonly<Record<string, number>> = {
   "src/lib/complaints.ts": 4, // 연결 대상 표(assertLinksInOrg · findBySubmission · insertOnce)
   "src/lib/guest-messages/task-link-server.ts": 2, // 할 일 연결 대상 표
   "src/lib/request-resend.ts": 1, // isOwnResentRequest
-  "src/lib/room-links-write.ts": 5, // 방 연결 표(rooms · room_link_rooms)
+  "src/lib/room-links-write.ts": 4, // 링크 표(room_listing_links · building_listing_links) 쓰기 4곳
   "src/lib/task-linked-context.ts": 1, // 연결 대상 확인
 };

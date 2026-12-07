@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import { activityRoomsList } from "@/lib/activity-log-model";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { canWriteOpsCalendar } from "@/lib/ops-admin";
 import { hasOrganizationContext } from "@/lib/session";
@@ -30,7 +32,32 @@ async function writeContext() {
   if (!auth.ok) return null;
   const { session } = auth;
   if (!hasOrganizationContext(session) || !canWriteOpsCalendar(session)) return null;
-  return { organizationId: session.organization.id, supabase: getSupabaseServiceClient() };
+  return {
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    supabase: getSupabaseServiceClient(),
+  };
+}
+
+type WriteContext = NonNullable<Awaited<ReturnType<typeof writeContext>>>;
+
+/** 활동 로그(docs/product/57) — 건물 · 방 이름은 정규 이름 그대로(화면이 번역). */
+async function logRule(
+  ctx: WriteContext,
+  entry: { action: string; targetType: string; targetId: string | null; field: string; value: boolean; metadata: Record<string, string | string[] | number> },
+) {
+  await logActivityAfterResponse({
+    organizationId: ctx.organizationId,
+    actorUserId: ctx.actorUserId,
+    actorName: ctx.actorName,
+    feature: "settings",
+    action: entry.action,
+    targetType: entry.targetType,
+    targetId: entry.targetId,
+    changes: [{ field: entry.field, before: !entry.value, after: entry.value }],
+    metadata: entry.metadata,
+  });
 }
 
 /** 규칙을 읽는 화면 — 판매 캘린더(PC · 모바일) · 매출 · 가동률 · 대시보드 홈 · 이 설정 화면. */
@@ -60,12 +87,20 @@ export async function setPropertyRule(input: { propertyId: string; rule: Propert
     .eq("id", input.propertyId)
     .eq("organization_id", ctx.organizationId)
     .neq("status", "archived")
-    .select("id");
+    .select("id, name");
   if (error) {
     console.error("[sales-calendar-rules] property rule save failed", error.code);
     return { ok: false, error: "save_failed" };
   }
   if (!data || data.length === 0) return { ok: false, error: "not_found" };
+  await logRule(ctx, {
+    action: "settings.sales_property_rule",
+    targetType: "property",
+    targetId: input.propertyId,
+    field: input.rule === "urgent_vacant" ? "exclude_from_urgent_vacant" : "exclude_from_sales_total",
+    value: input.value,
+    metadata: { building_name: data[0].name },
+  });
   revalidateRuleScreens();
   return { ok: true };
 }
@@ -86,7 +121,11 @@ export async function setRoomsLarge(input: { roomIds: string[]; value: boolean }
     return { ok: false, error: "invalid" };
   }
   // 전부 이 회사 것인지 먼저 본다 — 일부만 바뀌는 일이 없게.
-  const owned = await ctx.supabase.from("rooms").select("id").in("id", roomIds).eq("organization_id", ctx.organizationId);
+  const owned = await ctx.supabase
+    .from("rooms")
+    .select("id, room_label, properties(name)")
+    .in("id", roomIds)
+    .eq("organization_id", ctx.organizationId);
   if (owned.error) {
     console.error("[sales-calendar-rules] large room check failed", owned.error.code);
     return { ok: false, error: "save_failed" };
@@ -103,6 +142,17 @@ export async function setRoomsLarge(input: { roomIds: string[]; value: boolean }
     return { ok: false, error: "save_failed" };
   }
   if (!data || data.length === 0) return { ok: false, error: "not_found" };
+  const roomLabels = (owned.data ?? []).map((room) =>
+    [room.properties?.name, room.room_label].filter(Boolean).join(" "),
+  );
+  await logRule(ctx, {
+    action: "settings.sales_room_large",
+    targetType: "room",
+    targetId: roomIds.length === 1 ? roomIds[0] : null,
+    field: "is_large",
+    value: input.value,
+    metadata: { rooms: activityRoomsList(roomLabels), count: roomIds.length },
+  });
   revalidateRuleScreens();
   return { ok: true };
 }

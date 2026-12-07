@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { buildAdminExportMeta } from "@/lib/admin-export-meta";
 import type { AdminReportExportResult, AdminWorkbookExportResult } from "@/lib/admin-export-result";
@@ -42,6 +43,27 @@ async function load(ym: string): Promise<Loaded> {
   return { ok: true, data, printLabel: buildAdminExportMeta(session).shared.exportPrint };
 }
 
+/** 급여 파일이 나간 순간을 남긴다 — 금액 · 이름은 넣지 않고 종류 · 형식 · 달 · 사람 수만. */
+async function logExport(
+  kind: "payroll_book" | "tax_accountant" | "payslips",
+  format: "xlsx" | "pdf",
+  ym: string,
+  rows: number,
+  userIds?: readonly string[],
+) {
+  const session = await getCurrentAppSession().catch(() => null); // 기록용 — 실패해도 본 작업 결과를 바꾸지 않는다
+  if (!session || !hasOrganizationContext(session)) return;
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "payroll",
+    action: "payroll_export",
+    targetType: "payroll_export",
+    targetId: ym,
+    metadata: { kind, format, ym, rows, subject_user_ids: userIds ? [...userIds] : null },
+  });
+}
+
 function bookOf(data: PayrollPrepData) {
   return buildPayrollBook({
     ym: data.ym,
@@ -71,6 +93,7 @@ export async function exportPayrollBookWorkbook(ym: string): Promise<AdminWorkbo
     const r = await load(ym);
     if (!r.ok) return r;
     const base64 = await renderWorkbookBase64(bookOf(r.data));
+    await logExport("payroll_book", "xlsx", r.data.ym, r.data.rows.length);
     return { ok: true, filename: payrollBookFilename(r.data.payday.date), base64, rowCount: r.data.rows.length };
   } catch {
     return { ok: false, reason: "error" };
@@ -93,6 +116,7 @@ export async function exportPayrollBookReport(ym: string): Promise<AdminReportEx
       printLabel: r.printLabel,
       lang: "ja",
     });
+    await logExport("payroll_book", "pdf", r.data.ym, r.data.rows.length);
     return { ok: true, html, rowCount: r.data.rows.length };
   } catch {
     return { ok: false, reason: "error" };
@@ -104,6 +128,7 @@ export async function exportTaxAccountantWorkbook(ym: string): Promise<AdminWork
     const r = await load(ym);
     if (!r.ok) return r;
     const base64 = await renderWorkbookBase64(buildTaxAccountantBook({ ym: r.data.ym, rows: r.data.rows }));
+    await logExport("tax_accountant", "xlsx", r.data.ym, r.data.rows.length);
     return { ok: true, filename: taxAccountantFilename(r.data.payday.date), base64, rowCount: r.data.rows.length };
   } catch {
     return { ok: false, reason: "error" };
@@ -120,6 +145,7 @@ export async function exportTaxAccountantReport(ym: string): Promise<AdminReport
       printLabel: r.printLabel,
       lang: "ja",
     });
+    await logExport("tax_accountant", "pdf", r.data.ym, r.data.rows.length);
     return { ok: true, html, rowCount: r.data.rows.length };
   } catch {
     return { ok: false, reason: "error" };
@@ -148,6 +174,7 @@ export async function exportPayslipsWorkbook(ym: string, userIds: string[]): Pro
     const r = await loadPicked(ym, userIds);
     if (!r.ok) return r;
     const base64 = await renderWorkbookBase64(r.sheets);
+    await logExport("payslips", "xlsx", r.data.ym, r.rows.length, r.rows.map((row) => row.userId));
     return { ok: true, filename: payslipFilename(r.data.ym, r.rows), base64, rowCount: r.rows.length };
   } catch {
     return { ok: false, reason: "error" };
@@ -164,6 +191,7 @@ export async function exportPayslipsReport(ym: string, userIds: string[]): Promi
       printLabel: r.printLabel,
       lang: "ja",
     });
+    await logExport("payslips", "pdf", r.data.ym, r.rows.length, r.rows.map((row) => row.userId));
     return { ok: true, html, rowCount: r.rows.length };
   } catch {
     return { ok: false, reason: "error" };

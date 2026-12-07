@@ -12,6 +12,7 @@ import {
   normalizePathForSurface,
 } from "@/lib/surface-routing";
 import { forgetTrustedDevice } from "@/lib/attendance-trusted-device";
+import { logAccountEvent, logLoginSucceeded } from "@/lib/activity-log-login";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
@@ -313,6 +314,7 @@ export async function signInWithEmailPassword(formData: FormData) {
   }
 
   // state.status === "ready"
+  await logLoginSucceeded("password");
   redirect(next || normalizePathForSurface(state.redirectTo, surface));
 }
 
@@ -465,6 +467,8 @@ export async function updatePassword(formData: FormData) {
 
   if (error) redirect(`${errorBase}&error=${mapSupabaseError(error.message)}`);
 
+  await logAccountEvent("account.password_change", { via_mail_link: fromMailLink });
+
   if (fromMailLink && typeof claims?.email === "string" && claims.email && typeof claims.sub === "string") {
     await unlockAccount({
       email: claims.email,
@@ -552,6 +556,8 @@ export async function getNativeGoogleSignInUrl(
 }
 
 export async function signOut(formData?: FormData) {
+  // 세션이 닫히기 전에 누가 어느 회사에서 나갔는지 잡는다.
+  await logAccountEvent("account.logout");
   const supabase = await getSupabaseServerClient();
   // 이 기기만(`scope: "local"`). 인자 없는 signOut() 은 기본이 global 이라 그 사람의 **모든 기기** 세션이 끊겼다 —
   // PC 에서 로그아웃하면 휴대폰 앱이 다음 요청에서 refresh_token_not_found 로 로그인 화면으로 튕겼다(2026-12-07 Vercel 로그).

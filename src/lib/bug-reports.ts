@@ -371,7 +371,7 @@ export async function updateBugReportStatus(input: {
   session: AppSession;
   id: string;
   status: BugStatus;
-}): Promise<void> {
+}): Promise<{ previousStatus: string } | null> {
   const { session, id, status } = input;
   const organizationId = requireOrg(session);
 
@@ -380,7 +380,7 @@ export async function updateBugReportStatus(input: {
 
   const existing = await loadReportForWrite(id, organizationId);
   if (!existing) throw new Error("not_found");
-  if (existing.status === status) return;
+  if (existing.status === status) return null;
 
   const now = new Date().toISOString();
   const patch: Database["public"]["Tables"]["bug_reports"]["Update"] = {
@@ -419,6 +419,7 @@ export async function updateBugReportStatus(input: {
     actorUserId: session.user.id,
     organizationId,
   });
+  return { previousStatus: existing.status };
 }
 
 const SELECT_COLS =

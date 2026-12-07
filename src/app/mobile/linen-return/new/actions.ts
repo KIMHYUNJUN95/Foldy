@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import {
   getActiveLinenItems,
   isKnownBuilding,
@@ -103,6 +105,27 @@ export async function createLinenReturnRecord(formData: FormData) {
 
   const result = (data ?? {}) as { record_id?: string; merged?: boolean };
   const recordId = result.record_id ?? submissionId;
+
+  // 메모 본문 · 사진 주소는 남기지 않는다(있는지 · 장 수만). 같은 날 기록에 합쳐졌으면 merged.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name ?? null,
+    feature: "linen",
+    action: "linen_return.create",
+    targetType: "linen_return_record",
+    targetId: recordId,
+    targetLabel: building,
+    metadata: {
+      surface: "mobile",
+      building_name: building,
+      merged: Boolean(result.merged),
+      lines: parsed.lines.map((l) => ({ item_id: l.itemId, quantity: l.quantity })),
+      total_quantity: parsed.lines.reduce((sum, l) => sum + l.quantity, 0),
+      photo_count: imageUrls.length,
+      has_note: Boolean(note),
+    },
+  });
 
   // 건물 목록으로 돌아가 거기서 완료 연출을 보여준다(created=<id> 가 영향받은 행을 강조).
   // merged=1 — 완료 화면이 「오늘 등록한 기록에 합쳐졌어요」를 보여 준다(2026-10-14 화이트 리디자인).

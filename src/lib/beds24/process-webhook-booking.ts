@@ -35,6 +35,13 @@ import {
   type WebhookOrganizationPin,
 } from "@/lib/beds24/webhook-organization";
 
+/** 활동 로그 대상 방 — 「건물 방」(정규 이름, 화면이 번역). 방을 모르면 null. */
+function activityPlaceLabel(propertyName: string | null | undefined, roomLabel: string): string | null {
+  if (!roomLabel || roomLabel === "(unknown)") return null;
+  const building = propertyName?.trim();
+  return building && !roomLabel.startsWith(`${building} `) ? `${building} ${roomLabel}` : roomLabel;
+}
+
 export type WebhookBookingActivity = {
   organizationId: string;
   kind: "created" | "updated" | "cancelled";
@@ -696,7 +703,7 @@ export async function processBeds24WebhookBooking(params: {
         organizationId,
         kind: "cancelled",
         guestName: guestName ?? null,
-        roomLabel: storedRoomLabel === "(unknown)" ? null : storedRoomLabel,
+        roomLabel: activityPlaceLabel(propertyName, storedRoomLabel),
         checkInDate: checkInDate ?? null,
         checkOutDate: checkOutDate ?? null,
       },
@@ -790,7 +797,7 @@ export async function processBeds24WebhookBooking(params: {
             organizationId,
             kind: "created",
             guestName,
-            roomLabel: storedRoomLabel === "(unknown)" ? null : storedRoomLabel,
+            roomLabel: activityPlaceLabel(propertyName, storedRoomLabel),
             checkInDate,
             checkOutDate,
           }
@@ -799,7 +806,7 @@ export async function processBeds24WebhookBooking(params: {
               organizationId,
               kind: "updated",
               guestName,
-              roomLabel: storedRoomLabel === "(unknown)" ? null : storedRoomLabel,
+              roomLabel: activityPlaceLabel(propertyName, storedRoomLabel),
               checkInDate,
               checkOutDate,
               changes: upsertResult.changes,

@@ -5,6 +5,10 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { stuckSendingOrFilter } from "@/lib/task-report-stuck";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import { tokyoHm } from "@/lib/dashboard-format";
+import { tokyoDateOf } from "@/lib/tokyo-date";
+import type { ActivityChange } from "@/lib/activity-log-model";
 import {
   generateDailyReport,
   sendDailyReportToSlack,
@@ -42,6 +46,32 @@ type Row = { status: string; send_at: string; sent_at: string | null; error: str
 
 function view(row: Row): ReportScheduleView {
   return { status: row.status as ReportScheduleStatus, sendAt: row.send_at, sentAt: row.sent_at, error: row.error, ...(row.body ? { body: row.body } : {}) };
+}
+
+/** 보낼 시각 표시값(도쿄 「YYYY-MM-DD HH:mm」) — 48시간 안이라 날짜까지 남긴다. */
+function sendAtLabel(iso: string | null): string | null {
+  if (!iso) return null;
+  return `${tokyoDateOf(iso) ?? ""} ${tokyoHm(iso)}`.trim();
+}
+
+/** 업무일지 예약 · 예약 취소 로그(docs/product/57) — 본문은 남기지 않는다. */
+async function logReportSchedule(
+  session: NonNullable<Awaited<ReturnType<typeof me>>>,
+  day: string,
+  action: "daily_report.schedule" | "daily_report.schedule_cancel",
+  changes: ActivityChange[],
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name ?? null,
+    feature: "daily_report",
+    action,
+    targetType: "daily_report",
+    targetLabel: day,
+    changes,
+    metadata: { date: day },
+  });
 }
 
 async function me() {
@@ -132,13 +162,14 @@ export async function scheduleDailyReport(date: string, editedText: string, send
   await releaseStuckSending(service, session.organization.id, session.user.id, day);
   const { data: active, error: activeError } = await service
     .from("task_report_schedules")
-    .select("id, status")
+    .select("id, status, send_at")
     .eq("user_id", session.user.id)
     .eq("organization_id", session.organization.id)
     .eq("report_date", day)
     .in("status", ["scheduled", "sending"]);
   if (activeError) return { ok: false, reason: "error" };
-  const activeRows = (active ?? []) as { id: string; status: string }[];
+  const activeRows = (active ?? []) as { id: string; status: string; send_at: string }[];
+  const newSendAt = new Date(sendAt).toISOString();
   if (activeRows.some((row) => row.status === "sending")) return { ok: false, reason: "busy" };
 
   // 살아 있는 예약이 있으면 **그 행을 고쳐 쓴다**(2026-10-26). 예전엔 «취소 → 새로 넣기» 두 단계라 넣기가
@@ -160,6 +191,9 @@ export async function scheduleDailyReport(date: string, editedText: string, send
       return { ok: false, reason: "error" };
     }
     if (!updated) return { ok: false, reason: "busy" };
+    await logReportSchedule(session, day, "daily_report.schedule", [
+      { field: "time", before: sendAtLabel(activeRows[0].send_at), after: sendAtLabel(newSendAt) },
+    ]);
     revalidatePath("/mobile/tasks");
     revalidatePath("/admin/tasks");
     return { ok: true, schedule: view(updated as Row) };
@@ -182,6 +216,9 @@ export async function scheduleDailyReport(date: string, editedText: string, send
     console.warn("[report-schedule] insert failed:", error?.message);
     return { ok: false, reason: "error" };
   }
+  await logReportSchedule(session, day, "daily_report.schedule", [
+    { field: "time", before: null, after: sendAtLabel(newSendAt) },
+  ]);
   revalidatePath("/mobile/tasks");
   revalidatePath("/admin/tasks");
   return { ok: true, schedule: view(data as Row) };
@@ -191,14 +228,21 @@ export async function cancelDailyReportSchedule(date: string): Promise<{ ok: boo
   const day = String(date ?? "").trim();
   const session = await me();
   if (!session || !isDay(day)) return { ok: false };
-  const { error } = await getSupabaseServiceClient()
+  const { data: cancelled, error } = await getSupabaseServiceClient()
     .from("task_report_schedules")
     .update({ status: "cancelled" })
     .eq("user_id", session.user.id)
     .eq("organization_id", session.organization.id)
     .eq("report_date", day)
-    .eq("status", "scheduled");
+    .eq("status", "scheduled")
+    .select("send_at");
   if (error) return { ok: false };
+  const cancelledAt = ((cancelled ?? []) as { send_at: string }[])[0]?.send_at ?? null;
+  if (cancelledAt) {
+    await logReportSchedule(session, day, "daily_report.schedule_cancel", [
+      { field: "time", before: sendAtLabel(cancelledAt), after: null },
+    ]);
+  }
   revalidatePath("/mobile/tasks");
   revalidatePath("/admin/tasks");
   return { ok: true };

@@ -6,6 +6,7 @@ import { canAccessMobileCleaning, getCleaningOperatingDateKey } from "@/lib/clea
 import { getCleaningTargets } from "@/lib/cleaning-targets";
 import { closeStaleSessionCore, completeSessionCore, startSessionCore } from "@/lib/cleaning-session-ops";
 import { signalCleaningAssignChange } from "@/lib/cleaning-assign/live";
+import { logCleaningActivity } from "@/lib/cleaning-activity";
 import { cleaningListStart, sessionCloseFields } from "@/lib/cleaning-assign/room-rules";
 import { getCurrentAppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -96,12 +97,12 @@ export async function cancelCleaningSession(formData: FormData) {
   const supabase = await getSupabaseServerClient();
   const { data: rawData, error } = await supabase
     .from("cleaning_sessions")
-    .select("id, status, staff_user_id, started_at, cleaning_date")
+    .select("id, status, staff_user_id, started_at, cleaning_date, room_label")
     .eq("id", sessionId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
 
-  const sessionRow = rawData as { id: string; status: string; staff_user_id: string; started_at: string; cleaning_date: string } | null;
+  const sessionRow = rawData as { id: string; status: string; staff_user_id: string; started_at: string; cleaning_date: string; room_label: string } | null;
 
   if (error || !sessionRow) {
     redirectWithError("active_not_found");
@@ -153,6 +154,13 @@ export async function cancelCleaningSession(formData: FormData) {
 
   // 관리자 청소 현황판이 새로고침 없이 「청소 중」을 지우게.
   await signalCleaningAssignChange(session.organization.id).catch(() => undefined);
+  // redirect 전 — `logActivityAfterResponse` 가 헤더를 먼저 읽고 넣기는 응답 뒤로 미룬다.
+  await logCleaningActivity(session, "cleaning.cancel", {
+    targetType: "cleaning_session",
+    targetId: sessionRow.id,
+    targetLabel: sessionRow.room_label,
+    metadata: { room: sessionRow.room_label, date: sessionRow.cleaning_date, others: cancellingOthers },
+  });
   redirect(`${cleaningPath}?cancelled=1&n=${noticeNonce()}`);
 }
 

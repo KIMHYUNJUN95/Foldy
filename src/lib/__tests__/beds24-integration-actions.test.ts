@@ -29,6 +29,8 @@ function session(caps: string[] = ["admin_web.access", "integrations.read", "int
   return { capabilities: caps, organization: { id: orgId }, user: { id: "11111111-0000-4000-8000-000000000001", role: "owner" } };
 }
 
+const activityLog = vi.hoisted(() => vi.fn(async (entry: Record<string, unknown>) => void entry));
+vi.mock("@/lib/activity-log", () => ({ logActivity: activityLog, logActivityAfterResponse: activityLog }));
 vi.mock("@/lib/admin-session", () => ({ getAdminSessionForApi: async () => state.auth }));
 vi.mock("@/lib/session", () => ({
   hasOrganizationContext: (s: { organization: { id: string } }) => s.organization.id !== "platform",
@@ -249,6 +251,25 @@ describe("disconnectBeds24Connection — 바꾸기 권한", () => {
     expect(state.rows[0].status).toBe("disconnected");
     expect(state.secrets.size).toBe(0);
     expect(state.fetchCalls.filter((c) => c.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("활동 로그: 끊기는 integration.beds24_disconnect 한 줄 · 토큰 없음", async () => {
+    activityLog.mockClear();
+    state.rows = [row(RES_ID, "reservations")];
+    state.secrets.set(`${ORG}:reservations`, REFRESH);
+    await disconnectBeds24Connection({ integrationId: RES_ID });
+    const entries = activityLog.mock.calls.map(([e]) => e);
+    expect(entries).toEqual([
+      expect.objectContaining({
+        organizationId: ORG,
+        feature: "integrations",
+        action: "integration.beds24_disconnect",
+        targetType: "beds24_integration",
+        targetId: RES_ID,
+        result: "succeeded",
+      }),
+    ]);
+    for (const s of SECRETS) expect(JSON.stringify(entries)).not.toContain(s);
   });
 
   it("read 만 있으면 forbidden · 아무것도 안 바뀜", async () => {

@@ -67,6 +67,9 @@ export function legacyFeatureForAction(action: string): ActivityFeature {
   if (action.startsWith("payroll_") || action.startsWith("org_payroll_")) return "payroll";
   if (action.startsWith("linen_")) return "linen";
   if (action.startsWith("task_daily_report_")) return "daily_report";
+  if (action.startsWith("staff_document.")) return "staff_documents";
+  if (action.startsWith("checkin.")) return "checkin";
+  if (action.startsWith("recruit.")) return "hiring";
   return "other";
 }
 
@@ -277,8 +280,12 @@ export type ActivityTextContext = {
   localeTag: string;
   /** 회사 통화(ISO 4217). 못 읽었으면 null — 그때는 숫자만 자리 구분해 찍는다. */
   currencyCode: string | null;
-  /** 예약 상태 이름(`admin.reservationStatusLabels`). */
+  /** 예약 상태 이름(`admin.reservationStatusLabels`). 기능별 이름(`statusByFeature`)에 없을 때 쓴다. */
   statusLabels: Readonly<Record<string, string>>;
+  /** 기능별 상태 이름(`activityLog.statusValues`) — 같은 값(`closed`)이 기능마다 뜻이 달라 하나로 합치지 않는다. */
+  statusByFeature?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** 중요도 이름(`activityLog.priorityValues`). */
+  priorityLabels?: Readonly<Record<string, string>>;
   yes: string;
   no: string;
   /** 대상 이름이 없을 때 대상 종류 이름(`activityLog.targetTypes`). */
@@ -355,14 +362,20 @@ export function activitySubjectText(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** 돈 칸 — 회사 통화로. 통화를 모르면 자리 구분만. */
-const MONEY_FIELDS: ReadonlySet<string> = new Set(["price"]);
+/** 돈 칸 — 회사 통화로. 통화를 모르면 자리 구분만. `amount` = 교통비(회사 통화의 정수 금액). */
+const MONEY_FIELDS: ReadonlySet<string> = new Set(["price", "amount"]);
 
 /**
  * 바뀐 칸의 값 → 그릴 글자. 날 값을 그대로 찍지 않는다: 방 → 건물 이름 번역, 돈 → 회사 통화, 상태 → 상태 이름,
  * 참/거짓 → 사전 말, 날짜(값 안의 날짜 포함) → 보는 사람 언어 날짜, 숫자 → 자리 구분.
  */
-export function activityValueText(field: string, value: ActivityChange["before"], ctx: ActivityTextContext): string {
+export function activityValueText(
+  field: string,
+  value: ActivityChange["before"],
+  ctx: ActivityTextContext,
+  /** 줄의 기능(`audit_logs.feature`) — 상태 이름을 기능별로 찾는다. */
+  feature?: string | null,
+): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? ctx.yes : ctx.no;
   if (field === "room" && typeof value === "string") return localizeRoomPlaceLabel(value, ctx.buildingLabels);
@@ -379,7 +392,10 @@ export function activityValueText(field: string, value: ActivityChange["before"]
       return new Intl.NumberFormat(ctx.localeTag).format(amount);
     }
   }
-  if (field === "status" && typeof value === "string") return ctx.statusLabels[value] ?? value;
+  if (field === "status" && typeof value === "string") {
+    return (feature ? ctx.statusByFeature?.[feature]?.[value] : undefined) ?? ctx.statusLabels[value] ?? value;
+  }
+  if (field === "priority" && typeof value === "string") return ctx.priorityLabels?.[value] ?? value;
   if (typeof value === "number") return new Intl.NumberFormat(ctx.localeTag).format(value);
   return localizeDatesInText(String(value), ctx.localeTag);
 }

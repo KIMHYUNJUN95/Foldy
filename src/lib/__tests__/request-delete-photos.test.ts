@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+vi.mock("@/lib/activity-log", () => ({ logActivity: async () => true, logActivityAfterResponse: async () => {}, logSystemActivity: async () => true, logSystemActivities: async () => true }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/session", () => ({
   hasOrganizationContext: () => true,

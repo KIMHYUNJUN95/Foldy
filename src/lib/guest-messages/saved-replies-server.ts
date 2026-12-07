@@ -121,13 +121,18 @@ export async function updateSavedReply(
 }
 
 /** 지우기 — 기본 삭제 정책대로 하드 삭제(CLAUDE.md 9). 화면이 확인을 받는다. */
-export async function deleteSavedReply(db: Client, organizationId: string, id: string): Promise<{ ok: boolean; notFound?: boolean }> {
-  const removed = await db.from("guest_message_saved_replies").delete().eq("organization_id", organizationId).eq("id", id).select("id");
+export async function deleteSavedReply(
+  db: Client,
+  organizationId: string,
+  id: string,
+): Promise<{ ok: boolean; notFound?: boolean; title?: string }> {
+  const removed = await db.from("guest_message_saved_replies").delete().eq("organization_id", organizationId).eq("id", id).select("id, title");
   if (removed.error) {
     console.error("[saved-replies] delete failed", { code: removed.error.code });
     return { ok: false };
   }
-  return (removed.data ?? []).length > 0 ? { ok: true } : { ok: false, notFound: true };
+  const gone = (removed.data ?? [])[0];
+  return gone ? { ok: true, title: gone.title } : { ok: false, notFound: true };
 }
 
 /**

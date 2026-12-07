@@ -5,6 +5,7 @@
 // 모든 쓰기는 service-role 클라이언트를 쓴다(RLS 가 인증 사용자의 직접 쓰기를 막음).
 
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
@@ -58,6 +59,15 @@ export async function setAnnualLeaveBaselineAction(input: {
   );
   if (!result.ok) return result;
 
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "attendance",
+    action: "attendance_leave_baseline_set",
+    targetType: "annual_leave_baseline",
+    targetId: session.user.id,
+    metadata: { subject_user_id: session.user.id, hire_date: input.hireDate, grant: input.baseAmount, by_self: true },
+  });
   revalidatePath(LEAVE_PATH);
   return { ok: true };
 }
@@ -146,6 +156,23 @@ export async function submitLeaveRequestAction(input: {
     : await createLeaveRequest(service, session.organization.id, session.user.id, requestInput);
   if (!result.ok) return result;
 
+  // 임시 저장은 남기지 않는다 — 제출한 신청만. 사유 · 비상 연락처는 넣지 않는다.
+  if (!input.asDraft) {
+    await logActivity({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      feature: "attendance",
+      action: "attendance_leave_request",
+      targetType: "annual_leave_request",
+      targetId: result.id,
+      metadata: {
+        leave_type: requestInput.leaveType,
+        start_date: requestInput.startDate,
+        end_date: requestInput.endDate,
+        days: requestInput.daysCount,
+      },
+    });
+  }
   revalidatePath(LEAVE_PATH);
   revalidatePath(LEAVE_HISTORY_PATH);
   return result;
@@ -162,6 +189,16 @@ export async function cancelLeaveRequestAction(requestId: string): Promise<Cance
   const service = getSupabaseServiceClient();
   const result = await cancelLeaveRequest(service, session.organization.id, session.user.id, requestId);
   if (!result.ok) return result;
+
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "attendance",
+    action: "attendance_leave_cancel",
+    targetType: "annual_leave_request",
+    targetId: typeof requestId === "string" ? requestId : null,
+    metadata: { start_date: result.startDate, end_date: result.endDate, days: result.daysCount },
+  });
 
   revalidatePath(LEAVE_PATH);
   revalidatePath(LEAVE_HISTORY_PATH);

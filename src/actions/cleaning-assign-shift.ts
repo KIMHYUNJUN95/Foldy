@@ -5,6 +5,9 @@ import { loadLiveAssignmentsOfDay } from "@/lib/cleaning-assign/live-day";
 import { planCancelDay } from "@/lib/cleaning-assign/room-rules";
 import { loadDaySessionRows } from "@/lib/cleaning-assign/rooms";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { activityRoomsList } from "@/lib/activity-log-model";
+import { cleaningPersonNames, logCleaningActivity } from "@/lib/cleaning-activity";
+import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import {
   guardAssignAction,
   assigner,
@@ -81,6 +84,18 @@ async function cancelPersonDayBody(input: { date: string; userId: string }, opti
     const removed = await supabase.from("cleaning_assignments").delete().eq("organization_id", organizationId).in("id", plan.removeIds);
     if (removed.error) return { ok: false, reason: "error" };
   }
+  const removedIds = new Set(plan.removeIds);
+  const freedRooms = (assignments.data ?? [])
+    .filter((row) => removedIds.has(row.id))
+    .map((row) => buildSessionRoomLabel(row.property_name, row.room_label));
+  const names = await cleaningPersonNames(session.organization.id, [input.userId]);
+  await logCleaningActivity(session, options.onlyRequested ? "cleaning_assign.cancel_request_accept" : "cleaning_assign.cancel_day", {
+    targetType: "staff",
+    targetId: input.userId,
+    targetLabel: names.get(input.userId) ?? null,
+    changes: [{ field: "work_day", before: input.date, after: null }],
+    metadata: { date: input.date, unassigned_count: freedRooms.length, ...(freedRooms.length > 0 ? { unassigned_rooms: activityRoomsList(freedRooms) } : {}) },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -101,8 +116,21 @@ async function resolveCancelRequestBody(input: { date: string; userId: string; a
     .update({ cancel_request_note: null, cancel_requested_at: null, updated_at: new Date().toISOString() })
     .eq("organization_id", session.organization.id)
     .eq("user_id", input.userId)
-    .eq("work_date", input.date);
+    .eq("work_date", input.date)
+    .select("user_id");
   if (result.error) return { ok: false, reason: "error" };
+  // 바뀐 줄이 없으면(요청이 이미 없거나 이 회사 사람이 아님) 기록하지 않는다.
+  if ((result.data ?? []).length === 0) {
+    await changed(session.organization.id);
+    return { ok: true };
+  }
+  const names = await cleaningPersonNames(session.organization.id, [input.userId]);
+  await logCleaningActivity(session, "cleaning_assign.cancel_request_reject", {
+    targetType: "staff",
+    targetId: input.userId,
+    targetLabel: names.get(input.userId) ?? null,
+    metadata: { date: input.date },
+  });
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -134,11 +162,29 @@ async function toggleApplicationForUserBody(input: { date: string; userId: strin
     if (live.length > 0) return { ok: false, reason: "conflict" };
     const removed = await supabase.from("cleaning_shift_applications").delete().eq("organization_id", organizationId).eq("user_id", input.userId).eq("work_date", input.date);
     if (removed.error) return { ok: false, reason: "error" };
+    await logApplicationToggle(session, input, false);
     await changed(session.organization.id);
     return { applied: false, ok: true };
   }
   if (!(await isFieldMember(organizationId, input.userId))) return { ok: false, reason: "invalid" };
   if (!(await ensureApplication(organizationId, input.userId, input.date, session.user.id))) return { ok: false, reason: "error" };
+  await logApplicationToggle(session, input, true);
   await changed(session.organization.id);
   return { applied: true, ok: true };
+}
+
+/** 월 보기 칸 누름 — 바뀐 상태 하나에 한 줄(넣음 · 뺌). */
+async function logApplicationToggle(
+  session: NonNullable<Awaited<ReturnType<typeof assigner>>>,
+  input: { date: string; userId: string },
+  applied: boolean,
+) {
+  const names = await cleaningPersonNames(session.organization.id, [input.userId]);
+  await logCleaningActivity(session, "cleaning_assign.application", {
+    targetType: "staff",
+    targetId: input.userId,
+    targetLabel: names.get(input.userId) ?? null,
+    changes: [{ field: "work_day", before: applied ? null : input.date, after: applied ? input.date : null }],
+    metadata: { date: input.date },
+  });
 }

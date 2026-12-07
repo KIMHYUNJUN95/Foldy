@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   existingActive: 0,
   profileUpdates: [] as Array<Record<string, unknown>>,
   audits: [] as Array<Record<string, unknown>>,
+  joins: [] as Array<Record<string, unknown>>,
   order: [] as string[],
   attempts: 0,
   upserts: 0,
@@ -56,7 +57,10 @@ vi.mock("@/lib/supabase/service", () => ({
         },
       }),
       insert: async (row: Record<string, unknown>) => {
-        if (table === "audit_logs") h.audits.push(...(Array.isArray(row) ? row : [row])); // 활동 로그는 배열로 넣는다
+        if (table === "audit_logs") {
+          // 가입 기록(member.join)은 h.joins 로 따로 본다 — h.audits 는 회사 바꾸기 감사만.
+          for (const r of (Array.isArray(row) ? row : [row]) as Array<Record<string, unknown>>) (r.action === "member.join" ? h.joins : h.audits).push(r);
+        }
         return { error: null };
       },
     }),
@@ -69,6 +73,7 @@ beforeEach(() => {
   h.existingActive = 0;
   h.profileUpdates = [];
   h.audits = [];
+  h.joins = [];
   h.order = [];
   h.attempts = 0;
   h.upserts = 0;
@@ -80,6 +85,8 @@ describe("초대 코드로 다른 회사에 들어가기 = 회사 바꾸기", ()
     expect(result).toEqual({ ok: true, redirectTo: "/mobile" });
     expect(h.profileUpdates).toEqual([{ last_used_organization_id: NEW_ORG }]);
     expect(h.audits).toEqual([]);
+    // 가입은 새 회사 로그에 한 줄(회사 id 는 초대 코드의 회사).
+    expect(h.joins).toEqual([expect.objectContaining({ action: "member.join", organization_id: NEW_ORG, feature: "users" })]);
   });
 
   it("이미 다른 회사 active 소속이 있으면 → 새 회사로 바꾸고 orgChanged · 바꾸기와 같은 감사 한 줄", async () => {

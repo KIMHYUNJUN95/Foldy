@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   listed: [] as string[],
   files: {} as Record<string, string[]>,
 }));
+const activityLog = vi.hoisted(() => vi.fn(async (entry: Record<string, unknown>) => void entry));
+vi.mock("@/lib/activity-log", () => ({ logActivity: activityLog, logActivityAfterResponse: activityLog }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => state.db }));
@@ -92,6 +94,34 @@ describe("setApplicationStatus — 본 상태가 그대로일 때만", () => {
     // B 는 screening → screening 이라 같은 단계 — 그래도 「본 상태 그대로」라 1건으로 센다.
     expect(result).toEqual({ ok: true, count: 2, ids: [A, B] });
     expect(fake.tables.job_applications.find((r) => r.id === A)?.status).toBe("screening");
+  });
+
+  it("활동 로그: 여러 건은 recruit.status 한 줄 · 본 상태별 changes · 묶음 키 · 연락처 없음", async () => {
+    activityLog.mockClear();
+    setup([row(A, { email: "x@example.com" }), row(B, { status: "screening" })]);
+    await setApplicationStatus(
+      [
+        { id: A, from: "pending" },
+        { id: B, from: "screening" },
+      ],
+      "interview",
+    );
+    const entries = activityLog.mock.calls.map(([e]) => e);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      organizationId: ORG,
+      feature: "hiring",
+      action: "recruit.status",
+      targetType: "job_application",
+      targetId: null,
+      metadata: { count: 2, application_ids: [A, B] },
+      changes: [
+        { field: "status", before: "pending", after: "interview" },
+        { field: "status", before: "screening", after: "interview" },
+      ],
+    });
+    expect(String(entries[0].groupKey)).toMatch(/^recruit:recruit\.status:/);
+    expect(JSON.stringify(entries)).not.toContain("x@example.com");
   });
 
   it("그 사이 다른 사람이 바꾼 건은 건드리지 않고 stale", async () => {

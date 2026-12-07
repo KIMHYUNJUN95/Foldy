@@ -18,6 +18,7 @@ import {
   type Beds24ConnectActionResult,
   type Beds24ReconnectActionResult,
 } from "@/actions/beds24-connection";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
 import { disconnectBeds24Integration, issueBeds24WebhookSecret } from "@/lib/beds24/integration-adapter";
@@ -51,6 +52,28 @@ export type Beds24IntegrationStatusView = {
 type Forbidden = { ok: false; error: "forbidden" };
 const FORBIDDEN: Forbidden = { ok: false, error: "forbidden" };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 활동 로그(docs/product/57) — 비밀 값 · 끝 4자리 · 토큰은 넣지 않는다. 연결 id · 결과 코드만. */
+async function logBeds24Integration(
+  session: AppSession,
+  action: string,
+  integrationId: string,
+  result: "succeeded" | "failed" = "succeeded",
+  errorCode: string | null = null,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "integrations",
+    action,
+    targetType: "beds24_integration",
+    targetId: integrationId,
+    result,
+    errorCode,
+    metadata: { provider: "beds24" },
+  });
+}
 
 async function sessionWith(capability: "integrations.read" | "integrations.manage"): Promise<AppSession | null> {
   const auth = await getAdminSessionForApi();
@@ -124,10 +147,19 @@ export async function disconnectBeds24Connection(input: { integrationId: string 
     const result = await withBeds24CreditScope({ actor: userCreditActor({ id: session.user.id }), organizationId }, () =>
       disconnectBeds24Integration({ organizationId, integrationId: input.integrationId.toLowerCase() }, beds24IntegrationAdapterDeps()),
     );
+    const integrationId = input.integrationId.toLowerCase();
+    await logBeds24Integration(
+      session,
+      "integration.beds24_disconnect",
+      integrationId,
+      result.ok ? "succeeded" : "failed",
+      result.ok ? null : result.error,
+    );
     // 폐기 시도 여부(revoked)는 화면에 필요 없다.
     return result.ok ? { ok: true } : result;
   } catch {
     console.error("[beds24-integration] disconnect failed");
+    await logBeds24Integration(session, "integration.beds24_disconnect", input.integrationId.toLowerCase(), "failed", "unavailable");
     return { ok: false, error: "unavailable" };
   }
 }
@@ -155,7 +187,11 @@ export async function issueBeds24WebhookSecretAction(input: { integrationId: str
       { organizationId, integrationId, actorUserId: session.user.id },
       beds24IntegrationAdapterDeps(),
     );
-    if (!result.ok) return result;
+    if (!result.ok) {
+      await logBeds24Integration(session, "integration.beds24_webhook_secret", integrationId, "failed", result.error);
+      return result;
+    }
+    await logBeds24Integration(session, "integration.beds24_webhook_secret", integrationId);
     return {
       ok: true,
       secret: result.secret,
@@ -166,6 +202,7 @@ export async function issueBeds24WebhookSecretAction(input: { integrationId: str
     };
   } catch {
     console.error("[beds24-integration] webhook secret issue failed");
+    await logBeds24Integration(session, "integration.beds24_webhook_secret", integrationId, "failed", "unavailable");
     return { ok: false, error: "unavailable" };
   }
 }

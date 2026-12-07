@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/activity-log", () => ({ logSystemActivity: vi.fn(async () => true) }));
 import { groupLocalRatePatches, planPriceJobResume } from "@/lib/beds24/price-job-worker";
 import { mismatchFailure } from "@/lib/beds24/price-write-verification";
 

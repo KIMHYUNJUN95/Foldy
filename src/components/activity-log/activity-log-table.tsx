@@ -254,7 +254,7 @@ export function ActivityLogTable({
             const isHead = !item.child && item.groupSize > 1;
             const isOpenGroup = expanded.has(item.groupKey);
             const changes = isHead && !isOpenGroup ? (groupChanges.get(item.groupKey) ?? row.changes) : row.changes;
-            const summary = changeSummary(changes ?? [], view);
+            const summary = changeSummary(changes ?? [], view, row.feature);
             const selected = row.id === activeId;
             return (
               <tr

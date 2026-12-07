@@ -341,7 +341,7 @@ function ActivityMobileList({
               const { row } = item;
               const group = item.groupSize > 1 ? groupChangesOf(row.id) : undefined;
               const changes = group ? group.rows.flatMap((r) => r.changes ?? []) : (row.changes ?? []);
-              const summary = changeSummary(changes, view);
+              const summary = changeSummary(changes, view, row.feature);
               return (
                 <Fragment key={item.key}>
                   {index > 0 ? <div aria-hidden="true" className="algm-sep" /> : null}

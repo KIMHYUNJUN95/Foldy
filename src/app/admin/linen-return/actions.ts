@@ -115,6 +115,7 @@ async function isKnownBuilding(session: AppSession, building: string): Promise<b
   return names.has(building);
 }
 
+// 메모 본문은 로그에 넣지 않는다(있는지만 — 문서 57 §5 「본문 금지」).
 async function writeAudit(params: {
   organizationId: string;
   actorId: string;
@@ -223,13 +224,13 @@ export async function updateAdminLinenRecord(input: {
     metadata: {
       before: {
         building_name: record.building_name,
-        note: record.note,
+        has_note: Boolean(record.note?.trim()),
         photo_count: (record.image_urls ?? []).length,
         lines: beforeLines.map((l) => ({ item_id: l.linen_item_id, quantity: l.quantity })),
       },
       after: {
         building_name: building,
-        note: note || null,
+        has_note: Boolean(note),
         photo_count: photos.length,
         lines: lines.map((l) => ({ item_id: l.itemId, quantity: l.quantity })),
       },
@@ -273,7 +274,7 @@ export async function deleteAdminLinenRecord(recordId: string): Promise<LinenCon
     recordId: record.id,
     metadata: {
       building_name: record.building_name,
-      note: record.note,
+      has_note: Boolean(record.note?.trim()),
       photo_count: (record.image_urls ?? []).length,
       registered_by_user_id: record.registered_by_user_id,
       registered_at: record.registered_at,

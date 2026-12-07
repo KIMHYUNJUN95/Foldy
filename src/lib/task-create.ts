@@ -9,6 +9,7 @@ import "server-only";
  */
 
 import { notifyTaskParticipants } from "@/lib/notifications/create";
+import { logTaskActivity } from "@/lib/task-activity";
 import { getProjectDetail } from "@/lib/projects";
 import {
   getShareableUsers,
@@ -133,9 +134,10 @@ export async function createTaskRecord(session: AppSession, input: TaskCreateInp
 
   // 공유 대상은 조직의 활성 멤버로 검증한다(실패 시 닫힘). 프로젝트 할 일에는 하지 않는다.
   let shareIds: string[] = [];
+  const shareNames = new Map<string, string>();
   if (!linkedProjectId && input.shareUserIds.length > 0) {
-    const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
-    shareIds = Array.from(new Set(input.shareUserIds)).filter((uid) => uid !== session.user.id && allowed.has(uid));
+    for (const u of await getShareableUsers(session)) shareNames.set(u.id, u.name);
+    shareIds = Array.from(new Set(input.shareUserIds)).filter((uid) => uid !== session.user.id && shareNames.has(uid));
   }
 
   const id = requestedId || crypto.randomUUID();
@@ -231,5 +233,14 @@ export async function createTaskRecord(session: AppSession, input: TaskCreateInp
       payload: { taskId: id, taskTitle: title, actorUserId: session.user.id, event: "shared" },
     });
   }
+  await logTaskActivity(session, { id, title, isShared: shareIds.length > 0, projectId: linkedProjectId }, "task.create", {
+    changes: shareIds.map((uid) => ({ field: "participant", before: null, after: shareNames.get(uid) ?? null })),
+    metadata: {
+      directive: input.directive && shareIds.length > 0,
+      due_date: anchorDate ?? null,
+      priority,
+      photo_count: insert.image_urls?.length ?? 0,
+    },
+  });
   return { ok: true, id, projectId: linkedProjectId };
 }

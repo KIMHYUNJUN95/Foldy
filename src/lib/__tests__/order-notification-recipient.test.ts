@@ -66,6 +66,7 @@ const serviceClient = { from: (table: string) => new FakeQuery(table), kind: "se
 const processed = vi.fn(async () => ({ created: true, id: "n1" }));
 const deliveryUpdated = vi.fn(async () => ({ created: true, id: "n2" }));
 
+vi.mock("@/lib/activity-log", () => ({ logActivity: async () => true, logActivityAfterResponse: async () => {}, logSystemActivity: async () => true, logSystemActivities: async () => true }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/session", () => ({
   getCurrentAppSession: async () => ({ organization: { id: ORG }, user: { id: ADMIN, role: "office_admin" } }),

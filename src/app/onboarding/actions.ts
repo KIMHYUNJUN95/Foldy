@@ -18,6 +18,7 @@ import {
 } from "@/lib/onboarding";
 import { commitActiveOrganization, hasActiveMembership } from "@/lib/organization-switch-server";
 import { isLocale } from "@/lib/i18n";
+import { logActivity } from "@/lib/activity-log";
 import {
   displayNameFrom,
   normalizeIdentityNames,
@@ -51,6 +52,19 @@ type RpcClient = {
 type ClaimRpcClient = {
   rpc(fn: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message: string } | null }>;
 };
+
+/** 초대 코드로 회사에 들어온 한 줄 — 회사 · 역할은 가입 RPC 가 돌려준 값(클라이언트 값 아님). 초대 코드는 넣지 않는다. */
+async function logMemberJoin(userId: string, organizationId: string, role: string) {
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "users",
+    action: "member.join",
+    targetType: "membership",
+    targetId: userId,
+    metadata: { role },
+  });
+}
 
 function cleanText(value: FormDataEntryValue | null) {
   return String(value ?? "").trim();
@@ -225,6 +239,7 @@ export async function completeProfile(formData: FormData) {
 
   if (membership) {
     await commitActiveOrganization(user.id, membership.organization_id, { audit: hadActive });
+    await logMemberJoin(user.id, membership.organization_id, membership.role);
     redirect(next || normalizePathForSurface(getDefaultRouteForRole(membership.role), surface));
   }
 
@@ -246,6 +261,7 @@ export async function joinOrganizationWithInviteCode(formData: FormData) {
   const membership = await joinInviteCode(user.id, inviteCode, next);
   if (membership) {
     await commitActiveOrganization(user.id, membership.organization_id, { audit: hadActive });
+    await logMemberJoin(user.id, membership.organization_id, membership.role);
   }
   redirect(
     next || normalizePathForSurface(getDefaultRouteForRole(membership?.role ?? "staff"), surface),
@@ -314,6 +330,7 @@ export async function joinWithInviteCode(input: {
   const row = data?.[0];
   if (!row) return { ok: false, errorKey: "invite_join_failed" };
   await commitActiveOrganization(user.id, row.organization_id, { audit: hadActive });
+  await logMemberJoin(user.id, row.organization_id, row.role);
   return {
     ok: true,
     redirectTo: next || normalizePathForSurface(getDefaultRouteForRole(row.role), surface),
@@ -397,6 +414,7 @@ export async function submitOnboardingProfile(input: {
     const row = data?.[0];
     if (!row) return { ok: false, errorKey: "invite_join_failed" };
     await commitActiveOrganization(user.id, row.organization_id, { audit: hadActive });
+    await logMemberJoin(user.id, row.organization_id, row.role);
     return {
       ok: true,
       redirectTo: next || normalizePathForSurface(getDefaultRouteForRole(row.role), surface),

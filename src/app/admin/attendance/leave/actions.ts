@@ -6,6 +6,9 @@
 // docs/product/26-annual-leave-workflow.md 참고.
 
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity-log";
+import { hasOrganizationContext } from "@/lib/session";
+import type { Json } from "@/types/database";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { buildAdminExportMeta, type AdminExportMeta } from "@/lib/admin-export-meta";
 import type { AdminReportExportResult, AdminWorkbookExportResult } from "@/lib/admin-export-result";
@@ -37,6 +40,36 @@ import { filterLeaveLedger, type LeaveLedgerFilter } from "@/lib/annual-leave";
 
 const LEAVE_PATH = "/admin/attendance/leave";
 
+type LeaveSession = Awaited<ReturnType<typeof requireAdminPageSession>>;
+
+/** 연차 처리 기록. 승인 · 반려 · 승인 취소는 실패도 남긴다. 사유 글은 넣지 않는다. */
+async function logLeave(
+  session: LeaveSession,
+  action:
+    | "attendance_leave_approve"
+    | "attendance_leave_reject"
+    | "attendance_leave_approved_cancel"
+    | "attendance_leave_admin_request"
+    | "attendance_leave_baseline_set"
+    | "attendance_leave_baseline_confirm",
+  target: { type: "annual_leave_request" | "annual_leave_baseline"; id: string | null },
+  result: { ok: boolean; error?: string },
+  metadata: Record<string, Json> = {},
+) {
+  if (!hasOrganizationContext(session)) return;
+  await logActivity({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    feature: "attendance",
+    action,
+    targetType: target.type,
+    targetId: typeof target.id === "string" ? target.id : null,
+    result: result.ok ? "succeeded" : "failed",
+    errorCode: result.ok ? null : (result.error ?? "error"),
+    metadata,
+  });
+}
+
 /**
  * 승인. 승인하면 잔여를 넘는 신청은 `overrideReason`(초과 승인 사유)이 있어야 한다 — 없으면 `over_balance`(M7).
  * 자기 신청은 `self_approval`(M6).
@@ -49,6 +82,9 @@ export async function approveLeaveRequestAction(
   const result = await approveLeaveRequestForApprover(session, requestId, {
     overrideReason: typeof overrideReason === "string" ? overrideReason : undefined,
   });
+  await logLeave(session, "attendance_leave_approve", { type: "annual_leave_request", id: requestId }, result, {
+    over_balance_override: typeof overrideReason === "string" && overrideReason.trim().length > 0,
+  });
   if (result.ok) revalidatePath(LEAVE_PATH);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
@@ -59,6 +95,7 @@ export async function rejectLeaveRequestAction(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdminPageSession({ nextPath: LEAVE_PATH });
   const result = await rejectLeaveRequestForApprover(session, requestId, reason);
+  await logLeave(session, "attendance_leave_reject", { type: "annual_leave_request", id: requestId }, result);
   if (result.ok) revalidatePath(LEAVE_PATH);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
@@ -69,6 +106,7 @@ export async function cancelApprovedLeaveAction(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdminPageSession({ nextPath: LEAVE_PATH });
   const result = await cancelApprovedLeaveForApprover(session, requestId, reason);
+  await logLeave(session, "attendance_leave_approved_cancel", { type: "annual_leave_request", id: requestId }, result);
   if (result.ok) revalidatePath(LEAVE_PATH);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
@@ -82,7 +120,12 @@ export async function createAdminLeaveRequestAction(
     return { ok: false, error: "forbidden" };
   }
   const result = await createAdminLeaveRequest(session, input);
-  if (result.ok) revalidatePath(LEAVE_PATH);
+  if (result.ok) {
+    await logLeave(session, "attendance_leave_admin_request", { type: "annual_leave_request", id: result.id }, result, {
+      subject_user_id: input.targetUserId,
+    });
+    revalidatePath(LEAVE_PATH);
+  }
   return result.ok ? { ok: true, id: result.id } : { ok: false, error: result.error };
 }
 
@@ -96,7 +139,15 @@ export async function saveEmployeeLeaveBaselineAction(input: {
   const session = await requireAdminPageSession({ nextPath: LEAVE_PATH });
   if (!(await isSessionLeaveApprover(session))) return { ok: false, error: "not_approver" };
   const result = await saveEmployeeLeaveBaseline(session, input);
-  if (result.ok) revalidatePath(LEAVE_PATH);
+  if (result.ok) {
+    await logLeave(session, "attendance_leave_baseline_set", { type: "annual_leave_baseline", id: input.userId }, result, {
+      subject_user_id: input.userId,
+      hire_date: input.hireDate,
+      grant: input.grant,
+      bonus: input.bonus,
+    });
+    revalidatePath(LEAVE_PATH);
+  }
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 
@@ -105,7 +156,12 @@ export async function confirmEmployeeLeaveBaselineAction(userId: string): Promis
   const session = await requireAdminPageSession({ nextPath: LEAVE_PATH });
   if (!(await isSessionLeaveApprover(session))) return { ok: false, error: "not_approver" };
   const result = await confirmEmployeeLeaveBaseline(session, typeof userId === "string" ? userId : "");
-  if (result.ok) revalidatePath(LEAVE_PATH);
+  if (result.ok) {
+    await logLeave(session, "attendance_leave_baseline_confirm", { type: "annual_leave_baseline", id: userId }, result, {
+      subject_user_id: userId,
+    });
+    revalidatePath(LEAVE_PATH);
+  }
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 

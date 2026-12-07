@@ -240,15 +240,15 @@ type BuildingLabels = Record<string, string>;
 
 export function formatActivityChanges(
   changes: readonly ActivityChange[],
-  labels: { fields: Record<string, string>; ctx: ActivityTextContext },
+  labels: { fields: Record<string, string>; ctx: ActivityTextContext; feature?: string | null },
   limit = 20,
 ): string {
   const lines = changes.slice(0, limit).map((change) => {
     const subjectText = activitySubjectText(change.subject, labels.ctx);
     const subject = subjectText ? `${subjectText} · ` : "";
     const field = labels.fields[change.field] ?? change.field;
-    const before = activityValueText(change.field, change.before, labels.ctx);
-    const after = activityValueText(change.field, change.after, labels.ctx);
+    const before = activityValueText(change.field, change.before, labels.ctx, labels.feature);
+    const after = activityValueText(change.field, change.after, labels.ctx, labels.feature);
     return `${subject}${field}: ${before} → ${after}`;
   });
   if (changes.length > limit) lines.push(`… +${changes.length - limit}`);
@@ -300,6 +300,8 @@ export function buildActivityExportInput(
     localeTag: args.localeTag,
     currencyCode: args.currencyCode,
     statusLabels: args.statusLabels,
+    statusByFeature: d.statusValues,
+    priorityLabels: d.priorityValues,
     yes: d.ui.yes,
     no: d.ui.no,
     targetTypes: d.targetTypes as Record<string, string>,
@@ -325,7 +327,7 @@ export function buildActivityExportInput(
       feature: features[row.feature] ?? row.feature,
       action: actions[row.action] ?? row.action,
       target: activityTargetText(row, ctx),
-      changes: formatActivityChanges(row.changes, { fields, ctx }),
+      changes: formatActivityChanges(row.changes, { fields, ctx, feature: row.feature }),
       result: d.results[row.result] ?? row.result,
     };
     if (args.withNetwork) out.ip = row.ip ?? "";

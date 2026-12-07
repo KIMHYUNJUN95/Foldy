@@ -7,6 +7,7 @@ import {
   type CleaningSessionRow,
 } from "@/lib/cleaning";
 import { signalCleaningAssignChange } from "@/lib/cleaning-assign/live";
+import { logCleaningActivity } from "@/lib/cleaning-activity";
 import { roomRecordDecision, roomWriteErrorKind, sameRoomRecords, sessionRoomKeyOf } from "@/lib/cleaning-assign/room-key";
 import { roomStartBlock, sessionCloseFields, sessionReopenFields } from "@/lib/cleaning-assign/room-rules";
 import { loadAssignDayRooms } from "@/lib/cleaning-assign/rooms";
@@ -180,6 +181,12 @@ export async function startSessionCore(
   if (error || !data) return fail(insertFailure(error));
 
   await signal(session.organization.id);
+  await logCleaningActivity(session, "cleaning.start", {
+    targetType: "cleaning_session",
+    targetId: data.id,
+    targetLabel: roomLabel,
+    metadata: { room: roomLabel, date: day, task: taskKey },
+  });
   return { ok: true, sessionId: data.id, startedAt: data.started_at };
 }
 
@@ -220,6 +227,13 @@ export async function completeSessionCore(
   const durationSeconds = updated[0].duration_seconds ?? fields.duration_seconds;
 
   await signal(session.organization.id);
+  // 메모 본문은 남기지 않는다(있었는지만).
+  await logCleaningActivity(session, "cleaning.complete", {
+    targetType: "cleaning_session",
+    targetId: activeSession.id,
+    targetLabel: activeSession.room_label,
+    metadata: { room: activeSession.room_label, date: activeSession.cleaning_date, duration_seconds: durationSeconds, has_note: Boolean(notes) },
+  });
   return { ok: true, durationSeconds };
 }
 
@@ -237,7 +251,7 @@ export async function reopenSessionCore(
   const service = getSupabaseServiceClient();
   const { data, error } = await service
     .from("cleaning_sessions")
-    .select("id, status, staff_user_id, completed_at, cleaning_date")
+    .select("id, status, staff_user_id, completed_at, cleaning_date, room_label")
     .eq("id", sessionId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
@@ -256,6 +270,12 @@ export async function reopenSessionCore(
   if (updateError || !reopened || reopened.length === 0) return fail("undo_failed");
 
   await signal(session.organization.id);
+  await logCleaningActivity(session, "cleaning.reopen", {
+    targetType: "cleaning_session",
+    targetId: data.id,
+    targetLabel: data.room_label,
+    metadata: { room: data.room_label, date: data.cleaning_date },
+  });
   return { ok: true };
 }
 
@@ -275,7 +295,7 @@ export async function closeStaleSessionCore(session: AppSession, sessionId: stri
   const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("cleaning_sessions")
-    .select("id, cleaning_date, started_at")
+    .select("id, cleaning_date, started_at, room_label")
     .eq("id", sessionId)
     .eq("organization_id", session.organization.id)
     .eq("staff_user_id", session.user.id)
@@ -302,5 +322,12 @@ export async function closeStaleSessionCore(session: AppSession, sessionId: stri
   if (!closed || closed.length === 0) return fail("active_not_found");
 
   await signal(session.organization.id);
+  await logCleaningActivity(session, "cleaning.close_stale", {
+    targetType: "cleaning_session",
+    targetId: data.id,
+    targetLabel: data.room_label,
+    changes: [{ field: "cleaned", before: null, after: cleaned }],
+    metadata: { room: data.room_label, date: data.cleaning_date },
+  });
   return { ok: true };
 }

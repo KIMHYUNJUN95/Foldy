@@ -3,6 +3,7 @@
 import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
+import { logCheckinActivity } from "@/lib/checkin/activity";
 import { ENROLLMENT_CODE_PATTERN, checkinPropertyName, deviceConnection, formatEnrollmentCode, isDeviceDisconnected, type DeviceConnection } from "@/lib/checkin/model";
 import { UUID_PATTERN, checkinDb, checkinGate, runCheckinAction, throwOnCheckinError, writeCheckinAuditAfterChange } from "@/lib/checkin/server";
 import { closeDeviceStaffCalls } from "@/lib/checkin/staff-call-server";
@@ -73,6 +74,7 @@ export async function invalidateCheckinEnrollmentCode(code: string): Promise<Inv
       action: "enrollment_code_invalidated",
       meta: { property_key: data.property_key },
     });
+    await logCheckinActivity(gate, "checkin.device_code_invalidate", { targetType: "checkin_device", propertyKey: data.property_key });
     return { ok: true as const, invalidated: true };
   });
 }
@@ -104,6 +106,12 @@ export async function issueCheckinEnrollmentCode(input: { propertyKey: string; d
         userId: gate.userId,
         action: "enrollment_code_issued",
         meta: { property_key: input.propertyKey },
+      });
+      // 등록 코드 값은 남기지 않는다 — 기기 이름 · 건물만.
+      await logCheckinActivity(gate, "checkin.device_code_issue", {
+        targetType: "checkin_device",
+        propertyKey: input.propertyKey,
+        targetLabel: deviceName,
       });
       return { ok: true as const, code: data.code, expiresAt: data.expires_at };
     }
@@ -164,7 +172,7 @@ export async function renameCheckinDevice(input: { deviceId: string; name: strin
       .eq("organization_id", gate.organizationId)
       .eq("id", input.deviceId)
       .is("revoked_at", null)
-      .select("id")
+      .select("id, property_key")
       .maybeSingle();
     throwOnCheckinError(error, "devices");
     if (!data) return { ok: false as const, errorKey: "not_found" as const };
@@ -173,6 +181,12 @@ export async function renameCheckinDevice(input: { deviceId: string; name: strin
       userId: gate.userId,
       action: "device_renamed",
       meta: { device_id: input.deviceId },
+    });
+    await logCheckinActivity(gate, "checkin.device_rename", {
+      targetType: "checkin_device",
+      targetId: input.deviceId,
+      propertyKey: data.property_key,
+      targetLabel: name,
     });
     revalidatePath("/admin/checkin");
     return { ok: true as const };
@@ -194,7 +208,7 @@ export async function revokeCheckinDevice(deviceId: string): Promise<RevokeCheck
       .eq("organization_id", gate.organizationId)
       .eq("id", deviceId)
       .is("revoked_at", null)
-      .select("id")
+      .select("id, name, property_key")
       .maybeSingle();
     throwOnCheckinError(error, "devices");
     if (!data) {
@@ -212,6 +226,12 @@ export async function revokeCheckinDevice(deviceId: string): Promise<RevokeCheck
       userId: gate.userId,
       action: "device_revoked",
       meta: { device_id: deviceId },
+    });
+    await logCheckinActivity(gate, "checkin.device_revoke", {
+      targetType: "checkin_device",
+      targetId: deviceId,
+      propertyKey: data.property_key,
+      targetLabel: data.name,
     });
     await closeDeviceStaffCalls({ organizationId: gate.organizationId, deviceId, userId: gate.userId });
     revalidatePath("/admin/checkin");

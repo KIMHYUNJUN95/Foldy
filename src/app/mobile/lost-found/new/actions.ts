@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { createLostItemRecord } from "@/lib/lost-item-create";
 import { getCurrentAppSession } from "@/lib/session";
 
@@ -31,11 +32,12 @@ export async function createLostItem(formData: FormData) {
   if (rawReservationId) sessionParams.set("reservationId", rawReservationId);
   const sessionParam = sessionParams.size > 0 ? `&${sessionParams.toString()}` : "";
 
+  const itemName = cleanText(formData.get("itemName"));
   const result = await createLostItemRecord(session, {
     id: cleanText(formData.get("id")),
     propertyName: cleanText(formData.get("propertyName")),
     roomLabel: cleanText(formData.get("roomLabel")),
-    itemName: cleanText(formData.get("itemName")),
+    itemName,
     category: cleanText(formData.get("category")),
     memo: cleanText(formData.get("memo")),
     imageUrls: formData
@@ -52,5 +54,16 @@ export async function createLostItem(formData: FormData) {
     }
     redirect(`/mobile/lost-found/new?error=${result.error}${sessionParam}`);
   }
+  // 활동 로그(docs/product/57) — 메모 글은 넣지 않는다.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "lost_found",
+    action: "lost_item.create",
+    targetType: "lost_items",
+    targetId: result.id,
+    targetLabel: itemName,
+  });
   redirect(`/mobile/requests/lost-found/${result.id}?created=1`);
 }

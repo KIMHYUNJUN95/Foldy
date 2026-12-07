@@ -12,6 +12,8 @@
  */
 
 import { revalidatePath } from "next/cache";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { validateAutoRuleInput, type AutoRule, type AutoRuleInputError } from "@/lib/guest-messages/auto-model";
 import {
@@ -34,7 +36,7 @@ import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { AutoRunView } from "@/lib/guest-messages/auto-model";
 
-type Gate = { ok: true; organizationId: string; userId: string } | { ok: false; errorKey: "forbidden" };
+type Gate = { ok: true; organizationId: string; userId: string; userName: string } | { ok: false; errorKey: "forbidden" };
 
 async function gate(mode: "manage" | "pause"): Promise<Gate> {
   const auth = await getAdminSessionForApi().catch(() => null);
@@ -44,7 +46,25 @@ async function gate(mode: "manage" | "pause"): Promise<Gate> {
     caps.includes("guest_messages.manage") ||
     (mode === "pause" && caps.includes("guest_messages.view") && caps.includes("guest_messages.reply"));
   if (!allowed) return { ok: false, errorKey: "forbidden" };
-  return { ok: true, organizationId: auth.session.organization.id, userId: auth.session.user.id };
+  return { ok: true, organizationId: auth.session.organization.id, userId: auth.session.user.id, userName: auth.session.user.name };
+}
+
+/** 활동 로그 — 자동 안내 규칙 · 예약 하나 멈추기. 안내 글 본문은 남기지 않는다(규칙 이름만). */
+async function logAuto(
+  access: Extract<Gate, { ok: true }>,
+  args: { action: string; targetType: string; targetId: string; targetLabel?: string | null; changes?: ActivityChange[] },
+) {
+  await logActivityAfterResponse({
+    organizationId: access.organizationId,
+    actorUserId: access.userId,
+    actorName: access.userName,
+    feature: "guest_messages",
+    action: args.action,
+    targetType: args.targetType,
+    targetId: args.targetId,
+    targetLabel: args.targetLabel ?? null,
+    changes: args.changes ?? [],
+  });
 }
 
 function revalidate() {
@@ -88,6 +108,12 @@ export async function saveAutoRuleAction(input: unknown): Promise<SaveAutoRuleAc
       if (saved.error === "conflict") return { ok: false, errorKey: "conflict", current: saved.current };
       return { ok: false, errorKey: saved.error === "save_failed" ? "failed" : saved.error };
     }
+    await logAuto(access, {
+      action: id ? "auto_rule.update" : "auto_rule.create",
+      targetType: "auto_rule",
+      targetId: saved.rule.id,
+      targetLabel: saved.rule.name,
+    });
     await replan(access.organizationId);
     revalidate();
     return { ok: true, rule: saved.rule };
@@ -106,6 +132,13 @@ export async function toggleAutoRuleAction(id: string, enabled: boolean): Promis
   const result = await setAutoRuleEnabled(getSupabaseServiceClient(), access.organizationId, id, enabled);
   if (result === "failed") return { ok: false, errorKey: "failed" };
   if (!result) return { ok: false, errorKey: "not_found" };
+  await logAuto(access, {
+    action: "auto_rule.toggle",
+    targetType: "auto_rule",
+    targetId: result.id,
+    targetLabel: result.name,
+    changes: [{ field: "enabled", before: !enabled, after: enabled }],
+  });
   await replan(access.organizationId);
   revalidate();
   return { ok: true, rule: result };
@@ -117,6 +150,7 @@ export async function deleteAutoRuleAction(id: string): Promise<SimpleAutoResult
   if (typeof id !== "string" || !UUID_RE.test(id)) return { ok: false, errorKey: "invalid" };
   const result = await deleteAutoRule(getSupabaseServiceClient(), access.organizationId, id);
   if (result !== "ok") return { ok: false, errorKey: result };
+  await logAuto(access, { action: "auto_rule.delete", targetType: "auto_rule", targetId: id });
   revalidate();
   return { ok: true };
 }
@@ -128,6 +162,11 @@ export async function setAutoRunPausedAction(runId: string, paused: boolean): Pr
   const db = getSupabaseServiceClient();
   const result = await setAutoRunPaused(db, access.organizationId, runId, paused, access.userId);
   if (result !== "ok") return { ok: false, errorKey: result };
+  await logAuto(access, {
+    action: paused ? "auto_run.pause" : "auto_run.resume",
+    targetType: "auto_run",
+    targetId: runId,
+  });
   // 다시 보내기는 계획이 빈 값 · 지난 시각을 다시 본다.
   if (!paused) await replan(access.organizationId);
   revalidate();

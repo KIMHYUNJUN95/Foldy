@@ -19,6 +19,7 @@ import {
   writeStaffCallAudit,
   type StaffCallRow,
 } from "@/lib/checkin/staff-call-server";
+import { logCheckinActivity } from "@/lib/checkin/activity";
 import { loadCheckinStayDetail } from "@/lib/checkin/stays";
 
 /**
@@ -156,6 +157,12 @@ export async function acceptStaffCall(id: string): Promise<AcceptStaffCallResult
       callId: call.id,
       propertyKey: call.property_key,
     });
+    await logCheckinActivity(gate, "checkin.call_accept", {
+      targetType: "checkin_call",
+      targetId: call.id,
+      propertyKey: call.property_key,
+      metadata: { has_stay: !!call.stay_id },
+    });
 
     const canViewStay = gate.capabilities.includes("checkin.view") && !!call.stay_id;
     return { ok: true, token, url: config.url, stayId: canViewStay ? call.stay_id : null, canViewStay };
@@ -198,6 +205,7 @@ export async function endStaffCall(id: string): Promise<EndStaffCallResult> {
         callId: row.id,
         propertyKey: row.property_key,
       });
+      await logCheckinActivity(gate, "checkin.call_end", { targetType: "checkin_call", targetId: row.id, propertyKey: row.property_key });
     }
     return { ok: true, status: "ended" };
   });

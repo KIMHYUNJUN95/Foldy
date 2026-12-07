@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/activity-log", () => ({ logActivityAfterResponse: vi.fn(async () => undefined) }));
 vi.mock("next/server", () => ({
   after: () => {
     state.afterCalls += 1;

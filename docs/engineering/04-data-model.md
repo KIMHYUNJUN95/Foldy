@@ -360,7 +360,7 @@ Purpose:
 
 Records important admin/platform actions.
 
-**2026-12-07 — 활동 로그(「로그」) 바닥(`202612070101_activity_log_foundation.sql`, 커밋 전 · 운영 적용 전).** 설계 · 결정:
+**2026-12-07 — 활동 로그(「로그」) 바닥(`202612070101_activity_log_foundation.sql`, 2026-12-07 운영 적용 · 확인 끝).** 설계 · 결정:
 `docs/product/57-activity-log.md`. 이 표가 회사 안 모든 기록(직원 · 시스템)을 담는다. 더한 칸:
 
 ```txt
@@ -382,6 +382,8 @@ group_key text             -- 1분을 넘어도 한 묶음(가격 작업 id · �
 
 - 새 표 `activity_log_feature_policies(feature pk, retention_class, required_capability)` — `src/config/activity-log-features.ts` 의
   사본(service_role 읽기만).
+- **`202612070501_activity_log_stage3_features.sql`(3단계, 2026-12-07 운영 적용 · 확인 끝):** 정책 표에 기능 15개 더함(26개) · `reservations` 를
+  `money`(7년)로 · action 접두사 `staff_document.` · `checkin.` · `recruit.` 이중 확인 · 정책 없는 기능은 넣기 거절(예전 `other` 로 바꿔 넣기 → 모르면 막기).
 - 트리거: `audit_logs_fill_defaults`(넣기 전, 기능 · 민감 키 · 보관 · 만료 · 시각 · 이름) · `audit_logs_immutable`(고치기 · 지우기 막음 —
   정리 함수 · 회사 삭제 · 사람 삭제 null 만 통과) · `audit_logs_no_truncate`. service_role 도 UPDATE · DELETE · TRUNCATE 권한 없음.
 - FK `organization_id` → `organizations(id) on delete cascade`(이전 set null). 새 줄은 회사 필수 — CHECK 가 아니라 넣기 트리거(`audit_logs_fill_defaults`)가 막는다(옛 null 줄 UPDATE 가 FK set null 을 되돌리지 않게, 2026-12-07).

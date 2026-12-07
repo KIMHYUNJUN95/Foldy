@@ -58,6 +58,7 @@ export type SystemActivityEntry = ActivityEntryBase & { source: ActivitySystemSo
 const MAX_CHANGES = 500;
 const MAX_LABEL = 300;
 const MAX_UA = 512;
+const INSERT_CONCURRENCY = 8;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function clip(value: string | null | undefined, max: number): string | null {
@@ -117,12 +118,31 @@ async function readRequestMeta(): Promise<{ ip: string | null; userAgent: string
 async function insertRows(rows: AuditInsert[], label: string): Promise<boolean> {
   if (rows.length === 0) return true;
   try {
-    const { error } = await getSupabaseServiceClient().from("audit_logs").insert(rows);
-    if (error) {
-      console.warn(`[activity-log] ${label} insert failed:`, error.message);
-      return false;
+    // 줄마다 organization_id 를 키로 적은 리터럴로 넣는다(0-F 조직 조건 가드 · lint 규칙). 회사 없는 줄은 버린다(DB 트리거도 거절).
+    // 일괄 삭제 · 크론은 수백 줄일 수 있다 — 동시에 보내는 요청은 INSERT_CONCURRENCY 개까지만(연결 · 요청 한도에 몰리지 않게).
+    const client = getSupabaseServiceClient();
+    const results: boolean[] = [];
+    for (let start = 0; start < rows.length; start += INSERT_CONCURRENCY) {
+      const chunk = await Promise.all(
+        rows.slice(start, start + INSERT_CONCURRENCY).map(async (row) => {
+          const organizationId = row.organization_id;
+          if (!organizationId) {
+            console.warn(`[activity-log] ${label} dropped: no organization`);
+            return false;
+          }
+          const { error } = await client.from("audit_logs").insert({ ...row, organization_id: organizationId });
+          if (error) {
+            console.warn(`[activity-log] ${label} insert failed:`, error.message);
+            return false;
+          }
+          return true;
+        }),
+      );
+      results.push(...chunk);
     }
-    return true;
+    const failed = results.filter((ok) => !ok).length;
+    if (failed > 0 && rows.length > 1) console.warn(`[activity-log] ${label} ${failed}/${rows.length} rows not written`);
+    return failed === 0;
   } catch (error) {
     console.warn(`[activity-log] ${label} insert threw:`, error instanceof Error ? error.message : error);
     return false;

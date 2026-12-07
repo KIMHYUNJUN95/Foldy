@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { STAFF_DOCUMENT_BUCKET } from "@/lib/staff-documents/server";
@@ -184,6 +185,16 @@ export async function saveStaffIdDocumentByAdmin(input: SaveStaffIdDocumentInput
   const unused = [...names].filter((path) => path !== input.frontPath && path !== backPath);
   if (unused.length > 0) await service.storage.from(STAFF_DOCUMENT_BUCKET).remove(unused);
 
+  // 서류 번호 · 사진 경로 · 이름 · 생년월일은 넣지 않는다 — 누구의 어떤 서류인지(id · 종류)만.
+  await logActivity({
+    organizationId: org,
+    actorUserId: session.user.id,
+    feature: "staff_documents",
+    action: "staff_document.upload",
+    targetType: "staff_document",
+    targetId: input.documentId,
+    metadata: { subject_user_id: input.userId, kind },
+  });
   revalidatePath("/admin/users", "layout");
   revalidatePath("/mobile/users", "layout");
   return { ok: true };

@@ -14,6 +14,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { GUEST_PROPERTY_NAME_MAX } from "@/lib/guest-messages/limits";
 import { UUID_RE } from "@/lib/guest-messages/inbox-model";
 import {
@@ -36,7 +37,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 type Kind = "saved_reply" | "guest_info";
 
-type Gate = { ok: true; organizationId: string; userId: string; kinds: Kind[] } | { ok: false };
+type Gate = { ok: true; organizationId: string; userId: string; userName: string; kinds: Kind[] } | { ok: false };
 
 async function gate(): Promise<Gate> {
   const session = await getCurrentAppSession().catch(() => null);
@@ -47,7 +48,35 @@ async function gate(): Promise<Gate> {
   if (capabilities.includes("guest_messages.manage")) kinds.push("saved_reply");
   if (capabilities.includes("property_info.edit")) kinds.push("guest_info");
   if (kinds.length === 0) return { ok: false };
-  return { ok: true, organizationId: session.organization.id, userId: session.user.id, kinds };
+  return { ok: true, organizationId: session.organization.id, userId: session.user.id, userName: session.user.name, kinds };
+}
+
+/**
+ * 활동 로그 — 후보로 정해 둔 문구 만들기 · 건물 칸 넣기(그리고 되돌리기) · 「다시 찾기」.
+ * 문구 본문 · 건물 칸 값(출입 코드 · 와이파이 등일 수 있음)은 남기지 않는다 — 제목 · 건물 · 칸 이름만.
+ */
+async function logCandidate(
+  auth: Extract<Gate, { ok: true }>,
+  action: string,
+  candidate: CandidateView | null,
+  targetId?: string | null,
+) {
+  const title = candidate ? candidate.title.ko || candidate.title.ja || candidate.title.en : "";
+  await logActivityAfterResponse({
+    organizationId: auth.organizationId,
+    actorUserId: auth.userId,
+    actorName: auth.userName,
+    feature: "guest_messages",
+    action,
+    targetType: "reply_candidate",
+    targetId: candidate?.id ?? targetId ?? null,
+    targetLabel: title || null,
+    metadata: {
+      ...(candidate?.kind ? { kind: candidate.kind } : {}),
+      ...(candidate?.propertyName ? { building_name: candidate.propertyName } : {}),
+      ...(candidate?.field ? { guest_info_field: candidate.field } : {}),
+    },
+  });
 }
 
 function logFailure(scope: string, error: unknown) {
@@ -99,6 +128,7 @@ export async function runReplyCandidates(): Promise<RunCandidatesResult> {
     if (!started.ok) return { ok: false, errorKey: started.error };
     const { organizationId } = auth;
     const runId = started.runId;
+    await logCandidate(auth, "reply_candidate.run", null, runId);
     after(async () => {
       await runCandidateExtraction(getSupabaseServiceClient(), organizationId, runId);
       revalidate();
@@ -128,7 +158,10 @@ export async function addReplyCandidate(id: string, input: unknown): Promise<Can
   if (!validId(id)) return { ok: false, errorKey: "invalid" };
   try {
     const result = fromDecide(await addSavedReplyCandidate(getSupabaseServiceClient(), auth.organizationId, auth.userId, id, input));
-    if (result.ok) revalidate();
+    if (result.ok) {
+      await logCandidate(auth, "reply_candidate.add", result.candidate);
+      revalidate();
+    }
     return result;
   } catch (error) {
     logFailure("add", error);
@@ -143,7 +176,10 @@ export async function undoAddReplyCandidate(id: string): Promise<CandidateAction
   if (!validId(id)) return { ok: false, errorKey: "invalid" };
   try {
     const result = fromDecide(await undoAddSavedReplyCandidate(getSupabaseServiceClient(), auth.organizationId, id));
-    if (result.ok) revalidate();
+    if (result.ok) {
+      await logCandidate(auth, "reply_candidate.undo_add", result.candidate);
+      revalidate();
+    }
     return result;
   } catch (error) {
     logFailure("undo add", error);
@@ -184,7 +220,10 @@ export async function applyGuestInfoReplyCandidate(id: string, value: unknown): 
   if (!validId(id)) return { ok: false, errorKey: "invalid" };
   try {
     const result = fromDecide(await applyGuestInfoCandidate(getSupabaseServiceClient(), auth.organizationId, auth.userId, id, value));
-    if (result.ok) revalidate();
+    if (result.ok) {
+      await logCandidate(auth, "reply_candidate.apply", result.candidate);
+      revalidate();
+    }
     return result;
   } catch (error) {
     logFailure("apply", error);
@@ -199,7 +238,10 @@ export async function undoGuestInfoReplyCandidate(id: string): Promise<Candidate
   if (!validId(id)) return { ok: false, errorKey: "invalid" };
   try {
     const result = fromDecide(await undoGuestInfoCandidate(getSupabaseServiceClient(), auth.organizationId, id));
-    if (result.ok) revalidate();
+    if (result.ok) {
+      await logCandidate(auth, "reply_candidate.undo_apply", result.candidate);
+      revalidate();
+    }
     return result;
   } catch (error) {
     logFailure("undo apply", error);

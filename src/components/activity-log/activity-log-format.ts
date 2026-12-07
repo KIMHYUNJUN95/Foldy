@@ -38,6 +38,8 @@ export function textContext(view: ActivityView): ActivityTextContext {
       localeTag: view.localeTag,
       currencyCode: view.currencyCode,
       statusLabels: view.statusLabels,
+      statusByFeature: view.d.statusValues,
+      priorityLabels: view.d.priorityValues,
       yes: view.d.ui.yes,
       no: view.d.ui.no,
       targetTypes: view.d.targetTypes as Record<string, string>,
@@ -68,21 +70,25 @@ export function targetText(row: ActivityLogRow, view: ActivityView): string {
 
 export type ChangeParts = { subject: string | null; field: string; before: string; after: string };
 
-export function changeParts(change: ActivityChange, view: ActivityView): ChangeParts {
+export function changeParts(change: ActivityChange, view: ActivityView, feature?: string | null): ChangeParts {
   const ctx = textContext(view);
   return {
     subject: activitySubjectText(change.subject, ctx),
     field: (view.d.fields as Record<string, string>)[change.field] ?? change.field,
-    before: activityValueText(change.field, change.before, ctx),
-    after: activityValueText(change.field, change.after, ctx),
+    before: activityValueText(change.field, change.before, ctx, feature),
+    after: activityValueText(change.field, change.after, ctx, feature),
   };
 }
 
 /** 표 칸 한 줄 — 첫 바뀐 칸 + 나머지 수. 바뀐 칸이 없으면 빈 글. */
-export function changeSummary(changes: readonly ActivityChange[], view: ActivityView): { text: string; more: number } {
+export function changeSummary(
+  changes: readonly ActivityChange[],
+  view: ActivityView,
+  feature?: string | null,
+): { text: string; more: number } {
   const first = changes[0];
   if (!first) return { text: "", more: 0 };
-  const parts = changeParts(first, view);
+  const parts = changeParts(first, view, feature);
   const head = [parts.subject, parts.field].filter(Boolean).join(" · ");
   return { text: `${head}  ${parts.before} → ${parts.after}`, more: changes.length - 1 };
 }

@@ -30,6 +30,8 @@ import { isYmd } from "@/lib/tokyo-date";
 import { changed } from "@/actions/cleaning-assign-guards";
 import { checkAddExtraRoom, removeExtraRoom } from "@/lib/cleaning-assign/extra-room";
 import type { Json } from "@/types/database";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
 
 /**
  * 자동화 관제실 서버 액션.
@@ -233,6 +235,33 @@ function diff(before: Record<string, unknown>, after: Record<string, unknown>) {
   return out;
 }
 
+type AutomationSession = NonNullable<Awaited<ReturnType<typeof manager>>>;
+
+/** 청소 명단 방 키(`건물_방`, `buildRoomKey`) → 활동 로그 방 이름 `건물 방`. */
+function cleaningRoomPlace(roomKey: string): string {
+  return roomKey.replace("_", " ");
+}
+
+/** 활동 로그 — 자동화(관제실). 받는 곳 · 세부 설정은 값 없이 「바뀜」만(채널 id · 문구 묶음이라). */
+async function logAutomation(
+  session: AutomationSession,
+  entry: { feature: "settings" | "cleaning"; action: string; jobKey: AutomationJobKey; changes?: ActivityChange[]; metadata?: Record<string, Json> },
+  failed?: string | null,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: entry.feature,
+    action: entry.action,
+    targetType: `automation_${entry.jobKey}`,
+    result: failed ? "failed" : "succeeded",
+    errorCode: failed ?? null,
+    changes: entry.changes ?? [],
+    metadata: { job_key: entry.jobKey, ...(entry.metadata ?? {}) },
+  });
+}
+
 async function writeLog(organizationId: string, jobKey: AutomationJobKey, actorId: string, changes: Record<string, unknown>) {
   if (Object.keys(changes).length === 0) return;
   await getSupabaseServiceClient()
@@ -419,15 +448,20 @@ export async function saveAutomationJob(
     }
   }
 
-  await writeLog(
-    organizationId,
-    jobKey,
-    session.user.id,
-    diff(
-      { destinations: currentDestinations[jobKey], retryUntil: current.retryUntil, sendTime: current.sendTime, settings: current.settings, weekdays: current.weekdays },
-      { destinations, retryUntil, sendTime, settings, weekdays },
-    ),
+  const saved = diff(
+    { destinations: currentDestinations[jobKey], retryUntil: current.retryUntil, sendTime: current.sendTime, settings: current.settings, weekdays: current.weekdays },
+    { destinations, retryUntil, sendTime, settings, weekdays },
   );
+  await writeLog(organizationId, jobKey, session.user.id, saved);
+  if (Object.keys(saved).length > 0) {
+    const activityChanges: ActivityChange[] = [];
+    if (saved.sendTime) activityChanges.push({ field: "send_time", before: current.sendTime, after: sendTime });
+    if (saved.retryUntil) activityChanges.push({ field: "retry_until", before: current.retryUntil, after: retryUntil });
+    if (saved.weekdays) activityChanges.push({ field: "weekdays", before: current.weekdays.join(","), after: weekdays.join(",") });
+    if (saved.destinations) activityChanges.push({ field: "destinations", before: null, after: null });
+    if (saved.settings) activityChanges.push({ field: "automation_settings", before: null, after: null });
+    await logAutomation(session, { feature: "settings", action: "automation.save", jobKey, changes: activityChanges });
+  }
   revalidatePath("/admin/ops/automation");
   return { ok: true, saved: merged, version: nowIso };
 }
@@ -501,6 +535,14 @@ export async function setAutomationEnabled(jobKey: string, enabled: boolean): Pr
     return { error: "save_failed", ok: false };
   }
   await writeLog(organizationId, jobKey, session.user.id, { enabled: { after: enabled, before: current.enabled } });
+  if (enabled !== current.enabled) {
+    await logAutomation(session, {
+      feature: "settings",
+      action: "automation.toggle",
+      jobKey,
+      changes: [{ field: "enabled", before: current.enabled, after: enabled }],
+    });
+  }
   revalidatePath("/admin/ops/automation");
   return { ok: true };
 }
@@ -514,16 +556,29 @@ export async function sendAutomationNow(input: {
   if (!session) return { error: "forbidden", ok: false };
   if (!isAutomationJobKey(input.jobKey) || !isYmd(input.date)) return { error: "invalid", ok: false };
   try {
+    const correction = input.jobKey === "cleaning_list" && !!input.correction;
     const result = await sendJobNow(getSupabaseServiceClient(), session.organization.id, input.jobKey, {
       actorId: session.user.id,
-      correction: input.jobKey === "cleaning_list" && !!input.correction,
+      correction,
       date: input.date,
     });
+    // 보낸 결과(받는 곳 수)만 — 보낸 글은 남기지 않는다.
+    await logAutomation(
+      session,
+      {
+        feature: "settings",
+        action: "automation.send_now",
+        jobKey: input.jobKey,
+        metadata: { date: input.date, correction, sent: result.sent ?? 0, failed: result.failed ?? 0 },
+      },
+      result.reason ?? (result.failed > 0 && result.sent === 0 ? "send_failed" : null),
+    );
     if (result.reason) return { error: result.reason, ok: false };
     revalidatePath("/admin/ops/automation");
     return { failed: result.failed, ok: true, sent: result.sent };
   } catch (error) {
     console.error("[automation] send now failed", error instanceof Error ? error.message : error);
+    await logAutomation(session, { feature: "settings", action: "automation.send_now", jobKey: input.jobKey, metadata: { date: input.date } }, "save_failed");
     return { error: "save_failed", ok: false };
   }
 }
@@ -564,6 +619,14 @@ export async function addCleaningExtraRoom(input: { date: string; roomKey: strin
     return { error: "save_failed", ok: false };
   }
   await writeLog(organizationId, "cleaning_list", session.user.id, { [`extra:${input.date}:${option.roomKey}`]: { after: note || "+", before: null } });
+  const addedPlace = [option.propertyName, option.roomLabel].filter(Boolean).join(" ");
+  await logAutomation(session, {
+    feature: "cleaning",
+    action: "cleaning_list.extra_room_add",
+    jobKey: "cleaning_list",
+    changes: [{ field: "extra_room", subject: { room: addedPlace, date: input.date }, before: false, after: true }],
+    metadata: { room: addedPlace, date: input.date },
+  });
   await changed(organizationId);
   return { ok: true };
 }
@@ -581,6 +644,13 @@ export async function removeCleaningExtraRoom(input: { date: string; roomKey: st
   });
   if (!result.ok) return { error: result.reason === "in_use" ? "room_in_use" : "save_failed", ok: false };
   await writeLog(organizationId, "cleaning_list", session.user.id, { [`extra:${input.date}:${roomKey}`]: { after: null, before: "+" } });
+  await logAutomation(session, {
+    feature: "cleaning",
+    action: "cleaning_list.extra_room_remove",
+    jobKey: "cleaning_list",
+    changes: [{ field: "extra_room", subject: { room: cleaningRoomPlace(roomKey), date: input.date }, before: true, after: false }],
+    metadata: { room: cleaningRoomPlace(roomKey), date: input.date },
+  });
   await changed(organizationId);
   return { ok: true };
 }
@@ -619,6 +689,13 @@ export async function saveCleaningAssignee(input: {
     return { error: "save_failed", ok: false };
   }
   await writeLog(organizationId, "cleaning_list", session.user.id, { [`assignee:${input.date}:${roomKey}`]: { after: names, before } });
+  await logAutomation(session, {
+    feature: "cleaning",
+    action: "cleaning_list.assignee",
+    jobKey: "cleaning_list",
+    changes: [{ field: "assignee", subject: { room: cleaningRoomPlace(roomKey), date: input.date }, before: before || null, after: names || null }],
+    metadata: { room: cleaningRoomPlace(roomKey), date: input.date },
+  });
   return { ok: true };
 }
 

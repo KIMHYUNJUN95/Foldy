@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { logActivityAfterResponse, type UserActivityEntry } from "@/lib/activity-log";
+import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import {
   createBugReport,
   deleteBugReport,
@@ -38,6 +39,21 @@ function collectImageUrls(formData: FormData): string[] {
     if (v) urls.push(v);
   }
   return Array.from(new Set(urls)).slice(0, 5);
+}
+
+/** 활동 로그(docs/product/57) — 제목 · 설명 · 스크린샷 주소는 넣지 않는다. */
+async function logBugReport(
+  session: AppSession,
+  entry: Pick<UserActivityEntry, "action" | "targetId" | "changes" | "result" | "errorCode" | "metadata">,
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "bug_reports",
+    targetType: "bug_report",
+    ...entry,
+  });
 }
 
 function revalidateBugSurfaces(reportId?: string) {
@@ -79,6 +95,12 @@ export async function createBugReportAction(formData: FormData): Promise<CreateR
 
   try {
     const { id } = await createBugReport({ session, title, description, imageUrls });
+    await logBugReport(session, {
+      action: "bug_report.create",
+      targetId: id,
+      changes: [{ field: "status", before: null, after: "submitted" }],
+      metadata: { images: imageUrls.length },
+    });
     revalidateBugSurfaces(id);
     return { id };
   } catch (err) {
@@ -99,6 +121,7 @@ export async function updateBugReportAction(
 
   try {
     await updateBugReport({ session, id: reportId, title, description, imageUrls });
+    await logBugReport(session, { action: "bug_report.update", targetId: reportId, metadata: { images: imageUrls.length } });
     revalidateBugSurfaces(reportId);
     return { ok: true };
   } catch (err) {
@@ -112,10 +135,13 @@ export async function deleteBugReportAction(reportId: string): Promise<OkResult>
 
   try {
     await deleteBugReport({ session, id: reportId });
+    await logBugReport(session, { action: "bug_report.delete", targetId: reportId });
     revalidateBugSurfaces(reportId);
     return { ok: true };
   } catch (err) {
-    return { error: messageFor(err) };
+    const code = messageFor(err);
+    await logBugReport(session, { action: "bug_report.delete", targetId: reportId, result: "failed", errorCode: code });
+    return { error: code };
   }
 }
 
@@ -127,7 +153,14 @@ export async function setBugReportStatus(
   if (!session || !hasOrganizationContext(session)) return { error: "no_org" };
 
   try {
-    await updateBugReportStatus({ session, id: reportId, status });
+    const changed = await updateBugReportStatus({ session, id: reportId, status });
+    if (changed) {
+      await logBugReport(session, {
+        action: "bug_report.status",
+        targetId: reportId,
+        changes: [{ field: "status", before: changed.previousStatus, after: status }],
+      });
+    }
     revalidateBugSurfaces(reportId);
     return { ok: true };
   } catch (err) {

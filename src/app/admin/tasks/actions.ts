@@ -62,6 +62,13 @@ import { newRequestImagesOwnedBy } from "@/lib/request-image-owners";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
 import { bestEffortWrite, mustWrite } from "@/lib/db-write-guard";
+import {
+  logTaskActivity,
+  logTaskBulkActivity,
+  logTaskProjectActivity,
+  taskEditChanges,
+  taskSnapshot,
+} from "@/lib/task-activity";
 import type { Database } from "@/types/database";
 
 export type TaskActionResult =
@@ -279,10 +286,12 @@ export async function createConsoleTask(input: {
 
   // 대상은 조직의 활성 멤버로 검증한다(실패 시 닫힘). 프로젝트 할 일에는 하지 않는다.
   let shareIds: string[] = [];
+  const shareNames = new Map<string, string>();
   if (!linkedProjectId && input.targetUserIds.length > 0) {
-    const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
+    const shareable = await getShareableUsers(session);
+    for (const u of shareable) shareNames.set(u.id, u.name);
     shareIds = Array.from(new Set(input.targetUserIds)).filter(
-      (uid) => uid !== session.user.id && allowed.has(uid),
+      (uid) => uid !== session.user.id && shareNames.has(uid),
     );
   }
   const isDirective = !linkedProjectId && input.isDirective && shareIds.length > 0;
@@ -379,6 +388,15 @@ export async function createConsoleTask(input: {
     );
   }
 
+  await logTaskActivity(
+    session,
+    { id, title, isShared: shareIds.length > 0, projectId: linkedProjectId },
+    "task.create",
+    {
+      changes: shareIds.map((uid) => ({ field: "participant", before: null, after: shareNames.get(uid) ?? null })),
+      metadata: { directive: isDirective, due_date: anchorDate ?? null, priority, photo_count: imageUrls.length },
+    },
+  );
   revalidatePath(CONSOLE_PATH);
   return { ok: true, id };
 }
@@ -471,6 +489,7 @@ async function completeInternal(
     task.title,
     `task_completed:${task.id}:${Date.now()}`,
   );
+  await logTaskActivity(session, task, "task.complete", recorded ? { metadata: { occurrence_date: recorded } } : {});
   return { ok: true, recorded };
 }
 
@@ -521,6 +540,7 @@ async function reopenInternal(
         body: reopenedOcc, // 어느 회차를 다시 열었는지(업무일지 상쇄용)
       })
   );
+  await logTaskActivity(session, task, "task.reopen", reopenedOcc ? { metadata: { occurrence_date: reopenedOcc } } : {});
   return true;
 }
 
@@ -595,6 +615,9 @@ export async function setConsoleTaskStatus(
     });
   }
   await bestEffortWrite("task_updates: insert", supabase.from("task_updates").insert(logs));
+  await logTaskActivity(session, task, task.status === "completed" ? "task.reopen" : "task.progress", {
+    changes: [{ field: "in_progress", before: task.status === "in_progress", after: status === "in_progress" }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -660,6 +683,9 @@ export async function skipConsoleOccurrence(
   });
   if (skipped === "failed") return { ok: false, error: "save_failed" };
   if (skipped === "resolved") return { ok: false, error: "already_resolved" };
+  await logTaskActivity(session, task, "task.occurrence_skip", {
+    changes: [{ field: "skipped", before: false, after: true, subject: { date } }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -679,6 +705,9 @@ export async function unskipConsoleOccurrence(
   const { session, task } = resolved;
   if (!isConsoleOccurrenceDate(task, date)) return { ok: false, error: "invalid_date" };
   if (!(await clearSkippedOccurrenceState(task.id, date, session.organization.id))) return { ok: false, error: "save_failed" };
+  await logTaskActivity(session, task, "task.occurrence_unskip", {
+    changes: [{ field: "skipped", before: true, after: false, subject: { date } }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -844,6 +873,28 @@ export async function updateConsoleTaskCore(input: {
     update.title ?? task.title,
     `task_edited:${task.id}:${Date.now()}`,
   );
+  const edit = taskEditChanges(taskSnapshot(task), {
+    title: update.title,
+    description: update.description,
+    tags: update.tags,
+    priority: update.priority,
+    ...("due_at" in update
+      ? {
+          dueAt: update.due_at ?? null,
+          scheduledDate: update.scheduled_date ?? null,
+          timeLabel: update.time_label ?? null,
+          recurrenceRule: update.recurrence_rule ?? null,
+        }
+      : {}),
+    imageCount: nextImageUrls ? nextImageUrls.length : undefined,
+  });
+  await logTaskActivity(session, task, "task.update", {
+    changes: edit.changes,
+    metadata: {
+      ...(edit.fieldsChanged.length ? { fields_changed: edit.fieldsChanged } : {}),
+      ...(input.context !== undefined ? { context_changed: true } : {}),
+    },
+  });
   revalidatePath(CONSOLE_PATH);
   return droppedImageUrls.length ? { ok: true, droppedImages: droppedImageUrls.length } : { ok: true };
 }
@@ -887,6 +938,10 @@ export async function rescheduleConsoleTask(
       .eq("id", task.id)
       .eq("organization_id", session.organization.id);
     if (error) return { ok: false, error: "save_failed" };
+    await logTaskActivity(session, task, "task.update", {
+      changes: taskEditChanges(taskSnapshot(task), { dueAt: null, scheduledDate: null, timeLabel: null }).changes,
+      ...(task.recurrenceRule ? { metadata: { fields_changed: ["repeat"] } } : {}),
+    });
     revalidatePath(CONSOLE_PATH);
     return { ok: true };
   }
@@ -919,6 +974,16 @@ export async function rescheduleConsoleTask(
     .eq("id", task.id)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  const edit = taskEditChanges(taskSnapshot(task), {
+    dueAt,
+    scheduledDate: null,
+    timeLabel,
+    recurrenceRule: nextRecurrenceRule,
+  });
+  await logTaskActivity(session, task, "task.update", {
+    changes: edit.changes,
+    ...(edit.fieldsChanged.length ? { metadata: { fields_changed: edit.fieldsChanged } } : {}),
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -973,6 +1038,11 @@ export async function rescheduleConsoleOverdue(
     ),
   );
   revalidatePath(CONSOLE_PATH);
+  const moved = targets.filter((_, index) => !results[index].error);
+  await logTaskBulkActivity(session, moved, "task.update", {
+    changes: moved.map((t) => ({ field: "due_date", before: tokyoDateOf(t.dueAt), after: date, subject: t.title })),
+    metadata: { bulk: "overdue_reschedule" },
+  });
   // 일부라도 실패하면 알린다 — 화면은 전부 옮겨진 줄 안다.
   if (results.some((r) => r.error)) return { ok: false, error: "save_failed" };
   return { ok: true };
@@ -990,9 +1060,10 @@ export async function dismissConsoleOverdue(taskIds: string[]): Promise<OverdueB
   const allowed = new Set((taskIds ?? []).map((v) => String(v ?? "").trim()).filter(Boolean));
   if (allowed.size === 0) return { ok: true, deletedIds: [] };
   const today = tokyoToday();
-  const ids = (await getVisibleTasks(session))
-    .filter((t) => allowed.has(t.id) && isConsoleOverdueOwned(t, today, session.user.id))
-    .map((t) => t.id);
+  const targets = (await getVisibleTasks(session)).filter(
+    (t) => allowed.has(t.id) && isConsoleOverdueOwned(t, today, session.user.id),
+  );
+  const ids = targets.map((t) => t.id);
   if (ids.length === 0) return { ok: true, deletedIds: [] };
 
   const supabase = getSupabaseServiceClient();
@@ -1001,7 +1072,11 @@ export async function dismissConsoleOverdue(taskIds: string[]): Promise<OverdueB
     .update({ deleted_at: new Date().toISOString() })
     .in("id", ids)
     .eq("organization_id", session.organization.id);
-  if (error) return { ok: false, error: "delete_failed" };
+  if (error) {
+    await logTaskBulkActivity(session, targets, "task.delete", { result: "failed", errorCode: "delete_failed" });
+    return { ok: false, error: "delete_failed" };
+  }
+  await logTaskBulkActivity(session, targets, "task.delete", { metadata: { bulk: "overdue_dismiss" } });
   revalidatePath(CONSOLE_PATH);
   return { ok: true, deletedIds: ids };
 }
@@ -1037,9 +1112,9 @@ export async function shareConsoleTask(
 
   // 참여자 집합을 정확히 `userIds` 로 맞춘다(선택기가 기존 참여자를 미리 체크해 보여 주므로
   // 체크를 풀면 추가만이 아니라 제거도 해야 한다). 작성자는 건드리지 않는다.
-  const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
+  const shareNames = new Map((await getShareableUsers(session)).map((u) => [u.id, u.name]));
   const desired = new Set(
-    Array.from(new Set(userIds)).filter((uid) => uid !== session.user.id && allowed.has(uid)),
+    Array.from(new Set(userIds)).filter((uid) => uid !== session.user.id && shareNames.has(uid)),
   );
   const currentNonAuthor = task.participants
     .filter((p) => p.role !== "author")
@@ -1130,6 +1205,23 @@ export async function shareConsoleTask(
       `task_shared:${task.id}`,
     );
   }
+  const nameOf = (uid: string) =>
+    task.participants.find((p) => p.userId === uid)?.name ?? shareNames.get(uid) ?? null;
+  const nextDirective = isAuthor ? asDirective && desired.size > 0 : task.isDirective;
+  const shareChanges = [
+    ...toAdd.map((uid) => ({ field: "participant", before: null, after: nameOf(uid) })),
+    ...toRemove.map((uid) => ({ field: "participant", before: nameOf(uid), after: null })),
+    ...(nextDirective !== task.isDirective
+      ? [{ field: "directive", before: task.isDirective, after: nextDirective }]
+      : []),
+  ];
+  if (shareChanges.length > 0) {
+    // 공유를 모두 풀면 개인 할 일이 되지만, 풀었다는 사실은 공유 상태였을 때의 일이라 남긴다.
+    await logTaskActivity(session, task, "task.participants", {
+      changes: shareChanges,
+      auditable: task.isShared || desired.size > 0,
+    });
+  }
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1177,6 +1269,7 @@ export async function addConsoleNote(
     task.title,
     `task_note:${task.id}:${Date.now()}`,
   );
+  await logTaskActivity(session, task, "task.comment", { metadata: { photo_count: photos.length } });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1195,7 +1288,11 @@ export async function deleteConsoleTask(taskId: string): Promise<TaskActionResul
     .update({ deleted_at: new Date().toISOString() })
     .eq("id", task.id)
     .eq("organization_id", session.organization.id);
-  if (error) return { ok: false, error: "delete_failed" };
+  if (error) {
+    await logTaskActivity(session, task, "task.delete", { result: "failed", errorCode: "delete_failed" });
+    return { ok: false, error: "delete_failed" };
+  }
+  await logTaskActivity(session, task, "task.delete");
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1210,11 +1307,13 @@ export async function restoreConsoleTask(taskId: string): Promise<TaskActionResu
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
     .from("tasks")
-    .select("created_by_user_id, project_id")
+    .select("created_by_user_id, project_id, title, is_shared")
     .eq("id", id)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
-  const row = data as { created_by_user_id: string; project_id: string | null } | null;
+  const row = data as
+    | { created_by_user_id: string; project_id: string | null; title: string; is_shared: boolean }
+    | null;
   if (!row) return { ok: false, error: "not_found" };
   if ((await restorableIds(session, [{ id, ...row }])).length === 0) {
     return { ok: false, error: "forbidden" };
@@ -1225,6 +1324,7 @@ export async function restoreConsoleTask(taskId: string): Promise<TaskActionResu
     .eq("id", id)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  await logTaskActivity(session, { id, title: row.title, isShared: row.is_shared, projectId: row.project_id }, "task.restore");
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1242,7 +1342,11 @@ export async function leaveConsoleTask(taskId: string): Promise<TaskActionResult
       .update({ deleted_at: new Date().toISOString() })
       .eq("id", task.id)
       .eq("organization_id", session.organization.id);
-    if (error) return { ok: false, error: "delete_failed" };
+    if (error) {
+      await logTaskActivity(session, task, "task.delete", { result: "failed", errorCode: "delete_failed" });
+      return { ok: false, error: "delete_failed" };
+    }
+    await logTaskActivity(session, task, "task.delete", { metadata: { via: "author_leave" } });
     revalidatePath(CONSOLE_PATH);
     return { ok: true };
   }
@@ -1272,6 +1376,9 @@ export async function leaveConsoleTask(taskId: string): Promise<TaskActionResult
         .eq("organization_id", session.organization.id),
     );
   }
+  await logTaskActivity(session, task, "task.leave", {
+    changes: [{ field: "participant", before: session.user.name ?? null, after: null }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1442,6 +1549,18 @@ export async function bulkDeleteConsoleTasks(taskIds: string[]): Promise<BulkDel
     }
   }
 
+  const groupKey = `task-bulk:${crypto.randomUUID()}`;
+  const tasksOf = (list: string[]) => list.map((id) => byId.get(id)).filter((t): t is TaskRecord => !!t);
+  await logTaskBulkActivity(session, tasksOf(deletedIds), "task.delete", { groupKey });
+  await logTaskBulkActivity(session, tasksOf(leftIds), "task.leave", { groupKey });
+  const failedMine = mine.filter((id) => failedIds.includes(id));
+  if (failedMine.length) {
+    await logTaskBulkActivity(session, tasksOf(failedMine), "task.delete", {
+      groupKey,
+      result: "failed",
+      errorCode: "delete_failed",
+    });
+  }
   revalidatePath(CONSOLE_PATH);
   return { ok: true, deletedIds, leftIds, failedIds };
 }
@@ -1456,13 +1575,17 @@ export async function restoreConsoleTasks(taskIds: string[]): Promise<TaskAction
   // 삭제된 행은 getTaskDetail 에서 걸러지므로 여기서 작성자 여부를 직접 확인한다.
   const { data } = await supabase
     .from("tasks")
-    .select("id, created_by_user_id, project_id")
+    .select("id, created_by_user_id, project_id, title, is_shared")
     .in("id", ids)
     .eq("organization_id", session.organization.id);
-  const own = await restorableIds(
-    session,
-    (data ?? []) as { id: string; created_by_user_id: string; project_id: string | null }[],
-  );
+  const rows = (data ?? []) as {
+    id: string;
+    created_by_user_id: string;
+    project_id: string | null;
+    title: string;
+    is_shared: boolean;
+  }[];
+  const own = await restorableIds(session, rows);
   if (!own.length) return { ok: false, error: "forbidden" };
   const { error } = await supabase
     .from("tasks")
@@ -1470,6 +1593,13 @@ export async function restoreConsoleTasks(taskIds: string[]): Promise<TaskAction
     .in("id", own)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  await logTaskBulkActivity(
+    session,
+    rows
+      .filter((r) => own.includes(r.id))
+      .map((r) => ({ id: r.id, title: r.title, isShared: r.is_shared, projectId: r.project_id })),
+    "task.restore",
+  );
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1509,6 +1639,9 @@ export async function moveConsoleToToday(taskId: string): Promise<TaskActionResu
     .eq("id", task.id)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  await logTaskActivity(session, task, "task.update", {
+    changes: [{ field: "due_date", before: taskAnchorDate(task), after: today }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1542,6 +1675,9 @@ export async function moveConsoleToTomorrow(taskId: string): Promise<TaskActionR
     .eq("id", task.id)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  await logTaskActivity(session, task, "task.update", {
+    changes: [{ field: "due_date", before: taskAnchorDate(task), after: tomorrow }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1562,6 +1698,7 @@ export async function moveConsoleToInbox(taskId: string): Promise<TaskActionResu
     .eq("id", task.id)
     .eq("organization_id", session.organization.id);
   if (error) return { ok: false, error: "save_failed" };
+  if (task.projectId) await logTaskActivity(session, task, "task.project_remove");
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1576,9 +1713,9 @@ export async function createConsoleProject(
   const name = String(title ?? "").trim();
   if (!name) return { ok: false, error: "missing_title" };
 
-  const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
+  const shareNames = new Map((await getShareableUsers(session)).map((u) => [u.id, u.name]));
   const inviteIds = Array.from(new Set(memberIds ?? [])).filter(
-    (uid) => uid !== session.user.id && allowed.has(uid),
+    (uid) => uid !== session.user.id && shareNames.has(uid),
   );
 
   const id = crypto.randomUUID();
@@ -1629,6 +1766,9 @@ export async function createConsoleProject(
     });
   }
 
+  await logTaskProjectActivity(session, { id, name }, "task_project.create", {
+    changes: inviteIds.map((uid) => ({ field: "member", before: null, after: shareNames.get(uid) ?? null })),
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true, id };
 }
@@ -1713,6 +1853,9 @@ export async function addConsoleProjectSection(
     .from("project_sections")
     .insert({ project_id: r.id, title: name, sort_order: nextOrder });
   if (error) return { ok: false, error: "save_failed" };
+  await logTaskProjectActivity(r.session, { id: r.id, name: r.project.title }, "task_project.section_add", {
+    changes: [{ field: "section", before: null, after: name }],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1734,6 +1877,11 @@ export async function renameConsoleProjectSection(
     .eq("id", sectionId)
     .eq("project_id", r.id);
   if (error) return { ok: false, error: "save_failed" };
+  await logTaskProjectActivity(r.session, { id: r.id, name: r.project.title }, "task_project.section_rename", {
+    changes: [
+      { field: "section", before: r.project.sections.find((s) => s.id === sectionId)?.title ?? null, after: name },
+    ],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1760,7 +1908,18 @@ export async function deleteConsoleProjectSection(
       .eq("project_id", r.id)
       .eq("section_id", sectionId),
   );
-  if (!cleared) return { ok: false, error: "delete_failed" };
+  const sectionLog = {
+    changes: [{ field: "section", before: r.project.sections.find((s) => s.id === sectionId)?.title ?? null, after: null }],
+    metadata: { task_count: r.project.tasks.filter((t) => t.sectionId === sectionId).length },
+  };
+  if (!cleared) {
+    await logTaskProjectActivity(r.session, { id: r.id, name: r.project.title }, "task_project.section_delete", {
+      ...sectionLog,
+      result: "failed",
+      errorCode: "delete_failed",
+    });
+    return { ok: false, error: "delete_failed" };
+  }
   // 섹션 행이 지워지면 FK(`on delete set null`)가 그 할 일들의 section_id 를 비운다 — 나중에 하나를 되살리면
   // **섹션 없는 프로젝트 할 일**로 돌아와 프로젝트 화면의 기본 묶음에 보인다(2026-10-28 확인).
   const { error } = await supabase
@@ -1768,6 +1927,10 @@ export async function deleteConsoleProjectSection(
     .delete()
     .eq("id", sectionId)
     .eq("project_id", r.id);
+  await logTaskProjectActivity(r.session, { id: r.id, name: r.project.title }, "task_project.section_delete", {
+    ...sectionLog,
+    ...(error ? { result: "failed" as const, errorCode: "delete_failed" } : {}),
+  });
   if (error) return { ok: false, error: "delete_failed" };
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
@@ -1779,10 +1942,10 @@ export async function inviteConsoleProjectMembers(
 ): Promise<TaskActionResult> {
   const r = await resolveOwnedProject(projectId);
   if (!r.ok) return { ok: false, error: r.error };
-  const allowed = new Set((await getShareableUsers(r.session)).map((u) => u.id));
+  const shareNames = new Map((await getShareableUsers(r.session)).map((u) => [u.id, u.name]));
   const existing = new Set(r.project.members.map((m) => m.userId));
   const newIds = Array.from(new Set(userIds ?? []))
-    .filter((uid) => uid !== r.session.user.id && allowed.has(uid) && !existing.has(uid));
+    .filter((uid) => uid !== r.session.user.id && shareNames.has(uid) && !existing.has(uid));
   if (newIds.length === 0) return { ok: true };
   const supabase = getSupabaseServiceClient();
   const hadFirst = r.project.members.some((m) => m.isFirstRecipient);
@@ -1815,6 +1978,9 @@ export async function inviteConsoleProjectMembers(
       event: "shared",
     },
   });
+  await logTaskProjectActivity(r.session, { id: r.id, name: r.project.title }, "task_project.members", {
+    changes: newIds.map((uid) => ({ field: "member", before: null, after: shareNames.get(uid) ?? null })),
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1844,6 +2010,11 @@ export async function removeConsoleProjectMember(
       .eq("id", r.id)
       .eq("organization_id", r.session.organization.id);
   }
+  await logTaskProjectActivity(r.session, { id: r.id, name: r.project.title }, "task_project.members", {
+    changes: [
+      { field: "member", before: r.project.members.find((m) => m.userId === userId)?.name ?? null, after: null },
+    ],
+  });
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1864,7 +2035,16 @@ export async function deleteConsoleProject(projectId: string): Promise<TaskActio
     .delete()
     .eq("id", id)
     .eq("organization_id", session.organization.id);
-  if (error) return { ok: false, error: "save_failed" };
+  const projectLog = { metadata: { task_count: project.tasks.length, member_count: project.members.length } };
+  if (error) {
+    await logTaskProjectActivity(session, { id, name: project.title }, "task_project.delete", {
+      ...projectLog,
+      result: "failed",
+      errorCode: "save_failed",
+    });
+    return { ok: false, error: "save_failed" };
+  }
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.delete", projectLog);
   // 행이 지워진 뒤에 지운다 — 공용 헬퍼가 «조직의 다른 할 일이 아직 쓰는 파일»은 남긴다.
   await cleanupRemovedTaskImages(supabase, taskImageUrls, session.organization.id);
   await cleanupRemovedTaskUpdateImages(supabase, updateImageUrls, session.organization.id);

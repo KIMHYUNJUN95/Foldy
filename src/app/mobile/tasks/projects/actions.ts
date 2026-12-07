@@ -8,6 +8,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
 import { getShareableUsers } from "@/lib/tasks";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { logTaskProjectActivity } from "@/lib/task-activity";
 import { bestEffortWrite, mustWrite } from "@/lib/db-write-guard";
 import {
   cleanupRemovedTaskImages,
@@ -65,12 +66,15 @@ async function requireProject(
 }
 
 // 요청된 초대 대상을 조직의 활성 구성원과 대조한다(실패 시 막음). 본인은 뺀다.
-async function validateInvitees(session: Session, requested: string[]): Promise<string[]> {
-  if (requested.length === 0) return [];
-  const allowed = new Set((await getShareableUsers(session)).map((u) => u.id));
-  return Array.from(new Set(requested)).filter(
-    (uid) => uid !== session.user.id && allowed.has(uid),
-  );
+async function validateInvitees(
+  session: Session,
+  requested: string[],
+): Promise<{ ids: string[]; names: Map<string, string> }> {
+  const names = new Map<string, string>();
+  if (requested.length === 0) return { ids: [], names };
+  for (const u of await getShareableUsers(session)) names.set(u.id, u.name);
+  const ids = Array.from(new Set(requested)).filter((uid) => uid !== session.user.id && names.has(uid));
+  return { ids, names };
 }
 
 export async function createProject(formData: FormData) {
@@ -81,9 +85,10 @@ export async function createProject(formData: FormData) {
   }
   const description = cleanText(formData.get("description")) || null;
   const shareOn = cleanText(formData.get("share")) === "on";
-  const inviteIds = shareOn
+  const invitees = shareOn
     ? await validateInvitees(session, parseStringArray(cleanText(formData.get("shareJson"))))
-    : [];
+    : { ids: [] as string[], names: new Map<string, string>() };
+  const inviteIds = invitees.ids;
 
   const id = crypto.randomUUID();
   const supabase = getSupabaseServiceClient();
@@ -138,6 +143,9 @@ export async function createProject(formData: FormData) {
     });
   }
 
+  await logTaskProjectActivity(session, { id, name: title }, "task_project.create", {
+    changes: inviteIds.map((uid) => ({ field: "member", before: null, after: invitees.names.get(uid) ?? null })),
+  });
   redirect(detailPath(id));
 }
 
@@ -157,6 +165,10 @@ export async function deleteProject(formData: FormData) {
     "project: delete",
     supabase.from("projects").delete().eq("id", id).eq("organization_id", session.organization.id),
   );
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.delete", {
+    metadata: { task_count: project.tasks.length, member_count: project.members.length },
+    ...(deleted ? {} : { result: "failed" as const, errorCode: "delete_failed" }),
+  });
   if (!deleted) redirect(detailPath(id, "delete_failed"));
   // 행이 지워진 뒤에 지운다 — 공용 정리 헬퍼가 «조직의 다른 할 일이 아직 쓰는 파일»은 남긴다.
   await cleanupRemovedTaskImages(supabase, taskImageUrls, session.organization.id);
@@ -167,7 +179,7 @@ export async function deleteProject(formData: FormData) {
 export async function addProjectSection(formData: FormData) {
   const id = cleanText(formData.get("projectId"));
   const title = cleanText(formData.get("title"));
-  const { project } = await requireProject(id);
+  const { session, project } = await requireProject(id);
   if (!project.viewerCanManage) {
     redirect(detailPath(id, "forbidden"));
   }
@@ -188,6 +200,9 @@ export async function addProjectSection(formData: FormData) {
     }),
   );
   if (!added) redirect(detailPath(id, "save_failed"));
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.section_add", {
+    changes: [{ field: "section", before: null, after: title }],
+  });
   redirect(detailPath(id));
 }
 
@@ -195,7 +210,7 @@ export async function renameProjectSection(formData: FormData) {
   const id = cleanText(formData.get("projectId"));
   const sectionId = cleanText(formData.get("sectionId"));
   const title = cleanText(formData.get("title"));
-  const { project } = await requireProject(id);
+  const { session, project } = await requireProject(id);
   if (!project.viewerCanManage) {
     redirect(detailPath(id, "forbidden"));
   }
@@ -208,6 +223,9 @@ export async function renameProjectSection(formData: FormData) {
     supabase.from("project_sections").update({ title }).eq("id", sectionId).eq("project_id", id),
   );
   if (!renamed) redirect(detailPath(id, "save_failed"));
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.section_rename", {
+    changes: [{ field: "section", before: project.sections.find((s) => s.id === sectionId)?.title ?? null, after: title }],
+  });
   redirect(detailPath(id));
 }
 
@@ -232,7 +250,18 @@ export async function deleteProjectSection(formData: FormData) {
       .eq("project_id", id)
       .eq("section_id", sectionId),
   );
-  if (!cleared) redirect(detailPath(id, "save_failed"));
+  const sectionLog = {
+    changes: [{ field: "section", before: project.sections.find((s) => s.id === sectionId)?.title ?? null, after: null }],
+    metadata: { task_count: project.tasks.filter((t) => t.sectionId === sectionId).length },
+  };
+  if (!cleared) {
+    await logTaskProjectActivity(session, { id, name: project.title }, "task_project.section_delete", {
+      ...sectionLog,
+      result: "failed",
+      errorCode: "save_failed",
+    });
+    redirect(detailPath(id, "save_failed"));
+  }
   // 섹션 행이 지워지면 FK(`on delete set null`)가 그 할 일들의 section_id 를 비운다. 그래서 나중에 그중
   // 하나를 되살리면(restoreTask) **섹션 없는 프로젝트 할 일**로 돌아오고, 프로젝트 화면의 「섹션 없음」
   // 묶음(모바일 `unsectioned` · 콘솔 기본 묶음)에 그대로 보인다 — 없는 섹션을 가리키는 상태는 생기지 않는다.
@@ -240,6 +269,10 @@ export async function deleteProjectSection(formData: FormData) {
     "project section: delete",
     supabase.from("project_sections").delete().eq("id", sectionId).eq("project_id", id),
   );
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.section_delete", {
+    ...sectionLog,
+    ...(removed ? {} : { result: "failed" as const, errorCode: "delete_failed" }),
+  });
   if (!removed) redirect(detailPath(id, "delete_failed"));
   redirect(detailPath(id));
 }
@@ -313,11 +346,11 @@ export async function inviteProjectMembers(formData: FormData): Promise<ProjectA
     if (!resolved || !resolved.project.viewerCanManage) return { ok: false, reason: "forbidden" };
     const { session, project } = resolved;
     const existing = new Set(project.members.map((m) => m.userId));
-    const requested = await validateInvitees(
+    const invitees = await validateInvitees(
       session,
       parseStringArray(cleanText(formData.get("shareJson"))),
     );
-    const newIds = requested.filter((uid) => !existing.has(uid));
+    const newIds = invitees.ids.filter((uid) => !existing.has(uid));
     if (newIds.length === 0) return { ok: true };
     const supabase = getSupabaseServiceClient();
     const hadFirst = project.members.some((m) => m.isFirstRecipient);
@@ -347,6 +380,9 @@ export async function inviteProjectMembers(formData: FormData): Promise<ProjectA
       dedupeBase: `project_shared:${id}`,
       payload: { projectId: id, projectTitle: project.title, actorUserId: session.user.id, event: "shared" },
     });
+    await logTaskProjectActivity(session, { id, name: project.title }, "task_project.members", {
+      changes: newIds.map((uid) => ({ field: "member", before: null, after: invitees.names.get(uid) ?? null })),
+    });
     revalidatePath(detailPath(id));
     return { ok: true };
   } catch (error) {
@@ -373,6 +409,9 @@ export async function removeProjectMember(formData: FormData) {
     supabase.from("project_participants").delete().eq("project_id", id).eq("user_id", targetUserId),
   );
   if (!removed) redirect(detailPath(id, "save_failed"));
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.members", {
+    changes: [{ field: "member", before: project.members.find((m) => m.userId === targetUserId)?.name ?? null, after: null }],
+  });
   const remainingMembers = project.members.filter(
     (m) => m.role !== "owner" && m.userId !== targetUserId,
   ).length;
@@ -399,6 +438,7 @@ export async function leaveProject(formData: FormData) {
     supabase.from("project_participants").delete().eq("project_id", id).eq("user_id", session.user.id),
   );
   if (!left) redirect(detailPath(id, "save_failed"));
+  await logTaskProjectActivity(session, { id, name: project.title }, "task_project.leave");
   const remainingMembers = project.members.filter(
     (m) => m.role !== "owner" && m.userId !== session.user.id,
   ).length;

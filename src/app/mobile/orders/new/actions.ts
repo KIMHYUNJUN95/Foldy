@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { isOwnResentRequest } from "@/lib/request-resend";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -168,6 +169,19 @@ export async function createOrderRequest(formData: FormData) {
   if (!createdId) {
     redirect("/mobile/orders/new?error=save_failed");
   }
+
+  // 활동 로그(docs/product/57) — 사유 · 품목 메모는 넣지 않는다. 다시 보냄(같은 id)도 한 줄 더 남을 수 있다(드묾).
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "orders",
+    action: "order.create",
+    targetType: "order_requests",
+    targetId: createdId,
+    targetLabel: title,
+    metadata: { items: parsedItems.length, urgency, building: buildingName },
+  });
 
   redirect(`/mobile/requests/orders/${createdId}?created=1&type=order`);
 }

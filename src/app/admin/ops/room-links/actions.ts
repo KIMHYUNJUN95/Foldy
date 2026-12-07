@@ -1,5 +1,7 @@
 "use server";
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import type { ActivityChange } from "@/lib/activity-log-model";
 import { requireAdminSession } from "@/lib/admin-session";
 import { canAccessRoomLinks } from "@/lib/ops-admin";
 import { loadBeds24RoomLinkNames, loadRoomLinkCanonicalBuildings } from "@/lib/room-links";
@@ -57,6 +59,27 @@ async function manualEntryContext() {
   const session = await requireAdminSession();
   if (!canAccessRoomLinks(session)) return null;
   return { organizationId: session.organization.id, session, supabase: getSupabaseServiceClient() };
+}
+
+type ManualEntryContext = NonNullable<Awaited<ReturnType<typeof manualEntryContext>>>;
+
+/** 활동 로그 — 직접 추가한 건물 · 객실 만들기 · 이름 바꾸기 · 지우기. */
+async function logManualEntry(
+  ctx: ManualEntryContext,
+  args: { action: string; kind: "building" | "room"; id: string; place: string | null; changes?: ActivityChange[] },
+) {
+  await logActivityAfterResponse({
+    organizationId: ctx.organizationId,
+    actorUserId: ctx.session.user.id,
+    actorName: ctx.session.user.name,
+    feature: "sales_calendar",
+    action: args.action,
+    targetType: args.kind === "building" ? "room_link_building" : "room_link_room",
+    targetId: args.id,
+    targetLabel: args.place,
+    changes: args.changes ?? [],
+    metadata: args.kind === "building" ? { building_name: args.place } : { rooms: args.place ? [args.place] : [] },
+  });
 }
 
 /** 건물 이름이 겹치면 안 되는 목록 — Beds24 건물 이름 전부 + 다른 직접 추가 건물. */
@@ -121,6 +144,7 @@ export async function addManualBuilding(input: { name: string }): Promise<Manual
     console.error("[room-links] add building failed", inserted.error);
     return { error: "save_failed", ok: false };
   }
+  await logManualEntry(ctx, { action: "room_link.building_add", kind: "building", id: inserted.data.id, place: checked.name });
   revalidateRoomLinks();
   return { id: inserted.data.id, ok: true };
 }
@@ -131,7 +155,7 @@ export async function renameManualBuilding(input: { id: string; name: string }):
   const id = String(input.id ?? "");
   const owned = await ctx.supabase
     .from("room_link_buildings")
-    .select("id")
+    .select("id, name")
     .eq("organization_id", ctx.organizationId)
     .eq("id", id)
     .maybeSingle();
@@ -150,6 +174,15 @@ export async function renameManualBuilding(input: { id: string; name: string }):
     if (updated.error.code === UNIQUE_VIOLATION) return { error: "name_taken", ok: false };
     return { error: "save_failed", ok: false };
   }
+  if (owned.data.name !== checked.name) {
+    await logManualEntry(ctx, {
+      action: "room_link.building_rename",
+      kind: "building",
+      id,
+      place: checked.name,
+      changes: [{ field: "name", before: owned.data.name, after: checked.name }],
+    });
+  }
   revalidateRoomLinks();
   return { id, ok: true };
 }
@@ -164,9 +197,10 @@ export async function deleteManualBuilding(input: { id: string }): Promise<Manua
     .delete()
     .eq("organization_id", ctx.organizationId)
     .eq("id", id)
-    .select("id");
+    .select("id, name");
   if (removed.error) return { error: "save_failed", ok: false };
   if (!removed.data?.length) return { error: "not_found", ok: false };
+  await logManualEntry(ctx, { action: "room_link.building_delete", kind: "building", id, place: removed.data[0].name });
   revalidateRoomLinks();
   return { id, ok: true };
 }
@@ -188,19 +222,22 @@ export async function addManualRoom(input: {
 
   const manualBuildingId = input.manualBuildingId ? String(input.manualBuildingId) : null;
   let canonicalName: string | null = null;
+  let buildingName: string | null = null;
   if (manualBuildingId) {
     const owned = await ctx.supabase
       .from("room_link_buildings")
-      .select("id")
+      .select("id, name")
       .eq("organization_id", ctx.organizationId)
       .eq("id", manualBuildingId)
       .maybeSingle();
     if (owned.error || !owned.data) return { error: "not_found", ok: false };
+    buildingName = owned.data.name;
   } else {
     canonicalName = String(input.building ?? "");
     const listed = await loadRoomLinkCanonicalBuildings(ctx.organizationId).catch(() => null);
     if (!listed) return { error: "save_failed", ok: false };
     if (!listed.has(canonicalName)) return { error: "not_found", ok: false };
+    buildingName = canonicalName;
   }
 
   const taken = await takenRoomNames(ctx, { canonicalName, manualBuildingId }, null);
@@ -255,6 +292,13 @@ export async function addManualRoom(input: {
     }
   }
 
+  await logManualEntry(ctx, {
+    action: "room_link.room_add",
+    kind: "room",
+    id: inserted.data.id,
+    place: [buildingName, checked.name].filter(Boolean).join(" "),
+    changes: parsed.empty ? [] : [{ field: "link", before: null, after: null }],
+  });
   revalidateRoomLinks();
   return { id: inserted.data.id, ok: true };
 }
@@ -265,7 +309,7 @@ export async function renameManualRoom(input: { id: string; name: string }): Pro
   const id = String(input.id ?? "");
   const owned = await ctx.supabase
     .from("room_link_rooms")
-    .select("id, canonical_name, manual_building_id")
+    .select("id, name, canonical_name, manual_building_id")
     .eq("organization_id", ctx.organizationId)
     .eq("id", id)
     .maybeSingle();
@@ -288,6 +332,15 @@ export async function renameManualRoom(input: { id: string; name: string }): Pro
     if (updated.error.code === UNIQUE_VIOLATION) return { error: "name_taken", ok: false };
     return { error: "save_failed", ok: false };
   }
+  if (owned.data.name !== checked.name) {
+    await logManualEntry(ctx, {
+      action: "room_link.room_rename",
+      kind: "room",
+      id,
+      place: [owned.data.canonical_name, checked.name].filter(Boolean).join(" "),
+      changes: [{ field: "name", before: owned.data.name, after: checked.name }],
+    });
+  }
   revalidateRoomLinks();
   return { id, ok: true };
 }
@@ -302,9 +355,11 @@ export async function deleteManualRoom(input: { id: string }): Promise<ManualEnt
     .delete()
     .eq("organization_id", ctx.organizationId)
     .eq("id", id)
-    .select("id");
+    .select("id, name, canonical_name");
   if (removed.error) return { error: "save_failed", ok: false };
   if (!removed.data?.length) return { error: "not_found", ok: false };
+  const gone = removed.data[0];
+  await logManualEntry(ctx, { action: "room_link.room_delete", kind: "room", id, place: [gone.canonical_name, gone.name].filter(Boolean).join(" ") });
   revalidateRoomLinks();
   return { id, ok: true };
 }

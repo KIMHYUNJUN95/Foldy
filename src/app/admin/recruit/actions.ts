@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { ActivityChange } from "@/lib/activity-log-model";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { requireAdminSession } from "@/lib/admin-session";
 import { sessionHasFeature } from "@/config/features";
 import { buildAdminExportMeta, type AdminExportMeta } from "@/lib/admin-export-meta";
@@ -63,6 +65,34 @@ export type RecruitStatusTarget = { id: string; from: string };
 
 function isStatus(value: unknown): value is JobApplicationStatus {
   return typeof value === "string" && (JOB_APPLICATION_STATUSES as readonly string[]).includes(value);
+}
+
+type RecruitSession = NonNullable<Awaited<ReturnType<typeof requireTriageSession>>>;
+
+/**
+ * 활동 로그(docs/product/57). 지원자 이름 · 연락처 · 이력서 · 검토 메모 내용은 넣지 않는다 — 지원서 id · 상태 · 건수만.
+ * 여러 건을 한 번에 옮기면 한 줄(바뀌기 전 상태별 change).
+ */
+async function logRecruit(
+  session: RecruitSession,
+  action: string,
+  applicationIds: string[],
+  extra: { changes?: ActivityChange[]; result?: "succeeded" | "failed"; errorCode?: string | null } = {},
+) {
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "hiring",
+    action,
+    targetType: "job_application",
+    targetId: applicationIds.length === 1 ? applicationIds[0] : null,
+    changes: extra.changes,
+    result: extra.result,
+    errorCode: extra.errorCode ?? null,
+    groupKey: applicationIds.length > 1 ? `recruit:${action}:${crypto.randomUUID()}` : null,
+    metadata: applicationIds.length > 1 ? { count: applicationIds.length, application_ids: applicationIds.slice(0, 100) } : undefined,
+  });
 }
 
 /** 열람 권한. 목록·상세·내보내기가 쓴다. */
@@ -134,6 +164,15 @@ export async function setApplicationStatus(
   const supabase = getSupabaseServiceClient();
   const changedAt = new Date().toISOString();
   const changedIds: string[] = [];
+  const statusChanges: ActivityChange[] = [];
+  const logStatus = (result: "succeeded" | "failed", errorCode: string | null = null) =>
+    changedIds.length > 0 || result === "failed"
+      ? logRecruit(session, "recruit.status", changedIds.length > 0 ? changedIds : Array.from(seen), {
+          changes: statusChanges,
+          result,
+          errorCode,
+        })
+      : Promise.resolve();
   for (const [from, ids] of byFrom) {
     const { data, error } = await supabase
       .from("job_applications")
@@ -144,6 +183,7 @@ export async function setApplicationStatus(
       .select("id");
     if (error) {
       console.error("[recruit/actions] status failed:", error.message);
+      await logStatus(changedIds.length > 0 ? "succeeded" : "failed", changedIds.length > 0 ? null : "failed");
       if (changedIds.length > 0) {
         revalidatePath(CONSOLE_PATH);
         // 앞 묶음은 이미 바뀌었다 — 화면이 그것만 선택에서 빼고 다시 누를 때 한 단계 더 가지 않게 stale 로 알린다.
@@ -152,8 +192,10 @@ export async function setApplicationStatus(
       return { ok: false, error: "failed" };
     }
     for (const changedRow of data ?? []) changedIds.push(changedRow.id);
+    if ((data ?? []).length > 0) statusChanges.push({ field: "status", before: from, after: status });
   }
 
+  await logStatus("succeeded");
   const changed = changedIds.length;
   if (changed > 0) revalidatePath(CONSOLE_PATH);
   if (changed < seen.size) return { ok: false, error: "stale", count: changed, ids: changedIds };
@@ -198,6 +240,7 @@ export async function saveApplicationNote(
   if (data === "not_found") return { ok: false, error: "not_found" };
   if (data !== "ok") return { ok: false, error: "failed" };
 
+  await logRecruit(session, "recruit.note", [target]);
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -267,7 +310,10 @@ export async function deleteApplication(id: string): Promise<RecruitActionResult
       deleted_by_user_id: session.user.id,
     }),
   );
-  if (!tombstoned) return { ok: false, error: "failed" };
+  if (!tombstoned) {
+    await logRecruit(session, "recruit.delete", [target], { result: "failed", errorCode: "failed" });
+    return { ok: false, error: "failed" };
+  }
 
   const deleted = await mustWrite(
     "job_applications: delete",
@@ -277,7 +323,11 @@ export async function deleteApplication(id: string): Promise<RecruitActionResult
       .eq("organization_id", session.organization.id)
       .eq("id", target),
   );
-  if (!deleted) return { ok: false, error: "failed" };
+  if (!deleted) {
+    await logRecruit(session, "recruit.delete", [target], { result: "failed", errorCode: "failed" });
+    return { ok: false, error: "failed" };
+  }
+  await logRecruit(session, "recruit.delete", [target]);
 
   await removeResumeFolder(session.organization.id, target, row.resume_path);
 

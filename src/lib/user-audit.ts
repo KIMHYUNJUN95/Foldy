@@ -1,5 +1,6 @@
 import "server-only";
 
+import { logActivity } from "@/lib/activity-log";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Json } from "@/types/database";
 
@@ -40,17 +41,16 @@ export async function logUserAudit(entry: {
   targetId: string | null;
   metadata?: Record<string, Json>;
 }): Promise<void> {
-  const { error } = await getSupabaseServiceClient()
-    .from("audit_logs")
-    .insert({
-      organization_id: entry.organizationId,
-      actor_user_id: entry.actorUserId,
-      action: entry.action,
-      target_type: entry.targetType ?? USER_AUDIT_TARGET,
-      target_id: entry.targetId,
-      metadata: entry.metadata ?? {},
-    });
-  if (error) console.error("[user-audit] insert failed", { action: entry.action, code: error.code });
+  // 활동 로그로 넣는다(2026-12-07, docs/product/57) — 기능 「사용자 관리」, IP · 기기도 같이. 실패해도 던지지 않는다.
+  await logActivity({
+    organizationId: entry.organizationId,
+    actorUserId: entry.actorUserId,
+    feature: "users",
+    action: entry.action,
+    targetType: entry.targetType ?? USER_AUDIT_TARGET,
+    targetId: entry.targetId,
+    metadata: entry.metadata ?? {},
+  });
 }
 
 export type MemberHistoryItem = {

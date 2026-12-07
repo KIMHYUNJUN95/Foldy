@@ -27,12 +27,24 @@ import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/be
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
+import { reservationFieldChanges, type ActivityChange } from "@/lib/activity-log-model";
 import {
   pickWebhookOrganizationId,
   readMappedOrganizationIds,
   readRoomOrganizationIds,
   type WebhookOrganizationPin,
 } from "@/lib/beds24/webhook-organization";
+
+export type WebhookBookingActivity = {
+  organizationId: string;
+  kind: "created" | "updated" | "cancelled";
+  guestName: string | null;
+  roomLabel: string | null;
+  checkInDate: string | null;
+  checkOutDate: string | null;
+  /** 변경(updated)일 때 저장돼 있던 값과 실제로 다른 칸만. 비어 있으면 활동을 남기지 않는다. */
+  changes?: ActivityChange[];
+};
 
 export type ProcessWebhookBookingResult =
   | {
@@ -55,6 +67,8 @@ export type ProcessWebhookBookingResult =
         roomStatus: string | null;
         skipped: string[];
       };
+      /** 활동 로그용(docs/product/57) — 무엇이 바뀌었는지 · 어느 회사. 웹훅 처리기가 응답 뒤에 한 번에 남긴다. */
+      activity?: WebhookBookingActivity;
     }
   | {
       /** 저장된 것보다 오래된 배달(`modifiedTime`) — 덮어쓰지 않고 건너뛴다(`webhook-booking-guard.ts`). */
@@ -228,7 +242,7 @@ async function processCancelledWebhookBooking(params: {
     roomStatus: string | null;
     skipped: string[];
   };
-}): Promise<ProcessWebhookBookingResult> {
+}): Promise<{ result: ProcessWebhookBookingResult; statusChanged: boolean }> {
   const cancelledExisting = await cancelReservationRowsByOriginalBookingId({
     organizationId: params.organizationId,
     sourceReservationId: params.sourceReservationId,
@@ -252,14 +266,18 @@ async function processCancelledWebhookBooking(params: {
 
   if (hadLocalImpact) {
     return {
-      ok: true,
-      mode: "cancelled_existing_rows",
-      sourceReservationId: params.sourceReservationId,
-      originalReservationId: params.originalReservationId,
-      mappedStatus: "cancelled",
-      updatedRows: cancelledExisting.updatedRows + finalized.activeCleaned,
-      cleanedRows: finalized.activeCleaned + finalized.staleRemoved,
-      roomSync: params.roomSync,
+      result: {
+        ok: true,
+        mode: "cancelled_existing_rows",
+        sourceReservationId: params.sourceReservationId,
+        originalReservationId: params.originalReservationId,
+        mappedStatus: "cancelled",
+        updatedRows: cancelledExisting.updatedRows + finalized.activeCleaned,
+        cleanedRows: finalized.activeCleaned + finalized.staleRemoved,
+        roomSync: params.roomSync,
+      },
+      // 재배달(이미 취소된 행만 다시 덮음)이면 상태가 바뀌지 않았다 → 활동 줄을 또 남기지 않는다.
+      statusChanged: cancelledExisting.statusChangedRows > 0 || finalized.activeCleaned > 0,
     };
   }
 
@@ -272,14 +290,17 @@ async function processCancelledWebhookBooking(params: {
       hasProperty: !!params.propertyName,
     });
     return {
-      ok: true,
-      mode: "cancelled_no_local_row",
-      sourceReservationId: params.sourceReservationId,
-      originalReservationId: params.originalReservationId,
-      mappedStatus: "cancelled",
-      updatedRows: 0,
-      cleanedRows: 0,
-      roomSync: params.roomSync,
+      result: {
+        ok: true,
+        mode: "cancelled_no_local_row",
+        sourceReservationId: params.sourceReservationId,
+        originalReservationId: params.originalReservationId,
+        mappedStatus: "cancelled",
+        updatedRows: 0,
+        cleanedRows: 0,
+        roomSync: params.roomSync,
+      },
+      statusChanged: false,
     };
   }
 
@@ -302,10 +323,13 @@ async function processCancelledWebhookBooking(params: {
   if (upsertResult.error || !saved?.id) {
     console.error("[beds24/webhook] cancelled fallback upsert failed", upsertResult.error);
     return {
-      ok: false,
-      mode: "upsert_failed",
-      sourceReservationId: params.sourceReservationId,
-      error: upsertResult.error?.message ?? "upsert_failed",
+      result: {
+        ok: false,
+        mode: "upsert_failed",
+        sourceReservationId: params.sourceReservationId,
+        error: upsertResult.error?.message ?? "upsert_failed",
+      },
+      statusChanged: false,
     };
   }
 
@@ -319,15 +343,19 @@ async function processCancelledWebhookBooking(params: {
   });
 
   return {
-    ok: true,
-    mode: "cancelled_fallback_upsert",
-    sourceReservationId: params.sourceReservationId,
-    originalReservationId: params.originalReservationId,
-    mappedStatus: "cancelled",
-    reservationId: saved.id,
-    updatedRows: 1,
-    cleanedRows: postFinalized.activeCleaned + postFinalized.staleRemoved,
-    roomSync: params.roomSync,
+    result: {
+      ok: true,
+      mode: "cancelled_fallback_upsert",
+      sourceReservationId: params.sourceReservationId,
+      originalReservationId: params.originalReservationId,
+      mappedStatus: "cancelled",
+      reservationId: saved.id,
+      updatedRows: 1,
+      cleanedRows: postFinalized.activeCleaned + postFinalized.staleRemoved,
+      roomSync: params.roomSync,
+    },
+    // 새로 넣었거나(처음 보는 예약이 취소로 옴) 살아 있던 행을 취소로 바꿨을 때만.
+    statusChanged: upsertResult.mode === "inserted" || upsertResult.changes.some((change) => change.field === "status"),
   };
 }
 
@@ -365,6 +393,20 @@ async function upsertReservationByBookingIdentity(params: {
         row.source_reservation_id === storedReservationId &&
         isSameBeds24Booking(row.bookingId, params.beds24BookingId),
     ) ?? null;
+  // 활동 로그 「전 → 후」 — 같은 키 행이 없어도 같은 Beds24 예약의 다른 키 행(방을 옮겨 키가 바뀐 경우)과 비교한다.
+  const previous =
+    existing ??
+    siblingRows.find((row) => row.bookingId !== null && isSameBeds24Booking(row.bookingId, params.beds24BookingId)) ??
+    null;
+  const changes = previous
+    ? reservationFieldChanges(previous, {
+        room_label: params.storedRoomLabel,
+        guest_name: params.guestName,
+        check_in_date: params.checkInDate,
+        check_out_date: params.checkOutDate,
+        status: params.status,
+      })
+    : [];
   const reservationFields = {
     property_name: params.propertyName,
     room_label: params.storedRoomLabel,
@@ -389,6 +431,7 @@ async function upsertReservationByBookingIdentity(params: {
       error: updateResult.error,
       mode: "updated_existing" as const,
       preservedSource: existing.source,
+      changes,
     };
   }
 
@@ -409,8 +452,9 @@ async function upsertReservationByBookingIdentity(params: {
   return {
     saved: upsertResult.data as { id: string } | null,
     error: upsertResult.error,
-    mode: "inserted" as const,
+    mode: (previous ? "moved_existing" : "inserted") as "moved_existing" | "inserted",
     preservedSource: params.source,
+    changes,
   };
 }
 
@@ -626,7 +670,7 @@ export async function processBeds24WebhookBooking(params: {
   };
 
   if (status === "cancelled") {
-    return processCancelledWebhookBooking({
+    const cancelled = await processCancelledWebhookBooking({
       supabase,
       organizationId,
       sourceReservationId,
@@ -642,6 +686,21 @@ export async function processBeds24WebhookBooking(params: {
       checkOutDate,
       roomSync: roomSyncSummary,
     });
+    const cancelledResult = cancelled.result;
+    if (!cancelledResult.ok || cancelledResult.mode === "skipped_stale") return cancelledResult;
+    // 상태가 실제로 바뀐 배달만 「취소」 활동(재배달 · 이미 취소된 예약은 남기지 않음).
+    if (!cancelled.statusChanged) return cancelledResult;
+    return {
+      ...cancelledResult,
+      activity: {
+        organizationId,
+        kind: "cancelled",
+        guestName: guestName ?? null,
+        roomLabel: storedRoomLabel === "(unknown)" ? null : storedRoomLabel,
+        checkInDate: checkInDate ?? null,
+        checkOutDate: checkOutDate ?? null,
+      },
+    };
   }
 
   if (!checkInDate || !checkOutDate || !guestName || !propertyName) {
@@ -724,6 +783,28 @@ export async function processBeds24WebhookBooking(params: {
     mappedStatus: status,
     reservationId: saved.id,
     roomLabelResolvedFrom,
+    // 새 예약 = created. 변경은 저장돼 있던 값과 실제로 다른 칸이 있을 때만(같은 내용 재배달 · 변경 없는 modify 는 남기지 않음).
+    activity:
+      upsertResult.mode === "inserted"
+        ? {
+            organizationId,
+            kind: "created",
+            guestName,
+            roomLabel: storedRoomLabel === "(unknown)" ? null : storedRoomLabel,
+            checkInDate,
+            checkOutDate,
+          }
+        : upsertResult.changes.length > 0
+          ? {
+              organizationId,
+              kind: "updated",
+              guestName,
+              roomLabel: storedRoomLabel === "(unknown)" ? null : storedRoomLabel,
+              checkInDate,
+              checkOutDate,
+              changes: upsertResult.changes,
+            }
+          : undefined,
     roomSync: {
       propertyId: roomSync.propertyId,
       roomId: roomSync.roomId,

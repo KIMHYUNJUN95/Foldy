@@ -2148,6 +2148,7 @@
 .adm .datepick .ic { font-size:15px; color:var(--adm-muted); }
 .adm .datepick .v { font-family:var(--mono); font-weight:500; color:var(--ink); }
 .adm .datepick .dash { color:var(--faint); font-weight:400; }
+.adm .datepick .v--empty { font-family:inherit; font-weight:600; color:var(--ink-soft); }
 .adm .datepick .dd__chev { margin-left:2px; font-size:15px; color:var(--adm-muted); transition:transform .16s; }
 .adm .dpick.open .datepick { border-color:var(--adm-primary); box-shadow:0 0 0 3.5px var(--primary-soft); }
 .adm .dpick.open .datepick .dd__chev { transform:rotate(180deg); }

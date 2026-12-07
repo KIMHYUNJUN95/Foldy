@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import type { Role } from "@/config/roles";
 import type { Json } from "@/types/database";
 import { revalidatePath } from "next/cache";
@@ -406,17 +407,15 @@ export async function setPaymentChecks(input: {
     changed.push(userId);
   }
   if (changed.length > 0) {
-    await bestEffortWrite(
-      "audit_logs: payroll_payment_check",
-      ctx.service.from("audit_logs").insert({
-        organization_id: ctx.organizationId,
-        actor_user_id: ctx.actorId,
-        action: "payroll_payment_check",
-        target_type: "payroll_payment_checks",
-        target_id: changed[0],
-        metadata: { ym, kind, on, user_ids: changed },
-      }),
-    );
+    await logActivity({
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.actorId,
+      feature: "payroll",
+      action: "payroll_payment_check",
+      targetType: "payroll_payment_checks",
+      targetId: changed[0],
+      metadata: { ym, kind, on, user_ids: changed },
+    });
   }
 
   // 전원 끝났는지 다시 본다.

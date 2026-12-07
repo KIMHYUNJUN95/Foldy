@@ -274,6 +274,17 @@ describe("cancelling one booking of a group", () => {
     expect(child?.status).toBe("cancelled");
   });
 
+  it("redelivered cancel reports no status change (activity log does not repeat 「취소」)", async () => {
+    const rows = groupRows();
+    const supabase = fakeSupabase(rows);
+    const args = { supabase, organizationId: "org", sourceReservationId: BASE, beds24BookingId: "93328948", rawPayload: { ...CHILD, status: "cancelled" } };
+    const first = await cancelReservationRowsByOriginalBookingId(args);
+    const second = await cancelReservationRowsByOriginalBookingId(args);
+    expect(first.statusChangedRows).toBe(1);
+    expect(second.updatedRows).toBe(1);
+    expect(second.statusChangedRows).toBe(0);
+  });
+
   it("cancelling the master leaves the child row alive", async () => {
     const rows = groupRows();
     const supabase = fakeSupabase(rows);

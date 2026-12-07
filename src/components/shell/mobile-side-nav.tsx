@@ -74,6 +74,7 @@ export function MobileSideNav({
   opsItems,
   opsTitle,
   orgSwitch,
+  pinnedItems = [],
   tabItems,
   userName,
   userRole,
@@ -101,6 +102,8 @@ export function MobileSideNav({
   opsTitle: string;
   /** 회사 바꾸기(PMS 0-B UI) — 2곳 이상일 때만 사이드바 아래 「다른 회사로 이동」 줄. 시트는 셸이 하나만 그린다. */
   orgSwitch?: MobileOrgSwitchData & { onOpen: () => void };
+  /** 로그(2026-12-07) — 운영 묶음 뒤, 구분선 아래 고정 줄(권한 없으면 빈 목록). */
+  pinnedItems?: NavItem[];
   /** 레일 — 하단 탭에서 고른 탭(권한으로 거른 것). */
   tabItems: NavItem[];
   userName: string;
@@ -294,6 +297,9 @@ export function MobileSideNav({
               {opsItems.map(sideLink)}
             </>
           )}
+          {pinnedItems.length > 0 ? (
+            <div className="mt-2 flex flex-col gap-0.5 border-t-[0.5px] border-[var(--separator)] pt-2">{pinnedItems.map(sideLink)}</div>
+          ) : null}
         </div>
         {orgSwitch ? <OrgSwitchRow compact data={orgSwitch} onOpen={orgSwitch.onOpen} /> : null}
         <div className="mt-2 flex items-center gap-1 pt-2.5">

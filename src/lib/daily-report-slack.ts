@@ -1,9 +1,8 @@
 import "server-only";
 
+import { logActivity } from "@/lib/activity-log";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { sendSlackMessage } from "@/lib/slack/destination";
-import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import type { Json } from "@/types/database";
 
 /**
  * 업무일지 → Slack 보내기의 서버 공용 본체(2026-10-20 — 예약 보내기를 더하며 액션에서 뺐다).
@@ -57,19 +56,15 @@ export async function logDailyReportSent(input: {
   characterCount: number;
   scheduled?: boolean;
 }): Promise<void> {
-  try {
-    const audit = await getSupabaseServiceClient()
-      .from("audit_logs")
-      .insert({
-        organization_id: input.organizationId,
-        actor_user_id: input.userId,
-        action: "task_daily_report_slack_sent",
-        target_type: "daily_report",
-        target_id: null,
-        metadata: { date: input.date, character_count: input.characterCount, scheduled: Boolean(input.scheduled) } as Json,
-      });
-    if (audit.error) console.warn("[report] audit write failed:", audit.error.message);
-  } catch (error) {
-    console.warn("[report] audit write threw:", error instanceof Error ? error.message : error);
-  }
+  // 활동 로그(docs/product/57) — 던지지 않는다. 예약 보내기(크론)면 요청 밖이라 IP · 기기는 비어 있다.
+  await logActivity({
+    organizationId: input.organizationId,
+    actorUserId: input.userId,
+    feature: "daily_report",
+    action: "task_daily_report_slack_sent",
+    targetType: "daily_report",
+    targetLabel: input.date,
+    metadata: { date: input.date, character_count: input.characterCount, scheduled: Boolean(input.scheduled) },
+    captureRequest: !input.scheduled,
+  });
 }

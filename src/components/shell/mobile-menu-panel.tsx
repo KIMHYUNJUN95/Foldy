@@ -59,6 +59,7 @@ export function MobileMenuPanel({
   opsTitle,
   orgSwitch,
   session,
+  pinnedItems = [],
   userName,
   userSub,
 }: {
@@ -89,6 +90,11 @@ export function MobileMenuPanel({
   orgSwitch?: MobileOrgSwitchData & { onOpen: () => void };
   /** 검색이 합친 메뉴의 **보이는 탭 이름만** 맞추게 — 셸이 이미 가진 세션을 넘긴다(패널은 문맥에 기대지 않음). */
   session: Parameters<typeof mobileSectionTabLabels>[1];
+  /**
+   * 맨 아래 고정 줄(로그, 2026-12-07) — 업무 · 소통 · 운영 묶음 밖, 「계정 설정 · 버그 신고」 바로 위에 구분선을 두고 그린다.
+   * 셸이 권한으로 거른 목록. 찾기 결과에도 들어간다. docs/product/16-mobile-navigation.md.
+   */
+  pinnedItems?: NavigationItem[];
   userName: string;
   userSub: string;
 }) {
@@ -103,7 +109,7 @@ export function MobileMenuPanel({
   const q = query.trim().toLowerCase();
   const work = orderBy(menuItems.filter((i) => !COMMS_IDS.includes(i.id)), WORK_ORDER);
   const comms = orderBy(menuItems.filter((i) => COMMS_IDS.includes(i.id)), COMMS_IDS);
-  const results = q ? [...work, ...comms, ...opsItems].filter((i) => matches(i, q, session)) : [];
+  const results = q ? [...work, ...comms, ...opsItems, ...pinnedItems].filter((i) => matches(i, q, session)) : [];
 
   const row = (item: NavigationItem) => {
     const Icon = item.icon;
@@ -219,6 +225,8 @@ export function MobileMenuPanel({
           </>
         )}
       </div>
+
+      {pinnedItems.length > 0 && !q ? <nav aria-label={pinnedItems.map((i) => getNavigationLabel(i, locale)).join(", ")} className="mm__pinned">{pinnedItems.map(row)}</nav> : null}
 
       <div className="mm__foot">
         <Link className="mm__foot-link" href="/account?mode=mobile" onClick={onClose}>

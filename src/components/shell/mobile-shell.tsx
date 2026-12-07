@@ -22,6 +22,7 @@ import {
   customizableBottomNavItems,
   getNavigationTabLabel,
   mergeSectionBadges,
+  mobileNavActivityLog,
   mobileNavBugs,
   mobileOpsAdminNavigation,
   mobileSidebarNavigation,
@@ -44,6 +45,7 @@ type MobileShellProps = {
   activeItem?:
     | (typeof mobileSidebarNavigation)[number]["id"]
     | (typeof mobileOpsAdminNavigation)[number]["id"]
+    | typeof mobileNavActivityLog.id
     | typeof mobileNavBugs.id;
   appearance?: "default" | "announcement" | "cleaning";
   children: React.ReactNode;
@@ -693,6 +695,8 @@ export function MobileShell({
   const opsNavItems = presentMobileNavItems(mobileOpsAdminNavigation, session);
   const bottomItems = presentMobileNavItems(resolveBottomNavItems(navTabIds), session);
   const menuItems = presentMobileNavItems(mobileSidebarNavigation, session);
+  // 로그(2026-12-07) — 메뉴 서랍 맨 아래(계정 설정 · 문의 · 버그 신고 위) · 태블릿 사이드바 운영 묶음 뒤. 권한 없으면 빈 목록.
+  const pinnedNavItems = presentMobileNavItems([mobileNavActivityLog], session);
   const splitAt = Math.ceil(bottomItems.length / 2);
   const leftTabs = bottomItems.slice(0, splitAt);
   const rightTabs = bottomItems.slice(splitAt);
@@ -873,6 +877,7 @@ export function MobileShell({
             onClose={closeSidebar}
             open={sidebarOpen}
             opsItems={opsNavItems}
+            pinnedItems={pinnedNavItems}
             opsTitle={dictionary.admin.console.navGroupOpsAdmin}
             orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             userName={session.user.name}
@@ -899,6 +904,7 @@ export function MobileShell({
           onEdit={() => setCreateOpen(true)}
           onMenu={openSidebar}
           opsItems={opsNavItems}
+          pinnedItems={pinnedNavItems}
           opsTitle={dictionary.admin.console.navGroupOpsAdmin}
           orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
           tabItems={bottomItems}

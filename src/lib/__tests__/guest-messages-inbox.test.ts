@@ -24,6 +24,11 @@ const state = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => state.after.push(fn) }));
+// 활동 로그(응답 뒤 기록)는 따로 테스트한다 — 여기서는 발송 작업의 after 만 센다.
+vi.mock("@/lib/activity-log", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/activity-log")>()),
+  logActivityAfterResponse: async () => undefined,
+}));
 vi.mock("@/lib/session", () => ({
   getCurrentAppSession: async () => state.session,
   hasOrganizationContext: (session: { organization: { id: string } }) => session.organization.id !== "platform",

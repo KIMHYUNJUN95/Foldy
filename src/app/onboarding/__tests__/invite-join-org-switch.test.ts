@@ -56,7 +56,7 @@ vi.mock("@/lib/supabase/service", () => ({
         },
       }),
       insert: async (row: Record<string, unknown>) => {
-        if (table === "audit_logs") h.audits.push(row);
+        if (table === "audit_logs") h.audits.push(...(Array.isArray(row) ? row : [row])); // 활동 로그는 배열로 넣는다
         return { error: null };
       },
     }),
@@ -90,14 +90,15 @@ describe("초대 코드로 다른 회사에 들어가기 = 회사 바꾸기", ()
     expect(h.order).toEqual(["count:memberships", "rpc"]);
     expect(h.profileUpdates).toEqual([{ last_used_organization_id: NEW_ORG }]);
     expect(h.audits).toEqual([
-      {
+      expect.objectContaining({
+        feature: "users",
         organization_id: NEW_ORG,
         actor_user_id: USER,
         action: "organization.switch",
         target_type: "organization",
         target_id: NEW_ORG,
         metadata: {},
-      },
+      }),
     ]);
   });
 });

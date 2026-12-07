@@ -297,6 +297,11 @@ Electron 은 쓰지 않는다(설치 파일이 크다).
   현재 라우트는 `/admin/tasks`이며 legacy `/admin/recurring-work`는 해당 화면으로 리다이렉트한다.
   2026-11-26 반복 다듬기: 줄 「N회 밀림」 회색 + 7회 넘으면 「밀린 회차 정리」, 상세 상태는 알약 하나(대기 ↔ 진행 중, 완료는 고리),
   건너뛴 날은 접힌 한 줄부터, 캘린더 칸은 「↻ 반복 N」 한 줄 + 나머지 2개. 상세는 28번 문서 같은 날짜 절.
+- **Logs (로그 · 활동 기록, 2026-12-07)** — `/admin/activity-log`, 설정 바로 위, 권한 `activity_log.view`(없으면 `AdminNoAccess`).
+  도구 줄 = 공용 `AdminDateRangePicker` · `AdmDropdown`(누가 · 기능 · 결과) · 찾기 · `AdminExportButtons`(Excel + PDF). 표는 엑셀처럼 촘촘한
+  6열(열 너비만 끌기 · 두 번 눌러 맞추기, 사람마다 저장) · 1분 묶음 펼치기 · ↑↓/Enter/Esc/Space, 줄 → 공용 `.panel` 오른쪽 패널.
+  키셋 「더 보기」. 상세는 `docs/product/57-activity-log.md` §9.
+  공용 `AdminDateRangePicker` 의 빈 값 글(`emptyLabel`, 예: 「전체 기간」)은 `.v--empty` — 날짜용 고정폭 글꼴이 아니라 보통 글꼴 · 옅은 글색.
 - Settings (설정)
 
 향후 모듈(Linen Return · Complaints · Tasks/Projects · Suggestions · Bug Reports · Notifications ·

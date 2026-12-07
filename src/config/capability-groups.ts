@@ -7,7 +7,7 @@ import type { Capability } from "@/config/capabilities";
  */
 export const CAPABILITY_GROUPS = [
   // 직원 서류(재류카드) 보기는 사용자 관리와 함께 묶는다 — 확인 · 인쇄 문이 `user.manage` 판정을 같이 본다(2026-12-03 결정 A).
-  { id: "access", keys: ["admin_web.access", "user.manage", "staff_documents.view"] },
+  { id: "access", keys: ["admin_web.access", "user.manage", "staff_documents.view", "activity_log.view"] },
   {
     id: "attendance",
     keys: [

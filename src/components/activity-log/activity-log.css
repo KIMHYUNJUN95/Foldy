@@ -1,0 +1,427 @@
+/*
+ * 로그 화면(PC 표 · 모바일 목록 · 자세히) — docs/product/57-activity-log.md §5.
+ * 엑셀처럼 촘촘한 표: 고정 머리 · 숫자 고정폭 · 세로 구분선 없음 · 카드 테두리 없음 · 공용 구분선(0.5px #E4E3E9).
+ * 마우스 올림 = 옅은 회색, 고른 줄 = 옅은 보라, 키보드 초점 = 보라 2px 테두리. 왼쪽 막대는 쓰지 않는다.
+ */
+
+/* 시트는 BottomSheet 가 문서 끝으로 띄우므로(.alg 밖) 같은 변수를 시트 틀에도 준다. */
+.alg,
+.algm-sheet,
+.algm-sheetd {
+  --alg-ink: #16141f;
+  --alg-muted: #6b6878;
+  --alg-faint: #9a97a6;
+  --alg-sep: #e4e3e9;
+  --alg-hover: #f5f5f8;
+  --alg-sel: rgba(122, 82, 230, 0.09);
+  --alg-sel-hover: rgba(122, 82, 230, 0.13);
+  --alg-primary: #7a52e6;
+  --alg-fail: #c4364b;
+  color: var(--alg-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 위 도구 줄 ─────────────────────────────────────────── */
+.alg-sp { flex: 1; }
+.alg-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.alg-search svg {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--alg-faint);
+  pointer-events: none;
+}
+.alg-search input {
+  height: 32px;
+  /* 1280 폭에서 en · ja 도구 줄이 한 줄에 들어가게 — 넓은 화면에서만 220px. */
+  width: clamp(140px, 11vw, 220px);
+  padding: 0 10px 0 30px;
+  border-radius: 9px;
+  border: 1px solid var(--alg-sep);
+  background: #fff;
+  font-size: 13px;
+  color: var(--alg-ink);
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.alg-search input:focus-visible {
+  border-color: var(--alg-primary);
+  box-shadow: 0 0 0 3px rgba(122, 82, 230, 0.14);
+}
+
+/* 표 위 한 줄 — 보이는 수 · 실패 수 · 보관 안내 */
+.alg-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 2px 8px;
+  font-size: 12px;
+  color: var(--alg-muted);
+}
+.alg-meta b { font-weight: 600; color: var(--alg-ink); }
+.alg-meta .alg-meta__fail { color: var(--alg-fail); font-weight: 600; }
+.alg-meta .alg-meta__note { margin-left: auto; color: var(--alg-muted); }
+
+/* ── 표 ───────────────────────────────────────────────── */
+.alg-grid-wrap {
+  position: relative;
+  overflow: auto;
+  max-height: calc(100dvh - 196px);
+  min-height: 240px;
+  border-top: 0.5px solid var(--alg-sep);
+  scrollbar-gutter: stable;
+}
+.alg-grid {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-size: 12.5px;
+  line-height: 18px;
+  outline: none;
+}
+.alg-grid:focus-visible { box-shadow: inset 0 0 0 2px rgba(122, 82, 230, 0.25); }
+.alg-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 34px;
+  padding: 0 12px;
+  background: #fff;
+  border-bottom: 0.5px solid var(--alg-sep);
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--alg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.alg-grid thead th .alg-th { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; }
+/* 열 너비 손잡이 — 칸 오른쪽 끝, 마우스를 올렸을 때만 보인다. 세로 구분선은 늘 그리지 않는다. */
+.alg-rs {
+  position: absolute;
+  top: 0;
+  right: -6px;
+  width: 12px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 3;
+  touch-action: none;
+}
+.alg-rs::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--alg-primary);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.alg-grid thead th:hover .alg-rs::after,
+.alg-rs[data-dragging="true"]::after { opacity: 0.55; }
+.alg-grid thead th { position: sticky; }
+.alg-grid thead th > .alg-th-in { position: relative; display: flex; align-items: center; height: 34px; }
+
+.alg-grid tbody td {
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 0.5px solid var(--alg-sep);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.alg-row { cursor: default; }
+.alg-row:hover td { background: var(--alg-hover); }
+.alg-row[aria-selected="true"] td { background: var(--alg-sel); }
+.alg-row[aria-selected="true"]:hover td { background: var(--alg-sel-hover); }
+/* 키보드 초점 — 표에 초점이 있을 때 고른 줄에만 보라 2px 테두리(왼쪽 막대 아님) */
+.alg-grid:focus-visible .alg-row[data-active="true"] td { box-shadow: inset 0 2px 0 var(--alg-primary), inset 0 -2px 0 var(--alg-primary); }
+.alg-grid:focus-visible .alg-row[data-active="true"] td:first-child { box-shadow: inset 2px 2px 0 var(--alg-primary), inset 0 -2px 0 var(--alg-primary); }
+.alg-grid:focus-visible .alg-row[data-active="true"] td:last-child { box-shadow: inset -2px 2px 0 var(--alg-primary), inset 0 -2px 0 var(--alg-primary); }
+
+.alg-row--child td { color: var(--alg-muted); }
+.alg-row--child td.alg-c-action { padding-left: 34px; }
+.alg-c-time { color: var(--alg-muted); }
+.alg-c-actor--system { color: var(--alg-muted); }
+.alg-c-action b { font-weight: 600; }
+.alg-c-changes { color: var(--alg-muted); }
+.alg-arrow { color: var(--alg-faint); padding: 0 3px; }
+.alg-more { color: var(--alg-muted); margin-left: 6px; }
+.alg-fail { color: var(--alg-fail); font-weight: 600; margin-right: 6px; font-size: 11.5px; }
+
+/* 묶음 펼치기 단추 — 행동 칸 맨 앞 */
+.alg-tog {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0 4px 0 -4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--alg-muted);
+  vertical-align: -4px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.alg-tog:hover { background: rgba(22, 20, 31, 0.06); }
+.alg-tog svg { width: 13px; height: 13px; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.alg-tog[aria-expanded="true"] svg { transform: rotate(90deg); }
+.alg-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #f1f0f5;
+  color: var(--alg-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* 날짜 줄 */
+.alg-day th {
+  position: sticky;
+  top: 34px;
+  z-index: 1;
+  height: 30px;
+  padding: 0 12px;
+  background: #fafafb;
+  border-bottom: 0.5px solid var(--alg-sep);
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--alg-muted);
+}
+
+/* 표 아래 — 더 보기 · 끝 */
+.alg-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  font-size: 12px;
+  color: var(--alg-muted);
+}
+.alg-foot--error { color: var(--alg-fail); }
+.alg-hint {
+  margin: 8px 2px 0;
+  font-size: 11.5px;
+  color: var(--alg-muted);
+}
+
+/* 빈 · 오류 */
+.alg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 72px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--alg-muted);
+  text-wrap: pretty;
+}
+.alg-empty svg { width: 22px; height: 22px; margin-bottom: 4px; color: #b4b1bf; }
+.alg-empty b { font-size: 15px; color: var(--alg-ink); font-weight: 600; }
+.alg-empty__acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+
+/* ── 자세히(PC 오른쪽 패널 · 모바일 칸 · 시트 공용 본문) ───────── */
+.alg-d { font-size: 13px; line-height: 19px; color: var(--alg-ink); }
+.alg-d__title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; line-height: 23px; text-wrap: balance; }
+.alg-d__sub { margin-top: 4px; font-size: 12.5px; color: var(--alg-muted); }
+.alg-d__fail { color: var(--alg-fail); font-weight: 600; }
+.alg-d__sec { margin-top: 20px; }
+.alg-d__sec h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--alg-muted);
+}
+.alg-d__kv { display: grid; grid-template-columns: max-content 1fr; column-gap: 16px; }
+.alg-d__kv dt, .alg-d__kv dd {
+  margin: 0;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--alg-sep);
+}
+.alg-d__kv dt { color: var(--alg-muted); }
+.alg-d__kv dd { min-width: 0; overflow-wrap: anywhere; }
+.alg-d__chg { list-style: none; margin: 0; padding: 0; }
+.alg-d__chg li {
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--alg-sep);
+}
+.alg-d__chg .alg-d__subj { display: block; font-size: 11.5px; color: var(--alg-muted); }
+.alg-d__chg .alg-d__vals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.alg-d__chg .alg-d__field { font-weight: 600; margin-right: 4px; }
+.alg-d__chg .alg-d__before { color: var(--alg-muted); text-decoration: line-through; text-decoration-color: rgba(107, 104, 120, 0.45); }
+.alg-d__chg .alg-d__after { font-weight: 600; }
+.alg-d__showmore {
+  margin-top: 8px;
+  border: 0;
+  background: transparent;
+  padding: 6px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--alg-primary);
+  cursor: pointer;
+}
+.alg-d__note { margin-top: 6px; font-size: 11.5px; color: var(--alg-muted); }
+.alg-d__mono { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; }
+.alg-d__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  font-weight: 600;
+  color: var(--alg-primary);
+  text-decoration: none;
+}
+.alg-d__link svg { width: 15px; height: 15px; }
+.alg-d__foot { margin-top: 24px; font-size: 11.5px; color: var(--alg-muted); }
+
+/* ── 모바일 목록 ───────────────────────────────────────── */
+.algm { --alg-row-pad: 16px; }
+.algm-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px var(--alg-row-pad) 10px;
+}
+.algm-bar .alg-search { flex: 1; }
+.algm-bar .alg-search input { width: 100%; height: 40px; font-size: 16px; border-radius: 12px; background: #f4f4f7; border-color: transparent; }
+.algm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #f4f4f7;
+  color: var(--alg-ink);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.algm-btn[data-on="true"] { background: rgba(122, 82, 230, 0.1); color: var(--alg-primary); }
+.algm-btn svg { width: 16px; height: 16px; }
+.algm-period {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 var(--alg-row-pad) 8px;
+  font-size: 12.5px;
+  color: var(--alg-muted);
+}
+.algm-period svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.algm-day {
+  /* 셸 머리가 스크롤에 따라 숨고 나타나 붙는 위치가 바뀌므로 날짜 줄은 붙이지 않는다. */
+  padding: 8px var(--alg-row-pad) 6px;
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--alg-muted);
+}
+.algm-row {
+  display: block;
+  width: 100%;
+  padding: 12px var(--alg-row-pad);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.algm-row + .algm-row .algm-row__in { border-top: 0; }
+.algm-row__in { display: block; }
+.algm-row[aria-current="true"] { background: var(--alg-sel); }
+.algm-row:focus-visible { outline: 2px solid var(--alg-primary); outline-offset: -2px; }
+.algm-row__l1 { display: flex; align-items: baseline; gap: 8px; }
+.algm-row__act { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.algm-row__time { font-size: 12.5px; color: var(--alg-muted); }
+.algm-row__l2 { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--alg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.algm-row__l3 { display: block; margin-top: 2px; font-size: 12.5px; line-height: 17px; color: var(--alg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.algm-sep { height: 0.5px; margin-left: var(--alg-row-pad); background: var(--alg-sep); }
+
+/* 거르기 시트 */
+.algm-sheet { padding: 4px 20px 20px; }
+.algm-sheet h2 { margin: 0 0 12px; font-size: 17px; font-weight: 700; }
+.algm-sheet__sec { margin-top: 16px; }
+.algm-sheet__sec > span { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--alg-muted); }
+.algm-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.algm-seg button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #f4f4f7;
+  color: var(--alg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.algm-seg button[aria-pressed="true"] { background: rgba(122, 82, 230, 0.12); color: var(--alg-primary); font-weight: 600; }
+.algm-select {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 0;
+  background: #f4f4f7;
+  font-size: 16px;
+  color: var(--alg-ink);
+}
+.algm-date { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.algm-sheet__acts { display: flex; gap: 8px; margin-top: 22px; }
+.algm-sheet__acts button { flex: 1; height: 48px; border-radius: 14px; border: 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+.algm-sheet__acts .algm-clear { background: #f4f4f7; color: var(--alg-ink); }
+.algm-sheet__acts .algm-apply { background: var(--alg-primary); color: #fff; }
+
+/* 태블릿 — 목록 | 자세히 칸 */
+.algm-split { display: grid; grid-template-columns: minmax(340px, 400px) 1fr; }
+.algm-split__list { min-width: 0; }
+.algm-split__pane { min-width: 0; padding: 20px 28px 40px; position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 84px - env(safe-area-inset-bottom)); overflow-y: auto; }
+.algm-pane-empty { display: flex; align-items: center; justify-content: center; min-height: 320px; color: var(--alg-muted); font-size: 14px; }
+.algm-sheetd { padding: 4px 20px 24px; }
+/* 폴드 — 표(PC 표 재사용). 셸 바탕이 흰색이라 표도 그대로. */
+/* 셸 안에 넣은 표 — 셸이 세로로 스크롤하므로 표 칸은 높이 제한 · 스크롤바 자리 없음. */
+.alg-grid-wrap--embedded { max-height: none; min-height: 0; overflow-x: auto; overflow-y: visible; scrollbar-gutter: auto; }
+.alg-grid-wrap--embedded .alg-grid tbody td { height: auto; padding-top: 8px; padding-bottom: 8px; }
+.alg-grid-wrap--embedded .alg-c-action > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.alg-sub { display: block; margin-top: 2px; color: var(--alg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.algm-fold { padding: 0 16px; }
+.algm-fold .alg-grid thead th, .algm-fold .alg-day th { position: static; }
+/* 폰(< 600px) = 목록, 폴드(≥ 600px) = 표. 태블릿은 컴포넌트가 따로 칸 나눔을 그린다. */
+.algm-fold { display: none; }
+@media (min-width: 600px) {
+  .algm-phone { display: none; }
+  .algm-fold { display: block; }
+}
+/* 태블릿은 칸 나눔을 그린다 — 첫 그림(서버 렌더)에서 폰 · 폴드 모양이 잠깐 보이지 않게. */
+@media (min-width: 1000px) and (min-height: 600px) {
+  .algm-phone, .algm-fold { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alg-tog svg, .alg-rs::after, .algm-row { transition: none; }
+}

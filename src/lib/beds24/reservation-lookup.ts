@@ -8,6 +8,10 @@ export type ReservationLookupRow = {
   source_reservation_id: string;
   status: Database["public"]["Enums"]["reservation_status"];
   room_label: string;
+  /** 활동 로그 「전 → 후」 비교용(2026-12-07). 조회에 없던 옛 모의 데이터면 `undefined`. */
+  guest_name?: string | null;
+  check_in_date?: string | null;
+  check_out_date?: string | null;
   /** `raw_payload` 의 Beds24 자기 예약번호(`bookId` → `id`). 옛 행이면 `null`. */
   bookingId: string | null;
 };
@@ -18,7 +22,7 @@ type ReservationLookupDbRow = Omit<ReservationLookupRow, "bookingId"> & {
 };
 
 const LOOKUP_SELECT =
-  "id, source, source_reservation_id, status, room_label, raw_book_id:raw_payload->>bookId, raw_id:raw_payload->>id";
+  "id, source, source_reservation_id, status, room_label, guest_name, check_in_date, check_out_date, raw_book_id:raw_payload->>bookId, raw_id:raw_payload->>id";
 
 const ACTIVE_STATUSES = new Set<Database["public"]["Enums"]["reservation_status"]>([
   "confirmed",
@@ -95,11 +99,14 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
       originalReservationId: originalId,
       matchedRows: 0,
       updatedRows: 0,
+      statusChangedRows: 0,
       reservationIds: [] as string[],
     };
   }
 
   const reservationIds = matchedRows.map((row) => row.id);
+  // 이번 배달로 실제 「취소」로 바뀐 행 수 — 재배달(이미 취소)이면 0 → 활동 로그를 다시 남기지 않는다.
+  const notYetCancelled = matchedRows.filter((row) => row.status !== "cancelled").length;
   const updateResult = await params.supabase
     .from("reservations")
     .update(
@@ -121,6 +128,7 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
       originalReservationId: originalId,
       matchedRows: matchedRows.length,
       updatedRows: 0,
+      statusChangedRows: 0,
       reservationIds,
     };
   }
@@ -129,6 +137,7 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
     originalReservationId: originalId,
     matchedRows: matchedRows.length,
     updatedRows: updateResult.data?.length ?? 0,
+    statusChangedRows: notYetCancelled,
     reservationIds,
   };
 }

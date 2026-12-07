@@ -1,10 +1,10 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
-import { bestEffortWrite } from "@/lib/db-write-guard";
 import { payrollPrepAvailable, type PrepManual } from "@/lib/payroll-prep";
 import { paydayFor, shiftYm } from "@/lib/payroll-settings-rules";
 import { loadOrgPayrollSettings } from "@/lib/payroll-settings-server";
@@ -148,17 +148,15 @@ export async function runPayrollCarryOver(input: { ym: string; fields: CarryFiel
   if (entries.length > 0) {
     const w = await writeAll(ctx, input.ym, entries);
     if (w !== "ok") return { ok: false, reason: w };
-    await bestEffortWrite(
-      "audit_logs: payroll_month_input_carry_over",
-      ctx.service.from("audit_logs").insert({
-        organization_id: ctx.organizationId,
-        actor_user_id: ctx.viewerId,
-        action: "payroll_month_input_carry_over",
-        target_type: "payroll_month_inputs",
-        target_id: null,
-        metadata: { ym: input.ym, fromYm: p.fromYm, fields, people, cells },
-      }),
-    );
+    await logActivity({
+      organizationId: ctx.organizationId,
+      actorUserId: ctx.viewerId,
+      feature: "payroll",
+      action: "payroll_month_input_carry_over",
+      targetType: "payroll_month_inputs",
+      targetId: null,
+      metadata: { ym: input.ym, fromYm: p.fromYm, fields, people, cells },
+    });
     revalidatePath("/admin/attendance/payroll");
     revalidatePath("/mobile/payroll");
   }

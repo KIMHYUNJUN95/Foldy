@@ -732,6 +732,20 @@ export const CAPABILITIES = {
     systemOnly: false,
     developerOnly: false,
   },
+  /**
+   * 활동 로그(「로그」) 보기 — 회사 안 모든 기록(직원 · 시스템). 2026-12-07 사용자 결정: 대표 · 전무 기본, 개발자는
+   * platform_bypass, 그 밖은 개인 부여로만. 민감 기능 줄(급여 · 근태 · 시급 · 직원 서류)은 그 기능 권한도 있어야 보이고,
+   * IP · 기기는 대표 · 개발자만(서버 · RLS). 설계: docs/product/57-activity-log.md.
+   */
+  "activity_log.view": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
 } as const satisfies Record<string, CapabilityPolicy>;
 
 export type Capability = keyof typeof CAPABILITIES;

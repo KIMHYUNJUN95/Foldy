@@ -1,10 +1,10 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
-import { bestEffortWrite } from "@/lib/db-write-guard";
 import { payrollPrepAvailable, type PrepManual } from "@/lib/payroll-prep";
 import { shiftYm } from "@/lib/payroll-settings-rules";
 import { PAYROLL_MONTH_INPUT_SELECT, rowToPrepManual } from "@/lib/payroll-prep-server";
@@ -179,17 +179,15 @@ export async function savePayrollMonthInput(input: {
 
   const before = rowToPrepManual(beforeRes.data);
   const after = rowToPrepManual(savedRow);
-  await bestEffortWrite(
-    "audit_logs: payroll_month_input_update",
-    service.from("audit_logs").insert({
-      organization_id: organizationId,
-      actor_user_id: session.user.id,
-      action: "payroll_month_input_update",
-      target_type: "payroll_month_inputs",
-      target_id: input.userId,
-      metadata: { ym: input.ym, before, after },
-    }),
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: session.user.id,
+    feature: "payroll",
+    action: "payroll_month_input_update",
+    targetType: "payroll_month_inputs",
+    targetId: input.userId,
+    metadata: { ym: input.ym, before, after },
+  });
 
   revalidatePath("/admin/attendance/payroll");
   revalidatePath("/mobile/payroll");

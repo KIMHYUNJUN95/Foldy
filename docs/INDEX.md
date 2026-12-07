@@ -87,6 +87,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Self Check-in Productization](./product/54-self-checkin-productization.md) | 기획 | 주력 ③ — remove company hardcoding, door codes as secrets (Vault), regional legal rule table |
 | [Reports](./product/55-reports.md) | 기획 | Beds24-style reports without 60 copies — one report = measure × date basis (stay-night split · check-in · check-out · booking · invoice · payment) × grouping × filters, named presets, Excel + PDF |
 | [Integrations Settings](./product/56-integrations-settings.md) | 구현(1차) | 설정 › 연결 — Slack(알림마다 채널 · 웹훅 · 끊기) · Beds24(코드 넣기 → 확인 → 끝 · 다시 연결 · 끊기 · 연결 더하기 · 기본 연결로 받기), PC `/admin/settings/integrations` · 모바일 `/mobile/settings/integrations`, PMS 0-C-3 |
+| [Activity Log](./product/57-activity-log.md) | 구현(1단계 바닥) | 「로그」 — 직원 · 시스템 행동 기록 한 곳, `activity_log.view` + 민감 줄은 기능 권한, IP · 기기 대표 · 개발자만, 보관 7/2/1년 · 고칠 수 없음, 1분 묶기, Excel + PDF |
 
 ## Design Docs
 

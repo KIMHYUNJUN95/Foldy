@@ -239,6 +239,22 @@ describe("확인 못 함 · 없는 예약 · 가드 오류", () => {
   });
 });
 
+describe("응답 본문", () => {
+  it("활동 정보(손님 이름 · 방 · 날짜)는 웹훅 응답에 싣지 않는다", async () => {
+    state.processResult = {
+      ...UPSERTED,
+      activity: { organizationId: "o", kind: "created", guestName: "Kim", roomLabel: "A 101", checkInDate: "2026-12-10", checkOutDate: "2026-12-12" },
+    };
+    state.bookings = [{ id: 1 }];
+    state.guard = (payload) => ({ kind: "apply", payload, verified: null });
+    const response = await POST(post({ bookings: state.bookings }));
+    const text = await response.text();
+    expect(text).not.toContain("Kim");
+    expect(text).not.toContain("activity");
+    expect((JSON.parse(text) as { results: Array<{ mode: string }> }).results[0]?.mode).toBe("upserted");
+  });
+});
+
 describe("처리 시간 예산", () => {
   it("예산을 넘기면 남은 예약은 처리하지 않고 over_delivery_cap", async () => {
     state.processResult = UPSERTED;

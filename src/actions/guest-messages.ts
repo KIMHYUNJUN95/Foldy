@@ -13,6 +13,7 @@
  * - 조직 id 는 언제나 세션에서 온다(클라이언트가 보낸 값을 쓰지 않는다).
  */
 
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { after } from "next/server";
 import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
 import type { Capability } from "@/config/capabilities";
@@ -545,9 +546,37 @@ export async function sendGuestReply(input: {
       });
     }
     kickOutbox(auth.organizationId);
+    // 활동 로그(docs/product/57) — 답장 글은 남기지 않는다(손님 대화는 메시지함이 원본). 누가 · 어느 대화 · 사진 수 · 번역 여부만.
+    // 헤더만 지금 읽고 넣기는 응답 뒤(보내기 응답을 늦추지 않음).
+    await logActivityAfterResponse({
+      organizationId: auth.organizationId,
+      actorUserId: auth.userId,
+      feature: "guest_messages",
+      action: "guest_message.reply",
+      targetType: "guest_conversation",
+      targetId: conversation.id,
+      targetLabel: conversation.guest_name,
+      metadata: {
+        outbox_id: outboxId,
+        channel: conversation.channel,
+        photos: photos.length,
+        translated: Boolean(original),
+        send_enabled: sendEnabled,
+      },
+    });
     return { ok: true, outboxId, duplicate: false, sendEnabled };
   } catch (error) {
     logFailure("send", error);
+    await logActivityAfterResponse({
+      organizationId: auth.organizationId,
+      actorUserId: auth.userId,
+      feature: "guest_messages",
+      action: "guest_message.reply",
+      targetType: "guest_conversation",
+      targetId: input.conversationId,
+      result: "failed",
+      errorCode: "failed",
+    });
     return { ok: false, errorKey: "failed" };
   }
 }

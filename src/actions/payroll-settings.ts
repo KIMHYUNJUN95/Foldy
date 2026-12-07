@@ -1,10 +1,10 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
-import { bestEffortWrite } from "@/lib/db-write-guard";
 import { rowToMemberSetting } from "@/lib/payroll-settings-server";
 import {
   MAX_DEPENDENTS,
@@ -142,17 +142,15 @@ export async function saveMemberPayrollSetting(input: {
 
   const before = rowToMemberSetting(beforeRes.data);
   const after = rowToMemberSetting(saved.data);
-  await bestEffortWrite(
-    "audit_logs: payroll_member_setting_update",
-    service.from("audit_logs").insert({
-      organization_id: organizationId,
-      actor_user_id: session.user.id,
-      action: "payroll_member_setting_update",
-      target_type: "payroll_member_settings",
-      target_id: input.userId,
-      metadata: { before, after },
-    }),
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: session.user.id,
+    feature: "payroll",
+    action: "payroll_member_setting_update",
+    targetType: "payroll_member_settings",
+    targetId: input.userId,
+    metadata: { before, after },
+  });
 
   revalidatePath("/admin/attendance/wages");
   revalidatePath("/mobile/users", "layout");
@@ -270,17 +268,15 @@ export async function saveOrgPayrollSettings(patch: OrgPayrollSettingsPatch): Pr
     return { ok: false, reason: "error" };
   }
 
-  await bestEffortWrite(
-    "audit_logs: org_payroll_settings_update",
-    service.from("audit_logs").insert({
-      organization_id: organizationId,
-      actor_user_id: session.user.id,
-      action: "org_payroll_settings_update",
-      target_type: "org_payroll_settings",
-      target_id: organizationId,
-      metadata: { before: current ?? null, changes: update },
-    }),
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: session.user.id,
+    feature: "payroll",
+    action: "org_payroll_settings_update",
+    targetType: "org_payroll_settings",
+    targetId: organizationId,
+    metadata: { before: current ?? null, changes: update },
+  });
 
   revalidatePath("/admin/settings/payroll");
   return { ok: true };

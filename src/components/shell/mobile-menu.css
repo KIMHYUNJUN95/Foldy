@@ -229,6 +229,19 @@
   font-size: 14px;
   text-align: center;
 }
+.mm__pinned {
+  /* 로그(2026-12-07) — 묶음 밖 고정 줄. 위쪽 구분선 하나, 아래 「계정 설정 · 버그 신고」와는 그쪽 구분선을 지운다(선 한 줄만). */
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  margin: 0 -16px;
+  padding: 6px 16px;
+  border-top: 0.5px solid var(--separator);
+}
+.mm__pinned + .mm__foot {
+  border-top: 0;
+  padding-top: 0;
+}
 .mm__foot {
   display: flex;
   flex-shrink: 0;

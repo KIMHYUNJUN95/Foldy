@@ -12,6 +12,7 @@
  * 서버 전용(service_role). 본문 · 손님 이름은 로그에 남기지 않는다.
  */
 
+import { logSystemActivities } from "@/lib/activity-log";
 import "server-only";
 import { isUnverifiedMarker, UNVERIFIED_MARKER_KEY } from "@/lib/beds24/unverified-marker";
 import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
@@ -683,6 +684,19 @@ async function syncAutoRuns(
       .in("status", status === "sent" ? ["queued", "failed"] : ["queued"]);
     if (saved.error) console.error("[guest-messages/outbox] auto run sync failed", saved.error.code ?? saved.error.message);
   }
+  // 활동 로그(docs/product/57) — 자동 안내 한 통 = 한 줄(시스템 · 자동 안내). 「모름」은 결과가 정해질 때까지 남기지 않는다.
+  await logSystemActivities(
+    results.map((row) => ({
+      organizationId,
+      source: "auto_guide" as const,
+      feature: "guest_messages" as const,
+      action: "guest_message.auto_guide",
+      targetType: "guest_message_outbox",
+      targetId: row.id,
+      result: row.status === "sent" ? ("succeeded" as const) : ("failed" as const),
+      errorCode: row.status === "sent" ? null : "send_failed",
+    })),
+  );
 }
 
 /** 사진 줄의 대기 메시지 줄이 없어 새로 넣을 때 — 답장 넣기(`guest_message_enqueue_reply`)와 같은 `outgoing_photo` 모양. */

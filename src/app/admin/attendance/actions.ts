@@ -13,6 +13,7 @@
 // 과거 Step 7 경계: 이 파일의 뒷부분 섹션은 이제 수동 세션, 급여,
 // 마감, 대시보드 액션, 내보내기도 구현한다.
 
+import { logActivity } from "@/lib/activity-log";
 import { payrollMonthLockState } from "@/lib/payroll-approval-server";
 import { revalidatePath } from "next/cache";
 import { correctionMatchesFix } from "@/lib/attendance-correction-close";
@@ -1275,21 +1276,19 @@ export async function reopenAttendanceMonth(input: {
   if (updRes.error) return { ok: false, reason: "error" };
   if (!updRes.data) return { ok: false, reason: "not_finalized" };
 
-  await bestEffortWrite(
-    "audit_logs: insert",
-    service.from("audit_logs").insert({
-        organization_id: organizationId,
-        actor_user_id: actorId,
-        action: "attendance_month_reopen",
-        target_type: "attendance_month_snapshot",
-        target_id: (snap as AttendanceMonthSnapshotRow).id,
-        metadata: {
-          user_id: input.userId,
-          target_month: monthFirstDay(input.ym),
-          reason: input.reason.trim(),
-        },
-      })
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: actorId,
+    feature: "attendance",
+    action: "attendance_month_reopen",
+    targetType: "attendance_month_snapshot",
+    targetId: (snap as AttendanceMonthSnapshotRow).id,
+    metadata: {
+      user_id: input.userId,
+      target_month: monthFirstDay(input.ym),
+      reason: input.reason.trim(),
+    },
+  });
 
   revalidatePay();
   return { ok: true };
@@ -2063,22 +2062,20 @@ export async function setHourlyRate(input: {
   }
 
 
-  await bestEffortWrite(
-    "audit_logs: insert",
-    service.from("audit_logs").insert({
-        organization_id: organizationId,
-        actor_user_id: actorId,
-        action: "hourly_rate_set",
-        target_type: "hourly_rate_history",
-        target_id: ins.data.id,
-        metadata: {
-          user_id: input.userId,
-          hourly_rate: input.hourlyRate,
-          effective_from: input.effectiveFrom,
-          note: input.note?.trim() ? input.note.trim() : null,
-        },
-      })
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: actorId,
+    feature: "wages",
+    action: "hourly_rate_set",
+    targetType: "hourly_rate_history",
+    targetId: ins.data.id,
+    metadata: {
+      user_id: input.userId,
+      hourly_rate: input.hourlyRate,
+      effective_from: input.effectiveFrom,
+      note: input.note?.trim() ? input.note.trim() : null,
+    },
+  });
 
   revalidatePath("/mobile/attendance/pay");
   return { ok: true, id: ins.data.id };
@@ -2221,22 +2218,20 @@ export async function setEmploymentType(input: {
   }
 
 
-  await bestEffortWrite(
-    "audit_logs: insert",
-    service.from("audit_logs").insert({
-        organization_id: organizationId,
-        actor_user_id: actorId,
-        action: "employment_type_set",
-        target_type: "employment_type_history",
-        target_id: ins.data.id,
-        metadata: {
-          user_id: input.userId,
-          employment_type: input.employmentType,
-          effective_from: input.effectiveFrom,
-          note: input.note?.trim() ? input.note.trim() : null,
-        },
-      })
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: actorId,
+    feature: "wages",
+    action: "employment_type_set",
+    targetType: "employment_type_history",
+    targetId: ins.data.id,
+    metadata: {
+      user_id: input.userId,
+      employment_type: input.employmentType,
+      effective_from: input.effectiveFrom,
+      note: input.note?.trim() ? input.note.trim() : null,
+    },
+  });
 
   revalidatePath("/mobile/attendance/pay");
   revalidatePath("/admin/attendance/wages");
@@ -2359,23 +2354,21 @@ export async function createAttendanceAllowance(input: {
   if (isMonthFinalizedWriteError(ins.error)) return { ok: false, reason: "finalized" };
   if (ins.error || !ins.data) return { ok: false, reason: "error" };
 
-  await bestEffortWrite(
-    "audit_logs: insert",
-    service.from("audit_logs").insert({
-        organization_id: organizationId,
-        actor_user_id: actorId,
-        action: "attendance_allowance_created",
-        target_type: "attendance_pay_allowances",
-        target_id: ins.data.id,
-        metadata: {
-          target_date: input.targetDate,
-          target_user_id: input.targetUserId,
-          allowance_type: input.allowanceType,
-          amount_yen: amountYen,
-          category: input.category,
-        },
-      })
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: actorId,
+    feature: "attendance",
+    action: "attendance_allowance_created",
+    targetType: "attendance_pay_allowances",
+    targetId: ins.data.id,
+    metadata: {
+      target_date: input.targetDate,
+      target_user_id: input.targetUserId,
+      allowance_type: input.allowanceType,
+      amount_yen: amountYen,
+      category: input.category,
+    },
+  });
 
   revalidatePath("/admin/attendance/wages");
   revalidatePath("/admin/attendance/payroll");
@@ -2432,21 +2425,19 @@ export async function cancelAttendanceAllowance(input: {
   if (isMonthFinalizedWriteError(upd.error)) return { ok: false, reason: "finalized" };
   if (upd.error) return { ok: false, reason: "error" };
 
-  await bestEffortWrite(
-    "audit_logs: insert",
-    service.from("audit_logs").insert({
-        organization_id: organizationId,
-        actor_user_id: actorId,
-        action: "attendance_allowance_cancelled",
-        target_type: "attendance_pay_allowances",
-        target_id: input.id,
-        metadata: {
-          target_date: row.target_date,
-          target_user_id: row.target_user_id,
-          reason: input.reason?.trim() ? input.reason.trim() : null,
-        },
-      })
-  );
+  await logActivity({
+    organizationId: organizationId,
+    actorUserId: actorId,
+    feature: "attendance",
+    action: "attendance_allowance_cancelled",
+    targetType: "attendance_pay_allowances",
+    targetId: input.id,
+    metadata: {
+      target_date: row.target_date,
+      target_user_id: row.target_user_id,
+      reason: input.reason?.trim() ? input.reason.trim() : null,
+    },
+  });
 
   revalidatePath("/admin/attendance/wages");
   revalidatePath("/admin/attendance/payroll");

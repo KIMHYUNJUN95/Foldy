@@ -23,6 +23,7 @@ import {
   MessagesSquare,
   Package,
   Recycle,
+  ScrollText,
   Plug,
   Settings,
   Sparkles,
@@ -232,6 +233,17 @@ export const mobileNavBugs = {
   icon: Bug,
 } as const satisfies NavigationItem;
 
+// 로그(활동 기록, 2026-12-07) — 누가 · 언제 · 무엇을 바꿨는지(직원 + 시스템). 키 `activity_log.view`(대표 · 전무 · 개발자 기본,
+// 개인 부여 가능). 사이드 메뉴 목록(업무 · 소통)에는 넣지 않고 메뉴 서랍 맨 아래 「계정 설정 · 버그 신고」 바로 위에 따로 그린다
+// (셸이 `pinnedItems` 로 넘김). 하단 탭 후보에는 들어간다. docs/product/57-activity-log.md §9 · 16-mobile-navigation.md.
+export const mobileNavActivityLog = {
+  id: "activity-log",
+  capability: "activity_log.view",
+  label: localizedNavigationLabels.mobile.activityLog,
+  href: "/mobile/activity-log",
+  icon: ScrollText,
+} as const satisfies NavigationItem;
+
 // 근태 / Attendance (출근/퇴근, 실시간 타이머, 촬영) — 구현된 사이드 메뉴 항목 + 고정 가능한
 // 하단 바 후보. docs/product/24-attendance-workflow.md 참고.
 const mobileNavAttendance = {
@@ -361,6 +373,7 @@ export const defaultBottomNavTabIds = [
 export const customizableBottomNavItems = [
   ...mobileSidebarNavigation,
   ...mobileOpsAdminNavigation,
+  mobileNavActivityLog,
 ] as const satisfies readonly NavigationItem[];
 
 /**
@@ -742,6 +755,14 @@ export const adminNavigation = [
     icon: Users,
   },
   {
+    // 로그(활동 기록, 2026-12-07) — 「정보」 묶음, 설정 바로 위. docs/product/57-activity-log.md §9.
+    id: "activity-log",
+    capability: "activity_log.view",
+    label: localizedNavigationLabels.admin.activityLog,
+    href: "/admin/activity-log",
+    icon: ScrollText,
+  },
+  {
     id: "settings",
     label: localizedNavigationLabels.admin.settings,
     href: "/admin/settings",
@@ -832,6 +853,7 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   calendar: "info",
   announcements: "info",
   "recurring-work": "info",
+  "activity-log": "info",
   settings: "info",
 };
 

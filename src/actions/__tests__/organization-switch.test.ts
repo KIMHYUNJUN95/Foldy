@@ -35,7 +35,7 @@ vi.mock("@/lib/supabase/service", () => ({
         },
       }),
       insert: async (row: Record<string, unknown>) => {
-        if (table === "audit_logs") h.audits.push(row);
+        if (table === "audit_logs") h.audits.push(...(Array.isArray(row) ? row : [row])); // 활동 로그는 배열로 넣는다
         return { error: null };
       },
     }),
@@ -161,6 +161,7 @@ describe("switchOrganization — 정상", () => {
     expect(h.revalidated).toEqual([["/", "layout"]]);
     expect(h.audits).toEqual([
       expect.objectContaining({
+        feature: "users",
         organization_id: B,
         actor_user_id: USER,
         action: "organization.switch",

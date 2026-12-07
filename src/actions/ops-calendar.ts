@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getAdminSessionForApi } from "@/lib/admin-session";
+import { logActivityAfterResponse } from "@/lib/activity-log";
+import { activityRoomsLabel, activityRoomsList } from "@/lib/activity-log-model";
 import { enqueueBeds24PriceJob, type PriceJobCellRequest } from "@/lib/beds24/price-job-queue";
 import {
   Beds24HttpError,
@@ -325,6 +327,34 @@ export async function submitPriceChange(args: {
     requestedByName: session.user.name,
     supabase,
   });
+  // 활동 로그(docs/product/57) — 접수 한 번 = 한 묶음(group_key = 작업 id). 칸마다 「전 → 후」. 실패도 남긴다.
+  // 방 · 날짜는 구조로(subject {room, date} · metadata.rooms) — 화면 · 내보내기가 보는 사람 언어로 바꾼다.
+  // 헤더만 지금 읽고 넣기는 응답 뒤(저장 응답을 늦추지 않음).
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "sales_calendar",
+    action: "price.change",
+    targetType: "price_job",
+    targetId: queued.ok ? queued.jobId : null,
+    targetLabel: activityRoomsLabel(preview.rows.map((row) => row.roomLabel)),
+    groupKey: queued.ok ? queued.jobId : null,
+    result: queued.ok ? "succeeded" : "failed",
+    errorCode: queued.ok ? null : queued.error,
+    changes: preview.rows.map((row) => ({
+      field: "price",
+      subject: { room: row.roomLabel, date: row.date },
+      before: row.currentPrice,
+      after: row.newPrice,
+    })),
+    metadata: {
+      adjust_mode: args.input.kind,
+      percent: args.input.kind === "percent" ? args.input.percent : null,
+      cells: preview.rows.length,
+      rooms: activityRoomsList(preview.rows.map((row) => row.roomLabel)),
+    },
+  });
   if (!queued.ok) return { error: queued.error, ok: false };
 
   // **응답 뒤에 워커를 돌린다**(`after`) — `void` 로 흘려 두면 배포 환경은 응답과 함께 함수를
@@ -376,6 +406,27 @@ export async function submitMinStayChange(args: {
     requestedBy: session.user.id,
     requestedByName: session.user.name,
     supabase,
+  });
+  // 활동 로그 — 이전 최소 숙박은 이 액션이 읽지 않으므로 「전」은 비운다(반영 결과는 작업 기록에). 넣기는 응답 뒤.
+  await logActivityAfterResponse({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    actorName: session.user.name,
+    feature: "sales_calendar",
+    action: "min_stay.change",
+    targetType: "price_job",
+    targetId: queued.ok ? queued.jobId : null,
+    targetLabel: activityRoomsLabel(args.cells.map((cell) => cell.roomLabel)),
+    groupKey: queued.ok ? queued.jobId : null,
+    result: queued.ok ? "succeeded" : "failed",
+    errorCode: queued.ok ? null : queued.error,
+    changes: args.cells.map((cell) => ({
+      field: "min_stay",
+      subject: { room: cell.roomLabel, date: cell.date },
+      before: null,
+      after: args.minStay,
+    })),
+    metadata: { cells: args.cells.length, rooms: activityRoomsList(args.cells.map((cell) => cell.roomLabel)) },
   });
   if (!queued.ok) return { error: queued.error, ok: false };
 

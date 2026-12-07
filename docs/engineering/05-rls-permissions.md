@@ -175,7 +175,7 @@ Update:
 - **`last_used_organization_id`(「지금 회사」, PMS 0-B 2026-12-07)** 는 칸 권한에 없다 — 사용자가 PATCH 로 바꿀 수 없다. 쓰는 곳은 service role 의
   `setLastUsedOrganization`(`src/lib/onboarding.ts`) 하나 — `commitActiveOrganization`(`src/lib/organization-switch-server.ts`)을 거쳐 가입 · 초대 흐름(`src/app/onboarding/actions.ts`)과 회사 바꾸기
   `switchOrganization`(`src/actions/organization-switch.ts`, 공용)이 부른다. 초대 코드 가입은 가입 「전」 active 소속이 있었으면(`hasActiveMembership`, service — `user_id` 로만)
-  바꾸기와 같은 `audit_logs` 한 줄(metadata 비움)을 새 회사에 남기고 `orgChanged: true` 를 돌려 화면이 `finishOrgSwitch()` 로 이전 회사 저장값 · 화면 저장본을 지운다. FK 는 `organizations(id) on delete set null`(202606180004).
+  바꾸기와 같은 `audit_logs` 한 줄(metadata 비움)을 새 회사에 남기고 `orgChanged: true` 를 돌려 화면이 `finishOrgSwitch()` 로 이전 회사 저장값 · 화면 저장본을 지운다. FK 는 `organizations(id) on delete cascade`(202612070101 부터 — 그 전엔 202606180004 의 `set null`).
   바꾸기 가드: uuid 형식 → `getOnboardingState()` ready(계정 정지 포함) + `getCurrentAppSession()` → 그 회사 **active 소속 · 회사 status active**
   (`getIdentityRows`, service — `user_id` 로만 거름) 아니면 `forbidden`. 플랫폼 운영자도 소속 없는 회사는 `forbidden`(대리 보기는 0-G).
   성공하면 `audit_logs`(action `organization.switch`) + `revalidatePath("/", "layout")`. 세션은 다음 요청부터 `resolveActiveMembership`
@@ -267,6 +267,31 @@ As-built note (2026-06-18):
   `max_uses` and increments `used_count` (it used to keep the pre-set role and skip both checks).
 - (2026-11-11) First platform-admin claim is the atomic `claim_first_platform_admin(p_user_id)` RPC (service role only; table lock →
   count → insert), replacing the count-then-insert race in `claimFirstPlatformAdmin`.
+
+## audit_logs — 활동 로그(「로그」) (2026-12-07, `202612070101`, 커밋 전)
+
+설계: `docs/product/57-activity-log.md`.
+
+- 읽기 정책 `activity log readers`(authenticated, SELECT 만):
+  `organization_id = any(capability_organization_ids('activity_log.view'))` 그리고
+  (`required_capability is null` 또는 `has_capability(organization_id, auth.uid(), required_capability)`).
+  권한 키 `activity_log.view` — 대표 · 전무 기본, 개인 부여 가능, 개발자 통과(`capability_policies` 시드 202609100001 다시 만듦).
+- 민감 줄: 근태 `attendance.manage` · 시급 `wages.manage` · 급여 `payroll.view` · 직원 서류 `staff_documents.view`. `required_capability` 는
+  넣기 전 트리거가 정책 표로 정한다(쓰는 쪽이 못 뺌).
+- 열 권한: authenticated 는 `ip` · `user_agent` 를 뺀 칸만 SELECT. 앱 서버가 service_role 로 읽고 대표(owner) · 개발자일 때만 두 칸을 select.
+- 쓰기: anon · authenticated 권한 없음. service_role 은 SELECT · INSERT 만(UPDATE · DELETE · TRUNCATE 회수 + 트리거로 다시 막음).
+  예외: `purge_expired_activity_logs`(만료 줄만, 세션 설정 `foldy.activity_log_purge`) · 회사 삭제 cascade · 사람 삭제 때 `actor_user_id` null.
+- 앱 조회(`src/lib/activity-log-query.ts`)는 service 클라이언트라 RLS 를 타지 않으므로 같은 규칙을 직접 건다: 회사 eq + 세션의
+  `activity_log.view` 확인 + 민감 키 `.or(required_capability.is.null, required_capability.in.(가진 권한))`.
+- 정책 표 `activity_log_feature_policies`: RLS 켬, anon · authenticated 권한 없음, service_role 읽기만.
+- **옛 정책 지움(2026-12-07 검토):** `platform admins can read audit logs`(202605090001, `is_platform_admin()`)는 새 정책과 OR 로 합쳐져
+  회원이 아닌 플랫폼 관리자가 모든 회사의 급여 줄까지 읽었다(로컬 재현) → `drop policy`. 개발자는 회원 + `platform_bypass` 로만 통과.
+  쓸모없던 `service role writes audit logs` insert 정책도 지움. service_role 은 `references` · `trigger` 권한도 회수.
+- 민감 키는 쓰는 쪽 `feature` 와 `action` 둘 다로 정한다(`activity_log_feature_for_action(action)` — 둘 중 민감한 쪽). `actor_kind` 는
+  넣을 때 `actor_user_id` 로 강제(null → system).
+- 회사 칸 필수는 CHECK 가 아니라 넣기 트리거에서 막는다(CHECK `not valid` 는 옛 null 줄을 UPDATE 할 때 다시 검사돼 사람 삭제 FK set null 을 되돌렸다).
+- 앱 조회의 `.or()` 는 **한 번만** — 민감 · 찾기 · 커서가 여럿이면 `and(or(…),or(…))` 한 식. 로컬 PostgREST 로 확인(2026-12-07): 시급 키 없는
+  보기에서 시급 줄 0, 급여 키만 있으면 급여 줄만 더해짐, 커서 같은 시각 id 비교 · 번역된 행동 이름 찾기 동작.
 
 ## properties / rooms
 
@@ -1178,10 +1203,9 @@ only. See `docs/engineering/11-attendance-payroll-technical-design.md`.
 
 ## audit_logs
 
-Read:
+Read (2026-12-07 부터 — 위 「audit_logs — 활동 로그」 절이 기준):
 
-- Platform admins.
-- Owner/Office Admin later if an admin audit UI is added.
+- `activity_log.view` 를 가진 회원(대표 · 전무 기본, 개발자는 회원 + platform_bypass). 플랫폼 관리자 전용 정책은 지웠다.
 
 Create:
 

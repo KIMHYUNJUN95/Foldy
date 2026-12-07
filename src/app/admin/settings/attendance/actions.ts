@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity } from "@/lib/activity-log";
 import { redirect } from "next/navigation";
 import {
   createAttendanceSite,
@@ -14,7 +15,6 @@ import {
 import { revokeTrustedDevice } from "@/lib/attendance-trusted-device";
 import { isValidSiteRadius } from "@/lib/attendance";
 import { requireAdminSession } from "@/lib/admin-session";
-import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { hasOrganizationContext } from "@/lib/session";
 import { siteFormErrorHref } from "@/lib/attendance-site-form";
 
@@ -169,20 +169,15 @@ async function writeTrustedDeviceAudit(
   actorUserId: string,
   deviceId: string,
 ) {
-  try {
-    await getSupabaseServiceClient()
-      .from("audit_logs")
-      .insert({
-        organization_id: organizationId,
-        actor_user_id: actorUserId,
-        action: "attendance_trusted_device_revoke",
-        target_type: "attendance_trusted_device",
-        target_id: deviceId,
-        metadata: {},
-      });
-  } catch {
-    console.error("[attendance] trusted-device revoke audit failed", deviceId);
-  }
+  // 활동 로그(docs/product/57) — 던지지 않는다.
+  await logActivity({
+    organizationId,
+    actorUserId,
+    feature: "attendance",
+    action: "attendance_trusted_device_revoke",
+    targetType: "attendance_trusted_device",
+    targetId: deviceId,
+  });
 }
 
 /**
@@ -243,18 +238,12 @@ async function writeSiteAudit(
   action: string,
   siteId: string,
 ) {
-  try {
-    await getSupabaseServiceClient()
-      .from("audit_logs")
-      .insert({
-        organization_id: organizationId,
-        actor_user_id: actorUserId,
-        action,
-        target_type: "attendance_site",
-        target_id: siteId,
-        metadata: {},
-      });
-  } catch {
-    console.error("[attendance] site audit failed", action, siteId);
-  }
+  await logActivity({
+    organizationId,
+    actorUserId,
+    feature: "attendance",
+    action,
+    targetType: "attendance_site",
+    targetId: siteId,
+  });
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { logActivity } from "@/lib/activity-log";
 import { setLastUsedOrganization } from "@/lib/onboarding";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -37,17 +38,14 @@ export async function commitActiveOrganization(
   }
   if (!options.audit) return true;
 
-  const { error } = await getSupabaseServiceClient()
-    .from("audit_logs")
-    .insert({
-      organization_id: organizationId,
-      actor_user_id: userId,
-      action: "organization.switch",
-      target_type: "organization",
-      target_id: organizationId,
-      // 이전 회사 id 는 남기지 않는다 — 새 회사의 감사 기록에 다른 회사 정보가 들어가지 않게.
-      metadata: {},
-    });
-  if (error) console.error("[organization-switch] audit insert failed", { code: error.code });
+  // 이전 회사 id 는 남기지 않는다 — 새 회사의 감사 기록에 다른 회사 정보가 들어가지 않게.
+  await logActivity({
+    organizationId,
+    actorUserId: userId,
+    feature: "users",
+    action: "organization.switch",
+    targetType: "organization",
+    targetId: organizationId,
+  });
   return true;
 }

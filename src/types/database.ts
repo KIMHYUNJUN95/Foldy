@@ -1884,36 +1884,99 @@ export type Database = {
           },
         ]
       }
+      activity_log_feature_policies: {
+        Row: {
+          feature: string
+          required_capability: string | null
+          retention_class: string
+        }
+        Insert: {
+          feature: string
+          required_capability?: string | null
+          retention_class: string
+        }
+        Update: {
+          feature?: string
+          required_capability?: string | null
+          retention_class?: string
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
+          actor_kind: string
+          actor_name: string | null
           actor_user_id: string | null
+          changes: Json
           created_at: string
+          error_code: string | null
+          expires_at: string
+          feature: string
+          group_key: string | null
           id: string
+          ip: unknown
           metadata: Json
           organization_id: string | null
+          required_capability: string | null
+          result: string
+          retention_class: string
+          summary: Json | null
+          system_source: string | null
           target_id: string | null
+          target_label: string | null
           target_type: string | null
+          user_agent: string | null
         }
         Insert: {
           action: string
+          actor_kind?: string
+          actor_name?: string | null
           actor_user_id?: string | null
+          changes?: Json
           created_at?: string
+          error_code?: string | null
+          expires_at?: string
+          feature?: string
+          group_key?: string | null
           id?: string
+          ip?: unknown
           metadata?: Json
           organization_id?: string | null
+          required_capability?: string | null
+          result?: string
+          retention_class?: string
+          summary?: Json | null
+          system_source?: string | null
           target_id?: string | null
+          target_label?: string | null
           target_type?: string | null
+          user_agent?: string | null
         }
         Update: {
           action?: string
+          actor_kind?: string
+          actor_name?: string | null
           actor_user_id?: string | null
+          changes?: Json
           created_at?: string
+          error_code?: string | null
+          expires_at?: string
+          feature?: string
+          group_key?: string | null
           id?: string
+          ip?: unknown
           metadata?: Json
           organization_id?: string | null
+          required_capability?: string | null
+          result?: string
+          retention_class?: string
+          summary?: Json | null
+          system_source?: string | null
           target_id?: string | null
+          target_label?: string | null
           target_type?: string | null
+          user_agent?: string | null
         }
         Relationships: [
           {
@@ -9614,6 +9677,10 @@ export type Database = {
           p_keep_days?: number
           p_raw_days?: number
         }
+        Returns: Json
+      }
+      purge_expired_activity_logs: {
+        Args: { p_batch?: number }
         Returns: Json
       }
       take_rate_limit: {

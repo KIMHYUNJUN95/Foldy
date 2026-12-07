@@ -23,6 +23,8 @@ import {
 } from "@/lib/beds24/webhook-events";
 import { forwardBeds24Delivery, parseForwardTargets } from "@/lib/beds24/webhook-forward";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { logSystemActivities } from "@/lib/activity-log";
+import { bookingActivityEntries } from "@/lib/activity-log-model";
 import { planAutoMessagesAfterWebhook } from "@/lib/guest-messages/auto-scheduler";
 import { copyPendingGuestMessageMedia } from "@/lib/guest-messages/media-copy-server";
 import { healEmojiAfterWebhook, type EmojiHealSuspect } from "@/lib/guest-messages/emoji-repair";
@@ -428,6 +430,10 @@ export async function handleBeds24WebhookPost(request: NextRequest, scope: Beds2
   const succeeded = results.filter((result) => result.ok).length;
   const failed = results.length - succeeded;
 
+  // 활동 로그(docs/product/57) — 새 예약 · 변경 · 취소를 시스템(Beds24) 줄로. 응답 뒤에, 실패해도 던지지 않는다.
+  const activityEntries = bookingActivityEntries(results, new Date().toISOString());
+  if (activityEntries.length > 0) after(() => logSystemActivities(activityEntries).then(() => undefined));
+
   if (process.env.NODE_ENV === "development") {
     console.log("[beds24/webhook] batch processed", {
       total: results.length,
@@ -540,8 +546,16 @@ export async function handleBeds24WebhookPost(request: NextRequest, scope: Beds2
       stale,
       verified,
       verifyUnavailableApplied,
-      results,
+      // 활동 정보(손님 이름 · 방 · 날짜)는 응답에 싣지 않는다 — 활동 로그에만 쓰인다(2026-12-07 검토).
+      results: results.map(withoutActivity),
     },
     { status: 200 },
   );
+}
+
+function withoutActivity(result: ProcessWebhookBookingResult): ProcessWebhookBookingResult {
+  if (!("activity" in result) || result.activity === undefined) return result;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { activity, ...rest } = result;
+  return rest;
 }

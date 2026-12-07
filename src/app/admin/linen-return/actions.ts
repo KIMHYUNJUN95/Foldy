@@ -10,6 +10,7 @@
 //  · 권한: 작성자 본인 또는 관리자 역할 — UI 노출 여부와 무관하게 서버에서 다시 검증한다
 //  · 추적: 수정·삭제는 audit_logs 에 actor / time / action / 변경 스냅샷을 남긴다
 
+import { logActivity } from "@/lib/activity-log";
 import {
   buildLinenExportPayload,
   type LinenExportPayload,
@@ -43,10 +44,8 @@ import { isValidIsoDate, revalidateLinenReturnPaths } from "@/lib/linen-returns"
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 import type { Json } from "@/types/database";
-import { bestEffortWrite } from "@/lib/db-write-guard";
 
 type RecordRow = Database["public"]["Tables"]["linen_return_records"]["Row"];
 type ItemRow = Database["public"]["Tables"]["linen_items"]["Row"];
@@ -121,25 +120,18 @@ async function writeAudit(params: {
   actorId: string;
   action: "linen_return_console_update" | "linen_return_console_delete";
   recordId: string;
-  metadata: Json;
+  metadata: Record<string, Json>;
 }) {
-  try {
-    const service = getSupabaseServiceClient();
-    await bestEffortWrite(
-      "audit_logs: insert",
-      service.from("audit_logs").insert({
-          organization_id: params.organizationId,
-          actor_user_id: params.actorId,
-          action: params.action,
-          target_type: "linen_return_record",
-          target_id: params.recordId,
-          metadata: params.metadata,
-        })
-    );
-  } catch {
-    // 감사 기록 실패가 이미 성공한 업무 처리를 되돌리지는 않는다 — 조용히 무시하지 않고 로그만 남긴다.
-    console.error("[linen-return] audit log write failed", params.action, params.recordId);
-  }
+  // 활동 로그(docs/product/57) — 던지지 않는다. 실패는 logActivity 가 경고로 남긴다.
+  await logActivity({
+    organizationId: params.organizationId,
+    actorUserId: params.actorId,
+    feature: "linen",
+    action: params.action,
+    targetType: "linen_return_record",
+    targetId: params.recordId,
+    metadata: params.metadata,
+  });
 }
 
 /**
@@ -243,7 +235,7 @@ export async function updateAdminLinenRecord(input: {
       },
       registered_by_user_id: record.registered_by_user_id,
       registered_at: record.registered_at,
-    } as Json,
+    } as Record<string, Json>,
   });
 
   revalidateLinenReturnPaths();
@@ -289,7 +281,7 @@ export async function deleteAdminLinenRecord(recordId: string): Promise<LinenCon
         item_id: l.linen_item_id,
         quantity: l.quantity,
       })),
-    } as Json,
+    } as Record<string, Json>,
   });
 
   revalidateLinenReturnPaths();

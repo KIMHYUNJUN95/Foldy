@@ -323,7 +323,8 @@ export function AdminDateRangePicker({
             <span className="v">{to ? dateLabel(to, localeTag, showYear && to.slice(0, 4) !== from.slice(0, 4)) : ""}</span>
           </>
         ) : (
-          <span className="v">{emptyLabel}</span>
+          // 빈 글(「전체 기간」 등)은 날짜가 아니라 글 — 고정폭 글꼴을 쓰지 않는다(.v--empty).
+          <span className="v v--empty">{emptyLabel}</span>
         )}
         <span className="ic dd__chev">
           <ChevronDown />

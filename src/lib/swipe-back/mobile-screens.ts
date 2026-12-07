@@ -4,6 +4,7 @@
  */
 export const MOBILE_SCREENS: readonly string[] = [
   "/mobile",
+  "/mobile/activity-log",
   "/mobile/announcements",
   "/mobile/announcements/[id]",
   "/mobile/attendance",

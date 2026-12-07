@@ -360,6 +360,36 @@ Purpose:
 
 Records important admin/platform actions.
 
+**2026-12-07 — 활동 로그(「로그」) 바닥(`202612070101_activity_log_foundation.sql`, 커밋 전 · 운영 적용 전).** 설계 · 결정:
+`docs/product/57-activity-log.md`. 이 표가 회사 안 모든 기록(직원 · 시스템)을 담는다. 더한 칸:
+
+```txt
+actor_kind text not null ('user' | 'system')
+actor_name text            -- 넣을 때 profiles.name (사람이 지워져도 남음)
+system_source text         -- beds24 | auto_guide | cron | reservation_job | price_job
+feature text not null      -- activity_log_feature_policies.feature
+target_label text          -- 대상 이름(건물은 정규 이름)
+changes jsonb not null default '[]' -- [{field, subject?, before, after}]
+summary jsonb              -- {key, params}
+result text not null default 'succeeded' ('succeeded' | 'failed')
+error_code text
+required_capability text   -- 민감 줄(그 기능 권한) — DB 가 정함
+retention_class text not null ('money' | 'staff' | 'system') -- DB 가 정함
+expires_at timestamptz not null  -- created_at + 7y / 2y / 1y — DB 가 정함
+ip inet, user_agent text (≤512)  -- authenticated 에 열 권한 없음(대표 · 개발자만, 앱 서버가 거름)
+group_key text             -- 1분을 넘어도 한 묶음(가격 작업 id · 웹훅 배달)
+```
+
+- 새 표 `activity_log_feature_policies(feature pk, retention_class, required_capability)` — `src/config/activity-log-features.ts` 의
+  사본(service_role 읽기만).
+- 트리거: `audit_logs_fill_defaults`(넣기 전, 기능 · 민감 키 · 보관 · 만료 · 시각 · 이름) · `audit_logs_immutable`(고치기 · 지우기 막음 —
+  정리 함수 · 회사 삭제 · 사람 삭제 null 만 통과) · `audit_logs_no_truncate`. service_role 도 UPDATE · DELETE · TRUNCATE 권한 없음.
+- FK `organization_id` → `organizations(id) on delete cascade`(이전 set null). 새 줄은 회사 필수 — CHECK 가 아니라 넣기 트리거(`audit_logs_fill_defaults`)가 막는다(옛 null 줄 UPDATE 가 FK set null 을 되돌리지 않게, 2026-12-07).
+- 인덱스: `(organization_id, created_at desc, id desc)` · `(organization_id, feature, created_at desc)` ·
+  `(organization_id, actor_user_id, created_at desc)` · `(expires_at)`. 옛 `(organization_id, created_at)` 는 지움.
+- 정리: `purge_expired_activity_logs(p_batch)`(service_role) · pg_cron `activity-log-retention` `50 19 * * *`.
+- 쓰기는 `src/lib/activity-log.ts`(`logActivity` · `logSystemActivities`) — 던지지 않음.
+
 MVP does not need a full audit log UI, but important actions should be stored.
 
 Fields:

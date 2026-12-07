@@ -2392,8 +2392,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
       아니면 **올린 사람**(`request_image_owners`)이면 통과 — 저장 전 미리 보기. 둘 다 아니면 403. 쿼리 1번(제안은 병렬 2개) + 없을 때만 주인 1번.
     - `bug-reports` — 서버(service role)가 올려 owner 가 없다. 칸 3 = 신고 id(`validateImages` 가 그 폴더만 받음). service role 로 그 신고(경로 조직)를 읽어
       **신고한 사람 · `bug.review`(세션 조직이 아니면 `memberCapabilities`) · 플랫폼 개발자** 면 통과 — `getBugReportDetail` 과 같은 규칙. 신고가 없으면 403.
-      참고: `bug_reports` 읽기 RLS 는 아직 `owner` · `office_admin` 역할만 검토자로 본다(`202606250004`) — `bug.review` 를 가진 다른 역할(전무 등)은 사용자 세션으로
-      남의 신고를 못 읽는다. 라우트는 capability 기준이라 이 차이를 따라가지 않는다(별도 정리 대상).
+      참고: `bug_reports` 읽기 RLS 도 같은 기준이다 — `202610210007` 이 「신고한 사람 OR `has_capability(…, 'bug.review')`」로 바꿨다(기본 역할 대표 · 전무 ·
+      사무 관리자 + 개인 부여 · 차단, 플랫폼 개발자는 `platform_bypass`). 2026-12-07 운영 정책 확인 — 앱 · 라우트 · RLS 가 같은 규칙(예전 「owner · office_admin 만」 메모는 낡은 것).
     - **저장도 같은 확인(주소 끼워 넣기 막기):** 할 일 만들기 · 수정(`createTaskRecord` · `createConsoleTask` · `updateTask` · `updateConsoleTaskCore`) · 메모(`addTaskUpdate` ·
       `addConsoleNote`) · 제안 · 댓글 만들기 · 수정은 **그 기록에 없던 새 주소**가 모두 그 사용자가 올린 파일이어야 저장한다
       (`newRequestImagesOwnedBy` — `src/lib/request-image-owners.ts`). 아니거나 주인을 못 읽으면 기존 `save_failed`. 이미 있던 사진(남이 올린 것 포함)은 묻지 않으므로

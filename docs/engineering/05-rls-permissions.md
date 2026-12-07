@@ -1989,6 +1989,7 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 | 아무 직원이나 동료 입사일 · 연차 잔여 조회 | `getApplicantLeaveSummary` — 본인 또는 연차 결재자만 |
 | `src/lib/auth-invite.ts` 가 `"use server"` 라 service role 가입 함수가 공개 액션 | `"use server"` → `server-only` |
 | 로그아웃 뒤 PWA 화면 저장본에 앞사람 화면이 남음 | 로그인 화면(`AuthFrame`)이 뜨면 `stayops-nav-*` 캐시 삭제(`NavCachePurge`) |
+| 로그아웃이 그 사람의 모든 기기를 끊음(2026-12-07) | 로그아웃 버튼(`signOut` 서버 액션)은 `signOut({ scope: "local" })` — 이 기기 세션만 닫는다. 예전 인자 없는 호출은 기본 global 이라 PC 로그아웃 뒤 휴대폰 앱이 `refresh_token_not_found` 로 로그인 화면으로 튕겼다 |
 
 남은 것 없음: Beds24 웹훅의 fail-open(`BEDS24_WEBHOOK_SECRET` 미설정 시 통과)은 2026-11-13 닫았다 — 미설정이면 503 `not_configured`.
 

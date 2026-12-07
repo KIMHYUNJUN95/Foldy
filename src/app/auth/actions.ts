@@ -553,7 +553,9 @@ export async function getNativeGoogleSignInUrl(
 
 export async function signOut(formData?: FormData) {
   const supabase = await getSupabaseServerClient();
-  await supabase.auth.signOut();
+  // 이 기기만(`scope: "local"`). 인자 없는 signOut() 은 기본이 global 이라 그 사람의 **모든 기기** 세션이 끊겼다 —
+  // PC 에서 로그아웃하면 휴대폰 앱이 다음 요청에서 refresh_token_not_found 로 로그인 화면으로 튕겼다(2026-12-07 Vercel 로그).
+  await supabase.auth.signOut({ scope: "local" });
   // 명시적 로그아웃은 "이 기기에서 나가겠다" 는 뜻이다 — 근태 기기 기억도 함께 폐기한다.
   // (기억을 남겨두면 로그아웃한 사람이 계속 打刻할 수 있어 의도와 어긋난다.)
   await forgetTrustedDevice();

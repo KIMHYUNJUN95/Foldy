@@ -570,6 +570,8 @@ PC `/admin/messages`(대화 · 자동 안내 탭) · 모바일 `/mobile/messages
 
 ### 5-10. 검색 — 대화 전체에서 손님 찾기 (2026-11-17, 사용자 요청 「손님 이름 · 채널 번호 · Beds24 번호로 찾게」)
 
+> 2026-12-07 — 내용 검색 색인 `guest_messages_body_trgm_idx` 는 `fastupdate = off`(`202612070301`, **운영 적용 전**). 대기 목록을 몰아 합치는 한 건이 8초 한도에 걸려 메시지 넣기가 가끔 실패했다(다음 웹훅 · 보정이 다시 넣어 빠진 것은 없음). 자세한 원인 · 순서는 `docs/engineering/04-data-model.md`.
+
 PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(폰 · 폴드 · 태블릿 칸 안 목록 모두)에 검색 칸 하나. 목록은 열린 대화 500 · 처리 끝 첫 200 개를 읽고 나머지는 스크롤로 더 불러오지만(§5-16, 운영 처리 끝 9,084개), **검색은 서버가 그 조직의 대화 전체에서** 찾는다.
 
 - **찾는 곳**: 손님 이름(대화 · 예약 — 띄어쓰기 · 순서 · 대소문자 무시, 기존 예약 검색 `matchesGuestName` 과 같은 판정) · 채널 예약번호(`reservations.original_reservation_id` · `raw_payload.apiReference` — Airbnb `HM…` · Booking 번호, 가운데 일부도) · Beds24 번호(`guest_conversations.provider_booking_id` · `reservations.source_reservation_id`, 앞에서부터) · 건물 · 방(`property_name` · `room_label` — ja `荒木町A` · en `Arakicho A` 로 쳐도 정본 이름으로 바꿔 찾는다) · 전화번호(`raw_payload.phone` · `mobile`, 숫자만 비교 · 6자리 이상 · 국내식 앞 0 무시 — 기존 예약 검색과 같은 규칙) · 이메일(`raw_payload.email` — `@` 가 있으면 주소 전체, 없으면 `@` 앞만: 「airbnb」 로 찾아 중계 주소가 모두 걸리지 않게) · **메시지 내용**(손님 말 · 우리 답장만 — 내부 메모 · 시스템 줄은 찾지 않는다. 목록 미리보기도 그 둘만 띄운다).

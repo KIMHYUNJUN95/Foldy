@@ -62,6 +62,7 @@ import {
   requestPasswordReset,
   resendSignupConfirmation,
   signInWithEmailPassword,
+  signOut,
   signUpWithEmail,
   updatePassword,
 } from "@/app/auth/actions";
@@ -362,5 +363,13 @@ describe("새 비밀번호를 정하면 로그인 잠금도 풀린다 — 메일
     expect(auth.updateUser).toHaveBeenCalledTimes(1);
     expect(to).toContain("sent=password_updated");
     expect(limit.unlockAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe("로그아웃 — 이 기기만 (2026-12-07)", () => {
+  it("다른 기기 세션은 건드리지 않는다 — scope local", async () => {
+    await redirectOf(() => signOut(form({ next: "/auth/login" })));
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 });

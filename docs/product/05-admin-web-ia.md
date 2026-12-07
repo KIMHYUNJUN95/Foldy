@@ -1,5 +1,15 @@
 # Admin Dashboard IA
 
+## 2026-12-07 메뉴 합치기 4/4 — 「공지 · 게시판」 · 「손님 메시지」 = 메시지 | 피드백 · 「문의 · 버그 신고」 (0-H, 커밋 전)
+
+- **공지 · 게시판**: 사이드바 「공지」 줄(`id: "announcements"`) 이름을 **「공지 · 게시판」**(`お知らせ・掲示板` · `Notices & board`, 모바일과 같은 말)으로, 「게시판 신고」 줄(`board-reports`)은 뺐다. `/admin/announcements` · `/admin/board-reports` 맨 위에 **「공지 | 게시판 신고」** 탭 줄(`AdminSectionTabs`, `adminNavSections.announcements`). 게시판 신고 탭은 `board.moderate` 가 있을 때만 — 없으면 공지 하나만 남아 **탭 줄 없음**(메뉴 이름은 그대로). 두 화면 모두 `activeItem="announcements"` · 위 줄 제목 「공지 · 게시판」. `/admin/board-reports` 의 서버 문(`canModerateBoard` → `/admin`)은 그대로.
+- **손님 메시지 | 피드백**: 「게스트 피드백」 줄(`complaints`)을 뺐다. 「손님 메시지」 줄(`messages`)은 줄 자체의 권한 키를 없애고 탭(`adminNavSections.messages`)으로 판정 — 메시지 탭만 `guest_messages.view`, 피드백 탭은 전원. **메시지를 못 보는 사람에겐 줄이 「게스트 피드백」 이름 · 아이콘으로 `/admin/complaints` 로 가고 탭 줄이 없다**(`presentAdminNavItem` — 모바일 2/4 `presentMobileNavItem` 과 같은 규칙, id 는 `messages` 그대로라 활성 표시 · 숫자 키가 맞는다). 화면 제목도 같은 판정(`adminSectionTitle`): 탭이 있으면 「손님 메시지」, 없으면 「게스트 피드백」. 메시지 권한 없이 `/admin/messages` 주소로 들어오면 「권한 없음」 대신 `/admin/complaints` 로 보낸다(피드백은 관리자 전원).
+- 메시지 화면은 3단 전체 높이(`.gm-page`, flex 기둥)라 탭 줄을 그 기둥 안 맨 위 한 줄(`.gm-sectabs`, `flex: none`)로 두고, 그 아래 기존 「대화 · 자동 안내 · 정해 둔 문구 · 설정」 탭 줄 — 3단은 남은 높이를 채운다(시안 그대로). 피드백 화면 안 외부 리뷰 · 수동 컴플레인 · 건물 · 객실별 보기는 그대로.
+- **사이드바 판정 공용화**: `admin-shell.tsx` 는 `canSeeAdminNavItem`(권한 키 · 기능 스위치 · 합친 메뉴는 탭 하나라도 보이면) → `presentAdminNavItem` 으로 그린다. 로딩 자리도 같은 모양(`/admin/complaints` · `/admin/board-reports` → `adminSectionMenuIdForPath`).
+- **숫자**: 레이아웃이 `mergeAdminSectionBadges` 로 합친 줄 숫자 = 이 사람에게 보이는 탭 숫자 합(지금 실제 숫자는 손님 메시지 「답장 기다림」뿐). 탭 줄은 탭 id 숫자를 탭 옆에 그린다(`AdminSectionTabs` 가 메뉴 숫자 컨텍스트를 읽음 → 「메시지 3」). 시안의 「피드백 4」 · 「게시판 신고 2」는 지금 메뉴 숫자가 없어 그리지 않는다(새로 세면 화면마다 조회가 늘어남).
+- **문의 · 버그 신고**: 화면에 보이는 이름만 「버그 신고」 → 「문의 · 버그 신고」(`お問い合わせ・バグ報告` · `Support & bug reports`) — 모바일 서랍 아래 줄 · 태블릿 사이드바 아이콘(`aria-label` · `title`) · 계정 「도움」 · 화면 제목. id `bugs` · 주소 `/mobile/bugs` · DB 값 · 알림 문구는 그대로.
+- 테스트 `src/lib/__tests__/menu-merge-admin-sections.test.ts`(권한별 탭 · 권한 없음 · 빈 새 회사 · 주소 → 메뉴 · 숫자 합 · 이름).
+
 ## 2026-12-07 메뉴 합치기 3/4 — 「비품 · 리넨」 = 주문 | 리넨 반품 (0-H, 커밋 전)
 
 - 사이드바 「주문/비품」 줄(`id: "orders"`)의 이름을 **「비품 · 리넨」**(`備品・リネン` · `Supplies & linen`)으로, 「린넨 반품」 줄(`linen-return`)은 뺐다.

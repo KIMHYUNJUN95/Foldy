@@ -4,3 +4,4 @@
 .adm .adm-sectabs a:hover { color: #16141f; background: #f4f4f7; }
 .adm .adm-sectabs a.on { color: #5b3cc4; background: #f1ecfd; }
 .adm .adm-sectabs a:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
+.adm .adm-sectabs__n { margin-left: 6px; font-weight: 500; font-variant-numeric: tabular-nums; }

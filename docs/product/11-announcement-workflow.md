@@ -1,5 +1,7 @@
 # Announcement Workflow
 
+> **2026-12-07 메뉴 합치기 4/4 (0-H, 커밋 전)**: PC 사이드바 줄 이름 「공지」 → 「공지 · 게시판」, `/admin/announcements` 맨 위 「공지 | 게시판 신고」 탭 줄(게시판 신고 탭은 `board.moderate` 만, 없으면 탭 줄 없음). 「게시판 신고」 줄은 빠짐. 자세히 `docs/product/05-admin-web-ia.md` 「메뉴 합치기 4/4」.
+
 ## Purpose
 
 Announcements are used for **official internal notices only**: company notices, operational updates,

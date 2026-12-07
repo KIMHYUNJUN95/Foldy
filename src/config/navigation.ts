@@ -3,7 +3,6 @@ import {
   DoorOpen,
   Bell,
   BellRing,
-  Flag,
   BookText,
   Building2,
   ListChecks,
@@ -688,16 +687,11 @@ export const adminNavigation = [
     href: "/admin/orders",
     icon: Package,
   },
-  {
-    id: "complaints",
-    label: localizedNavigationLabels.admin.complaints,
-    href: "/admin/complaints",
-    icon: MessageSquareWarning,
-  },
-  // 손님 메시지(2026-11-13) — OTA 손님 대화 · 답장. 보기 권한 `guest_messages.view` 가 있는 사람에게만. docs/product/47 §5-1
+  // 손님 메시지(2026-11-13) — OTA 손님 대화 · 답장. docs/product/47 §5-1
+  // 메뉴 합치기(0-H 4/4) — 메시지 | 피드백 두 화면을 품는 줄. 권한 키는 탭(`adminNavSections.messages`)에 있다 —
+  // 메시지를 못 보는 사람에겐 이 줄이 「게스트 피드백」 → `/admin/complaints` 로 보인다(`presentAdminNavItem`).
   {
     id: "messages",
-    capability: "guest_messages.view",
     label: localizedNavigationLabels.admin.messages,
     href: "/admin/messages",
     icon: MessagesSquare,
@@ -724,14 +718,6 @@ export const adminNavigation = [
     label: localizedNavigationLabels.admin.announcements,
     href: "/admin/announcements",
     icon: Megaphone,
-  },
-  {
-    // 게시판 신고 처리(2026-10-06, 앱 출시 준비) — 처리 권한자만. docs/product/23-board-workflow.md §12-C
-    id: "board-reports",
-    capability: "board.moderate",
-    label: localizedNavigationLabels.admin.boardReports,
-    href: "/admin/board-reports",
-    icon: Flag,
   },
   {
     id: "recurring-work",
@@ -835,7 +821,6 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   maintenance: "operations",
   "lost-found": "operations",
   orders: "operations",
-  complaints: "operations",
   messages: "operations",
   checkin: "operations",
   // 채용은 사람을 다루므로 「인력」 묶음이다 — 근태·사용자와 같은 자리.
@@ -846,7 +831,6 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   // 정보
   calendar: "info",
   announcements: "info",
-  "board-reports": "info",
   "recurring-work": "info",
   settings: "info",
 };
@@ -899,10 +883,11 @@ export function getNavigationTabLabel(item: NavigationItem, locale: Locale) {
   return short || getNavigationLabel(item, locale);
 }
 
-// ── 메뉴 합치기(0-H 3/4) — 관리자 화면 탭 ─────────────────────────────
-// 관리자 사이드바 한 줄(「비품 · 리넨」, id `orders`)이 화면 둘을 품는다. 주소는 그대로(`/admin/orders` · `/admin/linen-return`),
-// 두 화면 맨 위에 같은 탭 줄(`AdminSectionTabs`). 탭마다 그 화면의 권한 키 · 기능 스위치를 그대로 따른다 — 지금은 둘 다 없음(관리자 웹 전원).
-// docs/product/05-admin-web-ia.md 「비품 · 리넨」
+// ── 메뉴 합치기(0-H 3/4 · 4/4) — 관리자 화면 탭 ─────────────────────────
+// 관리자 사이드바 한 줄이 화면 둘을 품는다 — 「비품 · 리넨」(주문 | 리넨 반품) · 「공지 · 게시판」(공지 | 게시판 신고) ·
+// 「손님 메시지」(메시지 | 피드백). 주소는 화면마다 그대로, 그 화면들 맨 위에 같은 탭 줄(`AdminSectionTabs`).
+// 탭마다 그 화면의 권한 키 · 기능 스위치를 그대로 따른다(실제 차단은 화면 · 서버 액션 · RLS).
+// docs/product/05-admin-web-ia.md 「메뉴 합치기」
 
 export type AdminSectionTab = {
   id: string;
@@ -917,19 +902,106 @@ export const adminNavSections = {
     { id: "orders", label: localizedNavigationLabels.admin.ordersTab, href: "/admin/orders" },
     { id: "linen-return", label: localizedNavigationLabels.admin.linenReturn, href: "/admin/linen-return" },
   ],
+  // 게시판 신고 탭은 처리 권한자만 — 없으면 공지 하나만 남아 탭 줄이 숨는다(메뉴 이름은 그대로 「공지 · 게시판」).
+  announcements: [
+    { id: "announcements", label: localizedNavigationLabels.admin.announcementsTab, href: "/admin/announcements" },
+    {
+      id: "board-reports",
+      label: localizedNavigationLabels.admin.boardReports,
+      href: "/admin/board-reports",
+      capability: "board.moderate",
+    },
+  ],
+  // 메시지 탭만 권한 키가 있다 — 못 보는 사람에겐 피드백 하나만 남아 탭 줄이 숨고, 메뉴 줄은 「게스트 피드백」으로 간다(모바일 2/4 와 같은 규칙).
+  messages: [
+    {
+      id: "messages",
+      label: localizedNavigationLabels.admin.messagesTab,
+      href: "/admin/messages",
+      capability: "guest_messages.view",
+    },
+    { id: "complaints", label: localizedNavigationLabels.admin.complaintsTab, href: "/admin/complaints" },
+  ],
 } as const satisfies Record<string, readonly AdminSectionTab[]>;
 
 export type AdminSectionId = keyof typeof adminNavSections;
 
+type AdminNavSession = { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined;
+
+function isAdminSectionId(id: string): id is AdminSectionId {
+  return Object.hasOwn(adminNavSections, id);
+}
+
+/** 이 사람 · 이 회사에서 보이는 탭(순서 유지). */
+function visibleAdminSectionTabs(menuId: AdminSectionId, session: AdminNavSession): readonly AdminSectionTab[] {
+  return (adminNavSections[menuId] as readonly AdminSectionTab[]).filter(
+    (tab) => canSeeNavItem(tab, session?.capabilities) && canSeeFeatureNavItem(tab, session),
+  );
+}
+
+/** 첫 탭이 숨은 합친 메뉴 줄이 대신 보일 모양 — 그 탭 화면의 원래 메뉴 이름 · 아이콘. */
+const ADMIN_SECTION_SOLO_ITEMS: Readonly<Record<string, Pick<NavigationItem, "label" | "icon">>> = {
+  complaints: { label: localizedNavigationLabels.admin.complaints, icon: MessageSquareWarning },
+};
+
+/**
+ * 관리자 사이드바 한 줄을 이 사람이 볼 수 있나 — 메뉴 자체 권한 키 · 기능 스위치, 합친 메뉴면 **탭 하나라도** 보이면.
+ * 이건 UX 다. 실제 차단은 화면 · 서버 액션 · RLS.
+ */
+export function canSeeAdminNavItem(item: NavigationItem, session: AdminNavSession): boolean {
+  if (!canSeeNavItem(item, session?.capabilities) || !canSeeFeatureNavItem(item, session)) return false;
+  return !isAdminSectionId(item.id) || visibleAdminSectionTabs(item.id, session).length > 0;
+}
+
+/**
+ * 메뉴 줄 하나를 이 사람에게 보일 모양으로 — 합친 메뉴인데 첫 탭(자기 화면)을 못 보면 처음 보이는 탭 화면의 이름 · 아이콘 ·
+ * 주소를 쓴다(id 는 그대로 — 활성 표시 · 숫자 키가 한 id 로 맞는다). 예: 손님 메시지를 못 보는 사람에게 「손님 메시지」 줄은
+ * 「게스트 피드백」 → `/admin/complaints`. 못 들어가는 화면으로 보내지 않는다.
+ */
+export function presentAdminNavItem<T extends NavigationItem>(item: T, session: AdminNavSession): T {
+  if (!isAdminSectionId(item.id)) return item;
+  const first = visibleAdminSectionTabs(item.id, session)[0];
+  if (!first || first.id === item.id) return item;
+  const solo = ADMIN_SECTION_SOLO_ITEMS[first.id];
+  return { ...item, ...(solo ?? {}), href: first.href } as T;
+}
+
+/** 합친 메뉴 화면의 제목 — 사이드바 줄이 이 사람에게 보이는 이름과 같다(탭이 숨은 사람에겐 「게스트 피드백」). */
+export function adminSectionTitle(menuId: AdminSectionId, session: AdminNavSession, locale: Locale): string {
+  const item = adminNavigation.find((entry) => entry.id === menuId);
+  return item ? getNavigationLabel(presentAdminNavItem(item, session), locale) : menuId;
+}
+
+/**
+ * 관리자 메뉴 숫자 — 합친 메뉴 한 줄은 품은 탭 화면 중 **이 사람에게 보이는 것**의 숫자만 더한다. 못 보는 탭 숫자는 빼고,
+ * 더할 게 없으면 그 줄 숫자를 지운다(메뉴 id 와 탭 id 가 같은 `messages` 도). 다른 키는 그대로.
+ * 주의: 화면의 실시간 덮어쓰기(`reportNavBadge("messages", …)` — use-inbox-live · use-thread)는 이 합치기를 거치지 않는다.
+ * 지금은 피드백 탭에 숫자가 없어 결과가 같다 — 피드백 숫자를 붙이면 실시간 값도 이 합치기를 거치게 바꿀 것.
+ */
+export function mergeAdminSectionBadges(
+  badges: Partial<Record<string, number>>,
+  session: AdminNavSession,
+): Partial<Record<string, number>> {
+  let out = badges;
+  for (const menuId of Object.keys(adminNavSections) as AdminSectionId[]) {
+    const counts = visibleAdminSectionTabs(menuId, session)
+      .map((tab) => badges[tab.id])
+      .filter((n): n is number => typeof n === "number");
+    if (counts.length === 0 && badges[menuId] === undefined) continue;
+    if (out === badges) out = { ...badges };
+    if (counts.length === 0) delete out[menuId];
+    else out[menuId] = counts.reduce((sum, n) => sum + n, 0);
+  }
+  return out;
+}
+
 /** 이 사람 · 이 회사에서 보이는 관리자 화면 탭 — 둘 미만이면 빈 배열(탭 줄 숨김). 서버가 계산해 화면에 넘긴다. */
 export function resolveAdminSectionTabs(
   menuId: AdminSectionId,
-  session: { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined,
+  session: AdminNavSession,
   locale: Locale,
 ): { id: string; href: string; label: string }[] {
-  const visible = (adminNavSections[menuId] as readonly AdminSectionTab[]).filter(
-    (tab) => canSeeNavItem(tab, session?.capabilities) && canSeeFeatureNavItem(tab, session),
-  );
+  const visible = visibleAdminSectionTabs(menuId, session);
   if (visible.length < 2) return [];
   return visible.map((tab) => ({ id: tab.id, href: tab.href, label: getLocalizedText(tab.label, locale) }));
 }

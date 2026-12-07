@@ -16,11 +16,11 @@ import { WorldClockChip } from "@/components/admin/world-clock-chip";
 import { useSession } from "@/components/providers/session-provider";
 import {
   adminNavigation,
-  canSeeFeatureNavItem,
   adminNavGroupOf,
   adminNavGroupOrder,
+  canSeeAdminNavItem,
   getNavigationLabel,
-  navigationCapability,
+  presentAdminNavItem,
   type AdminNavGroupKey,
 } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
@@ -44,7 +44,6 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
   }
 
   const role = session.user.role;
-  const capabilities = session.capabilities ?? [];
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const c = dictionary.admin.console;
@@ -98,18 +97,12 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
 
           <div className="side__scroll">
             {adminNavGroupOrder.map((groupKey) => {
-              const items = adminNavigation.filter((item) => {
-                if ((adminNavGroupOf[item.id] ?? "operations") !== groupKey) return false;
-                // 권한 키가 붙은 메뉴는 그 권한을 가진 사람에게만 보인다. 판정은 서버가 이미
-                // 끝냈고(`session.capabilities`) 여기서는 목록을 볼 뿐이다 — 클라이언트가 다시
-                // 계산하면 그 순간 규칙이 두 벌이 된다.
-                //
-                // 이건 UX 다. 실제 차단은 페이지·서버 액션·RLS 가 한다.
-                const capability = navigationCapability(item);
-                // 회사별 기능 스위치(D11) — 이 회사에서 꺼진 기능 메뉴는 빠진다(서버가 실은 `session.enabledFeatures`).
-                if (!canSeeFeatureNavItem(item, session)) return false;
-                return !capability || capabilities.includes(capability);
-              });
+              // 권한 키 · 회사별 기능 스위치(D11) · 합친 메뉴(0-H — 탭 하나라도 보이면)로 거르고, 첫 탭을 못 보는 합친 줄은
+              // 그 사람이 들어갈 수 있는 탭 화면 이름 · 주소로(손님 메시지 → 게스트 피드백). 판정은 서버가 실은
+              // `session.capabilities` · `enabledFeatures` 를 볼 뿐 — 이건 UX 다. 실제 차단은 페이지 · 서버 액션 · RLS.
+              const items = adminNavigation
+                .filter((item) => (adminNavGroupOf[item.id] ?? "operations") === groupKey && canSeeAdminNavItem(item, session))
+                .map((item) => presentAdminNavItem(item, session));
               if (items.length === 0) return null;
               return (
                 <div className="navgrp" key={groupKey}>

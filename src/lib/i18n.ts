@@ -7,7 +7,9 @@ export type LocalizedText = Record<Locale, string>;
 
 export const localizedNavigationLabels = {
   admin: {
-    announcements: { ko: "공지", ja: "お知らせ", en: "Announcements" },
+    // 메뉴 합치기(0-H 4/4) — 사이드바 한 줄이 공지 · 게시판 신고 두 화면을 품는다(id `announcements` 그대로). 화면 탭 이름은 `announcementsTab`.
+    announcements: { ko: "공지 · 게시판", ja: "お知らせ・掲示板", en: "Notices & board" },
+    announcementsTab: { ko: "공지", ja: "お知らせ", en: "Notices" },
     attendance: { ko: "근태", ja: "勤怠", en: "Attendance" },
     calendar: { ko: "예약 캘린더", ja: "予約カレンダー", en: "Calendar" },
     cleaning: { ko: "청소", ja: "清掃", en: "Cleaning" },
@@ -17,6 +19,8 @@ export const localizedNavigationLabels = {
     // 함께 다룬다. 「컴플레인」은 그중 하나만 가리켜 이름이 좁았다 (2026-08-11).
     // 어드민 사이드바는 폭이 넉넉해 풀네임을 쓴다 — 모바일은 아래 축약형.
     complaints: { ko: "게스트 피드백", ja: "ゲストフィードバック", en: "Guest Feedback" },
+    // 메뉴 합치기(0-H 4/4) — 「손님 메시지」 줄 안 탭 이름. 모바일 탭과 같은 말.
+    complaintsTab: { ko: "피드백", ja: "ゲストの声", en: "Feedback" },
     dashboard: { ko: "대시보드", ja: "ダッシュボード", en: "Dashboard" },
     linenReturn: { ko: "리넨 반품", ja: "リネン返却", en: "Linen Return" },
     lostFound: { ko: "분실물", ja: "遺失物", en: "Lost & Found" },
@@ -42,13 +46,15 @@ export const localizedNavigationLabels = {
     boardReports: { ko: "게시판 신고", ja: "掲示板の報告", en: "Board reports" },
     // 손님 메시지(2026-11-13) — `guest_messages.view` 보유자만. docs/product/47
     messages: { ko: "손님 메시지", ja: "ゲストメッセージ", en: "Guest messages" },
+    messagesTab: { ko: "메시지", ja: "メッセージ", en: "Messages" },
   },
   mobile: {
     announcements: { ko: "공지", ja: "お知らせ", en: "Announcements" },
     // 메뉴 합치기(0-H, 2026-12-07) — 공지 · 게시판을 메뉴 한 줄로. 좁은 자리(탭바 · 레일)는 `announcementsShort`.
     announcementsBoard: { ko: "공지 · 게시판", ja: "お知らせ・掲示板", en: "Notices & board" },
     board: { ko: "게시판", ja: "掲示板", en: "Board" },
-    bugs: { ko: "버그 신고", ja: "バグ報告", en: "Bug Report" },
+    // 메뉴 합치기(0-H 4/4) — 문의도 받는 자리라 이름만 넓힘(id · 주소 `/mobile/bugs` · DB 값 그대로).
+    bugs: { ko: "문의 · 버그 신고", ja: "お問い合わせ・バグ報告", en: "Support & bug reports" },
     calendar: { ko: "캘린더", ja: "カレンダー", en: "Calendar" },
     cleaning: { ko: "청소", ja: "清掃", en: "Cleaning" },
     // 내 시프트 · 오늘 내 방(2026-10-20) — 알바 시프트 신청 · 배정된 방. docs/product/37-cleaning-shift-assignment.md
@@ -10307,7 +10313,7 @@ const FALLBACK_DICTIONARY = {
   },
   // 버그 리포트 — Foldy 제품/시스템 이슈 신고 (2026-06-25)
   bugs: {
-    title: "Bug Report",
+    title: "Support & bug reports",
     white: {
       subMine: "{n} reports you sent",
       subAll: "{n} reports in total",
@@ -20685,7 +20691,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     },
     // 버그 신고 페이지/폼 (2026-06-25)
     bugs: {
-      title: "버그 신고",
+      title: "문의 · 버그 신고",
       white: {
         subMine: "내가 보낸 신고 {n}건",
         subAll: "전체 신고 {n}건",
@@ -31026,7 +31032,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     },
     // バグ報告ページ/フォーム (2026-06-25)
     bugs: {
-      title: "バグ報告",
+      title: "お問い合わせ・バグ報告",
       white: {
         subMine: "送った報告 {n}件",
         subAll: "すべての報告 {n}件",

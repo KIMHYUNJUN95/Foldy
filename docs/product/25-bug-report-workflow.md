@@ -1,5 +1,7 @@
 # Bug Report / Problem Report Workflow
 
+> **2026-12-07 이름 바꿈 (0-H 4/4, 커밋 전)**: 화면에 보이는 이름이 「문의 · 버그 신고」(ja `お問い合わせ・バグ報告` · en `Support & bug reports`) — 서랍 아래 줄 · 태블릿 사이드바 아이콘 `aria-label` · 계정 「도움」 · 화면 제목(`bugs.title`). id `bugs` · 주소 `/mobile/bugs` · DB 값 · 알림 문구(「새 버그 신고」 등)는 그대로.
+
 > 2026-06-29 dashboard note:
 > reviewer handling is no longer being planned as mobile-only forever.
 > The dashboard rebuild includes a bug-report admin surface; treat `docs/product/05-admin-web-ia.md`

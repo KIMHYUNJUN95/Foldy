@@ -5,14 +5,14 @@
 import { usePathname } from "next/navigation";
 import { useSession } from "@/components/providers/session-provider";
 import { AdminShell } from "@/components/shell/admin-shell";
-import { adminNavigation, adminSectionMenuIdForPath, getNavigationLabel } from "@/config/navigation";
+import { adminNavigation, adminSectionMenuIdForPath, getNavigationLabel, presentAdminNavItem } from "@/config/navigation";
 import { FoldyLoader } from "@/components/shared/foldy-loader";
 
 export function AdminRouteLoading() {
   const pathname = usePathname() ?? "/admin";
   const { session } = useSession();
   const locale = session?.user.preferredLanguage ?? "ko";
-  // 합친 메뉴(0-H)의 다른 탭 화면(`/admin/linen-return`)은 그 화면을 품은 메뉴 줄로.
+  // 합친 메뉴(0-H)의 다른 탭 화면(`/admin/linen-return` · `/admin/board-reports` · `/admin/complaints`)은 그 화면을 품은 메뉴 줄로.
   const sectionId = adminSectionMenuIdForPath(pathname);
   const item =
     [...adminNavigation]
@@ -21,7 +21,7 @@ export function AdminRouteLoading() {
     (sectionId ? adminNavigation.find((n) => n.id === sectionId) : undefined) ??
     adminNavigation[0];
   return (
-    <AdminShell activeItem={item.id} title={getNavigationLabel(item, locale)}>
+    <AdminShell activeItem={item.id} title={getNavigationLabel(presentAdminNavItem(item, session), locale)}>
       <FoldyLoader />
     </AdminShell>
   );

@@ -1,8 +1,8 @@
+import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { AnnouncementsConsole } from "@/components/admin/announcements/announcements-console";
-import { adminNavigation, getNavigationLabel } from "@/config/navigation";
+import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation";
 import { getAdminAnnouncements } from "@/lib/admin-announcements";
-import { getAnnouncementDictionary } from "@/lib/announcement-i18n";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { hasOrganizationContext } from "@/lib/session";
 
@@ -17,13 +17,12 @@ export default async function AdminAnnouncementsPage() {
   });
   const locale = session.user.preferredLanguage;
   const data = await getAdminAnnouncements(session);
-  const navItem = adminNavigation.find((item) => item.id === "announcements");
-  const title = navItem
-    ? getNavigationLabel(navItem, locale)
-    : getAnnouncementDictionary(locale).title;
+  // 메뉴 합치기(0-H 4/4) — 「공지 · 게시판」 줄 안 공지 탭. 게시판 신고 탭은 `board.moderate` 가 있을 때만(없으면 탭 줄 없음).
+  const title = adminSectionTitle("announcements", session, locale);
 
   return (
     <AdminShell activeItem="announcements" title={title}>
+      <AdminSectionTabs ariaLabel={title} currentId="announcements" tabs={resolveAdminSectionTabs("announcements", session, locale)} />
       <AnnouncementsConsole
         locale={locale}
         data={data}

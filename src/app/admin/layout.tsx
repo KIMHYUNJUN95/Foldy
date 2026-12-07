@@ -6,6 +6,7 @@ import { canViewBeds24Credit } from "@/lib/beds24/credit-access";
 import { getBeds24CreditSnapshot } from "@/lib/beds24/credit-usage-read";
 import { StaffCallHost } from "@/components/checkin-call/staff-call-host";
 import { BuildingNamesProvider } from "@/components/shared/building-names";
+import { mergeAdminSectionBadges } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { countAwaitingConversations } from "@/lib/guest-messages/inbox-server";
@@ -60,7 +61,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <>
       <AdminEntry />
       {/* 건물 이름을 보는 사람 언어로(2026-10-23) — 모바일과 같은 공급자. 데이터는 한국어 정규 명칭이라 그릴 때 `useBuildingName()` 으로 바꾼다. */}
-      <AdminNavBadgesProvider badges={navBadges}>
+      {/* 합친 메뉴(0-H) 줄 숫자 = 이 사람에게 보이는 탭 숫자 합. */}
+      <AdminNavBadgesProvider badges={mergeAdminSectionBadges(navBadges, session)}>
         <Beds24CreditProvider enabled={creditEnabled} initial={creditSnapshot} serverNow={nowMs()}>
           <BuildingNamesProvider labels={dictionary.cleaning.buildingLabels}>
             {children}

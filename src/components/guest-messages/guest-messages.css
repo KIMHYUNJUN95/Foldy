@@ -1799,3 +1799,6 @@ body:has(.gm-cand-m) .toast-dock [role="status"],
 .gm-att__add:disabled { opacity: 0.4; cursor: default; }
 /* 공용 누름 규칙(globals.css)은 자기 가로 손짓 영역(data-swipe-back="off") 안을 빼므로 눌림을 여기서 직접 — scale 대신 살짝 어둡게(2026-12-01). */
 .gm-att__x:active, .gm-att__add:active:not(:disabled) { filter: brightness(0.9); }
+/* 메뉴 합치기(0-H 4/4) — PC 「손님 메시지」 줄의 메시지 | 피드백 탭 줄. 전체 높이 기둥 안 맨 위 한 줄. */
+.gm-page > .gm-sectabs { flex: none; padding: 20px 32px 4px; background: #fff; }
+.adm .gm-page > .gm-sectabs .adm-sectabs { margin: 0; }

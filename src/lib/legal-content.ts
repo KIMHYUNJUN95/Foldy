@@ -726,7 +726,7 @@ export const supportContent: Record<Locale, SupportContent> = {
     summary: "Foldy 이용 중 문제가 있거나 궁금한 점이 있으면 아래를 확인해 주세요.",
     contactHeading: "문의하기",
     contactBody:
-      "업무 · 권한 관련 문의는 먼저 소속 조직 관리자에게 연락해 주세요. 앱 오류나 계정 문제는 아래 메일로 보내 주시면 확인 후 답변드립니다. 로그인한 상태라면 앱 메뉴의 「버그 신고」도 이용할 수 있습니다.",
+      "업무 · 권한 관련 문의는 먼저 소속 조직 관리자에게 연락해 주세요. 앱 오류나 계정 문제는 아래 메일로 보내 주시면 확인 후 답변드립니다. 로그인한 상태라면 앱 메뉴의 「문의 · 버그 신고」도 이용할 수 있습니다.",
     faqHeading: "자주 묻는 질문",
     faqs: [
       {
@@ -756,7 +756,7 @@ export const supportContent: Record<Locale, SupportContent> = {
     summary: "Foldyのご利用中に問題やご不明な点がありましたら、以下をご確認ください。",
     contactHeading: "お問い合わせ",
     contactBody:
-      "業務・権限に関するお問い合わせは、まず所属組織の管理者にご連絡ください。アプリの不具合やアカウントの問題は、下記のメールアドレスまでお送りいただければ確認のうえご返信します。ログイン中であれば、アプリのメニューにある「バグ報告」もご利用いただけます。",
+      "業務・権限に関するお問い合わせは、まず所属組織の管理者にご連絡ください。アプリの不具合やアカウントの問題は、下記のメールアドレスまでお送りいただければ確認のうえご返信します。ログイン中であれば、アプリのメニューにある「お問い合わせ・バグ報告」もご利用いただけます。",
     faqHeading: "よくある質問",
     faqs: [
       {
@@ -786,7 +786,7 @@ export const supportContent: Record<Locale, SupportContent> = {
     summary: "If something isn't working or you have a question about Foldy, start here.",
     contactHeading: "Contact us",
     contactBody:
-      "For questions about your work or permissions, contact your organization's administrator first. For app problems or account issues, email us at the address below and we'll get back to you. If you're signed in, you can also use \"Bug Report\" in the app menu.",
+      "For questions about your work or permissions, contact your organization's administrator first. For app problems or account issues, email us at the address below and we'll get back to you. If you're signed in, you can also use \"Support & bug reports\" in the app menu.",
     faqHeading: "Frequently asked questions",
     faqs: [
       {

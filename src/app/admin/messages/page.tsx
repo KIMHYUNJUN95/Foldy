@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getGuestMessageBackfillStatus } from "@/actions/guest-messages-backfill";
 import { sessionHasFeature } from "@/config/features";
 import { getGuestConversation, listGuestConversations } from "@/actions/guest-messages";
@@ -7,9 +8,9 @@ import { MessagesConsole } from "@/components/admin/messages/messages-console";
 import { MessagesSettings } from "@/components/admin/messages/messages-settings";
 import { SavedRepliesManager } from "@/components/admin/messages/saved-replies-manager";
 import { AdminReplyCandidates, ReplyCandidatesEntryBand } from "@/components/guest-messages/reply-candidates";
-import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
+import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { AdminShell } from "@/components/shell/admin-shell";
-import { adminNavigation, getNavigationLabel } from "@/config/navigation";
+import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { loadChannelOverview, loadStallNotice } from "@/lib/guest-messages/channel-overview-server";
 import { inboxListKey, inboxSearchSlotKey, normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
@@ -48,16 +49,12 @@ export default async function AdminMessagesPage({
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
   const copy = dict.guestMessages;
-  const navItem = adminNavigation.find((item) => item.id === "messages");
-  const title = navItem ? getNavigationLabel(navItem, locale) : copy.title;
+  // 메뉴 합치기(0-H 4/4) — 「손님 메시지」 줄 안 메시지 탭. 피드백 탭은 전원이라 볼 권한이 있으면 늘 탭 줄이 있다.
+  const title = adminSectionTitle("messages", session, locale);
+  const sectionTabs = resolveAdminSectionTabs("messages", session, locale);
 
-  if (!session.capabilities.includes("guest_messages.view")) {
-    return (
-      <AdminShell activeItem="messages" title={title}>
-        <AdminNoAccess title={dict.admin.shared.noAccessTitle} body={dict.admin.shared.noAccessBody} />
-      </AdminShell>
-    );
-  }
+  // 메시지 권한이 없으면 이 줄은 「게스트 피드백」(관리자 전원) — 주소로 들어와도 「권한 없음」 대신 피드백 화면으로.
+  if (!session.capabilities.includes("guest_messages.view")) redirect("/admin/complaints");
 
   const canManage = session.capabilities.includes("guest_messages.manage");
   const canEditInfo = session.capabilities.includes("property_info.edit");
@@ -230,6 +227,12 @@ export default async function AdminMessagesPage({
   return (
     <AdminShell activeItem="messages" title={title}>
       <div className="gm-root gm-page">
+        {/* 3단 전체 높이 화면이라 탭 줄도 이 기둥 안 맨 위 한 줄(flex: none) — 아래 대화 · 자동 안내 탭 줄 위. */}
+        {sectionTabs.length > 1 ? (
+          <div className="gm-sectabs">
+            <AdminSectionTabs ariaLabel={title} currentId="messages" tabs={sectionTabs} />
+          </div>
+        ) : null}
         {tabs.length > 1 ? (
           <nav className="gm-tabs" aria-label={copy.tabsLabel}>
             {tabs.map((item) => (

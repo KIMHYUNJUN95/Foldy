@@ -232,7 +232,7 @@ export function MobileMenuPanel({
           onClick={onClose}
         >
           <BugIcon aria-hidden="true" />
-          {getNavigationLabel(mobileNavBugs, locale)}
+          <span className="truncate">{getNavigationLabel(mobileNavBugs, locale)}</span>
         </Link>
       </div>
     </div>

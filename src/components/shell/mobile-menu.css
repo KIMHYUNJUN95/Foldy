@@ -232,7 +232,8 @@
 .mm__foot {
   display: flex;
   flex-shrink: 0;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 0 6px;
   margin: 0 -16px;
   padding: 12px 16px 0;
   border-top: 0.5px solid var(--separator);
@@ -249,8 +250,14 @@
   transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
 }
 .mm__foot-link:first-child {
+  flex: 1 0 auto;
   min-width: 0;
-  flex: 1;
+  max-width: 100%;
+}
+/* 「문의 · 버그 신고」(0-H 4/4)가 ja · en 좁은 폭에서 계정 설정을 「ア…」로 밀어 버려 — 안 맞으면 다음 줄로, 그래도 길면 말줄임. */
+.mm__foot-link:last-child {
+  min-width: 0;
+  max-width: 100%;
 }
 .mm__foot-link:active {
   transform: scale(0.97);

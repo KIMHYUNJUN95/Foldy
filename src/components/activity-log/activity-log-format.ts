@@ -26,6 +26,8 @@ export type ActivityView = {
   currencyCode: string | null;
   /** 예약 상태 이름(`dictionary.admin.reservationStatusLabels`). */
   statusLabels: Readonly<Record<string, string>>;
+  /** 판매 캘린더를 쓸 수 있는가(서버 `canAccessOpsAdmin`) — 예약 줄 「관리 화면 열기」 주소를 고른다(`activityRowHref`). */
+  salesCalendar: boolean;
 };
 
 const contexts = new WeakMap<ActivityView, ActivityTextContext>();
@@ -43,6 +45,7 @@ export function textContext(view: ActivityView): ActivityTextContext {
       yes: view.d.ui.yes,
       no: view.d.ui.no,
       targetTypes: view.d.targetTypes as Record<string, string>,
+      redacted: view.d.redacted,
     };
     contexts.set(view, ctx);
   }

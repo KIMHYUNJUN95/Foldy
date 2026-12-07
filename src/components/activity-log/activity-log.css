@@ -159,6 +159,8 @@
 .alg-arrow { color: var(--alg-faint); padding: 0 3px; }
 .alg-more { color: var(--alg-muted); margin-left: 6px; }
 .alg-fail { color: var(--alg-fail); font-weight: 600; margin-right: 6px; font-size: 11.5px; }
+/* 예전 기록에서 불러온 줄 — 흐린 글자만(칩 · 왼쪽 막대 없음). */
+.alg-bf { margin-left: 8px; color: var(--alg-muted); font-size: 11.5px; font-weight: 400; }
 
 /* 묶음 펼치기 단추 — 행동 칸 맨 앞 */
 .alg-tog {
@@ -243,6 +245,7 @@
 .alg-d__title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; line-height: 23px; text-wrap: balance; }
 .alg-d__sub { margin-top: 4px; font-size: 12.5px; color: var(--alg-muted); }
 .alg-d__fail { color: var(--alg-fail); font-weight: 600; }
+.alg-d__bf { color: var(--alg-muted); }
 .alg-d__sec { margin-top: 20px; }
 .alg-d__sec h3 {
   margin: 0 0 6px;

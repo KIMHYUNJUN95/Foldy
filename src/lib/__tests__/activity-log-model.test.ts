@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 import { CAPABILITIES, roleCan } from "@/config/capabilities";
 import { getDictionary } from "@/lib/i18n";
 import {
+  ACTIVITY_ACTIONS,
   ACTIVITY_FEATURE_KEYS,
   ACTIVITY_FEATURES,
   activityFeatureHref,
+  activityRowHref,
   isActivityFeature,
 } from "@/config/activity-log-features";
 import {
@@ -21,6 +23,7 @@ import {
   decodeActivityCursor,
   encodeActivityCursor,
   groupActivityRows,
+  isBackfilledActivity,
   legacyFeatureForAction,
   redactActivityRow,
   requiredCapabilityFor,
@@ -30,10 +33,11 @@ import {
   type ActivityRowCore,
 } from "@/lib/activity-log-model";
 
-// 정책 표는 0101(바닥) 위에 0501(3단계 기능 · 예약 7년)이 덮어 쓴다 — 차례대로 읽어 나중 값이 이긴다.
+// 정책 표는 0101(바닥) 위에 0501(3단계 기능 · 예약 7년) · 0601(손님 메시지 민감)이 덮어 쓴다 — 차례대로 읽어 나중 값이 이긴다.
 const MIGRATIONS = [
   "supabase/migrations/202612070101_activity_log_foundation.sql",
   "supabase/migrations/202612070501_activity_log_stage3_features.sql",
+  "supabase/migrations/202612070601_activity_log_guest_privacy.sql",
 ].map((path) => readFileSync(join(process.cwd(), path), "utf8"));
 
 function row(partial: Partial<ActivityRowCore> & { id: string; created_at: string }): ActivityRowCore {
@@ -59,13 +63,22 @@ describe("기능 목록(레지스트리)", () => {
     }
   });
 
-  it("급여 · 직원 서류 · 근태 · 시급은 민감, 판매 캘린더 · 손님 메시지는 아니다", () => {
+  it("급여 · 직원 서류 · 근태 · 시급 · 손님 메시지는 민감, 판매 캘린더는 아니다", () => {
     expect(requiredCapabilityFor("payroll")).toBe("payroll.view");
     expect(requiredCapabilityFor("staff_documents")).toBe("staff_documents.view");
     expect(requiredCapabilityFor("attendance")).toBe("attendance.manage");
     expect(requiredCapabilityFor("wages")).toBe("wages.manage");
     expect(requiredCapabilityFor("sales_calendar")).toBeNull();
-    expect(requiredCapabilityFor("guest_messages")).toBeNull();
+    // 손님 이름이 들어 있어 guest_messages.view 도 있어야 보인다(2026-12-07 결정, 202612070601).
+    expect(requiredCapabilityFor("guest_messages")).toBe("guest_messages.view");
+  });
+
+  it("손님 메시지 줄 — activity_log.view 만으로는 안 보이고, guest_messages.view 가 있으면 보인다", () => {
+    const gm = { required_capability: requiredCapabilityFor("guest_messages") };
+    expect(viewerCanSeeActivityRow(gm, ["activity_log.view"])).toBe(false);
+    expect(viewerCanSeeActivityRow(gm, ["activity_log.view", "guest_messages.view"])).toBe(true);
+    expect(visibleSensitiveCapabilities(["activity_log.view", "guest_messages.view"])).toContain("guest_messages.view");
+    expect(visibleSensitiveCapabilities(["activity_log.view"])).not.toContain("guest_messages.view");
   });
 
   it("DB 정책 표 시드가 레지스트리와 같다(보관 등급 · 필요 권한)", () => {
@@ -438,6 +451,138 @@ describe("activityLog 상태 이름 사전 — 세 언어가 같은 기능 · �
       const d = getDictionary(lang).activityLog;
       expect(keysOf(d.statusValues)).toEqual(keysOf(en.statusValues));
       expect(Object.keys(d.priorityValues).sort()).toEqual(Object.keys(en.priorityValues).sort());
+    }
+  });
+});
+
+describe("예전 기록 불러오기(202612070701)", () => {
+  const sql = readFileSync(join(process.cwd(), "supabase/migrations/202612070701_activity_log_backfill.sql"), "utf8");
+  const body = sql.slice(sql.indexOf("create or replace function public.backfill_activity_log"));
+
+  it("metadata.backfilled === true 만 불러온 줄", () => {
+    expect(isBackfilledActivity({ backfilled: true, backfill_ref: "backfill:x" })).toBe(true);
+    expect(isBackfilledActivity({ backfilled: "true" })).toBe(false);
+    expect(isBackfilledActivity({ backfilled: false })).toBe(false);
+    expect(isBackfilledActivity({})).toBe(false);
+    expect(isBackfilledActivity(null)).toBe(false);
+    expect(isBackfilledActivity([{ backfilled: true }])).toBe(false);
+  });
+
+  it("넣는 행동 키는 모두 지금 쓰는 키(사전 · 목록에 있다)", () => {
+    const keys = new Set<string>();
+    for (const match of body.matchAll(/'((?:attendance_|cleaning_list\.|cleaning_assign\.|automation\.|maintenance\.|order\.|lost_item\.|complaint\.|announcement\.|board\.|suggestion\.|price\.|min_stay\.)[a-z_.]+)'/g)) {
+      keys.add(match[1]);
+    }
+    // 급여는 'payroll_round_' || action — 원본 표의 CHECK 값 10개.
+    for (const action of ["request", "cancel_request", "approve", "undo_approve", "return", "revert", "paid", "unpaid", "sent", "unsent"]) {
+      expect(body).toContain(`'${action}'`);
+      keys.add(`payroll_round_${action}`);
+    }
+    // 대상 종류(target_type) 값은 행동 키가 아니다.
+    keys.delete("attendance_session");
+    expect(keys.size).toBeGreaterThan(30);
+    const known = new Set<string>(ACTIVITY_ACTIONS);
+    for (const key of keys) expect(known.has(key), key).toBe(true);
+  });
+
+  it("넣는 기능 키는 모두 정책 표에 있는 기능", () => {
+    const features = new Set<string>();
+    for (const match of body.matchAll(/select 'backfill:[^']*'[^,]*,\s*(?:case[^']*'([a-z_]+)'[^']*'([a-z_]+)' end|'([a-z_]+)')/g)) {
+      for (const value of match.slice(1)) if (value) features.add(value);
+    }
+    expect(features.size).toBeGreaterThan(8);
+    for (const feature of features) expect(isActivityFeature(feature), feature).toBe(true);
+  });
+
+  it("service_role 만 실행 · 시각 예외는 트랜잭션 설정 + backfilled 표시가 함께일 때만", () => {
+    expect(sql).toMatch(/revoke all on function public\.backfill_activity_log\(uuid\) from public, anon, authenticated;/);
+    expect(sql).toMatch(/grant execute on function public\.backfill_activity_log\(uuid\) to service_role;/);
+    expect(sql).toContain("security definer");
+    expect(sql).toContain("set search_path = ''");
+    expect(sql).toMatch(/current_setting\('foldy\.activity_log_backfill', true\) = 'on'\s+and coalesce\(new\.metadata ->> 'backfilled', ''\) = 'true'/);
+    expect(body).toContain("set_config('foldy.activity_log_backfill', 'on', true)");
+    expect(body).toContain("set_config('foldy.activity_log_backfill', 'off', true)");
+    // 고칠 수 없음 트리거는 건드리지 않는다.
+    expect(sql).not.toContain("audit_logs_guard_immutable()\nreturns");
+    expect(sql).not.toMatch(/disable trigger/);
+  });
+
+  it("원본마다 회사 조건 · 다시 돌려도 같은 키", () => {
+    const sources = [...body.matchAll(/from public\.([a-z_0-9]+) [a-z]+\b/g)].map((m) => m[1]);
+    expect(sources.length).toBeGreaterThan(15);
+    // from 절마다 같은 문장 안에 organization_id = p_organization_id 가 있다(줄 수로 대략 — 각 union 가지에).
+    const branches = body.split(/\n\s+union all\n/);
+    for (const branch of branches.slice(0, -1)) expect(branch).toContain("organization_id = p_organization_id");
+    expect(body).toContain("'backfilled', true, 'backfill_ref', c.ref");
+    // 다시 돌려도 한 번만 — 바뀔 수 있는 metadata 를 훑지 않고 유일 색인 + on conflict 로(감사 2026-12-07).
+    expect(body).not.toContain("a.metadata ->> 'backfill_ref' = c.ref");
+    expect(sql).toMatch(
+      /create unique index if not exists audit_logs_backfill_ref_uidx\s+on public\.audit_logs \(organization_id, \(metadata ->> 'backfill_ref'\)\)\s+where metadata \? 'backfill_ref';/,
+    );
+    expect(body).toMatch(/on conflict \(organization_id, \(metadata ->> 'backfill_ref'\)\) where metadata \? 'backfill_ref' do nothing;/);
+    expect(body).toContain("pg_advisory_xact_lock");
+  });
+
+  it("불러오기 밖의 넣기는 backfilled · backfill_ref 를 지운다(흉내 · 색인 선점 막기)", () => {
+    const fill = sql.slice(sql.indexOf("create or replace function public.audit_logs_fill_defaults"), sql.indexOf("-- ── 2)"));
+    const elseBranch = fill.slice(fill.indexOf("new.created_at := now();"));
+    expect(elseBranch).toMatch(/new\.metadata := new\.metadata - 'backfilled' - 'backfill_ref';/);
+  });
+
+  it("가격 줄 키 · 묶음 키에 바꾼 사람이 들어간다", () => {
+    expect(body).toContain("'backfill:price_change_logs:' || p.field || ':' || p.job_id || ':' || p.changed_by");
+    expect(body).toContain("p.job_id::text || ':' || p.changed_by::text");
+  });
+
+  it("지금 로그 겹침 — 대상 id 가 없으면 대상 종류 + 식별 칸까지 같아야 건너뛴다", () => {
+    expect(body).toMatch(/c\.target_id is not null and a\.target_id = c\.target_id/);
+    expect(body).toMatch(/a\.target_type is not distinct from c\.target_type/);
+    expect(body).toMatch(/a\.metadata @> c\.match_keys/);
+    expect(body).not.toMatch(/c\.target_id is null or a\.target_id = c\.target_id/);
+  });
+
+  it("휴가 취소는 취소한 사람만(모르면 넣지 않음)", () => {
+    expect(body).toMatch(/l\.cancelled_by_user_id is not null/);
+  });
+
+  it("세 언어 모두 「예전 기록에서 불러옴」 표시가 있다", () => {
+    for (const locale of ["ko", "ja", "en"] as const) {
+      expect(getDictionary(locale).activityLog.ui.backfilled.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("activityRowHref — 「관리 화면 열기」", () => {
+  const uuid = "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+  const resv = (target_id: string | null) => ({ feature: "reservations" as const, target_id });
+
+  it("예약 줄 + 판매 캘린더 권한 + uuid → 판매 캘린더 그 예약 패널", () => {
+    expect(activityRowHref(resv(uuid), "admin", { salesCalendar: true })).toBe(`/admin/ops/calendar?resv=${uuid}`);
+    expect(activityRowHref(resv(uuid), "mobile", { salesCalendar: true })).toBe(`/mobile/ops/calendar?resv=${uuid}`);
+    expect(activityRowHref(resv(uuid.toUpperCase()), "admin", { salesCalendar: true })).toBe(`/admin/ops/calendar?resv=${uuid.toUpperCase()}`);
+  });
+
+  it("권한은 있지만 uuid 가 아니면(Beds24 번호 · 없음) 판매 캘린더만", () => {
+    for (const id of [null, "", "12345678", "HMABCDEF", `${uuid}x`]) {
+      expect(activityRowHref(resv(id), "admin", { salesCalendar: true })).toBe("/admin/ops/calendar");
+      expect(activityRowHref(resv(id), "mobile", { salesCalendar: true })).toBe("/mobile/ops/calendar");
+    }
+  });
+
+  it("판매 캘린더 권한이 없으면 지금처럼 예약 캘린더", () => {
+    for (const options of [{ salesCalendar: false }, {}, undefined]) {
+      expect(activityRowHref(resv(uuid), "admin", options)).toBe("/admin/calendar");
+      expect(activityRowHref(resv(uuid), "mobile", options)).toBe("/mobile/calendar");
+    }
+  });
+
+  it("다른 기능은 권한과 상관없이 activityFeatureHref 그대로", () => {
+    for (const feature of ACTIVITY_FEATURE_KEYS.filter((key) => key !== "reservations")) {
+      for (const surface of ["admin", "mobile"] as const) {
+        for (const salesCalendar of [true, false]) {
+          expect(activityRowHref({ feature, target_id: uuid }, surface, { salesCalendar })).toBe(activityFeatureHref(feature, surface));
+        }
+      }
     }
   });
 });

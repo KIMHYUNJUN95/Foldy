@@ -67,6 +67,8 @@ export function menuShiftX(menuLeft: number, menuWidth: number, viewportWidth: n
  * 고른 쪽 자리만큼 높이를 묶는다(넘치면 메뉴 안에서 스크롤). 양쪽 다 좁아도 120px(메뉴가 더 작으면 그 높이) 밑으로는 줄이지 않는다.
  */
 const MENU_MIN_HEIGHT = 120;
+/** 관리자 콘솔 메뉴 높이 상한 — 이보다 길면 메뉴 안에서 스크롤. */
+const ADMIN_MENU_MAX_HEIGHT = 420;
 
 export function menuVerticalPlan(opts: {
   menuHeight: number;
@@ -105,6 +107,19 @@ export function useDdMenuEdgeFlip(menuRef: RefObject<HTMLElement | null>, open: 
       const shift = menuShiftX(rect.left, rect.width, window.innerWidth);
       if (shift) menu.style.left = `${shift}px`;
       return;
+    }
+    // 관리자 콘솔 — 긴 목록(기능 26개 등)이 화면 밖으로 나가 페이지 전체가 내려가지 않게, 모바일과 같은 계산으로 위/아래를 고르고
+    // 높이를 묶는다(넘치면 메뉴 안에서 스크롤 · 스크롤바 숨김, CSS). 검색형은 `.dd__scroll` 이 따로 묶어서 건드리지 않는다.
+    // 화면 CSS 가 더 작은 max-height 를 정했으면(설정 화면 300px 등) 그 값을 넘지 않는다. 2026-12-07
+    if (!menu.querySelector(".dd__scroll")) {
+      const trigger = menu.parentElement?.getBoundingClientRect();
+      if (trigger) {
+        const cssMax = Number.parseFloat(getComputedStyle(menu).maxHeight);
+        const cap = Math.min(ADMIN_MENU_MAX_HEIGHT, Number.isFinite(cssMax) ? cssMax : Infinity);
+        const plan = menuVerticalPlan({ menuHeight: Math.min(menu.scrollHeight, cap), triggerTop: trigger.top, triggerBottom: trigger.bottom, viewportTop: 0, viewportBottom: window.innerHeight });
+        if (plan.up) menu.classList.add("dd__menu--up");
+        menu.style.maxHeight = `${Math.min(plan.maxHeight, cap)}px`;
+      }
     }
     if (menuOverflowsRight(menu.getBoundingClientRect().right, window.innerWidth)) menu.classList.add("dd__menu--end");
   }, [menuRef, open]);
@@ -212,7 +227,14 @@ export function AdmDropdown({
     }
     const els = optionEls();
     // 마우스로 열 땐 포커스가 스크롤 영역을 끌고 가지 않게 한다.
-    (els.find((el) => el.getAttribute("aria-selected") === "true") ?? els[0])?.focus({ preventScroll: !instant });
+    const target = els.find((el) => el.getAttribute("aria-selected") === "true") ?? els[0];
+    target?.focus({ preventScroll: !instant });
+    // 페이지는 끌고 가지 않되, 메뉴 안에서는 고른 항목이 보이게(긴 목록 아래쪽 값). 메뉴 스크롤만 옮긴다.
+    const menu = menuRef.current;
+    if (target && menu && menu.scrollHeight > menu.clientHeight) {
+      const top = target.offsetTop - menu.clientHeight / 2 + target.offsetHeight / 2;
+      menu.scrollTop = Math.max(0, top);
+    }
   }, [open, searchable, instant]);
 
   function onRootKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {

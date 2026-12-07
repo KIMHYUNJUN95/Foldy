@@ -44,8 +44,8 @@ export const ACTIVITY_FEATURES = {
   sales_calendar: { retention: "money", requiredCapability: null, href: "/admin/ops/calendar", mobileHref: "/mobile/ops/calendar" },
   /** 예약(Beds24 에서 들어온 새 예약 · 변경 · 취소, 수기 예약). 금액(매출)이 들어 있어 돈 기록과 같은 7년. */
   reservations: { retention: "money", requiredCapability: null, href: "/admin/calendar", mobileHref: "/mobile/calendar" },
-  /** 손님 메시지 — 직원 답장 · 자동 안내 보내기. */
-  guest_messages: { retention: "staff", requiredCapability: null, href: "/admin/messages", mobileHref: "/mobile/messages" },
+  /** 손님 메시지 — 직원 답장 · 자동 안내 보내기. 손님 이름이 들어 있어 민감(2026-12-07 결정, 202612070601). */
+  guest_messages: { retention: "staff", requiredCapability: "guest_messages.view", href: "/admin/messages", mobileHref: "/mobile/messages" },
   /** 할 일 · 프로젝트 · 반복 업무(3단계). */
   tasks: { retention: "staff", requiredCapability: null, href: "/admin/tasks", mobileHref: "/mobile/tasks" },
   /** 청소 · 청소 배정(3단계). */
@@ -90,6 +90,26 @@ export function isActivityFeature(value: string): value is ActivityFeature {
 
 export function activityFeatureHref(feature: ActivityFeature, surface: "admin" | "mobile" = "admin"): string | null {
   return surface === "mobile" ? ACTIVITY_FEATURES[feature].mobileHref : ACTIVITY_FEATURES[feature].href;
+}
+
+const ACTIVITY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 자세히의 「관리 화면 열기」 주소 — 줄 하나 기준.
+ * 예약 줄은 보는 사람이 판매 캘린더(`ops_admin.access`)를 쓸 수 있으면 판매 캘린더로, 예약 id(uuid)가 있으면 `?resv=` 로
+ * 그 예약 옆 패널까지 연다. 판매 캘린더를 못 쓰면 지금처럼 예약 캘린더. 다른 기능은 `activityFeatureHref` 그대로.
+ * `salesCalendar` 는 서버가 `canAccessOpsAdmin(session)` 으로 정해 내려준다 — 화면에서 정하지 않는다.
+ */
+export function activityRowHref(
+  row: { feature: ActivityFeature; target_id: string | null },
+  surface: "admin" | "mobile" = "admin",
+  options: { salesCalendar?: boolean } = {},
+): string | null {
+  if (row.feature !== "reservations" || !options.salesCalendar) return activityFeatureHref(row.feature, surface);
+  const base = activityFeatureHref("sales_calendar", surface);
+  if (!base) return activityFeatureHref(row.feature, surface);
+  const id = row.target_id?.trim() ?? "";
+  return ACTIVITY_UUID.test(id) ? `${base}?resv=${encodeURIComponent(id)}` : base;
 }
 
 /** 시스템 기록의 출처. 화면은 `dictionary.admin.activityLog.sources` 로 이름을 그린다. */
@@ -364,6 +384,8 @@ export const ACTIVITY_ACTIONS = [
   "recruit.sync",
   "settings.sales_property_rule",
   "settings.sales_room_large",
+  // 개인정보 삭제 요청 — 로그 속 손님 이름 가리기(202612070601 redact_activity_log_subject 가 남긴다, 이름 없이 줄 수만).
+  "activity_log.redact",
   "integration.beds24_connect",
   "integration.beds24_reconnect",
   "integration.beds24_disconnect",
@@ -441,5 +463,6 @@ export const ACTIVITY_CHANGE_FIELDS = [
   "is_large",
   "guest_messages_fallback",
   "slack_channel",
+  "redacted_rows",
 ] as const;
 export type ActivityChangeField = (typeof ACTIVITY_CHANGE_FIELDS)[number];

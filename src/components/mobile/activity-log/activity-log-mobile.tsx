@@ -46,6 +46,8 @@ export type ActivityLogMobileProps = {
   currencyCode: string | null;
   /** 예약 상태 이름(`dictionary.admin.reservationStatusLabels`). */
   statusLabels: Readonly<Record<string, string>>;
+  /** 판매 캘린더를 쓸 수 있는가 — 서버가 `canAccessOpsAdmin(session)` 으로 정한다. 예약 줄 「관리 화면 열기」가 판매 캘린더 패널로. */
+  salesCalendar: boolean;
   /** 회사 시간대의 오늘(날짜 시트용). */
   today: string;
 };
@@ -157,6 +159,7 @@ function ActivityMobileBody({
   timeZone,
   currencyCode,
   statusLabels,
+  salesCalendar,
   onClear,
   onRetry,
 }: ActivityLogMobileProps & { onClear: () => void; onRetry: () => void }) {
@@ -166,8 +169,8 @@ function ActivityMobileBody({
   const mode = useViewMode();
   const localeTag = localeTagOf(locale);
   const view = useMemo<ActivityView>(
-    () => ({ d, buildingLabels, localeTag, timeZone, currencyCode, statusLabels }),
-    [d, buildingLabels, localeTag, timeZone, currencyCode, statusLabels],
+    () => ({ d, buildingLabels, localeTag, timeZone, currencyCode, statusLabels, salesCalendar }),
+    [d, buildingLabels, localeTag, timeZone, currencyCode, statusLabels, salesCalendar],
   );
 
   const feed = useActivityFeed(initialRows, initialCursor, filters);

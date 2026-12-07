@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import type { ActivityChange, ActivityGroup } from "@/lib/activity-log-model";
+import { isBackfilledActivity, type ActivityChange, type ActivityGroup } from "@/lib/activity-log-model";
 import type { ActivityLogRow } from "@/lib/activity-log-query";
 import {
   ACTIVITY_COLUMNS,
@@ -301,6 +301,8 @@ export function ActivityLogTable({
                     {row.result === "failed" ? <span className="alg-fail">{d.results.failed}</span> : null}
                     <b>{actionText(row, d)}</b>
                     {isHead ? <span className="alg-count">{tpl(d.groupCount, { count: item.groupSize })}</span> : null}
+                    {/* 예전 기록에서 불러온 줄 — 조용한 글자만(칩 · 막대 없음). */}
+                    {isBackfilledActivity(row.metadata) ? <span className="alg-bf">{d.ui.backfilled}</span> : null}
                   </span>
                   {embedded ? <span className="alg-sub">{targetText(row, view)}</span> : null}
                 </td>

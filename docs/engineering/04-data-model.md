@@ -384,8 +384,27 @@ group_key text             -- 1분을 넘어도 한 묶음(가격 작업 id · �
   사본(service_role 읽기만).
 - **`202612070501_activity_log_stage3_features.sql`(3단계, 2026-12-07 운영 적용 · 확인 끝):** 정책 표에 기능 15개 더함(26개) · `reservations` 를
   `money`(7년)로 · action 접두사 `staff_document.` · `checkin.` · `recruit.` 이중 확인 · 정책 없는 기능은 넣기 거절(예전 `other` 로 바꿔 넣기 → 모르면 막기).
-- 트리거: `audit_logs_fill_defaults`(넣기 전, 기능 · 민감 키 · 보관 · 만료 · 시각 · 이름) · `audit_logs_immutable`(고치기 · 지우기 막음 —
-  정리 함수 · 회사 삭제 · 사람 삭제 null 만 통과) · `audit_logs_no_truncate`. service_role 도 UPDATE · DELETE · TRUNCATE 권한 없음.
+- **`202612070601_activity_log_guest_privacy.sql`(손님 이름 보호, 2026-12-07, 커밋 전 · 운영 적용 필요):** 정책 표 `guest_messages` 의
+  `required_capability = 'guest_messages.view'` + 쌓인 `guest_messages` 줄도 채움(고칠 수 없음 트리거의 좁은 예외 — 설정
+  `foldy.activity_log_policy_fill` + 비어 있던 칸에 넣기만, 표 잠금 없음. 0701 보다 **먼저 따로** 적용).
+  새 함수 `redact_activity_log_subject(p_organization_id uuid, p_subject text, p_actor_user_id uuid default null) returns integer`
+  (security definer · `search_path = ''` · service_role 만 실행) — 그 회사 줄의 이름(대소문자 무시, 통째 · 부분)을 `[redacted]` 로:
+  `target_label` · `summary.params` · `changes[].before/after/subject` · `metadata` 글자 값. 바뀐 줄 `metadata.redacted_at`. 2~200자 · 제어 문자 거절,
+  실행한 사람은 그 회사 활성 대표여야 함. 가린 일은 `settings` · `activity_log.redact` 한 줄(`changes[{field:"redacted_rows", after:n}]`, 이름 없음).
+  도우미 `activity_log_is_machine_key(text)`(id · 참조 · 키 · 시각 · 코드 키 — 가리지 않음, `backfill_ref` 포함) ·
+  `activity_log_redact_text(text, text)` · `activity_log_redact_jsonb(jsonb, text)`(실행 권한 없음). 문서 57 §8-1.
+- **`202612070701_activity_log_backfill.sql`(예전 기록 불러오기, 2026-12-07, 커밋 전 · 운영 적용 필요):** 새 함수
+  `backfill_activity_log(p_organization_id uuid) returns integer`(security definer · `search_path = ''` · service_role 만 실행, 마이그레이션 끝에서
+  모든 회사에 한 번) — 원본 표(근태 · 연차 · 교통비 · 급여 회차 · 청소 배정 · 자동화 설정 · 수리 · 발주 · 분실물 · 불만 · 공지 · 게시글 · 제안 ·
+  가격 기록)의 사람 · 시각으로 지금과 같은 행동 키 줄을 넣는다. 모든 줄 `metadata.backfilled = true` · `metadata.backfill_ref` — 새 부분 유일 색인
+  `audit_logs_backfill_ref_uidx (organization_id, (metadata->>'backfill_ref')) where metadata ? 'backfill_ref'` + `on conflict do nothing`(다시 돌려도 0줄),
+  불러오기 밖의 넣기는 넣기 트리거가 두 키를 지움,
+  `created_at` = 원래 시각. `audit_logs_fill_defaults` 를 다시 만들어 **트랜잭션 설정 `foldy.activity_log_backfill = 'on'` + `backfilled` +
+  과거 시각**일 때만 `now()` 로 덮지 않는다(함수 안에서만 켜고 끔). 원본 매핑 · 건너뛴 것은 문서 57 §10.
+- 트리거: `audit_logs_fill_defaults`(넣기 전, 기능 · 민감 키 · 보관 · 만료 · 시각(불러오기 예외, 0701) · 이름) · `audit_logs_immutable`(고치기 · 지우기 막음 —
+  정리 함수 · 회사 삭제 · 사람 삭제 null · **이름 가리기(설정 `foldy.activity_log_redact` + 글자 칸 넷만 · `backfill_ref` 그대로, 0601)** ·
+  **민감 키 채우기(설정 `foldy.activity_log_policy_fill` + null → 값만, 0601)** 만 통과) ·
+  `audit_logs_no_truncate`. service_role 도 UPDATE · DELETE · TRUNCATE 권한 없음.
 - FK `organization_id` → `organizations(id) on delete cascade`(이전 set null). 새 줄은 회사 필수 — CHECK 가 아니라 넣기 트리거(`audit_logs_fill_defaults`)가 막는다(옛 null 줄 UPDATE 가 FK set null 을 되돌리지 않게, 2026-12-07).
 - 인덱스: `(organization_id, created_at desc, id desc)` · `(organization_id, feature, created_at desc)` ·
   `(organization_id, actor_user_id, created_at desc)` · `(expires_at)`. 옛 `(organization_id, created_at)` 는 지움.

@@ -9683,6 +9683,19 @@ export type Database = {
         Args: { p_batch?: number }
         Returns: Json
       }
+      redact_activity_log_subject: {
+        Args: {
+          p_organization_id: string
+          p_subject: string
+          p_actor_user_id?: string | null
+        }
+        Returns: number
+      }
+      /** 예전 기록 불러오기(202612070701) — service_role 만. 넣은 줄 수. */
+      backfill_activity_log: {
+        Args: { p_organization_id: string }
+        Returns: number
+      }
       take_rate_limit: {
         Args: {
           p_action: string

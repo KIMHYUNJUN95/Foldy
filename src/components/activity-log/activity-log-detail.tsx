@@ -4,7 +4,8 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
-import { activityFeatureHref } from "@/config/activity-log-features";
+import { activityRowHref } from "@/config/activity-log-features";
+import { isBackfilledActivity } from "@/lib/activity-log-model";
 import type { ActivityLogRow } from "@/lib/activity-log-query";
 import { tpl } from "@/lib/activity-log-ui";
 
@@ -33,9 +34,10 @@ export function ActivityLogDetail({
   const { d } = view;
   const changes = groupRows.flatMap((item) => item.changes ?? []);
   const [shown, setShown] = useState(CHANGE_PAGE);
-  const href = activityFeatureHref(row.feature, surface);
+  const href = activityRowHref(row, surface, { salesCalendar: view.salesCalendar });
   const failed = row.result === "failed";
   const hasNetwork = Boolean(row.ip || row.user_agent);
+  const backfilled = isBackfilledActivity(row.metadata);
   const visible = changes.slice(0, shown);
   const rest = changes.length - visible.length;
 
@@ -48,6 +50,7 @@ export function ActivityLogDetail({
       <p className="alg-d__sub">
         {fullTime(row.created_at, view)} · {actorText(row, d)}
         {failed ? <span className="alg-d__fail"> · {d.results.failed}</span> : null}
+        {backfilled ? <span className="alg-d__bf"> · {d.ui.backfilled}</span> : null}
       </p>
 
       <dl className="alg-d__kv alg-d__sec">

@@ -74,6 +74,11 @@
 :is(.adm, .dd-scope) .dd__menu--wide .dd__chk { margin-top: 2px; }
 :is(.adm, .dd-scope) .dd__chk { margin-left: auto; flex: 0 0 auto; color: var(--adm-primary); display: inline-flex; }
 :is(.adm, .dd-scope) .dd__chk svg { width: 16px; height: 16px; }
+/* 관리자 콘솔 — 높이는 useDdMenuEdgeFlip 이 열 때 재서 묶는다(최대 420px · 위/아래 남은 자리). 넘치면 메뉴 안에서 스크롤, 스크롤바는 숨긴다(검색 메뉴의 .dd__scroll 도). 2026-12-07 */
+:is(.adm, .dd-scope) .dd:not(.dd--search) .dd__menu { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+:is(.adm, .dd-scope) .dd:not(.dd--search) .dd__menu::-webkit-scrollbar { display: none; }
+:is(.adm, .dd-scope) .dd__scroll { overscroll-behavior: contain; scrollbar-width: none; }
+:is(.adm, .dd-scope) .dd__scroll::-webkit-scrollbar { display: none; }
 /* 모바일(`.dd-scope`) — 같은 메뉴 카드에 손가락 크기만 더한다. 높이는 useDdMenuEdgeFlip 이 탭바 위까지로 묶고 넘치면 안에서 스크롤. */
 .dd-scope .dd__menu { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .dd-scope .dd__menu::-webkit-scrollbar { display: none; }

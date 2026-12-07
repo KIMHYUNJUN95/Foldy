@@ -333,6 +333,9 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
   모두 대체한다. 값 편집·필터·정렬 어디서든 이 하나만 쓴다. 폼 제출용은 `DdFormSelect`(숨은 input
   래퍼)를 쓴다. CSS는 `src/components/admin/shared/adm-dropdown.css`(2026-11-16 `admin-console.css` 에서 분리 — 컴포넌트가 직접 가져오고, `admin-console.css` 를 가져오는 곳은 바로 뒤에 같이 가져와 예전 순서 그대로). **화면마다 다른
   드롭다운을 만들지 않는다**(구 칩형 `ChipDropdown`/`.adp` 드롭다운은 폐기·삭제됨, 2026-07-13).
+  긴 목록은 메뉴 안에서 스크롤한다(2026-12-07) — 열 때 위 · 아래 남은 자리를 재서(모바일과 같은 `menuVerticalPlan`) 넓은 쪽으로 열고
+  높이를 최대 420px(화면 CSS 가 더 작게 정했으면 그 값)로 묶는다. 화면 전체가 같이 내려가지 않는다. 스크롤바는 보이지 않는다(검색 메뉴의
+  `.dd__scroll` 포함). 열면 고른 항목이 메뉴 안에서 보이는 자리로 온다. 휠 · 트랙패드 · 화살표 키로 내려간다.
   단, 달력형 `AdminDatePicker`/`AdminTimePicker`/`AdminMonthPicker`는 드롭다운이 아닌 별도 피커 컨트롤이다.
   **메뉴 폭 규칙(2026-11-16)**: 일반 메뉴는 **내용 폭**(`width: max-content`, 트리거보다 좁지 않게 `min-width: 100%`, 최대 `min(360px, 100vw - 32px)`)이고 옵션 글자는 한 줄 — 넘치면 말줄임(`.dd__opt__k`). 「답장 기다림 42」 같은 옵션이 좁은 트리거 폭에서 두 줄로 꺾이던 문제의 공용 해결. 메뉴가 화면 오른쪽으로 삐져나가면 열 때 한 번 재서 `.dd__menu--end`(오른쪽 맞춤)로 뒤집는다. `wide`(설명 `<small>` 있는 여러 줄 옵션) · `rich` · `searchable` 메뉴는 예전 폭 규칙(트리거 폭, wide 는 최소 280px) 그대로.
   네이티브 `<select>`를 폼에서 대체할 땐 `DdFormSelect`, 네이티브 `<input type="date">`를 폼에서

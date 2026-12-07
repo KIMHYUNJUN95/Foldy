@@ -305,6 +305,7 @@ export function buildActivityExportInput(
     yes: d.ui.yes,
     no: d.ui.no,
     targetTypes: d.targetTypes as Record<string, string>,
+    redacted: d.redacted,
   };
   const columns: AdminTableColumn[] = [
     { key: "time", label: d.cols.time, width: 20, printWidth: 13, bold: true },

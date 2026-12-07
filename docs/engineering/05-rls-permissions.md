@@ -268,7 +268,7 @@ As-built note (2026-06-18):
 - (2026-11-11) First platform-admin claim is the atomic `claim_first_platform_admin(p_user_id)` RPC (service role only; table lock →
   count → insert), replacing the count-then-insert race in `claimFirstPlatformAdmin`.
 
-## audit_logs — 활동 로그(「로그」) (2026-12-07, `202612070101` · `202612070501`, 운영 적용 끝)
+## audit_logs — 활동 로그(「로그」) (2026-12-07, `202612070101` · `202612070501` 운영 적용 끝 · `202612070601` 커밋 전 · 적용 필요)
 
 설계: `docs/product/57-activity-log.md`.
 
@@ -276,11 +276,19 @@ As-built note (2026-06-18):
   `organization_id = any(capability_organization_ids('activity_log.view'))` 그리고
   (`required_capability is null` 또는 `has_capability(organization_id, auth.uid(), required_capability)`).
   권한 키 `activity_log.view` — 대표 · 전무 기본, 개인 부여 가능, 개발자 통과(`capability_policies` 시드 202609100001 다시 만듦).
-- 민감 줄: 근태 `attendance.manage` · 시급 `wages.manage` · 급여 `payroll.view` · 직원 서류 `staff_documents.view`. `required_capability` 는
-  넣기 전 트리거가 정책 표로 정한다(쓰는 쪽이 못 뺌).
+- 민감 줄: 근태 `attendance.manage` · 시급 `wages.manage` · 급여 `payroll.view` · 직원 서류 `staff_documents.view` · 체크인 `checkin.view` ·
+  채용 `job_application.read` · **손님 메시지 `guest_messages.view`(2026-12-07, 0601 — 쌓인 줄도 채움)**. `required_capability` 는
+  넣기 전 트리거가 정책 표로 정한다(쓰는 쪽이 못 뺌). 정책은 그대로 — 키만 더해져도 RLS · 서버 거르기 모두 따라온다.
 - 열 권한: authenticated 는 `ip` · `user_agent` 를 뺀 칸만 SELECT. 앱 서버가 service_role 로 읽고 대표(owner) · 개발자일 때만 두 칸을 select.
 - 쓰기: anon · authenticated 권한 없음. service_role 은 SELECT · INSERT 만(UPDATE · DELETE · TRUNCATE 회수 + 트리거로 다시 막음).
-  예외: `purge_expired_activity_logs`(만료 줄만, 세션 설정 `foldy.activity_log_purge`) · 회사 삭제 cascade · 사람 삭제 때 `actor_user_id` null.
+  예외: `purge_expired_activity_logs`(만료 줄만, 세션 설정 `foldy.activity_log_purge`) · 회사 삭제 cascade · 사람 삭제 때 `actor_user_id` null ·
+  **이름 가리기 `redact_activity_log_subject`(0601)** — security definer, EXECUTE 는 service_role 만(public · anon · authenticated 회수),
+  트랜잭션 한정 설정 `foldy.activity_log_redact` 를 켜고 그 회사 줄의 `target_label` · `summary` · `changes` · `metadata` 만 고친다(다른 칸이
+  바뀌면 트리거가 막음 · `metadata.backfill_ref` · `backfilled` 도 그대로여야 함, 기계 값 키는 가리지 않음). **민감 키 채우기**(0601 마이그레이션만,
+  설정 `foldy.activity_log_policy_fill`) — 비어 있던 `required_capability` 에 값을 넣는 것만(빼기 · 바꾸기 · 다른 칸 같이 바꾸기 막힘, 표 잠금 없음).
+  예전 기록 불러오기(0701)는 넣기만 — 불러오기 밖의 넣기는 `backfilled` · `backfill_ref` 가 지워진다. 앱 문은 `src/actions/activity-log-redact.ts` — 세션 역할 owner + DB 의 그 회사 활성 대표 멤버십(전무 · 개발자 불가),
+  함수도 실행한 사람이 활성 대표인지 다시 본다. 로컬 DB 로 확인(2026-12-07): 설정 없이 UPDATE 거절 · 설정 켜도 `required_capability` 바꾸기 거절 ·
+  service_role 직접 UPDATE 권한 없음 · authenticated 실행 거절 · 대표 아닌 실행자 거절 · 다른 회사 줄 그대로 · 손님 메시지 권한 없는 보기에서 그 줄 0.
 - 앱 조회(`src/lib/activity-log-query.ts`)는 service 클라이언트라 RLS 를 타지 않으므로 같은 규칙을 직접 건다: 회사 eq + 세션의
   `activity_log.view` 확인 + 민감 키 `.or(required_capability.is.null, required_capability.in.(가진 권한))`.
 - 정책 표 `activity_log_feature_policies`: RLS 켬, anon · authenticated 권한 없음, service_role 읽기만.

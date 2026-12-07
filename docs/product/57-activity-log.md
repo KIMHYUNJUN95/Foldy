@@ -1,6 +1,7 @@
 # 57 · 활동 로그(「로그」)
 
 > 상태: **1단계 바닥 · 2단계 화면(커밋 90359cb3) · 3단계 기능별 기록 — main 배포 · 운영 DB 0101 + 0501 적용 · 확인 끝** — 2026-12-07. 시안 캔버스 VXwffdA4…(추천 5개 사용자 확정).
+> **손님 이름 보호(2026-12-07, 커밋 전 · 운영 DB 202612070601 적용 필요):** 손님 메시지 줄 `guest_messages.view` 필요 · 개인정보 삭제 요청 때 이름 가리기 함수(§8-1). 가리기 화면은 시안 승인 뒤.
 > 단계: 1단계 바닥(DB · 권한 · 기록 함수 · 조회 · 3곳 기록) → 2단계 화면(PC + 모바일, 폰 · 폴드 · 태블릿) → 3단계 기능별 기록 붙이기.
 > 관련: `docs/planning/01-decision-log.md` 2026-12-07 「활동 로그」 · `docs/engineering/04-data-model.md` §audit_logs ·
 > `docs/engineering/05-rls-permissions.md` 「활동 로그」 · PMS 0-G 「감사 로그 표」(`docs/planning/22-…`).
@@ -27,6 +28,8 @@
 | 정렬 · 넘기기 | 최신 순, keyset 커서(`created_at` + `id`) |
 | 내보내기 | 서버에서만, Excel + PDF 함께(`<AdminExportButtons>`) |
 | 메뉴 위치 | 설정 위(캔버스 추천 1) · 시스템 줄 기본 표시 |
+| 손님 메시지 줄(2026-12-07) | 손님 이름이 들어 있어 `guest_messages.view` 도 있어야 보임(민감 줄 목록에 추가, 쌓인 줄도 채움 — `202612070601`) |
+| 개인정보 삭제 요청(2026-12-07) | 로그 속 그 손님 이름을 `[redacted]` 표시로 가림 — 회사 대표만, 좁은 DB 예외 하나 + 가린 일 한 줄(이름 없이 줄 수만). 화면은 시안 승인 뒤 |
 
 ## 3. 데이터(요약 — 전문은 04 §audit_logs)
 
@@ -38,8 +41,9 @@
 - 정책 표 `activity_log_feature_policies` — 앱 목록 `src/config/activity-log-features.ts` 의 DB 사본. 테스트가 둘을 비교한다.
 - 넣기 전 트리거 `audit_logs_fill_defaults` — 기능 · 민감 키 · 보관 등급 · 만료 · 시각 · 이름을 **DB 가 정한다**(SQL 함수가 쓰는
   옛 기록도 채워짐, 쓰는 쪽이 보관을 늘리거나 민감 표시를 빼지 못함).
-- 고칠 수 없음: 트리거로 UPDATE · DELETE · TRUNCATE 막음 + anon · authenticated · service_role 쓰기 권한 회수. 예외 셋 — 매일 정리 함수
-  (만료 줄만) · 회사 삭제 cascade · 사람 삭제 때 `actor_user_id` 만 null(이름은 `actor_name` 에 남음).
+- 고칠 수 없음: 트리거로 UPDATE · DELETE · TRUNCATE 막음 + anon · authenticated · service_role 쓰기 권한 회수. 예외 넷 — 매일 정리 함수
+  (만료 줄만) · 회사 삭제 cascade · 사람 삭제 때 `actor_user_id` 만 null(이름은 `actor_name` 에 남음) · **이름 가리기**
+  (`redact_activity_log_subject` 가 켜는 트랜잭션 한정 설정일 때 글자 칸 넷만, `202612070601` — §8-1).
 - 정리: pg_cron `activity-log-retention` 매일 `50 19 * * *`(UTC = 도쿄 04:50) → `purge_expired_activity_logs(50000)`.
 
 ## 4. 기능 목록
@@ -52,8 +56,8 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 - 보관: **돈 기록(7년)** = attendance · wages · payroll · sales_calendar · **reservations**(수기 예약 · 예약 수정에 금액이 있어서 —
   Beds24 가 남긴 줄도 7년, 2026-12-07 3단계). 그 밖은 사람 2년 · 시스템 1년.
 - 민감(따로 권한): staff_documents(`staff_documents.view`) · attendance(`attendance.manage`) · wages(`wages.manage`) ·
-  payroll(`payroll.view`) · checkin(`checkin.view`) · hiring(`job_application.read`).
-- 기능을 더하면 **새 마이그레이션으로 정책 표도 맞춘다**(테스트가 0101 + 0501 시드를 합쳐 레지스트리와 비교 — 다르면 실패).
+  payroll(`payroll.view`) · checkin(`checkin.view`) · hiring(`job_application.read`) · **guest_messages(`guest_messages.view`, 2026-12-07 0601)**.
+- 기능을 더하면 **새 마이그레이션으로 정책 표도 맞춘다**(테스트가 0101 + 0501 + 0601 시드를 합쳐 레지스트리와 비교 — 다르면 실패).
   3단계의 새 15개 · 예약 7년은 `202612070501_activity_log_stage3_features.sql`(0101 은 1단계 그대로 두고 덮어 씀).
 - **모르면 막기(0501):** 정책 표에 없는 기능으로 넣으면 트리거가 넣기를 거절한다(예전엔 권한 없는 `other` 로 바꿔 넣었다 — 마이그레이션을
   빠뜨린 민감 기능 줄이 아무나 보는 줄로 영구히 남을 수 있었다). 쓰는 함수는 던지지 않고 경고만 남긴다.
@@ -136,13 +140,41 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 
 ## 8. 남은 위험 · 할 일
 
+### 8-1. 손님 이름 보호(2026-12-07, `202612070601_activity_log_guest_privacy.sql`)
+
+- **손님 메시지 줄 = 민감.** 정책 표 · 레지스트리 `guest_messages.requiredCapability = "guest_messages.view"`. 쌓인 줄은 고칠 수 없음 트리거의
+  **좁은 예외**로 채운다: 트랜잭션 설정 `foldy.activity_log_policy_fill = 'on'`(마이그레이션 DO 블록만 켜고 끔) + 비어 있던
+  `required_capability` 에 값을 넣는 것만(다른 칸 그대로) — 민감 키를 빼거나 바꾸는 데는 못 쓴다. `disable trigger` 는 쓰지 않는다(표 잠금을
+  커밋까지 잡아 앱 기록이 멈추므로, DB 감사 2026-12-07).
+  읽기(RLS · 서버 `visibleSensitiveCapabilities` · 내보내기)는 정책 목록에서 민감 키를 뽑아 쓰므로 따로 바꾼 곳 없음. 기능 거르기 목록은
+  모든 기능을 보이고, 권한 없는 기능을 고르면 빈 목록이다(지금과 같은 규칙).
+- **이름 가리기:** `public.redact_activity_log_subject(회사, 이름, 실행한 사람)` — security definer · `search_path = ''` · service_role 만 실행.
+  그 회사 줄에서만 이름(대소문자 무시 · 통째/부분)을 `[redacted]` 로 바꾼다: `target_label` · `summary.params` · `changes[].before/after/subject` ·
+  `metadata` 글자 값. 바뀐 줄에 `metadata.redacted_at`. **기계 값 키는 건드리지 않는다**(`activity_log_is_machine_key` — `*_id` · `*_ids` ·
+  `*_key` · `*_ref` · `*_at` · `*_code` · `id` · `backfill_ref` · `backfilled` · `job_key` · `ym` · `slot` · `trigger` · `source` · `adjust_mode` ·
+  `decision`, 어느 깊이든): uuid · 표 이름 · 행동 키가 이름 조각을 품어도 깨지지 않고, 불러오기 키(§10)가 바뀌어 같은 줄 · 가린 이름이 다시
+  들어오는 일이 없다. 2자 미만 · 200자 초과 · 제어 문자는 거절, 이미 있던 표시 안은 다시 바꾸지 않는다.
+  실행한 사람이 있으면 그 회사 활성 대표여야 한다. 가린 일은 `settings` · `activity_log.redact` 한 줄(바뀐 줄 수만 — `changes[{field:"redacted_rows"}]`).
+- 고칠 수 없음 트리거: `foldy.activity_log_redact = 'on'`(트랜잭션 한정, 이 함수만 켬) **그리고** 위 글자 칸 넷 밖이 그대로 **그리고**
+  `metadata.backfill_ref` · `backfilled` 가 그대로일 때만 UPDATE 통과.
+  service_role · authenticated 는 UPDATE 권한이 없어 설정을 켜도 못 고친다.
+- 앱: `src/lib/activity-log-redact.ts`(서버 전용, RPC 호출) · `src/actions/activity-log-redact.ts`(`redactActivityLogSubjectAction` —
+  세션 역할 owner + DB 에서 그 회사 활성 대표 멤버십 다시 확인, 아니면 `forbidden`). **화면 없음** — 시안 승인 뒤.
+- 그리기: `[redacted]` 는 언어 없는 표시 — `localizeActivityRedaction()` 이 `dictionary.activityLog.redacted`(ko 「(지운 이름)」 · ja
+  「（削除済みの名前）」 · en 「(name removed)」)로 바꾼다(대상 · 바뀐 값 · subject · 내보내기).
+- 주의: 부분 일치라 짧은 이름(예: 2글자)은 다른 낱말 속 글자도 가린다 — 화면을 만들 때 미리보기(맞는 줄 수 · 예시)를 먼저 보여 줄 것.
+  이름이 JSON 안에서 이스케이프되는 글자(`"` · `\`)를 품으면 미리 거르기에서 빠질 수 있다(드묾).
+- 다른 기능 줄에도 손님 이름이 있다(예약 · 불만 · 분실물 등) — 이번엔 민감으로 바꾸지 않았다. 가리기 함수는 기능과 상관없이 회사 전체 줄에 적용된다.
+
 - 회사 FK 를 `on delete set null` → `cascade` 로 바꿈(고칠 수 없는 줄에 null 을 쓰지 않으려고). 회사를 지우면 기록도 사라진다.
 - 회사 칸 필수는 **넣기 트리거**(`audit_logs_fill_defaults`)가 막는다 — CHECK(`not valid`)는 옛 null 줄을 UPDATE 할 때(사람 · 로그인 계정
   삭제의 FK set null) 다시 검사돼 삭제를 통째로 되돌려서 뺐다. 회사 없는 옛 줄은 그대로 남고 RLS 상 아무에게도 안 보인다.
 - **운영 적용 전 확인(잠금):** 이 마이그레이션은 한 트랜잭션에서 표 전체 갱신 몇 번 + 일반(동시 아님) 인덱스를 만든다 → 적용 동안
   `audit_logs` 쓰기가 멈춘다. 먼저 `select count(*) from audit_logs;` · `select count(*) from audit_logs where organization_id is null;`
   로 줄 수를 보고, 많으면 한가한 시간(도쿄 새벽)에 적용한다.
-- `created_at` 은 DB 가 `now()` 로 덮는다(옛 시각을 넣을 수 없음).
+- `created_at` 은 DB 가 `now()` 로 덮는다(옛 시각을 넣을 수 없음). **예외 하나**: 예전 기록 불러오기(§10, 202612070701)만 — 트랜잭션
+  설정 `foldy.activity_log_backfill = 'on'` + `metadata.backfilled = true` + 과거 시각일 때 원래 시각을 둔다. 그 설정은
+  `backfill_activity_log()`(service_role 전용) 안에서만 켰다 끈다. 앱 · 일반 넣기는 그대로 `now()`.
 - 묶기: 서버는 한 페이지 안에서 묶고, 화면은 받은 줄 전체로 다시 묶는다(「더 보기」로 이어 받아도 경계에서 둘로 갈리지 않음). 내보내기는 서버 묶기 그대로.
 - 체크인 기록의 숙소 이름은 아직 코드에 박힌 `CHECKIN_PROPERTIES` 에서 온다(제품 문제 — 셀프 체크인 회사 설정으로 옮길 때 같이).
 - 바뀐 칸 키 `enabled` · `notes` · `assignee` 는 여러 기능이 같이 쓴다 — 이름이 같은 뜻이라 하나의 사전 이름으로 둔다.
@@ -174,7 +206,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
   두 번 눌러 글에 맞추기, 사람마다 브라우저에 저장(`foldy.activityLog.cols.v1.<userId>`). 세로 구분선 · 카드 테두리 없음, 줄 사이는 공용 0.5px 선.
 - 묶음(1분 안 같은 사람 · 행동): 대표 줄에 「N건 바뀜」 + 펼치기 화살표, 접힌 상태의 「바뀐 값」은 묶음 전체를 센다.
 - 키보드: ↑↓ 줄 이동 · Enter 열기 · Esc 닫기 · Space 묶음 펼치기. 마우스 올림 옅은 회색 · 고른 줄 옅은 보라 · 초점 2px 보라 테두리(왼쪽 막대 없음).
-- 오른쪽 패널: 행동 · 시각 · 누가 · 기능 · 대상 · 결과(실패면 오류 코드) · 바뀐 값(20개씩 더 보기) · 「관련 기록」 링크 · IP/기기(대표 · 개발자만,
+- 오른쪽 패널: 행동 · 시각 · 누가 · 기능 · 대상 · 결과(실패면 오류 코드) · 바뀐 값(20개씩 더 보기) · 「관리 화면 열기」 링크 · IP/기기(대표 · 개발자만,
   조용한 안내 문구) · 「고칠 수 없는 기록」 안내. 패널이 열려 있어도 ↑↓ 로 다음 줄로 넘어간다(입력 칸 · 표 · 패널 본문 안에
   초점이 있으면 가로채지 않음 — 패널 본문은 화살표로 스크롤).
 - **값 그리기(화면 · 내보내기 같은 규칙, `activity-log-model.ts`)**: 날 값을 그대로 찍지 않는다 — 예약 상태는 사전
@@ -182,6 +214,13 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
   「예 / 아니요」, 숫자는 묶음 표기, 날짜(`YYYY-MM-DD`)는 보는 사람 언어 날짜. 대상 칸은 구조 정보(`metadata.rooms` · 방 · 손님 ·
   `building_name`)를 사전 · 건물 이름으로 그리고, 없으면 `target_label`(날짜는 바꿔서), 그것도 없으면 대상 종류 이름(`targetTypes`).
   시각은 24시간(`hourCycle: "h23"`).
+- **「관리 화면 열기」 주소(`activityRowHref`, `src/config/activity-log-features.ts`, 2026-12-07)**: 기능마다 그 화면(`activityFeatureHref`).
+  예약 줄만 다르다 — 보는 사람이 판매 캘린더 권한(`ops_admin.access`)이 있으면 **판매 캘린더**로, 대상 id 가 예약 uuid 면
+  `?resv=<id>` 를 붙여 그 예약 옆 패널까지 연다(PC `/admin/ops/calendar` · 모바일 `/mobile/ops/calendar`). uuid 가 없으면(채널 번호만
+  있는 Beds24 줄 등) 판매 캘린더만. 권한이 없으면 지금처럼 예약 캘린더(`/admin/calendar` · `/mobile/calendar`). 권한은 페이지 서버가
+  `canAccessOpsAdmin(session)` 으로 정해 내려준다(화면에서 정하지 않음) — 패널을 여는 쪽(`loadOpsReservationPlacement`)도 다시 확인한다.
+- **예전 기록에서 불러온 줄(§10)**: 표 행동 칸 끝 · 자세히 부제(시각 · 누가 옆)에 흐린 글자 「예전 기록에서 불러옴」(`ui.backfilled`).
+  칩 · 왼쪽 막대 없음. 모바일 자세히 시트도 같은 부품이라 같이 보인다.
 - 빈 상태: 거르기 있음 → 「거르기 지우기」 / 첫날(기록 0줄) → 연결(Beds24) · 직원 초대 안내. 오류 → 「다시 시도」.
   회사 시간대를 못 읽으면 도쿄로 대신하지 않고 오류 상태를 보인다.
 
@@ -203,3 +242,43 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
   폰 목록 · 폴드 표가 잠깐 보이지 않게 태블릿 폭에서는 CSS 로 둘 다 숨긴다.
 - 뒤로 단추 없음(밀어서 뒤로). 로딩은 공용 `loading.tsx` 재내보내기.
 
+## 10. 예전 기록 불러오기(2026-12-07, `202612070701_activity_log_backfill.sql`)
+
+로그가 생기기 전(1~3단계 배포 전)의 직원 행동을 **원본 표에 남은 사람 · 시각**으로 한 번 채운다(사용자 결정 2026-12-07).
+
+- 함수 `public.backfill_activity_log(p_organization_id uuid) returns integer` — SECURITY DEFINER · `search_path = ''` · **service_role 만**
+  실행(public/anon/authenticated 회수). 마이그레이션 끝에서 모든 회사에 한 번씩 돈다. 회사마다 `pg_advisory_xact_lock`.
+- 모든 줄 `metadata.backfilled = true` + `metadata.backfill_ref`(원본 표:id:행동) — 유일 색인 `audit_logs_backfill_ref_uidx`
+  (`organization_id, metadata->>'backfill_ref'` where `metadata ? 'backfill_ref'`) + `insert … on conflict do nothing` 이라 **다시 돌려도 0줄**
+  (줄이 많아도 색인으로 바로 찾음 — 예전 `not exists` 훑기는 10만 줄에서 261초였다). 이름 가리기(§8-1)는 이 키를 바꾸지 않아 **가린 뒤
+  다시 돌려도 0줄**(가린 이름이 되살아나지 않음). 불러오기 밖의 넣기(앱 · 일반 SQL)는 넣기 트리거가 `backfilled` · `backfill_ref` 를 지운다 —
+  불러온 줄 흉내 · 색인 키 선점을 막는다. 가격 줄 키 · 묶음 키는 작업 + 칸 + **바꾼 사람**.
+  `created_at` = 원래 일이 일어난 시각(§8 예외). 보관 기한은 정책 그대로(그 시각 기준) — 이미 기한이 지난 일은 넣지 않는다.
+- 지금 쓰는 기록과 **같은 행동 키 · 대상 · 바뀐 칸 모양**으로 넣는다(새 키 없음). 시각 값은 회사 시간대(`organizations.timezone`) 벽시계.
+  사람(`profiles`)이 없는 원본 · 사람 칸이 빈 원본은 건너뛴다(연차 취소도 `cancelled_by_user_id` 가 있을 때만). 같은 사람 · 행동 · 대상이 ±5분
+  안에 이미 실제 기록에 있으면 건너뛴다(겹침 방지). 대상 id 가 없는 일(청소 배정 · 급여 회차 · 자동 보내기)은 대상 종류 + 식별 칸(방 · 날짜 ·
+  월 · 회차 · 작업 · 사람)이 모두 같아야 하고, 식별 칸이 작업 키뿐이면 바뀐 값까지 같아야 같은 일로 본다(같은 사람의 다른 방 배정은 건너뛰지 않음).
+- 불러오는 원본: 근태 출퇴근(GPS · 고치지 않은 것) · 근태 기록 감사표(만들기 · 고치기 · 무효 · 되살리기 — 시각 전후) · 근태 정정 요청
+  (요청 · 승인 · 반려 · 취소) · 연차(신청 · 승인 · 반려 · 취소) · 교통비(제출 · 검토) · 급여 회차 이벤트 · 청소 배정 · 자동화 설정 기록
+  (저장 · 켜고 끄기 · 추가 방 · 담당) · 수리 · 발주 · 분실물 · 불만 · 공지 · 게시글(지운 글 제외) · 제안함(만들기 · 상태) · 가격/최소 숙박
+  변경(작업 · 사람 · 칸 묶음, 방 · 날짜별 전후 값).
+- 불러오지 않는 것(까닭): 할 일(지운 표시 · 묶음 규칙이 따로라 다음에) · 손님 메시지(원본에 행동 사람 기록이 없음) · 시스템(Beds24) 변경 · 발주 상태 변경(바뀐 시각 없음) · 관리자가 대신 낸 연차
+  (누가 했는지 모름) · 청소 배정 설정 기록(지금 기록도 남기지 않는 행동) · 작업 · 사람이 없는 가격 기록. 연차 · 교통비는 마지막 상태만
+  남아 있어 중간 단계는 없다. 바뀐 값 · IP · 기기는 원본에 없으면 비어 있다 — 화면은 「예전 기록에서 불러옴」 표시로 알린다(§9).
+- 넣기 시각 예외: `audit_logs_fill_defaults` 를 다시 만들어(0501 본문 + 예외) 트랜잭션 설정 `foldy.activity_log_backfill = 'on'` 일 때만
+  원래 시각을 둔다. 고칠 수 없음 트리거(0601)는 그대로 — 불러온 줄도 고치거나 지울 수 없다.
+- **운영 적용 순서 · 잠금:** 0601 을 **먼저 따로 적용 · 커밋**한 뒤 0701(0601 은 표 잠금 없음). 0701 의 유일 색인 만들기는 SHARE 잠금을
+  파일이 끝날 때까지 잡아 그동안 로그 넣기(= 앱 기록)가 기다린다 — 운영 줄 수가 작아 몇 초지만 한가한 시간(도쿄 새벽)에. 더 줄이려면 마지막
+  `select backfill_activity_log(…)` 줄을 빼고 적용 · 커밋한 뒤 그 줄만 따로 돌린다.
+- 되돌리기: 불러온 줄은 지울 수 없게 막혀 있다. 꼭 빼야 하면 트리거를 잠깐 끄고 `metadata->>'backfilled' = 'true'` 줄을 지우는 SQL
+  (마이그레이션 머리 주석) — 운영에서는 허락 뒤에만.
+- 로컬 확인(2026-12-07): Demo 회사 3줄 · Second Stay 0줄. 시험 데이터(트랜잭션 뒤 되돌림)로 28줄 → 다시 돌리기 0줄 · 다른 회사 1줄만 ·
+  빈 회사 0줄, 시각 = 원본 시각, 보관 7년/2년, UPDATE 막힘, authenticated 실행 거부, 끝난 뒤 설정 off.
+  DB 감사 반영 뒤 다시(2026-12-07, 되돌림): 첫 실행 27줄(같은 급여 회차 실제 기록이 있어 1줄 건너뜀 · 같은 사람의 다른 방 배정은 들어감) → 다시 0줄 →
+  uuid 조각 · 방 이름 가리기 뒤 다시 0줄(backfill_ref 그대로) · 일반 넣기의 `backfilled` · `backfill_ref` 지워짐 · UPDATE · DELETE 막힘 · 가리기 길로
+  `backfill_ref` 바꾸기 막힘 · 민감 키 채우기 예외는 null → 값만(빼기 · 다른 칸 같이 막힘).
+- **알고 두는 낮은 문제 2개(2026-12-07 재감사, 그대로 두기로 결정):**
+  1. 청소 배정 ±5분 겹침 거르기 — 불러오기는 방 이름을 `property_name || ' ' || room_label` 로, 실시간 기록은 `sessionRoomLabel` 로 만든다.
+     형식이 다르면 적용 당일 같은 배정이 두 줄로 보일 수 있다(영향은 적용 당일 하루치뿐).
+  2. 민감 키 채우기 예외(0601) 는 빈 `required_capability` 에 아무 값이나 넣을 수 있다 — 표 주인(postgres)만 가능하고 결과는 「덜 보임」 쪽.
+     좁히려면 정책 표의 값만 허용하게 바꾼다.

@@ -290,7 +290,34 @@ export type ActivityTextContext = {
   no: string;
   /** 대상 이름이 없을 때 대상 종류 이름(`activityLog.targetTypes`). */
   targetTypes: Readonly<Record<string, string>>;
+  /** 가린 이름 표시(`activityLog.redacted`) — 저장된 `[redacted]` 를 이 말로 바꿔 그린다. */
+  redacted?: string;
 };
+
+/**
+ * 개인정보 삭제 요청으로 가린 이름 자리에 DB 가 남기는 표시(202612070601 `redact_activity_log_subject`). 언어가 없는 값 —
+ * 화면 · 내보내기는 `localizeActivityRedaction()` 으로 사전 말(`activityLog.redacted`)로 바꿔 그린다. 날 값으로 찍지 않는다.
+ */
+export const ACTIVITY_REDACTED_MARKER = "[redacted]";
+
+/** 글 안의 `[redacted]` 를 보는 사람 언어로. 말이 없으면 그대로(내부 호출 · 테스트). */
+export function localizeActivityRedaction(text: string, label: string | undefined): string {
+  if (!label || !text.includes(ACTIVITY_REDACTED_MARKER)) return text;
+  return text.split(ACTIVITY_REDACTED_MARKER).join(label);
+}
+
+/**
+ * 예전 기록 불러오기(202612070701 `backfill_activity_log`)로 넣은 줄인지 — `metadata.backfilled === true` 만.
+ * 화면은 이 줄에 조용한 「예전 기록에서 불러옴」 표시를 단다(바뀐 값 · IP 가 없는 까닭을 알려 준다).
+ */
+export function isBackfilledActivity(metadata: unknown): boolean {
+  return (
+    typeof metadata === "object" &&
+    metadata !== null &&
+    !Array.isArray(metadata) &&
+    (metadata as Record<string, unknown>).backfilled === true
+  );
+}
 
 const YMD_IN_TEXT = /\b(\d{4}-\d{2}-\d{2})\b/g;
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -330,6 +357,13 @@ function recordAt(value: unknown): Record<string, unknown> | null {
  */
 export function activityTargetText(
   row: { target_label: string | null; target_type?: string | null; metadata: Record<string, unknown> },
+  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "targetTypes" | "redacted">,
+): string {
+  return localizeActivityRedaction(rawTargetText(row, ctx), ctx.redacted);
+}
+
+function rawTargetText(
+  row: { target_label: string | null; target_type?: string | null; metadata: Record<string, unknown> },
   ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "targetTypes">,
 ): string {
   const { buildingLabels } = ctx;
@@ -351,15 +385,15 @@ export function activityTargetText(
 /** 바뀐 칸의 subject → 그릴 글자. 구조(`{room, date}`)면 방 · 날짜를 보는 사람 언어로. */
 export function activitySubjectText(
   subject: ActivityChangeSubject | undefined,
-  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag">,
+  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "redacted">,
 ): string | null {
   if (!subject) return null;
-  if (typeof subject === "string") return localizeDatesInText(subject, ctx.localeTag);
+  if (typeof subject === "string") return localizeActivityRedaction(localizeDatesInText(subject, ctx.localeTag), ctx.redacted);
   const parts = [
     subject.room ? localizeRoomPlaceLabel(subject.room, ctx.buildingLabels) : null,
     subject.date ? activityDateText(subject.date, ctx.localeTag) : null,
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return parts.length > 0 ? localizeActivityRedaction(parts.join(" · "), ctx.redacted) : null;
 }
 
 /** 돈 칸 — 회사 통화로. 통화를 모르면 자리 구분만. `amount` = 교통비(회사 통화의 정수 금액). */
@@ -397,5 +431,5 @@ export function activityValueText(
   }
   if (field === "priority" && typeof value === "string") return ctx.priorityLabels?.[value] ?? value;
   if (typeof value === "number") return new Intl.NumberFormat(ctx.localeTag).format(value);
-  return localizeDatesInText(String(value), ctx.localeTag);
+  return localizeActivityRedaction(localizeDatesInText(String(value), ctx.localeTag), ctx.redacted);
 }

@@ -106,7 +106,7 @@ created_at timestamptz
 updated_at timestamptz
 ```
 
-- **0-E 나라 칸(2026-12-07, `202612070001_org_locale_columns`, 운영 미적용)**: 네 칸 모두 **DB 기본값 없음** — 기존 회사는
+- **0-E 나라 칸(2026-12-07, `202612070001_org_locale_columns`, 운영 적용 2026-12-07)**: 네 칸 모두 **DB 기본값 없음** — 기존 회사는
   `Asia/Tokyo` · `JPY` · `JP` · `ko` 로 채운 뒤 기본값을 지웠다. 새 회사는 서버가 나라 프리셋(`src/config/country-presets.ts`,
   `launched` 인 나라만 — 지금 JP)에서 값을 복사해 넣는다(`resolveOrgLocaleForNewOrganization`). 새 코드는 `getOrgLocale(orgId)`
   (`src/lib/org-locale.ts`, 도쿄 기본값으로 떨어지지 않음 — 못 읽으면 오류)와 `src/lib/zoned-date.ts` 로 읽는다. 기존 도쿄 코드는 그대로이고,

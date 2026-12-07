@@ -2002,7 +2002,7 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 - `checkin.member_can_receive` · `checkin.notify_staff` · `checkin.can_take_call`: `security definer`(`auth.users.banned_until` 을 읽으려고) · `search_path=''` · 실행 권한 service_role 만. 받는 사람은 앱의 `memberIdsWithCapability` 에 계정 정지 제외를 더한 것이다 — 활성 멤버 중 (활성 개인 부여 또는 역할 기본값, 전무는 owner 를 물려받음)에서 활성 개인 차단(대표 · 전무는 면역)과 Auth 정지 계정을 뺀다. 기한 지난 · 회수된 부여와 차단은 보지 않는다. 플랫폼 개발자 통과는 받는 사람에 넣지 않는다(`has_capability` 를 쓰지 않는 이유). `can_take_call` 만 활성 멤버십이 있는 활성 플랫폼 개발자도 통과시킨다 — `checkinGate` 를 지나 받을 수 있기 때문이다.
 - `public.notifications` INSERT 정책 「org members can create notifications for org recipients」: 본문은 그대로이고 `type::text not in ('checkin_staff_call','checkin_call_missed','checkin_staff_check')` 를 더했다. 조직 멤버가 가짜 전화 알림을 넣지 못한다. 이 세 종류는 service_role 함수로만 들어간다. (2026-11-20 `202611200003` 에서 이 INSERT 정책 자체를 없앴다 — 모든 알림을 서버 키로만 만든다. 위 notifications 절 참고.)
 - `public.notifications` UPDATE 칸 권한: `revoke update ... from public, anon, authenticated` + `grant update (read_at) ... to authenticated`. 정책은 수신자만 보기 때문에, 칸 권한이 없으면 수신자가 자기 알림의 `type` 을 전화 알림으로 바꿀 수 있었다. 모든 알림 종류에 적용되고, `service_role` 은 그대로다.
-- 확인(칸 권한): 2026-11-06 로컬 Postgres 17 + PostgREST 로 전체 마이그레이션 213개를 새 DB 에 적용한 뒤 실제 JWT 로 확인했다. authenticated 는 `read_at` 만 update 가능(204), `type` · `payload` · `href` · `recipient_user_id` · `organization_id` · `source_type` · `source_id` · `dedupe_key` · `created_at` · `id` 와 묶음은 403 42501, 남의 알림은 0행, anon 은 401, service_role 은 모든 칸 200. 운영은 미확인.
+- 확인(칸 권한): 2026-11-06 로컬 Postgres 17 + PostgREST 로 전체 마이그레이션 213개를 새 DB 에 적용한 뒤 실제 JWT 로 확인했다. authenticated 는 `read_at` 만 update 가능(204), `type` · `payload` · `href` · `recipient_user_id` · `organization_id` · `source_type` · `source_id` · `dedupe_key` · `created_at` · `id` 와 묶음은 403 42501, 남의 알림은 0행, anon 은 401, service_role 은 모든 칸 200. 운영: 2026-12-07 대시보드 적용 뒤 Haru · Foldy Demo 모두 Asia/Tokyo · JPY · JP · ko 확인(읽기만).
 - 통화 중 권한 회수 · 정지: `GET /api/kiosk/call/[id]` 가 `can_take_call` 이 거짓이면 `ended`(`system`) + 방 삭제 + 기록. 판정 실패(DB 오류)는 통화를 끊지 않는다. 태블릿이 30초마다 부르므로 최대 약 30초 안에 닫힌다.
 - LiveKit 태블릿 토큰: identity `kiosk-<deviceId>`, 방 하나, camera · microphone 만 올리기, 데이터 올리기 · 녹화 · 관리 권한 없음, 30분. 비밀값은 서버 환경 변수만.
 - 확인: 로컬 PGlite 에 실제 마이그레이션을 돌려 받는 사람 상황표(역할 · 기한 · 회수 · 차단 · 정지 · 다른 조직 · 다른 키 · 개발자), 중복 키, anon · authenticated 실행 · 표 읽기 거부, service_role 쓰기, 제약, 조건부 받기(한 명만), `can_take_call` 상황표, 계정 정지, 알림 위조 거부를 봤다(`auth` · `storage` · `memberships` 등은 흉내, 2026-11-06). Supabase 실제 프로젝트에서는 아직 안 돌려 봤다.
@@ -2561,7 +2561,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   - 자동화 예약 관문은 그 회사 연결 커서만 본다(연결 없는 회사는 관문 닫힘 — 남의 커서로 통과하지 않음).
 - 시험: `src/lib/__tests__/beds24-integration-sql.test.ts`(PGlite — 가드 · check · 복합 FK · GRANT) · `beds24-integration-connect.test.ts`(권한 · 스위치 · 다시 연결 · 비밀 안 새는지) · `beds24-integration-adapter.test.ts`.
 
-## 회사 시간대 · 통화 · 나라 잠금(2026-12-07) (`202612070001_org_locale_columns`, **운영 미적용**, PMS 0-E)
+## 회사 시간대 · 통화 · 나라 잠금(2026-12-07) (`202612070001_org_locale_columns`, **운영 적용 2026-12-07**, PMS 0-E)
 
 - **왜**: 기존 정책 「owners can update organization」(202605090001)이 대표에게 `organizations` 의 모든 칸 update 를 연다. 시간대 · 통화 · 나라는
   날짜 · 급여 · 돈 계산의 기준이라 처음 저장한 뒤에는 플랫폼 운영자만 바꾼다. 정책 · 컬럼 grant 는 건드리지 않고 트리거로 막는다.
@@ -2576,4 +2576,4 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 확인(로컬 Supabase · Postgres 17, 2026-12-07 — 컨테이너 `supabase_db_local-sb` 에 그때까지의 마이그레이션 + 202612020101~202612030501 8개 + 이 파일을 psql 로 적용, 확인은 한 거래 안에서 하고 되돌림):
   기존 회사가 Asia/Tokyo · JPY · JP · ko 로 채워짐 · 네 칸 기본값 0 · 네 칸 없이 insert → 23502 · `Mars/Base` → `invalid_timezone` · `yen` → check 위반 ·
   대표(authenticated + 진짜 RLS)가 시간대 / 통화 / 나라 각각 바꾸면 `org_locale_locked` · 대표의 이름 · `default_locale` 변경과 같은 값 update 는 1줄 ·
-  회원 아닌 사람은 RLS 로 0줄 · 플랫폼 운영자 · `service_role` 은 세 칸 변경 통과. 운영은 미확인.
+  회원 아닌 사람은 RLS 로 0줄 · 플랫폼 운영자 · `service_role` 은 세 칸 변경 통과. 운영: 2026-12-07 대시보드 적용 뒤 Haru · Foldy Demo 모두 Asia/Tokyo · JPY · JP · ko 확인(읽기만).

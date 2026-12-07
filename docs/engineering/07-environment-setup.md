@@ -1226,7 +1226,7 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
 - 로컬은 운영과 `supabase link` 하지 않는다. 운영 키가 든 `.env` 는 그대로 두고, 앱을 로컬 DB 로 돌릴 때는 별도 env 를 쓴다.
 - 확인 SQL 은 begin … rollback 으로 감싸 로컬 데이터가 남지 않게 한다.
 
-### 회사 시간대 · 통화 · 나라 · 기본 언어 — `202612070001_org_locale_columns` (2026-12-07, PMS 0-E, **운영 미적용**)
+### 회사 시간대 · 통화 · 나라 · 기본 언어 — `202612070001_org_locale_columns` (2026-12-07, PMS 0-E, **운영 적용 2026-12-07**)
 
 `organizations` 에 `timezone` · `currency_code` · `country_code` · `default_locale` (not null, **DB 기본값 없음**) + 시간대 검사 트리거 + 바꾸기 잠금 트리거. 기존 회사는 `Asia/Tokyo` · `JPY` · `JP` · `ko` 로 채워진다. 새 env 없음.
 

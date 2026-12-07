@@ -295,3 +295,26 @@
   .adm .stw-nf.is-dd .dd__menu { animation: none; }
   .adm .stw-tabs a, .adm .stw-chip, .adm .stw-tr, .adm .stw-seg button, .adm .stw-seg__pill, .adm .stw-btn, .adm .stw-icon, .adm .stw-nf input, .adm .stw-nf select, .adm .stw-check__box, .adm .stw-check__box svg, .adm .modal.stw-modal, .adm .modal-scrim.stw-scrim { transition: none; }
 }
+
+/* ── 설정 › 판매 캘린더 — 회사마다 건물 · 방 규칙(2026-12-07) ─────────────── */
+.adm .stw-rules { max-width: 960px; }
+.adm .stw-rules__intro { margin: 0 2px 16px; font-size: 13px; line-height: 1.6; color: #6b6878; }
+.adm .stw-rules .stw-th, .adm .stw-rules .stw-tr { grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr) minmax(160px, 1.1fr); }
+.adm .stw-rules .stw-th > span { line-height: 1.35; }
+/* 공용 `.stw-tr > span` 은 한 줄 · 잘라 냄 — 이 표는 스위치 초점 고리가 잘리지 않고 en/ja 의 긴 글이 줄을 바꾸게 이 화면만 푼다. */
+.adm .stw-rules .stw-tr > span { overflow: visible; white-space: normal; text-overflow: clip; }
+.adm .stw-rules__list { margin: 0; padding: 0; list-style: none; }
+.adm .stw-rules__item + .stw-rules__item > .stw-tr { border-top: 0.5px solid var(--separator); }
+.adm .stw-rules__list > .stw-rules__item:first-child > .stw-tr { border-top: 0; }
+.adm .stw-rules .stw-tr:hover { background: transparent; }
+.adm .stw-rules__name { font-size: 14px; font-weight: 600; color: #16141f; overflow-wrap: anywhere; }
+.adm .stw-rules__large { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.adm .stw-rules__large > * { white-space: nowrap; }
+.adm .stw-rules__rooms { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 16px; animation: stw-in 220ms cubic-bezier(.23, 1, .32, 1) both; }
+.adm .stw-rules__rooms > p { margin: 0; font-size: 13px; }
+.adm .stw-rules__room { min-width: 56px; height: 32px; padding: 0 12px; border: 0; border-radius: 9px; background: #f4f4f7; font: inherit; font-size: 13px; color: #3a3746; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 140ms ease; }
+.adm .stw-rules__room:hover { background: #ececf1; }
+.adm .stw-rules__room.on { background: #f1ecfd; color: #5a30cf; font-weight: 600; }
+.adm .stw-rules__help { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 28px 2px 0; font-size: 12px; line-height: 1.55; color: #6b6878; }
+.adm .stw-rules__help dt { font-weight: 600; color: #3a3746; }
+.adm .stw-rules__help dd { margin: 0; }

@@ -10,15 +10,17 @@ describe("opsUrgentVacantCells", () => {
       hasPrice: (_, date) => date !== "2026-10-03",
       isBlocked: () => false,
       isSold: (_, date) => date === "2026-10-02",
+      excludedProperties: new Set(),
       roomKeys: ["아라키초A::201"],
       today: "2026-10-01",
     });
     expect(cells.map((cell) => cell.date)).toEqual(["2026-10-01"]);
   });
 
-  it("사노는 뺀다", () => {
+  it("회사가 뺀 건물은 뺀다(우리 회사 값: 사노 — 예전과 같다)", () => {
     const cells = opsUrgentVacantCells({
       dates,
+      excludedProperties: new Set(["사노"]),
       hasPrice: () => true,
       isBlocked: () => false,
       isSold: () => false,
@@ -28,6 +30,19 @@ describe("opsUrgentVacantCells", () => {
     expect(new Set(cells.map((cell) => cell.roomKey))).toEqual(new Set(["가부키초::502"]));
   });
 
+  it("새 회사(뺄 건물 없음)는 어느 건물도 빼지 않는다", () => {
+    const cells = opsUrgentVacantCells({
+      dates,
+      excludedProperties: new Set(),
+      hasPrice: () => true,
+      isBlocked: () => false,
+      isSold: () => false,
+      roomKeys: ["사노::1", "가부키초::502"],
+      today: "2026-10-01",
+    });
+    expect(new Set(cells.map((cell) => cell.roomKey))).toEqual(new Set(["사노::1", "가부키초::502"]));
+  });
+
   it("보는 기간에 오늘이 없으면 비어 있다", () => {
     expect(
       opsUrgentVacantCells({
@@ -35,6 +50,7 @@ describe("opsUrgentVacantCells", () => {
         hasPrice: () => true,
         isBlocked: () => false,
         isSold: () => false,
+        excludedProperties: new Set(),
         roomKeys: ["가부키초::502"],
         today: "2026-09-30",
       }),

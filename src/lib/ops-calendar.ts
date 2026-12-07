@@ -1,4 +1,5 @@
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
+import { readOrgBuildingRules } from "@/lib/org-building-rules";
 import {
   getCanonicalPropertyName,
   getCanonicalRoomLabel,
@@ -242,6 +243,11 @@ export type OpsCalendarRoom = {
    * 비어 있으면 그 행은 **고칠 수 없다**(Beds24 에 대응하는 유닛이 없다는 뜻).
    */
   roomIds: string[];
+  /**
+   * 큰방 — 행 뒤 유닛(`roomIds`) 중 하나라도 `rooms.is_large` 면 `true`(회사 데이터, 2026-12-07). 아니면 없다.
+   * 큰방 위쪽 정렬(`ops-large-rooms.ts`)이 쓴다.
+   */
+  isLarge?: true;
 };
 
 /**
@@ -714,6 +720,8 @@ export async function getOpsCalendarData(
    * 가장 느린 단계였다. 격자가 그린 뒤 따로 받는다(`getOpsPriceConversions`).
    */
   const roomRowsPromise = fetchRoomCatalogRows(session.organization.id, supabase);
+  // 회사별 건물 · 방 규칙(임박 빈방 제외 · 합계 제외 · 큰방) — 실패하면 규칙 없음(2026-12-07).
+  const buildingRulesPromise = readOrgBuildingRules(supabase, session.organization.id);
   const propertyIdPromise = Promise.resolve(supabase
     .from("properties")
     .select("name, external_property_id")
@@ -937,6 +945,12 @@ export async function getOpsCalendarData(
   for (const [roomUuid, roomKey] of roomKeyByUuid) {
     const room = roomsByKey.get(roomKey);
     if (room && !room.roomIds.includes(roomUuid)) room.roomIds.push(roomUuid);
+  }
+  const buildingRules = await buildingRulesPromise;
+  if (buildingRules.largeRoomIds.size > 0) {
+    for (const room of roomsByKey.values()) {
+      if (room.roomIds.some((roomUuid) => buildingRules.largeRoomIds.has(roomUuid))) room.isLarge = true;
+    }
   }
 
   const rates = new Map<string, OpsCalendarRate>();
@@ -1232,6 +1246,8 @@ export async function getOpsCalendarData(
     roomTotal: rooms.length,
     /** 고른 건물(탭 순서). 빈 목록 = 전체. */
     selectedProperties,
+    /** 「임박 빈방」 기본 선택에서 뺄 건물(정규 이름, 회사 데이터 `properties.exclude_from_urgent_vacant`). */
+    urgentVacantExcluded: buildingRules.urgentVacantExcluded,
     start,
     today,
     window,

@@ -571,9 +571,15 @@ describe("per-room / per-building consistency", () => {
 });
 
 describe("defaultSalesExcluded", () => {
-  it("drops 오쿠보B · 사노 from totals only when other buildings are in view", () => {
-    expect(defaultSalesExcluded(["아라키초A", "오쿠보A", "Sano", "오쿠보B"])).toEqual(["Sano", "오쿠보B"]);
-    expect(defaultSalesExcluded(["오쿠보B"])).toEqual([]);
-    expect(defaultSalesExcluded(["아라키초A"])).toEqual([]);
+  // 우리 회사 값 — `properties.exclude_from_sales_total` 시드(오쿠보B · 사노). 읽기는 정규 이름으로 준다.
+  const ours = ["오쿠보B", "사노"];
+  it("drops the company's flagged buildings (ours: 오쿠보B · 사노) only when other buildings are in view", () => {
+    expect(defaultSalesExcluded(["아라키초A", "오쿠보A", "Sano", "오쿠보B"], ours)).toEqual(["Sano", "오쿠보B"]);
+    expect(defaultSalesExcluded(["오쿠보B"], ours)).toEqual([]);
+    expect(defaultSalesExcluded(["아라키초A"], ours)).toEqual([]);
+  });
+
+  it("a new company (nothing flagged) keeps every building in the totals", () => {
+    expect(defaultSalesExcluded(["아라키초A", "오쿠보A", "Sano", "오쿠보B"], [])).toEqual([]);
   });
 });

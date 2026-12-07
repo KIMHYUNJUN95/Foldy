@@ -112,7 +112,7 @@ Beds24 화면에서 직접 건 blackout 을 구분**하기 위해서다. 후자�
 | **예약 옮기기** | ✅ 2026-10-19 | 저쪽에 없던 기능. 같은 예약의 객실(+직접 · 수기는 날짜)을 바꾼다 — 아래 「예약 옮기기」 |
 | **블록 일괄 정리** | — **안 만든다** (2026-09-29 사용자 결정) | 저쪽 대상은 수동(`Direct`)·앱이 만든 블록을 뺀 나머지 = **Beds24 `status: "black"` 예약**인데, 이 계정은 그걸 쓰지 않는다(9/11·9/29 전 기간 조회 **0건** — 차단은 전부 재고 오버라이드). 저쪽 버튼도 사실상 아무것도 안 지운다. 차단은 캘린더에서 보고 푼다 |
 | **가격 개입 전환** | ✅ 2026-09-29 | 아래 「가격 개입 전환 규칙」 · 「가격 개입 전환 — 구현」 · 2026-09-30 부터 격자 뒤에 `loadOpsPriceConversions` 로 받는다 |
-| **큰방 위쪽 정렬** | ✅ 2026-09-29 | **STAY ARI Apartment Hotel 한정**(사용자 확인) — O101·O102·O201·O202·O302 를 그 건물 묶음 맨 위로. 기본 켜짐 · 「큰방 위로」 토글 — **그 건물 탭을 골랐을 때만**(「전체」에서는 토글도 정렬도 없다, 사용자 결정) · 객실명 칸 왼쪽 강조선. 표시 순서만 바꾸고 드래그 선택도 같은 순서를 쓴다. `src/lib/ops-large-rooms.ts`(테스트 4건). 건물이 늘면 `OPS_LARGE_ROOMS_BY_PROPERTY` 에 넣는다 |
+| **큰방 위쪽 정렬** | ✅ 2026-09-29 | **STAY ARI Apartment Hotel 한정**(사용자 확인) — O101·O102·O201·O202·O302 를 그 건물 묶음 맨 위로. 기본 켜짐 · 「큰방 위로」 토글 — **그 건물 탭을 골랐을 때만**(「전체」에서는 토글도 정렬도 없다, 사용자 결정) · 객실명 칸 왼쪽 강조선. 표시 순서만 바꾸고 드래그 선택도 같은 순서를 쓴다. `src/lib/ops-large-rooms.ts`(테스트 4건). **2026-12-07 부터 어느 방이 큰방인지는 회사 데이터(`rooms.is_large`, 설정 › 판매 캘린더)** — 아래 「회사별 건물 · 방 규칙」 |
 | **오늘 빈방만** | ✅ 2026-09-29 | 저쪽 `roomsVacantTodaySet` 그대로 — 오늘(도쿄) 밤을 차지한 살아 있는 예약이 없는 방만 남긴다. 취소는 안 세고, **차단된 방도 빈방으로 남는다**(저쪽과 같다 — 막아 둔 방도 보여야 풀지 판단한다). 오늘 체크아웃은 오늘 밤을 차지하지 않는다. 도구줄 「오늘 빈방만 N」 토글(기본 꺼짐), **보는 기간에 오늘이 없으면 숨긴다**(그 기간 예약만 읽어 판정할 수 없다). 거른 뒤 큰방 정렬. `src/lib/ops-vacant-today.ts`(테스트 4건) |
 | **건물 여러 곳 함께 보기** | ✅ 2026-09-30 | 우리 쪽 추가 — 건물 탭 체크 동그라미 · Ctrl/⌘/Shift + 클릭으로 여러 건물을 골라 위아래로 쌓아 본다. URL `property` 반복. 아래 「건물 여러 곳 함께 보기」 |
 | **이력 · Beds24 전송 로그** | ✅ 2026-09-29 | 우리 쪽 추가(저쪽엔 없다) — 아래 「이력 · 전송 로그」 |
@@ -208,6 +208,43 @@ Beds24 화면에서 직접 건 blackout 을 구분**하기 위해서다. 후자�
 **차단은 이미 읽고 있다.** 2026-09-11 에 Beds24 의 `override: blackout` 을 읽어와 캘린더에
 표시하는 기능을 만들었다 → [15-reservation-calendar.md](15-reservation-calendar.md).
 이번에는 **거기에 쓰기를 더한다.** 읽는 규칙(양끝 포함, 열린 꼬리 제외)은 그대로 쓴다.
+
+## 회사별 건물 · 방 규칙 (2026-12-07 구현 · 커밋 전)
+
+판매 캘린더 코드에 박혀 있던 **우리 회사 규칙 셋**을 회사 데이터로 옮겼다(CLAUDE.md 규칙 11 — 다른 회사가 오늘 가입해도 그대로 동작해야 한다).
+새 회사는 셋 다 **꺼진 채로** 시작한다(규칙 없음). 우리 회사는 시드 SQL 한 번으로 예전과 같은 값을 넣는다.
+
+| 규칙 | 예전 코드(지움) | 회사 데이터 | 쓰는 곳 |
+| --- | --- | --- | --- |
+| 「임박 빈방」 기본 선택에서 뺄 건물 | `URGENT_VACANT_EXCLUDED_PROPERTIES` (사노) | `properties.exclude_from_urgent_vacant` | 판매 캘린더 PC · 모바일 「임박 빈방 N」 (`opsUrgentVacantCells({ excludedProperties })`) |
+| 매출 합계에서 기본으로 뺄 건물 | `SALES_SUMMARY_DEFAULT_EXCLUDED` (오쿠보B · 사노) | `properties.exclude_from_sales_total` | 매출 요약 모달(기기 기억이 없을 때) · 매출 · 비교 · 대시보드 홈 (`defaultSalesExcluded(names, excludedByDefault)`) |
+| 큰방(「큰방 위로」 정렬 · 강조선) | `OPS_LARGE_ROOMS_BY_PROPERTY` (STAY ARI 101 · 102 · 201 · 202 · 302) | `rooms.is_large` | 판매 캘린더 PC · 모바일 — 행의 `isLarge`(행 뒤 유닛 중 하나라도 큰방이면 큰방) |
+
+- **읽기** — `src/lib/org-building-rules.ts` `readOrgBuildingRules(supabase, organizationId)`: 표시가 켜진 건물(보관한 건물 빼고, 정규 이름 — 격자 행 키와 같은
+  `getCanonicalPropertyName`)과 큰방 `rooms.id`. 판매 캘린더 로더(`getOpsCalendarData` → `urgentVacantExcluded` · 행 `isLarge`), 매출 요약
+  (`getOpsSalesSummary` → `salesTotalExcluded`), 매출 서버(`createRevenueSummarizer` → `salesTotalExcluded`)가 다른 읽기와 **동시에** 부른다.
+  읽기에 실패하면(마이그레이션 전 등) 로그만 남기고 **규칙 없음**으로 그린다 — 화면을 깨뜨리지 않는다.
+- **순수 함수는 규칙을 인자로 받는다** — `opsUrgentVacantCells({ excludedProperties })` · `defaultSalesExcluded(names, excludedByDefault)` ·
+  `isOpsLargeRoom({ isLarge })` / `orderOpsLargeRoomsFirst(rooms)`. 모듈 상수 · 건물 이름 · 방 번호는 코드에 없다.
+- **설정 › 판매 캘린더** (`/admin/settings/sales-calendar`, 2026-12-07) — 건물마다 스위치 둘(「임박 빈방에서 빼기」 · 「매출 합계에서 빼기」)과
+  「큰방」(방 고르기 → 방 버튼을 눌러 켜고 끔). **방 버튼 하나 = 판매 캘린더 한 행**(`buildLargeRoomRows`): 캘린더와 같은 읽기(`fetchRoomCatalogRows`)
+  · 같은 운영 판정(`buildActiveRoomCatalog` — 운영 종료 · Beds24 최소숙박 50 이상 · 객실 단위 제외는 줄이 없다) · 같은 행 키(`opsUnitRoomKey`), 이름도
+  캘린더 행 이름(`useRoomPlaceLabel`). 켜고 끄면 그 행 뒤 유닛 전부(운영 종료 유닛 포함 — 캘린더 `mapRoomUnits` 와 같음)가 같이 바뀐다.
+  `?error=` 는 다른 설정 탭처럼 빨간 한 줄. 누르면 바로 저장(먼저 바꿔 보이고, 서버가 거절하면 되돌리고 한 줄 알림). 건물 이름은
+  `useBuildingName()` 으로 보는 사람 언어로. 건물이 없으면 빈 화면 안내(Beds24 연결 안내). 표 아래 세 규칙 설명. 문구 `dictionary.admin.settings.salesRules`
+  · 탭 `settings.white.tabSalesCalendar`(ko · ja · en).
+- **권한** — 탭 · 화면 · 저장 모두 `ops_calendar.write`(`canWriteOpsCalendar`). 저장 액션(`src/app/admin/settings/sales-calendar/actions.ts`
+  `setPropertyRule` · `setRoomsLarge`)은 매번 권한을 다시 보고(`getAdminSessionForApi` → 없으면 `forbidden`), 서비스 키로 **`organization_id` 로 거른**
+  update 를 한다 — 한 줄도 안 바뀌면 `not_found`(다른 회사 id · 보관한 건물). 큰방은 행 유닛 id 배열을 받아 **하나라도 다른 회사 것이면 아무것도 안 바꾼다.**
+  DB 로는 플랫폼 운영자와 `property_room_manage` 덮어쓰기 권한자도 이 칸을 직접 바꿀 수 있다(기존 RLS, `05-rls-permissions.md`). 저장 뒤 판매 캘린더 · 매출 · 가동률 · 대시보드를 다시 그린다(`revalidatePath`).
+- **적용 순서**: 마이그레이션 `202612070002_org_building_rules.sql` → 우리 회사 시드 SQL → 앱 배포. 앱이 먼저 나가면 규칙 없이 그린다
+  (임박 빈방에 사노가 섞이고 합계에 오쿠보B · 사노가 들어간다).
+- **0-D 와의 관계** — 건물 칸 둘은 0-D 에서 `buildings` 로 옮긴다(17c §2-2). 지금은 `properties` 에 둔다(건물 = Beds24 숙소 하나).
+- **제품 영향 — 남은 위험**: 지금 규칙은 건물 **정규 이름**(`getCanonicalPropertyName`)으로 맞춘다. 정규 이름은 고정 별칭 목록으로 접히므로 다른 회사의
+  서로 다른 건물이 한 이름으로 합쳐져 한 건물의 표시가 다른 건물에도 걸릴 수 있다 — **0-D 에서 규칙 맞추기를 건물(`buildings.id`) · 방 id 기준으로 바꾼다.**
+- 테스트: `ops-urgent-vacant` · `ops-large-rooms` · `ops-sales-summary` · `okubo-swap`(새 회사 = 규칙 없음 · 우리 값 = 예전과 같음),
+  `org-building-rules`(읽기 · 정규 이름 · 보관 건물 제외 · 실패 = 규칙 없음 · 큰방 줄 = 캘린더 행), `sales-calendar-rules-actions`(권한 · 입력 · 회사 거름 ·
+  보관 건물 · 행 유닛 전부 · 섞인 배열 not_found).
 
 ## 저쪽 설계 — 읽어낸 내용
 
@@ -3148,7 +3185,7 @@ ADR · RevPAR · 빈방 · 채널 표 · 건물 표 합계에 들어가지 않�
 
 ### 임박 빈방
 
-- 도구줄 「임박 빈방 N」: **오늘부터 3일**(오늘 포함) 안의 밤 중 **안 팔렸고 · 안 막혔고 · 요금 칸이 있는** 칸. **사노는 기본 선택에서 뺀다**(사용자 요청 — 필요하면 격자에서 직접 고른다, `URGENT_VACANT_EXCLUDED_PROPERTIES`).
+- 도구줄 「임박 빈방 N」: **오늘부터 3일**(오늘 포함) 안의 밤 중 **안 팔렸고 · 안 막혔고 · 요금 칸이 있는** 칸. **회사가 뺀 건물은 기본 선택에서 뺀다**(우리 회사: 사노 — 필요하면 격자에서 직접 고른다. 2026-12-07 부터 회사 데이터 `properties.exclude_from_urgent_vacant`, 아래 「회사별 건물 · 방 규칙」).
 - 누르면 가격 모드로 들어가 그 칸을 **전부 고른다** — 올릴지 내릴지는 기존 가격 패널에서 사람이 정한다(자동 할인
   없음, 사용자 지시). 보는 기간에 오늘이 없으면 버튼을 숨긴다. 숫자 배지는 주황.
 - **다시 누르면 끈다**(2026-10-02 사용자 지시): 고른 칸이 임박 빈방 그대로인 동안 버튼이 켜진 모양(`.on`)이고, 누르면
@@ -3464,7 +3501,7 @@ ADR · RevPAR · 빈방 · 채널 표 · 건물 표 합계에 들어가지 않�
   `ops_manual_booking_requests` 에 잡는다(마이그레이션 `202610050002`). 같은 키가 다시 오면: 만든 예약이 있으면 그것을 돌려주고
   (새로 만들지 않음), 처리 중이면 `duplicate_request`(`mbErrDuplicate`). Beds24 가 실패로 답하면 키를 놓아 다시 시도할 수 있다.
   전에는 우리 표 반영이 실패해 화면에 안 보이면 다시 눌러 같은 예약이 또 생겼다.
-- 그대로 둔 것: 임박 빈방의 사노 제외(사용자 요청 · `URGENT_VACANT_EXCLUDED_PROPERTIES`), 채널 예약 취소(Beds24 · 채널로 그대로
+- 그대로 둔 것: 임박 빈방의 사노 제외(사용자 요청 · 2026-12-07 부터 회사 데이터 `properties.exclude_from_urgent_vacant`), 채널 예약 취소(Beds24 · 채널로 그대로
   나가는 것이 설계 — 위 「예약 취소」), 수기 예약 겹침이 웹훅 동기화 기준인 것(구조상 한계 — 서버가 생성 직전 한 번 더 본다).
 
 ## 차단 해제는 구간을 잘라 낸다 · 수기 예약 겹침은 격자와 같은 규칙 (2026-10-06, 사용자 신고)

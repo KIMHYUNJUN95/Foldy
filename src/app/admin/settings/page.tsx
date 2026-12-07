@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
+import { canWriteOpsCalendar } from "@/lib/ops-admin";
 import { hasOrganizationContext } from "@/lib/session";
 import { AdminShell } from "@/components/shell/admin-shell";
 import "@/components/admin/settings/settings-white.css";
@@ -28,6 +29,9 @@ export default async function AdminSettingsPage({
   }
   if (canOpenIntegrationsSettings(session)) {
     redirect(`/admin/settings/integrations${suffix}`);
+  }
+  if (canWriteOpsCalendar(session) && hasOrganizationContext(session)) {
+    redirect(`/admin/settings/sales-calendar${suffix}`);
   }
   if (session.user.role === "developer_super_admin") {
     redirect(`/admin/settings/organization${suffix}`);

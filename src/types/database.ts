@@ -6902,6 +6902,8 @@ export type Database = {
           display_name_ko: string | null
           external_property_id: string | null
           external_provider: string | null
+          exclude_from_sales_total: boolean
+          exclude_from_urgent_vacant: boolean
           id: string
           name: string
           organization_id: string
@@ -6916,6 +6918,8 @@ export type Database = {
           display_name_ko?: string | null
           external_property_id?: string | null
           external_provider?: string | null
+          exclude_from_sales_total?: boolean
+          exclude_from_urgent_vacant?: boolean
           id?: string
           name: string
           organization_id: string
@@ -6930,6 +6934,8 @@ export type Database = {
           display_name_ko?: string | null
           external_property_id?: string | null
           external_provider?: string | null
+          exclude_from_sales_total?: boolean
+          exclude_from_urgent_vacant?: boolean
           id?: string
           name?: string
           organization_id?: string
@@ -7592,6 +7598,7 @@ export type Database = {
           external_room_id: string | null
           floor: string | null
           id: string
+          is_large: boolean
           name: string
           organization_id: string
           preferred_min_stay_room_id: string | null
@@ -7609,6 +7616,7 @@ export type Database = {
           external_room_id?: string | null
           floor?: string | null
           id?: string
+          is_large?: boolean
           name: string
           organization_id: string
           preferred_min_stay_room_id?: string | null
@@ -7626,6 +7634,7 @@ export type Database = {
           external_room_id?: string | null
           floor?: string | null
           id?: string
+          is_large?: boolean
           name?: string
           organization_id?: string
           preferred_min_stay_room_id?: string | null

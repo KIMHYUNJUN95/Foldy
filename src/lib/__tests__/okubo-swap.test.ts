@@ -54,8 +54,8 @@ describe("건물 출입 정보는 실제 집을 따라간다", () => {
 });
 
 describe("합계 기본 제외 건물", () => {
-  it("오쿠보B + 사노 (같은 실제 집)", () => {
-    expect(defaultSalesExcluded(["아라키초A", "오쿠보A", "오쿠보B", "Sano"])).toEqual(["오쿠보B", "Sano"]);
+  it("오쿠보B + 사노 (같은 실제 집 — 우리 회사 시드 값)", () => {
+    expect(defaultSalesExcluded(["아라키초A", "오쿠보A", "오쿠보B", "Sano"], ["오쿠보B", "사노"])).toEqual(["오쿠보B", "Sano"]);
   });
 });
 

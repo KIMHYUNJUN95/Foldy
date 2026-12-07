@@ -533,16 +533,16 @@ export function buildOpsSalesSummary(input: {
 // ── 합계에 넣을 건물 고르기 (2026-10-05) ────────────────────────────────
 
 /**
- * 매출 요약의 **합계에서 기본으로 빼는 건물** — 오쿠보B · 사노(2026-10-05 사용자 결정). 두 건물은 따로 보이고
- * 총매출 · 가동률 · 채널 합계에 섞지 않는다. 사용자가 요약 안에서 다시 넣을 수 있다. 이 건물들**만** 보고 있으면
- * 빼지 않는다(볼 게 그것뿐이다).
+ * 매출 요약의 **합계에서 기본으로 빼는 건물**. 어느 건물인지는 **회사 데이터**다(`properties.exclude_from_sales_total`,
+ * 설정 › 판매 캘린더 — 2026-12-07 코드에서 옮김). 뺀 건물은 따로 보이고 총매출 · 가동률 · 채널 합계에 섞지 않는다.
+ * 사용자가 요약 안에서 다시 넣을 수 있다. 그 건물들**만** 보고 있으면 빼지 않는다(볼 게 그것뿐이다).
+ *
+ * `excludedByDefault` — 회사가 「합계에서 빼기」로 둔 건물 이름(정규 이름). 빈 목록 = 빼는 건물 없음(새 회사).
  */
-export const SALES_SUMMARY_DEFAULT_EXCLUDED: ReadonlySet<string> = new Set(
-  ["오쿠보B", "Sano"].map((name) => getCanonicalPropertyName(name)),
-);
-
-export function defaultSalesExcluded(propertyNames: readonly string[]): string[] {
-  const excluded = propertyNames.filter((name) => SALES_SUMMARY_DEFAULT_EXCLUDED.has(getCanonicalPropertyName(name)));
+export function defaultSalesExcluded(propertyNames: readonly string[], excludedByDefault: readonly string[]): string[] {
+  if (excludedByDefault.length === 0) return [];
+  const flagged = new Set(excludedByDefault.map((name) => getCanonicalPropertyName(name)));
+  const excluded = propertyNames.filter((name) => flagged.has(getCanonicalPropertyName(name)));
   return excluded.length === propertyNames.length ? [] : excluded;
 }
 

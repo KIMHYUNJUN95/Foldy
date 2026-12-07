@@ -297,6 +297,7 @@ export default async function OpsCalendarPage({
             stale: staleRates,
           }}
           today={data.today}
+          urgentVacantExcluded={data.urgentVacantExcluded}
         />
       </OpsNavScope>
     </AdminShell>

@@ -32,6 +32,7 @@ import { distinctPrintName } from "@/lib/attendance-site-panel";
 // 목록 · 이력 날짜는 도쿄 기준 「2026.11.20」 — 사용자 관리 · 조직 설정과 같은 표기(2026-11-20 unslop).
 import { dotDateOfIso } from "@/lib/users-display";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
+import { canWriteOpsCalendar } from "@/lib/ops-admin";
 
 type PageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -154,6 +155,7 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
           showOrganization={session.user.role === "developer_super_admin"}
           showPayroll={session.capabilities.includes("payroll.manage")}
           showIntegrations={canOpenIntegrationsSettings(session)}
+          showSalesCalendar={canWriteOpsCalendar(session)}
           payrollLabel={getPayrollSettingsCopy(session.user.preferredLanguage).tab}
         />
 

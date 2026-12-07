@@ -223,6 +223,7 @@ export function MobileOpsCalendar({
   staleRates,
   syncedLabel,
   today,
+  urgentVacantExcluded,
 }: {
   /**
    * 판매 캘린더를 바꿀 수 있나(`ops_calendar.write`, 2026-10-20 권한 정리 5-1). 없으면 보기 전용 — 칸을 골라도 가격 · 최소숙박 · 차단 ·
@@ -252,6 +253,8 @@ export function MobileOpsCalendar({
   staleRates: boolean;
   syncedLabel: string;
   today: string;
+  /** 「임박 빈방」 기본 선택에서 뺄 건물(정규 이름) — 회사 데이터(`properties.exclude_from_urgent_vacant`, 2026-12-07). */
+  urgentVacantExcluded: readonly string[];
 }) {
   const router = useRouter();
   const [, startRefresh] = useTransition();
@@ -422,11 +425,13 @@ export function MobileOpsCalendar({
   const weeks = useMemo(() => buildSelectableWeeks(dates, today), [dates, today]);
   const allRoomsInScope = roomKeys.length > 0 && roomKeys.every((key) => scope.roomKeys.includes(key));
 
+  const urgentExcludedSet = useMemo(() => new Set(urgentVacantExcluded), [urgentVacantExcluded]);
   const urgentCells = useMemo(
     () =>
       todayInView
         ? opsUrgentVacantCells({
             dates,
+            excludedProperties: urgentExcludedSet,
             hasPrice: (roomKey, date) => rateAt(roomKey, date)?.price != null,
             isBlocked: (roomKey, date) => blockedCells.has(selectionCellKey(roomKey, date)),
             isSold: (roomKey, date) => soldCells.has(selectionCellKey(roomKey, date)),
@@ -434,7 +439,7 @@ export function MobileOpsCalendar({
             today,
           })
         : [],
-    [blockedCells, dates, rateAt, roomKeys, soldCells, today, todayInView],
+    [blockedCells, dates, rateAt, roomKeys, soldCells, today, todayInView, urgentExcludedSet],
   );
   const urgentKeys = useMemo(
     () => new Set(urgentCells.map((cell) => selectionCellKey(cell.roomKey, cell.date))),

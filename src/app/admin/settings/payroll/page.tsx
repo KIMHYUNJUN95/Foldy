@@ -13,6 +13,7 @@ import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
+import { canWriteOpsCalendar } from "@/lib/ops-admin";
 
 // Admin · 설정 › 급여 — 회사 이름 · 지급일 · 결재자 · 雇用保険 요율. 권한 `payroll.manage`(알바 급여 P1, docs/product/39 §3-C).
 export default async function AdminPayrollSettingsPage() {
@@ -66,6 +67,7 @@ export default async function AdminPayrollSettingsPage() {
           showPayroll
           showAttendance={showAttendance}
           showIntegrations={canOpenIntegrationsSettings(session)}
+          showSalesCalendar={canWriteOpsCalendar(session)}
           payrollLabel={copy.tab}
         />
         <PayrollSettingsClient

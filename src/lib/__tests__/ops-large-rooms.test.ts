@@ -4,35 +4,39 @@ import { hasOpsLargeRooms, isOpsLargeRoom, orderOpsLargeRoomsFirst } from "@/lib
 /**
  * 큰방 위쪽 정렬.
  *
- * 계약: `src/lib/ops-large-rooms.ts` — STAY ARI Apartment Hotel 만, 그 건물 안에서만.
+ * 계약: `src/lib/ops-large-rooms.ts` — 어느 방이 큰방인지는 회사 데이터(`rooms.is_large` → 행의 `isLarge`, 2026-12-07).
+ * 정렬은 그 건물 안에서만.
  */
 const SA = "STAY ARI Apartment Hotel";
-const room = (propertyName: string, displayRoomLabel: string) => ({ displayRoomLabel, propertyName });
+const room = (propertyName: string, displayRoomLabel: string, isLarge?: true) => ({ displayRoomLabel, isLarge, propertyName });
 const labels = (rooms: ReadonlyArray<{ propertyName: string; displayRoomLabel: string }>) =>
   rooms.map((r) => `${r.propertyName === SA ? "SA" : r.propertyName}:${r.displayRoomLabel}`);
 
 describe("ops large rooms", () => {
-  it("STAY ARI 의 101·102·201·202·302 가 큰방이다 — 앞의 O 는 떼고 본다", () => {
-    for (const label of ["O101", "O102", "O201", "O202", "O302", "101"]) expect(isOpsLargeRoom(SA, label)).toBe(true);
-    for (const label of ["O103", "O301", "O303", "O1010"]) expect(isOpsLargeRoom(SA, label)).toBe(false);
+  it("큰방은 데이터 표시(isLarge)만 본다 — 건물 이름 · 방 번호로 정하지 않는다", () => {
+    expect(isOpsLargeRoom({ isLarge: true })).toBe(true);
+    expect(isOpsLargeRoom({})).toBe(false);
+    expect(isOpsLargeRoom({ isLarge: false })).toBe(false);
   });
 
-  it("다른 건물은 같은 번호라도 큰방이 아니다", () => {
-    expect(isOpsLargeRoom("아라키초A", "201")).toBe(false);
-    expect(hasOpsLargeRooms([room("아라키초A", "201"), room("가부키초", "K202")])).toBe(false);
+  it("새 회사(큰방 표시 없음)는 우리 회사의 예전 큰방 번호라도 큰방이 아니고 순서가 그대로다", () => {
+    const rooms = [room(SA, "O101"), room(SA, "O103"), room(SA, "O201")];
+    expect(hasOpsLargeRooms(rooms)).toBe(false);
+    expect(orderOpsLargeRoomsFirst(rooms)).toBe(rooms);
   });
 
-  it("그 건물 안에서만 큰방을 앞으로 — 건물 순서와 나머지 순서는 그대로", () => {
+  it("우리 회사 값(STAY ARI 101·102·201·202·302 표시) — 예전과 같은 순서", () => {
     const rooms = [
       room("가부키초", "K202"),
-      room(SA, "O101"),
+      room(SA, "O101", true),
       room(SA, "O103"),
-      room(SA, "O201"),
+      room(SA, "O201", true),
       room(SA, "O203"),
-      room(SA, "O302"),
+      room(SA, "O302", true),
       room(SA, "O303"),
       room("다카다노바바", "2"),
     ];
+    expect(hasOpsLargeRooms(rooms)).toBe(true);
     expect(labels(orderOpsLargeRoomsFirst(rooms))).toEqual([
       "가부키초:K202",
       "SA:O101",

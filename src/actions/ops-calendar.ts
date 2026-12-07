@@ -2393,7 +2393,7 @@ export async function sendPendingPriceJobs(): Promise<SendPendingResult> {
 
 export type OpsSalesSummaryResult =
   | { ok: false; error: "forbidden" | "bad_window" | "failed" }
-  | { ok: true; summary: OpsSalesSummary & { properties: string[]; previous: SalesYoyPrevious } };
+  | { ok: true; summary: OpsSalesSummary & { properties: string[]; previous: SalesYoyPrevious; salesTotalExcluded: string[] } };
 
 /**
  * 「매출 요약」 모달 — **보고 있는 창 × 고른 건물**의 매출·수수료·가동률·ADR·빈방(2026-09-30).

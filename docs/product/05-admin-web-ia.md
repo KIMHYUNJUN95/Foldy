@@ -493,6 +493,12 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
 - **탭**: 밑줄 탭 「출퇴근 현장 | 급여 | 조직 설정 · 개발자」(2026-11-12 한 줄로)(`SettingsSubnav`, `.stw-tabs`). 보이는 탭이 하나면 숨긴다.
   「급여」(2026-10-25, 알바 급여 P1)는 `payroll.manage` 가 있을 때만 — 현장 관리 권한 없이 급여 권한만 있으면 랜딩이 `/admin/settings/payroll` 로 보낸다.
   「연결」(2026-12-03, PMS 0-C-3)은 `integrations.read` 가 있을 때만 — 현장 · 급여 권한 없이 이것만 있으면 랜딩이 `/admin/settings/integrations` 로 보낸다.
+  「판매 캘린더」(2026-12-07)는 `ops_calendar.write` 가 있을 때만(조직 탭 앞) — 앞의 권한이 없고 이것만 있으면 랜딩이 `/admin/settings/sales-calendar` 로 보낸다.
+- **판매 캘린더**(`/admin/settings/sales-calendar`, 2026-12-07): 회사마다 건물 · 방 규칙. 건물 한 줄에 스위치 둘(「임박 빈방에서 빼기」 · 「매출 합계에서 빼기」) +
+  「큰방」(개수 · 「방 고르기」 → 줄 아래 방 버튼, 켜진 방은 옅은 보라 바탕 — 왼쪽 막대 · 테두리 없음). 방 버튼 하나 = 판매 캘린더 한 행(운영 중 유닛만, 같은 행 이름),
+  켜면 그 행 뒤 유닛 전부. 누르면 바로 저장, 실패하면 되돌리고 빨간 한 줄. `?error=` 는 다른 설정 탭처럼 빨간 한 줄. 이 표만 칸 글이 줄을 바꾸고
+  스위치 초점 고리가 잘리지 않게 공용 `.stw-tr > span`(한 줄 · 잘라 냄)을 `.stw-rules` 안에서만 푼다.
+  건물 이름은 `useBuildingName()`. 건물이 없으면 빈 안내, 읽기 실패는 안내 한 줄. 표 아래 세 규칙 설명. `docs/product/33-calendar-write-features.md` 「회사별 건물 · 방 규칙」.
 - **연결**(`/admin/settings/integrations`, 2026-12-03 PMS 0-C-3 1차): 왼쪽 목록(알림 보내기 = Slack 업무일지 · 자동화 알림 · 운영 알림 / 예약 · 가격 = Beds24 · PriceLabs 「준비 중」, 줄마다 상태 점 + 낱말) + 오른쪽 패널(`?item=slack|beds24`, 아무것도 안 고르면 안내 한 줄). Slack 패널 = 연결 · 알림마다 채널(줄 아래 펼침 고르기 · 새 채널) · 시험 · 다시 확인 · 웹훅(끝 4자리) · 끊기, Beds24 패널 = ① 코드 넣기 → ② 확인(빠진 권한 줄만 빨강) → ③ 끝 · 다시 연결 · 끊기 · 연결 더하기 · 「잠깐 기본 연결로 받기」. `integrations.manage` 가 없으면 단추 없이 읽기만. 화면 조각은 `src/components/integrations/*`(모바일과 같은 것). `docs/product/56-integrations-settings.md`.
 - **급여**(`/admin/settings/payroll`): 왼쪽 会社名 · 매월 지급일(1~28) · 専務 · 社長 결재자 · 雇用保険 근로자 부담률(연도별 줄, 없는 해는 「요율 입력」),
   오른쪽 400px 「앞으로 12달 지급일」(토 · 일 · 공휴일이면 앞 평일, 옮긴 달은 이유). 칸을 벗어나면(blur · Enter) 바로 저장 + 짧은 알림. `docs/product/39` 「P1 구현」.

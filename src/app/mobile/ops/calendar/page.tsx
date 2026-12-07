@@ -179,6 +179,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
         staleRates={isOpsRatesStale({ ageMinutes: data.ratesAgeMinutes, pending: data.ratesPendingRefresh })}
         syncedLabel={syncedLabel}
         today={data.today}
+        urgentVacantExcluded={data.urgentVacantExcluded}
       />
     </MobileShell>
   );

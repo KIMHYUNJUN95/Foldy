@@ -6,6 +6,7 @@ import { toJstDateString } from "@/lib/admin-calendar-dashboard";
 import { opsCalendarWindow, readOpsSalesInputs } from "@/lib/ops-calendar";
 import { buildOpsSalesSummary, type OpsSalesSummary, type SalesRawPayload } from "@/lib/ops-sales-summary";
 import { shiftDateYear, type SalesYoyPrevious } from "@/lib/ops-sales-yoy";
+import { readOrgBuildingRules } from "@/lib/org-building-rules";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -27,7 +28,7 @@ type SupabaseServer = Awaited<ReturnType<typeof getSupabaseServerClient>>;
 export async function getOpsSalesSummary(
   session: AppSession,
   filters: { mode: "rolling" | "monthly"; start: string; month: string; properties: readonly string[] },
-): Promise<OpsSalesSummary & { properties: string[]; previous: SalesYoyPrevious }> {
+): Promise<OpsSalesSummary & { properties: string[]; previous: SalesYoyPrevious; salesTotalExcluded: string[] }> {
   const today = toJstDateString(new Date());
   const window = opsCalendarWindow(filters);
   const previousWindow = { endExclusive: shiftDateYear(window.endExclusive, -1), start: shiftDateYear(window.start, -1) };
@@ -37,10 +38,12 @@ export async function getOpsSalesSummary(
   const service = getSupabaseServiceClient();
   const read = (target: { start: string; endExclusive: string }) =>
     readOpsSalesInputs({ organizationId: session.organization.id, properties: filters.properties, supabase: service, window: target });
-  const [inputs, previousInputs, firstStayRaw] = await Promise.all([
+  const [inputs, previousInputs, firstStayRaw, buildingRules] = await Promise.all([
     read(window),
     read(previousWindow),
     readFirstStays(supabase, session.organization.id),
+    // 합계에서 기본으로 뺄 건물 — 회사 데이터(`properties.exclude_from_sales_total`, 2026-12-07).
+    readOrgBuildingRules(supabase, session.organization.id),
   ]);
   const summarize = (source: typeof inputs, target: { start: string; endExclusive: string }) =>
     buildOpsSalesSummary({
@@ -81,6 +84,8 @@ export async function getOpsSalesSummary(
       start: previousWindow.start,
     },
     properties: inputs.properties,
+    /** 합계에서 기본으로 뺄 건물(정규 이름). 화면이 기기 기억이 없을 때 `defaultSalesExcluded` 로 쓴다. */
+    salesTotalExcluded: buildingRules.salesTotalExcluded,
   };
 }
 

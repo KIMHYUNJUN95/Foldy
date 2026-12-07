@@ -427,9 +427,15 @@ address text
 status text not null
 external_provider text
 external_property_id text
+exclude_from_urgent_vacant boolean not null default false  -- 2026-12-07: 판매 캘린더 「임박 빈방」 기본 선택에서 뺌
+exclude_from_sales_total boolean not null default false    -- 2026-12-07: 매출 합계에서 기본으로 뺌
 created_at timestamptz
 updated_at timestamptz
 ```
+
+회사마다 건물 규칙(2026-12-07, `202612070002_org_building_rules.sql`): 위 두 칸은 예전 코드 상수(사노 · 오쿠보B)를 회사 데이터로 옮긴 것.
+새 회사는 둘 다 false(규칙 없음). 바꾸는 곳은 설정 › 판매 캘린더(`ops_calendar.write`). 0-D 에서 `buildings` 로 옮긴다(17c §2-2).
+규칙 전문: `docs/product/33-calendar-write-features.md` 「회사별 건물 · 방 규칙」.
 
 ## rooms
 
@@ -448,6 +454,7 @@ status room_status not null        -- active | inactive
 external_provider text             -- "beds24" for Beds24-synced rooms
 external_room_id text              -- Beds24 unitId
 external_minimum_stay integer      -- from Beds24 inventory API; null = unknown/unclassified
+is_large boolean not null default false  -- 2026-12-07 (202612070002): 판매 캘린더 「큰방」(위로 정렬 · 강조선). 새 회사는 없음
 created_at timestamptz
 updated_at timestamptz
 ```

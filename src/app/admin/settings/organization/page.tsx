@@ -17,6 +17,7 @@ import { dotDateOfIso } from "@/lib/users-display";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
+import { canWriteOpsCalendar } from "@/lib/ops-admin";
 
 type PageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -92,6 +93,7 @@ export default async function AdminOrganizationSettingsPage({ searchParams }: Pa
           showOrganization
           showPayroll={session.capabilities.includes("payroll.manage")}
           showIntegrations={canOpenIntegrationsSettings(session)}
+          showSalesCalendar={canWriteOpsCalendar(session)}
           payrollLabel={getPayrollSettingsCopy(session.user.preferredLanguage).tab}
         />
 

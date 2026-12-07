@@ -2577,3 +2577,19 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   기존 회사가 Asia/Tokyo · JPY · JP · ko 로 채워짐 · 네 칸 기본값 0 · 네 칸 없이 insert → 23502 · `Mars/Base` → `invalid_timezone` · `yen` → check 위반 ·
   대표(authenticated + 진짜 RLS)가 시간대 / 통화 / 나라 각각 바꾸면 `org_locale_locked` · 대표의 이름 · `default_locale` 변경과 같은 값 update 는 1줄 ·
   회원 아닌 사람은 RLS 로 0줄 · 플랫폼 운영자 · `service_role` 은 세 칸 변경 통과. 운영: 2026-12-07 대시보드 적용 뒤 Haru · Foldy Demo 모두 Asia/Tokyo · JPY · JP · ko 확인(읽기만).
+
+## 회사별 건물 · 방 규칙(2026-12-07) (`202612070002_org_building_rules`, **운영 미적용**)
+
+- 새 칸 셋: `properties.exclude_from_urgent_vacant` · `properties.exclude_from_sales_total` · `rooms.is_large`(boolean not null default false). **새 RLS 정책 · grant 없음.**
+- **읽기**: 기존 정책대로 조직 구성원이 로그인 사용자 클라이언트로 읽는다(`readOrgBuildingRules` · 설정 화면 — 둘 다 `organization_id` 로 거름).
+- **쓰기 — 세 길**: ① 플랫폼 운영자(기존 정책) ② `property_room_manage` 덮어쓰기 권한자 — 기존 정책 `override can manage properties` ·
+  `override can manage rooms`(`202607130004_permission_override_enforcement.sql:55-65`, `for all`)가 칸을 가리지 않아 **이 세 칸도 직접 바꿀 수 있다**
+  (자기 회사 안에서만) ③ 설정 › 판매 캘린더 서버 액션(`src/app/admin/settings/sales-calendar/actions.ts` `setPropertyRule` · `setRoomsLarge`) — 앱 화면의 길.
+  액션은 매번 `getAdminSessionForApi()` → `hasOrganizationContext` → `canWriteOpsCalendar`(`ops_calendar.write`) — 없으면 `forbidden`(redirect 아님).
+  `setPropertyRule`: UUID · boolean · 규칙 이름 두 개만, 서비스 키로 `update(칸 하나).eq("id").eq("organization_id", 세션 회사).neq("status","archived")` —
+  0줄이면 `not_found`(다른 회사 · 보관한 건물). `setRoomsLarge`: 캘린더 한 행 뒤 유닛 id 배열(1~20개, 중복 제거, 모두 UUID) — 먼저
+  `select id .in(ids).eq(organization_id)` 로 **전부 이 회사 것인지** 보고, 하나라도 아니면 아무것도 안 바꾸고 `not_found`, 맞으면 같은 거름으로 한 번에 update.
+  `properties` · `rooms` 의 기존 update 정책(Beds24 동기화 등)은 그대로다.
+- 테스트: `src/lib/__tests__/sales-calendar-rules-actions.test.ts`(권한 없음 · 로그인 없음 · 플랫폼 문맥 → forbidden, 이상한 입력 · 빈 배열 → invalid, 다른 회사 · 보관한 건물 · 배열 중 하나라도 다른 회사 → not_found,
+  행 유닛 전부 같이 바뀜, 저장 실패 → save_failed).
+- 읽기(`readOrgBuildingRules`)도 보관한(archived) 건물의 표시는 무시한다.

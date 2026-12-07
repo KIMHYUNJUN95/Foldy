@@ -873,6 +873,7 @@ export function OpsCalendarGrid({
   statusFilter,
   statusFilterBaseHref,
   today,
+  urgentVacantExcluded,
 }: {
   /**
    * 판매 캘린더를 바꿀 수 있나(`ops_calendar.write`, 2026-10-20 권한 정리 5-1). 없으면 보기 전용 — 「수기 예약」 · 「가격 수정」 버튼, 빈칸 끌어
@@ -917,6 +918,8 @@ export function OpsCalendarGrid({
   /** `show=` 를 뺀 지금 주소 — 필터가 고른 값을 붙여 이동한다(함수는 서버→클라이언트로 못 넘긴다). */
   statusFilterBaseHref: string;
   today: string;
+  /** 「임박 빈방」 기본 선택에서 뺄 건물(정규 이름) — 회사 데이터(`properties.exclude_from_urgent_vacant`, 2026-12-07). */
+  urgentVacantExcluded: readonly string[];
 }) {
   /*
    * ── 새로고침이 와도 **안 바뀐 것은 참조를 유지한다**(2026-09-30 속도) ─────────────
@@ -1249,7 +1252,7 @@ export function OpsCalendarGrid({
    * 체크아웃) 버튼이 방 · 날짜를 대신 정하지 않는다 — 누르면 고르는 법을 알려 주고 빈 칸의 `+` 를 드러낸다.
    */
   const [createHint, setCreateHint] = useState(false);
-  // 큰방 위쪽 정렬 — 기본 켜짐(저쪽과 같다). STAY ARI Apartment Hotel 에만 있다(`ops-large-rooms.ts`).
+  // 큰방 위쪽 정렬 — 기본 켜짐(저쪽과 같다). 큰방은 회사 데이터(`rooms.is_large` → 행의 `isLarge`, `ops-large-rooms.ts`).
   // **그 건물 하나만 골랐을 때만** 켠다 — 「전체」에서는 토글도 정렬도 없다(2026-09-29 사용자 결정).
   // **이 한 목록을 격자 전체가 쓴다** — 드래그 선택·행 순서가 화면과 어긋나면 안 된다.
   const [largeFirst, setLargeFirst] = useState(true);
@@ -1258,6 +1261,7 @@ export function OpsCalendarGrid({
     [serverRooms],
   );
   const largeActive = hasLargeRooms && largeFirst;
+  const urgentExcludedSet = useMemo(() => new Set(urgentVacantExcluded), [urgentVacantExcluded]);
   // 오늘 빈방만 — 오늘 밤을 차지한 살아 있는 예약이 없는 방(`ops-vacant-today.ts`). 차단은 안 센다.
   // 보는 기간에 오늘이 없으면 예약을 다 못 읽었으므로 판정하지 않는다(버튼도 숨긴다).
   const [vacantOnly, setVacantOnly] = useState(false);
@@ -2216,6 +2220,7 @@ export function OpsCalendarGrid({
         hasPrice: (roomKey, date) => rateAt(roomKey, date)?.price != null,
         isBlocked: (roomKey, date) => blockedCellKeys.has(selectionCellKey(roomKey, date)),
         isSold: (roomKey, date) => soldCells.has(selectionCellKey(roomKey, date)),
+        excludedProperties: urgentExcludedSet,
         roomKeys,
         today,
       })
@@ -3011,7 +3016,7 @@ export function OpsCalendarGrid({
                 editMode={editMode}
                 blockMode={mode === "block"}
                 key={room.key}
-                large={largeActive && isOpsLargeRoom(room.propertyName, room.displayRoomLabel)}
+                large={largeActive && isOpsLargeRoom(room)}
                 pendingMinStay={pendingMinStayByRoom.get(room.key) ?? EMPTY_ROW_PENDING}
                 pendingPrices={pendingPricesByRoom.get(room.key) ?? EMPTY_ROW_PENDING}
                 priceWinsOnly={priceWinsOnly || recentOnly}

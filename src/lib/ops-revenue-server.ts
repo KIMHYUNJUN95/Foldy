@@ -18,6 +18,7 @@ import {
 } from "@/lib/ops-revenue";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 import { buildOpsSalesSummary, defaultSalesExcluded, type SalesRawPayload } from "@/lib/ops-sales-summary";
+import { readOrgBuildingRules } from "@/lib/org-building-rules";
 import { ensureOpsStatsMonths, firstReservationMonth, readOpsStatsRows, type OpsStatsRow } from "@/lib/ops-stats";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -38,7 +39,7 @@ export type OpsRevenueProperty = {
   name: string;
   /** 객실 목록(카탈로그)의 방 수. */
   roomCount: number;
-  /** 합계에서 기본으로 빼는 건물(오쿠보B · 사노 — 판매 캘린더 매출 요약과 같다). */
+  /** 합계에서 기본으로 빼는 건물 — 회사 데이터(`properties.exclude_from_sales_total`), 판매 캘린더 매출 요약과 같다. */
   defaultExcluded: boolean;
   rooms: OpsRevenueRoom[];
 };
@@ -95,7 +96,7 @@ export async function getOpsRevenueData(
   const previousPieces = splitByMonth(previousRange);
   const everything: Piece[] = [...allMonths.map(monthPiece), ...rangePieces, ...previousPieces];
 
-  const { cache, inputs, summarize } = await createRevenueSummarizer(session.organization.id, everything, today);
+  const { cache, inputs, salesTotalExcluded, summarize } = await createRevenueSummarizer(session.organization.id, everything, today);
 
   const toRecord = (map: Map<string, RevenueCell>): OpsRevenueCells => Object.fromEntries(map);
   const sumPieces = (pieces: Piece[]) => {
@@ -128,7 +129,7 @@ export async function getOpsRevenueData(
     if (cacheKey.endsWith("|raw")) continue;
     for (const [key, cell] of result.rooms) if (cell.revenue > 0) withRevenue.add(key);
   }
-  const excluded = new Set(defaultSalesExcluded(inputs.properties));
+  const excluded = new Set(defaultSalesExcluded(inputs.properties, salesTotalExcluded));
   const properties: OpsRevenueProperty[] = inputs.properties.map((name) => {
     const rooms = inputs.rooms.filter((room) => room.propertyName === name && (room.inCatalog || withRevenue.has(room.key)));
     return {
@@ -198,7 +199,7 @@ export async function getOpsRevenueCompareData(
   const organizationId = session.organization.id;
   const supabase = getSupabaseServiceClient();
   // 첫 달 읽기는 요약기와 동시에(2026-10-19 속도 — 전에는 요약기 뒤에 직렬로 붙었다).
-  const [{ inputs, summarize }, firstMonth] = await Promise.all([
+  const [{ inputs, salesTotalExcluded, summarize }, firstMonth] = await Promise.all([
     createRevenueSummarizer(organizationId, everything, today),
     firstReservationMonth(supabase, organizationId),
   ]);
@@ -223,7 +224,7 @@ export async function getOpsRevenueCompareData(
     if (!room.inCatalog) continue;
     (rooms[room.propertyName] ??= []).push({ key: room.key, label: room.label ?? room.key });
   }
-  const excluded = new Set(defaultSalesExcluded(inputs.properties));
+  const excluded = new Set(defaultSalesExcluded(inputs.properties, salesTotalExcluded));
   return {
     a: args.a,
     aCells: sum(aPieces, "properties"),
@@ -283,7 +284,7 @@ async function readRoomFirstSale(
 export type DashboardOpsSummary = {
   month: string;
   today: string;
-  /** 고른 달 매출 합계(지난 날 실적 + 남은 날 예약 확정). 기본 제외 건물(오쿠보B · 사노)은 매출 화면처럼 뺀다. */
+  /** 고른 달 매출 합계(지난 날 실적 + 남은 날 예약 확정). 기본 제외 건물(회사 데이터 `properties.exclude_from_sales_total`)은 매출 화면처럼 뺀다. */
   revenue: number;
   /** 오늘(이번 달일 때)까지 실적 · 그 날짜. 지난 달이면 달 전체, 앞날이면 0 · null. */
   actualToDate: number;
@@ -336,11 +337,11 @@ export async function getDashboardOpsSummary(session: AppSession, monthArg?: str
   const monthWindow = monthPiece(month);
   const supabase = getSupabaseServiceClient();
   const monthInputs = readOpsSalesInputs({ concurrency: 4, organizationId, properties: [], supabase, window: monthWindow, withBlocks: false });
-  const [{ inputs, summarize }, raw] = await Promise.all([
+  const [{ inputs, salesTotalExcluded, summarize }, raw] = await Promise.all([
     createRevenueSummarizer(organizationId, pieces, today, { inputs: monthInputs, window: monthWindow }),
     monthInputs,
   ]);
-  const excluded = new Set(defaultSalesExcluded(inputs.properties));
+  const excluded = new Set(defaultSalesExcluded(inputs.properties, salesTotalExcluded));
   const included = inputs.properties.filter((name) => !excluded.has(name));
   const total = (piece: Piece | null) => {
     const cell = emptyCell();
@@ -427,6 +428,8 @@ async function createRevenueSummarizer(
   const partial = [...new Map(pieces.filter((piece) => !isFullMonth(piece)).map((piece) => [`${piece.start}|${piece.endExclusive}`, piece])).values()];
 
   // 객실 목록(건물 · 객실 행 순서) — 예약은 창 0일(오늘)만이라 거의 안 읽는다.
+  // 합계에서 기본으로 뺄 건물 — 회사 데이터(2026-12-07). 실패하면 빼는 건물 없음.
+  const rulesPromise = readOrgBuildingRules(supabase, organizationId);
   const catalogPromise = readOpsSalesInputs({ organizationId, properties: [], supabase, window: { endExclusive: today, start: today }, withBlocks: false });
   const statsPromise = (async () => {
     await ensureOpsStatsMonths(supabase, organizationId, fullMonths);
@@ -474,7 +477,7 @@ async function createRevenueSummarizer(
       return [`${piece.start}|${piece.endExclusive}`, rows] as const;
     }),
   );
-  const [catalog, statsRows, live] = await Promise.all([catalogPromise, statsPromise, livePromise]);
+  const [catalog, statsRows, live, rules] = await Promise.all([catalogPromise, statsPromise, livePromise, rulesPromise]);
 
   const rowsByPiece = new Map<string, OpsStatsRow[]>();
   for (const row of statsRows) {
@@ -539,7 +542,7 @@ async function createRevenueSummarizer(
     return result;
   };
 
-  return { cache, inputs: { properties, rooms }, summarize, supabase };
+  return { cache, inputs: { properties, rooms }, salesTotalExcluded: rules.salesTotalExcluded, summarize, supabase };
 }
 
 function setNew(map: Map<string, RevenueCell>, key: string): RevenueCell {

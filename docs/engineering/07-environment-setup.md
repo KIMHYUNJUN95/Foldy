@@ -1233,3 +1233,15 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
 - **운영 반영 순서(사용자 허락 뒤 · SQL Editor)** — 마이그레이션 적용 → **바로 이어서** 코드 배포. 그 사이 예전 앱의 「회사 만들기」(`createOrganization`, 플랫폼 운영자만)는 네 칸이 없어 23502(not null)로 실패한다 — **그 동안 회사를 만들지 않는다.** 반대 순서(코드 먼저)면 새 코드의 회사 만들기가 없는 칸 때문에 실패한다. 이 칸을 읽는 화면은 아직 없어 어느 순서든 화면 영향 없음.
 - **확인 SQL(읽기만)**: `select name, timezone, currency_code, country_code, default_locale from public.organizations;` — 모든 회사가 `Asia/Tokyo` · `JPY` · `JP` · `ko`. 로컬 · 시험 DB 역할 확인은 `scripts/dev/sql/0e-org-locale-checks.sql`(begin … rollback, 운영 금지).
 - **되돌리기**: 코드(회사 만들기의 네 칸)를 먼저 되돌린 뒤 마이그레이션 머리말의 SQL — 트리거 2개 · 함수 2개 drop → 네 칸 drop. 칸을 지우면 채운 값도 사라진다(지금은 모두 같은 값이라 다시 올리면 같아짐).
+
+### 회사별 건물 · 방 규칙 — `202612070002_org_building_rules` (2026-12-07, **운영 미적용**)
+
+`properties.exclude_from_urgent_vacant` · `properties.exclude_from_sales_total` · `rooms.is_large` (boolean not null default false). 새 정책 · grant · env 없음.
+코드에 박혀 있던 우리 회사 규칙(임박 빈방 제외 = 사노 · 매출 합계 제외 = 오쿠보B · 사노 · 큰방 = STAY ARI 101 · 102 · 201 · 202 · 302)을 대신한다.
+
+- **운영 반영 순서(사용자 허락 뒤 · SQL Editor)** — ① 마이그레이션 적용 → ② **우리 회사 시드 SQL**(한 번, `do $$` 블록 — 맨 위 `v_org` 에 우리 회사 id.
+  STAY ARI 건물이 정확히 1개 · 큰방 번호 5개가 다 맞지 않으면 예외로 아무것도 저장 안 함) → ③ 앱 배포. 앱이 먼저 나가면 칸을 못 읽어 **규칙 없이** 그린다
+  (임박 빈방에 사노 · 합계에 오쿠보B · 사노가 섞임 — 읽기 실패는 로그만, 화면은 안 깨짐). 마이그레이션만 먼저 나가는 것은 안전(예전 앱은 새 칸을 안 읽음).
+- **확인 SQL(읽기만)**: 시드 끝의 확인 SELECT — 켜진 건물 2줄(사노: 둘 다 · 오쿠보B: 합계만) · 큰방 5개 번호의 유닛.
+- **되돌리기**: 앱을 먼저 되돌린 뒤 마이그레이션 머리말의 SQL — `rooms.is_large` · `properties` 두 칸 drop. 칸을 지우면 설정 › 판매 캘린더에서 바꾼 값도 사라진다
+  (다시 올리면 시드를 다시 돌린다). 시드만 되돌리려면 세 칸을 그 회사에서 `false` 로.

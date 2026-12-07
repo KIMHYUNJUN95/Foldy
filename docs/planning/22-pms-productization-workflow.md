@@ -210,6 +210,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [x] 검사(Beds24 안전 감사 · RLS · 마이그레이션 영향) + 로컬 두 조직 시험 · 커밋 · 푸시 · 운영 마이그레이션 · 운영 동기화 정상 확인 — 2026-12-03~05: 운영 마이그레이션 6개 적용 · 배포 · 웹훅 · 크론 · 정합 정상, 동기화 커서 전진 확인(2026-12-05)
 
 **0-D 건물 정보를 데이터로** (대 · Opus)
+- [x] (2026-12-07 앞당김, 작업 트리 `org-building-rules` · 커밋 전) 판매 캘린더 규칙 셋(임박 빈방 제외 · 매출 합계 제외 · 큰방)을 `properties` 두 칸 · `rooms.is_large` 로 — 마이그레이션 `202612070002` · 설정 › 판매 캘린더 · 시드는 운영 적용 때. 건물 칸 둘은 `buildings` 가 생기면 옮긴다(17c §2-2)
 - [ ] 숙소(건물) 데이터에 표시 이름 ko · ja · en · 정렬 순서 · 지도 · 위치 · 건물 키, 우리 조직 값 백필
 - [ ] `localizeBuildingName()` · `useBuildingName()` · `CALENDAR_BUILDING_ORDER` · `property-locations` · `property-map-links` · `ops-large-rooms` 등이 데이터를 읽게 (정규화 모듈 `room-label-normalization` 을 가져다 쓰는 파일 114개 · 그중 테스트 7개, 2026-12-01 작업 트리 b1997dd4 기준 다시 셈 — 부록 17c 의 122개는 그 전 값 · 범위는 K3)
 - [ ] 이름 글자로 묶인 표를 숙소 id 로: `reservations.room_label` · `property_operation_infos.canonical_name` · `cleaning_room_settings.room_key` · `linen_items.building_name` · 체크인 `property_key`

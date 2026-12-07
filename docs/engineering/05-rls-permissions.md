@@ -2602,3 +2602,30 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 테스트: `src/lib/__tests__/sales-calendar-rules-actions.test.ts`(권한 없음 · 로그인 없음 · 플랫폼 문맥 → forbidden, 이상한 입력 · 빈 배열 → invalid, 다른 회사 · 보관한 건물 · 배열 중 하나라도 다른 회사 → not_found,
   행 유닛 전부 같이 바뀜, 저장 실패 → save_failed).
 - 읽기(`readOrgBuildingRules`)도 보관한(archived) 건물의 표시는 무시한다.
+
+## 보안 점검 「낮음」 5개 수정(2026-12-07) (`202612070003` · `202612070004` · `202612070005`, **운영 미적용**)
+
+2026-11-26 보안 점검의 「낮음」 다섯 개. 기준: 다른 회사가 오늘 가입해도 안전한가(회사 분리 · 회사별 한도).
+
+1. **지운 게시글 첨부(`202612070003_board_attachments_live_posts_only`)** — 게시글 지우기는 소프트 삭제(`deleted_at`)라 파일이 남는다.
+   앱의 서명 주소(`getBoardAttachmentDownloadUrl`, service role)는 지운 글을 이미 거절했지만, `board-attachments` 읽기 정책(202606250001)이
+   「그 조직 활성 멤버」만 봐서 같은 조직 사람이 사용자 키로 storage API(createSignedUrl · download · list)를 직접 부르면 받을 수 있었다.
+   새 읽기 정책 `board attachments: members can read live post files` = 활성 멤버 **AND** ( 지우지 않은 같은 조직 글의 폴더 **OR** 내가 1시간 안에 올린 파일 ).
+   두 번째 갈래는 글 저장 실패 때 `removeBoardUploads` 가 방금 올린 내 파일을 지우려면 행이 보여야 해서다(202611240001 request-images 와 같은 1시간).
+   올리기 · 지우기 정책은 그대로. 로컬(local-sb) 확인: 같은 조직 다른 사람 = 살아 있는 글 첨부만, 올린 사람 = 그것 + 1시간 안 내 파일, 지운 글 · 2시간 전 고아 파일 = 안 보임.
+2. **Beds24 수신 기록 보관(`202612070004_beds24_webhook_events_retention`)** — 정리 없이 쌓이던 `beds24_webhook_events` 를 매일(도쿄 04:40) 정리:
+   30일 지난 원문(`raw_payload` · `content_type`) 비우기 · 180일 지난 줄 지우기 · 한 번에 각 50,000줄. 함수 `prune_beds24_webhook_events` 는 service_role 만.
+   Beds24 를 부르지 않는다(폴링 없음). 저장 원문 20,000자 상한은 2026-11-26 부터 이미 있다(`capRejectedBody`).
+3. **`/api/client-errors`** — 횟수 제한(IP 당 10분 60번, `RATE_LIMITS.client_error`)은 2026-12-02 부터 있었다. 이번에 본문 크기를 **읽기 전에** 막는다:
+   content-length 가 16KB 를 넘으면 413, 길이를 안 밝힌 본문도 16KB(바이트)를 넘는 순간 읽기를 멈추고 413. 클라이언트(`client-error-report.ts`)는 message 1,000자 · stack 4,000자로 잘라 보낸다.
+4. **번역 한도(`202612070005_translation_cap_keep_existing_orgs`)** — 회사별 한도 칸(`organization_settings.translation_monthly_char_cap`)은 2026-12-02 부터 있었지만
+   비면 플랫폼 전체(450,000자)라 새 회사 하나가 공용 DeepL 몫을 다 쓸 수 있었다. 이제 비면 회사 몫 100,000자(`DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS`).
+   기존 회사는 마이그레이션이 450,000 을 적어 예전 그대로 — **처음 한 번만 · 기준 시각 이전 회사만**(`organizations.created_at < 2026-12-08 00:00 도쿄`,
+   회사 id 를 박지 않음). 배포 뒤 다시 돌려도 그 뒤 가입한 회사는 채우지 않는다. 되돌리기 SQL(450000 → null)은 관리자가 일부러 450000 을 적은 회사도 null 로 만든다.
+   읽기 실패는 닫힌 쪽: 회사 설정을 못 읽으면 칸이 빈 것으로 봐 100,000자, 회사 사용량을 못 읽으면 플랫폼 전체 사용량을 그 회사 사용량으로 센다(`createTranslationBudget`).
+5. **`/admin` 홈** — 회사 없는 세션(플랫폼 관리자, `organization.id = "platform"`)에서 운영 요약(`getDashboardOpsSummary`)을 부르고 실시간 구독을 `"platform"` 으로 열던 것을
+   `hasOrganizationContext` 로 막았다(데이터 노출은 없었다 — 쿼리가 uuid 오류로 실패). `/onboarding` 으로 보내지 않는다(플랫폼 관리자 도착 화면이 /admin → 되돌이 고리).
+
+- **운영 반영 순서**: ① `202612070005`(앱 배포 **전** — 새 앱이 먼저 나가면 그 사이 기존 회사가 100,000자로 묶인다. 이 파일만 먼저여도 예전 앱 동작 그대로)
+  ② `202612070003` · `202612070004`(아무 때나, 앱과 무관) ③ 앱 배포.
+- 테스트: `src/lib/__tests__/security-low-2026-12-07-migrations.test.ts` · `client-errors-route.test.ts` · `admin-home-org-context.test.ts` · `org-settings.test.ts` · `review-translate-hardening.test.ts`.

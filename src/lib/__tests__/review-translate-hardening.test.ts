@@ -208,7 +208,8 @@ describe("손님 메시지 번역 사용량(translation_usage) 합치기 — 202
     const calls = withRpc(async () => ({ data: 449_995, error: null }));
     const out = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "hello world" });
     expect(out).toEqual({ status: "unavailable", reason: "budget_exhausted" });
-    expect(calls).toEqual(["translation_usage_since"]);
+    // 설정 행이 없는 회사 = 새 회사 몫(2026-12-07) → 회사 합도 읽는다.
+    expect(calls).toEqual(["translation_usage_since", "translation_usage_since_org"]);
   });
 
   it("함수를 못 읽으면 리뷰 번역은 예전처럼 리뷰 글자만으로 세고(멈추지 않음), 손님 메시지(strict)는 멈춘다", async () => {
@@ -249,10 +250,18 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
     return calls;
   }
 
-  it("회사 한도가 없으면 회사 쪽은 읽지 않는다(지금 질의 그대로)", async () => {
-    const calls = withDb([], { translation_usage_since: 100 });
+  it("회사 한도가 플랫폼과 같으면(기존 회사 450,000) 회사 쪽은 읽지 않는다", async () => {
+    const calls = withDb([{ organization_id: ORG, translation_monthly_char_cap: 450_000 }], { translation_usage_since: 100 });
     expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(true);
     expect(calls).toEqual(["translation_usage_since"]);
+  });
+
+  it("설정 행이 없는 새 회사는 회사 몫(10만 자)으로 막는다 — 공용 한도가 남아 있어도(2026-12-07)", async () => {
+    const calls = withDb([], { translation_usage_since: 120_000, translation_usage_since_org: 99_990 });
+    const budget = createTranslationBudget({ organizationId: ORG });
+    expect(await budget.reserve(10)).toBe(true); // 99,990 + 10 = 100,000
+    expect(await budget.reserve(1)).toBe(false);
+    expect(calls).toContain("translation_usage_since_org");
   });
 
   it("회사 한도가 낮으면 그 회사 합(리뷰 + 손님 메시지)으로 막는다 — 다른 회사 리뷰는 안 센다", async () => {

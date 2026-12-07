@@ -182,7 +182,7 @@ pg_cron 마이그레이션 4개(`202609300004_beds24_tick_cron.sql:40`, `2026100
 | --- | --- | --- | --- |
 | `organization_id` | uuid PK · FK organizations on delete cascade | | |
 | `guest_ai_monthly_cap_micro_usd` | bigint null, check ≥ 0 | null | null = 플랫폼 기본(env) 사용 |
-| `translation_monthly_char_cap` | integer null, check ≥ 0 | null | null = 플랫폼 기본 사용 |
+| `translation_monthly_char_cap` | integer null, check ≥ 0 | null | null = 플랫폼 기본 사용 → **2026-12-07 부터 새 회사 몫 100,000자**(기존 회사는 `202612070005` 가 450,000 적음, 05-rls 「보안 점검 「낮음」 5개 수정」) |
 | `recruit_ingest_enabled` | boolean not null | false | 채용 지원서 받기 켜기 |
 | `guest_messages_send_enabled` | boolean not null | false | 손님 메시지 실제 발송(env AND) |
 | `beds24_webhook_capture_messages` | boolean not null | false | 웹훅 메시지 원문 기록(env AND) |

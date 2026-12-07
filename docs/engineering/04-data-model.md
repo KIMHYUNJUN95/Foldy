@@ -549,6 +549,7 @@ Notes:
 - This is platform/operational data, not org business data: readable only by platform admins, writable only by the service role (webhook + cron paths).
 - `booking_summary` is intentionally a compact summary, NOT the full raw payload — enough to trace a specific reservation without storing bulk PII. The full payload still lives in `reservations.raw_payload` for recovered rows.
 - Written by `src/lib/beds24/webhook-events.ts` from the webhook route and the reconciliation route; logging failures are swallowed and never block the ingestion response.
+- **보관 기간(2026-12-07, `202612070004_beds24_webhook_events_retention`, 운영 미적용):** 매일 도쿄 04:40 pg_cron `beds24-webhook-events-retention` 이 `public.prune_beds24_webhook_events(30, 180, 50000)` 을 부른다 — 30일 지난 줄의 `raw_payload` · `content_type` 을 비우고(줄은 남김), 180일 지난 줄을 지운다. 한 번에 각 50,000줄까지(밀리면 다음 날). 회사 구분 없이 표 전체. 함수는 service_role 만(anon · authenticated 실행 권한 없음). 부분 인덱스 `beds24_webhook_events_raw_received_idx (received_at) where raw_payload is not null`. 저장 원문 상한(20,000자, `capRejectedBody`)은 2026-11-26 부터 앱이 건다.
 
 ## cleaning_sessions
 
@@ -1376,7 +1377,7 @@ Indexes: `board_posts_feed_idx (organization_id, created_at desc) where deleted_
 
 > 별도 mention 테이블 미사용: UUID 배열 컬럼 + GIN 인덱스로 충분, 알림은 시점에 발송하므로 영속 관계 불필요.
 
-Storage: 이미지 → `request-images` 버킷 (`board-posts/` / `board-comments/` 서브폴더, part_time_staff 허용). 첨부 파일 → `board-attachments` 버킷 (private, 서명 URL 방향). 경로: `{org_id}/{post_id}/{filename}`.
+Storage: 이미지 → `request-images` 버킷 (`board-posts/` / `board-comments/` 서브폴더, part_time_staff 허용). 첨부 파일 → `board-attachments` 버킷 (private, 서명 URL 방향). 경로: `{org_id}/{post_id}/{filename}`. 읽기 정책(2026-12-07 `202612070003`, 운영 미적용)은 지우지 않은(`deleted_at is null`) 같은 조직 글의 폴더 + 내가 1시간 안에 올린 파일만 — 지운 글의 첨부는 사용자 키로 못 받는다(파일은 저장소에 남음).
 
 Permissions: 전체 활성 멤버 (part_time_staff 포함) → SELECT·INSERT. 작성자 또는 owner/office_admin → UPDATE·DELETE.
 
@@ -2891,7 +2892,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   | 칸 | 기본 | 뜻 |
   | --- | --- | --- |
   | `guest_ai_monthly_cap_micro_usd` bigint null | null | 이 회사 AI 답장 도우미 한 달 상한. null = 플랫폼 기본(env `GUEST_AI_MONTHLY_CAP_USD`). 플랫폼 상한을 넘을 수 없다 |
-  | `translation_monthly_char_cap` int null | null | 이 회사 번역 한 달 글자 상한. null = 450,000(플랫폼 전체와 같음) |
+  | `translation_monthly_char_cap` int null | null | 이 회사 번역 한 달 글자 상한. null = **새 회사 몫 100,000**(`DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS`, 2026-12-07 — 예전엔 450,000 = 플랫폼 전체). 2026-12-07 이전에 있던 회사는 `202612070005`(운영 미적용)가 450,000 을 적어 예전 그대로 |
   | `recruit_ingest_enabled` bool | false | 채용 지원서를 이 회사로 받는다(정확히 한 회사만 켤 것) |
   | `recruit_firestore_project_id` text null | null | (2026-12-03 `202612030101`) 이 회사 지원서를 읽어 올 Firebase 프로젝트 id. 없으면 받지 않음. `recruit_ingest_enabled = true` 면 꼭 있어야 함(제약) |
   | `recruit_site_url` text null (https, ≤ 300자) | null | (2026-12-03) 채용 콘솔 「채용 사이트」 링크. 없으면 「연결 안 됨」 |

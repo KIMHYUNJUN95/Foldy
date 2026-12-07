@@ -60,8 +60,9 @@ export function reportClientError(error: unknown, source: string): void {
         keepalive: true,
         body: JSON.stringify({
           source,
-          message,
-          stack,
+          // 서버가 받는 길이(message 1000 · stack 4000)로 먼저 자른다 — 본문 16KB 를 넘으면 통째로 버려진다(413).
+          message: message.slice(0, 1000),
+          stack: stack?.slice(0, 4000) ?? null,
           digest,
           path: window.location.pathname,
           platform: clientPlatform(),

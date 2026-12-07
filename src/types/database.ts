@@ -9572,6 +9572,14 @@ export type Database = {
         }
         Returns: { failures: number; locked: boolean; locked_now: boolean }[]
       }
+      prune_beds24_webhook_events: {
+        Args: {
+          p_batch?: number
+          p_keep_days?: number
+          p_raw_days?: number
+        }
+        Returns: Json
+      }
       take_rate_limit: {
         Args: {
           p_action: string

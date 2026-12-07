@@ -105,12 +105,17 @@ export function guestAiCapAllows(input: {
 // ── 번역 한도 두 겹 ────────────────────────────────────────────────────────────
 /** DeepL 무료 50만 자에 대한 안전 여유 — 모든 회사가 키 하나를 같이 쓴다. */
 export const PLATFORM_TRANSLATION_MONTHLY_CHARS = 450_000;
+/**
+ * 칸이 비었을 때(새 회사 · 행 없음) 회사 몫(2026-12-07) — 한 회사가 공용 한도를 다 써서 다른 회사 번역을 멈추지 못하게.
+ * 이미 있던 회사는 202612070005 가 450,000 을 적어 예전 그대로다.
+ */
+export const DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS = 100_000;
 
 export type TranslationCaps = { orgCap: number; platformCap: number };
 
 export function resolveTranslationCaps(orgCap: number | null): TranslationCaps {
   const platform = PLATFORM_TRANSLATION_MONTHLY_CHARS;
-  const org = orgCap == null ? platform : Math.min(Math.max(0, orgCap), platform);
+  const org = Math.min(Math.max(0, orgCap ?? DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS), platform);
   return { orgCap: org, platformCap: platform };
 }
 

@@ -12,6 +12,8 @@ import {
   guestAiCapAllows,
   resolveTranslationCaps,
   translationBudgetAllows,
+  DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS,
+  PLATFORM_TRANSLATION_MONTHLY_CHARS,
 } from "@/lib/org-settings-model";
 
 // PMS 0-A-1 — 회사별 설정(organization_settings) 순수 판정. 문서 17a 「0-A ③」.
@@ -114,8 +116,17 @@ describe("AI 한도 두 겹", () => {
 });
 
 describe("번역 한도 두 겹", () => {
-  it("회사 한도가 없으면 45만 자", () => {
-    expect(resolveTranslationCaps(null)).toEqual({ orgCap: 450_000, platformCap: 450_000 });
+  it("회사 한도가 없으면(새 회사) 회사 몫 10만 자 — 한 회사가 공용 45만 자를 다 쓰지 못한다(2026-12-07)", () => {
+    expect(DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS).toBe(100_000);
+    expect(DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS).toBeLessThan(PLATFORM_TRANSLATION_MONTHLY_CHARS);
+    expect(resolveTranslationCaps(null)).toEqual({ orgCap: 100_000, platformCap: 450_000 });
+    const caps = resolveTranslationCaps(null);
+    expect(translationBudgetAllows({ globalUsed: 99_000, orgUsed: 99_000, add: 1_000, caps })).toBe(true);
+    expect(translationBudgetAllows({ globalUsed: 99_001, orgUsed: 99_001, add: 1_000, caps })).toBe(false);
+  });
+
+  it("값을 적은 회사(기존 회사 = 450,000, 202612070005)는 예전 판정 그대로", () => {
+    expect(resolveTranslationCaps(450_000)).toEqual({ orgCap: 450_000, platformCap: 450_000 });
   });
 
   it("회사 한도는 45만 자를 넘지 못한다", () => {
@@ -130,8 +141,8 @@ describe("번역 한도 두 겹", () => {
     expect(translationBudgetAllows({ globalUsed: 449_500, orgUsed: 0, add: 1_000, caps })).toBe(false);
   });
 
-  it("회사가 하나뿐이면 지금 판정(전체 450,000)과 같다", () => {
-    const caps = resolveTranslationCaps(null);
+  it("기존 회사(450,000 을 적음)가 하나뿐이면 예전 판정(전체 450,000)과 같다", () => {
+    const caps = resolveTranslationCaps(450_000);
     for (const used of [0, 449_000, 449_001, 500_000]) {
       expect(translationBudgetAllows({ globalUsed: used, orgUsed: used, add: 1_000, caps })).toBe(used + 1_000 <= 450_000);
     }

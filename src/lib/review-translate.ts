@@ -151,7 +151,7 @@ export type TranslationBudget = { reserve(chars: number): Promise<boolean>; refu
 
 /**
  * 두 겹 한도(PMS 0-A-1 ③): 플랫폼 전체 450,000자(모든 회사가 DeepL 키 하나를 같이 씀) + 회사 한도
- * (`organization_settings.translation_monthly_char_cap`, 비면 플랫폼과 같음 · 플랫폼보다 클 수 없음).
+ * (`organization_settings.translation_monthly_char_cap`, 비면 새 회사 몫 `DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS` · 플랫폼보다 클 수 없음).
  * 회사 한도가 플랫폼과 같으면 회사 합 ≤ 전체 합이라 회사 쪽은 읽지 않는다 — 지금 동작 · 질의 그대로.
  */
 export function createTranslationBudget(options: { strict?: boolean; organizationId?: string } = {}): TranslationBudget {

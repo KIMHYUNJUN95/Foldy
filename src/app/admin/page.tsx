@@ -4,7 +4,7 @@ import { DashboardHome } from "@/components/admin/dashboard-home";
 import { hasAdminWebAccess } from "@/config/capabilities";
 import { getDictionary } from "@/lib/i18n";
 import { getOnboardingState } from "@/lib/onboarding";
-import { getCurrentAppSession } from "@/lib/session";
+import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getAdminDashboard } from "@/lib/admin-dashboard";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { LiveRefresh } from "@/components/shared/live-refresh";
@@ -35,7 +35,10 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const dictionary = getDictionary(locale);
   const localeTag = locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US";
   // 운영 관리자는 시안대로 숫자 줄 + 매출 · 가동률 · 최근 6개월(화이트 리디자인 2026-10-09). 실패해도 홈은 열린다.
-  const isOpsAdmin = Boolean(session.organization) && canAccessOpsAdmin(session);
+  // 회사 없는 세션(플랫폼 관리자 — organization.id "platform")은 회사 데이터 · 실시간 구독을 열지 않는다(2026-12-07).
+  // /onboarding 으로 보내지 않는다 — 플랫폼 관리자 도착 화면이 /admin 이라 되돌이 고리가 된다.
+  const hasOrg = hasOrganizationContext(session);
+  const isOpsAdmin = hasOrg && canAccessOpsAdmin(session);
   // 제목은 인사말 대신 도쿄 오늘 날짜(2026-11-13) — ko 「11월 13일 목요일」 · en 「Thursday, November 13」 · ja 「11月13日(木)」.
   const todayTitle = new Intl.DateTimeFormat(
     localeTag,
@@ -61,9 +64,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       title={todayTitle}
     >
       {/* 하루 첫 진입 모션(약 1.8초) — 시안 Motion-PC-Entry-PC */}
-      {session.organization ? <Beds24LiveRefresh kinds={LIVE_KINDS} organizationId={session.organization.id} /> : null}
+      {hasOrg ? <Beds24LiveRefresh kinds={LIVE_KINDS} organizationId={session.organization.id} /> : null}
       {/* 오늘 할 일 · 요청 · 근태 확인 카드 — 2026-10-29 */}
-      {session.organization ? (
+      {hasOrg ? (
         <LiveRefresh
           sources={[
             ...taskLiveSources(session.organization.id, session.user.id),

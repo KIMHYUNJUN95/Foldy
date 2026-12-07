@@ -96,33 +96,20 @@ function keysFor(key: FeatureKey): FeatureKey[] {
 }
 
 async function attemptFilter(db: AnyClient, key: FeatureKey, ids: string[]): Promise<Attempt<Set<string>>> {
-  try {
-    const { data, error } = await db
-      .from("organization_features")
-      .select("organization_id, feature_key, enabled")
-      .in("organization_id", ids)
-      .in("feature_key", keysFor(key));
-    if (error) {
-      if (isMissingFeatureTableError(error.code)) {
-        console.warn("[features] table missing — legacy (all on)", { key });
-        return { ok: true, value: new Set(ids) };
-      }
-      return { ok: false, code: error.code ?? "unknown" };
-    }
-    const byOrg = new Map<string, FeatureRow[]>();
-    for (const row of (data as (FeatureRow & { organization_id: string })[] | null) ?? []) {
-      const list = byOrg.get(row.organization_id) ?? [];
-      list.push(row);
-      byOrg.set(row.organization_id, list);
-    }
-    return { ok: true, value: new Set(ids.filter((id) => resolveEnabledFeatures(byOrg.get(id) ?? []).includes(key))) };
-  } catch {
-    return { ok: false, code: "exception" };
+  // 회사마다 `.eq(organization_id)` 로 따로 읽는다(PMS 0-F 조직 조건 가드 — `.in` 은 여러 회사를 여는 약한 조건). cron 한 번에
+  // 들어오는 회사 수는 작다(예약 · 알림이 있는 회사만). 하나라도 오류면 전체를 오류로 — 호출부가 이번 실행을 건너뛴다.
+  const results = await Promise.all(ids.map((id) => attemptRead(db, id)));
+  const enabled = new Set<string>();
+  for (let i = 0; i < ids.length; i += 1) {
+    const result = results[i];
+    if (!result.ok) return { ok: false, code: result.code };
+    if (keysFor(key).every((k) => result.value.includes(k))) enabled.add(ids[i]);
   }
+  return { ok: true, value: enabled };
 }
 
 /**
- * cron 용 — 주어진 회사들 중 `key` 가 켜진 회사(Set), 또는 읽기 오류(`ok: false`). 회사가 많아도 읽기 한 번(`in`),
+ * cron 용 — 주어진 회사들 중 `key` 가 켜진 회사(Set), 또는 읽기 오류(`ok: false`). 회사마다 읽기 한 번(`.eq`),
  * 오류면 한 번 더. **오류일 때 호출부는 아무 행도 닫지 않는다** — 이번 실행을 건너뛴다(파일 머리).
  */
 export async function filterOrganizationsWithFeature(

@@ -272,7 +272,7 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/projects.ts", table: "project_sections", fn: "getProjectDetail", count: 1, verdict: "부모로 확인", area: "나머지", reason: "자식 표 — 부모 행이 세션 조직인지 먼저 확인했는지" },
   { file: "src/lib/projects.ts", table: "tasks", fn: "getVisibleProjects", count: 1, verdict: "고침", area: "나머지", reason: "사용자 클라이언트 — RLS 가 소속 조직 전부를 연다, 조건 추가" },
   { file: "src/lib/recruit/ingest.ts", table: "job_applications", fn: "ingestJobApplication", count: 1, verdict: "고침(확인 필요)", area: "나머지", reason: "insert 값의 organization_id 뒤에 펼침(...) — 덮어쓸 수 있음(키를 맨 뒤로)" },
-  { file: "src/lib/recruit/ingest.ts", table: "organization_settings", fn: "resolveRecruitTarget", count: 1, verdict: "연결 단위", area: "나머지", reason: "채용 연동 대상 조직 찾기(설정 하나) — 연결 단위" },
+  { file: "src/lib/recruit/ingest.ts", table: "organization_settings", fn: "resolveRecruitTargetResult", count: 1, verdict: "연결 단위", area: "나머지", reason: "채용 연동 대상 조직 찾기(설정 하나) — 연결 단위" },
   { file: "src/lib/review-translate.ts", table: "external_reviews", fn: "currentSourceHashes", count: 1, verdict: "고침", area: "메시지", reason: "서비스 롤 — 조직 조건 추가(id 로만 찾음)" },
   { file: "src/lib/review-translate.ts", table: "external_reviews", fn: "translateReviewPart", count: 1, verdict: "고침", area: "메시지", reason: "읽은 뒤 코드에서 조직 비교 — 쿼리 조건으로 옮김" },
   { file: "src/lib/review-translate.ts", table: "review_translations", fn: "getStoredTranslationsForReviews", count: 1, verdict: "고침", area: "메시지", reason: "서비스 롤 — 조직 조건 추가(id 로만 찾음)" },

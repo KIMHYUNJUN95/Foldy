@@ -222,7 +222,7 @@ describe("cron 용 — filterOrganizationsWithFeature", () => {
       ok: false,
       code: "57014",
     });
-    expect(counter.reads).toBe(2);
+    expect(counter.reads).toBe(4); // 회사마다 .eq 로 읽기(2곳) × 한 번 더
     expect(await filterOrganizationsWithFeature(failingDb("throw"), "tasks", [A])).toEqual({ ok: false, code: "exception" });
   });
 });

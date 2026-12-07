@@ -57,16 +57,14 @@ export async function POST(request: NextRequest) {
   if (!reportOrgs.ok) {
     // 스위치를 못 읽었다 — 잠깐의 오류를 영구 `failed` 로 남기지 않는다. 가져간 예약을 'scheduled' 로 되돌려 다음 틱이
     // 다시 가져가게 하고 5xx 로 답한다. 되돌리기도 실패하면 10분 뒤 claim 함수의 「멈춤」 정리(`stuck`)가 닫는다.
-    if (rows.length > 0) {
+    for (const row of rows) {
       const { error } = await supabase
         .from("task_report_schedules")
         .update({ status: "scheduled", claimed_at: null })
-        .in(
-          "id",
-          rows.map((row) => row.id),
-        )
+        .eq("id", row.id)
+        .eq("organization_id", row.organization_id)
         .eq("status", "sending");
-      if (error) console.error("[report-tick] release after feature read failure failed", { code: error.code });
+      if (error) console.error("[report-tick] release after feature read failure failed", { id: row.id, code: error.code });
     }
     return NextResponse.json({ ok: false, error: "feature_check_failed", released: rows.length }, { status: 503 });
   }

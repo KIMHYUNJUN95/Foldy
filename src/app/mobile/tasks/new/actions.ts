@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createTaskRecord } from "@/lib/task-create";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 
@@ -27,6 +28,10 @@ export async function quickCreateTask(formData: FormData) {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
   }
 
   const title = cleanText(formData.get("title"));
@@ -70,6 +75,10 @@ export async function quickCreateTodayTask(formData: FormData) {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
   }
 
   const title = cleanText(formData.get("title"));
@@ -118,6 +127,10 @@ export async function quickCreateTomorrowTask(formData: FormData) {
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
   }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
+  }
 
   const title = cleanText(formData.get("title"));
   if (!title) {
@@ -165,6 +178,10 @@ export async function createTask(formData: FormData) {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
   }
 
   // 검사 · 저장은 공용 `createTaskRecord`(손님 메시지 「업무 만들기」와 같은 함수, 2026-11-13) — 폼 값만 읽고 결과를 예전 주소로 보낸다.

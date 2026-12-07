@@ -48,6 +48,7 @@ import {
   skipOccurrenceIfOpen,
 } from "@/lib/task-occurrences";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { isOwnerOrPlatformDeveloper } from "@/config/roles";
 import {
   cleanupRemovedTaskImages,
@@ -84,7 +85,7 @@ const CONSOLE_PATH = "/admin/tasks";
 // 결과를 돌려주는 콘솔 액션(리다이렉트 없음)용 세션 + 조직 컨텍스트 가드.
 async function resolveSession(): Promise<Session | null> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return null;
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return null;
   return session;
 }
 
@@ -1643,7 +1644,7 @@ export type ConsoleTaskDetailResult =
 
 export async function getConsoleTaskDetail(taskId: string): Promise<ConsoleTaskDetailResult> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false, error: "auth" };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return { ok: false, error: "auth" };
   const task = await getTaskDetail(session, taskId);
   if (!task) return { ok: false, error: "not_found" };
   return { ok: true, task };

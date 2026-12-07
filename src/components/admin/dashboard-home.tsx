@@ -347,6 +347,8 @@ function QueueBlock({
       <div className="dh-grid">
         <CleaningLiveCard cleaning={data.cleaning} locale={locale}>
           {/* 오늘 할 일은 진행 중 청소 아래 왼쪽 칸(2026-11-13) — 오른쪽은 요청만. 누르면 바로 완료. */}
+          {/* 할 일 기능이 꺼진 회사(D11)는 todos 가 null — 카드째 그리지 않는다. */}
+          {data.todos ? (
           <DashboardTodos
             copy={{
               todoDoneToast: c.todoDoneToast,
@@ -359,6 +361,7 @@ function QueueBlock({
             }}
             todos={data.todos}
           />
+          ) : null}
         </CleaningLiveCard>
         <div className="dh-col5">
           <div className="dh-ch">

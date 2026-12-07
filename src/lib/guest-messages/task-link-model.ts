@@ -17,15 +17,27 @@ export function isLinkTargetType(value: unknown): value is LinkTargetType {
 }
 
 /** 이 사람이 메시지에서 만들 수 있는 업무 — 화면(버튼 · 시트)과 서버 가드가 같은 판정을 쓴다. */
-export function creatableKinds(capabilities: readonly string[]): LinkTargetType[] {
+/**
+ * `tasksEnabled` — 이 회사에서 할 일 기능이 켜져 있는가(D11 회사별 기능 스위치). 꺼져 있으면 「할 일」 종류를 빼서
+ * 화면에 안 보이고 서버도 만들지 않는다. 부르는 쪽이 `sessionHasFeature(session, "tasks")` 를 넘긴다.
+ */
+export function creatableKinds(
+  capabilities: readonly string[],
+  options: { tasksEnabled: boolean },
+): LinkTargetType[] {
   if (!capabilities.includes("guest_messages.view")) return [];
-  const out: LinkTargetType[] = ["maintenance", "lost_found", "task"];
+  const out: LinkTargetType[] = ["maintenance", "lost_found"];
+  if (options.tasksEnabled) out.push("task");
   if (capabilities.includes("complaint.write")) out.push("complaint");
   return out;
 }
 
-export function canCreateKind(capabilities: readonly string[], kind: LinkTargetType): boolean {
-  return creatableKinds(capabilities).includes(kind);
+export function canCreateKind(
+  capabilities: readonly string[],
+  kind: LinkTargetType,
+  options: { tasksEnabled: boolean },
+): boolean {
+  return creatableKinds(capabilities, options).includes(kind);
 }
 
 // ── 미리 채움 ────────────────────────────────────────────────────────────────

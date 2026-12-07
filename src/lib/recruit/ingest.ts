@@ -2,6 +2,7 @@ import "server-only";
 import { normalizeApplication, type NormalizedApplication, type RecruitSource } from "@/lib/recruit/payload";
 import { isAllowedResumeSourceUrl } from "@/lib/recruit/resume-source";
 import { pickRecruitTarget, type RecruitTarget } from "@/lib/org-settings-model";
+import { tryReadOrganizationFeatures } from "@/lib/features";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -39,8 +40,20 @@ export type IngestResult =
  * 3. env `RECRUIT_ORGANIZATION_ID` · `RECRUIT_FIRESTORE_PROJECT_ID` 는 있으면 설정과 **같아야** 한다(다르면 멈춤).
  *    env 의 서비스 계정 · API 키는 한 프로젝트용이라, 설정이 다른 회사를 가리키면 섞인다.
  * 4. 표 읽기 오류는(표가 없을 때 포함) 모두 **거부**(닫힌 쪽).
+ * 5. 그 회사에서 채용 기능(`organization_features` · D11)이 **꺼진 것이 확인되면** 거부. 스위치를 못 읽으면(한 번 더 읽어도
+ *    실패) `retryable` — 받기 API 는 503(채용 사이트 함수가 다시 보낸다), 동기화 cron 은 이번 실행을 건너뛴다.
+ *    잠깐의 오류를 「연결 안 됨」으로 보고하지 않는다.
  */
+export type RecruitTargetResolution =
+  | { ok: true; target: RecruitTarget }
+  | { ok: false; reason: "not_connected" | "feature_off" | "feature_check_failed" };
+
 export async function resolveRecruitTarget(): Promise<RecruitTarget | null> {
+  const resolved = await resolveRecruitTargetResult();
+  return resolved.ok ? resolved.target : null;
+}
+
+export async function resolveRecruitTargetResult(): Promise<RecruitTargetResolution> {
   const supabase = getSupabaseServiceClient();
   const enabled = await supabase
     .from("organization_settings")
@@ -49,7 +62,7 @@ export async function resolveRecruitTarget(): Promise<RecruitTarget | null> {
     .limit(2);
   if (enabled.error) {
     console.error("[recruit/ingest] organization_settings lookup failed — refusing:", enabled.error.code ?? "unknown");
-    return null;
+    return { ok: false, reason: "not_connected" };
   }
   const pick = pickRecruitTarget({
     enabled: (enabled.data ?? []).map((row) => ({
@@ -61,9 +74,20 @@ export async function resolveRecruitTarget(): Promise<RecruitTarget | null> {
   });
   if (!pick.ok) {
     console.error(`[recruit/ingest] no recruit target — refusing (${pick.reason}). See docs/product/30-recruit-workflow.md.`);
-    return null;
+    return { ok: false, reason: "not_connected" };
   }
-  return pick.target;
+  // 회사별 기능 스위치(D11) — 그 회사에서 채용 기능이 꺼진 것이 확인되면 받지 않는다(받기 API · 동기화 cron · 백필 모두 여기를
+  // 지난다). 표 없음은 지금 동작 그대로(켬). 그 밖의 읽기 오류는 거부하되 「다시 시도」로 돌려준다.
+  const features = await tryReadOrganizationFeatures(supabase, pick.target.organizationId);
+  if (!features.ok) {
+    console.error("[recruit/ingest] feature switch read failed — retry later.");
+    return { ok: false, reason: "feature_check_failed" };
+  }
+  if (!features.features.includes("recruit")) {
+    console.error("[recruit/ingest] recruit feature is off for the target organization — refusing.");
+    return { ok: false, reason: "feature_off" };
+  }
+  return { ok: true, target: pick.target };
 }
 
 /**

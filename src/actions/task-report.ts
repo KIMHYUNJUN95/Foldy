@@ -4,6 +4,7 @@ import { logDailyReportSent, postDailyReportToSlack } from "@/lib/daily-report-s
 import { buildDailyReportText, type DailyReportDraft, type DailyReportItem } from "@/lib/daily-report";
 import { getFieldActivities } from "@/lib/field-activity";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
 export type DailyReportResult =
@@ -109,7 +110,7 @@ export async function generateDailyReport(date: string): Promise<DailyReportResu
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, reason: "error" };
 
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "forbidden" };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "work_report")) return { ok: false, reason: "forbidden" };
   // 권한 키 `can_generate_report` 하나로 판정(역할 기본 + 개인 부여 · 차단, 2026-10-21). 예전 프로필 표시는 마이그레이션에서 부여로 옮겼다.
   if (!session.capabilities.includes("can_generate_report")) {
     return { ok: false, reason: "forbidden" };
@@ -261,7 +262,7 @@ export async function sendDailyReportToSlack(
 
   // 받는 곳은 회사별(0-A-2) — 위 generateDailyReport 가 회사 세션을 이미 확인했다. 없으면 막는다(다른 회사 채널로 새지 않게).
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return fail("forbidden");
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "work_report")) return fail("forbidden");
 
   const posted = await postDailyReportToSlack(session.organization.id, text);
   if (!posted.ok) return fail(posted.reason, posted.code);

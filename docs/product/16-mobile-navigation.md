@@ -1,5 +1,12 @@
 # Mobile Navigation
 
+## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
+
+- 메뉴 항목에 `feature` 키(`NavigationItem.feature`)가 있으면 그 회사에서 기능이 켜져 있을 때만 보인다 — `canSeeMobileNavItem` 이 권한과 함께 본다.
+  사이드 메뉴 · 하단 탭 · 탭 편집(FAB) 모두 같은 함수라, 꺼진 기능은 저장된 하단 탭에 있어도 안 그려진다(`profiles.bottom_nav_tabs` 값은 그대로).
+- 지금 `feature` 가 붙은 항목: 할 일(`tasks`) · 제안함(`suggestions`). 계정 화면의 제안함 도움말 링크도 같이 숨고, 계정 화면 「하단 탭」 줄의 탭 이름도 탭 바와 같은 거르기(`canSeeMobileNavItem`)를 거친다. 스위치를 바꾼 직후 열린 화면의 메뉴는 새로고침 전까지 남는다(서버 문은 바로 막힘). 주소를 직접 열면 페이지가 `/mobile` 로 보낸다.
+- 새 회사는 기본 꺼짐, 마이그레이션 `202612070006` 적용 때 있던 회사는 켬. 끄면 데이터는 그대로. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7.
+
 ## 2026-08-06 accessibility copy contract
 
 Shared mobile overlays and controls, including image-lightbox close actions, date-range previous/next month controls, toggles, overflow menus, and remove actions, receive localized accessible names from their owning `ko`/`ja`/`en` dictionary. Shared components must not provide an English-only default label.

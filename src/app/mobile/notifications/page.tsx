@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { NotificationList } from "@/components/notifications/notification-list";
+import { hiddenNotificationSourceTypes } from "@/config/features";
 import { SplitList } from "@/components/shell/split-list";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getDictionary } from "@/lib/i18n";
@@ -36,6 +37,7 @@ export default async function MobileNotificationsPage() {
     listNotificationsForUser(supabase, {
       userId: session.user.id,
       organizationId: session.organization.id,
+      excludeSourceTypes: hiddenNotificationSourceTypes(session),
     }),
     navBadgesPromise,
   ]);

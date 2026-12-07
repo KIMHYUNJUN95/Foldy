@@ -136,8 +136,8 @@ compression, storage path validation and RLS are policy — do not bypass.
 ### 9. Deletion policy
 
 Hard delete by default. **Exception: `tasks` are soft-deleted** (`deleted_at`, undo toast; reads filter
-`deleted_at is null`). Keep confirmation for destructive actions that are not undoable. No soft delete for other
-entities without explicit approval.
+`deleted_at is null`). **`board_posts` also stay soft-deleted** (신고 처리 기록, recorded 2026-12-07 D11). Keep confirmation for
+destructive actions that are not undoable. No soft delete for other entities without explicit approval.
 
 ## High-Risk Change Areas
 

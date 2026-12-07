@@ -9,7 +9,7 @@ import {
   hasFirestoreServiceAccount,
   type FirestoreAuthState,
 } from "@/lib/recruit/firestore-auth";
-import { ingestJobApplication, resolveRecruitTarget } from "@/lib/recruit/ingest";
+import { ingestJobApplication, resolveRecruitTargetResult } from "@/lib/recruit/ingest";
 import type { RecruitTarget } from "@/lib/org-settings-model";
 import type { RecruitSource } from "@/lib/recruit/payload";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -200,10 +200,15 @@ export async function POST(request: NextRequest) {
   }
 
   // 받을 회사 · 프로젝트를 한 번 정한다. 없으면 Firestore 를 읽지 않는다(문서 30 「회사 연결」).
-  const target = await resolveRecruitTarget();
-  if (!target) {
+  const resolved = await resolveRecruitTargetResult();
+  if (!resolved.ok) {
+    if (resolved.reason === "feature_check_failed") {
+      // 기능 스위치를 못 읽었다 — 이번 실행만 건너뛴다(다음 cron 이 다시 본다). 「연결 안 됨」으로 보고하지 않는다.
+      return NextResponse.json({ ok: false, error: "feature_check_failed" }, { status: 503 });
+    }
     return NextResponse.json({ ok: true, skipped: "not_connected" });
   }
+  const target = resolved.target;
   const projectId = target.projectId;
 
   const summary: SyncSummary = {

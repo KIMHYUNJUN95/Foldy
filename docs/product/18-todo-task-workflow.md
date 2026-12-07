@@ -1,5 +1,13 @@
 # Todoist / Task Workflow
 
+## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
+
+- 키 `tasks`(할 일 · 프로젝트 · PC 할 일 콘솔 · 할 일 알림 · 반복 업무). 꺼진 회사: 메뉴 · 하단 탭 숨김, `/mobile/tasks/*` → `/mobile`, 모바일 할 일 액션 거절,
+  할 일 알림 cron(`runTaskReminders`)이 그 회사 할 일을 건너뜀, 알림 목록에서 `task` · `project` 출처가 빠짐, 손님 메시지 「할 일」 만들기 종류 빠짐.
+- 업무일지(키 `work_report`)는 할 일 위에 얹힌다 — 할 일이 꺼지면 같이 꺼진다. 꺼진 회사: `generateDailyReport` · `sendDailyReportToSlack` `forbidden`, 예약 보내기 목록 · 취소 무동작, `/api/tasks/report-tick` 이 **꺼진 것이 확인된** 회사 예약만 `failed`(`forbidden`)로 닫는다. 스위치를 못 읽으면(한 번 더 읽어도 실패) 가져간 예약을 `scheduled` 로 되돌리고 503 — 다음 틱에 다시 나간다. 할 일 알림 cron 도 읽기 오류면 그 실행만 건너뛴다.
+- 앱 바로가기 「새 할 일」은 남지만 페이지 문이 `/mobile` 로 보낸다. 할 일 입력 칸의 건물 · 방 · 예약 고르기(`src/actions/task-context.ts`)는 읽기 전용이라 막지 않는다.
+- 새 회사는 기본 꺼짐, 마이그레이션 `202612070006` 적용 때 있던 회사는 켬. 끄면 데이터는 그대로. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7.
+
 ## 화이트 리디자인 — 모바일 (2026-10-15)
 
 승인 시안: `Todo-Phone` · `TodoAdd-Phone` · `TodoDetail-Phone` · `TodoDone-Phone` · `TodoCal-Phone` · `TodoDir-Phone` ·

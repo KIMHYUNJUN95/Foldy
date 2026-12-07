@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/admin-session";
+import { sessionHasFeature } from "@/config/features";
 import { buildAdminExportMeta, type AdminExportMeta } from "@/lib/admin-export-meta";
 import type { AdminReportExportResult, AdminWorkbookExportResult } from "@/lib/admin-export-result";
 import { buildAdminTableReportHtml } from "@/lib/admin-table-report";
@@ -67,7 +68,8 @@ function isStatus(value: unknown): value is JobApplicationStatus {
 /** 열람 권한. 목록·상세·내보내기가 쓴다. */
 async function requireRecruitSession() {
   const session = await requireAdminSession();
-  if (!canReadJobApplications(session)) return null;
+  // 회사별 기능 스위치(D11) — 채용이 꺼진 회사는 권한이 있어도 막는다(null = forbidden).
+  if (!canReadJobApplications(session) || !sessionHasFeature(session, "recruit")) return null;
   return session;
 }
 
@@ -79,7 +81,8 @@ async function requireRecruitSession() {
  */
 async function requireTriageSession() {
   const session = await requireAdminSession();
-  if (!canTriageJobApplications(session)) return null;
+  // 회사별 기능 스위치(D11) — 채용이 꺼진 회사는 권한이 있어도 막는다(null = forbidden).
+  if (!canTriageJobApplications(session) || !sessionHasFeature(session, "recruit")) return null;
   return session;
 }
 
@@ -91,7 +94,8 @@ async function requireTriageSession() {
  */
 async function requireDeleteSession() {
   const session = await requireAdminSession();
-  if (!canDeleteJobApplications(session)) return null;
+  // 회사별 기능 스위치(D11) — 채용이 꺼진 회사는 권한이 있어도 막는다(null = forbidden).
+  if (!canDeleteJobApplications(session) || !sessionHasFeature(session, "recruit")) return null;
   return session;
 }
 

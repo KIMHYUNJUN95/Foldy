@@ -124,7 +124,7 @@ const fakeClient = {
 
 const ORG = "org-1";
 const ME = "u-me";
-const session = { user: { id: ME }, organization: { id: ORG } };
+const session = { user: { id: ME }, organization: { id: ORG }, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] };
 let currentTask: Record<string, unknown> = {};
 
 vi.mock("server-only", () => ({}));

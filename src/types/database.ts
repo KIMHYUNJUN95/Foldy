@@ -6080,6 +6080,39 @@ export type Database = {
         }
         Relationships: []
       }
+      // 회사별 기능 스위치(D11, 202612070006). 행이 없으면 src/config/features.ts 기본값(꺼짐).
+      organization_features: {
+        Row: {
+          organization_id: string
+          feature_key: "recruit" | "tasks" | "work_report" | "suggestions"
+          enabled: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          organization_id: string
+          feature_key: "recruit" | "tasks" | "work_report" | "suggestions"
+          enabled?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          organization_id?: string
+          feature_key?: "recruit" | "tasks" | "work_report" | "suggestions"
+          enabled?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_features_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_integrations: {
         Row: {
           id: string

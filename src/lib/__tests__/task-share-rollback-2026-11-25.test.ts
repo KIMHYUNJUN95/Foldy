@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => clien
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: vi.fn() }));
 vi.mock("@/lib/supabase/browser", () => ({ getSupabaseBrowserClient: () => ({}) }));
 vi.mock("@/lib/session", () => ({
-  getCurrentAppSession: async () => ({ capabilities: [], organization: { id: ORG }, user: { id: ME, role: "office_admin" } }),
+  getCurrentAppSession: async () => ({ capabilities: [], organization: { id: ORG }, user: { id: ME, role: "office_admin" }, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] }),
   hasOrganizationContext: () => true,
 }));
 vi.mock("@/lib/notifications/create", () => ({

@@ -138,6 +138,31 @@
 - 규칙: 이전 기간 스위치는 **env, 이름 끝 `_MODE`, 값은 글자 목록**. 모두 `src/lib/rollout-modes.ts` 한 곳에서 읽고(잘못된 값 = 가장 안전한 옛 값), 자동화 관제실에 지금 값을 보여 준다.
 - 0-D 는 스위치를 두지 않는다 — 단계별 커밋 + 「출력이 같다」 스냅샷으로 넘어간다(부록 17c §6).
 
+### 2-7. 회사별 기능 스위치 — `organization_features` (D11 · 0-H, 2026-12-07 · `202612070006`)
+
+`entitlements` 의 첫 조각. 회사 × 기능 키 × 켜짐 한 줄. 이전 기간 env 스위치(`_MODE`, §2-6)와 다르다 — 이것은 **회사마다 다른 상품 범위**다.
+
+| 키 | 덮는 것 | 서버 문 |
+| --- | --- | --- |
+| `recruit` | `/admin/recruit` · 지원서 받기 API · `/api/recruit/sync` cron · 개발 백필 | 페이지 → `/admin`, `src/app/admin/recruit/actions.ts` 세 문(`require*Session`) → null(거절), `resolveRecruitTargetResult()` — 꺼짐 확인 = `feature_off` 거부, 읽기 오류 = `feature_check_failed`(받기 API 503 · sync 503 으로 이번 실행만 건너뜀) |
+| `tasks` | 할 일 · 프로젝트 · PC 할 일 콘솔(`/admin/tasks`, `/admin/recurring-work` 는 그리로 이동) · 할 일 알림 cron · 대시보드 「할 일」 카드 · 손님 메시지 「할 일 만들기」 | 페이지 → `/mobile` · `/admin`, 모바일 · 관리자 할 일 액션 거절, `runTaskReminders` 건너뜀 |
+| `work_report` | 업무일지 만들기 · Slack 보내기 · 예약 보내기(`/api/tasks/report-tick`). **`tasks` 위에 얹힘(requires)** | `src/actions/task-report.ts` · `task-report-schedule.ts` `forbidden`, report-tick 은 **꺼짐이 확인된** 회사 예약만 `failed` · `forbidden` 으로 닫음(읽기 오류면 가져간 예약을 `scheduled` 로 되돌리고 503) |
+| `suggestions` | 제안함(`/mobile/suggestions/*`) · 계정 화면 도움말 링크 | 페이지 → `/mobile`, 제안 액션 거절 |
+
+- **행이 없으면 등록부 기본값(`src/config/features.ts` — 네 키 모두 꺼짐).** 새 회사는 처음부터 안 보인다. 마이그레이션 적용 시점에 있던 회사는 네 키 모두 켠 행을 받았다(지금 동작 그대로). 회사 이름 · id 는 코드에 없다.
+- 판정 한 곳: `getCurrentAppSession()` 이 요청마다 한 번 `getOrganizationFeatures(orgId)`(`src/lib/features.ts`, React `cache`, 서비스 키)를 읽어 `session.enabledFeatures` 에 싣는다. 서버 문 · 클라이언트 메뉴가 모두 `sessionHasFeature(session, key)` 하나를 쓴다. 공용 액션(`src/actions`)은 `redirect()` 없이 `forbidden` 을 돌려준다.
+- 메뉴: `NavigationItem.feature` → `canSeeFeatureNavItem` — 모바일 사이드 메뉴 · 하단 탭 · 탭 편집(`canSeeMobileNavItem`)과 관리자 사이드바가 같이 거른다.
+- 알림: 꺼진 기능의 옛 알림(`source_type` task · project · staff_suggestion)은 목록 · 안 읽은 수에서 뺀다(`hiddenNotificationSourceTypes` → `NotificationScope.excludeSourceTypes`). 행은 그대로.
+- cron · 받기 API: `filterOrganizationsWithFeature(db, key, orgIds)` · `tryReadOrganizationFeatures(db, orgId)` — **세 가지 결과**(켜짐 / 꺼짐 / 읽기 오류). 읽기 한 번(`in`), 오류면 한 번 더. **「꺼짐」이 확인될 때만** 행을 닫거나 거부한다. 읽기 오류면 이번 실행을 건너뛴다 — report-tick 은 가져간 예약을 `scheduled` 로 되돌리고 503, 할 일 알림은 이번 실행 건너뜀, 채용 받기 · sync 는 503(`feature_check_failed`, 「연결 안 됨」과 구분). 잠깐의 오류가 영구 상태(`failed` 등)로 남지 않는다.
+- 읽기 실패 규칙(2026-12-07 리뷰): **이 스위치는 보안 경계가 아니라 이용 권한(entitlement)이다.** 표 없음(42P01 · PGRST205 — 앱이 마이그레이션보다 먼저 배포)은 「지금 동작 그대로」(모두 켬). 그 밖의 오류 · 예외는 **한 번 더 읽고**, 그래도 실패하면 회사가 있는 세션은 **네 기능 모두 켬**(`FEATURES_ON_READ_ERROR`) + `[features]` 로그(회사 id · 오류 코드만, 비밀 없음). 이유: 잠깐의 오류로 돈 내는 기능이 사라지거나 사용자가 쓰던 입력을 잃으면 안 된다. 새 회사에 잠깐 더 보이는 것은 받아들인다.
+- 끄면 메뉴 · 화면 · 액션 · cron 만 닫는다. **데이터는 지우지 않는다** — 다시 켜면 그대로 보인다.
+- 기능 사이 의존: 손님 메시지 「업무 만들기」는 할 일이 꺼지면 「할 일」 종류만 빠진다(`creatableKinds(caps, { tasksEnabled })`). 할 일 입력 칸의 건물 · 방 · 예약 고르기(`src/actions/task-context.ts`)는 읽기 전용 조회라 막지 않는다(할 일 화면 자체가 닫힘). 앱 바로가기 「새 할 일」(`src/lib/native-app.ts`)은 페이지 문이 `/mobile` 로 돌린다.
+- 켜고 끄는 화면은 아직 없다 — 지금은 플랫폼 운영자가 SQL(`docs/engineering/07-environment-setup.md`), 나중 0-G 운영자 콘솔.
+- 표 권한: 앱은 서비스 키로만 읽으므로 anon · authenticated GRANT 는 없다(select 정책은 이중 잠금으로 남김 — 05 문서).
+- **한계(후속 0-G):** 문은 앱 · 서버 액션 단이다. 업무 표(할 일 · 제안 등)의 RLS 는 스위치를 모른다 — 꺼진 회사의 구성원이 자기 JWT 로 supabase-js 를 직접 부르면 **자기 회사** 행은 지금처럼 읽고 쓸 수 있다(다른 회사로 새지는 않는다). 이용 권한을 아는 RLS 는 0-G 후속.
+- **한계:** 스위치를 바꾼 직후 이미 열린 화면의 메뉴는 새로고침 전까지 남는다(세션 목록을 클라이언트가 들고 있음). 서버 액션 · 페이지 문은 다음 요청부터 바로 막는다.
+- 되돌리기: 표를 지우면 운영자가 바꿔 둔 켜고 끄기가 모두 사라지고, 앱은 표 없음으로 읽어 **새 회사까지 모든 회사가 네 기능 모두 켬**이 된다(마이그레이션 머리 주석).
+
 ---
 
 ## 3. 0-F 조직 분리 점검 (새 묶음)

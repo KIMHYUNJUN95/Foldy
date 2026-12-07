@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { stuckSendingOrFilter } from "@/lib/task-report-stuck";
 import {
@@ -45,7 +46,7 @@ function view(row: Row): ReportScheduleView {
 
 async function me() {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return null;
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "work_report")) return null;
   return session;
 }
 

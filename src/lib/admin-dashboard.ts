@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { AppSession } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import {
   getCleaningOperatingDateKey,
   getCleaningSessionsForDate,
@@ -87,7 +88,8 @@ export type AdminDashboardData = {
   cleaning: CleaningLive[];
   queue: QueueEntry[];
   notices: NoticeItem[];
-  todos: TodoItem[];
+  /** 오늘 할 일. 이 회사에서 할 일 기능이 꺼져 있으면(D11) null — 카드째 그리지 않는다. */
+  todos: TodoItem[] | null;
   reservations: {
     checkIns: HomeReservationRow[];
     checkOuts: HomeReservationRow[];
@@ -146,6 +148,7 @@ export async function getAdminDashboard(session: AppSession): Promise<AdminDashb
   const dictionary = getDictionary(session.user.preferredLanguage);
   const buildingLabels = dictionary.cleaning.buildingLabels;
 
+  const tasksEnabled = sessionHasFeature(session, "tasks");
   const [
     cleaningSessions,
     maintenance,
@@ -161,7 +164,8 @@ export async function getAdminDashboard(session: AppSession): Promise<AdminDashb
     safe("lost", () => getOrgLostItems(session), []),
     safe("orders", () => getOrgOrderRequests(session), []),
     safe("announcements", () => getVisibleAnnouncements(session), []),
-    safe("tasks", () => getVisibleTasks(session), []),
+    // 회사별 기능 스위치(D11) — 할 일이 꺼진 회사는 읽지 않는다.
+    tasksEnabled ? safe("tasks", () => getVisibleTasks(session), []) : Promise.resolve([]),
     safe(
       "reservations",
       () => getHomeCheckInOutReservations(session),
@@ -239,7 +243,7 @@ export async function getAdminDashboard(session: AppSession): Promise<AdminDashb
     .slice(0, 4);
 
   // 오늘 할 일 (오늘 예정 + 마감)
-  const todos: TodoItem[] = tasks
+  const todos: TodoItem[] | null = !tasksEnabled ? null : tasks
     .filter((t) => t.scheduledDate === today || (t.dueAt ?? "").slice(0, 10) === today)
     .map((t) => ({
       id: t.id,

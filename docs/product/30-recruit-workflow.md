@@ -1,5 +1,12 @@
 # Recruit — 지원서 수신과 채용 워크플로
 
+## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
+
+- 키 `recruit`. 꺼진 회사: 관리자 메뉴 숨김 · `/admin/recruit` → `/admin` · 액션(`src/app/admin/recruit/actions.ts` 의 세 세션 문) 거절 ·
+  `resolveRecruitTargetResult()` 가 받을 회사에서 기능이 **꺼진 것이 확인되면** 거부(`feature_off`) → 지원서 받기 API · `/api/recruit/sync` cron(`not_connected` 로 건너뜀) · 개발 백필이 모두 멈춘다.
+  스위치를 못 읽으면(한 번 더 읽어도 실패) `feature_check_failed` — 받기 API 는 503(채용 사이트 함수가 다시 보냄), sync 는 503 으로 이번 실행만 건너뛴다. 「연결 안 됨」으로 보고하지 않는다.
+- 새 회사는 기본 꺼짐, 마이그레이션 `202612070006` 적용 때 있던 회사는 켬. 끄면 데이터는 그대로. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7.
+
 외부 채용 사이트에 들어온 지원서를 Foldy 로 받아 **읽고 분류하는** 흐름.
 
 - 상태: **자동 연동 동작 중** — 2026-09-09. 수신 + 콘솔 + 실시간 갱신 + 당겨오기(pull) 완료.

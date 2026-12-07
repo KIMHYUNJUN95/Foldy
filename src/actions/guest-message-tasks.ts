@@ -15,6 +15,7 @@
  */
 
 import { revalidatePath } from "next/cache";
+import { sessionHasFeature } from "@/config/features";
 import { GUEST_PROPERTY_NAME_MAX } from "@/lib/guest-messages/limits";
 import { createComplaint } from "@/lib/complaints";
 import { loadConversationRow } from "@/lib/guest-messages/inbox-server";
@@ -169,7 +170,7 @@ export async function getTaskFormContext(conversationId: string): Promise<TaskFo
     const known = place ? places.find((p) => p.propertyName === place.propertyName) : undefined;
     return {
       ok: true,
-      kinds: creatableKinds(auth.session.capabilities),
+      kinds: creatableKinds(auth.session.capabilities, { tasksEnabled: sessionHasFeature(auth.session, "tasks") }),
       places,
       place: known && place ? { propertyName: place.propertyName, roomLabel: place.roomLabel && known.rooms.includes(place.roomLabel) ? place.roomLabel : null } : null,
       stayingNow: isStayingNow(conversation.checkInDate, conversation.checkOutDate, tokyoToday()),
@@ -235,7 +236,7 @@ export async function createTaskFromGuestMessage(input: CreateTaskFromMessageInp
   if (!input || typeof input !== "object") return { ok: false, errorKey: "invalid" };
   if (!isLinkTargetType(input.kind)) return { ok: false, errorKey: "invalid" };
   // 그 업무의 기존 권한 — 화면 숨김만으로 막지 않는다(CLAUDE.md 6).
-  if (!canCreateKind(session.capabilities, input.kind)) return { ok: false, errorKey: "forbidden" };
+  if (!canCreateKind(session.capabilities, input.kind, { tasksEnabled: sessionHasFeature(session, "tasks") })) return { ok: false, errorKey: "forbidden" };
   if (typeof input.conversationId !== "string" || !UUID_RE.test(input.conversationId)) return { ok: false, errorKey: "invalid" };
   if (typeof input.submissionId !== "string" || !UUID_RE.test(input.submissionId)) return { ok: false, errorKey: "invalid" };
   const messageIds = Array.isArray(input.messageIds) ? [...new Set(input.messageIds)] : [];

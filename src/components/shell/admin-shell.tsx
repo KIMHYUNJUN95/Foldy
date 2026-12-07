@@ -16,6 +16,7 @@ import { WorldClockChip } from "@/components/admin/world-clock-chip";
 import { useSession } from "@/components/providers/session-provider";
 import {
   adminNavigation,
+  canSeeFeatureNavItem,
   adminNavGroupOf,
   adminNavGroupOrder,
   getNavigationLabel,
@@ -105,6 +106,8 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
                 //
                 // 이건 UX 다. 실제 차단은 페이지·서버 액션·RLS 가 한다.
                 const capability = navigationCapability(item);
+                // 회사별 기능 스위치(D11) — 이 회사에서 꺼진 기능 메뉴는 빠진다(서버가 실은 `session.enabledFeatures`).
+                if (!canSeeFeatureNavItem(item, session)) return false;
                 return !capability || capabilities.includes(capability);
               });
               if (items.length === 0) return null;

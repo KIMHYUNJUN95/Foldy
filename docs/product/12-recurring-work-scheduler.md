@@ -1,5 +1,10 @@
 # Todoist Admin Console (Legacy Route: `/admin/recurring-work`)
 
+## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
+
+- 반복 업무는 할 일 기능(키 `tasks`)에 들어 있다. 꺼진 회사는 `/admin/recurring-work` → `/admin/tasks` → `/admin`, 반복 회차 알림도 할 일 알림 cron 이 건너뛴다.
+- 새 회사는 기본 꺼짐, 마이그레이션 `202612070006` 적용 때 있던 회사는 켬. 끄면 데이터는 그대로. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7.
+
 Status: Renamed direction confirmed on 2026-07-22.
 
 ## Purpose

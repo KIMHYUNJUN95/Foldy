@@ -2996,3 +2996,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **0-C-2b-2 마지막 수정 (2026-12-03, 마이그레이션 `202612030402` 운영 미적용 — 표 · 칸 변화 없음):** `beds24_tick_if_needed()` 만 바꿈 — 가격 작업은 돌 수 있는 회사(살아 있는 Beds24 예약 연결이 `connected` · `error`, 또는 살아 있는 연결 없음)의 것만 세고, 쿨다운은 연결별 `beds24_sync_locks.name = 'api_cooldown:<연결 id>'`(연결 없으면 `api_cooldown`), 미룬 재조회(attempts < 5)는 쿨다운이어도 부름. 「다시 연결 필요」로 7일 넘게 기다린 가격 작업은 `status='failed'` · `error='stale:<이유>'`. 예약 백필 건너뜀 이름 `reservations:partial-time-budget` · 정합 기록 모드 `time_budget`(이어진 횟수는 그 기록에서 셈). 기본 회사 env 토큰은 그 회사에 끊기지 않은 Beds24 예약 연결 줄이 있으면 쓰지 않는다(adopt 가드 — `organization_integrations` 읽기만).
 - **0-C-2b-2 세 번째 수정 (2026-12-03, 새 마이그레이션 없음 — 표 · 칸 변화 없음):** `beds24_price_jobs` 의 7일 넘은 `queued` 작업은 보내는 순간(워커가 집기 전) `status='failed'` · `error='stale:max_age'`, 예약 연결 다시 연결 성공 직전 그 회사 것은 `error='stale:reconnected'`(service 클라이언트 · `organization_id` 조건). 집는 조건에 `created_at >= now - 7일`.
 - **0-C-3 연결 화면 1차(2026-12-03, 표 · 칸 · 마이그레이션 변화 없음):** 끊기 = `organization_integrations.status='disconnected'` 로 줄은 남기고 `organization_secret_refs` 의 refresh token 은 지운다(`disconnectBeds24Integration` — 비밀 지우기 실패면 상태를 바꾸지 않음). 끊긴 줄은 화면 · 「연결 더하기」 판정에서 빠지고, 같은 용도로 새로 연결하면 새 줄. 화면 `docs/product/56-integrations-settings.md`.
+
+## 2026-12-07 `organization_features` — 회사별 기능 스위치 (`202612070006_organization_features.sql`, D11 · 0-H, 로컬만 적용 · 운영 적용 대기)
+
+- 표 `organization_features(organization_id uuid → organizations on delete cascade, feature_key text, enabled boolean not null default false, updated_at, updated_by → auth.users on delete set null)`, PK `(organization_id, feature_key)`.
+- `feature_key` check: `recruit` · `tasks` · `work_report` · `suggestions` — 앱 등록부 `src/config/features.ts` 와 같다(키를 더할 때 둘 다).
+- **행이 없으면 등록부 기본값 = 꺼짐**(새 회사). 마이그레이션 적용 때 있던 회사는 네 키 모두 `enabled = true` 행(백필은 **표가 비어 있을 때만** — `where not exists (select 1 from public.organization_features)` · `on conflict do nothing`. 다시 붙여 넣어도 그 사이 생긴 회사나 끈 회사를 켜지 않음).
+- 권한: anon · authenticated GRANT 없음(서비스 키로만 읽음), select 정책은 이중 잠금으로 남김(05 문서).
+- `work_report` 는 `tasks` 위에 얹힌다 — 앱이 판정 때 `tasks` 가 꺼져 있으면 같이 끈다(DB 제약은 아님).
+- 트리거: `set_updated_at` · `forbid_organization_id_change`(before update of organization_id).
+- 끄면 데이터(할 일 · 지원서 · 제안 · 일지 · 알림 행)는 그대로 — 화면 · 액션 · cron 만 닫힌다. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7. 타입: `src/types/database.ts`.

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ingestJobApplication, resolveRecruitTarget } from "@/lib/recruit/ingest";
+import { ingestJobApplication, resolveRecruitTargetResult } from "@/lib/recruit/ingest";
 import type { RecruitSource } from "@/lib/recruit/payload";
 import { requestMatchesSecret } from "@/lib/api-secret";
 import { takeRateLimit } from "@/lib/auth-attempt-limit";
@@ -101,10 +101,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "no_items" }, { status: 400 });
   }
 
-  const target = await resolveRecruitTarget();
-  if (!target) {
-    return NextResponse.json({ ok: false, error: "not_connected" }, { status: 503 });
+  const resolved = await resolveRecruitTargetResult();
+  if (!resolved.ok) {
+    // 스위치를 못 읽은 것은 잠깐의 오류 — 「연결 안 됨」과 구분해 돌려준다(둘 다 503 · 보내는 쪽이 다시 보낸다).
+    const error = resolved.reason === "feature_check_failed" ? "feature_check_failed" : "not_connected";
+    return NextResponse.json({ ok: false, error }, { status: 503 });
   }
+  const target = resolved.target;
 
   let created = 0;
   let updated = 0;

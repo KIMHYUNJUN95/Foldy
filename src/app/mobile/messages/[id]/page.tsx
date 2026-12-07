@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getGuestConversation } from "@/actions/guest-messages";
+import { sessionHasFeature } from "@/config/features";
 import { MobileThreadScreen } from "@/components/guest-messages/mobile-messages";
 import { InboxError } from "@/components/guest-messages/gm-parts";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -41,7 +42,7 @@ export default async function MobileMessageThreadPage({ params }: { params: Prom
           canReply={session.capabilities.includes("guest_messages.reply")}
           canManage={session.capabilities.includes("guest_messages.manage")}
           canSeeAccessCodes={canSeeStaffCodes(session.capabilities)}
-          taskKinds={creatableKinds(session.capabilities)}
+          taskKinds={creatableKinds(session.capabilities, { tasksEnabled: sessionHasFeature(session, "tasks") })}
           taskCategoryCopy={{ maintenance: dict.maintenance.form.categories, lostFound: dict.lostFound.categoryLabels }}
         />
       ) : (

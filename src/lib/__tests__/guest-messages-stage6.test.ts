@@ -7,7 +7,7 @@ import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
  * 종류(권한) · 미리 채움 · 공용 만들기 함수로 저장(권한 거부 포함) · 링크 한 업무 한 줄 · 조직 분리 · 상태 줄 · 「해결됐어요」 초안은 보내지 않음.
  * 세션 · DB 는 가짜, 각 기능의 만들기 함수는 가짜로 바꿔 「같은 함수를 부르는지」를 본다(그 함수들의 검사는 기존 시험이 본다).
  */
-type Session = { organization: { id: string }; user: { id: string }; capabilities: string[] };
+type Session = { organization: { id: string }; user: { id: string }; capabilities: string[]; enabledFeatures?: string[] };
 const state = vi.hoisted(() => ({
   session: null as null | Session,
   db: null as unknown,
@@ -149,21 +149,27 @@ let tables: ReturnType<typeof seed>;
 beforeEach(() => {
   tables = seed();
   state.db = createFakeSupabase(tables as unknown as Record<string, Array<Record<string, unknown>>>).client;
-  state.session = { organization: { id: ORG }, user: { id: ME }, capabilities: FULL };
+  state.session = { organization: { id: ORG }, user: { id: ME }, capabilities: FULL, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] };
   state.calls = [];
 });
 
 describe("만들 수 있는 종류 — 기존 권한 그대로", () => {
   it("메시지를 못 보면 아무것도", () => {
-    expect(creatableKinds([])).toEqual([]);
-    expect(creatableKinds(["complaint.write"])).toEqual([]);
+    expect(creatableKinds([], ON)).toEqual([]);
+    expect(creatableKinds(["complaint.write"], ON)).toEqual([]);
   });
   it("메시지만 보면 수리 · 분실물 · 할 일, 게스트 피드백은 complaint.write 가 있을 때만", () => {
-    expect(creatableKinds(VIEW)).toEqual(["maintenance", "lost_found", "task"]);
-    expect(creatableKinds(FULL)).toEqual(["maintenance", "lost_found", "task", "complaint"]);
-    expect(canCreateKind(VIEW, "complaint")).toBe(false);
+    expect(creatableKinds(VIEW, ON)).toEqual(["maintenance", "lost_found", "task"]);
+    expect(creatableKinds(FULL, ON)).toEqual(["maintenance", "lost_found", "task", "complaint"]);
+    expect(canCreateKind(VIEW, "complaint", ON)).toBe(false);
+  });
+  it("이 회사에서 할 일이 꺼져 있으면 「할 일」 은 빠진다(D11)", () => {
+    expect(creatableKinds(FULL, { tasksEnabled: false })).toEqual(["maintenance", "lost_found", "complaint"]);
+    expect(canCreateKind(FULL, "task", { tasksEnabled: false })).toBe(false);
   });
 });
+
+const ON = { tasksEnabled: true };
 
 describe("미리 채움", () => {
   const labels = { guestSaid: "손님 말({time})", original: "원문" };
@@ -393,7 +399,7 @@ describe("createTaskFromGuestMessage — 공용 만들기 함수 · 권한", () 
     expect(await createTaskFromGuestMessage(input({ submissionId: "x" }))).toEqual({ ok: false, errorKey: "invalid" });
   });
   it("만들기 칸 — 종류는 권한대로, 대화의 자리는 카탈로그에 있을 때만", async () => {
-    state.session = { organization: { id: ORG }, user: { id: ME }, capabilities: VIEW };
+    state.session = { organization: { id: ORG }, user: { id: ME }, capabilities: VIEW, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] };
     const ctx = await getTaskFormContext(CONV);
     expect(ctx).toMatchObject({ ok: true, kinds: ["maintenance", "lost_found", "task"], place: { propertyName: "아라키초A", roomLabel: "101" } });
     expect(await getTaskFormContext(OTHER_CONV)).toEqual({ ok: false, errorKey: "not_found" });

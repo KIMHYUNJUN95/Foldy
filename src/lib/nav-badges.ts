@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import { hiddenNotificationSourceTypes } from "@/config/features";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getBoardUnreadCount } from "@/lib/board-queries";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
@@ -174,6 +175,7 @@ export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
       countUnreadNotifications(supabase, {
         userId,
         organizationId: orgId,
+        excludeSourceTypes: hiddenNotificationSourceTypes(session),
       }).catch(() => 0),
       session.capabilities.includes("staff_documents.view") ? countPendingIdDocumentPeople(orgId) : Promise.resolve(0),
       // RLS 서버 클라이언트 — 읽기 정책이 `guest_messages.view` 를 다시 본다.
@@ -203,6 +205,7 @@ export const getMobileNotificationBadge = cache(async (): Promise<NavBadgeCounts
     {
       userId: session.user.id,
       organizationId: session.organization.id,
+      excludeSourceTypes: hiddenNotificationSourceTypes(session),
     },
   ).catch(() => 0);
 

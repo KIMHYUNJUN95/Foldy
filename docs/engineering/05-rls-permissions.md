@@ -2629,3 +2629,13 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **운영 반영 순서**: ① `202612070005`(앱 배포 **전** — 새 앱이 먼저 나가면 그 사이 기존 회사가 100,000자로 묶인다. 이 파일만 먼저여도 예전 앱 동작 그대로)
   ② `202612070003` · `202612070004`(아무 때나, 앱과 무관) ③ 앱 배포.
 - 테스트: `src/lib/__tests__/security-low-2026-12-07-migrations.test.ts` · `client-errors-route.test.ts` · `admin-home-org-context.test.ts` · `org-settings.test.ts` · `review-translate-hardening.test.ts`.
+
+## 회사별 기능 스위치 `organization_features` (2026-12-07, `202612070006`, D11 · 0-H, 운영 적용 대기)
+
+- RLS 켬. 정책 **select 하나** — `organization_features_select_members`: `organization_id = any ((select public.current_user_active_organization_ids())::uuid[])`(같은 회사 활성 멤버, 자기 회사 행만). insert · update · delete 정책 없음.
+- GRANT: **anon · authenticated = 없음**(public 도 revoke) · service_role = 전부. 앱은 서비스 키로만 읽는다 — `organization_settings` L6 과 같은 결정(2026-12-07 리뷰로 authenticated select 회수). select 정책은 나중에 GRANT 를 되돌려도 다른 회사 행이 안 보이게 하는 이중 잠금으로 남긴다. `organization_id` 는 서비스 키로도 못 바꾼다(트리거).
+- 앱의 판정은 서버가 서비스 키로 읽어(세션 계산 · cron, 회사 id 로 거름) `session.enabledFeatures` 에 싣는다. **꺼진 기능은 UI 만이 아니라 서버가 막는다** — 페이지 문(redirect), 서버 액션(`forbidden` · 거절, 공용 `src/actions` 는 redirect 없음), cron(`filterOrganizationsWithFeature`), 채용 받기(`resolveRecruitTarget` 거부). 기능 · 경로 목록은 17 §2-7.
+- 로컬 확인(2026-12-07, `begin … rollback`): 첫 적용(GRANT 회수 전) — 멤버 = 자기 회사 4줄 · 다른 회사 0줄 / 멤버 update · insert · delete · truncate = permission denied / `organization_id` 바꾸기 = `organization_id cannot be changed` / 모르는 키 = check 위반. 리뷰 반영 뒤 다시 적용(표 지우고 다시 실행) — GRANT 는 postgres · service_role 만 / **authenticated(qa1org) select = permission denied** / anon select = permission denied / service_role select 8줄 · update 됨 / 다시 실행 = INSERT 0 / 한 회사 행을 지운 뒤(그 사이 생긴 새 회사 흉내) 백필 다시 실행 = INSERT 0(표가 비어 있지 않으면 백필 안 함).
+- **한계(0-G 후속):** 스위치는 앱 · 서버 액션 단의 문이다. 할 일 · 제안 등 업무 표의 RLS 는 스위치를 모른다 — 꺼진 회사의 구성원이 자기 JWT 로 supabase-js 를 직접 부르면 **자기 회사** 행은 지금처럼 읽고 쓸 수 있다(다른 회사 누출은 없다). 이용 권한을 아는 RLS 는 0-G 에서. 또 스위치를 바꾼 직후 열린 화면의 메뉴는 새로고침 전까지 남는다(서버 액션은 바로 막힘).
+- 읽기 오류 규칙: 이용 권한이지 보안 경계가 아니므로 세션은 한 번 더 읽고도 실패하면 네 기능 모두 켬, cron · 받기 API 는 꺼짐이 확인될 때만 닫는다(17 §2-7).
+- 켜고 끄기는 지금 플랫폼 운영자 SQL(`07-environment-setup.md`), 화면은 0-G 운영자 콘솔.

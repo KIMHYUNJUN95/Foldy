@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 // task-reminders 가 알림 생성 모듈(server-only)을 끌어오지만, 여기서는 순수 판정만 쓴다.
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/notifications/create", () => ({ notifyTaskParticipants: vi.fn() }));
 
 import { decideRecurringReminder } from "../notifications/task-reminders";

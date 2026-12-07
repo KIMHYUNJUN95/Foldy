@@ -4,6 +4,7 @@ import { SuggestionsDetail } from "@/components/suggestions/suggestions-detail";
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
+import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSuggestionDetail } from "@/lib/suggestions-queries";
 
@@ -28,6 +29,10 @@ export default async function MobileSuggestionDetailPage({ params }: PageProps) 
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 이 회사에서 꺼진 기능이면 모바일 홈으로(메뉴에도 없다).
+  if (!sessionHasFeature(session, "suggestions")) {
+    redirect("/mobile");
   }
 
   // 참여자 전용: 찾을 수 없거나 열람자가 작성자/수신자/참조자가 아니면 null 을 돌려준다.

@@ -879,6 +879,22 @@ logs off screen. Different audience → different channel.
 **Optional.** Unset means no Slack message at all — detection still runs and the reconcile workflow
 still prints a `::warning::` in its run log. Setting it is opting *in* to an extra alert.
 
+### 회사별 기능 스위치 `organization_features` (D11 · 0-H, 2026-12-07)
+
+- **적용 순서: 마이그레이션 `202612070006_organization_features.sql` → 앱 배포.** 앱이 먼저 나가면 표가 없어 앱은 「지금 동작 그대로」(네 기능 모두 켬)로 읽고 `[features] table missing` 로그를 남긴다(새 회사도 잠깐 보인다). 되돌리기는 앱 먼저 — 표를 지우면 바꿔 둔 켜고 끄기가 모두 사라지고, 이 코드가 남아 있으면 새 회사까지 모두 켬이 된다(지우기 전에 `select` 로 남겨 둘 것).
+- 백필은 표가 비어 있을 때만 돈다 — 나중에 이 파일을 다시 붙여 넣어도 그 사이 생긴 회사를 켜지 않는다.
+- 읽기 오류(표 없음 말고): 세션은 한 번 더 읽고, 그래도 실패하면 네 기능 모두 켬 + `[features] session falls back to all features on` 로그(회사 id · 오류 코드). cron · 받기 API 는 그 실행을 건너뛰고 5xx(`feature_check_failed`) — 업무일지 예약은 `scheduled` 로 돌아가 다음 틱에 다시 나간다.
+- 적용 뒤 확인(읽기 전용): 파일 머리의 확인 SQL — 그때 있던 회사마다 4줄 · 모두 켬.
+- 켜고 끄기(플랫폼 운영자, 운영 DB 쓰기는 사용자 허락 뒤 · 회사 id 는 대시보드에서 확인):
+
+```sql
+insert into public.organization_features (organization_id, feature_key, enabled)
+values ('<회사 id>', 'tasks', true)            -- recruit · tasks · work_report · suggestions
+on conflict (organization_id, feature_key) do update set enabled = excluded.enabled;
+```
+
+- `work_report` 는 `tasks` 가 켜져 있어야 동작한다. 끄면 데이터는 그대로, 다시 켜면 그대로 보인다. 바뀐 값은 다음 요청부터(요청마다 읽음).
+
 ## Storage
 
 Active Supabase Storage buckets:

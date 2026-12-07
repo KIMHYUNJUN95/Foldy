@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canSendDailyReport, logDailyReportSent, postDailyReportToSlack } from "@/lib/daily-report-slack";
+import { filterOrganizationsWithFeature } from "@/lib/features";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { safeEqualSecret } from "@/lib/api-secret";
 
@@ -46,6 +47,29 @@ export async function POST(request: NextRequest) {
   }
 
   const rows = (claimed.data ?? []) as Claimed[];
+  // 회사별 기능 스위치(D11) — 업무일지(또는 그 바탕인 할 일)가 **꺼진 것이 확인된** 회사의 예약만 `forbidden` 으로 닫는다
+  // (사람 권한이 없을 때와 같은 결과 · 같은 화면 문구). 읽기 한 번(오류면 한 번 더).
+  const reportOrgs = await filterOrganizationsWithFeature(
+    supabase,
+    "work_report",
+    rows.map((row) => row.organization_id),
+  );
+  if (!reportOrgs.ok) {
+    // 스위치를 못 읽었다 — 잠깐의 오류를 영구 `failed` 로 남기지 않는다. 가져간 예약을 'scheduled' 로 되돌려 다음 틱이
+    // 다시 가져가게 하고 5xx 로 답한다. 되돌리기도 실패하면 10분 뒤 claim 함수의 「멈춤」 정리(`stuck`)가 닫는다.
+    if (rows.length > 0) {
+      const { error } = await supabase
+        .from("task_report_schedules")
+        .update({ status: "scheduled", claimed_at: null })
+        .in(
+          "id",
+          rows.map((row) => row.id),
+        )
+        .eq("status", "sending");
+      if (error) console.error("[report-tick] release after feature read failure failed", { code: error.code });
+    }
+    return NextResponse.json({ ok: false, error: "feature_check_failed", released: rows.length }, { status: 503 });
+  }
   let sent = 0;
   let failed = 0;
   for (const row of rows) {
@@ -58,7 +82,7 @@ export async function POST(request: NextRequest) {
       if (error) console.error("[report-tick] finish update failed", { id: row.id, code: error.code });
     };
 
-    if (!(await canSendDailyReport(row.organization_id, row.user_id))) {
+    if (!reportOrgs.enabled.has(row.organization_id) || !(await canSendDailyReport(row.organization_id, row.user_id))) {
       failed += 1;
       await finish({ status: "failed", error: "forbidden" });
       continue;

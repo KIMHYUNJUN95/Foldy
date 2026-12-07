@@ -16,6 +16,7 @@ import {
 } from "@/lib/suggestions";
 import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { isOwnerOrPlatformDeveloper, isPlatformDeveloper } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
@@ -109,6 +110,10 @@ export async function createStaffSuggestion(formData: FormData) {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "suggestions")) {
+    redirect("/mobile");
   }
 
   const title = cleanText(formData.get("title"));
@@ -236,6 +241,10 @@ export async function updateStaffSuggestion(formData: FormData) {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "suggestions")) {
+    redirect("/mobile");
   }
 
   const suggestionId = cleanText(formData.get("suggestionId"));
@@ -395,7 +404,7 @@ export type DeleteSuggestionResult = { ok: false; error: "locked" | "save_failed
 // 지워진 행이 없거나 오류면 결과로 돌려줘 화면이 알려 준다 — 예전엔 결과를 보지 않고 목록으로 갔다.
 export async function deleteStaffSuggestion(formData: FormData): Promise<DeleteSuggestionResult> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) {
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "suggestions")) {
     redirect("/mobile/suggestions");
   }
   const suggestionId = cleanText(formData.get("suggestionId"));
@@ -500,7 +509,7 @@ export async function createStaffSuggestionComment(
   formData: FormData,
 ): Promise<CommentActionResult> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false, error: "unauthorized" };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "suggestions")) return { ok: false, error: "unauthorized" };
 
   const suggestionId = cleanText(formData.get("suggestionId"));
   const body = cleanText(formData.get("body"));
@@ -560,7 +569,7 @@ export async function updateStaffSuggestionComment(
   formData: FormData,
 ): Promise<CommentActionResult> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false, error: "unauthorized" };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "suggestions")) return { ok: false, error: "unauthorized" };
 
   const commentId = cleanText(formData.get("commentId"));
   const body = cleanText(formData.get("body"));
@@ -614,7 +623,7 @@ export async function deleteStaffSuggestionComment(
   formData: FormData,
 ): Promise<CommentActionResult> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false, error: "unauthorized" };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "suggestions")) return { ok: false, error: "unauthorized" };
 
   const commentId = cleanText(formData.get("commentId"));
   if (!commentId) return { ok: false, error: "not_found" };
@@ -677,7 +686,7 @@ export async function updateStaffSuggestionStatus(
   formData: FormData,
 ): Promise<StatusActionResult> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false, error: "unauthorized" };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "suggestions")) return { ok: false, error: "unauthorized" };
 
   const suggestionId = cleanText(formData.get("suggestionId"));
   const targetStatus = cleanText(formData.get("status")) as StaffSuggestionStatus;

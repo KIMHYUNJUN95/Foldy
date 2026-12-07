@@ -6,6 +6,7 @@ import { RecruitConsole } from "@/components/admin/recruit/recruit-console";
 import { RecruitLiveRefresh } from "@/components/admin/recruit/recruit-live-refresh";
 import "@/components/admin/recruit/recruit-console.css";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
+import { sessionHasFeature } from "@/config/features";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { isYmd, tokyoToday } from "@/lib/tokyo-date";
 import { safeRecruitSiteUrl } from "@/lib/org-settings-model";
@@ -84,6 +85,8 @@ export default async function AdminRecruitPage({
   const session = await requireAdminPageSession({ nextPath: "/admin/recruit" });
   // 지원서는 민감 개인정보라 어드민 웹 접근 권한만으로는 부족하다. 역할이 아니면 대시보드로.
   if (!canReadJobApplications(session)) redirect("/admin");
+  // 회사별 기능 스위치(D11) — 이 회사에서 채용이 꺼져 있으면 대시보드로(메뉴에도 없다).
+  if (!sessionHasFeature(session, "recruit")) redirect("/admin");
 
   const params = await searchParams;
   const dictionary = getDictionary(session.user.preferredLanguage);

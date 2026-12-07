@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { notifyTaskParticipants } from "@/lib/notifications/create";
+import { filterOrganizationsWithFeature } from "@/lib/features";
 import {
   isRecurringOccurrenceDate,
   isStandardRecurrence,
@@ -130,7 +131,17 @@ export async function runTaskReminders(
   const recurring = ((recurringRes.error ? [] : recurringRes.data ?? []) as CandidateRow[]).filter(
     (r) => isStandardRecurrence(r.recurrence_rule),
   );
-  const rows = [...oneOffs, ...recurring];
+  const candidates = [...oneOffs, ...recurring];
+  if (candidates.length === 0) return EMPTY;
+  // 회사별 기능 스위치(D11) — 할 일 기능이 꺼진 회사의 할 일은 알리지 않는다(데이터는 그대로 둔다).
+  // 스위치를 못 읽으면(한 번 더 읽어도 실패) 이번 실행은 건너뛴다 — 다음 실행이 다시 본다.
+  const enabledOrgs = await filterOrganizationsWithFeature(
+    supabase,
+    "tasks",
+    candidates.map((r) => r.organization_id),
+  );
+  if (!enabledOrgs.ok) return EMPTY;
+  const rows = candidates.filter((r) => enabledOrgs.enabled.has(r.organization_id));
   if (rows.length === 0) return EMPTY;
 
   // 모든 후보 할 일의 참여자를 한 번의 왕복으로 가져온다 (N+1 방지).

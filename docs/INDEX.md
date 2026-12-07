@@ -72,7 +72,6 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Annual Leave Workflow](./product/26-annual-leave-workflow.md) | Living | Annual-leave request, approval, balance, calendar, document, and export workflow |
 | [Permission Override Workflow](./product/27-permission-override-workflow.md) | Living | Time-bound per-user feature permission exceptions |
 | [Admin Todoist Console](./product/28-admin-todoist-console.md) | Living | Desktop Todoist/task operations console |
-| [Expense Receipt Workflow](./product/29-expense-receipt-workflow.md) | Draft | Transportation-adjacent expense receipt planning |
 | [Cleaning Rules Table](./product/45-cleaning-rules-table.md) | Living | Source of truth for cleaning · assignment behavior (room states, assignment changes, record counting, daily load cap) |
 | [Self Check-in Kiosk](./product/43-self-checkin-kiosk.md) | Draft | Building-tablet self check-in — decision record (23 decisions, Hotelsmart survey) |
 | [Self Check-in QA · Rollout Plan](./planning/20-self-checkin-qa-rollout-plan.md) | Draft | QA gates, device checklist, pilot → all buildings, staff ops guide, schedule |
@@ -138,7 +137,6 @@ Historical: Retained for decision history but superseded by a newer document or 
 
 ## Open Decisions To Resolve Soon
 
-- Expense receipt export template and OCR rollout details (`product/29-expense-receipt-workflow.md`)
 - Remaining physical-device QA and production rollout checks (`planning/13-qa-checklist.md`)
 - Any future dark-mode or native-app direction requires a new explicit decision
 

@@ -4,6 +4,7 @@ import { SuggestionsCompose } from "@/components/suggestions/suggestions-compose
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
+import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getShareableUsers } from "@/lib/tasks";
 import { withDisplayRoles } from "@/lib/platform-developers";
@@ -30,6 +31,10 @@ export default async function MobileSuggestionsNewPage({ searchParams }: PagePro
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 이 회사에서 꺼진 기능이면 모바일 홈으로(메뉴에도 없다).
+  if (!sessionHasFeature(session, "suggestions")) {
+    redirect("/mobile");
   }
 
   const locale = session.user.preferredLanguage;

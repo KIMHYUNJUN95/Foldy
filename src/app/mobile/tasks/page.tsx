@@ -10,6 +10,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getVisibleProjects } from "@/lib/projects";
+import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import {
   getOccurrenceOrders,
@@ -52,6 +53,10 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 이 회사에서 꺼진 기능이면 모바일 홈으로(메뉴에도 없다).
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
   }
 
   const locale = session.user.preferredLanguage;

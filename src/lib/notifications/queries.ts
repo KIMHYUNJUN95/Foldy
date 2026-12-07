@@ -6,7 +6,19 @@ import type { Database } from "@/types/database";
 export type NotificationScope = {
   userId: string;
   organizationId: string;
+  /**
+   * 목록 · 안 읽은 수에서 뺄 출처(`source_type`) — 이 회사에서 꺼진 기능의 옛 알림(D11, `hiddenNotificationSourceTypes`).
+   * 없거나 비면 거르지 않는다. 출처가 비어 있는(null) 알림은 남긴다.
+   */
+  excludeSourceTypes?: readonly string[];
 };
+
+/** `source_type` 이 목록에 없는(또는 null) 행만 — `not in` 만 쓰면 null 행까지 빠진다. 값은 코드의 고정 키뿐. */
+export function excludeSourceTypesFilter(types: readonly string[] | undefined): string | null {
+  const safe = (types ?? []).filter((t) => /^[a-z_]+$/.test(t));
+  if (safe.length === 0) return null;
+  return `source_type.is.null,source_type.not.in.(${safe.join(",")})`;
+}
 
 export type NotificationsListResult = {
   items: NotificationRow[];
@@ -26,13 +38,14 @@ export async function listNotificationsForUser(
   options?: { limit?: number },
 ): Promise<NotificationsListResult> {
   const limit = options?.limit ?? 50;
-  const { data, error } = await supabase
+  let query = supabase
     .from("notifications")
     .select("*")
     .eq("recipient_user_id", scope.userId)
-    .eq("organization_id", scope.organizationId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .eq("organization_id", scope.organizationId);
+  const exclude = excludeSourceTypesFilter(scope.excludeSourceTypes);
+  if (exclude) query = query.or(exclude);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
 
   if (error) {
     if (isNotificationsTableUnavailable(error.message)) {
@@ -49,12 +62,15 @@ export async function countUnreadNotifications(
   supabase: SupabaseClient<Database>,
   scope: NotificationScope,
 ): Promise<number> {
-  const { count, error } = await supabase
+  let query = supabase
     .from("notifications")
     .select("id", { count: "exact", head: true })
     .eq("recipient_user_id", scope.userId)
     .eq("organization_id", scope.organizationId)
     .is("read_at", null);
+  const exclude = excludeSourceTypesFilter(scope.excludeSourceTypes);
+  if (exclude) query = query.or(exclude);
+  const { count, error } = await query;
 
   if (error) {
     if (isNotificationsTableUnavailable(error.message)) {

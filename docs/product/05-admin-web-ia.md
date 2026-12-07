@@ -1,5 +1,12 @@
 # Admin Dashboard IA
 
+## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
+
+- 관리자 사이드바도 `canSeeFeatureNavItem` 으로 거른다 — 채용(`recruit`) · 반복 업무/할 일 콘솔(`tasks`). 주소 직접 열기(`/admin/recruit` · `/admin/tasks`)는 `/admin` 으로 보낸다.
+- 대시보드 홈: 할 일이 꺼진 회사는 「할 일」 카드를 그리지 않고(`AdminDashboardData.todos = null`) 할 일 실시간 구독도 하지 않는다. 알림 종 · 목록에서 꺼진 기능(할 일 · 프로젝트 · 제안함)의 옛 알림은 빠진다.
+- 손님 메시지 「업무 만들기」는 할 일이 꺼지면 「할 일」 종류만 빠진다.
+- 새 회사는 기본 꺼짐, 마이그레이션 `202612070006` 적용 때 있던 회사는 켬. 끄면 데이터는 그대로. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7.
+
 ## Purpose
 
 이 문서는 Foldy 관리자 대시보드의 단일 기준 문서다.

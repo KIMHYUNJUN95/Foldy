@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { DashboardHome } from "@/components/admin/dashboard-home";
 import { hasAdminWebAccess } from "@/config/capabilities";
+import { sessionHasFeature } from "@/config/features";
 import { getDictionary } from "@/lib/i18n";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -69,7 +70,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       {hasOrg ? (
         <LiveRefresh
           sources={[
-            ...taskLiveSources(session.organization.id, session.user.id),
+            // 할 일 기능이 꺼진 회사(D11)는 할 일 구독을 열지 않는다.
+            ...(sessionHasFeature(session, "tasks") ? taskLiveSources(session.organization.id, session.user.id) : []),
             ...requestLiveSources(session.organization.id),
             ...attendanceQueueLiveSources(session.organization.id),
           ]}

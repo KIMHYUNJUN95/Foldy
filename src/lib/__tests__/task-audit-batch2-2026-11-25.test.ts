@@ -122,7 +122,7 @@ const fakeClient = {
 const ORG = "org-1";
 const ME = "u-me";
 const PEER = "u-peer";
-const session = { user: { id: ME, role: "staff" }, organization: { id: ORG } };
+const session = { user: { id: ME, role: "staff" }, organization: { id: ORG }, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] };
 const tasksState = { detail: null as Row | null };
 
 vi.mock("server-only", () => ({}));

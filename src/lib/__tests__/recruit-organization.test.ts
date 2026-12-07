@@ -8,13 +8,22 @@ const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => state.db }));
 
-import { resolveRecruitTarget } from "@/lib/recruit/ingest";
+import { resolveRecruitTarget, resolveRecruitTargetResult } from "@/lib/recruit/ingest";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 
-function setup(settings: Record<string, unknown>[]) {
-  state.db = createFakeSupabase({ organization_settings: settings, organizations: [{ id: A }, { id: B }] }, {}).client;
+/** 회사별 기능 스위치(D11) — 기본은 두 회사 모두 채용 켬. */
+const RECRUIT_ON = [
+  { organization_id: A, feature_key: "recruit", enabled: true },
+  { organization_id: B, feature_key: "recruit", enabled: true },
+];
+
+function setup(settings: Record<string, unknown>[], features: Record<string, unknown>[] = RECRUIT_ON) {
+  state.db = createFakeSupabase(
+    { organization_settings: settings, organizations: [{ id: A }, { id: B }], organization_features: features },
+    {},
+  ).client;
 }
 
 beforeEach(() => {
@@ -34,6 +43,30 @@ describe("resolveRecruitTarget", () => {
       { organization_id: B, recruit_ingest_enabled: false, recruit_firestore_project_id: null },
     ]);
     expect(await resolveRecruitTarget()).toEqual({ organizationId: A, projectId: "proj-a1" });
+  });
+
+  it("받을 회사에서 채용 기능이 꺼져 있거나 행이 없으면(새 회사 기본 꺼짐) 거부 — D11", async () => {
+    const settings = [{ organization_id: A, recruit_ingest_enabled: true, recruit_firestore_project_id: "proj-a1" }];
+    setup(settings, [{ organization_id: A, feature_key: "recruit", enabled: false }]);
+    expect(await resolveRecruitTarget()).toBeNull();
+    setup(settings, []);
+    expect(await resolveRecruitTarget()).toBeNull();
+    expect(await resolveRecruitTargetResult()).toEqual({ ok: false, reason: "feature_off" });
+  });
+
+  it("기능 스위치를 못 읽으면(한 번 더 읽어도 실패) 「다시 시도」 — 연결 안 됨 · 꺼짐과 구분", async () => {
+    setup([{ organization_id: A, recruit_ingest_enabled: true, recruit_firestore_project_id: "proj-a1" }]);
+    const real = state.db as { from: (t: string) => unknown };
+    let featureReads = 0;
+    const failing: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in"]) failing[m] = () => failing;
+    failing.then = (res: (v: unknown) => unknown) => {
+      featureReads += 1;
+      return Promise.resolve({ data: null, error: { code: "57014" } }).then(res);
+    };
+    state.db = { from: (t: string) => (t === "organization_features" ? failing : real.from(t)) };
+    expect(await resolveRecruitTargetResult()).toEqual({ ok: false, reason: "feature_check_failed" });
+    expect(featureReads).toBe(2);
   });
 
   it("켜진 회사가 없으면 env · 유일 회사가 있어도 거부", async () => {

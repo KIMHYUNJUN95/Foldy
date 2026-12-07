@@ -1,5 +1,10 @@
 # Admin Todoist Console (Dashboard) — Spec + As-Built
 
+## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
+
+- 키 `tasks`. 꺼진 회사: 사이드바 항목 숨김, `/admin/tasks` → `/admin`(`/admin/recurring-work` 는 `/admin/tasks` 로 가므로 같이 막힘), 콘솔 액션(`src/app/admin/tasks/actions.ts`) 거절, 홈 「할 일」 카드 없음.
+- 새 회사는 기본 꺼짐, 마이그레이션 `202612070006` 적용 때 있던 회사는 켬. 끄면 데이터는 그대로. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7.
+
 ## 화이트 리디자인 (2026-10-15)
 
 > 승인 시안: 캔버스 `Todo-PC` · `TodoDone-PC` · `TodoCal-PC` · `TodoDir-PC` · `TodoProj-PC`.

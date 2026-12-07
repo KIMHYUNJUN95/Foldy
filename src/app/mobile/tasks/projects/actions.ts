@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { notifyProjectMembers } from "@/lib/notifications/create";
 import { getProjectDetail, type ProjectDetailData } from "@/lib/projects";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { getShareableUsers } from "@/lib/tasks";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { bestEffortWrite, mustWrite } from "@/lib/db-write-guard";
@@ -42,6 +43,10 @@ async function requireSession(): Promise<Session> {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
   }
   return session;
 }
@@ -249,7 +254,7 @@ async function resolveProjectForResult(
   projectId: string,
 ): Promise<{ session: Session; project: ProjectDetailData } | null> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return null;
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return null;
   const project = await getProjectDetail(session, projectId);
   if (!project) return null;
   return { session, project };

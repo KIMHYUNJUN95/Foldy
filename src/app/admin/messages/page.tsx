@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getGuestMessageBackfillStatus } from "@/actions/guest-messages-backfill";
+import { sessionHasFeature } from "@/config/features";
 import { getGuestConversation, listGuestConversations } from "@/actions/guest-messages";
 import { AutoMessagesManager } from "@/components/admin/messages/auto-messages-manager";
 import { MessagesConsole } from "@/components/admin/messages/messages-console";
@@ -208,7 +209,7 @@ export default async function AdminMessagesPage({
           canManage={canManage}
           canSeeAccessCodes={canSeeStaffCodes(session.capabilities)}
           stall={stall}
-          taskKinds={creatableKinds(session.capabilities)}
+          taskKinds={creatableKinds(session.capabilities, { tasksEnabled: sessionHasFeature(session, "tasks") })}
           taskCategoryCopy={{ maintenance: dict.maintenance.form.categories, lostFound: dict.lostFound.categoryLabels }}
         />
       </InboxSearchProvider>

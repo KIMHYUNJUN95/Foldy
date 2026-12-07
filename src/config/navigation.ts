@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { hasAdminWebAccess, type Capability } from "@/config/capabilities";
+import { sessionHasFeature, type FeatureKey } from "@/config/features";
 import {
   getLocalizedText,
   localizedNavigationLabels,
@@ -81,6 +82,11 @@ export type NavigationItem = {
   capability?: Capability;
   /** `capability` 대신 이 키 중 하나만 있어도 보인다 — 급여 결재자(`payroll.approve`)가 급여 화면을 찾게(2026-10-26). */
   orCapabilities?: readonly Capability[];
+  /**
+   * 회사별 기능 스위치(D11, `src/config/features.ts`) — 이 회사에서 그 기능이 꺼져 있으면 메뉴 · 하단 탭 · 탭 편집 후보에서
+   * 빠진다. 판정은 서버가 실어 보낸 `session.enabledFeatures` 하나만 본다. UX 필터일 뿐(실제 차단은 페이지 · 서버 액션).
+   */
+  feature?: FeatureKey;
 };
 
 const mobileNavHome = {
@@ -213,6 +219,7 @@ const mobileNavTasks = {
   label: localizedNavigationLabels.mobile.tasks,
   href: "/mobile/tasks",
   icon: ListChecks,
+  feature: "tasks",
 } as const satisfies NavigationItem;
 
 // 직원 제안 / 의견함 — 사이드 메뉴 항목 + 하단 바 고정 후보.
@@ -222,6 +229,7 @@ const mobileNavSuggestions = {
   label: localizedNavigationLabels.mobile.suggestions,
   href: "/mobile/suggestions",
   icon: Inbox,
+  feature: "suggestions",
 } as const satisfies NavigationItem;
 
 // 게시판 / Board — 모든 직원용 자유 게시판. docs/product/23-board-workflow.md 참고.
@@ -411,12 +419,25 @@ export function canSeeNavItem(item: object, capabilities: readonly string[] | nu
  */
 export function canSeeMobileNavItem(
   item: { id: string },
-  session: { capabilities: readonly string[] } | null | undefined,
+  session: { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined,
 ): boolean {
   return (
     canSeeNavItem(item, session?.capabilities) &&
+    canSeeFeatureNavItem(item, session) &&
     (!isMobileOpsAdminNavItem(item.id) || hasAdminWebAccess(session))
   );
+}
+
+/**
+ * 회사별 기능 스위치(D11) 필터 — 항목에 `feature` 가 있으면 이 회사에서 그 기능이 켜져 있을 때만 보인다.
+ * 모바일 셸 · 관리자 사이드바가 같은 함수를 쓴다. UX 필터일 뿐(실제 차단은 페이지 · 서버 액션).
+ */
+export function canSeeFeatureNavItem(
+  item: object,
+  session: { enabledFeatures?: readonly FeatureKey[] } | null | undefined,
+): boolean {
+  const { feature } = item as { feature?: FeatureKey };
+  return !feature || sessionHasFeature(session, feature);
 }
 
 /** 저장된 하단 내비 id 를 순서 있는 내비 항목으로 바꾼다(최대 개수 적용). */
@@ -546,6 +567,7 @@ export const adminNavigation = [
     label: localizedNavigationLabels.admin.recruit,
     href: "/admin/recruit",
     icon: UserSearch,
+    feature: "recruit",
   },
   {
     id: "announcements",
@@ -566,6 +588,7 @@ export const adminNavigation = [
     label: localizedNavigationLabels.admin.recurringWork,
     href: "/admin/tasks",
     icon: Building2,
+    feature: "tasks",
   },
   {
     id: "attendance",

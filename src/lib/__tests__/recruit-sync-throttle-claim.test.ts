@@ -22,7 +22,8 @@ vi.mock("@/lib/recruit/firestore", () => ({
 vi.mock("@/lib/recruit/firestore-auth", () => ({ firestoreAuthState: () => "ok", hasFirestoreServiceAccount: () => false }));
 vi.mock("@/lib/recruit/ingest", () => ({
   ingestJobApplication: async () => ({ ok: true, created: true }),
-  resolveRecruitTarget: async () => state.target,
+  resolveRecruitTargetResult: async () =>
+    state.target ? { ok: true, target: state.target } : { ok: false, reason: "not_connected" },
 }));
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({

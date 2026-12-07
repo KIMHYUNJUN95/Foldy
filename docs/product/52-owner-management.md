@@ -7,7 +7,7 @@
 > - 세금 계산은 모두 **세무사 확인 전**이다. 확인할 곳에는 「(세무사)」라고 적었다.
 >
 > 관련 문서:
-> - 제품: `50-pms-productization.md`(§1 · §4-5 · §4-9 · §5-3 · §9 · §10) · `34-metrics-and-automation.md`(매출 · 가동률 식) · `05-admin-web-ia.md`(공용 콘솔 · 내보내기) · `32-ops-admin-area.md` · `29-expense-receipt-workflow.md`(영수증 — 아직 기획)
+> - 제품: `50-pms-productization.md`(§1 · §4-5 · §4-9 · §5-3 · §9 · §10) · `34-metrics-and-automation.md`(매출 · 가동률 식) · `05-admin-web-ia.md`(공용 콘솔 · 내보내기) · `32-ops-admin-area.md`
 > - 엔지니어링: `17-multi-tenant-foundation.md`(§9-5 집주인 바탕 · 0-D 건물 · 0-E 통화 · 0-F 조직 분리) · `04-data-model.md` · `05-rls-permissions.md`
 > - 진행표: `docs/planning/22-pms-productization-workflow.md`
 

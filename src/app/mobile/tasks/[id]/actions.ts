@@ -51,6 +51,7 @@ import {
 } from "@/lib/task-images";
 import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { isOwnerOrPlatformDeveloper } from "@/config/roles";
 import { newRequestImagesOwnedBy } from "@/lib/request-image-owners";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -97,6 +98,10 @@ async function requireSessionAndTask(taskId: string): Promise<{
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
   }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
+  }
   const task = await getTaskDetail(session, taskId);
   if (!task) {
     redirect("/mobile/tasks");
@@ -111,6 +116,10 @@ async function requireSession(): Promise<Session> {
   }
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
+  }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
   }
   return session;
 }
@@ -433,7 +442,7 @@ export type MoveToInboxResult =
 export async function moveTaskToInbox(taskId: string): Promise<MoveToInboxResult> {
   const id = String(taskId ?? "").trim();
   const session = await getCurrentAppSession();
-  if (!id || !session || !hasOrganizationContext(session)) return { ok: false, reason: "auth" };
+  if (!id || !session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return { ok: false, reason: "auth" };
   const task = await getTaskDetail(session, id);
   if (!task) return { ok: false, reason: "not_found" };
   if (!task.projectId) return { ok: false, reason: "not_in_project" };
@@ -466,7 +475,7 @@ export async function restoreTaskToProject(
   const pid = String(projectId ?? "").trim();
   const sid = sectionId ? String(sectionId).trim() : null;
   const session = await getCurrentAppSession();
-  if (!id || !pid || !session || !hasOrganizationContext(session)) return { ok: false };
+  if (!id || !pid || !session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return { ok: false };
   const task = await getTaskDetail(session, id);
   if (!task || task.projectId || !isOwnerOrPlatformDeveloper(session.user, task.createdByUserId)) return { ok: false };
   if (!(await getTaskScope(session)).projectIds.has(pid)) return { ok: false };
@@ -989,7 +998,7 @@ export async function restoreTask(taskId: string): Promise<{ ok: boolean }> {
   const id = String(taskId ?? "").trim();
   if (!id) return { ok: false };
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return { ok: false };
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
     .from("tasks")
@@ -1078,6 +1087,10 @@ export async function deleteTasksInList(
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
   }
+  // 회사별 기능 스위치(D11) — 꺼진 회사면 쓰지 않고 모바일 홈으로.
+  if (!sessionHasFeature(session, "tasks")) {
+    redirect("/mobile");
+  }
   const supabase = getSupabaseServiceClient();
   const targetIds = await manageableListTaskIds(session, ids, supabase);
   if (!targetIds) return { deletedIds: [], failed: true };
@@ -1108,7 +1121,7 @@ export async function restoreTasksInList(taskIds: string[]): Promise<{ ok: boole
   ).slice(0, 200);
   if (ids.length === 0) return { ok: false };
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return { ok: false };
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return { ok: false };
   const supabase = getSupabaseServiceClient();
   // 삭제와 같은 대상만 되살린다(`manageableListTaskIds`) — 개발자도 열 수 있는 작업(getTaskScope)만,
   // 나간 프로젝트의 내 할 일은 빠진다(2026-11-25).
@@ -1135,7 +1148,7 @@ export type ReorderResult = { ok: true } | { ok: false; reason: "forbidden" | "i
 
 async function reorderSession(): Promise<Session | null> {
   const session = await getCurrentAppSession();
-  if (!session || !hasOrganizationContext(session)) return null;
+  if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return null;
   return session;
 }
 

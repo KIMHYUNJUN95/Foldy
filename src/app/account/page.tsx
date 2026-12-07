@@ -25,9 +25,10 @@ import { getPayrollBankCopy } from "@/lib/payroll-bank-i18n";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { sessionHasFeature } from "@/config/features";
 import { loadCurrentIdDocument } from "@/lib/staff-documents/server";
 import { getDictionary, localizedNavigationLabels } from "@/lib/i18n";
-import { resolveBottomNavItems } from "@/config/navigation";
+import { canSeeMobileNavItem, resolveBottomNavItems } from "@/config/navigation";
 import type { MemberBank } from "@/lib/payroll-bank";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { hasAdminWebAccess } from "@/config/capabilities";
@@ -436,6 +437,8 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
         <AccountMobile
           blockedUsers={blockedUsers}
           bottomTabsLabel={resolveBottomNavItems(session.user.bottomNavTabs)
+            // 하단 탭 바와 같은 거르기(권한 · 회사별 기능 스위치) — 숨은 탭 이름을 보여 주지 않는다.
+            .filter((item) => canSeeMobileNavItem(item, session))
             .map((item) => item.label[locale])
             .join(" · ")}
           copy={{
@@ -505,7 +508,10 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             },
           }}
           help={[
-            { href: "/mobile/suggestions", label: localizedNavigationLabels.mobile.suggestions[locale] },
+            // 제안함은 이 회사에서 켜져 있을 때만(D11 회사별 기능 스위치).
+            ...(sessionHasFeature(session, "suggestions")
+              ? [{ href: "/mobile/suggestions", label: localizedNavigationLabels.mobile.suggestions[locale] }]
+              : []),
             { href: "/mobile/bugs", label: localizedNavigationLabels.mobile.bugs[locale] },
             { href: legalHref("terms", locale), label: dictionary.legal.navTerms },
             { href: legalHref("privacy", locale), label: dictionary.legal.navPrivacy },

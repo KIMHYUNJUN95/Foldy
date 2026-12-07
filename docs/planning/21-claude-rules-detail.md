@@ -314,6 +314,8 @@ This project uses Tokyo operating dates in several important flows.
   list/detail reads filter `deleted_at is null`; `restoreTask`/`restoreConsoleTask` clear it. Create-
   rollback deletes stay hard. This exception is scoped to tasks — do NOT extend soft-delete to other
   entities without the same explicit approval.
+- **Exception — board posts (recorded 2026-12-07, D11): `board_posts` keep their existing SOFT delete** (`deleted_at`) because
+  report handling (신고 처리) needs the removed post on record; reads filter `deleted_at is null`. No other entity.
 - Keep confirmation UX for destructive actions **that are not undoable**. A single-task delete is now
   immediate + undo (no confirm); bulk clears (지난 미완료 정리) and project/section deletes keep confirm.
 - Do not switch other entities to soft delete or retention-heavy behavior without explicit user approval.

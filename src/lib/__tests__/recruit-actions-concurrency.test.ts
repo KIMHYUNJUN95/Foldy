@@ -18,6 +18,7 @@ vi.mock("@/lib/admin-session", () => ({
   requireAdminSession: async () => ({
     capabilities: ["job_application.read", "job_application.triage", "job_application.delete"],
     organization: { id: ORG },
+    enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"],
     user: { id: "00000000-0000-4000-8000-0000000000aa", preferredLanguage: "ko" },
   }),
 }));

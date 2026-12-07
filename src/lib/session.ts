@@ -1,5 +1,6 @@
 import { cache } from "react";
 import type { Capability, CapabilityEffect } from "@/config/capabilities";
+import { DEFAULT_ENABLED_FEATURES, FEATURE_KEYS, type FeatureKey } from "@/config/features";
 import { defaultBottomNavTabIds } from "@/config/navigation";
 import type { AppMode } from "@/config/routes";
 import { defaultsToAdminSurface } from "@/config/roles";
@@ -11,6 +12,7 @@ import {
   resolveActiveMembership,
   type SwitchableOrganization,
 } from "@/lib/active-organization";
+import { getOrganizationFeatures } from "@/lib/features";
 import { getIdentityRows } from "@/lib/identity-rows";
 import type { ProfileGender } from "@/lib/onboarding";
 import {
@@ -63,6 +65,12 @@ export type AppSession = {
    * 실제 바꾸기 허락은 `switchOrganization` 이 다시 확인한다. 없는(옛 · 테스트) 세션은 빈 목록과 같다.
    */
   switchableOrganizations?: readonly SwitchableOrganization[];
+  /**
+   * 이 회사에서 켜진 기능(D11 회사별 기능 스위치 — `src/config/features.ts`). 서버가 요청마다 한 번 읽어 싣는다.
+   * 서버 문(페이지 · 서버 액션)과 메뉴(클라이언트)가 모두 이 목록만 본다(`sessionHasFeature`).
+   * 없으면(옛 · 시험 세션) 등록부 기본값(꺼짐)으로 본다. 회사 없는 세션(플랫폼)은 기본값.
+   */
+  enabledFeatures?: readonly FeatureKey[];
 };
 
 export function hasOrganizationContext(session: AppSession) {
@@ -106,6 +114,8 @@ export const mockSession: AppSession = {
     identityIncomplete: false,
   },
   capabilities: [],
+  // 개발용 가짜 세션 — 모든 기능 켬(로컬 화면 확인용).
+  enabledFeatures: [...FEATURE_KEYS],
 };
 
 function isMissingEnvError(error: unknown) {
@@ -204,6 +214,8 @@ export const getCurrentAppSession = cache(
         ? profile.bottom_nav_tabs
         : [...defaultBottomNavTabIds];
     const canGenerateReport = Boolean(profile.can_generate_report);
+    // 회사별 기능 스위치(D11) — 회사가 정해진 뒤에만 읽는다(읽기 한 번, 요청당 캐시). 실패 규칙은 `src/lib/features.ts`.
+    const enabledFeatures = organization ? await getOrganizationFeatures(organization.id) : DEFAULT_ENABLED_FEATURES;
 
     return {
       organization: organization ?? {
@@ -240,6 +252,7 @@ export const getCurrentAppSession = cache(
       },
       capabilities,
       switchableOrganizations: listSwitchableOrganizations(identity),
+      enabledFeatures,
     };
   } catch (error) {
     if (isMissingEnvError(error) || isAuthError(error)) {

@@ -1,6 +1,7 @@
 "use server";
 
 import { getDictionary } from "@/lib/i18n";
+import { hiddenNotificationSourceTypes } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import {
@@ -28,7 +29,11 @@ async function scopeFromSession() {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return null;
   return {
-    scope: { userId: session.user.id, organizationId: session.organization.id },
+    scope: {
+      userId: session.user.id,
+      organizationId: session.organization.id,
+      excludeSourceTypes: hiddenNotificationSourceTypes(session),
+    },
     locale: session.user.preferredLanguage,
     canViewCheckin: session.capabilities.includes("checkin.view"),
   };

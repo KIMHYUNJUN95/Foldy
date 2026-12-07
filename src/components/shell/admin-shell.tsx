@@ -3,7 +3,8 @@
 import { useState, type ReactNode } from "react";
 
 import Link from "next/link";
-import { ChevronDown, Search, Smartphone } from "lucide-react";
+import { Search, Smartphone } from "lucide-react";
+import { AdminAccountMenu } from "@/components/shell/admin-account-menu";
 import { AdminGuestSearch } from "@/components/shell/admin-guest-search";
 import { MobilePreview } from "@/components/shell/mobile-preview";
 import "@/components/admin/admin-console.css";
@@ -23,6 +24,7 @@ import {
 } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { shouldShowOrgSwitch } from "@/lib/org-switch-view";
 
 type AdminShellProps = {
   activeItem?: (typeof adminNavigation)[number]["id"];
@@ -47,6 +49,9 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
   const c = dictionary.admin.console;
   const orgName = session.organization.name;
   const userName = session.user.name ?? "";
+  // 회사 바꾸기 — 서버가 실어 준 목록이 2곳 이상일 때만(PMS 0-B UI). 1곳이면 아바타는 예전처럼 /account 링크.
+  const switchable = session.switchableOrganizations ?? [];
+  const canSwitchOrg = shouldShowOrgSwitch(switchable);
 
   const groupLabel: Record<AdminNavGroupKey, string> = {
     operations: c.navGroupOps,
@@ -74,14 +79,19 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
             </span>
           </Link>
 
+          {/* 회사 설정으로 가는 링크(바꾸기 아님 — 회사 바꾸기는 오른쪽 위 내 메뉴, PMS 0-B). 그래서 펼침 화살표가 없다. */}
           <div className="orgsw">
-            <Link className="orgsw__btn" href="/admin/settings/organization" aria-label={c.orgSwitch}>
+            <Link
+              aria-label={`${orgName} · ${c.orgSettings}`}
+              className="orgsw__btn"
+              href="/admin/settings/organization"
+              title={c.orgSettings}
+            >
               <span className="orgsw__logo">{orgName.slice(0, 1)}</span>
               <span style={{ minWidth: 0 }}>
                 <span className="orgsw__nm">{orgName}</span>
                 <span className="orgsw__mt">{dictionary.roles[role]}</span>
               </span>
-              <span className="ic orgsw__chev"><ChevronDown /></span>
             </Link>
           </div>
 
@@ -178,9 +188,33 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
                   empty: c.notifEmpty,
                 }}
               />
-              <Link className="top__av" href="/account?mode=admin" aria-label={c.account}>
-                {userName.slice(0, 1) || "·"}
-              </Link>
+              {canSwitchOrg ? (
+                <AdminAccountMenu
+                  avatarLabel={c.account}
+                  copy={{
+                    back: dictionary.orgSwitch.back,
+                    chooseCompany: dictionary.orgSwitch.chooseCompany,
+                    failed: dictionary.orgSwitch.failed,
+                    logout: dictionary.common.logout,
+                    menuLabel: dictionary.orgSwitch.menuLabel,
+                    moreCount: dictionary.orgSwitch.moreCount,
+                    myProfile: dictionary.orgSwitch.myProfile,
+                    switchCompany: dictionary.orgSwitch.switchCompany,
+                    switching: dictionary.orgSwitch.switching,
+                    unavailable: dictionary.orgSwitch.unavailable,
+                  }}
+                  currentOrganizationId={session.organization.id}
+                  orgName={orgName}
+                  organizations={switchable}
+                  role={role}
+                  roleLabels={dictionary.roles}
+                  userName={userName}
+                />
+              ) : (
+                <Link className="top__av" href="/account?mode=admin" aria-label={c.account}>
+                  {userName.slice(0, 1) || "·"}
+                </Link>
+              )}
             </div>
           </header>
 

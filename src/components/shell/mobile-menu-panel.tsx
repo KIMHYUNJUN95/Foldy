@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ChevronRight, Search, Settings, X } from "lucide-react";
+import { OrgSwitchRow, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 import {
   getNavigationLabel,
   getNavigationTabLabel,
@@ -53,6 +54,7 @@ export function MobileMenuPanel({
   open,
   opsItems,
   opsTitle,
+  orgSwitch,
   userName,
   userSub,
 }: {
@@ -76,6 +78,11 @@ export function MobileMenuPanel({
   open: boolean;
   opsItems: NavigationItem[];
   opsTitle: string;
+  /**
+   * 회사 바꾸기(PMS 0-B UI) — 서버가 실어 준 목록. 2곳 이상일 때만 내 정보 줄 아래 「다른 회사로 이동」 줄이 생긴다.
+   * 누르면 서랍을 닫고 `onOpen` — 시트는 셸이 하나만 그린다(태블릿 사이드바 줄과 같은 시트).
+   */
+  orgSwitch?: MobileOrgSwitchData & { onOpen: () => void };
   userName: string;
   userSub: string;
 }) {
@@ -140,6 +147,17 @@ export function MobileMenuPanel({
         </span>
         <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[#b4b1bf]" />
       </Link>
+
+      {orgSwitch ? (
+        <OrgSwitchRow
+          data={orgSwitch}
+          onOpen={() => {
+            // 서랍을 닫고 시트를 연다 — 서랍 Esc · 끌어 닫기와 시트가 겹치지 않게.
+            onClose();
+            orgSwitch.onOpen();
+          }}
+        />
+      ) : null}
 
       <label className="mm__search">
         <Search aria-hidden="true" className="size-[17px] shrink-0" />

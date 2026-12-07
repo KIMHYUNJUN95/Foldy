@@ -45,3 +45,28 @@ export function resolveActiveMembership(
   if (identity.platformAdminRole) return { kind: "platform", role: identity.platformAdminRole };
   return null;
 }
+
+/** 회사 바꾸기 목록 한 줄 — 화면에 보낼 것만(id · 이름 · 그 회사에서의 내 역할). 회사 status 등 다른 칸은 싣지 않는다. */
+export type SwitchableOrganization = { id: string; name: string; role: Role };
+
+/**
+ * 회사 바꾸기 화면에 보일 회사 목록(PMS 0-B UI, 2026-12-07). `resolveActiveMembership` 과 **같은 조건**(소속 active ·
+ * 회사 active)이라 목록에 있는 회사는 `switchOrganization` 이 받아 준다 — 정지 · 보관 회사, 탈퇴 · 정지 소속은 빠진다.
+ * 2곳 미만이면 빈 목록 — 화면은 빈 목록이면 아무것도 그리지 않는다(회사 1곳이면 예전 그대로). 순서는 가입 순.
+ * 되돌리기 스위치(`ORG_SWITCH_ENABLED`)가 꺼져 있으면 늘 빈 목록.
+ */
+export function listSwitchableOrganizations(
+  identity: Pick<IdentityRows, "memberships">,
+  options: { enabled?: boolean } = {},
+): SwitchableOrganization[] {
+  if (!(options.enabled ?? ORG_SWITCH_ENABLED)) return [];
+  const rows = sortMembershipsByJoinedAt(identity.memberships, "asc").filter(
+    (row) => row.status === "active" && row.organizations?.status === "active",
+  );
+  if (rows.length < 2) return [];
+  return rows.map((row) => ({
+    id: row.organization_id,
+    name: row.organizations?.name ?? "",
+    role: row.role,
+  }));
+}

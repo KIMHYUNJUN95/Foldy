@@ -176,7 +176,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 
 **0-B 조직 고르기** (중 · Opus — 로그인 · 권한)
 - [x] `src/lib/session.ts` 가 `profiles.last_used_organization_id` 를 읽어 마지막 조직으로 들어가게(지금은 가장 오래된 멤버십 고정) — 2026-12-07 `resolveActiveMembership`(세션 · 온보딩 함께) · 공용 액션 `switchOrganization` · 저장 키 `org-storage.ts`, 마이그레이션 없음, 커밋 전(부록 17a 「0-B」 상태 줄) · 같은 날 사용자 결정 2개 반영: 정지 · 보관 회사는 ②에서도 건너뜀, 초대 코드로 다른 회사 가입 = 바꾸기(감사 + `finishOrgSwitch`)
-- [ ] 조직 바꾸기 UI — **2026-12-07 사용자 결정으로 작게: 소속 active 회사 2곳 이상일 때만 프로필 메뉴 안 「다른 회사로 이동」 한 줄**(사이드바 큰 칸 · 모바일 메뉴 회사 줄 시안은 쓰지 않음), ko · ja · en, 폰 · 폴드 · 태블릿 — 작은 시안 먼저 · **0-F · 0-G 뒤로 미룸**. 회사 안 그룹은 안 만듦(필요하면 직원별 담당 숙소), 서버 액션 · 화면 마무리 `finishOrgSwitch()`(저장 정리 · `purgeNavCaches` · 전체 이동) 준비됨
+- [x] 조직 바꾸기 UI — 2026-12-07 시안(N6fEat82…) 컨펌 뒤 구현(작업 트리 `pms-0b` · 커밋 전): PC 아바타 내 메뉴 팝오버(`admin-account-menu.tsx`) · 모바일 서랍 줄 + 공용 BottomSheet(`mobile-menu-panel.tsx`) · 공용 회사 줄 `org-switch-list.tsx` · 목록은 서버 `listSwitchableOrganizations` → `session.switchableOrganizations`(2곳 이상만), 문구 `dictionary.orgSwitch`. 화면 실제 캡처(폰 · 폴드 · 태블릿 · ko/ja/en)는 아직. 원래 메모: **2026-12-07 사용자 결정으로 작게: 소속 active 회사 2곳 이상일 때만 프로필 메뉴 안 「다른 회사로 이동」 한 줄**(사이드바 큰 칸 · 모바일 메뉴 회사 줄 시안은 쓰지 않음), ko · ja · en, 폰 · 폴드 · 태블릿 — 작은 시안 먼저 · **0-F · 0-G 뒤로 미룸**. 회사 안 그룹은 안 만듦(필요하면 직원별 담당 숙소), 서버 액션 · 화면 마무리 `finishOrgSwitch()`(저장 정리 · `purgeNavCaches` · 전체 이동) 준비됨
 - [ ] `middleware.ts` · `admin-session.ts` 영향 확인, 바꾼 뒤 캐시 · 실시간 구독이 이전 조직 데이터를 보이지 않는지 — 서버 쪽 확인(두 파일 안 바꿈 · 온보딩이 같은 결정 함수), 화면 쪽(SW · 실시간 · 다른 탭)은 UI 와 함께
 - [ ] 검사(RLS 감사 · 모바일 셸) · 커밋 · 푸시
 

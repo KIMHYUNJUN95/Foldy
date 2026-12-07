@@ -11,6 +11,7 @@ import { FoldyMark } from "@/components/brand/foldy-mark";
 import { NAV_GLYPHS } from "@/components/shell/nav-glyphs";
 import { cn } from "@/lib/utils";
 import { clearSwipeSnapshots } from "@/lib/swipe-back/snapshot-store";
+import { OrgSwitchRow, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 
 /**
  * 넓은 화면 메뉴 — 태블릿 · 펼친 폴드(2026-10-05, Claude Design 시안 `6a 태블릿 · 폴드 적응형 v1` 의 6b · 6c).
@@ -72,6 +73,7 @@ export function MobileSideNav({
   onMenu,
   opsItems,
   opsTitle,
+  orgSwitch,
   tabItems,
   userName,
   userRole,
@@ -97,6 +99,8 @@ export function MobileSideNav({
   /** 운영 관리자 구역(권한 없으면 빈 목록). */
   opsItems: NavItem[];
   opsTitle: string;
+  /** 회사 바꾸기(PMS 0-B UI) — 2곳 이상일 때만 사이드바 아래 「다른 회사로 이동」 줄. 시트는 셸이 하나만 그린다. */
+  orgSwitch?: MobileOrgSwitchData & { onOpen: () => void };
   /** 레일 — 하단 탭에서 고른 탭(권한으로 거른 것). */
   tabItems: NavItem[];
   userName: string;
@@ -291,6 +295,7 @@ export function MobileSideNav({
             </>
           )}
         </div>
+        {orgSwitch ? <OrgSwitchRow compact data={orgSwitch} onOpen={orgSwitch.onOpen} /> : null}
         <div className="mt-2 flex items-center gap-1 pt-2.5">
           <Link
             className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[11px] px-2 py-1.5 transition-colors hover:bg-muted"

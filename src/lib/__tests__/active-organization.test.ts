@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { resolveActiveMembership } from "@/lib/active-organization";
+import { listSwitchableOrganizations, resolveActiveMembership } from "@/lib/active-organization";
 import type { IdentityMembershipRow, IdentityRows } from "@/lib/identity-rows";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -153,5 +153,45 @@ describe("지금 사용자(회사 하나) — 동작 변화 없음", () => {
   it("플랫폼 운영자이면서 소속도 있으면 소속 회사를 고른다(세션은 그 회사 데이터)", () => {
     const result = resolveActiveMembership(identity({ memberships: [oldA()], platformAdminRole: "developer_super_admin" }));
     expect(result?.kind === "membership" && result.membership.organization_id).toBe(A);
+  });
+});
+
+describe("listSwitchableOrganizations — 회사 바꾸기 목록(0-B UI)", () => {
+  it("active 소속 · active 회사 2곳 → 가입 순서로 id · 이름 · 그 회사 역할만", () => {
+    const list = listSwitchableOrganizations(identity({ memberships: [newB(), oldA()] }));
+    expect(list).toEqual([
+      { id: A, name: "org-a", role: "owner" },
+      { id: B, name: "org-b", role: "part_time_staff" },
+    ]);
+  });
+
+  it("1곳뿐이면 빈 목록(화면 그대로)", () => {
+    expect(listSwitchableOrganizations(identity({ memberships: [oldA()] }))).toEqual([]);
+  });
+
+  it("소속이 없으면 빈 목록(새 회사 · 플랫폼 운영자)", () => {
+    expect(listSwitchableOrganizations(identity({ memberships: [], platformAdminRole: "developer_super_admin" }))).toEqual(
+      [],
+    );
+  });
+
+  it("정지 · 보관 회사와 정지 · 탈퇴 소속은 빼고 센다 → 남은 1곳이면 빈 목록", () => {
+    const suspendedOrgB = membership(B, "2026-06-01T00:00:00Z", { orgStatus: "suspended" });
+    const archivedOrgC = membership(C, "2026-07-01T00:00:00Z", { orgStatus: "archived" });
+    expect(listSwitchableOrganizations(identity({ memberships: [oldA(), suspendedOrgB, archivedOrgC] }))).toEqual([]);
+
+    const suspendedMember = membership(B, "2026-06-01T00:00:00Z", { status: "suspended" });
+    const removedMember = membership(C, "2026-07-01T00:00:00Z", { status: "removed" });
+    expect(listSwitchableOrganizations(identity({ memberships: [oldA(), suspendedMember, removedMember] }))).toEqual([]);
+  });
+
+  it("3곳 중 하나가 정지 회사면 2곳만", () => {
+    const suspendedOrgC = membership(C, "2026-07-01T00:00:00Z", { orgStatus: "suspended" });
+    const list = listSwitchableOrganizations(identity({ memberships: [oldA(), newB(), suspendedOrgC] }));
+    expect(list.map((o) => o.id)).toEqual([A, B]);
+  });
+
+  it("되돌리기 스위치가 꺼지면 늘 빈 목록", () => {
+    expect(listSwitchableOrganizations(identity({ memberships: [oldA(), newB()] }), { enabled: false })).toEqual([]);
   });
 });

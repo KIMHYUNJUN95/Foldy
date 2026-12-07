@@ -4,6 +4,19 @@
 
 Shared mobile overlays and controls, including image-lightbox close actions, date-range previous/next month controls, toggles, overflow menus, and remove actions, receive localized accessible names from their owning `ko`/`ja`/`en` dictionary. Shared components must not provide an English-only default label.
 
+## 2026-12-07 메뉴 서랍 — 「다른 회사로 이동」 (PMS 0-B UI)
+
+- 보이는 조건: 서버가 세션에 실어 준 `session.switchableOrganizations`(active 소속 · active 회사만, `listSwitchableOrganizations`)가 **2곳 이상**일 때만. 1곳이면 서랍은 예전 그대로(줄 없음). 클라이언트가 직접 조회하지 않는다.
+- 자리: 서랍 맨 위 「나」 줄(`mm__me`) 바로 아래 한 줄 `.osw-mrow`(44px · `#f7f7f9` · 아이콘 · 「다른 회사로 이동」 · 「N곳 더」 · 〉). `src/components/shell/mobile-menu-panel.tsx`.
+- 누르면 **서랍을 먼저 닫고** 공용 `BottomSheet` 「회사 고르기」를 연다(서랍 Esc · 끌어 닫기와 시트가 겹치지 않게). X 단추 없음 · 끌어 닫기 · 스크림 · Esc, `tablet:` 에서는 규칙대로 가운데 카드.
+- 시트 줄 = PC 와 같은 `OrgSwitchList`(`src/components/shell/org-switch-list.tsx`): 회사 첫 글자 로고(id 로 정한 짙은 색) · 회사 이름 · 그 회사에서의 내 역할. 지금 회사 = 옅은 보라 `#f1ecfd` + 체크 + `aria-current`(왼쪽 막대 없음).
+- 고르기: 지금 회사 → 닫기만. 다른 회사 → 그 줄에 진행 표시(`role=status`) · 나머지 줄 흐리게 · 두 번 누르기 막음 · 시트 닫기 막음(`dismissDisabled`) → 서버가 받아 주면 성공 햅틱 → 화면 흰색 120ms → `finishOrgSwitch`(회사별 저장값 · 화면 저장본 지우고 전체 새로 불러오기). 실패 → 줄 되살리고 빨간(`#c4364b`) `role=alert` 한 줄.
+- 누름 반응은 globals.css 공용 규칙(`[data-sheet]`) 그대로. 줄임 동작 설정이면 투명도만.
+- 태블릿(`tablet:` 248px 사이드바 펼침)에서는 사이드바 아래 내 정보 줄 바로 위에 같은 줄이 선다(`mobile-side-nav.tsx`). 레일로 접었을 때는 햄버거 → 서랍 줄. 시트는 셸(`mobile-shell.tsx`)이 **하나만** 그리고 두 줄이 같이 연다(`org-switch-sheet.tsx` — `OrgSwitchRow` · `OrgSwitchSheet`).
+- 줄 이름표는 1.35배 글자 · ja 좁은 폰에서 말줄임 없이 줄바꿈(줄 높이가 늘어남, ko 는 `keep-all` 로 어절 사이에서만), 「N곳 더」 · 〉는 줄지 않는다. 태블릿 사이드바 줄(`OrgSwitchRow compact`)은 「N곳 더」를 빼고 〉만 둔다 — 248px 에서 세 언어 모두 한 줄, 서랍 · 폰 줄은 그대로.
+- 이동 직전 흰 덮개는 `data-native-back-overlay`(스와이프 뒤로가기가 시작하지 않음) · 줄임 동작 설정이면 바로 흰색. 뒤로 가기로 bfcache 에서 되살아나면 새로 불러온다(`pageshow` persisted).
+- 서버가 `forbidden` · `invalid`(회사 정지 · 소속 빠짐 — 목록이 낡음)면 `router.refresh()` 로 목록을 다시 받고 「이 회사로 이동할 수 없어요. 목록을 새로 불러왔어요.」(`orgSwitch.unavailable`), 그 밖 오류는 「다시 눌러 주세요」. 실패 뒤 초점은 누른 줄로 돌아온다.
+
 ## Purpose
 
 The mobile/PWA field interface should be optimized for fast daily work by on-site staff, field managers, regular staff, and part-time staff.

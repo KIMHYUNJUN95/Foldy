@@ -1575,6 +1575,17 @@ Management Console" → Current Implementation Note.
 다른 콘솔 로더들은 내부에서 `loadError` 플래그로 접어 화면을 유지한다. 위 셋도 같은 방식으로
 바꾸는 것이 낫지만, 우선 **떨어질 곳을 제대로 만들어 두는 것**을 먼저 했다.
 
+## 상단 줄 — 내 메뉴 · 회사 바꾸기 (PMS 0-B UI, 2026-12-07)
+
+- 소속 active 회사가 **2곳 이상**(서버가 실은 `session.switchableOrganizations`)일 때만 오른쪽 위 아바타가 메뉴 단추가 된다(`AdminAccountMenu`, `src/components/shell/admin-account-menu.tsx`). 1곳이면 예전처럼 `/account?mode=admin` 링크.
+- 팝오버: 폭 280 · 모서리 16 · 그림자 + 0.5px 테두리. 머리(내 이름 · 지금 회사 · 역할) → 구분선 → 「내 정보」 · 「다른 회사로 이동 · N곳 더 〉」 → 구분선 → 「로그아웃」(`signOut` 폼).
+- 「다른 회사로 이동」은 **같은 카드** 안에서 회사 목록으로 바뀐다: 44px 머리(뒤로 단추 · 「회사 고르기」) + 회사 줄(모바일 시트와 같은 `OrgSwitchList`). 지금 회사 = `#f1ecfd` + 체크 + `aria-current`, 왼쪽 막대 없음.
+- 움직임: 열기 160ms scale .97→1(오른쪽 위 기준, `cubic-bezier(.23,1,.32,1)`) · 닫기 120ms · **키보드로 열면 움직임 없음** · 메뉴 ↔ 목록 translateX 12px + 투명도 180ms · 줄임 동작 설정이면 투명도만.
+- 키보드: `role=menu` · ↑↓ · Home/End · Esc(목록 → 메뉴 → 닫고 아바타로 초점) · Tab = 닫고 아바타 다음(Shift+Tab 이면 앞) 요소로 · 바깥 클릭 닫기. 이동 중에는 닫히지 않는다. 실패 뒤 초점은 누른 줄로.
+- 이동 흐름은 모바일과 같다(진행 표시 · 나머지 흐리게 · 성공 햅틱 · 흰 화면 120ms · `finishOrgSwitch`, 실패 빨간 한 줄 — 서버가 거절(`forbidden` · `invalid`)하면 목록 새로 불러오기 + 「이동할 수 없어요」 문구, bfcache 복귀는 새로 불러오기). 문서 16 「메뉴 서랍 — 다른 회사로 이동」.
+- 사이드바 위 `.orgsw` 칸은 **회사 설정 링크로 남고 펼침 화살표(ChevronDown)를 뺐다**(바꾸기처럼 보이지 않게). 링크 이름은 「회사 이름 · 회사 설정」(`aria-label`, `admin.console.orgSettings` — 예전 `orgSwitch` 키 이름 바꿈).
+- 문구: `dictionary.orgSwitch`(ko · ja · en) + 로그아웃은 `common.logout`.
+
 ## 상단 줄 — 세계 시각 (2026-11-29)
 
 상단 줄 **검색칸 왼쪽**에 칩 하나 「도쿄 · 서울 23:01」 + 해/달 아이콘(`src/components/admin/world-clock-chip.tsx`, 스타일 `world-clock.css`).

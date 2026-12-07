@@ -1,0 +1,448 @@
+/*
+ * 회사 바꾸기 — PC 내 메뉴 팝오버 · 회사 목록 줄 · 모바일 메뉴 서랍의 「다른 회사로 이동」 줄 (PMS 0-B UI, 2026-12-07).
+ * 시안 https://claude.ai/artifact/N6fEat82kRweqeYqgM1m9k · docs/engineering/17-appendix/17a-0ABE.md 「0-B」
+ * 선택(지금 회사)은 옅은 보라 배경 + 체크만 — 왼쪽 막대 없음. 구분선은 공용 규칙(0.5px · #E4E3E9).
+ * 움직임은 transform · opacity 만. 줄 높이 · 카드 크기는 애니메이션하지 않는다.
+ */
+
+/* ── PC 팝오버 ── */
+.osw-anchor {
+  position: relative;
+  display: flex;
+}
+.osw-av {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+.osw-av:focus-visible {
+  outline: 2px solid #7a52e6;
+  outline-offset: 2px;
+}
+.osw-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 280px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #16141f;
+  box-shadow:
+    0 12px 32px rgba(22, 20, 31, 0.14),
+    0 0 0 0.5px rgba(22, 20, 31, 0.12);
+  transform-origin: top right;
+  animation: osw-pop-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  text-align: left;
+  overflow: hidden;
+}
+.osw-pop[data-state="closing"] {
+  animation: osw-pop-out 120ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  pointer-events: none;
+}
+/* 키보드로 연 메뉴는 움직이지 않는다 — 자주 쓰는 동작은 바로 떠야 한다. */
+.osw-pop[data-instant] {
+  animation: none;
+}
+@keyframes osw-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes osw-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* 메뉴 ↔ 목록 — 같은 카드 안에서 내용만 옆으로 살짝 밀며 바뀐다. */
+.osw-view {
+  animation: osw-view-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.osw-view[data-dir="back"] {
+  animation-name: osw-view-back;
+}
+.osw-pop[data-instant] .osw-view[data-first] {
+  animation: none;
+}
+@keyframes osw-view-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+@keyframes osw-view-back {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+.osw-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  min-width: 0;
+}
+.osw-head__av {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #ede7fc;
+  color: #5a30cf;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 15px;
+}
+.osw-head__nm {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.osw-head__sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: #6b6878;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.osw-sep {
+  height: 0.5px;
+  margin: 4px 10px;
+  background: #e4e3e9;
+  border: 0;
+}
+
+.osw-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease-out;
+}
+.osw-item > svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: #6b6878;
+}
+.osw-item__lbl {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.osw-item__meta {
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  color: #6b6878;
+}
+.osw-item .osw-item__chev {
+  width: 16px;
+  height: 16px;
+  color: #9a97a6;
+}
+.osw-item:focus-visible {
+  outline: 2px solid #7a52e6;
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .osw-item:hover {
+    background: #f4f3f7;
+  }
+}
+/* PC(가는 포인터)만 누름 줄임 — 손가락 화면은 globals.css 공용 누름 반응이 맡는다. */
+@media (pointer: fine) {
+  .osw-pop .osw-item:active,
+  .osw-pop .osw-row:not(:disabled):active {
+    transform: scale(0.98);
+  }
+}
+.osw-form {
+  margin: 0;
+}
+
+.osw-listhead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 6px 0 2px;
+}
+.osw-back {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #16141f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.osw-back svg {
+  width: 18px;
+  height: 18px;
+}
+.osw-back:focus-visible {
+  outline: 2px solid #7a52e6;
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .osw-back:hover {
+    background: #f4f3f7;
+  }
+}
+.osw-listhead__t {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ── 회사 줄 (PC 목록 · 모바일 시트 공용) ── */
+.osw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.osw-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #16141f;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    opacity 150ms ease,
+    background-color 120ms ease,
+    transform 120ms ease-out;
+}
+.osw-row[aria-current="true"] {
+  background: #f1ecfd;
+}
+@media (hover: hover) {
+  .osw-row:not([aria-current="true"]):not(:disabled):hover {
+    background: #f4f3f7;
+  }
+}
+.osw-row:focus-visible {
+  outline: 2px solid #7a52e6;
+  outline-offset: -2px;
+}
+.osw-row[data-dim] {
+  opacity: 0.45;
+}
+.osw-row:disabled {
+  cursor: default;
+}
+.osw-row__logo {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+.osw-row__txt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.osw-row__nm {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.osw-row__role {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: #6b6878;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.osw-row__end {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #7a52e6;
+}
+.osw-row__end svg {
+  width: 18px;
+  height: 18px;
+}
+.osw-spin {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(122, 82, 230, 0.25);
+  border-top-color: #7a52e6;
+  animation: osw-spin 0.6s linear infinite;
+}
+@keyframes osw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.osw-error {
+  margin: 8px 10px 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #c4364b;
+}
+
+/* 이동 확정 뒤 화면을 흰색으로 덮는다(120ms) — 그다음 전체 새로 불러오기. */
+.osw-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: #ffffff;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.osw-fade[data-on] {
+  opacity: 1;
+}
+
+/* ── 모바일 메뉴 서랍의 「다른 회사로 이동」 줄 ── */
+.osw-mrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #f7f7f9;
+  color: #16141f;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.osw-mrow > svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: #6b6878;
+}
+/* 1.35배 글자 · ja 좁은 폰에서도 이름표는 말줄임 없이 줄바꿈(줄 높이가 늘어난다). 개수 · 화살표는 줄지 않는다. */
+.osw-mrow__lbl {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 0;
+  line-height: 1.3;
+  /* ko 는 어절 사이에서만 줄바꿈(「이 / 동」처럼 한 글자만 넘어가지 않게), 그래도 넘치면 아무 데서나. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.osw-mrow__meta {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: #6b6878;
+}
+.osw-mrow > .osw-mrow__chev {
+  width: 16px;
+  height: 16px;
+  color: #b4b1bf;
+}
+.osw-mrow:focus-visible {
+  outline: 2px solid #7a52e6;
+  outline-offset: 2px;
+}
+
+/* 모바일 시트 */
+.osw-sheet__t {
+  margin: 0;
+  padding: 2px 4px 12px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .osw-pop {
+    animation-name: osw-fade-in;
+  }
+  .osw-pop[data-state="closing"] {
+    animation-name: osw-fade-out;
+  }
+  .osw-view,
+  .osw-view[data-dir="back"] {
+    animation-name: osw-fade-in;
+  }
+  .osw-item,
+  .osw-row {
+    transition: opacity 150ms ease, background-color 120ms ease;
+  }
+  .osw-pop .osw-item:active,
+  .osw-pop .osw-row:not(:disabled):active {
+    transform: none;
+  }
+  .osw-spin {
+    animation: osw-pulse 1.2s ease-in-out infinite;
+  }
+  .osw-fade {
+    transition: none;
+  }
+}
+@keyframes osw-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes osw-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes osw-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}

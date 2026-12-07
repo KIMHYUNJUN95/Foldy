@@ -2144,6 +2144,22 @@ const FALLBACK_DICTIONARY = {
     },
   },
   /**
+   * 회사 바꾸기(PMS 0-B UI, 2026-12-07) — PC 오른쪽 위 내 메뉴 · 모바일 메뉴 서랍 「다른 회사로 이동」 시트.
+   * 소속 회사가 2곳 이상일 때만 보인다. 함수 값 없음({count} 자리표시 + .replace()).
+   * docs/engineering/17-appendix/17a-0ABE.md 「0-B」 · docs/product/16-mobile-navigation.md · 05-admin-web-ia.md
+   */
+  orgSwitch: {
+    myProfile: "My profile",
+    switchCompany: "Switch company",
+    chooseCompany: "Choose a company",
+    moreCount: "{count} more",
+    switching: "Switching…",
+    failed: "Couldn't switch. Tap to try again.",
+    unavailable: "You can't switch to this company. The list was refreshed.",
+    back: "Back",
+    menuLabel: "My menu",
+  },
+  /**
    * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
    * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
    */
@@ -3481,7 +3497,7 @@ const FALLBACK_DICTIONARY = {
       navGroupOpsAdmin: "Revenue Ops",
       notifications: "Notifications",
       account: "Account",
-      orgSwitch: "Switch organization",
+      orgSettings: "Company settings",
       opsCheckIn: "Check-ins today",
       opsCheckOut: "Check-outs today",
       opsCleaning: "Cleaning now",
@@ -12651,6 +12667,17 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       reviewsStaleLines: "마지막 수집 {time}|GitHub Actions → 「Beds24 external review sync」를 확인해 주세요.",
     },
   },
+  orgSwitch: {
+    myProfile: "내 정보",
+    switchCompany: "다른 회사로 이동",
+    chooseCompany: "회사 고르기",
+    moreCount: "{count}곳 더",
+    switching: "이동하는 중…",
+    failed: "이동하지 못했어요. 다시 눌러 주세요.",
+    unavailable: "이 회사로 이동할 수 없어요. 목록을 새로 불러왔어요.",
+    back: "뒤로",
+    menuLabel: "내 메뉴",
+  },
   /**
    * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
    * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
@@ -13971,7 +13998,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         navGroupOpsAdmin: "운영 관리자",
         notifications: "알림",
         account: "계정",
-        orgSwitch: "조직 전환",
+        orgSettings: "회사 설정",
         opsCheckIn: "오늘 체크인",
         opsCheckOut: "오늘 체크아웃",
         opsCleaning: "진행 중 청소",
@@ -22977,6 +23004,17 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       reviewsStaleLines: "最終収集 {time}|GitHub Actions →「Beds24 external review sync」を確認してください。",
     },
   },
+  orgSwitch: {
+    myProfile: "マイ情報",
+    switchCompany: "別の会社に移動",
+    chooseCompany: "会社を選ぶ",
+    moreCount: "ほか{count}社",
+    switching: "移動しています…",
+    failed: "移動できませんでした。もう一度押してください。",
+    unavailable: "この会社には移動できません。一覧を更新しました。",
+    back: "戻る",
+    menuLabel: "マイメニュー",
+  },
   /**
    * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
    * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
@@ -24296,7 +24334,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         navGroupOpsAdmin: "運営管理者",
         notifications: "通知",
         account: "アカウント",
-        orgSwitch: "組織を切り替え",
+        orgSettings: "会社設定",
         opsCheckIn: "本日チェックイン",
         opsCheckOut: "本日チェックアウト",
         opsCleaning: "進行中の清掃",

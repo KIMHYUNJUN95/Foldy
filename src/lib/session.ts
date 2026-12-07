@@ -6,7 +6,11 @@ import { defaultsToAdminSurface } from "@/config/roles";
 import type { Role } from "@/config/roles";
 import { computeCapabilities, isActiveOverrideRow } from "@/lib/capabilities-server";
 import { getDictionary, type Locale } from "@/lib/i18n";
-import { resolveActiveMembership } from "@/lib/active-organization";
+import {
+  listSwitchableOrganizations,
+  resolveActiveMembership,
+  type SwitchableOrganization,
+} from "@/lib/active-organization";
 import { getIdentityRows } from "@/lib/identity-rows";
 import type { ProfileGender } from "@/lib/onboarding";
 import {
@@ -53,6 +57,12 @@ export type AppSession = {
    * 설계: `docs/engineering/14-permission-architecture.md` §5
    */
   capabilities: readonly Capability[];
+  /**
+   * 회사 바꾸기 목록(PMS 0-B UI) — active 소속 · active 회사가 **2곳 이상일 때만** 채워진다(1곳 이하면 빈 목록 →
+   * 바꾸기 화면을 그리지 않는다). 서버가 내 소속(`user_id` 로만 읽은 행)에서 만든다 — 화면은 이 목록만 본다.
+   * 실제 바꾸기 허락은 `switchOrganization` 이 다시 확인한다. 없는(옛 · 테스트) 세션은 빈 목록과 같다.
+   */
+  switchableOrganizations?: readonly SwitchableOrganization[];
 };
 
 export function hasOrganizationContext(session: AppSession) {
@@ -229,6 +239,7 @@ export const getCurrentAppSession = cache(
         }),
       },
       capabilities,
+      switchableOrganizations: listSwitchableOrganizations(identity),
     };
   } catch (error) {
     if (isMissingEnvError(error) || isAuthError(error)) {

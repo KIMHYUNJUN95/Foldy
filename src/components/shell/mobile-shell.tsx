@@ -10,6 +10,7 @@ import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
 import { FALLBACK_GLYPH, NAV_GLYPHS } from "@/components/shell/nav-glyphs";
 import { MobileSideNav } from "@/components/shell/mobile-side-nav";
+import { OrgSwitchSheet, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 import { TabEditor } from "@/components/shell/tab-editor";
 import { SPLIT_PANE_MESSAGE } from "@/lib/split-pane";
 import { attachSwipeBack } from "@/lib/swipe-back/controller";
@@ -195,6 +196,8 @@ export function MobileShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarChromeLocked, setSidebarChromeLocked] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  // 회사 바꾸기 시트 — 메뉴 서랍 줄 · 태블릿 사이드바 줄이 같은 시트 하나를 연다(PMS 0-B UI).
+  const [orgSheetOpen, setOrgSheetOpen] = useState(false);
   const closeCreate = useCallback(() => setCreateOpen(false), []);
   const [pullDistanceState, setPullDistanceState] = useState(0);
   const [isPulling, setIsPulling] = useState(false);
@@ -663,6 +666,20 @@ export function MobileShell({
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  // 회사 바꾸기(PMS 0-B UI) — 서버가 실은 목록(2곳 이상일 때만 줄 · 시트가 그려진다).
+  const orgSwitchData: MobileOrgSwitchData = {
+    copy: {
+      chooseCompany: dictionary.orgSwitch.chooseCompany,
+      failed: dictionary.orgSwitch.failed,
+      moreCount: dictionary.orgSwitch.moreCount,
+      switchCompany: dictionary.orgSwitch.switchCompany,
+      switching: dictionary.orgSwitch.switching,
+      unavailable: dictionary.orgSwitch.unavailable,
+    },
+    currentId: session.organization.id,
+    organizations: session.switchableOrganizations ?? [],
+    roleLabels: dictionary.roles,
+  };
 
   // 사용자 맞춤 하단 탭을 가운데 FAB 기준 왼쪽 / 오른쪽으로 나눈다.
   // 권한이 붙은 항목은 권한이 없으면 하단 바에 고정돼 있어도 그리지 않는다(운영 관리자 메뉴는 애초에 후보가 아니다).
@@ -850,6 +867,7 @@ export function MobileShell({
             open={sidebarOpen}
             opsItems={opsNavItems}
             opsTitle={dictionary.admin.console.navGroupOpsAdmin}
+            orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             userName={session.user.name}
             userSub={[session.organization.name, dictionary.roles[session.user.role]].filter(Boolean).join(" · ")}
           />
@@ -875,6 +893,7 @@ export function MobileShell({
           onMenu={openSidebar}
           opsItems={opsNavItems}
           opsTitle={dictionary.admin.console.navGroupOpsAdmin}
+          orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
           tabItems={bottomItems}
           userName={session.user.name}
           userRole={dictionary.roles[session.user.role]}
@@ -1099,6 +1118,9 @@ export function MobileShell({
               />
             </BottomSheet>
           ) : null}
+
+          {/* 회사 고르기 시트 — 서랍 줄 · 태블릿 사이드바 줄이 함께 쓰는 하나. */}
+          <OrgSwitchSheet data={orgSwitchData} onClose={() => setOrgSheetOpen(false)} open={orgSheetOpen} />
 
         </div>
       </div>

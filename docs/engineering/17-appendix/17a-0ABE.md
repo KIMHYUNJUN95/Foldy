@@ -599,6 +599,16 @@ export async function switchOrganization(input: { organizationId: string }):
   앱이 백그라운드에서 돌아올 때(`resume-refresh.tsx`) 새로 불러오면 그때 세션을 다시 읽으므로 다른 기기에서 바꾼 회사도 따라온다 — 의도된 동작으로 문서에 적는다.
   **웹 푸시 알림**: 알림을 눌러 연 주소가 다른 회사 것이면 → 0-B 범위에서는 「권한 없음」 화면. 알림 주소에 `?org=` 를 붙여 자동 전환할지는 알림 일괄 작업(메모 「알림은 막바지에」) 때.
 
+### 화면 — 구현됨 (2026-12-07, `pms-0b` · 커밋 전)
+
+> 시안 https://claude.ai/artifact/N6fEat82kRweqeYqgM1m9k 컨펌 뒤 구현. 아래 「설계 — 화면」의 사이드바 `.orgsw` 목록안 대신 **아바타 내 메뉴**(PC) · **서랍 한 줄 + 시트**(모바일).
+- 목록 싣기: `listSwitchableOrganizations(identity)`(`src/lib/active-organization.ts`) — 세션이 이미 읽은 **내 소속 줄**(`user_id` 로만 읽음)에서 active 소속 · active 회사만, 가입 순(`joined_at`). 2곳 미만이거나 `ORG_SWITCH_ENABLED` 가 꺼져 있으면 `[]`. `session.ts` 가 `AppSession.switchableOrganizations` 로 싣는다 — 클라이언트 조회 없음, 남의 회사 이름이 섞일 길 없음.
+- 지키기: 보이는 건 UX 일 뿐, 실제 판정은 `switchOrganization`(소속 · 회사 status 다시 확인, `forbidden`). 화면 판정 함수는 `src/lib/org-switch-view.ts`(`shouldShowOrgSwitch` · `decideOrgPick` · `settleOrgSwitch`).
+- 흐름: 지금 회사 → 닫기 · 다른 회사 → pending(진행 표시 · 나머지 흐리게 · 두 번 누르기 막음) → 성공이면 `haptic("success")` → 흰 화면 120ms → `finishOrgSwitch(landing)` · 실패면 줄 되살림 + `role=alert`.
+- 실패 종류: `orgSwitchFailureKind` — `forbidden` · `invalid` = 낡은 목록 → `router.refresh()` + `orgSwitch.unavailable` 문구, 그 밖 = 다시 시도. bfcache 로 되살아나면(`pageshow` persisted) 새로 불러오기.
+- 파일: `admin-account-menu.tsx` · `org-switch-list.tsx` · `org-switch-sheet.tsx`(모바일 줄 · 시트, 셸이 시트 하나) · `org-switch.css` · `mobile-menu-panel.tsx` · `mobile-side-nav.tsx`(태블릿 사이드바 줄) · `mobile-shell.tsx` · `admin-shell.tsx`(`.orgsw` 화살표 뺌). 테스트: `active-organization`(목록 6건) · `org-switch-view`(실패 종류 포함) · `shell/__tests__/org-switch-render`(서랍 · 태블릿 사이드바 줄).
+- 남은 것: 실제 화면 캡처(폰 · 폴드 · 태블릿 × ko/ja/en, PC 1280 · 1440), 다른 탭 · 실시간 구독 확인.
+
 ### 설계 — 화면
 
 > **2026-12-07 사용자 결정으로 바뀜 — 아래 PC `.orgsw` 목록 · 모바일 메뉴 회사 줄 + 시트 설계는 쓰지 않는다.** 소속 active 회사가 2곳 이상인 사람에게만 프로필 메뉴 안 「다른 회사로 이동」 한 줄(→ 회사 목록), 1곳이면 아무것도 안 보인다. 작은 시안을 다시 보여 준 뒤, 0-F · 0-G 다음에 만든다. 아래 키보드 · 저장 정리 · 도착 화면 규칙은 그대로 쓴다.

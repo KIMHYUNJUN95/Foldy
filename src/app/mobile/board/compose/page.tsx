@@ -31,7 +31,7 @@ export default async function BoardComposePage() {
 
   // 화이트 리디자인(2026-10-15): 셸 안에서 그린다(상단 바 · 화면 스와이프 뒤로가기 · 폴드 레일). 아래 탭은 숨긴다.
   return (
-    <MobileShell activeItem="board" badges={navBadges} hideBottomNav title="">
+    <MobileShell activeItem="announcements" badges={navBadges} hideBottomNav title="">
       <BoardComposeClient
         canPin={canPin}
         copy={dictionary.board}

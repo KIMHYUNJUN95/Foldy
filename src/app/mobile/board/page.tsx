@@ -7,6 +7,8 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { getBoardFeed, getBoardTags } from "@/lib/board-queries";
 import { countPendingBoardReports } from "@/lib/board-moderation";
 import { getDictionary } from "@/lib/i18n";
+import { resolveMobileSection } from "@/config/navigation";
+import { SectionTabs } from "@/components/shell/section-tabs";
 import { BoardFeedClient } from "./board-feed-client";
 
 const PAGE_SIZE = 15;
@@ -44,13 +46,21 @@ export default async function MobileBoardPage({ searchParams }: PageProps) {
     countPendingBoardReports(session),
   ]);
 
+  const locale = session.user.preferredLanguage;
+  const copy = getDictionary(locale).board;
+  // 메뉴 합치기(0-H) — 「공지 · 게시판」 메뉴의 게시판 탭. 보이는 탭이 하나뿐이면 탭 줄 없이 「게시판」.
+  const section = resolveMobileSection("announcements", session, locale);
+  const title = section.title ?? copy.title;
+
   return (
-    <MobileShell activeItem="board" title="" badges={navBadges} split>
+    <MobileShell activeItem="announcements" title={title} badges={navBadges} split>
       <SplitList detail="board">
         <BoardFeedClient
           key={category ?? "__all__"}
-          locale={session.user.preferredLanguage}
-          copy={getDictionary(session.user.preferredLanguage).board}
+          locale={locale}
+          copy={copy}
+          title={title}
+          sectionTabs={<SectionTabs ariaLabel={title} currentId="board" tabs={section.tabs} />}
           initialPosts={feed.posts}
           initialCursor={feed.nextCursor}
           loadFailed={feed.loadFailed}

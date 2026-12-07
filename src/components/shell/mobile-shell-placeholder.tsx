@@ -4,7 +4,12 @@ import { usePathname } from "next/navigation";
 import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { useSession } from "@/components/providers/session-provider";
 import { getShellHint, MobileShell } from "@/components/shell/mobile-shell";
-import { mobileNavBugs, mobileOpsAdminNavigation, mobileSidebarNavigation } from "@/config/navigation";
+import {
+  mobileNavBugs,
+  mobileOpsAdminNavigation,
+  mobileSectionMenuIdForPath,
+  mobileSidebarNavigation,
+} from "@/config/navigation";
 import { getLocalizedText } from "@/lib/i18n";
 
 type ActiveItem = NonNullable<Parameters<typeof MobileShell>[0]["activeItem"]>;
@@ -19,7 +24,10 @@ function navItemFor(pathname: string) {
     const match = href === "/mobile" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
     if (match && (!best || href.length > best.href.split("?")[0].length)) best = item;
   }
-  return best;
+  if (best) return best;
+  // 합친 메뉴(0-H)의 다른 탭 화면(`/mobile/board/**`) — 그 화면을 품은 메뉴 줄을 켠다.
+  const sectionId = mobileSectionMenuIdForPath(pathname);
+  return sectionId ? (NAV_ITEMS.find((item) => item.id === sectionId) ?? null) : null;
 }
 
 /**

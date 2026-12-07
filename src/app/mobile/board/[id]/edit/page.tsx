@@ -60,7 +60,7 @@ export default async function BoardEditPage({ params }: PageProps) {
 
   // 화이트 리디자인(2026-10-15): 글쓰기와 같은 셸 안 한 장 폼. 아래 탭은 숨긴다.
   return (
-    <MobileShell activeItem="board" badges={navBadges} hideBottomNav title="">
+    <MobileShell activeItem="announcements" badges={navBadges} hideBottomNav title="">
       <BoardEditClient
         canPin={canPin}
         tagSuggestions={tags}

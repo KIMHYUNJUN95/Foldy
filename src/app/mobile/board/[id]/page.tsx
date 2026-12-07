@@ -56,7 +56,7 @@ export default async function BoardPostPage({ params }: PageProps) {
   // (햄버거 + 워드마크 + 알림 벨)이 상세 화면 전반에서 일관되게 한다. 하단
   // 탭 바는 숨겨서 댓글 입력창이 화면 맨 아래에 겹침 없이 놓이게 한다.
   return (
-    <MobileShell activeItem="board" badges={navBadges} title={copy.title} hideBottomNav>
+    <MobileShell activeItem="announcements" badges={navBadges} title={copy.title} hideBottomNav>
       <BoardDetailClient
         post={post}
         viewerId={session.user.id}

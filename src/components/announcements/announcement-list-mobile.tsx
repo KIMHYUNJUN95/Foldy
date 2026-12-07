@@ -5,7 +5,7 @@
 // (상세에 들어가면 서버가 읽음으로 남긴다 — 태블릿 2분할에서는 목록을 다시 읽기 전까지 이 화면이 먼저 지운다).
 import { LiveWash } from "@/components/shared/live-wash";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./announcements-mobile.css";
 
 export type MobileNoticeRow = {
@@ -23,9 +23,12 @@ export function AnnouncementListMobile({
   title,
   groups,
   copy,
+  sectionTabs,
 }: {
   title: string;
   groups: MobileNoticeGroup[];
+  /** 합친 메뉴의 화면 탭 줄(0-H 「공지 | 게시판」) — 머리 바로 아래. */
+  sectionTabs?: ReactNode;
   copy: { important: string; unreadN: string; allRead: string; unreadSr: string; hasPhoto: string; empty: string; emptyHint: string };
 }) {
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
@@ -54,6 +57,7 @@ export function AnnouncementListMobile({
         <h1>{title}</h1>
         {total > 0 ? <span className="num" aria-live="polite">{unread > 0 ? copy.unreadN.replace("{n}", String(unread)) : copy.allRead}</span> : null}
       </header>
+      {sectionTabs}
 
       {total === 0 ? (
         <div className="ntw-empty">

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Plus } from "lucide-react";
@@ -26,6 +26,8 @@ export function BoardFeedClient({
   selectedCategory,
   pendingReportCount = 0,
   loadFailed = false,
+  title,
+  sectionTabs,
 }: {
   locale: Locale;
   copy: Dictionary["board"];
@@ -38,6 +40,10 @@ export function BoardFeedClient({
   pendingReportCount?: number | null;
   /** 첫 쪽을 못 읽음 — 「글 없음」 대신 「불러오지 못함」(2026-11-25). */
   loadFailed?: boolean;
+  /** 화면 제목 — 합친 메뉴(0-H)면 「공지 · 게시판」, 없으면 「게시판」. */
+  title?: string;
+  /** 합친 메뉴의 화면 탭 줄(0-H 「공지 | 게시판」) — 머리 바로 아래. */
+  sectionTabs?: ReactNode;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -123,7 +129,7 @@ export function BoardFeedClient({
     <div className="bdw" ref={rootRef}>
       <header className="bdw-head">
         <div className="bdw-head__l">
-          <h1>{copy.title}</h1>
+          <h1>{title ?? copy.title}</h1>
           {pendingReportCount === null || pendingReportCount > 0 ? (
             <Link className="bdw-head__rep num" href="/mobile/board/reports">
               {pendingReportCount === null
@@ -138,6 +144,7 @@ export function BoardFeedClient({
           {copy.compose}
         </Link>
       </header>
+      {sectionTabs}
 
       {displayTags.length > 1 ? (
         <BoardTagFilter

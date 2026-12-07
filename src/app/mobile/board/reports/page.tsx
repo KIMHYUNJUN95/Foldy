@@ -26,7 +26,7 @@ export default async function BoardReportsPage() {
   const copy = dictionary.board;
 
   return (
-    <MobileShell activeItem="board" badges={navBadges} title={copy.reportsMobileTitle} wide>
+    <MobileShell activeItem="announcements" badges={navBadges} title={copy.reportsMobileTitle} wide>
       <BoardReportsClient
         copy={copy}
         hint={dictionary.boardReportsWhite.hint}

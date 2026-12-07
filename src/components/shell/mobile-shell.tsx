@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import type { ReactNode, UIEvent } from "react";
 import { Bell } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
@@ -22,6 +22,7 @@ import {
   canSeeMobileNavItem as canSeeMobileNavItemFor,
   customizableBottomNavItems,
   getNavigationTabLabel,
+  mergeSectionBadges,
   mobileNavBugs,
   mobileOpsAdminNavigation,
   mobileSidebarNavigation,
@@ -187,7 +188,9 @@ export function MobileShell({
   placeholder = false,
 }: MobileShellProps) {
   // 서버 숫자 + 그 뒤 화면이 서버 액션으로 읽은 더 새 숫자(손님 메시지 — 라우터 캐시로 돌아온 옛 목록의 숫자를 덮는다).
-  const badges = useNavBadges(serverBadges);
+  const rawBadges = useNavBadges(serverBadges);
+  // 합친 메뉴(0-H 「공지 · 게시판」)는 품은 화면들의 숫자를 더해 한 줄에 보인다.
+  const badges = useMemo(() => mergeSectionBadges(rawBadges), [rawBadges]);
   const lastScrollYRef = useRef(0);
   const hideAccumRef = useRef(0);
   const showAccumRef = useRef(0);
@@ -420,8 +423,8 @@ export function MobileShell({
   useEffect(() => {
     if (placeholder) return;
     SHELL_HINTS.set(pathname, { activeItem, hideBottomNav, split, title, wide });
-    lastBadges = badges;
-  }, [activeItem, badges, hideBottomNav, pathname, placeholder, split, title, wide]);
+    lastBadges = rawBadges;
+  }, [activeItem, rawBadges, hideBottomNav, pathname, placeholder, split, title, wide]);
 
   function syncPullDistance(v: number) {
     pullDistanceRef.current = v;
@@ -808,6 +811,8 @@ export function MobileShell({
         onClickCapture={(event) => {
           const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
           if (link?.closest(".tabbar, aside, [data-shell-sidenav]")) setNavDirection("tab");
+          // 합친 메뉴의 화면 탭 줄(`SectionTabs`, 0-H)도 탭 전환 — 지금 탭을 다시 누르면 이동이 없어 방향을 남기지 않는다(다음 이동의 밀어 넣기가 사라짐).
+          else if (link?.closest("[data-section-tabs]") && link.getAttribute("aria-current") !== "page") setNavDirection("tab");
         }}
         className={cn(
           "relative mx-auto flex h-full w-full flex-col overflow-hidden fold:max-w-none fold:flex-row",

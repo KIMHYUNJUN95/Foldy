@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { AnnouncementPopup } from "@/components/announcements/announcement-popup";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
+import { SectionTabs } from "@/components/shell/section-tabs";
+import { resolveMobileSection } from "@/config/navigation";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getAnnouncementDictionary } from "@/lib/announcement-i18n";
 import { getPopupDismissals, getReadAnnouncementIds, getVisibleAnnouncements } from "@/lib/announcements";
@@ -72,6 +74,9 @@ export default async function MobileAnnouncementsPage() {
   const navBadges = await navBadgesPromise;
 
   const locale = session.user.preferredLanguage;
+  // 메뉴 합치기(0-H) — 「공지 · 게시판」 메뉴의 공지 탭. 보이는 탭이 하나뿐이면 탭 줄 없이 「공지」.
+  const section = resolveMobileSection("announcements", session, locale);
+  const title = section.title ?? copy.title;
 
   // 화이트 리디자인(2026-10-15): 고정 공지는 맨 위 「고정」 묶음(날짜를 meta 에), 나머지는 도쿄 게시일 묶음.
   const toRow = (ann: (typeof announcements)[number], withDate: boolean) => ({
@@ -102,7 +107,7 @@ export default async function MobileAnnouncementsPage() {
     <MobileShell
       activeItem="announcements"
       badges={navBadges}
-      title={copy.title}
+      title={title}
       split
     >
       <SplitList detail="announcements">
@@ -114,7 +119,8 @@ export default async function MobileAnnouncementsPage() {
         />
 
         <AnnouncementListMobile
-          title={copy.title}
+          title={title}
+          sectionTabs={<SectionTabs ariaLabel={title} currentId="announcements" tabs={section.tabs} />}
           groups={groups}
           copy={{
             important: copy.white.important,

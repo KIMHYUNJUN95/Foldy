@@ -1,0 +1,42 @@
+/* 합친 메뉴의 화면 탭 줄(0-H) — 승인 시안: 평평한 줄 · 테두리 · 밑줄 · 왼쪽 막대 없음, 고른 탭만 옅은 보라 배경. */
+.section-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.section-tabs::-webkit-scrollbar {
+  display: none;
+}
+.section-tabs__tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.section-tabs__tab.is-on {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.section-tabs__tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .section-tabs__tab {
+    transition: none;
+  }
+}

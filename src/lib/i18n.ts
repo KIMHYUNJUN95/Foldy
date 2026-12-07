@@ -43,6 +43,8 @@ export const localizedNavigationLabels = {
   },
   mobile: {
     announcements: { ko: "공지", ja: "お知らせ", en: "Announcements" },
+    // 메뉴 합치기(0-H, 2026-12-07) — 공지 · 게시판을 메뉴 한 줄로. 좁은 자리(탭바 · 레일)는 `announcementsShort`.
+    announcementsBoard: { ko: "공지 · 게시판", ja: "お知らせ・掲示板", en: "Notices & board" },
     board: { ko: "게시판", ja: "掲示板", en: "Board" },
     bugs: { ko: "버그 신고", ja: "バグ報告", en: "Bug Report" },
     calendar: { ko: "캘린더", ja: "カレンダー", en: "Calendar" },

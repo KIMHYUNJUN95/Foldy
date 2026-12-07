@@ -1,5 +1,18 @@
 # Mobile Navigation
 
+## 2026-12-07 메뉴 합치기 1/4 — 「공지 · 게시판」 (0-H, 커밋 전)
+
+- **메뉴 한 줄**: 모바일 「공지」 줄의 정식 이름이 「공지 · 게시판」(`localizedNavigationLabels.mobile.announcementsBoard` — ko 「공지 · 게시판」 · ja 「お知らせ・掲示板」 · en 「Notices & board」).
+  따로 있던 「게시판」 줄(`id: "board"`)은 사이드 메뉴 · 서랍 「소통」 묶음(`COMMS_IDS`) · 레일 · 탭 편집 후보에서 뺐다. 좁은 자리(하단 탭 · 폴드 레일 · 서랍 자주 쓰는 칸 · 탭 편집)는 지금처럼 축약형 `announcementsShort`(공지 / お知らせ / Notices).
+- **주소는 그대로**: `/mobile/announcements` · `/mobile/board`(+ 상세 · 글쓰기 · 고치기 · 신고) 모두 같은 주소, 넘겨주기 없음, 알림 링크 그대로. 게시판 화면들도 `activeItem="announcements"` 라 「공지 · 게시판」 줄이 켜진다. 로딩 자리 셸은 `mobileSectionMenuIdForPath()` 로 `/mobile/board/**` 를 같은 줄에 잇는다.
+- **화면 탭 줄 `SectionTabs`**(`src/components/shell/section-tabs.tsx` · `section-tabs.css`): 두 화면 머리 바로 아래 「공지 | 게시판」. 탭은 주소 링크(`replace` — 기록을 쌓지 않음, 현재 탭 `aria-current="page"`), `<nav aria-label=합친 이름>` · `data-section-tabs`(셸이 탭 전환 = 밀어 넣지 않고 제자리 바꾸기로 본다 — 지금 탭을 다시 누를 때는 방향을 남기지 않음). 탭 둘은 가로로 넘치지 않아 스와이프 뒤로가기를 막지 않는다(넘치게 되면 `data-swipe-back="off"` 를 다시 단다).
+  모양: 평평한 줄 · 간격 6px · 높이 36px · 안쪽 0 14px · 모서리 10px · 15px 글자, 안 고른 탭 투명 바탕 + `--muted-foreground`, 고른 탭 옅은 보라(`--primary` 10%) + `--primary-ink` · 600. 테두리 · 밑줄 · 왼쪽 막대 없음, 가로 넘김(스크롤바 숨김). 움직임은 고른 배경 200ms 하나(줄인 움직임이면 없음). 숫자는 안 붙였다(새 조회 없이).
+  두 화면의 큰 제목 · 셸 제목은 모두 「공지 · 게시판」.
+- **정의 한 곳** `mobileNavSections`(`src/config/navigation.ts`, 키 = 메뉴 id): 보일 탭은 서버가 `resolveMobileSection(menuId, session, locale)` 로 메뉴와 같은 `canSeeMobileNavItem`(권한 · 회사별 기능 스위치)으로 거르고, **보이는 탭이 하나뿐이면 탭 줄을 숨기고 제목은 그 화면 이름**(공지 / 게시판). 공지 · 게시판은 지금 스위치 대상이 아니라 새 회사에서도 둘 다 보인다.
+- **메뉴 숫자**: 합친 줄은 품은 화면 숫자의 합(공지 안 읽음 + 게시판 안 읽음 — `mergeSectionBadges`, 셸에서). 서버 숫자(`getMobileNavBadges`)는 그대로 키별.
+- **저장된 하단 탭**: `profiles.bottom_nav_tabs` 에 `"board"` 가 남아 있어도 DB 는 고치지 않는다 — `LEGACY_BOTTOM_TAB_IDS`(`{ board: "announcements" }`)로 읽을 때(`resolveBottomNavItems`) · 저장 정리(`sanitizeBottomNavTabIds`) 때 바꾸고 중복을 뺀다(`normalizeBottomNavTabIds`). 다음 화면(손님 메시지 | 피드백 · 요청 | 리넨)도 이 표에 한 줄씩 더한다.
+- 테스트 `src/lib/__tests__/mobile-nav-sections.test.ts`.
+
 ## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
 
 - 메뉴 항목에 `feature` 키(`NavigationItem.feature`)가 있으면 그 회사에서 기능이 켜져 있을 때만 보인다 — `canSeeMobileNavItem` 이 권한과 함께 본다.
@@ -917,7 +930,7 @@ Current rules:
     - **내 정보 줄** → `/account?mode=mobile`: 48px 이니셜 동그라미(#ede7fc / #5a30cf) · 이름 17px 굵게 · `조직 이름 · 역할` 13px 회색 · 옅은 `ChevronRight`. 상자 · 테두리 없음.
     - **기능 검색** — 46px 옅은 회색(#f4f4f7) 칸, 16px 글자(iOS 확대 방지). 화면 안에서만 거른다: 보이는 메뉴(일반 + 운영 관리자) 중 ko · ja · en 이름이나 짧은 이름에 검색어가 들어간 것만 한 줄 목록으로. 검색 중엔 자주 쓰는 기능 · 묶음 제목을 숨기고, 없으면 `common.menuSearchEmpty`. 서랍이 닫히면 검색어를 비운다.
     - **자주 쓰는 기능**(`common.menuFrequent`) = **내 하단 탭**(권한으로 거른 `bottomItems`) 4칸 — 56px 옅은 보라(#f4f1fd) 타일 + 짧은 이름. 아래 얇은 선.
-    - **묶음 목록** — 「업무」(`common.menuGroupWork`: 홈 · 예약 캘린더 · 청소 · 요청 · 투두이스트 · 근태 · 린넨 반품) · 「소통」(`common.menuGroupComms`: 공지 · 게시판 · 게스트 피드백 · 제안함 · 직원 목록) · 「운영 관리자」(`mobileOpsAdminNavigation` — 가동률 · 매출 · 자동화 · 판매 캘린더 · 룸 링크, 권한 없으면 구역째 없음). 묶음은 패널의 `COMMS_IDS` / `WORK_ORDER` 로 나누고, 거기 없는 새 메뉴는 「업무」 끝에 붙는다. 한 줄 50px · 아이콘 21px 회색 · 16px 글자 · 오른쪽 갯수(회색 숫자). **고른 줄은 옅은 보라 바탕(#f4f1fd) + 보라 글자만** — 왼쪽 막대는 없앴다.
+    - **묶음 목록** — 「업무」(`common.menuGroupWork`: 홈 · 예약 캘린더 · 청소 · 요청 · 투두이스트 · 근태 · 린넨 반품) · 「소통」(`common.menuGroupComms`: 공지 · 게시판(2026-12-07 0-H 부터 한 줄) · 게스트 피드백 · 제안함 · 직원 목록) · 「운영 관리자」(`mobileOpsAdminNavigation` — 가동률 · 매출 · 자동화 · 판매 캘린더 · 룸 링크, 권한 없으면 구역째 없음). 묶음은 패널의 `COMMS_IDS` / `WORK_ORDER` 로 나누고, 거기 없는 새 메뉴는 「업무」 끝에 붙는다. 한 줄 50px · 아이콘 21px 회색 · 16px 글자 · 오른쪽 갯수(회색 숫자). **고른 줄은 옅은 보라 바탕(#f4f1fd) + 보라 글자만** — 왼쪽 막대는 없앴다.
     - **아래 줄** — 「계정 설정」(`common.accountSettings`, 톱니) · 「버그 신고」(`mobileNavBugs`) 두 개, 위에 얇은 선. **로그아웃은 메뉴에서 뺐다** — 계정 화면(`/account`)에 있다(시안 그대로). 태블릿 사이드바(`MobileSideNav`)의 로그아웃은 그대로.
     - **움직임** — 줄 · 타일 · 아래 링크를 누르면 .97 로 살짝 눌림, `prefers-reduced-motion` 이면 끈다.
   - The side menu lists Cleaning (in addition to the bottom-bar tabs) since Cleaning is not a bottom tab.
@@ -1040,7 +1053,8 @@ Current rules:
 - **룸 링크** `ops-room-links` → `/mobile/ops/room-links`(`room_links.access`, 2026-10-05). 탭 라벨 축약형 `roomLinksShort`
   (룸 링크 / リンク / Links). 화면 계약은 `35-room-links.md` → 「모바일」.
 - **영어 탭 축약형(2026-10-23)** — 탭 폭(~72px, 10.5px 글자)을 넘는 영어 이름만 탭 · 레일 · 서랍 자주 쓰는 칸 · 탭 편집에서 줄인다:
-  `myRoomsShort`(en 「My Rooms」) · `announcementsShort`(en 「Notices」) · `directoryShort`(en 「Staff」). ko · ja 는 정식 이름과 같다.
+  `myRoomsShort`(en 「My Rooms」) · `announcementsShort`(en 「Notices」) · `directoryShort`(en 「Staff」). ko · ja 는 정식 이름과 같다
+  (2026-12-07 0-H 뒤 `announcementsShort` 는 ko · ja 도 정식 이름 「공지 · 게시판」보다 짧은 「공지」 / 「お知らせ」).
   사이드 메뉴 · 화면 제목은 정식 이름 그대로(`getNavigationLabel`).
 - 이 화면의 격자는 **자체 스크롤 상자**다(날짜 머리 · 객실 열 sticky). 셸 크롬은 `mobile-shell-scroll` 로 **다른 화면처럼 숨었다 나타나고**, 그 빈자리는 화면이
   채운다(탭 바의 `pointer-events-none` 을 지켜봐서 숨으면 64px 올리고 격자를 바닥까지 늘림 — 셸과 같은 곡선), 격자가 맨 위가 아닐 때는 셸의 당겨서 새로고침을 무장시키지 않는다. 칸을 고르는 동안에는 **선택 도구줄이 하단 탭 바 자리를 대신한다**(`body` 포털 z-70, 탭 바와 같은 표면 ·
@@ -1066,7 +1080,7 @@ Current count definitions (org-scoped, RLS-enforced; each fails closed to 0 so a
 | `requests` | unapproved `order_requests` (`status = requested`) + unprocessed `maintenance_reports` (`open`/`in_progress`) + `lost_items` (`status = registered`) registered today (Tokyo) |
 | `linen-return` | today's (Tokyo) `linen_return_records` registered by anyone in the org (organization-wide shared count) |
 | `announcements` | published announcements the user has not read (`announcement_reads`); clears on read |
-| `board` | org board posts not authored by the user, not hidden by report/block, without a `board_post_reads` row; clears on open |
+| `board` | org board posts not authored by the user, not hidden by report/block, without a `board_post_reads` row; clears on open. 2026-12-07(0-H)부터 메뉴 줄이 없어 셸이 「공지 · 게시판」 줄 숫자에 더한다(`mergeSectionBadges`) |
 | `notifications` | unread notifications (`read_at is null`) — via `countUnreadNotifications` (placeholder, to be revisited) |
 | `messages` | 손님 메시지 「답장 기다림」 대화(끝난 「나중에」 포함) — `countAwaitingConversations`, **`guest_messages.view` 가 있는 사람에게만**(없으면 0, RLS 서버 클라이언트). 2026-11-13, 47 §5-4 |
 

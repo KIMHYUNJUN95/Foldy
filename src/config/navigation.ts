@@ -23,7 +23,6 @@ import {
   Megaphone,
   MessageSquareWarning,
   MessagesSquare,
-  Newspaper,
   Package,
   Recycle,
   Plug,
@@ -195,9 +194,10 @@ const mobileNavRequests = {
   icon: ClipboardCheck,
 } as const satisfies NavigationItem;
 
+// 메뉴 합치기(0-H, 2026-12-07) — 「공지 · 게시판」 한 줄. 화면 안 탭(공지 | 게시판)은 아래 `mobileNavSections`.
 const mobileNavAnnouncements = {
   id: "announcements",
-  label: localizedNavigationLabels.mobile.announcements,
+  label: localizedNavigationLabels.mobile.announcementsBoard,
   shortLabel: localizedNavigationLabels.mobile.announcementsShort,
   href: "/mobile/announcements",
   icon: BellRing,
@@ -230,14 +230,6 @@ const mobileNavSuggestions = {
   href: "/mobile/suggestions",
   icon: Inbox,
   feature: "suggestions",
-} as const satisfies NavigationItem;
-
-// 게시판 / Board — 모든 직원용 자유 게시판. docs/product/23-board-workflow.md 참고.
-const mobileNavBoard = {
-  id: "board",
-  label: localizedNavigationLabels.mobile.board,
-  href: "/mobile/board",
-  icon: Newspaper,
 } as const satisfies NavigationItem;
 
 // 버그 신고 — 내부 제품/시스템 문제 신고. 일부러 사이드 메뉴 내비
@@ -301,7 +293,7 @@ export const mobileBottomNavigation = [
   mobileNavAnnouncements,
 ] as const satisfies readonly NavigationItem[];
 
-// Operational ordering: 진입점 → 일일 코어(예약·청소·할일·요청·근태) → 커뮤니케이션(공지·게시판·제안함)
+// Operational ordering: 진입점 → 일일 코어(예약·청소·할일·요청·근태) → 커뮤니케이션(공지 · 게시판 한 줄·제안함)
 // → 참조(린넨 반품·직원 목록). 버그 신고는 일부러 뺐다(사이드바 푸터, 로그아웃 옆).
 export const mobileSidebarNavigation = [
   mobileNavHome,
@@ -314,7 +306,6 @@ export const mobileSidebarNavigation = [
   mobileNavAttendance,
   mobileNavPayroll,
   mobileNavAnnouncements,
-  mobileNavBoard,
   mobileNavSuggestions,
   mobileNavComplaints,
   mobileNavMessages,
@@ -440,6 +431,24 @@ export function canSeeFeatureNavItem(
   return !feature || sessionHasFeature(session, feature);
 }
 
+/**
+ * 메뉴 합치기(0-H)로 없어진 메뉴 id → 그 화면을 품은 메뉴 id. `profiles.bottom_nav_tabs` 에 예전 id 가 남아 있어도
+ * DB 를 고치지 않고 읽을 때 · 저장할 때 바꿔 읽는다(다음 저장 때 자연히 새 id 로 바뀐다).
+ */
+export const LEGACY_BOTTOM_TAB_IDS: Readonly<Record<string, string>> = {
+  board: "announcements",
+};
+
+/** 예전 id 를 새 id 로 바꾸고 중복을 뺀다(순서 유지 · 먼저 나온 쪽). 모르는 id 는 그대로 둔다 — 거르기는 부르는 쪽. */
+export function normalizeBottomNavTabIds(ids: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of ids) {
+    const id = LEGACY_BOTTOM_TAB_IDS[raw] ?? raw;
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 /** 저장된 하단 내비 id 를 순서 있는 내비 항목으로 바꾼다(최대 개수 적용). */
 export function resolveBottomNavItems(
   ids: readonly string[] | null | undefined,
@@ -447,7 +456,7 @@ export function resolveBottomNavItems(
   const byId = new Map<string, NavigationItem>(
     customizableBottomNavItems.map((item) => [item.id, item]),
   );
-  const source = ids && ids.length > 0 ? ids : defaultBottomNavTabIds;
+  const source = ids && ids.length > 0 ? normalizeBottomNavTabIds(ids) : defaultBottomNavTabIds;
   const seen = new Set<string>();
   const resolved: NavigationItem[] = [];
 
@@ -477,7 +486,7 @@ export function sanitizeBottomNavTabIds(ids: readonly string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
 
-  for (const id of ids) {
+  for (const id of normalizeBottomNavTabIds(ids)) {
     if (!valid.has(id) || seen.has(id)) continue;
     seen.add(id);
     out.push(id);
@@ -485,6 +494,76 @@ export function sanitizeBottomNavTabIds(ids: readonly string[]): string[] {
   }
 
   return out.length > 0 ? out : [...defaultBottomNavTabIds];
+}
+
+// ── 메뉴 합치기(0-H) — 메뉴 한 줄 안의 화면 탭 ─────────────────────────
+// 메뉴 한 줄이 화면 둘 이상을 품을 때, 각 화면 머리 아래에 같은 탭 줄(`SectionTabs`)을 그린다. 주소는 화면마다 그대로다
+// (알림 링크 · 북마크가 안 깨진다). 키 = 메뉴 항목 id, 첫 탭 = 그 메뉴 항목의 주소. 권한 · 회사별 기능 스위치는 메뉴와
+// 같은 `canSeeMobileNavItem` 으로 거른다 — 보이는 탭이 하나뿐이면 탭 줄을 숨긴다. docs/product/16-mobile-navigation.md
+
+export type MobileSectionTab = {
+  id: string;
+  label: LocalizedText;
+  href: string;
+  capability?: Capability;
+  feature?: FeatureKey;
+};
+
+export const mobileNavSections = {
+  announcements: [
+    { id: "announcements", label: localizedNavigationLabels.mobile.announcementsShort, href: "/mobile/announcements" },
+    { id: "board", label: localizedNavigationLabels.mobile.board, href: "/mobile/board" },
+  ],
+} as const satisfies Record<string, readonly MobileSectionTab[]>;
+
+export type MobileSectionId = keyof typeof mobileNavSections;
+
+function pathMatches(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** 이 경로가 합친 메뉴의 어느 탭 화면이면 그 메뉴 id(로딩 자리 셸이 활성 메뉴를 찾을 때). 아니면 null. */
+export function mobileSectionMenuIdForPath(pathname: string): MobileSectionId | null {
+  for (const [menuId, tabs] of Object.entries(mobileNavSections) as [MobileSectionId, readonly MobileSectionTab[]][]) {
+    if (tabs.some((tab) => pathMatches(pathname, tab.href))) return menuId;
+  }
+  return null;
+}
+
+export type ResolvedMobileSection = {
+  /** 화면 제목 — 탭 줄이 보이면 메뉴 이름(「공지 · 게시판」), 숨기면 null(화면이 자기 이름을 쓴다). */
+  title: string | null;
+  /** 보이는 탭 — 둘 미만이면 빈 배열(탭 줄 숨김). */
+  tabs: { id: string; href: string; label: string }[];
+};
+
+/** 이 사람 · 이 회사에서 합친 메뉴의 탭 줄 — 서버가 계산해 화면에 넘긴다. */
+export function resolveMobileSection(
+  menuId: MobileSectionId,
+  session: { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined,
+  locale: Locale,
+): ResolvedMobileSection {
+  const visible = (mobileNavSections[menuId] as readonly MobileSectionTab[]).filter((tab) =>
+    canSeeMobileNavItem(tab, session),
+  );
+  if (visible.length < 2) return { title: null, tabs: [] };
+  const menuItem = customizableBottomNavItems.find((item) => item.id === menuId);
+  return {
+    title: menuItem ? getNavigationLabel(menuItem, locale) : null,
+    tabs: visible.map((tab) => ({ id: tab.id, href: tab.href, label: getLocalizedText(tab.label, locale) })),
+  };
+}
+
+/** 메뉴 숫자 — 합친 메뉴 한 줄은 품은 탭 화면들의 숫자를 더해 보인다(공지 안 읽음 + 게시판 안 읽음). 다른 키는 그대로. */
+export function mergeSectionBadges(badges: Partial<Record<string, number>>): Partial<Record<string, number>> {
+  let out = badges;
+  for (const [menuId, tabs] of Object.entries(mobileNavSections)) {
+    const counts = tabs.map((tab) => badges[tab.id]).filter((n): n is number => typeof n === "number");
+    if (counts.length === 0) continue;
+    if (out === badges) out = { ...badges };
+    out[menuId] = counts.reduce((sum, n) => sum + n, 0);
+  }
+  return out;
 }
 
 export const adminNavigation = [

@@ -549,7 +549,7 @@ Notes:
 - This is platform/operational data, not org business data: readable only by platform admins, writable only by the service role (webhook + cron paths).
 - `booking_summary` is intentionally a compact summary, NOT the full raw payload — enough to trace a specific reservation without storing bulk PII. The full payload still lives in `reservations.raw_payload` for recovered rows.
 - Written by `src/lib/beds24/webhook-events.ts` from the webhook route and the reconciliation route; logging failures are swallowed and never block the ingestion response.
-- **보관 기간(2026-12-07, `202612070004_beds24_webhook_events_retention`, 운영 미적용):** 매일 도쿄 04:40 pg_cron `beds24-webhook-events-retention` 이 `public.prune_beds24_webhook_events(30, 180, 50000)` 을 부른다 — 30일 지난 줄의 `raw_payload` · `content_type` 을 비우고(줄은 남김), 180일 지난 줄을 지운다. 한 번에 각 50,000줄까지(밀리면 다음 날). 회사 구분 없이 표 전체. 함수는 service_role 만(anon · authenticated 실행 권한 없음). 부분 인덱스 `beds24_webhook_events_raw_received_idx (received_at) where raw_payload is not null`. 저장 원문 상한(20,000자, `capRejectedBody`)은 2026-11-26 부터 앱이 건다.
+- **보관 기간(2026-12-07, `202612070004_beds24_webhook_events_retention`, 운영 적용 완료 2026-12-07):** 매일 도쿄 04:40 pg_cron `beds24-webhook-events-retention` 이 `public.prune_beds24_webhook_events(30, 180, 50000)` 을 부른다 — 30일 지난 줄의 `raw_payload` · `content_type` 을 비우고(줄은 남김), 180일 지난 줄을 지운다. 한 번에 각 50,000줄까지(밀리면 다음 날). 회사 구분 없이 표 전체. 함수는 service_role 만(anon · authenticated 실행 권한 없음). 부분 인덱스 `beds24_webhook_events_raw_received_idx (received_at) where raw_payload is not null`. 저장 원문 상한(20,000자, `capRejectedBody`)은 2026-11-26 부터 앱이 건다.
 
 ## cleaning_sessions
 

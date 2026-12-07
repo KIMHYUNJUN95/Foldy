@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { BedDouble, ChevronRight, SprayCan } from "lucide-react";
 import { startCleaningSession } from "@/app/mobile/cleaning/actions";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { browserLocalStorage, readOrgItem, writeOrgItem } from "@/lib/org-storage";
 
 /*
  * 청소 「기타」 — 목록에 없는 객실을 골라 시작(HIG 2차, 시안 A2CleanMan3-*, 2026-10-20).
@@ -27,6 +28,8 @@ export type ManualBuildingOption = {
 };
 
 type ManualCleaningFormProps = {
+  /** 마지막 건물 기억을 회사마다 따로 둔다(`foldy:org:<id>:…`, PMS 0-B). */
+  organizationId: string;
   buildings: ManualBuildingOption[];
   buildingLabels: Record<string, string>;
   labels: {
@@ -42,25 +45,11 @@ type ManualCleaningFormProps = {
   taskOptions: { key: string; label: string }[];
 };
 
-const LAST_BUILDING_KEY = "foldy.cleaning.manualBuilding";
+// 저장이 막힌 브라우저면 다음엔 첫 건물로 연다. 예전 키(회사 이름 없음)는 처음 읽을 때 지금 회사 키로 옮긴다.
+const LAST_BUILDING_KEY = "cleaning.manualBuilding";
+const LEGACY_LAST_BUILDING_KEY = "foldy.cleaning.manualBuilding";
 
-function readLastBuilding(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_BUILDING_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeLastBuilding(value: string) {
-  try {
-    window.localStorage.setItem(LAST_BUILDING_KEY, value);
-  } catch {
-    // 저장이 막힌 브라우저 — 다음엔 첫 건물로 연다.
-  }
-}
-
-export function ManualCleaningForm({ buildings, buildingLabels, labels, taskOptions }: ManualCleaningFormProps) {
+export function ManualCleaningForm({ organizationId, buildings, buildingLabels, labels, taskOptions }: ManualCleaningFormProps) {
   // 시트는 누른 뒤에만 그린다 — 서버 렌더에는 늘 닫힌 상태라 따로 하이드레이션을 기다리지 않는다.
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -73,7 +62,7 @@ export function ManualCleaningForm({ buildings, buildingLabels, labels, taskOpti
   const hasBlocked = buildings.some((b) => b.rooms.some((r) => r.blocked));
 
   function openSheet() {
-    const last = readLastBuilding();
+    const last = readOrgItem(browserLocalStorage(), organizationId, LAST_BUILDING_KEY, LEGACY_LAST_BUILDING_KEY);
     if (last && buildings.some((b) => b.buildingKey === last)) setBuildingKey(last);
     setRoomLabel("");
     setOpen(true);
@@ -82,7 +71,7 @@ export function ManualCleaningForm({ buildings, buildingLabels, labels, taskOpti
   function pickBuilding(key: string) {
     setBuildingKey(key);
     setRoomLabel("");
-    writeLastBuilding(key);
+    writeOrgItem(browserLocalStorage(), organizationId, LAST_BUILDING_KEY, key);
   }
 
   function start() {

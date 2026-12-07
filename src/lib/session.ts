@@ -6,7 +6,8 @@ import { defaultsToAdminSurface } from "@/config/roles";
 import type { Role } from "@/config/roles";
 import { computeCapabilities, isActiveOverrideRow } from "@/lib/capabilities-server";
 import { getDictionary, type Locale } from "@/lib/i18n";
-import { getIdentityRows, sortMembershipsByJoinedAt } from "@/lib/identity-rows";
+import { resolveActiveMembership } from "@/lib/active-organization";
+import { getIdentityRows } from "@/lib/identity-rows";
 import type { ProfileGender } from "@/lib/onboarding";
 import {
   identityIncomplete,
@@ -62,7 +63,7 @@ type ActiveMembership = {
   organization_id: string;
   role: Role;
   /** 임베드로 함께 읽는다 — 별도 왕복을 없애려는 것이다. */
-  organizations: { id: string; name: string } | null;
+  organizations: { id: string; name: string; status: string } | null;
 };
 
 type CurrentOrganization = {
@@ -151,16 +152,17 @@ export const getCurrentAppSession = cache(
     const platformAdmin: ActivePlatformAdmin | null = identity.platformAdminRole
       ? { role: identity.platformAdminRole }
       : null;
-    const membership = (sortMembershipsByJoinedAt(identity.memberships, "asc").find(
-      (row) => row.status === "active",
-    ) ?? null) as ActiveMembership | null;
+    // 어느 회사인가 — 온보딩 도착과 같은 함수 하나로 정한다(PMS 0-B, `src/lib/active-organization.ts`).
+    const resolved = resolveActiveMembership(identity);
+    const membership = (resolved?.kind === "membership" ? resolved.membership : null) as ActiveMembership | null;
 
     if (!membership && !platformAdmin) {
       return null;
     }
 
-    // 멤버십에 임베드해 함께 읽어 둔 조직. 별도 왕복이 없다.
-    const organization = (membership?.organizations ?? null) as CurrentOrganization | null;
+    // 멤버십에 임베드해 함께 읽어 둔 조직. 별도 왕복이 없다. 회사 status 등 다른 칸은 싣지 않는다.
+    const embedded = membership?.organizations ?? null;
+    const organization: CurrentOrganization | null = embedded ? { id: embedded.id, name: embedded.name } : null;
 
     const role = (platformAdmin?.role ?? membership?.role) as Role;
     const dictionary = getDictionary(profile.preferred_language);

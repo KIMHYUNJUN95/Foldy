@@ -15,6 +15,7 @@ import {
   type SalesRoomRow,
 } from "@/lib/ops-sales-summary";
 import { buildSalesYoy, type SalesYoy } from "@/lib/ops-sales-yoy";
+import { browserLocalStorage, readOrgItem, writeOrgItem } from "@/lib/org-storage";
 import "./ops-calendar-tools-white.css";
 import { useBuildingName } from "@/components/shared/building-names";
 
@@ -167,12 +168,14 @@ const CLOSE_MS = 150;
  * 저장소가 막혀 있으면 기본값으로 그냥 연다.
  */
 // v2 (2026-11-09): 오쿠보A · B 이름 맞바꿈 — 예전 기억(오쿠보A 제외)이 다른 집을 가리키지 않게 새 키로 시작한다.
-const EXCLUDED_KEY = "stayops.ops-sales-excluded.v2";
+// 2026-12-07 (PMS 0-B): 회사마다 따로(`foldy:org:<id>:ops.salesExcluded`) — 예전 키는 처음 읽을 때 지금 회사로 옮긴다.
+const EXCLUDED_KEY = "ops.salesExcluded";
+const LEGACY_EXCLUDED_KEY = "stayops.ops-sales-excluded.v2";
 
-function readExcluded(present: readonly string[], companyDefault: readonly string[]): Set<string> {
+function readExcluded(organizationId: string, present: readonly string[], companyDefault: readonly string[]): Set<string> {
   let stored: string[] | null = null;
   try {
-    const raw = window.localStorage.getItem(EXCLUDED_KEY);
+    const raw = readOrgItem(browserLocalStorage(), organizationId, EXCLUDED_KEY, LEGACY_EXCLUDED_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (Array.isArray(parsed)) stored = parsed.filter((item): item is string => typeof item === "string");
   } catch {
@@ -184,13 +187,14 @@ function readExcluded(present: readonly string[], companyDefault: readonly strin
   return new Set(excluded.length === present.length ? [] : excluded);
 }
 
-function writeExcluded(present: readonly string[], excluded: ReadonlySet<string>) {
+function writeExcluded(organizationId: string, present: readonly string[], excluded: ReadonlySet<string>) {
   try {
-    const raw = window.localStorage.getItem(EXCLUDED_KEY);
+    const storage = browserLocalStorage();
+    const raw = readOrgItem(storage, organizationId, EXCLUDED_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     const previous = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
     const kept = previous.filter((name) => !present.includes(name));
-    window.localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...kept, ...excluded]));
+    writeOrgItem(storage, organizationId, EXCLUDED_KEY, JSON.stringify([...kept, ...excluded]));
   } catch {
     // 기억 못 해도 이번 화면은 그대로 된다.
   }
@@ -201,6 +205,8 @@ type SalesSummaryProps = {
   /** 보고 있는 창의 일수(30일 뷰 = 30, 월간 = 그 달 일수). */
   days: number;
   onClose: () => void;
+  /** 「합계에서 뺀 건물」 기억의 회사(PMS 0-B). */
+  organizationId: string;
   /** 고른 건물(탭 순서). 빈 목록 = 전체. */
   properties: string[];
   /** 기억 단위 — 격자가 받은 서버 데이터(`rows` 배열). 바뀌면 새로 부른다. */
@@ -210,7 +216,7 @@ type SalesSummaryProps = {
 };
 
 /** 모달 · 모바일 시트가 함께 쓰는 상태 — 불러오기 · 다시 시도 · 숫자 표기 · 기간 라벨. */
-function useSalesSummary({ copy, days, properties, scope, start }: Omit<SalesSummaryProps, "onClose">) {
+function useSalesSummary({ copy, days, properties, scope, start }: Omit<SalesSummaryProps, "onClose" | "organizationId">) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -269,6 +275,7 @@ function SalesSummaryContent({
   closeButton,
   copy,
   days,
+  organizationId,
   properties,
   summary: { fmt, period, retry, state },
   titleId,
@@ -276,6 +283,7 @@ function SalesSummaryContent({
   closeButton?: React.ReactNode;
   copy: SalesSummaryCopy;
   days: number;
+  organizationId: string;
   properties: string[];
   summary: ReturnType<typeof useSalesSummary>;
   titleId: string;
@@ -313,13 +321,13 @@ function SalesSummaryContent({
             )}
           </div>
         )}
-        {state.status === "ready" && <SummaryContent copy={copy} fmt={fmt} summary={state.summary} />}
+        {state.status === "ready" && <SummaryContent copy={copy} fmt={fmt} organizationId={organizationId} summary={state.summary} />}
       </div>
     </>
   );
 }
 
-export function OpsSalesSummaryModal({ copy, days, onClose, properties, scope, start }: SalesSummaryProps) {
+export function OpsSalesSummaryModal({ copy, days, onClose, organizationId, properties, scope, start }: SalesSummaryProps) {
   const [closing, setClosing] = useState(false);
   const requestClose = () => {
     if (closing) return;
@@ -342,6 +350,7 @@ export function OpsSalesSummaryModal({ copy, days, onClose, properties, scope, s
           }
           copy={copy}
           days={days}
+          organizationId={organizationId}
           properties={properties}
           summary={summary}
           titleId={titleId}
@@ -356,14 +365,14 @@ export function OpsSalesSummaryModal({ copy, days, onClose, properties, scope, s
  * 모바일 판매 캘린더용 — 같은 내용을 **공용 하단 시트**(`BottomSheet`)에 담는다(2026-10-02 사용자 지시 「모든 하단
  * 팝업은 공용으로」). 가운데 모달 · 닫기 X 대신 손잡이 끌기 · 스크림 탭 · Esc 로 닫는다.
  */
-export function OpsSalesSummarySheet({ copy, days, onClose, properties, scope, start }: SalesSummaryProps) {
+export function OpsSalesSummarySheet({ copy, days, onClose, organizationId, properties, scope, start }: SalesSummaryProps) {
   const titleId = useId();
   const summary = useSalesSummary({ copy, days, properties, scope, start });
   return (
     <BottomSheet ariaLabelledBy={titleId} className="flex max-h-[92dvh] flex-col" onClose={onClose}>
       <div className="adm stw-sswrap">
         <div className="stw-ss stw-ss--sheet">
-          <SalesSummaryContent copy={copy} days={days} properties={properties} summary={summary} titleId={titleId} />
+          <SalesSummaryContent copy={copy} days={days} organizationId={organizationId} properties={properties} summary={summary} titleId={titleId} />
         </div>
       </div>
     </BottomSheet>
@@ -493,10 +502,12 @@ export function SummaryContent({
   copy,
   fmt,
   initialOpen,
+  organizationId,
   summary,
 }: {
   copy: SalesSummaryCopy;
   fmt: Fmt;
+  organizationId: string;
   /** 처음부터 펼쳐 둘 건물. 없으면 건물이 하나일 때만 펼친다. */
   initialOpen?: readonly string[];
   summary: Loaded;
@@ -508,14 +519,14 @@ export function SummaryContent({
    * 더해 낸다(`combineSalesSummary` — 서버 재요청 없음).
    */
   const propertyNames = useMemo(() => summary.byProperty.map((row) => row.propertyName), [summary]);
-  const [excluded, setExcluded] = useState<Set<string>>(() => readExcluded(propertyNames, summary.salesTotalExcluded ?? []));
+  const [excluded, setExcluded] = useState<Set<string>>(() => readExcluded(organizationId, propertyNames, summary.salesTotalExcluded ?? []));
   const toggleIncluded = (name: string) => {
     const next = new Set(excluded);
     if (next.has(name)) next.delete(name);
     else next.add(name);
     if (next.size === propertyNames.length) return; // 마지막 하나는 뺄 수 없다.
     setExcluded(next);
-    writeExcluded(propertyNames, next);
+    writeExcluded(organizationId, propertyNames, next);
   };
   const combined = useMemo(
     () => (excluded.size === 0 ? summary : combineSalesSummary(summary, (name) => !excluded.has(name))),

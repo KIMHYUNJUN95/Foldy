@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Role } from "@/config/roles";
 import { defaultsToAdminSurface } from "@/config/roles";
 import { isLocale, type Locale } from "@/lib/i18n";
+import { resolveActiveMembership } from "@/lib/active-organization";
 import { getIdentityRows, sortMembershipsByJoinedAt } from "@/lib/identity-rows";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -186,16 +187,13 @@ export const getOnboardingState = cache(async (): Promise<OnboardingState> => {
     };
   }
 
-  if (activeMemberships.length > 0) {
-    const lastUsedOrgId = profile.last_used_organization_id;
-    const preferred =
-      (lastUsedOrgId
-        ? activeMemberships.find((m) => m.organization_id === lastUsedOrgId)
-        : null) ?? activeMemberships[0];
-
+  // 세션과 같은 함수로 회사를 고른다(PMS 0-B) — 예전엔 여기만 마지막에 쓴 회사 · 가장 새 소속을 봐서
+  // 도착 역할(B 회사)과 세션 데이터(A 회사)가 갈릴 수 있었다.
+  const resolved = resolveActiveMembership(identity);
+  if (resolved?.kind === "membership") {
     return {
       status: "ready",
-      redirectTo: getDefaultRouteForRole(preferred.role),
+      redirectTo: getDefaultRouteForRole(resolved.membership.role),
       user,
     };
   }
@@ -218,13 +216,15 @@ export const getOnboardingState = cache(async (): Promise<OnboardingState> => {
   };
 });
 
+/** 성공하면 true. 가입 · 초대 흐름은 결과를 보지 않고, 회사 전환(`switchOrganization`)은 실패를 돌려준다. */
 export async function setLastUsedOrganization(
   userId: string,
   organizationId: string,
-): Promise<void> {
+): Promise<boolean> {
   const service = getSupabaseServiceClient();
-  await service
+  const { error } = await service
     .from("profiles")
     .update({ last_used_organization_id: organizationId })
     .eq("id", userId);
+  return !error;
 }

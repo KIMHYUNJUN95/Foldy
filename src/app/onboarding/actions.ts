@@ -15,8 +15,8 @@ import {
   isProfileGender,
   isValidBirthDate,
   isValidPhone,
-  setLastUsedOrganization,
 } from "@/lib/onboarding";
+import { commitActiveOrganization, hasActiveMembership } from "@/lib/organization-switch-server";
 import { isLocale } from "@/lib/i18n";
 import {
   displayNameFrom,
@@ -214,10 +214,12 @@ export async function completeProfile(formData: FormData) {
     onboardingError("profile_failed", next);
   }
 
+  // 가입 「전」 소속을 센다 — 다른 회사에서 넘어오면 회사 바꾸기와 같은 감사 한 줄(PMS 0-B).
+  const hadActive = inviteCode ? await hasActiveMembership(user.id) : false;
   const membership = await joinInviteCode(user.id, inviteCode, next);
 
   if (membership) {
-    await setLastUsedOrganization(user.id, membership.organization_id);
+    await commitActiveOrganization(user.id, membership.organization_id, { audit: hadActive });
     redirect(next || normalizePathForSurface(getDefaultRouteForRole(membership.role), surface));
   }
 
@@ -235,9 +237,10 @@ export async function joinOrganizationWithInviteCode(formData: FormData) {
     onboardingError("missing_invite", next);
   }
 
+  const hadActive = await hasActiveMembership(user.id);
   const membership = await joinInviteCode(user.id, inviteCode, next);
   if (membership) {
-    await setLastUsedOrganization(user.id, membership.organization_id);
+    await commitActiveOrganization(user.id, membership.organization_id, { audit: hadActive });
   }
   redirect(
     next || normalizePathForSurface(getDefaultRouteForRole(membership?.role ?? "staff"), surface),
@@ -270,7 +273,8 @@ export async function claimFirstPlatformAdmin() {
 }
 
 export type SubmitOnboardingResult =
-  | { ok: true; redirectTo: string }
+  /** `orgChanged` — 이미 다른 회사 active 소속이 있던 사람이 새 회사로 넘어옴. 화면은 `finishOrgSwitch()` 로 이동한다. */
+  | { ok: true; redirectTo: string; orgChanged?: true }
   | {
       ok: false;
       errorKey: string;
@@ -293,6 +297,8 @@ export async function joinWithInviteCode(input: {
 
   if (!code) return { ok: false, errorKey: "missing_invite" };
 
+  // 가입 「전」에 센다 — 가입 뒤에 세면 방금 생긴 소속이 섞인다.
+  const hadActive = await hasActiveMembership(user.id);
   const service = getSupabaseServiceClient();
   const { data, error } = await (service as unknown as RpcClient).rpc(
     "join_organization_with_invite_code",
@@ -301,10 +307,11 @@ export async function joinWithInviteCode(input: {
   if (error) return { ok: false, errorKey: resolveInviteRpcError(error.message) };
   const row = data?.[0];
   if (!row) return { ok: false, errorKey: "invite_join_failed" };
-  await setLastUsedOrganization(user.id, row.organization_id);
+  await commitActiveOrganization(user.id, row.organization_id, { audit: hadActive });
   return {
     ok: true,
     redirectTo: next || normalizePathForSurface(getDefaultRouteForRole(row.role), surface),
+    ...(hadActive ? { orgChanged: true as const } : {}),
   };
 }
 
@@ -373,6 +380,7 @@ export async function submitOnboardingProfile(input: {
   }
 
   if (code) {
+    const hadActive = await hasActiveMembership(user.id);
     const { data, error: rpcError } = await (service as unknown as RpcClient).rpc(
       "join_organization_with_invite_code",
       { p_user_id: user.id, p_code: code },
@@ -380,10 +388,11 @@ export async function submitOnboardingProfile(input: {
     if (rpcError) return { ok: false, errorKey: resolveInviteRpcError(rpcError.message) };
     const row = data?.[0];
     if (!row) return { ok: false, errorKey: "invite_join_failed" };
-    await setLastUsedOrganization(user.id, row.organization_id);
+    await commitActiveOrganization(user.id, row.organization_id, { audit: hadActive });
     return {
       ok: true,
       redirectTo: next || normalizePathForSurface(getDefaultRouteForRole(row.role), surface),
+      ...(hadActive ? { orgChanged: true as const } : {}),
     };
   }
 

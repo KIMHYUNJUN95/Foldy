@@ -172,6 +172,15 @@ Update:
 - 이름 · 전화 · 성별 · 생년월일 · 국적/이름 세 가지는 검증을 거쳐야 해서 서버 액션(service role)만 쓴다(`src/app/account/actions.ts` ·
   `src/app/onboarding/actions.ts`). 입사일 · 리포트 권한 등 관리 칸은 service role 서버 액션 · RPC 만.
 - `authenticated` 의 insert · delete · truncate 도 회수(프로필 만들기는 온보딩 서버 액션의 service role upsert).
+- **`last_used_organization_id`(「지금 회사」, PMS 0-B 2026-12-07)** 는 칸 권한에 없다 — 사용자가 PATCH 로 바꿀 수 없다. 쓰는 곳은 service role 의
+  `setLastUsedOrganization`(`src/lib/onboarding.ts`) 하나 — `commitActiveOrganization`(`src/lib/organization-switch-server.ts`)을 거쳐 가입 · 초대 흐름(`src/app/onboarding/actions.ts`)과 회사 바꾸기
+  `switchOrganization`(`src/actions/organization-switch.ts`, 공용)이 부른다. 초대 코드 가입은 가입 「전」 active 소속이 있었으면(`hasActiveMembership`, service — `user_id` 로만)
+  바꾸기와 같은 `audit_logs` 한 줄(metadata 비움)을 새 회사에 남기고 `orgChanged: true` 를 돌려 화면이 `finishOrgSwitch()` 로 이전 회사 저장값 · 화면 저장본을 지운다. FK 는 `organizations(id) on delete set null`(202606180004).
+  바꾸기 가드: uuid 형식 → `getOnboardingState()` ready(계정 정지 포함) + `getCurrentAppSession()` → 그 회사 **active 소속 · 회사 status active**
+  (`getIdentityRows`, service — `user_id` 로만 거름) 아니면 `forbidden`. 플랫폼 운영자도 소속 없는 회사는 `forbidden`(대리 보기는 0-G).
+  성공하면 `audit_logs`(action `organization.switch`) + `revalidatePath("/", "layout")`. 세션은 다음 요청부터 `resolveActiveMembership`
+  (`src/lib/active-organization.ts`)으로 그 회사를 고르고, 소속이 무효가 되면 가장 오래된 active 소속으로 떨어진다(읽기 경로에서 고쳐 쓰지 않음).
+  **RLS 는 소속 회사 전부를 연다** — 회사를 고르는 것은 세션뿐이라 모든 쿼리는 `session.organization.id` 조건을 명시해야 한다(§1).
 
 ## memberships — 마지막 대표 트리거 (2026-11-11)
 

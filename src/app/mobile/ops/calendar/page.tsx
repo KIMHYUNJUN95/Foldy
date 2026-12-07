@@ -133,6 +133,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
       />
       <MobileOpsCalendar
         canWrite={canWriteOpsCalendar(session)}
+        organizationId={session.organization.id}
         copy={{ ...copy, worldClock: dictionary.worldClock }}
         credit={{ copy: dictionary.beds24Credit, initial: credit, serverNow: renderedAt }}
         days={data.days}

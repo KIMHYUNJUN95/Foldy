@@ -814,6 +814,7 @@ export default async function MobileCleaningPage({
                 <h2 className="cln-h">{copy.manualSection}</h2>
                 {manualBuildingOptions.length > 0 ? (
                   <ManualCleaningForm
+                    organizationId={session.organization.id}
                     buildings={manualBuildingOptions}
                     buildingLabels={copy.buildingLabels}
                     labels={{

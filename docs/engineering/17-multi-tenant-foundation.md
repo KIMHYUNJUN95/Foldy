@@ -24,7 +24,7 @@
 | --- | --- | --- | --- |
 | **0-A** | 작은 정리 세 가지 | ① 최소 숙박 덮어쓰기 버그(조직 지정 필수) ② 크론 주소를 설정으로 ③ 한 회사용 env → `organization_settings` + 비밀 참조. **0-A-1(설정 표 · 두 겹 한도 · env 스위치 3개 · AI 사업 설명) 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** 비밀 참조 · Slack · Vault 는 0-A-2 — **0-A-2 서버 · DB 구현됨(202612020011, 운영 적용 전 · 화면 없음, 2026-12-02)** | 소~중 |
 | **0-E** | 시간대 · 통화 · 나라 · 기본 언어 | `organizations` 에 칸 4개(not null · **DB 기본값 없음** — 기존 2곳만 지금 값으로 채움). 나라 프리셋 표 + 「출시됨」 스위치(가입은 출시 나라만, 지금 JP) · 시간대 · 통화 · 나라 바꾸기 잠금(2026-12-07 고침). 도쿄 코드는 **지금 안 바꾸고**, 새 코드부터 이 칸을 읽는다 | 소 |
-| **0-B** | 조직 고르기 · 바꾸기 | 세션이 `profiles.last_used_organization_id` 를 읽는다. 바꾸기 = 서버 액션 → 화면 전체 새로 불러오기 | 중 |
+| **0-B** | 조직 고르기 · 바꾸기 | 세션이 `profiles.last_used_organization_id` 를 읽는다. 바꾸기 = 서버 액션 → 화면 전체 새로 불러오기. **2026-12-07 서버 쪽 구현 · 화면은 작게(소속 2곳 이상일 때 프로필 메뉴 한 줄) · 0-F · 0-G 뒤** — 17a 0-B 상태 줄 | 중 |
 | **0-F** (새) | 조직 분리 점검 | RLS 는 「소속 조직 전부」를 연다 → 모든 쿼리 · 서버 액션이 **선택한 조직**으로 거르는지 전수 점검 + 막는 장치 | 중~대 |
 | **0-G** (새, 12-01) | 플랫폼 운영자 분리 | `is_platform_admin()` 이 모든 회사의 개인 데이터(여권 · 재류카드 · 급여 · 손님 메시지)를 연다 → 운영자 역할을 회사 역할과 떼고, 비상 접근은 동의 · 시간 제한 · 감사 기록으로 (§9-3) | 중~대 |
 | **0-C** | 조직별 Beds24 연결 | 연결 표 · Vault 비밀 · 연결별 잠금/커서/크레딧 · 연결별 웹훅 · 어댑터. `env → shadow → db` 로 왕복 가능한 이전 | 대 |
@@ -231,7 +231,7 @@
 | 0003 | 0-A ③ | `202612010003_org_usage_caps.sql` | `guest_reply_assist_reserve_v2`(조직별 advisory 잠금) · `translation_usage_since_org` | 0001 | 새 함수 drop(옛 함수는 그대로 남아 있음) | 허락 |
 | 0004 | 0-A ② | `202612010004_cron_base_url_vault.sql` (선택) | `app_cron_base_url()` 이 Vault `app_cron_base_url` 을 읽고, pg_cron 4개를 다시 등록 | 0002 | 옛 주소로 다시 등록(파일 아래 주석에 옛 본문) | 허락 · **크론 다시 등록 확인** |
 | 0005 | 0-E | `202612070001_org_locale_columns.sql`(2026-12-07 번호 고침 — 0-A · 0-C 가 12-02~03 번호를 썼다) | `organizations.timezone` · `currency_code` · `country_code` · `default_locale`(기존 행 채운 뒤 default 지움) + 시간대 검사 트리거 + 바꾸기 잠금 트리거. **`properties` 칸 없음**(§2-4) | — | 칸 drop | 허락 |
-| 0006 | 0-B | `202612010006_org_switch_guard.sql` (선택) | `profiles.last_used_organization_id` FK(`on delete set null`), 사용자 직접 쓰기 권한 없음 확인 | — | FK drop | 허락 |
+| 0006 | 0-B | ~~`202612010006_org_switch_guard.sql` (선택)~~ **만들지 않음(2026-12-07)** — FK `on delete set null` 은 202606180004 에 이미 있고, authenticated 의 profiles 쓰기 칸(202611110003:33)에 이 칸이 없음을 확인 | — | — | — |
 | 0007 | 0-F | `202612010007_selected_org_helper.sql` (선택 · 0-F 5단계) | `selected_organization_ids()` + C 1차 표 정책에서 도우미 교체 | 0006 | 정책을 옛 도우미로(파일 아래 주석) | 허락 · **두 조직 시험 결과 첨부** |
 | 0008 | 0-C | `202612010008_integration_connections.sql` | 연결 · 연결 비밀 · 연결 기록 표, RLS · GRANT, 기록 90일 보관 작업 | 0002 | drop(아무도 안 씀) | 허락 |
 | 0009 | 0-C | `202612010009_integration_connection_functions.sql` | 부록 17b §4 함수(틱 제외), 실행 권한 서비스 롤만 | 0008 | drop | 허락 |

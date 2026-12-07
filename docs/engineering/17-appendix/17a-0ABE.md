@@ -16,7 +16,7 @@
 | 0-A ② | 크론 주소 하드코딩 | GitHub 저장소 변수 `APP_BASE_URL` (비밀 아님) + 지금 주소를 기본값으로 | 선택: `202612010004_cron_base_url_vault.sql` |
 | 0-A ③ | 한 회사용 env → 회사별 설정 | **0-A-1 구현됨 — 202612020007/8, 운영 적용 완료(2026-12-02).** `organization_settings` 표 하나(비밀 아닌 값 · 칸 7개). env 는 「플랫폼 비상 스위치」. Slack 주소(비밀) · Vault · `organization_secret_refs` 는 **0-A-2** | `202612020007_organization_settings.sql` · `202612020008_org_usage_caps.sql` (0-A-2 는 따로) |
 | 0-E | 시간대 · 통화 · 나라 · 기본 언어 | **2026-12-07 고침:** `organizations` 에 not null · **DB 기본값 없음**(기존 2곳만 도쿄 · JPY · JP · ko 로 채움), 나라 프리셋 표 + 「출시됨」 스위치(지금 JP), 시간대 · 통화 · 나라 바꾸기 잠금(플랫폼 운영자만). `properties` 칸 없음. 읽기 도우미 `src/lib/org-locale.ts`. 도쿄 코드는 **지금 안 바꾼다** | `202612070001_org_locale_columns.sql` |
-| 0-B | 조직 선택 · 전환 | 세션이 `profiles.last_used_organization_id` 를 **읽는다**(지금은 안 읽음). 전환은 서버 액션 → **전체 새로 불러오기**(실시간 채널 · 모듈 캐시 · SW 화면 캐시를 한 번에 비움). 소속이 2개 이상일 때만 전환 단추 | `202612010006_org_switch_guard.sql` (선택) |
+| 0-B | 조직 선택 · 전환 | **2026-12-07 서버 쪽 구현. 화면은 작게(소속 2곳 이상일 때 프로필 메뉴 한 줄) · 0-F · 0-G 뒤.** 세션이 `profiles.last_used_organization_id` 를 **읽는다**(예전엔 안 읽음). 전환은 서버 액션 → **전체 새로 불러오기**(실시간 채널 · 모듈 캐시 · SW 화면 캐시를 한 번에 비움). 소속이 2개 이상일 때만 전환 단추 | 없음 — FK `on delete set null` 이미 있음(202606180004) · authenticated 쓰기 권한 없음(202611110003:33) 확인 |
 
 ---
 
@@ -492,6 +492,20 @@ export const getOrgLocale = cache(async (organizationId: string): Promise<OrgLoc
 
 # 0-B. 조직(회사) 선택과 전환
 
+> **상태: 서버 쪽 구현됨(2026-12-07, `pms-0b` 작업 트리) — 커밋 전. 화면은 2026-12-07 사용자 결정으로 작게 — 소속 active 회사 2곳 이상인 사람에게만 프로필 메뉴 안 「다른 회사로 이동」 한 줄, 작은 시안 먼저 · 0-F · 0-G 뒤(결정 로그 0-B).**
+> 만든 것: `src/lib/active-organization.ts`(`resolveActiveMembership` · `ORG_SWITCH_ENABLED`) — `session.ts` · `onboarding.ts` 가 함께 씀 ·
+> `src/actions/organization-switch.ts`(`switchOrganization`) · `src/lib/org-storage.ts`(`orgKey` · `readOrgItem` · `writeOrgItem` · `clearOrgScopedStorage`) ·
+> `src/lib/nav-cache.ts`(`purgeNavCaches` — `nav-cache-purge.tsx` 에서 꺼냄, 동작 같음) · `src/lib/organization-switch-server.ts`(`commitActiveOrganization` · `hasActiveMembership` — 바꾸기 · 초대 가입 공용) ·
+> `src/lib/org-switch-client.ts`(`finishOrgSwitch(href)` — 저장값 지우기 → 화면 저장본 지우기 → 전체 이동, 온보딩 · 나중 스위처 공용). 테스트: `active-organization` · `session-onboarding-agree` · `organization-switch` · `org-storage` · `org-switch-client` · `onboarding/__tests__/invite-join-org-switch`.
+> **설계와 다른 점** ① 마이그레이션 없음(FK · 권한이 이미 맞음) ② 감사 기록은 `audit_events` 가 아니라 기존 `audit_logs`(action `organization.switch`, target_type `organization`, metadata 비움 — 이전 회사 id 를 새 회사 기록에 남기지 않는다) — 실패해도 전환은 성공 ·
+> 로그만 ③ 액션 가드는 `getAdminSessionForApi()` 가 아니라 `getOnboardingState()`(ready — 계정 정지 포함) + `getCurrentAppSession()` — 현장 역할도 회사를 바꾸므로 관리자 웹 권한을 요구하지 않는다 ·
+> `ORG_SWITCH_ENABLED` 가 false 면 `forbidden` ④ 도착 화면은 세션과 같게 **플랫폼 역할이 이긴다**(`platformAdminRole ?? 소속 역할`) ⑤ **회사 status 는 ① · ② 둘 다 본다(2026-12-07 사용자 결정)** — 정지 · 보관 회사 소속은 건너뛴다. 소속이 전부 정지 · 보관 회사뿐이면 `null` → 세션 없음 → `/onboarding` 의 「팀 참여」(초대 코드, `needs_membership`) 단계(새 화면 없음). active 회사 하나뿐인 지금 사용자는 동작 변화 0 ·
+> 멤버십 임베드에 `organizations.status` 를 더 읽지만 세션 `organization` 에는 id · name 만 싣는다 ⑥ 온보딩 도착: 예전엔 last_used 가 없으면 **가장 새** 소속 역할로 보냈다 → 이제 세션과 같은 **가장 오래된** 소속(소속 2개 이상인 사람만 차이)
+> ⑦ 저장 키: 손님 메시지 초안(`foldy:gm-drafts:v1`)은 안쪽 키가 이미 `회사 id : 대화 id`(`draftScope`) 라 **옮기지 않고 전환 때 지우지도 않는다**(돌아오면 이어 씀). 린넨 임시 저장(`linen-draft:*` · `foldy-linen-just-saved`, 1시간 · 탭 세션)과
+> 스와이프 밑그림(`stayops:swipe-snapshots`)은 키를 그대로 두고 전환 때 지운다. 회사 키로 옮긴 것: 업무 초안(`taskDraft:*`), 기타 청소 마지막 건물, 매출 요약 「합계에서 뺀 건물」. 공지 팝업 기억은 공지 id(uuid)라 섞이지 않아 그대로.
+> ⑧ **초대 코드로 다른 회사에 들어가면 = 회사 바꾸기(2026-12-07 사용자 결정)** — 새 회사로 넘어가는 건 그대로. 가입 「전에」 active 소속이 있었으면 바꾸기와 같은 `audit_logs` 한 줄(`commitActiveOrganization`, metadata 비움)을 남기고 결과에 `orgChanged: true` → 화면(`onboarding-wizard` · `desktop-onboarding`)이 `finishOrgSwitch()` 로 이동. 처음 가입은 감사 · 정리 없음. 서버 리디렉트 폼 경로(`completeProfile` · `joinOrganizationWithInviteCode`)는 감사만 — 화면 정리 자리가 없다(`completeProfile` 은 프로필 없는 사람, `JoinForm` 은 지금 안 씀).
+> 대리 보기는 0-G. 하단 탭은 사람당 하나 — 지금 회사 권한(`capabilities`)으로 `mobile-shell.tsx:674` 가 걸러 숨긴다(확인). 회사 조회 가드 테스트(`org-scoped-queries.test.ts`)는 0-F.
+
 ### 지금 상태
 
 | 위치 | 하는 일 | 문제 |
@@ -528,12 +542,12 @@ export const getOrgLocale = cache(async (organizationId: string): Promise<OrgLoc
 **session.ts 와 onboarding.ts 가 둘 다 이것만** 쓴다.
 
 1. `profiles.last_used_organization_id` 가 있고, 그 회사 소속이 `status = 'active'` 이고, 회사 `status = 'active'` → 그 회사.
-2. 아니면 가장 오래된 active 소속(지금 규칙).
+2. 아니면 가장 오래된 active 소속 — 회사 `status = 'active'` 인 것만(2026-12-07 사용자 결정, 정지 · 보관 회사 건너뜀).
 3. 아니면 플랫폼 운영자면 `"platform"`(지금과 같음).
 4. 아니면 세션 없음(지금과 같음).
 
 - 1번이 무효(탈퇴 · 정지)면 2번으로 떨어지고, **그 결과를 고쳐 쓰지는 않는다**(읽기 경로에서 쓰기 금지 — 렌더 중 쓰기는 경합 · 느려짐). 다음 전환 때 덮어써진다.
-- 지금 사용자는 모두 회사 하나라 1번 = 2번 → **동작 변화 0.**
+- 지금 사용자는 모두 active 회사 하나라 1번 = 2번 → **동작 변화 0.** 소속 회사가 전부 정지 · 보관이면 4번(세션 없음 → 온보딩 「팀 참여」).
 - 쿠키를 쓰지 않는 이유: ① 미들웨어 · 세션 · 서버 액션 세 군데에서 같은 쿠키를 검증해야 하고 ② Capacitor 앱 · PWA · 브라우저마다 따로 놀아
   「폰에선 A, PC 에선 B」가 오히려 헷갈린다(현장 직원은 한 회사만 다룸). 계정 하나에 「지금 회사」 하나 = 프로필 컬럼. 이미 있는 컬럼이라 마이그레이션도 거의 없다.
   대신 **같은 브라우저 다른 탭**은 전환 신호를 받아 새로 불러온다(아래).
@@ -586,6 +600,8 @@ export async function switchOrganization(input: { organizationId: string }):
   **웹 푸시 알림**: 알림을 눌러 연 주소가 다른 회사 것이면 → 0-B 범위에서는 「권한 없음」 화면. 알림 주소에 `?org=` 를 붙여 자동 전환할지는 알림 일괄 작업(메모 「알림은 막바지에」) 때.
 
 ### 설계 — 화면
+
+> **2026-12-07 사용자 결정으로 바뀜 — 아래 PC `.orgsw` 목록 · 모바일 메뉴 회사 줄 + 시트 설계는 쓰지 않는다.** 소속 active 회사가 2곳 이상인 사람에게만 프로필 메뉴 안 「다른 회사로 이동」 한 줄(→ 회사 목록), 1곳이면 아무것도 안 보인다. 작은 시안을 다시 보여 준 뒤, 0-F · 0-G 다음에 만든다. 아래 키보드 · 저장 정리 · 도착 화면 규칙은 그대로 쓴다.
 
 **보이는 조건**: active 소속 회사가 **2개 이상**일 때만 「바꾸기」가 된다. 1개면 지금 모양 그대로(PC 는 회사 설정 링크, 모바일은 아무것도 추가 안 함).
 서버가 세션과 함께 `memberships: { id, name, role }[]`(active 만, 이름순)을 내려준다 — 클라이언트가 직접 조회하지 않는다.

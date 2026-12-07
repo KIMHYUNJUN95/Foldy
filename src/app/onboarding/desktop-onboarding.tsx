@@ -25,6 +25,7 @@ import {
   type IdentityNames,
 } from "@/lib/identity-names";
 import type { ProfileGender } from "@/lib/onboarding";
+import { finishOrgSwitch } from "@/lib/org-switch-client";
 
 /**
  * 대시보드(PC) 전용 가입 화면 — 한 화면 폼(2026-10-01, Claude Design 「PC 회원가입 전후 비교」 2a).
@@ -203,7 +204,7 @@ export function DesktopOnboarding({
   const [tried, setTried] = useState(false);
   const [formError, setFormError] = useState<string | null>(initialError);
   const [phoneError, setPhoneError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ dest: string } | null>(null);
+  const [done, setDone] = useState<{ dest: string; orgChanged: boolean } | null>(null);
 
   const monthRef = useRef<HTMLInputElement>(null);
   const dayRef = useRef<HTMLInputElement>(null);
@@ -277,7 +278,7 @@ export function DesktopOnboarding({
           window.location.assign(`/onboarding?lang=${locale}${safeNext ? `&next=${encodeURIComponent(safeNext)}` : ""}`);
           return;
         }
-        setDone({ dest: result.redirectTo });
+        setDone({ dest: result.redirectTo, orgChanged: result.orgChanged === true });
       } else if (result.errorKey === "identity_invalid" && result.fieldErrors) {
         setServerIdentityErrors(result.fieldErrors);
       } else if (result.errorKey === "phone_duplicate" || result.errorKey === "phone_invalid") {
@@ -308,7 +309,11 @@ export function DesktopOnboarding({
           </span>
           <h1 className="obd__title obd__title--center">{copy.successTitle}</h1>
           <p className="obd__lede obd__lede--center">{body}</p>
-          <button className="obd__btn obd__btn--pri obd__btn--lg" onClick={() => window.location.assign(done.dest)} type="button">
+          <button className="obd__btn obd__btn--pri obd__btn--lg" onClick={() => {
+              // 다른 회사에서 넘어왔으면 이전 회사 저장값 · 화면 저장본을 지우고 간다(PMS 0-B).
+              if (done.orgChanged) void finishOrgSwitch(done.dest);
+              else window.location.assign(done.dest);
+            }} type="button">
             {copy.startCta}
             <ArrowIcon />
           </button>

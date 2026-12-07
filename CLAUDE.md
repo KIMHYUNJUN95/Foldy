@@ -144,8 +144,9 @@ entities without explicit approval.
 - **i18n** (`src/lib/i18n.ts`): all strings in ko · ja · en. **Never a function-valued entry in `dictionary.tasks`** —
   it is passed whole to a client component and crashes `/mobile/tasks`; use `{name}` placeholders + `.replace()`
   (guard: `src/lib/__tests__/dictionary-serializable.test.ts`).
-- **Auth and routing** (`middleware.ts`, `src/lib/session.ts`, `admin-session.ts`, `dev-auth.ts`): login, onboarding,
-  callback, role redirects, `next` query.
+- **Auth and routing** (`middleware.ts`, `src/lib/session.ts`, `admin-session.ts`, `active-organization.ts`): login,
+  onboarding, callback, role redirects, `next` query. There is no `dev-auth.ts` — dev routes (`src/app/api/dev/**`) each
+  gate on `ENABLE_LOCAL_DEV_TOOLS`.
 - **Shared mobile UX** (`mobile-shell.tsx`): pull-to-refresh, header hide/show, sidebar, bottom tabs.
 - **Database and migrations** (`supabase/migrations/*`, `src/types/database.ts`): add new migrations, never rewrite
   applied ones or remote-history placeholders; schema change → update DB types + docs in the same cycle.

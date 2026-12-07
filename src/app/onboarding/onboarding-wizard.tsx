@@ -29,6 +29,7 @@ import {
 import type { Locale } from "@/lib/i18n";
 import type { ProfileGender } from "@/lib/onboarding";
 import { haptic } from "@/lib/haptics";
+import { finishOrgSwitch } from "@/lib/org-switch-client";
 import { formatPhoneDisplay } from "@/lib/phone-format";
 import "./onboarding-wizard.css";
 
@@ -1031,6 +1032,7 @@ export function OnboardingWizard({
   const [submitErrorKey, setSubmitErrorKey] = useState<string | null>(null);
   const [phoneErrorKey, setPhoneErrorKey] = useState<string | null>(null);
   const [dest, setDest] = useState("/mobile");
+  const [orgChanged, setOrgChanged] = useState(false);
 
   async function submit() {
     setSubmitting(true);
@@ -1055,6 +1057,7 @@ export function OnboardingWizard({
     }
     if (result.ok) {
       setDest(result.redirectTo);
+      setOrgChanged(result.orgChanged === true);
       setSubmitting(false);
       goTo(8);
       return;
@@ -1086,6 +1089,7 @@ export function OnboardingWizard({
       });
       if (result.ok) {
         setDest(result.redirectTo);
+        setOrgChanged(result.orgChanged === true);
         setSubmitting(false);
         goTo(8);
       } else {
@@ -1254,9 +1258,11 @@ export function OnboardingWizard({
               label={success.startCta}
               onClick={() => {
                 // 조직에 들어왔으면 신분 서류(재류카드 · 마이넘버 카드 앞면) 등록으로 이어 간다 — 그 화면에 「나중에」가 있다(docs/product/41 §3-1).
-                window.location.replace(
-                  dest && dest !== "/onboarding" ? `/account/id-card?from=onboarding&next=${encodeURIComponent(dest)}` : dest,
-                );
+                const href =
+                  dest && dest !== "/onboarding" ? `/account/id-card?from=onboarding&next=${encodeURIComponent(dest)}` : dest;
+                // 다른 회사에서 넘어왔으면 이전 회사 저장값 · 화면 저장본을 지우고 간다(PMS 0-B).
+                if (orgChanged) void finishOrgSwitch(href, (target) => window.location.replace(target));
+                else window.location.replace(href);
               }}
               withArrow
             />

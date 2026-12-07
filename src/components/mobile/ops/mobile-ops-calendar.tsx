@@ -215,6 +215,7 @@ export function MobileOpsCalendar({
   historyAlerts,
   jump,
   nav,
+  organizationId,
   ota,
   properties,
   readFailed,
@@ -240,6 +241,8 @@ export function MobileOpsCalendar({
   historyAlerts: number;
   jump: Jump;
   nav: Nav;
+  /** 매출 요약의 「합계에서 뺀 건물」 기억을 회사마다 따로 둔다(PMS 0-B). */
+  organizationId: string;
   /**
    * 「OTA 바로가기」(2026-12-03). 권한 A(판매 캘린더 + 룸 링크)를 통과했을 때만 서버가 보낸다 — `null` 이면 도구줄의
    * 「OTA 바로가기」 줄 · 예약 상세의 「…에서 이 예약 열기」를 그리지 않는다.
@@ -2575,6 +2578,7 @@ export function MobileOpsCalendar({
       {salesOpen && days.length > 0 && (
         <OpsSalesSummarySheet
           copy={copy}
+          organizationId={organizationId}
           days={days.length}
           onClose={() => setSalesOpen(false)}
           properties={selectedProperties}

@@ -863,6 +863,7 @@ export function OpsCalendarGrid({
   hasRates,
   historyAlerts,
   navBar,
+  organizationId,
   ota,
   properties,
   propertyPicker,
@@ -885,6 +886,8 @@ export function OpsCalendarGrid({
   hasRates: boolean;
   /** 도구 줄 왼쪽 — 30일/월간 · 앞뒤 · 날짜 점프 · 오늘(서버가 만든 이동). */
   navBar: ReactNode;
+  /** 매출 요약의 「합계에서 뺀 건물」 기억을 회사마다 따로 둔다(PMS 0-B). */
+  organizationId: string;
   /**
    * 「OTA 바로가기」(2026-12-03). 권한 A(판매 캘린더 + 룸 링크)를 통과했을 때만 서버가 보낸다 — `null` 이면 객실 이름
    * 팝오버 · 예약 상세의 「…에서 이 예약 열기」를 그리지 않는다. 링크 주소는 열 때 공용 액션으로 따로 받는다.
@@ -3213,6 +3216,7 @@ export function OpsCalendarGrid({
       {salesOpen && days.length > 0 && (
         <OpsSalesSummaryModal
           copy={copy}
+          organizationId={organizationId}
           days={days.length}
           onClose={() => setSalesOpen(false)}
           properties={properties}

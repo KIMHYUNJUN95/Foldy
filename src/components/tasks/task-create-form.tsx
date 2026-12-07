@@ -16,6 +16,7 @@ import { ContextLinkSection, type LinkedContext } from "@/components/tasks/conte
 import { ContextPickerSheet } from "@/components/tasks/context-picker-sheet";
 import type { Dictionary } from "@/lib/i18n";
 import type { ShareableUser } from "@/lib/tasks";
+import { browserSessionStorage, readOrgItem, removeOrgItem, writeOrgItem } from "@/lib/org-storage";
 import { cn } from "@/lib/utils";
 import "./tasks-white.css";
 
@@ -157,7 +158,8 @@ export function TaskCreateForm({
   // 왕복(또는 실수로 나가는 경우)에도 복원된다. 저장에 성공하거나 명시적으로
   // 목록으로 돌아갈 때 지운다. (아직 업로드하지 않은 새 사진은 File 객체라 직렬화할 수 없어서
   // 왕복해도 복원되지 않는 유일한 필드다.)
-  const draftKey = `taskDraft:${mode}:${taskId ?? "new"}`;
+  // 회사마다 따로(`foldy:org:<id>:taskDraft:…`, PMS 0-B) — 회사를 바꿔도 다른 회사 초안이 붙지 않는다.
+  const draftName = `taskDraft:${mode}:${taskId ?? "new"}`;
   const hydratedRef = useRef(false);
   const submittedRef = useRef(false);
   // 재진입(더블탭) 차단 전용 — `submittedRef` 는 초안 저장 억제 용도로 이미 쓰이고 있어 이름을
@@ -171,14 +173,10 @@ export function TaskCreateForm({
     submittedRef.current = false;
   }, [serverError]);
 
+  // 저장소 오류(사생활 보호 모드 / 용량 초과)는 org-storage 가 삼킨다.
   const clearDraft = useCallback(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.sessionStorage.removeItem(draftKey);
-    } catch {
-      /* 저장소 오류 무시 (사생활 보호 모드 / 용량 초과) */
-    }
-  }, [draftKey]);
+    removeOrgItem(browserSessionStorage(), organizationId, draftName);
+  }, [organizationId, draftName]);
 
   /** 제출을 되돌릴 수 있는 상태로 — 다시 누를 수 있고 초안 저장도 다시 켜진다. */
   const unlockSubmit = useCallback(() => {
@@ -248,24 +246,16 @@ export function TaskCreateForm({
       more,
       existingImgUrls,
     };
-    try {
-      window.sessionStorage.setItem(draftKey, JSON.stringify(draft));
-    } catch {
-      /* 저장소 오류 무시 */
-    }
-  }, [draftKey, date, time, duration, priority, repeat, tags, shareIds, directive, linkedCtx, more, existingImgUrls]);
+    writeOrgItem(browserSessionStorage(), organizationId, draftName, JSON.stringify(draft));
+  }, [organizationId, draftName, date, time, duration, priority, repeat, tags, shareIds, directive, linkedCtx, more, existingImgUrls]);
 
   // 마운트 시 한 번 복원한다(저장 effect 가 초기 상태로 덮어쓰기 전에).
   useEffect(() => {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
     if (typeof window === "undefined") return;
-    let raw: string | null = null;
-    try {
-      raw = window.sessionStorage.getItem(draftKey);
-    } catch {
-      return;
-    }
+    // 예전 키(회사 이름 없음)에 남은 초안은 지금 회사 키로 한 번 옮긴다. 저장소 오류는 null.
+    const raw = readOrgItem(browserSessionStorage(), organizationId, draftName, draftName);
     if (!raw) return;
     let d: Record<string, unknown>;
     try {
@@ -303,7 +293,7 @@ export function TaskCreateForm({
       if (Array.isArray(d.existingImgUrls))
         setExistingImgUrls(d.existingImgUrls.filter((x): x is string => typeof x === "string"));
     });
-  }, [draftKey]);
+  }, [organizationId, draftName]);
 
   // 추적하는 값이 바뀔 때마다 저장한다(초기 복원이 끝난 뒤).
   useEffect(() => {

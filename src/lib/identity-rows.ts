@@ -39,7 +39,8 @@ export type IdentityMembershipRow = {
   role: Role;
   status: string;
   joined_at: string | null;
-  organizations: { id: string; name: string } | null;
+  /** 회사 `status` 는 「마지막에 쓴 회사」 판정용(`resolveActiveMembership`) — 세션 organization 에는 싣지 않는다. */
+  organizations: { id: string; name: string; status: string } | null;
 };
 
 export type IdentityOverrideRow = {
@@ -74,7 +75,7 @@ export const getIdentityRows = cache(async (userId: string): Promise<IdentityRow
       .maybeSingle(),
     service
       .from("memberships")
-      .select("organization_id, role, status, joined_at, organizations(id, name)")
+      .select("organization_id, role, status, joined_at, organizations(id, name, status)")
       .eq("user_id", userId)
       .neq("status", "invited"),
     service

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { purgeNavCaches } from "@/lib/nav-cache";
 
 /**
  * 로그인 화면이 뜨면 서비스 워커의 화면 저장본(`stayops-nav-*`, public/sw.js)을 지운다.
@@ -11,11 +12,7 @@ import { useEffect } from "react";
  */
 export function NavCachePurge() {
   useEffect(() => {
-    if (typeof caches === "undefined") return;
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("stayops-nav")).map((k) => caches.delete(k))))
-      .catch(() => {});
+    void purgeNavCaches();
   }, []);
   return null;
 }

@@ -188,6 +188,7 @@ export default async function OpsCalendarPage({
             격자가 필요할 때 서버 액션으로 따로 받는다(2026-09-30 속도). */}
         <OpsCalendarGrid
           canWrite={canWriteOpsCalendar(session)}
+          organizationId={session.organization.id}
           copy={{ ...copy, worldClock: dictionary.worldClock }}
           days={data.days}
           hasRates={data.hasRates}

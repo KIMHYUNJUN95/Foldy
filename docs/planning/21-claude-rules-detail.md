@@ -334,7 +334,8 @@ This project uses Tokyo operating dates in several important flows.
 
 ### Auth and routing
 
-- Files: `middleware.ts`, `src/lib/session.ts`, `src/lib/admin-session.ts`, `src/lib/dev-auth.ts`
+- Files: `middleware.ts`, `src/lib/session.ts`, `src/lib/admin-session.ts`, `src/lib/active-organization.ts` (which company the session picks — PMS 0-B)
+- `src/lib/dev-auth.ts` does **not** exist (it used to be listed here). Dev routes under `src/app/api/dev/**` each gate themselves on `ENABLE_LOCAL_DEV_TOOLS`
 - Login, onboarding, callback handling, and role redirects are easy regression points
 - Track `next` query behavior and protected-route behavior carefully
 

@@ -73,7 +73,7 @@ export async function recordChannelState(
   try {
     const result = await supabase
       .from("guest_message_channel_state")
-      .upsert({ organization_id: organizationId, ...patch }, { onConflict: "organization_id" });
+      .upsert({ ...patch, organization_id: organizationId }, { onConflict: "organization_id" });
     if (result.error) console.error("[guest-messages] channel state write failed", result.error.message);
   } catch (error) {
     console.error("[guest-messages] channel state write failed", error instanceof Error ? error.message : "unknown");
@@ -234,13 +234,17 @@ async function ensureConversation(
 
   if (!row) {
     const insert: ConversationInsert = {
-      organization_id: args.organizationId,
       provider: args.provider,
       provider_booking_id: args.providerBookingId,
       status: "done",
       ...args.seed,
+      organization_id: args.organizationId,
     };
-    const inserted = await supabase.from("guest_conversations").insert(insert).select(CONVERSATION_SELECT).single();
+    const inserted = await supabase
+      .from("guest_conversations")
+      .insert({ ...insert, organization_id: args.organizationId })
+      .select(CONVERSATION_SELECT)
+      .single();
     if (!inserted.error) {
       return { row: inserted.data as ConversationRow, created: true };
     }
@@ -325,6 +329,7 @@ async function mergeEcho(
       .from("guest_messages")
       .update({ external_id: echo.message.externalId, provider_source: echo.message.providerSource })
       .eq("id", row.id)
+      .eq("organization_id", args.organizationId)
       .is("external_id", null);
     // 23505: 같은 번호 줄이 이미 따로 있다 — 이미 들어와 있으니 잇기만 끝난 것으로 본다.
     if (updated.error && updated.error.code !== "23505") throw new Error(`echo update failed: ${updated.error.message}`);

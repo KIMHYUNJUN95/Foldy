@@ -184,6 +184,7 @@ type Service = ReturnType<typeof getSupabaseServiceClient>;
 /** 세션별 급여 차감 휴게 초 — 근무 시간 안으로 자르고, 닫힌 세션의 열린 휴게는 퇴근까지(`breakSecondsBySession`). */
 async function loadClosedBreakSeconds(
   service: Service,
+  organizationId: string,
   sessions: readonly SessionWindow[],
   strict: boolean,
 ): Promise<Map<string, number>> {
@@ -191,6 +192,7 @@ async function loadClosedBreakSeconds(
   const res = await service
     .from("attendance_breaks")
     .select("session_id, started_at, ended_at")
+    .eq("organization_id", organizationId)
     .in(
       "session_id",
       sessions.map((s) => s.id),
@@ -318,7 +320,7 @@ export async function getMonthlyPayView(
   }[];
   const sessionIds = sessions.map((s) => s.id);
   const [breakSecs, correctionStatuses] = await Promise.all([
-    loadClosedBreakSeconds(service, sessions, strict),
+    loadClosedBreakSeconds(service, organizationId, sessions, strict),
     loadCorrectionStatuses(service, organizationId, userId, sessionIds, strict),
   ]);
   const monthFinalized = finalizedRow.data != null;

@@ -60,7 +60,7 @@ export async function quickCreateTask(formData: FormData) {
     role: "author",
   });
   if (pError) {
-    await supabase.from("tasks").delete().eq("id", id);
+    await supabase.from("tasks").delete().eq("id", id).eq("organization_id", session.organization.id);
     redirect("/mobile/tasks?view=inbox&error=save_failed");
   }
 
@@ -111,7 +111,7 @@ export async function quickCreateTodayTask(formData: FormData) {
     role: "author",
   });
   if (pError) {
-    await supabase.from("tasks").delete().eq("id", id);
+    await supabase.from("tasks").delete().eq("id", id).eq("organization_id", session.organization.id);
     redirect("/mobile/tasks?view=today&error=save_failed");
   }
 
@@ -164,7 +164,7 @@ export async function quickCreateTomorrowTask(formData: FormData) {
     role: "author",
   });
   if (pError) {
-    await supabase.from("tasks").delete().eq("id", id);
+    await supabase.from("tasks").delete().eq("id", id).eq("organization_id", session.organization.id);
     redirect("/mobile/tasks?view=tomorrow&error=save_failed");
   }
 

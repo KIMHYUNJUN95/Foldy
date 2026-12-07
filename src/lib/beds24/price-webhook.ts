@@ -145,12 +145,12 @@ async function recordDeferredRefresh(
   const result = await supabase.from("beds24_deferred_refreshes").upsert(
     {
       external_property_id: args.externalPropertyId,
-      organization_id: args.organizationId,
       reason: args.reason,
       requested_at: nowIso,
       updated_at: nowIso,
       ...(args.resetAttempts ? { attempts: 0 } : {}),
       ...(args.lastError !== undefined ? { last_error: args.lastError } : {}),
+      organization_id: args.organizationId,
     },
     { onConflict: "external_property_id" },
   );

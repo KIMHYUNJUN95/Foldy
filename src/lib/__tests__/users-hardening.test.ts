@@ -64,6 +64,8 @@ const state = vi.hoisted(() => ({
   rpcFail: null as null | string,
   /** RPC 직전에 부른다 — 앱이 읽은 뒤 · 거래 전에 남이 바꾼 경합을 흉내 낸다. */
   beforeRpc: null as null | (() => void),
+  /** 세션 조직(PMS 0-F) — 행위자의 활성 소속 중 이 조직을 세션으로 본다(없으면 첫 활성 소속). */
+  sessionOrg: "org-1" as string | null,
 }));
 
 let db: ReturnType<typeof createComplaintsFakeDb>;
@@ -72,6 +74,23 @@ vi.mock("@/lib/supabase/server", () => ({
   getSupabaseServerClient: async () => ({
     auth: { getUser: async () => ({ data: { user: state.actor ? { id: state.actor } : null } }) },
   }),
+}));
+// 사용자 관리 액션은 세션(`getCurrentAppSession`)의 조직 · 역할로 행위자를 정한다(PMS 0-F). 진짜 세션은 인증 토큰 · 프로필
+// 배치를 읽어 여기선 가짜 표에서 같은 규칙(플랫폼 역할 먼저 → 세션 조직 소속 역할)으로 만든다.
+vi.mock("@/lib/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session")>()),
+  getCurrentAppSession: async () => {
+    if (!state.actor) return null;
+    const platform = db.tables.platform_admins.find((row) => row.user_id === state.actor && row.is_active);
+    const active = db.tables.memberships.filter((row) => row.user_id === state.actor && row.status === "active");
+    const current = active.find((row) => row.organization_id === state.sessionOrg) ?? active[0];
+    if (!current && !platform) return null;
+    return {
+      organization: { id: (current?.organization_id as string | undefined) ?? "platform", name: "" },
+      user: { id: state.actor, role: (platform?.role ?? current?.role) as string },
+      capabilities: [],
+    };
+  },
 }));
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({
@@ -187,6 +206,7 @@ beforeEach(() => {
   state.order = [];
   state.rpcFail = null;
   state.beforeRpc = null;
+  state.sessionOrg = ORG;
   audit.calls = [];
   locks.calls = [];
   locks.result = { ok: true, unlocked: true };
@@ -241,9 +261,22 @@ describe("setMemberRole", () => {
 
   it("대표 여부는 대상 조직의 역할로 본다 — 다른 조직 첫 멤버십 역할이 낮아도 막지 않는다", async () => {
     const { setMemberRole } = await import("@/actions/users");
-    // 행위자: ORG_B 에서는 staff(먼저 나오는 줄), ORG 에서는 owner.
+    // 행위자: ORG_B 에서는 staff(먼저 나오는 줄), ORG 에서는 owner. 세션은 ORG.
     db.tables.memberships.unshift({ id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "staff", status: "active" });
     expect(await setMemberRole("m-staff", "senior_managing_director")).toEqual({ ok: true });
+  });
+
+  it("세션 조직이 아닌 회사의 멤버는 그 회사 대표여도 이 세션에서 바꾸지 않는다(invalid_member, PMS 0-F)", async () => {
+    const { setMemberRole } = await import("@/actions/users");
+    db.tables.memberships.push(
+      { id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "owner", status: "active" },
+      { id: "m-b-staff", organization_id: ORG_B, user_id: "bstaff", role: "staff", status: "active" },
+    );
+    expect(await setMemberRole("m-b-staff", "office_admin")).toEqual({ ok: false, error: "invalid_member" });
+    expect(membership("m-b-staff").role).toBe("staff");
+    // 회사를 B 로 바꾸면 된다.
+    state.sessionOrg = ORG_B;
+    expect(await setMemberRole("m-b-staff", "office_admin")).toEqual({ ok: true });
   });
 });
 
@@ -407,6 +440,35 @@ describe("deleteMember", () => {
     expect(db.tables.profiles.find((row) => row.id === "staff1")).toBeUndefined();
   });
 
+  it("이 조직 이력이 있으면 has_activity(그대로 막는다)", async () => {
+    const { deleteMember } = await import("@/actions/users");
+    db.tables.attendance_sessions.push({ id: "att-1", organization_id: ORG, user_id: "staff1" });
+    expect(await deleteMember("m-staff")).toEqual({ ok: false, error: "has_activity" });
+    expect(membership("m-staff")).toBeDefined();
+  });
+
+  it("다른 조직 이력은 세지 않는다 — 다른 회사가 있다는 것이 드러나지 않고, 그 회사 소속이 남으니 멤버십만 지운다(PMS 0-F)", async () => {
+    const { deleteMember } = await import("@/actions/users");
+    db.tables.memberships.push({ id: "m-staff-b", organization_id: ORG_B, user_id: "staff1", role: "staff", status: "active" });
+    db.tables.attendance_sessions.push({ id: "att-b", organization_id: ORG_B, user_id: "staff1" });
+    db.tables.cleaning_sessions.push({ id: "cs-b", organization_id: ORG_B, staff_user_id: "staff1" });
+    db.tables.annual_leave_requests.push({ id: "lv-b", organization_id: ORG_B, user_id: "staff1" });
+    expect(await deleteMember("m-staff")).toEqual({ ok: true });
+    expect(db.tables.memberships.find((row) => row.id === "m-staff")).toBeUndefined();
+    expect(state.rpcCalls.at(-1)?.args).toMatchObject({ p_delete_profile: false });
+    expect(state.authCalls).toHaveLength(0);
+  });
+
+  it("다른 조직 소속은 없지만 그 조직 이력이 남아 있으면 멤버십만 지우고 프로필 · 로그인은 남긴다(연쇄 삭제 막기)", async () => {
+    const { deleteMember } = await import("@/actions/users");
+    db.tables.profiles.push({ id: "staff1", name: "Lee", phone_number: "+81" });
+    db.tables.attendance_sessions.push({ id: "att-b", organization_id: ORG_B, user_id: "staff1" });
+    expect(await deleteMember("m-staff")).toEqual({ ok: true });
+    expect(state.rpcCalls.at(-1)?.args).toMatchObject({ p_delete_profile: false });
+    expect(db.tables.profiles.find((row) => row.id === "staff1")).toBeDefined();
+    expect(state.authCalls).toHaveLength(0);
+  });
+
   it("다른 조직 멤버십이 남으면 멤버십만 지우고 로그인 계정은 건드리지 않는다", async () => {
     const { deleteMember } = await import("@/actions/users");
     db.tables.memberships.push({ id: "m-staff-b", organization_id: ORG_B, user_id: "staff1", role: "staff", status: "active" });
@@ -417,19 +479,19 @@ describe("deleteMember", () => {
 });
 
 describe("invite codes", () => {
-  const actor = { userId: "actor", role: "owner" as const };
+  const actor = { userId: "actor", role: "owner" as const, sessionOrganizationId: ORG };
 
   it("오피스 관리자는 대표급 기본 역할 초대를 다시 켤 수 없다", async () => {
     const { setInviteCodeActiveAs } = await import("@/lib/invite-codes-server");
     db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
     db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
     db.tables.invite_codes.push({ id: "inv-1", organization_id: ORG, default_role: "office_admin", is_active: false });
-    const result = await setInviteCodeActiveAs({ userId: "oa", role: "office_admin" }, { inviteCodeId: "inv-1", organizationId: ORG, active: true });
+    const result = await setInviteCodeActiveAs({ userId: "oa", role: "office_admin", sessionOrganizationId: ORG }, { inviteCodeId: "inv-1", organizationId: ORG, active: true });
     expect(result).toEqual({ ok: false, error: "forbidden" });
     expect(db.tables.invite_codes[0].is_active).toBe(false);
     // 끄기는 된다(권한을 줄이는 쪽).
     db.tables.invite_codes[0].is_active = true;
-    expect(await setInviteCodeActiveAs({ userId: "oa", role: "office_admin" }, { inviteCodeId: "inv-1", organizationId: ORG, active: false })).toEqual({ ok: true });
+    expect(await setInviteCodeActiveAs({ userId: "oa", role: "office_admin", sessionOrganizationId: ORG }, { inviteCodeId: "inv-1", organizationId: ORG, active: false })).toEqual({ ok: true });
   });
 
   it("다른 조직 · 없는 코드면 바뀐 줄이 없어 기록하지 않는다", async () => {
@@ -449,6 +511,32 @@ describe("invite codes", () => {
     expect(db.tables.invite_codes).toHaveLength(0);
     expect(await createInviteCodeAs(actor, { organizationId: ORG, defaultRole: "staff", code: "haru 2026" })).toEqual({ ok: true });
     expect(db.tables.invite_codes[0].code).toBe("HARU-2026");
+  });
+
+  it("세션 조직 밖의 조직으로는 만들기 · 켜기/끄기 · 삭제 모두 거절(관리 권한이 있어도)", async () => {
+    const { createInviteCodeAs, setInviteCodeActiveAs, deleteInviteCodeAs } = await import("@/lib/invite-codes-server");
+    // actor 는 ORG_B 에서도 대표 — 그래도 지금 세션 조직(ORG)이 아니면 안 된다.
+    db.tables.memberships.push({ id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "owner", status: "active" });
+    db.tables.invite_codes.push({ id: "inv-b", organization_id: ORG_B, default_role: "staff", is_active: true });
+    expect(await createInviteCodeAs(actor, { organizationId: ORG_B, defaultRole: "staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await setInviteCodeActiveAs(actor, { inviteCodeId: "inv-b", organizationId: ORG_B, active: false })).toEqual({ ok: false, error: "forbidden" });
+    expect(await deleteInviteCodeAs(actor, { inviteCodeId: "inv-b", organizationId: ORG_B })).toEqual({ ok: false, error: "forbidden" });
+    expect(db.tables.invite_codes).toHaveLength(1);
+    expect(db.tables.invite_codes[0].is_active).toBe(true);
+    // 조직 없는 세션(대표)도 거절.
+    expect(await createInviteCodeAs({ ...actor, sessionOrganizationId: null }, { organizationId: ORG, defaultRole: "staff" })).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("조직 없는 플랫폼(개발자) 세션은 만들기 · 켜기/끄기 · 삭제 모두 거절 — 회사를 고른 뒤 관리", async () => {
+    const { createInviteCodeAs, setInviteCodeActiveAs, deleteInviteCodeAs } = await import("@/lib/invite-codes-server");
+    const dev = { userId: "dev", role: "developer_super_admin" as typeof actor.role, sessionOrganizationId: null };
+    db.tables.platform_admins.push({ id: "pa-dev", user_id: "dev", role: "developer_super_admin", is_active: true });
+    db.tables.invite_codes.push({ id: "inv-a", organization_id: ORG, default_role: "staff", is_active: true });
+    expect(await createInviteCodeAs(dev, { organizationId: ORG, defaultRole: "staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await setInviteCodeActiveAs(dev, { inviteCodeId: "inv-a", organizationId: ORG, active: false })).toEqual({ ok: false, error: "forbidden" });
+    expect(await deleteInviteCodeAs(dev, { inviteCodeId: "inv-a", organizationId: ORG })).toEqual({ ok: false, error: "forbidden" });
+    expect(db.tables.invite_codes).toHaveLength(1);
+    expect(db.tables.invite_codes[0].is_active).toBe(true);
   });
 
   it("만료일은 도쿄 그날 끝(23:59:59 JST)이다", async () => {
@@ -580,7 +668,7 @@ describe("updateAccountLanguage", () => {
 
 describe("createInviteCode (대시보드 폼 액션)", () => {
   it("결과를 돌려준다 — 실패는 error, 성공은 ok", async () => {
-    vi.doMock("@/lib/session", () => ({ getCurrentAppSession: async () => ({ user: { id: "actor", role: "owner" } }) }));
+    vi.doMock("@/lib/session", () => ({ getCurrentAppSession: async () => ({ user: { id: "actor", role: "owner" }, organization: { id: ORG } }) }));
     const { createInviteCode } = await import("@/app/admin/settings/actions");
     const form = new FormData();
     form.set("organizationId", ORG);

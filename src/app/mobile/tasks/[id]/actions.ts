@@ -248,9 +248,9 @@ export async function unskipOccurrenceOn(taskId: string, occurrenceDate: string)
   const id = String(taskId ?? "").trim();
   const date = String(occurrenceDate ?? "").trim();
   if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false };
-  const { task } = await requireSessionAndTask(id);
+  const { session, task } = await requireSessionAndTask(id);
   if (!isOccurrenceDate(task, date)) return { ok: false };
-  if (!(await clearSkippedOccurrenceState(id, date))) return { ok: false };
+  if (!(await clearSkippedOccurrenceState(id, date, session.organization.id))) return { ok: false };
   revalidatePath("/mobile/tasks");
   revalidatePath(detailPath(id));
   return { ok: true };
@@ -480,6 +480,14 @@ export async function restoreTaskToProject(
   if (!task || task.projectId || !isOwnerOrPlatformDeveloper(session.user, task.createdByUserId)) return { ok: false };
   if (!(await getTaskScope(session)).projectIds.has(pid)) return { ok: false };
   const supabase = getSupabaseServiceClient();
+  // 프로젝트가 세션 조직 것인지 먼저 확인한다 — 참여 범위(getTaskScope)는 조직으로 좁혀지지 않고, project_sections 에는 조직 칸이 없다.
+  const { data: projectRow } = await supabase
+    .from("projects")
+    .select("id")
+    .eq("id", pid)
+    .eq("organization_id", session.organization.id)
+    .maybeSingle();
+  if (!projectRow) return { ok: false };
   let nextSection: string | null = null;
   if (sid) {
     const { data } = await supabase
@@ -621,6 +629,7 @@ export async function completeTask(
     // 콘솔 `completeInternal` 과 같은 규칙 — 회차가 아닌 날짜면 가장 오래된 미해결 회차로 정산.
     const occ = await resolveCompletionOccurrence({
       taskId: id,
+      organizationId: session.organization.id,
       rule: task.recurrenceRule,
       anchor: taskAnchorDate(task),
       requested: String(occurrenceDate ?? "").trim() || recurringAnchorDate(task),
@@ -729,9 +738,9 @@ export async function reopenTask(
   // (완료가 행을 건드린 적이 없음). 단발성: 행의 완료 도장을 지운다.
   if (isStandardRecurrence(task.recurrenceRule)) {
     const occ = String(occurrenceDate ?? "").trim() || recurringAnchorDate(task);
-    if (!(await clearOccurrenceState(id, occ))) return { ok: false };
+    if (!(await clearOccurrenceState(id, occ, session.organization.id))) return { ok: false };
     // 그 완료가 흡수했던 밀린 회차도 되살린다 — 콘솔 `reopenInternal` 과 같은 규칙.
-    await releaseAbsorbedOccurrences(id, occ);
+    await releaseAbsorbedOccurrences(id, occ, session.organization.id);
     await bestEffortWrite(
       "task_updates: insert",
       supabase.from("task_updates").insert({
@@ -882,7 +891,7 @@ export async function shareTaskWithUsers(formData: FormData) {
   // 공유 표시(is_shared)가 안 켜지면 목록에서 공유된 일로 안 보인다 — 실패를 성공으로 돌려보내지 않는다.
   const flagged = await mustWrite(
     "task: set is_shared after share",
-    supabase.from("tasks").update({ is_shared: true }).eq("id", id),
+    supabase.from("tasks").update({ is_shared: true }).eq("id", id).eq("organization_id", session.organization.id),
   );
   if (!flagged) {
     // 방금 넣은 참여자 줄을 되돌린다 — 안 그러면 다시 눌러도 「새로 추가할 사람 없음」으로 끝나 표시가 영영 안 켜진다.
@@ -962,7 +971,7 @@ export async function removeTaskParticipant(formData: FormData) {
   if (remainingNonAuthor === 0) {
     await bestEffortWrite(
       "task: clear is_shared after last participant left",
-      supabase.from("tasks").update({ is_shared: false }).eq("id", id),
+      supabase.from("tasks").update({ is_shared: false }).eq("id", id).eq("organization_id", session.organization.id),
     );
   }
 

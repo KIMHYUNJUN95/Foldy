@@ -181,13 +181,13 @@ export async function setSlackTargetChannel(
       .from("organization_slack_targets")
       .upsert(
         {
-          organization_id: organizationId,
           target,
           ...row,
           enabled: true,
           last_error_at: null,
           last_error_code: null,
           updated_by: session.user.id,
+          organization_id: organizationId,
         } as never,
         { onConflict: "organization_id,target" },
       );

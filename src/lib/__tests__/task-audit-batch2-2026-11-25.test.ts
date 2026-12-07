@@ -77,7 +77,11 @@ function makeQuery(table: string) {
   };
   const q = {
     select: () => q,
-    eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
+    eq: (k: string, v: unknown) => {
+      const [parent, field] = k.split(".");
+      filters.push((r) => (field ? (r[parent!] as Record<string, unknown> | undefined)?.[field] === v : r[k] === v));
+      return q;
+    },
     neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
     in: (k: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[k])), q),
     is: (k: string, v: unknown) => (filters.push((r) => (r[k] ?? null) === v), q),
@@ -478,6 +482,7 @@ describe("5. 완료 이력은 1,000행에서 잘리지 않는다", () => {
       user_id: ME,
       task_id: `t-${String(t).padStart(3, "0")}`,
       role: "assignee",
+      tasks: { project_id: null, organization_id: ORG },
     }));
     state.db.project_participants = [];
     state.db.task_updates = [];
@@ -496,7 +501,7 @@ describe("5. 완료 이력은 1,000행에서 잘리지 않는다", () => {
 
   it("같은 날 완료 → 다시 열기는 시각 순으로 상쇄된다(id 순과 달라도)", async () => {
     const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-    state.db.task_participants = [{ user_id: ME, task_id: "t-1", role: "assignee" }];
+    state.db.task_participants = [{ user_id: ME, task_id: "t-1", role: "assignee", tasks: { project_id: null, organization_id: ORG } }];
     state.db.project_participants = [];
     state.db.task_updates = [
       // id 순서로는 다시 열기가 먼저지만 시각은 완료 → 다시 열기 → 완료.

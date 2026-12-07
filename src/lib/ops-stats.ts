@@ -114,7 +114,8 @@ export async function buildOpsStatsMonths(supabase: Client, organizationId: stri
       }
     }
     for (let i = 0; i < rows.length; i += 500) {
-      const result = await supabase.from("ops_room_month_stats").upsert(rows.slice(i, i + 500), { onConflict: "organization_id,month,room_key" });
+      const batch = rows.slice(i, i + 500).map((row) => ({ ...row, organization_id: organizationId }));
+      const result = await supabase.from("ops_room_month_stats").upsert(batch, { onConflict: "organization_id,month,room_key" });
       if (result.error) throw new Error(`ops stats upsert: ${result.error.message}`);
     }
     // 이번 계산에 없는 객실 행은 지운다(목록에서 빠진 방 · 매출이 없어진 목록 밖 방).

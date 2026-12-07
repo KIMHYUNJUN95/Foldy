@@ -642,7 +642,6 @@ export async function runAutoMessagePlanner(
       }
       if (!current) {
         inserts.push({
-          organization_id: organizationId,
           rule_id: rule.id,
           provider: booking.provider,
           provider_booking_id: booking.providerBookingId,
@@ -652,6 +651,7 @@ export async function runAutoMessagePlanner(
           skip_reason: desired.skipReason,
           missing_variables: desired.missingVariables,
           ...snapshotOf(booking),
+          organization_id: organizationId,
         });
         continue;
       }
@@ -666,7 +666,7 @@ export async function runAutoMessagePlanner(
   for (const part of chunks(inserts, 200)) {
     const inserted = await untyped(db)
       .from("auto_message_runs")
-      .upsert(part, { onConflict: "rule_id,provider,provider_booking_id", ignoreDuplicates: true })
+      .upsert(part.map((row) => ({ ...row, organization_id: organizationId })), { onConflict: "rule_id,provider,provider_booking_id", ignoreDuplicates: true })
       .select("id");
     if (inserted.error) {
       result.writeErrors += 1;

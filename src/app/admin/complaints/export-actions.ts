@@ -134,6 +134,7 @@ async function reviewsSheet(session: AppSession, query: ComplaintsExportQuery, m
   // 객실은 표시 라벨로 거른다 — 콘솔 목록과 같은 규칙(page.tsx).
   const reviews = roomLabel ? all.filter((review) => review.displayRoomLabel === roomLabel) : all;
   const translations = await getStoredTranslationsForReviews({
+    organizationId: session.organization.id,
     externalReviewIds: reviews.map((review) => review.id),
     targetLocale: meta.locale,
   });

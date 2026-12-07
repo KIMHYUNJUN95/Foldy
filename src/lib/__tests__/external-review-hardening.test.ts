@@ -99,6 +99,11 @@ describe("getExternalReview — 비공개 피드백은 서버 연결로", () => 
 });
 
 describe("convertReviewToComplaint", () => {
+  it("다른 조직 리뷰는 쿼리 조건으로 걸러져 not_found (PMS 0-F)", async () => {
+    state.service = createComplaintsFakeDb({ tables: { external_reviews: [review({ organization_id: OTHER })] } }).client;
+    await expect(convertReviewToComplaint({ session, reviewId: uuid(1), title: "t" })).rejects.toThrow("not_found");
+  });
+
   it("이미 연결된 리뷰는 오류 대신 연결된 컴플레인 id + alreadyLinked", async () => {
     state.service = createComplaintsFakeDb({ tables: { external_reviews: [review({ linked_complaint_id: uuid(50) })] } }).client;
     await expect(convertReviewToComplaint({ session, reviewId: uuid(1), title: "t" })).resolves.toEqual({

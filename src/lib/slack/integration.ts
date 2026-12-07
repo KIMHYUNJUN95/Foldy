@@ -164,7 +164,7 @@ export async function completeSlackInstall(organizationId: string, userId: strin
       ? await db().from("organization_integrations").update(fields as never).eq("id", live.id).eq("organization_id", organizationId)
       : await db()
           .from("organization_integrations")
-          .insert({ organization_id: organizationId, provider: "slack", purpose: "workspace", created_by: userId, ...fields } as never);
+          .insert({ provider: "slack", purpose: "workspace", created_by: userId, ...fields, organization_id: organizationId } as never);
     if (error) {
       if (error.code === "23505" && !(await teamUsedByOtherOrganization(organizationId, install.teamId))) {
         // 23505 인데 다른 회사가 이 워크스페이스를 잡은 게 아니다 = **같은 회사** 요청이 동시에 와서 먼저 줄을 남겼다.

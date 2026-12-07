@@ -296,10 +296,10 @@ export async function ingestJobApplication(args: {
     const { data, error } = await supabase
       .from("job_applications")
       .insert({
-        organization_id: organizationId,
         source: input.source,
         external_id: input.externalId,
         ...applicantColumns(input),
+        organization_id: organizationId,
       })
       .select("id")
       .single();

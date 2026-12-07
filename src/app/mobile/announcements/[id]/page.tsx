@@ -57,7 +57,7 @@ export default async function MobileAnnouncementDetailPage({
   const copy = getAnnouncementDictionary(session.user.preferredLanguage);
   const [announcement, existingReadAt] = await Promise.all([
     getVisibleAnnouncementById(session, routeParams.id),
-    getAnnouncementReadAt(routeParams.id, session.user.id),
+    getAnnouncementReadAt(routeParams.id, session.user.id, session.organization.id),
   ]);
 
   if (!announcement) {

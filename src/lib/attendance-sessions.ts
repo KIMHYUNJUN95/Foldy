@@ -140,6 +140,7 @@ export async function getCurrentOpenSession(
   const breaksPromise = service
     .from("attendance_breaks")
     .select("started_at, ended_at")
+    .eq("organization_id", organizationId)
     .eq("session_id", session.id)
     .order("started_at", { ascending: true });
 

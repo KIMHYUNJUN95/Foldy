@@ -105,7 +105,7 @@ function seed() {
   ];
   // 1시간 휴게 — 읽기에 실패하면 빠지지 않아 9시간이 지급된다(과지급).
   tables.attendance_breaks = [
-    { session_id: "s1", started_at: "2026-09-02T12:00:00+09:00", ended_at: "2026-09-02T13:00:00+09:00" },
+    { organization_id: ORG, session_id: "s1", started_at: "2026-09-02T12:00:00+09:00", ended_at: "2026-09-02T13:00:00+09:00" },
   ];
   tables.attendance_correction_requests = [];
   tables.attendance_pay_allowances = [];

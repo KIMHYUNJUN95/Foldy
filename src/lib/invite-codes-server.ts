@@ -28,12 +28,26 @@ export const INVITE_DEFAULT_ROLES = [
   "field_manager",
 ] as const satisfies readonly OrganizationRole[];
 
-export type InviteActor = { userId: string; role: Role };
+/**
+ * `sessionOrganizationId` — 지금 세션의 조직(플랫폼 전용 세션이면 null). PMS 0-F 3단계: 초대 만들기 · 켜기/끄기 · 삭제는 **세션 조직에만**
+ * — 여러 회사를 관리하는 사람도 지금 고른 회사 밖의 코드는 만들거나 건드리지 못한다(폼 값 `organizationId` 를 믿지 않음).
+ * 조직 없는 플랫폼(개발자) 세션만 고른 조직으로 할 수 있고, 그때도 `actorCanManageUsersInOrg` 를 다시 거친다.
+ */
+export type InviteActor = { userId: string; role: Role; sessionOrganizationId: string | null };
 /** `invalid_code` — 직접 넣은 코드가 형식(6~32자 · 영문 대문자 · 숫자 · 하이픈)에 맞지 않음(2026-11-11). */
 export type InviteError = "forbidden" | "invalid_invite" | "invalid_code" | "duplicate_code" | "save_failed";
 export type InviteResult = { ok: true } | { ok: false; error: InviteError };
 
 type InviteInsert = Database["public"]["Tables"]["invite_codes"]["Insert"];
+
+/**
+ * 지금 세션 조직의 코드만 만들기 · 켜기/끄기 · 삭제(PMS 0-F 3단계). 조직 없는 플랫폼(개발자) 세션은 셋 다 거절 —
+ * 화면도 그 세션엔 목록 · 만들기를 비우고 「회사를 고른 뒤 관리」 안내만 보인다(만들 수만 있고 끄기 · 지우기를
+ * 못 하는 반쪽 상태를 막는다). 개발자는 회사를 골라 들어간 뒤 그 회사 세션으로 관리한다.
+ */
+function inviteOrgAllowed(actor: InviteActor, organizationId: string): boolean {
+  return actor.sessionOrganizationId !== null && actor.sessionOrganizationId === organizationId;
+}
 
 /** 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 대표 · 전무 · 개발자는 전부, 그 밖은 오피스 관리자 아래만. */
 export function selectableInviteRoles(role: Role): OrganizationRole[] {
@@ -106,6 +120,7 @@ export async function createInviteCodeAs(
   if (!organizationId || !(INVITE_DEFAULT_ROLES as readonly OrganizationRole[]).includes(defaultRole)) {
     return { ok: false, error: "invalid_invite" };
   }
+  if (!inviteOrgAllowed(actor, organizationId)) return { ok: false, error: "forbidden" };
   if (!(await actorCanManageUsersInOrg(actor.userId, actor.role, organizationId))) {
     return { ok: false, error: "forbidden" };
   }
@@ -172,6 +187,7 @@ export async function setInviteCodeActiveAs(
   input: { inviteCodeId: string; organizationId: string; active: boolean },
 ): Promise<InviteResult> {
   if (!input.inviteCodeId || !input.organizationId) return { ok: false, error: "forbidden" };
+  if (!inviteOrgAllowed(actor, input.organizationId)) return { ok: false, error: "forbidden" };
   if (!(await actorCanManageUsersInOrg(actor.userId, actor.role, input.organizationId))) {
     return { ok: false, error: "forbidden" };
   }
@@ -219,6 +235,7 @@ export async function deleteInviteCodeAs(
   input: { inviteCodeId: string; organizationId: string },
 ): Promise<InviteResult> {
   if (!input.inviteCodeId || !input.organizationId) return { ok: false, error: "forbidden" };
+  if (!inviteOrgAllowed(actor, input.organizationId)) return { ok: false, error: "forbidden" };
   if (!(await actorCanManageUsersInOrg(actor.userId, actor.role, input.organizationId))) {
     return { ok: false, error: "forbidden" };
   }

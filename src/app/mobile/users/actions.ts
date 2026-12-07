@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createInviteCodeAs, deleteInviteCodeAs, setInviteCodeActiveAs, type InviteResult } from "@/lib/invite-codes-server";
 import { getCurrentAppSession } from "@/lib/session";
+import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 
 /**
  * 모바일 사용자 관리 — 초대코드 액션(2026-10-20). 본체는 대시보드와 같은 `src/lib/invite-codes-server.ts` 이고, 여기는 결과를
@@ -12,7 +13,7 @@ import { getCurrentAppSession } from "@/lib/session";
 async function actor() {
   const session = await getCurrentAppSession();
   if (!session) return null;
-  return { userId: session.user.id, role: session.user.role };
+  return { userId: session.user.id, role: session.user.role, sessionOrganizationId: sessionOrganizationId(session) };
 }
 
 function refresh() {

@@ -144,7 +144,7 @@ async function deliver(supabase: Client, item: Delivery): Promise<DeliveryResult
   // 줄을 먼저 잡는다(`sending` 실패로) → 보낸 뒤 결과로 고친다. 이미 있으면 다른 틱이 처리했거나 아직 보내는 중이다.
   const claimed = await supabase
     .from("automation_runs")
-    .insert({ ...base, dedupe_key: item.dedupeKey ?? null, reason: "sending", status: "failed" })
+    .insert({ ...base, dedupe_key: item.dedupeKey ?? null, reason: "sending", status: "failed", organization_id: item.organizationId })
     .select("id")
     .single();
   if (claimed.error) {
@@ -186,7 +186,8 @@ async function deliver(supabase: Client, item: Delivery): Promise<DeliveryResult
             runId: claimed.data.id,
           }) as Database["public"]["Tables"]["automation_runs"]["Update"]),
     )
-    .eq("id", claimed.data.id);
+    .eq("id", claimed.data.id)
+    .eq("organization_id", item.organizationId);
   return sent.ok ? "sent" : "failed";
 }
 

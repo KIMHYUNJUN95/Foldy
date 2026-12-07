@@ -104,15 +104,32 @@ describe("저장된 번역 — 원문이 바뀌면 숨긴다", () => {
       tables: {
         external_reviews: [reviewRow("new text"), { ...reviewRow("x"), id: "r2", review_text: "same" }],
         review_translations: [
-          { external_review_id: REVIEW, source_part: "review", target_locale: "ko", translated_text: "옛 번역", source_text_hash: hash("old text") },
-          { external_review_id: "r2", source_part: "review", target_locale: "ko", translated_text: "맞는 번역", source_text_hash: hash("same") },
+          { organization_id: ORG, external_review_id: REVIEW, source_part: "review", target_locale: "ko", translated_text: "옛 번역", source_text_hash: hash("old text") },
+          { organization_id: ORG, external_review_id: "r2", source_part: "review", target_locale: "ko", translated_text: "맞는 번역", source_text_hash: hash("same") },
         ],
       },
     }).client;
-    expect(await getStoredTranslations({ externalReviewId: REVIEW, targetLocale: "ko" })).toEqual({});
-    const many = await getStoredTranslationsForReviews({ externalReviewIds: [REVIEW, "r2"], targetLocale: "ko" });
+    expect(await getStoredTranslations({ organizationId: ORG, externalReviewId: REVIEW, targetLocale: "ko" })).toEqual({});
+    const many = await getStoredTranslationsForReviews({ organizationId: ORG, externalReviewIds: [REVIEW, "r2"], targetLocale: "ko" });
     expect(many.get(REVIEW)).toBeUndefined();
     expect(many.get("r2")).toEqual({ review: "맞는 번역" });
+  });
+
+  it("다른 조직의 리뷰 · 번역은 읽지 않는다 (PMS 0-F)", async () => {
+    const OTHER = "00000000-0000-4000-8000-000000000901";
+    state.db = createComplaintsFakeDb({
+      tables: {
+        external_reviews: [{ ...reviewRow("same"), organization_id: OTHER }],
+        review_translations: [
+          { organization_id: OTHER, external_review_id: REVIEW, source_part: "review", target_locale: "ko", translated_text: "남의 번역", source_text_hash: hash("same") },
+        ],
+      },
+    }).client;
+    expect(await getStoredTranslations({ organizationId: ORG, externalReviewId: REVIEW, targetLocale: "ko", sources: { review: "same" } })).toEqual({});
+    expect(await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "same" })).toEqual({
+      status: "unavailable",
+      reason: "failed",
+    });
   });
 
   it("상세 화면이 원문을 넘기면 원문을 다시 읽지 않는다", async () => {
@@ -120,13 +137,13 @@ describe("저장된 번역 — 원문이 바뀌면 숨긴다", () => {
       tables: {
         external_reviews: [reviewRow("same")],
         review_translations: [
-          { external_review_id: REVIEW, source_part: "review", target_locale: "ko", translated_text: "맞는 번역", source_text_hash: hash("same") },
+          { organization_id: ORG, external_review_id: REVIEW, source_part: "review", target_locale: "ko", translated_text: "맞는 번역", source_text_hash: hash("same") },
         ],
       },
       failSelect: (table) => (table === "external_reviews" ? { code: "XX000", message: "should not read" } : null),
     }).client;
     expect(
-      await getStoredTranslations({ externalReviewId: REVIEW, targetLocale: "ko", sources: { review: "same" } }),
+      await getStoredTranslations({ organizationId: ORG, externalReviewId: REVIEW, targetLocale: "ko", sources: { review: "same" } }),
     ).toEqual({ review: "맞는 번역" });
   });
 });

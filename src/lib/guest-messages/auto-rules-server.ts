@@ -108,7 +108,7 @@ export async function createAutoRule(db: Client, organizationId: string, userId:
   const inserted = await untyped(db)
     .from("auto_message_rules")
     // 새 규칙은 꺼진 채로 — 문구 · 미리 보기를 확인한 뒤 켠다.
-    .insert({ organization_id: organizationId, created_by: userId, enabled: false, sort_order: count.count ?? 0, ...ruleRow(input) })
+    .insert({ ...ruleRow(input), organization_id: organizationId, created_by: userId, enabled: false, sort_order: count.count ?? 0 })
     .select(RULE_COLUMNS)
     .single();
   if (inserted.error) {

@@ -126,6 +126,10 @@ export async function resolveTrustedDevice(): Promise<TrustedDeviceIdentity | nu
  * 서버 액션에서만 호출한다 — Server Component 는 쿠키를 쓸 수 없다.
  * 같은 기기에서 다른 사람이 로그인해 打刻하면 기존 자격증명을 폐기하고 새로 발급한다
  * (기기가 이전 사용자로 남아 있으면 안 된다).
+ *
+ * 조직 범위(PMS 0-F, 2026-12-07): 쿠키의 기기 줄은 **이 打刻의 조직(`organizationId`) 안에서만** 찾고 연장 · 폐기한다.
+ * 두 회사에 속한 사람이 B 회사에서 打刻할 때 A 회사의 기기 줄을 B 쪽 동작이 끊으면 안 된다 — A 줄은 그대로 두고
+ * B 줄을 새로 만들어 쿠키를 바꾼다(쿠키는 하나라 A 줄은 이 브라우저에선 더 쓰이지 않고 만료로 사라진다).
  */
 export async function rememberTrustedDevice(params: {
   userId: string;
@@ -141,12 +145,11 @@ export async function rememberTrustedDevice(params: {
     const { data } = await service
       .from("attendance_trusted_devices")
       .select("*")
+      .eq("organization_id", params.organizationId)
       .eq("token_hash", hashToken(existingRaw))
       .maybeSingle();
     const device = data as DeviceRow | null;
-    const sameUser =
-      device && !device.revoked_at && device.user_id === params.userId &&
-      device.organization_id === params.organizationId;
+    const sameUser = device && !device.revoked_at && device.user_id === params.userId;
 
     if (sameUser) {
       // 슬라이딩 연장 — 토큰은 그대로 두고 만료만 민다.
@@ -156,16 +159,18 @@ export async function rememberTrustedDevice(params: {
           last_used_at: new Date().toISOString(),
           expires_at: expiresAt.toISOString(),
         })
+        .eq("organization_id", params.organizationId)
         .eq("id", device.id);
       writeCookie(jar, existingRaw, expiresAt);
       return;
     }
 
     if (device && !device.revoked_at) {
-      // 기기 주인이 바뀌었다 → 이전 자격증명을 끊는다.
+      // 같은 조직에서 기기 주인이 바뀌었다 → 이전 자격증명을 끊는다.
       await service
         .from("attendance_trusted_devices")
         .update({ revoked_at: new Date().toISOString() })
+        .eq("organization_id", params.organizationId)
         .eq("id", device.id);
     }
   }

@@ -467,6 +467,8 @@ Current implementation:
 
 ### Current Implementation Note
 
+> **조직 분리(PMS 0-F 3단계, 2026-12-07):** 공지 관리 콘솔은 여러 회사를 관리해도 **지금 고른 회사의 공지만** 보이고 고친다. 모바일 읽음 · 팝업 닫기 조회(`getAnnouncementReadAt` · `getReadAnnouncementIds` · `getPopupDismissals`)는 호출부가 세션 조직을 반드시 넘긴다. **조직 없는 개발자(플랫폼) 세션은 공지 콘솔이 비고 만들기 · 고치기 불가** — 세션 조직이 없으면 `getSessionOrgId()` 가 null 이라 목록도 쓰기도 막힌다. 개발자가 여러 회사 공지를 한 번에 다루는 화면은 0-G 에서 다시 설계한다.
+
 `/admin/announcements` 는 위 콘솔 명세대로 **재구현 완료**되었다 (2026-07-23, Claude Design handoff
 "Foldy 공지 관리 (admin)" 1:1 포팅).
 

@@ -852,7 +852,11 @@ export async function loadPayrollMonthLinks(
   const [breakPages, correctionPages] = await Promise.all([
     Promise.all(
       idChunks.map((ids) =>
-        service.from("attendance_breaks").select("session_id, started_at, ended_at").in("session_id", ids),
+        service
+          .from("attendance_breaks")
+          .select("session_id, started_at, ended_at")
+          .eq("organization_id", organizationId)
+          .in("session_id", ids),
       ),
     ),
     Promise.all(
@@ -1598,7 +1602,7 @@ export async function getAdminTransportReceiptsForUser(
   }
 
   // 읽기 오류는 던진다(2026-11-25) — 빈 달 · 「사진 없음」으로 보이지 않게 페이지 오류 화면으로 간다.
-  const rawItems = await getTransportItems(service, report.id);
+  const rawItems = await getTransportItems(service, session.organization.id, report.id);
 
   // 이미지 경로마다 한 번씩 서명한 뒤 항목별로 다시 매핑한다(새 버킷 → 예전 버킷, 실패는 failedPaths).
   const allPaths = rawItems.flatMap((it) => it.images.map((img) => img.storagePath));
@@ -1848,7 +1852,7 @@ export async function getAdminStaffDetail(
           .in("id", siteIds)
       : Promise.resolve({ data: [] as (AttendanceSiteDisplayRow & { id: string })[] }),
     trReport
-      ? getTransportItems(service, trReport.id).catch((error: unknown) => {
+      ? getTransportItems(service, organizationId, trReport.id).catch((error: unknown) => {
           console.error("[getAdminStaffMonthDetail] transport items read failed:", error instanceof Error ? error.message : error);
           trLoadError = true;
           return [];

@@ -109,12 +109,17 @@ export async function skipOccurrenceIfOpen(args: {
 }
 
 /** 회차에 기록된 상태를 지운다(완료한 회차를 다시 열거나 취소할 때 사용). */
-export async function clearOccurrenceState(taskId: string, occurrenceDate: string): Promise<boolean> {
+export async function clearOccurrenceState(
+  taskId: string,
+  occurrenceDate: string,
+  organizationId: string,
+): Promise<boolean> {
   const supabase = getSupabaseServiceClient();
   const { error } = await supabase
     .from("task_occurrence_state")
     .delete()
     .eq("task_id", taskId)
+    .eq("organization_id", organizationId)
     .eq("occurrence_date", occurrenceDate);
   if (error) {
     console.error("[clearOccurrenceState] delete failed:", error.message);
@@ -130,12 +135,14 @@ export async function clearOccurrenceState(taskId: string, occurrenceDate: strin
 export async function clearSkippedOccurrenceState(
   taskId: string,
   occurrenceDate: string,
+  organizationId: string,
 ): Promise<boolean> {
   const supabase = getSupabaseServiceClient();
   const { error } = await supabase
     .from("task_occurrence_state")
     .delete()
     .eq("task_id", taskId)
+    .eq("organization_id", organizationId)
     .eq("occurrence_date", occurrenceDate)
     .eq("state", "skipped");
   if (error) {
@@ -168,12 +175,16 @@ export async function moveOccurrences(args: {
 }
 
 /** 할 일에서 이미 상태 행이 있는 회차 날짜(아직 열려 있는 것을 계산할 때 사용). */
-export async function resolvedOccurrenceDates(taskId: string): Promise<Set<string>> {
+export async function resolvedOccurrenceDates(
+  taskId: string,
+  organizationId: string,
+): Promise<Set<string>> {
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
     .from("task_occurrence_state")
     .select("occurrence_date")
-    .eq("task_id", taskId);
+    .eq("task_id", taskId)
+    .eq("organization_id", organizationId);
   return new Set(((data ?? []) as Array<{ occurrence_date: string }>).map((r) => r.occurrence_date));
 }
 
@@ -187,12 +198,14 @@ export async function resolvedOccurrenceDates(taskId: string): Promise<Set<strin
  */
 export async function occurrenceStatesForTask(
   taskId: string,
+  organizationId: string,
 ): Promise<Map<string, OccurrenceState>> {
   const supabase = getSupabaseServiceClient();
   const { data } = await supabase
     .from("task_occurrence_state")
     .select("occurrence_date, state")
-    .eq("task_id", taskId);
+    .eq("task_id", taskId)
+    .eq("organization_id", organizationId);
   const rows = (data ?? []) as Array<{ occurrence_date: string; state: string }>;
   return new Map(rows.map((r) => [r.occurrence_date, r.state as OccurrenceState]));
 }
@@ -211,13 +224,14 @@ export async function occurrenceStatesForTask(
  */
 export async function resolveCompletionOccurrence(args: {
   taskId: string;
+  organizationId: string;
   rule: string | null;
   anchor: string | null;
   /** 화면이 넘긴 회차 날짜(대개 «오늘»). */
   requested: string;
 }): Promise<string> {
   if (isRecurringOccurrenceDate(args.rule, args.anchor, args.requested)) return args.requested;
-  const states = await occurrenceStatesForTask(args.taskId);
+  const states = await occurrenceStatesForTask(args.taskId, args.organizationId);
   return pickCompletionOccurrence(args.rule, args.anchor, args.requested, new Set(states.keys()));
 }
 
@@ -235,12 +249,14 @@ export async function resolveCompletionOccurrence(args: {
 export async function releaseAbsorbedOccurrences(
   taskId: string,
   completedDate: string,
+  organizationId: string,
 ): Promise<void> {
   const supabase = getSupabaseServiceClient();
   await supabase
     .from("task_occurrence_state")
     .delete()
     .eq("task_id", taskId)
+    .eq("organization_id", organizationId)
     .eq("state", "moved")
     .eq("moved_to_date", completedDate);
 }
@@ -268,7 +284,7 @@ export async function absorbEarlierOccurrences(args: {
   /** 방금 완료한 회차 날짜. 이 날짜와 오늘 중 이른 쪽 **미만**의 미해결 회차가 대상이다. */
   completedDate: string;
 }): Promise<number> {
-  const states = await occurrenceStatesForTask(args.taskId);
+  const states = await occurrenceStatesForTask(args.taskId, args.organizationId);
   const dates = occurrencesToAbsorb(
     args.rule,
     args.anchor,

@@ -184,6 +184,7 @@ async function loadSiteNames(
 /** 세션 id 묶음의 휴게 행을 불러와 세션별로 묶는다 (쿼리 한 번). */
 async function loadBreaks(
   service: ReturnType<typeof getSupabaseServiceClient>,
+  organizationId: string,
   sessionIds: string[],
 ): Promise<Map<string, BreakRow[]>> {
   const map = new Map<string, BreakRow[]>();
@@ -191,6 +192,7 @@ async function loadBreaks(
   const res = await service
     .from("attendance_breaks")
     .select("session_id, started_at, ended_at")
+    .eq("organization_id", organizationId)
     .in("session_id", sessionIds)
     .order("started_at", { ascending: true });
   for (const row of (res.data ?? []) as BreakRow[]) {
@@ -252,7 +254,7 @@ export async function getAttendanceHistory(
   );
 
   const [breaksBySession, siteNames, correctionBySession] = await Promise.all([
-    loadBreaks(service, sessionIds),
+    loadBreaks(service, organizationId, sessionIds),
     loadSiteNames(service, organizationId, siteIds, locale),
     getCorrectionStatusBySession(organizationId, userId, sessionIds),
   ]);
@@ -286,7 +288,7 @@ export async function getAttendanceTodaySummary(
 
   const sessions = res.error ? [] : ((res.data ?? []) as AttendanceSessionRow[]);
   const sessionIds = sessions.map((s) => s.id);
-  const breaksBySession = await loadBreaks(service, sessionIds);
+  const breaksBySession = await loadBreaks(service, organizationId, sessionIds);
 
   let workedSec = 0;
   let breakTotalSec = 0;

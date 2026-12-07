@@ -21,6 +21,7 @@ import { dotDateOfIso } from "@/lib/users-display";
 import { requireAdminSession } from "@/lib/admin-session";
 import { actorCanManageUsersInOrg } from "@/lib/user-management-access";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import type { Database } from "@/types/database";
 
 type PageProps = {
@@ -55,7 +56,14 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
   // 역할 변경 단계와 같음) — 골랐다가 서버에서 거절되게 두지 않고 옵션을 숨긴다.
   const selectableDefaultRoles = selectableInviteRoles(session.user.role);
 
-  const organizations = await listManageableOrganizations(session.user.id, session.user.role);
+  const manageable = await listManageableOrganizations(session.user.id, session.user.role);
+  // 만들기 폼 · 목록은 지금 세션 조직만(PMS 0-F 3단계) — 서버(`createInviteCodeAs`)도 세션 조직 밖은 거절한다.
+  // 조직 없는 플랫폼(개발자) 세션은 만들기 · 목록 모두 비우고 「회사를 고른 뒤 관리」 안내만 — 만들 수는 있는데
+  // 목록이 비어 끄기 · 지우기를 못 하는 반쪽 상태를 막는다(서버도 조직 없는 세션의 만들기를 거절).
+  const isPlatformSession = session.organization.id === "platform";
+  const organizations = isPlatformSession
+    ? []
+    : manageable.filter((organization) => organization.id === session.organization.id);
   const organizationIds = organizations.map((organization) => organization.id);
   const organizationNames = new Map(
     organizations.map((organization) => [organization.id, organization.name]),
@@ -68,9 +76,11 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
     )
     .order("created_at", { ascending: false });
 
+  // 지금 세션 조직의 코드만 — 여러 조직을 관리해도 다른 조직 코드를 한 목록에 섞지 않는다(PMS 0-F, 17d).
+  const sessionOrgId = sessionOrganizationId(session);
   const { data: inviteData } =
-    organizationIds.length > 0
-      ? await inviteQuery.in("organization_id", organizationIds)
+    sessionOrgId && organizationIds.includes(sessionOrgId)
+      ? await inviteQuery.eq("organization_id", sessionOrgId)
       : { data: [] };
   const inviteCodes = (inviteData ?? []) as InviteCodeRow[];
 
@@ -198,13 +208,14 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           <section aria-labelledby="usi-new">
             <div className="usi-h">
               <b id="usi-new">{tabs.wInvNew}</b>
-              <span>{organizations.length > 1 ? tabs.wInvNewHint : tabs.mInvNewHint}</span>
+              <span>{isPlatformSession ? tabs.wInvPickCompany : tabs.mInvNewHint}</span>
             </div>
             {flash || errorKey ? (
               <p className={`usi-msg${errorKey ? " is-bad" : ""}`} role="status">
                 {errorKey ? (settings.errors[errorKey] ?? settings.errors.save_failed) : flash}
               </p>
             ) : null}
+            {isPlatformSession ? null : (
             <InviteCreateForm
               action={createInviteCode}
               organizations={organizations.map((organization) => ({
@@ -242,6 +253,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
                 times: tabs.wInvTimes,
               }}
             />
+            )}
           </section>
 
           <section aria-labelledby="usi-codes">

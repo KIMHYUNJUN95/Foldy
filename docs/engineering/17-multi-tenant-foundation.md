@@ -167,10 +167,11 @@
 
 ## 3. 0-F 조직 분리 점검 (새 묶음)
 
-> **상태 (2026-12-07): 1 · 2단계 구현 — 작업 트리 `pms-0b` 브랜치 `pms-0f` · 커밋 전 · 호출부 동작 변화 없음.** 3단계(「고침」 고치기)부터 남음.
+> **상태 (2026-12-07): 1 · 2단계 구현(커밋 6ad79b82) · 3단계 「고침」 고치기 끝(작업 트리 `pms-0b` 브랜치 `pms-0f` · 커밋 전).** 남은 조건 없음 170줄 = 연결 단위 58 · 부모로 확인 79 · 플랫폼 18 · 사람 단위 15, 고침 0(체인 1,575 · 조건 있음 1,405). 천장 310 → 170. 다음은 4단계(ESLint 오류) · 두 회사 시험 · 합류 막이 해제.
+> - 3단계 동작 변화(세션 조직만): 초대 코드 만들기 · 켜기/끄기 · 삭제는 세션 조직에만(`createInviteCodeAs` 등, 폼 조직 선택은 플랫폼 세션만) · 공지 읽음 · 팝업 닫기 조회는 호출부가 세션 조직을 넘김(`getAnnouncementReadAt` 등 필수 인자) · 버그 신고 상태 알림은 확인된 조직을 넘겨 id 로만 다시 찾지 않음 · 그 밖 영역별 수정은 17d 와 각 기능 문서.
 > - 표 목록: `scripts/dev/org-owned-tables.ts` → `src/lib/org-scope/owned-tables.generated.ts`(조직 소유 136 · 자식 7, 도출 `derive-owned-tables.ts` — `checkin` 스키마는 `organization_id` 가 있어도 손 목록 `MANUAL_OWNED_TABLES`(`deletions` · `stay_tokens`, `claim_attempts` 는 칸이 없어 제외) · 리넨 자식 부모는 `CHILD_PARENT_OVERRIDES`)
 > - 검사기: `src/lib/org-scope/analyze-org-scope.ts`(TS 컴파일러 API) → 목록 문서 [`17-appendix/17d-org-scope-inventory.md`](./17-appendix/17d-org-scope-inventory.md)(`scripts/dev/org-scope-inventory.ts` 로 생성)
-> - 장치: `organization-id.ts`(`OrganizationId` · `sessionOrganizationId` · `trustOrganizationId`) · `org-scoped.ts`(`orgScoped`) · `for-each-organization.ts` · `allowlist.ts`(천장 310 · 면제 주석 고정 목록 `ORG_SCOPE_EXEMPTIONS` 천장 0 · `.from(변수)` 수 고정 `ORG_SCOPE_DYNAMIC_FROM` 16) · 가드 `src/lib/__tests__/org-scoped-queries.test.ts` · ESLint `eslint-rules/org-scope.mjs`(경고)
+> - 장치: `organization-id.ts`(`OrganizationId` · `sessionOrganizationId` · `trustOrganizationId`) · `org-scoped.ts`(`orgScoped`) · `for-each-organization.ts` · `allowlist.ts`(천장 170 — 처음 310 · 면제 주석 고정 목록 `ORG_SCOPE_EXEMPTIONS` 천장 0 · `.from(변수)` 수 고정 `ORG_SCOPE_DYNAMIC_FROM` 16) · 가드 `src/lib/__tests__/org-scoped-queries.test.ts` · ESLint `eslint-rules/org-scope.mjs`(경고)
 
 ### 3-1. 문제
 

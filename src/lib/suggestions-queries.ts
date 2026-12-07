@@ -138,10 +138,18 @@ export async function getSuggestionListData(session: AppSession): Promise<Sugges
   // 보이는 건의의 합집합에 대한 참조 + 댓글 수와 작성자/수신자 이름.
   const [refCountRes, commentCountRes, nameById] = await Promise.all([
     ids.length
-      ? supabase.from("staff_suggestion_references").select("suggestion_id").in("suggestion_id", ids)
+      ? supabase
+          .from("staff_suggestion_references")
+          .select("suggestion_id")
+          .eq("organization_id", orgId)
+          .in("suggestion_id", ids)
       : Promise.resolve({ data: [], error: null }),
     ids.length
-      ? supabase.from("staff_suggestion_comments").select("suggestion_id").in("suggestion_id", ids)
+      ? supabase
+          .from("staff_suggestion_comments")
+          .select("suggestion_id")
+          .eq("organization_id", orgId)
+          .in("suggestion_id", ids)
       : Promise.resolve({ data: [], error: null }),
     fetchMemberNames(supabase, orgId, personIds),
   ]);

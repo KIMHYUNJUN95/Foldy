@@ -583,6 +583,7 @@ export async function updateStaffSuggestionComment(
     .from("staff_suggestion_comments")
     .select("id, suggestion_id, created_by_user_id, organization_id, image_urls")
     .eq("id", commentId)
+    .eq("organization_id", session.organization.id)
     .maybeSingle();
   const comment = data as {
     id: string;
@@ -633,6 +634,7 @@ export async function deleteStaffSuggestionComment(
     .from("staff_suggestion_comments")
     .select("id, suggestion_id, created_by_user_id, organization_id, image_urls")
     .eq("id", commentId)
+    .eq("organization_id", session.organization.id)
     .maybeSingle();
   const comment = data as {
     id: string;

@@ -6,6 +6,7 @@ import { resolveOrgLocaleForNewOrganization, type OrgLocaleValues } from "@/conf
 import type { Role } from "@/config/roles";
 import { createInviteCodeAs, deleteInviteCodeAs, setInviteCodeActiveAs } from "@/lib/invite-codes-server";
 import { getCurrentAppSession } from "@/lib/session";
+import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
@@ -193,9 +194,10 @@ export async function deleteOrganization(formData: FormData) {
 async function inviteActorOrRedirect() {
   const userId = await getCurrentUserId();
   if (!userId) redirect("/auth/login?next=/admin/users/invites");
-  const role = await getCurrentRole(userId);
-  if (!role) redirect("/admin/users/invites?error=forbidden");
-  return { userId, role };
+  const session = await getCurrentAppSession();
+  if (!session || session.user.id !== userId) redirect("/admin/users/invites?error=forbidden");
+  // 세션 조직도 함께 — 본체가 폼의 organizationId 가 세션 조직인지 다시 본다(PMS 0-F 3단계).
+  return { userId, role: session.user.role as Role, sessionOrganizationId: sessionOrganizationId(session) };
 }
 
 /**

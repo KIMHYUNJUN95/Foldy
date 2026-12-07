@@ -403,8 +403,12 @@ async function capReachedSafe(db: Client, organizationId: string, now: Date): Pr
 type EventInsert = Database["public"]["Tables"]["guest_reply_assist_events"]["Insert"];
 type EventUpdate = Database["public"]["Tables"]["guest_reply_assist_events"]["Update"];
 
-async function insertEvent(db: Client, row: EventInsert): Promise<{ ok: boolean; duplicate: boolean }> {
-  const { error } = await db.from("guest_reply_assist_events").insert(row);
+async function insertEvent(
+  db: Client,
+  organizationId: string,
+  row: Omit<EventInsert, "organization_id">,
+): Promise<{ ok: boolean; duplicate: boolean }> {
+  const { error } = await db.from("guest_reply_assist_events").insert({ ...row, organization_id: organizationId });
   if (!error) return { ok: true, duplicate: false };
   if (error.code === "23505") return { ok: true, duplicate: true };
   console.error("[guest-ai] event save failed", { code: error.code });
@@ -437,8 +441,7 @@ export async function recordAssistFeedback(
 ): Promise<"ok" | "not_found" | "failed"> {
   const origin = await loadDraftOrigin(db, organizationId, draftId);
   if (!origin) return "not_found";
-  const saved = await insertEvent(db, {
-    organization_id: organizationId,
+  const saved = await insertEvent(db, organizationId, {
     conversation_id: origin.conversation_id,
     user_id: userId,
     kind,
@@ -457,8 +460,7 @@ export async function recordAssistSent(
   try {
     const origin = await loadDraftOrigin(db, input.organizationId, input.draftId);
     if (!origin || origin.conversation_id !== input.conversationId || origin.draft_hash === null) return;
-    await insertEvent(db, {
-      organization_id: input.organizationId,
+    await insertEvent(db, input.organizationId, {
       conversation_id: input.conversationId,
       user_id: input.userId,
       kind: sentKindFor(origin.draft_hash, sha256(normalizeForCompare(input.sentText))),

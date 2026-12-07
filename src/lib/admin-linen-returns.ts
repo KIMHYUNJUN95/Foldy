@@ -233,6 +233,7 @@ export async function getAdminLinenReturns(
       const { data: extra } = await supabase
         .from("linen_items")
         .select("id, code, name")
+        .eq("organization_id", session.organization.id)
         .in("id", missingItemIds);
       for (const row of (extra ?? []) as Array<Pick<ItemRow, "id" | "code" | "name">>) {
         itemMeta.set(row.id, { code: row.code, name: localizeItemName(row.code, row.name, locale) });

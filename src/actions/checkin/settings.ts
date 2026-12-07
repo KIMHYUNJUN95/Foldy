@@ -152,7 +152,7 @@ export async function saveCheckinPropertySettings(input: SaveCheckinSettingsInpu
     } else {
       const { error } = await checkinDb()
         .from("property_settings")
-        .insert({ organization_id: gate.organizationId, property_key: input.propertyKey, ...fields });
+        .insert({ property_key: input.propertyKey, ...fields, organization_id: gate.organizationId });
       if (error?.code === "23505") return { ok: false as const, errorKey: "conflict" as const };
       throwOnCheckinError(error, "property_settings");
     }

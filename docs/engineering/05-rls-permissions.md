@@ -1366,6 +1366,17 @@ of the RLS/permission-relevant pieces:
   `attendance_sessions` / `cleaning_sessions` / `annual_leave_requests` rows (`has_activity`) — must be
   deactivated instead. If no activity exists, deletes memberships → profile → the Supabase auth account.
   Self-delete is blocked server-side.
+  **PMS 0-F (2026-12-07):** the activity guard counts only **this organization's** rows (other companies'
+  history no longer yields `has_activity`, which leaked that the person works elsewhere). The membership is
+  always deleted; the profile + auth account are deleted only when the person has **no other membership and
+  no attendance / cleaning / leave history in any organization** (a person-level check whose result is never
+  shown). With zero memberships but such history elsewhere, only this membership goes and the login stays —
+  it can enter no company's screens and can rejoin via an invite code. **Limit:** only those three tables are
+  checked; if another org's records exist only in other profile-cascading tables (transport reimbursement,
+  payroll settings, board, …) the whole account is still deleted and those records cascade away (unchanged
+  from before 0-F). The target membership is looked up inside
+  the session organization only (platform-only developer sessions excepted), and the actor role is the
+  session role, not "any active membership".
 - **Permission-override enforcement (migration `202607130004`):** `has_permission_override(org, user,
   key)` is now actually wired into RLS for `order_processor` (`order_requests` UPDATE),
   `maintenance_status_change` (`maintenance_reports` UPDATE), and `property_room_manage` (new `for all`

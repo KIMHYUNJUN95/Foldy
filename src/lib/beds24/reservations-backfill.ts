@@ -474,10 +474,10 @@ export async function writeBeds24ModifiedCursor(
     const scoped = await supabase.from("beds24_integration_sync_state").upsert(
       {
         integration_id: credential.integrationId,
-        organization_id: credential.organizationId,
         bookings_modified_cursor: cursorIso,
         updated_at: nowIso,
         ...(fullSweep ? { last_full_sweep_at: nowIso } : {}),
+        organization_id: credential.organizationId,
       },
       { onConflict: "integration_id" },
     );

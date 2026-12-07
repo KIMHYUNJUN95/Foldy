@@ -236,11 +236,13 @@ export async function getTransportReport(
  */
 export async function getTransportItems(
   service: Service,
+  organizationId: string,
   reportId: string,
 ): Promise<TransportItemRow[]> {
   const itemsRes = await untyped(service)
     .from("transport_reimbursement_items")
     .select("*")
+    .eq("organization_id", organizationId)
     .eq("report_id", reportId)
     .order("usage_date", { ascending: true })
     .order("sort_order", { ascending: true });
@@ -256,6 +258,7 @@ export async function getTransportItems(
       untyped(service)
         .from("transport_reimbursement_item_images")
         .select("id, item_id, storage_path, sort_order, created_at")
+        .eq("organization_id", organizationId)
         .in("item_id", chunk)
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: true }),
@@ -568,11 +571,13 @@ export async function getLinkedTransportCandidates(
  */
 export async function syncReportTotalAmount(
   service: Service,
+  organizationId: string,
   reportId: string,
 ): Promise<number> {
   const res = await untyped(service)
     .from("transport_reimbursement_items")
     .select("amount_yen")
+    .eq("organization_id", organizationId)
     .eq("report_id", reportId);
   if (res.error) throw new Error(`transport total read failed: ${res.error.message}`);
   const rows = (res.data ?? []) as { amount_yen: number }[];
@@ -581,15 +586,20 @@ export async function syncReportTotalAmount(
   const upd = await untyped(service)
     .from("transport_reimbursement_reports")
     .update({ total_amount_cached: total })
+    .eq("organization_id", organizationId)
     .eq("id", reportId);
   if (upd.error) throw new Error(`transport total write failed: ${upd.error.message}`);
   return total;
 }
 
 /** 항목 저장 뒤 합계 맞추기 — 실패해도 저장은 끝났으니 기록만 한다(트리거가 있으면 이미 맞다). */
-export async function syncReportTotalAmountQuietly(service: Service, reportId: string): Promise<void> {
+export async function syncReportTotalAmountQuietly(
+  service: Service,
+  organizationId: string,
+  reportId: string,
+): Promise<void> {
   try {
-    await syncReportTotalAmount(service, reportId);
+    await syncReportTotalAmount(service, organizationId, reportId);
   } catch (error) {
     console.error("[transport] total sync failed:", error instanceof Error ? error.message : error);
   }
@@ -711,6 +721,6 @@ export async function getTransportReportUserDetailForAdmin(
 ): Promise<{ report: TransportReportRow; items: TransportItemRow[] } | null> {
   const report = await getTransportReport(service, organizationId, userId, targetMonthDate);
   if (!report) return null;
-  const items = await getTransportItems(service, report.id);
+  const items = await getTransportItems(service, organizationId, report.id);
   return { report, items };
 }

@@ -211,6 +211,7 @@ export async function completeSessionCore(
     .from("cleaning_sessions")
     .update({ ...fields, notes: notes || null })
     .eq("id", activeSession.id)
+    .eq("organization_id", session.organization.id)
     .eq("status", "in_progress")
     .select("id, duration_seconds");
   if (updateError) return fail("complete_failed");

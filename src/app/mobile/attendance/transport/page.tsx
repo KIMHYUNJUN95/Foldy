@@ -91,7 +91,7 @@ export default async function MobileTransportPage({
 
   // 정산서 · 항목 읽기 오류는 던진다(2026-11-25) — 빈 달로 보이지 않게 이 화면의 오류 화면으로 간다.
   const [rawItems, linkedCandidates, destinations, recentAmounts] = await Promise.all([
-    existingReport ? getTransportItems(service, existingReport.id) : Promise.resolve([]),
+    existingReport ? getTransportItems(service, organizationId, existingReport.id) : Promise.resolve([]),
     getLinkedTransportCandidates(service, organizationId, userId, targetMonthDate),
     listTransportDestinations(service, organizationId, dict),
     getRecentTransportAmounts(service, organizationId, userId),

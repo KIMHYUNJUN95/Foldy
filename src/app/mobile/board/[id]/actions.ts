@@ -54,6 +54,7 @@ async function loadPostMeta(postId: string, orgId: string): Promise<PostMeta | n
     .from("board_posts")
     .select("organization_id, created_by_user_id, title, is_pinned, allow_comments")
     .eq("id", postId)
+    .eq("organization_id", orgId)
     .is("deleted_at", null)
     .maybeSingle();
   if (error || !data) return null;
@@ -246,6 +247,7 @@ export async function getBoardAttachmentDownloadUrl(
     .from("board_posts")
     .select("organization_id, file_attachments, deleted_at")
     .eq("id", postId)
+    .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (error || !data) return { error: "not_found" };
 
@@ -285,6 +287,7 @@ export async function deleteBoardComment(commentId: string): Promise<ActionResul
     .from("board_comments")
     .select("post_id, organization_id, created_by_user_id")
     .eq("id", commentId)
+    .eq("organization_id", session.organization.id)
     .is("deleted_at", null)
     .maybeSingle();
   if (error || !data) return { error: "not_found" };
@@ -329,6 +332,7 @@ export async function restoreBoardComment(commentId: string): Promise<ActionResu
     .from("board_comments")
     .select("post_id, organization_id, deleted_by_user_id, deleted_at")
     .eq("id", commentId)
+    .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (error) return { error: "not_found" };
   const comment = (data ?? null) as unknown as {
@@ -502,6 +506,7 @@ export async function updateBoardPost(
       .from("board_posts")
       .select("image_urls, file_attachments")
       .eq("id", postId)
+      .eq("organization_id", session.organization.id)
       .maybeSingle();
     if (currentError || !currentRow) return { error: "not_found" };
     const current = currentRow as unknown as { image_urls: string[] | null; file_attachments: unknown };

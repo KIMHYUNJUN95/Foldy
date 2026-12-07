@@ -97,7 +97,8 @@ export async function recordBeds24WebhookRejection(params: {
     }
 
     await params.supabase.from("beds24_webhook_events").insert({
-      ...(params.organizationId ? { organization_id: params.organizationId } : {}),
+      // 연결 주소면 연결 줄의 회사, 옛 주소면 비움(null — 칸 기본값과 같다). 몸통의 조직 id 는 쓰지 않는다.
+      organization_id: params.organizationId || null,
       trigger_source: "webhook",
       http_status: params.httpStatus,
       processed_count: 0,

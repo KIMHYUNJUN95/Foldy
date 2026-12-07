@@ -295,7 +295,7 @@ export async function createTransportItemAction(
     .maybeSingle();
   if (ins.error || !ins.data) return { ok: false, error: triggerErrorCode(ins.error?.message, "insert_failed") };
 
-  await syncReportTotalAmountQuietly(service, report.id);
+  await syncReportTotalAmountQuietly(service, organizationId, report.id);
   revalidatePath(TRANSPORT_PATH);
   return { ok: true, itemId: (ins.data as { id: string }).id, reportId: report.id };
 }
@@ -338,6 +338,7 @@ async function loadOwnItem(
   const res = await untyped(service)
     .from("transport_reimbursement_items")
     .select("id, report_id, user_id, organization_id, work_context, entry_mode")
+    .eq("organization_id", organizationId)
     .eq("id", itemId)
     .maybeSingle();
   if (res.error) return { ok: false, error: "read_failed" };
@@ -433,7 +434,7 @@ export async function updateTransportItemAction(
     .eq("user_id", userId);
   if (upd.error) return { ok: false, error: triggerErrorCode(upd.error.message, "update_failed") };
 
-  await syncReportTotalAmountQuietly(service, loaded.item.report_id);
+  await syncReportTotalAmountQuietly(service, organizationId, loaded.item.report_id);
   revalidatePath(TRANSPORT_PATH);
   return { ok: true, contextSummary: savedContextSummary };
 }
@@ -476,7 +477,7 @@ export async function deleteTransportItemAction(itemId: string): Promise<Transpo
   // 파일은 그 뒤 두 버킷에서. 실패해도 행은 이미 없다 — 남은 파일은 기록만 남긴다(사용자에겐 성공).
   if (paths.length > 0) await removeTransportReceiptFiles(service, paths);
 
-  await syncReportTotalAmountQuietly(service, reportId);
+  await syncReportTotalAmountQuietly(service, organizationId, reportId);
   revalidatePath(TRANSPORT_PATH);
   return { ok: true };
 }
@@ -589,6 +590,7 @@ export async function deleteTransportItemImageAction(
   const imgRes = await untyped(service)
     .from("transport_reimbursement_item_images")
     .select("id, item_id, storage_path, user_id, organization_id")
+    .eq("organization_id", organizationId)
     .eq("id", imageId)
     .maybeSingle();
   if (imgRes.error) return { ok: false, error: "read_failed" };
@@ -717,7 +719,7 @@ export async function submitTransportReportAction(
 
   // 제출 직전에 합계를 항목에서 다시 맞춘다(2026-11-11 M12) — 관리자가 보는 금액이 항목 합과 어긋나지 않게.
   try {
-    await syncReportTotalAmount(service, report.id);
+    await syncReportTotalAmount(service, organizationId, report.id);
   } catch (error) {
     console.error("[submitTransportReportAction] total sync failed:", error instanceof Error ? error.message : error);
     return { ok: false, error: "submit_failed" };

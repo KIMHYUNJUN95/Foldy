@@ -344,7 +344,7 @@ async function upsertRoom(
     const result = await supabase
       .from("rooms")
       .upsert(
-        { ...buildRoomIdentityUpdate(shared, priceSourceRoomId), name: roomLabel, room_label: roomLabel },
+        { ...buildRoomIdentityUpdate(shared, priceSourceRoomId), name: roomLabel, organization_id: organizationId, room_label: roomLabel },
         { onConflict: "organization_id,room_label" },
       )
       .select("id, status")
@@ -399,6 +399,7 @@ async function upsertRoom(
       .from("rooms")
       .update({ ...identity, name: targetLabel, room_label: targetLabel })
       .eq("id", existingRow.id)
+      .eq("organization_id", organizationId)
       .select("id, status")
       .single();
     if (updated.error) {
@@ -421,7 +422,7 @@ async function upsertRoom(
 
   const inserted = await supabase
     .from("rooms")
-    .insert(buildNewRoomInsert(shared, targetLabel, priceSourceRoomId))
+    .insert({ ...buildNewRoomInsert(shared, targetLabel, priceSourceRoomId), organization_id: organizationId })
     .select("id, status")
     .single();
 

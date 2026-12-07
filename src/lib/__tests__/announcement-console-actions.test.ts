@@ -62,6 +62,11 @@ let caps: string[] = ["announcement.create", "announcement.manage"];
 vi.mock("@/lib/capabilities-server", () => ({
   memberCapabilities: async () => caps,
 }));
+// 지금 세션의 조직 — 공지는 이 조직 것만 고친다(PMS 0-F, 17d). 기본은 공지가 속한 ORG.
+let sessionOrg = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+vi.mock("@/lib/session", () => ({
+  getCurrentAppSession: async () => ({ organization: { id: sessionOrg } }),
+}));
 vi.mock("@/lib/announcements", () => ({ getAnnouncementReadSummary: vi.fn() }));
 const notify = vi.fn(async () => undefined);
 const cleanupNotifications = vi.fn(async () => {
@@ -106,7 +111,11 @@ function existingRow(extra: Record<string, unknown> = {}) {
 function scenario(row: Record<string, unknown> | null, write: Responder = () => ({ data: [{ id: ID }], error: null })) {
   responder = (call) => {
     if (call.table === "platform_admins") return { data: null, error: null };
-    if (call.table === "announcements" && call.op === "select") return { data: row, error: null };
+    if (call.table === "announcements" && call.op === "select") {
+      // 실제 DB 처럼 조직 조건이 있으면 그 조직 행만 돌려준다.
+      const wanted = call.filters["organization_id"];
+      return { data: row && wanted !== undefined && wanted !== row["organization_id"] ? null : row, error: null };
+    }
     return write(call);
   };
 }
@@ -139,6 +148,42 @@ beforeEach(() => {
   notify.mockClear();
   cleanupNotifications.mockClear();
   caps = ["announcement.create", "announcement.manage"];
+  sessionOrg = ORG;
+});
+
+describe("다른 조직 공지는 세션 조직이 아니면 건드리지 못한다(PMS 0-F)", () => {
+  const OTHER_ORG = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+  it("상태 변경 — 세션 조직이 다르면 invalid_announcement, 쓰기 없음", async () => {
+    sessionOrg = OTHER_ORG;
+    scenario(existingRow({ status: "published" }));
+    const result = await setAnnouncementStatusConsole(ID, "archived");
+    expect(result).toEqual({ ok: false, error: "invalid_announcement" });
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("지우기 — 세션 조직이 다르면 지우지 않는다", async () => {
+    sessionOrg = OTHER_ORG;
+    scenario(existingRow());
+    const result = await deleteAnnouncementConsole(ID);
+    expect(result).toEqual({ ok: false, error: "invalid_announcement" });
+    expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("수정 · 새 공지 — 다른 조직으로 새 공지를 만들 수 없다(세션 조직 아님 → forbidden)", async () => {
+    sessionOrg = OTHER_ORG;
+    scenario(null);
+    const result = await saveAnnouncementConsole({ ...baseInput });
+    expect(result).toEqual({ ok: false, error: "forbidden" });
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  it("같은 조직이면 쓰기에 organization_id 조건이 붙는다", async () => {
+    scenario(existingRow({ status: "published" }));
+    await setAnnouncementStatusConsole(ID, "archived");
+    const update = calls.find((c) => c.op === "update");
+    expect(update?.filters).toMatchObject({ id: ID, organization_id: ORG });
+  });
 });
 
 describe("saveAnnouncementConsole — 수정", () => {

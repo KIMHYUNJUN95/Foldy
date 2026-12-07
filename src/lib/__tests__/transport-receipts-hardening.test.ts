@@ -164,10 +164,10 @@ describe("읽기 실패를 「없음」으로 숨기지 않는다", () => {
   it("getTransportItems 는 항목 · 사진 읽기 오류면 던진다", async () => {
     const { getTransportItems } = await import("@/lib/transport-reimbursement");
     fake.faults.set("transport_reimbursement_items:select", "boom");
-    await expect(getTransportItems(fake.client as never, R1)).rejects.toThrow();
+    await expect(getTransportItems(fake.client as never, ORG, R1)).rejects.toThrow();
     fake.faults.clear();
     fake.faults.set("transport_reimbursement_item_images:select", "boom");
-    await expect(getTransportItems(fake.client as never, R1)).rejects.toThrow();
+    await expect(getTransportItems(fake.client as never, ORG, R1)).rejects.toThrow();
   });
 
   it("항목 읽기 오류는 forbidden 이 아니라 read_failed", async () => {

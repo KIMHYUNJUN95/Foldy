@@ -170,6 +170,7 @@ export async function getActiveLinenItems(
 async function hydrateRecords(
   records: RecordRow[],
   locale: Locale,
+  organizationId: string,
 ): Promise<LinenReturnRecord[]> {
   if (records.length === 0) return [];
   const supabase = await getSupabaseServerClient();
@@ -190,6 +191,7 @@ async function hydrateRecords(
     const { data: itemData } = await supabase
       .from("linen_items")
       .select("id, code, name")
+      .eq("organization_id", organizationId)
       .in("id", itemIds);
     for (const item of (itemData ?? []) as Array<Pick<ItemRow, "id" | "code" | "name">>) {
       itemNames.set(item.id, localizeItemName(item.code, item.name, locale));
@@ -255,7 +257,7 @@ export async function getLinenReturnsByBuilding(
     if (isMissingTableError(error.message ?? "")) return [];
     throw new Error(error.message);
   }
-  return hydrateRecords((data ?? []) as RecordRow[], session.user.preferredLanguage);
+  return hydrateRecords((data ?? []) as RecordRow[], session.user.preferredLanguage, session.organization.id);
 }
 
 /** 단일 기록(헤더 + 줄 + 등록자), 세션 조직 범위. */
@@ -277,7 +279,7 @@ export async function getLinenReturnRecordById(
     throw new Error(error.message);
   }
   if (!data) return null;
-  const [record] = await hydrateRecords([data as RecordRow], session.user.preferredLanguage);
+  const [record] = await hydrateRecords([data as RecordRow], session.user.preferredLanguage, session.organization.id);
   return record ?? null;
 }
 
@@ -301,7 +303,7 @@ export async function getLinenLedgerRecords(
     if (isMissingTableError(error.message ?? "")) return [];
     throw new Error(error.message);
   }
-  return hydrateRecords((data ?? []) as RecordRow[], session.user.preferredLanguage);
+  return hydrateRecords((data ?? []) as RecordRow[], session.user.preferredLanguage, session.organization.id);
 }
 
 // 도쿄 날짜 범위 포함 구간 [startDate 00:00 JST, endDate+1 00:00 JST).
@@ -337,7 +339,7 @@ export async function getLinenLedgerRecordsByRange(
     if (isMissingTableError(error.message ?? "")) return [];
     throw new Error(error.message);
   }
-  return hydrateRecords((data ?? []) as RecordRow[], session.user.preferredLanguage);
+  return hydrateRecords((data ?? []) as RecordRow[], session.user.preferredLanguage, session.organization.id);
 }
 
 /** 서버 측 가드: 건물은 조직의 방 카탈로그에 있어야 한다. */

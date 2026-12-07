@@ -413,7 +413,7 @@ function buildLinkedContext(
   };
 }
 
-async function hydrate(rows: TaskRow[]): Promise<TaskRecord[]> {
+async function hydrate(rows: TaskRow[], organizationId: string): Promise<TaskRecord[]> {
   if (rows.length === 0) return [];
   const supabase = await getSupabaseServerClient();
   const taskIds = rows.map((r) => r.id);
@@ -463,13 +463,14 @@ async function hydrate(rows: TaskRow[]): Promise<TaskRecord[]> {
           .from("reservations")
           .select("id, property_name, room_label, source, check_in_date, check_out_date, guest_name")
           .in("id", reservationIds)
+          .eq("organization_id", organizationId)
           .then((r) => (r.data ?? []) as ResContextRow[])
       : Promise.resolve([] as ResContextRow[]),
     propertyIdsNoRes.length > 0
-      ? supabase.from("properties").select("id, name").in("id", propertyIdsNoRes).then((r) => (r.data ?? []) as PropContextRow[])
+      ? supabase.from("properties").select("id, name").in("id", propertyIdsNoRes).eq("organization_id", organizationId).then((r) => (r.data ?? []) as PropContextRow[])
       : Promise.resolve([] as PropContextRow[]),
     roomIdsNoRes.length > 0
-      ? supabase.from("rooms").select("id, room_label").in("id", roomIdsNoRes).then((r) => (r.data ?? []) as RoomContextRow[])
+      ? supabase.from("rooms").select("id, room_label").in("id", roomIdsNoRes).eq("organization_id", organizationId).then((r) => (r.data ?? []) as RoomContextRow[])
       : Promise.resolve([] as RoomContextRow[]),
     getProjectMembership(projectIds),
   ]);
@@ -583,9 +584,19 @@ export function buildTaskScope(input: {
 const loadTaskScope = cache(
   async (userId: string, organizationId: string): Promise<TaskScope> => {
     const supabase = await getSupabaseServerClient();
+    // 참여 표(task_participants · project_participants)에는 organization_id 칸이 없다 — 두 회사에 소속된 사람의 행이
+    // 다른 회사 것까지 섞이지 않게, 부모(tasks · projects)를 세션 조직으로 거르는 조인으로 좁힌다.
     const [partRes, projRes] = await Promise.all([
-      supabase.from("task_participants").select("task_id, role, tasks(project_id)").eq("user_id", userId),
-      supabase.from("project_participants").select("project_id").eq("user_id", userId),
+      supabase
+        .from("task_participants")
+        .select("task_id, role, tasks!inner(project_id, organization_id)")
+        .eq("user_id", userId)
+        .eq("tasks.organization_id", organizationId),
+      supabase
+        .from("project_participants")
+        .select("project_id, projects!inner(organization_id)")
+        .eq("user_id", userId)
+        .eq("projects.organization_id", organizationId),
     ]);
     const memberProjectIds = ((projRes.data ?? []) as Array<{ project_id: string }>).map(
       (r) => r.project_id,
@@ -668,7 +679,7 @@ export async function getVisibleTasks(session: AppSession): Promise<TaskRecord[]
     throw new Error(error.message);
   }
   // 참여 범위로 다시 좁힌다 — RLS 의 플랫폼 관리자 예외가 남의 개인 투두를 통과시키기 때문이다.
-  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)));
+  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)), session.organization.id);
 }
 
 /**
@@ -698,7 +709,7 @@ export async function getTasksByIds(session: AppSession, ids: string[]): Promise
     if (error.code === "22P02") return [];
     throw new Error(error.message);
   }
-  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)));
+  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)), session.organization.id);
 }
 
 /** 반복 회차 하나의 기록된 상태(완료/건너뜀/이동). `task_occurrence_state` 참고. */
@@ -920,7 +931,7 @@ export async function getProjectTasks(
     if (isMissingTable(error.message ?? "")) return [];
     throw new Error(error.message);
   }
-  return hydrate((data ?? []) as TaskRow[]);
+  return hydrate((data ?? []) as TaskRow[], session.organization.id);
 }
 
 /** 참여자 + 전체 업데이트 로그를 가진 업무 하나, 세션 조직 범위. */
@@ -946,7 +957,7 @@ export async function getTaskDetail(
     throw new Error(error.message);
   }
   if (!data) return null;
-  const [record] = await hydrate([data as TaskRow]);
+  const [record] = await hydrate([data as TaskRow], session.organization.id);
   if (!record) return null;
 
   const { data: updateData } = await supabase

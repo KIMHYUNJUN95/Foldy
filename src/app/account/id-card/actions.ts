@@ -241,9 +241,10 @@ export async function reviewIdDocument(
   const { data: row } = await service
     .from("staff_id_documents")
     .select("id, organization_id, user_id, is_current")
+    .eq("organization_id", session.organization.id)
     .eq("id", input.documentId)
     .maybeSingle();
-  if (!row || row.organization_id !== session.organization.id) return { ok: false, errorKey: "forbidden" };
+  if (!row) return { ok: false, errorKey: "forbidden" };
   // 그 사이 새 카드가 올라와 이력이 됐으면 — 다른 사람이 처리한 것과 같다.
   if (!row.is_current) return { ok: false, errorKey: "stale" };
   // 자기 서류는 스스로 확인 · 다시 요청하지 않는다 — 다른 관리자가 본다(2026-10-23 점검).

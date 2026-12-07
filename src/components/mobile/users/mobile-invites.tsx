@@ -58,6 +58,7 @@ export function MobileInvites({
   defaultMaxUses,
   memberCount,
   docsCount = null,
+  createDisabledNote = null,
   locale,
 }: {
   rows: MobileInviteRow[];
@@ -72,6 +73,8 @@ export function MobileInvites({
   memberCount: number | null;
   /** 「서류」 탭 숫자(R4) — 권한이 없으면 null. */
   docsCount?: number | null;
+  /** 만들기 대신 보일 안내 — 조직 없는 플랫폼(개발자) 세션은 「회사를 고른 뒤 관리」(PMS 0-F). */
+  createDisabledNote?: string | null;
   locale: Locale;
 }) {
   const router = useRouter();
@@ -192,7 +195,16 @@ export function MobileInvites({
     });
   }
 
-  const form = (
+  const form = createDisabledNote ? (
+    <section aria-labelledby="muw-inv-new">
+      <h2 className="muw-sec" id="muw-inv-new" style={{ marginTop: 18 }}>
+        {c.wInvNew}
+      </h2>
+      <p className="muw-note" role="note">
+        {createDisabledNote}
+      </p>
+    </section>
+  ) : (
     <section aria-labelledby="muw-inv-new">
       <h2 className="muw-sec" id="muw-inv-new" style={{ marginTop: 18 }}>
         {c.wInvNew}

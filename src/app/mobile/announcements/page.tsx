@@ -53,8 +53,9 @@ export default async function MobileAnnouncementsPage() {
     getPopupDismissals(
       session.user.id,
       popupCandidates.map((a) => a.id),
+      session.organization.id,
     ),
-    getReadAnnouncementIds(session.user.id, announcements.map((a) => a.id)),
+    getReadAnnouncementIds(session.user.id, announcements.map((a) => a.id), session.organization.id),
   ]);
   // 팝업 — 이미 읽었거나 7일 숨긴 공지 · 끝난 팝업은 빼고(2026-11-12). 홈과 같은 규칙 · 같은 세션 기록이라 두 번 뜨지 않는다.
   const popupAnnouncements = selectPopupCandidates(popupCandidates, { dismissedIds: dismissals, readIds, now })

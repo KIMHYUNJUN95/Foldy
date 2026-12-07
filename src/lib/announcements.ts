@@ -123,7 +123,7 @@ async function getAuthorNames(authorIds: string[]) {
   return new Map(profiles.map((profile) => [profile.id, profile.name]));
 }
 
-async function getAnnouncementCommentCounts(announcementIds: string[]) {
+async function getAnnouncementCommentCounts(announcementIds: string[], organizationId: string) {
   if (announcementIds.length === 0) {
     return new Map<string, number>();
   }
@@ -132,6 +132,7 @@ async function getAnnouncementCommentCounts(announcementIds: string[]) {
   const { data } = await service
     .from("announcement_comments")
     .select("announcement_id")
+    .eq("organization_id", organizationId)
     .in("announcement_id", announcementIds)
     .is("deleted_at", null);
   const rows = (data ?? []) as Pick<AnnouncementCommentRow, "announcement_id">[];
@@ -175,7 +176,7 @@ export async function getVisibleAnnouncements(session: AppSession) {
   const announcements = (data ?? []) as AnnouncementRow[];
   const [authorNames, commentCounts] = await Promise.all([
     getAuthorNames([...new Set(announcements.map((announcement) => announcement.created_by_user_id))]),
-    getAnnouncementCommentCounts(announcements.map((announcement) => announcement.id)),
+    getAnnouncementCommentCounts(announcements.map((announcement) => announcement.id), session.organization.id),
   ]);
 
   return withAnnouncementMeta(
@@ -241,8 +242,8 @@ export async function getHomePopupAnnouncements(session: AppSession) {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const [dismissedIds, readIds] = await Promise.all([
-      getPopupDismissals(session.user.id, ids),
-      getReadAnnouncementIds(session.user.id, ids),
+      getPopupDismissals(session.user.id, ids, session.organization.id),
+      getReadAnnouncementIds(session.user.id, ids, session.organization.id),
     ]);
     return selectPopupCandidates(rows, { dismissedIds, readIds, now: new Date() }).map((row) => ({
       content: row.content,
@@ -282,7 +283,7 @@ export async function getVisibleAnnouncementById(
 
   const [authorNames, commentCounts] = await Promise.all([
     getAuthorNames([announcement.created_by_user_id]),
-    getAnnouncementCommentCounts([announcement.id]),
+    getAnnouncementCommentCounts([announcement.id], session.organization.id),
   ]);
   const [readerAnnouncement] = withAnnouncementMeta(
     [announcement],
@@ -297,11 +298,16 @@ export async function getVisibleAnnouncementById(
 export async function getAnnouncementReadAt(
   announcementId: string,
   userId: string,
+  organizationId: string,
 ) {
+  // 0-F: 호출부가 세션 조직을 직접 넘긴다(현재 세션을 다시 찾지 않음).
+  const orgId = organizationId;
+  if (!orgId) return null;
   const service = getSupabaseServiceClient();
   const { data } = await service
     .from("announcement_reads")
     .select("read_at")
+    .eq("organization_id", orgId)
     .eq("announcement_id", announcementId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -311,12 +317,15 @@ export async function getAnnouncementReadAt(
 }
 
 /** 이 사람이 이미 읽은 공지 id — 모바일 목록의 안 읽음 점(2026-10-15 화이트 리디자인). 본인 기록만 읽는다. */
-export async function getReadAnnouncementIds(userId: string, announcementIds: string[]): Promise<Set<string>> {
+export async function getReadAnnouncementIds(userId: string, announcementIds: string[], organizationId: string): Promise<Set<string>> {
   if (announcementIds.length === 0) return new Set();
+  const orgId = organizationId;
+  if (!orgId) return new Set();
   const service = getSupabaseServiceClient();
   const { data } = await service
     .from("announcement_reads")
     .select("announcement_id")
+    .eq("organization_id", orgId)
     .eq("user_id", userId)
     .in("announcement_id", announcementIds);
   return new Set(((data ?? []) as { announcement_id: string }[]).map((row) => row.announcement_id));
@@ -326,7 +335,7 @@ export async function ensureAnnouncementRead(
   announcement: Pick<AnnouncementRow, "id" | "organization_id">,
   userId: string,
 ) {
-  const existingReadAt = await getAnnouncementReadAt(announcement.id, userId);
+  const existingReadAt = await getAnnouncementReadAt(announcement.id, userId, announcement.organization_id);
 
   if (existingReadAt) {
     return existingReadAt;
@@ -351,7 +360,7 @@ export async function ensureAnnouncementRead(
     )
   );
 
-  return (await getAnnouncementReadAt(announcement.id, userId)) ?? readAt;
+  return (await getAnnouncementReadAt(announcement.id, userId, announcement.organization_id)) ?? readAt;
 }
 
 export async function getAnnouncementReadSummary(
@@ -387,6 +396,7 @@ export async function getAnnouncementReadSummary(
     service
       .from("announcement_reads")
       .select("user_id, read_at")
+      .eq("organization_id", announcement.organization_id)
       .eq("announcement_id", announcement.id)
       .in("user_id", userIds),
   ]);
@@ -428,14 +438,18 @@ export async function getAnnouncementReadSummary(
 export async function getPopupDismissals(
   userId: string,
   announcementIds: string[],
+  organizationId: string,
 ): Promise<Set<string>> {
   if (announcementIds.length === 0) return new Set();
+  const orgId = organizationId;
+  if (!orgId) return new Set();
 
   const service = getSupabaseServiceClient();
   const now = new Date().toISOString();
   const { data } = await service
     .from("announcement_popup_dismissals")
     .select("announcement_id, hide_until")
+    .eq("organization_id", orgId)
     .eq("user_id", userId)
     .in("announcement_id", announcementIds)
     .gt("hide_until", now);

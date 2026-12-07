@@ -144,6 +144,7 @@ export async function getVisibleProjects(session: AppSession): Promise<ProjectSu
     supabase
       .from("tasks")
       .select("project_id, status")
+      .eq("organization_id", session.organization.id)
       .in("project_id", projectIds)
       .is("deleted_at", null),
   ]);

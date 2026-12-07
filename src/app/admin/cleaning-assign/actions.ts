@@ -377,7 +377,7 @@ async function holdRoomBody(input: { date: string; roomKey: string; originDate: 
     saveHold: async () => {
       const saved = await supabase
         .from("cleaning_room_holds")
-        .upsert(holdUpsertRow({ closedSessionId: null, createdBy: session.user.id, kind: input.kind, organizationId, originDate: input.originDate, reason, removedUserIds, room, until, viewedDate: input.date }, new Date().toISOString()), {
+        .upsert({ ...holdUpsertRow({ closedSessionId: null, createdBy: session.user.id, kind: input.kind, organizationId, originDate: input.originDate, reason, removedUserIds, room, until, viewedDate: input.date }, new Date().toISOString()), organization_id: organizationId }, {
           onConflict: "organization_id,room_key,origin_date",
         });
       if (saved.error) console.error("[cleaning-assign] hold failed", { code: saved.error.code });
@@ -386,7 +386,7 @@ async function holdRoomBody(input: { date: string; roomKey: string; originDate: 
     // 원래 줄(기간 지난 미룸)이 있었으면 그대로 되돌리고, 없었으면 지운다.
     undoHold: async () => {
       const undone = previous.data
-        ? await supabase.from("cleaning_room_holds").upsert({ ...previous.data, closed_session_id: oldClosedId ? null : previous.data.closed_session_id }, { onConflict: "organization_id,room_key,origin_date" })
+        ? await supabase.from("cleaning_room_holds").upsert({ ...previous.data, closed_session_id: oldClosedId ? null : previous.data.closed_session_id, organization_id: organizationId }, { onConflict: "organization_id,room_key,origin_date" })
         : await supabase.from("cleaning_room_holds").delete().eq("organization_id", organizationId).eq("room_key", room.roomKey).eq("origin_date", input.originDate);
       return { error: Boolean(undone.error) };
     },
@@ -691,7 +691,7 @@ async function saveStaffProfileBody(input: { userId: string; patch: StaffProfile
   if (Object.keys(patch).length === 0) return { ok: false, reason: "invalid" };
   const result = await getSupabaseServiceClient()
     .from("cleaning_staff_profiles")
-    .upsert({ organization_id: organizationId, owner_id: session.user.id, updated_at: new Date().toISOString(), updated_by: session.user.id, user_id: input.userId, ...patch }, { onConflict: "organization_id,owner_id,user_id" });
+    .upsert({ ...patch, organization_id: organizationId, owner_id: session.user.id, updated_at: new Date().toISOString(), updated_by: session.user.id, user_id: input.userId }, { onConflict: "organization_id,owner_id,user_id" });
   if (result.error) {
     console.error("[cleaning-assign] profile save failed", { code: result.error.code });
     return { ok: false, reason: "error" };
@@ -714,7 +714,7 @@ async function answerTraineeCheckBody(input: { userId: string; done: boolean; cu
   const patch = input.done ? { trainee: false } : { trainee_check_at: Math.min(99, input.currentCount + TRAINEE_CHECK_STEP) };
   const result = await getSupabaseServiceClient()
     .from("cleaning_staff_profiles")
-    .upsert({ organization_id: session.organization.id, owner_id: session.user.id, updated_at: new Date().toISOString(), updated_by: session.user.id, user_id: input.userId, ...patch }, { onConflict: "organization_id,owner_id,user_id" });
+    .upsert({ ...patch, organization_id: session.organization.id, owner_id: session.user.id, updated_at: new Date().toISOString(), updated_by: session.user.id, user_id: input.userId }, { onConflict: "organization_id,owner_id,user_id" });
   if (result.error) return { ok: false, reason: "error" };
   revalidate();
   return { ok: true };

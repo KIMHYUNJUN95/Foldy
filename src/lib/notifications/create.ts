@@ -411,24 +411,13 @@ export async function notifyBugReportStatusChanged(params: {
   status: BugReportNotificationPayload["status"];
   actorUserId: string;
   actorName?: string | null;
-  organizationId?: string;
+  /** 신고를 세션 조직에서 먼저 확인한 호출자가 넘기는 조직(0-F — id 로만 다시 찾지 않는다). */
+  organizationId: string;
 }): Promise<void> {
   if (!params.reporterUserId || params.reporterUserId === params.actorUserId) return;
 
   const service = getSupabaseServiceClient();
-
-  // 이미 신고를 검증한 호출자는 organizationId 를 생략할 수 있다. 알림 행의 organization_id 를
-  // 올바르게 유지하도록 조회한다(필수 컬럼).
-  let organizationId = params.organizationId ?? null;
-  if (!organizationId) {
-    const { data, error } = await service
-      .from("bug_reports")
-      .select("organization_id")
-      .eq("id", params.reportId)
-      .maybeSingle();
-    if (error || !data) return;
-    organizationId = (data as { organization_id: string }).organization_id;
-  }
+  const organizationId = params.organizationId;
 
   const payload: BugReportNotificationPayload = {
     reportId: params.reportId,

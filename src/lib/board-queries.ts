@@ -114,6 +114,7 @@ async function hydratePosts(
     supabase
       .from("board_comments")
       .select("id, post_id, created_by_user_id")
+      .eq("organization_id", orgId)
       .in("post_id", postIds)
       .is("deleted_at", null),
     supabase.from("board_reactions").select("post_id, emoji, user_id").in("post_id", postIds),
@@ -384,6 +385,7 @@ export async function getBoardPost(params: {
     .from("board_posts")
     .select(DETAIL_COLS)
     .eq("id", id)
+    .eq("organization_id", orgId)
     .maybeSingle();
   if (error || !data) return null;
 
@@ -398,6 +400,7 @@ export async function getBoardPost(params: {
     supabase
       .from("board_comments")
       .select("id, content, image_urls, created_at, created_by_user_id")
+      .eq("organization_id", orgId)
       .eq("post_id", id)
       .is("deleted_at", null)
       .order("created_at", { ascending: true }),

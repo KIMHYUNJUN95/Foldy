@@ -1,6 +1,7 @@
 import "server-only";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { announcementRecipientCount, countsTowardRead } from "@/lib/announcement-display";
+import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { OrganizationRole } from "@/config/roles";
@@ -134,7 +135,12 @@ export async function getAdminAnnouncements(
   };
 
   try {
-    // 1. 쓰기 가능한 조직 + 조직별 이 사용자의 역할을 구한다.
+    // 1. 세션 조직 하나 + 이 사용자의 역할 — 여러 조직에 속해도 지금 고른 조직 것만 연다(PMS 0-F, 17d).
+    //    플랫폼 전용 세션(조직 없음)은 조직 데이터를 열지 않는다(플랫폼 운영 화면은 0-G).
+    const sessionOrgId = sessionOrganizationId(session);
+    if (!sessionOrgId) {
+      return empty;
+    }
     let organizations: OrganizationRow[] = [];
     const membershipRoleByOrgId = new Map<string, OrganizationRole>();
 
@@ -142,6 +148,7 @@ export async function getAdminAnnouncements(
       const { data } = await service
         .from("organizations")
         .select("id, name")
+        .eq("id", sessionOrgId)
         .order("created_at", { ascending: false });
       organizations = (data ?? []) as OrganizationRow[];
     } else {
@@ -149,6 +156,7 @@ export async function getAdminAnnouncements(
         .from("memberships")
         .select("organization_id, role, user_id")
         .eq("user_id", me.id)
+        .eq("organization_id", sessionOrgId)
         .eq("status", "active");
       const memberships = (membershipData ?? []) as MembershipRow[];
       for (const membership of memberships) {
@@ -157,14 +165,13 @@ export async function getAdminAnnouncements(
           membership.role as OrganizationRole,
         );
       }
-      const orgIds = memberships.map((membership) => membership.organization_id);
-      if (orgIds.length === 0) {
+      if (memberships.length === 0) {
         return empty;
       }
       const { data } = await service
         .from("organizations")
         .select("id, name")
-        .in("id", orgIds)
+        .eq("id", sessionOrgId)
         .order("created_at", { ascending: false });
       organizations = (data ?? []) as OrganizationRow[];
     }
@@ -205,7 +212,7 @@ export async function getAdminAnnouncements(
     const { data: announcementData } = await service
       .from("announcements")
       .select(announcementSelect)
-      .in("organization_id", orgIds)
+      .eq("organization_id", sessionOrgId)
       .order("is_pinned", { ascending: false })
       .order("published_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false });
@@ -224,7 +231,7 @@ export async function getAdminAnnouncements(
     const { data: allMembershipData } = await service
       .from("memberships")
       .select("organization_id, role, user_id")
-      .in("organization_id", orgIds)
+      .eq("organization_id", sessionOrgId)
       .eq("status", "active");
     const allMemberships = (allMembershipData ?? []) as MembershipRow[];
     const roleCountMap = new Map<string, Map<OrganizationRole, number>>();
@@ -277,10 +284,12 @@ export async function getAdminAnnouncements(
         service
           .from("announcement_reads")
           .select("announcement_id, user_id")
+          .eq("organization_id", sessionOrgId)
           .in("announcement_id", announcementIds),
         service
           .from("announcement_popup_dismissals")
           .select("announcement_id")
+          .eq("organization_id", sessionOrgId)
           .in("announcement_id", announcementIds),
       ]);
       for (const read of (readData ?? []) as { announcement_id: string; user_id: string }[]) {

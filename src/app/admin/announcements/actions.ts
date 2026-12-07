@@ -11,6 +11,8 @@ import {
   createImportantAnnouncementNotifications,
   deleteAnnouncementNotifications,
 } from "@/lib/notifications/create";
+import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
+import { getCurrentAppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
@@ -66,6 +68,12 @@ async function getCurrentUserId() {
   return user?.id ?? null;
 }
 
+/** 지금 세션의 조직 id — 공지는 이 조직 것만 만들고 고친다(여러 조직에 속한 사람이 다른 조직 공지를 건드리지 못하게, PMS 0-F). */
+async function getSessionOrgId(): Promise<string | null> {
+  const session = await getCurrentAppSession();
+  return session ? sessionOrganizationId(session) : null;
+}
+
 async function isPlatformAdmin(userId: string) {
   const service = getSupabaseServiceClient();
 
@@ -83,6 +91,10 @@ async function canCreateInOrganization(
   userId: string,
   organizationId: string,
 ) {
+  if (organizationId !== (await getSessionOrgId())) {
+    return false;
+  }
+
   if (await isPlatformAdmin(userId)) {
     return true;
   }
@@ -92,22 +104,27 @@ async function canCreateInOrganization(
 }
 
 async function getAnnouncement(announcementId: string) {
+  const sessionOrgId = await getSessionOrgId();
+  if (!sessionOrgId) return null;
+
   const { data } = await getSupabaseServiceClient()
     .from("announcements")
     .select(
       "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at",
     )
     .eq("id", announcementId)
+    .eq("organization_id", sessionOrgId)
     .maybeSingle();
 
   return data as AnnouncementRow | null;
 }
 
-async function announcementExists(announcementId: string) {
+async function announcementExists(announcementId: string, organizationId: string) {
   const { data } = await getSupabaseServiceClient()
     .from("announcements")
     .select("id")
     .eq("id", announcementId)
+    .eq("organization_id", organizationId)
     .maybeSingle();
 
   return Boolean(data);
@@ -204,7 +221,7 @@ async function cleanupSubmittedAnnouncementImages(
   announcementId: string,
 ) {
   if (!isValidUUID(organizationId) || !isValidUUID(announcementId)) return;
-  if (await announcementExists(announcementId)) return;
+  if (await announcementExists(announcementId, organizationId)) return;
   const paths = getValidatedAnnouncementImagePaths(
     imageUrls,
     organizationId,
@@ -413,7 +430,8 @@ export async function updateAnnouncementStatus(formData: FormData) {
       published_at: nextStatus === "published" ? now : announcement.published_at,
       status: nextStatus,
     })
-    .eq("id", announcementId);
+    .eq("id", announcementId)
+    .eq("organization_id", announcement.organization_id);
 
   if (error) {
     announcementsRedirect("error=save_failed");
@@ -469,7 +487,8 @@ export async function deleteAnnouncement(formData: FormData) {
   const { error } = await getSupabaseServiceClient()
     .from("announcements")
     .delete()
-    .eq("id", announcementId);
+    .eq("id", announcementId)
+    .eq("organization_id", announcement.organization_id);
 
   if (error) {
     announcementsRedirect("error=save_failed");
@@ -657,7 +676,8 @@ export async function saveAnnouncementConsole(
         target_scope: targetScope,
         title,
       })
-      .eq("id", announcementId);
+      .eq("id", announcementId)
+      .eq("organization_id", existing.organization_id);
     // 동시 수정 막기 — 불러온 뒤 누가 고치거나 보관했으면 0줄이 되어 덮어쓰지 않는다(보관 공지를 몰래 되살리지 않음).
     if (input.expectedUpdatedAt) update = update.eq("updated_at", input.expectedUpdatedAt);
     const { data: updatedRows, error } = await update.select("id");
@@ -790,7 +810,8 @@ export async function setAnnouncementStatusConsole(
         nextStatus === "published" ? now : announcement.published_at,
       status: nextStatus,
     })
-    .eq("id", announcementId);
+    .eq("id", announcementId)
+    .eq("organization_id", announcement.organization_id);
 
   if (error) return { ok: false, error: "save_failed" };
 
@@ -837,7 +858,8 @@ export async function deleteAnnouncementConsole(
   const { error } = await getSupabaseServiceClient()
     .from("announcements")
     .delete()
-    .eq("id", announcementId);
+    .eq("id", announcementId)
+    .eq("organization_id", announcement.organization_id);
 
   if (error) return { ok: false, error: "save_failed" };
 

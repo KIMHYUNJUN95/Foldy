@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import type { OrganizationRole, Role } from "@/config/roles";
 import { officeAdminAssignableRoles, organizationRoles } from "@/config/roles";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getCurrentAppSession } from "@/lib/session";
+import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
 import {
   grantMemberOverride,
   revokeMemberOverride,
@@ -41,43 +42,26 @@ function isLastOwnerDbError(error: { message?: string } | null | undefined): boo
   return Boolean(error?.message && error.message.includes("last_owner"));
 }
 
-async function getCurrentUserId(): Promise<string | null> {
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user?.id ?? null;
-}
-
-async function getCurrentRole(userId: string): Promise<Role | null> {
-  const service = getSupabaseServiceClient();
-  const { data: platformAdminResult } = await service
-    .from("platform_admins")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("is_active", true)
-    .maybeSingle();
-  const platformAdmin = platformAdminResult as { role: Role } | null;
-  if (platformAdmin) return platformAdmin.role;
-
-  const { data: membershipResult } = await service
-    .from("memberships")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .limit(1)
-    .maybeSingle();
-  return (membershipResult as { role: Role } | null)?.role ?? null;
-}
-
 type TargetMembership = Pick<MembershipRow, "id" | "organization_id" | "user_id" | "role" | "status">;
 
-async function getMembership(membershipId: string): Promise<TargetMembership | null> {
-  const { data } = await getSupabaseServiceClient()
-    .from("memberships")
-    .select("id, organization_id, user_id, role, status")
-    .eq("id", membershipId)
-    .maybeSingle();
+/**
+ * 대상 멤버십 — **세션 조직 안에서만** 찾는다(PMS 0-F, 2026-12-07). 두 회사 대표인 사람도 지금 고른 회사의 화면에서는 그 회사
+ * 멤버만 바꾼다(다른 회사 멤버는 회사를 바꾼 뒤). 조직이 없는 플랫폼 전용 세션(개발자)만 조직 조건 없이 찾는다 — 그 뒤 관문
+ * (`actorCanManageUsersInOrg` 등)이 개발자인지 확인한다.
+ */
+async function getMembership(membershipId: string, organizationId: OrganizationId | null): Promise<TargetMembership | null> {
+  const service = getSupabaseServiceClient();
+  const query = organizationId
+    ? service
+        .from("memberships")
+        .select("id, organization_id, user_id, role, status")
+        .eq("organization_id", organizationId)
+        .eq("id", membershipId)
+    : service
+        .from("memberships")
+        .select("id, organization_id, user_id, role, status")
+        .eq("id", membershipId);
+  const { data } = await query.maybeSingle();
   return (data as TargetMembership | null) ?? null;
 }
 
@@ -164,15 +148,20 @@ async function countOtherOrgMemberships(membership: TargetMembership, activeOnly
 
 const LIST_PATH = "/admin/users";
 
-/** 행위자 + 대상 멤버십을 확인하고 재검증한다. 모든 액션이 공유한다. */
+/**
+ * 행위자 + 대상 멤버십을 확인하고 재검증한다. 모든 액션이 공유한다.
+ * 행위자 역할은 세션 역할(플랫폼 역할 먼저, 아니면 **세션 조직** 소속 역할 — PMS 0-F, 전에는 아무 조직 소속에서 1개 집었다).
+ * 실제 권한 판단은 대상 조직의 소속 역할로 다시 한다(`actorCanManageUsersInOrg` · `isTopAdminInOrg`).
+ */
 async function resolveActor(
   membershipId: string,
 ): Promise<ResolvedActor | { error: "unauthenticated" | "forbidden" | "invalid_member" }> {
-  const actorUserId = await getCurrentUserId();
-  if (!actorUserId) return { error: "unauthenticated" as const };
-  const actorRole = await getCurrentRole(actorUserId);
+  const session = await getCurrentAppSession();
+  if (!session) return { error: "unauthenticated" as const };
+  const actorUserId = session.user.id;
+  const actorRole = session.user.role;
   if (!actorRole) return { error: "forbidden" as const };
-  const membership = await getMembership(membershipId);
+  const membership = await getMembership(membershipId, sessionOrganizationId(session));
   if (!membership) return { error: "invalid_member" as const };
   return { actorUserId, actorRole, membership };
 }
@@ -538,8 +527,8 @@ export async function assignDeveloper(membershipId: string, grant: boolean): Pro
 /**
  * 멤버 하드 삭제 가드(2026-07-13 모델 개편). 기본은 비활성화이고, 하드 삭제는
  * 잘못 만들었거나 한 번도 활성화되지 않은 계정에만 쓴다. 운영 또는
- * 재무 이력(근태 / 청소 / 연차)이 있으면 삭제를 막는다 — 삭제하면 그 기록이 연쇄 삭제되기 때문이다.
- * 허용되면 이 조직의 멤버십을 지우고, 다른 조직에 멤버십이 전혀 없을 때만 프로필 + 인증 로그인도 지운다.
+ * 재무 이력(근태 / 청소 / 연차)이 **이 조직에** 있으면 삭제를 막는다 — 삭제하면 그 기록이 연쇄 삭제되기 때문이다.
+ * 허용되면 이 조직의 멤버십을 지우고, 다른 조직에 멤버십도 이력도 전혀 없을 때만 프로필 + 인증 로그인도 지운다(PMS 0-F).
  * 개발자 / manage_users 권한 필요. 보호 대상(owner/전무 ·
  * 개발자)과 마지막 활성 owner 는 지킨다. 자기 자신은 삭제할 수 없다.
  */
@@ -556,12 +545,15 @@ export async function deleteMember(membershipId: string): Promise<ActionResult> 
   const service = getSupabaseServiceClient();
   const userId = ctx.membership.user_id;
 
-  // 활동 가드(넓게): 근태 / 청소 / 휴가 이력이 하나라도 있으면 하드 삭제를 막고 기록을 그대로
-  // 둔다. 그런 멤버는 비활성화한다.
+  const organizationId = ctx.membership.organization_id;
+
+  // 활동 가드: **이 조직의** 근태 / 청소 / 휴가 이력이 하나라도 있으면 하드 삭제를 막고 기록을 그대로 둔다. 그런 멤버는
+  // 비활성화한다. 다른 조직 이력은 세지 않는다(PMS 0-F, 2026-12-07) — 전에는 다른 회사 이력까지 세어 「이력 있음」이 떠서
+  // 그 사람이 다른 회사에도 있다는 것이 드러났다. 다른 회사 기록은 아래 「계정 전체 삭제」 판단에서 따로 지킨다.
   const [att, clean, leave] = await Promise.all([
-    service.from("attendance_sessions").select("id", { count: "exact", head: true }).eq("user_id", userId),
-    service.from("cleaning_sessions").select("id", { count: "exact", head: true }).eq("staff_user_id", userId),
-    service.from("annual_leave_requests").select("id", { count: "exact", head: true }).eq("user_id", userId),
+    service.from("attendance_sessions").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("user_id", userId),
+    service.from("cleaning_sessions").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("staff_user_id", userId),
+    service.from("annual_leave_requests").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("user_id", userId),
   ]);
   // 개수 조회가 실패하면 0 으로 보지 않는다(2026-11-11) — 「이력 없음」으로 흘리면 이력이 있는 사람이 지워지고 기록이 연쇄 삭제된다.
   if (att.error || clean.error || leave.error) return { ok: false, error: "delete_failed" };
@@ -582,7 +574,23 @@ export async function deleteMember(membershipId: string): Promise<ActionResult> 
   // 이 조직의 멤버십만 지운다. 아니면 계정 전체를 지운다.
   const otherOrgs = await countOtherOrgMemberships(ctx.membership, false);
   if (otherOrgs === null) return { ok: false, error: "delete_failed" };
-  const wholeAccount = deleteScope(otherOrgs) !== "membership";
+  let wholeAccount = deleteScope(otherOrgs) !== "membership";
+  // 계정 전체를 지우면 프로필에 묶인 기록이 **모든 조직에서** 연쇄 삭제된다. 소속은 없지만 다른 조직에 **근태 · 청소 · 연차**
+  // 이력이 남아 있으면(예전 회사 기록) 계정은 남기고 이 조직 멤버십만 지운다 — 화면 결과는 같은 「삭제됨」이라 다른 회사가
+  // 드러나지 않는다. 남은 로그인은 어느 회사 화면에도 못 들어가고, 초대 코드로 다시 합류할 수 있다.
+  // ⚠ 이 세 표만 본다. 프로필에 연쇄 삭제로 묶인 다른 표(교통비 · 급여 설정 · 게시판 등)에만 다른 회사 기록이 있으면 여전히
+  //   계정 전체가 지워지고 그 기록도 사라진다(PMS 0-F 이전부터 같음 — 그대로 둠).
+  // 이 확인만 조직 조건을 일부러 두지 않는다(사람 단위 — 프로필 삭제가 모든 조직 기록을 지우기 때문). 결과는 화면에 나가지 않는다.
+  if (wholeAccount) {
+    const [anyAtt, anyClean, anyLeave] = await Promise.all([
+      service.from("attendance_sessions").select("id", { count: "exact", head: true }).eq("user_id", userId),
+      service.from("cleaning_sessions").select("id", { count: "exact", head: true }).eq("staff_user_id", userId),
+      service.from("annual_leave_requests").select("id", { count: "exact", head: true }).eq("user_id", userId),
+    ]);
+    // 조회가 실패하면 「없음」으로 보지 않는다.
+    if (anyAtt.error || anyClean.error || anyLeave.error) return { ok: false, error: "delete_failed" };
+    if ((anyAtt.count ?? 0) > 0 || (anyClean.count ?? 0) > 0 || (anyLeave.count ?? 0) > 0) wholeAccount = false;
+  }
 
   // 순서(2026-11-11): ① DB 거래(개인 부여 · 차단 회수 → 멤버십 삭제 → 계정 전체면 프로필 삭제, `delete_membership_atomic`) →
   // ② 로그인 계정(auth) 삭제. auth 삭제는 거래에 넣을 수 없다. 전에는 auth 를 먼저 지워, 뒤의 멤버십 · 프로필 삭제가 실패하면

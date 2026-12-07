@@ -740,6 +740,7 @@ async function syncOrganizationReviewsInScope(input: ReviewSyncInput): Promise<R
           const merged = payload.map((row) => ({
             ...row,
             ...keepStoredReviewLinks(row, storedById.get(row.external_review_id)),
+            organization_id: organizationId,
           }));
           const { error } = await db
             .from("external_reviews")
@@ -752,7 +753,7 @@ async function syncOrganizationReviewsInScope(input: ReviewSyncInput): Promise<R
             for (const row of merged) {
               const single = await db
                 .from("external_reviews")
-                .upsert(row, { onConflict: "organization_id,provider,external_review_id" });
+                .upsert({ ...row, organization_id: organizationId }, { onConflict: "organization_id,provider,external_review_id" });
               if (single.error) {
                 console.error("[beds24/reviews-sync] row skipped", {
                   code: single.error.code,

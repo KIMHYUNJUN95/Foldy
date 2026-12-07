@@ -275,20 +275,21 @@ export async function translateReviewPart(input: {
   const db = untyped(service as unknown as SupabaseClient<unknown>);
   const sourceHash = hashSource(sourceText);
 
-  // 부모 리뷰가 같은 조직인지 먼저 확인한다 — 번역 행만 보고 신뢰하지 않는다.
+  // 부모 리뷰가 같은 조직인지 먼저 확인한다(쿼리 조건으로) — 번역 행만 보고 신뢰하지 않는다.
   const { data: reviewRow } = await db
     .from("external_reviews")
-    .select("id, organization_id")
+    .select("id")
     .eq("id", externalReviewId)
+    .eq("organization_id", organizationId)
     .maybeSingle();
-  const review = reviewRow as { id: string; organization_id: string } | null;
-  if (!review || review.organization_id !== organizationId) {
+  if (!reviewRow) {
     return { status: "unavailable", reason: "failed" };
   }
 
   const { data: cachedRow } = await db
     .from("review_translations")
     .select("translated_text, source_locale, source_text_hash")
+    .eq("organization_id", organizationId)
     .eq("external_review_id", externalReviewId)
     .eq("source_part", part)
     .eq("target_locale", targetLocale)
@@ -315,7 +316,6 @@ export async function translateReviewPart(input: {
   const chars = deepl.chars;
 
   const row = {
-    organization_id: organizationId,
     external_review_id: externalReviewId,
     source_part: part,
     target_locale: targetLocale,
@@ -324,13 +324,14 @@ export async function translateReviewPart(input: {
     provider: "deepl",
     translated_at: new Date().toISOString(),
     source_text_hash: sourceHash,
+    organization_id: organizationId,
   };
   const onConflict = { onConflict: "external_review_id,source_part,target_locale" };
   let { error } = await db
     .from("review_translations")
-    .upsert({ ...row, source_char_count: chars }, onConflict);
+    .upsert({ ...row, source_char_count: chars, organization_id: organizationId }, onConflict);
   // 칸이 아직 없으면(마이그레이션 전) 칸을 빼고 다시 저장한다.
-  if (error && isMissingColumn(error)) ({ error } = await db.from("review_translations").upsert(row, onConflict));
+  if (error && isMissingColumn(error)) ({ error } = await db.from("review_translations").upsert({ ...row, organization_id: organizationId }, onConflict));
   // 저장 실패는 번역 자체를 못 쓰게 만들 이유가 없다 — 다음 요청 때 다시 만든다.
   if (error) {
     return { status: "ok", text: translated, sourceLocale: detected, cached: false };
@@ -369,12 +370,17 @@ function hashesFromSources(sources: TranslationSources): Partial<Record<Translat
 }
 
 /** 리뷰들의 **지금** 원문 해시(조각별). 저장된 번역이 이 원문의 번역인지 가리는 데 쓴다. */
-async function currentSourceHashes(db: SupabaseClient, ids: string[]): Promise<Map<string, Partial<Record<TranslationPart, string>>>> {
+async function currentSourceHashes(
+  db: SupabaseClient,
+  organizationId: string,
+  ids: string[],
+): Promise<Map<string, Partial<Record<TranslationPart, string>>>> {
   const out = new Map<string, Partial<Record<TranslationPart, string>>>();
   for (let i = 0; i < ids.length; i += 200) {
     const { data, error } = await db
       .from("external_reviews")
       .select("id, headline, review_text, positive_review_text, negative_review_text, private_feedback")
+      .eq("organization_id", organizationId)
       .in("id", ids.slice(i, i + 200));
     if (error) throw error;
     for (const row of (data ?? []) as SourceRow[]) {
@@ -388,10 +394,12 @@ async function currentSourceHashes(db: SupabaseClient, ids: string[]): Promise<M
 
 /**
  * 리뷰 여러 건의 **이미 저장된** 번역 — Excel · PDF 내보내기용. 새로 번역하지 않는다(비용, 2026-10-28 결정).
- * 리뷰 id 는 호출부가 세션 조직으로 거른 목록에서만 온다.
+ * 리뷰 id 는 호출부가 세션 조직으로 거른 목록에서만 온다 — 그래도 읽기마다 세션 조직 조건을 건다(PMS 0-F).
  * 원문이 바뀐 뒤의 옛 번역(해시가 다름)은 뺀다(2026-11-10) — 다음에 상세에서 번역을 누르면 새로 만든다.
  */
 export async function getStoredTranslationsForReviews(input: {
+  /** 세션 조직 — 다른 조직의 리뷰 · 번역은 읽지 않는다. */
+  organizationId: string;
   externalReviewIds: string[];
   targetLocale: TranslationLocale;
   /** 호출부가 이미 읽은 원문(리뷰 id → 조각별 원문). 있으면 원문을 다시 읽지 않는다. */
@@ -403,11 +411,12 @@ export async function getStoredTranslationsForReviews(input: {
   const db = untyped(service as unknown as SupabaseClient<unknown>);
   const hashes = input.sources
     ? new Map([...input.sources].map(([id, sources]) => [id, hashesFromSources(sources)] as const))
-    : await currentSourceHashes(db, input.externalReviewIds);
+    : await currentSourceHashes(db, input.organizationId, input.externalReviewIds);
   for (let i = 0; i < input.externalReviewIds.length; i += 200) {
     const { data, error } = await db
       .from("review_translations")
       .select("external_review_id, source_part, translated_text, source_text_hash")
+      .eq("organization_id", input.organizationId)
       .in("external_review_id", input.externalReviewIds.slice(i, i + 200))
       .eq("target_locale", input.targetLocale);
     if (error) throw error;
@@ -428,6 +437,8 @@ export async function getStoredTranslationsForReviews(input: {
 
 /** 상세 화면이 한 번에 여는 번역 캐시(요청 없이 저장된 것만). 원문이 바뀐 옛 번역은 뺀다(2026-11-10). */
 export async function getStoredTranslations(input: {
+  /** 세션 조직. */
+  organizationId: string;
   externalReviewId: string;
   targetLocale: TranslationLocale;
   /** 상세 화면이 이미 읽은 원문 — 넘기면 원문을 다시 읽지 않는다(`reviewTranslationSources`). */
@@ -435,6 +446,7 @@ export async function getStoredTranslations(input: {
 }): Promise<Partial<Record<TranslationPart, string>>> {
   // 상세 화면은 번역이 없어도 열려야 한다 — 읽기 실패는 «저장된 번역 없음» 으로 본다(예전과 같다).
   const all = await getStoredTranslationsForReviews({
+    organizationId: input.organizationId,
     externalReviewIds: [input.externalReviewId],
     targetLocale: input.targetLocale,
     sources: input.sources ? new Map([[input.externalReviewId, input.sources]]) : undefined,

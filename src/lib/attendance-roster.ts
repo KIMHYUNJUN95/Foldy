@@ -134,9 +134,9 @@ export async function getAttendanceRoster(
     supabase.from("profiles").select("id, name, phone_number").in("id", userIds),
     supabase.from("memberships").select("user_id, role").in("user_id", userIds).eq("organization_id", organizationId).eq("status", "active"),
     siteIds.length > 0
-      ? supabase.from("attendance_sites").select("id, name, properties(display_name_ko, display_name_ja, display_name_en)").in("id", siteIds)
+      ? supabase.from("attendance_sites").select("id, name, properties(display_name_ko, display_name_ja, display_name_en)").eq("organization_id", organizationId).in("id", siteIds)
       : Promise.resolve({ data: [] as SiteSnap[], error: null }),
-    supabase.from("attendance_breaks").select("session_id, started_at, ended_at").in("session_id", sessionIds),
+    supabase.from("attendance_breaks").select("session_id, started_at, ended_at").eq("organization_id", organizationId).in("session_id", sessionIds),
   ]);
 
   const profiles = (profilesRes.data ?? []) as unknown as ProfileSnap[];

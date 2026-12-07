@@ -160,6 +160,7 @@ export function lostItemGuest(
 
 async function collectReservations(
   items: LostRow[],
+  organizationId: string,
 ): Promise<Map<string, ReservationRow>> {
   const reservationIds = [...new Set(items.map((r) => r.reservation_id).filter(Boolean))] as string[];
   if (reservationIds.length === 0) return new Map();
@@ -168,6 +169,7 @@ async function collectReservations(
   const { data } = await supabase
     .from("reservations")
     .select("id, guest_name, check_in_date, check_out_date")
+    .eq("organization_id", organizationId)
     .in("id", reservationIds);
   return new Map(((data ?? []) as ReservationRow[]).map((r) => [r.id, r] as const));
 }
@@ -188,7 +190,7 @@ export async function getAdminLostFound(
   ]);
 
   const items = rawItems as LostRow[];
-  const reservations = await collectReservations(items).catch(() => new Map<string, ReservationRow>());
+  const reservations = await collectReservations(items, session.organization.id).catch(() => new Map<string, ReservationRow>());
 
   const catalog: ActiveRoomCatalogItem[] | undefined = roomCatalog;
   const today = todayKeyTokyo();

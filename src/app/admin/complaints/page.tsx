@@ -151,6 +151,7 @@ export default async function AdminComplaintsPage({
           translations:
             review && showTranslation
               ? await getStoredTranslations({
+                  organizationId: session.organization.id,
                   externalReviewId: reviewId,
                   targetLocale: session.user.preferredLanguage,
                   sources: reviewTranslationSources(review),

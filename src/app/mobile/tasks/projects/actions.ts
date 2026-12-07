@@ -123,7 +123,7 @@ export async function createProject(formData: FormData) {
     .from("project_participants")
     .insert(participantRows);
   if (pError) {
-    await supabase.from("projects").delete().eq("id", id);
+    await supabase.from("projects").delete().eq("id", id).eq("organization_id", session.organization.id);
     redirect(`${PROJECTS_PATH}&error=save_failed`);
   }
 
@@ -214,7 +214,7 @@ export async function renameProjectSection(formData: FormData) {
 export async function deleteProjectSection(formData: FormData) {
   const id = cleanText(formData.get("projectId"));
   const sectionId = cleanText(formData.get("sectionId"));
-  const { project } = await requireProject(id);
+  const { session, project } = await requireProject(id);
   if (!project.viewerCanManage || !project.sections.some((s) => s.id === sectionId)) {
     redirect(detailPath(id, "forbidden"));
   }
@@ -228,6 +228,7 @@ export async function deleteProjectSection(formData: FormData) {
     supabase
       .from("tasks")
       .update({ deleted_at: new Date().toISOString() })
+      .eq("organization_id", session.organization.id)
       .eq("project_id", id)
       .eq("section_id", sectionId),
   );
@@ -336,7 +337,7 @@ export async function inviteProjectMembers(formData: FormData): Promise<ProjectA
     }
     await bestEffortWrite(
       "project: mark shared after invite",
-      supabase.from("projects").update({ is_shared: true }).eq("id", id),
+      supabase.from("projects").update({ is_shared: true }).eq("id", id).eq("organization_id", session.organization.id),
     );
     await notifyProjectMembers(supabase, {
       organizationId: session.organization.id,
@@ -357,7 +358,7 @@ export async function inviteProjectMembers(formData: FormData): Promise<ProjectA
 export async function removeProjectMember(formData: FormData) {
   const id = cleanText(formData.get("projectId"));
   const targetUserId = cleanText(formData.get("userId"));
-  const { project } = await requireProject(id);
+  const { session, project } = await requireProject(id);
   if (!project.viewerCanManage) {
     redirect(detailPath(id, "forbidden"));
   }
@@ -378,7 +379,7 @@ export async function removeProjectMember(formData: FormData) {
   if (remainingMembers === 0) {
     await bestEffortWrite(
       "project: clear is_shared after last member left",
-      supabase.from("projects").update({ is_shared: false }).eq("id", id),
+      supabase.from("projects").update({ is_shared: false }).eq("id", id).eq("organization_id", session.organization.id),
     );
   }
   redirect(detailPath(id));
@@ -404,7 +405,7 @@ export async function leaveProject(formData: FormData) {
   if (remainingMembers === 0) {
     await bestEffortWrite(
       "project: clear is_shared after last member left",
-      supabase.from("projects").update({ is_shared: false }).eq("id", id),
+      supabase.from("projects").update({ is_shared: false }).eq("id", id).eq("organization_id", session.organization.id),
     );
   }
   redirect(PROJECTS_PATH);

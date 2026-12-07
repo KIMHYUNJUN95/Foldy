@@ -1448,7 +1448,7 @@ async function buildUserPayrollExportData(
   try {
     const report = await getTransportReport(service, organizationId, userId, firstDay);
     if (report?.status === "approved") {
-      const items = await getTransportItems(service, report.id);
+      const items = await getTransportItems(service, organizationId, report.id);
       for (const item of items) {
         transportByDate.set(item.usageDate, (transportByDate.get(item.usageDate) ?? 0) + item.amountYen);
       }
@@ -1514,7 +1514,11 @@ async function buildUserPayrollExportData(
   );
   const siteNameById = new Map<string, string>();
   if (locSiteIds.length > 0) {
-    const siteRes = await service.from("attendance_sites").select("id, name").in("id", locSiteIds);
+    const siteRes = await service
+      .from("attendance_sites")
+      .select("id, name")
+      .eq("organization_id", organizationId)
+      .in("id", locSiteIds);
     for (const s of (siteRes.data ?? []) as { id: string; name: string }[]) {
       siteNameById.set(s.id, s.name);
     }
@@ -1767,10 +1771,11 @@ export async function setTransportReportReview(input: {
   const rRes = await service
     .from("transport_reimbursement_reports")
     .select("status, organization_id, user_id, target_month")
+    .eq("organization_id", organizationId)
     .eq("id", input.reportId)
     .maybeSingle();
   const row = rRes.data as { status: string; organization_id: string; user_id: string; target_month: string } | null;
-  if (!row || row.organization_id !== organizationId) return { ok: false, reason: "not_found" };
+  if (!row) return { ok: false, reason: "not_found" };
   // 자기 정산서는 처리할 수 없다(2026-11-11) — 연차 자기 승인 금지와 같은 원칙. 다른 담당자가 처리한다.
   if (row.user_id === actorId) return { ok: false, reason: "self_review" };
 
@@ -1788,7 +1793,7 @@ export async function setTransportReportReview(input: {
   // 승인 직전에 합계를 항목에서 다시 맞춘다(2026-11-11 M12) — 급여 총액에 들어가는 금액이 항목 합과 같게.
   if (input.action === "approved") {
     try {
-      await syncReportTotalAmount(service, input.reportId);
+      await syncReportTotalAmount(service, organizationId, input.reportId);
     } catch (error) {
       console.error("[setTransportReportReview] total sync failed:", error instanceof Error ? error.message : error);
       return { ok: false, reason: "error" };
@@ -2470,7 +2475,7 @@ export async function loadAdminTransportDetail(
   try {
     report = await getTransportReport(service, organizationId, userId, targetMonthDate);
     if (!report) return { ok: false, reason: "not_found" };
-    items = await getTransportItems(service, report.id);
+    items = await getTransportItems(service, organizationId, report.id);
   } catch (error) {
     console.error("[loadAdminTransportDetail] read failed:", error instanceof Error ? error.message : error);
     return { ok: false, reason: "error" };
@@ -2619,7 +2624,7 @@ async function buildTransportExportItems(
     const c = getDictionary(session.user.preferredLanguage).admin.attendanceConsole;
 
     const perRowItems = await Promise.all(
-      candidateRows.map((r) => getTransportItems(service, r.reportId)),
+      candidateRows.map((r) => getTransportItems(service, session.organization.id, r.reportId)),
     );
 
     const items: TransportExportItem[] = [];

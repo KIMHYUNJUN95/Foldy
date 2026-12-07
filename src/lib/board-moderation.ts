@@ -158,9 +158,14 @@ export async function listPendingBoardReports(session: AppSession): Promise<Pend
     service
       .from("board_posts")
       .select("id, title, content, deleted_at, image_urls, tags, created_at")
+      .eq("organization_id", orgId)
       .in("id", postIds),
     commentIds.length
-      ? service.from("board_comments").select("id, content, deleted_at, image_urls, created_at").in("id", commentIds)
+      ? service
+          .from("board_comments")
+          .select("id, content, deleted_at, image_urls, created_at")
+          .eq("organization_id", orgId)
+          .in("id", commentIds)
       : Promise.resolve({
           data: [] as {
             id: string;
@@ -184,7 +189,12 @@ export async function listPendingBoardReports(session: AppSession): Promise<Pend
   const [reactionRows, commentRows] = postTargetIds.length
     ? await Promise.all([
         service.from("board_reactions").select("post_id, user_id").in("post_id", postTargetIds),
-        service.from("board_comments").select("post_id").in("post_id", postTargetIds).is("deleted_at", null),
+        service
+          .from("board_comments")
+          .select("post_id")
+          .eq("organization_id", orgId)
+          .in("post_id", postTargetIds)
+          .is("deleted_at", null),
       ])
     : [null, null];
   const reactorsByPost = new Map<string, Set<string>>();
@@ -342,9 +352,17 @@ export async function listMyBoardReports(session: AppSession): Promise<MyBoardRe
       new Set(data.map((r) => r.target_author_user_id).filter((id): id is string => Boolean(id))),
     );
     const [posts, comments, profiles] = await Promise.all([
-      service.from("board_posts").select("id, title, content, deleted_at").in("id", postIds),
+      service
+        .from("board_posts")
+        .select("id, title, content, deleted_at")
+        .eq("organization_id", session.organization.id)
+        .in("id", postIds),
       commentIds.length
-        ? service.from("board_comments").select("id, content, deleted_at").in("id", commentIds)
+        ? service
+            .from("board_comments")
+            .select("id, content, deleted_at")
+            .eq("organization_id", session.organization.id)
+            .in("id", commentIds)
         : Promise.resolve({ data: [] as { id: string; content: string; deleted_at: string | null }[] }),
       authorIds.length
         ? service.from("profiles").select("id, name").in("id", authorIds)

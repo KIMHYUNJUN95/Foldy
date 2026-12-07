@@ -115,6 +115,7 @@ type CleaningSessionRow = {
  */
 async function collectLinks(
   reports: MaintenanceReportWithReporter[],
+  organizationId: string,
 ): Promise<{
   reservations: Map<string, ReservationRow>;
   sessions: Map<string, CleaningSessionRow>;
@@ -136,6 +137,7 @@ async function collectLinks(
     const { data } = await supabase
       .from("reservations")
       .select("id, guest_name, check_in_date, check_out_date")
+      .eq("organization_id", organizationId)
       .in("id", reservationIds);
     return (data ?? []) as ReservationRow[];
   }
@@ -144,6 +146,7 @@ async function collectLinks(
     const { data } = await supabase
       .from("cleaning_sessions")
       .select("id, room_label, staff_user_id, started_at")
+      .eq("organization_id", organizationId)
       .in("id", sessionIds);
     return (data ?? []) as CleaningSessionRow[];
   }
@@ -184,7 +187,7 @@ export async function getAdminMaintenance(
     getActiveRoomCatalogServer(session.organization.id).catch(() => undefined),
   ]);
 
-  const links = await collectLinks(reports).catch(() => ({
+  const links = await collectLinks(reports, session.organization.id).catch(() => ({
     reservations: new Map<string, ReservationRow>(),
     sessions: new Map<string, CleaningSessionRow>(),
     staffNames: new Map<string, string>(),

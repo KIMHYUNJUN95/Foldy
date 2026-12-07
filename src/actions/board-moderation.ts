@@ -26,6 +26,7 @@ async function loadTarget(target: Target, orgId: string): Promise<{ authorId: st
     .from("board_posts")
     .select("organization_id, created_by_user_id, deleted_at")
     .eq("id", target.postId)
+    .eq("organization_id", orgId)
     .maybeSingle();
   if (!post || post.deleted_at || post.organization_id !== orgId) return null;
   if (target.targetType === "post") return { authorId: post.created_by_user_id };
@@ -35,6 +36,7 @@ async function loadTarget(target: Target, orgId: string): Promise<{ authorId: st
     .from("board_comments")
     .select("post_id, organization_id, created_by_user_id, deleted_at")
     .eq("id", target.commentId)
+    .eq("organization_id", orgId)
     .maybeSingle();
   if (!comment || comment.deleted_at || comment.organization_id !== orgId || comment.post_id !== target.postId) {
     return null;
@@ -124,6 +126,7 @@ export async function withdrawBoardReport(reportId: string): Promise<ActionResul
     .from("board_reports")
     .select("id, post_id, status, reporter_user_id, organization_id")
     .eq("id", reportId)
+    .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (!report || report.organization_id !== session.organization.id || report.reporter_user_id !== session.user.id) {
     return { error: "not_found" };

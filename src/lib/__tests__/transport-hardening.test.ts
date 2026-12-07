@@ -451,7 +451,7 @@ describe("합계 · 제출", () => {
         return api;
       },
     };
-    await expect(syncReportTotalAmount(broken as never, "rep-1")).rejects.toThrow(/boom/);
+    await expect(syncReportTotalAmount(broken as never, "org-1", "rep-1")).rejects.toThrow(/boom/);
   });
 
   it("제출 직전에 합계를 항목에서 다시 맞추고, 그 사이 처리된 정산서는 넘기지 않는다", async () => {

@@ -302,6 +302,8 @@ export async function createConsoleTask(input: {
   }
 
   const insert: Database["public"]["Tables"]["tasks"]["Insert"] = {
+    // 연결 맥락은 먼저 펼친다 — 뒤의 organization_id 를 덮지 못하게(0-F).
+    ...context,
     id,
     organization_id: session.organization.id,
     created_by_user_id: session.user.id,
@@ -325,7 +327,6 @@ export async function createConsoleTask(input: {
     image_urls: imageUrls,
     project_id: linkedProjectId,
     section_id: linkedSectionId,
-    ...context,
   };
   const { error } = await supabase.from("tasks").insert(insert);
   if (error) return { ok: false, error: "save_failed" };
@@ -352,7 +353,7 @@ export async function createConsoleTask(input: {
     .from("task_participants")
     .insert(participantRows);
   if (pError) {
-    await supabase.from("tasks").delete().eq("id", id);
+    await supabase.from("tasks").delete().eq("id", id).eq("organization_id", session.organization.id);
     return { ok: false, error: "save_failed" };
   }
 
@@ -407,6 +408,7 @@ async function completeInternal(
     // 미해결 회차로 정산한다 — 실제로 하는 일은 「밀린 그날 몫」이다(2026-09-08).
     const occ = await resolveCompletionOccurrence({
       taskId: task.id,
+      organizationId: session.organization.id,
       rule: task.recurrenceRule,
       anchor: taskAnchorDate(task),
       requested: String(occurrenceDate ?? "").trim() || recurringAnchorDate(task),
@@ -486,9 +488,9 @@ async function reopenInternal(
     const occ = String(occurrenceDate ?? "").trim() || recurringAnchorDate(task);
     reopenedOcc = occ;
     // 지우기가 실패하면 «다시 열림» 기록을 남기지 않는다(2026-10-26).
-    if (!(await clearOccurrenceState(task.id, occ))) return false;
+    if (!(await clearOccurrenceState(task.id, occ, session.organization.id))) return false;
     // 그 완료가 흡수했던 밀린 회차도 되살린다 — 아니면 취소해도 밀림 배지가 안 돌아온다.
-    await releaseAbsorbedOccurrences(task.id, occ);
+    await releaseAbsorbedOccurrences(task.id, occ, session.organization.id);
   } else {
     // 지금 완료일 때만 고친다 — 그 사이 남이 이미 연 줄을 늦게 온 풀기가 진행 중으로 덮지 않게(2026-11-25).
     // 이미 열려 있으면 바꿀 것이 없으니 성공, 기록도 남기지 않는다.
@@ -553,7 +555,7 @@ export async function setConsoleTaskStatus(
     // 완료된 회차를 다시 여는 것(status→open)은 그 회차의 상태를 지울 뿐 행은 건드리지 않는다.
     // 예전 데이터로 행이 진행 중인 반복이면 아래 행 갱신으로 넘어가 열림으로 돌린다.
     const occ = String(occurrenceDate ?? "").trim();
-    const states = occ ? await occurrenceStatesForTask(task.id) : null;
+    const states = occ ? await occurrenceStatesForTask(task.id, session.organization.id) : null;
     if (!occ || states?.get(occ) === "completed" || task.status !== "in_progress") {
       if (!(await reopenInternal(session, task, occurrenceDate))) {
         return { ok: false, error: "save_failed" };
@@ -674,9 +676,9 @@ export async function unskipConsoleOccurrence(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "invalid_date" };
   const resolved = await resolveTask(taskId);
   if (!resolved) return { ok: false, error: "not_found" };
-  const { task } = resolved;
+  const { session, task } = resolved;
   if (!isConsoleOccurrenceDate(task, date)) return { ok: false, error: "invalid_date" };
-  if (!(await clearSkippedOccurrenceState(task.id, date))) return { ok: false, error: "save_failed" };
+  if (!(await clearSkippedOccurrenceState(task.id, date, session.organization.id))) return { ok: false, error: "save_failed" };
   revalidatePath(CONSOLE_PATH);
   return { ok: true };
 }
@@ -1612,7 +1614,7 @@ export async function createConsoleProject(
     .from("project_participants")
     .insert(participantRows);
   if (pError) {
-    await supabase.from("projects").delete().eq("id", id);
+    await supabase.from("projects").delete().eq("id", id).eq("organization_id", session.organization.id);
     return { ok: false, error: "save_failed" };
   }
 
@@ -1754,6 +1756,7 @@ export async function deleteConsoleProjectSection(
     supabase
       .from("tasks")
       .update({ deleted_at: new Date().toISOString() })
+      .eq("organization_id", r.session.organization.id)
       .eq("project_id", r.id)
       .eq("section_id", sectionId),
   );
@@ -1794,7 +1797,11 @@ export async function inviteConsoleProjectMembers(
   );
   const { error } = await supabase.from("project_participants").insert(rows);
   if (error) return { ok: false, error: "save_failed" };
-  await supabase.from("projects").update({ is_shared: true }).eq("id", r.id);
+  await supabase
+    .from("projects")
+    .update({ is_shared: true })
+    .eq("id", r.id)
+    .eq("organization_id", r.session.organization.id);
   await notifyProjectMembers(supabase, {
     organizationId: r.session.organization.id,
     projectId: r.id,
@@ -1831,7 +1838,11 @@ export async function removeConsoleProjectMember(
     (m) => m.role !== "owner" && m.userId !== userId,
   ).length;
   if (remaining === 0) {
-    await supabase.from("projects").update({ is_shared: false }).eq("id", r.id);
+    await supabase
+      .from("projects")
+      .update({ is_shared: false })
+      .eq("id", r.id)
+      .eq("organization_id", r.session.organization.id);
   }
   revalidatePath(CONSOLE_PATH);
   return { ok: true };

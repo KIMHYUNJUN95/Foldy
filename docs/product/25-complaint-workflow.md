@@ -1019,6 +1019,7 @@ FBManual-Phone · FBCx-Phone · FBNew-Phone · FBNewConfirm-Phone · FBRooms-Pho
   점수 없는 직접 · 기타는 남은 값을 버림).
 - **PC 삭제** — 결과를 돌려받아 실패면 확인 창 안에 「지우지 못했어요」(`complaints.wDeleteFailed`) + 오류 햅틱, 성공은 `light` 햅틱(삭제 규칙).
   PC 도 모바일과 같은 `deleteComplaintAction(id)`(`src/actions/complaints.ts`)를 쓴다 — PC 전용 삭제 액션은 지웠다.
+- **조직 분리(PMS 0-F 3단계, 2026-12-07):** 다른 회사의 리뷰 id 로 불만 전환(`convertReviewToComplaint`)을 부르면 `not_found` — 리뷰는 세션 조직 조건으로 읽는다.
 - **PC 리뷰 전환 · 번역** — `<form>` + redirect 대신 결과를 받는 버튼(`review-panel-actions.tsx`): 실패면 문구(`convertFailed` · `translateFailed`)
   + 오류 햅틱, 도는 동안 잠금. 전환은 끝나면 그 컴플레인 상세로 간다. **이미 전환된 리뷰는 오류가 아니라 연결된 컴플레인을 보여 준다**(모바일은 `light` 햅틱 + 「이미 등록된 컴플레인이 있어요」 `complaints.convertAlreadyLinked` 안내 뒤 이동 — 입력한 제목은 쓰이지 않는다)
   (`convertReviewToComplaint` 가 `{ complaintId, alreadyLinked }`, 이 경우 PC 는 `light` 햅틱 — 새로 저장한 게 아니다). 전환은 «컴플레인 넣기 →

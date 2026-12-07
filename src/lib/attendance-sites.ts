@@ -281,12 +281,13 @@ export async function getSiteNameByActiveQrToken(
   const tokenRes = await service
     .from("attendance_qr_tokens")
     .select("*")
+    .eq("organization_id", organizationId)
     .eq("token", token)
     .eq("is_active", true)
     .maybeSingle();
   const tokenRow = tokenRes.data as AttendanceQrTokenRow | null;
-  // 조직 일치는 반드시 확인한다 — 서비스 클라이언트는 RLS 를 우회한다.
-  if (tokenRes.error || !tokenRow || tokenRow.organization_id !== organizationId) return null;
+  // 조직 조건은 쿼리에 둔다 — 서비스 클라이언트는 RLS 를 우회한다.
+  if (tokenRes.error || !tokenRow) return null;
 
   const siteRes = await service
     .from("attendance_sites")

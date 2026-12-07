@@ -417,6 +417,7 @@ export async function updateBugReportStatus(input: {
     reporterUserId: existing.reported_by_user_id,
     status,
     actorUserId: session.user.id,
+    organizationId,
   });
 }
 

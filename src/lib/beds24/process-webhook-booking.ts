@@ -380,6 +380,7 @@ async function upsertReservationByBookingIdentity(params: {
       .from("reservations")
       .update(reservationFields)
       .eq("id", existing.id)
+      .eq("organization_id", params.organizationId)
       .select("id")
       .single();
 
@@ -395,10 +396,10 @@ async function upsertReservationByBookingIdentity(params: {
     .from("reservations")
     .upsert(
       {
-        organization_id: params.organizationId,
         source: params.source,
         source_reservation_id: storedReservationId,
         ...reservationFields,
+        organization_id: params.organizationId,
       },
       { onConflict: "organization_id,source,source_reservation_id" },
     )

@@ -35,7 +35,7 @@ export default async function MobileReviewDetailPage({ params }: PageProps) {
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
   const [translations, navBadges] = await Promise.all([
-    getStoredTranslations({ externalReviewId: id, targetLocale: locale, sources: reviewTranslationSources(review) }),
+    getStoredTranslations({ organizationId: session.organization.id, externalReviewId: id, targetLocale: locale, sources: reviewTranslationSources(review) }),
     getMobileNavBadges(),
   ]);
 

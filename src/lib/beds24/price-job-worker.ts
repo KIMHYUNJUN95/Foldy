@@ -1022,7 +1022,10 @@ async function writeChangeLogs(args: {
   }
 
   if (rows.length === 0) return;
-  const result = await args.supabase.from("price_change_logs").insert(rows);
+  // 줄마다 작업 행의 조직을 맨 뒤에 다시 박는다 — 작업(연결)에서 정해진 조직만 쓴다.
+  const result = await args.supabase
+    .from("price_change_logs")
+    .insert(rows.map((row) => ({ ...row, organization_id: args.job.organization_id })));
   if (result.error) {
     // 이력을 못 남겼다고 **작업을 실패로 만들지는 않는다** — 값은 이미 Beds24 에 들어갔다.
     console.error("[beds24/price-job] 이력 기록 실패", { error: result.error, job: args.job.id });
@@ -1163,7 +1166,7 @@ async function refreshLinkedLocalRates(args: {
     const syncedAt = new Date().toISOString();
     const saved = await args.supabase
       .from("room_daily_rates")
-      .upsert(rows.map((row) => ({ ...row, synced_at: syncedAt })) as never, {
+      .upsert(rows.map((row) => ({ ...row, organization_id: args.organizationId, synced_at: syncedAt })) as never, {
         onConflict: "room_id,stay_date",
       });
     if (saved.error) {

@@ -190,6 +190,7 @@ describe("a. 상태 버튼은 연 회차를 완료한다", () => {
   it("넘긴 회차(10-14 수)에 기록하고 첫 회차(10-05)는 건드리지 않는다", async () => {
     db.task_occurrence_state = ["2026-10-05", "2026-10-07", "2026-10-09", "2026-10-12"].map((d) => ({
       task_id: "t-1",
+      organization_id: ORG,
       occurrence_date: d,
       state: "completed",
     }));
@@ -200,8 +201,8 @@ describe("a. 상태 버튼은 연 회차를 완료한다", () => {
 
   it("완료된 회차를 대기로 — 그 회차만 되살린다", async () => {
     db.task_occurrence_state = [
-      { task_id: "t-1", occurrence_date: "2026-10-05", state: "completed" },
-      { task_id: "t-1", occurrence_date: "2026-10-14", state: "completed" },
+      { task_id: "t-1", organization_id: ORG, occurrence_date: "2026-10-05", state: "completed" },
+      { task_id: "t-1", organization_id: ORG, occurrence_date: "2026-10-14", state: "completed" },
     ];
     await setConsoleTaskStatus("t-1", "open", "2026-10-14");
     expect(occRows()).toEqual(["2026-10-05:completed"]);
@@ -219,6 +220,7 @@ describe("b. 회차가 아닌 날 완료 → 실행 취소", () => {
   it("화요일(10-13) 완료는 밀린 월요일(10-12)로 기록되고, 그 날짜로 되돌리면 풀린다", async () => {
     db.task_occurrence_state = ["2026-10-05", "2026-10-07", "2026-10-09"].map((d) => ({
       task_id: "t-1",
+      organization_id: ORG,
       occurrence_date: d,
       state: "completed",
     }));

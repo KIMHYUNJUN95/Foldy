@@ -18,7 +18,8 @@ export async function alreadySavedCurrent(
   const { data } = await service
     .from("staff_id_documents")
     .select("organization_id, user_id, is_current")
+    .eq("organization_id", target.organizationId)
     .eq("id", target.documentId)
     .maybeSingle();
-  return Boolean(data && data.organization_id === target.organizationId && data.user_id === target.userId && data.is_current);
+  return Boolean(data && data.user_id === target.userId && data.is_current);
 }

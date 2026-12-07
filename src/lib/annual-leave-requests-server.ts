@@ -130,8 +130,9 @@ export async function createLeaveRequest(
     (row) =>
       service
         .from("annual_leave_requests")
+        // 조직 · 사람 키는 펼침 뒤에 다시 둔다 — 값 묶음이 덮지 못하게(PMS 0-F).
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .insert(row as any)
+        .insert({ ...row, organization_id: organizationId, user_id: userId } as any)
         .select("id")
         .single(),
   );

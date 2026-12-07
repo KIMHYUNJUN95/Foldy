@@ -185,11 +185,12 @@ export async function submitAttendanceScan(
   const tokenRes = await service
     .from("attendance_qr_tokens")
     .select("*")
+    .eq("organization_id", organizationId)
     .eq("token", input.token)
     .eq("is_active", true)
     .maybeSingle();
   const tokenRow = tokenRes.data as AttendanceQrTokenRow | null;
-  if (tokenRes.error || !tokenRow || tokenRow.organization_id !== organizationId) {
+  if (tokenRes.error || !tokenRow) {
     await logAttempt({ success: false, failureReason: "qr_invalid", resolvedSiteId: null });
     return { ok: false, reason: "qr" };
   }
@@ -240,6 +241,7 @@ export async function submitAttendanceScan(
     const abandoned = await service
       .from("attendance_sessions")
       .update({ status: "abandoned", abandoned_at: new Date().toISOString() })
+      .eq("organization_id", organizationId)
       .eq("id", openSession.id)
       .eq("status", "open"); // 동시 요청이 먼저 닫았으면 아무것도 하지 않는다.
     // 전환에 실패해도 출근을 막지 않는다 — 아래 insert 가 유니크 위반으로 걸러 준다.
@@ -273,6 +275,7 @@ export async function submitAttendanceScan(
     const openBreakRes = await service
       .from("attendance_breaks")
       .select("id")
+      .eq("organization_id", organizationId)
       .eq("session_id", openSession.id)
       .is("ended_at", null)
       .maybeSingle();
@@ -473,6 +476,7 @@ export async function startBreak(): Promise<BreakActionResult> {
   const openBreakRes = await service
     .from("attendance_breaks")
     .select("id")
+    .eq("organization_id", session.organization.id)
     .eq("session_id", sessionId)
     .is("ended_at", null)
     .maybeSingle();
@@ -512,6 +516,7 @@ export async function endBreak(): Promise<BreakActionResult> {
   const openBreakRes = await service
     .from("attendance_breaks")
     .select("id")
+    .eq("organization_id", session.organization.id)
     .eq("session_id", sessionId)
     .is("ended_at", null)
     .order("started_at", { ascending: false })
@@ -528,6 +533,7 @@ export async function endBreak(): Promise<BreakActionResult> {
   const upd = await service
     .from("attendance_breaks")
     .update({ ended_at: new Date().toISOString() })
+    .eq("organization_id", session.organization.id)
     .eq("id", openBreak.id)
     .is("ended_at", null)
     .select("id");
@@ -816,11 +822,12 @@ export async function createAttendanceCorrectionRequest(
     const ins = (await service
       .from("attendance_correction_requests")
       .insert({
+        ...payload,
+        // 키 칸은 펼침 뒤에 둔다 — 값 묶음이 조직 · 요청자를 덮지 못하게(PMS 0-F).
         organization_id: organizationId,
         session_id: sessionId,
         requested_by_user_id: userId,
         status: "requested",
-        ...payload,
       })
       .select("id")
       .single()) as { data: { id: string } | null; error: { message: string } | null };

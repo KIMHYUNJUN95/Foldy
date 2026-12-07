@@ -719,14 +719,15 @@ export async function convertReviewToComplaint(input: {
 
   const { data: review, error: reviewError } = await untyped(service)
     .from("external_reviews")
-    .select(`${REVIEW_COLS}, organization_id, private_feedback`)
+    .select(`${REVIEW_COLS}, private_feedback`)
     .eq("id", reviewId)
+    // 조직 확인은 쿼리 조건으로 — 다른 조직 리뷰는 「없음」과 같게(있는지도 드러내지 않는다).
+    .eq("organization_id", organizationId)
     .maybeSingle();
   if (reviewError) throw new Error("save_failed");
   if (!review) throw new Error("not_found");
 
-  const row = review as unknown as ReviewRow & { organization_id: string };
-  if (row.organization_id !== organizationId) throw new Error("forbidden");
+  const row = review as unknown as ReviewRow;
   if (row.linked_complaint_id) return { complaintId: row.linked_complaint_id, alreadyLinked: true };
 
   // 전환 시점의 점수·본문·문맥을 그대로 보존한다. 리뷰가 다시 동기화되거나 건물/객실

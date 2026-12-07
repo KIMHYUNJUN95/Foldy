@@ -124,9 +124,10 @@ export async function saveMemberPayrollSetting(input: {
     .from("payroll_member_settings")
     .upsert(
       {
+        ...update,
+        // 조직 · 사람 키는 펼침 뒤에 둔다 — 값 묶음이 키를 덮지 못하게(PMS 0-F).
         organization_id: organizationId,
         user_id: input.userId,
-        ...update,
         updated_by: session.user.id,
         updated_at: new Date().toISOString(),
       },
@@ -256,8 +257,9 @@ export async function saveOrgPayrollSettings(patch: OrgPayrollSettingsPatch): Pr
 
   const saved = await service.from("org_payroll_settings").upsert(
     {
-      organization_id: organizationId,
       ...update,
+      // 조직 키는 펼침 뒤에 둔다 — 값 묶음이 키를 덮지 못하게(PMS 0-F).
+      organization_id: organizationId,
       updated_by: session.user.id,
       updated_at: new Date().toISOString(),
     },

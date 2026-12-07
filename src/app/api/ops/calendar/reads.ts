@@ -44,11 +44,12 @@ export type PriceJobStatus = {
 
 /** 화면이 폴링한다. 「처리 중」이 언제 끝나는지 사람이 알아야 한다. */
 export async function readPriceJobStatus(session: AppSession, jobId: string): Promise<PriceJobStatus | null> {
-
+  // service-role 로 읽으므로 조직 조건을 쿼리에 건다 — 다른 조직의 작업 id 면 0행(null).
   const result = await getSupabaseServiceClient()
     .from("beds24_price_jobs")
-    .select("status, processed_count, total_count, failed_room_ids, error, organization_id")
+    .select("status, processed_count, total_count, failed_room_ids, error")
     .eq("id", jobId)
+    .eq("organization_id", session.organization.id)
     .maybeSingle();
   const row = result.data as {
     status: string;
@@ -56,10 +57,8 @@ export async function readPriceJobStatus(session: AppSession, jobId: string): Pr
     total_count: number;
     failed_room_ids: string[];
     error: string | null;
-    organization_id: string;
   } | null;
-  // service-role 로 읽었으므로 **조직 확인을 직접 한다.**
-  if (!row || row.organization_id !== session.organization.id) return null;
+  if (!row) return null;
 
   return {
     error: row.error,

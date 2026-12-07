@@ -294,6 +294,8 @@ describe("버그 신고 상태 바꾸기 — 읽은 상태 조건", () => {
     expect(u.filters).toEqual(expect.arrayContaining(["eq:id:b1", orgEq, "eq:status:submitted"]));
     expect(u.selected).toBe(true);
     expect(notifyStatusChanged).toHaveBeenCalledTimes(1);
+    // 0-F: 세션 조직을 넘긴다 — 알림 쪽이 신고 id 로만 조직을 다시 찾지 않게.
+    expect(notifyStatusChanged).toHaveBeenCalledWith(expect.objectContaining({ organizationId: ORG, reportId: "b1" }));
   });
 
   it("그 사이 다른 검토자가 상태를 바꿔 0줄이면 status_changed · 알림 없음", async () => {

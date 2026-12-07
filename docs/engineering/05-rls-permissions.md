@@ -2587,7 +2587,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   대표(authenticated + 진짜 RLS)가 시간대 / 통화 / 나라 각각 바꾸면 `org_locale_locked` · 대표의 이름 · `default_locale` 변경과 같은 값 update 는 1줄 ·
   회원 아닌 사람은 RLS 로 0줄 · 플랫폼 운영자 · `service_role` 은 세 칸 변경 통과. 운영: 2026-12-07 대시보드 적용 뒤 Haru · Foldy Demo 모두 Asia/Tokyo · JPY · JP · ko 확인(읽기만).
 
-## 회사별 건물 · 방 규칙(2026-12-07) (`202612070002_org_building_rules`, **운영 미적용**)
+## 회사별 건물 · 방 규칙(2026-12-07) (`202612070002_org_building_rules`, **운영 적용 · 우리 회사 시드 완료 2026-12-07**)
 
 - 새 칸 셋: `properties.exclude_from_urgent_vacant` · `properties.exclude_from_sales_total` · `rooms.is_large`(boolean not null default false). **새 RLS 정책 · grant 없음.**
 - **읽기**: 기존 정책대로 조직 구성원이 로그인 사용자 클라이언트로 읽는다(`readOrgBuildingRules` · 설정 화면 — 둘 다 `organization_id` 로 거름).

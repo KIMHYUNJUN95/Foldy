@@ -237,7 +237,7 @@ Beds24 화면에서 직접 건 blackout 을 구분**하기 위해서다. 후자�
   `setPropertyRule` · `setRoomsLarge`)은 매번 권한을 다시 보고(`getAdminSessionForApi` → 없으면 `forbidden`), 서비스 키로 **`organization_id` 로 거른**
   update 를 한다 — 한 줄도 안 바뀌면 `not_found`(다른 회사 id · 보관한 건물). 큰방은 행 유닛 id 배열을 받아 **하나라도 다른 회사 것이면 아무것도 안 바꾼다.**
   DB 로는 플랫폼 운영자와 `property_room_manage` 덮어쓰기 권한자도 이 칸을 직접 바꿀 수 있다(기존 RLS, `05-rls-permissions.md`). 저장 뒤 판매 캘린더 · 매출 · 가동률 · 대시보드를 다시 그린다(`revalidatePath`).
-- **적용 순서**: 마이그레이션 `202612070002_org_building_rules.sql` → 우리 회사 시드 SQL → 앱 배포. 앱이 먼저 나가면 규칙 없이 그린다
+- **적용 순서**: 마이그레이션 `202612070002_org_building_rules.sql` → 우리 회사 시드 SQL → 앱 배포. 앱이 먼저 나가면 규칙 없이 그린다 (운영: 2026-12-07 마이그레이션 · 우리 회사 시드 적용 완료)
   (임박 빈방에 사노가 섞이고 합계에 오쿠보B · 사노가 들어간다).
 - **0-D 와의 관계** — 건물 칸 둘은 0-D 에서 `buildings` 로 옮긴다(17c §2-2). 지금은 `properties` 에 둔다(건물 = Beds24 숙소 하나).
 - **제품 영향 — 남은 위험**: 지금 규칙은 건물 **정규 이름**(`getCanonicalPropertyName`)으로 맞춘다. 정규 이름은 고정 별칭 목록으로 접히므로 다른 회사의

@@ -1234,7 +1234,7 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
 - **확인 SQL(읽기만)**: `select name, timezone, currency_code, country_code, default_locale from public.organizations;` — 모든 회사가 `Asia/Tokyo` · `JPY` · `JP` · `ko`. 로컬 · 시험 DB 역할 확인은 `scripts/dev/sql/0e-org-locale-checks.sql`(begin … rollback, 운영 금지).
 - **되돌리기**: 코드(회사 만들기의 네 칸)를 먼저 되돌린 뒤 마이그레이션 머리말의 SQL — 트리거 2개 · 함수 2개 drop → 네 칸 drop. 칸을 지우면 채운 값도 사라진다(지금은 모두 같은 값이라 다시 올리면 같아짐).
 
-### 회사별 건물 · 방 규칙 — `202612070002_org_building_rules` (2026-12-07, **운영 미적용**)
+### 회사별 건물 · 방 규칙 — `202612070002_org_building_rules` (2026-12-07, **운영 적용 · 우리 회사 시드 완료 2026-12-07**)
 
 `properties.exclude_from_urgent_vacant` · `properties.exclude_from_sales_total` · `rooms.is_large` (boolean not null default false). 새 정책 · grant · env 없음.
 코드에 박혀 있던 우리 회사 규칙(임박 빈방 제외 = 사노 · 매출 합계 제외 = 오쿠보B · 사노 · 큰방 = STAY ARI 101 · 102 · 201 · 202 · 302)을 대신한다.

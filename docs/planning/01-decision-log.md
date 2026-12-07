@@ -2,7 +2,7 @@
 
 This file records important project decisions.
 
-## 2026-12-07 — 판매 캘린더 건물 · 방 규칙 셋을 회사 데이터로 (0-D 앞당김, `202612070002`, 커밋 안 함 — 컨펌 대기)
+## 2026-12-07 — 판매 캘린더 건물 · 방 규칙 셋을 회사 데이터로 (0-D 앞당김, `202612070002`, 커밋 `34593bc6` · 운영 적용 · 우리 회사 시드 완료 2026-12-07)
 
 - 결정: 코드에 박힌 우리 회사 규칙 셋 — 임박 빈방에서 사노 빼기 · 매출 합계에서 오쿠보B · 사노 빼기 · STAY ARI 큰방 5개 — 을
   `properties.exclude_from_urgent_vacant` · `properties.exclude_from_sales_total` · `rooms.is_large` 로 옮긴다. 새 회사는 셋 다 꺼짐(규칙 없음).

@@ -23,6 +23,8 @@ const REVIEW = "00000000-0000-4000-8000-000000000001";
 const hash = (t: string) => createHash("sha256").update(t.trim()).digest("hex").slice(0, 32);
 const thisMonth = new Date().toISOString();
 
+const platformCapSettings = { organization_id: ORG, translation_monthly_char_cap: 450_000 };
+
 function reviewRow(text = "hello world") {
   return { id: REVIEW, organization_id: ORG, review_text: text, headline: null, positive_review_text: null, negative_review_text: null, private_feedback: null };
 }
@@ -60,15 +62,15 @@ describe("월 사용량 — 원문 글자 수, 행 상한 없이", () => {
       targetLocale: "ko",
       sourceText: "hello world",
     });
-    expect(out).toEqual({ status: "unavailable", reason: "budget_exhausted" });
+    expect(out).toEqual({ status: "unavailable", reason: "budget_exhausted", limit: "platform" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("조각 여러 개를 동시에 번역해도 한 번 읽은 한도를 나눠 쓴다(같은 옛 합계로 모두 통과하지 않는다)", async () => {
     const used = [{ id: "t0", organization_id: ORG, external_review_id: "o", source_part: "review", target_locale: "ko", translated_text: "x", source_char_count: 449_985, translated_at: thisMonth, source_text_hash: "x" }];
-    const db = createComplaintsFakeDb({ tables: { external_reviews: [reviewRow()], review_translations: used } });
+    const db = createComplaintsFakeDb({ tables: { external_reviews: [reviewRow()], review_translations: used, organization_settings: [platformCapSettings] } });
     state.db = db.client;
-    const budget = createTranslationBudget();
+    const budget = createTranslationBudget({ organizationId: ORG });
     const parts = ["review", "positive", "negative"] as const;
     const out = await Promise.all(
       parts.map((part) =>
@@ -81,9 +83,9 @@ describe("월 사용량 — 원문 글자 수, 행 상한 없이", () => {
 
   it("DeepL 이 실패하면 잡아 둔 한도를 돌려놓는다(다음 조각이 쓸 수 있다)", async () => {
     const used = [{ id: "t0", organization_id: ORG, external_review_id: "o", source_part: "review", target_locale: "ko", translated_text: "x", source_char_count: 449_985, translated_at: thisMonth, source_text_hash: "x" }];
-    state.db = createComplaintsFakeDb({ tables: { external_reviews: [reviewRow()], review_translations: used } }).client;
+    state.db = createComplaintsFakeDb({ tables: { external_reviews: [reviewRow()], review_translations: used, organization_settings: [platformCapSettings] } }).client;
     fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
-    const budget = createTranslationBudget();
+    const budget = createTranslationBudget({ organizationId: ORG });
     const first = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "ten chars!", budget });
     const second = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "positive", targetLocale: "ko", sourceText: "ten chars!", budget });
     expect(first).toEqual({ status: "unavailable", reason: "failed" });
@@ -224,7 +226,7 @@ describe("손님 메시지 번역 사용량(translation_usage) 합치기 — 202
   it("합계는 DB 함수 한 번으로 더해서 리뷰 번역 한도에 들어간다", async () => {
     const calls = withRpc(async () => ({ data: 449_995, error: null }));
     const out = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "hello world" });
-    expect(out).toEqual({ status: "unavailable", reason: "budget_exhausted" });
+    expect(out).toEqual({ status: "unavailable", reason: "budget_exhausted", limit: "platform" });
     // 설정 행이 없는 회사 = 새 회사 몫(2026-12-07) → 회사 합도 읽는다.
     expect(calls).toEqual(["translation_usage_since", "translation_usage_since_org"]);
   });
@@ -234,8 +236,8 @@ describe("손님 메시지 번역 사용량(translation_usage) 합치기 — 202
     const out = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "hello world" });
     expect(out.status).toBe("ok");
     withRpc(async () => ({ data: null, error: { code: "57014", message: "timeout" } }));
-    expect(await createTranslationBudget().reserve(10)).toBe(true);
-    expect(await createTranslationBudget({ strict: true }).reserve(10)).toBe(false);
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(null);
+    expect(await createTranslationBudget({ strict: true, organizationId: ORG }).reserve(10)).toBe("platform");
   });
 });
 
@@ -259,7 +261,9 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
       get(target, key) {
         if (key === "rpc")
           return async (name: string, args: Record<string, unknown>) => (
-            calls.push(name), rpcArgs.push({ name, args }), { data: rpc[name] ?? 0, error: null }
+            calls.push(name),
+            rpcArgs.push({ name, args }),
+            { data: rpc[`${name}:${String(args.p_organization_id)}`] ?? rpc[name] ?? 0, error: null }
           );
         return (target as Record<string | symbol, unknown>)[key];
       },
@@ -267,17 +271,67 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
     return calls;
   }
 
-  it("회사 한도가 플랫폼과 같으면(기존 회사 450,000) 회사 쪽은 읽지 않는다", async () => {
+  it("회사 한도가 플랫폼과 같아도(기존 회사 450,000) 회사 합을 읽는다 — 회사 한도는 늘 먼저(2026-12-07 감사)", async () => {
     const calls = withDb([{ organization_id: ORG, translation_monthly_char_cap: 450_000 }], { translation_usage_since: 100 });
-    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(true);
-    expect(calls).toEqual(["translation_usage_since"]);
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(null);
+    expect(calls).toEqual(["translation_usage_since", "translation_usage_since_org"]);
+  });
+
+  it("설정 행은 있는데 칸이 비면 새 회사 몫(10만 자)으로 막는다", async () => {
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: null }], { translation_usage_since: 100_000, translation_usage_since_org: 100_000 });
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(1)).toBe("organization");
+  });
+
+  it("한도를 넘은 회사만 막고, 같은 달 한도 안의 다른 회사는 번역한다", async () => {
+    const settings = [
+      { organization_id: ORG, translation_monthly_char_cap: 1_000 },
+      { organization_id: OTHER, translation_monthly_char_cap: 1_000 },
+    ];
+    const rpc = {
+      translation_usage_since: 1_500,
+      [`translation_usage_since_org:${ORG}`]: 1_000,
+      [`translation_usage_since_org:${OTHER}`]: 500,
+    };
+    withDb(settings, rpc);
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(1)).toBe("organization");
+    withDb(settings, rpc);
+    expect(await createTranslationBudget({ organizationId: OTHER }).reserve(1)).toBe(null);
+  });
+
+  it("공용 바닥(45만 자)에 닿으면 회사 한도가 남아도 모두 멈춘다", async () => {
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: 100_000 }], { translation_usage_since: 450_000, translation_usage_since_org: 0 });
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(1)).toBe("platform");
+  });
+
+  it("한 한도를 같이 쓰는 조각이 동시에 판정돼도 막힌 조각은 제 한도를 싣는다", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ translations: [{ text: "안녕", detected_source_language: "EN" }] }) }));
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: 1_000 }], { translation_usage_since: 0, translation_usage_since_org: 990 });
+    const budget = createTranslationBudget({ organizationId: ORG });
+    const [long, short] = await Promise.all([
+      translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "twenty characters!!!", budget }),
+      translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "positive", targetLocale: "ko", sourceText: "five!", budget }),
+    ]);
+    expect(long).toEqual({ status: "unavailable", reason: "budget_exhausted", limit: "organization" });
+    expect(short.status).toBe("ok");
+    vi.unstubAllGlobals();
+  });
+
+  it("막힌 결과에 어느 한도인지 싣는다", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: 1_000 }], { translation_usage_since: 0, translation_usage_since_org: 1_000 });
+    const org = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "hello" });
+    expect(org).toEqual({ status: "unavailable", reason: "budget_exhausted", limit: "organization" });
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: 1_000 }], { translation_usage_since: 450_000, translation_usage_since_org: 0 });
+    const platform = await translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "hello" });
+    expect(platform).toEqual({ status: "unavailable", reason: "budget_exhausted", limit: "platform" });
+    vi.unstubAllGlobals();
   });
 
   it("설정 행이 없는 새 회사는 회사 몫(10만 자)으로 막는다 — 공용 한도가 남아 있어도(2026-12-07)", async () => {
     const calls = withDb([], { translation_usage_since: 120_000, translation_usage_since_org: 99_990 });
     const budget = createTranslationBudget({ organizationId: ORG });
-    expect(await budget.reserve(10)).toBe(true); // 99,990 + 10 = 100,000
-    expect(await budget.reserve(1)).toBe(false);
+    expect(await budget.reserve(10)).toBe(null); // 99,990 + 10 = 100,000
+    expect(await budget.reserve(1)).toBe("organization");
     expect(calls).toContain("translation_usage_since_org");
   });
 
@@ -296,8 +350,8 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
     const settings = [{ organization_id: ORG, translation_monthly_char_cap: 1_000 }];
     const calls = withDb(settings, { translation_usage_since: 0, translation_usage_since_org: 500 }, [row(ORG, 400), row(OTHER, 90_000)]);
     const budget = createTranslationBudget({ organizationId: ORG });
-    expect(await budget.reserve(100)).toBe(true); // 400 + 500 + 100 = 1,000
-    expect(await budget.reserve(1)).toBe(false);
+    expect(await budget.reserve(100)).toBe(null); // 400 + 500 + 100 = 1,000
+    expect(await budget.reserve(1)).toBe("organization");
     expect(calls).toContain("translation_usage_since_org");
   });
 
@@ -318,6 +372,6 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
 
   it("회사 한도는 45만 자를 넘지 못한다", async () => {
     withDb([{ organization_id: ORG, translation_monthly_char_cap: 9_000_000 }], { translation_usage_since: 449_995 });
-    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(false);
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe("platform");
   });
 });

@@ -3006,3 +3006,12 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `work_report` 는 `tasks` 위에 얹힌다 — 앱이 판정 때 `tasks` 가 꺼져 있으면 같이 끈다(DB 제약은 아님).
 - 트리거: `set_updated_at` · `forbid_organization_id_change`(before update of organization_id).
 - 끄면 데이터(할 일 · 지원서 · 제안 · 일지 · 알림 행)는 그대로 — 화면 · 액션 · cron 만 닫힌다. 설계 `docs/engineering/17-multi-tenant-foundation.md` §2-7. 타입: `src/types/database.ts`.
+
+## 2026-12-07 upsert 충돌 키 회사 묶기 (`202612070201_org_conflict_keys.sql`, PMS 0-F 4단계, 로컬만 적용 · 운영 적용 대기)
+
+칸 · 정책 변화 없음, 색인 · 제약만. 설계 `docs/engineering/17-multi-tenant-foundation.md` §3.
+
+- 유니크 색인 `beds24_deferred_refreshes_org_property_uidx` · `beds24_property_rates_state_org_property_uidx` = `(organization_id, external_property_id)` — 앱 upsert 키. 기본 키 `external_property_id` 는 그대로(다른 회사 같은 번호 = 23505).
+- 부모 `(id, organization_id)` 유니크 색인: `rooms` · `external_reviews` · `announcements` · `tasks` · `guest_messages` · `guest_message_saved_replies`(`*_id_org_uidx`).
+- 복합 외래키(on delete cascade, validate 끝): `room_daily_rates_room_org_fkey` · `review_translations_review_org_fkey` · `announcement_reads_announcement_org_fkey` · `announcement_popup_dismissals_announcement_org_fkey` · `task_occurrence_state_task_org_fkey` · `task_occurrence_order_task_org_fkey` · `guest_reply_pairs_question_org_fkey` · `guest_saved_reply_embeddings_reply_org_fkey` — 자식 회사 = 부모 회사.
+- 타입(`src/types/database.ts`) 변화 없음(칸 그대로).

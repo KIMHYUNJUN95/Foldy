@@ -22,8 +22,14 @@ export type AdminNotifCopy = {
   viewAll: string;
 };
 
-/** `userId` = 보는 사람 — 벨이 내 알림만 실시간 구독할 때 쓴다(2026-10-29). */
-export type AdminNotifData = { unread: number; items: NotificationView[]; copy: AdminNotifCopy | null; userId: string | null };
+/** `userId` = 보는 사람 — 벨이 내 알림만 실시간 구독할 때 쓴다(2026-10-29). `organizationId` = 세션 회사 — 다른 회사 알림 신호를 버린다(PMS 0-F 4단계). */
+export type AdminNotifData = {
+  unread: number;
+  items: NotificationView[];
+  copy: AdminNotifCopy | null;
+  userId: string | null;
+  organizationId: string | null;
+};
 
 async function scopeFromSession() {
   const session = await getCurrentAppSession();
@@ -42,7 +48,7 @@ async function scopeFromSession() {
 // 관리자 콘솔 벨 팝오버 — 최근 알림(화이트 리디자인 행, 클라이언트에서 묶음) + 실제 안 읽은 수.
 export async function getAdminNotifications(): Promise<AdminNotifData> {
   const ctx = await scopeFromSession();
-  if (!ctx) return { unread: 0, items: [], copy: null, userId: null };
+  if (!ctx) return { unread: 0, items: [], copy: null, userId: null, organizationId: null };
   const supabase = await getSupabaseServerClient();
   const w = getDictionary(ctx.locale).mobile.notifications.w;
   const copy: AdminNotifCopy = {
@@ -64,9 +70,9 @@ export async function getAdminNotifications(): Promise<AdminNotifData> {
       actorNames,
       checkin: { surface: "admin", canViewCheckin: ctx.canViewCheckin },
     });
-    return { unread, items: views, copy, userId: ctx.scope.userId };
+    return { unread, items: views, copy, userId: ctx.scope.userId, organizationId: ctx.scope.organizationId };
   } catch {
-    return { unread: 0, items: [], copy, userId: ctx.scope.userId };
+    return { unread: 0, items: [], copy, userId: ctx.scope.userId, organizationId: ctx.scope.organizationId };
   }
 }
 

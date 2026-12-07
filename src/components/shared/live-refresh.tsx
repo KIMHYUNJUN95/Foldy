@@ -7,6 +7,7 @@ import { createPrivateTopicHub } from "@/lib/live-private-topic";
 import {
   LIVE_BROADCAST_EVENT,
   liveChangeFromBroadcast,
+  liveChangeInOrganization,
   liveChangeMatches,
   liveSourcesKey,
   liveSubscriptionKey,
@@ -98,13 +99,16 @@ export function useLiveChannel(sources: readonly LiveSource[], handlers: Channel
       if (changes.length > 0) {
         // 같은 화면에 여럿(홈 · 분할 패널) 있어도 채널 이름이 겹치지 않게 `useId` 를 붙인다.
         let next = supabase.channel(`live:${id}:${changes.map((s) => s.table).join("+")}`);
-        for (const { table, filter, event } of changes) {
+        for (const source of changes) {
+          const { table, filter, event } = source;
           next = next.on(
             "postgres_changes",
             { event: event ?? "*", schema: "public", table, filter },
             (payload: { eventType?: string; new?: unknown }) => {
               // 행 전체가 오지만(RLS 를 통과한 그 사람이 REST 로 읽을 수 있는 칸) id 칸만 남기고 버린다 — 화면 상태 · 그리기에 들어가지 않게.
               const record = pickLiveIds(payload.new);
+              // 서버 필터가 조직이 아닌 줄(알림)은 다른 회사 신호를 여기서 버린다(PMS 0-F 4단계).
+              if (!liveChangeInOrganization(source, record)) return;
               const eventType = payload.eventType === "INSERT" || payload.eventType === "UPDATE" ? payload.eventType : "DELETE";
               handlersRef.current.onChange({ table, eventType, record });
             },

@@ -16,7 +16,7 @@ import {
   isValidBirthDate,
   isValidPhone,
 } from "@/lib/onboarding";
-import { commitActiveOrganization, hasActiveMembership, isBlockedCrossOrgJoin } from "@/lib/organization-switch-server";
+import { commitActiveOrganization, hasActiveMembership } from "@/lib/organization-switch-server";
 import { isLocale } from "@/lib/i18n";
 import {
   displayNameFrom,
@@ -138,16 +138,13 @@ export async function previewInviteCode(
   return { ok: true, organizationName, roleCategory };
 }
 
-async function joinInviteCode(userId: string, code: string, next: string, precheckedBlock = false) {
+// attemptTaken: 부르는 쪽이 프로필 저장 전에 시도를 이미 셌다 — 두 번 세지 않는다(내부 도우미라 서버 액션 인자가 아니다).
+async function joinInviteCode(userId: string, code: string, next: string, attemptTaken = false) {
   if (!code) {
     return null;
   }
   if (code.length < INVITE_CODE_MIN_LENGTH) onboardingError("invalid_invite", next);
-  // precheckedBlock: 부르는 쪽(completeProfile)이 프로필 저장 전에 시도 제한 · 막이를 이미 봤다 — 두 번 세지 않는다.
-  if (!precheckedBlock) {
-    if (!(await takeInviteAttempt(userId))) onboardingError("invite_rate_limited", next);
-    if (await isBlockedCrossOrgJoin(userId, code)) onboardingError("other_org_membership", next);
-  }
+  if (!attemptTaken && !(await takeInviteAttempt(userId))) onboardingError("invite_rate_limited", next);
 
   const service = getSupabaseServiceClient();
   const { data, error } = await (service as unknown as RpcClient).rpc(
@@ -196,12 +193,9 @@ export async function completeProfile(formData: FormData) {
     onboardingError("invalid_language", next);
   }
 
-  // 초대 코드가 있으면 프로필을 쓰기 「전에」 시도 제한 · 다른 회사 막이를 본다 — 막힌 시도는 아무것도 저장하지 않는다.
-  let hadActive = false;
-  if (inviteCode) {
-    if (!(await takeInviteAttempt(user.id))) onboardingError("invite_rate_limited", next);
-    hadActive = await hasActiveMembership(user.id);
-    if (await isBlockedCrossOrgJoin(user.id, inviteCode)) onboardingError("other_org_membership", next);
+  // 초대 코드가 있으면 프로필을 쓰기 「전에」 시도를 센다 — 한도를 넘은 시도는 아무것도 저장하지 않는다.
+  if (inviteCode && inviteCode.length >= INVITE_CODE_MIN_LENGTH && !(await takeInviteAttempt(user.id))) {
+    onboardingError("invite_rate_limited", next);
   }
   const service = getSupabaseServiceClient();
   const profile: ProfileInsert = {
@@ -225,7 +219,8 @@ export async function completeProfile(formData: FormData) {
     onboardingError("profile_failed", next);
   }
 
-  // hadActive 는 위에서 가입 「전」에 셌다 — 다른 회사에서 넘어오면 회사 바꾸기와 같은 감사 한 줄(PMS 0-B).
+  // 가입 「전」 소속을 센다 — 다른 회사에서 넘어오면 회사 바꾸기와 같은 감사 한 줄(PMS 0-B).
+  const hadActive = inviteCode ? await hasActiveMembership(user.id) : false;
   const membership = await joinInviteCode(user.id, inviteCode, next, true);
 
   if (membership) {
@@ -310,7 +305,6 @@ export async function joinWithInviteCode(input: {
   // 가입 「전」에 센다 — 가입 뒤에 세면 방금 생긴 소속이 섞인다.
   if (!(await takeInviteAttempt(user.id))) return { ok: false, errorKey: "invite_rate_limited" };
   const hadActive = await hasActiveMembership(user.id);
-  if (await isBlockedCrossOrgJoin(user.id, code)) return { ok: false, errorKey: "other_org_membership" };
   const service = getSupabaseServiceClient();
   const { data, error } = await (service as unknown as RpcClient).rpc(
     "join_organization_with_invite_code",
@@ -365,14 +359,9 @@ export async function submitOnboardingProfile(input: {
   if (!isValidPhone(phoneNumber)) return { ok: false, errorKey: "phone_invalid" };
   if (!isLocale(lang)) return { ok: false, errorKey: "invalid_language" };
 
+  // 초대 코드가 있으면 프로필을 쓰기 「전에」 시도를 센다 — 한도를 넘은 시도는 아무것도 저장하지 않는다.
+  if (code && !(await takeInviteAttempt(user.id))) return { ok: false, errorKey: "invite_rate_limited" };
   const service = getSupabaseServiceClient();
-  // 초대 코드가 있으면 프로필을 쓰기 「전에」 시도 제한 · 다른 회사 막이를 본다 — 막힌 시도는 아무것도 바꾸지 않는다.
-  let hadActive = false;
-  if (code) {
-    if (!(await takeInviteAttempt(user.id))) return { ok: false, errorKey: "invite_rate_limited" };
-    hadActive = await hasActiveMembership(user.id);
-    if (await isBlockedCrossOrgJoin(user.id, code)) return { ok: false, errorKey: "other_org_membership" };
-  }
   const profile: ProfileInsert = {
     id: user.id,
     name,
@@ -399,6 +388,7 @@ export async function submitOnboardingProfile(input: {
   }
 
   if (code) {
+    const hadActive = await hasActiveMembership(user.id);
     const { data, error: rpcError } = await (service as unknown as RpcClient).rpc(
       "join_organization_with_invite_code",
       { p_user_id: user.id, p_code: code },

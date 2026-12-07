@@ -3,7 +3,7 @@ import { resolve } from "path";
 import { describe, expect, it } from "vitest";
 import { INVITE_ERROR_KEYS, resolveInviteRpcError } from "../invite-errors";
 
-const KNOWN_INVITE_KEYS = ["missing_invite", "invalid_invite", "membership_blocked", "other_org_membership"] as const;
+const KNOWN_INVITE_KEYS = ["missing_invite", "invalid_invite", "membership_blocked"] as const;
 
 describe("resolveInviteRpcError — RPC error key mapping", () => {
   it.each(KNOWN_INVITE_KEYS)("passes known key %s through unchanged", (key) => {

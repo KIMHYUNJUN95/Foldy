@@ -12,6 +12,7 @@ import {
   guestAiCapAllows,
   resolveTranslationCaps,
   translationBudgetAllows,
+  translationBudgetBlockedBy,
   DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS,
   PLATFORM_TRANSLATION_MONTHLY_CHARS,
 } from "@/lib/org-settings-model";
@@ -139,6 +140,13 @@ describe("번역 한도 두 겹", () => {
     expect(translationBudgetAllows({ globalUsed: 100, orgUsed: 9_000, add: 1_000, caps })).toBe(true);
     expect(translationBudgetAllows({ globalUsed: 100, orgUsed: 9_001, add: 1_000, caps })).toBe(false);
     expect(translationBudgetAllows({ globalUsed: 449_500, orgUsed: 0, add: 1_000, caps })).toBe(false);
+  });
+
+  it("막은 한도를 알려 준다 — 공용 바닥이 먼저", () => {
+    const caps = resolveTranslationCaps(10_000);
+    expect(translationBudgetBlockedBy({ globalUsed: 100, orgUsed: 9_000, add: 1_000, caps })).toBeNull();
+    expect(translationBudgetBlockedBy({ globalUsed: 100, orgUsed: 9_001, add: 1_000, caps })).toBe("organization");
+    expect(translationBudgetBlockedBy({ globalUsed: 449_500, orgUsed: 9_001, add: 1_000, caps })).toBe("platform");
   });
 
   it("기존 회사(450,000 을 적음)가 하나뿐이면 예전 판정(전체 450,000)과 같다", () => {

@@ -441,16 +441,57 @@ function followVariable(top: ts.Expression, index: FileIndex, facts: ChainFacts)
   if (!name) return;
   let scope: ts.Node = p;
   while (scope.parent && !isFunctionLike(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+  const declaredAt = p;
   const visit = (n: ts.Node) => {
     if (facts.scopedBy) return;
-    if (ts.isIdentifier(n) && n.text === name && n !== (p as ts.VariableDeclaration).name) {
+    if (ts.isIdentifier(n) && n.text === name && n !== (declaredAt as ts.VariableDeclaration).name) {
       const { calls } = walkChain(n);
-      if (calls.length) factsOfCalls(calls, index, facts);
+      if (calls.length) {
+        if (!appliedConditionally(n, declaredAt, name)) factsOfCalls(calls, index, facts);
+        else {
+          // `if (orgId) q = q.eq("organization_id", orgId)` — 값이 없으면 조직 전부가 열린다. `.in` 처럼 약한 조건으로 센다.
+          const branch: ChainFacts = { operation: facts.operation, scopedBy: null, weakScope: null };
+          factsOfCalls(calls, index, branch);
+          if (facts.operation === "other") facts.operation = branch.operation;
+          if (branch.scopedBy) facts.weakScope ??= `조건부 ${branch.scopedBy} — 조건이 거짓이면 조직 전부`;
+          else if (branch.weakScope) facts.weakScope ??= branch.weakScope;
+        }
+      }
     }
     ts.forEachChild(n, visit);
   };
   visit(scope);
 }
+
+/**
+ * 변수 선언(또는 첫 대입) 뒤 `if` · 삼항 · `&&`/`||`/`??` 오른쪽 · 반복문 안에서만 붙는 호출인가.
+ * 삼항의 다른 쪽이 그 변수를 쓰지 않으면(`ok ? await q.eq(org) : { data: [] }`) 조건 없는 쿼리는 실행되지 않으니 조건부가 아니다.
+ */
+function appliedConditionally(use: ts.Node, declaredAt: ts.Node, name: string): boolean {
+  let child: ts.Node = use;
+  for (let n = use.parent; n && n !== declaredAt.parent && !isFunctionLike(n); child = n, n = n.parent) {
+    if (n.pos <= declaredAt.pos && declaredAt.end <= n.end) return false;
+    if (ts.isIfStatement(n) && child !== n.expression) return true;
+    if (ts.isConditionalExpression(n) && child !== n.condition) {
+      if (mentions(child === n.whenTrue ? n.whenFalse : n.whenTrue, name)) return true;
+      continue;
+    }
+    if (ts.isBinaryExpression(n) && child === n.right && LOGICAL_OPERATORS.has(n.operatorToken.kind)) return true;
+    if (ts.isIterationStatement(n, false) || ts.isSwitchStatement(n) || ts.isCatchClause(n)) return true;
+  }
+  return false;
+}
+
+function mentions(node: ts.Node, name: string): boolean {
+  if (ts.isIdentifier(node) && node.text === name) return true;
+  return ts.forEachChild(node, (c) => mentions(c, name) || undefined) ?? false;
+}
+
+const LOGICAL_OPERATORS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
 
 /**
  * 체인이 같은 파일 도우미의 인자로 넘어가고(`guard(service.from(..).update(..))`), 그 도우미가 받은 값에

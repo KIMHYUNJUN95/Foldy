@@ -22,7 +22,7 @@ vi.mock("@/lib/external-reviews", () => ({
 }));
 vi.mock("@/lib/review-translate", () => ({
   translateReviewPart: (...args: unknown[]) => state.translate(...args),
-  createTranslationBudget: () => ({ reserve: async () => true, refund: () => undefined }),
+  createTranslationBudget: () => ({ reserve: async () => null, refund: () => undefined }),
 }));
 vi.mock("@/lib/complaints", () => ({
   canWriteComplaint: (s: { capabilities: string[] }) => s.capabilities.includes("complaint.write"),

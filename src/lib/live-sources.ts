@@ -1,8 +1,12 @@
 /**
  * 화면별 실시간 구독 묶음 (2026-10-29) — `<LiveRefresh sources={…} />` 에 넘긴다.
  *
- * 필터는 Supabase realtime `postgres_changes` 형식(`칸=eq.값`). 조직 칸이 없는 테이블(`task_participants` ·
- * `task_updates`)은 나 · 그 할 일로 거른다. 어느 경우든 RLS 가 볼 수 있는 행의 신호만 보낸다.
+ * 필터는 Supabase realtime `postgres_changes` 형식(`칸=eq.값`). 조직 칸이 있는 표는 모두 `organization_id=eq.<세션 조직>` 으로 받는다
+ * (PMS 0-F 4단계, 2026-12-07). 예외 — realtime 필터는 칸 하나뿐이라:
+ *  - `notifications` 는 받는 사람(`recipient_user_id`)으로 거르고 회사는 브라우저가 거른다(`organizationId` 줄 — RLS select 가
+ *    「받는 사람 = 나 또는 플랫폼 관리자」라 회사로 서버 필터를 바꾸면 플랫폼 관리자가 그 회사 모든 알림 신호를 받는다).
+ *  - 조직 칸이 없는 `task_participants` · `task_updates` 는 나 · 그 할 일(세션 조직에서 읽은 id)로 거른다.
+ * 어느 경우든 RLS 가 볼 수 있는 행의 신호만 오고, 화면은 서버(세션 조직)에서 다시 읽는다 — 신호가 새도 데이터는 새지 않는다.
  * 테이블은 `supabase_realtime` publication 에 있어야 한다(`202610290001_enable_ops_realtime.sql`).
  * 예외: `topic` 이 있는 줄(손님 메시지, 2026-11-16)은 private broadcast 로 받고 브라우저가 같은 필터로 거른다 — 그 표는 publication 에 없다.
  */
@@ -17,6 +21,11 @@ export type LiveSource = {
    * (`liveChangeMatches`). 구독 허가는 `realtime.messages` RLS 가 한다 — 행 전체가 소켓에 실리지 않는다.
    */
   topic?: string;
+  /**
+   * 서버 필터가 조직이 아닌 줄의 **브라우저 쪽 회사 거르기**(PMS 0-F 4단계) — 신호 행의 `organization_id` 가 이 값과 다르면 버린다
+   * (`liveChangeInOrganization`). 행에 그 칸이 없으면(삭제 신호 등) 버리지 않는다 — 다시 읽기가 세션 조직으로만 읽으니 넓게 받는 쪽이 안전.
+   */
+  organizationId?: string;
 };
 
 /** 신호 하나 — `useLiveChanges` 의 `toKeys` 가 받는다. `record` 는 `pickLiveIds` 가 남긴 id 칸뿐이다(행 내용은 들어오지 않는다). */
@@ -41,7 +50,7 @@ export function pickLiveIds(row: unknown): Record<string, unknown> {
 
 /** 구독 묶음 → 문자열(내용이 같으면 다시 구독하지 않게). */
 export function liveSourcesKey(sources: readonly LiveSource[]): string {
-  return sources.map((s) => `${s.table}|${s.filter}|${s.event ?? ""}|${s.topic ?? ""}`).join(",");
+  return sources.map((s) => `${s.table}|${s.filter}|${s.event ?? ""}|${s.topic ?? ""}|${s.organizationId ?? ""}`).join(",");
 }
 
 /**
@@ -58,10 +67,11 @@ export function liveSubscriptionKey(sources: readonly LiveSource[]): string {
 export function parseLiveSourcesKey(key: string): LiveSource[] {
   if (!key) return [];
   return key.split(",").map((entry) => {
-    const [table, filter, event, topic] = entry.split("|");
+    const [table, filter, event, topic, organizationId] = entry.split("|");
     const source: LiveSource = { table, filter };
     if (event === "INSERT" || event === "UPDATE") source.event = event;
     if (topic) source.topic = topic;
+    if (organizationId) source.organizationId = organizationId;
     return source;
   });
 }
@@ -102,6 +112,16 @@ export function liveChangeMatches(source: LiveSource, change: LiveChange): boole
   return typeof value === "string" && value.toLowerCase() === match[2].toLowerCase();
 }
 
+/**
+ * 신호가 이 줄의 회사 것인가(PMS 0-F 4단계) — `organizationId` 가 없는 줄은 서버 필터로 이미 거른 것이라 늘 참.
+ * 행에 `organization_id` 가 있고 다르면 거짓. uuid 는 대소문자를 가리지 않는다.
+ */
+export function liveChangeInOrganization(source: LiveSource, record: Record<string, unknown>): boolean {
+  if (!source.organizationId) return true;
+  const value = record.organization_id;
+  return typeof value !== "string" || value.toLowerCase() === source.organizationId.toLowerCase();
+}
+
 const byOrg = (table: string, organizationId: string): LiveSource => ({
   table,
   filter: `organization_id=eq.${organizationId}`,
@@ -130,9 +150,18 @@ export function requestLiveSources(organizationId: string): LiveSource[] {
   ];
 }
 
-/** 내 알림 — 종 숫자 · 사이드 메뉴 배지. 레이아웃에서 구독한다. */
-export function notificationLiveSources(userId: string): LiveSource[] {
-  return [{ table: "notifications", filter: `recipient_user_id=eq.${userId}` }];
+/**
+ * 내 알림 — 종 숫자 · 사이드 메뉴 배지 · 직원 호출. 레이아웃에서 구독한다. 서버 필터는 받는 사람, 회사는 브라우저가 거른다
+ * (`organizationId` — 다른 회사의 내 알림으로 지금 회사 화면을 다시 읽지 않게, PMS 0-F 4단계). 조직이 없는 세션이면 회사 거르기 없음.
+ */
+export function notificationLiveSources(userId: string, organizationId: string | null): LiveSource[] {
+  return [
+    {
+      table: "notifications",
+      filter: `recipient_user_id=eq.${userId}`,
+      ...(organizationId ? { organizationId } : {}),
+    },
+  ];
 }
 
 /**

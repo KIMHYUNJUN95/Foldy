@@ -17,7 +17,12 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { tokyoMonthBounds } from "@/lib/guest-messages/ai-assist-model";
 import { getOrgSettings } from "@/lib/org-settings";
-import { resolveTranslationCaps, translationBudgetAllows, type TranslationCaps } from "@/lib/org-settings-model";
+import {
+  resolveTranslationCaps,
+  translationBudgetBlockedBy,
+  type TranslationCaps,
+  type TranslationLimit,
+} from "@/lib/org-settings-model";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 export type TranslationPart = "review" | "positive" | "negative" | "headline" | "private";
@@ -59,9 +64,14 @@ function getDeepLEnv(): { url: string; key: string } | null {
   return { url, key };
 }
 
+/** `limit` = 막은 한도(회사 · 공용) — 화면 문구는 같고, 기록 · 이후 알림용. */
+type TranslationUnavailable =
+  | { status: "unavailable"; reason: "not_configured" | "failed" }
+  | { status: "unavailable"; reason: "budget_exhausted"; limit: TranslationLimit };
+
 export type TranslationResult =
   | { status: "ok"; text: string; sourceLocale: string | null; cached: boolean }
-  | { status: "unavailable"; reason: "not_configured" | "budget_exhausted" | "failed" };
+  | TranslationUnavailable;
 
 /**
  * 이번 달 사용량(문자 수). `review_translations.translated_at` 기준으로 **원문** 글자 수를 합산한다.
@@ -101,7 +111,7 @@ async function sumTranslationUsage(db: SupabaseClient, monthStartIso: string): P
 
 /**
  * 회사 한 곳의 이번 달 사용량(리뷰 번역 + 손님 메시지 번역) — 회사 한도(organization_settings.translation_monthly_char_cap)
- * 가 플랫폼 한도보다 낮을 때만 읽는다(PMS 0-A-1 ③). 읽지 못하면 null — 부르는 쪽이 전체 합으로 대신 센다(안전한 쪽).
+ * 를 볼 때마다 읽는다(PMS 0-A-1 ③ · 2026-12-07 감사). 읽지 못하면 null — 부르는 쪽이 전체 합으로 대신 센다(안전한 쪽).
  */
 async function orgMonthlyCharsUsed(db: SupabaseClient, organizationId: string, monthStartIso: string): Promise<number | null> {
   const reviews = await sumMonthlyChars(db, monthStartIso, true, organizationId);
@@ -147,14 +157,18 @@ async function sumMonthlyChars(
  * `reserve` 는 사용량을 처음 한 번만 읽고, 그 뒤엔 «읽은 값 + 이번에 잡은 양» 으로 판정한 뒤 바로 잡는다 —
  * `await` 뒤 판정 · 차감 사이에 다른 조각이 끼어들 수 없다. DeepL 이 실패하면 `refund` 로 돌려놓는다.
  */
-export type TranslationBudget = { reserve(chars: number): Promise<boolean>; refund(chars: number): void };
+/** `reserve` = 잡았으면 null, 못 잡았으면 막은 한도(조각마다 제 결과 — 같이 쓰는 한도에 공유 상태를 두지 않는다). */
+export type TranslationBudget = {
+  reserve(chars: number): Promise<TranslationLimit | null>;
+  refund(chars: number): void;
+};
 
 /**
- * 두 겹 한도(PMS 0-A-1 ③): 플랫폼 전체 450,000자(모든 회사가 DeepL 키 하나를 같이 씀) + 회사 한도
- * (`organization_settings.translation_monthly_char_cap`, 비면 새 회사 몫 `DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS` · 플랫폼보다 클 수 없음).
- * 회사 한도가 플랫폼과 같으면 회사 합 ≤ 전체 합이라 회사 쪽은 읽지 않는다 — 지금 동작 · 질의 그대로.
+ * 두 겹 한도(PMS 0-A-1 ③): 회사 한도가 먼저 — `organization_settings.translation_monthly_char_cap`, 비면 새 회사 몫
+ * `DEFAULT_ORG_TRANSLATION_MONTHLY_CHARS`, 플랫폼보다 클 수 없음. 늘 그 회사 합으로 본다(2026-12-07 감사).
+ * 공용 바닥 450,000자(모든 회사가 DeepL 키 하나를 같이 씀)는 마지막 안전판 — 전체 합이 닿으면 모두 멈춘다.
  */
-export function createTranslationBudget(options: { strict?: boolean; organizationId?: string } = {}): TranslationBudget {
+export function createTranslationBudget(options: { strict?: boolean; organizationId: string }): TranslationBudget {
   let used: Promise<{ globalUsed: number; orgUsed: number; caps: TranslationCaps }> | null = null;
   let reserved = 0;
   return {
@@ -165,17 +179,16 @@ export function createTranslationBudget(options: { strict?: boolean; organizatio
         const since = tokyoMonthBounds(new Date()).start;
         used = (async () => {
           const globalUsed = await monthlyCharsUsed(db, since, options.strict === true);
-          const orgCap = options.organizationId ? (await getOrgSettings(db, options.organizationId)).translationMonthlyCharCap : null;
-          const caps = resolveTranslationCaps(orgCap);
-          if (!options.organizationId || caps.orgCap >= caps.platformCap) return { globalUsed, orgUsed: 0, caps };
+          const caps = resolveTranslationCaps((await getOrgSettings(db, options.organizationId)).translationMonthlyCharCap);
           const orgUsed = (await orgMonthlyCharsUsed(db, options.organizationId, since)) ?? globalUsed;
           return { globalUsed, orgUsed, caps };
         })();
       }
       const { globalUsed, orgUsed, caps } = await used;
-      if (!translationBudgetAllows({ globalUsed: globalUsed + reserved, orgUsed: orgUsed + reserved, add: chars, caps })) return false;
+      const blockedBy = translationBudgetBlockedBy({ globalUsed: globalUsed + reserved, orgUsed: orgUsed + reserved, add: chars, caps });
+      if (blockedBy) return blockedBy;
       reserved += chars;
-      return true;
+      return null;
     },
     refund(chars) {
       reserved = Math.max(0, reserved - chars);
@@ -185,7 +198,7 @@ export function createTranslationBudget(options: { strict?: boolean; organizatio
 
 export type DeepLResult =
   | { status: "ok"; text: string; detectedSourceLanguage: string | null; chars: number }
-  | { status: "unavailable"; reason: "not_configured" | "budget_exhausted" | "failed" };
+  | TranslationUnavailable;
 
 /**
  * DeepL 한 번 부르기 — 키 확인 · 월 한도 잡기 · 실패하면 돌려놓기. 리뷰 번역과 손님 메시지 번역(docs/product/47 §9)이 같이 쓴다.
@@ -203,9 +216,8 @@ export async function deeplTranslate(input: {
   if (!env) return { status: "unavailable", reason: "not_configured" };
 
   const chars = charCount(text);
-  if (!(await input.budget.reserve(chars))) {
-    return { status: "unavailable", reason: "budget_exhausted" };
-  }
+  const blockedBy = await input.budget.reserve(chars);
+  if (blockedBy) return { status: "unavailable", reason: "budget_exhausted", limit: blockedBy };
 
   const body = new URLSearchParams();
   body.set("text", text);
@@ -326,6 +338,7 @@ export async function translateReviewPart(input: {
     source_text_hash: sourceHash,
     organization_id: organizationId,
   };
+  // 키에 회사가 없어도 다른 회사 줄을 못 옮긴다 — (external_review_id, organization_id) 복합 외래키(202612070201, upsert-conflict-keys.ts).
   const onConflict = { onConflict: "external_review_id,source_part,target_locale" };
   let { error } = await db
     .from("review_translations")

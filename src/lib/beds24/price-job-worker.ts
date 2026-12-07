@@ -548,6 +548,7 @@ async function patchLocalRates(args: {
   for (const rows of groups) {
     const result = await args.supabase
       .from("room_daily_rates")
+      // 키에 회사가 없어도 다른 회사 줄을 못 옮긴다 — (room_id, organization_id) 복합 외래키(202612070201, upsert-conflict-keys.ts).
       .upsert(rows as never, { onConflict: "room_id,stay_date" });
     if (result.error) {
       console.error("[beds24/price-job] 로컬 반영 실패", {

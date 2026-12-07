@@ -52,13 +52,13 @@ export default async function MobileLayout({ children }: { children: React.React
       <ResumeRefresh />
       {/* 내 알림이 바뀌면 지금 화면을 다시 받는다 — 종 · 사이드 메뉴 배지 숫자가 같이 바뀐다(2026-10-29). 레이아웃엔 알림만 —
           할 일 · 요청을 여기서 구독하면 상관없는 화면까지 매번 다시 그린다. */}
-      {session ? <LiveRefresh sources={notificationLiveSources(session.user.id)} /> : null}
+      {session ? <LiveRefresh sources={notificationLiveSources(session.user.id, hasOrganizationContext(session) ? session.organization.id : null)} /> : null}
       {/* 건물 이름을 보는 사람 언어로(2026-10-22) — 데이터는 한국어 정규 명칭이라 그릴 때 `useBuildingName()` 으로 바꾼다. */}
       <BuildingNamesProvider labels={dictionary.cleaning.buildingLabels}>
         {children}
         {/* 직원 통화 받기(docs/product/46 §6) — 레이아웃에 붙여 화면을 옮겨도 통화가 이어진다. */}
         {session && hasOrganizationContext(session) && session.capabilities.includes("checkin.call") ? (
-          <StaffCallHost userId={session.user.id} surface="mobile" copy={dictionary.checkinCall} />
+          <StaffCallHost userId={session.user.id} organizationId={session.organization.id} surface="mobile" copy={dictionary.checkinCall} />
         ) : null}
       </BuildingNamesProvider>
     </>

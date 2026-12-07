@@ -29,6 +29,7 @@ import { syncBeds24RoomRates } from "@/lib/beds24/room-rates-sync";
 import { syncBeds24RoomBlocks } from "@/lib/beds24/room-blocks-sync";
 import { markPropertyFullRead, markPropertyWebhook } from "@/lib/beds24/property-rates-state";
 import { hasPendingPriceJobs } from "@/lib/beds24/price-job-queue";
+import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
 import { acquireBeds24Lock, getBeds24Cooldown, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
 import type { Database } from "@/types/database";
 
@@ -114,7 +115,7 @@ export async function refreshBeds24Property(
   });
 
   if (rates.skipped.length === 0) {
-    await clearDeferredRefresh(supabase, externalPropertyId, startedAt);
+    await clearDeferredRefresh(supabase, organizationId, externalPropertyId, startedAt);
     // 안전망은 가장 오래 안 읽힌 건물부터 돈다 — 방금 읽은 이 건물은 뒤로 밀린다.
     await markPropertyFullRead(supabase, organizationId, externalPropertyId, source, readStartedAt);
   } else if (source === "webhook") {
@@ -152,7 +153,8 @@ async function recordDeferredRefresh(
       ...(args.lastError !== undefined ? { last_error: args.lastError } : {}),
       organization_id: args.organizationId,
     },
-    { onConflict: "external_property_id" },
+    // 키에 회사를 넣는다(202612070201) — 다른 회사의 같은 건물 번호면 덮지 않고 기본 키 위반으로 실패한다(PMS 0-F 4단계).
+    { onConflict: "organization_id,external_property_id" },
   );
   if (result.error) {
     console.error("[beds24/price-webhook] deferred refresh record failed", {
@@ -164,12 +166,14 @@ async function recordDeferredRefresh(
 
 async function clearDeferredRefresh(
   supabase: SupabaseClient<Database>,
+  organizationId: string,
   externalPropertyId: string,
   refreshStartedAt: number,
 ): Promise<void> {
   const result = await supabase
     .from("beds24_deferred_refreshes")
     .delete()
+    .eq("organization_id", organizationId)
     .eq("external_property_id", externalPropertyId)
     .lte("requested_at", new Date(refreshStartedAt).toISOString());
   if (result.error) {
@@ -227,7 +231,7 @@ export function extractPriceWebhookSignal(body: unknown): PriceWebhookSignal | n
 }
 
 export type PriceWebhookResult =
-  | { handled: false; reason: "not_a_price_delivery" | "unknown_room" }
+  | { handled: false; reason: "not_a_price_delivery" | "unknown_room" | "home_unresolved" }
   | {
       handled: true;
       skipped: true;
@@ -281,13 +285,19 @@ export async function processBeds24PriceWebhook(args: {
 
   // roomId → 우리 방 → 건물. 모르는 방이면 **Beds24 를 부르지 않고 끝낸다**(저쪽과 같다) —
   // 남의 계정 웹훅이나 폐기된 방으로 API 크레딧을 쓰지 않기 위해서다.
-  let roomQuery = args.supabase
+  // 옛 주소(home)는 회사 id 없이 온다 — 기본 회사 방에서만 찾는다. 옛 주소를 없애는 0-C 마지막 정리 때 이 대체도 지운다.
+  const lookupOrganizationId = args.organizationId ?? getPlatformHomeOrganizationId();
+  if (!lookupOrganizationId) {
+    console.error("[beds24/price-webhook] home organization unresolved; price refresh skipped");
+    return { handled: false, reason: "home_unresolved" };
+  }
+  const roomResult = await args.supabase
     .from("rooms")
     .select("organization_id, properties(external_property_id)")
+    .eq("organization_id", lookupOrganizationId)
     .eq("external_provider", "beds24")
-    .eq("external_room_id", signal.externalRoomId);
-  if (args.organizationId) roomQuery = roomQuery.eq("organization_id", args.organizationId);
-  const roomResult = await roomQuery.maybeSingle();
+    .eq("external_room_id", signal.externalRoomId)
+    .maybeSingle();
 
   if (roomResult.error) {
     console.error("[beds24/price-webhook] room lookup failed", roomResult.error);

@@ -1,138 +1,110 @@
 /**
- * ESLint 규칙 `foldy/org-scoped-service-query` (PMS 0-F, 문서 17 §3-3 4번) — **경고만**.
+ * ESLint 규칙 `foldy/org-scoped-service-query` (PMS 0-F, 문서 17 §3-3 2번) — **오류**(4단계, 2026-12-07).
  *
- * 서비스 클라이언트(RLS 없음)로 조직 소유 표를 `.from("<표>")` 하는데 같은 체인에 조직 조건이 안 보이면 경고한다.
- * 조건으로 보는 것(한 조직으로 좁히는 것만): `.eq("organization_id", …)` · `.match({ organization_id })` ·
- * `.filter("organization_id", "eq", …)` · insert/upsert 값이 `organization_id` 키를 가진 객체 리터럴(같은 함수의 변수 초기값까지) ·
- * `orgScoped(...)` 수신자. `.in/.or` · 펼침 · 밖에서 온 값은 조건으로 보지 않는다(경고).
- * 일부러 조직을 넘는 길은 `.from` 줄(또는 바로 위 줄)에 `// org-scope: <연결 단위|사람 단위|플랫폼|부모로 확인> — <이유>` 를 단다.
- *
- * 편집기에서 바로 보이게 하는 얕은 검사다 — 진짜 문지기는 가드 테스트(`src/lib/__tests__/org-scoped-queries.test.ts`)와
- * 그 검사기(`src/lib/org-scope/analyze-org-scope.ts`, 변수 따라가기 · 도우미 함수 · 허용 목록까지 본다).
- * 표 목록은 생성 파일(`src/lib/org-scope/owned-tables.generated.ts`)을 글자로 읽는다(.mjs 에서 .ts 를 가져오지 못해서).
+ * 판정 · 목록을 따로 두지 않는다 — 가드 테스트(`src/lib/__tests__/org-scoped-queries.test.ts`)와 **같은 두 원본**을 읽는다:
+ *  - 판정: 검사기 `src/lib/org-scope/analyze-org-scope.ts` 의 `analyzeSource`(변수 · `.map` · 같은 파일 도우미까지 따라감)
+ *  - 허용: `src/lib/org-scope/allowlist.ts` 의 `ORG_SCOPE_ALLOWLIST`(파일 · 표 · 둘러싼 함수별 수) · `ORG_SCOPE_EXEMPTIONS`
+ * 그래서 「가드 테스트가 실패할 줄」만 편집기에서 바로 빨갛게 보인다. 오류가 나면: `orgScoped()` · `.eq("organization_id", …)` 로 고친다.
+ * 일부러 조직을 넘는 길이면 허용 목록에 판정 · 이유와 함께 적고 천장을 맞춘다(리뷰에서 보임).
+ * .ts 원본은 jiti 로 읽는다(.mjs 에서 .ts 를 바로 못 가져와서). 허용 목록을 고치면 편집기의 ESLint 서버를 다시 띄운다.
  */
-import { readFileSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createJiti } from "jiti";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const generated = readFileSync(path.join(here, "../src/lib/org-scope/owned-tables.generated.ts"), "utf8");
-
-function readTables(source) {
-  const owned = source.match(/ORG_OWNED_TABLES = \[([\s\S]*?)\] as const/);
-  const child = source.match(/ORG_CHILD_TABLES = \[([\s\S]*?)\] as const/);
-  const names = new Set();
-  for (const m of (owned?.[1] ?? "").matchAll(/"([a-z0-9_]+)"/g)) names.add(m[1]);
-  for (const m of (child?.[1] ?? "").matchAll(/table: "([a-z0-9_]+)"/g)) names.add(m[1]);
-  return names;
-}
-
-const TABLES = readTables(generated);
-const SERVICE_FACTORY = "getSupabaseServiceClient";
-const SERVICE_NAME_HINT = /service|admin(Client|Db)/i;
-const EXEMPT_RE = /org-scope:\s*(연결 단위|사람 단위|플랫폼|부모로 확인)\s*[—-]\s*\S/;
-
-function isCallTo(node, name) {
-  return node?.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === name;
-}
-
-/** 수신자가 서비스 클라이언트인가 — 팩토리 호출 · 그 결과를 받은 변수 · 이름 힌트. */
-function isServiceReceiver(node, sourceCode) {
-  if (isCallTo(node, SERVICE_FACTORY)) return true;
-  if (node.type === "AwaitExpression") return isServiceReceiver(node.argument, sourceCode);
-  if (node.type === "CallExpression" && node.callee.type === "MemberExpression" && node.callee.property.name === "schema") {
-    return isServiceReceiver(node.callee.object, sourceCode);
+/** 실제 경로(대소문자 · 심볼릭 링크 맞춤) — 이 Mac 은 `~/foldy` 와 `~/Foldy` 가 같은 곳이라, 안 맞추면 상대 경로가 `../` 가 되어 규칙이 조용히 꺼진다. */
+function canonical(p) {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
   }
-  if (node.type !== "Identifier") return false;
-  for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
-    const variable = scope.set.get(node.name);
-    if (!variable) continue;
-    for (const def of variable.defs) {
-      const init = def.type === "Variable" ? def.node.init : null;
-      if (init && isCallTo(init.type === "AwaitExpression" ? init.argument : init, SERVICE_FACTORY)) return true;
-    }
-    break;
-  }
-  return SERVICE_NAME_HINT.test(node.name);
 }
 
-function isOrgKey(p) {
-  return p.type === "Property" && ((p.key.type === "Identifier" && p.key.name === "organization_id") || (p.key.type === "Literal" && p.key.value === "organization_id"));
+const root = canonical(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const jiti = createJiti(import.meta.url);
+const { analyzeSource } = await jiti.import(path.join(root, "src/lib/org-scope/analyze-org-scope.ts"));
+const { ORG_OWNED_TABLES, ORG_CHILD_TABLES } = await jiti.import(path.join(root, "src/lib/org-scope/owned-tables.generated.ts"));
+const { ORG_SCOPE_ALLOWLIST, ORG_SCOPE_EXEMPTIONS } = await jiti.import(path.join(root, "src/lib/org-scope/allowlist.ts"));
+
+const TABLES = { owned: new Set(ORG_OWNED_TABLES), child: new Set(ORG_CHILD_TABLES.map((c) => c.table)) };
+const key = (file, table, fn) => `${file} | ${table} | ${fn ?? "(top)"}`;
+
+/** 저장소 기준 경로 — 검사기 · 가드 테스트가 보는 파일(src 안, 테스트 · org-scope 자신 제외)만. */
+export function repoPath(filename) {
+  const rel = path.relative(root, canonical(filename)).split(path.sep).join("/");
+  if (!rel.startsWith("src/") || rel.startsWith("src/lib/org-scope/")) return null;
+  if (/\.(test|spec)\.tsx?$/.test(rel) || rel.includes("/__tests__/") || rel.includes("/__mocks__/")) return null;
+  return rel;
 }
 
-/** 변수의 초기값(같은 파일 · 위쪽 스코프) — 못 찾으면 null. */
-function initOf(node, sourceCode) {
-  for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
-    const variable = scope.set.get(node.name);
-    if (!variable) continue;
-    const def = variable.defs.find((d) => d.type === "Variable");
-    return def?.node.init ?? null;
-  }
-  return null;
-}
-
-/** insert/upsert 값이 organization_id 키를 확실히 가진 리터럴인지 — 키 뒤 펼침 · 매개변수 · 함수 결과는 아니라고 본다. */
-function objectHasOrg(node, sourceCode, depth = 0) {
-  if (!node || depth > 3) return false;
-  if (node.type === "ArrayExpression") return node.elements.length > 0 && node.elements.every((el) => el && el.type !== "SpreadElement" && objectHasOrg(el, sourceCode, depth + 1));
-  if (node.type === "ObjectExpression") {
-    const at = node.properties.findLastIndex(isOrgKey);
-    return at >= 0 && !node.properties.slice(at + 1).some((p) => p.type === "SpreadElement");
-  }
-  if (node.type === "Identifier") return objectHasOrg(initOf(node, sourceCode), sourceCode, depth + 1);
-  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") return objectHasOrg(node.expression, sourceCode, depth);
-  return false;
-}
-
-/** `.from()` 호출부터 바깥으로 체인을 따라가며 조직 조건이 있는지 본다. */
-function chainHasOrgScope(fromCall, sourceCode) {
-  let node = fromCall;
-  while (node.parent?.type === "MemberExpression" && node.parent.object === node && node.parent.parent?.type === "CallExpression") {
-    const call = node.parent.parent;
-    const method = node.parent.property.name;
-    const first = call.arguments[0];
-    const orgColumn = first?.type === "Literal" && first.value === "organization_id";
-    if (method === "eq" && orgColumn) return true;
-    if (method === "filter" && orgColumn && call.arguments[1]?.type === "Literal" && call.arguments[1].value === "eq") return true;
-    if (method === "match" && first?.type === "ObjectExpression" && objectHasOrg(first, sourceCode)) return true;
-    if ((method === "insert" || method === "upsert") && objectHasOrg(first, sourceCode)) return true;
-    node = call;
-  }
-  return false;
-}
-
-/** `.from` 이 있는 줄 · 바로 윗줄의 주석만 — 문장 전체에 걸지 않는다(한 주석이 여러 체인을 덮지 않게). */
-function hasExemptComment(sourceCode, fromCall) {
-  const line = fromCall.callee.property.loc.start.line;
-  return sourceCode.getAllComments().some((c) => (c.loc.end.line === line - 1 || c.loc.start.line === line) && EXEMPT_RE.test(c.value));
-}
-
-const rule = {
-  meta: {
-    type: "problem",
-    docs: { description: "서비스 클라이언트로 조직 소유 표를 읽고 쓸 때 조직 조건(orgScoped · organization_id)을 요구한다" },
-    schema: [],
-    messages: {
-      unscoped:
-        "서비스 클라이언트로 조직 소유 표 \"{{table}}\" 를 조직 조건 없이 쓴다 — orgScoped(service, organizationId) 를 쓰거나, 일부러면 .from 줄(또는 바로 윗줄)에 `// org-scope: <연결 단위|사람 단위|플랫폼|부모로 확인> — <이유>` (문서 17 §3).",
-    },
-  },
-  create(context) {
-    const sourceCode = context.sourceCode;
-    return {
-      CallExpression(node) {
-        if (node.callee.type !== "MemberExpression" || node.callee.property.name !== "from") return;
-        const arg = node.arguments[0];
-        if (arg?.type !== "Literal" || typeof arg.value !== "string" || !TABLES.has(arg.value)) return;
-        const receiver = node.callee.object;
-        if (isCallTo(receiver, "orgScoped")) return;
-        if (!isServiceReceiver(receiver, sourceCode)) return;
-        if (chainHasOrgScope(node, sourceCode)) return;
-        if (hasExemptComment(sourceCode, node)) return;
-        context.report({ node: arg, messageId: "unscoped", data: { table: arg.value } });
+/**
+ * 규칙 만들기 — 기본은 실제 허용 목록, 테스트는 고정 목록을 넣는다(실제 목록 줄이 바뀌어도 규칙 테스트가 흔들리지 않게).
+ * @param {{ allowlist: ReadonlyArray<{ file: string; table: string; fn: string | null; count: number; verdict: string }>; exemptions: ReadonlyArray<{ file: string; table: string; fn: string | null; count: number }> }} lists
+ * @returns {import("eslint").Rule.RuleModule}
+ */
+export function createOrgScopeRule({ allowlist, exemptions }) {
+  // 「고침」 판정 줄은 허용이 아니다 — 고칠 줄이 목록에 남아 있으면 계속 오류로 보인다.
+  const ALLOWED = new Map(allowlist.filter((e) => !e.verdict.startsWith("고침")).map((e) => [key(e.file, e.table, e.fn), e]));
+  const PINNED_EXEMPTIONS = new Map(exemptions.map((e) => [key(e.file, e.table, e.fn), e.count]));
+  return {
+    meta: {
+      type: "problem",
+      docs: { description: "조직 소유 표를 조직 조건(orgScoped · organization_id) 없이 읽고 쓰는 것을 허용 목록 밖에서 막는다" },
+      schema: [],
+      messages: {
+        unscoped:
+          '조직 소유 표 "{{table}}" 를 조직 조건 없이 쓴다 — orgScoped(service, organizationId) · .eq("organization_id", …) 로 고친다. 일부러면 src/lib/org-scope/allowlist.ts 에 판정 · 이유를 적는다(문서 17 §3).',
+        overCount:
+          '조직 조건 없는 "{{table}}" 체인이 {{fn}} 에 {{actual}}개 — 허용 목록은 {{allowed}}개({{verdict}}). 새로 생긴 줄을 orgScoped() · .eq("organization_id", …) 로 고친다.',
+        badExemption: '`// org-scope:` 판정 "{{verdict}}" 가 허용 값이 아니거나 이유가 짧다(연결 단위 · 사람 단위 · 플랫폼 · 부모로 확인).',
+        unpinnedExemption: "`// org-scope:` 면제 주석은 ORG_SCOPE_EXEMPTIONS 에 고정된 것만 — 허용 목록(allowlist.ts)에 적는다.",
       },
-    };
-  },
-};
+    },
+    create(context) {
+      const file = repoPath(context.filename);
+      if (!file) return {};
+      return {
+        Program() {
+          const text = context.sourceCode.text;
+          if (!text.includes(".from(")) return;
+          const unscoped = new Map();
+          const exempted = new Map();
+          for (const f of analyzeSource(file, text, TABLES)) {
+            if (f.scoped) continue;
+            const loc = { line: f.line, column: 0 };
+            if (f.exempt?.invalid) {
+              context.report({ loc, messageId: "badExemption", data: { verdict: f.exempt.verdict } });
+              continue;
+            }
+            const bucket = f.exempt ? exempted : unscoped;
+            const k = key(f.file, f.table, f.functionName);
+            bucket.set(k, [...(bucket.get(k) ?? []), f]);
+          }
+          for (const [k, list] of unscoped) {
+            const entry = ALLOWED.get(k);
+            if (entry && list.length <= entry.count) continue;
+            for (const f of list) {
+              if (!entry) context.report({ loc: { line: f.line, column: 0 }, messageId: "unscoped", data: { table: f.table } });
+              else
+                context.report({
+                  loc: { line: f.line, column: 0 },
+                  messageId: "overCount",
+                  data: { table: f.table, fn: f.functionName ?? "(top)", actual: String(list.length), allowed: String(entry.count), verdict: entry.verdict },
+                });
+            }
+          }
+          for (const [k, list] of exempted) {
+            if (list.length <= (PINNED_EXEMPTIONS.get(k) ?? 0)) continue;
+            for (const f of list) context.report({ loc: { line: f.line, column: 0 }, messageId: "unpinnedExemption" });
+          }
+        },
+      };
+    },
+  };
+}
 
-export const orgScopePlugin = { rules: { "org-scoped-service-query": rule } };
+export const orgScopePlugin = {
+  rules: { "org-scoped-service-query": createOrgScopeRule({ allowlist: ORG_SCOPE_ALLOWLIST, exemptions: ORG_SCOPE_EXEMPTIONS }) },
+};

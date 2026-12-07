@@ -81,6 +81,10 @@ describe("조직 조건 가드 (PMS 0-F)", () => {
     expect(ORG_SCOPE_ALLOWLIST_CEILING).toBe(total);
   });
 
+  it("허용 목록에 「고침」 판정이 없다(3단계 끝 — ESLint 도 고침 줄은 허용하지 않는다)", () => {
+    expect(ORG_SCOPE_ALLOWLIST.filter((e) => e.verdict.startsWith("고침")).map((e) => key(e.file, e.table, e.fn))).toEqual([]);
+  });
+
   it("면제 주석 체인 = 고정 목록(파일 · 표 · 함수별 수) — 주석으로 천장을 우회하지 못한다", () => {
     const actual = new Map<string, number>();
     for (const f of analysis.findings) {
@@ -150,6 +154,15 @@ describe("검사기 판정 (작은 예)", () => {
   it("let q 로 나눠 붙인 조건도 따라간다", () => {
     const [f] = run(`let q = s.from("buildings").select("id");\n q = q.eq("organization_id", orgId);\n await q;`);
     expect(f.scoped).toBe(true);
+  });
+
+  it("조건부로만 붙는 조직 조건(if · 삼항 · &&)은 약한 조건 — 다른 쪽이 쿼리를 안 쓰는 삼항은 조건 있음", () => {
+    const viaIf = run(`let q = s.from("buildings").select("id");\n if (orgId) q = q.eq("organization_id", orgId);\n await q;`)[0];
+    expect(viaIf).toMatchObject({ scoped: false });
+    expect(viaIf.weakScope).toContain("조건부");
+    expect(run(`const q = s.from("buildings").select("id");\n await (orgId ? q.eq("organization_id", orgId) : q);`)[0].scoped).toBe(false);
+    expect(run(`let q = s.from("buildings").select("id");\n orgId && (q = q.eq("organization_id", orgId));\n await q;`)[0].scoped).toBe(false);
+    expect(run(`const q = s.from("buildings").select("id");\n const r = orgId ? await q.eq("organization_id", orgId) : { data: [] };`)[0].scoped).toBe(true);
   });
 
   it("// org-scope: 면제 주석을 읽고, 모르는 판정은 invalid", () => {

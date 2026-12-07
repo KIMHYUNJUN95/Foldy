@@ -6,12 +6,12 @@ import { orgScopePlugin } from "./eslint-rules/org-scope.mjs";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // PMS 0-F: 서비스 클라이언트로 조직 소유 표를 조직 조건 없이 쓰면 경고(문서 17 §3-3 4번). 경고만 — 문지기는 가드 테스트.
+  // PMS 0-F 4단계: 조직 소유 표를 조직 조건 없이 쓰면 오류(문서 17 §3-3 2번). 가드 테스트와 같은 검사기 · 허용 목록을 읽는다.
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/**/__tests__/**", "src/**/*.test.{ts,tsx}", "src/lib/org-scope/**"],
     plugins: { foldy: orgScopePlugin },
-    rules: { "foldy/org-scoped-service-query": "warn" },
+    rules: { "foldy/org-scoped-service-query": "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

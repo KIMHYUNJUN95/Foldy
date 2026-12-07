@@ -35,7 +35,7 @@ export function NotificationBell({
   labels: { title: string; markAll: string; viewAll: string; empty: string };
 }) {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<AdminNotifData>({ unread: 0, items: [], copy: null, userId: null });
+  const [data, setData] = useState<AdminNotifData>({ unread: 0, items: [], copy: null, userId: null, organizationId: null });
   const [reading, setReading] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -55,7 +55,7 @@ export function NotificationBell({
     };
   }, [reloadKey]);
   const reload = useCallback(() => setReloadKey((n) => n + 1), []);
-  useLiveRefresh(data.userId ? notificationLiveSources(data.userId) : [], reload);
+  useLiveRefresh(data.userId ? notificationLiveSources(data.userId, data.organizationId) : [], reload);
 
   useEffect(() => {
     if (!open) return;

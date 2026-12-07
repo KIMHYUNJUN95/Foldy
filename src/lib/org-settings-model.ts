@@ -119,14 +119,20 @@ export function resolveTranslationCaps(orgCap: number | null): TranslationCaps {
   return { orgCap: org, platformCap: platform };
 }
 
-export function translationBudgetAllows(input: {
-  globalUsed: number;
-  orgUsed: number;
-  add: number;
-  caps: TranslationCaps;
-}): boolean {
+export type TranslationLimit = "organization" | "platform";
+
+type TranslationBudgetInput = { globalUsed: number; orgUsed: number; add: number; caps: TranslationCaps };
+
+/** 막은 한도 — 공용 바닥이 먼저(그 회사가 어쩔 수 없는 한도라서), 아니면 회사 한도. 통과면 null. */
+export function translationBudgetBlockedBy(input: TranslationBudgetInput): TranslationLimit | null {
   const { globalUsed, orgUsed, add, caps } = input;
-  return globalUsed + add <= caps.platformCap && orgUsed + add <= caps.orgCap;
+  if (globalUsed + add > caps.platformCap) return "platform";
+  if (orgUsed + add > caps.orgCap) return "organization";
+  return null;
+}
+
+export function translationBudgetAllows(input: TranslationBudgetInput): boolean {
+  return translationBudgetBlockedBy(input) === null;
 }
 
 // ── 채용 지원서 대상 회사 · 프로젝트 ──────────────────────────────────────────────

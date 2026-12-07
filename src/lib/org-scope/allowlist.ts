@@ -13,12 +13,15 @@
  *  - 사람 단위: 조직과 무관하게 한 사람(user_id)의 소속 전부를 일부러 보는 곳.
  *  - 플랫폼: 조직 전부를 일부러 도는 크론 · 개발자 화면(`forEachOrganization` 후보).
  *  - 부모로 확인: organization_id 없는 자식 표 — 부모 행이 세션 조직인지 앞에서 확인했는지 본다.
- * 끝나는 조건(§3-6): 이 목록이 비고, 남는 길은 모두 `.from` 줄(또는 바로 윗줄)의
- * `// org-scope: <연결 단위|사람 단위|플랫폼|부모로 확인> — <이유>` 주석 + 아래 `ORG_SCOPE_EXEMPTIONS` 고정 목록으로 옮겨 간다.
- * 「부모로 확인」 주석은 어느 조직 조건 읽기로 부모 · id 를 확인했는지 이유에 적는다(8자 이상).
+ * 4단계(2026-12-07, §3-6): 이 목록이 **영구 원본**이다 — 면제 주석으로 옮기지 않고, ESLint 규칙 `foldy/org-scoped-service-query`
+ * (`eslint-rules/org-scope.mjs`, 오류)도 이 목록을 그대로 읽는다. 「고침」 판정 줄은 ESLint 가 허용으로 보지 않는다.
+ * 「부모로 확인」 이유에는 어느 조직 조건 읽기로 부모 · id 를 확인했는지 적는다.
  *
  * 처음 목록은 2026-12-07 검사 결과를 규칙 + 손 판정으로 나눈 것이다 — 「고침」 줄의 이유는 짧은 출발점일 뿐.
  * 3단계(2026-12-07) 끝: 「고침」 줄 0 — 고친 줄은 지우고, 남은 줄은 연결 단위 · 사람 단위 · 플랫폼 · 부모로 확인으로 다시 판정했다(천장 310 → 172 → 170).
+ * 4단계 리뷰(2026-12-07): `if (orgId) q = q.eq(organization_id)` 처럼 **조건부로만** 붙는 조직 조건을 약한 조건으로 바꿔 21줄이 새로 드러남 → 천장 +21(169 → 190, 새 버그 아님 — 원래 「값이 없으면 전체」였던 크론 · 연결 · 플랫폼 길).
+ * 4단계(2026-12-07): clearDeferredRefresh 에 회사 조건(천장 170 → 169).
+ * 4단계 마무리(2026-12-07): 감사 재분류 — 합류 막이 줄 2개 삭제(190 → 188) · 예전 주소 가격 웹훅 방 찾기를 기본 회사로 고정(188 → 187).
  */
 
 export type OrgScopeVerdict = "고침" | "고침(확인 필요)" | "연결 단위" | "사람 단위" | "플랫폼" | "부모로 확인";
@@ -38,7 +41,7 @@ export type OrgScopeAllowlistEntry = {
 };
 
 /** 허용 목록 체인 수 합의 천장 — 내리기만 한다(올리면 리뷰에서 막는다). */
-export const ORG_SCOPE_ALLOWLIST_CEILING = 170;
+export const ORG_SCOPE_ALLOWLIST_CEILING = 187;
 
 export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/task-report.ts", table: "task_updates", fn: "generateDailyReport", count: 2, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 본인 created_by 행만, 일지에 나가는 제목은 tasks 를 세션 조직으로 거른 읽기에서만 나온다" },
@@ -114,12 +117,16 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/beds24/credit-ledger.ts", table: "beds24_credit_usage", fn: "insert", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/credit-usage-read.ts", table: "beds24_credit_usage", fn: "readCallPage", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/integration-store.ts", table: "organization_integrations", fn: "isAccountActiveInOtherOrg", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/inventory-sync.ts", table: "properties", fn: "backfillBeds24InventoryMinimumStay", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(개발자 백필) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
+  { file: "src/lib/beds24/price-job-queue.ts", table: "beds24_price_jobs", fn: "hasPendingPriceJobs", count: 1, verdict: "플랫폼", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(달력 열기 after() 는 대기 작업 있음/없음 한 비트만 보고 워커를 깨움) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
+  { file: "src/lib/beds24/price-job-stale.ts", table: "beds24_price_jobs", fn: "expireStalePriceJobs", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(전역 가격 작업 대기열) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/price-job-targets.ts", table: "beds24_price_jobs", fn: "queuedPriceJobOrganizations", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "absorbSiblingJobs", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
-  { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "claimNextJob", count: 2, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "breakOrphanedWorkerLock", count: 1, verdict: "플랫폼", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(전역 가격 작업 워커) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
+  { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "claimNextJob", count: 3, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "recoverStuckJobs", count: 1, verdict: "플랫폼", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(전역 가격 작업 워커) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "runNextPriceJobInScope", count: 5, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/price-job-worker.ts", table: "room_daily_rates", fn: "patchLocalRates", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
-  { file: "src/lib/beds24/price-webhook.ts", table: "beds24_deferred_refreshes", fn: "clearDeferredRefresh", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/process-webhook-booking.ts", table: "properties", fn: "processBeds24WebhookBooking", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/process-webhook-booking.ts", table: "reservations", fn: "deleteStaleRowsForSameBooking", count: 2, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/property-rates-state.ts", table: "beds24_deferred_refreshes", fn: "readMissedContext", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
@@ -131,15 +138,22 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/beds24/reservation-lookup.ts", table: "reservations", fn: "cleanupActiveRowsForCancelledBooking", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/reservation-lookup.ts", table: "reservations", fn: "finalizeCancelledBookingConsistency", count: 3, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/reservations-backfill.ts", table: "external_reviews", fn: "recoverReservationsRoomLabels", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/reservations-backfill.ts", table: "properties", fn: "backfillBeds24Reservations", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(정합성 크론 · 개발자 백필) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/reservations-backfill.ts", table: "reservations", fn: "backfillBeds24Reservations", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/reservations-backfill.ts", table: "reservations", fn: "recoverReservationRoomLabelById", count: 2, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
-  { file: "src/lib/beds24/reservations-backfill.ts", table: "reservations", fn: "recoverReservationsRoomLabels", count: 3, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/reservations-backfill.ts", table: "reservations", fn: "recoverReservationsRoomLabels", count: 4, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/reservations-backfill.ts", table: "rooms", fn: "backfillBeds24Reservations", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/reservations-backfill.ts", table: "rooms", fn: "recoverReservationsRoomLabels", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(정합성 크론 · 개발자 백필) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/review-room-relink.ts", table: "external_reviews", fn: "relinkReviewRooms", count: 1, verdict: "연결 단위", area: "메시지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/room-blocks-sync.ts", table: "room_blocks", fn: "syncBeds24RoomBlocks", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(호출부 정합성 크론 · 가격 웹훅은 대상 조직을 넘김) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
+  { file: "src/lib/beds24/room-blocks-sync.ts", table: "rooms", fn: "syncBeds24RoomBlocks", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(호출부 정합성 크론 · 가격 웹훅은 대상 조직을 넘김) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/room-sync.ts", table: "properties", fn: "upsertPropertyByExternalId", count: 2, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/room-sync.ts", table: "rooms", fn: "syncBeds24PropertyRoomSnapshotForOrganization", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/sync-targets-server.ts", table: "organization_integrations", fn: "listBeds24Connections", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(크론 대상 목록 만들기) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/sync-targets-server.ts", table: "organization_settings", fn: "readFallbackByOrganization", count: 1, verdict: "연결 단위", area: "예약", reason: "연결 행에서 나온 조직 목록을 한 번에 읽어 조직별로 나눔(.in 은 그 목록만)" },
   { file: "src/lib/beds24/unverified-recheck.ts", table: "properties", fn: "loadMarkedBookings", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/unverified-recheck.ts", table: "reservations", fn: "loadMarkedBookings", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 재확인 — 조직 id 면 그 조직, 아니면 연결에서 나온 조직 목록(.in) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
+  { file: "src/lib/beds24/webhook-events.ts", table: "beds24_webhook_events", fn: "countReconcileTimeBudgetStreak", count: 1, verdict: "연결 단위", area: "나머지", reason: "정합성 크론 기록 — 조직 id 면 그 조직, 아니면 organization_id is null 행(조직 없는 수신 기록) · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/webhook-integration-auth.ts", table: "organization_integrations", fn: "loadIntegration", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/webhook-organization.ts", table: "properties", fn: "readMappedOrganizationIds", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/webhook-organization.ts", table: "rooms", fn: "readMappedOrganizationIds", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
@@ -160,16 +174,18 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/invite-codes-server.ts", table: "memberships", fn: "listManageableOrganizations", count: 1, verdict: "사람 단위", area: "나머지", reason: "내가 관리할 수 있는 조직 목록(user_id)" },
   { file: "src/lib/linen-returns.ts", table: "linen_return_record_items", fn: "hydrateRecords", count: 1, verdict: "부모로 확인", area: "청소", reason: "RLS 사용자 클라이언트 + 호출하는 네 곳이 모두 linen_return_records 를 세션 조직으로 거른 행만 넘긴다" },
   { file: "src/lib/lost-found-purge.ts", table: "lost_items", fn: "purgeDisposedLostItems", count: 1, verdict: "플랫폼", area: "나머지", reason: "폐기 분실물 정리 크론 — 모든 조직(행의 organization_id 로 경로 확인)" },
+  { file: "src/lib/notifications/attendance-reminders.ts", table: "attendance_sessions", fn: "runAttendanceReminders", count: 1, verdict: "플랫폼", area: "근태/급여", reason: "근태 알림 크론 전용(CRON_SECRET) — 조직 id 를 안 주면 모든 조직 · 조건부 .eq(organization_id)" },
+  { file: "src/lib/notifications/id-document-reminders.ts", table: "staff_id_documents", fn: "runIdDocumentExpiryReminders", count: 1, verdict: "플랫폼", area: "나머지", reason: "재류카드 만료 알림 크론 전용(CRON_SECRET) — 조직 id 를 안 주면 모든 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/notifications/task-reminders.ts", table: "task_occurrence_state", fn: "runTaskReminders", count: 1, verdict: "플랫폼", area: "나머지", reason: "할 일 알림 크론 — 모든 조직 task id 묶음" },
   { file: "src/lib/notifications/task-reminders.ts", table: "task_participants", fn: "runTaskReminders", count: 1, verdict: "플랫폼", area: "나머지", reason: "할 일 알림 크론 — 모든 조직 task id 묶음" },
+  { file: "src/lib/notifications/task-reminders.ts", table: "tasks", fn: "runTaskReminders", count: 2, verdict: "플랫폼", area: "나머지", reason: "할 일 알림 크론 전용(CRON_SECRET) — 조직 id 를 안 주면 모든 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/ops-stats.ts", table: "ops_stats_months", fn: "processDirtyOpsStats", count: 1, verdict: "플랫폼", area: "캘린더", reason: "1분 틱 — dirty 달을 조직 구분 없이 처리(행의 organization_id 사용)" },
-  { file: "src/lib/organization-switch-server.ts", table: "invite_codes", fn: "isBlockedCrossOrgJoin", count: 1, verdict: "플랫폼", area: "나머지", reason: "초대 코드로 대상 조직을 찾는 입구 — 코드가 조직을 정함(0-F 끝나면 지움)" },
   { file: "src/lib/organization-switch-server.ts", table: "memberships", fn: "hasActiveMembership", count: 1, verdict: "사람 단위", area: "나머지", reason: "초대 가입 전 active 소속이 있는지(user_id)" },
-  { file: "src/lib/organization-switch-server.ts", table: "memberships", fn: "isBlockedCrossOrgJoin", count: 1, verdict: "사람 단위", area: "나머지", reason: "초대 가입 전 내 active 소속 전부(user_id) — 다른 회사 가입 막기(0-F 끝나면 지움)" },
   { file: "src/lib/projects.ts", table: "project_participants", fn: "getProjectDetail", count: 1, verdict: "부모로 확인", area: "나머지", reason: "같은 함수가 projects 를 세션 조직으로 거른 읽기로 프로젝트를 찾은 뒤 그 id 로만 읽는다" },
   { file: "src/lib/projects.ts", table: "project_participants", fn: "getVisibleProjects", count: 1, verdict: "부모로 확인", area: "나머지", reason: "projectIds 는 바로 위 projects 를 세션 조직으로 거른 읽기에서 온다" },
   { file: "src/lib/projects.ts", table: "project_sections", fn: "getProjectDetail", count: 1, verdict: "부모로 확인", area: "나머지", reason: "같은 함수가 projects 를 세션 조직으로 거른 읽기로 프로젝트를 찾은 뒤 그 id 로만 읽는다" },
   { file: "src/lib/recruit/ingest.ts", table: "organization_settings", fn: "resolveRecruitTargetResult", count: 1, verdict: "연결 단위", area: "나머지", reason: "채용 연동 대상 조직 찾기(설정 하나) — 연결 단위" },
+  { file: "src/lib/review-translate.ts", table: "review_translations", fn: "sumMonthlyChars", count: 1, verdict: "플랫폼", area: "메시지", reason: "리뷰 번역 월 사용량 — 조직 id 없으면 전역 월 한도 합(글자 수만) · 조건부 .eq(organization_id)" },
   { file: "src/lib/slack/integration.ts", table: "organization_integrations", fn: "teamUsedByOtherOrganization", count: 1, verdict: "플랫폼", area: "나머지", reason: "같은 Slack 팀을 다른 조직이 쓰는지 일부러 전체 확인" },
   { file: "src/lib/staff-documents/retention.ts", table: "memberships", fn: "cleanupExpiredIdDocuments", count: 1, verdict: "플랫폼", area: "나머지", reason: "보관 기한 지난 서류 정리 크론 — 모든 조직" },
   { file: "src/lib/task-create.ts", table: "task_participants", fn: "createTaskRecord", count: 1, verdict: "부모로 확인", area: "나머지", reason: "같은 함수가 방금 organization_id = 세션 조직으로 넣은 tasks 행 id 로만 쓴다, 프로젝트는 getProjectDetail(세션 조직)로 확인" },
@@ -181,12 +197,13 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/tasks.ts", table: "task_updates", fn: "getTaskDetail", count: 1, verdict: "부모로 확인", area: "나머지", reason: "같은 함수가 tasks 를 세션 조직으로 거른 읽기로 작업을 찾은 뒤 그 id 로만 읽는다" },
   { file: "src/lib/user-management-access.ts", table: "memberships", fn: "actorCanOpenUserManagement", count: 1, verdict: "사람 단위", area: "나머지", reason: "내 소속 중 관리 가능한 곳이 있는지(user_id)" },
   { file: "src/lib/user-management-data.ts", table: "memberships", fn: "loadMemberPanel", count: 1, verdict: "사람 단위", area: "나머지", reason: "이 사람이 다른 조직에도 있는지 표시(일부러 다른 조직)" },
+  { file: "src/lib/user-management-data.ts", table: "memberships", fn: "loadUserDirectory", count: 1, verdict: "플랫폼", area: "나머지", reason: "조직 없는 플랫폼 세션(organization.id = platform)만 전체 소속 목록, 그 밖은 세션 조직 .eq · 조건부 .eq(organization_id)" },
 ];
 
 /**
  * 면제 주석(`// org-scope: <판정> — <이유>`)이 붙은 체인 — **고정 목록**(파일 · 표 · 함수별 수).
  * 주석은 천장을 우회하지 못한다: 가드 테스트가 이 목록과 실제 면제 수가 똑같은지 보고, 합은 `ORG_SCOPE_EXEMPTION_CEILING` 이하.
- * 면제를 새로 다는 일은 리뷰에서 이 목록 · 천장 변경으로 드러난다(4단계에서 허용 목록 줄을 옮겨 올 때 천장을 함께 올린다).
+ * 4단계 결정으로 허용 목록이 원본이라 이 목록은 0 · 천장 0 그대로 — 면제 주석을 달면 가드 · ESLint 가 막는다.
  */
 export type OrgScopeExemptionEntry = { file: string; table: string; fn: string | null; count: number; verdict: string };
 

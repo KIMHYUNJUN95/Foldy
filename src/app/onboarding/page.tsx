@@ -85,7 +85,7 @@ export default async function OnboardingPage({
       : queryLocale;
   const dictionary = getDictionary(locale);
   const errorMessage = params.error
-    ? (dictionary.onboarding.errors[params.error] ?? params.error)
+    ? (dictionary.onboarding.errors[params.error] ?? dictionary.onboarding.errors.network_error)
     : null;
 
   const o = dictionary.onboarding;

@@ -32,16 +32,36 @@ const noop = () => undefined;
 const subscribeNever = () => noop;
 
 /** 칸 모드(`stayops-pane`) 안에서는 띄우지 않는다 — 부모 창의 호스트가 이미 있고, 소리가 겹친다. */
-export function StaffCallHost({ userId, surface, copy }: { userId: string; surface: Surface; copy: StaffCallCopy }) {
+export function StaffCallHost({
+  userId,
+  organizationId,
+  surface,
+  copy,
+}: {
+  userId: string;
+  organizationId: string;
+  surface: Surface;
+  copy: StaffCallCopy;
+}) {
   const canRun = useSyncExternalStore(
     subscribeNever,
     () => !document.documentElement.hasAttribute("data-pane"),
     () => false,
   );
-  return canRun ? <StaffCallController userId={userId} surface={surface} copy={copy} /> : null;
+  return canRun ? <StaffCallController userId={userId} organizationId={organizationId} surface={surface} copy={copy} /> : null;
 }
 
-function StaffCallController({ userId, surface, copy }: { userId: string; surface: Surface; copy: StaffCallCopy }) {
+function StaffCallController({
+  userId,
+  organizationId,
+  surface,
+  copy,
+}: {
+  userId: string;
+  organizationId: string;
+  surface: Surface;
+  copy: StaffCallCopy;
+}) {
   const [flow, dispatch] = useReducer(staffCallFlowReducer, INITIAL_STAFF_CALL_FLOW);
   const [credentials, setCredentials] = useState<CallRoomCredentials | null>(null);
   const { screen } = flow;
@@ -56,7 +76,7 @@ function StaffCallController({ userId, surface, copy }: { userId: string; surfac
     }
   }, []);
 
-  const sources = useMemo(() => notificationLiveSources(userId), [userId]);
+  const sources = useMemo(() => notificationLiveSources(userId, organizationId), [userId, organizationId]);
   useLiveRefresh(sources, refresh);
 
   // 신호는 저장되지 않는다 — 처음 켰을 때 · 앱으로 돌아왔을 때 다시 읽어 놓친 호출을 잡는다(재접속은 useLiveRefresh 가 부른다).

@@ -66,7 +66,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             {children}
             {/* 직원 통화 받기(docs/product/46 §6) — 레이아웃에 붙여 화면을 옮겨도 통화가 이어진다. */}
             {session && hasOrganizationContext(session) && session.capabilities.includes("checkin.call") ? (
-              <StaffCallHost userId={session.user.id} surface="admin" copy={dictionary.checkinCall} />
+              <StaffCallHost userId={session.user.id} organizationId={session.organization.id} surface="admin" copy={dictionary.checkinCall} />
             ) : null}
           </BuildingNamesProvider>
         </Beds24CreditProvider>

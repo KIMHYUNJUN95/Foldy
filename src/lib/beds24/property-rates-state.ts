@@ -104,7 +104,8 @@ async function upsertState(
 ): Promise<void> {
   const result = await supabase
     .from("beds24_property_rates_state")
-    .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: "external_property_id" });
+    // 키에 회사를 넣는다(202612070201, PMS 0-F 4단계) — 다른 회사의 같은 건물 번호면 덮지 않고 기본 키 위반으로 실패한다.
+    .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: "organization_id,external_property_id" });
   if (result.error) {
     console.error(`[beds24/property-rates-state] ${label} failed`, {
       code: result.error.code,

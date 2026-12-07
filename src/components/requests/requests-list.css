@@ -1,11 +1,19 @@
 /* 요청 목록 화이트 리디자인(2026-10-13, 시안 Req-Phone · Fold · Tablet) — 글자 탭 · 토글 · 한 줄 행 */
 .rqw-tabs { display: flex; gap: 20px; /* HIG 2차(2026-10-20): 탭 아래 끝까지 긋던 선 없음 — 고른 탭 밑줄만 */ overflow-x: auto; scrollbar-width: none; }
 .rqw-tabs::-webkit-scrollbar { display: none; }
-.rqw-tabs button { flex: none; height: 40px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--text-3); cursor: pointer; white-space: nowrap; transition: color 150ms ease; }
-.rqw-tabs button { height: 44px; }
-.rqw-tabs button span { margin-left: 4px; font-variant-numeric: tabular-nums; }
-.rqw-tabs button.on { color: #16141f; font-weight: 600; box-shadow: inset 0 -2px 0 #16141f; }
-.rqw-tabs button.on span { color: #7a52e6; }
+/* 탭은 버튼(요청 종류 — 주소 쿼리) 또는 링크(리넨 · 리넨 화면의 요청 종류, 0-H 3/4) — 같은 모양. */
+.rqw-tabs button, .rqw-tabs a { flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--text-3); cursor: pointer; white-space: nowrap; text-decoration: none; transition: color 150ms ease; }
+.rqw-tabs button, .rqw-tabs a { height: 44px; }
+.rqw-tabs button span, .rqw-tabs a span { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.rqw-tabs button.on, .rqw-tabs a.on { color: #16141f; font-weight: 600; box-shadow: inset 0 -2px 0 #16141f; }
+.rqw-tabs button.on span, .rqw-tabs a.on span { color: #7a52e6; }
+.rqw-tabs__list { display: flex; flex: none; gap: 20px; }
+/* 리넨 화면에서 골라진 「리넨」(누를 것 없는 글자) — 탭과 같은 모양. */
+.rqw-tabs > span { flex: none; display: inline-flex; align-items: center; height: 44px; font-size: 15px; white-space: nowrap; }
+.rqw-tabs > span.on { color: #16141f; font-weight: 600; box-shadow: inset 0 -2px 0 #16141f; }
+/* 넘쳐서 오른쪽에 탭이 더 있을 때만 끝을 흐리게(use-tab-row-fade) — 「리넨」이 잘려 보이지 않고 밀 수 있다는 걸 보인다. */
+.rqw-tabs[data-fade-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+.rqw-tabs a:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; border-radius: 4px; }
 .rqw-bar { display: flex; align-items: center; gap: 8px; }
 /* 전체 | 내 요청 — 배경 없는 글자 탭(2026-11-27 unslop), 고른 쪽만 잉크 600 */
 .rqw-seg { display: flex; gap: 16px; }

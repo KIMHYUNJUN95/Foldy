@@ -18,9 +18,11 @@ type BuildingPickerProps = {
   copy: Dictionary["linenReturn"];
   locale: Locale;
   stats: Record<string, BuildingStat>;
+  /** 요청 화면 리넨 탭 안(0-H 3/4) — 큰 제목은 위 「요청」 머리가 맡아 여기선 한 줄 안내만. */
+  embedded?: boolean;
 };
 
-export function BuildingPicker({ buildings, copy, locale, stats }: BuildingPickerProps) {
+export function BuildingPicker({ buildings, copy, embedded = false, locale, stats }: BuildingPickerProps) {
   const buildingName = useBuildingName();
   const localized = useMemo(
     () =>
@@ -33,11 +35,15 @@ export function BuildingPicker({ buildings, copy, locale, stats }: BuildingPicke
 
   return (
     <div className="lnw">
-      <div className="lnw-head">
-        <span className="lnw-kick">{copy.eyebrow}</span>
-        <h1 className="lnw-title">{copy.pickerTitle}</h1>
-        <p className="lnw-sub">{copy.pickerSubtitle}</p>
-      </div>
+      {embedded ? (
+        <p className="lnw-sub is-embedded">{copy.pickerSubtitle}</p>
+      ) : (
+        <div className="lnw-head">
+          <span className="lnw-kick">{copy.eyebrow}</span>
+          <h1 className="lnw-title">{copy.pickerTitle}</h1>
+          <p className="lnw-sub">{copy.pickerSubtitle}</p>
+        </div>
+      )}
 
       {buildings.length === 0 ? (
         <div className="lnw-empty-state">

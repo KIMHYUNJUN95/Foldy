@@ -56,7 +56,7 @@ const FIELD_TEMPLATE: Record<
   ko: {
     cleaning: "{room} 청소 완료",
     maintenance: "{room} 유지보수 완료",
-    linen: "린넨 반품처리 및 등록 완료",
+    linen: "리넨 반품처리 및 등록 완료",
     order: "재고조사 및 주문요청 처리 완료",
   },
   ja: {

@@ -1,7 +1,6 @@
 import {
   CalendarRange,
   DoorOpen,
-  BedDouble,
   Bell,
   BellRing,
   Flag,
@@ -30,7 +29,6 @@ import {
   Sparkles,
   SprayCan,
   TrendingUp,
-  Undo2,
   UserCog,
   UserRoundCheck,
   UserSearch,
@@ -205,15 +203,6 @@ const mobileNavAnnouncements = {
   icon: BellRing,
 } as const satisfies NavigationItem;
 
-// 린넨 반품은 사이드 메뉴(와 고정 가능한 하단 바 풀)에 있고 기본
-// 하단 탭은 아니다. docs/product/19-linen-defect-workflow.md 참고.
-const mobileNavLinenReturn = {
-  id: "linen-return",
-  label: localizedNavigationLabels.mobile.linenReturn,
-  href: "/mobile/linen-return",
-  icon: BedDouble,
-} as const satisfies NavigationItem;
-
 // Todo / 공유 할 일 — 사이드 메뉴 항목 + 하단 바 고정 후보.
 // docs/product/18-todo-task-workflow.md 참고.
 const mobileNavTasks = {
@@ -297,7 +286,7 @@ export const mobileBottomNavigation = [
 ] as const satisfies readonly NavigationItem[];
 
 // Operational ordering: 진입점 → 일일 코어(예약·청소·할일·요청·근태) → 커뮤니케이션(공지 · 게시판 한 줄·제안함)
-// → 참조(린넨 반품·직원 목록). 버그 신고는 일부러 뺐다(사이드바 푸터, 로그아웃 옆).
+// → 참조(직원 목록). 리넨 반품은 0-H 3/4 부터 「요청」 줄 안 탭. 버그 신고는 일부러 뺐다(사이드바 푸터, 로그아웃 옆).
 export const mobileSidebarNavigation = [
   mobileNavHome,
   mobileNavCalendar,
@@ -311,7 +300,6 @@ export const mobileSidebarNavigation = [
   mobileNavAnnouncements,
   mobileNavSuggestions,
   mobileNavMessages,
-  mobileNavLinenReturn,
   {
     id: "directory",
     label: localizedNavigationLabels.mobile.directory,
@@ -446,6 +434,7 @@ export function canSeeFeatureNavItem(
 export const LEGACY_BOTTOM_TAB_IDS: Readonly<Record<string, string>> = {
   board: "announcements",
   complaints: "messages",
+  "linen-return": "requests",
 };
 
 /** 예전 id 를 새 id 로 바꾸고 중복을 뺀다(순서 유지 · 먼저 나온 쪽). 모르는 id 는 그대로 둔다 — 거르기는 부르는 쪽. */
@@ -516,6 +505,10 @@ export type MobileSectionTab = {
   href: string;
   capability?: Capability;
   feature?: FeatureKey;
+  /** 메뉴 숫자에 더하지 않는 탭 — 「처리할 것」이 아니라 알림용 숫자(오늘 리넨 기록 수). */
+  excludeFromBadge?: true;
+  /** 서랍 검색에서 이 탭 화면을 찾는 다른 말(예전 이름 등) — 화면에 그리지 않는다. */
+  searchAliases?: readonly LocalizedText[];
 };
 
 export const mobileNavSections = {
@@ -532,6 +525,22 @@ export const mobileNavSections = {
       capability: "guest_messages.view",
     },
     { id: "complaints", label: localizedNavigationLabels.mobile.complaintsShort, href: "/mobile/complaints" },
+  ],
+  // 요청 + 리넨(3/4) — 탭 줄은 새로 만들지 않고 요청 화면의 기존 글자 탭 줄 끝에 「리넨」을 붙인다(`RequestsFilterView` ·
+  // `RequestsLinenTabs`). 여기는 보이기 · 숫자 합 · 서랍 검색 · 경로 → 메뉴 판정에만 쓴다. 두 탭 모두 권한 키가 없다(전원).
+  requests: [
+    { id: "requests", label: localizedNavigationLabels.mobile.requests, href: "/mobile/requests" },
+    {
+      id: "linen-return",
+      label: localizedNavigationLabels.mobile.linen,
+      href: "/mobile/linen-return",
+      excludeFromBadge: true,
+      // 예전 메뉴 이름(「린넨 반품」)으로 찾아도 나오게.
+      searchAliases: [
+        { ko: "린넨", ja: "リンネン", en: "linens" },
+        { ko: "반품", ja: "返却", en: "return" },
+      ],
+    },
   ],
 } as const satisfies Record<string, readonly MobileSectionTab[]>;
 
@@ -574,7 +583,8 @@ export function presentMobileNavItems(items: readonly NavigationItem[], session:
  * 메시지를 못 보는 알바가 「메시지」로 찾으면 피드백 줄이 나오지 않게.
  */
 export function mobileSectionTabLabels(menuId: string, session: MobileNavSession): readonly LocalizedText[] {
-  return isMobileSectionId(menuId) ? visibleSectionTabs(menuId, session).map((tab) => tab.label) : [];
+  if (!isMobileSectionId(menuId)) return [];
+  return visibleSectionTabs(menuId, session).flatMap((tab) => [tab.label, ...(tab.searchAliases ?? [])]);
 }
 
 function pathMatches(pathname: string, href: string) {
@@ -613,7 +623,7 @@ export function resolveMobileSection(
 
 /**
  * 메뉴 숫자 — 합친 메뉴 한 줄은 품은 탭 화면 중 **이 사람에게 보이는 것**의 숫자만 더한다(공지 안 읽음 + 게시판 안 읽음).
- * 못 보는 탭 숫자는 빼고, 더할 게 없으면 그 줄 숫자를 지운다(메뉴 id 와 탭 id 가 같은 `messages` 도). 다른 키는 그대로.
+ * `excludeFromBadge` 탭(오늘 리넨 기록 수 — 알림용)도 빼고, 못 보는 탭 숫자는 빼고, 더할 게 없으면 그 줄 숫자를 지운다(메뉴 id 와 탭 id 가 같은 `messages` 도). 다른 키는 그대로.
  */
 export function mergeSectionBadges(
   badges: Partial<Record<string, number>>,
@@ -622,6 +632,7 @@ export function mergeSectionBadges(
   let out = badges;
   for (const menuId of Object.keys(mobileNavSections) as MobileSectionId[]) {
     const counts = visibleSectionTabs(menuId, session)
+      .filter((tab) => !tab.excludeFromBadge)
       .map((tab) => badges[tab.id])
       .filter((n): n is number => typeof n === "number");
     if (counts.length === 0 && badges[menuId] === undefined) continue;
@@ -670,12 +681,6 @@ export const adminNavigation = [
     label: localizedNavigationLabels.admin.lostFound,
     href: "/admin/lost-found",
     icon: Recycle,
-  },
-  {
-    id: "linen-return",
-    label: localizedNavigationLabels.admin.linenReturn,
-    href: "/admin/linen-return",
-    icon: Undo2,
   },
   {
     id: "orders",
@@ -829,7 +834,6 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   "cleaning-assign": "operations",
   maintenance: "operations",
   "lost-found": "operations",
-  "linen-return": "operations",
   orders: "operations",
   complaints: "operations",
   messages: "operations",
@@ -893,4 +897,47 @@ export function getNavigationLabel(item: NavigationItem, locale: Locale) {
 export function getNavigationTabLabel(item: NavigationItem, locale: Locale) {
   const short = item.shortLabel ? getLocalizedText(item.shortLabel, locale) : "";
   return short || getNavigationLabel(item, locale);
+}
+
+// ── 메뉴 합치기(0-H 3/4) — 관리자 화면 탭 ─────────────────────────────
+// 관리자 사이드바 한 줄(「비품 · 리넨」, id `orders`)이 화면 둘을 품는다. 주소는 그대로(`/admin/orders` · `/admin/linen-return`),
+// 두 화면 맨 위에 같은 탭 줄(`AdminSectionTabs`). 탭마다 그 화면의 권한 키 · 기능 스위치를 그대로 따른다 — 지금은 둘 다 없음(관리자 웹 전원).
+// docs/product/05-admin-web-ia.md 「비품 · 리넨」
+
+export type AdminSectionTab = {
+  id: string;
+  label: LocalizedText;
+  href: string;
+  capability?: Capability;
+  feature?: FeatureKey;
+};
+
+export const adminNavSections = {
+  orders: [
+    { id: "orders", label: localizedNavigationLabels.admin.ordersTab, href: "/admin/orders" },
+    { id: "linen-return", label: localizedNavigationLabels.admin.linenReturn, href: "/admin/linen-return" },
+  ],
+} as const satisfies Record<string, readonly AdminSectionTab[]>;
+
+export type AdminSectionId = keyof typeof adminNavSections;
+
+/** 이 사람 · 이 회사에서 보이는 관리자 화면 탭 — 둘 미만이면 빈 배열(탭 줄 숨김). 서버가 계산해 화면에 넘긴다. */
+export function resolveAdminSectionTabs(
+  menuId: AdminSectionId,
+  session: { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined,
+  locale: Locale,
+): { id: string; href: string; label: string }[] {
+  const visible = (adminNavSections[menuId] as readonly AdminSectionTab[]).filter(
+    (tab) => canSeeNavItem(tab, session?.capabilities) && canSeeFeatureNavItem(tab, session),
+  );
+  if (visible.length < 2) return [];
+  return visible.map((tab) => ({ id: tab.id, href: tab.href, label: getLocalizedText(tab.label, locale) }));
+}
+
+/** 이 경로가 관리자 합친 메뉴의 어느 탭 화면이면 그 메뉴 id(사이드바 줄을 켤 때 · 로딩 자리). 아니면 null. */
+export function adminSectionMenuIdForPath(pathname: string): AdminSectionId | null {
+  for (const [menuId, tabs] of Object.entries(adminNavSections) as [AdminSectionId, readonly AdminSectionTab[]][]) {
+    if (tabs.some((tab) => pathMatches(pathname, tab.href))) return menuId;
+  }
+  return null;
 }

@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { BuildingPicker } from "@/components/linen-return/building-picker";
+import { LinenRequestsHead } from "@/components/linen-return/linen-requests-head";
+import { resolveMobileSection } from "@/config/navigation";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getDictionary } from "@/lib/i18n";
 import {
@@ -52,13 +54,23 @@ export default async function LinenReturnPickerPage({ searchParams }: PageProps)
     navBadgesPromise,
   ]);
 
+  // 요청 화면의 리넨 탭(0-H 3/4) — 탭 줄이 보이면 「요청」 머리 · 탭 줄 아래에 건물 고르기.
+  const linenTab = resolveMobileSection("requests", session, locale).tabs.find((tab) => tab.id === "linen-return");
+
   return (
     // 넓은 화면(2026-10-05): 건물 카드 폰 2열 · 폴드 3열 · 태블릿 가로 4열(폭 전부).
-    <MobileShell activeItem="linen-return" badges={navBadges} split title={copy.eyebrow}>
+    <MobileShell
+      activeItem="requests"
+      badges={navBadges}
+      split
+      title={linenTab ? dict.mobile.requestsTitle : copy.eyebrow}
+    >
+      {linenTab ? <LinenRequestsHead dictionary={dict} linenLabel={linenTab.label} /> : null}
       <BuildingPicker
         buildingLabels={dict.cleaning.buildingLabels}
         buildings={buildings}
         copy={copy}
+        embedded={Boolean(linenTab)}
         locale={locale}
         stats={stats}
       />

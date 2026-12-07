@@ -184,6 +184,9 @@
    상세 품목 16 · 정보 15 · 등록 품목 · 합계 16 · 작은 안내 13 · 장부 나눔 버튼 · 고르기 15. 줄 사이 선은 이미 줄 사이에만. */
 .lnw-kick, .lnw-sub { font-size: 15px; }
 .lnw-bld { font-size: 34px; line-height: 41px; letter-spacing: -0.02em; }
+/* 요청 화면 리넨 탭 안(0-H 3/4) — 큰 제목은 위 「요청」이 맡아 건물 이름은 한 단계 작게. */
+.lnw-head.is-embedded .lnw-bld { font-size: 22px; line-height: 28px; }
+.lnw-sub.is-embedded { margin-top: 12px; }
 .lnw-link { font-size: 15px; }
 .lnw-row__d b { font-size: 15px; }
 .lnw-row__d span, .lnw-row__b span, .lnw-row__q small { font-size: 13px; }

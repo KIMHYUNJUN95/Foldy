@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ShoppingBag, ShoppingCart, Wrench } from "lucide-react";
 import { RequestsFilterView } from "@/components/requests/requests-filter-view";
+import { RequestsSectionHead } from "@/components/requests/requests-section-head";
+import { resolveMobileSection } from "@/config/navigation";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
 import "@/components/requests/requests-list.css";
@@ -65,32 +65,17 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
   ]);
 
   const navBadges = await navBadgesPromise;
+  // 리넨 탭(0-H 3/4) — 메뉴와 같은 판정으로 보일 때만 탭 줄 끝에 붙는다.
+  const linenTab = resolveMobileSection("requests", session, locale).tabs.find((tab) => tab.id === "linen-return");
 
   return (
     <MobileShell activeItem="requests" badges={navBadges} title={dictionary.mobile.requestsTitle} split>
       <LiveRefresh sources={requestLiveSources(session.organization.id)} />
       <SplitList detail="requests">
-        {/* 제목 · 한 줄 → 옅은 타일 셋(2026-11-27 unslop: 아이콘 옆 글자, 긴 말은 칸 안 두 줄). */}
-        <div className="rqw-head">
-          <h1>{dictionary.mobile.requestsHead.title}</h1>
-          <p>{dictionary.mobile.requestsHead.sub}</p>
-        </div>
-        <div className="rqw-quick">
-          <Link href="/mobile/lost-found/new">
-            <ShoppingBag aria-hidden="true" />
-            <span>{dictionary.mobile.requestsHead.lost}</span>
-          </Link>
-          <Link href="/mobile/maintenance/new">
-            <Wrench aria-hidden="true" />
-            <span>{dictionary.mobile.requestsHead.maintenance}</span>
-          </Link>
-          <Link href="/mobile/requests/orders/new">
-            <ShoppingCart aria-hidden="true" />
-            <span>{dictionary.mobile.requestsHead.order}</span>
-          </Link>
-        </div>
+        <RequestsSectionHead copy={dictionary.mobile.requestsHead} />
 
         <RequestsFilterView
+          linenTab={linenTab}
           filterLabels={{
             building: dictionary.cleaning.manualBuildingLabel,
             calendarApply: dictionary.mobile.calendarApply,

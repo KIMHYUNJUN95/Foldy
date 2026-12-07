@@ -66,17 +66,17 @@ describe("메뉴 합치기 0-H — 화면 탭 줄", () => {
     expect(mobileSectionMenuIdForPath("/mobile/board")).toBe("announcements");
     expect(mobileSectionMenuIdForPath("/mobile/board/abc/edit")).toBe("announcements");
     expect(mobileSectionMenuIdForPath("/mobile/boardx")).toBeNull();
-    expect(mobileSectionMenuIdForPath("/mobile/requests")).toBeNull();
+    expect(mobileSectionMenuIdForPath("/mobile/cleaning")).toBeNull();
   });
 
   it("메뉴 숫자는 공지 + 게시판, 다른 키는 그대로", () => {
-    expect(mergeSectionBadges({ announcements: 2, board: 3, requests: 1 }, staff)).toEqual({
+    expect(mergeSectionBadges({ announcements: 2, board: 3, cleaning: 1 }, staff)).toEqual({
       announcements: 5,
       board: 3,
-      requests: 1,
+      cleaning: 1,
     });
     expect(mergeSectionBadges({ board: 4 }, staff)).toMatchObject({ announcements: 4 });
-    const none = { requests: 1 };
+    const none = { cleaning: 1 };
     expect(mergeSectionBadges(none, staff)).toBe(none);
   });
 });

@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { ChevronRight, Plus } from "lucide-react";
 import { LinenLoadError } from "@/components/linen-return/linen-load-error";
 import { LinenBuildingSwitch } from "@/components/linen-return/linen-building-switch";
+import { LinenRequestsHead } from "@/components/linen-return/linen-requests-head";
+import { resolveMobileSection } from "@/config/navigation";
 import { LinenReturnSuccess } from "@/components/linen-return/linen-return-success";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
@@ -90,7 +92,7 @@ export default async function LinenReturnListPage({ searchParams }: PageProps) {
     // 조회 실패를 「기록 없음」으로 보이지 않게 — 화면 안 안내 + 다시 시도.
     const navBadges = await navBadgesPromise.catch(() => undefined);
     return (
-      <MobileShell activeItem="linen-return" badges={navBadges} title={buildingLabel}>
+      <MobileShell activeItem="requests" badges={navBadges} title={buildingLabel}>
         <LinenLoadError copy={copy} retryHref={`/mobile/linen-return/list?building=${encodeURIComponent(building)}`} />
       </MobileShell>
     );
@@ -108,14 +110,22 @@ export default async function LinenReturnListPage({ searchParams }: PageProps) {
   }));
 
   const buildingParam = encodeURIComponent(building);
+  // 요청 화면의 리넨 탭(0-H 3/4) — 탭 줄이 보이면 「요청」 머리 · 탭 줄 아래, 건물 이름은 작은 제목으로.
+  const linenTab = resolveMobileSection("requests", session, locale).tabs.find((tab) => tab.id === "linen-return");
 
   return (
-    <MobileShell activeItem="linen-return" badges={navBadges} title={buildingLabel} split>
+    <MobileShell
+      activeItem="requests"
+      badges={navBadges}
+      title={linenTab ? dict.mobile.requestsTitle : buildingLabel}
+      split
+    >
       <SplitList detail="linen">
+        {linenTab ? <LinenRequestsHead dictionary={dict} linenLabel={linenTab.label} /> : null}
         {/* 화이트 리디자인(2026-10-14, 시안 Linen-Phone · Linen-Tablet): 상자 없는 머리(건물 이름을 눌러 바꾸기) · 이번 달 숫자 · 한 줄 기록 · 등록 단추. */}
         <div className="lnw">
-          <div className="lnw-head">
-            <span className="lnw-kick">{copy.eyebrow}</span>
+          <div className={linenTab ? "lnw-head is-embedded" : "lnw-head"}>
+            {linenTab ? null : <span className="lnw-kick">{copy.eyebrow}</span>}
             <LinenBuildingSwitch buildings={buildingOptions} copy={copy} current={building} currentLabel={buildingLabel} />
           </div>
           <div className="lnw-kpis">

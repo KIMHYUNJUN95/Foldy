@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { adminNavigation, getNavigationLabel } from "@/config/navigation";
 import { requireAdminSession } from "@/lib/admin-session";
 import { buildAdminExportMeta, compactRangePart, type AdminExportMeta } from "@/lib/admin-export-meta";
 import type { AdminReportExportResult, AdminWorkbookExportResult } from "@/lib/admin-export-result";
@@ -11,7 +10,7 @@ import {
   type AdminTableColumn,
   type AdminTableSheet,
 } from "@/lib/admin-table-workbook";
-import { getDictionary } from "@/lib/i18n";
+import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
 import { canProcessOrders } from "@/lib/order-permissions";
 import { isOrderItemTextWithinLimits, normalizeOrderQuantity, ORDER_ITEM_LIMITS } from "@/lib/order-item-rules";
 import { getOrgOrderRequests, parseOrderItems, type OrderRequestItem } from "@/lib/order-requests";
@@ -83,10 +82,8 @@ async function buildOrdersSheet(
     hour12: false,
   });
 
-  const navItem = adminNavigation.find((item) => item.id === "orders");
-  const title = navItem
-    ? getNavigationLabel(navItem, meta.locale)
-    : dictionary.mobile.quickActions.order;
+  // 메뉴 줄 이름은 「비품 · 리넨」(0-H 3/4)이라 파일 제목은 주문 탭 이름으로.
+  const title = getLocalizedText(localizedNavigationLabels.admin.ordersTab, meta.locale);
 
   return {
     sheetName: title,

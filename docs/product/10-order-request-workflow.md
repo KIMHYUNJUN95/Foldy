@@ -1,5 +1,10 @@
 ﻿# Order Request Workflow
 
+## 2026-12-07 메뉴 합치기 3/4 — PC 「비품 · 리넨」 (0-H, 커밋 전)
+
+- PC 사이드바 「주문/비품」 줄 이름이 「비품 · 리넨」으로 바뀌고, `/admin/orders` 맨 위에 「주문 | 리넨 반품」 탭 줄(공용 `AdminSectionTabs`)이 생겼다. 주문 화면 주소 · 보기 셋 · 권한은 그대로. 주문 내보내기 파일 제목은 「주문」(`admin.ordersTab`).
+- 모바일 주문은 그대로 「요청」 화면의 「비품 주문」 종류 탭 — 같은 탭 줄 끝에 「리넨」 탭이 붙었다(문서 16 「메뉴 합치기 3/4」).
+
 ## 화이트 리디자인 (2026-10-14, 시안 Order-PC · OrderCal-PC · OrderAll-PC · OrderAct-PC · OrderEdit-PC · OrderNew-Phone · OrderConfirm-Phone · OrderDetail-Phone · OrderOffice-Phone · OrderProcess-Phone · OrderReject-Phone · OrderCalSheet-Phone · Order-Fold · Order-Tablet)
 
 - **PC 보기 셋**(`orders-console.tsx`): **처리 중 · 배송 캘린더 · 전체 기록**(예전 현황 보드 · 목록·이력 · 배송 예정 · 완료). 예전 「완료」(주문 처리됨 + 거절)는 전체 기록의 상태 고르기로 합쳤다

@@ -1,5 +1,13 @@
 # Admin Dashboard IA
 
+## 2026-12-07 메뉴 합치기 3/4 — 「비품 · 리넨」 = 주문 | 리넨 반품 (0-H, 커밋 전)
+
+- 사이드바 「주문/비품」 줄(`id: "orders"`)의 이름을 **「비품 · 리넨」**(`備品・リネン` · `Supplies & linen`)으로, 「린넨 반품」 줄(`linen-return`)은 뺐다.
+- `/admin/orders` · `/admin/linen-return` 두 화면 맨 위(보기 줄 위)에 **「주문 | 리넨 반품」 탭 줄** — 공용 `src/components/admin/shared/admin-section-tabs.tsx`(작은 알약 링크, 고른 탭만 옅은 보라 바탕). 공용 탭이 없어 새로 만들었다(`UsersSectionTabs` 는 사용자 화면 전용 · `.lviews` 보기 고르기와 같은 모양이라 바로 아래 보기 줄과 겹쳐 보임). 탭 목록은 `navigation.ts` 의 `adminNavSections` · `resolveAdminSectionTabs()`(권한 · 기능 스위치 거름, 2개 미만이면 줄 없음). 지금 두 화면 모두 관리자 세션만 보면 열려 탭은 둘 다 보인다.
+- 두 주소 그대로 · 두 화면 모두 `activeItem="orders"`, 위 줄 제목 「비품 · 리넨」. 로딩 자리(`admin-route-loading.tsx`)는 `adminSectionMenuIdForPath()` 로 같은 줄을 켠다.
+- 주문 내보내기(Excel · PDF) 제목은 메뉴 이름 대신 탭 이름 「주문」(`admin.ordersTab`).
+- 탭에 숫자는 없다(시안의 「주문 3」은 그리지 않음 — 화면 안 요약 카드가 같은 숫자를 보여 줌).
+
 ## 2026-12-07 회사별 기능 스위치(D11 · `organization_features`)
 
 - 관리자 사이드바도 `canSeeFeatureNavItem` 으로 거른다 — 채용(`recruit`) · 반복 업무/할 일 콘솔(`tasks`). 주소 직접 열기(`/admin/recruit` · `/admin/tasks`)는 `/admin` 으로 보낸다.
@@ -1141,7 +1149,7 @@ PC 에서 가입하면 `/onboarding` 이 **모바일 마법사가 아니라 한 
   (기간 내 **품목별 수량 대조표**와 **Excel/PDF 내보내기**는 2026-07-30 결정으로 범위에 포함됐다 —
   아래 참고.)
 
-**구현 완료 (2026-07-30).** 라우트 `/admin/linen-return`, 사이드바 운영 그룹의 `린넨 반품`.
+**구현 완료 (2026-07-30).** 라우트 `/admin/linen-return`, 사이드바 운영 그룹의 `린넨 반품`(2026-12-07 0-H 3/4 부터 「비품 · 리넨」 줄 안 「리넨 반품」 탭).
 
 - **뷰 2개.** 「기록」(반품 한 건 = 한 행) / 「품목별 수량」(같은 조건의 품목별 대조표). 다른 콘솔의
   `.cviewbar` + `.lviews` 뷰 전환 패턴을 그대로 쓴다.

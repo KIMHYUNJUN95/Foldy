@@ -18,10 +18,12 @@ export const localizedNavigationLabels = {
     // 어드민 사이드바는 폭이 넉넉해 풀네임을 쓴다 — 모바일은 아래 축약형.
     complaints: { ko: "게스트 피드백", ja: "ゲストフィードバック", en: "Guest Feedback" },
     dashboard: { ko: "대시보드", ja: "ダッシュボード", en: "Dashboard" },
-    linenReturn: { ko: "린넨 반품", ja: "リネン返却", en: "Linen Return" },
+    linenReturn: { ko: "리넨 반품", ja: "リネン返却", en: "Linen Return" },
     lostFound: { ko: "분실물", ja: "遺失物", en: "Lost & Found" },
     maintenance: { ko: "수리/점검", ja: "修理/点検", en: "Maintenance" },
-    orders: { ko: "주문/비품", ja: "注文/備品", en: "Orders" },
+    // 메뉴 합치기(0-H 3/4) — 사이드바 한 줄이 주문 · 리넨 반품 두 화면을 품는다(id `orders` 그대로). 화면 탭 이름은 `ordersTab`.
+    orders: { ko: "비품 · 리넨", ja: "備品・リネン", en: "Supplies & linen" },
+    ordersTab: { ko: "주문", ja: "注文", en: "Orders" },
     recruit: { ko: "채용", ja: "採用", en: "Recruiting" },
     recurringWork: { ko: "투두이스트", ja: "Todoist", en: "Todoist" },
     settings: { ko: "설정", ja: "設定", en: "Settings" },
@@ -58,7 +60,9 @@ export const localizedNavigationLabels = {
     integrations: { ko: "연결", ja: "連携", en: "Connections" },
     home: { ko: "홈", ja: "ホーム", en: "Home" },
     opsCalendar: { ko: "판매 캘린더", ja: "販売カレンダー", en: "Sales Calendar" },
-    linenReturn: { ko: "린넨 반품", ja: "リネン返却", en: "Linen Return" },
+    linenReturn: { ko: "리넨 반품", ja: "リネン返却", en: "Linen Return" },
+    // 요청 화면 탭 줄 끝 「리넨」(0-H 3/4) — 리넨 반품 화면으로 간다.
+    linen: { ko: "리넨", ja: "リネン", en: "Linen" },
     tasks: { ko: "투두이스트", ja: "Todoist", en: "Todoist" },
     requests: { ko: "요청", ja: "リクエスト", en: "Requests" },
     suggestions: { ko: "제안함", ja: "提案箱", en: "Suggestions" },
@@ -8633,8 +8637,9 @@ const FALLBACK_DICTIONARY = {
     homeGuestUnknown: "Guest",
     ready: "Ready",
     requestsTitle: "Requests",
+    requestsTabsLabel: "Request types",
     // 화이트 리디자인(2026-10-14, 시안 Req-Phone): 요청 화면 머리 · 새로 만들기 세 타일
-    requestsHead: { title: "Requests", sub: "Repairs · lost & found · orders in one place", lost: "Report lost item", maintenance: "Report repair", order: "Order supplies" },
+    requestsHead: { title: "Requests", sub: "Repairs · lost & found · orders · linen in one place", lost: "Report lost item", maintenance: "Report repair", order: "Order supplies" },
     snapshotDescription: "Operational snapshot",
     snapshotTitle: "Snapshot",
     today: "Today",
@@ -15862,7 +15867,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "cleaning.assign": "청소 배정 화면에서 시프트 신청자를 방에 넣고 빼요. 배정 규칙 · 고정 인력 설정, 대신 넣기, 취소 요청 처리, 못 한 방 미루기도 해요.",
             "cleaning.assign_swap": "청소 배정 화면에서 배정된 두 사람의 방 · 건물을 서로 바꾸거나, 방이 없는 신청자에게 넘겨요. 「청소 — 방 배정」도 있어야 해요.",
             "cleaning.force_complete": "직원이 완료를 누르지 못한 방을 관리자가 대신 완료 처리하거나 「청소 안 함」으로 닫아요.",
-            "linen.manage": "다른 사람이 등록한 린넨 불량 · 반품 기록까지 고치고 지우며, 린넨 품목을 관리해요. 끄면 내가 등록한 기록만 고칠 수 있어요.",
+            "linen.manage": "다른 사람이 등록한 리넨 불량 · 반품 기록까지 고치고 지우며, 리넨 품목을 관리해요. 끄면 내가 등록한 기록만 고칠 수 있어요.",
             "maintenance_status_change": "수리 요청을 처리 중 · 완료로 바꾸고 완료 사진을 올려요. 끄면 수리 요청을 쓰고 보기만 해요.",
             "lost_found.handle": "분실물의 상태를 바꾸고 보관 · 반환(우편 · 직접 등)을 처리해요. 끄면 분실물을 등록하고 보기만 해요.",
             "order_processor": "주문 · 비품 요청을 처리해요(상태 · 배송일 · 관리자 메모). 끄면 주문을 요청하고 보기만 해요.",
@@ -16095,8 +16100,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
               desc: "다른 사람의 청소를 대신 완료",
             },
             "linen.manage": {
-              label: "린넨 반품 — 전체 관리",
-              desc: "남이 등록한 린넨 반품 기록도 수정 · 삭제",
+              label: "리넨 반품 — 전체 관리",
+              desc: "남이 등록한 리넨 반품 기록도 수정 · 삭제",
             },
             "property_info.edit": {
               label: "건물 — 운영 정보 편집",
@@ -18021,7 +18026,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       },
     },
     linenReturn: {
-      eyebrow: "린넨 반품",
+      eyebrow: "리넨 반품",
       // 화이트 리디자인(2026-10-14, 시안 Linen-Phone · LinenNew-Phone · LinenBld · LinenLedger · LinenDetail · LinenDone)
       wMonthQty: "이번 달 반품",
       wRecordsLabel: "기록",
@@ -18177,7 +18182,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       },
       console: {
         intro:
-          "현장에서 등록된 린넨 반품 기록을 확인하고 관리합니다. 새 반품 등록은 현장 모바일 앱에서 진행합니다.",
+          "현장에서 등록된 리넨 반품 기록을 확인하고 관리합니다. 새 반품 등록은 현장 모바일 앱에서 진행합니다.",
         mobileBadge: "현장 모바일 등록",
         vRecords: "기록",
         vItems: "품목별 수량",
@@ -18210,7 +18215,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         errT: "기록을 불러오지 못했습니다",
         errS: "일시적인 네트워크 오류입니다. 잠시 후 다시 시도해 주세요.",
         retry: "다시 시도",
-        pKicker: "린넨 반품 기록",
+        pKicker: "리넨 반품 기록",
         pEditKicker: "기록 수정",
         pRecordInfo: "기록 정보",
         pRegisteredAt: "등록 일시",
@@ -18260,7 +18265,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         ePhotoCompress: "사진을 준비하지 못했어요. 다른 사진으로 해 주세요.",
         colNote: "메모",
         colKinds: "품목 수",
-        exportRecordsTitle: "린넨 반품 기록",
+        exportRecordsTitle: "리넨 반품 기록",
         exportItemsTitle: "품목별 수량",
         // 화이트 리디자인(2026-10-14, 시안 Linen-PC · LinenItems-PC · LinenEdit-PC)
         wSummaryLine: "기록 {n}건",
@@ -18389,7 +18394,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       calendarMapAccessKindDoorPassword: "도어 비밀번호",
       calendarMapAccessKindKeyBox: "키박스",
       calendarMapAccessKindKeyBoxPassword: "키박스 비밀번호",
-      calendarMapAccessKindLinenStorageEntrancePassword: "린넨 창고 입구 비밀번호",
+      calendarMapAccessKindLinenStorageEntrancePassword: "리넨 창고 입구 비밀번호",
       calendarMapAccessKindRoomPassword: "객실 비밀번호",
       calendarMapAccessKindStorage: "창고",
       calendarMapAccessKindStoragePassword: "창고 비밀번호",
@@ -19034,8 +19039,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       homeGuestUnknown: "게스트",
       ready: "준비됨",
       requestsTitle: "요청 목록",
+      requestsTabsLabel: "요청 종류",
       // 화이트 리디자인(2026-10-14, 시안 Req-Phone): 요청 화면 머리 · 새로 만들기 세 타일
-      requestsHead: { title: "요청", sub: "수리/점검 · 분실물 · 주문을 한곳에서", lost: "분실물 신고", maintenance: "수리 신고", order: "주문 요청" },
+      requestsHead: { title: "요청", sub: "수리/점검 · 분실물 · 주문 · 리넨을 한곳에서", lost: "분실물 신고", maintenance: "수리 신고", order: "주문 요청" },
       snapshotDescription: "오늘 운영 흐름과 빠른 작업을 확인합니다.",
       snapshotTitle: "운영 현황",
       today: "오늘",
@@ -29374,8 +29380,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       homeGuestUnknown: "ゲスト",
       ready: "準備完了",
       requestsTitle: "リクエスト",
+      requestsTabsLabel: "リクエストの種類",
       // 화이트 리디자인(2026-10-14, 시안 Req-Phone): 요청 화면 머리 · 새로 만들기 세 타일
-      requestsHead: { title: "リクエスト", sub: "修理/点検 · 忘れ物 · 注文をひとつに", lost: "忘れ物を報告", maintenance: "修理を報告", order: "備品を注文" },
+      requestsHead: { title: "リクエスト", sub: "修理/点検 · 忘れ物 · 注文 · リネンをひとつに", lost: "忘れ物を報告", maintenance: "修理を報告", order: "備品を注文" },
       snapshotDescription: "本日の運営フローとクイックアクションを確認します。",
       snapshotTitle: "運営状況",
       today: "今日",

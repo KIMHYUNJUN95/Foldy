@@ -61,7 +61,7 @@ export default async function LinenReturnNewPage({ searchParams }: PageProps) {
 
   return (
     <MobileShell
-      activeItem="linen-return"
+      activeItem="requests"
       badges={navBadges}
       hideBottomNav
       title={copy.createTitle}

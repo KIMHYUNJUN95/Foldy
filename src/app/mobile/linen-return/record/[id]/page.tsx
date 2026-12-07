@@ -57,7 +57,7 @@ export default async function LinenReturnDetailPage({ params, searchParams }: Pa
     const dictOnFail = getDictionary(session.user.preferredLanguage);
     const badgesOnFail = await navBadgesPromise.catch(() => undefined);
     return (
-      <MobileShell activeItem="linen-return" badges={badgesOnFail} title={dictOnFail.linenReturn.detailTitle}>
+      <MobileShell activeItem="requests" badges={badgesOnFail} title={dictOnFail.linenReturn.detailTitle}>
         <LinenLoadError
           copy={dictOnFail.linenReturn}
           retryHref={`/mobile/linen-return/record/${encodeURIComponent(id)}${query.building ? `?building=${encodeURIComponent(query.building)}` : ""}`}
@@ -81,7 +81,7 @@ export default async function LinenReturnDetailPage({ params, searchParams }: Pa
   const editHref = `/mobile/linen-return/record/${record.id}/edit?building=${encodeURIComponent(record.buildingName)}`;
 
   return (
-    <MobileShell activeItem="linen-return" badges={navBadges} title={copy.detailTitle}>
+    <MobileShell activeItem="requests" badges={navBadges} title={copy.detailTitle}>
       {/* 화이트 리디자인(2026-10-14, 시안 LinenDetail-Phone): 위 한 줄(건물 · 린넨 반품 · 휴지통) → 등록 시각 → 「누가 등록」 →
           품목 줄 · 합계 → 사진 → 메모 → 기록 수정. 상자 · 아바타 · 「…」 메뉴 제거. */}
       <div className="lnw lnw-detail">

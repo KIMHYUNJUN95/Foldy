@@ -137,7 +137,7 @@ export default async function LinenReturnLedgerPage({ searchParams }: PageProps)
 
   if (loadFailed) {
     return (
-      <MobileShell activeItem="linen-return" badges={navBadges} title={copy.ledgerTitle}>
+      <MobileShell activeItem="requests" badges={navBadges} title={copy.ledgerTitle}>
         <LinenLoadError copy={copy} retryHref={retryHref} />
       </MobileShell>
     );
@@ -145,7 +145,7 @@ export default async function LinenReturnLedgerPage({ searchParams }: PageProps)
 
   return (
     // 넓은 화면(2026-10-05): 태블릿 가로는 왼쪽 장부 · 오른쪽 그 기록의 상세 칸(`SplitList` — 린넨 기록 목록과 같다).
-    <MobileShell activeItem="linen-return" badges={navBadges} split title={copy.ledgerTitle}>
+    <MobileShell activeItem="requests" badges={navBadges} split title={copy.ledgerTitle}>
       <SplitList detail="linen">
       {/* 화이트 리디자인(2026-10-14, 시안 LinenLedger-Phone): 건물 · 「장부」 + 달 이동(가운데 누르면 기간 고르기). */}
       <div className="lnw">

@@ -64,7 +64,7 @@ export default async function LinenReturnEditPage({ params, searchParams }: Page
 
   return (
     <MobileShell
-      activeItem="linen-return"
+      activeItem="requests"
       badges={navBadges}
       hideBottomNav
       title={copy.editAction}

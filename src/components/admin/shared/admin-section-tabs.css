@@ -1,0 +1,6 @@
+/* 합친 메뉴 탭 줄(0-H) — 고른 탭만 옅은 보라 알약, 나머지는 글자만. 왼쪽 막대 · 테두리 없음. */
+.adm .adm-sectabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; }
+.adm .adm-sectabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--adm-muted); text-decoration: none; transition: background-color 150ms ease, color 150ms ease; }
+.adm .adm-sectabs a:hover { color: #16141f; background: #f4f4f7; }
+.adm .adm-sectabs a.on { color: #5b3cc4; background: #f1ecfd; }
+.adm .adm-sectabs a:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }

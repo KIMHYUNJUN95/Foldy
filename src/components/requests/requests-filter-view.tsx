@@ -25,6 +25,7 @@ import {
   deleteOrderRequest,
 } from "@/actions/request-delete";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { useTabRowFade } from "@/components/requests/use-tab-row-fade";
 import {
   DateRangeCalendar,
   type DateRangeValue,
@@ -236,6 +237,8 @@ type DeleteCopy = {
 
 type RequestsFilterViewProps = {
   buildingLabels: Record<string, string>;
+  /** 탭 줄 끝 「리넨」 링크(0-H 3/4) — 서버가 `resolveMobileSection("requests")` 로 보이는지 거른 것. 없으면 그리지 않는다. */
+  linenTab?: { href: string; label: string };
   currentUserId: string;
   /** 남이 쓴 요청 삭제 권한(`request.delete_any`, 역할 기본 + 개인 부여 · 차단) — 서버가 계산해 넘긴다. */
   canDeleteAny: boolean;
@@ -415,6 +418,7 @@ export function RequestsFilterView({
   orderRequests,
   orderCopy,
   deliveryCalendarCopy,
+  linenTab,
   roomCatalog,
   startDate,
 }: RequestsFilterViewProps) {
@@ -425,6 +429,8 @@ export function RequestsFilterView({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [deliveryCalOpen, setDeliveryCalOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const tabRowRef = useRef<HTMLDivElement>(null);
+  useTabRowFade(tabRowRef);
 
   // ── 삭제 상태 ──────────────────────────────────────────────────────────
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -968,7 +974,10 @@ export function RequestsFilterView({
     <div className="space-y-4">
       {/* 화이트 리디자인(2026-10-13, 시안 Req-Phone): 글자 탭(건수) → [전체 | 내가 등록] · 기간/필터 · (주문이면 납품 달력). */}
       <div className="space-y-3">
-        <div className="rqw-tabs" role="tablist">
+        {/* 리넨(0-H 3/4)은 같은 줄 끝의 보통 링크 — 새 탭 줄을 만들지 않는다. 종류 탭(tablist)과 역할을 섞지 않게 링크는 tablist 밖.
+            줄이 가로로 넘칠 수 있어 스와이프 뒤로가기를 끈다. */}
+        <div className="rqw-tabs" data-section-tabs="" data-swipe-back="off" ref={tabRowRef}>
+          <div className="rqw-tabs__list" role="tablist">
           {typeTabs.map((tab) => (
             <button
               key={tab.id}
@@ -982,6 +991,12 @@ export function RequestsFilterView({
               <span>{tab.count}</span>
             </button>
           ))}
+          </div>
+          {linenTab ? (
+            <Link href={linenTab.href} replace>
+              {linenTab.label}
+            </Link>
+          ) : null}
         </div>
 
         <div className="rqw-bar">

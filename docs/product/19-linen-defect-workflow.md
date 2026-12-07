@@ -1,5 +1,11 @@
 # Linen Defect Workflow
 
+## 2026-12-07 메뉴 합치기 3/4 (0-H, 커밋 전)
+
+- 모바일: 따로 있던 「린넨 반품」 메뉴 줄을 빼고 **「요청」 화면 탭 줄 끝의 「리넨」 탭**으로 옮겼다. 주소(`/mobile/linen-return/**`)는 그대로, 들어가면 「요청」 머리 · 탭 줄(리넨 골라짐) 아래 건물 고르기 / 건물 목록. 모든 리넨 화면이 「요청」 메뉴를 켠다. 예전 하단 탭 `linen-return` 은 `requests` 로 읽는다. 자세한 것은 문서 16 「메뉴 합치기 3/4」.
+- PC: 사이드바 「린넨 반품」 줄을 빼고 「비품 · 리넨」 줄 안 「주문 | 리넨 반품」 탭(`/admin/linen-return` 그대로). 문서 05 「메뉴 합치기 3/4」.
+- 이름: ko 화면 문구 「린넨」 → 「리넨」(메뉴 · 탭은 「리넨」, 화면 이름은 「리넨 반품」). DB · 권한 · 기록 방식은 그대로.
+
 Status: Mobile first slice implemented (2026-06-10). The dashboard record-management console is
 **implemented (2026-07-30)** at `/admin/linen-return`. Mobile linen return ledger is live under
 `/mobile/linen-return/*` (side-menu entry `linen-return`). See

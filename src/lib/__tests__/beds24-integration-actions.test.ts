@@ -93,7 +93,16 @@ vi.mock("@/lib/beds24/integration-status", async (importOriginal) => ({
     if (state.statusFails) throw new Error("beds24_status_read_failed:XX000");
     return state.rows
       .filter((r) => r.organizationId === organizationId && r.status !== "disconnected")
-      .map((r) => ({ id: r.id, purpose: r.purpose, status: r.status, propertyIds: ["1", "2"] }));
+      .map((r) => ({ id: r.id, purpose: r.purpose, status: r.status, propertyIds: ["1", "2"], lastWebhookAt: r.lastWebhookAt ?? null }));
+  },
+  // 실시간 받기 — 진짜 모양 함수(toBeds24WebhookSetupView)에 메모리 행을 넣는다. 비밀값 행 자체도 넘겨 「화면 모양에 안 새는지」 본다.
+  readBeds24WebhookSetup: async (organizationId: string, reservations: { lastWebhookAt: string | null }, url: string) => {
+    const mod = await importOriginal<typeof import("@/lib/beds24/integration-status")>();
+    const secret = state.secrets.get(`${organizationId}:webhook`);
+    const secretRow = secret
+      ? { last4: secret.slice(-4), updated_at: "2026-12-07T01:00:00.000Z", updated_by: "u1", decrypted_secret: secret, vault_secret_id: "v1" }
+      : null;
+    return mod.toBeds24WebhookSetupView({ secretRow, updatedByName: secret ? "김대표" : null, lastReceivedAt: reservations.lastWebhookAt, url });
   },
 }));
 
@@ -105,7 +114,7 @@ import {
   reconnectBeds24,
   setBeds24GuestMessagesFallback,
 } from "@/actions/beds24-integration";
-import { toBeds24ConnectionView } from "@/lib/beds24/integration-status";
+import { signalAfterSecret, toBeds24ConnectionView } from "@/lib/beds24/integration-status";
 
 const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
@@ -128,6 +137,9 @@ beforeEach(() => {
   state.fetchCalls = [];
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("BEDS24_GUEST_MESSAGES_CONNECT_ENABLED", "");
+  vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+  vi.stubEnv("APP_BASE_URL", "");
+  vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "");
   logSpies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
 });
 afterEach(() => {
@@ -163,6 +175,62 @@ describe("getBeds24IntegrationStatus — 보기 권한", () => {
     expect(await getBeds24IntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
     state.auth = { ok: true, session: session(undefined, "platform") };
     expect(await getBeds24IntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("실시간 받기: 예약용 연결 없으면 null · 있으면 설정 안 함 → 비밀 만든 뒤 끝 4자리 · 만든 사람 · 마지막 신호 · 절대 주소, 비밀값은 없다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.example.test/");
+    let result = await getBeds24IntegrationStatus();
+    expect(result.ok && result.status.webhook).toBeNull();
+
+    state.rows = [row(RES_ID, "reservations")];
+    result = await getBeds24IntegrationStatus();
+    expect(result.ok && result.status.webhook).toEqual({
+      configured: false,
+      last4: null,
+      updatedAt: null,
+      updatedByName: null,
+      lastReceivedAt: null,
+      url: `https://app.example.test/api/beds24/webhook/${RES_ID}`,
+    });
+
+    const issued = await issueBeds24WebhookSecretAction({ integrationId: RES_ID });
+    if (!issued.ok) throw new Error("issue failed");
+    state.rows[0].lastWebhookAt = "2026-12-07T02:00:00.000Z";
+    result = await getBeds24IntegrationStatus();
+    expect(result.ok && result.status.webhook).toEqual({
+      configured: true,
+      last4: issued.secret.slice(-4),
+      updatedAt: "2026-12-07T01:00:00.000Z",
+      updatedByName: "김대표",
+      lastReceivedAt: "2026-12-07T02:00:00.000Z",
+      url: `https://app.example.test/api/beds24/webhook/${RES_ID}`,
+    });
+    const text = JSON.stringify(result);
+    expect(text).not.toContain(issued.secret);
+    expect(text).not.toContain("vault_secret_id");
+    expect(text).not.toContain("decrypted_secret");
+  });
+
+  it("실시간 받기: 비밀값을 다시 만든 때보다 앞선 신호는 버린다(「아직 받은 신호 없음」) — 만든 뒤 신호는 그대로", async () => {
+    state.rows = [row(RES_ID, "reservations")];
+    const issued = await issueBeds24WebhookSecretAction({ integrationId: RES_ID });
+    if (!issued.ok) throw new Error("issue failed");
+    state.rows[0].lastWebhookAt = "2026-12-07T00:59:00.000Z"; // 비밀값 updated_at(01:00) 보다 앞 — 예전 비밀값으로 받은 신호
+    let result = await getBeds24IntegrationStatus();
+    expect(result.ok && result.status.webhook?.lastReceivedAt).toBeNull();
+    expect(result.ok && result.status.webhook?.configured).toBe(true);
+
+    state.rows[0].lastWebhookAt = "2026-12-07T01:00:00.000Z"; // 같은 때는 남긴다
+    result = await getBeds24IntegrationStatus();
+    expect(result.ok && result.status.webhook?.lastReceivedAt).toBe("2026-12-07T01:00:00.000Z");
+  });
+
+  it("signalAfterSecret: 앞선 신호 null · 뒤 신호 그대로 · 시각 없음/못 읽음은 그대로", () => {
+    expect(signalAfterSecret("2026-12-07T00:00:00Z", "2026-12-07T01:00:00Z")).toBeNull();
+    expect(signalAfterSecret("2026-12-07T02:00:00Z", "2026-12-07T01:00:00Z")).toBe("2026-12-07T02:00:00Z");
+    expect(signalAfterSecret(null, "2026-12-07T01:00:00Z")).toBeNull();
+    expect(signalAfterSecret("2026-12-07T02:00:00Z", null)).toBe("2026-12-07T02:00:00Z");
+    expect(signalAfterSecret("bad", "2026-12-07T01:00:00Z")).toBe("bad");
   });
 
   it("읽기 실패 → load_failed(오류 원문 안 돌려줌)", async () => {
@@ -211,9 +279,22 @@ describe("issueBeds24WebhookSecretAction — 연결 주소 웹훅 비밀(0-C-2a)
     expect(Buffer.from(result.secret, "base64url").length).toBeGreaterThanOrEqual(32);
     expect(result.last4).toBe(result.secret.slice(-4));
     expect(result.webhookPath).toBe(`/api/beds24/webhook/${RES_ID}`);
+    expect(result.webhookUrl).toBe(`/api/beds24/webhook/${RES_ID}`); // 기준 주소 설정 없음 → 경로만
     expect(result.headerName).toBe("x-beds24-webhook-secret");
     expect(state.secrets.get(`${ORG}:webhook`)).toBe(result.secret);
     for (const spy of logSpies) expect(JSON.stringify(spy.mock.calls)).not.toContain(result.secret);
+  });
+
+  it("기준 주소(NEXT_PUBLIC_APP_URL)가 있으면 webhookUrl 은 절대 주소(끝 / 정리) · 예전 필드 그대로", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.example.test/");
+    state.rows = [row(RES_ID, "reservations")];
+    const result = await issueBeds24WebhookSecretAction({ integrationId: RES_ID });
+    expect(result).toMatchObject({
+      ok: true,
+      webhookUrl: `https://app.example.test/api/beds24/webhook/${RES_ID}`,
+      webhookPath: `/api/beds24/webhook/${RES_ID}`,
+      headerName: "x-beds24-webhook-secret",
+    });
   });
 
   it("read 만 · 로그인 안 됨 · 플랫폼 세션 → forbidden · 아무것도 안 씀", async () => {

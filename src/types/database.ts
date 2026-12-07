@@ -6128,6 +6128,7 @@ export type Database = {
           last_success_at: string | null
           last_error_at: string | null
           last_error_code: string | null
+          last_webhook_at: string | null
           created_by: string | null
           created_at: string
           updated_at: string
@@ -6146,6 +6147,7 @@ export type Database = {
           last_success_at?: string | null
           last_error_at?: string | null
           last_error_code?: string | null
+          last_webhook_at?: string | null
           created_by?: string | null
           created_at?: string
           updated_at?: string
@@ -6164,6 +6166,7 @@ export type Database = {
           last_success_at?: string | null
           last_error_at?: string | null
           last_error_code?: string | null
+          last_webhook_at?: string | null
           created_by?: string | null
           created_at?: string
           updated_at?: string

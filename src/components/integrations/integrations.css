@@ -192,3 +192,63 @@
 @media (prefers-reduced-motion: reduce) {
   .itg-detail, .itg-scrim, .itg-modal, .itg-row, .itg-btn, .itg-card { animation: none !important; transition: none !important; }
 }
+
+/* 실시간 받기(웹훅 설정, 2026-12-07) — Beds24 상세 연결 표 아래. 문서 56 「실시간 받기」. */
+.wh-sec { display: grid; gap: 10px; }
+.wh-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wh-head h3 { margin: 0; font-size: 15px; font-weight: 650; text-wrap: balance; }
+.itg-sec .wh-p { margin: 0; color: #6b6878; font-size: 13.5px; line-height: 1.5; text-wrap: pretty; }
+.itg-sec > .wh-warn { margin: 0; color: #8a5a00; font-size: 13.5px; font-weight: 600; line-height: 1.5; text-wrap: pretty; }
+.itg-sec > .wh-warn:focus { outline: none; }
+.wh-list { display: grid; gap: 12px; margin-top: 2px; }
+.wh-row { display: grid; gap: 6px; min-width: 0; }
+.wh-row > b { font-size: 12.5px; font-weight: 600; color: #3d3a48; }
+.wh-val { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 4px 4px 12px; border-radius: 12px; background: #f7f6fa; }
+.wh-val code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 500 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #1f1d27; padding: 8px 0; user-select: all; }
+.wh-copy {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent;
+  color: #5a30cf; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+  transition-property: transform, color, background-color; transition-duration: 160ms; transition-timing-function: cubic-bezier(.23, 1, .32, 1);
+}
+.wh-copy:hover { background: #efeaff; }
+.wh-copy:active { transform: scale(.97); }
+.wh-copy:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
+.wh-copy svg { width: 18px; height: 18px; flex: none; }
+.wh-copy.is-done { color: #1f7a4d; }
+.wh-copy.is-icon { padding: 0; }
+.wh-check path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: wh-draw 240ms cubic-bezier(.23, 1, .32, 1) forwards; }
+@keyframes wh-draw { to { stroke-dashoffset: 0; } }
+.wh-sum {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  width: 100%; min-height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; text-align: left;
+  font: inherit; color: inherit; cursor: pointer;
+}
+.wh-sum:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; border-radius: 8px; }
+.wh-sum__l { font-size: 13.5px; color: #3d3a48; font-variant-numeric: tabular-nums; }
+.wh-sum__l.is-none { color: #6b6878; }
+.wh-sum__r { display: inline-flex; align-items: center; gap: 2px; color: #5a30cf; font-size: 13px; font-weight: 600; }
+.wh-sum__r svg { width: 18px; height: 18px; transition: transform 200ms cubic-bezier(.23, 1, .32, 1); }
+.wh-sum[aria-expanded="true"] .wh-sum__r svg { transform: rotate(180deg); }
+.wh-more:not([hidden]) { display: grid; gap: 10px; animation: wh-in 200ms cubic-bezier(.23, 1, .32, 1); }
+@keyframes wh-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.wh-kv { margin: 0; display: grid; }
+.wh-kv > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; position: relative; }
+.wh-kv > div + div::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .5px; background: #e4e3e9; }
+.wh-kv dt { font-size: 13px; color: #6b6878; }
+.wh-kv dd { margin: 0; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; color: #1f1d27; font-variant-numeric: tabular-nums; }
+.wh-kv dd code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.wh-foot { display: grid; gap: 4px; justify-items: start; }
+.wh-link {
+  min-height: 44px; margin-left: -10px; padding: 0 10px; border: 0; border-radius: 10px; background: none;
+  color: #c4364b; font: 600 13.5px/1 inherit; cursor: pointer;
+  transition-property: background-color, transform; transition-duration: 160ms; transition-timing-function: ease-out;
+}
+.wh-link:hover { background: #fdf1f3; }
+.wh-link:active { transform: scale(.97); }
+.wh-link:disabled { opacity: .5; cursor: default; }
+.wh-link:focus-visible { outline: 2px solid #c4364b; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .wh-more, .wh-check path { animation: none !important; stroke-dashoffset: 0; }
+  .wh-copy, .wh-link, .wh-sum__r svg { transition: none !important; }
+}

@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { withBeds24Credential } from "@/lib/beds24/credential-context";
 import { beds24IntegrationCredential } from "@/lib/beds24/sync-targets-server";
 import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
@@ -7,6 +7,7 @@ import {
   authorizeBeds24IntegrationWebhook,
   BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER,
 } from "@/lib/beds24/webhook-integration-auth";
+import { touchBeds24WebhookReceived } from "@/lib/beds24/webhook-last-received";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 
 // 연결 주소 웹훅(PMS 0-C-2a, K2) — 회사마다 Beds24 에 넣는 주소. 회사는 주소의 연결 줄에서만 정한다.
@@ -30,6 +31,7 @@ async function integrationScope(request: NextRequest, context: RouteContext): Pr
     providedSecret: request.headers.get(BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER),
   });
   if (!auth.ok) return null;
+  markSignal(auth.organizationId, auth.integrationId);
   return {
     kind: "integration",
     organizationId: auth.organizationId,
@@ -37,6 +39,18 @@ async function integrationScope(request: NextRequest, context: RouteContext): Pr
     propertyIds: auth.propertyIds,
     envTokenAllowed: isPlatformHomeOrganization(auth.organizationId),
   };
+}
+
+/**
+ * 설정 「연결」 「마지막 신호」(마이그레이션 202612070401) — 인증을 통과한 배달만, 응답 뒤에(after) · 1분에 한 번까지(SQL WHERE).
+ * after 를 못 쓰는 곳(요청 밖)이거나 적기가 실패해도 웹훅은 그대로 — 어떤 경우에도 던지지 않는다.
+ */
+function markSignal(organizationId: string, integrationId: string) {
+  try {
+    after(() => touchBeds24WebhookReceived({ organizationId, integrationId }));
+  } catch {
+    console.error("[beds24/webhook] last signal schedule failed");
+  }
 }
 
 /** 그 연결 자격 범위 안에서 처리한다(PMS 0-C-2b-2 ⑨) — 잠금 · 쿨다운 · 토큰이 그 연결 것(크론과 같은 이름). */

@@ -1559,3 +1559,7 @@ Beds24 V2 크레딧은 **계정 단위 5분 창**(한도 200 — `x-five-min-lim
 - 범위 확인: 예약용 = `read/write:bookings` · `read:bookings-personal` · `read:bookings-financial` · `read/write:inventory` · `read:properties` · `read:accounts`, 손님 메시지 = `read/write:bookings` · `read:bookings-personal` · `read:properties`. `all:X` 를 read + write 로 보는 것은 실제 토큰 확인 전 가정.
 - 코드: `src/lib/beds24/integration-rules.ts` · `integration-adapter.ts` · `integration-store.ts` · `integration-store-types.ts` · `src/actions/beds24-connection.ts`. 시험: `src/lib/__tests__/beds24-integration-*.test.ts`(fetch 가짜만 — 실제 Beds24 호출 없음).
 
+## 2026-12-07 연결 주소 웹훅 설정 화면(회사별)
+
+- 회사마다 Beds24 에 넣을 웹훅 주소 · 헤더 이름(`x-beds24-webhook-secret`) · 비밀값은 설정 「연결」 → Beds24 상세 「실시간 받기」에서 만든다(비밀값은 만든 때 한 번만 보임). 동작: `docs/product/56-integrations-settings.md` §5-2, 서버: `docs/engineering/17-appendix/17b-0C.md` 「웹훅 설정 화면 구현」.
+- 「마지막 신호」 = `organization_integrations.last_webhook_at`(인증 통과 배달, 1분에 한 번까지 적음). 받기 경로 · 처리 방식(웹훅 우선)은 바뀌지 않았다.

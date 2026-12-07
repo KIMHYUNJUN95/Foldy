@@ -23,8 +23,14 @@ import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledg
 import { disconnectBeds24Integration, issueBeds24WebhookSecret } from "@/lib/beds24/integration-adapter";
 import { beds24IntegrationAdapterDeps } from "@/lib/beds24/integration-deps";
 import { isBeds24GuestMessagesConnectEnabled } from "@/lib/beds24/integration-rules";
-import { readBeds24Connections, type Beds24ConnectionView } from "@/lib/beds24/integration-status";
+import {
+  readBeds24Connections,
+  readBeds24WebhookSetup,
+  type Beds24ConnectionView,
+  type Beds24WebhookSetupView,
+} from "@/lib/beds24/integration-status";
 import { BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER } from "@/lib/beds24/webhook-integration-auth";
+import { beds24IntegrationWebhookPath, beds24IntegrationWebhookUrl } from "@/lib/beds24/webhook-url";
 import { hasOrganizationContext, type AppSession } from "@/lib/session";
 
 export type Beds24IntegrationStatusView = {
@@ -35,6 +41,11 @@ export type Beds24IntegrationStatusView = {
   guestMessagesFallback: boolean;
   /** 이 사람이 바꿀 수 있나(integrations.manage) — 화면은 버튼만 숨기고, 서버 액션이 다시 확인한다. */
   canManage: boolean;
+  /**
+   * 실시간 받기(웹훅) — 산 예약용 연결이 있을 때만(없으면 null). 비밀값은 없다: 끝 4자리 · 만든 때 · 만든 사람 · 마지막 신호 · 주소만.
+   * 웹훅 비밀은 회사당 하나(`beds24.webhook_secret`), 주소는 예약용 연결 줄의 연결 주소.
+   */
+  webhook: Beds24WebhookSetupView | null;
 };
 
 type Forbidden = { ok: false; error: "forbidden" };
@@ -61,6 +72,10 @@ export async function getBeds24IntegrationStatus(): Promise<
       readBeds24Connections(organizationId),
       deps.store.readGuestMessagesFallback(organizationId),
     ]);
+    const reservations = connections.find((c) => c.purpose === "reservations") ?? null;
+    const webhook = reservations
+      ? await readBeds24WebhookSetup(organizationId, reservations, beds24IntegrationWebhookUrl(reservations.id))
+      : null;
     return {
       ok: true,
       status: {
@@ -68,6 +83,7 @@ export async function getBeds24IntegrationStatus(): Promise<
         guestMessagesConnectEnabled: isBeds24GuestMessagesConnectEnabled(process.env.BEDS24_GUEST_MESSAGES_CONNECT_ENABLED),
         guestMessagesFallback,
         canManage: session.capabilities.includes("integrations.manage"),
+        webhook,
       },
     };
   } catch {
@@ -117,13 +133,14 @@ export async function disconnectBeds24Connection(input: { integrationId: string 
 }
 
 export type Beds24IssueWebhookSecretActionResult =
-  | { ok: true; secret: string; last4: string; webhookPath: string; headerName: string }
+  | { ok: true; secret: string; last4: string; webhookPath: string; webhookUrl: string; headerName: string }
   | Forbidden
   | { ok: false; error: "invalid" | "not_found" | "unavailable" };
 
 /**
  * 연결 주소 웹훅 비밀 만들기 · 바꾸기(PMS 0-C-2a) — 값은 이번 응답에서 한 번만 보여 준다(Beds24 웹훅 설정에 넣을 것).
- * 회사당 하나라 다시 만들면 예전 값은 바로 안 맞는다. 화면은 다음 단계(0-C-2b) — 지금은 서버만.
+ * 회사당 하나라 다시 만들면 예전 값은 바로 안 맞는다. 화면: 설정 「연결」 Beds24 상세 「실시간 받기」(webhookUrl = 절대 주소,
+ * 기준 주소가 설정에 없으면 경로만).
  */
 export async function issueBeds24WebhookSecretAction(input: { integrationId: string }): Promise<Beds24IssueWebhookSecretActionResult> {
   const session = await sessionWith("integrations.manage");
@@ -143,7 +160,8 @@ export async function issueBeds24WebhookSecretAction(input: { integrationId: str
       ok: true,
       secret: result.secret,
       last4: result.last4,
-      webhookPath: `/api/beds24/webhook/${integrationId}`,
+      webhookPath: beds24IntegrationWebhookPath(integrationId),
+      webhookUrl: beds24IntegrationWebhookUrl(integrationId),
       headerName: BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER,
     };
   } catch {

@@ -14,6 +14,7 @@ import { haptic } from "@/lib/haptics";
 import { BEDS24_GUEST_SCOPE_LINES, missingScopeLines, type Beds24ScopeLine } from "@/lib/integrations/status-rules";
 import { dotDateOfIso } from "@/lib/users-display";
 
+import { Beds24WebhookSection } from "./beds24-webhook";
 import { ConfirmModal, ServiceLogo, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
 
 /**
@@ -21,7 +22,8 @@ import { ConfirmModal, ServiceLogo, ToneLabel, useResultToast, type Integrations
  * ① 코드 넣기 → ② 확인(빠진 권한 줄만 빨갛게 · 24시간 지남 · 다른 회사 · 일부만 보임) → ③ 끝.
  * 연결 뒤: 연결 표(용도 · 상태) · 보이는 숙소 번호(읽기만) · 「다음 단계에서 숙소 짝짓기」 안내 · 다시 연결(코드만 다시 넣어 이어 붙임) ·
  * 끊기 · 연결 더하기(막음 스위치가 열렸을 때만) · 손님 메시지 연결이 끊기면 「잠깐 기본 연결로 받기」.
- * 숙소 → 건물 짝짓기 · 50박 규칙 · 가져오기 쓰기 · 웹훅 단계 · 연결별 사용량은 2차(가짜 버튼 없음).
+ * 연결 표 아래 「실시간 받기」(웹훅 비밀값 · 주소 · 마지막 신호 — beds24-webhook.tsx, 2026-12-07).
+ * 숙소 → 건물 짝짓기 · 50박 규칙 · 가져오기 쓰기 · 연결별 사용량은 2차(가짜 버튼 없음).
  */
 
 type Connection = Beds24IntegrationStatusView["connections"][number];
@@ -180,6 +182,16 @@ export function Beds24Panel({ copy, status }: { copy: IntegrationsCopy; status: 
           ))}
         </div>
       </section>
+
+      {status.webhook ? (
+        <Beds24WebhookSection
+          copy={copy}
+          webhook={status.webhook}
+          integrationId={reservations.id}
+          canManage={canManage}
+          onToast={toast.show}
+        />
+      ) : null}
 
       {reservations.partialView && reservations.visiblePropertyCount != null && reservations.totalPropertyCount != null ? (
         <PartialNotice copy={copy} visible={reservations.visiblePropertyCount} total={reservations.totalPropertyCount} />

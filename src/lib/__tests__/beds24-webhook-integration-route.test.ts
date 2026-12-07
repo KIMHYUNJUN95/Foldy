@@ -36,6 +36,8 @@ const state = vi.hoisted(() => ({
   paused: false,
   scopes: [] as Array<string | null>,
   credentialDeadlines: [] as Array<number | undefined>,
+  touches: [] as Array<{ values: Record<string, unknown>; filters: Record<string, unknown>; or: string }>,
+  touchMode: "ok" as "ok" | "error" | "throw",
 }));
 
 vi.mock("server-only", () => ({}));
@@ -48,8 +50,19 @@ function serviceClient() {
   return {
     from(table: string) {
       const filters: Record<string, unknown> = {};
+      let values: Record<string, unknown> | null = null;
       const chain = {
         select: () => chain,
+        // 마지막 신호 적기(update … .or(1분 조건)) — touchMode 로 실패 · 던짐을 흉내 낸다.
+        update: (next: Record<string, unknown>) => {
+          values = next;
+          return chain;
+        },
+        or: async (filter: string) => {
+          state.touches.push({ values: { ...(values ?? {}) }, filters: { table, ...filters }, or: filter });
+          if (state.touchMode === "throw") throw new Error("touch boom");
+          return { error: state.touchMode === "error" ? { code: "XX000", message: "fail" } : null };
+        },
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           return chain;
@@ -217,6 +230,8 @@ beforeEach(() => {
   state.emojiHeals = 0;
   state.creditReads = 0;
   state.paused = false;
+  state.touches = [];
+  state.touchMode = "ok";
 });
 
 describe("연결 주소 — 인증 실패는 모두 같은 401", () => {
@@ -319,5 +334,46 @@ describe("연결 주소 — 통과하면 공용 처리기가 연결 줄의 회�
     expect(price.status).toBe(200);
     expect(state.priceCalls[0]).toMatchObject({ organizationId: ORG_HOME });
     expect(state.forwarded).toBe(0);
+  });
+});
+
+describe("연결 주소 — 「마지막 신호」(last_webhook_at, 마이그레이션 202612070401)", () => {
+  it("인증 통과 배달만 그 연결 줄 · 그 회사로 적는다 · 1분 조건(null 또는 1분 전보다 옛날)", async () => {
+    const response = await POST(post(ID_B, BODY, { "x-beds24-webhook-secret": SECRET_B }), ctx(ID_B));
+    expect(response.status).toBe(200);
+    await settle();
+    expect(state.touches).toHaveLength(1);
+    const touch = state.touches[0]!;
+    expect(touch.filters).toMatchObject({ table: "organization_integrations", id: ID_B, organization_id: ORG_B, provider: "beds24" });
+    expect(typeof touch.values.last_webhook_at).toBe("string");
+    const cutoff = touch.or.match(/^last_webhook_at\.is\.null,last_webhook_at\.lt\.(.+)$/)?.[1];
+    expect(cutoff).toBeTruthy();
+    expect(Date.parse(String(touch.values.last_webhook_at)) - Date.parse(cutoff!)).toBe(60_000);
+  });
+
+  it("인증 실패(401)면 적지 않는다", async () => {
+    const response = await POST(post(ID_B, BODY, { "x-beds24-webhook-secret": SECRET_HOME }), ctx(ID_B));
+    expect(response.status).toBe(401);
+    await settle();
+    expect(state.touches).toHaveLength(0);
+  });
+
+  it.each(["error", "throw"] as const)("적기가 %s 여도 웹훅은 그대로 200 · 처리됨", async (mode) => {
+    state.touchMode = mode;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await POST(post(ID_B, BODY, { "x-beds24-webhook-secret": SECRET_B }), ctx(ID_B));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, processed: 1, succeeded: 1 });
+    await settle();
+    expect(state.touches).toHaveLength(1);
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(SECRET_B);
+    errorSpy.mockRestore();
+  });
+
+  it("GET 확인 배달도 인증을 통과하면 적는다", async () => {
+    const response = await GET(get(ID_B, { "x-beds24-webhook-secret": SECRET_B }), ctx(ID_B));
+    expect(response.status).toBeLessThan(400);
+    await settle();
+    expect(state.touches).toHaveLength(1);
   });
 });

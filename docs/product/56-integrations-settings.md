@@ -64,9 +64,15 @@
 - **끊기** → 확인 창 → `disconnectBeds24`. **예약 연결은 손님 메시지 연결이 살아 있으면 막는다**(`guest_messages_first` — 시안의 「함께 멈춤」 대신 먼저 손님 메시지를 끊게 함). 이때 화면 확인 창은 끊기 단추 없이 안내만(「손님 메시지 연결을 먼저 끊어 주세요」 + 「닫기」 하나) — 서버도 같은 코드로 막는다.
   - 줄은 **지우지 않고 `disconnected` 로 남는다**(다시 연결 · 기록용 — CLAUDE.md §9 「기본은 실제 삭제」의 예외, 사용자 결정 2026-12-03 · 결정 로그). 그 연결의 refresh token 비밀은 **완전히 지운다**(Vault · `organization_secret_refs`, 되살리기 없음). 비밀은 줄이 아니라 (회사, 용도) 하나에 묶이므로(같은 용도 산 줄은 하나) 「이 용도 비밀 지우기」가 더 새로운 연결의 비밀을 지우지 않게 짠다. 순서: ① 토큰 T1 읽기(읽기 오류면 아무것도 안 바꾸고 「잠시 안 돼요」, 비어 있으면 지울 것 없음) → ② T1 이 있으면 비밀 지움(**실패하면 아무것도 안 바꾸고 「잠시 안 돼요」 — 줄이 「연결됨」으로 그대로 보여 다시 누르면 처음부터**) → ③ 줄 `disconnected` 표시(조건부 — 이미 끊긴 줄이면 그대로 성공) · 토큰 캐시 비움 → ④ 비밀을 다시 읽어 T2 가 있으면(②와 ③ 사이에 다시 연결이 끼어든 것) **같은 용도의 산 줄이 없을 때만** 지움(실패는 로그만) → ⑤ T1 · (지운) T2 를 Beds24 에서 폐기(같은 값은 한 번, best effort). ③ 이 실패하면 「잠시 안 돼요」 — 비밀은 이미 지워졌으니 T1 만 폐기하고, 다시 누르면 끊김으로 끝난다.
   - **보장**: 비밀 지우기가 실패하면 연결은 화면에 그대로 남아 다시 시도할 수 있다. 같은 용도의 더 새로운 산 연결이 가진 비밀은 끊기 · 다시 연결 정리 어느 쪽도 **지우지도 폐기하지도 않는다**.
-  - 회사 웹훅 비밀(`beds24.webhook_secret`)은 회사 몫이라 **그 회사의 마지막 산 연결을 끊을 때만 지운다**(0-C-2a, 2026-12-03) — 다른 산 연결이 있으면(예: 손님 메시지만 끊기) 남겨 예약 웹훅이 계속 받는다. 지우기는 연결이 「끊김」으로 바뀐 **뒤에만**, 직전에 산 연결이 없는지 다시 보고 한다. 실패해도 끊기는 끝나고 로그만 남는다(산 연결이 없어 그 비밀로는 아무 배달도 못 받음). 비밀 만들기 · 연결 주소 보여 주기 화면은 아직 없음(서버 `issueBeds24WebhookSecretAction` 만).
+  - 회사 웹훅 비밀(`beds24.webhook_secret`)은 회사 몫이라 **그 회사의 마지막 산 연결을 끊을 때만 지운다**(0-C-2a, 2026-12-03) — 다른 산 연결이 있으면(예: 손님 메시지만 끊기) 남겨 예약 웹훅이 계속 받는다. 지우기는 연결이 「끊김」으로 바뀐 **뒤에만**, 직전에 산 연결이 없는지 다시 보고 한다. 실패해도 끊기는 끝나고 로그만 남는다(산 연결이 없어 그 비밀로는 아무 배달도 못 받음). 비밀 만들기 · 연결 주소 보여 주기는 아래 「실시간 받기」.
   - 누가 끊었는지는 **아직 적지 않는다**(1차 한계 — 감사 기록은 2차).
   - 끊는 사이 같은 줄을 다시 연결하던 요청이 끝나면, 다시 연결 쪽이 줄을 한 번 더 읽어 끊겨 있으면 자기가 받은 새 토큰은 늘 폐기하고, 비밀은 **같은 용도의 산 줄이 없고 · 지금 비밀이 자기가 쓴 값일 때만** 지운 뒤 `unavailable` 로 끝낸다(끊김이 이긴다 — 시험 `beds24-integration-adapter.test.ts`).
+- **실시간 받기(웹훅 설정, 2026-12-07)** — 연결 표 바로 아래 칸. 산 예약용 연결이 있을 때만 보인다(상태 `webhook`, 없으면 칸 없음). 비밀은 회사당 하나(`beds24.webhook_secret`), 주소는 예약용 연결 줄의 연결 주소(`/api/beds24/webhook/<연결 id>`, 앞부분은 설정값 `NEXT_PUBLIC_APP_URL` → `APP_BASE_URL` → Vercel 운영 주소, 없으면 경로만).
+  - ① **설정 안 함**(「꺼짐」) — 한 줄 설명 + 「비밀값 만들기」(관리 권한 `integrations.manage` 없으면 「관리 권한이 있는 사람이 설정해요」 한 줄만).
+  - ② **한 번만 보여 주기** — 만들기 성공(서버 확인 뒤 햅틱 success) 직후에만: 「지금 한 번만 보여요」 경고 · Beds24 칸 이름 그대로 세 줄(Booking Webhook URL · 헤더 이름 · 비밀값) 각각 복사(복사됨 체크 1.8초 · 화면 읽기 알림) · 「다 넣었어요」. 비밀값은 화면 상태에만 있고 저장 · 로그 · 상태 응답에 없다 — 떠나면 다시 볼 수 없다.
+  - ③ **켜짐** — 「마지막 신호 n분 전」(없으면 「아직 신호 없음」) 요약 줄 → 「자세히」 펼치면 주소(줄여 보여 주고 복사) · 비밀값 `••••끝4자리` · 만든 날 · 만든 사람 · 요금 알림 안내 · 「비밀값 다시 만들기」(관리 권한만) → 가운데 확인 창(위험) → ②로.
+  - 마지막 신호 = `organization_integrations.last_webhook_at`(마이그레이션 `202612070401`) — 연결 주소 웹훅이 인증을 통과한 배달마다 응답 뒤(`after`) 1분에 한 번까지 적는다. 적기가 실패해도 웹훅은 200 그대로. 비밀값을 다시 만든 때보다 앞선 신호는 예전 값으로 받은 것이라 버린다 → 「아직 신호 없음」(새 값이 Beds24 에 들어가 신호가 와야 다시 「n분 전」). 만들기 성공 직후 포커스는 ② 경고 문단으로(누른 버튼 · 확인 창이 사라지므로).
+  - 오류(권한 · 없음 · 잠시 안 됨 · 복사 실패)는 토스트.
 - 보이는 숙소 번호 목록(읽기만) + 「다음 단계에서 숙소 짝짓기」. 가짜 단추 없음.
 - **연결 더하기** — 서버 스위치 `guestMessagesConnectEnabled`(env `BEDS24_GUEST_MESSAGES_CONNECT_ENABLED`) 가 켜졌고 손님 메시지 연결이 없을 때만. 선택 카드 둘(손님 메시지 · 예약 받기 「연결됨」 막힘, 글자는 세로로 꺾이지 않게) + 만드는 법 3줄 + 필요한 권한 3줄 + 코드 칸.
 - **잠깐 기본 연결로 받기** — 손님 메시지 연결이 고장 나면 빨간 안내 + 켜기, 켜져 있으면 안내 + 끄기(`setBeds24GuestMessagesFallback`).
@@ -79,7 +85,7 @@
 - 모바일 폭: 폰 한 단 · **폴드(≥600)** 는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px · 줄 키 72px · 상세 머리 52px 로고) · **태블릿** 목록은 `SplitList` 목록 | 상세 칸 — 폴드 규칙은 화면 폭 기준이라 목록 칸에도 걸리므로 `.split-list[data-split="on"] .split-list__list` 덮어쓰기로 목록 칸은 폰 여백 · 줄 키(64px)로 되돌린다(상세 칸은 iframe 안 폭으로 다시 판단). 단추 · 상태 낱말 · 단계 · 카드 제목은 en/ja 에서 줄바꿈(`white-space: normal` · `overflow-wrap: anywhere`).
 - 페이지: `src/app/admin/settings/integrations/page.tsx` · `src/app/mobile/settings/integrations/{page,slack/page,beds24/page,gate}.ts(x)` + `loading.tsx` 셋.
 - 읽기: `src/lib/integrations/screen-data.ts`(server-only, 상태 + 자동화 자리 이름).
-- 액션: Slack `src/actions/slack-integration.ts`(0-A-2 그대로 + 끊기) · Beds24 화면용 `src/actions/beds24-integration.ts`(상태 · 연결 · 다시 연결 · 대체 스위치 · 끊기 · 웹훅 비밀 만들기(0-C-2a, 화면 없음), 시험 `beds24-integration-actions.test.ts`). 연결 상태 보기 `src/lib/beds24/integration-status.ts`, 공용 의존성 `integration-deps.ts`.
+- 액션: Slack `src/actions/slack-integration.ts`(0-A-2 그대로 + 끊기) · Beds24 화면용 `src/actions/beds24-integration.ts`(상태 · 연결 · 다시 연결 · 대체 스위치 · 끊기 · 웹훅 비밀 만들기(0-C-2a) — 응답에 절대 주소 `webhookUrl`, 시험 `beds24-integration-actions.test.ts`). 실시간 받기 칸 `src/components/integrations/beds24-webhook.tsx` · 주소 `src/lib/beds24/webhook-url.ts` · 마지막 신호 적기 `src/lib/beds24/webhook-last-received.ts`(시험 `beds24-webhook-integration-route.test.ts` · 문구 `integrations-webhook-copy.test.ts`). 연결 상태 보기 `src/lib/beds24/integration-status.ts`, 공용 의존성 `integration-deps.ts`.
 - 문구: `dictionary.integrations`(ko · ja · en) · 설정 탭 `admin.settings.white.tabIntegrations`.
 
 ## 7. 2차로 미룬 것
@@ -87,7 +93,7 @@
 - 숙소 → 건물 짝짓기(지금은 숙소 번호만 보임).
 - 50박 규칙 미리 끄기 안내.
 - 가져오기(예약 · 숙소 쓰기).
-- 웹훅 설정 단계 · 첫 신호가 오면 초록.
+- ~~웹훅 설정 단계 · 첫 신호~~ → 2026-12-07 「실시간 받기」로 구현(§5-2).
 - 연결별 사용량(크레딧).
 - 운영자 콘솔 줄.
 - LINE WORKS 줄 · Slack 연결한 사람 이름 · 모바일에서 시작한 Slack 설치를 모바일로 돌려보내기.

@@ -107,3 +107,21 @@ export function automationTargetLabel(
   const key = target.slice("automation.".length).toLowerCase();
   return Object.hasOwn(names, key) ? names[key] : fallbackTemplate.replace("{n}", String(ordinal));
 }
+
+/**
+ * 실시간 받기 「마지막 신호 n분 전」(2026-12-07) — 1분 미만 방금 · 1시간 미만 분 · 하루 미만 시간 · 그 뒤 일.
+ * 낱말은 사전(whAgo*)의 {n} 자리에 숫자만 넣는다. 미래 시각(시계 차이)은 방금.
+ */
+export function webhookAgoText(
+  copy: { whAgoNow: string; whAgoMin: string; whAgoHour: string; whAgoDay: string },
+  iso: string,
+  now: number,
+): string {
+  const diff = Math.max(0, now - Date.parse(iso));
+  if (!Number.isFinite(diff) || diff < 60_000) return copy.whAgoNow;
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return copy.whAgoMin.replace("{n}", String(minutes));
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return copy.whAgoHour.replace("{n}", String(hours));
+  return copy.whAgoDay.replace("{n}", String(Math.floor(hours / 24)));
+}

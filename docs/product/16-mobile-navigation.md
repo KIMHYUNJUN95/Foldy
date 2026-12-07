@@ -1,5 +1,23 @@
 # Mobile Navigation
 
+## 2026-12-07 메뉴 합치기 2/4 — 「손님 메시지」 = 메시지 | 피드백 (0-H, 커밋 전)
+
+- **메뉴 한 줄**: 「손님 메시지」 줄(`id: "messages"`, 이름 그대로)이 손님 메시지 · 게스트 피드백 두 화면을 품는다. 따로 있던 「게스트 피드백」 줄(`id: "complaints"`)은 사이드 메뉴 · 서랍 「소통」 묶음(`COMMS_IDS`) · 레일 · 태블릿 사이드바 · 탭 편집 후보에서 뺐다. 서랍 자리는 예전 손님 메시지 줄 그대로(「업무」 끝). 서랍 검색은 합친 줄을 탭 이름으로도 찾는다(`mobileSectionTabLabels` — 「게시판」 · 「피드백」).
+- **탭 줄**: `/mobile/messages` · `/mobile/complaints` 목록 머리 큰 제목 아래 「메시지 | 피드백」(`SectionTabs`, 1/4 와 같은 것 — 탭 이름은 `messagesShort` · `complaintsShort`). 두 화면 큰 제목 · 셸 제목 「손님 메시지」. 피드백 머리는 제목 + 탭 줄을 위로 올리고 기간 줄 · 「+ 컴플레인 등록」은 그 아래 줄(시안 m-fb). 주소 · 상세 · 알림 링크 그대로, 상세(`/mobile/messages/[id]` · `/mobile/complaints/**`)에는 탭 줄 없음.
+- **활성 줄**: 피드백 화면 전부(목록 · 새로 쓰기 · 상세 · 리뷰 상세)가 `activeItem="messages"`. 태블릿 2분할 칸 패턴(`split-pane.ts`의 `messages` · `complaints`)은 그대로 — 목록 화면이 각자 `SplitList detail=…` 를 쓴다.
+- **권한(사용자 결정) — 메뉴 줄은 품은 탭 하나라도 보이면 보인다.** 탭마다 권한 키: 메시지 = `guest_messages.view`, 피드백 = 없음(전원). 판정은 `navigation.ts` 한 곳:
+  - `canSeeMobileNavItem` — 합친 메뉴 id 면 줄 자체 권한이 아니라 `mobileNavSections` 의 탭들로 판정(하나라도 보이면 보임).
+  - `presentMobileNavItem(s)` — 첫 탭(자기 화면)을 못 보면 처음 보이는 탭 화면 모양(이름 · 아이콘 · 주소, `SECTION_SOLO_ITEMS`)으로 바꾼다. **id 는 그대로**(`messages` — 활성 표시 · 하단 탭 저장 · 숫자 키). 레일 · 사이드바 아이콘은 새 `NavigationItem.glyph`(없으면 id).
+  - 서랍 · 레일 · 태블릿 사이드바 · 하단 탭 · 탭 편집 후보 · 로딩 자리 셸(`mobile-shell-placeholder.tsx`) · 계정 화면 「하단 탭」 줄이 모두 `presentMobileNavItems` 를 쓴다 — 서로 갈라지지 않는다.
+  - 결과: `guest_messages.view` 없는 사람(알바 · 빈 새 회사) = 줄 이름 「게스트 피드백」(좁은 자리 「피드백」) · 피드백 아이콘 → `/mobile/complaints`, 탭 줄 없음, 큰 제목 · 셸 제목 「게스트 피드백」. 메시지 화면으로 가는 메뉴는 어디에도 없다. 서버 페이지 문은 그대로(`/mobile/messages` 는 권한 없으면 `/mobile`).
+- **예전 하단 탭** `complaints` → `messages`(`LEGACY_BOTTOM_TAB_IDS`). 메시지를 못 보는 사람도 그 탭이 사라지지 않고 위 모양(피드백)으로 그려진다.
+- **메뉴 숫자**: `mergeSectionBadges(badges, session)` 가 **보이는 탭의 숫자만** 더한다. 더할 게 없으면 그 줄 숫자를 지운다(메뉴 id 와 탭 id 가 같은 `messages` 포함). 피드백은 숫자가 없어 지금은 손님 메시지 「답장 기다림」 수 그대로.
+- **큰 제목 크기 맞춤**: 메시지 목록 제목(`.gm-mlist-head h1`)을 28px · 700 에서 모바일 큰 제목 표준 **34/41 · 600**(공지 `.ntw-head` · 게시판 `.bdw-head` · 피드백 `.fbw-head` 와 같음)으로 — 탭을 바꿔도 제목이 튀지 않는다. 셸 큰 제목 감지(`[data-large-title], h1` 첫 요소)는 그대로 같은 h1 을 본다.
+- **피드백 머리 빈 줄 없음**: 탭 줄이 제목을 가져간 상태에서 기간 칩도 「새로 쓰기」 단추도 없으면(수기 보기 · 등록 권한 없음) `.fbw-head__top` 줄을 그리지 않는다(빈 줄이 16px 간격만 더하던 것).
+- **서랍 검색**: 합친 줄은 품은 탭 이름으로도 찾지만 **이 사람에게 보이는 탭 이름만**(`mobileSectionTabLabels(menuId, session)`) — 메시지를 못 보는 알바가 「메시지」로 찾으면 줄이 나오지 않는다.
+- **하단 탭 다시 누르기**: 1/4 와 같다 — 합친 「손님 메시지」 탭이 활성일 때 다시 누르면 그 줄의 기본 화면(`item.href` — 보통 `/mobile/messages`, 메시지를 못 보는 사람은 `/mobile/complaints`)으로 간다. 피드백 화면에서 누르면 메시지 탭으로, 이미 기본 주소면 맨 위로 스크롤.
+- 테스트 `src/lib/__tests__/mobile-nav-sections.test.ts`(전체 권한 · 알바 · 빈 새 회사 · 예전 id · 숫자 거르기).
+
 ## 2026-12-07 메뉴 합치기 1/4 — 「공지 · 게시판」 (0-H, 커밋 전)
 
 - **메뉴 한 줄**: 모바일 「공지」 줄의 정식 이름이 「공지 · 게시판」(`localizedNavigationLabels.mobile.announcementsBoard` — ko 「공지 · 게시판」 · ja 「お知らせ・掲示板」 · en 「Notices & board」).
@@ -8,8 +26,8 @@
 - **화면 탭 줄 `SectionTabs`**(`src/components/shell/section-tabs.tsx` · `section-tabs.css`): 두 화면 머리 바로 아래 「공지 | 게시판」. 탭은 주소 링크(`replace` — 기록을 쌓지 않음, 현재 탭 `aria-current="page"`), `<nav aria-label=합친 이름>` · `data-section-tabs`(셸이 탭 전환 = 밀어 넣지 않고 제자리 바꾸기로 본다 — 지금 탭을 다시 누를 때는 방향을 남기지 않음). 탭 둘은 가로로 넘치지 않아 스와이프 뒤로가기를 막지 않는다(넘치게 되면 `data-swipe-back="off"` 를 다시 단다).
   모양: 평평한 줄 · 간격 6px · 높이 36px · 안쪽 0 14px · 모서리 10px · 15px 글자, 안 고른 탭 투명 바탕 + `--muted-foreground`, 고른 탭 옅은 보라(`--primary` 10%) + `--primary-ink` · 600. 테두리 · 밑줄 · 왼쪽 막대 없음, 가로 넘김(스크롤바 숨김). 움직임은 고른 배경 200ms 하나(줄인 움직임이면 없음). 숫자는 안 붙였다(새 조회 없이).
   두 화면의 큰 제목 · 셸 제목은 모두 「공지 · 게시판」.
-- **정의 한 곳** `mobileNavSections`(`src/config/navigation.ts`, 키 = 메뉴 id): 보일 탭은 서버가 `resolveMobileSection(menuId, session, locale)` 로 메뉴와 같은 `canSeeMobileNavItem`(권한 · 회사별 기능 스위치)으로 거르고, **보이는 탭이 하나뿐이면 탭 줄을 숨기고 제목은 그 화면 이름**(공지 / 게시판). 공지 · 게시판은 지금 스위치 대상이 아니라 새 회사에서도 둘 다 보인다.
-- **메뉴 숫자**: 합친 줄은 품은 화면 숫자의 합(공지 안 읽음 + 게시판 안 읽음 — `mergeSectionBadges`, 셸에서). 서버 숫자(`getMobileNavBadges`)는 그대로 키별.
+- **정의 한 곳** `mobileNavSections`(`src/config/navigation.ts`, 키 = 메뉴 id): 보일 탭은 서버가 `resolveMobileSection(menuId, session, locale)` 로 메뉴와 같은 판정(권한 · 회사별 기능 스위치)으로 거르고, **보이는 탭이 하나뿐이면 탭 줄을 숨기고 제목은 그 화면 이름**(공지 / 게시판). 공지 · 게시판은 지금 스위치 대상이 아니라 새 회사에서도 둘 다 보인다.
+- **메뉴 숫자**: 합친 줄은 품은 화면 숫자의 합(공지 안 읽음 + 게시판 안 읽음 — `mergeSectionBadges`, 셸에서. 2/4 부터 보이는 탭만). 서버 숫자(`getMobileNavBadges`)는 그대로 키별.
 - **저장된 하단 탭**: `profiles.bottom_nav_tabs` 에 `"board"` 가 남아 있어도 DB 는 고치지 않는다 — `LEGACY_BOTTOM_TAB_IDS`(`{ board: "announcements" }`)로 읽을 때(`resolveBottomNavItems`) · 저장 정리(`sanitizeBottomNavTabIds`) 때 바꾸고 중복을 뺀다(`normalizeBottomNavTabIds`). 다음 화면(손님 메시지 | 피드백 · 요청 | 리넨)도 이 표에 한 줄씩 더한다.
 - 테스트 `src/lib/__tests__/mobile-nav-sections.test.ts`.
 
@@ -83,7 +101,8 @@ Home   Calendar   [ ✎ 편집 (center FAB) ]   Requests   Announcements
 - **Attendance / 근태** (`근태` / `勤怠` / `Attendance`, id `attendance`, `/mobile/attendance`, `Clock` icon) is a side-menu entry + pinnable bottom-bar candidate. Screens: home ring-hero clock (`/mobile/attendance`, states 출근 전/근무 중/휴게 중), GPS+QR capture (`/mobile/attendance/capture?mode=in|out`), correction request + status (`/mobile/attendance/correction`), **own history (`/mobile/attendance/history`, Step 5)**, and **own monthly pay (`/mobile/attendance/pay`, Step 10)**. **Now functional (Steps 3–10, 2026-06-17/18):** real GPS+QR clock-in/out, break start/end (clock-out blocked while on break), self-scoped history, correction/exception requests, and a self hourly **expected-pay** screen. Admin review + correction approval + manual session management are already server-backed, and the active dashboard rebuild now treats their admin UI as a first-class module. The home shows 이력 + 급여 shortcut entry rows in all three states (idle / open / break), placed below the primary action buttons. (2026-06-23) Wi-Fi stays `준비중`. The design's own 5-tab bottom bar is intentionally dropped in favor of the app's global bottom nav. Finalization / dashboard / export remain dashboard work rather than mobile-primary work. See `docs/product/24-attendance-workflow.md`, `docs/product/21-attendance-payroll-workflow.md`, and `docs/product/05-admin-web-ia.md`.
 - **Linen Return** (`린넨 반품` / `リネン返却` / `Linen Return`, id `linen-return`, `/mobile/linen-return`) is a side-menu entry, not a default bottom tab. It can be pinned via the bottom-bar editor (it is part of the customizable pool). Building-first flow: building picker → building list → create / detail / ledger. See `docs/product/19-linen-defect-workflow.md`.
 - **Guest Feedback** (nav label `피드백` / `ゲストの声` / `Feedback`; screen title `게스트 피드백` /
-  `ゲストフィードバック` / `Guest Feedback`, id `complaints`, `/mobile/complaints`) is a
+  `ゲストフィードバック` / `Guest Feedback`, `/mobile/complaints`). **Since 2026-12-07 (0-H 2/4) it is no longer its own
+  menu row** — it is the 「피드백」 tab of the 「손님 메시지」 row (`id: "messages"`; see the top section). Before that it was a
   side-menu entry and a pinnable bottom-bar candidate, not a default tab. The existing mobile manual
   complaint flow is redesigned as one entry point with two distinct data views: **수동 컴플레인** and
   **외부 리뷰**. It does not add a feature-specific header, tab bar, or navigation shell.
@@ -930,7 +949,7 @@ Current rules:
     - **내 정보 줄** → `/account?mode=mobile`: 48px 이니셜 동그라미(#ede7fc / #5a30cf) · 이름 17px 굵게 · `조직 이름 · 역할` 13px 회색 · 옅은 `ChevronRight`. 상자 · 테두리 없음.
     - **기능 검색** — 46px 옅은 회색(#f4f4f7) 칸, 16px 글자(iOS 확대 방지). 화면 안에서만 거른다: 보이는 메뉴(일반 + 운영 관리자) 중 ko · ja · en 이름이나 짧은 이름에 검색어가 들어간 것만 한 줄 목록으로. 검색 중엔 자주 쓰는 기능 · 묶음 제목을 숨기고, 없으면 `common.menuSearchEmpty`. 서랍이 닫히면 검색어를 비운다.
     - **자주 쓰는 기능**(`common.menuFrequent`) = **내 하단 탭**(권한으로 거른 `bottomItems`) 4칸 — 56px 옅은 보라(#f4f1fd) 타일 + 짧은 이름. 아래 얇은 선.
-    - **묶음 목록** — 「업무」(`common.menuGroupWork`: 홈 · 예약 캘린더 · 청소 · 요청 · 투두이스트 · 근태 · 린넨 반품) · 「소통」(`common.menuGroupComms`: 공지 · 게시판(2026-12-07 0-H 부터 한 줄) · 게스트 피드백 · 제안함 · 직원 목록) · 「운영 관리자」(`mobileOpsAdminNavigation` — 가동률 · 매출 · 자동화 · 판매 캘린더 · 룸 링크, 권한 없으면 구역째 없음). 묶음은 패널의 `COMMS_IDS` / `WORK_ORDER` 로 나누고, 거기 없는 새 메뉴는 「업무」 끝에 붙는다. 한 줄 50px · 아이콘 21px 회색 · 16px 글자 · 오른쪽 갯수(회색 숫자). **고른 줄은 옅은 보라 바탕(#f4f1fd) + 보라 글자만** — 왼쪽 막대는 없앴다.
+    - **묶음 목록** — 「업무」(`common.menuGroupWork`: 홈 · 예약 캘린더 · 청소 · 요청 · 투두이스트 · 근태 · 린넨 반품) · 「소통」(`common.menuGroupComms`: 공지 · 게시판(2026-12-07 0-H 부터 한 줄) · 제안함 · 직원 목록 — 게스트 피드백은 0-H 2/4 부터 「업무」 끝 「손님 메시지」 줄 안 탭) · 「운영 관리자」(`mobileOpsAdminNavigation` — 가동률 · 매출 · 자동화 · 판매 캘린더 · 룸 링크, 권한 없으면 구역째 없음). 묶음은 패널의 `COMMS_IDS` / `WORK_ORDER` 로 나누고, 거기 없는 새 메뉴는 「업무」 끝에 붙는다. 한 줄 50px · 아이콘 21px 회색 · 16px 글자 · 오른쪽 갯수(회색 숫자). **고른 줄은 옅은 보라 바탕(#f4f1fd) + 보라 글자만** — 왼쪽 막대는 없앴다.
     - **아래 줄** — 「계정 설정」(`common.accountSettings`, 톱니) · 「버그 신고」(`mobileNavBugs`) 두 개, 위에 얇은 선. **로그아웃은 메뉴에서 뺐다** — 계정 화면(`/account`)에 있다(시안 그대로). 태블릿 사이드바(`MobileSideNav`)의 로그아웃은 그대로.
     - **움직임** — 줄 · 타일 · 아래 링크를 누르면 .97 로 살짝 눌림, `prefers-reduced-motion` 이면 끈다.
   - The side menu lists Cleaning (in addition to the bottom-bar tabs) since Cleaning is not a bottom tab.

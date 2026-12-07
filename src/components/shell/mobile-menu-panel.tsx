@@ -8,6 +8,7 @@ import {
   getNavigationLabel,
   getNavigationTabLabel,
   mobileNavBugs,
+  mobileSectionTabLabels,
   type NavigationItem,
 } from "@/config/navigation";
 import { getLocalizedText, type Locale } from "@/lib/i18n";
@@ -23,7 +24,7 @@ import "@/components/shell/mobile-menu.css";
  */
 
 // 묶음 — 시안 순서. 여기 없는 새 메뉴는 「업무」 끝에 붙는다(빠뜨리지 않게).
-const COMMS_IDS: readonly string[] = ["announcements", "complaints", "suggestions", "directory"];
+const COMMS_IDS: readonly string[] = ["announcements", "suggestions", "directory"];
 const WORK_ORDER: readonly string[] = ["home", "calendar", "cleaning", "requests", "tasks", "attendance", "linen-return", "users"];
 const LOCALES: readonly Locale[] = ["ko", "ja", "en"];
 
@@ -35,11 +36,13 @@ function orderBy(items: NavigationItem[], order: readonly string[]) {
   return [...items].sort((a, b) => rank(a.id) - rank(b.id));
 }
 
-function matches(item: NavigationItem, q: string) {
+function matches(item: NavigationItem, q: string, session: Parameters<typeof mobileSectionTabLabels>[1]) {
   return LOCALES.some((l) => {
     const label = getLocalizedText(item.label, l).toLowerCase();
     const short = item.shortLabel ? getLocalizedText(item.shortLabel, l).toLowerCase() : "";
-    return label.includes(q) || short.includes(q);
+    // 합친 메뉴 줄(0-H)은 보이는 탭 이름(「게시판」 · 「피드백」)으로도 찾는다.
+    const tabs = mobileSectionTabLabels(item.id, session).map((tab) => getLocalizedText(tab, l).toLowerCase());
+    return label.includes(q) || short.includes(q) || tabs.some((tab) => tab.includes(q));
   });
 }
 
@@ -55,6 +58,7 @@ export function MobileMenuPanel({
   opsItems,
   opsTitle,
   orgSwitch,
+  session,
   userName,
   userSub,
 }: {
@@ -83,6 +87,8 @@ export function MobileMenuPanel({
    * 누르면 서랍을 닫고 `onOpen` — 시트는 셸이 하나만 그린다(태블릿 사이드바 줄과 같은 시트).
    */
   orgSwitch?: MobileOrgSwitchData & { onOpen: () => void };
+  /** 검색이 합친 메뉴의 **보이는 탭 이름만** 맞추게 — 셸이 이미 가진 세션을 넘긴다(패널은 문맥에 기대지 않음). */
+  session: Parameters<typeof mobileSectionTabLabels>[1];
   userName: string;
   userSub: string;
 }) {
@@ -97,7 +103,7 @@ export function MobileMenuPanel({
   const q = query.trim().toLowerCase();
   const work = orderBy(menuItems.filter((i) => !COMMS_IDS.includes(i.id)), WORK_ORDER);
   const comms = orderBy(menuItems.filter((i) => COMMS_IDS.includes(i.id)), COMMS_IDS);
-  const results = q ? [...work, ...comms, ...opsItems].filter((i) => matches(i, q)) : [];
+  const results = q ? [...work, ...comms, ...opsItems].filter((i) => matches(i, q, session)) : [];
 
   const row = (item: NavigationItem) => {
     const Icon = item.icon;

@@ -19,13 +19,13 @@ import { getHistoryIndex, getHistoryUrl } from "@/lib/swipe-back/history-tracker
 import { trackScreen } from "@/lib/swipe-back/snapshot-store";
 import { updateBottomNavTabs } from "@/app/account/actions";
 import {
-  canSeeMobileNavItem as canSeeMobileNavItemFor,
   customizableBottomNavItems,
   getNavigationTabLabel,
   mergeSectionBadges,
   mobileNavBugs,
   mobileOpsAdminNavigation,
   mobileSidebarNavigation,
+  presentMobileNavItems,
   resolveBottomNavItems,
 } from "@/config/navigation";
 import { haptic } from "@/lib/haptics";
@@ -189,8 +189,6 @@ export function MobileShell({
 }: MobileShellProps) {
   // 서버 숫자 + 그 뒤 화면이 서버 액션으로 읽은 더 새 숫자(손님 메시지 — 라우터 캐시로 돌아온 옛 목록의 숫자를 덮는다).
   const rawBadges = useNavBadges(serverBadges);
-  // 합친 메뉴(0-H 「공지 · 게시판」)는 품은 화면들의 숫자를 더해 한 줄에 보인다.
-  const badges = useMemo(() => mergeSectionBadges(rawBadges), [rawBadges]);
   const lastScrollYRef = useRef(0);
   const hideAccumRef = useRef(0);
   const showAccumRef = useRef(0);
@@ -252,6 +250,8 @@ export function MobileShell({
   // state setter 는 애니메이션 프레임당 최대 한 번만 호출한다(~120Hz 에서 전체 하위 트리 재렌더를 피한다).
   const pullRafRef = useRef(0);
   const { session } = useSession();
+  // 합친 메뉴(0-H)는 품은 화면 중 이 사람에게 보이는 것의 숫자만 더해 한 줄에 보인다.
+  const badges = useMemo(() => mergeSectionBadges(rawBadges, session), [rawBadges, session]);
 
   // 큰 제목 관찰 — 화면이 바뀌거나(경로 · 탭 다시 누름) 내용이 늦게 들어와도(스트리밍) 찾을 때까지 몇 번 다시 본다.
   useEffect(() => {
@@ -689,9 +689,10 @@ export function MobileShell({
   // 판매 캘린더 페이지는 권한 키에 더해 **관리자 웹 역할**도 요구한다(쓰기 액션이 `requireAdminSession` 을 거친다).
   // 메뉴도 같은 두 조건으로 거른다 — 키만 받은 현장 역할에게 메뉴를 보여 주면 눌러도 홈으로 튕긴다(2026-10-01).
   // 설정 › 연결(0-C-3)도 같은 두 조건(서버 액션이 관리자 세션을 거친다) — 사이드 메뉴도 이 필터를 쓴다.
-  const canSeeMobileNavItem = (item: { id: string }) => canSeeMobileNavItemFor(item, session);
-  const opsNavItems = mobileOpsAdminNavigation.filter(canSeeMobileNavItem);
-  const bottomItems = resolveBottomNavItems(navTabIds).filter(canSeeMobileNavItem);
+  // 합친 메뉴 줄(0-H)은 탭 하나라도 보이면 보이고, 첫 탭을 못 보면 보이는 탭 화면 모양으로(`presentMobileNavItems`).
+  const opsNavItems = presentMobileNavItems(mobileOpsAdminNavigation, session);
+  const bottomItems = presentMobileNavItems(resolveBottomNavItems(navTabIds), session);
+  const menuItems = presentMobileNavItems(mobileSidebarNavigation, session);
   const splitAt = Math.ceil(bottomItems.length / 2);
   const leftTabs = bottomItems.slice(0, splitAt);
   const rightTabs = bottomItems.slice(splitAt);
@@ -854,6 +855,7 @@ export function MobileShell({
         >
           <MobileMenuPanel
             activeItem={activeItem}
+            session={session}
             badges={badges}
             frequentItems={bottomItems}
             labels={{
@@ -867,7 +869,7 @@ export function MobileShell({
               work: dictionary.common.menuGroupWork,
             }}
             locale={locale}
-            menuItems={mobileSidebarNavigation.filter(canSeeMobileNavItem)}
+            menuItems={menuItems}
             onClose={closeSidebar}
             open={sidebarOpen}
             opsItems={opsNavItems}
@@ -893,7 +895,7 @@ export function MobileShell({
             notifications: dictionary.navigation.utility.notifications,
           }}
           locale={locale}
-          menuItems={mobileSidebarNavigation.filter(canSeeMobileNavItem)}
+          menuItems={menuItems}
           onEdit={() => setCreateOpen(true)}
           onMenu={openSidebar}
           opsItems={opsNavItems}
@@ -1110,7 +1112,7 @@ export function MobileShell({
               onClose={closeCreate}
             >
               <TabEditor
-                candidates={customizableBottomNavItems.filter(canSeeMobileNavItem)}
+                candidates={presentMobileNavItems(customizableBottomNavItems, session)}
                 ids={navTabIds}
                 labels={{
                   addable: dictionary.common.tabEditAddable,

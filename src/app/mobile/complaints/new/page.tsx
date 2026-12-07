@@ -67,7 +67,7 @@ export default async function MobileComplaintCreatePage({ searchParams }: PagePr
     : null;
 
   return (
-    <MobileShell activeItem="complaints" badges={navBadges} hideBottomNav title={dict.complaints.createTitle}>
+    <MobileShell activeItem="messages" badges={navBadges} hideBottomNav title={dict.complaints.createTitle}>
       {/* 화이트 리디자인(2026-10-14, 시안 FBNew-Phone): 요청 폼과 같은 520px 가운데 열 · 하단 탭 없음. */}
       <div className="ofw-page">
         <ComplaintCreate initialLinked={initialLinked} locale={locale} pickRows={pickRows} places={places} />

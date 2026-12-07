@@ -71,6 +71,7 @@ describe("MobileMenuPanel — 「다른 회사로 이동」 줄은 2곳 이상�
     const en = getDictionary("en");
     return renderToStaticMarkup(
       <MobileMenuPanel
+        session={null}
         badges={{}}
         frequentItems={[]}
         labels={{

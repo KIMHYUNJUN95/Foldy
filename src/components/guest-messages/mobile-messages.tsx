@@ -12,7 +12,7 @@ import { GuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-l
 import { haptic } from "@/lib/haptics";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { AccessCodesSection } from "@/components/guest-messages/access-codes";
@@ -130,6 +130,8 @@ export function MobileInbox({
   channel,
   stall = null,
   candidates = null,
+  title,
+  sectionTabs,
 }: {
   /** 실시간 구독 필터(조직) — 권한 · 조직 판정은 서버 액션이 다시 한다. */
   organizationId: string;
@@ -143,6 +145,10 @@ export function MobileInbox({
   stall?: StallNotice | null;
   /** 과거 답장 후보 남은 수(서버가 권한 있는 종류만 센다) — 0 이면 입구 줄을 숨긴다. 문서 49 §9-6. */
   candidates?: { replies: number; info: number } | null;
+  /** 합친 메뉴(0-H 「손님 메시지」) 제목 — 없으면 `copy.title`. */
+  title?: string;
+  /** 「메시지 | 피드백」 탭 줄(서버가 그린 것) — 제목 바로 아래. 피드백을 못 보는 회사 · 사람이면 없다. */
+  sectionTabs?: ReactNode;
 }) {
   const router = useRouter();
   const { toast, show: notify, dismiss } = useMobileToast();
@@ -207,7 +213,14 @@ export function MobileInbox({
   return (
     <div className="gm-root">
       <div className="gm-mlist-head">
-        <h1>{copy.title}</h1>
+        {sectionTabs ? (
+          <div>
+            <h1>{title ?? copy.title}</h1>
+            {sectionTabs}
+          </div>
+        ) : (
+          <h1>{title ?? copy.title}</h1>
+        )}
         <StallNoticeLine notice={stall} copy={copy} locale={locale} notify={(message) => notify(message)} />
         <InboxSearchBox search={search} copy={copy} />
         {/* 공용 드롭다운(관리자 콘솔과 같은 것) — iOS 네이티브 select 의 시스템 메뉴 대신(2026-11-16). */}

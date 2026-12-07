@@ -130,8 +130,8 @@ export function MobileSideNav({
           )}
         >
           {/* 하단 탭과 같은 그림(고르면 채운 모양) — 없으면 메뉴 아이콘 그대로. */}
-          {NAV_GLYPHS[item.id] ? (
-            <span className="flex [&>svg]:size-[22px]">{NAV_GLYPHS[item.id]}</span>
+          {NAV_GLYPHS[item.glyph ?? item.id] ? (
+            <span className="flex [&>svg]:size-[22px]">{NAV_GLYPHS[item.glyph ?? item.id]}</span>
           ) : (
             <Icon aria-hidden="true" className="size-[21px]" />
           )}
@@ -161,8 +161,8 @@ export function MobileSideNav({
         href={item.href}
         key={item.id}
       >
-        {NAV_GLYPHS[item.id] ? (
-          <span className={cn("flex shrink-0 [&>svg]:size-5", active ? "text-[#7a52e6]" : "text-text-3")}>{NAV_GLYPHS[item.id]}</span>
+        {NAV_GLYPHS[item.glyph ?? item.id] ? (
+          <span className={cn("flex shrink-0 [&>svg]:size-5", active ? "text-[#7a52e6]" : "text-text-3")}>{NAV_GLYPHS[item.glyph ?? item.id]}</span>
         ) : (
           <Icon aria-hidden="true" className={cn("size-5 shrink-0", active ? "text-[#7a52e6]" : "text-text-3")} />
         )}

@@ -86,6 +86,8 @@ export type NavigationItem = {
    * 빠진다. 판정은 서버가 실어 보낸 `session.enabledFeatures` 하나만 본다. UX 필터일 뿐(실제 차단은 페이지 · 서버 액션).
    */
   feature?: FeatureKey;
+  /** 레일 · 사이드바 아이콘 키(`NAV_GLYPHS`) — 없으면 `id`. 합친 메뉴 줄이 다른 탭 화면으로 보일 때 그 화면 아이콘을 쓰게(0-H). */
+  glyph?: string;
 };
 
 const mobileNavHome = {
@@ -263,8 +265,8 @@ const mobileNavPayroll = {
   orCapabilities: ["payroll.approve"],
 } as const satisfies NavigationItem;
 
-// 컴플레인 / Complaints — 구현된 수동 컴플레인 + 외부 리뷰 작업 공간. 사이드 메뉴 항목
-// + 고정 가능한 하단 바 후보. docs/product/25-complaint-workflow.md 참고.
+// 게스트 피드백 — 수동 컴플레인 + 외부 리뷰. 메뉴 합치기 2/4(0-H)부터 따로 된 메뉴 줄이 아니라 「손님 메시지」 줄의 탭이다.
+// 손님 메시지를 못 보는 사람에게는 그 줄이 이 모양(이름 · 아이콘 · 주소)으로 보인다(`presentMobileNavItem`). 문서 25.
 const mobileNavComplaints = {
   id: "complaints",
   label: localizedNavigationLabels.mobile.complaints,
@@ -273,7 +275,8 @@ const mobileNavComplaints = {
   icon: MessageSquareWarning,
 } as const satisfies NavigationItem;
 
-// 손님 메시지(2026-11-13) — OTA 손님 대화 보기 · 답장. `guest_messages.view` 가 있는 사람에게만 보인다(셸이 거른다).
+// 손님 메시지(2026-11-13) — OTA 손님 대화 보기 · 답장. 메뉴 합치기 2/4(0-H)부터 「메시지 | 피드백」 두 탭을 품은 줄이라
+// 탭 하나라도 보이면 보인다(`canSeeMobileNavItem` 이 `mobileNavSections.messages` 로 판정 — 아래 capability 는 메시지 탭 것).
 // 사이드 메뉴 + 하단 탭 후보. docs/product/47-guest-messaging.md §5-2
 const mobileNavMessages = {
   id: "messages",
@@ -307,7 +310,6 @@ export const mobileSidebarNavigation = [
   mobileNavPayroll,
   mobileNavAnnouncements,
   mobileNavSuggestions,
-  mobileNavComplaints,
   mobileNavMessages,
   mobileNavLinenReturn,
   {
@@ -408,10 +410,16 @@ export function canSeeNavItem(item: object, capabilities: readonly string[] | nu
  * 모바일 셸 메뉴(사이드 · 하단 탭 · 탭 편집 후보) 공용 필터 — 권한 키 + (해당 항목이면) 관리자 웹.
  * 페이지 문이 같은 함수를 쓰면 메뉴와 문이 갈라지지 않는다. UX 필터일 뿐(실제 차단은 페이지 · 서버 액션 · RLS).
  */
-export function canSeeMobileNavItem(
-  item: { id: string },
-  session: { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined,
-): boolean {
+export function canSeeMobileNavItem(item: { id: string }, session: MobileNavSession): boolean {
+  // 합친 메뉴 줄은 품은 탭 하나라도 보이면 보인다(0-H) — 줄 자체의 권한 키가 아니라 탭들로 판정한다.
+  if (isMobileSectionId(item.id)) return visibleSectionTabs(item.id, session).length > 0;
+  return canSeeMobileNavEntry(item, session);
+}
+
+type MobileNavSession = { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined;
+
+/** 항목 하나(합친 메뉴를 모르는) 판정 — 권한 키 + 기능 스위치 + 관리자 웹 전용 항목. */
+function canSeeMobileNavEntry(item: { id: string }, session: MobileNavSession): boolean {
   return (
     canSeeNavItem(item, session?.capabilities) &&
     canSeeFeatureNavItem(item, session) &&
@@ -437,6 +445,7 @@ export function canSeeFeatureNavItem(
  */
 export const LEGACY_BOTTOM_TAB_IDS: Readonly<Record<string, string>> = {
   board: "announcements",
+  complaints: "messages",
 };
 
 /** 예전 id 를 새 id 로 바꾸고 중복을 뺀다(순서 유지 · 먼저 나온 쪽). 모르는 id 는 그대로 둔다 — 거르기는 부르는 쪽. */
@@ -514,9 +523,59 @@ export const mobileNavSections = {
     { id: "announcements", label: localizedNavigationLabels.mobile.announcementsShort, href: "/mobile/announcements" },
     { id: "board", label: localizedNavigationLabels.mobile.board, href: "/mobile/board" },
   ],
+  // 손님 메시지 | 피드백(2/4) — 메시지 탭만 권한 키가 있다. 못 보는 사람에겐 피드백 하나만 남아 탭 줄이 숨고, 메뉴 줄은 피드백으로 간다.
+  messages: [
+    {
+      id: "messages",
+      label: localizedNavigationLabels.mobile.messagesShort,
+      href: "/mobile/messages",
+      capability: "guest_messages.view",
+    },
+    { id: "complaints", label: localizedNavigationLabels.mobile.complaintsShort, href: "/mobile/complaints" },
+  ],
 } as const satisfies Record<string, readonly MobileSectionTab[]>;
 
 export type MobileSectionId = keyof typeof mobileNavSections;
+
+function isMobileSectionId(id: string): id is MobileSectionId {
+  return Object.hasOwn(mobileNavSections, id);
+}
+
+/** 이 사람 · 이 회사에서 보이는 탭(순서 유지). */
+function visibleSectionTabs(menuId: MobileSectionId, session: MobileNavSession): readonly MobileSectionTab[] {
+  return (mobileNavSections[menuId] as readonly MobileSectionTab[]).filter((tab) => canSeeMobileNavEntry(tab, session));
+}
+
+/** 첫 탭이 숨은 합친 메뉴 줄이 대신 보일 모양 — 그 탭 화면의 원래 메뉴 항목(이름 · 아이콘 · 주소). */
+const SECTION_SOLO_ITEMS: Readonly<Record<string, NavigationItem>> = {
+  complaints: mobileNavComplaints,
+};
+
+/**
+ * 메뉴 줄 하나를 이 사람에게 보일 모양으로 — 합친 메뉴인데 첫 탭(자기 화면)을 못 보면 처음 보이는 탭 화면의 이름 · 아이콘 ·
+ * 주소를 쓴다(id 는 그대로 — 활성 표시 · 하단 탭 저장 · 숫자 키가 한 id 로 맞는다). 예: 손님 메시지를 못 보는 알바에게
+ * 「손님 메시지」 줄은 「게스트 피드백」 → `/mobile/complaints`. 못 들어가는 화면으로 보내지 않는다.
+ */
+export function presentMobileNavItem(item: NavigationItem, session: MobileNavSession): NavigationItem {
+  if (!isMobileSectionId(item.id)) return item;
+  const first = visibleSectionTabs(item.id, session)[0];
+  if (!first || first.id === item.id) return item;
+  const solo = SECTION_SOLO_ITEMS[first.id];
+  return solo ? { ...solo, id: item.id, glyph: first.id } : { ...item, href: first.href };
+}
+
+/** 메뉴 목록 공용 — 보이는 것만 남기고 합친 메뉴 줄은 보일 모양으로. 서랍 · 레일 · 사이드바 · 하단 탭 · 탭 편집 · 로딩 자리 · 계정. */
+export function presentMobileNavItems(items: readonly NavigationItem[], session: MobileNavSession): NavigationItem[] {
+  return items.filter((item) => canSeeMobileNavItem(item, session)).map((item) => presentMobileNavItem(item, session));
+}
+
+/**
+ * 합친 메뉴 탭 이름(ko · ja · en) — 서랍 검색이 「게시판」 · 「피드백」으로도 그 줄을 찾게. **이 사람에게 보이는 탭만** —
+ * 메시지를 못 보는 알바가 「메시지」로 찾으면 피드백 줄이 나오지 않게.
+ */
+export function mobileSectionTabLabels(menuId: string, session: MobileNavSession): readonly LocalizedText[] {
+  return isMobileSectionId(menuId) ? visibleSectionTabs(menuId, session).map((tab) => tab.label) : [];
+}
 
 function pathMatches(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -540,12 +599,10 @@ export type ResolvedMobileSection = {
 /** 이 사람 · 이 회사에서 합친 메뉴의 탭 줄 — 서버가 계산해 화면에 넘긴다. */
 export function resolveMobileSection(
   menuId: MobileSectionId,
-  session: { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined,
+  session: MobileNavSession,
   locale: Locale,
 ): ResolvedMobileSection {
-  const visible = (mobileNavSections[menuId] as readonly MobileSectionTab[]).filter((tab) =>
-    canSeeMobileNavItem(tab, session),
-  );
+  const visible = visibleSectionTabs(menuId, session);
   if (visible.length < 2) return { title: null, tabs: [] };
   const menuItem = customizableBottomNavItems.find((item) => item.id === menuId);
   return {
@@ -554,14 +611,23 @@ export function resolveMobileSection(
   };
 }
 
-/** 메뉴 숫자 — 합친 메뉴 한 줄은 품은 탭 화면들의 숫자를 더해 보인다(공지 안 읽음 + 게시판 안 읽음). 다른 키는 그대로. */
-export function mergeSectionBadges(badges: Partial<Record<string, number>>): Partial<Record<string, number>> {
+/**
+ * 메뉴 숫자 — 합친 메뉴 한 줄은 품은 탭 화면 중 **이 사람에게 보이는 것**의 숫자만 더한다(공지 안 읽음 + 게시판 안 읽음).
+ * 못 보는 탭 숫자는 빼고, 더할 게 없으면 그 줄 숫자를 지운다(메뉴 id 와 탭 id 가 같은 `messages` 도). 다른 키는 그대로.
+ */
+export function mergeSectionBadges(
+  badges: Partial<Record<string, number>>,
+  session: MobileNavSession,
+): Partial<Record<string, number>> {
   let out = badges;
-  for (const [menuId, tabs] of Object.entries(mobileNavSections)) {
-    const counts = tabs.map((tab) => badges[tab.id]).filter((n): n is number => typeof n === "number");
-    if (counts.length === 0) continue;
+  for (const menuId of Object.keys(mobileNavSections) as MobileSectionId[]) {
+    const counts = visibleSectionTabs(menuId, session)
+      .map((tab) => badges[tab.id])
+      .filter((n): n is number => typeof n === "number");
+    if (counts.length === 0 && badges[menuId] === undefined) continue;
     if (out === badges) out = { ...badges };
-    out[menuId] = counts.reduce((sum, n) => sum + n, 0);
+    if (counts.length === 0) delete out[menuId];
+    else out[menuId] = counts.reduce((sum, n) => sum + n, 0);
   }
   return out;
 }

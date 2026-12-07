@@ -28,7 +28,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
 import { loadCurrentIdDocument } from "@/lib/staff-documents/server";
 import { getDictionary, localizedNavigationLabels } from "@/lib/i18n";
-import { canSeeMobileNavItem, resolveBottomNavItems } from "@/config/navigation";
+import { presentMobileNavItems, resolveBottomNavItems } from "@/config/navigation";
 import type { MemberBank } from "@/lib/payroll-bank";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { hasAdminWebAccess } from "@/config/capabilities";
@@ -436,9 +436,8 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
       <MobileShell title={dictionary.common.account}>
         <AccountMobile
           blockedUsers={blockedUsers}
-          bottomTabsLabel={resolveBottomNavItems(session.user.bottomNavTabs)
-            // 하단 탭 바와 같은 거르기(권한 · 회사별 기능 스위치) — 숨은 탭 이름을 보여 주지 않는다.
-            .filter((item) => canSeeMobileNavItem(item, session))
+          bottomTabsLabel={presentMobileNavItems(resolveBottomNavItems(session.user.bottomNavTabs), session)
+            // 하단 탭 바와 같은 거르기 · 모양(권한 · 기능 스위치 · 합친 메뉴) — 숨은 탭 이름을 보여 주지 않는다.
             .map((item) => item.label[locale])
             .join(" · ")}
           copy={{

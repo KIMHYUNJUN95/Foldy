@@ -4,6 +4,8 @@ import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
 import { ComplaintList } from "@/components/complaints/complaint-list";
 import { FeedbackHead } from "@/components/complaints/feedback-head";
+import { SectionTabs } from "@/components/shell/section-tabs";
+import { resolveMobileSection } from "@/config/navigation";
 import {
   ReviewList,
   REVIEW_PAGE_SIZE,
@@ -136,8 +138,15 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
     : countOpenComplaints(session);
   const summariesPromise = view === "manual" ? null : summarizeReviewsByPlace({ session, from, to, locale });
 
+  // 「손님 메시지」 메뉴의 탭 줄(0-H 2/4) — 손님 메시지를 못 보면 탭 줄 없이 이 화면 이름 그대로.
+  const section = resolveMobileSection("messages", session, locale);
+  const title = section.title ?? dict.complaints.pageTitle;
   const head = (openCount: number, baseParams: Record<string, string>, withRange: boolean) => (
     <FeedbackHead
+      title={title}
+      sectionTabs={
+        section.tabs.length > 1 ? <SectionTabs ariaLabel={title} currentId="complaints" tabs={section.tabs} /> : undefined
+      }
       locale={locale}
       view={view}
       openCount={openCount}
@@ -151,7 +160,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
     const [navBadges, openCount, summaries] = await Promise.all([navBadgesPromise, openCountPromise, summariesPromise!]);
     const by = params.by === "room" ? "room" : "building";
     return (
-      <MobileShell activeItem="complaints" badges={navBadges} title={dict.complaints.pageTitle} split>
+      <MobileShell activeItem="messages" badges={navBadges} title={title} split>
         <SplitList detail="complaints">
           {head(openCount, by === "room" ? { view, by } : { view }, true)}
           <ReviewRoomsBoard locale={locale} summaries={summaries} from={from} to={to} by={by} />
@@ -221,7 +230,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
     if (roomLabel) keep.rl = roomLabel;
 
     return (
-      <MobileShell activeItem="complaints" badges={navBadges} title={dict.complaints.pageTitle} split>
+      <MobileShell activeItem="messages" badges={navBadges} title={title} split>
         <SplitList detail="complaints">
           {head(openCount, keep, true)}
           <ReviewList
@@ -247,7 +256,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
 
   const [navBadges, openCount, complaints] = await Promise.all([navBadgesPromise, openCountPromise, complaintsPromise!]);
   return (
-    <MobileShell activeItem="complaints" badges={navBadges} title={dict.complaints.pageTitle} split>
+    <MobileShell activeItem="messages" badges={navBadges} title={title} split>
       <SplitList detail="complaints">
         {head(openCount, { view }, false)}
         <ComplaintList locale={locale} complaints={complaints ?? []} loadFailed={complaints === null} />

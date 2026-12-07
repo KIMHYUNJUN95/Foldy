@@ -46,7 +46,7 @@ export default async function MobileComplaintDetailPage({ params }: PageProps) {
   const dict = getDictionary(locale);
 
   return (
-    <MobileShell activeItem="complaints" badges={navBadges} title={dict.complaints.pageTitle}>
+    <MobileShell activeItem="messages" badges={navBadges} title={dict.complaints.pageTitle}>
       {session.capabilities.includes("guest_messages.view") ? (
         <div className="gm-backlink-row">
           <GuestMessageBackLink targetType="complaint" targetId={complaint.id} surface="mobile" locale={locale} />

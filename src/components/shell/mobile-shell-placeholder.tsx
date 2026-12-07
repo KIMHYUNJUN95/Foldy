@@ -9,6 +9,7 @@ import {
   mobileOpsAdminNavigation,
   mobileSectionMenuIdForPath,
   mobileSidebarNavigation,
+  presentMobileNavItem,
 } from "@/config/navigation";
 import { getLocalizedText } from "@/lib/i18n";
 
@@ -42,7 +43,9 @@ export function MobileShellPlaceholder() {
   const pathname = usePathname();
   const { session } = useSession();
   const { badges, hint } = getShellHint(pathname);
-  const item = navItemFor(pathname);
+  // 합친 메뉴 줄은 셸과 같은 모양으로(손님 메시지를 못 보면 「게스트 피드백」 제목) — 첫 방문 로딩 제목이 화면 제목과 맞게.
+  const found = navItemFor(pathname);
+  const item = found ? presentMobileNavItem(found, session) : null;
   const locale = session?.user.preferredLanguage ?? "ko";
   return (
     <MobileShell

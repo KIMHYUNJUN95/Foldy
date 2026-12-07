@@ -40,7 +40,7 @@ export default async function MobileReviewDetailPage({ params }: PageProps) {
   ]);
 
   return (
-    <MobileShell activeItem="complaints" badges={navBadges} title={dict.complaints.pageTitle}>
+    <MobileShell activeItem="messages" badges={navBadges} title={dict.complaints.pageTitle}>
       <ReviewDetail
         review={review}
         locale={locale}

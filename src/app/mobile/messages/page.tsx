@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { listGuestConversations } from "@/actions/guest-messages";
 import { MobileInbox } from "@/components/guest-messages/mobile-messages";
 import { MobileShell } from "@/components/shell/mobile-shell";
+import { SectionTabs } from "@/components/shell/section-tabs";
 import { SplitList } from "@/components/shell/split-list";
+import { resolveMobileSection } from "@/config/navigation";
 import { INBOX_STATUS_FILTERS, parseChannelFilter, type InboxStatusFilter } from "@/lib/guest-messages/inbox-model";
 import { getDictionary } from "@/lib/i18n";
 import { inboxListKey, inboxSearchSlotKey, normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
@@ -39,6 +41,10 @@ export default async function MobileMessagesPage({
   const building = typeof params.building === "string" && params.building.trim() ? params.building.trim().slice(0, 120) : null;
   const channel = parseChannelFilter(params.channel);
 
+  // 「손님 메시지」 메뉴의 탭 줄(0-H 2/4) — 메시지 | 피드백. 두 탭 다 보일 때만 그린다.
+  const section = resolveMobileSection("messages", session, locale);
+  const title = section.title ?? dict.guestMessages.title;
+
   const canManage = session.capabilities.includes("guest_messages.manage");
   // 과거 답장 후보 입구 — 볼 수 있는 종류는 서버 액션 판정과 같게(문서 49 §9-6).
   const candidateKinds = [
@@ -54,7 +60,7 @@ export default async function MobileMessagesPage({
   ]);
 
   return (
-    <MobileShell activeItem="messages" badges={badges} title={dict.guestMessages.title} split>
+    <MobileShell activeItem="messages" badges={badges} title={title} split>
       <SplitList detail="messages">
         {/* 검색은 상태 탭을 보지 않는다 — 검색 자리는 건물 · 채널로만 새로 만들고, 목록만 상태 탭으로 다시 그린다(47 §5-10). */}
         <InboxSearchProvider
@@ -74,6 +80,10 @@ export default async function MobileMessagesPage({
             channel={channel}
             stall={stall}
             candidates={candidates}
+            title={title}
+            sectionTabs={
+              section.tabs.length > 1 ? <SectionTabs ariaLabel={title} currentId="messages" tabs={section.tabs} /> : undefined
+            }
           />
         </InboxSearchProvider>
       </SplitList>

@@ -175,7 +175,8 @@ App Store 1.2 · Google Play UGC 정책이 신고 · 차단을 요구하는 대�
 ## PC 설치 파일 — 대시보드 (2026-10-15 사용자 결정)
 
 대시보드(`/admin`)를 PC 설치 앱으로. **Windows 먼저 — Microsoft Store**(PWABuilder 로 MSIX 패키징, 무료 · Store 서명이라 경고 없음).
-맥은 나중(Tauri + A2 Apple 계정으로 서명 · 공증) — 그전까지 브라우저 주소 또는 「Dock에 추가」. 상세 `docs/product/05-admin-web-ia.md`.
+맥은 나중 — 그전까지 브라우저 주소 또는 「Dock에 추가」. 상세 `docs/product/05-admin-web-ia.md`.
+**2026-12-09 바뀜:** 다운로드 사이트 · 데스크톱 앱은 모바일(RN) 완료 뒤. 설치 파일이 필요해지면 Tauri 대신 **Electron**(A2 Apple 계정으로 서명 · 공증). 상세 `docs/planning/23-mobile-native-rn-decision.md` §12.
 
 | # | 항목 | 담당 | 상태 | 비고 |
 | --- | --- | --- | --- | --- |
@@ -185,6 +186,9 @@ App Store 1.2 · Google Play UGC 정책이 신고 · 차단을 요구하는 대�
 | W4 | PWABuilder 로 패키지 만들기 | 🤝 | [x] 2026-10-15 패키지 2개 업로드(W5) | pwabuilder.com 에 `https://stay-ops-two.vercel.app/admin` → Windows 패키지 → W3 값 3개 입력 → `.msixbundle` 다운로드 |
 | W5 | 제출 — 공개 범위 · 스토어 정보 · 심사 메모 | 🤝 | [x] 2026-10-15 **인증 통과 · Store 게시 완료(스토어 페이지 열림 확인)** · 인증 제출(Submission 1) — 가격 무료 · 속성 · 연령 등급(IARC 3+ · 사용자 상호작용) · 패키지 2개 · ko/ja/en 목록 · runFullTrust 사유 · 테스트 계정(B6) 입력. 통과 후 자동 게시, 설치 링크 `https://apps.microsoft.com/detail/9P4845FDBTG5` | 공개 범위 = 공개 대상 + 검색 안 됨(직접 링크만). 스크린샷 1장 이상. 심사 메모에 심사용 로그인 계정(B6 데모 계정) |
 | W6 | 자체 도메인(C1) 뒤 새 주소로 패키지 재제출 | 🤝 | [ ] | 패키지에 주소가 박힌다. 옛 주소도 계속 열리므로 급하지 않다 |
+| W7 | Microsoft Store 게시자를 중립 회사 계정으로(지금 개인 계정 · `Haru95.FoldyAdmin`) | 🤝 | [ ] | 2026-12-09. 판매 제품 기준 — 22 5단계 중립 앱 id 와 함께 |
+| W8 | 다운로드 사이트 — 스토어 링크 3개 + 「브라우저에 설치」 | 🤖 | [ ] | 2026-12-09. **모바일(RN) 스토어 공개 뒤**. planning/23 §12 |
+| W9 | (필요할 때만) Electron 데스크톱 앱 — .dmg · .exe · 서명 · 자동 업데이트 | 🤝 | [ ] | 설치 파일 요구 · 트레이 · 여러 창 · 오프라인이 실제로 나오면. Tauri 는 안 씀(planning/23 §12) |
 
 ---
 

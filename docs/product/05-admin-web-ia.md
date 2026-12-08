@@ -162,8 +162,8 @@
 - 패키지에는 **주소가 박힌다** — 자체 도메인(출시 계획 C1) 뒤에 새 주소로 패키지를 한 번 더 올린다.
 - 단계 · 담당: `docs/planning/17-app-release-plan.md` 「PC 설치 파일」(W 항목).
 
-맥 설치 파일(Tauri + Apple 서명 · 공증)은 나중에 한다. 그전까지 맥은 브라우저 주소 또는 위 방법으로 설치해 쓴다.
-Electron 은 쓰지 않는다(설치 파일이 크다).
+맥 설치 파일은 나중에 한다. 그전까지 맥은 브라우저 주소 또는 위 방법으로 설치해 쓴다.
+**2026-12-09 바뀜:** 대시보드는 웹 그대로. 다운로드 사이트(스토어 링크 + 「브라우저에 설치」)는 모바일(RN) 완료 뒤, 설치 파일(.dmg · .exe)이 실제로 필요해지면 **Electron**(Mac · Windows 같은 Chrome 엔진) — Tauri 는 쓰지 않는다. 상세 `docs/planning/23-mobile-native-rn-decision.md` §12.
 
 ## Core Principles
 

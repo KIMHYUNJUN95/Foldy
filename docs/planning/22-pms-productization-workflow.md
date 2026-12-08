@@ -292,6 +292,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] R3 첫 앱(2~3주) — 근태(위치) · 홈 · 위젯 · 푸시(알림 일괄과 함께) · 남은 화면은 웹 임베드 · TestFlight · Play 내부 테스트
 - [ ] R4 화면 이식(2~3개월) — 기능 묶음별. 1단계 이후 새 모바일 화면(AI 넘긴 일 대기함 · KB 등)은 RN 에서만
 - [ ] R5 `/mobile` 웹 은퇴 · Capacitor 앱 은퇴(대체 수단 기간은 그때 결정)
+- [ ] **그 뒤 — 다운로드 사이트 · 데스크톱**(2026-12-09 결정, planning/23 §12 · 17 W7~W9): 대시보드는 웹 그대로. 직원 앱 스토어 공개 뒤 공개 사이트 다운로드 화면(스토어 링크 + 「브라우저에 설치」) → 설치 파일이 실제로 필요해지면 Electron. Store 게시자 중립 계정은 5단계 중립 앱 id 와 함께
 
 ### 1단계 — 주력 ① AI 손님 응대 (대) · 문서 51
 
@@ -353,7 +354,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 **정리**
 - [ ] 저장소 — `announcement-images` 비공개 · `getPublicUrl` 남은 곳(`complaints.ts:388 · 416` · `bug-reports.ts:157` · `board.ts:87` · `request-image-upload.ts:59`) · 조직별 용량
 - [ ] 보관 기간 조직별 · 기록 종류별 설정(명부 3년 · 청구 7년 등 법정 최소 아래로는 못 내림)
-- [ ] 앱 id 바꾸기(Q8 확정 — 회사 이름 뺌 · RN 앱은 R2 에서 처음부터 새 id 로 만들 수 있음, 문서 planning/23) · [?] 중립 브랜드 · 도메인(메모리 `domain-migration-pending`)
+- [ ] 앱 id 바꾸기(Q8 확정 — 회사 이름 뺌 · RN 앱은 R2 에서 처음부터 새 id 로 만들 수 있음, 문서 planning/23) · Microsoft Store 게시자 개인 계정 → 중립 회사 계정(17 W7) · [?] 중립 브랜드 · 도메인(메모리 `domain-migration-pending`)
 - [ ] 채용 Firestore(`haru-recruit`) 조직 설정으로, `/support` · `/legal/*` 플랫폼 / 회사 연락처 분리
 - [ ] 초대 코드 시도 제한을 DB 로(`invite-attempt-limiter.ts:10`), `profiles_phone_number_unique` 전역 제약 재검토
 

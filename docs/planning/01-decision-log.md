@@ -2,6 +2,14 @@
 
 This file records important project decisions.
 
+## 2026-12-09 — 대시보드는 웹 유지 · 다운로드 사이트와 데스크톱 앱은 모바일(RN) 완료 뒤 (사용자 결정)
+
+- 대시보드(`/admin/*`)는 웹(Next.js) 그대로 — 네이티브로 다시 짓지 않는다. 기능 추가는 계속 웹으로.
+- 순서: 다운로드 사이트 · 데스크톱 앱은 **RN 직원 앱이 스토어에 나간 뒤**(사이트에 올릴 스토어 링크가 그때 생김).
+- 1단계: 공개 사이트 다운로드 화면 — 직원 앱 App Store · Google Play · Windows Microsoft Store(이미 게시) · 「브라우저에 설치」(PWA). 2단계: 설치 파일 요구 · 트레이 · 여러 창 · 오프라인 같은 필요가 실제로 나오면 **Electron**(Mac · Windows 같은 Chrome 엔진) — **Tauri 는 쓰지 않는다**(Mac 에서 Safari 엔진이라 화면이 어긋날 위험).
+- 바뀌는 결정: 2026-10-15 「맥은 나중(Tauri …)」 · 05 「Electron 은 쓰지 않는다(설치 파일이 크다)」 → 이 결정으로 대체.
+- 같이: Microsoft Store 개인 게시자 → 중립 회사 계정(5단계 중립 앱 id 와 함께) · 새 도메인 뒤 재제출(17 W6) · 결제는 사이트에서만. 상세 `docs/planning/23-mobile-native-rn-decision.md` §12.
+
 ## 2026-12-08 — 직원 모바일 앱을 React Native(Expo)로 다시 짓는다 (2026-10-06 Capacitor 결정 뒤집기 · 시작 전)
 
 - 결정(사용자): 모바일은 **체감 + 기능(위젯 · 위치 · 백그라운드 위치 · 푸시)** 둘 다 때문에 네이티브가 필요하다 → 직원 모바일(`/mobile/*`)을 **React Native(Expo)** 로 다시 짓고, Swift · Kotlin 은 정말 필요한 곳에만 끼운다.
@@ -424,6 +432,7 @@ This file records important project decisions.
 - 사용자: 「진짜 설치 파일로」 · 「무료로」 → 「윈도우는 추천으로」. PWABuilder 가 관리자 매니페스트를 MSIX 로 감싸 Store 에 낸다 —
   무료, Store 서명이라 경고 없음, 내용은 웹 배포로 갱신. 2026-07-03 의 「데스크톱 exe 패키징 도입 안 함」을 Windows 에 한해 뒤집는다.
 - 맥은 나중(Tauri + Apple 계정 서명 · 공증). 그전까지 브라우저 주소 · 「Dock에 추가」. 단계 `17-app-release-plan.md` W1~W6.
+  → 2026-12-09 바뀜: 맥 · 윈도우 설치 파일은 필요할 때 **Electron**(Tauri 안 씀), 시점은 모바일(RN) 완료 뒤 — 맨 위 2026-12-09 항목.
 
 ## 2026-10-15 청소 화면 건물 순서 = 예약 캘린더 순서 (사용자 결정)
 

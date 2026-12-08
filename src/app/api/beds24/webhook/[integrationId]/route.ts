@@ -5,13 +5,15 @@ import { isBeds24SyncPaused } from "@/lib/beds24/sync-control";
 import { handleBeds24WebhookGet, handleBeds24WebhookPost, type Beds24WebhookScope } from "@/lib/beds24/webhook-handler";
 import {
   authorizeBeds24IntegrationWebhook,
-  BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER,
+  beds24IntegrationWebhookProvidedSecret,
 } from "@/lib/beds24/webhook-integration-auth";
 import { touchBeds24WebhookReceived } from "@/lib/beds24/webhook-last-received";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 
 // 연결 주소 웹훅(PMS 0-C-2a, K2) — 회사마다 Beds24 에 넣는 주소. 회사는 주소의 연결 줄에서만 정한다.
-// 비밀은 헤더 `x-beds24-webhook-secret` 만(주소 · 로그에 남지 않게 `?secret=` · Bearer 는 받지 않는다).
+// 비밀은 헤더 `x-beds24-webhook-secret`(있으면 이것) 또는 `?secret=` — Beds24 カスタムヘッダー 칸은 내용이 있으면 배달을 멈춰서
+// Beds24 는 주소 한 줄로 받는다(2026-12-08). Bearer 는 받지 않는다.
+// 주소 · 쿼리 · 비밀은 앱 로그에는 남기지 않는다(Vercel 같은 플랫폼 요청 기록에는 `?secret=` 가 남음 — 새었다고 보이면 「비밀값 다시 만들기」).
 // 실패는 모두 같은 401 — 없는 id · 끊긴 연결 · 비밀 없음 · 틀림을 밖에서 가려낼 수 없게.
 // 설계: docs/engineering/17-appendix/17b-0C.md 「0-C-2a」.
 
@@ -28,7 +30,7 @@ async function integrationScope(request: NextRequest, context: RouteContext): Pr
   const { integrationId } = await context.params;
   const auth = await authorizeBeds24IntegrationWebhook({
     integrationId,
-    providedSecret: request.headers.get(BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER),
+    providedSecret: beds24IntegrationWebhookProvidedSecret(request),
   });
   if (!auth.ok) return null;
   markSignal(auth.organizationId, auth.integrationId);

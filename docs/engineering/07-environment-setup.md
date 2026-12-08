@@ -331,7 +331,7 @@ Usage:
   | 라우트 | 실제 호출자 | 받는 값 | 서버에 비밀값이 없으면 |
   | --- | --- | --- | --- |
   | `POST · GET /api/beds24/webhook` | Beds24 (예약 · 가격 V1 배달, 커스텀 헤더) — **기본 회사(Haru) 전용** | `BEDS24_WEBHOOK_SECRET` — `x-beds24-webhook-secret` · Bearer · `?secret=` | **503** `not_configured` (예전엔 통과). 2026-12-03 부터 `PLATFORM_HOME_ORGANIZATION_ID` 가 비어도 503 |
-  | `POST · GET /api/beds24/webhook/<연결 id>` (0-C-2a) | Beds24 — 회사마다 자기 연결 주소 | 헤더 `x-beds24-webhook-secret` 만 = 그 연결 회사의 Vault `beds24.webhook_secret`(`?secret=` · Bearer · env 비밀은 안 받음) | 실패는 모두 같은 **401** `unauthorized`(없는 id · 끊긴 연결 · 비밀 없음 · 틀림). env 없음 |
+  | `POST · GET /api/beds24/webhook/<연결 id>` (0-C-2a) | Beds24 — 회사마다 자기 연결 주소 | 헤더 `x-beds24-webhook-secret`(있으면 이것) 또는 `?secret=` = 그 연결 회사의 Vault `beds24.webhook_secret`(Bearer · env 비밀은 안 받음). Beds24 는 カスタムヘッダー 칸이 비어 있어야 배달해서 주소 한 줄로 넣는다(2026-12-08). 주소 · 쿼리 · 비밀은 앱 로그에는 남기지 않는다(Vercel 같은 플랫폼 요청 기록에는 `?secret=` 가 남음 — 새었다고 보이면 「비밀값 다시 만들기」). | 실패는 모두 같은 **401** `unauthorized`(없는 id · 끊긴 연결 · 비밀 없음 · 틀림). env 없음 |
   | `/api/beds24/tick` | Supabase pg_cron (Vault `beds24_tick_token`) · 사람 | Bearer `CRON_SECRET` · Vault 토큰 | 토큰 대조만 |
   | `/api/beds24/messages-reconcile` · `messages-backfill` | pg_cron (`guest_messages_cron_token`) · 사람 | Bearer `CRON_SECRET` · Vault 토큰 (`cron-auth.ts`) | 404 |
   | `/api/beds24/reconcile` | pg_cron (`beds24_reconcile_cron_token`, 2026-12-02) + Vercel Cron (자동 Bearer) + GitHub Actions `beds24-reconcile.yml` | Bearer `CRON_SECRET` · Vault 토큰 (`cron-token-auth.ts`) | 404 |

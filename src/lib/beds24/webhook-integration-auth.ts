@@ -1,5 +1,8 @@
 // 연결 주소 웹훅 인증(PMS 0-C-2a, K2) — `/api/beds24/webhook/[integrationId]`.
-// 주소의 연결 id(끊기지 않은 Beds24 연결 줄) + 헤더 `x-beds24-webhook-secret` = 그 줄 회사의 `beds24.webhook_secret`(Vault).
+// 주소의 연결 id(끊기지 않은 Beds24 연결 줄) + 비밀 = 그 줄 회사의 `beds24.webhook_secret`(Vault).
+// 비밀은 헤더 `x-beds24-webhook-secret`(비어 있지 않으면 이것), 없으면 `?secret=` — Beds24 予約Webhook 의 カスタムヘッダー 칸은
+// 내용이 있으면 배달을 아예 멈춰서(2026-12-08 운영 확인) Beds24 는 주소 한 줄(`?secret=`)로 받는다. 헤더는 다른 PMS 용으로 둔다.
+// 주소 · 쿼리 · 비밀은 앱 로그에는 남기지 않는다(Vercel 같은 플랫폼 요청 기록에는 `?secret=` 가 남음 — 새었다고 보이면 「비밀값 다시 만들기」).
 // 회사는 연결 줄에서만 정한다. 실패는 모두 `{ ok: false }` 하나 — 어느 단계에서 떨어졌는지 밖에 알리지 않는다.
 // 설계: docs/engineering/17-appendix/17b-0C.md §6 · 「0-C-2a」.
 
@@ -11,6 +14,16 @@ import { readOrgSecret } from "@/lib/org-secrets";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 export const BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER = "x-beds24-webhook-secret";
+
+/** 받은 비밀 — 헤더가 비어 있지 않으면 헤더(둘 다 있으면 헤더가 이긴다), 아니면 `?secret=`. 값은 앱 로그에 남기지 않는다. */
+export function beds24IntegrationWebhookProvidedSecret(request: {
+  headers: Headers;
+  nextUrl?: { searchParams: URLSearchParams };
+}): string | null {
+  const header = request.headers.get(BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER)?.trim();
+  if (header) return header;
+  return request.nextUrl?.searchParams.get("secret")?.trim() || null;
+}
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

@@ -1561,5 +1561,5 @@ Beds24 V2 크레딧은 **계정 단위 5분 창**(한도 200 — `x-five-min-lim
 
 ## 2026-12-07 연결 주소 웹훅 설정 화면(회사별)
 
-- 회사마다 Beds24 에 넣을 웹훅 주소 · 헤더 이름(`x-beds24-webhook-secret`) · 비밀값은 설정 「연결」 → Beds24 상세 「실시간 받기」에서 만든다(비밀값은 만든 때 한 번만 보임). 동작: `docs/product/56-integrations-settings.md` §5-2, 서버: `docs/engineering/17-appendix/17b-0C.md` 「웹훅 설정 화면 구현」.
+- 회사마다 Beds24 에 넣을 웹훅 주소(비밀이 든 `…/api/beds24/webhook/<연결 id>?secret=…` 한 줄)는 설정 「연결」 → Beds24 상세 「실시간 받기」에서 만든다(만든 때 한 번만 보임). Beds24 의 カスタムヘッダー 칸은 비워 둔다 — 내용이 있으면 Beds24 가 배달을 아예 멈춘다(2026-12-08 운영 실측). 연결 주소는 헤더 `x-beds24-webhook-secret` 도 받는다(다른 PMS 용, 둘 다면 헤더가 이김). 동작: `docs/product/56-integrations-settings.md` §5-2, 서버: `docs/engineering/17-appendix/17b-0C.md` 「웹훅 설정 화면 구현」.
 - 「마지막 신호」 = `organization_integrations.last_webhook_at`(인증 통과 배달, 1분에 한 번까지 적음). 받기 경로 · 처리 방식(웹훅 우선)은 바뀌지 않았다.

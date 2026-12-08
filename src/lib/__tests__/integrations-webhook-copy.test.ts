@@ -7,7 +7,7 @@ import { webhookAgoText } from "@/lib/integrations/status-rules";
 
 const KEYS = [
   "whTitle", "whOff", "whOn", "whLead", "whMake", "whMaking", "whReadOnly", "whWarn", "whWhere",
-  "whFieldUrl", "whFieldName", "whFieldValue", "whCopy", "whCopied", "whCopyAria", "whCopyFailed", "whDone",
+  "whFieldUrl", "whHeaderEmpty", "whCopy", "whCopied", "whCopyAria", "whCopyFailed", "whDone",
   "whLastSignal", "whNoSignal", "whAgoNow", "whAgoMin", "whAgoHour", "whAgoDay", "whMore",
   "whKeyUrl", "whKeySecret", "whKeyMade", "whPriceNote", "whRedo", "whRedoTitle", "whRedoBody", "whRedoOk",
 ] as const;

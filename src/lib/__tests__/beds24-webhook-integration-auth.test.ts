@@ -8,7 +8,11 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => null }));
 vi.mock("@/lib/org-secrets", () => ({ readOrgSecret: async () => null }));
 
-import { authorizeBeds24IntegrationWebhook, type IntegrationWebhookAuthDeps } from "@/lib/beds24/webhook-integration-auth";
+import {
+  authorizeBeds24IntegrationWebhook,
+  beds24IntegrationWebhookProvidedSecret,
+  type IntegrationWebhookAuthDeps,
+} from "@/lib/beds24/webhook-integration-auth";
 
 const ORG_A = "aaaaaaaa-0000-4000-8000-000000000001";
 const ORG_B = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -113,5 +117,40 @@ describe("authorizeBeds24IntegrationWebhook", () => {
       throw new Error("vault down");
     };
     expect(await authorizeBeds24IntegrationWebhook({ integrationId: ID_A, providedSecret: SECRET_A }, d2)).toEqual({ ok: false });
+  });
+});
+
+describe("beds24IntegrationWebhookProvidedSecret — 헤더 먼저, 없으면 ?secret= (Beds24 커스텀 헤더 칸은 내용이 있으면 배달을 멈춤)", () => {
+  function req(headers: Record<string, string>, query: string) {
+    return { headers: new Headers(headers), nextUrl: new URL(`https://app.example.test/api/beds24/webhook/${ID_A}${query}`) };
+  }
+  async function authorize(headers: Record<string, string>, query: string) {
+    return authorizeBeds24IntegrationWebhook({ integrationId: ID_A, providedSecret: beds24IntegrationWebhookProvidedSecret(req(headers, query)) }, deps());
+  }
+
+  it("?secret= 로 맞는 비밀 → 통과", async () => {
+    expect(await authorize({}, `?secret=${encodeURIComponent(SECRET_A)}`)).toMatchObject({ ok: true, organizationId: ORG_A });
+  });
+
+  it("헤더도 그대로 받는다", async () => {
+    expect(await authorize({ "x-beds24-webhook-secret": SECRET_A }, "")).toMatchObject({ ok: true, organizationId: ORG_A });
+  });
+
+  it("둘 다 있으면 헤더가 이긴다", async () => {
+    expect(beds24IntegrationWebhookProvidedSecret(req({ "x-beds24-webhook-secret": "from-header" }, "?secret=from-query"))).toBe("from-header");
+    expect(await authorize({ "x-beds24-webhook-secret": SECRET_A }, "?secret=wrong")).toMatchObject({ ok: true });
+    expect(await authorize({ "x-beds24-webhook-secret": "wrong" }, `?secret=${encodeURIComponent(SECRET_A)}`)).toEqual({ ok: false });
+  });
+
+  it("빈 헤더는 없는 것으로 보고 ?secret= 을 쓴다", async () => {
+    expect(await authorize({ "x-beds24-webhook-secret": "   " }, `?secret=${encodeURIComponent(SECRET_A)}`)).toMatchObject({ ok: true });
+  });
+
+  it("틀린 ?secret= · 다른 회사 비밀 · 빈 값 · 둘 다 없음 → 거절", async () => {
+    expect(await authorize({}, "?secret=wrong")).toEqual({ ok: false });
+    expect(await authorize({}, `?secret=${encodeURIComponent(SECRET_B)}`)).toEqual({ ok: false });
+    expect(await authorize({}, "?secret=")).toEqual({ ok: false });
+    expect(await authorize({ "x-beds24-webhook-secret": "" }, "")).toEqual({ ok: false });
+    expect(beds24IntegrationWebhookProvidedSecret(req({}, ""))).toBeNull();
   });
 });

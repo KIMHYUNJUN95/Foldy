@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * 연결 주소 웹훅 `/api/beds24/webhook/[integrationId]`(PMS 0-C-2a, K2).
- * - 인증: 연결 id(줄) + 그 회사 `beds24.webhook_secret`(헤더 `x-beds24-webhook-secret`) — 실패는 모두 같은 401.
+ * - 인증: 연결 id(줄) + 그 회사 `beds24.webhook_secret`(헤더 `x-beds24-webhook-secret`, 없으면 `?secret=`) — 실패는 모두 같은 401.
  * - 처리: 옛 주소와 같은 공용 처리기, 회사는 연결 줄의 회사로 고정(pinned).
  * - env 토큰(우리 회사 Beds24 계정)을 쓰는 단계(확인 읽기 · 가격 다시 읽기 · 이모지 다시 읽기 · 가격 넘겨주기)는 기본 회사 연결일 때만.
  * 진짜 인증 · 진짜 처리기를 쓰고, DB · Vault · 예약 처리 같은 아래 모듈만 가짜.
@@ -258,12 +258,19 @@ describe("연결 주소 — 인증 실패는 모두 같은 401", () => {
     expect(state.priceCalls).toHaveLength(0);
   });
 
-  it("헤더만 받는다 — Bearer · ?secret= · 옛 env 비밀은 열지 않는다", async () => {
+  it("Bearer · 옛 env 비밀 · 틀린 ?secret= · 다른 회사 ?secret= 는 열지 않는다 — 헤더가 있으면 헤더가 이긴다", async () => {
     await expectUnauthorized(await POST(post(ID_B, BODY, { authorization: `Bearer ${SECRET_B}` }), ctx(ID_B)));
-    await expectUnauthorized(await POST(post(ID_B, BODY, {}, `?secret=${SECRET_B}`), ctx(ID_B)));
+    await expectUnauthorized(await POST(post(ID_B, BODY, {}, "?secret=wrong"), ctx(ID_B)));
+    await expectUnauthorized(await POST(post(ID_B, BODY, {}, `?secret=${SECRET_HOME}`), ctx(ID_B)));
+    await expectUnauthorized(await POST(post(ID_B, BODY, { "x-beds24-webhook-secret": "wrong" }, `?secret=${SECRET_B}`), ctx(ID_B)));
     await expectUnauthorized(
       await POST(post(ID_B, BODY, { "x-beds24-webhook-secret": "legacy-env-secret-should-not-open-integration-route" }), ctx(ID_B)),
     );
+  });
+
+  it("?secret= 로도 받는다(Beds24 カスタムヘッダー 칸은 내용이 있으면 배달을 멈춤, 2026-12-08)", async () => {
+    const response = await POST(post(ID_B, BODY, {}, `?secret=${encodeURIComponent(SECRET_B)}`), ctx(ID_B));
+    expect(response.status).toBe(200);
   });
 
   it("Vault 에 그 회사 웹훅 비밀이 없으면 401", async () => {

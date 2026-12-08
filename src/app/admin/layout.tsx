@@ -12,7 +12,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { countAwaitingConversations } from "@/lib/guest-messages/inbox-server";
 import { countPendingIdDocumentPeople } from "@/lib/staff-documents/server";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 
 // 관리자 콘솔은 모바일 앱과 완전히 분리된, 독립적으로 설치 가능한 PWA 다. Next.js 메타데이터는
 // 세그먼트별로 병합되므로 여기서 `manifest` 를 덮어쓰면 모든 /admin/* 경로가 루트 모바일 매니페스트 대신
@@ -51,7 +51,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       : Promise.resolve(0),
     // 손님 메시지 메뉴 숫자 = 답장 기다림 — 보기 권한이 있는 사람에게만(RLS 가 다시 본다). docs/product/47 §5-1
     session && inOrg && session.capabilities.includes("guest_messages.view")
-      ? getSupabaseServerClient().then((client) => countAwaitingConversations(client, session.organization.id))
+      ? getSessionSupabaseClient(session).then((client) => countAwaitingConversations(client, session.organization.id))
       : Promise.resolve(0),
     // 상단 줄 Beds24 크레딧 게이지 첫 값 — 판매 캘린더 권한이 있는 사람만. 우리 DB 한 줄 조회(Beds24 를 부르지 않는다).
     // 읽기가 실패해도 콘솔 전체가 죽지 않게 「모름」으로.

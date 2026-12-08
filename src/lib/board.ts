@@ -1,6 +1,7 @@
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { FileAttachment } from "@/components/board/board-types";
 import { boardImageStoragePath } from "@/lib/board-upload-paths";
+import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 import type { RequestImageFolder } from "@/lib/request-image-folders";
 
 const IMAGES_BUCKET = "request-images";
@@ -77,21 +78,15 @@ export async function uploadBoardImage(params: {
   const supabase = getSupabaseBrowserClient();
   const ext = fileExt(file);
   const path = `${organizationId}/${folder}/${postId}/${crypto.randomUUID()}.${ext}`;
+  // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패 — 주인 없는 파일 방지, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 로 연다.
+  const url = requireStoragePublicObjectUrl(IMAGES_BUCKET, path);
 
   const { error } = await supabase.storage
     .from(IMAGES_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: false });
 
   if (error) throw new Error("upload_failed");
-
-  const { data } = supabase.storage.from(IMAGES_BUCKET).getPublicUrl(path);
-  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  const PUBLIC_MARKER = `/storage/v1/object/public/${IMAGES_BUCKET}/`;
-  const raw = data.publicUrl;
-
-  if (raw.includes(PUBLIC_MARKER)) return raw;
-  if (baseUrl) return `${baseUrl.replace(/\/$/, "")}/storage/v1/object/public/${IMAGES_BUCKET}/${path}`;
-  return raw;
+  return url;
 }
 
 export async function uploadBoardAttachment(params: {

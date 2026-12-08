@@ -1018,7 +1018,7 @@ request-images   -- shared image bucket; path: {org_id}/{request_type}/{request_
                  --   attendance-corrections and annual-leave-requests; task / task-update / suggestion photos need a
                  --   row the user can read under RLS or the uploader; bug-reports need the reporter / bug.review) and 302s to a 5-minute signed URL
                  --   (?as=json → 200 {url} for the app). 05-rls 「request-images 비공개 버킷」
-announcement-images -- announcement images
+announcement-images -- announcement images (private since 2026-12-08, read via /api/announcement-images)
                  -- path: {org_id}/{announcement_id}/{filename}
 ```
 
@@ -3083,3 +3083,8 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 출입 번호 · 비밀번호 칸 없음. 회사 값은 마이그레이션에 없고 시드 스크립트(`scripts/dev/generate-buildings-seed.ts`)가 만든 SQL 로만 채운다.
 - 읽기: `src/lib/buildings/catalog.ts` `getBuildingCatalog(orgId)`(요청 안 한 번 + 태그 `buildings:<orgId>` 캐시). 타입 `src/types/database.ts` 갱신.
 - 상세: `docs/engineering/17-appendix/17c-0D.md` 「구현 확정판」.
+
+## 2026-12-08 `selected_organization_ids()` — 선택한 회사 도우미 (`202612080201` · `202612080202`, PMS 0-F 안 C, 로컬만 적용 · 운영 적용 대기)
+
+- 표 · 칸 변화 없음. 함수 `public.selected_organization_ids() returns uuid[]` — 요청 머리말 `x-foldy-org` 가 내 활성 소속(또는 플랫폼 관리자면 있는 회사)이면 그 회사 하나, 없으면 소속 전부, 그 밖 빈 배열. 도우미 `selected_organization_header_raw()` · `selected_organization_header_present()`(정책의 플랫폼 관리자 예외는 머리말이 없을 때만).
+- 1차 15표(예약 · 손님 메시지 3 · 예약 메모 · 고객 불만 · 분실물 · 직원 서류 · 지원서 · 근태 6)에 RESTRICTIVE 정책. 자세히 문서 05 「선택한 회사 덧대기」 · 17 §3-4.

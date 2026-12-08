@@ -67,7 +67,7 @@ export type TableSets = {
 };
 
 const SERVICE_FACTORIES = new Set(["getSupabaseServiceClient"]);
-const USER_FACTORIES = new Set(["getSupabaseServerClient"]);
+const USER_FACTORIES = new Set(["getSupabaseServerClient", "getSessionSupabaseClient"]);
 const BROWSER_FACTORIES = new Set(["getSupabaseBrowserClient", "createSupabaseBrowserClient"]);
 const WEAK_FILTER_METHODS = new Set(["in", "or", "filter"]);
 const OPERATION_METHODS = new Set<Operation>(["select", "insert", "upsert", "update", "delete"]);

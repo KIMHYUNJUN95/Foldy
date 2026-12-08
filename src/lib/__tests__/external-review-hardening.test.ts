@@ -10,7 +10,10 @@ const state = vi.hoisted(() => ({ user: null as unknown, service: null as unknow
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => state.service }));
-vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: async () => state.user }));
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseServerClient: async () => state.user,
+  getSessionSupabaseClient: async () => state.user,
+}));
 
 import { convertReviewToComplaint, getExternalReview } from "@/lib/external-reviews";
 import type { AppSession } from "@/lib/session";

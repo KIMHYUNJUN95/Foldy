@@ -5,7 +5,8 @@
 // (본문 · 사진 · 읽음 「안 읽음 | 읽음」 명단 · 관리 버튼). 새 공지 · 수정은 목록 자리에 작성 화면을 펼친다.
 // 흰 바탕 · 상자 · 세로선 없음 · 선택은 옅은 보라 바탕만. See docs/product/11-announcement-workflow.md.
 import { LiveWash } from "@/components/shared/live-wash";
-import Image from "next/image";
+import { RequestImage } from "@/components/request-image";
+import { requestImageSrc } from "@/lib/request-image-src";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check, Pin, Plus, Trash2, X } from "lucide-react";
@@ -454,7 +455,7 @@ function NoticePanel({
             <div className="anw-shots">
               {item.images.map((url, index) => (
                 <button type="button" key={url} className="anw-shot" onClick={() => setPhoto(url)} aria-label={w.photoOpen.replace("{n}", String(index + 1))}>
-                  <Image alt="" src={url} fill sizes="120px" />
+                  <RequestImage alt="" src={url} fill sizes="120px" />
                 </button>
               ))}
             </div>
@@ -565,7 +566,7 @@ function PhotoViewer({ src, title, closeLabel, onClose }: { src: string; title: 
         <X aria-hidden="true" />
       </button>
       {/* eslint-disable-next-line @next/next/no-img-element -- 원본 비율 그대로 크게 보기 */}
-      <img alt={title} src={src} onClick={(event) => event.stopPropagation()} />
+      <img alt={title} src={requestImageSrc(src)} onClick={(event) => event.stopPropagation()} />
     </div>
   );
 }

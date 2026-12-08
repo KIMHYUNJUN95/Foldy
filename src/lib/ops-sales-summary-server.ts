@@ -9,10 +9,10 @@ import { shiftDateYear, type SalesYoyPrevious } from "@/lib/ops-sales-yoy";
 import { readOrgBuildingRules } from "@/lib/org-building-rules";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
-type SupabaseServer = Awaited<ReturnType<typeof getSupabaseServerClient>>;
+type SupabaseServer = Awaited<ReturnType<typeof getSessionSupabaseClient>>;
 
 /**
  * 판매 캘린더 「매출 요약」의 읽기 — **격자와 같은 창 · 같은 객실 축 · 같은 차단 판정**.
@@ -32,7 +32,7 @@ export async function getOpsSalesSummary(
   const today = toJstDateString(new Date());
   const window = opsCalendarWindow(filters);
   const previousWindow = { endExclusive: shiftDateYear(window.endExclusive, -1), start: shiftDateYear(window.start, -1) };
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 예약(`raw_payload` 의 금액 키)은 서버 키 + 조직 칸으로 읽는다 — `raw_payload` 는 일반 사용자 칸 권한에서 빠진다(202611200003).
   // 첫 체크인(`readFirstStays`)은 남은 칸(건물 · 날짜 · 상태)만 쓰므로 로그인 사용자 클라이언트 그대로다.
   const service = getSupabaseServiceClient();

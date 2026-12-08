@@ -45,7 +45,7 @@ import {
   type AttributionReservation,
 } from "@/lib/ops-price-attribution";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages, SUPABASE_PAGE_SIZE } from "@/lib/supabase/read-all-pages";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -710,7 +710,7 @@ export async function getOpsCalendarData(
   const window = opsCalendarWindow({ mode, start, month });
   const days = buildOpsCalendarDays({ ...window, today });
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   /*
    * **서로 기다릴 필요 없는 조회는 한꺼번에 시작한다**(2026-09-30 속도). 요금·이력·신선도만 객실 목록이
    * 있어야 해서 `rooms` 가 오는 즉시 뒤따라 시작한다 — 예약·블록을 기다리지 않는다.
@@ -1565,7 +1565,7 @@ export async function getOpsPriceConversions(
   session: AppSession,
   filters: { properties?: readonly string[]; start: string; end: string },
 ): Promise<OpsPriceConversion[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const [roomRowsResult, logsResult] = await Promise.all([
     fetchRoomCatalogRows(session.organization.id, supabase),
     readAllPages<{
@@ -1762,7 +1762,7 @@ export async function getOpsRecentBookings(
   session: AppSession,
   filters: { properties?: readonly string[]; start: string; end: string; fromMs: number; toMs: number },
 ): Promise<OpsRecentBooking[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const endExclusive = addDays(filters.end, 1);
   const [roomRowsResult, bookingsResult, conversions] = await Promise.all([
     fetchRoomCatalogRows(session.organization.id, supabase),

@@ -22,7 +22,7 @@ import {
   resolveReservationCanonicalRoomLabel,
 } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
@@ -214,7 +214,7 @@ export async function getAdminCalendarDashboardData(
   const operationalWindowStart = `${currentMonth}-01`;
   const operationalWindowEnd = `${shiftMonth(currentMonth, 2)}-01`;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const [roomCatalog, buildingInfoResult, reservationsResult, roomBlocksResult, notesInWindow] = await Promise.all([
     getActiveRoomCatalog(session.organization.id, supabase),
     loadPropertyMapMeta(session),

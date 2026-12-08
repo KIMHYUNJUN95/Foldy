@@ -9,6 +9,10 @@ describe("isRequestImageLink", () => {
     expect(isRequestImageLink(new URL("/api/other/a.jpg", ORIGIN), ORIGIN)).toBe(false);
     expect(isRequestImageLink(new URL("https://evil.com/api/request-images/a.jpg"), ORIGIN)).toBe(false);
   });
+  it("공지 사진 라우트도 같은 규칙 (2026-12-08)", () => {
+    expect(isRequestImageLink(new URL("/api/announcement-images/org/ann/a.jpg", ORIGIN), ORIGIN)).toBe(true);
+    expect(isRequestImageLink(new URL("https://evil.com/api/announcement-images/a.jpg"), ORIGIN)).toBe(false);
+  });
   it("JSON 주소는 경로 + ?as=json", () => {
     expect(requestImageJsonHref(new URL("/api/request-images/a%20b.jpg", ORIGIN))).toBe("/api/request-images/a%20b.jpg?as=json");
   });

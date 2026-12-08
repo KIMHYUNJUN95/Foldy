@@ -22,7 +22,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { listComplaints, canWriteComplaint } from "@/lib/complaints";
 import { tokyoToday, ymdShift } from "@/lib/tokyo-date";
 import { defaultReviewRange } from "@/lib/external-review-pages";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { AppSession } from "@/lib/session";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import {
@@ -44,7 +44,7 @@ export const dynamic = "force-dynamic";
  * 필터로 `listComplaints` 와 같은 범위다. 실패하면 0(목록 쪽 `listComplaints` 가 실패 시 빈 배열인 것과 같다).
  */
 async function countOpenComplaints(session: AppSession & { organization: { id: string } }): Promise<number> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { count, error } = await supabase
     .from("customer_complaints")
     .select("id", { count: "exact", head: true })

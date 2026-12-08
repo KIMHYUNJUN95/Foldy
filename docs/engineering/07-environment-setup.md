@@ -900,7 +900,7 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 Active Supabase Storage buckets:
 
 ```txt
-announcement-images  -- announcement image uploads (live, RLS enforced)
+announcement-images  -- announcement image uploads (live, RLS enforced; private since 2026-12-08 — read via /api/announcement-images)
 request-images       -- lost-item and maintenance-report image uploads (live)
 ```
 
@@ -912,7 +912,9 @@ profile-photos       -- user profile photos (deferred to post-MVP)
 
 ### announcement-images bucket
 
-The `announcement-images` bucket is live. Its Storage RLS INSERT policy enforces:
+The `announcement-images` bucket is live and **private since 2026-12-08** (`202612080301_announcement_images_private.sql`, PMS 0-F) —
+screens open photos through `/api/announcement-images/[...path]` (login + session's selected org = first path segment → 5-minute signed URL).
+Stored URLs keep the `/object/public/announcement-images/…` shape. Its Storage RLS INSERT policy enforces:
 
 - Path structure: `{organizationId}/{announcementId}/{filename}` — exactly 3 segments.
 - Both `organizationId` and `announcementId` must be valid UUIDs.
@@ -1146,7 +1148,7 @@ names the missing column). See docs/product/07-cleaning-workflow.md → 「대�
 
 | 갈래 | 경로 | 언제 |
 | --- | --- | --- |
-| 공개 버킷 | `/storage/v1/object/public/<bucket>/**` | `getPublicUrl()` |
+| 공개 버킷 | `/storage/v1/object/public/<bucket>/**` | 저장용 주소(`storagePublicObjectUrl()` — 예전 `getPublicUrl()`). 2026-12-08 부터 우리 버킷은 모두 비공개라 화면은 이 주소로 열지 않는다 |
 | 서명 URL | `/storage/v1/object/sign/<bucket>/**` | `createSignedUrl(s)()` — 비공개 파일 |
 
 **버킷 이름이 맞아도 경로가 다르면 걸린다.** 2026-09-11 에 근태 → 교통비 영수증이 그렇게 막혀

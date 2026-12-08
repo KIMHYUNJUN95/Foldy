@@ -1,7 +1,7 @@
 import type { AppSession } from "@/lib/session";
 import { getTimestampRange, type RequestDateFilter } from "@/lib/request-filters";
 import type { LostItemStatus } from "@/lib/lost-found-constants";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
 // 상태 배열·가드·상한은 client-safe 파일 하나에서만 정의하고 여기서 재수출한다
@@ -42,10 +42,11 @@ type LostItemFilters = RequestDateFilter & {
 };
 
 async function attachReporterNames(
+  session: Pick<AppSession, "organization">,
   items: LostItemRow[],
 ): Promise<LostItemWithReporter[]> {
   if (items.length === 0) return [];
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const ids = new Set<string>();
   for (const item of items) {
     ids.add(item.reported_by_user_id);
@@ -69,7 +70,7 @@ export async function getOrgLostItems(
   session: AppSession,
   filters: LostItemFilters = {},
 ): Promise<LostItemWithReporter[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const range = getTimestampRange(filters);
   let query = supabase
     .from("lost_items")
@@ -86,7 +87,7 @@ export async function getOrgLostItems(
   }
   const { data, error } = await query.order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return attachReporterNames((data ?? []) as LostItemRow[]);
+  return attachReporterNames(session, (data ?? []) as LostItemRow[]);
 }
 
 // 반환완료(returned) 분실물만 — 전용 목록 화면(/mobile/requests/lost-found/returned)용.
@@ -95,7 +96,7 @@ export async function getOrgLostItems(
 export async function getReturnedLostItems(
   session: AppSession,
 ): Promise<LostItemWithReporter[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await supabase
     .from("lost_items")
     .select("*")
@@ -104,7 +105,7 @@ export async function getReturnedLostItems(
     .order("handled_at", { ascending: false, nullsFirst: false })
     .order("updated_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return attachReporterNames((data ?? []) as LostItemRow[]);
+  return attachReporterNames(session, (data ?? []) as LostItemRow[]);
 }
 
 // 폐기(disposed) 분실물만 — 전용 목록 화면(/mobile/requests/lost-found/disposed)용.
@@ -113,7 +114,7 @@ export async function getReturnedLostItems(
 export async function getDisposedLostItems(
   session: AppSession,
 ): Promise<LostItemWithReporter[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await supabase
     .from("lost_items")
     .select("*")
@@ -122,14 +123,14 @@ export async function getDisposedLostItems(
     .order("handled_at", { ascending: false, nullsFirst: false })
     .order("updated_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return attachReporterNames((data ?? []) as LostItemRow[]);
+  return attachReporterNames(session, (data ?? []) as LostItemRow[]);
 }
 
 export async function getLostItemById(
   session: AppSession,
   id: string,
 ): Promise<LostItemWithReporter | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data } = await supabase
     .from("lost_items")
     .select("*")
@@ -158,7 +159,7 @@ export async function getMyLostItemById(
   session: AppSession,
   id: string,
 ): Promise<LostItemRow | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data } = await supabase
     .from("lost_items")
     .select("*")
@@ -173,7 +174,7 @@ export async function getMyLostItems(
   session: AppSession,
   filters: RequestDateFilter = {},
 ): Promise<LostItemRow[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const range = getTimestampRange(filters);
   let query = supabase
     .from("lost_items")

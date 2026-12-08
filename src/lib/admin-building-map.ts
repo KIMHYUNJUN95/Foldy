@@ -23,7 +23,7 @@ import { dashboardRoomCleanState } from "@/lib/cleaning-record-rules";
 import { excludePendingInquiries } from "@/lib/beds24/reservation-status";
 import { storedSessionRoomKey, type RoomRecord } from "@/lib/cleaning-assign/room-key";
 import { sortBuildings } from "@/lib/admin-calendar-dashboard";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoDayEndExclusive, tokyoDayStart } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
@@ -95,7 +95,7 @@ const FEED_LIMIT = 8;
 
 /** 오늘에 걸친 예약(오늘 체크인 · 체크아웃 · 묵는 중)과 오늘 들어온 예약 + 객실 마스터. */
 export async function fetchBuildingMapSource(session: AppSession, today: string): Promise<BuildingMapSource> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 예약은 서버 키 + 조직 칸으로 읽는다 — `raw_payload` 는 일반 사용자 칸 권한에서 빠진다(202611200003, 05 → reservations).
   const reservationsDb = getSupabaseServiceClient();
   const columns = "id, property_name, room_label, source, check_in_date, check_out_date, status, created_at, raw_payload";

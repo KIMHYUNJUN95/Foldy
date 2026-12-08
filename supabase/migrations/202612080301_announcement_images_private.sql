@@ -1,0 +1,26 @@
+-- announcement-images — 공개 버킷 → 비공개 버킷 (2026-12-08, PMS 0-F 저장소 정리)
+--
+-- 도메인 계약: docs/engineering/05-rls-permissions.md 「2026-12-08 announcement-images 비공개 버킷」 · docs/product/11-announcement-workflow.md
+--   (앞 선례 202611270001_request_images_private.sql 과 같은 방식. 버킷을 만든 202605100003_announcement_images.sql 은
+--    public = true 로 upsert 하므로 **다시 돌리지 않는다** — 돌리면 공개로 되돌아간다.)
+--
+-- 바뀌는 것: storage.buckets.public 한 칸뿐. 정책 · 저장된 주소 · 경로 모양은 그대로.
+--   - DB 의 announcements.image_urls 에는 지금처럼 `…/storage/v1/object/public/announcement-images/{조직}/{공지}/{파일}` 이 저장된다
+--     (서버 저장 검사 · 고아 정리가 이 모양을 문자열로 본다). 화면은 requestImageSrc() 가 `/api/announcement-images/…` 로 바꿔 그리고,
+--     그 라우트가 로그인 + 세션의 선택 회사 = 경로 첫 칸 을 확인한 뒤 5분 서명 주소로 302 한다.
+--   - 읽기(SELECT) 정책은 더하지 않는다: 브라우저는 올리기(INSERT 정책)만 하고, 고아 정리 · 서명은 서버(service role)가 한다.
+--     공개 버킷 시절에도 SELECT 정책이 없었다 — 공개 주소가 정책을 안 거쳤을 뿐.
+--   - 공지 사진 주소는 앱 밖(메일 · 푸시 · Slack)으로 나가지 않는다 — 알림 내용은 id · 제목 · 보낸 사람뿐(2026-12-08 확인).
+--
+-- 배포 순서(운영): ① 앱 코드 배포(라우트 · requestImageSrc 변환 — 공개 버킷인 동안에도 그대로 보인다) → ② 이 SQL 을 대시보드 SQL 편집기에서 실행
+--   → ③ 예전 공개 주소가 막히는지 확인(브라우저 · curl 로 `…/object/public/announcement-images/…` 가 400/404, 앱 화면의 공지 사진은 그대로 보임).
+--   코드보다 SQL 이 먼저 가면 그 사이 공지 사진이 안 보인다. 다시 돌려도 같은 결과.
+--
+-- 되돌리기(필요할 때만): update storage.buckets set public = true where id = 'announcement-images';
+--   (코드는 되돌리지 않아도 된다 — 라우트는 공개 버킷에서도 서명 주소를 만든다.)
+--
+-- 확인 SQL(읽기만):
+--   select id, public from storage.buckets where id in ('announcement-images', 'request-images');
+--   -- 기대: 둘 다 false
+
+update storage.buckets set public = false where id = 'announcement-images';

@@ -22,7 +22,7 @@ import { getOrgLostItems, type LostItemWithReporter } from "@/lib/lost-found";
 import { resolveRequestLocation } from "@/lib/request-location";
 import { getActiveRoomCatalogServer, type ActiveRoomCatalogItem } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 
 export type AdminLostItemVM = {
   id: string;
@@ -160,12 +160,13 @@ export function lostItemGuest(
 
 async function collectReservations(
   items: LostRow[],
-  organizationId: string,
+  session: Pick<AppSession, "organization">,
 ): Promise<Map<string, ReservationRow>> {
+  const organizationId = session.organization.id;
   const reservationIds = [...new Set(items.map((r) => r.reservation_id).filter(Boolean))] as string[];
   if (reservationIds.length === 0) return new Map();
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data } = await supabase
     .from("reservations")
     .select("id, guest_name, check_in_date, check_out_date")
@@ -190,7 +191,7 @@ export async function getAdminLostFound(
   ]);
 
   const items = rawItems as LostRow[];
-  const reservations = await collectReservations(items, session.organization.id).catch(() => new Map<string, ReservationRow>());
+  const reservations = await collectReservations(items, session).catch(() => new Map<string, ReservationRow>());
 
   const catalog: ActiveRoomCatalogItem[] | undefined = roomCatalog;
   const today = todayKeyTokyo();

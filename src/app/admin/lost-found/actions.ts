@@ -20,7 +20,7 @@ import {
 } from "@/lib/lost-found-constants";
 import { appendAdminRestoreMemo } from "@/lib/lost-found-memo";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { isCalendarYmd, tokyoToday, ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
 
@@ -111,7 +111,7 @@ export async function returnLostItem(input: {
   const trackingNo = input.method === "delivery" ? input.tracking.trim() : "";
   const memo = input.memo.trim();
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data: existing } = await supabase
     .from("lost_items")
     .select("id, status, handling_memo, item_name")
@@ -160,7 +160,7 @@ export async function disposeLostItem(input: {
 
   const memo = input.memo.trim();
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data: existing } = await supabase
     .from("lost_items")
     .select("id, status, handling_memo, item_name")
@@ -211,7 +211,7 @@ export async function extendLostItemStorage(input: {
   }
   const reason = input.reason.trim();
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data: existing } = await supabase
     .from("lost_items")
     .select("id, status, item_name, hold_until")
@@ -273,7 +273,7 @@ export async function correctLostItemStatus(input: {
     return { ok: false, reason: "invalid" };
   }
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data: existing } = await supabase
     .from("lost_items")
     .select("id, status, handling_memo, item_name")
@@ -343,7 +343,7 @@ export async function restoreLostItem(input: {
   if (!gate.ok) return gate.result;
   const { session } = gate;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data: existing } = await supabase
     .from("lost_items")
     .select("id, status, handling_memo, item_name")

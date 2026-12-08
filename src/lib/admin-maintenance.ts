@@ -20,7 +20,7 @@ import { getOrgMaintenanceReports, type MaintenanceReportWithReporter } from "@/
 import { resolveRequestLocation } from "@/lib/request-location";
 import { getActiveRoomCatalogServer, type ActiveRoomCatalogItem } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 
 export type AdminMaintenanceLink = {
   cleaning: { date: string; room: string; staff: string } | null;
@@ -115,7 +115,7 @@ type CleaningSessionRow = {
  */
 async function collectLinks(
   reports: MaintenanceReportWithReporter[],
-  organizationId: string,
+  session: Pick<AppSession, "organization">,
 ): Promise<{
   reservations: Map<string, ReservationRow>;
   sessions: Map<string, CleaningSessionRow>;
@@ -129,8 +129,9 @@ async function collectLinks(
   const reservationIds = [...new Set(reports.map((r) => r.reservation_id).filter(Boolean))] as string[];
   const sessionIds = [...new Set(reports.map((r) => r.cleaning_session_id).filter(Boolean))] as string[];
   if (reservationIds.length === 0 && sessionIds.length === 0) return empty;
+  const organizationId = session.organization.id;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
 
   async function loadReservations(): Promise<ReservationRow[]> {
     if (reservationIds.length === 0) return [];
@@ -187,7 +188,7 @@ export async function getAdminMaintenance(
     getActiveRoomCatalogServer(session.organization.id).catch(() => undefined),
   ]);
 
-  const links = await collectLinks(reports, session.organization.id).catch(() => ({
+  const links = await collectLinks(reports, session).catch(() => ({
     reservations: new Map<string, ReservationRow>(),
     sessions: new Map<string, CleaningSessionRow>(),
     staffNames: new Map<string, string>(),

@@ -19,11 +19,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient, getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
 import type { Database } from "@/types/database";
 import { isPlatformDeveloper } from "@/config/roles";
+import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 
 export type ComplaintPlatform =
   | "airbnb"
@@ -380,13 +381,13 @@ export async function uploadComplaintImage(input: {
 
   const service = getSupabaseServiceClient();
   const path = `${organizationId}/complaint-images/${complaintId}/${randomUUID()}.${safeExt(file)}`;
+  // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패 — 주인 없는 파일 방지, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 로 연다.
+  const url = requireStoragePublicObjectUrl(REQUEST_IMAGES_BUCKET, path);
   const { error } = await service.storage
     .from(REQUEST_IMAGES_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: false });
   if (error) throw new Error("upload_failed");
-
-  const { data } = service.storage.from(REQUEST_IMAGES_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  return url;
 }
 
 /**
@@ -408,13 +409,13 @@ export async function uploadComplaintCommentImage(input: {
 
   const service = getSupabaseServiceClient();
   const path = `${organizationId}/complaint-comment-images/${complaintId}/${commentId}/${randomUUID()}.${safeExt(file)}`;
+  // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패 — 주인 없는 파일 방지, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 로 연다.
+  const url = requireStoragePublicObjectUrl(REQUEST_IMAGES_BUCKET, path);
   const { error } = await service.storage
     .from(REQUEST_IMAGES_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: false });
   if (error) throw new Error("upload_failed");
-
-  const { data } = service.storage.from(REQUEST_IMAGES_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  return url;
 }
 
 type AuthorInfo = { name: string; role: string | null };
@@ -427,6 +428,7 @@ async function fetchAuthorInfo(
   const ids = Array.from(new Set(userIds)).filter(Boolean);
   if (ids.length === 0) return map;
 
+  // selected-org: 1차 표를 읽지 않는 도우미 — 머리말 없는 클라이언트 그대로(문서 17 §3-4)
   const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("memberships")
@@ -495,7 +497,7 @@ export async function listComplaints(input: {
   const { session } = input;
   const organizationId = requireOrg(session);
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const PAGE = 1000;
   const rows: ComplaintRow[] = [];
   const seen = new Set<string>();
@@ -533,7 +535,7 @@ export async function getComplaint(input: {
   const { session, id } = input;
   const organizationId = requireOrg(session);
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await untyped(supabase)
     .from("customer_complaints")
     .select(COMPLAINT_COLS)
@@ -772,7 +774,7 @@ export async function listComplaintComments(input: {
   const { session, complaintId } = input;
   const organizationId = requireOrg(session);
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await untyped(supabase)
     .from("complaint_comments")
     .select(COMMENT_COLS)
@@ -802,7 +804,7 @@ export async function listComplaintCommentDigests(input: {
   const out = new Map<string, ComplaintCommentDigest>();
   if (input.complaintIds.length === 0) return out;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(input.session);
   // `in` 목록이 너무 길면 주소가 넘친다 — 200개씩 나눠 읽는다.
   for (let i = 0; i < input.complaintIds.length; i += 200) {
     const ids = input.complaintIds.slice(i, i + 200);

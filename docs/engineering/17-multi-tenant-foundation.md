@@ -233,6 +233,21 @@
   C 는 머리말 없는 코드를 깨지 않아 Haru 변화 0 으로 하나씩 들일 수 있고, 프로필 기준(B)의 「요청 도중 조직이 바뀌는」 문제가 없다.
 - C 1차 대상(개인 정보 · 돈): `reservations` · `guests` · `stays` · `guest_message_*` · 급여 · 근태 표. 2차는 0-F 목록 끝난 뒤.
 - C 를 「머리말 없으면 거부」로 뒤집는 것은 5단계(제품 운영) 때 따로 결정.
+- **C 1차 구현됨(2026-12-08, 브랜치 `pms-0f4` · 커밋 전 · `202612080201` · `202612080202` 로컬만 — 운영 적용은 따로 허락, 앱 배포와 순서 무관(머리말 없으면 지금과 같음)).**
+  기존 정책을 바꾸지 않고 1차 표 15개에 **RESTRICTIVE** 정책 `"org selected: <표>"`(for all · to authenticated · using = with check =
+  `organization_id = any((select selected_organization_ids())) or ((select is_platform_admin()) and not (select selected_organization_header_present()))`)을 덧댐 — 넓히지 못하고 좁히기만.
+  - **플랫폼 관리자도 머리말이 있으면 좁힌다**(2026-12-08 독립 검사 반영): 개발자 계정은 고객 회사 멤버이기도 해서 앱 버그가 가장 크게 섞이는 경우다.
+    머리말이 있으면 소속 회사 · (플랫폼 관리자면) 있는 회사 하나만, 없는 uuid · 형식 오류 · 깨진 JSON 은 0줄. 머리말 없는 플랫폼 세션(`/platform`, `sessionOrganizationId` = null)은 지금처럼 전부.
+    머리말 판정은 `selected_organization_header_raw()` 한 곳 — `selected_organization_ids()` 와 `selected_organization_header_present()` 가 같은 규칙.
+  - 15표를 다른 표에 이어 붙여(embed) 읽는 곳은 `reservation-internal-notes.ts:37`(`reservations!inner`) 하나 — 메모와 예약이 같은 회사(저장 때 예약 회사 확인 · 바깥 `eq(organization_id)`)라 선택 회사에서 줄이 빠지지 않는다(로컬 확인).
+  - 넣은 표: `reservations` · `reservation_internal_notes` · `guest_conversations` · `guest_messages` · `guest_message_outbox` · `customer_complaints` · `lost_items` · `staff_id_documents`(지금 사용자 권한 없음 — 다시 열릴 때 대비) · `job_applications` · 근태 6표(`attendance_sessions` · `_breaks` · `_correction_requests` · `_month_snapshots` · `_pay_allowances` · `hourly_rate_history`).
+  - 뺀 표: 급여 · 계좌 8표 · `checkin` 스키마 — 사용자 역할 권한이 아예 없다(202612020101 회수, 서버 키만) → RLS 가 닿지 않음. 가드가 권한이 다시 생기면 실패. `guests` · `stays` 표는 없다.
+  - 앱: 서버 사용자 클라이언트 `getSessionSupabaseClient(session)`(머리말 `x-foldy-org` = 세션 회사)으로 1차 표를 읽는 23개 파일을 옮김. 1차 표를 안 읽는 도우미 3곳은 표시 주석과 함께 머리말 없이.
+  - **효과가 없는 길**: 브라우저 Supabase 클라이언트 · 실시간(Realtime) 구독 · 저장소(Storage) 요청 · 플랫폼 세션은 머리말을 싣지 않아 지금처럼 소속 전부 — A(앱 장치 · 실시간 회사 필터)에 의존. 서비스 롤도 무관. 가드 `selected-org-rls.test.ts`.
+  - **다음 차례 표(2차 후보)** — 로컬 DB 에서 RLS 켜짐 · `organization_id` 있음 · authenticated 읽기 권한(표 또는 칸) 있는 표 66개 중(2026-12-08 뽑음):
+    - 먼저(개인 정보 · 돈): `annual_leave_requests` · `annual_leave_baselines` · `transport_reimbursement_reports` · `transport_reimbursement_items` · `transport_reimbursement_item_images` · `complaint_comments` · `guest_message_links` · `guest_message_saved_replies` · `guest_message_channel_state` · `guest_message_backfill_state` · `attendance_session_audits` · `attendance_trusted_devices` · `attendance_attempt_logs` · `attendance_export_logs` · `employment_type_history` · `room_daily_rates` · `price_change_logs` · `external_reviews` · `review_translations` · `audit_logs` · `notifications` · `bug_reports`
+    - 나머지: `announcement_*`(4) · `attendance_open_session_reminders` · `attendance_qr_tokens` · `attendance_sites` · `auto_message_rules` · `auto_message_runs` · `beds24_*`(4) · `board_comments` · `board_posts` · `building_listing_links` · `buildings` · `cleaning_sessions` · `linen_items` · `linen_return_records` · `maintenance_reports` · `membership_permission_overrides` · `memberships` · `order_requests` · `organization_integrations` · `organization_slack_targets` · `projects` · `properties` · `property_operation_infos` · `room_block_snapshots` · `room_blocks` · `room_link_buildings` · `room_link_rooms` · `room_listing_links` · `rooms` · `staff_suggestion_*`(4) · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `tasks` · `teams`
+    - 넣을 때마다: 그 표를 사용자 권한으로 읽는 서버 파일을 `getSessionSupabaseClient` 로 옮기고 가드 표 목록 · (c) 검사에 더한다. `memberships` 는 소속 판정 자체에 쓰이니 마지막에 따로 검토.
 
 ### 3-5. 서비스 롤 길
 
@@ -277,7 +292,7 @@
 | 0004 | 0-A ② | `202612010004_cron_base_url_vault.sql` (선택) | `app_cron_base_url()` 이 Vault `app_cron_base_url` 을 읽고, pg_cron 4개를 다시 등록 | 0002 | 옛 주소로 다시 등록(파일 아래 주석에 옛 본문) | 허락 · **크론 다시 등록 확인** |
 | 0005 | 0-E | `202612070001_org_locale_columns.sql`(2026-12-07 번호 고침 — 0-A · 0-C 가 12-02~03 번호를 썼다) | `organizations.timezone` · `currency_code` · `country_code` · `default_locale`(기존 행 채운 뒤 default 지움) + 시간대 검사 트리거 + 바꾸기 잠금 트리거. **`properties` 칸 없음**(§2-4) | — | 칸 drop | 허락 |
 | 0006 | 0-B | ~~`202612010006_org_switch_guard.sql` (선택)~~ **만들지 않음(2026-12-07)** — FK `on delete set null` 은 202606180004 에 이미 있고, authenticated 의 profiles 쓰기 칸(202611110003:33)에 이 칸이 없음을 확인 | — | — | — |
-| 0007 | 0-F | `202612010007_selected_org_helper.sql` (선택 · 0-F 5단계) | `selected_organization_ids()` + C 1차 표 정책에서 도우미 교체 | 0006 | 정책을 옛 도우미로(파일 아래 주석) | 허락 · **두 조직 시험 결과 첨부** |
+| 0007 | 0-F | **`202612080201_selected_org_helper.sql` · `202612080202_selected_org_restrictive_1.sql`**(2026-12-08 번호 고침 · 로컬만) | `selected_organization_ids()` + 1차 15표 RESTRICTIVE 덧대기(기존 정책은 그대로 — 도우미 교체 대신) | — | 0202 정책 drop → 함수 drop(파일 머리 주석) | 허락 · 두 조직 시험 결과(로컬 psql · PostgREST) 있음 |
 | 0008 | 0-C | `202612010008_integration_connections.sql` | 연결 · 연결 비밀 · 연결 기록 표, RLS · GRANT, 기록 90일 보관 작업 | 0002 | drop(아무도 안 씀) | 허락 |
 | 0009 | 0-C | `202612010009_integration_connection_functions.sql` | 부록 17b §4 함수(틱 제외), 실행 권한 서비스 롤만 | 0008 | drop | 허락 |
 | 0010 | 0-C | `202612010010_integration_per_connection_state.sql` | 커서 · 잠금 · 크레딧 묶음 · 작업 일정 표 | 0008 | drop | 허락 |

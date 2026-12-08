@@ -18,7 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
 import { tokyoDayEndExclusive, tokyoDayStart } from "@/lib/tokyo-date";
 import { canWriteComplaint } from "@/lib/complaints";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
   getCanonicalPropertyName,
@@ -261,7 +261,7 @@ export async function listExternalReviews(input: {
   const { session, filter = {} } = input;
   const organizationId = requireOrg(session);
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const data = await readAllReviewPages<ReviewRow>((start, end, withCount) =>
     applyReviewFilter(
       untyped(supabase)
@@ -305,7 +305,7 @@ export async function listExternalReviewPage(input: {
   const page = Math.max(input.page ?? 1, 1);
   const from = (page - 1) * pageSize;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const query = applyReviewFilter(
     untyped(supabase)
       .from("external_reviews")
@@ -350,7 +350,7 @@ export async function listReviewBuildingOptions(input: {
   locale: string;
 }): Promise<ReviewBuildingOption[]> {
   const organizationId = requireOrg(input.session);
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(input.session);
   const { data, error } = await untyped(supabase)
     .from("properties")
     .select("id, name")
@@ -390,7 +390,7 @@ export async function getExternalReview(input: {
   id: string;
 }): Promise<ExternalReviewDetail | null> {
   const organizationId = requireOrg(input.session);
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(input.session);
   const { data, error } = await untyped(supabase)
     .from("external_reviews")
     .select(REVIEW_COLS)
@@ -515,7 +515,7 @@ export async function summarizeReviewsByPlace(input: {
   const organizationId = requireOrg(session);
   const buildingLabels = await getSessionBuildingNames(input.session, resolveLocale(input.locale));
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 예전엔 `listExternalReviews({ limit: 5000 })` 로 본문까지 읽었는데, PostgREST 가 1,000행에서
   // 조용히 잘라 365일(1,702건) 합계가 틀렸다(2026-10-19). 필요한 컬럼만 쪽으로 나눠 전부 읽는다.
   const [statRows, { data: propertyRows, error: propertyError }] = await Promise.all([

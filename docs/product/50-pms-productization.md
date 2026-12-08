@@ -97,9 +97,10 @@ Foldy를 우리 회사 전용 운영 앱에서 **다른 숙박 운영사에 파�
 #### 팔기 전에 고칠 것 (12-01 새로 찾음)
 
 8. **저장소**
-   - `announcement-images`가 공개 버킷이다.
-   - `request-images`는 비공개로 바꿨는데, 아직 `getPublicUrl`을 부르는 곳이 있다: `complaints.ts:388 · 416`, `bug-reports.ts:157`, `board.ts:87`, `request-image-upload.ts:59`.
-   - 회사별 저장 용량 한도와 측정이 없다.
+   - ~~`announcement-images`가 공개 버킷이다.~~ → **고침(2026-12-08, 0-F · 운영 적용 대기)**: 비공개 버킷(`202612080301`) + 읽기 라우트 `/api/announcement-images`(세션의 선택 회사만).
+   - ~~`request-images`는 비공개로 바꿨는데, 아직 `getPublicUrl`을 부르는 곳이 있다: `complaints.ts:388 · 416`, `bug-reports.ts:157`, `board.ts:87`, `request-image-upload.ts:59`.~~
+     → **고침(2026-12-08)**: 공용 `storagePublicObjectUrl()`(같은 문자열, 테스트 고정). `/api/request-images` 도 세션의 선택 회사만 연다.
+   - 회사별 저장 용량 한도와 측정이 없다. (남음)
 9. **크론이 한 번 호출될 때 모든 회사를 차례로 돈다.** 출퇴근 알림 · 할 일 알림 · 손님 메시지 자동 안내가 그렇다.
    - 문제: 회사가 늘면 시간이 초과되고, 한 회사에서 오류가 나면 나머지 회사도 멈춘다.
    - 해결: 종류마다 크론 하나만 두고, 회사별 작업은 큐(`SKIP LOCKED`)로 나눈다. 실패는 회사별로 격리하고, 같은 작업을 다시 돌려도 결과가 같게 한다.

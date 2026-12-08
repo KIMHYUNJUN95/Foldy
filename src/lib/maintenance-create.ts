@@ -25,7 +25,7 @@ import { isOwnResentRequest } from "@/lib/request-resend";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
 const REQUEST_IMAGE_BUCKET = "request-images";
@@ -89,7 +89,7 @@ export async function createMaintenanceRecord(
   const imagePrefix = `${session.organization.id}/maintenance-reports/${requestId}/`;
   if (!imageUrls.every((url) => isOwnStoragePublicUrl(url, REQUEST_IMAGE_BUCKET, imagePrefix))) return fail("save_failed");
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
 
   // 청소 세션 연결: 이 사용자 · 조직의 것이어야 한다(상태는 무관).
   let cleaningSessionId: string | null = null;

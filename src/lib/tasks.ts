@@ -17,7 +17,7 @@ import {
   parseCustomWeekdays,
   STANDARD_RECURRENCE_RULES,
 } from "@/lib/tasks-recurrence";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient, getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
 type TaskRow = Database["public"]["Tables"]["tasks"]["Row"];
@@ -322,6 +322,7 @@ export function authorLeftProjectOf(
 export async function getProjectMembership(projectIds: string[]): Promise<ProjectMembershipMap> {
   const unique = [...new Set(projectIds.filter(Boolean))];
   if (unique.length === 0) return new Map();
+  // selected-org: 1차 표를 읽지 않는 도우미 — 머리말 없는 클라이언트 그대로(문서 17 §3-4)
   const supabase = await getSupabaseServerClient();
   const { data } = await supabase
     .from("project_participants")
@@ -413,9 +414,10 @@ function buildLinkedContext(
   };
 }
 
-async function hydrate(rows: TaskRow[], organizationId: string): Promise<TaskRecord[]> {
+async function hydrate(rows: TaskRow[], session: Pick<AppSession, "organization">): Promise<TaskRecord[]> {
+  const organizationId = session.organization.id;
   if (rows.length === 0) return [];
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const taskIds = rows.map((r) => r.id);
 
   const { data: partData } = await supabase
@@ -583,6 +585,7 @@ export function buildTaskScope(input: {
 
 const loadTaskScope = cache(
   async (userId: string, organizationId: string): Promise<TaskScope> => {
+    // selected-org: 1차 표를 읽지 않는 도우미 — 머리말 없는 클라이언트 그대로(문서 17 §3-4)
     const supabase = await getSupabaseServerClient();
     // 참여 표(task_participants · project_participants)에는 organization_id 칸이 없다 — 두 회사에 소속된 사람의 행이
     // 다른 회사 것까지 섞이지 않게, 부모(tasks · projects)를 세션 조직으로 거르는 조인으로 좁힌다.
@@ -655,7 +658,7 @@ const FINISHED_TASK_WINDOW_DAYS = 180;
  * 만들어졌다면 남는다.
  */
 export async function getVisibleTasks(session: AppSession): Promise<TaskRecord[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const scope = await getTaskScope(session);
   const since = new Date(
     `${ymdShift(tokyoToday(), -FINISHED_TASK_WINDOW_DAYS)}T00:00:00+09:00`,
@@ -679,7 +682,7 @@ export async function getVisibleTasks(session: AppSession): Promise<TaskRecord[]
     throw new Error(error.message);
   }
   // 참여 범위로 다시 좁힌다 — RLS 의 플랫폼 관리자 예외가 남의 개인 투두를 통과시키기 때문이다.
-  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)), session.organization.id);
+  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)), session);
 }
 
 /**
@@ -695,7 +698,7 @@ export async function getVisibleTasks(session: AppSession): Promise<TaskRecord[]
 export async function getTasksByIds(session: AppSession, ids: string[]): Promise<TaskRecord[]> {
   const unique = [...new Set(ids.map((v) => String(v ?? "").trim()).filter(Boolean))];
   if (unique.length === 0) return [];
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const scope = await getTaskScope(session);
   const { data, error } = await supabase
     .from("tasks")
@@ -709,7 +712,7 @@ export async function getTasksByIds(session: AppSession, ids: string[]): Promise
     if (error.code === "22P02") return [];
     throw new Error(error.message);
   }
-  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)), session.organization.id);
+  return hydrate(((data ?? []) as TaskRow[]).filter((r) => scope.taskIds.has(r.id)), session);
 }
 
 /** 반복 회차 하나의 기록된 상태(완료/건너뜀/이동). `task_occurrence_state` 참고. */
@@ -762,7 +765,7 @@ async function selectOccurrenceRowsByTask<Row>(
  * (`outstandingOverdueOccurrences`)도 같은 창으로 잘라서 창 밖 회차가 «밀림» 으로 되살아나지 않는다.
  */
 export async function getOccurrenceStates(session: AppSession): Promise<OccurrenceStateRecord[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const scope = await getTaskScope(session);
   const since = ymdShift(tokyoToday(), -OCCURRENCE_STATE_WINDOW_DAYS);
   type Row = {
@@ -818,7 +821,7 @@ export type TaskCompletionRecord = {
  * 최근 ~120일만 읽는다(그 이전 기록은 어느 화면도 렌더하지 않는다).
  */
 export async function getTaskCompletions(session: AppSession): Promise<TaskCompletionRecord[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const scope = await getTaskScope(session);
   const sinceIso = new Date(`${ymdShift(tokyoToday(), -120)}T00:00:00+09:00`).toISOString();
   type Row = {
@@ -887,7 +890,7 @@ export type OccurrenceOrderRecord = {
  * 렌더되지 않으므로 클라이언트로 보낼 이유가 없다.
  */
 export async function getOccurrenceOrders(session: AppSession): Promise<OccurrenceOrderRecord[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const scope = await getTaskScope(session);
   const since = ymdShift(tokyoToday(), -OCCURRENCE_STATE_WINDOW_DAYS);
   type Row = { task_id: string; occurrence_date: string; sort_order: number };
@@ -916,7 +919,7 @@ export async function getProjectTasks(
   session: AppSession,
   projectId: string,
 ): Promise<TaskRecord[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 프로젝트 비참여자에게는 아무것도 주지 않는다(플랫폼 관리자 포함) — 투두는 개인 공간이다.
   const scope = await getTaskScope(session);
   if (!scope.projectIds.has(projectId)) return [];
@@ -931,7 +934,7 @@ export async function getProjectTasks(
     if (isMissingTable(error.message ?? "")) return [];
     throw new Error(error.message);
   }
-  return hydrate((data ?? []) as TaskRow[], session.organization.id);
+  return hydrate((data ?? []) as TaskRow[], session);
 }
 
 /** 참여자 + 전체 업데이트 로그를 가진 업무 하나, 세션 조직 범위. */
@@ -939,7 +942,7 @@ export async function getTaskDetail(
   session: AppSession,
   id: string,
 ): Promise<TaskDetail | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 범위 밖 작업은 «없음»으로 답한다 — URL 로 남의 작업 id 를 찍어 넣어도 상세가 열리지 않는다.
   const scope = await getTaskScope(session);
   if (!scope.taskIds.has(id)) return null;
@@ -957,7 +960,7 @@ export async function getTaskDetail(
     throw new Error(error.message);
   }
   if (!data) return null;
-  const [record] = await hydrate([data as TaskRow], session.organization.id);
+  const [record] = await hydrate([data as TaskRow], session);
   if (!record) return null;
 
   const { data: updateData } = await supabase
@@ -994,7 +997,7 @@ export async function getTaskDetail(
 
 /** 공유 수신자로 고를 수 있는 활성 조직 멤버(본인 제외). */
 export async function getShareableUsers(session: AppSession): Promise<ShareableUser[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await supabase
     .from("memberships")
     .select("user_id, role, status, profiles(name)")

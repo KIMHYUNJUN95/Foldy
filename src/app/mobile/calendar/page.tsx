@@ -31,7 +31,7 @@ import {
 } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { type CalendarDeepLinkNotice, decideCalendarDeepLink } from "@/lib/calendar-deep-link";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
@@ -190,7 +190,7 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
   const nextJstMonth = shiftMonthKey(currentJstMonth, 1);
   const isOutOfWindow = selectedMonth !== currentJstMonth && selectedMonth !== nextJstMonth;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
 
   // 예약 딥링크(2026-11-12) — 그 예약을 먼저 찾아 **그 예약의 달 · 건물로 다시 보내** 연다. 못 열면 이유를 알린다(`calendar-deep-link.ts`).
   let deepLinkNotice: CalendarDeepLinkNotice | null = null;

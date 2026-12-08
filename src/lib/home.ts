@@ -15,7 +15,7 @@ import {
   getActiveRoomCatalog,
   resolveReservationCanonicalRoomLabel,
 } from "@/lib/rooms";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 
@@ -130,7 +130,7 @@ export async function getHomeCheckInOutReservations(
     return { status: "ok", data: { checkIns: [], checkOuts: [] } };
   }
   try {
-    const supabase = await getSupabaseServerClient();
+    const supabase = await getSessionSupabaseClient(session);
     const today = getCleaningOperatingDateKey();
     // 예약 + 방 마스터 카탈로그를 함께 가져와 각 예약을
     // 캘린더와 똑같이 정식 방으로 해석한다 (카탈로그가
@@ -232,7 +232,7 @@ export async function getHomeTodayActivity(
 ): Promise<HomeResult<HomeActivityEvent[]>> {
   if (session.organization.id === "platform") return { status: "empty" };
   try {
-    const supabase = await getSupabaseServerClient();
+    const supabase = await getSessionSupabaseClient(session);
     const today = getCleaningOperatingDateKey();
     const { start, end } = getTodayJstUtcRange();
 
@@ -358,7 +358,7 @@ export async function getHomeActiveCleaningSession(
 ): Promise<HomeResult<HomeActiveSession>> {
   if (session.organization.id === "platform") return { status: "empty" };
   try {
-    const supabase = await getSupabaseServerClient();
+    const supabase = await getSessionSupabaseClient(session);
     const today = getCleaningOperatingDateKey();
     const { data, error } = await supabase
       .from("cleaning_sessions")

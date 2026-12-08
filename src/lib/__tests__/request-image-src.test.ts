@@ -33,8 +33,21 @@ describe("requestImageSrc", () => {
     const other = `https://other.supabase.co/storage/v1/object/public/request-images/${PATH}`;
     expect(requestImageSrc(other)).toBe(other);
   });
-  it("다른 버킷은 그대로", () => {
-    const other = `${BASE}/storage/v1/object/public/announcement-images/${PATH}`;
+  it("공지 사진 버킷(announcement-images)은 공지 라우트로 (PMS 0-F 2026-12-08 비공개 전환)", () => {
+    const ann = `${ORG}/${ORG}/a.jpg`;
+    for (const kind of ["public", "sign", "authenticated"]) {
+      expect(requestImageSrc(`${BASE}/storage/v1/object/${kind}/announcement-images/${ann}?token=x`)).toBe(
+        `/api/announcement-images/${ann}`,
+      );
+    }
+    expect(requestImageSrc(`/api/announcement-images/${ann}`)).toBe(`/api/announcement-images/${ann}`);
+    const bad = `${BASE}/storage/v1/object/public/announcement-images/${ORG}/%2E%2E/a.jpg`;
+    expect(requestImageSrc(bad)).toBe(bad);
+    const otherProject = `https://other.supabase.co/storage/v1/object/public/announcement-images/${ann}`;
+    expect(requestImageSrc(otherProject)).toBe(otherProject);
+  });
+  it("모르는 버킷은 그대로", () => {
+    const other = `${BASE}/storage/v1/object/public/avatars/${PATH}`;
     expect(requestImageSrc(other)).toBe(other);
   });
   it("blob: · 외부 주소 · 빈 값", () => {

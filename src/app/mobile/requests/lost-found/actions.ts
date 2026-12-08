@@ -22,7 +22,7 @@ import {
 } from "@/lib/lost-found-constants";
 import { getCurrentAppSession } from "@/lib/session";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { isValidLostItemTransition, splitLostFoundHandlingMemo } from "@/lib/lost-found-handling";
 import type { Database } from "@/types/database";
 
@@ -93,7 +93,7 @@ export async function updateLostItemHandling(
     input.returnMethod && isLostReturnMethod(input.returnMethod) ? input.returnMethod : null;
   if (input.returnMethod && !returnMethod) return { ok: false, error: "invalid" };
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data: existingRow } = await supabase
     .from("lost_items")
     .select("id, status, handling_memo, handling_image_urls, updated_at, item_name")

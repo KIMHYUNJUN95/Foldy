@@ -216,12 +216,17 @@ Current implementation:
 
 Current implementation:
 
-- 이미지는 공개 `announcement-images` Supabase Storage 버킷에 저장된다.
+- 이미지는 `announcement-images` Supabase Storage 버킷에 저장된다. **2026-12-08(PMS 0-F)부터 비공개 버킷**(`202612080301`, 운영 적용 대기) —
+  DB 에는 예전과 같은 `…/object/public/announcement-images/…` 주소를 저장하고, 화면(모바일 상세 · 팝업 · PC 목록 · 사진 보기 · 작성기)은 `requestImageSrc()` 가
+  `/api/announcement-images/{조직}/{공지}/{파일}` 로 바꿔 연다. 라우트는 로그인 + 세션의 선택 회사 = 경로 첫 칸 + **그 공지를 읽을 수 있는 사람**이면 5분 서명 주소로 넘긴다(다른 회사 사진 403).
+  읽기 판정은 공지 화면과 같은 규칙 — 게시 중 공지는 대상(전체 · 대상 역할) 또는 공지 작성 · 관리 권한, 임시 저장 · 보관은 작성자 · 관리 권한 · 플랫폼 관리자,
+  아직 저장 안 한 공지(작성 중 미리 보기)는 작성 권한. 대상 밖 알바가 사진 주소를 알아도 403. 넘김 응답은 `private, no-store`(회사 바꾸기 · 로그아웃 뒤 재사용 없음).
+  공지 사진 주소는 알림 · Slack · 메일로 나가지 않는다. 자세히: `docs/engineering/05-rls-permissions.md` 「2026-12-08 저장소 정리」.
 - 허용 포맷: JPEG, PNG, WebP, GIF
 - 업로드는 브라우저에서 anon key + Storage RLS INSERT 정책을 통해 직접 수행된다 (Server Action body size 제한 우회).
 - 클라이언트 측 압축 후 업로드: JPEG/PNG/WebP는 long edge 1600px + quality 0.75. GIF는 애니메이션 보존을 위해 무압축 통과.
 - 이미지는 제출 전 개별 제거 가능.
-- 업로드 완료 후 클라이언트가 public URL과 announcement UUID를 `createAnnouncement` server action에 전달한다.
+- 업로드 완료 후 클라이언트가 저장용 주소(`requireStoragePublicObjectUrl` — 예전 `getPublicUrl` 과 같은 문자열)와 announcement UUID를 `createAnnouncement` server action에 전달한다.
 - Server action은 URL을 Supabase 프로젝트 hostname / `announcement-images` 버킷 / `{orgId}/{announcementId}/{filename}` 3-segment 경로로 검증한다.
 - 검증·권한·DB insert 실패 시 service role client로 업로드된 이미지를 정리한다 (미저장 announcement ID 한정).
 - 고아 이미지 정리: platform admin 전용 `purgeOrphanAnnouncementImages` server action. 60분 유예 기간 적용, `/admin/announcements` 하단 버튼으로 실행.

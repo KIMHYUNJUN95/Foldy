@@ -36,7 +36,7 @@ import {
   resolveRoomKey,
 } from "@/lib/room-label-normalization";
 import { getActiveRoomCatalogServer, type ActiveRoomCatalogItem } from "@/lib/rooms";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { AppSession } from "@/lib/session";
 import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
@@ -208,13 +208,14 @@ type ReportLinks = { lostIds: string[]; issueIds: string[] };
 // 세션별로 실제 분실물/유지보수 신고 id 를 모은다(건수만이 아니라) — 상세
 // 패널의 신고 타일이 숫자만 보이는 대신 연결된 기록으로 바로 이동할 수 있게 한다.
 async function collectReportLinksBySession(
-  organizationId: string,
+  session: Pick<AppSession, "organization">,
   sessionIds: string[],
 ): Promise<Map<string, ReportLinks>> {
+  const organizationId = session.organization.id;
   const result = new Map<string, ReportLinks>();
   if (sessionIds.length === 0) return result;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 기록 탭은 한 달치 세션 id 를 넘길 수 있어 URL 이 길어지지 않게 나눠서 묻는다.
   const chunks: string[][] = [];
   for (let i = 0; i < sessionIds.length; i += 150) chunks.push(sessionIds.slice(i, i + 150));
@@ -436,7 +437,7 @@ export async function getAdminCleaningToday(
   // 실제 세션이 있는 모든 작업에 연결된 분실물/유지보수 신고 id (와 파생 건수)를 붙여서
   // 상세 패널의 신고 타일이 연결된 기록으로 바로 이동할 수 있게 한다.
   const sessionIds = tasks.map((t) => t.sessionId).filter((id): id is string => id !== null);
-  const reportLinks = await collectReportLinksBySession(organizationId, sessionIds).catch(
+  const reportLinks = await collectReportLinksBySession(session, sessionIds).catch(
     () => new Map<string, ReportLinks>(),
   );
   for (const task of tasks) {
@@ -558,7 +559,7 @@ export async function getAdminCleaningHistory(
     .map((s) => mapSessionToHistoryItem(s, catalog, buildingCatalog))
     .sort((a, b) => a.date.localeCompare(b.date) || compareItems(a, b));
   const links = await collectReportLinksBySession(
-    session.organization.id,
+    session,
     items.map((item) => item.id),
   ).catch(() => new Map<string, ReportLinks>());
   for (const item of items) {

@@ -1,4 +1,5 @@
 import type { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { storagePublicObjectUrl } from "@/lib/storage-public-url";
 
 /**
  * 할 일 사진 스토리지 헬퍼. 모바일 할 일 액션과 관리자 콘솔 액션이 함께 쓴다.
@@ -70,19 +71,12 @@ export function isOrgTaskImageUrl(
 }
 
 /**
- * 저장소 경로 → 업로드가 만드는 공개 주소. 기준 주소가 없으면 null.
- * `getPublicUrl` 과 똑같이 `encodeURI` 로 쓴다 — 업로드는 확장자가 없으면 MIME 꼬리(`svg+xml`)를 이름에 쓰는데,
- * `encodeURIComponent` 로 쓰면 `+` 가 `%2B` 가 되어 방금 올린 사진이 검사에서 버려졌다.
+ * 저장소 경로 → 업로드가 만드는 저장용 표준 주소. 기준 주소가 없으면 null.
+ * 공용 `storagePublicObjectUrl()`(supabase-js `getPublicUrl` 과 같은 문자열 — `encodeURI`)로 만든다 — 업로드는 확장자가 없으면
+ * MIME 꼬리(`svg+xml`)를 이름에 쓰는데, `encodeURIComponent` 로 쓰면 `+` 가 `%2B` 가 되어 방금 올린 사진이 검사에서 버려졌다.
  */
-function canonicalRequestImageUrl(path: string): string | null {
-  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  if (!baseUrl) return null;
-  try {
-    const origin = new URL(baseUrl).origin;
-    return encodeURI(`${origin}/storage/v1/object/public/${REQUEST_IMAGE_BUCKET}/${path}`);
-  } catch {
-    return null;
-  }
+export function canonicalRequestImageUrl(path: string): string | null {
+  return storagePublicObjectUrl(REQUEST_IMAGE_BUCKET, path);
 }
 
 /**

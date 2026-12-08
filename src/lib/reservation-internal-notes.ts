@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
 import {
@@ -30,7 +30,7 @@ export async function listReservationInternalNotesInWindow(
   session: AppSession,
   window: { checkInBefore: string; checkOutFrom: string },
 ): Promise<Map<string, ReservationNoteSnapshot>> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await readAllPages<Pick<ReservationInternalNoteRow, "reservation_id" | "note" | "updated_at">>((from, to) =>
     untyped(supabase)
       .from("reservation_internal_notes")
@@ -81,7 +81,7 @@ export async function saveReservationInternalNote(input: {
   const { expectedUpdatedAt, reservationId, session } = input;
   const checked = validateNoteInput(input.note);
   if (!checked.ok) return { ok: false, error: checked.error };
-  const supabase = untyped(await getSupabaseServerClient());
+  const supabase = untyped(await getSessionSupabaseClient(session));
   const organizationId = session.organization.id;
 
   // 이 조직의 예약인지 먼저 본다 — 남의 조직 예약 id 에 메모 줄이 생기지 않게(RLS 와 별개로 서버에서 한 번 더).

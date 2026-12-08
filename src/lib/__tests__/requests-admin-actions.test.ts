@@ -35,7 +35,10 @@ function client() {
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: async () => client() }));
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseServerClient: async () => client(),
+  getSessionSupabaseClient: async () => client(),
+}));
 vi.mock("@/lib/admin-session", () => ({
   requireAdminSession: async () => ({
     capabilities,

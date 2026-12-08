@@ -18,7 +18,7 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { isOwnResentRequest } from "@/lib/request-resend";
 import type { AppSession } from "@/lib/session";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
 const REQUEST_IMAGE_BUCKET = "request-images";
@@ -73,7 +73,7 @@ export async function createLostItemRecord(session: AppSession, input: LostItemC
   const imagePrefix = `${session.organization.id}/lost-items/${requestId}/`;
   if (!imageUrls.every((url) => isOwnStoragePublicUrl(url, REQUEST_IMAGE_BUCKET, imagePrefix))) return fail("save_failed");
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
 
   let cleaningSessionId: string | null = null;
   const rawSessionId = input.cleaningSessionId?.trim() || "";

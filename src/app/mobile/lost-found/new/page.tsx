@@ -16,7 +16,7 @@ import {
 } from "@/lib/room-label-normalization";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
@@ -72,7 +72,7 @@ export default async function LostFoundNewPage({ searchParams }: PageProps) {
   let cleaningSessionId = "";
   let reservationPrefill: ReservationPrefill | null = null;
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
 
   if (isLinkedMode) {
     const { data } = await supabase

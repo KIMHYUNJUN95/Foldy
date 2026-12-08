@@ -14,6 +14,7 @@ vi.mock("@/lib/supabase/service", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseServerClient: async () => state.db,
+  getSessionSupabaseClient: async () => state.db,
 }));
 
 import {

@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { Capability } from "@/config/capabilities";
 import { isPlatformDeveloper } from "@/config/roles";
-import { memberCapabilities } from "@/lib/capabilities-server";
 import { REQUEST_IMAGE_USER_FOLDERS } from "@/lib/request-image-folders";
 import { requestImagesOwnedBy } from "@/lib/request-image-owners";
 import { getCurrentAppSession } from "@/lib/session";
@@ -10,7 +9,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
  * 비공개 `request-images` 버킷 사진 열기(2026-11-27). 화면 주소는 `requestImageSrc()` 가 만든다.
- * 조직 활성 멤버면 열린다 — 단 근태 정정 · 연차 사진은 그 기록의 본인이나 근태 관리 · 연차 결재 권한만(결정 A),
+ * 세션의 선택 회사(= 경로 첫 칸) 활성 멤버면 열린다(2026-12-08 PMS 0-F — 다른 소속 회사는 403) — 단 근태 정정 · 연차 사진은 그 기록의 본인이나 근태 관리 · 연차 결재 권한만(결정 A),
  * 할 일 · 메모 · 제안 사진은 그 행을 읽을 수 있는 사람이나 올린 사람만, 버그 사진은 신고한 사람 · 검토자만(2026-11-27).
  * 통과하면 5분짜리 서명 주소로 302. 파일이 있는지는 알려 주지 않는다.
  * 문서: docs/engineering/05-rls-permissions.md 「request-images 비공개 버킷」
@@ -197,28 +196,17 @@ export async function GET(request: NextRequest) {
   const userId = session.user.id;
   const service = getSupabaseServiceClient();
 
-  // 세션 조직은 이미 활성 멤버십으로 확인됐다. 다른 조직이면 그 조직 활성 멤버인지 한 번 본다.
-  const isSessionOrg = session.organization.id === organizationId;
-  if (!isSessionOrg) {
-    const { data, error } = await service
-      .from("memberships")
-      .select("user_id")
-      .eq("organization_id", organizationId)
-      .eq("user_id", userId)
-      .eq("status", "active")
-      .maybeSingle();
-    if (error || !data) return status(403);
-  }
+  // 세션의 선택 회사만(PMS 0-F, 2026-12-08 사용자 결정). 세션 조직은 이미 활성 멤버십으로 확인됐다.
+  // 예전엔 세션 회사가 아니어도 그 회사 활성 멤버면 열었는데, 그 길을 쓰는 화면은 없었다(모든 화면 · 알림은 선택 회사 것만 그린다).
+  // 다른 회사 사진은 회사를 바꾼 뒤에 연다 — 회사 바꾸기는 화면을 통째로 새로 읽는다.
+  // 경로 검사는 uuid 를 대소문자 없이 받으므로 비교도 소문자로(공지 라우트와 같음).
+  if (session.organization.id.toLowerCase() !== organizationId.toLowerCase()) return status(403);
 
-  const capabilitiesFor = () =>
-    isSessionOrg
-      ? session.capabilities
-      : memberCapabilities(organizationId, userId);
   const capability = RESTRICTED[folder as RestrictedFolder] as
     Capability | undefined;
   if (capability) {
     if (
-      !(await capabilitiesFor()).includes(capability) &&
+      !session.capabilities.includes(capability) &&
       (await requestImagesOwnedBy(service, [path], userId)) !== true
     ) {
       return status(403);
@@ -250,10 +238,9 @@ export async function GET(request: NextRequest) {
     const allowed =
       data.reported_by_user_id === userId ||
       isPlatformDeveloper(session.user.role) ||
-      (await capabilitiesFor()).includes("bug.review");
+      session.capabilities.includes("bug.review");
     if (!allowed) return status(403);
   }
-  const noStore = Boolean(capability || rowFolder || isBug);
 
   const { data, error } = await service.storage
     .from(BUCKET)
@@ -265,7 +252,9 @@ export async function GET(request: NextRequest) {
   return NextResponse.redirect(data.signedUrl, {
     status: 302,
     headers: {
-      "Cache-Control": noStore ? "no-store" : "private, max-age=240",
+      // 모든 폴더 no-store(2026-12-08 PMS 0-F) — 예전 다른 폴더의 `private, max-age=240` 은 회사 바꾸기 · 로그아웃 뒤 최대 4분 열렸다.
+      // 할 일 · 제안 · 버그 · 근태 · 연차 사진은 이미 no-store 였다(같은 목록 화면 성능 문제 없음).
+      "Cache-Control": "private, no-store",
       "Referrer-Policy": "no-referrer",
     },
   });

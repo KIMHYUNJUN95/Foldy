@@ -137,7 +137,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => fakeClient }));
-vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: vi.fn(async () => fakeClient) }));
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseServerClient: vi.fn(async () => fakeClient),
+  getSessionSupabaseClient: vi.fn(async () => fakeClient),
+}));
 vi.mock("@/lib/session", () => ({
   getCurrentAppSession: async () => session,
   hasOrganizationContext: () => true,

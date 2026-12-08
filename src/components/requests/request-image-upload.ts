@@ -3,10 +3,9 @@
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { PreviewItem } from "@/components/announcements/announcement-image-uploader";
 import type { RequestImageFolder } from "@/lib/request-image-folders";
+import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 
 const BUCKET = "request-images";
-const PUBLIC_MARKER = `/storage/v1/object/public/${BUCKET}/`;
-const FALLBACK_MARKER = `/storage/v1/object/${BUCKET}/`;
 
 /**
  * 폴더(경로 2번째 칸). 목록 기준은 `src/lib/request-image-folders.ts` — DB 정책은 `public.request_image_folder_allows` 가 같은 목록을 든다.
@@ -30,11 +29,11 @@ export async function uploadRequestImages(params: {
   const supabase = getSupabaseBrowserClient();
   const uploadedPaths: string[] = [];
   const imageUrls: string[] = [];
-  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 
   for (const item of items) {
     const ext = getFileExtension(item.file);
     const path = `${organizationId}/${requestType}/${requestId}/${crypto.randomUUID()}.${ext}`;
+    const url = publicUrlOf(path); // 올리기 전에 — 기준 주소가 없으면 올리지 않고 실패(PMS 0-F)
 
     const { error } = await supabase.storage
       .from(BUCKET)
@@ -48,20 +47,15 @@ export async function uploadRequestImages(params: {
     }
 
     uploadedPaths.push(path);
-    imageUrls.push(publicUrlOf(path, baseUrl));
+    imageUrls.push(url);
   }
 
   return { imageUrls, uploadedPaths };
 }
 
-function publicUrlOf(path: string, baseUrl: string): string {
-  const supabase = getSupabaseBrowserClient();
-  const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-  const rawUrl = data.publicUrl;
-  if (rawUrl.includes(PUBLIC_MARKER)) return rawUrl;
-  if (rawUrl.includes(FALLBACK_MARKER)) return rawUrl.replace(FALLBACK_MARKER, PUBLIC_MARKER);
-  if (baseUrl) return `${baseUrl.replace(/\/$/, "")}/storage/v1/object/public/${BUCKET}/${path}`;
-  return rawUrl;
+/** 저장용 표준 주소(getPublicUrl 과 같은 문자열, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 로 연다. */
+function publicUrlOf(path: string): string {
+  return requireStoragePublicObjectUrl(BUCKET, path);
 }
 
 /**
@@ -77,9 +71,10 @@ export async function uploadRequestImageOne(params: {
   const { item, organizationId, requestId, requestType } = params;
   const supabase = getSupabaseBrowserClient();
   const path = `${organizationId}/${requestType}/${requestId}/${crypto.randomUUID()}.${getFileExtension(item.file)}`;
+  const url = publicUrlOf(path); // 올리기 전에 — 기준 주소가 없으면 올리지 않고 실패(PMS 0-F)
   const { error } = await supabase.storage.from(BUCKET).upload(path, item.file, { contentType: item.file.type, upsert: false });
   if (error) throw new Error("upload_failed");
-  return { path, url: publicUrlOf(path, process.env.NEXT_PUBLIC_SUPABASE_URL ?? "") };
+  return { path, url };
 }
 
 /** 제출을 그만둘 때 이미 올라간 사진을 지운다(저장소에 남는 사진이 없게). */

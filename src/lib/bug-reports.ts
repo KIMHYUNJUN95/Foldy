@@ -22,6 +22,7 @@ import {
 } from "@/lib/notifications/create";
 import type { Database } from "@/types/database";
 import { isPlatformDeveloper } from "@/config/roles";
+import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 
 export type BugStatus = "submitted" | "reviewing" | "fixed" | "closed";
 
@@ -149,13 +150,13 @@ export async function uploadBugReportImage(input: {
   const ext = safeExt(file);
   const path = `${folder}/${randomUUID()}.${ext}`;
 
+  // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패 — 주인 없는 파일 방지, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 로 연다.
+  const url = requireStoragePublicObjectUrl(REQUEST_IMAGES_BUCKET, path);
   const { error } = await service.storage
     .from(REQUEST_IMAGES_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: false });
   if (error) throw new Error("upload_failed");
-
-  const { data } = service.storage.from(REQUEST_IMAGES_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
+  return url;
 }
 
 function mapRow(row: BugReportRow, reporterName: string, reporterRole: string | null): BugReport {

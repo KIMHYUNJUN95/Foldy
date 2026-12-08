@@ -2409,22 +2409,24 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   올리기 · 지우기 · 읽기(1시간 안 내 업로드) 정책은 그대로 — 바꾸는 것은 `buckets.public` 하나. `202605210008` 의 upsert(`public = excluded.public`)는 다시 돌리지 않는다(되돌아가 공개가 됨).
 - **DB 에 저장하는 주소 모양은 그대로** — `.../storage/v1/object/public/request-images/{경로}`. `getPublicUrl()` 은 비공개 버킷에서도 같은 문자열을 만들므로
   업로더(`src/components/requests/request-image-upload.ts` · `src/lib/board.ts` · `complaints.ts` · `bug-reports.ts`)와 서버 주소 검사(`storage-url-guard.ts` · `task-images.ts`)는 바꾸지 않는다.
+  (2026-12-08 PMS 0-F: 업로더의 `getPublicUrl()` 은 공용 `storagePublicObjectUrl()` 로 바꿨다 — 같은 문자열, 아래 「2026-12-08 저장소 정리」.)
 - **화면은 `requestImageSrc()`(`src/lib/request-image-src.ts`, 클라이언트 · 서버 공용)로 그린다.** 우리 프로젝트의 이 버킷 공개 · 서명 주소나 버킷 안 경로면
   `/api/request-images/{경로}` 로 바꾸고, 다른 버킷 · 다른 프로젝트 · 외부 주소 · `blob:` 은 그대로 둔다.
 - **라우트 `GET /api/request-images/[...path]`** (`src/app/api/request-images/[...path]/route.ts`):
   - 경로 검사: 칸마다 `[A-Za-z0-9._-]+`(`.` · `..` · 빈 칸 · 인코딩된 `/` · `\` 거절), 1칸 uuid, 알려진 폴더만 · 폴더별 칸 수
     (`request-image-folders.ts` 목록 + `annual-leave-requests` · `bug-reports` · `complaint-images` = 4칸, `complaint-comment-images` = 5칸). 어긋나면 400.
     교통비(`transport-reimbursements`)는 받지 않는다 — 자기 서명 경로(`transport-receipt-storage.ts`)가 따로 있다.
-  - 로그인 안 함 → 401. 1칸 조직의 활성 멤버가 아니면 → 403(세션 조직이면 세션이 이미 확인, 아니면 `memberships` 한 번). 플랫폼 관리자도 그 조직 멤버십이 없으면 403 —
-    다른 조직 범위 읽기(`hasOrganizationContext`)와 같다.
+  - 로그인 안 함 → 401. **1칸 조직 = 세션의 선택 회사가 아니면 → 403**(2026-12-08 PMS 0-F 좁히기 — 예전엔 세션 회사가 아니어도 그 회사 활성 멤버면 `memberships` 한 번 보고 열었다.
+    그 길을 쓰는 화면은 없었다: 모든 화면 · 알림은 선택 회사 것만 그리고, 회사 바꾸기는 화면을 통째로 다시 읽는다). 플랫폼 전용 세션(`platform`)도 403.
   - **결정 A(2026-11-27):** 활성 멤버 누구나 열 수 있다. 단 `attendance-corrections` 는 `attendance.manage`, `annual-leave-requests` 는 `leave.approve`(관리 큐와 같은 권한)가 있거나
     **그 파일을 올린 본인**(`storage.objects.owner_id`)만. 예전 안(「내 기록의 `image_urls` 에 그 주소가 있는가」)은 정정 저장 검사가 조직 · 폴더 모양만 봐서
     남의 사진 주소를 내 요청에 넣고 열 수 있었다(2026-11-27 독립 검사). 주인은 service role 전용 SECURITY DEFINER 함수
     `public.request_image_owners(text[])`(`202611270002_request_image_owners.sql`, 한 번에 20개까지, anon · authenticated 실행 회수)로 읽는다 —
     storage 스키마는 PostgREST 로 노출되지 않는다. 도우미: `src/lib/request-image-owners.ts`. 못 읽으면 403.
   - **정정 저장도 같은 확인**(`createAttendanceCorrectionRequest`): 붙인 사진이 모두 그 사용자가 올린 파일이어야 한다 — 아니면 `invalid`, 주인을 못 읽으면 `error`.
-  - 통과하면 service role 로 `createSignedUrl`(300초) → 302, `Referrer-Policy: no-referrer`. 캐시: 두 제한 폴더는 `no-store`(공용 태블릿에서 로그아웃 · 계정 바꾸기 뒤
-    남은 302 로 열리지 않게), 그 밖은 `private, max-age=240`. 서명 실패 → 404. 파일이 있는지는 권한 확인 전에 보지 않는다. 오류 응답은 모두 `no-store`.
+  - 통과하면 service role 로 `createSignedUrl`(300초) → 302, `Referrer-Policy: no-referrer`. 캐시: **모든 폴더 `private, no-store`**(2026-12-08 PMS 0-F — 예전엔 두 제한 폴더 · 행 폴더 · 버그만
+    `no-store`, 그 밖은 `private, max-age=240` 이라 회사 바꾸기 · 로그아웃 뒤 최대 4분 남은 302 로 열렸다. 사진은 서명 주소마다 따로 캐시되므로 늘어나는 건 화면마다 라우트 한 번 왕복뿐).
+    회사 비교는 양쪽 소문자(경로 정규식이 대문자 uuid 도 받으므로). 서명 실패 → 404. 파일이 있는지는 권한 확인 전에 보지 않는다. 오류 응답은 모두 `no-store`.
   - **`?as=json`**(앱용): 같은 검사 뒤 302 대신 `200 {"url": "<서명 주소>"}` · `no-store`. 오류는 같은 상태 코드에
     `{"error": "bad_request" | "unauthorized" | "forbidden" | "not_found"}`. Capacitor WebView 가 302 를 따라 Supabase 로 나가 시스템 브라우저로 튕기는 것을 막으려고,
     앱 다리가 이 주소를 읽어 서명 주소를 앱 안 브라우저로 연다.
@@ -2435,7 +2437,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
       할 일 RLS 는 지운 할 일도 참여자에게 보여 주므로(실시간 삭제 신호 — 202611250001) 지운 것은 라우트가 막는다.
       아니면 **올린 사람**(`request_image_owners`)이면 통과 — 저장 전 미리 보기. 둘 다 아니면 403. 쿼리 1번(제안은 병렬 2개) + 없을 때만 주인 1번.
     - `bug-reports` — 서버(service role)가 올려 owner 가 없다. 칸 3 = 신고 id(`validateImages` 가 그 폴더만 받음). service role 로 그 신고(경로 조직)를 읽어
-      **신고한 사람 · `bug.review`(세션 조직이 아니면 `memberCapabilities`) · 플랫폼 개발자** 면 통과 — `getBugReportDetail` 과 같은 규칙. 신고가 없으면 403.
+      **신고한 사람 · `bug.review`(세션 권한 — 2026-12-08 부터 세션 회사만이라 `memberCapabilities` 는 안 씀) · 플랫폼 개발자** 면 통과 — `getBugReportDetail` 과 같은 규칙. 신고가 없으면 403.
       참고: `bug_reports` 읽기 RLS 도 같은 기준이다 — `202610210007` 이 「신고한 사람 OR `has_capability(…, 'bug.review')`」로 바꿨다(기본 역할 대표 · 전무 ·
       사무 관리자 + 개인 부여 · 차단, 플랫폼 개발자는 `platform_bypass`). 2026-12-07 운영 정책 확인 — 앱 · 라우트 · RLS 가 같은 규칙(예전 「owner · office_admin 만」 메모는 낡은 것).
     - **저장도 같은 확인(주소 끼워 넣기 막기):** 할 일 만들기 · 수정(`createTaskRecord` · `createConsoleTask` · `updateTask` · `updateConsoleTaskCore`) · 메모(`addTaskUpdate` ·
@@ -2690,3 +2692,65 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - GRANT: anon 없음 · authenticated **SELECT 만**(쓰기 정책 없음) · service_role 전부. 고치기는 서버 액션(서비스 역할) + 권한 키 `property_info.edit`(0-D ②·④).
 - `properties.building_id` 는 같은 회사 복합 FK — 다른 회사 건물을 가리키면 23503.
 - 로컬 확인: 다른 회사 사용자 0줄 · 소속 없음 0줄 · anon 권한 없음 · authenticated insert/update/delete 권한 없음.
+
+## 2026-12-08 저장소 정리 · announcement-images 비공개 버킷 (`202612080301_announcement_images_private.sql`, **로컬만 적용 · 운영 적용 대기**, PMS 0-F)
+
+버킷 표(2026-12-08 기준, 모두 비공개):
+
+| 버킷 | 공개 | 화면에서 여는 길 | 읽기 범위 |
+| --- | --- | --- | --- |
+| `request-images` | 아님(2026-11-27) | `/api/request-images/[...path]` | 세션의 선택 회사 = 경로 1칸 + 폴더별 규칙(위 「request-images 비공개 버킷」) |
+| `announcement-images` | **아님(2026-12-08)** | `/api/announcement-images/[...path]` | 세션의 선택 회사 = 경로 1칸 + 그 공지(경로 2칸)를 읽을 수 있는 사람 |
+| `board-attachments` · `checkin-documents` · `guest-message-media` · `recruit-resumes` · `staff-documents` · `transport-receipts` | 아님 | 각 기능의 서버 서명 주소 | 각 기능 문서 |
+
+- **버킷**: `announcement-images` 를 `public = false` 로(`buckets.public` 한 칸만). 예전엔 공지 사진 공개 주소만 알면 로그인 없이 누구나 열었다.
+  `202605100003` 의 upsert(`public = true`)는 다시 돌리지 않는다. 올리기 INSERT 정책 그대로, **읽기(SELECT) 정책은 더하지 않는다** — 브라우저는 올리기만 하고
+  고아 정리 · 서명은 service role 이 한다(공개 시절에도 SELECT 정책은 없었다).
+- **저장 주소 그대로**: `announcements.image_urls` = `…/storage/v1/object/public/announcement-images/{조직}/{공지}/{파일}`. 서버 검사(`parseAnnouncementImagePath` ·
+  `extractStoragePath`) · 고아 정리가 이 모양을 문자열로 본다.
+- **화면**: `requestImageSrc()` 가 이 버킷의 공개 · 서명 · authenticated 주소를 `/api/announcement-images/{경로}` 로 바꾼다(버킷 안 경로만 받은 값은 지금처럼 request-images).
+  `RequestImage` 는 두 라우트 모두 `unoptimized`(`isPrivateImageRoute`). 공지 사진을 그리는 곳: 모바일 공지 상세 · 팝업(`AnnouncementImageGrid`) · PC 공지 목록 썸네일 ·
+  사진 보기 · 작성기 기존 사진 미리 보기 · 사진 크게 보기(`image-lightbox`). 앱 다리(`isRequestImageLink`)도 두 라우트를 `?as=json` 으로 연다.
+- **라우트 `GET /api/announcement-images/[...path]`**: 경로 3칸 = uuid · uuid · 파일 이름(공지 저장 검사와 같은 `^[A-Za-z0-9][A-Za-z0-9_.-]*[A-Za-z0-9]$` 3~160자) —
+  `.` · `..` · 인코딩된 `/` · 칸 수가 다르면 400. 로그인 안 함 401 · 경로 1칸 ≠ 세션의 선택 회사 403(플랫폼 전용 세션 포함) · 서명 실패 404.
+  **공지 읽기 판정**(독립 검사 2026-12-08 — 같은 회사 알바가 대상 밖 · 임시 저장 · 보관 공지 사진을 열던 것 막음): 경로 2칸 공지를 **그 회사 안에서** service role 로 읽어
+  기존 규칙을 그대로 쓴다(새 규칙 없음, RLS `members can read announcements` 와 같은 결과) — 게시 중 = `filterAnnouncementsByTargetVisibility`(`src/lib/announcements.ts`, 모바일 목록 · 상세)
+  통과 또는 `announcement.create` · `announcement.manage`(관리 콘솔은 게시 중 공지를 모두 보여 줌) · 임시 저장 · 보관 = `canSeeConsoleAnnouncement`(`src/lib/admin-announcements.ts` —
+  작성자 · `announcement.manage` · 플랫폼 관리자) · 줄이 아직 없음(작성 중 미리 보기 — 다른 회사 공지 id 도 이쪽) = `announcement.create` 또는 플랫폼 관리자. 공지 조회 실패 403(모르면 막기).
+  통과하면 service role `createSignedUrl`(300초) → 302 · `private, no-store`(회사 바꾸기 · 로그아웃 · 대상 바뀜 뒤 남은 302 로 열리지 않게) · `Referrer-Policy: no-referrer`. `?as=json` 은 request-images 와 같다. 오류는 `no-store`.
+- **앱 밖으로 나가는 주소 없음**(2026-12-08 확인): 공지 알림(푸시 · 인앱) 내용은 id · 제목 · 보낸 사람 · 종류뿐, Slack 공지 줄 · 활동 로그도 제목만. 메일에 공지 사진 없음.
+- **`getPublicUrl()` 정리**: 저장 주소 만들기를 `src/lib/storage-public-url.ts`(`storagePublicObjectUrl` · `requireStoragePublicObjectUrl`) 하나로 —
+  `complaints.ts` 두 곳 · `bug-reports.ts` · `board.ts` · `request-image-upload.ts` · 공지 작성기. `task-images.ts` 의 `canonicalRequestImageUrl` 도 같은 함수.
+  supabase-js `getPublicUrl()` 과 글자까지 같다(`encodeURI` · 앞 `/` 제거 — `svg+xml` 의 `+` 그대로), 실제 supabase-js 와 비교하는 테스트가 고정한다.
+  올리는 곳은 모두 **주소를 먼저 만들고 올린다**(기준 주소 env 가 없으면 올리기 전에 실패 — 주인 없는 파일이 남지 않게).
+  `task-images.ts` 기준 주소는 예전 origin 만 → 경로 포함 전체 주소로 바뀌었다 — 업로드가 저장하는 주소와 글자까지 맞추려는 것(의도).
+- **운영 적용 순서**: ① 앱 코드 배포(공개 버킷인 동안에도 라우트로 그대로 보인다) → ② 대시보드 SQL 편집기에서 `202612080301` 실행 →
+  ③ 예전 공개 주소가 막히는지 확인(`…/object/public/announcement-images/…` → 400 「Bucket not found」, 앱 공지 사진은 그대로). SQL 이 먼저 가면 그 사이 사진이 안 보인다.
+  로컬 확인(2026-12-08): 적용 전 공개 주소 200 → 적용 후 400, 서명 주소 200.
+- 테스트: `storage-public-url.test.ts`(supabase-js 와 문자열 비교 · 서버 검사 통과) · `announcement-images-route.test.ts`(401 · 다른 회사 403 · `platform` 403 · `..` 400 · 404 · JSON) ·
+  `request-image-src.test.ts` · `request-images-route.test.ts`(세션 회사 아니면 멤버여도 403 · 버그 사진 다른 회사 `bug.review` 403) · `native/__tests__/request-image-link.test.ts`.
+
+## 2026-12-08 선택한 회사 덧대기 (`202612080201_selected_org_helper.sql` · `202612080202_selected_org_restrictive_1.sql`, **로컬만 적용 · 운영 적용 대기**, PMS 0-F 안 C)
+
+- **왜**: 소속 RLS(`current_user_active_organization_ids()`)는 내가 속한 회사 전부를 연다. 두 회사에 속한 사람의 요청에서 앱이 조직 조건을 빠뜨리면 섞인다 —
+  DB 에서 한 겹 더 「지금 고른 회사 하나」로 좁힌다. 악의적 사용자 방어가 아니라 **앱 버그 방어**(머리말을 빼면 지금처럼 소속 전부, 소속 밖은 절대 못 엶).
+- **도우미 `selected_organization_ids()`**(SECURITY DEFINER · `search_path = ''` · stable, 실행 권한 authenticated · service_role — anon · public 회수):
+  PostgREST `current_setting('request.headers', true)` 의 `x-foldy-org` 를 읽어 ① 없음 · 빈 값 → 소속 전부 ② 내 활성 소속 uuid → 그 회사 하나
+  ③ 플랫폼 관리자 + `organizations` 에 있는 uuid → 그 회사 하나 ④ 그 밖(소속 아님 · 없는 회사 · uuid 아님 · JSON 깨짐) → 빈 배열.
+  머리말 읽기는 `selected_organization_header_raw()` 한 곳, 「머리말 있음」 판정은 `selected_organization_header_present()`(값이 있거나 JSON 이 깨지면 참) — 둘 다 `search_path = ''`, 같은 실행 권한.
+- **정책**: 1차 15표마다 `"org selected: <표>"` — `as restrictive for all to authenticated`, using · with check 같은 조건
+  `organization_id = any((select public.selected_organization_ids())::uuid[]) or ((select public.is_platform_admin()) and not (select public.selected_organization_header_present()))`.
+  기존 permissive 정책과 AND — 넓히지 못한다. **플랫폼 관리자도 머리말이 있으면 그 회사 하나**(개발자 계정은 고객 회사 멤버이기도 함 — 2026-12-08 독립 검사), 머리말 없는 플랫폼 세션은 지금처럼 전부.
+  `(select …)` 로 감싸 쿼리당 한 번(EXPLAIN InitPlan loops=1).
+  - 표: `reservations` · `reservation_internal_notes` · `guest_conversations` · `guest_messages` · `guest_message_outbox` · `customer_complaints` · `lost_items` ·
+    `staff_id_documents` · `job_applications` · `attendance_sessions` · `attendance_breaks` · `attendance_correction_requests` · `attendance_month_snapshots` ·
+    `attendance_pay_allowances` · `hourly_rate_history`.
+  - 뺀 것: 급여 · 계좌 8표 · `checkin` 스키마 — 사용자 역할 권한 자체가 없다(서버 키만, RLS 가 닿지 않음). 가드가 뒤 마이그레이션에서 권한이 다시 생기면 실패.
+- **앱**: `getSessionSupabaseClient(session)`(`src/lib/supabase/server.ts`) 이 세션 회사를 머리말로 싣는다. 1차 표를 사용자 권한으로 읽는 서버 코드는 이것만(가드
+  `selected-org-rls.test.ts`). 플랫폼 전용 세션 · 브라우저 클라이언트 · 실시간 · 저장소 요청은 머리말이 없어 지금 동작 그대로. 서비스 롤은 RLS 를 건너뛰므로 무관(0-F 앱 장치가 막음).
+- **로컬 시험(2026-12-08)**: 두 회사 사용자 — 머리말 없음 A+B · A → A 만 · B → B 만 · 다른 uuid · `x` → 0줄. 머리말 A 로 B 줄 update/delete 0줄 · A 줄을 B 로 옮기기 · B 에 insert 는 42501.
+  한 회사 사용자 B 머리말 → 0줄. PostgREST 실제 요청(`/rest/v1/reservations`)도 같은 결과.
+  플랫폼 관리자(두 회사 멤버 · 한 회사 멤버 둘 다): 머리말 없음 → 전부 · A → A 만 · 소속 아닌 있는 회사 B → B 만 · 없는 uuid · `x` · 깨진 JSON → 0줄,
+  머리말 A 로 B 줄 update · delete 0줄 · B 에 insert 거부 · 머리말 없으면 B update · insert 됨(지금 그대로).
+- **효과가 없는 길**: 브라우저 클라이언트 · 실시간 · 저장소 요청은 머리말이 없어 이 덧대기가 아무것도 좁히지 않는다(앱 장치에 의존). 다음 차례 표 목록은 문서 17 §3-4.
+- **되돌리기**: 0202 정책 drop → 0201 함수 drop(파일 머리 주석). 「머리말 없으면 거부」로 뒤집기는 L4(별도 결정).

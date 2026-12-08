@@ -10,7 +10,7 @@ import { countUnreadNotifications } from "@/lib/notifications/queries";
 import { getCurrentAppSession } from "@/lib/session";
 import { countAwaitingConversations } from "@/lib/guest-messages/inbox-server";
 import { countPendingIdDocumentPeople } from "@/lib/staff-documents/server";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
 /**
@@ -113,7 +113,7 @@ export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
 
   const orgId = session.organization.id;
   const userId = session.user.id;
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
 
   // 오늘 도쿄 운영일 구간 (timestamptz 컬럼: registered_at / created_at).
   const today = getCleaningOperatingDateKey();
@@ -201,7 +201,7 @@ export const getMobileNotificationBadge = cache(async (): Promise<NavBadgeCounts
   }
 
   const notifications = await countUnreadNotifications(
-    await getSupabaseServerClient(),
+    await getSessionSupabaseClient(session),
     {
       userId: session.user.id,
       organizationId: session.organization.id,

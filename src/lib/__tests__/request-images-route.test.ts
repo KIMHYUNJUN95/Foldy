@@ -221,7 +221,7 @@ describe("GET /api/request-images/[...path]", () => {
     expect(res.headers.get("location")).toContain(
       "/object/sign/request-images/",
     );
-    expect(res.headers.get("cache-control")).toBe("private, max-age=240");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(state.signedPaths).toEqual([`${ORG}/complaint-images/${REC}/a.jpg`]);
   });
 
@@ -232,13 +232,31 @@ describe("GET /api/request-images/[...path]", () => {
     expect(state.signedPaths).toEqual([]);
   });
 
-  it("세션 조직이 아니어도 그 조직 활성 멤버면 열린다", async () => {
+  it("세션의 선택 회사가 아니면 그 회사 활성 멤버여도 403 · 서명하지 않음 (PMS 0-F 2026-12-08 좁히기)", async () => {
     login(STRANGER, OTHER_ORG);
     state.memberships = [
       { organization_id: ORG, user_id: STRANGER, status: "active" },
     ];
     const res = await get(`${ORG}/lost-items/${REC}/a.jpg`);
+    expect(res.status).toBe(403);
+    expect(state.signedPaths).toEqual([]);
+    // 같은 사람이 그 회사로 바꾸면 열린다.
+    login(STRANGER, ORG);
+    expect((await get(`${ORG}/lost-items/${REC}/a.jpg`)).status).toBe(302);
+  });
+
+  it("대문자 uuid 주소도 세션 회사와 같으면 302 (대소문자 무시 비교)", async () => {
+    login(STRANGER);
+    const res = await get(`${ORG.toUpperCase()}/lost-items/${REC}/a.jpg`);
     expect(res.status).toBe(302);
+  });
+
+  it("플랫폼 전용 세션(조직 `platform`)은 어떤 회사 사진도 403", async () => {
+    login(STRANGER, "platform");
+    state.memberships = [
+      { organization_id: ORG, user_id: STRANGER, status: "active" },
+    ];
+    expect((await get(`${ORG}/lost-items/${REC}/a.jpg`)).status).toBe(403);
   });
 
   it("근태 정정 — 본인 아님 · 권한 없음 → 403", async () => {
@@ -332,17 +350,17 @@ describe("GET /api/request-images/[...path]", () => {
     expect((await get(CORR_PATH)).status).toBe(403);
   });
 
-  it("근태 정정 · 연차 사진은 no-store, 다른 폴더는 private max-age=240", async () => {
+  it("302 는 모든 폴더 저장 안 함(private, no-store — 2026-12-08 회사 바꾸기 · 로그아웃 뒤 재사용 막기)", async () => {
     login(OWNER);
     const restricted = await get(CORR_PATH);
-    expect(restricted.headers.get("cache-control")).toBe("no-store");
+    expect(restricted.headers.get("cache-control")).toBe("private, no-store");
     const leavePath = `${ORG}/annual-leave-requests/${REC}/a.jpg`;
     state.objects.push({ name: leavePath, owner_id: OWNER });
     expect((await get(leavePath)).headers.get("cache-control")).toBe(
-      "no-store",
+      "private, no-store",
     );
     const open = await get(`${ORG}/lost-items/${REC}/a.jpg`);
-    expect(open.headers.get("cache-control")).toBe("private, max-age=240");
+    expect(open.headers.get("cache-control")).toBe("private, no-store");
   });
 
   it("?as=json — 같은 검사 후 200 { url } · no-store", async () => {
@@ -435,7 +453,7 @@ describe("GET /api/request-images/[...path]", () => {
       for (const path of [TASK_PATH, UPDATE_PATH, SUGG_PATH]) {
         const res = await get(path);
         expect(res.status, path).toBe(302);
-        expect(res.headers.get("cache-control"), path).toBe("no-store");
+        expect(res.headers.get("cache-control"), path).toBe("private, no-store");
       }
     });
 
@@ -475,21 +493,21 @@ describe("GET /api/request-images/[...path]", () => {
       login(OWNER);
       const own = await get(BUG_PATH);
       expect(own.status).toBe(302);
-      expect(own.headers.get("cache-control")).toBe("no-store");
+      expect(own.headers.get("cache-control")).toBe("private, no-store");
       login(STRANGER, ORG, ["bug.review"]);
       expect((await get(BUG_PATH)).status).toBe(302);
       login(STRANGER);
       expect((await get(BUG_PATH)).status).toBe(403);
     });
 
-    it("버그 사진 — 세션 조직이 아니면 그 조직의 bug.review 권한으로 본다", async () => {
+    it("버그 사진 — 세션 조직이 아니면 그 조직의 bug.review 권한이 있어도 403 (선택 회사만)", async () => {
       login(STRANGER, OTHER_ORG, ["bug.review"]);
       state.memberships = [
         { organization_id: ORG, user_id: STRANGER, status: "active" },
       ];
-      expect((await get(BUG_PATH)).status).toBe(403);
       state.otherOrgCaps = ["bug.review"];
-      expect((await get(BUG_PATH)).status).toBe(302);
+      expect((await get(BUG_PATH)).status).toBe(403);
+      expect(state.signedPaths).toEqual([]);
     });
 
     it("버그 사진 — 플랫폼 개발자는 그 조직 멤버면 302, 신고 행이 없으면 누구도 403", async () => {

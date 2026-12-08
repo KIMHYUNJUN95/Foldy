@@ -1,8 +1,11 @@
-const PREFIX = "/api/request-images/";
+const PREFIXES = ["/api/request-images/", "/api/announcement-images/"];
 
-/** 같은 출처의 `/api/request-images/…` 링크인가 — 앱 WebView 가 이걸 그대로 열면 Supabase 로 리다이렉트되어 시스템 브라우저로 튕긴다. */
+/**
+ * 같은 출처의 `/api/request-images/…` · `/api/announcement-images/…`(2026-12-08) 링크인가 —
+ * 앱 WebView 가 이걸 그대로 열면 Supabase 로 리다이렉트되어 시스템 브라우저로 튕긴다. 두 라우트 모두 `?as=json` 을 받는다.
+ */
 export function isRequestImageLink(url: URL, currentOrigin: string): boolean {
-  return url.origin === currentOrigin && url.pathname.startsWith(PREFIX);
+  return url.origin === currentOrigin && PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 }
 
 /** 서명 주소를 JSON 으로 받는 요청 주소(`?as=json`). */

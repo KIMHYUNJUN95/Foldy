@@ -32,6 +32,7 @@ function builder(table: string) {
 
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseServerClient: async () => ({ from: (table: string) => builder(table) }),
+  getSessionSupabaseClient: async () => ({ from: (table: string) => builder(table) }),
 }));
 
 import { saveReservationInternalNote } from "@/lib/reservation-internal-notes";

@@ -4,7 +4,6 @@
 // 왼쪽은 제목 · 본문 · 사진(≤5), 오른쪽은 게시 설정(대상 · 중요 · 고정 · 팝업 + 끝나는 날)과 저장 버튼.
 // 사진은 저장할 때 브라우저에서 Storage 로 바로 올리고(Server Action 크기 제한 우회) URL 만 액션에 넘긴다.
 // docs/product/11-announcement-workflow.md → Composer / Edit Flow 참고.
-import Image from "next/image";
 import { startTransition, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronLeft, Plus, X } from "lucide-react";
 import { AdmDropdown, type AdmOption } from "@/components/admin/shared/adm-dropdown";
@@ -16,6 +15,8 @@ import {
 import { compressImageFile } from "@/components/announcements/announcement-image-uploader";
 import { organizationRoles, type OrganizationRole } from "@/config/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
+import { RequestImage } from "@/components/request-image";
 import { haptic } from "@/lib/haptics";
 import {
   announcementRecipientCount,
@@ -218,12 +219,14 @@ export function AnnouncementComposer({
         const supabase = getSupabaseBrowserClient();
         for (const image of newImages) {
           const path = `${targetOrg}/${announcementId}/${crypto.randomUUID()}.${fileExtension(image.file)}`;
+          // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 가 /api/announcement-images 로 연다.
+          const url = requireStoragePublicObjectUrl(BUCKET, path);
           const { error: uploadError } = await supabase.storage
             .from(BUCKET)
             .upload(path, image.file, { contentType: image.file.type, upsert: false });
           if (uploadError) throw uploadError;
           uploadedPaths.push(path);
-          uploadedUrls.push(supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+          uploadedUrls.push(url);
         }
       } catch {
         cleanup();
@@ -357,7 +360,7 @@ export function AnnouncementComposer({
         <div className="anw-photos">
           {existingImages.map((url) => (
             <div className="anw-pic" key={url}>
-              <Image alt="" src={url} fill sizes="96px" />
+              <RequestImage alt="" src={url} fill sizes="96px" />
               <button type="button" className="anw-pic__x" onClick={() => setExistingImages((prev) => prev.filter((u) => u !== url))} aria-label={w.photoRemove} disabled={busy}>
                 <X aria-hidden="true" />
               </button>

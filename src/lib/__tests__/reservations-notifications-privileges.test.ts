@@ -158,7 +158,7 @@ function declarationOf(identifier: ts.Identifier): ts.Expression | "param" | nul
   return null;
 }
 
-/** 이 값이 로그인 사용자 클라이언트(`getSupabaseServerClient()`)인가. */
+/** 이 값이 로그인 사용자 클라이언트(`getSupabaseServerClient()` · 0-F 안 C 의 `getSessionSupabaseClient(session)`)인가. */
 function isUserClient(node: ts.Expression, depth = 0): boolean {
   const value = unwrap(node);
   if (depth > 10) return false;
@@ -166,7 +166,7 @@ function isUserClient(node: ts.Expression, depth = 0): boolean {
     const declared = declarationOf(value);
     return declared !== null && declared !== "param" && isUserClient(declared, depth + 1);
   }
-  return callsNamed(value, "getSupabaseServerClient");
+  return callsNamed(value, "getSupabaseServerClient") || callsNamed(value, "getSessionSupabaseClient");
 }
 
 /** 사용자 클라이언트에 남는 칸만 읽는가 — 아니면 이유를 돌려준다. */
@@ -398,7 +398,7 @@ describe("소스 검사(DB 권한 검사 아님) — 사용자 클라이언트�
     let userReservationReads = 0;
     for (const file of appFiles) {
       const text = readFileSync(file, "utf8");
-      if (!text.includes("getSupabaseServerClient")) continue;
+      if (!text.includes("getSupabaseServerClient") && !text.includes("getSessionSupabaseClient")) continue;
       const found = scan(file, text, granted, creators, helpers);
       reservations.push(...found.reservations);
       notifications.push(...found.notifications);

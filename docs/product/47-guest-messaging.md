@@ -737,6 +737,12 @@ PC `/admin/messages` 목록 위 · 모바일 `/mobile/messages` 필터 줄 위(�
 - **영어 복수형**: 「Total {n}」(예약 정보 「Guests」 행 안 — 행 이름과 겹치지 않게) · 「Attachments: {n}」 처럼 라벨 먼저(`guestsTotal` · `attachments` · `backfillUnrouted` · `backfillFailedBookings`) — 1일 때도 어색하지 않다. ko · ja 는 그대로.
 - 모바일 대화 화면은 `key={id}` 로 대화마다 새로 만든다(옛 대화의 상태가 남지 않게).
 
+### 5-21. 활동 로그에서 보낸 답장 보기 (2026-12-08)
+
+- 활동 로그의 답장 줄(`guest_message.reply`)에는 글을 남기지 않는다(`metadata` 에 `outbox_id` · 채널 · 사진 수 · 번역 여부만). 활동 로그
+  자세히를 열 때 `guest_messages.view` 가 있는 사람에게만 발송 큐 · 메시지 줄에서 **그때 읽어** 보여 준다(회사 · 대화 맞춤, 4,000자 상한).
+  자세한 규칙은 `docs/product/57-activity-log.md` §9 「보낸 답장」.
+
 ## 6. 추가 기능 (D5)
 
 ### 6-1. 기다린 시간 표시

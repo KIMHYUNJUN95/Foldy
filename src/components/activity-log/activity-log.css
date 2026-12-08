@@ -241,9 +241,9 @@
 .alg-empty__acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
 
 /* ── 자세히(PC 오른쪽 패널 · 모바일 칸 · 시트 공용 본문) ───────── */
-.alg-d { font-size: 13px; line-height: 19px; color: var(--alg-ink); }
-.alg-d__title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; line-height: 23px; text-wrap: balance; }
-.alg-d__sub { margin-top: 4px; font-size: 12.5px; color: var(--alg-muted); }
+.alg-d { font-size: 13px; line-height: 1.46; color: var(--alg-ink); }
+.alg-d__title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.35; text-wrap: balance; }
+.alg-d__sub { margin-top: 4px; font-size: 12.5px; color: var(--alg-muted); text-wrap: pretty; }
 .alg-d__fail { color: var(--alg-fail); font-weight: 600; }
 .alg-d__bf { color: var(--alg-muted); }
 .alg-d__sec { margin-top: 20px; }
@@ -260,7 +260,7 @@
   border-bottom: 0.5px solid var(--alg-sep);
 }
 .alg-d__kv dt { color: var(--alg-muted); }
-.alg-d__kv dd { min-width: 0; overflow-wrap: anywhere; }
+.alg-d__kv dd { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .alg-d__chg { list-style: none; margin: 0; padding: 0; }
 .alg-d__chg li {
   padding: 8px 0;
@@ -272,10 +272,11 @@
 .alg-d__chg .alg-d__before { color: var(--alg-muted); text-decoration: line-through; text-decoration-color: rgba(107, 104, 120, 0.45); }
 .alg-d__chg .alg-d__after { font-weight: 600; }
 .alg-d__showmore {
-  margin-top: 8px;
+  position: relative;
+  margin-top: 4px;
   border: 0;
   background: transparent;
-  padding: 6px 0;
+  padding: 10px 0;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--alg-primary);
@@ -287,16 +288,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   font-weight: 600;
   color: var(--alg-primary);
   text-decoration: none;
 }
+/* 자세히 안의 단추 · 링크 — 키보드 초점은 보라 고리 하나로(마우스 클릭에는 안 보임). */
+.alg-d :is(a, button):focus-visible { outline: 2px solid var(--alg-primary); outline-offset: 2px; }
+/* 모양이 없는 글자 단추 · 링크만 고리를 둥글게 — 복사 단추처럼 제 모양이 있는 것은 제 둥글기를 따른다(외곽선은 border-radius 를 따라감). */
+.alg-d :is(.alg-rp__toggle, .alg-d__showmore, .alg-d__link):focus-visible { border-radius: 6px; }
 .alg-d__link svg { width: 15px; height: 15px; }
 .alg-d__foot { margin-top: 24px; font-size: 11.5px; color: var(--alg-muted); }
 
 /* 자세히 — 예약 묶음(옅은 바탕 · 테두리 · 왼쪽 막대 없음). 시안 2026-12-08. */
-.alg-rv { margin-top: 18px; padding: 14px 14px 4px; border-radius: 12px; background: #f6f5fa; }
+.alg-rv { margin-top: 16px; padding: 14px 14px 4px; border-radius: 12px; background: #f6f5fa; }
+.alg-rv + .alg-rv { margin-top: 10px; }
 .alg-rv__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .alg-rv__id { min-width: 0; flex: 1; }
 .alg-rv__ch { display: block; font-size: 12.5px; font-weight: 700; color: var(--alg-muted); }
@@ -487,4 +493,56 @@
 
 @media (prefers-reduced-motion: reduce) {
   .alg-tog svg, .alg-rs::after, .algm-row { transition: none; }
+}
+
+/* 자세히 — 보낸 답장(예약 묶음과 같은 옅은 바탕 · 같은 안쪽 여백). 글은 손님이 받은 그대로(줄바꿈 유지) 4줄까지. 2026-12-08. */
+.alg-rp { padding-bottom: 2px; }
+.alg-rp__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.alg-rp__title { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--alg-muted); }
+.alg-rp__state { flex: none; font-size: 12px; font-weight: 600; color: var(--alg-muted); }
+.alg-rp__state.is-waiting { color: var(--alg-primary); }
+.alg-rp__state:is(.is-failed, .is-uncertain) { color: var(--alg-fail); }
+.alg-rp__sub { margin: 2px 0 0; font-size: 12px; color: var(--alg-muted); text-wrap: pretty; }
+.alg-rp__ch { font-weight: 600; }
+.alg-rp__ch.is-airbnb { color: #e0465a; }
+.alg-rp__ch.is-booking { color: #003b95; }
+.alg-rp__msg {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--alg-rp-lines, 4);
+  line-clamp: var(--alg-rp-lines, 4);
+  overflow: hidden;
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--alg-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.alg-rp__msg.is-open { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.alg-rp__msg.is-empty { display: block; color: var(--alg-muted); font-size: 13px; }
+.alg-rp__msg.is-original { margin-top: 2px; font-size: 13px; color: var(--alg-muted); }
+.alg-rp__toggle {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 9px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--alg-primary);
+  cursor: pointer;
+}
+/* 단추 자체 약 36px + 위아래 4px = 누를 자리 약 44px. 「더 보기」와 「원문 보기」 사이(14px)보다 작게 넓혀 서로 겹치지 않는다. */
+.alg-rp__toggle::after { content: ""; position: absolute; inset: -4px -6px; }
+.alg-rp__orig { margin-top: 8px; padding-top: 6px; border-top: 0.5px solid var(--alg-sep); }
+.alg-rp__origbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.alg-rp__note { font-size: 12px; color: var(--alg-muted); }
+.alg-rp__meta { margin: 8px 0 0; font-size: 12px; color: var(--alg-muted); font-variant-numeric: tabular-nums; }
+.alg-rp__open { margin-top: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .alg-rp__msg.is-original {
+    transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { opacity: 0; }
+  }
 }

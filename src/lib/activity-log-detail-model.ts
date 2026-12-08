@@ -94,12 +94,68 @@ export type ActivityReservationExtras =
       amount?: number | null;
     };
 
+/** 보낸 답장 채널 — 손님 메시지 대화의 채널 키(`GuestChannelKey` 와 같은 값). 모르는 값은 "other". */
+export const REPLY_CHANNELS = ["airbnb", "booking", "expedia", "agoda", "vrbo", "direct", "other"] as const;
+export type ActivityReplyChannel = (typeof REPLY_CHANNELS)[number];
+
+export type ActivityReplyStatus = "sent" | "waiting" | "uncertain" | "failed";
+
+/** 서버가 보내는 답장 글 길이 상한(글자 — 서로게이트 쌍을 한 글자로). 넘으면 자르고 `truncated`. */
+export const REPLY_TEXT_MAX = 4000;
+
+/**
+ * 보낸 답장 — 활동 로그에는 글을 남기지 않고, 자세히를 열 때 메시지함(발송 큐 · 메시지 줄)에서 읽는다.
+ * `guest_messages.view` 가 없으면 서버가 키째 뺀다. 원본 행 · raw 는 보내지 않는다.
+ */
+export type ActivityReplyExtras =
+  | { state: "missing" }
+  | {
+      state: "found";
+      /** 손님이 받은 글(번역했으면 번역된 글). 사진만 보냈으면 "". */
+      text: string;
+      /** 번역했을 때만 — 직원이 쓴 원래 글. */
+      original: string | null;
+      truncated: boolean;
+      photos: number;
+      /** sent = 보냄 · waiting = 보내는 중(대기 · 보내는 중) · uncertain = 확인 필요(채널 응답 불명) · failed = 보내기 실패(실패 · 취소). */
+      status: ActivityReplyStatus;
+      /** 보낸 시각(다 보냈을 때) — 아니면 넣은 시각. */
+      at: string;
+      channel: ActivityReplyChannel;
+      conversationId: string;
+    };
+
 export type ActivityDetailExtras = {
   /** 기록한 직원의 지금 역할 이름(보는 사람 언어). 시스템 줄 · 회사를 떠난 사람이면 null. */
   actorRole: string | null;
   /** 예약 줄이 아니면 null. */
   reservation: ActivityReservationExtras | null;
+  /** 답장 줄(`guest_message.reply`, 성공)이고 보는 사람이 `guest_messages.view` 를 가졌을 때만 키가 있다. */
+  reply?: ActivityReplyExtras;
 };
+
+/** 답장 글을 읽어 올 줄인가 — 손님 메시지 · 답장 · 성공한 줄만(실패 줄은 보낸 글이 없다). */
+export function isReplyActivityRow(row: { feature: string; action?: string; result?: string }): boolean {
+  return row.feature === "guest_messages" && row.action === "guest_message.reply" && row.result !== "failed";
+}
+
+/** 글 상한 — 글자(코드 포인트) 기준으로 자른다. */
+export function capReplyText(text: string, max: number = REPLY_TEXT_MAX): { text: string; truncated: boolean } {
+  const chars = Array.from(text);
+  return chars.length > max ? { text: chars.slice(0, max).join(""), truncated: true } : { text, truncated: false };
+}
+
+/**
+ * 발송 큐 상태 → 화면 네 가지. 묶음(글 + 사진 줄)이면 하나라도 실패 · 취소면 실패, 그다음 하나라도 uncertain 이면 확인 필요
+ * (메시지함과 같은 뜻 — 저절로 풀리지 않는다), 모두 보냈으면 보냄, 아니면 보내는 중.
+ */
+export function replySendStatus(statuses: readonly string[]): ActivityReplyStatus {
+  if (statuses.length === 0) return "waiting";
+  if (statuses.some((status) => status === "failed" || status === "cancelled")) return "failed";
+  if (statuses.some((status) => status === "uncertain")) return "uncertain";
+  if (statuses.every((status) => status === "sent")) return "sent";
+  return "waiting";
+}
 
 export type ActivityDetailExtrasResult = { ok: true; extras: ActivityDetailExtras } | { ok: false; reason: "forbidden" | "not_found" | "error" };
 
@@ -131,11 +187,12 @@ export function groupReservationId(
   return found;
 }
 
-/** 자세히 덧붙임을 서버에 물을 필요가 있나 — 직원 줄(역할) 또는 섞이지 않은 예약 줄(예약 묶음). */
+/** 자세히 덧붙임을 서버에 물을 필요가 있나 — 답장 줄(보낸 글) · 직원 줄(역할) · 섞이지 않은 예약 줄(예약 묶음). */
 export function needsDetailExtras(
-  row: { actor_kind: string; actor_user_id: string | null; feature: string },
+  row: { actor_kind: string; actor_user_id: string | null; feature: string; action?: string; result?: string },
   groupReservation: string | null | "mixed",
 ): boolean {
+  if (isReplyActivityRow(row)) return true;
   if (row.actor_kind === "user" && row.actor_user_id) return true;
   return row.feature === "reservations" && groupReservation !== "mixed";
 }
@@ -173,3 +230,12 @@ export class DetailExtrasCache<T> {
 }
 
 export const DETAIL_EXTRAS_DEBOUNCE_MS = 200;
+
+/**
+ * 덧붙임을 기억해 둘까 — 답장이 아직 바뀔 수 있으면(보낸 상태가 아님 · 못 찾음) 기억하지 않는다. 다시 열면 새로 묻는다.
+ * 예약 · 역할만 있는 덧붙임은 기억한다.
+ */
+export function shouldCacheDetailExtras(extras: ActivityDetailExtras): boolean {
+  if (!extras.reply) return true;
+  return extras.reply.state === "found" && extras.reply.status === "sent";
+}

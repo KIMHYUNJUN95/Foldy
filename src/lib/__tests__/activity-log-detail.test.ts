@@ -12,15 +12,26 @@ import {
   timeSpanText,
   type ActivityView,
 } from "@/components/activity-log/activity-log-format";
-import { buildActivityReservationExtras, loadActivityDetailExtras, roomPlaceOf, type ReservationDetailSource } from "@/lib/activity-log-detail";
+import {
+  buildActivityReplyExtras,
+  buildActivityReservationExtras,
+  loadActivityDetailExtras,
+  roomPlaceOf,
+  type ReservationDetailSource,
+} from "@/lib/activity-log-detail";
 import {
   activityExpiresAt,
   activityRetentionYears,
   activityTimeSpan,
+  capReplyText,
   DetailExtrasCache,
   groupedRecordLines,
   groupReservationId,
+  isReplyActivityRow,
   needsDetailExtras,
+  REPLY_TEXT_MAX,
+  replySendStatus,
+  shouldCacheDetailExtras,
   stayNeedsYear,
   stayNights,
 } from "@/lib/activity-log-detail-model";
@@ -323,5 +334,188 @@ describe("여러 날에 걸친 묶인 기록", () => {
     expect(spansSeveralDays(rows, "UTC")).toBe(false);
     expect(groupedLineTime(rows[1].created_at, view(), true)).toBe("12월 9일 00:01:00");
     expect(groupedLineTime(rows[1].created_at, view(), false)).toBe("00:01:00");
+  });
+});
+
+// ── 보낸 답장(§9) ──────────────────────────────────────────────────────────
+
+const CONV_ID = "66666666-6666-4666-8666-666666666666";
+const OUTBOX_ID = "77777777-7777-4777-8777-777777777777";
+const OTHER_ORG = "88888888-8888-4888-8888-888888888888";
+
+/** 가짜 supabase(여러 표) — 모든 eq 조건이 맞는 행만 준다. limit 은 목록, maybeSingle 은 한 줄. */
+function fakeTables(tables: Record<string, Array<Record<string, unknown>>>, calls: string[][]) {
+  return () => ({
+    from(table: string) {
+      const filters: Record<string, string> = {};
+      const matches = () => (tables[table] ?? []).filter((row) => Object.entries(filters).every(([column, value]) => row[column] === value));
+      const builder = {
+        select: () => builder,
+        eq: (column: string, value: string) => {
+          filters[column] = value;
+          calls.push([table, column, value]);
+          return builder;
+        },
+        limit: async (count: number) => ({ data: matches().slice(0, count), error: null }),
+        maybeSingle: async () => ({ data: matches()[0] ?? null, error: null }),
+      };
+      return builder;
+    },
+  });
+}
+
+function replyRow(over: Partial<ActivityLogRow> = {}): ActivityLogRow {
+  return logRow({
+    actor_kind: "user",
+    actor_user_id: null,
+    system_source: null,
+    feature: "guest_messages",
+    action: "guest_message.reply",
+    target_type: "guest_conversation",
+    target_id: CONV_ID,
+    retention_class: "staff",
+    metadata: { outbox_id: OUTBOX_ID, channel: "airbnb", photos: 0, translated: true, send_enabled: true },
+    ...over,
+  });
+}
+
+const outboxText = {
+  id: OUTBOX_ID,
+  organization_id: ORG,
+  conversation_id: CONV_ID,
+  status: "sent",
+  sent_at: "2026-12-08T05:33:00.000Z",
+  created_at: "2026-12-08T05:32:07.000Z",
+  body: "Check-in is from 3pm.\nSee you soon!",
+  attachments: [],
+  reply_group_id: null,
+  raw_response: { secret: "x" },
+};
+const sentMessage = { organization_id: ORG, conversation_id: CONV_ID, outbox_id: OUTBOX_ID, body_translated: "체크인은 3시부터예요." };
+
+describe("보낸 답장 — 권한 · 회사 범위 · 대화 맞추기", () => {
+  const VIEW = ["activity_log.view", "guest_messages.view"];
+
+  it("손님 메시지 권한이 없으면 reply 키가 없고 발송 큐를 읽지도 않는다", async () => {
+    const calls: string[][] = [];
+    const result = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
+      getLog: async () => replyRow(),
+      client: fakeTables({ guest_message_outbox: [outboxText], guest_messages: [sentMessage] }, calls),
+    });
+    expect(result.ok && "reply" in result.extras).toBe(false);
+    expect(calls.some(([table]) => table === "guest_message_outbox")).toBe(false);
+  });
+
+  it("권한이 있으면 받은 글 · 번역 원문 · 상태 · 채널만 — 다른 칸은 보내지 않는다", async () => {
+    const calls: string[][] = [];
+    const result = await loadActivityDetailExtras(session(VIEW), LOG_ID, {
+      getLog: async () => replyRow(),
+      client: fakeTables({ guest_message_outbox: [outboxText], guest_messages: [sentMessage] }, calls),
+    });
+    expect(result.ok && result.extras.reply).toEqual({
+      state: "found",
+      text: "Check-in is from 3pm.\nSee you soon!",
+      original: "체크인은 3시부터예요.",
+      truncated: false,
+      photos: 0,
+      status: "sent",
+      at: "2026-12-08T05:33:00.000Z",
+      channel: "airbnb",
+      conversationId: CONV_ID,
+    });
+    expect(calls.filter(([, column]) => column === "organization_id").every(([, , value]) => value === ORG)).toBe(true);
+  });
+
+  it("다른 회사의 발송 큐 줄이면 「찾을 수 없음」", async () => {
+    const result = await loadActivityDetailExtras(session(VIEW), LOG_ID, {
+      getLog: async () => replyRow(),
+      client: fakeTables({ guest_message_outbox: [{ ...outboxText, organization_id: OTHER_ORG }] }, []),
+    });
+    expect(result.ok && result.extras.reply).toEqual({ state: "missing" });
+  });
+
+  it("발송 큐 줄이 다른 대화의 것이면 「찾을 수 없음」", async () => {
+    const result = await loadActivityDetailExtras(session(VIEW), LOG_ID, {
+      getLog: async () => replyRow(),
+      client: fakeTables({ guest_message_outbox: [{ ...outboxText, conversation_id: "99999999-9999-4999-8999-999999999999" }] }, []),
+    });
+    expect(result.ok && result.extras.reply).toEqual({ state: "missing" });
+  });
+
+  it("outbox_id 가 없거나 이상하면 묻지 않고 「찾을 수 없음」", async () => {
+    const calls: string[][] = [];
+    const result = await loadActivityDetailExtras(session(VIEW), LOG_ID, {
+      getLog: async () => replyRow({ metadata: { outbox_id: "not-a-uuid" } }),
+      client: fakeTables({ guest_message_outbox: [outboxText] }, calls),
+    });
+    expect(result.ok && result.extras.reply).toEqual({ state: "missing" });
+    expect(calls).toEqual([]);
+  });
+
+  it("실패한 답장 줄은 읽지 않는다", async () => {
+    const calls: string[][] = [];
+    const result = await loadActivityDetailExtras(session(VIEW), LOG_ID, {
+      getLog: async () => replyRow({ result: "failed", metadata: {} }),
+      client: fakeTables({ guest_message_outbox: [outboxText] }, calls),
+    });
+    expect(result.ok && "reply" in result.extras).toBe(false);
+  });
+
+  it("글 + 사진 묶음 — 사진 수와 묶음 상태(하나라도 대기면 보내는 중)", async () => {
+    const photo = { ...outboxText, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", body: "", attachments: [{ path: "x.jpg" }], status: "pending", sent_at: null };
+    const head = { ...outboxText, reply_group_id: OUTBOX_ID };
+    const result = await loadActivityDetailExtras(session(VIEW), LOG_ID, {
+      getLog: async () => replyRow({ metadata: { outbox_id: OUTBOX_ID, channel: "booking", translated: false } }),
+      client: fakeTables({ guest_message_outbox: [head, { ...photo, reply_group_id: OUTBOX_ID }] }, []),
+    });
+    const reply = result.ok ? result.extras.reply : undefined;
+    expect(reply && reply.state === "found" && [reply.photos, reply.status, reply.original, reply.channel]).toEqual([1, "waiting", null, "booking"]);
+  });
+});
+
+describe("보낸 답장 — 순수 도우미", () => {
+  it("글 상한 — 글자(코드 포인트) 기준으로 자르고 표시", () => {
+    const long = "가".repeat(REPLY_TEXT_MAX + 5);
+    expect(capReplyText(long)).toEqual({ text: "가".repeat(REPLY_TEXT_MAX), truncated: true });
+    expect(capReplyText("😀😀😀", 2)).toEqual({ text: "😀😀", truncated: true });
+    expect(capReplyText("short")).toEqual({ text: "short", truncated: false });
+    const built = buildActivityReplyExtras({ ...outboxText, body: "a".repeat(REPLY_TEXT_MAX + 1) }, [], null, "airbnb");
+    expect(built.state === "found" && [built.text.length, built.truncated]).toEqual([REPLY_TEXT_MAX, true]);
+  });
+
+  it("번역 원문이 받은 글과 같으면 원문을 따로 두지 않는다 · 모르는 채널은 other", () => {
+    const built = buildActivityReplyExtras(outboxText, [], outboxText.body, "line");
+    expect(built.state === "found" && [built.original, built.channel]).toEqual([null, "other"]);
+  });
+
+  it("발송 상태 묶기", () => {
+    expect(replySendStatus(["sent", "sent"])).toBe("sent");
+    expect(replySendStatus(["sent", "pending"])).toBe("waiting");
+    expect(replySendStatus(["sent", "failed"])).toBe("failed");
+    expect(replySendStatus(["cancelled"])).toBe("failed");
+    expect(replySendStatus([])).toBe("waiting");
+    // uncertain 은 저절로 풀리지 않는다 — 「보내는 중」이 아니라 「확인 필요」. 실패가 섞이면 실패가 먼저.
+    expect(replySendStatus(["uncertain"])).toBe("uncertain");
+    expect(replySendStatus(["sent", "uncertain", "pending"])).toBe("uncertain");
+    expect(replySendStatus(["uncertain", "failed"])).toBe("failed");
+  });
+
+  it("기억하기 — 다 보낸 답장 · 답장 없는 덧붙임만, 아직 바뀔 수 있는 답장(보내는 중 · 확인 필요 · 실패 · 못 찾음)은 기억하지 않는다", () => {
+    const found = buildActivityReplyExtras(outboxText, [], null, "airbnb");
+    expect(shouldCacheDetailExtras({ actorRole: null, reservation: null })).toBe(true);
+    expect(shouldCacheDetailExtras({ actorRole: null, reservation: null, reply: found })).toBe(true);
+    for (const status of ["pending", "uncertain", "failed"]) {
+      const reply = buildActivityReplyExtras({ ...outboxText, status, sent_at: null }, [], null, "airbnb");
+      expect(shouldCacheDetailExtras({ actorRole: null, reservation: null, reply })).toBe(false);
+    }
+    expect(shouldCacheDetailExtras({ actorRole: null, reservation: null, reply: { state: "missing" } })).toBe(false);
+  });
+
+  it("덧붙임 판정 — 성공한 답장 줄은 시스템 줄이어도 묻고, 실패 줄은 묻지 않는다", () => {
+    const base = { actor_kind: "system", actor_user_id: null, feature: "guest_messages", action: "guest_message.reply" };
+    expect(isReplyActivityRow({ ...base, result: "succeeded" })).toBe(true);
+    expect(needsDetailExtras({ ...base, result: "succeeded" }, null)).toBe(true);
+    expect(needsDetailExtras({ ...base, result: "failed" }, null)).toBe(false);
+    expect(needsDetailExtras({ ...base, action: "guest_message.read", result: "succeeded" }, null)).toBe(false);
   });
 });

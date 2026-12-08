@@ -2,10 +2,10 @@
 
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { loadActivityDetailExtrasAction } from "@/actions/activity-log";
-import { activityRowHref } from "@/config/activity-log-features";
+import { ACTIVITY_FEATURES, activityRowHref } from "@/config/activity-log-features";
 import {
   activityExpiresAt,
   activityRetentionYears,
@@ -14,9 +14,12 @@ import {
   DetailExtrasCache,
   groupedRecordLines,
   groupReservationId,
+  isReplyActivityRow,
   needsDetailExtras,
+  shouldCacheDetailExtras,
   stayNights,
   type ActivityDetailExtras,
+  type ActivityReplyExtras,
   type ActivityReservationExtras,
 } from "@/lib/activity-log-detail-model";
 import { isBackfilledActivity } from "@/lib/activity-log-model";
@@ -76,8 +79,14 @@ export function ActivityLogDetail({
   const isReservation = row.feature === "reservations";
   // 묶음에 서로 다른 예약이 섞이면 예약 묶음 · 판매 캘린더 링크를 그리지 않는다(첫 줄 예약이 전체를 대표하는 것처럼 보이지 않게).
   const mixedReservations = isReservation && groupReservation === "mixed";
-  const needsExtras = needsDetailExtras(row, groupReservation);
-  const [extras, setExtras] = useState<ActivityDetailExtras | null | "failed">(() => extrasCache.get(row.id) ?? null);
+  // 보낸 답장 — 묶음에 (성공한) 답장 줄이 딱 하나일 때만 그린다. 여러 개면 「묶인 기록」 목록만. 덧붙임은 그 줄 기준으로 묻는다
+  // (묶음은 같은 사람 · 같은 한 일이라 역할도 같다).
+  const replyRows = (groupRows.length > 0 ? groupRows : [row]).filter(isReplyActivityRow);
+  const replyRow = replyRows.length === 1 ? replyRows[0] : null;
+  const extrasRow = replyRow ?? row;
+  const extrasId = extrasRow.id;
+  const needsExtras = needsDetailExtras(extrasRow, groupReservation);
+  const [extras, setExtras] = useState<ActivityDetailExtras | null | "failed">(() => extrasCache.get(extrasId) ?? null);
   const [groupOpen, setGroupOpen] = useState(false);
   const span = activityTimeSpan(groupRows.length > 0 ? groupRows : [row]);
   const expiresAt = activityExpiresAt(row);
@@ -91,13 +100,21 @@ export function ActivityLogDetail({
 
   // 자세히는 줄마다 다시 그려진다(key = 줄 id). ↑↓ 로 빨리 넘길 때 요청이 쌓이지 않게 잠깐(200ms) 기다렸다 묻고, 결과는 줄 id 로
   // 기억한다. 역할도 예약도 필요 없는 줄(시스템 · 예약 아님 · 섞인 예약)은 묻지 않는다. 실패하면 덧붙임 없이 그대로.
+  // 같은 줄 안에서 묻는 id 가 바뀌면(묶음이 늘어 답장 줄이 정해지는 등) 앞 결과를 그대로 두지 않는다 — 기억이 있으면 그것, 없으면
+  // 자리 표시부터. 답장이 아직 바뀔 수 있는 결과(보낸 상태 아님 · 못 찾음)는 기억하지 않는다(`shouldCacheDetailExtras`).
+  const [shownExtrasId, setShownExtrasId] = useState(extrasId);
+  if (shownExtrasId !== extrasId) {
+    setShownExtrasId(extrasId);
+    setExtras(extrasCache.get(extrasId) ?? null);
+  }
+
   useEffect(() => {
-    if (!needsExtras || extrasCache.get(row.id)) return;
+    if (!needsExtras || extrasCache.get(extrasId)) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      loadActivityDetailExtrasAction(row.id)
+      loadActivityDetailExtrasAction(extrasId)
         .then((result) => {
-          if (result.ok) extrasCache.set(row.id, result.extras);
+          if (result.ok && shouldCacheDetailExtras(result.extras)) extrasCache.set(extrasId, result.extras);
           if (!cancelled) setExtras(result.ok ? result.extras : "failed");
         })
         .catch(() => {
@@ -108,7 +125,7 @@ export function ActivityLogDetail({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [row.id, needsExtras]);
+  }, [extrasId, needsExtras]);
 
   return (
     <div className="alg-d">
@@ -125,6 +142,11 @@ export function ActivityLogDetail({
 
       {isReservation && !mixedReservations ? (
         <ReservationBundle data={extras === null ? "loading" : extras === "failed" ? null : extras.reservation} view={view} />
+      ) : null}
+
+      {replyRow ? (
+        // 키가 없으면(손님 메시지 권한 없음) 블록 자체를 그리지 않는다.
+        <ReplyBundle data={extras === null ? "loading" : extras === "failed" ? null : (extras.reply ?? null)} surface={surface} view={view} />
       ) : null}
 
       <section className="alg-d__sec">
@@ -372,5 +394,132 @@ function ReservationBundle({ data, view }: { data: ActivityReservationExtras | n
         ) : null}
       </dl>
     </div>
+  );
+}
+
+const REPLY_CLAMP_LINES = 4;
+
+/** 「대화 열기」 주소 — 기능 설정(`ACTIVITY_FEATURES.guest_messages`)의 경로에 대화를 붙인다(PC 는 ?c=, 모바일은 /<id>). */
+function replyConversationHref(surface: "admin" | "mobile", conversationId: string): string {
+  const feature = ACTIVITY_FEATURES.guest_messages;
+  const id = encodeURIComponent(conversationId);
+  if (surface === "mobile" && feature.mobileHref) return `${feature.mobileHref}/${id}`;
+  return `${feature.href}?c=${id}`;
+}
+
+/** 보낸 답장 — 손님이 받은 글(4줄까지, 더 보기) · 번역이면 원문 펼치기 · 사진 수 · 보낸 상태 · 시각 · 대화 열기. */
+function ReplyBundle({
+  data,
+  view,
+  surface,
+}: {
+  data: ActivityReplyExtras | null | "loading";
+  view: ActivityView;
+  surface: "admin" | "mobile";
+}) {
+  const { d } = view;
+  const textRef = useRef<HTMLParagraphElement | null>(null);
+  const baseId = useId();
+  const textId = `${baseId}-text`;
+  const originalId = `${baseId}-orig`;
+  const originalLabelId = `${baseId}-orig-label`;
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const text = data && data !== "loading" && data.state === "found" ? data.text : "";
+
+  // 4줄을 넘는지 — 접힌 상태에서 잰다(펼친 뒤에는 그대로 둔다). 글자 크기 · 폭이 바뀌면 다시 잰다.
+  useLayoutEffect(() => {
+    const node = textRef.current;
+    if (!node || expanded) return;
+    const measure = () => setOverflows(node.scrollHeight - node.clientHeight > 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  if (data === null) return null;
+  if (data === "loading") {
+    return (
+      <div aria-busy="true" aria-label={d.detail.replyLoading} className="alg-rv alg-rp" role="status">
+        <div className="alg-rv__skel">
+          <span />
+          <span />
+          <span />
+        </div>
+      </div>
+    );
+  }
+  if (data.state === "missing") {
+    return (
+      <section aria-label={d.detail.reply} className="alg-rv alg-rp">
+        <p className="alg-rv__missing">{d.detail.replyMissing}</p>
+      </section>
+    );
+  }
+  const channel =
+    data.channel === "direct" ? d.detail.channelDirect : data.channel === "other" ? d.detail.replyChannelOther : d.detail.replyChannelNames[data.channel];
+  const statusText =
+    data.status === "sent"
+      ? d.detail.replySent
+      : data.status === "waiting"
+        ? d.detail.replyWaiting
+        : data.status === "uncertain"
+          ? d.detail.replyUncertain
+          : d.detail.replyFailed;
+  const photosText = data.photos > 0 ? (data.photos === 1 ? d.detail.replyPhotosOne : tpl(d.detail.replyPhotos, { count: data.photos })) : null;
+  const conversationHref = replyConversationHref(surface, data.conversationId);
+  return (
+    <section aria-label={d.detail.reply} className="alg-rv alg-rp">
+      <div className="alg-rp__head">
+        <h3 className="alg-rp__title">{d.detail.reply}</h3>
+        <span className={`alg-rp__state is-${data.status}`}>{statusText}</span>
+      </div>
+      <p className="alg-rp__sub">
+        <span className={`alg-rp__ch is-${data.channel}`}>{channel}</span>
+        {" · "}
+        <time className="alg-d__num" dateTime={data.at}>
+          {longTime(data.at, view)}
+        </time>
+      </p>
+      {data.text ? (
+        <>
+          <p className={`alg-rp__msg${expanded ? " is-open" : ""}`} id={textId} ref={textRef} style={{ ["--alg-rp-lines" as string]: REPLY_CLAMP_LINES }}>
+            {data.text}
+          </p>
+          {overflows || expanded ? (
+            <button aria-controls={textId} aria-expanded={expanded} className="alg-rp__toggle" onClick={() => setExpanded((open) => !open)} type="button">
+              {expanded ? d.detail.replyLess : d.detail.replyMore}
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <p className="alg-rp__msg is-empty">{d.detail.replyPhotoOnly}</p>
+      )}
+      {data.original ? (
+        <div className="alg-rp__orig">
+          <div className="alg-rp__origbar">
+            <span className="alg-rp__note" id={originalLabelId}>
+              {d.detail.replyTranslated}
+            </span>
+            <button aria-controls={originalId} aria-expanded={showOriginal} className="alg-rp__toggle" onClick={() => setShowOriginal((open) => !open)} type="button">
+              {showOriginal ? d.detail.replyHideOriginal : d.detail.replyShowOriginal}
+            </button>
+          </div>
+          <p aria-labelledby={originalLabelId} className="alg-rp__msg is-original is-open" hidden={!showOriginal} id={originalId}>
+            {data.original}
+          </p>
+        </div>
+      ) : null}
+      {photosText || data.truncated ? (
+        <p className="alg-rp__meta">{[photosText, data.truncated ? d.detail.replyTruncated : null].filter(Boolean).join(" · ")}</p>
+      ) : null}
+      <Link className="alg-d__link alg-rp__open" href={conversationHref}>
+        {d.detail.openConversation}
+        <ArrowUpRight aria-hidden="true" />
+      </Link>
+    </section>
   );
 }

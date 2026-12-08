@@ -401,6 +401,11 @@ group_key text             -- 1분을 넘어도 한 묶음(가격 작업 id · �
   불러오기 밖의 넣기는 넣기 트리거가 두 키를 지움,
   `created_at` = 원래 시각. `audit_logs_fill_defaults` 를 다시 만들어 **트랜잭션 설정 `foldy.activity_log_backfill = 'on'` + `backfilled` +
   과거 시각**일 때만 `now()` 로 덮지 않는다(함수 안에서만 켜고 끔). 원본 매핑 · 건너뛴 것은 문서 57 §10.
+- **`202612080101_activity_log_search_trgm.sql`(찾기 색인, 2026-12-08, 커밋 전 · 운영 적용 필요):** 새 GIN 색인
+  `audit_logs_search_trgm_idx on audit_logs using gin (target_label, actor_name, action — extensions.gin_trgm_ops)`. 활동 로그 찾기의
+  `ilike '%글%'` OR 세 칸을 같은 색인의 Bitmap Index Scan 3개 + BitmapOr 로 읽는다(쿼리 그대로). 흔한 글 · 1~2글자 글은 플래너가
+  `audit_logs_org_created_id_idx` 최신순 읽기를 고른다(결과 같음). btree_gin 은 쓰지 않음(organization_id 는 다시 거름).
+  로컬 5만 줄 드문 글 43.6ms → 0.04ms. 문서 57 §5.
 - 트리거: `audit_logs_fill_defaults`(넣기 전, 기능 · 민감 키 · 보관 · 만료 · 시각(불러오기 예외, 0701) · 이름) · `audit_logs_immutable`(고치기 · 지우기 막음 —
   정리 함수 · 회사 삭제 · 사람 삭제 null · **이름 가리기(설정 `foldy.activity_log_redact` + 글자 칸 넷만 · `backfill_ref` 그대로, 0601)** ·
   **민감 키 채우기(설정 `foldy.activity_log_policy_fill` + null → 값만, 0601)** 만 통과) ·

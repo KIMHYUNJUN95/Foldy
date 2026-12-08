@@ -120,6 +120,8 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 `.or()` 는 한 번만 부른다 — 민감 거르기 · 찾기 · 커서를 `and(or(…),or(…))` 한 식으로(여러 `or=` 가 AND 로 합쳐진다는 동작에 기대지 않음).
 커서는 엄격한 ISO 시각 + uuid 만 받는다(`Date.parse` 가 받는 괄호 · 따옴표 글은 null). 찾기 글은 대상 · 행동 키 · 이름에 더해
 **보는 사람 언어의 행동 이름**과도 맞춘다(「가격」 → `action.in.("price.change")`).
+찾기 성능(2026-12-08): `audit_logs_search_trgm_idx`(GIN trigram · 대상 · 이름 · 행동 키) — 드문 글은 색인으로 바로 찾고(로컬 5만 줄
+43.6ms → 0.04ms), 흔한 글 · 1~2글자 글은 최신순 색인으로 50줄에서 멈춘다(1~2ms). 마이그레이션 `202612080101_activity_log_search_trgm.sql`.
 
 방 · 건물 이름: 정규 이름으로 **구조로** 저장한다 — 가격 · 최소 숙박은 `changes[].subject = {room, date}` + `metadata.rooms[]`, 예약은
 `metadata.guest_name` · `metadata.room`, 방 바뀜은 `changes[{field:"room"}]`. 화면 · 내보내기가 `localizeRoomPlaceLabel()` 로 번역한다
@@ -209,6 +211,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
   두 번 눌러 글에 맞추기, 사람마다 브라우저에 저장(`foldy.activityLog.cols.v1.<userId>`). 세로 구분선 · 카드 테두리 없음, 줄 사이는 공용 0.5px 선.
 - 묶음(1분 안 같은 사람 · 행동): 대표 줄에 「N건 바뀜」 + 펼치기 화살표, 접힌 상태의 「바뀐 값」은 묶음 전체를 센다.
 - 키보드: ↑↓ 줄 이동 · Enter 열기 · Esc 닫기 · Space 묶음 펼치기. 마우스 올림 옅은 회색 · 고른 줄 옅은 보라 · 초점 2px 보라 테두리(왼쪽 막대 없음).
+  표 줄은 memo 로 감싸 ↑↓ 로 옮길 때 고른 줄이 바뀐 두 줄만 다시 그린다(`activity-log-table.tsx`, 2026-12-08).
 - 오른쪽 패널: 행동 · 시각 · 누가 · 기능 · 대상 · 결과(실패면 오류 코드) · 바뀐 값(20개씩 더 보기) · 「관리 화면 열기」 링크 · IP/기기(대표 · 개발자만,
   조용한 안내 문구) · 「고칠 수 없는 기록」 안내.
 - **자세히 더 보기(2026-12-08, 승인 시안)** — PC 패널 · 모바일 칸 · 시트가 같은 부품(`activity-log-detail.tsx`)이라 셋 다 같다.

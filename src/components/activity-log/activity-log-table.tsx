@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { isBackfilledActivity, type ActivityChange, type ActivityGroup } from "@/lib/activity-log-model";
 import type { ActivityLogRow } from "@/lib/activity-log-query";
@@ -136,6 +136,14 @@ export function ActivityLogTable({
     document.getElementById(`alg-r-${activeId}`)?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
+  const selectRow = useCallback(
+    (rowId: string) => {
+      tableRef.current?.focus({ preventScroll: true });
+      onNav({ activeId: rowId, open: true });
+    },
+    [onNav],
+  );
+
   function onKeyDown(event: React.KeyboardEvent<HTMLTableElement>) {
     if (event.target !== event.currentTarget) return;
     const intent = activityKeyIntent(event.key);
@@ -193,7 +201,6 @@ export function ActivityLogTable({
   // 폴드(embedded)는 열을 줄이고 비율 너비 — 끌어 바꾸기 손잡이를 두지 않는다(손가락 가로 끌기와 부딪힘).
   const columns: readonly ActivityColumn[] = embedded ? ACTIVITY_FOLD_COLUMNS : ACTIVITY_COLUMNS;
   const totalWidth = ACTIVITY_COLUMNS.reduce((sum, col) => sum + widths[col], 0);
-  const show = (col: ActivityColumn) => columns.includes(col);
 
   return (
     <div
@@ -250,74 +257,20 @@ export function ActivityLogTable({
                 </tr>
               );
             }
-            const { row } = item;
-            const isHead = !item.child && item.groupSize > 1;
             const isOpenGroup = expanded.has(item.groupKey);
-            const changes = isHead && !isOpenGroup ? (groupChanges.get(item.groupKey) ?? row.changes) : row.changes;
-            const summary = changeSummary(changes ?? [], view, row.feature);
-            const selected = row.id === activeId;
             return (
-              <tr
-                aria-selected={selected}
-                className={`alg-row${item.child ? " alg-row--child" : ""}`}
-                data-active={selected ? "true" : undefined}
-                id={`alg-r-${row.id}`}
+              <ActivityRow
+                changes={item.groupSize > 1 && !item.child && !isOpenGroup ? (groupChanges.get(item.groupKey) ?? item.row.changes) : item.row.changes}
+                columns={columns}
+                embedded={embedded}
+                isOpenGroup={isOpenGroup}
+                item={item}
                 key={item.key}
-                onClick={() => {
-                  tableRef.current?.focus({ preventScroll: true });
-                  onNav({ activeId: row.id, open: true });
-                }}
-              >
-                <td className="alg-c-time" data-col="time">
-                  <span>{timeOfDay(row.created_at, view)}</span>
-                </td>
-                <td className={row.actor_kind === "system" ? "alg-c-actor--system" : undefined} data-col="actor">
-                  <span>{actorText(row, d)}</span>
-                </td>
-                {show("feature") ? (
-                  <td data-col="feature">
-                    <span>{featureText(row.feature, d)}</span>
-                  </td>
-                ) : null}
-                <td className="alg-c-action" data-col="action">
-                  <span>
-                    {isHead ? (
-                      <button
-                        aria-expanded={isOpenGroup}
-                        aria-label={isOpenGroup ? d.ui.collapse : d.ui.expand}
-                        className="alg-tog"
-                        data-press="off"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onToggle(item.groupKey);
-                        }}
-                        tabIndex={-1}
-                        type="button"
-                      >
-                        <ChevronRight aria-hidden="true" />
-                      </button>
-                    ) : null}
-                    {/* 실패 표시는 이름 앞 — 칸이 좁아 글이 잘려도 늘 보인다. */}
-                    {row.result === "failed" ? <span className="alg-fail">{d.results.failed}</span> : null}
-                    <b>{actionText(row, d)}</b>
-                    {isHead ? <span className="alg-count">{tpl(d.groupCount, { count: item.groupSize })}</span> : null}
-                    {/* 예전 기록에서 불러온 줄 — 조용한 글자만(칩 · 막대 없음). */}
-                    {isBackfilledActivity(row.metadata) ? <span className="alg-bf">{d.ui.backfilled}</span> : null}
-                  </span>
-                  {embedded ? <span className="alg-sub">{targetText(row, view)}</span> : null}
-                </td>
-                {show("target") ? (
-                  <td data-col="target">
-                    <span>{targetText(row, view)}</span>
-                  </td>
-                ) : null}
-                <td className="alg-c-changes" data-col="changes">
-                  <span>
-                    {summary.text ? summary.text : "—"}
-                    {summary.more > 0 ? <span className="alg-more">+{summary.more}</span> : null}
-                  </span>
-                </td>
-              </tr>
+                onSelect={selectRow}
+                onToggle={onToggle}
+                selected={item.row.id === activeId}
+                view={view}
+              />
             );
           })}
         </tbody>
@@ -326,3 +279,95 @@ export function ActivityLogTable({
     </div>
   );
 }
+
+/* ── 한 줄 ─────────────────────────────────────────────── */
+
+type RowProps = {
+  item: Extract<ActivityDisplayRow<ActivityLogRow>, { kind: "row" }>;
+  /** 접힌 대표 줄은 묶음 전체, 나머지는 그 줄의 바뀐 칸. */
+  changes: ActivityChange[] | null | undefined;
+  selected: boolean;
+  isOpenGroup: boolean;
+  columns: readonly ActivityColumn[];
+  embedded: boolean;
+  view: ActivityView;
+  onSelect: (rowId: string) => void;
+  onToggle: (groupKey: string) => void;
+};
+
+// ↑↓ 한 번에 고른 줄 두 개만 다시 그린다(수백 줄 전부 다시 그리면 키 입력이 느려짐).
+export const ActivityRow = memo(function ActivityRow({
+  item,
+  changes,
+  selected,
+  isOpenGroup,
+  columns,
+  embedded,
+  view,
+  onSelect,
+  onToggle,
+}: RowProps) {
+  const { d } = view;
+  const { row } = item;
+  const isHead = !item.child && item.groupSize > 1;
+  const summary = changeSummary(changes ?? [], view, row.feature);
+  return (
+    <tr
+      aria-selected={selected}
+      className={`alg-row${item.child ? " alg-row--child" : ""}`}
+      data-active={selected ? "true" : undefined}
+      id={`alg-r-${row.id}`}
+      onClick={() => onSelect(row.id)}
+    >
+      <td className="alg-c-time" data-col="time">
+        <span>{timeOfDay(row.created_at, view)}</span>
+      </td>
+      <td className={row.actor_kind === "system" ? "alg-c-actor--system" : undefined} data-col="actor">
+        <span>{actorText(row, d)}</span>
+      </td>
+      {columns.includes("feature") ? (
+        <td data-col="feature">
+          <span>{featureText(row.feature, d)}</span>
+        </td>
+      ) : null}
+      <td className="alg-c-action" data-col="action">
+        <span>
+          {isHead ? (
+            <button
+              aria-expanded={isOpenGroup}
+              aria-label={isOpenGroup ? d.ui.collapse : d.ui.expand}
+              className="alg-tog"
+              data-press="off"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggle(item.groupKey);
+              }}
+              tabIndex={-1}
+              type="button"
+            >
+              <ChevronRight aria-hidden="true" />
+            </button>
+          ) : null}
+          {/* 실패 표시는 이름 앞 — 칸이 좁아 글이 잘려도 늘 보인다. */}
+          {row.result === "failed" ? <span className="alg-fail">{d.results.failed}</span> : null}
+          <b>{actionText(row, d)}</b>
+          {isHead ? <span className="alg-count">{tpl(d.groupCount, { count: item.groupSize })}</span> : null}
+          {/* 예전 기록에서 불러온 줄 — 조용한 글자만(칩 · 막대 없음). */}
+          {isBackfilledActivity(row.metadata) ? <span className="alg-bf">{d.ui.backfilled}</span> : null}
+        </span>
+        {embedded ? <span className="alg-sub">{targetText(row, view)}</span> : null}
+      </td>
+      {columns.includes("target") ? (
+        <td data-col="target">
+          <span>{targetText(row, view)}</span>
+        </td>
+      ) : null}
+      <td className="alg-c-changes" data-col="changes">
+        <span>
+          {summary.text ? summary.text : "—"}
+          {summary.more > 0 ? <span className="alg-more">+{summary.more}</span> : null}
+        </span>
+      </td>
+    </tr>
+  );
+});

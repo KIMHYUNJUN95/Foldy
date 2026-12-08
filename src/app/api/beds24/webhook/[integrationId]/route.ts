@@ -11,8 +11,8 @@ import { touchBeds24WebhookReceived } from "@/lib/beds24/webhook-last-received";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 
 // 연결 주소 웹훅(PMS 0-C-2a, K2) — 회사마다 Beds24 에 넣는 주소. 회사는 주소의 연결 줄에서만 정한다.
-// 비밀은 헤더 `x-beds24-webhook-secret`(있으면 이것) 또는 `?secret=` — Beds24 カスタムヘッダー 칸은 내용이 있으면 배달을 멈춰서
-// Beds24 는 주소 한 줄로 받는다(2026-12-08). Bearer 는 받지 않는다.
+// 비밀은 헤더 `x-beds24-webhook-secret`(있으면 이것) 또는 `?secret=`(헤더를 못 넣는 다른 PMS 용). Beds24 는 カスタムヘッダー 칸의
+// `x-beds24-webhook-secret: <값>` 한 줄로 보낸다(2026-12-08). Bearer 는 받지 않는다.
 // 주소 · 쿼리 · 비밀은 앱 로그에는 남기지 않는다(Vercel 같은 플랫폼 요청 기록에는 `?secret=` 가 남음 — 새었다고 보이면 「비밀값 다시 만들기」).
 // 실패는 모두 같은 401 — 없는 id · 끊긴 연결 · 비밀 없음 · 틀림을 밖에서 가려낼 수 없게.
 // 설계: docs/engineering/17-appendix/17b-0C.md 「0-C-2a」.

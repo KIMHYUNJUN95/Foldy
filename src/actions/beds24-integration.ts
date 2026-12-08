@@ -30,6 +30,7 @@ import {
   type Beds24ConnectionView,
   type Beds24WebhookSetupView,
 } from "@/lib/beds24/integration-status";
+import { BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER } from "@/lib/beds24/webhook-integration-auth";
 import { beds24IntegrationWebhookPath, beds24IntegrationWebhookUrl } from "@/lib/beds24/webhook-url";
 import { hasOrganizationContext, type AppSession } from "@/lib/session";
 
@@ -164,15 +165,16 @@ export async function disconnectBeds24Connection(input: { integrationId: string 
 }
 
 export type Beds24IssueWebhookSecretActionResult =
-  | { ok: true; last4: string; webhookPath: string; webhookUrl: string; webhookUrlWithSecret: string }
+  | { ok: true; last4: string; webhookPath: string; webhookUrl: string; headerLine: string }
   | Forbidden
   | { ok: false; error: "invalid" | "not_found" | "unavailable" };
 
 /**
  * 연결 주소 웹훅 비밀 만들기 · 바꾸기(PMS 0-C-2a) — 값은 이번 응답에서 한 번만 보여 준다(Beds24 웹훅 설정에 넣을 것).
  * 회사당 하나라 다시 만들면 예전 값은 바로 안 맞는다. 화면: 설정 「연결」 Beds24 상세 「실시간 받기」(webhookUrl = 절대 주소,
- * 기준 주소가 설정에 없으면 경로만). Beds24 에는 `webhookUrlWithSecret`(`?secret=`) 한 줄을 넣는다 — カスタムヘッダー 칸은 내용이
- * 있으면 배달을 멈춘다(2026-12-08). 상태 보기(`webhook`)에는 비밀을 넣지 않는다.
+ * 기준 주소가 설정에 없으면 경로만). Beds24 에는 URL 칸에 `webhookUrl`, カスタムヘッダー 칸에 `headerLine`
+ * (`x-beds24-webhook-secret: <비밀값>` 한 줄 — 콜론이 빠지면 Beds24 가 보내지 않음, 2026-12-08)을 넣는다. 날것 `secret` 필드는 없다.
+ * 상태 보기(`webhook`)에는 비밀을 넣지 않는다.
  */
 export async function issueBeds24WebhookSecretAction(input: { integrationId: string }): Promise<Beds24IssueWebhookSecretActionResult> {
   const session = await sessionWith("integrations.manage");
@@ -192,13 +194,12 @@ export async function issueBeds24WebhookSecretAction(input: { integrationId: str
       return result;
     }
     await logBeds24Integration(session, "integration.beds24_webhook_secret", integrationId);
-    const webhookUrl = beds24IntegrationWebhookUrl(integrationId);
     return {
       ok: true,
       last4: result.last4,
       webhookPath: beds24IntegrationWebhookPath(integrationId),
-      webhookUrl,
-      webhookUrlWithSecret: `${webhookUrl}?secret=${encodeURIComponent(result.secret)}`,
+      webhookUrl: beds24IntegrationWebhookUrl(integrationId),
+      headerLine: `${BEDS24_INTEGRATION_WEBHOOK_SECRET_HEADER}: ${result.secret}`,
     };
   } catch {
     console.error("[beds24-integration] webhook secret issue failed");

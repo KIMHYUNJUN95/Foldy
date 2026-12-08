@@ -12,23 +12,16 @@ import { ConfirmModal, type IntegrationsCopy } from "./shared";
 
 /**
  * Beds24 상세 「실시간 받기」(웹훅 설정, 2026-12-07) — PC 오른쪽 패널 · 모바일 상세 공용, 연결 표 바로 아래. 문서 56 「실시간 받기」.
- * ① 설정 안 함: 한 줄 + 「비밀값 만들기」(관리 권한 없으면 한 줄만) → ② 한 번만 보여 주기: 경고 · 비밀이 든 주소 한 줄 복사 ·
- * 「カスタムヘッダー 칸은 비워 두세요」(내용이 있으면 Beds24 가 배달을 멈춤) · 「다 넣었어요」 → ③ 켜짐: 마지막 신호 · 「자세히」(가린 주소 ·
+ * ① 설정 안 함: 한 줄 + 「비밀값 만들기」(관리 권한 없으면 한 줄만) → ② 한 번만 보여 주기: 경고 · 복사 줄 둘(URL · カスタムヘッダー 한 줄
+ * `x-beds24-webhook-secret: <값>`) · 「콜론까지 그대로 · 칸엔 이 한 줄만」 · 「다 넣었어요」 → ③ 켜짐: 마지막 신호 · 「자세히」(주소 복사 ·
  * 끝 4자리 · 만든 날 · 요금 알림 안내 · 「비밀값 다시 만들기」 → 가운데 확인 창).
  * 비밀값은 이 컴포넌트 상태에만 있다(저장 · 로그 없음) — 닫거나 화면을 떠나면 사라진다.
  */
 
 type Webhook = NonNullable<Beds24IntegrationStatusView["webhook"]>;
-type Reveal = { url: string };
+type Reveal = { url: string; headerLine: string };
 
 const MINUTE = 60_000;
-
-/** 자세히의 주소 — 비밀은 다시 못 보므로 가린 모양으로만(복사하면 거절되는 주소라 복사 버튼 없음). 연결 id 는 앞 8 · 끝 4 자리. */
-function maskedUrl(url: string, last4: string | null): string {
-  const id = url.split("/").pop() ?? "";
-  const short = id.length > 14 ? `…/webhook/${id.slice(0, 8)}…${id.slice(-4)}` : url;
-  return `${short}?secret=••••${last4 ?? ""}`;
-}
 
 function actionErrorText(copy: IntegrationsCopy, error: string): string {
   if (error === "forbidden") return copy.resultForbidden;
@@ -87,7 +80,7 @@ export function Beds24WebhookSection({
       haptic("success");
       setOpen(false);
       focusWarn.current = true;
-      setReveal({ url: result.webhookUrlWithSecret });
+      setReveal({ url: result.webhookUrl, headerLine: result.headerLine });
       router.refresh();
     });
   };
@@ -120,8 +113,9 @@ export function Beds24WebhookSection({
         <p className="wh-p">{copy.whWhere}</p>
         <div className="wh-list">
           <CopyRow copy={copy} label={copy.whFieldUrl} value={reveal.url} onCopied={onCopied} onFailed={onCopyFailed} />
+          <CopyRow copy={copy} label={copy.whFieldHeader} value={reveal.headerLine} onCopied={onCopied} onFailed={onCopyFailed} />
         </div>
-        <p className="wh-p">{copy.whHeaderEmpty}</p>
+        <p className="wh-p">{copy.whHeaderNote}</p>
         {liveRegion}
         <div className="itg-actions">
           <button type="button" className="itg-btn is-pri" onClick={() => setReveal(null)}>
@@ -178,7 +172,8 @@ export function Beds24WebhookSection({
               <div>
                 <dt>{copy.whKeyUrl}</dt>
                 <dd>
-                  <code>{maskedUrl(webhook.url, webhook.last4)}</code>
+                  <code>{webhook.url}</code>
+                  <CopyButton copy={copy} label={copy.whKeyUrl} value={webhook.url} onCopied={onCopied} onFailed={onCopyFailed} />
                 </dd>
               </div>
               <div>

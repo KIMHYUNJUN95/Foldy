@@ -119,8 +119,8 @@ import {
 import { signalAfterSecret, toBeds24ConnectionView } from "@/lib/beds24/integration-status";
 
 /** 응답에는 비밀 필드가 없다 — 비밀이 든 주소에서 꺼낸다. */
-function secretOf(issued: { webhookUrlWithSecret: string }): string {
-  return new URL(issued.webhookUrlWithSecret, "https://x.test").searchParams.get("secret") ?? "";
+function secretOf(issued: { headerLine: string }): string {
+  return issued.headerLine.slice("x-beds24-webhook-secret: ".length);
 }
 
 const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -308,7 +308,11 @@ describe("issueBeds24WebhookSecretAction — 연결 주소 웹훅 비밀(0-C-2a)
     expect(result.last4).toBe(secret.slice(-4));
     expect(result.webhookPath).toBe(`/api/beds24/webhook/${RES_ID}`);
     expect(result.webhookUrl).toBe(`/api/beds24/webhook/${RES_ID}`); // 기준 주소 설정 없음 → 경로만
-    expect(result.webhookUrlWithSecret).toBe(`/api/beds24/webhook/${RES_ID}?secret=${encodeURIComponent(secret)}`);
+    expect(result.headerLine).toBe(`x-beds24-webhook-secret: ${secret}`);
+    expect(result.headerLine).toContain(": ");
+    expect(result.headerLine.endsWith(secret)).toBe(true);
+    expect(result.headerLine).not.toMatch(/[\r\n"'{}]/);
+    expect(result).not.toHaveProperty("webhookUrlWithSecret");
     expect(state.secrets.get(`${ORG}:webhook`)).toBe(secret);
     for (const spy of logSpies) expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
   });
@@ -323,7 +327,7 @@ describe("issueBeds24WebhookSecretAction — 연결 주소 웹훅 비밀(0-C-2a)
       webhookPath: `/api/beds24/webhook/${RES_ID}`,
     });
     if (result.ok) {
-      expect(result.webhookUrlWithSecret).toBe(`https://app.example.test/api/beds24/webhook/${RES_ID}?secret=${encodeURIComponent(state.secrets.get(`${ORG}:webhook`) ?? "")}`);
+      expect(result.headerLine).toBe(`x-beds24-webhook-secret: ${state.secrets.get(`${ORG}:webhook`) ?? ""}`);
     }
   });
 

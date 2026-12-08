@@ -1,7 +1,7 @@
 // 연결 주소 웹훅 인증(PMS 0-C-2a, K2) — `/api/beds24/webhook/[integrationId]`.
 // 주소의 연결 id(끊기지 않은 Beds24 연결 줄) + 비밀 = 그 줄 회사의 `beds24.webhook_secret`(Vault).
-// 비밀은 헤더 `x-beds24-webhook-secret`(비어 있지 않으면 이것), 없으면 `?secret=` — Beds24 予約Webhook 의 カスタムヘッダー 칸은
-// 내용이 있으면 배달을 아예 멈춰서(2026-12-08 운영 확인) Beds24 는 주소 한 줄(`?secret=`)로 받는다. 헤더는 다른 PMS 용으로 둔다.
+// 비밀은 헤더 `x-beds24-webhook-secret`(비어 있지 않으면 이것), 없으면 `?secret=`. Beds24 는 予約Webhook 의 カスタムヘッダー 칸에
+// `x-beds24-webhook-secret: <값>` 한 줄(콜론 포함)로 보낸다(2026-12-08 운영 확인). `?secret=` 는 헤더를 못 넣는 다른 PMS 용으로 둔다.
 // 주소 · 쿼리 · 비밀은 앱 로그에는 남기지 않는다(Vercel 같은 플랫폼 요청 기록에는 `?secret=` 가 남음 — 새었다고 보이면 「비밀값 다시 만들기」).
 // 회사는 연결 줄에서만 정한다. 실패는 모두 `{ ok: false }` 하나 — 어느 단계에서 떨어졌는지 밖에 알리지 않는다.
 // 설계: docs/engineering/17-appendix/17b-0C.md §6 · 「0-C-2a」.

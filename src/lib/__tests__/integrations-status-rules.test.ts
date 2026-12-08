@@ -3,6 +3,9 @@ import {
   automationTargetLabel,
   automationTargets,
   beds24Tone,
+  isIntegrationRowSelected,
+  parseSlackFocus,
+  slackFocusTarget,
   missingScopeLines,
   rowTone,
   slackAutomationTone,
@@ -96,5 +99,38 @@ describe("automationTargetLabel", () => {
     expect(automationTargetLabel("automation.CLEANING", 1, names, "{n}번 채널")).toBe("청소");
     expect(automationTargetLabel("automation.FOO_BAR", 2, names, "{n}번 채널")).toBe("2번 채널");
     expect(automationTargetLabel("automation.CONSTRUCTOR", 3, names, "{n}번 채널")).toBe("3번 채널");
+  });
+});
+
+describe("연결 목록 줄 선택(Slack 세 줄)", () => {
+  const rows = [
+    { key: "daily", item: "slack" as const },
+    { key: "automation", item: "slack" as const },
+    { key: "ops", item: "slack" as const },
+  ];
+  it("focus 가 있으면 세 줄 중 정확히 하나", () => {
+    for (const f of ["daily", "automation", "ops"] as const) {
+      expect(rows.filter((r) => isIntegrationRowSelected(r, "slack", f)).map((r) => r.key)).toEqual([f]);
+    }
+  });
+  it("focus 가 없으면 Slack 줄은 하나도 칠하지 않는다", () => {
+    expect(rows.filter((r) => isIntegrationRowSelected(r, "slack", null))).toHaveLength(0);
+  });
+  it("Beds24 선택이면 Slack 줄은 칠하지 않고 Beds24 줄만", () => {
+    expect(rows.some((r) => isIntegrationRowSelected(r, "beds24", "daily"))).toBe(false);
+    expect(isIntegrationRowSelected({ key: "beds24", item: "beds24" }, "beds24", null)).toBe(true);
+  });
+  it("잘못된 focus 값은 무시", () => {
+    expect(parseSlackFocus("nope")).toBeNull();
+    expect(parseSlackFocus(undefined)).toBeNull();
+    expect(parseSlackFocus(["ops", "daily"])).toBe("ops");
+  });
+  it("focus → 자리: 자동화는 첫 자동화 자리", () => {
+    const t = ["daily_report", "automation.cancel", "automation.cleaning", "ops_alert"];
+    expect(slackFocusTarget("daily", t)).toBe("daily_report");
+    expect(slackFocusTarget("automation", t)).toBe("automation.cancel");
+    expect(slackFocusTarget("ops", t)).toBe("ops_alert");
+    expect(slackFocusTarget("automation", ["daily_report"])).toBeNull();
+    expect(slackFocusTarget(null, t)).toBeNull();
   });
 });

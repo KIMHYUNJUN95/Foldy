@@ -72,6 +72,9 @@
 /* 알림 자리(채널) 줄 */
 .itg-targets { display: flex; flex-direction: column; }
 .itg-target { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; position: relative; }
+.itg-target { transition: background 400ms ease, box-shadow 400ms ease; }
+.itg-target.is-focus { background: #f3effd; border-radius: 12px; box-shadow: 0 0 0 10px #f3effd; }
+@media (prefers-reduced-motion: reduce) { .itg-target { transition: none; } }
 .itg-target + .itg-target { border-top: 0.5px solid #e4e3e9; }
 .itg-target__top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .itg-target__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

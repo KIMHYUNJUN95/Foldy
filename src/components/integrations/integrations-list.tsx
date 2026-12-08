@@ -4,10 +4,12 @@ import type { Beds24IntegrationStatusView } from "@/actions/beds24-integration";
 import {
   automationTargets,
   beds24Tone,
+  isIntegrationRowSelected,
   rowTone,
   slackAutomationTone,
   slackTargetTone,
   type IntegrationRowTone,
+  type SlackRowFocus,
 } from "@/lib/integrations/status-rules";
 import type { SlackIntegrationStatusView } from "@/lib/slack/integration";
 
@@ -31,6 +33,7 @@ export function IntegrationsList({
   automationTargetNames,
   hrefFor,
   selected,
+  focus = null,
   slackFailed = false,
   beds24Failed = false,
 }: {
@@ -43,6 +46,8 @@ export function IntegrationsList({
   /** 줄 → 주소(PC `?item=` · 모바일 하위 경로). 문자열 지도로 받는다(서버 → 클라이언트 경계 없음). */
   hrefFor: Record<IntegrationItem, string>;
   selected?: IntegrationItem | null;
+  /** Slack 세 줄 중 누른 줄(`?focus=`) — 이 줄만 칠한다. 없으면 Slack 줄은 칠하지 않는다. */
+  focus?: SlackRowFocus | null;
 }) {
   const slackView = slack ?? { connection: null, targets: [], webhooks: [] };
   const autoTargets = automationTargets(slackView, automationTargetNames);
@@ -59,7 +64,7 @@ export function IntegrationsList({
         <h2 id="itg-group-notify">{copy.groupNotify}</h2>
         <div className="itg-rows">
           {notifyRows.map((row) => (
-            <ListRow key={row.key} row={row} copy={copy} href={hrefFor[row.item]} on={selected === row.item} />
+            <ListRow key={row.key} row={row} copy={copy} href={slackRowHref(hrefFor.slack, row.key)} on={isIntegrationRowSelected(row, selected, focus)} />
           ))}
         </div>
       </section>
@@ -71,7 +76,7 @@ export function IntegrationsList({
             row={{ key: "beds24", item: "beds24", kind: "beds24", title: copy.beds24Name, hint: copy.beds24Hint, tone: bookingTone }}
             copy={copy}
             href={hrefFor.beds24}
-            on={selected === "beds24"}
+            on={isIntegrationRowSelected({ key: "beds24", item: "beds24" }, selected, focus)}
           />
           <div className="itg-row is-off" aria-disabled="true">
             <ServiceLogo kind="pricelabs" />
@@ -85,6 +90,11 @@ export function IntegrationsList({
       </section>
     </div>
   );
+}
+
+/** Slack 줄마다 자기 주소 — 기본 주소에 `focus=<줄 key>` 를 붙인다(`?` 가 이미 있으면 `&`). */
+function slackRowHref(base: string, key: string) {
+  return `${base}${base.includes("?") ? "&" : "?"}focus=${key}`;
 }
 
 function ListRow({ row, copy, href, on }: { row: Row; copy: IntegrationsCopy; href: string; on: boolean }) {

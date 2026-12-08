@@ -28,7 +28,7 @@
 
 묶음 두 개, 줄마다 상태 점 + 낱말(`integrations.tone.*`: 연결됨 · 못 보냄 · 다시 연결 필요 · 안 보냄 · 연결 안 됨).
 
-- **알림 보내기** — Slack 업무일지(`daily_report`) · 자동화 알림(회사의 `automation_destinations.channel_key` 마다 `automation.<key>` 자리 — 한 줄, 가장 나쁜 상태) · 운영 알림(`ops_alert`). 세 줄 모두 Slack 상세로.
+- **알림 보내기** — Slack 업무일지(`daily_report`) · 자동화 알림(회사의 `automation_destinations.channel_key` 마다 `automation.<key>` 자리 — 한 줄, 가장 나쁜 상태) · 운영 알림(`ops_alert`). 세 줄 모두 Slack 상세로 — 누른 줄만 선택(줄마다 `?item=slack&focus=daily|automation|ops`, 모바일 `/slack?focus=`, `focus` 없으면 Slack 줄은 칠하지 않음) · 상세는 그 알림의 채널 줄로 스크롤 + 옅게 잠깐 강조(`slackFocusTarget`).
 - **예약 · 가격** — Beds24(연결 여러 개 중 가장 나쁜 상태) · PriceLabs(회색 「준비 중」, 눌리지 않음).
 - 상태 계산은 순수 규칙 `src/lib/integrations/status-rules.ts`(시험 `integrations-status-rules.test.ts`).
 - **못 읽음**: Slack · Beds24 상태 중 한쪽만 못 읽으면 그쪽 줄만 「불러오지 못함」(`tone.load_failed`, 회색 빈 점 — `rowTone()`) + 위에 「일부를 불러오지 못했어요」(`loadPartial`). 둘 다 못 읽으면 `loadFailed`. 「연결 안 됨」으로 잘못 보이지 않게 — PC · 모바일 같음.

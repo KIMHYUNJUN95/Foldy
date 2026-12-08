@@ -14,7 +14,7 @@ import {
 } from "@/actions/slack-integration";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
-import { automationTargetLabel, automationTargets, slackTargetTone } from "@/lib/integrations/status-rules";
+import { automationTargetLabel, automationTargets, slackFocusTarget, slackTargetTone, type SlackRowFocus } from "@/lib/integrations/status-rules";
 import type { SlackChannelInfo, SlackIntegrationStatusView } from "@/lib/slack/integration";
 import { dotDateOfIso } from "@/lib/users-display";
 
@@ -66,6 +66,7 @@ export function SlackPanel({
   canManage,
   flashCode,
   variant,
+  focus = null,
 }: {
   copy: IntegrationsCopy;
   status: Status | null;
@@ -73,12 +74,29 @@ export function SlackPanel({
   canManage: boolean;
   flashCode?: string | null;
   variant: "pc" | "mobile";
+  /** 목록에서 누른 알림 줄 — 열릴 때 그 알림의 채널 줄로 스크롤하고 옅게 강조한다. */
+  focus?: SlackRowFocus | null;
 }) {
   const router = useRouter();
   const toast = useResultToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [disconnecting, startDisconnect] = useTransition();
   const closeConfirm = useCallback(() => setConfirmOpen(false), []);
+
+  const focusTarget = status ? slackFocusTarget(focus, ["daily_report", ...automationTargets(status, automationTargetNames), "ops_alert"]) : null;
+  const connected = status?.connection != null;
+  useEffect(() => {
+    if (!focusTarget || !connected) return;
+    const el = document.querySelector<HTMLElement>(`[data-slack-target="${focusTarget}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest" });
+    el.classList.add("is-focus");
+    const timer = window.setTimeout(() => el.classList.remove("is-focus"), 1800);
+    return () => {
+      window.clearTimeout(timer);
+      el.classList.remove("is-focus");
+    };
+  }, [focusTarget, connected]);
 
   if (!status) {
     return (
@@ -294,7 +312,7 @@ function TargetItem({
   ) : null;
 
   return (
-    <div className="itg-target">
+    <div className="itg-target" data-slack-target={target}>
       <div className="itg-target__top">
         <span className="itg-target__t">
           <b>{targetTitle(copy, target, ordinal)}</b>

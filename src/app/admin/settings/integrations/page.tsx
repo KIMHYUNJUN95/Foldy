@@ -11,6 +11,7 @@ import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
+import { parseSlackFocus } from "@/lib/integrations/status-rules";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { canWriteOpsCalendar } from "@/lib/ops-admin";
 import { hasOrganizationContext } from "@/lib/session";
@@ -36,6 +37,8 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
   const slackFlash = firstParam(params.slack) ?? null;
   const itemParam = firstParam(params.item);
   const selected: IntegrationItem | null = itemParam === "slack" || itemParam === "beds24" ? itemParam : slackFlash ? "slack" : null;
+
+  const focus = parseSlackFocus(params.focus);
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
@@ -74,9 +77,10 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
               automationTargetNames={data.automationTargets}
               hrefFor={{ slack: "/admin/settings/integrations?item=slack", beds24: "/admin/settings/integrations?item=beds24" }}
               selected={selected}
+              focus={focus}
             />
           </div>
-          <aside className="stw-panel" key={selected ?? "none"}>
+          <aside className="stw-panel" key={`${selected ?? "none"}:${focus ?? ""}`}>
             {selected === "slack" ? (
               <SlackPanel
                 copy={copy}
@@ -84,6 +88,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
                 automationTargetNames={data.automationTargets}
                 canManage={canManage}
                 flashCode={slackFlash}
+                focus={focus}
                 variant="pc"
               />
             ) : selected === "beds24" ? (

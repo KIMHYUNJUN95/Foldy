@@ -125,3 +125,34 @@ export function webhookAgoText(
   if (hours < 24) return copy.whAgoHour.replace("{n}", String(hours));
   return copy.whAgoDay.replace("{n}", String(Math.floor(hours / 24)));
 }
+
+/** 「알림 보내기」 묶음의 세 줄(모두 Slack) 중 어느 줄인지 — 주소 `focus` 값. */
+export type SlackRowFocus = "daily" | "automation" | "ops";
+
+/** 주소의 `focus` 를 읽는다 — 모르는 값 · 배열 · 빈 값은 무시(null). */
+export function parseSlackFocus(value: string | string[] | null | undefined): SlackRowFocus | null {
+  const v = Array.isArray(value) ? value[0] : value;
+  return v === "daily" || v === "automation" || v === "ops" ? v : null;
+}
+
+/**
+ * 목록 줄 하나가 선택(칠함)인지. Slack 세 줄은 같은 item 이라 줄 key(focus)까지 같아야 한다 —
+ * focus 가 없으면 Slack 줄은 하나도 칠하지 않는다(세 줄 동시 선택 없음).
+ */
+export function isIntegrationRowSelected(
+  row: { key: string; item: "slack" | "beds24" },
+  selected: "slack" | "beds24" | null | undefined,
+  focus: SlackRowFocus | null | undefined,
+): boolean {
+  if (!selected || row.item !== selected) return false;
+  if (row.item === "slack") return focus != null && row.key === focus;
+  return true;
+}
+
+/** focus → Slack 알림 자리. 자동화는 자리들 중 첫 줄(없으면 null). */
+export function slackFocusTarget(focus: SlackRowFocus | null | undefined, targets: readonly string[]): string | null {
+  if (focus === "daily") return targets.includes("daily_report") ? "daily_report" : null;
+  if (focus === "ops") return targets.includes("ops_alert") ? "ops_alert" : null;
+  if (focus === "automation") return targets.find((t) => t.startsWith("automation.")) ?? null;
+  return null;
+}

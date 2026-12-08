@@ -28,6 +28,7 @@ vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => state.db,
 }));
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: vi.fn() }));
+vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 vi.mock("@/lib/guest-messages/reconcile-targets", () => ({
   reconcileGuestMessagesByTarget: vi.fn(async (orgs: string[]) => {
     state.reconcileCalls.push(orgs);
@@ -47,12 +48,13 @@ import { reorderSavedRepliesAction } from "@/app/admin/messages/actions";
 import { saveBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import { savePropertyOperationInfo } from "@/lib/property-operation-info";
 import type { AppSession } from "@/lib/session";
-import { PROPERTY_MAP_META } from "@/lib/property-map-links";
+import { propertyMapMetaBase } from "@/lib/property-map-links";
+import { TEST_BUILDING_RECORDS } from "./fixtures/building-catalog";
 
 const ORG = "00000000-0000-4000-8000-000000000900";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000901";
 const ME = "00000000-0000-4000-8000-000000000800";
-const BUILDING = PROPERTY_MAP_META[0].canonicalName;
+const BUILDING = TEST_BUILDING_RECORDS[0].canonicalName;
 
 type Tables = Record<string, Array<Record<string, unknown>>>;
 /** DB 함수 거울(SQL 은 로컬 Postgres 에서 따로 확인 — 47 §11). 앱이 함수를 부르고 결과를 읽는 길을 본다. */
@@ -313,7 +315,11 @@ function withUniqueBuildingRows(fake: ReturnType<typeof createFakeSupabase>) {
 }
 
 describe("출입 코드 저장 ↔ 손님용 정보 저장 — 어느 쪽이 먼저든 막히지 않는다", () => {
-  const base = PROPERTY_MAP_META.find((item) => item.canonicalName === "아라키초B")!;
+  // 코드 기본 출입 번호는 지웠다(0-D ②) — 시험용 자리 하나를 직접 둔다(실제 번호 아님).
+  const base = {
+    ...propertyMapMetaBase(TEST_BUILDING_RECORDS[1]),
+    sharedAccess: [{ labelKey: "doorPassword" as const, code: "" }],
+  };
   const staffInput = {
     address: base.address,
     note: "현관 왼쪽",
@@ -456,7 +462,9 @@ describe("답장 칸 넣기 목록", () => {
   });
 
   it("출입 코드는 manage 또는 property_info.edit 가 있는 사람만(임시 — 47 §6-3 · Q9)", async () => {
-    const tables = () => ({ guest_conversations: [conversation("가부키초", "202")], property_operation_infos: [], guest_message_saved_replies: [] });
+    // 출입 번호는 회사 데이터(property_operation_infos)에서만 — 코드 기본값 없음(0-D ②). 가짜 값.
+    const opInfo = { organization_id: ORG, canonical_name: "가부키초", address_ko: "", address_ja: "", address_en: "", note: "", updated_at: null, shared_access: [], room_access: [{ roomLabel: "202", code: "9090*" }], guest_info: {}, guest_info_updated_at: null };
+    const tables = () => ({ guest_conversations: [conversation("가부키초", "202")], property_operation_infos: [opInfo], guest_message_saved_replies: [] });
     state.session = as(["guest_messages.view", "guest_messages.reply"]);
     state.db = fakeDb(tables()).client;
     const plain = await getComposerInserts(CONV);
@@ -465,7 +473,7 @@ describe("답장 칸 넣기 목록", () => {
     state.session = as(["guest_messages.view", "guest_messages.reply", "property_info.edit"]);
     state.db = fakeDb(tables()).client;
     const editor = await getComposerInserts(CONV);
-    expect(editor.ok && editor.data.building?.staffCodes.some((code) => code.code === "2020117*")).toBe(true);
+    expect(editor.ok && editor.data.building?.staffCodes.some((code) => code.code === "9090*")).toBe(true);
 
     state.session = as(["guest_messages.view", "guest_messages.reply", "guest_messages.manage"]);
     state.db = fakeDb(tables()).client;

@@ -12,6 +12,7 @@ import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { changePct, type RevenueMode, type RevenueRange } from "@/lib/ops-revenue";
 import { isOpsMonthKey, isOpsPeriod, opsMonthLong, opsPeriodLabel } from "@/lib/ops-export-labels";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
+import { getSessionBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
 
 // 공용 계약(CLAUDE.md §4b): 버튼은 <AdminExportButtons>, 워크북은 buildAdminTableWorkbookBase64,
 // 인쇄본은 buildAdminTableReportHtml — 같은 입력 형태. 로케일은 서버가 세션에서 정한다.
@@ -44,11 +45,11 @@ export type OpsRevenueExportPayload = {
 
 const yen = (value: number, localeTag: string) => `¥${Math.round(value).toLocaleString(localeTag)}`;
 
-function sheetsOf(input: OpsRevenueExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
+function sheetsOf(input: OpsRevenueExportPayload, meta: AdminExportMeta, buildingNames: BuildingNames): AdminTableSheet[] {
   const dict = getDictionary(meta.locale);
   const t = dict.opsRevenue;
   const tag = meta.localeTag;
-  const bName = (name: string) => localizeBuildingName(name, dict.cleaning.buildingLabels);
+  const bName = (name: string) => localizeBuildingName(name, buildingNames);
   const payload = {
     ...input,
     monthLabels: input.months.map((month) => opsMonthLong(month, tag)),
@@ -148,7 +149,7 @@ export async function exportOpsRevenueWorkbook(payload: OpsRevenueExportPayload)
     const base64 = await buildAdminTableWorkbookBase64({
       generatedLabel: meta.generatedLabel,
       orgName: meta.orgName,
-      sheets: sheetsOf(payload, meta),
+      sheets: sheetsOf(payload, meta, await getSessionBuildingNames(session, meta.locale)),
     });
     return {
       base64,
@@ -173,7 +174,7 @@ export async function exportOpsRevenueReport(payload: OpsRevenueExportPayload): 
       localeTag: meta.localeTag,
       orgName: meta.orgName,
       printLabel: meta.shared.exportPrint,
-      sheets: sheetsOf(payload, meta),
+      sheets: sheetsOf(payload, meta, await getSessionBuildingNames(session, meta.locale)),
     });
     return { html, ok: true, rowCount: payload.rows.length };
   } catch {

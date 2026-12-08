@@ -7,6 +7,7 @@ import { filtersFromSearchParams } from "@/lib/activity-log-ui";
 import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // Admin · 로그(활동 기록) — 누가 · 언제 · 무엇을 바꿨는지(직원 + 시스템). 보기 권한 `activity_log.view` 는 서버가 확인한다.
 // 거르기는 주소에서 읽어 첫 페이지를 서버가 그리고, 다음 페이지는 키셋 「더 보기」로 받는다. docs/product/57-activity-log.md §9.
@@ -21,6 +22,7 @@ export default async function AdminActivityLogPage({
   ]);
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const title = getLocalizedText(localizedNavigationLabels.admin.activityLog, locale);
 
   if (!session.capabilities.includes("activity_log.view")) {
@@ -41,7 +43,7 @@ export default async function AdminActivityLogPage({
   return (
     <AdminShell activeItem="activity-log" title={title}>
       <ActivityLogConsole
-        buildingLabels={dictionary.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         currencyCode={orgLocale?.currencyCode ?? null}
         filters={filters}
         initialCursor={list.ok ? list.nextCursor : null}

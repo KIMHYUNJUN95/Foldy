@@ -36,7 +36,6 @@ import { resolveCleaningTaskLabel } from "@/lib/dashboard-format";
 import { getHomeImportantAnnouncement, getHomePopupAnnouncements } from "@/lib/announcements";
 import { AnnouncementPopup } from "@/components/announcements/announcement-popup";
 import {
-  CANONICAL_TO_BUILDING_KEY,
   getCanonicalPropertyName,
   getDisplayRoomLabel,
 } from "@/lib/room-label-normalization";
@@ -47,6 +46,8 @@ import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
 import { FoldyLoader } from "@/components/shared/foldy-loader";
+import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
 type QuickActionItem = {
   colorClass: "a" | "b" | "c" | "d";
@@ -60,8 +61,9 @@ type QuickActionItem = {
 function toReservationGroups(
   rows: HomeReservationRow[],
   buildingLabels: Record<string, string>,
+  buildingOrder: readonly string[],
 ): HomeReservationGroup[] {
-  return groupByBuilding(rows, (row) => row.propertyName, (row) => row.roomLabel, buildingLabels).map((group) => ({
+  return groupByBuilding(rows, (row) => row.propertyName, (row) => row.roomLabel, buildingLabels, buildingOrder).map((group) => ({
     items: group.items.map((row) => ({
       guestName: row.guestName,
       id: row.id,
@@ -75,10 +77,9 @@ function toReservationGroups(
 
 function localizeRoomLabel(rawRoom: string, buildingLabels: Record<string, string>): string {
   const canonicalProperty = getCanonicalPropertyName(rawRoom);
-  const buildingKey = CANONICAL_TO_BUILDING_KEY[canonicalProperty];
-  if (!buildingKey) return rawRoom;
-  const localizedBuilding = buildingLabels[buildingKey];
-  if (!localizedBuilding) return rawRoom;
+  // 회사 건물 이름 표(0-D ②)에 없는 건물이면 그대로.
+  if (!Object.hasOwn(buildingLabels, canonicalProperty)) return rawRoom;
+  const localizedBuilding = buildingLabels[canonicalProperty];
   const roomPart = rawRoom.slice(canonicalProperty.length).trim().replace(/^-$/, "");
   // Arakicho 하위 호실(201_2 → 201)을 합쳐서 다른 방 화면들과 라벨이 같게 한다.
   const displayRoom = roomPart ? getDisplayRoomLabel(canonicalProperty, roomPart) : "";
@@ -121,7 +122,9 @@ async function HomeBody({
       getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
     ]);
 
-  const buildingLabels = dictionary.cleaning.buildingLabels;
+  const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
+  const buildingLabels = buildingNames;
+  const buildingOrder = buildingOrderOf(await getSessionBuildingCatalog(session));
 
   const quickActionItems: QuickActionItem[] = [
     {
@@ -240,8 +243,8 @@ async function HomeBody({
               checkOutLabel={dictionary.admin.stats.checkOuts}
               checkInTile={m.homeStatsCheckIn}
               checkOutTile={m.homeStatsCheckOut}
-              checkIns={toReservationGroups(checkInOut.data.checkIns, buildingLabels)}
-              checkOuts={toReservationGroups(checkInOut.data.checkOuts, buildingLabels)}
+              checkIns={toReservationGroups(checkInOut.data.checkIns, buildingLabels, buildingOrder)}
+              checkOuts={toReservationGroups(checkInOut.data.checkOuts, buildingLabels, buildingOrder)}
               emptyCheckIn={m.homeCheckInEmpty}
               emptyCheckOut={m.homeCheckOutEmpty}
               guestFallback={m.homeGuestUnknown}
@@ -267,7 +270,7 @@ async function HomeBody({
                 <Timer aria-hidden="true" />
               </span>
               <div className="hm__task-b">
-                <div className="hm__task-t">{localizeRoomLabel(activeSession.data.room_label, dictionary.cleaning.buildingLabels)}</div>
+                <div className="hm__task-t">{localizeRoomLabel(activeSession.data.room_label, buildingNames)}</div>
                 <div className="hm__task-s">{resolveCleaningTaskLabel(activeSession.data.task_label, dictionary.cleaning.taskOptions, dictionary.cleaning.taskUnknown)}</div>
               </div>
               <div className="hm__task-right">

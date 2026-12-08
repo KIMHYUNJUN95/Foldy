@@ -3068,3 +3068,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 부모 `(id, organization_id)` 유니크 색인: `rooms` · `external_reviews` · `announcements` · `tasks` · `guest_messages` · `guest_message_saved_replies`(`*_id_org_uidx`).
 - 복합 외래키(on delete cascade, validate 끝): `room_daily_rates_room_org_fkey` · `review_translations_review_org_fkey` · `announcement_reads_announcement_org_fkey` · `announcement_popup_dismissals_announcement_org_fkey` · `task_occurrence_state_task_org_fkey` · `task_occurrence_order_task_org_fkey` · `guest_reply_pairs_question_org_fkey` · `guest_saved_reply_embeddings_reply_org_fkey` — 자식 회사 = 부모 회사.
 - 타입(`src/types/database.ts`) 변화 없음(칸 그대로).
+
+## 2026-12-07 `buildings` — 회사별 건물 + `properties.building_id` (`202612080001_buildings.sql`, PMS 0-D ①, **로컬만 적용 · 커밋 전 · 운영 적용은 허락 뒤**)
+
+- 새 표 `public.buildings`: `building_key`(만든 뒤 못 바꿈 · `^[a-z0-9_]{1,40}$`) · `canonical_name` · `name_ko/ja/en`(비면 기준 이름) · `sort_order` · `kind`(hotel/house) · `status`(active/archived) · `address_ko/ja/en` · `map_url`(https) · `lat`/`lng`(둘 다 또는 둘 다 null) · `map_style` jsonb(`labelNudge` · `floors` · `size` · `mapLabel` · `area` · `adjoin`) · `timezone` · `country_code`(null = 회사 값) · `guest_keybox_visible` · `property_client_id`(4차 자리) · 시각.
+- 유일 `(organization_id, building_key)` · `(organization_id, canonical_name)` · `(id, organization_id)`. 트리거: `set_updated_at` · 조직 못 바꿈 · 키 못 바꿈 · 시간대 검사.
+- `properties.building_id` — 같은 회사 복합 FK `(building_id, organization_id) → buildings(id, organization_id) on delete set null (building_id)`. null = 「가상 건물」(설정에서 묶기, 0-D ④).
+- `rooms.property_client_id` — 4차 자리(null, 안 씀).
+- 출입 번호 · 비밀번호 칸 없음. 회사 값은 마이그레이션에 없고 시드 스크립트(`scripts/dev/generate-buildings-seed.ts`)가 만든 SQL 로만 채운다.
+- 읽기: `src/lib/buildings/catalog.ts` `getBuildingCatalog(orgId)`(요청 안 한 번 + 태그 `buildings:<orgId>` 캐시). 타입 `src/types/database.ts` 갱신.
+- 상세: `docs/engineering/17-appendix/17c-0D.md` 「구현 확정판」.

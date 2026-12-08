@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatRequestDate, joinPlace, resolveCleaningTaskLabel, splitSessionRoomLabel } from "@/lib/dashboard-format";
+import { testBuildingNames } from "./fixtures/building-catalog";
 
-const labels = { arakicho_a: "Arakicho A", takadanobaba: "Takadanobaba", okubo_a: "Okubo A" };
+const labels = testBuildingNames("en");
 const copy = { today: "Today {time}", yesterday: "Yesterday" };
 
 describe("진행 중 청소 유형 — 키를 번역한다", () => {

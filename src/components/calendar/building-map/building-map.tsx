@@ -238,7 +238,7 @@ export function BuildingMap({
   // STAY ARI 는 300 m 안, 오쿠보A · B 는 같은 집) 블록만 서로 안 겹칠 만큼 밀어 놓는다. 같은 동네(이름 끝 A/B/C 를 뗀
   // 이름)는 가깝게, 다른 동네끼리만 조금 더 띄운다. 바로 옆에 붙은 건물(`adjoin`, 오쿠보A · B)은 맞붙인다. 벌릴 때 바닥이 넓은
   // 건물(STAY ARI)은 덜 움직이고 작은 집이 비켜난다 — 그래서 블록이 거의 제자리라 실제 자리 표시(점 · 선)는 두지 않는다
-  // (2026-10-15 사용자 결정). 동네 · 붙은 건물은 `property-locations.ts`. 지금 카메라 기준이라 다가가면 블록이 실제 자리로 모인다.
+  // (2026-10-15 사용자 결정). 동네 · 붙은 건물은 회사 건물 카탈로그 `buildings.map_style`(0-D). 지금 카메라 기준이라 다가가면 블록이 실제 자리로 모인다.
   const spread = useMemo(() => {
     const m = new Map<string, Vec>();
     if (!layout) return m;

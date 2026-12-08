@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
-import { CHECKIN_PROPERTIES, ENROLLMENT_CODE_PATTERN, formatEnrollmentCode } from "@/lib/checkin/model";
+import { checkinPropertiesOf, ENROLLMENT_CODE_PATTERN, formatEnrollmentCode } from "@/lib/checkin/model";
 import { CHECKIN_CONTACT_KEYS, CHECKIN_FIELD_KEYS, CHECKIN_LANGUAGES } from "@/lib/checkin/settings-model";
 import { hashCheckinStaffPin } from "@/lib/checkin/staff-pin";
+import { TEST_BUILDING_CATALOG } from "./fixtures/building-catalog";
 
 vi.mock("server-only", () => ({}));
 
@@ -51,13 +52,15 @@ describe("체크인 앱과 같은 값", () => {
     expect(read("apps/checkin/src/lib/kiosk/complete.ts")).toContain('new Set(["passport_photo"])');
   });
 
-  it("건물 키가 체크인 앱에 있고, 동기화에서 빠진 건물은 고를 수 없다", () => {
+  // 0-D ②: Foldy 쪽 건물 목록은 회사 카탈로그(활성 건물). 체크인 앱은 아직 자기 표(building-key.ts)를 쓴다 —
+  // 고객 1번 시드 건물이 그 표에 모두 있어야 한다(체크인 앱 카탈로그 읽기는 다음 단계).
+  it("고객 1번 시드 건물 키가 체크인 앱 표에 있다", () => {
     const buildingKeys = read("apps/checkin/src/lib/building-key.ts");
-    for (const property of CHECKIN_PROPERTIES) {
+    for (const property of checkinPropertiesOf(TEST_BUILDING_CATALOG)) {
       expect(buildingKeys).toContain(`${property.key}: "${property.name}"`);
     }
     expect(read("apps/checkin/src/lib/sync/plan.ts")).toContain('EXCLUDED_PROPERTY_KEYS: ReadonlySet<string> = new Set(["sano"])');
-    expect(CHECKIN_PROPERTIES.map((property) => property.key)).not.toContain("sano");
+    expect(checkinPropertiesOf(TEST_BUILDING_CATALOG).map((property) => property.key)).not.toContain("sano");
   });
 
   it("건물 설정 한계가 계약 스키마와 같다", () => {

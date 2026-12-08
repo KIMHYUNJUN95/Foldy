@@ -25,6 +25,7 @@ import { getDictionary } from "@/lib/i18n";
 import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getOrgBuildingNameSets, getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 export type ComposerInserts = {
   building: {
@@ -61,9 +62,10 @@ export async function getComposerInserts(conversationId: string): Promise<Compos
     ]);
 
     const dictionaries = guestDictionaries();
-    const context: ReplyContext = buildReplyContext(conversation, dictionaries);
+    const context: ReplyContext = buildReplyContext(conversation, await getOrgBuildingNameSets(organizationId));
 
     const staffDict = getDictionary(session.user.preferredLanguage);
+    const staffBuildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
     const staffT = staffDict.mobile;
     const staffCopy = staffDict.guestMessages;
     const canSeeCodes = canSeeStaffCodes(session.capabilities);
@@ -86,7 +88,7 @@ export async function getComposerInserts(conversationId: string): Promise<Compos
               staffCodes: canSeeCodes
                 ? conversationAccessCodes(building, conversation.room_label, {
                     shared: (access) => accessLabel(access, staffT),
-                    room: (roomLabel) => staffCopy.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, staffDict.cleaning.buildingLabels)),
+                    room: (roomLabel) => staffCopy.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, staffBuildingNames)),
                   }).map(({ label, code }) => ({ label, code }))
                 : [],
             }

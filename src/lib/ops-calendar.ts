@@ -56,6 +56,8 @@ import { opsUnitRoomKey, ROOM_AXIS_SEPARATOR, toRoomAxisKey } from "@/lib/ops-ro
 import { barOccupiesRoom, opsReservationKind, type OpsBarKind } from "@/lib/ops-reservation-kind";
 import { opsStayCellKeys, splitOpsBars, type OpsRoomStay } from "@/lib/ops-calendar-occupancy";
 import { DEFAULT_OPS_STATUS_FILTER, isOpsBarShown, type OpsStatusFilterKey } from "@/lib/ops-calendar-status-filter";
+import { getOrgBuildingCatalog, getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { isArchivedBuildingName, type BuildingCatalog } from "@/lib/buildings/catalog-model";
 
 /**
  * 운영 관리자 「판매 캘린더」의 읽기 계층.
@@ -389,8 +391,8 @@ export function opsChannelOf(source: string | null | undefined): OpsCalendarChan
   return "manual";
 }
 
-function sortRooms(rooms: OpsCalendarRoom[]): OpsCalendarRoom[] {
-  const order = sortBuildings([...new Set(rooms.map((room) => room.propertyName))]);
+function sortRooms(rooms: OpsCalendarRoom[], catalog: Pick<BuildingCatalog, "list" | "lookup">): OpsCalendarRoom[] {
+  const order = sortBuildings([...new Set(rooms.map((room) => room.propertyName))], catalog);
   const rank = new Map(order.map((name, index) => [name, index]));
   return [...rooms].sort((a, b) => {
     const byBuilding = (rank.get(a.propertyName) ?? 0) - (rank.get(b.propertyName) ?? 0);
@@ -1115,10 +1117,13 @@ export async function getOpsCalendarData(
     }
   }
 
-  const allRooms = sortRooms([...roomsByKey.values()]);
-  const propertyOptions = sortBuildings([
-    ...new Set(allRooms.map((room) => room.propertyName)),
-  ]);
+  // 회사 건물 순서 · 보관 건물 빼기(0-D ② · 결정 6-1) — 보관 건물 방은 판매 캘린더 행 · 건물 고르기에서 빠진다.
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const allRooms = sortRooms(
+    [...roomsByKey.values()].filter((room) => !isArchivedBuildingName(buildingCatalog, room.propertyName)),
+    buildingCatalog,
+  );
+  const propertyOptions = sortBuildings([...new Set(allRooms.map((room) => room.propertyName))], buildingCatalog);
   /*
    * 표시 이름 → Beds24 `propertyId`.
    *
@@ -1412,7 +1417,9 @@ export async function readOpsSalesInputs(args: {
   }
 
   // 건물 선택 — 격자와 같이 탭 순서, 없는 이름은 버리고 하나도 안 맞으면 전체.
-  const propertyOptions = sortBuildings([...new Set(propertyOfRoom.values())]);
+  // 매출 · 가동률 집계는 보관 건물도 넣는다(지난 숫자가 그대로 남게) — 순서만 회사 카탈로그로.
+  const buildingCatalog = await getOrgBuildingCatalog(organizationId);
+  const propertyOptions = sortBuildings([...new Set(propertyOfRoom.values())], buildingCatalog);
   const selected = resolveSelectedProperties(args.properties, propertyOptions);
   const inView = (propertyName: string) => selected.length === 0 || selected.includes(propertyName);
 
@@ -1477,6 +1484,7 @@ export async function readOpsSalesInputs(args: {
         propertyName,
         roomIds: [],
       })),
+    buildingCatalog,
   ).map((room) => ({
     inCatalog: catalogKeys.has(room.key),
     key: room.key,

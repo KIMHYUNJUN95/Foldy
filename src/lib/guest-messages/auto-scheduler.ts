@@ -51,12 +51,9 @@ import { nightsBetween, normalizeGuestLanguage, toChannelKey } from "@/lib/guest
 import { ensureConversationForBooking, resolveConversationSeed } from "@/lib/guest-messages/store";
 import { getDictionary } from "@/lib/i18n";
 import { getReservationGuests } from "@/lib/reservation-guests";
-import {
-  CANONICAL_TO_BUILDING_KEY,
-  getCanonicalPropertyName,
-  localizeBuildingName,
-  localizeRoomPlaceLabel,
-} from "@/lib/room-label-normalization";
+import { getCanonicalPropertyName, localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { EMPTY_BUILDING_CATALOG, EMPTY_BUILDING_NAMES, buildingNameSetsOf, type BuildingCatalog, type BuildingNames } from "@/lib/buildings/catalog-model";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { tokyoDateOf, ymdShift } from "@/lib/tokyo-date";
 
 type Client = SupabaseClient<Database>;
@@ -128,10 +125,23 @@ export function providerBookingIdOf(row: Pick<ReservationRowForAuto, "bid" | "bo
   return head && /^\d{1,15}$/.test(head) ? head : null;
 }
 
+/** 자동 안내가 쓰는 회사 건물(0-D ②) — 건물 키 찾기 + 손님 언어별 이름 표. */
+export type AutoBuildings = { catalog: Pick<BuildingCatalog, "byCanonical" | "lookup">; names: Record<GuestLang, BuildingNames> };
+
+export const EMPTY_AUTO_BUILDINGS: AutoBuildings = {
+  catalog: EMPTY_BUILDING_CATALOG,
+  names: { ko: EMPTY_BUILDING_NAMES, ja: EMPTY_BUILDING_NAMES, en: EMPTY_BUILDING_NAMES },
+};
+
+export function autoBuildingsOf(catalog: BuildingCatalog): AutoBuildings {
+  return { catalog, names: buildingNameSetsOf(catalog) };
+}
+
 /** 예약 행(+ 그 예약의 대화 언어 · 채널) → 계획용 예약. 순수(시험용으로 내보냄). */
 export function toAutoBooking(
   row: ReservationRowForAuto,
   conversation: { guest_language: string | null; channel: string | null } | null,
+  buildings: AutoBuildings = EMPTY_AUTO_BUILDINGS,
 ): AutoBooking | null {
   const providerBookingId = providerBookingIdOf(row);
   if (!providerBookingId) return null;
@@ -152,7 +162,8 @@ export function toAutoBooking(
     providerBookingId,
     reservationId: row.id,
     propertyName: canonical,
-    buildingKey: canonical ? (CANONICAL_TO_BUILDING_KEY[canonical] ?? null) : null,
+    // 건물 키는 회사 카탈로그에서(규칙의 대상 건물 거름). 카탈로그에 없는 건물은 null — 「모든 건물」 규칙만 맞는다.
+    buildingKey: canonical ? (buildings.catalog.byCanonical.get(canonical)?.key ?? buildings.catalog.lookup(row.property_name)?.key ?? null) : null,
     roomLabel: row.room_label?.trim() || null,
     guestName: row.guest_name?.trim() || null,
     guestLanguage: normalizeGuestLanguage(conversation?.guest_language ?? row.raw_lang),
@@ -191,7 +202,11 @@ function perLang(make: (lang: GuestLang, dict: Dict) => string): Localized {
 /**
  * 예약 하나의 변수 재료. 건물 · 방은 손님 언어마다(사전), 공용 출입 코드는 하나면 코드만 · 여럿이면 「라벨 코드」를 「 / 」로.
  */
-export function autoFillContextFor(booking: AutoBooking, building: BuildingGuestInfo | null): AutoFillContext {
+export function autoFillContextFor(
+  booking: AutoBooking,
+  building: BuildingGuestInfo | null,
+  buildingNames: Record<GuestLang, BuildingNames> = EMPTY_AUTO_BUILDINGS.names,
+): AutoFillContext {
   const sharedCodes = building?.sharedAccess.filter((access) => access.code.trim()) ?? [];
   const codeFor = (label: string | null) =>
     pickSingleRoomAccess(label, building?.roomAccess.filter((room) => room.code.trim()) ?? [])?.code.trim() || null;
@@ -199,9 +214,8 @@ export function autoFillContextFor(booking: AutoBooking, building: BuildingGuest
   const rooms = booking.groupRooms && booking.groupRooms.length > 1 ? booking.groupRooms : null;
   if (rooms) {
     const codes = rooms.map((label) => codeFor(label));
-    const dicts = guestDictionaries();
-    const localizedRooms = perLang((lang) => rooms.map((label) => localizeRoomPlaceLabel(label, dicts[lang].cleaning.buildingLabels)).join(" / "));
-    const base = autoFillContextFor({ ...booking, groupRooms: null }, building);
+    const localizedRooms = perLang((lang) => rooms.map((label) => localizeRoomPlaceLabel(label, buildingNames[lang])).join(" / "));
+    const base = autoFillContextFor({ ...booking, groupRooms: null }, building, buildingNames);
     return {
       ...base,
       room: localizedRooms,
@@ -215,8 +229,8 @@ export function autoFillContextFor(booking: AutoBooking, building: BuildingGuest
     checkOutDate: booking.checkOutDate,
     nights: nightsBetween(booking.checkInDate, booking.checkOutDate),
     guests: booking.guests,
-    building: booking.propertyName ? perLang((_lang, dict) => localizeBuildingName(booking.propertyName as string, dict.cleaning.buildingLabels)) : null,
-    room: booking.roomLabel ? perLang((_lang, dict) => localizeRoomPlaceLabel(booking.roomLabel as string, dict.cleaning.buildingLabels)) : null,
+    building: booking.propertyName ? perLang((lang) => localizeBuildingName(booking.propertyName as string, buildingNames[lang])) : null,
+    room: booking.roomLabel ? perLang((lang) => localizeRoomPlaceLabel(booking.roomLabel as string, buildingNames[lang])) : null,
     guestInfo: building?.guestInfo ?? null,
     sharedCodes:
       sharedCodes.length === 0
@@ -342,10 +356,11 @@ export function assembleAutoBookings(
   rows: readonly ReservationRowForAuto[],
   conversations: ReadonlyMap<string, ConversationHint>,
   buildings: ReadonlyMap<string, BuildingGuestInfo>,
+  catalogBuildings: AutoBuildings = EMPTY_AUTO_BUILDINGS,
 ): Map<string, LoadedBooking> {
   const perId = new Map<string, { booking: AutoBooking; group: string }>();
   for (const row of rows) {
-    const booking = toAutoBooking(row, conversations.get(providerBookingIdOf(row) ?? "") ?? null);
+    const booking = toAutoBooking(row, conversations.get(providerBookingIdOf(row) ?? "") ?? null, catalogBuildings);
     if (!booking) continue;
     const prev = perId.get(booking.providerBookingId);
     if (prev && !(prev.booking.status === "cancelled" && booking.status !== "cancelled")) continue;
@@ -375,7 +390,7 @@ export function assembleAutoBookings(
     }
     for (const booking of finalMembers) {
       const building = booking.propertyName ? (buildings.get(booking.propertyName) ?? null) : null;
-      out.set(booking.providerBookingId, { booking, ctx: autoFillContextFor(booking, building) });
+      out.set(booking.providerBookingId, { booking, ctx: autoFillContextFor(booking, building, catalogBuildings.names) });
     }
   }
   return out;
@@ -412,7 +427,7 @@ async function loadBookingsFromRows(
   const buildings = new Map((await loadBuildingGuestInfos(db, organizationId)).map((building) => [building.canonicalName, building]));
   const ids = rows.map(providerBookingIdOf).filter((id): id is string => !!id);
   const conversations = await loadConversationHints(db, organizationId, ids);
-  return assembleAutoBookings(rows, conversations, buildings);
+  return assembleAutoBookings(rows, conversations, buildings, autoBuildingsOf(await getOrgBuildingCatalog(organizationId)));
 }
 
 type RunRow = {

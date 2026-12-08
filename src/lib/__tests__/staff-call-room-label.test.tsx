@@ -6,6 +6,7 @@ import { BuildingNamesProvider } from "@/components/shared/building-names";
 import { roomsText } from "@/lib/checkin/staff-view";
 import type { StaffCallStay } from "@/lib/checkin/staff-call";
 import { getDictionary } from "@/lib/i18n";
+import { TEST_CLIENT_BUILDING_CATALOG, testBuildingNames } from "./fixtures/building-catalog";
 
 // 서버 렌더러는 포털을 그리지 못한다 — 패널 내용만 보면 되므로 그 자리에 그대로 그린다.
 vi.mock("react-dom", async (importOriginal) => ({
@@ -35,7 +36,7 @@ function renderSummary(locale: (typeof LOCALES)[number], value: StaffCallStay) {
   const dict = getDictionary(locale);
   return decode(
     renderToStaticMarkup(
-      <BuildingNamesProvider labels={dict.cleaning.buildingLabels}>
+      <BuildingNamesProvider catalog={TEST_CLIENT_BUILDING_CATALOG} locale={locale}>
         <StaySummary stay={value} copy={dict.checkinCall} />
       </BuildingNamesProvider>,
     ),
@@ -46,7 +47,7 @@ function renderPanel(locale: (typeof LOCALES)[number], value: StaffCallStay) {
   const dict = getDictionary(locale);
   return decode(
     renderToStaticMarkup(
-      <BuildingNamesProvider labels={dict.cleaning.buildingLabels}>
+      <BuildingNamesProvider catalog={TEST_CLIENT_BUILDING_CATALOG} locale={locale}>
         <PcCall
           call={{ id: "c1", propertyKey: value.propertyKey, deviceName: "T", step: "find", language: "en", ringDeadlineAt: "2026-11-06T00:00:45.000Z" }}
           copy={dict.checkinCall}
@@ -71,14 +72,14 @@ function renderPanel(locale: (typeof LOCALES)[number], value: StaffCallStay) {
 
 describe("모바일 시트 「방」 줄", () => {
   it.each(LOCALES)("%s — 건물 이름은 그 언어로, 방 번호는 한 번", (locale) => {
-    const building = getDictionary(locale).cleaning.buildingLabels.arakicho_a;
+    const building = testBuildingNames(locale).arakicho_a;
     const html = renderSummary(locale, stay());
     expect(html).toContain(`${building} · 101`);
     if (locale !== "ko") expect(html).not.toContain("아라키초");
   });
 
   it.each(LOCALES)("%s — 라벨에 건물 이름이 들어 있어도 한 번만", (locale) => {
-    const building = getDictionary(locale).cleaning.buildingLabels.arakicho_a;
+    const building = testBuildingNames(locale).arakicho_a;
     const html = renderSummary(locale, stay({ roomLabels: ["아라키초A 101"] }));
     expect(html).toContain(`${building} · 101`);
     expect(html.split(building)).toHaveLength(2);
@@ -86,7 +87,7 @@ describe("모바일 시트 「방」 줄", () => {
   });
 
   it.each(LOCALES)("%s — 독채는 건물 이름 하나", (locale) => {
-    const building = getDictionary(locale).cleaning.buildingLabels.okubo_a;
+    const building = testBuildingNames(locale).okubo_a;
     const html = renderSummary(locale, stay({ propertyKey: "okubo_a", roomLabels: ["오쿠보A"] }));
     expect(html.split(building)).toHaveLength(2);
     expect(html).not.toContain(`${building} ·`);
@@ -97,7 +98,7 @@ describe("모바일 시트 「방」 줄", () => {
 describe("PC 패널 「예약」 줄", () => {
   it.each(LOCALES)("%s — 건물 · 방 · 인원, 원문 없음", (locale) => {
     const dict = getDictionary(locale);
-    const building = dict.cleaning.buildingLabels.arakicho_a;
+    const building = testBuildingNames(locale).arakicho_a;
     const party = dict.checkinCall.partyN.replace("{n}", "2");
     const html = renderPanel(locale, stay({ roomLabels: ["아라키초A 101"] }));
     expect(html).toContain(`${building} · 101 · ${party}`);
@@ -107,7 +108,7 @@ describe("PC 패널 「예약」 줄", () => {
   it("독채는 건물 · 인원", () => {
     const dict = getDictionary("en");
     const html = renderPanel("en", stay({ propertyKey: "okubo_a", roomLabels: ["오쿠보A"] }));
-    expect(html).toContain(`${dict.cleaning.buildingLabels.okubo_a} · ${dict.checkinCall.partyN.replace("{n}", "2")}`);
+    expect(html).toContain(`${testBuildingNames("en").okubo_a} · ${dict.checkinCall.partyN.replace("{n}", "2")}`);
   });
 });
 
@@ -153,7 +154,7 @@ describe("방 미확인 문구", () => {
     const dict = getDictionary(locale);
     expect(dict.checkinCall.roomUnknown).toBeTruthy();
     expect(dict.checkinStaff.roomUnknown).toBeTruthy();
-    const building = dict.cleaning.buildingLabels.kabukicho;
+    const building = testBuildingNames(locale).kabukicho;
     const value = stay({ propertyKey: "kabukicho", roomLabels: ["(unknown)"] });
     const line = `${building} · ${dict.checkinCall.roomUnknown}`;
     expect(renderSummary(locale, value)).toContain(line);

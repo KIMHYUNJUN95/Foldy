@@ -4,6 +4,7 @@ import { logActivityAfterResponse } from "@/lib/activity-log";
 import type { ActivityChange } from "@/lib/activity-log-model";
 import { checkinPropertyName } from "@/lib/checkin/model";
 import type { Json } from "@/types/database";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 
 /**
  * 셀프 체크인 활동 로그(docs/product/57 §7 — 3단계 체크인). 체크인 자체 감사(`checkin.audit_log`)는 그대로 두고,
@@ -26,7 +27,7 @@ export async function logCheckinActivity(
     metadata?: Record<string, Json>;
   },
 ): Promise<void> {
-  const buildingName = options.propertyKey ? (checkinPropertyName(options.propertyKey) ?? null) : null;
+  const buildingName = options.propertyKey ? (checkinPropertyName(options.propertyKey, await getOrgBuildingCatalog(actor.organizationId)) ?? null) : null;
   await logActivityAfterResponse({
     organizationId: actor.organizationId,
     actorUserId: actor.userId,

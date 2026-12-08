@@ -59,3 +59,6 @@ next-env.d.ts
 
 # Beds24 invite code — 1회용, 교환 즉시 폐기됨 (scripts/dev/beds24-redeem-invite-code.mjs)
 .beds24-invite-code
+
+# 0-D 건물 시드 생성 결과 — 회사마다 다시 만든다(scripts/dev/generate-buildings-seed.ts)
+/scripts/dev/out/

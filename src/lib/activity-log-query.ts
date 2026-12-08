@@ -27,6 +27,7 @@ import { getDictionary, type Dictionary } from "@/lib/i18n";
 import { getOrgLocale } from "@/lib/org-locale";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /**
  * 활동 로그 읽기 — 목록(키셋 페이지) · 한 줄 자세히 · 내보내기 줄.
@@ -387,7 +388,7 @@ export async function loadActivityExport(
     truncated: rows.length > ACTIVITY_EXPORT_MAX,
     input: buildActivityExportInput(rows.slice(0, ACTIVITY_EXPORT_MAX), {
       dictionary,
-      buildingLabels: fullDictionary.cleaning.buildingLabels,
+      buildingLabels: await getSessionBuildingNames(session, meta.locale),
       currencyCode,
       statusLabels: fullDictionary.admin.reservationStatusLabels,
       orgName: meta.orgName,

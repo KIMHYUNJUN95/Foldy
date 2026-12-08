@@ -23,6 +23,7 @@ import { getDictionary } from "@/lib/i18n";
 import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 
 export async function getConversationAccessCodes(conversationId: string): Promise<ConversationAccessCodesResult> {
@@ -39,11 +40,12 @@ export async function getConversationAccessCodes(conversationId: string): Promis
     if (!conversation) return { ok: false, errorKey: "not_found" };
     const building = await loadBuildingGuestInfo(db, organizationId, conversation.property_name);
     const dict = getDictionary(session.user.preferredLanguage);
+    const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
     return {
       ok: true,
       codes: conversationAccessCodes(building, conversation.room_label, {
         shared: (access) => accessLabel(access, dict.mobile),
-        room: (roomLabel) => dict.guestMessages.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, dict.cleaning.buildingLabels)),
+        room: (roomLabel) => dict.guestMessages.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, buildingNames)),
       }),
     };
   } catch (error) {

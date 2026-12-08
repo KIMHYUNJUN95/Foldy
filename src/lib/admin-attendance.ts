@@ -49,6 +49,7 @@ import { resolveLocale } from "@/lib/i18n";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { chunk } from "@/lib/utils";
 import { isValidYm } from "@/lib/attendance-clock";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 type Service = ReturnType<typeof getSupabaseServiceClient>;
 
@@ -508,8 +509,9 @@ export async function getAdminAttendanceCorrections(
       .select("id, name, properties(display_name_ko, display_name_ja, display_name_en)")
       .eq("organization_id", session.organization.id)
       .in("id", siteIds);
+    const siteBuildingNames = await getOrgBuildingNames(session.organization.id, localeTag);
     for (const row of (sitesRes.data ?? []) as (AttendanceSiteDisplayRow & { id: string })[]) {
-      siteNameById.set(row.id, localizeAttendanceSiteName(row, localeTag));
+      siteNameById.set(row.id, localizeAttendanceSiteName(row, localeTag, siteBuildingNames));
     }
   }
 
@@ -1608,16 +1610,17 @@ export async function getAdminTransportReceiptsForUser(
   const allPaths = rawItems.flatMap((it) => it.images.map((img) => img.storagePath));
   const { urlByPath } = await signTransportReceiptPaths(service, allPaths);
 
+  const placeNames = await getOrgBuildingNames(session.organization.id, localeTag);
   const items: AdminReceiptItem[] = rawItems.map((it) => {
     const wc = it.workContext ?? {};
     return {
       itemId: it.id,
       usageDate: it.usageDate,
       amountYen: it.amountYen,
-      buildingLabel: wc.buildingLabel ? localizeStoredPlaceText(wc.buildingLabel, localeTag) : null,
+      buildingLabel: wc.buildingLabel ? localizeStoredPlaceText(wc.buildingLabel, localeTag, placeNames) : null,
       contextLabel: (() => {
         const label = wc.contextSummary ?? wc.taskLabel ?? wc.roomLabel ?? null;
-        return label ? localizeStoredPlaceText(label, localeTag) : null;
+        return label ? localizeStoredPlaceText(label, localeTag, placeNames) : null;
       })(),
       imageCount: it.images.length,
       imageUrls: it.images

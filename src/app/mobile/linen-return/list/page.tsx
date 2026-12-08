@@ -24,6 +24,7 @@ import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{ building?: string; created?: string; merged?: string }>;
@@ -77,8 +78,9 @@ export default async function LinenReturnListPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.linenReturn;
-  const buildingLabel = localizeBuildingName(building, dict.cleaning.buildingLabels);
+  const buildingLabel = localizeBuildingName(building, buildingNames);
 
   let loaded;
   try {
@@ -105,7 +107,7 @@ export default async function LinenReturnListPage({ searchParams }: PageProps) {
   const created = createdId ? records.find((r) => r.id === createdId) : undefined;
   const buildingOptions = allBuildings.map((name) => ({
     name,
-    label: localizeBuildingName(name, dict.cleaning.buildingLabels),
+    label: localizeBuildingName(name, buildingNames),
     monthCount: stats[name]?.count ?? 0,
   }));
 

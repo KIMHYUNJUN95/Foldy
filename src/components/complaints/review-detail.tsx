@@ -11,7 +11,7 @@ import { getDictionary } from "@/lib/i18n";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 import { haptic } from "@/lib/haptics";
 import { getCanonicalPropertyName, localizePropertyName } from "@/lib/room-label-normalization";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useRoomPlaceLabel, useBuildingLabels } from "@/components/shared/building-names";
 import {
   REVIEW_SCALE,
   parseReviewBreakdown,
@@ -55,7 +55,7 @@ export function ReviewDetail({
 }) {
   const dict = getDictionary(locale);
   const t = dict.complaints;
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = useBuildingLabels();
   const roomPlaceLabel = useRoomPlaceLabel();
   const router = useRouter();
 

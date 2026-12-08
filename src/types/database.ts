@@ -2969,6 +2969,92 @@ export type Database = {
         }
         Relationships: []
       }
+      buildings: {
+        Row: {
+          address_en: string | null
+          address_ja: string | null
+          address_ko: string | null
+          building_key: string
+          canonical_name: string
+          country_code: string | null
+          created_at: string
+          guest_keybox_visible: boolean
+          id: string
+          kind: string
+          lat: number | null
+          lng: number | null
+          map_style: Json
+          map_url: string | null
+          name_en: string | null
+          name_ja: string | null
+          name_ko: string | null
+          organization_id: string
+          property_client_id: string | null
+          sort_order: number
+          status: string
+          timezone: string | null
+          updated_at: string
+        }
+        Insert: {
+          address_en?: string | null
+          address_ja?: string | null
+          address_ko?: string | null
+          building_key: string
+          canonical_name: string
+          country_code?: string | null
+          created_at?: string
+          guest_keybox_visible?: boolean
+          id?: string
+          kind?: string
+          lat?: number | null
+          lng?: number | null
+          map_style?: Json
+          map_url?: string | null
+          name_en?: string | null
+          name_ja?: string | null
+          name_ko?: string | null
+          organization_id: string
+          property_client_id?: string | null
+          sort_order?: number
+          status?: string
+          timezone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address_en?: string | null
+          address_ja?: string | null
+          address_ko?: string | null
+          building_key?: string
+          canonical_name?: string
+          country_code?: string | null
+          created_at?: string
+          guest_keybox_visible?: boolean
+          id?: string
+          kind?: string
+          lat?: number | null
+          lng?: number | null
+          map_style?: Json
+          map_url?: string | null
+          name_en?: string | null
+          name_ja?: string | null
+          name_ko?: string | null
+          organization_id?: string
+          property_client_id?: string | null
+          sort_order?: number
+          status?: string
+          timezone?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "buildings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bug_reports: {
         Row: {
           closed_at: string | null
@@ -6995,6 +7081,7 @@ export type Database = {
       }
       properties: {
         Row: {
+          building_id: string | null
           created_at: string
           display_name_en: string | null
           display_name_ja: string | null
@@ -7011,6 +7098,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          building_id?: string | null
           created_at?: string
           display_name_en?: string | null
           display_name_ja?: string | null
@@ -7027,6 +7115,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          building_id?: string | null
           created_at?: string
           display_name_en?: string | null
           display_name_ja?: string | null
@@ -7043,6 +7132,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "properties_building_org_fkey"
+            columns: ["building_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "buildings"
+            referencedColumns: ["id", "organization_id"]
+          },
           {
             foreignKeyName: "properties_organization_id_fkey"
             columns: ["organization_id"]
@@ -7701,6 +7797,7 @@ export type Database = {
           name: string
           organization_id: string
           preferred_min_stay_room_id: string | null
+          property_client_id: string | null
           property_id: string
           room_label: string
           status: Database["public"]["Enums"]["room_status"]
@@ -7719,6 +7816,7 @@ export type Database = {
           name: string
           organization_id: string
           preferred_min_stay_room_id?: string | null
+          property_client_id?: string | null
           property_id: string
           room_label: string
           status?: Database["public"]["Enums"]["room_status"]
@@ -7737,6 +7835,7 @@ export type Database = {
           name?: string
           organization_id?: string
           preferred_min_stay_room_id?: string | null
+          property_client_id?: string | null
           property_id?: string
           room_label?: string
           status?: Database["public"]["Enums"]["room_status"]

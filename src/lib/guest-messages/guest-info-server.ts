@@ -3,14 +3,18 @@
  *
  * 권한은 부르는 쪽이 먼저 본다(읽기: 메시지 보기 · 답장, 저장: `property_info.edit`).
  * 저장은 **손님용 칸(`guest_info`)만** 쓴다 — 출입 코드 · 운영 메모는 건드리지 않는다. 버전은 `guest_info_updated_at`
- * (202611130003 트리거가 손님용 칸이 바뀔 때만 올린다). 줄이 아직 없으면 코드 기본값(출입 코드 포함)으로 만든다 —
- * 빈 출입 코드 목록으로 만들면 기본값이 사라진다(`property-operation-info-rules.ts` 규칙).
+ * (202611130003 트리거가 손님용 칸이 바뀔 때만 올린다). 줄이 아직 없으면 카탈로그 주소 · 빈 출입 코드로 만든다.
+ *
+ * 건물 목록은 회사 건물 카탈로그(`buildings`, 0-D ② 2026-12-07) — 전엔 코드에 박힌 우리 회사 건물 · 출입 번호 기본값이었다.
+ * 출입 번호는 저장된 줄(`property_operation_infos`)에서만 온다. 빈 회사 = 빈 목록.
  */
 
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PROPERTY_MAP_META, type PropertyAccessInfo, type PropertyMapMeta, type PropertyRoomCode } from "@/lib/property-map-links";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
+import { propertyMapMetaBase, type PropertyAccessInfo, type PropertyMapMeta, type PropertyRoomCode } from "@/lib/property-map-links";
 import { mergePropertyMapMeta, type PropertyOperationInfoOverride } from "@/lib/property-operation-info-rules";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { sanitizeGuestInfo, validateGuestInfoInput, type GuestInfo } from "@/lib/guest-messages/guest-info-model";
@@ -25,6 +29,8 @@ type Row = PropertyOperationInfoOverride & { guest_info: unknown; guest_info_upd
 
 export type BuildingGuestInfo = {
   canonicalName: string;
+  /** 주소(저장된 줄 → 카탈로그 순) — 서버 안에서만(도우미 지시문). */
+  address?: PropertyMapMeta["address"];
   guestInfo: GuestInfo;
   /** 손님용 칸 버전 — 저장할 때 「내가 본 버전」으로 다시 보낸다. null = 아직 저장 안 함. */
   guestInfoUpdatedAt: string | null;
@@ -66,6 +72,7 @@ function toBuilding(base: PropertyMapMeta, row: Row | null): BuildingGuestInfo {
   const merged = mergePropertyMapMeta(base, row ?? undefined);
   return {
     canonicalName: base.canonicalName,
+    address: merged.address,
     guestInfo: sanitizeGuestInfo(row?.guest_info),
     guestInfoUpdatedAt: row?.guest_info_updated_at ?? null,
     sharedAccess: merged.sharedAccess,
@@ -74,23 +81,29 @@ function toBuilding(base: PropertyMapMeta, row: Row | null): BuildingGuestInfo {
   };
 }
 
-/** 대화의 건물 이름(저장된 이름 · 별칭) → 건물 정보 기본값. 모르는 건물이면 null. */
-export function buildingBaseFor(propertyName: string | null): PropertyMapMeta | null {
+/** 대화의 건물 이름(저장된 이름 · 별칭) → 이 회사 건물 정보 바탕. 모르는 건물(다른 회사 포함)이면 null. */
+export function buildingBaseFor(
+  catalog: Pick<BuildingCatalog, "lookup">,
+  propertyName: string | null,
+): PropertyMapMeta | null {
   if (!propertyName?.trim()) return null;
-  const canonical = getCanonicalPropertyName(propertyName.trim());
-  return PROPERTY_MAP_META.find((item) => item.canonicalName === canonical) ?? null;
+  const building = catalog.lookup(propertyName.trim()) ?? catalog.lookup(getCanonicalPropertyName(propertyName.trim()));
+  return building ? propertyMapMetaBase(building) : null;
 }
 
-/** 모든 건물(코드 목록 순서). 읽기 실패면 던진다 — 옛 출입 코드를 보이지 않게(15 「건물 정보」). */
+/** 이 회사 모든 건물(카탈로그 순서, 보관 포함 — 예전 대화도 그 건물 정보를 쓴다). 읽기 실패면 던진다 — 옛 출입 코드를 보이지 않게(15 「건물 정보」). */
 export async function loadBuildingGuestInfos(db: Client, organizationId: string): Promise<BuildingGuestInfo[]> {
-  const { data, error } = await untyped(db).from("property_operation_infos").select(COLUMNS).eq("organization_id", organizationId);
+  const [catalog, { data, error }] = await Promise.all([
+    getOrgBuildingCatalog(organizationId),
+    untyped(db).from("property_operation_infos").select(COLUMNS).eq("organization_id", organizationId),
+  ]);
   if (error) throw new Error(`property info read failed: ${error.code ?? "unknown"}`);
   const rows = new Map(((data ?? []) as Row[]).map((row) => [row.canonical_name, row]));
-  return PROPERTY_MAP_META.map((base) => toBuilding(base, rows.get(base.canonicalName) ?? null));
+  return catalog.all.map(propertyMapMetaBase).map((base) => toBuilding(base, rows.get(base.canonicalName) ?? null));
 }
 
 export async function loadBuildingGuestInfo(db: Client, organizationId: string, propertyName: string | null): Promise<BuildingGuestInfo | null> {
-  const base = buildingBaseFor(propertyName);
+  const base = buildingBaseFor(await getOrgBuildingCatalog(organizationId), propertyName);
   if (!base) return null;
   const { data, error } = await untyped(db)
     .from("property_operation_infos")
@@ -109,7 +122,7 @@ export type SaveGuestInfoResult =
 
 /**
  * 손님용 칸 저장 — 화면이 본 버전(`expectedUpdatedAt`)일 때만.
- * - `null`: 손님용 칸을 아직 저장한 적 없는 화면. 줄이 없으면 만들고(기본 출입 코드와 함께), 있으면 `guest_info_updated_at is null` 일 때만 고친다.
+ * - `null`: 손님용 칸을 아직 저장한 적 없는 화면. 줄이 없으면 만들고(출입 코드는 빈 채로), 있으면 `guest_info_updated_at is null` 일 때만 고친다.
  * - 값: 그 버전일 때만 고친다. 0줄 → 누가 먼저 저장 → 충돌 + 최신 값.
  */
 export async function saveBuildingGuestInfo(
@@ -117,8 +130,10 @@ export async function saveBuildingGuestInfo(
   organizationId: string,
   input: { canonicalName: string; guestInfo: unknown; expectedUpdatedAt: string | null },
 ): Promise<SaveGuestInfoResult> {
-  const base = PROPERTY_MAP_META.find((item) => item.canonicalName === input.canonicalName);
-  if (!base) return { ok: false, error: "invalid_property" };
+  // 이 회사 카탈로그에 있는 건물만(다른 회사 · 없는 이름은 거절).
+  const building = (await getOrgBuildingCatalog(organizationId)).byCanonical.get(input.canonicalName);
+  if (!building) return { ok: false, error: "invalid_property" };
+  const base = propertyMapMetaBase(building);
   const checked = validateGuestInfoInput(input.guestInfo);
   if (!checked.ok) return { ok: false, error: checked.error };
   const value = checked.value as unknown as Json;

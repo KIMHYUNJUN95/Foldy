@@ -19,6 +19,7 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{ date?: string; endDate?: string; startDate?: string }>;
@@ -45,6 +46,7 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const datePreset = parseRequestDatePreset(params.date);
   const dateRange = parseRequestDateRange({
     endDate: params.endDate,
@@ -110,7 +112,7 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
             returnedEntry: dictionary.lostFound.returned.entry,
             disposedEntry: dictionary.lostFound.disposed.entry,
           }}
-          buildingLabels={dictionary.cleaning.buildingLabels}
+          buildingLabels={buildingNames}
           currentUserId={session.user.id}
           canDeleteAny={session.capabilities.includes("request.delete_any")}
           datePreset={datePreset}

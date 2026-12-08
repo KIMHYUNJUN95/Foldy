@@ -6,7 +6,8 @@ import {
 } from "@/lib/room-label-normalization";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { tokyoDateOf, tokyoToday, ymdShift } from "@/lib/tasks";
-import { getDictionary, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 /**
  * 현장 활동 — 투두 밖에서 **사용자가 확실하게 완료 처리한** 일을 완료·기록 탭과 업무일지에 얹기 위한
@@ -105,7 +106,7 @@ export async function getFieldActivities(opts: {
   const { organizationId, userId, locale } = opts;
   const tmpl = FIELD_TEMPLATE[locale] ?? FIELD_TEMPLATE.ko;
   // 방 라벨의 건물 부분은 한국어 정규 명칭으로 저장돼 있다 — 일지 · 기록에 찍을 때 보는 사람 언어로(2026-10-22).
-  const buildingLabels = getDictionary(locale).cleaning.buildingLabels;
+  const buildingLabels = await getOrgBuildingNames(organizationId, locale);
   const place = (room: string) => localizeRoomPlaceLabel(room, buildingLabels);
   const since = ymdShift(tokyoToday(), -WINDOW_DAYS);
   const sinceIso = new Date(`${since}T00:00:00+09:00`).toISOString();

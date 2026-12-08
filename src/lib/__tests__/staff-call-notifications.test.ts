@@ -8,6 +8,7 @@ import { resolveCheckinNotificationLink } from "@/lib/checkin/staff-call";
 import { buildNotificationViews } from "@/lib/notifications/brief";
 import { getNotificationDisplay, notificationTypeLabel } from "@/lib/notifications/display";
 import type { NotificationRow } from "@/lib/notifications/types";
+import { TEST_BUILDING_CATALOG, testBuildingNames } from "./fixtures/building-catalog";
 
 // 새 알림 3종의 글 · 눌렀을 때 — docs/product/46 §4, docs/product/14.
 const row = (type: string, payload: Record<string, unknown>) =>
@@ -31,12 +32,13 @@ const payload = { callId: "c1", stayId: "s1", propertyKey: "arakicho_a" };
 
 describe("문구", () => {
   it.each(TYPES.flatMap((type) => LOCALES.map((locale) => [type, locale] as const)))("%s · %s — 건물 이름이 그 언어로, 빈 문구 없음", (type, locale) => {
-    const display = getNotificationDisplay(row(type, payload), locale);
+    const buildings = { catalog: TEST_BUILDING_CATALOG, names: testBuildingNames(locale) };
+    const display = getNotificationDisplay(row(type, payload), locale, buildings);
     expect(display.title).toBeTruthy();
     expect(display.body).not.toContain("{building}");
     expect(display.body).not.toContain("arakicho_a");
     expect(notificationTypeLabel(type, locale)).toBeTruthy();
-    const { views } = buildNotificationViews([row(type, payload)], { locale });
+    const { views } = buildNotificationViews([row(type, payload)], { locale, buildings });
     expect(views[0].title).toBe(display.title);
     expect(views[0].object).not.toContain("arakicho_a");
   });

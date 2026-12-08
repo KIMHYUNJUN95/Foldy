@@ -22,6 +22,7 @@ import {
 } from "@/lib/room-label-normalization";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{ month?: string; staff?: string; status?: string; building?: string }>;
@@ -57,6 +58,7 @@ export default async function CleaningRecordsPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
 
   const canViewOthers = session.capabilities.includes("cleaning.read_all");
   const monthKey = /^\d{4}-\d{2}$/.test(params.month ?? "")
@@ -77,7 +79,7 @@ export default async function CleaningRecordsPage({ searchParams }: PageProps) {
   const buildingOptions = Array.from(new Set((roomCatalog ?? []).map((i) => i.propertyName)))
     .filter((name) => !isExcludedOperationalProperty(name))
     .sort((a, b) => a.localeCompare(b, "ko"))
-    .map((name) => ({ value: name, label: localizePropertyName(name, dict.cleaning.buildingLabels) }));
+    .map((name) => ({ value: name, label: localizePropertyName(name, buildingNames) }));
   const buildingFilter = buildingOptions.some((b) => b.value === params.building)
     ? params.building
     : undefined;
@@ -99,7 +101,7 @@ export default async function CleaningRecordsPage({ searchParams }: PageProps) {
       : Promise.resolve([]),
   ]);
 
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = buildingNames;
   const roomSuffix = dict.cleaning.records.roomSuffix;
   // 번호가 있는 방은 "아라키초B 202호", 통째로 쓰는 유닛(오쿠보)은 건물 이름만.
   const roomTitle = (buildingName: string | null, roomLabel: string): string => {

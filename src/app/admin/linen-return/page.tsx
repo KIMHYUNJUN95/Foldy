@@ -9,7 +9,8 @@ import {
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { clampLinenRange } from "@/lib/linen-return-rules";
 import { isValidIsoDate } from "@/lib/linen-returns";
-import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
+import { getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // Admin · 리넨 반품 — 사이드바 「비품 · 리넨」 줄의 두 번째 탭(0-H 3/4, 주소 그대로) — 사무실 기록 관리 콘솔. 현장(모바일)에서 등록된 반품 기록을 확인하고
 // 수정 · 삭제한다. 신규 등록은 모바일 전용이므로 이 화면에는 등록 경로가 없다.
@@ -38,7 +39,7 @@ export default async function AdminLinenReturnPage({
     session,
     from,
     to,
-    getDictionary(locale).cleaning.buildingLabels,
+    (await getSessionBuildingNames(session, locale)),
   );
 
   const title = getLocalizedText(localizedNavigationLabels.admin.orders, locale);

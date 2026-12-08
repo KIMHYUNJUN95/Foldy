@@ -1,6 +1,6 @@
 import { getBeds24Cooldown } from "@/lib/beds24/sync-locks";
 import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
-import { getDictionary, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n";
 import {
   buildBlockSendEntry,
   buildJobSendEntry,
@@ -22,6 +22,7 @@ import type { CellHistory } from "@/lib/ops-price-history";
 import { resolveRecentRange } from "@/lib/ops-recent-bookings-range";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 /**
  * 판매 캘린더 **읽기** — 서버 액션 큐 밖(GET Route Handler)에서 돈다(2026-10-19).
@@ -81,7 +82,7 @@ type RoomNameRow = {
  * 언어로 — 언어는 **서버가 세션에서** 정한다(클라이언트가 넘기지 않는다).
  */
 export async function readRoomNames(session: { organization: { id: string }; user: { preferredLanguage: Locale } }) {
-  const buildingLabels = getDictionary(session.user.preferredLanguage).cleaning.buildingLabels as Record<string, string>;
+  const buildingLabels = (await getOrgBuildingNames(session.organization.id, session.user.preferredLanguage));
   const result = await getSupabaseServiceClient()
     .from("rooms")
     .select("id, external_room_id, room_label, properties(name)")

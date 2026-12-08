@@ -56,6 +56,7 @@ import {
   localizeRoomPlaceLabel,
 } from "@/lib/room-label-normalization";
 import { PLATFORMS, type ComplaintPlatform } from "@/components/complaints/cx-platform";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /** 콘솔 주소의 쿼리 그대로(`ComplaintsConsole` 의 `query`). 서버가 하나씩 다시 검증한다. */
 export type ComplaintsExportQuery = Record<string, string>;
@@ -116,7 +117,7 @@ async function guard(): Promise<{ ok: true; session: AppSession } | { ok: false 
 
 async function reviewsSheet(session: AppSession, query: ComplaintsExportQuery, meta: AdminExportMeta): Promise<Built> {
   const copy = getDictionary(meta.locale).complaints;
-  const buildingLabels = getDictionary(meta.locale).cleaning.buildingLabels;
+  const buildingLabels = (await getSessionBuildingNames(session, meta.locale));
   const { from, to } = rangeOf(query);
   const provider = query.provider === "airbnb" || query.provider === "booking" ? query.provider : undefined;
 
@@ -201,7 +202,7 @@ async function reviewsSheet(session: AppSession, query: ComplaintsExportQuery, m
 
 async function manualSheet(session: AppSession, query: ComplaintsExportQuery, meta: AdminExportMeta): Promise<Built> {
   const copy = getDictionary(meta.locale).complaints;
-  const buildingLabels = getDictionary(meta.locale).cleaning.buildingLabels;
+  const buildingLabels = (await getSessionBuildingNames(session, meta.locale));
   const status = query.st === "open" || query.st === "done" ? query.st : "all";
   const platform = query.mp?.trim() || "all";
   const author = query.author?.trim() || "all";

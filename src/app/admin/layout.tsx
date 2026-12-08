@@ -6,6 +6,7 @@ import { canViewBeds24Credit } from "@/lib/beds24/credit-access";
 import { getBeds24CreditSnapshot } from "@/lib/beds24/credit-usage-read";
 import { StaffCallHost } from "@/components/checkin-call/staff-call-host";
 import { BuildingNamesProvider } from "@/components/shared/building-names";
+import { getSessionBuildingCatalog, toClientBuildingCatalog } from "@/lib/buildings/catalog";
 import { mergeAdminSectionBadges } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -37,6 +38,8 @@ function nowMs() {
 // 진입 모션은 레이아웃에, 내용보다 앞(스크립트가 콘솔 HTML 보다 먼저 돈다) — 어느 관리자 화면에서 새로고침 · 다시 접속해도 나오고, 콘솔 안 이동 땐 레이아웃이 그대로라 다시 안 나온다.
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await getCurrentAppSession();
+  // 회사 건물 카탈로그(0-D ②) — 화면이 `useBuildingName()` 등으로 이름 · 순서 · 지도를 읽는다. 빈 회사면 빈 목록.
+  const buildingCatalog = toClientBuildingCatalog(await getSessionBuildingCatalog(session));
   const dictionary = getDictionary(session?.user.preferredLanguage ?? "ko");
   const inOrg = Boolean(session && session.organization.id !== "platform");
   const creditEnabled = canViewBeds24Credit(session);
@@ -64,7 +67,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {/* 합친 메뉴(0-H) 줄 숫자 = 이 사람에게 보이는 탭 숫자 합. */}
       <AdminNavBadgesProvider badges={mergeAdminSectionBadges(navBadges, session)}>
         <Beds24CreditProvider enabled={creditEnabled} initial={creditSnapshot} serverNow={nowMs()}>
-          <BuildingNamesProvider labels={dictionary.cleaning.buildingLabels}>
+          <BuildingNamesProvider catalog={buildingCatalog} locale={session?.user.preferredLanguage ?? "ko"}>
             {children}
             {/* 직원 통화 받기(docs/product/46 §6) — 레이아웃에 붙여 화면을 옮겨도 통화가 이어진다. */}
             {session && hasOrganizationContext(session) && session.capabilities.includes("checkin.call") ? (

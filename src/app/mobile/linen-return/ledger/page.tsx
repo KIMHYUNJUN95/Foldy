@@ -22,6 +22,7 @@ import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{
@@ -78,8 +79,9 @@ export default async function LinenReturnLedgerPage({ searchParams }: PageProps)
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.linenReturn;
-  const buildingLabel = localizeBuildingName(building, dict.cleaning.buildingLabels);
+  const buildingLabel = localizeBuildingName(building, buildingNames);
 
   const current = getCurrentTokyoYearMonth();
   const startDate = (params.startDate ?? "").trim();

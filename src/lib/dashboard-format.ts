@@ -1,6 +1,5 @@
 import { tokyoDateOf, ymdShift } from "@/lib/tokyo-date";
 import {
-  CANONICAL_TO_BUILDING_KEY,
   localizeBuildingName,
   localizeRoomPlaceLabel,
 } from "@/lib/room-label-normalization";
@@ -21,7 +20,8 @@ export function resolveCleaningTaskLabel(
 /** 「건물 객실」 세션 라벨을 방 번호 · 건물 이름(보는 사람 언어)으로 나눈다. 방이 하나뿐인 건물은 room 이 빈 글자. */
 export function splitSessionRoomLabel(label: string, buildingLabels: Record<string, string>): { building: string; room: string } {
   const trimmed = label.trim();
-  const canonical = Object.keys(CANONICAL_TO_BUILDING_KEY)
+  // 건물 이름 표(회사 카탈로그 — 정식 · 다른 언어 이름, 0-D ②)에서 가장 긴 이름부터 맞춘다(공백 든 이름 「… Hotel 201」).
+  const canonical = Object.keys(buildingLabels)
     .sort((a, b) => b.length - a.length)
     .find((name) => trimmed === name || trimmed.startsWith(`${name} `));
   if (canonical) {

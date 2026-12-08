@@ -18,6 +18,7 @@ import type {
   AttendanceCorrectionReason,
   AttendanceCorrectionStatus,
 } from "@/lib/attendance";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 const TZ = "Asia/Tokyo";
 
@@ -54,9 +55,10 @@ export async function listActiveAttendanceSites(
     .eq("organization_id", organizationId)
     .eq("is_active", true)
     .order("created_at", { ascending: false });
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
   return ((res.data ?? []) as (AttendanceSiteDisplayRow & { id: string })[]).map((site) => ({
     id: site.id,
-    name: localizeAttendanceSiteName(site, locale),
+    name: localizeAttendanceSiteName(site, locale, siteBuildingNames),
   }));
 }
 
@@ -101,8 +103,9 @@ export async function getSessionCorrectionContext(
       .eq("organization_id", organizationId)
       .eq("id", s.clock_in_site_id)
       .maybeSingle();
+    const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
     const site = siteRes.data as AttendanceSiteDisplayRow | null;
-    siteName = site ? localizeAttendanceSiteName(site, locale) : null;
+    siteName = site ? localizeAttendanceSiteName(site, locale, siteBuildingNames) : null;
   }
 
   return {
@@ -210,10 +213,11 @@ async function toRequestView(
   const targetDate = od ?? row.target_date ?? null;
   const targetDateLabel = targetDate ? dateLabelOf(targetDate, locale) : null;
 
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
   const desiredSiteName =
     siteRes && "data" in siteRes
       ? siteRes.data
-        ? localizeAttendanceSiteName(siteRes.data as AttendanceSiteDisplayRow, locale)
+        ? localizeAttendanceSiteName(siteRes.data as AttendanceSiteDisplayRow, locale, siteBuildingNames)
         : null
       : null;
 

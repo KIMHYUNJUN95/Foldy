@@ -23,7 +23,8 @@ import {
 import { bookDateOf, cancelInstantOf, originalAmountOf, type AutomationReservation } from "@/lib/automation/reservation-fields";
 import { computeNextWake, isScheduledSendDue, nextScheduledSend, tokyoClock } from "@/lib/automation/schedule";
 import { dictionaries } from "@/lib/i18n";
-import { CALENDAR_BUILDING_ORDER, getCanonicalPropertyName } from "@/lib/room-label-normalization";
+import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
+import { TEST_BUILDING_ORDER as CALENDAR_BUILDING_ORDER } from "./fixtures/building-catalog";
 
 /**
  * 자동화 — 저쪽(STAY ARI Manager `slackReports.js`) 규칙 재현과 시각 계산.

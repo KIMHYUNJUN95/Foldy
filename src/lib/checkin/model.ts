@@ -1,4 +1,5 @@
-import { CALENDAR_BUILDING_ORDER, CANONICAL_TO_BUILDING_KEY } from "@/lib/room-label-normalization";
+import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
+import { isExcludedOperationalProperty } from "@/lib/room-label-normalization";
 import { tokyoToday } from "@/lib/tokyo-date";
 
 // 셀프 체크인 직원 화면의 판정 · 표시 규칙(DB 없음). 서버 · 클라이언트 모두 import 할 수 있다. docs/engineering/16 §4-1.
@@ -57,13 +58,25 @@ export type CheckinArrivalSummary = {
 };
 
 // ── 건물 ────────────────────────────────────────────────────────────────────
-// 사노는 태블릿이 없어 stay 를 만들지 않는다(apps/checkin sync/plan.ts `EXCLUDED_PROPERTY_KEYS`).
-export const CHECKIN_PROPERTIES: readonly { key: string; name: string }[] = CALENDAR_BUILDING_ORDER.filter(
-  (name) => name !== "사노",
-).map((name) => ({ key: CANONICAL_TO_BUILDING_KEY[name], name }));
+// 회사 건물 카탈로그에서(0-D ②, 2026-12-07 — 전엔 우리 건물 상수). 고르기 목록은 활성 건물, 이름 찾기는 보관 건물도 본다
+// (예전 체크인 기록 이름이 깨지지 않게). 빈 회사 = 빈 목록 · 이름 없음.
+// 운영에서 뺀 건물(`isExcludedOperationalProperty` — 옛 이름 규칙, 태블릿 없음 · apps/checkin sync/plan.ts `EXCLUDED_PROPERTY_KEYS`)은
+// 예전처럼 고를 수 없다. 회사 설정 깃발로 옮기는 건 다음 단계(17c ② 「남은 것」).
+export type CheckinProperty = { key: string; name: string };
 
-export function checkinPropertyName(propertyKey: string): string | null {
-  return CHECKIN_PROPERTIES.find((property) => property.key === propertyKey)?.name ?? null;
+export function checkinPropertiesOf(catalog: Pick<BuildingCatalog, "list">): CheckinProperty[] {
+  return catalog.list
+    .filter((building) => !isExcludedOperationalProperty(building.canonicalName))
+    .map((building) => ({ key: building.key, name: building.canonicalName }));
+}
+
+export function checkinPropertyName(propertyKey: string, catalog: Pick<BuildingCatalog, "byKey">): string | null {
+  return catalog.byKey.get(propertyKey)?.canonicalName ?? null;
+}
+
+/** 고르기 · 저장 검사 — 활성 건물 키만. */
+export function isCheckinPropertyKey(propertyKey: string, catalog: Pick<BuildingCatalog, "list">): boolean {
+  return checkinPropertiesOf(catalog).some((property) => property.key === propertyKey);
 }
 
 // ── 날짜 ────────────────────────────────────────────────────────────────────

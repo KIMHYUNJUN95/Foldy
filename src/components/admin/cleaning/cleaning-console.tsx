@@ -24,14 +24,14 @@ import {
 } from "@/app/admin/cleaning/actions";
 import { roomStatusOf } from "@/components/admin/cleaning/cleaning-console-shared";
 import "./cleaning-console.css";
-import { BUILDING_ORDER, nowLabelTokyo, type BuildingKey, type CleaningTaskType } from "./cleaning-console-data";
+import { cleaningBuildingOrder, nowLabelTokyo, type BuildingKey, type CleaningTaskType } from "./cleaning-console-data";
 import { buildConsoleCopy, buildStaffDirectory } from "./cleaning-console-shared";
 import type { HistoryCompletionFilter, HistorySessionStatusFilter } from "./cleaning-history-board";
 import { TodayBoard } from "./cleaning-today-board";
 import { HistoryBoard } from "./cleaning-history-board";
 import { CleaningDetailPanel } from "./cleaning-detail-panel";
 import { CleaningForceCompleteModal, type ForceCompleteResult } from "./cleaning-force-complete-modal";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useRoomPlaceLabel, useBuildingCatalog, useBuildingLabels } from "@/components/shared/building-names";
 
 type CleaningConsoleProps = {
   locale: Locale;
@@ -82,7 +82,9 @@ export function CleaningConsole({
   const router = useRouter();
   const dictionary = getDictionary(locale);
   const t = useMemo(() => buildConsoleCopy(dictionary), [dictionary]);
-  const buildingLabels = dictionary.cleaning.buildingLabels;
+  const buildingLabels = useBuildingLabels();
+  const buildingCatalog = useBuildingCatalog();
+  const buildingOrder = useMemo(() => cleaningBuildingOrder(buildingCatalog), [buildingCatalog]);
   const shared = dictionary.admin.shared;
   const { toast, showToast, showActionToast, dismiss, setPaused } = useAdminToast();
 
@@ -408,7 +410,7 @@ export function CleaningConsole({
               value={propFilter}
               onChange={(v) => setPropFilter(v as BuildingKey | "all")}
               ariaLabel={t.building}
-              options={[{ value: "all", label: t.allProp }, ...BUILDING_ORDER.map((b) => ({ value: b, label: buildingLabels[b] ?? b }))]}
+              options={[{ value: "all", label: t.allProp }, ...buildingOrder.map((b) => ({ value: b, label: buildingLabels[b] ?? b }))]}
             />
             <AdmDropdown
               size="sm"

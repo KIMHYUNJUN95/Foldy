@@ -7,6 +7,7 @@ import {
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
 import { localizePropertyName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{
@@ -51,8 +52,9 @@ export default async function AdminCalendarPrintPage({ searchParams }: PageProps
   const [session, params] = await Promise.all([requireAdminSession(), searchParams]);
   const data = await getAdminCalendarDashboardData(session, params);
   const dictionary = getDictionary(data.locale);
+  const buildingNames = await getSessionBuildingNames(session, data.locale);
   const copy = dictionary.admin.calendar;
-  const buildingLabels = dictionary.cleaning.buildingLabels;
+  const buildingLabels = buildingNames;
   const rangeStart = `${data.selectedMonth}-01`;
   const rangeEndExclusive = `${data.nextMonth}-01`;
   const backHref = `/admin/calendar?${new URLSearchParams({

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => state.after.push(fn) }));
 // 활동 로그(응답 뒤 기록)는 따로 테스트한다 — 여기서는 발송 작업의 after 만 센다.

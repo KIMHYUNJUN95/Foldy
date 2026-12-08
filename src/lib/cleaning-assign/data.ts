@@ -14,7 +14,7 @@ import {
 import { createSharedRoomReads, loadAddBlockedRoomKeys, loadAssignDayRooms, loadUsualByRoomKey, loadDaySessionRows, loadRangeDayRooms, loadStayKeysOrEmpty } from "@/lib/cleaning-assign/rooms";
 import { activeDeferUntil,
   cleanedRoomCount,
-  compareAssignRooms,
+  assignRoomComparator,
   countOpenRooms,
   ghostAssignRoom,
   canAddRoom,
@@ -36,6 +36,8 @@ import { leftAfterSuggest, shortRoomKeys, suggestAssignments, type SuggestPerson
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
 /**
  * 청소 배정 — 화면들이 쓰는 데이터. 모든 읽기는 service-role(표가 RLS 정책 없음) — **호출하는 쪽이 권한 키를 먼저 확인**한다
@@ -459,6 +461,7 @@ async function loadMonthWorkDays(
 }
 
 async function buildDay(supabase: Client, organizationId: string, date: string, viewerId: string): Promise<DayBuild> {
+  const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const [rooms, members, profiles, settings, fixedTiers, assignments, applications, daySessions, heldForAdd, usualByRoomKey] = await Promise.all([
     loadAssignDayRooms(supabase, organizationId, date, viewerId),
     loadFieldMembers(supabase, organizationId),
@@ -816,6 +819,7 @@ export async function loadMyShift(
   ym: string,
   today: string,
 ): Promise<{ days: MyShiftDay[]; upcoming: MyShiftDetail[]; details: MyShiftDetail[]; summary: { applied: number; assigned: number } }> {
+  const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const days = monthDays(ym);
   const from = days[0] < today ? days[0] : today;
   const to = addDays(today, 7) > days.at(-1)! ? addDays(today, 7) : days.at(-1)!;
@@ -941,6 +945,7 @@ export async function loadTodayRooms(
   cancelled: boolean;
   tomorrow: { date: string; state: ShiftDayState; rooms: number };
 }> {
+  const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const tomorrow = addDays(date, 1);
   const shared = createSharedRoomReads(supabase, organizationId, date, tomorrow);
   const [dayRooms, assign, apps, tomorrowPlans, stayKeys, todayRecords, tomorrowRecords] = await Promise.all([
@@ -1096,6 +1101,7 @@ export async function loadSettingsView(
   roomOptions: Array<{ roomKey: string; propertyName: string; roomLabel: string }>,
   ownerId: string,
 ): Promise<SettingsView> {
+  const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const [settings, members, profiles, fixed, roomSettings] = await Promise.all([
     loadAssignSettings(supabase, organizationId, ownerId),
     loadFieldMembers(supabase, organizationId),

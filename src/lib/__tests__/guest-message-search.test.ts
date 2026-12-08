@@ -19,13 +19,13 @@ import {
 } from "@/lib/guest-messages/inbox-search";
 import { escapeLikePattern, phoneLikePattern } from "@/lib/guest-search";
 import { searchInbox } from "@/lib/guest-messages/inbox-server";
-import { dictionaries } from "@/lib/i18n";
+import { TEST_BUILDING_RECORDS } from "./fixtures/building-catalog";
 
 /** 손님 메시지 검색(47 §5-10) — 검색어 다듬기 · 찾는 곳별 판정 · 코드 가리기 · 조직 범위 · 순서 · 50개. */
 
-const LABELS = Object.values(dictionaries).map((d) => d.cleaning.buildingLabels as Record<string, string>);
+const LABELS = TEST_BUILDING_RECORDS;
 const NOW = new Date("2026-11-18T03:00:00.000Z");
-const base = { labelSets: LABELS, canSeeCodes: true, codes: [] as string[], now: NOW };
+const base = { buildings: LABELS, canSeeCodes: true, codes: [] as string[], now: NOW };
 
 function rpcRow(id: string, patch: Partial<SearchRpcRow> = {}): SearchRpcRow {
   return {

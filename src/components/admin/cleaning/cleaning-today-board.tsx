@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { Check, Search } from "lucide-react";
 import type { AdminCleaningTask, AdminSettingTarget } from "@/lib/admin-cleaning";
 import { consoleWhoIds } from "@/lib/cleaning-assign/room-rules";
-import { BUILDING_ORDER, durationMin, elapsedMin, type BuildingKey, type CleaningTaskType } from "./cleaning-console-data";
+import { cleaningBuildingOrder, durationMin, elapsedMin, type BuildingKey, type CleaningTaskType } from "./cleaning-console-data";
 import {
   CancelledBadge,
   ReportBadges,
@@ -23,7 +23,7 @@ import {
   staffLabelOf,
   typeLabel,
 } from "./cleaning-console-shared";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useBuildingCatalog, useRoomPlaceLabel } from "@/components/shared/building-names";
 
 type TodayBoardProps = {
   tasks: AdminCleaningTask[];
@@ -136,8 +136,9 @@ function BuildingSections(props: {
   onSelect: (id: string) => void;
 }) {
   const { tasks, t, locale, buildingLabels, staffDirectory, propFilter, selectedId, onSelect } = props;
+  const buildingOrder = cleaningBuildingOrder(useBuildingCatalog());
 
-  // 먼저 알려진 BuildingKey 로 묶는다 (고정 운영 순서). 7개 표준 건물 중 어느 것으로도
+  // 먼저 알려진 BuildingKey 로 묶는다 (회사 건물 순서). 카탈로그 활성 건물 중 어느 것으로도
   // 해석되지 않은 방 라벨의 작업은 자기 그룹을 갖고 뒤에 붙으며,
   // 원래 프로퍼티 이름을 키로 삼아 실제 데이터에서 방이 조용히 빠지지 않게 한다.
   const knownGroups = new Map<BuildingKey, AdminCleaningTask[]>();
@@ -155,7 +156,7 @@ function BuildingSections(props: {
   }
 
   const sections: { key: string; label: string; items: AdminCleaningTask[] }[] = [];
-  for (const b of BUILDING_ORDER) {
+  for (const b of buildingOrder) {
     if (propFilter !== "all" && b !== propFilter) continue;
     const items = knownGroups.get(b);
     if (items?.length) sections.push({ key: b, label: buildingLabels[b] ?? b, items });

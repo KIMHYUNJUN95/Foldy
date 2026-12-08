@@ -11,6 +11,7 @@ import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
 import { zonedToday } from "@/lib/zoned-date";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // 모바일 · 로그(활동 기록) — 폰 목록 · 폴드 표 · 태블릿 목록|자세히. 보기 권한 `activity_log.view` 는 서버가 확인한다
 // (조회 함수도 다시 확인). 거르기는 주소에서 읽는다(PC 와 같은 키). docs/product/57-activity-log.md §9.
@@ -34,6 +35,7 @@ export default async function MobileActivityLogPage({
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const title = getLocalizedText(localizedNavigationLabels.mobile.activityLog, locale);
 
   if (!session.capabilities.includes("activity_log.view")) {
@@ -60,7 +62,7 @@ export default async function MobileActivityLogPage({
   return (
     <MobileShell activeItem="activity-log" badges={navBadges} title={title} wide>
       <ActivityLogMobile
-        buildingLabels={dictionary.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         currencyCode={orgLocale?.currencyCode ?? null}
         filters={filters}
         initialCursor={list.ok ? list.nextCursor : null}

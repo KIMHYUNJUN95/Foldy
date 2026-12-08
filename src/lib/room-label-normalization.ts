@@ -1,4 +1,5 @@
-﻿import type { ActiveRoomCatalogItem } from "@/lib/rooms";
+﻿import type { BuildingNames } from "@/lib/buildings/catalog-model";
+import type { ActiveRoomCatalogItem } from "@/lib/rooms";
 
 function normalizeKey(value: string) {
   return value
@@ -59,76 +60,79 @@ function isOkuboC(propertyName: string) {
   return matchesOkubo(propertyName, "c(?:c|kr|(?![a-z]))");
 }
 
-/** 정규 한국어 숙소 이름을 안정적인 i18n 건물 키로 매핑한다. */
-export const CANONICAL_TO_BUILDING_KEY: Record<string, string> = {
-  // 참고: 값은 dictionary.cleaning.buildingLabels 의 키와 일치해야 한다
-  아라키초A: "arakicho_a",
-  아라키초B: "arakicho_b",
-  가부키초: "kabukicho",
-  다카다노바바: "takadanobaba",
-  오쿠보A: "okubo_a",
-  오쿠보B: "okubo_b",
-  오쿠보C: "okubo_c",
-  // 2026-09-29 — 판매 캘린더 이력(건물 이름을 보는 사람 언어로)에서 빠져 있던 두 건물.
-  "STAY ARI Apartment Hotel": "stay_ari",
-  사노: "sano",
-};
-
-/** 정규 숙소 이름을 로케일에 맞는 표시 라벨로 바꾼다. */
-export function localizePropertyName(
-  canonicalPropertyName: string,
-  buildingLabels: Record<string, string>,
-): string {
-  const key = CANONICAL_TO_BUILDING_KEY[canonicalPropertyName];
-  return (key ? buildingLabels[key] : undefined) ?? canonicalPropertyName;
-}
-
 /**
- * 아무 표기(`가부키초` · `歌舞伎町` · `Kabukicho` · 대소문자 섞임)로 들어온 건물 이름을 보는 사람 언어로(2026-10-22).
- * DB · 집계는 한국어 정규 명칭(`아라키초A`)을 들고 다니므로 **화면에 그릴 때마다** 이걸 거친다 — 그대로 그리면
- * 일본어 · 영어 화면에 한국어가 남는다. 모르는 건물은 들어온 이름 그대로.
+ * 이 매처가 아는 기준 이름 — **매처 내부 전용**(0-D 결정 5: 정규식 매처는 남긴다). 방 키 · 세션 라벨 풀기에만 쓴다.
+ * 건물 목록 · 순서 · 키 · 화면 이름은 회사 데이터(`buildings`, `src/lib/buildings/catalog.ts`)에서 읽는다.
  */
-export function localizeBuildingName(rawPropertyName: string, buildingLabels: Record<string, string>): string {
-  return localizePropertyName(getCanonicalPropertyName(rawPropertyName), buildingLabels);
-}
-
-/**
- * 「건물 객실」 한 덩어리 라벨(`아라키초A 201` · 독채는 `오쿠보A` 하나)의 건물 부분만 보는 사람 언어로(2026-10-22).
- * 청소 세션 라벨 · 현장 활동 · 일지처럼 건물과 방이 한 글자열로 저장된 자리에 쓴다. 모르는 건물이면 그대로.
- */
-export function localizeRoomPlaceLabel(label: string, buildingLabels: Record<string, string>): string {
-  const trimmed = label.trim();
-  const space = trimmed.indexOf(" ");
-  const head = space === -1 ? trimmed : trimmed.slice(0, space);
-  const key = CANONICAL_TO_BUILDING_KEY[getCanonicalPropertyName(head)];
-  const localized = key ? buildingLabels[key] : undefined;
-  if (!localized) return trimmed;
-  return space === -1 ? localized : `${localized} ${trimmed.slice(space + 1)}`;
-}
-
-/**
- * 캘린더 세로축의 **건물 순서**. 가나다순이 아니라 **운영 순서**다.
- *
- * 전에는 두 캘린더가 각자 목록을 들고 있었고(어드민은 `PROPERTY_MAP_META` 에서 파생,
- * 모바일은 파일 안에 리터럴), **둘 다 스테이아리와 사노가 빠져 있었다.** 목록에 없는
- * 건물은 `localeCompare` 로 뒤에 붙으므로 스테이아리가 오쿠보 뒤로 밀려 있었다.
- * 현장 기준으로는 **가부키초 바로 뒤**가 맞고 **사노가 맨 뒤**다(2026-09-25 사용자 확인).
- *
- * `PROPERTY_MAP_META` 는 지도 링크가 있는 7개뿐이라 순서의 근거가 될 수 없다 —
- * 그래서 여기에 전부 적는다. 건물이 늘면 여기에 넣어야 하고, 빠뜨리면
- * `room-label-normalization.test.ts` 가 잡는다.
- */
-export const CALENDAR_BUILDING_ORDER: readonly string[] = [
+const MATCHER_CANONICAL_NAMES: readonly string[] = [
   "아라키초A",
   "아라키초B",
   "가부키초",
-  "STAY ARI Apartment Hotel",
   "다카다노바바",
   "오쿠보A",
   "오쿠보B",
   "오쿠보C",
+  "STAY ARI Apartment Hotel",
   "사노",
 ];
+
+function ownName(names: BuildingNames, key: string): string | undefined {
+  return Object.hasOwn(names, key) ? names[key] : undefined;
+}
+
+/**
+ * 기준 숙소 이름 → 보는 사람 언어 이름. `names` 는 회사 건물 카탈로그에서 만든 표(`buildingNamesFor`, 0-D ②).
+ * 모르는 이름은 그대로.
+ */
+export function localizePropertyName(canonicalPropertyName: string, names: BuildingNames): string {
+  return ownName(names, canonicalPropertyName) ?? canonicalPropertyName;
+}
+
+/**
+ * 아무 표기(`가부키초` · `歌舞伎町` · `Kabukicho` · 대소문자 섞임)로 들어온 건물 이름을 보는 사람 언어로(2026-10-22).
+ * DB · 집계는 기준 이름을 들고 다니므로 **화면에 그릴 때마다** 이걸 거친다. 순서: 매처 답이 회사 표에 있으면 그 이름 →
+ * 들어온 글자(그대로 · 소문자)가 표에 있으면 그 이름 → 모르면 들어온 이름 그대로(빈 회사 포함 — 다른 회사 이름으로 바꾸지 않는다).
+ */
+export function localizeBuildingName(rawPropertyName: string, names: BuildingNames): string {
+  const trimmed = rawPropertyName.trim();
+  if (!trimmed) return trimmed;
+  return (
+    ownName(names, getCanonicalPropertyName(trimmed)) ??
+    ownName(names, trimmed) ??
+    ownName(names, trimmed.toLowerCase()) ??
+    trimmed
+  );
+}
+
+const sortedNameKeys = new WeakMap<object, string[]>();
+function nameKeysLongestFirst(names: BuildingNames): string[] {
+  let keys = sortedNameKeys.get(names);
+  if (!keys) {
+    keys = Object.keys(names).sort((a, b) => b.length - a.length);
+    sortedNameKeys.set(names, keys);
+  }
+  return keys;
+}
+
+/**
+ * 「건물 객실」 한 덩어리 라벨(`아라키초A 201` · 독채는 이름 하나)의 건물 부분만 보는 사람 언어로(2026-10-22).
+ * 건물 이름(가장 긴 것 먼저) + 공백으로 시작하면 그 부분을, 아니면 첫 낱말을 매처로 풀어 본다. 모르는 건물이면 그대로.
+ */
+export function localizeRoomPlaceLabel(label: string, names: BuildingNames): string {
+  const trimmed = label.trim();
+  if (!trimmed) return trimmed;
+  const whole = ownName(names, trimmed) ?? ownName(names, trimmed.toLowerCase());
+  if (whole) return whole;
+  const lower = trimmed.toLowerCase();
+  for (const key of nameKeysLongestFirst(names)) {
+    if (lower.startsWith(`${key.toLowerCase()} `)) return `${names[key]} ${trimmed.slice(key.length + 1)}`;
+  }
+  const space = trimmed.indexOf(" ");
+  const head = space === -1 ? trimmed : trimmed.slice(0, space);
+  const localized = ownName(names, getCanonicalPropertyName(head));
+  if (!localized) return trimmed;
+  return space === -1 ? localized : `${localized} ${trimmed.slice(space + 1)}`;
+}
 
 export function getCanonicalPropertyName(propertyName: string) {
   if (isArakichoA(propertyName)) return "아라키초A";
@@ -349,7 +353,7 @@ export function buildSessionRoomLabel(canonicalPropertyName: string, canonicalRo
  */
 export function physicalRoomKeyOfSessionLabel(sessionRoomLabel: string): string | null {
   const label = sessionRoomLabel.trim();
-  for (const cp of Object.keys(CANONICAL_TO_BUILDING_KEY)) {
+  for (const cp of MATCHER_CANONICAL_NAMES) {
     if (label === cp) return buildRoomKey(cp, cp);
     if (label.startsWith(`${cp} `)) {
       const canonicalRoom = getCanonicalRoomLabel(cp, label.slice(cp.length + 1));
@@ -417,7 +421,7 @@ export function resolveRoomKey(
   const fromCatalog = catalogMap.get(roomLabel);
   if (fromCatalog !== undefined) return { roomKey: fromCatalog, matchedBy: "catalog_exact" };
 
-  for (const cp of Object.keys(CANONICAL_TO_BUILDING_KEY)) {
+  for (const cp of MATCHER_CANONICAL_NAMES) {
     if (roomLabel === cp) return { roomKey: `${cp}_${cp}`, matchedBy: "canonical_prefix" };
     if (roomLabel.startsWith(`${cp} `)) {
       return { roomKey: `${cp}_${roomLabel.slice(cp.length + 1)}`, matchedBy: "canonical_prefix" };

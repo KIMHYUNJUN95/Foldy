@@ -65,7 +65,7 @@ import { roomRowSubPrefix } from "@/lib/calendar-row-labels";
 import { splitVacantRooms } from "@/lib/vacant-rooms";
 import type { Database } from "@/types/database";
 import "./admin-reservation-console.css";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useRoomPlaceLabel, useBuildingLabels } from "@/components/shared/building-names";
 
 type ReservationStatus = Database["public"]["Enums"]["reservation_status"];
 
@@ -427,7 +427,7 @@ export function AdminReservationConsole({
   const [guestInfoBuilding, setGuestInfoBuilding] = useState<string | null>(null);
   const copy = dictionary.admin.calendar;
   const statusLabels = dictionary.admin.reservationStatusLabels;
-  const buildingLabels = dictionary.cleaning.buildingLabels;
+  const buildingLabels = useBuildingLabels();
 
   const localizedPropertyName = (propertyName: string) =>
     localizePropertyName(propertyName, buildingLabels);

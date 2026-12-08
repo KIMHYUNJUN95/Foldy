@@ -23,6 +23,7 @@ vi.mock("@/lib/admin-session", () => ({
 }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => state.db }));
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: vi.fn() }));
+vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 
 import {
   AUTO_LATE_GRACE_MS,
@@ -61,7 +62,9 @@ import {
   setAutoRunPausedAction,
   toggleAutoRuleAction,
 } from "@/app/admin/messages/auto-actions";
-import { PROPERTY_MAP_META } from "@/lib/property-map-links";
+import { TEST_BUILDING_CATALOG, TEST_BUILDING_NAME_SETS, TEST_BUILDING_RECORDS } from "./fixtures/building-catalog";
+
+const AUTO_BUILDINGS = { catalog: TEST_BUILDING_CATALOG, names: TEST_BUILDING_NAME_SETS };
 
 const ORG = "00000000-0000-4000-8000-000000000a00";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000a01";
@@ -216,12 +219,12 @@ describe("자동 안내 — 변수 · 언어", () => {
       num_adult: "2",
       num_child: "1",
     };
-    expect(toAutoBooking(row, null)).toMatchObject({ providerBookingId: "70001", channel: "airbnb", guestLanguage: "ja", guests: 3, buildingKey: "arakicho_a", status: "confirmed" });
+    expect(toAutoBooking(row, null, AUTO_BUILDINGS)).toMatchObject({ providerBookingId: "70001", channel: "airbnb", guestLanguage: "ja", guests: 3, buildingKey: "arakicho_a", status: "confirmed" });
     expect(autoBookingStatus("cancelled", "confirmed")).toBe("cancelled");
     expect(autoBookingStatus("confirmed", "request")).toBe("request");
     expect(autoBookingStatus("confirmed", "black")).toBe("black");
     const building = { canonicalName: "아라키초A", guestInfo: emptyGuestInfo(), guestInfoUpdatedAt: null, sharedAccess: [{ labelKey: "storage" as const, code: "519" }], roomAccess: [{ roomLabel: "201", code: "2010*" }], hasNote: false };
-    const filled = autoFillContextFor(toAutoBooking(row, null)!, building);
+    const filled = autoFillContextFor(toAutoBooking(row, null, AUTO_BUILDINGS)!, building, TEST_BUILDING_NAME_SETS);
     expect(filled.sharedCodes?.en).toBe("519");
     expect(filled.roomCode).toBe("2010*");
     expect(filled.building?.en).toBe("Arakicho A");
@@ -376,7 +379,7 @@ function reservationRow(over: Record<string, unknown> = {}) {
     status: "confirmed",
     source: "Airbnb",
     source_reservation_id: "70001::room::201",
-    property_name: PROPERTY_MAP_META[0].canonicalName,
+    property_name: TEST_BUILDING_RECORDS[0].canonicalName,
     room_label: "201",
     guest_name: "Mark",
     check_in_date: "2026-11-20",

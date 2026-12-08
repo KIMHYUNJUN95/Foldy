@@ -13,7 +13,6 @@ import { resolveRoomBlockRoom } from "@/lib/room-block-room";
 import { listReservationInternalNotesInWindow, pickReservationNotes } from "@/lib/reservation-internal-notes";
 import { CALENDAR_PAYLOAD_KEYS, slimPayloadOf, slimPayloadSelect } from "@/lib/reservation-payload-slim";
 import {
-  CALENDAR_BUILDING_ORDER,
   getCanonicalPropertyName,
   getCanonicalRoomLabel,
   getDisplayRoomLabel,
@@ -37,6 +36,8 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
 import { getReservationGuests, type ReservationGuests } from "@/lib/reservation-guests";
+import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { isArchivedBuildingName, sortBuildingNames } from "@/lib/buildings/catalog-model";
 
 /** 예약 캘린더 인원 — 합계 + 성인 · 어린이(2026-10-05, `reservation-guests.ts`). */
 function guestFields(guests: ReservationGuests) {
@@ -120,25 +121,10 @@ type MobileCalendarPageProps = {
   }>;
 };
 
-// 건물 순서는 어드민 캘린더와 **같은 목록**을 쓴다 — 두 화면이 다른 순서로 보이면
-// 같은 건물을 찾는 데 매번 다시 훑어야 한다.
-const BUILDING_DISPLAY_ORDER = CALENDAR_BUILDING_ORDER;
-
 function normalizePropertyParam(value: string | undefined): string | null {
   if (!value) return null;
   const trimmed = getCanonicalPropertyName(value.trim());
   return trimmed.length > 0 ? trimmed : null;
-}
-
-function sortBuildings(values: string[]) {
-  return values.sort((a, b) => {
-    const aIndex = BUILDING_DISPLAY_ORDER.indexOf(a);
-    const bIndex = BUILDING_DISPLAY_ORDER.indexOf(b);
-    if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
-    if (aIndex !== -1) return -1;
-    if (bIndex !== -1) return 1;
-    return a.localeCompare(b, "ko");
-  });
 }
 
 export default async function MobileCalendarPage({ searchParams }: MobileCalendarPageProps) {
@@ -177,6 +163,9 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
   }
 
   const dictionary = getDictionary(session.user.preferredLanguage);
+  // 회사 건물 카탈로그(0-D ②) — 이름 · 순서(어드민 캘린더와 같은 `sort_order`) · 보관 건물 빼기.
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
   const selectedMonth = resolveMonth(rawMonth);
   const monthStart = `${selectedMonth}-01`;
   const selectedMonthLabel = new Intl.DateTimeFormat(session.user.preferredLanguage, {
@@ -383,16 +372,18 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
     ? [...new Set(roomCatalog.map((item) => item.propertyName))]
     : [];
   const propertyOptionsFromReservations = [...new Set(reservations.map((item) => item.propertyName))];
-  const propertyOptions = sortBuildings(
+  const propertyOptions = sortBuildingNames(
     [...new Set([...propertyOptionsFromCatalog, ...propertyOptionsFromReservations])].filter(
-      (name) => name.trim().length > 0 && !isExcludedOperationalProperty(name),
+      (name) =>
+        name.trim().length > 0 && !isExcludedOperationalProperty(name) && !isArchivedBuildingName(buildingCatalog, name),
     ),
+    buildingCatalog,
   );
   const propertyLabelMap = Object.fromEntries(
     propertyOptions.map((property) => [
       property,
       // 건물 이름은 앱 공용 표(`cleaning.buildingLabels`) — 전엔 이 파일만의 표라 스테이아리 · 사노가 빠져 한국어로 남았다(2026-10-22).
-      localizeBuildingName(property, dictionary.cleaning.buildingLabels),
+      localizeBuildingName(property, buildingNames),
     ]),
   );
   const effectiveSelectedProperty =

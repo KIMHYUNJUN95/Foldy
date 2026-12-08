@@ -285,11 +285,11 @@
 | 0012 | 0-C | ~~`202612010012_integration_capabilities.sql`~~ **바뀜** — 실제 `202612020010` 로 먼저 만듦(위 실제 번호 표) | 권한 키 `integrations.read` · `integrations.manage` 시드 | — | 시드 줄 삭제 | 허락 |
 | — | 0-C | 데이터: `scripts/dev/integration-seed-legacy-connection.ts` | Haru 연결 한 줄(`is_legacy_default`) · env 토큰과 웹훅 비밀값을 Vault 로(출력은 지문 12자만) · `connection_id` 채우기 · 옛 커서/크레딧 복사 | 0009~0011 | `--undo`(연결 revoke + 칸 null) | **운영 데이터 변경 — 따로 허락** |
 | 0013 | 0-C | `202612010013_beds24_tick_fanout.sql` | `beds24_tick_if_needed()` 새 정의(옛 큐 + 새 일정 둘 다 봄 — `env` 모드에서도 같은 동작) | 시드 | 옛 본문 재정의(`…_rollback.sql` 미리 준비) | 허락 · **Fable 검토 뒤** |
-| 0014 | 0-D | `202612010014_buildings.sql` | `buildings`(+ 비워 두면 조직 값인 `timezone` · `country_code`) · `building_aliases` · `properties.building_id` · `rooms` 운영 칸, RLS | 0005 | drop | 허락 |
-| 0015 | 0-D | `202612010015_buildings_seed_haru.sql` | Haru 건물 · 별칭 채우기(지금 코드 값 그대로, **출입 번호 없음**). Haru 조직이 없으면(로컬 · 새 DB) 아무것도 안 함 | 0014 | 시드 줄 삭제 | 허락 · **스냅샷 일치 확인** |
-| 0016 | 0-D | `202612010016_name_keyed_building_ids.sql` | 이름 글자로 이어진 표에 `building_id` · `property_id` 빈 칸 추가(넓히기) | 0014 | 칸 drop | 허락 |
-| 0017 | 0-D | `202612010017_name_keyed_backfill.sql` | 1,000줄씩 조직 단위로 채우기 + 못 맞춘 줄 기록 표 | 0015 · 0016 | 칸을 null 로 | **운영 데이터 변경 — 따로 허락** |
-| 0018 | 0-D | `202612010018_checkin_buildings_view.sql` | 체크인 앱이 읽는 건물 보기(view) | 0014 | view drop | 허락 |
+| 0014 | 0-D | **`202612080001_buildings.sql`** (2026-12-07 ① 구현 · 로컬 적용 · 커밋 전) | `buildings`(+ 비워 두면 회사 값인 `timezone` · `country_code`, 4차 `property_client_id`, 열쇠함 `guest_keybox_visible`) · `properties.building_id`(같은 회사 복합 FK, 지우면 null) · `rooms.property_client_id`, RLS 멤버 읽기만 · GRANT authenticated SELECT. 별칭 표는 결정 5로 뺌 — 부록 17c 「구현 확정판」 | 0005 | `properties.building_id` · `rooms.property_client_id` drop → `buildings` drop | 허락 |
+| 0015 | 0-D | 마이그레이션 아님 — **`scripts/dev/generate-buildings-seed.ts --org-slug=…`** 가 만든 SQL(git 제외) | 지금 상수 그대로 건물 · 숙소 연결(비어 있는 숙소만), **출입 번호 없음**, 매처 동등성 검사 내장 · 여러 번 돌려도 같음 | 0014 | 시드 줄 삭제 | 허락 · 동등성 테스트 통과 |
+| 0016 | 0-D ③ (미룸) | `202612010016_name_keyed_building_ids.sql` | 이름 글자로 이어진 표에 `building_id` · `property_id` 빈 칸 추가(넓히기) | 0014 | 칸 drop | 허락 |
+| 0017 | 0-D ③ (미룸) | `202612010017_name_keyed_backfill.sql` | 1,000줄씩 조직 단위로 채우기 + 못 맞춘 줄 기록 표 | 0015 · 0016 | 칸을 null 로 | **운영 데이터 변경 — 따로 허락** |
+| 0018 | 0-D ③ (미룸) | `202612010018_checkin_buildings_view.sql` | 체크인 앱이 읽는 건물 보기(view) | 0014 | view drop | 허락 |
 
 **나중 번호(쓰는 날 날짜로 새 번호를 받는다)**
 

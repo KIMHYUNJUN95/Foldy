@@ -46,6 +46,7 @@ import { hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 import type { Json } from "@/types/database";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type RecordRow = Database["public"]["Tables"]["linen_return_records"]["Row"];
 type ItemRow = Database["public"]["Tables"]["linen_items"]["Row"];
@@ -424,7 +425,7 @@ async function loadExportPayload(
     session,
     range.from,
     range.to,
-    getDictionary(meta.locale).cleaning.buildingLabels,
+    (await getSessionBuildingNames(session, meta.locale)),
   );
   if (data.loadError) return null;
   return buildLinenExportPayload(

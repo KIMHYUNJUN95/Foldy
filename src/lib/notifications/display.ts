@@ -17,14 +17,20 @@ import {
   type NotificationRow,
   type NotificationType,
 } from "@/lib/notifications/types";
+import { EMPTY_BUILDING_CATALOG, EMPTY_BUILDING_NAMES, type BuildingCatalog, type BuildingNames } from "@/lib/buildings/catalog-model";
 
 const BUG_STATUSES: readonly string[] = ["submitted", "reviewing", "fixed", "closed"];
 const isBugStatus = (value: string): value is BugStatus => BUG_STATUSES.includes(value);
 
-/** 체크인 알림은 건물 키만 싣는다 — 보는 사람 언어의 건물 이름으로. */
-export function checkinBuildingLabel(propertyKey: string, locale: Locale): string {
-  const name = checkinPropertyName(propertyKey);
-  return name ? localizeBuildingName(name, getDictionary(locale).cleaning.buildingLabels) : propertyKey;
+/** 알림 글자를 그릴 때 쓰는 회사 건물(0-D ②) — 카탈로그(키 → 이름) + 보는 사람 언어 이름 표. */
+export type NotificationBuildings = { catalog: Pick<BuildingCatalog, "byKey">; names: BuildingNames };
+
+export const EMPTY_NOTIFICATION_BUILDINGS: NotificationBuildings = { catalog: EMPTY_BUILDING_CATALOG, names: EMPTY_BUILDING_NAMES };
+
+/** 체크인 알림은 건물 키만 싣는다 — 보는 사람 언어의 건물 이름으로. 모르는 키는 그대로. */
+export function checkinBuildingLabel(propertyKey: string, buildings: NotificationBuildings): string {
+  const name = checkinPropertyName(propertyKey, buildings.catalog);
+  return name ? localizeBuildingName(name, buildings.names) : propertyKey;
 }
 
 export type NotificationDisplay = {
@@ -85,6 +91,7 @@ export function formatNotificationTimestamp(value: string, locale: Locale) {
 export function getNotificationDisplay(
   notification: Pick<NotificationRow, "type" | "payload">,
   locale: Locale,
+  buildings: NotificationBuildings = EMPTY_NOTIFICATION_BUILDINGS,
 ): NotificationDisplay {
   const dictionary = getDictionary(locale);
   const copy = dictionary.mobile.notifications;
@@ -93,7 +100,7 @@ export function getNotificationDisplay(
   if (notification.type === "order_processed" && isOrderProcessedPayload(notification.payload)) {
     const payload = notification.payload;
     // 건물은 한국어 정규 명칭으로 실려 온다 — 보는 사람 언어로(2026-10-22).
-    const building = localizeBuildingName(payload.buildingName, dictionary.cleaning.buildingLabels);
+    const building = localizeBuildingName(payload.buildingName, buildings.names);
     const location = payload.roomLabel && payload.roomLabel !== "-" ? `${building} · ${payload.roomLabel}` : building;
     const delivery = formatDeliverySummary(payload, locale, copy);
     const isDeliveryUpdate = payload.kind === "delivery_updated";
@@ -344,7 +351,7 @@ export function getNotificationDisplay(
       notification.type === "checkin_staff_check") &&
     isCheckinNotificationPayload(notification.payload)
   ) {
-    const building = checkinBuildingLabel(notification.payload.propertyKey, locale);
+    const building = checkinBuildingLabel(notification.payload.propertyKey, buildings);
     const [title, body] =
       notification.type === "checkin_staff_call"
         ? [copy.checkinCallTitle, copy.checkinCallBody]

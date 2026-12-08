@@ -11,6 +11,7 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // Tokyo 운영일 기준 YYYY-MM-DD (서버/러너 타임존과 무관하게 일 경계 고정).
 function tokyoDateKey(iso: string): string {
@@ -44,6 +45,7 @@ export default async function ReturnedLostFoundPage() {
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dictionary.lostFound.returned;
   const c = dictionary.lostFound.console;
 
@@ -64,7 +66,7 @@ export default async function ReturnedLostFoundPage() {
     const location = resolveRequestLocation(
       item.room_label,
       roomCatalog,
-      dictionary.cleaning.buildingLabels,
+      buildingNames,
       item.property_name,
     );
     const handledAtIso = item.handled_at ?? item.updated_at;

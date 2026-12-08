@@ -109,6 +109,7 @@ import {
   type UpdateSessionCheckedResult,
 } from "@/lib/attendance-session-rpc";
 import { isPlatformDeveloper } from "@/config/roles";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 export type ReviewActionResult =
   | { ok: true }
@@ -2659,6 +2660,7 @@ export async function loadAdminTransportDetail(
     report.reviewedByUserId ? getProfileName(service, report.reviewedByUserId) : Promise.resolve(null),
   ]);
 
+  const placeNames = await getOrgBuildingNames(session.organization.id, session.user.preferredLanguage);
   const views: AdminTransportItemView[] = items.map((it: TransportItemRow) => {
     const wc = it.workContext ?? {};
     const ctx = wc.contextSummary ?? wc.taskLabel ?? wc.roomLabel ?? "—";
@@ -2668,8 +2670,8 @@ export async function loadAdminTransportDetail(
       amountYen: it.amountYen,
       entryMode: it.entryMode,
       attendanceSessionId: it.attendanceSessionId,
-      contextSummary: ctx ? localizeStoredPlaceText(ctx, session.user.preferredLanguage) : ctx,
-      buildingLabel: wc.buildingLabel ? localizeStoredPlaceText(wc.buildingLabel, session.user.preferredLanguage) : null,
+      contextSummary: ctx ? localizeStoredPlaceText(ctx, session.user.preferredLanguage, placeNames) : ctx,
+      buildingLabel: wc.buildingLabel ? localizeStoredPlaceText(wc.buildingLabel, session.user.preferredLanguage, placeNames) : null,
       imageCount: it.imageCount,
       imageUrls: it.images
         .map((img) => urlByPath.get(img.storagePath))
@@ -2799,6 +2801,7 @@ async function buildTransportExportItems(
       candidateRows.map((r) => getTransportItems(service, session.organization.id, r.reportId)),
     );
 
+    const placeNames = await getOrgBuildingNames(session.organization.id, localeTag);
     const items: TransportExportItem[] = [];
     candidateRows.forEach((row, idx) => {
       for (const item of perRowItems[idx]) {
@@ -2806,7 +2809,7 @@ async function buildTransportExportItems(
         items.push({
           userName: row.userName,
           usageDate: item.usageDate,
-          buildingLabel: wc.buildingLabel ? localizeStoredPlaceText(wc.buildingLabel, localeTag) : "",
+          buildingLabel: wc.buildingLabel ? localizeStoredPlaceText(wc.buildingLabel, localeTag, placeNames) : "",
           memo: item.memo ?? "",
           statusLabel: transportStatusLabel(row.status, c),
           amountYen: item.amountYen,
@@ -3013,8 +3016,9 @@ export async function loadSessionAuditTrail(sessionId: string): Promise<SessionA
     actorName.set(p.id, p.name);
   }
   const siteName = new Map<string, string>();
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, localeTag);
   for (const s of (sitesRes.data ?? []) as (AttendanceSiteDisplayRow & { id: string })[]) {
-    siteName.set(s.id, localizeAttendanceSiteName(s, localeTag));
+    siteName.set(s.id, localizeAttendanceSiteName(s, localeTag, siteBuildingNames));
   }
 
   const actionLabelOf = (t: string): string => {

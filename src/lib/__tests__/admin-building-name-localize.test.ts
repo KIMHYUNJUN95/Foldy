@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { localizeAttendanceSiteName, localizeStoredPlaceText } from "@/lib/attendance-site-display";
 import { getDictionary } from "@/lib/i18n";
 import { resolveRequestLocation } from "@/lib/request-location";
+import { testBuildingNames } from "./fixtures/building-catalog";
 
 /**
  * 어드민(PC) 다국어 점검(2026-10-23) — 수리 · 분실물 · 주문 위치와 교통비 항목에 한국어 건물 이름이 남던 곳.
  */
-const en = getDictionary("en").cleaning.buildingLabels;
+const en = testBuildingNames("en");
 
 describe("resolveRequestLocation", () => {
   it("사노 · 스테이아리도 바꾼다 — 예전 파일 안 표에 빠져 있었다", () => {
@@ -28,12 +29,12 @@ describe("resolveRequestLocation", () => {
 
 describe("localizeStoredPlaceText", () => {
   it("교통비 항목의 저장된 장소 글자를 조각마다 바꾼다", () => {
-    expect(localizeStoredPlaceText("아라키초A · 아라키초A 201", "en")).toBe(`${en.arakicho_a} · ${en.arakicho_a} 201`);
-    expect(localizeStoredPlaceText("사무실", "en")).toBe(getDictionary("en").attendance.siteOffice);
+    expect(localizeStoredPlaceText("아라키초A · 아라키초A 201", "en", testBuildingNames("en"))).toBe(`${en.arakicho_a} · ${en.arakicho_a} 201`);
+    expect(localizeStoredPlaceText("사무실", "en", testBuildingNames("en"))).toBe(getDictionary("en").attendance.siteOffice);
   });
 
   it("모르는 글자는 그대로", () => {
-    expect(localizeStoredPlaceText("Shinjuku Station", "ja")).toBe("Shinjuku Station");
+    expect(localizeStoredPlaceText("Shinjuku Station", "ja", testBuildingNames("ja"))).toBe("Shinjuku Station");
   });
 });
 
@@ -55,7 +56,7 @@ describe("localizeAttendanceSiteName", () => {
   });
 
   it("숙소가 없으면 알려진 건물 이름 · 사무실을 사전으로", () => {
-    expect(localizeAttendanceSiteName({ name: "아라키초A", properties: null }, "en-US")).toBe(en.arakicho_a);
+    expect(localizeAttendanceSiteName({ name: "아라키초A", properties: null }, "en-US", en)).toBe(en.arakicho_a);
     expect(localizeAttendanceSiteName({ name: "사무실" }, "ja-JP")).toBe(getDictionary("ja").attendance.siteOffice);
   });
 

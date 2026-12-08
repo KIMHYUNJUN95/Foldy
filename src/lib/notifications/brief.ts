@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Locale } from "@/lib/i18n";
 import { getDictionary } from "@/lib/i18n";
 import { resolveCheckinNotificationLink, type CheckinNotificationAccess } from "@/lib/checkin/staff-call";
-import { checkinBuildingLabel, getNotificationDisplay } from "@/lib/notifications/display";
+import { EMPTY_NOTIFICATION_BUILDINGS, checkinBuildingLabel, getNotificationDisplay, type NotificationBuildings } from "@/lib/notifications/display";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { categoryForType, type NotificationIconKey, type NotificationView } from "@/lib/notifications/grouping";
 import {
@@ -83,7 +83,7 @@ export async function loadNotificationActorNames(
 
 type Brief = { title: string; object: string; icon: NotificationIconKey; source: string; event: string };
 
-function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, string>): Brief {
+function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, string>, buildings: NotificationBuildings): Brief {
   const dictionary = getDictionary(locale);
   const copy = dictionary.mobile.notifications.w;
   const nav = dictionary.navigation.mobile as Record<string, string | undefined>;
@@ -143,11 +143,11 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
   }
 
   if (row.type === "order_processed" && isOrderProcessedPayload(payload)) {
-    const building = localizeBuildingName(payload.buildingName, dictionary.cleaning.buildingLabels);
+    const building = localizeBuildingName(payload.buildingName, buildings.names);
     // 독채는 방 라벨이 건물 이름(「오쿠보A」) — 방 자리도 보는 사람 언어로 바꾸고, 건물과 같으면 한 번만 쓴다(2026-10-26).
     const room =
       payload.roomLabel && payload.roomLabel !== "-"
-        ? localizeRoomPlaceLabel(payload.roomLabel, dictionary.cleaning.buildingLabels)
+        ? localizeRoomPlaceLabel(payload.roomLabel, buildings.names)
         : "";
     const location = room && room !== building ? `${building} ${room}` : building;
     const object = location ? `${quote(payload.orderTitle)} · ${location}` : quote(payload.orderTitle);
@@ -255,7 +255,7 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
   ) {
     return {
       title: row.type === "checkin_staff_call" ? copy.tCheckinCall : row.type === "checkin_call_missed" ? copy.tCheckinMissed : copy.tCheckinCheck,
-      object: checkinBuildingLabel(payload.propertyKey, locale),
+      object: checkinBuildingLabel(payload.propertyKey, buildings),
       icon: row.type === "checkin_staff_check" ? "flag" : "bell",
       source: copy.sCheckin,
       event: row.type,
@@ -263,7 +263,7 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
   }
 
   // 모르는 종류 · 깨진 payload — 예전 긴 문장 그대로.
-  const legacy = getNotificationDisplay(row, locale);
+  const legacy = getNotificationDisplay(row, locale, buildings);
   return { title: legacy.title, object: legacy.body, icon: "bell", source: legacy.kindLabel, event: "legacy" };
 }
 
@@ -271,13 +271,14 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
 export function buildNotificationViews(
   rows: readonly NotificationRow[],
   // `checkin` 없으면 체크인 알림은 이동하지 않는다 — 막힌 화면으로 보내는 것보다 안전한 쪽.
-  options: { locale: Locale; actorNames?: Map<string, string>; now?: Date; checkin?: CheckinNotificationAccess },
+  // `buildings` = 회사 건물(0-D ②, `notificationBuildingsFor`) — 없으면 건물 이름 · 키를 그대로 쓴다.
+  options: { locale: Locale; actorNames?: Map<string, string>; now?: Date; checkin?: CheckinNotificationAccess; buildings?: NotificationBuildings },
 ): { views: NotificationView[]; todayKey: string } {
   const copy = getDictionary(options.locale).mobile.notifications.w;
   const todayKey = dayKeyOf((options.now ?? new Date()).toISOString());
   const actorNames = options.actorNames ?? new Map<string, string>();
   const views = rows.map((row): NotificationView => {
-    const brief = briefOf(row, options.locale, actorNames);
+    const brief = briefOf(row, options.locale, actorNames, options.buildings ?? EMPTY_NOTIFICATION_BUILDINGS);
     const checkinPayload =
       row.type === "checkin_staff_call" || row.type === "checkin_call_missed" || row.type === "checkin_staff_check"
         ? ((row.payload ?? {}) as { callId?: unknown })

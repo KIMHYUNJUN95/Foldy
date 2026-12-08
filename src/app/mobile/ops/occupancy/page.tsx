@@ -13,6 +13,7 @@ import { buildOccupancySummary, defaultIncludedProperties } from "@/lib/ops-occu
 import { normalizeRange } from "@/lib/ops-revenue";
 import { getOpsRevenueData } from "@/lib/ops-revenue-server";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /**
  * 모바일 가동률 — 데스크톱 `/admin/ops/occupancy` 의 요약판(2026-10-15, 시안 Occ-Phone · Occ-Fold · Occ-Tablet).
@@ -43,6 +44,7 @@ export default async function MobileOccupancyPage({ searchParams }: { searchPara
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const today = toJstDateString(new Date());
   const ym = typeof params.ym === "string" ? params.ym : undefined;
   const range = normalizeRange("month", { ym }, today);
@@ -61,7 +63,7 @@ export default async function MobileOccupancyPage({ searchParams }: { searchPara
       <MobileOccupancy
         copy={dictionary.opsOccupancy.mobile}
         empty={dictionary.opsOccupancy.empty}
-        buildingLabels={dictionary.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         localeTag={adminLocaleTag(locale)}
         summary={summary}
         title={dictionary.opsOccupancy.title}

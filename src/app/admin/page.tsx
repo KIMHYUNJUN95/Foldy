@@ -12,6 +12,9 @@ import { LiveRefresh } from "@/components/shared/live-refresh";
 import { attendanceQueueLiveSources, requestLiveSources, taskLiveSources } from "@/lib/live-sources";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { getDashboardOpsSummary } from "@/lib/ops-revenue-server";
+import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { buildingOrderOf } from "@/lib/buildings/catalog-model";
+import { hasBuildingMapPlaces } from "@/components/calendar/building-map/map-places-model";
 
 // 홈은 예약에서 나온 숫자만 보인다 — 요금 · 차단 신호마다 홈 전체(36쿼리)를 다시 읽지 않는다(2026-10-19).
 const LIVE_KINDS = ["reservations"] as const;
@@ -34,6 +37,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const localeTag = locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US";
   // 운영 관리자는 시안대로 숫자 줄 + 매출 · 가동률 · 최근 6개월(화이트 리디자인 2026-10-09). 실패해도 홈은 열린다.
   // 회사 없는 세션(플랫폼 관리자 — organization.id "platform")은 회사 데이터 · 실시간 구독을 열지 않는다(2026-12-07).
@@ -58,6 +62,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       : Promise.resolve(null),
   ]);
   const shared = dictionary.admin.shared;
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  // 지도 카드 판정은 서버에서(대시보드 홈은 서버 컴포넌트 — 클라이언트 훅을 못 부른다, 0-D ②).
+  const hasMapPlaces = hasBuildingMapPlaces(buildingCatalog, data.buildingMap?.buildings.map((b) => b.property) ?? []);
 
   return (
     <AdminShell
@@ -78,7 +85,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         />
       ) : null}
       <DashboardHome
-        buildingLabels={dictionary.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
+        buildingOrder={buildingOrderOf(buildingCatalog)}
+        hasMapPlaces={hasMapPlaces}
         c={dictionary.admin.console}
         data={data}
         locale={localeTag}

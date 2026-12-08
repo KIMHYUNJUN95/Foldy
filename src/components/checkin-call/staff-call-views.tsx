@@ -4,7 +4,7 @@
 import { BookOpen, Mic, MicOff, Phone, Volume2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useBuildingName } from "@/components/shared/building-names";
+import { useBuildingCatalog, useBuildingName } from "@/components/shared/building-names";
 import { checkinPropertyName } from "@/lib/checkin/model";
 import { formatCallElapsed, type StaffCallNotice } from "@/lib/checkin/staff-call-flow";
 import type { RingingStaffCall, StaffCallStay } from "@/lib/checkin/staff-call";
@@ -25,7 +25,8 @@ function fill(template: string, values: Record<string, string>): string {
 
 export function useCallLabels(call: RingingStaffCall, copy: StaffCallCopy) {
   const buildingName = useBuildingName();
-  const building = buildingName(checkinPropertyName(call.propertyKey) ?? call.propertyKey);
+  const buildingCatalog = useBuildingCatalog();
+  const building = buildingName(checkinPropertyName(call.propertyKey, buildingCatalog) ?? call.propertyKey);
   const steps: Record<string, string> = copy.steps;
   const stepRows: Record<string, string> = copy.stepRows;
   const languages: Record<string, string> = copy.languages;
@@ -268,6 +269,7 @@ export function PcCall(props: CallViewProps & { stay: StaffCallStay | null }) {
   const { call, copy, connected, startedAtMs, canHangUp, muted, micDenied, onToggleMute, onHangUp, onViewStay, stay } = props;
   const labels = useCallLabels(call, copy);
   const buildingName = useBuildingName();
+  const buildingCatalog = useBuildingCatalog();
   const elapsed = useElapsed(startedAtMs);
   useFocusReturn();
   useEffect(() => {
@@ -279,7 +281,7 @@ export function PcCall(props: CallViewProps & { stay: StaffCallStay | null }) {
     [copy.guestLanguage, labels.language],
     [copy.pressedStep, labels.stepRow],
   ];
-  if (stay) rows.push([copy.bookingRow, `${stayRoomsText(stay, buildingName, copy.roomUnknown)} · ${fill(copy.partyN, { n: String(stay.partySize) })}`]);
+  if (stay) rows.push([copy.bookingRow, `${stayRoomsText(stay, buildingName, copy.roomUnknown, buildingCatalog)} · ${fill(copy.partyN, { n: String(stay.partySize) })}`]);
   const pcButton = `min-h-11 flex-1 rounded-[10px] border-0 px-2 text-[15px] leading-tight ${PRESS} disabled:opacity-45`;
   return createPortal(
     <aside
@@ -352,10 +354,11 @@ export function CallNotice({ notice, copy, surface }: { notice: StaffCallNotice;
 // ── 예약 요약(모바일 시트 안) ───────────────────────────────────────────────
 export function StaySummary({ stay, copy }: { stay: StaffCallStay; copy: StaffCallCopy }) {
   const buildingName = useBuildingName();
+  const buildingCatalog = useBuildingCatalog();
   const rows: [string, string][] = [
     [copy.leadName, stay.leadName ?? "—"],
     [copy.reservationNo, stay.reservationNumber],
-    [copy.room, stayRoomsText(stay, buildingName, copy.roomUnknown)],
+    [copy.room, stayRoomsText(stay, buildingName, copy.roomUnknown, buildingCatalog)],
     [copy.stay, `${stay.checkInDate} – ${stay.checkOutDate}`],
     [copy.party, String(stay.partySize)],
   ];

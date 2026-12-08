@@ -9,7 +9,7 @@ import { getRoomLinksPageData } from "@/lib/room-links";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 
 /**
- * 모바일 룸 링크 — 데스크톱 `/admin/ops/room-links` 의 폰 화면(2026-10-05 시안 1a → 2026-10-15 화이트 리디자인).
+ * 모바일 룸 링크 — 데스크톱 `/admin/settings/properties/room-links`(설정 › 숙소 정보 › 방 링크, 2026-12-07 0-D ④) 의 폰 화면(2026-10-05 시안 1a → 2026-10-15 화이트 리디자인).
  *
  * 도메인 계약: `docs/product/35-room-links.md` → 「모바일」
  *

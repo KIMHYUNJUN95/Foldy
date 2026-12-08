@@ -22,12 +22,14 @@ import {
 } from "@/lib/guest-messages/auto-model";
 import {
   RULE_COLUMNS,
+  autoBuildingsOf,
   autoFillContextFor,
   loadAutoReservations,
   loadAutoRules,
   providerBookingIdOf,
   toAutoBooking,
 } from "@/lib/guest-messages/auto-scheduler";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { pickLocalized, type GuestLang, type Localized } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import type { OutboxDisplayStatus } from "@/lib/guest-messages/inbox-model";
@@ -387,10 +389,11 @@ export async function previewAutoRule(
     .eq("provider", "beds24")
     .eq("provider_booking_id", args.providerBookingId)
     .maybeSingle();
-  const booking = toAutoBooking(row, (conversation.data as { guest_language: string | null; channel: string | null } | null) ?? null);
+  const autoBuildings = autoBuildingsOf(await getOrgBuildingCatalog(organizationId));
+  const booking = toAutoBooking(row, (conversation.data as { guest_language: string | null; channel: string | null } | null) ?? null, autoBuildings);
   if (!booking) return null;
   const building = await loadBuildingGuestInfo(db, organizationId, booking.propertyName);
-  const ctx = autoFillContextFor(booking, building);
+  const ctx = autoFillContextFor(booking, building, autoBuildings.names);
   const picked = pickLocalized(args.bodies, args.lang);
   if (!picked) return { text: "", lang: args.lang, missing: [], fellBackToEnglish: false, noBody: true };
   const filled = fillAutoVariables(picked.text, ctx, picked.lang);

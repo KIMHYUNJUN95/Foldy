@@ -19,7 +19,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
  *
  * 도메인 계약: docs/product/35-room-links.md
  *
- * 룸 링크 화면(`/admin/ops/room-links` 액션)과 판매 캘린더의 「OTA 바로가기」(`src/actions/ops-ota-links.ts`)가 **같은
+ * 룸 링크 화면(`/admin/settings/properties/room-links` — 액션은 `src/app/admin/ops/room-links/actions.ts`)과 판매 캘린더의 「OTA 바로가기」(`src/actions/ops-ota-links.ts`)가 **같은
  * 저장 규칙**을 쓴다. 세션을 꺼내는 방법만 호출부가 고른다(관리자 화면 = `requireAdminSession`, 공용 액션 =
  * `getAdminSessionForApi` — 막히면 `forbidden`). 여기서도 `room_links.access` 를 **다시** 본다(호출부가 빠뜨려도 막힌다).
  *
@@ -92,7 +92,7 @@ const normalizeExpected = (value: unknown): string | null => (typeof value === "
 
 /** 링크 · 직접 추가가 바뀌면 PC · 모바일 룸 링크와 판매 캘린더(바로가기 · 예약 버튼의 숙소 ID)를 새로 그린다. */
 export function revalidateRoomLinks() {
-  revalidatePath("/admin/ops/room-links");
+  revalidatePath("/admin/settings/properties/room-links");
   revalidatePath("/mobile/ops/room-links");
   revalidatePath("/admin/ops/calendar");
   revalidatePath("/mobile/ops/calendar");

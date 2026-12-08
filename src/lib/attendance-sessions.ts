@@ -9,6 +9,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isStaleOpenSession, type AttendanceSessionRow } from "@/lib/attendance";
 import { tokyoDayStart, tokyoToday } from "@/lib/tokyo-date";
 import { localizeAttendanceSiteName, type AttendanceSiteDisplayRow } from "@/lib/attendance-site-display";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 // 문자열 리터럴이어야 타입 수준 파싱이 된다(배열 join 은 GenericStringError 로 떨어진다).
 const OPEN_SESSION_SELECT = "id, operating_date, clock_in_at, clock_in_site_id" as const;
@@ -147,7 +148,8 @@ export async function getCurrentOpenSession(
   const [siteRes, breaksRes] = await Promise.all([sitePromise, breaksPromise]);
 
   const site = siteRes.data as AttendanceSiteDisplayRow | null;
-  const siteName = site ? localizeAttendanceSiteName(site, locale) : "—";
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
+  const siteName = site ? localizeAttendanceSiteName(site, locale, siteBuildingNames) : "—";
   const breaks = (breaksRes.data ?? []) as { started_at: string; ended_at: string | null }[];
 
   let closedBreakSeconds = 0;

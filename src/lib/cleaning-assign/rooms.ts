@@ -26,6 +26,8 @@ import {
 } from "@/lib/room-label-normalization";
 import type { StayKeys } from "@/lib/cleaning-assign/task-kind";
 import type { Database } from "@/types/database";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
 /**
  * 청소 배정 — 그날 청소할 방(배정 대상). 청소 화면 · Slack 청소 명단과 **같은 계산**(`getCleaningTargets`)에 수기 추가 방
@@ -36,7 +38,7 @@ import type { Database } from "@/types/database";
 type Client = SupabaseClient<Database>;
 
 export type { AssignRoom, AssignRoomSource, AssignRoomStatus } from "@/lib/cleaning-assign/room-rules";
-export { buildingRank, compareAssignRooms, MAX_DEFER_DAYS } from "@/lib/cleaning-assign/room-rules";
+export { assignRoomComparator, buildingRank, MAX_DEFER_DAYS } from "@/lib/cleaning-assign/room-rules";
 
 /**
  * 그날 밤 손님이 있는 방(물리 방 키) — 오늘 내 방 청소 종류(`todayTaskKey`)용(2026-11-02).
@@ -295,6 +297,7 @@ export async function loadAssignDayRooms(supabase: Client, organizationId: strin
     })),
   ];
   const usedDays = new Set(assignmentRows.filter((row) => row.work_date < date).map((row) => row.work_date));
+  const buildingOrder = buildingOrderOf(await getOrgBuildingCatalog(organizationId));
   const first = rangeStart(usedDays, holds, date);
   const range = first < date ? await loadRangeRooms(supabase, organizationId, first, addDays(date, -1)) : new Map<string, Map<string, DayRoomSeed>>();
   const assignees = new Map<string, string[]>();
@@ -310,6 +313,7 @@ export async function loadAssignDayRooms(supabase: Client, organizationId: strin
     today: getCleaningOperatingDateKey(),
     usedDays,
     usual,
+    buildingOrder,
   });
   await fillCheckIns(supabase, organizationId, date, rooms);
   return rooms;
@@ -331,11 +335,12 @@ export async function loadRangeDayRooms(supabase: Client, organizationId: string
   const range = await loadRangeRooms(supabase, organizationId, rangeStart(usedDays, holds, from), to);
   const index = indexSessions(sessions);
   const today = getCleaningOperatingDateKey();
+  const buildingOrder = buildingOrderOf(await getOrgBuildingCatalog(organizationId));
   const out = new Map<string, AssignRoom[]>();
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const assignees = new Map<string, string[]>();
     for (const row of assignmentRows) if (row.work_date === date) assignees.set(row.room_key, [...(assignees.get(row.room_key) ?? []), row.user_id]);
-    out.set(date, buildDayRooms({ assignees, date, holds, range, seeds: [...(range.get(date)?.values() ?? [])], sessions: index, today, usedDays, usual }));
+    out.set(date, buildDayRooms({ assignees, date, holds, range, seeds: [...(range.get(date)?.values() ?? [])], sessions: index, today, usedDays, usual, buildingOrder }));
   }
   return out;
 }

@@ -7,7 +7,6 @@ import { CleaningLiveCard } from "./cleaning-live-card";
 import { DashboardTodos } from "./dashboard-todos";
 import { DashboardBuildingMap, type MapCardCopy } from "./dashboard-building-map";
 import type { BuildingMapCopy } from "@/components/calendar/building-map/building-map";
-import { getPropertyLocation } from "@/lib/property-locations";
 import { groupByBuilding, pairByRoom, type RoomTurnRow } from "@/lib/home-reservation-groups";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { HomeReservationRow } from "@/lib/home";
@@ -78,14 +77,20 @@ export function DashboardHome({
   ops,
   mapCopy,
   buildingLabels,
+  buildingOrder,
+  hasMapPlaces = false,
 }: {
   data: AdminDashboardData;
   c: Console;
   locale: string;
   ops?: DashboardOpsBlock | null;
   mapCopy?: BuildingMapCopy;
-  /** 예약 현황을 건물별로 묶을 때 보는 사람 언어의 건물 이름(`dictionary.cleaning.buildingLabels`). */
+  /** 예약 현황을 건물별로 묶을 때 보는 사람 언어의 건물 이름(회사 카탈로그, `getSessionBuildingNames`). */
   buildingLabels: Record<string, string>;
+  /** 회사 건물 순서(활성 건물 기준 이름, `buildingOrderOf`). */
+  buildingOrder: readonly string[];
+  /** 지도에 세울 건물이 있는지 — 페이지가 `hasBuildingMapPlaces(catalog, …)` 로 계산. */
+  hasMapPlaces?: boolean;
 }) {
   const mCount = data.queue.filter((q) => q.kind === "maintenance").length;
   const lCount = data.queue.filter((q) => q.kind === "lost").length;
@@ -110,7 +115,9 @@ export function DashboardHome({
   ];
 
   // 지도에 세울 건물(좌표가 있는 건물)이 하나도 없으면 카드를 뺀다.
-  const showMap = Boolean(mapCopy && data.buildingMap?.buildings.some((b) => getPropertyLocation(b.property)));
+  // 신주쿠 판 밖 건물이 하나라도 있으면 지도 자리가 없다 — 카드가 빠진다(0-D ②). 이 컴포넌트는 서버 컴포넌트라 훅을 못 쓰므로
+  // 판정은 페이지가 카탈로그로 해서 넘긴다(`hasBuildingMapPlaces`).
+  const showMap = Boolean(mapCopy && data.buildingMap && hasMapPlaces);
 
   return (
     <div className="dh">
@@ -140,7 +147,7 @@ export function DashboardHome({
           </div>
         </>
       ) : null}
-      <QueueBlock buildingLabels={buildingLabels} c={c} data={data} divided={Boolean(ops) || showMap} locale={locale} turnRows={turnRows} turnovers={turnovers} />
+      <QueueBlock buildingLabels={buildingLabels} buildingOrder={buildingOrder} c={c} data={data} divided={Boolean(ops) || showMap} locale={locale} turnRows={turnRows} turnovers={turnovers} />
     </div>
   );
 }
@@ -324,6 +331,7 @@ function QueueBlock({
   locale,
   divided,
   buildingLabels,
+  buildingOrder,
   turnRows,
   turnovers,
 }: {
@@ -332,10 +340,11 @@ function QueueBlock({
   locale: string;
   divided: boolean;
   buildingLabels: Record<string, string>;
+  buildingOrder: readonly string[];
   turnRows: RoomTurnRow<HomeReservationRow>[];
   turnovers: number;
 }) {
-  const resvGroups = groupByBuilding(turnRows, (x) => x.propertyName, (x) => x.roomLabel, buildingLabels);
+  const resvGroups = groupByBuilding(turnRows, (x) => x.propertyName, (x) => x.roomLabel, buildingLabels, buildingOrder);
   const now = new Date();
   const hiddenRequests = Math.max(0, data.queue.length - 5);
 

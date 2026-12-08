@@ -1,7 +1,6 @@
 import "server-only";
 import type { Locale } from "@/lib/i18n";
 import { listPropertyMapMeta } from "@/lib/property-operation-info";
-import { CALENDAR_BUILDING_ORDER } from "@/lib/room-label-normalization";
 import { opsUnitRoomKey, ROOM_AXIS_SEPARATOR } from "@/lib/ops-room-key";
 import {
   findDuplicateListingIds,
@@ -20,9 +19,11 @@ import { buildOtaCalendarPayload, type OpsOtaCalendarPayload } from "@/lib/ops-o
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { tokyoToday, ymdShift } from "@/lib/tokyo-date";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
 /**
- * 룸 링크 화면 읽기 — `/admin/ops/room-links`.
+ * 룸 링크 화면 읽기 — `/admin/settings/properties/room-links`(설정 › 숙소 정보 › 방 링크, 옛 `/admin/ops/room-links` 는 보내기만).
  *
  * 도메인 계약: docs/product/35-room-links.md
  *
@@ -168,10 +169,11 @@ export async function getRoomLinksPageData(session: AppSession, locale: Locale):
     else if (row.manual_room_id) manualLinks.push(toRecord(row, row.manual_room_id));
   }
 
-  // 건물 순서: 캘린더 순서 목록은 **정렬 힌트**일 뿐 — 목록에 있는 이름만 그 순서, 나머지는 이름순(다른 회사엔 영향 없음).
+  // 건물 순서: 회사 건물 카탈로그 순서(0-D ②)는 **정렬 힌트**일 뿐 — 카탈로그에 있는 이름만 그 순서, 나머지는 이름순.
+  const buildingOrder = buildingOrderOf(await getSessionBuildingCatalog(session));
   // 보이는 건물은 언제나 이 회사의 Beds24 객실 · 직접 추가한 건물에서만 나온다.
   const beds24Grouped = groupRoomLinks({
-    buildingOrder: CALENDAR_BUILDING_ORDER,
+    buildingOrder,
     links,
     units: roomsResult.data.map((row) => {
       const property = Array.isArray(row.properties) ? row.properties[0] : row.properties;
@@ -186,7 +188,7 @@ export async function getRoomLinksPageData(session: AppSession, locale: Locale):
     }),
   });
   const grouped = mergeManualRoomLinks({
-    buildingOrder: CALENDAR_BUILDING_ORDER,
+    buildingOrder,
     buildings: beds24Grouped,
     links: manualLinks,
     manualBuildings: (manualBuildingsResult.data ?? []).map((row) => ({

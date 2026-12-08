@@ -54,6 +54,7 @@ export const ORG_OWNED_TABLES = [
   "board_reports", // public
   "bug_reports", // public
   "building_listing_links", // public
+  "buildings", // public
   "cleaning_assign_setting_logs", // public
   "cleaning_assign_settings", // public
   "cleaning_assignments", // public

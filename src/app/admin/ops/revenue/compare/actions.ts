@@ -13,6 +13,7 @@ import { changePctOrNull } from "@/lib/ops-revenue-compare";
 import { isOpsPeriod, opsPeriodLabel } from "@/lib/ops-export-labels";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
 import type { RevenueMode, RevenueRange } from "@/lib/ops-revenue";
+import { getSessionBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
 
 // 공용 계약(CLAUDE.md §4b): 버튼은 <AdminExportButtons>, 워크북은 buildAdminTableWorkbookBase64,
 // 인쇄본은 buildAdminTableReportHtml — 같은 입력 형태. 로케일은 서버가 세션에서 정한다.
@@ -28,7 +29,7 @@ export type OpsCompareExportPayload = {
   rows: Array<{ name: string; a: OpsCompareExportSide; b: OpsCompareExportSide }>;
 };
 
-function sheetsOf(input: OpsCompareExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
+function sheetsOf(input: OpsCompareExportPayload, meta: AdminExportMeta, buildingNames: BuildingNames): AdminTableSheet[] {
   const dict = getDictionary(meta.locale);
   const t = dict.opsRevenueCompare;
   const r = dict.opsRevenue;
@@ -37,7 +38,7 @@ function sheetsOf(input: OpsCompareExportPayload, meta: AdminExportMeta): AdminT
     ...input,
     aLabel: opsPeriodLabel(input.a.mode, input.a.range, tag, r.fiscalLabel),
     bLabel: opsPeriodLabel(input.b.mode, input.b.range, tag, r.fiscalLabel),
-    rows: input.rows.map((row) => ({ ...row, name: localizeBuildingName(row.name, dict.cleaning.buildingLabels) })),
+    rows: input.rows.map((row) => ({ ...row, name: localizeBuildingName(row.name, buildingNames) })),
   };
   const yen = (v: number) => `¥${Math.round(v).toLocaleString(tag)}`;
   const n = (v: number) => Math.round(v).toLocaleString(tag);
@@ -131,7 +132,7 @@ export async function exportOpsCompareWorkbook(payload: OpsCompareExportPayload)
   if (payload.rows.length === 0) return { ok: false, reason: "empty" };
   try {
     const meta = buildAdminExportMeta(session);
-    const base64 = await buildAdminTableWorkbookBase64({ generatedLabel: meta.generatedLabel, orgName: meta.orgName, sheets: sheetsOf(payload, meta) });
+    const base64 = await buildAdminTableWorkbookBase64({ generatedLabel: meta.generatedLabel, orgName: meta.orgName, sheets: sheetsOf(payload, meta, await getSessionBuildingNames(session, meta.locale)) });
     return { base64, filename: `revenue_compare_${tokyoToday().replace(/-/g, "")}.xlsx`, ok: true, rowCount: payload.rows.length };
   } catch {
     return { ok: false, reason: "error" };
@@ -150,7 +151,7 @@ export async function exportOpsCompareReport(payload: OpsCompareExportPayload): 
       localeTag: meta.localeTag,
       orgName: meta.orgName,
       printLabel: meta.shared.exportPrint,
-      sheets: sheetsOf(payload, meta),
+      sheets: sheetsOf(payload, meta, await getSessionBuildingNames(session, meta.locale)),
     });
     return { html, ok: true, rowCount: payload.rows.length };
   } catch {

@@ -12,6 +12,7 @@ import {
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { excludePendingInquiries } from "@/lib/beds24/reservation-status";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 export type ReservationPickRow = {
   reservationId: string;
@@ -77,7 +78,7 @@ export async function listComplaintPickerPlaces(
   const catalog = await getActiveRoomCatalogServer(organizationId);
   if (!catalog) return [];
 
-  const buildingLabels = getDictionary(locale).cleaning.buildingLabels;
+  const buildingLabels = await getOrgBuildingNames(organizationId, locale);
 
   // 같은 물리 객실에 어카운트가 둘 붙어 있으면 카탈로그에 두 번 나온다 — 선택지는 한 번만 보여 준다.
   const seen = new Set<string>();
@@ -109,7 +110,7 @@ export async function listComplaintPickerReservations(
 ): Promise<ReservationPickRow[]> {
   const supabase = getSupabaseServiceClient();
   const dict = getDictionary(locale);
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = await getOrgBuildingNames(organizationId, locale);
 
   const platformDisplay: Record<ReservationPickRow["plat"], string> = {
     airbnb: "Airbnb",

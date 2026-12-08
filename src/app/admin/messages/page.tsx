@@ -21,13 +21,13 @@ import { creatableKinds } from "@/lib/guest-messages/task-link-model";
 import { countPendingCandidates } from "@/lib/guest-messages/reply-candidates-server";
 import { loadSavedReplies } from "@/lib/guest-messages/saved-replies-server";
 import { loadResolvedSavedReply } from "@/lib/guest-messages/task-link-server";
-import { PROPERTY_MAP_META } from "@/lib/property-map-links";
-import { CANONICAL_TO_BUILDING_KEY, localizeBuildingName } from "@/lib/room-label-normalization";
+import { localizeBuildingName } from "@/lib/room-label-normalization";
 import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { canSeeStaffCodes } from "@/lib/guest-messages/access-codes";
 import { InboxSearchProvider } from "@/components/guest-messages/inbox-search-provider";
 import "@/components/guest-messages/guest-messages.css";
+import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 export const dynamic = "force-dynamic";
 // 설정 탭 「과거 메시지 가져오기」 — 서버 액션의 `after()` 실행이 이 페이지 함수 시간 안에서 돈다(47 §4-0-2, 시간 예산 240초).
@@ -48,6 +48,7 @@ export default async function AdminMessagesPage({
   const [session, params] = await Promise.all([requireAdminPageSession({ nextPath: "/admin/messages" }), searchParams]);
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.guestMessages;
   // 메뉴 합치기(0-H 4/4) — 「손님 메시지」 줄 안 메시지 탭. 피드백 탭은 전원이라 볼 권한이 있으면 늘 탭 줄이 있다.
   const title = adminSectionTitle("messages", session, locale);
@@ -90,10 +91,11 @@ export default async function AdminMessagesPage({
       loadAutoPreviewBookings(db, organizationId).catch(logFail("preview bookings")),
       isGuestMessageSendEnabledForOrg(db, organizationId),
     ]);
-    const buildings = PROPERTY_MAP_META.map((meta) => ({
-      key: CANONICAL_TO_BUILDING_KEY[meta.canonicalName],
-      label: localizeBuildingName(meta.canonicalName, dict.cleaning.buildingLabels),
-    })).filter((building): building is { key: string; label: string } => !!building.key);
+    // 대상 건물 고르기 — 이 회사 카탈로그의 활성 건물(0-D ②). 빈 회사면 빈 목록(「모든 건물」만).
+    const buildings = (await getSessionBuildingCatalog(session)).list.map((building) => ({
+      key: building.key,
+      label: localizeBuildingName(building.canonicalName, buildingNames),
+    }));
     content = (
       <div className="gm-tabpage">
         <AutoMessagesManager

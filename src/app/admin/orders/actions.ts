@@ -27,6 +27,7 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database, Json } from "@/types/database";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // 주문·비품 Excel / PDF 내보내기. 2026-07-14 에 예전 CSV 다운로드를 대체했다 — 클라이언트는
 // 현재 필터 값만 보내고 이 액션이 서버에서 목록을 다시 조회하므로, 파일은 항상
@@ -48,6 +49,7 @@ async function buildOrdersSheet(
   meta: AdminExportMeta,
 ): Promise<AdminTableSheet> {
   const dictionary = getDictionary(meta.locale);
+  const buildingNames = await getSessionBuildingNames(session, meta.locale);
   const form = dictionary.mobile.orderForm;
   const detail = dictionary.mobile.orderDetail;
   const { dateRange, status } = ordersExportQuery(filters);
@@ -101,7 +103,7 @@ async function buildOrdersSheet(
       const location = resolveRequestLocation(
         order.room_label,
         roomCatalog,
-        dictionary.cleaning.buildingLabels,
+        buildingNames,
       );
       const items = parseOrderItems(order.items);
       return {

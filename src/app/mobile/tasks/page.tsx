@@ -20,6 +20,7 @@ import {
   getVisibleTasks,
   tokyoToday,
 } from "@/lib/tasks";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   // `created` 는 서버 액션의 성공 리다이렉트가 싣는 값이고, 소비는 **클라이언트**에서 한다
@@ -61,6 +62,7 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   // 2026-07-30 "공유함"(sent) 탭이 "지시"(instr)로 재구성됐다. 예전 링크·북마크·되돌아오기 쿼리가
   // 아직 `view=sent` 를 실어 오므로 조용히 새 키로 넘긴다.
   const rawView = params.view === "sent" ? "instr" : (params.view ?? "");
@@ -107,7 +109,7 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
       <LiveRefresh sources={taskLiveSources(session.organization.id, session.user.id)} />
       <SplitList detail="tasks">
         <TasksWorkspace
-          buildingLabels={dict.cleaning.buildingLabels}
+          buildingLabels={buildingNames}
           completions={completions}
           fieldActivities={fieldActivities}
           copy={dict.tasks}

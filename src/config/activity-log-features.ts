@@ -386,6 +386,14 @@ export const ACTIVITY_ACTIONS = [
   "settings.sales_room_large",
   // 개인정보 삭제 요청 — 로그 속 손님 이름 가리기(202612070601 redact_activity_log_subject 가 남긴다, 이름 없이 줄 수만).
   "activity_log.redact",
+  // 설정 › 숙소 정보(0-D ④) — 건물 만들기 · 고치기 · 순서 · 보관 · 복원 · 숙소 붙이기(하나 · 자동).
+  "settings.building_create",
+  "settings.building_update",
+  "settings.building_order",
+  "settings.building_archive",
+  "settings.building_restore",
+  "settings.property_link",
+  "settings.property_auto_link",
   "integration.beds24_connect",
   "integration.beds24_reconnect",
   "integration.beds24_disconnect",

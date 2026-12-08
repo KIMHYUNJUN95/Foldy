@@ -5,8 +5,9 @@ import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { StaffCallSetting } from "@/components/checkin-call/staff-call-setting";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
-import { CHECKIN_PROPERTIES, checkinPropertyName } from "@/lib/checkin/model";
+import { checkinPropertiesOf, isCheckinPropertyKey } from "@/lib/checkin/model";
 import { getDictionary } from "@/lib/i18n";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 
 // 셀프 체크인 · 건물 설정 (2026-11-04, 시안 S8). 권한 `checkin.manage`. 건물은 `?property=` 로 고른다(기본: 첫 건물).
 // 도메인 계약: docs/product/44-self-checkin-prd.md FR-S08
@@ -27,8 +28,10 @@ export default async function AdminCheckinSettingsPage({ searchParams }: { searc
     );
   }
 
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const checkinProperties = checkinPropertiesOf(buildingCatalog);
   const propertyKey =
-    typeof params.property === "string" && checkinPropertyName(params.property) ? params.property : (CHECKIN_PROPERTIES[0]?.key ?? "");
+    typeof params.property === "string" && isCheckinPropertyKey(params.property, buildingCatalog) ? params.property : (checkinProperties[0]?.key ?? "");
   const [result, staffCall] = await Promise.all([getCheckinPropertySettings(propertyKey), getCheckinStaffCallSetting(propertyKey)]);
   return (
     <AdminShell activeItem="checkin" title={copy.title}>
@@ -40,7 +43,7 @@ export default async function AdminCheckinSettingsPage({ searchParams }: { searc
         key={result.ok && result.settings.saved ? "saved" : "new"}
         copy={copy}
         shared={shared}
-        properties={[...CHECKIN_PROPERTIES]}
+        properties={checkinProperties}
         propertyKey={propertyKey}
         result={result}
         instant={staffCall.ok ? <StaffCallSetting key={propertyKey} propertyKey={propertyKey} enabled={staffCall.enabled} copy={copy} /> : undefined}

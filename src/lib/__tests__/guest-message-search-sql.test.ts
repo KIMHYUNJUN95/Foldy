@@ -98,7 +98,7 @@ function uuid(n: number): string {
 }
 
 async function search(db: Db, query: string, extra: { limit?: number; status?: string; channel?: string; building?: string | null } = {}) {
-  const args = buildSearchArgs(query, { labelSets: [], canSeeCodes: true, codes: [], now: NOW });
+  const args = buildSearchArgs(query, { buildings: [], canSeeCodes: true, codes: [], now: NOW });
   const { rows } = await db.query<{ conversation_id: string; guest_name: string; name_hit: boolean; body_message_id: string | null }>(
     `select * from public.guest_conversation_search($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [

@@ -2683,3 +2683,10 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **한계(0-G 후속):** 스위치는 앱 · 서버 액션 단의 문이다. 할 일 · 제안 등 업무 표의 RLS 는 스위치를 모른다 — 꺼진 회사의 구성원이 자기 JWT 로 supabase-js 를 직접 부르면 **자기 회사** 행은 지금처럼 읽고 쓸 수 있다(다른 회사 누출은 없다). 이용 권한을 아는 RLS 는 0-G 에서. 또 스위치를 바꾼 직후 열린 화면의 메뉴는 새로고침 전까지 남는다(서버 액션은 바로 막힘).
 - 읽기 오류 규칙: 이용 권한이지 보안 경계가 아니므로 세션은 한 번 더 읽고도 실패하면 네 기능 모두 켬, cron · 받기 API 는 꺼짐이 확인될 때만 닫는다(17 §2-7).
 - 켜고 끄기는 지금 플랫폼 운영자 SQL(`07-environment-setup.md`), 화면은 0-G 운영자 콘솔.
+
+## 회사별 건물 `buildings` (2026-12-07) (`202612080001_buildings`, **로컬만 적용 · 운영 적용 대기**, PMS 0-D ①)
+
+- RLS 켬. 정책 `buildings_select_members`(select · authenticated): `organization_id = any ((select public.current_user_active_organization_ids())::uuid[])` — 활성 멤버(알바 포함)는 자기 회사 건물만 읽음.
+- GRANT: anon 없음 · authenticated **SELECT 만**(쓰기 정책 없음) · service_role 전부. 고치기는 서버 액션(서비스 역할) + 권한 키 `property_info.edit`(0-D ②·④).
+- `properties.building_id` 는 같은 회사 복합 FK — 다른 회사 건물을 가리키면 23503.
+- 로컬 확인: 다른 회사 사용자 0줄 · 소속 없음 0줄 · anon 권한 없음 · authenticated insert/update/delete 권한 없음.

@@ -224,15 +224,16 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 
 **0-D 건물 정보를 데이터로** (대 · Opus)
 - [x] (2026-12-07 앞당김, 커밋 `34593bc6` · 운영 적용 · 우리 회사 시드 완료 2026-12-07) 판매 캘린더 규칙 셋(임박 빈방 제외 · 매출 합계 제외 · 큰방)을 `properties` 두 칸 · `rooms.is_large` 로 — 마이그레이션 `202612070002` · 설정 › 판매 캘린더 · 시드는 운영 적용 때. 건물 칸 둘은 `buildings` 가 생기면 옮긴다(17c §2-2)
-- [ ] 숙소(건물) 데이터에 표시 이름 ko · ja · en · 정렬 순서 · 지도 · 위치 · 건물 키, 우리 조직 값 백필
-- [ ] `localizeBuildingName()` · `useBuildingName()` · `CALENDAR_BUILDING_ORDER` · `property-locations` · `property-map-links` · `ops-large-rooms` 등이 데이터를 읽게 (정규화 모듈 `room-label-normalization` 을 가져다 쓰는 파일 114개 · 그중 테스트 7개, 2026-12-01 작업 트리 b1997dd4 기준 다시 셈 — 부록 17c 의 122개는 그 전 값 · 범위는 K3)
+- [ ] 숙소(건물) 데이터에 표시 이름 ko · ja · en · 정렬 순서 · 지도 · 위치 · 건물 키, 우리 조직 값 백필 — **① 진행 중(2026-12-07, 커밋 전)**: 마이그레이션 `202612080001_buildings.sql` · 시드 스크립트 `scripts/dev/generate-buildings-seed.ts`(slug 로 회사 찾기 · 출입 번호 없음) · 로더 `src/lib/buildings/catalog.ts` · 동등성 테스트. 로컬 적용 · 시드 2번 · RLS 확인 끝. **운영 마이그레이션 · 시드는 사용자 허락 뒤.** 결정 5+3 · 단계 ①②④(③ 미룸)는 부록 17c 「구현 확정판」
+- [ ] `localizeBuildingName()` · `useBuildingName()` · `CALENDAR_BUILDING_ORDER` · `property-locations` · `property-map-links` · `ops-large-rooms` 등이 데이터를 읽게 — **② 구현 끝 · 커밋 전(2026-12-07)**: 상수 · 사전 건물 이름 · 코드 기본 출입 번호/주소 삭제, 서버는 카탈로그를 기다려 넘기고 클라이언트는 공급자, 보관 건물은 캘린더 · 목록에서 빠짐, 신주쿠 밖이면 지도 숨김, ESLint 가드 `foldy-tenant/no-tenant-building-names`. 부록 17c 「J. ② 기록」 (정규화 모듈 `room-label-normalization` 을 가져다 쓰는 파일 114개 · 그중 테스트 7개, 2026-12-01 작업 트리 b1997dd4 기준 다시 셈 — 부록 17c 의 122개는 그 전 값 · 범위는 K3)
 - [ ] 이름 글자로 묶인 표를 숙소 id 로: `reservations.room_label` · `property_operation_infos.canonical_name` · `cleaning_room_settings.room_key` · `linen_items.building_name` · 체크인 `property_key`
-- [ ] 체크인 앱 `apps/checkin/src/lib/building-key.ts` · 급여 내보내기 건물 코드 · `automation/data.ts` · `cleaning-console-data.ts`
-- [ ] (12-01) 신주쿠 지도 · 역 핀(`shinjuku-geo.ts` · `dashboard-building-map.tsx:28`), i18n 예시 「아라키초A 201」 · 사노시 · 「STAY ARI Manager」
+- [ ] 0-D ④ 설정 › 숙소 정보(`/admin/settings/properties`) — **구현 끝 · 커밋 전(2026-12-07)**: 건물 만들기 · 고치기 · 끌어서 순서(= 캘린더 순서) · 보관/복원 · Beds24 숙소 붙이기 · 「건물로 만들기」 · 자동 연결(미리 보기 = 실행). 보기는 회사 있는 관리자 모두, 고치기 `property_info.edit`. 부록 17c 「I. ④ 기록」. 독립 검사 · 커밋 대기
+- [ ] 체크인 앱 `apps/checkin/src/lib/building-key.ts` · 급여 내보내기 건물 코드 · `automation/data.ts` · ~~`cleaning-console-data.ts`~~(② 끝) — 남은 셋은 회사별 칸(방 코드 접두어 · 급여 요약 코드 · 운영 제외) 결정 뒤, 가드 예외 목록에 묶여 있음
+- [ ] (12-01) 신주쿠 지도 · 역 핀(`shinjuku-geo.ts` · `dashboard-building-map.tsx:28`), ~~i18n 예시 「아라키초A 201」~~(② 중립화) · 사노시(`automationMessages.buildings`) · 「STAY ARI Manager」 — 신주쿠 밖 건물이 있으면 지도를 숨기는 건 ②에서 끝
 - [ ] 검사(i18n · 마이그레이션 영향 · 화면 3폭 × 3언어) · 커밋 · 푸시 · 운영 마이그레이션
 
 **4차 자리 잡기 (문서 17 §9-4 · §9-5, 문서 51~54 — 0단계 안에서 같이)**
-- [ ] 0-D: `buildings.property_client_id` · `rooms.property_client_id` 자리(null 허용), 열쇠함 규칙은 건물별 공개 여부 칸으로 옮기기만
+- [ ] 0-D: `buildings.property_client_id` · `rooms.property_client_id` 자리(null 허용), 열쇠함 규칙은 건물별 공개 여부 칸으로 옮기기만 — ① 에서 칸 생김(`buildings.property_client_id` · `rooms.property_client_id` · `buildings.guest_keybox_visible`, 커밋 전). 체크인 앱이 칸을 읽게 하는 건 ②
 - [x] 0-C: 연결 표가 조직당 여러 연결 · `provider`(beds24 · pricelabs) 를 받게 — 0009 `provider` 3종(slack · beds24 · pricelabs) · 연결 더하기(0-C-3)
 - [ ] 0-F 시험: 집주인 사용자는 멤버 정책으로 아무것도 못 읽음 · B 조직에 A 조직 과거 답 · 리스팅 · KB 가 안 보임
 - [ ] `entitlements` 키 이름 예약: `client_management` · AI · 가격 · 체크인
@@ -246,7 +247,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
   - [x] 2/4 모바일 손님 메시지 | 피드백 구현 (4a321c36, 2026-12-07) — 「게스트 피드백」 줄 뺌 · 「손님 메시지」 줄이 두 화면을 품음(목록 머리 「메시지 | 피드백」 탭 줄) · 메뉴 줄은 탭 하나라도 보이면 표시, 메시지 권한(`guest_messages.view`) 없으면 줄이 「게스트 피드백」 모양으로 `/mobile/complaints` 로 감(`presentMobileNavItems` — 서랍 · 레일 · 사이드바 · 하단 탭 · 탭 편집 · 로딩 자리 · 계정 공용) · 숫자는 보이는 탭만 · 하단 탭 `complaints` → `messages`. 문서 16 「메뉴 합치기 2/4」 · 47 §5-2 · 25
   - [x] 3/4 모바일 요청 | 리넨 · PC 비품 · 리넨 구현 (2efb2dad, 2026-12-07) — 모바일: 「린넨 반품」 줄 뺌 · 요청 목록 글자 탭 줄 끝에 「리넨」 링크 탭(탭 줄 하나) · 리넨 화면(`/mobile/linen-return` · `/list`)에 같은 요청 머리 · 탭 줄 · 모든 리넨 화면 `activeItem="requests"` · 하단 탭 `linen-return` → `requests` · 숫자는 처리할 요청만(오늘 리넨 수 제외) · 서랍 검색 「린넨」 · 「반품」 · 넘치는 탭 줄 오른쪽 흐림. PC: 「주문/비품」 → 「비품 · 리넨」 · 「린넨 반품」 줄 뺌 · 두 화면 맨 위 「주문 | 리넨 반품」(공용 `AdminSectionTabs`) · 주소 그대로. ko 「린넨」 → 「리넨」. 문서 16 · 05 · 19 · 10 「메뉴 합치기 3/4」
   - [x] 4/4 PC 공지 · 게시판 · PC 손님 메시지 | 피드백 · 「문의 · 버그 신고」 이름 (커밋 전, 2026-12-07) — PC 「공지」 → 「공지 · 게시판」 · 「게시판 신고」 줄 뺌 · 「공지 | 게시판 신고」 탭(신고 탭은 `board.moderate` 만) · 「게스트 피드백」 줄 뺌 · 「메시지 | 피드백」 탭(메시지 권한 없으면 줄이 「게스트 피드백」 → `/admin/complaints`, 탭 줄 없음 — `presentAdminNavItem`) · 메시지 화면 3단 기둥 맨 위에 탭 줄 · 합친 줄 숫자 `mergeAdminSectionBadges` · 「버그 신고」 → 「문의 · 버그 신고」(보이는 이름만). 문서 05 · 11 · 23 · 25 · 47 · 16 「메뉴 합치기 4/4」
-- [ ] 방 링크 → 숙소 정보 설정: 0-D 의 `property-map-links` 데이터화와 같이
+- [x] 방 링크 → 숙소 정보 설정 (0-D ④, 2026-12-07 커밋 전) — PC 룸 링크를 설정 › 숙소 정보 › 「방 링크」 탭으로(`/admin/settings/properties/room-links`, `room_links.access`), 옛 `/admin/ops/room-links` 는 보내기만 · 사이드바 줄 뺌. 모바일 `/mobile/ops/room-links` 는 그대로. `property-map-links` 데이터화는 ②
 - [x] 버그 신고 → 「문의 · 버그 신고」 이름 · 문구(ko · ja · en) — 메뉴 합치기 4/4
 - 정리된 결정 대기: A10~A12(제안함) · 할 일 완료 권한 · PC 일정 팝오버는 **자사 전용이 되어 상품 결정 아님 — 지금 동작 유지**로 닫음. 게시판 소프트 삭제(`board_posts.deleted_at`)는 **지금대로 유지**(신고 처리 기록에 필요 — 삭제 정책 예외로 기록). A14(플랫폼 개발자의 급여 열람)는 급여가 핵심 기능이라 0-G 에서 그대로 결정
 

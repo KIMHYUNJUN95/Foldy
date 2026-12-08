@@ -8,7 +8,6 @@ import { resolveRoomBlockRoom } from "@/lib/room-block-room";
 import { listReservationInternalNotesInWindow, pickReservationNotes } from "@/lib/reservation-internal-notes";
 import { CALENDAR_PAYLOAD_KEYS, slimPayloadOf, slimPayloadSelect } from "@/lib/reservation-payload-slim";
 import {
-  CALENDAR_BUILDING_ORDER,
   getCanonicalPropertyName,
   getCanonicalRoomLabel,
   getDisplayRoomLabel,
@@ -28,6 +27,8 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
 import { getReservationGuests, type ReservationGuests } from "@/lib/reservation-guests";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { isArchivedBuildingName, sortBuildingNames, type BuildingCatalog } from "@/lib/buildings/catalog-model";
 
 export function canEditPropertyOperationInfo(who: { capabilities: readonly string[] }): boolean {
   return who.capabilities.includes("property_info.edit");
@@ -119,11 +120,6 @@ export type AdminCalendarRoomAxisRow = {
   propertyName: string;
 };
 
-// 건물 표시 순서 = 공용 property 맵의 정규 property 순서(단일 기준.
-// 하드코딩 / 인코딩에 취약한 건물 이름 리터럴을 피한다).
-// 순서의 근거는 `CALENDAR_BUILDING_ORDER` 하나다 — 어드민·모바일 캘린더가 같이 쓴다.
-const BUILDING_DISPLAY_ORDER: readonly string[] = CALENDAR_BUILDING_ORDER;
-
 const ROOM_AXIS_SEPARATOR = "::";
 
 function toRoomAxisKey(propertyName: string, displayRoomLabel: string) {
@@ -165,22 +161,14 @@ export function buildMonthLabel(month: string, locale: "ko" | "ja" | "en") {
   }).format(new Date(`${month}-01T00:00:00Z`));
 }
 
-export function sortBuildings(values: string[]) {
-  return [...values].sort((a, b) => {
-    const left = BUILDING_DISPLAY_ORDER.indexOf(a as (typeof BUILDING_DISPLAY_ORDER)[number]);
-    const right = BUILDING_DISPLAY_ORDER.indexOf(b as (typeof BUILDING_DISPLAY_ORDER)[number]);
-    if (left !== right) {
-      if (left !== -1 && right !== -1) return left - right;
-      if (left !== -1) return -1;
-      if (right !== -1) return 1;
-    }
-    return a.localeCompare(b, "ko");
-  });
+/** 건물 이름 → 회사 순서(카탈로그 `sort_order`, 0-D ②). 어드민 · 모바일 캘린더 · 판매 캘린더 · 지도가 같이 쓴다. */
+export function sortBuildings(values: readonly string[], catalog: Pick<BuildingCatalog, "list" | "lookup">) {
+  return sortBuildingNames(values, catalog);
 }
 
-function sortRoomRows(rows: AdminCalendarRoomAxisRow[]) {
+function sortRoomRows(rows: AdminCalendarRoomAxisRow[], catalog: Pick<BuildingCatalog, "list" | "lookup">) {
   return [...rows].sort((a, b) => {
-    const propertyCompare = sortBuildings([a.propertyName, b.propertyName]);
+    const propertyCompare = sortBuildings([a.propertyName, b.propertyName], catalog);
     if (propertyCompare[0] !== propertyCompare[1]) {
       return propertyCompare[0] === a.propertyName ? -1 : 1;
     }
@@ -376,6 +364,8 @@ export async function getAdminCalendarDashboardData(
   const filteredBuildingInfos = buildingInfos.filter(
     (item) => !isExcludedOperationalProperty(item.canonicalName),
   );
+  // 회사 건물 카탈로그(0-D ②) — 순서 · 보관 건물 빼기(결정 6-1: 보관 건물은 캘린더에 안 그린다).
+  const buildingCatalog = await getSessionBuildingCatalog(session);
   const propertyOptions = sortBuildings(
     [
       ...new Set([
@@ -383,12 +373,16 @@ export async function getAdminCalendarDashboardData(
         ...(roomCatalog ?? []).map((item) => item.propertyName),
         ...reservations.map((item) => item.propertyName),
       ]),
-    ].filter((name) => name.trim().length > 0),
+    ].filter((name) => name.trim().length > 0 && !isArchivedBuildingName(buildingCatalog, name)),
+    buildingCatalog,
   );
 
   const effectiveSelectedProperty =
     selectedProperty && propertyOptions.includes(selectedProperty) ? selectedProperty : null;
-  const roomRows = sortRoomRows([...roomRowsByKey.values()]);
+  const roomRows = sortRoomRows(
+    [...roomRowsByKey.values()].filter((row) => !isArchivedBuildingName(buildingCatalog, row.propertyName)),
+    buildingCatalog,
+  );
   const reservationNotes = pickReservationNotes(
     notesInWindow,
     reservations.map((reservation) => reservation.id),

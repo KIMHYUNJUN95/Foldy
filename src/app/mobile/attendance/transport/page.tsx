@@ -18,6 +18,7 @@ import {
   listTransportDestinations,
 } from "@/lib/transport-destinations-server";
 import { resolveTransportMonth } from "@/lib/transport-month";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 // Tokyo 현재 월을 'YYYY-MM' 형식으로 반환.
 function getCurrentTokyoMonth(): string {
@@ -93,7 +94,7 @@ export default async function MobileTransportPage({
   const [rawItems, linkedCandidates, destinations, recentAmounts] = await Promise.all([
     existingReport ? getTransportItems(service, organizationId, existingReport.id) : Promise.resolve([]),
     getLinkedTransportCandidates(service, organizationId, userId, targetMonthDate),
-    listTransportDestinations(service, organizationId, dict),
+    listTransportDestinations(service, organizationId, dict, await getOrgBuildingNames(organizationId, locale)),
     getRecentTransportAmounts(service, organizationId, userId),
   ]);
 

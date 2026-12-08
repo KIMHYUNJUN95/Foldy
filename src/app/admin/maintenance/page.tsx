@@ -5,6 +5,7 @@ import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { getDictionary } from "@/lib/i18n";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // Admin · 수리·점검 — 현황 보드 / 목록·이력 / 완료 콘솔. 디자인은 Claude Design
 // 핸드오프(2026-07-14)에서 가져와 같은 날 실제 데이터(maintenance_reports + 연결된 예약/청소)에 연결했다.
@@ -17,8 +18,9 @@ export default async function AdminMaintenancePage({
   const session = await requireAdminPageSession({ nextPath: "/admin/maintenance" });
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
 
-  const { reports, loadError } = await getAdminMaintenance(session, dictionary.cleaning.buildingLabels);
+  const { reports, loadError } = await getAdminMaintenance(session, buildingNames);
 
   // `?error=키` 배너 — 예전 상세 화면의 상태 폼이 쓰던 길(그 폼은 2026-11-10 에 지웠다). 옛 주소로 들어와도 안내는 뜬다.
   const query = await searchParams;

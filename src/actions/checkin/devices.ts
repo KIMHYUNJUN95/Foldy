@@ -4,9 +4,10 @@ import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { logCheckinActivity } from "@/lib/checkin/activity";
-import { ENROLLMENT_CODE_PATTERN, checkinPropertyName, deviceConnection, formatEnrollmentCode, isDeviceDisconnected, type DeviceConnection } from "@/lib/checkin/model";
+import { ENROLLMENT_CODE_PATTERN, checkinPropertyName, isCheckinPropertyKey, deviceConnection, formatEnrollmentCode, isDeviceDisconnected, type DeviceConnection } from "@/lib/checkin/model";
 import { UUID_PATTERN, checkinDb, checkinGate, runCheckinAction, throwOnCheckinError, writeCheckinAuditAfterChange } from "@/lib/checkin/server";
 import { closeDeviceStaffCalls } from "@/lib/checkin/staff-call-server";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 
 /**
  * 셀프 체크인 기기 관리(FR-S07) — 등록 코드 · 목록 · 이름 · 폐기. 권한 `checkin.manage`. 16 §4-1.
@@ -84,7 +85,7 @@ export async function issueCheckinEnrollmentCode(input: { propertyKey: string; d
   const gate = await checkinGate("checkin.manage");
   if (!gate.ok) return gate;
   const deviceName = cleanDeviceName(input.deviceName);
-  if (!deviceName || !checkinPropertyName(input.propertyKey)) return { ok: false, errorKey: "invalid" };
+  if (!deviceName || !isCheckinPropertyKey(input.propertyKey, await getOrgBuildingCatalog(gate.organizationId))) return { ok: false, errorKey: "invalid" };
   return runCheckinAction("enrollment-code", async () => {
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt += 1) {
       const { data, error } = await checkinDb()
@@ -125,7 +126,7 @@ export type ListCheckinDevicesResult = { ok: true; devices: CheckinDevice[] } | 
 export async function listCheckinDevices(input: { propertyKey?: string | null } = {}): Promise<ListCheckinDevicesResult> {
   const gate = await checkinGate("checkin.manage");
   if (!gate.ok) return gate;
-  if (input.propertyKey && !checkinPropertyName(input.propertyKey)) return { ok: false, errorKey: "invalid" };
+  if (input.propertyKey && !isCheckinPropertyKey(input.propertyKey, await getOrgBuildingCatalog(gate.organizationId))) return { ok: false, errorKey: "invalid" };
   return runCheckinAction("devices", async () => {
     let query = checkinDb()
       .from("devices")
@@ -138,12 +139,13 @@ export async function listCheckinDevices(input: { propertyKey?: string | null } 
     const { data, error } = await query;
     throwOnCheckinError(error, "devices");
     const now = new Date();
+    const buildingCatalog = await getOrgBuildingCatalog(gate.organizationId);
     return {
       ok: true as const,
       devices: (data ?? []).map((row) => ({
         id: row.id,
         propertyKey: row.property_key,
-        propertyName: checkinPropertyName(row.property_key) ?? row.property_key,
+        propertyName: checkinPropertyName(row.property_key, buildingCatalog) ?? row.property_key,
         name: row.name,
         registeredAt: row.registered_at,
         lastSeenAt: row.last_seen_at,

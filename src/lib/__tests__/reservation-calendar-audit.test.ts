@@ -4,7 +4,8 @@ vi.mock("server-only", () => ({}));
 
 import { decideCalendarDeepLink } from "@/lib/calendar-deep-link";
 import { assignLanes } from "@/lib/calendar-lanes";
-import { PROPERTY_MAP_META } from "@/lib/property-map-links";
+import { propertyMapMetaBase } from "@/lib/property-map-links";
+import { TEST_BUILDING_CATALOG } from "./fixtures/building-catalog";
 import {
   classifyPropertyInfoReadError,
   mergePropertyMapMeta,
@@ -126,7 +127,12 @@ describe("저장 진행 표시 — 보내는 중 두 번째 요청은 줄 세운
 });
 
 describe("건물 운영 정보 — 읽기 오류 · 지운 코드", () => {
-  const base = PROPERTY_MAP_META.find((item) => item.canonicalName === "아라키초A")!;
+  // 코드 기본 출입 번호는 지웠다(0-D ②) — 시험용 번호(실제 번호 아님)를 직접 둔다.
+  const base = {
+    ...propertyMapMetaBase(TEST_BUILDING_CATALOG.list[0]),
+    sharedAccess: [{ labelKey: "doorPassword" as const, code: "1111" }],
+    roomAccess: [{ roomLabel: "101", code: "2222" }],
+  };
 
   it("코드 기본값으로 물러서는 건 표가 없을 때뿐", () => {
     expect(classifyPropertyInfoReadError({ code: "42P01" })).toBe("missing_table");

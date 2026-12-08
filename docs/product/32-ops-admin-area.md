@@ -122,7 +122,7 @@ ops_calendar.write   ← 판매 캘린더 바꾸기 (기본 대표 · 전무)
 **자동화**(2026-10-06 1차 구현): 화면은 `ops_admin.access` 로 보고, 설정 · 발송 · 담당자 이름은 **`automation.manage`(개인 부여만)** 가 있어야 한다.
 Slack 자동화 5종(일일 운영 리포트 · 청소/셋팅 명단 · 취소 · 당일예약 · 실패 알림) — `docs/product/36-automation-control.md`.
 
-같은 묶음에 **룸 링크**(`/admin/ops/room-links`, 2026-10-02)도 있다 — 단 권한은 따로(`room_links.access`). 리스팅 확인은 가격을 만지지 않는 사람도 하기 때문이다. `docs/product/35-room-links.md`.
+**룸 링크**(2026-10-02)는 예전엔 같은 묶음이었지만 2026-12-07 0-D ④ 에서 **설정 › 숙소 정보 › 「방 링크」**(`/admin/settings/properties/room-links`)로 옮겼다(옛 `/admin/ops/room-links` 는 보내기만) — 권한은 따로(`room_links.access`). 리스팅 확인은 가격을 만지지 않는 사람도 하기 때문이다. `docs/product/35-room-links.md`.
 
 ### 지표를 캘린더 안에 넣지 않는다 (확정)
 

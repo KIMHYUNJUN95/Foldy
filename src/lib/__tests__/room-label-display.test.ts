@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROPERTY_MAP_META } from "@/lib/property-map-links";
 import {
-  CALENDAR_BUILDING_ORDER,
   getCanonicalPropertyName,
   getCanonicalRoomLabel,
   getDisplayRoomLabel,
@@ -9,6 +7,7 @@ import {
   isExcludedOperationalRoom,
   operationalRoomAliasOf,
 } from "@/lib/room-label-normalization";
+import { TEST_BUILDING_ORDER as CALENDAR_BUILDING_ORDER, TEST_BUILDING_RECORDS } from "./fixtures/building-catalog";
 
 /**
  * 방 이름은 **저장값과 표시값이 다르다** (2026-09-11).
@@ -95,14 +94,14 @@ describe("getDisplaySessionRoomLabel — 건물명은 남기고 방 번호만 �
 /**
  * 캘린더 건물 순서.
  *
- * 계약: `CALENDAR_BUILDING_ORDER` (`src/lib/room-label-normalization.ts`)
+ * 계약: 회사 건물 카탈로그 `sort_order`(0-D ②) — 여기선 고객 1번 시드(scripts/dev/buildings-seed-data.ts)로 묶는다.
  *
  * **목록에 없는 건물은 조용히 가나다순으로 뒤에 붙는다.** 전에 스테이아리와 사노가
  * 그래서 오쿠보 뒤로 밀려 있었다 — 아무도 에러를 보지 못했다. 건물이 늘 때 여기서 잡는다.
  */
 describe("CALENDAR_BUILDING_ORDER", () => {
-  it("지도 메타에 있는 건물이 하나도 빠지지 않는다", () => {
-    const missing = PROPERTY_MAP_META.map((meta) => meta.canonicalName).filter(
+  it("시드 건물이 하나도 빠지지 않는다", () => {
+    const missing = TEST_BUILDING_RECORDS.map((building) => building.canonicalName).filter(
       (name) => !CALENDAR_BUILDING_ORDER.includes(name),
     );
     expect(missing).toEqual([]);

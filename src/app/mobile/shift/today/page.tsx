@@ -8,13 +8,13 @@ import { physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
 import { getCleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import { loadTodayRooms } from "@/lib/cleaning-assign/data";
-import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
-import { getPropertyMapMeta } from "@/lib/property-map-links";
+import { loadPropertyMapMeta } from "@/lib/property-operation-info";
 import { localizePropertyName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /** 배정 · 신청이 바뀌면 새로고침 없이 다시 읽는다(PC ↔ 모바일 실시간, `src/lib/cleaning-assign/live.ts`). */
 const LIVE_KINDS = ["cleaning_assign"] as const;
@@ -66,7 +66,7 @@ export default async function MobileShiftTodayPage() {
   const stale = staleResult.data
     ? {
         id: staleResult.data.id,
-        roomName: localizeRoomPlaceLabel(staleResult.data.room_label, getDictionary(locale).cleaning.buildingLabels),
+        roomName: localizeRoomPlaceLabel(staleResult.data.room_label, (await getSessionBuildingNames(session, locale))),
         cleaningDate: staleResult.data.cleaning_date,
         startedAt: staleResult.data.started_at,
       }
@@ -90,9 +90,13 @@ export default async function MobileShiftTodayPage() {
     if (mine) entry.mine = entry.mine ?? value;
     else if (!entry.others.has(row.staff_user_id)) entry.others.set(row.staff_user_id, value);
   }
-  const buildingLabels = getDictionary(locale).cleaning.buildingLabels;
+  const buildingLabels = await getSessionBuildingNames(session, locale);
+  // 방 출입 번호 · 지도 링크 — 회사 건물 카탈로그 + 저장된 운영 정보(0-D ②). 전엔 코드 기본값(우리 회사 값)이었다.
+  // 읽기 실패면 비운다(출입 번호 없이 — 옛 값을 보이지 않는다).
+  const propertyInfos = (await loadPropertyMapMeta(session)).items;
+  const metaByName = new Map(propertyInfos.map((item) => [item.canonicalName, item]));
   const rooms = data.rooms.map((room) => {
-    const meta = getPropertyMapMeta(room.propertyName);
+    const meta = metaByName.get(room.propertyName) ?? null;
     const entry = sessionsByRoom.get(room.roomKey) ?? sessionsByRoom.get(room.sessionRoomLabel) ?? null;
     const others = entry ? [...entry.others.values()] : [];
     // 내 기록이 있으면 그것. 없으면 화면 규칙 하나(`shouldOfferStart` — 청소 화면과 같음): 그 방 다른 기록이 **같이 배정된 사람 것뿐이면**

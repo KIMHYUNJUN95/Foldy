@@ -27,6 +27,7 @@ import {
   localizeAttendanceSiteName,
   type AttendanceSiteDisplayRow,
 } from "@/lib/attendance-site-display";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 const TZ = "Asia/Tokyo";
 
@@ -339,8 +340,9 @@ async function loadSiteNames(
     .select("id, name, properties(display_name_ko, display_name_ja, display_name_en)")
     .eq("organization_id", organizationId)
     .in("id", siteIds);
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, localeTag);
   for (const r of (res.data ?? []) as (AttendanceSiteDisplayRow & { id: string })[]) {
-    map.set(r.id, localizeAttendanceSiteName(r, localeTag));
+    map.set(r.id, localizeAttendanceSiteName(r, localeTag, siteBuildingNames));
   }
   return map;
 }

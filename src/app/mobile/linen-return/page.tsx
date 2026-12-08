@@ -13,6 +13,7 @@ import {
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = { searchParams: Promise<{ pick?: string }> };
 
@@ -35,6 +36,7 @@ export default async function LinenReturnPickerPage({ searchParams }: PageProps)
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.linenReturn;
 
   // 화이트 리디자인(2026-10-14, 시안 Linen-Phone 「마지막 건물로 바로」): 마지막으로 본 건물이 있으면 그 목록으로 바로 연다.
@@ -67,7 +69,7 @@ export default async function LinenReturnPickerPage({ searchParams }: PageProps)
     >
       {linenTab ? <LinenRequestsHead dictionary={dict} linenLabel={linenTab.label} /> : null}
       <BuildingPicker
-        buildingLabels={dict.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         buildings={buildings}
         copy={copy}
         embedded={Boolean(linenTab)}

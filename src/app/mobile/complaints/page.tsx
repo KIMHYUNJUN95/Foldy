@@ -34,6 +34,7 @@ import {
   type ReviewListFilter,
   type ReviewProvider,
 } from "@/lib/external-reviews";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // 세션 쿠키를 읽어 어차피 동적이지만, «지금»(기본 기간 계산)에 의존하므로 명시한다.
 export const dynamic = "force-dynamic";
@@ -117,6 +118,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
   const view = params.view === "manual" || params.view === "rooms" ? params.view : "reviews";
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   // 기본 기간 — 최근 90일(오늘 포함, 도쿄 날짜). 리뷰 · 건물 · 객실별 · PC 콘솔 공통.
   const fallback = defaultReviewRange();
   const { from, to } = resolveDateRangeParams(params.from, params.to, fallback);
@@ -163,7 +165,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
       <MobileShell activeItem="messages" badges={navBadges} title={title} split>
         <SplitList detail="complaints">
           {head(openCount, by === "room" ? { view, by } : { view }, true)}
-          <ReviewRoomsBoard locale={locale} summaries={summaries} from={from} to={to} by={by} />
+          <ReviewRoomsBoard locale={locale} buildingNames={buildingNames} summaries={summaries} from={from} to={to} by={by} />
         </SplitList>
       </MobileShell>
     );
@@ -235,6 +237,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
           {head(openCount, keep, true)}
           <ReviewList
             locale={locale}
+            buildingNames={buildingNames}
             reviews={rows}
             total={total}
             page={page}
@@ -259,7 +262,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
     <MobileShell activeItem="messages" badges={navBadges} title={title} split>
       <SplitList detail="complaints">
         {head(openCount, { view }, false)}
-        <ComplaintList locale={locale} complaints={complaints ?? []} loadFailed={complaints === null} />
+        <ComplaintList locale={locale} buildingNames={buildingNames} complaints={complaints ?? []} loadFailed={complaints === null} />
       </SplitList>
     </MobileShell>
   );

@@ -1,6 +1,5 @@
 "use server";
 
-import { getDictionary } from "@/lib/i18n";
 import { excludePendingInquiries } from "@/lib/beds24/reservation-status";
 import { collectBlockedRooms } from "@/lib/room-blocks";
 import {
@@ -20,6 +19,7 @@ import {
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 export type PickerBuilding = {
   /** 정규 건물명 — 객실/예약 조회에 다시 넘기는 건물 식별자로 쓴다. */
@@ -162,7 +162,7 @@ export async function fetchPickerBuildings(): Promise<PickerBuilding[]> {
 
   const orgId = session.organization.id;
   const locale = session.user.preferredLanguage;
-  const buildingLabels = getDictionary(locale).cleaning.buildingLabels;
+  const buildingLabels = (await getSessionBuildingNames(session, locale));
   const todayYmd = tokyoYmd();
   const supabase = getSupabaseServiceClient();
 

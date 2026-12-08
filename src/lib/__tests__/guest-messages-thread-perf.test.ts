@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 import { loadInboxThread } from "@/lib/guest-messages/inbox-server";

@@ -2,6 +2,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import { orgScopePlugin } from "./eslint-rules/org-scope.mjs";
+import { tenantBuildingNamesRule } from "./eslint-rules/no-tenant-building-names.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -12,6 +13,24 @@ const eslintConfig = defineConfig([
     ignores: ["src/**/__tests__/**", "src/**/*.test.{ts,tsx}", "src/lib/org-scope/**"],
     plugins: { foldy: orgScopePlugin },
     rules: { "foldy/org-scoped-service-query": "error" },
+  },
+  // PMS 0-D ②: 고객 회사 건물 이름 · 키를 코드에 박지 않는다(CLAUDE.md 규칙 11) — 건물 카탈로그에서 읽는다.
+  // 예외: 테스트 · 옛 표기 맞추기(결정 5) · 사전(i18n — 남은 항목 문서 17c §②).
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/**/__tests__/**",
+      "src/**/*.test.{ts,tsx}",
+      "src/lib/room-label-normalization.ts",
+      "src/lib/i18n.ts",
+      // 첫 고객 전용 옛 형식(회사별 칸이 아직 없음 — 방 코드 접두어 · 메시지 이름 · 급여 엑셀 요약 코드). 회사 설정으로 옮기는 건
+      // 후속(문서 17c §② 「남긴 것」 · 19 B13). 이 목록에 새 파일을 더하지 않는다.
+      "src/lib/automation/data.ts",
+      "src/lib/automation/messages.ts",
+      "src/lib/attendance-user-payroll-export.ts",
+    ],
+    plugins: { "foldy-tenant": { rules: { "no-tenant-building-names": tenantBuildingNamesRule } } },
+    rules: { "foldy-tenant/no-tenant-building-names": "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

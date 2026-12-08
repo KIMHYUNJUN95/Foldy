@@ -8,6 +8,7 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sanitizeSharedUrl } from "@/lib/share-target";
 import "@/components/requests/order-form.css";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{ sharedUrl?: string; shareError?: string; error?: string }>;
@@ -33,6 +34,7 @@ export default async function MobileOrderNewPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = {
     ...dict.mobile.orderForm,
     // RSC props 로는 Client Component 에 함수를 넘길 수 없다.
@@ -69,7 +71,7 @@ export default async function MobileOrderNewPage({ searchParams }: PageProps) {
         {errorMessage ? <p className="ofw-error" role="alert">{errorMessage}</p> : null}
 
         <OrderCreateForm
-          buildingLabels={dict.cleaning.buildingLabels}
+          buildingLabels={buildingNames}
           buildings={buildings}
           copy={copy}
           imgCopy={dict.requestImages}

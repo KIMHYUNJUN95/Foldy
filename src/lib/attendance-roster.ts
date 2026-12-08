@@ -7,6 +7,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { displayRoleKey, fetchPlatformDeveloperIds } from "@/lib/platform-developers";
 import type { AttendanceReviewState, AttendanceSessionRow } from "@/lib/attendance";
 import { localizeAttendanceSiteName, type AttendanceSiteDisplayRow } from "@/lib/attendance-site-display";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 // 문자열 리터럴이어야 타입 수준 파싱이 된다(배열 join 은 GenericStringError 로 떨어진다).
 const ROSTER_SESSION_SELECT = "id, user_id, clock_in_at, clock_out_at, clock_in_site_id, clock_out_site_id, review_state, invalidated_at" as const;
@@ -146,7 +147,8 @@ export async function getAttendanceRoster(
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
   const membershipMap = new Map(memberships.map((m) => [m.user_id, m.role]));
   // 근무지 이름은 보는 사람 언어로(2026-10-22) — 전엔 저장된 이름(사무실 · 아라키초A)을 그대로 보였다.
-  const siteMap = new Map(sites.map((s) => [s.id, localizeAttendanceSiteName(s, locale)]));
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
+  const siteMap = new Map(sites.map((s) => [s.id, localizeAttendanceSiteName(s, locale, siteBuildingNames)]));
 
   // session별 break 그룹핑
   const breaksData = (breaksRes.data ?? []) as unknown as BreakSnap[];

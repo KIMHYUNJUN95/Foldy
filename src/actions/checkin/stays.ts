@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { checkinPropertyName, resolveArrivalDate, type CheckinArrivalRow, type CheckinArrivalSummary } from "@/lib/checkin/model";
+import { isCheckinPropertyKey, resolveArrivalDate, type CheckinArrivalRow, type CheckinArrivalSummary } from "@/lib/checkin/model";
 import {
   CHECKIN_DOCUMENTS_BUCKET,
   UUID_PATTERN,
@@ -16,6 +16,7 @@ import {
 import { logCheckinActivity } from "@/lib/checkin/activity";
 import { loadCheckinArrivals, loadCheckinStayDetail, type CheckinStayDetail } from "@/lib/checkin/stays";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 
 /**
  * 셀프 체크인 직원 — 도착 목록 · 상세 · 파일 열람 · 확인함 · 체크인 코드 보기. docs/engineering/16 §4-1.
@@ -37,7 +38,7 @@ export async function getCheckinArrivals(input: { date?: string | null; property
   if (!gate.ok) return gate;
   const date = resolveArrivalDate(input.date);
   if (!date) return { ok: false, errorKey: "invalid" };
-  if (input.propertyKey && !checkinPropertyName(input.propertyKey)) return { ok: false, errorKey: "invalid" };
+  if (input.propertyKey && !isCheckinPropertyKey(input.propertyKey, await getOrgBuildingCatalog(gate.organizationId))) return { ok: false, errorKey: "invalid" };
   return runCheckinAction("arrivals", async () => {
     const { rows, summary } = await loadCheckinArrivals(gate.organizationId, { date, propertyKey: input.propertyKey });
     return { ok: true as const, date, rows, summary };

@@ -58,6 +58,7 @@ import {
   summarizeCleaningDurations,
 } from "@/lib/cleaning-record-duration";
 import { fmtDate, toMin, type BuildingKey, type CleaningTaskType } from "@/components/admin/cleaning/cleaning-console-data";
+import { getSessionBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
 
 // 기록 탭의 Excel/PDF 내보내기를 받치는 서버 액션. 클라이언트는 원본인
 // 이미 필터링된 기록 행(표시 문자열이 아니라 정규 건물/유형 키)을 보내면, 눈에 보이는 모든
@@ -150,10 +151,10 @@ function cleaningTableRows(
   rows: CleaningHistoryExportRow[],
   locale: Locale,
   localeTag: string,
+  buildingLabels: BuildingNames,
 ): AdminTableExportRow[] {
   const dictionary = getDictionary(locale);
   const t = dictionary.cleaning.console;
-  const buildingLabels = dictionary.cleaning.buildingLabels;
 
   return rows.map((r) => {
     const startMin = toMin(r.start) ?? 0;
@@ -163,7 +164,8 @@ function cleaningTableRows(
     const staffLabel = r.staffName || "—";
     return {
       date: fmtDate(r.date, localeTag),
-      building: (r.building ? buildingLabels[r.building] : null) ?? r.buildingRaw,
+      // 회사 데이터 키라 `toString` 같은 물려받은 속성에 걸리지 않게 자기 키만 본다.
+      building: (r.building && Object.hasOwn(buildingLabels, r.building) ? buildingLabels[r.building] : null) ?? r.buildingRaw,
       // 독채(오쿠보 · 사노)는 객실 이름이 한국어 건물 이름이다(2026-10-23).
       room: localizeRoomPlaceLabel(r.room, buildingLabels),
       type: typeLabelOf(r.type, t),
@@ -182,6 +184,7 @@ function cleaningSheet(
   meta: AdminExportMeta,
   from: string,
   to: string,
+  buildingNames: BuildingNames,
 ): AdminTableSheet {
   const t = getDictionary(meta.locale).cleaning.console;
   const { totalMin: totalMinutes } = summarizeCleaningDurations(rows.map(historyRowDuration));
@@ -192,7 +195,7 @@ function cleaningSheet(
     colNoLabel: meta.shared.colNo,
     totalLabel: meta.shared.exportTotalLabel,
     columns: cleaningColumns(meta.locale),
-    rows: cleaningTableRows(rows, meta.locale, meta.localeTag),
+    rows: cleaningTableRows(rows, meta.locale, meta.localeTag, buildingNames),
     totals: { dur: formatCleaningMinutes(totalMinutes, meta.locale, { hour: t.unitHour, min: t.unitMin }) },
   };
 }
@@ -206,7 +209,7 @@ export async function exportCleaningHistoryWorkbook(
   if (rows.length === 0) return { ok: false, reason: "empty" };
 
   const meta = buildAdminExportMeta(session);
-  const sheet = cleaningSheet(rows, meta, from, to);
+  const sheet = cleaningSheet(rows, meta, from, to, await getSessionBuildingNames(session, meta.locale));
   const base64 = await buildAdminTableWorkbookBase64({
     orgName: meta.orgName,
     generatedLabel: meta.generatedLabel,
@@ -230,7 +233,7 @@ export async function exportCleaningHistoryReport(
   if (rows.length === 0) return { ok: false, reason: "empty" };
 
   const meta = buildAdminExportMeta(session);
-  const sheet = cleaningSheet(rows, meta, from, to);
+  const sheet = cleaningSheet(rows, meta, from, to, await getSessionBuildingNames(session, meta.locale));
   const html = buildAdminTableReportHtml({
     orgName: meta.orgName,
     generatedLabel: meta.generatedLabel,

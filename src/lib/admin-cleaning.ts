@@ -3,8 +3,8 @@ import "server-only";
 import { forceCompleteUndoBlock } from "@/lib/cleaning-force-complete-undo";
 
 import {
-  BUILDING_ORDER,
   buildingKeyOf,
+  cleaningBuildingOrder,
   type BuildingKey,
   type CleaningTaskType,
 } from "@/components/admin/cleaning/cleaning-console-data";
@@ -38,6 +38,8 @@ import {
 import { getActiveRoomCatalogServer, type ActiveRoomCatalogItem } from "@/lib/rooms";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { AppSession } from "@/lib/session";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
 
 // 관리자 청소 콘솔 "오늘 현황" 보드의 실데이터 레이어 — 예약에서 나온 오늘 대상 위에 실제
 // cleaning_sessions 상태를 얹는다 (/mobile/cleaning 과 같은 출처). 다만 모바일 "미처리 큐"와 달리 관리자 보드는
@@ -154,23 +156,21 @@ function taskLabelToType(taskLabel: string): CleaningTaskType {
 }
 
 
-/** 고정된 운영 건물 순서. 알 수 없거나 매핑되지 않은 숙소는 표준 7개 뒤로 정렬된다. */
-function buildingRank(building: BuildingKey | null): number {
-  if (!building) return BUILDING_ORDER.length;
-  const index = BUILDING_ORDER.indexOf(building);
-  return index === -1 ? BUILDING_ORDER.length : index;
+/** 회사 건물 순서(카탈로그 `sort_order`). 모르는 · 보관 건물은 뒤로. */
+function buildingRank(building: BuildingKey | null, order: readonly BuildingKey[]): number {
+  if (!building) return order.length;
+  const index = order.indexOf(building);
+  return index === -1 ? order.length : index;
 }
 
+type BuildingSortable = { building: BuildingKey | null; buildingRaw: string; room: string };
+
 /** 건물 순 → 객실번호 순. 건물별 그룹과 상태별 버킷이 같은 정렬을 공유하도록 서버에서 한 번만 적용한다. */
-function compareByBuildingThenRoom(
-  a: { building: BuildingKey | null; buildingRaw: string; room: string },
-  b: { building: BuildingKey | null; buildingRaw: string; room: string },
-): number {
-  return (
-    buildingRank(a.building) - buildingRank(b.building) ||
+function compareByBuildingThenRoom(order: readonly BuildingKey[]) {
+  return (a: BuildingSortable, b: BuildingSortable): number =>
+    buildingRank(a.building, order) - buildingRank(b.building, order) ||
     a.buildingRaw.localeCompare(b.buildingRaw, "ko") ||
-    compareRoomLabel(a.room, b.room)
-  );
+    compareRoomLabel(a.room, b.room);
 }
 
 function formatTokyoTime(iso: string | null): string | null {
@@ -262,6 +262,8 @@ export async function getAdminCleaningToday(
   date?: string,
 ): Promise<AdminCleaningTodayData> {
   const organizationId = session.organization.id;
+  // 건물 키 · 순서는 회사 건물 카탈로그(0-D ②).
+  const buildingCatalog = await getSessionBuildingCatalog(session);
 
   let loadError = false;
   const [targetsResult, roomCatalog, orgTodaySessions, staff, assignRows] = await Promise.all([
@@ -346,7 +348,7 @@ export async function getAdminCleaningToday(
         id: matched?.id ?? `pending:${target.roomKey}`,
         sessionId: matched?.id ?? null,
         roomKey: target.roomKey,
-        building: buildingKeyOf(target.canonicalPropertyName),
+        building: buildingKeyOf(target.canonicalPropertyName, buildingCatalog),
         buildingRaw: target.canonicalPropertyName,
         room: getDisplayRoomLabel(target.canonicalPropertyName, target.canonicalRoomLabel),
         sessionRoomLabel: matched?.room_label ?? target.sessionRoomLabel,
@@ -403,7 +405,7 @@ export async function getAdminCleaningToday(
       id: relevant.id,
       sessionId: relevant.id,
       roomKey,
-      building: buildingKeyOf(buildingRaw),
+      building: buildingKeyOf(buildingRaw, buildingCatalog),
       buildingRaw,
       room,
       sessionRoomLabel: relevant.room_label,
@@ -452,7 +454,7 @@ export async function getAdminCleaningToday(
   const setupTargets: AdminSettingTarget[] = targetsResult
     ? targetsResult.settingList.map((target: SettingTarget) => ({
         roomKey: target.roomKey,
-        building: buildingKeyOf(target.canonicalPropertyName),
+        building: buildingKeyOf(target.canonicalPropertyName, buildingCatalog),
         buildingRaw: target.canonicalPropertyName,
         room: getDisplayRoomLabel(target.canonicalPropertyName, target.canonicalRoomLabel),
         guest: target.arrivingGuestName,
@@ -463,8 +465,9 @@ export async function getAdminCleaningToday(
   // 대상은 예약 순서로 오고 임시 세션은 그 뒤에 붙으므로, 이게 없으면
   // 카드가 사실상 임의의 객실 순서(402 → 302 → 202)로 렌더된다. 정렬을 보드 컴포넌트가 아니라 여기서 하면
   // 건물별 그룹 / 상태별 버킷 / 셋팅 대상이 하나의 순서를 쓰게 된다.
-  tasks.sort(compareByBuildingThenRoom);
-  setupTargets.sort(compareByBuildingThenRoom);
+  const compareTasks = compareByBuildingThenRoom(cleaningBuildingOrder(buildingCatalog));
+  tasks.sort(compareTasks);
+  setupTargets.sort(compareTasks);
 
   return { tasks, setupTargets, staff, loadError };
 }
@@ -500,6 +503,7 @@ export type AdminCleaningHistoryItem = {
 function mapSessionToHistoryItem(
   s: CleaningSessionWithStaff,
   catalog: readonly ActiveRoomCatalogItem[],
+  buildingCatalog: Pick<BuildingCatalog, "byCanonical">,
 ): AdminCleaningHistoryItem {
   let buildingRaw = s.room_label;
   let room = getDisplaySessionRoomLabel(s.room_label);
@@ -516,7 +520,7 @@ function mapSessionToHistoryItem(
   return {
     id: s.id,
     date: s.cleaning_date,
-    building: buildingKeyOf(buildingRaw),
+    building: buildingKeyOf(buildingRaw, buildingCatalog),
     buildingRaw,
     room,
     type: taskLabelToType(s.task_label),
@@ -548,9 +552,11 @@ export async function getAdminCleaningHistory(
   // 쿼리 순서는 cleaning_date ASC, started_at DESC — 날짜 순서는 유지하되 하루 안의 객실은
   // 시작 시각 순이 아니라 운영 순서로 읽히게 한다. 표 행과 Excel/PDF
   // 내보내기가 모두 이 배열에서 나오므로 서로 동기화된다.
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const compareItems = compareByBuildingThenRoom(cleaningBuildingOrder(buildingCatalog));
   const items = sessions
-    .map((s) => mapSessionToHistoryItem(s, catalog))
-    .sort((a, b) => a.date.localeCompare(b.date) || compareByBuildingThenRoom(a, b));
+    .map((s) => mapSessionToHistoryItem(s, catalog, buildingCatalog))
+    .sort((a, b) => a.date.localeCompare(b.date) || compareItems(a, b));
   const links = await collectReportLinksBySession(
     session.organization.id,
     items.map((item) => item.id),

@@ -11,7 +11,9 @@ import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { canWriteOpsCalendar } from "@/lib/ops-admin";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { buildLargeRoomRows, readOrgBuildingRules } from "@/lib/org-building-rules";
-import { CALENDAR_BUILDING_ORDER, compareRoomLabel, getCanonicalPropertyName } from "@/lib/room-label-normalization";
+import { compareRoomLabel } from "@/lib/room-label-normalization";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingSortIndex } from "@/lib/buildings/catalog-model";
 import { fetchRoomCatalogRows } from "@/lib/rooms";
 import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -57,10 +59,8 @@ export default async function AdminSalesCalendarSettingsPage({ searchParams }: P
   }
   const roomsByProperty = loadFailed ? new Map() : buildLargeRoomRows(roomRowsResult.data, buildingRules.largeRoomIds);
   // 건물 순서는 판매 캘린더와 같게(운영 순서, 모르는 건물은 뒤에 이름순).
-  const order = (name: string) => {
-    const index = CALENDAR_BUILDING_ORDER.indexOf(getCanonicalPropertyName(name.trim()));
-    return index === -1 ? CALENDAR_BUILDING_ORDER.length : index;
-  };
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const order = (name: string) => buildingSortIndex(buildingCatalog, name);
   const properties: SalesRulesProperty[] = loadFailed
     ? []
     : (propertiesResult.data ?? [])
@@ -84,6 +84,7 @@ export default async function AdminSalesCalendarSettingsPage({ searchParams }: P
           showAttendance={session.capabilities.includes("attendance.settings")}
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar
+          showProperties={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
         {errorMessage ? (

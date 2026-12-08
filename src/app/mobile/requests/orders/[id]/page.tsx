@@ -19,6 +19,7 @@ import "@/components/requests/maintenance-detail.css";
 import "@/components/requests/order-detail.css";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type ListFilterQuery = {
   scope?: string;
@@ -171,6 +172,7 @@ export default async function MobileOrderRequestDetailPage({
   // 바 전체를 숨긴다.
   const canProcessOrder = await canCurrentUserProcessOrders();
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dictionary.mobile.orderDetail;
   const urgentLabel = dictionary.mobile.orderForm.urgencyHigh;
   const statusLabels = dictionary.mobile.orderStatusLabels;
@@ -220,10 +222,10 @@ export default async function MobileOrderRequestDetailPage({
           : daysLeft > 1
             ? copy.wInDays.replace("{n}", String(daysLeft))
             : copy.wDaysPast.replace("{n}", String(-daysLeft));
-  const building = localizePropertyName(order.building_name ?? "", dictionary.cleaning.buildingLabels);
+  const building = localizePropertyName(order.building_name ?? "", buildingNames);
   const room = localizeRoomPlaceLabel(
     getDisplayRoomLabel(order.building_name ?? "", order.room_label),
-    dictionary.cleaning.buildingLabels,
+    buildingNames,
   );
   const where = room && room !== "-" && room !== building ? `${room} · ${building}` : building;
   const stamp = tokyoStamp(order.created_at);

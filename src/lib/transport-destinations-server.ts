@@ -12,6 +12,7 @@ import {
   type TransportDestination,
 } from "@/lib/transport-destinations";
 import type { Database } from "@/types/database";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
 
 /**
  * 출근지 목록·최근 금액을 **읽어오는** 쪽. 키와 판정은 순수 모듈
@@ -27,6 +28,8 @@ export async function listTransportDestinations(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   dict: Dictionary,
+  /** 회사 건물 이름 표(보는 사람 언어, `getOrgBuildingNames`). */
+  buildingNames: BuildingNames,
 ): Promise<TransportDestination[]> {
   const { data, error } = await supabase
     .from("properties")
@@ -39,7 +42,7 @@ export async function listTransportDestinations(
     console.error("[transport/destinations] property read failed", error.message);
   }
 
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = buildingNames;
   const ko = getDictionary("ko");
   const properties = (data ?? [])
     .filter((row) => !isExcludedOperationalProperty(row.name))

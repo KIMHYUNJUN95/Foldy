@@ -23,6 +23,7 @@ import {
 import { GUEST_LANGS } from "@/lib/guest-messages/guest-info-model";
 import { buildReplyContext, guestDictionaries, type ReplyContextSource } from "@/lib/guest-messages/reply-context-server";
 import { savedReplyText } from "@/lib/guest-messages/saved-reply-model";
+import { getOrgBuildingNameSets } from "@/lib/buildings/catalog";
 
 type Client = SupabaseClient<Database>;
 type LinkRow = {
@@ -258,7 +259,7 @@ export async function buildResolvedDraft(
 ): Promise<ResolvedDraft> {
   const dictionaries = guestDictionaries();
   const saved = await loadResolvedSavedReply(db, organizationId).catch(() => null);
-  const context = buildReplyContext(conversation, dictionaries);
+  const context = buildReplyContext(conversation, await getOrgBuildingNameSets(organizationId));
   const texts = Object.fromEntries(
     GUEST_LANGS.map((lang) => {
       const fromSaved = saved ? savedReplyText(saved.bodies, lang, context) : null;

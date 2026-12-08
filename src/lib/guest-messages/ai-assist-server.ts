@@ -64,15 +64,16 @@ import {
 } from "@/lib/guest-messages/ai-config";
 import { maskEntryCodes, MASKED_CODE } from "@/lib/guest-messages/auto-model";
 import { buildGuestInserts, pickLocalized, type GuestLang } from "@/lib/guest-messages/guest-info-model";
-import { buildingBaseFor, loadBuildingGuestInfo, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
+import { loadBuildingGuestInfo, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import type { ConversationDbRow } from "@/lib/guest-messages/inbox-server";
-import { buildReplyContext, guestDictionaries } from "@/lib/guest-messages/reply-context-server";
+import { buildReplyContext } from "@/lib/guest-messages/reply-context-server";
 import { savedReplyText } from "@/lib/guest-messages/saved-reply-model";
 import { loadSavedReplies, type SavedReply } from "@/lib/guest-messages/saved-replies-server";
 import { getDictionary } from "@/lib/i18n";
-import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { localizeBuildingName, localizeRoomPlaceLabel, getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { nightsBetween, replyBlockReason } from "@/lib/guest-messages/inbox-model";
 import type { Database } from "@/types/database";
+import { getOrgBuildingNameSets, getOrgBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
 
 type Client = SupabaseClient<Database>;
 
@@ -86,7 +87,9 @@ export function sha256(text: string): string {
 
 /** 질문 줄에 저장 · 검색에 쓰는 건물 이름 — 같은 건물이 늘 같은 글이 되게(별칭 · 공백 차이 없이). */
 export function canonicalPropertyName(name: string | null | undefined): string | null {
-  return buildingBaseFor(name ?? null)?.canonicalName ?? (name?.trim() || null);
+  // 동기라 카탈로그 대신 이름 맞추기 규칙만 — 정식 이름 그대로면 그대로 돌아온다.
+  const trimmed = name?.trim();
+  return trimmed ? getCanonicalPropertyName(trimmed) : null;
 }
 
 /** 이 대화로는 답장을 쓸 수 없다(채널이 답장을 받지 않음) — 도우미도 외부 호출 전에 멈춘다. */
@@ -624,9 +627,9 @@ async function loadGuestCounts(db: Client, organizationId: string, reservationId
 
 function buildingNotes(building: BuildingGuestInfo | null, lang: GuestLang, codes: readonly string[]): string {
   if (!building) return "(no notes for this building)";
-  const base = buildingBaseFor(building.canonicalName);
   const lines: string[] = [];
-  if (base) lines.push(`Address: ${base.address[lang] || base.address.en}`);
+  const address = building.address?.[lang] || building.address?.en;
+  if (address) lines.push(`Address: ${address}`);
   const fields = ["checkIn", "checkOut", "luggage", "parking", "trash", "directions", "freeText"] as const;
   for (const field of fields) {
     const picked = pickLocalized(building.guestInfo[field], lang);
@@ -643,11 +646,12 @@ function buildUserPrompt(args: {
   prepared: Prepared;
   savedReplies: string[];
   similar: AssistSimilar[];
+  /** 회사 건물 이름 표(답장 언어) — `getOrgBuildingNames`. */
+  buildingNames: BuildingNames;
 }): string {
-  const { lang, conversation, counts, prepared } = args;
-  const dict = getDictionary(lang);
-  const building = conversation.property_name ? localizeBuildingName(conversation.property_name, dict.cleaning.buildingLabels) : "unknown";
-  const room = conversation.room_label ? localizeRoomPlaceLabel(conversation.room_label, dict.cleaning.buildingLabels) : "unknown";
+  const { lang, conversation, counts, prepared, buildingNames } = args;
+  const building = conversation.property_name ? localizeBuildingName(conversation.property_name, buildingNames) : "unknown";
+  const room = conversation.room_label ? localizeRoomPlaceLabel(conversation.room_label, buildingNames) : "unknown";
   const thread = prepared.thread
     .slice(-GUEST_AI_CONFIG.threadLines)
     .map((message) => {
@@ -842,13 +846,14 @@ export async function buildAssistDraft(
       console.error("[guest-ai] assist search failed — drafting without references");
     }
   }
-  const context = buildReplyContext(conversation, guestDictionaries());
+  const context = buildReplyContext(conversation, await getOrgBuildingNameSets(organizationId));
   const savedTexts = matched
     .map((reply) => savedReplyText(reply.bodies, viewer.lang, context)?.text ?? null)
     .filter((text): text is string => Boolean(text))
     .map((text) => hideSecrets(text, prepared.codes));
   const counts = await loadGuestCounts(db, organizationId, conversation.reservation_id);
-  const user = buildUserPrompt({ lang: viewer.lang, conversation, counts, prepared, savedReplies: savedTexts, similar });
+  const buildingNames = await getOrgBuildingNames(organizationId, viewer.lang);
+  const user = buildUserPrompt({ lang: viewer.lang, conversation, counts, prepared, savedReplies: savedTexts, similar, buildingNames });
 
   const system = buildDraftSystemPrompt(await getOrgAiBusinessPhrase(db, organizationId, orgSettings));
   const call = await callDraftModel(system, user, viewer.lang);

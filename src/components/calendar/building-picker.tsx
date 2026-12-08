@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronRight, List, Map as MapIcon } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { Dictionary } from "@/lib/i18n";
-import { getPropertyLocation } from "@/lib/property-locations";
+import { useBuildingMapPlaces } from "@/components/calendar/building-map/map-places";
 import type { MapBuilding } from "./building-map/building-map";
 import { decideMapIntro, type MapIntro } from "./building-map/map-intro";
 import "./building-picker.css";
@@ -49,25 +49,30 @@ const subscribe = (l: () => void) => {
  */
 export function BuildingPicker({ rows, w }: { rows: BuildingPickerRow[]; w: Dictionary["mobile"]["calendarW"] }) {
   const router = useRouter();
-  const view = useSyncExternalStore(subscribe, () => memoryView ?? readView(), () => "map" as View);
+  const storedView = useSyncExternalStore(subscribe, () => memoryView ?? readView(), () => "map" as View);
   const [selected, setSelected] = useState<string | null>(null);
+
+  // 지도 자리는 회사 건물 카탈로그(0-D ②) — 좌표 없는 건물은 목록에만, 신주쿠 밖 건물이 있으면 지도 없음.
+  const { placeOf } = useBuildingMapPlaces();
+  const buildings = useMemo<MapBuilding[]>(
+    () =>
+      rows.flatMap((r) => {
+        const loc = placeOf(r.property);
+        return loc
+          ? [{ id: r.property, label: loc.mapLabel ?? r.label, rooms: r.rooms, empty: r.empty, lat: loc.lat, lng: loc.lng, floors: loc.floors, size: loc.size, area: loc.area, adjoin: loc.adjoin }]
+          : [];
+      }),
+    [rows, placeOf],
+  );
+  // 지도에 세울 건물이 없으면(좌표 없음 · 신주쿠 밖 건물 있음) 목록만 — 지도 / 목록 전환도 숨긴다.
+  const hasMap = buildings.length > 0;
+  const view: View = hasMap ? storedView : "list";
   // 지도의 처음 장면과 같은 박자로 목록 판이 올라오고 줄이 차례로 들어온다(세션 첫 번째는 길게, 그 뒤엔 짧게).
   const [intro, setIntro] = useState<MapIntro>("none");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (view === "map") setIntro(decideMapIntro());
   }, [view]);
-
-  const buildings = useMemo<MapBuilding[]>(
-    () =>
-      rows.flatMap((r) => {
-        const loc = getPropertyLocation(r.property);
-        return loc
-          ? [{ id: r.property, label: loc.mapLabel ?? r.label, rooms: r.rooms, empty: r.empty, lat: loc.lat, lng: loc.lng, floors: loc.floors, size: loc.size ?? [1, 1], area: loc.area, adjoin: loc.adjoin }]
-          : [];
-      }),
-    [rows],
-  );
   const totalEmpty = rows.reduce((a, r) => a + r.empty, 0);
 
   const list = (
@@ -109,7 +114,8 @@ export function BuildingPicker({ rows, w }: { rows: BuildingPickerRow[]; w: Dict
           <span className="mcw-h__k">{w.title}</span>
           <h1 className="mcw-h__t">{w.pickBuilding}</h1>
         </div>
-        <div aria-label={w.viewAria} className="bpk-seg" role="radiogroup">
+        {hasMap ? (
+          <div aria-label={w.viewAria} className="bpk-seg" role="radiogroup">
           {(
             [
               ["map", w.viewMap, MapIcon],
@@ -128,7 +134,8 @@ export function BuildingPicker({ rows, w }: { rows: BuildingPickerRow[]; w: Dict
               {label}
             </button>
           ))}
-        </div>
+          </div>
+        ) : null}
       </div>
       {view === "map" ? (
         <div className="bpk-body">

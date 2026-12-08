@@ -17,6 +17,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import "@/components/requests/maintenance-detail.css";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type ListFilterQuery = {
   building?: string;
@@ -69,6 +70,7 @@ export default async function MobileMaintenanceDetailPage({ params, searchParams
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dictionary.maintenance;
 
   const [report, roomCatalog] = await Promise.all([
@@ -84,7 +86,7 @@ export default async function MobileMaintenanceDetailPage({ params, searchParams
   const location = resolveRequestLocation(
     report.is_building_only ? "" : report.room_label,
     roomCatalog,
-    dictionary.cleaning.buildingLabels,
+    buildingNames,
     report.property_name,
   );
   const isTerminal = isMaintenanceTerminal(report.status);

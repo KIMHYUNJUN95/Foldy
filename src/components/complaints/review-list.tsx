@@ -11,6 +11,7 @@ import { tokyoDateOf } from "@/lib/tokyo-date";
 import { getCanonicalPropertyName, localizePropertyName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { REVIEW_SCALE, reviewRoomFallbackLabel } from "@/lib/external-review-rules";
 import type { ExternalReview, ReviewProvider } from "@/lib/external-reviews";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
 
 /** 한 페이지에 보여줄 리뷰 수. */
 export const REVIEW_PAGE_SIZE = 20;
@@ -34,6 +35,8 @@ export type ReviewStats = {
 
 type Props = {
   locale: Locale;
+  /** 회사 건물 이름 표(보는 사람 언어) — 페이지가 카탈로그에서 넘긴다. */
+  buildingNames: BuildingNames;
   reviews: ExternalReview[];
   total: number;
   page: number;
@@ -58,6 +61,7 @@ type Props = {
  */
 export function ReviewList({
   locale,
+  buildingNames,
   reviews,
   total,
   page,
@@ -74,7 +78,7 @@ export function ReviewList({
 }: Props) {
   const dict = getDictionary(locale);
   const t = dict.complaints;
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = buildingNames;
 
   const totalPages = Math.max(Math.ceil(total / REVIEW_PAGE_SIZE), 1);
   const currentPage = Math.min(page, totalPages);

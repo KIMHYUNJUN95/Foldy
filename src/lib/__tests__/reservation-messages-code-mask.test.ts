@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
+import { TEST_BUILDING_CATALOG } from "./fixtures/building-catalog";
 
 /**
  * 예약 패널 「메시지」 칸 — 출입 코드 가림(2026-12-03 손님 메시지 점검).
@@ -31,13 +32,14 @@ vi.mock("@/lib/guest-messages/adapter-server", () => ({
     throw new Error("real adapter must not be built in tests");
   },
 }));
+vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 vi.mock("@/lib/guest-messages/guest-info-server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/guest-messages/guest-info-server")>();
   return {
     ...actual,
     loadBuildingGuestInfos: vi.fn(async () => {
       if (state.buildingsThrow) throw new Error("property info read failed: 500");
-      const base = actual.buildingBaseFor(PROPERTY)!;
+      const base = actual.buildingBaseFor(TEST_BUILDING_CATALOG, PROPERTY)!;
       return [
         {
           canonicalName: base.canonicalName,

@@ -27,7 +27,7 @@ import {
   isExcludedOperationalProperty,
   localizePropertyName,
 } from "@/lib/room-label-normalization";
-import { getDictionary } from "@/lib/i18n";
+import { resolveLocale } from "@/lib/i18n";
 import { readAllReviewPages, type ReviewPageResult } from "@/lib/external-review-pages";
 import type { Database } from "@/types/database";
 
@@ -51,6 +51,7 @@ import {
   type ReviewProvider,
   type ReviewRiskLevel,
 } from "@/lib/external-review-rules";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 export type ExternalReview = {
   id: string;
@@ -356,7 +357,7 @@ export async function listReviewBuildingOptions(input: {
     .eq("organization_id", organizationId);
   if (error) throw error;
 
-  const buildingLabels = getDictionary(input.locale).cleaning.buildingLabels;
+  const buildingLabels = await getSessionBuildingNames(input.session, resolveLocale(input.locale));
   const grouped = new Map<string, ReviewBuildingOption>();
   for (const row of (data ?? []) as { id: string; name: string }[]) {
     if (!row.name || isExcludedOperationalProperty(row.name)) continue;
@@ -512,7 +513,7 @@ export async function summarizeReviewsByPlace(input: {
 }): Promise<BuildingSummary[]> {
   const { session, from, to } = input;
   const organizationId = requireOrg(session);
-  const buildingLabels = getDictionary(input.locale).cleaning.buildingLabels;
+  const buildingLabels = await getSessionBuildingNames(input.session, resolveLocale(input.locale));
 
   const supabase = await getSupabaseServerClient();
   // 예전엔 `listExternalReviews({ limit: 5000 })` 로 본문까지 읽었는데, PostgREST 가 1,000행에서

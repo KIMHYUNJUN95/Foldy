@@ -18,6 +18,7 @@ import "@/components/requests/maintenance-detail.css";
 import "@/components/requests/lost-found-detail.css";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type ListFilterQuery = {
   building?: string;
@@ -70,6 +71,7 @@ export default async function MobileLostItemDetailPage({ params, searchParams }:
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dictionary.lostFound;
 
   const [item, roomCatalog] = await Promise.all([
@@ -84,7 +86,7 @@ export default async function MobileLostItemDetailPage({ params, searchParams }:
   const location = resolveRequestLocation(
     item.room_label,
     roomCatalog,
-    dictionary.cleaning.buildingLabels,
+    buildingNames,
     item.property_name,
   );
   const isTerminal = isLostItemTerminal(item.status);

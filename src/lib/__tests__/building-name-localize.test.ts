@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { testBuildingNames } from "./fixtures/building-catalog";
 
 /**
  * 모바일 다국어 점검(2026-10-22) — 데이터는 건물을 한국어 정규 명칭으로 들고 다니므로 그릴 때 바꾼다.
  * 가동률 · 매출 · 판매 캘린더 · 알림 등 일본어 · 영어 화면에 한국어 건물 이름이 남아 있었다.
  */
-const ja = {
-  arakicho_a: "荒木町A",
-  kabukicho: "歌舞伎町",
-  okubo_a: "大久保A",
-  sano: "佐野",
-  stay_ari: "STAY ARI Apartment Hotel",
-};
+const ja = testBuildingNames("ja");
 
 describe("localizeBuildingName", () => {
   it("한국어 정규 명칭 · 다른 표기 모두 보는 사람 언어로", () => {

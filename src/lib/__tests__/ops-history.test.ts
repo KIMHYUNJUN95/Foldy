@@ -16,6 +16,7 @@ import {
   type PriceJobLogRow,
 } from "@/lib/ops-history";
 import { encodePriceJobWait, parsePriceJobWait } from "@/lib/beds24/price-job-wait";
+import { testBuildingNames } from "./fixtures/building-catalog";
 
 /**
  * 판매 캘린더 「이력」 패널.
@@ -357,7 +358,7 @@ describe("collapseCellRuns", () => {
 });
 
 describe("opsRoomDisplayName", () => {
-  const labels = { kabukicho: "歌舞伎町", sano: "佐野" };
+  const labels = testBuildingNames("ja");
 
   it("판매 캘린더 행과 같은 이름 — Beds24 유닛 라벨을 표시 라벨로, 건물은 보는 사람 언어로", () => {
     // 가부키초는 유닛 둘(`203#` · `K203`)이 한 행 「203」이다.

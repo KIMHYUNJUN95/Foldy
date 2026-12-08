@@ -13,6 +13,7 @@ import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { canWriteOpsCalendar } from "@/lib/ops-admin";
+import { hasOrganizationContext } from "@/lib/session";
 
 type PageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -55,6 +56,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
           showAttendance={session.capabilities.includes("attendance.settings")}
           showIntegrations
           showSalesCalendar={canWriteOpsCalendar(session)}
+          showProperties={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
         <div className="stw-split itg">

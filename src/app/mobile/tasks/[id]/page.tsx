@@ -15,6 +15,7 @@ import { occurrenceStatesForTask } from "@/lib/task-occurrences";
 import { selectRecentSkippedDays, selectUpcomingSkippedDays } from "@/lib/task-skipped-days";
 import { isRecurringOccurrenceDate, isStandardRecurrence } from "@/lib/tasks-recurrence";
 import { tokyoToday } from "@/lib/tokyo-date";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -51,6 +52,7 @@ export default async function MobileTaskDetailPage({ params, searchParams }: Pag
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const candidateOccurrence = typeof query.occurrence === "string" ? query.occurrence : "";
   const matchesRule = isRecurringOccurrenceDate(
     task.recurrenceRule,
@@ -116,7 +118,7 @@ export default async function MobileTaskDetailPage({ params, searchParams }: Pag
         </div>
       ) : null}
       <TaskDetailView
-        buildingLabels={dict.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         canEditCore={canEditTaskCore(session, task)}
         copy={dict.tasks}
         completedOccurrenceDate={completedOccurrenceDate}

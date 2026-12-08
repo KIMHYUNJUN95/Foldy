@@ -25,7 +25,6 @@ import { resolveReservationNumber } from "@/lib/reservation-display-id";
 import { getCleaningTargets } from "@/lib/cleaning-targets";
 import { resolveBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { excludePendingInquiries } from "@/lib/beds24/reservation-status";
-import { getDictionary } from "@/lib/i18n";
 import {
   buildRoomKey,
   getCanonicalPropertyName,
@@ -40,6 +39,7 @@ import { getActiveRoomCatalog, getActiveRoomCatalogOrThrow } from "@/lib/rooms";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { tokyoDayStart, ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
+import { getOrgBuildingNameSets } from "@/lib/buildings/catalog";
 
 /**
  * 자동화가 읽는 데이터 — 설정 · 받는 곳 · 예약 · 청소 명단 · 담당자 이름. service-role 로 읽으므로 **조직을 직접 건다.**
@@ -118,7 +118,7 @@ export async function loadDestinations(
   return out;
 }
 
-/** 건물 표시 이름 — 우리 건물 정보(`properties.display_name_*`) 우선, 없으면 사전의 건물 이름. */
+/** 건물 표시 이름 — 우리 건물 정보(`properties.display_name_*`) 우선, 없으면 회사 건물 카탈로그 이름(0-D ②). */
 export async function loadPropertyLabeler(
   supabase: Client,
   organizationId: string,
@@ -127,6 +127,7 @@ export async function loadPropertyLabeler(
     .from("properties")
     .select("name, display_name_ko, display_name_ja, display_name_en")
     .eq("organization_id", organizationId);
+  const catalogNames = await getOrgBuildingNameSets(organizationId);
   const names = new Map<string, Record<AutomationLocale, string | null>>();
   for (const row of result.data ?? []) {
     names.set(getCanonicalPropertyName(row.name), { en: row.display_name_en, ja: row.display_name_ja, ko: row.display_name_ko });
@@ -134,7 +135,7 @@ export async function loadPropertyLabeler(
   return (canonicalName, locale) => {
     const stored = names.get(canonicalName)?.[locale]?.trim();
     if (stored) return stored;
-    return localizePropertyName(canonicalName, getDictionary(locale).cleaning.buildingLabels);
+    return localizePropertyName(canonicalName, catalogNames[locale]);
   };
 }
 

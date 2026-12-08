@@ -11,6 +11,7 @@ import { getProjectDetail } from "@/lib/projects";
 import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getShareableUsers } from "@/lib/tasks";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   params: Promise<{ projectId: string }>;
@@ -42,6 +43,7 @@ export default async function ProjectDetailPage({ params }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const [project, shareableUsers, navBadges] = await Promise.all([
     getProjectDetail(session, projectId),
     getShareableUsers(session),
@@ -58,7 +60,7 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       <LiveRefresh sources={taskLiveSources(session.organization.id, session.user.id)} />
       <SplitList detail="tasks">
         <ProjectDetailView
-          buildingLabels={dict.cleaning.buildingLabels}
+          buildingLabels={buildingNames}
           copy={dict.tasks}
           currentUserId={session.user.id}
           locale={locale}

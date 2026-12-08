@@ -1,5 +1,6 @@
 import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
-import { getCanonicalPropertyName, localizePropertyName } from "@/lib/room-label-normalization";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
+import { localizeBuildingName } from "@/lib/room-label-normalization";
 
 const CATEGORY_KEYS: Record<string, "guestExperience" | "manual" | "operations" | "supplies"> = {
   "게스트경험": "guestExperience",
@@ -39,12 +40,11 @@ export function localizeSuggestionCategory(category: string | null, locale: stri
   return getDictionary(resolveSuggestionLocale(locale)).mobile.suggestions.categoryLabels[labelKey];
 }
 
+/** 건물 이름은 회사 카탈로그 이름 표로(0-D ②) — 클라이언트는 `useBuildingLabels()`. */
 export function localizeSuggestionPropertyName(
   propertyName: string | null,
-  locale: string,
+  buildingNames: BuildingNames,
 ): string | null {
   if (!propertyName) return null;
-  const dictionary = getDictionary(resolveSuggestionLocale(locale));
-  const canonical = getCanonicalPropertyName(propertyName);
-  return localizePropertyName(canonical, dictionary.cleaning.buildingLabels);
+  return localizeBuildingName(propertyName, buildingNames);
 }

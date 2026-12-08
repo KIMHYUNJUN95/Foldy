@@ -27,6 +27,7 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoDayEndExclusive, tokyoDayStart } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
+import { isArchivedBuildingName, type BuildingCatalog } from "@/lib/buildings/catalog-model";
 
 /**
  * 대시보드 홈 「오늘의 건물」 지도 카드(2026-10-16, 시안 Motion-D-MapDash-PC) — 건물마다 오늘 상태.
@@ -150,6 +151,7 @@ export function buildDashboardBuildingMap(
   sessions: readonly CleaningSessionWithStaff[],
   today: string,
   buildingLabels: Record<string, string>,
+  buildingCatalog: Pick<BuildingCatalog, "list" | "lookup">,
 ): DashboardBuildingMap {
   const catalog = (source.catalog ?? []).filter(
     (item) => !isExcludedOperationalProperty(item.propertyName) && !isExcludedOperationalRoom(item.propertyName, item.roomLabel),
@@ -259,7 +261,7 @@ export function buildDashboardBuildingMap(
     else a.cleaning.add(g.at.room);
   }
 
-  const buildings: DashBuilding[] = sortBuildings([...roomsByProperty.keys()]).map((property) => {
+  const buildings: DashBuilding[] = sortBuildings([...roomsByProperty.keys()].filter((name) => !isArchivedBuildingName(buildingCatalog, name)), buildingCatalog).map((property) => {
     const a = get(property);
     const labels = [...(roomsByProperty.get(property) ?? [])].sort(compareRoomLabel);
     const rooms = labels.map((label) => ({

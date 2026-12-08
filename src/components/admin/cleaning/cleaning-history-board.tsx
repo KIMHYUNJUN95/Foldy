@@ -19,7 +19,7 @@ import {
 } from "@/app/admin/cleaning/actions";
 import type { AdminCleaningHistoryItem } from "@/lib/admin-cleaning";
 import { countedCleaningMinutes, historyRowDuration, summarizeCleaningDurations } from "@/lib/cleaning-record-duration";
-import { BUILDING_ORDER, fmtDate, toMin, type BuildingKey } from "./cleaning-console-data";
+import { cleaningBuildingOrder, fmtDate, toMin, type BuildingKey } from "./cleaning-console-data";
 import {
   buildingLabelOf,
   durLabel,
@@ -29,7 +29,7 @@ import {
   type ConsoleCopy,
   type StaffDirectory,
 } from "./cleaning-console-shared";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useBuildingCatalog, useRoomPlaceLabel } from "@/components/shared/building-names";
 
 /** 이보다 오래 걸린 청소는 「오래 걸림」(빨강) — 시안 KPI 「70분 넘김」(2026-10-13). */
 export const LONG_CLEANING_MIN = 70;
@@ -105,6 +105,7 @@ export function HistoryBoard({
   onClearFilters,
 }: HistoryBoardProps) {
   const bRoom = useRoomPlaceLabel();
+  const buildingOrder = cleaningBuildingOrder(useBuildingCatalog());
   const localeTag = localeTagOf(locale);
   const q = query.trim().toLowerCase();
   const rows = history.filter((h) => {
@@ -169,7 +170,7 @@ export function HistoryBoard({
         ariaLabel={t.building}
         options={[
           { value: "all", label: t.allProp },
-          ...BUILDING_ORDER.map((b) => ({ value: b, label: buildingLabels[b] ?? b })),
+          ...buildingOrder.map((b) => ({ value: b, label: buildingLabels[b] ?? b })),
         ]}
       />
       <AdmDropdown

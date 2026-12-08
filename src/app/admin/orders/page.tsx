@@ -7,12 +7,14 @@ import { getDictionary } from "@/lib/i18n";
 import { getNavigationLabel, adminNavigation, resolveAdminSectionTabs } from "@/config/navigation";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 export default async function AdminOrdersPage() {
   const session = await requireAdminPageSession({ nextPath: "/admin/orders" });
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
-  const { orders, loadError, todayKey } = await getAdminOrders(session, dictionary.cleaning.buildingLabels);
+  const buildingNames = await getSessionBuildingNames(session, locale);
+  const { orders, loadError, todayKey } = await getAdminOrders(session, buildingNames);
   const navItem = adminNavigation.find((i) => i.id === "orders");
   const title = navItem ? getNavigationLabel(navItem, locale) : dictionary.mobile.quickActions.order;
   return (

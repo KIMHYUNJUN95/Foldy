@@ -32,6 +32,7 @@ import {
   visibleSensitiveCapabilities,
   type ActivityRowCore,
 } from "@/lib/activity-log-model";
+import { testBuildingNames } from "./fixtures/building-catalog";
 
 // 정책 표는 0101(바닥) 위에 0501(3단계 기능 · 예약 7년) · 0601(손님 메시지 민감)이 덮어 쓴다 — 차례대로 읽어 나중 값이 이긴다.
 const MIGRATIONS = [
@@ -369,7 +370,7 @@ describe("값 그리기 — 아는 칸은 날 값으로 찍지 않는다", () =>
   for (const [locale, tag] of [["ko", "ko-KR"], ["ja", "ja-JP"], ["en", "en-US"]] as const) {
     const dict = getDictionary(locale);
     const ctx = {
-      buildingLabels: dict.cleaning.buildingLabels,
+      buildingLabels: testBuildingNames(locale),
       localeTag: tag,
       currencyCode: "EUR",
       statusLabels: dict.admin.reservationStatusLabels,

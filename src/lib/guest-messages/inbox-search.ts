@@ -16,7 +16,8 @@ import {
   normalizeGuestText,
   phoneLikePattern,
 } from "@/lib/guest-search";
-import { CANONICAL_TO_BUILDING_KEY, getCanonicalPropertyName } from "@/lib/room-label-normalization";
+import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
+import type { BuildingRecord } from "@/lib/buildings/catalog-model";
 
 export const SEARCH_MIN_CHARS = 2;
 export const SEARCH_MAX_CHARS = 60;
@@ -67,21 +68,23 @@ export function normalizeSearchQuery(raw: unknown): string | null {
   return Array.from(query.replace(/\s/g, "")).length >= SEARCH_MIN_CHARS ? query : null;
 }
 
+/** 검색어 → 건물 찾기에 쓰는 건물 모양(회사 카탈로그의 건물, 0-D ②). */
+export type SearchPlaceBuilding = Pick<BuildingRecord, "canonicalName" | "key" | "names">;
+
 /**
- * 보는 사람 언어 이름(ja `荒木町A` · en `Arakicho A`)으로 친 건물 → 정본(ko) 이름. 저장은 ko 정본이라 그대로는 ilike 에 안 걸린다.
- * `labelSets` = 세 언어 `cleaning.buildingLabels`.
+ * 보는 사람 언어 이름(ja `荒木町A` · en `Arakicho A` 처럼)으로 친 건물 → 정본(기준) 이름. 저장은 정본이라 그대로는 ilike 에 안 걸린다.
+ * `buildings` = 그 회사 카탈로그의 건물(보관 포함 — 예전 대화도 찾게). 빈 회사면 빈 배열.
  */
-export function placeNamesFor(query: string, labelSets: readonly Record<string, string>[]): string[] {
+export function placeNamesFor(query: string, buildings: readonly SearchPlaceBuilding[]): string[] {
   const compact = (value: string) => normalizeGuestText(value).replace(/\s+/g, "");
   const needle = compact(query);
   if (Array.from(needle).length < SEARCH_MIN_CHARS) return [];
   const out = new Set<string>();
   const direct = getCanonicalPropertyName(query);
-  if (CANONICAL_TO_BUILDING_KEY[direct]) out.add(direct);
-  for (const [canonical, key] of Object.entries(CANONICAL_TO_BUILDING_KEY)) {
-    if (labelSets.some((labels) => labels[key] && compact(labels[key]).includes(needle)) || compact(canonical).includes(needle)) {
-      out.add(canonical);
-    }
+  for (const building of buildings) {
+    if (building.canonicalName === direct) out.add(building.canonicalName);
+    const names = [building.canonicalName, building.names.ko, building.names.ja, building.names.en];
+    if (names.some((name) => name && compact(name).includes(needle))) out.add(building.canonicalName);
   }
   return [...out];
 }
@@ -141,7 +144,7 @@ export type InboxSearchArgs = {
 /** 다듬은 검색어 → DB 함수 인자(조직 · 필터 · 개수는 부르는 쪽이 붙인다). `now` = 2글자 내용 검색 기간의 기준 시각. */
 export function buildSearchArgs(
   query: string,
-  options: { labelSets: readonly Record<string, string>[]; canSeeCodes: boolean; codes: readonly string[] | null; now: Date },
+  options: { buildings: readonly SearchPlaceBuilding[]; canSeeCodes: boolean; codes: readonly string[] | null; now: Date },
 ): InboxSearchArgs {
   const plan = buildGuestSearchPlan(query);
   const spaced = /\s/.test(query);
@@ -152,7 +155,7 @@ export function buildSearchArgs(
     p_phone_pattern: phoneLikePattern(plan?.digits ?? null),
     // @ 가 있으면 주소 전체, 없으면 @ 앞만 — 「airbnb」로 찾았을 때 중계 주소(…@guest.airbnb.com)가 모두 걸리지 않게.
     p_email: query.includes("@") ? "full" : !spaced && Array.from(query).length >= 3 ? "local" : null,
-    p_place_names: placeNamesFor(query, options.labelSets),
+    p_place_names: placeNamesFor(query, options.buildings),
     p_body: true,
     p_body_since: bodySinceFor(query, options.now),
     p_code_mask: codeMaskPattern(options.canSeeCodes, options.codes),

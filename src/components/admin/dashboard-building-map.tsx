@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import type { BuildingMapCopy, MapBadge, MapBuilding, MapPulse } from "@/components/calendar/building-map/building-map";
 import type { DashboardBuildingMap as MapData, DashBuilding, DashFeedItem } from "@/lib/admin-building-map";
 import type { Dictionary } from "@/lib/i18n";
-import { getPropertyLocation } from "@/lib/property-locations";
+import { useBuildingMapPlaces, type MapPlace } from "@/components/calendar/building-map/map-places";
 import "./dashboard-building-map.css";
 
 // 지도(신주쿠구 경계 데이터 포함)는 카드가 그려질 때 따로 받는다 — 홈의 다른 칸은 먼저 뜬다.
@@ -24,8 +24,6 @@ const PANEL_W = 344;
 const PANEL_GAP = 18;
 /** 왼쪽 위 제목 · 필터 자리 — 이름표가 피한다. */
 const HEAD_BOX: [number, number, number, number] = [0, 0, 470, 150];
-/** 화면 자리 보정(px) — STAY ARI 를 오쿠보 집들 위로(2026-10-16 사용자 「스테이아리가 더 위쪽이어야 함」, 시안 배치). */
-const NUDGE: Record<string, [number, number]> = { "STAY ARI Apartment Hotel": [-10, -56] };
 
 /**
  * 대시보드 홈 「오늘의 건물」(2026-10-16, 시안 Motion-D-MapDash-PC).
@@ -71,18 +69,20 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
     setSelectedRaw(id);
   };
 
+  // 지도 자리 · 이름표 보정은 회사 건물 카탈로그(`buildings.lat/lng/map_style`, 0-D ②).
+  const { placeOf, nudges } = useBuildingMapPlaces();
   const byProperty = useMemo(() => new Map(data.buildings.map((b) => [b.property, b])), [data.buildings]);
   const mapBuildings = useMemo<MapBuilding[]>(
     () =>
       data.buildings.flatMap((b) => {
-        const loc = getPropertyLocation(b.property);
+        const loc = placeOf(b.property);
         return loc
-          ? [{ id: b.property, label: loc.mapLabel ?? b.label, rooms: b.rooms.length, empty: b.empty, lat: loc.lat, lng: loc.lng, floors: loc.floors, size: loc.size ?? [1, 1], area: loc.area, adjoin: loc.adjoin }]
+          ? [{ id: b.property, label: loc.mapLabel ?? b.label, rooms: b.rooms.length, empty: b.empty, lat: loc.lat, lng: loc.lng, floors: loc.floors, size: loc.size, area: loc.area, adjoin: loc.adjoin }]
           : [];
       }),
-    [data.buildings],
+    [data.buildings, placeOf],
   );
-  const shortName = (property: string) => getPropertyLocation(property)?.mapLabel ?? byProperty.get(property)?.label ?? property;
+  const shortName = (property: string) => placeOf(property)?.mapLabel ?? byProperty.get(property)?.label ?? property;
 
   // ── 늘어난 것만 한 번 움직인다(처음 그릴 땐 안 움직임). 이전 값과 비교는 렌더 중에(React 권장: 바뀐 props 로 상태 고치기).
   const [prev, setPrev] = useState(data);
@@ -143,7 +143,7 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
               insetRight={PANEL_W + PANEL_GAP * 2}
               insetTop={110}
               introMode={motion}
-              nudge={NUDGE}
+              nudge={nudges}
               onOpen={() => {}}
               onSelect={setSelected}
               pulses={pulses}
@@ -178,7 +178,7 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
 
           <aside className={`dhm-panel${swapped ? " is-swapped" : ""}`} style={{ width: PANEL_W, top: PANEL_GAP, right: PANEL_GAP, bottom: PANEL_GAP }}>
             {sel ? (
-              <BuildingDetail b={sel} c={c} key={sel.property} name={shortName(sel.property)} onBack={() => setSelected(null)} />
+              <BuildingDetail b={sel} c={c} key={sel.property} loc={placeOf(sel.property)} name={shortName(sel.property)} onBack={() => setSelected(null)} />
             ) : (
               <Feed c={c} feed={data.feed} fresh={fresh} locale={locale} name={shortName} nowAt={nowAt} onPick={(p) => setSelected(p)} />
             )}
@@ -281,8 +281,7 @@ function Feed({
   );
 }
 
-function BuildingDetail({ b, c, name, onBack }: { b: DashBuilding; c: Console; name: string; onBack: () => void }) {
-  const loc = getPropertyLocation(b.property);
+function BuildingDetail({ b, c, loc, name, onBack }: { b: DashBuilding; c: Console; loc: MapPlace | null; name: string; onBack: () => void }) {
   const roomName = (label: string) => (label === b.property ? name : label);
   const pct = b.cleanTotal ? (b.cleanDone / b.cleanTotal) * 100 : 0;
   const plan: Array<[string, string, string[]]> = [

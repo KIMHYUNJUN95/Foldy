@@ -12,6 +12,7 @@ import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { localizePropertyName } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -52,8 +53,9 @@ export default async function LinenReturnEditPage({ params, searchParams }: Page
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.linenReturn;
-  const buildingLabel = localizePropertyName(record.buildingName, dict.cleaning.buildingLabels);
+  const buildingLabel = localizePropertyName(record.buildingName, buildingNames);
 
   const [items, navBadges] = await Promise.all([
     getActiveLinenItems(session, record.buildingName),

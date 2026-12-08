@@ -20,7 +20,7 @@ import {
 } from "@/app/mobile/suggestions/actions";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { ImageLightbox } from "@/components/shell/image-lightbox";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useBuildingLabels, useRoomPlaceLabel } from "@/components/shared/building-names";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import { STAFF_SUGGESTION_NOTE_MAX, type StaffSuggestionStatus } from "@/lib/suggestions";
 import {
@@ -63,6 +63,7 @@ export function SuggestionsDetail({
   copy: SgCopy;
 }) {
   const w = copy.white;
+  const buildingNames = useBuildingLabels();
   const [noteSheet, setNoteSheet] = useState<"hold" | "done" | null>(null);
   const [holdReason, setHoldReason] = useState(data.holdReason ?? "");
   const [completionNote, setCompletionNote] = useState(data.completionNote ?? "");
@@ -148,7 +149,7 @@ export function SuggestionsDetail({
   }
 
   const categoryLabel = localizeSuggestionCategory(data.category, locale);
-  const propertyLabel = localizeSuggestionPropertyName(data.propertyName, locale);
+  const propertyLabel = localizeSuggestionPropertyName(data.propertyName, buildingNames);
   // 독채는 객실 라벨이 건물 이름과 같다 — 두 번 찍지 않는다. 객실 라벨도 건물 부분이 있으면 지역화한다.
   const roomLabel =
     data.roomLabel && data.roomLabel !== data.propertyName ? roomPlace(data.roomLabel) : null;

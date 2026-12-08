@@ -25,3 +25,9 @@ export function geoToMap(lng: number, lat: number): [number, number] {
   const g = SHINJUKU_GEO;
   return [((lng - g.lon0) * g.kx * 111320) / g.unitMeters, ((g.lat1 - lat) * 111320) / g.unitMeters];
 }
+
+/** 이 좌표가 지도 판(구 경계 상자) 안인가 — 밖이면 지도를 그리지 않는다(0-D ②, 다른 동네 회사는 목록만). */
+export function isInShinjukuMap(lng: number, lat: number): boolean {
+  const [x, y] = geoToMap(lng, lat);
+  return x >= 0 && y >= 0 && x <= SHINJUKU_GEO.box[0] && y <= SHINJUKU_GEO.box[1];
+}

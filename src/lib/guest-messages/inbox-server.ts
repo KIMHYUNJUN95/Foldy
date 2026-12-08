@@ -20,7 +20,6 @@ import {
   type InboxSearchMatch,
   type SearchRpcRow,
 } from "@/lib/guest-messages/inbox-search";
-import { dictionaries } from "@/lib/i18n";
 import {
   afterCursorClauses,
   channelSql,
@@ -32,7 +31,7 @@ import {
   untilCursorClauses,
   type DoneCursor,
 } from "@/lib/guest-messages/inbox-paging";
-import { buildingBaseFor, loadBuildingGuestInfo, loadBuildingGuestInfos, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
+import { loadBuildingGuestInfo, loadBuildingGuestInfos, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
@@ -61,6 +60,8 @@ import {
   type InboxChannelFilter,
 } from "@/lib/guest-messages/inbox-model";
 import type { GuestConversationStatus, GuestMessageDirection } from "@/lib/guest-messages/types";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 
 type Client = SupabaseClient<Database>;
 
@@ -446,9 +447,9 @@ export function maskHostLines(
 export function maskHostText(buildings: BuildingMap | null, propertyName: string | null, text: string): string {
   if (!buildings) return maskAllCodeLike(text);
   // 건물을 못 찾거나(목록에 없는 이름 · 다른 회사 건물) 그 건물 정보가 없으면 더 가리는 쪽으로(2026-12-03 점검).
-  // 남은 일: 건물 찾기를 회사 DB(`property_operation_infos`) 기준으로 — 47 Q10.
-  const base = buildingBaseFor(propertyName);
-  const building = base ? buildings.get(base.canonicalName) : undefined;
+  // `buildings` 는 이 회사 카탈로그로 만든 표(0-D ②) — 정식 이름 그대로 · 이름 맞추기 규칙 순으로 찾는다.
+  const trimmed = propertyName?.trim();
+  const building = trimmed ? (buildings.get(trimmed) ?? buildings.get(getCanonicalPropertyName(trimmed))) : undefined;
   if (!building) return maskAllCodeLike(text);
   return maskEntryCodes(text, codesOf(building));
 }
@@ -542,8 +543,6 @@ export type InboxSearchResult = {
   bodyRecentOnly: boolean;
 };
 
-const BUILDING_LABEL_SETS = Object.values(dictionaries).map((dictionary) => dictionary.cleaning.buildingLabels as Record<string, string>);
-
 /**
  * 검색 — 그 조직의 대화 전체에서(목록 창 500 · 200 과 무관) 이름 · 예약번호 · 건물 · 방 · 전화 · 이메일 · 메시지 내용. 47 §5-10.
  * `query` 는 `normalizeSearchQuery` 를 거친 값. 결과는 이름이 맞은 대화 먼저, 그다음 나머지(각각 마지막 메시지 최신순) 50개,
@@ -566,7 +565,7 @@ export async function searchInbox(
     : buildings
       ? [...buildings.values()].flatMap((building) => codesOf(building))
       : null;
-  const args = buildSearchArgs(query, { labelSets: BUILDING_LABEL_SETS, canSeeCodes: visibility.canSeeCodes, codes, now });
+  const args = buildSearchArgs(query, { buildings: (await getOrgBuildingCatalog(organizationId)).all, canSeeCodes: visibility.canSeeCodes, codes, now });
   const bodyRecentOnly = args.p_body_since !== null;
   const { data, error } = await db.rpc("guest_conversation_search", {
     p_organization_id: organizationId,

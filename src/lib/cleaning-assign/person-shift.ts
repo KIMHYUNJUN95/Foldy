@@ -3,11 +3,13 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, defaultStartMinutes, monthDays, shiftDayState, type ShiftDayState } from "@/lib/cleaning-assign/day-state";
 import { loadApplications, loadAssignments, loadFieldMembers, loadProfilesByOwners, loadStaffProfiles, profileOf } from "@/lib/cleaning-assign/data";
-import { compareAssignRooms, countOpenRooms, indexPersonRecords, liveAssignments, type PersonRecordRow } from "@/lib/cleaning-assign/room-rules";
+import { assignRoomComparator, countOpenRooms, indexPersonRecords, liveAssignments, type PersonRecordRow } from "@/lib/cleaning-assign/room-rules";
 import { createSharedRoomReads, loadRangeDayRooms } from "@/lib/cleaning-assign/rooms";
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
 /**
  * 사람별 시프트 달력 — 관리자가 알바 · 직원 한 명의 한 달을 본다(시안 72AoNd…, 2026-10-23).
@@ -71,6 +73,7 @@ export async function loadPersonShift(
   today: string,
   viewerId: string,
 ): Promise<PersonShift | null> {
+  const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const members = await loadFieldMembers(supabase, organizationId);
   const member = members.find((m) => m.userId === userId);
   if (!member) return null;

@@ -11,6 +11,7 @@ import {
 } from "@/lib/notifications/queries";
 import { buildNotificationViews, loadNotificationActorNames } from "@/lib/notifications/brief";
 import type { NotificationView } from "@/lib/notifications/grouping";
+import { notificationBuildingsFor } from "@/lib/buildings/catalog";
 
 /** 종 팝오버 글자 — 로그인한 사람의 언어로 서버에서 정해 함께 보낸다. */
 export type AdminNotifCopy = {
@@ -68,6 +69,7 @@ export async function getAdminNotifications(): Promise<AdminNotifData> {
     const { views } = buildNotificationViews(list.items, {
       locale: ctx.locale,
       actorNames,
+      buildings: await notificationBuildingsFor(ctx.scope.organizationId, ctx.locale),
       checkin: { surface: "admin", canViewCheckin: ctx.canViewCheckin },
     });
     return { unread, items: views, copy, userId: ctx.scope.userId, organizationId: ctx.scope.organizationId };

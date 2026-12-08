@@ -3,12 +3,15 @@ import "./feedback-mobile.css";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import type { BuildingSummary, PlaceSummary, PlatformStat } from "@/lib/external-reviews";
 import { getCanonicalPropertyName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
 
 /** `riskRatio` 는 이미 퍼센트(0~100)다. 20% 이상은 빨강 — PC 콘솔과 같은 경계. */
 const HOT = 20;
 
 type Props = {
   locale: Locale;
+  /** 회사 건물 이름 표(보는 사람 언어) — 페이지가 카탈로그에서 넘긴다. */
+  buildingNames: BuildingNames;
   summaries: BuildingSummary[];
   from: string;
   to: string;
@@ -24,10 +27,10 @@ function avg(stat: PlatformStat, digits: number): string {
  * 건물별(건물 줄 + 객실 줄) / 객실별(모든 건물의 객실 한 줄) 전환. 막대는 낮은 평점 비율, % 를 누르면 그 낮은 평점 리뷰만.
  * 집계는 PC 와 같은 `summarizeReviewsByPlace` — 화면별 집계를 따로 만들지 않는다. 플랫폼 평균은 척도가 달라 합치지 않는다.
  */
-export function ReviewRoomsBoard({ locale, summaries, from, to, by }: Props) {
+export function ReviewRoomsBoard({ locale, buildingNames, summaries, from, to, by }: Props) {
   const dict = getDictionary(locale);
   const t = dict.complaints;
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = buildingNames;
   const roomName = (name: string) => localizeRoomPlaceLabel(name, buildingLabels);
 
   const drill = (buildingName: string, room?: string) => {

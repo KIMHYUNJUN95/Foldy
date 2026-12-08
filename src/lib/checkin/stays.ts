@@ -19,6 +19,7 @@ import {
   type MissingField,
 } from "./model";
 import { checkinDb, throwOnCheckinError } from "./server";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 
 // 도착 목록(FR-S01) · 한 건 상세(FR-S02) 읽기. 권한은 부르는 액션이 본다.
 // 체크인 코드 · 여권 번호 원문 · mrz_raw · storage_path 는 select 하지 않는다 — 응답에 섞일 길을 처음부터 없앤다.
@@ -149,6 +150,7 @@ async function loadBundle(organizationId: string, stays: StayRow[]) {
     documents: documents.data ?? [],
     reservationById: new Map((reservations.data ?? []).map((row) => [row.id, row])),
     verifierNameById: new Map((profiles.data ?? []).map((row) => [row.id, row.name])),
+    buildingCatalog: await getOrgBuildingCatalog(organizationId),
   };
 }
 
@@ -195,7 +197,7 @@ function toArrivalRow(stay: StayRow, bundle: Bundle): CheckinArrivalRow {
     channel: channelOf(reservation?.source),
     reservationNumber: stay.reservation_group_key,
     propertyKey: stay.property_key,
-    propertyName: checkinPropertyName(stay.property_key) ?? stay.property_key,
+    propertyName: checkinPropertyName(stay.property_key, bundle.buildingCatalog) ?? stay.property_key,
     roomLabels: rooms.map((room) => room.room_label),
     checkInDate: stay.check_in_date,
     checkOutDate: stay.check_out_date,

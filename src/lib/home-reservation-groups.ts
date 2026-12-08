@@ -1,5 +1,4 @@
 import {
-  CALENDAR_BUILDING_ORDER,
   compareRoomLabel,
   getCanonicalPropertyName,
   localizePropertyName,
@@ -9,7 +8,7 @@ import {
  * 홈 「오늘 체크인 · 체크아웃」을 **건물별로** 묶는다(2026-10-22).
  *
  * 어드민 대시보드 홈과 모바일 홈이 같은 규칙을 쓴다 — 건물 순서는 판매 캘린더와 같은 운영 순서
- * (`CALENDAR_BUILDING_ORDER`), 목록에 없는 건물은 뒤에 이름순, 건물 안에서는 객실 번호순.
+ * (회사 건물 카탈로그 `sort_order`, 0-D ②), 목록에 없는 건물은 뒤에 이름순, 건물 안에서는 객실 번호순.
  * 들어온 순서(체크인 먼저 · 체크아웃 나중)는 같은 객실 안에서 그대로 둔다.
  */
 export type BuildingGroup<T> = {
@@ -63,6 +62,8 @@ export function groupByBuilding<T>(
   getProperty: (item: T) => string,
   getRoom: (item: T) => string,
   buildingLabels: Record<string, string>,
+  /** 회사 건물 순서(활성 건물 기준 이름, `buildingOrderOf(카탈로그)` — 0-D ②). */
+  buildingOrder: readonly string[],
 ): BuildingGroup<T>[] {
   const groups = new Map<string, T[]>();
   for (const item of items) {
@@ -73,8 +74,8 @@ export function groupByBuilding<T>(
   }
 
   const rank = (key: string) => {
-    const index = CALENDAR_BUILDING_ORDER.indexOf(key);
-    return index === -1 ? CALENDAR_BUILDING_ORDER.length : index;
+    const index = buildingOrder.indexOf(key);
+    return index === -1 ? buildingOrder.length : index;
   };
 
   return [...groups.entries()]

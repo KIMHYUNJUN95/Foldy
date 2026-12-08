@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
-import { getPropertyMapMeta } from "@/lib/property-map-links";
-import { PROPERTY_LOCATIONS } from "@/lib/property-locations";
 import { defaultSalesExcluded } from "@/lib/ops-sales-summary";
 import { dictionaries } from "@/lib/i18n";
+import { TEST_BUILDING_CATALOG } from "./fixtures/building-catalog";
 
 // 2026-11-09 Beds24 에서 오쿠보A · B 이름을 맞바꿨다. 분류는 okubo 바로 뒤 글자만 본다.
 describe("오쿠보A · B 이름 분류 — okubo 뒤 글자만 본다", () => {
@@ -33,23 +32,19 @@ describe("okubo 로 시작하는 다른 이름은 A 가 아니다", () => {
   });
 });
 
-describe("건물 출입 정보는 실제 집을 따라간다", () => {
-  const keyBox = (name: string) =>
-    getPropertyMapMeta(name)?.sharedAccess.find((item) => item.labelKey === "keyBoxPassword")?.code;
-  it("오쿠보A = 5757, 오쿠보B = 0072", () => {
-    expect(keyBox("오쿠보A")).toBe("5757");
-    expect(keyBox("오쿠보B")).toBe("0072");
-  });
+// 출입 번호는 코드에서 지웠다(0-D ②) — 저장 값(property_operation_infos)에서만 온다. 주소 · 좌표는 고객 1번 시드에 얼렸다.
+describe("건물 주소 · 지도 자리는 실제 집을 따라간다(시드)", () => {
+  const building = (name: string) => TEST_BUILDING_CATALOG.byCanonical.get(name)!;
   it("1-5-19 주소는 오쿠보B, 오쿠보A 는 오쿠보B 와 같은 위치", () => {
-    expect(getPropertyMapMeta("오쿠보B")?.address.en).toContain("1 Chome-5-19 Okubo");
-    expect(getPropertyMapMeta("오쿠보A")?.address.ko).toContain("오쿠보B와 동일한 위치");
-    expect(getPropertyMapMeta("오쿠보A")?.address.ja).toContain("オクボB");
-    expect(getPropertyMapMeta("오쿠보A")?.address.en).toContain("Okubo B");
+    expect(building("오쿠보B").address.en).toContain("1 Chome-5-19 Okubo");
+    expect(building("오쿠보A").address.ko).toContain("오쿠보B와 동일한 위치");
+    expect(building("오쿠보A").address.ja).toContain("オクボB");
+    expect(building("오쿠보A").address.en).toContain("Okubo B");
   });
   it("지도 좌표도 맞바꿨다 (1-5-19 집 = 오쿠보B)", () => {
-    expect(PROPERTY_LOCATIONS["오쿠보B"].lng).toBe(139.706157);
-    expect(PROPERTY_LOCATIONS["오쿠보A"].lng).toBe(139.70603);
-    expect(PROPERTY_LOCATIONS["오쿠보A"].adjoin).toBe(PROPERTY_LOCATIONS["오쿠보B"].adjoin);
+    expect(building("오쿠보B").location?.lng).toBe(139.706157);
+    expect(building("오쿠보A").location?.lng).toBe(139.70603);
+    expect(building("오쿠보A").mapStyle.adjoin).toBe(building("오쿠보B").mapStyle.adjoin);
   });
 });
 

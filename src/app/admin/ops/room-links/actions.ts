@@ -114,41 +114,6 @@ async function takenRoomNames(
 }
 
 
-export async function addManualBuilding(input: { name: string }): Promise<ManualEntryResult> {
-  const ctx = await manualEntryContext();
-  if (!ctx) return { error: "forbidden", ok: false };
-  const taken = await takenBuildingNames(ctx, null);
-  if (!taken) return { error: "save_failed", ok: false };
-  const checked = validateManualName(input.name, taken);
-  if (!checked.ok) return checked;
-
-  const last = await ctx.supabase
-    .from("room_link_buildings")
-    .select("sort_order")
-    .eq("organization_id", ctx.organizationId)
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const inserted = await ctx.supabase
-    .from("room_link_buildings")
-    .insert({
-      created_by: ctx.session.user.id,
-      name: checked.name,
-      organization_id: ctx.organizationId,
-      sort_order: (last.data?.sort_order ?? -1) + 1,
-    })
-    .select("id")
-    .single();
-  if (inserted.error) {
-    if (inserted.error.code === UNIQUE_VIOLATION) return { error: "name_taken", ok: false };
-    console.error("[room-links] add building failed", inserted.error);
-    return { error: "save_failed", ok: false };
-  }
-  await logManualEntry(ctx, { action: "room_link.building_add", kind: "building", id: inserted.data.id, place: checked.name });
-  revalidateRoomLinks();
-  return { id: inserted.data.id, ok: true };
-}
-
 export async function renameManualBuilding(input: { id: string; name: string }): Promise<ManualEntryResult> {
   const ctx = await manualEntryContext();
   if (!ctx) return { error: "forbidden", ok: false };

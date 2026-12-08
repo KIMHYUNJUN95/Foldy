@@ -7,6 +7,7 @@ import { getDictionary, type Locale } from "@/lib/i18n";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 import { getCanonicalPropertyName, localizePropertyName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import type { Complaint } from "@/lib/complaints";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
 
 function md(iso: string): string {
   const day = tokyoDateOf(iso);
@@ -20,17 +21,20 @@ function md(iso: string): string {
  */
 export function ComplaintList({
   locale,
+  buildingNames,
   complaints,
   loadFailed = false,
 }: {
   locale: Locale;
+  /** 회사 건물 이름 표(보는 사람 언어) — 페이지가 카탈로그에서 넘긴다. */
+  buildingNames: BuildingNames;
   complaints: Complaint[];
   /** 목록을 끝까지 못 읽었다(`list_failed`) — 빈 목록 대신 안내. */
   loadFailed?: boolean;
 }) {
   const dict = getDictionary(locale);
   const t = dict.complaints;
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = buildingNames;
 
   const open = complaints.filter((c) => c.status === "open").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const done = complaints.filter((c) => c.status !== "open").sort((a, b) => b.createdAt.localeCompare(a.createdAt));

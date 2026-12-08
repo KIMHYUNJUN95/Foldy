@@ -68,6 +68,7 @@ export default async function AdminPayrollSettingsPage() {
           showAttendance={showAttendance}
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar={canWriteOpsCalendar(session)}
+          showProperties={hasOrganizationContext(session)}
           payrollLabel={copy.tab}
         />
         <PayrollSettingsClient

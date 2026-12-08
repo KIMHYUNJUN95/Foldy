@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
-import { PROPERTY_MAP_META, type PropertyMapMeta } from "@/lib/property-map-links";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { propertyMapMetaBase, type PropertyMapMeta } from "@/lib/property-map-links";
 import {
   classifyPropertyInfoReadError,
   cloneBasePropertyMapMeta,
@@ -25,20 +26,25 @@ function untyped(client: SupabaseClient<Database>): SupabaseClient {
 /**
  * 건물 운영 정보 — 읽기 실패를 **숨기지 않는다**(2026-11-12).
  *
- * 표가 없을 때(마이그레이션 전)만 코드 기본값. 다른 오류면 `loadFailed: true` 와 빈 목록 — 옛 출입 코드를 보이지 않는다.
+ * 바탕은 회사 건물 카탈로그(0-D ②, 보관 건물 포함 — 예전 예약 패널이 주소를 그린다), 출입 번호 · 메모는 저장된 줄에서만.
+ * 표가 없을 때(마이그레이션 전)는 카탈로그 바탕만(출입 번호 없음). 다른 오류면 `loadFailed: true` 와 빈 목록.
  */
 export async function loadPropertyMapMeta(
   session: AppSession,
 ): Promise<{ items: PropertyMapMeta[]; loadFailed: boolean }> {
   const supabase = await getSupabaseServerClient();
-  const { data, error } = await untyped(supabase)
-    .from("property_operation_infos")
-    .select(SELECT_COLUMNS)
-    .eq("organization_id", session.organization.id);
+  const [catalog, { data, error }] = await Promise.all([
+    getSessionBuildingCatalog(session),
+    untyped(supabase)
+      .from("property_operation_infos")
+      .select(SELECT_COLUMNS)
+      .eq("organization_id", session.organization.id),
+  ]);
+  const bases = catalog.all.map(propertyMapMetaBase);
 
   if (error) {
     if (classifyPropertyInfoReadError(error) === "missing_table") {
-      return { items: PROPERTY_MAP_META.map(cloneBasePropertyMapMeta), loadFailed: false };
+      return { items: bases.map(cloneBasePropertyMapMeta), loadFailed: false };
     }
     console.error("[property-operation-info] read failed", { code: error.code });
     return { items: [], loadFailed: true };
@@ -48,7 +54,7 @@ export async function loadPropertyMapMeta(
     ((data ?? []) as PropertyOperationInfoOverride[]).map((row) => [row.canonical_name, row]),
   );
   return {
-    items: PROPERTY_MAP_META.map((item) => mergePropertyMapMeta(item, overrideMap.get(item.canonicalName))),
+    items: bases.map((item) => mergePropertyMapMeta(item, overrideMap.get(item.canonicalName))),
     loadFailed: false,
   };
 }
@@ -93,8 +99,10 @@ export async function savePropertyOperationInfo(input: {
   expectedUpdatedAt: string | null;
   session: AppSession;
 }): Promise<SavePropertyOperationInfoResult> {
-  const base = PROPERTY_MAP_META.find((item) => item.canonicalName === input.canonicalName);
-  if (!base) return { ok: false, error: "invalid_property" };
+  // 이 회사 카탈로그에 있는 건물만(다른 회사 · 없는 이름은 거절).
+  const building = (await getSessionBuildingCatalog(input.session)).byCanonical.get(input.canonicalName);
+  if (!building) return { ok: false, error: "invalid_property" };
+  const base = propertyMapMetaBase(building);
 
   const checked = validatePropertyInfoInput(base, input.data);
   if (!checked.ok) return { ok: false, error: checked.error };

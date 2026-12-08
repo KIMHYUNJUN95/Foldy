@@ -26,7 +26,7 @@ describe("가린 이름 표시 — 날 값 `[redacted]` 를 찍지 않는다", (
   for (const [locale, tag] of [["ko", "ko-KR"], ["ja", "ja-JP"], ["en", "en-US"]] as const) {
     const dict = getDictionary(locale);
     const ctx = {
-      buildingLabels: dict.cleaning.buildingLabels,
+      buildingLabels: {}, // 건물 이름은 회사 데이터(0-D) — 이 시험은 이름 가리기만 본다
       localeTag: tag,
       currencyCode: "JPY",
       statusLabels: dict.admin.reservationStatusLabels,
@@ -83,7 +83,7 @@ describe("가린 이름 표시 — 날 값 `[redacted]` 를 찍지 않는다", (
     } as ActivityLogRow;
     const input = buildActivityExportInput([row], {
       dictionary: d,
-      buildingLabels: getDictionary("ko").cleaning.buildingLabels,
+      buildingLabels: {},
       currencyCode: "JPY",
       statusLabels: {},
       orgName: "org",

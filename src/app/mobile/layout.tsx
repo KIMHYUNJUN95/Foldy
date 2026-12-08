@@ -6,6 +6,7 @@ import { ResumeRefresh } from "@/components/shell/resume-refresh";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { notificationLiveSources } from "@/lib/live-sources";
 import { BuildingNamesProvider } from "@/components/shared/building-names";
+import { getSessionBuildingCatalog, toClientBuildingCatalog } from "@/lib/buildings/catalog";
 import { getDictionary } from "@/lib/i18n";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { hasCurrentIdDocument } from "@/lib/staff-documents/server";
@@ -15,6 +16,8 @@ import { hasCurrentIdDocument } from "@/lib/staff-documents/server";
 // 앱 안 이동 땐 그대로 남아(다시 안 그림) 스플래시가 새로 불러올 때만 나온다.
 export default async function MobileLayout({ children }: { children: React.ReactNode }) {
   const session = await getCurrentAppSession();
+  // 회사 건물 카탈로그(0-D ②) — 화면이 `useBuildingName()` 등으로 이름 · 순서 · 지도를 읽는다. 빈 회사면 빈 목록.
+  const buildingCatalog = toClientBuildingCatalog(await getSessionBuildingCatalog(session));
   const dictionary = getDictionary(session?.user.preferredLanguage ?? "ko");
   const tagline = dictionary.mobile.splashTagline;
   const identity = dictionary.onboarding.identity;
@@ -54,7 +57,7 @@ export default async function MobileLayout({ children }: { children: React.React
           할 일 · 요청을 여기서 구독하면 상관없는 화면까지 매번 다시 그린다. */}
       {session ? <LiveRefresh sources={notificationLiveSources(session.user.id, hasOrganizationContext(session) ? session.organization.id : null)} /> : null}
       {/* 건물 이름을 보는 사람 언어로(2026-10-22) — 데이터는 한국어 정규 명칭이라 그릴 때 `useBuildingName()` 으로 바꾼다. */}
-      <BuildingNamesProvider labels={dictionary.cleaning.buildingLabels}>
+      <BuildingNamesProvider catalog={buildingCatalog} locale={session?.user.preferredLanguage ?? "ko"}>
         {children}
         {/* 직원 통화 받기(docs/product/46 §6) — 레이아웃에 붙여 화면을 옮겨도 통화가 이어진다. */}
         {session && hasOrganizationContext(session) && session.capabilities.includes("checkin.call") ? (

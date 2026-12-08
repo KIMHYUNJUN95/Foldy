@@ -4,8 +4,9 @@ import { DAILY_CAP, overDailyCap, roomWeight, type SuggestPerson, type SuggestRo
 import { holdSkipReason } from "@/lib/cleaning-assign/task-kind";
 import { isCleanedRecord } from "@/lib/cleaning-record-rules";
 import { isUnmeasuredSession } from "@/lib/cleaning-unmeasured";
-import { buildSessionRoomLabel, CALENDAR_BUILDING_ORDER, compareRoomLabel, physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
+import { buildSessionRoomLabel, compareRoomLabel, physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
 import { tokyoDateOf, tokyoDayStart } from "@/lib/tokyo-date";
+import { buildingOrderIndex } from "@/lib/buildings/catalog-model";
 
 /**
  * 청소 · 배정 **판단 한 곳** — docs/product/45-cleaning-rules-table.md 의 줄이 여기 있다. 순수 모듈(DB 를 모른다, 클라이언트도 쓴다).
@@ -96,14 +97,19 @@ export const CARRY_LOOKBACK_DAYS = 7;
 /** 「날짜 정해 미루기」 최대 일수(서버 액션 `holdRoom` 과 같다) — 이만큼 앞의 미룸까지 찾아야 정한 날 다시 뜬다. */
 export const MAX_DEFER_DAYS = 60;
 
-/** 운영 건물 순서(가부키초 다음 스테이아리 · 사노 맨 뒤) → 객실 번호 순. */
-export function buildingRank(propertyName: string): number {
-  const index = CALENDAR_BUILDING_ORDER.indexOf(propertyName);
-  return index === -1 ? CALENDAR_BUILDING_ORDER.length : index;
+/** 회사 건물 순서(`buildingOrderOf(카탈로그)`, 0-D ②)에서의 자리. 목록에 없는(모르는 · 보관) 건물은 맨 뒤. */
+export function buildingRank(propertyName: string, order: readonly string[]): number {
+  return buildingOrderIndex(order, propertyName);
 }
 
-export function compareAssignRooms(a: { propertyName: string; roomLabel: string }, b: { propertyName: string; roomLabel: string }): number {
-  return buildingRank(a.propertyName) - buildingRank(b.propertyName) || a.propertyName.localeCompare(b.propertyName, "ko") || compareRoomLabel(a.roomLabel, b.roomLabel);
+type AssignSortable = { propertyName: string; roomLabel: string };
+
+/** 회사 건물 순서 → 건물 이름 → 객실 번호 순 비교. 빈 순서(건물 없는 회사)면 이름 · 객실 순. */
+export function assignRoomComparator(order: readonly string[]): (a: AssignSortable, b: AssignSortable) => number {
+  return (a, b) =>
+    buildingRank(a.propertyName, order) - buildingRank(b.propertyName, order) ||
+    a.propertyName.localeCompare(b.propertyName, "ko") ||
+    compareRoomLabel(a.roomLabel, b.roomLabel);
 }
 
 // ── 미룸 · 처리 끝(R7~R12) ───────────────────────────────────────────────────────────────────────
@@ -249,6 +255,8 @@ export function buildDayRooms(input: {
   /** 그날 방 키 → 배정된 사람. */
   assignees: ReadonlyMap<string, readonly string[]>;
   usual: ReadonlyMap<string, number>;
+  /** 회사 건물 순서(활성 건물 기준 이름, `buildingOrderOf`) — 없으면 이름 · 객실 순. */
+  buildingOrder?: readonly string[];
 }): AssignRoom[] {
   const { date, sessions, usual } = input;
   const future = date > input.today;
@@ -405,7 +413,7 @@ export function buildDayRooms(input: {
     rooms.set(hold.room_key, { ...base(key), carriedFrom: hold.origin_date, carryDays, holdReason: hold.reason, source: "carry" });
   }
 
-  return [...rooms.values()].sort(compareAssignRooms);
+  return [...rooms.values()].sort(assignRoomComparator(input.buildingOrder ?? []));
 }
 
 /** 「N일째」(R2 · R3 · R6 · R10) — 지난 날부터 밀린 방. 오늘 체크아웃이 겹친 방도 같은 표시. */

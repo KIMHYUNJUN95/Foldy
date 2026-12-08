@@ -113,7 +113,7 @@ const mobileNavOpsCalendar = {
   capability: "ops_admin.access",
 } as const satisfies NavigationItem;
 
-// 룸 링크(운영 관리자 구역) — `room_links.access` 보유자에게만. 데스크톱 `/admin/ops/room-links` 의 모바일판(보기 · 열기 ·
+// 룸 링크(운영 관리자 구역) — `room_links.access` 보유자에게만. 데스크톱 `/admin/settings/properties/room-links`(설정 › 숙소 정보 › 방 링크) 의 모바일판(보기 · 열기 ·
 // 복사, 고치기는 대시보드). See docs/product/35-room-links.md → 「모바일」.
 const mobileNavRoomLinks = {
   id: "ops-room-links",
@@ -811,15 +811,8 @@ export const adminNavigation = [
     href: "/admin/ops/automation",
     icon: Zap,
   },
-  // 룸 링크 — 객실별 Airbnb · Booking.com 리스팅 링크(2026-10-02). 운영 관리자 묶음에 있지만 **따로 준다**
-  // (`room_links.access` — 사용자 상세에서 개인별로 부여). docs/product/35-room-links.md
-  {
-    id: "ops-room-links",
-    capability: "room_links.access",
-    label: localizedNavigationLabels.admin.opsRoomLinks,
-    href: "/admin/ops/room-links",
-    icon: Link2,
-  },
+  // 룸 링크(PC)는 0-D ④(2026-12-07)에 설정 › 숙소 정보 › 방 링크(`/admin/settings/properties/room-links`)로 옮겼다 —
+  // 사이드바 줄은 없앴고 옛 주소는 그쪽으로 보낸다. 권한은 그대로 `room_links.access`. 모바일 메뉴 줄은 위에 그대로.
 ] as const satisfies readonly NavigationItem[];
 
 // 데스크톱 콘솔 사이드바 묶음 — 디자인 핸드오프와 같다: 운영 / 인력 / 정보.
@@ -834,7 +827,6 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   "ops-revenue": "ops",
   "ops-ledger": "ops",
   "ops-automation": "ops",
-  "ops-room-links": "ops",
   // 운영
   dashboard: "operations",
   cleaning: "operations",

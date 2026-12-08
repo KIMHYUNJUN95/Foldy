@@ -5,44 +5,29 @@
 // 강제 완료 모달이 함께 쓴다. docs/product/07-cleaning-workflow.md →
 // "2026-07-14 어드민 청소 대시보드 — 백엔드 연동".
 
-import { CANONICAL_TO_BUILDING_KEY } from "@/lib/room-label-normalization";
+import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
+import { isExcludedOperationalProperty } from "@/lib/room-label-normalization";
 
-export type BuildingKey =
-  | "arakicho_a"
-  | "arakicho_b"
-  | "kabukicho"
-  | "stay_ari"
-  | "takadanobaba"
-  | "okubo_a"
-  | "okubo_b"
-  | "okubo_c";
+/** 건물 키 — 회사 건물 카탈로그의 `buildings.key`(0-D ②, 2026-12-07. 전엔 우리 회사 건물 8개 고정 목록). */
+export type BuildingKey = string;
 
 /**
- * 청소 현황 · 기록의 건물 순서 — **예약 캘린더와 같은 순서**(`CALENDAR_BUILDING_ORDER`, 2026-10-15 사용자 결정).
- * 사노는 현장 운영에서 빠진 건물이라 넣지 않는다(`isExcludedOperationalProperty`).
- *
- * 2026-10-15 까지 스테이아리가 여기 없었다. 9/29 에 이름표(`CANONICAL_TO_BUILDING_KEY` → `stay_ari`)가 붙으면서 「아는 건물」로
- * 분류됐는데 이 목록에는 없어, 오늘 현황이 그 건물 칸을 **통째로 그리지 않았다**(기타 칸으로도 안 감). 건물을 늘리면 여기에도
- * 넣어야 하고, 빠뜨리면 `cleaning-building-order.test.ts` 가 잡는다.
+ * 청소 현황 · 기록의 건물 순서 — **예약 캘린더와 같은 순서**(카탈로그 `sort_order`, 활성 건물만).
+ * 운영에서 뺀 건물(옛 이름 규칙) · 보관 건물 · 카탈로그에 없는 건물은 「기타」 칸(이름 그대로)으로 간다 — 조용히 사라지지 않는다(2026-10-15 스테이아리 사고).
  */
-export const BUILDING_ORDER: BuildingKey[] = [
-  "arakicho_a",
-  "arakicho_b",
-  "kabukicho",
-  "stay_ari",
-  "takadanobaba",
-  "okubo_a",
-  "okubo_b",
-  "okubo_c",
-];
+export function cleaningBuildingOrder(catalog: Pick<BuildingCatalog, "list">): BuildingKey[] {
+  return catalog.list.filter((b) => !isExcludedOperationalProperty(b.canonicalName)).map((b) => b.key);
+}
 
 /**
- * 청소 콘솔이 아는 건물이면 그 키, 아니면 null(→ 화면의 「기타」 칸 — 이름 그대로). 이름표가 있어도 `BUILDING_ORDER` 에 없는
- * 건물은 null 로 돌린다 — 키만 있고 순서에 없으면 오늘 현황이 그 칸을 그리지 않아 조용히 사라진다(2026-10-15 스테이아리).
+ * 청소 콘솔이 아는(활성) 건물이면 그 키, 아니면 null(→ 화면의 「기타」 칸 — 이름 그대로).
+ * **정규 이름과 똑같을 때만** 맞춘다(전의 `CANONICAL_TO_BUILDING_KEY[이름]` 과 같은 규칙) — `lookup` 처럼 앞부분 · 다른 이름으로
+ * 넓게 찾으면, 방 목록에서 못 찾아 원래 라벨(`A동 999` 같은 지운 방 · 직접 넣은 방)이 그대로 들어온 세션이 「기타」 대신
+ * 건물 칸으로 옮겨 간다(0-D ② 독립 검사 6번 — 동작을 바꾸지 않는다).
  */
-export function buildingKeyOf(canonicalPropertyName: string): BuildingKey | null {
-  const key = CANONICAL_TO_BUILDING_KEY[canonicalPropertyName] as BuildingKey | undefined;
-  return key && BUILDING_ORDER.includes(key) ? key : null;
+export function buildingKeyOf(canonicalPropertyName: string, catalog: Pick<BuildingCatalog, "byCanonical">): BuildingKey | null {
+  const building = catalog.byCanonical.get(canonicalPropertyName);
+  return building && building.status === "active" && !isExcludedOperationalProperty(building.canonicalName) ? building.key : null;
 }
 
 export type CleaningTaskType = "checkout" | "simple" | "longstay" | "setup";

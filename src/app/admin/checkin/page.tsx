@@ -4,9 +4,10 @@ import { CheckinTabs } from "@/components/admin/checkin/checkin-ui";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
-import { CHECKIN_PROPERTIES, checkinPropertyName, resolveArrivalDate } from "@/lib/checkin/model";
+import { checkinPropertiesOf, isCheckinPropertyKey, resolveArrivalDate } from "@/lib/checkin/model";
 import { getDictionary } from "@/lib/i18n";
 import { tokyoToday } from "@/lib/tokyo-date";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 
 // 셀프 체크인 · 오늘 도착 (2026-11-04, 시안 S1 · S1c · S1d). 날짜 · 건물은 쿼리스트링, 줄 상세는 패널이 서버 액션으로 따로 읽는다.
 // 권한 `checkin.view` — 메뉴 숨김은 편의이고 서버 액션이 다시 막는다. 도메인 계약: docs/product/44-self-checkin-prd.md §4-4
@@ -32,7 +33,8 @@ export default async function AdminCheckinPage({ searchParams }: { searchParams:
   }
 
   const date = resolveArrivalDate(typeof params.date === "string" ? params.date : null) ?? tokyoToday();
-  const propertyKey = typeof params.property === "string" && checkinPropertyName(params.property) ? params.property : null;
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const propertyKey = typeof params.property === "string" && isCheckinPropertyKey(params.property, buildingCatalog) ? params.property : null;
   const result = await getCheckinArrivals({ date, propertyKey });
 
   return (
@@ -46,7 +48,7 @@ export default async function AdminCheckinPage({ searchParams }: { searchParams:
         locale={locale}
         date={date}
         propertyKey={propertyKey}
-        properties={[...CHECKIN_PROPERTIES]}
+        properties={checkinPropertiesOf(buildingCatalog)}
         result={result}
       />
     </AdminShell>

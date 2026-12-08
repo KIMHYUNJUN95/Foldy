@@ -3,7 +3,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ExternalLink, Search } from "lucide-react";
 import {
-  addManualBuilding,
   addManualRoom,
   deleteManualBuilding,
   deleteManualRoom,
@@ -87,7 +86,7 @@ type ConfirmTarget =
 const buildingKey = (building: RoomLinkBuildingView) =>
   building.manualId ? `m:${building.manualId}` : `b:${building.name}`;
 
-export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy: Copy }) {
+export function RoomLinksConsole({ data, copy, buildingNote }: { data: RoomLinksPageData; copy: Copy; buildingNote?: string }) {
   const w = copy.white;
   // Beds24 건물 이름(과 독채 객실 이름)은 한국어 정규 명칭 — 그릴 때만 보는 사람 언어로(2026-10-23). 서버로는 원래 이름을 보낸다.
   // 직접 추가한 건물은 사람이 적은 이름이라 그대로.
@@ -106,7 +105,6 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
   const [editing, setEditing] = useState<EditTarget>(null);
   /** 객실 추가 폼(지금 건물) · 건물 추가 폼 · 이름 바꾸기(`building` / `room`). */
   const [addingRoom, setAddingRoom] = useState(false);
-  const [addingBuilding, setAddingBuilding] = useState(false);
   const [renaming, setRenaming] = useState<"building" | "room" | null>(null);
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -323,33 +321,12 @@ export function RoomLinksConsole({ data, copy }: { data: RoomLinksPageData; copy
         .at(-1)
     : undefined;
 
-  const buildingAdd = (
+  // 건물은 설정 › 숙소 정보 › 건물 탭이 만든다(0-D ④) — 여기서는 안내 한 줄만(예전 「+ 건물 추가」 자리).
+  const buildingAdd = buildingNote ? (
     <div className="rlw-badd">
-      {addingBuilding ? (
-        <NameForm
-          copy={copy}
-          key="add-building"
-          label={w.newBuildingName}
-          note={w.buildingNote}
-          onCancel={() => setAddingBuilding(false)}
-          onDone={(result) => {
-            setAddingBuilding(false);
-            setSelection({ building: `m:${result.id}`, row: null });
-            setQuery("");
-            done(w.addedToast);
-          }}
-          submit={(name) => addManualBuilding({ name })}
-          submitLabel={w.add}
-          variant="stack"
-        />
-      ) : (
-        <button className="rlw-addlink" onClick={() => setAddingBuilding(true)} type="button">
-          <span aria-hidden="true">+</span>
-          {w.addBuilding}
-        </button>
-      )}
+      <p className="rlw-note rlw-badd__note">{buildingNote}</p>
     </div>
-  );
+  ) : null;
 
   const roomAddForm = building ? (
     <RoomAddForm

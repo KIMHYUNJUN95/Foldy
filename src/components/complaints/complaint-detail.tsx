@@ -12,7 +12,7 @@ import { getDictionary } from "@/lib/i18n";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 import { haptic } from "@/lib/haptics";
 import { getCanonicalPropertyName, localizePropertyName } from "@/lib/room-label-normalization";
-import { useRoomPlaceLabel } from "@/components/shared/building-names";
+import { useRoomPlaceLabel, useBuildingLabels } from "@/components/shared/building-names";
 import type { Complaint, ComplaintComment } from "@/lib/complaints";
 import {
   resolveComplaintAction,
@@ -80,7 +80,7 @@ export function ComplaintDetail({
 }) {
   const dict = getDictionary(locale);
   const t = dict.complaints;
-  const buildingLabels = dict.cleaning.buildingLabels;
+  const buildingLabels = useBuildingLabels();
   const roomPlaceLabel = useRoomPlaceLabel();
   const c = complaint;
   const router = useRouter();

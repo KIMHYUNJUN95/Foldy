@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { logCheckinActivity } from "@/lib/checkin/activity";
-import { checkinPropertyName } from "@/lib/checkin/model";
+import { checkinPropertyName, isCheckinPropertyKey } from "@/lib/checkin/model";
 import { checkinDb, checkinGate, runCheckinAction, throwOnCheckinError, writeCheckinAuditAfterChange } from "@/lib/checkin/server";
 import {
   CHECKIN_SETTINGS_DEFAULTS,
@@ -18,6 +18,7 @@ import {
 } from "@/lib/checkin/settings-model";
 import { hashCheckinStaffPin } from "@/lib/checkin/staff-pin";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 
 /**
  * 셀프 체크인 건물 설정(FR-S08). 권한 `checkin.manage`. 16 §4-1.
@@ -77,7 +78,9 @@ export type GetCheckinPropertySettingsResult = { ok: true; settings: CheckinProp
 export async function getCheckinPropertySettings(propertyKey: string): Promise<GetCheckinPropertySettingsResult> {
   const gate = await checkinGate("checkin.manage");
   if (!gate.ok) return gate;
-  const propertyName = checkinPropertyName(propertyKey);
+  const buildingCatalog = await getOrgBuildingCatalog(gate.organizationId);
+  // 고르기 · 저장은 활성 · 운영 건물만(보관 · 운영 제외 건물은 invalid).
+  const propertyName = isCheckinPropertyKey(propertyKey, buildingCatalog) ? checkinPropertyName(propertyKey, buildingCatalog) : null;
   if (!propertyName) return { ok: false, errorKey: "invalid" };
   return runCheckinAction("settings-read", async () => {
     const row = await readSettingsRow(gate.organizationId, propertyKey);
@@ -94,7 +97,9 @@ export type SaveCheckinPropertySettingsResult =
 export async function saveCheckinPropertySettings(input: SaveCheckinSettingsInput): Promise<SaveCheckinPropertySettingsResult> {
   const gate = await checkinGate("checkin.manage");
   if (!gate.ok) return gate;
-  const propertyName = checkinPropertyName(input.propertyKey);
+  const buildingCatalog = await getOrgBuildingCatalog(gate.organizationId);
+  // 고르기 · 저장은 활성 · 운영 건물만(보관 · 운영 제외 건물은 invalid).
+  const propertyName = isCheckinPropertyKey(input.propertyKey, buildingCatalog) ? checkinPropertyName(input.propertyKey, buildingCatalog) : null;
   if (!propertyName) return { ok: false, errorKey: "invalid" };
   const parsed = parseCheckinSettingsInput(input);
   if (!parsed.ok) return { ok: false, errorKey: "invalid", field: parsed.field };
@@ -194,7 +199,7 @@ function isStaffCallColumnMissing(error: { code?: string } | null): boolean {
 export async function getCheckinStaffCallSetting(propertyKey: string): Promise<CheckinStaffCallSettingResult> {
   const gate = await checkinGate("checkin.manage");
   if (!gate.ok) return gate;
-  if (!checkinPropertyName(propertyKey)) return { ok: false, errorKey: "invalid" };
+  if (!isCheckinPropertyKey(propertyKey, await getOrgBuildingCatalog(gate.organizationId))) return { ok: false, errorKey: "invalid" };
   return runCheckinAction("staff-call-setting-read", async (): Promise<CheckinStaffCallSettingResult> => {
     const { data, error } = await checkinDb()
       .from("property_settings")
@@ -215,7 +220,7 @@ export async function getCheckinStaffCallSetting(propertyKey: string): Promise<C
 export async function setCheckinStaffCallEnabled(propertyKey: string, enabled: boolean): Promise<CheckinStaffCallSettingResult> {
   const gate = await checkinGate("checkin.manage");
   if (!gate.ok) return gate;
-  if (!checkinPropertyName(propertyKey) || typeof enabled !== "boolean") return { ok: false, errorKey: "invalid" };
+  if (!isCheckinPropertyKey(propertyKey, await getOrgBuildingCatalog(gate.organizationId)) || typeof enabled !== "boolean") return { ok: false, errorKey: "invalid" };
   return runCheckinAction("staff-call-setting-save", async (): Promise<CheckinStaffCallSettingResult> => {
     const update = () =>
       checkinDb()

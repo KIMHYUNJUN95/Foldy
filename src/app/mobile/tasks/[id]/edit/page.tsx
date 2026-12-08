@@ -7,6 +7,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { canEditTaskCore, getShareableUsers, getTaskDetail, tokyoDateOf } from "@/lib/tasks";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -47,6 +48,7 @@ export default async function MobileTaskEditPage({ params, searchParams }: PageP
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.tasks;
   const serverError = query.error ? copy.errors[query.error] ?? copy.errors.save_failed : null;
 
@@ -58,7 +60,7 @@ export default async function MobileTaskEditPage({ params, searchParams }: PageP
   return (
     <MobileShell activeItem="tasks" badges={navBadges} title={copy.editTask}>
       <TaskCreateForm
-        buildingLabels={dict.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         copy={copy}
         defaultDate={null}
         headerTitle={copy.editTask}

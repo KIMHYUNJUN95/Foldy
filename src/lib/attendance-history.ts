@@ -21,6 +21,7 @@ import type {
   AttendanceCorrectionStatus,
 } from "@/lib/attendance";
 import { getCorrectionStatusBySession } from "@/lib/attendance-corrections";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 export type AttendanceBreakView = {
   startedAt: string;
@@ -175,8 +176,9 @@ async function loadSiteNames(
     .select("id, name, properties(display_name_ko, display_name_ja, display_name_en)")
     .eq("organization_id", organizationId)
     .in("id", siteIds);
+  const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
   for (const row of (res.data ?? []) as (AttendanceSiteDisplayRow & { id: string })[]) {
-    map.set(row.id, localizeAttendanceSiteName(row, locale));
+    map.set(row.id, localizeAttendanceSiteName(row, locale, siteBuildingNames));
   }
   return map;
 }

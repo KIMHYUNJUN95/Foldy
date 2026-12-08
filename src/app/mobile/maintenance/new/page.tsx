@@ -18,6 +18,7 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{
@@ -61,6 +62,7 @@ export default async function MaintenanceNewPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.maintenance;
   const imgCopy = dict.requestImages;
 
@@ -148,14 +150,14 @@ export default async function MaintenanceNewPage({ searchParams }: PageProps) {
                   {dict.cleaning.manualBuildingLabel}
                 </dt>
                 <dd className="font-semibold">
-                  {localizeBuildingName(reservationPrefill.propertyName, dict.cleaning.buildingLabels)}
+                  {localizeBuildingName(reservationPrefill.propertyName, buildingNames)}
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-3">
                 <dt className="font-semibold text-muted-foreground">{copy.room}</dt>
                 <dd className="font-semibold">
                   {reservationPrefill.roomLabel === reservationPrefill.propertyName
-                    ? localizeBuildingName(reservationPrefill.roomLabel, dict.cleaning.buildingLabels)
+                    ? localizeBuildingName(reservationPrefill.roomLabel, buildingNames)
                     : reservationPrefill.roomLabel}
                 </dd>
               </div>
@@ -195,7 +197,7 @@ export default async function MaintenanceNewPage({ searchParams }: PageProps) {
 
             {isLinkedMode ? (
               <MaintenanceLinkedForm
-                buildingLabels={dict.cleaning.buildingLabels}
+                buildingLabels={buildingNames}
                 cleaningSessionId={cleaningSessionId}
                 copy={copy}
                 defaultRoom={defaultRoom}
@@ -209,7 +211,7 @@ export default async function MaintenanceNewPage({ searchParams }: PageProps) {
               />
             ) : (
               <MaintenanceCreateForm
-                buildingLabels={dict.cleaning.buildingLabels}
+                buildingLabels={buildingNames}
                 cleaningSessionId={cleaningSessionId}
                 copy={copy}
                 defaultRoom={defaultRoom}

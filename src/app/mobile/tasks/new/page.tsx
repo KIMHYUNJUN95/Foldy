@@ -7,6 +7,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getShareableUsers } from "@/lib/tasks";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{
@@ -44,6 +45,7 @@ export default async function MobileTaskNewPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.tasks;
   const defaultDate = /^\d{4}-\d{2}-\d{2}$/.test(params.date ?? "") ? params.date! : null;
   // 빠른 추가에서 넘어온 제목 (길이 제한, 공백 제거)이라 전체 생성으로 올려도 유지된다.
@@ -62,7 +64,7 @@ export default async function MobileTaskNewPage({ searchParams }: PageProps) {
   return (
     <MobileShell activeItem="tasks" badges={navBadges} title={copy.newTask}>
       <TaskCreateForm
-        buildingLabels={dict.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         copy={copy}
         defaultDate={defaultDate}
         defaultDirective={params.directive === "1"}

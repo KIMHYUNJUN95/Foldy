@@ -13,6 +13,7 @@ import { occupancyGrade } from "@/lib/ops-occupancy";
 import type { RevenueMode, RevenueRange } from "@/lib/ops-revenue";
 import { isOpsDay, isOpsMonthKey, isOpsPeriod, opsMonthLong, opsMonthShort, opsPeriodLabel } from "@/lib/ops-export-labels";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { getSessionBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
 
 // 공용 계약(CLAUDE.md §4b): 버튼은 <AdminExportButtons>, 워크북은 buildAdminTableWorkbookBase64,
 // 인쇄본은 buildAdminTableReportHtml — 같은 입력 형태. 로케일은 서버가 세션에서 정한다.
@@ -43,12 +44,12 @@ export type OpsOccupancyExportPayload = {
   forwardTotal: Array<{ occupied: number; available: number }>;
 };
 
-function sheetsOf(input: OpsOccupancyExportPayload, meta: AdminExportMeta): AdminTableSheet[] {
+function sheetsOf(input: OpsOccupancyExportPayload, meta: AdminExportMeta, buildingNames: BuildingNames): AdminTableSheet[] {
   const dict = getDictionary(meta.locale);
   const t = dict.opsOccupancy;
   const r = dict.opsRevenue;
   const tag = meta.localeTag;
-  const bName = (name: string) => localizeBuildingName(name, dict.cleaning.buildingLabels);
+  const bName = (name: string) => localizeBuildingName(name, buildingNames);
   const payload = {
     ...input,
     forward: input.forward.map((row) => ({ ...row, name: bName(row.name) })),
@@ -60,7 +61,7 @@ function sheetsOf(input: OpsOccupancyExportPayload, meta: AdminExportMeta): Admi
       .replace("{from}", opsMonthLong(input.roomMonths[0], tag))
       .replace("{to}", opsMonthLong(input.roomMonths[input.roomMonths.length - 1], tag)),
     rooms: input.rooms.map((room) => ({
-      name: `${bName(room.property)} ${localizeRoomPlaceLabel(room.label, dict.cleaning.buildingLabels)}`,
+      name: `${bName(room.property)} ${localizeRoomPlaceLabel(room.label, buildingNames)}`,
       values: room.values,
     })),
     rows: input.rows.map((row) => ({ ...row, name: bName(row.name) })),
@@ -169,7 +170,7 @@ export async function exportOpsOccupancyWorkbook(payload: OpsOccupancyExportPayl
     const base64 = await buildAdminTableWorkbookBase64({
       generatedLabel: meta.generatedLabel,
       orgName: meta.orgName,
-      sheets: sheetsOf(payload, meta),
+      sheets: sheetsOf(payload, meta, await getSessionBuildingNames(session, meta.locale)),
     });
     return {
       base64,
@@ -194,7 +195,7 @@ export async function exportOpsOccupancyReport(payload: OpsOccupancyExportPayloa
       localeTag: meta.localeTag,
       orgName: meta.orgName,
       printLabel: meta.shared.exportPrint,
-      sheets: sheetsOf(payload, meta),
+      sheets: sheetsOf(payload, meta, await getSessionBuildingNames(session, meta.locale)),
     });
     return { html, ok: true, rowCount: payload.rows.length };
   } catch {

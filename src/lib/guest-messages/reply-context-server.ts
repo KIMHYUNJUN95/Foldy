@@ -10,6 +10,7 @@ import { nightsBetween } from "@/lib/guest-messages/inbox-model";
 import type { ReplyContext } from "@/lib/guest-messages/saved-reply-model";
 import { getDictionary } from "@/lib/i18n";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { EMPTY_BUILDING_NAMES, type BuildingNames } from "@/lib/buildings/catalog-model";
 
 export type ReplyContextSource = {
   property_name: string | null;
@@ -23,19 +24,22 @@ export function guestDictionaries(): Record<GuestLang, ReturnType<typeof getDict
   return Object.fromEntries(GUEST_LANGS.map((lang) => [lang, getDictionary(lang)])) as Record<GuestLang, ReturnType<typeof getDictionary>>;
 }
 
+/**
+ * `buildingNames` = 회사 건물 이름 표(손님 언어마다, `getOrgBuildingNameSets` — 0-D ②). 없으면(빈 회사) 저장된 이름 그대로.
+ */
 export function buildReplyContext(
   conversation: ReplyContextSource,
-  dictionaries: Record<GuestLang, ReturnType<typeof getDictionary>> = guestDictionaries(),
+  buildingNames: Record<GuestLang, BuildingNames> = { ko: EMPTY_BUILDING_NAMES, ja: EMPTY_BUILDING_NAMES, en: EMPTY_BUILDING_NAMES },
 ): ReplyContext {
-  const buildingNames = conversation.property_name
+  const localizedBuildings = conversation.property_name
     ? (Object.fromEntries(
-        GUEST_LANGS.map((lang) => [lang, localizeBuildingName(conversation.property_name as string, dictionaries[lang].cleaning.buildingLabels)]),
+        GUEST_LANGS.map((lang) => [lang, localizeBuildingName(conversation.property_name as string, buildingNames[lang])]),
       ) as Localized)
     : null;
-  // 방 라벨도 언어마다 — 한 채 건물은 방 라벨이 건물 이름(「아라키초A」)이라 그대로 두면 일본어 · 영어 답장에 한국어가 나간다.
+  // 방 라벨도 언어마다 — 한 채 건물은 방 라벨이 건물 이름이라 그대로 두면 일본어 · 영어 답장에 한국어가 나간다.
   const roomLabels = conversation.room_label?.trim()
     ? (Object.fromEntries(
-        GUEST_LANGS.map((lang) => [lang, localizeRoomPlaceLabel(conversation.room_label as string, dictionaries[lang].cleaning.buildingLabels)]),
+        GUEST_LANGS.map((lang) => [lang, localizeRoomPlaceLabel(conversation.room_label as string, buildingNames[lang])]),
       ) as Localized)
     : null;
   return {
@@ -43,7 +47,7 @@ export function buildReplyContext(
     checkInDate: conversation.check_in_date,
     checkOutDate: conversation.check_out_date,
     nights: nightsBetween(conversation.check_in_date, conversation.check_out_date),
-    building: buildingNames,
+    building: localizedBuildings,
     room: roomLabels,
   };
 }

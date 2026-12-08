@@ -34,6 +34,7 @@ import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation"
 import { getDictionary } from "@/lib/i18n";
 import { REVIEW_LIST_STEP, defaultReviewRange } from "@/lib/external-review-pages";
 import { resolveDateRangeParams } from "@/lib/iso-date-param";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // 컴플레인 콘솔 — 수동 컴플레인 + Beds24 외부 리뷰 통합 검토.
 // 뷰 전환과 기간/필터는 전부 쿼리스트링으로 다뤄, 서버 렌더 한 번으로 끝난다.
@@ -79,6 +80,7 @@ export default async function AdminComplaintsPage({
   const session = await requireAdminPageSession({ nextPath: "/admin/complaints" });
   const params = await searchParams;
   const dictionary = getDictionary(session.user.preferredLanguage);
+  const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
   const locale = session.user.preferredLanguage;
   // 메뉴 합치기(0-H 4/4) — 「손님 메시지」 줄 안 피드백 탭. 메시지를 못 보는 사람에겐 탭 줄 없이 제목 「게스트 피드백」.
   const title = adminSectionTitle("messages", session, locale);
@@ -193,7 +195,7 @@ export default async function AdminComplaintsPage({
       <ComplaintsConsole
         copy={dictionary.complaints}
         sharedCopy={dictionary.admin.shared}
-        buildingLabels={dictionary.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         locale={session.user.preferredLanguage}
         view={view}
         from={from}

@@ -94,6 +94,7 @@ export default async function AdminOrganizationSettingsPage({ searchParams }: Pa
           showPayroll={session.capabilities.includes("payroll.manage")}
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar={canWriteOpsCalendar(session)}
+          showProperties={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(session.user.preferredLanguage).tab}
         />
 

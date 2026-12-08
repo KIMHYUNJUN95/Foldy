@@ -8,6 +8,7 @@ import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getShareableUsers } from "@/lib/tasks";
 import { withDisplayRoles } from "@/lib/platform-developers";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   searchParams: Promise<{ error?: string }>;
@@ -39,6 +40,7 @@ export default async function MobileSuggestionsNewPage({ searchParams }: PagePro
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const buildingNames = await getSessionBuildingNames(session, locale);
 
   const [users, navBadges] = await Promise.all([
     getShareableUsers(session).then(withDisplayRoles),
@@ -53,7 +55,7 @@ export default async function MobileSuggestionsNewPage({ searchParams }: PagePro
       hideBottomNav
     >
       <SuggestionsCompose
-        buildingLabels={dict.cleaning.buildingLabels}
+        buildingLabels={buildingNames}
         copy={dict.mobile.suggestions}
         organizationId={session.organization.id}
         pickerCopy={dict.tasks}

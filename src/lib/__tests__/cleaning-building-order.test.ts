@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { BUILDING_ORDER, buildingKeyOf } from "@/components/admin/cleaning/cleaning-console-data";
+import { buildingKeyOf as keyOf, cleaningBuildingOrder } from "@/components/admin/cleaning/cleaning-console-data";
+import { indexBuildingCatalog } from "@/lib/buildings/catalog-model";
 import {
-  CALENDAR_BUILDING_ORDER,
-  CANONICAL_TO_BUILDING_KEY,
   getDisplayRoomLabel,
   isExcludedOperationalProperty,
   physicalRoomKeyOfSessionLabel,
 } from "@/lib/room-label-normalization";
+import {
+  TEST_BUILDING_CATALOG,
+  TEST_BUILDING_ORDER as CALENDAR_BUILDING_ORDER,
+  TEST_BUILDING_RECORDS,
+  TEST_CANONICAL_TO_KEY as CANONICAL_TO_BUILDING_KEY,
+} from "./fixtures/building-catalog";
+
+const BUILDING_ORDER = cleaningBuildingOrder(TEST_BUILDING_CATALOG);
+const buildingKeyOf = (name: string) => keyOf(name, TEST_BUILDING_CATALOG);
 
 /**
  * 청소 콘솔(대시보드) · 모바일 청소의 건물 순서 = 예약 캘린더 순서(2026-10-15).
@@ -27,11 +35,42 @@ describe("cleaning building order", () => {
   it("never returns a key the console cannot draw — unknown or non-operational buildings fall to the 'other' group", () => {
     expect(buildingKeyOf("사노")).toBeNull();
     expect(buildingKeyOf("New Building")).toBeNull();
+    // 정규 이름과 똑같을 때만 — 방 라벨 · 다른 이름은 「기타」(전과 같은 규칙, 0-D ② 독립 검사 6번).
+    const first = TEST_BUILDING_CATALOG.list.find((b) => !isExcludedOperationalProperty(b.canonicalName))!;
+    expect(buildingKeyOf(first.canonicalName)).toBe(first.key);
+    expect(buildingKeyOf(`${first.canonicalName} 999`)).toBeNull();
+    expect(buildingKeyOf(first.key)).toBeNull();
     for (const name of operational) expect(BUILDING_ORDER).toContain(buildingKeyOf(name));
   });
 
   it("shows STAY ARI rooms as numbers only", () => {
     expect(getDisplayRoomLabel("STAY ARI Apartment Hotel", "O103")).toBe("103");
+  });
+});
+
+describe("cleaning building order — 회사 카탈로그(0-D ②)", () => {
+  it("빈 회사는 건물 칸이 없고, 모든 이름이 「기타」로 간다", () => {
+    const empty = indexBuildingCatalog([]);
+    expect(cleaningBuildingOrder(empty)).toEqual([]);
+    expect(keyOf("아라키초A", empty)).toBeNull();
+  });
+
+  it("보관 건물은 순서에서 빠지고 「기타」(이름 그대로)로 간다", () => {
+    const archived = indexBuildingCatalog(
+      TEST_BUILDING_RECORDS.map((b) => (b.key === "kabukicho" ? { ...b, status: "archived" as const } : b)),
+    );
+    expect(cleaningBuildingOrder(archived)).not.toContain("kabukicho");
+    expect(keyOf("가부키초", archived)).toBeNull();
+    expect(keyOf("아라키초A", archived)).toBe("arakicho_a");
+  });
+
+  it("다른 회사의 건물은 이 회사 키가 되지 않는다", () => {
+    const other = indexBuildingCatalog([
+      { ...TEST_BUILDING_RECORDS[0], id: "x", key: "harbor", canonicalName: "Harbor House", names: { ko: null, ja: null, en: "Harbor House" } },
+    ]);
+    expect(keyOf("아라키초A", other)).toBeNull();
+    expect(keyOf("Harbor House", TEST_BUILDING_CATALOG)).toBeNull();
+    expect(cleaningBuildingOrder(other)).toEqual(["harbor"]);
   });
 });
 

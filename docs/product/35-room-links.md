@@ -1,6 +1,6 @@
 # 35. 룸 링크 — 객실별 리스팅 링크
 
-> 상태: **구현(2026-10-02)** · 관리자 웹 `/admin/ops/room-links` · 모바일 `/mobile/ops/room-links`(2026-10-05) · 화이트 리디자인(2026-10-15) · 건물 · 객실 직접 추가(2026-10-15, 마이그레이션 `202610150002`)
+> 상태: **구현(2026-10-02)** · 관리자 웹 `/admin/settings/properties/room-links`(2026-12-07 0-D ④ — 설정 › 숙소 정보 안 「방 링크」 탭으로 옮김, 옛 `/admin/ops/room-links` 는 보내기만 · 사이드바 「룸 링크」 줄 뺌, 권한 `room_links.access` 그대로) · 모바일 `/mobile/ops/room-links`(2026-10-05) · 화이트 리디자인(2026-10-15) · 건물 · 객실 직접 추가(2026-10-15, 마이그레이션 `202610150002`)
 > 원본: STAY ARI Manager `src/components/RoomLinksDashboard.jsx` + `src/constants/roomLinks.js`(Firestore `roomLinks/{companyId}`)
 > 관련: [31 이식 현황](../archive/31-stay-ari-migration-overview.md) · [32 운영 관리자 영역](32-ops-admin-area.md) · 시안: Claude Design `a3c6ed81-b1de-4f3a-aab4-da60487a139c`(1b · 1b v2)
 
@@ -19,7 +19,8 @@
 
 ## 진입 · 권한
 
-- 사이드바 맨 아래 **「운영 관리자」** 묶음의 「룸 링크」(`ops-room-links`, 아이콘 `Link2`). 데스크톱 판매 캘린더와 같은 묶음.
+- 관리자 웹: **설정 › 숙소 정보 › 「방 링크」** 안쪽 탭(`/admin/settings/properties/room-links`, 2026-12-07 0-D ④). 예전 사이드바 「운영 관리자」 묶음의
+  「룸 링크」 줄(`ops-room-links`)은 뺐고, 옛 주소 `/admin/ops/room-links` 는 새 주소로 보내기만 한다. 모바일은 그대로 메뉴 「룸 링크」(`/mobile/ops/room-links`).
 - 권한 키 **`room_links.access`** — 판매 캘린더(`ops_admin.access`)와 **따로 준다**(사용자 결정: 「이것도 사용자에서
   권한별로 똑같이 줄지 말지 정할 수 있어야 한다」). 리스팅 확인은 가격을 만지지 않는 사람도 하기 때문이다.
   - 정책은 `ops_admin.access` 와 같다: 대표 · 전무는 역할로 받고, 나머지는 **사용자 상세 → 권한** 에서 개인 부여.
@@ -101,8 +102,9 @@ Beds24 에 없는 건물 · 객실에도 링크를 붙여 두고 싶다(사용�
 
 **PC 화면**
 
-- 건물 목록 아래 줄 하나 위에 「+ 건물 추가」 → 그 자리에서 「새 건물 이름」 칸 + 「취소 / 추가」 + 작은 안내 「룸 링크에만 생겨요 · 캘린더 · 청소는
-  Beds24 그대로」. 추가하면 그 건물로 간다. 직접 추가한 건물은 Beds24 건물 **뒤**에(`sort_order` → 만든 순서), 이름 옆 회색 「직접 추가」.
+- ~~건물 목록 아래 「+ 건물 추가」~~ — **2026-12-07(0-D ④) 뺐다.** 이제 건물 목록 아래에는 안내 「건물은 「건물」 탭에서 추가해요」만 있다
+  (`/admin/settings/properties` 「건물」 탭이 건물을 만드는 한 곳). `addManualBuilding` 액션과 그 문구 키 3개(`addBuilding` · `newBuildingName` · `buildingNote`)는 **지움**(활동 로그 이름 `room_link.building_add` 는 예전 기록 표시용으로 남김). 예전에 직접 추가한 건물은
+  그대로 보이고 고칠 수 있다. 직접 추가한 건물은 Beds24 건물 **뒤**에(`sort_order` → 만든 순서), 이름 옆 회색 「직접 추가」.
 - 직접 추가한 건물 머리: 이름 + 「직접 추가」 + 「객실 N」(리스팅 수는 안 보임) · 오른쪽 「이름 바꾸기」 · 빨간 「건물 지우기」. 주소 · 지도 줄은
   없다. Booking.com 줄은 링크가 없으면 「아직 링크가 없어요」 + 「Booking.com 링크 넣기」(넣는 폼 · 검증은 Beds24 건물과 같다).
   이름 바꾸기는 머리 자리에서 같은 입력 칸으로(취소 / 저장).
@@ -129,7 +131,7 @@ Beds24 에 없는 건물 · 객실에도 링크를 붙여 두고 싶다(사용�
 
 **데이터**: `room_link_buildings` · `room_link_rooms` + `room_listing_links.manual_room_id` · `building_listing_links.manual_building_id`
 ([04 데이터 모델](../engineering/04-data-model.md) · [05 RLS](../engineering/05-rls-permissions.md)). 묶기는 `mergeManualRoomLinks`(순수 · 테스트).
-서버 액션: `addManualBuilding` · `renameManualBuilding` · `deleteManualBuilding` · `addManualRoom` · `renameManualRoom` · `deleteManualRoom`,
+서버 액션: ~~`addManualBuilding`~~(2026-12-07 지움) · `renameManualBuilding` · `deleteManualBuilding` · `addManualRoom` · `renameManualRoom` · `deleteManualRoom`,
 그리고 기존 `saveRoomListingLink`(`manual: true`) · `saveBuildingListingLink`(`manualBuildingId`).
 
 ## 데이터

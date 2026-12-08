@@ -4,8 +4,9 @@ import { CheckinTabs } from "@/components/admin/checkin/checkin-ui";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
-import { CHECKIN_PROPERTIES } from "@/lib/checkin/model";
+import { checkinPropertiesOf } from "@/lib/checkin/model";
 import { getDictionary } from "@/lib/i18n";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 
 // 셀프 체크인 · 기기 (2026-11-04, 시안 S7 · S7b). 권한 `checkin.manage`. 도메인 계약: docs/product/44-self-checkin-prd.md FR-S07
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ export default async function AdminCheckinDevicesPage() {
       <div className="ck">
         <CheckinTabs active="devices" canManage copy={copy} />
       </div>
-      <CheckinDevicesConsole copy={copy} shared={shared} properties={[...CHECKIN_PROPERTIES]} result={result} />
+      <CheckinDevicesConsole copy={copy} shared={shared} properties={checkinPropertiesOf(await getSessionBuildingCatalog(session))} result={result} />
     </AdminShell>
   );
 }

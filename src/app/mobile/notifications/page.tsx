@@ -10,6 +10,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { notificationBuildingsFor } from "@/lib/buildings/catalog";
 
 export default async function MobileNotificationsPage() {
   const navBadgesPromise = getMobileNavBadges();
@@ -46,6 +47,7 @@ export default async function MobileNotificationsPage() {
   const { views, todayKey } = buildNotificationViews(items, {
     locale,
     actorNames,
+    buildings: await notificationBuildingsFor(session.organization.id, locale),
     checkin: { surface: "mobile", canViewCheckin: session.capabilities.includes("checkin.view") },
   });
 

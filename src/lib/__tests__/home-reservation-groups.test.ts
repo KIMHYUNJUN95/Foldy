@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { groupByBuilding, pairByRoom } from "@/lib/home-reservation-groups";
+import { TEST_BUILDING_ORDER, testBuildingNames } from "./fixtures/building-catalog";
 
 /** 홈 체크인 · 체크아웃을 건물별로 묶는다 (2026-10-22). */
 type Row = { id: string; property: string; room: string };
 
-const labels = { arakicho_a: "Arakicho A", kabukicho: "Kabukicho", stay_ari: "STAY ARI" };
-const group = (rows: Row[]) => groupByBuilding(rows, (r) => r.property, (r) => r.room, labels);
+const labels = testBuildingNames("en");
+const group = (rows: Row[]) => groupByBuilding(rows, (r) => r.property, (r) => r.room, labels, TEST_BUILDING_ORDER);
 
 describe("groupByBuilding", () => {
   it("판매 캘린더와 같은 운영 순서로 건물을 세운다", () => {
@@ -14,7 +15,7 @@ describe("groupByBuilding", () => {
       { id: "2", property: "가부키초", room: "302" },
       { id: "3", property: "아라키초A", room: "401" },
     ]);
-    expect(groups.map((g) => g.label)).toEqual(["Arakicho A", "Kabukicho", "STAY ARI"]);
+    expect(groups.map((g) => g.label)).toEqual([labels.arakicho_a, labels.kabukicho, labels.stay_ari]);
   });
 
   it("같은 건물은 하나로 모으고 객실 번호순(숫자 기준)", () => {

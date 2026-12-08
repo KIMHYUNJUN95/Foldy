@@ -5,6 +5,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({}) 
 
 import { activitySearchTerm, buildActivityExportInput, planActivityFilters, type ActivityLogRow } from "@/lib/activity-log-query";
 import { getDictionary } from "@/lib/i18n";
+import { testBuildingNames } from "./fixtures/building-catalog";
 
 describe("planActivityFilters", () => {
   it("민감 키가 없으면 민감 줄은 아예 빠진다", () => {
@@ -102,7 +103,7 @@ describe("buildActivityExportInput", () => {
   it("도쿄 시각 · 번역된 이름 · IP 열은 볼 수 있는 사람만", () => {
     const input = buildActivityExportInput([row], {
       dictionary: getDictionary("ko").activityLog,
-      buildingLabels: getDictionary("ko").cleaning.buildingLabels,
+      buildingLabels: testBuildingNames("ko"),
       orgName: "Org",
       generatedLabel: "g",
       colNoLabel: "No",
@@ -120,7 +121,7 @@ describe("buildActivityExportInput", () => {
     expect(sheet.rows[0].changes).toBe("101 · 2026년 12월 24일 · 가격: ¥100 → ¥120");
     const withIp = buildActivityExportInput([row], {
       dictionary: getDictionary("en").activityLog,
-      buildingLabels: getDictionary("en").cleaning.buildingLabels,
+      buildingLabels: testBuildingNames("en"),
       orgName: "Org",
       generatedLabel: "g",
       colNoLabel: "No",
@@ -156,10 +157,10 @@ describe("buildActivityExportInput", () => {
       statusLabels: {},
       withNetwork: false,
     };
-    const en = buildActivityExportInput([priceRow], { ...args, dictionary: getDictionary("en").activityLog, buildingLabels: getDictionary("en").cleaning.buildingLabels, localeTag: "en-US" });
+    const en = buildActivityExportInput([priceRow], { ...args, dictionary: getDictionary("en").activityLog, buildingLabels: testBuildingNames("en"), localeTag: "en-US" });
     expect(en.sheets[0].rows[0].target).toBe("Arakicho A 201, Kabukicho 3");
     expect(en.sheets[0].rows[0].changes).toBe("Arakicho A 201 · Dec 24, 2026 · Price: ¥100 → ¥120");
-    const ja = buildActivityExportInput([priceRow], { ...args, dictionary: getDictionary("ja").activityLog, buildingLabels: getDictionary("ja").cleaning.buildingLabels, localeTag: "ja-JP" });
+    const ja = buildActivityExportInput([priceRow], { ...args, dictionary: getDictionary("ja").activityLog, buildingLabels: testBuildingNames("ja"), localeTag: "ja-JP" });
     expect(String(ja.sheets[0].rows[0].target)).not.toMatch(/[가-힣]/);
     expect(String(ja.sheets[0].rows[0].changes)).not.toMatch(/[가-힣]/);
   });
@@ -173,7 +174,7 @@ describe("buildActivityExportInput", () => {
     };
     const en = buildActivityExportInput([booking], {
       dictionary: getDictionary("en").activityLog,
-      buildingLabels: getDictionary("en").cleaning.buildingLabels,
+      buildingLabels: testBuildingNames("en"),
       orgName: "Org",
       generatedLabel: "g",
       colNoLabel: "No",
@@ -201,7 +202,7 @@ describe("buildActivityExportInput", () => {
     const en = getDictionary("en");
     const out = buildActivityExportInput([booking], {
       dictionary: en.activityLog,
-      buildingLabels: en.cleaning.buildingLabels,
+      buildingLabels: testBuildingNames("en"),
       statusLabels: en.admin.reservationStatusLabels,
       currencyCode: "USD",
       orgName: "Org",

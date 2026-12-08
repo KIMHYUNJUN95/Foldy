@@ -22,6 +22,7 @@ import {
   type BuildingMapSource,
   type DashboardBuildingMap,
 } from "@/lib/admin-building-map";
+import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /**
  * 관리자 대시보드 홈 집계 — 데스크톱 운영 콘솔이 모든
@@ -146,7 +147,8 @@ export async function getAdminDashboard(session: AppSession): Promise<AdminDashb
 
   const today = getCleaningOperatingDateKey();
   const dictionary = getDictionary(session.user.preferredLanguage);
-  const buildingLabels = dictionary.cleaning.buildingLabels;
+  const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
+  const buildingLabels = buildingNames;
 
   const tasksEnabled = sessionHasFeature(session, "tasks");
   const [
@@ -280,6 +282,7 @@ export async function getAdminDashboard(session: AppSession): Promise<AdminDashb
           cleaningSessions,
           today,
           buildingLabels,
+          await getSessionBuildingCatalog(session),
         )
       : null,
   };

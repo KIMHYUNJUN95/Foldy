@@ -6,12 +6,12 @@ import { getCleaningOperatingDateKey } from "@/lib/cleaning";
 import { getCleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import { addDays, isMonthKey, monthOf } from "@/lib/cleaning-assign/day-state";
 import { loadMyShift } from "@/lib/cleaning-assign/data";
-import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { localizePropertyName } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /** 배정 · 신청이 바뀌면 새로고침 없이 다시 읽는다(PC ↔ 모바일 실시간, `src/lib/cleaning-assign/live.ts`). */
 const LIVE_KINDS = ["cleaning_assign"] as const;
@@ -34,7 +34,7 @@ export default async function MobileShiftPage({ searchParams }: { searchParams: 
   const thisMonth = monthOf(today);
   const ym = isMonthKey(params.ym) ? params.ym! : thisMonth;
   const data = await loadMyShift(getSupabaseServiceClient(), session.organization.id, session.user.id, session.user.role, ym, today);
-  const buildingLabels = getDictionary(locale).cleaning.buildingLabels;
+  const buildingLabels = (await getSessionBuildingNames(session, locale));
   const props = [...new Set(data.details.flatMap((d) => d.rooms.map((r) => r.propertyName)))];
   const propertyLabels = Object.fromEntries(props.map((name) => [name, localizePropertyName(name, buildingLabels)]));
   // 20일부터 다음 달 신청 안내(막지 않는다 — 마감 없음).

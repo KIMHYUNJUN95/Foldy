@@ -14,10 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { Dictionary } from "@/lib/i18n";
-import {
-  CANONICAL_TO_BUILDING_KEY,
-  localizePropertyName,
-} from "@/lib/room-label-normalization";
+import { localizePropertyName } from "@/lib/room-label-normalization";
 import { BottomSheet, useBottomSheetClose, useBottomSheetDragHandle } from "@/components/shell/bottom-sheet";
 import type { LinkedContext } from "@/components/tasks/context-link-section";
 import {
@@ -97,7 +94,8 @@ function Breadcrumb({
   // getCanonicalRoomLabel() 이 방 라벨로 숙소 이름을 돌려주는 건물에서
   // (예: 오쿠보 건물) 방 번호 자체가 정식 이름이므로 → 현지화하고
   // 방 접미사를 생략해 "大久保A号室" 이나 "오쿠보A호" 가 나오지 않게 한다.
-  const isPropertyLabel = roomNumber ? !!CANONICAL_TO_BUILDING_KEY[roomNumber] : false;
+  // 건물 이름 표(회사 카탈로그, 0-D ②)에 있는 이름이면 방 번호가 아니라 건물 이름이다.
+  const isPropertyLabel = roomNumber ? Object.hasOwn(buildingLabels, roomNumber) : false;
   const displayRoomNumber = roomNumber
     ? isPropertyLabel
       ? localizePropertyName(roomNumber, buildingLabels)

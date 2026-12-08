@@ -12,6 +12,7 @@ import type {
   SaveCheckinSettingsInput,
 } from "./settings-model";
 import { CHECKIN_CONTACT_KEYS, CHECKIN_LANGUAGES } from "./settings-model";
+import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
 
 // ── 체크인 코드 칸 ───────────────────────────────────────────────────────────
 /** 코드는 보여 준 지 5분이 지나면 스스로 가린다(시안 S1d). */
@@ -152,8 +153,13 @@ export function roomsText(input: { propertyName: string; roomLabels: readonly st
 }
 
 /** 통화 중 예약 요약의 방 줄 — 건물 키에서 정규 이름을 찾아 `roomsText` 로 그린다. `buildingName` 은 `useBuildingName()`. */
-export function stayRoomsText(stay: { propertyKey: string; roomLabels: readonly string[] }, buildingName: (name: string) => string, unknownRoomLabel: string): string {
-  const propertyName = checkinPropertyName(stay.propertyKey) ?? stay.propertyKey;
+export function stayRoomsText(
+  stay: { propertyKey: string; roomLabels: readonly string[] },
+  buildingName: (name: string) => string,
+  unknownRoomLabel: string,
+  catalog: Pick<BuildingCatalog, "byKey">,
+): string {
+  const propertyName = checkinPropertyName(stay.propertyKey, catalog) ?? stay.propertyKey;
   return roomsText({ propertyName, roomLabels: stay.roomLabels, localizedProperty: buildingName(propertyName), unknownRoomLabel });
 }
 

@@ -40,8 +40,6 @@ import {
   buildLegacyAliasToRoomKeyMap,
   buildSessionLabelToRoomKeyMap,
   buildSessionRoomLabel,
-  CALENDAR_BUILDING_ORDER,
-  CANONICAL_TO_BUILDING_KEY,
   physicalRoomKeyOfSessionLabel,
   getDisplayRoomLabel,
   resolveRoomKey,
@@ -51,6 +49,8 @@ import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { FoldyEmpty } from "@/components/shared/foldy-empty";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingNamesFor, type BuildingCatalog, type BuildingNames } from "@/lib/buildings/catalog-model";
 
 type MobileCleaningPageProps = {
   searchParams: Promise<{
@@ -71,12 +71,24 @@ type MobileCleaningPageProps = {
   }>;
 };
 
-// 건물 순서는 예약 캘린더와 같다(`CALENDAR_BUILDING_ORDER`, 2026-10-15). 전에는 여기 7개를 따로 적어 스테이아리가 맨 뒤로 밀렸다.
-const BUILDING_KEY_ORDER = CALENDAR_BUILDING_ORDER.map((name) => CANONICAL_TO_BUILDING_KEY[name] ?? name);
+// 건물 순서 · 이름 · 키는 회사 건물 카탈로그(0-D ②, 2026-12-07) — 예약 캘린더와 같은 `sort_order`. 전엔 코드 상수 · 사전.
+type CleaningBuildings = { catalog: BuildingCatalog; names: BuildingNames };
 
-const BUILDING_KEY_RANK = new Map<string, number>(
-  BUILDING_KEY_ORDER.map((key, i) => [key, i]),
-);
+function buildingKeyRank(key: string, buildings: CleaningBuildings): number {
+  const index = buildings.catalog.list.findIndex((b) => b.key === key);
+  return index === -1 ? buildings.catalog.list.length : index;
+}
+
+function compareBuildingKeys(a: string, b: string, buildings: CleaningBuildings): number {
+  const ra = buildingKeyRank(a, buildings);
+  const rb = buildingKeyRank(b, buildings);
+  return ra !== rb ? ra - rb : a.localeCompare(b);
+}
+
+function buildingLabelOf(key: string, buildings: CleaningBuildings, fallback = key): string {
+  return Object.hasOwn(buildings.names, key) ? buildings.names[key] : fallback;
+}
+
 const ROOM_LABEL_MAPPING_WARNING_THRESHOLD = 3;
 
 // 방 라벨의 앞쪽 정수를 뽑아 숫자 기준 정렬에 쓴다.
@@ -92,16 +104,16 @@ type Groupable = {
 };
 
 // 항목을 건물 키(정규 slug)로 묶고, 각 그룹을 방 번호순(숫자 기준, 같으면 라벨순)으로 정렬해
-// 고정된 BUILDING_KEY_ORDER 순서의 건물 그룹으로 돌려준다
+// 회사 건물 카탈로그 순서의 건물 그룹으로 돌려준다
 // (모르는 키는 뒤에 알파벳순으로 붙임).
 // 돌려주는 buildingKey 는 React key 와 i18n 라벨 조회에 함께 쓴다.
 function groupByBuilding<T extends Groupable>(
   items: T[],
+  buildings: CleaningBuildings,
 ): { buildingKey: string; items: T[] }[] {
   const map = new Map<string, T[]>();
   for (const item of items) {
-    const key =
-      getBuildingKey(item.canonicalPropertyName);
+    const key = getBuildingKey(item.canonicalPropertyName, buildings);
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(item);
   }
@@ -114,29 +126,26 @@ function groupByBuilding<T extends Groupable>(
   }
 
   return [...map.keys()]
-    .sort((a, b) => {
-      const ra = BUILDING_KEY_RANK.get(a) ?? BUILDING_KEY_ORDER.length;
-      const rb = BUILDING_KEY_RANK.get(b) ?? BUILDING_KEY_ORDER.length;
-      return ra !== rb ? ra - rb : a.localeCompare(b);
-    })
+    .sort((a, b) => compareBuildingKeys(a, b, buildings))
     .map((buildingKey) => ({ buildingKey, items: map.get(buildingKey)! }));
 }
 
-function getBuildingKey(canonicalPropertyName: string): string {
-  return CANONICAL_TO_BUILDING_KEY[canonicalPropertyName] ?? canonicalPropertyName;
+function getBuildingKey(canonicalPropertyName: string, buildings: CleaningBuildings): string {
+  return buildings.catalog.lookup(canonicalPropertyName)?.key ?? canonicalPropertyName;
 }
 
 // 활성 방 카탈로그를 수동 입력 폼용 ManualBuildingOption[] 로 바꾼다.
 // 건물과 방은 청소/설정 목록과 같은 정렬 규칙으로 정렬한다.
 function buildManualRoomOptions(
   catalog: ActiveRoomCatalogItem[] | undefined,
+  buildings: CleaningBuildings,
 ): ManualBuildingOption[] {
   if (!catalog || catalog.length === 0) return [];
 
   const map = new Map<string, { buildingKey: string; rooms: ManualRoomEntry[] }>();
 
   for (const item of catalog) {
-    const buildingKey = getBuildingKey(item.propertyName);
+    const buildingKey = getBuildingKey(item.propertyName, buildings);
     if (!map.has(buildingKey)) {
       map.set(buildingKey, { buildingKey, rooms: [] });
     }
@@ -172,24 +181,20 @@ function buildManualRoomOptions(
   }
 
   return [...map.keys()]
-    .sort((a, b) => {
-      const ra = BUILDING_KEY_RANK.get(a) ?? BUILDING_KEY_ORDER.length;
-      const rb = BUILDING_KEY_RANK.get(b) ?? BUILDING_KEY_ORDER.length;
-      return ra !== rb ? ra - rb : a.localeCompare(b);
-    })
+    .sort((a, b) => compareBuildingKeys(a, b, buildings))
     .map((key) => map.get(key)!);
 }
 
 function buildSessionLabelToLocalizedRoomTitleMap(
   catalog: ActiveRoomCatalogItem[] | undefined,
-  copy: ReturnType<typeof getDictionary>["cleaning"],
+  buildings: CleaningBuildings,
 ): Map<string, string> {
   const map = new Map<string, string>();
   if (!catalog) return map;
 
   for (const item of catalog) {
     const sessionLabel = buildSessionRoomLabel(item.propertyName, item.canonicalRoomLabel);
-    map.set(sessionLabel, getLocalizedRoomTitle(item.propertyName, item.canonicalRoomLabel, copy));
+    map.set(sessionLabel, getLocalizedRoomTitle(item.propertyName, item.canonicalRoomLabel, buildings));
   }
 
   return map;
@@ -198,10 +203,10 @@ function buildSessionLabelToLocalizedRoomTitleMap(
 function getLocalizedRoomTitle(
   canonicalPropertyName: string,
   canonicalRoomLabel: string,
-  copy: ReturnType<typeof getDictionary>["cleaning"],
+  buildings: CleaningBuildings,
 ) {
-  const buildingKey = getBuildingKey(canonicalPropertyName);
-  const buildingLabel = copy.buildingLabels[buildingKey] ?? canonicalPropertyName;
+  const buildingKey = getBuildingKey(canonicalPropertyName, buildings);
+  const buildingLabel = buildingLabelOf(buildingKey, buildings, canonicalPropertyName);
   if (canonicalRoomLabel === canonicalPropertyName) return buildingLabel;
   // 아라키초 하위 호실 키(예: 501_2 → 501)를 합쳐 카드가 캘린더의 표시 라벨과 같게 한다.
   // 그 밖의 속성은 그대로 돌려준다.
@@ -237,10 +242,10 @@ function getTaskLabel(
 function getRowRoomLabel(
   canonicalPropertyName: string,
   canonicalRoomLabel: string,
-  copy: ReturnType<typeof getDictionary>["cleaning"],
+  buildings: CleaningBuildings,
 ) {
   if (canonicalRoomLabel === canonicalPropertyName) {
-    return copy.buildingLabels[getBuildingKey(canonicalPropertyName)] ?? canonicalPropertyName;
+    return buildingLabelOf(getBuildingKey(canonicalPropertyName, buildings), buildings, canonicalPropertyName);
   }
   return getDisplayRoomLabel(canonicalPropertyName, canonicalRoomLabel);
 }
@@ -383,6 +388,8 @@ export default async function MobileCleaningPage({
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const copy = dictionary.cleaning;
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  const buildings: CleaningBuildings = { catalog: buildingCatalog, names: buildingNamesFor(buildingCatalog.all, locale) };
   const assignCopy = getCleaningAssignCopy(locale);
 
   // 배정 담당(`cleaning.assign`)에게 「청소」는 현황판이다(2026-10-28, 시안 2riUcpk…) — 방마다 담당 · 대기 / 청소 중 / 끝남,
@@ -537,16 +544,16 @@ export default async function MobileCleaningPage({
   // 가독성을 위해 JSX 밖에서 그룹 목록을 미리 계산한다
   const cleaningGroups =
     filteredCleaningList.length > 0
-      ? groupByBuilding(filteredCleaningList)
+      ? groupByBuilding(filteredCleaningList, buildings)
       : null;
   const settingGroups =
     filteredSettingList.length > 0
-      ? groupByBuilding(filteredSettingList)
+      ? groupByBuilding(filteredSettingList, buildings)
       : null;
   // 「기타」 시트에서 흐리게 둘 방 — 이미 청소 목록에 잡힌 방(그 목록의 「시작」으로) + 오늘 이미 시작 · 완료한 방(서버가
   // 「오늘 이미 처리된 객실」로 막는다). 같은 실제 방 키로 맞춘다(2026-10-20, 시안 A2CleanMan3).
   const manualBlockedKeys = new Set<string>([...filteredCleaningList.map(roomKeyOfTarget), ...processedRoomKeys]);
-  const manualBuildingOptions = buildManualRoomOptions(roomCatalog).map((group) => ({
+  const manualBuildingOptions = buildManualRoomOptions(roomCatalog, buildings).map((group) => ({
     ...group,
     rooms: group.rooms.map((room) => {
       const key = physicalRoomKeyOfSessionLabel(room.sessionRoomLabel) ?? catalogLabelMap.get(room.sessionRoomLabel);
@@ -559,9 +566,9 @@ export default async function MobileCleaningPage({
     arrivingGuestName: target.arrivingGuestName,
     arrivingPax: target.arrivingPax,
     roomLabel: target.sessionRoomLabel,
-    roomTitle: getLocalizedRoomTitle(target.canonicalPropertyName, target.canonicalRoomLabel, copy),
+    roomTitle: getLocalizedRoomTitle(target.canonicalPropertyName, target.canonicalRoomLabel, buildings),
   }));
-  const sessionLabelToLocalizedRoomTitleMap = buildSessionLabelToLocalizedRoomTitleMap(roomCatalog, copy);
+  const sessionLabelToLocalizedRoomTitleMap = buildSessionLabelToLocalizedRoomTitleMap(roomCatalog, buildings);
   // 조직 전체의 청소 중 **방** 수 — 2인 방에서 둘이 같이 청소 중이어도 방 하나(같은 방 묶기는 위 목록과 같은 실제 방 키).
   const inProgressCount = new Set(
     orgProcessedSessions.rows
@@ -765,12 +772,12 @@ export default async function MobileCleaningPage({
               <LiveWash move sig={cleaningGroups.flatMap((g) => g.items.map((t) => t.roomKey)).join(",")}>
               {cleaningGroups.map(({ buildingKey, items }) => (
                 <div className="cln-group" key={buildingKey}>
-                  <p className="cln-group__t">{copy.buildingLabels[buildingKey] ?? buildingKey}</p>
+                  <p className="cln-group__t">{buildingLabelOf(buildingKey, buildings)}</p>
                   {items.map((target) => (
                     <CleanRow
                       key={target.roomKey}
                       live={target.roomKey}
-                      room={getRowRoomLabel(target.canonicalPropertyName, target.canonicalRoomLabel, copy)}
+                      room={getRowRoomLabel(target.canonicalPropertyName, target.canonicalRoomLabel, buildings)}
                       title={copy.taskOptions.checkout}
                       sub={
                         target.hasTurnover ? (
@@ -816,7 +823,7 @@ export default async function MobileCleaningPage({
                   <ManualCleaningForm
                     organizationId={session.organization.id}
                     buildings={manualBuildingOptions}
-                    buildingLabels={copy.buildingLabels}
+                    buildingLabels={buildings.names}
                     labels={{
                       open: copy.manualOpen,
                       openSub: copy.manualOpenSub,
@@ -847,11 +854,11 @@ export default async function MobileCleaningPage({
                 </h2>
                 {settingGroups.map(({ buildingKey, items }) => (
                   <div className="cln-group" key={buildingKey}>
-                    <p className="cln-group__t">{copy.buildingLabels[buildingKey] ?? buildingKey}</p>
+                    <p className="cln-group__t">{buildingLabelOf(buildingKey, buildings)}</p>
                     {items.map((target) => (
                       <CleanRow
                         key={target.roomKey}
-                        room={getRowRoomLabel(target.canonicalPropertyName, target.canonicalRoomLabel, copy)}
+                        room={getRowRoomLabel(target.canonicalPropertyName, target.canonicalRoomLabel, buildings)}
                         title={target.arrivingGuestName ?? copy.guestFallback}
                         sub={target.arrivingPax !== null ? `${target.arrivingPax}${copy.paxUnit}` : undefined}
                         right={

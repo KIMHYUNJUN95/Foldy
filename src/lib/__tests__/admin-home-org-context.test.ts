@@ -11,6 +11,8 @@ const opsSummary = vi.fn();
 const adminDashboard = vi.fn();
 let session: Record<string, unknown>;
 
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect:${to}`);

@@ -18,7 +18,7 @@ import { automationTargetLabel, automationTargets, slackFocusTarget, slackTarget
 import type { SlackChannelInfo, SlackIntegrationStatusView } from "@/lib/slack/integration";
 import { dotDateOfIso } from "@/lib/users-display";
 
-import { ConfirmModal, ServiceLogo, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
+import { ConfirmModal, ServiceHead, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
 
 /**
  * Slack 상세(PMS 0-C-3) — PC 오른쪽 패널 · 모바일 상세 화면 공용. 문서 56 「Slack」.
@@ -101,7 +101,7 @@ export function SlackPanel({
   if (!status) {
     return (
       <div className="itg-detail">
-        <PanelHead copy={copy} subtitle={null} />
+        <ServiceHead kind="slack" name={copy.slackName} tone={null} detail={null} copy={copy} />
         <p className="itg-alert">{copy.loadFailed}</p>
       </div>
     );
@@ -138,15 +138,18 @@ export function SlackPanel({
 
   return (
     <div className="itg-detail">
-      <PanelHead
-        copy={copy}
-        subtitle={
+      <ServiceHead
+        kind="slack"
+        name={copy.slackName}
+        tone={live ? "connected" : broken ? "reconnect" : "off"}
+        detail={
           live && connection
             ? [connection.teamName ? copy.slackWorkspace.replace("{team}", connection.teamName) : null, connection.connectedAt ? copy.connectedOn.replace("{date}", dotDateOfIso(connection.connectedAt)) : null]
                 .filter(Boolean)
                 .join(" · ")
             : null
         }
+        copy={copy}
       />
 
       {flash ? (
@@ -230,18 +233,6 @@ export function SlackPanel({
         onConfirm={onDisconnect}
       />
       {toast.node}
-    </div>
-  );
-}
-
-function PanelHead({ copy, subtitle }: { copy: IntegrationsCopy; subtitle: string | null }) {
-  return (
-    <div className="itg-hd">
-      <ServiceLogo kind="slack" />
-      <div>
-        <h2 data-large-title="">{copy.slackName}</h2>
-        {subtitle ? <span>{subtitle}</span> : null}
-      </div>
     </div>
   );
 }

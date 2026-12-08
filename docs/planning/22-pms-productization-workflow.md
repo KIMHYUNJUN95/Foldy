@@ -259,6 +259,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 2. 직원 · 운영 알림 어댑터: Telegram · LINE WORKS · Microsoft Teams (후보 Discord · 이메일) — 기획 확정 · 구현 전
 - [ ] 3. 손님 메시지 채널: LINE 공식 계정 · WhatsApp(`GuestMessageChannelAdapter`, 문서 47) — 기획 확정 · 구현 전
 - [ ] 4. 카카오톡 알림톡 · 채널(비즈니스 채널 · 딜러사 계약 · 템플릿 심사) — 기획 확정 · 구현 전
+- [x] 설정 › 연결 로고 1안(줄 28px 공식 로고 · 묶음 제목 옆 Slack 로고 · 상세 머리 로고 + 상태 줄) — 2026-12-08 구현(작업 트리 `integrations-logo`)
 - [ ] 후보(순서 미정): freee · Money Forward · RemoteLOCK 류 스마트 잠금(셀프 체크인) · Google Calendar
 - [ ] 최대 범위 원칙(문서 56 §11): 연결 상세 권한 표(읽기 · 쓰기 · 지우기 · 받기) + 빠진 권한 안내 · 위험한 쓰기는 회사 스위치(기본 꺼짐) — 기존 Beds24 · Slack · PriceLabs 부터 다시 보기 — 기획 확정 · 구현 전
 - [ ] AI 묶음(A안): 연결에 「AI · Foldy 제공 · 설정 필요 없음」 + 사용량 · 한도(BYOK 는 9단계) — 기획 확정 · 구현 전

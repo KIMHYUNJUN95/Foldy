@@ -8,24 +8,30 @@
 
 /* ── 목록 ── */
 .itg-groups { display: flex; flex-direction: column; gap: 26px; }
-.itg-group h2 { margin: 0 0 6px 2px; font-size: 13px; font-weight: 600; color: #6b6878; }
+.itg-group h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px 2px; font-size: 13px; font-weight: 600; color: #6b6878; }
+.itg-via { display: inline-flex; align-items: center; gap: 5px; color: #3a3746; }
+.itg-via img { display: block; width: 13px; height: 13px; }
 .itg-rows { display: flex; flex-direction: column; }
-.itg-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 64px; padding: 10px 12px; border-radius: 14px; color: inherit; text-decoration: none; position: relative; transition: background 150ms ease; }
-.itg-row + .itg-row::before { content: ""; position: absolute; top: 0; left: 64px; right: 12px; height: 0.5px; background: #e4e3e9; }
+.itg-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 64px; padding: 10px 12px; border-radius: 14px; color: inherit; text-decoration: none; position: relative; transition: background 150ms ease; }
+.itg-row + .itg-row::before { content: ""; position: absolute; top: 0; left: 54px; right: 12px; height: 0.5px; background: #e4e3e9; }
 .itg-row:hover { background: #f7f6fa; }
 .itg-row.on { background: #f3effd; }
 .itg-row.on + .itg-row::before, .itg-row.on::before { opacity: 0; }
 .itg-row.is-off { cursor: default; }
 .itg-row.is-off:hover { background: transparent; }
 /* 끈 줄: 흐리게(opacity) 하지 않고 회색 글자 — 대비 4.5:1 지킴(#6b6878). */
-.itg-row.is-off .itg-row__t b, .itg-row.is-off .itg-logo { color: #6b6878; }
+.itg-row.is-off .itg-row__t b, .itg-row.is-off .itg-logo.is-letter { color: #6b6878; }
 .itg-row__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .itg-row__t b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .itg-row__t span { font-size: 13px; color: #6b6878; overflow-wrap: anywhere; }
-.itg-logo { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #f4f4f7; font-size: 15px; font-weight: 700; color: #3a3746; }
-.itg-logo svg { width: 18px; height: 18px; }
-.itg-logo.is-slack { background: #f6eff7; color: #611f69; }
-.itg-logo.is-beds24 { background: #eef4fb; color: #1d5fa8; }
+/* 로고 칸(문서 56 §14 1안) — 흰 칸 + 옅은 안쪽 테두리(흰 화면 위에서 칸 모양이 보이게), 로고는 원래 색. */
+.itg-logo { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px rgba(22, 20, 31, 0.08); }
+.itg-logo img { display: block; width: 17px; height: 17px; pointer-events: none; user-select: none; }
+.itg-logo.is-beds24 img { width: 24px; height: 24px; }
+.itg-logo.is-letter { background: #f4f4f7; box-shadow: none; font-size: 13px; font-weight: 700; color: #3a3746; }
+.itg-logo.is-head { width: 44px; height: 44px; border-radius: 12px; }
+.itg-logo.is-head img { width: 26px; height: 26px; }
+.itg-logo.is-head.is-beds24 img { width: 36px; height: 36px; }
 
 /* 상태 점 + 낱말 */
 .itg-tone { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; color: #6b6878; overflow-wrap: anywhere; text-align: right; }
@@ -50,9 +56,10 @@
 /* ── 상세(패널 · 모바일 화면) ── */
 .itg-detail { display: flex; flex-direction: column; gap: 22px; animation: itg-fade 220ms ease; }
 .itg-hd { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: center; }
-.itg-hd .itg-logo { width: 44px; height: 44px; }
 .itg-hd h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
-.itg-hd span { font-size: 13px; color: #6b6878; }
+.itg-hd__st { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 2px 0 0; font-size: 13px; color: #6b6878; }
+.itg-hd__st > span:not(.itg-tone) { overflow-wrap: anywhere; }
+.itg-hd__st > .itg-tone + span::before { content: "·" / ""; margin-right: 8px; color: #b9b6c4; }
 .itg-sec { display: flex; flex-direction: column; gap: 10px; }
 .itg-sec > h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .itg-sec > p { margin: 0; font-size: 13px; color: #6b6878; line-height: 1.5; }
@@ -165,7 +172,7 @@
 @media (max-width: 599.98px) {
   body:has(.tabbar) .itg-toast { bottom: calc(var(--tabbar-h) + 40px); }
   /* 폰: 상태 낱말을 설명 줄 아래로 — 오른쪽에 두면 설명 칸이 좁아져 영어 · 일본어가 2~3줄로 접힌다. */
-  .itg-m .itg-row { grid-template-columns: 40px minmax(0, 1fr); row-gap: 2px; }
+  .itg-m .itg-row { grid-template-columns: 28px minmax(0, 1fr); row-gap: 2px; }
   .itg-m .itg-row > .itg-tone { grid-column: 2; justify-self: start; text-align: left; }
   .itg-m .itg-row > .itg-soon { grid-column: 2; justify-self: start; }
 }
@@ -178,17 +185,19 @@
 @media (min-width: 600px) {
   .itg-m { width: 100%; max-width: 640px; box-sizing: border-box; margin: 0 auto; padding: 20px 28px 48px; gap: 26px; }
   .itg-m .itg-row { min-height: 72px; padding: 12px 16px; }
-  .itg-m .itg-row + .itg-row::before { left: 68px; right: 16px; }
+  .itg-m .itg-row + .itg-row::before { left: 58px; right: 16px; }
   .itg-m .itg-detail { gap: 28px; }
   .itg-m .itg-hd { grid-template-columns: 52px minmax(0, 1fr); gap: 14px; }
   .itg-m .itg-hd .itg-logo { width: 52px; height: 52px; border-radius: 14px; }
+  .itg-m .itg-hd .itg-logo img { width: 30px; height: 30px; }
+  .itg-m .itg-hd .itg-logo.is-beds24 img { width: 42px; height: 42px; }
   .itg-m .itg-hd h2 { font-size: 22px; }
   .itg-m .itg-actions .itg-btn { min-width: 120px; }
 
   /* 태블릿 SplitList 목록 칸 — 폰 값으로(위 폴드 규칙을 칸 안에서만 되돌림). */
   .split-list[data-split="on"] .split-list__list .itg-m { width: auto; max-width: none; margin: 0; padding: 4px 16px 28px; gap: 22px; }
   .split-list[data-split="on"] .split-list__list .itg-m .itg-row { min-height: 64px; padding: 10px 12px; }
-  .split-list[data-split="on"] .split-list__list .itg-m .itg-row + .itg-row::before { left: 64px; right: 12px; }
+  .split-list[data-split="on"] .split-list__list .itg-m .itg-row + .itg-row::before { left: 54px; right: 12px; }
 }
 
 @keyframes itg-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

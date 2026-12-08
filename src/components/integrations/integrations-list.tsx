@@ -13,12 +13,13 @@ import {
 } from "@/lib/integrations/status-rules";
 import type { SlackIntegrationStatusView } from "@/lib/slack/integration";
 
-import { ServiceLogo, ToneLabel, type IntegrationsCopy } from "./shared";
+import { ServiceLogo, ServiceVia, ToneLabel, type IntegrationsCopy } from "./shared";
 
 /**
  * 설정 「연결」 목록(PMS 0-C-3) — PC 왼쪽 목록 · 모바일 첫 화면 공용. 서버 컴포넌트(상태 계산은 순수 규칙).
  * 묶음 두 개: 「알림 보내기」(Slack 업무일지 · 자동화 알림 · 운영 알림) · 「예약 · 가격」(Beds24 · PriceLabs 준비 중).
  * 줄마다 상태 점 + 낱말(문서 56 「상태 낱말」). PriceLabs 는 눌리지 않는 회색 줄.
+ * 로고(문서 56 §14 1안): 줄 앞 28px 흰 로고 칸, 「알림 보내기」 제목 옆에 Slack 로고 · 이름 한 번 — 세 줄 설명엔 「Slack · 」 를 붙이지 않는다.
  * 한쪽 상태만 못 읽었으면(slackFailed · beds24Failed) 그쪽 줄만 「불러오지 못함」 — 「연결 안 됨」으로 잘못 보이지 않게.
  */
 
@@ -61,7 +62,11 @@ export function IntegrationsList({
   return (
     <div className="itg-groups">
       <section className="itg-group" aria-labelledby="itg-group-notify">
-        <h2 id="itg-group-notify">{copy.groupNotify}</h2>
+        <h2 id="itg-group-notify">
+          {copy.groupNotify}
+          {" "}
+          <ServiceVia kind="slack" name={copy.slackName} />
+        </h2>
         <div className="itg-rows">
           {notifyRows.map((row) => (
             <ListRow key={row.key} row={row} copy={copy} href={slackRowHref(hrefFor.slack, row.key)} on={isIntegrationRowSelected(row, selected, focus)} />
@@ -103,7 +108,7 @@ function ListRow({ row, copy, href, on }: { row: Row; copy: IntegrationsCopy; hr
       <ServiceLogo kind={row.kind} />
       <span className="itg-row__t">
         <b>{row.title}</b>
-        <span>{row.kind === "slack" ? `${copy.slackName} · ${row.hint}` : row.hint}</span>
+        <span>{row.hint}</span>
       </span>
       <ToneLabel tone={row.tone} copy={copy} />
     </Link>

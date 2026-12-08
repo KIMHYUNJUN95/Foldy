@@ -15,11 +15,69 @@ export function ToneLabel({ tone, copy }: { tone: IntegrationRowTone; copy: Inte
   return <span className={`itg-tone is-${tone}`}>{copy.tone[tone]}</span>;
 }
 
-export function ServiceLogo({ kind }: { kind: "slack" | "beds24" | "pricelabs" }) {
-  const letter = kind === "slack" ? "S" : kind === "beds24" ? "B" : "P";
+/**
+ * 서비스 로고 칸(문서 56 §14 1안) — 흰 칸 + 서비스 공식 로고. 로고 파일은 서비스마다 고정이라 회사와 상관없다.
+ * Beds24 는 공식 워드마크 벡터에서 뽑은 「b24」 정사각 마크(공식 정사각 파일을 받으면 바꾼다).
+ * PriceLabs 는 아직 로고를 받지 않아 글자 칸 「P」 그대로.
+ */
+const LOGO_SRC = { slack: "/brand/integrations/slack.svg", beds24: "/brand/integrations/beds24.svg" } as const;
+
+export function ServiceLogo({ kind, size = "row" }: { kind: "slack" | "beds24" | "pricelabs"; size?: "row" | "head" }) {
+  if (kind === "pricelabs") {
+    return (
+      <span className={`itg-logo is-letter is-${size}`} aria-hidden="true">
+        P
+      </span>
+    );
+  }
   return (
-    <span className={`itg-logo is-${kind}`} aria-hidden="true">
-      {letter}
+    <span className={`itg-logo is-${kind} is-${size}`} aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element -- 2KB 안팎 SVG, 이미지 최적화가 필요 없다 */}
+      <img src={LOGO_SRC[kind]} alt="" draggable={false} />
+    </span>
+  );
+}
+
+/**
+ * 상세 머리(문서 56 §14 1안) — 44px 로고(폴드 이상 52px) + 이름 + 「● 상태 · 자세히」 한 줄.
+ * tone 이 없으면(상태를 못 읽음) 자세히만, 자세히도 없으면 둘째 줄을 그리지 않는다.
+ */
+export function ServiceHead({
+  kind,
+  name,
+  tone,
+  detail,
+  copy,
+}: {
+  kind: "slack" | "beds24";
+  name: string;
+  tone: IntegrationRowTone | null;
+  detail: string | null;
+  copy: IntegrationsCopy;
+}) {
+  return (
+    <div className="itg-hd">
+      <ServiceLogo kind={kind} size="head" />
+      <div>
+        <h2 data-large-title="">{name}</h2>
+        {tone || detail ? (
+          <p className="itg-hd__st">
+            {tone ? <ToneLabel tone={tone} copy={copy} /> : null}
+            {detail ? <span>{detail}</span> : null}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 묶음 제목 옆 작은 로고 + 서비스 이름(「알림 보내기  [로고] Slack」). */
+export function ServiceVia({ kind, name }: { kind: "slack" | "beds24"; name: string }) {
+  return (
+    <span className="itg-via">
+      {/* eslint-disable-next-line @next/next/no-img-element -- 2KB 안팎 SVG */}
+      <img src={LOGO_SRC[kind]} alt="" draggable={false} />
+      {name}
     </span>
   );
 }

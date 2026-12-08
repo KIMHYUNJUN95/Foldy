@@ -83,6 +83,7 @@
 ## 6. 코드 위치
 
 - 화면: `src/components/integrations/{integrations-list,slack-panel,beds24-panel,shared}.tsx` · `integrations.css`(PC 는 `.adm` 안, 모바일은 `.itg-m`).
+- 로고(1안, 2026-12-08 구현): `shared.tsx` 의 `ServiceLogo`(줄 28px · 머리 44px, 폴드 52px — 흰 칸 + 옅은 안쪽 테두리) · `ServiceHead`(머리: 로고 + 이름 + 「● 상태 · 자세히」 줄) · `ServiceVia`(「알림 보내기」 묶음 제목 옆 13px 로고 + 이름). 파일은 `public/brand/integrations/{slack,beds24}.svg` — 서비스마다 하나(회사마다 아님). 로고가 없는 서비스(PriceLabs)는 글자 칸 「P」. 줄 구분선 시작 54px(폴드 58px). Slack 세 줄 설명은 「Slack · 」 앞말 없이. 머리 자세히: Slack = 워크스페이스 · 연결한 날, Beds24 = 예약 연결의 연결한 날(Beds24 계정 이름은 저장하지 않아 시안의 「메인 계정 · 숙소 3곳」 대신).
 - 모바일 화면 제목: 목록은 화면 안 큰 제목 `h1.itg-title[data-large-title]`(「연결」), 상세는 머리의 서비스 이름 `h2[data-large-title]` — 셸이 스크롤하면 위 줄 작은 제목으로 띄운다. 폰 목록 줄은 상태 낱말을 설명 줄 아래에 둔다(영어 · 일본어 줄바꿈 방지).
 - 모바일 폭: 폰 한 단 · **폴드(≥600)** 는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px · 줄 키 72px · 상세 머리 52px 로고) · **태블릿** 목록은 `SplitList` 목록 | 상세 칸 — 폴드 규칙은 화면 폭 기준이라 목록 칸에도 걸리므로 `.split-list[data-split="on"] .split-list__list` 덮어쓰기로 목록 칸은 폰 여백 · 줄 키(64px)로 되돌린다(상세 칸은 iframe 안 폭으로 다시 판단). 단추 · 상태 낱말 · 단계 · 카드 제목은 en/ja 에서 줄바꿈(`white-space: normal` · `overflow-wrap: anywhere`).
 - 페이지: `src/app/admin/settings/integrations/page.tsx` · `src/app/mobile/settings/integrations/{page,slack/page,beds24/page,gate}.ts(x)` + `loading.tsx` 셋.
@@ -208,7 +209,7 @@
 
 ## 14. 남은 확인 · 결정 대기
 
-- [x] **연결 로고 시안**(캔버스 DEMqix7P…) — **1안 확정(2026-12-08)**: 「알림 보내기」 묶음 제목 옆에 서비스 로고 + 이름을 한 번, 각 줄 맨 앞에 28px 공식 로고 칸. 서비스가 늘어도 로고만 바뀐다. 구현 전 — Beds24 고화질 공식 로고 받기가 먼저(PriceLabs 로고도 없음).
+- [x] **연결 로고 시안**(캔버스 DEMqix7P…) — **1안 확정(2026-12-08) · 구현 끝(2026-12-08)**: 「알림 보내기」 묶음 제목 옆에 서비스 로고 + 이름을 한 번, 각 줄 맨 앞에 28px 공식 로고 칸. 서비스가 늘어도 로고만 바뀐다. Beds24 는 공식 워드마크 벡터에서 「b24」 부분만 잘라 정사각 표시로 씀 — Beds24 에서 공식 정사각 로고를 받으면 `public/brand/integrations/beds24.svg` 만 바꾼다. PriceLabs 는 로고 없이 글자 칸(연동 구현 때 받기).
 - 서비스별 스코프 · 제한은 부록 56a 의 「확인 필요」 줄을 구현 전에 다시 확인(공식 문서가 바뀔 수 있음 — 조사일 2026-12-08).
 - `automation_jobs.job_key` 의 `daily_report` 이름을 바꿀지(§9-4).
 

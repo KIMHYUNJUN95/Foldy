@@ -11,11 +11,11 @@ import {
   type Beds24IntegrationStatusView,
 } from "@/actions/beds24-integration";
 import { haptic } from "@/lib/haptics";
-import { BEDS24_GUEST_SCOPE_LINES, missingScopeLines, type Beds24ScopeLine } from "@/lib/integrations/status-rules";
+import { BEDS24_GUEST_SCOPE_LINES, beds24Tone, missingScopeLines, type Beds24ScopeLine } from "@/lib/integrations/status-rules";
 import { dotDateOfIso } from "@/lib/users-display";
 
 import { Beds24WebhookSection } from "./beds24-webhook";
-import { ConfirmModal, ServiceLogo, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
+import { ConfirmModal, ServiceHead, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
 
 /**
  * Beds24 상세(PMS 0-C-3) — PC 오른쪽 패널 · 모바일 상세 화면 공용. 문서 56 「Beds24」.
@@ -94,7 +94,7 @@ export function Beds24Panel({ copy, status }: { copy: IntegrationsCopy; status: 
   if (!status) {
     return (
       <div className="itg-detail">
-        <Head copy={copy} />
+        <Head copy={copy} status={status} />
         <p className="itg-alert">{copy.loadFailed}</p>
       </div>
     );
@@ -109,7 +109,7 @@ export function Beds24Panel({ copy, status }: { copy: IntegrationsCopy; status: 
   if (outcome?.kind === "done") {
     return (
       <div className="itg-detail">
-        <Head copy={copy} />
+        <Head copy={copy} status={status} />
         <Steps copy={copy} step={3} />
         <div className="itg-alert is-ok" role="status">
           <b>{copy.doneTitle}</b>
@@ -132,7 +132,7 @@ export function Beds24Panel({ copy, status }: { copy: IntegrationsCopy; status: 
   if (!reservations) {
     return (
       <div className="itg-detail">
-        <Head copy={copy} />
+        <Head copy={copy} status={status} />
         <Steps copy={copy} step={outcome ? 2 : 1} />
         {!canManage ? <p className="itg-note">{copy.readOnly}</p> : null}
         {outcome ? (
@@ -168,7 +168,7 @@ export function Beds24Panel({ copy, status }: { copy: IntegrationsCopy; status: 
 
   return (
     <div className="itg-detail">
-      <Head copy={copy} />
+      <Head copy={copy} status={status} />
       {!canManage ? <p className="itg-note">{copy.readOnly}</p> : null}
 
       {guestLost || status.guestMessagesFallback ? (
@@ -217,15 +217,17 @@ export function Beds24Panel({ copy, status }: { copy: IntegrationsCopy; status: 
   );
 }
 
-function Head({ copy }: { copy: IntegrationsCopy }) {
+/** 상세 머리 — 상태는 목록 줄과 같은 규칙(beds24Tone), 자세히는 예약 연결 날짜. 못 읽었으면 둘째 줄 없음(아래 경고가 알린다). */
+function Head({ copy, status }: { copy: IntegrationsCopy; status: Beds24IntegrationStatusView | null }) {
+  const reservations = status?.connections.find((c) => c.purpose === "reservations") ?? null;
   return (
-    <div className="itg-hd">
-      <ServiceLogo kind="beds24" />
-      <div>
-        <h2 data-large-title="">{copy.beds24Name}</h2>
-        <span>{copy.beds24Hint}</span>
-      </div>
-    </div>
+    <ServiceHead
+      kind="beds24"
+      name={copy.beds24Name}
+      tone={status ? beds24Tone(status.connections) : null}
+      detail={reservations?.connectedAt ? copy.connectedOn.replace("{date}", dotDateOfIso(reservations.connectedAt)) : null}
+      copy={copy}
+    />
   );
 }
 

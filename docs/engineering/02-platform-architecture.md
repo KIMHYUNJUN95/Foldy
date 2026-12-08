@@ -185,6 +185,7 @@ Confirmed MVP direction:
 Later native option:
 
 - React Native + Expo when Apple Developer / Google Play setup is ready
+- **2026-12-08 decided:** the staff mobile app (`/mobile/*`) will be rebuilt in React Native (Expo) after PMS stage-0 completion; admin web stays Next.js. See `docs/planning/23-mobile-native-rn-decision.md`. Until RN stage R2 starts, the current web + Capacitor architecture below stays authoritative.
 
 ## Key Architecture Questions
 

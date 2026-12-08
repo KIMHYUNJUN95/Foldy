@@ -83,7 +83,7 @@
 1. **자체 도메인**(A4, DNS 관리자 확인 중) → **C1 주소 교체 한 번에** — Vercel 도메인 · Supabase Site URL/Redirect · Google OAuth 브랜딩 · `capacitor.config.ts` ·
    `capacitor-www` · GitHub Actions 5개 · pg_cron 3곳(새 마이그레이션) · `NEXT_PUBLIC_APP_URL` · Beds24 웹훅. 같이: **H14 외부 SMTP**(Resend 등) · Vercel 프로젝트 주소 이름.
 2. ⏸ Apple Developer 조직 가입(A2) · Google Play 조직 계정(A3) — 오픈 직전.
-3. C2 앱 링크 검증 파일 · C3 **Apple 로그인**(iOS 필수) · C4 서명 키 · C5 **네이티브 푸시**(알림 일괄과 같이).
+3. C2 앱 링크 검증 파일 · C3 **Apple 로그인**(iOS 필수) · C4 서명 키 · C5 **네이티브 푸시**(알림 일괄과 같이). **2026-12-08: 직원 앱은 React Native(Expo)로 바뀜 — 이 순서는 RN 앱 기준으로 문서 planning/23 §8 · 22 「모바일 네이티브 갈래」에서 다시 짠다.**
 4. C6 스토어 개인정보 신고(재류카드 추가분 포함 — 콘솔 제출) · C7 스크린샷 · C8 TestFlight / Play 내부 테스트 · C9 비공개 배포.
 5. W6 도메인 뒤 Microsoft Store 패키지 재제출.
 6. 공개 출시 전: D2 네이티브 보강 남은 것 · D3 스토어 페이지 · 마케팅 문구.

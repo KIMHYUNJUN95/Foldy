@@ -68,14 +68,24 @@
 .alg-meta .alg-meta__note { margin-left: auto; color: var(--alg-muted); }
 
 /* ── 표 ───────────────────────────────────────────────── */
+/*
+ * 세로 스크롤은 하나뿐 — 표가 따로 스크롤하지 않고 관리자 본문 스크롤(`.adm .content`, 위 72px 상단 막대 아래)이 맡는다.
+ * 그래서 표 머리(top 0) · 날짜 줄(top 34px)이 그 본문 스크롤에 붙는다. 이 칸에 overflow 를 주면(auto · hidden) 스스로 스크롤 상자가
+ * 되어 머리가 붙지 않으므로 visible 로 둔다. 열을 넓혀 표가 화면보다 넓어지면 본문 스크롤이 가로도 맡는다(1280 기본 열 너비는 들어감).
+ */
 .alg-grid-wrap {
   position: relative;
-  overflow: auto;
-  max-height: calc(100dvh - 196px);
   min-height: 240px;
   border-top: 0.5px solid var(--alg-sep);
-  scrollbar-gutter: stable;
 }
+/* ↑↓ 로 옮겨 간 줄이 붙은 머리(34px) · 날짜 줄(30px) 밑에 숨지 않게. */
+.alg-grid-wrap:not(.alg-grid-wrap--embedded) .alg-grid tbody tr { scroll-margin-top: 72px; }
+
+/* 활동 로그 화면에서만 스크롤바를 숨긴다(스크롤은 그대로). 본문 스크롤 상자는 관리자 공용이라 이 화면이 있을 때만 :has 로 고른다. */
+.adm .content:has(.alg),
+.adm .alg-panel .panel__body { scrollbar-width: none; }
+.adm .content:has(.alg)::-webkit-scrollbar,
+.adm .alg-panel .panel__body::-webkit-scrollbar { display: none; }
 .alg-grid {
   table-layout: fixed;
   border-collapse: separate;

@@ -195,6 +195,9 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 ### PC `/admin/activity-log`
 
 - 메뉴 「정보」 묶음, **설정 바로 위**. `activity_log.view` 없으면 메뉴에 안 보이고, 주소로 들어오면 `AdminNoAccess`.
+- 세로 스크롤은 하나(2026-12-08): 표가 따로 스크롤하지 않고 관리자 본문 스크롤(`.adm .content`, 상단 72px 막대 아래)이 맡는다 — 표 머리 ·
+  날짜 줄은 그 스크롤에 붙고(top 0 · 34px), 열을 넓혀 표가 넓어지면 본문 스크롤이 가로도 맡는다(표 칸에 `overflow` 를 주면 머리가 안 붙음).
+  이 화면에서만 본문 · 오른쪽 패널 스크롤바를 숨긴다(`.adm .content:has(.alg)` — 다른 관리자 화면은 그대로). 「더 보기」 · 끝 표시는 목록 끝.
 - 첫 페이지는 서버가 그린다(주소의 `from · to · who · person · feature · result · q`). 다음은 표 끝이 보이면 자동 · 또는 「더 보기」(keyset).
 - 도구 줄: 기간 `AdminDateRangePicker`(비우면 「전체 기간」) · 누가(전체 / 직원만 / 시스템만 + 사람 이름 찾기 — 한 드롭다운) · 기능 ·
   결과 · 찾기(0.4초 뒤 반영) · 받은 줄 수(+ 실패 수) · `AdminExportButtons`(Excel + PDF, 서버가 최대 5,000줄 — 넘으면 알림).

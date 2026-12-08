@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { extractBeds24BookingCandidates } from "@/lib/beds24/booking-payload";
 import {
   cancelReservationRowsByOriginalBookingId,
+  pickPrimaryReservationId,
   finalizeCancelledBookingConsistency,
   findReservationRowsByOriginalBookingId,
 } from "@/lib/beds24/reservation-lookup";
@@ -235,6 +236,61 @@ function groupRows(): Row[] {
   ];
 }
 
+describe("pickPrimaryReservationId", () => {
+  const row = (id: string, bookingId: string | null, room = "O305") => ({
+    id,
+    bookingId,
+    room_label: room,
+    source_reservation_id: `${BASE}::room::${room}`,
+  });
+
+  it("자기 Beds24 번호가 맞는 행 먼저, 없으면 첫 행, 비면 null", () => {
+    const rows = [row("legacy", null), row("own", "93328948")];
+    expect(pickPrimaryReservationId(rows, "93328948")).toBe("own");
+    expect(pickPrimaryReservationId(rows, null)).toBe("legacy");
+    expect(pickPrimaryReservationId(rows, "1")).toBe("legacy");
+    expect(pickPrimaryReservationId([], "93328948")).toBeNull();
+  });
+
+  it("방 행 + (unknown) 행 → 방 행(정합성 점검이 unknown 행을 지운다)", () => {
+    const rows = [row("unknown", "93328948", "(unknown)"), row("room", "93328948")];
+    expect(pickPrimaryReservationId(rows, "93328948")).toBe("room");
+    expect(pickPrimaryReservationId(rows, null)).toBe("room");
+    expect(pickPrimaryReservationId([row("unknown", "93328948", "(unknown)")], "93328948")).toBe("unknown");
+  });
+
+  it("취소 + 정합성 점검: 대표 id 는 남은 행, 지운 unknown 행 id 는 removedIds", async () => {
+    const rows: Row[] = [
+      {
+        id: "row-unknown",
+        organization_id: "org",
+        source: "Booking.com",
+        source_reservation_id: `${BASE}::room::(unknown)`,
+        status: "confirmed",
+        room_label: "(unknown)",
+        raw_payload: CHILD,
+      },
+      {
+        id: "row-room",
+        organization_id: "org",
+        source: "Booking.com",
+        source_reservation_id: `${BASE}::room::O305`,
+        status: "confirmed",
+        room_label: "O305",
+        raw_payload: CHILD,
+      },
+    ];
+    const supabase = fakeSupabase(rows);
+    const args = { supabase, organizationId: "org", sourceReservationId: BASE, beds24BookingId: "93328948", rawPayload: { ...CHILD, status: "cancelled" } };
+    const cancelled = await cancelReservationRowsByOriginalBookingId(args);
+    const finalized = await finalizeCancelledBookingConsistency(args);
+    expect(cancelled.primaryReservationId).toBe("row-room");
+    expect(finalized.keptReservationId).toBe("row-room");
+    expect(finalized.removedIds).toEqual(["row-unknown"]);
+    expect(rows.map((r) => r.id)).toEqual(["row-room"]);
+  });
+});
+
 describe("cancelling one booking of a group", () => {
   it("lookup by channel reference + Beds24 id returns only that booking's rows", async () => {
     const supabase = fakeSupabase(groupRows());
@@ -266,6 +322,8 @@ describe("cancelling one booking of a group", () => {
     });
 
     expect(cancelled.updatedRows).toBe(1);
+    // 활동 로그 target_id · 판매 캘린더 ?resv= — 형제(master) 가 아니라 취소된 그 방.
+    expect(cancelled.primaryReservationId).toBe("row-child");
     expect(finalized.staleRemoved).toBe(0);
     const master = rows.find((r) => r.id === "row-master");
     const child = rows.find((r) => r.id === "row-child");

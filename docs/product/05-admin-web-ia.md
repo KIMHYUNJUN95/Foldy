@@ -300,7 +300,8 @@ Electron 은 쓰지 않는다(설치 파일이 크다).
 - **Logs (로그 · 활동 기록, 2026-12-07)** — `/admin/activity-log`, 설정 바로 위, 권한 `activity_log.view`(없으면 `AdminNoAccess`).
   도구 줄 = 공용 `AdminDateRangePicker` · `AdmDropdown`(누가 · 기능 · 결과) · 찾기 · `AdminExportButtons`(Excel + PDF). 표는 엑셀처럼 촘촘한
   6열(열 너비만 끌기 · 두 번 눌러 맞추기, 사람마다 저장) · 1분 묶음 펼치기 · ↑↓/Enter/Esc/Space, 줄 → 공용 `.panel` 오른쪽 패널.
-  키셋 「더 보기」. 상세는 `docs/product/57-activity-log.md` §9.
+  키셋 「더 보기」. 오른쪽 패널(2026-12-08)은 초까지 시각 · 직원 역할 · 예약 묶음(채널 번호 복사 · 지금 상태 · 손님/금액은 권한 있을 때만) ·
+  「기록」 칸(보낸 곳 · 보관 기한) · 묶인 기록 N줄 — 열릴 때 서버 액션으로 덧붙여 읽는다. 상세는 `docs/product/57-activity-log.md` §9.
   공용 `AdminDateRangePicker` 의 빈 값 글(`emptyLabel`, 예: 「전체 기간」)은 `.v--empty` — 날짜용 고정폭 글꼴이 아니라 보통 글꼴 · 옅은 글색.
 - Settings (설정)
 

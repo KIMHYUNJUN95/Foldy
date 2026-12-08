@@ -3,7 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({}) }));
 
-import { activitySearchTerm, buildActivityExportInput, planActivityFilters, type ActivityLogRow } from "@/lib/activity-log-query";
+import {
+  activitySearchTerm,
+  buildActivityExportInput,
+  pickReservationLinkId,
+  planActivityFilters,
+  reservationLinkRef,
+  type ActivityLogRow,
+  type ReservationLinkCandidate,
+} from "@/lib/activity-log-query";
 import { getDictionary } from "@/lib/i18n";
 import { testBuildingNames } from "./fixtures/building-catalog";
 
@@ -217,5 +225,58 @@ describe("buildActivityExportInput", () => {
     expect(changes).not.toMatch(/confirmed|cancelled|2026-12-1\d/);
     expect(changes).toContain("$120.50");
     expect(changes).toContain("Dec 14, 2026");
+  });
+});
+
+describe("옛 예약 줄 링크 찾기 (pickReservationLinkId)", () => {
+  const line = (metadata: Record<string, unknown>, target_id: string | null = null, feature: ActivityLogRow["feature"] = "reservations") => ({
+    feature,
+    target_id,
+    metadata,
+  });
+  const cand = (id: string, original: string, room: string, bookingId: string | null, property = "아라키초A"): ReservationLinkCandidate => ({
+    id,
+    original_reservation_id: original,
+    room_label: room,
+    property_name: property,
+    bookingId,
+  });
+
+  it("target_id 가 있거나 예약 줄이 아니거나 번호가 없으면 찾지 않는다", () => {
+    expect(reservationLinkRef(line({ target_ref: "1" }, "00000000-0000-4000-8000-000000000001"))).toBeNull();
+    expect(reservationLinkRef(line({ target_ref: "1" }, null, "orders"))).toBeNull();
+    expect(reservationLinkRef(line({}))).toBeNull();
+    expect(reservationLinkRef(line({ booking_id: 93328948 }))).toBe("93328948");
+    expect(reservationLinkRef(line({ target_ref: "HM1", booking_id: "x" }))).toBe("HM1");
+  });
+
+  it("같은 번호 행이 하나면 그 행 · 다른 번호 행은 무시", () => {
+    const rows = [cand("a", "HM1", "101", null), cand("b", "HM2", "102", null)];
+    expect(pickReservationLinkId(line({ target_ref: "HM1" }), rows)).toBe("a");
+    expect(pickReservationLinkId(line({ target_ref: "HM9" }), rows)).toBeNull();
+  });
+
+  it("그룹 예약: Beds24 자기 번호 → 방 이름 순으로 하나만, 못 가리면 null(형제 방을 열지 않는다)", () => {
+    const rows = [cand("master", "5277809875", "O309", "93328947"), cand("child", "5277809875", "O305", "93328948")];
+    expect(pickReservationLinkId(line({ target_ref: "93328948" }), [...rows, cand("x", "93328948", "O305", "93328948")])).toBe("x");
+    expect(pickReservationLinkId(line({ target_ref: "5277809875", room: "아라키초A O305" }), rows)).toBe("child");
+    expect(pickReservationLinkId(line({ target_ref: "5277809875", room: "O309" }), rows)).toBe("master");
+    expect(pickReservationLinkId(line({ target_ref: "5277809875" }), rows)).toBeNull();
+    expect(pickReservationLinkId(line({ target_ref: "5277809875", room: "O999" }), rows)).toBeNull();
+  });
+
+  it("채널 번호(apiReference)로 남은 옛 취소 줄 — 방으로 그 예약 행을 찾는다", () => {
+    const rows = [cand("bdc", "5277809875", "O305", "93328948"), cand("other", "HMABCDEF", "O305", "1")];
+    expect(pickReservationLinkId(line({ target_ref: "5277809875", booking_id: "5277809875", room: "아라키초A O305" }), rows)).toBe("bdc");
+  });
+
+  it("행이 하나만 남아도 방이 다르면 null(형제 방만 남은 그룹 예약)", () => {
+    const rows = [cand("master", "5277809875", "O309", "93328947")];
+    expect(pickReservationLinkId(line({ target_ref: "5277809875", room: "아라키초A O305" }), rows)).toBeNull();
+    expect(pickReservationLinkId(line({ target_ref: "5277809875", room: "아라키초A O309" }), rows)).toBe("master");
+  });
+
+  it("::room:: 꼬리가 붙은 번호도 원본 번호로 맞춘다", () => {
+    expect(pickReservationLinkId(line({ target_ref: "HM1::room::101" }), [cand("a", "HM1", "101", null)])).toBe("a");
   });
 });

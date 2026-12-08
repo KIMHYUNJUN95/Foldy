@@ -207,7 +207,31 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 - 묶음(1분 안 같은 사람 · 행동): 대표 줄에 「N건 바뀜」 + 펼치기 화살표, 접힌 상태의 「바뀐 값」은 묶음 전체를 센다.
 - 키보드: ↑↓ 줄 이동 · Enter 열기 · Esc 닫기 · Space 묶음 펼치기. 마우스 올림 옅은 회색 · 고른 줄 옅은 보라 · 초점 2px 보라 테두리(왼쪽 막대 없음).
 - 오른쪽 패널: 행동 · 시각 · 누가 · 기능 · 대상 · 결과(실패면 오류 코드) · 바뀐 값(20개씩 더 보기) · 「관리 화면 열기」 링크 · IP/기기(대표 · 개발자만,
-  조용한 안내 문구) · 「고칠 수 없는 기록」 안내. 패널이 열려 있어도 ↑↓ 로 다음 줄로 넘어간다(입력 칸 · 표 · 패널 본문 안에
+  조용한 안내 문구) · 「고칠 수 없는 기록」 안내.
+- **자세히 더 보기(2026-12-08, 승인 시안)** — PC 패널 · 모바일 칸 · 시트가 같은 부품(`activity-log-detail.tsx`)이라 셋 다 같다.
+  - 부제: 회사 시간대로 **초까지**(「2026년 12월 8일 (화) 14:32:07」). 묶음이면 「처음 ~ 마지막」(같은 날이면 끝은 시각만).
+    직원 줄은 이름 뒤에 **지금 역할**(「김지우 (매니저)」 — `dictionary.roles`, 회사를 떠났으면 이름만).
+  - **예약 묶음**(예약 줄 = `feature === "reservations"`, 대상 = `target_id ?? link_target_id` 중 uuid): 옅은 바탕(#F6F5FA) · 테두리 ·
+    왼쪽 막대 없음. 채널 이름(Airbnb 빨강 · Booking 파랑 — 판매 캘린더와 같은 값) · 채널 번호(없으면 Beds24 번호) 크게 + 복사 버튼(44px
+    누름 자리) · 「지금: 상태」(예약의 **지금** 상태, 취소는 빨강) · 손님(이름 · 성인 N · 어린이 N) · 객실(보는 사람 언어 건물 이름) ·
+    숙박(체크인 → 체크아웃 · N박) · 금액(`last_known_amount`, 회사 통화) · Beds24 번호(채널 번호와 다를 때만, 흐리게). 예약을 못 찾으면
+    「예약 정보를 찾을 수 없음」 한 줄. 읽는 동안 옅은 자리 표시(전체 화면 로딩 없음).
+  - 「기록」 칸: 기능 · 대상 · **보낸 곳**(시스템 줄 — 「Beds24 웹훅 · 예약 상태 변경」, `detail.sourceDetail` + `detail.sourceEvents`) ·
+    결과 · 오류 코드(실패) · **보관 기한**(「2033년 12월 8일까지 · 7년」 — `audit_logs.expires_at`, 없으면 만든 시각 + 등급 햇수).
+  - 묶음(2줄 이상)이면 「묶인 기록 N줄」: 줄마다 초까지 시각 + 첫 바뀐 칸(또는 대상 · 행동), 5줄 뒤 「N줄 더 보기」.
+  - 예약 줄이 판매 캘린더로 가면 링크 글은 「판매 캘린더에서 열기」.
+  - **묶음에 서로 다른 예약이 섞이면**(줄마다 uuid 인 `target_id` · `link_target_id` 가 다름, `groupReservationId` = "mixed") 예약 묶음과
+    관련 화면 링크를 그리지 않고 묶인 기록 목록만 보인다 — 첫 줄 예약이 묶음 전체를 대표하는 것처럼 보이지 않게.
+  - **↑↓ 로 빨리 넘길 때**: 서버 액션은 200ms 기다렸다 부르고(그 사이 다른 줄로 가면 취소), 결과는 줄 id 별로 최근 50개 기억한다
+    (`DetailExtrasCache`). 역할도 예약도 필요 없는 줄(시스템 줄이면서 예약 줄 아님 · 섞인 예약)은 부르지 않는다(`needsDetailExtras`).
+  - 예약 상태 이름이 사전에 없으면 「알 수 없는 상태」(`detail.statusUnknown`). 숙박 날짜는 해가 다르거나 올해가 아니면 연도까지.
+    묶인 기록이 회사 날짜로 여러 날에 걸치면 줄 시각 앞에 날짜도.
+  - **서버(`loadActivityDetailExtrasAction` → `loadActivityDetailExtras`, `src/lib/activity-log-detail.ts`)**: 패널이 열릴 때 한 번
+    부른다. 줄은 `getActivityLog` 로 다시 읽어 `activity_log.view` · 민감 키 · 회사를 같은 규칙으로 확인(못 읽으면 `not_found`, 권한
+    없으면 `forbidden` — redirect 없음). 예약 · 멤버십 조회는 늘 `organization_id = 내 회사`. 옛 예약 줄의 예약 찾기는 판매 캘린더 권한이
+    없어도 한다(링크는 여전히 권한으로 가린다). **칸 권한은 서버에서 뺀다**: 손님 이름 · 인원 = `ops_admin.access` 또는
+    `guest_messages.view`, 금액 = `ops_admin.access`. 원본(`raw_payload`)은 밖으로 나가지 않는다. 순수 도우미는
+    `src/lib/activity-log-detail-model.ts`(보관 기한 · 묶인 줄 · 박 수). 패널이 열려 있어도 ↑↓ 로 다음 줄로 넘어간다(입력 칸 · 표 · 패널 본문 안에
   초점이 있으면 가로채지 않음 — 패널 본문은 화살표로 스크롤).
 - **값 그리기(화면 · 내보내기 같은 규칙, `activity-log-model.ts`)**: 날 값을 그대로 찍지 않는다 — 예약 상태는 사전
   (`admin.reservationStatusLabels`), 돈은 **회사 통화**(`organizations.currency_code`, `Intl` 통화 표기 — 못 읽으면 숫자만), 참/거짓은
@@ -219,6 +243,16 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
   `?resv=<id>` 를 붙여 그 예약 옆 패널까지 연다(PC `/admin/ops/calendar` · 모바일 `/mobile/ops/calendar`). uuid 가 없으면(채널 번호만
   있는 Beds24 줄 등) 판매 캘린더만. 권한이 없으면 지금처럼 예약 캘린더(`/admin/calendar` · `/mobile/calendar`). 권한은 페이지 서버가
   `canAccessOpsAdmin(session)` 으로 정해 내려준다(화면에서 정하지 않음) — 패널을 여는 쪽(`loadOpsReservationPlacement`)도 다시 확인한다.
+  - **Beds24 취소 줄(2026-12-08)**: 웹훅 취소 결과(`cancelled_existing_rows`)도 취소된 예약 행 id(`reservationId`)를 싣는다 — 그
+    Beds24 예약 자기 번호가 맞는 행 먼저, 없으면 첫 행(`pickPrimaryReservationId`, `src/lib/beds24/reservation-lookup.ts`) — 방을 아는
+    행이 「(unknown)」 행보다 먼저이고, 바로 뒤 정합성 점검(`finalizeCancelledBookingConsistency`)이 지운 행(`removedIds`)이면 점검이 남긴 행
+    (`keptReservationId`)을 쓴다(지워진 id 가 바꿀 수 없는 `target_id` 로 남지 않게). 그래서 새 취소 줄은 `target_id` 가 있다. **그 전 취소 줄**(`target_id` 비고 `metadata.target_ref` · `booking_id` 만)은 저장된 줄을 고치지 않고
+    (audit_logs 는 바꿀 수 없다) **읽을 때** 찾는다: 목록 한 페이지 · 한 줄 자세히에서 그런 예약 줄의 번호를 모아 같은 회사
+    `reservations` 를 한 번에 조회(`original_reservation_id in (…)`)하고, Beds24 자기 번호 → 방(`metadata.room`)이 맞는 행 하나 순으로
+    고른다(옛 줄 번호는 보통 채널 번호라 대개 방으로 가린다). 방 정보가 없으면 같은 번호 행이 하나뿐일 때만. 행이 하나만 남아도 방이 다르면
+    (형제 방만 남은 그룹 예약) · 여럿이면 링크 없음 — 다른 방을 열지 않는다. 판매 캘린더 권한(`canAccessOpsAdmin`)이 없으면 찾지 않는다. 결과는 `ActivityLogRow.link_target_id`
+    (id 만), `activityRowHref` 는 `target_id ?? link_target_id`. PC 페이지 · 모바일 「더 보기」(`listActivityLogsAction`) 모두
+    `listActivityLogs` 를 거쳐 같다(`src/lib/activity-log-query.ts`). 내보내기는 주소가 없어 찾지 않는다.
 - **예전 기록에서 불러온 줄(§10)**: 표 행동 칸 끝 · 자세히 부제(시각 · 누가 옆)에 흐린 글자 「예전 기록에서 불러옴」(`ui.backfilled`).
   칩 · 왼쪽 막대 없음. 모바일 자세히 시트도 같은 부품이라 같이 보인다.
 - 빈 상태: 거르기 있음 → 「거르기 지우기」 / 첫날(기록 0줄) → 연결(Beds24) · 직원 초대 안내. 오류 → 「다시 시도」.

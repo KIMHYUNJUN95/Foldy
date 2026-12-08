@@ -25,6 +25,8 @@ import {
 } from "@/lib/activity-log-model";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
 import { getOrgLocale } from "@/lib/org-locale";
+import { toOriginalReservationId } from "@/lib/beds24/reservation-id";
+import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
@@ -72,9 +74,16 @@ export type ActivityLogRow = {
   group_key: string | null;
   required_capability: string | null;
   retention_class: string;
+  /** 지워지는 순간(`audit_logs.expires_at`, DB 트리거가 보관 등급으로 채운다). */
+  expires_at?: string | null;
   metadata: Record<string, unknown>;
   ip: string | null;
   user_agent: string | null;
+  /**
+   * 읽을 때 찾은 예약 행 id — `target_id` 가 비어 있는 옛 예약 줄(Beds24 취소)만. 「관리 화면 열기」 `?resv=` 용(id 만).
+   * 저장된 줄은 고치지 않는다(audit_logs 는 바꿀 수 없다).
+   */
+  link_target_id?: string | null;
 };
 
 export type ActivityListResult =
@@ -82,7 +91,7 @@ export type ActivityListResult =
   | { ok: false; reason: "forbidden" | "error" };
 
 const BASE_COLUMNS =
-  "id, created_at, actor_kind, actor_user_id, actor_name, system_source, feature, action, target_type, target_id, target_label, changes, summary, result, error_code, group_key, required_capability, retention_class, metadata";
+  "id, created_at, actor_kind, actor_user_id, actor_name, system_source, feature, action, target_type, target_id, target_label, changes, summary, result, error_code, group_key, required_capability, retention_class, expires_at, metadata";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const ACTIVITY_PAGE_SIZE = 50;
 // 화면(클라이언트)도 이 값을 쓰므로 서버 전용이 아닌 activity-log-model 에 둔다.
@@ -175,6 +184,92 @@ function normalizeRow(raw: Record<string, unknown>, withNetwork: boolean): Activ
   };
 }
 
+export type ReservationLinkCandidate = {
+  id: string;
+  original_reservation_id: string;
+  room_label: string;
+  property_name: string;
+  /** `raw_payload` 의 Beds24 자기 예약번호(`bookId` → `id`). */
+  bookingId: string | null;
+};
+
+function metadataText(metadata: Record<string, unknown>, key: string): string | null {
+  const value = metadata[key];
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+/**
+ * 순수 — `target_id` 없는 예약 줄이 가리키는 예약번호(`metadata.target_ref` → `booking_id`). 해당 없으면 null.
+ * 옛 Beds24 취소 줄의 값은 웹훅 `sourceReservationId` — 보통 **채널 번호**(apiReference, 예: Booking.com 번호 · Airbnb HM…)이고,
+ * 채널 번호가 없는 예약만 Beds24 자기 번호다.
+ */
+export function reservationLinkRef(row: Pick<ActivityLogRow, "feature" | "target_id" | "metadata">): string | null {
+  if (row.feature !== "reservations" || row.target_id) return null;
+  return metadataText(row.metadata, "target_ref") ?? metadataText(row.metadata, "booking_id");
+}
+
+/**
+ * 순수 — 옛 예약 줄 하나에 맞는 예약 행 id. 같은 원본 번호(`original_reservation_id`) 행 중 ① Beds24 자기 번호가 번호와 같은 행 하나
+ * ② 줄에 방(`metadata.room` = 「건물 방」 또는 방)이 있으면 그 방이 맞는 행 하나 — 하나만 남은 행이어도 방이 다르면 null(형제 방만
+ * 남은 그룹 예약) ③ 방 정보가 없으면 행이 하나뿐일 때만 그 행. 못 가리면 null — 다른 방을 열지 않는다.
+ */
+export function pickReservationLinkId(
+  row: Pick<ActivityLogRow, "feature" | "target_id" | "metadata">,
+  candidates: readonly ReservationLinkCandidate[],
+): string | null {
+  const ref = reservationLinkRef(row);
+  if (!ref) return null;
+  const original = toOriginalReservationId(ref).trim();
+  const same = candidates.filter((candidate) => candidate.original_reservation_id === original);
+  if (same.length === 0) return null;
+  const own = same.filter((candidate) => candidate.bookingId === ref);
+  if (own.length === 1) return own[0].id;
+  const room = metadataText(row.metadata, "room");
+  if (!room) return same.length === 1 ? same[0].id : null;
+  const inRoom = same.filter(
+    (candidate) => candidate.room_label === room || `${candidate.property_name} ${candidate.room_label}` === room,
+  );
+  return inRoom.length === 1 ? inRoom[0].id : null;
+}
+
+/**
+ * 옛 예약 줄(target_id 없음)에 `link_target_id` 를 붙인다 — 한 번의 조회, 같은 회사만. 실패하면 줄은 그대로.
+ * 링크는 판매 캘린더(`ops_admin.access`)로만 가므로 그 권한이 없으면 찾지 않는다.
+ */
+async function withReservationLinks(
+  session: AppSession,
+  rows: ActivityLogRow[],
+  options: { always?: boolean } = {},
+): Promise<ActivityLogRow[]> {
+  if (!options.always && !canAccessOpsAdmin(session)) return rows;
+  const organizationId = session.organization.id;
+  const originals = new Set<string>();
+  for (const row of rows) {
+    const ref = reservationLinkRef(row);
+    const original = ref ? toOriginalReservationId(ref).trim() : "";
+    if (original) originals.add(original);
+  }
+  if (originals.size === 0) return rows;
+  const { data, error } = await getSupabaseServiceClient()
+    .from("reservations")
+    .select("id, original_reservation_id, room_label, property_name, raw_book_id:raw_payload->>bookId, raw_id:raw_payload->>id")
+    .eq("organization_id", organizationId)
+    .in("original_reservation_id", [...originals]);
+  if (error || !data) {
+    if (error) console.warn("[activity-log] reservation link lookup failed:", error.message);
+    return rows;
+  }
+  const candidates: ReservationLinkCandidate[] = (
+    data as unknown as Array<Omit<ReservationLinkCandidate, "bookingId"> & { raw_book_id: string | null; raw_id: string | null }>
+  ).map(({ raw_book_id, raw_id, ...rest }) => ({ ...rest, bookingId: raw_book_id?.trim() || raw_id?.trim() || null }));
+  return rows.map((row) => {
+    if (!reservationLinkRef(row)) return row;
+    const linkId = pickReservationLinkId(row, candidates);
+    return linkId ? { ...row, link_target_id: linkId } : row;
+  });
+}
+
 async function fetchRows(
   session: AppSession,
   filters: ActivityFilters,
@@ -224,17 +319,25 @@ export async function listActivityLogs(
   const size = Math.min(Math.max(1, Math.floor(pageSize)), 200);
   const rows = await fetchRows(session, filters, decodeActivityCursor(cursorToken), size + 1);
   if (!rows) return { ok: false, reason: "error" };
-  const page = rows.slice(0, size);
+  const page = await withReservationLinks(session, rows.slice(0, size));
   const last = page[page.length - 1];
   const nextCursor = rows.length > size && last ? encodeActivityCursor({ createdAt: last.created_at, id: last.id }) : null;
   return { ok: true, rows: page, groups: groupActivityRows(page), nextCursor };
 }
 
-/** 한 줄 자세히. 권한 밖이거나 다른 회사 줄이면 null(있는지 여부도 알리지 않는다). */
-export async function getActivityLog(session: AppSession, id: string): Promise<ActivityLogRow | null> {
+/**
+ * 한 줄 자세히. 권한 밖이거나 다른 회사 줄이면 null(있는지 여부도 알리지 않는다).
+ * `reservationLinks: "always"` = 판매 캘린더 권한이 없어도 옛 예약 줄의 예약 행을 찾는다(자세히의 예약 묶음용 — 링크는 화면이 따로 가린다).
+ */
+export async function getActivityLog(
+  session: AppSession,
+  id: string,
+  options: { reservationLinks?: "always" } = {},
+): Promise<ActivityLogRow | null> {
   if (!canView(session) || !UUID_RE.test(id)) return null;
   const rows = await fetchRows(session, {}, null, 1, { id });
-  return rows?.[0] ?? null;
+  if (!rows?.[0]) return null;
+  return (await withReservationLinks(session, rows.slice(0, 1), { always: options.reservationLinks === "always" }))[0];
 }
 
 type BuildingLabels = Record<string, string>;

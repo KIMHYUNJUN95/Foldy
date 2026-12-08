@@ -272,6 +272,10 @@ async function processCancelledWebhookBooking(params: {
     finalized.staleRemoved > 0;
 
   if (hadLocalImpact) {
+    // 활동 로그 대표 id — 정합성 점검이 지운 행은 쓰지 않는다(audit_logs target_id 는 고칠 수 없다).
+    const primary = cancelledExisting.primaryReservationId;
+    const linkedReservationId =
+      primary && !finalized.removedIds.includes(primary) ? primary : finalized.keptReservationId;
     return {
       result: {
         ok: true,
@@ -279,6 +283,7 @@ async function processCancelledWebhookBooking(params: {
         sourceReservationId: params.sourceReservationId,
         originalReservationId: params.originalReservationId,
         mappedStatus: "cancelled",
+        ...(linkedReservationId ? { reservationId: linkedReservationId } : {}),
         updatedRows: cancelledExisting.updatedRows + finalized.activeCleaned,
         cleanedRows: finalized.activeCleaned + finalized.staleRemoved,
         roomSync: params.roomSync,

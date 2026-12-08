@@ -1,5 +1,7 @@
 "use server";
 
+import { loadActivityDetailExtras } from "@/lib/activity-log-detail";
+import type { ActivityDetailExtrasResult } from "@/lib/activity-log-detail-model";
 import {
   listActivityLogs,
   loadActivityExport,
@@ -88,6 +90,20 @@ export async function exportActivityLogReport(filters: ActivityFilters): Promise
     const rowCount = loaded.input.sheets[0]?.rows.length ?? 0;
     if (rowCount === 0) return { ok: false, reason: "empty" };
     return { ok: true, html: buildAdminTableReportHtml(loaded.input), rowCount };
+  } catch {
+    return { ok: false, reason: "error" };
+  }
+}
+
+/**
+ * 자세히를 열 때 덧붙일 것(예약 묶음 · 역할) — PC 패널 · 모바일 칸 · 시트 공용. 줄 권한 · 회사 · 칸 권한은
+ * `loadActivityDetailExtras` 가 다시 건다. docs/product/57-activity-log.md §5.
+ */
+export async function loadActivityDetailExtrasAction(logId: string): Promise<ActivityDetailExtrasResult> {
+  const session = await viewerSession();
+  if (!session) return { ok: false, reason: "forbidden" };
+  try {
+    return await loadActivityDetailExtras(session, typeof logId === "string" ? logId.slice(0, 36) : "");
   } catch {
     return { ok: false, reason: "error" };
   }

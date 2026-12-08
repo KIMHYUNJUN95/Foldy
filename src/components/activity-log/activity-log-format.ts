@@ -6,6 +6,7 @@ import {
   type ActivityChange,
   type ActivityTextContext,
 } from "@/lib/activity-log-model";
+import { stayNeedsYear } from "@/lib/activity-log-detail-model";
 import type { Dictionary } from "@/lib/i18n";
 import { zonedDateOf } from "@/lib/zoned-date";
 
@@ -97,17 +98,30 @@ export function changeSummary(
 }
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
-function formatter(localeTag: string, timeZone: string, kind: "time" | "full" | "day"): Intl.DateTimeFormat {
+type FormatKind = "time" | "full" | "day" | "zonedDay" | "stay" | "stayYear" | "monthDay" | "date";
+
+const FORMAT_OPTIONS: Record<FormatKind, (timeZone: string) => Intl.DateTimeFormatOptions> = {
+  time: (timeZone) => ({ timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }),
+  full: (timeZone) => ({ timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }),
+  // 날짜 키(이미 회사 날짜) — UTC 정오로 찍는다.
+  day: () => ({ timeZone: "UTC", year: "numeric", month: "long", day: "numeric", weekday: "short" }),
+  // 순간 → 회사 시간대의 「2026년 12월 8일 (화)」.
+  zonedDay: (timeZone) => ({ timeZone, year: "numeric", month: "long", day: "numeric", weekday: "short" }),
+  // 숙박 날짜 키 — 「12월 20일 (일)」.
+  stay: () => ({ timeZone: "UTC", month: "long", day: "numeric", weekday: "short" }),
+  // 해가 다르거나 올해가 아닌 숙박 — 「2027년 1월 2일 (토)」.
+  stayYear: () => ({ timeZone: "UTC", year: "numeric", month: "long", day: "numeric", weekday: "short" }),
+  // 여러 날에 걸친 묶인 기록 줄 앞 날짜 — 「12월 8일」(회사 시간대).
+  monthDay: (timeZone) => ({ timeZone, month: "long", day: "numeric" }),
+  // 보관 기한 — 「2033년 12월 8일」.
+  date: (timeZone) => ({ timeZone, year: "numeric", month: "long", day: "numeric" }),
+};
+
+function formatter(localeTag: string, timeZone: string, kind: FormatKind): Intl.DateTimeFormat {
   const key = `${kind}|${localeTag}|${timeZone}`;
   let fmt = formatters.get(key);
   if (!fmt) {
-    const options: Intl.DateTimeFormatOptions =
-      kind === "time"
-        ? { timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }
-        : kind === "full"
-          ? { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }
-          : { timeZone: "UTC", year: "numeric", month: "long", day: "numeric", weekday: "short" };
-    fmt = new Intl.DateTimeFormat(localeTag, options);
+    fmt = new Intl.DateTimeFormat(localeTag, FORMAT_OPTIONS[kind](timeZone));
     formatters.set(key, fmt);
   }
   return fmt;
@@ -119,6 +133,58 @@ export function timeOfDay(iso: string, view: ActivityView): string {
 
 export function fullTime(iso: string, view: ActivityView): string {
   return formatter(view.localeTag, view.timeZone, "full").format(new Date(iso));
+}
+
+/** 자세히 부제 — 「2026년 12월 8일 (화) 14:32:07」(회사 시간대, 초까지). */
+export function longTime(iso: string, view: ActivityView): string {
+  const date = new Date(iso);
+  return `${formatter(view.localeTag, view.timeZone, "zonedDay").format(date)} ${formatter(view.localeTag, view.timeZone, "time").format(date)}`;
+}
+
+/** 묶음의 처음 ~ 마지막. 같은 날이면 끝은 시각만, 한 순간이면 하나만. */
+export function timeSpanText(span: { first: string; last: string }, view: ActivityView): string {
+  if (span.first === span.last) return longTime(span.first, view);
+  const sameDay = dateKeyIn(span.first, view.timeZone) === dateKeyIn(span.last, view.timeZone);
+  const end = sameDay ? timeOfDay(span.last, view) : longTime(span.last, view);
+  return view.d.detail.timeRange.replace("{start}", longTime(span.first, view)).replace("{end}", end);
+}
+
+/** 숙박 날짜 키 → 「12월 20일 (일)」, `withYear` 면 「2027년 1월 2일 (토)」. */
+export function stayDayText(dateKey: string, view: ActivityView, withYear = false): string {
+  return formatter(view.localeTag, view.timeZone, withYear ? "stayYear" : "stay").format(new Date(`${dateKey}T12:00:00Z`));
+}
+
+/** 숙박 「체크인 → 체크아웃」 — 해가 다르거나 올해(회사 날짜)가 아니면 둘 다 연도까지. */
+export function stayRangeText(checkIn: string, checkOut: string, view: ActivityView, now: Date = new Date()): string {
+  const withYear = stayNeedsYear(checkIn, checkOut, dateKeyIn(now.toISOString(), view.timeZone));
+  return `${stayDayText(checkIn, view, withYear)} → ${stayDayText(checkOut, view, withYear)}`;
+}
+
+/** 묶음이 회사 날짜로 여러 날에 걸치나. */
+export function spansSeveralDays(rows: ReadonlyArray<{ created_at: string }>, timeZone: string): boolean {
+  const keys = new Set(rows.map((row) => dateKeyIn(row.created_at, timeZone)));
+  return keys.size > 1;
+}
+
+/** 묶인 기록 한 줄의 시각 — 여러 날에 걸친 묶음이면 날짜도(「12월 8일 14:32:07」). */
+export function groupedLineTime(iso: string, view: ActivityView, severalDays: boolean): string {
+  const time = timeOfDay(iso, view);
+  return severalDays ? `${formatter(view.localeTag, view.timeZone, "monthDay").format(new Date(iso))} ${time}` : time;
+}
+
+/** 보관 기한 순간 → 회사 시간대 날짜 「2033년 12월 8일」. */
+export function retentionDateText(iso: string, view: ActivityView): string {
+  return formatter(view.localeTag, view.timeZone, "date").format(new Date(iso));
+}
+
+/** 시스템 줄 「보낸 곳」 — 출처(Beds24 웹훅 …) + 알면 일의 종류(예약 상태 변경 …). */
+export function systemSourceText(row: Pick<ActivityLogRow, "actor_kind" | "system_source" | "action">, d: ActivityDict): string | null {
+  if (row.actor_kind !== "system") return null;
+  const source = row.system_source ?? "";
+  const head =
+    (d.detail.sourceDetail as Record<string, string>)[source] ?? (d.sources as Record<string, string>)[source] ?? d.systemActor;
+  const event = (d.detail.sourceEvents as Record<string, string>)[row.action];
+  return event ? `${head} · ${event}` : head;
 }
 
 /** 회사 시간대의 날짜 키 — 날짜 줄 · 묶기용. */

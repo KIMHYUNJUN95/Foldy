@@ -101,10 +101,12 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
       updatedRows: 0,
       statusChangedRows: 0,
       reservationIds: [] as string[],
+      primaryReservationId: null as string | null,
     };
   }
 
   const reservationIds = matchedRows.map((row) => row.id);
+  const primaryReservationId = pickPrimaryReservationId(matchedRows, params.beds24BookingId);
   // 이번 배달로 실제 「취소」로 바뀐 행 수 — 재배달(이미 취소)이면 0 → 활동 로그를 다시 남기지 않는다.
   const notYetCancelled = matchedRows.filter((row) => row.status !== "cancelled").length;
   const updateResult = await params.supabase
@@ -130,6 +132,7 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
       updatedRows: 0,
       statusChangedRows: 0,
       reservationIds,
+      primaryReservationId,
     };
   }
 
@@ -139,7 +142,24 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
     updatedRows: updateResult.data?.length ?? 0,
     statusChangedRows: notYetCancelled,
     reservationIds,
+    primaryReservationId,
   };
+}
+
+/**
+ * 순수 — 취소된 예약의 「대표」 행 id(활동 로그 `target_id` · 판매 캘린더 `?resv=`). 행은 이미 그 Beds24 예약 것만 남아 있다
+ * (`filterRowsOfSameBeds24Booking`). 방을 아는 행(「(unknown)」 아님)을 먼저 — 뒤의 `finalizeCancelledBookingConsistency` 가
+ * unknown 행을 지운다 — 그 안에서 자기 Beds24 번호가 맞는 행, 없으면 첫 행. 비면 null.
+ */
+export function pickPrimaryReservationId(
+  rows: ReadonlyArray<{ id: string; bookingId: string | null; room_label: string; source_reservation_id: string }>,
+  beds24BookingId: string | null | undefined,
+): string | null {
+  const known = rows.filter((row) => !isUnknownRoomRow(row));
+  const pool = known.length > 0 ? known : rows;
+  if (pool.length === 0) return null;
+  const own = beds24BookingId ? pool.find((row) => row.bookingId === beds24BookingId) : undefined;
+  return (own ?? pool[0]).id;
 }
 
 /**
@@ -187,7 +207,7 @@ export async function cleanupActiveRowsForCancelledBooking(params: {
   return { cleanedRows: updateResult.data?.length ?? 0 };
 }
 
-function isUnknownRoomRow(row: ReservationLookupRow) {
+function isUnknownRoomRow(row: { room_label: string; source_reservation_id: string }) {
   return row.room_label === "(unknown)" || row.source_reservation_id.includes("::room::(unknown)");
 }
 
@@ -264,6 +284,7 @@ export async function finalizeCancelledBookingConsistency(params: {
   const cancelledRows = allRows.filter((row) => row.status === "cancelled");
   const preferred = pickPreferredCancelledRow(cancelledRows, params.keepReservationId);
   let staleRemoved = 0;
+  const removedIds: string[] = [];
 
   if (preferred) {
     for (const row of allRows) {
@@ -288,6 +309,7 @@ export async function finalizeCancelledBookingConsistency(params: {
       const deleteResult = await params.supabase.from("reservations").delete().eq("id", row.id);
       if (!deleteResult.error) {
         staleRemoved += 1;
+        removedIds.push(row.id);
       }
     }
   } else if (activeRows.length > 0) {
@@ -300,6 +322,7 @@ export async function finalizeCancelledBookingConsistency(params: {
       const deleteResult = await params.supabase.from("reservations").delete().eq("id", row.id);
       if (!deleteResult.error) {
         staleRemoved += 1;
+        removedIds.push(row.id);
       }
     }
   }
@@ -318,5 +341,9 @@ export async function finalizeCancelledBookingConsistency(params: {
     activeCleaned: activeCleanup.cleanedRows + additionallyCancelled,
     staleRemoved,
     activeRemaining: remainingActive,
+    /** 남긴 취소 행(지우지 않음). 없으면 null. */
+    keptReservationId: preferred?.id ?? null,
+    /** 이번에 지운 행 id — 활동 로그 대표 id 로 쓰면 안 된다. */
+    removedIds,
   };
 }

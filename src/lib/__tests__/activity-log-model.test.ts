@@ -299,6 +299,22 @@ describe("bookingActivityEntries", () => {
     });
   });
 
+  it("취소 결과도 예약 행 id(reservationId)를 target_id 로 — 판매 캘린더 패널이 열린다", async () => {
+    const { bookingActivityEntries } = await import("@/lib/activity-log-model");
+    const entries = bookingActivityEntries(
+      [
+        {
+          ok: true,
+          sourceReservationId: "5277809875",
+          reservationId: "00000000-0000-4000-8000-000000000002",
+          activity: { organizationId: "org", kind: "cancelled", guestName: "Kim", roomLabel: "A 101", checkInDate: null, checkOutDate: null },
+        },
+      ],
+      "k",
+    );
+    expect(entries[0]).toMatchObject({ action: "reservation.cancelled", targetId: "00000000-0000-4000-8000-000000000002" });
+  });
+
   it("변경은 실제로 바뀐 칸만 changes 로", async () => {
     const { bookingActivityEntries } = await import("@/lib/activity-log-model");
     const changes = [{ field: "check_out_date", before: "2026-12-12", after: "2026-12-13" }];
@@ -568,6 +584,15 @@ describe("activityRowHref — 「관리 화면 열기」", () => {
       expect(activityRowHref(resv(id), "admin", { salesCalendar: true })).toBe("/admin/ops/calendar");
       expect(activityRowHref(resv(id), "mobile", { salesCalendar: true })).toBe("/mobile/ops/calendar");
     }
+  });
+
+  it("target_id 가 없는 옛 줄은 읽을 때 찾은 link_target_id 로 패널을 연다 · target_id 가 우선", () => {
+    const other = "11111111-2222-4333-8444-555555555555";
+    expect(activityRowHref({ ...resv(null), link_target_id: uuid }, "admin", { salesCalendar: true })).toBe(`/admin/ops/calendar?resv=${uuid}`);
+    expect(activityRowHref({ ...resv(null), link_target_id: uuid }, "mobile", { salesCalendar: true })).toBe(`/mobile/ops/calendar?resv=${uuid}`);
+    expect(activityRowHref({ ...resv(other), link_target_id: uuid }, "admin", { salesCalendar: true })).toBe(`/admin/ops/calendar?resv=${other}`);
+    expect(activityRowHref({ ...resv(null), link_target_id: null }, "admin", { salesCalendar: true })).toBe("/admin/ops/calendar");
+    expect(activityRowHref({ ...resv(null), link_target_id: uuid }, "admin", { salesCalendar: false })).toBe("/admin/calendar");
   });
 
   it("판매 캘린더 권한이 없으면 지금처럼 예약 캘린더", () => {

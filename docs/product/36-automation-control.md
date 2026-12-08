@@ -2,6 +2,7 @@
 
 > 상태: **1차 구현 완료 · Slack 채널 4개 Vercel 등록(2026-10-07) · 저쪽 메시지와 대조 → 표시 형식 맞춤 · 발송 켜기 대기** (2026-10-07).
 > 시안 1a 확정 · 모든 자동화는 발송 꺼짐으로 시작.
+> **2026-12-08 기획 확정 · 구현 전**: 받는 곳은 설정 › 연결에서 만들고 자동화는 고르기만 · 실패 알림 + `ops_alert` → 「운영 알림」 하나 · `daily_report` 이름 나누기 · 새 회사 막힘 고치기 — 맨 아래 「연결과 역할 나누기 (2026-12-08)」. 아래 「Vercel 환경변수로 채널 추가」 안내는 **바뀔 예정**.
 > 구현 내용은 아래 「구현 (2026-10-06 1차)」 — 기획 절과 다른 점은 거기에 적었다.
 >
 > 관련: [31-stay-ari-migration-overview.md](../archive/31-stay-ari-migration-overview.md)(이식 현황) ·
@@ -187,7 +188,7 @@ pg 함수가 SQL 로 「할 일이 있나」만 보고, 있을 때만 `net.http_
 | `automation_destinations` | 자동화 × 받는 곳(채널). `channel_key`(아래 채널) · `locales text[]`(체크한 언어, 최소 1개). 발송 = 체크한 언어마다 한 통 |
 | `automation_runs` | 받는 곳 × 언어 × 실행 한 번 한 줄. `job_key` · `destination_id` · `target_date` · `trigger`(scheduled/retry/manual/event/correction/resend) · `status`(sent/skipped/failed) · `reason` · `locale` · `message` 원문 · `message_hash` · **`dedupe_key` 유일** · `actor_id` · `created_at` |
 | `automation_setting_logs` | 설정 변경 이력(이전 값 → 새 값 · 누가 · 언제) |
-| (표 아님) 채널 = **Vercel 환경변수** | `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL` 이름 규칙(2026-10-06 사용자 결정 — Vercel). 서버가 이 접두어의 변수를 찾아 채널 목록을 만든다 → 채널 추가 = Vercel 에 변수 추가 + 재배포, 코드 수정 없음. 화면에는 키 · 연결 여부 · 끝 4자리만. 우리 업무일지용 `SLACK_DAILY_REPORT_WEBHOOK_URL` 과 겹치지 않는다 |
+| (표 아님) 채널 = **Vercel 환경변수** (**2026-12-08: 바뀔 예정** — 받는 곳은 설정 › 연결에서, 맨 아래 「연결과 역할 나누기」) | `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL` 이름 규칙(2026-10-06 사용자 결정 — Vercel). 서버가 이 접두어의 변수를 찾아 채널 목록을 만든다 → 채널 추가 = Vercel 에 변수 추가 + 재배포, 코드 수정 없음. 화면에는 키 · 연결 여부 · 끝 4자리만. 우리 업무일지용 `SLACK_DAILY_REPORT_WEBHOOK_URL` 과 겹치지 않는다 |
 | `cleaning_list_assignees` | **청소 명단 담당자 수기 입력**(날짜 × 운영 객실 키 `room_key` 한 줄) — `names` · `updated_by/at`. 아래 「청소 명단 담당자 — 대시보드 수기 입력」 |
 | ~~`hotelsmart_assignments` · `hotelsmart_room_map`~~ | Hotelsmart 수집 보류(약관)로 만들지 않는다 |
 
@@ -1153,5 +1154,15 @@ Beds24 는 **5분마다 200 크레딧**을 준다. 다 쓰면 Foldy 가 Beds24 �
 - 취소 시각이 없으면 `modifiedTime` 으로 대신한다(`reservation-fields.ts` `cancelInstantOf`) — 취소 뒤 다른 수정이 있으면 늦게 잡힐 수 있다.
 - 보내는 도중 끊긴 재전송은 다시 보낼 때 한 번 겹칠 수 있다(결과를 모르는 쪽을 놓치는 것보다 낫다).
 - 예약 데이터 관문(`checkReservationGate`)은 아직 회사별이 아니다 — 19번 「자동화 회사별 Beds24 상태 · 틱 시간 예산」.
-- 회사마다 자기 Slack 을 연결하는 길(OAuth)은 다음 단계 — 그때 환경변수 채널은 첫 고객 전용으로 남긴다.
+- 회사마다 자기 Slack 을 연결하는 길(OAuth)은 다음 단계 — 그때 환경변수 채널은 첫 고객 전용으로 남긴다. → (2026-12-08) OAuth 연결은 0-A-2 로 생겼고, 받는 곳 만들기를 연결 화면으로 옮기는 일은 아래 「연결과 역할 나누기」. env 채널 안내는 바뀔 예정.
 
+## 연결과 역할 나누기 (2026-12-08 사용자 확정 · ①안 · 구현 전)
+
+자세한 설계는 문서 56 §9 · §10. 이 화면 쪽에서 바뀌는 것만:
+
+- **역할**: 설정 › 연결 = 어떤 서비스가 연결됐나 + 받는 곳(서비스 + 채널 · 방) 만들기. 자동화 = 무엇을 · 언제 · 어떤 언어로. 자동화의 받는 곳 칸은 연결에서 만든 받는 곳 중 **고르기만**(Slack 채널 만들기 · 웹훅 넣기는 여기서 하지 않음).
+- **공급자 중립**: 받는 곳 하나 = 공급자 + 채널. 같은 자동화를 Slack · LINE WORKS · Telegram 등 여러 곳으로(받는 곳 여러 줄은 지금 표 구조 그대로). 메시지는 표준 모양으로 만들고 공급자 어댑터가 카드 · 글로 바꾼다. 채널 KEY(`CLEANING` · `CANCEL` …)와 env 이름 규칙은 없어진다.
+- **운영 알림 하나**: 자동화 `failure_alert` 와 Slack 자리 `ops_alert` 를 「운영 알림」 하나로. 받는 곳 하나 + 보낼 일(실패 · 결과 모름 · 오늘 보내지 못함 · 시스템 경보) 켜고 끄기. 플랫폼 경보(install_conflict · Beds24 연속 실패)는 0-G 운영자 콘솔이 생기면 옮긴다.
+- **`daily_report` 이름 나누기**: 업무일지 Slack 자리(D11 자사 전용)는 `work_journal`(예정)로, 자동화 일 `daily_report` 는 화면 이름 「일일 운영 리포트」. 일 키 자체를 바꿀지는 구현 때(확인 필요).
+- **막힘 고치기(팔기 전 필수)**: 지금 새 회사는 첫 자동화 받는 곳을 못 만든다 — 연결 목록의 자동화 줄은 `automation_destinations.channel_key` 가 있어야 생기고, 여기 받는 곳 고르기는 이미 있는 Slack 자리(`listOrgAutomationChannels`)만 보여 준다. 고친 뒤: 받는 곳은 자동화와 상관없이 연결에서 만들고, 여기 받는 곳 칸이 비면 「연결에서 받는 곳 더하기」 바로 가기(관리 권한 없으면 안내 한 줄).
+- **옛 안내 바꾸기(구현 할 일)**: `settings.channelHint`(「채널은 Vercel 환경변수 `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL` 로 늘립니다」, `src/lib/i18n.ts` ko · ja · en) → 「받는 곳은 설정 › 연결에서 만들어요」 같은 문구로. 이 문서의 「Slack 연결 (2026-10-07)」 · 「시스템 경보」 의 Vercel 변수 절차는 기본 회사 기록으로만 남긴다.

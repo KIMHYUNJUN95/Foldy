@@ -128,7 +128,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Bug Report Technical Design](./engineering/13-bug-report-technical-design.md) | Living | Implemented bug-report schema, RLS, actions, and notification design |
 | [Permission Architecture](./engineering/14-permission-architecture.md) | Living | Role + per-user grant/deny permission structure (source of truth for 27) |
 | [Self Check-in Technical Design](./engineering/16-self-checkin-technical-design.md) | Draft | Kiosk tablet stack (Kotlin · Jetpack Compose native app), checkin schema, API |
-| Multi-tenant appendix | Draft | [17a 0-A·B·E](./engineering/17-appendix/17a-0ABE.md) · [17b 0-C](./engineering/17-appendix/17b-0C.md) · [17c 0-D](./engineering/17-appendix/17c-0D.md) · [17e 0-G](./engineering/17-appendix/17e-0G.md) |
+| Multi-tenant appendix | Draft | [17a 0-A·B·E](./engineering/17-appendix/17a-0ABE.md) · [17b 0-C](./engineering/17-appendix/17b-0C.md) · [17c 0-D](./engineering/17-appendix/17c-0D.md) · [17e 0-G](./engineering/17-appendix/17e-0G.md) · [17f 0-J 역할](./engineering/17-appendix/17f-0J-roles.md) |
 | [Multi-tenant Foundation](./engineering/17-multi-tenant-foundation.md) | Draft | PMS 제품화 0단계 설계 — 조직별 Beds24 연결 · 건물 데이터 · 조직 고르기 · 조직 분리 점검 · 지역 설정 (부록 `17-appendix/`, 0-F 조직 조건 목록 [`17d`](./engineering/17-appendix/17d-org-scope-inventory.md) — 자동 생성) |
 
 ## Archive

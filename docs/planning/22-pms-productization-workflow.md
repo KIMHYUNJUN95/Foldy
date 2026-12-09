@@ -152,7 +152,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [x] 0-G G1 회사 권한 · 세션 — 구현(작업 트리 `pms-0g1` · 마이그레이션 `202612080401` · 운영자 이전 SQL ① · ②) · 독립 검사 3번(코드 리뷰 · RLS · 로컬 DB 실제 역할) 통과 2026-12-09 · 전체 test 7297 통과 · lint 0 오류 · build 성공. 결정 G-D1 고침 · G-D8 · D1 · D2. **커밋 `814e4998` · main 푸시 · Vercel 성공 · 운영 적용 끝 2026-12-09**(17e §10 순서: 0401 → SQL ① 개인 부여 287줄 → 배포 · Haru 확인 → SQL ② 운영자 7명 끔 · 활동 로그 7줄, 남은 운영자 1명 — 사용자 대시보드)
 - [x] 0-G G2 DB 차단 — **운영 반영 끝 2026-12-09**(코드 `e112f114` main 푸시 · Vercel 성공 · 운영 마이그레이션 `202612090101` ~ `0108` 대시보드 적용 · 읽기 전용 확인 「after」): `has_capability` G-D1(운영자 + 활성 멤버 → 모든 키, 멤버 아닌 회사 없음) · `platform_bypass` false · 도우미 4 · 트리거 4 · `read_profile` · `selected_organization_ids` · 정책 110개 운영자 갈래 삭제(R-G2 쓰기 경로 확인 — 모두 service role). DB ↔ TS 256칸 0 어긋남. 독립 검사 고침 `0108`(read_profile 본인만 · 개인 지정 읽기 `permission.manage` · 회사 UPDATE 운영자 갈래 삭제). 운영자 회사 간 통과 제거 — KEEP(organizations SELECT 등) · REPLACE 8개는 G3 에서. 운영 확인: 운영자 갈래 정책 14개 · 목록 밖 0 · `platform_bypass` 기본 false · true 0줄 · 허용 밖 함수 0 · `read_profile` 본인만 · 적용 뒤 앱 오류 없음
 - [x] 0-G G3 비상 접근 DB · 운영용 함수 — **운영 반영 끝 2026-12-09**(코드 `99e3ce09` main 푸시 · Vercel 성공(foldy · foldy-checkin) · 운영 마이그레이션 `202612100101` ~ `0107` 사용자 대시보드 적용 · 읽기 전용 확인 모두 기대값 · 적용 뒤 앱 오류 없음): `platform_access_grants` · 함수 9 · SELECT 갈래 81(`0102` 28 = BREAKGLASS 26표 26 + storage · realtime, `0103` 53 = REMOVE 41표 — public 79 · 표 67, 비밀 칸 3표 제외 17e §4-5) · REPLACE 8(정책 삭제 5 · 회사 권한으로 다시 3 · `ops_*` 4) · 남은 운영자 갈래 KEEP 6 · 확인 `scripts/dev/0g-g3-apply-check.sql` after · 로컬 §12 시험 36단계(+ 전무 승인 · 닫기 거절 3단계) 통과. pms-plan 고침 Q7(`0107` beds24 · 가격 표 권한 회수) · Q8(승인자 owner 만) · Q9(DB 한국어 없음 · `metadata.actor_kind`) · Q10(initplan 갈래) · Q11(문서) 반영. 독립 검사 2차 R2(비밀 칸 3표 갈래 제외) · R3(요청 24시간 5번 `PA429` · 화면 기록 입력 확인 · 10분 중복 막기) · R4(지원 묶음 = owner 기본 − 민감 키 + 비밀 경로 차단, 17e §6-2) · R5(grant 표 TRIGGER · REFERENCES 회수) 반영 · 확인 21줄 after · 로컬 시험 48단계. **G5 후보(R6)**: KEEP `beds24_sync_locks` 「platform admins can manage sync locks」(ALL — grant 없이 어느 회사 잠금이든 바꿈/지움)를 service role 로 옮기고 정책 삭제. TS 쪽(지원 보기 · 쓰기 가드)은 같은 브랜치 별도 에이전트. 남은 것: 독립 검사 · pms-plan 판정 · 운영 적용(허락 뒤)
-- [ ] 0-G G4 Foldy 안내 · G5 화면(시안 먼저)
+- [ ] 0-G G4 Foldy 안내 → (0-J 2차) → G5 화면(시안 먼저) — 순서 고침 2026-12-09(사용자: 역할을 바꾼 뒤 콘솔 화면)
 
 **0-A 작은 버그 · 설정** (소~중 · Sonnet)
 > 2026-12-02 나눔(구현 세션 foldy-f7 제안, 기획 · 검토 세션 승인): **0-A-1** = 최소 숙박 버그 · 크론 주소 남은 확인 · AI 지시문 조직 데이터(`ai_business_description`) · `organization_settings` 표 + AI 한도 · 번역 장부 조직별 · 채용 `recruit_ingest_enabled` · 전역 스위치 3개 → 조직 설정(env 는 비상 정지, 둘 다 켜져야 동작). **0-A-2** = Slack 웹훅 → `organization_secret_refs` + Vault + 「Slack 주소 넣기」 화면(시안 · 3폭 검사 필요). 마이그레이션 번호는 202612020007~.
@@ -292,7 +292,9 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
   ① 고정 3단계(어드민 · 매니저 · 스태프) + 회사가 이름 붙여 만드는 권한 묶음(지금 권한 키 위의 템플릿, 「청소 담당」「CS 담당」 같은 일 구분은 여기로)
   ② 아르바이트는 역할에서 떼어 「고용 형태」(정직원 · 아르바이트 — 급여 · 근태 속성)로 분리
   ③ 순서: G2 는 계속 · 설계 문서를 지금 쓰고(17f) 구현은 G2 · G3 운영 반영 뒤. Haru 의 지금 7역할은 같은 권한의 회사 묶음으로 옮겨 권한이 바뀌지 않게
-  · 설계 `docs/engineering/17-appendix/17f-0J-roles.md` 컨펌(J-D1~D4 결정 끝) · 조각 J1 DB 확장 → J2 Haru 옮기기 → J3 앱 판정 → J4 RLS 30 → J5 화면(시안 먼저) → J6 정리
+  · **고침(사용자 2026-12-09) J-D5 ~ J-D8**: Haru 도 묶음 없이 3단계 + 개인 부여 · 화면 이름 개발자 · 어드민 · 매니저 · 스태프 4개(「관리자」 안 씀) · 개발자 계정은 「개발자」로만 표시 · 「관리자 웹」 → 대시보드 · 순서 G4 → 0-J 2차 → G5
+  · **첫 일(J-D9): 3단계 기본 권한 표 확정** — 권한 키 × 어드민 · 매니저 · 스태프 추천안 → 사용자 확정(발주 처리자 · 공지 작성 포함) → 그 뒤 J1
+  · 설계 `docs/engineering/17-appendix/17f-0J-roles.md` 컨펌(J-D1~D9 결정 끝) · 조각 J1 DB 확장 → J2 Haru 옮기기 → J3 앱 판정 → J4 RLS 30 → J5 화면(시안 먼저) → J6 정리
 - [ ] (0-J 남은 것) 문서 문장 속 「대표」 단독 사용 약 80곳(주로 43 · 44 · 57 · 17 · 28) — 문맥 보고 정리 · 테스트 이름 · 주석의 대표 · 전무(사용자에게 안 보임, 급하지 않음)
 
 **0단계 끝 확인**

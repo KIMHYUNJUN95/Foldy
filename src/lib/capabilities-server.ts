@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import {
   CAPABILITY_KEYS,
-  evaluateCapability,
+  capabilityAllowed,
   type Capability,
   type CapabilityEffect,
 } from "@/config/capabilities";
@@ -71,15 +71,18 @@ type CapabilityInput = {
 export function computeCapabilities(
   role: Role,
   overrides: readonly ActiveOverride[],
-  /** 활성 플랫폼 운영자 — DB `has_capability` 플랫폼 갈래와 같은 답(0-G G1, G2 에서 함께 끔). */
+  /**
+   * 활성 플랫폼 운영자 — `role` 이 그 회사 활성 멤버십 역할일 때만 넘긴다(부르는 쪽이 멤버십을 확인한 뒤). 운영자 + 멤버면 모든 키
+   * (0-G G2 · G-D1 고침, DB `has_capability` 와 같은 규칙 — 판정은 `capabilityAllowed` 하나).
+   */
   platformOperator = false,
 ): Capability[] {
   const granted = new Set(overrides.filter((o) => o.effect === "grant").map((o) => o.permission_key));
   const denied = new Set(overrides.filter((o) => o.effect === "deny").map((o) => o.permission_key));
   return CAPABILITY_KEYS.filter((capability) =>
-    evaluateCapability({
+    capabilityAllowed({
       capability,
-      role,
+      orgRole: role,
       granted: granted.has(capability),
       denied: denied.has(capability),
       platformOperator,
@@ -100,11 +103,31 @@ export function isActiveOverrideRow(row: { expires_at: string | null }, now = Da
  */
 export const resolveCapabilities = cache(
   async (input: CapabilityInput): Promise<Capability[]> => {
-    const overrides = await loadActiveOverrides(input.organizationId, input.userId);
-    if (!overrides) return [];
-    return computeCapabilities(input.role, overrides);
+    // `input.role` 은 그 회사 활성 멤버십 역할(부르는 쪽이 확인). 운영자 여부는 서버가 platform_admins 에서 직접 읽는다 — 운영자 + 멤버면
+    // 모든 키(0-G G2, DB `has_capability` 와 같음). 둘 중 하나라도 못 읽으면 권한 없음.
+    const [overrides, operator] = await Promise.all([
+      loadActiveOverrides(input.organizationId, input.userId),
+      isActivePlatformOperator(input.userId),
+    ]);
+    if (!overrides || operator === null) return [];
+    return computeCapabilities(input.role, overrides, operator);
   },
 );
+
+/** 활성 플랫폼 운영자인가(platform_admins.is_active). 읽기 실패면 `null` — 부르는 쪽은 권한을 주지 않는다. */
+const isActivePlatformOperator = cache(async (userId: string): Promise<boolean | null> => {
+  const { data, error } = await getSupabaseServiceClient()
+    .from("platform_admins")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (error) {
+    console.error("[capabilities] platform operator read failed:", error.message);
+    return null;
+  }
+  return Boolean(data);
+});
 
 /** 단건 판정. 내부적으로 같은 캐시를 타므로 여러 번 불러도 조회는 1회다. */
 export async function can(input: CapabilityInput, capability: Capability): Promise<boolean> {
@@ -131,7 +154,7 @@ export const memberCapabilities = cache(
       loadActiveOverrides(organizationId, userId),
     ]);
     const row = m.data as { role: string; status: string } | null;
-    // 0-G G1: 역할은 늘 그 회사의 멤버십 역할 — 운영자라도 멤버가 아니면 권한 없음. 운영자 통과는 `platformBypass` 키에서만(G2 까지).
+    // 0-G G2: 역할은 늘 그 회사의 멤버십 역할 — 운영자라도 멤버가 아니면 권한 없음. 운영자 + 활성 멤버면 모든 키(`capabilityAllowed`).
     const role: Role | null = row?.status === "active" ? (row.role as Role) : null;
     // 멤버십 · 운영자 행 읽기가 실패해도 권한 없음으로 본다.
     if (pa.error || m.error || !overrides) return [];
@@ -139,10 +162,13 @@ export const memberCapabilities = cache(
   },
 );
 
-/** 이 키를 가진 활성 멤버의 id — 알림 받는 사람 고르기(보이는 범위는 넓히지 않는다). 멤버십 역할 + 부여/차단으로 센다. */
+/**
+ * 이 키를 가진 활성 멤버의 id — 알림 받는 사람 고르기(보이는 범위는 넓히지 않는다). 멤버십 역할 + 부여/차단 + **그 회사 활성 멤버인
+ * 플랫폼 운영자**(모든 키, 0-G G2 — DB `has_capability` 와 같은 판정 `capabilityAllowed`)로 센다.
+ */
 export async function memberIdsWithCapability(organizationId: string, capability: Capability): Promise<string[]> {
   const service = getSupabaseServiceClient();
-  const [mRes, oRes] = await Promise.all([
+  const [mRes, oRes, pRes] = await Promise.all([
     service.from("memberships").select("user_id, role").eq("organization_id", organizationId).eq("status", "active"),
     service
       .from("membership_permission_overrides")
@@ -150,22 +176,28 @@ export async function memberIdsWithCapability(organizationId: string, capability
       .eq("organization_id", organizationId)
       .eq("permission_key", capability)
       .is("revoked_at", null),
+    service.from("platform_admins").select("user_id").eq("is_active", true),
   ]);
-  // 차단 행을 못 읽으면 막아 둔 사람에게 알림이 가므로 아무에게도 보내지 않는다.
-  if (mRes.error || oRes.error) {
-    console.error("[capabilities] memberIdsWithCapability read failed:", (mRes.error ?? oRes.error)?.message);
+  // 차단 · 운영자 행을 못 읽으면 판정이 DB 와 어긋나므로 아무에게도 보내지 않는다.
+  if (mRes.error || oRes.error || pRes.error) {
+    console.error(
+      "[capabilities] memberIdsWithCapability read failed:",
+      (mRes.error ?? oRes.error ?? pRes.error)?.message,
+    );
     return [];
   }
   const overrides = ((oRes.data ?? []) as { user_id: string; effect: string; expires_at: string | null }[]).filter(
     (r) => isActiveOverrideRow(r),
   );
+  const operators = new Set(((pRes.data ?? []) as { user_id: string }[]).map((r) => r.user_id));
   return ((mRes.data ?? []) as { user_id: string; role: string }[])
     .filter((m) =>
-      evaluateCapability({
+      capabilityAllowed({
         capability,
-        role: m.role as Role,
+        orgRole: m.role as Role,
         granted: overrides.some((r) => r.user_id === m.user_id && r.effect === "grant"),
         denied: overrides.some((r) => r.user_id === m.user_id && r.effect === "deny"),
+        platformOperator: operators.has(m.user_id),
       }),
     )
     .map((m) => m.user_id);

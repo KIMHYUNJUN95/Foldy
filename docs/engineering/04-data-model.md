@@ -3097,3 +3097,8 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 가짜 회사 `"platform"` 없앰 — 앱 어디서도 회사 id 로 문자열 `"platform"` 을 쓰지 않는다(가드 테스트). `platform_admins` 는 그대로(G2 · G3 에서 다시 봄).
 - 운영자 이전: ① 개인 부여(`membership_permission_overrides`, `reason` = 「0-G 운영자 분리 …」, 부여자 = 남길 운영자) → ② `platform_admins.is_active = false`
   + `audit_logs` `member.platform_operator_off`(회사마다 한 줄). 문서 07 「플랫폼 운영자」.
+
+## 2026-12-09 0-G G2 — `capability_policies.platform_bypass` 끔 (`202612090101` ~ `0108`, 로컬만 적용 · 운영 적용 대기)
+
+- `capability_policies.platform_bypass`: 모든 줄 `false` · 기본값 `false`(예전 기본값 없음). `has_capability` 가 더는 읽지 않는다 — 칼럼은 다음 정리 때 삭제(17e §5). 표 · 칼럼 모양은 그대로라 `src/types/database.ts` 변경 없음.
+- 함수 동작 변경(모양 그대로): `has_capability` · `read_profile` · `selected_organization_ids` · 도우미 4 · 트리거 함수 4 에서 운영자 통과 삭제. `read_profile` 은 본인만(`0108`). 정책 111개의 운영자 갈래 삭제(`0108` 의 `organizations` UPDATE 포함) — 자세한 것은 `05-rls-permissions.md` 「0-G G2」.

@@ -15,7 +15,6 @@ import {
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import { capabilityGroupOf, groupPermissionRows } from "@/config/capability-groups";
-import { isOrgTopAdmin, officeAdminAssignableRoles, organizationRoles, type Role } from "@/config/roles";
 import { haptic } from "@/lib/haptics";
 import { settleAction } from "@/lib/settle-action";
 import { formatPhoneDisplay, phoneHref } from "@/lib/phone-format";
@@ -89,13 +88,11 @@ function errorText(code: string | undefined, dict: Dict): string {
 export function MobileMemberDetail({
   panel,
   locale,
-  actorRole,
   shiftSlot,
   payrollSlot,
 }: {
   panel: MemberPanelVM;
   locale: Locale;
-  actorRole: string;
   /** 「시프트」 줄(배정 권한이 있을 때만 서버가 그려 넘긴다 — docs/product/37 「4-6」). */
   shiftSlot?: React.ReactNode;
   /** 「급여 설정」 구역(`wages.manage` 가 있을 때만 서버가 그려 넘긴다 — docs/product/39 §3-A). */
@@ -168,9 +165,8 @@ export function MobileMemberDetail({
     });
   }
 
-  const roleOptions = (isOrgTopAdmin(actorRole as Role) ? organizationRoles : officeAdminAssignableRoles).map(
-    (value) => value as string,
-  );
+  // 줄 수 있는 역할은 서버가 계산(`panel.assignableRoles` = 서버 `canAssignRole` 과 같은 판정, 0-G G2).
+  const roleOptions = panel.assignableRoles.map((value) => value as string);
   if (!roleOptions.includes(role)) roleOptions.unshift(role);
 
   function changeRole(next: string) {

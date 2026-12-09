@@ -11,7 +11,7 @@ type OrgRoleMap = Map<string, OrganizationRole>;
 
 /**
  * target_scope / target_roles 기준으로 사용자에게 보이는 공지만 반환한다.
- * 플랫폼 운영자(`session.user.platformOperator`, 0-G G1 — 예전 developer_super_admin 역할)는 모든 필터를 건너뛴다.
+ * 운영자 따로 통과 없음(0-G G2) — 운영자도 그 회사 멤버십 역할로만 본다(DB 공지 읽기 정책과 같음).
  * 전체 대상 공지는 멤버십이 있으면 충분하다.
  * 역할 대상 공지는 해당 조직에서의 사용자 역할이 target_roles 에 있어야 한다.
  */
@@ -22,11 +22,9 @@ export function filterAnnouncementsByTargetVisibility<
   >,
 >(
   announcements: T[],
-  isPlatformAdmin: boolean,
   membershipRoleByOrgId: OrgRoleMap,
 ): T[] {
-  if (isPlatformAdmin) return announcements;
-
+  // 0-G G2: 운영자 따로 통과 없음 — DB 공지 읽기 정책처럼 그 회사 멤버십(역할)으로만.
   return announcements.filter((a) => {
     const userRole = membershipRoleByOrgId.get(a.organization_id);
     if (!userRole) return false;

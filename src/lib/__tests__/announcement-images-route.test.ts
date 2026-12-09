@@ -13,7 +13,7 @@ type AnnRow = {
 const state = vi.hoisted(() => ({
   session: null as null | {
     organization: { id: string };
-    user: { id: string; role: string };
+    user: { id: string; role: string; platformOperator?: boolean };
     capabilities: string[];
   },
   signedPaths: [] as string[],
@@ -192,6 +192,26 @@ describe("GET /api/announcement-images/[...path]", () => {
       expect((await get(PATH)).status).toBe(403);
       expect(state.signedPaths).toEqual([]);
     });
+  });
+
+  it("0-G G2 — 운영자여도 권한 키 · 대상이 아니면 403(운영자 따로 통과 없음)", async () => {
+    const operator = (caps: string[] = []) => {
+      state.session = { organization: { id: ORG }, user: { id: "op", role: "part_time_staff", platformOperator: true }, capabilities: caps };
+    };
+    state.announcements = [announcement({ target_scope: "roles", target_roles: ["office_admin"] })];
+    operator();
+    expect((await get(PATH)).status).toBe(403);
+    state.announcements = [announcement({ status: "draft" })];
+    operator();
+    expect((await get(PATH)).status).toBe(403);
+    state.announcements = [];
+    operator();
+    expect((await get(PATH)).status).toBe(403);
+    expect(state.signedPaths).toEqual([]);
+    // 운영자 멤버는 세션 권한 목록에 모든 키가 들어 있어 키로 통과한다.
+    state.announcements = [announcement({ status: "draft" })];
+    operator(["announcement.manage"]);
+    expect((await get(PATH)).status).toBe(302);
   });
 
   it("파일이 없거나 서명 실패 → 404", async () => {

@@ -6,6 +6,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({}) 
 vi.mock("@/lib/capabilities-server", () => ({ memberCapabilities: async () => [] }));
 
 import { canSeeConsoleAnnouncement } from "@/lib/admin-announcements";
+import { filterAnnouncementsByTargetVisibility } from "@/lib/announcements";
 import { deleteAnnouncementNotifications } from "@/lib/notifications/create";
 
 /**
@@ -60,7 +61,7 @@ describe("공지 보강 마이그레이션", () => {
 
 describe("콘솔에 보일 공지", () => {
   const me = "u-me";
-  const viewer = (caps: string[], isPlatformAdmin = false) => ({ isPlatformAdmin, userId: me, caps });
+  const viewer = (caps: string[]) => ({ userId: me, caps });
 
   it("게시 중은 누구나", () => {
     expect(canSeeConsoleAnnouncement({ status: "published", created_by_user_id: "other" }, viewer(["admin_web.access"]))).toBe(true);
@@ -69,7 +70,9 @@ describe("콘솔에 보일 공지", () => {
     for (const status of ["draft", "archived"] as const) {
       expect(canSeeConsoleAnnouncement({ status, created_by_user_id: "other" }, viewer(["admin_web.access", "announcement.create"]))).toBe(false);
       expect(canSeeConsoleAnnouncement({ status, created_by_user_id: "other" }, viewer(["announcement.manage"]))).toBe(true);
-      expect(canSeeConsoleAnnouncement({ status, created_by_user_id: "other" }, viewer([], true))).toBe(true);
+      // 0-G G2 — 운영자 따로 통과 없음: 판정 재료는 권한 키뿐(운영자 멤버는 memberCapabilities 가 이미 모든 키를 준다).
+      const operatorLike = { isPlatformAdmin: true, userId: me, caps: [] } as unknown as Parameters<typeof canSeeConsoleAnnouncement>[1];
+      expect(canSeeConsoleAnnouncement({ status, created_by_user_id: "other" }, operatorLike)).toBe(false);
     }
   });
   it("내 초안은 보인다", () => {
@@ -105,5 +108,19 @@ describe("deleteAnnouncementNotifications", () => {
       deleteAnnouncementNotifications({ from: () => chain } as never, { organizationId: "o", announcementId: "a" }),
     ).resolves.toBeUndefined();
     spy.mockRestore();
+  });
+});
+
+describe("0-G G2 — 공지 대상 판정에 운영자 따로 통과 없음", () => {
+  const rows = [
+    { organization_id: "org-a", target_scope: "everyone" as const, target_roles: [] as "office_admin"[] },
+    { organization_id: "org-a", target_scope: "roles" as const, target_roles: ["office_admin" as const] },
+  ];
+  it("그 회사 멤버십이 없으면 아무것도(운영자여도)", () => {
+    expect(filterAnnouncementsByTargetVisibility(rows, new Map())).toEqual([]);
+  });
+  it("멤버면 전체 대상 + 내 역할 대상", () => {
+    expect(filterAnnouncementsByTargetVisibility(rows, new Map([["org-a", "staff" as const]]))).toHaveLength(1);
+    expect(filterAnnouncementsByTargetVisibility(rows, new Map([["org-a", "office_admin" as const]]))).toHaveLength(2);
   });
 });

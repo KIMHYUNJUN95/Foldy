@@ -5,6 +5,14 @@
 > **0-G G1 (2026-12-08) 덧붙임:** 이 문서의 `developer_super_admin` · 「개발자」 갈래는 **옛 동작**이다. 이제 역할 이름 `developer_super_admin` 은
 > 회사 권한을 주지 않고, 플랫폼 운영자는 세션 `platformOperator`(`platform_admins`)로만 판정한다(`evaluateCapability` 의
 > `platformOperator && platformBypass` — G2 에서 DB 쪽도 정리). `developerOnly`(사용자 관리 위임)는 **그 회사 어드민(owner) 또는 그 회사 활성 멤버인 운영자만** 주고 거둔다(Q4 2026-12-08 · G1 항목 9 2026-12-09 — 전무 · 위임받은 사람 불가, 판정 `canDelegateOwnerOnlyKeys`).
+> **0-G G2 (2026-12-09) 덧붙임:** `platformBypass` 통과는 없어졌다. 판정은 순수 함수 `capabilityAllowed({ capability, orgRole, granted, denied, platformOperator })`
+> (`src/config/capabilities.ts`) 하나 — 멤버십 없음 → 거부, **활성 운영자 + 그 회사 활성 멤버 → 모든 키**(차단 무시, G-D1 고침), 그 밖엔
+> 역할 기본 + 개인 부여 − 개인 차단(대표 · 전무 차단 면역). 멤버가 아닌 회사에서는 운영자라는 사실이 아무것도 주지 않는다(비상 접근은 G3).
+> 사례표 `src/lib/__tests__/g2-capability-parity-cases.ts`(DB `has_capability` 와 같은 답).
+> 같은 판정이 대상 사람 권한 패널(`resolveCapabilities` — 대상의 운영자 여부를 서버가 `platform_admins` 에서 읽음) · 알림 받는 사람
+> (`memberIdsWithCapability` — 그 회사 멤버인 운영자 포함)에도 쓰인다. 공지(콘솔 · 액션 · 사진 라우트 · 대상 판정)의 운영자 따로 통과는 없어졌다 —
+> 권한 키 · 멤버십 역할로만(DB 공지 정책과 같음). 차단 면역은 `owner` · 전무뿐(`developer_super_admin` 면역 없앰, DB 와 같음). 역할 고르기 화면은
+> 서버가 계산한 `panel.assignableRoles`(= `canAssignRole`, `rolesAssignableBy`)를 쓴다.
 > 옮긴 자리 표: `docs/engineering/05-rls-permissions.md` 「2026-12-08 0-G G1」.
 
 

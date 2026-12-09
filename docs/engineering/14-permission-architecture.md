@@ -3,6 +3,14 @@
 > **0-G G1 (2026-12-08) 덧붙임:** 이 문서의 `developer_super_admin` · 「개발자」 갈래는 **옛 동작**이다. 이제 역할 이름 `developer_super_admin` 은
 > 회사 권한을 주지 않고, 플랫폼 운영자는 세션 `platformOperator`(`platform_admins`)로만 판정한다(`evaluateCapability` 의
 > `platformOperator && platformBypass` — G2 에서 DB 쪽도 정리). `developerOnly`(사용자 관리 위임)는 **그 회사 대표(owner)만** 주고 거둔다(Q4 2026-12-08 — 전무 · 위임받은 사람 불가, 운영자라는 사실은 힘 없음).
+> **0-G G2 (2026-12-09) 덧붙임:** `platformBypass` 통과는 없어졌다. 판정은 순수 함수 `capabilityAllowed({ capability, orgRole, granted, denied, platformOperator })`
+> (`src/config/capabilities.ts`) 하나 — 멤버십 없음 → 거부, **활성 운영자 + 그 회사 활성 멤버 → 모든 키**(차단 무시, G-D1 고침), 그 밖엔
+> 역할 기본 + 개인 부여 − 개인 차단(대표 · 전무 차단 면역). 멤버가 아닌 회사에서는 운영자라는 사실이 아무것도 주지 않는다(비상 접근은 G3).
+> 사례표 `src/lib/__tests__/g2-capability-parity-cases.ts`(DB `has_capability` 와 같은 답).
+> 같은 판정이 대상 사람 권한 패널(`resolveCapabilities` — 대상의 운영자 여부를 서버가 `platform_admins` 에서 읽음) · 알림 받는 사람
+> (`memberIdsWithCapability` — 그 회사 멤버인 운영자 포함)에도 쓰인다. 공지(콘솔 · 액션 · 사진 라우트 · 대상 판정)의 운영자 따로 통과는 없어졌다 —
+> 권한 키 · 멤버십 역할로만(DB 공지 정책과 같음). 차단 면역은 `owner` · 전무뿐(`developer_super_admin` 면역 없앰, DB 와 같음). 역할 고르기 화면은
+> 서버가 계산한 `panel.assignableRoles`(= `canAssignRole`, `rolesAssignableBy`)를 쓴다.
 > 옮긴 자리 표: `docs/engineering/05-rls-permissions.md` 「2026-12-08 0-G G1」.
 
 
@@ -151,14 +159,17 @@ admin 페이지 14개의 게이트를 전수 확인한 결과:
 — 예전엔 개인 부여만 봤다). 개인 부여(위임)는 그 회사 대표 또는 그 회사 활성 멤버인 운영자만(`developerOnly` 표시, Q4 2026-12-08 · G1 항목 9 — 예전엔 개발자만).
 
 **0-G G1 (2026-12-08, 항목 9 안 C 2026-12-09) — 메뉴 = 화면 문 = 액션, 순수 판정 하나.** `actorCanOpenUserManagement` 는 지웠다.
-판정은 `canManageUsersInOrg({ orgRole, granted, platformOperator })`(`src/lib/user-management-gate.ts`, 서버 전용 import 없음) 하나다 —
-그 회사 활성 멤버십 역할(대표 · 전무 기본) + 그 회사 `user.manage` 개인 부여, 또는 **그 회사 활성 멤버인 플랫폼 운영자**(G-D1 고침:
+판정은 `canManageUsersInOrg({ orgRole, granted, denied, platformOperator })`(`src/lib/user-management-gate.ts`, 서버 전용 import 없음 — 속은 `capabilityAllowed`, G2) 하나다 —
+그 회사 활성 멤버십 역할(대표 · 전무 기본) + 그 회사 `user.manage` 개인 부여 − 개인 차단(G2, 대표 · 전무 면역), 또는 **그 회사 활성 멤버인 플랫폼 운영자**(G-D1 고침:
 운영자는 활성 멤버 회사 안에서 모든 키). 멤버십이 없으면 운영자여도 · 부여가 있어도 false. 쓰는 곳 셋:
 ① 메뉴 — `src/config/navigation.ts` `canSeeGatedNavItem`(사이드바 · 모바일 메뉴의 `user.manage` 줄, 세션 역할 · `platformOperator` ·
 capabilities 의 키를 부여 상태로) ② 화면 문 — `/admin/users` · `/mobile/users` 와 하위 화면 ③ 서버 액션 — ②③은
 `actorCanManageUsersInOrg(세션 회사)`(`src/lib/user-management-access.ts`)가 그 회사 멤버십 · `platform_admins.is_active` 를 DB 에서
 다시 읽어 같은 함수에 넘긴다. 세션은 늘 멤버십 회사 하나라(멤버십 없는 운영자는 `/ops`) 메뉴와 문이 갈라지지 않는다.
-테스트 `user-management-gate.test.ts` · `users-hardening.test.ts`. `platformBypass` 는 손대지 않았다(G2 몫).
+테스트 `user-management-gate.test.ts` · `users-hardening.test.ts`.
+**G2(2026-12-09):** 권한 표(개인 부여 · 차단) · 보호 대상(대표급) 변경 · 모든 역할 지정 · 다른 회사에도 속한 사람 잠금 풀기의 문도
+`actsAsOrgTopAdmin({ orgRole, platformOperator })` 로 넓혔다 — 그 회사 대표 · 전무 **또는 그 회사 활성 멤버인 운영자**. 서버는
+`actorActsAsTopAdminInOrg`(`readActorInOrg` 가 `memberships` · `platform_admins.is_active` 를 다시 읽음), 화면은 세션 값으로 같은 함수.
 
 **`user.manage` 는 대표급 · 개발자 계정에 닿지 않는다(2026-10-19).** 위임받은 사람이 owner · 전무를
 정지 · 강등 · 삭제할 수 있으면 위임이 곧 권한 상승이다. 사용자 콘솔의 모든 변경 액션은
@@ -293,7 +304,7 @@ order_processor: {
 | `individualGrant` | 개인에게 추가 부여할 수 있는가 |
 | `individualDeny` | 역할로 받은 것을 개인에게서 뺄 수 있는가 |
 | `asksExpiry` | 켤 때 기한을 묻는가(2026-10-20 전 이름 `requiresExpiry` = 기한 필수. 지금은 무기한도 고를 수 있다) |
-| `platformBypass` | 플랫폼 운영자(세션 `platformOperator`, 0-G G1 — 예전엔 `developer_super_admin` 역할)가 통과하는가 |
+| `platformBypass` | **G2(2026-12-09)부터 판정에 쓰지 않음** — 시드 대조용으로만 남음. 운영자는 그 회사 활성 멤버면 모든 키(`capabilityAllowed`) |
 | `systemOnly` | 관리 화면에 **노출조차 하지 않는다**(권한 관리 자체) |
 
 **기존 결정과의 관계.** `27-permission-override-workflow.md` 는 「모든 부여에 기한 필수, 무기한
@@ -322,7 +333,7 @@ can(user, cap) =
 
 | 규칙 | 이유 |
 | --- | --- |
-| `owner` · `senior_managing_director` · `developer_super_admin` 에게는 **차단을 걸 수 없다** | 소유자를 잠그면 되돌릴 사람이 없다 |
+| `owner` · `senior_managing_director` 에게는 **차단을 걸 수 없다**(G2 — `developer_super_admin` 면역 없앰, DB `has_capability` 와 같음) | 소유자를 잠그면 되돌릴 사람이 없다 |
 | **자기 자신에게 부여·차단 불가** | 이미 DB 제약으로 존재(`no_self_grant`). 차단에도 같이 적용 |
 | 권한 관리 자체(`permission.manage`)는 **개인 부여·차단 대상이 아니다** | 관리 권한을 개인 지정으로 뺏고 주면 잠금 사고가 난다. 역할로만 결정 |
 
@@ -433,7 +444,7 @@ using (has_capability(organization_id, (select auth.uid()), 'job_application.rea
 판정: 순수 함수 `canDelegateOwnerOnlyKeys({ orgRole, platformOperator })`(`src/lib/user-management-gate.ts`) 하나 — 그 회사 대표(owner),
 또는 그 회사 활성 멤버인 플랫폼 운영자(0-G G1 항목 9, 2026-12-09). 서버 `actorCanDelegateOwnerOnlyKeysInOrg`(`src/actions/users.ts`
 부여 · 회수, 대상 회사 = 세션 회사, 멤버십 · `platform_admins` 를 DB 에서 다시 읽음) · 화면(`user-management-data.ts`)이 같은 함수.
-전무 · 위임받은 사람은 못 준다. G2 가 운영자+활성 멤버 규칙(DB `has_capability`)으로 바꾼다. 사용자 관리 위임(`user.manage`)이
+전무 · 위임받은 사람은 못 준다. 운영자+활성 멤버 규칙은 G2 에서 DB `has_capability` 와 TS `capabilityAllowed` 가 같은 답을 낸다. 사용자 관리 위임(`user.manage`)이
 그렇다: 위임받은 사람이 다시 위임하면 권한이 무한히 번진다(2026-07-13 결정 「위임자는 재위임하지
 못한다」). 이 규칙은 **누가 가지는가가 아니라 누가 줄 수 있는가**의 규칙이라 판정식(`has_capability`)
 에는 들어가지 않고 서버 액션과 관리 화면에서만 본다. 부여와 **회수 양쪽**에 건다 — 부여만 막으면

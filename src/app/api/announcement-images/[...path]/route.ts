@@ -12,7 +12,7 @@ import type { Database } from "@/types/database";
  * 로그인 + **세션의 선택 회사 = 경로 첫 칸** + **그 공지(경로 둘째 칸)를 읽을 수 있는 사람**이면 5분짜리 서명 주소로 302.
  * 다른 회사 사진은 그 회사에 소속돼 있어도 403 — 회사를 바꾼 뒤에 연다(회사 바꾸기는 화면을 통째로 새로 읽는다).
  * 공지 읽기 판정은 기존 규칙을 그대로 쓴다(`canReadAnnouncementImages`): 게시 중 = 대상(`filterAnnouncementsByTargetVisibility`) 또는
- * 관리 콘솔을 쓰는 사람, 임시 저장 · 보관 = `canSeeConsoleAnnouncement`(작성자 · `announcement.manage` · 플랫폼 관리자), 줄이 아직 없음
+ * 관리 콘솔을 쓰는 사람, 임시 저장 · 보관 = `canSeeConsoleAnnouncement`(작성자 · `announcement.manage`), 줄이 아직 없음
  * (작성 중 미리 보기) = `announcement.create`. 파일이 있는지는 권한 확인 전에 보지 않는다.
  * `?as=json` — 앱(Capacitor)은 서명 주소를 받아 앱 안 브라우저로 연다(`/api/request-images` 와 같은 규칙).
  * 문서: docs/engineering/05-rls-permissions.md 「2026-12-08 announcement-images 비공개 버킷」
@@ -71,8 +71,8 @@ type AnnouncementAccessRow = Pick<
  * 이 사람이 그 공지의 사진을 볼 수 있나 — 공지 화면들이 쓰는 판정을 그대로 모은다(새 규칙 없음).
  * - 게시 중: 대상 판정 `filterAnnouncementsByTargetVisibility`(src/lib/announcements.ts — 모바일 목록 · 상세 · RLS 읽기 정책과 같은 규칙)
  *   또는 관리 콘솔 사용자(`announcement.create` · `announcement.manage` — 콘솔은 게시 중 공지를 모두 보여 준다, admin-announcements.ts).
- * - 임시 저장 · 보관: `canSeeConsoleAnnouncement`(src/lib/admin-announcements.ts — 작성자 · `announcement.manage` · 플랫폼 관리자, RLS 와 같음).
- * - 줄이 아직 없음(작성 중 · 저장 전 미리 보기): `announcement.create`(올리기 권한과 같음) 또는 플랫폼 관리자.
+ * - 임시 저장 · 보관: `canSeeConsoleAnnouncement`(src/lib/admin-announcements.ts — 작성자 · `announcement.manage`, RLS 와 같음).
+ * - 줄이 아직 없음(작성 중 · 저장 전 미리 보기): `announcement.create`(올리기 권한과 같음). 운영자 따로 통과 없음(0-G G2).
  */
 async function canReadAnnouncementImages(
   service: ReturnType<typeof getSupabaseServiceClient>,
@@ -90,16 +90,16 @@ async function canReadAnnouncementImages(
     console.error("[announcement-images] announcement check failed", { code: error.code ?? null });
     return "error";
   }
-  const isPlatformAdmin = session.user.platformOperator; // 0-G G1 — 예전 역할 비교와 같은 사람
+  // 0-G G2: 운영자 따로 통과 없음 — 세션 권한 목록(운영자 멤버는 이미 모든 키)과 멤버십 역할로만.
   const caps = session.capabilities as readonly string[];
   const row = data as AnnouncementAccessRow | null;
-  if (!row) return isPlatformAdmin || caps.includes("announcement.create");
+  if (!row) return caps.includes("announcement.create");
   if (row.status === "published") {
     const roles = new Map([[organizationId, session.user.role as OrganizationRole]]);
-    if (filterAnnouncementsByTargetVisibility([row], isPlatformAdmin, roles).length > 0) return true;
+    if (filterAnnouncementsByTargetVisibility([row], roles).length > 0) return true;
     return caps.includes("announcement.create") || caps.includes("announcement.manage");
   }
-  return canSeeConsoleAnnouncement(row, { isPlatformAdmin, userId: session.user.id, caps });
+  return canSeeConsoleAnnouncement(row, { userId: session.user.id, caps });
 }
 
 export async function GET(request: NextRequest) {

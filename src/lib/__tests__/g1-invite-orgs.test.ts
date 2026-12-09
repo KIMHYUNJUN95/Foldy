@@ -14,7 +14,7 @@ vi.mock("@/lib/user-management-access", async () => {
       const db = state.db as { __memberships: Array<Record<string, unknown>>; __platformAdmins: Array<Record<string, unknown>> };
       const membership = db.__memberships.find((m) => m.user_id === userId && m.organization_id === orgId && m.status === "active");
       const platformOperator = db.__platformAdmins.some((p) => p.user_id === userId && p.is_active);
-      return canManageUsersInOrg({ orgRole: (membership?.role as never) ?? null, granted: false, platformOperator });
+      return canManageUsersInOrg({ orgRole: (membership?.role as never) ?? null, granted: false, denied: false, platformOperator });
     },
   };
 });

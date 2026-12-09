@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import type { OrganizationRole, Role } from "@/config/roles";
-import { officeAdminAssignableRoles, organizationRoles } from "@/config/roles";
+import { organizationRoles } from "@/config/roles";
+import { rolesAssignableBy } from "@/lib/user-management-gate";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession } from "@/lib/session";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
@@ -16,7 +17,11 @@ import {
   isCapability,
   type CapabilityEffect,
 } from "@/config/capabilities";
-import { actorCanDelegateOwnerOnlyKeysInOrg, actorCanManageUsersInOrg } from "@/lib/user-management-access";
+import {
+  actorActsAsTopAdminInOrg,
+  actorCanDelegateOwnerOnlyKeysInOrg,
+  actorCanManageUsersInOrg,
+} from "@/lib/user-management-access";
 import {
   authBanAction,
   canChangeTarget,
@@ -61,29 +66,21 @@ async function getMembership(membershipId: string, organizationId: OrganizationI
 }
 
 /**
- * 이 조직의 활성 owner/전무인가? **그 조직의 멤버십 역할만** 본다(2026-11-11) — 세션 · 첫 멤버십 역할(`actorRole`)은 다른
- * 조직 것일 수 있다. 전에는 첫 멤버십이 staff 면 대상 조직에서 대표여도 「대표 아님」으로 막혔다.
+ * 이 조직의 최상위 어드민처럼 다루나 — 그 조직의 활성 owner/전무, 또는 **그 조직 활성 멤버인 플랫폼 운영자**(0-G G2, 판정
+ * `actsAsOrgTopAdmin`). **그 조직의 멤버십 역할만** 본다(2026-11-11) — 세션 · 첫 멤버십 역할은 다른 조직 것일 수 있다. 운영자 여부는
+ * 클라이언트 값이 아니라 서버가 `platform_admins.is_active` 를 다시 읽는다(`readActorInOrg`).
  */
-async function isTopAdminInOrg(actorUserId: string, _actorRole: Role, organizationId: string) {
-  const { data } = await getSupabaseServiceClient()
-    .from("memberships")
-    .select("id")
-    .eq("user_id", actorUserId)
-    .eq("organization_id", organizationId)
-    .eq("status", "active")
-    .in("role", ["owner", "senior_managing_director"])
-    .maybeSingle();
-  return Boolean(data);
+async function isTopAdminInOrg(actorUserId: string, organizationId: string) {
+  return actorActsAsTopAdminInOrg(actorUserId, organizationId);
 }
 
-/** 대상 조직의 최상위 관리자(owner/전무). 급여 · 승인권자 · 예외 처리를 막는 관문(0-G G-D4 — 예전 개발자 예외 없앰). */
-async function canManagePermissions(actorUserId: string, actorRole: Role, membership: TargetMembership) {
-  return isTopAdminInOrg(actorUserId, actorRole, membership.organization_id);
+/** 대상 조직의 권한 표(개인 부여 · 차단)를 바꿀 수 있나 — 최상위 어드민 판정과 같다(0-G G-D4 · G2). */
+async function canManagePermissions(actorUserId: string, membership: TargetMembership) {
+  return isTopAdminInOrg(actorUserId, membership.organization_id);
 }
 
 function canAssignRole(actorIsTopAdmin: boolean, nextRole: OrganizationRole) {
-  if (actorIsTopAdmin) return true;
-  return (officeAdminAssignableRoles as readonly OrganizationRole[]).includes(nextRole);
+  return rolesAssignableBy(actorIsTopAdmin).includes(nextRole);
 }
 
 type ResolvedActor = {
@@ -94,12 +91,13 @@ type ResolvedActor = {
 
 /**
  * 보호 대상(대표급) 변경 게이트 — 사용자 콘솔의 모든 변경 액션이 부른다. `user.manage` 위임만으로는
- * 대표급을 바꿀 수 없다(판정: `canChangeTarget`). 0-G G-D1: 운영자도 멤버십 역할로만 보호된다.
+ * 대표급을 바꿀 수 없다(판정: `canChangeTarget`). 0-G G2: 그 회사 활성 멤버인 운영자는 최상위 어드민처럼 바꿀 수 있다(G-D1 고침).
+ * 대상 쪽은 운영자도 멤버십 역할로만 보호된다.
  */
 async function guardProtectedTarget(ctx: ResolvedActor): Promise<"protected_member" | null> {
   const lock = targetLock({ role: ctx.membership.role });
   if (!lock) return null;
-  const topAdminInOrg = await isTopAdminInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id);
+  const topAdminInOrg = await isTopAdminInOrg(ctx.actorUserId, ctx.membership.organization_id);
   return canChangeTarget({ topAdminInOrg }, lock) ? null : "protected_member";
 }
 
@@ -212,7 +210,7 @@ export async function setMemberRole(membershipId: string, role: string, expected
     return { ok: false, error: "forbidden" };
   }
   if (expectedRole !== undefined && expectedRole !== ctx.membership.role) return { ok: false, error: "stale" };
-  const actorIsTopAdmin = await isTopAdminInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id);
+  const actorIsTopAdmin = await isTopAdminInOrg(ctx.actorUserId, ctx.membership.organization_id);
   if (!canAssignRole(actorIsTopAdmin, role as OrganizationRole)) return { ok: false, error: "forbidden" };
   const blocked = (await guardProtectedTarget(ctx)) ?? (await guardLastOwner(ctx.membership, { role }));
   if (blocked) return { ok: false, error: blocked };
@@ -254,7 +252,7 @@ export async function unlockMemberLogin(membershipId: string): Promise<ActionRes
   // 잠금은 계정(이메일) 하나라 다른 조직에도 걸린다 — 다른 조직에도 속한 사람은 이 조직 대표급만 푼다.
   const otherOrgs = await countOtherOrgMemberships(ctx.membership, false);
   if (otherOrgs === null) return { ok: false, error: "save_failed" };
-  if (otherOrgs > 0 && !(await isTopAdminInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))) {
+  if (otherOrgs > 0 && !(await isTopAdminInOrg(ctx.actorUserId, ctx.membership.organization_id))) {
     return { ok: false, error: "protected_member" };
   }
 
@@ -371,7 +369,7 @@ export async function grantPermissionOverrideAction(input: {
 }): Promise<{ ok: boolean; error?: string; override?: MemberOverride }> {
   const ctx = await resolveActor(input.membershipId);
   if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(await canManagePermissions(ctx.actorUserId, ctx.actorRole, ctx.membership))) {
+  if (!(await canManagePermissions(ctx.actorUserId, ctx.membership))) {
     return { ok: false, error: "forbidden" };
   }
   const blocked = await guardProtectedTarget(ctx);
@@ -397,7 +395,7 @@ export async function grantPermissionOverrideAction(input: {
     expiresAt: input.expiresAt ?? null,
     // 차단 면역 판정에 대상자의 역할이 필요하다(owner·전무는 잠글 수 없다).
     targetRole: ctx.membership.role as Role,
-    // 대표 · 전무는 키 정책과 무관하게 켜고 끈다(2026-10-21). 이 액션은 이미 canManagePermissions(같은 셋)로 막혀 있다.
+    // 대표 · 전무(· 그 회사 멤버인 운영자)는 키 정책과 무관하게 켜고 끈다(2026-10-21 · G2). 이 액션은 이미 canManagePermissions(같은 셋)로 막혀 있다.
     actorBypassesKeyPolicy: true,
   });
   if (!result.ok) return { ok: false, error: result.error };
@@ -418,7 +416,7 @@ export async function revokePermissionOverrideAction(input: {
 }): Promise<ActionResult> {
   const ctx = await resolveActor(input.membershipId);
   if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(await canManagePermissions(ctx.actorUserId, ctx.actorRole, ctx.membership))) {
+  if (!(await canManagePermissions(ctx.actorUserId, ctx.membership))) {
     return { ok: false, error: "forbidden" };
   }
   const blocked = await guardProtectedTarget(ctx);

@@ -6,6 +6,7 @@ import {
   CAPABILITY_KEYS,
   assignableCapabilities,
   canBeDenied,
+  capabilityAllowed,
   capabilityPolicy,
   evaluateCapability,
   type Capability,
@@ -114,14 +115,25 @@ describe("판정식", () => {
     }
   });
 
+  it("0-G G2: 차단 면역은 owner · 전무뿐 — developer_super_admin 은 DB has_capability 처럼 차단된다", () => {
+    expect(canBeDenied("developer_super_admin")).toBe(true);
+    expect(
+      evaluateCapability({ capability: "user.manage", role: "developer_super_admin", granted: true, denied: true }),
+    ).toBe(false);
+  });
+
   it("0-G G1: 운영자 통과는 역할이 아니라 platformOperator 로만 — 개발자 역할 문자열만으로는 안 열린다", () => {
     // 세션 role 은 늘 멤버십 역할이다. 예전엔 role === developer_super_admin 이면 모든 키가 열렸다.
     expect(
       evaluateCapability({ capability: "user.manage", role: "developer_super_admin", granted: false, denied: false }),
     ).toBe(false);
+    // 0-G G2: 운영자 통과는 evaluateCapability 에 없다 — 멤버십까지 보는 capabilityAllowed 하나에만(g2-capability-parity.test.ts).
     expect(
-      evaluateCapability({ capability: "user.manage", role: "staff", granted: false, denied: true, platformOperator: true }),
+      capabilityAllowed({ capability: "user.manage", orgRole: "staff", granted: false, denied: true, platformOperator: true }),
     ).toBe(true);
+    expect(
+      capabilityAllowed({ capability: "user.manage", orgRole: null, granted: false, denied: false, platformOperator: true }),
+    ).toBe(false);
   });
 
   // 2026-10-21 — 개발자 예외: 부여 · 차단 행은 키 정책(individualGrant · individualDeny)과 무관하게 판정에 든다.
@@ -201,31 +213,25 @@ describe("판정식", () => {
       expect(smd, `${capability}`).toBe(owner);
     }
   });
-  it("플랫폼 운영자는 G2 전까지 모든 권한을 갖는다(DB has_capability 와 같은 답)", () => {
-    // 사용자 결정(2026-09-10): 「개발자는 모든 권한이 당연히 전부 있어야 한다.」
-    // 새 권한 키를 추가하면서 platformBypass 를 빠뜨리면 여기서 걸린다.
+  it("G2: 플랫폼 운영자는 그 회사 활성 멤버일 때만 모든 권한을 갖는다(DB has_capability 와 같은 답)", () => {
+    // G-D1 고침(2026-12-09): 소속 회사 안에서는 모든 키 · 차단도 무시. 멤버가 아니면 아무 키도 없다(비상 접근은 G3).
     for (const capability of CAPABILITY_KEYS) {
       expect(
-        evaluateCapability({
-          capability,
-          role: "staff",
-          granted: false,
-          denied: false,
-          platformOperator: true,
-        }),
-        `${capability}`,
+        capabilityAllowed({ capability, orgRole: "staff", granted: false, denied: true, platformOperator: true }),
+        `${capability} (member, denied)`,
       ).toBe(true);
-      // 차단으로도 운영자를 잠글 수 없다 — DB 플랫폼 갈래가 차단보다 앞선다(G2 에서 TS · DB 함께 끔).
       expect(
-        evaluateCapability({
-          capability,
-          role: "staff",
-          granted: false,
-          denied: true,
-          platformOperator: true,
-        }),
-        `${capability} (denied)`,
-      ).toBe(true);
+        capabilityAllowed({ capability, orgRole: null, granted: true, denied: false, platformOperator: true }),
+        `${capability} (non-member)`,
+      ).toBe(false);
+    }
+  });
+  it("G2: platformBypass 는 아무도 통과시키지 않는다 — 운영자가 아닌 직원은 역할 · 부여 · 차단대로", () => {
+    for (const capability of CAPABILITY_KEYS) {
+      expect(
+        capabilityAllowed({ capability, orgRole: "part_time_staff", granted: false, denied: false, platformOperator: false }),
+        capability,
+      ).toBe(evaluateCapability({ capability, role: "part_time_staff", granted: false, denied: false }));
     }
   });
   it("통과가 꺼진 키에서도 개발자는 일반 규칙으로 판정된다", () => {

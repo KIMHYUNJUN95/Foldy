@@ -20,7 +20,7 @@ import {
   unlockMemberLogin,
 } from "@/actions/users";
 import { capabilityGroupOf, groupPermissionRows } from "@/config/capability-groups";
-import { isOrgTopAdmin, officeAdminAssignableRoles, organizationRoles, type Role } from "@/config/roles";
+import { organizationRoles } from "@/config/roles";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { haptic } from "@/lib/haptics";
 import { idDocChip } from "@/lib/staff-documents/chip";
@@ -94,7 +94,6 @@ export function UsersConsole({
   panel,
   selectedId,
   locale,
-  actorRole,
   inviteCount,
   docsCount,
 }: {
@@ -102,7 +101,6 @@ export function UsersConsole({
   panel: MemberPanelVM | null;
   selectedId: string | null;
   locale: Locale;
-  actorRole: string;
   inviteCount: number | null;
   /** 「직원 서류」 탭 숫자 — `staff_documents.view` 가 없으면 null(탭 없음). */
   docsCount: number | null;
@@ -334,7 +332,6 @@ export function UsersConsole({
           panel={panel}
           dict={dict}
           locale={locale}
-          actorRole={actorRole}
           onClose={close}
           onToast={showToast}
         />
@@ -351,14 +348,12 @@ function MemberPanel({
   panel,
   dict,
   locale,
-  actorRole,
   onClose,
   onToast,
 }: {
   panel: MemberPanelVM;
   dict: Dict;
   locale: Locale;
-  actorRole: string;
   onClose: () => void;
   onToast: (message: string) => void;
 }) {
@@ -423,9 +418,8 @@ function MemberPanel({
     });
   }
 
-  const roleOptions: AdmOption[] = (
-    isOrgTopAdmin(actorRole as Role) ? organizationRoles : officeAdminAssignableRoles
-  ).map((value) => ({ value, label: roleLabel(value) }));
+  // 줄 수 있는 역할은 서버가 계산(`panel.assignableRoles` = 서버 `canAssignRole` 과 같은 판정, 0-G G2).
+  const roleOptions: AdmOption[] = panel.assignableRoles.map((value) => ({ value, label: roleLabel(value) }));
   if (!roleOptions.some((option) => option.value === role)) roleOptions.unshift({ value: role, label: roleLabel(role) });
 
   // ── 권한 줄 ──

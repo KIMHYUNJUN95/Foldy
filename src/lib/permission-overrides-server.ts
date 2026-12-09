@@ -88,23 +88,27 @@ export async function listMemberOverrides(
  *    제외**해 버린다. 무기한 부여를 허용한 뒤로 그 필터는 곧 「상시 지정은 인식되지 않는다」가
  *    된다 — 실제로 사용자 관리 위임(무기한)이 이 때문에 통하지 않고 있었다.
  *
- * 이 함수는 **부여 여부만** 본다. 역할 기본 부여·차단·키별 정책까지 포함한 최종 판정은
+ * 이 함수는 **부여(기본) 또는 차단(`effect: "deny"`, 0-G G2) 행 하나의 유무만** 본다. 역할 기본 부여·차단·키별 정책까지 포함한 최종 판정은
  * `resolveCapabilities`(앱) / `has_capability`(SQL) 다.
  */
 export async function hasPermissionOverride(
   organizationId: string,
   userId: string,
   key: string,
+  /** 기본은 부여. `"deny"` 는 활성 개인 차단 여부(0-G G2). */
+  effect: CapabilityEffect = "grant",
 ): Promise<boolean> {
   const service = getSupabaseServiceClient();
-  const { data } = await service
+  const { data, error } = await service
     .from("membership_permission_overrides")
     .select("expires_at")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
     .eq("permission_key", key)
-    .eq("effect", "grant")
+    .eq("effect", effect)
     .is("revoked_at", null);
+  // 읽기 실패는 닫는다 — 부여는 없음, 차단은 있음으로 본다.
+  if (error) return effect === "deny";
   const now = Date.now();
   return (data ?? []).some(
     (row) => !row.expires_at || new Date(row.expires_at).getTime() > now,

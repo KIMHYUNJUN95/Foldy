@@ -53,7 +53,11 @@ export type CapabilityPolicy = {
    * 무기한으로 켜짐).
    */
   asksExpiry: boolean;
-  /** 활성 플랫폼 운영자(`evaluateCapability` 의 `platformOperator`)가 역할·부여와 무관하게 통과하는가 — G2 에서 DB 와 함께 끈다. */
+  /**
+   * 예전 「활성 플랫폼 운영자는 어느 회사든 통과」 표시 — **0-G G2 부터 판정에 쓰지 않는다**(운영자 통과는 `capabilityAllowed` 의
+   * 「운영자 + 그 회사 활성 멤버」 갈래 하나). 값은 DB `capability_policies.platform_bypass` 시드 생성(`capability-seed.ts`)에만 남아
+   * 있고, 칼럼과 함께 다음 정리 때 지운다(17e §5).
+   */
   platformBypass: boolean;
   /**
    * 개인 부여·차단의 대상이 아님을 넘어, **관리 화면에 노출조차 하지 않는다.**
@@ -846,14 +850,10 @@ export function assignableCapabilities(): Capability[] {
 /**
  * 차단을 걸 수 없는 역할.
  *
- * 소유자를 잠그면 되돌릴 사람이 없다. 전무는 owner 동등(`isOrgTopAdmin`)이고, 플랫폼 개발자는
- * 마지막 복구 수단이다.
+ * 소유자를 잠그면 되돌릴 사람이 없다. 전무는 owner 동등(`isOrgTopAdmin`). DB `has_capability` 와 같이 이 둘뿐이다(0-G G2 —
+ * 예전엔 developer_super_admin 도 면역이었지만 플랫폼 운영자의 복구 수단은 역할 문자열이 아니라 `platformOperator` + 멤버십이다).
  */
-const DENY_IMMUNE_ROLES: readonly Role[] = [
-  "owner",
-  "senior_managing_director",
-  "developer_super_admin",
-];
+const DENY_IMMUNE_ROLES: readonly Role[] = ["owner", "senior_managing_director"];
 
 export function canBeDenied(role: Role): boolean {
   return !DENY_IMMUNE_ROLES.includes(role);
@@ -864,7 +864,9 @@ export function canBeDenied(role: Role): boolean {
  *
  * ```txt
  * can = NOT (denied AND deniable_role)
- *   AND ( granted OR role ∈ roles OR (platform_admin AND platformBypass) )
+ *   AND ( granted OR role ∈ roles )
+ *
+ * 운영자 갈래는 여기 없다 — 회사 멤버십 · 운영자까지 보는 판정은 `capabilityAllowed`(0-G G2).
  *
  * 2026-10-21 부터 부여 · 차단 행은 키의 `individualGrant` · `individualDeny` 와 무관하게 판정에 든다(개발자 예외).
  * ```
@@ -881,16 +883,8 @@ export function evaluateCapability(args: {
   granted: boolean;
   /** 활성 개인 차단을 보유하는가. */
   denied: boolean;
-  /**
-   * 활성 플랫폼 운영자(`platform_admins`)인가 — 0-G G1(2026-12-08). 세션 역할은 이제 늘 **멤버십 역할**이라 운영자 여부는 역할이
-   * 아니라 이 칸으로 받는다. DB `has_capability` 의 플랫폼 갈래(`platform_bypass`)와 같은 답을 내려고 G2 까지 남긴다 — 그 갈래는
-   * 차단보다 앞서므로 여기서도 맨 앞에 둔다. G2 에서 DB 갈래와 함께 지운다(`docs/engineering/17-appendix/17e-0G.md`).
-   */
-  platformOperator?: boolean;
 }): boolean {
   const policy = capabilityPolicy(args.capability);
-
-  if (args.platformOperator && policy.platformBypass) return true;
 
   // 개인 부여 · 차단은 **있으면 그대로 따른다.** `individualGrant` · `individualDeny` 는 「대표 · 전무가 걸 수 있는가」의 규칙이고,
   // 개발자는 그와 무관하게 어떤 키든 켜고 끌 수 있다(2026-10-21 사용자 결정) — 그래서 판정에서는 정책 플래그를 보지 않는다.
@@ -900,6 +894,32 @@ export function evaluateCapability(args: {
   if (args.granted) return true;
 
   return roleHasCapability(args.role, policy.roles);
+}
+
+/**
+ * **권한 판정의 단일 출처**(0-G G2, 2026-12-09 — DB `has_capability` 와 같은 규칙, 대조표 `g2-capability-parity-cases.ts`).
+ *
+ * ```txt
+ * orgRole 없음(그 회사 활성 멤버 아님)        → false   (운영자여도 — 다른 회사는 G3 비상 접근)
+ * 활성 운영자 AND 그 회사 활성 멤버            → true    (G-D1 고침: 소속 회사 안에서는 모든 키, 차단도 무시)
+ * 그 밖                                       → evaluateCapability (역할 기본 + 개인 부여 − 개인 차단, 대표 · 전무는 차단 면역)
+ * ```
+ *
+ * `platformBypass` 는 더 이상 아무도 통과시키지 않는다. `platformOperator` 는 **서버가 읽은** `platform_admins.is_active` 만 넘긴다
+ * (세션은 늘 활성 멤버 회사 하나라 `session.user.platformOperator` + `session.user.role` 이 그 회사 기준이다).
+ */
+export function capabilityAllowed(args: {
+  capability: Capability;
+  /** 그 회사의 활성 멤버십 역할 — 없으면 null. */
+  orgRole: Role | null;
+  granted: boolean;
+  denied: boolean;
+  /** 활성 플랫폼 운영자인가(`platform_admins.is_active`). 멤버십 여부는 `orgRole` 로 따로 본다. */
+  platformOperator: boolean;
+}): boolean {
+  if (!args.orgRole) return false;
+  if (args.platformOperator) return true;
+  return evaluateCapability({ capability: args.capability, role: args.orgRole, granted: args.granted, denied: args.denied });
 }
 
 /**
@@ -918,7 +938,7 @@ function roleHasCapability(role: Role, roles: readonly OrganizationRole[]): bool
 
 /**
  * 역할만으로 이 권한을 갖는가 — 개인 부여 · 차단은 보지 않는다. 역할로만 정해지는 기능 게이트(위 「권한 정리 ③」 키들)와
- * 「역할 기본값」 판단에 쓴다. 개발자는 `platformBypass`, 전무는 owner 를 물려받는다(`evaluateCapability` 와 같은 규칙).
+ * 「역할 기본값」 판단에 쓴다. 전무는 owner 를 물려받는다(`evaluateCapability` 와 같은 규칙). 운영자 통과는 없다(G2).
  */
 export function roleCan(role: string, capability: Capability): boolean {
   return evaluateCapability({ capability, role: role as Role, granted: false, denied: false });

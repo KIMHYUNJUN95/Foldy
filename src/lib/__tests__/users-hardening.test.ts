@@ -501,6 +501,69 @@ describe("user.manage 위임 — 운영자 + 그 회사 활성 멤버(0-G G1 항
   });
 });
 
+describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활성 멤버는 최상위 어드민처럼", () => {
+  const addOperator = (role: string, active = true) => {
+    db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role, status: "active" });
+    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: active });
+    state.actor = "op";
+  };
+
+  it("운영자 + office_admin 멤버는 권한 표(개인 부여)를 바꾼다", async () => {
+    addOperator("office_admin");
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    const result = await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" });
+    expect(result.ok).toBe(true);
+  });
+
+  it("운영자 + office_admin 멤버는 보호 대상(대표)의 상태를 바꾼다", async () => {
+    addOperator("office_admin");
+    const { setMemberStatus } = await import("@/actions/users");
+    expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: true });
+  });
+
+  it("운영자라도 대상 회사 멤버가 아니면 권한 표를 못 바꾼다", async () => {
+    db.tables.memberships.push({ id: "m-op-b", organization_id: ORG_B, user_id: "op", role: "owner", status: "active" });
+    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
+    state.actor = "op";
+    state.sessionOrg = ORG_B;
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    const result = await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" });
+    expect(result.ok).toBe(false);
+    expect(db.tables.membership_permission_overrides.some((row) => row.permission_key === "leave.approve")).toBe(false);
+  });
+
+  it("운영자가 꺼진(is_active=false) office_admin 은 그대로 막힌다", async () => {
+    addOperator("office_admin", false);
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    expect(
+      await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" }),
+    ).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("운영자가 아닌 office_admin(user.manage 부여) — 권한 표 forbidden · 대표 변경 protected_member (변화 없음)", async () => {
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
+    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    state.actor = "oa";
+    const { grantPermissionOverrideAction, setMemberStatus } = await import("@/actions/users");
+    expect(
+      await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" }),
+    ).toEqual({ ok: false, error: "forbidden" });
+    expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: false, error: "protected_member" });
+  });
+
+  it("user.manage 개인 차단은 부여보다 앞선다 — office_admin 은 사용자 관리 액션이 막힌다", async () => {
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
+    db.tables.membership_permission_overrides.push(
+      { id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null },
+      { id: "ov-um-deny", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "deny", revoked_at: null, expires_at: null },
+    );
+    state.actor = "oa";
+    const { setMemberStatus } = await import("@/actions/users");
+    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: false, error: "forbidden" });
+    expect(membership("m-staff").status).toBe("active");
+  });
+});
+
 describe("deleteMember", () => {
   it("이력 개수 조회가 실패하면 0 으로 보지 않고 delete_failed", async () => {
     const { deleteMember } = await import("@/actions/users");

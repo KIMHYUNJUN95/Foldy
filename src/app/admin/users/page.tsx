@@ -37,7 +37,6 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
         panel={panel}
         selectedId={panel ? panel.member.membershipId : null}
         locale={session.user.preferredLanguage}
-        actorRole={session.user.role}
         inviteCount={inviteCount}
         docsCount={directory.canViewIdDocs ? countDocsPeople(directory.members) : null}
       />

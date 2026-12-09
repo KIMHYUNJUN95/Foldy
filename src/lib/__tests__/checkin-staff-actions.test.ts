@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { evaluateCapability } from "@/config/capabilities";
+import { capabilityAllowed, evaluateCapability } from "@/config/capabilities";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
 /**
@@ -224,8 +224,9 @@ describe("권한", () => {
       for (const role of ["owner", "senior_managing_director"] as const) {
         expect(evaluateCapability({ capability, role, granted: false, denied: false })).toBe(true);
       }
-      // 0-G G1: 운영자는 역할이 아니라 platformOperator 칸으로 통과(G2 까지).
-      expect(evaluateCapability({ capability, role: "staff", granted: false, denied: false, platformOperator: true })).toBe(true);
+      // 0-G G2: 운영자는 그 회사 활성 멤버일 때만 통과(capabilityAllowed). 멤버가 아니면 안 열린다.
+      expect(capabilityAllowed({ capability, orgRole: "staff", granted: false, denied: false, platformOperator: true })).toBe(true);
+      expect(capabilityAllowed({ capability, orgRole: null, granted: false, denied: false, platformOperator: true })).toBe(false);
       for (const role of ["office_admin", "cs_staff", "field_manager", "staff", "part_time_staff"] as const) {
         expect(evaluateCapability({ capability, role, granted: false, denied: false })).toBe(false);
         expect(evaluateCapability({ capability, role, granted: true, denied: false })).toBe(true);

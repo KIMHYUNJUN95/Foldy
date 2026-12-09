@@ -133,7 +133,7 @@ async function getLeaveApproverRole(
   organizationId: string,
   userId: string,
 ): Promise<{ isApprover: boolean; approverRole: string | null }> {
-  // 0-G G1: 운영자도 따로 열지 않는다 — 그 회사 멤버십 + `leave.approve`(운영자 통과는 `memberCapabilities` 의 platformBypass 가 맡는다).
+  // 0-G G1: 운영자도 따로 열지 않는다 — 그 회사 멤버십 + `leave.approve`(운영자 + 그 회사 활성 멤버면 `memberCapabilities` 가 모든 키를 준다, G2).
   // 결재 권한은 권한 키 `leave.approve` 로 판정한다(2026-10-21 — 역할 기본 대표 · 전무, 사람마다 켜고 끔). 예전 표시
   // `memberships.leave_approver_role` 은 더 이상 권한을 주지 않는다. 휴가계 도장 칸은 예전 기본값(전무)을 그대로 쓴다.
   if (!(await memberCapabilities(organizationId, userId)).includes("leave.approve")) {

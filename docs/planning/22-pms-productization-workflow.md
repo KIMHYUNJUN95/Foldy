@@ -150,6 +150,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 설계 컨펌 — 문서 17 §7 질문 답
 - [x] 0-G G0 — 운영 DB 확인(2026-12-08, 17e §10)
 - [x] 0-G G1 회사 권한 · 세션 — 구현(작업 트리 `pms-0g1` · 마이그레이션 `202612080401` · 운영자 이전 SQL ① · ②) · 독립 검사 3번(코드 리뷰 · RLS · 로컬 DB 실제 역할) 통과 2026-12-09 · 전체 test 7297 통과 · lint 0 오류 · build 성공. 결정 G-D1 고침 · G-D8 · D1 · D2. **커밋 `814e4998` · main 푸시 · Vercel 성공 · 운영 적용 끝 2026-12-09**(17e §10 순서: 0401 → SQL ① 개인 부여 287줄 → 배포 · Haru 확인 → SQL ② 운영자 7명 끔 · 활동 로그 7줄, 남은 운영자 1명 — 사용자 대시보드)
+- [ ] 0-G G2 DB 차단 — **로컬 구현 2026-12-09**(작업 트리 `pms-0g1` 브랜치 `pms-0g2` · 마이그레이션 `202612090101` ~ `0108` 로컬만 · 커밋 전): `has_capability` G-D1(운영자 + 활성 멤버 → 모든 키, 멤버 아닌 회사 없음) · `platform_bypass` false · 도우미 4 · 트리거 4 · `read_profile` · `selected_organization_ids` · 정책 110개 운영자 갈래 삭제(R-G2 쓰기 경로 확인 — 모두 service role). DB ↔ TS 256칸 0 어긋남. 독립 검사 고침 `0108`(read_profile 본인만 · 개인 지정 읽기 `permission.manage` · 회사 UPDATE 운영자 갈래 삭제). 운영자 회사 간 통과 제거 — KEEP(organizations SELECT 등) · REPLACE 8개는 G3 에서. 남은 것: pms-plan 판정 · 운영 적용(허락 뒤)
 - [ ] 0-G G2 DB 차단 · G3 `/ops` · 비상 접근 · G4 Foldy 안내 · G5 화면(시안 먼저)
 
 **0-A 작은 버그 · 설정** (소~중 · Sonnet)

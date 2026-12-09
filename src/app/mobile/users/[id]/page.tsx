@@ -47,7 +47,6 @@ export default async function MobileMemberPage({ params }: { params: Promise<{ i
         key={panel.member.membershipId}
         panel={panel}
         locale={locale}
-        actorRole={session.user.role}
         payrollSlot={
           payroll ? (
             <MemberPayrollSection

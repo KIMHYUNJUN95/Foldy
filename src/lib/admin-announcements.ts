@@ -69,7 +69,6 @@ export type AdminAnnouncementsData = {
   me: { id: string; name: string; role: string };
   /** 내 조직별 활성 역할 — 새 공지 「받는 사람 n명」에서 나를 뺄 때 쓴다. */
   myRoleByOrg: Record<string, OrganizationRole>;
-  isPlatformAdmin: boolean;
   /**
    * 이 사용자가 공지를 만들 수 있는 조직 — 즉 서버 액션이
    * 실제로 insert 를 받아 주는 조직. 비어 있으면 작성창을
@@ -96,13 +95,14 @@ function isPopupActive(row: AnnouncementRow, nowIso: string): boolean {
 }
 
 /**
- * 콘솔에 보일 공지인가 — 게시 중은 누구나, 초안 · 보관은 플랫폼 관리자 · `announcement.manage` · 작성자만(2026-11-12).
+ * 콘솔에 보일 공지인가 — 게시 중은 누구나, 초안 · 보관은 `announcement.manage` · 작성자만(2026-11-12). 운영자 따로 통과 없음
+ * (0-G G2, DB 공지 읽기 정책과 같음) — 그 회사 활성 멤버인 운영자는 `memberCapabilities` 가 이미 모든 키를 준다.
  */
 export function canSeeConsoleAnnouncement(
   row: Pick<AnnouncementRow, "status" | "created_by_user_id">,
-  viewer: { isPlatformAdmin: boolean; userId: string; caps: readonly string[] },
+  viewer: { userId: string; caps: readonly string[] },
 ): boolean {
-  if (row.status === "published" || viewer.isPlatformAdmin) return true;
+  if (row.status === "published") return true;
   return row.created_by_user_id === viewer.userId || viewer.caps.includes("announcement.manage");
 }
 
@@ -120,9 +120,6 @@ export async function getAdminAnnouncements(
     name: session.user.name ?? "",
     role: session.user.role,
   };
-  // 0-G G1: 역할 이름이 아니라 운영자 표시로(예전과 같은 사람 = 활성 platform_admins).
-  const isPlatformAdmin = session.user.platformOperator;
-
   const empty: AdminAnnouncementsData = {
     announcements: [],
     organizations: [],
@@ -130,7 +127,6 @@ export async function getAdminAnnouncements(
     orgMemberTotal: {},
     me,
     myRoleByOrg: {},
-    isPlatformAdmin,
     creatableOrganizationIds: [],
     loadError: false,
   };
@@ -145,14 +141,8 @@ export async function getAdminAnnouncements(
     let organizations: OrganizationRow[] = [];
     const membershipRoleByOrgId = new Map<string, OrganizationRole>();
 
-    if (isPlatformAdmin) {
-      const { data } = await service
-        .from("organizations")
-        .select("id, name")
-        .eq("id", sessionOrgId)
-        .order("created_at", { ascending: false });
-      organizations = (data ?? []) as OrganizationRow[];
-    } else {
+    // 0-G G2: 운영자도 그 회사 활성 멤버십으로만 연다(운영자 따로 통과 없음 — 멤버 운영자는 권한 키로 모든 키를 받는다).
+    {
       const { data: membershipData } = await service
         .from("memberships")
         .select("organization_id, role, user_id")
@@ -179,24 +169,18 @@ export async function getAdminAnnouncements(
 
     // 조직마다 이 사람의 권한(역할 기본 + 개인 부여 · 차단, 2026-10-21). 예전엔 역할만 봤다.
     const capsByOrg = new Map<string, readonly string[]>(
-      isPlatformAdmin
-        ? []
-        : await Promise.all(
-            organizations.map(async (o) => [o.id, await memberCapabilities(o.id, me.id)] as const),
-          ),
+      await Promise.all(organizations.map(async (o) => [o.id, await memberCapabilities(o.id, me.id)] as const)),
     );
     // 관리자 웹 · 공지 권한이 있는 조직만(2026-10-26) — 여러 조직에 속한 사람이 권한 없는 조직의
     // 공지 · 읽음 현황까지 보던 것을 막는다.
-    if (!isPlatformAdmin) {
-      organizations = organizations.filter((o) => {
-        const caps = capsByOrg.get(o.id) ?? [];
-        return (
-          caps.includes("admin_web.access") ||
-          caps.includes("announcement.create") ||
-          caps.includes("announcement.manage")
-        );
-      });
-    }
+    organizations = organizations.filter((o) => {
+      const caps = capsByOrg.get(o.id) ?? [];
+      return (
+        caps.includes("admin_web.access") ||
+        caps.includes("announcement.create") ||
+        caps.includes("announcement.manage")
+      );
+    });
     const orgIds = organizations.map((organization) => organization.id);
     if (orgIds.length === 0) {
       return empty;
@@ -205,9 +189,9 @@ export async function getAdminAnnouncements(
 
     // 서버 액션의 `canCreateInOrganization` 게이트를 그대로 따라, 콘솔이
     // 제출 시 forbidden 을 맞기 전에 작성창을 숨길 수 있게 한다.
-    const creatableOrganizationIds = isPlatformAdmin
-      ? orgIds
-      : orgIds.filter((org) => capsByOrg.get(org)?.includes("announcement.create") ?? false);
+    const creatableOrganizationIds = orgIds.filter(
+      (org) => capsByOrg.get(org)?.includes("announcement.create") ?? false,
+    );
 
     // 2. 그 조직들의 공지.
     const { data: announcementData } = await service
@@ -221,7 +205,6 @@ export async function getAdminAnnouncements(
     // 게시 중 공지는 예전처럼 콘솔 조직 전체가 본다.
     const rows = ((announcementData ?? []) as AnnouncementRow[]).filter((row) =>
       canSeeConsoleAnnouncement(row, {
-        isPlatformAdmin,
         userId: me.id,
         caps: capsByOrg.get(row.organization_id) ?? [],
       }),
@@ -336,7 +319,7 @@ export async function getAdminAnnouncements(
       const isAuthor = row.created_by_user_id === me.id;
       const caps = capsByOrg.get(org) ?? [];
       const canManage =
-        isPlatformAdmin || caps.includes("announcement.manage") || (isAuthor && caps.includes("announcement.create"));
+        caps.includes("announcement.manage") || (isAuthor && caps.includes("announcement.create"));
 
       return {
         id: row.id,
@@ -380,7 +363,6 @@ export async function getAdminAnnouncements(
       orgMemberTotal,
       me,
       myRoleByOrg,
-      isPlatformAdmin,
       creatableOrganizationIds,
       loadError: false,
     };

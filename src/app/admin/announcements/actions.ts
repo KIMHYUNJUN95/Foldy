@@ -76,19 +76,6 @@ async function getSessionOrgId(): Promise<string | null> {
   return session ? sessionOrganizationId(session) : null;
 }
 
-async function isPlatformAdmin(userId: string) {
-  const service = getSupabaseServiceClient();
-
-  const { data: platformAdminResult } = await service
-    .from("platform_admins")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("is_active", true)
-    .maybeSingle();
-
-  return Boolean(platformAdminResult);
-}
-
 async function canCreateInOrganization(
   userId: string,
   organizationId: string,
@@ -97,10 +84,7 @@ async function canCreateInOrganization(
     return false;
   }
 
-  if (await isPlatformAdmin(userId)) {
-    return true;
-  }
-
+  // 권한 키 `announcement.create` — 운영자 따로 통과 없음(0-G G2): 그 회사 활성 멤버인 운영자는 memberCapabilities 가 모든 키를 준다.
   // 권한 키 `announcement.create` — 역할 기본(아르바이트 빼고) + 개인 부여 · 차단(2026-10-21).
   return (await memberCapabilities(organizationId, userId)).includes("announcement.create");
 }
@@ -136,11 +120,7 @@ async function canManageAnnouncement(
   userId: string,
   announcement: AnnouncementRow,
 ) {
-  // 플랫폼 운영자(활성 platform_admins — 세션의 `platformOperator` 와 같은 사람)는 모든 조직의 공지를 관리할 수 있다(0-G G1).
-  if (await isPlatformAdmin(userId)) {
-    return true;
-  }
-
+  // 운영자 따로 통과 없음(0-G G2, DB 공지 정책과 같음) — 그 회사 활성 멤버인 운영자는 아래 권한 키로 통과한다.
   // 권한 키로 판정(2026-10-21) — 남의 공지까지 = `announcement.manage`(역할 기본 대표 · 전무 · 오피스),
   // 내 공지 = 작성 권한 `announcement.create` 이 아직 있을 때. 비활성 · 멤버 아님이면 빈 목록이라 false.
   const caps = await memberCapabilities(announcement.organization_id, userId);

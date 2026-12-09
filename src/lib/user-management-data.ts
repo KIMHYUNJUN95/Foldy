@@ -2,7 +2,7 @@ import "server-only";
 
 import { nationalityName } from "@/lib/identity-names";
 import { loadCurrentIdDocument, loadIdDocumentBadges, type IdDocumentBadge, type IdDocumentView } from "@/lib/staff-documents/server";
-import { isOrgTopAdmin, type Role } from "@/config/roles";
+import type { OrganizationRole, Role } from "@/config/roles";
 import { CAPABILITY_KEYS, canBeDenied, capabilityPolicy, evaluateCapability } from "@/config/capabilities";
 import { HIDDEN_CAPABILITIES } from "@/config/capability-groups";
 import { resolveCapabilities } from "@/lib/capabilities-server";
@@ -14,7 +14,7 @@ import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgTeams } from "@/lib/teams";
 import { canChangeTarget, removesLastOwner, targetLock } from "@/lib/user-management-guard";
-import { canDelegateOwnerOnlyKeys } from "@/lib/user-management-gate";
+import { actsAsOrgTopAdmin, canDelegateOwnerOnlyKeys, rolesAssignableBy } from "@/lib/user-management-gate";
 import type { Database } from "@/types/database";
 
 /**
@@ -74,6 +74,11 @@ export type MemberPanelVM = {
   teams: { id: string; name: string; kind: string }[];
   perms: PermRowVM[];
   canManagePermissions: boolean;
+  /**
+   * 역할 고르기에 보일 역할 — 서버 `canAssignRole` 과 같은 판정(`rolesAssignableBy`, 0-G G2). 운영자 여부는 서버가 읽은 세션 값으로만
+   * (화면이 actorRole 로 따로 계산하지 않는다).
+   */
+  assignableRoles: readonly OrganizationRole[];
   /** 이 사람을 바꿀 수 없는 이유 — 대표급(owner·전무). 바꿀 수 있으면 null. */
   lock: "top" | null;
   /** 조직의 마지막 활성 owner — 역할 변경 · 비활성 · 삭제가 막힌다. */
@@ -186,14 +191,16 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   const dictionary = getDictionary(session.user.preferredLanguage);
   const { profileMap, emailMap } = directory;
 
-  // 권한 표는 그 회사 대표 · 전무만(액션 `canManagePermissions` 와 같은 기준 — 0-G G-D4: 예전 개발자 예외 없앰).
-  const canManagePermissions = isOrgTopAdmin(session.user.role);
+  // 권한 표 · 보호 대상 변경은 그 회사 대표 · 전무 또는 그 회사 활성 멤버인 운영자(액션 `canManagePermissions` 와 같은 순수 판정
+  // `actsAsOrgTopAdmin` — 0-G G2). 세션은 늘 활성 멤버 회사 하나라 `session.user.role` · `platformOperator` 가 그 회사 기준이다.
+  const actorTopAdmin = actsAsOrgTopAdmin({ orgRole: session.user.role, platformOperator: session.user.platformOperator });
+  const canManagePermissions = actorTopAdmin && selected.organization_id === session.organization.id;
   const profile = profileMap.get(selected.user_id);
   const isSelf = selected.user_id === session.user.id;
   const keys = dictionary.admin.users.console.keys;
 
   const targetLevel = targetLock({ role: selected.role });
-  const topAdminInOrg = isOrgTopAdmin(session.user.role) && selected.organization_id === session.organization.id;
+  const topAdminInOrg = canManagePermissions;
   const lock = canChangeTarget({ topAdminInOrg }, targetLevel) ? null : targetLevel;
 
   const [teams, overrides, effective, ownerCount, otherOrgCounts, history] = await Promise.all([
@@ -300,6 +307,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     teams,
     perms,
     canManagePermissions,
+    assignableRoles: rolesAssignableBy(topAdminInOrg),
     lock,
     lastOwner,
     otherOrgs: otherOrgCounts.any > 0,

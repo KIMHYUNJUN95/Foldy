@@ -139,10 +139,10 @@ describe("request-images 폴더 목록 — 코드 ↔ 마이그레이션", () =>
     expect(new Set(REQUEST_IMAGE_USER_FOLDERS).size).toBe(REQUEST_IMAGE_USER_FOLDERS.length);
   });
 
-  it("올리기 · 지우기 정책의 마지막 정의는 폴더를 직접 적지 않고 폴더 함수를 부른다(202611200005 그대로)", () => {
+  it("올리기 · 지우기 정책의 마지막 정의는 폴더를 직접 적지 않고 폴더 함수를 부른다(202611200005 → 0-G G2 202612090107 이 운영자 갈래만 빼고 다시 만듦)", () => {
     for (const name of [UPLOAD, DELETE]) {
       const { file, text } = policy(name);
-      expect(file, name).toBe("202611200005_request_images_folder_policies.sql");
+      expect(file, name).toBe("202612090107_g2_storage_realtime_policies.sql");
       expect(text, `${file} ${name}`).toContain("public.request_image_folder_allows(");
       // 목록을 정책에 다시 적으면 다음 사람이 또 한 폴더만 더하다 나머지를 빠뜨린다 — `= any (array[…])` · `in ('…')` 둘 다.
       expect(text, `${file} ${name}`).not.toMatch(/split_part\([^)]*,\s*2\)\s*(?:=\s*any\s*\(|in\s*\()/i);

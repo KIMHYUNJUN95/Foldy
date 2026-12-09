@@ -426,6 +426,8 @@ function canSeeGatedNavItem(item: object, session: NavGateSession): boolean {
     return canManageUsersInOrg({
       orgRole: session.user.role,
       granted: session.capabilities.includes("user.manage"),
+      // capabilities 는 이미 「부여 − 차단」 최종값이라 차단은 위 granted 에 반영돼 있다.
+      denied: false,
       platformOperator: session.user.platformOperator,
     });
   }

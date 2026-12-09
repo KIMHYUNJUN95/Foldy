@@ -3,18 +3,37 @@
 // 세션 · cookies 에 묶이지 않고 값만 받는다(앱 Bearer API 재사용, docs/planning/23 §6-1).
 // 설계: docs/engineering/14-permission-architecture.md · docs/engineering/17-appendix/17e-0G.md (G-D1 고침)
 
-import { evaluateCapability } from "@/config/capabilities";
-import type { Role } from "@/config/roles";
+import { capabilityAllowed } from "@/config/capabilities";
+import {
+  isOrgTopAdmin,
+  officeAdminAssignableRoles,
+  organizationRoles,
+  type OrganizationRole,
+  type Role,
+} from "@/config/roles";
 
 /**
- * 그 회사에서 사용자를 관리할 수 있나 — 그 회사 멤버십 역할(대표 · 전무 기본) + 그 회사 `user.manage` 개인 부여, 또는
- * **그 회사 활성 멤버인 플랫폼 운영자**(G-D1: 운영자는 활성 멤버 회사 안에서 모든 키). 멤버십이 없으면 운영자여도 · 부여가 있어도 false.
+ * 그 회사에서 사용자를 관리할 수 있나 — `user.manage` 를 권한 판정 하나(`capabilityAllowed`, 0-G G2)로 본다: 그 회사 멤버십 역할
+ * (대표 · 전무 기본) + 개인 부여 − 개인 차단(대표 · 전무는 차단 면역), 또는 **그 회사 활성 멤버인 플랫폼 운영자**(G-D1 고침: 소속 회사
+ * 안에서는 모든 키). 멤버십이 없으면 운영자여도 · 부여가 있어도 false.
  */
-export function canManageUsersInOrg(input: { orgRole: Role | null; granted: boolean; platformOperator: boolean }): boolean {
+export function canManageUsersInOrg(input: {
+  orgRole: Role | null;
+  granted: boolean;
+  denied: boolean;
+  platformOperator: boolean;
+}): boolean {
+  return capabilityAllowed({ capability: "user.manage", ...input });
+}
+
+/**
+ * 그 회사의 최상위 어드민처럼 다루나 — 권한 표(개인 부여 · 차단) 바꾸기 · 보호 대상(대표급) 변경 · 다른 회사에도 속한 사람 잠금 풀기 ·
+ * 모든 역할 지정의 문. 그 회사 대표 · 전무, 또는 **그 회사 활성 멤버인 플랫폼 운영자**(0-G G2, 17e §9 — G1 에서는 대표 · 전무만).
+ * 운영자가 아닌 사람은 G1 과 같다. 멤버십이 없으면 false.
+ */
+export function actsAsOrgTopAdmin(input: { orgRole: Role | null; platformOperator: boolean }): boolean {
   if (!input.orgRole) return false;
-  if (input.platformOperator) return true;
-  // denied 는 G2 에서 연결 — 지금은 대표 · 전무가 차단 대상이 아니라 결과 차이 없음(17e G2, 2026-12-09 판정).
-  return evaluateCapability({ capability: "user.manage", role: input.orgRole, granted: input.granted, denied: false });
+  return isOrgTopAdmin(input.orgRole) || input.platformOperator;
 }
 
 /**
@@ -24,4 +43,12 @@ export function canManageUsersInOrg(input: { orgRole: Role | null; granted: bool
 export function canDelegateOwnerOnlyKeys(input: { orgRole: Role | null; platformOperator: boolean }): boolean {
   if (!input.orgRole) return false;
   return input.orgRole === "owner" || input.platformOperator;
+}
+
+/**
+ * 이 사람이 줄 수 있는 역할 — 서버 `canAssignRole`(src/actions/users.ts) · 역할 고르기 화면이 같이 쓴다(0-G G2). 그 회사의 최상위
+ * 어드민처럼 다루는 사람(`actsAsOrgTopAdmin` — 대표 · 전무 · 그 회사 활성 멤버인 운영자)은 모든 역할, 아니면 오피스가 줄 수 있는 역할만.
+ */
+export function rolesAssignableBy(actorActsAsTopAdmin: boolean): readonly OrganizationRole[] {
+  return actorActsAsTopAdmin ? organizationRoles : officeAdminAssignableRoles;
 }

@@ -198,7 +198,7 @@ export const getCurrentAppSession = cache(
     // 유효 권한 — 역할 부여 + 개인 부여 − 개인 차단. 클라이언트가 스스로 계산하지 않도록 서버가
     // 한 번 계산해 실어 보낸다(`docs/engineering/14-permission-architecture.md` §5).
     //
-    // 운영자는 `platformOperator` 로 `platformBypass` 키를 통과한다 — DB `has_capability` 의 플랫폼 갈래와 같은 답(G2 에서 함께 끔).
+    // 운영자는 이 회사 활성 멤버라(위에서 멤버십 확인) 모든 키를 갖는다 — DB `has_capability` 와 같은 규칙(0-G G2, `capabilityAllowed`).
     //
     // 실패해도 세션을 깨뜨리지 않는다 — 빈 목록은 「권한 없음」이고, 잘못 열어 주는 것보다 낫다.
     //

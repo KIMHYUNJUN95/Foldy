@@ -2809,3 +2809,17 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
   지운 도우미: `isPlatformDeveloper` · `isOrgTopAdminOrPlatform` · `isOwnerOrPlatformDeveloper` · `src/lib/platform-developers.ts`(목록에서 개발자 바꿔 그리기).
   가드 테스트: `no-platform-organization-id.test.ts`(코드에 회사 id 「platform」 비교가 다시 생기지 않게).
+
+## 2026-12-09 0-G G2 — DB 차단: 운영자 통과 끄기 (`202612090101` ~ `202612090107`, **로컬만 적용 · 커밋 전 · 운영 적용은 허락 뒤**)
+
+설계: `docs/engineering/17-appendix/17e-0G.md` §G2 · 표 묶음 · 결정 G-D1.
+
+- **`has_capability(org, user, key)`** (`0101`, `security definer` · `search_path ''`): 판정 순서 ① 그 회사 활성 멤버십이 없으면 거짓 ② **활성 운영자(`platform_admins.is_active`) + 그 회사 활성 멤버 → 모든 키 참**(G-D1) ③ 개인 차단 && 역할이 `owner` · `senior_managing_director` 가 아니면 거짓 ④ 개인 부여 → 참 ⑤ 역할 기본(`capability_roles`, 전무 → 대표 몫 포함). **멤버가 아닌 회사에서 운영자는 아무 키도 없다**(예전 `platform_bypass` 통과 삭제 — 남의 회사 비상 열람은 G3 `has_platform_access`). 차단이 안 듣는 역할(DB) = `owner` · `senior_managing_director` 둘뿐, DB 역할 목록에 `developer_super_admin` 은 없다.
+- `capability_policies.platform_bypass` 전부 `false` · 칼럼 기본값 `false`. 판정에 더는 쓰지 않는다(칼럼은 다음 정리 때 삭제, 17e §5). TS 레지스트리 `platformBypass` 값은 시드 생성 대조(`202609100001` 생성 구간) 때문에 그대로 두었다 — DB 최종 값은 `0101` 의 update 가 정한다.
+- 도우미 4(`can_view_payroll` · `can_manage_attendance_payroll` · `is_leave_approver` · `can_manage_transport`) · 트리거 함수 4(`enforce_lost_item_processing` · `enforce_maintenance_report_processing` · `enforce_order_request_insert` · `enforce_order_request_processing`)에서 `is_platform_admin()` 갈래 삭제. `read_profile` = **본인만**(`202612090108` 고침 — 0101 의 「같은 회사 멤버」 갈래는 동료 전체 프로필 회귀였다). `selected_organization_ids()` = 운영자 갈래 없음 — 머리말 `x-foldy-org` 가 멤버가 아닌 회사를 가리키면 빈 배열(0-F 안 C RESTRICTIVE 15표가 그 회사 줄을 하나도 안 보여 줌, R-G7).
+- 정책: 플랫폼 갈래가 있던 정책 125개 중 **110개 갈래 삭제**(없앨 것 80 · G3 비상 열람으로 넘길 것 30 — 지금은 갈래만 빠짐). 다시 만듦 85 · 통째 삭제 10(R-G2 — 「platform admins can manage …」 ALL 정책만 있던 숙소 · 판매 · 방 연결 표; 앱 쓰기는 모두 service role 이라 세션 쓰기 길이 없어 회사 권한 정책을 더하지 않음) · RESTRICTIVE 「org selected」 15개는 `organization_id = any(selected_organization_ids())` 만으로 다시 만듦. 정책 이름의 「platform admins」 글자는 그대로 둠.
+- **`202612090108` 독립 검사 고침**: `membership_permission_overrides` 읽기 = `has_capability(organization_id, auth.uid(), 'permission.manage')`(어드민 · 멤버인 운영자) · `organizations` UPDATE 운영자 갈래 삭제(USING · WITH CHECK — 남의 회사 이름 · 상태 바꾸기 막음). 운영자 회사 간 통과 제거 — KEEP(organizations SELECT 등) · REPLACE 8개는 G3 에서.
+- **남은 플랫폼 갈래 14개(의도)**: KEEP 6 — `organizations` 2(읽기 · 만들기) · `platform_admins` 2 · `beds24_sync_locks` 2 / REPLACE 8(G3 에서 `has_platform_access` 로) — `auto_message_runs` · `beds24_block_logs` · `beds24_price_jobs` · `beds24_webhook_events` 2 · `guest_message_backfill_state` · `guest_message_channel_state` · `price_change_logs`.
+- 사진 저장소 「org members can upload/delete request images」는 `0107` 이 운영자 갈래만 빼고 다시 만듦(`public.request_image_folder_allows(` 그대로) — 가드 `request-image-folders-policy.test.ts` 의 「마지막 정의 파일」을 `0107` 로 옮김.
+- **알려진 한계**: 공지 `target_roles` 는 역할 이름 판정이라 G-D1 로 넓어지지 않는다 — 0-J 2차 J4 로 넘김(`request_image_folder_allows` 는 `p_role` 을 안 써 영향 없음). 플랫폼 일(설정 `updateOrganization` · `deleteOrganization` · 모든 회사 목록)은 service role + `platformOperator` 문 예외 — G5 `/ops` 로 옮김. `bug_reports` · `audit_logs` 의 운영자 회사 밖 읽기는 G3 까지 없음.
+- 확인: `scripts/dev/0g-g2-apply-check.sql`(읽기 전용, 적용 전 `before` · 뒤 `after` — 남은 갈래 14 · public 함수 운영자 참조는 허용 4개뿐 · `platform_bypass` 기본값 false · `has_capability` 가 읽지 않음. 시드를 다시 만들어 값이 true 로 돌아와도 판정 미사용이면 통과, Q1) · `scripts/dev/g2-parity-check.sql`(DB ↔ TS 256칸, rollback — 로컬 0 어긋남, 예전 함수는 64 어긋남 = 멤버 아닌 회사의 운영자).

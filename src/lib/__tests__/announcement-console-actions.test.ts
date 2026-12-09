@@ -59,6 +59,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => serviceClient }));
 let caps: string[] = ["announcement.create", "announcement.manage"];
+/** 0-G G2 — 활성 platform_admins 행이 있는 사람인가(운영자 따로 통과 없어졌는지 보는 데만). */
+let operatorRow = false;
 vi.mock("@/lib/capabilities-server", () => ({
   memberCapabilities: async () => caps,
 }));
@@ -110,7 +112,7 @@ function existingRow(extra: Record<string, unknown> = {}) {
 
 function scenario(row: Record<string, unknown> | null, write: Responder = () => ({ data: [{ id: ID }], error: null })) {
   responder = (call) => {
-    if (call.table === "platform_admins") return { data: null, error: null };
+    if (call.table === "platform_admins") return { data: operatorRow ? { id: "pa" } : null, error: null };
     if (call.table === "announcements" && call.op === "select") {
       // 실제 DB 처럼 조직 조건이 있으면 그 조직 행만 돌려준다.
       const wanted = call.filters["organization_id"];
@@ -149,6 +151,31 @@ beforeEach(() => {
   cleanupNotifications.mockClear();
   caps = ["announcement.create", "announcement.manage"];
   sessionOrg = ORG;
+  operatorRow = false;
+});
+
+describe("0-G G2 — 공지에 운영자 따로 통과 없음(권한 키 하나로 판정, DB 공지 정책과 같음)", () => {
+  it("운영자여도 그 회사 권한 키가 없으면(멤버 아님 → 빈 목록) 지우지 못한다", async () => {
+    operatorRow = true;
+    caps = [];
+    scenario(existingRow({ created_by_user_id: "someone-else" }));
+    expect(await deleteAnnouncementConsole(ID)).toEqual({ ok: false, error: "forbidden" });
+    expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("운영자여도 작성 권한 키가 없으면 새 공지를 만들지 못한다", async () => {
+    operatorRow = true;
+    caps = [];
+    scenario(null);
+    expect(await saveAnnouncementConsole({ ...baseInput })).toEqual({ ok: false, error: "forbidden" });
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  it("platform_admins 를 더는 읽지 않는다", async () => {
+    scenario(existingRow());
+    await deleteAnnouncementConsole(ID);
+    expect(calls.some((c) => c.table === "platform_admins")).toBe(false);
+  });
 });
 
 describe("다른 조직 공지는 세션 조직이 아니면 건드리지 못한다(PMS 0-F)", () => {

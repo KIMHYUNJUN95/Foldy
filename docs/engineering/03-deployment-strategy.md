@@ -1,5 +1,8 @@
 # Deployment Strategy
 
+> 지금 상태 (2026-12-09): 웹은 Vercel 에 배포. 앱은 R5(React Native 전환) 전까지 Capacitor 셸이 배포된 웹을 띄운다. 직원 모바일 앱은 React Native(Expo)로 옮긴다 — `docs/planning/23-mobile-native-rn-decision.md`. 데스크톱은 같은 문서 §12.
+> 아래 앞부분(내부 앱 · 「If using RN」 등)은 **초기 메모(2026-06) — 지금 기준 아님**. Capacitor 빌드 부분은 지금도 쓴다.
+
 ## Requirement
 
 Foldy must be usable on both iPhone and Android even before public App Store / Google Play release.

@@ -1,5 +1,7 @@
 # Todo / Task Technical Design
 
+> 2026-12-07 D11: 할 일은 자사 전용 — 회사별 기능 스위치(`organization_features`) 뒤, 새 회사 기본 꺼짐. 꺼지면 메뉴 · 주소 · 서버 액션이 막히고 데이터는 그대로. 설계 `17-multi-tenant-foundation.md` §2-7.
+
 ## 2026-10-28 반복 회차 감사 반영 (as-built)
 
 반복 회차 계산 · 완료 정산 · 알림의 결함 수정. 계산은 전부 `src/lib/tasks-recurrence.ts`(순수, 서버 ·

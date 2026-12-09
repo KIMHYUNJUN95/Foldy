@@ -389,6 +389,12 @@ Key features:
 Status: attendance capture and the defined hourly gross-pay workflow are implemented across mobile and
 admin. See `docs/product/21-attendance-payroll-workflow.md`.
 
+## 2026-12-07 기능 정리 (D11 · `organization_features`)
+
+- 채용 · 할 일(프로젝트 · PC 투두 포함) · 업무일지 · 제안함은 **자사 전용** — 회사별 기능 스위치(`organization_features`) 뒤에 있고 새 회사는 기본 꺼짐. 꺼지면 메뉴 · 주소 · 서버 액션이 막히고 데이터는 그대로. 기준 `docs/planning/22-…` 「0-H」, `docs/engineering/17-…` §2-7.
+- 메뉴 합치기 3개 + 이름 바꾸기 1개(메뉴 · 화면만, DB 표는 그대로): 공지 · 게시판 / 손님 메시지 | 피드백 / 비품 · 리넨, 이름: 문의 · 버그 신고.
+- 경비 영수증 기획(문서 29)은 폐기.
+
 ## External Integrations
 
 ### Beds24

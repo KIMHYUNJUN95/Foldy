@@ -513,7 +513,7 @@ Current implementation notes:
 - Admin announcement presentation refresh completed (2026-05-20): `/admin/announcements` and `/admin/announcements/[id]` now use the same restrained announcement design system as mobile, adapted for admin web with operational header, cleaner create form, table/card hybrid rows, stronger status/target/author/date metadata, thumbnail previews, refined empty state, detail summary cards, content and attachment sections, read status panel polish, and comments polish.
 - Shared `AnnouncementPopup` detail CTA now receives a surface-specific href base (`/mobile/announcements` or `/admin/announcements`) instead of hardcoding the mobile route. The secondary CTA uses the existing close/dismiss label to match its actual behavior; read tracking remains tied to detail page opens through `ensureAnnouncementRead`.
 - Final announcement design polish completed on 2026-05-21 across mobile list/detail, admin list/detail, shared popup, comments, read-status panel, attachment presentation, and empty states. The Figma-alignment refinement tightened section rhythm, card proportions, metadata wrapping, modal hierarchy, attachment framing, and long-content behavior. Follow-up final polish reinforced long-title/body/comment wrapping, mobile card balance, read-status modal scrolling, and cross-surface visual cohesion with the redesigned login screen. A restrained Liquid Glass refinement was then applied mainly to mobile announcement cards, the shared popup, comments, attachments, and selected overlay/card surfaces using subtle translucency, modest blur, edge highlights, and softer shadows; admin announcement surfaces were intentionally kept more solid for operational readability. The centered popup modal now carries the strongest glass treatment in this pass, while mobile list cards received lighter translucency and the metadata separator bug was corrected. Mobile list cards show each announcement's non-deleted comment count beside the target indicator. Empty states and long titles/body text/author names/role target lists were reviewed for graceful wrapping. No RLS assumptions, server actions, popup dismissal, upload/cleanup, read-tracking rules, or permission semantics were changed.
-- Browser E2E for server actions (TC-01 ~ TC-10) intentionally deferred to formal QA phase; see `docs/planning/07-qa-checklist-announcement-images.md`.
+- Browser E2E for server actions (TC-01 ~ TC-10) intentionally deferred to formal QA phase; see `docs/archive/07-qa-checklist-announcement-images.md`.
 - Property targeting remains for a later slice.
 
 ## Phase 10: Reservation Calendar and Beds24
@@ -745,10 +745,10 @@ Goals:
 
 Deliverables:
 
-- [x] Full-system QA checklist → `docs/planning/13-qa-checklist.md`
-- [x] Known issues / open risks list → `docs/planning/13-qa-checklist.md` section 11
-- [x] Release-readiness summary → `docs/planning/06-current-status.md` and `docs/planning/13-qa-checklist.md` section 12
-- [x] Rollout guide for staff → `docs/planning/14-rollout-guide.md`
+- [x] Full-system QA checklist → `docs/archive/13-qa-checklist.md`
+- [x] Known issues / open risks list → `docs/archive/13-qa-checklist.md` section 11
+- [x] Release-readiness summary → `docs/planning/06-current-status.md` and `docs/archive/13-qa-checklist.md` section 12
+- [x] Rollout guide for staff → `docs/archive/14-rollout-guide.md`
 
 Done criteria:
 

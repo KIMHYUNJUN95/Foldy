@@ -2,14 +2,22 @@
 
 ## Overview
 
-Foldy is a native hotel operations app for multilingual teams.
+Foldy is an operations product (SaaS) sold to accommodation companies. Our own company is customer #1, not the only customer (2026-12-01, `docs/product/50-pms-productization.md`). Every feature must work for a company that signs up today with empty data.
 
-The app should help teams register, assign, track, and complete operational tasks that happen inside hotels and accommodation properties.
+Name: Foldy = Stay + Ops, an operations product for accommodation teams.
 
-Foldy must support two primary clients:
+The product helps teams register, assign, track, and complete operational work that happens inside hotels and accommodation properties. It targets on-site staff, part-time staff, front desk, housekeeping, maintenance, office/admin staff and managers. Languages: ko · ja · en from the start.
 
-- Mobile app for field/on-site work
-- Admin web app for office/admin work
+Foldy has two primary clients:
+
+- Staff mobile app for field/on-site work. Today it is a mobile PWA inside a Capacitor shell; after stage 0 it moves to React Native (Expo) — `docs/planning/23-mobile-native-rn-decision.md`.
+- Admin web app (Next.js, stays on the web) for office/admin work. Desktop apps are a later step — `docs/planning/23-mobile-native-rn-decision.md` §12.
+
+Background (2026-06): the product started as the company's internal operations app. It integrates with Beds24 (channel manager) for reservation, occupancy and availability, but its focus is field work — tasks, communication, scheduling, cleaning records — not price or inventory automation. Foldy does not have to follow the stack of the company's earlier separate Beds24 system.
+
+Problem it solves: work scattered over paper notes, personal messengers, verbal handoffs, spreadsheets and photos on personal phones causes missed tasks, unclear ownership, slow response, lost history and poor manager visibility. Foldy gives teams one shared place to register, assign, track and complete work.
+
+Principles: fast task registration, clear ownership, multilingual from the start, useful for small hotels first, expandable to multi-branch groups. Highest-frequency mobile flows: register maintenance issues, register lost items, start/complete cleaning with timer, create order requests, read announcements.
 
 The admin web app must support daily operational management, especially calendar/occupancy, check-in/check-out, cleaning status, maintenance requests, lost and found, order/supply requests, and announcements.
 

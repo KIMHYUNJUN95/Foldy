@@ -1,7 +1,10 @@
 # Internal Rollout Guide
 
+> 보관 (2026-12-09): 끝난 일의 기록이다. 지금 기준 문서가 아니다.
+
+
 This guide covers the steps to deploy Foldy for the first group of internal staff.  
-For the QA checklist and release-readiness summary, see `docs/planning/13-qa-checklist.md`.
+For the QA checklist and release-readiness summary, see `docs/archive/13-qa-checklist.md`.
 
 ---
 
@@ -159,7 +162,7 @@ After inviting the first staff batch, verify these within the first week:
 - [ ] An announcement has been published and a staff member has confirmed seeing it.
 - [ ] Excel and PDF export both work correctly from `/admin/orders` (or another admin export page) — the
       CSV export path was removed 2026-07-14; every admin-web list now exports Excel + PDF through the
-      shared admin table exporters (see `docs/planning/13-qa-checklist.md` → "Admin Export (Excel / PDF)").
+      shared admin table exporters (see `docs/archive/13-qa-checklist.md` → "Admin Export (Excel / PDF)").
 
 ---
 

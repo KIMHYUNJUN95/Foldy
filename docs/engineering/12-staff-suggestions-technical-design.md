@@ -1,5 +1,7 @@
 # Staff Suggestions Technical Design
 
+> 2026-12-07 D11: 제안함은 자사 전용 — 회사별 기능 스위치(`organization_features`, 키 `suggestions`) 뒤, 새 회사 기본 꺼짐. 설계 `17-multi-tenant-foundation.md` §2-7.
+
 Status: **First slice complete & internally shippable 2026-06-16 (Steps 1–8)** — schema + create + list
 + detail + comments + status + notifications + i18n/QA hardening. Migrations (all **pending apply** to the linked Supabase project):
 `202606160001_staff_suggestions.sql` + `202606160003_suggestion_notifications.sql` +

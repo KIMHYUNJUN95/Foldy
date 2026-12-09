@@ -1,5 +1,7 @@
 ﻿# Attendance / Clock-In-Out / Payroll Workflow
 
+> 기준 문서 안내 (2026-12-09): 근태 화면 · 정정 요청 · 휴게의 지금 기준은 `24-attendance-workflow.md`, 알바 급여는 `39` · `40`, 기술은 `docs/engineering/11-…`. 이 문서는 큰 그림 · 규칙 원문이다.
+
 > 2026-06-29 dashboard note:
 > earlier "admin dashboard deferred" wording in this document reflects the old build order.
 > The current dashboard rebuild direction is active. Treat `docs/product/05-admin-web-ia.md` as the

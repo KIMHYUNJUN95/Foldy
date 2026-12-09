@@ -2,14 +2,14 @@
 
 Foldy is a multilingual hotel and accommodation operations platform for field staff and office/admin staff.
 
-The project starts as an internal company operations app and may later become a public product for other accommodation operators.
+Foldy is a SaaS operations product sold to accommodation companies; our own company is customer #1 (see `docs/product/50-pms-productization.md`).
 
 ## Current Status
 
 Stage:
 
 ```txt
-Internal rollout ready — Phase 13 QA in progress
+Live in production for customer #1 — PMS productization stage 0 in progress (`docs/planning/22-pms-productization-workflow.md`)
 ```
 
 Core operations modules are substantially implemented. Auth/onboarding, cleaning, requests, announcements,
@@ -82,7 +82,7 @@ Core MVP modules:
 - Order/supply requests
 - Announcements
 - Notifications
-- Recurring work scheduler
+- Todoist (할 일 · 프로젝트 · PC 할 일 콘솔)
 - Cleaning record export
 
 Future modules:
@@ -152,7 +152,7 @@ No major feature should exist only in code.
 Read these first:
 
 - [Documentation Index](./docs/INDEX.md)
-- [Project Brief](./docs/planning/00-project-brief.md)
+- [Product Requirements (소개)](./docs/product/00-product-requirements.md)
 - [Decision Log](./docs/planning/01-decision-log.md)
 - [Project Workflow](./docs/planning/04-project-workflow.md)
 - [AI Collaboration Rules](./docs/planning/05-ai-collaboration-rules.md)
@@ -172,7 +172,6 @@ Read these first:
 - [Lost and Found Workflow](./docs/product/09-lost-found-workflow.md)
 - [Order Request Workflow](./docs/product/10-order-request-workflow.md)
 - [Announcement Workflow](./docs/product/11-announcement-workflow.md)
-- [Recurring Work Scheduler](./docs/product/12-recurring-work-scheduler.md)
 - [Inventory Future Module](./docs/product/13-inventory-future-module.md)
 - [Notification Design](./docs/product/14-notification-design.md)
 - [Reservation Calendar](./docs/product/15-reservation-calendar.md)
@@ -190,7 +189,6 @@ Read these first:
 - [Annual Leave Workflow](./docs/product/26-annual-leave-workflow.md)
 - [Permission Override Workflow](./docs/product/27-permission-override-workflow.md)
 - [Admin Todoist Console](./docs/product/28-admin-todoist-console.md)
-- [Expense Receipt Workflow](./docs/product/29-expense-receipt-workflow.md)
 
 ## Design Docs
 
@@ -254,4 +252,4 @@ Codex, Claude, Cursor, and other AI tools must:
 1. Create `.env.local` from `.env.example` and add only the secrets required for the target environment.
 2. Compare local and remote migration history, then apply every pending migration in order.
 3. Sign in at `/auth/login`; use `/onboarding` only when the account still needs profile or membership setup.
-4. Run the release/physical-device checks in `docs/planning/13-qa-checklist.md` before operational rollout.
+4. Run the release/physical-device checks in `docs/archive/13-qa-checklist.md`(보관 — 2026-07 사내 도입 기준) before operational rollout.

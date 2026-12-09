@@ -1,10 +1,13 @@
 # Phase 13: Full-System QA Checklist
 
+> 보관 (2026-12-09): 끝난 일의 기록이다. 지금 기준 문서가 아니다.
+
+
 Last updated: 2026-07-14  
 Verification method: code trace + unit tests + TypeScript build + DB migration check (browser E2E pending)
 
 Use this document as the live gate for internal rollout decisions.  
-For the rollout execution steps, see `docs/planning/14-rollout-guide.md`.
+For the rollout execution steps, see `docs/archive/14-rollout-guide.md`.
 
 ---
 

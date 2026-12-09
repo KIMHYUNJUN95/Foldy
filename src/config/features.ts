@@ -25,7 +25,7 @@ export type FeatureDefinition = {
 export const FEATURE_REGISTRY: Readonly<Record<FeatureKey, FeatureDefinition>> = {
   // 채용 지원서(/admin/recruit · 지원서 받기 API · Firestore 동기화 cron). docs/product/30-recruit-workflow.md
   recruit: { defaultEnabled: false },
-  // 할 일 · 프로젝트 · PC Todoist 콘솔(/admin/tasks = 반복 업무) · 할 일 알림 cron. docs/product/18 · 23 · 28 · 12
+  // 할 일 · 프로젝트 · PC Todoist 콘솔(/admin/tasks = 반복 업무) · 할 일 알림 cron. docs/product/18 · 23 · 28
   tasks: { defaultEnabled: false },
   // 업무일지(할 일에서 만드는 일지 · Slack 보내기 · 예약 보내기 cron). 할 일이 꺼지면 같이 꺼진다.
   work_report: { defaultEnabled: false, requires: ["tasks"] },

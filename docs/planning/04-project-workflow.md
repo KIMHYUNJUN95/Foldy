@@ -212,7 +212,7 @@ Current Foldy handoff expectations:
 
 For the admin-dashboard rebuild, use a lightweight active-workflow model:
 
-- `docs/planning/16-admin-dashboard-workflow.md` = active board only
+- `docs/archive/16-admin-dashboard-workflow.md` = 보관(2026-12-09). 지금 작업판은 `docs/planning/22-pms-productization-workflow.md`
 - `docs/planning/06-current-status.md` = completed record
 - `docs/planning/01-decision-log.md` = important dashboard decisions
 

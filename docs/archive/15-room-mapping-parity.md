@@ -1,5 +1,8 @@
 # 룸 매핑 대조 — Foldy ↔ STAY ARI Manager
 
+> 보관 (2026-12-09): 끝난 일의 기록이다. 지금 기준 문서가 아니다.
+
+
 > 실측: **2026-09-17** (roomId 단위 전수 비교)
 > 상위: [../archive/31-stay-ari-migration-overview.md](../archive/31-stay-ari-migration-overview.md)
 

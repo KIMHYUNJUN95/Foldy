@@ -30,7 +30,7 @@ Primary jobs:
 Initial recommended implementation:
 
 - PWA/mobile web first
-- Native app later if needed
+- Staff mobile app moves to React Native (Expo) after stage 0 — decided 2026-12-08 (`docs/planning/23-mobile-native-rn-decision.md`)
 
 ## 2. Admin Web App
 

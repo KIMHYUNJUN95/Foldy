@@ -1,5 +1,8 @@
 # Admin Dashboard Workflow
 
+> 보관 (2026-12-09): 끝난 일의 기록이다. 지금 기준 문서가 아니다.
+
+
 ## Purpose
 
 이 문서는 Foldy 관리자 대시보드 개발용 실무 워크플로우를 정의한다.
@@ -19,7 +22,7 @@
 
 대시보드 작업은 아래 3개 문서로 관리한다.
 
-- `docs/planning/16-admin-dashboard-workflow.md`
+- `docs/archive/16-admin-dashboard-workflow.md`
   지금 진행 중인 활성 작업만 관리
 - `docs/planning/06-current-status.md`
   완료된 작업의 결과 기록

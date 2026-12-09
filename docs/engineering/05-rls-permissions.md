@@ -2810,7 +2810,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   지운 도우미: `isPlatformDeveloper` · `isOrgTopAdminOrPlatform` · `isOwnerOrPlatformDeveloper` · `src/lib/platform-developers.ts`(목록에서 개발자 바꿔 그리기).
   가드 테스트: `no-platform-organization-id.test.ts`(코드에 회사 id 「platform」 비교가 다시 생기지 않게).
 
-## 2026-12-09 0-G G2 — DB 차단: 운영자 통과 끄기 (`202612090101` ~ `202612090107`, **로컬만 적용 · 커밋 전 · 운영 적용은 허락 뒤**)
+## 2026-12-09 0-G G2 — DB 차단: 운영자 통과 끄기 (`202612090101` ~ `202612090108`, **운영 적용 2026-12-09** · 코드 `e112f114`)
 
 설계: `docs/engineering/17-appendix/17e-0G.md` §G2 · 표 묶음 · 결정 G-D1.
 

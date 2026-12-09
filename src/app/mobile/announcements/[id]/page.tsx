@@ -14,6 +14,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import type { OrganizationRole } from "@/config/roles";
 import { annDateTime } from "@/lib/announcement-display";
+import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
 type PageProps = {
   params: Promise<{
@@ -67,7 +68,8 @@ export default async function MobileAnnouncementDetailPage({
   // 읽음 기록은 응답을 보낸 뒤에 쓴다(`after`). 메뉴 배지는 그 전에 셌으므로, 이 공지가 안 읽음이었다면
   // 이 화면의 배지에서 하나 빼 — 열자마자 배지가 줄어드는 동작은 그대로다.
   const userId = session.user.id;
-  if (!existingReadAt) {
+  // 0-G G3 Q5 — 지원 보기(운영자 읽기 전용)면 곁쓰기를 조용히 건너뛴다(`shouldSkipSideEffectWrite`).
+  if (!existingReadAt && !shouldSkipSideEffectWrite(session)) {
     after(() => ensureAnnouncementRead(announcement, userId));
   }
 

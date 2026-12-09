@@ -2224,6 +2224,7 @@ const FALLBACK_DICTIONARY = {
       settings: "Settings",
       integrations: "Integrations",
       account: "My account",
+      platform_access: "Foldy support access",
       other: "Other",
     },
     sources: {
@@ -2250,6 +2251,12 @@ const FALLBACK_DICTIONARY = {
       "member.leave_approver": "Leave approver changed",
       "member.developer": "Developer access changed",
       "member.platform_operator_off": "Foldy operator access turned off",
+      "platform_access.requested": "Foldy support requested access",
+      "platform_access.approved": "Foldy support access approved",
+      "platform_access.rejected": "Foldy support access rejected",
+      "platform_access.closed": "Foldy support access ended",
+      "platform_access.expired": "Foldy support access expired",
+      "platform_access.view": "Foldy support viewed a screen",
       "member.permission_grant": "Permission granted",
       "member.permission_revoke": "Permission removed",
       "member.permissions_auto_revoke": "Permissions removed automatically",
@@ -2579,6 +2586,9 @@ const FALLBACK_DICTIONARY = {
     },
     groupCount: "{count} changes",
     unknownActor: "Deleted user",
+    /** 0-G G3 — Foldy support (break-glass view) rows: operator name with the team label (`activityActorText`). */
+    foldySupportActor: "Foldy support · {name}",
+    foldySupportTeam: "Foldy support",
     systemActor: "System",
     /** Stored marker `[redacted]` (name hidden on a personal-data deletion request) — never shown raw. */
     redacted: "(name removed)",
@@ -10864,6 +10874,8 @@ const FALLBACK_DICTIONARY = {
     part_time_staff: "Part-timer",
     senior_managing_director: "Admin",
     staff: "Part-time Leader",
+    // 0-G G3 지원 보기 세션의 표시 역할(`displayRoleOf`) — 판정 역할이 아니다.
+    support: "Foldy support",
   },
   session: { platformOrganization: "Platform" },
   ops: {
@@ -13531,6 +13543,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       settings: "설정",
       integrations: "연결",
       account: "내 계정",
+      platform_access: "Foldy 지원 접근",
       other: "기타",
     },
     sources: {
@@ -13557,6 +13570,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       "member.leave_approver": "연차 결재자 바꿈",
       "member.developer": "개발자 권한 바꿈",
       "member.platform_operator_off": "Foldy 운영자 자리 끔",
+      "platform_access.requested": "Foldy 지원 접근 요청",
+      "platform_access.approved": "Foldy 지원 접근 승인",
+      "platform_access.rejected": "Foldy 지원 접근 거절",
+      "platform_access.closed": "Foldy 지원 접근 끝냄",
+      "platform_access.expired": "Foldy 지원 접근 만료",
+      "platform_access.view": "Foldy 지원 화면 보기",
       "member.permission_grant": "권한 줌",
       "member.permission_revoke": "권한 뺌",
       "member.permissions_auto_revoke": "권한 자동으로 뺌",
@@ -13886,6 +13905,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     },
     groupCount: "{count}건 바뀜",
     unknownActor: "삭제된 사용자",
+    foldySupportActor: "Foldy 운영팀 · {name}",
+    foldySupportTeam: "Foldy 운영팀",
     systemActor: "시스템",
     /** 저장된 표시 `[redacted]`(개인정보 삭제 요청으로 가린 이름) — 날 값으로 찍지 않는다. */
     redacted: "(지운 이름)",
@@ -22030,6 +22051,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       part_time_staff: "아르바이트",
       senior_managing_director: "어드민",
       staff: "아르바이트 리더",
+      support: "Foldy 지원",
     },
     session: { platformOrganization: "플랫폼" },
     ops: {
@@ -24655,6 +24677,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       settings: "設定",
       integrations: "連携",
       account: "マイアカウント",
+      platform_access: "Foldy サポートアクセス",
       other: "その他",
     },
     sources: {
@@ -24681,6 +24704,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       "member.leave_approver": "有給承認者を変更",
       "member.developer": "開発者権限を変更",
       "member.platform_operator_off": "Foldy 運営者の権限をオフ",
+      "platform_access.requested": "Foldy サポートがアクセスを申請",
+      "platform_access.approved": "Foldy サポートのアクセスを承認",
+      "platform_access.rejected": "Foldy サポートのアクセスを却下",
+      "platform_access.closed": "Foldy サポートのアクセスを終了",
+      "platform_access.expired": "Foldy サポートのアクセスが期限切れ",
+      "platform_access.view": "Foldy サポートが画面を閲覧",
       "member.permission_grant": "権限を付与",
       "member.permission_revoke": "権限を削除",
       "member.permissions_auto_revoke": "権限を自動で削除",
@@ -25010,6 +25039,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     },
     groupCount: "{count}件の変更",
     unknownActor: "削除されたユーザー",
+    foldySupportActor: "Foldy 運営チーム · {name}",
+    foldySupportTeam: "Foldy 運営チーム",
     systemActor: "システム",
     /** 保存された印 `[redacted]`(個人情報削除の依頼で伏せた名前) — そのまま表示しない。 */
     redacted: "（削除済みの名前）",
@@ -33156,6 +33187,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       part_time_staff: "アルバイト",
       senior_managing_director: "アドミン",
       staff: "アルバイトリーダー",
+      support: "Foldy サポート",
     },
     session: { platformOrganization: "プラットフォーム" },
     ops: {

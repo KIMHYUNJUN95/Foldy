@@ -26,6 +26,7 @@ import {
   parsePropertyParam,
 } from "@/lib/ops-calendar-properties";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
 /**
  * 모바일 판매 캘린더 — 데스크톱 `/admin/ops/calendar` 의 폰 화면(2026-10-01, 시안 1a v2).
@@ -99,7 +100,8 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
   ]);
   // 서버 그림과 브라우저 첫 그림이 같은 카운트다운을 쓰게 — 그린 시각을 함께 넘긴다.
   const renderedAt = nowMs();
-  scheduleOpsCalendarOpenRefresh(session.organization.id, data, session.user);
+  // 0-G G3 Q5 — 지원 보기(운영자 읽기 전용)면 곁쓰기를 조용히 건너뛴다(`shouldSkipSideEffectWrite`). 크레딧 · 동기화 쓰기도.
+  if (!shouldSkipSideEffectWrite(session)) scheduleOpsCalendarOpenRefresh(session.organization.id, data, session.user);
 
   const isRolling = data.mode === "rolling";
   const hrefWith = (next: Partial<SearchParams>) =>

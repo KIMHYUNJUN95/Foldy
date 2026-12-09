@@ -8,6 +8,7 @@ import { cache } from "react";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { goneReportAction } from "@/lib/board-comment-restore";
+import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
 export const BOARD_REPORT_REASONS = ["spam", "harassment", "inappropriate", "privacy", "other"] as const;
 export type BoardReportReason = (typeof BOARD_REPORT_REASONS)[number];
@@ -283,7 +284,8 @@ export async function listPendingBoardReports(session: AppSession): Promise<Pend
   }
   for (const group of groups.values()) group.reasonCounts.sort((a, b) => b.count - a.count);
 
-  if (goneReportIds.length > 0) {
+  // 0-G G3 Q5 — 지원 보기(운영자 읽기 전용)면 곁쓰기를 조용히 건너뛴다(`shouldSkipSideEffectWrite`).
+  if (goneReportIds.length > 0 && !shouldSkipSideEffectWrite(session)) {
     // best-effort 정리 — 실패해도 다음 조회에서 다시 걸러진다. 읽은 뒤 그 사이 처리 · 취소된 신고는 덮어쓰지 않게
     // 대기 상태 · 같은 조직 줄에만 쓴다(2026-11-25).
     await service

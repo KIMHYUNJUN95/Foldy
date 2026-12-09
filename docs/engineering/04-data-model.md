@@ -2085,7 +2085,10 @@ Constraints / behavior:
 - intended for shared address, access, and ops-note editing from admin calendar
 - **2026-11-12:** a saved row is authoritative — an emptied `shared_access` / `room_access` (or blank codes) stays empty instead
   of falling back to the seed (`PROPERTY_MAP_META`); the seed is used only when there is no row, or when the table is missing
-  (42P01 · PGRST205). Other read errors surface as `loadFailed` (no stale seed codes). Saves are conditional on the
+  (42P01 · PGRST205). Other read errors surface as `loadFailed` (no stale seed codes).
+  **0-D ② (2026-12-07) 이후 바뀜:** 코드 시드의 출입 번호는 지워졌다 — 바탕은 회사 건물 카탈로그(주소 · 링크만, `propertyMapMetaBase`), 출입 번호는
+  저장된 줄에서만 온다. 줄이 없으면 출입 번호는 비어 있다(`src/lib/property-operation-info.ts` `loadPropertyMapMeta`). 그래서 G3 지원 보기에서 이 표가
+  0줄(§4-5 비밀 칸 제외)이어도 다른 회사 · 시드 번호가 나오지 않는다. Saves are conditional on the
   `updated_at` seen when editing started (`null` = insert only if absent); a mismatch returns `conflict` + the current row.
   Rules: `src/lib/property-operation-info-rules.ts`.
 - **2026-11-13 (`202611130003`, 운영 적용 2026-11-13):** `guest_info jsonb` + `guest_info_updated_at` — guest-facing building info for guest messages (doc 47 §6-3). Separate version column so staff-field saves and guest-info saves never conflict with each other; see 「손님 메시지 3 · 4단계」 below.
@@ -3102,3 +3105,22 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 
 - `capability_policies.platform_bypass`: 모든 줄 `false` · 기본값 `false`(예전 기본값 없음). `has_capability` 가 더는 읽지 않는다 — 칼럼은 다음 정리 때 삭제(17e §5). 표 · 칼럼 모양은 그대로라 `src/types/database.ts` 변경 없음.
 - 함수 동작 변경(모양 그대로): `has_capability` · `read_profile` · `selected_organization_ids` · 도우미 4 · 트리거 함수 4 에서 운영자 통과 삭제. `read_profile` 은 본인만(`0108`). 정책 111개의 운영자 갈래 삭제(`0108` 의 `organizations` UPDATE 포함) — 자세한 것은 `05-rls-permissions.md` 「0-G G2」.
+
+## 2026-12-09 0-G G3 — 비상 접근 표 · 운영용 함수 (`202612100101` ~ `0107`, 로컬만 적용 · 운영 적용 대기)
+
+- 새 표 **`platform_access_grants`**: `id` · `organization_id`(→ organizations, cascade) · `operator_user_id`(→ profiles) · `reason`(필수 · 500자) ·
+  `status`(`requested` · `approved` · `denied` · `revoked` · `expired`) · `requested_at` · `decided_at` · `decided_by` · `expires_at`(결정 + 24시간 이하 CHECK) ·
+  `revoked_at` · `revoked_by`. 열린(요청 · 승인) 줄은 운영자 × 회사 하나(부분 유일 색인). 직접 쓰기 없음 — 함수로만.
+- 새 함수: `has_platform_access` · `is_organization_owner`(승인자 = 그 회사 활성 owner 만) · `platform_access_organization_ids` · `request/decide/revoke_platform_access` · `current_platform_access` · `log_platform_access_view` ·
+  `ops_organizations_overview` · `ops_integration_health` · `ops_job_health` · `ops_usage_counts`(반환 칸은 `src/types/database.ts`). `selected_organization_ids` 는 승인 회사 포함.
+- `activity_log_feature_policies` 에 `platform_access`(staff) 줄. `audit_logs` 행동: `platform_access.requested` · `approved` · `rejected` · `closed` · `expired` · `view`
+  (행동 키 `rejected` ≠ grant `status` 값 `denied` — 거절 결정은 status `denied` 로 저장하고 기록 행동은 `platform_access.rejected`). `expired` 줄은 작성자 null → 시스템 줄 · 1년 보관.
+- `platform_access` 기록 줄: `actor_name` · `target_label` = 운영자 이름만(DB 에 한국어 없음), `metadata.target_kind = 'foldy_support'`,
+  운영자가 한 줄은 `metadata.actor_kind = 'foldy_support'` — 화면이 「Foldy 운영팀 · 이름」(i18n).
+- `0107`: beds24 · 가격 표 4개(`beds24_webhook_events` · `beds24_price_jobs` · `beds24_block_logs` · `price_change_logs`) 표 권한 줄임 — 쓰기는 service role 만.
+- 독립 검사 2차(R2 · R3 · R5, 파일 그 자리에서 고침): 비밀 칸 표 3개(`attendance_qr_tokens` · `attendance_trusted_devices` · `property_operation_infos`)는 비상 갈래 없음(17e §4-5) ·
+  `request_platform_access` 운영자 × 회사 24시간 5번(넘으면 errcode `PA429`) · `log_platform_access_view` 입력 확인(경로 · 화면 종류 허용 목록 · surface) +
+  같은 grant + 경로 10분에 한 줄 — 새 색인 `audit_logs_platform_access_view_dedupe_idx`(`organization_id, metadata->>'grant_id', target_label, created_at desc`,
+  `feature = 'platform_access' and action = 'platform_access.view'` 부분 색인) · `platform_access_grants` TRIGGER · REFERENCES 회수.
+- 자세한 권한 · 정책은 `05-rls-permissions.md` 「0-G G3」.
+

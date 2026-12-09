@@ -900,6 +900,7 @@ export function evaluateCapability(args: {
  * **권한 판정의 단일 출처**(0-G G2, 2026-12-09 — DB `has_capability` 와 같은 규칙, 대조표 `g2-capability-parity-cases.ts`).
  *
  * ```txt
+ * supportMode(G3 지원 보기)                   → 대표 기본 묶음 − 민감 키(SUPPORT_MODE_DENIED_CAPABILITIES), 개인 부여 · 차단 · 운영자 통과 없음
  * orgRole 없음(그 회사 활성 멤버 아님)        → false   (운영자여도 — 다른 회사는 G3 비상 접근)
  * 활성 운영자 AND 그 회사 활성 멤버            → true    (G-D1 고침: 소속 회사 안에서는 모든 키, 차단도 무시)
  * 그 밖                                       → evaluateCapability (역할 기본 + 개인 부여 − 개인 차단, 대표 · 전무는 차단 면역)
@@ -908,6 +909,20 @@ export function evaluateCapability(args: {
  * `platformBypass` 는 더 이상 아무도 통과시키지 않는다. `platformOperator` 는 **서버가 읽은** `platform_admins.is_active` 만 넘긴다
  * (세션은 늘 활성 멤버 회사 하나라 `session.user.platformOperator` + `session.user.role` 이 그 회사 기준이다).
  */
+/**
+ * 0-G G3 지원 보기에서 **빼는 민감 키**(R4, pms-plan 결정 2026-12-09) — 지원 보기는 문제 해결용이라 최소 권한:
+ * 급여 금액 · 급여 계좌(`payroll.view` 가 계좌도 연다) · 급여 마감 · 결재 · 시급, 직원 서류(재류카드 · 마이넘버),
+ * 셀프 체크인 여권 사진 · 얼굴 영상. 지원 묶음 = 대표 기본 − 이 목록. 문서 17e §6-2 · 14 「지원 보기」.
+ */
+export const SUPPORT_MODE_DENIED_CAPABILITIES = [
+  "payroll.view",
+  "payroll.manage",
+  "payroll.approve",
+  "wages.manage",
+  "staff_documents.view",
+  "checkin.documents",
+] as const satisfies readonly Capability[];
+
 export function capabilityAllowed(args: {
   capability: Capability;
   /** 그 회사의 활성 멤버십 역할 — 없으면 null. */
@@ -916,7 +931,16 @@ export function capabilityAllowed(args: {
   denied: boolean;
   /** 활성 플랫폼 운영자인가(`platform_admins.is_active`). 멤버십 여부는 `orgRole` 로 따로 본다. */
   platformOperator: boolean;
+  /**
+   * 0-G G3 지원 보기 세션(승인된 읽기 전용 비상 접근) — **대표(owner) 기본 묶음 − 민감 키**: 개인 부여 · 차단 · 운영자 통과를 보지 않는다
+   * (= 제안함 `suggestion.manage_any` 처럼 대표 기본이 없는 키는 없음). 세션이 `current_platform_access` 확인 뒤에만 넘긴다.
+   */
+  supportMode?: boolean;
 }): boolean {
+  if (args.supportMode) {
+    if ((SUPPORT_MODE_DENIED_CAPABILITIES as readonly Capability[]).includes(args.capability)) return false;
+    return evaluateCapability({ capability: args.capability, role: "owner", granted: false, denied: false });
+  }
   if (!args.orgRole) return false;
   if (args.platformOperator) return true;
   return evaluateCapability({ capability: args.capability, role: args.orgRole, granted: args.granted, denied: args.denied });

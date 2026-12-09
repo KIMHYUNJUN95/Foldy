@@ -266,7 +266,6 @@ Beds24 · 외부 연동 — 0-C 이후 「연결 → 조직」으로 조직을 �
 | 파일:줄 | 표 | 클라이언트 | 동작 | 함수 | 이유 |
 | --- | --- | --- | --- | --- | --- |
 | `src/actions/users.ts:61` | memberships | service | select | getMembership | 조직 없는 플랫폼 세션만 조건 없이 찾음 — 뒤에서 actorCanManageUsersInOrg 가 그 조직 권한을 다시 확인 |
-| `src/app/admin/announcements/orphan-cleanup-actions.ts:82` | announcements | service | select | getReferencedPaths | 개발자 전용 버킷 정리 — 다른 회사 이미지를 지우지 않으려고 참조 경로를 모든 조직에서 일부러 모음 |
 | `src/app/admin/settings/organization/page.tsx:56` | memberships | service | select | AdminOrganizationSettingsPage | 개발자용 전체 조직 목록 · 조직별 인원 |
 | `src/app/api/tasks/report-tick/route.ts:76` | task_report_schedules | service | update | finish | 업무일지 보내기 크론 — 행 id 로 마무리 |
 | `src/lib/auth-invite.ts:32` | invite_codes | service | select | validateInviteCode | 초대 코드로 조직을 찾는 입구 — 코드가 조직을 정함 |

@@ -2823,3 +2823,44 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 사진 저장소 「org members can upload/delete request images」는 `0107` 이 운영자 갈래만 빼고 다시 만듦(`public.request_image_folder_allows(` 그대로) — 가드 `request-image-folders-policy.test.ts` 의 「마지막 정의 파일」을 `0107` 로 옮김.
 - **알려진 한계**: 공지 `target_roles` 는 역할 이름 판정이라 G-D1 로 넓어지지 않는다 — 0-J 2차 J4 로 넘김(`request_image_folder_allows` 는 `p_role` 을 안 써 영향 없음). 플랫폼 일(설정 `updateOrganization` · `deleteOrganization` · 모든 회사 목록)은 service role + `platformOperator` 문 예외 — G5 `/ops` 로 옮김. `bug_reports` · `audit_logs` 의 운영자 회사 밖 읽기는 G3 까지 없음.
 - 확인: `scripts/dev/0g-g2-apply-check.sql`(읽기 전용, 적용 전 `before` · 뒤 `after` — 남은 갈래 14 · public 함수 운영자 참조는 허용 4개뿐 · `platform_bypass` 기본값 false · `has_capability` 가 읽지 않음. 시드를 다시 만들어 값이 true 로 돌아와도 판정 미사용이면 통과, Q1) · `scripts/dev/g2-parity-check.sql`(DB ↔ TS 256칸, rollback — 로컬 0 어긋남, 예전 함수는 64 어긋남 = 멤버 아닌 회사의 운영자).
+
+## 2026-12-09 0-G G3 — 비상 접근(읽기만) · 운영용 함수 (`202612100101` ~ `0107`, **로컬만 적용 · 커밋 전 · 운영 적용은 허락 뒤**)
+
+설계: `docs/engineering/17-appendix/17e-0G.md` §4 · §6 · 「G3 DB」.
+
+- **표 `platform_access_grants`**: RLS 켜짐 · `authenticated`/`anon` 에 INSERT · UPDATE · DELETE · TRUNCATE 없음(쓰기는 함수만). 읽기 = 요청한 운영자 본인 ·
+  그 회사 owner(`is_organization_owner` — 활성 `owner` 역할만, 전무 아님 · G-D2). owner 는 **자기가 owner 인 회사의 줄만** 본다(두 회사 owner 면 두 회사 줄). 함수(모두 `security definer` · `search_path ''` · public/anon 실행 회수):
+  `request_platform_access(target_organization_id, access_reason)`(활성 운영자, 열린 줄 하나 — 겹치면 23505) · `decide_platform_access(grant_id, approve)`(그 회사 owner 만 — 전무 42501,
+  운영자 본인 승인 42501) · `revoke_platform_access(grant_id)`(그 회사 owner · 요청 운영자 본인, 전무 42501) · `is_organization_owner(target_organization_id)` · `has_platform_access(target_organization_id)` · `platform_access_organization_ids()` ·
+  `current_platform_access(org)` → `(grant_id, expires_at)` · `log_platform_access_view(…)` → boolean.
+- **판정 `has_platform_access`**: `is_platform_admin()` AND 본인 grant 가 그 회사 · `approved` · `revoked_at is null` · `now() < expires_at`. 만료는 시각 비교로 바로 닫힘.
+- **갈래는 SELECT 에만**: SELECT 정책 81개 = `0102` 28(public 26표 26 + storage `guest-message-media` 읽기 + `realtime.messages` 손님 메시지 라이브) + `0103` 53(REMOVE 41표) — public 79 · 표 67(26 + 41)에
+  `or organization_id = any ((select public.platform_access_organization_ids())::uuid[])` — initplan 한 번(줄마다 함수 부르지 않음, 2026-12-09 Q10).
+  부모 EXISTS 표 · storage(경로 첫 칸) · realtime(topic) 도 같은 꼴. `has_platform_access` 는 함수로만 남는다(정책 식엔 없음). 쓰기 정책 · 쓰기 함수에는 없다 → 승인 중에도 UPDATE 0줄 · INSERT/DELETE 42501(로컬 시험).
+- **비밀 칸 표는 갈래 없음(R2)**: `attendance_qr_tokens`(QR 토큰 원문) · `attendance_trusted_devices`(`token_hash`) · `property_operation_infos`(건물 · 방 출입 번호 · 와이파이)는
+  원래 정책 그대로 — 승인 중 운영자도 0줄(로컬 시험). 판단 · 남긴 표 목록은 17e §4-5. 확인 항목 `secret_tables_with_branch = ''`.
+- **스팸 막기(R3)**: `request_platform_access` 는 운영자 × 회사 24시간 안 5번까지(넘으면 errcode `PA429` · `platform_access: daily request limit reached`).
+  `log_platform_access_view` 는 경로가 `^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$`(`%` 없음 — 인코딩으로 중복 막기 피하기 차단, 3차) · 300자 이하(넘으면 거부) · surface = 경로 첫 칸 · 화면 종류가 허용 목록(`src/app/admin` · `src/app/mobile`
+  첫 폴더 + `home`, 가드 테스트로 대조)일 때만, 같은 grant + 경로는 10분에 한 줄(`pg_advisory_xact_lock` + 부분 색인 `audit_logs_platform_access_view_dedupe_idx`,
+  이미 있으면 넣지 않고 true). 아니면 false · 기록 없음.
+- **표 권한(R5)**: `platform_access_grants` 는 authenticated · anon 에 INSERT · UPDATE · DELETE · TRUNCATE · TRIGGER · REFERENCES 없음(SELECT 만, RLS 로 거름).
+- **머리말 회사**: `selected_organization_ids()` 가 `platform_access_organization_ids()` 를 포함 — 0-F 선택 restrictive 15표에서 머리말을 비상 회사로 두면 읽힘,
+  승인 없는 회사를 머리말에 넣어도 0줄.
+- **DB 에 한국어 없음(Q9)**: `platform_access` 기록의 `actor_name` · `target_label` = 운영자 이름만, `metadata.target_kind = 'foldy_support'`,
+  운영자가 한 줄(요청 · 운영자 닫기 · 화면 보기)은 `metadata.actor_kind = 'foldy_support'`(칸 `audit_logs.actor_kind` 는 `'user'` 그대로). 「Foldy 운영팀 · 이름」은 화면 i18n.
+- **`audit_logs`**: 운영자는 새 읽기 갈래 「본인 grant 의 `platform_access` 기록만」. 회사 쪽은 기존 `activity_log.view`(기능 `platform_access` · staff 2년 · 민감 아님).
+  화면 기록은 `log_platform_access_view` 로만(운영자 INSERT 정책 없음 · 직접 INSERT 42501).
+- **REPLACE**: `beds24_block_logs` · `beds24_price_jobs` · `price_change_logs` 운영자 정책 삭제, `beds24_webhook_events` 정책 0(RLS 켜짐 → service role 만 ·
+  anon · 회사 owner 0줄 확인), `auto_message_runs` · `guest_message_backfill_state` · `guest_message_channel_state` 읽기 = 회사 권한만.
+  **표 권한(`0107`, Q7)**: 이 네 beds24 · 가격 표는 anon 권한 0, authenticated 는 INSERT · UPDATE · DELETE · TRUNCATE · REFERENCES · TRIGGER 0(쓰기는 모두 service role —
+  `webhook-events.ts` · `price-job-*` · `block-log.ts` ← `src/actions/ops-calendar.ts` service client · `room-rates-sync.ts`). SELECT 는 읽기 정책이 있는
+  `beds24_price_jobs` · `beds24_block_logs` · `price_change_logs` 만, `beds24_webhook_events` 는 authenticated SELECT 도 없음(세션 읽기 42501). RLS 는 TRUNCATE 를 거르지 않아서
+  (전엔 로그인만 하면 표를 비울 수 있었다).
+  운영자에겐 `ops_organizations_overview()` · `ops_integration_health(org)` · `ops_job_health(org)` · `ops_usage_counts(org)` — 칸 고정(이름 · 연락처 · 본문 · 토큰 없음),
+  운영자 아니면 42501.
+- **`bug_reports`**: /ops(G5) service role 로 읽음, RLS 운영자 갈래 없음(Q1 = B). 사진 라우트(`src/app/api/request-images/[...path]/route.ts`)의 운영자 문은
+  `bug-reports` 폴더 · 같은 회사 신고 줄이 있을 때만.
+- **남은 운영자 갈래 = KEEP 6**(`organizations` 2 · `platform_admins` 2 · `beds24_sync_locks` 2). 가드 `src/lib/__tests__/g3-platform-access-migrations.test.ts` ·
+  확인 `scripts/dev/0g-g3-apply-check.sql`.
+- **SELECT 때 DB 쓰기 없음**: SELECT · ALL 정책 식에 volatile 함수 0개(로컬 조회) — 화면 GET 의 부수 쓰기는 앱(TS) 쪽 문제.
+

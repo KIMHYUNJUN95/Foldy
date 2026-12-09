@@ -39,6 +39,8 @@ const MIGRATIONS = [
   "supabase/migrations/202612070101_activity_log_foundation.sql",
   "supabase/migrations/202612070501_activity_log_stage3_features.sql",
   "supabase/migrations/202612070601_activity_log_guest_privacy.sql",
+  // 0-G G3 — 기능 platform_access(비상 접근 요청 · 승인 · 화면 기록).
+  "supabase/migrations/202612100101_g3_platform_access_grants.sql",
 ].map((path) => readFileSync(join(process.cwd(), path), "utf8"));
 
 function row(partial: Partial<ActivityRowCore> & { id: string; created_at: string }): ActivityRowCore {

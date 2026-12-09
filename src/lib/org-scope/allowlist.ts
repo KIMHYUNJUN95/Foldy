@@ -41,7 +41,7 @@ export type OrgScopeAllowlistEntry = {
 };
 
 /** 허용 목록 체인 수 합의 천장 — 내리기만 한다(올리면 리뷰에서 막는다). */
-export const ORG_SCOPE_ALLOWLIST_CEILING = 184;
+export const ORG_SCOPE_ALLOWLIST_CEILING = 183;
 
 export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/task-report.ts", table: "task_updates", fn: "generateDailyReport", count: 2, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 본인 created_by 행만, 일지에 나가는 제목은 tasks 를 세션 조직으로 거른 읽기에서만 나온다" },
@@ -51,7 +51,6 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/users.ts", table: "memberships", fn: "countOtherOrgMemberships", count: 1, verdict: "사람 단위", area: "나머지", reason: "다른 조직 소속 수를 일부러 센다(계정 차단 · 삭제 판단)" },
   { file: "src/app/account/actions.ts", table: "memberships", fn: "deleteAccount", count: 1, verdict: "사람 단위", area: "나머지", reason: "내 계정 삭제 — 내 모든 조직 소속" },
   { file: "src/app/account/actions.ts", table: "memberships", fn: "isLastActiveOwnerSomewhere", count: 1, verdict: "사람 단위", area: "나머지", reason: "내 계정 삭제 — 내 모든 조직 소속" },
-  { file: "src/app/admin/announcements/orphan-cleanup-actions.ts", table: "announcements", fn: "getReferencedPaths", count: 1, verdict: "플랫폼", area: "나머지", reason: "개발자 전용 버킷 정리 — 다른 회사 이미지를 지우지 않으려고 참조 경로를 모든 조직에서 일부러 모음" },
   { file: "src/app/admin/attendance/actions.ts", table: "employment_type_history", fn: "setEmploymentType", count: 4, verdict: "부모로 확인", area: "근태/급여", reason: "id 는 위에서 organization_id 조건으로 읽은 행 · 방금 넣은 행에서 옴 — 조직 조건만 덧붙이면 닫힘" },
   { file: "src/app/admin/attendance/actions.ts", table: "hourly_rate_history", fn: "setHourlyRate", count: 4, verdict: "부모로 확인", area: "근태/급여", reason: "id 는 위에서 organization_id 조건으로 읽은 행 · 방금 넣은 행에서 옴 — 조직 조건만 덧붙이면 닫힘" },
   { file: "src/app/admin/linen-return/actions.ts", table: "linen_return_record_items", fn: "deleteAdminLinenRecord", count: 1, verdict: "부모로 확인", area: "청소", reason: "guard() 가 linen_return_records 를 세션 조직으로 거른 읽기로 기록 id 를 확인한 뒤에만 품목 줄을 바꾼다" },

@@ -1,3 +1,4 @@
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import type { Capability, CapabilityEffect } from "@/config/capabilities";
 import { FEATURE_KEYS, type FeatureKey } from "@/config/features";
@@ -21,6 +22,17 @@ import {
   type IdentityNames,
 } from "@/lib/identity-names";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import {
+  SUPPORT_MODE_COOKIE,
+  checkPlatformAccess,
+  parseSupportModeCookie,
+  SUPPORT_MODE_METHOD_HEADER,
+  SUPPORT_MODE_PATH_HEADER,
+  supportSessionRequestAllowed,
+  resolveSupportMode,
+  type SupportMode,
+} from "@/lib/support-mode";
 
 export type OrganizationSummary = {
   id: string;
@@ -78,6 +90,12 @@ export type AppSession = {
    * 없으면(옛 · 시험 세션) 등록부 기본값(꺼짐)으로 본다. 회사 없는 세션(플랫폼)은 기본값.
    */
   enabledFeatures?: readonly FeatureKey[];
+  /**
+   * 0-G G3 지원 보기(읽기 전용) — 승인된 운영자가 **멤버가 아닌** 회사 화면을 볼 때만 채워진다. 그때 `organization` 은 승인된
+   * 회사이고 `capabilities` 는 모든 키(DB 가 `has_platform_access` 로 SELECT 를 전부 열어 주는 것과 같은 범위 — 화면이 그려지게)다.
+   * 쓰기는 미들웨어가 모두 막는다(`src/lib/support-mode.ts`). 보통 세션은 null. 설계: 17e §6 · 14 「지원 보기」.
+   */
+  supportMode: SupportMode | null;
 };
 
 /**
@@ -124,7 +142,44 @@ export const mockSession: AppSession = {
   capabilities: [],
   // 개발용 가짜 세션 — 모든 기능 켬(로컬 화면 확인용).
   enabledFeatures: [...FEATURE_KEYS],
+  supportMode: null,
 };
+
+async function readSupportCookie(): Promise<string | undefined> {
+  try {
+    return (await cookies()).get(SUPPORT_MODE_COOKIE)?.value;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 이 요청의 메서드 · 주소 — 미들웨어가 늘 덮어써 넘기는 `SUPPORT_MODE_METHOD_HEADER` · `SUPPORT_MODE_PATH_HEADER`. 못 읽으면 null
+ * (→ 지원 보기 세션 안 줌). 지원 보기는 GET · HEAD 이고 비밀 경로가 아닐 때만 푼다 — 미들웨어 다음 둘째 막(H1 · R1).
+ * 넘긴 헤더만 믿지 않는다 — `Next-Action` 이 있거나 content-type 이 폼(multipart · urlencoded)이면 메서드 헤더가 GET 이어도 막는다(3차).
+ */
+async function readForwardedRequest(): Promise<Parameters<typeof supportSessionRequestAllowed>[0]> {
+  try {
+    const h = await headers();
+    return {
+      method: h.get(SUPPORT_MODE_METHOD_HEADER),
+      pathname: h.get(SUPPORT_MODE_PATH_HEADER),
+      nextAction: h.get("next-action"),
+      contentType: h.get("content-type"),
+    };
+  } catch {
+    return { method: null, pathname: null };
+  }
+}
+
+/** 지난 · 틀린 · 거절된 쿠키 지우기 — 화면 그리기 중에는 쿠키를 못 쓰므로(Next 가 던진다) 조용히 넘긴다. 미들웨어도 지운다. */
+async function clearSupportCookie() {
+  try {
+    (await cookies()).delete(SUPPORT_MODE_COOKIE);
+  } catch {
+    // 렌더 중 — 미들웨어가 다음 화면 요청에서 지운다.
+  }
+}
 
 function isMissingEnvError(error: unknown) {
   return error instanceof Error && error.message.startsWith("Missing required");
@@ -179,6 +234,25 @@ export const getCurrentAppSession = cache(
 
     // 플랫폼 운영자 여부 — 역할과 섞지 않는다(0-G G1). 회사는 멤버십으로만 정한다.
     const platformOperator = identity.platformAdminRole !== null;
+
+    // 0-G G3 지원 보기 — 쿠키가 있으면 서버에 다시 묻고(`current_platform_access` — 쿠키의 승인 id · 만료 대조), 맞을 때만 그 회사 읽기 전용 세션.
+    const supportCookie = await readSupportCookie();
+    if (supportCookie) {
+      const now = Date.now();
+      const parsed = parseSupportModeCookie(supportCookie, now);
+      if (parsed.status === "active" && platformOperator && !supportSessionRequestAllowed(await readForwardedRequest())) {
+        // 지원 보기는 읽기 메서드(GET · HEAD) · 비밀 경로 아님에서만 — 서버 액션(헤더 없는 multipart · urlencoded POST 포함) ·
+        // 비밀 경로(`/api/integrations` 등) · 메서드나 주소를 못 읽은 요청은 세션 없음. 미들웨어를 비껴 와도 그렇다 — 운영자 자기 회사로 돌지도 않는다.
+        return null;
+      }
+      const hasAccess =
+        parsed.status === "active" && platformOperator ? await checkPlatformAccess(supabase, parsed.value, now) : false;
+      const decision = resolveSupportMode(supportCookie, { isOperator: platformOperator, hasAccess, now });
+      if (decision.clearCookie) await clearSupportCookie();
+      if (decision.supportMode) {
+        return buildSupportSession(decision.supportMode, { id: user.id, email: user.email ?? "" }, profile);
+      }
+    }
     // 어느 회사인가 — 온보딩 도착과 같은 함수 하나로 정한다(PMS 0-B, `src/lib/active-organization.ts`).
     const resolved = resolveActiveMembership(identity);
     const membership = (resolved?.kind === "membership" ? resolved.membership : null) as ActiveMembership | null;
@@ -257,6 +331,7 @@ export const getCurrentAppSession = cache(
       capabilities,
       switchableOrganizations: listSwitchableOrganizations(identity),
       enabledFeatures,
+      supportMode: null,
     };
   } catch (error) {
     if (isMissingEnvError(error) || isAuthError(error)) {
@@ -267,3 +342,58 @@ export const getCurrentAppSession = cache(
   }
   },
 );
+
+type IdentityProfile = NonNullable<Awaited<ReturnType<typeof getIdentityRows>>["profile"]>;
+
+/**
+ * 지원 보기 세션 — 승인된 회사, 운영자 본인 프로필, 회사 바꾸기 없음. 권한 키 = **대표 기본 묶음**(Q2 — 개인 부여 · 운영자 통과 없음,
+ * `capabilityAllowed` 의 `supportMode` 갈래 하나에서 정한다). `user.role` 은 판정용으로 `owner`(역할로 여닫는 화면 63곳을 그대로 쓰려고 —
+ * 새 역할 값을 넣으면 역할 게이트 전부를 다시 봐야 한다). **표시 역할은 `displayRoleOf(session)` = 「Foldy 지원」**(화면 · 기록에서 대표로
+ * 안 보이게). 쓰기는 미들웨어가 막는다. 회사 이름은 접근이 확인된 뒤 service 로 한 줄 읽는다.
+ */
+async function buildSupportSession(
+  supportMode: SupportMode,
+  authUser: { id: string; email: string },
+  profile: IdentityProfile,
+): Promise<AppSession | null> {
+  const { data: org } = await getSupabaseServiceClient()
+    .from("organizations")
+    .select("id, name")
+    .eq("id", supportMode.organizationId)
+    .maybeSingle();
+  if (!org) return null;
+  const role: Role = "owner";
+  const enabledFeatures = await getOrganizationFeatures(org.id);
+  return {
+    organization: { id: org.id, name: org.name },
+    user: {
+      id: authUser.id,
+      name: profile.name,
+      email: authUser.email,
+      birthDate: profile.birth_date,
+      gender: profile.gender,
+      phoneNumber: profile.phone_number,
+      preferredLanguage: profile.preferred_language,
+      role,
+      platformOperator: true,
+      preferredMode: "admin",
+      bottomNavTabs:
+        Array.isArray(profile.bottom_nav_tabs) && profile.bottom_nav_tabs.length > 0
+          ? profile.bottom_nav_tabs
+          : [...defaultBottomNavTabIds],
+      canGenerateReport: false,
+      identity: normalizeIdentityNames({
+        nationality: profile.nationality ?? "",
+        nameKo: profile.name_ko ?? "",
+        nameJa: profile.name_ja ?? "",
+        nameEn: profile.name_en ?? "",
+        nameKatakana: profile.name_katakana ?? "",
+      }),
+      identityIncomplete: false,
+    },
+    capabilities: computeCapabilities(role, [], false, true),
+    switchableOrganizations: [],
+    enabledFeatures,
+    supportMode,
+  };
+}

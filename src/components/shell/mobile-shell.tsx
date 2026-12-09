@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { displayRoleOf } from "@/lib/support-mode";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -881,7 +882,7 @@ export function MobileShell({
             opsTitle={dictionary.admin.console.navGroupOpsAdmin}
             orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             userName={session.user.name}
-            userSub={[session.organization.name, dictionary.roles[session.user.role]].filter(Boolean).join(" · ")}
+            userSub={[session.organization.name, dictionary.roles[displayRoleOf(session)]].filter(Boolean).join(" · ")}
           />
         </aside>
 
@@ -909,7 +910,7 @@ export function MobileShell({
           orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
           tabItems={bottomItems}
           userName={session.user.name}
-          userRole={dictionary.roles[session.user.role]}
+          userRole={dictionary.roles[displayRoleOf(session)]}
         />
 
         <div

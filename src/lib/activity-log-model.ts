@@ -290,6 +290,8 @@ export type ActivityTextContext = {
   no: string;
   /** 대상 이름이 없을 때 대상 종류 이름(`activityLog.targetTypes`). */
   targetTypes: Readonly<Record<string, string>>;
+  /** 0-G G3 Q9 — 대상이 Foldy 운영팀(`metadata.target_kind = "foldy_support"`)일 때 이름 틀(`activityLog.foldySupportActor` · `foldySupportTeam`). */
+  foldySupport?: { actor: string; team: string };
   /** 가린 이름 표시(`activityLog.redacted`) — 저장된 `[redacted]` 를 이 말로 바꿔 그린다. */
   redacted?: string;
 };
@@ -357,8 +359,12 @@ function recordAt(value: unknown): Record<string, unknown> | null {
  */
 export function activityTargetText(
   row: { target_label: string | null; target_type?: string | null; metadata: Record<string, unknown> },
-  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "targetTypes" | "redacted">,
+  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "targetTypes" | "redacted" | "foldySupport">,
 ): string {
+  if (ctx.foldySupport && row.metadata.target_kind === FOLDY_SUPPORT_ACTOR_KIND) {
+    const name = row.target_label?.trim() ?? "";
+    return name ? ctx.foldySupport.actor.replace("{name}", name) : ctx.foldySupport.team;
+  }
   return localizeActivityRedaction(rawTargetText(row, ctx), ctx.redacted);
 }
 
@@ -432,4 +438,40 @@ export function activityValueText(
   if (field === "priority" && typeof value === "string") return ctx.priorityLabels?.[value] ?? value;
   if (typeof value === "number") return new Intl.NumberFormat(ctx.localeTag).format(value);
   return localizeActivityRedaction(localizeDatesInText(String(value), ctx.localeTag), ctx.redacted);
+}
+
+/**
+ * 0-G G3 Q9 — Foldy 운영팀(지원 보기) 줄 표시. DB 는 `actor_name` 에 운영자 이름만, `metadata.actor_kind = "foldy_support"` 표시를 남긴다
+ * (`log_platform_access_view`). 화면 · 내보내기는 이 표시가 있으면 「Foldy 운영팀 · 이름」(i18n)으로 그린다 — 회사 직원으로 안 보이게.
+ */
+export const FOLDY_SUPPORT_ACTOR_KIND = "foldy_support";
+
+export function isFoldySupportActor(metadata: unknown): boolean {
+  return (
+    !!metadata &&
+    typeof metadata === "object" &&
+    !Array.isArray(metadata) &&
+    (metadata as Record<string, unknown>).actor_kind === FOLDY_SUPPORT_ACTOR_KIND
+  );
+}
+
+/** 한 줄의 「누가」 — 표 · 상세 · 모바일 · 내보내기가 모두 이 함수 하나로 그린다. */
+export function activityActorText(
+  row: { actor_kind: string; actor_name: string | null; system_source?: string | null; metadata?: unknown },
+  labels: {
+    sources: Record<string, string>;
+    systemActor: string;
+    unknownActor: string;
+    foldySupportActor: string;
+    foldySupportTeam: string;
+  },
+): string {
+  if (row.actor_kind === "system") {
+    return labels.sources[row.system_source ?? ""] ?? labels.systemActor;
+  }
+  const name = row.actor_name?.trim() ?? "";
+  if (isFoldySupportActor(row.metadata)) {
+    return name ? labels.foldySupportActor.replace("{name}", name) : labels.foldySupportTeam;
+  }
+  return name || labels.unknownActor;
 }

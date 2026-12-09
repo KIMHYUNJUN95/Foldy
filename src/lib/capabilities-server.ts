@@ -76,6 +76,8 @@ export function computeCapabilities(
    * (0-G G2 · G-D1 고침, DB `has_capability` 와 같은 규칙 — 판정은 `capabilityAllowed` 하나).
    */
   platformOperator = false,
+  /** 0-G G3 지원 보기 세션 — 대표 기본 묶음만(`capabilityAllowed` 의 `supportMode`). */
+  supportMode = false,
 ): Capability[] {
   const granted = new Set(overrides.filter((o) => o.effect === "grant").map((o) => o.permission_key));
   const denied = new Set(overrides.filter((o) => o.effect === "deny").map((o) => o.permission_key));
@@ -86,6 +88,7 @@ export function computeCapabilities(
       granted: granted.has(capability),
       denied: denied.has(capability),
       platformOperator,
+      supportMode,
     }),
   );
 }

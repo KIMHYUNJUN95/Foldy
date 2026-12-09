@@ -919,6 +919,20 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   로컬 확인(2026-12-08, 운영자 3명 대표 · 사무 · 알바): `has_capability` 전 키 162칸 전후 차이 0 · 다시 돌리면 부여 0 · 해제 0.
   로컬 확인(2026-12-09, 되돌린 거래): keep 틀림 → ①·② 오류로 멈춤 · ① 없이 ② → 빠진 키 110 개로 멈춤 · ① 부여 109 + 기한 남은 부여 1 무기한 · 다시 돌리면 0 · ② 끔 2 · 기록 2 · 남은 운영자 1. 멤버십 잃은 운영자 1 명 섞임 → ① 결과 1 · ② 오류로 멈춤.
 
+## 0-G G3 — 비상 접근 · 운영용 함수 적용 (2026-12-09, 로컬만 · 운영 적용은 허락 뒤)
+
+- **순서:** G2(`202612090101` ~ `0108`)가 운영에 있어야 한다 → `202612100101` → `0102` → `0103` → `0104` → `0105` → `0106` → `0107` 을 차례로(각 파일이 `begin … commit`
+  · `lock_timeout 5s`) → 앱 배포(TS 쪽 지원 보기 · 쓰기 가드). DB 만 먼저 나가도 승인 줄이 없으면 비상 갈래는 아무것도 열지 않는다.
+- **확인:** `scripts/dev/0g-g3-apply-check.sql`(읽기 전용 · 임시 표만) — 마지막 표의 `state` 가 모두 `after`. G3 뒤 `0g-g2-apply-check.sql` 은 `before`
+  로 나오는 게 정상(비상 갈래 81 · 새 함수가 `platform` 글자를 가져서). G3 확인 21줄 — 비밀 칸 표 갈래 없음 · 요청 한도(`PA429`) · 화면 기록 입력 확인 · 10분 중복 막기 포함.
+- **`0107` 뒤 주의:** anon · 세션(authenticated)으로 beds24 · 가격 표 4개를 쓰거나 웹훅 표를 읽는 코드는 42501 — 쓰기는 service role 로만(지금 코드는 모두 service role).
+- **비상 접근 쓰는 법(운영자):** `select public.request_platform_access('<회사 id>', '<이유>');` → 그 회사 owner(전무 아님)가 `decide_platform_access(<id>, true)`
+  (G5 화면 전엔 어드민 세션 SQL · RPC) → 24시간 뒤 자동 닫힘 · 언제든 `revoke_platform_access(<id>)`. 모든 단계가 그 회사 활동 로그에 남는다.
+  같은 회사에 24시간 안 6번째 요청은 `PA429`. 출근 QR 토큰 · 신뢰 기기 · 건물 출입 정보는 승인 중에도 보이지 않는다(17e §4-5).
+- **되돌리기(앞으로만):** 새 마이그레이션으로 ① 비상 갈래가 들어간 SELECT 정책을 G2 모양으로 다시 만들기(`0102` · `0103` 의 `drop … create` 를
+  갈래 없이) ② `0104` 지운 운영자 정책은 되살리지 않는다(운영자 회사 간 통과 = G2 에서 끈 것) ③ 함수 · 표 삭제는 맨 마지막 — `selected_organization_ids`
+  를 `0101` 전 모양으로 먼저 되돌린 뒤 `platform_access_grants` 삭제.
+
 ## Storage
 
 Active Supabase Storage buckets:

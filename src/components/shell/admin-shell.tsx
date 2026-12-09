@@ -1,5 +1,6 @@
 "use client";
 
+import { displayRoleOf } from "@/lib/support-mode";
 import { useState, type ReactNode } from "react";
 
 import Link from "next/link";
@@ -43,7 +44,6 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
     return null;
   }
 
-  const role = session.user.role;
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const c = dictionary.admin.console;
@@ -90,7 +90,7 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
               <span className="orgsw__logo">{orgName.slice(0, 1)}</span>
               <span style={{ minWidth: 0 }}>
                 <span className="orgsw__nm">{orgName}</span>
-                <span className="orgsw__mt">{dictionary.roles[role]}</span>
+                <span className="orgsw__mt">{dictionary.roles[displayRoleOf(session)]}</span>
               </span>
             </Link>
           </div>
@@ -202,7 +202,7 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
                   currentOrganizationId={session.organization.id}
                   orgName={orgName}
                   organizations={switchable}
-                  role={role}
+                  role={displayRoleOf(session)}
                   roleLabels={dictionary.roles}
                   userName={userName}
                 />

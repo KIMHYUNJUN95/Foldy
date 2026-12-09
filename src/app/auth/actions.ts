@@ -15,6 +15,7 @@ import { forgetTrustedDevice } from "@/lib/attendance-trusted-device";
 import { logAccountEvent, logLoginSucceeded } from "@/lib/activity-log-login";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { SUPPORT_MODE_COOKIE } from "@/lib/support-mode";
 import {
   LOGIN_RULES,
   beginLoginAttempt,
@@ -565,6 +566,8 @@ export async function signOut(formData?: FormData) {
   // 명시적 로그아웃은 "이 기기에서 나가겠다" 는 뜻이다 — 근태 기기 기억도 함께 폐기한다.
   // (기억을 남겨두면 로그아웃한 사람이 계속 打刻할 수 있어 의도와 어긋난다.)
   await forgetTrustedDevice();
+  // 0-G G3 — 지원 보기 쿠키도 같이 지운다(로그아웃한 기기에 남지 않게). 지원 보기 중에는 이 액션이 막히고 `/auth/sign-out` 이 대신한다.
+  (await cookies()).delete(SUPPORT_MODE_COOKIE);
   const surface = await getCurrentSurface();
   const next = normalizeNextPathForSurface(formData?.get("next"), surface, "/auth/login");
   redirect(next);

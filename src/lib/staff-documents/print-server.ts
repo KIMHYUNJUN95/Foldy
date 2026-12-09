@@ -6,6 +6,7 @@ import { STAFF_DOCUMENT_BUCKET } from "@/lib/staff-documents/server";
 import { canReviewStaffDocuments } from "@/lib/staff-documents/review-access";
 import { buildPrintSheet, type PrintablePerson } from "@/lib/staff-documents/print";
 import type { IdDocumentKind } from "@/lib/staff-documents/fields";
+import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
 /**
  * 신분 서류 A4 인쇄(재류카드 R3) — 서버 쪽 읽기 · 기록. docs/product/41 §3-4.
@@ -143,6 +144,8 @@ export async function loadPrintPeople(
  * 화면을 여는 것만으로 사진 · 카드 내용이 보이므로 `view` 도 남긴다(2026-12-03 점검 ③).
  */
 export async function recordPrint(session: AppSession, userIds: string[], action: PrintLogAction = "print"): Promise<number> {
+  // 0-G G3 Q5 — 지원 보기(운영자 읽기 전용)면 곁쓰기를 조용히 건너뛴다(`shouldSkipSideEffectWrite`).
+  if (shouldSkipSideEffectWrite(session)) return 0;
   const docs = await loadPrintableDocs(session.organization.id, userIds);
   if (docs.length === 0) return 0;
   const { error } = await getSupabaseServiceClient()

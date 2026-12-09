@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeftRight, ChevronLeft, ChevronRight, LogOut, UserRound } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { OrgSwitchList } from "@/components/shell/org-switch-list";
-import type { Role } from "@/config/roles";
+import type { DisplayRole } from "@/lib/support-mode";
 import type { SwitchableOrganization } from "@/lib/active-organization";
 import { otherOrganizationCount } from "@/lib/org-switch-view";
 import "@/components/shell/org-switch.css";
@@ -47,8 +47,8 @@ export function AdminAccountMenu({
   currentOrganizationId: string;
   orgName: string;
   organizations: readonly SwitchableOrganization[];
-  role: Role;
-  roleLabels: Record<Role, string>;
+  role: DisplayRole;
+  roleLabels: Record<DisplayRole, string>;
   userName: string;
 }) {
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");

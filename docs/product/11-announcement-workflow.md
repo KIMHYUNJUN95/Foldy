@@ -229,7 +229,7 @@ Current implementation:
 - 업로드 완료 후 클라이언트가 저장용 주소(`requireStoragePublicObjectUrl` — 예전 `getPublicUrl` 과 같은 문자열)와 announcement UUID를 `createAnnouncement` server action에 전달한다.
 - Server action은 URL을 Supabase 프로젝트 hostname / `announcement-images` 버킷 / `{orgId}/{announcementId}/{filename}` 3-segment 경로로 검증한다.
 - 검증·권한·DB insert 실패 시 service role client로 업로드된 이미지를 정리한다 (미저장 announcement ID 한정).
-- 고아 이미지 정리: platform admin 전용 `purgeOrphanAnnouncementImages` server action. 60분 유예 기간 적용, `/admin/announcements` 하단 버튼으로 실행.
+- 고아 이미지 정리: 예전 platform admin 전용 `purgeOrphanAnnouncementImages` 는 쓰는 곳이 없어 0-G G3(2026-12-09)에서 지웠다. 필요하면 G5 운영 콘솔에서 다시 만든다.
 
 관련 마이그레이션:
 
@@ -517,8 +517,9 @@ Current implementation:
 콘솔 재구현에 따른 동작 변경 (2026-07-23):
 
 - `/admin/announcements` 에서 **앱 오픈 팝업 미리보기(AnnouncementPopup)** 와 **고아 이미지 정리
-  버튼(OrphanCleanupButton)** UI 를 제거했다 (콘솔은 관리 표면이라는 방향에 맞춤). 두 기능의 서버
-  로직(`purgeOrphanAnnouncementImages` 등)은 그대로 유지되며, 추후 필요 시 별도 위치에서 재노출한다.
+  버튼(OrphanCleanupButton)** UI 를 제거했다 (콘솔은 관리 표면이라는 방향에 맞춤). 고아 이미지 정리 서버
+  로직(`purgeOrphanAnnouncementImages`)은 아래 2026-12-09 줄대로 지웠다(다시 필요하면 회사 범위로 새로 만든다).
+  (2026-12-09, 0-G G3) `purgeOrphanAnnouncementImages`(`orphan-cleanup-actions.ts`)는 회사 간 service 읽기 · 지우기라 지웠다.
   (2026-10-26) 어디서도 쓰이지 않던 옛 컴포넌트 `src/components/announcements/{announcement-create-card,orphan-cleanup-button,
   delete-announcement-button}.tsx` 를 지웠다 — 공용 컴포넌트 폴더에서 `src/app/admin/**` 액션을 가져오고 있어 모바일 ↔ 어드민 경계
   규칙(CLAUDE.md `src/actions`)에 어긋났다. 다시 노출할 때는 새로 짓는다.

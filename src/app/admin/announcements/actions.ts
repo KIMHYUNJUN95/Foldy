@@ -143,7 +143,7 @@ async function cleanupStoragePaths(paths: string[]) {
     .storage.from(announcementImageBucket)
     .remove(paths);
   if (error) {
-    // 고아 파일은 purgeOrphanAnnouncementImages 가 정리한다.
+    // 남은 고아 파일을 지우는 개발자 정리 액션은 0-G G3 에서 지웠다(쓰는 곳 없음) — 필요하면 G5 운영 콘솔에서 다시 만든다.
     console.error("[cleanupStoragePaths] Storage remove failed:", error.message);
   }
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { displayRoleOf } from "@/lib/support-mode";
 import { redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -134,7 +135,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             </p>
             <p className="mt-0.5 truncate text-[11.5px] font-semibold text-muted-foreground">
               {session.organization.name} ·{" "}
-              {dictionary.roles[session.user.role] ?? session.user.role}
+              {dictionary.roles[displayRoleOf(session)] ?? session.user.role}
             </p>
           </div>
         </div>
@@ -264,7 +265,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             {dictionary.admin.users.role}
           </span>
           <span className="text-sm font-semibold">
-            {dictionary.roles[session.user.role] ?? session.user.role}
+            {dictionary.roles[displayRoleOf(session)] ?? session.user.role}
           </span>
         </div>
       </div>
@@ -520,7 +521,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
           myReports={reportRows}
           organization={{
             name: session.organization.name,
-            role: dictionary.roles[session.user.role] ?? session.user.role,
+            role: dictionary.roles[displayRoleOf(session)] ?? session.user.role,
           }}
           saved={Boolean(savedKey)}
           openIdentity={firstParam(params?.fill) === "identity" || errorKey === "identity_invalid"}

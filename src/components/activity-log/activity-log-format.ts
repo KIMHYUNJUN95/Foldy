@@ -1,5 +1,6 @@
 import type { ActivityLogRow } from "@/lib/activity-log-query";
 import {
+  activityActorText,
   activitySubjectText,
   activityTargetText,
   activityValueText,
@@ -47,6 +48,7 @@ export function textContext(view: ActivityView): ActivityTextContext {
       no: view.d.ui.no,
       targetTypes: view.d.targetTypes as Record<string, string>,
       redacted: view.d.redacted,
+      foldySupport: { actor: view.d.foldySupportActor, team: view.d.foldySupportTeam },
     };
     contexts.set(view, ctx);
   }
@@ -54,10 +56,7 @@ export function textContext(view: ActivityView): ActivityTextContext {
 }
 
 export function actorText(row: ActivityLogRow, d: ActivityDict): string {
-  if (row.actor_kind === "system") {
-    return (d.sources as Record<string, string>)[row.system_source ?? ""] ?? d.systemActor;
-  }
-  return row.actor_name?.trim() || d.unknownActor;
+  return activityActorText(row, { ...d, sources: d.sources as Record<string, string> });
 }
 
 export function actionText(row: Pick<ActivityLogRow, "action">, d: ActivityDict): string {

@@ -12,6 +12,50 @@
 > 권한 키 · 멤버십 역할로만(DB 공지 정책과 같음). 차단 면역은 `owner` · 전무뿐(`developer_super_admin` 면역 없앰, DB 와 같음). 역할 고르기 화면은
 > 서버가 계산한 `panel.assignableRoles`(= `canAssignRole`, `rolesAssignableBy`)를 쓴다.
 > 옮긴 자리 표: `docs/engineering/05-rls-permissions.md` 「2026-12-08 0-G G1」.
+>
+> **0-G G3 (2026-12-09) 지원 보기(비상 접근, 읽기 전용) — 앱 쪽:** 멤버가 아닌 회사는 승인(`platform_access_grants`, 최대 24시간)이 있을 때만,
+> **읽기만** 본다. ① 세션: 쿠키 `foldy-support`(`v1.<회사>.<승인>.<만료초>`)를 `getCurrentAppSession`(`src/lib/session.ts`)이 읽고,
+> 순수 함수 `resolveSupportMode`(`src/lib/support-mode.ts`)가 「운영자인가 · 서버 RPC `current_platform_access(org)`(부른 사람 본인의 활성 승인
+> `grant_id · expires_at`)가 **쿠키의 승인 id 와 같고 now < expires_at 이고 쿠키 만료 ≤ DB 만료** 인가(`checkPlatformAccess` · `grantMatchesSupportMode`) · 쿠키 만료 전인가」로
+> 정한다 — 아니면 쿠키를 지운다(`has_platform_access` 는 RLS 용, 앱은 부르지 않음). 맞으면 세션 회사 = 승인 회사, `supportMode` 에 승인 정보.
+> **권한 키 = 지원 묶음 = 대표(owner) 기본 − 민감 키**(G-D8 — 개인 부여 · 차단 · 운영자 통과 없음, 그래서 `suggestion.manage_any` 없음). 민감 키
+> `SUPPORT_MODE_DENIED_CAPABILITIES`: `payroll.view` · `payroll.manage` · `payroll.approve`(급여 · 계좌) · `wages.manage`(시급) · `staff_documents.view`(재류카드 ·
+> 마이넘버) · `checkin.documents`(손님 여권 · 얼굴 영상) — 그 화면은 권한 없음으로 보인다(급여 화면은 원래 멤버십 기준이라 이중). 판정 함수 하나
+> `capabilityAllowed({ supportMode: true })`(`src/config/capabilities.ts`) → `computeCapabilities(role, [], false, true)`. 판정용 `user.role` 은 `owner`
+> 그대로(역할 게이트 63곳을 다시 보지 않으려고 — 새 역할 값을 넣으면 전부 바뀐다), **표시 역할은 `displayRoleOf(session)` = `support`**
+> (ko 「Foldy 지원」 · ja 「Foldy サポート」 · en 「Foldy support」, `dictionary.roles.support`) — 계정 화면 · 모바일 메뉴 · 관리자 회사 메뉴가 이것으로 그린다.
+> **비밀값 화면은 읽기로도 안 연다**(`SUPPORT_MODE_SECRET_PATH_PREFIXES` · `isSupportModeSecretPath` 하나 — 미들웨어가 쿠키만 보고 화면은 표면 첫 화면으로 303 ·
+> `/api` 는 403, 세션도 이 주소에서는 지원 세션을 안 만든다):
+> `/admin/settings/integrations` · `/mobile/settings/integrations/**`(Slack · Beds24 토큰 · 웹훅), `/admin/settings/invite-codes` ·
+> `/admin/users/invites` · `/mobile/users/invites`(초대 코드), `/admin/settings/attendance/**`(출퇴근 현장 QR 토큰 · 인쇄), `/api/integrations/**`
+> (Slack · Beds24 연결 route — GET install · callback 포함).
+> 쿠키 만들기는 `buildSupportModeCookie`(httpOnly · lax · Max-Age = 승인 남은 초) — 켜는 자리(route · 콘솔)는 G5.
+> 지원 보기인지는 `session.supportMode` 로 본다. ② 쓰기 막기는 **한 곳** — `middleware.ts`
+> `supportModeWriteBlock`: 쿠키가 시간상 살아 있으면 읽기 메서드(GET · HEAD · OPTIONS)가 아닌 모든 요청(= 모든 서버 액션 · 쓰기 route)과
+> 쓰기를 하는 GET(`/api/integrations/*` · `/api/dev/*`)을 DB 에 묻지 않고 403. 공개 주소 일찍 돌아가기보다 앞. 빠지는 곳은 끝내기
+> `POST /api/support-mode/exit`(쿠키만 지움)와 로그아웃 `POST /auth/sign-out`(`src/app/auth/sign-out/route.ts` — 이 기기 세션 닫고 쿠키 지움,
+> 지원 보기면 로그아웃 기록 · 기기 기억 정리를 건너뜀) 둘. 서버 액션 `signOut` 도 쿠키를 지운다(지원 보기 중에는 막혀서 route 가 대신 — 단추 연결은 G5). 끝내기 · 로그아웃 route 는 다른 Origin 이면 403.
+> 지났거나 틀린 쿠키는 응답에서 지우고 **넘기는 요청 쿠키에서도 뺀다**(경계에서 세션이 다른 시각으로 다시 읽어 살아 있다고 보지 않게).
+> **두 번째 겹(세션):** 미들웨어가 요청 메서드 · 주소를 헤더(`x-foldy-request-method` · `x-foldy-request-path`, 바깥 값은 늘 덮어씀)로 넘기고,
+> `getCurrentAppSession` 은 `supportSessionRequestAllowed` — GET · HEAD 이고 비밀 경로가 아닐 때만 지원 세션을 준다. 헤더를 못 읽거나 POST(헤더 없는
+> multipart · urlencoded 서버 액션 포함)면 세션 없음(운영자 자기 회사로도 안 돈다). 넘긴 헤더만 믿지 않고, `Next-Action` 이 있거나 content-type 이
+> 폼(multipart · urlencoded)이면 메서드 헤더가 GET 이어도 막는다(겹 하나 더 — 증명 `support-mode-session.test.ts`).
+> **matcher:** `_next/static` · `_next/image` · `favicon.ico` 와 진짜 공개 이미지(`public/` 의 `brand` · `icons` · `splash` 폴더, 맨 위 한 칸 이미지)만
+> 건너뛴다 — `/mobile/users/x.png` 같은 동적 주소는 확장자가 있어도 미들웨어를 지난다.
+> 덮는 범위 증명 테스트: `src/lib/__tests__/support-mode-write-guard.test.ts`(모든 쓰기 route · 화면을 걸어 matcher · 막기 판정 확인, 모든 `"use server"`
+> 파일이 세션 관문(직접 또는 `requireAdminPageSession` · `assigner` · `runCheckinAction`)을 지나는지 — 내 계정만 다루는 3개는 이유와 함께 예외 목록).
+> ③ 화면 기록: 미들웨어가 `/admin` · `/mobile` 화면 요청마다(미리 받기 제외) `current_platform_access` 로 다시 묻고 RPC
+> `log_platform_access_view`(운영자 본인 클라이언트, `logSupportScreenView`)로 한 줄(`platform_access.view`, 문서 57) — 레이아웃은 화면 이동 때
+> 다시 그려지지 않아 미들웨어에서 한다. 같은 (승인, 주소 — 쿼리 빼고)는 **10분에 한 번**(`createSupportViewDeduper` — 「기록함」 표시는 RPC 가 true 일 때만, 실패 · false 면 다음 요청이 다시 시도. 서버 메모리 · 인스턴스마다 —
+> 쿠키에 두면 위조로 기록을 피할 수 있어서. 인스턴스가 여럿이면 더 남는 쪽으로만 틀린다). 화면 이동(RSC 요청)은 남긴다 — 화면이 바뀌었다는 유일한 신호라서,
+> 같은 화면 새로 고침 반복은 위 10분이 줄인다. 넘기는 주소는 DB 와 같은 규칙(`supportViewLogPath` — `^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$` · 300자 이하,
+> `%` 든 주소 · 넘는 주소는 자르지 않고 RPC 를 부르지 않음). ④ 화면을 그리며 생기는 곁쓰기(읽음 · 마지막 본 시각 · 자동 만들기 등)는 `shouldSkipSideEffectWrite(session)`
+> 하나로 조용히 건너뛴다(운영자 흔적이 고객 데이터에 안 남게). 건너뛰는 곳(가드 테스트 `support-mode-side-effect-guard.test.ts`): 공지 읽음
+> (`app/mobile/announcements/[id]/page.tsx`, 글자 검사) · 게시판 읽음(`ensureBoardPostRead`) · 직원 서류 인쇄 열람 기록(`recordPrint`) · 신고 목록의 사라진 글
+> 정리(`listPendingBoardReports`) — 이 셋은 service 클라이언트를 흉내 내 실제로 돌려 지원 보기면 쓰기 0 · 보통 세션이면 쓰기를 확인 · 운영 캘린더 열 때 Beds24 가격 작업 깨우기 · 낡은 창 당기기(크레딧 씀, `scheduleOpsCalendarOpenRefresh` 두 화면, 글자 검사).
+> 일부러 두는 것(Q12): 운영 통계 월 집계 만들기(`ensureOpsStatsMonths` — 지원 보기 중에도 계산되고 누가 했는지(actor)를 남기지 않는 파생 캐시, 빼면 매출 화면이 빈다), 운영 캘린더 보기 방식 · 상태
+> 거르기 저장(운영자 본인 `profiles` 줄 — 고객 데이터 아님). cron · 웹훅 GET 은 세션과 무관, Slack 연결 GET 은 미들웨어가 막는다. 운영자 콘솔 · 승인 화면은 G5.
+> 회사 간 service 읽기 · 지우기였던 `purgeOrphanAnnouncementImages`(공지 고아 이미지 정리, 쓰는 곳 없음)는 G3 에서 지웠다.
 
 
 - 상태: **5단계 진행 중** — 2026-09-10. 채용(`job_application.*`)·사용자 관리(`user.manage`) 전환 완료.

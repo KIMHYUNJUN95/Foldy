@@ -346,3 +346,29 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 
 - 행동 `member.platform_operator_off`(기능 `users`) — 운영자 이전 ② SQL(`scripts/dev/0g-move-operators-2-deactivate.sql`)이 끈 운영자마다,
   그 사람이 활성 멤버인 회사에 한 줄. 누가 = 남길 운영자(SQL 의 `keep_user_id`), 대상 = 끈 사람. 앱 화면에서 쓰는 행동이 아니라 SQL 로만 생긴다.
+
+## 0-G G3 — 지원 보기 화면 기록 (2026-12-09)
+
+- 기능 `platform_access`(보관 등급 `staff`, 필요 권한 없음 — `src/config/activity-log-features.ts`) · 행동 `platform_access.view`.
+  문구: ko 「Foldy 지원 접근」 · 「Foldy 지원 화면 보기」, ja · en 함께(`src/lib/i18n.ts`).
+- 운영자가 지원 보기(읽기 전용 비상 접근)로 그 회사 `/admin` · `/mobile` 화면을 열 때마다 한 줄. 미들웨어가 `current_platform_access(org)` 로
+  쿠키의 승인 id · 만료를 다시 확인한 뒤 `logSupportScreenView`(`src/lib/support-mode.ts`)가 **운영자 본인 사용자 클라이언트로** RPC
+  `log_platform_access_view` 를 부른다(service 키로 `audit_logs` 에 직접 넣지 않음 — authenticated 직접 넣기는 42501). 미리 받기 요청은 뺌,
+  실패해도 화면은 막지 않음(던지지 않고 false).
+- 앱이 넘기는 값: 대상 종류 = 주소 첫 칸(없으면 `home`, `supportScreenTarget`), 주소 = 검색어 뺀 경로(300자까지), 표면(admin · mobile).
+  묶음 키 `platform_access:<승인>:<UTC 분>` · metadata `{ grant_id, surface, path }` 는 DB 가 채운다 — 같은 분 안 새로고침은 한 묶음.
+- 「누가」 표시(Q9): DB 는 `actor_name` 에 운영자 이름만 넣고 metadata 에 `actor_kind: "foldy_support"` 표시를 남긴다. 표 · 상세 · 모바일 · 내보내기는
+  모두 `activityActorText`(`src/lib/activity-log-model.ts`) 하나로 그리고, 표시가 있으면 i18n `activityLog.foldySupportActor`
+  (ko 「Foldy 운영팀 · {name}」 · ja 「Foldy 運営チーム · {name}」 · en 「Foldy support · {name}」, 이름이 없으면 `foldySupportTeam`)로 — 회사 직원으로 안 보이게.
+  `audit_logs.actor_kind` 칸은 `user` 그대로라 반드시 metadata 키를 본다. 대상이 운영자인 줄(view 를 뺀 `platform_access.*`)은 `metadata.target_kind = "foldy_support"`
+  → `activityTargetText` 가 같은 틀로 그린다(`ActivityTextContext.foldySupport`).
+  테스트 `src/lib/__tests__/activity-log-actor.test.ts`.
+- DB 정책 표 시드(`platform_access` 줄, staff · 필요 권한 없음)는 `202612100101_g3_platform_access_grants.sql` — 레지스트리 대조 테스트(`activity-log-model.test.ts`)의 MIGRATIONS 에 넣음.
+- DB 가 쓰는 줄(로컬 구현 · 커밋 전): 요청 · 결정 · 닫기 함수가 `platform_access.requested` · `approved` · `rejected` · `closed`(재요청 때 지난 줄은 `expired`) 한 줄씩
+  (행동 키는 `platform_access.rejected`, grant 의 `status` 값은 `denied` — 둘은 다른 이름이다),
+  화면 한 줄은 RPC `log_platform_access_view(target_organization_id, access_grant_id, screen_path, screen_kind, screen_surface)` → boolean
+  (운영자 본인 세션 · grant 가 본인 · 그 회사 · 승인 · 만료 전 · 안 닫힘일 때만 넣고 true).
+  DB 입력 확인(R3): 경로는 `/admin` · `/mobile` 아래 · 300자 이하(넘으면 거부) · 글자 `[A-Za-z0-9._~/-]` 만(검색어 · `#` · `%` 인코딩 없음), 표면 = 경로 첫 칸, 대상 종류는 허용 목록(`src/app/admin` · `src/app/mobile` 첫 폴더 + `home`
+  — 새 화면 폴더를 만들면 `0106` 목록에도 더함, 가드 테스트가 대조)이 아니면 false · 기록 없음. **같은 grant + 경로는 10분에 한 줄**(DB 가 막음 — advisory 잠금 + 부분 색인,
+  이미 있으면 넣지 않고 true). 앱의 서버 메모리 중복 막기(인스턴스마다)는 그 앞 단계로 그대로 둔다. 작성자 이름 `actor_name` = 운영자 이름(표시는 위 「누가」 표시 규칙),
+  묶음 키 · 대상 칸 · metadata 는 DB 가 채운다(위 줄 모양과 같음). 보관은 정책 표 그대로(staff 2년) — 단 `expired` 줄은 작성자가 없어(`actor_user_id` null) 시스템 줄로 분류돼 1년(의도). 운영자는 자기 grant 의 기록만 읽는다(05 「0-G G3」).

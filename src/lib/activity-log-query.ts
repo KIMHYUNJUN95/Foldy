@@ -5,6 +5,7 @@ import { buildAdminExportMeta } from "@/lib/admin-export-meta";
 import type { AdminTableReportInput } from "@/lib/admin-table-report";
 import type { AdminTableColumn, AdminTableExportRow } from "@/lib/admin-table-workbook";
 import {
+  activityActorText,
   activityDateText,
   activitySubjectText,
   activityTargetText,
@@ -410,6 +411,7 @@ export function buildActivityExportInput(
     no: d.ui.no,
     targetTypes: d.targetTypes as Record<string, string>,
     redacted: d.redacted,
+    foldySupport: { actor: d.foldySupportActor, team: d.foldySupportTeam },
   };
   const columns: AdminTableColumn[] = [
     { key: "time", label: d.cols.time, width: 20, printWidth: 13, bold: true },
@@ -422,10 +424,7 @@ export function buildActivityExportInput(
   ];
   if (args.withNetwork) columns.push({ key: "ip", label: d.cols.ip, width: 16, printWidth: 9 });
   const body: AdminTableExportRow[] = rows.map((row) => {
-    const actor =
-      row.actor_kind === "system"
-        ? sources[row.system_source ?? ""] ?? d.systemActor
-        : row.actor_name ?? d.unknownActor;
+    const actor = activityActorText(row, { ...d, sources });
     const out: AdminTableExportRow = {
       time: formatActivityTime(row.created_at, args.localeTag, args.timeZone),
       actor,

@@ -1,11 +1,25 @@
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { getDeviceSurfaceFromHeaders } from "@/lib/mobile-device";
 import {
   defaultPathForSurface,
   isAdminSurfacePath,
   normalizeNextPathForSurface,
 } from "@/lib/surface-routing";
+import {
+  SUPPORT_MODE_COOKIE,
+  SUPPORT_MODE_METHOD_HEADER,
+  SUPPORT_MODE_PATH_HEADER,
+  checkPlatformAccess,
+  createSupportViewDeduper,
+  isPrefetchRequest,
+  isSupportModeExemptPath,
+  isSupportModeSecretPath,
+  logSupportScreenView,
+  isSupportModeWriteRequest,
+  parseSupportModeCookie,
+  supportScreenTarget,
+} from "@/lib/support-mode";
 import type { Database } from "@/types/database";
 
 // `/ops` — 플랫폼 운영자 자리(0-G G1 빈 자리 · G5 운영 콘솔). 로그인한 사람만.
@@ -94,7 +108,67 @@ function buildAuthCallbackRedirect(request: NextRequest) {
   return callbackUrl;
 }
 
-export async function middleware(request: NextRequest) {
+/**
+ * 0-G G3 지원 보기(읽기 전용) 쓰기 막기 — **모든 서버 액션 · 쓰기 route 가 지나는 한 곳**.
+ *
+ * 서버 액션은 화면 주소로 오는 POST(`Next-Action` 헤더)이고, route 쓰기도 POST · PUT · PATCH · DELETE 라 「읽기 메서드가 아니면
+ * 막는다」 하나로 둘 다 덮는다. 공개 주소(`/api/*`)는 아래에서 일찍 돌아가므로 **그보다 먼저** 본다. 쿠키가 시간상 살아 있으면
+ * DB 에 묻지 않고 막는다(닫힌 쪽 — 회수된 승인이어도 쓰기는 어차피 안 된다. 끝내기 자리는 연다). 지났거나 틀린 쿠키는 지운다.
+ * 덮는 범위 증명: `src/lib/__tests__/support-mode-write-guard.test.ts`.
+ */
+function supportModeWriteBlock(request: NextRequest): { blocked: NextResponse | null; clear: boolean } {
+  const raw = request.cookies.get(SUPPORT_MODE_COOKIE)?.value;
+  if (!raw) return { blocked: null, clear: false };
+  const parsed = parseSupportModeCookie(raw, Date.now());
+  if (parsed.status !== "active") return { blocked: null, clear: true };
+  const { pathname } = request.nextUrl;
+  // 비밀값 화면(연동 · 초대 코드 · 출퇴근 QR)은 읽기로도 열지 않는다(Q2) — 표면 첫 화면으로.
+  if (isSupportModeSecretPath(pathname)) {
+    if (pathname.startsWith("/api/")) {
+      return {
+        blocked: NextResponse.json({ error: "forbidden", reason: "support_mode_secret" }, { status: 403 }),
+        clear: false,
+      };
+    }
+    const home = request.nextUrl.clone();
+    home.pathname = pathname.startsWith("/mobile") ? "/mobile" : "/admin";
+    home.search = "";
+    return { blocked: NextResponse.redirect(home, 303), clear: false };
+  }
+  if (isSupportModeExemptPath(pathname) || !isSupportModeWriteRequest(request.method, pathname)) {
+    return { blocked: null, clear: false };
+  }
+  return {
+    blocked: NextResponse.json({ error: "forbidden", reason: "support_mode_read_only" }, { status: 403 }),
+    clear: false,
+  };
+}
+
+/** 지원 보기 화면 기록 줄이기(M1) — 같은 (승인, 주소) 는 10분에 한 번. 서버 메모리(인스턴스마다). */
+const supportViewDeduper = createSupportViewDeduper();
+
+/**
+ * 다음 단계로 넘길 때 요청 메서드 · 주소를 헤더로 싣는다(H1 둘째 막 — `session.ts` 가 지원 보기 세션을 GET · HEAD 에서만 준다).
+ * 바깥에서 같은 이름 헤더를 보내도 여기서 덮어쓴다. `request.cookies.set` 뒤에 부르면 바뀐 쿠키도 함께 실린다.
+ */
+function nextWithMethod(request: NextRequest): NextResponse {
+  const forwarded = new Headers(request.headers);
+  forwarded.set(SUPPORT_MODE_METHOD_HEADER, request.method);
+  forwarded.set(SUPPORT_MODE_PATH_HEADER, request.nextUrl.pathname);
+  return NextResponse.next({ request: { headers: forwarded } });
+}
+
+export async function middleware(request: NextRequest, event?: NextFetchEvent) {
+  const supportGate = supportModeWriteBlock(request);
+  if (supportGate.blocked) return supportGate.blocked;
+  // 지났거나 틀린 쿠키는 응답에서 지우는 것만으로는 모자란다 — 이 요청의 세션 판정(`session.ts`)이 다른 시각으로 다시 읽으면
+  // 경계에서 「살아 있음」으로 볼 수 있다(R1). 넘기는 요청 쿠키에서도 뺀다.
+  if (supportGate.clear) request.cookies.delete(SUPPORT_MODE_COOKIE);
+  const clearSupportCookie = (res: NextResponse) => {
+    if (supportGate.clear) res.cookies.delete(SUPPORT_MODE_COOKIE);
+    return res;
+  };
+
   const { pathname } = request.nextUrl;
   const surface = getDeviceSurfaceFromHeaders(request.headers);
 
@@ -109,9 +183,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(mobileUrl);
   }
 
-  let response = NextResponse.next({
-    request,
-  });
+  let response = clearSupportCookie(nextWithMethod(request));
 
   if (!isProtectedPath(pathname) && !isAuthPage(pathname)) {
     return response;
@@ -130,9 +202,7 @@ export async function middleware(request: NextRequest) {
             request.cookies.set(name, value),
           );
 
-          response = NextResponse.next({
-            request,
-          });
+          response = clearSupportCookie(nextWithMethod(request));
 
           cookiesToSet.forEach(({ name, options, value }) =>
             response.cookies.set(name, value, options),
@@ -149,6 +219,34 @@ export async function middleware(request: NextRequest) {
 
   if (isProtectedPath(pathname) && !user) {
     return NextResponse.redirect(buildLoginRedirect(request));
+  }
+
+  // 0-G G3 지원 보기 화면 기록 — 관리자 · 모바일 화면을 열 때마다(미리 받기 제외) 서버에 다시 묻고, 맞으면 한 줄, 아니면 쿠키를 지운다.
+  // 레이아웃은 화면 사이 이동 때 다시 그려지지 않아 여기서 한다. 기록은 DB RPC `log_platform_access_view`(운영자 본인 클라이언트 —
+  // DB 가 승인을 다시 확인하고 「Foldy 운영팀 · 이름」으로 남긴다, service 키 안 씀). 기록은 응답을 기다리게 하지 않는다.
+  if (user && request.method === "GET" && supportScreenTarget(pathname) && !isPrefetchRequest(request.headers)) {
+    const parsed = parseSupportModeCookie(request.cookies.get(SUPPORT_MODE_COOKIE)?.value, Date.now());
+    if (parsed.status === "active") {
+      if (await checkPlatformAccess(supabase, parsed.value, Date.now())) {
+        // 같은 화면을 10분 안에 다시 그리면(`router.refresh()` · 주기 새로고침) 줄을 더하지 않는다. 화면 사이 이동(RSC 요청)은
+        // 남긴다 — 레이아웃이 다시 안 그려져 그게 「연 화면」의 유일한 신호다.
+        // 「기록함」 표시는 RPC 가 true 를 돌려준 뒤에만 — 실패 · false 면 다음 요청이 다시 시도한다.
+        const { grantId } = parsed.value;
+        if (supportViewDeduper.shouldLog(grantId, pathname, Date.now())) {
+          const write = logSupportScreenView(supabase, {
+            organizationId: parsed.value.organizationId,
+            grantId,
+            pathname,
+          }).then((logged) => {
+            if (logged) supportViewDeduper.markLogged(grantId, pathname, Date.now());
+          });
+          if (event) event.waitUntil(write);
+          else void write;
+        }
+      } else {
+        response.cookies.delete(SUPPORT_MODE_COOKIE);
+      }
+    }
   }
 
   if (isAuthPage(pathname) && user) {
@@ -175,9 +273,15 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
+/**
+ * 미들웨어를 건너뛰는 곳은 **진짜 정적 파일만** — Next 빌드 파일 · favicon · `public/` 의 이미지 폴더(brand · icons · splash) ·
+ * 맨 위 한 칸 이미지(`/opengraph-image.png` 등). `/admin` · `/mobile` · `/api` 같은 화면 · route 는 끝이 `.png` 여도
+ * (`/mobile/users/x.png` 같은 동적 주소) 반드시 지난다 — 지원 보기 쓰기 막기가 여기 달려 있다(0-G G3 H1).
+ * `public/` 에 이미지 폴더를 더하면 여기에도 — `support-mode-write-guard.test.ts` 가 public 이미지가 모두 빠지는지 본다.
+ */
 export const config = {
   matcher: [
     "/",
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|(?:brand|icons|splash)/.*\\.(?:svg|png|jpg|jpeg|gif|webp)$|[^/]+\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

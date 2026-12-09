@@ -6744,6 +6744,78 @@ export type Database = {
         }
         Relationships: []
       }
+      platform_access_grants: {
+        Row: {
+          decided_at: string | null
+          decided_by: string | null
+          expires_at: string | null
+          id: string
+          operator_user_id: string
+          organization_id: string
+          reason: string
+          requested_at: string
+          revoked_at: string | null
+          revoked_by: string | null
+          status: string
+        }
+        // 직접 쓰기 권한 없음(authenticated) — request/decide/revoke_platform_access 함수로만.
+        Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          expires_at?: string | null
+          id?: string
+          operator_user_id: string
+          organization_id: string
+          reason: string
+          requested_at?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          status?: string
+        }
+        Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          expires_at?: string | null
+          id?: string
+          operator_user_id?: string
+          organization_id?: string
+          reason?: string
+          requested_at?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_access_grants_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_access_grants_revoked_by_fkey"
+            columns: ["revoked_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_access_grants_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_access_grants_operator_user_id_fkey"
+            columns: ["operator_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       platform_admins: {
         Row: {
           created_at: string
@@ -9632,6 +9704,80 @@ export type Database = {
         Returns: boolean
       }
       is_platform_admin: { Args: never; Returns: boolean }
+      // 0-G G3 — 비상 접근(202612100101 · 0106) · 운영용 함수(0104).
+      request_platform_access: {
+        Args: { access_reason: string; target_organization_id: string }
+        Returns: string
+      }
+      decide_platform_access: {
+        Args: { approve: boolean; grant_id: string }
+        Returns: string
+      }
+      revoke_platform_access: { Args: { grant_id: string }; Returns: string }
+      has_platform_access: {
+        Args: { target_organization_id: string }
+        Returns: boolean
+      }
+      is_organization_owner: {
+        Args: { target_organization_id: string }
+        Returns: boolean
+      }
+      platform_access_organization_ids: { Args: never; Returns: string[] }
+      current_platform_access: {
+        Args: { org: string }
+        Returns: { expires_at: string; grant_id: string }[]
+      }
+      log_platform_access_view: {
+        Args: {
+          access_grant_id: string
+          screen_kind: string
+          screen_path: string
+          screen_surface: string
+          target_organization_id: string
+        }
+        Returns: boolean
+      }
+      ops_organizations_overview: {
+        Args: never
+        Returns: {
+          active_member_count: number
+          country_code: string
+          created_at: string
+          currency_code: string
+          name: string
+          organization_id: string
+          status: string
+          timezone: string
+        }[]
+      }
+      ops_integration_health: {
+        Args: { target_organization_id: string }
+        Returns: {
+          integration_id: string | null
+          last_error_at: string | null
+          last_error_code: string | null
+          last_success_at: string | null
+          last_webhook_at: string | null
+          method: string | null
+          provider: string
+          purpose: string
+          status: string
+        }[]
+      }
+      ops_job_health: {
+        Args: { target_organization_id: string }
+        Returns: {
+          failed_24h: number
+          job_kind: string
+          last_at: string | null
+          pending: number
+          total_24h: number
+        }[]
+      }
+      ops_usage_counts: {
+        Args: { target_organization_id: string }
+        Returns: { metric: string; value: number }[]
+      }
       is_project_participant: {
         Args: { target_project_id: string }
         Returns: boolean

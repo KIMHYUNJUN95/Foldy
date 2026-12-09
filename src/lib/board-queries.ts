@@ -22,6 +22,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { bestEffortWrite } from "@/lib/db-write-guard";
 import { getBoardHiddenFor, type BoardHiddenSet } from "@/lib/board-moderation";
+import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
 export type MentionableMember = {
   id: string;
@@ -608,6 +609,8 @@ export async function hasReadBoardPost(session: AppSession, postId: string): Pro
  * 그 글을 빼므로 열면 배지가 그대로 사라진다.
  */
 export async function ensureBoardPostRead(session: AppSession, postId: string): Promise<void> {
+  // 0-G G3 Q5 — 지원 보기(운영자 읽기 전용)면 곁쓰기를 조용히 건너뛴다(`shouldSkipSideEffectWrite`).
+  if (shouldSkipSideEffectWrite(session)) return;
   try {
     const service = getSupabaseServiceClient();
     await bestEffortWrite(

@@ -76,6 +76,11 @@ export const ACTIVITY_FEATURES = {
   integrations: { retention: "staff", requiredCapability: null, href: "/admin/settings", mobileHref: null },
   /** 내 계정 — 로그인 · 로그아웃 · 비밀번호 · 내 정보(3단계). */
   account: { retention: "staff", requiredCapability: null, href: null, mobileHref: "/mobile/settings" },
+  /**
+   * Foldy 운영팀 지원 보기(0-G G3) — 승인된 운영자가 회사 화면을 열 때마다 한 줄(읽기 전용). 사람 기록 2년, 민감 아님 —
+   * 회사 대표가 「누가 언제 우리 화면을 봤나」를 봐야 한다. 쓰는 곳: `middleware.ts` → `logSupportScreenView`(`src/lib/support-mode.ts`) → DB RPC `log_platform_access_view` · 승인 흐름 RPC(요청 · 승인 · 거절 · 끝냄 · 만료).
+   */
+  platform_access: { retention: "staff", requiredCapability: null, href: null, mobileHref: null },
   /** 어느 기능에도 넣지 못한 옛 기록. */
   other: { retention: "staff", requiredCapability: null, href: null, mobileHref: null },
 } as const satisfies Record<string, ActivityFeaturePolicy>;
@@ -140,6 +145,13 @@ export const ACTIVITY_ACTIONS = [
   "member.developer",
   // 0-G G1 운영자 이전 ② SQL 이 남긴다(scripts/dev/0g-move-operators-2-deactivate.sql) — 앱이 쓰는 행동은 아니다.
   "member.platform_operator_off",
+  // 0-G G3 지원 보기 — 승인 흐름(DB RPC 가 남긴다) + 운영자가 연 화면 한 줄(middleware.ts).
+  "platform_access.requested",
+  "platform_access.approved",
+  "platform_access.rejected",
+  "platform_access.closed",
+  "platform_access.expired",
+  "platform_access.view",
   "member.permission_grant",
   "member.permission_revoke",
   "member.permissions_auto_revoke",

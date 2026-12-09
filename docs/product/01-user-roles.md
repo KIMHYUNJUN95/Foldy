@@ -43,15 +43,15 @@ Important:
 
 | 키 | 하는 일 | 기본 |
 | --- | --- | --- |
-| `board.edit_any` | 게시판 남의 글 · 댓글 고치기 | 대표 · 전무 (+개인 부여) |
-| `complaint.edit_any` | 접수 단계 지난 불만 · 남의 댓글 고치기 | 대표 · 전무 (+개인 부여) |
-| `task.manage_any` | 남의 할 일 · 프로젝트 보기 · 고치기 · 완료 · 삭제 | 대표 · 전무 (+개인 부여) |
+| `board.edit_any` | 게시판 남의 글 · 댓글 고치기 | 어드민 (+개인 부여) |
+| `complaint.edit_any` | 접수 단계 지난 불만 · 남의 댓글 고치기 | 어드민 (+개인 부여) |
+| `task.manage_any` | 남의 할 일 · 프로젝트 보기 · 고치기 · 완료 · 삭제 | 어드민 (+개인 부여) |
 | `suggestion.manage_any` | 모든 제안 보기 · 상태 · 댓글 | 없음(개인 부여만, D1 2026-12-09) |
-| `attendance.correction_takeover` | 다른 검토자가 잡은 근태 정정 넘겨받아 승인 · 반려(자기 요청은 누구도 못 함) | 대표 · 전무 (+개인 부여, D2 2026-12-09) |
+| `attendance.correction_takeover` | 다른 검토자가 잡은 근태 정정 넘겨받아 승인 · 반려(자기 요청은 누구도 못 함) | 어드민 (+개인 부여, D2 2026-12-09) |
 
-같은 때 `automation.manage` · `cleaning.assign_swap` · `property_room_manage` 에 대표 · 전무 기본이 붙었다(예전엔 개발자만).
+같은 때 `automation.manage` · `cleaning.assign_swap` · `property_room_manage` 에 어드민 기본이 붙었다(예전엔 개발자만).
 
-**G-D8(2026-12-09)**: 어드민(대표 · 전무)은 자기 회사에서 모든 권한 키를 기본으로 갖는다. 예외는 `suggestion.manage_any` 하나(개인 부여만). 새 키를 만들 때는 어드민 두 역할을 기본에 넣는다(`board.moderate` 도 전무를 명시).
+**G-D8(2026-12-09)**: 어드민(코드 owner · senior_managing_director)은 자기 회사에서 모든 권한 키를 기본으로 갖는다. 예외는 `suggestion.manage_any` 하나(개인 부여만). 새 키를 만들 때는 어드민 두 역할을 기본에 넣는다(`board.moderate` 도 전무를 명시).
 
 ### 화면 표시 이름 · 급여 구분 (2026-10-21 역할 정리 — 현재 기준)
 
@@ -59,15 +59,15 @@ Important:
 
 | 내부 이름 | ko | ja | en | 급여 | 비고 |
 | --- | --- | --- | --- | --- | --- |
-| `owner` | 대표 | 代表 | Owner | 월급제 | ~~플랫폼 개발자는 「개발자」로 표시~~ — 0-G G1(2026-12-08)부터 멤버십 역할 그대로 표시 |
-| `senior_managing_director` | 전무 | 専務 | Managing Director | 월급제 | |
+| `owner` | 어드민 | アドミン | Admin | 월급제 | ~~플랫폼 개발자는 「개발자」로 표시~~ — 0-G G1(2026-12-08)부터 멤버십 역할 그대로 표시 |
+| `senior_managing_director` | 어드민 | アドミン | Admin | 월급제 | |
 | `office_admin` | 오피스 관리자 | オフィス管理者 | Office Admin | 월급제 | |
 | `cs_staff` | **CS 관리자** | CS管理者 | CS Manager | 월급제 | 옛 「CS 직원」 |
 | `field_manager` | 현장 관리자 | 現場管理者 | Field Manager | 월급제 | 현장 책임자. 청소 전체 보기 · 강제 완료 · 린넨 관리 · 남의 요청 삭제 |
 | `staff` | **아르바이트 리더** | アルバイトリーダー | Part-time Leader | **시급제** | 정직원이 아니라 오래 일해 정직원 대신 업무를 돕는 알바(사무실 · 현장). 역할 기본은 아르바이트와 같고(청소 작업), 돕는 일에 따라 사람마다 켠다 |
 | `part_time_staff` | **아르바이트** | アルバイト | Part-timer | **시급제** | 모바일만 |
 
-- **역할 = 기본 틀(2026-10-21):** 역할은 처음 켜진 권한만 정한다. 그 밖은 대표 · 전무가 사람마다 주고 뺀다(0-G G1 — 개발자 역할 이름은 권한 없음)(관리자 웹 진입 ·
+- **역할 = 기본 틀(2026-10-21):** 역할은 처음 켜진 권한만 정한다. 그 밖은 어드민가 사람마다 주고 뺀다(0-G G1 — 개발자 역할 이름은 권한 없음)(관리자 웹 진입 ·
   근태 관리 · 급여 · 연차 결재까지 전부 권한 키). 역할별 기본값 표: `docs/product/27-permission-override-workflow.md` 「역할 = 기본 틀」.
 - **시급제 역할 = `isHourlyRole`** (`src/config/roles.ts`, `part_time_staff` · `staff`) — 연차 제외 · 청소 배정의 알바 판정이 이것 하나를 쓴다. 권한 판단에는 쓰지 않는다. 전에는 `part_time_staff` 만 제외였다.
 - 급여 계산은 역할이 아니라 **고용형태 이력**(`employment_type_history`)으로 한다(기존 결정 그대로). 역할을 바꾸면 고용형태도 같이 맞춘다.
@@ -259,9 +259,9 @@ dashboard direction.
 
 | 권한 | 할 수 있는 것 | 기본으로 받는 역할 |
 | --- | --- | --- |
-| `guest_messages.view` | 메시지함 보기 · 메시지에서 업무 만들기(각 기능 권한 위에) | 대표 · 전무 · CS 직원 |
-| `guest_messages.reply` | 답장 · 내부 메모 · 처리 끝 · 나중에 | 대표 · 전무 · CS 직원 |
-| `guest_messages.manage` | 자동 안내 규칙 · 정해 둔 문구 · 건물 손님용 정보 · 응답 목표 · 사용량 · 과거 가져오기 | 대표 · 전무 |
+| `guest_messages.view` | 메시지함 보기 · 메시지에서 업무 만들기(각 기능 권한 위에) | 어드민 · CS 직원 |
+| `guest_messages.reply` | 답장 · 내부 메모 · 처리 끝 · 나중에 | 어드민 · CS 직원 |
+| `guest_messages.manage` | 자동 안내 규칙 · 정해 둔 문구 · 건물 손님용 정보 · 응답 목표 · 사용량 · 과거 가져오기 | 어드민 |
 
 - 알바(아르바이트 · 리더)는 역할로 받지 않는다 — 필요하면 나중에 개인 부여. 서버 액션과 RLS 가 다시 본다. 상세: `docs/product/47-guest-messaging.md` §8 · `docs/engineering/05-rls-permissions.md` 「손님 메시지」.
 

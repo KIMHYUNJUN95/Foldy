@@ -126,7 +126,7 @@ Mobile directory (`/mobile/directory`) — 화이트 리디자인(2026-10-14, �
 
 - Available in the mobile shell as the directory tab (bottom tab or side menu). Client view: `src/components/directory/directory-view.tsx` (`drw-*` in `directory.css`).
 - Phone numbers are shown hyphenated (`formatPhoneDisplay` — `090-1234-5678` · `+82-10-…`); `tel:` and copy keep the raw value. Press feedback is the shared mobile rule (no per-screen scale / tint, 2026-10-26).
-- Shows all active/invited org members, **grouped by role**: 관리 · 사무실(개발자 · 대표 · 전무 · 오피스 관리자 · CS) / 현장(현장 관리자 · 직원) / 파트타임, each group with a head count. Inside a group: role priority, then name.
+- Shows all active/invited org members, **grouped by role**: 관리 · 사무실(개발자 · 어드민 · 오피스 관리자 · CS) / 현장(현장 관리자 · 직원) / 파트타임, each group with a head count. Inside a group: role priority, then name.
 - Head: 「직원 목록」 + `조직 · N명`, search box (name · role · phone digits, 2+ digits).
 - Row: avatar initial · name (+ 「나」) · `역할 · 번호`. The call button is a `tel:` link (press: scale + light haptic).
 - **No call button** for members without a phone number (`역할 · 전화번호 없음`) and for yourself — a greyed-out dead button read as broken.
@@ -175,7 +175,7 @@ Admin user management (`/admin/users`) — 화이트 리디자인(2026-10-14, �
 - Your own row: no role/status/permission controls (「내 역할 · 권한은 여기서 바꿀 수 없어요.」), no delete.
 - Delete member: confirm modal (그대로 두기 / 삭제). Blocked with a message when the member has attendance / cleaning / leave history (deactivate instead).
 - **보호 대상 · 마지막 대표 · 삭제/비활성 범위 (2026-10-19)** — 판정은 순수 함수 `src/lib/user-management-guard.ts`, 서버 액션(`src/actions/users.ts`)이 최종 판단. 회귀 테스트 `src/lib/__tests__/user-management-guard.test.ts`.
-  - 대상이 **owner · 전무**면 역할 · 소속 · 상태 · 권한 · 플래그 · 삭제 등 패널의 모든 변경은 **그 조직의 owner · 전무 또는 개발자만**. 대상이 **개발자**(`platform_admins` 활성)면 **개발자만**. `user.manage` 위임만 받은 사람은 불가(`protected_member`). 패널은 그런 대상에 컨트롤 · 「멤버에서 빼기」를 숨기고 한 줄 안내(「대표 · 전무 계정은 …」 / 「개발자 계정은 개발자만 …」)를 보여 준다.
+  - 대상이 **owner · 전무**면 역할 · 소속 · 상태 · 권한 · 플래그 · 삭제 등 패널의 모든 변경은 **그 조직의 owner · 전무 또는 개발자만**. 대상이 **개발자**(`platform_admins` 활성)면 **개발자만**. `user.manage` 위임만 받은 사람은 불가(`protected_member`). 패널은 그런 대상에 컨트롤 · 「멤버에서 빼기」를 숨기고 한 줄 안내(「어드민 계정은 …」 / 「개발자 계정은 개발자만 …」)를 보여 준다.
   - 역할 변경의 「줄 수 있는 역할」(`officeAdminAssignableRoles` 밖)도 **대상 조직의** owner · 전무인지로 판정한다(세션 역할이 다른 조직 것일 수 있다).
   - **마지막 활성 owner** 는 owner 가 아닌 역할로 바꾸기 · 비활성 · 삭제가 막힌다(`last_owner`). 패널은 역할 드롭다운 · 「비활성」 · 「멤버에서 빼기」를 막고 안내 문구를 띄운다. 전무는 owner 수에 세지 않는다.
   - **삭제**는 이 조직 멤버십만 지운다. 그 사람에게 **다른 조직 멤버십(상태 무관)** 이 있으면 profile · 로그인 계정은 남긴다. 다른 조직 멤버십이 없을 때만 계정 전체 삭제 — **auth 로그인을 먼저** 지우고(실패하면 아무것도 안 지우고 `delete_failed`), 그 뒤 멤버십 → profile(오류 확인). 전에는 멤버십 · profile 을 지운 뒤 auth 삭제가 실패하면 로그인만 남았다(2026-10-26 버그 수정). 활동 기록 검사(근태 · 청소 · 연차)는 **이 조직 기록만** 센다(PMS 0-F, 2026-12-07 — 전엔 조직 무관). **이 조직에 신분 서류(재류카드 · 마이넘버 카드 앞면)가 있으면 삭제 대신 비활성**(`has_id_documents`, 2026-10-23 — 퇴사 후 3년 보관, `41-residence-card-workflow.md` §6).
@@ -260,7 +260,7 @@ emil-design-eng · frontend-design). 대시보드 `/admin/users`(멤버 · 패�
 
 | 무엇 | 어디 |
 | --- | --- |
-| 입장 | 대시보드와 같은 문 — 개발자 · 대표 · 전무(역할, 2026-10-20)이거나 `user.manage` 개인 부여(`actorCanOpenUserManagement`, `src/app/mobile/users/gate.ts`). 아니면 `/mobile` 로. 메뉴 「사용자」(사이드 메뉴 · 레일 · 사이드바 · 하단 탭 후보)도 같은 키로만 보인다(`src/config/navigation.ts`) |
+| 입장 | 대시보드와 같은 문 — 개발자 · 어드민(역할, 2026-10-20)이거나 `user.manage` 개인 부여(`actorCanOpenUserManagement`, `src/app/mobile/users/gate.ts`). 아니면 `/mobile` 로. 메뉴 「사용자」(사이드 메뉴 · 레일 · 사이드바 · 하단 탭 후보)도 같은 키로만 보인다(`src/config/navigation.ts`) |
 | 데이터 | `src/lib/user-management-data.ts`(`loadUserDirectory` · `loadMemberPanel` · `loadUsableInviteCount`) — 대시보드 페이지에서 빼서 둘이 같이 쓴다 |
 | 멤버 액션 | `src/actions/users.ts` 그대로(역할 · 소속 · 상태 · 권한 · 플래그 · 개발자 지정 · 삭제). 바꾸면 `/admin/users` · `/mobile/users` 둘 다 다시 그린다 |
 | 초대코드 액션 | 본체 `src/lib/invite-codes-server.ts`(만들기 · 끄기/켜기 · 삭제 · 줄 수 있는 역할 · 고를 수 있는 조직). 대시보드 폼 액션(`/admin/settings/actions.ts`)은 결과를 주소 쿼리로, 모바일 액션(`src/app/mobile/users/actions.ts`)은 결과를 그대로 돌려준다 |
@@ -275,7 +275,7 @@ emil-design-eng · frontend-design). 대시보드 `/admin/users`(멤버 · 패�
   → 역할 ›(역할 시트 — 체크, 고르면 바로 저장 + 알림 「되돌리기」 6초 줄) · 상태(비활성은 확인 시트, 먹색 버튼 — 다시 켤 수 있어서;
   바꾼 뒤 「되돌리기」) → 권한 스위치(둘째 줄 = 역할로 받음 · 개인 부여 · 기한 · 개인 차단, 7일 안 만료 · 차단은 빨강). 기한을 묻는 권한은 그 줄이
   옅은 보라로 펼쳐져 **무기한** · 1주 · 1개월 · 3개월 · 날짜(공용 날짜 시트, 내일부터). 삭제 확인은 빨간 버튼 + 「되돌릴 수 없어요」.
-  나 · 대표/전무 · 개발자 계정은 자물쇠 안내 + 값만.
+  나 · 어드민 · 개발자 계정은 자물쇠 안내 + 값만.
 - **초대코드** `/mobile/users/invites` — 새 초대코드(조직이 여럿일 때만 조직 줄 · 역할 › · 코드 ↻ · 기한 · 횟수, 「세부 설정 바꾸기」로 코드 · 이름 ·
   (2026-12-01 unslop) 목록은 코드 밑에 코드 이름 한 줄 · 쓰는 중 먼저 + 아래 「끝난 코드 n」 묶음 · 쓰는 중 메타의 기한은 「N일 남음」(끝난 코드는 꺼 둠 / 다 씀 / 만료 날짜) · 끝난 줄은 복사 단추를 숨기되 ⋯ 열 자리는 유지 · 코드 굵기 500.
   기한(날짜 시트) · 횟수를 덮어씀) → 코드 목록(고정폭 코드 · 「역할 · 사용 / 최대회 · 기한」 · 복사 → 「✓ 복사됨」 1.5초 · 「⋯」 = 끄기/다시 켜기 · 삭제 → 확인).

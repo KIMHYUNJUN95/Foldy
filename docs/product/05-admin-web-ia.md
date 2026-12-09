@@ -1701,7 +1701,7 @@ Management Console" → Current Implementation Note.
 
 **설정 › 숙소 정보 › 「방 링크」** 안쪽 탭(`/admin/settings/properties/room-links`, 2026-12-07 0-D ④). 예전 사이드바 「운영 관리자」 묶음의
 「룸 링크」 줄(nav id `ops-room-links`)은 뺐고, 옛 주소 `/admin/ops/room-links` 는 새 주소로 보내기만 한다.
-판매 캘린더와 **따로 주는 권한**(`room_links.access`) — 사용자 상세 → 권한에서 개인 부여, 대표 · 전무는 역할로 받는다.
+판매 캘린더와 **따로 주는 권한**(`room_links.access`) — 사용자 상세 → 권한에서 개인 부여, 어드민는 역할로 받는다.
 권한이 없으면 「방 링크」 탭이 안 보이고, 주소로 들어와도 들어갈 수 없다(숙소 정보 「건물」 탭으로).
 
 - 배치(2026-10-15 화이트 리디자인 · 2026-11-30 unslop): 위 요약 한 줄 · 검색 → 왼쪽 건물 목록 → 가운데 **객실 표**(건물 머리 ·

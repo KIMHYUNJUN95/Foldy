@@ -54,7 +54,7 @@
 
 `checkin.property_settings.staff_call_enabled boolean not null default false` 추가.
 
-권한 키 `checkin.call` (전화 받기) 추가 — 기본 대표 · 전무, 개인 부여 가능, 기한 · 차단 없음. 야간 응대 직원에게 명부 열람(`checkin.view`) 없이, 관리자 웹 권한 없이도 전화만 받게 하려고 키를 나눈다. 받은 사람이 `checkin.view` 가 있을 때만 「예약 보기」가 열린다. 관리자 웹 권한 없이 받기와, 플랫폼 개발자가 멤버십이 있는 조직의 호출을 받아 손님 영상을 볼 수 있는 점은 사용자가 2026-11-06 확정했다.
+권한 키 `checkin.call` (전화 받기) 추가 — 기본 어드민, 개인 부여 가능, 기한 · 차단 없음. 야간 응대 직원에게 명부 열람(`checkin.view`) 없이, 관리자 웹 권한 없이도 전화만 받게 하려고 키를 나눈다. 받은 사람이 `checkin.view` 가 있을 때만 「예약 보기」가 열린다. 관리자 웹 권한 없이 받기와, 플랫폼 개발자가 멤버십이 있는 조직의 호출을 받아 손님 영상을 볼 수 있는 점은 사용자가 2026-11-06 확정했다.
 
 알림 종류 `public.notification_type` 에 추가: `checkin_staff_call`(호출) · `checkin_call_missed`(아무도 안 받음) · `checkin_staff_check`(직원 확인 필요 체크인 완료). payload 에 손님 정보 없음 — 호출 · 놓침은 `callId` · `propertyKey` 만(`checkin.call` 만 가진 직원에게도 가므로 `stayId` 를 싣지 않는다), 직원 확인은 `stayId` · `propertyKey` 만. 이 세 종류는 서버만 만든다 — `notifications` INSERT 정책이 로그인 사용자의 직접 삽입을 막고, 같은 마이그레이션의 칸 권한(`revoke update` + `grant update (read_at)`)이 이미 받은 알림을 이 종류로 바꾸는 것을 막는다. 로그인 사용자는 모든 알림에서 `read_at` 만 바꿀 수 있고, `type` · `payload` · `href` · `recipient_user_id` 등은 `service_role` 만 바꾼다.
 

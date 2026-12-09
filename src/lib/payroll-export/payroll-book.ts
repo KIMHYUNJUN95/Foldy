@@ -55,7 +55,7 @@ export const SHEET = {
   cashInput: "現金入力_50名",
   transferInput: "振込入力_50名",
   workCheck: "勤務表チェック用",
-  owner: "社長確認用・資金準備表",
+  owner: "最終確認用・資金準備表",
   cashSlip: "現金_明細印刷",
   transferSlip: "振込_明細印刷",
   check: "支給確認一覧",
@@ -514,8 +514,8 @@ function settingsSheet(input: PayrollBookInput, cash: number, transfer: number):
     b.set(`C${r}`, c, st.cell(undefined, 9, left));
     b.set(`D${r}`, null, st.cell(undefined, 9, left));
   };
-  body(4, "支給年月", values.month, "明細・社長確認用に表示");
-  body(5, "支給日", values.payday, "明細・社長確認用に表示");
+  body(4, "支給年月", values.month, "明細・最終確認用に表示");
+  body(5, "支給日", values.payday, "明細・最終確認用に表示");
   body(6, "会社名", values.company, "明細に表示");
   body(7, "現金人数", cash, "現金入力_50名の人数（Foldy の給与準備から）");
   body(8, "振込人数", transfer, "振込入力_50名の人数（Foldy の給与準備から）");
@@ -523,10 +523,10 @@ function settingsSheet(input: PayrollBookInput, cash: number, transfer: number):
     9,
     "給与タイトル",
     values.title,
-    "社長確認用タイトル",
+    "最終確認用タイトル",
     'MID(B4,FIND("年",B4)+2,FIND("月",B4)-FIND("年",B4)-2)&"月アルバイト給与("&MID(B5,FIND("年",B5)+2,FIND("月",B5)-FIND("年",B5)-2)&"/"&MID(B5,FIND("月",B5)+1,FIND("日",B5)-FIND("月",B5)-1)&"支給)"',
   );
-  body(10, "使い方", "数字は現金入力_50名・振込入力_50名で直す", "直すと明細・社長確認表・支給確認一覧に自動で反映。行・列は削除しないでください", undefined, 29.1);
+  body(10, "使い方", "数字は現金入力_50名・振込入力_50名で直す", "直すと明細・最終確認表・支給確認一覧に自動で反映。行・列は削除しないでください", undefined, 29.1);
   body(11, "時間入力", "53:32", "半角コロンで入力。時間セルは [h]:mm 設定済み");
   const s = b.sheet;
   s.freeze = { rows: 3, cols: 0 };
@@ -540,11 +540,11 @@ function guideSheet(values: SettingsValues): ModelSheet {
   const items: [string, string][] = [
     ["1", "このファイルは Foldy の「給与準備」から作りました。数字を直すときは、できるだけ Foldy で直して作り直してください。"],
     ["2", "支給年月・支給日・会社名は「設定」シートにあります。"],
-    ["3", "数字は「現金入力_50名」「振込入力_50名」で直します。直すと明細・社長確認表・支給確認一覧に自動で反映されます。"],
+    ["3", "数字は「現金入力_50名」「振込入力_50名」で直します。直すと明細・最終確認表・支給確認一覧に自動で反映されます。"],
     ["4", "時間は 53:32 のように半角コロンで入力します。24時間超でも表示されます。"],
     ["5", "明細は「現金_明細印刷」「振込_明細印刷」から印刷してください。"],
     ["6", "各印刷シートは A4・縦・1ページの幅に合わせる設定、1ページに2名分、中央に切り取り線があります。"],
-    ["7", "切る前に右上の「検印」欄へ社長印・確認印を押してください。"],
+    ["7", "切る前に右上の「検印」欄へ承認印・確認印を押してください。"],
     ["8", "差引支給額は1円単位です（10円単位の切上げはしません）。"],
     ["注意", "数式が入っているため、列・行・シートを削除するとエラーになります。"],
     ["今回設定", `支給年月：${values.month}　／　支給日：${values.payday}`],
@@ -574,8 +574,8 @@ function ownerSheet(
   });
   b.merge("A1:H1", title, { ...st.title(14), fill: undefined }, `${sheetRef(SHEET.settings)}!B9`);
   b.height(1, 22.5).height(2, 21.6).height(3, 33.95).height(4, 11.1).height(5, 24);
-  b.set("G2", "専務", { font: { name: "Meiryo UI", size: 11, bold: true }, border: "all", align: { h: "center" } });
-  b.set("H2", "社長", { font: { name: "Meiryo UI", size: 11, bold: true }, border: "all", align: { h: "center" } });
+  b.set("G2", "一次承認", { font: { name: "Meiryo UI", size: 11, bold: true }, border: "all", align: { h: "center" } });
+  b.set("H2", "最終承認", { font: { name: "Meiryo UI", size: 11, bold: true }, border: "all", align: { h: "center" } });
   const stampStyle: CellStyle = {
     font: { name: "Meiryo UI", size: 8, color: RED },
     border: "all",
@@ -922,8 +922,8 @@ export function buildPayrollBook(input: PayrollBookInput): ModelSheet[] {
   const sheets: ModelSheet[] = [
     guideSheet(values),
     settings,
-    inputSheet(SHEET.cashInput, "現金入力　※ここを直すと、明細・社長確認表・支給確認一覧へ自動反映", cash, input.taxYear),
-    inputSheet(SHEET.transferInput, "振込入力　※ここを直すと、明細・社長確認表・支給確認一覧へ自動反映", transfer, input.taxYear),
+    inputSheet(SHEET.cashInput, "現金入力　※ここを直すと、明細・最終確認表・支給確認一覧へ自動反映", cash, input.taxYear),
+    inputSheet(SHEET.transferInput, "振込入力　※ここを直すと、明細・最終確認表・支給確認一覧へ自動反映", transfer, input.taxYear),
     workCheckSheet(cash, transfer),
     ownerSheet(cash, transfer, values.title, input.stamps),
     slipSheet(SHEET.cashSlip, SHEET.cashInput, cash, values),

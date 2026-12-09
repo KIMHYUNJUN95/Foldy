@@ -19,7 +19,7 @@
 
 ## 2. 권한
 
-- 보기 = **`integrations.read`**(대표 · 전무 기본 + 개인 부여, 개발자 통과) **+ 회사 정보(`hasOrganizationContext`)**. PC 는 한 함수 `canOpenIntegrationsSettings()`(`src/lib/integrations/access.ts`)로 설정 탭 · 설정 첫 화면 넘김 · 이 화면 문을 모두 가른다. 없으면 PC 는 `/admin/settings?error=forbidden`, 모바일은 `/mobile`.
+- 보기 = **`integrations.read`**(어드민 기본 + 개인 부여, 개발자 통과) **+ 회사 정보(`hasOrganizationContext`)**. PC 는 한 함수 `canOpenIntegrationsSettings()`(`src/lib/integrations/access.ts`)로 설정 탭 · 설정 첫 화면 넘김 · 이 화면 문을 모두 가른다. 없으면 PC 는 `/admin/settings?error=forbidden`, 모바일은 `/mobile`.
 - 모바일 문 · 메뉴는 공용 `canSeeMobileNavItem()`(`src/config/navigation.ts`, `MOBILE_ADMIN_WEB_ONLY_IDS`)을 같이 쓴다 — `integrations.read` 가 있어도 **`admin_web.access` 가 없으면 막힌다**(의도: 공용 액션 가드 `getAdminSessionForApi()` 가 `admin_web.access` 를 요구하므로, 문을 열어 줘도 액션이 `forbidden` 이 되는 화면을 만들지 않는다).
 - 모바일은 여기에 **관리자 웹 접근(`hasAdminWebAccess`)** 까지 — 왼쪽 메뉴 줄과 화면 문(`gate.ts`)이 같은 함수 `canSeeMobileNavItem()`(`src/config/navigation.ts`, `integrations` 는 `MOBILE_ADMIN_WEB_ONLY_IDS`)을 써서 메뉴에 안 보이는 사람은 주소로 들어와도 막힌다(시험 `integrations-mobile-gate.test.ts`).
 - 바꾸기 = **`integrations.manage`**. 없으면 목록 · 상태는 보이고 **단추가 없다**(「연결을 볼 수 있어요 …」 한 줄). 서버 액션이 다시 막는다(`forbidden`, `redirect()` 없음 — `getAdminSessionForApi()`).

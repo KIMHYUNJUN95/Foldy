@@ -283,7 +283,7 @@ Default mobile behavior:
 
 **상태를 바꾸는 권한 = 권한 키 `maintenance_status_change` 하나** (2026-11-10 정리 — 예전 목록은 실제와 달랐다).
 
-- 역할 기본으로 받음: 개발자 · 대표 · 전무 · 오피스 관리자 · CS 관리자 · 현장 관리자
+- 역할 기본으로 받음: 개발자 · 어드민 · 오피스 관리자 · CS 관리자 · 현장 관리자
 - 역할로는 못 받음: 아르바이트 리더(staff) · 아르바이트(part_time_staff) — 필요한 사람에게 개인 부여로 켠다(차단도 사람마다)
 - **신고자 본인이라고 바꿀 수 있는 것은 아니다.** 키가 없으면 자기 신고도 상태 · 처리 칸 · 본문 · 사진을 못 바꾼다.
 - 같은 키가 모바일 「현장 처리」(`updateMaintenanceHandling`) · PC 콘솔 강제 완료 / 무효(`applyMaintenanceException`) · DB 를 함께
@@ -312,7 +312,7 @@ Default mobile behavior:
 | staff | ✅ | ❌ |
 | part_time_staff | ✅ | ❌ |
 
-남의 것 삭제 = 권한 키 `request.delete_any`(역할 기본: 개발자 · 대표 · 전무 · 오피스 · CS). 2026-11-10 까지 앱 · DB 표에 현장 관리자가
+남의 것 삭제 = 권한 키 `request.delete_any`(역할 기본: 개발자 · 어드민 · 오피스 · CS). 2026-11-10 까지 앱 · DB 표에 현장 관리자가
 들어 있어 이 표와 반대로 열려 있었다 — 202611100001 이 뺐다. 삭제는 모바일 · PC 모두 공용 `src/actions/request-delete.ts` 하나로
 (판정 `canDeleteRequestRecord`, 읽은 상태 그대로인 행만 지우고 지운 행 수 확인 — 0행이면 「그 사이 바뀜」).
 

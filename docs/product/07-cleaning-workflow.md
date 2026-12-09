@@ -1293,7 +1293,7 @@ RLS 상 `staff` / `part_time_staff` 는 **본인 세션만** 읽는다(실측: �
 - 메뉴 「청소」는 `cleaning.assign` 이 있는 사람에게만 보인다(사이드 메뉴 · 하단 탭 둘 다 `canSeeNavItem` 으로 거름). UX 거르기일 뿐 — 페이지는
   `cleaning.assign` 이 없거나 `work=1` · `date` · `started` · `completed` · `cancelled` · `error` · `lostReported` · `maintenanceReported` 가 붙어 오면 예전 목록을 그린다
   (예전 링크 · 완료 뒤 돌아오기가 그대로 동작).
-- 「오늘 내 방」 메뉴 권한은 그대로 `cleaning.work`(대표 · 전무 · 현장 매니저 · 직원 · 알바가 이미 가짐 — 배정도 `cleaning.work` 사람만 받는다).
+- 「오늘 내 방」 메뉴 권한은 그대로 `cleaning.work`(어드민 · 현장 매니저 · 직원 · 알바가 이미 가짐 — 배정도 `cleaning.work` 사람만 받는다).
 
 ### 청소 현황판 (`CleaningBoardScreen` → `CleaningBoardView`)
 

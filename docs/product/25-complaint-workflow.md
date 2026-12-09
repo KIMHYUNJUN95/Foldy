@@ -979,10 +979,10 @@ FBManual-Phone · FBCx-Phone · FBNew-Phone · FBNewConfirm-Phone · FBRooms-Pho
 ## 권한 — CS 관리자 일 (2026-10-22)
 
 보기는 누구나. 컴플레인 등록 · 리뷰를 컴플레인으로 가져오기(`complaint.write`), 해결 · 다시 열기 · 남의 것 관리(`complaint.manage`), 댓글(`complaint.comment`)은
-역할 기본으로 대표 · 전무 · CS 관리자만(개발자는 늘 가능). 다른 사람은 대표 · 전무 · 개발자가 사용자 화면에서 사람마다 켠다.
+역할 기본으로 어드민 · CS 관리자만(개발자는 늘 가능). 다른 사람은 어드민 · 개발자가 사용자 화면에서 사람마다 켠다.
 상세 `docs/product/27-permission-override-workflow.md` 「게스트 피드백 = CS 관리자」.
 **2026-11-10:** 작성자라도 해결 · 다시 열기는 `complaint.manage` 가 있어야 하고, 자기 글 수정 · 삭제도 지금 `complaint.write` 가 있어야 한다
-(`complaintRights`, 아래 「2026-11-10 점검 보강」). 키는 개인 부여 닫힘(`individualGrant: false`)이지만 대표 · 전무 · 개발자는 키 정책과 무관하게 켠다.
+(`complaintRights`, 아래 「2026-11-10 점검 보강」). 키는 개인 부여 닫힘(`individualGrant: false`)이지만 어드민 · 개발자는 키 정책과 무관하게 켠다.
 
 ## 2026-10-26 이미지 업로드 가드
 
@@ -1002,7 +1002,7 @@ FBManual-Phone · FBCx-Phone · FBNew-Phone · FBNewConfirm-Phone · FBRooms-Pho
   - 건물 · 객실별: 기간 + 건물별/객실별 · 정렬 그대로. Airbnb · Booking.com 평균 · 리뷰 수 · 낮은 평점을 **따로**(척도가 달라 합치지 않음) + 낮은 평점 비율. 합계는 리뷰 수 · 낮은 평점만.
 - **번역 열:** `review_translations` 에 이미 있는 것만(내보내는 사람 언어). 내보낼 때 새로 번역하지 않는다 — 비용.
 - **비공개 피드백은 넣지 않는다** — 목록 · 집계 쿼리가 일부러 빼는 열이고(`docs/engineering/05-rls-permissions.md`), 상세에서만 본다.
-- **권한:** 버튼은 `complaint.manage`(기본: 대표 · 전무 · CS 관리자, 개발자)에게만 보이고 서버 액션도 같은 권한을 다시 본다(아니면 `forbidden`). 파일에 게스트 이름 · 예약 번호가 담기기 때문. 보기 권한(누구나)은 그대로.
+- **권한:** 버튼은 `complaint.manage`(기본: 어드민 · CS 관리자, 개발자)에게만 보이고 서버 액션도 같은 권한을 다시 본다(아니면 `forbidden`). 파일에 게스트 이름 · 예약 번호가 담기기 때문. 보기 권한(누구나)은 그대로.
 - 파일 이름 `guest-feedback_{reviews|rooms}_YYYYMMDD_YYYYMMDD.xlsx` · `guest-feedback_manual_YYYYMMDD.xlsx`. 제목 줄 = 기간 · 고른 조건 + 제목, 바닥 = 조직 / 생성일시(공용 양식).
 - 코드: `src/app/admin/complaints/export-actions.ts`(서버) · `src/components/admin/complaints/complaints-export.tsx`(버튼 + 토스트) ·
   `listComplaintCommentDigests()`(`lib/complaints.ts`) · `getStoredTranslationsForReviews()`(`lib/review-translate.ts`). 문구 `complaints.export*`(ko · ja · en).
@@ -1013,7 +1013,7 @@ FBManual-Phone · FBCx-Phone · FBNew-Phone · FBNewConfirm-Phone · FBRooms-Pho
 
 - **권한 한 곳** — `complaintRights()`: 해결 · 다시 열기 = `complaint.manage` 만(작성자 예외 없앰), 수정 · 삭제 = 작성자 + 지금도
   `complaint.write`, 또는 `complaint.manage`. 서버 가드 · PC · 모바일 노출이 같은 함수(`canChangeStatus` · `canDeleteComplaint`).
-  권한 키는 역할 기본(`individualGrant: false`)이지만 대표 · 전무 · 개발자는 키 정책과 무관하게 사람마다 켤 수 있다(문서 27 `actorBypassesKeyPolicy`).
+  권한 키는 역할 기본(`individualGrant: false`)이지만 어드민 · 개발자는 키 정책과 무관하게 사람마다 켤 수 있다(문서 27 `actorBypassesKeyPolicy`).
 - **상태 변경 경합** — 해결 / 다시 열기는 «읽은 상태일 때만» 바꾼다(조건부 갱신). 그 사이 다른 사람이 먼저 바꿨으면 `stale` →
   PC · 모바일 모두 「다른 사람이 먼저 바꿨어요」(`complaints.wStatusStale`) + 오류 햅틱 + 새로 그리기(`router.refresh`).
 - **등록 · 댓글 중복 막기** — 화면이 작성 한 번당 uuid 를 `submission_id` 로 보낸다: 모바일 `createComplaintAction(formData)` ·

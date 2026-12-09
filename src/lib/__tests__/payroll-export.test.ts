@@ -368,7 +368,7 @@ describe("rich sample", () => {
 });
 
 describe("줄바꿈 칸 행 높이", () => {
-  it("긴 메모는 社長確認用 · 支給確認一覧 · 입력 시트 행을 높이고, 짧은 칸은 그대로", () => {
+  it("긴 메모는 最終確認用 · 支給確認一覧 · 입력 시트 행을 높이고, 짧은 칸은 그대로", () => {
     const long = buildPrepRow(
       input({ userId: "L", name: "김", nameKatakana: "キム", manual: { ...EMPTY_PREP_MANUAL, memo: "주말에 특근하고 야근함 · 9월 근무 1시간 누락분" } }),
     );
@@ -389,7 +389,7 @@ describe("줄바꿈 칸 행 높이", () => {
 });
 
 describe("P5 — 결재 도장 · 지급 확인", () => {
-  it("결재 도장은 사장 확인표 G3 · H3, 지급 체크는 지급 확인 목록 「済」", () => {
+  it("결재 도장은 최종 확인표 G3 · H3, 지급 체크는 지급 확인 목록 「済」", () => {
     const rows = sample();
     const cash = rows.find((r) => r.paymentMethod === "cash")!;
     const transfer = rows.find((r) => r.paymentMethod === "transfer")!;
@@ -406,6 +406,11 @@ describe("P5 — 결재 도장 · 지급 확인", () => {
       },
     });
     const owner = sheets.find((s) => s.name === SHEET.owner)!;
+    // 직함 없는 이름(0-J 2026-12-09): 시트 이름 · 도장 머리글
+    expect(SHEET.owner).toBe("最終確認用・資金準備表");
+    expect(SHEET.owner.length).toBeLessThanOrEqual(31);
+    expect(owner.cells.get("G2")?.v).toBe("一次承認");
+    expect(owner.cells.get("H2")?.v).toBe("最終承認");
     expect(owner.cells.get("G3")?.v ?? null).toBeNull();
     expect(owner.cells.get("H3")?.v).toBe("가명\n11/5");
     const check = sheets.find((s) => s.name === SHEET.check)!;

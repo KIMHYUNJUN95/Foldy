@@ -168,7 +168,7 @@ describe("loadActivityDetailExtras — 권한 · 회사 범위", () => {
         calls,
       ),
     });
-    expect(result).toEqual({ ok: true, extras: { actorRole: "대표", reservation: { state: "missing" } } });
+    expect(result).toEqual({ ok: true, extras: { actorRole: "어드민", reservation: { state: "missing" } } });
     expect(calls).toContainEqual(["reservations", "organization_id", ORG]);
     expect(calls).toContainEqual(["memberships", "organization_id", ORG]);
   });

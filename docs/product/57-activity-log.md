@@ -17,9 +17,9 @@
 | 항목 | 결정 |
 | --- | --- |
 | 기록 대상 | 직원 행동 + 시스템 행동(Beds24 · 자동 안내 · 크론 · 예약/가격 작업) 모두 |
-| 보기 권한 | 새 권한 `activity_log.view` — 대표 · 전무 기본, 그 밖은 개인 부여로만(0-G G1: 운영자도 회사 멤버 역할 + 개인 부여로만) |
+| 보기 권한 | 새 권한 `activity_log.view` — 어드민 기본, 그 밖은 개인 부여로만(0-G G1: 운영자도 회사 멤버 역할 + 개인 부여로만) |
 | 민감 줄 | 그 기능 권한도 있어야 보임(근태 `attendance.manage` · 시급 `wages.manage` · 급여 `payroll.view` · 직원 서류 `staff_documents.view`). 서버 · RLS 둘 다 |
-| IP · 기기 | 대표(owner)만(0-G G1 에서 개발자 갈래 없앰) |
+| IP · 기기 | 어드민(owner)만(0-G G1 에서 개발자 갈래 없앰) |
 | 보관 | 돈 7년(`money`) · 직원 2년(`staff`) · 시스템 1년(`system`). 돈 기능(판매 캘린더 · 예약 · 근태 · 시급 · 급여)은 사람 · 시스템 모두 7년 |
 | 수정 · 삭제 | 불가(정리 함수 · 회사 삭제만 예외) |
 | 묶기 | 같은 사람 + 같은 행동 + 같은 대상 종류가 1분 안이면 한 묶음, 또는 같은 `group_key` |
@@ -116,7 +116,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 ## 6. 읽기
 
 `src/lib/activity-log-query.ts` — 서버 전용. service 클라이언트로 읽되 **회사 eq + 민감 줄 `.or()` 필터**를 앱이 직접 건다
-(RLS 와 같은 규칙을 두 번). `activity_log.view` 없으면 `{ ok: false, reason: "forbidden" }`. `ip` · `user_agent` 는 대표(owner)일 때만 select(0-G G1).
+(RLS 와 같은 규칙을 두 번). `activity_log.view` 없으면 `{ ok: false, reason: "forbidden" }`. `ip` · `user_agent` 는 어드민(owner)일 때만 select(0-G G1).
 `.or()` 는 한 번만 부른다 — 민감 거르기 · 찾기 · 커서를 `and(or(…),or(…))` 한 식으로(여러 `or=` 가 AND 로 합쳐진다는 동작에 기대지 않음).
 커서는 엄격한 ISO 시각 + uuid 만 받는다(`Date.parse` 가 받는 괄호 · 따옴표 글은 null). 찾기 글은 대상 · 행동 키 · 이름에 더해
 **보는 사람 언어의 행동 이름**과도 맞춘다(「가격」 → `action.in.("price.change")`).

@@ -466,7 +466,7 @@ hourly-staff exclusion by real
 
 ## 결재 권한 = 권한 키 `leave.approve` (2026-10-21)
 
-결재자는 더 이상 `memberships.leave_approver_role` 표시가 아니라 권한 키 `leave.approve`(역할 기본 대표 · 전무, 사람마다 켜고 끔)로 정한다.
+결재자는 더 이상 `memberships.leave_approver_role` 표시가 아니라 권한 키 `leave.approve`(역할 기본 어드민, 사람마다 켜고 끔)로 정한다.
 `getLeaveApproverRole` · DB `is_leave_approver()` 둘 다. 휴가계 도장 칸은 예전 기본값(전무)을 그대로 쓴다. 승인자 목록 · 토글 헬퍼
 (`listAdminApprovers` · `setLeaveApprover`)와 사용자 화면의 「연차 결재자」 토글은 지웠다 — 사용자 화면의 「연차 — 결재」 줄로 켜고 끈다.
 상세 `docs/product/27-permission-override-workflow.md` 「역할 = 기본 틀」.

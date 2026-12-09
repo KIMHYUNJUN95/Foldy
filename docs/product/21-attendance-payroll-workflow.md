@@ -1044,7 +1044,7 @@ should be defined separately when the reimbursement module is implemented.
 
 위 본문의 「owner / `attendance_payroll_admin` only」는 이제 권한 키다(`attendanceCan`, `src/lib/attendance-review.ts`):
 근태 처리 · 정정 · 수기 입력 · 근무 수정/무효 · 변경 기록 = `attendance.manage`, 월 급여표 · 내보내기 · 추가수당 목록 · 청소 월 비교표 = `payroll.view`,
-마감 · 마감 취소 · 추가수당 만들기/취소 = `payroll.manage`, 시급 · 고용형태 = `wages.manage`, 교통비 = `transport.manage`. 역할 기본은 모두 대표 · 전무,
+마감 · 마감 취소 · 추가수당 만들기/취소 = `payroll.manage`, 시급 · 고용형태 = `wages.manage`, 교통비 = `transport.manage`. 역할 기본은 모두 어드민,
 사람마다 켜고 끈다. 직원 상세는 근태 관리 또는 급여 보기로 열리고 금액 칸은 `payroll.view` 일 때만. 관리자 알림 받는 사람 = `attendance.manage` 보유자.
 상세 `docs/product/27-permission-override-workflow.md` 「역할 = 기본 틀」.
 

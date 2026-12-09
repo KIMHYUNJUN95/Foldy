@@ -23,7 +23,7 @@
   「룸 링크」 줄(`ops-room-links`)은 뺐고, 옛 주소 `/admin/ops/room-links` 는 새 주소로 보내기만 한다. 모바일은 그대로 메뉴 「룸 링크」(`/mobile/ops/room-links`).
 - 권한 키 **`room_links.access`** — 판매 캘린더(`ops_admin.access`)와 **따로 준다**(사용자 결정: 「이것도 사용자에서
   권한별로 똑같이 줄지 말지 정할 수 있어야 한다」). 리스팅 확인은 가격을 만지지 않는 사람도 하기 때문이다.
-  - 정책은 `ops_admin.access` 와 같다: 대표 · 전무는 역할로 받고, 나머지는 **사용자 상세 → 권한** 에서 개인 부여.
+  - 정책은 `ops_admin.access` 와 같다: 어드민는 역할로 받고, 나머지는 **사용자 상세 → 권한** 에서 개인 부여.
     기한 없음 · 차단 없음 · 개발자 통과.
   - 페이지(`requireAdminPageSession` + `canAccessRoomLinks`, 없으면 `/admin` 으로) · 서버 액션 · RLS 가 같은 키로 막는다.
     메뉴 숨김은 편의다.

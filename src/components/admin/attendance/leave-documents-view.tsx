@@ -145,7 +145,7 @@ function LeaveFormSheet({ doc }: { doc: LeaveDocument }) {
             <tr>
               <th>本人</th>
               <th>部署長</th>
-              <th>専務</th>
+              <th>承認</th>
             </tr>
             <tr>
               <td>
@@ -153,7 +153,7 @@ function LeaveFormSheet({ doc }: { doc: LeaveDocument }) {
               </td>
               {/* 部署長 — 지금은 의도적으로 비워 둠 (2026-07-09 확정). */}
               <td />
-              {/* 専務 — 전무의 실제 도장 (鄭). 전무가 승인한 뒤에만 표시한다. */}
+              {/* 承認 — 승인자(코드 senior_managing_director)의 실제 도장 (鄭). 그 승인자가 승인한 뒤에만 표시한다. */}
               <td>
                 {doc.approverRole === "senior_managing_director" ? (
                   <span className="jp__seal jp__seal--smd">鄭</span>

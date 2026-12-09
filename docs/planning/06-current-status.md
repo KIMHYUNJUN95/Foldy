@@ -2,6 +2,7 @@
 
 ## ▶ 다음에 할 일 (최신이 위)
 
+- 2026-12-09 · **필요 없는 문서 11개 삭제**(작업 트리 `docs-audit` 브랜치 `docs-cleanup` · 문서만 · **커밋 전**) — 사용자 결정. 지움: `product/13-inventory-future-module`(02 §6 과 같은 내용) · `design/00-design-direction`(아이보리 · 남색 방향은 `design/05` 로 바뀜 — 아직 유효한 「한글 · 일본어 글꼴 규칙」 절은 `design/05` §1-1 로 옮김) · 보관 폴더의 끝난 기록 9개(`archive/00` · `03` · `06` · `07` · `13` · `14` · `15-feature-batch-plan` · `15-room-mapping-parity` · `16`, git 기록에는 남음). 링크 고침: INDEX · README · 02 · 04 · 17 · 23-project. 01 · 06 의 지난 기록 속 언급은 기록이라 그대로 둠. 기준: 문서 = 기획 = 기준(코드가 문서를 따름).
 - 2026-12-09 · **PMS 0-G G2 DB 차단 운영 반영 끝**(코드 `e112f114` main 푸시 · Vercel 성공(foldy · foldy-checkin) · 운영 마이그레이션 `202612090101` ~ `0108` 사용자 대시보드 적용 · 읽기 전용 확인 「after」 · 적용 뒤 앱 오류 없음) — `has_capability` 운영자 통과는 「그 회사 활성 멤버」일 때만(G-D1) · `platform_bypass` false · 도우미 · 트리거 · `read_profile` · `selected_organization_ids` · 정책 111개의 운영자 갈래 삭제(남은 14개 = KEEP 6 + G3 REPLACE 8) · 독립 검사 고침 `0108`(read_profile 본인만 · 개인 지정 읽기 `permission.manage` · 회사 UPDATE 운영자 갈래 삭제). 확인 `scripts/dev/0g-g2-apply-check.sql` · `g2-parity-check.sql`(256칸 0 어긋남). 문서 05 · 04 · 17e · 22.
 - 2026-12-09 · **PMS 0-G G1 · 0-J 1차 운영 반영 끝** — 코드 `814e4998`(G1) · `1ea50d9e`(0-J) main 푸시 · Vercel 성공(foldy · foldy-checkin). 운영(Haru, 사용자 대시보드): 마이그레이션 `202612080401` → SQL ① 운영자 7명 개인 부여 287줄 → Haru 확인 → SQL ② 운영자 7명 끔(활동 로그 7줄, 남은 운영자 1명). 다음: G2 DB 차단(17e).
 - 2026-12-09 · **대시보드는 웹 유지 · 다운로드 사이트 · 데스크톱 앱은 모바일(RN) 완료 뒤**(작업 트리 `desktop-dist` · 문서만) — 사이트 다운로드 화면(스토어 링크 + 「브라우저에 설치」) 먼저, 설치 파일이 필요해지면 Electron(Tauri 안 씀). Store 게시자 중립 계정은 5단계와 함께. 문서 planning/23 §12 · 01 · 05 · 17 W7~W9 · 22.
@@ -6626,7 +6627,7 @@ PC 회원가입 시 생년월일 휠이 마우스로 조작되지 않던 문제�
 
 수정: `src/app/globals.css`, `src/app/layout.tsx`, `src/app/onboarding/onboarding-wizard.tsx`,
 `src/app/auth/login/auth-frame.tsx`, `src/app/auth/login/auth-console.css`.
-문서: `docs/design/00-design-direction.md` → "Typography — CJK Rules".
+문서: `docs/design/05-white-redesign.md` → 「1-1. 글꼴 — 한글 · 일본어 규칙」(2026-12-09 `design/00` 에서 옮김).
 
 `npm run lint` / `npm run build` 통과. 서빙되는 CSS 에서 규칙 반영과 `<html lang>` /
 `.authx lang` 동작을 실측 확인했다(`?lang=ja` → `html lang="ko"` · `.authx lang="ja"`).

@@ -53,7 +53,6 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Lost and Found Workflow](./product/09-lost-found-workflow.md) | Confirmed | Lost item lifecycle |
 | [Order Request Workflow](./product/10-order-request-workflow.md) | Confirmed | Order/supply request workflow |
 | [Announcement Workflow](./product/11-announcement-workflow.md) | Confirmed | Announcements (comments deleted 2026-11-20) |
-| [Inventory Future Module](./product/13-inventory-future-module.md) | Future | Inventory later |
 | [Notification Design](./product/14-notification-design.md) | Living | Implemented and planned notification triggers |
 | [Reservation Calendar](./product/15-reservation-calendar.md) | Confirmed | Beds24 calendar requirements |
 | [Mobile Navigation](./product/16-mobile-navigation.md) | Confirmed | Mobile tabs and home layout |
@@ -107,8 +106,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 
 | Document | Status | Purpose |
 |---|---:|---|
-| [Design Direction](./design/00-design-direction.md) | Confirmed | Warm ivory + deep navy + selective Liquid Glass + readability |
-| [White Redesign](./design/05-white-redesign.md) | Living | White redesign rules (implemented 2026-10-15 onward) |
+| [White Redesign](./design/05-white-redesign.md) | Living | 지금 디자인 기준 — 흰 바탕 + 보라 `#7A52E6` · 한글/일본어 글꼴 규칙 (2026-10-15 구현) |
 | [Self Check-in Wireframes](./design/self-checkin-wireframes/README.md) | Draft | Self check-in wireframes |
 
 ## Engineering Docs
@@ -137,16 +135,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 
 | Document | Purpose |
 |---|---|
-| [Technical Options](./archive/00-technical-options.md) | 초기 기술 스택 비교 |
-| [Implementation Plan](./archive/06-implementation-plan.md) | 초기 MVP 단계별 개발 순서 · 이력 |
-| [MVP Priority](./archive/03-mvp-priority.md) | 초기 모바일 우선순위 |
-| [Feature Batch Plan](./archive/15-feature-batch-plan.md) | 2026-06 기능 묶음 계획(구현 완료) |
 | [STAY ARI Migration Overview](./archive/31-stay-ari-migration-overview.md) | 판매 캘린더 · 자동화 이식 기록(2026-10-23 끝) |
-| [QA Checklist Announcement Images](./archive/07-qa-checklist-announcement-images.md) | 공지 사진 QA 기록 |
-| [QA Checklist](./archive/13-qa-checklist.md) | 전체 QA · 출시 준비 점검표(끝난 일의 기록) |
-| [Rollout Guide](./archive/14-rollout-guide.md) | 사내 배포 순서 기록 |
-| [Admin Dashboard Workflow](./archive/16-admin-dashboard-workflow.md) | 관리자 대시보드 기획 · 구현 보드 기록 |
-| [Room Mapping Parity](./archive/15-room-mapping-parity.md) | 객실 매핑 대조 기록 |
 
 ## Current Delivery Checklist
 
@@ -156,7 +145,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 - [x] Environment variable names documented
 - [x] i18n key strategy and hardcoded-string guard established
 - [x] Light-mode-only warm-ivory theme contract established
-- [ ] Complete physical-device/browser E2E and rollout checks (old checklist: `archive/13-qa-checklist.md`; current list: `planning/19-open-tasks.md`)
+- [ ] Complete physical-device/browser E2E and rollout checks (current list: `planning/19-open-tasks.md`)
 - [ ] Verify migration history and required secrets separately for each deployment environment
 
 ## Open Decisions To Resolve Soon

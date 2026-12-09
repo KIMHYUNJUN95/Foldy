@@ -172,7 +172,6 @@ Read these first:
 - [Lost and Found Workflow](./docs/product/09-lost-found-workflow.md)
 - [Order Request Workflow](./docs/product/10-order-request-workflow.md)
 - [Announcement Workflow](./docs/product/11-announcement-workflow.md)
-- [Inventory Future Module](./docs/product/13-inventory-future-module.md)
 - [Notification Design](./docs/product/14-notification-design.md)
 - [Reservation Calendar](./docs/product/15-reservation-calendar.md)
 - [Mobile Navigation](./docs/product/16-mobile-navigation.md)
@@ -192,7 +191,7 @@ Read these first:
 
 ## Design Docs
 
-- [Design Direction](./docs/design/00-design-direction.md)
+- [White Redesign — 지금 디자인 기준](./docs/design/05-white-redesign.md)
 
 ## Engineering Docs
 
@@ -252,4 +251,4 @@ Codex, Claude, Cursor, and other AI tools must:
 1. Create `.env.local` from `.env.example` and add only the secrets required for the target environment.
 2. Compare local and remote migration history, then apply every pending migration in order.
 3. Sign in at `/auth/login`; use `/onboarding` only when the account still needs profile or membership setup.
-4. Run the release/physical-device checks in `docs/archive/13-qa-checklist.md`(보관 — 2026-07 사내 도입 기준) before operational rollout.
+4. Run the release/physical-device checks listed in `docs/planning/19-open-tasks.md` and `docs/planning/17-app-release-plan.md` before operational rollout.

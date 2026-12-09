@@ -38,50 +38,27 @@ export function isOrgTopAdmin(role: Role): boolean {
 }
 
 /**
- * 조직 최상위 관리자 **또는** 플랫폼 개발자.
- *
- * 세션 역할은 `platformAdmin?.role ?? membership?.role` 순서로 정해진다(`src/lib/session.ts`).
- * 그래서 플랫폼 관리자는 같은 조직의 `owner` 멤버십을 갖고 있어도 세션 role 이
- * `developer_super_admin` 으로 덮여 `isOrgTopAdmin` 에서 탈락한다 — 가장 권한이 높은 계정이
- * 오히려 막히는 상황이 된다(2026-07-31 근태 QR 설정 화면에서 실제로 발생).
- *
- * `isOrgTopAdmin` 은 "조직 상위 관리자"라는 의미를 그대로 유지하고(사용처가 여러 곳이라 의미를
- * 바꾸면 다른 화면 권한까지 함께 움직인다), 플랫폼 개발자까지 허용해야 하는 게이트는 이 헬퍼를 쓴다.
- * 사용자 관리 화면들이 이미 같은 조합을 인라인으로 쓰고 있었다.
- */
-export function isOrgTopAdminOrPlatform(role: Role): boolean {
-  return isPlatformDeveloper(role) || isOrgTopAdmin(role);
-}
-
-/**
  * 게시판 글 고정 · 고정 해제 — 관리자만(2026-11-25 사용자 결정: 알바 작성자는 자기 글도 고정 못 한다).
  * 글쓰기 · 글 수정 · 고정 버튼 · 화면 표시가 모두 이 판정 하나를 쓴다(예전엔 같은 식이 네 곳에 따로 있었고,
  * 고정 버튼만 「작성자 또는 board.manage」로 달랐다).
  */
 export function canPinBoardPosts(role: Role): boolean {
-  return isOrgTopAdminOrPlatform(role) || role === "office_admin";
+  return isOrgTopAdmin(role) || role === "office_admin"; // 0-G G1: 개발자 갈래 삭제
 }
 
 /**
- * 플랫폼 개발자(설계자) 계정인가. 2026-10-23 사용자 「난 개발자이고 … 전부 가능해야해. 난 이거 설계자야」.
- * 작성자 본인만 · 담당자만 · 다른 검토자가 잡은 건 손대지 않기 같은 「주인만」 게이트에서 개발자는 예외로 통과한다.
- * 조직 격리(session.organization)와 자기 계정 잠금 방지 가드(자기 역할 · 상태 · 권한 · 개발자 플래그 · 계정 삭제,
- * 마지막 대표 보호)는 그대로 둔다. 목록: docs/engineering/05-rls-permissions.md 「개발자 예외(2026-10-23)」.
+ * 「주인(작성자 · 제보자 · 담당자)만」 게이트 — 주인 본인이거나, 그 기능의 「남의 것도」 회사 권한 키
+ * (`task.manage_any` · `suggestion.manage_any` 등, 대표 · 전무 기본 · 개인 부여)를 가졌으면 통과.
+ * 0-G G1(2026-12-08)에서 `isOwnerOrPlatformDeveloper` 를 대신한다 — 세션 역할이 더는 개발자가 아니라서(17e §5-1).
+ * `canManageAny` 는 서버가 `session.capabilities` 로 정한 값을 넘긴다.
  */
-export function isPlatformDeveloper(role: Role | string | null | undefined): boolean {
-  return role === "developer_super_admin";
-}
-
-/**
- * 「주인(작성자 · 제보자 · 담당자)만」 게이트 — 주인 본인이거나 플랫폼 개발자면 통과.
- * ownerUserId 가 비어 있으면(주인 없음) 개발자만 통과한다.
- */
-export function isOwnerOrPlatformDeveloper(
-  viewer: { id: string; role: Role | string | null | undefined },
+export function isOwnerOrCanManageAny(
+  viewerId: string,
   ownerUserId: string | null | undefined,
+  canManageAny: boolean,
 ): boolean {
-  if (isPlatformDeveloper(viewer.role)) return true;
-  return !!ownerUserId && ownerUserId === viewer.id;
+  if (canManageAny) return true;
+  return !!ownerUserId && ownerUserId === viewerId;
 }
 
 /**

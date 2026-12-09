@@ -140,7 +140,6 @@ function emptyData(ym: string, payday: Payday): PayrollPrepData {
 /** 한 달 급여 준비 — 시급제 근무가 있는 사람만, 확인할 사람 먼저. */
 export async function getPayrollPrep(session: AppSession, ym: string): Promise<PayrollPrepData> {
   const service = getSupabaseServiceClient();
-  if (session.organization.id === "platform") return emptyData(ym, paydayFor(ym, 10));
   const organizationId = session.organization.id;
   const [canViewPayroll, canManage, canApprove, org] = await Promise.all([
     attendanceCan(service, organizationId, session.user.id, "payroll.view"),

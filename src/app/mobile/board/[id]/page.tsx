@@ -6,7 +6,7 @@ import { getBoardPost, ensureBoardPostRead, hasReadBoardPost } from "@/lib/board
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { MobileShell } from "@/components/shell/mobile-shell";
-import { canPinBoardPosts, isPlatformDeveloper } from "@/config/roles";
+import { canPinBoardPosts } from "@/config/roles";
 import { BoardDetailClient } from "./board-detail-client";
 
 type PageProps = {
@@ -61,7 +61,7 @@ export default async function BoardPostPage({ params }: PageProps) {
         post={post}
         viewerId={session.user.id}
         canManage={session.capabilities.includes("board.manage")}
-        canEditAny={isPlatformDeveloper(session.user.role)}
+        canEditAny={session.capabilities.includes("board.edit_any")}
         canPin={canPinBoardPosts(session.user.role)}
         organizationId={session.organization.id}
         locale={session.user.preferredLanguage}

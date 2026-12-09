@@ -19,7 +19,6 @@ import type { IdDocumentKind } from "@/lib/staff-documents/fields";
 const SIGNED_URL_SECONDS = 600;
 
 export async function canPrintIdDocuments(session: AppSession): Promise<boolean> {
-  if (session.organization.id === "platform") return false;
   return canReviewStaffDocuments(session);
 }
 
@@ -49,7 +48,7 @@ type CurrentDocRow = {
 async function loadPrintableDocs(organizationId: string, userIds: string[]): Promise<CurrentDocRow[]> {
   if (userIds.length === 0) return [];
   const service = getSupabaseServiceClient();
-  const [docs, members, devs] = await Promise.all([
+  const [docs, members] = await Promise.all([
     service
       .from("staff_id_documents")
       .select(
@@ -59,13 +58,10 @@ async function loadPrintableDocs(organizationId: string, userIds: string[]): Pro
       .eq("is_current", true)
       .in("user_id", userIds),
     service.from("memberships").select("user_id").eq("organization_id", organizationId).eq("status", "active").in("user_id", userIds),
-    service.from("platform_admins").select("user_id").in("user_id", userIds).eq("is_active", true),
   ]);
   if (docs.error) throw docs.error;
   if (members.error) throw members.error;
-  if (devs.error) throw devs.error;
-  const devIds = new Set((devs.data ?? []).map((d) => d.user_id));
-  const memberIds = new Set((members.data ?? []).map((m) => m.user_id).filter((id) => !devIds.has(id)));
+  const memberIds = new Set((members.data ?? []).map((m) => m.user_id));
   const byUser = new Map((docs.data ?? []).map((row) => [row.user_id, row as CurrentDocRow]));
   return userIds.flatMap((id) => {
     const row = byUser.get(id);

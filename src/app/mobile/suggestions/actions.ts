@@ -12,13 +12,14 @@ import {
   STAFF_SUGGESTION_NOTE_MAX,
   STAFF_SUGGESTION_STATUSES,
   STAFF_SUGGESTION_TITLE_MAX,
+  canChangeSuggestionStatus,
   exceedsSuggestionLimit,
+  isSuggestionParticipant,
   type StaffSuggestionStatus,
 } from "@/lib/suggestions";
 import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
 import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
-import { isOwnerOrPlatformDeveloper, isPlatformDeveloper } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
 import { newRequestImagesOwnedBy } from "@/lib/request-image-owners";
@@ -493,21 +494,6 @@ export type CommentActionResult =
         | "save_failed";
     };
 
-/** 지금 이 제안의 참여자(작성자 · 받는 사람 · 참조)이거나 플랫폼 개발자인지. 참조에서 빠진 사람은 더 못 쓴다(2026-12-02). */
-function isSuggestionParticipant(
-  session: { user: { id: string; role: Parameters<typeof isPlatformDeveloper>[0] } },
-  participants: { authorId: string; recipientId: string; referenceIds: string[] },
-): boolean {
-  const uid = session.user.id;
-  return (
-    uid === participants.authorId ||
-    uid === participants.recipientId ||
-    participants.referenceIds.includes(uid) ||
-    // 플랫폼 개발자는 모든 건의를 보고 상태도 바꾸므로 댓글도 단다(2026-10-23).
-    isPlatformDeveloper(session.user.role)
-  );
-}
-
 function commentImageUrls(formData: FormData): string[] {
   return formData
     .getAll("imageUrls")
@@ -785,8 +771,8 @@ export async function updateStaffSuggestionStatus(
     completion_note: string | null;
   } | null;
   if (!sug) return { ok: false, error: "not_found" };
-  // 받는 사람만 — 작성자와 참조 사용자는 상태를 바꿀 수 없다. 플랫폼 개발자는 예외(2026-10-23).
-  if (!isOwnerOrPlatformDeveloper(session.user, sug.recipient_user_id)) return { ok: false, error: "forbidden" };
+  // 받는 사람만 — 작성자와 참조 사용자는 상태를 바꿀 수 없다. `suggestion.manage_any` 는 예외(0-G G1).
+  if (!canChangeSuggestionStatus(session, sug.recipient_user_id)) return { ok: false, error: "forbidden" };
 
   // 같은 상태 · 같은 메모면 아무것도 하지 않는다(2026-12-02) — 예전엔 같은 「검토 중」을 다시 눌러도 기록 줄과 알림이
   // 또 생겼다. 보류 · 완료는 메모를 고치는 경우가 있으니 메모가 바뀌었을 때만 저장한다.

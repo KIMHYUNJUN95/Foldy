@@ -54,7 +54,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
         <SettingsSubnav
           active="integrations"
           settings={settings}
-          showOrganization={session.user.role === "developer_super_admin"}
+          showOrganization={session.user.platformOperator}
           showPayroll={session.capabilities.includes("payroll.manage")}
           showAttendance={session.capabilities.includes("attendance.settings")}
           showIntegrations

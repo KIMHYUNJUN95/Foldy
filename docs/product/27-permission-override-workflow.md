@@ -1,6 +1,11 @@
 # Permission Override / 사용자별 권한 예외 부여
 
 > 기준 문서 안내 (2026-12-09): 권한 구조의 기준은 `docs/engineering/14-permission-architecture.md`. 이 문서는 개인 권한 예외 화면 흐름만 다룬다.
+> **0-G G1 (2026-12-08) 덧붙임:** 이 문서의 `developer_super_admin` · 「개발자」 갈래는 **옛 동작**이다. 이제 역할 이름 `developer_super_admin` 은
+> 회사 권한을 주지 않고, 플랫폼 운영자는 세션 `platformOperator`(`platform_admins`)로만 판정한다(`evaluateCapability` 의
+> `platformOperator && platformBypass` — G2 에서 DB 쪽도 정리). `developerOnly`(사용자 관리 위임)는 **그 회사 대표(owner) 또는 그 회사 활성 멤버인 운영자만** 주고 거둔다(Q4 2026-12-08 · G1 항목 9 2026-12-09 — 전무 · 위임받은 사람 불가, 판정 `canDelegateOwnerOnlyKeys`).
+> 옮긴 자리 표: `docs/engineering/05-rls-permissions.md` 「2026-12-08 0-G G1」.
+
 
 > **이 문서는 권한 아키텍처로 일반화된다 (2026-09-10 방향 확정, 구현 대기).**
 > 사용자 지시: 「모든 기능을 역할 기반으로도, 개개인 특정으로도 세분화할 수 있게 설계 자체를
@@ -207,7 +212,7 @@ that already handles role/status changes.
 - **결정(사용자):** 역할마다 기본 틀(처음부터 켜진 권한)은 정하되, 그 밖은 **대표 · 전무 · 개발자가 사람마다** 주고 뺀다.
   아르바이트 리더가 사무실에서 근태 · 청소 배정을 넘겨받아 관리자를 돕는 경우가 있어서, 역할 이름만으로는 못 정한다.
 - **누가:** 대표 · 전무 · 개발자 — 키 정책(`individualGrant` · `individualDeny`)과 무관하게 모든 키를 켜고 끈다(`actorBypassesKeyPolicy`).
-  그대로: 대표 · 전무 · 개발자는 차단 불가, `systemOnly`(권한 관리 자체) 불가, 자기 자신 불가, `developerOnly`(사용자 관리 위임)는 개발자만.
+  그대로: 대표 · 전무 · 개발자는 차단 불가, `systemOnly`(권한 관리 자체) 불가, 자기 자신 불가, `developerOnly`(사용자 관리 위임)는 대표 또는 그 회사 활성 멤버인 운영자만(Q4 2026-12-08 · G1 항목 9, 예전엔 개발자만).
 - **새 키 8개**(역할 기본값):
 
   | 키 | 기능 | 역할 기본 |

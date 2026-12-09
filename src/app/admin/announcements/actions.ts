@@ -136,7 +136,7 @@ async function canManageAnnouncement(
   userId: string,
   announcement: AnnouncementRow,
 ) {
-  // developer_super_admin 은 모든 조직의 공지를 관리할 수 있다.
+  // 플랫폼 운영자(활성 platform_admins — 세션의 `platformOperator` 와 같은 사람)는 모든 조직의 공지를 관리할 수 있다(0-G G1).
   if (await isPlatformAdmin(userId)) {
     return true;
   }

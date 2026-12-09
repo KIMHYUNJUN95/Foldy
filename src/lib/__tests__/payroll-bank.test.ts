@@ -90,12 +90,16 @@ describe("bankConfirmBlock — 바꾼 사람은 확인하지 못한다", () => {
     expect(bankConfirmBlock({ ...input, role: "owner", pendingChangedBy: "u-admin" })).toBeNull();
     expect(bankConfirmBlock({ ...input, role: "owner", isSelf: true, pendingChangedBy: "u-admin" })).toBeNull();
   });
-  it("전무 · 플랫폼 개발자는 자기가 바꾼 것을 확인 못 함(예외 없음)", () => {
-    for (const role of ["senior_managing_director", "developer_super_admin"] as const) {
-      expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-admin" })).toBe("same_person");
-      expect(bankConfirmBlock({ ...input, role, isSelf: true, pendingChangedBy: "u-admin" })).toBe("same_person");
-      expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-other" })).toBeNull();
-    }
+  it("전무는 자기가 바꾼 것을 확인 못 함(예외 없음)", () => {
+    const role = "senior_managing_director" as const;
+    expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-admin" })).toBe("same_person");
+    expect(bankConfirmBlock({ ...input, role, isSelf: true, pendingChangedBy: "u-admin" })).toBe("same_person");
+    expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-other" })).toBeNull();
+  });
+  it("역할 이름 developer_super_admin 은 대표급이 아니다 — 본인 계좌는 forbidden(0-G G1)", () => {
+    const role = "developer_super_admin" as const;
+    expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-admin" })).toBe("same_person");
+    expect(bankConfirmBlock({ ...input, role, isSelf: true, pendingChangedBy: "u-admin" })).toBe("forbidden");
   });
 });
 
@@ -123,11 +127,11 @@ describe("canConfirmBank — 본인 계좌 확정은 대표(owner 계열)만", (
     expect(canConfirmBank({ role: "office_admin", isSelf: false, canManage: true })).toBe(true);
     expect(canConfirmBank({ role: "office_admin", isSelf: false, canManage: false })).toBe(false);
   });
-  it("본인 계좌는 owner · 전무 · 개발자만", () => {
+  it("본인 계좌는 owner · 전무만", () => {
     expect(canConfirmBank({ role: "office_admin", isSelf: true, canManage: true })).toBe(false);
     expect(canConfirmBank({ role: "owner", isSelf: true, canManage: true })).toBe(true);
     expect(canConfirmBank({ role: "senior_managing_director", isSelf: true, canManage: true })).toBe(true);
-    expect(canConfirmBank({ role: "developer_super_admin", isSelf: true, canManage: true })).toBe(true);
+    expect(canConfirmBank({ role: "developer_super_admin", isSelf: true, canManage: true })).toBe(false); // 0-G G1 — 개발자 갈래 삭제
     expect(canConfirmBank({ role: "owner", isSelf: true, canManage: false })).toBe(false);
   });
 });

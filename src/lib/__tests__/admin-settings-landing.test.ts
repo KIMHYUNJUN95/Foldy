@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// 설정 첫 화면(/admin/settings) — 권한에 맞는 탭으로 보낸다. 0-D ④(2026-12-07): 개발자는 숙소 정보보다 조직 설정이 먼저,
+// 설정 첫 화면(/admin/settings) — 권한에 맞는 탭으로 보낸다. 0-D ④(2026-12-07): 플랫폼 운영자(0-G G1 — 예전 개발자 역할)는 숙소 정보보다 조직 설정이 먼저,
 // 위 탭 권한이 하나도 없는 관리자는 숙소 정보로(회사가 있을 때).
 
 type FakeSession = {
-  user: { role: string; preferredLanguage: "ko" };
+  user: { role: string; preferredLanguage: "ko"; platformOperator: boolean };
   organization: { id: string | null };
   capabilities: string[];
 };
@@ -44,13 +44,21 @@ async function landing(): Promise<string | null> {
 }
 
 beforeEach(() => {
-  session = { user: { role: "office_admin", preferredLanguage: "ko" }, organization: { id: "org-a" }, capabilities: [] };
+  session = { user: { role: "office_admin", preferredLanguage: "ko", platformOperator: false }, organization: { id: "org-a" }, capabilities: [] };
 });
 
 describe("설정 첫 화면", () => {
-  it("개발자는 회사가 있어도 조직 설정으로(숙소 정보보다 먼저)", async () => {
-    session.user.role = "developer_super_admin";
+  it("플랫폼 운영자는 회사가 있어도 조직 설정으로(숙소 정보보다 먼저)", async () => {
+    session.user.platformOperator = true;
     expect(await landing()).toBe("/admin/settings/organization");
+  });
+  it("운영자 아닌 대표는 조직 설정으로 가지 않는다", async () => {
+    session.user.role = "owner";
+    expect(await landing()).not.toBe("/admin/settings/organization");
+  });
+  it("(예전 표시) 운영자 표시 없이 역할 이름만으로는 조직 설정으로 가지 않는다", async () => {
+    session.user.role = "developer_super_admin";
+    expect(await landing()).not.toBe("/admin/settings/organization");
   });
   it("위 탭 권한이 없는 관리자는 숙소 정보로", async () => {
     expect(await landing()).toBe("/admin/settings/properties");

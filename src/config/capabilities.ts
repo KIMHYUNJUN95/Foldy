@@ -53,7 +53,7 @@ export type CapabilityPolicy = {
    * 무기한으로 켜짐).
    */
   asksExpiry: boolean;
-  /** 플랫폼 개발자(`developer_super_admin`)가 역할·부여와 무관하게 통과하는가. */
+  /** 활성 플랫폼 운영자(`evaluateCapability` 의 `platformOperator`)가 역할·부여와 무관하게 통과하는가 — G2 에서 DB 와 함께 끈다. */
   platformBypass: boolean;
   /**
    * 개인 부여·차단의 대상이 아님을 넘어, **관리 화면에 노출조차 하지 않는다.**
@@ -63,7 +63,10 @@ export type CapabilityPolicy = {
    */
   systemOnly: boolean;
   /**
-   * **개발자만 부여·회수할 수 있는 키.**
+   * **그 회사 대표(owner) — 또는 그 회사 활성 멤버인 플랫폼 운영자 — 만 부여·회수할 수 있는 키**(이름은 예전 「개발자 전용」에서
+   * 남은 것. Q4 2026-12-08 대표만 → G-D1 고침 2026-12-09 운영자 멤버 포함, G2 에서 「운영자 + 활성 멤버」 판정으로 바뀜).
+   * 전무 · 위임받은 사람은 이 판정에 힘이 없다(재위임 금지). 순수 판정 `canDelegateOwnerOnlyKeys`(user-management-gate.ts)
+   * 하나를 액션(`actorCanDelegateOwnerOnlyKeysInOrg`, user-management-access.ts) · 화면(user-management-data.ts)이 같이 쓴다.
    *
    * 판정에는 영향이 없다(누가 가지는가가 아니라 **누가 줄 수 있는가**의 규칙이다). 그래서 SQL 로
    * 내리지 않고 서버 액션과 관리 화면에서만 본다.
@@ -144,7 +147,7 @@ export const CAPABILITIES = {
    *
    * 2026-07-13 모델은 「개발자가 기본, 개인에게 위임」이었다(`roles: []`). **2026-10-20 사용자 결정으로 대표 · 전무가 역할로 기본
    * 포함**된다 — 권한을 바꾸는 자격(`permission.manage`)은 이미 대표 · 전무에게 있는데 화면 입장권이 없어 개발자가 열어 줘야 했다
-   * (권한 조사 ②). 위임(개인 부여)은 여전히 **개발자만** 줄 수 있다(`developerOnly` — 위임받은 사람이 다시 위임하면 번진다).
+   * (권한 조사 ②). 위임(개인 부여)은 **그 회사 대표만** 줄 수 있다(`developerOnly` 표시, Q4 2026-12-08 — 위임받은 사람이 다시 위임하면 번진다).
    * 보호 규칙은 그대로: 대표 · 전무 · 개발자 계정은 대표 · 전무 · 개발자만, 마지막 대표 보호, 자기 자신 불가(`user-management-guard.ts`).
    */
   "user.manage": {
@@ -205,11 +208,11 @@ export const CAPABILITIES = {
   /**
    * `properties` / `rooms` 쓰기.
    *
-   * 역할로는 아무도 받지 않는다 — 현재 정책이 **오버라이드 보유자와 플랫폼 관리자에게만** 쓰기를
-   * 연다. 원래부터 「지정된 개인만」인 권한이다.
+   * 0-G G1(2026-12-08): 대표 · 전무 기본(예전 「개발자만」 → 회사 권한). 그 밖은 개인 부여. DB 정책
+   * (`has_permission_override(... 'property_room_manage')`)은 부여 행만 보지만 쓰기는 모두 service role 이라 앱 게이트가 기준이다.
    */
   property_room_manage: {
-    roles: [],
+    roles: ["owner", "senior_managing_director"],
     individualGrant: true,
     individualDeny: false,
     asksExpiry: true,
@@ -302,13 +305,13 @@ export const CAPABILITIES = {
    * 자동화 관제실 — 설정 변경 · 발송 토글 · 지금 보내기 · 정정본 · 청소 명단 담당자 이름 입력 (2026-10-06).
    *
    * 보기는 `ops_admin.access` 로 충분하다. 실제로 Slack 에 나가는 것을 바꾸는 일은 **사용자가 지정한 사람만** 한다
-   * (사용자 결정 — 「중요한 사람만 건드려야 해, 내가 권한을 준 사람만」). 그래서 역할 기본 부여가 없다(`roles: []`) —
-   * 대표 · 전무도 개인 부여를 받아야 한다. 개발자는 `platformBypass` 로 통과해 잠기지 않는다. 상시 업무라 기한 없음.
+   * (사용자 결정 — 「중요한 사람만 건드려야 해, 내가 권한을 준 사람만」). 0-G G1(2026-12-08): 대표 · 전무는 기본(예전엔 개발자만
+   * 통과 — 회사를 산 대표가 자기 자동화를 못 바꾸면 안 된다). 그 밖은 대표 · 전무가 개인 부여. 상시 업무라 기한 없음.
    *
    * 도메인 계약: docs/product/36-automation-control.md
    */
   "automation.manage": {
-    roles: [],
+    roles: ["owner", "senior_managing_director"],
     individualGrant: true,
     individualDeny: false,
     asksExpiry: false,
@@ -325,7 +328,8 @@ export const CAPABILITIES = {
    * 도메인 계약: docs/product/23-board-workflow.md §12-C
    */
   "board.moderate": {
-    roles: ["owner", "office_admin"],
+    // G-D8(2026-12-09): 어드민 = 모든 키 기본 — 전무를 명시(판정기는 이미 owner 를 물려준다).
+    roles: ["owner", "senior_managing_director", "office_admin"],
     individualGrant: true,
     individualDeny: true,
     asksExpiry: false,
@@ -398,11 +402,12 @@ export const CAPABILITIES = {
   },
   /**
    * 청소 배정 — 담당 바꾸기(2026-10-22 사용자 지시): 배정된 사람끼리 방 · 건물을 서로 바꾸고, 방 없는 신청자에게 넘긴다.
-   * 「따로 권한이 있는 사람만」 — 역할 기본값 없이 사용자 관리에서 사람마다 켠다. 배정 화면은 `cleaning.assign` 이 있어야 열린다.
+   * 「따로 권한이 있는 사람만」 — 사용자 관리에서 사람마다 켠다. 0-G G1(2026-12-08): 대표 · 전무는 기본(예전 개발자 몫). 배정 화면은
+   * `cleaning.assign` 이 있어야 열린다. 남의 청소 취소(예전 개발자만)도 이 키로 본다.
    * docs/product/37-cleaning-shift-assignment.md 「담당 교체」
    */
   "cleaning.assign_swap": {
-    roles: [],
+    roles: ["owner", "senior_managing_director"],
     individualGrant: true,
     individualDeny: false,
     asksExpiry: false,
@@ -746,6 +751,68 @@ export const CAPABILITIES = {
     systemOnly: false,
     developerOnly: false,
   },
+  /**
+   * 0-G G1(2026-12-08) — 예전 「개발자만」 게이트를 회사 권한으로 옮긴 키 4개(설계 `docs/engineering/17-appendix/17e-0G.md` §5-1).
+   * 기존 키의 기본 역할이 대표 · 전무보다 넓으면(사무 · CS 포함) 재사용 대신 새 키를 만든다 — 다른 직원이 새 힘을 얻지 않게.
+   * 대표 · 전무 기본(제안함 `suggestion.manage_any` 만 기본 없음 — D1), 개인 부여 가능 · 기한 안 물음 · 차단 없음.
+   *
+   * 게시판 — 남의 게시글 · 댓글 **고치기**(지우기 · 고정은 `board.manage`). 예전엔 개발자만.
+   */
+  "board.edit_any": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
+  /** 불만 — 접수(open) 지난 건 수정 · 남의 댓글 수정. 예전엔 개발자만(`complaint.manage` 는 CS 포함이라 새 키). */
+  "complaint.edit_any": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
+  /** 할 일 · 프로젝트 — 남이 만든 할 일 · 프로젝트를 고치기 · 완료 · 지우기 · 관리. 예전엔 개발자만(작성자 · 프로젝트 주인은 그대로). */
+  "task.manage_any": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
+  /**
+   * 제안함 — 모든 제안 보기 · 상태 바꾸기 · 댓글. 예전엔 개발자만(RLS 도 회사 키 정책을 202612080401 에서 더함).
+   * **기본 역할 없음 — 개인 부여만**(사용자 결정 D1, 2026-12-09: 제안은 받는 사람 · 참조만 보는 게 원칙).
+   */
+  "suggestion.manage_any": {
+    roles: [],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
+  /**
+   * 근태 정정 — 다른 검토자가 잡은(in_review) 정정 요청을 넘겨받아 승인 · 반려(사용자 결정 D2, 2026-12-09).
+   * 검토 · 승인 자체는 `attendance.manage`. 예전엔 개발자만. 자기 요청은 이 키가 있어도 처리 못 한다(서버).
+   */
+  "attendance.correction_takeover": {
+    roles: ["owner", "senior_managing_director"],
+    individualGrant: true,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
 } as const satisfies Record<string, CapabilityPolicy>;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -814,18 +881,21 @@ export function evaluateCapability(args: {
   granted: boolean;
   /** 활성 개인 차단을 보유하는가. */
   denied: boolean;
+  /**
+   * 활성 플랫폼 운영자(`platform_admins`)인가 — 0-G G1(2026-12-08). 세션 역할은 이제 늘 **멤버십 역할**이라 운영자 여부는 역할이
+   * 아니라 이 칸으로 받는다. DB `has_capability` 의 플랫폼 갈래(`platform_bypass`)와 같은 답을 내려고 G2 까지 남긴다 — 그 갈래는
+   * 차단보다 앞서므로 여기서도 맨 앞에 둔다. G2 에서 DB 갈래와 함께 지운다(`docs/engineering/17-appendix/17e-0G.md`).
+   */
+  platformOperator?: boolean;
 }): boolean {
   const policy = capabilityPolicy(args.capability);
+
+  if (args.platformOperator && policy.platformBypass) return true;
 
   // 개인 부여 · 차단은 **있으면 그대로 따른다.** `individualGrant` · `individualDeny` 는 「대표 · 전무가 걸 수 있는가」의 규칙이고,
   // 개발자는 그와 무관하게 어떤 키든 켜고 끌 수 있다(2026-10-21 사용자 결정) — 그래서 판정에서는 정책 플래그를 보지 않는다.
   // 플래그에 어긋나는 행은 개발자만 만들 수 있다(`grantMemberOverride`).
   if (args.denied && canBeDenied(args.role)) return false;
-
-  // 통과가 켜져 있으면 즉시 허용하고, **꺼져 있으면 일반 규칙으로 흘려보낸다.** 예전에는
-  // `return policy.platformBypass` 라 통과가 꺼진 키에서 개발자가 개인 부여를 갖고도 거부됐다 —
-  // SQL 은 흘려보내고 있어 둘의 답이 갈렸다(2026-09-10 감사).
-  if (args.role === "developer_super_admin" && policy.platformBypass) return true;
 
   if (args.granted) return true;
 

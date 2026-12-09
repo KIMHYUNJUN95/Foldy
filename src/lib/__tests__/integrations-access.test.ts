@@ -14,6 +14,6 @@ describe("canOpenIntegrationsSettings", () => {
   it("integrations.read 와 회사 맥락이 둘 다 있어야 true", () => {
     expect(canOpenIntegrationsSettings(session(["integrations.read"]))).toBe(true);
     expect(canOpenIntegrationsSettings(session([]))).toBe(false);
-    expect(canOpenIntegrationsSettings(session(["integrations.read"], "platform"))).toBe(false);
+    // 0-G G1: 가짜 회사 "platform" 세션은 없어졌다 — 세션은 늘 멤버십 회사를 가진다.
   });
 });

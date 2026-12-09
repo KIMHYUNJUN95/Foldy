@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * 할 일 점검 묶음 (2026-11-25).
  *  B. 순서 저장 실패가 성공으로 나오던 것 — `setTaskSortOrders` 가 결과를 돌려준다.
  *  C. 모바일 지난 미완료 처리 · 회차 건너뛰기 · 일괄 되돌리기가 실패를 결과로 돌려준다.
- *  D. 오늘로 · 내일로 옮기기는 작성자 · 프로젝트 주인 · 개발자만.
+ *  D. 오늘로 · 내일로 옮기기는 작성자 · 프로젝트 주인 · task.manage_any 만.
  *  E. 프로젝트를 나간 작성자는 그 프로젝트 할 일을 지우거나 되살리지 못한다(개인 할 일은 그대로).
  */
 
@@ -101,7 +101,7 @@ const fakeClient = {
 const ORG = "org-1";
 const ME = "u-me";
 const PEER = "u-peer";
-const session = { user: { id: ME, role: "staff" }, organization: { id: ORG }, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] };
+const session = { user: { id: ME, role: "staff", platformOperator: false }, capabilities: [] as string[], organization: { id: ORG }, enabledFeatures: ["recruit", "tasks", "work_report", "suggestions"] };
 const tasksState = {
   visible: [] as Row[],
   detail: null as Row | null,
@@ -293,7 +293,7 @@ describe("C. 모바일 실패를 결과로 돌려준다", () => {
   });
 });
 
-describe("D. 오늘로 · 내일로는 작성자 · 프로젝트 주인 · 개발자만", () => {
+describe("D. 오늘로 · 내일로는 작성자 · 프로젝트 주인 · task.manage_any 만", () => {
   const form = () => {
     const f = new FormData();
     f.set("taskId", "t-1");
@@ -331,7 +331,7 @@ describe("D. 오늘로 · 내일로는 작성자 · 프로젝트 주인 · 개�
 });
 
 describe("E. 나간 작성자의 프로젝트 할 일 지우기 · 되살리기", () => {
-  const me = { id: ME, role: "staff" };
+  const me = { id: ME, canManageAny: false };
   it("판정 — 개인 할 일 작성자는 범위와 상관없이, 프로젝트 할 일은 범위 안에서만", () => {
     expect(
       canDeleteOrRestoreTask(me, { createdByUserId: ME, projectId: null, projectOwnerUserId: null }, false),
@@ -350,8 +350,8 @@ describe("E. 나간 작성자의 프로젝트 할 일 지우기 · 되살리기"
     expect(
       canDeleteOrRestoreTask(me, { createdByUserId: PEER, projectId: null, projectOwnerUserId: null }, true),
     ).toBe(false);
-    // 개발자는 범위 안에서만.
-    const dev = { id: ME, role: "developer_super_admin" };
+    // task.manage_any 도 범위 안에서만(0-G G1 — 예전 개발자 갈래).
+    const dev = { id: ME, canManageAny: true };
     expect(
       canDeleteOrRestoreTask(dev, { createdByUserId: PEER, projectId: null, projectOwnerUserId: null }, false),
     ).toBe(false);

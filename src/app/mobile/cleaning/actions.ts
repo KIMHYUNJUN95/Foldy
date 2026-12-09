@@ -11,7 +11,6 @@ import { cleaningListStart, sessionCloseFields } from "@/lib/cleaning-assign/roo
 import { getCurrentAppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { isPlatformDeveloper } from "@/config/roles";
 
 const cleaningPath = "/mobile/cleaning";
 
@@ -116,9 +115,9 @@ export async function cancelCleaningSession(formData: FormData) {
     redirectWithError("already_completed");
   }
 
-  // 남의 진행 중 청소는 플랫폼 개발자만 취소한다(2026-10-23 「개발자는 전부 가능」).
+  // 남의 진행 중 청소는 `cleaning.assign_swap`(대표 · 전무 기본 · 개인 부여)을 가진 사람만 취소한다(0-G G1 — 예전 개발자 갈래, 17e §5-1).
   const cancellingOthers = sessionRow.staff_user_id !== session.user.id;
-  if (cancellingOthers && !isPlatformDeveloper(session.user.role)) {
+  if (cancellingOthers && !session.capabilities.includes("cleaning.assign_swap")) {
     redirectWithError("not_allowed");
   }
 

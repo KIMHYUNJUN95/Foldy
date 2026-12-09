@@ -5,10 +5,6 @@ import { createFakeSupabase } from "./fake-supabase";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tokyo-date", () => ({ tokyoToday: () => "2026-11-11" }));
-vi.mock("@/lib/platform-developers", () => ({
-  displayRoleKey: (role: string) => role,
-  fetchPlatformDeveloperIds: async () => new Set<string>(),
-}));
 const caps = vi.hoisted(() => ({ value: ["leave.approve"] as string[] }));
 vi.mock("@/lib/capabilities-server", () => ({ memberCapabilities: async () => caps.value }));
 
@@ -132,10 +128,17 @@ describe("approveLeaveRequestForApprover", () => {
     expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "hourly_excluded" });
   });
 
-  it("LOW — 플랫폼 관리자가 승인해도 도장 칸이 비지 않는다", async () => {
+  // 0-G G1: 운영자 따로 열기 없앰 — 운영자도 `memberCapabilities`(멤버십 + platformBypass)가 준 `leave.approve` 로만 승인한다.
+  it("LOW — 운영자도 leave.approve 가 없으면 막는다(platform_admins 만으로 통과 안 함)", async () => {
     const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
     caps.value = [];
     fake.tables.platform_admins = [{ id: "pa", user_id: "dev-1", is_active: true }];
+    expect(await approveLeaveRequestForApprover(session("dev-1"), "req-1")).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("LOW — leave.approve 로 승인하면 도장 칸이 비지 않는다", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    caps.value = ["leave.approve"];
     expect(await approveLeaveRequestForApprover(session("dev-1"), "req-1")).toEqual({ ok: true });
     expect(fake.rpcCalls[0].args).toMatchObject({ p_approved_role: "senior_managing_director" });
   });

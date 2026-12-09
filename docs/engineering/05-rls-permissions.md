@@ -46,7 +46,17 @@ visible row counts for four role-different accounts across 84 tables were identi
 
 Developer/Super Admin users are stored in `platform_admins`.
 
-Active platform admins can access all organizations for support/debugging.
+~~Active platform admins can access all organizations for support/debugging.~~ → **0-G G1 (2026-12-08) 부터 앱 판정은 바뀌었다**
+(설계 `docs/engineering/17-appendix/17e-0G.md`):
+
+- **세션 역할 = 늘 그 회사 멤버십 역할.** 운영자 여부는 새 칸 `session.user.platformOperator`(활성 `platform_admins`)로 따로 받는다.
+  예전처럼 운영자를 `developer_super_admin` 역할로 덮어쓰지 않는다 — `role === "developer_super_admin"` 갈래는 이제 늘 거짓.
+- **활성 멤버십이 없으면 회사 세션이 없다.** 가짜 회사 `"platform"` 을 없앴다 — 멤버십 없는 운영자는 `/ops` 빈 자리로만(미들웨어 보호 경로에 `/ops` 추가).
+- **회사 안 힘 = 멤버십 역할 + 개인 부여 · 차단.** 예전 「개발자만」 문은 회사 권한 키로 옮겼다(§ 0-G G1 문 옮김 표, 아래). 회사 밖 일
+  (회사 설정 화면 · 버그 신고 검토 · 공지 Foldy 안내 · `/api/dev/**`)만 `platformOperator` 로 본다(초대 코드 「모든 회사」 갈래는 G1 재검토 3 에서 없앰 — 활성 멤버 회사만).
+- TS `evaluateCapability` 는 `platformOperator && platformBypass` 를 맨 앞에서 통과시킨다 — DB `has_capability` 의 운영자 갈래와 같은 답을
+  내려고 **G2 까지만** 둔다(G2 에서 DB 갈래 · RLS `is_platform_admin()` 와 함께 정리).
+- 자기 승인 없음: 직원 서류를 자기 것을 확인 · 다시 요청 · 대신 올리기 못 한다(예외 없음, 문서 41 R-G8).
 
 Important:
 
@@ -2754,3 +2764,48 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   머리말 A 로 B 줄 update · delete 0줄 · B 에 insert 거부 · 머리말 없으면 B update · insert 됨(지금 그대로).
 - **효과가 없는 길**: 브라우저 클라이언트 · 실시간 · 저장소 요청은 머리말이 없어 이 덧대기가 아무것도 좁히지 않는다(앱 장치에 의존). 다음 차례 표 목록은 문서 17 §3-4.
 - **되돌리기**: 0202 정책 drop → 0201 함수 drop(파일 머리 주석). 「머리말 없으면 거부」로 뒤집기는 L4(별도 결정).
+
+## 2026-12-08 0-G G1 — 회사 권한 키 · 운영자 분리 (`202612080401_g1_company_capabilities.sql`, 로컬만 적용 · 운영 적용 대기)
+
+- **새 키 5개**(개인 부여 가능 · 개인 차단 불가 · `platform_bypass` true, 기본 대표 · 전무 — `suggestion.manage_any` 만 **기본 역할 없음(개인 부여만, D1 2026-12-09)**): `board.edit_any`(게시판 남의 글 · 댓글 고치기) ·
+  `complaint.edit_any`(접수 단계 지난 불만 · 남의 댓글 고치기) · `task.manage_any`(남의 할 일 · 프로젝트 보기 · 고치기 · 완료 · 삭제) ·
+  `suggestion.manage_any`(모든 제안 보기 · 상태 · 댓글) · `attendance.correction_takeover`(남이 잡은 근태 정정 넘겨받기, D2 2026-12-09). 키 재사용 규칙: 기본 역할이 {대표, 전무} 안인 키만 재사용(`attendance.manage` · `cleaning.assign_swap`).
+- **G-D8 규칙(2026-12-09)**: 어드민(대표 · 전무) = 자기 회사에서 **모든 키 기본**, 예외는 `suggestion.manage_any` 하나(개인 부여만). 새 키는 레지스트리 `roles` 에 owner · senior_managing_director 를 둘 다 적는다 — 가드 테스트 `capability-registry.test.ts` 「G-D8」(예외 목록도 고정). 이 규칙으로 `board.moderate` 에 전무를 명시(판정기는 원래 owner 를 물려줌, 운영 줄은 0401 이 넣음).
+- **G-D1(운영자)**: 운영자는 **활성 멤버인 회사 안에서만** 모든 키를 갖는다(다른 회사는 비상 접근). G1 은 아직 TS 판정 `platformOperator && platformBypass` 를 그대로 두고, G2 에서 `has_capability` 와 함께 「운영자 + 활성 멤버」로 바꾼다(이번엔 구현 안 함).
+- **대표 · 전무 기본 추가**: `automation.manage` · `cleaning.assign_swap` · `property_room_manage` (예전엔 개발자만이었다).
+- 시드: `capability_policies` 5줄 upsert · `capability_roles` 7키 × owner/SMD(`on conflict do nothing`, `suggestion.manage_any` 빼고 `attendance.correction_takeover` 넣음 — 예전 판이 넣은 `suggestion.manage_any` 역할 줄 · tasks UPDATE/DELETE 정책은 지운다). 기반 마이그레이션 202609100001 의 생성 블록도 같이 갱신(레지스트리 테스트가 비교).
+- **RLS(허용 정책 추가만, 지우는 것 없음)** — 앱이 세션 클라이언트로 **읽는** 곳만. 쓰기는 모두 service role 이라 정책이 필요 없다(§4-4 표):
+  - `suggestion.manage_any` → `staff_suggestions` · `staff_suggestion_comments` · `staff_suggestion_events` · `staff_suggestion_references` SELECT.
+  - `task.manage_any` → `tasks` SELECT, `task_occurrence_state` · `task_occurrence_order` · `projects` SELECT,
+    `task_participants` · `task_updates`(tasks 를 거쳐) · `project_participants` · `project_sections`(projects 를 거쳐) SELECT.
+  - 모두 `organization_id = any ((select public.capability_organization_ids('키'))::uuid[])` — InitPlan 한 번.
+  - 불만(`complaint.edit_any`) · 게시판(`board.edit_any`)은 읽기가 이미 멤버 전체, 쓰기는 service role — RLS 변경 없음.
+- **§4-4 세션 클라이언트로 쓰는 곳**: `reservation_internal_notes` 하나뿐(이번 키와 무관, 새 정책 필요 없음).
+- 운영자 이전 SQL 두 개(`scripts/dev/0g-move-operators-{1-grant,2-deactivate}.sql`) — 순서 · 확인은 문서 07 「플랫폼 운영자」.
+  로컬 확인: 운영자 3명(대표 · 사무 · 알바, Demo Stay)에 ① → ② 뒤 `has_capability` 54키 × 3명 전후 차이 0. RLS 로 보이는 행 수(143표) 차이는
+  다른 회사 줄(`organizations` · `memberships` · `profiles` 각 1)과 운영자 전용 표(`platform_admins` · `beds24_sync_locks`)뿐, 사무 · 알바 운영자는
+  `membership_permission_overrides` 를 못 읽게 된다(앱은 이 표를 모두 service role 로 읽어 영향 없음).
+- **앱 게이트 옮긴 표(17e §5-1)** — 예전 `developer_super_admin` 역할 갈래가 간 곳:
+
+  | 자리 | 이제 |
+  | --- | --- |
+  | 회사 설정 화면 · 액션(`admin/settings` · `organization`, 각 화면의 `showOrganization`) | 세션 `platformOperator`(G5 에서 `/ops` 로) |
+  | 정정 요청 검토 · 승인 · 반려 | `attendance.manage` |
+  | 정정 요청 넘겨받기(남이 잡은 `in_review` 승인 · 반려) | `attendance.correction_takeover`(대표 · 전무 기본, D2 2026-12-09) — 없으면 forbidden |
+  | 자기 정정 요청 승인 · 반려 · 넘겨받기 | 키와 상관없이 거절(`forbidden`, 자기 승인 없앰) |
+  | 수동 정정 · 수기 입력이 대기 정정 요청 자동 닫기 | 같은 판정(`decideCorrectionReview`, `lib/attendance-correction-close.ts`) — 자기 요청 · 남이 잡은 요청(넘겨받기 키 없음)은 닫지 않고 열어 둠, 근무 저장은 그대로 |
+  | 게시판 남의 글 · 댓글 고치기 | `board.edit_any` |
+  | 할 일 · 프로젝트 남의 것(`lib/tasks.ts` `TaskViewer.canManageAny`) | `task.manage_any` |
+  | 남이 시작한 청소 취소 | `cleaning.assign_swap` |
+  | 불만 접수 지난 건 · 남의 댓글 고치기 | `complaint.edit_any` |
+  | 제안 전체 보기 · 상태 · 댓글 | `suggestion.manage_any`(기본 역할 없음 — 개인 부여만) |
+  | 버그 신고 검토 · 사진 경로 · 공지 운영자 표시 | 세션 `platformOperator` |
+  | 초대 코드 회사 목록(`listManageableOrganizations`) | 운영자도 「모든 회사」 없음 — 활성 멤버 회사 중 `canManageUsersInOrg` 가 참인 곳만(G1 재검토 3, 2026-12-09). 멤버십 없는 운영자는 빈 목록 |
+  | 연차 승인 | `leave.approve`(운영자라도 키가 없으면 forbidden) |
+  | 직원 서류 검토 · 인쇄 | 검토 권한 + **본인 제외**(`canReviewStaffDocumentOf`, 41 R-G8) |
+  | 급여 계좌 확인 | `isOrgTopAdmin`(대표 · 전무) |
+  | 활동 로그 IP · 기기 | 대표만(`canSeeActivityNetworkDetails`) |
+  | `user.manage` 개인 위임(`developerOnly`) | **대표 또는 그 회사 활성 멤버인 운영자(G1; G2 가 운영자+활성 멤버 규칙으로 바꿈)** — 세션 회사 기준 `canDelegateOwnerOnlyKeys`(`actorCanDelegateOwnerOnlyKeysInOrg`), 부여 · 회수 둘 다. 전무 · 위임받은 사람 불가 |
+
+  지운 도우미: `isPlatformDeveloper` · `isOrgTopAdminOrPlatform` · `isOwnerOrPlatformDeveloper` · `src/lib/platform-developers.ts`(목록에서 개발자 바꿔 그리기).
+  가드 테스트: `no-platform-organization-id.test.ts`(코드에 회사 id 「platform」 비교가 다시 생기지 않게).

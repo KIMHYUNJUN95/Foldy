@@ -44,6 +44,6 @@ export async function switchOrganization(input: { organizationId: string }): Pro
 
   revalidatePath("/", "layout");
 
-  // 세션 역할과 같게 — 플랫폼 운영자는 플랫폼 역할이 이긴다(`getCurrentAppSession`).
-  return { ok: true, landing: getDefaultRouteForRole(identity.platformAdminRole ?? target.role) };
+  // 세션 역할과 같게 — 늘 그 회사의 멤버십 역할(0-G G1: 운영자라도 플랫폼 역할이 이기지 않는다).
+  return { ok: true, landing: getDefaultRouteForRole(target.role) };
 }

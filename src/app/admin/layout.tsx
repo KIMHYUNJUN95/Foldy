@@ -41,16 +41,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // 회사 건물 카탈로그(0-D ②) — 화면이 `useBuildingName()` 등으로 이름 · 순서 · 지도를 읽는다. 빈 회사면 빈 목록.
   const buildingCatalog = toClientBuildingCatalog(await getSessionBuildingCatalog(session));
   const dictionary = getDictionary(session?.user.preferredLanguage ?? "ko");
-  const inOrg = Boolean(session && session.organization.id !== "platform");
   const creditEnabled = canViewBeds24Credit(session);
   // 숫자들은 서로 기다리지 않게 같이 센다.
   const [pendingIdDocs, awaitingMessages, creditSnapshot] = await Promise.all([
     // 사용자 메뉴 숫자 = 신분 서류 확인 대기 — 서류를 볼 권한이 있는 사람에게만 계산한다.
-    session && inOrg && session.capabilities.includes("staff_documents.view")
+    session && session.capabilities.includes("staff_documents.view")
       ? countPendingIdDocumentPeople(session.organization.id)
       : Promise.resolve(0),
     // 손님 메시지 메뉴 숫자 = 답장 기다림 — 보기 권한이 있는 사람에게만(RLS 가 다시 본다). docs/product/47 §5-1
-    session && inOrg && session.capabilities.includes("guest_messages.view")
+    session && session.capabilities.includes("guest_messages.view")
       ? getSessionSupabaseClient(session).then((client) => countAwaitingConversations(client, session.organization.id))
       : Promise.resolve(0),
     // 상단 줄 Beds24 크레딧 게이지 첫 값 — 판매 캘린더 권한이 있는 사람만. 우리 DB 한 줄 조회(Beds24 를 부르지 않는다).

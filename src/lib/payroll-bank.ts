@@ -7,7 +7,7 @@
  * - 보기: 본인 + `payroll.view`. 목록에선 끝 4자리만, 패널 · 이체 목록에선 전체.
  */
 
-import { isOrgTopAdminOrPlatform, type Role } from "@/config/roles";
+import { isOrgTopAdmin, type Role } from "@/config/roles";
 
 export type BankAccountType = "ordinary" | "current";
 export const BANK_ACCOUNT_TYPES: readonly BankAccountType[] = ["ordinary", "current"];
@@ -138,5 +138,5 @@ export function isYuchoBank(bankName: string): boolean {
 /** 계좌 확정 판정 한 곳 — 서버 액션과 화면 단추가 같이 쓴다. 본인 계좌는 대표(owner 계열)만 확정한다(2026-11-26 사용자 결정). */
 export function canConfirmBank(input: { role: Role; isSelf: boolean; canManage: boolean }): boolean {
   if (!input.canManage) return false;
-  return !input.isSelf || isOrgTopAdminOrPlatform(input.role);
+  return !input.isSelf || isOrgTopAdmin(input.role); // 0-G G1: 개발자 갈래 삭제(17e §5-1)
 }

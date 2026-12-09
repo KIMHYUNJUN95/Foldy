@@ -12,6 +12,7 @@ export const CAPABILITY_GROUPS = [
     id: "attendance",
     keys: [
       "attendance.manage",
+      "attendance.correction_takeover",
       "attendance.settings",
       "payroll.view",
       "payroll.manage",
@@ -24,8 +25,8 @@ export const CAPABILITY_GROUPS = [
   },
   { id: "cleaning", keys: ["cleaning.work", "cleaning.read_all", "cleaning.assign", "cleaning.assign_swap", "cleaning.force_complete", "linen.manage"] },
   { id: "requests", keys: ["maintenance_status_change", "lost_found.handle", "order_processor", "request.delete_any"] },
-  { id: "comms", keys: ["announcement.create", "announcement.manage", "board.manage", "board.moderate", "bug.review"] },
-  { id: "guest", keys: ["complaint.write", "complaint.manage", "complaint.comment", "property_info.edit", "guest_messages.view", "guest_messages.reply", "guest_messages.manage"] },
+  { id: "comms", keys: ["announcement.create", "announcement.manage", "board.manage", "board.moderate", "board.edit_any", "bug.review", "task.manage_any", "suggestion.manage_any"] },
+  { id: "guest", keys: ["complaint.write", "complaint.manage", "complaint.edit_any", "complaint.comment", "property_info.edit", "guest_messages.view", "guest_messages.reply", "guest_messages.manage"] },
   { id: "ops", keys: ["ops_admin.access", "ops_calendar.write", "room_links.access", "automation.manage", "integrations.read", "integrations.manage"] },
   { id: "checkin", keys: ["checkin.view", "checkin.documents", "checkin.manage", "checkin.call"] },
   { id: "recruit", keys: ["job_application.read", "job_application.triage", "job_application.delete"] },

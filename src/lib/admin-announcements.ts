@@ -120,7 +120,8 @@ export async function getAdminAnnouncements(
     name: session.user.name ?? "",
     role: session.user.role,
   };
-  const isPlatformAdmin = session.user.role === "developer_super_admin";
+  // 0-G G1: 역할 이름이 아니라 운영자 표시로(예전과 같은 사람 = 활성 platform_admins).
+  const isPlatformAdmin = session.user.platformOperator;
 
   const empty: AdminAnnouncementsData = {
     announcements: [],

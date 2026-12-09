@@ -65,7 +65,10 @@ vi.mock("@/lib/session", () => ({
   getCurrentAppSession: async () => state.session,
   hasOrganizationContext: (s: { organization: { id: string } }) => s.organization.id !== "platform",
 }));
-vi.mock("@/lib/staff-documents/review-access", () => ({ canReviewStaffDocuments: async () => state.canReview }));
+vi.mock("@/lib/staff-documents/review-access", () => ({
+  canReviewStaffDocuments: async () => state.canReview,
+  canReviewStaffDocumentOf: async (s: { user: { id: string } }, subject: string) => subject !== s.user.id && state.canReview,
+}));
 vi.mock("@/lib/staff-documents/roster-server", () => ({ loadUploadTarget: async () => state.target }));
 
 const ORG = "00000000-0000-4000-8000-00000000000a";
@@ -112,28 +115,27 @@ describe("⑦ 마이넘버 카드는 만료 묶음 · 칩에서 뺀다(날짜는
   });
 });
 
-describe("⑨ 확인 대기 사람 수 = 목록 기준(활성 멤버 · 개발자 제외)", () => {
-  it("활성 멤버십만 보고 개발자를 뺀다", async () => {
+describe("⑨ 확인 대기 사람 수 = 목록 기준(활성 멤버 — 0-G 부터 운영자도 포함)", () => {
+  it("활성 멤버십만 세고 운영자 표를 읽지 않는다", async () => {
     state.handler = (q) => {
       if (q.table === "staff_id_documents") return { data: [{ user_id: "a" }, { user_id: "b" }, { user_id: "c" }], error: null };
       if (q.table === "memberships") {
         // 활성 거르기가 없으면 정지된 c 까지 센다.
         return { data: hasOp(q, "eq", "status", "active") ? [{ user_id: "a" }, { user_id: "b" }] : [{ user_id: "a" }, { user_id: "b" }, { user_id: "c" }], error: null };
       }
-      if (q.table === "platform_admins") return { data: [{ user_id: "b" }], error: null };
       return { data: null, error: null };
     };
     const { countPendingIdDocumentPeople } = await import("@/lib/staff-documents/server");
-    expect(await countPendingIdDocumentPeople(ORG)).toBe(1);
+    expect(await countPendingIdDocumentPeople(ORG)).toBe(2);
+    expect(state.queries.some((q) => q.table === "platform_admins")).toBe(false);
   });
 });
 
 describe("⑥ · ③ 인쇄 — 활성 멤버만 · 보기/인쇄 기록", () => {
-  it("인쇄 대상 멤버십은 status=active 로 거르고 개발자를 뺀다", async () => {
+  it("인쇄 대상 멤버십은 status=active 로 거른다(0-G 부터 운영자도 멤버면 포함)", async () => {
     state.handler = (q) => {
       if (q.table === "staff_id_documents") return { data: [{ id: "d1", user_id: "a" }, { id: "d2", user_id: "b" }], error: null };
-      if (q.table === "memberships") return { data: hasOp(q, "eq", "status", "active") ? [{ user_id: "a" }, { user_id: "b" }] : [], error: null };
-      if (q.table === "platform_admins") return { data: [{ user_id: "b" }], error: null };
+      if (q.table === "memberships") return { data: hasOp(q, "eq", "status", "active") ? [{ user_id: "a" }] : [{ user_id: "a" }, { user_id: "b" }], error: null };
       return { data: null, error: null };
     };
     const { recordPrint } = await import("@/lib/staff-documents/print-server");
@@ -146,7 +148,6 @@ describe("⑥ · ③ 인쇄 — 활성 멤버만 · 보기/인쇄 기록", () =>
     state.handler = (q) => {
       if (q.table === "staff_id_documents") return { data: [{ id: "d1", user_id: "a" }], error: null };
       if (q.table === "memberships") return { data: [{ user_id: "a" }], error: null };
-      if (q.table === "platform_admins") return { data: [], error: null };
       return { data: null, error: null };
     };
     const { recordPrint } = await import("@/lib/staff-documents/print-server");
@@ -161,7 +162,6 @@ describe("⑥ · ③ 인쇄 — 활성 멤버만 · 보기/인쇄 기록", () =>
     expect(await canPrintIdDocuments(session() as never)).toBe(false);
     state.canReview = true;
     expect(await canPrintIdDocuments(session() as never)).toBe(true);
-    expect(await canPrintIdDocuments({ ...session(), organization: { id: "platform", name: "" } } as never)).toBe(false);
   });
 });
 
@@ -214,7 +214,7 @@ describe("⑬ 그만두기(사진 지우기) — 대상 확인", () => {
     expect(state.storage.some((s) => s.m === "remove")).toBe(false);
   });
 
-  it("자기 것은 막는다(개발자 예외)", async () => {
+  it("자기 것은 막는다(누구도 예외 없음 — 0-G G-D4)", async () => {
     const { discardStaffIdUpload } = await import("@/actions/staff-documents");
     expect(await discardStaffIdUpload({ userId: ME, documentId: DOC })).toEqual({ ok: false });
     expect(state.storage.some((s) => s.m === "remove")).toBe(false);

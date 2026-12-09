@@ -7,33 +7,27 @@ import {
   targetLock,
 } from "@/lib/user-management-guard";
 
-const delegated = { isDeveloper: false, topAdminInOrg: false };
-const topAdmin = { isDeveloper: false, topAdminInOrg: true };
-const developer = { isDeveloper: true, topAdminInOrg: false };
+const delegated = { topAdminInOrg: false };
+const topAdmin = { topAdminInOrg: true };
 
+// 0-G G1(17e §5-1 G-D1 · G-D4) — 잠금은 멤버십 역할만 본다. 예전 「개발자 계정」 잠금 · 개발자 예외는 없앴다.
 describe("targetLock", () => {
-  it("owner · 전무는 대표급, 개발자는 역할과 무관하게 개발자", () => {
-    expect(targetLock({ role: "owner", isDeveloper: false })).toBe("top");
-    expect(targetLock({ role: "senior_managing_director", isDeveloper: false })).toBe("top");
-    expect(targetLock({ role: "staff", isDeveloper: true })).toBe("dev");
-    expect(targetLock({ role: "owner", isDeveloper: true })).toBe("dev");
-    expect(targetLock({ role: "office_admin", isDeveloper: false })).toBeNull();
+  it("owner · 전무만 대표급, 나머지는 잠금 없음", () => {
+    expect(targetLock({ role: "owner" })).toBe("top");
+    expect(targetLock({ role: "senior_managing_director" })).toBe("top");
+    expect(targetLock({ role: "office_admin" })).toBeNull();
+    expect(targetLock({ role: "staff" })).toBeNull();
   });
 });
 
 describe("canChangeTarget", () => {
-  it("user.manage 위임만 받은 직원은 대표급 · 개발자를 못 바꾼다", () => {
+  it("user.manage 위임만 받은 직원은 대표급을 못 바꾼다", () => {
     expect(canChangeTarget(delegated, "top")).toBe(false);
-    expect(canChangeTarget(delegated, "dev")).toBe(false);
     expect(canChangeTarget(delegated, null)).toBe(true);
   });
-  it("대표급은 대표급을 바꿀 수 있지만 개발자 계정은 못 바꾼다", () => {
+  it("그 회사 대표급은 대표급을 바꿀 수 있다", () => {
     expect(canChangeTarget(topAdmin, "top")).toBe(true);
-    expect(canChangeTarget(topAdmin, "dev")).toBe(false);
-  });
-  it("개발자는 모두 바꿀 수 있다", () => {
-    expect(canChangeTarget(developer, "top")).toBe(true);
-    expect(canChangeTarget(developer, "dev")).toBe(true);
+    expect(canChangeTarget(topAdmin, null)).toBe(true);
   });
 });
 

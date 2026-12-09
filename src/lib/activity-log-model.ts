@@ -91,9 +91,9 @@ export function visibleSensitiveCapabilities(capabilities: readonly string[]): s
   return [...sensitive];
 }
 
-/** IP · 기기는 대표 · 개발자만(2026-12-07 결정). 전무도 못 본다. */
+/** IP · 기기는 대표만(2026-12-07 결정 · 0-G G1 에서 개발자 갈래 삭제, 17e §5-1). 전무도 못 본다. 역할은 그 회사 멤버십 역할. */
 export function canSeeActivityNetworkDetails(role: string): boolean {
-  return role === "owner" || role === "developer_super_admin";
+  return role === "owner";
 }
 
 export function redactActivityRow<T extends Pick<ActivityRowCore, "ip" | "user_agent">>(row: T, role: string): T {

@@ -3088,3 +3088,12 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 
 - 표 · 칸 변화 없음. 함수 `public.selected_organization_ids() returns uuid[]` — 요청 머리말 `x-foldy-org` 가 내 활성 소속(또는 플랫폼 관리자면 있는 회사)이면 그 회사 하나, 없으면 소속 전부, 그 밖 빈 배열. 도우미 `selected_organization_header_raw()` · `selected_organization_header_present()`(정책의 플랫폼 관리자 예외는 머리말이 없을 때만).
 - 1차 15표(예약 · 손님 메시지 3 · 예약 메모 · 고객 불만 · 분실물 · 직원 서류 · 지원서 · 근태 6)에 RESTRICTIVE 정책. 자세히 문서 05 「선택한 회사 덧대기」 · 17 §3-4.
+
+## 2026-12-08 0-G G1 — 권한 키 시드 · 운영자 이전 (`202612080401_g1_company_capabilities.sql`, 로컬만 적용 · 운영 적용 대기)
+
+- 표 · 칸 변경 없음. `capability_policies` 새 5줄(`board.edit_any` · `complaint.edit_any` · `task.manage_any` · `suggestion.manage_any` · `attendance.correction_takeover`) ·
+  `capability_roles` 대표 · 전무 기본 14줄(`board.edit_any` · `complaint.edit_any` · `task.manage_any` · `attendance.correction_takeover` + `automation.manage` · `cleaning.assign_swap` · `property_room_manage`).
+  `suggestion.manage_any` 는 기본 역할 없음(개인 부여만, D1 2026-12-09). RLS 허용 정책 추가는 문서 05 같은 날짜.
+- 가짜 회사 `"platform"` 없앰 — 앱 어디서도 회사 id 로 문자열 `"platform"` 을 쓰지 않는다(가드 테스트). `platform_admins` 는 그대로(G2 · G3 에서 다시 봄).
+- 운영자 이전: ① 개인 부여(`membership_permission_overrides`, `reason` = 「0-G 운영자 분리 …」, 부여자 = 남길 운영자) → ② `platform_admins.is_active = false`
+  + `audit_logs` `member.platform_operator_off`(회사마다 한 줄). 문서 07 「플랫폼 운영자」.

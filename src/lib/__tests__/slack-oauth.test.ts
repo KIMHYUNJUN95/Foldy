@@ -128,11 +128,7 @@ describe("install 라우트", () => {
     expect(location(res).searchParams.get("slack")).toBe("forbidden");
     expect(res.headers.get("set-cookie") ?? "").not.toMatch(new RegExp(`${SLACK_OAUTH_COOKIE}=[^;]+\\.`));
   });
-  it("플랫폼(회사 없음) 세션도 forbidden", async () => {
-    h.session = { capabilities: ["integrations.manage"], organization: { id: "platform" }, user: { id: USER } };
-    const res = await installGET(new Request("https://app.example.com/api/integrations/slack/install"));
-    expect(location(res).searchParams.get("slack")).toBe("forbidden");
-  });
+  // 0-G G1: 가짜 회사 "platform" 세션은 없어졌다 — 「회사 없음」 갈래 시험도 뺀다.
   it("OAuth 설정이 없으면 oauth_off", async () => {
     vi.stubEnv("SLACK_CLIENT_ID", "");
     const res = await installGET(new Request("https://app.example.com/api/integrations/slack/install"));

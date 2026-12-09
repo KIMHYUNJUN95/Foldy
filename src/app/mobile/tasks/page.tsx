@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { TasksWorkspace } from "@/components/tasks/tasks-workspace";
-import { isPlatformDeveloper } from "@/config/roles";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
 import { LiveRefresh } from "@/components/shared/live-refresh";
@@ -13,6 +12,7 @@ import { getVisibleProjects } from "@/lib/projects";
 import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import {
+  canManageAnyTask,
   getOccurrenceOrders,
   getOccurrenceStates,
   getShareableUsers,
@@ -114,7 +114,7 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
           fieldActivities={fieldActivities}
           copy={dict.tasks}
           currentUserId={session.user.id}
-          canEditAny={isPlatformDeveloper(session.user.role)}
+          canEditAny={canManageAnyTask(session)}
           initialView={initialView}
           locale={locale}
           moveError={params.moveError}

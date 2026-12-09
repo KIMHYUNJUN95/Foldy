@@ -17,7 +17,7 @@ import { requireMobileUserManagement } from "../gate";
 export default async function MobileStaffDocumentsPage() {
   const navBadgesPromise = getMobileNavBadges();
   const session = await requireMobileUserManagement("/mobile/users/documents");
-  if (session.organization.id === "platform" || !session.capabilities.includes("staff_documents.view")) redirect("/mobile/users");
+  if (!session.capabilities.includes("staff_documents.view")) redirect("/mobile/users");
   const [rows, inviteCount, memberCount, navBadges] = await Promise.all([
     loadStaffDocumentRoster(session),
     loadUsableInviteCount(session),

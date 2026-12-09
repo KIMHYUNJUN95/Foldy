@@ -3,26 +3,21 @@
 
 import { isOrgTopAdmin, type Role } from "@/config/roles";
 
-export type TargetLock = "top" | "dev" | null;
+export type TargetLock = "top" | null;
 
-/** 대상 계정의 보호 등급. 개발자(`platform_admins` 활성)가 대표급보다 우선한다. */
-export function targetLock(target: { role: string; isDeveloper: boolean }): TargetLock {
-  if (target.isDeveloper) return "dev";
-  if (isOrgTopAdmin(target.role as Role)) return "top";
-  return null;
+/**
+ * 대상 계정의 보호 등급 — 멤버십 역할만 본다. 0-G G-D1: 운영자도 회사 안에서는 멤버십 역할 하나(예전 「개발자 계정」 잠금 없앰).
+ */
+export function targetLock(target: { role: string }): TargetLock {
+  return isOrgTopAdmin(target.role as Role) ? "top" : null;
 }
 
 /**
- * 보호 대상을 바꿀 수 있는가. 대표급(owner · 전무)은 그 조직의 대표급 또는 개발자만, 개발자 계정은 개발자만.
+ * 보호 대상을 바꿀 수 있는가. 대표급(owner · 전무)은 그 조직의 대표급만(0-G G-D4 — 예전 개발자 예외 없앰).
  * `user.manage` 위임만으로는 안 된다 — 위임받은 직원이 대표를 정지 · 강등 · 삭제할 수 있으면 위임이 권한 상승이 된다.
  */
-export function canChangeTarget(
-  actor: { isDeveloper: boolean; topAdminInOrg: boolean },
-  lock: TargetLock,
-): boolean {
-  if (lock === "dev") return actor.isDeveloper;
-  if (lock === "top") return actor.isDeveloper || actor.topAdminInOrg;
-  return true;
+export function canChangeTarget(actor: { topAdminInOrg: boolean }, lock: TargetLock): boolean {
+  return lock === "top" ? actor.topAdminInOrg : true;
 }
 
 /**

@@ -7,7 +7,6 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getShareableUsers } from "@/lib/tasks";
-import { withDisplayRoles } from "@/lib/platform-developers";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
@@ -43,7 +42,7 @@ export default async function MobileSuggestionsNewPage({ searchParams }: PagePro
   const buildingNames = await getSessionBuildingNames(session, locale);
 
   const [users, navBadges] = await Promise.all([
-    getShareableUsers(session).then(withDisplayRoles),
+    getShareableUsers(session),
     navBadgesPromise,
   ]);
 

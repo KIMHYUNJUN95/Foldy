@@ -107,7 +107,7 @@ async function countUnreadAnnouncements(
 export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
   // 페이지가 인증 확인 전에 미리 시작해 두고 끝에서 await 한다 — 여기서 던지면 처리되지 않은 거부가 된다.
   const session = await getCurrentAppSession().catch(() => null);
-  if (!session || session.organization.id === "platform") {
+  if (!session) {
     return {};
   }
 
@@ -196,7 +196,7 @@ export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
 
 export const getMobileNotificationBadge = cache(async (): Promise<NavBadgeCounts> => {
   const session = await getCurrentAppSession();
-  if (!session || session.organization.id === "platform") {
+  if (!session) {
     return {};
   }
 

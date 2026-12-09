@@ -4,7 +4,6 @@
 import "server-only";
 import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { displayRoleKey, fetchPlatformDeveloperIds } from "@/lib/platform-developers";
 import type { AttendanceReviewState, AttendanceSessionRow } from "@/lib/attendance";
 import { localizeAttendanceSiteName, type AttendanceSiteDisplayRow } from "@/lib/attendance-site-display";
 import { getOrgBuildingNames } from "@/lib/buildings/catalog";
@@ -160,7 +159,6 @@ export async function getAttendanceRoster(
   }
 
   // 3. 엔트리 조합
-  const devIds = await fetchPlatformDeveloperIds(sessions.map((s) => s.user_id));
   const allEntries: RosterEntry[] = sessions.map((session) => {
     const profile = profileMap.get(session.user_id);
     const roleCode = membershipMap.get(session.user_id) ?? "";
@@ -187,7 +185,7 @@ export async function getAttendanceRoster(
       userId: session.user_id,
       name: rawName || "?",
       avatarInitial: rawName ? rawName.slice(0, 1) : "?",
-      role: roleDisplayLabel(displayRoleKey(roleCode, session.user_id, devIds), locale),
+      role: roleDisplayLabel(roleCode, locale),
       roleCode,
       phoneNumber: profile?.phone_number ?? null,
       siteName: siteMap.get(session.clock_in_site_id ?? "") ?? "",

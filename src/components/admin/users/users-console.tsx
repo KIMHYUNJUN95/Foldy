@@ -12,7 +12,6 @@ import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 import { UsersSectionTabs } from "./users-section-tabs";
 import { formatMemberHistory } from "./member-history";
 import {
-  assignDeveloper,
   deleteMember,
   grantPermissionOverrideAction,
   revokePermissionOverrideAction,
@@ -317,7 +316,7 @@ export function UsersConsole({
                   <span>{m.email || "—"}</span>
                 </span>
               </span>
-              <span className="usw-c">{m.isDeveloper ? c.devRole : roleLabel(m.role)}</span>
+              <span className="usw-c">{roleLabel(m.role)}</span>
               <span className="usw-c num">{formatPhoneDisplay(m.phone) || "—"}</span>
               <span className={`usw-c${m.status === "active" ? "" : " is-dim"}`}>
                 {m.status === "active" ? c.statusActive : c.statusInactive}
@@ -384,7 +383,7 @@ function MemberPanel({
   const today = tokyoToday();
   const readOnly = m.isSelf || panel.lock !== null;
   // 소속(현장 · 사무실)은 화면에서 뺐다(2026-10-28 사용자 — 역할로 이미 정해진다). DB `memberships.team_id` 는 그대로 둔다.
-  const dataKey = JSON.stringify([m.role, m.status, m.isDeveloper, panel.perms]);
+  const dataKey = JSON.stringify([m.role, m.status, panel.perms]);
   const lastKey = useRef(dataKey);
   useEffect(() => {
     if (lastKey.current === dataKey) return;
@@ -425,7 +424,7 @@ function MemberPanel({
   }
 
   const roleOptions: AdmOption[] = (
-    actorRole === "developer_super_admin" || isOrgTopAdmin(actorRole as Role) ? organizationRoles : officeAdminAssignableRoles
+    isOrgTopAdmin(actorRole as Role) ? organizationRoles : officeAdminAssignableRoles
   ).map((value) => ({ value, label: roleLabel(value) }));
   if (!roleOptions.some((option) => option.value === role)) roleOptions.unshift({ value: role, label: roleLabel(role) });
 
@@ -481,23 +480,6 @@ function MemberPanel({
             () => grantPermissionOverrideAction({ membershipId: m.membershipId, permissionKey: p.key, effect, expiresAt: null, reason: "" }),
             toastText,
             () => setOptimistic((prev) => ({ ...prev, [p.key]: p.on })),
-          );
-        },
-      });
-    }
-    if (panel.isDeveloperViewer) {
-      const id = "developer";
-      const on = optimistic[id] ?? m.isDeveloper;
-      rows.push({
-        id,
-        label: c.devAssignLabel,
-        on,
-        src: c.wSrcDevOnly,
-        disabled: pending,
-        onToggle: () => {
-          setOptimistic((prev) => ({ ...prev, [id]: !on }));
-          run(() => assignDeveloper(m.membershipId, !on), (on ? c.wToastOff : c.wToastOn).replace("{name}", c.devAssignLabel), () =>
-            setOptimistic((prev) => ({ ...prev, [id]: on })),
           );
         },
       });
@@ -629,7 +611,7 @@ function MemberPanel({
               {m.name || "—"}
               {m.isSelf ? <span className="usw-me">{c.selfChip}</span> : null}
             </h2>
-            <span>{m.isDeveloper ? c.devRole : roleLabel(role)}</span>
+            <span>{roleLabel(role)}</span>
           </div>
           <button type="button" className="usw-ic usw-ph__x" aria-label={c.wClose} onClick={onClose}>
             <X aria-hidden="true" />
@@ -655,7 +637,7 @@ function MemberPanel({
           {panel.idDocument.canView ? <IdDocumentPanel canReview={panel.idDocument.canReview} doc={panel.idDocument.doc} locale={locale} printHref={panel.idDocument.printHref} /> : null}
 
           {readOnly ? (
-            <p className="usw-note">{m.isSelf ? c.wSelfNote : panel.lock === "dev" ? c.wLockDevNote : c.wLockTopNote}</p>
+            <p className="usw-note">{m.isSelf ? c.wSelfNote : c.wLockTopNote}</p>
           ) : (
             <div className="usw-set">
               <span className="usw-set__k">{u.role}</span>
@@ -791,7 +773,7 @@ function MemberPanel({
         <ConfirmModal
           kind={confirm}
           sharedAccount={confirm === "delete" ? panel.otherOrgs : panel.otherOrgsActive}
-          summary={[m.name, m.isDeveloper ? c.devRole : roleLabel(role), m.email].filter(Boolean).join(" · ")}
+          summary={[m.name, roleLabel(role), m.email].filter(Boolean).join(" · ")}
           dict={dict}
           pending={pending}
           onCancel={() => setConfirm(null)}

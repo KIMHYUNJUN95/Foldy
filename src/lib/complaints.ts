@@ -23,7 +23,6 @@ import { getSessionSupabaseClient, getSupabaseServerClient } from "@/lib/supabas
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
 import type { Database } from "@/types/database";
-import { isPlatformDeveloper } from "@/config/roles";
 import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 
 export type ComplaintPlatform =
@@ -138,7 +137,8 @@ function untyped(client: SupabaseClient<Database>): SupabaseClient {
 }
 
 function requireOrg(session: AppSession): string {
-  if (session.organization.id === "platform") {
+  // 0-G G1: 가짜 회사 "platform" 은 없앴다 — 회사 id 가 비어 있을 때만 막는다.
+  if (!session.organization.id) {
     throw new Error("no_org");
   }
   return session.organization.id;
@@ -629,7 +629,7 @@ export type ComplaintPatch = Partial<ComplaintInput>;
 
 /**
  * 수정. `complaintRights().edit`(작성자 + complaint.write, 또는 complaint.manage) + open 상태일 때만.
- * 플랫폼 개발자는 open 조건만 예외(2026-10-23).
+ * `complaint.edit_any`(대표 · 전무 기본 · 개인 부여)는 open 조건만 예외(0-G G1 — 예전 개발자 갈래, 17e §5-1).
  */
 export async function updateComplaint(input: {
   session: AppSession;
@@ -641,9 +641,9 @@ export async function updateComplaint(input: {
 
   const existing = await loadComplaintForWrite(id, organizationId);
   if (!existing) throw new Error("not_found");
-  const developer = isPlatformDeveloper(session.user.role);
+  const editAny = session.capabilities.includes("complaint.edit_any");
   if (!complaintRights(session, { createdByUserId: existing.created_by_user_id }).edit) throw new Error("forbidden");
-  if (existing.status !== "open" && !developer) throw new Error("not_editable");
+  if (existing.status !== "open" && !editAny) throw new Error("not_editable");
 
   const update: Database["public"]["Tables"]["customer_complaints"]["Update"] = { updated_at: new Date().toISOString() };
   if (patch.platform !== undefined) update.platform = validatePlatform(patch.platform);
@@ -894,7 +894,8 @@ export async function updateComplaintComment(input: {
 
   const existing = await loadCommentForWrite(commentId, organizationId);
   if (!existing || existing.deleted_at) throw new Error("not_found");
-  if (existing.created_by_user_id !== session.user.id && !isPlatformDeveloper(session.user.role)) {
+  // 남의 댓글 수정은 `complaint.edit_any` 만(0-G G1 — 예전 개발자 갈래).
+  if (existing.created_by_user_id !== session.user.id && !session.capabilities.includes("complaint.edit_any")) {
     throw new Error("forbidden");
   }
 

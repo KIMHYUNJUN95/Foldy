@@ -20,7 +20,7 @@ export function secretLast4(secret: string): string {
 }
 
 function validOrganization(organizationId: string): boolean {
-  return Boolean(organizationId) && organizationId !== "platform";
+  return Boolean(organizationId);
 }
 
 export async function writeOrgSecret(

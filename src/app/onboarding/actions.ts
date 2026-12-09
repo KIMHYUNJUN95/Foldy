@@ -13,6 +13,7 @@ import {
   getDefaultRouteForRole,
   getOnboardingState,
   isProfileGender,
+  readyDestination,
   isValidBirthDate,
   isValidPhone,
 } from "@/lib/onboarding";
@@ -47,10 +48,6 @@ type RpcClient = {
     fn: string,
     args: Record<string, unknown>,
   ): Promise<{ data: JoinRpcRow[] | null; error: { message: string } | null }>;
-};
-
-type ClaimRpcClient = {
-  rpc(fn: string, args: Record<string, unknown>): Promise<{ data: string | null; error: { message: string } | null }>;
 };
 
 /** 초대 코드로 회사에 들어온 한 줄 — 회사 · 역할은 가입 RPC 가 돌려준 값(클라이언트 값 아님). 초대 코드는 넣지 않는다. */
@@ -268,30 +265,6 @@ export async function joinOrganizationWithInviteCode(formData: FormData) {
   );
 }
 
-/**
- * 첫 플랫폼 개발자 등록. 「센 다음 넣기」를 한 거래 RPC(`claim_first_platform_admin`, 202611110003)로 한다(2026-11-11) — 전에는 두 사람이
- * 동시에 누르면 둘 다 0 을 보고 둘 다 개발자가 될 수 있었다. RPC 가 표를 잠근 뒤 세고 넣는다.
- */
-export async function claimFirstPlatformAdmin() {
-  const user = await requireUser();
-  const service = getSupabaseServiceClient();
-
-  const { data, error } = await (service as unknown as ClaimRpcClient).rpc("claim_first_platform_admin", { p_user_id: user.id });
-  if (error) {
-    redirect("/onboarding?error=platform_admin_failed");
-  }
-  if (data === "profile_required") {
-    redirect("/onboarding?error=profile_required");
-  }
-  if (data === "platform_admin_exists") {
-    redirect("/onboarding?error=platform_admin_exists");
-  }
-  if (data !== "ok") {
-    redirect("/onboarding?error=platform_admin_failed");
-  }
-
-  redirect("/admin");
-}
 
 export type SubmitOnboardingResult =
   /** `orgChanged` — 이미 다른 회사 active 소속이 있던 사람이 새 회사로 넘어옴. 화면은 `finishOrgSwitch()` 로 이동한다. */
@@ -426,7 +399,7 @@ export async function submitOnboardingProfile(input: {
   // 아직 팀이 필요한 사용자는 온보딩의 가입 단계로 돌려보낸다.
   const state = await getOnboardingState();
   if (state.status === "ready") {
-    return { ok: true, redirectTo: next || normalizePathForSurface(state.redirectTo, surface) };
+    return { ok: true, redirectTo: readyDestination(state, next, (path) => normalizePathForSurface(path, surface)) };
   }
   return { ok: true, redirectTo: "/onboarding" };
 }

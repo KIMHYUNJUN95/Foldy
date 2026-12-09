@@ -154,9 +154,10 @@ describe("org-secrets — RPC 감싸기", () => {
     expect(logged.some((l) => l.includes("org-secrets"))).toBe(true);
   });
 
-  it("회사 id 가 'platform' 이면 거절", async () => {
-    expect(await writeOrgSecret("platform", "slack.bot_token", BOT_TOKEN, null)).toEqual({ ok: false, error: "invalid_organization" });
-    expect(await readOrgSecret("platform", "slack.bot_token")).toBeNull();
+  // 0-G G1: 가짜 회사 "platform" 은 없어졌다 — 빈 회사 id 만 거절.
+  it("회사 id 가 비어 있으면 거절", async () => {
+    expect(await writeOrgSecret("", "slack.bot_token", BOT_TOKEN, null)).toEqual({ ok: false, error: "invalid_organization" });
+    expect(await readOrgSecret("", "slack.bot_token")).toBeNull();
   });
 });
 

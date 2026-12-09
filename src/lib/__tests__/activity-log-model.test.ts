@@ -157,9 +157,9 @@ describe("권한 거르기", () => {
     expect(visibleSensitiveCapabilities(["payroll.view", "activity_log.view"]).sort()).toEqual(["payroll.view"]);
   });
 
-  it("IP · 기기는 대표 · 개발자만, 전무 · 그 밖은 지운다", () => {
+  it("IP · 기기는 대표만, 전무 · 그 밖은 지운다(0-G G1 — 개발자 갈래 삭제)", () => {
     expect(canSeeActivityNetworkDetails("owner")).toBe(true);
-    expect(canSeeActivityNetworkDetails("developer_super_admin")).toBe(true);
+    expect(canSeeActivityNetworkDetails("developer_super_admin")).toBe(false);
     expect(canSeeActivityNetworkDetails("senior_managing_director")).toBe(false);
     expect(canSeeActivityNetworkDetails("office_admin")).toBe(false);
     const full = row({ id: "a", created_at: "2026-12-07T00:00:00Z", ip: "1.2.3.4", user_agent: "UA" });
@@ -167,10 +167,10 @@ describe("권한 거르기", () => {
     expect(redactActivityRow(full, "owner")).toMatchObject({ ip: "1.2.3.4", user_agent: "UA" });
   });
 
-  it("activity_log.view 기본 = 대표 · 전무 · 개발자", () => {
+  it("activity_log.view 기본 = 대표 · 전무(0-G G1 — 개발자 빠짐, 운영자는 회사 로그를 못 본다)", () => {
     expect(roleCan("owner", "activity_log.view")).toBe(true);
     expect(roleCan("senior_managing_director", "activity_log.view")).toBe(true);
-    expect(roleCan("developer_super_admin", "activity_log.view")).toBe(true);
+    expect(roleCan("developer_super_admin", "activity_log.view")).toBe(false);
     expect(roleCan("office_admin", "activity_log.view")).toBe(false);
     expect(roleCan("part_time_staff", "activity_log.view")).toBe(false);
   });

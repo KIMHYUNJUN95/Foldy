@@ -40,8 +40,6 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const buildingNames = await getSessionBuildingNames(session, locale);
   const localeTag = locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US";
   // 운영 관리자는 시안대로 숫자 줄 + 매출 · 가동률 · 최근 6개월(화이트 리디자인 2026-10-09). 실패해도 홈은 열린다.
-  // 회사 없는 세션(플랫폼 관리자 — organization.id "platform")은 회사 데이터 · 실시간 구독을 열지 않는다(2026-12-07).
-  // /onboarding 으로 보내지 않는다 — 플랫폼 관리자 도착 화면이 /admin 이라 되돌이 고리가 된다.
   const hasOrg = hasOrganizationContext(session);
   const isOpsAdmin = hasOrg && canAccessOpsAdmin(session);
   // 제목은 인사말 대신 도쿄 오늘 날짜(2026-11-13) — ko 「11월 13일 목요일」 · en 「Thursday, November 13」 · ja 「11月13日(木)」.

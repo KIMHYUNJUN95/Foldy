@@ -41,7 +41,7 @@ export type OrgScopeAllowlistEntry = {
 };
 
 /** 허용 목록 체인 수 합의 천장 — 내리기만 한다(올리면 리뷰에서 막는다). */
-export const ORG_SCOPE_ALLOWLIST_CEILING = 187;
+export const ORG_SCOPE_ALLOWLIST_CEILING = 184;
 
 export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/task-report.ts", table: "task_updates", fn: "generateDailyReport", count: 2, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 본인 created_by 행만, 일지에 나가는 제목은 tasks 를 세션 조직으로 거른 읽기에서만 나온다" },
@@ -49,7 +49,6 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/users.ts", table: "attendance_sessions", fn: "deleteMember", count: 1, verdict: "사람 단위", area: "근태/급여", reason: "그 사람이 다른 회사에도 이력이 있는지만 셈 — 결과는 화면에 안 보이고 멤버십만 지울지 판단에만 씀" },
   { file: "src/actions/users.ts", table: "cleaning_sessions", fn: "deleteMember", count: 1, verdict: "사람 단위", area: "청소", reason: "그 사람이 다른 회사에도 이력이 있는지만 셈 — 결과는 화면에 안 보이고 멤버십만 지울지 판단에만 씀" },
   { file: "src/actions/users.ts", table: "memberships", fn: "countOtherOrgMemberships", count: 1, verdict: "사람 단위", area: "나머지", reason: "다른 조직 소속 수를 일부러 센다(계정 차단 · 삭제 판단)" },
-  { file: "src/actions/users.ts", table: "memberships", fn: "getMembership", count: 1, verdict: "플랫폼", area: "나머지", reason: "조직 없는 플랫폼 세션만 조건 없이 찾음 — 뒤에서 actorCanManageUsersInOrg 가 그 조직 권한을 다시 확인" },
   { file: "src/app/account/actions.ts", table: "memberships", fn: "deleteAccount", count: 1, verdict: "사람 단위", area: "나머지", reason: "내 계정 삭제 — 내 모든 조직 소속" },
   { file: "src/app/account/actions.ts", table: "memberships", fn: "isLastActiveOwnerSomewhere", count: 1, verdict: "사람 단위", area: "나머지", reason: "내 계정 삭제 — 내 모든 조직 소속" },
   { file: "src/app/admin/announcements/orphan-cleanup-actions.ts", table: "announcements", fn: "getReferencedPaths", count: 1, verdict: "플랫폼", area: "나머지", reason: "개발자 전용 버킷 정리 — 다른 회사 이미지를 지우지 않으려고 참조 경로를 모든 조직에서 일부러 모음" },
@@ -195,9 +194,7 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/tasks.ts", table: "task_participants", fn: "hydrate", count: 1, verdict: "부모로 확인", area: "나머지", reason: "rows 는 호출하는 곳이 모두 tasks 를 세션 조직으로 거른 읽기 결과 — 그 task id 로만 읽는다" },
   { file: "src/lib/tasks.ts", table: "task_updates", fn: "getTaskCompletions", count: 1, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 결과는 getTaskScope(조직 조인으로 거른 범위)의 taskIds 안의 것만 쓴다" },
   { file: "src/lib/tasks.ts", table: "task_updates", fn: "getTaskDetail", count: 1, verdict: "부모로 확인", area: "나머지", reason: "같은 함수가 tasks 를 세션 조직으로 거른 읽기로 작업을 찾은 뒤 그 id 로만 읽는다" },
-  { file: "src/lib/user-management-access.ts", table: "memberships", fn: "actorCanOpenUserManagement", count: 1, verdict: "사람 단위", area: "나머지", reason: "내 소속 중 관리 가능한 곳이 있는지(user_id)" },
   { file: "src/lib/user-management-data.ts", table: "memberships", fn: "loadMemberPanel", count: 1, verdict: "사람 단위", area: "나머지", reason: "이 사람이 다른 조직에도 있는지 표시(일부러 다른 조직)" },
-  { file: "src/lib/user-management-data.ts", table: "memberships", fn: "loadUserDirectory", count: 1, verdict: "플랫폼", area: "나머지", reason: "조직 없는 플랫폼 세션(organization.id = platform)만 전체 소속 목록, 그 밖은 세션 조직 .eq · 조건부 .eq(organization_id)" },
 ];
 
 /**

@@ -13,8 +13,8 @@ import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgTeams } from "@/lib/teams";
-import { isDeveloper } from "@/lib/user-management-access";
 import { canChangeTarget, removesLastOwner, targetLock } from "@/lib/user-management-guard";
+import { canDelegateOwnerOnlyKeys } from "@/lib/user-management-gate";
 import type { Database } from "@/types/database";
 
 /**
@@ -36,7 +36,6 @@ export type DirectoryMemberVM = {
   status: string;
   joinedAt: string | null;
   isSelf: boolean;
-  isDeveloper: boolean;
   /** 신분 서류 상태(칩용) — `staff_documents.view` 가 없으면 항상 null, 서류가 없어도 null. */
   idDoc: IdDocumentBadge | null;
   /** 로그인 잠김(같은 계정 10번 틀림, `auth_account_locks`) — 「잠김」 표시 · 「잠금 풀기」. */
@@ -69,16 +68,14 @@ export type MemberPanelVM = {
     status: string;
     joinedAt: string | null;
     isSelf: boolean;
-    isDeveloper: boolean;
     teamId: string | null;
     loginLocked: boolean;
   };
   teams: { id: string; name: string; kind: string }[];
   perms: PermRowVM[];
   canManagePermissions: boolean;
-  isDeveloperViewer: boolean;
-  /** 이 사람을 바꿀 수 없는 이유 — 대표급(owner·전무) 또는 개발자 계정. 바꿀 수 있으면 null. */
-  lock: "top" | "dev" | null;
+  /** 이 사람을 바꿀 수 없는 이유 — 대표급(owner·전무). 바꿀 수 있으면 null. */
+  lock: "top" | null;
   /** 조직의 마지막 활성 owner — 역할 변경 · 비활성 · 삭제가 막힌다. */
   lastOwner: boolean;
   /** 다른 조직 멤버십이 있다(상태 무관) — 삭제해도 로그인 계정은 남는다. */
@@ -89,7 +86,7 @@ export type MemberPanelVM = {
   history: MemberHistoryItem[];
   /** 신분 서류(재류카드 · 마이넘버 카드 앞면, docs/product/41 R2) — `staff_documents.view` 가 없으면 canView=false 로 아예 읽지 않는다. */
   /** `printHref` = A4 인쇄 화면(R3, 서류가 있을 때만). */
-  /** canReview: 확인 · 다시 요청 버튼. 자기 서류는 안 되지만 개발자는 예외(2026-10-23). */
+  /** canReview: 확인 · 다시 요청 버튼. 자기 서류는 누구도 안 된다(0-G G1 — 예전 개발자 예외 없앰). */
   idDocument: { canView: boolean; canReview: boolean; doc: IdDocumentView | null; printHref: string | null };
 };
 
@@ -124,20 +121,18 @@ export type UserDirectory = {
   memberships: MembershipRow[];
   profileMap: Map<string, Pick<ProfileRow, "id" | "name" | "phone_number" | "can_generate_report" | "nationality" | "name_ko" | "name_ja" | "name_en" | "name_katakana">>;
   emailMap: Map<string, string>;
-  devIds: Set<string>;
   /** 이 보는 사람이 서류 상태를 읽을 수 있는가 — 「확인 대기」 거르기 칸을 그릴지 정한다. */
   canViewIdDocs: boolean;
 };
 
-/** 멤버 목록(이 조직, 플랫폼 세션이면 전체). */
+/** 멤버 목록 — 지금 세션 회사만(0-G G1: 예전 플랫폼 세션의 「모든 회사」 갈래 없앰). */
 export async function loadUserDirectory(session: AppSession): Promise<UserDirectory> {
   const service = getSupabaseServiceClient();
   const membershipQuery = service
     .from("memberships")
     .select("id, organization_id, user_id, role, status, joined_at, created_at, updated_at, team_id")
     .order("created_at", { ascending: false });
-  const { data: membershipData } =
-    session.organization.id === "platform" ? await membershipQuery : await membershipQuery.eq("organization_id", session.organization.id);
+  const { data: membershipData } = await membershipQuery.eq("organization_id", session.organization.id);
   const memberships = (membershipData ?? []) as MembershipRow[];
   const userIds = [...new Set(memberships.map((membership) => membership.user_id))];
 
@@ -151,15 +146,9 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
     ((profileData ?? []) as Pick<ProfileRow, "id" | "name" | "phone_number" | "can_generate_report" | "nationality" | "name_ko" | "name_ja" | "name_en" | "name_katakana">[]).map((profile) => [profile.id, profile]),
   );
 
-  // 플랫폼 개발자는 조직 역할과 무관하게 "개발자" 로 표시한다.
-  const { data: paData } =
-    userIds.length > 0
-      ? await service.from("platform_admins").select("user_id").in("user_id", userIds).eq("is_active", true)
-      : { data: [] as { user_id: string }[] };
-  const devIds = new Set(((paData ?? []) as { user_id: string }[]).map((row) => row.user_id));
-
-  // 서류 상태는 권한이 있을 때만 읽는다(없으면 데이터 자체가 화면으로 안 간다). 플랫폼 세션은 한 조직이 아니라 제외.
-  const canViewIdDocs = session.capabilities.includes("staff_documents.view") && session.organization.id !== "platform";
+  // 운영자도 회사 안에서는 멤버십 역할로 보인다(0-G G-D1 — 예전 「개발자」 표시 없앰).
+  // 서류 상태는 권한이 있을 때만 읽는다(없으면 데이터 자체가 화면으로 안 간다).
+  const canViewIdDocs = session.capabilities.includes("staff_documents.view");
   const [idDocByUser, lockedEmails] = await Promise.all([
     canViewIdDocs ? loadIdDocumentBadges(session.organization.id) : Promise.resolve(new Map<string, IdDocumentBadge>()),
     findLockedEmails([...emailMap.values()]),
@@ -177,17 +166,16 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
       status: membership.status,
       joinedAt: membership.joined_at,
       isSelf: membership.user_id === session.user.id,
-      isDeveloper: devIds.has(membership.user_id),
-      idDoc: membership.organization_id === session.organization.id ? idDocByUser.get(membership.user_id) ?? null : null,
+      idDoc: idDocByUser.get(membership.user_id) ?? null,
       loginLocked: lockedEmails.has((emailMap.get(membership.user_id) ?? "").trim().toLowerCase()),
     };
   });
-  return { members, memberships, profileMap, emailMap, devIds, canViewIdDocs };
+  return { members, memberships, profileMap, emailMap, canViewIdDocs };
 }
 
-/** 「직원 서류」 탭 숫자 — 서류 목록과 같은 기준(이 조직 활성 멤버, 개발자 계정 제외). */
+/** 「직원 서류」 탭 숫자 — 서류 목록과 같은 기준(이 조직 활성 멤버). */
 export function countDocsPeople(members: DirectoryMemberVM[]): number {
-  return members.filter((m) => m.status === "active" && !m.isDeveloper).length;
+  return members.filter((m) => m.status === "active").length;
 }
 
 /** 고른 사람의 상세(패널) — 목록에 없는 멤버십이면 null. */
@@ -196,20 +184,17 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   if (!selected) return null;
   const service = getSupabaseServiceClient();
   const dictionary = getDictionary(session.user.preferredLanguage);
-  const { profileMap, emailMap, devIds } = directory;
+  const { profileMap, emailMap } = directory;
 
-  const isSuperAdmin = session.user.role === "developer_super_admin";
-  const canManagePermissions = isOrgTopAdmin(session.user.role) || isSuperAdmin;
+  // 권한 표는 그 회사 대표 · 전무만(액션 `canManagePermissions` 와 같은 기준 — 0-G G-D4: 예전 개발자 예외 없앰).
+  const canManagePermissions = isOrgTopAdmin(session.user.role);
   const profile = profileMap.get(selected.user_id);
   const isSelf = selected.user_id === session.user.id;
   const keys = dictionary.admin.users.console.keys;
 
-  const targetLevel = targetLock({ role: selected.role, isDeveloper: devIds.has(selected.user_id) });
-  const actorStanding = {
-    isDeveloper: isDeveloper(session.user.role),
-    topAdminInOrg: isOrgTopAdmin(session.user.role) && selected.organization_id === session.organization.id,
-  };
-  const lock = canChangeTarget(actorStanding, targetLevel) ? null : targetLevel;
+  const targetLevel = targetLock({ role: selected.role });
+  const topAdminInOrg = isOrgTopAdmin(session.user.role) && selected.organization_id === session.organization.id;
+  const lock = canChangeTarget({ topAdminInOrg }, targetLevel) ? null : targetLevel;
 
   const [teams, overrides, effective, ownerCount, otherOrgCounts, history] = await Promise.all([
     getOrgTeams(selected.organization_id),
@@ -247,27 +232,32 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   // 한 목록 안에서 「역할로 받음 · 개인 부여 · 개인 차단 · 꺼짐」을 줄마다 한 줄 글로 보여 준다. 판정식(역할 + 부여 − 차단)은
   // 서버가 계산한 최종값(`resolveCapabilities`)을 그대로 쓴다 — 화면이 따로 계산하면 언젠가 어긋난다.
   const perms: PermRowVM[] = [];
-  const canBypassKeyPolicy = isSuperAdmin || actorStanding.topAdminInOrg;
+  // 대표만 주고 거두는 키(`developerOnly` 표시)를 그릴 수 있나 — 액션과 같은 순수 판정(`canDelegateOwnerOnlyKeys`): 세션 회사의
+  // 대표 또는 그 회사 활성 멤버인 운영자, 그리고 대상이 그 회사 멤버일 때만(0-G G1 항목 9).
+  const canDelegateOwnerKeys =
+    selected.organization_id === session.organization.id &&
+    canDelegateOwnerOnlyKeys({ orgRole: session.user.role, platformOperator: session.user.platformOperator });
   if (canManagePermissions && !isSelf && !lock) {
     for (const key of CAPABILITY_KEYS) {
       const policy = capabilityPolicy(key);
       if (policy.systemOnly) continue;
       // 쓰는 화면이 없는 키는 그리지 않는다(`HIDDEN_CAPABILITIES`, 2026-10-22).
       if (HIDDEN_CAPABILITIES.includes(key)) continue;
-      if (policy.developerOnly && !isSuperAdmin) continue;
+      // 위임 자체가 권한 상승인 키(`developerOnly` 표시 — user.manage)는 위 판정이 참일 때만 그린다(액션과 같은 함수).
+      if (policy.developerOnly && !canDelegateOwnerKeys) continue;
       const fromRole = evaluateCapability({ capability: key, role: selected.role, granted: false, denied: false });
       const grant = overrides.find((override) => override.key === key && override.effect === "grant");
       const deny = overrides.find((override) => override.key === key && override.effect === "deny");
       const on = effective.includes(key);
       // 역할이 더는 받지 않는 키의 차단은 「꺼짐」으로 보인다(쓸모없는 차단 — 켜면 부여가 차단을 회수한다, 2026-10-22).
       const source: PermRowVM["source"] = deny && fromRole ? "deny" : grant ? "grant" : fromRole ? "role" : "off";
-      // 대표 · 전무 · 개발자는 키의 개인 지정 허용 여부와 무관하게 전부 켜고 끈다(2026-10-21 「역할 = 기본 틀, 나머지는 사람마다」).
+      // 대표 · 전무는 키의 개인 지정 허용 여부와 무관하게 전부 켜고 끈다(2026-10-21 「역할 = 기본 틀, 나머지는 사람마다」).
       const canToggle =
         source === "grant" || source === "deny"
           ? true
           : source === "role"
-            ? (canBypassKeyPolicy || policy.individualDeny) && canBeDenied(selected.role as Role)
-            : canBypassKeyPolicy || policy.individualGrant;
+            ? (topAdminInOrg || policy.individualDeny) && canBeDenied(selected.role as Role)
+            : topAdminInOrg || policy.individualGrant;
       if (source === "off" && !canToggle) continue;
       perms.push({
         kind: "cap",
@@ -304,14 +294,12 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
       status: selected.status,
       joinedAt: selected.joined_at,
       isSelf,
-      isDeveloper: devIds.has(selected.user_id),
       teamId: selected.team_id ?? null,
       loginLocked: directory.members.find((member) => member.membershipId === selected.id)?.loginLocked ?? false,
     },
     teams,
     perms,
     canManagePermissions,
-    isDeveloperViewer: isSuperAdmin,
     lock,
     lastOwner,
     otherOrgs: otherOrgCounts.any > 0,
@@ -319,16 +307,15 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     history,
     idDocument: {
       canView: canViewDocuments,
-      canReview: !isSelf || isSuperAdmin,
+      canReview: !isSelf,
       doc: idDocument,
       printHref: idDocument ? `/account/id-card/print?u=${selected.user_id}` : null,
     },
   };
 }
 
-/** 탭 숫자 — 이 조직에서 지금 쓸 수 있는 초대코드 수(플랫폼 세션이면 null). */
+/** 탭 숫자 — 이 조직에서 지금 쓸 수 있는 초대코드 수. */
 export async function loadUsableInviteCount(session: AppSession): Promise<number | null> {
-  if (session.organization.id === "platform") return null;
   const { data } = await getSupabaseServiceClient()
     .from("invite_codes")
     .select("expires_at, max_uses, used_count, is_active")

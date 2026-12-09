@@ -11,7 +11,6 @@ import { sessionHasFeature } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSuggestionDetail } from "@/lib/suggestions-queries";
 import { getShareableUsers } from "@/lib/tasks";
-import { withDisplayRoles } from "@/lib/platform-developers";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> };
@@ -52,7 +51,7 @@ export default async function MobileSuggestionEditPage({ params, searchParams }:
 
   const dict = getDictionary(session.user.preferredLanguage);
   const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
-  const [users, navBadges] = await Promise.all([getShareableUsers(session).then(withDisplayRoles), navBadgesPromise]);
+  const [users, navBadges] = await Promise.all([getShareableUsers(session), navBadgesPromise]);
   const byId = new Map(users.map((u) => [u.id, u]));
 
   const initial: SuggestionComposeInitial = {

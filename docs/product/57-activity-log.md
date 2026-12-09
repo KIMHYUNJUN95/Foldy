@@ -17,9 +17,9 @@
 | 항목 | 결정 |
 | --- | --- |
 | 기록 대상 | 직원 행동 + 시스템 행동(Beds24 · 자동 안내 · 크론 · 예약/가격 작업) 모두 |
-| 보기 권한 | 새 권한 `activity_log.view` — 대표 · 전무 · 개발자 기본, 그 밖은 개인 부여로만 |
+| 보기 권한 | 새 권한 `activity_log.view` — 대표 · 전무 기본, 그 밖은 개인 부여로만(0-G G1: 운영자도 회사 멤버 역할 + 개인 부여로만) |
 | 민감 줄 | 그 기능 권한도 있어야 보임(근태 `attendance.manage` · 시급 `wages.manage` · 급여 `payroll.view` · 직원 서류 `staff_documents.view`). 서버 · RLS 둘 다 |
-| IP · 기기 | 대표(owner) · 개발자만 |
+| IP · 기기 | 대표(owner)만(0-G G1 에서 개발자 갈래 없앰) |
 | 보관 | 돈 7년(`money`) · 직원 2년(`staff`) · 시스템 1년(`system`). 돈 기능(판매 캘린더 · 예약 · 근태 · 시급 · 급여)은 사람 · 시스템 모두 7년 |
 | 수정 · 삭제 | 불가(정리 함수 · 회사 삭제만 예외) |
 | 묶기 | 같은 사람 + 같은 행동 + 같은 대상 종류가 1분 안이면 한 묶음, 또는 같은 `group_key` |
@@ -71,7 +71,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 `src/lib/activity-log.ts` — `logActivity(entry)`(직원) · `logSystemActivity` · `logSystemActivities`(시스템).
 
 - 절대 던지지 않는다 — 실패는 경고 로그 + `false`. 본 작업을 막지 않는다.
-- 직원 행동은 요청 헤더에서 IP · User-Agent 를 같이 남긴다(보기는 대표 · 개발자만). IP 는 `node:net` `isIP()` 로 검사, 아니면 IP 만 버리고 줄은 남긴다.
+- 직원 행동은 요청 헤더에서 IP · User-Agent 를 같이 남긴다(보기는 대표만 — 0-G G1). IP 는 `node:net` `isIP()` 로 검사, 아니면 IP 만 버리고 줄은 남긴다.
 - 응답 길에 있는 곳(가격 · 최소 숙박 · 손님 답장)은 `logActivityAfterResponse()` — 헤더는 지금 읽고 넣기는 `after()` 로 응답 뒤.
 - uuid 가 아닌 대상 id 는 `metadata.target_ref` 로. `changes` 500줄 넘으면 자르고 `metadata.changes_truncated`.
 - 건물 이름은 원래(정규) 이름으로 넣고 화면이 번역한다.
@@ -116,7 +116,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 ## 6. 읽기
 
 `src/lib/activity-log-query.ts` — 서버 전용. service 클라이언트로 읽되 **회사 eq + 민감 줄 `.or()` 필터**를 앱이 직접 건다
-(RLS 와 같은 규칙을 두 번). `activity_log.view` 없으면 `{ ok: false, reason: "forbidden" }`. `ip` · `user_agent` 는 대표 · 개발자일 때만 select.
+(RLS 와 같은 규칙을 두 번). `activity_log.view` 없으면 `{ ok: false, reason: "forbidden" }`. `ip` · `user_agent` 는 대표(owner)일 때만 select(0-G G1).
 `.or()` 는 한 번만 부른다 — 민감 거르기 · 찾기 · 커서를 `and(or(…),or(…))` 한 식으로(여러 `or=` 가 AND 로 합쳐진다는 동작에 기대지 않음).
 커서는 엄격한 ISO 시각 + uuid 만 받는다(`Date.parse` 가 받는 괄호 · 따옴표 글은 null). 찾기 글은 대상 · 행동 키 · 이름에 더해
 **보는 사람 언어의 행동 이름**과도 맞춘다(「가격」 → `action.in.("price.change")`).
@@ -212,7 +212,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
 - 묶음(1분 안 같은 사람 · 행동): 대표 줄에 「N건 바뀜」 + 펼치기 화살표, 접힌 상태의 「바뀐 값」은 묶음 전체를 센다.
 - 키보드: ↑↓ 줄 이동 · Enter 열기 · Esc 닫기 · Space 묶음 펼치기. 마우스 올림 옅은 회색 · 고른 줄 옅은 보라 · 초점 2px 보라 테두리(왼쪽 막대 없음).
   표 줄은 memo 로 감싸 ↑↓ 로 옮길 때 고른 줄이 바뀐 두 줄만 다시 그린다(`activity-log-table.tsx`, 2026-12-08).
-- 오른쪽 패널: 행동 · 시각 · 누가 · 기능 · 대상 · 결과(실패면 오류 코드) · 바뀐 값(20개씩 더 보기) · 「관리 화면 열기」 링크 · IP/기기(대표 · 개발자만,
+- 오른쪽 패널: 행동 · 시각 · 누가 · 기능 · 대상 · 결과(실패면 오류 코드) · 바뀐 값(20개씩 더 보기) · 「관리 화면 열기」 링크 · IP/기기(대표만,
   조용한 안내 문구) · 「고칠 수 없는 기록」 안내.
 - **자세히 더 보기(2026-12-08, 승인 시안)** — PC 패널 · 모바일 칸 · 시트가 같은 부품(`activity-log-detail.tsx`)이라 셋 다 같다.
   - 부제: 회사 시간대로 **초까지**(「2026년 12월 8일 (화) 14:32:07」). 묶음이면 「처음 ~ 마지막」(같은 날이면 끝은 시각만).
@@ -341,3 +341,8 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
      형식이 다르면 적용 당일 같은 배정이 두 줄로 보일 수 있다(영향은 적용 당일 하루치뿐).
   2. 민감 키 채우기 예외(0601) 는 빈 `required_capability` 에 아무 값이나 넣을 수 있다 — 표 주인(postgres)만 가능하고 결과는 「덜 보임」 쪽.
      좁히려면 정책 표의 값만 허용하게 바꾼다.
+
+## 0-G G1 — 운영자 해제 기록 (2026-12-08)
+
+- 행동 `member.platform_operator_off`(기능 `users`) — 운영자 이전 ② SQL(`scripts/dev/0g-move-operators-2-deactivate.sql`)이 끈 운영자마다,
+  그 사람이 활성 멤버인 회사에 한 줄. 누가 = 남길 운영자(SQL 의 `keep_user_id`), 대상 = 끈 사람. 앱 화면에서 쓰는 행동이 아니라 SQL 로만 생긴다.

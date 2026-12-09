@@ -58,12 +58,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
 
   const manageable = await listManageableOrganizations(session.user.id, session.user.role);
   // 만들기 폼 · 목록은 지금 세션 조직만(PMS 0-F 3단계) — 서버(`createInviteCodeAs`)도 세션 조직 밖은 거절한다.
-  // 조직 없는 플랫폼(개발자) 세션은 만들기 · 목록 모두 비우고 「회사를 고른 뒤 관리」 안내만 — 만들 수는 있는데
-  // 목록이 비어 끄기 · 지우기를 못 하는 반쪽 상태를 막는다(서버도 조직 없는 세션의 만들기를 거절).
-  const isPlatformSession = session.organization.id === "platform";
-  const organizations = isPlatformSession
-    ? []
-    : manageable.filter((organization) => organization.id === session.organization.id);
+  const organizations = manageable.filter((organization) => organization.id === session.organization.id);
   const organizationIds = organizations.map((organization) => organization.id);
   const organizationNames = new Map(
     organizations.map((organization) => [organization.id, organization.name]),
@@ -121,15 +116,12 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
   const { live: liveRows, ended: endedRows } = splitInvitesByState(rows);
   const liveCount = liveRows.length;
   // 탭 숫자 — 멤버 목록 탭과 같은 기준(이 조직의 멤버십 수).
-  const { count: memberCount } =
-    session.organization.id === "platform"
-      ? { count: null }
-      : await getSupabaseServiceClient()
-          .from("memberships")
-          .select("id", { count: "exact", head: true })
-          .eq("organization_id", session.organization.id);
+  const { count: memberCount } = await getSupabaseServiceClient()
+    .from("memberships")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", session.organization.id);
   // 「직원 서류」 탭(R4) — 권한이 있을 때만 그리고, 숫자는 서류 목록과 같은 기준.
-  const canViewDocs = session.organization.id !== "platform" && session.capabilities.includes("staff_documents.view");
+  const canViewDocs = session.capabilities.includes("staff_documents.view");
   const docsCount = canViewDocs ? (await loadStaffDocumentRoster(session)).length : null;
   const flash = created
     ? settings.success.inviteCreated
@@ -208,14 +200,13 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           <section aria-labelledby="usi-new">
             <div className="usi-h">
               <b id="usi-new">{tabs.wInvNew}</b>
-              <span>{isPlatformSession ? tabs.wInvPickCompany : tabs.mInvNewHint}</span>
+              <span>{tabs.mInvNewHint}</span>
             </div>
             {flash || errorKey ? (
               <p className={`usi-msg${errorKey ? " is-bad" : ""}`} role="status">
                 {errorKey ? (settings.errors[errorKey] ?? settings.errors.save_failed) : flash}
               </p>
             ) : null}
-            {isPlatformSession ? null : (
             <InviteCreateForm
               action={createInviteCode}
               organizations={organizations.map((organization) => ({
@@ -253,7 +244,6 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
                 times: tabs.wInvTimes,
               }}
             />
-            )}
           </section>
 
           <section aria-labelledby="usi-codes">

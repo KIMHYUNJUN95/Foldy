@@ -25,7 +25,7 @@ export default async function MobileStaffDocumentPage({
   const upload = (Array.isArray(sp.upload) ? sp.upload[0] : sp.upload) === "1";
   const navBadgesPromise = getMobileNavBadges();
   const session = await requireMobileUserManagement(`/mobile/users/documents/${userId}`);
-  if (session.organization.id === "platform" || !session.capabilities.includes("staff_documents.view")) redirect("/mobile/users");
+  if (!session.capabilities.includes("staff_documents.view")) redirect("/mobile/users");
   if (!UUID.test(userId)) notFound();
   const rows = await loadStaffDocumentRoster(session);
   const row = rows.find((r) => r.userId === userId);
@@ -44,7 +44,6 @@ export default async function MobileStaffDocumentPage({
         upload={upload}
         locale={locale}
         confirmerName={session.user.name}
-        isDeveloperViewer={session.user.role === "developer_super_admin"}
       />
     </MobileShell>
   );

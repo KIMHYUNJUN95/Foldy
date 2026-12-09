@@ -34,11 +34,11 @@ function firstParam(value: string | string[] | undefined) {
 // 시안 SettingsOrg-PC · SettingsOrgNew-PC). 표(조직 · 멤버 · 만든 날) + 오른쪽 패널(이름 저장 · 삭제),
 // 「+ 새 조직」(`?org=new`)은 같은 패널 자리에 만들기 폼을 연다. 슬러그는 만든 뒤 바꾸지 않는다.
 // 좌측에 조직 목록, 우측에 선택한 조직의 편집/삭제와 신규 생성. 출퇴근 QR 화면과 같은 구조라
-// 설정 섹션 안에서 조작 방식이 바뀌지 않는다. 플랫폼 개발자 전용 화면이다.
+// 설정 섹션 안에서 조작 방식이 바뀌지 않는다. 플랫폼 운영자(`session.user.platformOperator`) 전용 화면이다(0-G G1).
 // 2026-11-12 다듬기(OrgNew): 줄은 네모 아바타 + 이름(지금 조직엔 「지금 보고 있는 조직」), 슬러그 · 삭제는 패널로(휴지통 아이콘).
 export default async function AdminOrganizationSettingsPage({ searchParams }: PageProps) {
   const session = await requireAdminSession();
-  if (session.user.role !== "developer_super_admin") {
+  if (!session.user.platformOperator) {
     redirect("/admin/settings?error=forbidden");
   }
 

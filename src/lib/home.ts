@@ -89,7 +89,6 @@ function getTodayJstUtcRange() {
 export async function getHomeCheckInOutCounts(
   session: AppSession,
 ): Promise<HomeResult<HomeCheckInOutCounts>> {
-  if (session.organization.id === "platform") return { status: "empty" };
   try {
     const today = getCleaningOperatingDateKey();
     // 문의 · 예약 요청은 오늘 체크인 · 체크아웃 수에 넣지 않는다(2026-11-19).
@@ -126,9 +125,6 @@ export async function getHomeCheckInOutCounts(
 export async function getHomeCheckInOutReservations(
   session: AppSession,
 ): Promise<HomeResult<HomeCheckInOutLists>> {
-  if (session.organization.id === "platform") {
-    return { status: "ok", data: { checkIns: [], checkOuts: [] } };
-  }
   try {
     const supabase = await getSessionSupabaseClient(session);
     const today = getCleaningOperatingDateKey();
@@ -230,7 +226,6 @@ export async function getHomeTodayActivity(
   session: AppSession,
   limit = 5,
 ): Promise<HomeResult<HomeActivityEvent[]>> {
-  if (session.organization.id === "platform") return { status: "empty" };
   try {
     const supabase = await getSessionSupabaseClient(session);
     const today = getCleaningOperatingDateKey();
@@ -356,7 +351,6 @@ export async function getHomeTodayActivity(
 export async function getHomeActiveCleaningSession(
   session: AppSession,
 ): Promise<HomeResult<HomeActiveSession>> {
-  if (session.organization.id === "platform") return { status: "empty" };
   try {
     const supabase = await getSessionSupabaseClient(session);
     const today = getCleaningOperatingDateKey();

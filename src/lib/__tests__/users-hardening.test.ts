@@ -84,10 +84,11 @@ vi.mock("@/lib/session", async (importOriginal) => ({
     const platform = db.tables.platform_admins.find((row) => row.user_id === state.actor && row.is_active);
     const active = db.tables.memberships.filter((row) => row.user_id === state.actor && row.status === "active");
     const current = active.find((row) => row.organization_id === state.sessionOrg) ?? active[0];
-    if (!current && !platform) return null;
+    // 0-G G1: 세션은 늘 멤버십 회사 하나 — 멤버십 없는 운영자는 /ops 로 간다(세션 없음). 역할은 멤버십 역할, 운영자는 따로.
+    if (!current) return null;
     return {
-      organization: { id: (current?.organization_id as string | undefined) ?? "platform", name: "" },
-      user: { id: state.actor, role: (platform?.role ?? current?.role) as string },
+      organization: { id: current.organization_id as string, name: "" },
+      user: { id: state.actor, role: current.role as string, platformOperator: Boolean(platform) },
       capabilities: [],
     };
   },
@@ -411,6 +412,95 @@ describe("revokePermissionOverrideAction", () => {
   });
 });
 
+describe("user.manage 개인 위임은 대표만(Q4 2026-12-08)", () => {
+  const grantUserManage = async (membershipId = "m-staff") => {
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    return grantPermissionOverrideAction({ membershipId, permissionKey: "user.manage", reason: "위임" });
+  };
+
+  it("그 회사 대표(owner)는 user.manage 를 위임한다", async () => {
+    const result = await grantUserManage();
+    expect(result.ok).toBe(true);
+    expect(audit.calls.map((call) => call.action)).toEqual(["member.permission_grant"]);
+  });
+
+  it("전무는 대표급이어도 user.manage 를 위임하지 못한다(forbidden)", async () => {
+    db.tables.memberships.push({ id: "m-smd", organization_id: ORG, user_id: "smd", role: "senior_managing_director", status: "active" });
+    state.actor = "smd";
+    expect(await grantUserManage()).toEqual({ ok: false, error: "forbidden" });
+    // 다른 키는 전무도 그대로 준다 — 막는 것은 위임 키뿐이다.
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    expect((await grantPermissionOverrideAction({ membershipId: "m-staff2", permissionKey: "leave.approve", reason: "x" })).ok).toBe(true);
+  });
+
+  it("user.manage 를 위임받은 직원은 다시 위임하지 못한다(번짐 막기, 2026-07-13)", async () => {
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
+    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    state.actor = "oa";
+    expect(await grantUserManage()).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("B 회사 대표는 세션 회사(B) 밖 A 회사 멤버에게 위임하지 못한다", async () => {
+    db.tables.memberships.push({ id: "m-owner-b", organization_id: ORG_B, user_id: "ownerB", role: "owner", status: "active" });
+    state.actor = "ownerB";
+    state.sessionOrg = ORG_B;
+    const result = await grantUserManage("m-staff");
+    expect(result.ok).toBe(false);
+    expect(db.tables.membership_permission_overrides.some((row) => row.permission_key === "user.manage")).toBe(false);
+  });
+
+  it("회수도 대표만 — 전무는 user.manage 위임을 거둘 수 없다", async () => {
+    db.tables.membership_permission_overrides.push({ id: "ov-um2", organization_id: ORG, user_id: "staff1", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    db.tables.memberships.push({ id: "m-smd", organization_id: ORG, user_id: "smd", role: "senior_managing_director", status: "active" });
+    const { revokePermissionOverrideAction } = await import("@/actions/users");
+    state.actor = "smd";
+    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-um2" })).toEqual({ ok: false, error: "forbidden" });
+    state.actor = "actor";
+    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-um2" })).toEqual({ ok: true });
+  });
+});
+
+describe("user.manage 위임 — 운영자 + 그 회사 활성 멤버(0-G G1 항목 9, 안 C)", () => {
+  const grantUserManage = async (membershipId = "m-staff") => {
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    return grantPermissionOverrideAction({ membershipId, permissionKey: "user.manage", reason: "위임" });
+  };
+
+  it("운영자이면서 그 회사 활성 멤버(전무)는 user.manage 를 위임 · 회수한다", async () => {
+    db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "senior_managing_director", status: "active" });
+    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
+    state.actor = "op";
+    expect((await grantUserManage()).ok).toBe(true);
+    db.tables.membership_permission_overrides.push({ id: "ov-um-op", organization_id: ORG, user_id: "staff2", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    const { revokePermissionOverrideAction } = await import("@/actions/users");
+    expect(await revokePermissionOverrideAction({ membershipId: "m-staff2", overrideId: "ov-um-op" })).toEqual({ ok: true });
+  });
+
+  it("운영자가 꺼져 있으면(is_active=false) 전무는 다시 위임하지 못한다", async () => {
+    db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "senior_managing_director", status: "active" });
+    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: false });
+    state.actor = "op";
+    expect(await grantUserManage()).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("운영자라도 대상 회사(A)의 멤버가 아니면 위임하지 못한다 — 세션 회사(B) 밖", async () => {
+    db.tables.memberships.push({ id: "m-op-b", organization_id: ORG_B, user_id: "op", role: "owner", status: "active" });
+    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
+    state.actor = "op";
+    state.sessionOrg = ORG_B;
+    expect((await grantUserManage("m-staff")).ok).toBe(false);
+    expect(db.tables.membership_permission_overrides.some((row) => row.permission_key === "user.manage")).toBe(false);
+  });
+
+  it("운영자 + office_admin 멤버는 사용자 관리 액션(역할 바꾸기)이 열린다", async () => {
+    db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "office_admin", status: "active" });
+    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
+    state.actor = "op";
+    const { setMemberStatus } = await import("@/actions/users");
+    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: true });
+  });
+});
+
 describe("deleteMember", () => {
   it("이력 개수 조회가 실패하면 0 으로 보지 않고 delete_failed", async () => {
     const { deleteMember } = await import("@/actions/users");
@@ -567,13 +657,12 @@ describe("identity rows / onboarding fail closed", () => {
     await expect(getIdentityRows("actor")).rejects.toThrow();
   });
 
-  it("첫 개발자 가능 여부 개수 조회가 실패하면 「가능」으로 보지 않는다", async () => {
+  // 0-G G1: 「첫 개발자 가져가기」는 없앴다 — 온보딩은 운영자 자리를 주지 않는다(운영자는 운영 SQL 로만).
+  it("온보딩 상태에 첫 운영자 가져가기 칸이 없다", async () => {
     const { getOnboardingState } = await import("@/lib/onboarding");
-    // 프로필 없음 → needs_profile 경로. 세션 배치 읽기(role)는 성공, 개수 조회(id)만 실패.
-    state.failSelect = (t, columns) => (t === "platform_admins" && columns === "id" ? { code: "XX", message: "timeout" } : null);
     const result = (await getOnboardingState()) as { status: string; canClaimPlatformAdmin?: boolean };
     expect(result.status).toBe("needs_profile");
-    expect(result.canClaimPlatformAdmin).toBe(false);
+    expect(result.canClaimPlatformAdmin).toBeUndefined();
   });
 
   it("알림 받는 사람 고르기는 읽기 실패면 빈 목록 + 오류 로그", async () => {
@@ -682,13 +771,9 @@ describe("createInviteCode (대시보드 폼 액션)", () => {
 });
 
 describe("onboarding", () => {
-  it("첫 개발자 등록은 한 거래 RPC 로 한다", async () => {
-    const { claimFirstPlatformAdmin } = await import("@/app/onboarding/actions");
-    state.rpcResult = { data: "platform_admin_exists", error: null };
-    await expect(claimFirstPlatformAdmin()).rejects.toThrow("error=platform_admin_exists");
-    expect(state.rpcCalls).toEqual([{ name: "claim_first_platform_admin", args: { p_user_id: "actor" } }]);
-    state.rpcResult = { data: "ok", error: null };
-    await expect(claimFirstPlatformAdmin()).rejects.toThrow("REDIRECT /admin");
+  it("앱에서 첫 운영자를 만드는 길은 없다(0-G G1)", async () => {
+    const actions = await import("@/app/onboarding/actions");
+    expect("claimFirstPlatformAdmin" in actions).toBe(false);
   });
 
   it("초대 미리보기는 없음 · 만료 · 꺼짐 · 다 씀 · 정지 조직을 같은 오류로 돌려준다", async () => {

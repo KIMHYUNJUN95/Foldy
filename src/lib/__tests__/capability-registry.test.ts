@@ -55,7 +55,7 @@ describe("capability registry", () => {
     // 뺄 것이 없는데 차단을 허용하면 관리 화면에 의미 없는 조작이 생긴다.
     for (const capability of CAPABILITY_KEYS) {
       const policy = CAPABILITIES[capability];
-      if (policy.roles.length === 0) {
+      if ((policy.roles as readonly string[]).length === 0) {
         expect(policy.individualDeny, `${capability}`).toBe(false);
       }
     }
@@ -66,13 +66,13 @@ describe("capability registry", () => {
     expect(assignableCapabilities()).not.toContain("permission.manage");
   });
 
-  it("사용자 관리 위임은 개발자만 줄 수 있다", () => {
+  it("사용자 관리 위임은 그 회사 대표만 줄 수 있다(Q4 2026-12-08)", () => {
     // 위임받은 사람이 다시 위임하면 권한이 무한히 번진다(2026-07-13 결정). 권한 카드가 이 규칙을
-    // 잃지 않도록 못박는다 — 예전에는 개발자 전용 드롭다운이 그 역할을 했다.
+    // 잃지 않도록 못박는다 — 대표(또는 그 회사 활성 멤버인 운영자)만 판정은 `canDelegateOwnerOnlyKeys`(user-management-gate · users-hardening 테스트).
     expect(CAPABILITIES["user.manage"].developerOnly).toBe(true);
   });
 
-  it("개발자 전용 키는 개인 부여가 가능해야 의미가 있다", () => {
+  it("대표 전용 위임 키(`developerOnly` 표시)는 개인 부여가 가능해야 의미가 있다", () => {
     for (const capability of CAPABILITY_KEYS) {
       // 리터럴 유니온을 그대로 좁히면 뒤 조건이 never 로 좁혀진다 — 넓은 타입으로 읽는다.
       const policy = capabilityPolicy(capability);
@@ -106,12 +106,22 @@ describe("판정식", () => {
     ).toBe(false);
   });
 
-  it("owner·전무·개발자는 차단되지 않는다", () => {
+  it("owner·전무는 차단되지 않는다", () => {
     // 소유자를 잠그면 되돌릴 사람이 없다.
-    for (const role of ["owner", "senior_managing_director", "developer_super_admin"] as const) {
+    for (const role of ["owner", "senior_managing_director"] as const) {
       expect(canBeDenied(role)).toBe(false);
       expect(evaluateCapability({ ...base, role, denied: true })).toBe(true);
     }
+  });
+
+  it("0-G G1: 운영자 통과는 역할이 아니라 platformOperator 로만 — 개발자 역할 문자열만으로는 안 열린다", () => {
+    // 세션 role 은 늘 멤버십 역할이다. 예전엔 role === developer_super_admin 이면 모든 키가 열렸다.
+    expect(
+      evaluateCapability({ capability: "user.manage", role: "developer_super_admin", granted: false, denied: false }),
+    ).toBe(false);
+    expect(
+      evaluateCapability({ capability: "user.manage", role: "staff", granted: false, denied: true, platformOperator: true }),
+    ).toBe(true);
   });
 
   // 2026-10-21 — 개발자 예외: 부여 · 차단 행은 키 정책(individualGrant · individualDeny)과 무관하게 판정에 든다.
@@ -127,13 +137,14 @@ describe("판정식", () => {
     ).toBe(false);
   });
 
-  it("역할이 비어 있는 키는 개인 지정으로만 열린다", () => {
-    // `automation.manage` — 조직 역할로는 아무도 받지 않고(개발자만 통과), 개인 부여로만 열린다.
+  it("자동화 관리는 대표 · 전무 기본, 나머지는 개인 지정으로만 열린다(0-G G1)", () => {
+    // `automation.manage` — 예전엔 역할 기본이 비어 개발자만 통과했다. 회사를 산 대표가 자기 자동화를 못 바꾸면 안 된다.
     for (const role of organizationRoles) {
+      const expected = role === "owner" || role === "senior_managing_director";
       expect(
         evaluateCapability({ capability: "automation.manage", role, granted: false, denied: false }),
         `${role}`,
-      ).toBe(false);
+      ).toBe(expected);
     }
     expect(
       evaluateCapability({
@@ -190,26 +201,28 @@ describe("판정식", () => {
       expect(smd, `${capability}`).toBe(owner);
     }
   });
-  it("개발자는 모든 권한을 갖는다", () => {
+  it("플랫폼 운영자는 G2 전까지 모든 권한을 갖는다(DB has_capability 와 같은 답)", () => {
     // 사용자 결정(2026-09-10): 「개발자는 모든 권한이 당연히 전부 있어야 한다.」
     // 새 권한 키를 추가하면서 platformBypass 를 빠뜨리면 여기서 걸린다.
     for (const capability of CAPABILITY_KEYS) {
       expect(
         evaluateCapability({
           capability,
-          role: "developer_super_admin",
+          role: "staff",
           granted: false,
           denied: false,
+          platformOperator: true,
         }),
         `${capability}`,
       ).toBe(true);
-      // 차단으로도 개발자를 잠글 수 없다 — 마지막 복구 수단이다.
+      // 차단으로도 운영자를 잠글 수 없다 — DB 플랫폼 갈래가 차단보다 앞선다(G2 에서 TS · DB 함께 끔).
       expect(
         evaluateCapability({
           capability,
-          role: "developer_super_admin",
+          role: "staff",
           granted: false,
           denied: true,
+          platformOperator: true,
         }),
         `${capability} (denied)`,
       ).toBe(true);
@@ -264,4 +277,26 @@ describe("역할 기본 틀 — 옮겨 온 키", () => {
     expect(can("owner", "attendance.manage", { denied: true })).toBe(true);
     expect(can("senior_managing_director", "payroll.view", { denied: true })).toBe(true);
   });
+});
+/**
+ * G-D8(사용자 결정 2026-12-09): 어드민(대표 · 전무)은 자기 회사에서 **모든 키를 기본으로** 갖는다.
+ * 예외는 `suggestion.manage_any` 하나(개인 부여만, D1). 새 키는 어드민 두 역할을 함께 적는다 —
+ * 판정기가 전무에게 owner 를 물려주더라도 레지스트리 자체가 규칙을 드러내야 한다.
+ */
+const ADMIN_DEFAULT_EXCEPTIONS: readonly Capability[] = ["suggestion.manage_any"];
+
+describe("G-D8 어드민 기본 = 모든 키", () => {
+  it("예외 목록은 suggestion.manage_any 하나뿐이다 (늘리려면 사용자 결정이 필요)", () => {
+    expect([...ADMIN_DEFAULT_EXCEPTIONS]).toEqual(["suggestion.manage_any"]);
+  });
+
+  it.each(CAPABILITY_KEYS.filter((key) => !ADMIN_DEFAULT_EXCEPTIONS.includes(key)))(
+    "G-D8: %s 는 roles 에 owner 와 senior_managing_director 를 둘 다 적는다",
+    (key) => {
+      const roles = CAPABILITIES[key].roles as readonly string[];
+      expect(roles, `G-D8 위반 — 어드민(대표 · 전무)은 모든 키 기본, 예외는 suggestion.manage_any 하나: ${key}`).toEqual(
+        expect.arrayContaining(["owner", "senior_managing_director"]),
+      );
+    },
+  );
 });

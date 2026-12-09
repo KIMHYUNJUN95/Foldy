@@ -109,8 +109,8 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
 
   // 플랫폼 개발자 권한을 끈다(2026-11-11) — 로그인 계정이 지워져도 platform_admins 행은 profiles 에 묶여 남아(profiles 는 지우지 않는다)
   // 「활성 개발자」로 세어졌다(`is_platform_admin()` · `has_capability` 의 개발자 분기 · 화면의 개발자 표시 · 사용자 관리의 보호 대상 판정).
-  // 첫 개발자 등록 판정(`claim_first_platform_admin` · 온보딩 개수)은 활성 여부와 무관하게 **행이 하나라도 있으면** 막으므로
-  // 이 처리로 바뀌지 않는다 — 개발자가 탈퇴해도 아무나 「첫 개발자」가 될 수는 없다.
+  // 0-G G1(2026-12-08): 남긴다 — 앱에서 운영자를 만드는 길(온보딩 「첫 개발자 되기」 · 사용자 관리 「개발자 지정」)은 없앴고
+  // 운영자 추가는 DB 직접 절차뿐이지만(문서 07), 탈퇴한 계정이 「활성 운영자」로 남으면 안 되므로 끄기만은 여기서 계속 한다.
   const platformOff = await mustWrite(
     "account delete: platform admin deactivate",
     service.from("platform_admins").update({ is_active: false }).eq("user_id", user.id),

@@ -6,7 +6,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { STAFF_DOCUMENT_BUCKET } from "@/lib/staff-documents/server";
 import { loadUploadTarget } from "@/lib/staff-documents/roster-server";
-import { canReviewStaffDocuments } from "@/lib/staff-documents/review-access";
+import { canReviewStaffDocumentOf } from "@/lib/staff-documents/review-access";
 import { alreadySavedCurrent, isUniqueViolation } from "@/lib/staff-documents/insert-retry";
 import {
   EMPTY_ID_FIELDS,
@@ -26,7 +26,7 @@ import {
  *
  * 사진: 저장소 insert 정책은 본인 경로만 허락한다. 그래서 서버가 권한을 본 뒤 **대상 사람 경로**의 일회용 서명 업로드 주소를
  * 만들어 준다(`prepareStaffIdUpload`) — 정책은 그대로 두고, 남의 경로에 올릴 수 있는 길은 이 액션 하나다.
- * 문: 화면과 같은 문 — 사용자 관리(`actorCanManageUsersInOrg`, 세션 조직 기준) + `staff_documents.view` + 대상이 이 조직 활성 멤버(개발자 계정 제외). 자기 서류는 대신 올리지 않는다(개발자 예외 — 확인과 같은 규칙).
+ * 문: 화면과 같은 문 — 사용자 관리(`actorCanManageUsersInOrg`, 세션 조직 기준) + `staff_documents.view` + 대상이 이 조직 활성 멤버. 자기 서류는 누구도 대신 올리지 않는다(확인과 같은 규칙 — 0-G G1 에서 개발자 예외 없앰).
  * 거부는 `forbidden` 결과로 돌려준다(redirect 하지 않는다 — 폰 사용자를 관리자 화면으로 던지지 않게).
  */
 
@@ -35,10 +35,11 @@ const FILE = /^(front|back)-[0-9a-z]{6,24}\.jpg$/;
 
 type Side = "front" | "back";
 
-async function reviewerSession() {
+/** 대상 사람(`subjectUserId`) 서류를 다룰 수 있는 세션 — 자기 서류는 누구도 안 된다(0-G G1, 17e §5-1 G-D4). */
+async function reviewerSession(subjectUserId: string) {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return null;
-  if (!(await canReviewStaffDocuments(session))) return null;
+  if (!(await canReviewStaffDocumentOf(session, subjectUserId))) return null;
   return session;
 }
 
@@ -66,11 +67,10 @@ export type PrepareStaffIdUploadResult =
 
 /** 한 면을 올릴 일회용 주소 — 다시 고를 때마다 새 이름(덮어쓰지 않는다). 저장 때 안 쓴 파일은 지운다. */
 export async function prepareStaffIdUpload(input: { userId: string; documentId: string; side: Side }): Promise<PrepareStaffIdUploadResult> {
-  const session = await reviewerSession();
+  const session = await reviewerSession(input.userId);
   if (!session) return { ok: false, errorKey: "forbidden" };
   if (!UUID.test(input.userId) || !UUID.test(input.documentId)) return { ok: false, errorKey: "forbidden" };
   if (input.side !== "front" && input.side !== "back") return { ok: false, errorKey: "forbidden" };
-  if (input.userId === session.user.id && session.user.role !== "developer_super_admin") return { ok: false, errorKey: "forbidden" };
   const target = await loadUploadTarget(session.organization.id, input.userId);
   if (!target) return { ok: false, errorKey: "forbidden" };
   if (!target.kind) return { ok: false, errorKey: "no_nationality" };
@@ -100,11 +100,10 @@ export type SaveStaffIdDocumentResult =
 
 /** 대신 올린 서류 저장 — 바로 「확인함」. 이 사람의 지금 서류가 있으면 이력으로 내린다(본인 등록과 같은 순서). */
 export async function saveStaffIdDocumentByAdmin(input: SaveStaffIdDocumentInput): Promise<SaveStaffIdDocumentResult> {
-  const session = await reviewerSession();
+  const session = await reviewerSession(input.userId);
   if (!session) return { ok: false, errorKey: "forbidden" };
   const org = session.organization.id;
   if (!UUID.test(input.userId) || !UUID.test(input.documentId)) return { ok: false, errorKey: "forbidden" };
-  if (input.userId === session.user.id && session.user.role !== "developer_super_admin") return { ok: false, errorKey: "forbidden" };
   const target = await loadUploadTarget(org, input.userId);
   if (!target) return { ok: false, errorKey: "forbidden" };
   if (!target.kind) return { ok: false, errorKey: "no_nationality" };
@@ -203,13 +202,12 @@ export async function saveStaffIdDocumentByAdmin(input: SaveStaffIdDocumentInput
 /**
  * 대신 올리기를 그만둘 때(취소 · 다른 사람으로 · 화면 닫기) 올려 둔 사진을 지운다 — 개인정보 사진이 행 없이 남지 않게.
  * 그 문서 id 로 저장된 행이 있으면 아무것도 지우지 않는다(이미 쓰는 사진). 창을 그냥 닫아 불리지 못하면 매일 정리 작업(`cleanupOrphanIdUploads`)이 지운다.
- * 대상 확인은 올리기와 같다 — 자기 것 금지(개발자 예외) · 이 조직 활성 멤버(개발자 계정 제외)만(2026-12-03 점검 ⑬).
+ * 대상 확인은 올리기와 같다 — 자기 것 금지 · 이 조직 활성 멤버만(2026-12-03 점검 ⑬).
  */
 export async function discardStaffIdUpload(input: { userId: string; documentId: string }): Promise<{ ok: boolean }> {
-  const session = await reviewerSession();
+  const session = await reviewerSession(input.userId);
   if (!session) return { ok: false };
   if (!UUID.test(input.userId) || !UUID.test(input.documentId)) return { ok: false };
-  if (input.userId === session.user.id && session.user.role !== "developer_super_admin") return { ok: false };
   const org = session.organization.id;
   if (!(await loadUploadTarget(org, input.userId))) return { ok: false };
   const service = getSupabaseServiceClient();

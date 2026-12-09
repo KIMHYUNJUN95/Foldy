@@ -5,7 +5,7 @@ import { DesktopOnboarding } from "@/app/onboarding/desktop-onboarding";
 import { OnboardingWizard } from "@/app/onboarding/onboarding-wizard";
 import { getDictionary, resolvePreSessionLocale, type Locale } from "@/lib/i18n";
 import { getDeviceSurfaceFromHeaders } from "@/lib/mobile-device";
-import { getOnboardingState } from "@/lib/onboarding";
+import { getOnboardingState, readyDestination } from "@/lib/onboarding";
 import { normalizeNextPathForSurface, normalizePathForSurface } from "@/lib/surface-routing";
 
 const LOCALE_COOKIE = "stayops_locale";
@@ -52,7 +52,7 @@ export default async function OnboardingPage({
     // `safeNext` 가 있으면 따른다 (예: 사용자가 진행 중이었는데 세션이
     // 만료됐거나 Google OAuth 후 여기로 리다이렉트된 경우). 없으면
     // 역할에 맞는 기본 경로로 보낸다.
-    redirect(safeNext || normalizePathForSurface(state.redirectTo, surface));
+    redirect(readyDestination(state, safeNext, (path) => normalizePathForSurface(path, surface)));
   }
 
   if (state.status === "unauthenticated") {

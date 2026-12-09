@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import { getOnboardingState } from "@/lib/onboarding";
+import { getOnboardingState, readyDestination } from "@/lib/onboarding";
 import { sanitizeNextPath } from "@/lib/safe-redirect";
 import { isLocale } from "@/lib/i18n";
 import { getDeviceSurfaceFromHeaders } from "@/lib/mobile-device";
@@ -112,7 +112,7 @@ export async function GET(request: NextRequest) {
   // state.status === "ready" — 프로필과 멤버십이 모두 완료됨.
   // 원래 `next` 목적지가 있으면 그대로 따르고, 없으면
   // `getOnboardingState` 가 주는 역할별 기본 경로를 쓴다.
-  const dest = safeNext || normalizePathForSurface(state.redirectTo, surface);
+  const dest = readyDestination(state, safeNext, (path) => normalizePathForSurface(path, surface));
   // 코드를 바꿔 세션을 새로 연 경우만 — 이미 로그인된 채로 이 주소에 온 것은 로그인이 아니다.
   if (code) await logLoginSucceeded("callback");
   return NextResponse.redirect(new URL(dest, url.origin));

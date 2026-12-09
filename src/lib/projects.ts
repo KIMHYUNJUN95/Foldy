@@ -1,7 +1,6 @@
 import type { AppSession } from "@/lib/session";
-import { isPlatformDeveloper } from "@/config/roles";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import { getProjectTasks, getTaskScope, type TaskRecord } from "@/lib/tasks";
+import { canManageAnyTask, getProjectTasks, getTaskScope, type TaskRecord } from "@/lib/tasks";
 import type { Database } from "@/types/database";
 
 type ProjectRow = Database["public"]["Tables"]["projects"]["Row"];
@@ -240,7 +239,8 @@ export async function getProjectDetail(
   const viewerRole: ProjectRole = mine ? normalizeRole(mine.role) : "member";
   const viewerIsOwner =
     viewerRole === "owner" || project.created_by_user_id === session.user.id;
-  const viewerCanManage = viewerIsOwner || isPlatformDeveloper(session.user.role);
+  // 프로젝트 주인 또는 회사 권한 키 `task.manage_any`(0-G G1 — 예전 개발자 갈래).
+  const viewerCanManage = viewerIsOwner || canManageAnyTask(session);
 
   const sections: ProjectSectionInfo[] = (
     (sectionData ?? []) as Pick<ProjectSectionRow, "id" | "title" | "sort_order">[]

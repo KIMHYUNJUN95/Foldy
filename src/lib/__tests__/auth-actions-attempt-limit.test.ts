@@ -55,7 +55,7 @@ vi.mock("next/navigation", () => ({
 const device = vi.hoisted(() => ({ surface: "desktop" as "desktop" | "mobile" }));
 vi.mock("@/lib/mobile-device", () => ({ getDeviceSurfaceFromHeaders: () => device.surface }));
 const onboarding = vi.hoisted(() => ({ state: vi.fn(async () => ({ status: "ready", redirectTo: "/admin" })) }));
-vi.mock("@/lib/onboarding", () => ({ getOnboardingState: () => onboarding.state() }));
+vi.mock("@/lib/onboarding", async (orig) => ({ ...(await orig<typeof import("@/lib/onboarding")>()), getOnboardingState: () => onboarding.state() }));
 vi.mock("@/lib/attendance-trusted-device", () => ({ forgetTrustedDevice: vi.fn() }));
 
 import {

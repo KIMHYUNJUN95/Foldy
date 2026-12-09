@@ -104,11 +104,7 @@ describe("권한", () => {
     expect(await getSlackIntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("플랫폼 세션(회사 없음)은 forbidden", async () => {
-    h.session = { capabilities: ["integrations.read", "integrations.manage"], organization: { id: "platform" }, user: { id: USER } };
-    expect(await getSlackIntegrationStatus()).toEqual({ ok: false, error: "forbidden" });
-    expect(await saveSlackWebhook("daily_report", HOOK)).toEqual({ ok: false, error: "forbidden" });
-  });
+  // 0-G G1: 가짜 회사 "platform" 세션은 없어졌다 — 「회사 없음」 갈래 시험도 뺀다.
 });
 
 describe("saveSlackWebhook", () => {

@@ -7,7 +7,7 @@ import {
   getDisplayRoomLabel,
 } from "@/lib/room-label-normalization";
 import type { AppSession } from "@/lib/session";
-import { isOwnerOrPlatformDeveloper } from "@/config/roles";
+import { isOwnerOrCanManageAny } from "@/config/roles";
 // 커스텀 요일 규칙 형식의 파서는 정확히 하나이며 클라이언트 안전 쌍둥이에 있어서
 // 두 반복 테이블이 서로 어긋날 수 없다(그 파일 헤더의 경고 참고).
 import {
@@ -247,43 +247,57 @@ export function normalizeTaskDateTime(input: {
 }
 
 /**
- * 작성자 · 플랫폼 개발자(2026-10-23) · **그 작업 프로젝트의 주인**(2026-10-28)이면 true.
- * 프로젝트 주인은 나간 멤버가 쓴 할 일까지 고치고 · 완료하고 · 지운다 — 주인 없는 할 일이 남지 않게.
+ * 할 일 「남의 것도」 판정에 쓰는 보는 사람 — 회사 권한 키 `task.manage_any`(대표 · 전무 기본 · 개인 부여)를 서버가 세션에서 정한다.
+ * 0-G G1(2026-12-08): 예전 「플랫폼 개발자」 갈래를 이 키로 바꿨다(17e §5-1). 클라이언트는 계산하지 않고 서버가 넘긴 값만 본다.
  */
-export function canEditTaskAsOwnerOrAuthor(
-  user: { id: string; role: string | null | undefined },
-  createdByUserId: string,
-  projectOwnerUserId: string | null,
-): boolean {
-  if (isOwnerOrPlatformDeveloper(user, createdByUserId)) return true;
-  return projectOwnerUserId !== null && projectOwnerUserId === user.id;
+export type TaskViewer = { id: string; canManageAny: boolean };
+
+export function canManageAnyTask(session: Pick<AppSession, "capabilities">): boolean {
+  return session.capabilities.includes("task.manage_any");
+}
+
+export function taskViewer(session: Pick<AppSession, "user" | "capabilities">): TaskViewer {
+  return { id: session.user.id, canManageAny: canManageAnyTask(session) };
 }
 
 /**
- * 작업 본문 · 일정 · 삭제 · 참여자 빼기 같은 「작성자만」 동작의 게이트. 플랫폼 개발자와 프로젝트 주인도
+ * 작성자 · `task.manage_any` 보유자(0-G G1) · **그 작업 프로젝트의 주인**(2026-10-28)이면 true.
+ * 프로젝트 주인은 나간 멤버가 쓴 할 일까지 고치고 · 완료하고 · 지운다 — 주인 없는 할 일이 남지 않게.
+ */
+export function canEditTaskAsOwnerOrAuthor(
+  viewer: TaskViewer,
+  createdByUserId: string,
+  projectOwnerUserId: string | null,
+): boolean {
+  if (isOwnerOrCanManageAny(viewer.id, createdByUserId, viewer.canManageAny)) return true;
+  return projectOwnerUserId !== null && projectOwnerUserId === viewer.id;
+}
+
+/**
+ * 작업 본문 · 일정 · 삭제 · 참여자 빼기 같은 「작성자만」 동작의 게이트. `task.manage_any` 보유자와 프로젝트 주인도
  * 통과한다(`canEditTaskAsOwnerOrAuthor`). 열 수 있는 작업(getTaskScope 범위) 안에서만 쓰인다.
  */
 export function canEditTaskCore(
-  session: Pick<AppSession, "user">,
+  session: Pick<AppSession, "user" | "capabilities">,
   task: Pick<TaskRecord, "createdByUserId" | "projectOwnerUserId">,
 ): boolean {
-  return canEditTaskAsOwnerOrAuthor(session.user, task.createdByUserId, task.projectOwnerUserId);
+  return canEditTaskAsOwnerOrAuthor(taskViewer(session), task.createdByUserId, task.projectOwnerUserId);
 }
 
 /**
  * 할 일을 지우거나(소프트 삭제) 되살릴 수 있는가 — 모바일 · 관리자 일괄 삭제 · 되살리기가 함께 쓴다(2026-11-25).
  *
- * `canEditTaskCore` 와 같은 사람(작성자 · 프로젝트 주인 · 개발자)이면서 **지금 열 수 있는 할 일**(`inScope`,
+ * `canEditTaskCore` 와 같은 사람(작성자 · 프로젝트 주인 · `task.manage_any`)이면서 **지금 열 수 있는 할 일**(`inScope`,
  * `getTaskScope` — 소프트 삭제된 행도 담는다)이어야 한다. 예외는 프로젝트가 없는 개인 할 일의 작성자뿐이다.
  * 예전엔 작성자면 범위를 건너뛰어, 프로젝트를 나간 사람이 그 프로젝트에 남긴 할 일을 지우고 되살렸다.
  */
 export function canDeleteOrRestoreTask(
-  user: { id: string; role: string | null | undefined },
+  viewer: TaskViewer,
   task: { createdByUserId: string; projectId: string | null; projectOwnerUserId: string | null },
   inScope: boolean,
 ): boolean {
-  if (!canEditTaskAsOwnerOrAuthor(user, task.createdByUserId, task.projectOwnerUserId)) return false;
-  if (!task.projectId && task.createdByUserId === user.id) return true;
+  if (!canEditTaskAsOwnerOrAuthor(viewer, task.createdByUserId, task.projectOwnerUserId)) return false;
+  if (!task.projectId && task.createdByUserId === viewer.id) return true;
   return inScope;
 }
 

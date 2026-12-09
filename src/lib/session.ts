@@ -1,12 +1,12 @@
 import { cache } from "react";
 import type { Capability, CapabilityEffect } from "@/config/capabilities";
-import { DEFAULT_ENABLED_FEATURES, FEATURE_KEYS, type FeatureKey } from "@/config/features";
+import { FEATURE_KEYS, type FeatureKey } from "@/config/features";
 import { defaultBottomNavTabIds } from "@/config/navigation";
 import type { AppMode } from "@/config/routes";
 import { defaultsToAdminSurface } from "@/config/roles";
 import type { Role } from "@/config/roles";
 import { computeCapabilities, isActiveOverrideRow } from "@/lib/capabilities-server";
-import { getDictionary, type Locale } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n";
 import {
   listSwitchableOrganizations,
   resolveActiveMembership,
@@ -35,7 +35,14 @@ export type SessionUser = {
   gender: ProfileGender | null;
   phoneNumber: string;
   preferredLanguage: Locale;
+  /** 이 회사에서의 **멤버십 역할** — 플랫폼 운영자라도 늘 멤버십 역할이다(0-G G1, 2026-12-08). 운영자 여부는 `platformOperator`. */
   role: Role;
+  /**
+   * 활성 플랫폼 운영자(`platform_admins.is_active`)인가 — 0-G G1 에서 역할과 떼어 낸 칸. 회사 권한이 아니라 플랫폼 일
+   * (회사 만들기 · 공지 「모든 회사」 · 버그 신고 처리 등)에만 쓴다. 회사 화면 게이트는 `capabilities` 만 본다.
+   * 설계: `docs/engineering/17-appendix/17e-0G.md` §5
+   */
+  platformOperator: boolean;
   preferredMode: AppMode;
   bottomNavTabs: string[];
   // 일일 보고서 생성기용 사용자별 오버라이드. 역할 확인과 결합됨
@@ -73,8 +80,12 @@ export type AppSession = {
   enabledFeatures?: readonly FeatureKey[];
 };
 
+/**
+ * 세션에 회사가 있는가 — 0-G G1(2026-12-08)부터 세션은 **늘 활성 회사 멤버십이 있을 때만** 만들어지므로 항상 true 다
+ * (예전 가짜 회사 "platform" 은 없앴다 — 멤버십 없는 운영자는 세션 없이 `/ops` 로 간다). 부르는 곳이 많아 함수는 남긴다.
+ */
 export function hasOrganizationContext(session: AppSession) {
-  return session.organization.id !== "platform";
+  return session.organization.id.length > 0;
 }
 
 type ActiveMembership = {
@@ -87,10 +98,6 @@ type ActiveMembership = {
 type CurrentOrganization = {
   id: string;
   name: string;
-};
-
-type ActivePlatformAdmin = {
-  role: Role;
 };
 
 export const mockSession: AppSession = {
@@ -107,6 +114,7 @@ export const mockSession: AppSession = {
     gender: "female",
     preferredLanguage: "ko",
     role: "office_admin",
+    platformOperator: false,
     preferredMode: "admin",
     bottomNavTabs: [...defaultBottomNavTabIds],
     canGenerateReport: true,
@@ -169,36 +177,34 @@ export const getCurrentAppSession = cache(
       return null;
     }
 
-    const platformAdmin: ActivePlatformAdmin | null = identity.platformAdminRole
-      ? { role: identity.platformAdminRole }
-      : null;
+    // 플랫폼 운영자 여부 — 역할과 섞지 않는다(0-G G1). 회사는 멤버십으로만 정한다.
+    const platformOperator = identity.platformAdminRole !== null;
     // 어느 회사인가 — 온보딩 도착과 같은 함수 하나로 정한다(PMS 0-B, `src/lib/active-organization.ts`).
     const resolved = resolveActiveMembership(identity);
     const membership = (resolved?.kind === "membership" ? resolved.membership : null) as ActiveMembership | null;
 
-    if (!membership && !platformAdmin) {
+    // 활성 회사 멤버십이 없으면 세션이 없다 — 운영자도 같다(0-G G1: 가짜 회사 "platform" 없음, 온보딩이 `/ops` 로 보낸다).
+    const embedded = membership?.organizations ?? null;
+    if (!membership || !embedded) {
       return null;
     }
 
     // 멤버십에 임베드해 함께 읽어 둔 조직. 별도 왕복이 없다. 회사 status 등 다른 칸은 싣지 않는다.
-    const embedded = membership?.organizations ?? null;
-    const organization: CurrentOrganization | null = embedded ? { id: embedded.id, name: embedded.name } : null;
+    const organization: CurrentOrganization = { id: embedded.id, name: embedded.name };
 
-    const role = (platformAdmin?.role ?? membership?.role) as Role;
-    const dictionary = getDictionary(profile.preferred_language);
+    // 역할은 늘 멤버십 역할(0-G G1) — 예전엔 운영자 역할(developer_super_admin)이 멤버십 역할을 덮어썼다.
+    const role = membership.role;
 
     // 유효 권한 — 역할 부여 + 개인 부여 − 개인 차단. 클라이언트가 스스로 계산하지 않도록 서버가
     // 한 번 계산해 실어 보낸다(`docs/engineering/14-permission-architecture.md` §5).
     //
-    // 조직 멤버십이 없으면(플랫폼 전용 계정) 개인 부여·차단이 붙을 자리가 없다. 그렇다고 비워 두면
-    // **개발자에게 사이드바 메뉴가 사라진다** — 권한 통과는 역할만으로 성립하기 때문이다.
-    // 그래서 그 경우에도 역할 기준으로 계산한다(부여·차단 없음).
+    // 운영자는 `platformOperator` 로 `platformBypass` 키를 통과한다 — DB `has_capability` 의 플랫폼 갈래와 같은 답(G2 에서 함께 끔).
     //
     // 실패해도 세션을 깨뜨리지 않는다 — 빈 목록은 「권한 없음」이고, 잘못 열어 주는 것보다 낫다.
     //
     // 행은 위 배치에서 이미 읽었다. 조직 스코프와 만료 판정만 여기서 한다.
     const activeOverrides = identity.overrides
-      .filter((row) => !membership || row.organization_id === membership.organization_id)
+      .filter((row) => row.organization_id === membership.organization_id)
       .filter((row) => isActiveOverrideRow(row))
       // DB 의 text 컬럼이라 값이 무엇이든 올 수 있다. 모르는 값은 부여로 보지 않는다 —
       // 「차단이 오히려 권한을 주던」 실패(2026-09-10 감사 ①)와 같은 방향의 실수를 막는다.
@@ -206,7 +212,7 @@ export const getCurrentAppSession = cache(
         permission_key: row.permission_key,
         effect: (row.effect === "deny" ? "deny" : "grant") as CapabilityEffect,
       }));
-    const capabilities = computeCapabilities(role, activeOverrides);
+    const capabilities = computeCapabilities(role, activeOverrides, platformOperator);
 
     // 컬럼이 없는 프로젝트(마이그레이션 전)에서는 기본값으로 둔다.
     const bottomNavTabs =
@@ -215,13 +221,10 @@ export const getCurrentAppSession = cache(
         : [...defaultBottomNavTabIds];
     const canGenerateReport = Boolean(profile.can_generate_report);
     // 회사별 기능 스위치(D11) — 회사가 정해진 뒤에만 읽는다(읽기 한 번, 요청당 캐시). 실패 규칙은 `src/lib/features.ts`.
-    const enabledFeatures = organization ? await getOrganizationFeatures(organization.id) : DEFAULT_ENABLED_FEATURES;
+    const enabledFeatures = await getOrganizationFeatures(organization.id);
 
     return {
-      organization: organization ?? {
-        id: "platform",
-        name: dictionary.session.platformOrganization,
-      },
+      organization,
       user: {
         id: user.id,
         name: profile.name,
@@ -231,6 +234,7 @@ export const getCurrentAppSession = cache(
         phoneNumber: profile.phone_number,
         preferredLanguage: profile.preferred_language,
         role,
+        platformOperator,
         // 기본 도착 화면(현장 역할 → mobile, admin 에도 접근 가능하더라도).
         preferredMode: defaultsToAdminSurface(role) ? "admin" : "mobile",
         bottomNavTabs,

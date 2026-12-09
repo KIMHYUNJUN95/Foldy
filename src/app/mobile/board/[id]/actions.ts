@@ -13,7 +13,7 @@ import {
   searchMentionableMembers,
   validateMentionTargets,
 } from "@/lib/board-queries";
-import { canPinBoardPosts, isPlatformDeveloper } from "@/config/roles";
+import { canPinBoardPosts } from "@/config/roles";
 import { BOARD_MAX_FILES, BOARD_MAX_IMAGES, normalizeBoardTags } from "@/lib/board";
 import type { AvatarColor, FileAttachment } from "@/components/board/board-types";
 import type { Database, Json } from "@/types/database";
@@ -515,7 +515,7 @@ type UpdateBoardPostInput = {
   isPinned?: boolean;
 };
 
-/** 게시글 수정. 작성자만 가능(플랫폼 개발자는 모든 게시글 수정 가능, 2026-10-23). 고정 플래그 수정 가능(pinned_at/by 와 일관되게 유지). */
+/** 게시글 수정. 작성자 또는 회사 권한 키 `board.edit_any`(대표 · 전무 기본 · 개인 부여 — 0-G G1, 예전 개발자 갈래). 고정 플래그 수정 가능(pinned_at/by 와 일관되게 유지). */
 export async function updateBoardPost(
   postId: string,
   input: UpdateBoardPostInput,
@@ -525,7 +525,7 @@ export async function updateBoardPost(
 
   const post = await loadPostMeta(postId, session.organization.id);
   if (!post) return { error: "not_found" };
-  if (post.created_by_user_id !== session.user.id && !isPlatformDeveloper(session.user.role)) {
+  if (post.created_by_user_id !== session.user.id && !session.capabilities.includes("board.edit_any")) {
     return { error: "forbidden" };
   }
 

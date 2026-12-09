@@ -84,7 +84,7 @@ export function MobileUsersList({
           {m.isSelf ? <span className="me">{c.selfChip}</span> : null}
         </span>
         <span className="muw-rm">
-          {[m.isDeveloper ? c.devRole : roleLabel(m.role), m.status === "active" ? null : c.statusInactive]
+          {[roleLabel(m.role), m.status === "active" ? null : c.statusInactive]
             .filter(Boolean)
             .join(" · ")}
         </span>

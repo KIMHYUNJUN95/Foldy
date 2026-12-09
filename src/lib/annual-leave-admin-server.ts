@@ -53,24 +53,6 @@ function daysBetweenISO(fromIso: string, toIso: string): number {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
 }
 
-// 플랫폼 슈퍼 관리자(developer_super_admin)는 어떤 조직 역할보다 높다. 관리자 표에서는
-// 그들을 우연한 멤버십 역할이 아니라 플랫폼 역할("개발자")로 보여 준다
-// (예: owner/"대표"). 세션이 역할을 정하는 다른 모든 곳과 같다.
-const PLATFORM_ADMIN_ROLE = "developer_super_admin";
-
-async function platformAdminIdSet(
-  service: ReturnType<typeof getSupabaseServiceClient>,
-  userIds: string[],
-): Promise<Set<string>> {
-  if (userIds.length === 0) return new Set();
-  const { data } = await service
-    .from("platform_admins")
-    .select("user_id")
-    .eq("is_active", true)
-    .in("user_id", userIds);
-  return new Set(((data ?? []) as { user_id: string }[]).map((r) => r.user_id));
-}
-
 export type LeaveApplicantOption = { id: string; name: string };
 
 /** 신청 예정자의 잔여 스냅샷 — 신청 모달의 실시간 "잔여 영향" 미리 보기에 쓴다.
@@ -93,7 +75,6 @@ export async function getApplicantLeaveSummary(
   userId: string,
 ): Promise<ApplicantLeaveSummary | null> {
   // 남의 입사일 · 잔여는 결재자만 본다(2026-10-28 보안 점검). 본인 것은 누구나.
-  if (session.organization.id === "platform") return null;
   if (userId !== session.user.id && !(await isSessionLeaveApprover(session))) return null;
 
   const service = getSupabaseServiceClient();
@@ -229,7 +210,6 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
   const userIds = [...new Set(members.map((m) => m.user_id))];
   if (userIds.length === 0) return [];
   const roleByUser = new Map(members.map((m) => [m.user_id, m.role]));
-  const devIds = await platformAdminIdSet(service, userIds);
 
   const [profRes, baseRes, reqData] = await Promise.all([
     service.from("profiles").select("id, name, hire_date").in("id", userIds),
@@ -307,7 +287,8 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
       name,
       initial: Array.from(name)[0] ?? "?",
       bg: avatarBgFor(userId),
-      role: devIds.has(userId) ? PLATFORM_ADMIN_ROLE : roleByUser.get(userId) ?? null,
+      // 운영자도 멤버십 역할 그대로(0-G G-D1 — 예전 「개발자」 표시 없앰).
+      role: roleByUser.get(userId) ?? null,
       hireDate,
       usedBase: used.base,
       usedBonus: used.bonus,

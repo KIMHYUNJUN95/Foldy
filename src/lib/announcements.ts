@@ -11,7 +11,7 @@ type OrgRoleMap = Map<string, OrganizationRole>;
 
 /**
  * target_scope / target_roles 기준으로 사용자에게 보이는 공지만 반환한다.
- * 플랫폼 관리자(developer_super_admin)는 모든 필터를 건너뛴다.
+ * 플랫폼 운영자(`session.user.platformOperator`, 0-G G1 — 예전 developer_super_admin 역할)는 모든 필터를 건너뛴다.
  * 전체 대상 공지는 멤버십이 있으면 충분하다.
  * 역할 대상 공지는 해당 조직에서의 사용자 역할이 target_roles 에 있어야 한다.
  */
@@ -160,7 +160,7 @@ function withAnnouncementMeta(
 }
 
 export async function getVisibleAnnouncements(session: AppSession) {
-  if (session.organization.id === "platform") {
+  if (!session.organization.id) {
     return [] as AnnouncementReaderItem[];
   }
 
@@ -188,7 +188,7 @@ export async function getVisibleAnnouncements(session: AppSession) {
 }
 
 export async function getHomeImportantAnnouncement(session: AppSession) {
-  if (session.organization.id === "platform") {
+  if (!session.organization.id) {
     return null;
   }
 
@@ -215,7 +215,7 @@ export async function getHomeImportantAnnouncement(session: AppSession) {
  * 실패하면 빈 목록 — 홈을 막지 않는다.
  */
 export async function getHomePopupAnnouncements(session: AppSession) {
-  if (session.organization.id === "platform") return [];
+  if (!session.organization.id) return [];
   try {
     const supabase = await getSupabaseServerClient();
     const { data } = await supabase
@@ -263,7 +263,7 @@ export async function getVisibleAnnouncementById(
   session: AppSession,
   id: string,
 ) {
-  if (session.organization.id === "platform") {
+  if (!session.organization.id) {
     return null;
   }
 

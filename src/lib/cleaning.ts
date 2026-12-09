@@ -52,11 +52,9 @@ export function isCleaningTaskKey(
   return (cleaningTaskKeys as readonly string[]).includes(value);
 }
 
+/** 모바일 청소 화면 — 현장 역할 + 대표 · 전무. 0-G G1: 세션 역할은 늘 멤버십 역할이라 예전 개발자 갈래는 뺐다. */
 export function canAccessMobileCleaning(role: string) {
-  return (
-    role === "developer_super_admin" ||
-    canAccessFieldOperations(role as Role)
-  );
+  return canAccessFieldOperations(role as Role);
 }
 
 export function getCleaningOperatingDateKey(date = new Date()) {

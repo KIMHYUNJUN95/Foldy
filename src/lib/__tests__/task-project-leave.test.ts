@@ -19,7 +19,8 @@ import { countOpenTasksByAuthor } from "@/lib/projects";
 
 const ME = "u-me";
 const OWNER = "u-owner";
-const DEV = { id: "u-dev", role: "developer_super_admin" };
+// 0-G G1: 예전 개발자 갈래 → task.manage_any(viewer.canManageAny).
+const MANAGER = { id: "u-dev", canManageAny: true };
 
 describe("buildTaskScope", () => {
   it("멤버가 아닌 프로젝트의 내 author 행은 범위에서 뺀다", () => {
@@ -55,16 +56,16 @@ describe("buildTaskScope", () => {
 });
 
 describe("canEditTaskAsOwnerOrAuthor / canEditTaskCore", () => {
-  const me = { id: ME, role: "office_admin" };
+  const me = { id: ME, canManageAny: false };
 
   it("작성자는 고칠 수 있다", () => {
     expect(canEditTaskAsOwnerOrAuthor(me, ME, null)).toBe(true);
   });
 
   it("프로젝트 주인은 남(나간 멤버 포함)이 쓴 할 일도 고칠 수 있다", () => {
-    expect(canEditTaskAsOwnerOrAuthor({ id: OWNER, role: "office_admin" }, ME, OWNER)).toBe(true);
+    expect(canEditTaskAsOwnerOrAuthor({ id: OWNER, canManageAny: false }, ME, OWNER)).toBe(true);
     expect(
-      canEditTaskCore({ user: { id: OWNER, role: "office_admin" } } as never, {
+      canEditTaskCore({ user: { id: OWNER, role: "office_admin" }, capabilities: [] } as never, {
         createdByUserId: ME,
         projectOwnerUserId: OWNER,
       }),
@@ -76,8 +77,8 @@ describe("canEditTaskAsOwnerOrAuthor / canEditTaskCore", () => {
     expect(canEditTaskAsOwnerOrAuthor(me, "u-other", null)).toBe(false);
   });
 
-  it("플랫폼 개발자는 그대로 통과한다", () => {
-    expect(canEditTaskAsOwnerOrAuthor(DEV, "u-other", null)).toBe(true);
+  it("task.manage_any 가 있으면 남의 할 일도 통과한다", () => {
+    expect(canEditTaskAsOwnerOrAuthor(MANAGER, "u-other", null)).toBe(true);
   });
 });
 

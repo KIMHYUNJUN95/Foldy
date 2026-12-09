@@ -41,7 +41,7 @@ export type InviteResult = { ok: true } | { ok: false; error: InviteError };
 type InviteInsert = Database["public"]["Tables"]["invite_codes"]["Insert"];
 
 /**
- * 지금 세션 조직의 코드만 만들기 · 켜기/끄기 · 삭제(PMS 0-F 3단계). 조직 없는 플랫폼(개발자) 세션은 셋 다 거절 —
+ * 지금 세션 조직의 코드만 만들기 · 켜기/끄기 · 삭제(PMS 0-F 3단계). 조직 없는 세션은 셋 다 거절 —
  * 화면도 그 세션엔 목록 · 만들기를 비우고 「회사를 고른 뒤 관리」 안내만 보인다(만들 수만 있고 끄기 · 지우기를
  * 못 하는 반쪽 상태를 막는다). 개발자는 회사를 골라 들어간 뒤 그 회사 세션으로 관리한다.
  */
@@ -49,9 +49,9 @@ function inviteOrgAllowed(actor: InviteActor, organizationId: string): boolean {
   return actor.sessionOrganizationId !== null && actor.sessionOrganizationId === organizationId;
 }
 
-/** 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 대표 · 전무 · 개발자는 전부, 그 밖은 오피스 관리자 아래만. */
+/** 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 대표 · 전무는 전부, 그 밖은 오피스 관리자 아래만(0-G G1: 개발자 갈래 삭제). */
 export function selectableInviteRoles(role: Role): OrganizationRole[] {
-  const top = role === "developer_super_admin" || role === "owner" || role === "senior_managing_director";
+  const top = role === "owner" || role === "senior_managing_director";
   return INVITE_DEFAULT_ROLES.filter(
     (candidate) => top || (officeAdminAssignableRoles as readonly OrganizationRole[]).includes(candidate),
   );
@@ -59,11 +59,10 @@ export function selectableInviteRoles(role: Role): OrganizationRole[] {
 
 /**
  * 그 **조직에서** 줄 수 있는 기본 역할 — 서버 판정용(2026-10-26 버그 수정). 세션 역할은 다른 조직 것일 수 있어서
- * (A 조직 대표 · B 조직 오피스 관리자), B 조직 초대에 대표용 역할 목록이 열렸다. 개발자가 아니면 그 조직의 활성 멤버십
- * 역할로 본다(`isTopAdminInOrg` 와 같은 방식).
+ * (A 조직 대표 · B 조직 오피스 관리자), B 조직 초대에 대표용 역할 목록이 열렸다. 늘 그 조직의 활성 멤버십 역할로 본다
+ * (`isTopAdminInOrg` 와 같은 방식). 0-G G1: 예전 개발자 갈래는 없앴다 — 운영자도 그 회사 멤버십 역할대로.
  */
 export async function selectableInviteRolesInOrg(actor: InviteActor, organizationId: string): Promise<OrganizationRole[]> {
-  if (actor.role === "developer_super_admin") return selectableInviteRoles(actor.role);
   const { data } = await getSupabaseServiceClient()
     .from("memberships")
     .select("role")
@@ -262,15 +261,13 @@ export async function deleteInviteCodeAs(
 type OrganizationRow = Database["public"]["Tables"]["organizations"]["Row"];
 
 /**
- * 초대를 만들 수 있는 조직 — 개발자는 전부, 그 밖은 대표 · 전무인 조직(2026-10-20)이나 `user.manage` 를 위임받은 조직. 액션 게이트 `actorCanManageUsersInOrg` 와 같은
- * 판정이라 조직 선택기 · 페이지 접근 · 서버 액션이 서로 어긋나지 않는다.
+ * 초대를 만들 수 있는 조직 — 내가 **활성 멤버인 회사** 중 사용자를 관리할 수 있는 곳만: 대표 · 전무(2026-10-20), `user.manage` 를
+ * 위임받은 곳, 또는 그 회사 활성 멤버인 플랫폼 운영자(0-G G1 재검토 3 — 예전 운영자 「모든 회사」 갈래 없앰, G-D1 고침).
+ * 판정은 `actorCanManageUsersInOrg`(멤버십 · `platform_admins` 를 서버에서 읽어 `canManageUsersInOrg`) — 메뉴 · 페이지 문 ·
+ * 서버 액션과 같은 함수라 서로 어긋나지 않는다. 멤버십 없는 운영자는 빈 목록.
  */
 export async function listManageableOrganizations(userId: string, role: string): Promise<OrganizationRow[]> {
   const service = getSupabaseServiceClient();
-  if (role === "developer_super_admin") {
-    const { data } = await service.from("organizations").select("id, name, slug, status, created_at, updated_at").order("created_at", { ascending: false });
-    return (data ?? []) as OrganizationRow[];
-  }
   const { data: membershipData } = await service.from("memberships").select("organization_id").eq("user_id", userId).eq("status", "active");
   const organizationIds: string[] = [];
   for (const membership of (membershipData ?? []) as { organization_id: string }[]) {

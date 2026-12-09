@@ -99,16 +99,6 @@ export type AdminDashboardData = {
   buildingMap: DashboardBuildingMap | null;
 };
 
-const EMPTY: AdminDashboardData = {
-  ops: { occupiedRooms: 0, totalRooms: 0, checkIns: 0, checkOuts: 0, cleaningInProgress: 0, openRequests: 0 },
-  cleaning: [],
-  queue: [],
-  notices: [],
-  todos: [],
-  reservations: { checkIns: [], checkOuts: [] },
-  buildingMap: null,
-};
-
 async function safe<T>(label: string, run: () => Promise<T>, fallback: T): Promise<T> {
   try {
     return await run();
@@ -143,8 +133,6 @@ function countToday(source: BuildingMapSource | null, today: string) {
 }
 
 export async function getAdminDashboard(session: AppSession): Promise<AdminDashboardData> {
-  if (session.organization.id === "platform") return EMPTY;
-
   const today = getCleaningOperatingDateKey();
   const dictionary = getDictionary(session.user.preferredLanguage);
   const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);

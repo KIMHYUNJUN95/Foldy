@@ -79,7 +79,7 @@ export default async function AdminSalesCalendarSettingsPage({ searchParams }: P
         <SettingsSubnav
           active="sales-calendar"
           settings={settings}
-          showOrganization={session.user.role === "developer_super_admin"}
+          showOrganization={session.user.platformOperator}
           showPayroll={session.capabilities.includes("payroll.manage")}
           showAttendance={session.capabilities.includes("attendance.settings")}
           showIntegrations={canOpenIntegrationsSettings(session)}

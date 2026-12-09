@@ -7,7 +7,7 @@ describe("directoryRoleTag", () => {
     const d = getDictionary(locale);
     const roles = d.roles as Record<string, string>;
     const short = { fieldManager: d.mobile.directory.roleTagFieldManager, partLeader: d.mobile.directory.roleTagPartLeader };
-    const tag = (role: string) => directoryRoleTag(role, roles[role], false, short);
+    const tag = (role: string) => directoryRoleTag(role, roles[role], short);
 
     it(`${locale}: 아르바이트는 묶음 이름과 같아 숨김, 리더 · 현장 관리자는 짧은 말`, () => {
       expect(tag("part_time_staff")).toBe("");
@@ -22,8 +22,4 @@ describe("directoryRoleTag", () => {
       expect(tag("office_admin")).toBe(roles.office_admin);
     });
   }
-
-  it("개발자 표시처럼 기본 이름이 아니면 그대로", () => {
-    expect(directoryRoleTag("part_time_staff", "Developer", true, { fieldManager: "M", partLeader: "L" })).toBe("Developer");
-  });
 });

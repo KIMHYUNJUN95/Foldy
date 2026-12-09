@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { Capability } from "@/config/capabilities";
-import { isPlatformDeveloper } from "@/config/roles";
 import { REQUEST_IMAGE_USER_FOLDERS } from "@/lib/request-image-folders";
 import { requestImagesOwnedBy } from "@/lib/request-image-owners";
 import { getCurrentAppSession } from "@/lib/session";
@@ -237,7 +236,7 @@ export async function GET(request: NextRequest) {
     if (error || !data) return status(403);
     const allowed =
       data.reported_by_user_id === userId ||
-      isPlatformDeveloper(session.user.role) ||
+      session.user.platformOperator || // 버그 신고 처리는 운영자 일(0-G G-D6)
       session.capabilities.includes("bug.review");
     if (!allowed) return status(403);
   }

@@ -44,3 +44,30 @@ export function exceedsSuggestionLimit(value: string, max: number): boolean {
   // 입력 칸 maxLength 와 같은 UTF-16 길이로 센다(그림 문자는 2칸) — 화면이 막는 곳과 서버가 막는 곳을 같게.
   return value.length > max;
 }
+
+// ── 0-G G1(2026-12-08): 예전 「플랫폼 개발자」 갈래 → 회사 권한 키 `suggestion.manage_any`(대표 · 전무 기본 · 개인 부여). 17e §5-1.
+type SuggestionViewer = { user: { id: string }; capabilities: readonly string[] };
+
+/** 회사의 모든 건의를 받는 사람 자리에서 보고 상태를 바꿀 수 있는지. */
+export function canManageAnySuggestion(session: Pick<SuggestionViewer, "capabilities">): boolean {
+  return session.capabilities.includes("suggestion.manage_any");
+}
+
+/** 지금 이 제안의 참여자(작성자 · 받는 사람 · 참조)이거나 `suggestion.manage_any` 를 가졌는지. */
+export function isSuggestionParticipant(
+  session: SuggestionViewer,
+  participants: { authorId: string; recipientId: string; referenceIds: readonly string[] },
+): boolean {
+  const uid = session.user.id;
+  return (
+    uid === participants.authorId ||
+    uid === participants.recipientId ||
+    participants.referenceIds.includes(uid) ||
+    canManageAnySuggestion(session)
+  );
+}
+
+/** 상태 변경 — 받는 사람만, 또는 `suggestion.manage_any`. */
+export function canChangeSuggestionStatus(session: SuggestionViewer, recipientUserId: string | null): boolean {
+  return canManageAnySuggestion(session) || (!!recipientUserId && recipientUserId === session.user.id);
+}

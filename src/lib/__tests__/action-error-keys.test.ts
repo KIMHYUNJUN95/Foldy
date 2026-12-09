@@ -41,13 +41,13 @@ const ACTION_NAMESPACES: { file: string; namespace: string }[] = [
 
 /**
  * 소스에서 실패 사유 키를 뽑는다. 두 가지 표기를 모두 본다:
- *   redirect("/path?error=some_key")   ·   redirectWithError("some_key")
+ *   redirect("/path?error=some_key")   ·   redirectWithError("some_key")   ·   onboardingError("some_key", next)
  * 값이 변수인 경우(`?error=${key}`)는 정적으로 알 수 없어 건너뛴다.
  */
 function emittedErrorKeys(source: string): string[] {
   const keys = new Set<string>();
   for (const m of source.matchAll(/[?&]error=([a-z][a-z0-9_]*)/g)) keys.add(m[1]);
-  for (const m of source.matchAll(/redirectWithError\(\s*"([a-z][a-z0-9_]*)"/g)) keys.add(m[1]);
+  for (const m of source.matchAll(/(?:redirectWithError|onboardingError)\(\s*"([a-z][a-z0-9_]*)"/g)) keys.add(m[1]);
   return [...keys].sort();
 }
 

@@ -219,11 +219,13 @@ describe("권한", () => {
     expect((await listCheckinDevices()).ok).toBe(false);
   });
 
-  it("기본은 대표 · 전무 · 개발자, 사무실 직원은 개인 부여 뒤에만(AC-08)", () => {
+  it("기본은 대표 · 전무(운영자는 platformOperator 로), 사무실 직원은 개인 부여 뒤에만(AC-08)", () => {
     for (const capability of ["checkin.view", "checkin.documents", "checkin.manage"] as const) {
-      for (const role of ["owner", "senior_managing_director", "developer_super_admin"] as const) {
+      for (const role of ["owner", "senior_managing_director"] as const) {
         expect(evaluateCapability({ capability, role, granted: false, denied: false })).toBe(true);
       }
+      // 0-G G1: 운영자는 역할이 아니라 platformOperator 칸으로 통과(G2 까지).
+      expect(evaluateCapability({ capability, role: "staff", granted: false, denied: false, platformOperator: true })).toBe(true);
       for (const role of ["office_admin", "cs_staff", "field_manager", "staff", "part_time_staff"] as const) {
         expect(evaluateCapability({ capability, role, granted: false, denied: false })).toBe(false);
         expect(evaluateCapability({ capability, role, granted: true, denied: false })).toBe(true);

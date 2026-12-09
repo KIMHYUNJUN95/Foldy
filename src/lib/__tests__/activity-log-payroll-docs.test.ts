@@ -23,7 +23,10 @@ vi.mock("@/lib/payroll-bank-server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/payroll-bank-server")>()),
   loadBankHistory: async () => [],
 }));
-vi.mock("@/lib/staff-documents/review-access", () => ({ canReviewStaffDocuments: async () => true }));
+vi.mock("@/lib/staff-documents/review-access", () => ({
+  canReviewStaffDocuments: async () => true,
+  canReviewStaffDocumentOf: async (s: { user: { id: string } }, subject: string) => subject !== s.user.id && true,
+}));
 vi.mock("@/lib/staff-documents/roster-server", () => ({
   loadUploadTarget: async () => ({ userId: MEMBER, name: "Lee", kind: "my_number_card", nameEn: "", nameJa: "リー", birthDate: "1990-01-01" }),
 }));

@@ -5,7 +5,7 @@ import { NATIVE_AUTH_CALLBACK } from "@/lib/native-app";
 import { redirect } from "next/navigation";
 import { isLocale, type Locale } from "@/lib/i18n";
 import { getDeviceSurfaceFromHeaders, type DeviceSurface } from "@/lib/mobile-device";
-import { getOnboardingState } from "@/lib/onboarding";
+import { getOnboardingState, readyDestination } from "@/lib/onboarding";
 import {
   defaultPathForSurface,
   normalizeNextPathForSurface,
@@ -315,7 +315,7 @@ export async function signInWithEmailPassword(formData: FormData) {
 
   // state.status === "ready"
   await logLoginSucceeded("password");
-  redirect(next || normalizePathForSurface(state.redirectTo, surface));
+  redirect(readyDestination(state, next, (path) => normalizePathForSurface(path, surface)));
 }
 
 /**

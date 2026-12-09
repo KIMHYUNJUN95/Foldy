@@ -342,9 +342,9 @@ export function AdminTasksConsole({
   const { toast, showToast, dismiss } = useAdminToast();
 
   const meId = data.me.id;
-  // 플랫폼 개발자는 남의 작업 · 프로젝트도 작성자처럼 고친다(2026-10-23, 서버 canEditTaskCore · project.viewerCanManage 와 같은 규칙).
-  // isPlatformDeveloper() 와 같은 판정. 여기서 함수를 부르면 React Compiler 가 이 컴포넌트의 수동 메모를 못 지켜 최적화를 건너뛴다(린트 오류) — 그래서 비교를 그대로 쓴다.
-  const meIsDeveloper = data.me.role === "developer_super_admin";
+  // `task.manage_any` 를 가진 사람은 남의 작업 · 프로젝트도 작성자처럼 고친다(0-G G1 — 예전 개발자 갈래, 서버 canEditTaskCore ·
+  // project.viewerCanManage 와 같은 규칙). 값은 서버가 세션 권한으로 정해 넘긴다(`getAdminTasksData`).
+  const meCanManageAny = data.me.canManageAny;
   // 도쿄 운영 날짜. 콘솔을 연 채 도쿄 자정을 넘겨도 오늘/내일/
   // 지연이 새로고침 없이 넘어가도록 계속 최신으로 유지한다 (1분마다 + 포커스/가시성 변경 시 확인).
   const [today, setToday] = useState(() => tokyoToday());
@@ -2832,7 +2832,7 @@ export function AdminTasksConsole({
     if (!summary) return null;
     // summary.members 는 owner(=createdByUserId) 행을 이미 포함한다 — Set 으로 합쳐 dedup(멤버 4명 버그).
     const memberIds = Array.from(new Set([summary.createdByUserId, ...summary.members.map((mem) => mem.userId)]));
-    const canManage = summary.viewerRole === "owner" || summary.createdByUserId === meId || meIsDeveloper;
+    const canManage = summary.viewerRole === "owner" || summary.createdByUserId === meId || meCanManageAny;
     const pd = projectDetail && projectDetail.id === projectId ? projectDetail : null;
     const sections =
       pd?.sections && pd.sections.length > 0 ? pd.sections : [{ id: "__default", title: dict.dpTask, sortOrder: 0 }];
@@ -3624,7 +3624,7 @@ export function AdminTasksConsole({
     // 편집 · 삭제 단추를 보일지. 「누가 지시했나」 같은 표시는 실제 작성자(ownTask)로 가른다.
     // 프로젝트 주인도 멤버 할 일을 고친다(2026-10-28, 서버 canEditTaskCore 와 같은 규칙).
     const ownerOfProject = !!t.projectOwnerUserId && t.projectOwnerUserId === meId;
-    const mine = ownTask || meIsDeveloper || ownerOfProject;
+    const mine = ownTask || meCanManageAny || ownerOfProject;
     const proj = t.projectId ? projById.get(t.projectId) : null;
     const d = dueDateOf(t) ?? t.scheduledDate ?? null;
     const trng = timeRange(t.timeLabel, t.durationMinutes);
@@ -4536,7 +4536,7 @@ export function AdminTasksConsole({
   function RowMenu({ p }: { p: RowMenuPop }) {
     const t = tasks.find((x) => x.id === p.taskId);
     if (!t) return null;
-    const mine = isMine(t, meId) || meIsDeveloper || (!!t.projectOwnerUserId && t.projectOwnerUserId === meId);
+    const mine = isMine(t, meId) || meCanManageAny || (!!t.projectOwnerUserId && t.projectOwnerUserId === meId);
     const close = () => setPop(null);
     return (
       <div className="pop menu">
@@ -4615,7 +4615,7 @@ export function AdminTasksConsole({
           </Link>
         )}
         {/* "관리함으로" = 프로젝트에서 빼기. 비프로젝트 작업은 이미 관리함이라 프로젝트 작업에만 노출. */}
-        {t.projectId && (isMine(t, meId) || meIsDeveloper) && (
+        {t.projectId && (isMine(t, meId) || meCanManageAny) && (
           <button
             className="mitem"
             onClick={() => {

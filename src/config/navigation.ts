@@ -40,6 +40,8 @@ import {
 import type { ComponentType, SVGProps } from "react";
 import { hasAdminWebAccess, type Capability } from "@/config/capabilities";
 import { sessionHasFeature, type FeatureKey } from "@/config/features";
+import type { Role } from "@/config/roles";
+import { canManageUsersInOrg } from "@/lib/user-management-gate";
 import {
   getLocalizedText,
   localizedNavigationLabels,
@@ -318,8 +320,8 @@ export const mobileSidebarNavigation = [
     href: "/mobile/directory",
     icon: Users,
   },
-  // 사용자 관리(2026-10-20) — 데스크톱 `/admin/users` 의 모바일판(멤버 · 권한 · 초대코드). 대시보드 메뉴와 같은 키
-  // `user.manage`(개발자 + 위임받은 사람)로만 보인다. See docs/product/17-user-profile-directory.md → 「모바일 사용자 관리」.
+  // 사용자 관리(2026-10-20) — 데스크톱 `/admin/users` 의 모바일판(멤버 · 권한 · 초대코드). 대시보드 메뉴와 같은 판정
+  // `canManageUsersInOrg`(대표 · 전무 · 위임받은 사람 · 그 회사 활성 멤버인 운영자 — 화면 문 · 액션과 같은 함수)로만 보인다. See docs/product/17-user-profile-directory.md → 「모바일 사용자 관리」.
   {
     id: "users",
     label: localizedNavigationLabels.mobile.users,
@@ -406,6 +408,30 @@ export function canSeeNavItem(item: object, capabilities: readonly string[] | nu
   return [capability, ...(orCapabilities ?? [])].some((key) => capabilities?.includes(key));
 }
 
+/** 메뉴 판정에 쓰는 세션 조각 — 셸은 `AppSession` 을 그대로 넘긴다. `user` 가 없으면(옛 · 테스트) 권한 키만 본다. */
+type NavGateSession = {
+  capabilities: readonly string[];
+  enabledFeatures?: readonly FeatureKey[];
+  user?: { role: Role; platformOperator: boolean };
+} | null | undefined;
+
+/**
+ * 권한 키 판정 + 사용자 관리 줄(`user.manage`)은 화면 문 · 서버 액션과 **같은 순수 판정** `canManageUsersInOrg` 로(0-G G1 항목 9, 안 C) —
+ * 세션 회사 멤버십 역할 + 운영자 여부 + 부여 상태. 세션에는 개인 부여만 따로 없어서 capabilities 에 키가 있음을 부여 상태로 넘긴다
+ * (역할 기본 · 개인 부여 − 차단의 최종값이라 같은 답). 운영자는 세션 회사가 늘 활성 멤버 회사라(G1) 메뉴가 보인다.
+ */
+function canSeeGatedNavItem(item: object, session: NavGateSession): boolean {
+  const { capability } = item as { capability?: Capability };
+  if (capability === "user.manage" && session?.user) {
+    return canManageUsersInOrg({
+      orgRole: session.user.role,
+      granted: session.capabilities.includes("user.manage"),
+      platformOperator: session.user.platformOperator,
+    });
+  }
+  return canSeeNavItem(item, session?.capabilities);
+}
+
 /**
  * 모바일 셸 메뉴(사이드 · 하단 탭 · 탭 편집 후보) 공용 필터 — 권한 키 + (해당 항목이면) 관리자 웹.
  * 페이지 문이 같은 함수를 쓰면 메뉴와 문이 갈라지지 않는다. UX 필터일 뿐(실제 차단은 페이지 · 서버 액션 · RLS).
@@ -416,12 +442,12 @@ export function canSeeMobileNavItem(item: { id: string }, session: MobileNavSess
   return canSeeMobileNavEntry(item, session);
 }
 
-type MobileNavSession = { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined;
+type MobileNavSession = NavGateSession;
 
 /** 항목 하나(합친 메뉴를 모르는) 판정 — 권한 키 + 기능 스위치 + 관리자 웹 전용 항목. */
 function canSeeMobileNavEntry(item: { id: string }, session: MobileNavSession): boolean {
   return (
-    canSeeNavItem(item, session?.capabilities) &&
+    canSeeGatedNavItem(item, session) &&
     canSeeFeatureNavItem(item, session) &&
     (!isMobileOpsAdminNavItem(item.id) || hasAdminWebAccess(session))
   );
@@ -747,7 +773,7 @@ export const adminNavigation = [
   },
   {
     id: "users",
-    // 원래부터 「지정된 개인만」인 화면이다(기본은 플랫폼 개발자, 개발자가 개인에게 위임).
+    // 대표 · 전무 기본 + 개인 위임 + 그 회사 활성 멤버인 운영자 — 판정은 `canManageUsersInOrg`(화면 문 · 액션과 같은 함수, 0-G G1).
     // 2026-09-10 이전에는 전원에게 메뉴가 보이고 누르면 튕겼다.
     capability: "user.manage",
     label: localizedNavigationLabels.admin.users,
@@ -940,7 +966,7 @@ export const adminNavSections = {
 
 export type AdminSectionId = keyof typeof adminNavSections;
 
-type AdminNavSession = { capabilities: readonly string[]; enabledFeatures?: readonly FeatureKey[] } | null | undefined;
+type AdminNavSession = NavGateSession;
 
 function isAdminSectionId(id: string): id is AdminSectionId {
   return Object.hasOwn(adminNavSections, id);
@@ -963,7 +989,7 @@ const ADMIN_SECTION_SOLO_ITEMS: Readonly<Record<string, Pick<NavigationItem, "la
  * 이건 UX 다. 실제 차단은 화면 · 서버 액션 · RLS.
  */
 export function canSeeAdminNavItem(item: NavigationItem, session: AdminNavSession): boolean {
-  if (!canSeeNavItem(item, session?.capabilities) || !canSeeFeatureNavItem(item, session)) return false;
+  if (!canSeeGatedNavItem(item, session) || !canSeeFeatureNavItem(item, session)) return false;
   return !isAdminSectionId(item.id) || visibleAdminSectionTabs(item.id, session).length > 0;
 }
 

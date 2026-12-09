@@ -42,7 +42,7 @@ type Service = ReturnType<typeof getSupabaseServiceClient>;
  * `attendance.manage`(출퇴근 · 정정 · 수기 입력) · `payroll.view`(금액 보기) · `payroll.manage`(마감 · 추가수당) ·
  * `wages.manage`(시급 · 고용형태) · `transport.manage`(교통비). 역할이 기본 틀이고 대표 · 전무 · 개발자가 사람마다 켜고 끈다.
  *
- * 플랫폼 개발자는 `developer_super_admin` 역할로 판정한다(`platformBypass`). `cache()` — 한 화면이 여러 번 부른다.
+ * 플랫폼 운영자는 멤버십 역할 + `platformOperator` 로 판정한다(0-G G1 · `platformBypass`). `cache()` — 한 화면이 여러 번 부른다.
  */
 export async function attendanceCapabilities(
   _service: Service,
@@ -63,6 +63,7 @@ export async function attendanceCan(
 
 export type AttendanceCapability =
   | "attendance.manage"
+  | "attendance.correction_takeover"
   | "payroll.view"
   | "payroll.manage"
   | "payroll.approve"

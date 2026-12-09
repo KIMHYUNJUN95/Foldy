@@ -79,6 +79,8 @@ insert into public.capability_roles (capability, role) values
   ('maintenance_status_change', 'office_admin'::organization_role),
   ('maintenance_status_change', 'cs_staff'::organization_role),
   ('maintenance_status_change', 'field_manager'::organization_role),
+  ('property_room_manage', 'owner'::organization_role),
+  ('property_room_manage', 'senior_managing_director'::organization_role),
   ('can_generate_report', 'owner'::organization_role),
   ('can_generate_report', 'senior_managing_director'::organization_role),
   ('can_generate_report', 'office_admin'::organization_role),
@@ -90,7 +92,10 @@ insert into public.capability_roles (capability, role) values
   ('ops_calendar.write', 'senior_managing_director'::organization_role),
   ('room_links.access', 'owner'::organization_role),
   ('room_links.access', 'senior_managing_director'::organization_role),
+  ('automation.manage', 'owner'::organization_role),
+  ('automation.manage', 'senior_managing_director'::organization_role),
   ('board.moderate', 'owner'::organization_role),
+  ('board.moderate', 'senior_managing_director'::organization_role),
   ('board.moderate', 'office_admin'::organization_role),
   ('announcement.create', 'owner'::organization_role),
   ('announcement.create', 'senior_managing_director'::organization_role),
@@ -114,6 +119,8 @@ insert into public.capability_roles (capability, role) values
   ('cleaning.assign', 'senior_managing_director'::organization_role),
   ('cleaning.assign', 'office_admin'::organization_role),
   ('cleaning.assign', 'field_manager'::organization_role),
+  ('cleaning.assign_swap', 'owner'::organization_role),
+  ('cleaning.assign_swap', 'senior_managing_director'::organization_role),
   ('cleaning.force_complete', 'owner'::organization_role),
   ('cleaning.force_complete', 'senior_managing_director'::organization_role),
   ('cleaning.force_complete', 'office_admin'::organization_role),
@@ -195,7 +202,15 @@ insert into public.capability_roles (capability, role) values
   ('integrations.manage', 'owner'::organization_role),
   ('integrations.manage', 'senior_managing_director'::organization_role),
   ('activity_log.view', 'owner'::organization_role),
-  ('activity_log.view', 'senior_managing_director'::organization_role);
+  ('activity_log.view', 'senior_managing_director'::organization_role),
+  ('board.edit_any', 'owner'::organization_role),
+  ('board.edit_any', 'senior_managing_director'::organization_role),
+  ('complaint.edit_any', 'owner'::organization_role),
+  ('complaint.edit_any', 'senior_managing_director'::organization_role),
+  ('task.manage_any', 'owner'::organization_role),
+  ('task.manage_any', 'senior_managing_director'::organization_role),
+  ('attendance.correction_takeover', 'owner'::organization_role),
+  ('attendance.correction_takeover', 'senior_managing_director'::organization_role);
 
 delete from public.capability_policies;
 insert into public.capability_policies (capability, individual_grant, individual_deny, platform_bypass) values
@@ -248,7 +263,12 @@ insert into public.capability_policies (capability, individual_grant, individual
   ('checkin.call', true, false, true),
   ('integrations.read', true, false, true),
   ('integrations.manage', true, false, true),
-  ('activity_log.view', true, false, true);
+  ('activity_log.view', true, false, true),
+  ('board.edit_any', true, false, true),
+  ('complaint.edit_any', true, false, true),
+  ('task.manage_any', true, false, true),
+  ('suggestion.manage_any', true, false, true),
+  ('attendance.correction_takeover', true, false, true);
 -- <<< generated
 
 -- ---------------------------------------------------------------------------

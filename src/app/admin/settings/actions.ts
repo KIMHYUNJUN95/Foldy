@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { resolveOrgLocaleForNewOrganization, type OrgLocaleValues } from "@/config/country-presets";
-import type { Role } from "@/config/roles";
 import { createInviteCodeAs, deleteInviteCodeAs, setInviteCodeActiveAs } from "@/lib/invite-codes-server";
+import type { Role } from "@/config/roles";
 import { getCurrentAppSession } from "@/lib/session";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -34,12 +34,12 @@ async function getCurrentUserId() {
   return user?.id ?? null;
 }
 
-// 역할은 세션의 역할(현재 조직 기준, 플랫폼 관리자는 developer_super_admin)을 쓴다(2026-10-26).
-// 예전엔 «아무 조직의 첫 멤버십» 역할을 읽어, 여러 조직 소속이면 어느 조직 역할인지 불분명했다.
-async function getCurrentRole(userId: string): Promise<Role | null> {
+// 회사 만들기 · 이름 바꾸기 · 지우기는 회사 일이 아니라 **플랫폼 일**(모든 회사 · service role)이라 회사 권한 키로 열지 않고
+// 활성 플랫폼 운영자(`session.user.platformOperator`)만 연다(0-G G1, 17e §5-1 — G5 에서 `/ops` 로 옮김).
+async function isCurrentPlatformOperator(userId: string): Promise<boolean> {
   const session = await getCurrentAppSession();
-  if (!session || session.user.id !== userId) return null;
-  return session.user.role as Role;
+  if (!session || session.user.id !== userId) return false;
+  return session.user.platformOperator;
 }
 
 export async function createOrganization(formData: FormData) {
@@ -48,8 +48,7 @@ export async function createOrganization(formData: FormData) {
     redirect("/auth/login?next=/admin/settings/organization");
   }
 
-  const role = await getCurrentRole(userId);
-  if (role !== "developer_super_admin") {
+  if (!(await isCurrentPlatformOperator(userId))) {
     redirect("/admin/settings/organization?error=forbidden");
   }
 
@@ -121,8 +120,7 @@ export async function updateOrganization(formData: FormData) {
     redirect("/auth/login?next=/admin/settings/organization");
   }
 
-  const role = await getCurrentRole(userId);
-  if (role !== "developer_super_admin") {
+  if (!(await isCurrentPlatformOperator(userId))) {
     redirect("/admin/settings/organization?error=forbidden");
   }
 
@@ -151,8 +149,7 @@ export async function deleteOrganization(formData: FormData) {
     redirect("/auth/login?next=/admin/settings/organization");
   }
 
-  const role = await getCurrentRole(userId);
-  if (role !== "developer_super_admin") {
+  if (!(await isCurrentPlatformOperator(userId))) {
     redirect("/admin/settings/organization?error=forbidden");
   }
 

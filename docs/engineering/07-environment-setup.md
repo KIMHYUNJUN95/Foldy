@@ -895,6 +895,30 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 
 - `work_report` 는 `tasks` 가 켜져 있어야 동작한다. 끄면 데이터는 그대로, 다시 켜면 그대로 보인다. 바뀐 값은 다음 요청부터(요청마다 읽음).
 
+## 플랫폼 운영자 (0-G G1, 2026-12-08)
+
+플랫폼 운영자(`platform_admins`, 활성)는 **회사 안에서는 그 회사 멤버십 역할로만** 일한다(설계 `docs/engineering/17-appendix/17e-0G.md`).
+운영자 자리 자체는 회사 밖 일(`/ops`, G3 · G5 에서 운영 콘솔)과 G2 까지 남는 DB 통과 갈래(`platform_bypass`)에만 쓰인다. 회사 멤버십이
+없는 운영자는 로그인하면 `/ops` 빈 자리로만 간다(가짜 회사 `"platform"` 은 없앴다).
+
+- **운영자 추가(운영 DB · 사용자 허락 뒤 · SQL 편집기):** 앱에 「개발자로 지정」 버튼은 없다(G1 에서 없앰). 사람은 먼저 일반 계정으로 가입한다.
+  ```sql
+  insert into public.platform_admins (user_id, role, is_active)
+  values ('<profiles.id>', 'developer_super_admin', true)
+  on conflict do nothing;   -- 끄기는 지우지 말고 is_active = false
+  ```
+  회사 안 힘이 필요하면 그 회사에 초대로 들어가 역할 · 개인 부여를 받는다(운영자 자리로는 회사 힘이 생기지 않는다 — G2 뒤 완전히).
+- **기존 운영자 이전(한 번 · G1 배포 때):** `scripts/dev/0g-move-operators-1-grant.sql` → G1 코드 배포 → `scripts/dev/0g-move-operators-2-deactivate.sql`.
+  **대상은 이름 목록이 아니라 「keep 을 뺀 모든 활성 운영자」다** — 돌리기 전에 `platform_admins` 의 활성 줄을 먼저 본다(로컬에 남은 예전 시험 운영자도 대상이 된다).
+  두 파일 모두 맨 위 `g1_params` 의 `keep_user_id`(남길 운영자) 한 곳만 바꾸고, 한 번에 보내면 한 거래 · 다시 돌려도 안전. ① 은 남길 사람을 뺀 활성 운영자에게 그들이 활성 멤버인
+  회사마다 모든 키를 무기한 개인 부여(이미 있는 활성 부여는 기한만 지워 무기한으로)하고 같은 대상의 활성 차단을 거둔다(예전엔 운영자 갈래가 차단보다 앞서 차단이 효과 없었다).
+  ② 는 그들을 `is_active = false` 로 끄고 회사마다 활동 기록 `member.platform_operator_off` 한 줄.
+  두 파일 모두 맨 앞 확인에서 어긋나면 오류로 멈추고 아무것도 안 바뀐다 — ①·② keep 이 활성 운영자가 아님 · ② 끌 운영자의 멤버십에 무기한 부여가 빠진 키가 있음(= ① 먼저) ·
+  ② 끌 운영자 중 활성 멤버십이 없는 사람이 있음(끄면 모든 접근을 잃는다 — ① 결과 `operators_without_membership` 가 0 이어야 한다, 운영 G0 기준 0 명).
+  대시보드는 마지막 결과만 보여 주므로 요약 표는 맨 끝 한 장이다(② 의 `active_operators_left` 는 1 이어야 한다).
+  로컬 확인(2026-12-08, 운영자 3명 대표 · 사무 · 알바): `has_capability` 전 키 162칸 전후 차이 0 · 다시 돌리면 부여 0 · 해제 0.
+  로컬 확인(2026-12-09, 되돌린 거래): keep 틀림 → ①·② 오류로 멈춤 · ① 없이 ② → 빠진 키 110 개로 멈춤 · ① 부여 109 + 기한 남은 부여 1 무기한 · 다시 돌리면 0 · ② 끔 2 · 기록 2 · 남은 운영자 1. 멤버십 잃은 운영자 1 명 섞임 → ① 결과 1 · ② 오류로 멈춤.
+
 ## Storage
 
 Active Supabase Storage buckets:

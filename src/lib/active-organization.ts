@@ -10,7 +10,8 @@ import {
  * 온보딩 도착(`getOnboardingState`)이 둘 다 이것만 쓴다 — 둘이 따로 고르면 역할은 B 회사, 데이터는 A 회사가 된다.
  *
  * 순서: ① 마지막에 쓴 회사(`profiles.last_used_organization_id`) ② 가장 오래된 소속 — 둘 다 소속 active · 회사 active
- *       일 때만(정지 · 보관 회사는 건너뜀) ③ 플랫폼 운영자면 platform ④ 없음(→ 온보딩 「팀 참여」 단계).
+ *       일 때만(정지 · 보관 회사는 건너뜀) ③ 없음 — 운영자면 `/ops` 빈 자리, 아니면 온보딩 「팀 참여」 단계(0-G G1, 2026-12-08:
+ *       가짜 회사 "platform" 은 없앴다. 운영자 여부는 세션의 `platformOperator` 칸으로만 본다).
  * 읽기 경로라 아무것도 쓰지 않는다 — ①이 무효여도 고쳐 쓰지 않고 다음 전환 때 덮어써진다.
  * 설계: docs/engineering/17-appendix/17a-0ABE.md 「0-B」
  */
@@ -20,11 +21,10 @@ export const ORG_SWITCH_ENABLED = true;
 
 export type ActiveOrganizationResolution =
   | { kind: "membership"; membership: IdentityMembershipRow; source: "last_used" | "oldest" }
-  | { kind: "platform"; role: Role }
   | null;
 
 export function resolveActiveMembership(
-  identity: Pick<IdentityRows, "profile" | "platformAdminRole" | "memberships">,
+  identity: Pick<IdentityRows, "profile" | "memberships">,
   options: { useLastUsed?: boolean } = {},
 ): ActiveOrganizationResolution {
   const useLastUsed = options.useLastUsed ?? ORG_SWITCH_ENABLED;
@@ -41,8 +41,6 @@ export function resolveActiveMembership(
 
   const oldest = active[0];
   if (oldest) return { kind: "membership", membership: oldest, source: "oldest" };
-
-  if (identity.platformAdminRole) return { kind: "platform", role: identity.platformAdminRole };
   return null;
 }
 

@@ -50,7 +50,7 @@ export function slackEnvWebhookName(target: string): string | null {
 }
 
 function usableOrganization(organizationId: string | null | undefined): organizationId is string {
-  return Boolean(organizationId) && organizationId !== "platform";
+  return Boolean(organizationId);
 }
 
 /** 살아 있는 Slack 워크스페이스 연결 줄(봇으로 쓸 수 있을 때만). 읽기 오류는 null. */

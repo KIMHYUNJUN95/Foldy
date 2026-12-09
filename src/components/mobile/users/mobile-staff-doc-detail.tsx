@@ -21,19 +21,17 @@ export function MobileStaffDocDetail({
   upload,
   locale,
   confirmerName,
-  isDeveloperViewer,
 }: {
   row: StaffDocRosterRow;
   doc: IdDocumentView | null;
   upload: boolean;
   locale: Locale;
   confirmerName: string;
-  isDeveloperViewer: boolean;
 }) {
   const router = useRouter();
   const dict = getDictionary(locale);
   const idc = dict.idCard;
-  const canUpload = Boolean(row.kind) && (!row.isSelf || isDeveloperViewer);
+  const canUpload = Boolean(row.kind) && !row.isSelf;
   const href = `/mobile/users/documents/${row.userId}`;
 
   if (upload || !doc) {
@@ -71,7 +69,7 @@ export function MobileStaffDocDetail({
       {/* 서류 종류 · 상태는 바로 아래 패널 머리에 있다 — 여기는 국적만. */}
       {row.nationalityName ? <p className="muw-dsub">{row.nationalityName}</p> : null}
       <IdDocumentPanel
-        canReview={!row.isSelf || isDeveloperViewer}
+        canReview={!row.isSelf}
         doc={doc}
         locale={locale}
         newCardHref={canUpload ? `${href}?upload=1` : null}

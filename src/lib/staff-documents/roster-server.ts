@@ -25,9 +25,9 @@ export async function loadStaffDocumentRoster(session: AppSession): Promise<Staf
   const userIds = [...new Set(members.map((m) => m.user_id))];
   if (userIds.length === 0) return [];
 
-  const [{ data: profileData }, { data: devData }, { data: docData }] = await Promise.all([
+  // 운영자도 그 회사 멤버면 목록에 든다(0-G G-D1 — 예전 개발자 계정 빼기 없앰).
+  const [{ data: profileData }, { data: docData }] = await Promise.all([
     service.from("profiles").select("id, name, nationality").in("id", userIds),
-    service.from("platform_admins").select("user_id").in("user_id", userIds).eq("is_active", true),
     service
       .from("staff_id_documents")
       .select("user_id, kind, status, expires_on, residence_status, card_number, uploaded_by")
@@ -36,7 +36,6 @@ export async function loadStaffDocumentRoster(session: AppSession): Promise<Staf
       .limit(5000),
   ]);
   const profiles = new Map(((profileData ?? []) as { id: string; name: string | null; nationality: string | null }[]).map((p) => [p.id, p]));
-  const devIds = new Set(((devData ?? []) as { user_id: string }[]).map((row) => row.user_id));
   type DocRow = {
     user_id: string;
     kind: string;
@@ -51,7 +50,6 @@ export async function loadStaffDocumentRoster(session: AppSession): Promise<Staf
 
   const rows: StaffDocRosterRow[] = [];
   for (const member of members) {
-    if (devIds.has(member.user_id)) continue;
     const profile = profiles.get(member.user_id);
     const nationality = profile?.nationality ?? null;
     const d = docs.get(member.user_id);
@@ -87,13 +85,12 @@ export async function loadUploadTarget(
   userId: string,
 ): Promise<{ userId: string; name: string; kind: IdDocumentKind | null; nameEn: string; nameJa: string; birthDate: string } | null> {
   const service = getSupabaseServiceClient();
-  const [{ data: membership }, { data: profile }, { data: dev }] = await Promise.all([
+  const [{ data: membership }, { data: profile }] = await Promise.all([
     service.from("memberships").select("id").eq("organization_id", organizationId).eq("user_id", userId).eq("status", "active").maybeSingle(),
     service.from("profiles").select("id, name, nationality, name_en, name_ja, birth_date").eq("id", userId).maybeSingle(),
-    service.from("platform_admins").select("user_id").eq("user_id", userId).eq("is_active", true).maybeSingle(),
   ]);
-  // 목록과 같은 대상 — 개발자 계정은 목록에 없으니 대신 올리기 대상도 아니다.
-  if (!membership || !profile || dev) return null;
+  // 목록과 같은 대상 — 이 회사 활성 멤버.
+  if (!membership || !profile) return null;
   return {
     userId,
     name: profile.name ?? "",

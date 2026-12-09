@@ -61,7 +61,6 @@ vi.mock("@/lib/notifications/create", () => ({
   notifyBugReportCreated: async () => {},
   notifyBugReportStatusChanged: async () => {},
 }));
-vi.mock("@/lib/platform-developers", () => ({ displayRoleKey: () => "staff", fetchPlatformDeveloperIds: async () => new Set() }));
 
 const session = {
   organization: { id: ORG },

@@ -5,7 +5,6 @@ import { IdDocumentPanel } from "@/components/identity/id-document-panel";
 import { useRouter } from "next/navigation";
 import { CalendarDays, Check, ChevronRight, CircleAlert, CircleHelp, Lock, Phone } from "lucide-react";
 import {
-  assignDeveloper,
   deleteMember,
   grantPermissionOverrideAction,
   revokePermissionOverrideAction,
@@ -125,7 +124,7 @@ export function MobileMemberDetail({
   const today = tokyoToday();
   const readOnly = m.isSelf || panel.lock !== null;
   // 소속(현장 · 사무실)은 화면에서 뺐다(2026-10-28 사용자 — 역할로 이미 정해진다). DB `memberships.team_id` 는 그대로 둔다.
-  const dataKey = JSON.stringify([m.role, m.status, m.isDeveloper, panel.perms]);
+  const dataKey = JSON.stringify([m.role, m.status, panel.perms]);
   const lastKey = useRef(dataKey);
   useEffect(() => {
     if (lastKey.current === dataKey) return;
@@ -169,7 +168,7 @@ export function MobileMemberDetail({
     });
   }
 
-  const roleOptions = (actorRole === "developer_super_admin" || isOrgTopAdmin(actorRole as Role) ? organizationRoles : officeAdminAssignableRoles).map(
+  const roleOptions = (isOrgTopAdmin(actorRole as Role) ? organizationRoles : officeAdminAssignableRoles).map(
     (value) => value as string,
   );
   if (!roleOptions.includes(role)) roleOptions.unshift(role);
@@ -258,24 +257,6 @@ export function MobileMemberDetail({
         },
       });
     }
-    if (panel.isDeveloperViewer) {
-      const id = "developer";
-      const on = optimistic[id] ?? m.isDeveloper;
-      rows.push({
-        id,
-        label: c.devAssignLabel,
-        on,
-        src: c.wSrcDevOnly,
-        disabled: pending,
-        onToggle: () => {
-          haptic("light");
-          setOptimistic((prev) => ({ ...prev, [id]: !on }));
-          run(() => assignDeveloper(m.membershipId, !on), (on ? c.wToastOff : c.wToastOn).replace("{name}", c.devAssignLabel), () =>
-            setOptimistic((prev) => ({ ...prev, [id]: on })),
-          );
-        },
-      });
-    }
   }
   const onCount = rows.filter((row) => row.on).length;
   const history = formatMemberHistory(panel.history, { dict, locale, teams: panel.teams });
@@ -300,7 +281,7 @@ export function MobileMemberDetail({
     { id: "month", label: c.wMonth, days: 30 },
     { id: "month3", label: c.wMonth3, days: 90 },
   ];
-  const summary = [m.name, m.isDeveloper ? c.devRole : roleLabel(role), m.email].filter(Boolean);
+  const summary = [m.name, roleLabel(role), m.email].filter(Boolean);
 
   // 권한 줄 하나(2026-10-22 묶음으로 나눔 — 줄 모양은 그대로).
   const permRows = rows;
@@ -404,7 +385,7 @@ export function MobileMemberDetail({
             {m.name || "—"}
             {m.isSelf ? <span className="me">{c.selfChip}</span> : null}
           </h1>
-          <span>{m.isDeveloper ? c.devRole : roleLabel(role)}</span>
+          <span>{roleLabel(role)}</span>
         </div>
       </div>
 
@@ -444,12 +425,12 @@ export function MobileMemberDetail({
         <>
           <div className="muw-lock" role="note">
             <Lock aria-hidden="true" />
-            <span>{m.isSelf ? c.wSelfNote : panel.lock === "dev" ? c.wLockDevNote : c.wLockTopNote}</span>
+            <span>{m.isSelf ? c.wSelfNote : c.wLockTopNote}</span>
           </div>
           <h2 className="muw-sec">{c.mSettingsTitle}</h2>
           <div className="muw-kv">
             <span>{u.role}</span>
-            <b>{m.isDeveloper ? c.devRole : roleLabel(m.role)}</b>
+            <b>{roleLabel(m.role)}</b>
           </div>
           <div className="muw-kv">
             <span>{u.status}</span>

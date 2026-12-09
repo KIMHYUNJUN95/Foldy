@@ -8,7 +8,6 @@
 import "server-only";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { memberCapabilities } from "@/lib/capabilities-server";
-import { displayRoleKey, fetchPlatformDeveloperIds } from "@/lib/platform-developers";
 import { escapeIlikeFragment } from "@/lib/guest-search";
 import type { AppSession } from "@/lib/session";
 import {
@@ -134,15 +133,7 @@ async function getLeaveApproverRole(
   organizationId: string,
   userId: string,
 ): Promise<{ isApprover: boolean; approverRole: string | null }> {
-  const pa = await service
-    .from("platform_admins")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("is_active", true)
-    .maybeSingle();
-  // 플랫폼 관리자도 휴가계 도장 칸을 채운다(2026-11-11) — 예전에는 null 이라 승인된 휴가계 도장이 비었다.
-  if (pa.data) return { isApprover: true, approverRole: LEAVE_STAMP_ROLE };
-
+  // 0-G G1: 운영자도 따로 열지 않는다 — 그 회사 멤버십 + `leave.approve`(운영자 통과는 `memberCapabilities` 의 platformBypass 가 맡는다).
   // 결재 권한은 권한 키 `leave.approve` 로 판정한다(2026-10-21 — 역할 기본 대표 · 전무, 사람마다 켜고 끔). 예전 표시
   // `memberships.leave_approver_role` 은 더 이상 권한을 주지 않는다. 휴가계 도장 칸은 예전 기본값(전무)을 그대로 쓴다.
   if (!(await memberCapabilities(organizationId, userId)).includes("leave.approve")) {
@@ -154,7 +145,7 @@ async function getLeaveApproverRole(
 /** 휴가계 문서의 결재 도장 칸 — 2026-07-13 「연차 결재는 전무가 담당」 결정 때부터의 기본값. */
 const LEAVE_STAMP_ROLE = "senior_managing_director";
 
-/** 공개 승인자 확인(플랫폼 관리자, 또는 `leave.approve`).
+/** 공개 승인자 확인(`leave.approve`).
  *  승인자 전용 콘솔 뒤에 있는 관리 쓰기(잔여 수정, 승인자 토글)를 막는 데 쓰지만
  *  서버에서 다시 검증해야 한다. */
 export async function isSessionLeaveApprover(session: AppSession): Promise<boolean> {
@@ -193,9 +184,8 @@ async function rolesByUser(
     .eq("organization_id", organizationId)
     .in("user_id", Array.from(new Set(userIds)));
   const rows = (data ?? []) as { user_id: string; role: string }[];
-  // 화면 표시용(연차 큐의 역할 글자) — 플랫폼 개발자는 「개발자」.
-  const devIds = await fetchPlatformDeveloperIds(rows.map((r) => r.user_id));
-  rows.forEach((r) => map.set(r.user_id, displayRoleKey(r.role, r.user_id, devIds)));
+  // 화면 표시용(연차 큐의 역할 글자) — 멤버십 역할 그대로(0-G G-D1, 예전 「개발자」 표시 없앰).
+  rows.forEach((r) => map.set(r.user_id, r.role));
   return map;
 }
 

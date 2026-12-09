@@ -1,58 +1,49 @@
-// 사용자 관리 접근 — /admin/users, /mobile/users 및 그 서버 액션의 게이트.
+// 사용자 관리 접근 — /admin/users, /mobile/users 및 그 서버 액션의 게이트(서버 쪽: 행위자의 실제 상태를 DB 에서 읽는다).
 //
-// 접근 = 개발자 + **대표 · 전무(역할 기본, 2026-10-20 사용자 결정)** + `user.manage` 를 개인 부여받은 사람. 판정은 권한 레지스트리
-// (`evaluateCapability("user.manage")`) 한 곳 — 2026-07-13 모델은 「개발자가 기본, 개인에게 위임」이었고(위임 수단은 2026-09-10 에
-// `memberships.manage_users` 불리언 → 권한 키 개인 부여), 대표가 자기 직원을 관리하려면 개발자가 열어 줘야 했다.
-// 위임(개인 부여)은 여전히 개발자만 줄 수 있다(`developerOnly`).
-//
-// 사이드바도 같은 키로 메뉴를 거른다(세션 capabilities = 같은 레지스트리) — 「권한을 줬는데 메뉴가 안 뜬다」가 생기지 않는다.
+// 판정 자체는 순수 함수 `src/lib/user-management-gate.ts` 하나 — 메뉴 · 화면 문 · 액션이 같이 쓴다(0-G G1 항목 9, 안 C).
+// 접근 = 대표 · 전무(역할 기본) + `user.manage` 개인 부여 + 그 회사 활성 멤버인 플랫폼 운영자(G-D1 고침, 2026-12-09).
+// 위임(`user.manage` 개인 부여 · 회수)은 그 회사 대표 또는 그 회사 활성 멤버인 운영자만(전무 · 위임받은 사람은 못 줌).
+// 운영자 여부는 클라이언트 값이 아니라 `platform_admins.is_active` 를 다시 읽는다.
 // 설계: docs/engineering/14-permission-architecture.md
 
-import { evaluateCapability } from "@/config/capabilities";
-import type { Role } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { hasPermissionOverride } from "@/lib/permission-overrides-server";
+import type { Role } from "@/config/roles";
+import { canDelegateOwnerOnlyKeys, canManageUsersInOrg } from "@/lib/user-management-gate";
 
-export function isDeveloper(role: Role): boolean {
-  return role === "developer_super_admin";
-}
+export { canDelegateOwnerOnlyKeys, canManageUsersInOrg } from "@/lib/user-management-gate";
 
-/** 한 조직 안에서의 판정 — 그 조직의 **멤버십 역할**로 본다(세션 역할은 다른 조직 것일 수 있다). */
-async function canManageInOrg(organizationId: string, actorUserId: string, orgRole: Role): Promise<boolean> {
-  const granted = await hasPermissionOverride(organizationId, actorUserId, "user.manage");
-  return evaluateCapability({ capability: "user.manage", role: orgRole, granted, denied: false });
-}
-
-/** 행위자가 사용자 관리 화면을 열 수 있는가? 개발자이거나, 어느 활성 조직에서든 대표 · 전무이거나 `user.manage` 를 받았다. */
-export async function actorCanOpenUserManagement(actorUserId: string, actorRole: Role): Promise<boolean> {
-  if (isDeveloper(actorRole)) return true;
+/** 행위자의 실제 상태 — 그 조직의 활성 멤버십 역할 + 활성 플랫폼 운영자인가. 읽기 실패는 닫는다(없음 · false). */
+async function readActorInOrg(actorUserId: string, organizationId: string): Promise<{ orgRole: Role | null; platformOperator: boolean }> {
   const service = getSupabaseServiceClient();
-  const { data: orgs } = await service
-    .from("memberships")
-    .select("organization_id, role")
-    .eq("user_id", actorUserId)
-    .eq("status", "active");
-  for (const row of (orgs ?? []) as { organization_id: string; role: Role }[]) {
-    if (await canManageInOrg(row.organization_id, actorUserId, row.role)) return true;
-  }
-  return false;
+  const [membership, platform] = await Promise.all([
+    service
+      .from("memberships")
+      .select("role")
+      .eq("user_id", actorUserId)
+      .eq("organization_id", organizationId)
+      .eq("status", "active")
+      .maybeSingle(),
+    service.from("platform_admins").select("id").eq("user_id", actorUserId).eq("is_active", true).maybeSingle(),
+  ]);
+  const orgRole = membership.error ? null : ((membership.data as { role: Role } | null)?.role ?? null);
+  const platformOperator = !platform.error && Boolean(platform.data);
+  return { orgRole, platformOperator };
 }
 
-/** 행위자가 특정 조직 안에서 사용자를 관리할 수 있는가? 개발자이거나 그 조직의 대표 · 전무이거나 그 조직에서 `user.manage` 를 받았다. */
+/** 행위자가 특정 조직 안에서 사용자를 관리할 수 있는가? 판정은 `canManageUsersInOrg`. */
 export async function actorCanManageUsersInOrg(
   actorUserId: string,
-  actorRole: Role,
+  _actorRole: Role,
   organizationId: string,
 ): Promise<boolean> {
-  if (isDeveloper(actorRole)) return true;
-  const { data } = await getSupabaseServiceClient()
-    .from("memberships")
-    .select("role")
-    .eq("user_id", actorUserId)
-    .eq("organization_id", organizationId)
-    .eq("status", "active")
-    .maybeSingle();
-  const orgRole = (data as { role: Role } | null)?.role;
+  const { orgRole, platformOperator } = await readActorInOrg(actorUserId, organizationId);
   if (!orgRole) return false;
-  return canManageInOrg(organizationId, actorUserId, orgRole);
+  const granted = platformOperator ? false : await hasPermissionOverride(organizationId, actorUserId, "user.manage");
+  return canManageUsersInOrg({ orgRole, granted, platformOperator });
+}
+
+/** 행위자가 그 조직에서 대표만 주고 거두는 키(`user.manage` 위임)를 다룰 수 있는가? 판정은 `canDelegateOwnerOnlyKeys`. */
+export async function actorCanDelegateOwnerOnlyKeysInOrg(actorUserId: string, organizationId: string): Promise<boolean> {
+  return canDelegateOwnerOnlyKeys(await readActorInOrg(actorUserId, organizationId));
 }

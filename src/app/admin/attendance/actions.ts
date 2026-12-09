@@ -18,7 +18,11 @@ import type { ActivityChange } from "@/lib/activity-log-model";
 import { clockChanges, orgWallClock } from "@/lib/activity-log-time";
 import { payrollMonthLockState } from "@/lib/payroll-approval-server";
 import { revalidatePath } from "next/cache";
-import { correctionMatchesFix } from "@/lib/attendance-correction-close";
+import {
+  correctionHeldByOther,
+  correctionMatchesFix,
+  decideCorrectionReview,
+} from "@/lib/attendance-correction-close";
 import {
   createNotification,
 } from "@/lib/notifications/create";
@@ -108,7 +112,6 @@ import {
   updateAttendanceSessionChecked,
   type UpdateSessionCheckedResult,
 } from "@/lib/attendance-session-rpc";
-import { isPlatformDeveloper } from "@/config/roles";
 import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 
 export type ReviewActionResult =
@@ -148,7 +151,7 @@ async function getProfileName(
 }
 
 /**
- * 다른 검토자가 잡은 in_review 요청을 플랫폼 개발자가 넘겨받는다(2026-10-23). 잡은 사람이 그대로일 때만
+ * 다른 검토자가 잡은 in_review 요청을 `attendance.correction_takeover` 키를 가진 사람이 넘겨받는다(0-G G1 D2, 2026-12-09). 잡은 사람이 그대로일 때만
  * 바꾸는 비교-교체라, 그 사이 상대가 먼저 승인 · 반려했으면 0행 → false.
  */
 async function takeOverCorrectionReview(
@@ -168,6 +171,37 @@ async function takeOverCorrectionReview(
     .select("id")
     .maybeSingle();
   return !res.error && !!res.data;
+}
+
+/**
+ * 승인 · 반려 앞의 판정 — `decideCorrectionReview` 한 곳(0-G G1 D2, 2026-12-09). 막히면 결과를, 통과면 null.
+ * 대기 아님 → invalid · 자기 요청 → forbidden · 남이 잡은 요청은 `attendance.correction_takeover` 가 있어야 넘겨받는다
+ * (검토 · 승인 자체는 호출부의 `attendance.manage`). 넘겨받기 쓰기도 여기서 한다.
+ */
+async function gateCorrectionReview(
+  service: ReturnType<typeof getSupabaseServiceClient>,
+  organizationId: string,
+  actorId: string,
+  request: { id: string; status: string; requested_by_user_id: string; reviewed_by_user_id: string | null },
+): Promise<ReviewActionResult | null> {
+  const base = {
+    requestedBy: request.requested_by_user_id,
+    actorId,
+    status: request.status,
+    reviewerId: request.reviewed_by_user_id,
+  };
+  const hasTakeover =
+    correctionHeldByOther(base) &&
+    (await attendanceCan(service, organizationId, actorId, "attendance.correction_takeover"));
+  const decision = decideCorrectionReview({ ...base, hasTakeover });
+  if (!decision.ok) return { ok: false, reason: decision.reason === "not_pending" ? "invalid" : "forbidden" };
+  if (
+    decision.takeover &&
+    !(await takeOverCorrectionReview(service, organizationId, request.id, request.reviewed_by_user_id!, actorId))
+  ) {
+    return { ok: false, reason: "invalid" };
+  }
+  return null;
 }
 
 async function loadRequest(
@@ -259,20 +293,8 @@ async function runApproveCorrection(
   if (!request) return { ok: false, reason: "not_found" };
   detail.subjectUserId = request.requested_by_user_id;
   detail.sessionId = request.session_id;
-  if (request.status !== "requested" && request.status !== "in_review") {
-    return { ok: false, reason: "invalid" };
-  }
-  if (
-    request.status === "in_review" &&
-    request.reviewed_by_user_id &&
-    request.reviewed_by_user_id !== actorId
-  ) {
-    // 다른 검토자가 잡은 요청 — 플랫폼 개발자는 넘겨받아 처리한다(2026-10-23 「개발자는 전부 가능」).
-    if (!isPlatformDeveloper(session.user.role)) return { ok: false, reason: "invalid" };
-    if (!(await takeOverCorrectionReview(service, organizationId, request.id, request.reviewed_by_user_id, actorId))) {
-      return { ok: false, reason: "invalid" };
-    }
-  }
+  const blocked = await gateCorrectionReview(service, organizationId, actorId, request);
+  if (blocked) return blocked;
 
   if (request.status === "requested") {
     const claim = await service
@@ -522,28 +544,8 @@ async function runRejectCorrection(
   if (!request) return { ok: false, reason: "not_found" };
   detail.subjectUserId = request.requested_by_user_id;
   detail.sessionId = request.session_id;
-  if (request.status !== "requested" && request.status !== "in_review") {
-    return { ok: false, reason: "invalid" };
-  }
-  if (
-    request.status === "in_review" &&
-    request.reviewed_by_user_id &&
-    request.reviewed_by_user_id !== session.user.id
-  ) {
-    // 다른 검토자가 잡은 요청 — 플랫폼 개발자는 넘겨받아 반려한다(2026-10-23).
-    if (!isPlatformDeveloper(session.user.role)) return { ok: false, reason: "invalid" };
-    if (
-      !(await takeOverCorrectionReview(
-        service,
-        organizationId,
-        request.id,
-        request.reviewed_by_user_id,
-        session.user.id,
-      ))
-    ) {
-      return { ok: false, reason: "invalid" };
-    }
-  }
+  const blocked = await gateCorrectionReview(service, organizationId, session.user.id, request);
+  if (blocked) return blocked;
 
   const updateQuery = service
     .from("attendance_correction_requests")
@@ -669,8 +671,9 @@ export type ClosedCorrections = { approved: number; rejected: number };
  * - 직원이 바란 시각과 고친 결과가 같으면 「승인」, 다르면 「반려」 — 상태는 기존 승인 · 반려를 그대로 쓴다
  *   (새 상태를 만들지 않음). 어느 쪽이든 관리자가 적은 정정 사유가 검토 코멘트로 남아 직원에게 보인다.
  * - 세션은 이미 고쳐졌으니 요청의 희망 값을 다시 적용하지 않는다. 직원에게 승인 · 반려 알림을 보낸다.
- * - 다른 검토자가 잡은 요청(in_review)도 닫는다 — 기록을 바꾼 쪽이 결과의 주인이다. 대기 상태일 때만 바꾸는
- *   조건부 갱신이라 그 사이 처리된 요청은 건드리지 않는다.
+ * - 승인 · 반려와 같은 판정(`decideCorrectionReview`, 0-G G1 리뷰 2026-12-09): **자기 요청**과 **다른 검토자가 잡은
+ *   요청(넘겨받기 키 없음)**은 닫지 않고 열어 둔다 — 근무 수정 자체는 그대로 저장된다. 읽은 상태 · 검토자 그대로일 때만
+ *   바꾸는 조건부 갱신이라 그 사이 처리되거나 남이 잡은 요청은 건드리지 않는다.
  */
 async function closePendingCorrectionsAfterManualFix(
   service: ReturnType<typeof getSupabaseServiceClient>,
@@ -689,7 +692,7 @@ async function closePendingCorrectionsAfterManualFix(
   const closed: ClosedCorrections = { approved: 0, rejected: 0 };
   let query = service
     .from("attendance_correction_requests")
-    .select("id, requested_by_user_id, desired_clock_in_at, desired_clock_out_at, session_id")
+    .select("id, requested_by_user_id, status, reviewed_by_user_id, desired_clock_in_at, desired_clock_out_at, session_id")
     .eq("organization_id", input.organizationId)
     .eq("requested_by_user_id", input.userId)
     .in("status", ["requested", "in_review"]);
@@ -701,24 +704,46 @@ async function closePendingCorrectionsAfterManualFix(
     console.warn("[attendance] pending corrections read failed:", res.error.message);
     return closed;
   }
-  const rows = (res.data ?? []) as {
+  const allRows = (res.data ?? []) as {
     id: string;
     requested_by_user_id: string;
+    status: string;
+    reviewed_by_user_id: string | null;
     desired_clock_in_at: string | null;
     desired_clock_out_at: string | null;
     session_id: string | null;
   }[];
+  const anyHeldByOther = allRows.some((row) =>
+    correctionHeldByOther({ status: row.status, reviewerId: row.reviewed_by_user_id, actorId: input.actorId }),
+  );
+  const hasTakeover =
+    anyHeldByOther &&
+    (await attendanceCan(service, input.organizationId, input.actorId, "attendance.correction_takeover"));
+  const rows = allRows.filter(
+    (row) =>
+      decideCorrectionReview({
+        requestedBy: row.requested_by_user_id,
+        actorId: input.actorId,
+        status: row.status,
+        reviewerId: row.reviewed_by_user_id,
+        hasTakeover,
+      }).ok,
+  );
   if (rows.length === 0) return closed;
   const subjectName = await getProfileName(service, input.userId);
   const nowIso = new Date().toISOString();
   for (const row of rows) {
     const status = correctionMatchesFix(row, input.clockInAt, input.clockOutAt) ? "approved" : "rejected";
-    const upd = await service
+    const base = service
       .from("attendance_correction_requests")
       .update({ status, review_comment: input.reason, reviewed_by_user_id: input.actorId, reviewed_at: nowIso })
       .eq("id", row.id)
       .eq("organization_id", input.organizationId)
-      .in("status", ["requested", "in_review"])
+      .eq("status", row.status);
+    const upd = await (row.reviewed_by_user_id
+      ? base.eq("reviewed_by_user_id", row.reviewed_by_user_id)
+      : base.is("reviewed_by_user_id", null)
+    )
       .select("id")
       .maybeSingle();
     if (upd.error || !upd.data) continue;

@@ -26,10 +26,7 @@ import {
  */
 
 export function canSeeWeeklyLimit(session: AppSession): boolean {
-  return (
-    session.organization.id !== "platform" &&
-    (session.capabilities.includes("staff_documents.view") || session.capabilities.includes("attendance.manage"))
-  );
+  return session.capabilities.includes("staff_documents.view") || session.capabilities.includes("attendance.manage");
 }
 
 const SESSION_SELECT = "id, user_id, operating_date, status, clock_in_at, clock_out_at, invalidated_at" as const;
@@ -45,7 +42,6 @@ export async function loadWeeklyLimitResults(
   userIds?: readonly string[],
 ): Promise<Map<string, WeeklyLimitResult>> {
   const results = new Map<string, WeeklyLimitResult>();
-  if (organizationId === "platform") return results;
   const today = tokyoToday();
   if (range.from > today) return results; // 아직 오지 않은 달 · 날
   const to = range.to > today ? today : range.to;

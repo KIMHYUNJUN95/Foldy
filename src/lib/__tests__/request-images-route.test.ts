@@ -6,7 +6,7 @@ type Filters = Record<string, unknown>;
 const state = vi.hoisted(() => ({
   session: null as null | {
     organization: { id: string };
-    user: { id: string; role?: string };
+    user: { id: string; role?: string; platformOperator?: boolean };
     capabilities: string[];
   },
   memberships: [] as Array<{
@@ -510,13 +510,19 @@ describe("GET /api/request-images/[...path]", () => {
       expect(state.signedPaths).toEqual([]);
     });
 
-    it("버그 사진 — 플랫폼 개발자는 그 조직 멤버면 302, 신고 행이 없으면 누구도 403", async () => {
+    it("버그 사진 — 플랫폼 운영자(0-G G-D6)는 그 조직 멤버면 302, 운영자 아닌 대표 역할은 bug.review 없으면 403, 신고 행이 없으면 누구도 403", async () => {
       state.session = {
         organization: { id: ORG },
-        user: { id: STRANGER, role: "developer_super_admin" },
+        user: { id: STRANGER, role: "staff", platformOperator: true },
         capabilities: [],
       };
       expect((await get(BUG_PATH)).status).toBe(302);
+      state.session = {
+        organization: { id: ORG },
+        user: { id: STRANGER, role: "owner", platformOperator: false },
+        capabilities: [],
+      };
+      expect((await get(BUG_PATH)).status).toBe(403);
       state.bugs = [];
       login(OWNER, ORG, ["bug.review"]);
       expect((await get(BUG_PATH)).status).toBe(403);

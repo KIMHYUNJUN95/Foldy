@@ -56,7 +56,7 @@ export function getPlatformHomeOrganizationId(env: Env = process.env): string | 
 }
 
 export function isPlatformHomeOrganization(organizationId: string | null | undefined, env: Env = process.env): boolean {
-  if (!organizationId || organizationId === "platform") return false;
+  if (!organizationId) return false;
   const home = getPlatformHomeOrganizationId(env);
   return home !== null && home === organizationId;
 }

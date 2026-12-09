@@ -1,47 +1,27 @@
 import { describe, expect, it } from "vitest";
-import {
-  isOrgTopAdmin,
-  isOrgTopAdminOrPlatform,
-  isOwnerOrPlatformDeveloper,
-  isPlatformDeveloper,
-} from "@/config/roles";
+import * as roles from "@/config/roles";
+import { canPinBoardPosts, isOrgTopAdmin } from "@/config/roles";
 
-// 2026-10-23 「개발자는 전부 가능」 — docs/engineering/05-rls-permissions.md 「개발자 예외」.
-describe("isPlatformDeveloper", () => {
-  it("is true only for developer_super_admin", () => {
-    expect(isPlatformDeveloper("developer_super_admin")).toBe(true);
-    expect(isPlatformDeveloper("owner")).toBe(false);
-    expect(isPlatformDeveloper("office_admin")).toBe(false);
-    expect(isPlatformDeveloper("part_time_staff")).toBe(false);
-    expect(isPlatformDeveloper(null)).toBe(false);
-    expect(isPlatformDeveloper(undefined)).toBe(false);
+// 0-G G1(2026-12-08, 17e §5-1) — 「개발자는 전부 가능」 역할 갈래는 없어졌다.
+// 운영자는 session.user.platformOperator 로만 가리고, 회사 안 권한은 역할 기본 + 개인 부여 키로만 정한다.
+describe("개발자 역할 갈래 삭제(0-G G1)", () => {
+  it("예전 개발자 예외 함수는 더 없다", () => {
+    expect("isPlatformDeveloper" in roles).toBe(false);
+    expect("isOrgTopAdminOrPlatform" in roles).toBe(false);
+    expect("isOwnerOrPlatformDeveloper" in roles).toBe(false);
   });
 
-  it("is included by isOrgTopAdminOrPlatform but not by isOrgTopAdmin", () => {
-    expect(isOrgTopAdminOrPlatform("developer_super_admin")).toBe(true);
+  it("역할 이름 developer_super_admin 은 대표급이 아니다", () => {
     expect(isOrgTopAdmin("developer_super_admin")).toBe(false);
-    expect(isOrgTopAdminOrPlatform("owner")).toBe(true);
-    expect(isOrgTopAdminOrPlatform("office_admin")).toBe(false);
-  });
-});
-
-describe("isOwnerOrPlatformDeveloper", () => {
-  const staff = { id: "u1", role: "staff" };
-  const dev = { id: "d1", role: "developer_super_admin" };
-
-  it("lets the owner through", () => {
-    expect(isOwnerOrPlatformDeveloper(staff, "u1")).toBe(true);
+    expect(isOrgTopAdmin("owner")).toBe(true);
+    expect(isOrgTopAdmin("senior_managing_director")).toBe(true);
   });
 
-  it("blocks someone else's record for a normal member", () => {
-    expect(isOwnerOrPlatformDeveloper(staff, "u2")).toBe(false);
-    expect(isOwnerOrPlatformDeveloper(staff, null)).toBe(false);
-    expect(isOwnerOrPlatformDeveloper(staff, "")).toBe(false);
-  });
-
-  it("lets the platform developer through for anyone's record", () => {
-    expect(isOwnerOrPlatformDeveloper(dev, "u2")).toBe(true);
-    expect(isOwnerOrPlatformDeveloper(dev, null)).toBe(true);
-    expect(isOwnerOrPlatformDeveloper(dev, "d1")).toBe(true);
+  it("글 고정은 대표 · 전무 · 사무 관리자만 — 개발자 역할 이름으로는 안 된다", () => {
+    expect(canPinBoardPosts("owner")).toBe(true);
+    expect(canPinBoardPosts("senior_managing_director")).toBe(true);
+    expect(canPinBoardPosts("office_admin")).toBe(true);
+    expect(canPinBoardPosts("developer_super_admin")).toBe(false);
+    expect(canPinBoardPosts("staff")).toBe(false);
   });
 });

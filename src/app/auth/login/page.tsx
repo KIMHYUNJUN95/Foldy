@@ -18,7 +18,7 @@ import { ATTENDANCE_QR_PATH } from "@/lib/attendance-qr";
 import { isMobileSurfacePath, isSurfaceNeutralPath } from "@/lib/surface-routing";
 import { getDictionary, resolvePreSessionLocale, type Locale } from "@/lib/i18n";
 import { getDeviceSurfaceFromHeaders, isMobileUserAgent } from "@/lib/mobile-device";
-import { getOnboardingState } from "@/lib/onboarding";
+import { getOnboardingState, readyDestination } from "@/lib/onboarding";
 import { sanitizeNextPath } from "@/lib/safe-redirect";
 import { turnstileSiteKey } from "@/lib/turnstile";
 
@@ -139,7 +139,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const isPasswordRecovery = params.view === "email" && params.mode === "new_password";
 
   if (state.status === "ready" && !isPasswordRecovery) {
-    redirect(effectiveNext);
+    // 멤버십 없는 운영자는 `/ops` 밖으로 보내지 않는다(0-G G1) — 회사 화면은 다시 온보딩으로 돌려보내 돌고 돈다.
+    redirect(state.operatorOnly ? readyDestination(state, next, (path) => path) : effectiveNext);
   }
 
   if (state.status !== "unauthenticated" && !isBlockedState && !isPasswordRecovery) {

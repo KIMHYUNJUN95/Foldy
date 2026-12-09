@@ -8,7 +8,8 @@ import {
 } from "@/lib/surface-routing";
 import type { Database } from "@/types/database";
 
-const authRoutePrefixes = ["/admin", "/mobile", "/account"];
+// `/ops` — 플랫폼 운영자 자리(0-G G1 빈 자리 · G5 운영 콘솔). 로그인한 사람만.
+const authRoutePrefixes = ["/admin", "/mobile", "/account", "/ops"];
 const supabaseCallbackParams = [
   "code",
   "error",

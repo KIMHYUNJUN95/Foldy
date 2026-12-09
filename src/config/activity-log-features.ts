@@ -138,6 +138,8 @@ export const ACTIVITY_ACTIONS = [
   "member.payroll_admin",
   "member.leave_approver",
   "member.developer",
+  // 0-G G1 운영자 이전 ② SQL 이 남긴다(scripts/dev/0g-move-operators-2-deactivate.sql) — 앱이 쓰는 행동은 아니다.
+  "member.platform_operator_off",
   "member.permission_grant",
   "member.permission_revoke",
   "member.permissions_auto_revoke",

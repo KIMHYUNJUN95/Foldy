@@ -105,14 +105,15 @@ describe("orgScoped", () => {
 });
 
 describe("OrganizationId 만들기", () => {
-  it("trustOrganizationId 는 빈 값 · platform 을 거부한다", () => {
+  it("trustOrganizationId 는 빈 값을 거부한다", () => {
     expect(() => trustOrganizationId("")).toThrow();
-    expect(() => trustOrganizationId("platform")).toThrow();
+    expect(() => trustOrganizationId("  ")).toThrow();
     expect(trustOrganizationId("abc")).toBe("abc");
   });
 
-  it("sessionOrganizationId 는 조직이 없는(플랫폼) 세션에 null", () => {
-    expect(sessionOrganizationId({ organization: { id: "platform", name: "p" } })).toBeNull();
+  // 0-G G1 — 가짜 회사 "platform" 은 없앴다. 세션은 늘 멤버십 회사를 가지고, 빈 id 만 null.
+  it("sessionOrganizationId 는 빈 조직 id 에 null", () => {
+    expect(sessionOrganizationId({ organization: { id: "", name: "" } })).toBeNull();
     expect(sessionOrganizationId({ organization: { id: "org-1", name: "A" } })).toBe("org-1");
   });
 });

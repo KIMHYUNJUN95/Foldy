@@ -26,6 +26,7 @@ import {
   listComplaints,
   resolveComplaint,
   updateComplaint,
+  updateComplaintComment,
 } from "@/lib/complaints";
 import type { AppSession } from "@/lib/session";
 
@@ -111,6 +112,45 @@ describe("서버 가드가 같은 판정을 쓴다", () => {
   });
   it("manage 없는 작성자는 해결할 수 없다", async () => {
     await expect(resolveComplaint({ session: session(WRITER), id: uuid(1) })).rejects.toThrow("forbidden");
+  });
+});
+
+// 0-G G1(2026-12-08) — 예전 「개발자만」 갈래 → 회사 권한 키 complaint.edit_any(대표 · 전무 기본 · 개인 부여). 17e §5-1.
+describe("complaint.edit_any — 접수 지난 건 수정 · 남의 댓글 수정", () => {
+  const comment = (over: Record<string, unknown> = {}) => ({
+    id: uuid(50),
+    complaint_id: uuid(1),
+    organization_id: ORG,
+    created_by_user_id: YOU,
+    content: "c",
+    image_urls: [],
+    created_at: "2026-11-01T00:00:00Z",
+    updated_at: "2026-11-01T00:00:00Z",
+    deleted_at: null,
+    ...over,
+  });
+
+  it("해결된 건은 complaint.manage 만으로는 못 고친다(not_editable)", async () => {
+    setup({ customer_complaints: [complaintRow({ status: "resolved" })] });
+    await expect(updateComplaint({ session: session(MANAGER), id: uuid(1), patch: { title: "x" } })).rejects.toThrow(
+      "not_editable",
+    );
+  });
+  it("해결된 건도 complaint.edit_any 가 있으면 고친다", async () => {
+    const fake = setup({ customer_complaints: [complaintRow({ status: "resolved" })] });
+    await updateComplaint({ session: session([...MANAGER, "complaint.edit_any"]), id: uuid(1), patch: { title: "x" } });
+    expect(fake.tables.customer_complaints[0].title).toBe("x");
+  });
+  it("남의 댓글은 complaint.edit_any 없으면 forbidden", async () => {
+    setup({ complaint_comments: [comment()] });
+    await expect(updateComplaintComment({ session: session(MANAGER), commentId: uuid(50), content: "x" })).rejects.toThrow(
+      "forbidden",
+    );
+  });
+  it("남의 댓글도 complaint.edit_any 가 있으면 고친다", async () => {
+    const fake = setup({ complaint_comments: [comment()] });
+    await updateComplaintComment({ session: session(["complaint.edit_any"]), commentId: uuid(50), content: "x" });
+    expect(fake.tables.complaint_comments[0].content).toBe("x");
   });
 });
 

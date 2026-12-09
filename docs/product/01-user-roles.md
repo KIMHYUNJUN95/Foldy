@@ -22,13 +22,14 @@ Implementation note:
 
 Used by the developer/operator of Foldy.
 
-Can:
+**0-G G1 (2026-12-08) — current rule:** being a platform operator (an active `platform_admins` row → session
+`platformOperator`) no longer turns into a company role. Inside a company the operator works **only with their
+membership role** (owner, office_admin, …). The role name `developer_super_admin` grants no company power any more.
+The only operator paths left are `evaluateCapability`'s `platformOperator && platformBypass` pass (removed in G2),
+company-settings screens, bug-report review, and choosing any company for invite codes. An operator with no membership
+lands on `/ops` (empty until G5). Details: `docs/engineering/05-rls-permissions.md` 「2026-12-08 0-G G1」.
 
-- Access all organizations for debugging and support
-- Manage global settings
-- Inspect system-level issues
-- Manage technical configuration
-- Bypass normal organization limits when needed
+~~Can: access all organizations · manage global settings · bypass normal organization limits~~ (pre-0-G wording).
 
 Important:
 
@@ -38,13 +39,27 @@ Important:
 
 ## Organization-Level Roles
 
+### 0-G G1 새 권한 키 (2026-12-08)
+
+| 키 | 하는 일 | 기본 |
+| --- | --- | --- |
+| `board.edit_any` | 게시판 남의 글 · 댓글 고치기 | 대표 · 전무 (+개인 부여) |
+| `complaint.edit_any` | 접수 단계 지난 불만 · 남의 댓글 고치기 | 대표 · 전무 (+개인 부여) |
+| `task.manage_any` | 남의 할 일 · 프로젝트 보기 · 고치기 · 완료 · 삭제 | 대표 · 전무 (+개인 부여) |
+| `suggestion.manage_any` | 모든 제안 보기 · 상태 · 댓글 | 없음(개인 부여만, D1 2026-12-09) |
+| `attendance.correction_takeover` | 다른 검토자가 잡은 근태 정정 넘겨받아 승인 · 반려(자기 요청은 누구도 못 함) | 대표 · 전무 (+개인 부여, D2 2026-12-09) |
+
+같은 때 `automation.manage` · `cleaning.assign_swap` · `property_room_manage` 에 대표 · 전무 기본이 붙었다(예전엔 개발자만).
+
+**G-D8(2026-12-09)**: 어드민(대표 · 전무)은 자기 회사에서 모든 권한 키를 기본으로 갖는다. 예외는 `suggestion.manage_any` 하나(개인 부여만). 새 키를 만들 때는 어드민 두 역할을 기본에 넣는다(`board.moderate` 도 전무를 명시).
+
 ### 화면 표시 이름 · 급여 구분 (2026-10-21 역할 정리 — 현재 기준)
 
 내부 이름(slug) · 권한은 그대로 두고 **화면 표시 이름만** 바꿨다. 아래 섹션 제목(CS Staff · Staff · Part-Time Staff …)은 옛 이름이다.
 
 | 내부 이름 | ko | ja | en | 급여 | 비고 |
 | --- | --- | --- | --- | --- | --- |
-| `owner` | 대표 | 代表 | Owner | 월급제 | 플랫폼 개발자는 멤버십이 owner 여도 「개발자」로 표시(2026-10-16, `displayRoleKey`) |
+| `owner` | 대표 | 代表 | Owner | 월급제 | ~~플랫폼 개발자는 「개발자」로 표시~~ — 0-G G1(2026-12-08)부터 멤버십 역할 그대로 표시 |
 | `senior_managing_director` | 전무 | 専務 | Managing Director | 월급제 | |
 | `office_admin` | 오피스 관리자 | オフィス管理者 | Office Admin | 월급제 | |
 | `cs_staff` | **CS 관리자** | CS管理者 | CS Manager | 월급제 | 옛 「CS 직원」 |
@@ -52,7 +67,7 @@ Important:
 | `staff` | **아르바이트 리더** | アルバイトリーダー | Part-time Leader | **시급제** | 정직원이 아니라 오래 일해 정직원 대신 업무를 돕는 알바(사무실 · 현장). 역할 기본은 아르바이트와 같고(청소 작업), 돕는 일에 따라 사람마다 켠다 |
 | `part_time_staff` | **아르바이트** | アルバイト | Part-timer | **시급제** | 모바일만 |
 
-- **역할 = 기본 틀(2026-10-21):** 역할은 처음 켜진 권한만 정한다. 그 밖은 대표 · 전무 · 개발자가 사람마다 주고 뺀다(관리자 웹 진입 ·
+- **역할 = 기본 틀(2026-10-21):** 역할은 처음 켜진 권한만 정한다. 그 밖은 대표 · 전무가 사람마다 주고 뺀다(0-G G1 — 개발자 역할 이름은 권한 없음)(관리자 웹 진입 ·
   근태 관리 · 급여 · 연차 결재까지 전부 권한 키). 역할별 기본값 표: `docs/product/27-permission-override-workflow.md` 「역할 = 기본 틀」.
 - **시급제 역할 = `isHourlyRole`** (`src/config/roles.ts`, `part_time_staff` · `staff`) — 연차 제외 · 청소 배정의 알바 판정이 이것 하나를 쓴다. 권한 판단에는 쓰지 않는다. 전에는 `part_time_staff` 만 제외였다.
 - 급여 계산은 역할이 아니라 **고용형태 이력**(`employment_type_history`)으로 한다(기존 결정 그대로). 역할을 바꾸면 고용형태도 같이 맞춘다.
@@ -99,8 +114,12 @@ Can:
 - Manage organization settings
 - Manage all staff — `/admin/users` · `/mobile/users` (list, detail, invites). **2026-10-20:** owner and 전무 get
   `user.manage` by role (before: developer default + delegation only, so an owner needed a developer to open it).
-  Other roles still need an individual `user.manage` grant, which only developers can give. Protected-target rules
-  (owner · 전무 · developer accounts, last owner, self) are unchanged. See `docs/product/27-permission-override-workflow.md`.
+  Other roles still need an individual `user.manage` grant. Who may give or revoke that grant (`developerOnly` flag) is
+  **the company's owner, or a platform operator who is an active member of that company** (Q4 2026-12-08; G1 item 9
+  2026-12-09 — G2 replaces this with the operator + active-member rule in the DB) — not 전무, not a delegated staff member
+  (no re-delegation, 2026-07-13). One pure check `canDelegateOwnerOnlyKeys` (`src/lib/user-management-gate.ts`), used by
+  `src/actions/users.ts` and the screen.
+  Protected-target rules (owner · 전무 accounts, last owner, self) are unchanged. See `docs/product/27-permission-override-workflow.md`.
   **2026-11-11:** the screens open only when the owner can manage users in the **session organization** (the roster shown), and the
   "last active owner" rule is also enforced by a DB trigger (`memberships_enforce_last_owner`) so two owners demoting each other at the
   same time cannot leave zero owners. The last active owner cannot delete their own account (`last_owner`).
@@ -147,7 +166,7 @@ Can:
 - View operational records
 - Create and manage announcements
 - Manage staff invitations — `/admin/users/invites` · `/mobile/users/invites`, same gate as `/admin/users`
-  (owner · 전무 by role since 2026-10-20; office_admin only with a developer-given `user.manage` grant)
+  (owner · 전무 by role since 2026-10-20; office_admin only with an individual `user.manage` grant)
 - Assign or update tasks
 - Manage inventory and order requests
 - View calendar and reservation data
@@ -250,11 +269,11 @@ dashboard direction.
 
 These supplement the role definitions above for the approved feature batch. See `docs/planning/01-decision-log.md` (2026-06-09).
 
-- **Internal Board:** all active roles **including Part-Time Staff** can create and read posts. Authors edit/delete their own; admin-capable roles (owner, office_admin, cs_staff, field_manager, developer_super_admin) moderate all (pin/archive/delete). This is intentionally looser than Announcements, where Part-Time Staff cannot create.
+- **Internal Board:** all active roles **including Part-Time Staff** can create and read posts. Authors edit/delete their own; admin-capable roles (owner, office_admin, cs_staff, field_manager) moderate all (pin/archive/delete). Editing someone else's post/comment = `board.edit_any` (owner · 전무 by default, individual grant; 0-G G1). This is intentionally looser than Announcements, where Part-Time Staff cannot create.
 - **Staff Suggestions:** any active member can submit, with one required recipient and optional referenced users from the same organization. Read access is limited to the author, recipient, and referenced users. Only the recipient can change status. Referenced users can read/comment only. Authors can edit/delete the main suggestion only while status is `submitted`. Comment edit/delete is always limited to the comment author.
 - **Linen Defect:** all active members create/read all linen return records in the organization. Authors can edit/delete their own records; admin-capable roles can edit/delete all records and manage the linen item master.
 - **Personal Todo:** tasks are private to the creator by default. Shared tasks are visible only to active participants. The original author alone edits core task content; any participant can update shared workflow state (status / complete / reopen / update-log). Original author can remove any participant; participants can remove themselves.
-- **Attendance / Payroll:** workers clock in/out and read their own attendance/pay. Privileged payroll operations use `owner`, owner-equivalent `senior_managing_director`, platform admin, or the per-membership `attendance_payroll_admin` flag; org-wide wage/rate data remains server-gated. Part-Time Staff never gain access to other users' pay/rate data through their base role.
+- **Attendance / Payroll:** workers clock in/out and read their own attendance/pay. Privileged payroll operations use `owner`, owner-equivalent `senior_managing_director`, or the per-membership `attendance_payroll_admin` flag; org-wide wage/rate data remains server-gated. Part-Time Staff never gain access to other users' pay/rate data through their base role.
 
 ## Permission Questions
 

@@ -15,13 +15,11 @@ import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
-import { displayRoleKey, fetchPlatformDeveloperIds } from "@/lib/platform-developers";
 import {
   notifyBugReportCreated,
   notifyBugReportStatusChanged,
 } from "@/lib/notifications/create";
 import type { Database } from "@/types/database";
-import { isPlatformDeveloper } from "@/config/roles";
 import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 
 export type BugStatus = "submitted" | "reviewing" | "fixed" | "closed";
@@ -73,7 +71,8 @@ export function isBugReportReviewer(session: AppSession): boolean {
 }
 
 function requireOrg(session: AppSession): string {
-  if (session.organization.id === "platform") {
+  // 0-G G1: 가짜 회사 "platform" 은 없앴다 — 회사 id 가 비어 있을 때만 막는다.
+  if (!session.organization.id) {
     throw new Error("no_org");
   }
   return session.organization.id;
@@ -131,12 +130,13 @@ export async function uploadBugReportImage(input: {
   if (!/^[a-f0-9-]{8,}$/i.test(reportId)) throw new Error("invalid_report_id");
 
   // 이 신고가 정말 부른 사람 것이고 아직 고칠 수 있는 상태인지(2026-10-26) — 예전엔 id 모양만 봐서 남의 신고 폴더에도
-  // 올릴 수 있었다. 수정 · 삭제와 같은 규칙(작성자 + 접수 상태, 플랫폼 개발자는 예외).
+  // 올릴 수 있었다. 수정 · 삭제와 같은 규칙(작성자 + 접수 상태, 플랫폼 운영자는 예외 — 0-G G-D6).
   const existing = await loadReportForWrite(reportId, organizationId);
   if (!existing) throw new Error("not_found");
-  const developer = isPlatformDeveloper(session.user.role);
-  if (existing.reported_by_user_id !== session.user.id && !developer) throw new Error("forbidden");
-  if (existing.status !== "submitted" && !developer) throw new Error("not_editable");
+  // 플랫폼 운영자(0-G G-D6 — 버그 신고 처리는 운영자 일)는 남의 신고 · 접수 지난 신고도 고친다. 회사 쪽은 `bug.review` 상태 처리만.
+  const operator = session.user.platformOperator;
+  if (existing.reported_by_user_id !== session.user.id && !operator) throw new Error("forbidden");
+  if (existing.status !== "submitted" && !operator) throw new Error("not_editable");
 
   const service = getSupabaseServiceClient();
   const folder = `${organizationId}/bug-reports/${reportId}`;
@@ -198,14 +198,13 @@ async function fetchReporterInfo(
     .in("user_id", ids);
   if (error) return map;
 
-  const devIds = await fetchPlatformDeveloperIds(ids);
   for (const m of (data ?? []) as Array<{
     user_id: string;
     role: string;
     profiles: { name: string } | { name: string }[] | null;
   }>) {
     const profile = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
-    const role = displayRoleKey(m.role, m.user_id, devIds);
+    const role = m.role;
     map.set(m.user_id, {
       name: profile?.name ?? "",
       roleLabel: roles[role] ?? role ?? null,
@@ -314,9 +313,10 @@ export async function updateBugReport(input: {
 
   const existing = await loadReportForWrite(input.id, organizationId);
   if (!existing) throw new Error("not_found");
-  const developer = isPlatformDeveloper(session.user.role);
-  if (existing.reported_by_user_id !== session.user.id && !developer) throw new Error("forbidden");
-  if (existing.status !== "submitted" && !developer) throw new Error("not_editable");
+  // 플랫폼 운영자(0-G G-D6 — 버그 신고 처리는 운영자 일)는 남의 신고 · 접수 지난 신고도 고친다. 회사 쪽은 `bug.review` 상태 처리만.
+  const operator = session.user.platformOperator;
+  if (existing.reported_by_user_id !== session.user.id && !operator) throw new Error("forbidden");
+  if (existing.status !== "submitted" && !operator) throw new Error("not_editable");
 
   const service = getSupabaseServiceClient();
   let update = service
@@ -330,10 +330,10 @@ export async function updateBugReport(input: {
     .eq("id", input.id)
     .eq("organization_id", organizationId);
   // 읽은 뒤 그 사이 검토가 시작됐으면 쓰지 않는다 — 접수 상태 조건을 쓰기에서 다시 건다(2026-11-25).
-  if (!developer) update = update.eq("status", "submitted");
+  if (!operator) update = update.eq("status", "submitted");
   const { data, error } = await update.select("id");
   if (error) throw new Error("save_failed");
-  if (!data || data.length === 0) throw new Error(developer ? "not_found" : "not_editable");
+  if (!data || data.length === 0) throw new Error(operator ? "not_found" : "not_editable");
 }
 
 /**
@@ -350,17 +350,18 @@ export async function deleteBugReport(input: {
 
   const existing = await loadReportForWrite(input.id, organizationId);
   if (!existing) throw new Error("not_found");
-  const developer = isPlatformDeveloper(session.user.role);
-  if (existing.reported_by_user_id !== session.user.id && !developer) throw new Error("forbidden");
-  if (existing.status !== "submitted" && !developer) throw new Error("not_editable");
+  // 플랫폼 운영자(0-G G-D6 — 버그 신고 처리는 운영자 일)는 남의 신고 · 접수 지난 신고도 고친다. 회사 쪽은 `bug.review` 상태 처리만.
+  const operator = session.user.platformOperator;
+  if (existing.reported_by_user_id !== session.user.id && !operator) throw new Error("forbidden");
+  if (existing.status !== "submitted" && !operator) throw new Error("not_editable");
 
   const service = getSupabaseServiceClient();
   let remove = service.from("bug_reports").delete().eq("id", input.id).eq("organization_id", organizationId);
   // 수정과 같다 — 그 사이 검토가 시작된 신고는 지우지 않는다(2026-11-25).
-  if (!developer) remove = remove.eq("status", "submitted");
+  if (!operator) remove = remove.eq("status", "submitted");
   const { data, error } = await remove.select("id");
   if (error) throw new Error("save_failed");
-  if (!data || data.length === 0) throw new Error(developer ? "not_found" : "not_editable");
+  if (!data || data.length === 0) throw new Error(operator ? "not_found" : "not_editable");
 }
 
 /**
@@ -463,7 +464,7 @@ export async function getBugReportDetail(
 
   const row = data as unknown as BugReportRow;
   const isOwn = row.reported_by_user_id === session.user.id;
-  if (!isOwn && !isBugReportReviewer(session) && !isPlatformDeveloper(session.user.role)) return null;
+  if (!isOwn && !isBugReportReviewer(session) && !session.user.platformOperator) return null;
 
   const hydrated = await hydrateReports(session, [row]);
   return hydrated[0] ?? null;

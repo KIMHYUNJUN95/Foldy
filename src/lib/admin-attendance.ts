@@ -160,9 +160,6 @@ export async function getAdminAttendanceBadgeStats(
   session: AppSession,
   ym: string = currentTokyoYm(),
 ): Promise<AdminAttendanceBadgeStats> {
-  if (session.organization.id === "platform") {
-    return { isPrivileged: false, ym, ...EMPTY_BADGE_STATS };
-  }
 
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "attendance.manage");
@@ -227,18 +224,6 @@ export async function getAdminAttendanceOverview(
   const monthLabel = monthLabelForYm(ym, localeTag);
   const prevYm = shiftYm(ym, -1);
   const nextYm = shiftYm(ym, 1);
-  if (session.organization.id === "platform") {
-    return {
-      isPrivileged: false,
-      ym,
-      prevYm,
-      nextYm,
-      monthLabel,
-      kpi: EMPTY_KPI,
-      reviewSample: [],
-      correctionSample: [],
-    };
-  }
 
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "attendance.manage");
@@ -426,9 +411,6 @@ export async function getAdminAttendanceCorrections(
   limit: number = CORRECTION_LIST_LIMIT,
 ): Promise<AdminAttendanceCorrectionsData> {
   const monthLabel = tokyoMonthLabel(localeTag);
-  if (session.organization.id === "platform") {
-    return { isPrivileged: false, monthLabel, items: [] };
-  }
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "attendance.manage");
   if (!privileged) {
@@ -1094,7 +1076,6 @@ export async function getAdminAttendancePayroll(
     kpi: EMPTY_PAYROLL_KPI,
     rows: [],
   };
-  if (session.organization.id === "platform") return empty;
   const organizationId = session.organization.id;
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, organizationId, session.user.id, "payroll.view");
@@ -1200,7 +1181,6 @@ export async function getAdminAttendancePayroll(
 export async function listActiveAttendanceStaff(
   session: AppSession,
 ): Promise<{ userId: string; userName: string }[]> {
-  if (session.organization.id === "platform") return [];
   const service = getSupabaseServiceClient();
   if (!(await attendanceCan(service, session.organization.id, session.user.id, "attendance.manage"))) {
     return [];
@@ -1255,7 +1235,6 @@ export async function listAttendanceAllowances(
   localeTag: string,
   limit = 80,
 ): Promise<AdminAllowanceListData> {
-  if (session.organization.id === "platform") return { isPrivileged: false, rows: [] };
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "payroll.view");
   if (!privileged) return { isPrivileged: false, rows: [] };
@@ -1414,18 +1393,6 @@ export async function getAdminAttendanceTransport(
   const monthLabel = monthLabelForYm(ym, localeTag);
   const prevYm = shiftYm(ym, -1);
   const nextYm = shiftYm(ym, 1);
-  if (session.organization.id === "platform") {
-    return {
-      isPrivileged: false,
-      ym,
-      monthLabel,
-      prevYm,
-      nextYm,
-      kpi: EMPTY_TRANSPORT_KPI,
-      rows: [],
-      loadError: false,
-    };
-  }
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "transport.manage");
   if (!privileged) {
@@ -1567,7 +1534,6 @@ export async function getAdminTransportReceiptsForUser(
   userId: string,
   localeTag: string,
 ): Promise<AdminTransportReceiptsView | null> {
-  if (session.organization.id === "platform") return null;
   if (!isValidYm(ym)) return null;
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "transport.manage");
@@ -1801,7 +1767,6 @@ export async function getAdminStaffDetail(
     days: [],
     stats: { totalDays: 0, doneSessions: 0, issueSessions: 0 },
   };
-  if (session.organization.id === "platform") return baseEmpty;
   const organizationId = session.organization.id;
   const service = getSupabaseServiceClient();
   const targetMonthDate = `${ym}-01`;
@@ -2073,9 +2038,6 @@ export async function getAdminAttendanceWages(
   const defaultEffectiveFrom = firstOfNextTokyoMonth();
   const minEffectiveFrom = todayTokyo();
   const gapMin = gapFillMinFrom(minEffectiveFrom);
-  if (session.organization.id === "platform") {
-    return { isPrivileged: false, defaultEffectiveFrom, minEffectiveFrom, gapFillMinFrom: gapMin, rows: [] };
-  }
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "wages.manage");
   if (!privileged) {
@@ -2237,9 +2199,6 @@ export async function getAdminAttendanceQueue(
   ym: string = currentTokyoYm(),
 ): Promise<AdminAttendanceQueueData> {
   const monthLabel = monthLabelForYm(ym, localeTag);
-  if (session.organization.id === "platform") {
-    return { isPrivileged: false, monthLabel, items: [] };
-  }
   const service = getSupabaseServiceClient();
   const privileged = await attendanceCan(service, session.organization.id, session.user.id, "attendance.manage");
   if (!privileged) {

@@ -152,7 +152,7 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
         <SettingsSubnav
           active="attendance"
           settings={settings}
-          showOrganization={session.user.role === "developer_super_admin"}
+          showOrganization={session.user.platformOperator}
           showPayroll={session.capabilities.includes("payroll.manage")}
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar={canWriteOpsCalendar(session)}

@@ -99,25 +99,19 @@ describe("resolveActiveMembership — 결정 순서", () => {
     expect(resolveActiveMembership(identity({ lastUsed: A, memberships: [suspendedA, archivedB] }))).toBeNull();
   });
 
-  it("3. 소속 회사가 전부 정지 + 플랫폼 운영자 → platform", () => {
+  // 0-G G1(2026-12-08): 가짜 회사 "platform" 은 없다 — 쓸 회사가 없는 운영자도 null(온보딩이 `/ops` 로 보낸다).
+  it("3. 소속 회사가 전부 정지 + 플랫폼 운영자 → null", () => {
     const suspendedA = membership(A, "2026-01-01T00:00:00Z", { orgStatus: "suspended" });
-    expect(resolveActiveMembership(identity({ memberships: [suspendedA], platformAdminRole: "developer_super_admin" }))?.kind).toBe(
-      "platform",
-    );
+    expect(resolveActiveMembership(identity({ memberships: [suspendedA], platformAdminRole: "developer_super_admin" }))).toBeNull();
   });
 
-  it("3. 소속 없음 + 플랫폼 운영자 → platform", () => {
-    expect(resolveActiveMembership(identity({ platformAdminRole: "developer_super_admin" }))).toEqual({
-      kind: "platform",
-      role: "developer_super_admin",
-    });
+  it("3. 소속 없음 + 플랫폼 운영자 → null", () => {
+    expect(resolveActiveMembership(identity({ platformAdminRole: "developer_super_admin" }))).toBeNull();
   });
 
-  it("3. 소속이 전부 정지 + 플랫폼 운영자 → platform", () => {
+  it("3. 소속이 전부 정지 + 플랫폼 운영자 → null", () => {
     const suspendedA = membership(A, "2026-01-01T00:00:00Z", { status: "suspended" });
-    expect(resolveActiveMembership(identity({ memberships: [suspendedA], platformAdminRole: "developer_super_admin" }))?.kind).toBe(
-      "platform",
-    );
+    expect(resolveActiveMembership(identity({ memberships: [suspendedA], platformAdminRole: "developer_super_admin" }))).toBeNull();
   });
 
   it("4. 아무것도 없음 → null", () => {

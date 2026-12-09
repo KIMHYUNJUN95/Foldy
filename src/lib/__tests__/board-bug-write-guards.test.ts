@@ -48,6 +48,7 @@ const ORG = "org1";
 const ME = "u1";
 let capabilities: string[] = [];
 let role = "office_admin";
+let platformOperator = false;
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -55,7 +56,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => fakeC
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: async () => fakeClient() }));
 vi.mock("@/lib/supabase/browser", () => ({ getSupabaseBrowserClient: () => ({}) }));
 vi.mock("@/lib/session", () => ({
-  getCurrentAppSession: async () => ({ capabilities, organization: { id: ORG }, user: { id: ME, role } }),
+  getCurrentAppSession: async () => ({ capabilities, organization: { id: ORG }, user: { id: ME, role, platformOperator } }),
   hasOrganizationContext: () => true,
 }));
 const notifyStatusChanged = vi.hoisted(() => vi.fn(async () => {}));
@@ -71,7 +72,6 @@ vi.mock("@/lib/board-queries", () => ({
   validateMentionTargets: async () => [],
 }));
 vi.mock("@/lib/board-moderation", () => ({ canModerateBoard: () => true, isBoardReportReason: () => true }));
-vi.mock("@/lib/platform-developers", () => ({ displayRoleKey: () => "staff", fetchPlatformDeveloperIds: async () => new Set() }));
 
 const activityLog = vi.hoisted(() => vi.fn(async (entry: Record<string, unknown>) => void entry));
 vi.mock("@/lib/activity-log", () => ({ logActivity: activityLog, logActivityAfterResponse: activityLog }));
@@ -87,6 +87,7 @@ beforeEach(() => {
   notifyStatusChanged.mockClear();
   capabilities = [];
   role = "office_admin";
+  platformOperator = false;
 });
 
 // ─── F. 게시글 고정 · 수정 · 삭제 ──────────────────────────────────────────────
@@ -124,6 +125,21 @@ describe("게시글 쓰기 — 조직 · 살아 있는 글 조건(F)", () => {
     handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta({ is_pinned: false }));
     expect(await updateBoardPost("p1", { content: "hi", isPinned: true })).toEqual({ error: "forbidden" });
     expect(writes("board_posts")).toHaveLength(0);
+  });
+
+  it("수정(0-G G1): board.edit_any 없으면 남의 글은 forbidden — 대표 역할이어도, 운영자여도", async () => {
+    role = "owner";
+    platformOperator = true;
+    handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta({ created_by_user_id: "u2" }));
+    expect(await updateBoardPost("p1", { content: "hi" })).toEqual({ error: "forbidden" });
+    expect(writes("board_posts")).toHaveLength(0);
+  });
+
+  it("수정(0-G G1): board.edit_any 가 있으면 남의 글도 고친다", async () => {
+    role = "staff";
+    capabilities = ["board.edit_any"];
+    handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta({ created_by_user_id: "u2" }));
+    expect(await updateBoardPost("p1", { content: "hi" })).toEqual({ ok: true });
   });
 
   it("고정: 관리자(office_admin)는 남의 글도 고정한다", async () => {
@@ -254,7 +270,7 @@ describe("신고 쓰기 — 상태 · 조직 · 본인 조건(C)", () => {
 
 describe("버그 신고 수정 · 삭제 — 접수 상태 조건(D)", () => {
   const session = () =>
-    ({ organization: { id: ORG }, user: { id: ME, role, preferredLanguage: "ko" }, capabilities }) as never;
+    ({ organization: { id: ORG }, user: { id: ME, role, platformOperator, preferredLanguage: "ko" }, capabilities }) as never;
   const row = { data: { id: "b1", organization_id: ORG, reported_by_user_id: ME, status: "submitted", title: "t" } };
 
   beforeEach(() => {
@@ -286,12 +302,24 @@ describe("버그 신고 수정 · 삭제 — 접수 상태 조건(D)", () => {
     expect(d.selected).toBe(true);
   });
 
-  it("플랫폼 개발자는 상태와 상관없이 고친다(상태 조건 없음)", async () => {
-    role = "developer_super_admin";
-    handler = (c) => (c.op === "update" ? { data: [{ id: "b1" }] } : { data: { ...row.data, status: "closed" } });
+  it("플랫폼 운영자(0-G G-D6)는 상태와 상관없이 남의 신고도 고친다(상태 조건 없음)", async () => {
+    platformOperator = true;
+    handler = (c) =>
+      c.op === "update" ? { data: [{ id: "b1" }] } : { data: { ...row.data, reported_by_user_id: "u2", status: "closed" } };
     await updateBugReport({ session: session(), id: "b1", title: "t", description: "d", imageUrls: [] });
     const [u] = writes("bug_reports");
     expect(u.filters).not.toContain("eq:status:submitted");
+  });
+
+  it("운영자가 아니면 대표 역할이어도 남의 신고는 못 고친다 — 회사 쪽은 bug.review 상태 처리만", async () => {
+    role = "owner";
+    capabilities = ["bug.review"];
+    handler = (c) =>
+      c.op === "update" ? { data: [{ id: "b1" }] } : { data: { ...row.data, reported_by_user_id: "u2" } };
+    await expect(
+      updateBugReport({ session: session(), id: "b1", title: "t", description: "d", imageUrls: [] }),
+    ).rejects.toThrow();
+    expect(writes("bug_reports")).toHaveLength(0);
   });
 });
 

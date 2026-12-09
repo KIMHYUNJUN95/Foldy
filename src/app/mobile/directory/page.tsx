@@ -6,7 +6,6 @@ import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { displayRoleKey, fetchPlatformDeveloperIds } from "@/lib/platform-developers";
 import { directoryRoleTag } from "@/lib/directory-role-tag";
 import type { Database } from "@/types/database";
 
@@ -53,24 +52,22 @@ export default async function MobileDirectoryPage() {
   const memberships = (membershipData ?? []) as Pick<MembershipRow, "id" | "user_id" | "role" | "status" | "joined_at">[];
   const userIds = memberships.map((m) => m.user_id);
 
-  const [{ data: profileData }, devIds] = await Promise.all([
-    userIds.length > 0 ? service.from("profiles").select("id, name, phone_number").in("id", userIds) : Promise.resolve({ data: [] }),
-    fetchPlatformDeveloperIds(userIds),
-  ]);
+  // 운영자도 회사 안에서는 멤버십 역할로 보인다(0-G G-D1).
+  const { data: profileData } =
+    userIds.length > 0 ? await service.from("profiles").select("id, name, phone_number").in("id", userIds) : { data: [] };
 
   const profileMap = new Map(((profileData ?? []) as Pick<ProfileRow, "id" | "name" | "phone_number">[]).map((p) => [p.id, p]));
 
   const people: DirectoryPerson[] = memberships
     .map((m) => {
       const profile = profileMap.get(m.user_id);
-      const roleKey = displayRoleKey(m.role, m.user_id, devIds);
-      const roleLabel = roles[roleKey] ?? m.role;
+      const roleLabel = roles[m.role] ?? m.role;
       return {
         membershipId: m.id,
         name: profile?.name ?? "—",
         role: m.role,
         roleLabel,
-        roleTag: directoryRoleTag(m.role, roleLabel, roleKey !== m.role, {
+        roleTag: directoryRoleTag(m.role, roleLabel, {
           fieldManager: copy.roleTagFieldManager,
           partLeader: copy.roleTagPartLeader,
         }),

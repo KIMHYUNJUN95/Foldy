@@ -46,11 +46,11 @@ type Props = {
   bug: BugReport;
   viewerIsAuthor: boolean;
   isReviewer: boolean;
-  /** 플랫폼 개발자 — 남의 제보 · 접수 뒤 제보도 지울 수 있다(2026-10-23, 서버 deleteBugReport 와 같은 규칙). */
-  isDeveloper?: boolean;
+  /** 플랫폼 운영자(`session.user.platformOperator`, 0-G G-D6) — 남의 제보 · 접수 뒤 제보도 지울 수 있다(서버 deleteBugReport 와 같은 규칙). */
+  isOperator?: boolean;
 };
 
-export function BugDetailClient({ copy, bug, viewerIsAuthor, isReviewer, isDeveloper = false }: Props) {
+export function BugDetailClient({ copy, bug, viewerIsAuthor, isReviewer, isOperator = false }: Props) {
   const w = copy.white;
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -61,8 +61,8 @@ export function BugDetailClient({ copy, bug, viewerIsAuthor, isReviewer, isDevel
   const [isDeleting, startDelete] = useTransition();
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
 
-  // 삭제 조건: 작성자 본인 + status === "submitted" (플랫폼 개발자는 언제나)
-  const canDelete = isDeveloper || (viewerIsAuthor && bug.status === "submitted");
+  // 삭제 조건: 작성자 본인 + status === "submitted" (플랫폼 운영자는 언제나)
+  const canDelete = isOperator || (viewerIsAuthor && bug.status === "submitted");
   const shownStatus = pendingStatus ?? bug.status;
 
   function onConfirmDelete() {

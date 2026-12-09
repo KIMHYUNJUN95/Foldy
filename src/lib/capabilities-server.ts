@@ -71,6 +71,8 @@ type CapabilityInput = {
 export function computeCapabilities(
   role: Role,
   overrides: readonly ActiveOverride[],
+  /** 활성 플랫폼 운영자 — DB `has_capability` 플랫폼 갈래와 같은 답(0-G G1, G2 에서 함께 끔). */
+  platformOperator = false,
 ): Capability[] {
   const granted = new Set(overrides.filter((o) => o.effect === "grant").map((o) => o.permission_key));
   const denied = new Set(overrides.filter((o) => o.effect === "deny").map((o) => o.permission_key));
@@ -80,6 +82,7 @@ export function computeCapabilities(
       role,
       granted: granted.has(capability),
       denied: denied.has(capability),
+      platformOperator,
     }),
   );
 }
@@ -111,7 +114,7 @@ export async function can(input: CapabilityInput, capability: Capability): Promi
 
 /**
  * 조직 · 사용자만으로 그 사람의 권한을 계산한다(역할 · 플랫폼 개발자 · 부여/차단을 직접 읽음) — 세션 역할이 다른 조직 것일 수 있는
- * 서버 액션이나 **다른 사람**을 판정할 때 쓴다(근태 · 급여 · 연차 게이트, 2026-10-21). 플랫폼 개발자는 `developer_super_admin` 으로 판정.
+ * 서버 액션이나 **다른 사람**을 판정할 때 쓴다(근태 · 급여 · 연차 게이트, 2026-10-21). 플랫폼 운영자도 멤버십 역할로 판정하고 `platformOperator` 만 따로 넘긴다(0-G G1).
  * 비활성 · 멤버 아님이면 빈 목록.
  */
 export const memberCapabilities = cache(
@@ -128,10 +131,11 @@ export const memberCapabilities = cache(
       loadActiveOverrides(organizationId, userId),
     ]);
     const row = m.data as { role: string; status: string } | null;
-    const role: Role | null = pa.data ? "developer_super_admin" : row?.status === "active" ? (row.role as Role) : null;
-    // 멤버십 · 개발자 행 읽기가 실패해도 권한 없음으로 본다.
+    // 0-G G1: 역할은 늘 그 회사의 멤버십 역할 — 운영자라도 멤버가 아니면 권한 없음. 운영자 통과는 `platformBypass` 키에서만(G2 까지).
+    const role: Role | null = row?.status === "active" ? (row.role as Role) : null;
+    // 멤버십 · 운영자 행 읽기가 실패해도 권한 없음으로 본다.
     if (pa.error || m.error || !overrides) return [];
-    return role ? computeCapabilities(role, overrides) : [];
+    return role ? computeCapabilities(role, overrides, Boolean(pa.data)) : [];
   },
 );
 

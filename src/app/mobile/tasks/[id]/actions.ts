@@ -6,6 +6,8 @@ import { notifyTaskParticipants } from "@/lib/notifications/create";
 import type { TaskNotificationPayload } from "@/lib/notifications/types";
 import {
   canDeleteOrRestoreTask,
+  canManageAnyTask,
+  taskViewer,
   canEditTaskCore,
   getProjectMembership,
   getShareableUsers,
@@ -52,7 +54,7 @@ import {
 import { linkedContextBelongsToOrg } from "@/lib/task-linked-context";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
-import { isOwnerOrPlatformDeveloper } from "@/config/roles";
+import { isOwnerOrCanManageAny } from "@/config/roles";
 import { newRequestImagesOwnedBy } from "@/lib/request-image-owners";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { bestEffortWrite, mustWrite } from "@/lib/db-write-guard";
@@ -476,8 +478,8 @@ export async function moveTaskToInbox(taskId: string): Promise<MoveToInboxResult
   const task = await getTaskDetail(session, id);
   if (!task) return { ok: false, reason: "not_found" };
   if (!task.projectId) return { ok: false, reason: "not_in_project" };
-  // 프로젝트에서 빼는 것은 작성자(또는 개발자)만 — 프로젝트 주인의 편집 권한(2026-10-28)은 여기 안 넓힌다.
-  if (!isOwnerOrPlatformDeveloper(session.user, task.createdByUserId)) return { ok: false, reason: "forbidden" };
+  // 프로젝트에서 빼는 것은 작성자(또는 `task.manage_any`, 0-G G1)만 — 프로젝트 주인의 편집 권한(2026-10-28)은 여기 안 넓힌다.
+  if (!isOwnerOrCanManageAny(session.user.id, task.createdByUserId, canManageAnyTask(session))) return { ok: false, reason: "forbidden" };
   const supabase = getSupabaseServiceClient();
   const moved = await mustWrite(
     "task: move to inbox",
@@ -508,7 +510,7 @@ export async function restoreTaskToProject(
   const session = await getCurrentAppSession();
   if (!id || !pid || !session || !hasOrganizationContext(session) || !sessionHasFeature(session, "tasks")) return { ok: false };
   const task = await getTaskDetail(session, id);
-  if (!task || task.projectId || !isOwnerOrPlatformDeveloper(session.user, task.createdByUserId)) return { ok: false };
+  if (!task || task.projectId || !isOwnerOrCanManageAny(session.user.id, task.createdByUserId, canManageAnyTask(session))) return { ok: false };
   if (!(await getTaskScope(session)).projectIds.has(pid)) return { ok: false };
   const supabase = getSupabaseServiceClient();
   // 프로젝트가 세션 조직 것인지 먼저 확인한다 — 참여 범위(getTaskScope)는 조직으로 좁혀지지 않고, project_sections 에는 조직 칸이 없다.
@@ -1111,7 +1113,7 @@ async function manageableRows(
   return rows
     .filter((r) =>
       canDeleteOrRestoreTask(
-        session.user,
+        taskViewer(session),
         {
           createdByUserId: r.created_by_user_id,
           projectId: r.project_id,

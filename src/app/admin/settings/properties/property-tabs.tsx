@@ -38,7 +38,7 @@ export function PropertyTabsFrame({
         <SettingsSubnav
           active="properties"
           settings={settings}
-          showOrganization={session.user.role === "developer_super_admin"}
+          showOrganization={session.user.platformOperator}
           showPayroll={session.capabilities.includes("payroll.manage")}
           showAttendance={session.capabilities.includes("attendance.settings")}
           showIntegrations={canOpenIntegrationsSettings(session)}

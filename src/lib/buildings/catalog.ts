@@ -84,11 +84,11 @@ function readBuildingRowsCached(organizationId: string): Promise<BuildingRow[]> 
   })();
 }
 
-/** 회사 id 모양(uuid). 플랫폼 관리자 세션의 `"platform"` 같은 값은 회사가 아니다. */
+/** 회사 id 모양(uuid). 모양이 아닌 값은 회사가 아니다. */
 const ORGANIZATION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function loadBuildingCatalog(organizationId: string): Promise<BuildingCatalog> {
-  // uuid 가 아니면(플랫폼 관리자 `"platform"` 등) 읽지 않고 빈 카탈로그 — DB 22P02 오류 · 오류 로그를 남기지 않는다.
+  // uuid 가 아니면 읽지 않고 빈 카탈로그 — DB 22P02 오류 · 오류 로그를 남기지 않는다.
   if (!ORGANIZATION_UUID_RE.test(organizationId)) return EMPTY_BUILDING_CATALOG;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -113,7 +113,7 @@ export function getBuildingCatalog(organizationId: OrganizationId): Promise<Buil
 
 /**
  * 글자 조직 id 판 — 세션 · 크론에서 **이미 확인한** id 만 들고 있는 서버 도우미용(② 이전 시그니처 유지).
- * 빈 id · uuid 가 아닌 id(플랫폼 관리자 `"platform"`)는 DB 를 읽지 않고 빈 카탈로그(다른 회사 값으로 새지 않는다).
+ * 빈 id · uuid 가 아닌 id 는 DB 를 읽지 않고 빈 카탈로그(다른 회사 값으로 새지 않는다).
  */
 export function getOrgBuildingCatalog(organizationId: string | null | undefined): Promise<BuildingCatalog> {
   const id = typeof organizationId === "string" ? organizationId.trim() : "";

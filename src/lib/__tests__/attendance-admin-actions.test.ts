@@ -64,6 +64,7 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
   update(values?: unknown) {
     writes.push({ table: this.table, op: "update", values });
     this.writeError = writeErrors.get(this.table) ?? null;
+    this.patch = (values as Row | undefined) ?? null;
     return this;
   }
   single() {
@@ -71,10 +72,13 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
     return this;
   }
   private writeError: { message: string } | null = null;
+  private patch: Row | null = null;
   private run() {
     if (this.writeError) return { data: null, error: this.writeError };
     if (failing.has(this.table)) return { data: null, error: { message: `${this.table} read failed` } };
     let rows = (tables[this.table] ?? []).filter((r) => this.filters.every((f) => f(r)));
+    // update 는 맞는 행을 실제로 바꾼다 — 넘겨받기 뒤 반려처럼 이어지는 조건부 갱신을 끝까지 따라가려고.
+    if (this.patch) for (const r of rows) Object.assign(r, this.patch);
     rows = rows.slice(this.from, this.to == null ? undefined : this.to + 1);
     if (this.isSingle) return { data: rows[0] ?? null, error: null };
     return { data: rows.map((r) => ({ ...r })), error: null };
@@ -106,7 +110,11 @@ vi.mock("@/lib/session", () => ({
   getCurrentAppSession: async () => ({ user: { id: "u-admin", role: "owner" }, organization: { id: "org-1" } }),
   hasOrganizationContext: () => true,
 }));
-vi.mock("@/lib/attendance-review", () => ({ attendanceCan: async () => true }));
+// 0-G G1 D2(2026-12-09) — 남이 잡은 정정 넘겨받기는 `attendance.correction_takeover` 키. 테스트마다 켜고 끈다.
+const deniedCaps = new Set<string>();
+vi.mock("@/lib/attendance-review", () => ({
+  attendanceCan: async (_s: unknown, _o: string, _u: string, cap: string) => !deniedCaps.has(cap),
+}));
 vi.mock("@/lib/notifications/create", () => ({ createNotification: async () => undefined }));
 vi.mock("@/lib/db-write-guard", () => ({ bestEffortWrite: async () => undefined }));
 
@@ -116,6 +124,7 @@ import {
   invalidateAttendanceSession,
   reopenAttendanceMonth,
   approveCorrectionRequest,
+  rejectCorrectionRequest,
   createAttendanceAllowance,
   updateAttendanceSessionAdmin,
 } from "@/app/admin/attendance/actions";
@@ -140,6 +149,7 @@ const SESSION = {
 };
 
 beforeEach(() => {
+  deniedCaps.clear();
   for (const k of Object.keys(tables)) delete tables[k];
   for (const k of Object.keys(rpcReplies)) delete rpcReplies[k];
   failing.clear();
@@ -352,5 +362,142 @@ describe("수당 — 잠금 안 마감 확인(트리거) 결과를 finalized 로
       category: "regular",
     });
     expect(res).toEqual({ ok: false, reason: "finalized" });
+  });
+});
+
+describe("정정 넘겨받기 · 자기 요청 (0-G G1 D2, 2026-12-09)", () => {
+  const OTHER = "u-other";
+  function seed(over: Partial<Row> = {}) {
+    tables.attendance_sessions = [{ ...SESSION, review_state: "pending_correction" }];
+    tables.attendance_correction_requests = [
+      {
+        id: "r1",
+        organization_id: ORG,
+        session_id: "s1",
+        requested_by_user_id: A,
+        status: "in_review",
+        reviewed_by_user_id: OTHER,
+        desired_clock_in_at: null,
+        desired_clock_out_at: "2026-09-02T08:00:00.000Z",
+        desired_clock_in_site_id: null,
+        desired_clock_out_site_id: null,
+        ...over,
+      },
+    ];
+    tables.profiles = [{ id: A, name: "가나" }];
+    rpcReplies.attendance_update_session_checked = { data: { result: "ok", updated_at: "2026-09-03T00:00:00+00:00" }, error: null };
+  }
+  const takeoverWrites = () =>
+    writes.filter(
+      (w) => w.table === "attendance_correction_requests" && (w.values as Row | undefined)?.reviewed_by_user_id === "u-admin" && !("status" in ((w.values as Row) ?? {})),
+    );
+
+  it("잡은 사람 본인은 키 없이 승인", async () => {
+    seed({ reviewed_by_user_id: "u-admin" });
+    deniedCaps.add("attendance.correction_takeover");
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: true });
+  });
+
+  it("남이 잡은 요청 — 넘겨받기 키가 없으면 승인 · 반려 모두 forbidden, 넘겨받기 쓰기도 없다", async () => {
+    seed();
+    deniedCaps.add("attendance.correction_takeover");
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: false, reason: "forbidden" });
+    await expect(rejectCorrectionRequest("r1", "아님")).resolves.toEqual({ ok: false, reason: "forbidden" });
+    expect(takeoverWrites()).toEqual([]);
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("남이 잡은 요청 — 넘겨받기 키가 있으면 넘겨받아 승인 · 반려를 진행한다", async () => {
+    seed();
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: true });
+    expect(takeoverWrites()).toHaveLength(1);
+    writes.length = 0;
+    seed();
+    await expect(rejectCorrectionRequest("r1", "아님")).resolves.toEqual({ ok: true });
+    expect(takeoverWrites()).toHaveLength(1);
+    expect(tables.attendance_correction_requests[0]).toMatchObject({ status: "rejected", reviewed_by_user_id: "u-admin" });
+  });
+
+  it("자기 요청은 승인 · 반려 · 넘겨받기 모두 거절", async () => {
+    seed({ requested_by_user_id: "u-admin" });
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: false, reason: "forbidden" });
+    await expect(rejectCorrectionRequest("r1", "아님")).resolves.toEqual({ ok: false, reason: "forbidden" });
+    seed({ requested_by_user_id: "u-admin", status: "requested", reviewed_by_user_id: null });
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: false, reason: "forbidden" });
+    await expect(rejectCorrectionRequest("r1", "아님")).resolves.toEqual({ ok: false, reason: "forbidden" });
+    expect(writes.filter((w) => w.table === "attendance_correction_requests")).toEqual([]);
+    expect(rpcCalls).toEqual([]);
+  });
+});
+
+describe("수동 정정 자동 닫기 — 승인 · 반려와 같은 판정 (0-G G1 리뷰, 2026-12-09)", () => {
+  const OTHER = "u-other";
+  function seed(over: Partial<Row> = {}, sessionOver: Partial<Row> = {}) {
+    tables.attendance_sessions = [{ ...SESSION, review_state: "pending_correction", ...sessionOver }];
+    tables.attendance_correction_requests = [
+      {
+        id: "r1",
+        organization_id: ORG,
+        session_id: "s1",
+        requested_by_user_id: A,
+        status: "requested",
+        reviewed_by_user_id: null,
+        target_date: SESSION.operating_date,
+        desired_clock_in_at: null,
+        desired_clock_out_at: "2026-09-02T08:00:00.000Z",
+        desired_clock_in_site_id: null,
+        desired_clock_out_site_id: null,
+        ...over,
+      },
+    ];
+    tables.profiles = [{ id: A, name: "가나" }];
+    rpcReplies.attendance_update_session_checked = { data: { result: "ok", updated_at: "2026-09-03T00:00:00+00:00" }, error: null };
+  }
+  const fix = () => updateAttendanceSessionAdmin({ sessionId: "s1", reason: "고침", clockOutTime: "17:00" });
+  const req = () => tables.attendance_correction_requests[0];
+
+  it("자기 요청은 닫지 않는다 — 근무 수정은 그대로 저장", async () => {
+    seed({ requested_by_user_id: "u-admin" }, { user_id: "u-admin" });
+    const res = await fix();
+    expect(res).toMatchObject({ ok: true });
+    expect(rpcCalls[0]?.fn).toBe("attendance_update_session_checked");
+    expect(req()).toMatchObject({ status: "requested", reviewed_by_user_id: null });
+  });
+
+  it("남이 잡은 요청은 넘겨받기 키가 없으면 닫지 않는다", async () => {
+    seed({ status: "in_review", reviewed_by_user_id: OTHER });
+    deniedCaps.add("attendance.correction_takeover");
+    await expect(fix()).resolves.toMatchObject({ ok: true });
+    expect(req()).toMatchObject({ status: "in_review", reviewed_by_user_id: OTHER });
+  });
+
+  it("남이 잡은 요청도 넘겨받기 키가 있으면 닫는다", async () => {
+    seed({ status: "in_review", reviewed_by_user_id: OTHER });
+    await expect(fix()).resolves.toMatchObject({ ok: true });
+    expect(req()).toMatchObject({ status: "approved", reviewed_by_user_id: "u-admin" });
+  });
+
+  it("대기 중 남의 요청은 키 없이 닫는다", async () => {
+    seed();
+    deniedCaps.add("attendance.correction_takeover");
+    await expect(fix()).resolves.toMatchObject({ ok: true });
+    // 17:00 JST = 바란 퇴근 08:00Z 와 같아 승인으로 닫힌다.
+    expect(req()).toMatchObject({ status: "approved", reviewed_by_user_id: "u-admin" });
+  });
+
+  it("수기 입력도 같은 판정 — 자기 요청은 열어 둔다", async () => {
+    seed({ requested_by_user_id: "u-admin", session_id: null });
+    tables.memberships.push({ organization_id: ORG, user_id: "u-admin", status: "active", id: "m2" });
+    rpcReplies.attendance_insert_session_checked = { data: { result: "ok", id: "s9" }, error: null };
+    const res = await createManualAttendanceSession({
+      userId: "u-admin",
+      operatingDate: SESSION.operating_date,
+      clockInTime: "09:00",
+      clockOutTime: "17:00",
+      manualLocation: "사무실",
+      reason: "고침",
+    });
+    expect(res).toMatchObject({ ok: true });
+    expect(req()).toMatchObject({ status: "requested" });
   });
 });

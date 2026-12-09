@@ -40,7 +40,6 @@ export function StaffDocsConsole({
   selection,
   locale,
   confirmerName,
-  isDeveloperViewer,
   memberCount,
   inviteCount,
 }: {
@@ -48,7 +47,6 @@ export function StaffDocsConsole({
   selection: StaffDocsSelection | null;
   locale: Locale;
   confirmerName: string;
-  isDeveloperViewer: boolean;
   memberCount: number | null;
   inviteCount: number | null;
 }) {
@@ -176,7 +174,6 @@ export function StaffDocsConsole({
           selection={selection}
           locale={locale}
           confirmerName={confirmerName}
-          isDeveloperViewer={isDeveloperViewer}
           onClose={close}
           onUpload={() => go(`/admin/users/documents?u=${selected.userId}&upload=1`)}
           onUploadDone={() => {
@@ -196,7 +193,6 @@ function StaffDocPanel({
   selection,
   locale,
   confirmerName,
-  isDeveloperViewer,
   onClose,
   onUpload,
   onUploadDone,
@@ -207,7 +203,6 @@ function StaffDocPanel({
   selection: StaffDocsSelection;
   locale: Locale;
   confirmerName: string;
-  isDeveloperViewer: boolean;
   onClose: () => void;
   onUpload: () => void;
   onUploadDone: () => void;
@@ -218,7 +213,7 @@ function StaffDocPanel({
   const c = dict.admin.users.console;
   const idc = dict.idCard;
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose);
-  const canUpload = Boolean(row.kind) && (!row.isSelf || isDeveloperViewer);
+  const canUpload = Boolean(row.kind) && !row.isSelf;
   const uploading = selection.mode === "upload" || !selection.doc;
   const doc = selection.doc;
 
@@ -263,7 +258,7 @@ function StaffDocPanel({
           ) : (
             <>
               <IdDocumentPanel
-                canReview={!row.isSelf || isDeveloperViewer}
+                canReview={!row.isSelf}
                 doc={doc}
                 locale={locale}
                 printHref={doc ? `/account/id-card/print?u=${row.userId}` : null}

@@ -34,12 +34,7 @@ export default async function MobileInvitesPage() {
 
   const manageable = await listManageableOrganizations(session.user.id, session.user.role);
   // 만들기 폼 · 목록은 지금 세션 조직만(PMS 0-F 3단계) — 서버(`createInviteCodeAs`)도 세션 조직 밖은 거절한다.
-  // 조직 없는 플랫폼(개발자) 세션은 만들기 · 목록 모두 비우고 「회사를 고른 뒤 관리」 안내만 — 만들 수는 있는데
-  // 목록이 비어 끄기 · 지우기를 못 하는 반쪽 상태를 막는다(서버도 조직 없는 세션의 만들기를 거절).
-  const isPlatformSession = session.organization.id === "platform";
-  const organizations = isPlatformSession
-    ? []
-    : manageable.filter((organization) => organization.id === session.organization.id);
+  const organizations = manageable.filter((organization) => organization.id === session.organization.id);
   const organizationIds = organizations.map((organization) => organization.id);
   // 지금 세션 조직의 코드만 — 다른 조직 코드를 한 목록에 섞지 않는다(PMS 0-F, 17d).
   const sessionOrgId = sessionOrganizationId(session);
@@ -51,17 +46,14 @@ export default async function MobileInvitesPage() {
           .eq("organization_id", sessionOrgId)
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] }),
-    session.organization.id === "platform"
-      ? Promise.resolve({ count: null })
-      : service.from("memberships").select("id", { count: "exact", head: true }).eq("organization_id", session.organization.id),
+    service.from("memberships").select("id", { count: "exact", head: true }).eq("organization_id", session.organization.id),
     navBadgesPromise,
   ]);
   const invites = (inviteData ?? []) as InviteCodeRow[];
   // 「서류」 탭(R4) — 권한이 있을 때만, 숫자는 서류 목록과 같은 기준.
-  const docsCount =
-    session.organization.id !== "platform" && session.capabilities.includes("staff_documents.view")
-      ? (await loadStaffDocumentRoster(session)).length
-      : null;
+  const docsCount = session.capabilities.includes("staff_documents.view")
+    ? (await loadStaffDocumentRoster(session)).length
+    : null;
 
   const today = tokyoToday();
   const now = nowMs();
@@ -114,7 +106,6 @@ export default async function MobileInvitesPage() {
         defaultMaxUses={formDefaults.maxUses}
         memberCount={memberCountResult.count ?? null}
         docsCount={docsCount}
-        createDisabledNote={isPlatformSession ? c.wInvPickCompany : null}
         locale={locale}
       />
     </MobileShell>

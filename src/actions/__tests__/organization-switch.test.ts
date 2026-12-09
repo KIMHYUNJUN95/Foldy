@@ -177,9 +177,9 @@ describe("switchOrganization — 정상", () => {
     expect(await switchOrganization({ organizationId: A })).toEqual({ ok: true, landing: "/admin" });
   });
 
-  it("플랫폼 운영자는 세션 역할이 플랫폼 역할이므로 그 역할의 도착 화면", async () => {
+  it("플랫폼 운영자도 바꾼 회사의 멤버십 역할로 도착한다(0-G G1 — 운영자 역할이 이기지 않음)", async () => {
     setMemberships([membership(A, "owner"), membership(B, "part_time_staff")], "developer_super_admin");
-    expect(await switchOrganization({ organizationId: B })).toEqual({ ok: true, landing: "/admin" });
+    expect(await switchOrganization({ organizationId: B })).toEqual({ ok: true, landing: "/mobile" });
   });
 
   it("프로필 갱신 실패 → failed, revalidate · 감사 없음", async () => {

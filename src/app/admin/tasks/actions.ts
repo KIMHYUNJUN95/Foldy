@@ -7,6 +7,8 @@ import type { TaskNotificationPayload } from "@/lib/notifications/types";
 import { getProjectDetail, type ProjectDetailData } from "@/lib/projects";
 import {
   canDeleteOrRestoreTask,
+  canManageAnyTask,
+  taskViewer,
   canEditTaskCore,
   getProjectMembership,
   getTaskScope,
@@ -49,7 +51,7 @@ import {
 } from "@/lib/task-occurrences";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
-import { isOwnerOrPlatformDeveloper } from "@/config/roles";
+import { isOwnerOrCanManageAny } from "@/config/roles";
 import {
   cleanupRemovedTaskImages,
   cleanupRemovedTaskUpdateImages,
@@ -196,7 +198,7 @@ async function restorableIds(
   return rows
     .filter((r) =>
       canDeleteOrRestoreTask(
-        session.user,
+        taskViewer(session),
         {
           createdByUserId: r.created_by_user_id,
           projectId: r.project_id,
@@ -1686,9 +1688,9 @@ export async function moveConsoleToInbox(taskId: string): Promise<TaskActionResu
   const resolved = await resolveTask(taskId);
   if (!resolved) return { ok: false, error: "not_found" };
   const { session, task } = resolved;
-  // 프로젝트 작업을 프로젝트에서 빼는 것은 작성자(또는 개발자)만(2026-10-26) — 참여자가 남의 작업을 옮기지 못하게.
+  // 프로젝트 작업을 프로젝트에서 빼는 것은 작성자(또는 `task.manage_any`, 0-G G1)만(2026-10-26) — 참여자가 남의 작업을 옮기지 못하게.
   // 프로젝트 주인의 편집 권한(2026-10-28)은 여기 안 넓힌다 — 남의 할 일을 프로젝트 밖으로 빼지 않게.
-  if (task.projectId && !isOwnerOrPlatformDeveloper(session.user, task.createdByUserId)) return { ok: false, error: "forbidden" };
+  if (task.projectId && !isOwnerOrCanManageAny(session.user.id, task.createdByUserId, canManageAnyTask(session))) return { ok: false, error: "forbidden" };
   const supabase = getSupabaseServiceClient();
   // 관리함 = "프로젝트 밖 모든 작업"(Todoist Inbox 모델). 관리함으로 이동 = 프로젝트에서 빼는 것
   // (날짜/시간/반복 유지). is_inbox 는 뷰를 가르지 않으므로 건드리지 않는다(날짜 있는 작업의 crumb 오표시 방지).

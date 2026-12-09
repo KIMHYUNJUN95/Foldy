@@ -63,7 +63,7 @@ export default async function AdminPayrollSettingsPage() {
         <SettingsSubnav
           active="payroll"
           settings={settings}
-          showOrganization={session.user.role === "developer_super_admin"}
+          showOrganization={session.user.platformOperator}
           showPayroll
           showAttendance={showAttendance}
           showIntegrations={canOpenIntegrationsSettings(session)}

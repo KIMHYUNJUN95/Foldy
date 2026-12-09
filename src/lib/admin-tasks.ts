@@ -3,6 +3,7 @@ import "server-only";
 import { getFieldActivities, type FieldActivityRecord } from "@/lib/field-activity";
 import type { AppSession } from "@/lib/session";
 import {
+  canManageAnyTask,
   getOccurrenceOrders,
   getOccurrenceStates,
   getShareableUsers,
@@ -28,7 +29,8 @@ export type AdminTasksData = {
   occurrenceStates: OccurrenceStateRecord[];
   /** 반복 회차의 날짜별 수동 순서. 일회성은 tasks.sort_order 를 쓴다(2026-07-30). */
   occurrenceOrders: OccurrenceOrderRecord[];
-  me: { id: string; name: string; role: string };
+  /** `canManageAny` = 회사 권한 키 `task.manage_any` — 남의 할 일 · 프로젝트도 작성자처럼(0-G G1, 서버 `canEditTaskCore` 와 같은 값). */
+  me: { id: string; name: string; role: string; canManageAny: boolean };
   loadError: boolean;
 };
 
@@ -57,6 +59,7 @@ export async function getAdminTasksData(session: AppSession): Promise<AdminTasks
     id: session.user.id,
     name: session.user.name ?? "",
     role: session.user.role,
+    canManageAny: canManageAnyTask(session),
   };
   try {
     const [

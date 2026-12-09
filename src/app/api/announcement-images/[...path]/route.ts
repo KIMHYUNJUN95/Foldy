@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { OrganizationRole } from "@/config/roles";
-import { isPlatformDeveloper } from "@/config/roles";
 import { canSeeConsoleAnnouncement } from "@/lib/admin-announcements";
 import { filterAnnouncementsByTargetVisibility } from "@/lib/announcements";
 import { getCurrentAppSession, type AppSession } from "@/lib/session";
@@ -91,7 +90,7 @@ async function canReadAnnouncementImages(
     console.error("[announcement-images] announcement check failed", { code: error.code ?? null });
     return "error";
   }
-  const isPlatformAdmin = isPlatformDeveloper(session.user.role);
+  const isPlatformAdmin = session.user.platformOperator; // 0-G G1 — 예전 역할 비교와 같은 사람
   const caps = session.capabilities as readonly string[];
   const row = data as AnnouncementAccessRow | null;
   if (!row) return isPlatformAdmin || caps.includes("announcement.create");

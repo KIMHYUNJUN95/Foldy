@@ -286,9 +286,8 @@ async function runReviewIdDocument(
   detail.subjectUserId = row.user_id;
   // 그 사이 새 카드가 올라와 이력이 됐으면 — 다른 사람이 처리한 것과 같다.
   if (!row.is_current) return { ok: false, errorKey: "stale" };
-  // 자기 서류는 스스로 확인 · 다시 요청하지 않는다 — 다른 관리자가 본다(2026-10-23 점검).
-  // 단 개발자(developer_super_admin)는 막지 않는다 — 개발자는 모든 것을 할 수 있어야 한다(2026-10-23 사용자).
-  if (row.user_id === session.user.id && session.user.role !== "developer_super_admin") return { ok: false, errorKey: "forbidden" };
+  // 자기 서류는 누구도 스스로 확인 · 다시 요청하지 않는다 — 다른 승인자가 본다(2026-10-23 점검 · 0-G G1 에서 개발자 예외 없앰).
+  if (row.user_id === session.user.id) return { ok: false, errorKey: "forbidden" };
   if (!(await loadUploadTarget(session.organization.id, row.user_id))) return { ok: false, errorKey: "forbidden" };
 
   const { data: updated, error } = await service

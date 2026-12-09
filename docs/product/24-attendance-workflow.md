@@ -1100,7 +1100,7 @@ DB 트리거는 더 넓은 조건 그대로다(적용된 마이그레이션은 �
   (`correctionMatchesFix`, `src/lib/attendance-correction-close.ts`). 새 상태는 만들지 않고 기존 승인 · 반려를 쓴다.
   관리자가 적은 정정 사유가 검토 코멘트로 남아 직원 「정정 요청 상태」 화면에 보이고, 직원에게 승인 · 반려 알림이 간다.
   세션은 이미 고쳐졌으므로 요청의 희망 값을 다시 적용하지 않는다.
-- 다른 검토자가 잡은(`in_review`) 요청도 닫는다 — 기록을 바꾼 쪽이 결과의 주인. 대기 상태일 때만 바꾸는 조건부 갱신이라 그 사이 처리된 요청은 그대로.
+- ~~다른 검토자가 잡은(`in_review`) 요청도 닫는다~~ → **0-G G1(2026-12-09)부터 승인 · 반려와 같은 판정(`decideCorrectionReview`)**: **자기 요청**과 **다른 검토자가 잡은 요청(넘겨받기 키 `attendance.correction_takeover` 없음)**은 닫지 않고 열어 둔다 — 근무 수정 · 수기 입력 자체는 그대로 저장된다(자기 근무 직접 수정은 허용, 활동 로그 `attendance_session_update` · `attendance_session_create` 에 수정한 사람 · 근무 주인(`subject_user_id`)이 남는다). 읽은 상태 · 검토자 그대로일 때만 바꾸는 조건부 갱신이라 그 사이 처리되거나 남이 잡은 요청은 그대로.
 - 화면: 정정 요청이 걸린 근무의 수동 정정 폼에 안내 한 줄(`panelEditCorrNote`), 저장 뒤 토스트에 「정정 요청 n건도 승인했어요」 /
   「요청과 시각이 달라 정정 요청 n건은 반려로 닫았어요」(`corrClosedApproved` · `corrClosedRejected`, ko · ja · en). 수기 입력 토스트도 같다.
 - 테스트: `src/lib/__tests__/attendance-correction-close.test.ts`.

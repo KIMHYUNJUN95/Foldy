@@ -57,7 +57,6 @@ export default async function AdminStaffDocumentsPage({ searchParams }: PageProp
         selection={selection}
         locale={session.user.preferredLanguage}
         confirmerName={session.user.name}
-        isDeveloperViewer={session.user.role === "developer_super_admin"}
         memberCount={memberCount}
         inviteCount={inviteCount}
       />

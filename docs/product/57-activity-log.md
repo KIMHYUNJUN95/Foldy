@@ -364,7 +364,7 @@ announcements · board · suggestions · bug_reports · hiring · settings · in
   → `activityTargetText` 가 같은 틀로 그린다(`ActivityTextContext.foldySupport`).
   테스트 `src/lib/__tests__/activity-log-actor.test.ts`.
 - DB 정책 표 시드(`platform_access` 줄, staff · 필요 권한 없음)는 `202612100101_g3_platform_access_grants.sql` — 레지스트리 대조 테스트(`activity-log-model.test.ts`)의 MIGRATIONS 에 넣음.
-- DB 가 쓰는 줄(로컬 구현 · 커밋 전): 요청 · 결정 · 닫기 함수가 `platform_access.requested` · `approved` · `rejected` · `closed`(재요청 때 지난 줄은 `expired`) 한 줄씩
+- DB 가 쓰는 줄(운영 반영 끝 2026-12-09): 요청 · 결정 · 닫기 함수가 `platform_access.requested` · `approved` · `rejected` · `closed`(재요청 때 지난 줄은 `expired`) 한 줄씩
   (행동 키는 `platform_access.rejected`, grant 의 `status` 값은 `denied` — 둘은 다른 이름이다),
   화면 한 줄은 RPC `log_platform_access_view(target_organization_id, access_grant_id, screen_path, screen_kind, screen_surface)` → boolean
   (운영자 본인 세션 · grant 가 본인 · 그 회사 · 승인 · 만료 전 · 안 닫힘일 때만 넣고 true).

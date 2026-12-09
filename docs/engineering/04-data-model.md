@@ -3106,7 +3106,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `capability_policies.platform_bypass`: 모든 줄 `false` · 기본값 `false`(예전 기본값 없음). `has_capability` 가 더는 읽지 않는다 — 칼럼은 다음 정리 때 삭제(17e §5). 표 · 칼럼 모양은 그대로라 `src/types/database.ts` 변경 없음.
 - 함수 동작 변경(모양 그대로): `has_capability` · `read_profile` · `selected_organization_ids` · 도우미 4 · 트리거 함수 4 에서 운영자 통과 삭제. `read_profile` 은 본인만(`0108`). 정책 111개의 운영자 갈래 삭제(`0108` 의 `organizations` UPDATE 포함) — 자세한 것은 `05-rls-permissions.md` 「0-G G2」.
 
-## 2026-12-09 0-G G3 — 비상 접근 표 · 운영용 함수 (`202612100101` ~ `0107`, 로컬만 적용 · 운영 적용 대기)
+## 2026-12-09 0-G G3 — 비상 접근 표 · 운영용 함수 (`202612100101` ~ `0107`, 운영 반영 끝 2026-12-09 · 코드 `99e3ce09`)
 
 - 새 표 **`platform_access_grants`**: `id` · `organization_id`(→ organizations, cascade) · `operator_user_id`(→ profiles) · `reason`(필수 · 500자) ·
   `status`(`requested` · `approved` · `denied` · `revoked` · `expired`) · `requested_at` · `decided_at` · `decided_by` · `expires_at`(결정 + 24시간 이하 CHECK) ·

@@ -2824,7 +2824,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **알려진 한계**: 공지 `target_roles` 는 역할 이름 판정이라 G-D1 로 넓어지지 않는다 — 0-J 2차 J4 로 넘김(`request_image_folder_allows` 는 `p_role` 을 안 써 영향 없음). 플랫폼 일(설정 `updateOrganization` · `deleteOrganization` · 모든 회사 목록)은 service role + `platformOperator` 문 예외 — G5 `/ops` 로 옮김. `bug_reports` · `audit_logs` 의 운영자 회사 밖 읽기는 G3 까지 없음.
 - 확인: `scripts/dev/0g-g2-apply-check.sql`(읽기 전용, 적용 전 `before` · 뒤 `after` — 남은 갈래 14 · public 함수 운영자 참조는 허용 4개뿐 · `platform_bypass` 기본값 false · `has_capability` 가 읽지 않음. 시드를 다시 만들어 값이 true 로 돌아와도 판정 미사용이면 통과, Q1) · `scripts/dev/g2-parity-check.sql`(DB ↔ TS 256칸, rollback — 로컬 0 어긋남, 예전 함수는 64 어긋남 = 멤버 아닌 회사의 운영자).
 
-## 2026-12-09 0-G G3 — 비상 접근(읽기만) · 운영용 함수 (`202612100101` ~ `0107`, **로컬만 적용 · 커밋 전 · 운영 적용은 허락 뒤**)
+## 2026-12-09 0-G G3 — 비상 접근(읽기만) · 운영용 함수 (`202612100101` ~ `0107`, **운영 반영 끝 2026-12-09 · 코드 `99e3ce09`**)
 
 설계: `docs/engineering/17-appendix/17e-0G.md` §4 · §6 · 「G3 DB」.
 

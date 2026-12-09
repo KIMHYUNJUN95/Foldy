@@ -7,6 +7,8 @@ import { getDictionary } from "@/lib/i18n";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getAdminDashboard } from "@/lib/admin-dashboard";
+import { Suspense } from "react";
+import { PlatformNoticeSlot } from "@/components/shared/platform-notice-slot";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { attendanceQueueLiveSources, requestLiveSources, taskLiveSources } from "@/lib/live-sources";
@@ -82,6 +84,10 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           ]}
         />
       ) : null}
+      {/* Foldy 안내 띠(0-G G4) — 읽기 전용, 닫기는 브라우저 저장. */}
+      <Suspense fallback={null}>
+        <PlatformNoticeSlot locale={locale} />
+      </Suspense>
       <DashboardHome
         buildingLabels={buildingNames}
         buildingOrder={buildingOrderOf(buildingCatalog)}

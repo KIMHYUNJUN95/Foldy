@@ -2864,3 +2864,14 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   확인 `scripts/dev/0g-g3-apply-check.sql`.
 - **SELECT 때 DB 쓰기 없음**: SELECT · ALL 정책 식에 volatile 함수 0개(로컬 조회) — 화면 GET 의 부수 쓰기는 앱(TS) 쪽 문제.
 
+## 2026-12-11 0-G G4 — Foldy 안내 `platform_notices` (`202612110101`, 로컬 구현 · 운영 미적용)
+
+설계: `docs/engineering/17-appendix/17e-0G.md` §7 · 「G4 DB」.
+
+- RLS 켜짐. `anon` 권한 전부 회수 · `authenticated` 의 TRUNCATE · REFERENCES · TRIGGER 회수. 표 단위는 SELECT · INSERT · DELETE 만이고 **UPDATE 는 칸 단위**(`title_*` · `body_*` · `severity` · `starts_at` · `ends_at` — `created_by` · `created_at` · `updated_*` 는 못 바꿈, 시도하면 42501). 트리거 `platform_notices_set_audit` 가 INSERT/UPDATE 때 `updated_at` · `updated_by` 를 채우고 UPDATE 에서 `created_*` 를 원래 값으로 되돌린다.
+- **읽기(SELECT)**: 로그인한 누구나 **기간 안**(`starts_at <= now() and now() < ends_at`)인 줄만, 플랫폼 운영자(`is_platform_admin()`)는 전부(예약 · 지난 안내 포함). `(select is_platform_admin())` initplan.
+- **쓰기 3개(INSERT · UPDATE · DELETE)**: `is_platform_admin()` 만. INSERT 는 `created_by = auth.uid()` 도 요구(남의 이름으로 못 씀). 회사 멤버 역할 · 권한 키 · 비상 접근(break-glass)과 무관 — 회사 데이터가 아니다.
+- 서버 액션(`src/app/ops/notice-actions.ts` — 만들기 · 고치기 · 지우기)은 로그인한 사람이 활성 운영자인지 먼저 확인(아니면 `forbidden`)하고 **사용자 클라이언트**로 써서 위 정책이 한 번 더 막는다(service role 안 씀).
+- 회사 화면 띠 읽기는 사용자 클라이언트(RLS) — 닫기는 브라우저 `localStorage`(키 `foldy.platformNotice.dismissed.<id>.<updated_at>` — 고치면 다시 보임 · 지금 없는 안내의 예전 키는 청소), 사람별 DB 표 없음.
+- 확인: `scripts/dev/0g-g4-apply-check.sql`(읽기 전용 · 임시 표 · 정책 4개 `qual`/`with_check` 와 CHECK 정의를 기대 문자열과 **정확히** 비교 · 칸 단위 UPDATE 목록) · `scripts/dev/0g-g4-role-sim.sql`(로컬 · begin…rollback · 31단계: 직원/멤버/멤버십 있는 운영자/멤버십 없는 운영자/anon · `created_by` 바꾸기 42501 · CHECK 23514).
+- 지킴이: `src/lib/__tests__/g4-platform-notices-migration.test.ts` 가 마이그레이션 문장 30개를 공백만 정리해 정확히 비교(`or true` · `grant all` · 길이 100000 · `disable row level security` 등 넓히기 11가지를 일부러 넣어 모두 깨짐을 확인).

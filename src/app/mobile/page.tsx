@@ -45,6 +45,7 @@ import "@/components/mobile/home-screen.css";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
+import { PlatformNoticeSlot } from "@/components/shared/platform-notice-slot";
 import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
 import { buildingOrderOf } from "@/lib/buildings/catalog-model";
@@ -402,6 +403,10 @@ export default async function MobileHomePage() {
       <LiveRefresh sources={requestLiveSources(session.organization.id)} />
       {/* 앱을 켤 때(세션당 한 번) 스플래시 — 시안 Motion-B-Splash-Phone */}
       <div className="hm pb-2">
+        {/* Foldy 안내 띠(0-G G4) — 폰 · 폴드 · 태블릿 모두 `.hm` 열 안에서 가로로 꽉 차게. 닫기는 브라우저 저장. */}
+        <Suspense fallback={null}>
+          <PlatformNoticeSlot locale={session.user.preferredLanguage} />
+        </Suspense>
         {/* 큰 제목 = 도쿄 오늘 날짜(2026-11-13) — 스크롤해 사라지면 셸 위 줄에 「홈」이 작게 뜬다(data-compact-title). */}
         <div className="hm__greet">
           <h1 className="hm__greet-n" data-compact-title={m.homeTitle} data-large-title="">

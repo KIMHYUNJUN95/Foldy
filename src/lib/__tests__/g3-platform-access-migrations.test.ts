@@ -33,7 +33,7 @@ function createPolicies(text: string) {
  */
 const BRANCH = /=\s*any\s*\(\(select public\.platform_access_organization_ids\(\)\)::uuid\[\]\)/i;
 
-/** 운영자 갈래로 남아도 되는 정책(KEEP 6) — 운영자 전용 표 · 회사 읽기 · 회사 만들기. 17e §4-1. */
+/** 운영자 갈래로 남아도 되는 정책(KEEP 6 + G4 안내 표 4) — 운영자 전용 표 · 회사 읽기 · 회사 만들기. 17e §4-1. */
 const KEEP = new Set([
   "beds24_sync_locks|platform admins can manage sync locks",
   "beds24_sync_locks|platform admins can read sync locks",
@@ -41,6 +41,11 @@ const KEEP = new Set([
   "organizations|platform admins can create organizations",
   "platform_admins|platform admins can manage platform admins",
   "platform_admins|platform admins can read platform admins",
+  // G4 Foldy 안내 — 회사 데이터가 아닌 운영자 전용 쓰기 표(17e §7).
+  "platform_notices|authenticated can read active platform notices",
+  "platform_notices|platform admins can insert platform notices",
+  "platform_notices|platform admins can update platform notices",
+  "platform_notices|platform admins can delete platform notices",
 ]);
 
 /**

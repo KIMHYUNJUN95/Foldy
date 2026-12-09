@@ -286,6 +286,13 @@ summary,
   --board-pin-bg: hsl(40 78% 92%);
   --destructive: #c5282e;
   --destructive-bg: #fdecec;
+  /* Foldy 안내 띠(0-G G4) — info 는 브랜드 옅은 배경 */
+  --notice-info-bg: color-mix(in oklab, var(--primary) 8%, #ffffff);
+  --notice-info-fg: #3a3746;
+  --notice-warning-bg: #fff6e5;
+  --notice-warning-fg: #5c3d00;
+  --notice-critical-bg: var(--destructive-bg);
+  --notice-critical-fg: #7d1d2d;
 }
 
 /* 손쉬운 사용 설정 (HIG 다듬기 04, 2026-10-19). 움직임 줄이기는 화면마다 이미 지킨다 — 나머지 두 설정.

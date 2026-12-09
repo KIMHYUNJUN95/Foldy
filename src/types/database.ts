@@ -6851,6 +6851,72 @@ export type Database = {
           },
         ]
       }
+      platform_notices: {
+        Row: {
+          title_ko: string
+          title_ja: string
+          title_en: string
+          body_ko: string
+          body_ja: string
+          body_en: string
+          created_at: string
+          created_by: string | null
+          ends_at: string
+          id: string
+          severity: string
+          starts_at: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          title_ko: string
+          title_ja: string
+          title_en: string
+          body_ko: string
+          body_ja: string
+          body_en: string
+          created_at?: string
+          created_by?: string | null
+          ends_at: string
+          id?: string
+          severity?: string
+          starts_at: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          title_ko?: string
+          title_ja?: string
+          title_en?: string
+          body_ko?: string
+          body_ja?: string
+          body_en?: string
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string
+          id?: string
+          severity?: string
+          starts_at?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_notices_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_notices_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       price_change_logs: {
         Row: {
           adjust_mode: string | null
@@ -9704,6 +9770,10 @@ export type Database = {
         Returns: boolean
       }
       is_platform_admin: { Args: never; Returns: boolean }
+      platform_notice_text_ok: {
+        Args: { max_len: number; value: string }
+        Returns: boolean
+      }
       // 0-G G3 — 비상 접근(202612100101 · 0106) · 운영용 함수(0104).
       request_platform_access: {
         Args: { access_reason: string; target_organization_id: string }

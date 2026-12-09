@@ -37,6 +37,8 @@ Cannot create:
 쓰기는 전부 서버 액션(service role)이 하고, 진짜 관문은 서버 액션의 권한 확인(`canCreateInOrganization` ·
 `canManageAnnouncement`)이다. 로그인 사용자의 `announcements` 직접 쓰기 권한은 거뒀다(202611120003).
 
+> **회사 공지는 그 회사 것만 (0-G G-D3 · G4, 2026-12-11).** 「모든 회사」로 쓰는 갈래 · 운영자가 다른 회사 공지를 만들고 보고 관리하는 길은 없다(DB 정책 · 서버 액션 · 사진 라우트 모두 세션 회사 + 권한 키만). `targetScope: "everyone"` = 그 한 회사의 전 직원. Foldy 가 모든 회사에 알리는 글은 별도 표 `platform_notices` 의 읽기 전용 띠(문서 17e §7).
+
 ## Read Permission
 
 Users can read announcements that target them.

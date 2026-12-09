@@ -12,6 +12,7 @@ Status: 1차 구현 (2026-06-25)
 Design note:
 
 - 디자인 1차 구현 완료, 모바일 3개 화면 (목록/작성/상세).
+- 새 신고 화면(`/mobile/bugs/new`) 제출 단추 아래 안내 한 줄(`dictionary.bugs.white.note` ko · ja · en, 0-G G-D6 · G4, 2026-12-09) — 역할 이름을 부르지 않는 중립 문구(사무직 역할은 0-J 에서 없어짐): ko 「회사 담당자와 Foldy 운영팀이 내용과 사진을 확인해요 · 처리되면 알림이 와요」 · ja 「会社の担当者と Foldy 運営チームが内容と写真を確認します · 対応されると通知が届きます」 · en 「Your company's reviewers and the Foldy team see this report and its photos · you get a notification when it's handled」. 신고 본문 · 스크린샷은 플랫폼 운영자도 본다. 별도 줄 · 키(`opsNotice`)는 두지 않는다 — 목록 · 상세 화면도 같은 `note` 를 쓴다.
 - 수정 페이지 (`/mobile/bugs/[id]/edit`) 는 1차 deferred — 상세 페이지의 "수정" 버튼 1차 숨김.
 
 ## Purpose

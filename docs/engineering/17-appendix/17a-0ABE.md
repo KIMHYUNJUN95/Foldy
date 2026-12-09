@@ -1,6 +1,6 @@
 # 0-A · 0-E · 0-B 설계 초안 — 여러 회사가 쓰는 바탕 (작은 묶음 셋)
 
-> 상태: **설계 초안(2026-11-30) — 구현 전 · 커밋 안 함.** **부록 17a** — 본문은 [`17-multi-tenant-foundation.md`](../17-multi-tenant-foundation.md). 본문 §2 와 다르면 본문이 맞다.
+> 상태: **설계 초안(2026-11-30) — 구현 진행: 0-A `98c569f0` · 0-E `64bcf7de`(운영 반영 끝) · 0-B `f3e4eef4` `4907939e`.** **부록 17a** — 본문은 [`17-multi-tenant-foundation.md`](../17-multi-tenant-foundation.md). 본문 §2 와 다르면 본문이 맞다.
 > 기준 문서: `docs/product/50-pms-productization.md` (D3 · §2-2 3 · 4 · 5 · 10), `docs/planning/22-pms-productization-workflow.md` (0단계 체크리스트).
 > 순서: 0-A → 0-E → 0-B → (0-C Beds24 회사별 연결 · 0-D 는 따로 설계).
 > 이 문서는 코드를 바꾸지 않는다. 줄 번호는 2026-11-30 `pms-plan` 작업 트리 기준.
@@ -492,7 +492,7 @@ export const getOrgLocale = cache(async (organizationId: string): Promise<OrgLoc
 
 # 0-B. 조직(회사) 선택과 전환
 
-> **상태: 서버 쪽 구현됨(2026-12-07, `pms-0b` 작업 트리) — 커밋 전. 화면은 2026-12-07 사용자 결정으로 작게 — 소속 active 회사 2곳 이상인 사람에게만 프로필 메뉴 안 「다른 회사로 이동」 한 줄, 작은 시안 먼저 · 0-F · 0-G 뒤(결정 로그 0-B).**
+> **상태: 서버 쪽 구현됨(2026-12-07, `pms-0b` 작업 트리) — 커밋 `4907939e`. 화면은 2026-12-07 사용자 결정으로 작게 — 소속 active 회사 2곳 이상인 사람에게만 프로필 메뉴 안 「다른 회사로 이동」 한 줄, 작은 시안 먼저 · 0-F · 0-G 뒤(결정 로그 0-B).**
 > 만든 것: `src/lib/active-organization.ts`(`resolveActiveMembership` · `ORG_SWITCH_ENABLED`) — `session.ts` · `onboarding.ts` 가 함께 씀 ·
 > `src/actions/organization-switch.ts`(`switchOrganization`) · `src/lib/org-storage.ts`(`orgKey` · `readOrgItem` · `writeOrgItem` · `clearOrgScopedStorage`) ·
 > `src/lib/nav-cache.ts`(`purgeNavCaches` — `nav-cache-purge.tsx` 에서 꺼냄, 동작 같음) · `src/lib/organization-switch-server.ts`(`commitActiveOrganization` · `hasActiveMembership` — 바꾸기 · 초대 가입 공용) ·
@@ -599,7 +599,7 @@ export async function switchOrganization(input: { organizationId: string }):
   앱이 백그라운드에서 돌아올 때(`resume-refresh.tsx`) 새로 불러오면 그때 세션을 다시 읽으므로 다른 기기에서 바꾼 회사도 따라온다 — 의도된 동작으로 문서에 적는다.
   **웹 푸시 알림**: 알림을 눌러 연 주소가 다른 회사 것이면 → 0-B 범위에서는 「권한 없음」 화면. 알림 주소에 `?org=` 를 붙여 자동 전환할지는 알림 일괄 작업(메모 「알림은 막바지에」) 때.
 
-### 화면 — 구현됨 (2026-12-07, `pms-0b` · 커밋 전)
+### 화면 — 구현됨 (2026-12-07, `pms-0b` · 커밋 `4907939e`)
 
 > 시안 https://claude.ai/artifact/N6fEat82kRweqeYqgM1m9k 컨펌 뒤 구현. 아래 「설계 — 화면」의 사이드바 `.orgsw` 목록안 대신 **아바타 내 메뉴**(PC) · **서랍 한 줄 + 시트**(모바일).
 - 목록 싣기: `listSwitchableOrganizations(identity)`(`src/lib/active-organization.ts`) — 세션이 이미 읽은 **내 소속 줄**(`user_id` 로만 읽음)에서 active 소속 · active 회사만, 가입 순(`joined_at`). 2곳 미만이거나 `ORG_SWITCH_ENABLED` 가 꺼져 있으면 `[]`. `session.ts` 가 `AppSession.switchableOrganizations` 로 싣는다 — 클라이언트 조회 없음, 남의 회사 이름이 섞일 길 없음.

@@ -2,7 +2,7 @@
 
 > 상태: **초안(2026-10-30) · 사용자 검토 대기 · 코드 미착수.**
 > 요구사항 · 수용 기준(AC)은 `../product/44-self-checkin-prd.md`, 결정 기록은 `../product/43-self-checkin-kiosk.md`, 기술 설계는 `../engineering/16-self-checkin-technical-design.md`.
-> Foldy 전체 QA(13) · 롤아웃(14) 문서와는 별도 — 체크인은 따로 배포되는 제품이라 게이트도 따로 둔다.
+> Foldy 전체 열린 작업(`19-open-tasks.md`) · 앱 출시 계획(`17-app-release-plan.md`)과는 별도 — 체크인은 따로 배포되는 제품이라 게이트도 따로 둔다.
 
 ## 1. QA 계획
 

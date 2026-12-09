@@ -1,6 +1,6 @@
 # 운영 캘린더 — 쓰기 기능
 
-> 상태: **기획 확정 · 개발 착수 전** (2026-09-16)
+> 상태: **기획 확정(2026-09-16) · 구현됨(2026-09-17~, 항목별 날짜는 아래 섹션 · STAY ARI 이식 종료 2026-10-23)**
 > 상위: [31-stay-ari-migration-overview.md](../archive/31-stay-ari-migration-overview.md) · 진입: [32-ops-admin-area.md](32-ops-admin-area.md)
 
 이번 이전에서 **가장 크고 가장 위험한** 부분이다. 저쪽 원본은 단일 파일 **11,672줄**
@@ -209,7 +209,7 @@ Beds24 화면에서 직접 건 blackout 을 구분**하기 위해서다. 후자�
 표시하는 기능을 만들었다 → [15-reservation-calendar.md](15-reservation-calendar.md).
 이번에는 **거기에 쓰기를 더한다.** 읽는 규칙(양끝 포함, 열린 꼬리 제외)은 그대로 쓴다.
 
-## 회사별 건물 · 방 규칙 (2026-12-07 구현 · 커밋 전)
+## 회사별 건물 · 방 규칙 (2026-12-07 구현 · 커밋 `34593bc6` · 마이그레이션 `202612070002` 운영 적용)
 
 판매 캘린더 코드에 박혀 있던 **우리 회사 규칙 셋**을 회사 데이터로 옮겼다(CLAUDE.md 규칙 11 — 다른 회사가 오늘 가입해도 그대로 동작해야 한다).
 새 회사는 셋 다 **꺼진 채로** 시작한다(규칙 없음). 우리 회사는 시드 SQL 한 번으로 예전과 같은 값을 넣는다.
@@ -1152,7 +1152,7 @@ if (isCancelled === showCancelled) { ... }
 **회색 + 취소선**으로 표시하고 접두어는 붙이지 않는다 — 「취소만 보기」에서는 **모든 막대가
 취소**라 접두어가 전부 붙어 폭만 먹고 손님 이름이 잘린다. 신호는 같고 자리는 덜 먹는다.
 
-## 예약 표시 — 상태 필터 (2026-11-26 구현 · 커밋 전)
+## 예약 표시 — 상태 필터 (2026-11-26 구현 · 커밋 `c7d76190`)
 
 > **사용자 보고:** Airbnb **문의**가 확정 예약처럼 막대로 그려지고 방을 막았다. 시안: 캔버스 MM33d93w… v11.
 
@@ -1187,7 +1187,7 @@ if (isCancelled === showCancelled) { ... }
 - 테스트: `src/lib/__tests__/ops-calendar-status-filter.test.ts` · `ops-calendar-status-filter-preference.test.ts` · `ops-calendar-rows.test.ts` ·
   `ops-gap-context.test.ts` · `ops-calendar-occupancy.test.ts`(확정을 끈 상태) · `ops-manual-booking-concurrency.test.ts`(문의 · 요청 쓰기 거절).
 
-## 예약 패널 — 손님 메시지 (2026-11-26 구현 · 커밋 전)
+## 예약 패널 — 손님 메시지 (2026-11-26 구현 · 커밋 `c7d76190`)
 
 PC 예약 패널(`ops-reservation-panel.tsx`) · 모바일 예약 시트(`mobile-ops-reservation-sheet.tsx`)의 숙박 칸 아래 「손님 메시지」 칸
 (`OpsReservationMessages`, `src/components/admin/ops/ops-reservation-messages.tsx`). 대화 기능 본체는 [47](47-guest-messaging.md).

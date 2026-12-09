@@ -384,7 +384,7 @@ group_key text             -- 1분을 넘어도 한 묶음(가격 작업 id · �
   사본(service_role 읽기만).
 - **`202612070501_activity_log_stage3_features.sql`(3단계, 2026-12-07 운영 적용 · 확인 끝):** 정책 표에 기능 15개 더함(26개) · `reservations` 를
   `money`(7년)로 · action 접두사 `staff_document.` · `checkin.` · `recruit.` 이중 확인 · 정책 없는 기능은 넣기 거절(예전 `other` 로 바꿔 넣기 → 모르면 막기).
-- **`202612070601_activity_log_guest_privacy.sql`(손님 이름 보호, 2026-12-07, 커밋 전 · 운영 적용 필요):** 정책 표 `guest_messages` 의
+- **`202612070601_activity_log_guest_privacy.sql`(손님 이름 보호, 2026-12-07, 커밋 `2f5304e6` · 운영 적용 필요):** 정책 표 `guest_messages` 의
   `required_capability = 'guest_messages.view'` + 쌓인 `guest_messages` 줄도 채움(고칠 수 없음 트리거의 좁은 예외 — 설정
   `foldy.activity_log_policy_fill` + 비어 있던 칸에 넣기만, 표 잠금 없음. 0701 보다 **먼저 따로** 적용).
   새 함수 `redact_activity_log_subject(p_organization_id uuid, p_subject text, p_actor_user_id uuid default null) returns integer`
@@ -2968,7 +2968,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 「이번 달」 = 도쿄 달(`tokyoMonthBounds`) — AI 한도 · 번역 장부(플랫폼 합 · 회사 합) 모두.
 - 되돌리기 SQL 은 두 파일 머리에 있다 — 순서 **코드 먼저 → 0008 → 0007**. 타입: `src/types/database.ts`(FK `organization_settings_organization_id_fkey` 포함).
 
-## 2026-12-03 채용 점검 수정 (`202612030101_recruit_hardening.sql`, **운영 미적용**)
+## 2026-12-03 채용 점검 수정 (`202612030101_recruit_hardening.sql`, **운영 적용 · 확인 2026-12-03**)
 
 - `organization_settings` 새 칸 `recruit_firestore_project_id` · `recruit_site_url` + 제약 3개(프로젝트 id 형식 · 사이트 주소 https 형식 ·
   `organization_settings_recruit_ingest_needs_project` = 켰으면 프로젝트 id 필수). 앱은 이 두 칸을 `SETTINGS_COLUMNS` 에 넣지 않고 따로 읽는다
@@ -3053,7 +3053,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **0-C-2b-2 마지막 수정 (2026-12-03, 마이그레이션 `202612030402` 운영 미적용 — 표 · 칸 변화 없음):** `beds24_tick_if_needed()` 만 바꿈 — 가격 작업은 돌 수 있는 회사(살아 있는 Beds24 예약 연결이 `connected` · `error`, 또는 살아 있는 연결 없음)의 것만 세고, 쿨다운은 연결별 `beds24_sync_locks.name = 'api_cooldown:<연결 id>'`(연결 없으면 `api_cooldown`), 미룬 재조회(attempts < 5)는 쿨다운이어도 부름. 「다시 연결 필요」로 7일 넘게 기다린 가격 작업은 `status='failed'` · `error='stale:<이유>'`. 예약 백필 건너뜀 이름 `reservations:partial-time-budget` · 정합 기록 모드 `time_budget`(이어진 횟수는 그 기록에서 셈). 기본 회사 env 토큰은 그 회사에 끊기지 않은 Beds24 예약 연결 줄이 있으면 쓰지 않는다(adopt 가드 — `organization_integrations` 읽기만).
 - **0-C-2b-2 세 번째 수정 (2026-12-03, 새 마이그레이션 없음 — 표 · 칸 변화 없음):** `beds24_price_jobs` 의 7일 넘은 `queued` 작업은 보내는 순간(워커가 집기 전) `status='failed'` · `error='stale:max_age'`, 예약 연결 다시 연결 성공 직전 그 회사 것은 `error='stale:reconnected'`(service 클라이언트 · `organization_id` 조건). 집는 조건에 `created_at >= now - 7일`.
 - **0-C-3 연결 화면 1차(2026-12-03, 표 · 칸 · 마이그레이션 변화 없음):** 끊기 = `organization_integrations.status='disconnected'` 로 줄은 남기고 `organization_secret_refs` 의 refresh token 은 지운다(`disconnectBeds24Integration` — 비밀 지우기 실패면 상태를 바꾸지 않음). 끊긴 줄은 화면 · 「연결 더하기」 판정에서 빠지고, 같은 용도로 새로 연결하면 새 줄. 화면 `docs/product/56-integrations-settings.md`.
-- **실시간 받기 · 마지막 신호(2026-12-07, `202612070401_organization_integrations_last_webhook_at.sql`, 운영 미적용):** `organization_integrations.last_webhook_at timestamptz null` — 그 연결 주소 웹훅이 인증을 통과한 마지막 때. 쓰기는 service_role 만(웹훅 경로 `after()`, `last_webhook_at is null or < now()-60s` 조건부 — 1분에 한 번까지), 읽기는 설정 「연결」 상태(service_role). **`last_webhook_at` 기록도 `updated_at` 을 바꾼다**(`set_updated_at` 트리거 — 1분에 한 번까지라 그대로 둠, `updated_at` 을 「설정을 바꾼 때」로 읽지 말 것). 화면은 비밀값을 다시 만든 때(`organization_secret_refs.updated_at`)보다 앞선 신호를 버린다(「아직 받은 신호 없음」, `signalAfterSecret`). 색인 없음(id 로만 씀). 파일은 `begin` · `set local lock_timeout = '5s'` · `commit`. 되돌리기 `alter table … drop column last_webhook_at`(파일 머리). 화면 문서 56 §5-2.
+- **실시간 받기 · 마지막 신호(2026-12-07, `202612070401_organization_integrations_last_webhook_at.sql`, 운영 적용 · 확인 2026-12-07):** `organization_integrations.last_webhook_at timestamptz null` — 그 연결 주소 웹훅이 인증을 통과한 마지막 때. 쓰기는 service_role 만(웹훅 경로 `after()`, `last_webhook_at is null or < now()-60s` 조건부 — 1분에 한 번까지), 읽기는 설정 「연결」 상태(service_role). **`last_webhook_at` 기록도 `updated_at` 을 바꾼다**(`set_updated_at` 트리거 — 1분에 한 번까지라 그대로 둠, `updated_at` 을 「설정을 바꾼 때」로 읽지 말 것). 화면은 비밀값을 다시 만든 때(`organization_secret_refs.updated_at`)보다 앞선 신호를 버린다(「아직 받은 신호 없음」, `signalAfterSecret`). 색인 없음(id 로만 씀). 파일은 `begin` · `set local lock_timeout = '5s'` · `commit`. 되돌리기 `alter table … drop column last_webhook_at`(파일 머리). 화면 문서 56 §5-2.
 
 ## 2026-12-07 `organization_features` — 회사별 기능 스위치 (`202612070006_organization_features.sql`, D11 · 0-H, 로컬만 적용 · 운영 적용 대기)
 

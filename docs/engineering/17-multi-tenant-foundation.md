@@ -1,6 +1,6 @@
 # 17. 여러 회사가 쓰는 바탕 (PMS 제품화 0단계) — 통합 설계
 
-> 상태: **설계(2026-11-30, 2026-12-01 조사 반영 §9 · 0-G 추가) — 구현 전 · 커밋 안 함 · 설계 컨펌 대기.**
+> 상태: **설계(2026-11-30, 2026-12-01 조사 반영 §9 · 0-G 추가) — 설계 컨펌 끝 · 구현 진행 — 0-A `98c569f0` · 0-C `7c1ef967` `d4c27eb7` `989b3d60` · 0-E `64bcf7de` · 0-B `f3e4eef4` `4907939e` · 0-F `1186f8ba`(운영 반영 끝 `d00de268`) · 0-D `c2bc51c2` · 0-G G1 `814e4998` · G2 `e112f114`(둘 다 운영 반영 끝). 진행표는 22번 문서.**
 > 기준: 제품 `docs/product/50-pms-productization.md`(결정 D1~D6 · §4 구조 원칙 · §9 단계), 진행표 `docs/planning/22-pms-productization-workflow.md`.
 > 확정된 결정: D1~D6, K1(Beds24 토큰 = Supabase Vault), K2(연결마다 웹훅 주소), K3(화면용 건물 정보만 데이터, Beds24 이름 풀이 정규식은 우리 조직 규칙), K4(0단계 전체 설계부터).
 >
@@ -9,6 +9,9 @@
 > - 부록 [17a — 0-A · 0-E · 0-B](17-appendix/17a-0ABE.md)
 > - 부록 [17b — 0-C 조직별 Beds24 연결](17-appendix/17b-0C.md)
 > - 부록 [17c — 0-D 건물 정보를 데이터로](17-appendix/17c-0D.md)
+> - 부록 [17d — 조직 범위 목록(0-F)](17-appendix/17d-org-scope-inventory.md)
+> - 부록 [17e — 0-G 플랫폼 운영자 분리](17-appendix/17e-0G.md)
+> - 부록 [17f — 0-J 역할 구조 제품화](17-appendix/17f-0J-roles.md)
 >
 > 부록과 이 문서가 다르면 **이 문서가 맞다**(§2 에서 고친 결정이 부록보다 앞선다). 구현할 때 부록의 해당 줄을 함께 고친다.
 
@@ -167,7 +170,7 @@
 
 ## 3. 0-F 조직 분리 점검 (새 묶음)
 
-> **상태 (2026-12-07): 1 · 2단계 구현(커밋 6ad79b82) · 3단계 「고침」 고치기 끝(커밋 99cde9e2) · 4단계 ESLint 오류 켬(작업 트리 `pms-0b` 브랜치 `pms-0f4` · 커밋 전).** 남은 조건 없음 187줄 = 연결 단위 68 · 부모로 확인 79 · 플랫폼 26 · 사람 단위 14, 고침 0(체인 1,575 · 조건 있음 1,388). 천장 310 → 170 → 169(clearDeferredRefresh 고침) → 190(4단계 리뷰: 조건부 `.eq` 를 약한 조건으로 — 아래) → 188(합류 막이 해제로 `isBlockedCrossOrgJoin` 2줄 삭제) → **187**(옛 주소 가격 웹훅 방 찾기를 기본 회사로 고정 — 12-07 감사). 다음은 두 회사 시험.
+> **상태 (2026-12-07): 1 · 2단계 구현(커밋 6ad79b82) · 3단계 「고침」 고치기 끝(커밋 99cde9e2) · 4단계 ESLint 오류 켬(작업 트리 `pms-0b` 브랜치 `pms-0f4` · 커밋 `84856f6b`).** 남은 조건 없음 187줄 = 연결 단위 68 · 부모로 확인 79 · 플랫폼 26 · 사람 단위 14, 고침 0(체인 1,575 · 조건 있음 1,388). 천장 310 → 170 → 169(clearDeferredRefresh 고침) → 190(4단계 리뷰: 조건부 `.eq` 를 약한 조건으로 — 아래) → 188(합류 막이 해제로 `isBlockedCrossOrgJoin` 2줄 삭제) → **187**(옛 주소 가격 웹훅 방 찾기를 기본 회사로 고정 — 12-07 감사). 다음은 두 회사 시험.
 > - 4단계: ESLint 규칙이 가드 테스트와 **같은 검사기(`analyzeSource`) · 같은 허용 목록(`allowlist.ts`)** 을 jiti 로 읽어 오류로 — `npm run lint` 이 규칙 0건. 옛 얕은 규칙의 경고 104건 = 허용 목록 줄 85 + 검사기는 조건을 찾는데 얕은 규칙만 못 본 19(`.map` 콜백 · `rows.push` 리터럴 · `let q` 에 이어 붙인 `.eq` · 같은 파일 `guard()` 도우미) — 진짜 빈틈 0. 허용 목록이 **끝까지 원본**(면제 주석으로 옮기지 않음, §3-6).
 > - 4단계 리뷰: `if (orgId) q = q.eq("organization_id", orgId)` · `orgId ? q.eq(…) : q` · `orgId && (q = q.eq(…))` 처럼 **조건부로만** 붙는 조직 조건은 `.in` 과 같은 약한 조건(값이 없으면 조직 전부). 삼항의 다른 쪽이 그 쿼리를 안 쓰면(`ok ? await q.eq(org) : { data: [] }`) 조건 있음. 새로 드러난 21줄 = 크론 · 연결 · 플랫폼 세션 길(Beds24 연결 단위 15 · 크론 알림 4 · 리뷰 번역 월 한도 1 · 플랫폼 세션 소속 목록 1) — 새 버그 아님, 허용 목록에 판정 · 이유. 규칙은 파일 경로를 실제 경로(`realpathSync.native`)로 맞춘다(`~/foldy` ↔ `~/Foldy` 대소문자 · 심볼릭 링크로 규칙이 조용히 꺼지지 않게). 규칙 테스트는 `createOrgScopeRule({ allowlist, exemptions })` 에 고정 목록을 넣는다(「고침」 줄 비허용 경우 포함).
 > - 4단계 upsert 충돌 키(마이그레이션 `202612070201_org_conflict_keys.sql` · 로컬만 적용 · **운영 적용 대기 — 마이그레이션 → 앱 순서**): 서비스 롤 `on conflict do update` 가 키가 같은 다른 회사 행을 덮어 organization_id 까지 바꾸는 것을 막음. ① Beds24 건물 번호 키 두 표(`beds24_deferred_refreshes` · `beds24_property_rates_state`)는 `(organization_id, external_property_id)` 유니크 색인 + onConflict 바꿈(기본 키는 남김 — 다른 회사 같은 번호는 23505 로 실패) · `clearDeferredRefresh` 에 회사 조건(천장 170 → 169). ② 부모 uuid 키 여덟 표(`room_daily_rates` · `review_translations` · 공지 읽음 2 · 반복 할 일 2 · AI 답장 2)는 복합 외래키 `(부모 id, organization_id) → 부모 (id, organization_id)`(not valid → validate) — 남의 부모 id 로 upsert 하면 23503. 키 · 코드 그대로. ③ 이미 DB 증명: `beds24_integration_sync_state`(예약 백필 커서) · `auto_message_runs` · `job_application_deletions` · `ignoreDuplicates`. 정적 가드 `upsert-conflict-keys.ts` + `org-upsert-conflict-keys.test.ts`(예외는 표 × 키 고정 목록, DB 증명만). 가드는 값의 organization_id 는 보지 않는다(값은 대개 다른 함수가 만든 배열 — 빼먹으면 not null 23502 · set 에 없으면 회사 그대로라 빼앗기 없음). **Beds24 건물을 다른 회사로 옮길 때**는 상태 2표의 옛 회사 줄을 지워야 한다(기본 키가 건물 번호라 남으면 새 회사 upsert 가 매번 23505 — 정리 SQL 은 마이그레이션 머리말 「건물 회사 옮기기」).
@@ -233,7 +236,7 @@
   C 는 머리말 없는 코드를 깨지 않아 Haru 변화 0 으로 하나씩 들일 수 있고, 프로필 기준(B)의 「요청 도중 조직이 바뀌는」 문제가 없다.
 - C 1차 대상(개인 정보 · 돈): `reservations` · `guests` · `stays` · `guest_message_*` · 급여 · 근태 표. 2차는 0-F 목록 끝난 뒤.
 - C 를 「머리말 없으면 거부」로 뒤집는 것은 5단계(제품 운영) 때 따로 결정.
-- **C 1차 구현됨(2026-12-08, 브랜치 `pms-0f4` · 커밋 전 · `202612080201` · `202612080202` 로컬만 — 운영 적용은 따로 허락, 앱 배포와 순서 무관(머리말 없으면 지금과 같음)).**
+- **C 1차 구현됨(2026-12-08, 브랜치 `pms-0f4` · 커밋 `1186f8ba` · `202612080201` · `202612080202` 로컬만 — 운영 적용은 따로 허락, 앱 배포와 순서 무관(머리말 없으면 지금과 같음)).**
   기존 정책을 바꾸지 않고 1차 표 15개에 **RESTRICTIVE** 정책 `"org selected: <표>"`(for all · to authenticated · using = with check =
   `organization_id = any((select selected_organization_ids())) or ((select is_platform_admin()) and not (select selected_organization_header_present()))`)을 덧댐 — 넓히지 못하고 좁히기만.
   - **플랫폼 관리자도 머리말이 있으면 좁힌다**(2026-12-08 독립 검사 반영): 개발자 계정은 고객 회사 멤버이기도 해서 앱 버그가 가장 크게 섞이는 경우다.
@@ -300,7 +303,7 @@
 | 0012 | 0-C | ~~`202612010012_integration_capabilities.sql`~~ **바뀜** — 실제 `202612020010` 로 먼저 만듦(위 실제 번호 표) | 권한 키 `integrations.read` · `integrations.manage` 시드 | — | 시드 줄 삭제 | 허락 |
 | — | 0-C | 데이터: `scripts/dev/integration-seed-legacy-connection.ts` | Haru 연결 한 줄(`is_legacy_default`) · env 토큰과 웹훅 비밀값을 Vault 로(출력은 지문 12자만) · `connection_id` 채우기 · 옛 커서/크레딧 복사 | 0009~0011 | `--undo`(연결 revoke + 칸 null) | **운영 데이터 변경 — 따로 허락** |
 | 0013 | 0-C | `202612010013_beds24_tick_fanout.sql` | `beds24_tick_if_needed()` 새 정의(옛 큐 + 새 일정 둘 다 봄 — `env` 모드에서도 같은 동작) | 시드 | 옛 본문 재정의(`…_rollback.sql` 미리 준비) | 허락 · **Fable 검토 뒤** |
-| 0014 | 0-D | **`202612080001_buildings.sql`** (2026-12-07 ① 구현 · 로컬 적용 · 커밋 전) | `buildings`(+ 비워 두면 회사 값인 `timezone` · `country_code`, 4차 `property_client_id`, 열쇠함 `guest_keybox_visible`) · `properties.building_id`(같은 회사 복합 FK, 지우면 null) · `rooms.property_client_id`, RLS 멤버 읽기만 · GRANT authenticated SELECT. 별칭 표는 결정 5로 뺌 — 부록 17c 「구현 확정판」 | 0005 | `properties.building_id` · `rooms.property_client_id` drop → `buildings` drop | 허락 |
+| 0014 | 0-D | **`202612080001_buildings.sql`** (2026-12-07 ① 구현 · 로컬 적용 · 커밋 `c2bc51c2`) | `buildings`(+ 비워 두면 회사 값인 `timezone` · `country_code`, 4차 `property_client_id`, 열쇠함 `guest_keybox_visible`) · `properties.building_id`(같은 회사 복합 FK, 지우면 null) · `rooms.property_client_id`, RLS 멤버 읽기만 · GRANT authenticated SELECT. 별칭 표는 결정 5로 뺌 — 부록 17c 「구현 확정판」 | 0005 | `properties.building_id` · `rooms.property_client_id` drop → `buildings` drop | 허락 |
 | 0015 | 0-D | 마이그레이션 아님 — **`scripts/dev/generate-buildings-seed.ts --org-slug=…`** 가 만든 SQL(git 제외) | 지금 상수 그대로 건물 · 숙소 연결(비어 있는 숙소만), **출입 번호 없음**, 매처 동등성 검사 내장 · 여러 번 돌려도 같음 | 0014 | 시드 줄 삭제 | 허락 · 동등성 테스트 통과 |
 | 0016 | 0-D ③ (미룸) | `202612010016_name_keyed_building_ids.sql` | 이름 글자로 이어진 표에 `building_id` · `property_id` 빈 칸 추가(넓히기) | 0014 | 칸 drop | 허락 |
 | 0017 | 0-D ③ (미룸) | `202612010017_name_keyed_backfill.sql` | 1,000줄씩 조직 단위로 채우기 + 못 맞춘 줄 기록 표 | 0015 · 0016 | 칸을 null 로 | **운영 데이터 변경 — 따로 허락** |

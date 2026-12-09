@@ -557,7 +557,7 @@ When created from an active cleaning timer, the request should automatically lin
   `requestLiveSources()` (`src/lib/live-sources.ts`) → `<LiveRefresh>`. 남이 **지운** 건은 다음 갱신 때 빠진다(삭제 신호 없음).
   공용 규칙: `docs/product/16-mobile-navigation.md` 「실시간 갱신 — 공용」.
 
-## 손님 메시지에서 만들기 (2026-11-13, 커밋 전)
+## 손님 메시지에서 만들기 (2026-11-13, 커밋 `fd7c9eae`)
 
 - 손님 메시지 대화의 「업무 만들기 → 수리 · 점검」이 신고를 만든다. 검사 · 저장은 모바일 신고 폼과 **같은 함수** `createMaintenanceRecord`(`src/lib/maintenance-create.ts`) — 폼 액션 `createMaintenanceReport` 는 폼 값을 읽고 결과 코드를 예전 redirect 주소로 바꾸기만 한다(검사 순서 · 내용 · 오류 코드 그대로). 권한도 그대로(조직 구성원 + 메시지를 보려면 `guest_messages.view`).
 - 건물 · 방은 대화의 예약에서 미리 채우고, 직원이 고른 자리가 예약과 같을 때만 예약을 잇는다. 손님 사진은 옮기지 않는다(Beds24 에 있음). 「급함」 처음 값 = 숙박 중인 손님.

@@ -338,7 +338,7 @@ See `docs/product/25-bug-report-workflow.md` + `docs/engineering/13-bug-report-t
 
 These five features are the approved next build scope after the Phase 6–13 MVP. Build order: Linen Defect → Personal Todo / Shared Task Inbox → Staff Suggestions → Internal Board → Attendance/Payroll. The Todo and Internal Board entries above (#2, #4) are part of this batch. See `docs/planning/01-decision-log.md` (2026-06-09).
 
-### 13. Linen Defect Registration
+### 13A. Linen Defect Registration
 
 Purpose:
 

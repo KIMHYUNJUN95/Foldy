@@ -1,6 +1,6 @@
 # Mobile Navigation
 
-## 2026-12-07 메뉴 합치기 3/4 — 「요청」 = 요청 | 리넨 (0-H, 커밋 전)
+## 2026-12-07 메뉴 합치기 3/4 — 「요청」 = 요청 | 리넨 (0-H, 커밋 `e40abcdd`)
 
 - **메뉴 한 줄**: 「린넨 반품」 줄(`id: "linen-return"`)을 사이드 메뉴 · 서랍 「업무」 묶음(`WORK_ORDER`) · 레일 · 태블릿 사이드바 · 탭 편집 후보에서 뺐다. 「요청」 줄(`id: "requests"`, 이름 그대로)이 요청 목록 · 리넨 두 화면을 품는다(`mobileNavSections.requests`). 서랍 검색은 「리넨」과 예전 이름 「린넨」 · 「반품」(ja 「リンネン」 · 「返却」, en 「linens」 · 「return」)으로도 찾는다(탭 정의 `searchAliases` → `mobileSectionTabLabels`).
 - **탭 줄은 하나 — 요청 목록의 글자 탭 줄 끝에 「리넨」**: 공지 · 메시지처럼 `SectionTabs` 를 머리 아래에 따로 두면 요청 종류 탭(전체 · 수리 요청 · 분실물 · 비품 주문)과 두 줄이 겹쳐 시안과 다르다 → **요청 목록의 기존 탭 줄(`.rqw-tabs`)을 넓혔다.** 종류 탭은 그대로 버튼(주소 `?type=`), 끝의 「리넨」만 `/mobile/linen-return` 링크(`replace`). 종류 탭만 `role="tablist"`(안쪽 `.rqw-tabs__list`), 「리넨」은 그 밖의 보통 링크(역할 섞지 않음). 줄에 `data-section-tabs`(셸이 탭 이동 방향으로 그림) · `data-swipe-back="off"`(가로로 넘칠 수 있음). 리넨은 숫자 없음. **넘치면 오른쪽 끝 흐림**(`use-tab-row-fade.ts` 가 넘치고 끝까지 안 밀었을 때만 `data-fade-end` → `mask-image`, 정적이라 동작 줄이기에서도 같음) — 리넨 화면 탭 줄도 같다.
@@ -30,7 +30,7 @@
 - **하단 탭 다시 누르기**: 1/4 와 같다 — 합친 「손님 메시지」 탭이 활성일 때 다시 누르면 그 줄의 기본 화면(`item.href` — 보통 `/mobile/messages`, 메시지를 못 보는 사람은 `/mobile/complaints`)으로 간다. 피드백 화면에서 누르면 메시지 탭으로, 이미 기본 주소면 맨 위로 스크롤.
 - 테스트 `src/lib/__tests__/mobile-nav-sections.test.ts`(전체 권한 · 알바 · 빈 새 회사 · 예전 id · 숫자 거르기).
 
-## 2026-12-07 메뉴 합치기 1/4 — 「공지 · 게시판」 (0-H, 커밋 전)
+## 2026-12-07 메뉴 합치기 1/4 — 「공지 · 게시판」 (0-H, 커밋 `87d573f3`)
 
 - **메뉴 한 줄**: 모바일 「공지」 줄의 정식 이름이 「공지 · 게시판」(`localizedNavigationLabels.mobile.announcementsBoard` — ko 「공지 · 게시판」 · ja 「お知らせ・掲示板」 · en 「Notices & board」).
   따로 있던 「게시판」 줄(`id: "board"`)은 사이드 메뉴 · 서랍 「소통」 묶음(`COMMS_IDS`) · 레일 · 탭 편집 후보에서 뺐다. 좁은 자리(하단 탭 · 폴드 레일 · 서랍 자주 쓰는 칸 · 탭 편집)는 지금처럼 축약형 `announcementsShort`(공지 / お知らせ / Notices).
@@ -1481,7 +1481,7 @@ Future navigation additions must also update the side-menu badge table and `getM
 `useRoomPlaceLabel()` / `useBuildingName()`, 서버는 `localizeRoomPlaceLabel()`. PC 콘솔(건물 · 객실별 표 · 객실 고르기)도 같은 날 맞췄다.
 서버로 보내는 값(필터 · 등록)은 정규 이름 그대로. 자세한 것은 `docs/product/25-complaint-workflow.md` → 「2026-11-10 점검 보강」.
 
-## 손님 메시지 → 업무 (2026-11-13, 6단계 · 커밋 전)
+## 손님 메시지 → 업무 (2026-11-13, 6단계 · 커밋 `fd7c9eae`)
 
 - 대화 화면 「더 보기」 시트 → 「업무 만들기」 → 종류 목록 시트(만들 수 있는 것만 · 붙인 손님 말 미리 보기) → 만들기 칸 시트. 모두 공용 `BottomSheet`(X 없음). 만들기 칸 시트는 `flex max-h-[88dvh] flex-col` + 안쪽 스크롤 칸(`.gm-tform-scroll`) — 태블릿 가운데 카드(86dvh)에서 「만들기」가 카드 밖으로 밀리지 않게.
 - 「손님 말 고르기」는 시트를 닫고 고르기 모드: 손님 말풍선이 단추가 되고(누름 = 옅은 보라 바탕 · `light` 햅틱), 답장 칸 자리에 「n개 붙임 · 취소 · 완료」. 답장 칸은 숨기기만(쓰던 글 유지).
@@ -1512,7 +1512,7 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 구분선은 공용 하나(0.5px · `--separator`). 세로 구분선 · 카드 테두리 · 점선 테두리 없음.
 - 모바일 글자 굵기 700 이상은 한 화면의 큰 제목(약 22px 이상)과 금액 · 큰 숫자만, 나머지는 600. 대문자 + 자간 라벨은 문장 표기로.
 
-### 설정 › 연결 (2026-12-03, PMS 0-C-3 1차 · 커밋 전)
+### 설정 › 연결 (2026-12-03, PMS 0-C-3 1차 · 커밋 `900637e3`)
 - 왼쪽 메뉴 줄 「연결」(`navigation.ts` 항목 `integrations`, 아이콘 Plug) — `integrations.read` **+ 관리자 웹 접근**(`MOBILE_ADMIN_WEB_ONLY_IDS`)이 있을 때만 보인다. 메뉴 필터는 공용 `canSeeMobileNavItem(item, session)`(`navigation.ts`) 하나 — `mobile-shell.tsx` 메뉴와 화면 문(`gate.ts`)이 같은 함수라 메뉴에 없는 사람은 주소로도 못 들어온다. 주소 `/mobile/settings/integrations`(목록) · `/slack` · `/beds24`(상세).
 - 목록은 `SplitList detail="integrations"`(`split-pane.ts` 패턴 `/mobile/settings/integrations/<slack|beds24>`) — 폰은 목록 → 상세 이동, 태블릿은 오른쪽 칸. 폴드는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px — 셸 760px 대체 칸이 아니라 스스로 배치). 폰 토스트는 탭 바 위 공용 도크 높이(`--tabbar-h + 40px`).
 - 상세는 PC 패널과 같은 컴포넌트(`variant="mobile"`). Slack 채널 고르기는 공용 `BottomSheet`(X 없음), 끊기는 가운데 확인 창. 뒤로 단추 없음(밀어서 뒤로).

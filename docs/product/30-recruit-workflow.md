@@ -15,7 +15,7 @@
   `src/app/admin/recruit/*`, `src/components/admin/recruit/*`
 - 관련 테이블: `job_applications`, 버킷 `recruit-resumes`
 - **2026-12-03 채용 점검 수정** — 회사 묶기(코드 기본값 · env 대체 없음) · 저장 동시성 · 숫자 1,000줄 · 표 권한. 맨 아래
-  「2026-12-03 채용 점검 수정」이 지금 기준이다(위 본문 중 그와 어긋나는 곳은 그쪽이 맞다). 마이그레이션 `202612030101` **운영 미적용**.
+  「2026-12-03 채용 점검 수정」이 지금 기준이다(위 본문 중 그와 어긋나는 곳은 그쪽이 맞다). 마이그레이션 `202612030101` **운영 적용 · 확인 2026-12-03**.
 - 관련 문서: `docs/engineering/04-data-model.md`, `docs/engineering/05-rls-permissions.md`,
   `docs/engineering/07-environment-setup.md`, `docs/product/04-organization-invitations.md`
 
@@ -789,7 +789,7 @@ Firestore 규칙은 `applications`/`applicants` 의 `create` 허용을 **유지*
 
 ## 2026-12-03 채용 점검 수정
 
-채용 감사(보안 · 흐름) 결과를 한 번에 고쳤다. 마이그레이션 `202612030101_recruit_hardening.sql` — **운영 미적용**.
+채용 감사(보안 · 흐름) 결과를 한 번에 고쳤다. 마이그레이션 `202612030101_recruit_hardening.sql` — **운영 적용 · 확인 2026-12-03**.
 
 ### 회사 연결 — 코드에 박힌 회사 · 주소 없음
 

@@ -278,7 +278,7 @@ As-built note (2026-06-18):
 - (2026-11-11) First platform-admin claim is the atomic `claim_first_platform_admin(p_user_id)` RPC (service role only; table lock →
   count → insert), replacing the count-then-insert race in `claimFirstPlatformAdmin`.
 
-## audit_logs — 활동 로그(「로그」) (2026-12-07, `202612070101` · `202612070501` 운영 적용 끝 · `202612070601` 커밋 전 · 적용 필요)
+## audit_logs — 활동 로그(「로그」) (2026-12-07, `202612070101` · `202612070501` 운영 적용 끝 · `202612070601` 커밋 `2f5304e6` · 적용 필요)
 
 설계: `docs/product/57-activity-log.md`.
 

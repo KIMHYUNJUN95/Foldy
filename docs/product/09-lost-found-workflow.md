@@ -756,7 +756,7 @@ hold_reason          -- text, nullable. 연장 사유(고가·중요 등은 여�
   `requestLiveSources()` (`src/lib/live-sources.ts`) → `<LiveRefresh>`. 남이 **지운** 건은 다음 갱신 때 빠진다(삭제 신호 없음).
   공용 규칙: `docs/product/16-mobile-navigation.md` 「실시간 갱신 — 공용」.
 
-## 손님 메시지에서 만들기 (2026-11-13, 커밋 전)
+## 손님 메시지에서 만들기 (2026-11-13, 커밋 `fd7c9eae`)
 
 - 손님 메시지 대화의 「업무 만들기 → 분실물」이 분실물을 등록한다. 검사 · 저장은 모바일 등록 폼과 **같은 함수** `createLostItemRecord`(`src/lib/lost-item-create.ts`) — 폼 액션 `createLostItem` 은 결과 코드를 예전 redirect 주소로 바꾸기만 한다. 권한 그대로.
 - 건물 · 방 · 예약 · 손님 이름은 대화에서 미리 채운다(예약은 고른 자리가 같을 때만). 손님 사진은 옮기지 않는다.

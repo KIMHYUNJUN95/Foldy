@@ -91,7 +91,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Mobile Native — React Native (Expo) Decision](./planning/23-mobile-native-rn-decision.md) | 결정 · 시작 전 | Staff mobile app rebuilt in RN/Expo after PMS stage-0 check; scope, timing R0~R5, libraries, API layer, what changes in 17/19/22 (2026-12-08) |
 | [Self Check-in PRD](./product/44-self-checkin-prd.md) | Draft | Requirements (FR/NFR), personas, journeys, KPIs, risks, acceptance criteria |
 | [Self Check-in Staff Call](./product/46-self-checkin-staff-call.md) | Living | Tablet ↔ staff call on demand — decisions, states, API contract, LiveKit tokens, screens |
-| [Guest Messaging](./product/47-guest-messaging.md) | Living — 1~6단계 배포(2026-11-13) | OTA guest messages via Beds24 (webhook-first, credit budget, channel adapter), auto messages, response targets, usage view, building info card, message → task |
+| [Guest Messaging](./product/47-guest-messaging.md) | Living — 1~6단계 배포(2026-11-13) | OTA guest messages via Beds24 (webhook-first, credit budget, channel adapter), auto messages, waiting-time display, usage view, building info card, message → task |
 | [PMS Productization](./product/50-pms-productization.md) | 기획 | Selling Foldy to other operators — current structure audit, Beds24 API v2 scope, Japan rules (명부 · 숙박세 · 적격청구서), decisions D1~D10, phase plan (4차: 0 바닥 → 1~4 주력 · 집주인 → 5 판매 준비 …) |
 | [AI Guest Messaging Product](./product/51-ai-guest-messaging-product.md) | 기획 | 주력 ① — multi-company AI replies, knowledge base, self-setup wizard, AI handoff queue shared by all three main products |
 | [Owner Management](./product/52-owner-management.md) | 기획 | 운영대행(B) — owners, contracts (fee type as settings), monthly owner statements (Excel + PDF), owner portal `/portal` |
@@ -100,7 +100,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Reports](./product/55-reports.md) | 기획 | Beds24-style reports without 60 copies — one report = measure × date basis (stay-night split · check-in · check-out · booking · invoice · payment) × grouping × filters, named presets, Excel + PDF |
 | [Integrations Settings](./product/56-integrations-settings.md) | 구현(1차) | 설정 › 연결 — Slack(알림마다 채널 · 웹훅 · 끊기) · Beds24(코드 넣기 → 확인 → 끝 · 다시 연결 · 끊기 · 연결 더하기 · 기본 연결로 받기), PC `/admin/settings/integrations` · 모바일 `/mobile/settings/integrations`, PMS 0-C-3 |
 | [Integrations Provider Scopes](./product/56a-integrations-provider-scopes.md) | 조사(2026-12-08) · 구현 전 | 56 부록 — 서비스별 읽기 · 쓰기 · 지우기 · 받기 권한 표 · 인증 · 제한 · 「최대 범위」 스코프(Beds24 · PriceLabs · Slack · Telegram · LINE WORKS · Teams · LINE · WhatsApp · 카카오 · Google Calendar · freee · RemoteLOCK · 원격 MCP) |
-| [Activity Log](./product/57-activity-log.md) | 구현(1단계 바닥) | 「로그」 — 직원 · 시스템 행동 기록 한 곳, `activity_log.view` + 민감 줄은 기능 권한, IP · 기기 대표 · 개발자만, 보관 7/2/1년 · 고칠 수 없음, 1분 묶기, Excel + PDF |
+| [Activity Log](./product/57-activity-log.md) | 구현(1~3단계 — 바닥 · 화면 · 기능별 기록, 운영 반영 2026-12-07) | 「로그」 — 직원 · 시스템 행동 기록 한 곳, `activity_log.view` + 민감 줄은 기능 권한, IP · 기기 대표 · 개발자만, 보관 7/2/1년 · 고칠 수 없음, 1분 묶기, Excel + PDF |
 
 ## Design Docs
 
@@ -144,7 +144,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 - [x] Supabase project direction confirmed
 - [x] Environment variable names documented
 - [x] i18n key strategy and hardcoded-string guard established
-- [x] Light-mode-only warm-ivory theme contract established
+- [x] Light-mode-only white + purple (#7A52E6) theme contract established (see design/05-white-redesign.md)
 - [ ] Complete physical-device/browser E2E and rollout checks (current list: `planning/19-open-tasks.md`)
 - [ ] Verify migration history and required secrets separately for each deployment environment
 

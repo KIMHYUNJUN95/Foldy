@@ -3124,7 +3124,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   `feature = 'platform_access' and action = 'platform_access.view'` 부분 색인) · `platform_access_grants` TRIGGER · REFERENCES 회수.
 - 자세한 권한 · 정책은 `05-rls-permissions.md` 「0-G G3」.
 
-## 2026-12-11 0-G G4 — Foldy 안내 표 (`202612110101`, 로컬 구현 · 운영 미적용)
+## 2026-12-09 0-G G4 — Foldy 안내 표 (`202612110101`, 운영 반영 끝 2026-12-10 · 코드 `4f24df65`)
 
 - 새 표 **`platform_notices`**: `id` · `title_ko/ja/en` · `body_ko/ja/en`(세 언어 모두 NOT NULL · 앞뒤 공백 · 줄바꿈 · 전각 공백(U+3000) · 폭 없는 공백(U+200B) · BOM(U+FEFF)을 뺀 길이 제목 1~120 · 본문 1~1000 · 원문 길이는 그 2배까지 — 함수 `platform_notice_text_ok(text, max)` 한 곳) · `severity`(`info` · `warning` · `critical`, CHECK) ·
   `starts_at` · `ends_at`(`ends_at > starts_at` CHECK) · `created_by`(→ profiles, on delete set null) · `created_at`(INSERT 때 트리거가 now() 로 채움 — 보낸 값 무시) · `updated_by`(→ profiles, on delete set null) · `updated_at`(고칠 때 트리거가 now() · 고친 사람으로 채우고 `created_*` 는 원래대로 고정 — 닫은 안내도 고치면 다시 보이게 하는 키). **회사 칸 없음** — 모든 회사가 같은 안내를 본다. 색인 `(ends_at desc, starts_at)`.

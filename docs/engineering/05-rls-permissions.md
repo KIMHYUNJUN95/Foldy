@@ -2864,7 +2864,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   확인 `scripts/dev/0g-g3-apply-check.sql`.
 - **SELECT 때 DB 쓰기 없음**: SELECT · ALL 정책 식에 volatile 함수 0개(로컬 조회) — 화면 GET 의 부수 쓰기는 앱(TS) 쪽 문제.
 
-## 2026-12-11 0-G G4 — Foldy 안내 `platform_notices` (`202612110101`, 로컬 구현 · 운영 미적용)
+## 2026-12-09 0-G G4 — Foldy 안내 `platform_notices` (`202612110101`, 운영 반영 끝 2026-12-10 · 코드 `4f24df65`)
 
 설계: `docs/engineering/17-appendix/17e-0G.md` §7 · 「G4 DB」.
 

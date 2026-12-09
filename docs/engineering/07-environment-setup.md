@@ -933,7 +933,7 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   갈래 없이) ② `0104` 지운 운영자 정책은 되살리지 않는다(운영자 회사 간 통과 = G2 에서 끈 것) ③ 함수 · 표 삭제는 맨 마지막 — `selected_organization_ids`
   를 `0101` 전 모양으로 먼저 되돌린 뒤 `platform_access_grants` 삭제.
 
-## 0-G G4 — Foldy 안내 표 적용 (2026-12-11, 로컬 구현 · **운영 미적용**)
+## 0-G G4 — Foldy 안내 표 적용 (2026-12-09 구현 · **운영 반영 끝 2026-12-10 · 코드 `4f24df65`** · 대시보드 적용 · 읽기 전용 확인 기대값)
 
 - **순서:** G3(`202612100101` ~ `0107`)가 운영에 있어야 한다(`is_platform_admin()` 은 처음부터 있음) → `202612110101_g4_platform_notices.sql`(`begin … commit` · `lock_timeout 5s`, 한 파일) → 앱 배포(띠 · 버그 신고 안내 · `/ops` 액션). 표만 먼저 나가도 줄이 없으면 아무 띠도 안 뜬다.
 - **확인:** `scripts/dev/0g-g4-apply-check.sql`(읽기 전용 · 임시 표만) — 마지막 표의 `state` 가 모두 `after`, `has_org_column = false` · `policies = delete:1,insert:1,select:1,update:1` · `anon_privileges = 0` · `authenticated_bad_privileges = 0` · `policy_*_exact` 4개 · `check_defs_exact` = `true` · `update_columns` = 글 · 심각도 · 기간 9칸 · `audit_trigger = platform_notices_set_audit`.

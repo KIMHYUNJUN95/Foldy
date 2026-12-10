@@ -60,7 +60,7 @@
 
 | 영역 | 매니저도 (어드민 · 매니저) | 어드민만 |
 | --- | --- | --- |
-| 화면 | `admin_web.access`(대시보드) · `can_generate_report` | `activity_log.view` · `ops_admin.access`(매출 · 가동률) |
+| 화면 | `admin_web.access`(대시보드) · `can_generate_report` · `bug.review`(버그 신고 검토) | `activity_log.view` · `ops_admin.access`(매출 · 가동률) |
 | 청소 · 리넨 | `cleaning.work` · `cleaning.read_all` · `cleaning.assign` · `cleaning.assign_swap` · `cleaning.force_complete` · `linen.manage` | — |
 | 예약 · 방 | `ops_calendar.write`(예약 캘린더 수정) · `room_links.access` · `property_info.edit` | `property_room_manage` |
 | 요청 · 처리 | `maintenance_status_change` · `lost_found.handle` · `order_processor`(발주 처리) · `request.delete_any` | `task.manage_any` |

@@ -59,6 +59,15 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
   insert(values?: unknown) {
     writes.push({ table: this.table, op: "insert", values });
     this.writeError = writeErrors.get(this.table) ?? null;
+    // 넣은 줄을 표에 실제로 더하고 그 줄을 돌려준다(insert().select().single() 이 새 id 를 받게).
+    if (!this.writeError && values && typeof values === "object" && !Array.isArray(values)) {
+      const row: Row = { id: `ins-${writes.length}`, ...(values as Row) };
+      (tables[this.table] ??= []).push(row);
+      this.inserted = row;
+    }
+    return this;
+  }
+  or() {
     return this;
   }
   update(values?: unknown) {
@@ -73,8 +82,10 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
   }
   private writeError: { message: string } | null = null;
   private patch: Row | null = null;
+  private inserted: Row | null = null;
   private run() {
     if (this.writeError) return { data: null, error: this.writeError };
+    if (this.inserted) return { data: this.isSingle ? { ...this.inserted } : [{ ...this.inserted }], error: null };
     if (failing.has(this.table)) return { data: null, error: { message: `${this.table} read failed` } };
     let rows = (tables[this.table] ?? []).filter((r) => this.filters.every((f) => f(r)));
     // update 는 맞는 행을 실제로 바꾼다 — 넘겨받기 뒤 반려처럼 이어지는 조건부 갱신을 끝까지 따라가려고.
@@ -127,6 +138,7 @@ import {
   rejectCorrectionRequest,
   createAttendanceAllowance,
   updateAttendanceSessionAdmin,
+  setEmploymentType,
 } from "@/app/admin/attendance/actions";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { isPayrollMonthLocked } from "@/lib/payroll-approval-server";
@@ -499,5 +511,22 @@ describe("수동 정정 자동 닫기 — 승인 · 반려와 같은 판정 (0-G
     });
     expect(res).toMatchObject({ ok: true });
     expect(req()).toMatchObject({ status: "requested" });
+  });
+});
+
+describe("고용 형태 미정인 사람의 첫 저장 (0-J J3d)", () => {
+  it("이력 줄이 없는 사람에게 시급을 고르면 첫 employment_type_history 줄이 생긴다", async () => {
+    tables.employment_type_history = [];
+    const today = tokyoToday();
+    const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: today, note: "first" });
+    expect(res.ok).toBe(true);
+    expect(tables.employment_type_history).toHaveLength(1);
+    expect(tables.employment_type_history[0]).toMatchObject({
+      organization_id: ORG,
+      user_id: A,
+      employment_type: "hourly",
+      effective_from: today,
+      effective_to: null,
+    });
   });
 });

@@ -63,6 +63,8 @@ export function adminLeaveFormErrorText(reason: string | undefined, lc: Lc): str
       return lc.formErrInvalidDates;
     case "hourly_excluded":
       return lc.formErrHourlyExcluded;
+    case "read_failed":
+      return lc.formErrReadFailed;
     case "too_long":
       return lc.formErrTooLong;
     case "invalid_excluded_dates":
@@ -74,6 +76,11 @@ export function adminLeaveFormErrorText(reason: string | undefined, lc: Lc): str
     default:
       return lc.formErrCreateFailed;
   }
+}
+
+/** PC 관리자 기준 잔여 저장(잔여 패널 편집) 실패 토스트. 고용 형태 읽기 실패만 따로, 나머지는 예전 일반 문구(0-J J3d). */
+export function adminBaselineSaveErrorText(reason: string | undefined, lc: Lc): string {
+  return reason === "read_failed" ? lc.formErrReadFailed : lc.balanceEditErrorToast;
 }
 
 /** 원래 휴무로 뺀 날 → 「11/22 · 11/23」(정렬, 날짜 키 그대로 — 시간대 변환 없음). */

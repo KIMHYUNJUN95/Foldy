@@ -4,7 +4,8 @@
 // 조직 id 로 거른다.
 
 import "server-only";
-import { isHourlyRole } from "@/config/roles";
+import { isHourlyOn } from "@/lib/employment-type";
+import { loadEmploymentHistoryByUser } from "@/lib/employment-type-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
   computeAnnualLeaveSummary,
@@ -191,11 +192,24 @@ function isRealIsoDate(ymd: string): boolean {
 export const MAX_LEAVE_GRANT = 40;
 export const MAX_LEAVE_BONUS = 8;
 /**
- * 시급제 역할은 연차 대상이 아니다(확정 정책). 2026-10-21 역할 정리로 시급제는 아르바이트(`part_time_staff`)와
- * 아르바이트 리더(`staff`) 둘이다. 그 외 조직 역할은 전부 월급제 정규직으로 본다.
+ * 시급제는 연차 대상이 아니다(확정 정책). 0-J J3d(2026-12-10)부터 「시급이냐」는 역할이 아니라 고용 형태 이력
+ * (`employment_type_history`)의 **`date` 에 유효한 줄**로 정한다 — 줄이 없으면 결정 6 기본값(`defaultEmploymentTypeForRole`).
+ * `date` = 휴가 시작일(신청 · 승인) 또는 오늘(기준 잔여 저장처럼 날짜가 없는 곳). 읽기 실패는 `LeaveReadError`.
  */
-export function isLeaveHourlyRole(role: string): boolean {
-  return isHourlyRole(role);
+export async function isLeaveHourlyOn(
+  service: Service,
+  organizationId: string,
+  userId: string,
+  role: string,
+  date: string,
+): Promise<boolean> {
+  let history: Awaited<ReturnType<typeof loadEmploymentHistoryByUser>>;
+  try {
+    history = await loadEmploymentHistoryByUser(service, organizationId, [userId]);
+  } catch (error) {
+    throw new LeaveReadError("employment_type_history", error);
+  }
+  return isHourlyOn(history.get(userId) ?? [], role, date);
 }
 
 /**
@@ -252,9 +266,17 @@ export async function setAnnualLeaveBaselineForUser(
     .maybeSingle();
   const membership = memData as { status: string; role: string } | null;
   if (!membership || membership.status !== "active") return { ok: false, error: "target_not_found" };
-  if (isLeaveHourlyRole(membership.role)) return { ok: false, error: "hourly_excluded" };
-
   const baselineDate = tokyoToday();
+  // 시급 판정 = 오늘 고용 형태(날짜가 없는 곳, J3d). 읽기 실패는 결과로.
+  try {
+    if (await isLeaveHourlyOn(service, organizationId, userId, membership.role, baselineDate)) {
+      return { ok: false, error: "hourly_excluded" };
+    }
+  } catch (error) {
+    if (!(error instanceof LeaveReadError)) throw error;
+    console.error("[setAnnualLeaveBaselineForUser]", error.message);
+    return { ok: false, error: "read_failed" };
+  }
   // 확인됨 = 대상이 아닌 결재자가 저장했을 때만. 본인 자가 설정 · 결재자 자기 저장은 「확인 전」(M11).
   const confirmedBy = mode === "admin_upsert" && actorUserId && actorUserId !== userId ? actorUserId : null;
   const row = {

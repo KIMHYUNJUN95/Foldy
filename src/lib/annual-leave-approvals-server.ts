@@ -21,7 +21,7 @@ import {
 } from "@/lib/annual-leave";
 import {
   getAnnualLeaveBaseline,
-  isLeaveHourlyRole,
+  isLeaveHourlyOn,
   isMissingFunctionError,
   selectAllPages,
   sumApprovedLeaveUsage,
@@ -631,7 +631,7 @@ async function readApprovalRow(
 
 /**
  * 승인 조건 확인 + 잔여 계산 + 승인 함수 부르기(보통 승인 · 어드민 혼자 본인 승인 공용).
- *  - 유급 · 특별휴가는 승인 때 자격을 다시 본다 — 시급직(`hourly_excluded`) · 기준 잔여 없음(`baseline_required`).
+ *  - 유급 · 특별휴가는 승인 때 자격을 다시 본다 — 시급직(`hourly_excluded`, 휴가 시작일의 고용 형태) · 기준 잔여 없음(`baseline_required`).
  *  - 잔여를 넘으면(사용일 기준) 사유가 있어야 한다 — 없으면 `over_balance`(M7).
  *  - 서버가 잔여를 계산한 뒤 다른 승인이 먼저 들어가면 함수가 `stale` → 한 번 다시 계산한다.
  * `call` 이 `missing` 을 돌려주면 함수가 아직 없는 DB — 부른 쪽이 정한다.
@@ -657,7 +657,10 @@ async function runApproval(
       if (memError) return { ok: false, error: "approve_failed" };
       const membership = memData as { status: string; role: string } | null;
       if (!membership || membership.status !== "active") return { ok: false, error: "not_found" };
-      if (isLeaveHourlyRole(membership.role)) return { ok: false, error: "hourly_excluded" };
+      // 시급 판정 = 휴가 시작일의 고용 형태(0-J J3d). 읽기 실패는 아래 catch 가 approve_failed 로.
+      if (await isLeaveHourlyOn(service, organizationId, row.user_id, membership.role, row.start_date)) {
+        return { ok: false, error: "hourly_excluded" };
+      }
       baseline = await getAnnualLeaveBaseline(service, organizationId, row.user_id);
       if (!baseline) return { ok: false, error: "baseline_required" };
     }

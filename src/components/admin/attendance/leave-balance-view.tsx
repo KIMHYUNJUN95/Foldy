@@ -11,6 +11,7 @@ import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import type { AdminLeaveBalanceRow } from "@/lib/annual-leave-admin-server";
 import { parseLeaveDayAmount } from "@/lib/annual-leave";
+import { adminBaselineSaveErrorText } from "@/lib/annual-leave-copy";
 import {
   exportLeaveBalanceReport,
   exportLeaveBalanceWorkbook,
@@ -275,7 +276,7 @@ function EmployeeDrawer({
           onToast(lc.balanceEditSavedToast);
           router.refresh();
         } else {
-          onToast(lc.balanceEditErrorToast);
+          onToast(adminBaselineSaveErrorText(res.error, lc));
         }
       } catch {
         onToast(lc.errNetwork);

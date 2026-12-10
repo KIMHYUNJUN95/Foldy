@@ -4932,6 +4932,7 @@ const FALLBACK_DICTIONARY = {
       wageTimes: "{n}×",
       wageTagHourly: "Hourly",
       wageTagSalaried: "Salaried",
+      wageTagUnknown: "Employment type not set",
       wageNotApplied: "Wage not applied",
       wageTiersSuffix: (n: number) => `${n} tiers`,
       wageHelpFootnote:
@@ -5230,6 +5231,7 @@ const FALLBACK_DICTIONARY = {
       formErrInvalidDates: "Please check the selected dates.",
       formErrCreateFailed: "Failed to file the leave request. Please try again.",
       formErrHourlyExcluded: "Hourly staff can't take paid or special leave.",
+      formErrReadFailed: "Couldn't check this person's employment type. Nothing was sent — please try again.",
       calendarTitle: "Team leave calendar",
       calendarPrevYear: "Previous year",
       calendarPrevMonth: "Previous month",
@@ -16246,6 +16248,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         wageTimes: "{n}회",
         wageTagHourly: "시급",
         wageTagSalaried: "정규직",
+        wageTagUnknown: "고용 형태 미정",
         wageNotApplied: "시급 미적용",
         wageTiersSuffix: (n: number) => `${n}구간`,
         wageHelpFootnote:
@@ -16540,6 +16543,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         formErrInvalidDates: "선택한 날짜를 확인해 주세요.",
         formErrCreateFailed: "연차 신청에 실패했습니다. 다시 시도해 주세요.",
         formErrHourlyExcluded: "시급 직원은 유급 · 특별 휴가를 신청할 수 없습니다.",
+        formErrReadFailed: "고용 형태를 확인하지 못했어요. 보내지 않았으니 다시 시도해 주세요.",
         calendarTitle: "팀 연차 캘린더",
         calendarPrevYear: "이전 해",
         calendarPrevMonth: "이전 달",
@@ -27401,6 +27405,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         wageTimes: "{n}回",
         wageTagHourly: "時給",
         wageTagSalaried: "正社員",
+        wageTagUnknown: "雇用形態未設定",
         wageNotApplied: "時給未適用",
         wageTiersSuffix: (n: number) => `${n} 区間`,
         wageHelpFootnote:
@@ -27696,6 +27701,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         formErrInvalidDates: "選択した日付を確認してください。",
         formErrCreateFailed: "休暇申請に失敗しました。もう一度お試しください。",
         formErrHourlyExcluded: "時給スタッフは有給・特別休暇を申請できません。",
+        formErrReadFailed: "雇用形態を確認できませんでした。送信していないので、もう一度お試しください。",
         calendarTitle: "チーム年次カレンダー",
         calendarPrevYear: "前年",
         calendarPrevMonth: "前月",

@@ -35,6 +35,8 @@ import { DEFAULT_FLAG_THRESHOLD, normalizeAssignRules, TRAINEE_FIRST_CHECK, type
 import { leftAfterSuggest, shortRoomKeys, suggestAssignments, type SuggestPerson, type SuggestRoom, type Suggestion } from "@/lib/cleaning-assign/suggest";
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
+import { isHourlyOnAllDates } from "@/lib/employment-type";
+import { loadEmploymentHistoryByUser } from "@/lib/employment-type-server";
 import type { Database } from "@/types/database";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingOrderOf } from "@/lib/buildings/catalog-model";
@@ -1178,6 +1180,8 @@ export type CompareRow = {
   role: string;
   trainee: boolean;
   fixedTier: number | null;
+  /** 그달 일한 날이 모두 시급인가 — 고용 형태 이력(그날 줄, 없으면 결정 6 기본값). 비교표 「직원」 제외에 쓴다(0-J J3d). */
+  hourly: boolean;
   priority: boolean;
   days: number;
   assigned: number;
@@ -1236,9 +1240,14 @@ export async function loadCompareRows(
     const extra = await supabase.from("profiles").select("id, name").in("id", missing);
     for (const row of extra.data ?? []) names.set(row.id, row.name);
   }
-  const pays = await Promise.all(userIds.map((id) => payView(id).catch(() => ({ expectedGross: 0, finalizedGross: null, totalPaidMinutes: 0 }))));
+  const [pays, history] = await Promise.all([
+    Promise.all(userIds.map((id) => payView(id).catch(() => ({ expectedGross: 0, finalizedGross: null, totalPaidMinutes: 0 })))),
+    // 고용 형태 이력 — 회사 한 번(사람마다 읽지 않음). 읽기 실패는 던진다(비교표가 틀린 「직원」 제외로 보이지 않게).
+    loadEmploymentHistoryByUser(supabase, organizationId, userIds),
+  ]);
   return userIds.map((userId, index) => {
     const mine = assignments.filter((row) => row.userId === userId);
+    const role = memberById.get(userId)?.role ?? "part_time_staff";
     const profile = profileOf(profiles, userId);
     const tiers = Object.values(fixedTiers).map((t) => t[userId]).filter((t): t is number => t !== undefined);
     return {
@@ -1246,11 +1255,12 @@ export async function loadCompareRows(
       cleaned: cleanedRoomCount(sessions.data ?? [], userId),
       days: new Set(mine.map((row) => row.workDate)).size,
       fixedTier: tiers.length ? Math.min(...tiers) : null,
+      hourly: isHourlyOnAllDates(history.get(userId) ?? [], role, [...new Set(mine.map((row) => row.workDate))]),
       name: names.get(userId) ?? "—",
       paidMinutes: pays[index].totalPaidMinutes,
       pay: pays[index].finalizedGross ?? pays[index].expectedGross,
       priority: profile.priority,
-      role: memberById.get(userId)?.role ?? "part_time_staff",
+      role,
       trainee: profile.trainee,
       userId,
     };

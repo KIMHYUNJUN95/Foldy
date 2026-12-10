@@ -296,7 +296,15 @@ export function AttendanceWagesClient({
                         <div>
                           <div className="who__nm">{r.userName}</div>
                           <div className="who__sub">
-                            {attendanceRoleLabel(r.role, dictionary.roles as Record<string, string>)} · {salaried ? c.wageTagSalaried : c.wageTagHourly}
+                            {attendanceRoleLabel(r.role, dictionary.roles as Record<string, string>)} ·{" "}
+                            {/* 이력 줄이 없는 사람은 「시급」으로 보이지 않게 — 미정 표시(0-J J3d). 패널에서 첫 고용 형태를 저장한다. */}
+                            {r.employment === "unknown" ? (
+                              <span className="who__flag">{c.wageTagUnknown}</span>
+                            ) : salaried ? (
+                              c.wageTagSalaried
+                            ) : (
+                              c.wageTagHourly
+                            )}
                           </div>
                         </div>
                       </div>

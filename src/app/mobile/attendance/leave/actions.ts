@@ -10,7 +10,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
   hasAnnualLeaveBaselineRow,
-  isLeaveHourlyRole,
+  isLeaveHourlyOn,
   LeaveReadError,
   setAnnualLeaveBaselineForUser,
 } from "@/lib/annual-leave-server";
@@ -129,9 +129,12 @@ export async function submitLeaveRequestAction(input: {
   // 유급 · 특별휴가는 잔여에서 빠지는 종류 — 시급직(연차 대상 아님, 확정 정책)은 낼 수 없고,
   // 기준 잔여가 없는 사람도 낼 수 없다(빠질 잔여가 없다). 경조 · 기타는 잔여와 무관해 그대로 둔다.
   if (input.leaveType === "paid" || input.leaveType === "special") {
-    if (isLeaveHourlyRole(session.user.role)) return { ok: false, error: "hourly_excluded" };
     let hasBaseline: boolean;
     try {
+      // 시급 판정 = 휴가 시작일의 고용 형태(0-J J3d — 역할이 아니라 employment_type_history).
+      if (await isLeaveHourlyOn(service, session.organization.id, session.user.id, session.user.role, normalized.startDate)) {
+        return { ok: false, error: "hourly_excluded" };
+      }
       hasBaseline = await hasAnnualLeaveBaselineRow(service, session.organization.id, session.user.id);
     } catch (error) {
       // 읽기 실패는 결과로 — 액션 밖으로 던지면 화면이 결과 대신 오류를 받는다(2026-11-11).

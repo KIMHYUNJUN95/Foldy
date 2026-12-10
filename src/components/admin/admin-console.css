@@ -2890,6 +2890,7 @@
 .adm .qtbl tbody tr.sel td:first-child { box-shadow: none; }
 .adm .qtbl .who__nm { font-weight: 600; }
 .adm .qtbl .who__sub { font-size: 12px; font-weight: 400; color: var(--text-3); }
+.adm .qtbl .who__sub .who__flag { color: #a8641c; font-weight: 600; white-space: nowrap; } /* 고용 형태 미정 — .wtag--warn 과 같은 색 */
 .adm .qtbl .issue { font-weight: 600; color: #16141f; }
 .adm .qtbl .who .avatar { width: 32px; height: 32px; border-radius: 50%; font-size: 13px; font-weight:600; }
 .att-rest .qtbl .who .avatar { width: 32px; height: 32px; border-radius: 50%; font-size: 13px; font-weight: 600; }

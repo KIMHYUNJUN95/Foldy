@@ -1,4 +1,3 @@
-import { isHourlyRole } from "@/config/roles";
 
 /**
  * 청소 배정 — 알바 「내 시프트」 달력 칸의 상태와 날짜 계산. 순수 모듈.
@@ -93,9 +92,13 @@ export function minutesToLabel(minutes: number | null): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-/** 역할로 정한 처음 출근 시각 — 알바(아르바이트 · 리더) 9:45 · 직원 9:00(사용자 확인 2026-10-20). 사람별로 바꿀 수 있다. */
+/**
+ * ★ 처음 출근 시각 기본값 — 아직 역할로 정한다(알바 · 리더 9:45 · 그 밖 9:00, 사용자 확인 2026-10-20). 사람별로 바꿀 수 있다.
+ * 고용 형태에서 시각을 읽지 않는다(17f §3-3) — 근무 조건 표(현장 × 팀 종류, §3-5)가 생기면 그쪽으로 옮긴다(0-J J3d 에서 남김).
+ */
+const LATE_START_ROLES: readonly string[] = ["part_time_staff", "staff"];
 export function defaultStartMinutes(role: string): number {
-  return isHourlyRole(role) ? 9 * 60 + 45 : 9 * 60;
+  return LATE_START_ROLES.includes(role) ? 9 * 60 + 45 : 9 * 60;
 }
 
 /** 그 달 것만 남긴다 — 월 자동 제안 미리 보기는 미리 본 달에서만 보인다(달을 넘기면 사라짐, 문서 45 A13). */

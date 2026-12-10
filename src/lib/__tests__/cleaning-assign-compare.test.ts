@@ -14,6 +14,7 @@ const row = (over: Partial<CompareRow>): CompareRow => ({
   cleaned: 10,
   days: 5,
   fixedTier: null,
+  hourly: true,
   name: "A",
   paidMinutes: 600,
   pay: 50000,
@@ -30,7 +31,7 @@ describe("computeCompare", () => {
     row({ userId: "b", name: "B", pay: 50000, cleaned: 10 }),
     row({ userId: "c", name: "C", pay: 80000, cleaned: 10 }),
     row({ userId: "t", name: "T", pay: 30000, cleaned: 2, trainee: true }),
-    row({ userId: "s", name: "S", pay: 200000, cleaned: 5, role: "field_manager" }),
+    row({ userId: "s", name: "S", pay: 200000, cleaned: 5, role: "field_manager", hourly: false }),
   ];
 
   it("견습 · 직원을 빼면 평균에 들어가지 않고 벗어남도 없다", () => {
@@ -61,12 +62,17 @@ describe("computeCompare", () => {
   });
 });
 
-// 2026-10-21 — 아르바이트 리더(`staff`)는 정직원이 아니라 시급제 알바다.
-describe("아르바이트 리더는 알바로 센다", () => {
-  it("비교에서 빠지지 않는다", () => {
-    const { rows: out } = computeCompare([row({ userId: "l", role: "staff" })], true);
+// 0-J J3d — 비교에서 빼는 「직원」은 역할이 아니라 고용 형태(그달 일한 날 모두 시급인가, 서버가 `hourly` 로 넘김).
+describe("비교표 「직원」 제외는 고용 형태로", () => {
+  it("역할이 아르바이트 리더여도 시급이면 빠지지 않는다", () => {
+    const { rows: out } = computeCompare([row({ userId: "l", role: "staff", hourly: true })], true);
     expect(out[0].excluded).toBeNull();
   });
+  it("역할이 아르바이트여도 정직원(시급 아님)이면 「직원」으로 빠진다", () => {
+    const { rows: out } = computeCompare([row({ userId: "p", role: "part_time_staff", hourly: false })], true);
+    expect(out[0].excluded).toBe("staff");
+  });
+  // ★ 처음 출근 시각은 아직 역할 기본값(근무 조건 표 17f §3-5 전까지) — 고용 형태에서 시각을 읽지 않는다(§3-3).
   it("처음 출근 시각은 알바와 같은 9:45", () => {
     expect(defaultStartMinutes("staff")).toBe(9 * 60 + 45);
     expect(defaultStartMinutes("part_time_staff")).toBe(9 * 60 + 45);

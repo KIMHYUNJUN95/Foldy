@@ -88,7 +88,7 @@ Important:
 
 - **역할 = 기본 틀(2026-10-21):** 역할은 처음 켜진 권한만 정한다. 그 밖은 어드민가 사람마다 주고 뺀다(0-G G1 — 개발자 역할 이름은 권한 없음)(관리자 웹 진입 ·
   근태 관리 · 급여 · 연차 결재까지 전부 권한 키). 역할별 기본값 표: `docs/product/27-permission-override-workflow.md` 「역할 = 기본 틀」.
-- **시급제 역할 = `isHourlyRole`** (`src/config/roles.ts`, `part_time_staff` · `staff`) — 연차 제외 · 청소 배정의 알바 판정이 이것 하나를 쓴다. 권한 판단에는 쓰지 않는다. 전에는 `part_time_staff` 만 제외였다.
+- **시급이냐 = 고용 형태(0-J J3d, 2026-12-10)** — 역할이 아니라 `employment_type_history` 의 그날 줄(`src/lib/employment-type.ts`). 줄이 없으면 결정 6 기본값: 아르바이트(`part_time_staff`)만 시급(아르바이트 리더 `staff` 는 시급 아님 — 시급이면 이력 줄을 넣는다). 연차 제외 · 청소 비교표 「직원」 제외가 이것 하나를 쓴다. 권한 판단에는 쓰지 않는다. (예전 `isHourlyRole` = `part_time_staff` · `staff` 는 지웠다. 청소 처음 출근 시각 기본값만 아직 역할 — 17f §5 「J3d 결과」.)
 - 급여 계산은 역할이 아니라 **고용형태 이력**(`employment_type_history`)으로 한다(기존 결정 그대로). 역할을 바꾸면 고용형태도 같이 맞춘다.
 - 리더에게 더 맡길 일은 사람별 권한 추가(`docs/product/27-permission-override-workflow.md`)로 준다.
 - 초대 코드 분류 표시도 맞췄다: `part_time_staff` 아르바이트 · `office_staff` 오피스 관리자 · `field_staff`(→`staff`) 아르바이트 리더 ·

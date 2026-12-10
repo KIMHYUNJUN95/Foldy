@@ -45,6 +45,7 @@ describe("adminLeaveFormErrorText", () => {
     expect(adminLeaveFormErrorText("invalid_excluded_dates", lc)).toBe(lc.formErrExcluded);
     expect(adminLeaveFormErrorText("baseline_required", lc)).toBe(lc.formErrBaselineRequired);
     expect(adminLeaveFormErrorText("hourly_excluded", lc)).toBe(lc.formErrHourlyExcluded);
+    expect(adminLeaveFormErrorText("read_failed", lc)).toBe(lc.formErrReadFailed);
     expect(adminLeaveFormErrorText("network", lc)).toBe(lc.errNetwork);
     expect(adminLeaveFormErrorText(undefined, lc)).toBe(lc.formErrCreateFailed);
   });
@@ -56,5 +57,17 @@ describe("formatExcludedDates", () => {
     expect(formatExcludedDates(["2026-11-23", "2026-11-22"], "ko-KR")).toBe("11. 22. · 11. 23.");
     expect(formatExcludedDates(["2026-11-22"], "en-US")).toBe("11/22");
     expect(formatExcludedDates([], "ko-KR")).toBe("");
+  });
+});
+
+describe("adminBaselineSaveErrorText", () => {
+  it("read_failed 만 고용 형태 확인 실패 문구, 나머지는 일반 저장 실패", async () => {
+    const { adminBaselineSaveErrorText } = await import("../annual-leave-copy");
+    for (const lang of ["ko", "ja", "en"] as const) {
+      const lc = getDictionary(lang).admin.leaveConsole;
+      expect(adminBaselineSaveErrorText("read_failed", lc)).toBe(lc.formErrReadFailed);
+      expect(adminBaselineSaveErrorText("hourly_excluded", lc)).toBe(lc.balanceEditErrorToast);
+      expect(adminBaselineSaveErrorText(undefined, lc)).toBe(lc.balanceEditErrorToast);
+    }
   });
 });

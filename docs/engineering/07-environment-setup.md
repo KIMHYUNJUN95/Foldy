@@ -1055,6 +1055,20 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   `approve_annual_leave_request_sole_admin` 지움(`approval_kind` 칸은 이미 본인 승인된 기록이라 남김 — 지우려면 끝 주석 두 줄).
   로컬 확인: 되돌린 뒤 apply-check `state = before` · 세 `*_is_tier` false → 마이그레이션 다시 적용 `state = after`.
 
+## 0-J J3d — 시급 판정을 고용 형태 이력으로 (2026-12-10 구현 · 커밋 전 · DB 변경 없음 · 배포 전 확인 필요)
+
+시급 판정이 역할 이름에서 `employment_type_history` 의 그날 줄로 바뀐다. 줄이 없으면 결정 6 기본값(역할 `part_time_staff` → 시급, 그 밖 → 시급 아님)을 쓴다
+(`docs/engineering/17-appendix/17f-0J-roles.md` §5 「J3d 결과」). 그래서 **역할 `staff` 인데 이력 줄이 없는 활성 멤버**는 배포하면 판정이 시급 → 시급 아님으로 바뀐다.
+마이그레이션은 없다. 하지만 배포 전에 아래 순서를 꼭 지킨다.
+
+1. **읽기 확인**: `scripts/dev/0j-j3d-history-gap.sql` 을 운영 SQL 편집기에서 돌린다. 이 쿼리는 select 한 문장뿐이라 운영에서 그대로 돌려도 된다.
+   회사마다 `staff_without_history`(판정이 바뀌는 사람 수)와 `staff_without_history_ids`(user_id 만, 이름 · 메일 없음)가 나온다.
+   `part_time_without_history` 는 참고용이다(기본값이 시급이라 판정이 바뀌지 않는다).
+2. **사람마다 사용자 판정**: 나온 사람마다 「시급이 맞나」를 사용자가 정한다. 관리자 › 근태 › 시급 화면에서 『고용 형태 미정』 태그인 사람을 골라 고용 형태를 저장한다(첫 이력 줄이 생긴다).
+3. **필요하면 이력 줄 넣기**: 시급이 맞는 사람에게만 `employment_type_history` 에 `hourly` 줄(시작일 = 그 사람의 계약 시작일)을 넣는다.
+   운영 데이터 변경이라 사용자 허락이 있어야 한다. 넣은 뒤 1번 쿼리를 다시 돌려, 남은 사람이 모두 「시급 아님」이 맞는지 확인한다.
+4. **그 뒤에만 배포**: 앱 배포(main 푸시)는 1~3 이 끝난 뒤에 한다. 배포도 사용자 컨펌이 있어야 한다.
+
 ## Storage
 
 Active Supabase Storage buckets:

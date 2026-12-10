@@ -296,7 +296,7 @@ No new migration was needed for these three — this reuses `annual_leave_reques
     or Esc.
 - **직원 잔여·부여** (`leave-balance-view.tsx`): server `listAdminLeaveBalances`
   (`src/lib/annual-leave-admin-server.ts`) returns one row per active salary-based employee
-  (시급제 역할 제외 — `isLeaveHourlyRole`: `part_time_staff` · `staff`, 2026-10-21), with balances from `computeAnnualLeaveSummary`.
+  (오늘 시급인 사람 제외 — 고용 형태 이력의 그날 줄, 줄이 없으면 결정 6 기본값(아르바이트만 시급), 회사 이력 한 번 읽기 · 0-J J3d 2026-12-10), with balances from `computeAnnualLeaveSummary`.
   **Approved** 유급 leave is deducted from the base pool and **approved** 특별 leave from the bonus
   pool (경조/기타 draw from neither) — this is the point where approved usage finally feeds the balance
   calc for the admin view. `grant` is reported as `remaining + used` so "remaining / grant" always
@@ -319,8 +319,8 @@ No new migration was needed for these three — this reuses `annual_leave_reques
 - Management writes (`saveEmployeeLeaveBaselineAction`, `setLeaveApproverAction`) re-verify the caller
   is a leave approver server-side via `isSessionLeaveApprover` (exported from
   `annual-leave-approvals-server.ts`), on top of the page-level `requireAdminPageSession` gate.
-- **Still not built:** applicant notification on approve/reject; and hourly-staff exclusion is currently
-  by membership role only (`part_time_staff` · `staff` — 2026-10-21 역할 정리로 아르바이트 리더도 시급제), not by `employment_type_history`. (문서 real generation is
+- **Still not built:** applicant notification on approve/reject. (Hourly-staff exclusion now reads
+  `employment_type_history` as of the leave start date / today — 0-J J3d 2026-12-10, `src/lib/employment-type.ts`; no row → role default: 아르바이트만 시급.) (문서 real generation is
   now built — see "문서 (休暇届) — backend wiring".)
 
 ## Recommended user entry flow
@@ -483,7 +483,8 @@ hourly-staff exclusion by real
 - **차감 규칙은 그대로 (보류 · 사용자 결정 필요).** 리뷰에서 「기준 잔여 전에 쓴 휴가를 다시 뺀다」는 지적이 있었지만, 관리자 잔여 화면은
   부여 칸에 «잔여 + 사용»을 채워 저장하므로 지금의 «승인된 휴가 전부 차감»과 맞물려 있다. 규칙만 바꾸면 관리자 저장 · 기존 행의 잔여가
   부풀어 올라 되돌렸다. 본인 첫 설정 화면이 받는 숫자가 «지금 남은 일수»인지 «부여 일수»인지 정한 뒤 두 경로를 함께 맞춘다.
-- **신청 자격(서버).** 유급(`paid`) · 특별(`special`)은 시급직(`isLeaveHourlyRole`, 연차 대상 아님 — 확정 정책)이면 `hourly_excluded`,
+- **신청 자격(서버).** 유급(`paid`) · 특별(`special`)은 시급직(연차 대상 아님 — 확정 정책)이면 `hourly_excluded` — 0-J J3d(2026-12-10)부터 역할이 아니라 **휴가 시작일의 고용 형태**
+  (`isLeaveHourlyOn` — `employment_type_history` 그날 줄, 줄 없으면 결정 6 기본값: 아르바이트만 시급 · 아르바이트 리더는 시급 아님. 읽기 실패 `read_failed`),
   기준 잔여가 없으면 `baseline_required` 로 거절한다. 경조 · 기타는 잔여와 무관해 그대로. 화면 문구 `leave.fHourlyPaidErr` · `fBaselineRequiredErr`
   (· 이미 제출된 임시 저장 `fNotEditableErr`).
 - **취소 · 임시 저장 수정 · 삭제 경쟁.** 읽고 나서 쓰기 전에 관리자가 승인하면 승인된 휴가가 「취소」로 덮어써졌다. 쓰기에도 상태 조건을 건다 —
@@ -530,7 +531,7 @@ hourly-staff exclusion by real
 - **M8 · 한 거래 승인.** DB 함수 `approve_annual_leave_request_atomic`(service_role 전용) — 행 잠금 · 같은 사람 잠금 · 반차까지 본 겹침 ·
   계산 뒤 다른 승인이 들어왔는지(`stale`, 한 번 다시 계산해 재시도) · 문서 번호(숫자 최대 + 1, 1000번 넘어도 잘리지 않음)를 한 번에 한다.
   함수가 아직 없으면 예전 순서(겹침 확인 → 상태 조건 갱신)로 승인한다.
-- **승인 때 자격 다시 확인** — 시급직(`hourly_excluded`) · 기준 잔여 없음(`baseline_required`). 플랫폼 관리자가 승인해도 도장 칸이 비지 않는다.
+- **승인 때 자격 다시 확인** — 시급직(`hourly_excluded`, 그 신청 시작일의 고용 형태 — J3d) · 기준 잔여 없음(`baseline_required`). 플랫폼 관리자가 승인해도 도장 칸이 비지 않는다.
 - 결재 상세에 `overBalance` · `otherPendingDays`(같은 사람 대기 중 일수) · `baselineProvisional` · `submittedVia` 가 온다.
 
 **기준 잔여 확인 (M11)**

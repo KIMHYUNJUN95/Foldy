@@ -87,7 +87,7 @@
 ### 3-3. 고용 형태
 
 - 정답은 이미 있는 `employment_type_history`(hourly · salaried, 날짜별). 역할에서 「시급이냐」를 읽는 곳(`isHourlyRole` · 연차 기준 SQL)을
-  모두 이것으로 바꾼다. 화면 이름: 정직원 / 正社員 / Full-time · 아르바이트 / アルバイト / Part-time.
+  모두 이것으로 바꾼다(앱은 J3d 끝 — §5 「J3d 결과」, 연차 기준 SQL 함수는 앱이 안 불러 J6). 화면 이름: 정직원 / 正社員 / Full-time · 아르바이트 / アルバイト / Part-time.
 - 초대 · 사람 추가 때 단계와 **따로** 고른다. 「아르바이트 매니저」가 가능해진다.
 - 청소 배정 시작 시각(아르바이트 9:45 · 그 밖 9:00)은 우리 회사 규칙이다 → J-D4: **근무 조건은 지점(현장)마다 · 근무 유형(현장 출근 / 사무)마다
   다르므로 어드민 또는 매니저가 정한다.** 고용 형태에서 시각을 읽지 않는다 — §3-5.
@@ -151,7 +151,7 @@
 | **J3 앱 판정** | 전환 전 「활성 멤버 tier null = 0」 확인 · 「전 → 후」 키 차이 목록 → 사용자 확인 · `tier set not null` · 개인 부여 · 막기 지우기(전환과 같이, 또는 J6) · 세션 · `isOrgTopAdmin` → 단계 · `isHourlyRole` → 고용 형태 · 청소 시작 시각 → 근무 조건(§3-5) · 순서 규칙(마지막 어드민 · 보호 대상 · 줄 수 있는 단계) · 초대 코드 | Opus | Haru 확인 |
 | **J4 RLS 30개** | 역할 직접 보기 → 권한 키(필요하면 새 키) · 공지 대상 | Opus | Haru 확인 |
 | **J5 화면(시안 먼저)** | 사람 화면: 단계 · 고용 형태 · 팀 고르기 · 사람별 「권한」 화면 없애기 · 단계별 권한 보기(읽기 전용, 「매니저는 이것을 할 수 있어요」) · 공지 대상 고르기 (PC + 모바일 3폭) | Sonnet · Opus 리드 | 새 캔버스 시안 → 컨펌 |
-| **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 | Opus | 마지막 |
+| **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 · 급여 계산(이력 줄만 · 없으면 unpriced)을 결정 6 기본값 함수와 맞추기 · staff(리더) 역할 정리 · 기존 리더는 매니저 단계(2026-12-10 사용자 결정) | Opus | 마지막 |
 
 **J1 결과(2026-12-10 구현 · 커밋 전 · 로컬만 적용)** — 마이그레이션 `202612120101_j1_org_tiers.sql`: enum `org_tier` · `memberships.tier`(비어 있음 허용 · 채우지 않음) ·
 `capability_tiers`(어드민 56 = 모든 키 · 매니저 31 · 스태프 1, 원본 `TIER_CAPABILITIES`) · 새 키 `work_conditions.manage`(옛 레지스트리에도 등록) ·
@@ -205,7 +205,8 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   `has_capability` 본문 = `has_tier_capability` 하나(실행 권한 그대로) → 숙소 · 방 「override can manage …」 정책 2개 삭제(개인 부여 줄을 직접 보던 쓰기 길 — 앱 쓰기는 서버 액션 + 서비스 키라 권한 키 정책으로 바꾸지 않음) →
   `checkin.member_can_receive`(셀프 체크인 받는 사람) = 활성 · 정지 아님 · **활성 플랫폼 운영자 아님**(문서 46 · 05 — 예전과 같이 운영자 통과는 받는 사람이 아님, 받은 뒤 이어 가기는 `can_take_call` 이 허락) · `has_tier_capability` → `apply_membership_change` 6인자(`p_tier`) · 회수 없음 · `{result, revoked: [], tier}` → 마지막 확인(모든 활성 멤버 × 키 결과 같음 · 권한 그대로 · not null · 개인 부여를 보는 정책 0(함수 호출 · 표 직접 읽기 둘 다) · 개인 부여를 보는 함수는 모든 스키마에서 public 의 `has_permission_override` · `delete_membership_atomic` 뿐 — 로컬에서 위반 정책 · 함수를 만들어 멈추는 것 확인).
 - **R-J10 결정: 다시 활성이 되어도 단계 유지.** 역할 바꾸기는 단계를 돌려주고 활동 로그에 남긴다.
-- **결정 6: 고용 형태 기본값은 이 문서에만 적는다** — `employment_type_history` 에 줄이 없는 사람은 역할 아르바이트(`part_time_staff`) → 시급(hourly), 그 밖 → 시급 아님. `isHourlyRole` 를 고용 형태로 바꾸는 J3d 에서 쓴다(이번 J3a · J3b 에서는 코드에 안 씀).
+- **결정 6: 고용 형태 기본값은 이 문서에만 적는다** — `employment_type_history` 에 줄이 없는 사람은 역할 아르바이트(`part_time_staff`) → 시급(hourly), 그 밖 → 시급 아님. `isHourlyRole` 를 고용 형태로 바꾼 J3d 에서 `defaultEmploymentTypeForRole`(`src/lib/employment-type.ts`) 한 곳에 썼다.
+  - **급여 계산은 이력 줄만 본다. 줄이 없으면 단가 없음(unpriced). 기본값 함수와 맞추는 일은 J6.** (휴가 · 비교표는 기본값 함수로 「시급 아님」이 되는데 급여는 같은 사람을 단가 없음으로 본다 — 지금은 의도적으로 다르다.)
 - 앱: 세션 · `computeCapabilities` = 단계 키(운영자 = 모든 키 · 지원 보기 = 어드민 − 지원 금지 키) · `.in("role")` → `.in("tier")`(청소 직원 목록 · 알림 대상 · 급여 일괄 등 — 이제 어드민 · 매니저 단계도 청소 목록에 나옴) ·
   모바일 청소 들어가기 = `cleaning.work` · 사람별 권한 화면 읽기 전용(안내 하나 ko · ja · en · 부여 · 회수 `forbidden`) · 숙소 설정 안내에 단계 이름.
 - **J-D3 임시 문(J5 화면 전)**: 대상 잠금 = 대표 · 전무 「맨 위」 / 어드민 · 매니저 단계 또는 단계 모름 「단계」(어드민 단계만) / 스태프 단계 없음(매니저도). 매니저가 줄 수 있는 역할 = 스태프 · 아르바이트. 초대 코드도 같은 문.
@@ -219,7 +220,7 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   `g2-parity-check.sql`(256칸 어긋남 0) · 지킴이 `src/lib/__tests__/j3-tier-capability-switch.test.ts`. 로컬 dry-run 차이: 사무 관리자 `attendance.correction_takeover` 얻음 · 대표 `suggestion.manage_any` 얻음 · 로컬 시험 계정 하나 개인 부여 53개 잃음(승인 범위).
 - 운영 순서 · 되돌리기: `docs/engineering/07-environment-setup.md` 「0-J J3」.
 
-**J3c 결과(2026-12-10 구현, 커밋 전 · 운영 미적용)** — 역할 이름 비교를 키 · 단계로. **고침(사용자 2026-12-10): 「대표라는 역할은 이제 없다 — 맨 위 = 어드민 단계」.**
+**J3c 결과(2026-12-10 구현 · 커밋 `dfbdda16` · 운영 반영 끝)** — 역할 이름 비교를 키 · 단계로. **고침(사용자 2026-12-10): 「대표라는 역할은 이제 없다 — 맨 위 = 어드민 단계」.**
 마이그레이션 `202612150101_j3c_last_owner_excludes_operators.sql`(파일 이름은 처음 설계 그대로, 본문은 아래 단계 기준):
 
 - **순서 = 단계 하나**(`actorRankInOrg` → 어드민 | 매니저 | 스태프 | null, `src/lib/user-management-gate.ts`). 그 회사 활성 멤버인 운영자 = 어드민, 멤버십이 없으면
@@ -258,10 +259,11 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   | 남긴 곳 | 이유 | 언제 |
   | --- | --- | --- |
   | 청소 배정 역할 이름표 · 직원 목록 짧은 이름표 · 모바일 멤버 상세 역할 고르기 | 표시만(권한 아님) | J6 이름 정리 |
-  | 교육 담당 기본값(현장 관리자) · 청소 시작 시각 · `isHourlyRole` | 근무 유형 · 고용 형태 | J3d |
+  | ★ 교육 담당 기본값(현장 관리자) · ★ 청소 처음 출근 시각(`LATE_START_ROLES`) — `isHourlyRole` 은 J3d 에서 지움(고용 형태로) | 깨끗한 짝 없음(§5 「J3d 결과」) | 근무 조건(§3-5) · J6 |
+  | 결정 6 기본값(`defaultEmploymentTypeForRole` — 이력 줄 없을 때 아르바이트 → 시급) | 기본값 한 곳 | J6(역할이 사라질 때) |
   | 공지 대상 역할(`target_roles` · 알림 만들기 · 공지 사진 읽기 — 세 곳에 「읽기 권한 — J4」 주석) · 관리자 공지 대상 값 검사 · 작성기 칩 | 대상 모델 | J4 |
   | DB: `organizations` 수정 정책 owner 역할 전용(202612090108) · 발주 처리 트리거의 `has_org_role` | 역할 직접 보는 RLS · 트리거 | J4 |
-  | 역할 묶음 표(`hourlyRoles` · 현장 모드 · 현장 업무 역할 · `DENY_IMMUNE_ROLES`) · `hasAnyRole`(정의만, 부르는 곳 0) | 근무 유형 · 옛 역할 표 | J3d · J6 |
+  | 역할 묶음 표(현장 모드 · 현장 업무 역할 · `DENY_IMMUNE_ROLES`) · `hasAnyRole`(정의만, 부르는 곳 0) — `hourlyRoles` 는 J3d 에서 지움 | 근무 유형 · 옛 역할 표 | J6 |
   | 옛 역할 표(`roleHasCapability` · 전무 owner 키 상속 · `DENY_IMMUNE_ROLES`) | 판정에 안 쓰임 | J6 |
   | 도착 화면(`defaultsToAdminSurface`) · 개발용 가짜 세션 · 지원 보기 세션 역할 owner | 화면 고르기 · 개발 · 지원(어드민 전용 읽기는 단계로 보므로 안 열림 — R-J23) | J5 · 그대로 |
   | 프로젝트 · 할 일 owner/member · 제안함 · Beds24 리뷰어 | 조직 역할이 아님 | 해당 없음 |
@@ -307,6 +309,39 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   - apply-check `leave_approvers_per_org`(회사마다 실제 승인 가능 수:운영자 수) · `leave_sole_approver_orgs` — 여러 어드민 회사는 바뀌지 않는다.
   - 나중 후보(만들지 않음): 회사 설정 「매니저 1차 확인」.
 - 운영 순서 · 되돌리기: `docs/engineering/07-environment-setup.md` 「0-J J3c」(apply-check → 마이그레이션 → apply-check, 되돌리기 `scripts/dev/0j-j3c-rollback.sql` — 세 함수 · 트리거 열은 예전으로, 본인 승인 함수는 지움 · `approval_kind` 칸은 기록이라 남김).
+- **운영 반영 끝(2026-12-10)**: 코드 `dfbdda16` main · Vercel READY, 마이그레이션 `202612150101` 운영 적용. 적용 뒤 apply-check 통과 — 실제(운영자 아닌) 어드민 없는 회사 0 ·
+  예전 4인자 본인 승인 함수 지워짐 · 새 함수 실행 service_role 만 · `approval_kind` 값 제약 있음. R-J14: 한 회사 「미신청」 16 → 13명(빠진 3명 = 팀 없음 · 현장 팀 아님).
+  휴가계 도장: 승인된 서류 중 문서 번호가 있는 것이 0 이라 바뀌는 도장 0.
+
+**J3d 결과(2026-12-10 구현, 커밋 전)** — 「시급이냐」를 역할이 아니라 **고용 형태 이력의 그날 줄**로(§3-3 · 결정 6). DB 변경 없음(마이그레이션 0).
+
+- **판정 한 곳**: 순수 모듈 `src/lib/employment-type.ts` — `resolveEmploymentType(이력 줄, 역할, 날짜)`(그날 유효한 줄 · 시작일 · 끝일 포함 · 겹치면 가장 최근에 시작한 줄,
+  급여와 같은 `resolveEffective`) · `isHourlyOn` · `isHourlyOnAllDates` · `groupEmploymentHistoryByUser`. **줄이 없을 때 기본값은 `defaultEmploymentTypeForRole` 한 곳**
+  (아르바이트 → 시급, 그 밖 → 시급 아님 — 빈 회사도 이것으로 동작). 쿠키 · 세션 없이 평범한 데이터만 받아 앞으로 RN API 가 그대로 쓴다.
+- **읽기**: `src/lib/employment-type-server.ts` `loadEmploymentHistoryByUser(client, 회사, 사람들?)` — 회사당 한 번(1,000행씩, 사람마다 읽지 않음). 읽기 실패는 던진다.
+- **어느 날짜로 보나**:
+
+  | 곳 | 날짜 | 읽기 실패 |
+  | --- | --- | --- |
+  | 연차 신청(모바일) · 관리자 대리 신청(유급 · 특별) | 휴가 **시작일** | `read_failed` |
+  | 연차 승인 다시 확인 | 그 신청의 시작일 | `approve_failed`(예전 catch) |
+  | 기준 잔여 저장(본인 · 관리자) | 오늘(도쿄) — 날짜가 없는 곳 | `read_failed` |
+  | 관리자 연차 잔여 목록 | 오늘 · 회사 이력 한 번 | 던짐(화면 오류, H5) |
+  | 청소 월 비교표 「직원」 제외 | 그달 **일한 날 모두** 시급이면 시급(`CompareRow.hourly`, 서버가 계산 — 화면 · Excel · PDF 같은 값) | 던짐 |
+  | (의도) 여러 날 휴가 | 여러 날 휴가는 시작일 기준. 기간 중간의 계약 변경은 나누지 않음(의도) | — |
+
+- **전 → 후로 바뀌는 사람**: 이력 줄이 없는 **아르바이트 리더(`staff` 역할)** — 예전 시급(연차 대상 아님 · 비교표에 듦) → 이제 시급 아님(연차는 기준 잔여가 있어야 신청 ·
+  비교표에서 「직원」으로 빠짐). 이력 줄이 있는 사람은 역할과 상관없이 그 줄대로(예: 역할 아르바이트인데 정직원 줄 → 연차 대상). 달 중간에 계약이 바뀌면 그 휴가 시작일 ·
+  일한 날로 갈린다. ★ 운영(고객 1번)에서 「리더인데 이력 줄 없는 사람」 수를 적용 전에 세고, 시급이 맞으면 이력 줄을 넣는다(데이터 변경 — 사용자 허락).
+- **남긴 것(★ 깨끗한 짝 없음)**:
+  - ★ **처음 출근 시각 기본값**(9:45 / 9:00, `src/lib/cleaning-assign/day-state.ts` `LATE_START_ROLES`) — §3-3 「고용 형태에서 시각을 읽지 않는다」 · 근무 조건 표(§3-5)가 아직 없다.
+    근무 조건 표(현장 × 팀 종류)가 생기면 그 값으로 옮긴다. 사람별 바꾸기는 그대로.
+  - ★ **교육 담당 기본값**(`data.ts` `isTrainer` · `assign-settings.tsx` 스위치 2곳 — 현장 관리자 역할은 늘 교육 담당) — 고용 형태 · 팀 종류와 짝이 없고, 「매니저 단계 ∧ 현장 팀」은
+    고객 1번 현장 관리자가 어드민 단계로 옮겨져 맞지 않는다. 제안: 역할 기본값을 지우고 그 사람들의 `cleaning_staff_profiles.trainer` 를 켜 두는 데이터 옮기기(사용자 허락) — J6 과 같이.
+  - DB 함수 `set_annual_leave_baseline_atomic` 안의 역할 제외(`part_time_staff` · `staff`)는 앱이 부르지 않는다(타입만) — J6 정리 때 지운다.
+  - 직원 목록 「파트」 묶음(`directory-view.tsx`)은 표시만 — J5 · J6.
+- 지운 것: `hourlyRoles` · `isHourlyRole`(`src/config/roles.ts`) · `isLeaveHourlyRole`. 지킴이 `j3d-employment-type.test.ts`(src 에 세 이름 0 · 기본값 한 곳) ·
+  `j3c-role-literal-guard.test.ts` 개수: `roles.ts` 3 → 2 · `day-state.ts` +1(★ 출근 시각) · `employment-type.ts` +1(결정 6 기본값) · `assign-settings.tsx` 2 · `data.ts` 1 그대로(★ 교육 담당).
 
 ## 6. 남은 결정 (사용자)
 

@@ -12,9 +12,20 @@ let fake: ReturnType<typeof createFakeSupabase>;
 let rpcResults: string[];
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => client() }));
 
+let failHistory = false;
+// 고용 형태 이력 읽기 실패 흉내 — 어떤 체인이든 마지막에 오류를 돌려준다(0-J J3d).
+function failingQuery(): unknown {
+  const result = { data: null, error: { message: "boom" } };
+  const q: unknown = new Proxy(() => undefined, {
+    get: (_t, prop) => (prop === "then" ? (res: (v: unknown) => unknown) => res(result) : () => q),
+  });
+  return q;
+}
+
 function client() {
   return {
     ...fake.client,
+    from: (table: string) => (failHistory && table === "employment_type_history" ? failingQuery() : fake.client.from(table)),
     rpc: async (name: string, args: unknown) => {
       fake.rpcCalls.push({ name, args });
       return { data: rpcResults.shift() ?? "ok", error: null };
@@ -47,6 +58,7 @@ function request(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   caps.value = ["leave.approve"];
   rpcResults = [];
+  failHistory = false;
   fake = createFakeSupabase({
     platform_admins: [],
     memberships: [
@@ -198,6 +210,38 @@ describe("approveLeaveRequestForApprover", () => {
     expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "baseline_required" });
     fake.tables.memberships[0].role = "part_time_staff";
     expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "hourly_excluded" });
+  });
+
+  // 0-J J3d — 시급 판정은 역할이 아니라 고용 형태 이력, 휴가 **시작일**에 유효한 줄로.
+  it("J3d — 달 중간에 시급으로 바뀐 사람: 바뀌기 전 휴가는 승인 · 바뀐 뒤 휴가는 hourly_excluded", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    fake.tables.employment_type_history = [
+      { organization_id: ORG, user_id: APPLICANT, employment_type: "salaried", effective_from: "2020-01-15", effective_to: "2026-11-15" },
+      { organization_id: ORG, user_id: APPLICANT, employment_type: "hourly", effective_from: "2026-11-16", effective_to: null },
+    ];
+    fake.tables.annual_leave_requests = [
+      request({ id: "before", start_date: "2026-11-10", end_date: "2026-11-10", days_count: 1 }),
+      request({ id: "after", start_date: "2026-11-20", end_date: "2026-11-20", days_count: 1 }),
+    ];
+    expect(await approveLeaveRequestForApprover(session(APPROVER), "after")).toEqual({ ok: false, error: "hourly_excluded" });
+    expect(await approveLeaveRequestForApprover(session(APPROVER), "before")).toEqual({ ok: true });
+  });
+
+  it("J3d — 역할이 아르바이트여도 그날 정직원 이력이면 승인, 다른 회사 이력은 보지 않는다", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    fake.tables.memberships[0].role = "part_time_staff";
+    fake.tables.employment_type_history = [
+      { organization_id: "other-org", user_id: APPLICANT, employment_type: "hourly", effective_from: "2020-01-01", effective_to: null },
+      { organization_id: ORG, user_id: APPLICANT, employment_type: "salaried", effective_from: "2026-01-01", effective_to: null },
+    ];
+    expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: true });
+  });
+
+  it("J3d — 고용 형태 이력 읽기가 실패하면 approve_failed(승인하지 않는다)", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    failHistory = true;
+    expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "approve_failed" });
+    expect(fake.tables.annual_leave_requests[0].status).toBe("requested");
   });
 
   // 0-G G1: 운영자 따로 열기 없앰 — 운영자도 `memberCapabilities`(멤버십 + platformBypass)가 준 `leave.approve` 로만 승인한다.

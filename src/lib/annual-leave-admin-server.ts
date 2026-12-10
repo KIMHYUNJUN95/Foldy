@@ -20,13 +20,16 @@ import { LEAVE_APPROVAL_KIND_SOLE_ADMIN, parseLeaveApprovalKind } from "@/lib/le
 import { leaveStampChar } from "@/lib/leave-document-stamp";
 import {
   getAnnualLeaveBaseline,
-  isLeaveHourlyRole,
+  isLeaveHourlyOn,
+  LeaveReadError,
   MAX_LEAVE_BONUS,
   MAX_LEAVE_GRANT,
   selectAllPages,
   setAnnualLeaveBaselineForUser,
   sumApprovedLeaveUsage,
 } from "@/lib/annual-leave-server";
+import { isHourlyOn } from "@/lib/employment-type";
+import { loadEmploymentHistoryByUser } from "@/lib/employment-type-server";
 import {
   computeAnnualLeaveSummary,
   getScheduledGrants,
@@ -35,8 +38,8 @@ import {
   tokyoToday,
 } from "@/lib/annual-leave";
 
-// 시급제 역할(아르바이트 · 아르바이트 리더)은 연차 대상이 아니다(확정 정책). 판정은 `annual-leave-server.ts` 의
-// `isLeaveHourlyRole` 하나만 쓴다(유일한 baseline 쓰기 지점이 거기라 검증도 거기 있다) — 복사하면 두 정의가 갈라진다.
+// 시급제는 연차 대상이 아니다(확정 정책). 0-J J3d 부터 역할이 아니라 고용 형태 이력의 그날 줄(`employment-type.ts` 의
+// `isHourlyOn` — 기본값 한 곳). 한 사람은 `isLeaveHourlyOn`(annual-leave-server.ts), 목록은 회사 이력을 한 번 읽어 같은 판정.
 
 // 곧 소멸하는 묶음을 잔여 표의 소멸 예정 열에 보여 주는 남은 일수 기준.
 const EXPIRING_SOON_DAYS = 180;
@@ -195,7 +198,7 @@ export type AdminLeaveBalanceRow = {
 
 /**
  * 모든 활성 정규직 직원의 잔여. 승인된 유급/특별 휴가는 computeAnnualLeaveSummary 로
- * 각 풀에서 차감하며, 시급 역할(part_time_staff · staff)은 제외한다.
+ * 각 풀에서 차감하며, 오늘 시급인 사람(고용 형태 이력 · 없으면 결정 6 기본값)은 제외한다.
  * 조직 격리(service-role, 세션 조직으로 거름).
  */
 export async function listAdminLeaveBalances(session: AppSession): Promise<AdminLeaveBalanceRow[]> {
@@ -208,8 +211,10 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
     .select("user_id, role")
     .eq("organization_id", organizationId)
     .eq("status", "active");
+  // 시급 판정 = 오늘 고용 형태(0-J J3d). 회사 이력을 한 번 읽는다(사람마다 읽지 않음). 읽기 실패는 던진다(H5).
+  const history = await loadEmploymentHistoryByUser(service, organizationId);
   const members = ((memData ?? []) as { user_id: string; role: string }[]).filter(
-    (m) => !isLeaveHourlyRole(m.role),
+    (m) => !isHourlyOn(history.get(m.user_id) ?? [], m.role, today),
   );
   const userIds = [...new Set(members.map((m) => m.user_id))];
   if (userIds.length === 0) return [];
@@ -380,7 +385,16 @@ export async function saveEmployeeLeaveBaseline(
     .maybeSingle();
   const membership = memData as { status: string; role: string } | null;
   if (!membership || membership.status !== "active") return { ok: false, error: "target_not_found" };
-  if (isLeaveHourlyRole(membership.role)) return { ok: false, error: "hourly_excluded" };
+  // 시급 판정 = 오늘 고용 형태(날짜가 없는 곳, J3d). 아래 setAnnualLeaveBaselineForUser 도 다시 본다.
+  try {
+    if (await isLeaveHourlyOn(service, organizationId, input.userId, membership.role, tokyoToday())) {
+      return { ok: false, error: "hourly_excluded" };
+    }
+  } catch (error) {
+    if (!(error instanceof LeaveReadError)) throw error;
+    console.error("[saveEmployeeLeaveBaseline]", error.message);
+    return { ok: false, error: "read_failed" };
+  }
 
   // 다른 결재자가 저장하면 「확인됨」, 자기 잔여를 자기가 저장하면 「확인 전」(M6 · M11).
   return setAnnualLeaveBaselineForUser(
@@ -733,9 +747,23 @@ export async function createAdminLeaveRequest(
   if (member?.status !== "active") {
     return { ok: false, error: "target_not_found" };
   }
+  // 날짜부터 다듬는다(모바일 액션과 같은 순서) — 잘못된 날짜는 시급 판정 전에 invalid_dates.
+  const normalizedRes = normalizeLeaveRequest(input);
+  if (!normalizedRes.ok) return { ok: false, error: normalizedRes.error };
+  const normalized = normalizedRes.value;
+
   // 유급 · 특별휴가는 잔여에서 빠지는 종류 — 시급직은 낼 수 없다(모바일 신청과 같은 규칙, 2026-10-26).
-  if ((input.leaveType === "paid" || input.leaveType === "special") && isLeaveHourlyRole(member.role)) {
-    return { ok: false, error: "hourly_excluded" };
+  // 시급 판정 = 휴가 시작일의 고용 형태(0-J J3d).
+  if (input.leaveType === "paid" || input.leaveType === "special") {
+    try {
+      if (await isLeaveHourlyOn(service, organizationId, input.targetUserId, member.role, normalized.startDate)) {
+        return { ok: false, error: "hourly_excluded" };
+      }
+    } catch (error) {
+      if (!(error instanceof LeaveReadError)) throw error;
+      console.error("[createAdminLeaveRequest]", error.message);
+      return { ok: false, error: "read_failed" };
+    }
   }
 
   const profile = await service
@@ -753,10 +781,6 @@ export async function createAdminLeaveRequest(
   ) {
     return { ok: false, error: "baseline_required" };
   }
-
-  const normalizedRes = normalizeLeaveRequest(input);
-  if (!normalizedRes.ok) return { ok: false, error: normalizedRes.error };
-  const normalized = normalizedRes.value;
 
   const result = await createLeaveRequest(service, organizationId, input.targetUserId, {
     applicantName,

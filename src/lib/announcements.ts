@@ -372,7 +372,8 @@ export async function getAnnouncementReadSummary(
     .eq("status", "active");
   const { data: membershipData } =
     announcement.target_scope === "roles"
-      ? await membershipQuery.in("role", announcement.target_roles)
+      ? // 읽기 권한 — J4: 공지 대상은 아직 역할 이름(target_roles). J4 에서 팀 · 단계로 바꾼다(권한 판정 아님, 대상 고르기).
+        await membershipQuery.in("role", announcement.target_roles)
       : await membershipQuery;
   // 쓴 사람은 「안 읽음」 목록 · 읽음 분모에서 빠진다(2026-11-20, countsTowardRead — 목록 숫자와 같은 판정).
   const memberships = ((membershipData ?? []) as MembershipRow[]).filter((membership) =>

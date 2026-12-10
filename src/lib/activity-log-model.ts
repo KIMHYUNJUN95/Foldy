@@ -91,13 +91,16 @@ export function visibleSensitiveCapabilities(capabilities: readonly string[]): s
   return [...sensitive];
 }
 
-/** IP · 기기는 대표만(2026-12-07 결정 · 0-G G1 에서 개발자 갈래 삭제, 17e §5-1). 전무도 못 본다. 역할은 그 회사 멤버십 역할. */
-export function canSeeActivityNetworkDetails(role: string): boolean {
-  return role === "owner";
+/**
+ * IP · 기기는 그 회사 **어드민 단계**만(2026-12-07 「대표만」 결정을 0-J J3c 에서 단계로 바꿈 — 「대표 역할 없음」 2026-12-10).
+ * 호출부가 `isOrgAdminTier(session.user)` 로 넘긴다 — 지원 보기 세션은 단계가 없어 false(R-J23, 운영자에게 직원 IP 가 열리지 않는다).
+ */
+export function canSeeActivityNetworkDetails(viewerAdminTier: boolean): boolean {
+  return viewerAdminTier;
 }
 
-export function redactActivityRow<T extends Pick<ActivityRowCore, "ip" | "user_agent">>(row: T, role: string): T {
-  if (canSeeActivityNetworkDetails(role)) return row;
+export function redactActivityRow<T extends Pick<ActivityRowCore, "ip" | "user_agent">>(row: T, viewerAdminTier: boolean): T {
+  if (canSeeActivityNetworkDetails(viewerAdminTier)) return row;
   return { ...row, ip: null, user_agent: null };
 }
 

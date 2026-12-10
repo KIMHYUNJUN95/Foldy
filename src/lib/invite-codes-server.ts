@@ -1,16 +1,13 @@
 import "server-only";
 
 import type { OrganizationRole, Role } from "@/config/roles";
-import { isOrgTopAdmin } from "@/config/roles";
-import type { OrgTier } from "@/config/capabilities";
-import { asOrgTier } from "@/lib/capabilities-server";
-import { rolesAssignableBy } from "@/lib/user-management-gate";
+import { rolesAssignableBy, type ActorRank } from "@/lib/user-management-gate";
 import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
 import { DEFAULT_INVITE_MAX_USES, buildInviteName, defaultInviteExpiry, generateInviteCode } from "@/lib/invite-code-gen";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isYmd, tokyoDayEndExclusive, tokyoToday } from "@/lib/tokyo-date";
 import { INVITE_AUDIT_TARGET, logUserAudit } from "@/lib/user-audit";
-import { actorCanManageUsersInOrg } from "@/lib/user-management-access";
+import { actorCanManageUsersInOrg, readActorRankInOrg } from "@/lib/user-management-access";
 import type { Database } from "@/types/database";
 
 /**
@@ -53,30 +50,22 @@ function inviteOrgAllowed(actor: InviteActor, organizationId: string): boolean {
 }
 
 /**
- * 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 역할 바꾸기와 같은 판정(`rolesAssignableBy`): 대표 · 전무는 전부, 어드민 단계는
- * 오피스 관리자 아래, 매니저 단계는 기본 단계가 스태프인 역할만(0-J J-D3). 초대 코드가 단계를 고르는 건 J5 — 지금은 역할 → 단계 규칙.
+ * 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 역할 바꾸기와 **같은 판정**(`rolesAssignableBy(actorRankInOrg)`, 0-J J3c): 어드민 단계(그 회사
+ * 활성 멤버인 운영자 포함)는 전부, 매니저 단계는 스태프 단계 역할만(J-D3). 「대표 역할 없음 — 맨 위 = 어드민 단계」(2026-12-10). 초대 코드가 단계를
+ * 고르는 건 J5 — 지금은 역할 → 단계 규칙.
  */
-export function selectableInviteRoles(actor: { orgRole: Role; orgTier: OrgTier | null }): OrganizationRole[] {
-  const allowed = rolesAssignableBy({ topAdmin: isOrgTopAdmin(actor.orgRole), adminTier: actor.orgTier === "admin" });
+export function selectableInviteRoles(actor: ActorRank | null): OrganizationRole[] {
+  const allowed = rolesAssignableBy(actor);
   return INVITE_DEFAULT_ROLES.filter((candidate) => allowed.includes(candidate));
 }
 
 /**
  * 그 **조직에서** 줄 수 있는 기본 역할 — 서버 판정용(2026-10-26 버그 수정). 세션 역할은 다른 조직 것일 수 있어서
- * (A 조직 대표 · B 조직 오피스 관리자), B 조직 초대에 대표용 역할 목록이 열렸다. 늘 그 조직의 활성 멤버십 역할로 본다
- * (`isTopAdminInOrg` 와 같은 방식). 0-G G1: 예전 개발자 갈래는 없앴다 — 운영자도 그 회사 멤버십 역할대로.
+ * (A 조직 대표 · B 조직 오피스 관리자), B 조직 초대에 대표용 역할 목록이 열렸다. 늘 그 조직의 활성 멤버십 + 활성 운영자 여부를
+ * 서버가 다시 읽는다(`readActorRankInOrg` — 역할 바꾸기 `canAssignRole` 과 같은 읽기, 0-J J3c 에서 R-J16 차이 없앰).
  */
 export async function selectableInviteRolesInOrg(actor: InviteActor, organizationId: string): Promise<OrganizationRole[]> {
-  const { data } = await getSupabaseServiceClient()
-    .from("memberships")
-    .select("role, tier")
-    .eq("user_id", actor.userId)
-    .eq("organization_id", organizationId)
-    .eq("status", "active")
-    .maybeSingle();
-  const row = data as { role: OrganizationRole; tier: string | null } | null;
-  if (!row?.role) return [];
-  return selectableInviteRoles({ orgRole: row.role, orgTier: asOrgTier(row.tier) });
+  return selectableInviteRoles(await readActorRankInOrg(actor.userId, organizationId));
 }
 
 function normalizeInviteCode(value: string) {
@@ -265,7 +254,7 @@ export async function deleteInviteCodeAs(
 type OrganizationRow = Database["public"]["Tables"]["organizations"]["Row"];
 
 /**
- * 초대를 만들 수 있는 조직 — 내가 **활성 멤버인 회사** 중 사용자를 관리할 수 있는 곳만: 대표 · 전무(2026-10-20), `user.manage` 를
+ * 초대를 만들 수 있는 조직 — 내가 **활성 멤버인 회사** 중 사용자를 관리할 수 있는 곳만: 그 회사 단계에 `user.manage` 가 있는 곳(어드민 · 매니저 단계), `user.manage` 를
  * 위임받은 곳, 또는 그 회사 활성 멤버인 플랫폼 운영자(0-G G1 재검토 3 — 예전 운영자 「모든 회사」 갈래 없앰, G-D1 고침).
  * 판정은 `actorCanManageUsersInOrg`(멤버십 · `platform_admins` 를 서버에서 읽어 `canManageUsersInOrg`) — 메뉴 · 페이지 문 ·
  * 서버 액션과 같은 함수라 서로 어긋나지 않는다. 멤버십 없는 운영자는 빈 목록.

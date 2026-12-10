@@ -31,6 +31,7 @@ import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 
 /**
  * 활동 로그 읽기 — 목록(키셋 페이지) · 한 줄 자세히 · 내보내기 줄.
@@ -278,7 +279,7 @@ async function fetchRows(
   limit: number,
   extra?: { id?: string },
 ): Promise<ActivityLogRow[] | null> {
-  const withNetwork = canSeeActivityNetworkDetails(session.user.role);
+  const withNetwork = canSeeActivityNetworkDetails(isOrgAdminTier(session.user));
   // 기간은 회사 시간대의 날짜로 자른다(우리 회사 = 도쿄, 다른 회사는 그 회사 값). 읽기 실패면 목록도 실패로.
   let timeZone: string;
   try {
@@ -500,7 +501,7 @@ export async function loadActivityExport(
       localeTag: meta.localeTag,
       timeZone: timezone,
       rangeLabel,
-      withNetwork: canSeeActivityNetworkDetails(session.user.role),
+      withNetwork: canSeeActivityNetworkDetails(isOrgAdminTier(session.user)),
     }),
   };
 }

@@ -321,7 +321,7 @@ describe("0-G G3 비상 접근 · 운영용 함수 마이그레이션", () => {
       expect(body, fn).toMatch(/public\.is_organization_owner\(/);
     }
     const approver = lastFunction("is_organization_owner");
-    expect(approver).toMatch(/m\.role = 'owner'/);
+    expect(approver).toMatch(/m\.tier = 'admin'::public\.org_tier/); // 0-J J3c — 어드민 단계(대표 역할 없음)
     expect(approver).not.toMatch(/senior_managing_director/);
     const read = policies.filter((p) => p.table === "platform_access_grants" && p.command === "select").at(-1);
     expect(read?.body).toMatch(/public\.is_organization_owner\(organization_id\)/);

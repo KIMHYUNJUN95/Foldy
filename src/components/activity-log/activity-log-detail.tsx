@@ -50,7 +50,7 @@ const extrasCache = new DetailExtrasCache<ActivityDetailExtras>(50);
 
 /**
  * 로그 자세히 본문 — PC 오른쪽 패널 · 모바일 칸 · 시트가 같이 쓴다(겉 틀은 각자). 묶음이면 묶음 전체의 바뀐 칸을 보인다.
- * IP · 기기는 서버가 대표 · 개발자에게만 채워 보낸다(`redactActivityRow`) — 비어 있으면 칸 자체를 그리지 않는다.
+ * IP · 기기는 서버가 그 회사 어드민 단계에게만 채워 보낸다(`redactActivityRow`) — 비어 있으면 칸 자체를 그리지 않는다.
  */
 export function ActivityLogDetail({
   row,

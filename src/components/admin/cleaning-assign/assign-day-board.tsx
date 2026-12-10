@@ -575,7 +575,8 @@ export function AssignDayBoard({ board, copy, locale, today, shared, propertyLab
   // ── 사람 목록 ──
   const applied = people.filter((p) => p.applied && !p.cancelled);
   const waiting = applied.filter((p) => p.rooms.length === 0);
-  const notApplied = people.filter((p) => !p.applied && (p.role === "part_time_staff" || p.role === "staff" || p.role === "field_manager"));
+  // 「미신청」은 서버(src/lib/cleaning-assign/data.ts)가 정한 값만 쓴다 — 여기서 역할 · 팀을 다시 보지 않는다(0-J J3c).
+  const notApplied = people.filter((p) => p.notApplied);
   const q = query.trim().toLowerCase();
   const matches = (p: BoardPerson) => !q || p.name.toLowerCase().includes(q) || p.phone.replace(/\D/g, "").endsWith(q.replace(/\D/g, "") || "_");
   const list =

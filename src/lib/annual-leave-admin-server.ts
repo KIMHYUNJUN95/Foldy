@@ -5,15 +5,19 @@
 // (src/components/attendance/leave-form.tsx)과 똑같다. docs/product/26-annual-leave-workflow.md 참고.
 
 import "server-only";
+import { shouldTrySoleAdminSelfApproval } from "@/lib/leave-sole-admin";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { AppSession } from "@/lib/session";
 import {
   isSessionLeaveApprover,
+  trySoleAdminSelfApproval,
   type LeaveType,
   type LeaveDurationUnit,
   type LeaveStatus,
 } from "@/lib/annual-leave-approvals-server";
 import { createLeaveRequest } from "@/lib/annual-leave-requests-server";
+import { LEAVE_APPROVAL_KIND_SOLE_ADMIN, parseLeaveApprovalKind } from "@/lib/leave-sole-admin";
+import { leaveStampChar } from "@/lib/leave-document-stamp";
 import {
   getAnnualLeaveBaseline,
   isLeaveHourlyRole,
@@ -433,7 +437,15 @@ export type LeaveDocument = {
   appliedOn: string; // YYYY/MM/DD (申請日, 도쿄)
   approverName: string | null;
   approverInitial: string | null;
-  approverRole: string | null; // 'department_head' | 'senior_managing_director'
+  /** 「本人」 칸 도장 글자 — `leaveStampChar(신청자 이름)`. */
+  applicantStamp: string;
+  /**
+   * 「承認」 칸 도장 글자 — 실제로 승인한 사람(`approved_by_user_id`) 이름의 첫 글자, `leaveStampChar` 하나로(0-J J3c). 예전엔
+   * `approved_role` 이 전무일 때만 특정 사람 글자를 박아 찍었다. 지난 승인도 저장된 `approved_by_user_id` 로 다시 그린다.
+   */
+  approverStamp: string;
+  /** 어드민 혼자인 회사의 본인 승인(0-J J3c, `approval_kind = 'sole_admin_self'`) — 承認 칸 아래 「본인 승인」 표시. */
+  selfApproved: boolean;
   decidedAt: string; // "MM/DD HH:mm" (도쿄) — 기록이 없으면 빈 문자열
   /** 원래 휴무라 뺀 날짜(안 A). 휴가계 표시는 2차. */
   excludedDates: string[];
@@ -500,9 +512,9 @@ export async function listLeaveDocuments(session: AppSession): Promise<LeaveDocu
     created_at: string;
     document_number: string;
     approved_by_user_id: string | null;
-    approved_role: string | null;
     approved_at: string | null;
     excluded_dates?: string[] | null;
+    approval_kind?: string | null;
   };
   const rows = data as unknown as Row[];
   if (rows.length === 0) return [];
@@ -538,7 +550,9 @@ export async function listLeaveDocuments(session: AppSession): Promise<LeaveDocu
       appliedOn: tokyoYmdSlash(r.submitted_at ?? r.created_at),
       approverName,
       approverInitial: approverName ? Array.from(approverName)[0] ?? null : null,
-      approverRole: r.approved_role,
+      applicantStamp: leaveStampChar(r.applicant_name),
+      approverStamp: leaveStampChar(approverName),
+      selfApproved: parseLeaveApprovalKind(r.approval_kind) === LEAVE_APPROVAL_KIND_SOLE_ADMIN,
       decidedAt: tokyoMdHm(r.approved_at),
       excludedDates: r.excluded_dates ?? [],
     };
@@ -702,7 +716,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export async function createAdminLeaveRequest(
   session: AppSession,
   input: AdminLeaveRequestInput,
-): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; id: string; soleAdminSelfApproved: boolean } | { ok: false; error: string }> {
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
 
@@ -758,5 +772,15 @@ export async function createAdminLeaveRequest(
     submittedVia: input.targetUserId === session.user.id ? "admin" : "admin_proxy",
   });
   if (!result.ok) return { ok: false, error: "create_failed" };
-  return { ok: true, id: result.id };
+  // 어드민 혼자인 회사의 본인이 낸 본인 신청이면 바로 본인 승인(0-J J3c) — 판정은 DB 함수. 대신 신청 · 운영자는 시도하지 않고
+  // 대기 그대로(수정 1차 — 본인이 직접 확정해야 본인 승인).
+  const trySelf = shouldTrySoleAdminSelfApproval({
+    actorUserId: session.user.id,
+    applicantUserId: input.targetUserId,
+    actorPlatformOperator: session.user.platformOperator,
+  });
+  const self = trySelf
+    ? await trySoleAdminSelfApproval(service, organizationId, result.id, session.user.id)
+    : { approved: false };
+  return { ok: true, id: result.id, soleAdminSelfApproved: self.approved };
 }

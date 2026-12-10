@@ -20,6 +20,7 @@ vi.mock("@/lib/user-management-access", async () => {
 });
 
 import { listManageableOrganizations, selectableInviteRoles } from "@/lib/invite-codes-server";
+import { actorRankInOrg } from "@/lib/user-management-gate";
 
 const A = "00000000-0000-4000-8000-0000000000a1";
 const B = "00000000-0000-4000-8000-0000000000b1";
@@ -65,20 +66,19 @@ describe("listManageableOrganizations — 활성 멤버 회사만", () => {
   });
 });
 
-describe("selectableInviteRoles — 역할 바꾸기와 같은 판정(0-J J-D3)", () => {
-  it("대표 · 전무는 오피스 관리자 기본 역할까지", () => {
-    expect(selectableInviteRoles({ orgRole: "owner", orgTier: "admin" })).toContain("office_admin");
-    expect(selectableInviteRoles({ orgRole: "senior_managing_director", orgTier: "admin" })).toContain("office_admin");
-  });
-  it("어드민 단계(대표 · 전무 아님)는 오피스 관리자 아래 역할만", () => {
-    const roles = selectableInviteRoles({ orgRole: "office_admin", orgTier: "admin" });
-    expect(roles).not.toContain("office_admin");
-    expect(roles).toEqual(["staff", "part_time_staff", "field_manager"]);
+describe("selectableInviteRoles — 역할 바꾸기와 같은 판정(0-J J-D3 · J3c 단계 순서)", () => {
+  const rank = (orgTier: "admin" | "manager" | "staff", platformOperator = false) => actorRankInOrg({ orgTier, platformOperator });
+  it("어드민 단계는 역할 이름과 상관없이 모든 초대 역할(대표 역할 없음 — 맨 위 = 어드민 단계)", () => {
+    expect(selectableInviteRoles(rank("admin"))).toEqual(["staff", "part_time_staff", "office_admin", "field_manager"]);
   });
   it("매니저 단계는 기본 단계가 스태프인 역할만(staff · part_time_staff)", () => {
-    expect(selectableInviteRoles({ orgRole: "field_manager", orgTier: "manager" })).toEqual(["staff", "part_time_staff"]);
+    expect(selectableInviteRoles(rank("manager"))).toEqual(["staff", "part_time_staff"]);
   });
-  it("역할 이름 developer_super_admin 만으로는 열리지 않는다", () => {
-    expect(selectableInviteRoles({ orgRole: "developer_super_admin", orgTier: "staff" })).not.toContain("office_admin");
+  it("스태프 단계 · 순서 없음은 아무것도", () => {
+    expect(selectableInviteRoles(rank("staff"))).toEqual([]);
+    expect(selectableInviteRoles(null)).toEqual([]);
+  });
+  it("그 회사 활성 멤버인 운영자는 어드민과 같다(J3c — R-J16 차이 없앰)", () => {
+    expect(selectableInviteRoles(rank("staff", true))).toEqual(["staff", "part_time_staff", "office_admin", "field_manager"]);
   });
 });

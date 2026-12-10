@@ -9,6 +9,7 @@ import "server-only";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { escapeIlikeFragment } from "@/lib/guest-search";
+import { leaveApprovalRoute, soleAdminResultToError } from "@/lib/leave-sole-admin";
 import type { AppSession } from "@/lib/session";
 import {
   computeAnnualLeaveSummary,
@@ -132,18 +133,16 @@ async function getLeaveApproverRole(
   service: Service,
   organizationId: string,
   userId: string,
-): Promise<{ isApprover: boolean; approverRole: string | null }> {
+): Promise<{ isApprover: boolean; approverRole: null }> {
   // 0-G G1: 운영자도 따로 열지 않는다 — 그 회사 멤버십 + `leave.approve`(운영자 + 그 회사 활성 멤버면 `memberCapabilities` 가 모든 키를 준다, G2).
-  // 결재 권한은 권한 키 `leave.approve` 로 판정한다(2026-10-21 — 역할 기본 대표 · 전무, 사람마다 켜고 끔). 예전 표시
-  // `memberships.leave_approver_role` 은 더 이상 권한을 주지 않는다. 휴가계 도장 칸은 예전 기본값(전무)을 그대로 쓴다.
+  // 결재 권한은 권한 키 `leave.approve`(단계로 받음, 0-J J3). 예전 표시 `memberships.leave_approver_role` 은 권한을 주지 않는다.
+  // `approved_role` 은 0-J J3c 부터 **쓰지 않는다(null)** — 예전엔 누가 승인해도 「전무」를 적어 휴가계에 특정 사람 도장을 찍었다.
+  // 휴가계 「承認」 도장은 `approved_by_user_id`(실제 승인자) 이름으로 그린다(`leaveStampChar`, src/lib/leave-document-stamp.ts).
   if (!(await memberCapabilities(organizationId, userId)).includes("leave.approve")) {
     return { isApprover: false, approverRole: null };
   }
-  return { isApprover: true, approverRole: LEAVE_STAMP_ROLE };
+  return { isApprover: true, approverRole: null };
 }
-
-/** 휴가계 문서의 결재 도장 칸 — 2026-07-13 「연차 결재는 전무가 담당」 결정 때부터의 기본값. */
-const LEAVE_STAMP_ROLE = "senior_managing_director";
 
 /** 공개 승인자 확인(`leave.approve`).
  *  승인자 전용 콘솔 뒤에 있는 관리 쓰기(잔여 수정, 승인자 토글)를 막는 데 쓰지만
@@ -599,58 +598,52 @@ async function legacyApproveWithoutRpc(
 /** 잔여 초과 사유 최대 글자 수. */
 const MAX_OVERRIDE_REASON = 500;
 
-/**
- * 휴가 승인(2026-11-11 점검 수정).
- *
- *  - 자기 신청은 승인하지 않는다(`self_approval`, M6).
- *  - 유급 · 특별휴가는 승인 때 자격을 다시 본다 — 시급직(`hourly_excluded`) · 기준 잔여 없음(`baseline_required`).
- *  - 승인하면 잔여를 넘으면(사용일 기준) 사유가 있어야 한다 — 없으면 `over_balance`, 있으면
- *    `balance_override_reason` 에 남긴다(M7).
- *  - 상태 바꾸기 · 같은 사람 겹침 · 잔여 경합 · 문서 번호는 DB 함수 `approve_annual_leave_request_atomic` 이
- *    같은 사람 잠금 안에서 한 번에 한다(M8). 서버가 잔여를 계산한 뒤 다른 승인이 먼저 들어가면 `stale` →
- *    한 번 다시 계산한다.
- */
-export async function approveLeaveRequestForApprover(
-  session: AppSession,
+type ApprovalRow = {
+  id: string;
+  status: string;
+  user_id: string;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  duration_unit: string;
+  days_count: number;
+};
+
+type ApprovalOutcome = { ok: true } | { ok: false; error: string };
+
+async function readApprovalRow(
+  service: Service,
+  organizationId: string,
   requestId: string,
-  opts: { overrideReason?: string } = {},
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const service = getSupabaseServiceClient();
-  const organizationId = session.organization.id;
-
-  const { isApprover, approverRole } = await getLeaveApproverRole(
-    service,
-    organizationId,
-    session.user.id,
-  );
-  if (!isApprover) return { ok: false, error: "forbidden" };
-
-  const { data: existing, error: readError } = await service
+): Promise<{ ok: true; row: ApprovalRow } | { ok: false; error: string }> {
+  const { data, error } = await service
     .from("annual_leave_requests")
     .select("id, status, user_id, leave_type, start_date, end_date, duration_unit, days_count")
     .eq("id", requestId)
     .eq("organization_id", organizationId)
     .maybeSingle();
-  if (readError) return { ok: false, error: "approve_failed" };
-  const row = existing as
-    | {
-        id: string;
-        status: string;
-        user_id: string;
-        leave_type: string;
-        start_date: string;
-        end_date: string;
-        duration_unit: string;
-        days_count: number;
-      }
-    | null;
+  if (error) return { ok: false, error: "approve_failed" };
+  const row = data as ApprovalRow | null;
   if (!row) return { ok: false, error: "not_found" };
   if (row.status !== "requested") return { ok: false, error: "not_requested" };
-  if (row.user_id === session.user.id) return { ok: false, error: "self_approval" };
+  return { ok: true, row };
+}
 
+/**
+ * 승인 조건 확인 + 잔여 계산 + 승인 함수 부르기(보통 승인 · 어드민 혼자 본인 승인 공용).
+ *  - 유급 · 특별휴가는 승인 때 자격을 다시 본다 — 시급직(`hourly_excluded`) · 기준 잔여 없음(`baseline_required`).
+ *  - 잔여를 넘으면(사용일 기준) 사유가 있어야 한다 — 없으면 `over_balance`(M7).
+ *  - 서버가 잔여를 계산한 뒤 다른 승인이 먼저 들어가면 함수가 `stale` → 한 번 다시 계산한다.
+ * `call` 이 `missing` 을 돌려주면 함수가 아직 없는 DB — 부른 쪽이 정한다.
+ */
+async function runApproval(
+  service: Service,
+  organizationId: string,
+  row: ApprovalRow,
+  overrideReason: string,
+  call: (args: { over: boolean; expectedUsed: number | null }) => Promise<string | "missing" | { error: true }>,
+): Promise<ApprovalOutcome | { ok: false; error: "missing"; over: boolean }> {
   const pool = poolForType(row.leave_type as LeaveType);
-  const overrideReason = (opts.overrideReason ?? "").trim().slice(0, MAX_OVERRIDE_REASON);
-
   try {
     // 기준 잔여는 한 번만 읽어 자격 확인 · 잔여 계산에 같이 쓴다(2026-11-11).
     let baseline: Awaited<ReturnType<typeof getAnnualLeaveBaseline>> = null;
@@ -689,35 +682,134 @@ export async function approveLeaveRequestForApprover(
         if (over && !overrideReason) return { ok: false, error: "over_balance" };
       }
 
-      const { data: result, error } = await service.rpc("approve_annual_leave_request_atomic", {
-        p_organization_id: organizationId,
-        p_request_id: requestId,
-        p_actor_user_id: session.user.id,
-        p_approved_role: approverRole,
-        p_override_reason: over ? overrideReason : null,
-        p_expected_used_days: expectedUsed,
-      });
-      if (error && isMissingFunctionError(error)) {
-        return legacyApproveWithoutRpc(
-          service,
-          organizationId,
-          requestId,
-          row,
-          { userId: session.user.id, approverRole },
-          over ? overrideReason : null,
-        );
-      }
-      if (error) return { ok: false, error: "approve_failed" };
+      const result = await call({ over, expectedUsed });
+      if (result === "missing") return { ok: false, error: "missing", over };
+      if (typeof result !== "string") return { ok: false, error: "approve_failed" };
       if (result === "ok") return { ok: true };
       if (result === "stale" && attempt === 0) continue;
       if (result === "stale") return { ok: false, error: "approve_failed" };
-      return { ok: false, error: String(result) };
+      return { ok: false, error: result };
     }
   } catch {
     // 잔여 읽기 실패 — 0 으로 보고 승인하지 않는다(H5).
     return { ok: false, error: "approve_failed" };
   }
   return { ok: false, error: "approve_failed" };
+}
+
+/**
+ * 어드민 혼자인 회사의 본인 승인(0-J J3c, 2026-12-10 사용자 결정). 신청자 본인 신청에만 — 「다른 결재자가 없나」는
+ * DB 함수 `approve_annual_leave_request_sole_admin` 이 승인 쓰기와 같은 거래 안에서 센다(멤버십 줄 · 조직 줄 잠금).
+ * 다른 승인 조건(시급직 · 기준 잔여 · 잔여 초과 · 겹침)은 보통 승인과 같다 — 하나라도 걸리면 승인하지 않고 대기로 둔다.
+ * 함수가 없는 DB 면 승인하지 않는다(닫힌 쪽 — 예전 승인 길로 돌리지 않는다).
+ * 결과의 `error` 는 DB 글자 그대로(`not_sole` · `not_approver` · `not_self` · `overlap` …) — 버튼 오류로 바꾸는 건 `soleAdminResultToError`.
+ * `actorUserId` = 실제로 누른 · 낸 사람. DB 함수가 신청 줄의 신청자와 같은지 본다(service_role 이라 auth.uid() 가 없다 — 대신 신청 막기).
+ */
+async function approveAsSoleAdmin(
+  service: Service,
+  organizationId: string,
+  row: ApprovalRow,
+  overrideReason: string,
+  actorUserId: string,
+): Promise<ApprovalOutcome> {
+  const outcome = await runApproval(service, organizationId, row, overrideReason, async ({ over, expectedUsed }) => {
+    const { data, error } = await service.rpc("approve_annual_leave_request_sole_admin", {
+      p_organization_id: organizationId,
+      p_request_id: row.id,
+      p_actor_user_id: actorUserId,
+      p_override_reason: over ? overrideReason : null,
+      p_expected_used_days: expectedUsed,
+    });
+    if (error && isMissingFunctionError(error)) return "missing";
+    if (error) return { error: true };
+    return String(data);
+  });
+  if (!outcome.ok && outcome.error === "missing") return { ok: false, error: "approve_failed" };
+  return outcome.ok ? { ok: true } : { ok: false, error: outcome.error };
+}
+
+/**
+ * 제출 직후 부른다 — **본인이 낸 본인 신청만**(호출부가 `shouldTrySoleAdminSelfApproval` 로 거른다 · 대신 신청은 부르지 않음, 수정 1차).
+ * 어드민 혼자인 회사면 바로 승인. `actorUserId` 는 낸 사람 — DB 함수가 신청자와 같은지 한 번 더 본다.
+ * 조건이 안 맞으면(다른 결재자 있음 · 권한 없음 · 잔여 초과 · 겹침 …) 아무것도 바꾸지 않고 `requested` 대기로 둔다.
+ * 실패는 던지지 않는다 — 신청은 이미 저장됐다.
+ */
+export async function trySoleAdminSelfApproval(
+  service: Service,
+  organizationId: string,
+  requestId: string,
+  actorUserId: string,
+): Promise<{ approved: boolean; reason: string | null }> {
+  try {
+    const read = await readApprovalRow(service, organizationId, requestId);
+    if (!read.ok) return { approved: false, reason: read.error };
+    if (read.row.user_id !== actorUserId) return { approved: false, reason: "not_self" };
+    const outcome = await approveAsSoleAdmin(service, organizationId, read.row, "", actorUserId);
+    return outcome.ok ? { approved: true, reason: null } : { approved: false, reason: outcome.error };
+  } catch {
+    return { approved: false, reason: "approve_failed" };
+  }
+}
+
+/**
+ * 휴가 승인(2026-11-11 점검 수정 · 0-J J3c).
+ *
+ *  - 남의 신청: 보통 승인. 상태 바꾸기 · 같은 사람 겹침 · 잔여 경합 · 문서 번호는 DB 함수 `approve_annual_leave_request_atomic` 이
+ *    같은 사람 잠금 안에서 한 번에 한다(M8).
+ *  - 자기 신청: 자기 승인 금지(`self_approval`, M6)는 그대로 — 단 어드민 혼자인 회사면 「어드민 혼자 본인 승인」 규칙으로
+ *    (`leaveApprovalRoute`). 혼자가 된 뒤에도 남아 있던 본인 대기 신청은 이 버튼으로 같은 규칙을 탄다(★ 17f §5).
+ *  - 조건 확인(시급직 · 기준 잔여 · 잔여 초과 사유)은 두 길이 같다(`runApproval`).
+ */
+export async function approveLeaveRequestForApprover(
+  session: AppSession,
+  requestId: string,
+  opts: { overrideReason?: string } = {},
+): Promise<{ ok: true; soleAdminSelf?: boolean } | { ok: false; error: string }> {
+  const service = getSupabaseServiceClient();
+  const organizationId = session.organization.id;
+
+  const { isApprover, approverRole } = await getLeaveApproverRole(
+    service,
+    organizationId,
+    session.user.id,
+  );
+  if (!isApprover) return { ok: false, error: "forbidden" };
+
+  const read = await readApprovalRow(service, organizationId, requestId);
+  if (!read.ok) return read;
+  const row = read.row;
+  const overrideReason = (opts.overrideReason ?? "").trim().slice(0, MAX_OVERRIDE_REASON);
+
+  if (leaveApprovalRoute(session.user.id, row.user_id) === "sole_admin_self") {
+    const self = await approveAsSoleAdmin(service, organizationId, row, overrideReason, session.user.id);
+    return self.ok ? { ok: true, soleAdminSelf: true } : { ok: false, error: soleAdminResultToError(self.error) };
+  }
+
+  const outcome = await runApproval(service, organizationId, row, overrideReason, async ({ over, expectedUsed }) => {
+    const { data: result, error } = await service.rpc("approve_annual_leave_request_atomic", {
+      p_organization_id: organizationId,
+      p_request_id: requestId,
+      p_actor_user_id: session.user.id,
+      p_approved_role: approverRole,
+      p_override_reason: over ? overrideReason : null,
+      p_expected_used_days: expectedUsed,
+    });
+    if (error && isMissingFunctionError(error)) return "missing";
+    if (error) return { error: true };
+    return String(result);
+  });
+  if (!outcome.ok && outcome.error === "missing") {
+    const over = "over" in outcome ? outcome.over : false;
+    return legacyApproveWithoutRpc(
+      service,
+      organizationId,
+      requestId,
+      row,
+      { userId: session.user.id, approverRole },
+      over ? overrideReason : null,
+    );
+  }
+  return outcome.ok ? { ok: true } : { ok: false, error: outcome.error };
 }
 
 export async function rejectLeaveRequestForApprover(

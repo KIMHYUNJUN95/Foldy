@@ -1015,6 +1015,46 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   숙소 · 방 「override can manage …」 정책 2개 되살림 · 끝 확인(5인자 하나뿐 · service role 만 실행). 보관 표 · Haru 현장 관리자 tier=admin 은 그대로 둔다(J2 판정은 tier 를 안 씀).
   로컬 확인(2026-12-10, begin … rollback): 되돌린 뒤 앱과 같은 이름 호출로 역할 바꾸기 `{"result": "ok"}` · tier 가 새 역할 규칙으로 따라감 · 정책 2개 · tier nullable.
 
+## 0-J J3c — 역할 비교를 키 · 단계로 · 대표 역할 없음(맨 위 = 어드민 단계) · 마지막 어드민은 단계 기준 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+- 마이그레이션 `202612150101_j3c_last_owner_excludes_operators.sql`(한 거래 · `lock_timeout 5s`):
+  ① `enforce_last_active_owner()` = 그 회사 **활성 · 어드민 단계 · 활성 플랫폼 운영자 아님** 멤버가 0 이 되면 `last_owner`(역할은 보지 않음 · `search_path = ''`),
+  트리거 열 `update of role, status, tier, organization_id or delete` 로 다시 만듦 · ② 비상 접근 승인자 `is_organization_owner(uuid)` = 활성 어드민 단계 ·
+  ③ 로그 가리기 `redact_activity_log_subject` 실행자 = 활성 어드민 단계(실행 권한 service_role 만 그대로). 끝 확인(세 함수 security definer · `search_path=""` ·
+  `tier = 'admin'` 있음 · `role = 'owner'` 없음 · 트리거 열 · 클라이언트 실행 없음) — 아니면 되돌림.
+- **예전보다 엄격해지는 곳:** 운영자 어드민만 남는 변경 · 역할 owner 지만 단계가 매니저인 사람만 남는 변경도 막힌다. 어드민 단계가 운영자뿐인 회사는 적용 뒤 어드민 변경이 모두 막힌다(R-J22).
+  **넓어지는 곳:** 비상 접근 승인 · 로그 가리기 · 급여 결재자 바꾸기 · 본인 계좌 확정 · 로그 IP 를 이제 그 회사 어드민 단계 누구나(사무 관리자 · 전무 포함) 한다.
+- **순서(운영):**
+  1. `scripts/dev/0j-j3c-apply-check.sql`(읽기만) — `state = before` 와 아래 수:
+     - **`orgs_without_real_admin` = 0 이어야 한다**(아니면 멈추고 사용자 확인 — `orgs_without_real_admin_list` 의 회사에 실제 어드민을 먼저 세운다).
+     - `real_admins_per_org`(org8:실제 어드민 수:운영자 어드민 수) — 회사마다 실제 ≥ 1.
+     - `rj14_no_team_active`(org8:팀 없는 활성 멤버 수 — 「미신청」에서 빠지는 사람) · `rj14_not_applied_pool`(org8:예전:새:예전만:새만 — `cleaning.work` 단계의 활성 멤버 중
+       예전 역할 기준 · 새 현장 팀 기준 「미신청」 후보 수). 예전만 · 새만이 0 이 아니면 사용자 확인(R-J24).
+     - `leave_docs_per_org`(org8:승인된 휴가계:승인자 없음(도장 「印」):도장 글자가 바뀌는 서류) — 지난 서류도 다시 그리면 승인자 본인 글자로 나온다.
+     - `leave_approvers_per_org`(org8:`leave.approve` 를 가진 활성 · 운영자 아닌 멤버 수:운영자 수) · `leave_sole_approver_orgs`(그 수가 정확히 1 인 회사 수) —
+       1 인 회사만 「어드민 혼자 본인 승인」이 돈다. 여러 어드민 회사는 지금과 같다. `sole_admin_fn` = before `false` · after `true`(함수 · `approval_kind` 칸).
+  2. 마이그레이션 본문 실행.
+  3. apply-check 다시 — `state = after` · `trigger_has_tier` · `approver_is_tier` · `redact_is_tier` = true · 운영자 빼기 `last_admin_excludes_operators` ·
+     `approver_excludes_operators` · `redact_excludes_operators` = true · 낸 사람 확인 `sole_admin_checks_actor` = true(수정 1차) · `search_path = search_path=""` · `security_definer = true` ·
+     `trigger_calls_function = true` · `client_execute = false|false` · 나머지 1번과 같음.
+  4. 앱 배포(Vercel) — 어드민 단계 판정 · 마지막 어드민 · 청소 「미신청」 · 휴가계 도장이 바뀐다. 앱이 DB 보다 먼저 나가면 어드민 단계지만 owner 역할이 아닌 사람의
+     로그 가리기가 DB 에서 막힌다(안전한 쪽) — 그래서 DB → 앱 순서.
+- **어드민 혼자 회사의 연차 본인 승인(같은 마이그레이션 4번):** 표시 칸 `annual_leave_requests.approval_kind`(null | `sole_admin_self`) · 함수
+  `approve_annual_leave_request_sole_admin(org, request, 낸 사람, 사유, 기대 사용일수)`(service_role 전용 · 낸 사람 ≠ 신청자면 `not_self` · 신청 줄 FOR UPDATE →
+  그 회사 멤버십 FOR SHARE → 조직 줄 FOR UPDATE 뒤 세기 — NO KEY UPDATE 로는 INSERT 를 못 막아 FOR UPDATE 유지). 수정 1차가 서명을 바꿔 예전 4인자 함수를 먼저 지운다.
+  시험(로컬 전용): `scripts/dev/0j-j3c-sole-admin-sim.sql`(begin … rollback, 회사 4종 × 본인 · 남의 신청) · `scripts/dev/0j-j3c-sole-admin-concurrency.sh`(두 세션 —
+  A 가 두 번째 어드민 추가 · 단계 올림을 잡고 있는 동안 B 의 본인 승인이 기다렸다가 A 커밋이면 `not_sole`, A 되돌림이면 `ok`. 시험 회사는 끝에 지움).
+- **로컬 결과(2026-12-10):** after = 위 기대값 그대로 · `orgs_without_real_admin = 0` · `real_admins_per_org = 11111111:5:0, 22222222:1:0` · `rj14_no_team_active` 없음 ·
+  `rj14_not_applied_pool = 11111111:2:2:0:0, 22222222:0:0:0:0` · `leave_approvers_per_org = 11111111:5:0, 22222222:1:0` · `leave_sole_approver_orgs = 1` ·
+  `sole_admin_fn = true` · (수정 1차 다시 돌림) 운영자 빼기 셋 · `sole_admin_checks_actor` = true · 본인 승인 시뮬 15칸(대리 `not_self` 포함) · 동시성 4칸 기대대로 ·
+  `leave_docs_per_org` 없음(로컬에 휴가계 없음 — begin … rollback 으로 3줄 넣어 `3:1:3` · 승인자 글자 · 「印」 확인).
+- **시험(로컬 전용):** `scripts/dev/0j-j3c-last-owner-sim.sql`(begin … rollback, 14칸 d1~d4 · e1~e4 · f1~f4 · g1 · g2). 로컬 결과: 되돌린 상태 d · e · f1~f3 · g `ok`, f4 `last_owner` /
+  적용 뒤 d1~d4 · f3 · f4 · g2 `last_owner`, e · f1 · f2 · g1 `ok`.
+- **되돌리기:** `scripts/dev/0j-j3c-rollback.sql`(한 거래) — 앱을 먼저 되돌린 뒤 실행. `enforce_last_active_owner` = `202611110003`(owner 역할 · `search_path = public`) ·
+  트리거 열 `update of role, status, organization_id or delete` · `is_organization_owner` = `202612100101` · `redact_activity_log_subject` = `202612070601`(owner 역할) ·
+  `approve_annual_leave_request_sole_admin` 지움(`approval_kind` 칸은 이미 본인 승인된 기록이라 남김 — 지우려면 끝 주석 두 줄).
+  로컬 확인: 되돌린 뒤 apply-check `state = before` · 세 `*_is_tier` false → 마이그레이션 다시 적용 `state = after`.
+
 ## Storage
 
 Active Supabase Storage buckets:

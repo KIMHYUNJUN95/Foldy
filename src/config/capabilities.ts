@@ -69,8 +69,8 @@ export type CapabilityPolicy = {
   /**
    * **그 회사 대표(owner) — 또는 그 회사 활성 멤버인 플랫폼 운영자 — 만 부여·회수할 수 있는 키**(이름은 예전 「개발자 전용」에서
    * 남은 것. Q4 2026-12-08 대표만 → G-D1 고침 2026-12-09 운영자 멤버 포함, G2 에서 「운영자 + 활성 멤버」 판정으로 바뀜).
-   * 전무 · 위임받은 사람은 이 판정에 힘이 없다(재위임 금지). 순수 판정 `canDelegateOwnerOnlyKeys`(user-management-gate.ts)
-   * 하나를 액션(`actorCanDelegateOwnerOnlyKeysInOrg`, user-management-access.ts) · 화면(user-management-data.ts)이 같이 쓴다.
+   * 전무 · 위임받은 사람은 이 판정에 힘이 없다(재위임 금지). 예전 순수 판정 `canDelegateOwnerOnlyKeys` 는 0-J J3c 에서 지웠다 —
+   * J3 로 개인 부여가 판정에서 끊겨(J-D10) 부르는 곳이 없었다. 이 표시는 J6 정리까지 남는다.
    *
    * 판정에는 영향이 없다(누가 가지는가가 아니라 **누가 줄 수 있는가**의 규칙이다). 그래서 SQL 로
    * 내리지 않고 서버 액션과 관리 화면에서만 본다.
@@ -947,7 +947,7 @@ export function assignableCapabilities(): Capability[] {
 /**
  * 차단을 걸 수 없는 역할.
  *
- * 소유자를 잠그면 되돌릴 사람이 없다. 전무는 owner 동등(`isOrgTopAdmin`). DB `has_capability` 와 같이 이 둘뿐이다(0-G G2 —
+ * 소유자를 잠그면 되돌릴 사람이 없다. 전무는 owner 동등(옛 표 — J6 에서 지움). DB `has_capability` 와 같이 이 둘뿐이다(0-G G2 —
  * 예전엔 developer_super_admin 도 면역이었지만 플랫폼 운영자의 복구 수단은 역할 문자열이 아니라 `platformOperator` + 멤버십이다).
  */
 const DENY_IMMUNE_ROLES: readonly Role[] = ["owner", "senior_managing_director"];
@@ -1059,7 +1059,7 @@ export function capabilityAllowed(args: {
 /**
  * 역할이 이 권한을 기본으로 갖는가.
  *
- * **전무(`senior_managing_director`)는 `owner` 와 동등**하다(`isOrgTopAdmin`, 마이그레이션
+ * **전무(`senior_managing_director`)는 `owner` 와 동등**하다(옛 역할 표 — 판정은 J3 부터 단계, 마이그레이션
  * 202607130003). DB 헬퍼 `has_org_role` 이 이미 「목록에 owner 가 있으면 전무도 통과」로 동작하므로,
  * 여기서도 같아야 한다 — 다르면 같은 권한이 앱에서는 열리고 RLS 에서는 막히는(또는 그 반대) 상태가
  * 된다. 레지스트리에 owner 만 적고 전무를 빠뜨려도 전무가 조용히 권한을 잃지 않는다.

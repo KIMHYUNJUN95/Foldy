@@ -404,18 +404,18 @@ describe("unlockMemberLogin", () => {
     expect(locks.calls).toHaveLength(1);
   });
 
-  it("다른 조직에도 속한 사람은 이 조직 대표급만 — 사용자 관리 권한만 있는 사무 관리자는 protected_member", async () => {
+  it("다른 조직에도 속한 사람은 이 조직 어드민 단계만 — 매니저 단계(user.manage 있음)는 protected_member (0-J J3c)", async () => {
     const { unlockMemberLogin } = await import("@/actions/users");
     db.tables.memberships.push({ id: "m-staff-b", organization_id: ORG_B, user_id: "staff1", role: "staff", status: "suspended" });
-    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
-    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
-    state.actor = "oa";
+    db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
+    state.actor = "fm";
     expect(await unlockMemberLogin("m-staff")).toEqual({ ok: false, error: "protected_member" });
     expect(locks.calls).toHaveLength(0);
-    // 같은 사무 관리자도 이 조직에만 속한 사람은 푼다.
+    // 같은 매니저도 이 조직에만 속한 사람은 푼다.
     expect(await unlockMemberLogin("m-staff2")).toEqual({ ok: true });
-    // 대표(owner)는 다른 조직에도 속한 사람을 푼다.
-    state.actor = "actor";
+    // 어드민 단계(직책이 오피스 관리자여도 같다 — 같은 단계면 권한 같음)는 다른 조직에도 속한 사람을 푼다.
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" });
+    state.actor = "oa";
     expect(await unlockMemberLogin("m-staff")).toEqual({ ok: true });
     expect(locks.calls.map((c) => c.email)).toEqual(["staff2@example.com", "staff1@example.com"]);
   });
@@ -502,14 +502,15 @@ describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활�
     ).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("운영자가 아닌 office_admin(어드민 단계) — 권한 표 forbidden · 대표 변경 protected_member (변화 없음)", async () => {
+  it("운영자가 아닌 office_admin(어드민 단계) — 권한 표 forbidden · 다른 어드민 단계는 바꾼다(0-J J3c, 대표 역할 없음)", async () => {
     db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" });
     state.actor = "oa";
     const { grantPermissionOverrideAction, setMemberStatus } = await import("@/actions/users");
     expect(
       await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" }),
     ).toEqual({ ok: false, error: "forbidden" });
-    expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: false, error: "protected_member" });
+    // 직책 owner 인 사람도 단계가 어드민이면 같은 어드민 단계가 바꾼다 — 다른 실제 어드민이 남아 마지막 어드민 막기에도 안 걸린다.
+    expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: true });
   });
 
   it("개인 차단 줄은 더 판정에 들지 않는다 — 단계가 판정(0-J J3, J-D10)", async () => {
@@ -616,17 +617,18 @@ describe("deleteMember", () => {
 describe("invite codes", () => {
   const actor = { userId: "actor", role: "owner" as const, sessionOrganizationId: ORG };
 
-  it("오피스 관리자는 대표급 기본 역할 초대를 다시 켤 수 없다", async () => {
+  it("매니저 단계는 어드민 단계 기본 역할 초대를 다시 켤 수 없다 — 어드민 단계(오피스 관리자 포함)는 켠다(0-J J3c)", async () => {
     const { setInviteCodeActiveAs } = await import("@/lib/invite-codes-server");
-    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
-    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" });
     db.tables.invite_codes.push({ id: "inv-1", organization_id: ORG, default_role: "office_admin", is_active: false });
-    const result = await setInviteCodeActiveAs({ userId: "oa", role: "office_admin", sessionOrganizationId: ORG }, { inviteCodeId: "inv-1", organizationId: ORG, active: true });
-    expect(result).toEqual({ ok: false, error: "forbidden" });
+    const fm = { userId: "fm", role: "field_manager" as const, sessionOrganizationId: ORG };
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-1", organizationId: ORG, active: true })).toEqual({ ok: false, error: "forbidden" });
     expect(db.tables.invite_codes[0].is_active).toBe(false);
-    // 끄기는 된다(권한을 줄이는 쪽).
-    db.tables.invite_codes[0].is_active = true;
-    expect(await setInviteCodeActiveAs({ userId: "oa", role: "office_admin", sessionOrganizationId: ORG }, { inviteCodeId: "inv-1", organizationId: ORG, active: false })).toEqual({ ok: true });
+    const oa = { userId: "oa", role: "office_admin" as const, sessionOrganizationId: ORG };
+    expect(await setInviteCodeActiveAs(oa, { inviteCodeId: "inv-1", organizationId: ORG, active: true })).toEqual({ ok: true });
+    // 끄기는 매니저도 된다(권한을 줄이는 쪽).
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-1", organizationId: ORG, active: false })).toEqual({ ok: true });
   });
 
   it("다른 조직 · 없는 코드면 바뀐 줄이 없어 기록하지 않는다", async () => {

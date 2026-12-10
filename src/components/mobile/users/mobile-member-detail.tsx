@@ -424,7 +424,7 @@ export function MobileMemberDetail({
         <>
           <div className="muw-lock" role="note">
             <Lock aria-hidden="true" />
-            <span>{m.isSelf ? c.wSelfNote : panel.lock === "tier" ? c.wLockTierNote : c.wLockTopNote}</span>
+            <span>{m.isSelf ? c.wSelfNote : c.wLockTierNote}</span>
           </div>
           <h2 className="muw-sec">{c.mSettingsTitle}</h2>
           <div className="muw-kv">

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { OrganizationRole, Role } from "@/config/roles";
 import { organizationRoles } from "@/config/roles";
+import { defaultTierForRole } from "@/config/capabilities";
 import { rolesAssignableBy } from "@/lib/user-management-gate";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession } from "@/lib/session";
@@ -10,9 +11,10 @@ import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/orga
 import type { MemberOverride } from "@/lib/permission-overrides-server";
 import type { CapabilityEffect } from "@/config/capabilities";
 import {
-  actorActsAsTopAdminInOrg,
   actorCanManageUsersInOrg,
   actorIsAdminTierInOrg,
+  readActorRankInOrg,
+  readLastAdminInput,
 } from "@/lib/user-management-access";
 import {
   authBanAction,
@@ -34,7 +36,7 @@ type ActionResult = { ok: boolean; error?: string };
 // 화면에 들어올 수 없어 관리자가 다시 「활성」으로 바꾸기 전까지 영영 잠긴다. 화면도 활성 · 정지만 고른다.
 const membershipStatuses = ["active", "removed", "suspended"] as const satisfies readonly MembershipStatus[];
 
-/** DB 마지막 대표 막기 트리거(202611110003 `enforce_last_active_owner`)가 내는 오류 — 앱 확인과 같은 키로 돌려준다. */
+/** DB 마지막 어드민 막기 트리거(`enforce_last_active_owner`, 202612150101 J3c 본문)가 내는 오류 — 앱 확인과 같은 키로 돌려준다. */
 function isLastOwnerDbError(error: { message?: string } | null | undefined): boolean {
   return Boolean(error?.message && error.message.includes("last_owner"));
 }
@@ -42,7 +44,7 @@ function isLastOwnerDbError(error: { message?: string } | null | undefined): boo
 type TargetMembership = Pick<MembershipRow, "id" | "organization_id" | "user_id" | "role" | "status"> & { tier: string | null };
 
 /**
- * 대상 멤버십 — **세션 조직 안에서만** 찾는다(PMS 0-F, 2026-12-07). 두 회사 대표인 사람도 지금 고른 회사의 화면에서는 그 회사
+ * 대상 멤버십 — **세션 조직 안에서만** 찾는다(PMS 0-F, 2026-12-07). 두 회사에 속한 사람도 지금 고른 회사의 화면에서는 그 회사
  * 멤버만 바꾼다(다른 회사 멤버는 회사를 바꾼 뒤). 세션 회사 id 가 비어 있으면 찾지 않는다(0-G G1 — 예전 「조직 없는 플랫폼
  * 세션은 조직 조건 없이」 갈래 없앰).
  */
@@ -58,21 +60,16 @@ async function getMembership(membershipId: string, organizationId: OrganizationI
 }
 
 /**
- * 이 조직의 최상위 어드민처럼 다루나 — 그 조직의 활성 owner/전무, 또는 **그 조직 활성 멤버인 플랫폼 운영자**(0-G G2, 판정
- * `actsAsOrgTopAdmin`). **그 조직의 멤버십 역할만** 본다(2026-11-11) — 세션 · 첫 멤버십 역할은 다른 조직 것일 수 있다. 운영자 여부는
- * 클라이언트 값이 아니라 서버가 `platform_admins.is_active` 를 다시 읽는다(`readActorInOrg`).
+ * 이 조직의 어드민 전용 권한을 쓰나 — 그 조직의 활성 멤버십 단계가 어드민이고 활성 플랫폼 운영자가 아님(0-J J3c `isOrgAdminTier` — 순서 ≠ 권한).
+ * **그 조직의 멤버십만** 본다(2026-11-11) — 세션 · 첫 멤버십은 다른 조직 것일 수 있다. 운영자 여부는 서버가 다시 읽는다(`readActorInOrg`).
  */
-async function isTopAdminInOrg(actorUserId: string, organizationId: string) {
-  return actorActsAsTopAdminInOrg(actorUserId, organizationId);
+async function isAdminTierInOrg(actorUserId: string, organizationId: string) {
+  return actorIsAdminTierInOrg(actorUserId, organizationId);
 }
 
-/** 줄 수 있는 역할인가 — 대표급은 모두, 어드민 단계는 오피스 목록, 매니저 단계는 기본 단계가 스태프인 역할만(0-J J-D3). */
+/** 줄 수 있는 역할인가 — 어드민 단계는 모두, 매니저는 스태프 단계 역할만(0-J J-D3 · J3c `rolesAssignableBy`). */
 async function canAssignRole(actorUserId: string, organizationId: string, nextRole: OrganizationRole) {
-  const [topAdmin, adminTier] = await Promise.all([
-    isTopAdminInOrg(actorUserId, organizationId),
-    actorIsAdminTierInOrg(actorUserId, organizationId),
-  ]);
-  return rolesAssignableBy({ topAdmin, adminTier }).includes(nextRole);
+  return rolesAssignableBy(await readActorRankInOrg(actorUserId, organizationId)).includes(nextRole);
 }
 
 type ResolvedActor = {
@@ -83,38 +80,40 @@ type ResolvedActor = {
 
 /**
  * 보호 대상 변경 게이트 — 사용자 콘솔의 모든 변경 액션이 부른다(판정: `targetLock` · `canChangeTarget`).
- * - 대표급(owner · 전무): 그 회사 대표급(또는 그 회사 활성 멤버인 운영자, G-D1 · G2)만.
- * - 어드민 · 매니저 단계: 어드민 단계 이상만(0-J J-D3 순서 규칙의 최소 문 — 매니저 단계는 `user.manage` 가 있어도 스태프 단계만 바꾼다).
- * 대상 쪽은 운영자도 멤버십 역할 · 단계로만 보호된다.
+ * - 어드민 · 매니저 단계 대상: 어드민 단계(또는 그 회사 활성 멤버인 운영자)만(0-J J-D3 — 매니저 단계는 `user.manage` 가 있어도
+ *   스태프 단계만 바꾼다). 역할 이름(대표 · 전무)은 보지 않는다(J3c, 「대표 역할 없음」).
+ * 대상 쪽은 운영자도 멤버십 단계로만 보호된다.
  */
 async function guardProtectedTarget(ctx: ResolvedActor): Promise<"protected_member" | null> {
-  const lock = targetLock({ role: ctx.membership.role, tier: ctx.membership.tier });
+  const lock = targetLock({ tier: ctx.membership.tier });
   if (!lock) return null;
-  const organizationId = ctx.membership.organization_id;
-  const [topAdminInOrg, adminTier] = await Promise.all([
-    isTopAdminInOrg(ctx.actorUserId, organizationId),
-    lock === "tier" ? actorIsAdminTierInOrg(ctx.actorUserId, organizationId) : Promise.resolve(false),
-  ]);
-  return canChangeTarget({ topAdminInOrg, adminTier }, lock) ? null : "protected_member";
+  const actorRank = await readActorRankInOrg(ctx.actorUserId, ctx.membership.organization_id);
+  return canChangeTarget(actorRank, lock) ? null : "protected_member";
 }
 
-async function countActiveOwners(organizationId: string): Promise<number> {
-  const { count } = await getSupabaseServiceClient()
-    .from("memberships")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", organizationId)
-    .eq("role", "owner")
-    .eq("status", "active");
-  return count ?? 0;
-}
-
+/**
+ * 마지막 실제 어드민 막기(0-J J3c) — 그 조직에 활성 · 운영자 아닌 어드민 단계가 0 이 되는 변경(단계 내림 · 정지 · 제외 · 삭제)을 막는다.
+ * 역할을 바꾸면 새 역할의 기본 단계가 된다(`apply_membership_change` 와 같은 규칙). 활성 플랫폼 운영자는 수에 넣지 않는다(DB 트리거와 같은 규칙,
+ * `removesLastOwner`). 읽기 실패는 닫는다(막음). 경합은 DB 트리거가 마지막으로 막는다.
+ */
 async function guardLastOwner(
   membership: TargetMembership,
-  change: { role?: string; status?: string; delete?: boolean },
+  change: { role?: OrganizationRole; status?: string; delete?: boolean },
 ): Promise<"last_owner" | null> {
-  if (membership.role !== "owner" || membership.status !== "active") return null;
-  const activeOwnerCount = await countActiveOwners(membership.organization_id);
-  return removesLastOwner({ target: membership, change, activeOwnerCount }) ? "last_owner" : null;
+  if (membership.tier !== "admin" || membership.status !== "active") return null;
+  const admins = await readLastAdminInput(membership.organization_id, membership.user_id);
+  if (!admins) return "last_owner";
+  return removesLastOwner({
+    target: { tier: membership.tier, status: membership.status, platformOperator: admins.targetPlatformOperator },
+    change: {
+      tier: change.role === undefined || change.role === membership.role ? undefined : defaultTierForRole(change.role),
+      status: change.status,
+      delete: change.delete,
+    },
+    activeNonOperatorAdminCount: admins.activeNonOperatorAdminCount,
+  })
+    ? "last_owner"
+    : null;
 }
 
 /** 다른 조직에서의 이 사용자의 멤버십 — 인증 차단 판단에는 `activeOnly`, 삭제에는 모든 상태. */
@@ -218,7 +217,7 @@ export async function setMemberRole(membershipId: string, role: string, expected
   if (!(await canAssignRole(ctx.actorUserId, ctx.membership.organization_id, role as OrganizationRole))) {
     return { ok: false, error: "forbidden" };
   }
-  const blocked = (await guardProtectedTarget(ctx)) ?? (await guardLastOwner(ctx.membership, { role }));
+  const blocked = (await guardProtectedTarget(ctx)) ?? (await guardLastOwner(ctx.membership, { role: role as OrganizationRole }));
   if (blocked) return { ok: false, error: blocked };
   // 역할이 바뀌면 단계도 새 역할의 기본 단계로 바뀐다(0-J J2 · J3 — 직책은 표시용, 권한은 단계). 역할 · 단계 저장이 한 거래다.
   const changed = await applyMembershipChange({
@@ -243,7 +242,7 @@ export async function setMemberRole(membershipId: string, role: string, expected
 
 /**
  * 로그인 잠금 풀기(2026-12-02) — 같은 계정 10번 틀려 잠긴 사람(`auth_account_locks`). 사용자 관리 권한(`user.manage`) + 대상
- * 조직 확인 + 보호 대상 게이트는 다른 변경과 같다. 대상은 활성 · 정지 멤버만, 다른 조직에도 속한 사람은 이 조직 대표급만.
+ * 조직 확인 + 보호 대상 게이트는 다른 변경과 같다. 대상은 활성 · 정지 멤버만, 다른 조직에도 속한 사람은 이 조직 어드민 단계만(J3c).
  * 잠금은 이메일(해시) 기준이라 인증 이메일을 읽어 푼다. 누가 풀었는지는
  * `auth_account_locks.unlocked_by` 와 사용자 변경 기록(`member.login_unlock`)에 남는다. 잠겨 있지 않았으면 `not_locked`.
  */
@@ -257,10 +256,10 @@ export async function unlockMemberLogin(membershipId: string): Promise<ActionRes
   if (ctx.membership.status !== "active" && ctx.membership.status !== "suspended") return { ok: false, error: "invalid_member" };
   const blocked = await guardProtectedTarget(ctx);
   if (blocked) return { ok: false, error: blocked };
-  // 잠금은 계정(이메일) 하나라 다른 조직에도 걸린다 — 다른 조직에도 속한 사람은 이 조직 대표급만 푼다.
+  // 잠금은 계정(이메일) 하나라 다른 조직에도 걸린다 — 다른 조직에도 속한 사람은 이 조직 어드민 단계만 푼다(J3c).
   const otherOrgs = await countOtherOrgMemberships(ctx.membership, false);
   if (otherOrgs === null) return { ok: false, error: "save_failed" };
-  if (otherOrgs > 0 && !(await isTopAdminInOrg(ctx.actorUserId, ctx.membership.organization_id))) {
+  if (otherOrgs > 0 && !(await isAdminTierInOrg(ctx.actorUserId, ctx.membership.organization_id))) {
     return { ok: false, error: "protected_member" };
   }
 

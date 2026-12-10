@@ -1,6 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
-import type { Capability } from "@/config/capabilities";
+import type { Capability, OrgTier } from "@/config/capabilities";
 import { FEATURE_KEYS, type FeatureKey } from "@/config/features";
 import { defaultBottomNavTabIds } from "@/config/navigation";
 import type { AppMode } from "@/config/routes";
@@ -55,6 +55,11 @@ export type SessionUser = {
    * 설계: `docs/engineering/17-appendix/17e-0G.md` §5
    */
   platformOperator: boolean;
+  /**
+   * 이 회사 멤버십의 **단계**(0-J J3c) — 어드민만 하는 일(권한 표 · 급여 결재자 · 본인 계좌 확정 · 로그 IP 보기 등)은 역할 이름이 아니라
+   * 이 값으로 본다(`isOrgAdminTier(session.user)`). 지원 보기 세션은 멤버십이 없어 null — 어드민 전용 읽기가 열리지 않는다(R-J23).
+   */
+  orgTier: OrgTier | null;
   preferredMode: AppMode;
   bottomNavTabs: string[];
   // 일일 보고서 생성기용 사용자별 오버라이드. 역할 확인과 결합됨
@@ -135,6 +140,7 @@ export const mockSession: AppSession = {
     preferredLanguage: "ko",
     role: "office_admin",
     platformOperator: false,
+    orgTier: "admin",
     preferredMode: "admin",
     bottomNavTabs: [...defaultBottomNavTabIds],
     canGenerateReport: true,
@@ -299,6 +305,7 @@ export const getCurrentAppSession = cache(
         preferredLanguage: profile.preferred_language,
         role,
         platformOperator,
+        orgTier: asOrgTier(membership.tier),
         // 기본 도착 화면(현장 역할 → mobile, admin 에도 접근 가능하더라도).
         preferredMode: defaultsToAdminSurface(role) ? "admin" : "mobile",
         bottomNavTabs,
@@ -366,6 +373,8 @@ async function buildSupportSession(
       preferredLanguage: profile.preferred_language,
       role,
       platformOperator: true,
+      // 지원 보기는 그 회사 멤버십이 없다 — 단계 없음(어드민 전용 판정은 모두 false, R-J23).
+      orgTier: null,
       preferredMode: "admin",
       bottomNavTabs:
         Array.isArray(profile.bottom_nav_tabs) && profile.bottom_nav_tabs.length > 0

@@ -63,11 +63,83 @@ beforeEach(() => {
 });
 
 describe("approveLeaveRequestForApprover", () => {
-  it("M6 — 자기 신청은 승인할 수 없다", async () => {
+  it("M6 — 자기 신청은 다른 결재자가 있으면 승인할 수 없다(DB 함수가 not_sole → self_approval)", async () => {
     const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
-    fake.tables.annual_leave_requests = [request({ user_id: APPROVER })];
-    expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "self_approval" });
+    rpcResults = ["not_sole"];
+    expect(await approveLeaveRequestForApprover(session(APPLICANT), "req-1")).toEqual({ ok: false, error: "self_approval" });
+    // 자기 신청은 일반 승인 함수를 절대 부르지 않는다 — 어드민 혼자 함수만.
+    expect(fake.rpcCalls.map((c) => c.name)).toEqual(["approve_annual_leave_request_sole_admin"]);
+    expect(fake.tables.annual_leave_requests[0].status).toBe("requested");
+  });
+
+  it("M6 — 신청자가 승인 권한이 없으면(not_approver) 역시 self_approval", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    rpcResults = ["not_approver"];
+    expect(await approveLeaveRequestForApprover(session(APPLICANT), "req-1")).toEqual({ ok: false, error: "self_approval" });
+  });
+
+  it("0-J J3c — 어드민 혼자인 회사의 자기 신청은 혼자 함수로 승인되고 soleAdminSelf 를 돌려준다", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    rpcResults = ["ok"];
+    expect(await approveLeaveRequestForApprover(session(APPLICANT), "req-1")).toEqual({ ok: true, soleAdminSelf: true });
+    expect(fake.rpcCalls).toHaveLength(1);
+    expect(fake.rpcCalls[0]).toMatchObject({
+      name: "approve_annual_leave_request_sole_admin",
+      args: { p_organization_id: ORG, p_request_id: "req-1", p_actor_user_id: APPLICANT, p_expected_used_days: 0 },
+    });
+  });
+
+  it("0-J J3c — 자기 신청은 혼자 함수가 없으면(마이그레이션 전) 예전 방식으로 승인하지 않는다(닫힌 쪽)", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    const base = client();
+    const missing = {
+      ...base,
+      rpc: async (name: string, args: unknown) => {
+        fake.rpcCalls.push({ name, args });
+        return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } };
+      },
+    };
+    const svc = await import("@/lib/supabase/service");
+    const spy = vi.spyOn(svc, "getSupabaseServiceClient").mockReturnValue(missing as never);
+    const result = await approveLeaveRequestForApprover(session(APPLICANT), "req-1");
+    spy.mockRestore();
+    expect(result.ok).toBe(false);
+    expect(fake.rpcCalls.map((c) => c.name)).toEqual(["approve_annual_leave_request_sole_admin"]);
+    expect(fake.tables.annual_leave_requests[0].status).toBe("requested");
+  });
+
+  // 제출 때 자동 본인 승인 — 다른 승인 조건(시급 제외 · 기준 잔여 · 잔여 초과)에 걸리면 함수까지 가지 않고 대기 그대로.
+  it.each([
+    ["승인 조건 모두 통과 · 함수 ok", {}, ["ok"], true, null, 1],
+    ["다른 결재자 있음 · 함수 not_sole", {}, ["not_sole"], false, "not_sole", 1],
+    ["시급 직원(역할 part_time_staff)", { role: "part_time_staff" }, [], false, "hourly_excluded", 0],
+    ["기준 잔여 없음", { noBaseline: true }, [], false, "baseline_required", 0],
+    ["잔여 초과(10일 > 5일)", { days: 10 }, [], false, "over_balance", 0],
+  ] as const)("trySoleAdminSelfApproval — %s", async (_label, opts, results, approved, reason, calls) => {
+    const { trySoleAdminSelfApproval } = await import("../annual-leave-approvals-server");
+    const o = opts as { role?: string; noBaseline?: boolean; days?: number };
+    if (o.role) fake.tables.memberships[0].role = o.role;
+    if (o.noBaseline) fake.tables.annual_leave_baselines = [];
+    if (o.days) {
+      fake.tables.annual_leave_requests[0].days_count = o.days;
+      fake.tables.annual_leave_requests[0].end_date = "2026-11-29";
+    }
+    rpcResults = [...results];
+    const svc = await import("@/lib/supabase/service");
+    const result = await trySoleAdminSelfApproval(svc.getSupabaseServiceClient(), ORG, "req-1", APPLICANT);
+    expect(result.approved).toBe(approved);
+    expect(result.reason).toBe(reason);
+    expect(fake.rpcCalls).toHaveLength(calls);
+  });
+
+  it("수정 1차 — 대신 신청(낸 사람 ≠ 신청자)은 함수까지 가지 않고 대기 그대로", async () => {
+    const { trySoleAdminSelfApproval } = await import("../annual-leave-approvals-server");
+    rpcResults = ["ok"];
+    const svc = await import("@/lib/supabase/service");
+    const result = await trySoleAdminSelfApproval(svc.getSupabaseServiceClient(), ORG, "req-1", APPROVER);
+    expect(result).toEqual({ approved: false, reason: "not_self" });
     expect(fake.rpcCalls).toHaveLength(0);
+    expect(fake.tables.annual_leave_requests[0].status).toBe("requested");
   });
 
   it("잔여 안이면 사유 없이 한 거래 승인 함수를 부른다(사용 합 · 도장 칸 같이)", async () => {
@@ -80,7 +152,7 @@ describe("approveLeaveRequestForApprover", () => {
           p_organization_id: ORG,
           p_request_id: "req-1",
           p_actor_user_id: APPROVER,
-          p_approved_role: "senior_managing_director",
+          p_approved_role: null,
           p_override_reason: null,
           p_expected_used_days: 0,
         },
@@ -140,7 +212,7 @@ describe("approveLeaveRequestForApprover", () => {
     const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
     caps.value = ["leave.approve"];
     expect(await approveLeaveRequestForApprover(session("dev-1"), "req-1")).toEqual({ ok: true });
-    expect(fake.rpcCalls[0].args).toMatchObject({ p_approved_role: "senior_managing_director" });
+    expect(fake.rpcCalls[0].args).toMatchObject({ p_approved_role: null });
   });
 });
 

@@ -1,4 +1,3 @@
-import type { Role } from "@/config/roles";
 import type { PrepRow, PrepTotals } from "@/lib/payroll-prep";
 import type { Payday } from "@/lib/payroll-settings-rules";
 
@@ -41,17 +40,17 @@ export function currentSlot(status: PayrollRoundStatus): ApprovalSlot | null {
 
 /**
  * 이 회차를 결재 요청한 사람은 사장(마지막) 칸을 찍지 못한다 — 요청한 사람이 혼자 지급까지 열지 못하게.
- * **예외: 조직 대표(`owner`)** — 작은 회사는 대표 혼자 급여를 맡기도 하고, 대표는 최종 책임자다(계좌 same_person 의
- * 대표 예외와 같은 기준, 2026-12-02 리드 검토). 전무 · 플랫폼 개발자 · 급여 담당은 예외 없음.
+ * **예외: 그 회사 어드민 단계**(0-J J3c — 예전 「조직 대표(owner)」 예외를 단계로 바꿈, 「대표 역할 없음」 2026-12-10). 계좌 same_person 의
+ * 예외와 같은 기준. 호출부가 `isOrgAdminTier(...)` 로 넘긴다(지원 보기는 false).
  * 같은 사람이 전무 · 사장 두 칸을 맡지 못하는 규칙(same_approver)은 설정 저장에서 따로 지킨다.
  */
 export function requesterBlockedFromSlot(
   slot: ApprovalSlot,
   requestedBy: string | null | undefined,
   actorId: string,
-  actorRole: Role,
+  actorAdminTier: boolean,
 ): boolean {
-  return slot === "president" && Boolean(requestedBy) && requestedBy === actorId && actorRole !== "owner";
+  return slot === "president" && Boolean(requestedBy) && requestedBy === actorId && !actorAdminTier;
 }
 
 /**

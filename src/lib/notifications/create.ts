@@ -277,6 +277,7 @@ export async function createImportantAnnouncementNotifications(
     .eq("organization_id", params.organizationId)
     .eq("status", "active");
   if (params.targetScope === "roles" && params.targetRoles.length > 0) {
+    // 읽기 권한 — J4: 공지 대상은 아직 역할 이름(target_roles). J4 에서 팀 · 단계로 바꾼다.
     membershipQuery = membershipQuery.in("role", params.targetRoles);
   }
 

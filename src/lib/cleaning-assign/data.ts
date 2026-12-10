@@ -54,24 +54,49 @@ export type FieldMember = {
   name: string;
   role: string;
   phone: string;
+  /** 소속 팀 종류가 현장(`teams.kind = field`)인가 — 근무 유형(17f §3-5). 「미신청」 목록 기준(0-J J3c, R-J14). */
+  fieldTeam: boolean;
 };
+
+/**
+ * 청소 「미신청」 판정 — **이 한 곳만**(0-J J3c, R-J14 승인 2026-12-10). 신청하지 않은 사람 중 **소속 팀 종류가 현장**(`teams.kind = field`,
+ * 근무 유형 17f §3-5)인 사람만. 예전엔 역할(아르바이트 · 스태프 · 현장 관리자)로 골랐다. **팀이 없는 멤버는 넣지 않는다.**
+ * 근무 형태(정직원 · 아르바이트, J3d)는 보지 않는다 — 「청소를 하러 나가는 사람인가」는 팀 종류가 정한다.
+ */
+export function isNotApplied(person: { applied: boolean; fieldTeam: boolean }): boolean {
+  return !person.applied && person.fieldTeam;
+}
 
 /** 현장 인원 = 권한 키 `cleaning.work` 를 단계로 받는 활성 멤버(청소 화면의 담당자 목록과 같은 기준, 0-J J3). */
 export async function loadFieldMembers(supabase: Client, organizationId: string): Promise<FieldMember[]> {
   const memberships = await supabase
     .from("memberships")
-    .select("user_id, role")
+    .select("user_id, role, team_id")
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .in("tier", tiersWithCapability("cleaning.work"));
   if (memberships.error) throw new Error(memberships.error.message);
   const rows = memberships.data ?? [];
   if (rows.length === 0) return [];
-  const profiles = await supabase.from("profiles").select("id, name, phone_number").in("id", rows.map((row) => row.user_id));
+  const teamIds = [...new Set(rows.map((row) => row.team_id).filter((id): id is string => Boolean(id)))];
+  const [profiles, teams] = await Promise.all([
+    supabase.from("profiles").select("id, name, phone_number").in("id", rows.map((row) => row.user_id)),
+    teamIds.length
+      ? supabase.from("teams").select("id, kind").eq("organization_id", organizationId).in("id", teamIds)
+      : Promise.resolve({ data: [] as { id: string; kind: string }[], error: null }),
+  ]);
   if (profiles.error) throw new Error(profiles.error.message);
+  if (teams.error) throw new Error(teams.error.message);
   const byId = new Map((profiles.data ?? []).map((row) => [row.id, row]));
+  const fieldTeams = new Set((teams.data ?? []).filter((team) => team.kind === "field").map((team) => team.id));
   return rows
-    .map((row) => ({ userId: row.user_id, role: row.role as string, name: byId.get(row.user_id)?.name ?? "—", phone: byId.get(row.user_id)?.phone_number ?? "" }))
+    .map((row) => ({
+      userId: row.user_id,
+      role: row.role as string,
+      name: byId.get(row.user_id)?.name ?? "—",
+      phone: byId.get(row.user_id)?.phone_number ?? "",
+      fieldTeam: Boolean(row.team_id && fieldTeams.has(row.team_id)),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 }
 
@@ -361,6 +386,11 @@ export type BoardPerson = {
   userId: string;
   name: string;
   role: string;
+  /**
+   * 「미신청」 목록에 넣나 — **서버가 여기(`isNotApplied`) 한 곳에서만** 정한다(0-J J3c, R-J14). 화면(`assign-day-board.tsx`)은 이 값만 보고
+   * 역할 · 팀을 다시 보지 않는다.
+   */
+  notApplied: boolean;
   phone: string;
   applied: boolean;
   source: "self" | "admin" | null;
@@ -544,7 +574,8 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
   }
 
   const people: BoardPerson[] = allIds.map((userId) => {
-    const member = memberById.get(userId) ?? { name: nameOf(userId) ?? "—", phone: "", role: "part_time_staff", userId };
+    // 현장 인원 목록 밖(신청만 남은 사람 등)은 소속 팀을 모른다 — 팀 없음과 같이 「미신청」에서 뺀다(R-J14).
+    const member = memberById.get(userId) ?? { name: nameOf(userId) ?? "—", phone: "", role: "part_time_staff", userId, fieldTeam: false };
     const app = appByUser.get(userId) ?? null;
     const profile = profileOf(profiles, userId);
     const counts = traineeByUser(userId);
@@ -568,6 +599,7 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
       phone: member.phone,
       priority: profile.priority,
       role: member.role,
+      notApplied: isNotApplied({ applied: Boolean(app), fieldTeam: member.fieldTeam }),
       rooms: mine
         .map((row) => ({ propertyName: row.propertyName, roomKey: row.roomKey, roomLabel: row.roomLabel, withOthers: (byRoom.get(row.roomKey)?.length ?? 1) - 1 }))
         .sort(compareAssignRooms),
@@ -592,7 +624,7 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
     counts: {
       applied: applied.length,
       assigned: applied.filter((p) => p.rooms.length > 0).length,
-      notApplied: people.filter((p) => !p.applied && members.some((m) => m.userId === p.userId)).length,
+      notApplied: people.filter((p) => p.notApplied).length,
       open: activeRooms.filter((room) => isOpenRoom(room, room.people.length)).length,
       rooms: activeRooms.length,
       waiting: applied.filter((p) => p.rooms.length === 0).length,

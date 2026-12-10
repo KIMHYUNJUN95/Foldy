@@ -14,6 +14,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { canWriteOpsCalendar } from "@/lib/ops-admin";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 
 // Admin · 설정 › 급여 — 회사 이름 · 지급일 · 결재자 · 雇用保険 요율. 권한 `payroll.manage`(알바 급여 P1, docs/product/39 §3-C).
 export default async function AdminPayrollSettingsPage() {
@@ -78,7 +79,7 @@ export default async function AdminPayrollSettingsPage() {
           today={today}
           thisYear={Number(today.slice(0, 4))}
           locale={locale}
-          canEditApprovers={canChangePayrollApprovers(session.user.role)}
+          canEditApprovers={canChangePayrollApprovers(isOrgAdminTier(session.user))}
         />
       </div>
     </AdminShell>

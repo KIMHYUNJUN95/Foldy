@@ -109,7 +109,7 @@ describe("capability registry", () => {
 
   it("사용자 관리 위임은 그 회사 대표만 줄 수 있다(Q4 2026-12-08)", () => {
     // 위임받은 사람이 다시 위임하면 권한이 무한히 번진다(2026-07-13 결정). 권한 카드가 이 규칙을
-    // 잃지 않도록 못박는다 — 대표(또는 그 회사 활성 멤버인 운영자)만 판정은 `canDelegateOwnerOnlyKeys`(user-management-gate · users-hardening 테스트).
+    // 잃지 않도록 못박는다 — 예전 판정 `canDelegateOwnerOnlyKeys` 는 0-J J3c 에서 지움(J3 로 개인 부여가 끊김) — 표시는 J6 까지 남는다.
     expect(CAPABILITIES["user.manage"].developerOnly).toBe(true);
   });
 

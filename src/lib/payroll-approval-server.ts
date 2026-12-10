@@ -1,6 +1,5 @@
 import "server-only";
 
-import type { Role } from "@/config/roles";
 import type { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
   currentSlot,
@@ -113,7 +112,7 @@ export async function loadPayrollRound(
   organizationId: string,
   ym: string,
   viewerId: string,
-  viewerRole: Role,
+  viewerAdminTier: boolean,
   org: Pick<OrgPayrollSettings, "senmuApproverId" | "presidentApproverId">,
   canApprove: boolean,
 ): Promise<LoadedRound> {
@@ -186,7 +185,7 @@ export async function loadPayrollRound(
   const turnId = slot === "senmu" ? senmuId : slot === "president" ? presidentId : null;
   const turnSlot: ApprovalSlot | null = slot && canApprove && turnId === viewerId ? slot : null;
   // 요청한 사람은 사장 칸을 못 찍는다(대표 제외) — 늘 실패할 단추 대신 안내 한 줄.
-  const myTurnBlockedRequester = Boolean(turnSlot && requesterBlockedFromSlot(turnSlot, row?.requested_by, viewerId, viewerRole));
+  const myTurnBlockedRequester = Boolean(turnSlot && requesterBlockedFromSlot(turnSlot, row?.requested_by, viewerId, viewerAdminTier));
   const myTurn: ApprovalSlot | null = myTurnBlockedRequester ? null : turnSlot;
   const lastReturn = roundEvents.find((e) => e.action === "return" || e.action === "revert") ?? null;
   // 마지막 돌려보내기 뒤에 다시 요청했으면 그 이유는 지난 일이다.

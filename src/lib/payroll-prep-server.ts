@@ -25,6 +25,7 @@ import { breakSecondsBySession } from "@/lib/attendance-pay-calculation";
 import { computePayrollKintai, type KintaiAudit } from "@/lib/payroll-kintai";
 import { loadMemberBanks } from "@/lib/payroll-bank-server";
 import { bankConfirmBlock, type MemberBank } from "@/lib/payroll-bank";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 
 /**
  * 알바 급여 P3 — 급여 준비 읽기(서버 전용, service role). PC 근태 › 급여 · 모바일 급여 준비가 같이 쓴다.
@@ -57,7 +58,7 @@ export type PayrollPrepData = {
    * 이체 목록 · 「계좌 바뀜」 확인에 쓴다. docs/product/39 §3-A
    */
   banks: Record<string, MemberBank>;
-  /** 줄마다 「확인함」 단추를 보일지 — 서버가 `bankConfirmBlock` 으로 계산한다(본인 계좌는 대표 계열만 · 바꾼 사람은 못 함). */
+  /** 줄마다 「확인함」 단추를 보일지 — 서버가 `bankConfirmBlock` 으로 계산한다(본인 계좌는 어드민 단계만 · 바꾼 사람은 못 함(어드민 단계 예외)). */
   bankConfirmable: Record<string, boolean>;
 };
 
@@ -151,7 +152,7 @@ export async function getPayrollPrep(session: AppSession, ym: string): Promise<P
   const payday = paydayFor(ym, org.payDay);
   const companyName = org.companyName;
   if (!canView || !payrollPrepAvailable(ym)) return { ...emptyData(ym, payday), companyName, canView, canManage, canApprove };
-  const { round, snapshot } = await loadPayrollRound(service, organizationId, ym, session.user.id, session.user.role, org, canApprove);
+  const { round, snapshot } = await loadPayrollRound(service, organizationId, ym, session.user.id, isOrgAdminTier(session.user), org, canApprove);
   const banksFor = async (rows: readonly PrepRow[]): Promise<Record<string, MemberBank>> =>
     canViewPayroll ? Object.fromEntries(await loadMemberBanks(service, organizationId, rows.map((r) => r.userId))) : {};
   // 확인 단추 — 권한 + 「바꾼 사람은 확인하지 못한다」(same_person, 2026-12-02).
@@ -160,7 +161,7 @@ export async function getPayrollPrep(session: AppSession, ym: string): Promise<P
       rows.map((r) => [
         r.userId,
         bankConfirmBlock({
-          role: session.user.role,
+          adminTier: isOrgAdminTier(session.user),
           viewerId: session.user.id,
           isSelf: r.userId === session.user.id,
           canManage,

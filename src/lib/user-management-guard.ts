@@ -1,45 +1,48 @@
 // 사용자 콘솔 변경 판정 — 순수 함수(서버 액션 · 화면이 같이 쓴다). DB 를 읽지 않는다.
-// 설계: docs/product/17-user-profile-directory.md → 「보호 대상 · 마지막 대표 · 삭제/비활성 범위」
+// 설계: docs/product/17-user-profile-directory.md → 「보호 대상 · 마지막 어드민 · 삭제/비활성 범위」
 
-import { isOrgTopAdmin, type Role } from "@/config/roles";
+import type { OrgTier } from "@/config/capabilities";
+import type { ActorRank } from "@/lib/user-management-gate";
 
-export type TargetLock = "top" | "tier" | null;
+/** 대상 계정의 보호 — 어드민 · 매니저 단계(또는 단계를 못 읽음)면 `"tier"`, 스태프 단계면 잠금 없음. */
+export type TargetLock = "tier" | null;
 
 /**
- * 대상 계정의 보호 등급 — 운영자도 회사 안에서는 멤버십 하나(0-G G-D1).
- * - `"top"`: 대표 · 전무(멤버십 역할) — 그 회사 대표급만 바꾼다(J-D1 「맨 위 한 사람」 표시가 생길 때까지 역할로 본다, J5).
- * - `"tier"`: 어드민 · 매니저 단계(0-J J-D3 순서 규칙) — 어드민 단계(또는 대표급)만 바꾼다. 매니저는 스태프 단계까지만.
+ * 대상 계정의 보호 등급(0-J J3c — 역할 이름은 보지 않는다, 「대표 역할 없음」 2026-12-10). 운영자도 회사 안에서는 멤버십 하나(0-G G-D1).
+ * tier 가 비어 있거나 모르는 값이면(J3 전 · 읽기 누락) 닫는 쪽 — 어드민만 바꾼다.
  */
-export function targetLock(target: { role: string; tier?: string | null }): TargetLock {
-  if (isOrgTopAdmin(target.role as Role)) return "top";
-  // tier 가 비어 있으면(J3 전 · 읽기 누락) 닫는 쪽 — 어드민만 바꾼다.
+export function targetLock(target: { tier?: string | null }): TargetLock {
   return target.tier === "staff" ? null : "tier";
 }
 
 /**
- * 보호 대상을 바꿀 수 있는가. 대표급은 그 조직의 대표급만(0-G G-D4), 어드민 · 매니저 단계는 어드민 단계 이상만(0-J J-D3).
- * `user.manage` 만으로는 안 된다 — 매니저가 어드민을 정지 · 강등 · 삭제할 수 있으면 권한 상승이 된다.
+ * 보호 대상을 바꿀 수 있는가(행위자 순서 `actorRankInOrg`, 0-J J3c · J-D3). 어드민 · 매니저 단계 대상은 **어드민 단계만**(어드민은 다른
+ * 어드민도 바꾼다, 매니저는 같은 매니저도 못 바꾼다). 스태프 단계는 잠금 없음(`user.manage` 는 따로 본다).
+ * 매니저가 어드민을 정지 · 강등 · 삭제할 수 있으면 권한 상승이 된다.
  */
-export function canChangeTarget(actor: { topAdminInOrg: boolean; adminTier?: boolean }, lock: TargetLock): boolean {
-  if (lock === "top") return actor.topAdminInOrg;
-  if (lock === "tier") return actor.topAdminInOrg || Boolean(actor.adminTier);
+export function canChangeTarget(actor: ActorRank | null, lock: TargetLock): boolean {
+  if (lock === "tier") return actor === "admin";
   return true;
 }
 
 /**
- * 이 변경이 조직의 마지막 활성 owner 를 없애는가. `activeOwnerCount` 는 대상 자신을 포함한 그 조직의 활성 owner 수.
- * 역할을 owner 가 아닌 것으로 바꾸거나, 활성이 아닌 상태로 바꾸거나, 삭제하면 owner 가 하나 줄어든다.
+ * 이 변경이 조직의 마지막 **실제** 어드민을 없애는가 — DB 트리거 `enforce_last_active_owner`(202612150101 J3c)와 같은 규칙.
+ * 남은 활성 어드민 단계 멤버 가운데 활성 플랫폼 운영자가 아닌 사람이 0 이 되면 막는다(운영자는 회사 안에서 멤버십 하나 — G-D1, 수에 넣지 않는다).
+ * 「변경」 = 단계가 어드민에서 내려감(역할을 바꾸면 새 역할의 기본 단계) · 활성이 아닌 상태로 바꿈(정지 · 제외) · 삭제(탈퇴 포함).
+ * `activeNonOperatorAdminCount` 는 대상 자신을 포함한(대상이 운영자가 아니면) 그 조직의 활성 · 운영자 아닌 어드민 단계 수.
+ * 이름의 「owner」는 DB 오류 코드 `last_owner` 와 맞춘 옛 이름이다(화면 문구는 「마지막 어드민」).
  */
 export function removesLastOwner(input: {
-  target: { role: string; status: string };
-  change: { role?: string; status?: string; delete?: boolean };
-  activeOwnerCount: number;
+  target: { tier: string | null; status: string; platformOperator: boolean };
+  change: { tier?: OrgTier; status?: string; delete?: boolean };
+  activeNonOperatorAdminCount: number;
 }): boolean {
-  if (input.target.role !== "owner" || input.target.status !== "active") return false;
+  if (input.target.tier !== "admin" || input.target.status !== "active") return false;
   const { change } = input;
-  const staysOwner = !change.delete && (change.role ?? "owner") === "owner" && (change.status ?? "active") === "active";
-  if (staysOwner) return false;
-  return input.activeOwnerCount <= 1;
+  const staysAdmin = !change.delete && (change.tier ?? "admin") === "admin" && (change.status ?? "active") === "active";
+  if (staysAdmin) return false;
+  const remaining = input.activeNonOperatorAdminCount - (input.target.platformOperator ? 0 : 1);
+  return remaining <= 0;
 }
 
 /**

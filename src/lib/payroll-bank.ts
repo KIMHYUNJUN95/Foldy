@@ -7,7 +7,6 @@
  * - 보기: 본인 + `payroll.view`. 목록에선 끝 4자리만, 패널 · 이체 목록에선 전체.
  */
 
-import { isOrgTopAdmin, type Role } from "@/config/roles";
 
 export type BankAccountType = "ordinary" | "current";
 export const BANK_ACCOUNT_TYPES: readonly BankAccountType[] = ["ordinary", "current"];
@@ -55,18 +54,18 @@ export function usableAccount(bank: MemberBank): BankAccount | null {
 }
 
 /**
- * 확인 단추 판정 + 「바꾼 사람은 확인하지 못한다」(same_person). 예외는 조직의 대표(`owner`) 한 명뿐 —
- * 대표가 직접 바꾼 것만 대표가 확인할 수 있다(대표 계좌는 대표만 확인하는 규칙 2026-11-26). 전무 · 플랫폼 개발자는 예외 없음.
+ * 확인 단추 판정 + 「바꾼 사람은 확인하지 못한다」(same_person). 예외는 그 회사 **어드민 단계**(0-J J3c — 예전 「조직 대표(owner)」 예외를
+ * 단계로 바꿈, 「대표 역할 없음」 2026-12-10). `adminTier` 는 호출부가 `isOrgAdminTier(...)` 로 넘긴다(지원 보기는 false).
  */
 export function bankConfirmBlock(input: {
-  role: Role;
+  adminTier: boolean;
   viewerId: string;
   isSelf: boolean;
   canManage: boolean;
   pendingChangedBy: string | null;
 }): "forbidden" | "same_person" | null {
   if (!canConfirmBank(input)) return "forbidden";
-  if (input.pendingChangedBy && input.pendingChangedBy === input.viewerId && input.role !== "owner") {
+  if (input.pendingChangedBy && input.pendingChangedBy === input.viewerId && !input.adminTier) {
     return "same_person";
   }
   return null;
@@ -135,8 +134,11 @@ export function isYuchoBank(bankName: string): boolean {
   return /ゆうちょ|ユウチョ|郵便貯金|유초|yucho|japan post/i.test(bankName.normalize("NFKC"));
 }
 
-/** 계좌 확정 판정 한 곳 — 서버 액션과 화면 단추가 같이 쓴다. 본인 계좌는 대표(owner 계열)만 확정한다(2026-11-26 사용자 결정). */
-export function canConfirmBank(input: { role: Role; isSelf: boolean; canManage: boolean }): boolean {
+/**
+ * 계좌 확정 판정 한 곳 — 서버 액션과 화면 단추가 같이 쓴다. 본인 계좌는 **어드민 단계**만 확정한다(2026-11-26 사용자 결정 「대표 계열만」을
+ * 0-J J3c 에서 단계로 바꿈 — 「대표 역할 없음」 2026-12-10).
+ */
+export function canConfirmBank(input: { adminTier: boolean; isSelf: boolean; canManage: boolean }): boolean {
   if (!input.canManage) return false;
-  return !input.isSelf || isOrgTopAdmin(input.role); // 0-G G1: 개발자 갈래 삭제(17e §5-1)
+  return !input.isSelf || input.adminTier;
 }

@@ -9,8 +9,8 @@ import {
 } from "@/lib/annual-leave-done-format";
 import type { Dictionary } from "@/lib/i18n";
 
-// 신청 완료 — 접수 · 승인 대기 · 확정 3단계. 승인은 승인자(부사장 · 대표) 중 한 명이면 되고 이 화면의 신청은 항상 방금 requested 상태라
-// 현재 단계는 「승인 대기」로 고정한다.
+// 신청 완료 — 접수 · 승인 대기 · 확정 3단계. 승인은 `leave.approve` 를 가진 사람 한 명이면 된다. 보통은 방금 requested 상태라
+// 현재 단계는 「승인 대기」. 어드민 혼자인 회사의 본인 신청은 제출과 함께 본인 승인으로 확정된다(0-J J3c) — 세 단계 모두 끝남으로 그린다.
 
 type LeaveCopy = Dictionary["leave"];
 type LeaveType = "annual" | "paid" | "special" | "other";
@@ -30,6 +30,7 @@ export function LeaveDone({
 }) {
   const requestNo = `LV-${request.id.slice(0, 8).toUpperCase()}`;
   const submittedAt = formatLeaveSubmittedAt(request.submittedAt ?? request.createdAt, lang);
+  const selfApproved = request.soleAdminSelfApproved;
 
   return (
     <div className="lv">
@@ -41,7 +42,7 @@ export function LeaveDone({
             </svg>
           </div>
           <h1>{c.doneT}</h1>
-          <p className="lvd-sub">{c.doneS}</p>
+          <p className="lvd-sub">{selfApproved ? c.doneSoleAdminS : c.doneS}</p>
           <div className="lvd-rows">
             <div className="lvd-row">
               <span>{c.rType}</span>
@@ -75,17 +76,17 @@ export function LeaveDone({
                 <small>{submittedAt}</small>
               </div>
             </li>
-            <li className="lvd-step is-now">
+            <li className={selfApproved ? "lvd-step is-done" : "lvd-step is-now"}>
               <i className="lvd-dot" />
               <div>
                 <b>
                   {c.ap2}
-                  <span className="now">{c.nowStep}</span>
+                  {selfApproved ? null : <span className="now">{c.nowStep}</span>}
                 </b>
-                <small>{c.ap2s}</small>
+                <small>{selfApproved ? c.ap2SoleAdmin : c.ap2s}</small>
               </div>
             </li>
-            <li className="lvd-step is-later">
+            <li className={selfApproved ? "lvd-step is-done" : "lvd-step is-later"}>
               <i className="lvd-dot" />
               <div>
                 <b>{c.ap3}</b>

@@ -29,15 +29,6 @@ export const adminWebRoles = [
 ] as const satisfies readonly Role[];
 
 /**
- * 최상위 조직 관리자 — `owner` 와 `senior_managing_director`(전무)는 완전히 동등하게 취급한다
- * (모든 권한). 앱 코드의 owner 게이트가 전무도 같은 방식으로 포함할 수 있게 하는 단일 출처이며,
- * DB 가 `has_org_role` 로 하는 것과 동일(마이그레이션 202607130003 참고). 플랫폼 개발자는 별도로 처리한다.
- */
-export function isOrgTopAdmin(role: Role): boolean {
-  return role === "owner" || role === "senior_managing_director";
-}
-
-/**
  * 게시판 글 고정 · 고정 해제 — 게시판 관리 권한(`board.manage`)만(2026-11-25 사용자 결정: 알바 작성자는 자기 글도 고정 못 한다).
  * 글쓰기 · 글 수정 · 고정 버튼 · 화면 표시가 모두 이 판정 하나를 쓴다.
  * 0-J J3(2026-12-10): 역할이 아니라 단계 권한 키로 — 어드민 · 매니저 단계(17f §3-1 「공지 · 게시판」). 서버가 세션
@@ -147,16 +138,3 @@ export const roleToInviteCategory: Partial<Record<OrganizationRole, InviteCatego
   owner: "owner",
 };
 
-/**
- * `office_admin`(소유자 제외)이 다른 사람에게 부여할 수 있는 역할 — 수동 역할 변경
- * (`src/actions/users.ts`) 또는 초대 코드 생성(`src/app/admin/settings/actions.ts`)을 통해서.
- * `owner` 와 `office_admin` 자신은 일부러 제외했다: office_admin 이상의 접근은 두 흐름 모두에서
- * `owner`/`developer_super_admin` 만 부여할 수 있다. 두 집행 지점이
- * 어긋나지 않도록 하는 단일 출처.
- */
-export const officeAdminAssignableRoles = [
-  "cs_staff",
-  "field_manager",
-  "staff",
-  "part_time_staff",
-] as const satisfies readonly OrganizationRole[];

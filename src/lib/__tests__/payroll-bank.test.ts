@@ -78,28 +78,20 @@ describe("usableAccount — 이체는 확인된 계좌만(2026-12-02)", () => {
 describe("bankConfirmBlock — 바꾼 사람은 확인하지 못한다", () => {
   const input = { viewerId: "u-admin", isSelf: false, canManage: true, pendingChangedBy: null as string | null };
   it("권한 없음 → forbidden", () => {
-    expect(bankConfirmBlock({ ...input, role: "office_admin", canManage: false })).toBe("forbidden");
+    expect(bankConfirmBlock({ ...input, adminTier: false, canManage: false })).toBe("forbidden");
   });
   it("남이 바꾼 것 → 확인 가능", () => {
-    expect(bankConfirmBlock({ ...input, role: "office_admin", pendingChangedBy: "u-staff" })).toBeNull();
+    expect(bankConfirmBlock({ ...input, adminTier: false, pendingChangedBy: "u-staff" })).toBeNull();
   });
-  it("내가 바꾼 남의 계좌 → same_person", () => {
-    expect(bankConfirmBlock({ ...input, role: "office_admin", pendingChangedBy: "u-admin" })).toBe("same_person");
+  it("내가 바꾼 남의 계좌 → same_person(어드민 단계가 아닐 때)", () => {
+    expect(bankConfirmBlock({ ...input, adminTier: false, pendingChangedBy: "u-admin" })).toBe("same_person");
   });
-  it("대표(owner)만 자기가 바꾼 것도 확인 가능(대표 계좌는 대표만 확인 규칙과 맞춤)", () => {
-    expect(bankConfirmBlock({ ...input, role: "owner", pendingChangedBy: "u-admin" })).toBeNull();
-    expect(bankConfirmBlock({ ...input, role: "owner", isSelf: true, pendingChangedBy: "u-admin" })).toBeNull();
+  it("어드민 단계는 자기가 바꾼 것도 확인 가능(0-J J3c — 예전 「대표만」을 단계로)", () => {
+    expect(bankConfirmBlock({ ...input, adminTier: true, pendingChangedBy: "u-admin" })).toBeNull();
+    expect(bankConfirmBlock({ ...input, adminTier: true, isSelf: true, pendingChangedBy: "u-admin" })).toBeNull();
   });
-  it("전무는 자기가 바꾼 것을 확인 못 함(예외 없음)", () => {
-    const role = "senior_managing_director" as const;
-    expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-admin" })).toBe("same_person");
-    expect(bankConfirmBlock({ ...input, role, isSelf: true, pendingChangedBy: "u-admin" })).toBe("same_person");
-    expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-other" })).toBeNull();
-  });
-  it("역할 이름 developer_super_admin 은 대표급이 아니다 — 본인 계좌는 forbidden(0-G G1)", () => {
-    const role = "developer_super_admin" as const;
-    expect(bankConfirmBlock({ ...input, role, pendingChangedBy: "u-admin" })).toBe("same_person");
-    expect(bankConfirmBlock({ ...input, role, isSelf: true, pendingChangedBy: "u-admin" })).toBe("forbidden");
+  it("어드민 단계가 아니면 본인 계좌는 forbidden", () => {
+    expect(bankConfirmBlock({ ...input, adminTier: false, isSelf: true, pendingChangedBy: "u-admin" })).toBe("forbidden");
   });
 });
 
@@ -122,16 +114,14 @@ describe("isYuchoBank", () => {
   });
 });
 
-describe("canConfirmBank — 본인 계좌 확정은 대표(owner 계열)만", () => {
+describe("canConfirmBank — 본인 계좌 확정은 그 회사 어드민 단계만(0-J J3c)", () => {
   it("남의 계좌는 payroll.manage 만 있으면 확정", () => {
-    expect(canConfirmBank({ role: "office_admin", isSelf: false, canManage: true })).toBe(true);
-    expect(canConfirmBank({ role: "office_admin", isSelf: false, canManage: false })).toBe(false);
+    expect(canConfirmBank({ adminTier: false, isSelf: false, canManage: true })).toBe(true);
+    expect(canConfirmBank({ adminTier: false, isSelf: false, canManage: false })).toBe(false);
   });
-  it("본인 계좌는 owner · 전무만", () => {
-    expect(canConfirmBank({ role: "office_admin", isSelf: true, canManage: true })).toBe(false);
-    expect(canConfirmBank({ role: "owner", isSelf: true, canManage: true })).toBe(true);
-    expect(canConfirmBank({ role: "senior_managing_director", isSelf: true, canManage: true })).toBe(true);
-    expect(canConfirmBank({ role: "developer_super_admin", isSelf: true, canManage: true })).toBe(false); // 0-G G1 — 개발자 갈래 삭제
-    expect(canConfirmBank({ role: "owner", isSelf: true, canManage: false })).toBe(false);
+  it("본인 계좌는 어드민 단계만, payroll.manage 도 있어야 한다", () => {
+    expect(canConfirmBank({ adminTier: false, isSelf: true, canManage: true })).toBe(false);
+    expect(canConfirmBank({ adminTier: true, isSelf: true, canManage: true })).toBe(true);
+    expect(canConfirmBank({ adminTier: true, isSelf: true, canManage: false })).toBe(false);
   });
 });

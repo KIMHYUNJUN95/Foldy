@@ -214,6 +214,9 @@ capabilities 의 키를 부여 상태로) ② 화면 문 — `/admin/users` · `
 **G2(2026-12-09):** 권한 표(개인 부여 · 차단) · 보호 대상(대표급) 변경 · 모든 역할 지정 · 다른 회사에도 속한 사람 잠금 풀기의 문도
 `actsAsOrgTopAdmin({ orgRole, platformOperator })` 로 넓혔다 — 그 회사 대표 · 전무 **또는 그 회사 활성 멤버인 운영자**. 서버는
 `actorActsAsTopAdminInOrg`(`readActorInOrg` 가 `memberships` · `platform_admins.is_active` 를 다시 읽음), 화면은 세션 값으로 같은 함수.
+**→ J3c(2026-12-10)에서 바뀜:** 대표 역할이 없어져 「맨 위」 = 어드민 단계. 권한 표 · 다른 회사에도 속한 사람 잠금 풀기 등 어드민 전용
+권한은 `isOrgAdminTier` = **어드민 단계 && 운영자 아님**(운영자는 회사 밖 사람이라 어드민 전용 권한 없음). 누가 누구를 바꾸나의 순서
+`actorRankInOrg`(어드민 > 매니저 > 스태프, 그 회사 멤버인 운영자 = 어드민)는 사람 관리 순서라 따로 — 순서 ≠ 권한(17f §5 「J3c 결과」).
 
 **`user.manage` 는 대표급 · 개발자 계정에 닿지 않는다(2026-10-19).** 위임받은 사람이 owner · 전무를
 정지 · 강등 · 삭제할 수 있으면 위임이 곧 권한 상승이다. 사용자 콘솔의 모든 변경 액션은
@@ -485,6 +488,7 @@ using (has_capability(organization_id, (select auth.uid()), 'job_application.rea
 관리 권한: `owner` · `senior_managing_director` · `developer_super_admin`(현재와 동일).
 
 **키에 따라 부여 자격이 더 좁을 수 있다 — `developerOnly`(이름은 옛것, 뜻은 「그 회사 대표 또는 활성 멤버인 운영자만」 — Q4 2026-12-08 · G1 항목 9).**
+**0-J J3c(2026-12-10): 대표 역할 없음 — 맨 위 = 어드민 단계(`actorRankInOrg` · `isOrgAdminTier`), 마지막 어드민 보호는 단계 기준(17f §5 「J3c 결과」).** **아래 판정 함수 `canDelegateOwnerOnlyKeys` · `actorCanDelegateOwnerOnlyKeysInOrg` 는 지웠다 — J3 로 개인 부여가 판정에서 끊겨 부르는 곳이 없었다(기록용으로 남김).**
 판정: 순수 함수 `canDelegateOwnerOnlyKeys({ orgRole, platformOperator })`(`src/lib/user-management-gate.ts`) 하나 — 그 회사 대표(owner),
 또는 그 회사 활성 멤버인 플랫폼 운영자(0-G G1 항목 9, 2026-12-09). 서버 `actorCanDelegateOwnerOnlyKeysInOrg`(`src/actions/users.ts`
 부여 · 회수, 대상 회사 = 세션 회사, 멤버십 · `platform_admins` 를 DB 에서 다시 읽음) · 화면(`user-management-data.ts`)이 같은 함수.

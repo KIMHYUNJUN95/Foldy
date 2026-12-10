@@ -95,6 +95,7 @@ async function canReadAnnouncementImages(
   const row = data as AnnouncementAccessRow | null;
   if (!row) return caps.includes("announcement.create");
   if (row.status === "published") {
+    // 읽기 권한 — J4: 게시 중 공지의 대상 판정은 아직 역할 이름(target_roles). J4 에서 팀 · 단계로 바꾼다.
     const roles = new Map([[organizationId, session.user.role as OrganizationRole]]);
     if (filterAnnouncementsByTargetVisibility([row], roles).length > 0) return true;
     return caps.includes("announcement.create") || caps.includes("announcement.manage");

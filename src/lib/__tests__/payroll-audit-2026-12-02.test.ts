@@ -4,11 +4,9 @@ import { canChangePayrollApprovers } from "@/lib/payroll-settings-rules";
 
 // 알바 급여 점검 수정(2026-12-02) — 결재자 설정 권한 · 「내 결재 취소」 칸 · 요청자 사장 칸 막기.
 describe("canChangePayrollApprovers", () => {
-  it("조직 대표(owner)만 결재자를 바꾼다 — 전무 · 플랫폼 개발자도 안 됨", () => {
-    expect(canChangePayrollApprovers("owner")).toBe(true);
-    for (const role of ["senior_managing_director", "developer_super_admin", "office_admin", "cs_staff", "field_manager", "staff", "part_time_staff"] as const) {
-      expect(canChangePayrollApprovers(role)).toBe(false);
-    }
+  it("그 회사 어드민 단계만 결재자를 바꾼다(0-J J3c — 예전 「대표만」, 대표 역할 없음)", () => {
+    expect(canChangePayrollApprovers(true)).toBe(true);
+    expect(canChangePayrollApprovers(false)).toBe(false);
   });
 });
 
@@ -31,13 +29,11 @@ describe("undoableSlot", () => {
 
 describe("requesterBlockedFromSlot", () => {
   it("결재를 요청한 사람은 사장 칸을 찍지 못한다", () => {
-    expect(requesterBlockedFromSlot("president", "u1", "u1", "office_admin")).toBe(true);
-    expect(requesterBlockedFromSlot("president", "u1", "u2", "office_admin")).toBe(false);
-    expect(requesterBlockedFromSlot("senmu", "u1", "u1", "office_admin")).toBe(false);
-    expect(requesterBlockedFromSlot("president", null, "u1", "office_admin")).toBe(false);
-    // 대표는 예외 — 요청하고 사장 칸도 찍을 수 있다(최종 책임자). 전무 · 플랫폼 개발자는 예외 없음.
-    expect(requesterBlockedFromSlot("president", "u1", "u1", "owner")).toBe(false);
-    expect(requesterBlockedFromSlot("president", "u1", "u1", "senior_managing_director")).toBe(true);
-    expect(requesterBlockedFromSlot("president", "u1", "u1", "developer_super_admin")).toBe(true);
+    expect(requesterBlockedFromSlot("president", "u1", "u1", false)).toBe(true);
+    expect(requesterBlockedFromSlot("president", "u1", "u2", false)).toBe(false);
+    expect(requesterBlockedFromSlot("senmu", "u1", "u1", false)).toBe(false);
+    expect(requesterBlockedFromSlot("president", null, "u1", false)).toBe(false);
+    // 어드민 단계는 예외 — 요청하고 사장 칸도 찍을 수 있다(0-J J3c — 예전 「대표만 예외」를 단계로).
+    expect(requesterBlockedFromSlot("president", "u1", "u1", true)).toBe(false);
   });
 });

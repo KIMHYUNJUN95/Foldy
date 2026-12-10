@@ -80,7 +80,7 @@ const JP_DUR_LABEL: Record<LeaveDurationUnit, string> = {
 
 /** A4 「休暇届」 용지 양식 — .handoff/src/leave-views.js doc() + leave.css .jp* 와 픽셀 단위로 맞췄다.
  * 양식 문구는 실제 일본 회사 양식 텍스트이며 앱 UI 가 아니므로 i18n 대상이 아니다. */
-function LeaveFormSheet({ doc }: { doc: LeaveDocument }) {
+function LeaveFormSheet({ doc, selfApprovedLabel }: { doc: LeaveDocument; selfApprovedLabel: string }) {
   const [dy, dm, dd] = doc.appliedOn.split("/");
   const radioOption = (key: LeaveType) => (
     <span className={`jp__opt${doc.leaveType === key ? " on" : ""}`} key={key}>
@@ -148,16 +148,17 @@ function LeaveFormSheet({ doc }: { doc: LeaveDocument }) {
               <th>承認</th>
             </tr>
             <tr>
+              {/* 本人 · 承認 — 같은 규칙(이름 첫 글자, `leaveStampChar`)으로 서버가 채운 글자만 찍는다(0-J J3c). */}
               <td>
-                <span className="jp__seal">{doc.applicantInitial}</span>
+                <span className="jp__seal">{doc.applicantStamp}</span>
               </td>
               {/* 部署長 — 지금은 의도적으로 비워 둠 (2026-07-09 확정). */}
               <td />
-              {/* 承認 — 승인자(코드 senior_managing_director)의 실제 도장 (鄭). 그 승인자가 승인한 뒤에만 표시한다. */}
+              {/* 承認 — 실제로 승인한 사람(approved_by) 본인의 도장. 이 화면은 승인된 문서만 보여 준다.
+                  어드민 혼자인 회사의 본인 승인이면 신청자 본인 도장 + 「본인 승인」 표시(0-J J3c). */}
               <td>
-                {doc.approverRole === "senior_managing_director" ? (
-                  <span className="jp__seal jp__seal--smd">鄭</span>
-                ) : null}
+                <span className="jp__seal jp__seal--approver">{doc.approverStamp}</span>
+                {doc.selfApproved ? <span className="jp__selfok">{selfApprovedLabel}</span> : null}
               </td>
             </tr>
           </tbody>
@@ -311,7 +312,10 @@ export function LeaveDocumentsView({
               <span className="mono ddoc__per">{fmtPeriod(d, lc)}</span>
               <span className="ddoc__days">{lc.daysUnit(d.daysCount)}</span>
               {d.approverName ? (
-                <span className="ddoc__by">{lc.docsApprovedBy(d.approverName, d.decidedAt)}</span>
+                <span className="ddoc__by">
+                  {lc.docsApprovedBy(d.approverName, d.decidedAt)}
+                  {d.selfApproved ? ` · ${lc.docsSelfApproved}` : null}
+                </span>
               ) : null}
               <span className="ic ddoc__chk">{d.id === docId ? <Check /> : <ChevronRight />}</span>
             </div>
@@ -327,7 +331,7 @@ export function LeaveDocumentsView({
           <div className="dviewer__stage" ref={stageRef}>
             <div className="dviewer__wrap" id="paperWrap" ref={wrapRef}>
               <div id="docSheet" ref={paperRef}>
-                <LeaveFormSheet doc={doc} />
+                <LeaveFormSheet doc={doc} selfApprovedLabel={lc.docsSelfApproved} />
               </div>
             </div>
           </div>

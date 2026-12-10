@@ -16,29 +16,33 @@ import { mustWrite } from "@/lib/db-write-guard";
 import { logActivity } from "@/lib/activity-log";
 import type { ActivityChange } from "@/lib/activity-log-model";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { readLastAdminInput } from "@/lib/user-management-access";
+import { removesLastOwner } from "@/lib/user-management-guard";
 
 export type DeleteAccountResult = { error: "last_owner" | "delete_failed" };
 
-/** 이 사용자가 활성 대표(owner)인 조직 중, 본인 말고 활성 대표가 없는 조직이 있는가. 읽기 실패면 null. */
+/**
+ * 이 사용자가 활성 어드민 단계인 조직 중, 탈퇴하면 **실제 어드민**이 남지 않는 조직이 있는가(0-J J3c — 어드민 단계 기준, 활성 플랫폼
+ * 운영자는 수에 넣지 않는다, DB 트리거 · 사용자 콘솔과 같은 `removesLastOwner`). 읽기 실패면 null.
+ */
 async function isLastActiveOwnerSomewhere(userId: string): Promise<boolean | null> {
   const service = getSupabaseServiceClient();
   const { data: owned, error } = await service
     .from("memberships")
     .select("organization_id")
     .eq("user_id", userId)
-    .eq("role", "owner")
+    .eq("tier", "admin")
     .eq("status", "active");
   if (error) return null;
   for (const row of (owned ?? []) as { organization_id: string }[]) {
-    const { count, error: countError } = await service
-      .from("memberships")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", row.organization_id)
-      .eq("role", "owner")
-      .eq("status", "active")
-      .neq("user_id", userId);
-    if (countError) return null;
-    if ((count ?? 0) === 0) return true;
+    const input = await readLastAdminInput(row.organization_id, userId);
+    if (!input) return null;
+    const last = removesLastOwner({
+      target: { tier: "admin", status: "active", platformOperator: input.targetPlatformOperator },
+      change: { delete: true },
+      activeNonOperatorAdminCount: input.activeNonOperatorAdminCount,
+    });
+    if (last) return true;
   }
   return false;
 }
@@ -65,8 +69,8 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
       ? { organizationId: appSession.organization.id, actorName: appSession.user.name ?? null }
       : null;
 
-  // 어느 조직의 마지막 활성 대표면 탈퇴를 막는다(2026-11-11) — 아래 멤버십 「removed」 처리로 대표가 0 명인 조직이 생긴다.
-  // DB 트리거(202611110003 `enforce_last_active_owner`)도 같은 경우를 막지만, 그 전에 묘비 처리가 끝나 버리므로 여기서 먼저 본다.
+  // 어느 조직의 마지막 활성 어드민이면 탈퇴를 막는다(2026-11-11 · J3c 단계 기준) — 아래 멤버십 「removed」 처리로 어드민이 0 명인 조직이 생긴다.
+  // DB 트리거(`enforce_last_active_owner`, 202612150101 본문)도 같은 경우를 막지만, 그 전에 묘비 처리가 끝나 버리므로 여기서 먼저 본다.
   const lastOwner = await isLastActiveOwnerSomewhere(user.id);
   if (lastOwner === null) return { error: "delete_failed" };
   if (lastOwner) return { error: "last_owner" };

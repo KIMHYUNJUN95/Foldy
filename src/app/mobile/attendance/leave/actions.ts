@@ -24,6 +24,8 @@ import {
   type LeaveDurationUnit,
   type LeaveRequestType,
 } from "@/lib/annual-leave-requests-server";
+import { trySoleAdminSelfApproval } from "@/lib/annual-leave-approvals-server";
+import { shouldTrySoleAdminSelfApproval } from "@/lib/leave-sole-admin";
 
 const LEAVE_PATH = "/mobile/attendance/leave";
 const LEAVE_HISTORY_PATH = "/mobile/attendance/leave/history";
@@ -74,7 +76,9 @@ export async function setAnnualLeaveBaselineAction(input: {
 
 // ── 신청 제출 (Phase 2, 1단계 — 승인 액션은 아직 구현되지 않음) ──
 
-export type SubmitLeaveRequestResult = { ok: true; id: string } | { ok: false; error: string };
+export type SubmitLeaveRequestResult =
+  | { ok: true; id: string; soleAdminSelfApproved?: boolean }
+  | { ok: false; error: string };
 
 /**
  * 신청자 이름과 일수는 **화면이 보내지 않는다**(2026-10-01). 예전에는 둘 다 화면 값을 그대로 저장해서
@@ -173,9 +177,33 @@ export async function submitLeaveRequestAction(input: {
       },
     });
   }
+  // 어드민 혼자인 회사의 본인 신청은 바로 본인 승인(0-J J3c) — 판정은 DB 함수가 한다. 안 되면 대기 그대로.
+  let soleAdminSelfApproved = false;
+  if (
+    !input.asDraft &&
+    shouldTrySoleAdminSelfApproval({
+      actorUserId: session.user.id,
+      applicantUserId: session.user.id,
+      actorPlatformOperator: session.user.platformOperator,
+    })
+  ) {
+    const self = await trySoleAdminSelfApproval(service, session.organization.id, result.id, session.user.id);
+    soleAdminSelfApproved = self.approved;
+    if (self.approved) {
+      await logActivity({
+        organizationId: session.organization.id,
+        actorUserId: session.user.id,
+        feature: "attendance",
+        action: "attendance_leave_self_approve",
+        targetType: "annual_leave_request",
+        targetId: result.id,
+        metadata: { path: "submit", submitted_via: "mobile" },
+      });
+    }
+  }
   revalidatePath(LEAVE_PATH);
   revalidatePath(LEAVE_HISTORY_PATH);
-  return result;
+  return { ...result, soleAdminSelfApproved };
 }
 
 export type CancelLeaveRequestResult =

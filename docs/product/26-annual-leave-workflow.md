@@ -269,7 +269,9 @@ form is derived from the `annual_leave_requests` row; only the number is persist
   that have a document number, joined with the applicant's org role and the approver's name; the client
   (`leave-documents-view.tsx`) groups by employee and renders the A4 休暇届. The stamp box is filled by the
   approver's `approved_role`: `department_head` → 部署長, `senior_managing_director` → 専務; 本人 shows the
-  applicant's initial. 申請日 = submitted_at (Tokyo). "인쇄/PDF" still calls `window.print()`.
+  applicant's initial. **0-J J3c (2026-12-10): the 「承認」 box now always shows the actual approver's first character
+  (`approved_by` → name, same `leaveStampChar` as 本人, `src/lib/leave-document-stamp.ts`); no name → generic 「印」. The
+  role-based single-person stamp (`LEAVE_STAMP_ROLE`) is gone; `approved_role` is kept but written as null and not read.** 申請日 = submitted_at (Tokyo). "인쇄/PDF" still calls `window.print()`.
 - Empty state (`docsEmptyTitle`/`docsEmptyBody`) shown when there are no approved documents yet.
 - Not carried over: the mock's "원본 신청 보기" button (would deep-link to the request detail) was dropped;
   a real print/PDF **template** beyond the on-screen A4 form is still a possible follow-up.
@@ -467,7 +469,7 @@ hourly-staff exclusion by real
 ## 결재 권한 = 권한 키 `leave.approve` (2026-10-21)
 
 결재자는 더 이상 `memberships.leave_approver_role` 표시가 아니라 권한 키 `leave.approve`(역할 기본 어드민, 사람마다 켜고 끔)로 정한다.
-`getLeaveApproverRole` · DB `is_leave_approver()` 둘 다. 휴가계 도장 칸은 예전 기본값(전무)을 그대로 쓴다. 승인자 목록 · 토글 헬퍼
+`getLeaveApproverRole` · DB `is_leave_approver()` 둘 다. 휴가계 도장 칸은 예전 기본값(전무)을 그대로 쓴다 **(0-J J3c 에서 바뀜: 「承認」 칸 = 실제 승인자 이름 첫 글자, 이름 없으면 「印」 · `approved_role` 은 null 로 씀)**. 승인자 목록 · 토글 헬퍼
 (`listAdminApprovers` · `setLeaveApprover`)와 사용자 화면의 「연차 결재자」 토글은 지웠다 — 사용자 화면의 「연차 — 결재」 줄로 켜고 끈다.
 상세 `docs/product/27-permission-override-workflow.md` 「역할 = 기본 틀」.
 
@@ -522,7 +524,7 @@ hourly-staff exclusion by real
 - 화면에 뺀 날짜를 고르는 칸은 **2차(화면)** 에서 붙인다. 지금은 서버만 받는다.
 
 **승인 (`approveLeaveRequestForApprover`)**
-- **M6 · 자기 승인 금지** → `self_approval`(`errSelfApproval`).
+- **M6 · 자기 승인 금지** → `self_approval`(`errSelfApproval`). **예외(0-J J3c): 어드민 혼자인 회사의 본인 신청 — 아래 「어드민 혼자인 회사의 본인 승인」.**
 - **M7 · 잔여 초과는 사유 필수.** 승인하면 잔여가 넘치는 신청은 사유(500자 이내) 없이는 `over_balance`. 사유는 `balance_override_reason` 에 남는다.
   결재 패널(`leave-queue-client.tsx`)은 경고 + 사유 칸을 보여 주고, 사유를 쓰기 전에는 0.6초 꾹 승인 단추가 잠긴다.
 - **M8 · 한 거래 승인.** DB 함수 `approve_annual_leave_request_atomic`(service_role 전용) — 행 잠금 · 같은 사람 잠금 · 반차까지 본 겹침 ·
@@ -551,6 +553,25 @@ hourly-staff exclusion by real
 - 결재 패널 상세 읽기가 실패하면 오류 문구 + 「다시 시도」(`errDetailLoadFailed` · `detailRetry`). 예전에는 승인 단추가 영영 잠겼다.
 - 기준 잔여 읽기 실패는 서버 액션 결과 `read_failed` 로 돌려준다(던지지 않음). 연차 홈은 「입사일 미등록」 대신 「불러오지 못함」 +
   다시 시도(`exLoadFailedT` · `exLoadFailedS` · `exLoadFailedRetry`), 신청 화면은 잔여 미리보기 없이 연다.
+
+## 어드민 혼자인 회사의 본인 승인 (0-J J3c, 2026-12-10 · 커밋 전 · 운영 미적용)
+
+사용자 결정(추천안): 연차 승인은 `leave.approve`(어드민 단계) 한 번. 자기 승인 금지(M6 `self_approval`)는 그대로 두되 **한 경우만** 푼다.
+
+- **조건:** 신청자가 `leave.approve` 를 갖고, 그 회사에 **신청자 말고** `leave.approve` 를 가진 **활성 · 플랫폼 운영자 아닌** 멤버가 0 명. 운영자(지원 보기)는 세지 않고 신청자로도 보지 않는다.
+- **언제:** **본인이 낸 본인 신청**을 낼 때(모바일 · 관리자 콘솔 「내 연차 신청」, 임시 저장 제외) 서버가 바로 확인 → 맞으면 그 자리에서 승인(`approved_by` = 본인, `approval_kind = 'sole_admin_self'`).
+  ★ **대리 신청은 하지 않는다**(수정 1차 2026-12-10): 남이 혼자인 어드민 이름으로 낸 신청은 대기로 남고, 어드민 본인이 승인 단추를 누르면 그때 판정한다.
+  DB 함수도 낸 · 누른 사람(`p_actor_user_id`)이 신청자와 다르면 `not_self`(앱 오류 `forbidden`)로 막는다. 플랫폼 운영자의 신청은 시도하지 않는다.
+  「다른 결재자」 수는 멤버십 상태로만 센다 — 로그인 정지(auth) 계정을 따로 빼지 않는다(정지는 활성 멤버십이 없을 때만 걸린다 · 세면 대기라 안전한 쪽).
+  판정(세기)은 DB 함수 `approve_annual_leave_request_sole_admin` 안에서 승인 쓰기와 같은 거래로 — 신청 줄 → 회사 멤버십 → 조직 줄 순서로 잠근 뒤 센다(동시에 두 번째 어드민이 들어오거나 단계가 올라가면 기다렸다가 다시 센다).
+- **다른 규칙은 그대로:** 시급직 제외 · 기준 잔여 필요 · 잔여 초과(사유 필요) · 겹침 · 동시 승인(`stale`). 하나라도 걸리면 승인하지 않고 **대기로 남는다**(본인이 나중에 사유를 넣고 승인하거나 고친다).
+- **어드민 2명 이상:** 지금과 같다 — 본인 신청은 다른 결재자가 승인, 본인이 누르면 `self_approval`.
+- ★ **이미 대기 중인 신청:** 일괄로 바꾸지 않는다. 나중에 어드민이 혼자가 된 뒤 본인 신청의 「승인」을 누르면 서버가 위 함수로 보낸다(다시 내도 같음). 다른 결재자가 있으면 여전히 `self_approval`.
+- **함수가 아직 없으면**(앱이 DB 보다 먼저 나간 경우) 본인 신청은 예전 승인 길로 가지 않고 대기로 남는다(닫힌 쪽).
+- **표시:** 신청 끝 화면 3단계 모두 끝(「본인 승인」 문구) · 관리자 콘솔 본인 신청 토스트 「본인 승인으로 확정」 · 휴가계 목록 줄 끝 「· 본인 승인」 · 서류 「承認」 칸 = 신청자 도장 + 작은 「本人承認」(ko 본인 승인 / ja 本人承認 / en Self-approved). 서류 머리글(本人 · 部署長 · 承認)은 그대로.
+- **기록:** 활동 로그 `attendance_leave_self_approve`(제출 때 `path: submit` · `submitted_via` mobile | admin — 대리 갈래 없음 · 승인 단추 때는 승인 기록에 함께).
+- 시험: `j3c-leave-sole-admin.test.ts` · `annual-leave-approve-hardening.test.ts`(결과표) · 로컬 `scripts/dev/0j-j3c-sole-admin-sim.sql` · `0j-j3c-sole-admin-concurrency.sh`.
+- **나중 후보(만들지 않음):** 회사 설정으로 「매니저 1차 확인」을 켜는 선택(어드민 승인 전에 매니저가 먼저 보는 단계) — 요청이 오면 그때 설계.
 
 ## 점검 수정 2차 — 화면 (2026-11-11)
 

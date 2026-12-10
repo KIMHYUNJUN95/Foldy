@@ -47,6 +47,7 @@
 | J-D9 | **첫 일 = 3단계 기본 권한 표 확정**(`capability_tiers` 의 내용). 권한 키 × 어드민 · 매니저 · 스태프 추천안(지금 7역할 기본값 바탕) → 사용자 칸마다 확정 → 그 뒤 J1. 발주 처리자 · 공지 작성 같이 |
 | J-D8 | 「관리자 웹」 → **대시보드**(PC) · **앱**(휴대폰). 권한 이름 · 설명 문구도 바꾼다(`admin_web.access` 키 이름은 그대로) |
 | **J-D10** | **(2026-12-10) 권한은 단계 하나로만.** 사용자: 「매니저면 매니저권한 어드민이면 어드민, 스태프면 스태프 … 매니저 안에서도 기능이나 권한이 나뉘게되면 회사별로 문제가 많이생겨」. **권한 묶음(§3-2) · 개인 부여 · 막기를 모두 없앤다** — 같은 단계면 어느 회사 누구든 권한이 같다. 직원마다 붙던 「근태 · 급여 담당」 표시 · 「연차 승인자」 설정도 단계로 대신한다. 단계 기본 표는 §3-1 확정본(J-D9 끝). J-D5 의 「개인 부여로 옮긴다」 · J-D2 시작용 묶음은 무효 |
+| **J-D11** | **(2026-12-10) 대표 역할 없음 · 맨 위 = 어드민 단계 · 마지막 어드민 보호는 단계 기준.** 사용자: 「어드민이 최고 단계, 대표라는 역할은 이제 없다」. 예전 「대표만」 판정은 모두 어드민 단계로, 마지막 어드민 = 그 회사 활성 · 운영자 아닌 어드민 단계 멤버(J3c, §5 「J3c 결과」) |
 
 ### 3-1. 단계 (제품 공통 · 고정) — 권한 표 확정 (J-D9 · J-D10, 사용자 2026-12-10)
 
@@ -208,7 +209,7 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 - 앱: 세션 · `computeCapabilities` = 단계 키(운영자 = 모든 키 · 지원 보기 = 어드민 − 지원 금지 키) · `.in("role")` → `.in("tier")`(청소 직원 목록 · 알림 대상 · 급여 일괄 등 — 이제 어드민 · 매니저 단계도 청소 목록에 나옴) ·
   모바일 청소 들어가기 = `cleaning.work` · 사람별 권한 화면 읽기 전용(안내 하나 ko · ja · en · 부여 · 회수 `forbidden`) · 숙소 설정 안내에 단계 이름.
 - **J-D3 임시 문(J5 화면 전)**: 대상 잠금 = 대표 · 전무 「맨 위」 / 어드민 · 매니저 단계 또는 단계 모름 「단계」(어드민 단계만) / 스태프 단계 없음(매니저도). 매니저가 줄 수 있는 역할 = 스태프 · 아르바이트. 초대 코드도 같은 문.
-  J-D1 「맨 위 한 명」은 J5 까지 대표 역할 그대로. 초대 때 단계 고르기는 J5.
+  J-D1 「맨 위 한 명」은 J5 까지 대표 역할 그대로. 초대 때 단계 고르기는 J5. **→ J3c 에서 바뀜: 대표 역할 없음, 「맨 위」 잠금 없이 어드민 단계가 맨 위(J-D11).**
 - **게시판 글 고정 = `board.manage` 키**(`canPinBoardPosts(session.capabilities)` — 글쓰기 · 글 수정 · 고정 · 고정 해제 · 화면 표시 한 판정, 예전엔 대표 · 전무 · 사무 관리자 역할). §3-1 「공지 · 게시판」 = 어드민 · 매니저 단계. 지킴이 `board-bug-write-guards.test.ts` · `platform-developer-exception.test.ts`.
 - **지원 보기 금지 키에 `suggestion.manage_any` 추가**(R-J12 해소) — 지킴이 `support-mode.test.ts`.
 - 정책 본문 · 공지 대상은 J4. 역할은 J6 까지 표시용 이름. `has_permission_override` 를 부르는 정책은 J3 에서 0개(지킴이: 마이그레이션 전체를 순서대로 따라가 남은 정책을 세는 테스트). 남는 것(J6 에서 정리, 접근을 열지 않음):
@@ -218,11 +219,100 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   `g2-parity-check.sql`(256칸 어긋남 0) · 지킴이 `src/lib/__tests__/j3-tier-capability-switch.test.ts`. 로컬 dry-run 차이: 사무 관리자 `attendance.correction_takeover` 얻음 · 대표 `suggestion.manage_any` 얻음 · 로컬 시험 계정 하나 개인 부여 53개 잃음(승인 범위).
 - 운영 순서 · 되돌리기: `docs/engineering/07-environment-setup.md` 「0-J J3」.
 
+**J3c 결과(2026-12-10 구현, 커밋 전 · 운영 미적용)** — 역할 이름 비교를 키 · 단계로. **고침(사용자 2026-12-10): 「대표라는 역할은 이제 없다 — 맨 위 = 어드민 단계」.**
+마이그레이션 `202612150101_j3c_last_owner_excludes_operators.sql`(파일 이름은 처음 설계 그대로, 본문은 아래 단계 기준):
+
+- **순서 = 단계 하나**(`actorRankInOrg` → 어드민 | 매니저 | 스태프 | null, `src/lib/user-management-gate.ts`). 그 회사 활성 멤버인 운영자 = 어드민, 멤버십이 없으면
+  (지원 보기 세션 포함) null. 역할 이름(owner · 전무 …)은 보지 않는다. 서버는 멤버십 · `platform_admins` 를 다시 읽는다(`readActorRankInOrg`).
+  - 줄 수 있는 역할 `rolesAssignableBy(rank)` = 어드민은 전부 · 매니저는 기본 단계가 스태프인 역할 · 스태프 · 없음은 `[]`.
+  - 바꿀 수 있는 대상 `targetLock` · `canChangeTarget` = 어드민 · 매니저 단계(또는 단계 모름) 대상은 **어드민 단계만** 바꾼다(어드민이 다른 어드민도 바꿈).
+    역할 바꾸기(`canAssignRole`) · 보호 대상(`guardProtectedTarget`) · 사용자 패널 · 초대 코드(R-J16 해소)가 모두 이 판정 하나. 결과표 시험 `j3c-tier-order.test.ts`.
+  - 예전 「대표만」 판정은 모두 `isOrgAdminTier`(그 회사 어드민 단계 · 지원 보기는 늘 false)로: 권한 표 보기 · 다른 회사 멤버 잠금 풀기 · 급여 설정 결재자 바꾸기 ·
+    급여 결재 요청자 예외 · 본인 계좌 확정 · 활동 로그 IP 보기 · 로그 이름 가리기 · 회원 탈퇴의 마지막 어드민 확인. `isOrgTopAdmin` · `officeAdminAssignableRoles` 는 지움.
+  - ★ **급여 본인 예외는 어드민 단계에 유지(사용자 결정 2026-12-10).** 어드민 단계는 급여 결재 요청자 예외 · 결재자 바꾸기 · 본인 계좌 확정을 혼자 한다(같은 단계면 권한 같음, §3-1) — 두 사람 확인은 어드민 아닌 단계에만, 운영자는 예외 없음(`isOrgAdminTier`). 연차는 승인 도장 서류라 다르게(2명 이상 = 다른 어드민 승인, 혼자 = 본인 승인). 코드 리뷰 MEDIUM 3 「두 사람 확인 사라짐」은 이 결정으로 의도된 동작.
+  - **운영자 멤버에게 닫히는 것(J3c부터, 의도된 동작):** 「다른 회사에도 속한 사람 잠금 풀기」(`actions/users.ts:262`) · 「권한 표 보기」(`user-management-data.ts:199`). 사용자 결정(운영자는 회사 밖 사람이라 어드민 전용 권한 없음)에 따른 것이며, 지원이 필요하면 G3 지원 보기나 고객 어드민을 통한다.
+  - ★ **순서 ≠ 권한, 운영자는 어드민 전용 권한 없음**(수정 1차 2026-12-10). `actorRankInOrg` 은 사람 관리 「순서」라 그 회사 멤버인 운영자를 어드민으로 보지만,
+    어드민 전용 권한(위 목록 전부)은 `isOrgAdminTier = 단계 admin && !platformOperator` — 운영자는 어드민 단계 멤버십이어도 못 쓴다. DB 도 같은 기준:
+    `is_organization_owner` · `redact_activity_log_subject` 실행자 검사 · 마지막 어드민 트리거가 모두 활성 `platform_admins` 를 뺀다(apply-check
+    `approver_excludes_operators` · `redact_excludes_operators` · `last_admin_excludes_operators`). 로그 가리기 액션은 세션 표시가 없어도 DB 에서 운영자면 막는다.
+- **마지막 어드민 보호 = 단계 기준** — 그 회사에 **활성 · 운영자 아닌 어드민 단계 멤버가 0** 이 되는 변경(단계 내림 · 정지 · 제외 · 삭제 · 다른 회사로 옮김)을 막는다(오류 이름 `last_owner` 그대로).
+  - DB: `enforce_last_active_owner()` 본문을 단계로(`search_path = ''`), 트리거 열에 `tier` 더함(`after update of role, status, tier, organization_id or delete` —
+    `role` 은 남김: 역할 바꾸기는 `memberships_fill_tier` 가 tier 를 채우므로 SET 목록에 role 만 있을 수 있다). 역할 owner 라도 단계가 매니저면 세지 않는다.
+  - 앱: 순수 함수 `removesLastOwner({ target: { tier, status, platformOperator }, change, activeNonOperatorAdminCount })` 하나를 역할 바꾸기 · 상태 · 빼기(`guardLastOwner`) ·
+    패널 · 탈퇴(`isLastActiveOwnerSomewhere`)가 같이 쓴다(읽기 실패면 막음).
+  - 같은 마이그레이션이 비상 접근 승인자 `is_organization_owner` · 로그 가리기 `redact_activity_log_subject` 의 실행자 검사도 `m.tier = 'admin'` + **활성 운영자 아님**으로
+    바꾼다(앱 `isOrgAdminTier` 와 같은 사람 — 운영자가 자기 비상 접근을 그 회사 어드민 자격으로 승인하지 못하게, G-D2).
+  - 시험 `scripts/dev/0j-j3c-last-owner-sim.sql`(로컬 rollback 14칸): 적용 전 d1~d4 ok · e ok · f1~f3 ok · f4 막힘 · g ok → 적용 뒤 **d1~d4 막힘**(운영자 어드민만 남는 경우) ·
+    e ok · f1 · f2 ok · **f3 막힘**(운영자 어드민뿐인 회사) · f4 막힘 · g1 ok(역할만 바꿈) · **g2 막힘**(owner 역할 · 매니저 단계는 세지 않음). 되돌리기 `0j-j3c-rollback.sql` 로 전 상태 다시 확인.
+  - **적용 전 확인 필수**: apply-check `orgs_without_real_admin` = 0(실제 어드민이 없는 회사가 있으면 그 회사는 적용 뒤 어떤 어드민 변경도 막힌다 → 먼저 실제 어드민을 세운다).
+- **청소 「미신청」 = 신청 안 한 현장 팀 사람**(R-J14 해소 — 팀 종류 방식이라 고용 형태(J3d)는 필요 없음). 정하는 곳은 서버 한 곳
+  `isNotApplied`(`src/lib/cleaning-assign/data.ts`) — 팀이 없거나 현장 팀이 아니면 빠진다. 화면(`assign-day-board.tsx`)은 서버 값 `notApplied` 만 본다(수 · 목록이 같음).
+  지킴이 `j3c-cleaning-not-applied.test.ts`. 운영 차이는 apply-check `rj14_no_team_active` · `rj14_not_applied_pool`(회사별 예전 · 새 · 예전만 · 새만).
+- **휴가계 「承認」 도장 = 실제 승인자 본인 글자**(`approved_by` 사람 이름 첫 글자, 本人 칸과 같은 함수 `leaveStampChar` — `src/lib/leave-document-stamp.ts`).
+  이름이 없으면(계정 삭제 등) 빈칸 대신 일반 도장 글자 「印」. 예전엔 승인자 역할이 전무일 때만 한 사람의 글자를 찍었다(`LEAVE_STAMP_ROLE` · 글자 하드코딩 — 지움).
+  ★ `annual_leave_requests.approved_role` 열은 **남기고 앞으로는 null 만 쓴다**(읽는 곳 없음 · 열 지우기는 파괴 마이그레이션이라 J6 정리 때). DB 변경 없음.
+  지난 서류도 다시 그릴 때 새 규칙(승인자 글자)으로 나온다 — 회사별 수 apply-check `leave_docs_per_org`(서류 · 승인자 없음 · 도장이 바뀌는 수). 시험 `leave-documents-stamp.test.ts`.
+- 지운 죽은 코드: `canDelegateOwnerOnlyKeys` · `actorCanDelegateOwnerOnlyKeysInOrg` · `actorIsAdminTierInOrg` · `isOrgTopAdmin` · `officeAdminAssignableRoles`.
+- **역할 이름 비교 고정 목록**(지킴이 `j3c-role-literal-guard.test.ts` — 파일별 **정확한** 개수, owner 역할로 「맨 위」를 보는 곳 0). 남긴 곳과 이유:
+
+  | 남긴 곳 | 이유 | 언제 |
+  | --- | --- | --- |
+  | 청소 배정 역할 이름표 · 직원 목록 짧은 이름표 · 모바일 멤버 상세 역할 고르기 | 표시만(권한 아님) | J6 이름 정리 |
+  | 교육 담당 기본값(현장 관리자) · 청소 시작 시각 · `isHourlyRole` | 근무 유형 · 고용 형태 | J3d |
+  | 공지 대상 역할(`target_roles` · 알림 만들기 · 공지 사진 읽기 — 세 곳에 「읽기 권한 — J4」 주석) · 관리자 공지 대상 값 검사 · 작성기 칩 | 대상 모델 | J4 |
+  | DB: `organizations` 수정 정책 owner 역할 전용(202612090108) · 발주 처리 트리거의 `has_org_role` | 역할 직접 보는 RLS · 트리거 | J4 |
+  | 역할 묶음 표(`hourlyRoles` · 현장 모드 · 현장 업무 역할 · `DENY_IMMUNE_ROLES`) · `hasAnyRole`(정의만, 부르는 곳 0) | 근무 유형 · 옛 역할 표 | J3d · J6 |
+  | 옛 역할 표(`roleHasCapability` · 전무 owner 키 상속 · `DENY_IMMUNE_ROLES`) | 판정에 안 쓰임 | J6 |
+  | 도착 화면(`defaultsToAdminSurface`) · 개발용 가짜 세션 · 지원 보기 세션 역할 owner | 화면 고르기 · 개발 · 지원(어드민 전용 읽기는 단계로 보므로 안 열림 — R-J23) | J5 · 그대로 |
+  | 프로젝트 · 할 일 owner/member · 제안함 · Beds24 리뷰어 | 조직 역할이 아님 | 해당 없음 |
+  | 값 검사(`organizationRoles.includes` · 초대 기본 역할 후보) · 회사 만들 때 첫 멤버 역할 | 입력 검사 · 첫 어드민(기본 단계 어드민) | 그대로 |
+
+  지킴이는 수정 1차부터 `Roles…includes(` · `hasAnyRole(` · 홑따옴표 비교도 센다.
+  | `annual_leave_requests.approved_role` 열 | 쓰기는 null · 읽지 않음 | J6 |
+- **어드민 혼자인 회사의 연차 본인 승인**(사용자 2026-12-10 추천안 채택 — 같은 마이그레이션 4번). 연차 승인 = `leave.approve`(어드민 단계) 한 번, 자기 승인 금지는 그대로 두고
+  「신청자가 `leave.approve` 를 갖고 그 회사에 신청자 말고 `leave.approve` 를 가진 활성 · 운영자 아닌 멤버가 0 명」일 때만 본인 신청을 낼 때 본인 승인으로 끝낸다.
+  - DB 함수 `approve_annual_leave_request_sole_admin(org, request, 낸 사람, 사유, 기대 사용일수)` — security definer · `search_path = ''` · service_role 전용. 잠금 순서
+    신청 줄 FOR UPDATE → 그 회사 멤버십 줄 FOR SHARE(진행 중인 단계 올림 · 정지 기다림) → 조직 줄 FOR UPDATE(새 멤버십 INSERT 의 FK 확인 기다림) → 센다.
+    결과 `ok | not_found | not_requested | not_self | not_approver | not_sole | overlap | stale`. 세기는 단계(`capability_tiers`)로 — 역할 이름을 보지 않는다.
+  - ★ **본인이 낸 본인 신청만**(수정 1차): 낸 · 누른 사람(`p_actor_user_id`, 서버가 세션에서)이 신청자와 다르면 `not_self`(앱 오류 `forbidden`) · 대기 그대로.
+    앱도 `shouldTrySoleAdminSelfApproval`(낸 사람 = 신청자 · 운영자 아님)일 때만 제출 뒤 시도 — **관리자 대리 신청은 신청자가 혼자인 어드민이어도 대기**로 남는다
+    (본인이 직접 승인 단추를 누르면 그때 판정). 활동 로그의 대리 갈래(`admin_proxy`)는 없앴다.
+  - ★ **조직 줄 잠금은 FOR UPDATE 그대로**(수정 1차 시험): FOR NO KEY UPDATE 로 바꾸면 새 멤버십 INSERT 의 FK 확인(KEY SHARE)과 겹치지 않아 동시성 insert · commit 이
+    `ok`(막기 실패)가 됐다 → 되돌리고 이유를 함수 주석에 남김. 마지막 어드민 트리거는 지울 때만 잠그므로 NO KEY 로 충분(서로 다른 게 맞다).
+  - ★ **정지(auth `banned_until`) 계정은 「다른 결재자」 수에서 빼지 않는다**(수정 1차 결정): 기준은 멤버십 상태 하나(마지막 어드민 판정과 같음). 정지는 활성 멤버십이
+    하나도 없을 때만 걸리므로 「활성 멤버십 + 정지」는 고칠 상태이고, 세면 `not_sole` = 대기라 닫힌 쪽이다. 규칙은 이 함수 주석 한 곳.
+  - ★ **표시 칸 `approval_kind`**(null | `sole_admin_self`, 값 제약). `approved_role` 을 다시 쓰지 않은 이유: 역할 이름 칸(값 제약이 역할 이름)이고 J5 · J6 에서 지울 칸이라
+    「어떻게 승인됐나」를 섞지 않는다.
+  - 앱: 순수 함수 `src/lib/leave-sole-admin.ts`(`leaveApprovalRoute` · `soleAdminResultToError` — `not_sole` · `not_approver` = `self_approval`). 제출(모바일 · 관리자 대리 신청)
+    뒤 `trySoleAdminSelfApproval` — 시급직 · 기준 잔여 · 잔여 초과 등 다른 승인 규칙에 걸리면 대기로 남는다. 승인 단추도 본인 신청이면 이 함수로(예전 길로 가지 않음 —
+    함수가 없으면 대기, 닫힌 쪽). 활동 로그 `attendance_leave_self_approve`. 서류 「承認」 칸 = 신청자 도장 + 「本人承認」(ko · ja · en), 머리글 그대로.
+  - ★ **이미 대기 중인 신청:** 일괄 바꾸기 없음. 어드민이 혼자가 된 뒤 본인 신청의 「승인」을 누르거나 다시 내면 위 함수가 판정한다.
+  - 결과표(로컬 `scripts/dev/0j-j3c-sole-admin-sim.sql`, begin … rollback):
+
+    | 회사 | 신청 | 결과 |
+    | --- | --- | --- |
+    | 어드민 1명 | 본인 | `ok` → 승인 · `sole_admin_self` |
+    | 어드민 1명 | 남(스태프) | 본인 승인 함수 `not_approver` → 보통 승인 `ok` |
+    | 어드민 2명 | 본인 | `not_sole`(대기) → 다른 어드민이 보통 승인 `ok` |
+    | 어드민 2명 | 남 | `not_approver` → 보통 승인 `ok` |
+    | 운영자만 어드민 | 운영자 본인 | `not_approver`(운영자는 신청자로 보지 않음 · 대기) |
+    | 운영자만 어드민 | 스태프 | `not_approver` → 운영자 보통 승인 `ok` |
+    | 실제 어드민 1 + 운영자 어드민 | 실제 어드민 본인 | `ok`(운영자는 세지 않음) |
+    | 같은 회사 · 운영자 꺼짐(실제 어드민 2명이 됨) | 본인 | `not_sole` |
+    | 어드민 1명 | 본인 신청을 남이 낸 것(낸 사람 ≠ 신청자) | `not_self`(대기) |
+
+    앱 결과표(시급직 · 기준 잔여 없음 · 잔여 초과면 대기, `not_sole` 은 `self_approval`)는 `annual-leave-approve-hardening.test.ts`.
+  - 동시성(로컬 `scripts/dev/0j-j3c-sole-admin-concurrency.sh`, 두 세션): A 가 두 번째 어드민 추가(insert) · 단계 올림(promote)을 잡고 있는 동안 B 의 본인 승인은 약 2초 기다렸다가
+    A 커밋 → `not_sole`(대기) · A 되돌림 → `ok`(`sole_admin_self`). 4칸 모두 기대대로, 시험 회사 남김 0.
+  - apply-check `leave_approvers_per_org`(회사마다 실제 승인 가능 수:운영자 수) · `leave_sole_approver_orgs` — 여러 어드민 회사는 바뀌지 않는다.
+  - 나중 후보(만들지 않음): 회사 설정 「매니저 1차 확인」.
+- 운영 순서 · 되돌리기: `docs/engineering/07-environment-setup.md` 「0-J J3c」(apply-check → 마이그레이션 → apply-check, 되돌리기 `scripts/dev/0j-j3c-rollback.sql` — 세 함수 · 트리거 열은 예전으로, 본인 승인 함수는 지움 · `approval_kind` 칸은 기록이라 남김).
+
 ## 6. 남은 결정 (사용자)
 
 | # | 질문 | 추천 |
 | --- | --- | --- |
-| J-D1 | 결제 · 회사 삭제 · 맨 위 넘기기를 할 「맨 위 한 명」을 어드민 안에 따로 둘까 | **결정: 둔다** — 어드민 중 한 명에 표시, 넘기기 가능(마지막 owner 보호를 여기로) |
+| J-D1 | 결제 · 회사 삭제 · 맨 위 넘기기를 할 「맨 위 한 명」을 어드민 안에 따로 둘까 | **결정: 둔다** — 어드민 중 한 명에 표시, 넘기기 가능. **고침(2026-12-10): 대표 역할 없음 · 맨 위 = 어드민 단계 · 마지막 어드민 보호는 단계 기준(J3c).** 「한 명」 칸 자체는 J5 |
 | J-D2 | 새 회사에 시작용 묶음을 미리 줄까 | ~~준다~~ → **무효(J-D10)** — 묶음 자체가 없다 |
 | J-D3 | 매니저가 사람을 관리할 수 있나 | **결정:** 매니저는 스태프만 추가 · 수정 가능, 어드민 · 매니저는 어드민만 |
 | J-D4 | 청소 배정 시작 시각(아르바이트 9:45 · 그 밖 9:00) | **결정(사용자 안):** 지점 × 근무 유형(현장 출근 · 사무)별 근무 조건, 어드민 · 매니저가 정함 — §3-5 |
@@ -243,11 +333,15 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 | R-J11 | J3 로 남은 개인 막기가 더는 막지 않는다 · 개인 부여로 넓었던 사람이 키를 잃는다 | dry-run 차이 목록을 사용자가 확인 · md5 가 같을 때만 실제 실행 · 필요한 사람은 어드민 단계로(고객 1번 현장 관리자 스크립트) |
 | R-J12 | 운영자 지원 보기에 `suggestion.manage_any` 가 새로 들어감(어드민 단계 = 모든 키) | **해소(J3 리뷰 1차)** — `SUPPORT_MODE_DENIED_CAPABILITIES` 에 넣음 |
 | R-J13 | J-D3 임시 문에서 단계를 모르는(null) 대상은 「단계」 잠금 — J3 뒤 not null 이라 생기지 않지만 앱이 먼저 배포된 사이엔 어드민만 바꿈 | 의도(닫힌 쪽으로 실패) |
-| R-J14 | 청소 직원 목록은 이제 어드민 · 매니저 단계도 들어가지만 「미신청」 거르기는 아직 역할(아르바이트) 기준 | J3c 에서 고용 형태 · 단계로 바꾼다(그 전엔 미신청 목록에 정직원이 안 나옴 — 지금과 같음) |
+| R-J14 | 청소 직원 목록은 이제 어드민 · 매니저 단계도 들어가지만 「미신청」 거르기는 아직 역할(아르바이트) 기준 | **해소(J3c)** — 소속 팀 종류(현장)로 서버 한 곳에서 거른다(팀 없음 = 빠짐, 고용 형태 필요 없음). apply-check `rj14_no_team_active` · `rj14_not_applied_pool` |
 | R-J15 | 운영자 · 단계 null 판정이 앱과 DB 에서 조금 다르다(앱은 단계 null 이면 키 없음, DB 는 운영자 + 활성 멤버면 모든 키) | 닫힌 쪽(앱이 더 좁음). J3 뒤 `tier not null` 이라 단계 null 은 생기지 않는다 |
-| R-J16 | 초대 코드와 `setMemberRole` 의 운영자 처리 차이(J-D3 임시 문) | 닫힌 쪽으로 실패 — J5 에서 단계 고르기 화면과 함께 한 판정으로 |
+| R-J16 | 초대 코드와 `setMemberRole` 의 운영자 처리 차이(J-D3 임시 문) | **해소(J3c)** — 초대 코드 · 역할 바꾸기가 같은 `rolesAssignableBy(actorRankInOrg)` (운영자 포함). 단계 고르기 화면은 J5 |
 | R-J17 | 운영 순서상 앱 배포와 J3a 실행 사이 몇 분은 앱(단계) · DB(역할 + 개인 부여) 판정이 다르다 | 몇 분 · 화면이 열리거나 닫히는 정도(DB 쓰기는 DB 판정). Haru 현장 관리자 스크립트를 **앱 배포 전에** 돌려 그 2명이 그 사이 급여 화면을 잃지 않게 했다(07 순서) |
 | R-J19 | 새 `member_can_receive` 는 `has_tier_capability` 의 「자기 자신만」 검사(`auth.uid()` 가 null 이거나 본인)를 물려받는다 — 로그인 사용자로 부르면 받는 사람이 부른 사람 하나로 줄어든다 | 실행 권한 service_role 만 그대로 유지 · 서비스 키로만 부른다(`notify_staff` · `can_take_call` 모두 service role) — 권한을 넓히지 않는다 |
 | R-J20 | 정책 삭제로 숙소 · 방을 개인 부여로 직접 쓰던 사람이 그 길을 잃는다 | 07 「0-J J3」 실제 실행 전 확인 쿼리(살아 있는 `property_room_manage` 부여 수만) — 0 이 아니면 사용자 확인 |
 | R-J18 | J5 에서 단계를 직접 바꾸는 화면이 생기면 「읽은 뒤 다른 사람이 단계를 바꿈」 을 막을 값이 필요 | J5 에서 `apply_membership_change` 에 `p_expected_tier` 를 더한다(지금은 `p_expected_role` 만) |
+| R-J21 | 마지막 어드민 트리거는 `memberships` 가 바뀔 때만 센다 — 유일한 실제 어드민을 나중에 운영자로 켜면(`platform_admins.is_active`) 실제 어드민 0 인 회사가 생긴다 | 드묾(운영자 켜기는 개발자만). apply-check `orgs_without_real_admin` 로 확인 · J5 「맨 위 한 명」 칸 때 같이 막는다 |
+| R-J22 | 어드민 단계가 운영자뿐인 회사에서는 어떤 어드민 변경도 막힌다(실제 어드민 0 → `last_owner`) | 의도(어드민 없는 회사를 만들지 않음) — 실제 어드민을 먼저 세운다. **적용 전** apply-check `orgs_without_real_admin` = 0 이어야 한다(목록 `orgs_without_real_admin_list`) |
+| R-J23 | 지원 보기 세션은 역할이 owner 라(세션 · `session.ts`) 세션 역할로 owner 만 보는 곳(활동 로그 IP 보기 · 급여 승인자 바꾸기 화면)이 지원 보는 사람을 대표처럼 본다 | **해소(J3c)** — 어드민 전용 읽기는 멤버십 단계(`isOrgAdminTier`)로 보고 지원 보기는 단계가 없어 늘 false. 예전 설명: **J3c 전부터** 있던 것 — 쓰기는 미들웨어가 막지만 IP 보기가 열릴 수 있다. 사용자 확인 뒤 별도 조각(지원 보기 금지 · 세션 역할 대신 DB 역할) |
+| R-J24 | 청소 「미신청」이 소속 팀 종류를 따른다 — 현장 역할인데 사무 팀에 있는 사람 · 팀 없는 사람은 빠지고, 사무 역할인데 현장 팀에 있는 사람은 들어간다 | 근무 유형의 뜻(§3-5) 그대로. 운영 반영 전 `rj14_no_team_active` · `rj14_not_applied_pool` 의 예전만 · 새만이 0 이 아니면 사용자 확인 |
 | R-J5 | **(기존 문제 · 보안 남은 작업 후보 · 2026-12-10 확인: 운영은 이미 anon EXECUTE 없음 — 로컬 · 마이그레이션 기록에만 남음)** `has_capability` 에 anon EXECUTE 가 있고 anon 은 `auth.uid()` 가 null 이라 「자기 자신만」 검사를 건너뛴다 — 회사 · 사람 uuid 를 알면 로그인 없이 그 사람의 멤버십 · 권한 여부를 물어볼 수 있다(J1 이 만든 것 아님 · J1 은 바꾸지 않음) | J6 에서 anon EXECUTE 회수 후보 — 회수 전 anon 으로 부르는 정책 · 함수가 없는지 확인. 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음 |

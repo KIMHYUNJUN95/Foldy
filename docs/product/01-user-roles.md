@@ -2,6 +2,8 @@
 
 ## Role Model
 
+> **0-J J3c (2026-12-10, 사용자 결정 · 커밋 전): 대표 역할 없음, 맨 위 = 어드민 단계, 마지막 어드민 보호는 단계 기준.** 권한은 멤버십 단계(어드민 · 매니저 · 스태프) 하나이고, 예전 「owner 만」 판정(급여 결재자 · 본인 계좌 확정 · 활동 로그 IP · 로그 가리기 · 권한 표 · 마지막 owner)은 모두 그 회사 어드민 단계로 바뀌었다. 아래 역할 설명은 J6 까지 표시용 이름 기록. 상세 `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J3c 결과」.
+
 Foldy should use role-based permissions from the beginning.
 
 Roles are split into:
@@ -134,9 +136,9 @@ Can:
   Other roles still need an individual `user.manage` grant. Who may give or revoke that grant (`developerOnly` flag) is
   **the company's owner, or a platform operator who is an active member of that company** (Q4 2026-12-08; G1 item 9
   2026-12-09 — G2 replaces this with the operator + active-member rule in the DB) — not 전무, not a delegated staff member
-  (no re-delegation, 2026-07-13). One pure check `canDelegateOwnerOnlyKeys` (`src/lib/user-management-gate.ts`), used by
-  `src/actions/users.ts` and the screen.
-  Protected-target rules (owner · 전무 accounts, last owner, self) are unchanged. See `docs/product/27-permission-override-workflow.md`.
+  (no re-delegation, 2026-07-13). The pure check `canDelegateOwnerOnlyKeys` was removed in 0-J J3c (per-person grants
+  no longer feed any decision after J3, so nothing called it; the `developerOnly` flag stays until J6).
+  Protected-target rules (owner · 전무 accounts, last owner, self) are unchanged. **0-J J3c: protection is by tier — admin- · manager-tier targets are changed only by an admin-tier actor, and the last active non-operator admin-tier member cannot be removed.** See `docs/product/27-permission-override-workflow.md`.
   **2026-11-11:** the screens open only when the owner can manage users in the **session organization** (the roster shown), and the
   "last active owner" rule is also enforced by a DB trigger (`memberships_enforce_last_owner`) so two owners demoting each other at the
   same time cannot leave zero owners. The last active owner cannot delete their own account (`last_owner`).

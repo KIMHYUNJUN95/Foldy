@@ -1,6 +1,6 @@
 "use server";
 
-import type { Role } from "@/config/roles";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -11,7 +11,7 @@ import { loadBankHistory, MEMBER_BANK_SELECT, rowToMemberBank, type MemberBankRo
 
 /**
  * 급여 계좌 — 읽기 · 쓰기 · 확인(본인 내 계정 · PC 근태 › 시급 패널 · 모바일 사용자 상세 · 급여 준비가 같이 부른다 → src/actions).
- * 보기 = 본인 또는 `payroll.view`. 고치기 = 본인 또는 `payroll.manage`. 확인 = `payroll.manage`(본인 계좌는 owner 계열만 — `canConfirmBank`).
+ * 보기 = 본인 또는 `payroll.view`. 고치기 = 본인 또는 `payroll.manage`. 확인 = `payroll.manage`(본인 계좌는 어드민 단계만 — `canConfirmBank`, 0-J J3c).
  * 누가 바꾸든 확인 전(`pending`, 바꾼 사람 = `pending_changed_by`) — 바꾼 사람은 확인하지 못한다(`same_person`, 대표 제외).
  * 이체는 확인된 계좌로만(2026-12-02 급여 점검). 계좌 쓰기 · 확인과 바뀐 기록은 한 거래(`payroll_bank_save` · `payroll_bank_confirm`). 막히면 redirect 대신 `forbidden`. docs/product/39 §3-A · 40
  */
@@ -35,7 +35,8 @@ type Ctx = {
   service: ReturnType<typeof getSupabaseServiceClient>;
   organizationId: string;
   viewerId: string;
-  viewerRole: Role;
+  /** 그 회사 어드민 단계인가(0-J J3c `isOrgAdminTier` — 본인 계좌 확정 · 바꾼 사람 예외). */
+  viewerAdminTier: boolean;
   isSelf: boolean;
   canView: boolean;
   canManage: boolean;
@@ -51,7 +52,7 @@ async function context(userId: unknown): Promise<Ctx | null> {
     attendanceCan(service, organizationId, session.user.id, "payroll.view"),
     attendanceCan(service, organizationId, session.user.id, "payroll.manage"),
   ]);
-  return { service, organizationId, viewerId: session.user.id, viewerRole: session.user.role, isSelf, canView, canManage };
+  return { service, organizationId, viewerId: session.user.id, viewerAdminTier: isOrgAdminTier(session.user), isSelf, canView, canManage };
 }
 
 async function isMember(ctx: Ctx, userId: string): Promise<boolean | null> {
@@ -78,7 +79,7 @@ async function readBank(ctx: Ctx, userId: string): Promise<{ ok: true; row: Memb
 
 function confirmBlock(ctx: Ctx, row: MemberBankRow | null) {
   return bankConfirmBlock({
-    role: ctx.viewerRole,
+    adminTier: ctx.viewerAdminTier,
     viewerId: ctx.viewerId,
     isSelf: ctx.isSelf,
     canManage: ctx.canManage,

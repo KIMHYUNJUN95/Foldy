@@ -865,6 +865,7 @@ export type Database = {
           applicant_name: string
           approved_at: string | null
           approved_by_user_id: string | null
+          approval_kind: string | null
           approved_role: string | null
           balance_override_reason: string | null
           cancelled_at: string | null
@@ -896,6 +897,7 @@ export type Database = {
           applicant_name: string
           approved_at?: string | null
           approved_by_user_id?: string | null
+          approval_kind?: string | null
           approved_role?: string | null
           balance_override_reason?: string | null
           cancelled_at?: string | null
@@ -927,6 +929,7 @@ export type Database = {
           applicant_name?: string
           approved_at?: string | null
           approved_by_user_id?: string | null
+          approval_kind?: string | null
           approved_role?: string | null
           balance_override_reason?: string | null
           cancelled_at?: string | null
@@ -9526,6 +9529,16 @@ export type Database = {
         Args: {
           p_actor_user_id: string
           p_approved_role: string | null
+          p_expected_used_days: number | null
+          p_organization_id: string
+          p_override_reason: string | null
+          p_request_id: string
+        }
+        Returns: string
+      }
+      approve_annual_leave_request_sole_admin: {
+        Args: {
+          p_actor_user_id: string
           p_expected_used_days: number | null
           p_organization_id: string
           p_override_reason: string | null

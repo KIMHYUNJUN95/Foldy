@@ -4,7 +4,7 @@
 
 > **0-G G1 (2026-12-08) 덧붙임:** 이 문서의 `developer_super_admin` · 「개발자」 갈래는 **옛 동작**이다. 이제 역할 이름 `developer_super_admin` 은
 > 회사 권한을 주지 않고, 플랫폼 운영자는 세션 `platformOperator`(`platform_admins`)로만 판정한다(`evaluateCapability` 의
-> `platformOperator && platformBypass` — G2 에서 DB 쪽도 정리). `developerOnly`(사용자 관리 위임)는 **그 회사 어드민(owner) 또는 그 회사 활성 멤버인 운영자만** 주고 거둔다(Q4 2026-12-08 · G1 항목 9 2026-12-09 — 전무 · 위임받은 사람 불가, 판정 `canDelegateOwnerOnlyKeys`).
+> `platformOperator && platformBypass` — G2 에서 DB 쪽도 정리). `developerOnly`(사용자 관리 위임)는 **그 회사 어드민(owner) 또는 그 회사 활성 멤버인 운영자만** 주고 거둔다(Q4 2026-12-08 · G1 항목 9 2026-12-09 — 전무 · 위임받은 사람 불가, 판정 `canDelegateOwnerOnlyKeys`(0-J J3c 에서 지움 — 부르는 곳 없음)). **0-J J3c: 대표 역할 없음 — 「대표만」이던 판정은 그 회사 어드민 단계(`isOrgAdminTier`)로.**
 > **0-G G2 (2026-12-09) 덧붙임:** `platformBypass` 통과는 없어졌다. 판정은 순수 함수 `capabilityAllowed({ capability, orgRole, granted, denied, platformOperator })`
 > (`src/config/capabilities.ts`) 하나 — 멤버십 없음 → 거부, **활성 운영자 + 그 회사 활성 멤버 → 모든 키**(차단 무시, G-D1 고침), 그 밖엔
 > 역할 기본 + 개인 부여 − 개인 차단(대표 · 전무 차단 면역). 멤버가 아닌 회사에서는 운영자라는 사실이 아무것도 주지 않는다(비상 접근은 G3).

@@ -1,7 +1,7 @@
 "use server";
 
 import { logActivity } from "@/lib/activity-log";
-import type { Role } from "@/config/roles";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 import type { Json } from "@/types/database";
 import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -61,7 +61,8 @@ const MAX_REASON = 300;
 type Ctx = {
   organizationId: string;
   actorId: string;
-  actorRole: Role;
+  /** 그 회사 어드민 단계인가(0-J J3c — 결재 요청자 예외, `isOrgAdminTier`). */
+  actorAdminTier: boolean;
   service: ReturnType<typeof getSupabaseServiceClient>;
 };
 
@@ -72,7 +73,7 @@ async function context(ym: unknown, capability: "payroll.manage" | "payroll.appr
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
   if (!(await attendanceCan(service, organizationId, session.user.id, capability))) return "forbidden";
-  return { organizationId, actorId: session.user.id, actorRole: session.user.role, service };
+  return { organizationId, actorId: session.user.id, actorAdminTier: isOrgAdminTier(session.user), service };
 }
 
 function revalidate() {
@@ -298,7 +299,7 @@ async function runApprovePayroll(ym: string): Promise<PayrollRoundActionResult &
   if (!row || !slot) return { ok: false, reason: "conflict" };
   const approverId = slot === "senmu" ? row.senmu_approver_id : row.president_approver_id;
   if (approverId !== ctx.actorId) return { ok: false, reason: "forbidden" };
-  if (requesterBlockedFromSlot(slot, row.requested_by, ctx.actorId, ctx.actorRole)) return { ok: false, reason: "requester_cannot_approve" };
+  if (requesterBlockedFromSlot(slot, row.requested_by, ctx.actorId, ctx.actorAdminTier)) return { ok: false, reason: "requester_cannot_approve" };
   const next = statusAfterApprove(slot);
   const now = new Date().toISOString();
   const r = await transition(
@@ -356,7 +357,7 @@ async function runReturnPayroll(ym: string, reason: string): Promise<PayrollRoun
   const why = cleanReason(reason);
   if (!why) return { ok: false, reason: "reason_required" };
   const service = getSupabaseServiceClient();
-  const ctx: Ctx = { organizationId: session.organization.id, actorId: session.user.id, actorRole: session.user.role, service };
+  const ctx: Ctx = { organizationId: session.organization.id, actorId: session.user.id, actorAdminTier: isOrgAdminTier(session.user), service };
   const [canApprove, canManage, row] = await Promise.all([
     attendanceCan(service, ctx.organizationId, ctx.actorId, "payroll.approve"),
     attendanceCan(service, ctx.organizationId, ctx.actorId, "payroll.manage"),

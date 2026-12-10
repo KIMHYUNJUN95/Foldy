@@ -34,6 +34,7 @@ function room(roomKey: string, over: Partial<BoardRoom> = {}): BoardRoom {
 function person(userId: string, over: Partial<BoardPerson> = {}): BoardPerson {
   return {
     applied: true,
+    notApplied: false,
     cancelRequestNote: null,
     cancelRequested: false,
     cancelled: false,

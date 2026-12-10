@@ -634,7 +634,7 @@ function MemberPanel({
           {panel.idDocument.canView ? <IdDocumentPanel canReview={panel.idDocument.canReview} doc={panel.idDocument.doc} locale={locale} printHref={panel.idDocument.printHref} /> : null}
 
           {readOnly ? (
-            <p className="usw-note">{m.isSelf ? c.wSelfNote : panel.lock === "tier" ? c.wLockTierNote : c.wLockTopNote}</p>
+            <p className="usw-note">{m.isSelf ? c.wSelfNote : c.wLockTierNote}</p>
           ) : (
             <div className="usw-set">
               <span className="usw-set__k">{u.role}</span>

@@ -245,6 +245,7 @@ export const ACTIVITY_ACTIONS = [
   "attendance_leave_request",
   "attendance_leave_cancel",
   "attendance_leave_approve",
+  "attendance_leave_self_approve",
   "attendance_leave_reject",
   "attendance_leave_approved_cancel",
   "attendance_leave_admin_request",

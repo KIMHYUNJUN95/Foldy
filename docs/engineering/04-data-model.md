@@ -222,7 +222,7 @@ created_at timestamptz
 updated_at timestamptz
 ```
 
-Last-owner guard (2026-11-11, `202611110003`): AFTER ROW trigger `memberships_enforce_last_owner` rejects (`last_owner`) any update/delete
+Last-owner guard (2026-11-11, `202611110003`; **0-J J3c `202612150101`: there is no owner role any more — it counts active admin-tier members (`tier = 'admin'`) that are not active platform operators; trigger columns `role, status, tier, organization_id`**; the text below describes the pre-J3c owner count): AFTER ROW trigger `memberships_enforce_last_owner` rejects (`last_owner`) any update/delete
 that leaves an organization that still exists with zero active owners — including one statement changing several owner rows (it runs
 after the statement and counts with the org row locked). Role/status changes and member deletes go through the service-role-only
 transaction functions `apply_membership_change` / `delete_membership_atomic` (membership change + override revocation commit together). Manual status changes accept only `active` · `suspended` · `removed`
@@ -1924,7 +1924,8 @@ image_urls text[] not null default '{}'     -- optional, max 5
 status text not null default 'requested'    -- draft | requested | approved | rejected | cancelled
 submitted_at timestamptz              -- null while draft
 approved_by_user_id uuid references profiles(id) on delete set null
-approved_role text                    -- department_head | senior_managing_director; drives the printed stamp box
+approved_role text                    -- department_head | senior_managing_director; 0-J J3c: written as null, not read (stamp = approver's name, approved_by_user_id)
+approval_kind text                    -- 0-J J3c (202612150101): null = approved by another approver | 'sole_admin_self' = the applicant was the org's only active non-operator member with leave.approve, approved at submit by approve_annual_leave_request_sole_admin (service_role only; locks request → org memberships FOR SHARE → organizations FOR UPDATE, then counts)
 approved_at timestamptz
 rejected_by_user_id uuid references profiles(id) on delete set null
 rejected_reason text

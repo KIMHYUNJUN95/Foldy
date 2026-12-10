@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { attendanceCan } from "@/lib/attendance-review";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 import { rowToMemberSetting } from "@/lib/payroll-settings-server";
 import {
   MAX_DEPENDENTS,
@@ -222,7 +223,7 @@ export async function saveOrgPayrollSettings(patch: OrgPayrollSettingsPatch): Pr
       continue;
     }
     // 결재자 바꾸기는 대표만 — 급여 담당이 자기를 결재자로 넣지 못하게(2026-12-02).
-    if (!canChangePayrollApprovers(session.user.role)) return { ok: false, reason: "approver_owner_only" };
+    if (!canChangePayrollApprovers(isOrgAdminTier(session.user))) return { ok: false, reason: "approver_owner_only" };
     if (value) {
       const m = await service
         .from("memberships")

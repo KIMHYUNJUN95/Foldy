@@ -8,18 +8,18 @@ import { HIDDEN_CAPABILITIES } from "@/config/capability-groups";
 import { asOrgTier, computeCapabilities } from "@/lib/capabilities-server";
 import { getDictionary } from "@/lib/i18n";
 import { findLockedEmails } from "@/lib/auth-attempt-limit";
-import { actorIsAdminTierInOrg } from "@/lib/user-management-access";
+import { readActorRankInOrg, readLastAdminInput } from "@/lib/user-management-access";
 import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgTeams } from "@/lib/teams";
 import { canChangeTarget, removesLastOwner, targetLock } from "@/lib/user-management-guard";
-import { actsAsOrgTopAdmin, rolesAssignableBy } from "@/lib/user-management-gate";
+import { isOrgAdminTier, rolesAssignableBy } from "@/lib/user-management-gate";
 import type { Database } from "@/types/database";
 
 /**
  * 사용자 관리 화면 데이터 — 대시보드 `/admin/users` 와 모바일 `/mobile/users` 가 같이 읽는다(2026-10-20 모바일 추가 때 페이지에서 뺐다).
- * 판정(보호 대상 · 마지막 대표 · 권한 줄)은 서버 액션과 같은 식이다 — 화면은 막힌 이유를 보여 주기만 하고 최종 판단은 액션이 한다.
+ * 판정(보호 대상 · 마지막 어드민 · 권한 줄)은 서버 액션과 같은 식이다 — 화면은 막힌 이유를 보여 주기만 하고 최종 판단은 액션이 한다.
  * docs/product/17-user-profile-directory.md
  */
 
@@ -82,9 +82,9 @@ export type MemberPanelVM = {
    * (화면이 actorRole 로 따로 계산하지 않는다).
    */
   assignableRoles: readonly OrganizationRole[];
-  /** 이 사람을 바꿀 수 없는 이유 — `"top"` 대표급(owner · 전무), `"tier"` 어드민 · 매니저 단계를 매니저가 볼 때(J-D3). 바꿀 수 있으면 null. */
-  lock: "top" | "tier" | null;
-  /** 조직의 마지막 활성 owner — 역할 변경 · 비활성 · 삭제가 막힌다. */
+  /** 이 사람을 바꿀 수 없는 이유 — `"tier"` 어드민 · 매니저 단계를 어드민이 아닌 사람이 볼 때(J-D3 · J3c). 바꿀 수 있으면 null. */
+  lock: "tier" | null;
+  /** 조직의 마지막 활성 · 운영자 아닌 어드민 단계 — 단계 내림 · 비활성 · 삭제가 막힌다(J3c). */
   lastOwner: boolean;
   /** 다른 조직 멤버십이 있다(상태 무관) — 삭제해도 로그인 계정은 남는다. */
   otherOrgs: boolean;
@@ -194,33 +194,27 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   const dictionary = getDictionary(session.user.preferredLanguage);
   const { profileMap, emailMap } = directory;
 
-  // 권한 표는 그 회사 대표 · 전무 또는 그 회사 활성 멤버인 운영자에게만 보인다(`actsAsOrgTopAdmin` — 0-G G2). 0-J J3 부터 읽기 전용.
-  // 세션은 늘 활성 멤버 회사 하나라 `session.user.role` · `platformOperator` 가 그 회사 기준이다.
-  const actorTopAdmin = actsAsOrgTopAdmin({ orgRole: session.user.role, platformOperator: session.user.platformOperator });
-  const canManagePermissions = actorTopAdmin && selected.organization_id === session.organization.id;
+  // 권한 표는 그 회사의 실제 어드민 단계(운영자 아님)에게만 보인다(`isOrgAdminTier` — 0-J J3c). 0-J J3 부터 읽기 전용.
+  // 세션은 늘 활성 멤버 회사 하나라 `session.user.orgTier` · `platformOperator` 가 그 회사 기준이다(지원 보기는 단계 없음 → false).
+  const canManagePermissions = isOrgAdminTier(session.user) && selected.organization_id === session.organization.id;
   const profile = profileMap.get(selected.user_id);
   const isSelf = selected.user_id === session.user.id;
   const keys = dictionary.admin.users.console.keys;
 
-  // 바꿀 수 있는 대상 — 액션 `guardProtectedTarget` 과 같은 판정(대표급 · 단계 순서 J-D3).
-  const targetLevel = targetLock({ role: selected.role, tier: selected.tier });
-  const topAdminInOrg = canManagePermissions;
-  const actorAdminTier =
-    selected.organization_id === session.organization.id && (await actorIsAdminTierInOrg(session.user.id, session.organization.id));
-  const lock = canChangeTarget({ topAdminInOrg, adminTier: actorAdminTier }, targetLevel) ? null : targetLevel;
+  // 바꿀 수 있는 대상 — 액션 `guardProtectedTarget` 과 같은 판정(단계 순서 J-D3 · J3c).
+  // 순서는 서버가 그 회사 멤버십 · 운영자 여부를 다시 읽어 정한다(`actorRankInOrg`, 0-J J3c) — 다른 회사 사람이면 순서 없음.
+  const targetLevel = targetLock({ tier: selected.tier });
+  const actorRank =
+    selected.organization_id === session.organization.id ? await readActorRankInOrg(session.user.id, session.organization.id) : null;
+  const lock = canChangeTarget(actorRank, targetLevel) ? null : targetLevel;
   const targetTier = asOrgTier(selected.tier);
 
-  const [teams, ownerCount, otherOrgCounts, history] = await Promise.all([
+  const [teams, ownerInput, otherOrgCounts, history] = await Promise.all([
     getOrgTeams(selected.organization_id),
-    selected.role === "owner" && selected.status === "active"
-      ? service
-          .from("memberships")
-          .select("id", { count: "exact", head: true })
-          .eq("organization_id", selected.organization_id)
-          .eq("role", "owner")
-          .eq("status", "active")
-          .then(({ count }) => count ?? 0)
-      : Promise.resolve(0),
+    // 마지막 실제 어드민(0-J J3c — 어드민 단계 · 활성 운영자는 세지 않는다).
+    selected.tier === "admin" && selected.status === "active"
+      ? readLastAdminInput(selected.organization_id, selected.user_id)
+      : Promise.resolve(null),
     service
       .from("memberships")
       .select("status")
@@ -237,7 +231,12 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   const idDocument = canViewDocuments
     ? await loadCurrentIdDocument(selected.organization_id, selected.user_id, { withPhotos: true })
     : null;
-  const lastOwner = removesLastOwner({ target: selected, change: { delete: true }, activeOwnerCount: ownerCount });
+  const lastOwner = removesLastOwner({
+    target: { tier: selected.tier, status: selected.status, platformOperator: ownerInput?.targetPlatformOperator ?? false },
+    change: { delete: true },
+    // 읽기 실패(null)면 닫는 쪽 — 마지막 어드민으로 보여 지우기 단추를 막는다(액션도 같은 실패에서 막는다).
+    activeNonOperatorAdminCount: ownerInput?.activeNonOperatorAdminCount ?? 0,
+  });
 
   // 권한 표 — 0-J J3 부터 **읽기 전용**: 단계가 가진 키만 「단계로 받음」으로 보여 준다(개인 부여 · 차단은 판정에 들지 않는다).
   // 판정식은 세션 · 액션과 같은 `computeCapabilities`(단계 → 키). 운영자 여부는 대상 쪽에서 보지 않는다(회사 안에서는 멤버십 하나).
@@ -291,7 +290,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     teams,
     perms,
     canManagePermissions,
-    assignableRoles: rolesAssignableBy({ topAdmin: topAdminInOrg, adminTier: actorAdminTier }),
+    assignableRoles: rolesAssignableBy(actorRank),
     lock,
     lastOwner,
     otherOrgs: otherOrgCounts.any > 0,

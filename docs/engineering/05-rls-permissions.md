@@ -202,6 +202,12 @@ Update:
 - 조직 자체가 지워질 때(organizations → memberships cascade)는 조직 행이 이미 없어 통과한다. 회원 탈퇴(`deleteAccount`)의
   「모든 멤버십 removed」도 마지막 대표면 막힌다 — 앱이 먼저 확인해 `{ error: "last_owner" }` 를 돌려준다.
 - 앱은 DB 오류 메시지 `last_owner` 를 같은 오류 키로 바꾼다(`setMemberRole` · `setMemberStatus` · `deleteMember` · `deleteAccount`).
+- **0-J J3c(2026-12-10, `202612150101`): 대표 역할 없음 — 마지막 어드민 보호는 단계 기준.** 트리거가 세는 것 = 그 조직의 활성 · **어드민 단계**
+  멤버 가운데 활성 플랫폼 운영자(`platform_admins.is_active`)가 아닌 사람. 0 이 되는 단계 내림 · 정지 · 제외 · 삭제 · 조직 옮김은 `last_owner`(역할 owner 라도 단계가
+  매니저면 세지 않는다). 트리거 열 = `update of role, status, tier, organization_id or delete`. 함수는 security definer · `search_path = ''` · anon/authenticated 실행 없음.
+  앱은 같은 규칙의 순수 함수 `removesLastOwner`(`user-management-guard.ts` — 입력 `readLastAdminInput`, 읽기 실패면 막음)를 역할 바꾸기 · 상태 · 빼기 · 패널 · 회원 탈퇴가 같이 쓴다.
+  같은 마이그레이션이 비상 접근 승인자 `is_organization_owner(uuid)` · 로그 가리기 `redact_activity_log_subject` 실행자 검사도 `m.tier = 'admin'` 으로 바꾼다.
+  트리거는 `platform_admins` 가 바뀔 때는 다시 세지 않는다(R-J21). 적용 전 실제 어드민 없는 회사 0 확인(07 「0-J J3c」 `orgs_without_real_admin`).
 
 ### 멤버십 변경 · 삭제는 한 거래 함수로 (2026-11-11, service role 전용)
 
@@ -297,7 +303,7 @@ As-built note (2026-06-18):
   바뀌면 트리거가 막음 · `metadata.backfill_ref` · `backfilled` 도 그대로여야 함, 기계 값 키는 가리지 않음). **민감 키 채우기**(0601 마이그레이션만,
   설정 `foldy.activity_log_policy_fill`) — 비어 있던 `required_capability` 에 값을 넣는 것만(빼기 · 바꾸기 · 다른 칸 같이 바꾸기 막힘, 표 잠금 없음).
   예전 기록 불러오기(0701)는 넣기만 — 불러오기 밖의 넣기는 `backfilled` · `backfill_ref` 가 지워진다. 앱 문은 `src/actions/activity-log-redact.ts` — 세션 역할 owner + DB 의 그 회사 활성 대표 멤버십(전무 · 개발자 불가),
-  함수도 실행한 사람이 활성 대표인지 다시 본다. 로컬 DB 로 확인(2026-12-07): 설정 없이 UPDATE 거절 · 설정 켜도 `required_capability` 바꾸기 거절 ·
+  함수도 실행한 사람이 활성 대표인지 다시 본다 **(0-J J3c `202612150101` 부터: 앱 · 함수 모두 「그 회사 활성 어드민 단계」 — 대표 역할 없음)**. 로컬 DB 로 확인(2026-12-07): 설정 없이 UPDATE 거절 · 설정 켜도 `required_capability` 바꾸기 거절 ·
   service_role 직접 UPDATE 권한 없음 · authenticated 실행 거절 · 대표 아닌 실행자 거절 · 다른 회사 줄 그대로 · 손님 메시지 권한 없는 보기에서 그 줄 0.
 - 앱 조회(`src/lib/activity-log-query.ts`)는 service 클라이언트라 RLS 를 타지 않으므로 같은 규칙을 직접 건다: 회사 eq + 세션의
   `activity_log.view` 확인 + 민감 키 `.or(required_capability.is.null, required_capability.in.(가진 권한))`.
@@ -1062,7 +1068,7 @@ effect is: own rows (any status) + approver/admin rows (any status) + everyone's
 
 **2026-11-11 (`202611110002`) — 위 정책을 뺐다.** 조직 전원이 승인된 휴가의 사유 · 긴급 연락처까지 읽을 수 있었다. 팀 캘린더는
 `listApprovedLeaveForMonth`(service_role, 필요한 칸만)로 읽으므로 영향 없다. 남는 읽기: 본인 행 + 결재자/관리자 행.
-`approve_annual_leave_request_atomic` · `annual_leave_half_day_span` 실행은 service_role 만(authenticated · anon 회수).
+`approve_annual_leave_request_atomic` · `annual_leave_half_day_span` 실행은 service_role 만(authenticated · anon 회수). 0-J J3c `approve_annual_leave_request_sole_admin`(어드민 혼자인 회사의 본인 승인 — 함수 안에서 잠그고 세기)도 service_role 만.
 Storage `request-images` 삭제: 교통비 경로는 본인 또는 `transport.manage`, 휴가 사진 경로는 본인 또는 `leave.approve` 만
 (예전엔 같은 조직 구성원 누구나 지울 수 있었다). 서버 규칙: 연차 자기 승인 금지(`self_approval`), 교통비 자기 정산서 처리 금지(`self_review`),
 기준 잔여 본인 확인 금지(`self_confirm`).
@@ -1392,7 +1398,7 @@ of the RLS/permission-relevant pieces:
 - **`senior_managing_director`(전무) = owner-equivalent.** Migrations `202607130002` (enum value) then
   `202607130003` (`has_org_role` redefinition — the only place this needed to change; every policy that
   gates on `'owner'` via `has_org_role` now also passes for an active 전무 membership, with zero
-  per-policy edits). App-side helper `isOrgTopAdmin(role)` mirrors this in `src/config/roles.ts`.
+  per-policy edits). App-side helper `isOrgTopAdmin(role)` mirrors this in `src/config/roles.ts` (removed in 0-J J3c — top = admin tier, `isOrgAdminTier`).
 - **`/admin/users` (+ actions + `/admin/users/invites`) access is developer-default +
   `manage_users`-delegation gated**, not role-gated. Migration `202607130001` adds
   `memberships.manage_users boolean default false`. `owner`/`office_admin` get **no automatic access**
@@ -2265,7 +2271,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 ## 2026-11-26 서버 코드 보안 점검 묶음 (마이그레이션 없음)
 
-- **급여 계좌 확인**: 본인 계좌(`isSelf`)는 대표 · 전무 · 개발자(`isOrgTopAdminOrPlatform`)만 확인한다. 남의 계좌는 그대로 `payroll.manage`. 판정 `canConfirmBank`(`src/lib/payroll-bank.ts`) 한 곳을 서버 액션과 화면(`canConfirm`)이 같이 쓴다.
+- **급여 계좌 확인**: 본인 계좌(`isSelf`)는 대표 · 전무 · 개발자(`isOrgTopAdminOrPlatform`)만 확인한다 **(0-J J3c: 그 회사 어드민 단계 `isOrgAdminTier`)**. 남의 계좌는 그대로 `payroll.manage`. 판정 `canConfirmBank`(`src/lib/payroll-bank.ts`) 한 곳을 서버 액션과 화면(`canConfirm`)이 같이 쓴다.
 - **재류카드 확인 · 다시 요청 · 대신 올리기**: `staff_documents.view` + 사용자 관리 한 판정 `canReviewStaffDocuments`.
 - **`/api/tasks/reminders`**: `?secret=` 쿼리 인증 제거 — `Authorization: Bearer` 만. (호출하는 곳은 vercel.json 크론뿐이라 영향 없음.)
 - **`canHandleMaintenance`**: `"use server"` 파일에서 `src/lib/maintenance-access.ts` 로 이동(내보낸 함수는 누구나 부르는 액션이 된다).
@@ -2803,9 +2809,9 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   | 초대 코드 회사 목록(`listManageableOrganizations`) | 운영자도 「모든 회사」 없음 — 활성 멤버 회사 중 `canManageUsersInOrg` 가 참인 곳만(G1 재검토 3, 2026-12-09). 멤버십 없는 운영자는 빈 목록 |
   | 연차 승인 | `leave.approve`(운영자라도 키가 없으면 forbidden) |
   | 직원 서류 검토 · 인쇄 | 검토 권한 + **본인 제외**(`canReviewStaffDocumentOf`, 41 R-G8) |
-  | 급여 계좌 확인 | `isOrgTopAdmin`(대표 · 전무) |
-  | 활동 로그 IP · 기기 | 대표만(`canSeeActivityNetworkDetails`) |
-  | `user.manage` 개인 위임(`developerOnly`) | **대표 또는 그 회사 활성 멤버인 운영자(G1; G2 가 운영자+활성 멤버 규칙으로 바꿈)** — 세션 회사 기준 `canDelegateOwnerOnlyKeys`(`actorCanDelegateOwnerOnlyKeysInOrg`), 부여 · 회수 둘 다. 전무 · 위임받은 사람 불가 |
+  | 급여 계좌 확인 | ~~`isOrgTopAdmin`(대표 · 전무)~~ → 본인 계좌는 그 회사 어드민 단계(`isOrgAdminTier`, 0-J J3c) |
+  | 활동 로그 IP · 기기 | ~~대표만~~ → 그 회사 어드민 단계(`canSeeActivityNetworkDetails`, 0-J J3c — 지원 보기는 단계가 없어 못 봄) |
+  | `user.manage` 개인 위임(`developerOnly`) | **대표 또는 그 회사 활성 멤버인 운영자(G1; G2 가 운영자+활성 멤버 규칙으로 바꿈)** — 세션 회사 기준 `canDelegateOwnerOnlyKeys`(0-J J3c 에서 지움 — 부르는 곳 없음)(`actorCanDelegateOwnerOnlyKeysInOrg`), 부여 · 회수 둘 다. 전무 · 위임받은 사람 불가 |
 
   지운 도우미: `isPlatformDeveloper` · `isOrgTopAdminOrPlatform` · `isOwnerOrPlatformDeveloper` · `src/lib/platform-developers.ts`(목록에서 개발자 바꿔 그리기).
   가드 테스트: `no-platform-organization-id.test.ts`(코드에 회사 id 「platform」 비교가 다시 생기지 않게).

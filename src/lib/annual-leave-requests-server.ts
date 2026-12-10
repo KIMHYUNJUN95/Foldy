@@ -4,6 +4,7 @@
 // 202607060002 와 docs/product/26-annual-leave-workflow.md 참고.
 
 import "server-only";
+import { LEAVE_APPROVAL_KIND_SOLE_ADMIN, parseLeaveApprovalKind } from "@/lib/leave-sole-admin";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isMissingColumnError } from "@/lib/annual-leave-server";
 
@@ -28,6 +29,8 @@ export type LeaveRequestView = {
   createdAt: string;
   /** 원래 휴무라 뺀 날짜(안 A, 2026-11-11). 칸이 없던 DB 의 신청은 []. */
   excludedDates: string[];
+  /** 어드민 혼자인 회사의 본인 승인이면 true(0-J J3c, `approval_kind`). 칸이 없던 DB 는 false. */
+  soleAdminSelfApproved: boolean;
 };
 
 type LeaveRequestRow = {
@@ -44,6 +47,7 @@ type LeaveRequestRow = {
   submitted_at: string | null;
   created_at: string;
   excluded_dates?: string[] | null;
+  approval_kind?: string | null;
 };
 
 function toView(row: LeaveRequestRow): LeaveRequestView {
@@ -61,6 +65,8 @@ function toView(row: LeaveRequestRow): LeaveRequestView {
     submittedAt: row.submitted_at,
     createdAt: row.created_at,
     excludedDates: row.excluded_dates ?? [],
+    soleAdminSelfApproved:
+      row.status === "approved" && parseLeaveApprovalKind(row.approval_kind) === LEAVE_APPROVAL_KIND_SOLE_ADMIN,
   };
 }
 

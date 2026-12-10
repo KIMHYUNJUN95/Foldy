@@ -270,7 +270,7 @@ export function LeaveRequestModal({
       try {
         const res = await createAdminLeaveRequestAction(input);
         if (res.ok) {
-          onCreated(lc.formDone);
+          onCreated(res.soleAdminSelfApproved ? lc.formDoneSelfApproved : lc.formDone);
           onClose();
           router.refresh();
         } else {

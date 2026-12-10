@@ -47,6 +47,7 @@ async function logLeave(
   session: LeaveSession,
   action:
     | "attendance_leave_approve"
+    | "attendance_leave_self_approve"
     | "attendance_leave_reject"
     | "attendance_leave_approved_cancel"
     | "attendance_leave_admin_request"
@@ -82,9 +83,18 @@ export async function approveLeaveRequestAction(
   const result = await approveLeaveRequestForApprover(session, requestId, {
     overrideReason: typeof overrideReason === "string" ? overrideReason : undefined,
   });
-  await logLeave(session, "attendance_leave_approve", { type: "annual_leave_request", id: requestId }, result, {
-    over_balance_override: typeof overrideReason === "string" && overrideReason.trim().length > 0,
-  });
+  // 자기 신청을 어드민 혼자 규칙으로 승인했으면 따로 남긴다(0-J J3c).
+  const selfApproved = result.ok && result.soleAdminSelf === true;
+  await logLeave(
+    session,
+    selfApproved ? "attendance_leave_self_approve" : "attendance_leave_approve",
+    { type: "annual_leave_request", id: requestId },
+    result,
+    {
+      over_balance_override: typeof overrideReason === "string" && overrideReason.trim().length > 0,
+      ...(selfApproved ? { path: "approve_button" } : {}),
+    },
+  );
   if (result.ok) revalidatePath(LEAVE_PATH);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
@@ -113,7 +123,7 @@ export async function cancelApprovedLeaveAction(
 
 export async function createAdminLeaveRequestAction(
   input: AdminLeaveRequestInput,
-): Promise<{ ok: boolean; error?: string; id?: string }> {
+): Promise<{ ok: boolean; error?: string; id?: string; soleAdminSelfApproved?: boolean }> {
   const session = await requireAdminPageSession({ nextPath: LEAVE_PATH });
   // 대리 신청(남의 이름)은 휴가 승인권자만 — 본인 신청은 누구나(모바일과 같은 권한, 2026-10-26).
   if (input.targetUserId !== session.user.id && !(await isSessionLeaveApprover(session))) {
@@ -124,9 +134,18 @@ export async function createAdminLeaveRequestAction(
     await logLeave(session, "attendance_leave_admin_request", { type: "annual_leave_request", id: result.id }, result, {
       subject_user_id: input.targetUserId,
     });
+    // 본인 승인은 본인이 낸 본인 신청에서만 난다(대신 신청은 시도하지 않음 — 수정 1차).
+    if (result.soleAdminSelfApproved) {
+      await logLeave(session, "attendance_leave_self_approve", { type: "annual_leave_request", id: result.id }, result, {
+        path: "submit",
+        submitted_via: "admin",
+      });
+    }
     revalidatePath(LEAVE_PATH);
   }
-  return result.ok ? { ok: true, id: result.id } : { ok: false, error: result.error };
+  return result.ok
+    ? { ok: true, id: result.id, soleAdminSelfApproved: result.soleAdminSelfApproved }
+    : { ok: false, error: result.error };
 }
 
 /** 직원의 입사일 + 부여 잔여를 수정한다(직원 잔여·부여 drawer 편집기). 승인권자만. */

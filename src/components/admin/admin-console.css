@@ -2487,9 +2487,12 @@
 .adm .jp__stamps th { font-size:13px; font-weight:500; padding:5px 0; letter-spacing:.06em; }
 .adm .jp__stamps td { height:62px; vertical-align:middle; }
 .adm .jp__seal { display:inline-flex; align-items:center; justify-content:center; width:46px; height:46px; border-radius:50%; border:2px solid #c0392b; color:#c0392b; font-family:var(--font-noto-jp, "Noto Serif JP", serif); font-size:21px; font-weight:600; transform:rotate(-6deg); opacity:.92; box-shadow:inset 0 0 0 1px rgba(192,57,43,.25); }
-/* 専務(전무) 실제 도장 — 촬영한 鄭 인장과 같게: 똑바르고, 가는 단일
-   빨간 고리, 글자가 원의 대부분을 채운다. */
-.adm .jp__seal--smd { border-width:1.5px; box-shadow:none; transform:rotate(-2deg); font-size:27px; font-weight:600; line-height:1; color:#c8352c; border-color:#c8352c; opacity:1; }
+/* 「承認」 칸 승인자 도장 — 똑바르고, 가는 단일 빨간 고리, 글자가 원의 대부분을 채운다.
+   글자는 실제 승인자 이름의 첫 글자(leaveStampChar, 0-J J3c). */
+.adm .jp__seal--approver { border-width:1.5px; box-shadow:none; transform:rotate(-2deg); font-size:27px; font-weight:600; line-height:1; color:#c8352c; border-color:#c8352c; opacity:1; }
+/* 어드민 혼자인 회사의 본인 승인 표시 — 承認 칸 도장 아래 작은 글자(0-J J3c). 칸 높이는 그대로. */
+.adm .jp__stamps td:has(.jp__selfok) { height:auto; padding:6px 0 4px; }
+.adm .jp__selfok { display:block; margin-top:3px; font-size:9.5px; line-height:1.2; letter-spacing:.02em; color:#2a2a28; white-space:nowrap; }
 
 @media print {
   @page { size:A4; margin:0; }

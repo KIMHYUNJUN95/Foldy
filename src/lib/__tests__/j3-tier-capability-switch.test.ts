@@ -104,7 +104,10 @@ describe("0-J J3 마이그레이션 모양", () => {
 
   it("끝에서 has_capability = has_tier_capability · 실행 권한 · not null 을 확인한다", () => {
     expect(code).toContain("is distinct from public.has_tier_capability(m.organization_id, m.user_id, cp.capability)");
-    expect(code).toContain("has_function_privilege('anon', 'public.has_capability(uuid, uuid, text)', 'execute')");
+    expect(code).toContain("if not has_function_privilege('authenticated', 'public.has_capability(uuid, uuid, text)', 'execute') then");
+    expect(code).toContain("raise exception 'j3: has_capability lost authenticated execute';");
+    // 운영은 anon 실행이 이미 회수됨 — anon 을 요구하면 운영 적용이 멈춘다(2026-12-10)
+    expect(code).not.toContain("has_function_privilege('anon', 'public.has_capability");
     expect(code).toContain("c.column_name = 'tier' and c.is_nullable = 'yes'");
   });
 

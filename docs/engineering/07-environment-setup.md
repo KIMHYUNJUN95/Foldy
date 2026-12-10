@@ -980,7 +980,10 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   두 함수(`join_organization_with_invite_code` · `apply_membership_change`)를 `202611110003` 정의로 다시 → `drop function if exists public.default_tier_for_role(public.organization_role);` →
   (필요하면) `update public.memberships set tier = null;`. 회수한 TRUNCATE · REFERENCES · TRIGGER 는 되돌리지 않는다(쓰는 곳 없음).
 
-## 0-J J3 — 권한 판정을 단계로 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+## 0-J J3 — 권한 판정을 단계로 (2026-12-10 구현 · 코드 `40986e18` main · **운영 반영 끝 2026-12-10**)
+
+- **운영 반영 끝(2026-12-10, 사용자 대시보드):** 첫 실행은 끝 확인이 anon 실행 권한까지 요구해 멈추고 전부 되돌려짐(운영 변경 없음) → 확인을 authenticated 만 보게 고쳐 다시 실행.
+  읽기 전용 확인: schema_migrations `202612140101` 있음 · `tier` not null · 빈 tier 0 · 보관 표 359행 · 개인 부여 표 481행 그대로 · `has_capability` 가 `has_tier_capability` 로 넘김 · ACL postgres / authenticated / service_role(anon 없음) · `apply_membership_change` 6인자 · anon|authenticated 실행 = false|false · 숙소 · 방 개인 부여 정책 2개 없음 · 활성 2,072칸 `has_capability` = `has_tier_capability` 불일치 0.
 
 - **순서(운영, 이 순서 그대로):**
   1. `scripts/dev/0j-j3-haru-field-managers.sql` — **Haru 운영 DB 에서만, 앱 배포 전에**(현장 관리자 활성 정확히 2줄 → 어드민 단계, 회사 id 앞자리 · 바꾸기 전 2줄 ·
@@ -992,7 +995,9 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
      (허용: 대표 `suggestion.manage_any` · 사무 관리자 `attendance.correction_takeover` 얻음).
   4. 실제 실행 — 한 거래: `begin;` + apply-check(`v_expected_md5` 에 3번 md5) + `202612140101_j3_tier_capability_switch.sql` 본문. 표를 잠근 채 차이를 다시 계산해 3번과 다르면 모두 되돌림.
   5. `scripts/dev/0j-j3-apply-check.sql` 다시 — `state = after` · `diff_rows = 0` · `tier_null_all = 0` · `tier_nullable = NO` · `has_capability_delegates = true` ·
-     `apply_membership_change_client_execute = false|false` · `fill_tier_remaps_on_role_change = false` · `overrides_total` 적용 전과 같음.
+     `apply_membership_change_client_execute = false|false` · `fill_tier_remaps_on_role_change = false` · `overrides_total` · `has_capability_acl` 적용 전과 같음.
+     `has_capability_acl` 운영 값 = postgres · authenticated · service_role(**anon 없음** — 보안 점검에서 이미 회수). 마이그레이션 끝 확인은 authenticated 실행만 본다
+     (2026-12-10 첫 운영 실행이 anon 까지 요구하던 확인에서 멈춰 전체가 되돌려졌다 — 운영 변경 없음 · 확인을 고쳐 다시 실행).
 - **실제 실행 전 확인(운영, 읽기만):** 정책 2개를 지우면 숙소 · 방을 개인 부여로 직접 쓰던 사람이 그 길을 잃는다 — 몇 명인지 숫자만 본다(id 안 찍음).
   ```sql
   select count(*) as live_property_room_manage_grants

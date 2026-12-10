@@ -15,7 +15,8 @@
 --   diff_rows = '0'                         — has_capability = has_tier_capability (모든 활성 멤버 × 모든 키)
 --   tier_null_all = '0' · tier_nullable = 'NO'
 --   has_capability_delegates = 'true'       — 본문이 has_tier_capability 를 부른다
---   has_capability_acl                      — anon · authenticated · service_role 실행 그대로(R-J5 는 J6)
+--   has_capability_acl                      — 적용 전과 같음. 운영 = postgres · authenticated · service_role(anon 은 보안 점검에서 이미 회수)
+--                                             로컬은 anon 이 남아 있을 수 있다 — 마이그레이션은 authenticated 실행만 확인한다
 --   apply_membership_change_args            — … p_status membership_status DEFAULT NULL::membership_status, p_tier org_tier DEFAULT NULL::org_tier
 --   apply_membership_change_client_execute = 'false|false'  — anon | authenticated
 --   fill_tier_remaps_on_role_change = 'false'

@@ -195,7 +195,9 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 - 확인 스크립트 `scripts/dev/0j-j2-apply-check.sql`(전 · 후 같이) · `0j-j2-role-sim.sql`(22칸, rollback) · Haru 예외 `0j-j2-haru-overrides.sql`(회사 1개 · 대상 3줄 · 활성 · 스태프/아르바이트 역할 아니면 멈춤).
 - **Haru 예외 계정은 역할이 바뀌면 단계도 규칙으로 돌아간다**(지금 `apply_membership_change` 가 역할 변경 때 개인 부여를 회수하는 것과 같은 방향) — 계속 어드민이어야 하면 역할 변경 뒤 단계를 다시 정한다(J5 화면에서는 단계를 직접 고른다).
 
-**J3 결과(2026-12-10 구현 · 커밋 전 · 로컬만 적용, pms-plan 승인 결정 8개)** — 마이그레이션 `202612140101_j3_tier_capability_switch.sql`:
+**J3 운영 반영 끝(2026-12-10)** — 코드 `40986e18` · 마이그레이션 `202612140101` 대시보드 적용(첫 실행은 anon 실행 확인에서 멈춰 되돌려짐 → authenticated 만 확인하게 고쳐 다시 실행). 읽기 전용 확인: schema_migrations `202612140101` 있음 · `tier` not null · 빈 tier 0 · 보관 표 359행 · 개인 부여 표 481행 그대로 · `has_capability` 가 `has_tier_capability` 로 넘김 · ACL postgres / authenticated / service_role(anon 없음) · `apply_membership_change` 6인자 · anon|authenticated 실행 = false|false · 숙소 · 방 개인 부여 정책 2개 없음 · 활성 2,072칸 `has_capability` = `has_tier_capability` 불일치 0.
+
+**J3 결과(2026-12-10 구현, pms-plan 승인 결정 8개)** — 마이그레이션 `202612140101_j3_tier_capability_switch.sql`:
 
 - 적용 전 「tier null 줄 = 0」 확인(아니면 멈춤) → 개인 부여 · 막기 **보관 표 `membership_permission_overrides_j3_archive` 에 복사만**(원래 표 그대로 · 지우기는 J6) →
   `memberships.tier set not null` → 트리거 `memberships_fill_tier` 는 **tier 가 null 일 때만** 규칙(R-J9 해소 — 역할 바꿔도 단계 안 바뀜) →
@@ -248,4 +250,4 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 | R-J19 | 새 `member_can_receive` 는 `has_tier_capability` 의 「자기 자신만」 검사(`auth.uid()` 가 null 이거나 본인)를 물려받는다 — 로그인 사용자로 부르면 받는 사람이 부른 사람 하나로 줄어든다 | 실행 권한 service_role 만 그대로 유지 · 서비스 키로만 부른다(`notify_staff` · `can_take_call` 모두 service role) — 권한을 넓히지 않는다 |
 | R-J20 | 정책 삭제로 숙소 · 방을 개인 부여로 직접 쓰던 사람이 그 길을 잃는다 | 07 「0-J J3」 실제 실행 전 확인 쿼리(살아 있는 `property_room_manage` 부여 수만) — 0 이 아니면 사용자 확인 |
 | R-J18 | J5 에서 단계를 직접 바꾸는 화면이 생기면 「읽은 뒤 다른 사람이 단계를 바꿈」 을 막을 값이 필요 | J5 에서 `apply_membership_change` 에 `p_expected_tier` 를 더한다(지금은 `p_expected_role` 만) |
-| R-J5 | **(기존 문제 · 보안 남은 작업 후보)** `has_capability` 에 anon EXECUTE 가 있고 anon 은 `auth.uid()` 가 null 이라 「자기 자신만」 검사를 건너뛴다 — 회사 · 사람 uuid 를 알면 로그인 없이 그 사람의 멤버십 · 권한 여부를 물어볼 수 있다(J1 이 만든 것 아님 · J1 은 바꾸지 않음) | J6 에서 anon EXECUTE 회수 후보 — 회수 전 anon 으로 부르는 정책 · 함수가 없는지 확인. 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음 |
+| R-J5 | **(기존 문제 · 보안 남은 작업 후보 · 2026-12-10 확인: 운영은 이미 anon EXECUTE 없음 — 로컬 · 마이그레이션 기록에만 남음)** `has_capability` 에 anon EXECUTE 가 있고 anon 은 `auth.uid()` 가 null 이라 「자기 자신만」 검사를 건너뛴다 — 회사 · 사람 uuid 를 알면 로그인 없이 그 사람의 멤버십 · 권한 여부를 물어볼 수 있다(J1 이 만든 것 아님 · J1 은 바꾸지 않음) | J6 에서 anon EXECUTE 회수 후보 — 회수 전 anon 으로 부르는 정책 · 함수가 없는지 확인. 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음 |

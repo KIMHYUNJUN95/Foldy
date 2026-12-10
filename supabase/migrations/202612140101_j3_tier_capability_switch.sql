@@ -10,7 +10,7 @@
 --   3) R-J9: memberships_fill_tier 를 「tier 가 비었을 때만 역할 규칙으로 채움」으로 다시 정의한다(INSERT · UPDATE 같음).
 --      UPDATE 에서 역할이 바뀌어도 tier 를 다시 계산하지 않는다 — 역할 · 단계를 함께 저장할 때 규칙이 이기던 문제(J2 의 알려진 한계).
 --      역할을 바꿀 때 단계 계산은 apply_membership_change 가 직접 한다(아래 5).
---   4) has_capability(org, user, key) 본문을 has_tier_capability 로 넘긴다 — 이름 · 인자 · 반환 · security definer · 실행 권한(anon 포함, R-J5 는 J6)
+--   4) has_capability(org, user, key) 본문을 has_tier_capability 로 넘긴다 — 이름 · 인자 · 반환 · security definer · 실행 권한은 그대로(운영은 anon 이 이미 없음)
 --      그대로라 정책 91개 · 함수 9개가 손대지 않고 따라온다. 운영자 규칙(G-D1: 활성 운영자 + 활성 멤버 = 모든 키)은 has_tier_capability 에 있다.
 --      역할 기본값(capability_roles) · 개인 부여 · 막기는 더 이상 판정에 들지 않는다(J-D10).
 --   5) apply_membership_change 에 p_tier(기본 null) 를 더한다. tier = coalesce(p_tier, 역할이 바뀌면 새 역할 규칙, 아니면 그대로).
@@ -21,7 +21,7 @@
 --      권한 키 정책으로 바꾸지 않는다(브라우저 직접 쓰기 길을 새로 열지 않음).
 --   4c) checkin.member_can_receive(셀프 체크인 직원 호출 · 알림 받는 사람)도 단계로 — 활성 멤버 · 정지 아님 · 활성 플랫폼 운영자 아님 · 단계 키.
 --      예전 본문은 개인 부여 · 막기 표와 역할 기본값을 직접 읽었다. 운영자 빼기는 예전과 같다(문서 46 · 05).
---   6) 확인: 모든 활성 멤버 × 모든 키에서 has_capability = has_tier_capability, has_capability 의 anon 실행 권한이 그대로인지,
+--   6) 확인: 모든 활성 멤버 × 모든 키에서 has_capability = has_tier_capability, has_capability 의 실행 권한은 그대로(운영은 anon 이 이미 없음 — authenticated 만 확인),
 --      개인 부여를 보는 정책이 0 인지, 개인 부여를 보는 함수가 public 의 has_permission_override · delete_membership_atomic 둘뿐인지(모든 스키마).
 -- 하지 않는 것: 공지 대상 · 나머지 정책 정리(J4) · capability_roles · 개인 부여 표 지우기 · anon 회수(J6) · 초대가 단계 고르기(J5).
 --
@@ -249,9 +249,9 @@ begin
     raise exception 'j3: has_capability differs from has_tier_capability for % member-key pairs', v_mismatch;
   end if;
 
-  if not has_function_privilege('anon', 'public.has_capability(uuid, uuid, text)', 'execute')
-     or not has_function_privilege('authenticated', 'public.has_capability(uuid, uuid, text)', 'execute') then
-    raise exception 'j3: has_capability execute grants changed';
+  -- 로그인 사용자 실행 권한만 확인(운영은 anon 실행을 보안 점검에서 이미 회수함 — 그대로 둔다)
+  if not has_function_privilege('authenticated', 'public.has_capability(uuid, uuid, text)', 'execute') then
+    raise exception 'j3: has_capability lost authenticated execute';
   end if;
 
   -- 개인 부여를 보는 정책 0 — 함수 호출(has_permission_override)과 표 직접 읽기(보관 표 이름은 빼고) 둘 다 본다.

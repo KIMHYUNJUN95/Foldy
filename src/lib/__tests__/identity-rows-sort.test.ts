@@ -8,7 +8,7 @@ import { sortMembershipsByJoinedAt, type IdentityMembershipRow } from "@/lib/ide
 // 세션(가장 먼저 가입한 활성 조직)과 온보딩(가장 최근 가입한 조직)이 예전 DB 정렬
 // `.order("joined_at", { ascending, nullsFirst: false })` 과 같은 순서를 받아야 한다 — 값 없는 행은 늘 맨 뒤.
 function row(id: string, joinedAt: string | null): IdentityMembershipRow {
-  return { organization_id: id, role: "staff", status: "active", joined_at: joinedAt, organizations: null };
+  return { organization_id: id, role: "staff", tier: "staff", status: "active", joined_at: joinedAt, organizations: null };
 }
 
 describe("sortMembershipsByJoinedAt", () => {

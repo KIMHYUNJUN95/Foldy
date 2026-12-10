@@ -44,7 +44,7 @@ export async function startCleaningSession(formData: FormData) {
     redirect("/auth/login?next=/mobile/cleaning");
   }
 
-  if (!canAccessMobileCleaning(session.user.role)) {
+  if (!canAccessMobileCleaning(session.capabilities)) {
     redirectWithError("not_allowed");
   }
 
@@ -83,7 +83,7 @@ export async function cancelCleaningSession(formData: FormData) {
     redirect("/auth/login?next=/mobile/cleaning");
   }
 
-  if (!canAccessMobileCleaning(session.user.role)) {
+  if (!canAccessMobileCleaning(session.capabilities)) {
     redirectWithError("not_allowed");
   }
 
@@ -170,7 +170,7 @@ export async function completeCleaningSession(formData: FormData) {
     redirect("/auth/login?next=/mobile/cleaning");
   }
 
-  if (!canAccessMobileCleaning(session.user.role)) {
+  if (!canAccessMobileCleaning(session.capabilities)) {
     redirectWithError("not_allowed");
   }
 
@@ -192,7 +192,7 @@ export async function closeStaleCleaningSession(formData: FormData) {
     redirect("/auth/login?next=/mobile/cleaning");
   }
 
-  if (!canAccessMobileCleaning(session.user.role)) {
+  if (!canAccessMobileCleaning(session.capabilities)) {
     redirectWithError("not_allowed");
   }
 

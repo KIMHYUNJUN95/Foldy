@@ -169,10 +169,10 @@ describe("판정식", () => {
     ).toBe(false);
     // 0-G G2: 운영자 통과는 evaluateCapability 에 없다 — 멤버십까지 보는 capabilityAllowed 하나에만(g2-capability-parity.test.ts).
     expect(
-      capabilityAllowed({ capability: "user.manage", orgRole: "staff", granted: false, denied: true, platformOperator: true }),
+      capabilityAllowed({ capability: "user.manage", orgTier: "staff", platformOperator: true }),
     ).toBe(true);
     expect(
-      capabilityAllowed({ capability: "user.manage", orgRole: null, granted: false, denied: false, platformOperator: true }),
+      capabilityAllowed({ capability: "user.manage", orgTier: null, platformOperator: true }),
     ).toBe(false);
   });
 
@@ -257,21 +257,20 @@ describe("판정식", () => {
     // G-D1 고침(2026-12-09): 소속 회사 안에서는 모든 키 · 차단도 무시. 멤버가 아니면 아무 키도 없다(비상 접근은 G3).
     for (const capability of CAPABILITY_KEYS) {
       expect(
-        capabilityAllowed({ capability, orgRole: "staff", granted: false, denied: true, platformOperator: true }),
-        `${capability} (member, denied)`,
+        capabilityAllowed({ capability, orgTier: "staff", platformOperator: true }),
+        `${capability} (member)`,
       ).toBe(true);
       expect(
-        capabilityAllowed({ capability, orgRole: null, granted: true, denied: false, platformOperator: true }),
+        capabilityAllowed({ capability, orgTier: null, platformOperator: true }),
         `${capability} (non-member)`,
       ).toBe(false);
     }
   });
-  it("G2: platformBypass 는 아무도 통과시키지 않는다 — 운영자가 아닌 직원은 역할 · 부여 · 차단대로", () => {
+  it("J3: 운영자가 아닌 직원은 그 단계 표대로만 — 스태프 단계는 cleaning.work 하나", () => {
     for (const capability of CAPABILITY_KEYS) {
-      expect(
-        capabilityAllowed({ capability, orgRole: "part_time_staff", granted: false, denied: false, platformOperator: false }),
-        capability,
-      ).toBe(evaluateCapability({ capability, role: "part_time_staff", granted: false, denied: false }));
+      expect(capabilityAllowed({ capability, orgTier: "staff", platformOperator: false }), capability).toBe(
+        capability === "cleaning.work",
+      );
     }
   });
   it("통과가 꺼진 키에서도 개발자는 일반 규칙으로 판정된다", () => {

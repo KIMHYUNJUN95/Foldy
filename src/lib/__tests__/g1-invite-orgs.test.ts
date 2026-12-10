@@ -14,7 +14,7 @@ vi.mock("@/lib/user-management-access", async () => {
       const db = state.db as { __memberships: Array<Record<string, unknown>>; __platformAdmins: Array<Record<string, unknown>> };
       const membership = db.__memberships.find((m) => m.user_id === userId && m.organization_id === orgId && m.status === "active");
       const platformOperator = db.__platformAdmins.some((p) => p.user_id === userId && p.is_active);
-      return canManageUsersInOrg({ orgRole: (membership?.role as never) ?? null, granted: false, denied: false, platformOperator });
+      return canManageUsersInOrg({ orgTier: (membership?.tier as never) ?? null, platformOperator });
     },
   };
 });
@@ -28,9 +28,9 @@ const C = "00000000-0000-4000-8000-0000000000c1";
 
 beforeEach(() => {
   const memberships = [
-    { id: "m1", organization_id: A, user_id: "boss", role: "owner", status: "active" },
-    { id: "m-op-a", organization_id: A, user_id: "op", role: "office_admin", status: "active" },
-    { id: "m-op-c", organization_id: C, user_id: "op", role: "staff", status: "suspended" },
+    { id: "m1", organization_id: A, user_id: "boss", role: "owner", tier: "admin", status: "active" },
+    { id: "m-op-a", organization_id: A, user_id: "op", role: "office_admin", tier: "admin", status: "active" },
+    { id: "m-op-c", organization_id: C, user_id: "op", role: "staff", tier: "staff", status: "suspended" },
   ];
   const platformAdmins = [
     { id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true },
@@ -65,10 +65,20 @@ describe("listManageableOrganizations — 활성 멤버 회사만", () => {
   });
 });
 
-describe("selectableInviteRoles — 개발자 갈래 없음", () => {
-  it("대표 · 전무만 오피스 관리자 기본 역할까지, 역할 이름 developer_super_admin 은 아래 역할만", () => {
-    expect(selectableInviteRoles("owner")).toContain("office_admin");
-    expect(selectableInviteRoles("senior_managing_director")).toContain("office_admin");
-    expect(selectableInviteRoles("developer_super_admin")).not.toContain("office_admin");
+describe("selectableInviteRoles — 역할 바꾸기와 같은 판정(0-J J-D3)", () => {
+  it("대표 · 전무는 오피스 관리자 기본 역할까지", () => {
+    expect(selectableInviteRoles({ orgRole: "owner", orgTier: "admin" })).toContain("office_admin");
+    expect(selectableInviteRoles({ orgRole: "senior_managing_director", orgTier: "admin" })).toContain("office_admin");
+  });
+  it("어드민 단계(대표 · 전무 아님)는 오피스 관리자 아래 역할만", () => {
+    const roles = selectableInviteRoles({ orgRole: "office_admin", orgTier: "admin" });
+    expect(roles).not.toContain("office_admin");
+    expect(roles).toEqual(["staff", "part_time_staff", "field_manager"]);
+  });
+  it("매니저 단계는 기본 단계가 스태프인 역할만(staff · part_time_staff)", () => {
+    expect(selectableInviteRoles({ orgRole: "field_manager", orgTier: "manager" })).toEqual(["staff", "part_time_staff"]);
+  });
+  it("역할 이름 developer_super_admin 만으로는 열리지 않는다", () => {
+    expect(selectableInviteRoles({ orgRole: "developer_super_admin", orgTier: "staff" })).not.toContain("office_admin");
   });
 });

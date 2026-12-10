@@ -7,26 +7,42 @@ import {
   targetLock,
 } from "@/lib/user-management-guard";
 
-const delegated = { topAdminInOrg: false };
-const topAdmin = { topAdminInOrg: true };
-
-// 0-G G1(17e §5-1 G-D1 · G-D4) — 잠금은 멤버십 역할만 본다. 예전 「개발자 계정」 잠금 · 개발자 예외는 없앴다.
+// 0-G G1(17e §5-1 G-D1 · G-D4) — 대표 · 전무는 대표급 잠금. 0-J J-D3(J3 임시 문): 어드민 · 매니저 단계(또는 단계를 모름)는 「단계」 잠금 —
+// 매니저는 스태프 단계만 바꾼다.
 describe("targetLock", () => {
-  it("owner · 전무만 대표급, 나머지는 잠금 없음", () => {
-    expect(targetLock({ role: "owner" })).toBe("top");
-    expect(targetLock({ role: "senior_managing_director" })).toBe("top");
-    expect(targetLock({ role: "office_admin" })).toBeNull();
-    expect(targetLock({ role: "staff" })).toBeNull();
+  it("owner · 전무는 대표급", () => {
+    expect(targetLock({ role: "owner", tier: "admin" })).toBe("top");
+    expect(targetLock({ role: "senior_managing_director", tier: "admin" })).toBe("top");
+  });
+  it("어드민 · 매니저 단계는 단계 잠금, 스태프 단계는 잠금 없음", () => {
+    expect(targetLock({ role: "office_admin", tier: "admin" })).toBe("tier");
+    expect(targetLock({ role: "field_manager", tier: "manager" })).toBe("tier");
+    expect(targetLock({ role: "staff", tier: "staff" })).toBeNull();
+    expect(targetLock({ role: "part_time_staff", tier: "staff" })).toBeNull();
+  });
+  it("단계를 모르면(값 없음) 잠근다 — 닫힌 쪽으로", () => {
+    expect(targetLock({ role: "staff" })).toBe("tier");
+    expect(targetLock({ role: "staff", tier: null })).toBe("tier");
   });
 });
 
 describe("canChangeTarget", () => {
-  it("user.manage 위임만 받은 직원은 대표급을 못 바꾼다", () => {
-    expect(canChangeTarget(delegated, "top")).toBe(false);
-    expect(canChangeTarget(delegated, null)).toBe(true);
+  const manager = { topAdminInOrg: false, adminTier: false };
+  const admin = { topAdminInOrg: false, adminTier: true };
+  const topAdmin = { topAdminInOrg: true, adminTier: true };
+  it("매니저 단계는 스태프 단계만 바꾼다(J-D3)", () => {
+    expect(canChangeTarget(manager, "top")).toBe(false);
+    expect(canChangeTarget(manager, "tier")).toBe(false);
+    expect(canChangeTarget(manager, null)).toBe(true);
   });
-  it("그 회사 대표급은 대표급을 바꿀 수 있다", () => {
+  it("어드민 단계는 어드민 · 매니저 단계까지, 대표급은 못 바꾼다", () => {
+    expect(canChangeTarget(admin, "top")).toBe(false);
+    expect(canChangeTarget(admin, "tier")).toBe(true);
+    expect(canChangeTarget(admin, null)).toBe(true);
+  });
+  it("그 회사 대표급은 모두 바꿀 수 있다", () => {
     expect(canChangeTarget(topAdmin, "top")).toBe(true);
+    expect(canChangeTarget(topAdmin, "tier")).toBe(true);
     expect(canChangeTarget(topAdmin, null)).toBe(true);
   });
 });

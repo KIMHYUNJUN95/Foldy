@@ -22,6 +22,7 @@
  * 4단계 리뷰(2026-12-07): `if (orgId) q = q.eq(organization_id)` 처럼 **조건부로만** 붙는 조직 조건을 약한 조건으로 바꿔 21줄이 새로 드러남 → 천장 +21(169 → 190, 새 버그 아님 — 원래 「값이 없으면 전체」였던 크론 · 연결 · 플랫폼 길).
  * 4단계(2026-12-07): clearDeferredRefresh 에 회사 조건(천장 170 → 169).
  * 4단계 마무리(2026-12-07): 감사 재분류 — 합류 막이 줄 2개 삭제(190 → 188) · 예전 주소 가격 웹훅 방 찾기를 기본 회사로 고정(188 → 187).
+ * 0-J J3(2026-12-10): 세션이 개인 부여 · 차단 행을 더 읽지 않는다(권한 = 멤버십 단계) — identity-rows 의 그 줄 삭제(183 → 182).
  */
 
 export type OrgScopeVerdict = "고침" | "고침(확인 필요)" | "연결 단위" | "사람 단위" | "플랫폼" | "부모로 확인";
@@ -41,7 +42,7 @@ export type OrgScopeAllowlistEntry = {
 };
 
 /** 허용 목록 체인 수 합의 천장 — 내리기만 한다(올리면 리뷰에서 막는다). */
-export const ORG_SCOPE_ALLOWLIST_CEILING = 183;
+export const ORG_SCOPE_ALLOWLIST_CEILING = 182;
 
 export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/task-report.ts", table: "task_updates", fn: "generateDailyReport", count: 2, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 본인 created_by 행만, 일지에 나가는 제목은 tasks 를 세션 조직으로 거른 읽기에서만 나온다" },
@@ -167,7 +168,6 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/guest-messages/backfill.ts", table: "guest_conversations", fn: "ingestPage", count: 1, verdict: "연결 단위", area: "메시지", reason: "Beds24 예약 번호 → 대화 주인 조직 찾기 — 0-C 연결 단위" },
   { file: "src/lib/guest-messages/reconcile.ts", table: "guest_conversations", fn: "reconcileGuestMessages", count: 1, verdict: "연결 단위", area: "메시지", reason: "Beds24 예약 번호 → 대화 주인 조직 찾기 — 0-C 연결 단위" },
   { file: "src/lib/guest-messages/task-link-server.ts", table: "task_participants", fn: "participantTaskIds", count: 1, verdict: "부모로 확인", area: "메시지", reason: "taskIds 는 guest_message_links 를 세션 조직으로 거른 읽기에서 오고, 결과는 loadTargets(조직 조건) 로 찾은 제목을 보일지만 정한다" },
-  { file: "src/lib/identity-rows.ts", table: "membership_permission_overrides", fn: null, count: 1, verdict: "사람 단위", area: "나머지", reason: "한 사람의 신원 행 정리 — 그 사람(user_id)의 모든 소속 개인 권한을 함께 다룸" },
   { file: "src/lib/identity-rows.ts", table: "memberships", fn: null, count: 1, verdict: "사람 단위", area: "나머지", reason: "세션 만들기 — 내 소속 전부에서 조직을 고른다" },
   { file: "src/lib/invite-codes-server.ts", table: "memberships", fn: "listManageableOrganizations", count: 1, verdict: "사람 단위", area: "나머지", reason: "내가 관리할 수 있는 조직 목록(user_id)" },
   { file: "src/lib/linen-returns.ts", table: "linen_return_record_items", fn: "hydrateRecords", count: 1, verdict: "부모로 확인", area: "청소", reason: "RLS 사용자 클라이언트 + 호출하는 네 곳이 모두 linen_return_records 를 세션 조직으로 거른 행만 넘긴다" },

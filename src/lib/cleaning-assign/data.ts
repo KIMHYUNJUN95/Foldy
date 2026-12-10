@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { rolesWithCapability } from "@/config/capabilities";
+import { tiersWithCapability } from "@/config/capabilities";
 import {
   addDays,
   defaultStartMinutes,
@@ -56,14 +56,14 @@ export type FieldMember = {
   phone: string;
 };
 
-/** 현장 인원 = 권한 키 `cleaning.work` 를 역할로 받는 활성 멤버(청소 화면의 담당자 목록과 같은 기준). */
+/** 현장 인원 = 권한 키 `cleaning.work` 를 단계로 받는 활성 멤버(청소 화면의 담당자 목록과 같은 기준, 0-J J3). */
 export async function loadFieldMembers(supabase: Client, organizationId: string): Promise<FieldMember[]> {
   const memberships = await supabase
     .from("memberships")
     .select("user_id, role")
     .eq("organization_id", organizationId)
     .eq("status", "active")
-    .in("role", rolesWithCapability("cleaning.work"));
+    .in("tier", tiersWithCapability("cleaning.work"));
   if (memberships.error) throw new Error(memberships.error.message);
   const rows = memberships.data ?? [];
   if (rows.length === 0) return [];

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CAPABILITIES, SUPPORT_MODE_DENIED_CAPABILITIES, capabilityAllowed, evaluateCapability, type Capability } from "@/config/capabilities";
+import { CAPABILITIES, SUPPORT_MODE_DENIED_CAPABILITIES, capabilityAllowed, tierCan, type Capability } from "@/config/capabilities";
 import { ACTIVITY_ACTIONS, ACTIVITY_FEATURES, isActivityFeature } from "@/config/activity-log-features";
 import {
   SUPPORT_MODE_COOKIE,
@@ -196,15 +196,20 @@ describe("H1 · R1 — 세션이 지원 보기를 줘도 되는 요청(supportSe
 describe("R4 — 지원 묶음 = 대표 기본 − 민감 키", () => {
   it("급여 · 계좌 · 시급 · 직원 서류 · 여권 키는 지원 보기에서 없음", () => {
     expect([...SUPPORT_MODE_DENIED_CAPABILITIES].sort()).toEqual(
-      ["checkin.documents", "payroll.approve", "payroll.manage", "payroll.view", "staff_documents.view", "wages.manage"].sort(),
+      ["checkin.documents", "payroll.approve", "payroll.manage", "payroll.view", "staff_documents.view", "suggestion.manage_any", "wages.manage"].sort(),
     );
     for (const capability of SUPPORT_MODE_DENIED_CAPABILITIES) {
-      expect(capabilityAllowed({ capability, orgRole: null, granted: false, denied: false, platformOperator: true, supportMode: true }), capability).toBe(false);
+      expect(capabilityAllowed({ capability, orgTier: null, platformOperator: true, supportMode: true }), capability).toBe(false);
     }
   });
 
+  it("0-J J3(R-J12): 어드민 단계 기본이 된 suggestion.manage_any 도 지원 보기에선 없다", () => {
+    expect(tierCan("admin", "suggestion.manage_any")).toBe(true);
+    expect(capabilityAllowed({ capability: "suggestion.manage_any", orgTier: null, platformOperator: true, supportMode: true })).toBe(false);
+  });
+
   it("그 밖의 대표 기본 키는 그대로", () => {
-    expect(capabilityAllowed({ capability: "user.manage", orgRole: null, granted: false, denied: false, platformOperator: true, supportMode: true })).toBe(true);
+    expect(capabilityAllowed({ capability: "user.manage", orgTier: null, platformOperator: true, supportMode: true })).toBe(true);
   });
 });
 
@@ -471,30 +476,26 @@ describe("지원 세션 표시 · 부수 쓰기 건너뛰기", () => {
   });
 });
 
-describe("지원 세션 권한 = 대표 기본 묶음(capabilityAllowed supportMode, Q2)", () => {
+describe("지원 세션 권한 = 어드민 단계 − 민감 키(capabilityAllowed supportMode, 0-J J3)", () => {
   const keys = Object.keys(CAPABILITIES) as Capability[];
 
-  it("모든 키에서 대표 기본 − 민감 키와 같다 — 개인 부여 · 차단 · 운영자 통과 · 멤버십을 보지 않는다", () => {
+  it("모든 키에서 어드민 단계 − 민감 키와 같다 — 단계 · 운영자 통과 · 멤버십을 보지 않는다", () => {
     const sensitive = new Set<Capability>(SUPPORT_MODE_DENIED_CAPABILITIES);
     for (const capability of keys) {
-      const ownerDefault = !sensitive.has(capability) && evaluateCapability({ capability, role: "owner", granted: false, denied: false });
-      for (const granted of [false, true]) {
-        for (const denied of [false, true]) {
-          for (const platformOperator of [false, true]) {
-            expect(capabilityAllowed({ capability, orgRole: null, granted, denied, platformOperator, supportMode: true })).toBe(
-              ownerDefault,
-            );
-          }
+      const expected = !sensitive.has(capability) && tierCan("admin", capability);
+      for (const orgTier of [null, "admin", "manager", "staff"] as const) {
+        for (const platformOperator of [false, true]) {
+          expect(capabilityAllowed({ capability, orgTier, platformOperator, supportMode: true }), capability).toBe(expected);
         }
       }
     }
   });
 
-  it("제안함 전체 관리(suggestion.manage_any)는 없고, 대표 기본 키는 있다", () => {
+  it("급여 · 재류카드 · 체크인 서류 같은 민감 키는 없고, 그 밖의 어드민 키는 있다", () => {
     const allowed = (capability: Capability) =>
-      capabilityAllowed({ capability, orgRole: null, granted: true, denied: false, platformOperator: true, supportMode: true });
-    expect(allowed("suggestion.manage_any")).toBe(false);
-    expect(keys.filter(allowed).length).toBeGreaterThan(0);
-    expect(keys.filter(allowed).length).toBeLessThan(keys.length);
+      capabilityAllowed({ capability, orgTier: null, platformOperator: true, supportMode: true });
+    for (const capability of SUPPORT_MODE_DENIED_CAPABILITIES) expect(allowed(capability), capability).toBe(false);
+    expect(keys.filter(allowed).length).toBe(keys.length - SUPPORT_MODE_DENIED_CAPABILITIES.length);
   });
 });
+

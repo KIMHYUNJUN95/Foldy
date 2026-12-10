@@ -195,6 +195,27 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 - 확인 스크립트 `scripts/dev/0j-j2-apply-check.sql`(전 · 후 같이) · `0j-j2-role-sim.sql`(22칸, rollback) · Haru 예외 `0j-j2-haru-overrides.sql`(회사 1개 · 대상 3줄 · 활성 · 스태프/아르바이트 역할 아니면 멈춤).
 - **Haru 예외 계정은 역할이 바뀌면 단계도 규칙으로 돌아간다**(지금 `apply_membership_change` 가 역할 변경 때 개인 부여를 회수하는 것과 같은 방향) — 계속 어드민이어야 하면 역할 변경 뒤 단계를 다시 정한다(J5 화면에서는 단계를 직접 고른다).
 
+**J3 결과(2026-12-10 구현 · 커밋 전 · 로컬만 적용, pms-plan 승인 결정 8개)** — 마이그레이션 `202612140101_j3_tier_capability_switch.sql`:
+
+- 적용 전 「tier null 줄 = 0」 확인(아니면 멈춤) → 개인 부여 · 막기 **보관 표 `membership_permission_overrides_j3_archive` 에 복사만**(원래 표 그대로 · 지우기는 J6) →
+  `memberships.tier set not null` → 트리거 `memberships_fill_tier` 는 **tier 가 null 일 때만** 규칙(R-J9 해소 — 역할 바꿔도 단계 안 바뀜) →
+  `has_capability` 본문 = `has_tier_capability` 하나(실행 권한 그대로) → 숙소 · 방 「override can manage …」 정책 2개 삭제(개인 부여 줄을 직접 보던 쓰기 길 — 앱 쓰기는 서버 액션 + 서비스 키라 권한 키 정책으로 바꾸지 않음) →
+  `checkin.member_can_receive`(셀프 체크인 받는 사람) = 활성 · 정지 아님 · **활성 플랫폼 운영자 아님**(문서 46 · 05 — 예전과 같이 운영자 통과는 받는 사람이 아님, 받은 뒤 이어 가기는 `can_take_call` 이 허락) · `has_tier_capability` → `apply_membership_change` 6인자(`p_tier`) · 회수 없음 · `{result, revoked: [], tier}` → 마지막 확인(모든 활성 멤버 × 키 결과 같음 · 권한 그대로 · not null · 개인 부여를 보는 정책 0(함수 호출 · 표 직접 읽기 둘 다) · 개인 부여를 보는 함수는 모든 스키마에서 public 의 `has_permission_override` · `delete_membership_atomic` 뿐 — 로컬에서 위반 정책 · 함수를 만들어 멈추는 것 확인).
+- **R-J10 결정: 다시 활성이 되어도 단계 유지.** 역할 바꾸기는 단계를 돌려주고 활동 로그에 남긴다.
+- **결정 6: 고용 형태 기본값은 이 문서에만 적는다** — `employment_type_history` 에 줄이 없는 사람은 역할 아르바이트(`part_time_staff`) → 시급(hourly), 그 밖 → 시급 아님. `isHourlyRole` 를 고용 형태로 바꾸는 J3d 에서 쓴다(이번 J3a · J3b 에서는 코드에 안 씀).
+- 앱: 세션 · `computeCapabilities` = 단계 키(운영자 = 모든 키 · 지원 보기 = 어드민 − 지원 금지 키) · `.in("role")` → `.in("tier")`(청소 직원 목록 · 알림 대상 · 급여 일괄 등 — 이제 어드민 · 매니저 단계도 청소 목록에 나옴) ·
+  모바일 청소 들어가기 = `cleaning.work` · 사람별 권한 화면 읽기 전용(안내 하나 ko · ja · en · 부여 · 회수 `forbidden`) · 숙소 설정 안내에 단계 이름.
+- **J-D3 임시 문(J5 화면 전)**: 대상 잠금 = 대표 · 전무 「맨 위」 / 어드민 · 매니저 단계 또는 단계 모름 「단계」(어드민 단계만) / 스태프 단계 없음(매니저도). 매니저가 줄 수 있는 역할 = 스태프 · 아르바이트. 초대 코드도 같은 문.
+  J-D1 「맨 위 한 명」은 J5 까지 대표 역할 그대로. 초대 때 단계 고르기는 J5.
+- **게시판 글 고정 = `board.manage` 키**(`canPinBoardPosts(session.capabilities)` — 글쓰기 · 글 수정 · 고정 · 고정 해제 · 화면 표시 한 판정, 예전엔 대표 · 전무 · 사무 관리자 역할). §3-1 「공지 · 게시판」 = 어드민 · 매니저 단계. 지킴이 `board-bug-write-guards.test.ts` · `platform-developer-exception.test.ts`.
+- **지원 보기 금지 키에 `suggestion.manage_any` 추가**(R-J12 해소) — 지킴이 `support-mode.test.ts`.
+- 정책 본문 · 공지 대상은 J4. 역할은 J6 까지 표시용 이름. `has_permission_override` 를 부르는 정책은 J3 에서 0개(지킴이: 마이그레이션 전체를 순서대로 따라가 남은 정책을 세는 테스트). 남는 것(J6 에서 정리, 접근을 열지 않음):
+  함수 `has_permission_override` 자체(부르는 정책 · 앱 없음) · `delete_membership_atomic` 의 개인 부여 회수(지우기 정리용 쓰기 — 그래서 원래 표와 보관 표가 시간이 지나며 달라질 수 있다, J6 은 보관 표를 기준으로 이 차이를 감안).
+- **셀프 체크인 받는 사람은 DB 한 곳**(`notify_staff` → `member_can_receive`) — 앱 `memberIdsWithCapability` 는 근태 · 직원 서류 알림 전용이고 G2(e112f114)부터 운영자를 넣는 게 의도라 바꾸지 않았다. 지킴이: 체크인 코드가 `memberIdsWithCapability` 를 쓰지 않음 · 부르는 곳 목록 고정 · `member_can_receive` 운영자 빼기(`j3-tier-capability-switch.test.ts`).
+- 확인: `scripts/dev/0j-j3-apply-check.sql`(dry-run 차이 · md5 · 뒤 0) · `0j-j3-role-sim.sql`(로컬 rollback — 현장 관리자+급여 부여 12→31 · 사무 17→56 · 대표 55→56) · `0j-j3-haru-field-managers.sql`(운영 전용, **앱 배포 전** · J3a 전 — 바꾸기 전 대상 정확히 2줄 · 바뀐 줄 2줄 · 뒤에 어드민 아닌 줄 0) · `0j-j3-rollback.sql`(되돌리기, 로컬 begin … rollback 으로 확인) ·
+  `g2-parity-check.sql`(256칸 어긋남 0) · 지킴이 `src/lib/__tests__/j3-tier-capability-switch.test.ts`. 로컬 dry-run 차이: 사무 관리자 `attendance.correction_takeover` 얻음 · 대표 `suggestion.manage_any` 얻음 · 로컬 시험 계정 하나 개인 부여 53개 잃음(승인 범위).
+- 운영 순서 · 되돌리기: `docs/engineering/07-environment-setup.md` 「0-J J3」.
+
 ## 6. 남은 결정 (사용자)
 
 | # | 질문 | 추천 |
@@ -213,8 +234,18 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 | R-J3 | 한 사람에게 키 하나가 필요해 어드민으로 올리면 권한이 너무 넓어짐 | 받아들임(J-D10) — 고객 요청이 쌓이면 그때 단계 표 자체를 다시 본다(사람별 예외는 만들지 않음) |
 | R-J4 | 역할 바뀌면 개인 부여 해제(`apply_membership_change`) 규칙 | 개인 부여가 없어지므로 J6 에서 이 부분을 지운다 |
 | R-J6 | J2 뒤 새로 생긴 멤버십 · 역할 변경에서 tier 가 비거나 규칙과 어긋남 | 트리거가 모든 쓰기에서 채움(만드는 길이 tier 를 빠뜨려도) · apply-check `tier_null_active` · `tier_off_rule`(예외 계정 수와 같아야 함) |
-| R-J7 | J2 가 개인 부여 · 막기를 남겨 두어 J3 전까지 「단계」와 「지금 권한」이 다르다 | 의도(지금 판정을 바꾸지 않음) · J3 전환 때 차이 목록 확인 뒤 한 번에 지움 |
+| R-J7 | J2 가 개인 부여 · 막기를 남겨 두어 J3 전까지 「단계」와 「지금 권한」이 다르다 | J3 에서 판정이 단계로 바뀌어 해소(개인 부여 · 막기는 판정에서 빠짐 · 보관 표 복사 · 원래 표 정리는 J6) |
 | R-J8 | Haru 예외 스크립트를 다른 회사 · 다른 데이터에서 돌림 | 회사 id 앞자리 정확히 1개 · 대상 3줄 · 활성 · 역할 조건이 아니면 예외로 멈춤(바뀐 것 없음) — 운영 전용, 앱 · 마이그레이션에서 부르지 않음 |
-| R-J9 | 같은 문장이 역할과 tier 를 함께 바꾸는데 tier 가 옛 값과 같으면 트리거가 「tier 안 바꿈」으로 보고 새 역할 규칙을 넣는다(알려진 한계) | J3 에서 「역할 + 단계 함께 저장」을 만들면 이 경우를 처리한다(예: 단계를 한 번 더 따로 쓰기 · 트리거 조건 바꾸기) |
-| R-J10 | 정지 · 탈퇴(suspended · removed)였다가 다시 활성이 된 사람은 역할이 그대로면 **예전 tier 를 그대로 가진다**(예: Haru 예외 어드민은 어드민으로 돌아옴) | **J3 결정 항목** — 그대로 둘지 규칙으로 되돌릴지 사용자 판단. J3 「전 → 후」 차이 목록에 이런 사람을 따로 보여 준다 |
+| R-J9 | 같은 문장이 역할과 tier 를 함께 바꾸는데 tier 가 옛 값과 같으면 트리거가 「tier 안 바꿈」으로 보고 새 역할 규칙을 넣는다(알려진 한계) | **J3 에서 해소** — 트리거가 tier 가 null 일 때만 규칙을 넣는다(역할 변경이 단계를 바꾸지 않음) |
+| R-J10 | 정지 · 탈퇴(suspended · removed)였다가 다시 활성이 된 사람은 역할이 그대로면 **예전 tier 를 그대로 가진다**(예: Haru 예외 어드민은 어드민으로 돌아옴) | **결정(2026-12-10): 그대로 둔다** — `apply_membership_change` 가 단계를 돌려주고 활동 로그에 남긴다(J3) |
+| R-J11 | J3 로 남은 개인 막기가 더는 막지 않는다 · 개인 부여로 넓었던 사람이 키를 잃는다 | dry-run 차이 목록을 사용자가 확인 · md5 가 같을 때만 실제 실행 · 필요한 사람은 어드민 단계로(고객 1번 현장 관리자 스크립트) |
+| R-J12 | 운영자 지원 보기에 `suggestion.manage_any` 가 새로 들어감(어드민 단계 = 모든 키) | **해소(J3 리뷰 1차)** — `SUPPORT_MODE_DENIED_CAPABILITIES` 에 넣음 |
+| R-J13 | J-D3 임시 문에서 단계를 모르는(null) 대상은 「단계」 잠금 — J3 뒤 not null 이라 생기지 않지만 앱이 먼저 배포된 사이엔 어드민만 바꿈 | 의도(닫힌 쪽으로 실패) |
+| R-J14 | 청소 직원 목록은 이제 어드민 · 매니저 단계도 들어가지만 「미신청」 거르기는 아직 역할(아르바이트) 기준 | J3c 에서 고용 형태 · 단계로 바꾼다(그 전엔 미신청 목록에 정직원이 안 나옴 — 지금과 같음) |
+| R-J15 | 운영자 · 단계 null 판정이 앱과 DB 에서 조금 다르다(앱은 단계 null 이면 키 없음, DB 는 운영자 + 활성 멤버면 모든 키) | 닫힌 쪽(앱이 더 좁음). J3 뒤 `tier not null` 이라 단계 null 은 생기지 않는다 |
+| R-J16 | 초대 코드와 `setMemberRole` 의 운영자 처리 차이(J-D3 임시 문) | 닫힌 쪽으로 실패 — J5 에서 단계 고르기 화면과 함께 한 판정으로 |
+| R-J17 | 운영 순서상 앱 배포와 J3a 실행 사이 몇 분은 앱(단계) · DB(역할 + 개인 부여) 판정이 다르다 | 몇 분 · 화면이 열리거나 닫히는 정도(DB 쓰기는 DB 판정). Haru 현장 관리자 스크립트를 **앱 배포 전에** 돌려 그 2명이 그 사이 급여 화면을 잃지 않게 했다(07 순서) |
+| R-J19 | 새 `member_can_receive` 는 `has_tier_capability` 의 「자기 자신만」 검사(`auth.uid()` 가 null 이거나 본인)를 물려받는다 — 로그인 사용자로 부르면 받는 사람이 부른 사람 하나로 줄어든다 | 실행 권한 service_role 만 그대로 유지 · 서비스 키로만 부른다(`notify_staff` · `can_take_call` 모두 service role) — 권한을 넓히지 않는다 |
+| R-J20 | 정책 삭제로 숙소 · 방을 개인 부여로 직접 쓰던 사람이 그 길을 잃는다 | 07 「0-J J3」 실제 실행 전 확인 쿼리(살아 있는 `property_room_manage` 부여 수만) — 0 이 아니면 사용자 확인 |
+| R-J18 | J5 에서 단계를 직접 바꾸는 화면이 생기면 「읽은 뒤 다른 사람이 단계를 바꿈」 을 막을 값이 필요 | J5 에서 `apply_membership_change` 에 `p_expected_tier` 를 더한다(지금은 `p_expected_role` 만) |
 | R-J5 | **(기존 문제 · 보안 남은 작업 후보)** `has_capability` 에 anon EXECUTE 가 있고 anon 은 `auth.uid()` 가 null 이라 「자기 자신만」 검사를 건너뛴다 — 회사 · 사람 uuid 를 알면 로그인 없이 그 사람의 멤버십 · 권한 여부를 물어볼 수 있다(J1 이 만든 것 아님 · J1 은 바꾸지 않음) | J6 에서 anon EXECUTE 회수 후보 — 회수 전 anon 으로 부르는 정책 · 함수가 없는지 확인. 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음 |

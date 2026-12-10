@@ -4,7 +4,7 @@ import { getDictionary } from "@/lib/i18n";
 import { inviteFormDefaults } from "@/lib/invite-code-gen";
 import { inviteDaysLeft, inviteDaysLeftText, inviteState } from "@/lib/invite-list";
 import { dotDateOfIso } from "@/lib/users-display";
-import { listManageableOrganizations, selectableInviteRoles } from "@/lib/invite-codes-server";
+import { listManageableOrganizations, selectableInviteRolesInOrg } from "@/lib/invite-codes-server";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { loadStaffDocumentRoster } from "@/lib/staff-documents/roster-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -88,6 +88,12 @@ export default async function MobileInvitesPage() {
     };
   });
 
+  // 줄 수 있는 기본 역할 — 그 회사 멤버십 역할 · 단계로 서버 판정과 같은 함수(0-J J-D3).
+  const selectableRoles = await selectableInviteRolesInOrg(
+    { userId: session.user.id, role: session.user.role, sessionOrganizationId: session.organization.id },
+    session.organization.id,
+  );
+
   return (
     <MobileShell activeItem="users" badges={navBadges} title={dict.admin.users.title}>
       <MobileInvites
@@ -97,7 +103,7 @@ export default async function MobileInvitesPage() {
           name: organization.name,
           codeSource: organization.slug || organization.name,
         }))}
-        roles={selectableInviteRoles(session.user.role)}
+        roles={selectableRoles}
         today={today}
         // 초대코드의 첫 랜덤값은 서버가 정한다 — 클라이언트 첫 렌더에서 뽑으면 SSR 결과와 어긋난다.
         defaultCode={formDefaults.code}

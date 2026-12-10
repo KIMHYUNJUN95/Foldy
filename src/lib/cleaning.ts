@@ -1,9 +1,5 @@
-import { rolesWithCapability } from "@/config/capabilities";
+import { tiersWithCapability } from "@/config/capabilities";
 import { roomRecordDecision, sameRoomRecords } from "@/lib/cleaning-assign/room-key";
-import {
-  canAccessFieldOperations,
-  type Role,
-} from "@/config/roles";
 import type { CleaningExportFilters } from "@/lib/export/cleaning-filters";
 import { resolveRequestCatalogLocation } from "@/lib/request-location";
 import type { ActiveRoomCatalogItem } from "@/lib/rooms";
@@ -52,9 +48,12 @@ export function isCleaningTaskKey(
   return (cleaningTaskKeys as readonly string[]).includes(value);
 }
 
-/** 모바일 청소 화면 — 현장 역할 + 대표 · 전무. 0-G G1: 세션 역할은 늘 멤버십 역할이라 예전 개발자 갈래는 뺐다. */
-export function canAccessMobileCleaning(role: string) {
-  return canAccessFieldOperations(role as Role);
+/**
+ * 모바일 청소 화면 — 권한 키 `cleaning.work`(0-J J3: 멤버십 단계로 정해진다 — 세 단계 모두 가진다). 세션 capabilities 는 서버가
+ * 단계(+ 그 회사 활성 멤버인 운영자)로 계산한 최종값이다.
+ */
+export function canAccessMobileCleaning(capabilities: readonly string[] | null | undefined) {
+  return Boolean(capabilities?.includes("cleaning.work"));
 }
 
 export function getCleaningOperatingDateKey(date = new Date()) {
@@ -270,15 +269,13 @@ export async function getCleaningStaffOptions(
   organizationId: string,
 ): Promise<CleaningStaffOption[]> {
   const supabase = await getSupabase();
-  // 청소 작업자 = 권한 키 `cleaning.work` 를 역할로 받는 조직 역할. `rolesWithCapability` 는 개발자를 뺀다 — memberships.role 은
-  // organization_role 열거형이라 "developer_super_admin" 을 `.in()` 에 넣으면 쿼리 전체가 거절돼 목록이 조용히 비었다.
-  const queryableRoles = rolesWithCapability("cleaning.work");
+  // 청소 작업자 = 권한 키 `cleaning.work` 를 단계로 받는 멤버(0-J J3 — 권한은 멤버십 단계로 정해진다).
   const { data: membershipData, error } = await supabase
     .from("memberships")
     .select("user_id, role, status")
     .eq("organization_id", organizationId)
     .eq("status", "active")
-    .in("role", queryableRoles);
+    .in("tier", tiersWithCapability("cleaning.work"));
 
   if (error) throw new Error(error.message);
 

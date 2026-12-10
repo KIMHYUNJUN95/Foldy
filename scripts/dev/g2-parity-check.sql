@@ -1,10 +1,11 @@
--- 0-G G2 — has_capability(DB) ↔ capabilityAllowed(TS) 대조 256칸. **로컬 DB 전용 · 읽기 전용(끝에 rollback).**
+-- 0-G G2 → 0-J J3 — has_capability(DB) ↔ capabilityAllowed(TS) 대조 256칸. **로컬 DB 전용 · 읽기 전용(끝에 rollback).**
 -- 대조표: src/lib/__tests__/g2-capability-parity-cases.ts (G2_CAPABILITY_PARITY_CASES 256칸)와 같은 차원 · 같은 기대값 규칙.
---   역할 4(owner · senior_managing_director · office_admin · part_time_staff) × 운영자 예/아니오 × 멤버십 활성/없음
---   × 개인 지정 4(none · granted · denied · granted_and_denied) × 키 4(user.manage · attendance.correction_takeover ·
---   suggestion.manage_any · board.moderate)
--- 기대값(먼저 맞는 줄): 멤버십 없음 → false · 운영자 → true · 차단 && 역할이 owner/SMD 아님 → false · 부여 → true · 역할 기본.
--- 역할 기본은 아래 role_defaults 에 손으로 적는다(TS 대조표의 ROLE_DEFAULTS 와 같게 — 레지스트리를 읽지 않는다).
+--   역할 4(owner · office_admin · field_manager · part_time_staff — 단계 어드민 · 어드민 · 매니저 · 스태프) × 운영자 예/아니오
+--   × 멤버십 활성/없음 × 개인 지정 4(none · granted · denied · granted_and_denied) × 키 4(user.manage ·
+--   attendance.correction_takeover · suggestion.manage_any · board.moderate)
+-- 기대값(먼저 맞는 줄): 멤버십 없음 → false · 운영자 → true · 단계 기본. 개인 부여 · 차단은 J3 부터 판정에 들지 않는다(행은 넣어 둔다).
+-- 단계 기본은 아래 v_default 에 손으로 적는다(TS 대조표의 TIER_DEFAULTS 와 같게 — 레지스트리를 읽지 않는다, 17f §3-1).
+-- 멤버십은 역할만 넣고 단계는 J2 트리거(memberships_fill_tier)가 역할 규칙으로 채운다 — 그것도 같이 확인된다.
 --
 -- 실행: docker exec -i supabase_db_local-sb psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - < scripts/dev/g2-parity-check.sql
 -- 마지막 결과 = 어긋난 칸 수(0 이어야 함)와 어긋난 칸 목록. 임시 회사 · 사용자는 rollback 으로 사라진다. 운영 DB 에서 돌리지 않는다.
@@ -19,11 +20,11 @@ create temp table g2_parity_result (
 do $$
 declare
   v_org constant uuid := 'e2e2e2e2-ffff-4000-8000-000000000000';
-  v_roles text[] := array['owner', 'senior_managing_director', 'office_admin', 'part_time_staff'];
+  v_roles text[] := array['owner', 'office_admin', 'field_manager', 'part_time_staff'];
   v_keys text[] := array['user.manage', 'attendance.correction_takeover', 'suggestion.manage_any', 'board.moderate'];
   v_overrides text[] := array['none', 'granted', 'denied', 'granted_and_denied'];
   v_role text; v_op boolean; v_mem text; v_ov text; v_key text;
-  v_user uuid; v_n int := 0; v_expected boolean; v_granted boolean; v_denied boolean; v_default boolean;
+  v_user uuid; v_n int := 0; v_expected boolean; v_default boolean; v_tier text;
 begin
   if exists (select 1 from public.organizations where id = v_org) then
     raise exception 'g2 parity: 대조용 회사 id 가 이미 있다 — 운영 DB 이거나 이전 실행이 남았다';
@@ -59,19 +60,19 @@ begin
               values (v_org, v_user, v_key, 'deny', 'g2 parity');
             end if;
 
-            v_granted := v_ov in ('granted', 'granted_and_denied');
-            v_denied := v_ov in ('denied', 'granted_and_denied');
+            v_tier := case v_role
+              when 'owner' then 'admin' when 'office_admin' then 'admin'
+              when 'field_manager' then 'manager' else 'staff'
+            end;
             v_default := case v_key
-              when 'user.manage' then v_role in ('owner', 'senior_managing_director')
-              when 'attendance.correction_takeover' then v_role in ('owner', 'senior_managing_director')
-              when 'suggestion.manage_any' then false
-              when 'board.moderate' then v_role in ('owner', 'senior_managing_director', 'office_admin')
+              when 'user.manage' then v_tier in ('admin', 'manager')
+              when 'attendance.correction_takeover' then v_tier = 'admin'
+              when 'suggestion.manage_any' then v_tier = 'admin'
+              when 'board.moderate' then v_tier in ('admin', 'manager')
             end;
             v_expected := case
               when v_mem = 'none' then false
               when v_op then true
-              when v_denied and v_role not in ('owner', 'senior_managing_director') then false
-              when v_granted then true
               else v_default
             end;
 

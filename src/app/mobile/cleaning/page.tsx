@@ -401,7 +401,7 @@ export default async function MobileCleaningPage({
     return <CleaningBoardScreen session={session} />;
   }
 
-  if (!canAccessMobileCleaning(session.user.role)) {
+  if (!canAccessMobileCleaning(session.capabilities)) {
     redirect("/mobile");
   }
 

@@ -17,11 +17,11 @@ describe("개발자 역할 갈래 삭제(0-G G1)", () => {
     expect(isOrgTopAdmin("senior_managing_director")).toBe(true);
   });
 
-  it("글 고정은 대표 · 전무 · 사무 관리자만 — 개발자 역할 이름으로는 안 된다", () => {
-    expect(canPinBoardPosts("owner")).toBe(true);
-    expect(canPinBoardPosts("senior_managing_director")).toBe(true);
-    expect(canPinBoardPosts("office_admin")).toBe(true);
-    expect(canPinBoardPosts("developer_super_admin")).toBe(false);
-    expect(canPinBoardPosts("staff")).toBe(false);
+  it("글 고정은 board.manage 키로만(0-J J3) — 역할 이름으로는 안 된다", () => {
+    expect(canPinBoardPosts(["board.manage"])).toBe(true);
+    expect(canPinBoardPosts(["board.moderate", "board.edit_any"])).toBe(false);
+    expect(canPinBoardPosts(["cleaning.work"])).toBe(false);
+    expect(canPinBoardPosts([])).toBe(false);
+    expect(canPinBoardPosts(null)).toBe(false);
   });
 });

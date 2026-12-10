@@ -1,12 +1,12 @@
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
-import type { Capability, CapabilityEffect } from "@/config/capabilities";
+import type { Capability } from "@/config/capabilities";
 import { FEATURE_KEYS, type FeatureKey } from "@/config/features";
 import { defaultBottomNavTabIds } from "@/config/navigation";
 import type { AppMode } from "@/config/routes";
 import { defaultsToAdminSurface } from "@/config/roles";
 import type { Role } from "@/config/roles";
-import { computeCapabilities, isActiveOverrideRow } from "@/lib/capabilities-server";
+import { asOrgTier, computeCapabilities } from "@/lib/capabilities-server";
 import type { Locale } from "@/lib/i18n";
 import {
   listSwitchableOrganizations,
@@ -109,6 +109,8 @@ export function hasOrganizationContext(session: AppSession) {
 type ActiveMembership = {
   organization_id: string;
   role: Role;
+  /** 권한 단계(0-J J3) — 권한 판정은 이 칸만 본다. */
+  tier: string | null;
   /** 임베드로 함께 읽는다 — 별도 왕복을 없애려는 것이다. */
   organizations: { id: string; name: string; status: string } | null;
 };
@@ -269,24 +271,12 @@ export const getCurrentAppSession = cache(
     // 역할은 늘 멤버십 역할(0-G G1) — 예전엔 운영자 역할(developer_super_admin)이 멤버십 역할을 덮어썼다.
     const role = membership.role;
 
-    // 유효 권한 — 역할 부여 + 개인 부여 − 개인 차단. 클라이언트가 스스로 계산하지 않도록 서버가
+    // 유효 권한 — 멤버십 단계(tier)의 키 묶음(0-J J3, 개인 부여 · 막기 없음). 클라이언트가 스스로 계산하지 않도록 서버가
     // 한 번 계산해 실어 보낸다(`docs/engineering/14-permission-architecture.md` §5).
     //
     // 운영자는 이 회사 활성 멤버라(위에서 멤버십 확인) 모든 키를 갖는다 — DB `has_capability` 와 같은 규칙(0-G G2, `capabilityAllowed`).
-    //
-    // 실패해도 세션을 깨뜨리지 않는다 — 빈 목록은 「권한 없음」이고, 잘못 열어 주는 것보다 낫다.
-    //
-    // 행은 위 배치에서 이미 읽었다. 조직 스코프와 만료 판정만 여기서 한다.
-    const activeOverrides = identity.overrides
-      .filter((row) => row.organization_id === membership.organization_id)
-      .filter((row) => isActiveOverrideRow(row))
-      // DB 의 text 컬럼이라 값이 무엇이든 올 수 있다. 모르는 값은 부여로 보지 않는다 —
-      // 「차단이 오히려 권한을 주던」 실패(2026-09-10 감사 ①)와 같은 방향의 실수를 막는다.
-      .map((row) => ({
-        permission_key: row.permission_key,
-        effect: (row.effect === "deny" ? "deny" : "grant") as CapabilityEffect,
-      }));
-    const capabilities = computeCapabilities(role, activeOverrides, platformOperator);
+    // 모르는 tier 값은 단계 없음 = 권한 없음(잘못 열어 주는 것보다 낫다).
+    const capabilities = computeCapabilities(asOrgTier(membership.tier), platformOperator);
 
     // 컬럼이 없는 프로젝트(마이그레이션 전)에서는 기본값으로 둔다.
     const bottomNavTabs =
@@ -346,7 +336,7 @@ export const getCurrentAppSession = cache(
 type IdentityProfile = NonNullable<Awaited<ReturnType<typeof getIdentityRows>>["profile"]>;
 
 /**
- * 지원 보기 세션 — 승인된 회사, 운영자 본인 프로필, 회사 바꾸기 없음. 권한 키 = **대표 기본 묶음**(Q2 — 개인 부여 · 운영자 통과 없음,
+ * 지원 보기 세션 — 승인된 회사, 운영자 본인 프로필, 회사 바꾸기 없음. 권한 키 = **어드민 단계 − 민감 키**(Q2 · 0-J J3 — 운영자 통과 없음,
  * `capabilityAllowed` 의 `supportMode` 갈래 하나에서 정한다). `user.role` 은 판정용으로 `owner`(역할로 여닫는 화면 63곳을 그대로 쓰려고 —
  * 새 역할 값을 넣으면 역할 게이트 전부를 다시 봐야 한다). **표시 역할은 `displayRoleOf(session)` = 「Foldy 지원」**(화면 · 기록에서 대표로
  * 안 보이게). 쓰기는 미들웨어가 막는다. 회사 이름은 접근이 확인된 뒤 service 로 한 줄 읽는다.
@@ -391,7 +381,7 @@ async function buildSupportSession(
       }),
       identityIncomplete: false,
     },
-    capabilities: computeCapabilities(role, [], false, true),
+    capabilities: computeCapabilities(null, false, true),
     switchableOrganizations: [],
     enabledFeatures,
     supportMode,

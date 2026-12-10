@@ -52,7 +52,7 @@ export default async function CleaningRecordsPage({ searchParams }: PageProps) {
   if (!hasOrganizationContext(session)) {
     redirect("/mobile/unavailable");
   }
-  if (!canAccessMobileCleaning(session.user.role)) {
+  if (!canAccessMobileCleaning(session.capabilities)) {
     redirect("/mobile");
   }
 

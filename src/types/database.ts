@@ -5880,6 +5880,51 @@ export type Database = {
         }
         Relationships: []
       }
+      membership_permission_overrides_j3_archive: {
+        Row: {
+          archived_at: string
+          created_at: string
+          effect: string
+          expires_at: string | null
+          granted_by_user_id: string | null
+          id: string
+          organization_id: string
+          permission_key: string
+          reason: string
+          revoked_at: string | null
+          revoked_by_user_id: string | null
+          user_id: string
+        }
+        Insert: {
+          archived_at?: string
+          created_at: string
+          effect: string
+          expires_at?: string | null
+          granted_by_user_id?: string | null
+          id: string
+          organization_id: string
+          permission_key: string
+          reason: string
+          revoked_at?: string | null
+          revoked_by_user_id?: string | null
+          user_id: string
+        }
+        Update: {
+          archived_at?: string
+          created_at?: string
+          effect?: string
+          expires_at?: string | null
+          granted_by_user_id?: string | null
+          id?: string
+          organization_id?: string
+          permission_key?: string
+          reason?: string
+          revoked_at?: string | null
+          revoked_by_user_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       memberships: {
         Row: {
           attendance_payroll_admin: boolean
@@ -5892,7 +5937,7 @@ export type Database = {
           role: Database["public"]["Enums"]["organization_role"]
           status: Database["public"]["Enums"]["membership_status"]
           team_id: string | null
-          tier: Database["public"]["Enums"]["org_tier"] | null
+          tier: Database["public"]["Enums"]["org_tier"]
           updated_at: string
           user_id: string
         }
@@ -9521,6 +9566,7 @@ export type Database = {
           p_membership_id: string
           p_role?: Database["public"]["Enums"]["organization_role"]
           p_status?: Database["public"]["Enums"]["membership_status"]
+          p_tier?: Database["public"]["Enums"]["org_tier"]
         }
         Returns: Json
       }

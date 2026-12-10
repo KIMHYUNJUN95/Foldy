@@ -7,20 +7,12 @@ import { rolesAssignableBy } from "@/lib/user-management-gate";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession } from "@/lib/session";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
-import {
-  grantMemberOverride,
-  revokeMemberOverride,
-  type MemberOverride,
-} from "@/lib/permission-overrides-server";
-import {
-  capabilityPolicy,
-  isCapability,
-  type CapabilityEffect,
-} from "@/config/capabilities";
+import type { MemberOverride } from "@/lib/permission-overrides-server";
+import type { CapabilityEffect } from "@/config/capabilities";
 import {
   actorActsAsTopAdminInOrg,
-  actorCanDelegateOwnerOnlyKeysInOrg,
   actorCanManageUsersInOrg,
+  actorIsAdminTierInOrg,
 } from "@/lib/user-management-access";
 import {
   authBanAction,
@@ -47,7 +39,7 @@ function isLastOwnerDbError(error: { message?: string } | null | undefined): boo
   return Boolean(error?.message && error.message.includes("last_owner"));
 }
 
-type TargetMembership = Pick<MembershipRow, "id" | "organization_id" | "user_id" | "role" | "status">;
+type TargetMembership = Pick<MembershipRow, "id" | "organization_id" | "user_id" | "role" | "status"> & { tier: string | null };
 
 /**
  * 대상 멤버십 — **세션 조직 안에서만** 찾는다(PMS 0-F, 2026-12-07). 두 회사 대표인 사람도 지금 고른 회사의 화면에서는 그 회사
@@ -58,7 +50,7 @@ async function getMembership(membershipId: string, organizationId: OrganizationI
   if (!organizationId) return null;
   const { data } = await getSupabaseServiceClient()
     .from("memberships")
-    .select("id, organization_id, user_id, role, status")
+    .select("id, organization_id, user_id, role, status, tier")
     .eq("organization_id", organizationId)
     .eq("id", membershipId)
     .maybeSingle();
@@ -74,13 +66,13 @@ async function isTopAdminInOrg(actorUserId: string, organizationId: string) {
   return actorActsAsTopAdminInOrg(actorUserId, organizationId);
 }
 
-/** 대상 조직의 권한 표(개인 부여 · 차단)를 바꿀 수 있나 — 최상위 어드민 판정과 같다(0-G G-D4 · G2). */
-async function canManagePermissions(actorUserId: string, membership: TargetMembership) {
-  return isTopAdminInOrg(actorUserId, membership.organization_id);
-}
-
-function canAssignRole(actorIsTopAdmin: boolean, nextRole: OrganizationRole) {
-  return rolesAssignableBy(actorIsTopAdmin).includes(nextRole);
+/** 줄 수 있는 역할인가 — 대표급은 모두, 어드민 단계는 오피스 목록, 매니저 단계는 기본 단계가 스태프인 역할만(0-J J-D3). */
+async function canAssignRole(actorUserId: string, organizationId: string, nextRole: OrganizationRole) {
+  const [topAdmin, adminTier] = await Promise.all([
+    isTopAdminInOrg(actorUserId, organizationId),
+    actorIsAdminTierInOrg(actorUserId, organizationId),
+  ]);
+  return rolesAssignableBy({ topAdmin, adminTier }).includes(nextRole);
 }
 
 type ResolvedActor = {
@@ -90,15 +82,20 @@ type ResolvedActor = {
 };
 
 /**
- * 보호 대상(대표급) 변경 게이트 — 사용자 콘솔의 모든 변경 액션이 부른다. `user.manage` 위임만으로는
- * 대표급을 바꿀 수 없다(판정: `canChangeTarget`). 0-G G2: 그 회사 활성 멤버인 운영자는 최상위 어드민처럼 바꿀 수 있다(G-D1 고침).
- * 대상 쪽은 운영자도 멤버십 역할로만 보호된다.
+ * 보호 대상 변경 게이트 — 사용자 콘솔의 모든 변경 액션이 부른다(판정: `targetLock` · `canChangeTarget`).
+ * - 대표급(owner · 전무): 그 회사 대표급(또는 그 회사 활성 멤버인 운영자, G-D1 · G2)만.
+ * - 어드민 · 매니저 단계: 어드민 단계 이상만(0-J J-D3 순서 규칙의 최소 문 — 매니저 단계는 `user.manage` 가 있어도 스태프 단계만 바꾼다).
+ * 대상 쪽은 운영자도 멤버십 역할 · 단계로만 보호된다.
  */
 async function guardProtectedTarget(ctx: ResolvedActor): Promise<"protected_member" | null> {
-  const lock = targetLock({ role: ctx.membership.role });
+  const lock = targetLock({ role: ctx.membership.role, tier: ctx.membership.tier });
   if (!lock) return null;
-  const topAdminInOrg = await isTopAdminInOrg(ctx.actorUserId, ctx.membership.organization_id);
-  return canChangeTarget({ topAdminInOrg }, lock) ? null : "protected_member";
+  const organizationId = ctx.membership.organization_id;
+  const [topAdminInOrg, adminTier] = await Promise.all([
+    isTopAdminInOrg(ctx.actorUserId, organizationId),
+    lock === "tier" ? actorIsAdminTierInOrg(ctx.actorUserId, organizationId) : Promise.resolve(false),
+  ]);
+  return canChangeTarget({ topAdminInOrg, adminTier }, lock) ? null : "protected_member";
 }
 
 async function countActiveOwners(organizationId: string): Promise<number> {
@@ -164,15 +161,21 @@ function revalidateMember(membershipId: string) {
 }
 
 // 202611110003 의 한 거래 함수들. database.ts 에 Relationships 가 없어 service.rpc() 에 타입이 붙지 않는다 — 필요한 만큼만 준다.
-type MembershipTxResult = { result: "ok" | "stale" | "not_found" | "last_owner"; revoked?: string[]; profile_deleted?: boolean };
+type MembershipTxResult = {
+  result: "ok" | "stale" | "not_found" | "last_owner";
+  revoked?: string[];
+  /** 0-J J3: 바뀐 뒤 단계(`apply_membership_change` 가 돌려준다). */
+  tier?: string | null;
+  profile_deleted?: boolean;
+};
 type MembershipRpcClient = {
   rpc(fn: string, args: Record<string, unknown>): Promise<{ data: MembershipTxResult | null; error: { message: string } | null }>;
 };
 
 /**
- * 멤버십 변경 + 이 조직의 개인 부여 · 차단 회수를 **한 거래로** 한다(`apply_membership_change`, 2026-11-11).
- * 앱에서 둘을 따로 쓰면 회수 뒤 다음 단계(저장 · 경합 · 마지막 대표)가 실패할 때 그 사람은 활성인데 차단(deny)만 사라져 역할
- * 기본 권한이 다시 열렸다. 거래 안에서 멤버십 줄을 잠그고 읽은 역할(`expectedRole`)과 같은지 본다 — 다르면 `stale`.
+ * 멤버십 변경(역할 · 상태 · 단계)을 **한 거래로** 한다(`apply_membership_change`). 거래 안에서 멤버십 줄을 잠그고 읽은
+ * 역할(`expectedRole`)과 같은지 본다 — 다르면 `stale`. 0-J J3(202612140101): 단계 = 준 값 → 역할이 바뀌면 새 역할의 기본 단계 →
+ * 그대로(다시 활성화해도 단계 유지, R-J10). 개인 부여 · 차단은 더 판정에 들지 않아 회수하지 않는다(`revoked` 는 늘 빈 목록).
  */
 async function applyMembershipChange(input: {
   membershipId: string;
@@ -180,7 +183,9 @@ async function applyMembershipChange(input: {
   expectedRole: string;
   role?: OrganizationRole;
   status?: MembershipStatus;
-}): Promise<{ ok: true; revoked: string[] } | { ok: false; error: "stale" | "last_owner" | "invalid_member" | "save_failed" }> {
+}): Promise<
+  { ok: true; revoked: string[]; tier: string | null } | { ok: false; error: "stale" | "last_owner" | "invalid_member" | "save_failed" }
+> {
   const { data, error } = await (getSupabaseServiceClient() as unknown as MembershipRpcClient).rpc("apply_membership_change", {
     p_membership_id: input.membershipId,
     p_actor_user_id: input.actorUserId,
@@ -192,7 +197,7 @@ async function applyMembershipChange(input: {
     if (error) console.error("[users] apply_membership_change failed", error.message);
     return { ok: false, error: isLastOwnerDbError(error) ? "last_owner" : "save_failed" };
   }
-  if (data.result === "ok") return { ok: true, revoked: data.revoked ?? [] };
+  if (data.result === "ok") return { ok: true, revoked: data.revoked ?? [], tier: data.tier ?? null };
   if (data.result === "not_found") return { ok: false, error: "invalid_member" };
   return { ok: false, error: data.result === "stale" || data.result === "last_owner" ? data.result : "save_failed" };
 }
@@ -210,13 +215,12 @@ export async function setMemberRole(membershipId: string, role: string, expected
     return { ok: false, error: "forbidden" };
   }
   if (expectedRole !== undefined && expectedRole !== ctx.membership.role) return { ok: false, error: "stale" };
-  const actorIsTopAdmin = await isTopAdminInOrg(ctx.actorUserId, ctx.membership.organization_id);
-  if (!canAssignRole(actorIsTopAdmin, role as OrganizationRole)) return { ok: false, error: "forbidden" };
+  if (!(await canAssignRole(ctx.actorUserId, ctx.membership.organization_id, role as OrganizationRole))) {
+    return { ok: false, error: "forbidden" };
+  }
   const blocked = (await guardProtectedTarget(ctx)) ?? (await guardLastOwner(ctx.membership, { role }));
   if (blocked) return { ok: false, error: blocked };
-  // 역할이 바뀌면 그 역할의 기본 권한만 남긴다(2026-10-21 사용자 「역할에 맞는 기본기능만, 그 이외는 대표 · 전무 · 개발자만」) —
-  // 급여 담당 · 연차 결재자 · 개인 부여/차단은 예전 역할 때 받은 것이라 새 역할에 조용히 따라가면 안 된다. 역할 저장 · 두 표시 끄기 ·
-  // 회수가 한 거래다(applyMembershipChange).
+  // 역할이 바뀌면 단계도 새 역할의 기본 단계로 바뀐다(0-J J2 · J3 — 직책은 표시용, 권한은 단계). 역할 · 단계 저장이 한 거래다.
   const changed = await applyMembershipChange({
     membershipId,
     actorUserId: ctx.actorUserId,
@@ -225,7 +229,11 @@ export async function setMemberRole(membershipId: string, role: string, expected
   });
   if (!changed.ok) return { ok: false, error: changed.error };
   const audit = { organizationId: ctx.membership.organization_id, actorUserId: ctx.actorUserId, targetId: membershipId };
-  await logUserAudit({ ...audit, action: "member.role", metadata: { from: ctx.membership.role, to: role } });
+  await logUserAudit({
+    ...audit,
+    action: "member.role",
+    metadata: { from: ctx.membership.role, to: role, tier_from: ctx.membership.tier, tier_to: changed.tier },
+  });
   if (changed.revoked.length > 0) {
     await logUserAudit({ ...audit, action: "member.permissions_auto_revoke", metadata: { keys: changed.revoked } });
   }
@@ -313,8 +321,9 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
       expectedRole: ctx.membership.role,
       status: status as MembershipStatus,
     });
-  const logged = async (revoked: string[]) => {
-    await logUserAudit({ ...audit, action: "member.status", metadata: { from: ctx.membership.status, to: status } });
+  const logged = async (revoked: string[], tier: string | null) => {
+    // 다시 활성화해도 단계는 그대로(R-J10) — 기록에 남겨 「무슨 단계로 돌아왔나」를 볼 수 있게.
+    await logUserAudit({ ...audit, action: "member.status", metadata: { from: ctx.membership.status, to: status, tier } });
     if (revoked.length > 0) {
       await logUserAudit({ ...audit, action: "member.permissions_auto_revoke", metadata: { keys: revoked } });
     }
@@ -335,13 +344,13 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
       }
       return { ok: false, error: changed.error };
     }
-    await logged(changed.revoked);
+    await logged(changed.revoked, changed.tier);
     return { ok: true };
   }
 
   const changed = await tx();
   if (!changed.ok) return { ok: false, error: changed.error };
-  await logged(changed.revoked);
+  await logged(changed.revoked, changed.tier);
   if (ban === "ban") {
     const banError = await setBan(true);
     if (banError) {
@@ -355,116 +364,26 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
 // 소속 팀 바꾸기(`setMemberTeam`)는 2026-10-28 지웠다 — 소속(현장 · 사무실)은 역할로 이미 정해져 화면에서 뺐다.
 // `memberships.team_id` 값과 지난 이력(`member.team`)은 그대로 남는다.
 
-// 급여 담당 · 연차 결재자 · 일일 보고서 표시 토글은 권한 키(`payroll.*` · `attendance.manage` · `leave.approve` ·
-// `can_generate_report`)로 옮겨 지웠다(2026-10-21) — 개인 부여 · 차단(grantPermissionOverrideAction)으로 켜고 끈다.
+// 개인 부여 · 차단은 0-J J3 부터 판정에 들지 않는다(권한 = 멤버십 단계, 17f §3-1 J-D10). 화면은 읽기 전용이고, 두 액션은 옛
+// 화면 · 직접 호출에도 바꾸지 않게 늘 `forbidden` 을 돌려준다. 예전 값은 `membership_permission_overrides` · 보관표에 남아 있다.
 
-export async function grantPermissionOverrideAction(input: {
+export async function grantPermissionOverrideAction(_input: {
   membershipId: string;
   permissionKey: string;
-  /** 생략하면 부여. 차단은 명시해야 한다. */
   effect?: CapabilityEffect;
-  /** 비우면 무기한 — 키가 기한을 요구하면 서버가 거부한다. */
   expiresAt?: string | null;
   reason: string;
 }): Promise<{ ok: boolean; error?: string; override?: MemberOverride }> {
-  const ctx = await resolveActor(input.membershipId);
-  if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(await canManagePermissions(ctx.actorUserId, ctx.membership))) {
-    return { ok: false, error: "forbidden" };
-  }
-  const blocked = await guardProtectedTarget(ctx);
-  if (blocked) return { ok: false, error: blocked };
-  if (ctx.membership.user_id === ctx.actorUserId) return { ok: false, error: "self_grant_blocked" };
-  // 대표만 줄 수 있는 키가 있다(`developerOnly` 표시 — 사용자 관리 위임, Q4 2026-12-08 · 0-G G1 항목 9). 그 회사 대표 또는 그 회사
-  // 활성 멤버인 운영자만. 위임받은 사람이 다시 위임하면 권한이 무한히 번진다(2026-07-13 결정). 대상은 세션 회사 멤버뿐
-  // (`resolveActor`)이라 판정도 그 회사 기준 — 순수 판정 `canDelegateOwnerOnlyKeys`(화면도 같은 함수로 그 키를 숨긴다).
-  if (
-    isCapability(input.permissionKey) &&
-    capabilityPolicy(input.permissionKey).developerOnly &&
-    !(await actorCanDelegateOwnerOnlyKeysInOrg(ctx.actorUserId, ctx.membership.organization_id))
-  ) {
-    return { ok: false, error: "forbidden" };
-  }
-  const result = await grantMemberOverride({
-    organizationId: ctx.membership.organization_id,
-    userId: ctx.membership.user_id,
-    permissionKey: input.permissionKey,
-    effect: input.effect === "deny" ? "deny" : "grant",
-    grantedByUserId: ctx.actorUserId,
-    reason: input.reason,
-    expiresAt: input.expiresAt ?? null,
-    // 차단 면역 판정에 대상자의 역할이 필요하다(owner·전무는 잠글 수 없다).
-    targetRole: ctx.membership.role as Role,
-    // 대표 · 전무(· 그 회사 멤버인 운영자)는 키 정책과 무관하게 켜고 끈다(2026-10-21 · G2). 이 액션은 이미 canManagePermissions(같은 셋)로 막혀 있다.
-    actorBypassesKeyPolicy: true,
-  });
-  if (!result.ok) return { ok: false, error: result.error };
-  await logUserAudit({
-    organizationId: ctx.membership.organization_id,
-    actorUserId: ctx.actorUserId,
-    action: "member.permission_grant",
-    targetId: input.membershipId,
-    metadata: { key: input.permissionKey, effect: input.effect === "deny" ? "deny" : "grant", expires: input.expiresAt ?? null },
-  });
-  revalidateMember(input.membershipId);
-  return { ok: true, override: result.override };
+  void _input; // 옛 화면 · 직접 호출과 모양을 맞추려고 받기만 한다.
+  return { ok: false, error: "forbidden" };
 }
 
-export async function revokePermissionOverrideAction(input: {
+export async function revokePermissionOverrideAction(_input: {
   membershipId: string;
   overrideId: string;
 }): Promise<ActionResult> {
-  const ctx = await resolveActor(input.membershipId);
-  if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(await canManagePermissions(ctx.actorUserId, ctx.membership))) {
-    return { ok: false, error: "forbidden" };
-  }
-  const blocked = await guardProtectedTarget(ctx);
-  if (blocked) return { ok: false, error: blocked };
-  let revokedKey: string | null = null;
-  // 줄 수 있는 사람만 뺄 수 있다. 부여만 운영자 전용으로 막고 회수를 열어 두면, 대표가 운영자의
-  // 위임을 되돌린 뒤 자기가 다시 줄 수는 없는 어긋난 상태가 된다.
-  {
-    const service = getSupabaseServiceClient();
-    // 그 사람(대상 멤버십의 사용자)의 지정인지 확인한다(2026-11-11) — 전에는 조직만 봐서, A 의 화면에서 B 의 지정 id 로 회수 ·
-    // 기록이 됐다(기록은 A 앞으로 남았다).
-    const { data } = await service
-      .from("membership_permission_overrides")
-      .select("permission_key")
-      .eq("id", input.overrideId)
-      .eq("organization_id", ctx.membership.organization_id)
-      .eq("user_id", ctx.membership.user_id)
-      .is("revoked_at", null)
-      .maybeSingle();
-    const key = (data as { permission_key: string } | null)?.permission_key;
-    if (!key) return { ok: false, error: "invalid_override" };
-    revokedKey = key;
-    if (
-      isCapability(key) &&
-      capabilityPolicy(key).developerOnly &&
-      !(await actorCanDelegateOwnerOnlyKeysInOrg(ctx.actorUserId, ctx.membership.organization_id))
-    ) {
-      return { ok: false, error: "forbidden" };
-    }
-  }
-  const result = await revokeMemberOverride({
-    overrideId: input.overrideId,
-    organizationId: ctx.membership.organization_id,
-    userId: ctx.membership.user_id,
-    revokedByUserId: ctx.actorUserId,
-  });
-  if (!result.ok) return { ok: false, error: result.error };
-  // 그 사이 다른 사람이 먼저 회수했으면 바뀐 줄이 없다 — 기록을 남기지 않는다.
-  if (!result.changed) return { ok: false, error: "invalid_override" };
-  await logUserAudit({
-    organizationId: ctx.membership.organization_id,
-    actorUserId: ctx.actorUserId,
-    action: "member.permission_revoke",
-    targetId: input.membershipId,
-    metadata: { key: revokedKey },
-  });
-  revalidateMember(input.membershipId);
-  return { ok: true };
+  void _input; // 옛 화면 · 직접 호출과 모양을 맞추려고 받기만 한다.
+  return { ok: false, error: "forbidden" };
 }
 
 /**

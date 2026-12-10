@@ -49,7 +49,7 @@ type ActionSheetProps = {
   canManage: boolean;
   /** 「글 수정」을 보일지 — 기본은 내 글(isOwn). 개발자는 남의 글도(2026-10-23). */
   canEdit?: boolean;
-  /** 「고정 / 고정 해제」를 보일지 — 서버의 `canPinBoardPosts` 결과(관리자만, 2026-11-25). 작성자라고 보이지 않는다. */
+  /** 「고정 / 고정 해제」를 보일지 — 서버의 `canPinBoardPosts` 결과(`board.manage` 키만, 2026-11-25 · 0-J J3). 작성자라고 보이지 않는다. */
   canPin?: boolean;
   isPinned: boolean;
   copy: BoardActionSheetCopy;

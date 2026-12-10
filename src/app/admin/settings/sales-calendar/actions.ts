@@ -18,7 +18,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
  * - 대상: 이 회사의 건물 · 방만 — 서비스 키로 쓰되 `organization_id` 로 거르고, 한 줄도 안 바뀌면 `not_found`.
  *   보관한(archived) 건물은 `not_found`(화면에 안 보이는 건물에 규칙이 남지 않게).
  *   큰방은 캘린더 한 행 뒤의 유닛 id 전부를 한 번에 받는다 — 하나라도 이 회사 것이 아니면 아무것도 안 바꾸고 `not_found`.
- *   (표의 RLS 쓰기는 플랫폼 운영자 · `property_room_manage` 덮어쓰기 권한자뿐이라 일반 관리자는 서비스 키 + 여기 확인으로 쓴다.)
+ *   (0-J J3 부터 `properties` · `rooms` 에는 로그인 사용자의 쓰기 정책이 없다 — 쓰기는 모두 서비스 키 + 여기 확인으로.)
  * - 바꾸는 칸은 셋뿐: `properties.exclude_from_urgent_vacant` · `properties.exclude_from_sales_total` · `rooms.is_large`.
  */
 export type SalesCalendarRuleResult = { ok: true } | { ok: false; error: "forbidden" | "invalid" | "not_found" | "save_failed" };

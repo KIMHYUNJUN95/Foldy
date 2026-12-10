@@ -41,7 +41,6 @@ import type { ComponentType, SVGProps } from "react";
 import { hasAdminWebAccess, type Capability } from "@/config/capabilities";
 import { sessionHasFeature, type FeatureKey } from "@/config/features";
 import type { Role } from "@/config/roles";
-import { canManageUsersInOrg } from "@/lib/user-management-gate";
 import {
   getLocalizedText,
   localizedNavigationLabels,
@@ -416,21 +415,10 @@ type NavGateSession = {
 } | null | undefined;
 
 /**
- * 권한 키 판정 + 사용자 관리 줄(`user.manage`)은 화면 문 · 서버 액션과 **같은 순수 판정** `canManageUsersInOrg` 로(0-G G1 항목 9, 안 C) —
- * 세션 회사 멤버십 역할 + 운영자 여부 + 부여 상태. 세션에는 개인 부여만 따로 없어서 capabilities 에 키가 있음을 부여 상태로 넘긴다
- * (역할 기본 · 개인 부여 − 차단의 최종값이라 같은 답). 운영자는 세션 회사가 늘 활성 멤버 회사라(G1) 메뉴가 보인다.
+ * 권한 키 판정 — 사용자 관리 줄(`user.manage`)도 같다(0-J J3): 세션 capabilities 는 서버가 화면 문 · 액션과 **같은 판정**
+ * `capabilityAllowed`(멤버십 단계 + 그 회사 활성 멤버인 운영자)로 계산한 최종값이라, 키가 있으면 문 `canManageUsersInOrg` 도 참이다.
  */
 function canSeeGatedNavItem(item: object, session: NavGateSession): boolean {
-  const { capability } = item as { capability?: Capability };
-  if (capability === "user.manage" && session?.user) {
-    return canManageUsersInOrg({
-      orgRole: session.user.role,
-      granted: session.capabilities.includes("user.manage"),
-      // capabilities 는 이미 「부여 − 차단」 최종값이라 차단은 위 granted 에 반영돼 있다.
-      denied: false,
-      platformOperator: session.user.platformOperator,
-    });
-  }
   return canSeeNavItem(item, session?.capabilities);
 }
 
@@ -775,7 +763,7 @@ export const adminNavigation = [
   },
   {
     id: "users",
-    // 대표 · 전무 기본 + 개인 위임 + 그 회사 활성 멤버인 운영자 — 판정은 `canManageUsersInOrg`(화면 문 · 액션과 같은 함수, 0-G G1).
+    // 어드민 · 매니저 단계 + 그 회사 활성 멤버인 운영자 — 세션 키(`capabilityAllowed`, 화면 문 · 액션 `canManageUsersInOrg` 와 같은 판정, 0-J J3).
     // 2026-09-10 이전에는 전원에게 메뉴가 보이고 누르면 튕겼다.
     capability: "user.manage",
     label: localizedNavigationLabels.admin.users,

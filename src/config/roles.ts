@@ -38,12 +38,13 @@ export function isOrgTopAdmin(role: Role): boolean {
 }
 
 /**
- * 게시판 글 고정 · 고정 해제 — 관리자만(2026-11-25 사용자 결정: 알바 작성자는 자기 글도 고정 못 한다).
- * 글쓰기 · 글 수정 · 고정 버튼 · 화면 표시가 모두 이 판정 하나를 쓴다(예전엔 같은 식이 네 곳에 따로 있었고,
- * 고정 버튼만 「작성자 또는 board.manage」로 달랐다).
+ * 게시판 글 고정 · 고정 해제 — 게시판 관리 권한(`board.manage`)만(2026-11-25 사용자 결정: 알바 작성자는 자기 글도 고정 못 한다).
+ * 글쓰기 · 글 수정 · 고정 버튼 · 화면 표시가 모두 이 판정 하나를 쓴다.
+ * 0-J J3(2026-12-10): 역할이 아니라 단계 권한 키로 — 어드민 · 매니저 단계(17f §3-1 「공지 · 게시판」). 서버가 세션
+ * `capabilities` 를 넘긴다.
  */
-export function canPinBoardPosts(role: Role): boolean {
-  return isOrgTopAdmin(role) || role === "office_admin"; // 0-G G1: 개발자 갈래 삭제
+export function canPinBoardPosts(capabilities: readonly string[] | null | undefined): boolean {
+  return capabilities?.includes("board.manage") ?? false;
 }
 
 /**

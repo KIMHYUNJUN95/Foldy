@@ -29,7 +29,7 @@
 - **파일 첨부**: PDF · Excel(.xlsx/.xls) · Word(.docx) · CSV · PowerPoint(.pptx) — 파일당 최대 20MB, 글당 최대 5개
 - **이모지 반응**: 👍 ❤️ 😂 😮 😢 — 사용자당 이모지별 1회 (토글)
 - **댓글**: 텍스트 + 이미지(최대 3장), 소프트 삭제
-- **최상단 고정(Pin)**: **관리자만**(owner · 전무 · office_admin · 플랫폼 개발자 — `canPinBoardPosts`, 2026-11-25 결정). 알바 등 작성자는 자기 글도 고정할 수 없다. 고정 글은 여러 개 동시 허용 — 피드 최상단에 `pinned_at` 내림차순으로 표시
+- **최상단 고정(Pin)**: **게시판 관리 권한(`board.manage`)만** — 0-J J3(2026-12-10)부터 어드민 · 매니저 단계(`canPinBoardPosts(session.capabilities)`, 2026-11-25 결정 「관리자만」을 단계 키로 옮김). 알바 등 작성자는 자기 글도 고정할 수 없다. 고정 글은 여러 개 동시 허용 — 피드 최상단에 `pinned_at` 내림차순으로 표시
 - **읽음 추적**: 읽지 않은 글 배지 표시
 - **소프트 삭제**: 글·댓글 모두 `deleted_at` 논리 삭제
 
@@ -197,7 +197,7 @@ CREATE TABLE board_reactions (
   `is_pinned` · `pinned_at` 을 쓴다(같은 값이면 고정 시각을 새로 찍지 않는다).
 - **삭제**(`deleteBoardPost`): 같은 조직 + `deleted_at IS NULL` — 이미 지워진 글의 지운 시각을 덮지 않는다. 0줄(그 사이 다른 기기 ·
   관리자가 먼저 지움)은 지우려던 결과와 같으니 **성공**으로 돌려주고 화면을 새로 그린다 — 오류를 띄우지 않는다.
-- **고정 권한 — 2026-11-25 결정: 고정은 관리자만.** 고정 · 고정 해제(`setPinned`) · 글쓰기 · 글 수정이 모두 `canPinBoardPosts(role)`
+- **고정 권한 — 2026-11-25 결정: 고정은 관리자만.** 고정 · 고정 해제(`setPinned`) · 글쓰기 · 글 수정이 모두 `canPinBoardPosts(session.capabilities)`(0-J J3 부터 역할 대신 `board.manage` 키)
   (`src/config/roles.ts`, owner · 전무 · office_admin · 플랫폼 개발자) 하나를 쓴다. 작성자 본인이어도 관리자가 아니면 `forbidden`.
   화면도 같은 값(`canPin`)을 받아 글 상세 「⋯」 시트의 「고정 / 고정 해제」를 관리자에게만 보인다. 예전엔 고정 버튼만 「작성자 또는
   `board.manage`」라 글쓰기 · 수정과 판정이 달랐다.

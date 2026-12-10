@@ -18,9 +18,9 @@
 > 순수 함수 `resolveSupportMode`(`src/lib/support-mode.ts`)가 「운영자인가 · 서버 RPC `current_platform_access(org)`(부른 사람 본인의 활성 승인
 > `grant_id · expires_at`)가 **쿠키의 승인 id 와 같고 now < expires_at 이고 쿠키 만료 ≤ DB 만료** 인가(`checkPlatformAccess` · `grantMatchesSupportMode`) · 쿠키 만료 전인가」로
 > 정한다 — 아니면 쿠키를 지운다(`has_platform_access` 는 RLS 용, 앱은 부르지 않음). 맞으면 세션 회사 = 승인 회사, `supportMode` 에 승인 정보.
-> **권한 키 = 지원 묶음 = 대표(owner) 기본 − 민감 키**(G-D8 — 개인 부여 · 차단 · 운영자 통과 없음, 그래서 `suggestion.manage_any` 없음). 민감 키
+> **권한 키 = 지원 묶음 = 대표(owner) 기본 − 민감 키**(G-D8 — 개인 부여 · 차단 · 운영자 통과 없음). 민감 키
 > `SUPPORT_MODE_DENIED_CAPABILITIES`: `payroll.view` · `payroll.manage` · `payroll.approve`(급여 · 계좌) · `wages.manage`(시급) · `staff_documents.view`(재류카드 ·
-> 마이넘버) · `checkin.documents`(손님 여권 · 얼굴 영상) — 그 화면은 권한 없음으로 보인다(급여 화면은 원래 멤버십 기준이라 이중). 판정 함수 하나
+> 마이넘버) · `checkin.documents`(손님 여권 · 얼굴 영상) · `suggestion.manage_any`(제안함 남의 것 — 0-J J3 에서 어드민 단계 기본이 되어 명시로 뺌, R-J12) — 그 화면은 권한 없음으로 보인다(급여 화면은 원래 멤버십 기준이라 이중). 판정 함수 하나
 > `capabilityAllowed({ supportMode: true })`(`src/config/capabilities.ts`) → `computeCapabilities(role, [], false, true)`. 판정용 `user.role` 은 `owner`
 > 그대로(역할 게이트 63곳을 다시 보지 않으려고 — 새 역할 값을 넣으면 전부 바뀐다), **표시 역할은 `displayRoleOf(session)` = `support`**
 > (ko 「Foldy 지원」 · ja 「Foldy サポート」 · en 「Foldy support」, `dictionary.roles.support`) — 계정 화면 · 모바일 메뉴 · 관리자 회사 메뉴가 이것으로 그린다.

@@ -26,7 +26,7 @@ export default async function BoardComposePage() {
 
   const dictionary = getDictionary(session.user.preferredLanguage);
   // 작성 경로(`createBoardPost`)와 같은 고정 권한 — 권한 없는 사람에게는 스위치를 그리지 않는다.
-  const canPin = canPinBoardPosts(session.user.role);
+  const canPin = canPinBoardPosts(session.capabilities);
   const [tags, navBadges] = await Promise.all([getBoardTags(session), navBadgesPromise]);
 
   // 화이트 리디자인(2026-10-15): 셸 안에서 그린다(상단 바 · 화면 스와이프 뒤로가기 · 폴드 레일). 아래 탭은 숨긴다.

@@ -2,19 +2,19 @@ import "server-only";
 
 import { nationalityName } from "@/lib/identity-names";
 import { loadCurrentIdDocument, loadIdDocumentBadges, type IdDocumentBadge, type IdDocumentView } from "@/lib/staff-documents/server";
-import type { OrganizationRole, Role } from "@/config/roles";
-import { CAPABILITY_KEYS, canBeDenied, capabilityPolicy, evaluateCapability } from "@/config/capabilities";
+import type { OrganizationRole } from "@/config/roles";
+import { CAPABILITY_KEYS, capabilityPolicy } from "@/config/capabilities";
 import { HIDDEN_CAPABILITIES } from "@/config/capability-groups";
-import { resolveCapabilities } from "@/lib/capabilities-server";
+import { asOrgTier, computeCapabilities } from "@/lib/capabilities-server";
 import { getDictionary } from "@/lib/i18n";
 import { findLockedEmails } from "@/lib/auth-attempt-limit";
-import { listMemberOverrides } from "@/lib/permission-overrides-server";
+import { actorIsAdminTierInOrg } from "@/lib/user-management-access";
 import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgTeams } from "@/lib/teams";
 import { canChangeTarget, removesLastOwner, targetLock } from "@/lib/user-management-guard";
-import { actsAsOrgTopAdmin, canDelegateOwnerOnlyKeys, rolesAssignableBy } from "@/lib/user-management-gate";
+import { actsAsOrgTopAdmin, rolesAssignableBy } from "@/lib/user-management-gate";
 import type { Database } from "@/types/database";
 
 /**
@@ -46,9 +46,10 @@ export type PermRowVM = {
   kind: "cap";
   key: string;
   label: string;
-  /** 서버가 계산한 최종값(역할 + 부여 − 차단). */
+  /** 서버가 계산한 최종값 — 0-J J3 부터 멤버십 단계로만 정해진다. */
   on: boolean;
-  source: "role" | "grant" | "deny" | "off";
+  /** `"tier"` = 단계로 받음(0-J J3). 예전 `"role" | "grant" | "deny"` 는 더 만들지 않는다(화면은 읽기 전용). */
+  source: "tier" | "role" | "grant" | "deny" | "off";
   expires: string | null;
   overrideId: string | null;
   canToggle: boolean;
@@ -65,6 +66,8 @@ export type MemberPanelVM = {
     /** 국적 + 이름 세 가지(docs/product/41 §2) — 화면 언어로 만든 표시용 줄. 빈 값은 「—」. */
     identityRows: { label: string; value: string }[];
     role: string;
+    /** 멤버십 단계(admin · manager · staff, 0-J) — 권한은 이것으로 정해진다. 역할은 직책 표시. */
+    tier: string | null;
     status: string;
     joinedAt: string | null;
     isSelf: boolean;
@@ -79,8 +82,8 @@ export type MemberPanelVM = {
    * (화면이 actorRole 로 따로 계산하지 않는다).
    */
   assignableRoles: readonly OrganizationRole[];
-  /** 이 사람을 바꿀 수 없는 이유 — 대표급(owner·전무). 바꿀 수 있으면 null. */
-  lock: "top" | null;
+  /** 이 사람을 바꿀 수 없는 이유 — `"top"` 대표급(owner · 전무), `"tier"` 어드민 · 매니저 단계를 매니저가 볼 때(J-D3). 바꿀 수 있으면 null. */
+  lock: "top" | "tier" | null;
   /** 조직의 마지막 활성 owner — 역할 변경 · 비활성 · 삭제가 막힌다. */
   lastOwner: boolean;
   /** 다른 조직 멤버십이 있다(상태 무관) — 삭제해도 로그인 계정은 남는다. */
@@ -135,7 +138,7 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
   const service = getSupabaseServiceClient();
   const membershipQuery = service
     .from("memberships")
-    .select("id, organization_id, user_id, role, status, joined_at, created_at, updated_at, team_id")
+    .select("id, organization_id, user_id, role, tier, status, joined_at, created_at, updated_at, team_id")
     .order("created_at", { ascending: false });
   const { data: membershipData } = await membershipQuery.eq("organization_id", session.organization.id);
   const memberships = (membershipData ?? []) as MembershipRow[];
@@ -191,24 +194,24 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   const dictionary = getDictionary(session.user.preferredLanguage);
   const { profileMap, emailMap } = directory;
 
-  // 권한 표 · 보호 대상 변경은 그 회사 대표 · 전무 또는 그 회사 활성 멤버인 운영자(액션 `canManagePermissions` 와 같은 순수 판정
-  // `actsAsOrgTopAdmin` — 0-G G2). 세션은 늘 활성 멤버 회사 하나라 `session.user.role` · `platformOperator` 가 그 회사 기준이다.
+  // 권한 표는 그 회사 대표 · 전무 또는 그 회사 활성 멤버인 운영자에게만 보인다(`actsAsOrgTopAdmin` — 0-G G2). 0-J J3 부터 읽기 전용.
+  // 세션은 늘 활성 멤버 회사 하나라 `session.user.role` · `platformOperator` 가 그 회사 기준이다.
   const actorTopAdmin = actsAsOrgTopAdmin({ orgRole: session.user.role, platformOperator: session.user.platformOperator });
   const canManagePermissions = actorTopAdmin && selected.organization_id === session.organization.id;
   const profile = profileMap.get(selected.user_id);
   const isSelf = selected.user_id === session.user.id;
   const keys = dictionary.admin.users.console.keys;
 
-  const targetLevel = targetLock({ role: selected.role });
+  // 바꿀 수 있는 대상 — 액션 `guardProtectedTarget` 과 같은 판정(대표급 · 단계 순서 J-D3).
+  const targetLevel = targetLock({ role: selected.role, tier: selected.tier });
   const topAdminInOrg = canManagePermissions;
-  const lock = canChangeTarget({ topAdminInOrg }, targetLevel) ? null : targetLevel;
+  const actorAdminTier =
+    selected.organization_id === session.organization.id && (await actorIsAdminTierInOrg(session.user.id, session.organization.id));
+  const lock = canChangeTarget({ topAdminInOrg, adminTier: actorAdminTier }, targetLevel) ? null : targetLevel;
+  const targetTier = asOrgTier(selected.tier);
 
-  const [teams, overrides, effective, ownerCount, otherOrgCounts, history] = await Promise.all([
+  const [teams, ownerCount, otherOrgCounts, history] = await Promise.all([
     getOrgTeams(selected.organization_id),
-    canManagePermissions && !isSelf ? listMemberOverrides(selected.organization_id, selected.user_id) : Promise.resolve([]),
-    canManagePermissions && !isSelf
-      ? resolveCapabilities({ organizationId: selected.organization_id, userId: selected.user_id, role: selected.role })
-      : Promise.resolve([]),
     selected.role === "owner" && selected.status === "active"
       ? service
           .from("memberships")
@@ -236,46 +239,26 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     : null;
   const lastOwner = removesLastOwner({ target: selected, change: { delete: true }, activeOwnerCount: ownerCount });
 
-  // 한 목록 안에서 「역할로 받음 · 개인 부여 · 개인 차단 · 꺼짐」을 줄마다 한 줄 글로 보여 준다. 판정식(역할 + 부여 − 차단)은
-  // 서버가 계산한 최종값(`resolveCapabilities`)을 그대로 쓴다 — 화면이 따로 계산하면 언젠가 어긋난다.
+  // 권한 표 — 0-J J3 부터 **읽기 전용**: 단계가 가진 키만 「단계로 받음」으로 보여 준다(개인 부여 · 차단은 판정에 들지 않는다).
+  // 판정식은 세션 · 액션과 같은 `computeCapabilities`(단계 → 키). 운영자 여부는 대상 쪽에서 보지 않는다(회사 안에서는 멤버십 하나).
   const perms: PermRowVM[] = [];
-  // 대표만 주고 거두는 키(`developerOnly` 표시)를 그릴 수 있나 — 액션과 같은 순수 판정(`canDelegateOwnerOnlyKeys`): 세션 회사의
-  // 대표 또는 그 회사 활성 멤버인 운영자, 그리고 대상이 그 회사 멤버일 때만(0-G G1 항목 9).
-  const canDelegateOwnerKeys =
-    selected.organization_id === session.organization.id &&
-    canDelegateOwnerOnlyKeys({ orgRole: session.user.role, platformOperator: session.user.platformOperator });
   if (canManagePermissions && !isSelf && !lock) {
+    const effective = new Set(computeCapabilities(targetTier));
     for (const key of CAPABILITY_KEYS) {
-      const policy = capabilityPolicy(key);
-      if (policy.systemOnly) continue;
+      if (capabilityPolicy(key).systemOnly) continue;
       // 쓰는 화면이 없는 키는 그리지 않는다(`HIDDEN_CAPABILITIES`, 2026-10-22).
       if (HIDDEN_CAPABILITIES.includes(key)) continue;
-      // 위임 자체가 권한 상승인 키(`developerOnly` 표시 — user.manage)는 위 판정이 참일 때만 그린다(액션과 같은 함수).
-      if (policy.developerOnly && !canDelegateOwnerKeys) continue;
-      const fromRole = evaluateCapability({ capability: key, role: selected.role, granted: false, denied: false });
-      const grant = overrides.find((override) => override.key === key && override.effect === "grant");
-      const deny = overrides.find((override) => override.key === key && override.effect === "deny");
-      const on = effective.includes(key);
-      // 역할이 더는 받지 않는 키의 차단은 「꺼짐」으로 보인다(쓸모없는 차단 — 켜면 부여가 차단을 회수한다, 2026-10-22).
-      const source: PermRowVM["source"] = deny && fromRole ? "deny" : grant ? "grant" : fromRole ? "role" : "off";
-      // 대표 · 전무는 키의 개인 지정 허용 여부와 무관하게 전부 켜고 끈다(2026-10-21 「역할 = 기본 틀, 나머지는 사람마다」).
-      const canToggle =
-        source === "grant" || source === "deny"
-          ? true
-          : source === "role"
-            ? (topAdminInOrg || policy.individualDeny) && canBeDenied(selected.role as Role)
-            : topAdminInOrg || policy.individualGrant;
-      if (source === "off" && !canToggle) continue;
+      if (!effective.has(key)) continue;
       perms.push({
         kind: "cap",
         key,
         label: keys[key]?.label ?? key,
-        on,
-        source,
-        expires: (deny ?? grant)?.expires ?? null,
-        overrideId: (deny ?? grant)?.id ?? null,
-        canToggle,
-        needsExpiry: policy.asksExpiry,
+        on: true,
+        source: "tier",
+        expires: null,
+        overrideId: null,
+        canToggle: false,
+        needsExpiry: false,
       });
     }
   }
@@ -298,6 +281,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
         { label: dictionary.onboarding.identity.nameKatakanaLabel, value: profile?.name_katakana ?? "" },
       ],
       role: selected.role,
+      tier: targetTier,
       status: selected.status,
       joinedAt: selected.joined_at,
       isSelf,
@@ -307,7 +291,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     teams,
     perms,
     canManagePermissions,
-    assignableRoles: rolesAssignableBy(topAdminInOrg),
+    assignableRoles: rolesAssignableBy({ topAdmin: topAdminInOrg, adminTier: actorAdminTier }),
     lock,
     lastOwner,
     otherOrgs: otherOrgCounts.any > 0,

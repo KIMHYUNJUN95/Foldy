@@ -7,11 +7,10 @@ import type { ProfileGender } from "@/lib/onboarding";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 // 세션(`getCurrentAppSession`)과 온보딩 판정(`getOnboardingState`)이 같은 사용자 행(profiles · platform_admins ·
-// memberships · 개인 권한)을 각자 — 하나는 사용자 클라이언트로, 하나는 service 로 — 읽어 페이지마다 약 9쿼리가
-// 들었다. 요청당 한 번(4쿼리 · 한 단)으로 접는다.
+// memberships)을 각자 — 하나는 사용자 클라이언트로, 하나는 service 로 — 읽어 페이지마다 약 9쿼리가
+// 들었다. 요청당 한 번(3쿼리 · 한 단)으로 접는다. 개인 권한 표는 0-J J3 부터 판정에 들지 않아 읽지 않는다(권한 = 멤버십 tier).
 //
-// service 로 읽는 이유: 온보딩은 멤버십이 정지 · 제거된 사람도 판정해야 하고(RLS 로는 안 보인다), 개인 권한 표는
-// 정책이 없어 service 로만 읽힌다. 모든 쿼리는 `user_id`(검증된 토큰 · Auth 서버가 준 id)로만 거른다.
+// service 로 읽는 이유: 온보딩은 멤버십이 정지 · 제거된 사람도 판정해야 한다(RLS 로는 안 보인다). 모든 쿼리는 `user_id`(검증된 토큰 · Auth 서버가 준 id)로만 거른다.
 // 사용자 클라이언트로 읽던 세션 쪽 행(내 프로필 · 내 활성 멤버십과 그 조직 · 내 플랫폼 관리자 행)은 RLS 로도
 // 본인에게 보이던 것이라 결과가 같다.
 
@@ -37,17 +36,12 @@ export type IdentityProfileRow = {
 export type IdentityMembershipRow = {
   organization_id: string;
   role: Role;
+  /** 권한 단계(0-J) — J3 부터 not null. 권한 판정은 이 칸만 본다(역할은 직함). */
+  tier: string | null;
   status: string;
   joined_at: string | null;
   /** 회사 `status` 는 「마지막에 쓴 회사」 판정용(`resolveActiveMembership`) — 세션 organization 에는 싣지 않는다. */
   organizations: { id: string; name: string; status: string } | null;
-};
-
-export type IdentityOverrideRow = {
-  organization_id: string;
-  permission_key: string;
-  effect: string;
-  expires_at: string | null;
 };
 
 export type IdentityRows = {
@@ -55,7 +49,6 @@ export type IdentityRows = {
   platformAdminRole: Role | null;
   /** `invited` 를 뺀 모든 멤버십. 정렬은 쓰는 쪽이 정한다. */
   memberships: IdentityMembershipRow[];
-  overrides: IdentityOverrideRow[];
 };
 
 const PROFILE_FULL =
@@ -65,7 +58,7 @@ const PROFILE_FALLBACK = "id, name, birth_date, phone_number, preferred_language
 
 export const getIdentityRows = cache(async (userId: string): Promise<IdentityRows> => {
   const service = getSupabaseServiceClient();
-  const [profileRes, platformAdminRes, membershipRes, overrideRes] = await Promise.all([
+  const [profileRes, platformAdminRes, membershipRes] = await Promise.all([
     service.from("profiles").select(PROFILE_FULL).eq("id", userId).maybeSingle(),
     service
       .from("platform_admins")
@@ -75,23 +68,17 @@ export const getIdentityRows = cache(async (userId: string): Promise<IdentityRow
       .maybeSingle(),
     service
       .from("memberships")
-      .select("organization_id, role, status, joined_at, organizations(id, name, status)")
+      .select("organization_id, role, tier, status, joined_at, organizations(id, name, status)")
       .eq("user_id", userId)
       .neq("status", "invited"),
-    service
-      .from("membership_permission_overrides")
-      .select("organization_id, permission_key, effect, expires_at")
-      .eq("user_id", userId)
-      .is("revoked_at", null),
   ]);
 
-  // 권한 판정에 쓰는 세 표 중 하나라도 못 읽으면 세션 · 온보딩 판정을 만들지 않는다(2026-11-11, fail closed).
-  // · 개인 부여 · 차단: 빈 목록으로 두면 차단(deny)이 사라져 막아 둔 기능이 역할 기본값으로 열린다.
+  // 권한 판정에 쓰는 두 표 중 하나라도 못 읽으면 세션 · 온보딩 판정을 만들지 않는다(2026-11-11, fail closed).
   // · 멤버십 · 플랫폼 관리자: 「없음」으로 두면 활성 직원이 「조직 가입」 온보딩으로, 개발자가 일반 계정으로 떨어진다.
   // 요청 하나가 오류 화면이 되고 다시 시도하면 된다. 프로필은 아래 대체 읽기가 있어 그대로 둔다.
-  if (overrideRes.error || membershipRes.error || platformAdminRes.error) {
-    const failed = overrideRes.error ? "overrides" : membershipRes.error ? "memberships" : "platform_admins";
-    const message = (overrideRes.error ?? membershipRes.error ?? platformAdminRes.error)?.message ?? "";
+  if (membershipRes.error || platformAdminRes.error) {
+    const failed = membershipRes.error ? "memberships" : "platform_admins";
+    const message = (membershipRes.error ?? platformAdminRes.error)?.message ?? "";
     throw new Error(`[identity-rows] ${failed} read failed: ${message}`);
   }
 
@@ -111,7 +98,6 @@ export const getIdentityRows = cache(async (userId: string): Promise<IdentityRow
     profile,
     platformAdminRole: ((platformAdminRes.data as { role: Role } | null)?.role ?? null),
     memberships: (membershipRes.data ?? []) as unknown as IdentityMembershipRow[],
-    overrides: (overrideRes.data ?? []) as IdentityOverrideRow[],
   };
 });
 

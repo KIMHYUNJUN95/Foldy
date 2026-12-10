@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultTierForRole } from "@/config/capabilities";
+import type { OrganizationRole } from "@/config/roles";
 import type { IdentityMembershipRow, IdentityRows } from "@/lib/identity-rows";
 
 vi.mock("server-only", () => ({}));
@@ -58,6 +60,7 @@ function membership(
   return {
     organization_id: organizationId,
     role,
+    tier: defaultTierForRole(role as OrganizationRole),
     status,
     joined_at: "2026-01-01T00:00:00Z",
     organizations: { id: organizationId, name: "Org", status: orgStatus },
@@ -77,7 +80,6 @@ function setMemberships(memberships: IdentityMembershipRow[], platformAdminRole:
     },
     platformAdminRole,
     memberships,
-    overrides: [],
   };
 }
 

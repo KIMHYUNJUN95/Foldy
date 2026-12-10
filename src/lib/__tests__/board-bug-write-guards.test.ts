@@ -98,6 +98,7 @@ describe("게시글 쓰기 — 조직 · 살아 있는 글 조건(F)", () => {
   });
 
   it("고정: 같은 조직 · 안 지워진 글에만 쓰고 바뀐 줄을 돌려받는다", async () => {
+    capabilities = ["board.manage"];
     handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta());
     expect(await pinBoardPost("p1")).toEqual({ ok: true });
     const [u] = writes("board_posts");
@@ -107,10 +108,24 @@ describe("게시글 쓰기 — 조직 · 살아 있는 글 조건(F)", () => {
 
   it("고정(2026-11-25 결정): 알바 작성자는 자기 글도 고정 못 한다 → forbidden, 쓰지 않음", async () => {
     role = "part_time_staff";
-    capabilities = ["board.manage"]; // 권한 묶음이 아니라 관리자 역할로만 판정한다(글쓰기 · 수정과 같은 판정).
+    capabilities = ["cleaning.work"]; // 스태프 단계 = board.manage 없음
     handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta());
     expect(await pinBoardPost("p1")).toEqual({ error: "forbidden" });
     expect(writes("board_posts")).toHaveLength(0);
+  });
+
+  it("고정(0-J J3): 역할이 아니라 board.manage 키로 — 사무 관리자 역할이어도 키가 없으면 forbidden, 키가 있으면 역할과 상관없이 통과", async () => {
+    role = "office_admin";
+    capabilities = [];
+    handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta());
+    expect(await pinBoardPost("p1")).toEqual({ error: "forbidden" });
+    expect(await updateBoardPost("p1", { content: "hi", isPinned: true })).toEqual({ error: "forbidden" });
+    expect(writes("board_posts")).toHaveLength(0);
+
+    role = "field_manager";
+    capabilities = ["board.manage"];
+    expect(await pinBoardPost("p1")).toEqual({ ok: true });
+    expect(writes("board_posts")).toHaveLength(1);
   });
 
   it("고정 해제: 관리자가 아니면 자기 글도 forbidden, 쓰지 않음", async () => {
@@ -142,13 +157,15 @@ describe("게시글 쓰기 — 조직 · 살아 있는 글 조건(F)", () => {
     expect(await updateBoardPost("p1", { content: "hi" })).toEqual({ ok: true });
   });
 
-  it("고정: 관리자(office_admin)는 남의 글도 고정한다", async () => {
+  it("고정: board.manage 가 있으면 남의 글도 고정한다", async () => {
+    capabilities = ["board.manage"];
     role = "office_admin";
     handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta({ created_by_user_id: "u2" }));
     expect(await pinBoardPost("p1")).toEqual({ ok: true });
   });
 
   it("고정: 그 사이 지워져 0줄이면 not_found", async () => {
+    capabilities = ["board.manage"];
     handler = (c) => (c.op === "update" ? { data: [] } : meta());
     expect(await pinBoardPost("p1")).toEqual({ error: "not_found" });
   });
@@ -171,6 +188,7 @@ describe("게시글 쓰기 — 조직 · 살아 있는 글 조건(F)", () => {
   });
 
   it("수정: 고정을 실제로 바꿀 때만 고정 시각을 찍는다", async () => {
+    capabilities = ["board.manage"];
     handler = (c) => (c.op === "update" ? { data: [{ id: "p1" }] } : meta({ is_pinned: false }));
     expect(await updateBoardPost("p1", { content: "hi", isPinned: true })).toEqual({ ok: true });
     const [u] = writes("board_posts");

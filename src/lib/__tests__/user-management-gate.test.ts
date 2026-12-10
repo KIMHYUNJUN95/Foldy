@@ -5,38 +5,22 @@ import { readFileSync } from "node:fs";
 import { officeAdminAssignableRoles, organizationRoles } from "@/config/roles";
 import { actsAsOrgTopAdmin, canDelegateOwnerOnlyKeys, canManageUsersInOrg, rolesAssignableBy } from "@/lib/user-management-gate";
 
-// 0-G G1 항목 9(안 C, G-D1 고침 2026-12-09) — 사용자 관리 문은 순수 판정 하나: 메뉴(사이드바 · 모바일 메뉴) = 화면 문 = 서버 액션.
-// 운영자는 **활성 멤버인 회사 안에서** 모든 키(사용자 관리 포함)를 가진다. 멤버십이 없으면 운영자여도 false(그 사람은 /ops 로 간다).
-describe("canManageUsersInOrg", () => {
-  it("운영자 + 그 회사 office_admin → true", () => {
-    expect(canManageUsersInOrg({ orgRole: "office_admin", granted: false, denied: false, platformOperator: true })).toBe(true);
+// 0-J J3 — 사용자 관리 문은 단계 판정 하나: 메뉴 = 화면 문 = 서버 액션. 어드민 · 매니저 단계는 user.manage 를 가지고, 스태프는 없다.
+// 운영자는 **활성 멤버인 회사 안에서** 모든 키(G-D1). 멤버십(단계)이 없으면 운영자여도 false. 개인 부여 · 차단은 더 이상 보지 않는다.
+describe("canManageUsersInOrg — 단계", () => {
+  it("어드민 · 매니저 단계 → true, 스태프 단계 → false", () => {
+    expect(canManageUsersInOrg({ orgTier: "admin", platformOperator: false })).toBe(true);
+    expect(canManageUsersInOrg({ orgTier: "manager", platformOperator: false })).toBe(true);
+    expect(canManageUsersInOrg({ orgTier: "staff", platformOperator: false })).toBe(false);
   });
 
-  it("운영자가 아닌 office_admin, 부여 없음 → false", () => {
-    expect(canManageUsersInOrg({ orgRole: "office_admin", granted: false, denied: false, platformOperator: false })).toBe(false);
+  it("운영자 + 그 회사 스태프 단계 멤버 → true", () => {
+    expect(canManageUsersInOrg({ orgTier: "staff", platformOperator: true })).toBe(true);
   });
 
-  it("운영자라도 그 회사 멤버십이 없으면 → false", () => {
-    expect(canManageUsersInOrg({ orgRole: null, granted: false, denied: false, platformOperator: true })).toBe(false);
-    expect(canManageUsersInOrg({ orgRole: null, granted: true, denied: false, platformOperator: true })).toBe(false);
-  });
-
-  it("대표 · 전무 → true, user.manage 개인 부여받은 직원 → true", () => {
-    expect(canManageUsersInOrg({ orgRole: "owner", granted: false, denied: false, platformOperator: false })).toBe(true);
-    expect(canManageUsersInOrg({ orgRole: "senior_managing_director", granted: false, denied: false, platformOperator: false })).toBe(true);
-    expect(canManageUsersInOrg({ orgRole: "office_admin", granted: true, denied: false, platformOperator: false })).toBe(true);
-  });
-});
-
-describe("canManageUsersInOrg — 차단(G2)", () => {
-  it("대표 · 전무가 아닌 사람은 user.manage 개인 차단이 부여보다 앞선다", () => {
-    expect(canManageUsersInOrg({ orgRole: "office_admin", granted: true, denied: true, platformOperator: false })).toBe(false);
-  });
-
-  it("대표 · 전무는 차단 면역, 운영자 + 멤버는 차단과 무관하게 true", () => {
-    expect(canManageUsersInOrg({ orgRole: "owner", granted: false, denied: true, platformOperator: false })).toBe(true);
-    expect(canManageUsersInOrg({ orgRole: "senior_managing_director", granted: false, denied: true, platformOperator: false })).toBe(true);
-    expect(canManageUsersInOrg({ orgRole: "office_admin", granted: false, denied: true, platformOperator: true })).toBe(true);
+  it("멤버십(단계)이 없으면 운영자여도 false", () => {
+    expect(canManageUsersInOrg({ orgTier: null, platformOperator: true })).toBe(false);
+    expect(canManageUsersInOrg({ orgTier: null, platformOperator: false })).toBe(false);
   });
 });
 
@@ -87,12 +71,7 @@ describe("메뉴도 같은 판정 — 사용자 관리 항목", () => {
     user: { role: role as never, platformOperator },
   });
 
-  it("운영자 + office_admin 은 메뉴가 보인다(세션 capabilities 에 키가 없어도)", () => {
-    expect(canSeeMobileNavItem(mobileUsers, session("office_admin", true))).toBe(true);
-    expect(canSeeAdminNavItem(adminUsers, session("office_admin", true))).toBe(true);
-  });
-
-  it("운영자가 아닌 office_admin 은 안 보인다 — 개인 부여(capabilities 에 키)면 보인다", () => {
+  it("메뉴는 세션 capabilities(단계로 계산)만 본다 — 키가 있으면 보이고 없으면 안 보인다", () => {
     expect(canSeeMobileNavItem(mobileUsers, session("office_admin", false))).toBe(false);
     expect(canSeeAdminNavItem(adminUsers, session("office_admin", false))).toBe(false);
     expect(canSeeMobileNavItem(mobileUsers, session("office_admin", false, ["user.manage"]))).toBe(true);
@@ -101,9 +80,14 @@ describe("메뉴도 같은 판정 — 사용자 관리 항목", () => {
 });
 
 describe("역할 고르기 — 서버 canAssignRole 과 같은 판정(0-G G2)", () => {
-  it("최상위 어드민처럼(대표 · 전무 · 그 회사 멤버인 운영자) → 모든 역할, 아니면 오피스가 줄 수 있는 역할만", () => {
-    expect(rolesAssignableBy(true)).toEqual(organizationRoles);
-    expect(rolesAssignableBy(false)).toEqual(officeAdminAssignableRoles);
+  it("최상위 어드민처럼(대표 · 전무 · 그 회사 멤버인 운영자) → 모든 역할, 어드민 단계 → 오피스가 줄 수 있는 역할", () => {
+    expect(rolesAssignableBy({ topAdmin: true, adminTier: false })).toEqual(organizationRoles);
+    expect(rolesAssignableBy({ topAdmin: true, adminTier: true })).toEqual(organizationRoles);
+    expect(rolesAssignableBy({ topAdmin: false, adminTier: true })).toEqual(officeAdminAssignableRoles);
+  });
+
+  it("매니저 단계(J-D3 임시 문) → 기본 단계가 스태프인 역할만(staff · part_time_staff)", () => {
+    expect(rolesAssignableBy({ topAdmin: false, adminTier: false })).toEqual(["staff", "part_time_staff"]);
   });
 
   it("화면은 actorRole 로 따로 계산하지 않고 서버가 준 패널 값을 쓴다", () => {

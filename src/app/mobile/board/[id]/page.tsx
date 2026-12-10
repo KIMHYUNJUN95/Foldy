@@ -62,7 +62,7 @@ export default async function BoardPostPage({ params }: PageProps) {
         viewerId={session.user.id}
         canManage={session.capabilities.includes("board.manage")}
         canEditAny={session.capabilities.includes("board.edit_any")}
-        canPin={canPinBoardPosts(session.user.role)}
+        canPin={canPinBoardPosts(session.capabilities)}
         organizationId={session.organization.id}
         locale={session.user.preferredLanguage}
         copy={copy}

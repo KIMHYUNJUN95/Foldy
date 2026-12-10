@@ -4,13 +4,7 @@
 // 액션이 집행한다. 마이그레이션 202607090002 와 docs/product/27-permission-override-workflow.md 참고.
 
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import {
-  canBeDenied,
-  capabilityPolicy,
-  isCapability,
-  type Capability,
-  type CapabilityEffect,
-} from "@/config/capabilities";
+import type { CapabilityEffect } from "@/config/capabilities";
 import type { Role } from "@/config/roles";
 
 export type MemberOverride = {
@@ -88,8 +82,8 @@ export async function listMemberOverrides(
  *    제외**해 버린다. 무기한 부여를 허용한 뒤로 그 필터는 곧 「상시 지정은 인식되지 않는다」가
  *    된다 — 실제로 사용자 관리 위임(무기한)이 이 때문에 통하지 않고 있었다.
  *
- * 이 함수는 **부여(기본) 또는 차단(`effect: "deny"`, 0-G G2) 행 하나의 유무만** 본다. 역할 기본 부여·차단·키별 정책까지 포함한 최종 판정은
- * `resolveCapabilities`(앱) / `has_capability`(SQL) 다.
+ * 이 함수는 **부여(기본) 또는 차단(`effect: "deny"`, 0-G G2) 행 하나의 유무만** 본다. 0-J J3 부터 개인 지정은 판정에 들지 않는다 —
+ * 최종 판정은 단계(`resolveCapabilities` 앱 / `has_capability` → `has_tier_capability` SQL). 앱 판정 코드는 이 함수를 더 부르지 않는다.
  */
 export async function hasPermissionOverride(
   organizationId: string,
@@ -116,136 +110,33 @@ export async function hasPermissionOverride(
 }
 
 /**
- * 개인 부여·차단 한 건을 만든다.
- *
- * 검증은 전부 **레지스트리를 근거로** 한다(`src/config/capabilities.ts`) — 어떤 키가 개인 지정
- * 가능한지, 기한이 필수인지, 차단을 걸 수 있는지가 거기 한 곳에만 적혀 있다. 여기서 규칙을 다시
- * 적으면 그 순간 정의가 두 벌이 된다.
+ * 개인 부여 · 차단 만들기 · 회수 — **0-J J3 부터 막혀 있다**(권한 = 멤버십 단계, 17f §3-1 J-D10). 개인 지정은 더 판정에 들지 않아
+ * 새로 만들거나 회수해도 아무 뜻이 없고, 화면은 읽기 전용이다. 쓰기 경로를 남겨 두면 「켰는데 안 켜진다」 착각만 생겨 늘 `forbidden`.
+ * 예전 값은 그대로 남는다(보관표 `membership_permission_overrides_j3_archive` 에 복사본). 지우는 건 J7.
  */
-export async function grantMemberOverride(input: {
+export async function grantMemberOverride(_input: {
   organizationId: string;
   userId: string;
   permissionKey: string;
   effect: CapabilityEffect;
   grantedByUserId: string;
   reason: string;
-  /** 비우면 무기한. 키가 기한을 요구하면 거부한다. */
   expiresAt: string | null;
-  /** 대상자의 역할 — 차단 면역 판정에 쓴다. */
   targetRole: Role;
-  /**
-   * 거는 사람이 플랫폼 개발자 · 대표 · 전무인가. 이들은 키의 개인 부여 · 차단 허용 여부와 무관하게 무엇이든 켜고 끈다
-   * (역할로 받은 기본 기능도 끌 수 있다, 2026-10-21 사용자 결정). 차단 면역 역할 · 시스템 키 · 자기부여 막기는 그대로.
-   */
   actorBypassesKeyPolicy?: boolean;
 }): Promise<{ ok: true; override: MemberOverride } | { ok: false; error: string }> {
-  if (!isCapability(input.permissionKey)) return { ok: false, error: "invalid_key" };
-  const capability = input.permissionKey as Capability;
-  const policy = capabilityPolicy(capability);
-
-  // 관리 화면에 뜨지 않는 키(권한 관리 자체)는 개인 지정 대상이 아니다 — 뺏고 줄 수 있으면
-  // 「아무도 권한을 관리할 수 없는」 잠금 상태가 만들어진다.
-  if (policy.systemOnly) return { ok: false, error: "not_assignable" };
-  if (input.effect === "grant" && !policy.individualGrant && !input.actorBypassesKeyPolicy) {
-    return { ok: false, error: "grant_not_allowed" };
-  }
-  if (input.effect === "deny" && !policy.individualDeny && !input.actorBypassesKeyPolicy) {
-    return { ok: false, error: "deny_not_allowed" };
-  }
-  // 소유자를 잠그면 되돌릴 사람이 없다.
-  if (input.effect === "deny" && !canBeDenied(input.targetRole)) {
-    return { ok: false, error: "deny_immune_role" };
-  }
-
-  // 사유는 선택이다(2026-09-30 사용자 결정). 컬럼은 `not null` 이라 비우면 빈 문자열로 남는다.
-  const reason = input.reason.trim();
-
-  let expiresIso: string | null = null;
-  const raw = input.expiresAt?.trim();
-  if (raw) {
-    const expiresMs = Date.parse(raw);
-    if (!Number.isFinite(expiresMs)) return { ok: false, error: "invalid_expiry" };
-    if (expiresMs <= Date.now()) return { ok: false, error: "expiry_in_past" };
-    expiresIso = new Date(expiresMs).toISOString();
-  }
-  // 기한을 비우면 무기한이다 — 기한을 묻는 권한도 「무기한」을 고를 수 있다(2026-10-20 사용자 결정,
-  // 27-permission-override-workflow.md). DB 는 2026-09-10 부터 NULL 을 허용한다.
-
-  // DB 제약도 자기부여를 막지만, 깔끔한 오류를 위해 먼저 거른다.
-  if (input.grantedByUserId === input.userId) return { ok: false, error: "self_grant_blocked" };
-
-  const service = getSupabaseServiceClient();
-  // 반대 방향의 활성 지정은 먼저 회수한다 — 차단이 남은 채 부여하면 차단이 이겨 켜지지 않는다(2026-10-22: 역할 기본값이 바뀌어
-  // 쓸모없어진 차단이 있던 사람에게 켜 주려던 경우). 회수 기록은 남는다.
-  const opposite = input.effect === "grant" ? "deny" : "grant";
-  const { error: revokeError } = await service
-    .from("membership_permission_overrides")
-    .update({ revoked_at: new Date().toISOString(), revoked_by_user_id: input.grantedByUserId })
-    .eq("organization_id", input.organizationId)
-    .eq("user_id", input.userId)
-    .eq("permission_key", capability)
-    .eq("effect", opposite)
-    .is("revoked_at", null);
-  if (revokeError) return { ok: false, error: "insert_failed" };
-
-  const { data, error } = await service
-    .from("membership_permission_overrides")
-    .insert({
-      organization_id: input.organizationId,
-      user_id: input.userId,
-      permission_key: capability,
-      effect: input.effect,
-      granted_by_user_id: input.grantedByUserId,
-      reason,
-      expires_at: expiresIso,
-    })
-    .select("id, created_at")
-    .single();
-  if (error || !data) {
-    // 활성 행 부분 유니크 인덱스 위반 = 같은 방향의 지정이 이미 있다.
-    if (error?.code === "23505") return { ok: false, error: "already_assigned" };
-    return { ok: false, error: "insert_failed" };
-  }
-  const row = data as { id: string; created_at: string };
-
-  return {
-    ok: true,
-    override: {
-      id: row.id,
-      key: capability,
-      effect: input.effect,
-      reason,
-      expires: expiresIso,
-      granted: row.created_at,
-      by: "", // 호출자가 행위자의 이름으로 채운다
-    },
-  };
+  void _input; // 옛 화면 · 직접 호출과 모양을 맞추려고 받기만 한다.
+  return { ok: false, error: "forbidden" };
 }
 
-/**
- * 소프트 폐기: revoked_at + revoked_by 를 설정한다. 조직 범위 + **대상 사용자 범위**(2026-11-11) — 다른 조직 · 다른 사람의 지정은
- * 폐기할 수 없다. `changed` 는 실제로 바뀐 줄이 있었는가(이미 회수됐거나 남의 것이면 false — 호출자는 기록을 남기지 않는다).
- */
-export async function revokeMemberOverride(input: {
+export async function revokeMemberOverride(_input: {
   overrideId: string;
   organizationId: string;
   userId: string;
   revokedByUserId: string;
 }): Promise<{ ok: true; changed: boolean } | { ok: false; error: string }> {
-  const service = getSupabaseServiceClient();
-  const { data, error } = await service
-    .from("membership_permission_overrides")
-    .update({
-      revoked_at: new Date().toISOString(),
-      revoked_by_user_id: input.revokedByUserId,
-    })
-    .eq("id", input.overrideId)
-    .eq("organization_id", input.organizationId)
-    .eq("user_id", input.userId)
-    .is("revoked_at", null)
-    .select("id");
-  if (error) return { ok: false, error: "revoke_failed" };
-  return { ok: true, changed: ((data ?? []) as unknown[]).length > 0 };
+  void _input; // 옛 화면 · 직접 호출과 모양을 맞추려고 받기만 한다.
+  return { ok: false, error: "forbidden" };
 }
 
 /**

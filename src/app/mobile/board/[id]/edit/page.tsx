@@ -51,7 +51,7 @@ export default async function BoardEditPage({ params }: PageProps) {
 
   const dictionary = getDictionary(session.user.preferredLanguage);
   // 작성 경로(`createBoardPost`)와 같은 고정 권한. 두 경로가 갈리면 수정으로 우회할 수 있다.
-  const canPin = canPinBoardPosts(session.user.role);
+  const canPin = canPinBoardPosts(session.capabilities);
 
   const [tags, navBadges] = await Promise.all([
     getBoardTags(session),

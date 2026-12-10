@@ -212,8 +212,8 @@ export const CAPABILITIES = {
   /**
    * `properties` / `rooms` 쓰기.
    *
-   * 0-G G1(2026-12-08): 대표 · 전무 기본(예전 「개발자만」 → 회사 권한). 그 밖은 개인 부여. DB 정책
-   * (`has_permission_override(... 'property_room_manage')`)은 부여 행만 보지만 쓰기는 모두 service role 이라 앱 게이트가 기준이다.
+   * 0-G G1(2026-12-08): 대표 · 전무 기본(예전 「개발자만」 → 회사 권한). 0-J J3: 판정은 단계(어드민). 개인 부여를 보던 DB 정책
+   * 「override can manage properties/rooms」는 J3 에서 지웠다 — 쓰기는 모두 service role 이라 앱 게이트가 기준이다.
    */
   property_room_manage: {
     roles: ["owner", "senior_managing_director"],
@@ -893,7 +893,7 @@ const MANAGER_TIER_CAPABILITIES = [
  * 읽어 비교). 어드민 = 모든 키(`permission.manage` · `suggestion.manage_any` 포함 — permission.manage 는 J6 에서 키째 삭제),
  * 매니저 = 31개, 스태프 = `cleaning.work`(본인 것은 키 없이 누구나). 사람마다 더하거나 빼는 방법은 없다.
  *
- * J1 은 **표만** 만든다 — 판정(`has_capability` · `capabilityAllowed`)은 아직 역할 기본값(`roles`)을 본다. 바꾸는 건 J3 · J4.
+ * J3(2026-12-10)부터 판정(`has_capability` · `capabilityAllowed`)이 이 표를 본다. RLS 정책의 역할 직접 보기를 바꾸는 건 J4.
  */
 export const TIER_CAPABILITIES: Readonly<Record<OrgTier, readonly Capability[]>> = {
   admin: CAPABILITY_KEYS,
@@ -957,7 +957,10 @@ export function canBeDenied(role: Role): boolean {
 }
 
 /**
- * 판정식 — 앱과 SQL(`has_capability`)이 **같은 규칙**을 쓴다.
+ * **옛 판정식(역할 기본 + 개인 부여 − 차단) — J3(2026-12-10)부터 권한 판정에 쓰지 않는다.** 판정은 `capabilityAllowed`(단계 표).
+ * 키 정의(`roles`)를 확인하는 시험 · 표시용으로만 남는다 — J6 에서 역할 칸과 같이 정리한다.
+ *
+ * 예전 설명: 앱과 SQL(`has_capability`)이 **같은 규칙**을 썼다.
  *
  * ```txt
  * can = NOT (denied AND deniable_role)
@@ -994,19 +997,6 @@ export function evaluateCapability(args: {
 }
 
 /**
- * **권한 판정의 단일 출처**(0-G G2, 2026-12-09 — DB `has_capability` 와 같은 규칙, 대조표 `g2-capability-parity-cases.ts`).
- *
- * ```txt
- * supportMode(G3 지원 보기)                   → 대표 기본 묶음 − 민감 키(SUPPORT_MODE_DENIED_CAPABILITIES), 개인 부여 · 차단 · 운영자 통과 없음
- * orgRole 없음(그 회사 활성 멤버 아님)        → false   (운영자여도 — 다른 회사는 G3 비상 접근)
- * 활성 운영자 AND 그 회사 활성 멤버            → true    (G-D1 고침: 소속 회사 안에서는 모든 키, 차단도 무시)
- * 그 밖                                       → evaluateCapability (역할 기본 + 개인 부여 − 개인 차단, 대표 · 전무는 차단 면역)
- * ```
- *
- * `platformBypass` 는 더 이상 아무도 통과시키지 않는다. `platformOperator` 는 **서버가 읽은** `platform_admins.is_active` 만 넘긴다
- * (세션은 늘 활성 멤버 회사 하나라 `session.user.platformOperator` + `session.user.role` 이 그 회사 기준이다).
- */
-/**
  * 0-G G3 지원 보기에서 **빼는 민감 키**(R4, pms-plan 결정 2026-12-09) — 지원 보기는 문제 해결용이라 최소 권한:
  * 급여 금액 · 급여 계좌(`payroll.view` 가 계좌도 연다) · 급여 마감 · 결재 · 시급, 직원 서류(재류카드 · 마이넘버),
  * 셀프 체크인 여권 사진 · 얼굴 영상. 지원 묶음 = 대표 기본 − 이 목록. 문서 17e §6-2 · 14 「지원 보기」.
@@ -1018,29 +1008,52 @@ export const SUPPORT_MODE_DENIED_CAPABILITIES = [
   "wages.manage",
   "staff_documents.view",
   "checkin.documents",
+  // 0-J J3(R-J12): 단계 표에서 어드민 기본이 된 제안함 「남의 것도」 — 익명 제안 · 작성자가 드러날 수 있어 지원 보기에서 뺀다.
+  "suggestion.manage_any",
 ] as const satisfies readonly Capability[];
 
+/** 이 단계가 이 키를 갖는가 — `TIER_CAPABILITIES` 한 표만 본다(0-J J3, DB `capability_tiers` 와 같음). */
+export function tierCan(tier: OrgTier, capability: Capability): boolean {
+  return (TIER_CAPABILITIES[tier] as readonly Capability[]).includes(capability);
+}
+
+/** 이 키를 갖는 단계 — DB `.in("tier", …)` 조회용(0-J J3, 예전 `rolesWithCapability`). */
+export function tiersWithCapability(capability: Capability): OrgTier[] {
+  return ORG_TIERS.filter((tier) => tierCan(tier, capability));
+}
+
+/**
+ * **권한 판정의 단일 출처**(0-J J3, 2026-12-10 — DB `has_capability` → `has_tier_capability` 와 같은 규칙, 대조표 `g2-capability-parity-cases.ts`).
+ *
+ * ```txt
+ * supportMode(G3 지원 보기)                  → 어드민 단계 − 민감 키(SUPPORT_MODE_DENIED_CAPABILITIES), 운영자 통과 없음
+ * orgTier 없음(그 회사 활성 멤버 아님)       → false   (운영자여도 — 다른 회사는 G3 비상 접근)
+ * 활성 운영자 AND 그 회사 활성 멤버           → true    (G-D1: 소속 회사 안에서는 모든 키)
+ * 그 밖                                      → 단계 표(`TIER_CAPABILITIES`) — 사람마다 더하거나 빼는 방법은 없다(J-D10)
+ * ```
+ *
+ * 역할(`role`)은 판정에 쓰지 않는다 — J3 부터 화면에 보이는 직함일 뿐이다(J6 에서 정리). `platformOperator` 는 **서버가 읽은**
+ * `platform_admins.is_active` 만 넘긴다.
+ */
 export function capabilityAllowed(args: {
   capability: Capability;
-  /** 그 회사의 활성 멤버십 역할 — 없으면 null. */
-  orgRole: Role | null;
-  granted: boolean;
-  denied: boolean;
-  /** 활성 플랫폼 운영자인가(`platform_admins.is_active`). 멤버십 여부는 `orgRole` 로 따로 본다. */
+  /** 그 회사의 활성 멤버십 단계 — 없으면 null. */
+  orgTier: OrgTier | null;
+  /** 활성 플랫폼 운영자인가(`platform_admins.is_active`). 멤버십 여부는 `orgTier` 로 따로 본다. */
   platformOperator: boolean;
   /**
-   * 0-G G3 지원 보기 세션(승인된 읽기 전용 비상 접근) — **대표(owner) 기본 묶음 − 민감 키**: 개인 부여 · 차단 · 운영자 통과를 보지 않는다
-   * (= 제안함 `suggestion.manage_any` 처럼 대표 기본이 없는 키는 없음). 세션이 `current_platform_access` 확인 뒤에만 넘긴다.
+   * 0-G G3 지원 보기 세션(승인된 읽기 전용 비상 접근) — **어드민 단계 − 민감 키**. 운영자 통과를 보지 않는다.
+   * 세션이 `current_platform_access` 확인 뒤에만 넘긴다.
    */
   supportMode?: boolean;
 }): boolean {
   if (args.supportMode) {
     if ((SUPPORT_MODE_DENIED_CAPABILITIES as readonly Capability[]).includes(args.capability)) return false;
-    return evaluateCapability({ capability: args.capability, role: "owner", granted: false, denied: false });
+    return tierCan("admin", args.capability);
   }
-  if (!args.orgRole) return false;
+  if (!args.orgTier) return false;
   if (args.platformOperator) return true;
-  return evaluateCapability({ capability: args.capability, role: args.orgRole, granted: args.granted, denied: args.denied });
+  return tierCan(args.orgTier, args.capability);
 }
 
 /**
@@ -1058,14 +1071,14 @@ function roleHasCapability(role: Role, roles: readonly OrganizationRole[]): bool
 }
 
 /**
- * 역할만으로 이 권한을 갖는가 — 개인 부여 · 차단은 보지 않는다. 역할로만 정해지는 기능 게이트(위 「권한 정리 ③」 키들)와
+ * (옛 규칙, J3 부터 판정에 안 씀 — 단계는 `tierCan`) 역할만으로 이 권한을 갖는가 — 개인 부여 · 차단은 보지 않는다. 역할로만 정해지는 기능 게이트(위 「권한 정리 ③」 키들)와
  * 「역할 기본값」 판단에 쓴다. 전무는 owner 를 물려받는다(`evaluateCapability` 와 같은 규칙). 운영자 통과는 없다(G2).
  */
 export function roleCan(role: string, capability: Capability): boolean {
   return evaluateCapability({ capability, role: role as Role, granted: false, denied: false });
 }
 
-/** 이 권한을 역할로 받는 조직 역할(전무 포함, 개발자 제외) — DB `.in("role", …)` 조회용. */
+/** (옛 규칙, J3 부터 조회에 안 씀 — `tiersWithCapability`) 이 권한을 역할로 받는 조직 역할(전무 포함, 개발자 제외). */
 export function rolesWithCapability(capability: Capability): OrganizationRole[] {
   const roles = new Set<OrganizationRole>(capabilityPolicy(capability).roles);
   if (roles.has("owner")) roles.add("senior_managing_director");

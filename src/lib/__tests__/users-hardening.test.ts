@@ -4,6 +4,8 @@
 // 첫 개발자 등록 RPC · 초대 미리보기 일반 오류. 실제 DB 를 부르지 않는다(마이그레이션은 PGlite 로 따로 확인).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createComplaintsFakeDb } from "./complaints-fake-db";
+import { defaultTierForRole } from "@/config/capabilities";
+import type { OrganizationRole } from "@/config/roles";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -81,6 +83,7 @@ vi.mock("@/lib/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/session")>()),
   getCurrentAppSession: async () => {
     if (!state.actor) return null;
+    fillTiers();
     const platform = db.tables.platform_admins.find((row) => row.user_id === state.actor && row.is_active);
     const active = db.tables.memberships.filter((row) => row.user_id === state.actor && row.status === "active");
     const current = active.find((row) => row.organization_id === state.sessionOrg) ?? active[0];
@@ -95,7 +98,10 @@ vi.mock("@/lib/session", async (importOriginal) => ({
 }));
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({
-    from: (table: string) => db.client.from(table),
+    from: (table: string) => {
+      if (table === "memberships") fillTiers();
+      return db.client.from(table);
+    },
     rpc: async (name: string, args: unknown) => {
       state.rpcCalls.push({ name, args });
       state.order.push(`rpc:${name}`);
@@ -122,6 +128,13 @@ vi.mock("@/lib/supabase/service", () => ({
   }),
 }));
 
+/** DB 트리거(memberships_fill_tier) 흉내 — 단계가 비어 있는 줄은 역할 규칙으로 채운다(테스트가 단계 없이 줄을 넣어도 된다). */
+function fillTiers() {
+  for (const row of db.tables.memberships) {
+    if (row.tier == null) row.tier = defaultTierForRole(row.role as OrganizationRole);
+  }
+}
+
 /**
  * 202611110003 의 원자 함수 흉내(한 거래 — 실패면 아무것도 안 바뀐다). SQL 자체는 PGlite 스크립트로 따로 확인했다.
  * 여기서는 앱이 그 결과를 어떻게 다루는지(순서 · 오류 키)만 본다.
@@ -144,11 +157,17 @@ function simulateRpc(name: string, args: Record<string, unknown>) {
     if (!target) return { data: { result: "not_found" }, error: null };
     if (args.p_expected_role && target.role !== args.p_expected_role) return { data: { result: "stale" }, error: null };
     if (removesLastOwner({ role: args.p_role ?? undefined, status: args.p_status ?? undefined })) return { data: { result: "last_owner" }, error: null };
+    // 0-J J3: tier = p_tier ?? (역할이 바뀌면 새 역할 규칙) ?? 그대로 — 다시 활성으로 바꿔도 tier 유지(R-J10). 개인 부여 · 차단은 회수하지 않는다.
     const roleChanged = args.p_role != null && args.p_role !== target.role;
-    const revoke = roleChanged || (args.p_status != null && args.p_status !== "active");
-    if (args.p_role != null) target.role = args.p_role;
-    if (args.p_status != null) target.status = args.p_status;
-    return { data: { result: "ok", revoked: revoke ? revokeAll() : [] }, error: null };
+    const nextTier = (args.p_tier as string | null | undefined) ?? (roleChanged ? defaultTierForRole(args.p_role as OrganizationRole) : target.tier);
+    // 새 줄 객체로 바꾼다(실제 DB 처럼 — 앱이 먼저 읽어 둔 줄은 바뀌지 않는다).
+    memberships[memberships.indexOf(target)] = {
+      ...target,
+      role: args.p_role ?? target.role,
+      status: args.p_status ?? target.status,
+      tier: nextTier,
+    };
+    return { data: { result: "ok", revoked: [], tier: nextTier }, error: null };
   }
   if (name === "delete_membership_atomic") {
     if (!target) return { data: { result: "not_found" }, error: null };
@@ -173,10 +192,10 @@ function seed(extra: Record<string, Array<Record<string, unknown>>> = {}) {
     tables: {
       platform_admins: [],
       memberships: [
-        { id: "m-actor", organization_id: ORG, user_id: "actor", role: "owner", status: "active" },
-        { id: "m-owner2", organization_id: ORG, user_id: "owner2", role: "owner", status: "active" },
-        { id: "m-staff", organization_id: ORG, user_id: "staff1", role: "staff", status: "active" },
-        { id: "m-staff2", organization_id: ORG, user_id: "staff2", role: "staff", status: "active" },
+        { id: "m-actor", organization_id: ORG, user_id: "actor", role: "owner", status: "active", tier: "admin" },
+        { id: "m-owner2", organization_id: ORG, user_id: "owner2", role: "owner", status: "active", tier: "admin" },
+        { id: "m-staff", organization_id: ORG, user_id: "staff1", role: "staff", status: "active", tier: "staff" },
+        { id: "m-staff2", organization_id: ORG, user_id: "staff2", role: "staff", status: "active", tier: "staff" },
       ],
       membership_permission_overrides: [
         { id: "ov-staff", organization_id: ORG, user_id: "staff1", permission_key: "payroll.view", effect: "grant", revoked_at: null, expires_at: null },
@@ -223,6 +242,15 @@ describe("setMemberRole", () => {
     expect(await setMemberRole("m-staff", "field_manager", "part_time_staff")).toEqual({ ok: false, error: "stale" });
     expect(membership("m-staff").role).toBe("staff");
     expect(activeOverride("ov-staff")).toBe(true);
+  });
+
+  it("0-J J3: 활동 기록 member.role 에 역할 전 · 뒤와 단계 전 · 뒤(tier_from · tier_to)를 남긴다 — tier_to 는 DB 가 돌려준 값", async () => {
+    const { setMemberRole } = await import("@/actions/users");
+    expect(membership("m-staff").tier).toBe("staff");
+    expect(await setMemberRole("m-staff", "office_admin", "staff")).toEqual({ ok: true });
+    const entry = audit.calls.find((c) => c.action === "member.role") as unknown as { metadata: Record<string, unknown> } | undefined;
+    expect(entry?.metadata).toEqual({ from: "staff", to: "office_admin", tier_from: "staff", tier_to: "admin" });
+    expect(membership("m-staff").tier).toBe("admin");
   });
 
   it("expectedRole 이 맞으면 바꾼다", async () => {
@@ -288,12 +316,20 @@ describe("setMemberStatus", () => {
     expect(state.authCalls).toHaveLength(0);
   });
 
-  it("정지: DB 거래(상태 + 회수)를 먼저, 로그인 잠금은 그 뒤", async () => {
+  it("정지: DB 거래(상태)를 먼저, 로그인 잠금은 그 뒤 — 개인 부여 · 차단 줄은 건드리지 않는다(0-J J3: 판정에 안 듦)", async () => {
     const { setMemberStatus } = await import("@/actions/users");
     expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: true });
     expect(state.order).toEqual(["rpc:apply_membership_change", "auth:updateUserById"]);
     expect(membership("m-staff").status).toBe("suspended");
-    expect(activeOverride("ov-staff")).toBe(false);
+    expect(activeOverride("ov-staff")).toBe(true);
+  });
+
+  it("다시 활성으로 바꿔도 단계는 그대로(R-J10) — 기록에 단계가 남는다", async () => {
+    const { setMemberStatus } = await import("@/actions/users");
+    membership("m-staff").status = "suspended";
+    membership("m-staff").tier = "manager";
+    expect(await setMemberStatus("m-staff", "active")).toEqual({ ok: true });
+    expect(membership("m-staff").tier).toBe("manager");
   });
 
   it("정지: 거래가 실패하면 잠금도 하지 않고 차단(deny)도 그대로", async () => {
@@ -306,12 +342,11 @@ describe("setMemberStatus", () => {
     expect(activeOverride("ov-deny")).toBe(true);
   });
 
-  it("정지: 거래 뒤 로그인 잠금이 실패하면 save_failed — DB 는 정지 + 회수로 맞게 남는다(세션 문이 정지 멤버를 막는다)", async () => {
+  it("정지: 거래 뒤 로그인 잠금이 실패하면 save_failed — DB 는 정지로 맞게 남는다(세션 문이 정지 멤버를 막는다)", async () => {
     const { setMemberStatus } = await import("@/actions/users");
     state.authError = { message: "auth down" };
     expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: false, error: "save_failed" });
     expect(membership("m-staff").status).toBe("suspended");
-    expect(activeOverride("ov-staff")).toBe(false);
   });
 
   it("정지: 거래가 last_owner 면 잠금을 하지 않는다", async () => {
@@ -393,105 +428,38 @@ describe("unlockMemberLogin", () => {
   });
 });
 
-describe("revokePermissionOverrideAction", () => {
-  it("다른 사람의 지정 id 로는 회수하지 않고 기록도 남기지 않는다", async () => {
-    const { revokePermissionOverrideAction } = await import("@/actions/users");
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-staff2" })).toEqual({
-      ok: false,
-      error: "invalid_override",
-    });
-    expect(activeOverride("ov-staff2")).toBe(true);
+// 0-J J3(J-D10): 권한은 단계 3개로만 — 사람별 개인 부여 · 차단 화면은 읽기 전용, 두 액션은 누가 불러도 forbidden 이고 아무것도 쓰지 않는다.
+describe("사람별 권한은 읽기 전용(0-J J3)", () => {
+  const overrideWrites = () => db.writes.filter((w) => w.table === "membership_permission_overrides");
+
+  it("대표가 불러도 부여는 forbidden — 줄 · 기록 없음", async () => {
+    const { grantPermissionOverrideAction } = await import("@/actions/users");
+    expect(await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "user.manage", reason: "x" })).toEqual({ ok: false, error: "forbidden" });
+    expect(overrideWrites()).toHaveLength(0);
     expect(audit.calls).toHaveLength(0);
   });
 
-  it("그 사람의 지정이면 회수하고 기록한다", async () => {
+  it("대표가 불러도 회수는 forbidden — 예전 줄은 그대로", async () => {
     const { revokePermissionOverrideAction } = await import("@/actions/users");
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-staff" })).toEqual({ ok: true });
-    expect(activeOverride("ov-staff")).toBe(false);
-    expect(audit.calls.map((call) => call.action)).toEqual(["member.permission_revoke"]);
-  });
-});
-
-describe("user.manage 개인 위임은 대표만(Q4 2026-12-08)", () => {
-  const grantUserManage = async (membershipId = "m-staff") => {
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    return grantPermissionOverrideAction({ membershipId, permissionKey: "user.manage", reason: "위임" });
-  };
-
-  it("그 회사 대표(owner)는 user.manage 를 위임한다", async () => {
-    const result = await grantUserManage();
-    expect(result.ok).toBe(true);
-    expect(audit.calls.map((call) => call.action)).toEqual(["member.permission_grant"]);
+    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(activeOverride("ov-staff")).toBe(true);
+    expect(overrideWrites()).toHaveLength(0);
+    expect(audit.calls).toHaveLength(0);
   });
 
-  it("전무는 대표급이어도 user.manage 를 위임하지 못한다(forbidden)", async () => {
-    db.tables.memberships.push({ id: "m-smd", organization_id: ORG, user_id: "smd", role: "senior_managing_director", status: "active" });
-    state.actor = "smd";
-    expect(await grantUserManage()).toEqual({ ok: false, error: "forbidden" });
-    // 다른 키는 전무도 그대로 준다 — 막는 것은 위임 키뿐이다.
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    expect((await grantPermissionOverrideAction({ membershipId: "m-staff2", permissionKey: "leave.approve", reason: "x" })).ok).toBe(true);
-  });
-
-  it("user.manage 를 위임받은 직원은 다시 위임하지 못한다(번짐 막기, 2026-07-13)", async () => {
-    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
-    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
-    state.actor = "oa";
-    expect(await grantUserManage()).toEqual({ ok: false, error: "forbidden" });
-  });
-
-  it("B 회사 대표는 세션 회사(B) 밖 A 회사 멤버에게 위임하지 못한다", async () => {
-    db.tables.memberships.push({ id: "m-owner-b", organization_id: ORG_B, user_id: "ownerB", role: "owner", status: "active" });
-    state.actor = "ownerB";
-    state.sessionOrg = ORG_B;
-    const result = await grantUserManage("m-staff");
-    expect(result.ok).toBe(false);
-    expect(db.tables.membership_permission_overrides.some((row) => row.permission_key === "user.manage")).toBe(false);
-  });
-
-  it("회수도 대표만 — 전무는 user.manage 위임을 거둘 수 없다", async () => {
-    db.tables.membership_permission_overrides.push({ id: "ov-um2", organization_id: ORG, user_id: "staff1", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
-    db.tables.memberships.push({ id: "m-smd", organization_id: ORG, user_id: "smd", role: "senior_managing_director", status: "active" });
-    const { revokePermissionOverrideAction } = await import("@/actions/users");
-    state.actor = "smd";
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-um2" })).toEqual({ ok: false, error: "forbidden" });
-    state.actor = "actor";
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-um2" })).toEqual({ ok: true });
-  });
-});
-
-describe("user.manage 위임 — 운영자 + 그 회사 활성 멤버(0-G G1 항목 9, 안 C)", () => {
-  const grantUserManage = async (membershipId = "m-staff") => {
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    return grantPermissionOverrideAction({ membershipId, permissionKey: "user.manage", reason: "위임" });
-  };
-
-  it("운영자이면서 그 회사 활성 멤버(전무)는 user.manage 를 위임 · 회수한다", async () => {
+  it("운영자 + 그 회사 활성 멤버여도 forbidden", async () => {
     db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "senior_managing_director", status: "active" });
     db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
     state.actor = "op";
-    expect((await grantUserManage()).ok).toBe(true);
-    db.tables.membership_permission_overrides.push({ id: "ov-um-op", organization_id: ORG, user_id: "staff2", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
-    const { revokePermissionOverrideAction } = await import("@/actions/users");
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff2", overrideId: "ov-um-op" })).toEqual({ ok: true });
+    const { grantPermissionOverrideAction, revokePermissionOverrideAction } = await import("@/actions/users");
+    expect(await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(overrideWrites()).toHaveLength(0);
   });
+});
 
-  it("운영자가 꺼져 있으면(is_active=false) 전무는 다시 위임하지 못한다", async () => {
-    db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "senior_managing_director", status: "active" });
-    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: false });
-    state.actor = "op";
-    expect(await grantUserManage()).toEqual({ ok: false, error: "forbidden" });
-  });
-
-  it("운영자라도 대상 회사(A)의 멤버가 아니면 위임하지 못한다 — 세션 회사(B) 밖", async () => {
-    db.tables.memberships.push({ id: "m-op-b", organization_id: ORG_B, user_id: "op", role: "owner", status: "active" });
-    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
-    state.actor = "op";
-    state.sessionOrg = ORG_B;
-    expect((await grantUserManage("m-staff")).ok).toBe(false);
-    expect(db.tables.membership_permission_overrides.some((row) => row.permission_key === "user.manage")).toBe(false);
-  });
-
+describe("사용자 관리 — 운영자 + 그 회사 활성 멤버(0-G G1 항목 9, 안 C)", () => {
   it("운영자 + office_admin 멤버는 사용자 관리 액션(역할 바꾸기)이 열린다", async () => {
     db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "office_admin", status: "active" });
     db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
@@ -508,12 +476,6 @@ describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활�
     state.actor = "op";
   };
 
-  it("운영자 + office_admin 멤버는 권한 표(개인 부여)를 바꾼다", async () => {
-    addOperator("office_admin");
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    const result = await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" });
-    expect(result.ok).toBe(true);
-  });
 
   it("운영자 + office_admin 멤버는 보호 대상(대표)의 상태를 바꾼다", async () => {
     addOperator("office_admin");
@@ -540,9 +502,8 @@ describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활�
     ).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("운영자가 아닌 office_admin(user.manage 부여) — 권한 표 forbidden · 대표 변경 protected_member (변화 없음)", async () => {
-    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
-    db.tables.membership_permission_overrides.push({ id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+  it("운영자가 아닌 office_admin(어드민 단계) — 권한 표 forbidden · 대표 변경 protected_member (변화 없음)", async () => {
+    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" });
     state.actor = "oa";
     const { grantPermissionOverrideAction, setMemberStatus } = await import("@/actions/users");
     expect(
@@ -551,16 +512,37 @@ describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활�
     expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: false, error: "protected_member" });
   });
 
-  it("user.manage 개인 차단은 부여보다 앞선다 — office_admin 은 사용자 관리 액션이 막힌다", async () => {
-    db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", status: "active" });
-    db.tables.membership_permission_overrides.push(
-      { id: "ov-um", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null },
-      { id: "ov-um-deny", organization_id: ORG, user_id: "oa", permission_key: "user.manage", effect: "deny", revoked_at: null, expires_at: null },
-    );
-    state.actor = "oa";
+  it("개인 차단 줄은 더 판정에 들지 않는다 — 단계가 판정(0-J J3, J-D10)", async () => {
+    // 매니저 단계(user.manage 있음)는 남아 있는 user.manage 차단 줄과 상관없이 스태프 단계를 바꾼다.
+    db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
+    db.tables.membership_permission_overrides.push({ id: "ov-um-deny", organization_id: ORG, user_id: "fm", permission_key: "user.manage", effect: "deny", revoked_at: null, expires_at: null });
+    state.actor = "fm";
     const { setMemberStatus } = await import("@/actions/users");
-    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: false, error: "forbidden" });
-    expect(membership("m-staff").status).toBe("active");
+    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: true });
+    // 스태프 단계는 개인 부여 줄이 있어도 사용자 관리가 막힌다.
+    membership("m-staff").status = "active";
+    db.tables.membership_permission_overrides.push({ id: "ov-um-grant", organization_id: ORG, user_id: "staff1", permission_key: "user.manage", effect: "grant", revoked_at: null, expires_at: null });
+    state.actor = "staff1";
+    expect(await setMemberStatus("m-staff2", "suspended")).toEqual({ ok: false, error: "forbidden" });
+    expect(membership("m-staff2").status).toBe("active");
+  });
+
+  it("매니저 단계는 어드민 · 매니저 단계를 못 바꾼다(J-D3 임시 문)", async () => {
+    db.tables.memberships.push(
+      { id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" },
+      { id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" },
+      { id: "m-fm2", organization_id: ORG, user_id: "fm2", role: "field_manager", tier: "manager", status: "active" },
+    );
+    state.actor = "fm";
+    const { setMemberStatus, setMemberRole } = await import("@/actions/users");
+    expect((await setMemberStatus("m-oa", "suspended")).ok).toBe(false);
+    expect((await setMemberStatus("m-fm2", "suspended")).ok).toBe(false);
+    expect(membership("m-oa").status).toBe("active");
+    expect(membership("m-fm2").status).toBe("active");
+    // 스태프를 매니저 역할로 올리지도 못한다 — 스태프 기본 역할만 줄 수 있다.
+    expect((await setMemberRole("m-staff", "field_manager")).ok).toBe(false);
+    expect(membership("m-staff").role).toBe("staff");
+    expect(await setMemberRole("m-staff", "part_time_staff")).toEqual({ ok: true });
   });
 });
 
@@ -700,16 +682,18 @@ describe("invite codes", () => {
 });
 
 describe("capabilities fail closed", () => {
-  it("개인 부여 · 차단을 못 읽으면 역할 기본 권한도 주지 않는다", async () => {
+  it("멤버십(단계)을 못 읽으면 권한을 주지 않는다", async () => {
     const { memberCapabilities } = await import("@/lib/capabilities-server");
-    state.failSelect = (table) => (table === "membership_permission_overrides" ? { code: "XX", message: "timeout" } : null);
+    state.failSelect = (table) => (table === "memberships" ? { code: "XX", message: "timeout" } : null);
     expect(await memberCapabilities(ORG, "actor")).toEqual([]);
   });
 
-  it("세션 행 읽기에서 개인 권한을 못 읽으면 예외(차단이 사라진 세션을 만들지 않는다)", async () => {
-    const { getIdentityRows } = await import("@/lib/identity-rows");
+  it("권한은 단계에서 나온다 — 개인 권한 표를 못 읽어도 판정은 그대로(0-J J3)", async () => {
+    const { memberCapabilities } = await import("@/lib/capabilities-server");
     state.failSelect = (table) => (table === "membership_permission_overrides" ? { code: "XX", message: "timeout" } : null);
-    await expect(getIdentityRows("actor")).rejects.toThrow();
+    expect(await memberCapabilities(ORG, "staff1")).toEqual(["cleaning.work"]);
+    const { getIdentityRows } = await import("@/lib/identity-rows");
+    await expect(getIdentityRows("actor")).resolves.toBeDefined();
   });
 });
 
@@ -731,7 +715,7 @@ describe("identity rows / onboarding fail closed", () => {
   it("알림 받는 사람 고르기는 읽기 실패면 빈 목록 + 오류 로그", async () => {
     const { memberIdsWithCapability } = await import("@/lib/capabilities-server");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    state.failSelect = (t) => (t === "membership_permission_overrides" ? { code: "XX", message: "timeout" } : null);
+    state.failSelect = (t) => (t === "memberships" ? { code: "XX", message: "timeout" } : null);
     expect(await memberIdsWithCapability(ORG, "payroll.view")).toEqual([]);
     expect(errors).toHaveBeenCalled();
     errors.mockRestore();

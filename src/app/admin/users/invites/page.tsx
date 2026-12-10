@@ -12,7 +12,7 @@ import { InviteCreateForm } from "@/components/admin/users/invite-create-form";
 import { UsersSectionTabs } from "@/components/admin/users/users-section-tabs";
 import "@/components/admin/users/users-white.css";
 import { loadStaffDocumentRoster } from "@/lib/staff-documents/roster-server";
-import { listManageableOrganizations, selectableInviteRoles } from "@/lib/invite-codes-server";
+import { listManageableOrganizations, selectableInviteRolesInOrg } from "@/lib/invite-codes-server";
 import { getDictionary } from "@/lib/i18n";
 import { inviteFormDefaults } from "@/lib/invite-code-gen";
 import { inviteDaysLeft, inviteDaysLeftText, inviteState, splitInvitesByState } from "@/lib/invite-list";
@@ -54,7 +54,10 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
 
   // office_admin 은 초대 코드로 office_admin 이상을 부여할 수 없다(canAssignRole 의 수동
   // 역할 변경 단계와 같음) — 골랐다가 서버에서 거절되게 두지 않고 옵션을 숨긴다.
-  const selectableDefaultRoles = selectableInviteRoles(session.user.role);
+  const selectableDefaultRoles = await selectableInviteRolesInOrg(
+    { userId: session.user.id, role: session.user.role, sessionOrganizationId: session.organization.id },
+    session.organization.id,
+  );
 
   const manageable = await listManageableOrganizations(session.user.id, session.user.role);
   // 만들기 폼 · 목록은 지금 세션 조직만(PMS 0-F 3단계) — 서버(`createInviteCodeAs`)도 세션 조직 밖은 거절한다.

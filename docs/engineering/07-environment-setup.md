@@ -980,6 +980,36 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   두 함수(`join_organization_with_invite_code` · `apply_membership_change`)를 `202611110003` 정의로 다시 → `drop function if exists public.default_tier_for_role(public.organization_role);` →
   (필요하면) `update public.memberships set tier = null;`. 회수한 TRUNCATE · REFERENCES · TRIGGER 는 되돌리지 않는다(쓰는 곳 없음).
 
+## 0-J J3 — 권한 판정을 단계로 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+- **순서(운영, 이 순서 그대로):**
+  1. `scripts/dev/0j-j3-haru-field-managers.sql` — **Haru 운영 DB 에서만, 앱 배포 전에**(현장 관리자 활성 정확히 2줄 → 어드민 단계, 회사 id 앞자리 · 바꾸기 전 2줄 ·
+     바뀐 줄 2개 · 뒤에 어드민 아닌 현장 관리자 0 이 아니면 멈춤). 앱 배포 전이 안전한 이유: 지금 앱 · DB(J2)는 역할 + 개인 부여로 판정하고 tier 를 판정에 쓰지 않으며,
+     J2 트리거는 역할이 그대로면 tier 를 건드리지 않는다. 앱을 먼저 배포하면 새 앱이 단계로 판정해 그 2명이 이 스크립트까지 몇 분 급여 화면을 잃는다.
+  2. **앱 배포(Vercel)** — 새 앱은 단계로 판정하고 `apply_membership_change` 를 `p_tier` 없이 부른다(옛 5인자 · 새 6인자 모두와 맞음).
+     2번과 4번 사이 몇 분은 앱(단계) · DB(역할 + 개인 부여) 판정이 다르다(R-J17 — 화면이 열리거나 닫히는 정도, DB 쓰기는 DB 판정).
+  3. `scripts/dev/0j-j3-apply-check.sql` **dry-run** — 사람마다 `org8|user8|role|lost|gained` + 차이 md5. **사용자가 차이 목록을 확인한다**
+     (허용: 대표 `suggestion.manage_any` · 사무 관리자 `attendance.correction_takeover` 얻음).
+  4. 실제 실행 — 한 거래: `begin;` + apply-check(`v_expected_md5` 에 3번 md5) + `202612140101_j3_tier_capability_switch.sql` 본문. 표를 잠근 채 차이를 다시 계산해 3번과 다르면 모두 되돌림.
+  5. `scripts/dev/0j-j3-apply-check.sql` 다시 — `state = after` · `diff_rows = 0` · `tier_null_all = 0` · `tier_nullable = NO` · `has_capability_delegates = true` ·
+     `apply_membership_change_client_execute = false|false` · `fill_tier_remaps_on_role_change = false` · `overrides_total` 적용 전과 같음.
+- **실제 실행 전 확인(운영, 읽기만):** 정책 2개를 지우면 숙소 · 방을 개인 부여로 직접 쓰던 사람이 그 길을 잃는다 — 몇 명인지 숫자만 본다(id 안 찍음).
+  ```sql
+  select count(*) as live_property_room_manage_grants
+  from public.membership_permission_overrides o
+  join public.memberships m on m.organization_id = o.organization_id and m.user_id = o.user_id and m.status = 'active'
+  where o.permission_key = 'property_room_manage' and o.effect = 'grant'
+    and o.revoked_at is null and (o.expires_at is null or o.expires_at > now());
+  ```
+  0 이 아니면 그 사람이 어드민 · 매니저 단계인지(단계 표의 `property_room_manage` = 어드민) 사용자와 확인한 뒤 4번.
+- 3번과 4번 사이에 만료되는 개인 부여가 있으면 md5 가 달라져 4번이 멈춘다 — 3번부터 다시.
+- **역할 시험(로컬 전용):** `scripts/dev/0j-j3-role-sim.sql` — 적용 전 · 뒤 같은 파일(빈 새 회사 · 실제 로그인 역할 · rollback).
+- **되돌리기:** Vercel 이전 배포로 먼저 롤백 → `scripts/dev/0j-j3-rollback.sql`(한 거래): `has_capability` ← `202612090101` · `tier drop not null` ·
+  `memberships_fill_tier` ← `202612130101`(역할이 바뀌면 tier 도 따라감) · **6인자 `apply_membership_change` 를 먼저 drop** 한 뒤 5인자 ← `202612130101`
+  (6인자를 남긴 채 5인자를 만들면 앱의 이름 호출이 `is not unique` 로 깨진다 — 2026-12-10 로컬에서 재현) · `checkin.member_can_receive` ← `202611060001` ·
+  숙소 · 방 「override can manage …」 정책 2개 되살림 · 끝 확인(5인자 하나뿐 · service role 만 실행). 보관 표 · Haru 현장 관리자 tier=admin 은 그대로 둔다(J2 판정은 tier 를 안 씀).
+  로컬 확인(2026-12-10, begin … rollback): 되돌린 뒤 앱과 같은 이름 호출로 역할 바꾸기 `{"result": "ok"}` · tier 가 새 역할 규칙으로 따라감 · 정책 2개 · tier nullable.
+
 ## Storage
 
 Active Supabase Storage buckets:

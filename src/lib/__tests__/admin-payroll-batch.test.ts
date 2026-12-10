@@ -155,12 +155,12 @@ function seed() {
   for (const key of Object.keys(tables)) delete tables[key];
   tables.platform_admins = [{ id: "pa-1", user_id: ADMIN, is_active: true }];
   tables.memberships = [
-    { organization_id: ORG, user_id: ADMIN, role: "owner", status: "active", attendance_payroll_admin: false },
-    { organization_id: ORG, user_id: A, role: "part_time", status: "active", attendance_payroll_admin: false },
-    { organization_id: ORG, user_id: B, role: "office", status: "active", attendance_payroll_admin: false },
-    { organization_id: ORG, user_id: C, role: "field", status: "active", attendance_payroll_admin: false },
-    { organization_id: ORG, user_id: D, role: "field", status: "active", attendance_payroll_admin: false },
-    { organization_id: ORG, user_id: E, role: "field", status: "inactive", attendance_payroll_admin: false },
+    { organization_id: ORG, user_id: ADMIN, role: "owner", tier: "admin", status: "active", attendance_payroll_admin: false },
+    { organization_id: ORG, user_id: A, role: "part_time", tier: "staff", status: "active", attendance_payroll_admin: false },
+    { organization_id: ORG, user_id: B, role: "office", tier: "staff", status: "active", attendance_payroll_admin: false },
+    { organization_id: ORG, user_id: C, role: "field", tier: "staff", status: "active", attendance_payroll_admin: false },
+    { organization_id: ORG, user_id: D, role: "field", tier: "staff", status: "active", attendance_payroll_admin: false },
+    { organization_id: ORG, user_id: E, role: "field", tier: "staff", status: "inactive", attendance_payroll_admin: false },
   ];
   tables.profiles = [
     { id: ADMIN, name: "관리자" },

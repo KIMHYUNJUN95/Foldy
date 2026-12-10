@@ -3160,3 +3160,16 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   회사 만들기(`createOrganization`)는 대표 멤버십에 `tier: "admin"` 을 넣는다.
 - Haru 예외(역할 스태프 · 아르바이트인데 단계 어드민인 계정)는 운영 전용 스크립트 `scripts/dev/0j-j2-haru-overrides.sql` — 마이그레이션 아님.
 - 자세한 권한은 `05-rls-permissions.md` 「0-J J2」.
+
+## 2026-12-10 0-J J3 — 권한 판정을 단계로 (`202612140101`, 커밋 전 · 로컬만 적용)
+
+설계: `docs/engineering/17-appendix/17f-0J-roles.md` §5 J3. **권한 = 멤버십 단계(`tier`) 하나** — 개인 부여 · 막기는 판정에서 빠진다(J-D10).
+
+- **`memberships.tier` not null** — 적용 전 「tier null 인 줄 = 0」 확인(아니면 예외로 멈춤). 트리거 `memberships_fill_tier` 는 이제 **tier 가 null 일 때만** 규칙을 넣는다
+  (역할이 바뀌어도 단계를 다시 정하지 않음 — 역할은 J6 까지 화면 표시용 이름).
+- **`has_capability(p_org, p_user, p_key)`** 본문 = `has_tier_capability` 호출 하나(서명 · 실행 권한 그대로). 운영자 규칙 G-D1 은 `has_tier_capability` 안에 그대로.
+- 새 표 **`membership_permission_overrides_j3_archive`** — 적용 때 살아 있던 개인 부여 · 막기를 복사만(원래 표는 지우지 · 회수하지 않음, J6 에서 정리). RLS 켬 · 브라우저 권한 없음 · service role 읽기만.
+- **`apply_membership_change`** 인자 6개(`p_tier org_tier default null` 추가 · 5개짜리 삭제): 단계 = `p_tier` → 없으면 역할이 바뀐 경우 새 역할 규칙 → 아니면 지금 단계.
+  개인 부여 회수를 하지 않고 `{result, revoked: [], tier}` 를 돌려준다. 다시 활성이 되어도 단계는 그대로(R-J10).
+- 앱: 세션 · 사람 관리 · 청소 · 알림 · 초대가 역할 대신 단계로 고른다(`.in("role")` → `.in("tier")`, `src/types/database.ts` 의 `tier` not null).
+- 자세한 권한은 `05-rls-permissions.md` 「0-J J3」, 운영 순서는 `07-environment-setup.md` 「0-J J3」.

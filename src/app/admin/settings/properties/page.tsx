@@ -3,7 +3,7 @@ import { TriangleAlert } from "lucide-react";
 import "@/components/admin/settings/settings-white.css";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { buildingRowToRecord, type BuildingRecord, type BuildingRow } from "@/lib/buildings/catalog-model";
-import { rolesWithCapability } from "@/config/capabilities";
+import { tiersWithCapability } from "@/config/capabilities";
 import { getDictionary } from "@/lib/i18n";
 import { orgScoped } from "@/lib/org-scope/org-scoped";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
@@ -20,9 +20,6 @@ import "./properties.css";
  * 문서: docs/product/05-admin-web-ia.md 「설정 › 숙소 정보」 · docs/engineering/17-appendix/17c-0D.md ④.
  */
 export const dynamic = "force-dynamic";
-
-/** 역할 이름을 늘 같은 순서로 보이게(대표 → 전무 → …). */
-const ROLE_ORDER = ["owner", "senior_managing_director", "office_admin", "cs_staff", "field_manager", "staff", "part_time_staff"] as const;
 
 type PageProps = { searchParams?: Promise<Record<string, string | string[] | undefined>> };
 
@@ -48,9 +45,11 @@ export default async function PropertiesSettingsPage({ searchParams }: PageProps
   const settings = dictionary.admin.settings;
   const copy = settings.properties;
   const canEdit = session.capabilities.includes("property_info.edit") && sessionOrganizationId(session) !== null;
-  // 보기 전용 안내 「{roles} 역할이 고칠 수 있어요」 — 회사마다 바뀌는 값이 아니라 역할 정책(capabilities.ts)에서 읽는다.
-  const editorRoles = ROLE_ORDER.filter((role) => rolesWithCapability("property_info.edit").includes(role))
-    .map((role) => dictionary.roles[role])
+  // 보기 전용 안내 「{roles} 단계가 고칠 수 있어요」 — 회사마다 바뀌는 값이 아니라 단계 정책(capabilities.ts `TIER_CAPABILITIES`)에서
+  // 읽는다(0-J J3 — 권한은 단계로 정해진다).
+  const tierNames = dictionary.admin.users.console;
+  const editorRoles = tiersWithCapability("property_info.edit")
+    .map((tier) => (tier === "admin" ? tierNames.wTierAdmin : tier === "manager" ? tierNames.wTierManager : tierNames.wTierStaff))
     .join(" · ");
   const rawKey = ((await searchParams) ?? {}).b;
   const initialKey = (Array.isArray(rawKey) ? rawKey[0] : rawKey) ?? null;

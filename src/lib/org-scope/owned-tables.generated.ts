@@ -94,6 +94,7 @@ export const ORG_OWNED_TABLES = [
   "member_bank_account_changes", // public
   "member_bank_accounts", // public
   "membership_permission_overrides", // public
+  "membership_permission_overrides_j3_archive", // public
   "memberships", // public
   "notifications", // public
   "ops_manual_booking_requests", // public

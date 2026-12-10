@@ -18,6 +18,7 @@ function membership(
   return {
     organization_id: organizationId,
     role: "office_admin",
+    tier: "admin",
     status: "active",
     joined_at: joinedAt,
     organizations: { id: organizationId, name: `org-${organizationId.slice(0, 1)}`, status: orgStatus },
@@ -42,12 +43,11 @@ function identity(input: {
     },
     platformAdminRole: input.platformAdminRole ?? null,
     memberships: input.memberships ?? [],
-    overrides: [],
   };
 }
 
-const oldA = () => membership(A, "2026-01-01T00:00:00Z", { role: "owner" });
-const newB = () => membership(B, "2026-06-01T00:00:00Z", { role: "part_time_staff" });
+const oldA = () => membership(A, "2026-01-01T00:00:00Z", { role: "owner", tier: "admin" });
+const newB = () => membership(B, "2026-06-01T00:00:00Z", { role: "part_time_staff", tier: "staff" });
 
 describe("resolveActiveMembership — 결정 순서", () => {
   it("1. last_used 가 active 소속 · active 회사면 그 회사(B)", () => {

@@ -19,7 +19,7 @@ import type { AppSession } from "@/lib/session";
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
 const ORG_B = "00000000-0000-4000-8000-00000000000b";
 const sessionOf = (orgId: string) =>
-  ({ organization: { id: orgId }, user: { id: "staff-1", role: "staff", platformOperator: false }, capabilities: [] }) as unknown as AppSession;
+  ({ organization: { id: orgId }, user: { id: "staff-1", role: "staff", platformOperator: false }, capabilities: ["cleaning.work"] }) as unknown as AppSession;
 
 describe("청소 — completeSessionCore", () => {
   it("끝내기 update 는 세션 조직 줄만 고친다(같은 id 가 다른 조직에 있어도)", async () => {

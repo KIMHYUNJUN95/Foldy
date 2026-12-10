@@ -3,21 +3,27 @@
 
 import { isOrgTopAdmin, type Role } from "@/config/roles";
 
-export type TargetLock = "top" | null;
+export type TargetLock = "top" | "tier" | null;
 
 /**
- * 대상 계정의 보호 등급 — 멤버십 역할만 본다. 0-G G-D1: 운영자도 회사 안에서는 멤버십 역할 하나(예전 「개발자 계정」 잠금 없앰).
+ * 대상 계정의 보호 등급 — 운영자도 회사 안에서는 멤버십 하나(0-G G-D1).
+ * - `"top"`: 대표 · 전무(멤버십 역할) — 그 회사 대표급만 바꾼다(J-D1 「맨 위 한 사람」 표시가 생길 때까지 역할로 본다, J5).
+ * - `"tier"`: 어드민 · 매니저 단계(0-J J-D3 순서 규칙) — 어드민 단계(또는 대표급)만 바꾼다. 매니저는 스태프 단계까지만.
  */
-export function targetLock(target: { role: string }): TargetLock {
-  return isOrgTopAdmin(target.role as Role) ? "top" : null;
+export function targetLock(target: { role: string; tier?: string | null }): TargetLock {
+  if (isOrgTopAdmin(target.role as Role)) return "top";
+  // tier 가 비어 있으면(J3 전 · 읽기 누락) 닫는 쪽 — 어드민만 바꾼다.
+  return target.tier === "staff" ? null : "tier";
 }
 
 /**
- * 보호 대상을 바꿀 수 있는가. 대표급(owner · 전무)은 그 조직의 대표급만(0-G G-D4 — 예전 개발자 예외 없앰).
- * `user.manage` 위임만으로는 안 된다 — 위임받은 직원이 대표를 정지 · 강등 · 삭제할 수 있으면 위임이 권한 상승이 된다.
+ * 보호 대상을 바꿀 수 있는가. 대표급은 그 조직의 대표급만(0-G G-D4), 어드민 · 매니저 단계는 어드민 단계 이상만(0-J J-D3).
+ * `user.manage` 만으로는 안 된다 — 매니저가 어드민을 정지 · 강등 · 삭제할 수 있으면 권한 상승이 된다.
  */
-export function canChangeTarget(actor: { topAdminInOrg: boolean }, lock: TargetLock): boolean {
-  return lock === "top" ? actor.topAdminInOrg : true;
+export function canChangeTarget(actor: { topAdminInOrg: boolean; adminTier?: boolean }, lock: TargetLock): boolean {
+  if (lock === "top") return actor.topAdminInOrg;
+  if (lock === "tier") return actor.topAdminInOrg || Boolean(actor.adminTier);
+  return true;
 }
 
 /**

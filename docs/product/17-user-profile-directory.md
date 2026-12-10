@@ -157,6 +157,7 @@ Admin user management (`/admin/users`) — 화이트 리디자인(2026-10-14, �
 - Panel: avatar · name · 역할, trash (delete member → confirm modal) · close. 이메일 / 전화 / 가입. Then 역할 (dropdown) · 상태 (활성 · 비활성).
   - Role and team **save immediately** with a toast. Choosing 비활성 opens a confirm modal (그대로 두기 / 비활성으로 바꾸기) because it blocks sign-in (auth ban — only when no other org keeps an active membership, see below). 활성 saves immediately.
   - Office admins only see roles they may assign (`officeAdminAssignableRoles`); the server still enforces it.
+- **0-J J3(2026-12-10 · 커밋 전): 권한 목록은 읽기 전용** — 권한 = 단계(어드민 · 매니저 · 스태프)라 사람별 켜기 · 끄기가 없다. 목록 위 안내 한 줄(ko · ja · en), 부여 · 회수 문은 서버가 `forbidden`. 아래 스위치 규칙은 J3 전 기록(J5 에서 화면을 단계 보기로 바꿈).
 - 권한 — one list of switches (owner/전무/developer only; others see a one-line note). Each row says where it comes from: 역할로 받음 · 개인 부여(· 기한) · 개인 차단 · 꺼짐. Rules (server contract unchanged, `27-permission-override-workflow.md`):
   - off → on: grant override; on (from role) → off: deny override (only when the key allows deny and the role isn't deny-immune — otherwise the switch is disabled 「역할로 받음 · 끌 수 없음」).
   - grant/deny override → toggle back: revoke that override.
@@ -234,6 +235,7 @@ Server rules (2026-11-11 사용자 관리 점검):
   (`actorCanManageUsersInOrg(…, session.organization.id)`). 전에는 다른 조직에서의 관리 권한으로 세션 조직 명단이 열렸다.
 - **역할 경합:** `setMemberRole(membershipId, role, expectedRole?)` — 지금 역할이 `expectedRole` 과 다르거나 쓰는 순간 바뀌어 있으면 `stale`.
 - **대표 판정은 대상 조직의 역할로**(첫 멤버십 역할이 아님).
+- **0-J J3:** 역할 변경 · 정지 · 삭제가 개인 부여 · 차단을 더 회수하지 않는다(판정에 안 쓰임 · J6 에서 표 정리). 역할 바꾸기는 단계를 돌려주고 다시 활성이 되어도 단계는 그대로(R-J10). 매니저는 스태프 단계 사람만 바꾸고 스태프 · 아르바이트 역할만 줄 수 있다(J-D3 임시 문).
 - **변경 + 권한 회수는 한 거래:** 역할 변경 · 비활성/정지 · 삭제는 멤버십 변경과 개인 부여 · 차단 회수를 한 DB 거래로 한다(실패면 둘 다 안 됨,
   `save_failed` / `delete_failed`). 로그인 잠금은 정지 땐 거래 뒤, 활성화 땐 거래 앞(실패하면 되돌림). 완전 삭제는 거래 뒤에 로그인 계정을 지우고,
   그게 실패하면 빈 로그인을 잠근다. 자세한 순서: 05-rls-permissions.md 「멤버십 변경 · 삭제는 한 거래 함수로」.

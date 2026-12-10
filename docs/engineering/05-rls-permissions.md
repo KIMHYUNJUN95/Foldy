@@ -2912,3 +2912,22 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `join_organization_with_invite_code` · `apply_membership_change` 는 security definer · `search_path = public` 그대로(기존 설정 — `''` 로 바꾸는 건 범위 밖), 실행 권한 service role 만 다시 못 박음.
 - 확인: `scripts/dev/0j-j2-apply-check.sql`(적용 전 · 뒤) · `scripts/dev/0j-j2-role-sim.sql`(로컬 · rollback · 22칸) · 지킴이 `src/lib/__tests__/j2-tier-backfill.test.ts`(규칙 = 17f §4 = TS ·
   비어 있는 줄만 채움 · 트리거 모양 · not null 없음 · 개인 부여 지우기 없음 · has_capability · 정책 · capability_roles 안 건드림 · 쓰기 권한 회수 · 주석 밖 한글 없음 · 회사 만들기가 tier 씀; 로컬 변형 시험 18가지, 2026-12-10).
+
+## 2026-12-10 0-J J3 — `has_capability` = 단계 판정 (`202612140101`, 커밋 전 · 로컬만 적용)
+
+설계: `docs/engineering/17-appendix/17f-0J-roles.md` §5 J3. **정책 본문은 (아래 2개 삭제 말고) 바뀌지 않는다** — 정책이 부르는 `has_capability` 의 결과가 바뀐다(J4 에서 역할 직접 보기 30곳 · 공지 대상).
+
+- **판정**: `has_capability` → `has_tier_capability`(단계 표 `capability_tiers`, 운영자 G-D1 포함). 개인 부여 · 막기는 무시 — 남은 막기도 더는 막지 않는다(J-D10).
+  **`properties` · `rooms` 의 「override can manage properties/rooms」(FOR ALL, `has_permission_override(…'property_room_manage')`) 삭제** — 판정에서 빠지고 회수 문도 닫힌
+  개인 부여가 끊을 수 없는 쓰기 길로 남지 않게. 권한 키 정책으로 바꾸지 않는다(숙소 · 방 쓰기는 서버 액션이 키 확인 뒤 서비스 키 — 브라우저 직접 쓰기 길 없음; 남는 정책 = 멤버 읽기).
+  이제 `has_permission_override` 를 부르는 정책은 0개(마이그레이션 끝 확인 + 지킴이 테스트). 함수 자체와 `delete_membership_atomic` 의 회수 쓰기는 J6 정리(접근을 열지 않음).
+  `checkin.member_can_receive`(셀프 체크인 직원 호출 · 알림 받는 사람 · `can_take_call`) 도 개인 부여 표 · 역할 기본값 대신 `has_tier_capability` + 정지 계정 빼기 + **활성 플랫폼 운영자 빼기**(운영자 통과는 받는 사람이 아님 — 예전과 같음, `can_take_call` 만 운영자 허락).
+  실행 권한 service_role 만 그대로 — `has_tier_capability` 의 자기 자신 검사를 물려받아 로그인 사용자로 부르면 결과가 줄어든다(17f R-J19).
+- **실행 권한**: `has_capability` 는 그대로(anon · authenticated · service_role — R-J5 는 J6). `apply_membership_change`(6인자) 는 service role 만. 보관 표는 RLS 켬 · `public` · `anon` · `authenticated` 권한 없음.
+- **서버 문(앱)**: `computeCapabilities` = 단계 키(운영자 = 모든 키, 운영자 지원 보기 = 어드민 키 − `SUPPORT_MODE_DENIED_CAPABILITIES` — 금지 키에 `suggestion.manage_any` 를 더해 지원 보기에 들어가지 않음, R-J12).
+  사람별 권한 부여 · 회수 문은 `forbidden`(화면은 읽기 전용 안내 하나 — ko · ja · en). 모바일 청소 들어가기 = `cleaning.work`. 게시판 글 고정 = `board.manage`(`canPinBoardPosts(session.capabilities)`, 예전 역할 판정).
+- **사람 관리 임시 문(J-D3, J5 화면 전)**: 대표 · 전무 대상은 「맨 위」 잠금, 어드민 · 매니저 단계(또는 단계 모름) 대상은 어드민 단계만 바꿈, 스태프 단계 대상은 매니저도 바꿈.
+  매니저가 줄 수 있는 역할 = 스태프 · 아르바이트(스태프 단계 기본). 초대 코드도 같은 규칙.
+- **바뀌는 사람(로컬 dry-run)**: 사무 관리자 `attendance.correction_takeover` 얻음 · 대표 `suggestion.manage_any` 얻음(둘 다 2026-12-10 승인) · 개인 부여로 넓어졌던 계정은 단계 키로 줄어듦.
+- 확인: `scripts/dev/0j-j3-apply-check.sql`(dry-run 차이 · md5 지문 · 적용 뒤 0) · `scripts/dev/0j-j3-role-sim.sql`(로컬 · rollback) · `scripts/dev/g2-parity-check.sql`(256칸 · 어긋남 0) ·
+  지킴이 `src/lib/__tests__/j3-tier-capability-switch.test.ts`(마이그레이션 모양 · 앱 판정 = 단계 표; 로컬 변형 4가지 각각 1개 실패 확인).

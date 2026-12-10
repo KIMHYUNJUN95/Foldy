@@ -1,7 +1,10 @@
 import "server-only";
 
 import type { OrganizationRole, Role } from "@/config/roles";
-import { officeAdminAssignableRoles } from "@/config/roles";
+import { isOrgTopAdmin } from "@/config/roles";
+import type { OrgTier } from "@/config/capabilities";
+import { asOrgTier } from "@/lib/capabilities-server";
+import { rolesAssignableBy } from "@/lib/user-management-gate";
 import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
 import { DEFAULT_INVITE_MAX_USES, buildInviteName, defaultInviteExpiry, generateInviteCode } from "@/lib/invite-code-gen";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -49,12 +52,13 @@ function inviteOrgAllowed(actor: InviteActor, organizationId: string): boolean {
   return actor.sessionOrganizationId !== null && actor.sessionOrganizationId === organizationId;
 }
 
-/** 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 대표 · 전무는 전부, 그 밖은 오피스 관리자 아래만(0-G G1: 개발자 갈래 삭제). */
-export function selectableInviteRoles(role: Role): OrganizationRole[] {
-  const top = role === "owner" || role === "senior_managing_director";
-  return INVITE_DEFAULT_ROLES.filter(
-    (candidate) => top || (officeAdminAssignableRoles as readonly OrganizationRole[]).includes(candidate),
-  );
+/**
+ * 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 역할 바꾸기와 같은 판정(`rolesAssignableBy`): 대표 · 전무는 전부, 어드민 단계는
+ * 오피스 관리자 아래, 매니저 단계는 기본 단계가 스태프인 역할만(0-J J-D3). 초대 코드가 단계를 고르는 건 J5 — 지금은 역할 → 단계 규칙.
+ */
+export function selectableInviteRoles(actor: { orgRole: Role; orgTier: OrgTier | null }): OrganizationRole[] {
+  const allowed = rolesAssignableBy({ topAdmin: isOrgTopAdmin(actor.orgRole), adminTier: actor.orgTier === "admin" });
+  return INVITE_DEFAULT_ROLES.filter((candidate) => allowed.includes(candidate));
 }
 
 /**
@@ -65,14 +69,14 @@ export function selectableInviteRoles(role: Role): OrganizationRole[] {
 export async function selectableInviteRolesInOrg(actor: InviteActor, organizationId: string): Promise<OrganizationRole[]> {
   const { data } = await getSupabaseServiceClient()
     .from("memberships")
-    .select("role")
+    .select("role, tier")
     .eq("user_id", actor.userId)
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .maybeSingle();
-  const orgRole = (data as { role: OrganizationRole } | null)?.role;
-  if (!orgRole) return [];
-  return selectableInviteRoles(orgRole);
+  const row = data as { role: OrganizationRole; tier: string | null } | null;
+  if (!row?.role) return [];
+  return selectableInviteRoles({ orgRole: row.role, orgTier: asOrgTier(row.tier) });
 }
 
 function normalizeInviteCode(value: string) {

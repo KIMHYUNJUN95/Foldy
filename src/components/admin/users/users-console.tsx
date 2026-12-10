@@ -377,6 +377,8 @@ function MemberPanel({
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: confirm !== null || pending });
   const today = tokyoToday();
   const readOnly = m.isSelf || panel.lock !== null;
+  // 권한은 단계로 정해진다(0-J J3) — 권한 줄 · 안내 글이 쓰는 단계 이름.
+  const tierName = m.tier === "admin" ? c.wTierAdmin : m.tier === "manager" ? c.wTierManager : c.wTierStaff;
   // 소속(현장 · 사무실)은 화면에서 뺐다(2026-10-28 사용자 — 역할로 이미 정해진다). DB `memberships.team_id` 는 그대로 둔다.
   const dataKey = JSON.stringify([m.role, m.status, panel.perms]);
   const lastKey = useRef(dataKey);
@@ -433,6 +435,7 @@ function MemberPanel({
       const on = optimistic[p.key] ?? p.on;
       let src: string = c.wSrcOff;
       let bad = false;
+      if (p.source === "tier") src = c.wSrcTier.replace("{tier}", tierName);
       if (p.source === "role") src = p.canToggle ? c.wSrcRole.replace("{role}", roleLabel(m.role)) : c.wSrcLocked;
       if (p.source === "grant") {
         if (p.expires) {
@@ -631,7 +634,7 @@ function MemberPanel({
           {panel.idDocument.canView ? <IdDocumentPanel canReview={panel.idDocument.canReview} doc={panel.idDocument.doc} locale={locale} printHref={panel.idDocument.printHref} /> : null}
 
           {readOnly ? (
-            <p className="usw-note">{m.isSelf ? c.wSelfNote : c.wLockTopNote}</p>
+            <p className="usw-note">{m.isSelf ? c.wSelfNote : panel.lock === "tier" ? c.wLockTierNote : c.wLockTopNote}</p>
           ) : (
             <div className="usw-set">
               <span className="usw-set__k">{u.role}</span>
@@ -709,7 +712,7 @@ function MemberPanel({
                   </button>
                 ) : null}
               </div>
-              <p className="usw-note">{panel.canManagePermissions ? c.wPermHint : c.wPermOwnerOnly}</p>
+              <p className="usw-note">{panel.canManagePermissions ? c.wPermTierNote.replace("{tier}", tierName) : c.wPermOwnerOnly}</p>
                               {groupPermissionRows(visiblePermRows).map((group) => {
                   const groupRows = permRows.filter((row) => capabilityGroupOf(row.id) === group.id);
                   const groupOn = groupRows.filter((row) => row.on).length;

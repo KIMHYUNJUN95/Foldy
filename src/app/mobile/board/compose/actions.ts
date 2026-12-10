@@ -53,7 +53,7 @@ export async function createBoardPost(
   const safeAttachments = sanitizeBoardAttachments(fileAttachments, orgId, id);
   if (!safeAttachments) return { error: "invalid_attachment" };
 
-  const canPin = canPinBoardPosts(session.user.role);
+  const canPin = canPinBoardPosts(session.capabilities);
 
   const shouldPin = isPinned && canPin;
   const service = getSupabaseServiceClient();

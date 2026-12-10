@@ -80,7 +80,7 @@ export async function startSessionCore(
   /** 부른 쪽이 확인에 쓴 운영일 — 새벽 날짜가 바뀌는 순간 확인(어제)과 기록(오늘)이 갈리지 않게 그대로 쓴다. 없으면 지금 운영일. */
   cleaningDate?: string,
 ): Promise<SessionOpResult<{ sessionId: string; startedAt: string }>> {
-  if (!canAccessMobileCleaning(session.user.role)) return fail("not_allowed");
+  if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (roomLabel.length === 0 || roomLabel.length > 100 || !isCleaningTaskKey(taskKey)) return fail("invalid_selection");
 
   const supabase = await getSupabaseServerClient();
@@ -195,7 +195,7 @@ export async function completeSessionCore(
   sessionId: string,
   notes: string,
 ): Promise<SessionOpResult<{ durationSeconds: number }>> {
-  if (!canAccessMobileCleaning(session.user.role)) return fail("not_allowed");
+  if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (!sessionId) return fail("missing_session");
 
   const supabase = await getSupabaseServerClient();
@@ -246,7 +246,7 @@ export async function reopenSessionCore(
   session: AppSession,
   sessionId: string,
 ): Promise<SessionOpResult> {
-  if (!canAccessMobileCleaning(session.user.role)) return fail("not_allowed");
+  if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (!sessionId) return fail("missing_session");
   const service = getSupabaseServiceClient();
   const { data, error } = await service
@@ -290,7 +290,7 @@ export async function reopenSessionCore(
  * 오늘 기록은 여기서 닫지 않는다(오늘 것은 화면의 끝내기를 쓴다).
  */
 export async function closeStaleSessionCore(session: AppSession, sessionId: string, cleaned: boolean): Promise<SessionOpResult> {
-  if (!canAccessMobileCleaning(session.user.role)) return fail("not_allowed");
+  if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (!sessionId) return fail("missing_session");
   const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase

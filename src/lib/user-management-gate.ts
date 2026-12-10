@@ -3,7 +3,7 @@
 // 세션 · cookies 에 묶이지 않고 값만 받는다(앱 Bearer API 재사용, docs/planning/23 §6-1).
 // 설계: docs/engineering/14-permission-architecture.md · docs/engineering/17-appendix/17e-0G.md (G-D1 고침)
 
-import { capabilityAllowed } from "@/config/capabilities";
+import { capabilityAllowed, defaultTierForRole, type OrgTier } from "@/config/capabilities";
 import {
   isOrgTopAdmin,
   officeAdminAssignableRoles,
@@ -13,17 +13,12 @@ import {
 } from "@/config/roles";
 
 /**
- * 그 회사에서 사용자를 관리할 수 있나 — `user.manage` 를 권한 판정 하나(`capabilityAllowed`, 0-G G2)로 본다: 그 회사 멤버십 역할
- * (대표 · 전무 기본) + 개인 부여 − 개인 차단(대표 · 전무는 차단 면역), 또는 **그 회사 활성 멤버인 플랫폼 운영자**(G-D1 고침: 소속 회사
- * 안에서는 모든 키). 멤버십이 없으면 운영자여도 · 부여가 있어도 false.
+ * 그 회사에서 사용자를 관리할 수 있나 — `user.manage` 를 권한 판정 하나(`capabilityAllowed`)로 본다: 그 회사 멤버십 **단계**(0-J J3 —
+ * 어드민 · 매니저 단계가 키를 가짐) 또는 **그 회사 활성 멤버인 플랫폼 운영자**(G-D1). 멤버십이 없으면 운영자여도 false.
+ * 누구를 바꿀 수 있는지(매니저는 스태프 단계까지, J-D3)는 `canChangeTarget` · `rolesAssignableBy` 가 따로 본다.
  */
-export function canManageUsersInOrg(input: {
-  orgRole: Role | null;
-  granted: boolean;
-  denied: boolean;
-  platformOperator: boolean;
-}): boolean {
-  return capabilityAllowed({ capability: "user.manage", ...input });
+export function canManageUsersInOrg(input: { orgTier: OrgTier | null; platformOperator: boolean }): boolean {
+  return capabilityAllowed({ capability: "user.manage", orgTier: input.orgTier, platformOperator: input.platformOperator });
 }
 
 /**
@@ -46,9 +41,13 @@ export function canDelegateOwnerOnlyKeys(input: { orgRole: Role | null; platform
 }
 
 /**
- * 이 사람이 줄 수 있는 역할 — 서버 `canAssignRole`(src/actions/users.ts) · 역할 고르기 화면이 같이 쓴다(0-G G2). 그 회사의 최상위
- * 어드민처럼 다루는 사람(`actsAsOrgTopAdmin` — 대표 · 전무 · 그 회사 활성 멤버인 운영자)은 모든 역할, 아니면 오피스가 줄 수 있는 역할만.
+ * 이 사람이 줄 수 있는 역할 — 서버 `canAssignRole`(src/actions/users.ts) · 역할 고르기 화면 · 초대 코드가 같이 쓴다.
+ * - 그 회사의 최상위 어드민처럼 다루는 사람(`actsAsOrgTopAdmin`): 모든 역할.
+ * - 어드민 단계: 오피스가 줄 수 있는 역할(`officeAdminAssignableRoles`, 예전과 같음).
+ * - 그 밖(매니저 단계): 그중 **기본 단계가 스태프인 역할만**(0-J J-D3 — 매니저는 스태프만 추가 · 수정).
  */
-export function rolesAssignableBy(actorActsAsTopAdmin: boolean): readonly OrganizationRole[] {
-  return actorActsAsTopAdmin ? organizationRoles : officeAdminAssignableRoles;
+export function rolesAssignableBy(actor: { topAdmin: boolean; adminTier: boolean }): readonly OrganizationRole[] {
+  if (actor.topAdmin) return organizationRoles;
+  if (actor.adminTier) return officeAdminAssignableRoles;
+  return officeAdminAssignableRoles.filter((role) => defaultTierForRole(role) === "staff");
 }

@@ -1,4 +1,4 @@
-import { rolesWithCapability } from "@/config/capabilities";
+import { tiersWithCapability } from "@/config/capabilities";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { OrganizationRole } from "@/config/roles";
 import { isNotificationsTableUnavailable } from "@/lib/notifications/schema";
@@ -360,7 +360,7 @@ export async function notifyBugReportCreated(params: {
     .select("user_id")
     .eq("organization_id", params.organizationId)
     .eq("status", "active")
-    .in("role", rolesWithCapability("bug.review"));
+    .in("tier", tiersWithCapability("bug.review"));
   if (error) {
     console.error("[notifications] bug report reviewers failed", {
       reportId: params.reportId,

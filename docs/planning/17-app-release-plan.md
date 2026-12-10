@@ -54,7 +54,7 @@
 | # | 항목 | 담당 | 상태 | 비고 |
 | --- | --- | --- | --- | --- |
 | A1 | **D-U-N-S 번호** (회사 명의) | 👤 | [x] 2026-10-07 — `718114295` (TSR 企業コード 131871412). 남은 확인: Apple 조회 도구에서 D&B 영문 법인명 · 주소가 맞는지 | Apple · Google 조직 계정에 필요. 발급 1~2주. 일본 법인은 TSR(도쿄상공리서치) |
-| A2 | **Apple Developer Program 조직 가입** ($99/년) | 👤 | [ ] Apple ID 생성 완료 · 미결제 · **오픈 직전으로 미룸** | 결제 전에 「조직」으로 가입할 것 — 판매자명이 회사명으로 표시. 회사 도메인 이메일 · 웹사이트 필요 |
+| A2 | **Apple Developer Program 조직 가입** ($99/년) | 👤 | [x] 2026-12-09 조직 계정 「Haru Corp.」(팀 ID `749LYQU4FH`) 가입 · 사용자 Apple ID 관리자로 초대 수락(2026-12-10) | 결제 전에 「조직」으로 가입할 것 — 판매자명이 회사명으로 표시. 회사 도메인 이메일 · 웹사이트 필요 |
 | A3 | **Google Play Console 조직 계정** ($25, 1회) | 👤 | [ ] **오픈 직전으로 미룸** | 개인 계정은 신규 앱 출시 전 「테스터 12명 × 14일」 비공개 테스트 의무 — 조직 계정은 면제 |
 | A4 | **자체 도메인** `app.haru-tokyo.com`(안) | 👤→🤝 | [ ] DNS 관리자 확인 중 | 회사 메일 도메인의 하위 도메인이라 메일에 영향 없음. DNS 에 CNAME 1줄 |
 
@@ -65,7 +65,7 @@
 | B0 | **Capacitor 채택 결정** | 👤 승인 | [x] 2026-10-06 | 결정 로그 기록 |
 | B1 | **Capacitor 골격** (iOS · Android 프로젝트, 앱 ID, 권한 설정) | 🤖 | [x] 2026-10-06 | `capacitor.config.ts` · `android/` · `ios/`. 앱은 배포된 웹을 띄운다. 빌드 방법: `03-deployment-strategy.md` 「앱 빌드」 |
 | B1-1 | **실기기 · 에뮬레이터 첫 실행 확인** — Android Studio(Windows 가능) / Xcode(Mac 필요) | 👤 | [~] 2026-10-08 Pixel 8 에뮬레이터(API 35)에서 설치 · 실행 · 로그인 → 모바일 홈(판매 캘린더) 정상. 남은 확인: 출퇴근 QR 권한 · 다운로드 · 외부 링크 · 뒤로가기 · 연결 실패 화면. 절차: `03` 「Android 첫 실행」 | 이메일 · Google 로그인 → 홈 → 출퇴근 QR(카메라 · 위치 권한) → 첨부 다운로드 → 외부 링크 → 뒤로가기 버튼 → 연결 실패 화면(비행기 모드) → 새 아이콘 · 시작 화면 |
-| B1-3 | **iOS 빌드 경로** — Mac 없음 → 클라우드 빌드(Codemagic · GitHub Actions macOS 러너) | 🤝 | [~] 2026-10-07 서명 없는 시뮬레이터 빌드 확인 워크플로 · 2026-10-09 **서명 + TestFlight 업로드 워크플로 준비**(`ios-testflight.yml`, 수동 실행) — A2 후 시크릿 4개 넣고 첫 실행(03 「iOS TestFlight 업로드」) | `.github/workflows/ios-build-check.yml` — iOS 파일이 바뀌면 macOS 러너에서 컴파일 확인. 사용자 확인: Mac 없음, Android Studio 있음(2026-10-06) |
+| B1-3 | **iOS 빌드 경로** — Mac 없음 → 클라우드 빌드(Codemagic · GitHub Actions macOS 러너) | 🤝 | [~] **2026-12-10 Mac Xcode 로 첫 업로드 성공** — `env -u CAP_SERVER_URL npx cap sync ios`(앱 주소를 운영 `stay-ops-two.vercel.app` 로) → Xcode 기기 「Any iOS Device」 → Product › Archive → Organizer › Distribute App › App Store Connect. 웹 수정은 배포만으로 앱에 반영 · 새 빌드는 네이티브 변경 · 90일 만료 · 도메인 이전 때만(빌드 번호 +1). 시뮬레이터로 로컬 서버를 볼 때는 `CAP_SERVER_URL=http://localhost:3000` 으로 다시 sync · 2026-10-07 서명 없는 시뮬레이터 빌드 확인 워크플로 · 2026-10-09 **서명 + TestFlight 업로드 워크플로 준비**(`ios-testflight.yml`, 수동 실행) — A2 후 시크릿 4개 넣고 첫 실행(03 「iOS TestFlight 업로드」) | `.github/workflows/ios-build-check.yml` — iOS 파일이 바뀌면 macOS 러너에서 컴파일 확인. 사용자 확인: Mac 없음, Android Studio 있음(2026-10-06) |
 | B1-2 | **앱 아이콘 · 스플래시** — 1024px 원본에서 생성 | 🤖 (+👤 원본) | [x] 2026-10-09 **새 로고(접힌 리넨)로 벡터에서 생성** — 1024 스토어 아이콘도 선명. 남은 것: 실기기에서 홈 화면 아이콘 · 시작 화면 확인(재설치 필요) | `node scripts/dev/generate-app-icons.mjs [원본]`. `03` 「아이콘 · 스플래시」 |
 | B2 | **앱 안 Google 로그인** — 시스템 브라우저로 로그인 → 딥링크로 앱 복귀 | 🤖 | [x] 2026-10-06 | `getNativeGoogleSignInUrl` + `@capacitor/browser` + `NativeAuthBridge`, 스킴 `com.harutokyo.foldy://auth/callback`. `03` 「앱 안 Google 로그인」 |
 | B2-1 | **Supabase Redirect URLs 에 `com.harutokyo.foldy://auth/callback` 추가** | 👤 | [x] 2026-10-09 새 주소 추가 완료(사용자, Redirect URLs 6개 — 옛 `com.harutokyo.stayops://…` 도 남아 있음, 지워도 무방) | 이게 있어야 앱으로 돌아온다 |
@@ -157,11 +157,11 @@ App Store 1.2 · Google Play UGC 정책이 신고 · 차단을 요구하는 대�
 | C1 | **도메인 연결 · 주소 교체** — (같이 할 것: **H14 외부 SMTP** — 도메인이 생기면 Resend 등에서 `no-reply@새도메인` 인증 → Supabase SMTP 설정 · 발송 한도 올리기) Vercel 도메인, Supabase 로그인 리디렉트, Google OAuth 승인 도메인, `NEXT_PUBLIC_APP_URL`, 약관 · 지원 URL | 🤝 | [ ] | A4 이후. **스토어 제출(C9) 전에 끝낸다** — 앱 바이너리에 주소가 박히고 스토어 등록에 방침 URL 이 들어가므로. 바꿀 곳(2026-10-09 정리): 👤 Vercel Domains 에 도메인 추가 + DNS CNAME · Supabase **Site URL** + Redirect URLs 에 `https://새도메인/auth/callback` 추가 · Google 인증 플랫폼 **브랜딩**의 홈페이지 · 개인정보처리방침 · 서비스 약관 링크 + 승인된 도메인 추가 / 🤖 `capacitor.config.ts` `serverUrl` · `capacitor-www/index.html` `APP_URL` · GitHub Actions 워크플로 5개(2026-12-02 부터 저장소 변수 `APP_BASE_URL` 하나만 바꾸면 됨) · pg_cron 틱 4개(`202612020002` 적용 뒤 Vault `app_cron_base_url` 하나 · 손님 메시지 `guest_messages_cron_base_url` · 체크인 `checkin_*_url` 은 따로 — `07-environment-setup.md` 「크론이 부르는 앱 주소」) · `NEXT_PUBLIC_APP_URL`(Vercel 환경 변수). `stay-ops-two.vercel.app` 은 도메인을 붙여도 계속 열리므로 한 번에 안 바꿔도 끊기지 않는다 |
 | C2 | **앱 링크 검증 파일** — iOS `apple-app-site-association`, Android `assetlinks.json` | 🤖 | [ ] | 링크를 누르면 앱이 열리게 + B2 로그인 복귀 |
 | C3 | **Apple 로그인** | 🤝 | [ ] | Google 로그인이 있으므로 iOS 필수(Apple 4.8). Supabase Apple provider + Services ID · 키 |
-| C4 | **서명 · 번들 ID(iOS) · 패키지명(Android)** | 🤝 | [ ] | 한 번 정하면 못 바꿈. **ID 확정 `com.harutokyo.foldy`(2026-10-09)** — 남은 것: 서명 키 |
+| C4 | **서명 · 번들 ID(iOS) · 패키지명(Android)** | 🤝 | [~] 2026-12-10 iOS 끝 — Apple 개발자 사이트에 명시적 App ID `com.harutokyo.foldy` 등록 · App Store Connect 앱 「Foldy」 생성(SKU `foldy-ios`, 기본 언어 한국어) · Xcode 자동 서명(팀 Haru Corp., `project.pbxproj` `DEVELOPMENT_TEAM`). 남은 것: Android 서명 키 | 한 번 정하면 못 바꿈. **ID 확정 `com.harutokyo.foldy`(2026-10-09)**. 자동 서명은 팀에 기기가 1대 이상 등록돼 있어야 첫 개발 프로필이 생김(아이폰 연결 · 신뢰로 해결) |
 | C5 | **네이티브 푸시** — iOS APNs · Android FCM | 🤖 | [ ] | 「알림은 막바지에 일괄 구현」 방침과 같은 배치로. 예외: 셀프 체크인 직원 호출은 먼저 붙인다(문서 46 §7, 키 대기) |
 | C6 | **권한 설명 문구 · 개인정보 신고** — Info.plist(카메라 · 위치 · 사진, ko/ja/en), `PrivacyInfo.xcprivacy`, App Store 개인정보 라벨, Google Play 데이터 보안 양식 | 🤖 (+👤 제출) | [~] 2026-10-07 준비 완료 · 콘솔 제출 남음 · 2026-10-20 빠진 위치 키 `NSLocationAlwaysAndWhenInUseUsageDescription` 추가(TestFlight 업로드 ITMS-90683 방지) | 답안: `18-store-review-kit.md`. `src/lib/legal-content.ts` 수집 항목과 일치해야 함. iOS 빌드 확인은 B1-3 |
 | C7 | **스토어 등록 자료** — 아이콘 1024px, 스크린샷(아이폰 · 아이패드 · 안드로이드 폰 · 태블릿), 3개 언어 설명문, 연령 등급, 카테고리 | 🤖 (+👤 제출) | [~] 2026-10-07 아이콘 · 3개 언어 문구 · 카테고리 · 연령 등급 답안 완료 · 스크린샷 남음 | `18-store-review-kit.md` §7. 스크린샷은 에뮬레이터(B1-1) + 데모 데이터(B6)로 |
-| C8 | **내부 테스트** — TestFlight · Google Play 내부 테스트 트랙 | 🤝 | [ ] | 실기기에서 로그인 · 출퇴근 QR · 사진 업로드 · 푸시 |
+| C8 | **내부 테스트** — TestFlight · Google Play 내부 테스트 트랙 | 🤝 | [~] 2026-12-10 iOS — 빌드 1.0 (2) TestFlight 처리 완료(90일 유효) · 내부 그룹 「내부 테스터」로 실기기 설치 · 앱 열림 확인 · 외부 그룹 「직원」 만들고 베타 심사 제출(심사 계정 = Foldy Demo `foldy.qa.field`, 비밀번호는 문서에 적지 않음). 통과 뒤 공개 링크(인원 제한)로 직원 초대. 남은 것: 심사 통과 · 공개 링크 · Google 로그인 확인 · Android | 실기기에서 로그인 · 출퇴근 QR · 사진 업로드 · 푸시 |
 | C9 | **비공개 배포** — Custom/Unlisted App · Play 비공개 트랙 | 🤝 | [ ] | 심사 제출 · 대응 |
 
 ## 3단계 — 공개 출시 전
@@ -384,3 +384,4 @@ measures」 포함 — 고용 자격 확인이 여기 들어간다).
 | 2026-10-22 | (이 커밋) | N6 오프라인 화면이 다시 안 살아나던 진짜 원인(React 미기동) → 맨 스크립트 · 기기 언어 · 다시 시도 · D2 앱 안 오프라인 표시 · 스와이프 판 모서리 아이폰 기종별 |
 | 2026-10-23 | (이 커밋) | C6 추가분 — 재류카드 스토어 개인정보 신고 답안 · 방침 추가 문안(승인 대기) · 신고 전 고칠 것 3개 · NFC 칩 확인 설계(42) |
 | 2026-10-23 | (이 커밋) | H15 신분 서류 — OS 문서 스캐너(VisionKit · ML Kit) · 카메라 거부 시 설정 열기(Android `AppSettingsPlugin`) · 화면 가리기(FLAG_SECURE · iOS 앱 전환기) · iOS 권한 문구 — **새 앱 빌드 필요**, 실기기 미확인 |
+| 2026-12-10 | (이 커밋) | A2 Apple 조직 계정 · C4 iOS App ID · App Store Connect 앱 생성 · B1-3 Mac Xcode Archive 로 첫 TestFlight 업로드(1.0 (2)) · C8 내부 테스터 설치 확인 · 외부 그룹 「직원」 베타 심사 제출 · `project.pbxproj` 팀 ID |

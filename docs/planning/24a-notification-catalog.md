@@ -1,0 +1,180 @@
+# 24a. 알림 카탈로그 — 사건 · 받는 사람 · 채널 (N0 확정안)
+
+> 상태: **N0 카탈로그 초안(2026-12-10) — 문서만, 구현 전.** 기준 계획은 `24-notification-batch-plan.md`, 결정은 24 §9.
+> 바탕: origin/main `f78436fe` 코드 조사(알림 · 크론 · Slack · Beds24 웹훅 · 활동 로그 키) + 0-J 단계 판정(`17f`, J3 까지 운영 반영).
+> **J3c(작업 트리 `pms-0j3c`, 커밋 전)** 와 **J4(RLS)** 결과에 따라 바뀔 수 있는 줄은 「⚠ 0-J」로 표시했다 — 0-J 끝나면 다시 맞춘다.
+
+## 1. 공통 규칙 (엔진 ② — 모든 줄에 적용)
+
+- **받는 사람 = 그 회사 활성 멤버 ∩ 단계 표에 그 권한 키가 있는 사람(`tierCan`) ∩ 범위.** 역할 이름 · 사람 이름 · 건물 · 시각을 코드에 박지 않는다.
+- **플랫폼 운영자 · 지원 보기 세션은 늘 뺀다.** 지금은 판정이 둘로 갈려 있다 — TS `memberIdsWithCapability`
+  (`src/lib/capabilities-server.ts:96`, `attendance-review.ts:77` 도 이것을 부름)는 운영자를 **넣고**, SQL `checkin.member_can_receive`
+  (`checkin.notify_staff` 가 씀, J3 `202612140101`)는 **뺀다** → 단계 N1 에서 하나로(뺌).
+- 이 문서의 「N3 · N4 …」는 **24 §9 결정 번호**, 「단계 N1 · N2 …」는 **24 §8 묶음 번호**다.
+- **민감 기능은 받는 사람도 그 키가 있어야 한다**(문서 57 §민감 기능): `attendance.manage` · `staff_documents.view` · `checkin.view` ·
+  `guest_messages.view` · `payroll.view` · `wages.manage` · `job_application.read`. 푸시 · 잠금 화면 글자도 이 기준.
+- **범위 「건물별 줄이기」**: 사람 ↔ 건물을 잇는 표가 지금 없다(`cleaning_fixed_staff` 는 청소 전용 · 글자 연결). 새 회사 데이터 표
+  `notification_scopes`(가칭: 회사 · 사건 묶음 · 사람 · 건물 null) — **받는 사람을 줄이기만 하고 권한을 넓히지 않는다**(늘 권한 키와 교집합).
+  줄이 없으면 「전체」 → 빈 회사도 그대로 동작.
+- **근무 중(E2)** = 오늘 출근 찍고 퇴근 안 찍은 사람 → 없으면 오늘 근무 예정(청소 배정 · 근무 조건 `work_conditions`). 날짜는 회사 시간대.
+- **조용한 시간(N4)** = 회사 기본값 없음, **개인 설정만**. 조용한 시간인 사람에게는 앱 안 알림만 쌓고 푸시는 보내지 않는다.
+  잠금 알림(N3)은 근무 시간 안에서는 개인 조용한 시간에도 울린다. 근무 외 시간은 24 P1(회사 설정, 기본 푸시 안 함).
+- **출처**: 활동 로그(`audit_logs`, 키 목록 `src/config/activity-log-features.ts:128` `ACTIVITY_ACTIONS`) 한 줄 → 엔진. 로그 줄에는
+  대상 직원 · 건물 칸이 없다(`target_id` · `target_label` · `metadata` 로 풀어야 함) → **키별 「받는 사람 풀기」 매핑을 카탈로그 코드에 둔다.**
+  로그에 없는 「상태 감지」 사건(넘김 · 만료 · 끊김 · 손님 메시지 도착)은 크론 · 웹훅에서 **새 시스템 로그 줄을 먼저 쓰고** 같은 길로 보낸다.
+- **채널**: 앱 안(`notifications`) · 웹 푸시 · Expo 푸시(RN R3) · Slack(0-I 받는 곳, 회사 공용 소식만). **메일은 이번 일괄에서 뺀다(N8)** — 52 · 55 구현 때.
+
+## 2. ★ 급한 알림 — 확인 → 다음 사람 (역할 이름 없이)
+
+| 단계 | 누구 | 넘어가는 때 |
+| --- | --- | --- |
+| ① | 근무 중 ∩ 권한 ∩ 범위 | 0명이면 바로 ② |
+| ② | 권한 ∩ 범위 전원(조용한 시간인 사람은 앱 안만, 잠금 알림은 울림) | ①에서 E1 분 지나도 확인 없음 · 푸시가 실제로 간 사람 0명이면 바로 ③ |
+| ③ | 어드민 단계(운영자 아님) | ②에서 E1 분 |
+
+- E1 기본(회사 설정): 직원 호출 1분 · 긴급 수리 10분 · 손님 답 없음 30분.
+- **근무 외 시간(24 P1)**: 회사 설정 「근무 외 시간 급한 알림」 기본 = 푸시 안 함 · 앱 안 + 아침 요약. 「근무 외에도 푸시」로 켠 회사만 위 순서대로.
+  근무 시간 = 회사 근무 조건 · 오늘 근무 예정 기준(회사 시간대).
+- 한 명이 「확인」하면 끝 → 다른 사람 줄은 「OO님이 처리 중」. `notification_acks` 고유 키로 여러 번 넘기기 막음.
+- **밤 출동 담당을 따로 지정하지 않는다**(2026-12-10 사용자: 밤에는 CS 담당자가 OTA · 메시지 앱으로 출동 직원에게 직접 연락).
+  근무 시간 안에서 근무 중 0명이면 ②로 바로 간다. 어드민은 마지막 어드민 보호(J3c)로 늘 1명 이상 ⚠ 0-J.
+
+## 3. 카탈로그
+
+열: **키** · **받는 사람(권한 키)** · **범위** · **근무 중 먼저** · **기본 채널** · **끌 수 있음**(🔒 = 잠금, N3) · **★ 급함** ·
+**출처**(로그 키 / 크론 / 웹훅 — 「새 로그」 = 지금 활동 로그에 없음) · **문서** · 빈 회사 · 메모.
+
+### 3-1. 1순위 — 기본 켜짐 · 푸시
+
+| 키 | 받는 사람 | 범위 | 근무 중 | 채널 | 끄기 | ★ | 출처 | 문서 | 빈 회사 · 메모 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `checkin.staff_call` | `checkin.call` | 전체 → 건물별 줄이기 | O | 푸시 + 앱 안 | 🔒 | ★ 1분 | **새 로그** `checkin.call_created`(지금은 `call_accept` · `call_end` 만) · `checkin.notify_staff` | 43 · 46 · 54 | 기기 없으면 안 생김. enum `checkin_staff_call` 은 있으나 지금 만드는 곳 없음 |
+| `checkin.staff_check` | `checkin.call` | 같음 | O | 푸시 | 가능 | ★ 1분 | **새 로그** | 43 · 44 | enum `checkin_staff_check` 만드는 곳 없음 |
+| `checkin.device_offline` | `checkin.manage` ∪ `checkin.call` | 전체 | O | 푸시 | 가능 | — | **새 크론**(기기 신호 끊김) + 새 로그 | 54 | 기기 0대면 안 생김 |
+| `guest_message.new` | `guest_messages.reply` ∩ `guest_messages.view` | 전체 | O(근무 중만 푸시, 나머지 앱 안) | 푸시 — **대화 하나에 한 번**(24 P3) | 가능 | — (답 없으면 아래로) | **새 로그**(웹훅 적재 `webhook-ingest`) | 47 · 51 | 연동 없으면 안 생김 |
+| `guest_message.stalled` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 30분 | **새 크론**(회사 데이터 `stall_hours` 이미 있음) | 47 | 같음 |
+| `guest_message.ai_handoff` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 30분 | **새 로그**(`ai_handoffs`, 22 손님 메시지 갈래) | 49 · 51 | AI 미사용 회사는 안 생김 |
+| `reservation.same_day_new` · `reservation.same_day_cancel` · `reservation.checkin_date_changed` | `cleaning.assign` ∪ `ops_calendar.write` | 전체(건물 따라가기로 좁힘) | O | 푸시 | 가능 | — | `reservation.created/updated/cancelled`(Beds24) · `reservation.manual_create/edit/move/cancel` + 회사 시간대로 「당일」 계산 | 15 · 33 · 37 | 수기 예약만으로도 동작. Slack `same_day_alert` · `cancel_alert`(자동화 36)는 회사 채널용으로 따로 유지 |
+| `cleaning.assignment_changed` | 당사자(배정된 사람) + 방 취소면 `cleaning.assign` | 당사자 | — | 푸시 | 가능 | — | `cleaning_assign.assign/unassign/reassign/cancel_day/cancel_request_accept/cancel_request_reject` | 37 | 배정 0건이면 안 생김 |
+| `cleaning.overdue` | 당사자 + `cleaning.assign` | 당사자 · 그 건물 | — | 푸시 | 가능 | — | **새 크론**(회사 설정 기본 16:00 · 1회, N5) + 새 시스템 로그 | 07 | 설정 없으면 기본값 |
+| `maintenance.urgent` | `maintenance_status_change` | 전체 → 건물별 줄이기(N6) | O | 푸시 | 🔒 | ★ 10분 | `maintenance.create` + 중요도 긴급. **중요도를 긴급으로 올리는 수정도 잡음**(`maintenance.handle` 의 changes 확인) | 08 | 동작 |
+| `integration.disconnected` · `integration.inventory_webhook_missing` | `integrations.manage` | 전체 | — | 푸시 | 가능 | — | **새 크론**(자동 감지). 사람 행동은 `integration.beds24_disconnect/fallback` | 33 · 56 · 17b | 연동 없으면 안 생김 |
+| `attendance.missing_clock_out` | 당사자 → 다음 날 `attendance.manage` | 당사자 | — | 푸시 | 가능 | — | 크론 `/api/attendance/reminders` — **지금 어디에도 등록 안 됨 → 실제로 안 나감** · **18:30 하드코딩**(`src/lib/notifications/attendance-reminders.ts:45 · 63`) → 근무 조건 값으로 | 21 · 24 | 근태 안 쓰는 회사는 안 생김 |
+| `attendance.abnormal_session` | `attendance.manage` + 당사자 | 전체 | — | 푸시 | 가능 | — | 같은 크론(**지금 등록 안 됨 → 실제로 안 나감**) | 24 | 근태 안 쓰는 회사는 안 생김 |
+
+### 3-2. 2순위 — 기본 켜짐 · 앱 안 알림(푸시는 사람이 켬)
+
+| 키 | 받는 사람 | 범위 | 끄기 | 출처 | 문서 | 메모 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `leave.decided` | 요청자 | 당사자 | 가능 | `attendance_leave_approve/reject` | 26 | 새 알림 |
+| `order.processed` · `order.delivery_changed` | 요청자 | 당사자 | 가능 | `order.status` · `order.delivery_date` | 10 | **지금 있음**(`order_processed`) |
+| `order.rejected` | 요청자 | 당사자 | 가능 | `order.reject` | 10 | 새 알림(10 §미룸) |
+| `attendance.correction_decided` | 요청자 | 당사자 | 가능 | `attendance_correction_approve/reject` | 24 | **지금 있음** |
+| `staff_document.reviewed` | 당사자 | 당사자 | 가능 | `staff_document.review` | 41 | 새 알림 |
+| `bug_report.status_changed` | 신고자 | 당사자 | 가능 | `bug_report.status` | 25 | **지금 있음** |
+| `task.assigned` · `task.updated` · `task.comment` | 참여자 | 당사자 | 가능 | `task.participants/update/comment/complete` | 18 | **지금 있음**(자사 전용 기능, D11 기본 꺼짐) |
+| `project.invited` | 멤버 | 당사자 | 가능 | `task_project.members` | 18 | **지금 있음** |
+| `suggestion.activity` | 참여자 | 당사자 | 가능 | `suggestion.*` | 22 | **지금 있음**(자사 전용, D11) |
+| `mention` · `board.comment_on_mine` | 당사자 | 당사자 | 가능 | `board.comment_create` · 멘션은 **활동 로그 키만 새로**(`mention.created`) | 23 | **알림은 지금 있음**(`board_activity`, `create.ts:132-173`) |
+| `bug_report.created` | `bug.review` | 전체 | 가능 | `bug_report.create` | 25 | **지금 있음**(`create.ts:350-400`) |
+| `checkin.call_missed` | `checkin.call` | 전체 | 가능 | `checkin.notify_staff`(`staff-call-server.ts:120`) — **새 로그**(`checkin.call_missed`) | 46 | **지금 있음**(`checkin_call_missed`) |
+| `leave.requested` | `leave.approve` | 전체 | 가능 · 아침 요약 가능 | `attendance_leave_request` | 26 | ⚠ 0-J(어드민 1명 회사 본인 자동 승인, J3c) |
+| `attendance.correction_requested` | `attendance.manage` | 전체 | 가능 | `attendance_correction_request` | 24 | **지금 있음** |
+| `order.requested` | `order_processor` | 전체 | 가능 | `order.create` | 10 | 새 알림 |
+| `board.reported` | `board.moderate` | 전체 | 가능 | `board.report` | 23 | 새 알림 |
+| `residence_card.expiring` | 당사자 + `staff_documents.view` | 당사자 / 전체 | 가능 | 크론(지금 `/api/tasks/reminders` 안) | 41 | **지금 있음**(`id_document_expiring`) |
+| `lost_item.dispose_soon` · `lost_item.disposed` | `lost_found.handle` | 전체 | 가능 | **새 크론 로그** · `lost_item.dispose` · `lost_item.purge` | 09 | ⚠ 0-J(J4 RLS) |
+| `payroll.approval_overdue` | 급여 설정의 결재자(회사 데이터) ∩ `payroll.approve`, 없으면 `payroll.approve` 전원 | 전체 | 🔒 | **새 크론**(회사 설정, 기본 지급 3일 전) | 40 | ⚠ 0-J(결재자 예외 `isOrgAdminTier`) |
+| `task.due_soon` · `task.overdue` | 참여자 | 당사자 | 가능 | 크론(지금 있음) | 18 | **지금 있음** |
+| `announcement.important` | 공지 대상 ∩ 볼 수 있는 사람 | 대상 | 가능 | `announcement.create/status` + 중요도 | 11 | **지금 있음 — 대상이 역할 이름 필터**(`create.ts:271-280` `.in("role")`) → 단계 · 고용 형태 · 팀으로(J4) ⚠ 0-J |
+| `integration.price_key_error` | `integrations.manage` | 전체 | 가능 | `price_job.failed/partial_failed` | 53 | 새 알림 |
+| `integration.translation_quota` | `guest_messages.manage` | 전체 | 가능 | **새 로그** | 47 · 51 | 22 「번역 바닥선 경고」 TODO |
+| `integration.review_sync_failed` | `integrations.manage` | 전체 | 가능 | **새 로그**(지금은 전역 env Slack `slack-notify.ts:24` 만) | 25-complaint | 전역 env → 0-I 회사별 |
+| `platform_access.requested` | 어드민 단계 · 운영자 아님 | 전체 | 🔒(어드민이 잠금 풀기 가능) | `platform_access.requested` | 17e | 새 키 안 만듦(승인이 단계 판정). 메일 사본은 N8 로 뺌 ⚠ 0-J |
+
+### 3-3. 3순위 — 기본 꺼짐 · 따라가기 🔔 또는 설정에서 켬
+
+따라가기는 **등록할 때와 보낼 때 두 번** 볼 권한을 판정한다. 단계가 내려가면 저절로 빠진다(서버 · RLS).
+
+| 키 | 따라가기 대상 | 볼 권한(따라가기 · 받기) | 출처 | 메모 |
+| --- | --- | --- | --- | --- |
+| `attendance.clock_in` · `attendance.clock_out` · `attendance.late` | 사람 | `attendance.manage`(민감, 지금 어드민만) | `attendance_clock_in/out` · 지각 = **새 크론** | 매니저도 따라가려면 새 읽기 키(가칭 `attendance.view_team`) 필요 — **0-J 결정** ⚠. 지각은 근무 예정 데이터 없으면 안 생김 |
+| `cleaning.started` · `cleaning.completed` | 건물 | `cleaning.read_all`(스태프는 자기 배정만 — 당사자) | `cleaning.start/complete` | |
+| `reservation.new` (조건: 채널 · 숙박 수) | 건물 · 예약 | `ops_calendar.write`(예약 읽기 전용 키 없음 — 가칭 `reservations.view` 후보, 0-J 결정 ⚠) | `reservation.created` · `manual_create` | |
+| `checkin.completed` · `checkout.completed` | 예약 · 건물 | `checkin.view`(민감) | `checkin.stay_verified` · 체크아웃 = **새 로그** | |
+| `maintenance.resolved` | 수리 건 | 신고자는 자동 · 그 밖 `maintenance_status_change` | `maintenance.handle` · `force_close` | ⚠ 0-J(J4 수리 읽기 RLS) |
+| `lost_item.registered` · `lost_item.returned` | 건물 | `lost_found.handle` | `lost_item.create/return` | ⚠ 0-J(J4) |
+| `announcement.published` | — | 공지 대상 | `announcement.create/status` | N7: 앱 안만, 푸시 안 함 |
+| `board.new_post` | — | 활성 멤버 | `board.post_create` | |
+| `daily_report.slack_result` | — | `automation.manage` | `task_daily_report_slack_sent`(result=failed) | 업무일지 자사 전용(D11) |
+| `member.tier_changed` | — | 당사자 | 단계 바뀜 로그(J3c) | 옛 `member.permission_*`(개인 부여 폐지) 대신 ⚠ 0-J |
+
+### 3-4. 아침 요약 (E3 — 회사 설정 기본 08:00, 회사 시간대)
+
+| 부분 | 볼 권한 |
+| --- | --- |
+| 오늘 체크인 · 체크아웃 수 | `ops_calendar.write` |
+| 청소 수 | `cleaning.read_all`(스태프는 자기 배정 수) |
+| 출근 예정 | 인원 수 `cleaning.assign` · 이름 `attendance.manage` |
+| 밤사이 쌓인 2 · 3순위 알림 | 받는 사람 본인 것만 |
+
+0건 부분은 숨기고, 전부 0이면 보내지 않는다. 개인 설정에서 끌 수 있다.
+
+## 3-5. 기본값 보정 (24 §9-1)
+
+- 스태프 단계 기본: 근무 중일 때만 푸시, 그 밖엔 앱 안(P2). 잠금 알림도 근무 외 시간에는 P1(회사 설정, 기본 푸시 안 함)을 따른다.
+- `reservation.same_day_*`: 회사가 Slack 당일 · 취소 채널을 연결했으면 푸시 기본 끔(P4).
+- `maintenance.urgent`: 확인 뒤 회사 설정 시간 안에 상태 안 바뀌면 확인한 사람에게 한 번 더(P6).
+
+## 4. 활동 로그에 없는 사건 (단계 N1 · N3 에서 붙일 것)
+
+| 사건 | 붙일 곳 | 새 로그 키(가칭) |
+| --- | --- | --- |
+| 직원 호출 생김 · 직원 확인 필요 | `src/lib/checkin/*` · `checkin.notify_staff` | `checkin.call_created` · `checkin.staff_check_requested` |
+| 체크인 기기 오프라인 | 새 크론(기기 신호) | `checkin.device_offline` |
+| 체크아웃 완료 | 체크인 기능 | `checkin.checkout_completed` |
+| 손님 새 메시지 | `webhook-ingest` | `guest_message.received`(본문은 기록 안 함) |
+| 손님 답 없음 · AI 넘김 | 새 크론 · `ai_handoffs` | `guest_message.stalled` · `guest_message.ai_handoff` |
+| 청소 넘김 | 새 크론 | `cleaning.overdue` |
+| 지각 · 퇴근 안 찍음 · 비정상 세션 | 근태 크론(등록부터) | `attendance_late` · `attendance_missing_clock_out` · `attendance_abnormal_session` |
+| 재류카드 만료 임박 | 지금 크론 | `staff_document.expiring` |
+| 분실물 폐기 임박 | 새 크론 | `lost_item.dispose_soon` |
+| 급여 최종 승인 지연 | 새 크론 | `payroll_round_overdue` |
+| 멘션 | 할 일 · 게시판 액션 | `mention.created` |
+| 연동 자동 끊김 · 재고 웹훅 빠짐 | 새 크론(Beds24 health) | `integration.disconnected_detected` · `integration.inventory_webhook_missing` |
+| 번역 한도 · 리뷰 동기화 실패 | 번역 예산 · 리뷰 health | `integration.translation_quota` · `integration.review_sync_failed` |
+
+새 로그 키는 `ACTIVITY_ACTIONS` · 사전 ko/ja/en · 문서 57 을 같이 고친다(N1).
+
+## 5. 바꿀 곳 (지금 코드가 판매 제품 규칙에 어긋남)
+
+| 문제 | 위치 | 고치는 법 | 시기(24 §8 단계) |
+| --- | --- | --- | --- |
+| 공지 대상이 역할 이름 | `src/lib/notifications/create.ts:271-280` · `src/lib/announcements.ts:32 · 375` · `src/lib/admin-announcements.ts:286 · 307` · `src/app/api/announcement-images/[...path]/route.ts` · `announcements.target_roles` | 단계 · 고용 형태 · 팀(17f §3-4) | J4 |
+| 근태 리마인더 18:30 하드코딩 · 크론 미등록 | `src/lib/notifications/attendance-reminders.ts:45 · 63` · `src/app/api/attendance/reminders/route.ts:10` | 근무 조건 값 · 회사 시간대 · 보내기 대기열 크론 | N1 |
+| 받는 사람 함수 3개 · 운영자 처리 다름 | `capabilities-server.ts:96` · `attendance-review` · `checkin.notify_staff` | 공용 하나(운영자 · 지원 보기 뺌) | N1 |
+| 전역 Slack env(운영 경보 · 업무일지) | `src/lib/slack-notify.ts:24` · `src/lib/daily-report-slack.ts:21-28` | 0-I 회사별 받는 곳 | 0-I |
+| 알림 문구 한국어 고정(운영 경보) | `slack-notify.ts` 호출처 `api/beds24/reviews-sync/health/route.ts:86` | 받는 사람 언어 사전 | 0-I · N2 |
+| `checkin_staff_call` · `checkin_staff_check` enum 만들고 안 씀 | `202611060001_checkin_staff_calls.sql` | 엔진이 씀(enum 값은 지울 수 없음 — 그대로 둠) | N2 |
+
+## 6. 지금 알림 → 새 키 대응 (이어 쓰기)
+
+`notifications.type` enum 은 값 삭제가 안 된다. 지금 값은 그대로 두고 `payload.event` 에 새 키를 넣는다(24 §4).
+
+| 지금 type / event | 새 키 |
+| --- | --- |
+| `order_processed` | `order.processed` · `order.delivery_changed` |
+| `task_shared/updated/completed` · `task_due_soon/overdue` · `project_shared` | `task.*` · `project.invited` |
+| `suggestion_activity` | `suggestion.activity` |
+| `board_activity` | `board.comment_on_mine` · `mention` |
+| `attendance_activity` | `attendance.correction_requested/decided` · `attendance.abnormal_session` · `attendance.missing_clock_out` |
+| `id_document_expiring` | `residence_card.expiring` |
+| `announcement_activity` | `announcement.important` |
+| `bug_report_activity` | `bug_report.created`(받는 사람 `bug.review`) · `bug_report.status_changed` |
+| `checkin_call_missed` · `checkin_staff_call` · `checkin_staff_check` | `checkin.call_missed` · `checkin.staff_call` · `checkin.staff_check` |
+
+## 기록
+
+| 날짜 | 내용 |
+| --- | --- |
+| 2026-12-10 | 처음 작성(N0). 코드 조사(앱 안 알림 · 크론 · Slack · 웹훅 · 활동 로그 키) + 받는 사람 설계(권한 키 · 단계 · 범위) · 24 §9 결정 반영(N3 잠금 4종 · N4 개인만 · 밤 출동 담당 없음 · N8 메일 뺌 · E1 · E2) |

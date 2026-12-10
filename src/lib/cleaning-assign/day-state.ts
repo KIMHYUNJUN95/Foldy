@@ -77,11 +77,11 @@ export function weekdayOf(date: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
-/** "09:45" · "09:45:00" → 585. 아니면 null. */
+/** "09:45" · "09:45:00" → 585. 아니면 null(분이 60 이상 · 24시 이상도 null — 모든 저장 길이 여기서 막는다). */
 export function timeToMinutes(value: string | null | undefined): number | null {
   if (!value) return null;
   const match = /^(\d{1,2}):(\d{2})/.exec(value);
-  if (!match) return null;
+  if (!match || Number(match[2]) >= 60) return null;
   const minutes = Number(match[1]) * 60 + Number(match[2]);
   return minutes >= 0 && minutes < 24 * 60 ? minutes : null;
 }
@@ -90,15 +90,6 @@ export function timeToMinutes(value: string | null | undefined): number | null {
 export function minutesToLabel(minutes: number | null): string {
   if (minutes === null) return "";
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
-}
-
-/**
- * ★ 처음 출근 시각 기본값 — 아직 역할로 정한다(알바 · 리더 9:45 · 그 밖 9:00, 사용자 확인 2026-10-20). 사람별로 바꿀 수 있다.
- * 고용 형태에서 시각을 읽지 않는다(17f §3-3) — 근무 조건 표(현장 × 팀 종류, §3-5)가 생기면 그쪽으로 옮긴다(0-J J3d 에서 남김).
- */
-const LATE_START_ROLES: readonly string[] = ["part_time_staff", "staff"];
-export function defaultStartMinutes(role: string): number {
-  return LATE_START_ROLES.includes(role) ? 9 * 60 + 45 : 9 * 60;
 }
 
 /** 그 달 것만 남긴다 — 월 자동 제안 미리 보기는 미리 본 달에서만 보인다(달을 넘기면 사라짐, 문서 45 A13). */

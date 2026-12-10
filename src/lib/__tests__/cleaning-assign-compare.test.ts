@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { computeCompare, flaggedRows } from "@/lib/cleaning-assign/compare";
-import { defaultStartMinutes } from "@/lib/cleaning-assign/day-state";
 import type { CompareRow } from "@/lib/cleaning-assign/data";
 
 /**
@@ -72,10 +71,5 @@ describe("비교표 「직원」 제외는 고용 형태로", () => {
     const { rows: out } = computeCompare([row({ userId: "p", role: "part_time_staff", hourly: false })], true);
     expect(out[0].excluded).toBe("staff");
   });
-  // ★ 처음 출근 시각은 아직 역할 기본값(근무 조건 표 17f §3-5 전까지) — 고용 형태에서 시각을 읽지 않는다(§3-3).
-  it("처음 출근 시각은 알바와 같은 9:45", () => {
-    expect(defaultStartMinutes("staff")).toBe(9 * 60 + 45);
-    expect(defaultStartMinutes("part_time_staff")).toBe(9 * 60 + 45);
-    expect(defaultStartMinutes("field_manager")).toBe(9 * 60);
-  });
+  // 처음 출근 시각은 역할 · 고용 형태가 아니라 근무 조건(팀 종류)으로 정한다 — j3e-work-conditions.test.ts(0-J J3e, 17f §3-5).
 });

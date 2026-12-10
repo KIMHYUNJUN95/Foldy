@@ -33,7 +33,7 @@ export default async function MobileShiftPage({ searchParams }: { searchParams: 
   const today = getCleaningOperatingDateKey();
   const thisMonth = monthOf(today);
   const ym = isMonthKey(params.ym) ? params.ym! : thisMonth;
-  const data = await loadMyShift(getSupabaseServiceClient(), session.organization.id, session.user.id, session.user.role, ym, today);
+  const data = await loadMyShift(getSupabaseServiceClient(), session.organization.id, session.user.id, ym, today);
   const buildingLabels = (await getSessionBuildingNames(session, locale));
   const props = [...new Set(data.details.flatMap((d) => d.rooms.map((r) => r.propertyName)))];
   const propertyLabels = Object.fromEntries(props.map((name) => [name, localizePropertyName(name, buildingLabels)]));

@@ -10,6 +10,8 @@ type AdminTimePickerProps = {
   onChange: (v: string) => void;
   ariaLabel: string;
   placeholder?: string;
+  /** 저장 중 등 — 버튼을 막고 열린 팝오버를 닫는다. */
+  disabled?: boolean;
 };
 
 function parse(value: string): { h: number; m: number } | null {
@@ -27,8 +29,9 @@ function pad(n: number): string {
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);
 
-export function AdminTimePicker({ value, onChange, ariaLabel, placeholder = "--:--" }: AdminTimePickerProps) {
-  const [open, setOpen] = useState(false);
+export function AdminTimePicker({ value, onChange, ariaLabel, placeholder = "--:--", disabled = false }: AdminTimePickerProps) {
+  const [openState, setOpen] = useState(false);
+  const open = openState && !disabled;
   const rootRef = useRef<HTMLDivElement | null>(null);
   const hourColRef = useRef<HTMLDivElement | null>(null);
   const minColRef = useRef<HTMLDivElement | null>(null);
@@ -79,6 +82,7 @@ export function AdminTimePicker({ value, onChange, ariaLabel, placeholder = "--:
         aria-label={ariaLabel}
         aria-haspopup="dialog"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
       >
         <span className={parsed ? "atp__val" : "atp__val atp__val--empty"}>

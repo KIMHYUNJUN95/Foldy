@@ -16,6 +16,7 @@ import { loadPersonShift, type PersonShift } from "@/lib/cleaning-assign/person-
 import { checkAddExtraRoom } from "@/lib/cleaning-assign/extra-room";
 import { canHoldRoom, canSwapPerson, applyHoldSteps, holdRemovedUserIds, holdUpsertRow, personHasRoomRecord, releaseHoldSteps, restoreIdsAfterRelease, suggestionsInProperties } from "@/lib/cleaning-assign/room-rules";
 import { loadAssignDayRooms, loadDaySessionRows, MAX_DEFER_DAYS } from "@/lib/cleaning-assign/rooms";
+import { writeSettingLog } from "@/lib/cleaning-assign/setting-log-server";
 import { FLAG_THRESHOLD_OPTIONS, isAssignRuleKey, normalizeAssignRules, TRAINEE_CHECK_STEP, type AssignRule } from "@/lib/cleaning-assign/rules";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { activityRoomsList } from "@/lib/activity-log-model";
@@ -662,10 +663,6 @@ async function loadPersonShiftForPanelBody(input: { userId: string; ym: string }
 }
 
 // ── 배정 설정 ────────────────────────────────────────────────────────────────────────────────────
-
-async function writeSettingLog(organizationId: string, actorId: string, changes: Record<string, unknown>) {
-  await getSupabaseServiceClient().from("cleaning_assign_setting_logs").insert({ actor_id: actorId, changes: changes as never, organization_id: organizationId });
-}
 
 export async function saveAssignRules(input: { rules: AssignRule[] }): Promise<AssignOk | AssignFail> {
   return guardAssignAction("saveAssignRules", () => saveAssignRulesBody(input));

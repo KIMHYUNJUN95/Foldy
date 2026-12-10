@@ -1,13 +1,15 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays, defaultStartMinutes, monthDays, shiftDayState, type ShiftDayState } from "@/lib/cleaning-assign/day-state";
+import { addDays, monthDays, shiftDayState, type ShiftDayState } from "@/lib/cleaning-assign/day-state";
 import { loadApplications, loadAssignments, loadFieldMembers, loadProfilesByOwners, loadStaffProfiles, profileOf } from "@/lib/cleaning-assign/data";
 import { assignRoomComparator, countOpenRooms, indexPersonRecords, liveAssignments, type PersonRecordRow } from "@/lib/cleaning-assign/room-rules";
 import { createSharedRoomReads, loadRangeDayRooms } from "@/lib/cleaning-assign/rooms";
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import type { Database } from "@/types/database";
+import { resolveFirstStartMinutes } from "@/lib/work-conditions";
+import { loadWorkConditions } from "@/lib/work-conditions-server";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
@@ -81,7 +83,7 @@ export async function loadPersonShift(
   const from = days[0];
   const to = days.at(-1)!;
   const shared = createSharedRoomReads(supabase, organizationId, from, to);
-  const [plans, apps, readAssign, sessions, viewerProfiles, records] = await Promise.all([
+  const [plans, apps, readAssign, sessions, viewerProfiles, records, conditions] = await Promise.all([
     loadRangeDayRooms(supabase, organizationId, from, to, null, shared),
     loadApplications(supabase, organizationId, from, to, userId),
     loadAssignments(supabase, organizationId, from, to),
@@ -98,6 +100,7 @@ export async function loadPersonShift(
     ),
     loadStaffProfiles(supabase, organizationId, viewerId),
     shared.sessions(from, to),
+    loadWorkConditions(supabase, organizationId),
   ]);
   if (sessions.error) throw new Error(sessions.error.message);
   // 유령 배정(그날 청소할 방 목록에 없는 배정 — 예약 취소 · 날짜 변경, 문서 45 C14)은 배정으로 세지 않는다. 그 달 전체 목록을 읽었다.
@@ -116,11 +119,12 @@ export async function loadPersonShift(
   // 그 사람 청소 기록 — 날짜 × 방. 「일한 날」은 청소한 기록(완료 · 처리 끝 아님)만, 취소 · 처리 끝은 기록이 아니다(C15 · `indexPersonRecords`).
   const { cleanedDates: recordDates, sessionBy } = indexPersonRecords(sessions.data ?? []);
 
-  // 출근 시각 — 그날 신청에 적힌 값 → 그 방을 넣은 담당의 설정 → 보는 사람의 설정 → 역할 기본값(내 시프트와 같은 순서 + 보는 사람).
+  // 출근 시각 — 그날 신청에 적힌 값 → 그 방을 넣은 담당의 설정 → 보는 사람의 설정 → 근무 조건(그 사람 소속 지점 → 회사, 팀 종류) → 09:00
+  // (내 시프트와 같은 순서 + 보는 사람, J3e).
   const owners = [...new Set([...mineBy.values()].flat().map((row) => row.createdBy).filter((id): id is string => Boolean(id)))];
   const ownerProfiles = await loadProfilesByOwners(supabase, organizationId, owners, [userId]);
   const viewerProfile = profileOf(viewerProfiles, userId);
-  const baseStart = viewerProfile.defaultStartMinutes ?? defaultStartMinutes(member.role);
+  const baseStart = resolveFirstStartMinutes({ conditions, homeSiteId: member.homeSiteId, personMinutes: viewerProfile.defaultStartMinutes, teamKind: member.teamKind });
   const startOf = (date: string) => {
     const owner = mineBy.get(date)?.[0]?.createdBy;
     return appBy.get(date)?.startMinutes ?? (owner ? ownerProfiles.get(`${owner}|${userId}`)?.defaultStartMinutes : null) ?? baseStart;

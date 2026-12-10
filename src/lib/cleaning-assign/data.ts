@@ -4,13 +4,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { tiersWithCapability } from "@/config/capabilities";
 import {
   addDays,
-  defaultStartMinutes,
   monthDays,
   monthOf,
   shiftDayState,
   timeToMinutes,
   type ShiftDayState,
 } from "@/lib/cleaning-assign/day-state";
+import { isTeamKind, NO_MEMBER_CONTEXT, resolveFirstStart, resolveFirstStartMinutes, type FirstStartSource, type TeamKind, type WorkConditions } from "@/lib/work-conditions";
+import { loadMemberWorkContexts, loadWorkConditions } from "@/lib/work-conditions-server";
 import { createSharedRoomReads, loadAddBlockedRoomKeys, loadAssignDayRooms, loadUsualByRoomKey, loadDaySessionRows, loadRangeDayRooms, loadStayKeysOrEmpty } from "@/lib/cleaning-assign/rooms";
 import { activeDeferUntil,
   cleanedRoomCount,
@@ -58,6 +59,10 @@ export type FieldMember = {
   phone: string;
   /** 소속 팀 종류가 현장(`teams.kind = field`)인가 — 근무 유형(17f §3-5). 「미신청」 목록 기준(0-J J3c, R-J14). */
   fieldTeam: boolean;
+  /** 소속 팀 종류(`memberships.team_id → teams.kind`, 한 사람 한 팀) — 팀이 없으면 null. 처음 출근 시각 기본값을 고른다(0-J J3e). */
+  teamKind: TeamKind | null;
+  /** 소속 지점(`memberships.home_site_id`) — 근무 조건의 지점 줄을 고른다(0-J J3e). 없으면 null. */
+  homeSiteId: string | null;
 };
 
 /**
@@ -73,7 +78,7 @@ export function isNotApplied(person: { applied: boolean; fieldTeam: boolean }): 
 export async function loadFieldMembers(supabase: Client, organizationId: string): Promise<FieldMember[]> {
   const memberships = await supabase
     .from("memberships")
-    .select("user_id, role, team_id")
+    .select("user_id, role, team_id, home_site_id")
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .in("tier", tiersWithCapability("cleaning.work"));
@@ -90,14 +95,16 @@ export async function loadFieldMembers(supabase: Client, organizationId: string)
   if (profiles.error) throw new Error(profiles.error.message);
   if (teams.error) throw new Error(teams.error.message);
   const byId = new Map((profiles.data ?? []).map((row) => [row.id, row]));
-  const fieldTeams = new Set((teams.data ?? []).filter((team) => team.kind === "field").map((team) => team.id));
+  const kindByTeam = new Map((teams.data ?? []).map((team) => [team.id, isTeamKind(team.kind) ? team.kind : null] as const));
   return rows
     .map((row) => ({
       userId: row.user_id,
       role: row.role as string,
       name: byId.get(row.user_id)?.name ?? "—",
       phone: byId.get(row.user_id)?.phone_number ?? "",
-      fieldTeam: Boolean(row.team_id && fieldTeams.has(row.team_id)),
+      fieldTeam: Boolean(row.team_id && kindByTeam.get(row.team_id) === "field"),
+      teamKind: (row.team_id ? kindByTeam.get(row.team_id) : null) ?? null,
+      homeSiteId: row.home_site_id ?? null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 }
@@ -445,11 +452,17 @@ export async function loadDayBoard(supabase: Client, organizationId: string, dat
  * 제안 대상 사람 — 하루 · 월이 같은 값(출근 시각 · 견습 등). 대상은 `suggestCandidates` 로 먼저 거른 **현장 멤버만**(문서 45 A11) —
  * 예전엔 멤버가 아니면 알바 역할로 대신해, 비활성 · 조직에서 빠진 사람의 신청 줄에도 제안이 들어갔다(2026-11-09 점검).
  */
-function suggestPersonOf(app: ApplicationRow, member: { role: string }, profile: StaffProfile, monthWorkDays: number) {
+function suggestPersonOf(
+  app: ApplicationRow,
+  member: { role: string; teamKind: TeamKind | null; homeSiteId: string | null },
+  profile: StaffProfile,
+  monthWorkDays: number,
+  conditions: WorkConditions,
+) {
   return {
     monthDays: monthWorkDays,
     priority: profile.priority,
-    startMinutes: app.startMinutes ?? profile.defaultStartMinutes ?? defaultStartMinutes(member.role),
+    startMinutes: app.startMinutes ?? resolveFirstStartMinutes({ conditions, homeSiteId: member.homeSiteId, personMinutes: profile.defaultStartMinutes, teamKind: member.teamKind }),
     trainee: profile.trainee,
     trainer: isTrainer(member, profile),
     userId: app.userId,
@@ -494,7 +507,7 @@ async function loadMonthWorkDays(
 
 async function buildDay(supabase: Client, organizationId: string, date: string, viewerId: string): Promise<DayBuild> {
   const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
-  const [rooms, members, profiles, settings, fixedTiers, assignments, applications, daySessions, heldForAdd, usualByRoomKey] = await Promise.all([
+  const [rooms, members, profiles, settings, fixedTiers, assignments, applications, daySessions, heldForAdd, usualByRoomKey, conditions] = await Promise.all([
     loadAssignDayRooms(supabase, organizationId, date, viewerId),
     loadFieldMembers(supabase, organizationId),
     loadStaffProfiles(supabase, organizationId, viewerId),
@@ -505,14 +518,21 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
     loadDaySessionRows(supabase, organizationId, date),
     loadAddBlockedRoomKeys(supabase, organizationId, date),
     loadUsualByRoomKey(supabase, organizationId, viewerId),
+    loadWorkConditions(supabase, organizationId),
   ]);
   const memberById = new Map(members.map((m) => [m.userId, m]));
   // 신청자 · 배정자 중 현장 목록 밖(역할이 바뀐 사람 등)도 이름은 보여야 한다.
   const extraIds = [...new Set([...assignments.map((a) => a.userId), ...applications.map((a) => a.userId), ...assignments.map((a) => a.createdBy).filter((id): id is string => Boolean(id))])].filter((id) => !memberById.has(id));
   const names = new Map(members.map((m) => [m.userId, m.name]));
+  // 목록 밖 사람의 팀 종류 · 소속 지점 — 처음 출근 시각만 같은 규칙으로(「미신청」 판정에는 넣지 않는다, R-J14).
+  let extraContexts = new Map<string, { teamKind: TeamKind | null; homeSiteId: string | null }>();
   if (extraIds.length > 0) {
-    const extra = await supabase.from("profiles").select("id, name").in("id", extraIds);
+    const [extra, contexts] = await Promise.all([
+      supabase.from("profiles").select("id, name").in("id", extraIds),
+      loadMemberWorkContexts(supabase, organizationId, extraIds),
+    ]);
     for (const row of extra.data ?? []) names.set(row.id, row.name);
+    extraContexts = contexts;
   }
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? "—") : null);
 
@@ -546,7 +566,7 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
 
   const { suggestPeople, suggestRooms } = suggestInputsForDay({
     assignments,
-    people: candidates.map((app) => suggestPersonOf(app, memberById.get(app.userId)!, profileOf(profiles, app.userId), monthDaysBy.get(app.userId)?.size ?? 0)),
+    people: candidates.map((app) => suggestPersonOf(app, memberById.get(app.userId)!, profileOf(profiles, app.userId), monthDaysBy.get(app.userId)?.size ?? 0, conditions)),
     records: daySessions,
     rooms,
   });
@@ -576,12 +596,12 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
   }
 
   const people: BoardPerson[] = allIds.map((userId) => {
-    // 현장 인원 목록 밖(신청만 남은 사람 등)은 소속 팀을 모른다 — 팀 없음과 같이 「미신청」에서 뺀다(R-J14).
-    const member = memberById.get(userId) ?? { name: nameOf(userId) ?? "—", phone: "", role: "part_time_staff", userId, fieldTeam: false };
+    // 현장 인원 목록 밖(신청만 남은 사람 등)은 「미신청」에서 뺀다(R-J14). 처음 출근 시각은 그 사람 실제 팀 종류 · 소속 지점으로 같은 순서(J3e).
+    const member: FieldMember = memberById.get(userId) ?? { name: nameOf(userId) ?? "—", phone: "", role: "part_time_staff", userId, fieldTeam: false, ...(extraContexts.get(userId) ?? NO_MEMBER_CONTEXT) };
     const app = appByUser.get(userId) ?? null;
     const profile = profileOf(profiles, userId);
     const counts = traineeByUser(userId);
-    const base = profile.defaultStartMinutes ?? defaultStartMinutes(member.role);
+    const base = resolveFirstStartMinutes({ conditions, homeSiteId: member.homeSiteId, personMinutes: profile.defaultStartMinutes, teamKind: member.teamKind });
     // 그 사람 방 — 유령 배정(예약 취소로 목록에 없는 방, C14)은 빼서, 그 방만 있던 사람은 「배정 전」으로 위에 뜬다(문서 37 4-2-d).
     // 그 방 자체는 「취소됨」 묶음에 이름과 함께 남아 빼기로 정리한다.
     // 몫 · 방은 제안 입력과 같은 함수(`personDayWork`) — 기록 있는 배정은 목록에 없어도 든다.
@@ -774,7 +794,7 @@ export async function computeMonthSuggestions(
   const days = monthDays(ym).filter((date) => date >= fromDate);
   if (days.length === 0) return { leftTotal: 0, openTotal: 0, shortDays: [], suggestions: [] };
   const shared = createSharedRoomReads(supabase, organizationId, days[0], days.at(-1)!);
-  const [plans, members, profiles, fixedTiers, settings, assignments, applications, rangeRecords] = await Promise.all([
+  const [plans, members, profiles, fixedTiers, settings, assignments, applications, rangeRecords, conditions] = await Promise.all([
     loadRangeDayRooms(supabase, organizationId, days[0], days.at(-1)!, ownerId, shared),
     loadFieldMembers(supabase, organizationId),
     loadStaffProfiles(supabase, organizationId, ownerId),
@@ -783,6 +803,7 @@ export async function computeMonthSuggestions(
     loadAssignments(supabase, organizationId, days[0], days.at(-1)!),
     loadApplications(supabase, organizationId, days[0], days.at(-1)!),
     shared.sessions(days[0], days.at(-1)!),
+    loadWorkConditions(supabase, organizationId),
   ]);
   const memberById = new Map(members.map((m) => [m.userId, m]));
   const memberIds = new Set(memberById.keys());
@@ -808,7 +829,7 @@ export async function computeMonthSuggestions(
       people: suggestCandidates(
         applications.filter((a) => a.workDate === date),
         memberIds,
-      ).map((a) => suggestPersonOf(a, memberById.get(a.userId)!, profileOf(profiles, a.userId), monthDaysOf.get(a.userId)?.size ?? 0)),
+      ).map((a) => suggestPersonOf(a, memberById.get(a.userId)!, profileOf(profiles, a.userId), monthDaysOf.get(a.userId)?.size ?? 0, conditions)),
       rooms: dayRooms,
     });
     openTotal += rooms.filter((room) => room.assigned.length === 0).length;
@@ -849,7 +870,6 @@ export async function loadMyShift(
   supabase: Client,
   organizationId: string,
   userId: string,
-  role: string,
   ym: string,
   today: string,
 ): Promise<{ days: MyShiftDay[]; upcoming: MyShiftDetail[]; details: MyShiftDetail[]; summary: { applied: number; assigned: number } }> {
@@ -860,12 +880,15 @@ export async function loadMyShift(
   // 달력 「배정 없음」은 오늘부터만 미배정 수를 본다(`shiftDayState` — 지난 날은 보지 않는다).
   const planFrom = from > today ? from : today;
   const shared = createSharedRoomReads(supabase, organizationId, planFrom, to);
-  const [plans, myApps, readAssign, shiftRecords] = await Promise.all([
+  const [plans, myApps, readAssign, shiftRecords, conditions, myContexts] = await Promise.all([
     loadRangeDayRooms(supabase, organizationId, planFrom, to, null, shared),
     loadApplications(supabase, organizationId, from, to, userId),
     loadAssignments(supabase, organizationId, from, to),
     shared.sessions(planFrom, to),
+    loadWorkConditions(supabase, organizationId),
+    loadMemberWorkContexts(supabase, organizationId, [userId]),
   ]);
+  const myContext = myContexts.get(userId) ?? NO_MEMBER_CONTEXT;
   // 유령 배정(그날 청소할 방 목록에 없는 배정 — 예약 취소 · 날짜 변경, C14)은 방 수 · 상태에서 뺀다. 목록을 읽은 날(오늘부터)만 판단한다.
   // 오늘 화면(`loadTodayRooms`)은 그 방을 「예약이 바뀌었어요」로 따로 보여 준다.
   const allAssign = liveAssignments(readAssign, plans, shiftRecords);
@@ -878,12 +901,13 @@ export async function loadMyShift(
     set.add(row.roomKey);
     if (row.userId === userId) mineBy.set(row.workDate, [...(mineBy.get(row.workDate) ?? []), row]);
   }
-  // 기본 출근 시각은 배정 담당마다 따로 — 그날 내 방을 넣은 사람이 정한 값, 없으면 역할 기본값.
+  // 기본 출근 시각은 배정 담당마다 따로 — 그날 내 방을 넣은 사람이 정한 값, 없으면 근무 조건(내 소속 지점 → 회사, 내 팀 종류) → 09:00(J3e).
   const myOwners = [...new Set([...mineBy.values()].flat().map((row) => row.createdBy).filter((id): id is string => Boolean(id)))];
   const ownerProfiles = await loadProfilesByOwners(supabase, organizationId, myOwners, [userId]);
   const baseOf = (date: string) => {
     const owner = mineBy.get(date)?.[0]?.createdBy;
-    return (owner ? ownerProfiles.get(`${owner}|${userId}`)?.defaultStartMinutes : null) ?? defaultStartMinutes(role);
+    const personMinutes = owner ? ownerProfiles.get(`${owner}|${userId}`)?.defaultStartMinutes : null;
+    return resolveFirstStartMinutes({ conditions, homeSiteId: myContext.homeSiteId, personMinutes, teamKind: myContext.teamKind });
   };
   const stateOf = (date: string): ShiftDayState => {
     const app = appBy.get(date);
@@ -966,7 +990,6 @@ export async function loadTodayRooms(
   supabase: Client,
   organizationId: string,
   userId: string,
-  role: string,
   date: string,
 ): Promise<{
   date: string;
@@ -982,7 +1005,7 @@ export async function loadTodayRooms(
   const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const tomorrow = addDays(date, 1);
   const shared = createSharedRoomReads(supabase, organizationId, date, tomorrow);
-  const [dayRooms, assign, apps, tomorrowPlans, stayKeys, todayRecords, tomorrowRecords] = await Promise.all([
+  const [dayRooms, assign, apps, tomorrowPlans, stayKeys, todayRecords, tomorrowRecords, conditions, myContexts] = await Promise.all([
     loadAssignDayRooms(supabase, organizationId, date, null, shared),
     loadAssignments(supabase, organizationId, date, tomorrow),
     loadApplications(supabase, organizationId, date, tomorrow, userId),
@@ -991,6 +1014,9 @@ export async function loadTodayRooms(
     loadStayKeysOrEmpty(supabase, organizationId, date),
     shared.sessions(date, date),
     shared.sessions(tomorrow, tomorrow),
+    // 근무 조건 · 내 팀 종류 · 소속 지점 — 처음 출근 시각(J3e). 앞 읽기와 같이 한 번에.
+    loadWorkConditions(supabase, organizationId),
+    loadMemberWorkContexts(supabase, organizationId, [userId]),
   ]);
   const todayRows = assign.filter((row) => row.workDate === date);
   const mine = todayRows.filter((row) => row.userId === userId);
@@ -1058,7 +1084,13 @@ export async function loadTodayRooms(
   const cutoff = Date.parse(`${addDays(date, -1)}T18:00:00+09:00`);
   const changed = mine.filter((row) => Date.parse(row.createdAt) >= cutoff && Date.parse(row.createdAt) < Date.parse(`${date}T06:00:00+09:00`));
   const app = apps.find((a) => a.workDate === date);
-  const base = profileBy(mine[0]?.createdBy ?? null, userId)?.defaultStartMinutes ?? defaultStartMinutes(role);
+  const myContext = myContexts.get(userId) ?? NO_MEMBER_CONTEXT;
+  const base = resolveFirstStartMinutes({
+    conditions,
+    homeSiteId: myContext.homeSiteId,
+    personMinutes: profileBy(mine[0]?.createdBy ?? null, userId)?.defaultStartMinutes,
+    teamKind: myContext.teamKind,
+  });
   const todayTotal = dayRooms.length;
   // 미룸 · 처리 끝 방은 미배정으로 세지 않는다(문서 45 C10).
   const todayOpen = countOpenRooms(dayRooms, new Set(todayRows.map((row) => row.roomKey)));
@@ -1114,14 +1146,31 @@ export type SettingsPerson = {
   name: string;
   role: string;
   profile: StaffProfile;
+  /** 보이는 처음 출근 시각(분) — `resolveFirstStart` 결과(J3e). */
   defaultStartMinutes: number;
+  /** 그 값이 어디서 왔나 — 사람별 · 지점 · 회사 · 기본 9:00. */
+  startSource: FirstStartSource;
+  /** 소속 지점(`memberships.home_site_id`). */
+  homeSiteId: string | null;
   traineeCount: number;
   lastWorked: string | null;
   monthDays: number;
 };
 
+/** 근무 조건 표 · 소속 지점 고르기에 쓰는 회사 지점(출근 지점). 이름은 페이지가 언어에 맞춰 붙인다(`localizeAttendanceSiteName`). */
+export type SettingsSite = {
+  id: string;
+  active: boolean;
+  name: string;
+  properties: { display_name_ko: string | null; display_name_ja: string | null; display_name_en: string | null } | null;
+};
+
 export type SettingsView = {
   settings: AssignSettings;
+  /** 회사 근무 조건 — 회사 기본 줄 + 지점별 줄(팀 종류별 처음 출근 시각, 분). 줄이 없는 칸은 빠진다(J3e). */
+  workConditions: WorkConditions;
+  /** 회사 지점 — 활성 지점 + 근무 조건 줄이나 소속 지점으로 쓰이는 비활성 지점(지울 수 있게). */
+  sites: SettingsSite[];
   people: SettingsPerson[];
   fixed: FixedStaffRow[];
   properties: string[];
@@ -1136,13 +1185,27 @@ export async function loadSettingsView(
   ownerId: string,
 ): Promise<SettingsView> {
   const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
-  const [settings, members, profiles, fixed, roomSettings] = await Promise.all([
+  const [settings, members, profiles, fixed, roomSettings, conditions, siteRows] = await Promise.all([
     loadAssignSettings(supabase, organizationId, ownerId),
     loadFieldMembers(supabase, organizationId),
     loadStaffProfiles(supabase, organizationId, ownerId),
     loadFixedStaffRows(supabase, organizationId, ownerId),
     supabase.from("cleaning_room_settings").select("room_key, usual_headcount").eq("organization_id", organizationId).eq("owner_id", ownerId),
+    loadWorkConditions(supabase, organizationId),
+    supabase
+      .from("attendance_sites")
+      .select("id, name, is_active, properties(display_name_ko, display_name_ja, display_name_en)")
+      .eq("organization_id", organizationId)
+      .order("name"),
   ]);
+  if (siteRows.error) throw new Error(siteRows.error.message);
+  const usedSiteIds = new Set([...Object.keys(conditions.sites), ...members.map((m) => m.homeSiteId).filter((id): id is string => Boolean(id))]);
+  const sites: SettingsSite[] = (siteRows.data ?? [])
+    .filter((row) => row.is_active || usedSiteIds.has(row.id))
+    .map((row) => {
+      const property = Array.isArray(row.properties) ? (row.properties[0] ?? null) : (row.properties ?? null);
+      return { active: row.is_active, id: row.id, name: row.name, properties: property };
+    });
   const ids = members.map((m) => m.userId);
   const [trainee, activity] = await Promise.all([
     loadTraineeCounts(supabase, organizationId, ids, today),
@@ -1153,8 +1216,11 @@ export async function loadSettingsView(
     fixed,
     people: members.map((member) => {
       const profile = profileOf(profiles, member.userId);
+      const start = resolveFirstStart({ conditions, homeSiteId: member.homeSiteId, personMinutes: profile.defaultStartMinutes, teamKind: member.teamKind });
       return {
-        defaultStartMinutes: profile.defaultStartMinutes ?? defaultStartMinutes(member.role),
+        defaultStartMinutes: start.minutes,
+        homeSiteId: member.homeSiteId,
+        startSource: start.source,
         lastWorked: activity.get(member.userId)?.last ?? null,
         monthDays: activity.get(member.userId)?.monthDays ?? 0,
         name: member.name,
@@ -1169,6 +1235,8 @@ export async function loadSettingsView(
       .map((option) => ({ ...option, headcount: headcount.get(option.roomKey) ?? 1 }))
       .sort(compareAssignRooms),
     settings,
+    sites,
+    workConditions: conditions,
   };
 }
 

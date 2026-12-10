@@ -144,6 +144,7 @@ export const ORG_OWNED_TABLES = [
   "transport_reimbursement_items", // public
   "transport_reimbursement_reports", // public
   "user_blocks", // public
+  "work_conditions", // public
 ] as const;
 
 export type OrgOwnedTable = (typeof ORG_OWNED_TABLES)[number];

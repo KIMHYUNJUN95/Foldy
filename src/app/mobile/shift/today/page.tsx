@@ -36,7 +36,7 @@ export default async function MobileShiftTodayPage() {
   const today = getCleaningOperatingDateKey();
   const service = getSupabaseServiceClient();
   const [data, sessionsResult, staleResult] = await Promise.all([
-    loadTodayRooms(service, session.organization.id, session.user.id, session.user.role, today),
+    loadTodayRooms(service, session.organization.id, session.user.id, today),
     // 오늘 그 방의 청소 기록 — 그 자리에서 끝내기 · 타이머 · 되돌리기에 세션 id · 시작 시각이 필요하다(2026-10-28).
     service
       .from("cleaning_sessions")

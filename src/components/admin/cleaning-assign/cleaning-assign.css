@@ -238,8 +238,14 @@
 .adm .cas-tierp b { min-width: 96px; font-size: 15px; font-weight: 600; }
 .adm .cas-tierp span { flex: 1; font-size: 13px; color: #6b6878; }
 .adm .cas-table { display: flex; flex-direction: column; overflow-x: auto; }
-.adm .cas-trow { display: grid; grid-template-columns: 150px 92px 112px 84px 150px 84px 200px minmax(160px, 1fr); gap: 14px; align-items: center; min-height: 52px; min-width: 1100px; border-bottom: .5px solid #e4e3e9; }
+/* 열 합 = 132+88+140+150+76+108+76+140+120 = 1030 + 간격 12×8 = 1126px — 1280 화면 본문(약 1152px)에 가로 스크롤 없이 들어간다. min-width = 실제 합(줄 구분선이 끝까지). */
+.adm .cas-trow { display: grid; grid-template-columns: 132px 88px 140px 150px 76px 108px 76px 140px minmax(120px, 1fr); gap: 12px; align-items: center; min-height: 52px; min-width: 1126px; border-bottom: .5px solid #e4e3e9; }
 .adm .cas-trow.is-head { min-height: 36px; font-size: 12px; color: #6b6878; }
+/* 소속 지점 — 긴 지점 이름은 칸 안에서 말줄임(옆 칸으로 넘치지 않게) */
+.adm .cas-trow > .dd { min-width: 0; max-width: 100%; }
+.adm .cas-trow > .dd .dd__btn { max-width: 100%; min-width: 0; }
+.adm .cas-trow > .dd .dd__val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm .cas-trow > .cas-dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .cas-trow > b { font-size: 15px; font-weight: 600; }
 .adm .cas-trow .cas-dim { font-size: 13px; color: #6b6878; }
 .adm .cas-memo { height: 36px; width: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; box-shadow: inset 0 -.5px 0 #e4e3e9; font: inherit; font-size: 13px; color: #16141f; }
@@ -459,3 +465,22 @@
 /* en 1280 — 버튼 하나만 둘째 줄로 떨어지지 않게, 오른쪽 버튼 묶음이 통째로 줄을 넘긴다. */
 .adm .cas-bar__acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; row-gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
 .adm .cas-bar .cas-btn { flex: none; white-space: nowrap; }
+
+/* 근무 조건 표(0-J J3e) — 사람별 탭 위. 회사 기본 한 줄 + 지점마다 한 줄, 현장 · 사무 시각 */
+.adm .cas-wc { display: flex; flex-direction: column; margin-bottom: 22px; }
+.adm .cas-wc .cas-h { flex-wrap: wrap; }
+.adm .cas-wc__row { display: grid; grid-template-columns: minmax(160px, 240px) 190px 190px 44px; gap: 14px; align-items: center; min-height: 48px; border-bottom: .5px solid #e4e3e9; }
+.adm .cas-wc__row.is-head { min-height: 34px; font-size: 12px; color: #6b6878; }
+.adm .cas-wc__row > b { font-size: 14px; font-weight: 600; color: #16141f; }
+.adm .cas-wc__row > b small { margin-left: 6px; font-size: 12px; font-weight: 500; color: #6b6878; }
+.adm .cas-wc__cell { display: flex; align-items: center; gap: 4px; }
+.adm .cas-wc__cell .atp__trigger { font-family: inherit; font-weight: 500; font-variant-numeric: tabular-nums; }
+.adm .cas-wc__clear { width: 32px; height: 32px; }
+.adm .cas-wc__clear svg { width: 14px; height: 14px; }
+/* 사람별 처음 출근 시각 칸 — 시각 + 어디서 온 값인가 + 「회사 값 따르기」 */
+.adm .cas-start { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px 0; min-width: 0; }
+.adm .cas-start__line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.adm .cas-start__src { font-size: 12px; line-height: 1.35; color: #6b6878; }
+.adm .cas-start__src.is-person { color: #5b3cc4; font-weight: 600; }
+.adm .cas-start__follow { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: #5b3cc4; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
+.adm .cas-start__follow:disabled { opacity: .5; cursor: default; }

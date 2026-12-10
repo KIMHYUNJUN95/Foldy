@@ -1069,6 +1069,26 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
    운영 데이터 변경이라 사용자 허락이 있어야 한다. 넣은 뒤 1번 쿼리를 다시 돌려, 남은 사람이 모두 「시급 아님」이 맞는지 확인한다.
 4. **그 뒤에만 배포**: 앱 배포(main 푸시)는 1~3 이 끝난 뒤에 한다. 배포도 사용자 컨펌이 있어야 한다.
 
+## 0-J J3e — 처음 출근 시각 기본값을 근무 조건으로 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+새 표 `work_conditions` · 사람 소속 지점 칸 `memberships.home_site_id` · 지킴 트리거(`supabase/migrations/202612160101_j3e_work_conditions.sql`). **미리 채우기 없음**
+(사용자 2026-12-10). 새 앱은 이 표 · 칸을 읽으므로 **마이그레이션 → 배포** 순서(반대면 청소 배정 화면이 「표 없음」으로 오류). 자세한 규칙:
+`docs/engineering/17-appendix/17f-0J-roles.md` §5 「J3e 결과」.
+
+1. **적용 전 확인**: `scripts/dev/0j-j3e-apply-check.sql` 을 운영 SQL 편집기에서 돌린다(읽기만). `state = before` · `to_nine_list` · `to_nine_off_list` · `to_nine_self`
+   (+ `_members` 멤버 id) = 배포 뒤 9:45 → 9:00 으로 바뀌는 사람 — 사용자에게 보인다.
+2. **마이그레이션 적용**: 대시보드 SQL 편집기로 파일 그대로(한 거래 · `lock_timeout 5s`). 사용자 허락 뒤에만.
+3. **적용 후 확인**: 같은 확인을 다시. 기대 `state = after` · `table_exists` · `home_site_column` true · `work_condition_rows = 0` · `site_rows_other_org = 0` ·
+   `home_sites_set = 0` · `home_site_other_org = 0` · `rls_enabled = true` · `policies = 4` · `anon_privileges` 빈 값 · `authenticated_privileges = DELETE,INSERT,SELECT,UPDATE` ·
+   `home_site_fk` 에 `ON DELETE SET NULL (home_site_id)` · `guard_trigger` 켜짐 · `guard_function_exec` 빈 값.
+4. **배포**(main 푸시, 사용자 컨펌 뒤).
+5. **배포 직후 Haru 어드민이 근무 조건 · 소속 지점 · 사람별 시각을 넣기 전까지는 모두 9:00** — 대시보드 청소 배정 설정 › 사람별 탭 「근무 조건」 표(예: 현장 9:45) ·
+   사람별 줄 「소속 지점」 · 처음 출근 시각(사용자 할 일, 19 C).
+
+되돌리기(사고 때만): 앱을 먼저 이전 배포로 → `scripts/dev/0j-j3e-rollback.sql`(트리거 · 함수 · 소속 지점 칸 · 표 · 제약 지움 — 어드민이 넣은 근무 조건 · 소속 지점은 사라짐).
+로컬 시험(2026-12-10): before → 적용 → after → `scripts/dev/0j-j3e-guard-sim.sql`(끝에 rollback — 다른 회사 지점 23503 · memberships 직접 고치기 42501 · 트리거 42501 ·
+RLS) → 되돌리기 → 다시 적용, 모두 통과.
+
 ## Storage
 
 Active Supabase Storage buckets:

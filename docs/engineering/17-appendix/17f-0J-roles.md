@@ -117,6 +117,12 @@
   - 남은 빈 곳(J3 설계 때 결정): 사람에게 「소속 지점」 칸이 없다. 청소 배정 시작 시각은 지금 사람 → 역할(`defaultStartMinutes(role)` ·
     `src/lib/cleaning-assign/day-state.ts:97`)이고 사람별 바꾸기(`default_start_time`)가 이미 있다 → 사람 바꾸기 → (소속 지점 × 팀 종류) → (회사 기본 × 팀 종류)
     순서로 읽게 한다. 소속 지점 칸을 둘지, 회사 기본만으로 시작할지는 J3 에서 정한다. 로컬 시드에는 `attendance_sites` 가 0줄이라 실제 값 확인은 Haru 운영 읽기로.
+- **J3e 에서 만듦(2026-12-10, §5 「J3e 결과」 · 사용자 방향 2026-12-10)**: 표 `work_conditions`(회사 × 지점 null 허용 × `team_kind` → `first_start_time`) +
+  사람마다 **소속 지점**(`memberships.home_site_id`). 어드민 · 매니저가 회사 기본 · 지점마다 현장 · 사무 처음 출근 시각을 **직접** 넣는다 — **미리 채우기(백필) 없음**.
+  읽는 순서: 사람별 값 → 소속 지점 × 팀 종류 → 회사 기본 × 팀 종류 → 09:00(팀이 없으면 09:00). 정하는 곳: 대시보드 청소 배정 설정 › 사람별 탭 위 「근무 조건」 표 ·
+  사람별 줄 「소속 지점」(둘 다 `work_conditions.manage`).
+- **다음 기획(이번 범위 밖, 사용자 2026-12-10)**: 정한 처음 출근 시각보다 이른 출근 막기 — 시각 1분 전부터만 출근 버튼(근태). 근무 조건 표를 근태가 읽게 하는 일이라
+  근태 · 급여 영향(지각 · 조기 출근 판정)과 같이 기획한다. `docs/planning/19-open-tasks.md` 「다음 기획」.
 
 ## 4. Haru(고객 1번) 옮기기 — 단계로만 (J-D10, 2026-12-10)
 
@@ -259,7 +265,7 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   | 남긴 곳 | 이유 | 언제 |
   | --- | --- | --- |
   | 청소 배정 역할 이름표 · 직원 목록 짧은 이름표 · 모바일 멤버 상세 역할 고르기 | 표시만(권한 아님) | J6 이름 정리 |
-  | ★ 교육 담당 기본값(현장 관리자) · ★ 청소 처음 출근 시각(`LATE_START_ROLES`) — `isHourlyRole` 은 J3d 에서 지움(고용 형태로) | 깨끗한 짝 없음(§5 「J3d 결과」) | 근무 조건(§3-5) · J6 |
+  | ★ 교육 담당 기본값(현장 관리자) — `isHourlyRole` 은 J3d 에서 지움(고용 형태로) · 청소 처음 출근 시각(`LATE_START_ROLES`)은 **J3e 에서 지움**(근무 조건으로) | 깨끗한 짝 없음(§5 「J3d 결과」) | J6 |
   | 결정 6 기본값(`defaultEmploymentTypeForRole` — 이력 줄 없을 때 아르바이트 → 시급) | 기본값 한 곳 | J6(역할이 사라질 때) |
   | 공지 대상 역할(`target_roles` · 알림 만들기 · 공지 사진 읽기 — 세 곳에 「읽기 권한 — J4」 주석) · 관리자 공지 대상 값 검사 · 작성기 칩 | 대상 모델 | J4 |
   | DB: `organizations` 수정 정책 owner 역할 전용(202612090108) · 발주 처리 트리거의 `has_org_role` | 역할 직접 보는 RLS · 트리거 | J4 |
@@ -334,14 +340,58 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   비교표에서 「직원」으로 빠짐). 이력 줄이 있는 사람은 역할과 상관없이 그 줄대로(예: 역할 아르바이트인데 정직원 줄 → 연차 대상). 달 중간에 계약이 바뀌면 그 휴가 시작일 ·
   일한 날로 갈린다. ★ 운영(고객 1번)에서 「리더인데 이력 줄 없는 사람」 수를 적용 전에 세고, 시급이 맞으면 이력 줄을 넣는다(데이터 변경 — 사용자 허락).
 - **남긴 것(★ 깨끗한 짝 없음)**:
-  - ★ **처음 출근 시각 기본값**(9:45 / 9:00, `src/lib/cleaning-assign/day-state.ts` `LATE_START_ROLES`) — §3-3 「고용 형태에서 시각을 읽지 않는다」 · 근무 조건 표(§3-5)가 아직 없다.
-    근무 조건 표(현장 × 팀 종류)가 생기면 그 값으로 옮긴다. 사람별 바꾸기는 그대로.
+  - ~~★ **처음 출근 시각 기본값**(9:45 / 9:00, `LATE_START_ROLES`)~~ → **J3e 에서 해결**(근무 조건 표, 아래 「J3e 결과」). 사람별 바꾸기는 그대로.
   - ★ **교육 담당 기본값**(`data.ts` `isTrainer` · `assign-settings.tsx` 스위치 2곳 — 현장 관리자 역할은 늘 교육 담당) — 고용 형태 · 팀 종류와 짝이 없고, 「매니저 단계 ∧ 현장 팀」은
     고객 1번 현장 관리자가 어드민 단계로 옮겨져 맞지 않는다. 제안: 역할 기본값을 지우고 그 사람들의 `cleaning_staff_profiles.trainer` 를 켜 두는 데이터 옮기기(사용자 허락) — J6 과 같이.
   - DB 함수 `set_annual_leave_baseline_atomic` 안의 역할 제외(`part_time_staff` · `staff`)는 앱이 부르지 않는다(타입만) — J6 정리 때 지운다.
   - 직원 목록 「파트」 묶음(`directory-view.tsx`)은 표시만 — J5 · J6.
 - 지운 것: `hourlyRoles` · `isHourlyRole`(`src/config/roles.ts`) · `isLeaveHourlyRole`. 지킴이 `j3d-employment-type.test.ts`(src 에 세 이름 0 · 기본값 한 곳) ·
   `j3c-role-literal-guard.test.ts` 개수: `roles.ts` 3 → 2 · `day-state.ts` +1(★ 출근 시각) · `employment-type.ts` +1(결정 6 기본값) · `assign-settings.tsx` 2 · `data.ts` 1 그대로(★ 교육 담당).
+
+### J3e 결과 (2026-12-10) — 처음 출근 시각 기본값을 역할에서 근무 조건으로
+
+- **사용자 결정(2026-12-10, 처음 안에서 바꿈)**: ① 어드민 · 매니저가 지점마다 직접 정한다 ② 사람마다 소속 지점 ③ **미리 채우기 없음** — 회사 기본 · 사람별 값을
+  마이그레이션이 넣지 않는다. 배포 직후엔 모두 9:00 이고 Haru 어드민이 배포 뒤 넣는다 ④ 사람별 칸에 「회사 값 따르기」(사람별 값 비우기) · 「… 따르는 중」 표시
+  ⑤ 정한 시각보다 이른 출근 막기는 다음 기획(§3-5).
+- **표** `work_conditions`(마이그레이션 `202612160101_j3e_work_conditions.sql`): `organization_id` · `site_id`(null = 회사 기본) · `team_kind`(field · office) ·
+  `first_start_time` · `updated_at` · `updated_by`. 유일: 회사 기본 줄 (회사, 팀 종류) where 지점 없음 · 지점 줄 (회사, 지점, 팀 종류) where 지점 있음.
+  지점은 **같은 회사 것만** — `attendance_sites` 에 unique (organization_id, id) 를 더하고 복합 외래 키(지점 지우면 그 줄도 지움).
+  RLS: 읽기 = 그 회사 활성 멤버 · 플랫폼 접근(G3), 넣기 · 고치기 · 지우기 = `has_capability(…, 'work_conditions.manage')`. 권한: anon 없음 · authenticated 는
+  select · insert · update · delete 만(TRUNCATE 없음).
+- **소속 지점** `memberships.home_site_id`(빈 칸 허용): 복합 외래 키 `(organization_id, home_site_id)` → `attendance_sites (organization_id, id)` — 같은 회사 지점만,
+  지점을 지우면 **그 칸만** 비운다(`on delete set null (home_site_id)`, 멤버십은 남음). 바꾸기는 서버 액션 `saveMemberHomeSite`(서비스 키)뿐.
+  **지킴 트리거** `memberships_guard_home_site`(before insert · update of home_site_id): 로그인 사용자(`authenticated` · `anon`)는 `work_conditions.manage` 가 있어야
+  바꿀 수 있고 아니면 42501. 서비스 키 · 마이그레이션(`postgres`) · 외래 키 동작은 통과.
+  - memberships 쓰기 길 점검(2026-12-10): RLS 정책은 읽기만, `anon` · `authenticated` 는 SELECT 권한만 — 화면 · 브라우저에서 직접 못 고친다. 앱 쓰기는 서비스 키
+    두 곳(`src/app/admin/settings/actions.ts` 대표 멤버십 upsert · `src/app/account/actions.ts` 탈퇴 `status`)과 SECURITY DEFINER RPC(`apply_membership_change` ·
+    `join_organization_with_invite_code`, service_role 만 실행)뿐이고 셋 다 `home_site_id` 를 건드리지 않는다. 트리거는 나중에 권한이 열려도 막는 이중 잠금.
+- **읽는 순서(한 곳 `src/lib/work-conditions.ts` `resolveFirstStart`)**: ① 사람별 값(`cleaning_staff_profiles.default_start_time`, 배정 담당마다) →
+  ② 소속 지점 × 그 사람 팀 종류 → ③ 회사 기본 × 팀 종류 → ④ 09:00. 팀 없음 → 09:00. 어디서 온 값인지(`person` · `site` · `company` · `default`)도 돌려준다.
+  근무 조건은 회사당 한 번 읽고(`loadWorkConditions`) 사람의 팀 종류 · 소속 지점은 `loadMemberWorkContexts` — **읽기 실패는 던진다**(09:00 으로 조용히 내려가지 않는다).
+  빈 새 회사(줄 0) → 누구든 09:00. 쓰는 곳: 하루 판 · 월 제안 · 설정 사람별 탭 · 사람 패널 · 내 시프트 · 오늘 화면.
+  배정 담당이 없는 자리(내 시프트 · 오늘 화면에서 그날 배정이 없을 때)는 ① 이 없어 ② 부터. 하루 판의 「목록 밖 사람」(현장 목록에 없는데 신청 · 배정이 있는 사람)은 보는
+  사람이 배정 담당이라 ① 부터 — 팀 종류 · 소속 지점은 그 사람 멤버십(상태 무관)에서 읽는다(예전엔 역할을 아르바이트로 가정해 9:45).
+- **정하는 곳**: 대시보드 청소 배정 설정 › 사람별 탭 위 「근무 조건 — 처음 출근 시각」 표 — 회사 기본 한 줄 + 지점마다 한 줄(활성 지점 · 값이 남은 비활성 지점),
+  현장 · 사무 칸(공용 `AdminTimePicker`) · 칸마다 지우기(×) · 지점 줄 지우기. 사용 안 하는 지점 줄은 시각을 못 고치고 지우기만, 저장 중에는 표 · 사람별 줄의 선택기 · 버튼이 모두 막힌다. 사람별 줄: 「소속 지점」(공용 `AdmDropdown`) · 처음 출근 시각 아래 작은 줄에 「사람별」 +
+  「회사 값 따르기」(사람별 값 null) 또는 「지점 / 회사 / 기본 9:00 따르는 중」. 표 · 소속 지점은 `work_conditions.manage` 가 있을 때만 보이고 고칠 수 있으며
+  서버 액션(`src/app/admin/cleaning-assign/work-condition-actions.ts` `saveWorkCondition` · `deleteSiteWorkConditions` · `saveMemberHomeSite`)이 다시 보고 없으면
+  `forbidden`. 사람별 시각은 그대로 배정 권한(`saveStaffProfile`). 분이 60 이상인 시각은 어디서나 거절(`timeToMinutes`). 바꾸면 설정 기록
+  (`cleaning_assign_setting_logs` 의 `changes` jsonb 안 `area` 키 = `work_conditions` · `home_site`)을 남긴다.
+- **전 → 후(배포 직후, 어드민이 넣기 전)**: 예전 = 사람별 값 ?? 역할(아르바이트 · 스태프 9:45, 그 밖 9:00 · 목록 밖 9:45). 새 = 사람별 값 ?? 지점 ?? 회사 ?? 9:00
+  → 표가 비어 있으므로 **사람별 값이 없는 아르바이트 · 스태프 · 목록 밖 사람은 9:45 → 9:00**. 사람별 값이 있는 사람은 그대로. 수와 멤버 id(나간 사람 · 목록 밖 포함)는
+  `scripts/dev/0j-j3e-apply-check.sql` 의 `to_nine_list` · `to_nine_off_list` · `to_nine_self` 로 적용 전에 본다 — 로컬 2 · 0 · 2.
+  ★ Haru 어드민이 배포 직후 근무 조건(예: 현장 9:45) · 소속 지점 · 필요한 사람별 시각을 넣는다(사용자 할 일, 19).
+- ★ 「팀 없음」은 드물다 — `memberships_default_team` 트리거가 멤버를 넣을 때 팀을 채운다(시뮬레이션은 넣은 뒤 비워서 시험).
+- **시험**: `j3e-work-conditions.test.ts`(4단계 + 어디서 온 값 · 빈 회사 09:00 · 분 60 이상 거절 · 읽기 실패 던짐 · 역할 출근 시각 지킴이 · 마이그레이션 —
+  소속 지점 외래 키 · 지킴 트리거 · 미리 채우기 없음 · 권한 · 거래) · `j3e-work-conditions-action.test.ts`(세 액션 권한 없음 `forbidden` · 분 60 이상 · 다른 회사 지점 ·
+  사용 안 하는 지점 invalid · 넣기 / 고치기 / 지우기 · 설정 기록 · 소속 지점 · 「회사 값 따르기」 = null 저장). `j3c-role-literal-guard.test.ts` 에서 `day-state.ts` 줄을 지움.
+- **로컬 시뮬레이션** `scripts/dev/0j-j3e-guard-sim.sql`(끝에 rollback, 결과 2026-12-10 모두 기대대로): 다른 회사 지점 → 23503(근무 조건 · 소속 지점 둘 다) ·
+  중복 → 23505 · 지점 지우면 근무 조건 줄 지움 · 소속 지점 빈 칸 · 멤버십은 남음 · 로그인 스태프 · 매니저가 memberships 직접 고치기 → 42501(권한 없음) ·
+  권한을 잠깐 열어도 스태프가 자기 · 남의 소속 지점 → 트리거 42501 · 어드민 → 1줄 · 근무 조건 RLS(스태프 읽기만 · 매니저 고치기 · 다른 회사 0 · anon 거부).
+  되돌리기 `0j-j3e-rollback.sql`(앱 먼저 되돌림 → 트리거 · 함수 · 소속 지점 칸 · 표 지움 — 어드민이 넣은 근무 조건 · 소속 지점은 사라짐, 사람별 시각은 남음).
+- **운영 순서**(07 「0-J J3e」): 확인(before — `to_nine_*` 수 · 멤버 id 를 사용자에게) → 마이그레이션 → 확인(after — 표 · 칸 · RLS · 권한 · 외래 키 · 트리거) → 배포 →
+  Haru 어드민이 근무 조건 · 소속 지점 · 사람별 시각 입력(그 전까지는 모두 9:00).
+- 그대로 둔 것: 교육 담당 기본값(J6) · 현장 모드 · 현장 업무 역할 표 · 근태 출근 판정(이른 출근 막기는 다음 기획).
 
 ## 6. 남은 결정 (사용자)
 

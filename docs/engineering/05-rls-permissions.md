@@ -1805,6 +1805,25 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
   (권한 키 없음 — 2026-11-12 에 `admin_web.access` 로 옮김, 위 「reservation_internal_notes」), 저장소(`storage.objects`) 업로드 규칙.
 - 검증: 운영에서 리더에게 `board.manage` · `attendance.settings` 부여 + `cleaning.work` 차단 → 그 사람 흉내로 true · true · false 확인 후 rollback.
 
+## 2026-12-10 `work_conditions` — 근무 조건 RLS (0-J J3e, `202612160101_j3e_work_conditions.sql`)
+
+- 읽기(select, authenticated): 그 회사 활성 멤버(`current_user_active_organization_ids()`) ∨ 플랫폼 접근(`platform_access_organization_ids()`, G3).
+- 넣기 · 고치기 · 지우기: `has_capability(organization_id, auth.uid(), 'work_conditions.manage')` — 어드민 · 매니저 단계. 정책 4개.
+- 권한: `public` · `anon` 없음, `authenticated` 는 select · insert · update · delete 만(TRUNCATE · REFERENCES · TRIGGER 없음). `service_role` 은 기본 권한(default privileges)으로
+  TRUNCATE · REFERENCES · TRIGGER 까지 모두 가진다(로컬 조회 2026-12-10) — 마이그레이션에서 거두지 않는다. 서비스 키 표의 TRUNCATE 회수는 따로 묶은 후보 「표 TRUNCATE 회수」(아래 「2026-12-10 0-J J2 — 단계 채우기 · `memberships` 쓰기 권한」 끝
+  참고 — 같은 허용이 남은 공개 표 36개, 보안 남은 작업 후보).
+- 지점(`site_id`)은 같은 회사 것만 — 복합 외래 키라 다른 회사 지점 id 를 넣으면 DB 가 막는다(RLS 와 따로).
+- 앱 쓰기는 서버 액션(service-role, `src/app/admin/cleaning-assign/work-condition-actions.ts`) `saveWorkCondition` · `deleteSiteWorkConditions` — `session.capabilities` 에
+  `work_conditions.manage` 가 없으면 `forbidden`. 표는 같은 키가 있을 때만 보인다. 지점은 같은 회사 · 사용 중인 것만(서버 확인 + 외래 키).
+- **소속 지점 `memberships.home_site_id`**: 복합 외래 키로 같은 회사 지점만(지점 지우면 그 칸만 null). 바꾸기는 서버 액션 `saveMemberHomeSite`(`work_conditions.manage`)뿐.
+  지킴 트리거 `memberships_guard_home_site`(SECURITY DEFINER 아님 · search_path '' · 함수 실행 권한 public/anon/authenticated 회수): `authenticated` · `anon` 이 이 칸을
+  바꾸려면 `has_capability(organization_id, auth.uid(), 'work_conditions.manage')` 가 있어야 하고 아니면 42501. service_role · postgres · 외래 키 동작은 통과.
+- memberships 쓰기 길 점검(2026-12-10): RLS 정책은 읽기만, `anon` · `authenticated` 는 SELECT 권한만. 앱 쓰기는 서비스 키 두 곳(`src/app/admin/settings/actions.ts` 대표 멤버십 upsert ·
+  `src/app/account/actions.ts` 탈퇴)과 SECURITY DEFINER RPC(`apply_membership_change` · `join_organization_with_invite_code`, service_role 만 실행) — 넷 다 `home_site_id` 를 건드리지 않음.
+  트리거는 권한이 나중에 열려도 막는 이중 잠금.
+- 로컬 시험 `scripts/dev/0j-j3e-guard-sim.sql`(rollback): 다른 회사 지점 23503(두 표) · 로그인 스태프 · 매니저가 memberships 직접 고치기 42501 · 권한을 잠깐 열어도 스태프는 트리거 42501 ·
+  어드민 1줄 · 근무 조건 스태프 읽기 2 · 넣기 막힘 · 고치기 0줄, 매니저 고치기 1, 다른 회사 멤버 읽기 0, anon `permission denied`.
+
 ## 2026-10-22 저장소 사진 규칙 — 아르바이트 제외 없앰 (마이그레이션 `202610220001_storage_images_per_person.sql`, 운영 적용)
 
 - **버그:** 수리 · 분실물 · 주문 요청 사진(`request-images` 의 `lost-items` · `lost-found-handling` · `maintenance-reports` · `maintenance-resolutions` ·

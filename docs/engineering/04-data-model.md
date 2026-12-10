@@ -2445,13 +2445,27 @@ RLS: 본인 읽기만, 쓰기는 서버. 함수 `claim_due_task_report_schedules
 | `cleaning_assign_settings` | 담당(owner) × 1, PK `(organization_id, owner_id)` | `rules jsonb`(제안 규칙 켜기 · 순서, 키는 `src/lib/cleaning-assign/rules.ts`) · `flag_threshold`(월 비교표 기준 %, 기본 25) |
 | `cleaning_assign_setting_logs` | 설정 변경 한 번 | `changes jsonb`(area rules/fixed/staff/room) · `actor_id` |
 | `cleaning_fixed_staff` | 담당 × 건물 × 사람(PK) | `tier`(1~9순위) · `position` |
-| `cleaning_staff_profiles` | 담당 × 사람, PK `(organization_id, owner_id, user_id)` — 메인 건물은 owner = user = 본인 줄 | `priority`(우선 배정) · `trainee` · `trainee_check_at`(처음 6, 「계속 견습」이면 +2) · `trainer` · `default_start_time` · `memo`(비공개, ≤200) · `main_properties text[]`(하루 보기 기본 필터) |
+| `cleaning_staff_profiles` | 담당 × 사람, PK `(organization_id, owner_id, user_id)` — 메인 건물은 owner = user = 본인 줄 | `priority`(우선 배정) · `trainee` · `trainee_check_at`(처음 6, 「계속 견습」이면 +2) · `trainer` · `default_start_time`(비면 근무 조건 `work_conditions` 의 소속 지점 → 회사 값, 팀 종류별 — 0-J J3e) · `memo`(비공개, ≤200) · `main_properties text[]`(하루 보기 기본 필터) |
 | `cleaning_room_settings` | 담당 × 방 | `usual_headcount`(1~5, 큰 방 2). 1이면 줄을 지운다 |
 
 - 삭제는 하드 삭제(신청 취소 · 배정 빼기). 권한 키 `cleaning.assign` 의 DB 사본도 같은 마이그레이션.
 - **2026-10-22 설정은 담당마다(202610220005):** 설정 네 표(`cleaning_assign_settings` · `cleaning_fixed_staff` · `cleaning_staff_profiles` · `cleaning_room_settings`)에
   `owner_id uuid not null → auth.users`(설정한 배정 담당)를 넣고 PK 에 더했다. 읽기 · 쓰기는 모두 `owner_id = 로그인한 사람`.
   알바 화면은 배정 줄의 `created_by` 를 owner 로 쓴다. 배정 · 신청 · 미룸 표는 그대로 조직 공용. 기존 줄은 `updated_by`(없으면 본인) 것으로 옮김.
+
+## 2026-12-10 `work_conditions` — 근무 조건(처음 출근 시각) (0-J J3e, `202612160101_j3e_work_conditions.sql`)
+
+| 표 | 한 줄 | 칸 |
+| --- | --- | --- |
+| `work_conditions` | 회사 × 지점(null = 회사 기본) × 팀 종류 | `organization_id` → organizations(cascade) · `site_id` null 허용 → `attendance_sites`(같은 회사만 — 복합 외래 키 `(organization_id, site_id)` → `(organization_id, id)`, cascade) · `team_kind`(`field` · `office`) · `first_start_time time` · `updated_at` · `updated_by` → auth.users(set null) |
+
+- 유일: `(organization_id, team_kind) where site_id is null` · `(organization_id, site_id, team_kind) where site_id is not null`(부분 유일 — 앱은 읽고 고치거나 넣는다).
+- `attendance_sites` 에 unique `(organization_id, id)` 를 더했다(복합 외래 키용).
+- `memberships.home_site_id`(빈 칸 허용, 새 칸): 사람 소속 지점 — 복합 외래 키 `(organization_id, home_site_id)` → `attendance_sites (organization_id, id)`
+  `on delete set null (home_site_id)`(지점 지우면 그 칸만 비움) · 색인 `memberships_home_site_idx`. 지킴 트리거 `memberships_guard_home_site` — 로그인 사용자는 `work_conditions.manage` 가 있어야 바꿈.
+- 청소 처음 출근 시각 = `cleaning_staff_profiles.default_start_time`(배정 담당마다) → 소속 지점 × 팀 종류(`memberships.team_id → teams.kind`) → 회사 기본 × 팀 종류 → 09:00
+  (`src/lib/work-conditions.ts` `resolveFirstStart`, 어디서 온 값인지 함께). **미리 채우기 없음** — 어드민 · 매니저가 넣기 전까지 모두 09:00(17f §5 「J3e 결과」).
+- 설정 기록 `cleaning_assign_setting_logs` 의 `changes`(jsonb) 안 `area` 키에 `work_conditions` · `home_site` 값이 더해진다(칸이 아니라 jsonb 키 — 스키마 변경 없음).
 
 ## 2026-10-22 `cleaning_reassign_rooms` — 배정 담당 한 번에 옮기기
 

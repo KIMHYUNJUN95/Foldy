@@ -5932,6 +5932,7 @@ export type Database = {
         Row: {
           attendance_payroll_admin: boolean
           created_at: string
+          home_site_id: string | null
           id: string
           joined_at: string | null
           leave_approver_role: string | null
@@ -5947,6 +5948,7 @@ export type Database = {
         Insert: {
           attendance_payroll_admin?: boolean
           created_at?: string
+          home_site_id?: string | null
           id?: string
           joined_at?: string | null
           leave_approver_role?: string | null
@@ -5962,6 +5964,7 @@ export type Database = {
         Update: {
           attendance_payroll_admin?: boolean
           created_at?: string
+          home_site_id?: string | null
           id?: string
           joined_at?: string | null
           leave_approver_role?: string | null
@@ -5975,6 +5978,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "memberships_home_site_same_org_fkey"
+            columns: ["organization_id", "home_site_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_sites"
+            referencedColumns: ["organization_id", "id"]
+          },
           {
             foreignKeyName: "memberships_organization_id_fkey"
             columns: ["organization_id"]
@@ -9188,6 +9198,52 @@ export type Database = {
           organization_id?: string
         }
         Relationships: []
+      }
+      /** 0-J J3e — 회사 근무 조건(팀 종류 × 지점). site_id null = 회사 기본 줄. 지금은 청소 「처음 출근 시각」만. */
+      work_conditions: {
+        Row: {
+          first_start_time: string
+          id: string
+          organization_id: string
+          site_id: string | null
+          team_kind: Database["public"]["Enums"]["team_kind"]
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          first_start_time: string
+          id?: string
+          organization_id: string
+          site_id?: string | null
+          team_kind: Database["public"]["Enums"]["team_kind"]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          first_start_time?: string
+          id?: string
+          organization_id?: string
+          site_id?: string | null
+          team_kind?: Database["public"]["Enums"]["team_kind"]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_conditions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_conditions_site_same_org_fkey"
+            columns: ["organization_id", "site_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_sites"
+            referencedColumns: ["organization_id", "id"]
+          },
+        ]
       }
     }
     Views: {

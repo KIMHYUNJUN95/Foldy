@@ -244,6 +244,25 @@ export type CleaningAssignCopy = {
   colName: string;
   colRole: string;
   colStart: string;
+  wcTitle: string; // 근무 조건 표 제목(0-J J3e)
+  wcSub: string;
+  wcColPlace: string; // 「적용 범위」 열
+  wcColField: string;
+  wcColOffice: string;
+  wcColActions: string;
+  wcCompanyRow: string; // 「회사 기본」 줄
+  wcUnset: string; // 시각 없는 칸
+  wcClear: string; // {label} 시각 지우기
+  wcDeleteRow: string; // {site} 줄 지우기
+  wcInactive: string; // 사용 안 하는 지점 표시
+  colHomeSite: string; // 「소속 지점」 열
+  homeSiteNone: string;
+  followCompany: string; // 「회사 값 따르기」 — 사람별 시각 비우기
+  sourcePerson: string;
+  sourceSite: string;
+  sourceCompany: string;
+  sourceDefault: string;
+  followingSource: string; // {source} 따르는 중
   colPriority: string;
   colTrainee: string;
   colTrainer: string;
@@ -791,6 +810,25 @@ const ko: CleaningAssignCopy = {
   colName: "이름",
   colRole: "구분",
   colStart: "기본 출근",
+  wcTitle: "근무 조건 — 처음 출근 시각",
+  wcSub: "사람별 시각이 없으면 소속 지점 → 회사 기본 순서로 그 사람 팀 종류(현장 · 사무)의 시각을 씁니다. 아무것도 없으면 9:00.",
+  wcColPlace: "적용 범위",
+  wcColField: "현장",
+  wcColOffice: "사무",
+  wcColActions: "관리",
+  wcCompanyRow: "회사 기본",
+  wcUnset: "정하지 않음",
+  wcClear: "{label} 시각 지우기",
+  wcDeleteRow: "{site} 줄 지우기",
+  wcInactive: "사용 안 함",
+  colHomeSite: "소속 지점",
+  homeSiteNone: "지점 없음",
+  followCompany: "회사 값 따르기",
+  sourcePerson: "사람별",
+  sourceSite: "지점",
+  sourceCompany: "회사",
+  sourceDefault: "기본 9:00",
+  followingSource: "{source} 따르는 중",
   colPriority: "우선 배정",
   colTrainee: "견습",
   colTrainer: "견습 담당",
@@ -1322,6 +1360,25 @@ const ja: CleaningAssignCopy = {
   colName: "名前",
   colRole: "区分",
   colStart: "基本の出勤",
+  wcTitle: "勤務条件 — 最初の出勤時刻",
+  wcSub: "個人の時刻がなければ、所属拠点 → 会社の基本の順に、その人のチームの種類（現場・事務）の時刻を使います。どれもなければ9:00。",
+  wcColPlace: "適用範囲",
+  wcColField: "現場",
+  wcColOffice: "事務",
+  wcColActions: "操作",
+  wcCompanyRow: "会社の基本",
+  wcUnset: "未設定",
+  wcClear: "{label}の時刻を消す",
+  wcDeleteRow: "{site}の行を削除",
+  wcInactive: "使用停止",
+  colHomeSite: "所属拠点",
+  homeSiteNone: "拠点なし",
+  followCompany: "会社の値に従う",
+  sourcePerson: "個人",
+  sourceSite: "拠点",
+  sourceCompany: "会社",
+  sourceDefault: "基本 9:00",
+  followingSource: "{source}に従っています",
   colPriority: "優先割り当て",
   colTrainee: "見習い",
   colTrainer: "見習い担当",
@@ -1853,6 +1910,25 @@ const en: CleaningAssignCopy = {
   colName: "Name",
   colRole: "Type",
   colStart: "Default start",
+  wcTitle: "Work conditions — first start time",
+  wcSub: "When a person has no own time, the home site's time for their team type (field · office) is used, then the company default. Nothing set: 9:00.",
+  wcColPlace: "Applies to",
+  wcColField: "Field",
+  wcColOffice: "Office",
+  wcColActions: "Actions",
+  wcCompanyRow: "Company default",
+  wcUnset: "Not set",
+  wcClear: "Clear {label} time",
+  wcDeleteRow: "Remove {site} row",
+  wcInactive: "Inactive",
+  colHomeSite: "Home site",
+  homeSiteNone: "No site",
+  followCompany: "Use company value",
+  sourcePerson: "Personal",
+  sourceSite: "Site",
+  sourceCompany: "Company",
+  sourceDefault: "Default 9:00",
+  followingSource: "Following {source}",
   colPriority: "Priority",
   colTrainee: "Trainee",
   colTrainer: "Trainer",

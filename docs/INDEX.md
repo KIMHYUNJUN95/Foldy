@@ -89,6 +89,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [CLAUDE.md Rules — Detail](./planning/21-claude-rules-detail.md) | Active | Full wording of the project rules; root `CLAUDE.md` is the short version (2026-11-15) |
 | [PMS Productization — Workflow · Tracker](./planning/22-pms-productization-workflow.md) | 진행 중 | Per-stage workflow (design → confirm → implement → review → two-org test → commit), done/open checklist for stages 0~6, open decisions K1~K4 |
 | [Mobile Native — React Native (Expo) Decision](./planning/23-mobile-native-rn-decision.md) | 결정 · 시작 전 | Staff mobile app rebuilt in RN/Expo after PMS stage-0 check; scope, timing R0~R5, libraries, API layer, what changes in 17/19/22 (2026-12-08) |
+| [Notification Batch — Plan · Schedule · Workflow](./planning/24-notification-batch-plan.md) | 기획 · 구현 전 | 알림 일괄 구현 추천안(직접 만든 엔진 + 웹 푸시/Expo 푸시 · 따라가기 · 근무 중 먼저 · 확인 → 다음 사람 · 아침 요약) · 우선순위 목록 · 단계 N0~N6 · 결정 대기 (2026-12-10) |
 | [Self Check-in PRD](./product/44-self-checkin-prd.md) | Draft | Requirements (FR/NFR), personas, journeys, KPIs, risks, acceptance criteria |
 | [Self Check-in Staff Call](./product/46-self-checkin-staff-call.md) | Living | Tablet ↔ staff call on demand — decisions, states, API contract, LiveKit tokens, screens |
 | [Guest Messaging](./product/47-guest-messaging.md) | Living — 1~6단계 배포(2026-11-13) | OTA guest messages via Beds24 (webhook-first, credit budget, channel adapter), auto messages, waiting-time display, usage view, building info card, message → task |

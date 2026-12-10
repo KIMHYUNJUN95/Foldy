@@ -318,6 +318,8 @@ Notes:
   instances for the active task window, then evaluates deadlines. Because there is no actor, the
   task's author is intentionally reminded about their own deadline.
 
+> **2026-12-10:** 알림 일괄 구현 계획(엔진 · 웹 푸시 · Expo 푸시 · 따라가기 · 근무 중 먼저 · 확인 → 다음 사람 · 설정 · 아침 요약)은 `docs/planning/24-notification-batch-plan.md` 가 기준이다. 아래 상태표는 2026-06 기준 기록이며, 지금 나가는 앱 안 알림 16종 · 없는 것 목록은 24 §2 를 본다.
+
 ## Implementation Status Summary (as of 2026-06-24)
 
 | Event | Status |

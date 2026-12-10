@@ -51,6 +51,15 @@ Important:
 
 같은 때 `automation.manage` · `cleaning.assign_swap` · `property_room_manage` 에 어드민 기본이 붙었다(예전엔 개발자만).
 
+### 0-J J1 새 권한 키 (2026-12-10 · 커밋 전)
+
+| 키 | 하는 일 | 기본 |
+| --- | --- | --- |
+| `work_conditions.manage` | 근무 조건(지점 × 근무 유형별 시작 시각 등, 17f §3-5) 정하기 — J3 에서 씀, 지금 막는 곳 없음 | 어드민 · 오피스 · CS · 현장 관리자(단계로는 어드민 · 매니저). 개인 부여 · 막기 없음 |
+
+사람별 권한 화면(대시보드 · 모바일)의 **「근태」 묶음에 이 키가 한 줄 새로 보인다**(`src/config/capability-groups.ts` · 이름 · 설명 ko · ja · en).
+단계 표(`capability_tiers`)와 판정 `has_tier_capability` 는 DB 에 덧붙이기만 했다 — 지금 판정은 그대로 `has_capability`(`docs/engineering/05-rls-permissions.md` 「0-J J1」).
+
 **G-D8(2026-12-09)**: 어드민(코드 owner · senior_managing_director)은 자기 회사에서 모든 권한 키를 기본으로 갖는다. 예외는 `suggestion.manage_any` 하나(개인 부여만). 새 키를 만들 때는 어드민 두 역할을 기본에 넣는다(`board.moderate` 도 전무를 명시).
 
 ### 화면 표시 이름 · 급여 구분 (2026-10-21 역할 정리 — 현재 기준)

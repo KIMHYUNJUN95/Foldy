@@ -14,6 +14,7 @@ export const CAPABILITY_GROUPS = [
       "attendance.manage",
       "attendance.correction_takeover",
       "attendance.settings",
+      "work_conditions.manage",
       "payroll.view",
       "payroll.manage",
       "payroll.approve",

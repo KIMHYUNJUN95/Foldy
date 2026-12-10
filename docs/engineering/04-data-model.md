@@ -3131,3 +3131,19 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **언어 저장 = 세 칸씩(jsonb 아님)**: 지원 언어가 ko · ja · en 고정이라 세 언어가 다 있다는 보장을 DB 가 NOT NULL · 빈 글 CHECK 로 하고, `database.ts` 에 칸마다 타입이 생기며 JSON 모양이 어긋날 일이 없다. 언어를 늘리면 마이그레이션 한 번.
 - 회사 공지(`announcements`)는 그대로 — 「모든 회사」 갈래는 코드 · DB 어디에도 남아 있지 않다(G2 에서 정리됨, 17e G4 DB).
 - 자세한 권한은 `05-rls-permissions.md` 「0-G G4」.
+
+## 2026-12-10 0-J J1 — 단계(어드민 · 매니저 · 스태프) DB 확장 (`202612120101`, 커밋 전 · 로컬만 적용)
+
+설계: `docs/engineering/17-appendix/17f-0J-roles.md` §3-1 · §3-2 · §5 J1(J-D10 — 권한은 단계 하나로만, 묶음 · 개인 부여 · 막기 없음). **덧붙이기만 — 지금 판정은 그대로.**
+
+- 새 enum **`org_tier`** = `admin` · `manager` · `staff`(제품 공통 고정 3단계).
+- **`memberships.tier`**(`org_tier`, **null 허용 · 기본값 없음 · 채우지 않음**) — Haru 채우기는 J2(사람마다 전 → 후 차이 목록 확인 뒤), 판정 전환은 J3 · J4.
+- 새 표 **`capability_tiers(capability text, tier org_tier)`** — 기본 키 (capability, tier), **회사 칸 없음**(같은 단계면 어느 회사든 권한이 같다).
+  시드 = `src/config/capabilities.ts` `TIER_CAPABILITIES`: 어드민 56(모든 키) · 매니저 31 · 스태프 1(`cleaning.work`), 88줄. 시드는 표를 비우고 다시 넣는다.
+- 새 권한 키 **`work_conditions.manage`**(근무 조건 정하기 — 17f §3-5): `capability_policies`(개인 부여 · 막기 false) · `capability_roles`(대표 · 전무 · 오피스 · CS · 현장 관리자)에도
+  등록 — 옛 판정과 새 판정의 키 목록이 같게. 아직 쓰는 화면 · 정책은 없다.
+- 새 함수 **`has_tier_capability(p_org uuid, p_user uuid, p_key text) → boolean`** — 활성 멤버십의 단계 → `capability_tiers` 만 본다(개인 부여 · 막기 무시).
+  단계 null · 비활성 · 다른 회사 = 거짓, 활성 운영자 + 그 회사 활성 멤버 = 모든 키(G-D1, `has_capability` 와 같음). `has_capability` 는 바꾸지 않았다.
+- `attendance_payroll_admin` · `leave_approver_role` 은 그대로(J6 삭제 — 쓰는 곳 조사는 17f §5).
+- 자세한 권한은 `05-rls-permissions.md` 「0-J J1」.
+

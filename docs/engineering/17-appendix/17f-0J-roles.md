@@ -104,6 +104,18 @@
 - 정하는 사람: 어드민 · 매니저(새 권한 키 `work_conditions.manage` — 어드민 · 매니저 단계에 있음, §3-1).
 - 청소 배정 시작 시각은 이 값을 읽는다. Haru 는 지금 값(아르바이트 9:45 · 그 밖 9:00)을 같은 결과가 나오게 지점 · 근무 유형 값으로 옮긴다.
 - 지점이 무엇인지(건물 묶음 · 근태 사이트 `attendance_sites` · 새 표)는 J1 조사에서 정해 이 절에 적는다.
+- **J1 조사 결과(2026-12-10, 로컬 스키마 · 코드 기준) — 추천: 지점 = `attendance_sites`, 근무 조건은 새 표 하나(J3 에서 만듦).**
+  - 건물 묶음: **그런 표가 없다.** `buildings` 는 손님 숙소 단위(회사당 여러 개 · 판매 · 청소 기준)이고 직원이 「어디로 출근하는지」와 이어진 칸이 없다.
+    `room_link_buildings` 는 방 링크 공유용이라 상관없다. 묶음을 새로 만들면 표가 하나 더 생긴다.
+  - `attendance_sites`(회사 칸 · 이름 · 선택 `property_id` · 위치 · 반경 · Wi-Fi · `is_active`): 이미 「직원이 출근하는 곳」이고 회사마다 대시보드에서
+    만들고 고친다(`src/lib/attendance-sites.ts`). 출퇴근 기록이 이미 이것을 가리킨다(`attendance_sessions.clock_in_site_id` · `clock_out_site_id` ·
+    `attendance_qr_tokens.site_id` · `attendance_correction_requests.desired_clock_*_site_id`). 회사 데이터라 하드코딩이 없고 RLS 도 이미 회사별이다.
+  - 새 지점 표: `attendance_sites` 와 같은 뜻의 두 번째 목록이 생겨 둘이 갈라진다 — 추천 안 함.
+  - 그래서: **근무 조건 표**(예: `work_conditions(organization_id, site_id → attendance_sites null 허용, team_kind field|office, start_time …)`)를 J3 에서
+    새로 만든다. `site_id` 가 null 인 줄 = 회사 기본값 → **지점이 하나도 없는 빈 회사도 동작**한다. 근무 유형은 `team_kind`(field · office) 그대로.
+  - 남은 빈 곳(J3 설계 때 결정): 사람에게 「소속 지점」 칸이 없다. 청소 배정 시작 시각은 지금 사람 → 역할(`defaultStartMinutes(role)` ·
+    `src/lib/cleaning-assign/day-state.ts:97`)이고 사람별 바꾸기(`default_start_time`)가 이미 있다 → 사람 바꾸기 → (소속 지점 × 팀 종류) → (회사 기본 × 팀 종류)
+    순서로 읽게 한다. 소속 지점 칸을 둘지, 회사 기본만으로 시작할지는 J3 에서 정한다. 로컬 시드에는 `attendance_sites` 가 0줄이라 실제 값 확인은 Haru 운영 읽기로.
 
 ## 4. Haru(고객 1번) 옮기기 — 단계로만 (J-D10, 2026-12-10)
 
@@ -135,6 +147,34 @@
 | **J5 화면(시안 먼저)** | 사람 화면: 단계 · 고용 형태 · 팀 고르기 · 사람별 「권한」 화면 없애기 · 단계별 권한 보기(읽기 전용, 「매니저는 이것을 할 수 있어요」) · 공지 대상 고르기 (PC + 모바일 3폭) | Sonnet · Opus 리드 | 새 캔버스 시안 → 컨펌 |
 | **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 | Opus | 마지막 |
 
+**J1 결과(2026-12-10 구현 · 커밋 전 · 로컬만 적용)** — 마이그레이션 `202612120101_j1_org_tiers.sql`: enum `org_tier` · `memberships.tier`(비어 있음 허용 · 채우지 않음) ·
+`capability_tiers`(어드민 56 = 모든 키 · 매니저 31 · 스태프 1, 원본 `TIER_CAPABILITIES`) · 새 키 `work_conditions.manage`(옛 레지스트리에도 등록) ·
+DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
+판정 함수는 `has_capability` 를 바꾸지 않고 **새 함수 `has_tier_capability(p_org, p_user, p_key)`** 로 따로 둠(J3 · J4 에서 갈아탐). 확인 `scripts/dev/0j-j1-apply-check.sql` ·
+`0j-j1-role-sim.sql`(31칸 통과) · J2 미리 보기 `0j-j2-diff-preview.sql`(읽기 전용).
+
+**J1 조사 — `attendance_payroll_admin` · `leave_approver_role` (2026-12-10)**
+
+- **앱 코드가 읽거나 쓰는 곳: 없다.** `src` 의 나머지는 주석(옛 이름 설명)뿐 — `src/app/admin/attendance/actions.ts:6 · 594 · 1300 · 1875 · 2067 · 2292 · 2450 · 2962` ·
+  `src/app/mobile/attendance/actions.ts:882` · `src/app/api/dev/attendance/export/route.ts:9` · `src/lib/attendance-export.ts:3 · 155` · `src/lib/attendance-finalization.ts:3` ·
+  `src/lib/admin-attendance.ts:1179 · 1229 · 1499` · `src/lib/transport-reimbursement.ts:636` · `src/lib/notifications/attendance-reminders.ts:9` · `src/lib/notifications/create.ts:205` ·
+  `src/lib/attendance-review.ts:40` · `src/app/admin/attendance/leave/actions.ts:4` · `src/lib/annual-leave-approvals-server.ts:4 · 138` · `src/lib/annual-leave-admin-server.ts:414` ·
+  `src/config/capabilities.ts:628`. 실제 판정은 2026-10-21 부터 권한 키(`attendance.*` · `payroll.*` · `leave.approve`). 테스트 자료 `src/lib/__tests__/admin-payroll-batch.test.ts:158-163`(값 false) ·
+  타입 `src/types/database.ts`(memberships Row · Insert · Update).
+- **DB 에서 살아 있는 곳: `apply_membership_change` 하나.** 역할이 바뀌면 두 칸을 `false` · `null` 로 되돌린다(정책 · 뷰 · 다른 함수는 안 봄 — `is_leave_approver` 도
+  지금은 `has_capability(..., 'leave.approve')`). 옛 정의 · 한 번만 도는 옮김은 `202606170001` · `202606260001` · `202607060001` · `202607060002` · `202607090002` ·
+  `202609100001` · `202610210005`(두 칸 → 개인 부여로 옮김, :63 · :65) · `202611110003`. `scripts/` 에는 없음. 로컬 값: 둘 다 켜진 사람 0명.
+- **개인 부여 · 막기를 회수하는 곳**: `apply_membership_change` — `supabase/migrations/202611110003_user_management_hardening.sql:115`(정의) · `:149-150`(두 칸 되돌림) ·
+  `:153-160`(역할 변경 또는 비활성 → `membership_permission_overrides.revoked_at = now()`). 같은 파일 `:206` 은 사람 삭제 함수의 회수. 앱은 `src/actions/users.ts:184` 에서 부른다.
+- **J6 할 일**: 두 칸 삭제 = `apply_membership_change` 를 새 마이그레이션으로 다시 정의(두 줄 빼기)한 **뒤** 칸 삭제 · 타입 · 테스트 자료 · 위 주석 정리. 개인 부여 표가 없어지면 회수 부분도 함께 뺀다.
+
+**J2 · J3 에 넘기는 것 (J1 범위 밖 — 기록만, 2026-12-10 검사)**
+
+- `memberships.tier` 가 **null 이면 `has_tier_capability` 는 모든 키 거짓**이다(운영자 + 활성 멤버만 예외).
+- 그래서 **J2 에서 멤버십을 만드는 모든 경로가 tier 를 쓰게** 한다 — 회사 만들기(`src/app/account/actions.ts`) · 초대 수락 · 사람 추가 · 설정 등.
+  하나라도 빠지면 J3 전환 뒤 그 사람은 아무것도 못 한다.
+- **J3 전환 전 apply-check 에 「활성 멤버 중 tier null = 0명」 확인을 넣는다**(0이 아니면 전환하지 않는다).
+
 ## 6. 남은 결정 (사용자)
 
 | # | 질문 | 추천 |
@@ -152,3 +192,4 @@
 | R-J2 | 역할을 보는 곳을 빠뜨림 | J6 전에 enum 을 지우면 빌드 · 마이그레이션이 깨져 드러남 — 남은 사용처 0 확인 뒤 삭제 |
 | R-J3 | 한 사람에게 키 하나가 필요해 어드민으로 올리면 권한이 너무 넓어짐 | 받아들임(J-D10) — 고객 요청이 쌓이면 그때 단계 표 자체를 다시 본다(사람별 예외는 만들지 않음) |
 | R-J4 | 역할 바뀌면 개인 부여 해제(`apply_membership_change`) 규칙 | 개인 부여가 없어지므로 J6 에서 이 부분을 지운다 |
+| R-J5 | **(기존 문제 · 보안 남은 작업 후보)** `has_capability` 에 anon EXECUTE 가 있고 anon 은 `auth.uid()` 가 null 이라 「자기 자신만」 검사를 건너뛴다 — 회사 · 사람 uuid 를 알면 로그인 없이 그 사람의 멤버십 · 권한 여부를 물어볼 수 있다(J1 이 만든 것 아님 · J1 은 바꾸지 않음) | J6 에서 anon EXECUTE 회수 후보 — 회수 전 anon 으로 부르는 정책 · 함수가 없는지 확인. 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음 |

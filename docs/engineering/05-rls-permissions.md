@@ -2875,3 +2875,27 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 회사 화면 띠 읽기는 사용자 클라이언트(RLS) — 닫기는 브라우저 `localStorage`(키 `foldy.platformNotice.dismissed.<id>.<updated_at>` — 고치면 다시 보임 · 지금 없는 안내의 예전 키는 청소), 사람별 DB 표 없음.
 - 확인: `scripts/dev/0g-g4-apply-check.sql`(읽기 전용 · 임시 표 · 정책 4개 `qual`/`with_check` 와 CHECK 정의를 기대 문자열과 **정확히** 비교 · 칸 단위 UPDATE 목록) · `scripts/dev/0g-g4-role-sim.sql`(로컬 · begin…rollback · 31단계: 직원/멤버/멤버십 있는 운영자/멤버십 없는 운영자/anon · `created_by` 바꾸기 42501 · CHECK 23514).
 - 지킴이: `src/lib/__tests__/g4-platform-notices-migration.test.ts` 가 마이그레이션 문장 30개를 공백만 정리해 정확히 비교(`or true` · `grant all` · 길이 100000 · `disable row level security` 등 넓히기 11가지를 일부러 넣어 모두 깨짐을 확인).
+
+## 2026-12-10 0-J J1 — `capability_tiers` · `has_tier_capability` (`202612120101`, 커밋 전 · 로컬만 적용)
+
+설계: `docs/engineering/17-appendix/17f-0J-roles.md` §3-1 · §5 J1. **아무 RLS 정책도 아직 새 함수를 부르지 않는다**(J4 에서 30개를 옮김) — 지금 판정은 `has_capability` 그대로.
+
+- **`capability_tiers`**: RLS 켜짐. 정책 하나 「capability tiers: readable by signed-in users」 = `for select to authenticated using (true)`(제품 공통 자료 — `capability_roles` 와 같은 성격).
+  `anon` 권한 전부 회수 · `authenticated` 는 SELECT 만(INSERT · UPDATE · DELETE · TRUNCATE · REFERENCES · TRIGGER 회수) · `service_role` 전부. 쓰기는 마이그레이션만.
+- **`has_tier_capability(p_org, p_user, p_key)`**: `stable` · `security definer` · `set search_path = ''` · EXECUTE 는 `authenticated` · `service_role` 만(`public` · `anon` 회수).
+  로그인 사용자는 **자기 자신만** 물을 수 있다(`auth.uid() is null or p_user = auth.uid()` — `has_capability` 와 같음, 남의 단계를 물으면 거짓).
+  판정: (활성 운영자 **그리고** 그 회사 활성 멤버) 또는 (그 회사 **활성** 멤버십의 `tier` 가 `capability_tiers` 에 그 키를 가짐). 단계 null = 거짓.
+- `has_capability` · 기존 정책 · `capability_roles` 기존 줄 · `membership_permission_overrides` 는 바뀌지 않음(apply-check 가 함수 · 정책 지문으로 확인).
+- 참고(바꾸지 않음): 지금 `has_capability` 는 `anon` 에도 EXECUTE 가 있다(옛날부터). auth.uid() 가 null 이라 「자기 자신만」 조건을 그냥 통과하지만, anon 은 회사 멤버가 아니라
+  역할 줄로는 열리지 않는다. 다만 회사 · 사람 uuid 를 알면 로그인 없이 **그 사람이 그 회사 멤버인지 · 키가 있는지를 물어볼 수 있다**(정보 노출) —
+  보안 남은 작업 후보, J6 에서 anon EXECUTE 회수 검토(17f §7 R-J5). 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음.
+- 확인: `scripts/dev/0j-j1-apply-check.sql`(쓰기 없음 · 세션 임시 표만 · 적용 전 · 뒤 두 번 돌려 지문이 같은지 비교 — 적힌 md5 는 로컬 값) ·
+  `scripts/dev/0j-j1-role-sim.sql`(로컬 · begin…rollback · 31칸 — 단계별 대표 키 19 · 비활성 · 다른 회사 · 단계 null · 없는 키 ·
+  운영자 56키가 `has_capability` 와 같음 · 운영자 비멤버 거짓 · 운영자 + 비활성(suspended) 멤버십 = 두 함수 모두 거짓 · 로그인 사용자 본인만 · anon 실행 거부).
+- 지킴이: `src/lib/__tests__/j1-capability-tiers.test.ts`(시드 = `TIER_CAPABILITIES` 정확히 · 마이그레이션 모양 · 함수 본문(개인 부여 표 안 봄 · 활성 멤버십 · 활성 운영자) · 시드 구간 밖 넣기 없음 · 쓰기 grant 없음 · 주석 밖 한글 없음(Q9) —
+  변형 16가지를 일부러 넣어 모두 깨짐 확인) ·
+  `capability-registry.test.ts` 「뒤 마이그레이션 시드 키」(옛 생성 구간 `202609100001` 은 고치지 않고, 그 뒤 키는 자기 마이그레이션에 정책 · 역할 줄이 레지스트리와 같은지 비교).
+- **새 키 `work_conditions.manage`(근무 조건 관리)**: 레지스트리 · `capability_policies` · `capability_roles`(어드민 2 · 오피스 · CS · 현장 관리자)에 등록. 아직 이 키로 막는 곳은 없다(J3 근무 조건에서 씀).
+  `src/config/capability-groups.ts` 근태 그룹에 넣어서 **사람별 권한 화면(대시보드 · 모바일)의 「근태」 묶음에 한 줄이 새로 보인다**(이름 · 설명 ko · ja · en).
+  개인 부여 · 막기는 꺼 둠(`individual_grant` · `individual_deny` = false — J-D10 이라 앞으로도 단계로만).
+

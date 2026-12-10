@@ -3165,6 +3165,21 @@ export type Database = {
         }
         Relationships: []
       }
+      capability_tiers: {
+        Row: {
+          capability: string
+          tier: Database["public"]["Enums"]["org_tier"]
+        }
+        Insert: {
+          capability: string
+          tier: Database["public"]["Enums"]["org_tier"]
+        }
+        Update: {
+          capability?: string
+          tier?: Database["public"]["Enums"]["org_tier"]
+        }
+        Relationships: []
+      }
       cleaning_list_assignees: {
         Row: {
           assign_date: string
@@ -5877,6 +5892,7 @@ export type Database = {
           role: Database["public"]["Enums"]["organization_role"]
           status: Database["public"]["Enums"]["membership_status"]
           team_id: string | null
+          tier: Database["public"]["Enums"]["org_tier"] | null
           updated_at: string
           user_id: string
         }
@@ -5891,6 +5907,7 @@ export type Database = {
           role: Database["public"]["Enums"]["organization_role"]
           status?: Database["public"]["Enums"]["membership_status"]
           team_id?: string | null
+          tier?: Database["public"]["Enums"]["org_tier"] | null
           updated_at?: string
           user_id: string
         }
@@ -5905,6 +5922,7 @@ export type Database = {
           role?: Database["public"]["Enums"]["organization_role"]
           status?: Database["public"]["Enums"]["membership_status"]
           team_id?: string | null
+          tier?: Database["public"]["Enums"]["org_tier"] | null
           updated_at?: string
           user_id?: string
         }
@@ -9765,6 +9783,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_tier_capability: {
+        Args: { p_key: string; p_org: string; p_user: string }
+        Returns: boolean
+      }
       is_leave_approver: {
         Args: { target_organization_id: string }
         Returns: boolean
@@ -10127,6 +10149,7 @@ export type Database = {
         | "staff"
         | "part_time_staff"
         | "senior_managing_director"
+      org_tier: "admin" | "manager" | "staff"
       organization_status: "active" | "suspended" | "archived"
       platform_role: "developer_super_admin"
       profile_gender: "female" | "male"
@@ -10347,6 +10370,7 @@ export const Constants = {
         "part_time_staff",
         "senior_managing_director",
       ],
+      org_tier: ["admin", "manager", "staff"],
       organization_status: ["active", "suspended", "archived"],
       platform_role: ["developer_super_admin"],
       profile_gender: ["female", "male"],

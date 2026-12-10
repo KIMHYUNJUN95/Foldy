@@ -6167,6 +6167,7 @@ const FALLBACK_DICTIONARY = {
           "task.manage_any": "Edit, complete or delete to-dos and projects other people created, and see all of them.",
           "suggestion.manage_any": "See every suggestion in the company, change its status and comment on it.",
           "attendance.correction_takeover": "Take over an attendance correction request that another reviewer is already handling, then approve or reject it. Nobody can handle their own request.",
+          "work_conditions.manage": "Set work conditions (start time, working hours) for each site and work type (on-site or office).",
           "bug.review": "See bug reports from staff, change their status, and get alerts for new ones.",
           "complaint.write": "Record new guest complaints (guest feedback) and bring in reviews as complaints.",
           "complaint.manage": "Change a complaint’s status (resolved or reopened) and edit or delete complaints written by others.",
@@ -6382,6 +6383,10 @@ const FALLBACK_DICTIONARY = {
           "attendance.correction_takeover": {
             label: "Attendance — take over corrections",
             desc: "Take over a correction another reviewer is handling (never your own)",
+          },
+          "work_conditions.manage": {
+            label: "Work conditions — set",
+            desc: "Set start time and hours per site and work type",
           },
           "announcement.create": {
             label: "Announcements — post",
@@ -17450,6 +17455,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "task.manage_any": "다른 사람이 만든 할 일 · 프로젝트를 모두 보고, 고치거나 완료 · 삭제해요.",
             "suggestion.manage_any": "회사의 모든 제안을 보고, 상태를 바꾸고 댓글을 달아요.",
             "attendance.correction_takeover": "다른 검토자가 맡고 있는 근태 정정 요청을 넘겨받아 승인 · 거절해요. 자기 요청은 누구도 처리할 수 없어요.",
+            "work_conditions.manage": "지점(현장)과 근무 유형(현장 출근 · 사무)마다 근무 조건(시작 시각 · 근무 시간)을 정해요.",
             "bug.review": "직원들이 보낸 버그 신고를 보고 상태를 바꾸며, 새 신고 알림을 받아요.",
             "complaint.write": "손님 컴플레인(게스트 피드백)을 새로 기록하고, 리뷰를 컴플레인으로 가져와요.",
             "complaint.manage": "컴플레인의 상태를 바꾸고(해결 · 다시 열기) 다른 사람이 쓴 컴플레인도 고치고 지워요.",
@@ -17665,6 +17671,10 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "attendance.correction_takeover": {
               label: "근태 — 정정 넘겨받기",
               desc: "다른 검토자가 맡은 정정 넘겨받아 처리 (자기 요청은 안 됨)",
+            },
+            "work_conditions.manage": {
+              label: "근무 조건 — 정하기",
+              desc: "지점 · 근무 유형별 시작 시각 · 근무 시간",
             },
             "announcement.create": {
               label: "공지 — 작성",
@@ -28593,6 +28603,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "task.manage_any": "他の人が作ったタスク・プロジェクトをすべて見て、編集・完了・削除します。",
             "suggestion.manage_any": "会社のすべての提案を見て、状態を変え、コメントします。",
             "attendance.correction_takeover": "他の確認者が担当中の勤怠修正依頼を引き継いで承認・却下します。自分の依頼は誰も処理できません。",
+            "work_conditions.manage": "拠点(現場)と勤務形態(現場出勤・事務)ごとに勤務条件(開始時刻・勤務時間)を決めます。",
             "bug.review": "スタッフが送ったバグ報告を見て状態を変え、新しい報告の通知を受け取ります。",
             "complaint.write": "ゲストのクレーム（ゲストフィードバック）を新しく記録し、レビューをクレームとして取り込みます。",
             "complaint.manage": "クレームの状態を変え（解決・再オープン）、他の人が書いたクレームも編集・削除します。",
@@ -28808,6 +28819,10 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "attendance.correction_takeover": {
               label: "勤怠 — 修正の引き継ぎ",
               desc: "他の確認者が担当中の修正を引き継いで処理（自分の依頼は不可）",
+            },
+            "work_conditions.manage": {
+              label: "勤務条件 — 設定",
+              desc: "拠点・勤務形態ごとの開始時刻・勤務時間",
             },
             "announcement.create": {
               label: "お知らせ — 作成",

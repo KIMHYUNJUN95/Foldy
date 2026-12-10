@@ -817,11 +817,89 @@ export const CAPABILITIES = {
     systemOnly: false,
     developerOnly: false,
   },
+  /**
+   * 근무 조건 정하기 — 지점(현장) × 근무 유형(현장 출근 · 사무)별 시작 시각 · 근무 시간(0-J J-D4, 17f §3-5). **J1 은 키만 만든다** —
+   * 아직 쓰는 화면 · 정책이 없다(J3 에서 청소 배정 시작 시각이 이 값을 읽는다). 단계 표(`TIER_CAPABILITIES`)에서 어드민 · 매니저.
+   * 역할 기본값은 §4 옮김 규칙과 같은 사람들(어드민 = 대표 · 전무 · 오피스, 매니저 = CS · 현장 관리). 개인 부여 · 막기 없음(J-D10).
+   * DB 시드는 `202612120101_j1_org_tiers.sql`(옛 생성 구간이 아니다 — `capability-registry.test.ts` 「뒤 마이그레이션 시드 키」).
+   */
+  "work_conditions.manage": {
+    roles: ["owner", "senior_managing_director", "office_admin", "cs_staff", "field_manager"],
+    individualGrant: false,
+    individualDeny: false,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
 } as const satisfies Record<string, CapabilityPolicy>;
 
 export type Capability = keyof typeof CAPABILITIES;
 
 export const CAPABILITY_KEYS = Object.keys(CAPABILITIES) as Capability[];
+
+/**
+ * 0-J 단계(제품 공통 · 고정 3단계, J-D10 2026-12-10) — DB enum `org_tier` 와 같은 값 · 순서.
+ * 화면 이름은 J5(어드민 · 매니저 · 스태프). 「개발자」는 단계가 아니라 `platform_admins` 표시다(J-D7).
+ */
+export const ORG_TIERS = ["admin", "manager", "staff"] as const;
+export type OrgTier = (typeof ORG_TIERS)[number];
+
+/** 매니저 단계 — 17f §3-1 「매니저도」 칸 + 표에서 빠졌던 `bug.review`(pms-plan 2026-12-10) = 31개. */
+const MANAGER_TIER_CAPABILITIES = [
+  // 화면
+  "admin_web.access",
+  "can_generate_report",
+  "bug.review",
+  // 청소 · 리넨
+  "cleaning.work",
+  "cleaning.read_all",
+  "cleaning.assign",
+  "cleaning.assign_swap",
+  "cleaning.force_complete",
+  "linen.manage",
+  // 예약 · 방
+  "ops_calendar.write",
+  "room_links.access",
+  "property_info.edit",
+  // 요청 · 처리
+  "maintenance_status_change",
+  "lost_found.handle",
+  "order_processor",
+  "request.delete_any",
+  // 공지 · 게시판
+  "announcement.create",
+  "announcement.manage",
+  "board.manage",
+  "board.moderate",
+  // 손님
+  "complaint.write",
+  "complaint.comment",
+  "complaint.manage",
+  "guest_messages.view",
+  "guest_messages.reply",
+  "checkin.view",
+  "checkin.call",
+  // 사람(user.manage 는 스태프만 관리 — 순서 규칙은 J3, J-D3)
+  "user.manage",
+  "job_application.read",
+  "job_application.triage",
+  // 근태 · 급여
+  "work_conditions.manage",
+] as const satisfies readonly Capability[];
+
+/**
+ * **단계 → 권한 키**(0-J J1 · J-D10) — DB `capability_tiers` 시드와 정확히 같아야 한다(`j1-capability-tiers.test.ts` 가 마이그레이션을
+ * 읽어 비교). 어드민 = 모든 키(`permission.manage` · `suggestion.manage_any` 포함 — permission.manage 는 J6 에서 키째 삭제),
+ * 매니저 = 31개, 스태프 = `cleaning.work`(본인 것은 키 없이 누구나). 사람마다 더하거나 빼는 방법은 없다.
+ *
+ * J1 은 **표만** 만든다 — 판정(`has_capability` · `capabilityAllowed`)은 아직 역할 기본값(`roles`)을 본다. 바꾸는 건 J3 · J4.
+ */
+export const TIER_CAPABILITIES: Readonly<Record<OrgTier, readonly Capability[]>> = {
+  admin: CAPABILITY_KEYS,
+  manager: MANAGER_TIER_CAPABILITIES,
+  staff: ["cleaning.work"],
+};
 
 /**
  * 관리자 웹에 들어갈 수 있나(+ 관리 ↔ 현장 모드 전환) — 권한 키 `admin_web.access`(2026-10-21). 예전 `canAccessAdminWeb(role)`.

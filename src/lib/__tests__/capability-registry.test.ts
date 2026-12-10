@@ -20,6 +20,25 @@ import {
 const SEED_MIGRATION_PATH = "supabase/migrations/202609100001_capability_foundation.sql";
 
 /**
+ * 「뒤 마이그레이션에서 시드한 키」 — 옛 생성 구간(202609100001)은 이미 운영에 적용됐으므로 고치지 않는다.
+ * 그 뒤에 생긴 키는 자기 마이그레이션의 `-- >>> j1 capability registry rows` 구간에 policies · roles 줄이 있어야 하고,
+ * 아래 시험이 그 줄을 레지스트리와 **정확히** 비교한다(목록에만 넣고 시드를 빼먹으면 깨진다).
+ */
+const LATER_SEEDED_KEYS: Readonly<Partial<Record<Capability, string>>> = {
+  "work_conditions.manage": "supabase/migrations/202612120101_j1_org_tiers.sql",
+};
+const LATER_BEGIN = "-- >>> j1 capability registry rows";
+const LATER_END = "-- <<< j1 capability registry rows";
+
+function laterRegistryBlock(path: string): string {
+  const file = readFileSync(path, "utf8");
+  const begin = file.indexOf(LATER_BEGIN);
+  const end = file.indexOf(LATER_END);
+  if (begin < 0 || end < begin) throw new Error(`${path} 에서 ${LATER_BEGIN} 구간을 찾지 못했다`);
+  return file.slice(begin + LATER_BEGIN.length, end);
+}
+
+/**
  * 권한 설계가 실패하는 방식은 언제나 **두 벌이 갈라지는 것**이다.
  *
  * 역할표는 `src/config/capabilities.ts` 한 곳에 있지만, RLS 가 SQL 안에서 판정해야 하므로 DB 에도
@@ -35,12 +54,33 @@ describe("capability registry", () => {
 
     expect(current, `${SEED_MIGRATION_PATH} 에서 생성 구간 경계를 찾지 못했다`).not.toBeNull();
 
-    const expected = buildCapabilityRolesSeedSql();
+    const expected = buildCapabilityRolesSeedSql({ excludeKeys: Object.keys(LATER_SEEDED_KEYS) });
     if (current?.trim() !== expected.trim()) {
       throw new Error(
         `capability_roles 시드가 레지스트리와 다르다.\n` +
           `${SEED_MIGRATION_PATH} 의 생성 구간을 아래로 교체할 것:\n\n${expected}\n`,
       );
+    }
+  });
+
+  it("뒤 마이그레이션 시드 키는 옛 생성 구간에 없고, 자기 마이그레이션에 레지스트리와 같은 줄이 있다", () => {
+    const oldBlock = extractCapabilityRolesSeedSql(readFileSync(SEED_MIGRATION_PATH, "utf8")) ?? "";
+    for (const [key, path] of Object.entries(LATER_SEEDED_KEYS) as [Capability, string][]) {
+      expect(CAPABILITY_KEYS, key).toContain(key);
+      expect(oldBlock.includes(`'${key}'`), `${key} 가 옛 구간에도 있다 — 목록에서 빼야 한다`).toBe(false);
+      const block = laterRegistryBlock(path);
+      const policy = CAPABILITIES[key];
+      const policyRows = [...block.matchAll(new RegExp(`\\('${key.replace(/\./g, "\\.")}', (true|false), (true|false), (true|false)\\)`, "g"))];
+      expect(policyRows.length, `${key} capability_policies 줄`).toBe(1);
+      expect(policyRows[0].slice(1).map((v) => v === "true"), `${key} 정책 값`).toEqual([
+        policy.individualGrant,
+        policy.individualDeny,
+        policy.platformBypass,
+      ]);
+      const roleRows = [...block.matchAll(new RegExp(`\\('${key.replace(/\./g, "\\.")}', '([a-z_]+)'::public\\.organization_role\\)`, "g"))]
+        .map((m) => m[1])
+        .sort();
+      expect(roleRows, `${key} capability_roles 줄`).toEqual([...policy.roles].sort());
     }
   });
 

@@ -22,9 +22,15 @@ function sqlQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-export function buildCapabilityRolesSeedSql(): string {
+/**
+ * `excludeKeys` — 옛 생성 구간(202609100001) 뒤에 **새 마이그레이션에서** 시드한 키(0-J J1 부터, 옛 마이그레이션은 고치지 않는다).
+ * 그 키의 줄은 해당 마이그레이션에 있는지 `capability-registry.test.ts` 「뒤 마이그레이션 시드 키」가 따로 검사한다.
+ */
+export function buildCapabilityRolesSeedSql(options: { excludeKeys?: readonly string[] } = {}): string {
+  const exclude = new Set(options.excludeKeys ?? []);
+  const keys = CAPABILITY_KEYS.filter((capability) => !exclude.has(capability));
   const policyRows: string[] = [];
-  for (const capability of CAPABILITY_KEYS) {
+  for (const capability of keys) {
     const policy = CAPABILITIES[capability];
     policyRows.push(
       `  (${sqlQuote(capability)}, ${policy.individualGrant}, ${policy.individualDeny}, ${policy.platformBypass})`,
@@ -32,7 +38,7 @@ export function buildCapabilityRolesSeedSql(): string {
   }
 
   const rows: string[] = [];
-  for (const capability of CAPABILITY_KEYS) {
+  for (const capability of keys) {
     for (const role of CAPABILITIES[capability].roles) {
       rows.push(`  (${sqlQuote(capability)}, ${sqlQuote(role)}::organization_role)`);
     }

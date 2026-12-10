@@ -941,6 +941,26 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 - **안내 한 줄 넣기(G5 화면 전, 운영자 SQL):** `insert into platform_notices(title_ko,title_ja,title_en,body_ko,body_ja,body_en,severity,starts_at,ends_at,created_by) values (…, 'info', now(), now() + interval '1 day', '<내 profiles.id>');`
 - **되돌리기(앞으로만):** 새 마이그레이션으로 `drop table public.platform_notices;`(정책 · 색인 함께 삭제). 쓰는 코드(띠 · 액션)는 표가 없으면 빈 목록 · `failed` 로 조용히 실패하므로 앱을 먼저 되돌릴 필요 없음.
 
+
+## 0-J J1 — 단계 DB 확장 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+- **순서:** G4 까지 운영에 있어야 한다 → `202612120101_j1_org_tiers.sql`(`begin … commit` · `lock_timeout 5s`, 한 파일, 다시 돌려도 같은 결과) → 앱 배포는 필요 없음
+  (아무 코드 · 정책도 새 함수 · 표를 아직 부르지 않는다 — `work_conditions.manage` 권한 이름 · 설명 i18n 만 사람 권한 목록에 한 줄 늘어남).
+- **확인:** `scripts/dev/0j-j1-apply-check.sql`(쓰기 없음 · 세션 임시 표만 써서 `read only` 연결에서는 못 돌림) — **적용 전에 한 번 · 적용 뒤에 한 번**. 뒤 기대값: `org_tier_values = admin,manager,staff` ·
+  `memberships_tier_column = org_tier|YES` · `memberships_tier_filled = 0` · `seed_admin = 56` · `seed_manager = 31` · `seed_staff = 1` · `seed_total = 88` · `seed_*_exact = true` ·
+  `seed_unknown_keys = 0` · `rls_enabled = true` · `policies = select:1` · `anon_privileges = 0` · `authenticated_privileges = SELECT` · `fn_security_definer = true` ·
+  `fn_search_path = search_path=""` · `fn_volatility = s` · `fn_anon_execute = false` · `fn_public_execute = false` · `new_key_policy = false|false|true` ·
+  그리고 `has_capability_md5` · `has_capability_acl` · `capability_roles_old_md5` · `policies_other_md5` 가 **적용 전 값과 같음**. 파일에 적힌 md5 숫자는 **로컬 DB 값**이라 운영과 다르다 — 운영은 **적용 전 실행 결과를 저장해 두고 적용 뒤 실행 결과와 같은지 비교**한다
+  (`policies_other_md5` 는 capability_tiers 를 뺀 모든 정책의 이름 · 명령 · 대상 역할 · permissive · using · with check 지문).
+- **역할 시험(로컬 전용):** `scripts/dev/0j-j1-role-sim.sql` — begin…rollback, 마지막 줄 `cases 31 | pass 31 | fail 0`(운영자 + 비활성 멤버십 = 두 함수 모두 거짓 칸 포함).
+- **마이그레이션 이력:** 이 문서의 「Migration history snapshot」은 2026-06-03 기록용이라 새 파일을 더하지 않는다 — 실제 적용 여부는 대상 DB 에서 `npx supabase migration list` ·
+  `supabase_migrations.schema_migrations` 로 본다. 로컬은 202612080401 이후 파일을 psql 로 직접 돌려 로컬 이력 표에 `202612120101` 줄이 없다(G3 · G4 와 같음).
+- **J2 미리 보기(읽기 전용):** `scripts/dev/0j-j2-diff-preview.sql` — 사람마다 지금 키(`has_capability`) vs §4 옮김 뒤 단계 키, 잃는 · 얻는 키. 이름 · 메일 없이 uuid 앞 8글자만.
+  운영에서 돌리는 것은 J2 에서 사용자 확인 뒤.
+- **되돌리기(새 마이그레이션 또는 SQL 편집기, 이 순서):** `drop function if exists public.has_tier_capability(uuid, uuid, text);` →
+  `drop table if exists public.capability_tiers;` → `alter table public.memberships drop column if exists tier;` → `drop type if exists public.org_tier;` →
+  `delete from capability_roles / capability_policies / membership_permission_overrides where … = 'work_conditions.manage'`(정책 · 역할 표의 새 키 줄).
+
 ## Storage
 
 Active Supabase Storage buckets:

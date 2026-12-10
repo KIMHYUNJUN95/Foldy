@@ -2899,3 +2899,16 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   `src/config/capability-groups.ts` 근태 그룹에 넣어서 **사람별 권한 화면(대시보드 · 모바일)의 「근태」 묶음에 한 줄이 새로 보인다**(이름 · 설명 ko · ja · en).
   개인 부여 · 막기는 꺼 둠(`individual_grant` · `individual_deny` = false — J-D10 이라 앞으로도 단계로만).
 
+## 2026-12-10 0-J J2 — 단계 채우기 · `memberships` 쓰기 권한 (`202612130101`, 커밋 전 · 로컬만 적용)
+
+설계: `docs/engineering/17-appendix/17f-0J-roles.md` §4 · §5 J2. **정책 · `has_capability` · `capability_roles` · 개인 부여 · 막기는 바뀌지 않는다** — apply-check 가 모든 멤버 × 모든 키의
+`has_capability` 결과 해시 · 정책 지문 · 개인 부여 표 지문을 적용 전 · 뒤로 비교(로컬: 448칸 · 참 386칸 같음).
+
+- **`default_tier_for_role`**: immutable · invoker · `search_path ''` · EXECUTE 는 `authenticated` · `service_role`(`public` · `anon` 회수). 비밀 정보 없는 고정 표.
+- **트리거 함수 `memberships_fill_tier`**: security **invoker** · `search_path ''` · 직접 실행 권한 없음(`public` · `anon` · `authenticated` 회수). 쓰는 쪽 권한으로 돈다 —
+  멤버십을 쓰는 길은 모두 service role 또는 security definer 함수라 막히는 곳 없음.
+- **`memberships` 쓰기**: `anon` · `authenticated` 에 INSERT · UPDATE(표 · `tier` 칸 모두)는 원래 없었다(확인). 남아 있던 TRUNCATE · REFERENCES · TRIGGER 를 이번에 회수 —
+  브라우저 역할은 SELECT(RLS 정책 하나)만. 참고: 같은 TRUNCATE 허용이 다른 공개 표 36개에 남아 있다(로컬 조회 — 보안 남은 작업 후보, 이번 범위 밖).
+- `join_organization_with_invite_code` · `apply_membership_change` 는 security definer · `search_path = public` 그대로(기존 설정 — `''` 로 바꾸는 건 범위 밖), 실행 권한 service role 만 다시 못 박음.
+- 확인: `scripts/dev/0j-j2-apply-check.sql`(적용 전 · 뒤) · `scripts/dev/0j-j2-role-sim.sql`(로컬 · rollback · 22칸) · 지킴이 `src/lib/__tests__/j2-tier-backfill.test.ts`(규칙 = 17f §4 = TS ·
+  비어 있는 줄만 채움 · 트리거 모양 · not null 없음 · 개인 부여 지우기 없음 · has_capability · 정책 · capability_roles 안 건드림 · 쓰기 권한 회수 · 주석 밖 한글 없음 · 회사 만들기가 tier 씀; 로컬 변형 시험 18가지, 2026-12-10).

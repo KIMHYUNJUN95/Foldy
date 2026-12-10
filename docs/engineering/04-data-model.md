@@ -3147,3 +3147,16 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `attendance_payroll_admin` · `leave_approver_role` 은 그대로(J6 삭제 — 쓰는 곳 조사는 17f §5).
 - 자세한 권한은 `05-rls-permissions.md` 「0-J J1」.
 
+## 2026-12-10 0-J J2 — 단계 채우기 · 비지 않게 (`202612130101`, 커밋 전 · 로컬만 적용)
+
+설계: `docs/engineering/17-appendix/17f-0J-roles.md` §4 · §5 J2. **지금 판정은 그대로** — 개인 부여 · 막기 지우기와 `tier not null` 은 J3.
+
+- 새 함수 **`default_tier_for_role(organization_role) → org_tier`**(immutable) — 대표 · 전무 · 오피스 → `admin`, CS · 현장 관리자 → `manager`, 스태프 · 아르바이트 → `staff`.
+  TS 원본 `DEFAULT_TIER_FOR_ROLE` · `defaultTierForRole()`(`src/config/capabilities.ts`)와 같다.
+- **`memberships.tier` 채움**: 비어 있던 줄(모든 회사 · 상태 무관)을 규칙대로. `updated_at` · `left_at` 은 그대로(채우는 동안 두 트리거를 끔). 칸은 여전히 null 허용.
+- 새 트리거 **`memberships_fill_tier`**(BEFORE INSERT OR UPDATE): 만들 때 tier 없음 → 규칙 · 역할이 바뀌고 같은 문장이 tier 를 바꾸지 않음 → 새 역할 규칙 ·
+  역할 그대로 → tier 그대로(회사가 따로 정한 단계 지킴) · tier 를 null 로 → 규칙.
+- `join_organization_with_invite_code` · `apply_membership_change` 가 역할을 정할 때 tier 도 규칙대로 쓴다(본문은 tier 한 줄씩만 더함 · 실행 권한 그대로 service role).
+  회사 만들기(`createOrganization`)는 대표 멤버십에 `tier: "admin"` 을 넣는다.
+- Haru 예외(역할 스태프 · 아르바이트인데 단계 어드민인 계정)는 운영 전용 스크립트 `scripts/dev/0j-j2-haru-overrides.sql` — 마이그레이션 아님.
+- 자세한 권한은 `05-rls-permissions.md` 「0-J J2」.

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { defaultTierForRole } from "@/config/capabilities";
 import { resolveOrgLocaleForNewOrganization, type OrgLocaleValues } from "@/config/country-presets";
 import { createInviteCodeAs, deleteInviteCodeAs, setInviteCodeActiveAs } from "@/lib/invite-codes-server";
 import type { Role } from "@/config/roles";
@@ -98,6 +99,8 @@ export async function createOrganization(formData: FormData) {
       organization_id: organization.id,
       user_id: userId,
       role: "owner",
+      // 0-J J2 — 대표는 어드민 단계. 빠져도 DB 트리거가 같은 값으로 채우지만, 만드는 길에서 직접 넣는다.
+      tier: defaultTierForRole("owner"),
       status: "active",
       joined_at: new Date().toISOString(),
     };

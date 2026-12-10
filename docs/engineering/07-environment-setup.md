@@ -961,6 +961,25 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
   `drop table if exists public.capability_tiers;` → `alter table public.memberships drop column if exists tier;` → `drop type if exists public.org_tier;` →
   `delete from capability_roles / capability_policies / membership_permission_overrides where … = 'work_conditions.manage'`(정책 · 역할 표의 새 키 줄).
 
+## 0-J J2 — 단계 채우기 · 비지 않게 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+- **순서(운영, 이 순서 그대로):**
+  1. `scripts/dev/0j-j2-apply-check.sql` — **적용 전** 실행 결과를 저장한다.
+  2. 마이그레이션 `202612130101_j2_tier_backfill.sql`(`begin … commit` · `lock_timeout 5s` · 다시 돌려도 같은 결과).
+  3. `scripts/dev/0j-j2-haru-overrides.sql` — **Haru 운영 DB 에서만**(운영 전용 · 회사 id 앞자리 · 대상 3줄 · 활성 · 역할 조건이 안 맞으면 예외로 멈춤 · 바뀐 것 없음). NOTICE 로 앞 8글자 · 역할 · 단계 전 → 뒤만 보인다.
+  4. `scripts/dev/0j-j2-apply-check.sql` — **적용 뒤** 실행, 1번과 비교.
+  앱 배포는 마이그레이션 뒤 아무 때나(회사 만들기가 tier 를 넣는 한 줄 — 빠져도 트리거가 채움).
+- **뒤 기대값:** `tier_null_active = 0` · `tier_null_all = 0` · `tier_off_rule` = Haru 예외 계정 수(3, 다른 DB 는 0) · `fn_exists = true` · `fn_mapping` = 17f §4 ·
+  `fn_volatility = i` · `fn_security_definer = false` · `fn_search_path = search_path=""` · `fn_anon_execute = false` · `fn_public_execute = false` ·
+  `trg_exists = true` · `trg_def = BEFORE INSERT OR UPDATE … FOR EACH ROW` · `trg_enabled = O` · `trg_fn_security_definer = false` · `memberships_client_writes` 비어 있음 ·
+  `memberships_client_tier_update = false|false`. **적용 전 값과 같아야 하는 것:** `has_capability_cells` · `has_capability_true_cells` · `has_capability_cells_md5` · `has_capability_md5` ·
+  `has_capability_acl` · `capability_roles_md5` · `policies_md5` · `overrides_md5` · `memberships_other_md5`(tier 를 뺀 멤버십 모든 칸).
+  `has_capability_cells_md5` 는 개인 부여 만료(`expires_at`)에 따라 시간이 지나면 달라질 수 있다 — 전 · 뒤를 바로 이어 돌린다. md5 숫자는 DB 마다 다르다(로컬 값을 운영에 기대하지 않는다).
+- **역할 시험(로컬 전용):** `scripts/dev/0j-j2-role-sim.sql` — begin…rollback, 마지막 줄 `cases 22 | pass 22 | fail 0`(로컬 프로필 5개 이상 필요).
+- **되돌리기(새 마이그레이션 또는 SQL 편집기):** `drop trigger if exists memberships_fill_tier on public.memberships;` → `drop function if exists public.memberships_fill_tier();` →
+  두 함수(`join_organization_with_invite_code` · `apply_membership_change`)를 `202611110003` 정의로 다시 → `drop function if exists public.default_tier_for_role(public.organization_role);` →
+  (필요하면) `update public.memberships set tier = null;`. 회수한 TRUNCATE · REFERENCES · TRIGGER 는 되돌리지 않는다(쓰는 곳 없음).
+
 ## Storage
 
 Active Supabase Storage buckets:

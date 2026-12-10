@@ -119,7 +119,8 @@
 
 ## 4. Haru(고객 1번) 옮기기 — 단계로만 (J-D10, 2026-12-10)
 
-**예전 「권한이 하나도 바뀌지 않게」(J-D5)는 무효.** Haru 도 새 회사와 똑같이 단계 하나로 옮기고, 지금 있는 개인 부여 · 막기는 모두 지운다.
+**예전 「권한이 하나도 바뀌지 않게」(J-D5)는 무효.** Haru 도 새 회사와 똑같이 단계 하나로 옮긴다. 지금 있는 개인 부여 · 막기는 **J2 에서 지우지 않는다** —
+지금 판정(`has_capability` · RLS)이 아직 「역할 기본 ∪ 부여 − 막기」라 J3 전환 전에 지우면 사람들이 권한을 잃는다. 지우기는 J3 전환 때(또는 J6, §5).
 
 | 지금 역할 | 단계 | 고용 형태 |
 | --- | --- | --- |
@@ -128,8 +129,12 @@
 | staff · part_time_staff | 스태프 | 그대로(아르바이트 = hourly) |
 | (운영자 계정) | 어드민 + 「개발자」 표시(J-D7) | 그대로 |
 
+- 이 표는 **모든 회사의 기본 규칙**이다 — DB 함수 `default_tier_for_role` · TS `DEFAULT_TIER_FOR_ROLE`(`src/config/capabilities.ts`)와 같다(J2, 시험 `j2-tier-backfill.test.ts`).
+- **Haru 예외(사용자 2026-12-10):** 개인 부여로 어드민처럼 쓰던 스태프 · 아르바이트 계정은 어드민으로 — 역할은 그대로 두고 단계만 어드민.
+  운영 전용 스크립트 `scripts/dev/0j-j2-haru-overrides.sql` 이 한다(대상은 스크립트 안에만 — 문서에는 사람을 적지 않는다).
+
 - 오피스는 지금 개인 부여로 사실상 모든 키를 가지고 있어 어드민이 실제 모습과 맞다(운영 조회 2026-12-10).
-- **권한이 바뀌는 사람이 생긴다** — J2 는 사람마다 「전 → 후」 키 차이 목록을 먼저 뽑아 사용자에게 보여 주고, 확인 뒤 적용한다(guard 는 「키 집합 같음」 대신 「차이 목록 = 사용자가 확인한 목록」).
+- **권한이 바뀌는 사람이 생긴다** — J3 전환 때 사람마다 「전 → 후」 키 차이 목록을 먼저 뽑아 사용자에게 보여 주고, 확인 뒤 적용한다(guard 는 「키 집합 같음」 대신 「차이 목록 = 사용자가 확인한 목록」).
   - 현장 관리자: 매출 · 가동률 · 급여 보기 · 직원 서류(일부) · 자동화(일부)가 사라진다 — 계속 필요한 사람은 어드민으로 올린다(사용자 판단).
   - CS: 사라지는 키 없음(개인 부여였던 운영 캘린더 · 방 링크 · 청소 맞바꾸기가 매니저 기본에 들어감).
   - 스태프 · 아르바이트 중 개인 부여로 많은 키를 받은 계정은 스태프 기본으로 줄어든다 — 목록에서 확인.
@@ -141,8 +146,8 @@
 | 조각 | 내용 | 모델 | 운영 위험 |
 | --- | --- | --- | --- |
 | **J1 DB 확장** | `tier` 칸 · `capability_tiers`(§3-1 표) · `work_conditions.manage` 키 · `has_capability` 새 판정(단계만 — 어드민 · 매니저 · 스태프별 결과 테스트) · `attendance_payroll_admin` · `leave_approver_role` 쓰는 곳 조사 | Opus | 없음(덧붙이기만) |
-| **J2 Haru 옮기기 SQL** | 사람마다 「전 → 후」 키 차이 목록(읽기 전용) → 사용자 확인 → 멤버마다 tier 넣기 · 개인 부여 · 막기 모두 지우기 | Opus | 사용자 대시보드 |
-| **J3 앱 판정** | 세션 · `isOrgTopAdmin` → 단계 · `isHourlyRole` → 고용 형태 · 청소 시작 시각 → 근무 조건(§3-5) · 순서 규칙(마지막 어드민 · 보호 대상 · 줄 수 있는 단계) · 초대 코드 | Opus | Haru 확인 |
+| **J2 단계 채우기 · 비지 않게** | 역할 → 단계 규칙 함수 · 비어 있는 tier 채우기(모든 회사) · 트리거로 계속 채움 · 앱 만드는 길에서 tier 넣기 · Haru 예외(스태프 · 아르바이트 중 어드민) 스크립트. **개인 부여 · 막기는 그대로 · tier not null 은 J3** — 지금 판정 바뀌지 않음 | Opus | 사용자 대시보드 |
+| **J3 앱 판정** | 전환 전 「활성 멤버 tier null = 0」 확인 · 「전 → 후」 키 차이 목록 → 사용자 확인 · `tier set not null` · 개인 부여 · 막기 지우기(전환과 같이, 또는 J6) · 세션 · `isOrgTopAdmin` → 단계 · `isHourlyRole` → 고용 형태 · 청소 시작 시각 → 근무 조건(§3-5) · 순서 규칙(마지막 어드민 · 보호 대상 · 줄 수 있는 단계) · 초대 코드 | Opus | Haru 확인 |
 | **J4 RLS 30개** | 역할 직접 보기 → 권한 키(필요하면 새 키) · 공지 대상 | Opus | Haru 확인 |
 | **J5 화면(시안 먼저)** | 사람 화면: 단계 · 고용 형태 · 팀 고르기 · 사람별 「권한」 화면 없애기 · 단계별 권한 보기(읽기 전용, 「매니저는 이것을 할 수 있어요」) · 공지 대상 고르기 (PC + 모바일 3폭) | Sonnet · Opus 리드 | 새 캔버스 시안 → 컨펌 |
 | **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 | Opus | 마지막 |
@@ -171,9 +176,24 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 **J2 · J3 에 넘기는 것 (J1 범위 밖 — 기록만, 2026-12-10 검사)**
 
 - `memberships.tier` 가 **null 이면 `has_tier_capability` 는 모든 키 거짓**이다(운영자 + 활성 멤버만 예외).
-- 그래서 **J2 에서 멤버십을 만드는 모든 경로가 tier 를 쓰게** 한다 — 회사 만들기(`src/app/account/actions.ts`) · 초대 수락 · 사람 추가 · 설정 등.
-  하나라도 빠지면 J3 전환 뒤 그 사람은 아무것도 못 한다.
+- 그래서 **J2 에서 멤버십을 만드는 모든 경로가 tier 를 쓰게** 한다 — **J2 에서 끝남**(아래 「J2 결과」): 회사 만들기는 `src/app/admin/settings/actions.ts`
+  `createOrganization`(`src/app/account/actions.ts` 는 탈퇴 — 만들기 아님) · 초대 수락 · 역할 바꾸기 + 모든 쓰기에 트리거. 「사람 추가」는 초대 코드뿐.
 - **J3 전환 전 apply-check 에 「활성 멤버 중 tier null = 0명」 확인을 넣는다**(0이 아니면 전환하지 않는다).
+
+**J2 결과(2026-12-10 구현 · 커밋 전 · 로컬만 적용)** — 마이그레이션 `202612130101_j2_tier_backfill.sql`:
+
+- `default_tier_for_role(organization_role) → org_tier` (immutable · `search_path ''` · anon · public 실행 없음) — §4 표. 역할 값이 늘었는데 규칙이 없으면 마이그레이션이 멈춘다.
+- **채우기:** `tier is null` 인 멤버십만 규칙대로(모든 회사 · 상태 무관). 채우는 동안 `updated_at` · `left_at` 트리거를 꺼서 다른 칸은 그대로.
+- **트리거 `memberships_fill_tier`** (BEFORE INSERT OR UPDATE · invoker · `search_path ''`):
+  만들 때 tier 없음 → 규칙 / **역할이 바뀌고 같은 문장이 tier 를 바꾸지 않음 → 새 역할의 규칙** / 역할 그대로 → tier 그대로(회사가 따로 정한 단계 지킴) / tier 를 null 로 → 규칙.
+  같은 문장이 역할과 tier 를 함께 바꾸면 그 tier 를 지킨다(단, 옛 tier 와 같은 값이면 「안 바꿈」으로 보여 규칙이 이긴다).
+- **앱이 쓰는 길(멤버십을 만들거나 역할을 바꾸는 곳 전부):** 회사 만들기 `src/app/admin/settings/actions.ts` `createOrganization` → `tier: defaultTierForRole("owner")` ·
+  초대 수락 `join_organization_with_invite_code`(새 줄 · 'invited' 줄 활성화) · 역할 바꾸기 `apply_membership_change` → DB 함수 안에서 규칙대로(함수 본문은 tier 한 줄씩만 더함).
+  상태만 바꾸기 · 탈퇴(`src/app/account/actions.ts` `deleteAccount` — 회사 만들기 아님)는 역할 그대로라 tier 그대로. 「사람 추가」는 초대 코드 하나뿐. 개발 시드 스크립트는 트리거가 채운다.
+- `memberships` 에 anon · authenticated 쓰기 권한 없음 확인(insert · update · tier 칸 모두) — 남아 있던 truncate · references · trigger 도 회수.
+- 바뀌지 않음(확인): `has_capability` 결과(모든 멤버 × 모든 키 해시) · 개인 부여 · 막기 · 정책 · `capability_roles` · 멤버십 다른 칸.
+- 확인 스크립트 `scripts/dev/0j-j2-apply-check.sql`(전 · 후 같이) · `0j-j2-role-sim.sql`(22칸, rollback) · Haru 예외 `0j-j2-haru-overrides.sql`(회사 1개 · 대상 3줄 · 활성 · 스태프/아르바이트 역할 아니면 멈춤).
+- **Haru 예외 계정은 역할이 바뀌면 단계도 규칙으로 돌아간다**(지금 `apply_membership_change` 가 역할 변경 때 개인 부여를 회수하는 것과 같은 방향) — 계속 어드민이어야 하면 역할 변경 뒤 단계를 다시 정한다(J5 화면에서는 단계를 직접 고른다).
 
 ## 6. 남은 결정 (사용자)
 
@@ -192,4 +212,9 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 | R-J2 | 역할을 보는 곳을 빠뜨림 | J6 전에 enum 을 지우면 빌드 · 마이그레이션이 깨져 드러남 — 남은 사용처 0 확인 뒤 삭제 |
 | R-J3 | 한 사람에게 키 하나가 필요해 어드민으로 올리면 권한이 너무 넓어짐 | 받아들임(J-D10) — 고객 요청이 쌓이면 그때 단계 표 자체를 다시 본다(사람별 예외는 만들지 않음) |
 | R-J4 | 역할 바뀌면 개인 부여 해제(`apply_membership_change`) 규칙 | 개인 부여가 없어지므로 J6 에서 이 부분을 지운다 |
+| R-J6 | J2 뒤 새로 생긴 멤버십 · 역할 변경에서 tier 가 비거나 규칙과 어긋남 | 트리거가 모든 쓰기에서 채움(만드는 길이 tier 를 빠뜨려도) · apply-check `tier_null_active` · `tier_off_rule`(예외 계정 수와 같아야 함) |
+| R-J7 | J2 가 개인 부여 · 막기를 남겨 두어 J3 전까지 「단계」와 「지금 권한」이 다르다 | 의도(지금 판정을 바꾸지 않음) · J3 전환 때 차이 목록 확인 뒤 한 번에 지움 |
+| R-J8 | Haru 예외 스크립트를 다른 회사 · 다른 데이터에서 돌림 | 회사 id 앞자리 정확히 1개 · 대상 3줄 · 활성 · 역할 조건이 아니면 예외로 멈춤(바뀐 것 없음) — 운영 전용, 앱 · 마이그레이션에서 부르지 않음 |
+| R-J9 | 같은 문장이 역할과 tier 를 함께 바꾸는데 tier 가 옛 값과 같으면 트리거가 「tier 안 바꿈」으로 보고 새 역할 규칙을 넣는다(알려진 한계) | J3 에서 「역할 + 단계 함께 저장」을 만들면 이 경우를 처리한다(예: 단계를 한 번 더 따로 쓰기 · 트리거 조건 바꾸기) |
+| R-J10 | 정지 · 탈퇴(suspended · removed)였다가 다시 활성이 된 사람은 역할이 그대로면 **예전 tier 를 그대로 가진다**(예: Haru 예외 어드민은 어드민으로 돌아옴) | **J3 결정 항목** — 그대로 둘지 규칙으로 되돌릴지 사용자 판단. J3 「전 → 후」 차이 목록에 이런 사람을 따로 보여 준다 |
 | R-J5 | **(기존 문제 · 보안 남은 작업 후보)** `has_capability` 에 anon EXECUTE 가 있고 anon 은 `auth.uid()` 가 null 이라 「자기 자신만」 검사를 건너뛴다 — 회사 · 사람 uuid 를 알면 로그인 없이 그 사람의 멤버십 · 권한 여부를 물어볼 수 있다(J1 이 만든 것 아님 · J1 은 바꾸지 않음) | J6 에서 anon EXECUTE 회수 후보 — 회수 전 anon 으로 부르는 정책 · 함수가 없는지 확인. 새 `has_tier_capability` 는 처음부터 anon · public 실행 없음 |

@@ -902,6 +902,25 @@ export const TIER_CAPABILITIES: Readonly<Record<OrgTier, readonly Capability[]>>
 };
 
 /**
+ * **역할 → 기본 단계**(0-J J2 · 17f §4) — DB 함수 `default_tier_for_role` 과 정확히 같아야 한다(`j2-tier-backfill.test.ts` 가 마이그레이션을
+ * 읽어 비교). 멤버십을 새로 만들거나 역할을 바꿀 때 tier 를 이 값으로 넣는다(DB 트리거 `memberships_fill_tier` 가 같은 규칙으로 받쳐 준다).
+ * 역할이 그대로면 tier 는 그대로 — 회사가 단계를 따로 정한 사람(예: 고객사가 스태프 역할에 어드민 단계를 준 경우)은 지켜진다.
+ */
+export const DEFAULT_TIER_FOR_ROLE: Readonly<Record<OrganizationRole, OrgTier>> = {
+  owner: "admin",
+  senior_managing_director: "admin",
+  office_admin: "admin",
+  cs_staff: "manager",
+  field_manager: "manager",
+  staff: "staff",
+  part_time_staff: "staff",
+};
+
+export function defaultTierForRole(role: OrganizationRole): OrgTier {
+  return DEFAULT_TIER_FOR_ROLE[role];
+}
+
+/**
  * 관리자 웹에 들어갈 수 있나(+ 관리 ↔ 현장 모드 전환) — 권한 키 `admin_web.access`(2026-10-21). 예전 `canAccessAdminWeb(role)`.
  * 세션이 서버에서 계산해 실어 보낸 권한 목록만 본다(클라이언트도 같은 함수).
  */

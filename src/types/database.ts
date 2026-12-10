@@ -9525,6 +9525,10 @@ export type Database = {
         Returns: Json
       }
       claim_first_platform_admin: { Args: { p_user_id: string }; Returns: string }
+      default_tier_for_role: {
+        Args: { p_role: Database["public"]["Enums"]["organization_role"] }
+        Returns: Database["public"]["Enums"]["org_tier"]
+      }
       delete_membership_atomic: {
         Args: { p_actor_user_id: string; p_delete_profile: boolean; p_membership_id: string }
         Returns: Json

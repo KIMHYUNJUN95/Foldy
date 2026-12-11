@@ -10,7 +10,8 @@ This file records important project decisions.
    팀 이름 서명(실제 직원 이름 안 씀) · 「봇이에요?」 직접 물으면 거짓말 안 함 · 운영 데이터 답은 첫판 초안만 · 회사 전체 끄기 매니저 이상(새 키) · 알림 순서는 문서 24a(근무 중 담당 → 권한자 전원 → 어드민) ·
    Slack 에 보낸다면 원문 없음(보낼지는 고민 중) · **알림(문서 24) 전엔 자동 보내기 못 켬** · 꺼짐 리마인더 4시간 · LINE 등은 5단계 전후 LINE 먼저 · 여권 사진은 장수만(동의 뒤) · 기준 숫자 지금 잼 · 51-Q2 · Q3 · Q9 추천 확정.
 - 확인 대기: 넘기는 시간 5 · 15분(추천) vs 문서 24 의 30분, AI 알림 Slack 보내기 vs 문서 24 §6(사용자 고민 중).
-- 기록: `docs/product/51-ai-guest-messaging-product.md` §12 · F18~F27 · `docs/planning/22-pms-productization-workflow.md` 1단계.
+- 2차(같은 날): 말투는 최근 6~12개월 · 사람이 직접 쓴 답만 · 미리 보기 승인, 사실은 KB 에서만. 그림자 모드(F28) · 빈칸 알림(F29) · 손님 안내 페이지(F30) 추가. 먼저 보내는 메시지 · 추가 판매 제안 · 리뷰 답장은 뺌.
+- 기록: `docs/product/51-ai-guest-messaging-product.md` §12 · F18~F30 · `docs/planning/22-pms-productization-workflow.md` 1단계.
 
 ## 2026-12-11 — 0-J J4: 회사 정보 직접 수정 정책 지움 · 공지 대상은 단계 · 고용 형태 · 팀 (사용자 J4 승인 · 커밋 전 · 운영 미적용)
 

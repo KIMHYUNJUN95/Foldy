@@ -25,6 +25,8 @@
 - `has_capability`: owner · 전무는 막기 무시 · owner 줄이 전무에도 적용 · 멤버십 없으면 `staff` 로 봄.
 - RLS: 살아 있는 정책 약 200개 중 **역할을 직접 보는 것 30개(16표)** — 공지 4표 · 청소 세션 · 리넨 3표 · 숙소 운영 정보 · 분실물 · 유지보수 · 주문 ·
   `organizations`(owner 수정) · 버그 신고 · 개인 부여 표 · 근태 신뢰 기기. 2개는 역할 + 권한 키 섞임. 권한 키만 보는 정책 21개.
+  **고침(2026-12-11 J4 조사, 로컬 살아 있는 정의):** 위 30개는 2026-12-09 조사 때 마이그레이션 글을 센 값이다. 그 사이(0-G G2 · J1~J3e) 대부분이
+  권한 키로 바뀌어 **J4 직전 살아 있는 정책 중 역할을 직접 보는 것은 9개(공지 6 · request-images 2 · `organizations` 수정 1)** — J4 가 0개로 만듦(§5 「J4 결과」).
 - 역할 함수 · 트리거: `has_org_role` · `enforce_last_active_owner`(owner 만 셈) · `default_team_kind_for_role` · `apply_membership_change`(역할 바뀌면 개인 부여 해제) ·
   `set_annual_leave_baseline_atomic`(`part_time_staff` · `staff` 제외 = 고용 형태 뜻).
 - 앱 코드: 역할 글자 비교 52파일(대부분 `capabilities.ts` 기본값). 메뉴는 이미 권한 키로 가림(`canSeeNavItem`). 역할 고르기 화면 4곳 · 초대 코드 ·
@@ -155,7 +157,7 @@
 | **J1 DB 확장** | `tier` 칸 · `capability_tiers`(§3-1 표) · `work_conditions.manage` 키 · `has_capability` 새 판정(단계만 — 어드민 · 매니저 · 스태프별 결과 테스트) · `attendance_payroll_admin` · `leave_approver_role` 쓰는 곳 조사 | Opus | 없음(덧붙이기만) |
 | **J2 단계 채우기 · 비지 않게** | 역할 → 단계 규칙 함수 · 비어 있는 tier 채우기(모든 회사) · 트리거로 계속 채움 · 앱 만드는 길에서 tier 넣기 · Haru 예외(스태프 · 아르바이트 중 어드민) 스크립트. **개인 부여 · 막기는 그대로 · tier not null 은 J3** — 지금 판정 바뀌지 않음 | Opus | 사용자 대시보드 |
 | **J3 앱 판정** | 전환 전 「활성 멤버 tier null = 0」 확인 · 「전 → 후」 키 차이 목록 → 사용자 확인 · `tier set not null` · 개인 부여 · 막기 지우기(전환과 같이, 또는 J6) · 세션 · `isOrgTopAdmin` → 단계 · `isHourlyRole` → 고용 형태 · 청소 시작 시각 → 근무 조건(§3-5) · 순서 규칙(마지막 어드민 · 보호 대상 · 줄 수 있는 단계) · 초대 코드 | Opus | Haru 확인 |
-| **J4 RLS 30개** | 역할 직접 보기 → 권한 키(필요하면 새 키) · 공지 대상 | Opus | Haru 확인 |
+| **J4 RLS (살아 있는 것 9개 — §2 고침)** | 역할 직접 보기 → 권한 키 · 역할 없는 함수 · 공지 대상(단계 · 고용 형태 · 팀). **결과: 9 → 0(2026-12-11, 아래 「J4 결과」)** | Opus | Haru 확인 |
 | **J5 화면(시안 먼저)** | 사람 화면: 단계 · 고용 형태 · 팀 고르기 · 사람별 「권한」 화면 없애기 · 단계별 권한 보기(읽기 전용, 「매니저는 이것을 할 수 있어요」) · 공지 대상 고르기 (PC + 모바일 3폭) | Sonnet · Opus 리드 | 새 캔버스 시안 → 컨펌 |
 | **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 · 급여 계산(이력 줄만 · 없으면 unpriced)을 결정 6 기본값 함수와 맞추기 · staff(리더) 역할 정리 · 기존 리더는 매니저 단계(2026-12-10 사용자 결정) | Opus | 마지막 |
 
@@ -267,8 +269,8 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   | 청소 배정 역할 이름표 · 직원 목록 짧은 이름표 · 모바일 멤버 상세 역할 고르기 | 표시만(권한 아님) | J6 이름 정리 |
   | ★ 교육 담당 기본값(현장 관리자) — `isHourlyRole` 은 J3d 에서 지움(고용 형태로) · 청소 처음 출근 시각(`LATE_START_ROLES`)은 **J3e 에서 지움**(근무 조건으로) | 깨끗한 짝 없음(§5 「J3d 결과」) | J6 |
   | 결정 6 기본값(`defaultEmploymentTypeForRole` — 이력 줄 없을 때 아르바이트 → 시급) | 기본값 한 곳 | J6(역할이 사라질 때) |
-  | 공지 대상 역할(`target_roles` · 알림 만들기 · 공지 사진 읽기 — 세 곳에 「읽기 권한 — J4」 주석) · 관리자 공지 대상 값 검사 · 작성기 칩 | 대상 모델 | J4 |
-  | DB: `organizations` 수정 정책 owner 역할 전용(202612090108) · 발주 처리 트리거의 `has_org_role` | 역할 직접 보는 RLS · 트리거 | J4 |
+  | ~~공지 대상 역할(`target_roles` · 알림 만들기 · 공지 사진 읽기 — 세 곳에 「읽기 권한 — J4」 주석) · 관리자 공지 대상 값 검사 · 작성기 칩~~ → **J4 에서 판정은 단계 · 고용 형태 · 팀으로**. 남은 것: 옛 역할 → 새 대상 옮김 규칙(`announcement-target.ts`, SQL 짝) · 작성기 역할 칩(모양 그대로) | 대상 모델 · 작성 창 | J5 · J6 |
+  | ~~DB: `organizations` 수정 정책 owner 역할 전용(202612090108)~~ → **J4 에서 지움**. ~~발주 처리 트리거의 `has_org_role`~~ → 잘못 적은 줄(2026-12-11 확인): `enforce_order_request_processing` · `enforce_order_request_insert` 는 이미 `has_capability` 만 본다 | 역할 직접 보는 RLS · 트리거 | 끝 |
   | 역할 묶음 표(현장 모드 · 현장 업무 역할 · `DENY_IMMUNE_ROLES`) · `hasAnyRole`(정의만, 부르는 곳 0) — `hourlyRoles` 는 J3d 에서 지움 | 근무 유형 · 옛 역할 표 | J6 |
   | 옛 역할 표(`roleHasCapability` · 전무 owner 키 상속 · `DENY_IMMUNE_ROLES`) | 판정에 안 쓰임 | J6 |
   | 도착 화면(`defaultsToAdminSurface`) · 개발용 가짜 세션 · 지원 보기 세션 역할 owner | 화면 고르기 · 개발 · 지원(어드민 전용 읽기는 단계로 보므로 안 열림 — R-J23) | J5 · 그대로 |
@@ -393,6 +395,61 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
   Haru 어드민이 근무 조건 · 소속 지점 · 사람별 시각 입력(그 전까지는 모두 9:00).
 - 그대로 둔 것: 교육 담당 기본값(J6) · 현장 모드 · 현장 업무 역할 표 · 근태 출근 판정(이른 출근 막기는 다음 기획).
 
+### J4 결과 (2026-12-11) — 살아 있는 RLS 가 역할을 보지 않는다 · 공지 대상 = 단계 · 고용 형태 · 팀
+
+- **정책 전 → 후**: 역할(`memberships.role` · `target_roles` · `has_org_role` · `request_image_folder_allows`)을 보는 살아 있는 정책 **9 → 0**.
+  - 공지 6개(`announcements` 읽기 · `announcement_comments` 읽기 · 넣기 · `announcement_popup_dismissals` 넣기 · 고치기 · `announcement_reads` 넣기):
+    「내 역할 ∈ `target_roles`」 → `public.is_announcement_target(공지 회사, 범위, 단계, 고용 형태, 팀)`. 다른 조건(회사 · 발행 · 권한 키 · 본인)은 그대로.
+  - request-images 올리기 · 지우기: `request_image_folder_allows(폴더, m.role)` → `request_image_folder_open(폴더)`(역할 인자는 원래 안 쓰였다 → 차이 0).
+    옛 함수는 J6 까지 남김.
+  - `organizations` 「owners can update organization」 → **지움**(01 결정). 앱은 회사 정보를 서비스 키(플랫폼 운영자 서버 액션 `src/app/admin/settings/actions.ts`)로만
+    고친다 → 클라이언트 길 잃는 것 없음. 그 회사 owner · 전무가 REST 로 직접 UPDATE 하던 길만 닫힘(의도).
+  - 새 권한 키: **없음**. 대신 새 함수 4개(아래) — 모두 `set search_path = ''`.
+- **새 칸**(`announcements`): `target_tiers org_tier[]` · `target_employment_types text[]`(hourly · salaried 만 — 체크) · `target_team_ids uuid[]`, 모두 not null 기본 `{}`.
+  대상 체크(`announcements_target_check`) = 범위 everyone, 또는 roles 이면서 세 칸 중 하나 이상. `target_roles` 는 남김(확장 — J6 에서 지움).
+- **판정 규칙(한 곳 — SQL `is_announcement_target` ↔ TS `src/lib/announcement-target.ts` `isAnnouncementTarget`)**: 범위 everyone → 참 · 세 칸 모두 비면 거짓 ·
+  비어 있지 않은 칸끼리 AND, 칸 안은 OR. 단계 = `memberships.tier` · 팀 = `memberships.team_id` · 고용 형태 = `member_employment_type`(회사 시간대의 오늘에 맞는
+  `employment_type_history` 줄 — 없으면 아르바이트 → hourly, 그 밖 salaried = 결정 6 기본값). 활성 멤버만. `is_announcement_target` 은 SECURITY DEFINER
+  (authenticated · service_role 실행 — anon 실행 없음, anon 의 공지 읽기는 J4 전과 같이 42501) · `member_employment_type` 은 API 역할 실행 없음.
+  SQL ↔ TS 같은 답은 `j4-announcement-target-parity.test.ts` 가 PGlite 에 마이그레이션 글자 그대로의 함수를 올려 확인(멤버 10명 × 대상 62개 · 옮김 128조합,
+  `FOLDY_PGLITE_DIR` 없으면 건너뜀).
+- **옛 공지 옮김 규칙**(`announcement_target_tiers_from_roles` · `announcement_target_employment_from_roles` ↔ TS `announcementTargetFromRoles`, 지문 md5
+  `748a75387b063122968cbccf9a02af1a` — 시험이 둘을 맞춤): 단계 = 고른 역할의 기본 단계 모음(owner · 전무 · 사무 관리자 → 어드민, CS · 현장 관리자 → 매니저,
+  스태프 · 아르바이트 → 스태프) · 고용 형태 = 고른 역할이 **모두 스태프 단계일 때만** 아르바이트만 → hourly, 스태프만 → salaried(섞이면 비움) · 팀 = 비움.
+  - 백필: 대상 지정 공지를 이 규칙으로 채움(`updated_at` 안 건드림 — `announcements_set_updated_at` 트리거는 있을 때만 잠시 끈다). **차이 검사**: 발행 · 초안
+    공지마다(보관 제외, 「전체」 포함) 예전 받는 사람(범위 everyone 또는 역할 ∈ target_roles)과 새 받는 사람을 비교 — 한 명이라도 다르면 마이그레이션이 멈춘다
+    (`foldy.j4_accept_announcement_diffs = 'on'` 일 때만 통과, 알림 · 오류 글에 초안 몇 줄인지 같이).
+  - **빈 `target_roles`(리뷰 ★, 2026-12-11)**: J4 전 체크(`announcements_check1`) = 「범위 everyone」 또는 「범위 roles 이면서 `target_roles` 1개 이상」 → 빈
+    `target_roles` 는 「전체」 공지에만 있을 수 있고, 뜻 = **회사 활성 멤버 모두**(옛 정책 `target_scope = 'everyone' or …`). J4 뒤에도 everyone → 참이라 받는 사람
+    그대로. 운영 Demo 공지 7개(발행 6 · 초안 1)가 모두 이 모양 · Haru 0개 → 차이 0. 대상 지정인데 빈 공지(옛 체크로는 생길 수 없음 · 옛 뜻 = 아무도 아님)가
+    있으면 마이그레이션이 멈춘다(apply-check `empty_roles_targeted`). 옛 체크는 이름과 상관없이 정의에 `target_roles` 가 들어간 것을 모두 지운다.
+  - **정확히 옮겨지지 않는 묶음(unmappable)**: 예 `{owner}` 만(→ 어드민 단계 전체로 넓어짐) · `{cs_staff}` 만(→ 매니저 단계 전체) · `{staff, field_manager}` 처럼 단계가
+    섞여 고용 형태를 못 거는 묶음. 지금 멤버로 차이가 없으면 통과하고 수만 센다(`unmappable_announcements`). **로컬 실제 데이터: 대상 지정 공지 0 · unmappable 0 ·
+    차이 0** · 시뮬레이션 씨앗: unmappable 2 · 차이 0. 운영 수는 적용 전 확인에서 사용자에게.
+  - **호환 트리거** `announcements_sync_target`(before insert · update): 예전 앱이 `target_roles` 만 쓰면 새 칸을 규칙으로 채우고, 팀이 같은 회사 것인지 ·
+    고용 형태 값을 확인(23514).
+- **앱**: 작성 창 모양 그대로(역할 칩) — 저장할 때 `announcementTargetFromPicker` 로 새 칸을 같이 쓴다(`announcementTargetColumns`, `target_roles` 도 J6 까지 같이).
+  받는 사람 수 · 읽음 집계(`admin-announcements.ts`) · 중요 공지 알림(`notifications/create.ts`) · 모바일 공지(`announcements.ts`) · 공지 사진 읽기 라우트는
+  모두 `isAnnouncementTarget` 하나로 — 멤버는 `src/lib/announcement-audience-server.ts` `loadAnnouncementAudienceMembers`(단계 · 팀 · 오늘의 고용 형태, 회사
+  시간대 `zonedToday` — 시간대 없으면 던진다 · 멤버십은 1,000행씩 · 사람 목록은 200명씩 끝까지 읽는다). 작성기 「받는 사람 N명」은 **서버가 센 숫자 표**
+  (`announcementPickerRecipientCounts` — 작성 창에서 고를 수 있는 대상마다, 쓴 사람 뺌, 열쇠 `announcementTargetKey`)만 받는다: 새 공지 = 조직별 표(나 뺌),
+  수정 = 공지마다 표(그 공지 쓴 사람 뺌, 고칠 수 있는 공지만). 멤버마다의 단계 · 고용 형태 · 팀은 화면으로 가지 않는다(리뷰 M2 · 지킴이
+  `admin-announcements-no-member-leak.test.ts`). 숫자 차이로 「쓴 사람이 대상인가」는 짐작할 수 있다 — 쓴 사람 빼기 규칙(2026-11-20)과 같은 정도, 예전 패널 분모와 같음.
+  ★ 모바일 공지 목록 · 상세의 대상 글자는 아직 `target_roles` 이름표(J5 작성 창과 함께 바꿈).
+- **지킴이**: `j4-rls-capabilities.test.ts`(TS 판정 · 옮김 규칙 지문 · 마이그레이션 — 9개 정책 교체 · 새 함수 `search_path` · 권한 · 거래 · TRUNCATE 없음 ·
+  살아 있는 정책에서 역할 참조 0) · `request-image-folders-policy.test.ts`(마지막 정의 = J4 · `request_image_folder_open`) · `j3c-role-literal-guard.test.ts`
+  (공지 받는 사람 판정 파일에 역할 비교 없음). SQL: apply-check `role_ref_policies = 0`.
+- **로컬 시뮬레이션** `scripts/dev/0j-j4-guard-sim.sql`(빈 새 회사 · 끝에 rollback, 2026-12-11 모두 기대대로): 보이는 공지 어드민 3 · 매니저 3 · 스태프 2 · 아르바이트 4 ·
+  이력 시급 스태프 4 · 이력 월급 아르바이트 2 · 다른 회사 0 · 남의 읽음 · 댓글 · 팝업 쓰기 42501 · 다른 회사 팀 · 빈 대상 · 잘못된 고용 형태 23514 · `organizations`
+  직접 고치기 0행 · request-images 올리기(목록 폴더 1행 · 목록 밖 · 다른 회사 · anon 42501). 되돌리기 `0j-j4-rollback.sql` 뒤 `pg_policies` md5 가 적용 전과 같음.
+- **운영 순서**(07 「0-J J4」): 확인(before — 대상 공지 · unmappable · diff_rows 를 사용자에게) → 마이그레이션 → 확인(after) → 배포.
+- ★ 위험: ① `{owner}` 만 고른 지난 공지는 어드민 단계 전체로 넓어질 수 있음 — 차이가 있으면 마이그레이션이 멈춘다 ② 운영의 대상 체크 제약 이름이 다르면 새
+  체크와 옛 체크가 같이 남을 수 있음 — after 확인 `target_check` 로 본다 ③ 단계가 역할 기본값과 다른 사람(Haru 예외 어드민 등)은 받는 공지가 달라질 수 있음 —
+  차이 검사가 잡는다 ④ anon 의 공지 읽기는 J4 전과 같이 42501.
+- 남은 것: `target_roles` 칸 · 옛 함수 `request_image_folder_allows` · 옮김 규칙 함수 2개 · 호환 트리거는 J6 에서 지움. 대상 고르기 화면(단계 · 고용 형태 · 팀)은 J5.
+- **J6 후보(리뷰 a, 2026-12-11)**: `organizations` 표에서 authenticated 의 UPDATE 권한 자체를 회수 — J4 에서 정책을 지워 지금도 0행이지만, 권한까지 거두면
+  나중에 누가 정책을 다시 열어도 막힌다(앱은 서비스 키로만 고친다).
+
 ## 6. 남은 결정 (사용자)
 
 | # | 질문 | 추천 |
@@ -412,6 +469,7 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 | R-J4 | 역할 바뀌면 개인 부여 해제(`apply_membership_change`) 규칙 | 개인 부여가 없어지므로 J6 에서 이 부분을 지운다 |
 | R-J6 | J2 뒤 새로 생긴 멤버십 · 역할 변경에서 tier 가 비거나 규칙과 어긋남 | 트리거가 모든 쓰기에서 채움(만드는 길이 tier 를 빠뜨려도) · apply-check `tier_null_active` · `tier_off_rule`(예외 계정 수와 같아야 함) |
 | R-J7 | J2 가 개인 부여 · 막기를 남겨 두어 J3 전까지 「단계」와 「지금 권한」이 다르다 | J3 에서 판정이 단계로 바뀌어 해소(개인 부여 · 막기는 판정에서 빠짐 · 보관 표 복사 · 원래 표 정리는 J6) |
+| R-J9 | 공지 `target_team_ids` 는 배열이라 외래 키가 없다 — 팀을 지워도 공지에 id 가 남고, 같은 회사 팀인지는 호환 트리거(`announcements_sync_target`)만 넣고 고칠 때 본다 | 지운 팀 id 는 어느 멤버와도 안 맞아 대상이 줄 뿐(넓어지지 않음) · 팀 삭제 때 공지 정리는 J5 대상 고르기 화면과 함께 |
 | R-J8 | Haru 예외 스크립트를 다른 회사 · 다른 데이터에서 돌림 | 회사 id 앞자리 정확히 1개 · 대상 3줄 · 활성 · 역할 조건이 아니면 예외로 멈춤(바뀐 것 없음) — 운영 전용, 앱 · 마이그레이션에서 부르지 않음 |
 | R-J9 | 같은 문장이 역할과 tier 를 함께 바꾸는데 tier 가 옛 값과 같으면 트리거가 「tier 안 바꿈」으로 보고 새 역할 규칙을 넣는다(알려진 한계) | **J3 에서 해소** — 트리거가 tier 가 null 일 때만 규칙을 넣는다(역할 변경이 단계를 바꾸지 않음) |
 | R-J10 | 정지 · 탈퇴(suspended · removed)였다가 다시 활성이 된 사람은 역할이 그대로면 **예전 tier 를 그대로 가진다**(예: Haru 예외 어드민은 어드민으로 돌아옴) | **결정(2026-12-10): 그대로 둔다** — `apply_membership_change` 가 단계를 돌려주고 활동 로그에 남긴다(J3) |

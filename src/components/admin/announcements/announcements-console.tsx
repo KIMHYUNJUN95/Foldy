@@ -147,9 +147,7 @@ export function AnnouncementsConsole({
           roleLabel={roleLabel}
           organizations={editing ? data.organizations : creatableOrganizations}
           currentOrgId={currentOrgId}
-          roleCountsByOrg={data.roleCountsByOrg}
-          orgMemberTotal={data.orgMemberTotal}
-          myRoleByOrg={data.myRoleByOrg}
+          recipientCountsByOrg={data.recipientCountsByOrg}
           onClose={() => setComposer(null)}
           onSaved={(published) => {
             setComposer(null);

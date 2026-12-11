@@ -954,6 +954,8 @@ Internal notices.
 
 Migrations: `202605100001_announcements.sql`, `202605100003_announcement_images.sql`, and related hardening migrations.
 2026-11-12(`202611120003_announcements_hardening.sql`): 표 모양은 그대로, 로그인 사용자의 직접 쓰기 권한 회수 · 초안/보관 읽기 제한.
+2026-12-11(`202612170101_j4_rls_capabilities.sql`, 0-J J4): 대상 = 단계 · 고용 형태 · 팀 세 칸(비어 있지 않은 칸끼리 AND, 칸 안은 OR — `is_announcement_target` ↔
+`src/lib/announcement-target.ts`). 지난 공지는 `target_roles` 에서 옮김. 대상 지정(`target_scope = roles`)이면 세 칸 중 하나 이상(체크). 자세히 17f §5 「J4 결과」.
 공지를 지우거나 게시 중 공지를 내리면(보관 · 초안으로) `notifications`(source_type `announcement`)의 그 공지 행도 서버가 지운다.
 
 Fields:
@@ -966,7 +968,10 @@ content text not null
 created_by_user_id uuid not null references profiles(id)
 target_scope text not null
 target_property_ids uuid[]
-target_roles text[]
+target_roles text[]                    -- 0-J J4(2026-12-11)부터 판정에 안 씀 · 옛 앱 호환 · J6 에서 지움
+target_tiers org_tier[] not null default '{}'               -- 0-J J4: 대상 단계(칸 안은 OR)
+target_employment_types text[] not null default '{}'        -- 0-J J4: hourly | salaried(회사 시간대 오늘의 고용 형태 이력)
+target_team_ids uuid[] not null default '{}'                -- 0-J J4: 같은 회사 팀(트리거가 확인)
 is_important boolean not null default false
 is_pinned boolean not null default false
 show_popup_on_app_open boolean not null default false

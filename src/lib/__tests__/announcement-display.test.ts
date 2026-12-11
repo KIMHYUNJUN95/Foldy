@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  announcementPickerRecipientCounts,
+  announcementPickerTargets,
+  announcementRecipientCount,
+  announcementTargetFromPicker,
+  announcementTargetKey,
+} from "@/lib/announcement-target";
+import {
   annDate,
   annDateTime,
   annDayKey,
   annDayLabel,
-  announcementRecipientCount,
   tokyoDateKey,
   tokyoTimeHm,
   countsTowardRead,
@@ -129,37 +135,65 @@ describe("tokyoDateKey · tokyoTimeHm — 입력 칸 값", () => {
   });
 });
 
-describe("announcementRecipientCount — 받는 사람 수(쓴 사람 뺌, 패널 분모와 같다)", () => {
-  const roleCounts = { office_admin: 1, field_manager: 2, part_time_staff: 5 } as const;
+describe("announcementRecipientCount — 받는 사람 수(쓴 사람 뺌, 패널 분모와 같다 · 0-J J4 단계 · 고용 형태 · 팀)", () => {
+  const members = [
+    { userId: "a", tier: "admin", employmentType: "salaried", teamId: null },
+    { userId: "m1", tier: "manager", employmentType: "salaried", teamId: "t1" },
+    { userId: "m2", tier: "manager", employmentType: "salaried", teamId: "t1" },
+    { userId: "p1", tier: "staff", employmentType: "hourly", teamId: "t1" },
+    { userId: "p2", tier: "staff", employmentType: "hourly", teamId: "t2" },
+    { userId: "s1", tier: "staff", employmentType: "salaried", teamId: "t2" },
+  ] as const;
+  const everyone = announcementTargetFromPicker("everyone", []);
   it("전체 공지 — 쓴 사람이 이 조직 활성 구성원이면 1 뺀다", () => {
-    expect(
-      announcementRecipientCount({ scope: "everyone", roles: [], roleCounts, orgTotal: 8, authorRole: "field_manager" }),
-    ).toBe(7);
+    expect(announcementRecipientCount(everyone, members, "m1")).toBe(5);
   });
   it("전체 공지 — 쓴 사람이 구성원이 아니면(플랫폼 관리자) 그대로", () => {
-    expect(
-      announcementRecipientCount({ scope: "everyone", roles: [], roleCounts, orgTotal: 8, authorRole: null }),
-    ).toBe(8);
+    expect(announcementRecipientCount(everyone, members, null)).toBe(6);
+    expect(announcementRecipientCount(everyone, members, "not-a-member")).toBe(6);
   });
-  it("역할 공지 — 쓴 사람 역할이 대상에 있으면 1 뺀다", () => {
-    expect(
-      announcementRecipientCount({
-        scope: "roles",
-        roles: ["field_manager", "part_time_staff"],
-        roleCounts,
-        orgTotal: 8,
-        authorRole: "field_manager",
-      }),
-    ).toBe(6);
+  it("고른 사람 공지 — 쓴 사람이 대상에 있으면 1 뺀다(매니저 + 아르바이트 = 매니저 · 스태프 단계, 고용 형태 제한 없음)", () => {
+    expect(announcementRecipientCount(announcementTargetFromPicker("roles", ["field_manager", "part_time_staff"]), members, "m1")).toBe(4);
   });
-  it("역할 공지 — 쓴 사람 역할이 대상 밖이면 그대로", () => {
-    expect(
-      announcementRecipientCount({ scope: "roles", roles: ["part_time_staff"], roleCounts, orgTotal: 8, authorRole: "field_manager" }),
-    ).toBe(5);
+  it("고른 사람 공지 — 쓴 사람이 대상 밖이면 그대로 · 아르바이트 = 스태프 단계이면서 시급", () => {
+    expect(announcementRecipientCount(announcementTargetFromPicker("roles", ["part_time_staff"]), members, "m1")).toBe(2);
   });
-  it("0 밑으로 내려가지 않는다", () => {
-    expect(
-      announcementRecipientCount({ scope: "roles", roles: ["staff"], roleCounts: {}, orgTotal: 0, authorRole: "staff" }),
-    ).toBe(0);
+  it("팀 칸은 단계 · 고용 형태와 AND", () => {
+    const target = { scope: "roles" as const, tiers: ["staff" as const], employmentTypes: [], teamIds: ["t2"] };
+    expect(announcementRecipientCount(target, members, null)).toBe(2);
+  });
+  it("멤버가 없으면 0", () => {
+    expect(announcementRecipientCount(announcementTargetFromPicker("roles", ["staff"]), [], "a")).toBe(0);
+  });
+});
+
+describe("announcementPickerRecipientCounts — 작성 창 숫자 표(서버에서 셈, 숫자만 · 리뷰 M2)", () => {
+  const members = [
+    { userId: "a", tier: "admin", employmentType: "salaried", teamId: null },
+    { userId: "m1", tier: "manager", employmentType: "salaried", teamId: "t1" },
+    { userId: "p1", tier: "staff", employmentType: "hourly", teamId: "t1" },
+    { userId: "s1", tier: "staff", employmentType: "salaried", teamId: "t2" },
+  ] as const;
+  it("작성 창에서 고를 수 있는 모든 칩 조합의 대상이 표에 있다(「전체」 · 칩 없음 포함)", () => {
+    const counts = announcementPickerRecipientCounts(members, "a");
+    expect(counts[announcementTargetKey(announcementTargetFromPicker("everyone", []))]).toBe(3);
+    expect(counts[announcementTargetKey(announcementTargetFromPicker("roles", []))]).toBe(0);
+    for (let mask = 1; mask < 128; mask += 1) {
+      const roles = (["owner", "senior_managing_director", "office_admin", "cs_staff", "field_manager", "staff", "part_time_staff"] as const)
+        .filter((_, i) => (mask & (1 << i)) !== 0);
+      const target = announcementTargetFromPicker("roles", roles);
+      expect(counts[announcementTargetKey(target)], roles.join()).toBe(announcementRecipientCount(target, members, "a"));
+    }
+  });
+  it("쓴 사람마다 다른 표 — 쓴 사람이 대상이면 1 빠진다", () => {
+    const hourly = announcementTargetKey(announcementTargetFromPicker("roles", ["part_time_staff"]));
+    expect(announcementPickerRecipientCounts(members, "p1")[hourly]).toBe(0);
+    expect(announcementPickerRecipientCounts(members, "a")[hourly]).toBe(1);
+  });
+  it("표에는 숫자만 — 같은 대상은 한 번(역할 127조합이 몇 개 대상으로 겹친다)", () => {
+    const counts = announcementPickerRecipientCounts(members, null);
+    expect(Object.values(counts).every((value) => typeof value === "number")).toBe(true);
+    expect(Object.keys(counts).length).toBe(announcementPickerTargets().length);
+    expect(Object.keys(counts).length).toBeLessThan(30);
   });
 });

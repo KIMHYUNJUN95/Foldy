@@ -2,13 +2,18 @@
 
 import { redirect } from "next/navigation";
 import type { OrganizationRole } from "@/config/roles";
-import { organizationRoles } from "@/config/roles";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import type { ActivityChange } from "@/lib/activity-log-model";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { getAnnouncementReadSummary } from "@/lib/announcements";
 import { nextPublishedAtOnEdit } from "@/lib/announcement-rules";
+import {
+  announcementTargetColumns,
+  announcementTargetFromPicker,
+  announcementTargetFromRow,
+  organizationRolesOnly,
+} from "@/lib/announcement-target";
 import {
   createImportantAnnouncementNotifications,
   deleteAnnouncementNotifications,
@@ -96,7 +101,7 @@ async function getAnnouncement(announcementId: string) {
   const { data } = await getSupabaseServiceClient()
     .from("announcements")
     .select(
-      "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at",
+      "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at",
     )
     .eq("id", announcementId)
     .eq("organization_id", sessionOrgId)
@@ -129,12 +134,7 @@ async function canManageAnnouncement(
 }
 
 function normalizeTargetRoles(formData: FormData) {
-  return formData
-    .getAll("targetRoles")
-    .map(String)
-    .filter((role): role is OrganizationRole =>
-      (organizationRoles as readonly string[]).includes(role),
-    );
+  return organizationRolesOnly(formData.getAll("targetRoles").map(String));
 }
 
 async function cleanupStoragePaths(paths: string[]) {
@@ -321,6 +321,8 @@ export async function createAnnouncement(formData: FormData) {
     formData.get("targetScope") ?? "everyone",
   ) as AnnouncementTargetScope;
   const targetRoles = normalizeTargetRoles(formData);
+  // 0-J J4: 역할 칩 → 단계 · 고용 형태 · 팀(받는 사람 판정은 새 칸, 옛 target_roles 는 J6 까지 같이 저장).
+  const target = announcementTargetFromPicker(targetScope, targetRoles);
   const imageUrls = formData
     .getAll("imageUrls")
     .map(String)
@@ -364,6 +366,8 @@ export async function createAnnouncement(formData: FormData) {
 
   const now = new Date().toISOString();
   const announcement: AnnouncementInsert = {
+    // 대상 칸을 먼저 펼친다 — organization_id 뒤에 펼침이 오면 조직 조건 가드가 확인하지 못한다.
+    ...announcementTargetColumns(target, targetRoles),
     allow_comments: formData.get("allowComments") === "on",
     content,
     created_by_user_id: userId,
@@ -375,8 +379,6 @@ export async function createAnnouncement(formData: FormData) {
     published_at: status === "published" ? now : null,
     show_popup_on_app_open: formData.get("showPopup") === "on",
     status,
-    target_roles: targetScope === "roles" ? targetRoles : [],
-    target_scope: targetScope,
     title,
   };
 
@@ -396,8 +398,7 @@ export async function createAnnouncement(formData: FormData) {
       announcementId,
       announcementTitle: title,
       actorUserId: userId,
-      targetScope,
-      targetRoles,
+      target,
     });
   }
 
@@ -467,8 +468,7 @@ export async function updateAnnouncementStatus(formData: FormData) {
       announcementId: announcement.id,
       announcementTitle: announcement.title,
       actorUserId: userId,
-      targetScope: announcement.target_scope,
-      targetRoles: announcement.target_roles,
+      target: announcementTargetFromRow(announcement),
     });
   }
 
@@ -573,9 +573,7 @@ type SaveAnnouncementConsoleInput = {
 };
 
 function normalizeConsoleTargetRoles(roles: string[]): OrganizationRole[] {
-  return roles.filter((role): role is OrganizationRole =>
-    (organizationRoles as readonly string[]).includes(role),
-  );
+  return organizationRolesOnly(roles);
 }
 
 // datetime-local 값("YYYY-MM-DDTHH:mm", 초는 있어도 됨)에는 시간대 정보가 없어서
@@ -608,6 +606,8 @@ export async function saveAnnouncementConsole(
   const status = input.status;
   const targetScope = input.targetScope;
   const targetRoles = normalizeConsoleTargetRoles(input.targetRoles);
+  // 0-J J4: 역할 칩(작성 창 모양 그대로) → 단계 · 고용 형태 · 팀. 옛 target_roles 는 J6 까지 같이 저장.
+  const target = announcementTargetFromPicker(targetScope, targetRoles);
   const imageUrls = input.imageUrls.filter(Boolean);
   const announcementId = input.announcementId;
 
@@ -689,8 +689,7 @@ export async function saveAnnouncementConsole(
         published_at: nextPublishedAtOnEdit(existing, status, now),
         show_popup_on_app_open: input.showPopup,
         status,
-        target_roles: targetScope === "roles" ? targetRoles : [],
-        target_scope: targetScope,
+        ...announcementTargetColumns(target, targetRoles),
         title,
       })
       .eq("id", announcementId)
@@ -717,13 +716,16 @@ export async function saveAnnouncementConsole(
     );
     await cleanupStoragePaths(removedPaths);
 
-    // 게시된 공지를 «중요»로 올리거나 대상 역할을 넓히면 새로 대상이 된 사람에게도 알린다(2026-10-26).
-    // 알림 중복 키가 사람마다 있어 이미 받은 사람에게는 다시 가지 않는다.
-    const nextRoles = targetScope === "roles" ? targetRoles : [];
-    const sameRoles =
-      existing.target_roles.length === nextRoles.length &&
-      existing.target_roles.every((r) => (nextRoles as string[]).includes(r));
-    const targetChanged = existing.target_scope !== targetScope || !sameRoles;
+    // 게시된 공지를 «중요»로 올리거나 대상을 바꾸면 새로 대상이 된 사람에게도 알린다(2026-10-26).
+    // 알림 중복 키가 사람마다 있어 이미 받은 사람에게는 다시 가지 않는다. 대상 비교는 0-J J4 새 칸(단계 · 고용 형태 · 팀).
+    const before = announcementTargetFromRow(existing);
+    const sameSet = (a: readonly string[], b: readonly string[]) =>
+      a.length === b.length && a.every((value) => b.includes(value));
+    const targetChanged =
+      before.scope !== target.scope ||
+      !sameSet(before.tiers, target.tiers) ||
+      !sameSet(before.employmentTypes, target.employmentTypes) ||
+      !sameSet(before.teamIds, target.teamIds);
     if (
       status === "published" &&
       input.isImportant &&
@@ -733,9 +735,8 @@ export async function saveAnnouncementConsole(
         organizationId,
         announcementId,
         announcementTitle: title,
-        actorUserId: userId,
-        targetScope,
-        targetRoles,
+          actorUserId: userId,
+        target,
       });
     }
     await logAnnouncement(
@@ -770,6 +771,8 @@ export async function saveAnnouncementConsole(
   }
 
   const { error } = await service.from("announcements").insert({
+    // 대상 칸을 먼저 펼친다 — organization_id 뒤에 펼침이 오면 조직 조건 가드가 확인하지 못한다.
+    ...announcementTargetColumns(target, targetRoles),
     allow_comments: false,
     content,
     created_by_user_id: userId,
@@ -782,8 +785,6 @@ export async function saveAnnouncementConsole(
     published_at: status === "published" ? now : null,
     show_popup_on_app_open: input.showPopup,
     status,
-    target_roles: targetScope === "roles" ? targetRoles : [],
-    target_scope: targetScope,
     title,
   });
 
@@ -798,8 +799,7 @@ export async function saveAnnouncementConsole(
       announcementId,
       announcementTitle: title,
       actorUserId: userId,
-      targetScope,
-      targetRoles,
+      target,
     });
   }
   await logAnnouncement(userId, organizationId, "announcement.create", announcementId, title, [
@@ -861,8 +861,7 @@ export async function setAnnouncementStatusConsole(
       announcementId: announcement.id,
       announcementTitle: announcement.title,
       actorUserId: userId,
-      targetScope: announcement.target_scope,
-      targetRoles: announcement.target_roles,
+      target: announcementTargetFromRow(announcement),
     });
   }
   await logAnnouncement(userId, announcement.organization_id, "announcement.status", announcement.id, announcement.title, [

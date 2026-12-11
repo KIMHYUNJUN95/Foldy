@@ -8,7 +8,7 @@ import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 const BUCKET = "request-images";
 
 /**
- * 폴더(경로 2번째 칸). 목록 기준은 `src/lib/request-image-folders.ts` — DB 정책은 `public.request_image_folder_allows` 가 같은 목록을 든다.
+ * 폴더(경로 2번째 칸). 목록 기준은 `src/lib/request-image-folders.ts` — DB 정책은 `public.request_image_folder_open`(0-J J4) 이 같은 목록을 든다.
  * 새 폴더는 거기에 더하고 새 마이그레이션에서 그 함수를 바꾼다(정책을 다시 만들지 않는다).
  */
 export type RequestImageType = RequestImageFolder;

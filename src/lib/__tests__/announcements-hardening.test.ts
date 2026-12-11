@@ -111,16 +111,18 @@ describe("deleteAnnouncementNotifications", () => {
   });
 });
 
-describe("0-G G2 — 공지 대상 판정에 운영자 따로 통과 없음", () => {
+describe("0-G G2 — 공지 대상 판정에 운영자 따로 통과 없음(0-J J4: 단계 · 고용 형태 · 팀)", () => {
+  const none = { target_employment_types: [] as string[], target_team_ids: [] as string[] };
   const rows = [
-    { organization_id: "org-a", target_scope: "everyone" as const, target_roles: [] as "office_admin"[] },
-    { organization_id: "org-a", target_scope: "roles" as const, target_roles: ["office_admin" as const] },
+    { organization_id: "org-a", target_scope: "everyone" as const, target_tiers: [] as ("admin" | "staff")[], ...none },
+    { organization_id: "org-a", target_scope: "roles" as const, target_tiers: ["admin" as const], ...none },
   ];
+  const member = (tier: "admin" | "staff") => ({ userId: "u", tier, employmentType: "salaried" as const, teamId: null });
   it("그 회사 멤버십이 없으면 아무것도(운영자여도)", () => {
     expect(filterAnnouncementsByTargetVisibility(rows, new Map())).toEqual([]);
   });
-  it("멤버면 전체 대상 + 내 역할 대상", () => {
-    expect(filterAnnouncementsByTargetVisibility(rows, new Map([["org-a", "staff" as const]]))).toHaveLength(1);
-    expect(filterAnnouncementsByTargetVisibility(rows, new Map([["org-a", "office_admin" as const]]))).toHaveLength(2);
+  it("멤버면 전체 대상 + 내 단계 대상", () => {
+    expect(filterAnnouncementsByTargetVisibility(rows, new Map([["org-a", member("staff")]]))).toHaveLength(1);
+    expect(filterAnnouncementsByTargetVisibility(rows, new Map([["org-a", member("admin")]]))).toHaveLength(2);
   });
 });

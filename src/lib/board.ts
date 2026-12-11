@@ -71,7 +71,7 @@ export async function uploadBoardImage(params: {
   organizationId: string;
   postId: string;
   // `board-posts` 는 게시글 작성용, `board-comments` 는 댓글 사진용. 둘 다 `src/lib/request-image-folders.ts` 목록
-  // (= DB 함수 `request_image_folder_allows`)에 있어야 한다 — 2026-07-16 ~ 11-20 정책에서 빠져 업로드가 막혀 있었다. 기본값은 board-posts.
+  // (= DB 함수 `request_image_folder_open`, 0-J J4)에 있어야 한다 — 2026-07-16 ~ 11-20 정책에서 빠져 업로드가 막혀 있었다. 기본값은 board-posts.
   folder?: Extract<RequestImageFolder, "board-posts" | "board-comments">;
 }): Promise<string> {
   const { file, organizationId, postId, folder = "board-posts" } = params;

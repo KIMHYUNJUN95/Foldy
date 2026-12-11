@@ -1,6 +1,13 @@
 import "server-only";
 import { memberCapabilities } from "@/lib/capabilities-server";
-import { announcementRecipientCount, countsTowardRead } from "@/lib/announcement-display";
+import { countsTowardRead } from "@/lib/announcement-display";
+import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
+import {
+  announcementPickerRecipientCounts,
+  announcementRecipientCount,
+  announcementTargetFromRow,
+  isAnnouncementTarget,
+} from "@/lib/announcement-target";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -30,8 +37,12 @@ export type AdminAnnouncementVM = {
   body: string[];
   authorId: string;
   authorName: string;
-  /** 쓴 사람의 이 조직 활성 역할 — 구성원이 아니면 null(받는 사람 수 계산용). */
-  authorRole: OrganizationRole | null;
+  /**
+   * 수정 창 「받는 사람 n명」 — 고를 수 있는 대상(`announcementTargetKey`)마다 서버가 센 수, 이 공지를 쓴 사람은 뺐다.
+   * 숫자만 보낸다 — 쓴 사람 · 다른 멤버의 단계 · 고용 형태 · 팀은 화면으로 가지 않는다(0-J J4 리뷰 M2).
+   * 고칠 수 없는 공지(`canEdit` false)는 빈 표.
+   */
+  recipientCounts: Record<string, number>;
   status: "draft" | "published" | "archived";
   isImportant: boolean;
   isPinned: boolean;
@@ -54,21 +65,15 @@ export type AdminAnnouncementVM = {
   canOperate: boolean;
 };
 
-export type AdminAnnouncementRoleCount = {
-  role: OrganizationRole;
-  count: number;
-};
-
 export type AdminAnnouncementsData = {
   announcements: AdminAnnouncementVM[];
   organizations: OrganizationRow[];
-  /** 역할별 활성 구성원 수, 조직 id 기준(대상 역할 칩용). */
-  roleCountsByOrg: Record<string, AdminAnnouncementRoleCount[]>;
-  /** 조직별 전체 활성 구성원 수("전체" 수신자 수용). */
-  orgMemberTotal: Record<string, number>;
+  /**
+   * 새 공지 작성 창 「받는 사람 n명」 — 조직마다, 고를 수 있는 대상(`announcementTargetKey`)마다 서버가 센 수(나 = 쓴 사람은 뺐다).
+   * 숫자만 보낸다 — 멤버마다의 단계 · 고용 형태 · 팀은 화면으로 가지 않는다(0-J J4 리뷰 M2).
+   */
+  recipientCountsByOrg: Record<string, Record<string, number>>;
   me: { id: string; name: string; role: string };
-  /** 내 조직별 활성 역할 — 새 공지 「받는 사람 n명」에서 나를 뺄 때 쓴다. */
-  myRoleByOrg: Record<string, OrganizationRole>;
   /**
    * 이 사용자가 공지를 만들 수 있는 조직 — 즉 서버 액션이
    * 실제로 insert 를 받아 주는 조직. 비어 있으면 작성창을
@@ -79,7 +84,7 @@ export type AdminAnnouncementsData = {
 };
 
 const announcementSelect =
-  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
 
 function splitBody(content: string): string[] {
   const paragraphs = content
@@ -123,10 +128,8 @@ export async function getAdminAnnouncements(
   const empty: AdminAnnouncementsData = {
     announcements: [],
     organizations: [],
-    roleCountsByOrg: {},
-    orgMemberTotal: {},
+    recipientCountsByOrg: {},
     me,
-    myRoleByOrg: {},
     creatableOrganizationIds: [],
     loadError: false,
   };
@@ -211,30 +214,20 @@ export async function getAdminAnnouncements(
     );
     const announcementIds = rows.map((row) => row.id);
 
-    // 3. 조직 전체의 활성 멤버십 — 역할별 수 + 전체 합계.
-    const { data: allMembershipData } = await service
-      .from("memberships")
-      .select("organization_id, role, user_id")
-      .eq("organization_id", sessionOrgId)
-      .eq("status", "active");
-    const allMemberships = (allMembershipData ?? []) as MembershipRow[];
-    const roleCountMap = new Map<string, Map<OrganizationRole, number>>();
-    const orgMemberTotal: Record<string, number> = {};
-    for (const membership of allMemberships) {
-      const org = membership.organization_id;
-      orgMemberTotal[org] = (orgMemberTotal[org] ?? 0) + 1;
-      const perOrg = roleCountMap.get(org) ?? new Map<OrganizationRole, number>();
-      const role = membership.role as OrganizationRole;
-      perOrg.set(role, (perOrg.get(role) ?? 0) + 1);
-      roleCountMap.set(org, perOrg);
-    }
-    const roleCountsByOrg: Record<string, AdminAnnouncementRoleCount[]> = {};
-    for (const org of orgIds) {
-      const perOrg = roleCountMap.get(org);
-      roleCountsByOrg[org] = perOrg
-        ? [...perOrg.entries()].map(([role, count]) => ({ role, count }))
-        : [];
-    }
+    // 3. 조직 전체의 활성 멤버 — 단계 · 그날 고용 형태 · 팀(0-J J4, 공지 읽기 RLS 와 같은 판정 재료).
+    const audienceMembers = await loadAnnouncementAudienceMembers(service, sessionOrgId);
+    const memberByUserId = new Map(audienceMembers.map((member) => [member.userId, member]));
+    // 작성 창 숫자 표 — 쓴 사람마다 한 번만 센다(같은 사람이 쓴 공지는 같은 표).
+    const pickerCountsByAuthor = new Map<string, Record<string, number>>();
+    const pickerCountsFor = (authorUserId: string) => {
+      let counts = pickerCountsByAuthor.get(authorUserId);
+      if (!counts) {
+        counts = announcementPickerRecipientCounts(audienceMembers, authorUserId);
+        pickerCountsByAuthor.set(authorUserId, counts);
+      }
+      return counts;
+    };
+    const recipientCountsByOrg: Record<string, Record<string, number>> = { [sessionOrgId]: pickerCountsFor(me.id) };
 
     // 4. 작성자 이름.
     const authorIds = [...new Set(rows.map((row) => row.created_by_user_id))];
@@ -251,16 +244,8 @@ export async function getAdminAnnouncements(
 
     // 5. 읽음 수 + 팝업 닫기(묶음 조회).
     const readCountById = new Map<string, number>();
-    // 현재 대상 구성원(활성 + 대상 역할)이 읽은 것만 센다(2026-10-26) — 읽고 나서 퇴사 · 역할 변경 ·
+    // 현재 대상 구성원(활성 + 대상)이 읽은 것만 센다(2026-10-26) — 읽고 나서 퇴사 · 단계 변경 ·
     // 대상 축소가 된 사람이 «읽음» 분자에 남아 상세 화면(getAnnouncementReadSummary)과 어긋났다.
-    const memberRoleByOrgUser = new Map<string, OrganizationRole>();
-    for (const m of allMemberships) {
-      memberRoleByOrgUser.set(`${m.organization_id}:${m.user_id}`, m.role as OrganizationRole);
-    }
-    const myRoleByOrg: Record<string, OrganizationRole> = {};
-    for (const m of allMemberships) {
-      if (m.user_id === me.id) myRoleByOrg[m.organization_id] = m.role as OrganizationRole;
-    }
     const rowById = new Map(rows.map((r) => [r.id, r]));
     const dismissCountById = new Map<string, number>();
     if (announcementIds.length > 0) {
@@ -281,9 +266,7 @@ export async function getAdminAnnouncements(
         if (!ann) continue;
         // 쓴 사람은 읽음 집계에서 빠진다(2026-11-20, countsTowardRead).
         if (!countsTowardRead(read.user_id, ann.created_by_user_id)) continue;
-        const role = memberRoleByOrgUser.get(`${ann.organization_id}:${read.user_id}`);
-        if (!role) continue;
-        if (ann.target_scope === "roles" && !((ann.target_roles ?? []) as string[]).includes(role)) {
+        if (!isAnnouncementTarget(announcementTargetFromRow(ann), memberByUserId.get(read.user_id) ?? null)) {
           continue;
         }
         readCountById.set(
@@ -306,15 +289,8 @@ export async function getAdminAnnouncements(
     const announcements: AdminAnnouncementVM[] = rows.map((row) => {
       const targetRoles = (row.target_roles ?? []) as OrganizationRole[];
       const org = row.organization_id;
-      // 쓴 사람이 지금 대상 구성원이면 분모에서 뺀다 — 상세(getAnnouncementReadSummary) · 작성 창 「받는 사람」과 같은 함수.
-      const authorRole = memberRoleByOrgUser.get(`${org}:${row.created_by_user_id}`) ?? null;
-      const targetTotal = announcementRecipientCount({
-        scope: row.target_scope,
-        roles: targetRoles,
-        roleCounts: Object.fromEntries(roleCountMap.get(org) ?? []),
-        orgTotal: orgMemberTotal[org] ?? 0,
-        authorRole,
-      });
+      // 쓴 사람이 지금 대상 구성원이면 분모에서 뺀다 — 상세(getAnnouncementReadSummary) · 작성 창 「받는 사람」과 같은 규칙.
+      const targetTotal = announcementRecipientCount(announcementTargetFromRow(row), audienceMembers, row.created_by_user_id);
       const readCount = Math.min(readCountById.get(row.id) ?? 0, targetTotal);
       const isAuthor = row.created_by_user_id === me.id;
       const caps = capsByOrg.get(org) ?? [];
@@ -330,7 +306,8 @@ export async function getAdminAnnouncements(
         body: splitBody(row.content),
         authorId: row.created_by_user_id,
         authorName: authorNames.get(row.created_by_user_id) ?? "",
-        authorRole,
+        // 수정 창을 열 수 있는 사람에게만 — 못 고치는 공지엔 빈 표.
+        recipientCounts: canManage ? pickerCountsFor(row.created_by_user_id) : {},
         status: row.status,
         isImportant: row.is_important,
         isPinned: row.is_pinned,
@@ -359,10 +336,8 @@ export async function getAdminAnnouncements(
     return {
       announcements,
       organizations,
-      roleCountsByOrg,
-      orgMemberTotal,
+      recipientCountsByOrg,
       me,
-      myRoleByOrg,
       creatableOrganizationIds,
       loadError: false,
     };

@@ -4,33 +4,32 @@ import type { AppSession } from "@/lib/session";
 import type { Database } from "@/types/database";
 import type { OrganizationRole } from "@/config/roles";
 import { bestEffortWrite } from "@/lib/db-write-guard";
-import { countsTowardRead } from "@/lib/announcement-display";
 import { selectPopupCandidates } from "@/lib/announcement-rules";
-
-type OrgRoleMap = Map<string, OrganizationRole>;
+import {
+  announcementAudience,
+  announcementTargetFromRow,
+  isAnnouncementTarget,
+  type AnnouncementAudienceMember,
+} from "@/lib/announcement-target";
+import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
 
 /**
- * target_scope / target_roles 기준으로 사용자에게 보이는 공지만 반환한다.
- * 운영자 따로 통과 없음(0-G G2) — 운영자도 그 회사 멤버십 역할로만 본다(DB 공지 읽기 정책과 같음).
- * 전체 대상 공지는 멤버십이 있으면 충분하다.
- * 역할 대상 공지는 해당 조직에서의 사용자 역할이 target_roles 에 있어야 한다.
+ * 대상(전체 · 단계 · 고용 형태 · 팀 — 0-J J4)으로 사용자에게 보이는 공지만 반환한다.
+ * 운영자 따로 통과 없음(0-G G2) — 운영자도 그 회사 멤버십으로만 본다(DB 공지 읽기 정책 `is_announcement_target` 과 같음).
+ * `memberByOrgId` = 조직별 이 사용자의 받는 사람 후보(활성 멤버십 · 그날 고용 형태 · 팀). 없으면 그 조직 공지는 안 보인다.
  */
 export function filterAnnouncementsByTargetVisibility<
   T extends Pick<
     AnnouncementRow,
-    "organization_id" | "target_scope" | "target_roles"
+    "organization_id" | "target_scope" | "target_tiers" | "target_employment_types" | "target_team_ids"
   >,
 >(
   announcements: T[],
-  membershipRoleByOrgId: OrgRoleMap,
+  memberByOrgId: ReadonlyMap<string, AnnouncementAudienceMember>,
 ): T[] {
-  // 0-G G2: 운영자 따로 통과 없음 — DB 공지 읽기 정책처럼 그 회사 멤버십(역할)으로만.
-  return announcements.filter((a) => {
-    const userRole = membershipRoleByOrgId.get(a.organization_id);
-    if (!userRole) return false;
-    if (a.target_scope === "everyone") return true;
-    return (a.target_roles as OrganizationRole[]).includes(userRole);
-  });
+  return announcements.filter((a) =>
+    isAnnouncementTarget(announcementTargetFromRow(a), memberByOrgId.get(a.organization_id) ?? null),
+  );
 }
 
 type AnnouncementRow = Pick<
@@ -43,6 +42,9 @@ type AnnouncementRow = Pick<
   | "created_by_user_id"
   | "target_scope"
   | "target_roles"
+  | "target_tiers"
+  | "target_employment_types"
+  | "target_team_ids"
   | "status"
   | "is_important"
   | "is_pinned"
@@ -58,10 +60,6 @@ type AnnouncementRow = Pick<
 type ProfileRow = Pick<
   Database["public"]["Tables"]["profiles"]["Row"],
   "id" | "name"
->;
-type MembershipRow = Pick<
-  Database["public"]["Tables"]["memberships"]["Row"],
-  "role" | "user_id"
 >;
 type AnnouncementCommentRow = Pick<
   Database["public"]["Tables"]["announcement_comments"]["Row"],
@@ -104,7 +102,7 @@ export type AnnouncementReadUser = {
 };
 
 const announcementSelect =
-  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
 
 async function getAuthorNames(authorIds: string[]) {
   if (authorIds.length === 0) {
@@ -365,20 +363,14 @@ export async function getAnnouncementReadSummary(
   announcement: AnnouncementRow,
 ): Promise<AnnouncementReadSummary> {
   const service = getSupabaseServiceClient();
-  const membershipQuery = service
-    .from("memberships")
-    .select("user_id, role")
-    .eq("organization_id", announcement.organization_id)
-    .eq("status", "active");
-  const { data: membershipData } =
-    announcement.target_scope === "roles"
-      ? // 읽기 권한 — J4: 공지 대상은 아직 역할 이름(target_roles). J4 에서 팀 · 단계로 바꾼다(권한 판정 아님, 대상 고르기).
-        await membershipQuery.in("role", announcement.target_roles)
-      : await membershipQuery;
-  // 쓴 사람은 「안 읽음」 목록 · 읽음 분모에서 빠진다(2026-11-20, countsTowardRead — 목록 숫자와 같은 판정).
-  const memberships = ((membershipData ?? []) as MembershipRow[]).filter((membership) =>
-    countsTowardRead(membership.user_id, announcement.created_by_user_id),
-  );
+  // 대상 판정 — 0-J J4: 단계 · 고용 형태 · 팀(공지 읽기 RLS `is_announcement_target` 과 같은 규칙). 쓴 사람은 「안 읽음」 목록 ·
+  // 읽음 분모에서 빠진다(2026-11-20, countsTowardRead — announcementAudience 가 같은 판정).
+  const members = await loadAnnouncementAudienceMembers(service, announcement.organization_id);
+  const memberships = announcementAudience(
+    announcementTargetFromRow(announcement),
+    members,
+    announcement.created_by_user_id,
+  ).map((member) => ({ user_id: member.userId, role: member.role }));
   const userIds = memberships.map((membership) => membership.user_id);
 
   if (userIds.length === 0) {

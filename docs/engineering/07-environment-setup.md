@@ -1106,6 +1106,38 @@ RLS) → 되돌리기 → 다시 적용, 모두 통과.
 로컬 시험(2026-12-11): before → 적용 → 다시 적용(같은 결과) → after → `scripts/dev/hotfix-calview-role-sim.sql`(끝에 rollback — 매니저 = 자기 회사 줄만 ·
 다른 회사 0 · 스태프 0), 모두 통과.
 
+## 0-J J4 — 살아 있는 RLS 가 역할을 보지 않게 · 공지 대상을 단계 · 고용 형태 · 팀으로 (2026-12-11 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+마이그레이션 `supabase/migrations/202612170101_j4_rls_capabilities.sql`(한 거래 · `lock_timeout 5s`). 역할을 직접 보던 정책 **9개 → 0개**
+(공지 6 · request-images 2 · `organizations` 수정 1 — 지움). 공지에 새 칸 `target_tiers` · `target_employment_types` · `target_team_ids` 를 더하고 지난 공지를
+`target_roles` 에서 옮긴다(`target_roles` 는 J6 까지 남음 — 확장 단계). 자세한 규칙: `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J4 결과」.
+**마이그레이션 → 배포** 순서(새 앱은 새 칸을 읽고 쓴다. 옛 앱이 `target_roles` 만 써도 호환 트리거가 새 칸을 채운다).
+**먼저 적용된 것**: 바로 위 핫픽스 `202612161101_hotfix_ops_calendar_view`(판매 캘린더 보기 키 · 기록 표 3개 읽기 정책)는 **운영에 이미 적용됨**(2026-12-11,
+`acdb6d54`) — J4 는 그 뒤에 적용한다. 핫픽스 정책은 역할을 보지 않아 J4 확인의 `role_ref_policies` 수에 들어가지 않는다.
+
+1. **적용 전 확인**: `scripts/dev/0j-j4-apply-check.sql` 을 운영 SQL 편집기에서 돌린다(읽기만, 사람 이름 · 메일 없음 — 수와 id 앞 8글자).
+   기대 `state = before` · `role_ref_policies = 9` · `org_update_policy = true` · `storage_role_diffs = 0` · `target_roles_checks`(옛 대상 체크 이름 —
+   이름과 상관없이 정의에 `target_roles` 가 들어간 체크를 모두 지운다) · `updated_at_trigger`(있으면 `enabled`, 없어도 마이그레이션은 돈다) ·
+   `empty_roles_targeted = 0`(대상 지정인데 `target_roles` 가 빈 공지 — 0 이 아니면 마이그레이션이 멈춘다) · `empty_roles_announcements`(빈 `target_roles` 공지는
+   옛 체크상 「전체」뿐 — 받는 사람 그대로) · `draft_diff_rows = 0`(초안도 비교 — 보관은 제외). 사용자에게 보일 것:
+   `targeted_announcements`(대상 지정 공지 발행/전체) · `unmappable_announcements` · `unmappable_list`(역할 묶음이 단계 · 고용 형태로 정확히 안 옮겨지는 공지) ·
+   `diff_rows`(사람 · 표 · 동작마다 `intended` / `NOT-intended`). `organizations:update:intended` 줄 = 그 회사 owner · 전무 멤버가 REST 로 회사 정보를 직접
+   고치던 길이 닫힘(앱은 서비스 키로만 고친다 — 의도). ★ `NOT-intended` 가 있으면 멈추고 사용자에게 보인다.
+2. **마이그레이션 적용**: 대시보드 SQL 편집기로 파일 그대로. 사용자 허락 뒤에만. 받는 사람이 바뀌는 공지가 있으면 마이그레이션이 스스로 멈춘다 — 사용자가
+   차이를 보고 받아들인 경우에만 같은 실행 맨 앞에 `set foldy.j4_accept_announcement_diffs = 'on';` 을 넣는다.
+3. **적용 후 확인**: 같은 확인을 다시. 기대 `state = after` · `role_ref_policies = 0` · `role_ref_policy_list` 빈 값 · `org_update_policy = false` ·
+   `announcement_policies_new = 6` · `storage_policies_new = 2` · `is_target_fn = definer|search_path=""|authenticated,service_role`(anon 없음 — anon 의 공지
+   읽기는 J4 전과 같이 42501) · `map_fn_exec = authenticated,service_role|authenticated,service_role`(옮김 함수 2개 — public · anon 회수) ·
+   `target_roles_checks` 빈 값 · `updated_at_trigger = enabled` · `empty_roles_targeted = 0` · `draft_diff_rows = 0` · `after_draft_diff_rows = 0` ·
+   `employment_fn_client_exec` · `sync_fn_client_exec` 빈 값 · `folder_open_fn = search_path=""|authenticated,service_role` · `sync_trigger = enabled` ·
+   `target_check` 새 식 · `backfill_mismatch = 0` · `announcement_diff_rows = 0` · `after_announcement_diff_rows = 0`.
+4. **배포**(main 푸시, 사용자 컨펌 뒤).
+
+되돌리기(사고 때만): 앱을 먼저 이전 배포로 → `scripts/dev/0j-j4-rollback.sql`(정책 9개를 J4 전 정의로 · 새 함수 · 트리거 · 칸 지움 — 정책 md5 가 J4 전과 같음을
+로컬에서 확인). 새 칸에만 있던 대상(J4 뒤 팀으로 고른 공지 등)은 사라진다.
+로컬 시험(2026-12-11): before → 적용 → after → `scripts/dev/0j-j4-guard-sim.sql`(끝에 rollback — 단계 · 고용 형태 · 팀별 보이는 공지 수 · 남의 댓글 · 읽음 쓰기
+42501 · 다른 회사 팀 · 빈 대상 · 잘못된 고용 형태 23514 · `organizations` 직접 수정 0행 · request-images 올리기) → 되돌리기 → 다시 적용, 모두 통과.
+
 ## Storage
 
 Active Supabase Storage buckets:

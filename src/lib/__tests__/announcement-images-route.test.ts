@@ -8,6 +8,9 @@ type AnnRow = {
   status: "draft" | "published" | "archived";
   target_scope: "everyone" | "roles";
   target_roles: string[];
+  target_tiers: string[];
+  target_employment_types: string[];
+  target_team_ids: string[];
   created_by_user_id: string;
 };
 const state = vi.hoisted(() => ({
@@ -20,12 +23,35 @@ const state = vi.hoisted(() => ({
   signFails: false,
   announcements: [] as AnnRow[],
   annQueryFails: false,
+  /** 받는 사람 후보 — null 이면 세션 역할의 기본값(단계 · 고용 형태)으로 만든다. [] = 활성 멤버 아님. */
+  members: null as null | { userId: string; role: string; tier: string; employmentType: string; teamId: string | null }[],
+  audienceFails: false,
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({}) }));
 vi.mock("@/lib/capabilities-server", () => ({ memberCapabilities: async () => [] }));
 vi.mock("@/lib/session", () => ({ getCurrentAppSession: async () => state.session }));
+vi.mock("@/lib/announcement-audience-server", async () => {
+  const { defaultTierForRole } = await import("@/config/capabilities");
+  const { defaultEmploymentTypeForRole } = await import("@/lib/employment-type");
+  return {
+    loadAnnouncementAudienceMembers: async (_client: unknown, _org: string, options: { userIds?: string[] }) => {
+      if (state.audienceFails) throw new Error("audience read failed");
+      const session = state.session!;
+      const members = state.members ?? [
+        {
+          userId: session.user.id,
+          role: session.user.role,
+          tier: defaultTierForRole(session.user.role as never),
+          employmentType: defaultEmploymentTypeForRole(session.user.role),
+          teamId: null,
+        },
+      ];
+      return members.filter((m) => !options.userIds || options.userIds.includes(m.userId));
+    },
+  };
+});
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({
     from: (table: string) => {
@@ -83,6 +109,9 @@ function announcement(patch: Partial<AnnRow> = {}): AnnRow {
     status: "published",
     target_scope: "everyone",
     target_roles: [],
+    target_tiers: [],
+    target_employment_types: [],
+    target_team_ids: [],
     created_by_user_id: "author",
     ...patch,
   };
@@ -94,6 +123,8 @@ beforeEach(() => {
   state.signFails = false;
   state.announcements = [announcement()];
   state.annQueryFails = false;
+  state.members = null;
+  state.audienceFails = false;
 });
 
 describe("GET /api/announcement-images/[...path]", () => {
@@ -128,7 +159,8 @@ describe("GET /api/announcement-images/[...path]", () => {
   });
 
   describe("공지 읽기 판정(공지 목록 · 상세 · RLS 와 같은 규칙)", () => {
-    const rolesOnly = () => announcement({ target_scope: "roles", target_roles: ["office_admin"] });
+    // 옛 역할 칩 {office_admin} = 0-J J4 단계 admin(트리거 · 옮기기 규칙과 같음).
+    const rolesOnly = () => announcement({ target_scope: "roles", target_roles: ["office_admin"], target_tiers: ["admin"] });
 
     it("역할 대상 공지 — 대상 밖 알바 403 · 서명하지 않음, 대상 역할 302", async () => {
       state.announcements = [rolesOnly()];
@@ -148,6 +180,28 @@ describe("GET /api/announcement-images/[...path]", () => {
     it("전체 대상 게시 공지 — 같은 회사 알바 302", async () => {
       login(ORG, "part_time_staff");
       expect((await get(PATH)).status).toBe(302);
+    });
+
+    it("0-J J4 — 대상은 역할이 아니라 단계 · 고용 형태 · 팀(이력이 시급이면 역할이 직원이어도 대상)", async () => {
+      state.announcements = [announcement({ target_scope: "roles", target_tiers: ["staff"], target_employment_types: ["hourly"] })];
+      login(ORG, "staff");
+      expect((await get(PATH)).status).toBe(403);
+      state.members = [{ userId: "u1", role: "staff", tier: "staff", employmentType: "hourly", teamId: null }];
+      expect((await get(PATH)).status).toBe(302);
+      state.announcements = [announcement({ target_scope: "roles", target_team_ids: ["team-a"] })];
+      expect((await get(PATH)).status).toBe(403);
+      state.members = [{ userId: "u1", role: "staff", tier: "staff", employmentType: "hourly", teamId: "team-a" }];
+      expect((await get(PATH)).status).toBe(302);
+    });
+
+    it("0-J J4 — 활성 멤버가 아니면 전체 대상이어도 403, 받는 사람 읽기 실패도 닫힌 쪽 403", async () => {
+      login(ORG, "staff");
+      state.members = [];
+      expect((await get(PATH)).status).toBe(403);
+      state.members = null;
+      state.audienceFails = true;
+      expect((await get(PATH)).status).toBe(403);
+      expect(state.signedPaths).toEqual([]);
     });
 
     it("임시 저장 — 작성자(작성 권한) 302 · 관리 권한 302 · 작성 권한만 있는 다른 사람 403 · 권한 없음 403", async () => {
@@ -198,7 +252,7 @@ describe("GET /api/announcement-images/[...path]", () => {
     const operator = (caps: string[] = []) => {
       state.session = { organization: { id: ORG }, user: { id: "op", role: "part_time_staff", platformOperator: true }, capabilities: caps };
     };
-    state.announcements = [announcement({ target_scope: "roles", target_roles: ["office_admin"] })];
+    state.announcements = [announcement({ target_scope: "roles", target_roles: ["office_admin"], target_tiers: ["admin"] })];
     operator();
     expect((await get(PATH)).status).toBe(403);
     state.announcements = [announcement({ status: "draft" })];

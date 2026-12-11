@@ -73,7 +73,8 @@ function sqlFunction(name: string): Definition {
   return def!;
 }
 
-const folderFunction = () => sqlFunction("request_image_folder_allows");
+// 0-J J4(202612170101): 역할 인자 없는 `request_image_folder_open(folder)` 로 바꿨다. 옛 `request_image_folder_allows(folder, role)` 은 J6 까지 남는다.
+const folderFunction = () => sqlFunction("request_image_folder_open");
 
 const UPLOAD = "org members can upload request images";
 const DELETE = "org members can delete request images";
@@ -139,11 +140,12 @@ describe("request-images 폴더 목록 — 코드 ↔ 마이그레이션", () =>
     expect(new Set(REQUEST_IMAGE_USER_FOLDERS).size).toBe(REQUEST_IMAGE_USER_FOLDERS.length);
   });
 
-  it("올리기 · 지우기 정책의 마지막 정의는 폴더를 직접 적지 않고 폴더 함수를 부른다(202611200005 → 0-G G2 202612090107 이 운영자 갈래만 빼고 다시 만듦)", () => {
+  it("올리기 · 지우기 정책의 마지막 정의는 폴더를 직접 적지 않고 폴더 함수를 부른다(202611200005 → 0-G G2 202612090107 → 0-J J4 202612170101 이 역할 인자를 뺌)", () => {
     for (const name of [UPLOAD, DELETE]) {
       const { file, text } = policy(name);
-      expect(file, name).toBe("202612090107_g2_storage_realtime_policies.sql");
-      expect(text, `${file} ${name}`).toContain("public.request_image_folder_allows(");
+      expect(file, name).toBe("202612170101_j4_rls_capabilities.sql");
+      expect(text, `${file} ${name}`).toContain("public.request_image_folder_open(");
+      expect(text, `${file} ${name}`).not.toMatch(/request_image_folder_allows|m\.role\b/);
       // 목록을 정책에 다시 적으면 다음 사람이 또 한 폴더만 더하다 나머지를 빠뜨린다 — `= any (array[…])` · `in ('…')` 둘 다.
       expect(text, `${file} ${name}`).not.toMatch(/split_part\([^)]*,\s*2\)\s*(?:=\s*any\s*\(|in\s*\()/i);
       const stray = quotedFolders(text).filter((f) => f !== "request-images" && f !== "linen-returns");
@@ -205,9 +207,8 @@ describe("request-images 폴더 목록 — 코드 ↔ 마이그레이션", () =>
   it("폴더 함수 실행 권한: public · anon 회수, authenticated 부여(정책이 authenticated 로 부른다)", () => {
     const { file } = folderFunction();
     const body = BODIES.find((b) => b.file === file)!.body;
-    expect(body, file).toMatch(/revoke all on function public\.request_image_folder_allows\([^)]*\) from public;/);
-    expect(body, file).toMatch(/revoke execute on function public\.request_image_folder_allows\([^)]*\) from anon;/);
-    expect(body, file).toMatch(/grant execute on function public\.request_image_folder_allows\([^)]*\) to authenticated\b/);
+    expect(body, file).toMatch(/revoke all on function public\.request_image_folder_open\([^)]*\) from public, anon;/);
+    expect(body, file).toMatch(/grant execute on function public\.request_image_folder_open\([^)]*\) to authenticated\b/);
   });
 
   it("브라우저 업로더가 쓰는 폴더 이름은 모두 코드 목록 안에 있다", () => {

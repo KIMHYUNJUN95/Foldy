@@ -63,6 +63,7 @@
 | C7 | 개인정보처리방침(재류카드 조항 포함) · 약관 법무 검토 + 법인명 · 주소 기재 | 17 D1 |
 | C10 | **로그인 잠금 배포(2026-12-02)** — ✅ Turnstile 위젯 「Foldy 로그인」(호스트 `stay-ops-two.vercel.app` · 관리형) · ✅ Vercel Production 에 `NEXT_PUBLIC_TURNSTILE_SITE_KEY` · `TURNSTILE_SECRET_KEY`(미리보기는 넣지 않음 — 위젯 호스트가 운영 주소뿐) · ✅ 운영 마이그레이션 `202612020005` 적용 · ✅ main 푸시(`1694fd20`) · ✅ Custom Access Token 훅 `public.auth_lock_access_token_hook` 켬(2026-12-02, Auth Hooks 화면 ENABLED) · ✅ 실제 확인 2026-12-02: 구글 로그인 정상 · 없는 이메일 3번 틀림 → Turnstile 「성공!」 표시. 👤 남은 일: 앱(WebView)에서 보안 문자 한 번 확인. 새 도메인으로 옮길 때 위젯 호스트에 새 도메인 추가. ✅ 남의 계정 일부러 잠그기 위험 받아들임(2026-12-02 사용자 결정 A). 남은 결정: Supabase 기본 CAPTCHA(모든 Auth 호출) | 05-rls 2026-12-02 |
 | C11 | **0-J J3e 배포 직후 근무 조건 입력** — Haru 어드민이 대시보드 청소 배정 설정 › 사람별 탭에서 근무 조건(회사 기본 · 지점마다 현장 · 사무 처음 출근 시각, 예: 현장 9:45) · 사람별 「소속 지점」 · 필요한 사람별 시각을 넣는다. 넣기 전까지는 모두 9:00(미리 채우기 없음, 사용자 2026-12-10) | 07 「0-J J3e」 · 17f §5 |
+| C12 | **0-J J4 운영 적용 전 확인 보기** — `scripts/dev/0j-j4-apply-check.sql` before 결과의 대상 지정 공지 수 · `unmappable_list` · `diff_rows`(특히 `NOT-intended`)를 보고 적용 여부를 정한다. 받는 사람이 바뀌는 공지가 있으면 마이그레이션이 멈추며, 받아들일 때만 `foldy.j4_accept_announcement_diffs` 를 켠다 | 07 「0-J J4」 · 17f §5 |
 | C8 | 채용 사이트 Firestore 규칙 배포(firebase 토큰 만료로 막힘 — `chat_rooms` 무인증 읽기) | 06 · 30 |
 
 ## D. 출시 일정에 묶인 것 (🤝, 순서대로)

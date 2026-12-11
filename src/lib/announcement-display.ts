@@ -1,7 +1,6 @@
 // 공지 표시 규칙 한 곳(2026-11-20, 공지 unslop). PC 콘솔 · 모바일 목록 · 상세 · 앱 열 때 팝업 · 서버 읽음 집계가
 // 모두 여기 함수를 쓴다 — 화면마다 날짜 모양이나 읽음 대상이 달라지지 않게.
 // docs/product/11-announcement-workflow.md → 「표시 규칙」.
-import type { OrganizationRole } from "@/config/roles";
 import type { Locale } from "@/lib/i18n";
 
 const TOKYO_TZ = "Asia/Tokyo";
@@ -75,24 +74,6 @@ export function annDayLabel(iso: string | null | undefined, locale: Locale): str
  */
 export function countsTowardRead(userId: string, authorId: string | null | undefined): boolean {
   return !authorId || userId !== authorId;
-}
-
-/**
- * 받는 사람 수 — 대상(전체 · 역할)의 활성 구성원에서 쓴 사람을 뺀 수. 작성 창 「받는 사람 n명」과
- * 게시 뒤 패널 분모(targetTotal)가 같은 함수를 쓴다(2026-11-20). `authorRole` 은 쓴 사람의 그 조직
- * 활성 역할 — 구성원이 아니면(플랫폼 관리자 등) null 이고 빼지 않는다. countsTowardRead 와 같은 판정.
- */
-export function announcementRecipientCount(input: {
-  scope: "everyone" | "roles";
-  roles: readonly OrganizationRole[];
-  roleCounts: Partial<Record<OrganizationRole, number>>;
-  orgTotal: number;
-  authorRole: OrganizationRole | null | undefined;
-}): number {
-  const { scope, roles, roleCounts, orgTotal, authorRole } = input;
-  const total = scope === "roles" ? roles.reduce((sum, role) => sum + (roleCounts[role] ?? 0), 0) : orgTotal;
-  const authorIsTarget = Boolean(authorRole) && (scope !== "roles" || roles.includes(authorRole as OrganizationRole));
-  return Math.max(0, total - (authorIsTarget ? 1 : 0));
 }
 
 /**

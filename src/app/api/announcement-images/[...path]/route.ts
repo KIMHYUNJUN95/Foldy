@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import type { OrganizationRole } from "@/config/roles";
 import { canSeeConsoleAnnouncement } from "@/lib/admin-announcements";
 import { filterAnnouncementsByTargetVisibility } from "@/lib/announcements";
+import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
 import { getCurrentAppSession, type AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
@@ -64,7 +64,14 @@ function parseSegments(pathname: string): [string, string, string] | null {
 
 type AnnouncementAccessRow = Pick<
   Database["public"]["Tables"]["announcements"]["Row"],
-  "id" | "organization_id" | "status" | "target_scope" | "target_roles" | "created_by_user_id"
+  | "id"
+  | "organization_id"
+  | "status"
+  | "target_scope"
+  | "target_tiers"
+  | "target_employment_types"
+  | "target_team_ids"
+  | "created_by_user_id"
 >;
 
 /**
@@ -82,7 +89,7 @@ async function canReadAnnouncementImages(
 ): Promise<boolean | "error"> {
   const { data, error } = await service
     .from("announcements")
-    .select("id, organization_id, status, target_scope, target_roles, created_by_user_id")
+    .select("id, organization_id, status, target_scope, target_tiers, target_employment_types, target_team_ids, created_by_user_id")
     .eq("organization_id", organizationId)
     .eq("id", announcementId)
     .maybeSingle();
@@ -90,15 +97,22 @@ async function canReadAnnouncementImages(
     console.error("[announcement-images] announcement check failed", { code: error.code ?? null });
     return "error";
   }
-  // 0-G G2: 운영자 따로 통과 없음 — 세션 권한 목록(운영자 멤버는 이미 모든 키)과 멤버십 역할로만.
+  // 0-G G2: 운영자 따로 통과 없음 — 세션 권한 목록(운영자 멤버는 이미 모든 키)과 그 회사 멤버십으로만.
   const caps = session.capabilities as readonly string[];
   const row = data as AnnouncementAccessRow | null;
   if (!row) return caps.includes("announcement.create");
   if (row.status === "published") {
-    // 읽기 권한 — J4: 게시 중 공지의 대상 판정은 아직 역할 이름(target_roles). J4 에서 팀 · 단계로 바꾼다.
-    const roles = new Map([[organizationId, session.user.role as OrganizationRole]]);
-    if (filterAnnouncementsByTargetVisibility([row], roles).length > 0) return true;
-    return caps.includes("announcement.create") || caps.includes("announcement.manage");
+    if (caps.includes("announcement.create") || caps.includes("announcement.manage")) return true;
+    // 대상 판정 — 0-J J4: 단계 · 고용 형태 · 팀(공지 읽기 RLS `is_announcement_target` 과 같은 규칙).
+    let members;
+    try {
+      members = await loadAnnouncementAudienceMembers(service, organizationId, { userIds: [session.user.id] });
+    } catch {
+      console.error("[announcement-images] audience check failed");
+      return "error";
+    }
+    const memberByOrg = new Map(members.map((member) => [organizationId, member] as const));
+    return filterAnnouncementsByTargetVisibility([row], memberByOrg).length > 0;
   }
   return canSeeConsoleAnnouncement(row, { userId: session.user.id, caps });
 }

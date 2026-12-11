@@ -746,6 +746,9 @@ export type Database = {
           status: Database["public"]["Enums"]["announcement_status"]
           target_roles: Database["public"]["Enums"]["organization_role"][]
           target_scope: Database["public"]["Enums"]["announcement_target_scope"]
+          target_employment_types: string[]
+          target_team_ids: string[]
+          target_tiers: Database["public"]["Enums"]["org_tier"][]
           title: string
           updated_at: string
         }
@@ -766,6 +769,9 @@ export type Database = {
           status?: Database["public"]["Enums"]["announcement_status"]
           target_roles?: Database["public"]["Enums"]["organization_role"][]
           target_scope?: Database["public"]["Enums"]["announcement_target_scope"]
+          target_employment_types?: string[]
+          target_team_ids?: string[]
+          target_tiers?: Database["public"]["Enums"]["org_tier"][]
           title: string
           updated_at?: string
         }
@@ -786,6 +792,9 @@ export type Database = {
           status?: Database["public"]["Enums"]["announcement_status"]
           target_roles?: Database["public"]["Enums"]["organization_role"][]
           target_scope?: Database["public"]["Enums"]["announcement_target_scope"]
+          target_employment_types?: string[]
+          target_team_ids?: string[]
+          target_tiers?: Database["public"]["Enums"]["org_tier"][]
           title?: string
           updated_at?: string
         }
@@ -9250,6 +9259,32 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      is_announcement_target: {
+        Args: {
+          p_employment_types: string[]
+          p_org: string
+          p_scope: Database["public"]["Enums"]["announcement_target_scope"]
+          p_team_ids: string[]
+          p_tiers: Database["public"]["Enums"]["org_tier"][]
+        }
+        Returns: boolean
+      }
+      member_employment_type: {
+        Args: { p_on: string; p_org: string; p_user: string }
+        Returns: string
+      }
+      announcement_target_tiers_from_roles: {
+        Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }
+        Returns: Database["public"]["Enums"]["org_tier"][]
+      }
+      announcement_target_employment_from_roles: {
+        Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }
+        Returns: string[]
+      }
+      request_image_folder_open: {
+        Args: { p_folder: string }
+        Returns: boolean
+      }
       recruit_save_review_note: {
         Args: { p_expected: string | null; p_id: string; p_note: string | null; p_organization_id: string }
         Returns: string

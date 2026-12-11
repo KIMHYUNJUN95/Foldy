@@ -2,6 +2,17 @@
 
 This file records important project decisions.
 
+## 2026-12-11 — 0-J J4: 회사 정보 직접 수정 정책 지움 · 공지 대상은 단계 · 고용 형태 · 팀 (사용자 J4 승인 · 커밋 전 · 운영 미적용)
+
+1. `organizations` 「owners can update organization」(owner · 전무 역할이 REST 로 회사 정보를 직접 고치던 정책)을 **권한 키로 바꾸지 않고 지운다.** 앱은 회사 정보를
+   서비스 키 서버 액션(플랫폼 운영자 `src/app/admin/settings/actions.ts`)으로만 고쳐 잃는 화면 길이 없고, 브라우저 직접 쓰기 길을 남길 이유가 없다.
+2. 공지 대상은 단계 · 고용 형태 · 팀(칸 안 OR · 칸끼리 AND). `target_roles` 는 J6 까지 남기고(확장), 지난 공지는 규칙으로 옮긴다. 받는 사람이 바뀌는 공지가 있으면
+   마이그레이션이 멈춘다(사용자가 보고 받아들일 때만 통과). 작성 창 모양은 J5 까지 그대로(역할 칩 → 저장 때 새 칸).
+3. 살아 있는 정책 중 역할을 보는 것 0 — 지킴이 테스트 + apply-check `role_ref_policies = 0`. 새 권한 키 없음.
+4. (리뷰 고침) 빈 `target_roles` 는 J4 전 체크상 「전체」 공지에만 있고 뜻은 활성 멤버 모두 — J4 뒤에도 그대로(운영 Demo 7개 차이 0). 차이 검사는 초안도 본다.
+   작성 창 「받는 사람 n명」은 서버가 센 숫자만 화면에 보낸다(멤버마다의 고용 형태를 보내지 않음).
+- 기록: `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J4 결과」 · `docs/engineering/07-environment-setup.md` 「0-J J4」.
+
 ## 2026-12-11 — 핫픽스: 판매 캘린더 보기 키 `ops_calendar.view` (사용자 방향 · pms-plan 판정 · 커밋 전 · 운영 미적용)
 
 - J3 뒤 매니저 단계(CS 2명 등)가 판매 캘린더를 못 보던 것을 되돌린다. 새 키 `ops_calendar.view` = 어드민 · 매니저 단계(매니저 31 → 32개).

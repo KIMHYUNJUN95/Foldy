@@ -655,6 +655,7 @@ Read (2026-11-12, `202611120003_announcements_hardening.sql`):
 - Platform admins — 전부.
 - 같은 조직 활성 멤버 —
   - 게시 중(`published`) 공지: 대상(`everyone` 또는 내 역할 ∈ `target_roles`)일 때만 — 예전과 같다.
+    **2026-12-11 0-J J4 부터:** 「내 역할 ∈ `target_roles`」 → `public.is_announcement_target(…)`(단계 · 고용 형태 · 팀 — 맨 아래 「0-J J4」 절). 댓글 · 팝업 · 읽음 정책도 같다.
   - 초안 · 보관 공지: 작성자 본인, 또는 `announcement.manage` 가 있으면 그 조직 것 전부. 예전 정책은 상태를 보지 않아
     대상 직원이 초안 · 보관 공지를 PostgREST 로 직접 읽을 수 있었다.
 - 앱의 사용자 세션 읽기(모바일 목록 · 상세 · 홈 · 안 읽음 수)는 모두 `status = 'published'` 로 거르므로 화면 동작은 그대로다.
@@ -2967,3 +2968,20 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **바뀌는 사람(로컬 dry-run)**: 사무 관리자 `attendance.correction_takeover` 얻음 · 대표 `suggestion.manage_any` 얻음(둘 다 2026-12-10 승인) · 개인 부여로 넓어졌던 계정은 단계 키로 줄어듦.
 - 확인: `scripts/dev/0j-j3-apply-check.sql`(dry-run 차이 · md5 지문 · 적용 뒤 0) · `scripts/dev/0j-j3-role-sim.sql`(로컬 · rollback) · `scripts/dev/g2-parity-check.sql`(256칸 · 어긋남 0) ·
   지킴이 `src/lib/__tests__/j3-tier-capability-switch.test.ts`(마이그레이션 모양 · 앱 판정 = 단계 표; 로컬 변형 4가지 각각 1개 실패 확인).
+
+## 2026-12-11 0-J J4 — 살아 있는 정책이 역할을 보지 않는다 (`202612170101`, 커밋 전 · 로컬만 적용)
+
+설계 · 전체 규칙: `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J4 결과」. 운영 순서: `07-environment-setup.md` 「0-J J4」.
+
+- **전 → 후**: 역할(`memberships.role` · `target_roles` · `has_org_role` · `request_image_folder_allows`)을 보는 살아 있는 정책 **9 → 0**(apply-check `role_ref_policies`).
+  - 공지 6개(`announcements` select · `announcement_comments` select · insert · `announcement_popup_dismissals` insert · update · `announcement_reads` insert):
+    역할 비교 → `public.is_announcement_target(organization_id, target_scope, target_tiers, target_employment_types, target_team_ids)`. 나머지 조건 그대로.
+  - `storage.objects` request-images 올리기 · 지우기: `request_image_folder_allows(폴더, m.role)` → `request_image_folder_open(폴더)`(역할 인자 원래 안 쓰임 — 차이 0).
+  - `organizations` 「owners can update organization」 **지움** — 회사 정보는 서비스 키 서버 액션으로만 고친다(01 결정 2026-12-11).
+- **새 함수**(모두 `set search_path = ''`): `is_announcement_target`(SECURITY DEFINER · stable — 지금 사용자 `auth.uid()` 의 활성 멤버십만 봄, 실행 authenticated · service_role —
+  anon 실행 없음: 공지 정책은 J4 전에도 anon 이 못 부르는 함수를 불러 anon 의 공지 읽기는 42501, 그대로) · `member_employment_type`(DEFINER · API 역할 실행 없음 — 정책 함수 안에서만) · `announcement_target_tiers_from_roles` ·
+  `announcement_target_employment_from_roles`(immutable, 옛 공지 옮김 · 호환 트리거용 — 실행 authenticated · service_role, public · anon 회수) · `request_image_folder_open`(immutable, authenticated · service_role).
+  `public` · `anon` 기본 실행은 회수. 새 TRUNCATE 권한 없음.
+- **호환 트리거** `announcements_sync_target`: 예전 앱이 `target_roles` 만 쓰면 새 칸을 채움 · 다른 회사 팀 · 잘못된 고용 형태 · 빈 대상은 23514.
+- 확인: `scripts/dev/0j-j4-apply-check.sql`(before · after) · `scripts/dev/0j-j4-guard-sim.sql`(로컬 · rollback) · 되돌리기 `scripts/dev/0j-j4-rollback.sql` ·
+  지킴이 `src/lib/__tests__/j4-rls-capabilities.test.ts`.

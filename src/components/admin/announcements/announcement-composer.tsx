@@ -4,7 +4,7 @@
 // 왼쪽은 제목 · 본문 · 사진(≤5), 오른쪽은 게시 설정(대상 · 중요 · 고정 · 팝업 + 끝나는 날)과 저장 버튼.
 // 사진은 저장할 때 브라우저에서 Storage 로 바로 올리고(Server Action 크기 제한 우회) URL 만 액션에 넘긴다.
 // docs/product/11-announcement-workflow.md → Composer / Edit Flow 참고.
-import { startTransition, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { startTransition, useEffect, useRef, useState, useTransition } from "react";
 import { ChevronLeft, Plus, X } from "lucide-react";
 import { AdmDropdown, type AdmOption } from "@/components/admin/shared/adm-dropdown";
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
@@ -19,13 +19,13 @@ import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 import { RequestImage } from "@/components/request-image";
 import { haptic } from "@/lib/haptics";
 import {
-  announcementRecipientCount,
   pickInitialAnnouncementOrg,
   tokyoDateKey,
   tokyoTimeHm,
 } from "@/lib/announcement-display";
 import type { AnnouncementWhiteCopy } from "@/lib/announcement-i18n";
-import type { AdminAnnouncementRoleCount, AdminAnnouncementVM } from "@/lib/admin-announcements";
+import type { AdminAnnouncementVM } from "@/lib/admin-announcements";
+import { announcementTargetFromPicker, announcementTargetKey } from "@/lib/announcement-target";
 import type { AnnCopy, RoleLabel } from "./announcements-console-shared";
 
 const BUCKET = "announcement-images";
@@ -49,9 +49,7 @@ export function AnnouncementComposer({
   roleLabel,
   organizations,
   currentOrgId,
-  roleCountsByOrg,
-  orgMemberTotal,
-  myRoleByOrg,
+  recipientCountsByOrg,
   onClose,
   onSaved,
 }: {
@@ -64,10 +62,8 @@ export function AnnouncementComposer({
   organizations: { id: string; name: string }[];
   /** 지금 보고 있는 조직(플랫폼 관리자는 null) — 새 공지의 처음 조직. */
   currentOrgId: string | null;
-  roleCountsByOrg: Record<string, AdminAnnouncementRoleCount[]>;
-  orgMemberTotal: Record<string, number>;
-  /** 내 조직별 활성 역할 — 새 공지 「받는 사람」에서 나(쓴 사람)를 뺀다. */
-  myRoleByOrg: Record<string, OrganizationRole>;
+  /** 조직별 · 대상별 받는 사람 수(서버가 셈, 나 = 쓴 사람 뺌 — 0-J J4). 숫자만 온다. */
+  recipientCountsByOrg: Record<string, Record<string, number>>;
   onClose: () => void;
   onSaved: (published: boolean) => void;
 }) {
@@ -138,19 +134,11 @@ export function AnnouncementComposer({
   }, [newImages]);
   useEffect(() => () => previewsRef.current.forEach((image) => URL.revokeObjectURL(image.previewUrl)), []);
 
-  const roleCounts = useMemo(
-    () => Object.fromEntries((roleCountsByOrg[org] ?? []).map((r) => [r.role, r.count])) as Partial<Record<OrganizationRole, number>>,
-    [org, roleCountsByOrg],
-  );
   // 「받는 사람 n명」은 쓴 사람을 뺀 수 — 게시 뒤 패널 분모(targetTotal)와 같은 함수(2026-11-20, 2차).
-  const authorRole = item ? (org === item.organizationId ? item.authorRole : null) : (myRoleByOrg[org] ?? null);
-  const recipients = announcementRecipientCount({
-    scope,
-    roles,
-    roleCounts,
-    orgTotal: orgMemberTotal[org] ?? 0,
-    authorRole,
-  });
+  // 0-J J4: 역할 칩(모양 그대로)은 저장할 때와 같은 규칙으로 단계 · 고용 형태 · 팀 대상이 된다.
+  // 숫자는 서버가 대상마다 미리 셌다(멤버마다의 고용 형태를 화면으로 보내지 않는다 — 리뷰 M2).
+  const recipientCounts = item && org === item.organizationId ? item.recipientCounts : (recipientCountsByOrg[org] ?? {});
+  const recipients = recipientCounts[announcementTargetKey(announcementTargetFromPicker(scope, roles))] ?? 0;
 
   const orgOptions: AdmOption[] = organizations.map((o) => ({ value: o.id, label: o.name }));
 

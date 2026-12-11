@@ -36,10 +36,9 @@ const ALLOWED: Record<string, number> = {
   "src/lib/cleaning-assign/data.ts": 1,
   // 결정 6 기본값(이력 줄 없을 때 아르바이트 → 시급) — 이 한 곳뿐(J3d, employment-type.ts)
   "src/lib/employment-type.ts": 1,
-  // 공지 대상 역할 — 「읽기 권한 — J4」 주석(J4 에서 팀 · 단계로). 관리자 공지 액션 · 작성기는 대상 역할 값 검사 · 고르기 칩.
-  "src/lib/announcements.ts": 1,
-  "src/lib/notifications/create.ts": 1,
-  "src/app/admin/announcements/actions.ts": 3,
+  // 공지 대상 — J4 에서 판정은 단계 · 고용 형태 · 팀으로 옮김(읽기 · 알림 · 사진 경로는 역할을 안 본다). 남은 것:
+  // 옛 역할 → 새 대상 옮김 규칙 한 곳(SQL 짝, J6 에서 작성 창이 바뀌면 지움) · 작성기 역할 고르기 칩(모양 그대로).
+  "src/lib/announcement-target.ts": 3,
   "src/components/admin/announcements/announcement-composer.tsx": 1,
   // 역할으로 묶은 표 — J6(옛 역할 표 지우기) 대상: 현장 모드 · 현장 업무 역할 · 지우기 면제 역할(DENY_IMMUNE_ROLES —
   // J3 부터 판정에 안 쓰임). 시급 역할(hourlyRoles)은 J3d 에서 지움(고용 형태 판정으로).
@@ -91,15 +90,19 @@ describe("조직 역할 이름 직접 비교 — 고정 목록만(0-J J3c)", () 
     expect(hits).toEqual([]);
   });
 
-  it("공지 대상 역할을 쓰는 읽기 판정 세 곳에 「읽기 권한 — J4」 표시가 있다", () => {
+  it("공지 받는 사람 판정(읽기 · 알림 · 사진 경로)이 역할을 보지 않는다(0-J J4)", () => {
     for (const file of [
       "src/lib/announcements.ts",
       "src/lib/notifications/create.ts",
       "src/app/api/announcement-images/[...path]/route.ts",
+      "src/lib/admin-announcements.ts",
     ]) {
-      expect(readFileSync(file, "utf8"), file).toMatch(/읽기 권한 — J4/);
+      const text = readFileSync(file, "utf8");
+      expect(text, file).not.toMatch(/target_roles\s*\??\.includes|\.in\("role"/);
+      expect(text, file).not.toMatch(/읽기 권한 — J4/);
     }
   });
+
 
   it("청소 「미신청」은 역할로 거르지 않는다(R-J14)", () => {
     expect(readFileSync("src/components/admin/cleaning-assign/assign-day-board.tsx", "utf8")).not.toMatch(PATTERN);

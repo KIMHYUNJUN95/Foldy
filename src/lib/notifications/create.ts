@@ -1,6 +1,7 @@
 import { tiersWithCapability } from "@/config/capabilities";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { OrganizationRole } from "@/config/roles";
+import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
+import { announcementAudience, type AnnouncementTarget } from "@/lib/announcement-target";
 import { isNotificationsTableUnavailable } from "@/lib/notifications/schema";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type {
@@ -256,9 +257,9 @@ export async function createAttendanceOpenSessionReminder(
 }
 
 /**
- * 중요 공지 게시 알림을 대상 활성 조직 멤버에게 팬아웃하며, 작업자 본인은 제외하고
- * 멤버십 읽기 시점에 역할 타기팅을 적용한다. 중복 제거는 공지 + 수신자 단위이므로
- * 같은 공지를 다시 게시해도 중복 알림이 쌓이지 않는다.
+ * 중요 공지 게시 알림을 대상 활성 조직 멤버에게 팬아웃하며, 작업자 본인은 제외한다. 대상 판정은 0-J J4 의
+ * 단계 · 고용 형태 · 팀(`announcementAudience` — 공지 읽기 RLS `is_announcement_target` 과 같은 규칙). 중복 제거는
+ * 공지 + 수신자 단위이므로 같은 공지를 다시 게시해도 중복 알림이 쌓이지 않는다.
  */
 export async function createImportantAnnouncementNotifications(
   supabase: SupabaseClient<Database>,
@@ -267,25 +268,16 @@ export async function createImportantAnnouncementNotifications(
     announcementId: string;
     announcementTitle: string;
     actorUserId: string;
-    targetScope: "everyone" | "roles";
-    targetRoles: OrganizationRole[];
+    target: AnnouncementTarget;
   },
 ): Promise<void> {
-  let membershipQuery = supabase
-    .from("memberships")
-    .select("user_id")
-    .eq("organization_id", params.organizationId)
-    .eq("status", "active");
-  if (params.targetScope === "roles" && params.targetRoles.length > 0) {
-    // 읽기 권한 — J4: 공지 대상은 아직 역할 이름(target_roles). J4 에서 팀 · 단계로 바꾼다.
-    membershipQuery = membershipQuery.in("role", params.targetRoles);
-  }
-
-  const { data, error } = await membershipQuery;
-  if (error) {
+  let members;
+  try {
+    members = await loadAnnouncementAudienceMembers(supabase, params.organizationId);
+  } catch (error) {
     console.error("[notifications] important announcement recipients failed", {
       announcementId: params.announcementId,
-      error: error.message,
+      error: error instanceof Error ? error.message : "unknown",
     });
     return;
   }
@@ -297,13 +289,7 @@ export async function createImportantAnnouncementNotifications(
     event: "important_published",
   };
 
-  const recipientUserIds = Array.from(
-    new Set(
-      ((data ?? []) as { user_id: string | null }[])
-        .map((row) => row.user_id)
-        .filter((value): value is string => Boolean(value && value !== params.actorUserId)),
-    ),
-  );
+  const recipientUserIds = announcementAudience(params.target, members, params.actorUserId).map((member) => member.userId);
 
   for (const recipientUserId of recipientUserIds) {
     await createNotification(supabase, {

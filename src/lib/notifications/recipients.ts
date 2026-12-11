@@ -1,0 +1,262 @@
+/**
+ * 받는 사람 계산 — 순수 함수(단계 N1, 24a §1 · §2 · §3-5). DB · cookies() · redirect() 에 묶지 않는다(23 §6-1):
+ * 서버 로더(`engine-server.ts`)가 멤버 · 설정 · 근무 중을 읽어 넘기고, 이 함수는 계산만 한다. 앱(RN) API 도 같은 함수를 쓴다.
+ *
+ * 규칙 요약
+ * - 후보 = 회사 활성 멤버(운영자 · 정지 · 지원 보기는 로더가 이미 뺌 + `excludedUserIds`) ∩ 카탈로그 받는 사람 규칙(권한 키 = 단계).
+ * - 건물별 줄이기(`scopes`) 는 줄이기만 한다 — 권한을 넓히지 않는다. 줄이 없는 사람 = 전체.
+ * - 회사 끔 → 아무도 안 받음(잠금이면 무시). 개인 끔 → 안 받음(잠금이면 무시). 「요약으로」 → 앱 안 + digest.
+ * - 1순위 = 푸시 + 앱 안, 2순위 = 앱 안(개인이 푸시 켬), 3순위 = 따라가기 · 개인 켜기만.
+ * - 조용한 시간(개인만, N4) → 푸시 안 함. 잠금은 근무 시간 안이면 울림.
+ * - 스태프 단계(P2) → 근무 중일 때만 푸시(본인 설정 `pushOutsideDuty` 로 바꿈). 잠금은 예외.
+ * - ★ 급함 · 🔒 잠금 사건이 근무 외 시간(P1)이면 회사 설정 `offHoursUrgent` 기본 = 푸시 안 함 · 앱 안 + 요약, 넘기기 없음.
+ * - ★ 급함 순서: ① 근무 중 ∩ 권한 → 0명이면 ② 권한 전원 → (푸시 닿는 사람 0명이면 바로) ③ 어드민 단계.
+ */
+import { tierCan, type Capability, type OrgTier } from "@/config/capabilities";
+import {
+  catalogEntry,
+  NOTIFICATION_CATALOG,
+  type FollowTarget,
+  type NotificationCatalogEntry,
+  type NotificationChannel,
+} from "@/lib/notifications/catalog";
+
+export type RecipientMember = { userId: string; tier: OrgTier };
+
+export type EventPreference = { mode?: "on" | "off" | "digest" | null; push?: boolean | null };
+export type GlobalPreference = {
+  mode?: "on" | "off" | "digest" | null;
+  quietStartMinutes?: number | null;
+  quietEndMinutes?: number | null;
+  pushOutsideDuty?: boolean | null;
+};
+export type OrgEventSetting = {
+  enabled?: boolean | null;
+  locked?: boolean | null;
+  channels?: readonly NotificationChannel[] | null;
+  escalationMinutes?: number | null;
+};
+export type OrgWideSetting = {
+  offHoursUrgent?: "digest" | "push" | null;
+  workDayStartMinutes?: number | null;
+  workDayEndMinutes?: number | null;
+};
+
+export type RecipientContext = {
+  members: readonly RecipientMember[];
+  /** 운영자 · 지원 보기 · 정지 등 — 로더가 못 거른 것까지 여기서 한 번 더 뺀다. */
+  excludedUserIds?: ReadonlySet<string>;
+  orgEvent?: OrgEventSetting;
+  orgWide?: OrgWideSetting;
+  eventPrefs?: ReadonlyMap<string, EventPreference>;
+  globalPrefs?: ReadonlyMap<string, GlobalPreference>;
+  /** user → 받을 건물(줄이기). 없으면 전체. */
+  scopes?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** 근무 중(E2): 출근 찍고 퇴근 안 찍은 사람 · 오늘 근무 예정. */
+  duty: { clockedIn: ReadonlySet<string>; scheduled: ReadonlySet<string> };
+  /** 회사 시간대 기준 지금 분(0~1439). */
+  nowMinutes: number;
+  /** 푸시 받을 수 있는 사람(구독 · 기기 토큰). 모르면 undefined = 닿는다고 본다. */
+  pushReachable?: ReadonlySet<string>;
+};
+
+export type RecipientEvent = {
+  entry: NotificationCatalogEntry;
+  actorUserId?: string | null;
+  subjectUserIds?: readonly string[];
+  audienceUserIds?: readonly string[];
+  followerUserIds?: readonly string[];
+  buildingId?: string | null;
+};
+
+export type PlannedRecipient = {
+  userId: string;
+  channels: NotificationChannel[];
+  digest: boolean;
+  onDuty: boolean;
+};
+
+export type UrgentStep = 1 | 2 | 3;
+
+export type RecipientPlan = {
+  recipients: PlannedRecipient[];
+  /** 회사 · 잠금 판단으로 통째로 막힘. */
+  suppressed: boolean;
+  inWorkHours: boolean;
+  urgent: { step: UrgentStep; nextStep: UrgentStep | null; escalateAfterMinutes: number | null } | null;
+};
+
+/** 회사가 근무 시간 창을 안 정했을 때의 제품 기본(회사 시간대 기준). */
+export const DEFAULT_WORK_DAY_START_MINUTES = 9 * 60;
+export const DEFAULT_WORK_DAY_END_MINUTES = 18 * 60;
+
+export function inMinuteWindow(now: number, start: number, end: number): boolean {
+  if (start === end) return false;
+  return start < end ? now >= start && now < end : now >= start || now < end;
+}
+
+function holdsAll(tier: OrgTier, caps: readonly Capability[]): boolean {
+  return caps.every((c) => tierCan(tier, c));
+}
+function holdsAny(tier: OrgTier, caps: readonly Capability[]): boolean {
+  return caps.some((c) => tierCan(tier, c));
+}
+
+function capabilityMatch(member: RecipientMember, anyOf: readonly Capability[], allOf?: readonly Capability[]): boolean {
+  return holdsAny(member.tier, anyOf) && (!allOf || holdsAll(member.tier, allOf));
+}
+
+function followAllowed(entry: NotificationCatalogEntry, member: RecipientMember): boolean {
+  if (!entry.follow) return false;
+  return entry.follow.view === "member" || holdsAll(member.tier, entry.follow.view);
+}
+
+/**
+ * 따라가기 등록 판정(24a §3-3 「등록할 때와 보낼 때 두 번」) — 보낼 때는 `planRecipients` 가 사건마다 다시 본다.
+ * eventKey 가 있으면 그 사건의 따라가기 대상 · 볼 권한, null(그 대상의 모든 사건)이면 볼 수 있는 사건이 하나라도 있어야 한다.
+ */
+export function canFollow(tier: OrgTier, target: FollowTarget, eventKey: string | null): boolean {
+  const entries = eventKey === null ? NOTIFICATION_CATALOG : [catalogEntry(eventKey)];
+  return entries.some((entry) => entry?.follow?.target === target && followAllowed(entry, { userId: "", tier }));
+}
+
+/** 카탈로그 규칙만으로 본 기본 후보(개인 「켬」 · 따라가기 전). */
+function baseCandidates(event: RecipientEvent, members: readonly RecipientMember[]): RecipientMember[] {
+  const r = event.entry.recipients;
+  const subjects = new Set(event.subjectUserIds ?? []);
+  switch (r.kind) {
+    case "capability":
+      return members.filter((m) => capabilityMatch(m, r.anyOf, r.allOf));
+    case "subject":
+      return members.filter((m) => subjects.has(m.userId));
+    case "subject_and_capability":
+      return members.filter((m) => subjects.has(m.userId) || capabilityMatch(m, r.anyOf, r.allOf));
+    case "admin_tier":
+      return members.filter((m) => m.tier === "admin");
+    case "audience": {
+      const audience = new Set(event.audienceUserIds ?? []);
+      return members.filter((m) => audience.has(m.userId));
+    }
+    case "members":
+      return [...members];
+  }
+}
+
+/** 이 사건을 볼 수 있는 사람(3순위 개인 「켬」의 상한) — 따라가기 view 와 같은 기준. */
+function mayOptIn(entry: NotificationCatalogEntry, member: RecipientMember, event: RecipientEvent): boolean {
+  if (entry.recipients.kind === "subject") return (event.subjectUserIds ?? []).includes(member.userId);
+  if (entry.recipients.kind === "audience") return (event.audienceUserIds ?? []).includes(member.userId);
+  return baseCandidates(event, [member]).length > 0 || followAllowed(entry, member);
+}
+
+export function planRecipients(
+  event: RecipientEvent,
+  ctx: RecipientContext,
+  options: { step?: UrgentStep } = {},
+): RecipientPlan {
+  const { entry } = event;
+  const locked = ctx.orgEvent?.locked ?? entry.locked ?? false;
+  const workStart = ctx.orgWide?.workDayStartMinutes ?? DEFAULT_WORK_DAY_START_MINUTES;
+  const workEnd = ctx.orgWide?.workDayEndMinutes ?? DEFAULT_WORK_DAY_END_MINUTES;
+  const inWorkHours = ctx.duty.clockedIn.size > 0 || inMinuteWindow(ctx.nowMinutes, workStart, workEnd);
+  const empty: RecipientPlan = { recipients: [], suppressed: true, inWorkHours, urgent: null };
+
+  if (ctx.orgEvent?.enabled === false && !locked) return empty;
+
+  const excluded = ctx.excludedUserIds ?? new Set<string>();
+  const members = ctx.members.filter((m) => !excluded.has(m.userId) && m.userId !== event.actorUserId);
+
+  // 건물별 줄이기 — 줄이 있는 사람만, 그 건물이 아니면 뺀다. 건물이 없는 사건은 줄이지 않는다.
+  const inScope = (m: RecipientMember) => {
+    if (!entry.buildingScoped || !event.buildingId) return true;
+    const allowed = ctx.scopes?.get(m.userId);
+    return !allowed || allowed.size === 0 || allowed.has(event.buildingId);
+  };
+
+  const prefMode = (userId: string) => ctx.eventPrefs?.get(userId)?.mode ?? ctx.globalPrefs?.get(userId)?.mode ?? null;
+
+  // 1) 기본 후보
+  let candidates: RecipientMember[];
+  if (entry.priority === 3) {
+    const followers = new Set(event.followerUserIds ?? []);
+    candidates = members.filter(
+      (m) =>
+        (followers.has(m.userId) && followAllowed(entry, m)) ||
+        (prefMode(m.userId) === "on" && mayOptIn(entry, m, event)),
+    );
+  } else {
+    candidates = baseCandidates(event, members);
+  }
+  candidates = candidates.filter(inScope);
+  if (!locked) candidates = candidates.filter((m) => prefMode(m.userId) !== "off");
+
+  // 2) 급함 순서
+  const offHoursQuiet = Boolean(entry.urgent || entry.locked) && !inWorkHours && (ctx.orgWide?.offHoursUrgent ?? "digest") !== "push";
+  const onDutySet = ctx.duty.clockedIn.size > 0 ? ctx.duty.clockedIn : ctx.duty.scheduled;
+  const orgChannels = ctx.orgEvent?.channels ?? null;
+  const isOnDuty = (m: RecipientMember) => onDutySet.has(m.userId) || ctx.duty.clockedIn.has(m.userId);
+  const isDigest = (m: RecipientMember) => !locked && prefMode(m.userId) === "digest";
+
+  // 푸시 판정 하나 — 채널 계산과 ② 「푸시가 실제로 닿는 사람」 판정(24a §2)이 같은 함수를 쓴다.
+  const pushFor = (m: RecipientMember): boolean => {
+    const eventPref = ctx.eventPrefs?.get(m.userId);
+    const globalPref = ctx.globalPrefs?.get(m.userId);
+    const onDuty = isOnDuty(m);
+    let push: boolean;
+    if (entry.priority === 1) push = orgChannels ? orgChannels.includes("push") : entry.defaultChannels.includes("push");
+    else push = eventPref?.push === true && (orgChannels ? orgChannels.includes("push") : true);
+    if (entry.priority === 1 && eventPref?.push === false && !locked) push = false;
+    if (entry.onDutyPushOnly && !onDuty) push = false;
+    if (isDigest(m)) push = false;
+    if (offHoursQuiet) push = false;
+
+    const quietStart = globalPref?.quietStartMinutes;
+    const quietEnd = globalPref?.quietEndMinutes;
+    const inQuiet = quietStart != null && quietEnd != null && inMinuteWindow(ctx.nowMinutes, quietStart, quietEnd);
+    if (inQuiet && !(locked && inWorkHours)) push = false;
+
+    if (m.tier === "staff" && !onDuty && globalPref?.pushOutsideDuty !== true && !locked) push = false;
+    return push;
+  };
+
+  let urgent: RecipientPlan["urgent"] = null;
+
+  if (entry.urgent) {
+    const escalation = ctx.orgEvent?.escalationMinutes ?? entry.urgent.escalationMinutes;
+    const requested = options.step ?? 1;
+    let step: UrgentStep = requested;
+    let pool = candidates;
+    if (step === 1) {
+      const onDuty = candidates.filter((m) => onDutySet.has(m.userId));
+      if (onDuty.length > 0 && !offHoursQuiet) pool = onDuty;
+      else step = 2;
+    }
+    if (step === 3) {
+      pool = members.filter((m) => m.tier === "admin");
+    } else if (step === 2 && !offHoursQuiet) {
+      // 「푸시가 닿는 사람」 = 구독 · 기기 토큰이 있고 + 채널 계산(조용한 시간 · P2 · 개인 끔 · 근무 중만)으로도 푸시가 켜진 사람.
+      const reachable = pool.filter((m) => pushFor(m) && (!ctx.pushReachable || ctx.pushReachable.has(m.userId)));
+      if (reachable.length === 0) {
+        const admins = members.filter((m) => m.tier === "admin" && !pool.some((p) => p.userId === m.userId));
+        pool = [...pool, ...admins];
+        step = 3;
+      }
+    }
+    candidates = pool;
+    const nextStep: UrgentStep | null = offHoursQuiet || step === 3 ? null : ((step + 1) as UrgentStep);
+    urgent = { step, nextStep, escalateAfterMinutes: nextStep ? escalation : null };
+  }
+
+  // 3) 채널
+  const recipients: PlannedRecipient[] = candidates.map((m) => {
+    const push = pushFor(m);
+    return {
+      userId: m.userId,
+      channels: push ? ["in_app", "push"] : ["in_app"],
+      digest: isDigest(m) || (offHoursQuiet && entry.priority === 1),
+      onDuty: isOnDuty(m),
+    };
+  });
+
+  return { recipients, suppressed: false, inWorkHours, urgent };
+}

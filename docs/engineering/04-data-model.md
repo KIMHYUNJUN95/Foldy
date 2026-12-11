@@ -1135,6 +1135,28 @@ Implementation notes:
   notifications UI shows an info card instead of crashing.
 - Push notifications are not yet implemented; in-app only.
 
+## 알림 엔진 표 (단계 N1, 2026-12-10 — 커밋 전 · 운영 미적용)
+
+마이그레이션 `supabase/migrations/202612200101_n1_notification_engine.sql`. 기획 `docs/planning/24-notification-batch-plan.md` · 카탈로그 `24a`.
+사건 키(`event_key`)는 `src/lib/notifications/catalog.ts` 의 키 또는 `'*'`(회사 · 개인 전체 줄) — `notification_event_key_ok()` 검사.
+모든 표 `organization_id` + RLS + 「선택한 회사」 RESTRICTIVE(`x-foldy-org`). 권한은 `docs/engineering/05-rls-permissions.md` 「알림 엔진 표」.
+
+| 표 | 무엇 | 주요 칸 · 제약 |
+| --- | --- | --- |
+| `notification_org_settings` | 회사 설정(사건별) | `enabled` · `locked` · `channels text[]`(in_app/push/slack) · `escalation_minutes`(1~1440) · `reference_time`(근태 「퇴근 안 찍음」 기준 시각 등) · `'*'` 줄만 `off_hours_urgent`(digest/push) · `work_day_start/end` · `updated_by`. 고유 (org, event_key). null = 카탈로그 기본 |
+| `notification_preferences` | 개인 설정(본인 줄) | `mode`(on/off/digest) · `push` · `'*'` 줄만 `quiet_start/quiet_end`(N4 조용한 시간) · `push_outside_duty`(P2). 고유 (org, user, event_key) |
+| `notification_follows` | 따라가기 | `target_type`(person/building/reservation/maintenance) · `target_id`(1~120자) · `event_key`(null = 그 대상의 모든 사건). 고유 색인 (org, user, type, id, coalesce(event_key,'')) |
+| `notification_scopes` | 건물별 줄이기(줄이기만) | (org, event_key, user, building) 고유 · `created_by` · 트리거 `notification_scopes_same_org` = 건물 · 사람이 같은 회사(아니면 23514) |
+| `notification_deliveries` | 보내기 대기열 | `notification_id` → notifications(cascade) · `channel`(push/expo/slack) · `status`(queued/sending/sent/failed) · `attempts` · `next_attempt_at` · `locked_at` · `last_error`(≤500). 고유 (notification, channel) |
+| `notification_acks` | ★ 급한 사건 상태 | 열린 사건 고유 = `(organization_id, incident_key) where acked_at is null`(부분 고유 색인 — 회사끼리 겹쳐도 되고 확인 · 시스템 닫기 뒤 같은 키로 새 사건) · `incident_key`(≤200) · `event_key` · `current_step`(1~3) · `next_step` · `step_started_at` · `escalation_minutes` · `step_attempts`(같은 단계 넘기기 실패 수, 0~100, 단계가 오르면 0) · `retry_at`(다음 시도 시각 — `notification_due_escalations` 가 이 뒤에만 집고, 집을 때 2분 뒤로 점유해 동시 틱이 같은 줄을 못 집음) · `acked_by/acked_at` |
+| `push_subscriptions` | 웹 푸시 구독(N2) | `endpoint` 고유(https, ≤2000) · `p256dh` · `auth` · `user_agent` |
+| `device_push_tokens` | Expo 토큰(RN R3, 표만) | `token` 고유 · `platform`(ios/android) |
+| `notification_usage_daily` | 회사별 보낸 수(N11 세기만) | (org, day, channel) · `sent_count` |
+
+`notifications.payload.eventKey` — 새 카탈로그 키(24a §6). `payload.event` 는 기존 세부 종류라 그대로 둔다.
+엔진이 만든 알림은 `dedupe_key = <사건 dedupe>:<받는 사람 id>` 로 사람마다 한 번. ★ 급한 알림은 `dedupe_key = <사건 dedupe>:i<사건 id>:<받는 사람 id>`(사건마다 · 단계를 넘어도 한 사람 한 번) · `payload.incidentKey` · `payload.incidentId` · `payload.step`.
+보관(N10): `notification_retention_cleanup()` 가 매일 90일 지난 알림 · 확인 기록을 지운다(대기열은 cascade).
+
 ## recurring_work_templates
 
 Recurring work definitions.

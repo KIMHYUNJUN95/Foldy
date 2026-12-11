@@ -1200,8 +1200,11 @@ DB 트리거는 더 넓은 조건 그대로다(적용된 마이그레이션은 �
 ### 그 밖에
 - QR 토큰 표 읽기는 근태 설정(`attendance.settings`) 권한만(전에는 급여 보기 권한으로도 읽혔다). 앱은 service role 로 읽어 동작은 그대로.
 - `/api/attendance/reminders` 비밀값은 헤더로만 받는다(주소 뒤 `?secret=` 은 로그에 남아서 뺐다).
-  **이 경로는 예약 실행에 등록돼 있지 않다**(`vercel.json` 예약은 Beds24 맞추기 · 할 일 알림뿐). 그래서 18:30 안내와 「방치」 표시는
-  다음 스캔 · 화면 열기 때만 생기고, 관리자 알림은 없다 — 알림 일괄 구현 때 다룬다.
+  이 경로는 알림 N1(2026-12-10) 부터 DB 예약 실행 `attendance-reminders`(pg_cron, **30분마다** · `attendance_reminders_tick()`,
+  마이그레이션 `202612200101`)가 부른다 — **열린 근무가 있을 때만** 호출하고, 없으면 그냥 넘어간다. 퇴근 미등록 안내는 회사 시간대로
+  회사 기준 시각(`notification_org_settings.reference_time`, 기본 18:30)이 지난 뒤 근무당 하루 한 번이다(`docs/planning/24a-notification-catalog.md` §5).
+  안내 문구의 시각 = 회사 설정 시각(판정과 같은 `reference_time`, 기본 18:30 — 사전 `attendance.reminderBody` 의 `{time}` 자리, 2026-12-11).
+- **근태 운영일(2026-12-11)**: 근태 운영일은 `attendanceOperatingDate(organizationId, now)`(`src/lib/attendance-operating-date.ts`) 한 곳에서 정한다 — 출근 기록 · 퇴근 미등록 안내 답하기 · 지난 근무(`abandoned`) 판정 · 알림 「근무 중」 · 퇴근 미등록 크론이 모두 이것을 부른다. 지금은 도쿄 날짜를 돌려준다. 근태 전체를 회사 시간대로 옮기는 일은 따로 하고(급여 · 마감 경로와 함께), 그때 여기 한 곳만 바꾼다(2026-12-11 N1 3차, `docs/engineering/17-appendix/17a-0ABE.md`).
 - 쓰이지 않던 CSV 내보내기 액션(`exportMonthlyPayroll` · `exportUserPayroll`)과 `getPayrollTotals`(`attendance-payroll-totals.ts`)를 지웠다.
   개발용 `/api/dev/attendance/export` 는 `attendance-export.ts` 를 그대로 쓴다.
 

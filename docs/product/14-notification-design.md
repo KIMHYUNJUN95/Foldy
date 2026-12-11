@@ -1,5 +1,21 @@
 # Notification Design
 
+## 알림 엔진 (단계 N1, 2026-12-10 — 커밋 전 · 화면 없음)
+
+기획 `docs/planning/24-notification-batch-plan.md` · 카탈로그 `24a`. 화면(설정 › 알림 · 따라가기 버튼 · 확인 단추)은 N4.
+
+- **카탈로그** `src/lib/notifications/catalog.ts` — 사건 키 · 우선순위(1~3) · 받는 사람(권한 키) · 기본 채널 · 잠금 · ★ 급함 · 건물별 · 따라가기.
+- **받는 사람** `recipients.ts`(순수 함수 `planRecipients` · `canFollow`) — 후보는 `notification_member_candidates`(활성 · 정지 아님 · 운영자 아님) 하나.
+  회사 끔 · 개인 끔(잠금이면 무시) · 요약 · 조용한 시간(개인만) · 스태프는 근무 중에만 푸시 · 근무 외 급한 알림은 회사 설정(기본 앱 안 + 요약) ·
+  ★ 급함 순서 ① 근무 중 ∩ 권한 → ② 권한 전원 → ③ 어드민 단계. 시각은 회사 시간대(`org-time.ts`).
+- **보내기** `enqueue.ts` — 앱 안 알림(사람마다 dedupe) + 푸시 대기열(구독 · 토큰이 있는 사람만). `dispatch.ts` + `/api/notifications/dispatch`(1분 크론, 할 일 있을 때만) —
+  N1 에는 보내는 쪽이 없어(웹 푸시 N2 · Expo R3 · Slack 0-I) 대기열 줄은 영구 실패로 닫는다. ★ 넘기기는 조건부 UPDATE 로 한 번만.
+- **설정 액션** `src/actions/notification-settings.ts` — 개인 설정 · 조용한 시간 · 따라가기(등록할 때 볼 권한 + 이 회사 대상) · 회사 설정(`automation.manage`) · 급한 알림 확인(받은 사람만).
+  오류 문구 `dictionary.mobile.notifications.settingsErrors`(ko · ja · en).
+- **지금 알림과 이어 쓰기**: `createNotification` 이 `payload.eventKey` 를 붙인다(기존 `payload.event` 유지). 버그 신고 생성 알림은 엔진으로 보낸다.
+- **근태 리마인더**: 회사 시간대 · 회사 기준 시각(`attendance.missing_clock_out` 의 `reference_time`, 기본 18:30) · pg_cron 30분마다.
+- **받는 사람 변화(제품 영향)**: 근태 · 재류카드 · 버그 신고 알림에서 활성 플랫폼 운영자 · 정지 멤버가 빠진다(24a §1).
+
 ## 알림 화면 — 화이트 리디자인 (2026-10-15 구현)
 
 시안: Notif-Phone · NotifSelect-Phone · NotifClear-Phone · Notif-Fold · Notif-Tablet · NotifPop-PC(`docs/design/05-white-redesign.md`).

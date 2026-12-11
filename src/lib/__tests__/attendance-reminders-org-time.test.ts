@@ -1,0 +1,145 @@
+// N1 — 근태 리마인더는 회사 시간대 · 회사 기준 시각으로(24a 「attendance.missing_clock_out」, 기본 18:30).
+// 예전엔 도쿄 18:30 고정(isPastReminderTimeTokyo) — 다른 시간대 회사는 엉뚱한 시각에 받거나 못 받았다.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const state = vi.hoisted(() => ({
+  reminders: [] as { organizationId: string; userId: string; tokyoDate: string }[],
+  admin: [] as { organizationId: string; dedupeBase: string }[],
+  tz: new Map<string, string>(),
+  ref: new Map<string, number | null>(),
+  reminderResult: { created: true, failed: false } as { created: boolean; failed: boolean },
+}));
+
+vi.mock("@/lib/notifications/create", () => ({
+  createAttendanceOpenSessionReminder: async (_s: unknown, p: { organizationId: string; userId: string; tokyoDate: string }) => {
+    state.reminders.push(p);
+    return state.reminderResult;
+  },
+  notifyAttendanceAdmins: async (_s: unknown, p: { organizationId: string; dedupeBase: string }) => {
+    state.admin.push(p);
+  },
+}));
+vi.mock("@/lib/attendance-review", () => ({ getMemberIdsWithCapability: async () => ["admin-1"] }));
+vi.mock("@/lib/org-locale", () => ({
+  readOrgLocale: async (_db: unknown, orgId: string) => {
+    const timezone = state.tz.get(orgId);
+    if (!timezone) throw new Error("org_locale_not_found");
+    return { timezone, currencyCode: "JPY", countryCode: "JP", defaultLocale: "ko" };
+  },
+}));
+vi.mock("@/lib/notifications/engine-server", () => ({
+  loadEventReferenceMinutes: async (_s: unknown, orgId: string) => state.ref.get(orgId) ?? null,
+}));
+
+import { readMissingClockOutClock, runAttendanceReminders } from "@/lib/notifications/attendance-reminders";
+
+type Session = { id: string; organization_id: string; user_id: string; operating_date: string };
+
+function fakeService(sessions: Session[]) {
+  const chain = (rows: unknown[]) => {
+    const q = {
+      select: () => q,
+      eq: () => q,
+      in: () => q,
+      then: (resolve: (v: { data: unknown[]; error: null }) => unknown) => resolve({ data: rows, error: null }),
+    };
+    return q;
+  };
+  return { from: (t: string) => chain(t === "attendance_sessions" ? sessions : []) } as never;
+}
+
+beforeEach(() => {
+  state.reminders = [];
+  state.admin = [];
+  state.tz = new Map([
+    ["org-tokyo", "Asia/Tokyo"],
+    ["org-ny", "America/New_York"],
+  ]);
+  state.ref = new Map();
+  state.reminderResult = { created: true, failed: false };
+});
+
+describe("runAttendanceReminders — 회사 시간대", () => {
+  // 2026-12-10 23:45Z = 뉴욕 18:45(12-10) · 도쿄 08:45(12-11)
+  const now = new Date("2026-12-10T23:45:00Z");
+
+  it("뉴욕 회사는 뉴욕 18:30 이후에 받고, 같은 순간 도쿄 회사(아침)는 받지 않는다", async () => {
+    const service = fakeService([
+      { id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-11" },
+      { id: "s-tk", organization_id: "org-tokyo", user_id: "u-tk", operating_date: "2026-12-11" },
+    ]);
+    const r = await runAttendanceReminders(service, { now });
+    expect(state.reminders.map((x) => x.userId)).toEqual(["u-ny"]);
+    // 날짜는 근태 운영일(attendanceOperatingDate — 지금 도쿄), 시각 판정만 회사 시간대.
+    expect(state.reminders[0]?.tokyoDate).toBe("2026-12-11");
+    expect(r.remindersCreated).toBe(1);
+    expect(state.admin).toEqual([]);
+  });
+
+  it("알림 쓰기 오류는 「이미 보냄」과 따로 remindersFailed 로 센다", async () => {
+    state.reminderResult = { created: false, failed: true };
+    const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-11" }]);
+    const r = await runAttendanceReminders(service, { now });
+    expect(r).toMatchObject({ remindersCreated: 0, remindersFailed: 1 });
+  });
+
+  it("이미 보낸 것(중복)은 실패로 세지 않는다", async () => {
+    state.reminderResult = { created: false, failed: false };
+    const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-11" }]);
+    const r = await runAttendanceReminders(service, { now });
+    expect(r).toMatchObject({ remindersCreated: 0, remindersFailed: 0 });
+  });
+
+  it("회사 기준 시각(20:00)이 있으면 그 전에는 보내지 않는다", async () => {
+    state.ref.set("org-ny", 20 * 60);
+    const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-11" }]);
+    await runAttendanceReminders(service, { now });
+    expect(state.reminders).toEqual([]);
+  });
+
+  it("지난 운영일의 열린 근무는 근태 운영일 기준으로 관리자에게", async () => {
+    const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-10" }]);
+    await runAttendanceReminders(service, { now });
+    expect(state.admin.map((a) => a.dedupeBase)).toEqual(["attendance_stale:s-ny:2026-12-11"]);
+  });
+
+  it("시간대를 못 읽는 회사는 건너뛰고 다른 회사는 그대로", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const service = fakeService([
+      { id: "s-x", organization_id: "org-broken", user_id: "u-x", operating_date: "2026-12-10" },
+      { id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-11" },
+    ]);
+    await runAttendanceReminders(service, { now });
+    expect(state.reminders.map((x) => x.userId)).toEqual(["u-ny"]);
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
+  });
+});
+
+// A1 — 모바일 근태 화면의 「퇴근 찍으세요」 안내도 크론과 같은 판정 하나(회사 시간대 · 회사 기준 시각).
+describe("readMissingClockOutClock — 화면 · 크론 공용 판정", () => {
+  const now = new Date("2026-12-10T23:45:00Z"); // 뉴욕 18:45 · 도쿄 08:45(다음 날)
+
+  it("오늘 = 근태 운영일(지금 도쿄) · 기준 시각(기본 18:30)은 회사 시간대로", async () => {
+    expect(await readMissingClockOutClock({} as never, "org-ny", now)).toEqual({ today: "2026-12-11", pastReference: true, referenceTime: "18:30" });
+    expect(await readMissingClockOutClock({} as never, "org-tokyo", now)).toEqual({ today: "2026-12-11", pastReference: false, referenceTime: "18:30" });
+  });
+
+  it("회사 기준 시각이 있으면 그것으로", async () => {
+    state.ref.set("org-ny", 20 * 60);
+    expect((await readMissingClockOutClock({} as never, "org-ny", now)).pastReference).toBe(false);
+    state.ref.set("org-tokyo", 8 * 60);
+    expect((await readMissingClockOutClock({} as never, "org-tokyo", now)).pastReference).toBe(true);
+  });
+
+  it("안내 문구에 넣을 시각(referenceTime)은 판정과 같은 회사 기준 시각 — 09:00 이면 「09:00」", async () => {
+    state.ref.set("org-tokyo", 9 * 60);
+    expect((await readMissingClockOutClock({} as never, "org-tokyo", now)).referenceTime).toBe("09:00");
+  });
+
+  it("시간대를 못 읽으면 던진다(화면은 안내를 안 띄움)", async () => {
+    await expect(readMissingClockOutClock({} as never, "org-broken", now)).rejects.toThrow();
+  });
+});

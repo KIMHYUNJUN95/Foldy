@@ -13,9 +13,13 @@ import { requestMatchesSecret } from "@/lib/api-secret";
  * `CRON_SECRET` 을 먼저 보고, 맞지 않을 때만 서비스 클라이언트를 만들어(`getDb`) DB 에 묻는다.
  * 값은 로그에 남기지 않는다(오류 코드만).
  *
- * 쓰는 곳: 손님 메시지 정기 실행(`guest_messages_cron_token_ok`) · Beds24 예약 보정(`beds24_reconcile_cron_token_ok`).
+ * 쓰는 곳: 손님 메시지 정기 실행(`guest_messages_cron_token_ok`) · Beds24 예약 보정(`beds24_reconcile_cron_token_ok`) ·
+ * 알림 보내기 · 근태 리마인더(`notification_dispatch_cron_token_ok` — N1, 두 크론이 같은 토큰).
  */
-export type CronTokenFunction = "guest_messages_cron_token_ok" | "beds24_reconcile_cron_token_ok";
+export type CronTokenFunction =
+  | "guest_messages_cron_token_ok"
+  | "beds24_reconcile_cron_token_ok"
+  | "notification_dispatch_cron_token_ok";
 
 export type CronTokenChecker<F extends CronTokenFunction = CronTokenFunction> = {
   rpc: (fn: F, args: { p_token: string }) => PromiseLike<{

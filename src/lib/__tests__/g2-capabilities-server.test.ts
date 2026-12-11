@@ -1,9 +1,10 @@
 // 0-G G2 → 0-J J3(단계) — 서버 리졸버 경로도 사례표(`G2_CAPABILITY_PARITY_CASES`)와 같은 답을 내는가. DB `has_capability` 와 같은 규칙:
-// 대상 사람 권한 패널(`resolveCapabilities`) · 다른 사람 판정(`memberCapabilities`) · 알림 받는 사람(`memberIdsWithCapability`).
+// 대상 사람 권한 패널(`resolveCapabilities`) · 다른 사람 판정(`memberCapabilities`).
+// 알림 받는 사람은 N1 부터 `notifications/recipients-server.ts`(운영자 뺌) — notification-recipients-server.test.ts.
 // 실제 DB 를 부르지 않는다(가짜 표).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createComplaintsFakeDb } from "./complaints-fake-db";
-import { G2_CAPABILITY_PARITY_CASES, G2_PARITY_KEYS, G2_PARITY_ROLE_TIER, type G2ParityCase } from "./g2-capability-parity-cases";
+import { G2_CAPABILITY_PARITY_CASES, G2_PARITY_ROLE_TIER, type G2ParityCase } from "./g2-capability-parity-cases";
 
 vi.mock("server-only", () => ({}));
 
@@ -12,7 +13,7 @@ vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({ from: (table: string) => db.client.from(table) }),
 }));
 
-import { memberCapabilities, memberIdsWithCapability, resolveCapabilities } from "@/lib/capabilities-server";
+import { memberCapabilities, resolveCapabilities } from "@/lib/capabilities-server";
 
 const ORG = "org-g2";
 const uid = (i: number) => `u-${i}`;
@@ -68,28 +69,5 @@ describe("G2 서버 리졸버 ↔ 사례표", () => {
       }),
     );
     expect(results.filter((r) => r[1] !== r[2])).toEqual([]);
-  });
-
-  it("memberIdsWithCapability(알림 받는 사람) — 그 회사 활성 멤버인 운영자도 들어간다, 모든 사례 같은 답", async () => {
-    const mismatches: string[] = [];
-    for (const key of G2_PARITY_KEYS) {
-      const ids = new Set(await memberIdsWithCapability(ORG, key));
-      G2_CAPABILITY_PARITY_CASES.forEach((c, i) => {
-        if (c.key === key && ids.has(uid(i)) !== c.expected) mismatches.push(c.id);
-      });
-    }
-    expect(mismatches).toEqual([]);
-  });
-
-  it("memberIdsWithCapability — 운영자 행을 못 읽으면 아무에게도 보내지 않는다(닫기)", async () => {
-    db = createComplaintsFakeDb({
-      tables: {
-        memberships: [{ id: "m", organization_id: ORG, user_id: "u", role: "owner", tier: "admin", status: "active" }],
-        platform_admins: [],
-        membership_permission_overrides: [],
-      },
-      failSelect: (table) => (table === "platform_admins" ? { code: "XX000", message: "down" } : null),
-    });
-    expect(await memberIdsWithCapability(ORG, "user.manage")).toEqual([]);
   });
 });

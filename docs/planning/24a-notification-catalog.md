@@ -29,13 +29,19 @@
 | 단계 | 누구 | 넘어가는 때 |
 | --- | --- | --- |
 | ① | 근무 중 ∩ 권한 ∩ 범위 | 0명이면 바로 ② |
-| ② | 권한 ∩ 범위 전원(조용한 시간인 사람은 앱 안만, 잠금 알림은 울림) | ①에서 E1 분 지나도 확인 없음 · 푸시가 실제로 간 사람 0명이면 바로 ③ |
+| ② | 권한 ∩ 범위 전원 중 **①에서 아직 안 받은 사람만**(①에서 받은 사람은 다시 울리지 않음 · 줄 중복 없음). 조용한 시간인 사람은 앱 안만, 잠금 알림은 울림 | ①에서 E1 분 지나도 확인 없음 · 채널 계산(조용한 시간 · P2 · 개인 푸시 끔 · 근무 중만) 뒤 푸시로 닿을 사람이 0명이면 바로 ③ |
 | ③ | 어드민 단계(운영자 아님) | ②에서 E1 분 |
 
 - E1 기본(회사 설정): 직원 호출 1분 · 긴급 수리 10분 · 손님 답 없음 30분.
 - **근무 외 시간(24 P1)**: 회사 설정 「근무 외 시간 급한 알림」 기본 = 푸시 안 함 · 앱 안 + 아침 요약. 「근무 외에도 푸시」로 켠 회사만 위 순서대로.
   근무 시간 = 회사 근무 조건 · 오늘 근무 예정 기준(회사 시간대).
-- 한 명이 「확인」하면 끝 → 다른 사람 줄은 「OO님이 처리 중」. `notification_acks` 고유 키로 여러 번 넘기기 막음.
+- 한 명이 「확인」하면 끝 → 다른 사람 줄은 「OO님이 처리 중」. 열린 사건은 회사마다 키 하나(`notification_acks` 부분 고유) · 단계는 보낸 뒤에만 조건부로 넘김(한 번만, 보내기 실패면 다음 틱에 다시).
+  **넘기기 실패 상한(2026-12-11)**: 같은 단계 보내기가 실패할 때마다 `step_attempts` +1 · 다음 시도를 1 · 2 · 3 · 4분 뒤로(`retry_at`, `notification_escalation_failed`). **5번**(대기열 다시 보내기 상한과 같은 수)이면 실패한 받는 사람은 건너뛰고 다음 단계로 넘긴다 — 보내기 자체가 계속 실패해도 단계 표대로(② 다음 ③) 넘겨 어드민 단계가 막히지 않는다. 그렇게 건너뛸 때 **이번 단계에서 실제로 받은 사람이 0명**이면 다음 단계를 기다리지 않고 다음 틱에 바로 넘긴다(「푸시 닿는 사람 0명이면 바로 ③」과 같은 규칙, `notification_advance_escalation` 의 `p_due_now`).
+  **보내기 결과(2026-12-11)**: `enqueueNotification`(`src/lib/notifications/enqueue.ts`)은 `skipped`(`unknown_event` · `no_storage` · `suppressed` = 회사가 끔 · `duplicate_incident`) · `failed`(`insert_failed` — 아무에게도 안 들어갔고 이미 받은 사람도 없이 DB 쓰기 오류만) · `queued`(`created` · `failed` 일부 실패 · `pushQueued` · `pushFailed` 푸시 대기열 쓰기 실패)를 돌려준다. **DB 오류는 끔으로 보지 않는다** — 넘기기는 `failed` 를 실패 횟수 +1 로 다루고 사건을 닫지 않는다. 사용량은 들어간 줄만 센다. 예전 경로 `createNotification` 도 `failed`(중복 23505 와 구분)를 돌려주고, 퇴근 미등록 크론은 `remindersFailed` 로 따로 센다. 로그는 사건 키 · 오류 코드만(받는 사람 id · dedupe 키 · 내용 없음).
+  **푸시 대기열 쓰기 실패(2026-12-11)**: 넘기기는 `pushFailed > 0` 도 실패로 센다(실패 횟수 +1 · 단계 유지 · 다시 시도). 다시 시도에서 알림 줄이 이미 있으면(23505) 그 줄 id 로 푸시 줄을 다시 넣는다 — `notification_deliveries` 는 `(notification_id, channel)` 고유라 upsert(`ignoreDuplicates`)로 이미 있는 줄은 건너뛰어 두 번 보내지 않는다. 사건 밖 중복은 건드리지 않는다. 한도(5번)에서 푸시 줄을 하나도 못 썼으면 「② 푸시 닿은 사람 0명」과 같이 다음 단계를 바로. 버그 신고 알림(`notifyBugReportCreated`)은 실패 결과를 키 · 수만 로그로 남기고, 재류카드 만료 크론은 응답에 `failed` 를 넣는다.
+  **동시 틱(2026-12-11)**: `notification_due_escalations` 는 집는 순간 줄을 잠그고(`FOR UPDATE SKIP LOCKED`) `retry_at` 을 2분 뒤로 짧게 점유한다 — 크론 두 개가 겹쳐도 같은 사건은 한쪽만 받는다(실패 두 번 세기 · 두 번 보내기 없음). 성공이면 advance 가 점유를 풀고, 실패면 실패 기록이 다음 시도 시각을 다시 정한다. 앱이 도중에 죽으면 2분 뒤 다시 집힌다.
+  사건 키 기본 = `<사건 키>:<원본 id>`(호출 · 수리 건 하나) — 같은 원본을 다시 보내면 같은 사건(일부만 들어간 뒤 다시 부르면 이어 씀). 확인(또는 시스템 닫기) 뒤 같은 키가 다시 오면 새 사건으로 처음부터.
+  **사건 닫기(2026-12-11)**: ① 넘기기가 끝난(다음 단계 없음) 열린 사건에 같은 키의 새 급한 알림이 오면 — **단계와 상관없이**(③ 까지 갔든, ① 에서 끝난 근무 외 등이든) — 엔진이 그 사건을 시스템 닫기 하고 새 사건으로 다시 울린다(조용히 버리지 않음). 아직 넘기는 중(다음 단계 있음)인 사건만 중복으로 본다. ② 원인이 해결되면(수리 완료 · 호출 처리 등) 원본 코드가 `closeNotificationIncident(service, { organizationId, eventKey, sourceId })`(`src/lib/notifications/enqueue.ts`, 서비스 롤 · 그 회사 열린 사건만 · 확인한 사람 없음)를 부른다 — 넘기기가 멈춘다. 원본마다 부르는 곳은 그 원본을 붙이는 단계(N3 등)에서 단다. 같은 원본이 다시 오지 않으면 ② · 확인 · 보관 정리(N10, 90일)로 닫힌다.
 - **밤 출동 담당을 따로 지정하지 않는다**(2026-12-10 사용자: 밤에는 CS 담당자가 OTA · 메시지 앱으로 출동 직원에게 직접 연락).
   근무 시간 안에서 근무 중 0명이면 ②로 바로 간다. 어드민은 마지막 어드민 보호(J3c)로 늘 1명 이상 ⚠ 0-J.
 
@@ -151,15 +157,17 @@
 | 문제 | 위치 | 고치는 법 | 시기(24 §8 단계) |
 | --- | --- | --- | --- |
 | 공지 대상이 역할 이름 | `src/lib/notifications/create.ts:271-280` · `src/lib/announcements.ts:32 · 375` · `src/lib/admin-announcements.ts:286 · 307` · `src/app/api/announcement-images/[...path]/route.ts` · `announcements.target_roles` | 단계 · 고용 형태 · 팀(17f §3-4) | J4 |
-| 근태 리마인더 18:30 하드코딩 · 크론 미등록 | `src/lib/notifications/attendance-reminders.ts:45 · 63` · `src/app/api/attendance/reminders/route.ts:10` | 근무 조건 값 · 회사 시간대 · 보내기 대기열 크론 | N1 |
-| 받는 사람 함수 3개 · 운영자 처리 다름 | `capabilities-server.ts:96` · `attendance-review` · `checkin.notify_staff` | 공용 하나(운영자 · 지원 보기 뺌) | N1 |
+| 근태 리마인더 18:30 하드코딩 · 크론 미등록 | `src/lib/notifications/attendance-reminders.ts:45 · 63` · `src/app/api/attendance/reminders/route.ts:10` | 근무 조건 값 · 회사 시간대 · 보내기 대기열 크론 | N1 — **됨(2026-12-10, 커밋 전)**: 회사 시간대(`readOrgLocale`) · 기준 시각 = 회사 설정 `attendance.missing_clock_out` 의 `reference_time`(없으면 18:30) · pg_cron `attendance-reminders` 30분마다(열린 근무 있을 때만) · Vault 토큰. 모바일 근태 화면의 「퇴근 찍으세요」 안내도 같은 판정 한 곳(`readMissingClockOutClock` → `shouldShowOpenSessionReminder`, 답 기록은 그 근무의 운영일) — 2026-12-10 검사 A1. **2026-12-11 3차**: 「근무 중」 판정(엔진) · 안내 날짜(크론 · 화면) · 답하기 · 출근 기록 · 지난 근무 판정이 모두 근태 운영일 한 곳(`src/lib/attendance-operating-date.ts` `attendanceOperatingDate`)을 쓴다 — 지금 도쿄 날짜. 회사 시간대는 「언제 안내할지」(기준 시각)만. **남음(근태 영역)**: 근태 운영일을 회사 시간대로 옮기기(그 함수 한 곳) |
+| 받는 사람 함수 3개 · 운영자 처리 다름 | `capabilities-server.ts:96` · `attendance-review` · `checkin.notify_staff` | 공용 하나(운영자 · 지원 보기 뺌) | N1 — **됨(2026-12-10, 커밋 전)**: `notification_member_candidates` + `recipients-server.ts` 하나. `checkin.notify_staff` 는 SQL 안에서 같은 규칙(`checkin.member_can_receive`)이라 그대로 |
 | 전역 Slack env(운영 경보 · 업무일지) | `src/lib/slack-notify.ts:24` · `src/lib/daily-report-slack.ts:21-28` | 0-I 회사별 받는 곳 | 0-I |
 | 알림 문구 한국어 고정(운영 경보) | `slack-notify.ts` 호출처 `api/beds24/reviews-sync/health/route.ts:86` | 받는 사람 언어 사전 | 0-I · N2 |
 | `checkin_staff_call` · `checkin_staff_check` enum 만들고 안 씀 | `202611060001_checkin_staff_calls.sql` | 엔진이 씀(enum 값은 지울 수 없음 — 그대로 둠) | N2 |
 
 ## 6. 지금 알림 → 새 키 대응 (이어 쓰기)
 
-`notifications.type` enum 은 값 삭제가 안 된다. 지금 값은 그대로 두고 `payload.event` 에 새 키를 넣는다(24 §4).
+`notifications.type` enum 은 값 삭제가 안 된다. 지금 값은 그대로 두고 새 키를 payload 에 넣는다(24 §4).
+
+> **N1 구현(2026-12-10):** 새 키는 `payload.eventKey` 에 넣는다 — `payload.event` 는 이미 화면 · 기존 알림이 「세부 종류」로 쓰고 있어(예 `bug_report_activity` 의 `event: "created"`) 덮어쓰지 않는다. `createNotification` 이 `eventKeyFromLegacy(type, payload)` 로 자동으로 붙이고(`src/lib/notifications/create.ts`), 엔진(`enqueueNotification`)으로 만든 알림은 처음부터 붙는다.
 
 | 지금 type / event | 새 키 |
 | --- | --- |
@@ -177,4 +185,5 @@
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-10 | N1 구현(커밋 전): §1 「운영자 · 지원 보기 늘 뺌」 하나로 — 근태 알림 · 재류카드 · 버그 신고 받는 사람이 `notification_member_candidates`(활성 · 정지 아님 · 운영자 아님) 한 곳을 쓴다(`src/lib/notifications/recipients-server.ts`, 예전 `memberIdsWithCapability` 없앰). §5 근태 리마인더 크론 등록 · 회사 시간대. §6 새 키는 `payload.eventKey`. 버그 신고 생성 알림은 엔진으로 보낸다 |
 | 2026-12-10 | 처음 작성(N0). 코드 조사(앱 안 알림 · 크론 · Slack · 웹훅 · 활동 로그 키) + 받는 사람 설계(권한 키 · 단계 · 범위) · 24 §9 결정 반영(N3 잠금 4종 · N4 개인만 · 밤 출동 담당 없음 · N8 메일 뺌 · E1 · E2) |

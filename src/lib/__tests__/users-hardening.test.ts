@@ -713,15 +713,6 @@ describe("identity rows / onboarding fail closed", () => {
     expect(result.status).toBe("needs_profile");
     expect(result.canClaimPlatformAdmin).toBeUndefined();
   });
-
-  it("알림 받는 사람 고르기는 읽기 실패면 빈 목록 + 오류 로그", async () => {
-    const { memberIdsWithCapability } = await import("@/lib/capabilities-server");
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    state.failSelect = (t) => (t === "memberships" ? { code: "XX", message: "timeout" } : null);
-    expect(await memberIdsWithCapability(ORG, "payroll.view")).toEqual([]);
-    expect(errors).toHaveBeenCalled();
-    errors.mockRestore();
-  });
 });
 
 describe("deleteAccount", () => {

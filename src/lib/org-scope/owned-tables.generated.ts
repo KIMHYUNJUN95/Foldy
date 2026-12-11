@@ -68,6 +68,7 @@ export const ORG_OWNED_TABLES = [
   "cleaning_staff_profiles", // public
   "complaint_comments", // public
   "customer_complaints", // public
+  "device_push_tokens", // public
   "employment_type_history", // public
   "external_reviews", // public
   "guest_conversations", // public
@@ -96,6 +97,13 @@ export const ORG_OWNED_TABLES = [
   "membership_permission_overrides", // public
   "membership_permission_overrides_j3_archive", // public
   "memberships", // public
+  "notification_acks", // public
+  "notification_deliveries", // public
+  "notification_follows", // public
+  "notification_org_settings", // public
+  "notification_preferences", // public
+  "notification_scopes", // public
+  "notification_usage_daily", // public
   "notifications", // public
   "ops_manual_booking_requests", // public
   "ops_room_month_stats", // public
@@ -117,6 +125,7 @@ export const ORG_OWNED_TABLES = [
   "projects", // public
   "properties", // public
   "property_operation_infos", // public
+  "push_subscriptions", // public
   "reservation_internal_notes", // public
   "reservations", // public
   "review_translations", // public

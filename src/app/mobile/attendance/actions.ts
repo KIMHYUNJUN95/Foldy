@@ -26,6 +26,7 @@ import { bestEffortWrite } from "@/lib/db-write-guard";
 import { storagePathFromPublicUrl } from "@/lib/storage-url-guard";
 import { requestImagesOwnedBy } from "@/lib/request-image-owners";
 import { staffCorrectionTimesProblem, tokyoWallClockInstant } from "@/lib/attendance-clock";
+import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
 import { getCurrentFinalizedSnapshot } from "@/lib/attendance-finalization";
 import { isPayrollMonthLocked } from "@/lib/payroll-approval-server";
 import {
@@ -251,7 +252,7 @@ export async function submitAttendanceScan(
   // 퇴근도 같다(2026-10-21) — 근무는 자정을 넘기지 않으므로, 지난 운영일의 근무를 지금 시각으로 닫으면
   // 며칠짜리 근무가 된다(실제 866시간). 퇴근 시각은 정정 요청으로 받는다.
   let staleSession: AttendanceSessionRow | null = null;
-  if (openSession && isStaleOpenSession(openSession.operating_date, tokyoDate(new Date().toISOString()))) {
+  if (openSession && isStaleOpenSession(openSession.operating_date, await attendanceOperatingDate(organizationId))) {
     staleSession = openSession;
     const abandoned = await service
       .from("attendance_sessions")
@@ -358,7 +359,7 @@ export async function submitAttendanceScan(
       .insert({
         organization_id: organizationId,
         user_id: userId,
-        operating_date: tokyoDate(nowIso),
+        operating_date: await attendanceOperatingDate(organizationId, new Date(nowIso)),
         status: "open",
         review_state: "normal",
         clock_in_at: nowIso,
@@ -475,7 +476,7 @@ async function getOpenSessionId(
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
     .eq("status", "open")
-    .eq("operating_date", tokyoDate(new Date().toISOString()))
+    .eq("operating_date", await attendanceOperatingDate(organizationId))
     .maybeSingle();
   const row = res.data as { id: string } | null;
   return res.error ? null : (row?.id ?? null);
@@ -751,7 +752,7 @@ export async function createAttendanceCorrectionRequest(
     sessionClockInAt = row.clock_in_at;
     sessionClockOutAt = row.clock_out_at;
   } else {
-    const today = tokyoDate(new Date().toISOString());
+    const today = await attendanceOperatingDate(organizationId);
     const picked = input.targetDate?.trim() || null;
     if (picked && !/^\d{4}-\d{2}-\d{2}$/.test(picked)) return { ok: false, reason: "invalid" };
     // 아직 오지 않은 날의 근무는 정정할 것이 없다.
@@ -943,7 +944,8 @@ export async function respondOpenSessionReminder(
   const userId = session.user.id;
   const service = getSupabaseServiceClient();
 
-  const today = tokyoDate(new Date().toISOString());
+  // 근태 운영일(출근 기록이 operating_date 를 쓸 때와 같은 함수) — 안내 화면 · 크론과 같은 날짜.
+  const today = await attendanceOperatingDate(organizationId);
   // 오늘 운영일의 열린 근무에만 답한다 — 지난 날 퇴근 미기록은 정정 요청 대상이다.
   const openRes = await service
     .from("attendance_sessions")

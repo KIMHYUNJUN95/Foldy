@@ -6017,6 +6017,342 @@ export type Database = {
           },
         ]
       }
+      device_push_tokens: {
+        Row: {
+          created_at: string
+          id: string
+          organization_id: string
+          platform: string
+          token: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          organization_id: string
+          platform: string
+          token: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          organization_id?: string
+          platform?: string
+          token?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      notification_acks: {
+        Row: {
+          acked_at: string | null
+          acked_by: string | null
+          context: Json
+          created_at: string
+          current_step: number
+          escalation_minutes: number | null
+          step_attempts: number
+          retry_at: string | null
+          event_key: string
+          id: string
+          incident_key: string
+          next_step: number | null
+          organization_id: string
+          step_started_at: string
+        }
+        Insert: {
+          acked_at?: string | null
+          acked_by?: string | null
+          context?: Json
+          created_at?: string
+          current_step?: number
+          escalation_minutes?: number | null
+          step_attempts?: number
+          retry_at?: string | null
+          event_key: string
+          id?: string
+          incident_key: string
+          next_step?: number | null
+          organization_id: string
+          step_started_at?: string
+        }
+        Update: {
+          acked_at?: string | null
+          acked_by?: string | null
+          context?: Json
+          created_at?: string
+          current_step?: number
+          escalation_minutes?: number | null
+          step_attempts?: number
+          retry_at?: string | null
+          event_key?: string
+          id?: string
+          incident_key?: string
+          next_step?: number | null
+          organization_id?: string
+          step_started_at?: string
+        }
+        Relationships: []
+      }
+      notification_deliveries: {
+        Row: {
+          attempts: number
+          channel: string
+          created_at: string
+          id: string
+          last_error: string | null
+          locked_at: string | null
+          next_attempt_at: string
+          notification_id: string
+          organization_id: string
+          recipient_user_id: string
+          sent_at: string | null
+          status: string
+        }
+        Insert: {
+          attempts?: number
+          channel: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          next_attempt_at?: string
+          notification_id: string
+          organization_id: string
+          recipient_user_id: string
+          sent_at?: string | null
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          channel?: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          next_attempt_at?: string
+          notification_id?: string
+          organization_id?: string
+          recipient_user_id?: string
+          sent_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      notification_follows: {
+        Row: {
+          created_at: string
+          event_key: string | null
+          id: string
+          organization_id: string
+          target_id: string
+          target_type: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          event_key?: string | null
+          id?: string
+          organization_id: string
+          target_id: string
+          target_type: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          event_key?: string | null
+          id?: string
+          organization_id?: string
+          target_id?: string
+          target_type?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      notification_org_settings: {
+        Row: {
+          channels: string[] | null
+          created_at: string
+          enabled: boolean | null
+          escalation_minutes: number | null
+          event_key: string
+          id: string
+          locked: boolean | null
+          off_hours_urgent: string | null
+          organization_id: string
+          reference_time: string | null
+          updated_at: string
+          updated_by: string | null
+          work_day_end: string | null
+          work_day_start: string | null
+        }
+        Insert: {
+          channels?: string[] | null
+          created_at?: string
+          enabled?: boolean | null
+          escalation_minutes?: number | null
+          event_key: string
+          id?: string
+          locked?: boolean | null
+          off_hours_urgent?: string | null
+          organization_id: string
+          reference_time?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          work_day_end?: string | null
+          work_day_start?: string | null
+        }
+        Update: {
+          channels?: string[] | null
+          created_at?: string
+          enabled?: boolean | null
+          escalation_minutes?: number | null
+          event_key?: string
+          id?: string
+          locked?: boolean | null
+          off_hours_urgent?: string | null
+          organization_id?: string
+          reference_time?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          work_day_end?: string | null
+          work_day_start?: string | null
+        }
+        Relationships: []
+      }
+      notification_preferences: {
+        Row: {
+          created_at: string
+          event_key: string
+          id: string
+          mode: string | null
+          organization_id: string
+          push: boolean | null
+          push_outside_duty: boolean | null
+          quiet_end: string | null
+          quiet_start: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          event_key: string
+          id?: string
+          mode?: string | null
+          organization_id: string
+          push?: boolean | null
+          push_outside_duty?: boolean | null
+          quiet_end?: string | null
+          quiet_start?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          event_key?: string
+          id?: string
+          mode?: string | null
+          organization_id?: string
+          push?: boolean | null
+          push_outside_duty?: boolean | null
+          quiet_end?: string | null
+          quiet_start?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      notification_scopes: {
+        Row: {
+          building_id: string
+          created_at: string
+          created_by: string | null
+          event_key: string
+          id: string
+          organization_id: string
+          user_id: string
+        }
+        Insert: {
+          building_id: string
+          created_at?: string
+          created_by?: string | null
+          event_key: string
+          id?: string
+          organization_id: string
+          user_id: string
+        }
+        Update: {
+          building_id?: string
+          created_at?: string
+          created_by?: string | null
+          event_key?: string
+          id?: string
+          organization_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      notification_usage_daily: {
+        Row: {
+          channel: string
+          day: string
+          organization_id: string
+          sent_count: number
+        }
+        Insert: {
+          channel: string
+          day: string
+          organization_id: string
+          sent_count?: number
+        }
+        Update: {
+          channel?: string
+          day?: string
+          organization_id?: string
+          sent_count?: number
+        }
+        Relationships: []
+      }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          id: string
+          organization_id: string
+          p256dh: string
+          updated_at: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          id?: string
+          organization_id: string
+          p256dh: string
+          updated_at?: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          id?: string
+          organization_id?: string
+          p256dh?: string
+          updated_at?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           created_at: string
@@ -9285,6 +9621,46 @@ export type Database = {
         Args: { p_folder: string }
         Returns: boolean
       }
+      notification_member_candidates: {
+        Args: { p_organization_id: string }
+        Returns: { tier: Database["public"]["Enums"]["org_tier"]; user_id: string }[]
+      }
+      notification_claim_deliveries: {
+        Args: { p_limit?: number }
+        Returns: Database["public"]["Tables"]["notification_deliveries"]["Row"][]
+      }
+      notification_finish_delivery: {
+        Args: { p_error?: string | null; p_id: string; p_ok: boolean; p_permanent?: boolean }
+        Returns: string
+      }
+      notification_record_usage: {
+        Args: { p_channel: string; p_count?: number; p_organization_id: string }
+        Returns: undefined
+      }
+      notification_advance_escalation: {
+        Args: { p_organization_id: string; p_id: string; p_from: number; p_to: number; p_next?: number | null; p_due_now?: boolean }
+        Returns: boolean
+      }
+      notification_due_escalations: {
+        Args: { p_limit?: number }
+        Returns: Database["public"]["Tables"]["notification_acks"]["Row"][]
+      }
+      notification_escalation_failed: {
+        Args: { p_organization_id: string; p_id: string; p_from: number }
+        Returns: number
+      }
+      notification_ack: {
+        Args: { p_organization_id: string; p_incident_key: string; p_user_id: string | null }
+        Returns: boolean
+      }
+      notification_retention_cleanup: { Args: never; Returns: Json }
+      notification_dispatch_cron_token_ok: {
+        Args: { p_token: string }
+        Returns: boolean
+      }
+      notification_dispatch_tick: { Args: never; Returns: string }
+      attendance_reminders_tick: { Args: never; Returns: string }
+      notification_event_key_ok: { Args: { value: string }; Returns: boolean }
       recruit_save_review_note: {
         Args: { p_expected: string | null; p_id: string; p_note: string | null; p_organization_id: string }
         Returns: string

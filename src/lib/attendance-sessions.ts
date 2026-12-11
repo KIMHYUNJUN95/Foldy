@@ -7,15 +7,19 @@
 import "server-only";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isStaleOpenSession, type AttendanceSessionRow } from "@/lib/attendance";
+import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
 import { tokyoDayStart, tokyoToday } from "@/lib/tokyo-date";
 import { localizeAttendanceSiteName, type AttendanceSiteDisplayRow } from "@/lib/attendance-site-display";
 import { getOrgBuildingNames } from "@/lib/buildings/catalog";
+import { readMissingClockOutClock } from "@/lib/notifications/attendance-reminders";
 
 // 문자열 리터럴이어야 타입 수준 파싱이 된다(배열 join 은 GenericStringError 로 떨어진다).
 const OPEN_SESSION_SELECT = "id, operating_date, clock_in_at, clock_in_site_id" as const;
 
 export type OpenAttendanceSession = {
   id: string;
+  /** 이 근무의 운영일(YYYY-MM-DD) — 퇴근 안내 답 기록의 날짜. */
+  operatingDate: string;
   clockInAt: string | null;
   clockInTimeLabel: string;
   siteId: string | null;
@@ -28,37 +32,37 @@ export type OpenAttendanceSession = {
   breakCount: number;
 };
 
-/** 사용자가 오늘(도쿄) 18:30 미종료 세션 알림에 이미 답했는가? */
-export async function hasOpenReminderResponseToday(
+/**
+ * 열린 근무의 「퇴근 찍으세요」 안내를 띄울까(A1, 2026-12-10).
+ * 시각 판정은 크론과 같은 한 곳(`readMissingClockOutClock` — 지금이 회사 시간대로 회사 기준 시각(기본 18:30)을 지났는지).
+ * 이미 답했는지는 그 근무의 운영일(근태 운영일 `attendanceOperatingDate` — 지금 도쿄 날짜) 줄로 본다.
+ * 답하기 액션(`respondOpenSessionReminder`)도 같은 근태 운영일로 열린 근무를 찾고 그 날짜로 쓴다.
+ * 시간대를 못 읽거나 읽기가 실패하면 안내를 띄우지 않는다.
+ */
+export async function shouldShowOpenSessionReminder(
   organizationId: string,
   userId: string,
-): Promise<boolean> {
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  const res = await getSupabaseServiceClient()
+  operatingDate: string,
+  now: Date = new Date(),
+): Promise<string | null> {
+  const service = getSupabaseServiceClient();
+  let pastReference = false;
+  let referenceTime = "";
+  try {
+    ({ pastReference, referenceTime } = await readMissingClockOutClock(service, organizationId, now));
+  } catch {
+    return null;
+  }
+  if (!pastReference) return null;
+  const res = await service
     .from("attendance_open_session_reminders")
     .select("id")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
-    .eq("operating_date", today)
+    .eq("operating_date", operatingDate)
     .maybeSingle();
-  return !!res.data;
-}
-
-/** 도쿄 벽시계 시각이 18:30 이상이면 true(미종료 세션 알림 기준). */
-export function isPastReminderTimeTokyo(): boolean {
-  const hm = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Tokyo",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date());
-  const [h, m] = hm.split(":").map(Number);
-  return h * 60 + m >= 18 * 60 + 30;
+  if (res.error) return null;
+  return res.data ? null : referenceTime;
 }
 
 /** Asia/Tokyo 기준 HH:mm. */
@@ -90,7 +94,7 @@ export async function getAbandonedSessions(
     .select("id, operating_date")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
-    .or(`status.eq.abandoned,and(status.eq.open,operating_date.lt.${tokyoToday()})`)
+    .or(`status.eq.abandoned,and(status.eq.open,operating_date.lt.${await attendanceOperatingDate(organizationId)})`)
     .order("operating_date", { ascending: false })
     .limit(10);
   if (error || !data) return [];
@@ -123,7 +127,7 @@ export async function getCurrentOpenSession(
   if (error || !data) return null;
 
   const session = data as AttendanceSessionRow;
-  if (isStaleOpenSession(session.operating_date, tokyoToday())) return null;
+  if (isStaleOpenSession(session.operating_date, await attendanceOperatingDate(organizationId))) return null;
 
   // 쿼리 2(site name)와 쿼리 3(break rows)는 sessionId/siteId만 있으면 독립적으로 실행 가능하므로
   // Promise.all로 병렬 실행하여 직렬 대기 시간을 제거한다.
@@ -165,6 +169,7 @@ export async function getCurrentOpenSession(
 
   return {
     id: session.id,
+    operatingDate: session.operating_date,
     clockInAt: session.clock_in_at,
     clockInTimeLabel: tokyoTimeLabel(session.clock_in_at),
     siteId: session.clock_in_site_id,

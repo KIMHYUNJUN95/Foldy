@@ -712,6 +712,31 @@ Create:
   건너뛰고 처리는 성공한다(시험 `order-notification-recipient.test.ts`). 공용 `createNotification` 은 호출자가 많아 이번엔 바꾸지 않았다. 남는 권한: SELECT · DELETE(정책: 받는 사람 본인) · UPDATE(read_at).
   회귀 테스트: `src/lib/__tests__/reservations-notifications-privileges.test.ts`(사용자 클라이언트로 알림을 만드는 코드가 없는지).
 
+## 알림 엔진 표 (단계 N1, 2026-12-10 — 커밋 전 · 운영 미적용)
+
+마이그레이션 `202612200101_n1_notification_engine.sql`. 모든 표 RLS 켬 + 「선택한 회사」 RESTRICTIVE 한 겹(`x-foldy-org`).
+
+- **설정 · 따라가기 · 줄이기 4표는 `authenticated` 에게 읽기만(SELECT 권한 · `for select` 정책만, 2026-12-10 검사 M4).** 쓰기는 모두 서버 액션
+  (`src/actions/notification-settings.ts` — 권한 · 회사 · 본인 확인) → 서비스 롤. 클라이언트가 RLS 만 믿고 직접 쓰는 길은 없다.
+  - `notification_org_settings`: 읽기 = 그 회사 활성 멤버. 저장 = `saveNotificationOrgSetting` · `saveNotificationOrgWideSettings`('*' 줄) — `automation.manage`.
+  - `notification_preferences` · `notification_follows`: 본인 줄(`user_id = auth.uid()`) + 활성 멤버십 읽기만.
+    따라가기의 「볼 권한」은 RLS 가 아니라 서버 액션(`followNotificationTarget` → `canFollow` + 대상이 세션 회사 것인지)이 등록할 때, 엔진(`planRecipients`)이 보낼 때 다시 본다(24a §3-3).
+  - `notification_scopes`: 읽기 = 본인 줄 또는 `automation.manage`. 건물 · 사람이 같은 회사인지 트리거 `notification_scopes_same_org`(L1)가 모든 쓰기에서 확인(23514).
+- `push_subscriptions` · `device_push_tokens`: 본인 줄 읽기 · 쓰기(using · with check 둘 다) — N2 · RN 이 클라이언트에서 구독을 넣는다.
+- `notification_deliveries` · `notification_acks` · `notification_usage_daily`: 정책 없음 — 서비스 롤만.
+  `notification_acks` 열린 사건은 `(organization_id, incident_key) where acked_at is null` 부분 고유 — 회사끼리 키가 겹쳐도 되고, 확인(또는 시스템 닫기) 뒤 같은 키로 새 사건(M5).
+- 함수 15개(모두 `search_path ''`):
+  - `notification_event_key_ok` — 표 제약식이 쓰므로 `authenticated` · `service_role` 실행(D2, 읽기만 하는 immutable 모양 확인).
+  - `notification_touch_updated` · `notification_scopes_same_org` — 트리거, 직접 실행 권한 없음.
+  - security definer · `service_role` 만 실행 12개: `notification_member_candidates` · `_claim_deliveries` · `_finish_delivery` · `_record_usage` ·
+    `_advance_escalation(org, id, from, to, next, due_now)` · `_due_escalations`(집는 순간 SKIP LOCKED + `retry_at` 2분 점유 — 동시 틱은 한쪽만) · `_escalation_failed(org, id, from)`(넘기기 실패 횟수 +1 · 다음 시도 뒤로) · `_ack(org, key, user)` · `_retention_cleanup` · `_dispatch_cron_token_ok` ·
+    `_dispatch_tick` · `attendance_reminders_tick`.
+  - `notification_ack` · `_advance_escalation` · `_escalation_failed` 는 회사를 인자로 받아 그 회사 줄만 바꾼다. 시스템 닫기(`notification_ack` 의 user null)는 서버 도우미 `closeNotificationIncident` 만 부른다. `notification_ack` 는 받는 사람을 보지 않는다 — 서버 액션
+    `acknowledgeNotificationIncident` 가 「세션 회사의 열린 사건 · 이 사람이 그 사건 알림(`payload->>incidentId`)을 받았음」을 먼저 확인한다.
+- 받는 사람 후보는 한 곳: `notification_member_candidates(org)` = 활성 멤버 · Auth 정지 아님 · 활성 플랫폼 운영자 아님(지원 보기는 멤버십이 없어 원래 빠짐) + 단계.
+  권한 키는 엔진이 단계 표(`tierCan`)로 거른다. 근태 알림 · 재류카드 · 버그 신고 받는 사람도 이것을 쓴다(2026-12-10부터 운영자는 이 알림을 받지 않음).
+- 공용 액션 `src/actions/notification-settings.ts`: 세션 없음 · 지원 보기 → `forbidden`(redirect 없음). 서비스 롤로 쓰므로 모든 쿼리에 `organization_id = 세션 회사` · 본인 `user_id`.
+
 ## recurring_work_templates / recurring_work_occurrences
 
 Read:

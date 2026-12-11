@@ -11,7 +11,8 @@
 import "server-only";
 import { ATTENDANCE_NEEDS_REVIEW_STATES } from "@/lib/attendance";
 import type { Capability } from "@/config/capabilities";
-import { memberCapabilities, memberIdsWithCapability } from "@/lib/capabilities-server";
+import { memberCapabilities } from "@/lib/capabilities-server";
+import { notificationRecipientIdsWithCapability } from "@/lib/notifications/recipients-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { SUPABASE_PAGE_SIZE } from "@/lib/supabase/read-all-pages";
 import { chunk } from "@/lib/utils";
@@ -72,14 +73,14 @@ export type AttendanceCapability =
 
 /**
  * 이 키를 가진 활성 멤버의 id — 관리자 알림 받는 사람을 고른다(보이는 범위는 넓히지 않는다).
- * 예전엔 owner · 전무 · 급여 담당 표시였다. 플랫폼 개발자는 멤버십 역할로만 센다(예전과 같음).
+ * N1(2026-12-10)부터 알림 공용 판정 하나(`notificationRecipientIdsWithCapability`) — 플랫폼 운영자 · 정지 멤버는 뺀다(24a §0).
  */
 export async function getMemberIdsWithCapability(
-  _service: Service,
+  service: Service,
   organizationId: string,
   capability: AttendanceCapability,
 ): Promise<string[]> {
-  return memberIdsWithCapability(organizationId, capability);
+  return notificationRecipientIdsWithCapability(service, organizationId, capability);
 }
 
 export type ReviewQueueFilter =

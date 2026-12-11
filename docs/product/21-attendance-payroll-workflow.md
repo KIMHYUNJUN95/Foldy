@@ -331,7 +331,8 @@ Then offer:
 
 ### 6:30 PM Reminder
 
-- if a user still has an open work session after `18:30` Tokyo time, show one reminder that day
+- if a user still has an open work session after the company reference time (company timezone, `notification_org_settings.reference_time`, default `18:30`), show one reminder that day
+- 안내 문구의 시각 = 회사 설정 시각(판정과 같은 `reference_time`, 기본 18:30) — 사전 `attendance.reminderBody` 는 `{time}` 자리표시자, 18:30 을 문구에 박지 않는다(2026-12-11)
 - choices:
   - `still working`
   - `already left work`
@@ -894,7 +895,7 @@ it is a reimbursement ledger rather than a payroll snapshot.
 
 ### Worker-facing
 
-- one daily 18:30 open-session reminder
+- one daily open-session reminder at the company reference time (company timezone, default 18:30)
 - correction request status updates
 
 ### Admin-facing
@@ -959,7 +960,8 @@ should be defined separately when the reimbursement module is implemented.
 | 출근 시 지난 운영일의 `open` 이 있으면 | `abandoned` 로 옮기고 **새 출근을 통과**시킨다 |
 | **퇴근** 시 지난 운영일의 `open` 이 있으면(2026-10-21) | `abandoned` 로 옮기고 퇴근은 **거절**(`stale_session`) — 결과 시트가 그 근무의 정정 요청(`?sessionId=`)으로 안내 |
 | 근태 홈 · 앱 홈(2026-10-21) | 지난 운영일 `open` 은 「근무 중」이 아니다 — 출근 버튼 + 퇴근 미기록 배너(`abandoned` 와 함께 나열) |
-| 휴게 시작 · 종료 · 18:30 리마인더 응답 · 리마인더 발송 | 오늘 운영일 근무에만 |
+| 휴게 시작 · 종료 · 퇴근 미등록 안내(회사 시간대 · 회사 기준 시각, 기본 18:30) 응답 · 발송 | 오늘 운영일 근무에만 |
+| 「오늘 · 지난 운영일」 판정 | 근태 운영일 `attendanceOperatingDate`(`src/lib/attendance-operating-date.ts`) — 출근 기록 · 답하기 · `abandoned` 판정이 모두 이것을 부름(지금 도쿄 날짜) |
 | 같은 운영일에 이미 열려 있으면 | 기존대로 거절(`open_session`) |
 | `clock_out_at` | **비운 채로 둔다** |
 | 급여 | 제외(`PayExcludeReason = "abandoned"`) — 0원 |
@@ -990,8 +992,10 @@ should be defined separately when the reimbursement module is implemented.
 
 ### 남은 과제
 
-- **18:30 리마인더가 `page.tsx` 호출이라 앱을 열어야 뜬다.** 정작 잊은 사람은 앱을 안 연다.
-  크론 + 푸시가 근본이지만, 알림은 개발 막바지에 전 기능 일괄로 붙이기로 한 정책에 따라 보류.
+- 퇴근 미등록 안내는 알림 N1(2026-12-10) 부터 DB 예약 실행 `attendance-reminders`(30분마다, 열린 근무가 있을 때만)가 보낸다 —
+  앱을 열지 않아도 알림이 들어간다. 시각은 회사 시간대 · 회사 기준 시각(`notification_org_settings.reference_time`, 기본 18:30),
+  화면 안내도 같은 판정(`readMissingClockOutClock`)을 쓴다. 푸시는 N2 에서 붙는다.
+- 근태 운영일은 `attendanceOperatingDate(organizationId, now)`(`src/lib/attendance-operating-date.ts`) 한 곳에서 정한다 — 출근 기록 · 퇴근 미등록 안내 답하기 · 지난 근무(`abandoned`) 판정 · 알림 「근무 중」 · 퇴근 미등록 크론이 모두 이것을 부른다. 지금은 도쿄 날짜를 돌려준다. 근태 전체를 회사 시간대로 옮기는 일은 따로 하고(급여 · 마감 경로와 함께), 그때 여기 한 곳만 바꾼다(2026-12-11 N1 3차, `docs/engineering/17-appendix/17a-0ABE.md`).
 - 자동 시각 추정(근무지별 종료 시각 등)은 정책 확정 전까지 도입하지 않는다.
 
 가드: `src/lib/__tests__/attendance-abandoned.test.ts` — 위 조건들이 여러 파일에 흩어져 있어

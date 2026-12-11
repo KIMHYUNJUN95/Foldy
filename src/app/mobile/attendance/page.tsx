@@ -8,8 +8,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import {
   getAbandonedSessions,
   getCurrentOpenSession,
-  hasOpenReminderResponseToday,
-  isPastReminderTimeTokyo,
+  shouldShowOpenSessionReminder,
 } from "@/lib/attendance-sessions";
 import { getMonthlyPayView } from "@/lib/attendance-pay";
 import { loadOwnWeeklyLimit } from "@/lib/staff-documents/weekly-limit-server";
@@ -79,12 +78,18 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
     previewState ??
     (openSession ? (openSession.openBreakStartedAt ? "break" : "open") : "idle");
 
-  // 18:30 미종료 근무 알림: 근무 세션이 아직 열려 있고 사용자가 아직 답하지 않았다면
-  // 도쿄 날짜 기준 하루에 한 번만 표시한다. 디자인 미리보기 모드에서는 숨긴다.
+  // 퇴근 미등록 안내: 근무가 열려 있고, 회사 시간대로 회사 기준 시각(기본 18:30)을 지났고, 그 근무에 아직 답하지 않았으면
+  // 한 번 표시한다(판정은 크론과 같은 한 곳 — readMissingClockOutClock). 디자인 미리보기 모드에서는 숨긴다.
+  // 안내 문구의 시각(reminderTime)도 판정과 같은 회사 기준 시각이다.
   let reminderOpenSessionId: string | null = null;
-  if (!previewState && openSession && isPastReminderTimeTokyo()) {
-    const answered = await hasOpenReminderResponseToday(session.organization.id, session.user.id);
-    if (!answered) reminderOpenSessionId = openSession.id;
+  let reminderTime: string | null = null;
+  if (!previewState && openSession) {
+    reminderTime = await shouldShowOpenSessionReminder(
+      session.organization.id,
+      session.user.id,
+      openSession.operatingDate,
+    );
+    if (reminderTime) reminderOpenSessionId = openSession.id;
   }
 
   // 홈 바로가기 카드에 표시할 월간 근무 시간 / 급여를 포맷한다.
@@ -129,6 +134,7 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
         }
         abandonedDates={abandonedSessions.map((a) => a.operatingDate)}
         reminderOpenSessionId={reminderOpenSessionId}
+        reminderTime={reminderTime}
         monthHours={monthHours}
         monthPay={monthPay}
         canSeeRoster={canSeeRoster}

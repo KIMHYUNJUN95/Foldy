@@ -89,25 +89,4 @@ export const memberCapabilities = cache(
   },
 );
 
-/**
- * 이 키를 가진 활성 멤버의 id — 알림 받는 사람 고르기(보이는 범위는 넓히지 않는다). 멤버십 단계 + **그 회사 활성 멤버인 플랫폼 운영자**
- * (모든 키, 0-G G2)로 센다 — DB `has_capability` 와 같은 판정 `capabilityAllowed`.
- */
-export async function memberIdsWithCapability(organizationId: string, capability: Capability): Promise<string[]> {
-  const service = getSupabaseServiceClient();
-  const [mRes, pRes] = await Promise.all([
-    service.from("memberships").select("user_id, tier").eq("organization_id", organizationId).eq("status", "active"),
-    service.from("platform_admins").select("user_id").eq("is_active", true),
-  ]);
-  // 운영자 행을 못 읽으면 판정이 DB 와 어긋나므로 아무에게도 보내지 않는다.
-  if (mRes.error || pRes.error) {
-    console.error("[capabilities] memberIdsWithCapability read failed:", (mRes.error ?? pRes.error)?.message);
-    return [];
-  }
-  const operators = new Set(((pRes.data ?? []) as { user_id: string }[]).map((r) => r.user_id));
-  return ((mRes.data ?? []) as { user_id: string; tier: string | null }[])
-    .filter((m) =>
-      capabilityAllowed({ capability, orgTier: asOrgTier(m.tier), platformOperator: operators.has(m.user_id) }),
-    )
-    .map((m) => m.user_id);
-}
+// 알림 받는 사람 고르기는 N1(2026-12-10)부터 `src/lib/notifications/recipients-server.ts`(운영자 뺌, 24a §0) 한 곳.

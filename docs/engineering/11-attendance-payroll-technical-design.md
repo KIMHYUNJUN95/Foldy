@@ -713,16 +713,25 @@ the privileged review/manage surfaces are implemented in the admin attendance co
   admins (never the requester); the clock-out path fans out `abnormal_session` on a midnight-crossing
   session. **Privacy:** only privileged users receive these; regular workers never see org-wide
   attendance/payroll issues.
-- **Worker 18:30 reminder:** a **once-per-Tokyo-day home prompt** (shared drag-dismiss sheet) shows when
-  the user has an open session and Tokyo time >= 18:30 and they haven't answered today. **"Still working?"**
+- **Worker missing clock-out reminder:** a **once-per-session-day home prompt** (shared drag-dismiss sheet) shows when
+  the user has an open session, the company-timezone time is past the company reference time
+  (`notification_org_settings.reference_time`, product default 18:30) and they haven't answered for that
+  operating date. One decision point for prompt and cron: `readMissingClockOutClock`
+  (`src/lib/notifications/attendance-reminders.ts`; prompt via `shouldShowOpenSessionReminder` in
+  `src/lib/attendance-sessions.ts`). The operating date comes from `attendanceOperatingDate`
+  (`src/lib/attendance-operating-date.ts`) — clock-in, reminder answers and stale (`abandoned`) detection all
+  call it; it currently returns the Tokyo date, and moving attendance to the company timezone is separate work
+  (change only that helper). **"Still working?"**
   records `still_working` (suppresses the prompt the rest of the day); **"Already left work"** records
   `left_work` and **routes to the correction flow** (`/mobile/attendance/correction?sessionId=<id>`) -> it
   **does NOT auto clock-out**. State lives in `attendance_open_session_reminders` (migration `202606180002`,
   unique per user+operating_date) via the self-only `respondOpenSessionReminder` action.
 - **Scheduled evaluator:** `runAttendanceReminders` + `GET /api/attendance/reminders` (CRON_SECRET-gated,
-  mirrors `/api/tasks/reminders`) creates the deduped worker reminder notification for open-session users
-  past 18:30, and fires the admin **incomplete/stale** alert for sessions still open from a prior Tokyo
-  day. Wire to Vercel Cron at ~18:30 Asia/Tokyo.
+  token-gated, Bearer header only) creates the deduped worker reminder notification for open-session users
+  past the company reference time, and fires the admin **incomplete/stale** alert for sessions still open
+  from a prior operating day. Scheduled by the DB cron `attendance-reminders` (pg_cron `*/30 * * * *` ->
+  `attendance_reminders_tick()`, migration `202612200101`), which calls the route only when some session
+  is open.
 - **Deep-links:** worker reminder -> `/mobile/attendance` (home prompt); admin alerts -> `/mobile/attendance`
   (the in-app privileged review surface is the deferred web dashboard, so admin notifications currently
   deep-link to the attendance home).

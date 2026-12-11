@@ -1,0 +1,207 @@
+import "server-only";
+
+/**
+ * 받는 사람 계산의 서버 로더(단계 N1) — DB 에서 멤버 · 회사 설정 · 개인 설정 · 건물별 줄이기 · 근무 중 · 푸시 닿음을
+ * 읽어 순수 함수 `planRecipients()` 에 넘긴다. 세션 · cookies() · redirect() 에 묶지 않는다(23 §6-1) — 서비스 클라이언트와
+ * 회사 id 만 받는다. **회사 id 는 서버가 정한 값만**(세션의 회사 · 서버가 읽은 원본 줄의 organization_id).
+ *
+ * 모든 읽기에 `.eq("organization_id", …)` — 회사 경계(CLAUDE.md §6).
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { OrgTier } from "@/config/capabilities";
+import type { Database } from "@/types/database";
+import { readOrgLocale } from "@/lib/org-locale";
+import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
+import type { NotificationCatalogEntry, NotificationChannel } from "@/lib/notifications/catalog";
+import { minutesOfDayIn, timeToMinutes } from "@/lib/notifications/org-time";
+import type {
+  EventPreference,
+  GlobalPreference,
+  OrgEventSetting,
+  OrgWideSetting,
+  RecipientContext,
+} from "@/lib/notifications/recipients";
+
+type Service = SupabaseClient<Database>;
+
+type OrgSettingRow = Pick<
+  Database["public"]["Tables"]["notification_org_settings"]["Row"],
+  "event_key" | "enabled" | "locked" | "channels" | "escalation_minutes" | "reference_time" | "off_hours_urgent" | "work_day_start" | "work_day_end"
+>;
+type PreferenceRow = Pick<
+  Database["public"]["Tables"]["notification_preferences"]["Row"],
+  "user_id" | "event_key" | "mode" | "push" | "quiet_start" | "quiet_end" | "push_outside_duty"
+>;
+
+export type RecipientRows = {
+  candidates: readonly { user_id: string; tier: OrgTier }[];
+  orgSettings: readonly OrgSettingRow[];
+  preferences: readonly PreferenceRow[];
+  scopes: readonly { user_id: string; building_id: string }[];
+  clockedInUserIds: readonly string[];
+  /** 웹 푸시 구독 · Expo 기기 토큰이 있는 사람. */
+  pushUserIds: readonly string[];
+  nowMinutes: number;
+};
+
+const CHANNELS: readonly NotificationChannel[] = ["in_app", "push", "slack"];
+const MODES = new Set(["on", "off", "digest"]);
+
+function asMode(value: string | null): "on" | "off" | "digest" | null {
+  return value && MODES.has(value) ? (value as "on" | "off" | "digest") : null;
+}
+
+/** 읽어 온 줄 → `RecipientContext`(순수 — 시험 대상). 사건 키 줄과 회사 전체('*') 줄을 나눠 담는다. */
+export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: RecipientRows): RecipientContext & {
+  referenceMinutes: number | null;
+} {
+  const eventRow = rows.orgSettings.find((r) => r.event_key === entry.key);
+  const wideRow = rows.orgSettings.find((r) => r.event_key === "*");
+
+  const orgEvent: OrgEventSetting | undefined = eventRow
+    ? {
+        enabled: eventRow.enabled,
+        locked: eventRow.locked,
+        channels: eventRow.channels
+          ? (eventRow.channels.filter((c) => (CHANNELS as readonly string[]).includes(c)) as NotificationChannel[])
+          : null,
+        escalationMinutes: eventRow.escalation_minutes,
+      }
+    : undefined;
+  const orgWide: OrgWideSetting | undefined = wideRow
+    ? {
+        offHoursUrgent: wideRow.off_hours_urgent === "push" || wideRow.off_hours_urgent === "digest" ? wideRow.off_hours_urgent : null,
+        workDayStartMinutes: timeToMinutes(wideRow.work_day_start),
+        workDayEndMinutes: timeToMinutes(wideRow.work_day_end),
+      }
+    : undefined;
+
+  const eventPrefs = new Map<string, EventPreference>();
+  const globalPrefs = new Map<string, GlobalPreference>();
+  for (const p of rows.preferences) {
+    if (p.event_key === entry.key) eventPrefs.set(p.user_id, { mode: asMode(p.mode), push: p.push });
+    else if (p.event_key === "*")
+      globalPrefs.set(p.user_id, {
+        mode: asMode(p.mode),
+        quietStartMinutes: timeToMinutes(p.quiet_start),
+        quietEndMinutes: timeToMinutes(p.quiet_end),
+        pushOutsideDuty: p.push_outside_duty,
+      });
+  }
+
+  const scopes = new Map<string, Set<string>>();
+  for (const s of rows.scopes) {
+    const set = scopes.get(s.user_id) ?? new Set<string>();
+    set.add(s.building_id);
+    scopes.set(s.user_id, set);
+  }
+
+  return {
+    members: rows.candidates.map((c) => ({ userId: c.user_id, tier: c.tier })),
+    orgEvent,
+    orgWide,
+    eventPrefs,
+    globalPrefs,
+    scopes,
+    // 오늘 근무 예정(scheduled)은 J3e 근무 조건 · 근무표가 들어오면 채운다 — 지금은 출근 찍은 사람만.
+    duty: { clockedIn: new Set(rows.clockedInUserIds), scheduled: new Set<string>() },
+    nowMinutes: rows.nowMinutes,
+    pushReachable: new Set(rows.pushUserIds),
+    referenceMinutes: timeToMinutes(eventRow?.reference_time ?? null),
+  };
+}
+
+function rowsOrThrow<T>(res: { data: T[] | null; error: { code?: string; message: string } | null }, what: string): T[] {
+  if (res.error) throw new Error(`notification_load_failed:${what}:${res.error.code ?? "unknown"}`);
+  return res.data ?? [];
+}
+
+/** 한 회사 · 한 사건의 받는 사람 계산 재료를 읽는다. 회사 시간대가 없으면 던진다(기본값 없음 — org-locale). */
+export async function loadRecipientContext(
+  service: Service,
+  organizationId: string,
+  entry: NotificationCatalogEntry,
+  options: { now?: Date } = {},
+): Promise<ReturnType<typeof assembleRecipientContext> & { timezone: string }> {
+  const now = options.now ?? new Date();
+  const { timezone } = await readOrgLocale(service, organizationId);
+  // 「근무 중」은 근태 기록이 operating_date 를 쓸 때와 같은 날짜로 찾는다(근태 운영일 — 지금 도쿄).
+  // 지금 시각(조용한 시간 · 근무 시간 판정)만 회사 시간대다.
+  const today = await attendanceOperatingDate(organizationId, now);
+
+  const [candidates, orgSettings, preferences, scopes, sessions, webPush, devices] = await Promise.all([
+    service.rpc("notification_member_candidates", { p_organization_id: organizationId }),
+    service
+      .from("notification_org_settings")
+      .select("event_key, enabled, locked, channels, escalation_minutes, reference_time, off_hours_urgent, work_day_start, work_day_end")
+      .eq("organization_id", organizationId)
+      .in("event_key", [entry.key, "*"]),
+    service
+      .from("notification_preferences")
+      .select("user_id, event_key, mode, push, quiet_start, quiet_end, push_outside_duty")
+      .eq("organization_id", organizationId)
+      .in("event_key", [entry.key, "*"]),
+    entry.buildingScoped
+      ? service
+          .from("notification_scopes")
+          .select("user_id, building_id")
+          .eq("organization_id", organizationId)
+          .eq("event_key", entry.key)
+      : Promise.resolve({ data: [] as { user_id: string; building_id: string }[], error: null }),
+    service
+      .from("attendance_sessions")
+      .select("user_id")
+      .eq("organization_id", organizationId)
+      .eq("status", "open")
+      .eq("operating_date", today),
+    service.from("push_subscriptions").select("user_id").eq("organization_id", organizationId),
+    service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId),
+  ]);
+
+  const rows: RecipientRows = {
+    candidates: rowsOrThrow(candidates, "candidates"),
+    orgSettings: rowsOrThrow(orgSettings, "org_settings"),
+    preferences: rowsOrThrow(preferences, "preferences"),
+    scopes: rowsOrThrow(scopes, "scopes"),
+    clockedInUserIds: rowsOrThrow(sessions, "duty").map((r) => r.user_id),
+    pushUserIds: [
+      ...rowsOrThrow(webPush, "push_subscriptions").map((r) => r.user_id),
+      ...rowsOrThrow(devices, "device_push_tokens").map((r) => r.user_id),
+    ],
+    nowMinutes: minutesOfDayIn(timezone, now),
+  };
+  return { ...assembleRecipientContext(entry, rows), timezone };
+}
+
+/** 회사 전체 · 사건 하나의 「기준 시각」(예: 퇴근 미등록 18:30) — 회사 설정이 없으면 null(호출하는 쪽이 제품 기본값을 쓴다). */
+export async function loadEventReferenceMinutes(
+  service: Service,
+  organizationId: string,
+  eventKey: string,
+): Promise<number | null> {
+  const res = await service
+    .from("notification_org_settings")
+    .select("reference_time")
+    .eq("organization_id", organizationId)
+    .eq("event_key", eventKey)
+    .maybeSingle();
+  if (res.error) throw new Error(`notification_load_failed:reference_time:${res.error.code ?? "unknown"}`);
+  return timeToMinutes(res.data?.reference_time ?? null);
+}
+
+/** 푸시 대기열에 넣을 채널 — 웹 구독 있으면 push, 기기 토큰 있으면 expo. 없으면 넣지 않는다(앱 안만). */
+export async function loadPushChannels(
+  service: Service,
+  organizationId: string,
+  userIds: readonly string[],
+): Promise<Map<string, ("push" | "expo")[]>> {
+  const out = new Map<string, ("push" | "expo")[]>();
+  if (userIds.length === 0) return out;
+  const [web, devices] = await Promise.all([
+    service.from("push_subscriptions").select("user_id").eq("organization_id", organizationId).in("user_id", [...userIds]),
+    service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId).in("user_id", [...userIds]),
+  ]);
+  for (const r of rowsOrThrow(web, "push_subscriptions")) out.set(r.user_id, [...new Set([...(out.get(r.user_id) ?? []), "push" as const])]);
+  for (const r of rowsOrThrow(devices, "device_push_tokens")) out.set(r.user_id, [...new Set([...(out.get(r.user_id) ?? []), "expo" as const])]);
+  return out;
+}

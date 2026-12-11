@@ -446,7 +446,8 @@ export const getOrgLocale = cache(async (organizationId: string): Promise<OrgLoc
 | `src/lib/dashboard-format.ts:48` `tokyoHm` | `zonedHm(iso, tz)` | |
 | `src/lib/greetings.ts:112` `tokyoGreetingClock` | `zonedGreetingClock(now, tz)` | |
 | `src/lib/external-review-pages.ts:60` `defaultReviewRange` | 기본 인자 `today = zonedToday(tz)` | |
-| `src/lib/attendance-sessions.ts:52` `isPastReminderTimeTokyo` | `isPastReminderTime(tz)` | |
+| `src/lib/attendance-sessions.ts:52` `isPastReminderTimeTokyo` | `isPastReminderTime(tz)` | 됨(N1 검사 A1, 2026-12-10 커밋 전) — `shouldShowOpenSessionReminder` → `readMissingClockOutClock`(회사 시간대 · 회사 기준 시각) |
+| `src/lib/attendance-operating-date.ts` `attendanceOperatingDate(orgId, now)` | 근태 운영일 한 곳 — 안을 `zonedToday(tz)` 로 | 2026-12-11 N1 3차: 출근 기록 · 답하기 · 지난 근무 · 알림 「근무 중」 · 크론이 모두 이것을 부름(지금 도쿄). 근태 전체를 회사 시간대로 옮길 때 여기 한 곳만(급여 · 마감 경로와 함께 — 위 `attendance-clock` 줄과 같은 때) |
 | `src/lib/admin-linen-returns.ts:112,117` `todayKeyTokyo` · `defaultRangeTokyo` | `zonedToday` 로 대체 | |
 | `src/lib/report-schedule-time.ts:14,27` `tokyoNowMinutes` · `tokyoHHMM` | `zonedNowMinutes(tz)` · `zonedHHMM(iso, tz)` | |
 | `src/lib/linen-returns.ts:68,82` `getCurrentTokyoYearMonth` · `shiftTokyoMonth` | `currentZonedYearMonth(tz)` · 월 이동은 `shiftMonthKey` 하나로 | |

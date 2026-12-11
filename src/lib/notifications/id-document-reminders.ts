@@ -8,13 +8,13 @@
 //   * 단계: 90일 전 · 30일 전 · 만료(만료일 다음 날부터) — `dueIdDocExpiryStage`. **건너간 뒤에도** 보낸다(크론이 빠진 날 다음 날 보냄),
 //     가장 급한 단계 하나만(이미 20일 남은 카드에 90일 알림을 뒤늦게 보내지 않는다).
 //   * 중복: notifications unique (recipient_user_id, dedupe_key), 키 `id_doc_expiring:<서류id>:<단계>` — 받는 사람마다 단계당 한 번.
-//   * 받는 사람: 카드 주인(→ `/account/id-card`, 본인 글) + 같은 조직에서 `staff_documents.view` 를 가진 활성 멤버(역할 기본 + 개인 부여/차단,
-//     `memberIdsWithCapability`)(→ `/mobile/users/<주인 멤버십 id>`, 「OOO님」 글). 주인이 그 권한을 가져도 본인 글 한 통만.
+//   * 받는 사람: 카드 주인(→ `/account/id-card`, 본인 글) + 같은 조직에서 `staff_documents.view` 를 가진 활성 멤버(단계 표 · 운영자 뺌,
+//     `notificationRecipientIdsWithCapability` — N1)(→ `/mobile/users/<주인 멤버십 id>`, 「OOO님」 글). 주인이 그 권한을 가져도 본인 글 한 통만.
 //   * 주인의 멤버십이 active 가 아니면(퇴사 · 정지) 보내지 않는다.
 //   * 알림 글은 막지 않고 확인만 — 기간 안에 갱신 신청을 했으면(特例期間) 계속 일할 수 있어서 「확인해 주세요」로 쓴다.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { memberIdsWithCapability } from "@/lib/capabilities-server";
+import { notificationRecipientIdsWithCapability } from "@/lib/notifications/recipients-server";
 import { createNotification } from "@/lib/notifications/create";
 import type { IdDocumentExpiryNotificationPayload } from "@/lib/notifications/types";
 import { dueIdDocExpiryStage, idDocExpiryDedupeKey, ID_DOC_EXPIRY_THRESHOLDS } from "@/lib/staff-documents/expiry";
@@ -30,6 +30,8 @@ export type IdDocumentReminderResult = {
   scanned: number;
   due: number;
   created: number;
+  /** 알림 쓰기 실패 수(중복으로 건너뛴 것은 빼고) — 크론 응답에서 실패가 보이게. */
+  failed: number;
 };
 
 const PAGE = 1000;
@@ -72,12 +74,13 @@ export async function runIdDocumentExpiryReminders(
 
   let due = 0;
   let created = 0;
+  let failed = 0;
   for (const [organizationId, items] of byOrg) {
     const userIds = [...new Set(items.map((item) => item.doc.user_id))];
     const [membershipRes, profileRes, admins] = await Promise.all([
       service.from("memberships").select("id, user_id, status").eq("organization_id", organizationId).in("user_id", userIds),
       service.from("profiles").select("id, name").in("id", userIds),
-      memberIdsWithCapability(organizationId, "staff_documents.view"),
+      notificationRecipientIdsWithCapability(service, organizationId, "staff_documents.view"),
     ]);
     const activeMembership = new Map<string, string>();
     for (const row of (membershipRes.data ?? []) as { id: string; user_id: string; status: string }[]) {
@@ -108,6 +111,7 @@ export async function runIdDocumentExpiryReminders(
         payload: { ...base, audience: "holder" },
       });
       if (holder.created) created += 1;
+      else if (holder.failed) failed += 1;
       for (const adminId of admins) {
         if (adminId === doc.user_id) continue;
         const result = await createNotification(service, {
@@ -121,9 +125,10 @@ export async function runIdDocumentExpiryReminders(
           payload: { ...base, audience: "admin" },
         });
         if (result.created) created += 1;
+        else if (result.failed) failed += 1;
       }
     }
   }
 
-  return { scanned: docs.length, due, created };
+  return { scanned: docs.length, due, created, failed };
 }

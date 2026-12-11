@@ -1,0 +1,279 @@
+import "server-only";
+
+/**
+ * 알림 보내기 입구(단계 N1) — 사건 하나 → 받는 사람 계산 → 앱 안 알림 줄 + 푸시 대기열 + 급한 사건 확인 줄.
+ *
+ * - 받는 사람은 `planRecipients()`(순수) 가 정한다. 여기서는 읽기 · 쓰기만.
+ * - 앱 안 알림은 지금 `notifications` 표에 그대로 쓴다(`type` = 카탈로그 `legacyType`, `payload.eventKey` = 새 키).
+ *   아직 enum 값이 없는 새 사건(`legacyType: null`)은 저장할 곳이 없어 건너뛴다(`skipped: "no_storage"`) — 해당 단계에서 enum 을 더한다.
+ * - 푸시는 받는 사람에게 웹 구독 · 기기 토큰이 있을 때만 대기열에 넣는다(N1 은 보내는 쪽이 아직 없음 — N2 웹 푸시).
+ * - ★ 급한 사건은 `notification_acks` 에 사건 줄을 하나 만들고, 다음 사람에게 넘기기는 크론(`dispatch.ts`)이 한다.
+ * - 회사별 앱 안 알림 수는 `notification_usage_daily` 에 센다(N11 — 세기만).
+ *
+ * 세션 · cookies() 에 묶지 않는다 — 서비스 클라이언트와 서버가 정한 회사 id 만 받는다(23 §6-1).
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Json } from "@/types/database";
+import { catalogEntry, type NotificationCatalogEntry } from "@/lib/notifications/catalog";
+import { loadPushChannels, loadRecipientContext } from "@/lib/notifications/engine-server";
+import { planRecipients, type RecipientPlan, type UrgentStep } from "@/lib/notifications/recipients";
+
+type Service = SupabaseClient<Database>;
+
+export type EnqueueInput = {
+  organizationId: string;
+  eventKey: string;
+  actorUserId?: string | null;
+  subjectUserIds?: readonly string[];
+  audienceUserIds?: readonly string[];
+  followerUserIds?: readonly string[];
+  buildingId?: string | null;
+  href: string;
+  sourceType: string;
+  sourceId: string;
+  /** 받는 사람마다 `${dedupeKey}:${userId}` 로 붙는다(같은 사건을 두 번 넣어도 한 번만). */
+  dedupeKey: string;
+  payload: { [key: string]: Json | undefined };
+  /** ★ 급한 사건의 고유 키. 없으면 `${eventKey}:${sourceId}`. */
+  incidentKey?: string;
+  now?: Date;
+};
+
+export type EnqueueResult =
+  | { status: "skipped"; reason: "unknown_event" | "no_storage" | "suppressed" | "duplicate_incident" }
+  /**
+   * 받는 사람 누구에게도 알림 줄이 들어가지 않았다 — DB 쓰기 오류(중복 아님). 「끔(suppressed)」과 다르다:
+   * 부르는 곳은 다시 시도하거나 실패로 센다(넘기기는 실패 횟수 +1). 사용량은 세지 않는다.
+   */
+  | {
+      status: "failed";
+      reason: "insert_failed";
+      failed: number;
+      plan: RecipientPlan;
+      incidentKey: string | null;
+      incidentId: string | null;
+    }
+  | {
+      status: "queued";
+      created: number;
+      /** 알림 줄 쓰기 실패(중복 아님) 수 — 넘기기는 이 값이 있으면 단계를 올리지 않는다(H1). */
+      failed: number;
+      pushQueued: number;
+      /** 푸시 대기열(notification_deliveries) 쓰기 실패 수 — 앱 안 알림은 들어갔다. */
+      pushFailed: number;
+      plan: RecipientPlan;
+      incidentKey: string | null;
+      incidentId: string | null;
+    };
+
+export function incidentKeyFor(input: Pick<EnqueueInput, "eventKey" | "sourceId" | "incidentKey">): string {
+  return (input.incidentKey ?? `${input.eventKey}:${input.sourceId}`).slice(0, 200);
+}
+
+/**
+ * 사건 닫기(시스템 닫기) — 원인이 해결됐을 때(수리 완료 · 체크인 확인 끝 등) 원본 코드가 부른다(24a §2).
+ * 그 회사의 열린 사건만 닫는다(`notification_ack`, 확인한 사람 없음 = null). 닫으면 넘기기가 멈추고, 같은 키로 새 사건을 열 수 있다.
+ * 열린 사건이 없으면 false. 서비스 롤 전용 — 사용자 확인은 `acknowledgeNotificationIncident`(서버 액션)가 따로 한다.
+ */
+export async function closeNotificationIncident(
+  service: Service,
+  input: { organizationId: string } & (
+    | { incidentKey: string; eventKey?: never; sourceId?: never }
+    | { incidentKey?: undefined; eventKey: string; sourceId: string }
+  ),
+): Promise<boolean> {
+  const incidentKey = input.incidentKey ?? incidentKeyFor({ eventKey: input.eventKey!, sourceId: input.sourceId! });
+  const res = await service.rpc("notification_ack", {
+    p_organization_id: input.organizationId,
+    p_incident_key: incidentKey,
+    p_user_id: null,
+  });
+  if (res.error) throw new Error(`notification_incident_close_failed:${res.error.code ?? "unknown"}`);
+  return res.data === true;
+}
+
+/**
+ * 받는 사람 하나의 dedupe 키.
+ * ★ 급한 사건은 사건 줄 id 를 붙이고 단계는 붙이지 않는다 — ② · ③ 으로 넘겨도 이미 받은 사람에게 줄을 또 만들지 않고(다시 울리지 않음, L2),
+ * 확인 뒤 같은 키로 새 사건이 열리면(새 id) 다시 받는다.
+ */
+export function recipientDedupeKey(base: string, userId: string, incidentId: string | null): string {
+  return incidentId ? `${base}:i${incidentId}:${userId}` : `${base}:${userId}`;
+}
+
+/** 넘기기 때 다시 계산하려고 사건 줄에 담는 값. */
+export function incidentContext(input: EnqueueInput): Json {
+  return {
+    actorUserId: input.actorUserId ?? null,
+    subjectUserIds: [...(input.subjectUserIds ?? [])],
+    audienceUserIds: [...(input.audienceUserIds ?? [])],
+    buildingId: input.buildingId ?? null,
+    href: input.href,
+    sourceType: input.sourceType,
+    sourceId: input.sourceId,
+    dedupeKey: input.dedupeKey,
+    payload: input.payload as Json,
+  };
+}
+
+export async function enqueueNotification(
+  service: Service,
+  input: EnqueueInput,
+  options: { step?: UrgentStep; incidentId?: string } = {},
+): Promise<EnqueueResult> {
+  const entry: NotificationCatalogEntry | undefined = catalogEntry(input.eventKey);
+  if (!entry) return { status: "skipped", reason: "unknown_event" };
+  if (!entry.legacyType) return { status: "skipped", reason: "no_storage" };
+
+  const ctx = await loadRecipientContext(service, input.organizationId, entry, { now: input.now });
+  const plan = planRecipients(
+    {
+      entry,
+      actorUserId: input.actorUserId ?? null,
+      subjectUserIds: input.subjectUserIds,
+      audienceUserIds: input.audienceUserIds,
+      followerUserIds: input.followerUserIds,
+      buildingId: input.buildingId ?? null,
+    },
+    ctx,
+    { step: options.step },
+  );
+  if (plan.suppressed) return { status: "skipped", reason: "suppressed" };
+
+  const step = plan.urgent?.step ?? null;
+  const incidentKey = plan.urgent ? incidentKeyFor(input) : null;
+
+  // ★ 처음 보내기면 사건 줄부터. 같은 키의 열린 사건(확인 전)이 이미 있으면:
+  //   - 같은 단계 = 앞선 호출이 알림 줄을 덜 넣고 멈춘 것일 수 있다 → 그 사건 id 로 이어서 넣는다(dedupe 로 이미 받은 사람은 건너뜀, H2).
+  //   - 다른 단계 · 아직 넘기는 중(next_step 있음) = 진행 중인 사건 → 다시 보내지 않는다.
+  //   - 넘기기 끝(next_step 없음 — ③ 까지 갔거나 ① 에서 끝난 근무 외 등) = 아무도 확인 안 한 채 끝난 사건 → 단계와 상관없이
+  //     그 사건을 닫고(시스템 닫기) 새 사건으로 다시 울린다(2026-12-11 결정 — 닫지 않으면 같은 원본의 새 급한 알림이 조용히 버려진다).
+  let incidentId: string | null = options.incidentId ?? null;
+  let resumed = false;
+  for (let attempt = 0; plan.urgent && incidentKey && !options.step && attempt < 2; attempt += 1) {
+    const ack = await service
+      .from("notification_acks")
+      .insert({
+        organization_id: input.organizationId,
+        incident_key: incidentKey,
+        event_key: entry.key,
+        current_step: plan.urgent.step,
+        next_step: plan.urgent.nextStep,
+        escalation_minutes: plan.urgent.escalateAfterMinutes,
+        context: incidentContext(input),
+      })
+      .select("id")
+      .single();
+    if (ack.error) {
+      if (ack.error.code !== "23505") throw new Error(`notification_ack_insert_failed:${ack.error.code ?? "unknown"}`);
+      const open = await service
+        .from("notification_acks")
+        .select("id, current_step, next_step")
+        .eq("organization_id", input.organizationId)
+        .eq("incident_key", incidentKey)
+        .is("acked_at", null)
+        .maybeSingle();
+      if (open.error) throw new Error(`notification_ack_read_failed:${open.error.code ?? "unknown"}`);
+      if (open.data && open.data.next_step === null && attempt === 0) {
+        await closeNotificationIncident(service, { organizationId: input.organizationId, incidentKey });
+        continue; // 닫았으니 새 사건 줄을 한 번 더 넣는다(동시에 다른 호출이 먼저 열었으면 그 사건으로 이어 넣기).
+      }
+      if (!open.data || open.data.current_step !== plan.urgent.step) return { status: "skipped", reason: "duplicate_incident" };
+      incidentId = open.data.id;
+      resumed = true;
+    } else {
+      incidentId = ack.data.id;
+    }
+    break;
+  }
+
+  const payloadBase = {
+    ...input.payload,
+    eventKey: entry.key,
+    ...(incidentKey ? { incidentKey, incidentId, step } : {}),
+  };
+
+  let created = 0;
+  let failed = 0;
+  let alreadyReceived = 0;
+  // 로그에는 사건 키(없으면 카탈로그 키)와 오류 코드만 — 받는 사람 id · dedupe 키 · 내용은 남기지 않는다.
+  const logKey = incidentKey ?? entry.key;
+  const pushWanted: { notificationId: string; userId: string }[] = [];
+  for (const r of plan.recipients) {
+    const { data, error } = await service
+      .from("notifications")
+      .insert({
+        organization_id: input.organizationId,
+        recipient_user_id: r.userId,
+        type: entry.legacyType,
+        href: input.href,
+        source_type: input.sourceType,
+        source_id: input.sourceId,
+        dedupe_key: recipientDedupeKey(input.dedupeKey, r.userId, incidentId),
+        payload: (r.digest ? { ...payloadBase, digest: true } : payloadBase) as Json,
+      })
+      .select("id")
+      .single();
+    if (error) {
+      if (error.code === "23505") {
+        alreadyReceived += 1;
+        // 급한 사건을 다시 시도하는 중이면, 알림 줄은 앞선 시도에서 들어갔어도 푸시 줄이 빠졌을 수 있다 →
+        // 그 알림 줄 id 로 푸시 줄을 다시 넣는다(아래 upsert 가 이미 있는 줄은 건너뜀). 사건 밖의 중복은 건드리지 않는다.
+        if (incidentId && r.channels.includes("push")) {
+          const existing = await service
+            .from("notifications")
+            .select("id")
+            .eq("organization_id", input.organizationId)
+            .eq("dedupe_key", recipientDedupeKey(input.dedupeKey, r.userId, incidentId))
+            .maybeSingle();
+          if (existing.data?.id) pushWanted.push({ notificationId: existing.data.id, userId: r.userId });
+        }
+        continue;
+      }
+      console.error("[notifications] enqueue insert failed", { key: logKey, code: error.code ?? "unknown" });
+      failed += 1;
+      continue;
+    }
+    created += 1;
+    if (r.channels.includes("push") && data?.id) pushWanted.push({ notificationId: data.id, userId: r.userId });
+  }
+
+  let pushQueued = 0;
+  let pushFailed = 0;
+  if (pushWanted.length > 0) {
+    const channels = await loadPushChannels(service, input.organizationId, pushWanted.map((p) => p.userId));
+    const targets = pushWanted.flatMap((p) => (channels.get(p.userId) ?? []).map((channel) => ({ ...p, channel })));
+    const rows = targets.map((t) => ({
+      organization_id: input.organizationId,
+      notification_id: t.notificationId,
+      recipient_user_id: t.userId,
+      channel: t.channel,
+    }));
+    if (rows.length > 0) {
+      // (notification_id, channel) 고유 — 다시 시도에서 이미 있는 줄은 건너뛴다.
+      const res = await service
+        .from("notification_deliveries")
+        .upsert(rows, { onConflict: "notification_id,channel", ignoreDuplicates: true });
+      if (res.error) {
+        console.error("[notifications] delivery queue failed", { key: logKey, code: res.error.code ?? "unknown" });
+        pushFailed = rows.length;
+      } else pushQueued = rows.length;
+    }
+  }
+
+  if (created > 0) {
+    const usage = await service.rpc("notification_record_usage", {
+      p_organization_id: input.organizationId,
+      p_channel: "in_app",
+      p_count: created,
+    });
+    if (usage.error) console.error("[notifications] usage count failed", { code: usage.error.code ?? "unknown" });
+  }
+
+  // 이어서 넣기였는데 새로 들어간 줄이 없으면 = 같은 사건이 또 들어온 것.
+  if (resumed && created === 0 && failed === 0) return { status: "skipped", reason: "duplicate_incident" };
+  // 아무에게도 안 들어갔고(이미 받은 사람도 없음) 쓰기 오류만 있었다 → 끔이 아니라 실패.
+  if (created === 0 && alreadyReceived === 0 && failed > 0)
+    return { status: "failed", reason: "insert_failed", failed, plan, incidentKey, incidentId };
+  return { status: "queued", created, failed, pushQueued, pushFailed, plan, incidentKey, incidentId };
+}

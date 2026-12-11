@@ -1,7 +1,8 @@
-import { tiersWithCapability } from "@/config/capabilities";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
 import { announcementAudience, type AnnouncementTarget } from "@/lib/announcement-target";
+import { eventKeyFromLegacy } from "@/lib/notifications/catalog";
+import { enqueueNotification } from "@/lib/notifications/enqueue";
 import { isNotificationsTableUnavailable } from "@/lib/notifications/schema";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type {
@@ -236,13 +237,13 @@ export async function notifyAttendanceAdmins(
 }
 
 /**
- * 근무자용 18:30 미종료 세션 알림. 도쿄 날짜당 사용자 1회로 중복을 제거하므로
+ * 근무자용 퇴근 미등록 알림(회사 기준 시각, 기본 18:30). 도쿄 날짜당 사용자 1회로 중복을 제거하므로
  * 예약 작업이 스팸을 보낼 수 없다. 대화형 안내가 있는 근태 홈으로 딥링크한다.
  */
 export async function createAttendanceOpenSessionReminder(
   supabase: SupabaseClient<Database>,
   params: { organizationId: string; userId: string; tokyoDate: string; sessionId: string },
-): Promise<{ created: boolean }> {
+): Promise<{ created: boolean; failed: boolean }> {
   const result = await createNotification(supabase, {
     organizationId: params.organizationId,
     recipientUserId: params.userId,
@@ -253,7 +254,7 @@ export async function createAttendanceOpenSessionReminder(
     dedupeKey: `attendance_open_reminder:${params.userId}:${params.tokyoDate}`,
     payload: { event: "open_session_reminder", subjectUserId: params.userId, sessionId: params.sessionId },
   });
-  return { created: result.created };
+  return { created: result.created, failed: result.failed };
 }
 
 /**
@@ -329,10 +330,9 @@ export async function deleteAnnouncementNotifications(
 }
 
 /**
- * 조직의 모든 검토자(owner/office_admin)에게 `bug_report_activity:created` 알림을
- * 팬아웃한다(작업자 본인은 제외). 검토자 멤버십은 여기서 service 클라이언트로 해석하므로
- * 호출자가 넘길 필요가 없다. 역할 필터가 서버에서 강제되어 가시 범위를 넓히지 않는다.
- * 중복 제거는 신고 + 수신자 단위이므로 같은 id 를 다시 제출해도 아무 일도 일어나지 않는다.
+ * 버그 신고가 올라오면 그 회사에서 `bug.review` 가 있는 사람에게 알린다(올린 사람 본인 · 플랫폼 운영자 · 정지 멤버 제외).
+ * N1(2026-12-10)부터 공용 엔진(`enqueueNotification`, 카탈로그 `bug_report.created`)으로 — 받는 사람 판정은 한 곳.
+ * 중복 제거는 신고 + 받는 사람 단위(`bug_report_created:<신고>:<사람>`, 예전과 같은 키)라 같은 id 를 다시 제출해도 그대로다.
  */
 export async function notifyBugReportCreated(params: {
   reportId: string;
@@ -341,29 +341,6 @@ export async function notifyBugReportCreated(params: {
   actorUserId: string;
   actorName?: string | null;
 }): Promise<void> {
-  const service = getSupabaseServiceClient();
-  const { data, error } = await service
-    .from("memberships")
-    .select("user_id")
-    .eq("organization_id", params.organizationId)
-    .eq("status", "active")
-    .in("tier", tiersWithCapability("bug.review"));
-  if (error) {
-    console.error("[notifications] bug report reviewers failed", {
-      reportId: params.reportId,
-      error: error.message,
-    });
-    return;
-  }
-
-  const recipients = Array.from(
-    new Set(
-      ((data ?? []) as { user_id: string | null }[])
-        .map((row) => row.user_id)
-        .filter((value): value is string => Boolean(value && value !== params.actorUserId)),
-    ),
-  );
-
   const payload: BugReportNotificationPayload = {
     reportId: params.reportId,
     reportTitle: params.reportTitle,
@@ -371,17 +348,31 @@ export async function notifyBugReportCreated(params: {
     actorUserId: params.actorUserId,
     actorName: params.actorName ?? null,
   };
-
-  for (const recipientUserId of recipients) {
-    await createNotification(service, {
+  try {
+    const result = await enqueueNotification(getSupabaseServiceClient(), {
       organizationId: params.organizationId,
-      recipientUserId,
-      type: "bug_report_activity",
+      eventKey: "bug_report.created",
+      actorUserId: params.actorUserId,
       href: `/mobile/bugs/${params.reportId}`,
       sourceType: "bug_report",
       sourceId: params.reportId,
-      dedupeKey: `bug_report_created:${params.reportId}:${recipientUserId}`,
+      dedupeKey: `bug_report_created:${params.reportId}`,
       payload,
+    });
+    // 결과를 버리지 않는다 — 쓰기 · 푸시 대기열 실패는 키와 수만 남긴다(내용 · 사람 id 없음).
+    if (result.status === "failed" || (result.status === "queued" && (result.failed > 0 || result.pushFailed > 0))) {
+      console.error("[notifications] bug report notify incomplete", {
+        key: "bug_report.created",
+        status: result.status,
+        failed: result.failed,
+        pushFailed: result.status === "queued" ? result.pushFailed : 0,
+      });
+    }
+  } catch (error) {
+    // 알림 실패가 신고 저장을 되돌리지 않는다(예전과 같음) — 기록만.
+    console.error("[notifications] bug report notify failed", {
+      reportId: params.reportId,
+      error: error instanceof Error ? error.message : "unknown",
     });
   }
 }
@@ -438,10 +429,23 @@ type CreateNotificationInput = {
   payload: Database["public"]["Tables"]["notifications"]["Insert"]["payload"];
 };
 
+/**
+ * 예전 종류 알림에 새 카탈로그 키(`payload.eventKey`)를 붙인다(N1, 24a §6) — 받는 사람 설정 · 묶어 보내기 · 푸시가 이 키를 본다.
+ * `payload.event`(화면 글이 읽는 값)는 건드리지 않고, 이미 eventKey 가 있으면 그대로 둔다.
+ */
+function withEventKey(
+  type: CreateNotificationInput["type"],
+  payload: CreateNotificationInput["payload"],
+): CreateNotificationInput["payload"] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || "eventKey" in payload) return payload;
+  const eventKey = eventKeyFromLegacy(type, payload);
+  return eventKey ? { ...payload, eventKey } : payload;
+}
+
 export async function createNotification(
   supabase: SupabaseClient<Database>,
   input: CreateNotificationInput,
-): Promise<{ created: boolean; id: string | null }> {
+): Promise<{ created: boolean; id: string | null; failed: boolean }> {
   const { data, error } = await supabase
     .from("notifications")
     .insert({
@@ -452,28 +456,26 @@ export async function createNotification(
       source_type: input.sourceType,
       source_id: input.sourceId,
       dedupe_key: input.dedupeKey,
-      payload: input.payload,
+      payload: withEventKey(input.type, input.payload),
     })
     .select("id")
     .single();
 
   if (error) {
+    // 중복 = 이미 보낸 것(실패 아님). 그 밖의 오류는 failed — 부르는 곳이 「이미 보냄」과 구분한다.
     if (error.code === "23505") {
-      return { created: false, id: null };
+      return { created: false, id: null, failed: false };
     }
     if (isNotificationsTableUnavailable(error.message)) {
-      console.warn("[notifications] create skipped — table not migrated:", error.message);
-      return { created: false, id: null };
+      console.warn("[notifications] create skipped — table not migrated");
+      return { created: false, id: null, failed: true };
     }
-    console.error("[notifications] create failed", {
-      type: input.type,
-      dedupeKey: input.dedupeKey,
-      error: error.message,
-    });
-    return { created: false, id: null };
+    // 로그에는 종류 · 오류 코드만 — dedupe 키(사용자 id 포함) · 오류 문구(입력값이 섞일 수 있음)는 남기지 않는다.
+    console.error("[notifications] create failed", { type: input.type, code: error.code ?? "unknown" });
+    return { created: false, id: null, failed: true };
   }
 
-  return { created: true, id: (data as { id: string } | null)?.id ?? null };
+  return { created: true, id: (data as { id: string } | null)?.id ?? null, failed: false };
 }
 
 export async function createOrderProcessedNotification(params: {

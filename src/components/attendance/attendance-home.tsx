@@ -198,7 +198,7 @@ function LiveBreakBody({
   );
 }
 
-function ReminderPrompt({ sessionId, copy }: { sessionId: string; copy: AttendanceCopy }) {
+function ReminderPrompt({ sessionId, time, copy }: { sessionId: string; time: string; copy: AttendanceCopy }) {
   const router = useRouter();
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -245,8 +245,8 @@ function ReminderPrompt({ sessionId, copy }: { sessionId: string; copy: Attendan
         <h3 className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
           {copy.reminderTitle}
         </h3>
-        <p className="mx-auto mt-1.5 max-w-[300px] text-[13.5px] leading-relaxed text-muted-foreground">
-          {copy.reminderBody}
+        <p className="mx-auto mt-1.5 max-w-[300px] text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
+          {copy.reminderBody.replace("{time}", time)}
         </p>
         {failed ? (
           <p role="alert" className="mx-auto mt-3 max-w-[300px] text-[13px] font-semibold leading-snug text-[#c4364b]">
@@ -324,6 +324,7 @@ export function AttendanceHome({
   openSession = null,
   abandonedDates = [],
   reminderOpenSessionId = null,
+  reminderTime = null,
   monthHours = null,
   monthPay = null,
   canSeeRoster = false,
@@ -337,6 +338,8 @@ export function AttendanceHome({
   /** 퇴근을 안 찍고 넘어간 운영일들(YYYY-MM-DD). 비어 있으면 배너를 그리지 않는다. */
   abandonedDates?: string[];
   reminderOpenSessionId?: string | null;
+  /** 안내 문구의 시각("HH:MM") — 회사 기준 시각, 판정과 같은 값. */
+  reminderTime?: string | null;
   /** 포맷된 월간 근무 시간 (예: "32:10"). null = 보여줄 데이터 없음. */
   monthHours?: string | null;
   /** 포맷된 월간 급여 문자열 (예: "¥184,260"). null = 월급제이거나 데이터 없음. */
@@ -595,7 +598,9 @@ export function AttendanceHome({
           {notices}
         </div>
         {sideColumn(openSession ? <TodayLog session={openSession} copy={copy} /> : null)}
-        {reminderOpenSessionId ? <ReminderPrompt sessionId={reminderOpenSessionId} copy={copy} /> : null}
+        {reminderOpenSessionId && reminderTime ? (
+          <ReminderPrompt sessionId={reminderOpenSessionId} time={reminderTime} copy={copy} />
+        ) : null}
       </div>
     );
   }
@@ -653,7 +658,9 @@ export function AttendanceHome({
           {notices}
         </div>
         {sideColumn()}
-        {reminderOpenSessionId ? <ReminderPrompt sessionId={reminderOpenSessionId} copy={copy} /> : null}
+        {reminderOpenSessionId && reminderTime ? (
+          <ReminderPrompt sessionId={reminderOpenSessionId} time={reminderTime} copy={copy} />
+        ) : null}
       </div>
     );
   }

@@ -267,7 +267,7 @@ describe("0-J J3 앱 판정 = 단계 표 하나", () => {
 });
 
 describe("0-J J3 — 셀프 체크인 받는 사람은 앱이 아니라 DB 한 곳에서(운영자 빼기가 앱과 어긋나지 않게)", () => {
-  // memberIdsWithCapability 는 근태 · 직원 서류 알림이 같이 쓰고 그쪽은 G2(e112f114)부터 운영자를 넣는다 — 바꾸지 않는다.
+  // N1(2026-12-10): 근태 · 직원 서류 · 버그 신고 알림도 운영자를 뺀다 — 앱 쪽 판정은 notifications/recipients-server.ts 하나(24a §0).
   // 셀프 체크인 받는 사람은 checkin.notify_staff → member_can_receive(운영자 빼기) 만 정하므로, 체크인 코드가 앱 쪽 받는 사람 계산을 쓰면 안 된다.
   const read = (p: string) => readFileSync(p, "utf8");
   const checkinFiles = [
@@ -282,7 +282,7 @@ describe("0-J J3 — 셀프 체크인 받는 사람은 앱이 아니라 DB 한 �
     expect(server).toContain('rpc("notify_staff"');
   });
 
-  it("memberIdsWithCapability 를 부르는 곳은 근태 · 직원 서류 알림뿐(운영자 포함이 의도된 곳)", () => {
+  it("운영자를 넣던 memberIdsWithCapability 는 없어졌다 — 알림 받는 사람은 recipients-server 한 곳", () => {
     const callers: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -293,10 +293,7 @@ describe("0-J J3 — 셀프 체크인 받는 사람은 앱이 아니라 DB 한 �
       }
     };
     walk("src");
-    expect(callers.sort()).toEqual([
-      "src/lib/attendance-review.ts",
-      "src/lib/capabilities-server.ts",
-      "src/lib/notifications/id-document-reminders.ts",
-    ]);
+    expect(callers).toEqual([]);
+    expect(read("src/lib/notifications/recipients-server.ts")).toContain('rpc("notification_member_candidates"');
   });
 });

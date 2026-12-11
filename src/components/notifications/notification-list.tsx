@@ -9,6 +9,7 @@ import {
 } from "@/app/mobile/notifications/actions";
 import { EnvelopeOpenGlyph, NotificationGlyph, TrashGlyph } from "@/components/notifications/notification-icons";
 import { NotificationRowBody, rowLabelIds } from "@/components/notifications/notification-row";
+import { PushSubscribeRow } from "@/components/notifications/push-subscribe-row";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useIsTablet, useSplitPush } from "@/components/shell/split-list";
 import { requestStaffCallReopen } from "@/lib/checkin/staff-call-events";
@@ -233,6 +234,7 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
     return (
       <div className="nfw">
         <Header copy={copy} unread={0} onMarkAll={null} onClear={null} />
+        <PushSubscribeRow copy={copy} />
         <EmptyState body={copy.emptyBody} title={copy.empty} />
       </div>
     );
@@ -271,6 +273,7 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
             onMarkAll={counts.all ? handleMarkAllRead : null}
             unread={counts.all}
           />
+          <PushSubscribeRow copy={copy} />
           <div aria-label={copy.tabsLabel} className="nfw-tabs" role="tablist">
             {NOTIFICATION_TABS.map((key) => (
               <button

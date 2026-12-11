@@ -239,22 +239,31 @@ export async function notifyAttendanceAdmins(
 /**
  * 근무자용 퇴근 미등록 알림(회사 기준 시각, 기본 18:30). 도쿄 날짜당 사용자 1회로 중복을 제거하므로
  * 예약 작업이 스팸을 보낼 수 없다. 대화형 안내가 있는 근태 홈으로 딥링크한다.
+ * N2(2026-12-11)부터 공용 엔진(카탈로그 `attendance.missing_clock_out`, 1순위)으로 — 구독한 기기에는 웹 푸시도 간다.
+ * 중복 키는 엔진 규칙(`${base}:${userId}`)이라 예전 키(`…:${userId}:${날짜}`)와 다르다 — 배포한 날 이미 받은 사람은 한 번 더 받을 수 있다.
  */
 export async function createAttendanceOpenSessionReminder(
-  supabase: SupabaseClient<Database>,
+  service: SupabaseClient<Database>,
   params: { organizationId: string; userId: string; tokyoDate: string; sessionId: string },
 ): Promise<{ created: boolean; failed: boolean }> {
-  const result = await createNotification(supabase, {
-    organizationId: params.organizationId,
-    recipientUserId: params.userId,
-    type: "attendance_activity",
-    href: "/mobile/attendance",
-    sourceType: "attendance",
-    sourceId: params.sessionId,
-    dedupeKey: `attendance_open_reminder:${params.userId}:${params.tokyoDate}`,
-    payload: { event: "open_session_reminder", subjectUserId: params.userId, sessionId: params.sessionId },
-  });
-  return { created: result.created, failed: result.failed };
+  try {
+    const result = await enqueueNotification(service, {
+      organizationId: params.organizationId,
+      eventKey: "attendance.missing_clock_out",
+      subjectUserIds: [params.userId],
+      href: "/mobile/attendance",
+      sourceType: "attendance",
+      sourceId: params.sessionId,
+      dedupeKey: `attendance_open_reminder:${params.tokyoDate}`,
+      payload: { event: "open_session_reminder", subjectUserId: params.userId, sessionId: params.sessionId },
+    });
+    if (result.status === "failed") return { created: false, failed: true };
+    if (result.status === "skipped") return { created: false, failed: false };
+    return { created: result.created > 0, failed: result.failed > 0 };
+  } catch (error) {
+    console.error("[notifications] open session reminder failed", error instanceof Error ? error.message : "unknown");
+    return { created: false, failed: true };
+  }
 }
 
 /**

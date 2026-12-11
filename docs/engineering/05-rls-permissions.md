@@ -722,7 +722,7 @@ Create:
   - `notification_preferences` · `notification_follows`: 본인 줄(`user_id = auth.uid()`) + 활성 멤버십 읽기만.
     따라가기의 「볼 권한」은 RLS 가 아니라 서버 액션(`followNotificationTarget` → `canFollow` + 대상이 세션 회사 것인지)이 등록할 때, 엔진(`planRecipients`)이 보낼 때 다시 본다(24a §3-3).
   - `notification_scopes`: 읽기 = 본인 줄 또는 `automation.manage`. 건물 · 사람이 같은 회사인지 트리거 `notification_scopes_same_org`(L1)가 모든 쓰기에서 확인(23514).
-- `push_subscriptions` · `device_push_tokens`: 본인 줄 읽기 · 쓰기(using · with check 둘 다) — N2 · RN 이 클라이언트에서 구독을 넣는다.
+- `push_subscriptions` · `device_push_tokens`: 본인 줄 읽기 · 지우기(정책은 using · with check 둘 다). **N2 검사(2026-12-11, `202612210102`): authenticated 의 insert · update 권한 회수** — 브라우저가 직접 써서 주소 · 키 검사 · 10개 상한을 건너뛰지 못하게(앱에 직접 쓰는 곳 없음 확인, device_push_tokens 는 RN R3 에서 서버 API 로). N2(2026-12-11) 실제 쓰기는 공용 액션 `src/actions/push-subscriptions.ts`(세션 · 회사 · 지원 보기 아님 확인 → `forbidden`, 회사 · 사람은 세션에서만) → 서비스 롤 — 저장은 `do nothing` 충돌이라 다른 회사 줄을 옮기지 않는다. 로그아웃 정리(`src/lib/push-subscription-device.ts`)는 쿠키의 회사 id + 로그인한 사람 줄만 지운다.
 - `notification_deliveries` · `notification_acks` · `notification_usage_daily`: 정책 없음 — 서비스 롤만.
   `notification_acks` 열린 사건은 `(organization_id, incident_key) where acked_at is null` 부분 고유 — 회사끼리 키가 겹쳐도 되고, 확인(또는 시스템 닫기) 뒤 같은 키로 새 사건(M5).
 - 함수 15개(모두 `search_path ''`):

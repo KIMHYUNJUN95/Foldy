@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { forgetTrustedDevice } from "@/lib/attendance-trusted-device";
 import { logAccountEvent } from "@/lib/activity-log-login";
+import { forgetDevicePushSubscription } from "@/lib/push-subscription-device";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { SUPPORT_MODE_COOKIE, isForeignOrigin } from "@/lib/support-mode";
 
@@ -19,6 +20,7 @@ export async function POST(request: NextRequest) {
   }
   const support = Boolean(request.cookies.get(SUPPORT_MODE_COOKIE)?.value);
   if (!support) await logAccountEvent("account.logout");
+  if (!support) await forgetDevicePushSubscription();
   const supabase = await getSupabaseServerClient();
   await supabase.auth.signOut({ scope: "local" });
   if (!support) await forgetTrustedDevice();

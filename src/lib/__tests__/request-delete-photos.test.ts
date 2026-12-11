@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 const ORG = "org-1";
 const ID = "11111111-1111-4111-8111-111111111111";
 const BASE = "https://proj.supabase.co";

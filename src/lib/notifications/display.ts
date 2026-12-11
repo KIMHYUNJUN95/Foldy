@@ -10,10 +10,12 @@ import {
   isBugReportNotificationPayload,
   isCheckinNotificationPayload,
   isIdDocumentExpiryNotificationPayload,
+  isMaintenanceUrgentNotificationPayload,
   isOrderProcessedPayload,
   isProjectNotificationPayload,
   isSuggestionNotificationPayload,
   isTaskNotificationPayload,
+  type MaintenanceUrgentNotificationPayload,
   type NotificationRow,
   type NotificationType,
 } from "@/lib/notifications/types";
@@ -26,6 +28,12 @@ const isBugStatus = (value: string): value is BugStatus => BUG_STATUSES.includes
 export type NotificationBuildings = { catalog: Pick<BuildingCatalog, "byKey">; names: BuildingNames };
 
 export const EMPTY_NOTIFICATION_BUILDINGS: NotificationBuildings = { catalog: EMPTY_BUILDING_CATALOG, names: EMPTY_BUILDING_NAMES };
+
+/** 급한 수리 알림의 자리 — 건물(보는 사람 언어) + 방. 「건물 전체」는 건물만. */
+export function maintenancePlaceLabel(payload: MaintenanceUrgentNotificationPayload, buildings: NotificationBuildings): string {
+  const building = localizeBuildingName(payload.buildingName, buildings.names);
+  return payload.isBuildingOnly || !payload.roomLabel || payload.roomLabel === "-" ? building : `${building} ${payload.roomLabel}`;
+}
 
 /** 체크인 알림은 건물 키만 싣는다 — 보는 사람 언어의 건물 이름으로. 모르는 키는 그대로. */
 export function checkinBuildingLabel(propertyKey: string, buildings: NotificationBuildings): string {
@@ -367,6 +375,17 @@ export function getNotificationDisplay(
     };
   }
 
+  if (notification.type === "maintenance_urgent" && isMaintenanceUrgentNotificationPayload(notification.payload)) {
+    const place = maintenancePlaceLabel(notification.payload, buildings);
+    return {
+      title: copy.maintenanceUrgentTitle,
+      body: copy.maintenanceUrgentBody.replace("{place}", place),
+      statusLabel: copy.maintenanceKind,
+      kindLabel: copy.maintenanceKind,
+      locationLabel: place,
+    };
+  }
+
   return {
     title: copy.fallbackTitle,
     body: copy.fallbackBody,
@@ -405,6 +424,8 @@ export function notificationTypeLabel(type: NotificationType, locale: Locale) {
     case "checkin_call_missed":
     case "checkin_staff_check":
       return copy.checkinKind;
+    case "maintenance_urgent":
+      return copy.maintenanceKind;
     default:
       return copy.fallbackKind;
   }

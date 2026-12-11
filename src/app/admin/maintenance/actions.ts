@@ -11,6 +11,7 @@
 import { revalidatePath } from "next/cache";
 import { deleteMaintenanceReport } from "@/actions/request-delete";
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { scheduleMaintenanceUrgentClose } from "@/lib/notifications/maintenance-urgent";
 import { requireAdminSession } from "@/lib/admin-session";
 import { isMaintenanceTerminal, type MaintenanceStatus } from "@/lib/maintenance-constants";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -91,6 +92,9 @@ export async function applyMaintenanceException(input: {
     targetLabel: (existing as { issue_title: string }).issue_title,
     changes: [{ field: "status", before: currentStatus, after: input.kind === "force" ? "closed" : "cancelled" }],
   });
+
+  // 강제 완료 · 무효 = 처리 끝 — ★ 급한 알림 넘기기를 멈춘다(N2).
+  scheduleMaintenanceUrgentClose({ organizationId: session.organization.id, maintenanceId: input.reportId });
 
   revalidatePath("/admin/maintenance");
   revalidatePath(`/mobile/requests/maintenance/${input.reportId}`);

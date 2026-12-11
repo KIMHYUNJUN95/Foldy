@@ -1,5 +1,6 @@
 "use client";
 
+import { PushSubscribeRow } from "@/components/notifications/push-subscribe-row";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
@@ -146,6 +147,8 @@ export function NotificationBell({
               })}
             </div>
           )}
+
+          {copy ? <PushSubscribeRow copy={copy} /> : null}
 
           <Link className="nfw-pop__foot" href="/notifications" onClick={() => setOpen(false)}>
             {copy?.viewAll ?? labels.viewAll} →

@@ -803,6 +803,17 @@ Example subject:
 mailto:admin@example.com
 ```
 
+**N2 (2026-12-11, 커밋 전)** — 웹 푸시 보내기(`src/lib/notifications/web-push-sender.ts`, `web-push` 3.6.7)가 위 세 값을 읽는다.
+
+- 키 만들기: `npx web-push generate-vapid-keys` — 공개 키 → `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, 비밀 키 → `VAPID_PRIVATE_KEY`(서버 전용, Vercel 에 **Sensitive**). 값은 채팅 · 문서 · 로그에 적지 않는다.
+- `VAPID_SUBJECT`: `mailto:` 또는 `https://` — 회사 하나가 아니라 **제품 운영자 연락처**(판매 제품 기준). 
+- **세 값 중 하나라도 없으면** 보내는 쪽이 없다: 대기열 푸시 줄은 예전처럼 영구 실패로 닫히고, 화면의 「이 기기에서 알림 받기」 줄도 안 보인다(공개 키 없음). 앱 안 알림은 그대로.
+- 키를 바꾸면 기존 구독은 다 무효(브라우저가 새 공개 키로 다시 구독해야 함) — 처음 정한 키를 계속 쓴다.
+- 서비스 워커는 운영 빌드에서만 등록된다(`service-worker-register.tsx`) — 로컬에서 푸시를 보려면 `npm run build && npm start`.
+- 보내기 한계: 푸시 한 번 10초 timeout, 크론 한 틱 시간 예산 40초(넘으면 남은 줄은 다음 틱) · 사람(회사 안)당 구독 10개. 구독 주소는 브라우저 푸시 서비스(FCM · Mozilla · Apple · Windows) 호스트만 받는다 — 새 브라우저 푸시 서비스가 생기면 `src/actions/push-subscriptions.ts` 목록에 더한다.
+- **알려진 한계(공용 기기)**: 구독은 로그아웃할 때만 지운다. 로그아웃 없이 세션만 끝나면(쿠키 만료 · 브라우저 데이터 일부 삭제) 그 기기는 다음 사람이 켜기 전까지 앞 사람 알림(잠금 화면 글은 개인 정보 최소)을 계속 받을 수 있다.
+- **운영 반영 순서**: ① 마이그레이션 `202612210101_n2_maintenance_urgent_notification.sql`(enum 값 `maintenance_urgent` 하나 — 사용자 허락 뒤 대시보드) → ② Vercel 에 VAPID 세 값(Production) → ③ 코드 배포. ①보다 코드가 먼저 나가면 급한 수리 알림 줄 쓰기만 실패(로그) — 신고 저장은 그대로. ②가 없으면 앱 안 알림만 나간다. 되돌리기: 코드만 되돌리면 됨(enum 값은 지울 수 없고 남아도 무해).
+
 ## LiveKit (셀프 체크인 직원 통화, 2026-11-06)
 
 `LIVEKIT_URL` · `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET`. 서버 전용이며 `NEXT_PUBLIC_` 을 붙이지 않는다. Foldy(직원 토큰)와 `apps/checkin`(태블릿 토큰) 두 Vercel 프로젝트에 같은 값을 넣는다.

@@ -1106,7 +1106,10 @@ board_activity
 announcement_activity
 bug_report_activity
 id_document_expiring
+maintenance_urgent
 ```
+
+- `maintenance_urgent` (migration `202612210101_n2_maintenance_urgent_notification.sql`, 2026-12-11 N2) — 카탈로그 `maintenance.urgent`(★ 급한 알림). 긴급 수리 신고 저장 뒤 엔진이 넣는다. payload `{ maintenanceId, buildingName, roomLabel, isBuildingOnly }`(손님 정보 없음) · source_type `maintenance_report` · dedupe `maintenance_urgent:<id>`. 상태 바뀜 · 강제 처리 · 삭제 때 사건을 닫는다(넘기기 멈춤).
 
 Implementation notes:
 - `order_processed` is dispatched when an order request status transitions to `ordered` (and reused,
@@ -1149,7 +1152,7 @@ Implementation notes:
 | `notification_scopes` | 건물별 줄이기(줄이기만) | (org, event_key, user, building) 고유 · `created_by` · 트리거 `notification_scopes_same_org` = 건물 · 사람이 같은 회사(아니면 23514) |
 | `notification_deliveries` | 보내기 대기열 | `notification_id` → notifications(cascade) · `channel`(push/expo/slack) · `status`(queued/sending/sent/failed) · `attempts` · `next_attempt_at` · `locked_at` · `last_error`(≤500). 고유 (notification, channel) |
 | `notification_acks` | ★ 급한 사건 상태 | 열린 사건 고유 = `(organization_id, incident_key) where acked_at is null`(부분 고유 색인 — 회사끼리 겹쳐도 되고 확인 · 시스템 닫기 뒤 같은 키로 새 사건) · `incident_key`(≤200) · `event_key` · `current_step`(1~3) · `next_step` · `step_started_at` · `escalation_minutes` · `step_attempts`(같은 단계 넘기기 실패 수, 0~100, 단계가 오르면 0) · `retry_at`(다음 시도 시각 — `notification_due_escalations` 가 이 뒤에만 집고, 집을 때 2분 뒤로 점유해 동시 틱이 같은 줄을 못 집음) · `acked_by/acked_at` |
-| `push_subscriptions` | 웹 푸시 구독(N2) | `endpoint` 고유(https, ≤2000) · `p256dh` · `auth` · `user_agent` |
+| `push_subscriptions` | 웹 푸시 구독(N2) | `endpoint` 고유(https, ≤2000, 앱은 푸시 서비스 호스트만 받음) · `p256dh`(65바이트) · `auth`(16바이트) · `user_agent`. 사람(회사 안)당 최근 10개(`updated_at` 기준, 저장 때 자름). authenticated 는 읽기 · 지우기만(`202612210102`). N2(2026-12-11): 쓰기는 공용 액션 `src/actions/push-subscriptions.ts` 가 서비스 롤로(`on conflict (endpoint) do nothing` — 남의 줄 회사를 옮기지 않음, 주소가 남의 것이면 브라우저가 새로 구독) · 404/410 이면 보내는 쪽이 줄을 지움 · 로그아웃 때 쿠키(`foldy_push_sub` = 줄 id · 회사 id)로 그 기기 줄을 지움 |
 | `device_push_tokens` | Expo 토큰(RN R3, 표만) | `token` 고유 · `platform`(ios/android) |
 | `notification_usage_daily` | 회사별 보낸 수(N11 세기만) | (org, day, channel) · `sent_count` |
 

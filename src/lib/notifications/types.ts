@@ -1,5 +1,8 @@
 import type { Database } from "@/types/database";
 
+/** 웹 푸시: 사람 한 명(회사 안)의 구독 상한 — 저장(src/actions/push-subscriptions.ts) · 보내기(web-push-sender.ts)가 같이 쓴다. */
+export const PUSH_SUBSCRIPTIONS_PER_USER = 10;
+
 export type NotificationType = Database["public"]["Enums"]["notification_type"];
 
 export type NotificationRow = Database["public"]["Tables"]["notifications"]["Row"];
@@ -112,6 +115,17 @@ export type CheckinNotificationPayload = {
   propertyKey: string;
 };
 
+/**
+ * ★ 급한 수리(단계 N2). 건물은 한국어 정규 명칭으로 싣고 보는 사람 언어로 그린다. 손님 이름 · 신고 제목 · 설명은 싣지 않는다
+ * (잠금 화면 푸시에 그대로 보이므로).
+ */
+export type MaintenanceUrgentNotificationPayload = {
+  maintenanceId: string;
+  buildingName: string;
+  roomLabel: string;
+  isBuildingOnly: boolean;
+};
+
 export type NotificationPayloadByType = {
   order_processed: OrderProcessedNotificationPayload;
   task_shared: TaskNotificationPayload;
@@ -129,6 +143,7 @@ export type NotificationPayloadByType = {
   checkin_staff_call: CheckinNotificationPayload;
   checkin_call_missed: CheckinNotificationPayload;
   checkin_staff_check: CheckinNotificationPayload;
+  maintenance_urgent: MaintenanceUrgentNotificationPayload;
 };
 
 export function isTaskNotificationPayload(
@@ -227,4 +242,10 @@ export function isIdDocumentExpiryNotificationPayload(
 export function isCheckinNotificationPayload(payload: unknown): payload is CheckinNotificationPayload {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
   return typeof (payload as Record<string, unknown>).propertyKey === "string";
+}
+
+export function isMaintenanceUrgentNotificationPayload(payload: unknown): payload is MaintenanceUrgentNotificationPayload {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  const record = payload as Record<string, unknown>;
+  return typeof record.maintenanceId === "string" && typeof record.buildingName === "string" && typeof record.roomLabel === "string";
 }

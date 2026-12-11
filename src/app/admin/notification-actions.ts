@@ -1,5 +1,6 @@
 "use server";
 
+import type { PushRowCopy } from "@/components/notifications/push-subscribe-row";
 import { getDictionary } from "@/lib/i18n";
 import { hiddenNotificationSourceTypes } from "@/config/features";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -21,7 +22,7 @@ export type AdminNotifCopy = {
   less: string;
   objectMore: string;
   viewAll: string;
-};
+} & PushRowCopy;
 
 /** `userId` = 보는 사람 — 벨이 내 알림만 실시간 구독할 때 쓴다(2026-10-29). `organizationId` = 세션 회사 — 다른 회사 알림 신호를 버린다(PMS 0-F 4단계). */
 export type AdminNotifData = {
@@ -59,6 +60,12 @@ export async function getAdminNotifications(): Promise<AdminNotifData> {
     less: w.less,
     objectMore: w.objectMore,
     viewAll: w.viewAll,
+    pushOff: w.pushOff,
+    pushOn: w.pushOn,
+    pushTurnOn: w.pushTurnOn,
+    pushTurnOff: w.pushTurnOff,
+    pushDenied: w.pushDenied,
+    pushFailed: w.pushFailed,
   };
   try {
     const [list, unread] = await Promise.all([

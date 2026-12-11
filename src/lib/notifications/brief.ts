@@ -2,7 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Locale } from "@/lib/i18n";
 import { getDictionary } from "@/lib/i18n";
 import { resolveCheckinNotificationLink, type CheckinNotificationAccess } from "@/lib/checkin/staff-call";
-import { EMPTY_NOTIFICATION_BUILDINGS, checkinBuildingLabel, getNotificationDisplay, type NotificationBuildings } from "@/lib/notifications/display";
+import {
+  EMPTY_NOTIFICATION_BUILDINGS,
+  checkinBuildingLabel,
+  getNotificationDisplay,
+  maintenancePlaceLabel,
+  type NotificationBuildings,
+} from "@/lib/notifications/display";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { categoryForType, type NotificationIconKey, type NotificationView } from "@/lib/notifications/grouping";
 import {
@@ -12,6 +18,7 @@ import {
   isBugReportNotificationPayload,
   isCheckinNotificationPayload,
   isIdDocumentExpiryNotificationPayload,
+  isMaintenanceUrgentNotificationPayload,
   isOrderProcessedPayload,
   isProjectNotificationPayload,
   isSuggestionNotificationPayload,
@@ -258,6 +265,16 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
       object: checkinBuildingLabel(payload.propertyKey, buildings),
       icon: row.type === "checkin_staff_check" ? "flag" : "bell",
       source: copy.sCheckin,
+      event: row.type,
+    };
+  }
+
+  if (row.type === "maintenance_urgent" && isMaintenanceUrgentNotificationPayload(payload)) {
+    return {
+      title: copy.tMaintenanceUrgent,
+      object: maintenancePlaceLabel(payload, buildings),
+      icon: "flag",
+      source: copy.sMaintenance,
       event: row.type,
     };
   }

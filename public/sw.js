@@ -200,3 +200,64 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// ── 웹 푸시(단계 N2, docs/planning/24 §8) ──
+// 글(제목 · 본문 · 이동 주소)은 서버가 받는 사람 언어로 만들어 보낸다(`src/lib/notifications/web-push-sender.ts`).
+// 잠금 화면에 보이므로 서버가 이미 개인 정보를 덜어 낸 글이다. 같은 사건(tag)은 새 알림이 앞 알림을 바꾼다.
+function samePushPath(raw) {
+  try {
+    const url = new URL(typeof raw === "string" ? raw : "/", self.location.origin);
+    return url.origin === self.location.origin ? url.pathname + url.search + url.hash : "/";
+  } catch {
+    return "/";
+  }
+}
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const title = typeof data.title === "string" && data.title ? data.title : "Foldy";
+  // 빈 tag 에 renotify 를 주면 Chrome 이 알림을 띄우지 않는다 — tag 가 있을 때만 같이.
+  const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
+  // badge 는 단색 그림이어야 한다(컬러 아이콘이면 Android 상태 표시줄에 흰 사각형) — 단색 파일이 생기기 전까지 넣지 않는다.
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: typeof data.body === "string" ? data.body : "",
+      tag,
+      renotify: Boolean(tag),
+      icon: OFFLINE_ICON,
+      data: { url: samePushPath(data.url) },
+    }),
+  );
+});
+
+// 누르면 같은 출처의 그 주소로 — 이 SW 가 다스리는 Foldy 창(앞에 있는 창 → 보이는 창 → 아무 창 순)을 앞으로 가져와 옮긴다.
+// 다스리는 창이 없거나 옮기기가 안 되면 새 창.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = samePushPath(event.notification.data && event.notification.data.url);
+  const target = new URL(path, self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window" });
+      const pick =
+        wins.find((w) => w.focused) || wins.find((w) => w.visibilityState === "visible") || wins[0] || null;
+      if (pick && typeof pick.navigate === "function") {
+        try {
+          const moved = await pick.navigate(target);
+          if (moved) {
+            await moved.focus();
+            return;
+          }
+        } catch {
+          /* 옮기기 실패 — 새 창으로 */
+        }
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
+});

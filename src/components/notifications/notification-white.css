@@ -232,3 +232,10 @@
 .nfw-cf p { font-size: 15px; }
 .nfw-cf__go { height: 50px; }
 .nfw-cf__no { font-size: 15px; }
+
+/* 「이 기기에서 알림 받기」 한 줄(N2) — 알림 화면 머리 아래 · PC 종 팝오버 아래쪽. 상자 · 테두리 없이 가는 가로줄만. */
+.nfw-push { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.nfw-push__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--nfw-ink2); }
+.nfw-push__t small { font-size: 12px; color: var(--nfw-faint); }
+.nfw-push__t .nfw-push__err { color: var(--nfw-red); }
+.nfw-pop .nfw-push { padding: 0 8px 0 16px; border-top: 0.5px solid var(--separator); }

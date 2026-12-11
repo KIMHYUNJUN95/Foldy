@@ -21,6 +21,7 @@ import {
   type MaintenanceCategory,
   type MaintenancePriority,
 } from "@/lib/maintenance-constants";
+import { scheduleMaintenanceUrgentNotification } from "@/lib/notifications/maintenance-urgent";
 import { isOwnResentRequest } from "@/lib/request-resend";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
@@ -146,6 +147,7 @@ export async function createMaintenanceRecord(
 
   const { data: created, error } = await supabase.from("maintenance_reports").insert(insert).select("id").single();
   let createdId = (created as { id: string } | null)?.id ?? null;
+  const firstSave = Boolean(createdId);
   // 같은 id 로 다시 보냄(첫 번째가 이미 저장됨) — 내 행이면 성공으로 넘긴다.
   if (
     !createdId &&
@@ -159,5 +161,17 @@ export async function createMaintenanceRecord(
     createdId = requestId;
   }
   // 올라간 사진은 지우지 않는다(2026-10-26) — 사진의 주인은 클라이언트(`usePhotoUpload`)다.
-  return createdId ? { ok: true, id: createdId } : fail("save_failed");
+  if (!createdId) return fail("save_failed");
+  // ★ 긴급 신고 → 급한 알림(N2). 응답 뒤에 돌고 실패해도 신고는 그대로. 첫 저장에서만 — 다시 보내기(같은 id)는 첫 저장이 이미 넣었다.
+  if (firstSave && priority === "urgent") {
+    scheduleMaintenanceUrgentNotification({
+      organizationId: session.organization.id,
+      maintenanceId: createdId,
+      actorUserId: session.user.id,
+      propertyName,
+      roomLabel,
+      isBuildingOnly: input.isBuildingOnly,
+    });
+  }
+  return { ok: true, id: createdId };
 }

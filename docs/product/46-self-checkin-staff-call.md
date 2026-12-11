@@ -131,6 +131,7 @@
 - 태블릿 앱: `RECORD_AUDIO` · `MODIFY_AUDIO_SETTINGS` 권한, `io.livekit:livekit-android`.
 - 직원 앱(Capacitor): iOS `NSMicrophoneUsageDescription`, Android `RECORD_AUDIO` · `MODIFY_AUDIO_SETTINGS`. **앱을 다시 빌드해야 적용된다.**
 - 앱을 닫아 둔 직원 폰이 울리는 것은 Firebase · Apple 푸시 키가 생긴 뒤 다음 단계(`docs/planning/17` C5). 지금은 앱 · 웹을 열어 둔 사람에게 울린다.
+- **웹 푸시(알림 일괄 N2, 2026-12-11)와의 관계 — 미룸 결정**: 호출 · 놓침 · 직원 확인 알림은 지금도 SQL `checkin.notify_staff` 가 앱 안 알림만 만든다 — 「이 기기에서 알림 받기」를 켠 기기에도 **호출 푸시는 안 간다**. 엔진(대기열 · ★ 넘기기)에 연결하지 않은 이유: 울림이 45초인데 보내기 크론이 1분 간격이라 엔진을 거치면 울림이 끝난 뒤 닿을 수 있다. **결정(2026-12-11 사용자): 바로 보내는 길은 지금 만들지 않고 네이티브 앱(N6 · RN R3)까지 미룬다** — 그때까지 호출은 화면 벨(앱 안 알림)로만 울린다. 잠금 화면 글은 이미 준비됨(손님 이름 없이 건물만).
 
 ## 8. 비용 · 위험
 

@@ -4,8 +4,8 @@ import "server-only";
  * 보내기 크론 본체(단계 N1) — `/api/notifications/dispatch` 가 1분마다(할 일 있을 때만) 부른다.
  *
  * 1) 대기열(`notification_deliveries`)을 SKIP LOCKED 로 집어 채널별 보내는 쪽에 넘기고 결과를 기록한다.
- *    N1 에는 보내는 쪽이 없다 — 웹 푸시(N2) · Expo(RN R3) · Slack(0-I 뒤) 이 붙기 전에는 영구 실패로 닫는다
- *    (엔진은 구독 · 토큰이 있는 사람만 대기열에 넣으므로, N2 전에는 대기열이 사실상 비어 있다).
+ *    보내는 쪽은 부르는 곳이 넣는다 — 웹 푸시는 N2(`web-push-sender.ts`, VAPID 환경 값이 있을 때만), Expo(RN R3) · Slack(0-I 뒤)은
+ *    아직 없어 영구 실패로 닫는다(엔진은 구독 · 토큰이 있는 사람만 대기열에 넣는다).
  * 2) ★ 급한 사건 중 넘길 때가 된 것을 다음 단계로 넘긴다 — 먼저 보내고(사건 id 기준 dedupe 라 다시 해도 안전),
  *    다 들어간 뒤 조건부 UPDATE(`notification_advance_escalation`)로 한 번만 단계를 올린다. 보내기 실패면 다음 틱이 다시.
  *
@@ -215,10 +215,15 @@ async function advanceEscalation(
   return advanced.data === true;
 }
 
+/** 한 틱에 보내기에 쓸 시간 — 라우트 maxDuration(60초)보다 넉넉히 짧게. */
+export const DISPATCH_BUDGET_MS = 40_000;
+
 export async function runNotificationDispatch(
   service: Service,
-  options: { senders?: DeliverySenders; limit?: number; now?: Date } = {},
+  options: { senders?: DeliverySenders; limit?: number; now?: Date; budgetMs?: number; clock?: () => number } = {},
 ): Promise<DispatchSummary> {
+  const clock = options.clock ?? Date.now;
+  const deadline = clock() + (options.budgetMs ?? DISPATCH_BUDGET_MS);
   const summary: DispatchSummary = {
     claimed: 0,
     sent: 0,
@@ -233,6 +238,25 @@ export async function runNotificationDispatch(
     slack: options.senders?.slack ?? notConfigured("slack"),
   };
 
+  // ★ 넘기기를 먼저 — 느린 푸시가 넘기기를 밀지 않고, 넘기며 넣은 푸시 줄도 이번 틱에 집힌다(N2 검사).
+  const due = await service.rpc("notification_due_escalations", {
+    p_limit: 50,
+  });
+  if (due.error)
+    throw new Error(`notification_due_failed:${due.error.code ?? "unknown"}`);
+  for (const row of due.data ?? []) {
+    try {
+      if (await escalateIncident(service, row, options.now))
+        summary.escalated += 1;
+    } catch (error) {
+      summary.escalationErrors += 1;
+      console.error("[notifications] escalation failed", {
+        organizationId: row.organization_id,
+        error: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }
+
   const claimed = await service.rpc("notification_claim_deliveries", {
     p_limit: options.limit ?? 100,
   });
@@ -245,18 +269,23 @@ export async function runNotificationDispatch(
 
   for (const d of deliveries) {
     let result: SendResult;
-    try {
-      const sender =
-        senders[d.channel as "push" | "expo" | "slack"] ??
-        notConfigured(d.channel);
-      result = await sender(d, service);
-    } catch (error) {
-      result = {
-        ok: false,
-        error:
-          error instanceof Error ? error.message.slice(0, 200) : "send_failed",
-        permanent: false,
-      };
+    // 시간 예산(라우트 maxDuration 60초)을 넘으면 남은 줄은 보내지 않고 다시 시도로 돌려놓는다(시도 1회로 셈 · 다음 틱 뒤 재시도).
+    if (clock() >= deadline) {
+      result = { ok: false, error: "dispatch_time_budget", permanent: false };
+    } else {
+      try {
+        const sender =
+          senders[d.channel as "push" | "expo" | "slack"] ??
+          notConfigured(d.channel);
+        result = await sender(d, service);
+      } catch (error) {
+        result = {
+          ok: false,
+          error:
+            error instanceof Error ? error.message.slice(0, 200) : "send_failed",
+          permanent: false,
+        };
+      }
     }
     const finished = await service.rpc("notification_finish_delivery", {
       p_id: d.id,
@@ -275,22 +304,5 @@ export async function runNotificationDispatch(
     else if (finished.data === "failed") summary.failed += 1;
   }
 
-  const due = await service.rpc("notification_due_escalations", {
-    p_limit: 50,
-  });
-  if (due.error)
-    throw new Error(`notification_due_failed:${due.error.code ?? "unknown"}`);
-  for (const row of due.data ?? []) {
-    try {
-      if (await escalateIncident(service, row, options.now))
-        summary.escalated += 1;
-    } catch (error) {
-      summary.escalationErrors += 1;
-      console.error("[notifications] escalation failed", {
-        organizationId: row.organization_id,
-        error: error instanceof Error ? error.message : "unknown",
-      });
-    }
-  }
   return summary;
 }

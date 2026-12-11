@@ -10664,6 +10664,7 @@ export type Database = {
         | "checkin_staff_call"
         | "checkin_call_missed"
         | "checkin_staff_check"
+        | "maintenance_urgent"
       order_request_status:
         | "requested"
         | "approved"
@@ -10882,6 +10883,7 @@ export const Constants = {
         "checkin_staff_call",
         "checkin_call_missed",
         "checkin_staff_check",
+        "maintenance_urgent",
       ],
       order_request_status: [
         "requested",

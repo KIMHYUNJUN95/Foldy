@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActivityFeature } from "@/config/activity-log-features";
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { scheduleMaintenanceUrgentClose } from "@/lib/notifications/maintenance-urgent";
 import { canDeleteRequestRecord } from "@/lib/request-delete-rule";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { LOST_ITEM_PHOTO_COLUMNS, MAINTENANCE_PHOTO_COLUMNS, requestPhotoPaths, type RequestPhotoColumn } from "@/lib/request-photos";
@@ -138,6 +139,8 @@ async function deleteRequestRow(table: RequestTable, id: string): Promise<Delete
     return { ok: false, error: "not_found" };
   }
   await logDelete("succeeded");
+  // 지운 수리 신고의 ★ 급한 알림 넘기기를 멈춘다(N2 — 열린 사건이 없으면 아무 일도 없다).
+  if (table === "maintenance_reports") scheduleMaintenanceUrgentClose({ organizationId: session.organization.id, maintenanceId: id });
   if (photoColumns.length > 0) await removeRequestPhotos(row, photoColumns, session.organization.id, id);
   revalidateAfterDelete(table === "lost_items" ? "lost-found" : table === "maintenance_reports" ? "maintenance" : "orders");
   return { ok: true };

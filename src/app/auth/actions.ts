@@ -12,6 +12,7 @@ import {
   normalizePathForSurface,
 } from "@/lib/surface-routing";
 import { forgetTrustedDevice } from "@/lib/attendance-trusted-device";
+import { forgetDevicePushSubscription } from "@/lib/push-subscription-device";
 import { logAccountEvent, logLoginSucceeded } from "@/lib/activity-log-login";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -559,6 +560,8 @@ export async function getNativeGoogleSignInUrl(
 export async function signOut(formData?: FormData) {
   // 세션이 닫히기 전에 누가 어느 회사에서 나갔는지 잡는다.
   await logAccountEvent("account.logout");
+  // 이 기기의 웹 푸시 구독도 지운다(N2) — 로그아웃한 기기에 그 사람 알림이 계속 오지 않게. 세션이 닫히기 전에.
+  await forgetDevicePushSubscription();
   const supabase = await getSupabaseServerClient();
   // 이 기기만(`scope: "local"`). 인자 없는 signOut() 은 기본이 global 이라 그 사람의 **모든 기기** 세션이 끊겼다 —
   // PC 에서 로그아웃하면 휴대폰 앱이 다음 요청에서 refresh_token_not_found 로 로그인 화면으로 튕겼다(2026-12-07 Vercel 로그).

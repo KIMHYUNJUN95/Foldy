@@ -119,6 +119,7 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p1("cleaning.assignment_changed", subjectAnd(["cleaning.assign"]), { buildingScoped: true }),
   p1("cleaning.overdue", subjectAnd(["cleaning.assign"]), { buildingScoped: true }),
   p1("maintenance.urgent", cap(["maintenance_status_change"]), {
+    legacyType: "maintenance_urgent",
     locked: true,
     urgent: { escalationMinutes: 10 },
     buildingScoped: true,
@@ -257,6 +258,8 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       return "checkin.call_missed";
     case "checkin_staff_check":
       return "checkin.staff_check";
+    case "maintenance_urgent":
+      return "maintenance.urgent";
     default: {
       const exhaustive: never = type;
       return exhaustive;

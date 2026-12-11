@@ -54,8 +54,8 @@
 
 | 키 | 받는 사람 | 범위 | 근무 중 | 채널 | 끄기 | ★ | 출처 | 문서 | 빈 회사 · 메모 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `checkin.staff_call` | `checkin.call` | 전체 → 건물별 줄이기 | O | 푸시 + 앱 안 | 🔒 | ★ 1분 | **새 로그** `checkin.call_created`(지금은 `call_accept` · `call_end` 만) · `checkin.notify_staff` | 43 · 46 · 54 | 기기 없으면 안 생김. enum `checkin_staff_call` 은 있으나 지금 만드는 곳 없음 |
-| `checkin.staff_check` | `checkin.call` | 같음 | O | 푸시 | 가능 | ★ 1분 | **새 로그** | 43 · 44 | enum `checkin_staff_check` 만드는 곳 없음 |
+| `checkin.staff_call` | `checkin.call` | 전체 → 건물별 줄이기 | O | 푸시 + 앱 안 | 🔒 | ★ 1분 | **새 로그** `checkin.call_created`(지금은 `call_accept` · `call_end` 만) · `checkin.notify_staff` | 43 · 46 · 54 | 기기 없으면 안 생김. 지금은 SQL `checkin.notify_staff`(셀프 체크인 앱)가 앱 안 알림 `checkin_staff_call` 을 직접 만든다 — **엔진 · 푸시 연결은 결정 대기**(24 기록 2026-12-11 N2: 울림 45초 < 보내기 크론 1분) |
+| `checkin.staff_check` | `checkin.call` | 같음 | O | 푸시 | 가능 | ★ 1분 | **새 로그** | 43 · 44 | 셀프 체크인 앱 `kiosk/complete` 가 `checkin.notify_staff` 로 앱 안 알림만 만든다 — 엔진 연결은 staff_call 과 같이 결정 |
 | `checkin.device_offline` | `checkin.manage` ∪ `checkin.call` | 전체 | O | 푸시 | 가능 | — | **새 크론**(기기 신호 끊김) + 새 로그 | 54 | 기기 0대면 안 생김 |
 | `guest_message.new` | `guest_messages.reply` ∩ `guest_messages.view` | 전체 | O(근무 중만 푸시, 나머지 앱 안) | 푸시 — **대화 하나에 한 번**(24 P3) | 가능 | — (답 없으면 아래로) | **새 로그**(웹훅 적재 `webhook-ingest`) | 47 · 51 | 연동 없으면 안 생김 |
 | `guest_message.stalled` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 30분 | **새 크론**(회사 데이터 `stall_hours` 이미 있음) | 47 | 같음 |
@@ -63,9 +63,9 @@
 | `reservation.same_day_new` · `reservation.same_day_cancel` · `reservation.checkin_date_changed` | `cleaning.assign` ∪ `ops_calendar.write` | 전체(건물 따라가기로 좁힘) | O | 푸시 | 가능 | — | `reservation.created/updated/cancelled`(Beds24) · `reservation.manual_create/edit/move/cancel` + 회사 시간대로 「당일」 계산 | 15 · 33 · 37 | 수기 예약만으로도 동작. Slack `same_day_alert` · `cancel_alert`(자동화 36)는 회사 채널용으로 따로 유지 |
 | `cleaning.assignment_changed` | 당사자(배정된 사람) + 방 취소면 `cleaning.assign` | 당사자 | — | 푸시 | 가능 | — | `cleaning_assign.assign/unassign/reassign/cancel_day/cancel_request_accept/cancel_request_reject` | 37 | 배정 0건이면 안 생김 |
 | `cleaning.overdue` | 당사자 + `cleaning.assign` | 당사자 · 그 건물 | — | 푸시 | 가능 | — | **새 크론**(회사 설정 기본 16:00 · 1회, N5) + 새 시스템 로그 | 07 | 설정 없으면 기본값 |
-| `maintenance.urgent` | `maintenance_status_change` | 전체 → 건물별 줄이기(N6) | O | 푸시 | 🔒 | ★ 10분 | `maintenance.create` + 중요도 긴급. **중요도를 긴급으로 올리는 수정도 잡음**(`maintenance.handle` 의 changes 확인) | 08 | 동작 |
+| `maintenance.urgent` | `maintenance_status_change` | 전체 → 건물별 줄이기(N6) | O | 푸시 | 🔒 | ★ 10분 | `maintenance.create` + 중요도 긴급 — **N2 연결(2026-12-11)**: `createMaintenanceRecord` 저장 뒤 `scheduleMaintenanceUrgentNotification`(enum `maintenance_urgent`), 상태 바뀜 · 강제 완료/무효 · 삭제 때 사건 닫기. 중요도는 만든 뒤 바꾸는 길이 없어 「긴급으로 올리기」는 없음 | 08 | 동작 |
 | `integration.disconnected` · `integration.inventory_webhook_missing` | `integrations.manage` | 전체 | — | 푸시 | 가능 | — | **새 크론**(자동 감지). 사람 행동은 `integration.beds24_disconnect/fallback` | 33 · 56 · 17b | 연동 없으면 안 생김 |
-| `attendance.missing_clock_out` | 당사자 → 다음 날 `attendance.manage` | 당사자 | — | 푸시 | 가능 | — | 크론 `/api/attendance/reminders` — **지금 어디에도 등록 안 됨 → 실제로 안 나감** · **18:30 하드코딩**(`src/lib/notifications/attendance-reminders.ts:45 · 63`) → 근무 조건 값으로 | 21 · 24 | 근태 안 쓰는 회사는 안 생김 |
+| `attendance.missing_clock_out` | 당사자 → 다음 날 `attendance.manage` | 당사자 | — | 푸시 | 가능 | — | 크론 `/api/attendance/reminders`(N1 에서 pg_cron 등록 · 회사 기준 시각) — **N2(2026-12-11)부터 엔진으로**(`createAttendanceOpenSessionReminder` → `enqueueNotification`, 구독 기기에 웹 푸시). 다음 날 `attendance.manage` 넘기기는 아직 없음 | 21 · 24 | 근태 안 쓰는 회사는 안 생김 |
 | `attendance.abnormal_session` | `attendance.manage` + 당사자 | 전체 | — | 푸시 | 가능 | — | 같은 크론(**지금 등록 안 됨 → 실제로 안 나감**) | 24 | 근태 안 쓰는 회사는 안 생김 |
 
 ### 3-2. 2순위 — 기본 켜짐 · 앱 안 알림(푸시는 사람이 켬)
@@ -161,7 +161,7 @@
 | 받는 사람 함수 3개 · 운영자 처리 다름 | `capabilities-server.ts:96` · `attendance-review` · `checkin.notify_staff` | 공용 하나(운영자 · 지원 보기 뺌) | N1 — **됨(2026-12-10, 커밋 전)**: `notification_member_candidates` + `recipients-server.ts` 하나. `checkin.notify_staff` 는 SQL 안에서 같은 규칙(`checkin.member_can_receive`)이라 그대로 |
 | 전역 Slack env(운영 경보 · 업무일지) | `src/lib/slack-notify.ts:24` · `src/lib/daily-report-slack.ts:21-28` | 0-I 회사별 받는 곳 | 0-I |
 | 알림 문구 한국어 고정(운영 경보) | `slack-notify.ts` 호출처 `api/beds24/reviews-sync/health/route.ts:86` | 받는 사람 언어 사전 | 0-I · N2 |
-| `checkin_staff_call` · `checkin_staff_check` enum 만들고 안 씀 | `202611060001_checkin_staff_calls.sql` | 엔진이 씀(enum 값은 지울 수 없음 — 그대로 둠) | N2 |
+| ~~`checkin_staff_call` · `checkin_staff_check` enum 만들고 안 씀~~ — **틀린 줄(2026-12-11 N2 확인)**: 셋 다(`checkin_call_missed` 포함) 셀프 체크인 앱이 SQL `checkin.notify_staff` 로 앱 안 알림을 만든다 | `202611060001_checkin_staff_calls.sql` · `apps/checkin` | 엔진(대기열 · 푸시 · 넘기기)으로 옮길지 결정 필요 — 울림 45초가 보내기 크론 1분보다 짧음 | 결정 대기 |
 
 ## 6. 지금 알림 → 새 키 대응 (이어 쓰기)
 
@@ -180,10 +180,12 @@
 | `announcement_activity` | `announcement.important` |
 | `bug_report_activity` | `bug_report.created`(받는 사람 `bug.review`) · `bug_report.status_changed` |
 | `checkin_call_missed` · `checkin_staff_call` · `checkin_staff_check` | `checkin.call_missed` · `checkin.staff_call` · `checkin.staff_check` |
+| `maintenance_urgent`(새 값, N2 2026-12-11) | `maintenance.urgent` |
 
 ## 기록
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-11 | N2 구현(커밋 전): `maintenance.urgent` 저장 종류 `maintenance_urgent` 추가(마이그레이션 `202612210101`, 예전 `no_storage` 해소) · 급한 수리 · 퇴근 미등록이 엔진으로 · §3-1 셀프 체크인 줄 · §5 「enum 안 씀」 줄 바로잡음. 연결 안 한 1순위 목록은 24 기록 |
 | 2026-12-10 | N1 구현(커밋 전): §1 「운영자 · 지원 보기 늘 뺌」 하나로 — 근태 알림 · 재류카드 · 버그 신고 받는 사람이 `notification_member_candidates`(활성 · 정지 아님 · 운영자 아님) 한 곳을 쓴다(`src/lib/notifications/recipients-server.ts`, 예전 `memberIdsWithCapability` 없앰). §5 근태 리마인더 크론 등록 · 회사 시간대. §6 새 키는 `payload.eventKey`. 버그 신고 생성 알림은 엔진으로 보낸다 |
 | 2026-12-10 | 처음 작성(N0). 코드 조사(앱 안 알림 · 크론 · Slack · 웹훅 · 활동 로그 키) + 받는 사람 설계(권한 키 · 단계 · 범위) · 24 §9 결정 반영(N3 잠금 4종 · N4 개인만 · 밤 출동 담당 없음 · N8 메일 뺌 · E1 · E2) |

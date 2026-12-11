@@ -14,6 +14,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { scheduleMaintenanceUrgentClose } from "@/lib/notifications/maintenance-urgent";
 import {
   isMaintenanceStatus,
   isMaintenanceTerminal,
@@ -155,6 +156,11 @@ export async function updateMaintenanceHandling(
       return { ok: false, error: "conflict" };
     }
     return { ok: false, error: "forbidden" };
+  }
+
+  // 누군가 상태를 바꿨다 = 맡았다 — ★ 급한 알림 넘기기를 멈춘다(N2). 메모 · 사진만 고친 저장은 그대로 둔다.
+  if (input.status !== existing.status) {
+    scheduleMaintenanceUrgentClose({ organizationId: session.organization.id, maintenanceId: reportId });
   }
 
   // 활동 로그(docs/product/57) — 처리 메모는 넣지 않는다.

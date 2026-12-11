@@ -1612,6 +1612,17 @@ service-role 로 읽으므로 **조직을 쿼리에 직접 건다**(`organizatio
   authenticated` + `grant execute … to service_role`. `/api/beds24/reconcile` 은 `CRON_SECRET` 또는 Vault 토큰
   (`beds24_reconcile_cron_token`) Bearer 만 받는다(공용 `src/lib/cron-token-auth.ts`, 손님 메시지 라우트와 같은 규칙). `CRON_SECRET` 이 서버에 없으면 틀린 토큰도 404(닫힌 채), 있으면 틀린 값은 403.
 
+## 2026-12-11 핫픽스 — 판매 캘린더 기록 표 읽기에 `ops_calendar.view` 더함
+
+- 새 키 `ops_calendar.view`(판매 캘린더 보기) — `capability_tiers` 어드민 · 매니저, 옛 레지스트리(`capability_policies` 개인 부여 · 막기 없음 · 운영자 통과,
+  `capability_roles` 다섯 역할)에도 등록. `has_capability` · `has_tier_capability` 는 그대로.
+- `beds24_price_jobs` · `price_change_logs` · `beds24_block_logs` 에 PERMISSIVE SELECT 정책 하나씩 더함(`to authenticated`):
+  `"sales calendar viewers can read organization price jobs|price logs|block logs"` —
+  `organization_id = any ((select public.capability_organization_ids('ops_calendar.view'))::uuid[])`. 예전 `ops admins can read …` 정책은 그대로(OR).
+  쓰기 정책 · GRANT 바꾸지 않음. 자동화 · 청소 리스트 · Beds24 크레딧 표는 `ops_admin.access` 그대로(매니저 0줄).
+- 마이그레이션 `202612161101_hotfix_ops_calendar_view.sql`(덧붙이기만 · 다시 돌려도 같음). 확인 `scripts/dev/hotfix-calview-apply-check.sql`,
+  로컬 역할 시험 `scripts/dev/hotfix-calview-role-sim.sql`(매니저 = 자기 회사 줄만 · 다른 회사 0 · 스태프 0), 되돌리기 `scripts/dev/hotfix-calview-rollback.sql`.
+
 ## 2026-09-30 판매 캘린더 작업·이력 표 — 읽기도 `ops_admin.access`
 
 마이그레이션 `202609300007_ops_logs_capability_read.sql` (운영 미적용).

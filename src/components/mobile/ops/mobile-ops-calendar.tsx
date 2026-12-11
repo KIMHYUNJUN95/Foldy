@@ -208,6 +208,7 @@ function tokyoStamp(iso: string): string {
 }
 
 export function MobileOpsCalendar({
+  canSeeSales,
   canWrite,
   copy: copyProp,
   credit,
@@ -231,6 +232,8 @@ export function MobileOpsCalendar({
    * 예약 만들기가 없고(칸 이력은 본다), 예약 시트의 수정 · 옮기기 · 취소, 이력의 되돌리기 · 지금 보내기가 없다. 서버도 같은 키로 막는다.
    */
   canWrite: boolean;
+  /** 「매출 요약」을 볼 수 있나 — 서버가 `canAccessOpsAdmin` 으로 정한다(2026-12-11 핫픽스). 없으면 칩 · 시트가 없다. */
+  canSeeSales: boolean;
   copy: Copy;
   /**
    * Beds24 크레딧 한 줄(주의 · 쉬는 중만). 서버에서 만든 JSX 를 넘기면 RSC 로 건너온 요소가 형제들 사이에서
@@ -1680,7 +1683,7 @@ export function MobileOpsCalendar({
           {copy.hsButton}
           {historyAlerts > 0 && <b>{copy.mwHistoryFailed.replace("{n}", String(historyAlerts))}</b>}
         </button>
-        {days.length > 0 && (
+        {canSeeSales && days.length > 0 && (
           <button aria-haspopup="dialog" className="mops-chip" onClick={() => setSalesOpen(true)} type="button">
             {copy.ssButton}
           </button>
@@ -2575,7 +2578,7 @@ export function MobileOpsCalendar({
       )}
 
 
-      {salesOpen && days.length > 0 && (
+      {canSeeSales && salesOpen && days.length > 0 && (
         <OpsSalesSummarySheet
           copy={copy}
           organizationId={organizationId}

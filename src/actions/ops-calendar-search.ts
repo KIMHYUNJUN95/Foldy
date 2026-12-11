@@ -9,14 +9,14 @@ import {
   matchesGuestName,
   phoneLikePattern,
 } from "@/lib/guest-search";
-import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { resolveOpsReservationPlacements, type OpsReservationPlacement } from "@/lib/ops-calendar";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
  * 어드민 상단 검색 — 고객명 · 예약번호 · 전화번호로 예약을 찾는다(2026-09-30).
  *
- * 판매 캘린더의 예약 상세 패널을 여는 것이 목적이라 같은 권한(`ops_admin.access`)을 건다.
+ * 판매 캘린더의 예약 상세 패널을 여는 것이 목적이라 같은 권한(`ops_calendar.view`, 핫픽스 2026-12-11)을 건다.
  * service-role 로 읽으므로 **조직을 직접 건다** — RLS 가 막아 주지 않는다.
  */
 
@@ -43,7 +43,7 @@ async function requireOpsReader() {
   const auth = await getAdminSessionForApi();
   if (!auth.ok) return null;
   const { session } = auth;
-  if (!canAccessOpsAdmin(session)) return null;
+  if (!canViewOpsCalendar(session)) return null;
   return session;
 }
 

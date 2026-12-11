@@ -7,7 +7,7 @@ import { filtersFromSearchParams } from "@/lib/activity-log-ui";
 import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
-import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
 import { zonedToday } from "@/lib/zoned-date";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -70,7 +70,7 @@ export default async function MobileActivityLogPage({
         loadFailed={!list.ok || !orgLocale}
         locale={locale}
         people={people}
-        salesCalendar={canAccessOpsAdmin(session)}
+        salesCalendar={canViewOpsCalendar(session)}
         statusLabels={dictionary.admin.reservationStatusLabels}
         timeZone={timeZone}
         today={zonedToday(timeZone)}

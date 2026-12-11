@@ -6,7 +6,7 @@ import { hasAdminWebAccess } from "@/config/capabilities";
 import { getDictionary } from "@/lib/i18n";
 import { getDeviceSurfaceFromHeaders } from "@/lib/mobile-device";
 import { getOnboardingState } from "@/lib/onboarding";
-import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { resolveReservationShortcut } from "@/lib/reservation-shortcut";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 
@@ -32,7 +32,7 @@ export default async function ReservationShortcutPage({ params }: { params: Prom
   const ready = state.status === "ready" && session && hasOrganizationContext(session);
 
   const result = resolveReservationShortcut({
-    canOpenCalendar: Boolean(ready && session && canAccessOpsAdmin(session) && hasAdminWebAccess(session)),
+    canOpenCalendar: Boolean(ready && session && canViewOpsCalendar(session) && hasAdminWebAccess(session)),
     reservationId: id,
     state: state.status === "unauthenticated" ? "unauthenticated" : ready ? "ready" : "onboarding",
     surface,

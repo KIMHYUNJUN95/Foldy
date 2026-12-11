@@ -5,7 +5,7 @@ import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { listActivityLogs, loadActivityPeople } from "@/lib/activity-log-query";
 import { filtersFromSearchParams } from "@/lib/activity-log-ui";
 import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
-import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
@@ -51,7 +51,7 @@ export default async function AdminActivityLogPage({
         loadFailed={!list.ok || !orgLocale}
         locale={locale}
         people={people}
-        salesCalendar={canAccessOpsAdmin(session)}
+        salesCalendar={canViewOpsCalendar(session)}
         statusLabels={dictionary.admin.reservationStatusLabels}
         // 회사 시간대를 못 읽으면 목록을 그리지 않는다(조용히 도쿄로 떨어지지 않음 — org-locale 원칙 1). "UTC" 는 빈 화면용 자리값.
         timeZone={orgLocale?.timezone ?? "UTC"}

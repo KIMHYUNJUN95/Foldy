@@ -54,7 +54,7 @@
 | 단계 | 뜻 | 권한 |
 | --- | --- | --- |
 | **어드민** | 회사 전체 책임 | 모든 키(아래 표 전부) |
-| **매니저** | 현장 운영 전부 | 아래 「매니저」 칸 31개 |
+| **매니저** | 현장 운영 전부 | 아래 「매니저」 칸 32개(핫픽스 2026-12-11 `ops_calendar.view` 포함) |
 | **스태프** | 현장 · 본인 업무 | `cleaning.work` + 본인 것(키 없이 누구나 — 본인 근태 · 연차 · 급여명세 · 요청 쓰기 등) |
 
 같은 단계면 회사 · 사람과 상관없이 권한이 완전히 같다. 사람마다 더 주거나 막는 방법은 없다(J-D10). 더 필요하면 단계를 올린다.
@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | 화면 | `admin_web.access`(대시보드) · `can_generate_report` · `bug.review`(버그 신고 검토) | `activity_log.view` · `ops_admin.access`(매출 · 가동률) |
 | 청소 · 리넨 | `cleaning.work` · `cleaning.read_all` · `cleaning.assign` · `cleaning.assign_swap` · `cleaning.force_complete` · `linen.manage` | — |
-| 예약 · 방 | `ops_calendar.write`(예약 캘린더 수정) · `room_links.access` · `property_info.edit` | `property_room_manage` |
+| 예약 · 방 | `ops_calendar.view`(판매 캘린더 보기 — 핫픽스 2026-12-11) · `ops_calendar.write`(예약 캘린더 수정) · `room_links.access` · `property_info.edit` | `property_room_manage` |
 | 요청 · 처리 | `maintenance_status_change` · `lost_found.handle` · `order_processor`(발주 처리) · `request.delete_any` | `task.manage_any` |
 | 공지 · 게시판 | `announcement.create` · `announcement.manage` · `board.manage` · `board.moderate` | `board.edit_any` · `suggestion.manage_any` |
 | 손님 | `complaint.write` · `complaint.comment` · `complaint.manage` · `guest_messages.view` · `guest_messages.reply` · `checkin.view` · `checkin.call` | `complaint.edit_any` · `guest_messages.manage` · `checkin.documents` · `checkin.manage` |
@@ -72,7 +72,7 @@
 | 회사 설정 | — | `automation.manage` · `integrations.read` · `integrations.manage` |
 | (없앰) | — | `permission.manage` — 개인 부여가 없어 쓸 데가 없다 → J6 에서 키 삭제 |
 
-- 매니저 31개 = 지금 운영 7역할 기본값에서 「매일 하는 현장 운영」 전부. 돈(급여 · 근태 고치기 · 연차) · 민감 개인정보(재류카드 · 체크인 서류) · 회사 설정 · 매출은 어드민.
+- 매니저 32개(핫픽스 2026-12-11 `ops_calendar.view` 더해 31 → 32 — J3 뒤 매니저 단계가 판매 캘린더를 못 보던 것을 되돌림, 매출 · 가동률 · 자동화는 그대로 어드민만) = 지금 운영 7역할 기본값에서 「매일 하는 현장 운영」 전부. 돈(급여 · 근태 고치기 · 연차) · 민감 개인정보(재류카드 · 체크인 서류) · 회사 설정 · 매출은 어드민.
 - `suggestion.manage_any`(제안함)는 예전 D1 에서 「대표 기본 없음 · 개인 부여로만」이었으나 개인 부여가 없어져 **어드민 기본으로**(제안함은 D11 자사 전용 기능, 기본 꺼짐).
 - 단계는 **관리 순서**도 정한다: 어드민만 어드민 · 매니저를 바꾸고, 매니저는 스태프까지(J-D3).
 - 「회사의 맨 위 한 명」(결제 · 회사 삭제 · 넘기기)은 어드민 중 한 명에 표시(J-D1).

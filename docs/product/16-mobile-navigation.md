@@ -1081,7 +1081,7 @@ Current rules:
 - **자동화** `ops-automation` → `/mobile/ops/automation`(`ops_admin.access` + 관리자 웹 역할, 2026-10-15). 매출 바로 다음(가동률 · 매출 ·
   자동화 · 판매 캘린더 · 룸 링크), 아이콘 `Zap`(데스크톱 자동화와 같다), 라벨 짧아 축약형 없음(자동화 / 自動化 / Automation).
   `MOBILE_ADMIN_WEB_ONLY_IDS` 에 넣었다. 화면 계약은 `36-automation-control.md` → 「모바일 자동화」.
-- 현재 항목: **판매 캘린더** `ops-calendar` → `/mobile/ops/calendar`(`ops_admin.access`). 데스크톱
+- 현재 항목: **판매 캘린더** `ops-calendar` → `/mobile/ops/calendar`(`ops_calendar.view` 또는 `ops_admin.access` — 2026-12-11 핫픽스, 어드민 · 매니저 단계). 데스크톱
   `/admin/ops/calendar` 의 모바일판이다 — 화면 · 입력 계약은 `33-calendar-write-features.md` → 「모바일 판매 캘린더」.
 - **룸 링크** `ops-room-links` → `/mobile/ops/room-links`(`room_links.access`, 2026-10-05). 탭 라벨 축약형 `roomLinksShort`
   (룸 링크 / リンク / Links). 화면 계약은 `35-room-links.md` → 「모바일」.

@@ -14,7 +14,7 @@ import {
 import { isActiveUnitMinStay } from "@/lib/ops-gap-detection";
 import { fetchRoomCatalogRows } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
-import { canAccessOpsAdmin, canAccessRoomLinks } from "@/lib/ops-admin";
+import { canAccessRoomLinks, canViewOpsCalendar } from "@/lib/ops-admin";
 import { buildOtaCalendarPayload, type OpsOtaCalendarPayload } from "@/lib/ops-ota-links-model";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
@@ -288,7 +288,7 @@ export async function loadRoomLinkCanonicalBuildings(organizationId: string): Pr
  */
 export async function loadOpsOtaCalendarPayload(session: AppSession): Promise<OpsOtaCalendarPayload | null> {
   // 권한 A 두 개 모두 — 페이지가 이미 판매 캘린더로 막혀 있어도 여기서 다시 본다(방어).
-  if (!canAccessOpsAdmin(session) || !canAccessRoomLinks(session)) return null;
+  if (!canViewOpsCalendar(session) || !canAccessRoomLinks(session)) return null;
   const result = await getSupabaseServiceClient()
     .from("building_listing_links")
     .select("canonical_name, listing_id, host_url")

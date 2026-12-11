@@ -16,7 +16,7 @@ vi.mock("@/lib/admin-session", () => ({
     session: { organization: { id: "org-1" }, user: { id: "user-1", name: "Tester" } },
   })),
 }));
-vi.mock("@/lib/ops-admin", () => ({ canAccessOpsAdmin: () => true, canWriteOpsCalendar: () => true }));
+vi.mock("@/lib/ops-admin", () => ({ canAccessOpsAdmin: () => true, canViewOpsCalendar: () => true, canWriteOpsCalendar: () => true }));
 vi.mock("@/app/api/ops/calendar/reads", () => ({ readRoomNames: vi.fn() }));
 vi.mock("@/lib/beds24/live-signal", () => ({ signalBeds24Change: vi.fn(async () => undefined) }));
 vi.mock("@/lib/beds24/process-webhook-booking", () => ({

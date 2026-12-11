@@ -25,7 +25,7 @@ import {
   type AdminNavGroupKey,
 } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
-import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { shouldShowOrgSwitch } from "@/lib/org-switch-view";
 
 type AdminShellProps = {
@@ -142,7 +142,7 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
             <WorldClockChip copy={dictionary.worldClock} />
             {/* 판매 캘린더 권한이 있으면 예약 검색(고객명 · 예약번호 · 전화번호 → 예약 상세 패널).
                 없으면 예전 자리 표시 입력 그대로 — 그 사람에게 열어 줄 패널이 없다. */}
-            {canAccessOpsAdmin(session) ? (
+            {canViewOpsCalendar(session) ? (
               <AdminGuestSearch
                 copy={{
                   placeholder: c.searchGuestPlaceholder,

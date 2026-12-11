@@ -5,7 +5,7 @@
  *
  * 링크는 채널 사람 누구나 누를 수 있다. 그래서 판매 캘린더 주소를 직접 주지 않고 이 문을 거친다:
  * - 로그인 안 됨 → 로그인 뒤 다시 이 링크로.
- * - 판매 캘린더 권한(`ops_admin.access` + 관리자 웹 역할) 있음 → 기기에 맞는 판매 캘린더에서 그 예약을 연다
+ * - 판매 캘린더 보기 권한(`ops_calendar.view` + 관리자 웹 역할, 핫픽스 2026-12-11) 있음 → 기기에 맞는 판매 캘린더에서 그 예약을 연다
  *   (폰 = `/mobile/ops/calendar`, 그 외 = `/admin/ops/calendar`, 둘 다 `?resv=` 를 받는다).
  * - 권한 없음 → **「권한이 없어요」 화면**. 운영 관리자 화면들은 권한이 없으면 말없이 홈으로 보내지만(32번 「진입점」),
  *   링크를 눌러 온 사람은 무엇을 열려 했는지 알고 있으므로 이유를 보여 준다(2026-10-07 사용자 요구).
@@ -26,7 +26,7 @@ export function isReservationShortcutId(value: string): boolean {
 export type ReservationShortcutInput = {
   reservationId: string;
   state: "unauthenticated" | "onboarding" | "ready";
-  /** 판매 캘린더를 열 수 있는가 — `ops_admin.access` 그리고 관리자 웹 역할(쓰기 액션이 그 역할을 다시 본다). */
+  /** 판매 캘린더를 열 수 있는가 — `ops_calendar.view`(핫픽스 2026-12-11) 그리고 관리자 웹 역할(쓰기 액션이 그 역할을 다시 본다). */
   canOpenCalendar: boolean;
   surface: "mobile" | "desktop" | "unknown";
 };

@@ -28,6 +28,27 @@ function seedRows(): Array<{ capability: string; tier: string }> {
   }));
 }
 
+/**
+ * J1 뒤 마이그레이션이 덧붙인 단계 줄(`-- >>> capability_tiers additions` 구간, on conflict do nothing).
+ * 운영 DB 의 capability_tiers = J1 시드 + 이 줄들이라, 원본(`TIER_CAPABILITIES`)과는 합친 것을 비교한다.
+ */
+const LATER_TIER_MIGRATIONS = ["supabase/migrations/202612161101_hotfix_ops_calendar_view.sql"];
+const ADD_BEGIN = "-- >>> capability_tiers additions";
+const ADD_END = "-- <<< capability_tiers additions";
+
+function laterTierRows(): Array<{ capability: string; tier: string }> {
+  return LATER_TIER_MIGRATIONS.flatMap((file) => {
+    const text = readFileSync(file, "utf8");
+    const begin = text.indexOf(ADD_BEGIN);
+    const end = text.indexOf(ADD_END);
+    if (begin < 0 || end < begin) throw new Error(`${file} 에서 ${ADD_BEGIN} 구간을 찾지 못했다`);
+    return [...text.slice(begin, end).matchAll(/\('([a-z_.]+)', '([a-z_]+)'::public\.org_tier\)/g)].map((m) => ({
+      capability: m[1],
+      tier: m[2],
+    }));
+  });
+}
+
 /** 주석을 떼고 공백을 하나로 — 모양 검사용. */
 const code = sql
   .split("\n")
@@ -36,8 +57,8 @@ const code = sql
   .replace(/\s+/g, " ")
   .toLowerCase();
 
-describe("0-J J1 capability_tiers 시드 = TIER_CAPABILITIES", () => {
-  const rows = seedRows();
+describe("0-J J1 capability_tiers 시드(+ 뒤 덧붙임) = TIER_CAPABILITIES", () => {
+  const rows = [...seedRows(), ...laterTierRows()];
 
   it("단계는 admin · manager · staff 셋뿐", () => {
     expect([...ORG_TIERS]).toEqual(["admin", "manager", "staff"]);
@@ -52,12 +73,13 @@ describe("0-J J1 capability_tiers 시드 = TIER_CAPABILITIES", () => {
     }
   });
 
-  it("개수: 어드민 = 모든 키 56 · 매니저 31 · 스태프 1", () => {
+  it("개수: 어드민 = 모든 키 57 · 매니저 32 · 스태프 1 (J1 시드 56 · 31 · 1 + 핫픽스 ops_calendar.view 어드민 · 매니저)", () => {
     expect(TIER_CAPABILITIES.admin.length).toBe(CAPABILITY_KEYS.length);
-    expect(CAPABILITY_KEYS.length).toBe(56);
-    expect(TIER_CAPABILITIES.manager.length).toBe(31);
+    expect(CAPABILITY_KEYS.length).toBe(57);
+    expect(TIER_CAPABILITIES.manager.length).toBe(32);
     expect([...TIER_CAPABILITIES.staff]).toEqual(["cleaning.work"]);
-    expect(rows.length).toBe(56 + 31 + 1);
+    expect(seedRows().length).toBe(56 + 31 + 1);
+    expect(rows.length).toBe(57 + 32 + 1);
   });
 
   it("매니저 · 스태프는 어드민의 부분집합, 어드민만의 키는 매니저에 없다", () => {
@@ -66,7 +88,7 @@ describe("0-J J1 capability_tiers 시드 = TIER_CAPABILITIES", () => {
     for (const key of ["permission.manage", "suggestion.manage_any", "payroll.view", "payroll.manage", "staff_documents.view"]) {
       expect((TIER_CAPABILITIES.manager as readonly string[]).includes(key), key).toBe(false);
     }
-    for (const key of ["bug.review", "work_conditions.manage"]) {
+    for (const key of ["bug.review", "work_conditions.manage", "ops_calendar.view"]) {
       expect((TIER_CAPABILITIES.manager as readonly string[]).includes(key), key).toBe(true);
     }
   });

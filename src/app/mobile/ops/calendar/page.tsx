@@ -14,7 +14,8 @@ import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
-import { canAccessOpsAdmin, canWriteOpsCalendar } from "@/lib/ops-admin";
+import { canViewBeds24Credit } from "@/lib/beds24/credit-access";
+import { canAccessOpsAdmin, canViewOpsCalendar, canWriteOpsCalendar } from "@/lib/ops-admin";
 import { getOpsCalendarData, OPS_CALENDAR_ROLLING_DAYS } from "@/lib/ops-calendar";
 import { scheduleOpsCalendarOpenRefresh } from "@/lib/ops-calendar-open-refresh";
 import { resolveOpsCalendarMode } from "@/lib/ops-calendar-mode-preference";
@@ -34,8 +35,9 @@ import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
  * 도메인 계약: `docs/product/33-calendar-write-features.md` → 「모바일 판매 캘린더」
  *
  * **데이터와 쓰기는 데스크톱과 같다** — 같은 `getOpsCalendarData`, 같은 서버 액션, 같은 가격 · 최소숙박 · 차단 패널.
- * 다른 것은 화면과 입력 방식(길게 눌러 끌기 · 하단 시트)뿐이다. 권한도 같은 키(`ops_admin.access`) — 없으면
- * 모바일 홈으로 보낸다(데스크톱이 대시보드로 보내는 것과 같다).
+ * 다른 것은 화면과 입력 방식(길게 눌러 끌기 · 하단 시트)뿐이다. 권한도 같은 키(`ops_calendar.view`, 핫픽스 2026-12-11 —
+ * 예전 `ops_admin.access`) — 없으면 모바일 홈으로 보낸다(데스크톱이 대시보드로 보내는 것과 같다). Beds24 크레딧 한 줄은
+ * 자동화 쪽 숫자라 `ops_admin.access`(어드민)만 — 매니저에게는 값을 읽지도 보내지도 않는다(PC 상단 게이지와 같은 답).
  */
 export const dynamic = "force-dynamic";
 
@@ -70,7 +72,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
   if (!hasOrganizationContext(session)) redirect("/mobile/unavailable");
   // 쓰기 액션이 `requireAdminSession`(관리자 웹 역할)을 거친다 — 개별 부여로 키만 받은 현장 역할이 들어와
   // 보기만 되고 저장에서 튕기지 않게 같은 두 조건으로 막는다.
-  if (!canAccessOpsAdmin(session) || !hasAdminWebAccess(session)) redirect("/mobile");
+  if (!canViewOpsCalendar(session) || !hasAdminWebAccess(session)) redirect("/mobile");
 
   const dictionary = getDictionary(session.user.preferredLanguage);
   const copy = dictionary.opsAdmin.calendar;
@@ -94,7 +96,7 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
     // 「이력」 칩의 빨간 숫자(최근 7일 전송 실패 + 멈춘 작업) — 데스크톱과 같은 셈.
     countOpsHistoryAlerts(getSupabaseServiceClient(), session.organization.id),
     // Beds24 크레딧 한 줄의 첫 값 — 우리 DB 기록만 읽는다. 실패하면 줄을 안 그린다(캘린더는 그대로 연다).
-    getBeds24CreditSnapshot(session.organization.id).catch(() => null),
+    canViewBeds24Credit(session) ? getBeds24CreditSnapshot(session.organization.id).catch(() => null) : Promise.resolve(null),
     // 「OTA 바로가기」 — 룸 링크 권한(권한 A)이 없으면 null 이라 링크 데이터가 브라우저로 가지 않는다.
     loadOpsOtaCalendarPayload(session).catch(() => null),
   ]);
@@ -134,10 +136,11 @@ export default async function MobileOpsCalendarPage({ searchParams }: { searchPa
         }}
       />
       <MobileOpsCalendar
+        canSeeSales={canAccessOpsAdmin(session)}
         canWrite={canWriteOpsCalendar(session)}
         organizationId={session.organization.id}
         copy={{ ...copy, worldClock: dictionary.worldClock }}
-        credit={{ copy: dictionary.beds24Credit, initial: credit, serverNow: renderedAt }}
+        credit={canViewBeds24Credit(session) ? { copy: dictionary.beds24Credit, initial: credit, serverNow: renderedAt } : undefined}
         days={data.days}
         historyAlerts={historyAlerts}
         ota={ota}

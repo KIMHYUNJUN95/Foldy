@@ -1089,6 +1089,23 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 로컬 시험(2026-12-10): before → 적용 → after → `scripts/dev/0j-j3e-guard-sim.sql`(끝에 rollback — 다른 회사 지점 23503 · memberships 직접 고치기 42501 · 트리거 42501 ·
 RLS) → 되돌리기 → 다시 적용, 모두 통과.
 
+## 핫픽스 판매 캘린더 보기 — `ops_calendar.view` (2026-12-11 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
+
+새 키 `ops_calendar.view`(어드민 · 매니저) + 판매 캘린더 기록 표 3개 읽기 정책(`supabase/migrations/202612161101_hotfix_ops_calendar_view.sql`, 덧붙이기만).
+**J4(`202612170101`) 보다 먼저** 적용한다. 새 앱은 이 키로 메뉴 · 문을 열므로 **마이그레이션 → 배포** 순서(반대면 매니저 화면에서 판매 캘린더가 계속 안 보이고,
+화면이 열려도 이력 · 전송 기록이 비어 보인다 — 어드민은 순서와 상관없이 그대로).
+
+1. **적용 전 확인**: `scripts/dev/hotfix-calview-apply-check.sql` 을 운영 SQL 편집기에서 돌린다(읽기만). 기대 `state = before` · `tier_rows` 빈 값 · `calendar_policies = 0` ·
+   `old_ops_admin_policies = 3` · `ops_admin_tiers = admin`. `per_org`(org8:활성 매니저 수:새로 보게 되는 수) · `gain_total` 을 사용자에게 보인다.
+2. **마이그레이션 적용**: 대시보드 SQL 편집기로 파일 그대로(한 거래 · `lock_timeout 5s`). 사용자 허락 뒤에만.
+3. **적용 후 확인**: 같은 확인을 다시. 기대 `state = after` · `tier_rows = admin,manager` · `policy_row = 1` · `role_rows = 5` · `calendar_policies = 3` ·
+   `old_ops_admin_policies = 3` · `ops_admin_tiers = admin`.
+4. **배포**(main 푸시, 사용자 컨펌 뒤). 확인: 매니저 계정 — 판매 캘린더 메뉴 보임 · 가동률 · 매출 · 전표 · 자동화 메뉴 없음 · Beds24 크레딧 없음.
+
+되돌리기(사고 때만): 앱을 먼저 이전 배포로 → `scripts/dev/hotfix-calview-rollback.sql`(새 정책 3개 · 키 줄 · 기록 줄만 지움).
+로컬 시험(2026-12-11): before → 적용 → 다시 적용(같은 결과) → after → `scripts/dev/hotfix-calview-role-sim.sql`(끝에 rollback — 매니저 = 자기 회사 줄만 ·
+다른 회사 0 · 스태프 0), 모두 통과.
+
 ## Storage
 
 Active Supabase Storage buckets:

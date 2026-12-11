@@ -26,6 +26,7 @@ const SEED_MIGRATION_PATH = "supabase/migrations/202609100001_capability_foundat
  */
 const LATER_SEEDED_KEYS: Readonly<Partial<Record<Capability, string>>> = {
   "work_conditions.manage": "supabase/migrations/202612120101_j1_org_tiers.sql",
+  "ops_calendar.view": "supabase/migrations/202612161101_hotfix_ops_calendar_view.sql",
 };
 const LATER_BEGIN = "-- >>> j1 capability registry rows";
 const LATER_END = "-- <<< j1 capability registry rows";

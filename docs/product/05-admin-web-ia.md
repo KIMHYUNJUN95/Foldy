@@ -1646,7 +1646,7 @@ Management Console" → Current Implementation Note.
 
 ## 상단 예약 검색 (2026-09-30)
 
-어드민 상단 검색창은 **판매 캘린더 권한(`ops_admin.access`)이 있으면** 예약 검색이다 — 고객명 ·
+어드민 상단 검색창은 **판매 캘린더 보기 권한(`ops_calendar.view` — 2026-12-11 핫픽스, 예전 `ops_admin.access`)이 있으면** 예약 검색이다 — 고객명 ·
 예약번호(Beds24 id · masterId · 채널 예약번호 `apiReference`) · 전화번호(`phone` · `mobile`)로 찾아
 **판매 캘린더의 예약 상세 사이드 패널**(`ops-reservation-panel.tsx`)을 연다. 권한이 없으면 예전 자리
 표시 입력 그대로다(열어 줄 패널이 없다). 「고객번호」라는 별도 개념은 데이터에 없어 전화번호·예약번호로 찾는다.

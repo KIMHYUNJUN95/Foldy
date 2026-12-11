@@ -2,6 +2,12 @@
 
 This file records important project decisions.
 
+## 2026-12-11 — 핫픽스: 판매 캘린더 보기 키 `ops_calendar.view` (사용자 방향 · pms-plan 판정 · 커밋 전 · 운영 미적용)
+
+- J3 뒤 매니저 단계(CS 2명 등)가 판매 캘린더를 못 보던 것을 되돌린다. 새 키 `ops_calendar.view` = 어드민 · 매니저 단계(매니저 31 → 32개).
+- 매니저는 판매 캘린더의 핵심 내용(가격 · 최소숙박 · 예약 금액)을 본다. 매출 · 가동률 · 전표 · 자동화 · Beds24 크레딧 · 그 화면으로 가는 링크는 `ops_admin.access`(어드민만) 그대로.
+- 운영 순서: 이 핫픽스(`202612161101`)를 **J4 보다 먼저** 적용 → 배포. 기록: `docs/product/32-ops-admin-area.md` · `docs/engineering/07-environment-setup.md` 「핫픽스 판매 캘린더 보기」 · 17f §3-1.
+
 ## 2026-12-10 — 0-J J3e: 처음 출근 시각은 지점 × 근무 유형 근무 조건, 미리 채우기 없음 (사용자 결정 · 커밋 전 · 운영 미적용)
 
 1. 어드민 · 매니저(`work_conditions.manage`)가 회사 기본 · 지점마다 현장 · 사무 처음 출근 시각을 정한다(청소 배정 설정 › 사람별 탭 「근무 조건」 표).

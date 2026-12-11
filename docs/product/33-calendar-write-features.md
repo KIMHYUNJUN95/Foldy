@@ -2165,7 +2165,7 @@ Next App Router 는 서버 액션과 `router.refresh` 를 **한 줄로 하나씩
 7.5초에야 조용해짐). 읽기 전용 조회 5개를 `GET /api/ops/calendar/{job-status|send-log|cell-history|price-conversions|recent-bookings}`
 (`src/app/api/ops/calendar/[read]/route.ts`)로 옮겨 **병렬**로 돈다. 클라이언트는 `ops-reads.ts` 의 `fetch*`.
 
-- 권한은 서버에서 같은 조건으로 본다(`route-auth.ts`): 로그인 + 활성 멤버십 + 어드민 웹 역할 + `ops_admin.access`,
+- 권한은 서버에서 같은 조건으로 본다(`route-auth.ts`): 로그인 + 활성 멤버십 + 어드민 웹 역할 + 판매 캘린더 보기(`ops_calendar.view`, 2026-12-11 핫픽스 — 예전 `ops_admin.access`),
   조직은 세션이 정한다. 쿼리 로직은 `reads.ts` 로 옮겼을 뿐 그대로다(조직 조건 · 입력 재검증 포함).
 - 차이 하나: 액션은 `auth.getUser()`(Auth 왕복, 계정 정지 `banned_until` 최신 확인)를 한 번 더 탔다. GET 은
   `getCurrentAppSession`(JWT 서명 서버 검증, `getClaims`)만 쓴다. 정지된 계정이 토큰 만료(최대 1시간)까지 이
@@ -3263,8 +3263,8 @@ ADR · RevPAR · 빈방 · 채널 표 · 건물 표 합계에 들어가지 않�
 
 - **경로**: `/mobile/ops/calendar` · 사이드 메뉴 아래쪽 **「운영 관리자」 구역**의 「판매 캘린더」(`ops-calendar`, 아이콘
   `CalendarCog`). 일반 메뉴 · 하단 탭 후보와 섞지 않는다(데스크톱 사이드바와 같은 구분, `16` 참고). 구역은
-  `ops_admin.access` 가 있을 때만 보인다. 페이지는
-  `canAccessOpsAdmin` **과** `canAccessAdminWeb` 둘 다 요구한다 — 쓰기 액션이 `requireAdminSession` 을 거치므로
+  `ops_admin.access` 가 있을 때만 보인다(판매 캘린더 항목만 `ops_calendar.view` 로도 — 2026-12-11 핫픽스). 판매 캘린더 페이지는
+  `canViewOpsCalendar`(다른 운영 페이지는 `canAccessOpsAdmin`) **과** `canAccessAdminWeb` 둘 다 요구한다 — 쓰기 액션이 `requireAdminSession` 을 거치므로
   개별 부여로 키만 받은 현장 역할이 들어와 저장에서 튕기지 않게 같은 조건으로 막는다(없으면 `/mobile`).
 - **데이터 · 쓰기는 데스크톱과 같다**: 같은 `getOpsCalendarData` · 같은 서버 액션 · 같은 가격/최소숙박/차단 패널
   (`OpsPricePanel` · `OpsMinStayPanel` · `OpsBlockPanel`). 열 때의 대기 작업 깨우기 + 낡은 창 당기기는

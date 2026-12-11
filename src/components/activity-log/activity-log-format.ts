@@ -28,7 +28,7 @@ export type ActivityView = {
   currencyCode: string | null;
   /** 예약 상태 이름(`dictionary.admin.reservationStatusLabels`). */
   statusLabels: Readonly<Record<string, string>>;
-  /** 판매 캘린더를 쓸 수 있는가(서버 `canAccessOpsAdmin`) — 예약 줄 「관리 화면 열기」 주소를 고른다(`activityRowHref`). */
+  /** 판매 캘린더를 쓸 수 있는가(서버 `canViewOpsCalendar`) — 예약 줄 「관리 화면 열기」 주소를 고른다(`activityRowHref`). */
   salesCalendar: boolean;
 };
 

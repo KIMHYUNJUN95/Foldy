@@ -210,8 +210,8 @@ describe("0-J J3 앱 판정 = 단계 표 하나", () => {
     expect(tierCan("manager", "suggestion.manage_any")).toBe(false);
   });
 
-  it("매니저 단계 = 17f §3-1 표 「매니저도」 칸 31개 그대로 · 스태프 = [cleaning.work] · 어드민 = 모든 키", () => {
-    expect(DOC_MANAGER_KEYS).toHaveLength(31);
+  it("매니저 단계 = 17f §3-1 표 「매니저도」 칸 32개 그대로(핫픽스 ops_calendar.view 포함) · 스태프 = [cleaning.work] · 어드민 = 모든 키", () => {
+    expect(DOC_MANAGER_KEYS).toHaveLength(32);
     expect([...TIER_CAPABILITIES.manager].sort()).toEqual([...DOC_MANAGER_KEYS].sort());
     expect([...TIER_CAPABILITIES.staff]).toEqual(["cleaning.work"]);
     expect([...TIER_CAPABILITIES.admin].sort()).toEqual([...CAPABILITY_KEYS].sort());

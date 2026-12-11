@@ -262,6 +262,9 @@ export const CAPABILITIES = {
    *
    * 차단은 켜지 않는다. 역할로 받는 사람이 대표·전무뿐인데 그 둘은 차단 면역이라 뺄 대상이 없다.
    *
+   * 핫픽스(2026-12-11): **판매 캘린더 화면은 이 키가 아니라 `ops_calendar.view`** 로 연다(어드민 · 매니저). 이 키는 매출 · 가동률 ·
+   * 전표 · 자동화 · Beds24 크레딧 · 대시보드 홈 운영 숫자만 — 어드민 단계만.
+   *
    * 도메인 계약: docs/product/32-ops-admin-area.md
    */
   "ops_admin.access": {
@@ -275,13 +278,29 @@ export const CAPABILITIES = {
   },
   /**
    * 판매 캘린더 **바꾸기**(2026-10-20 권한 정리 5-1) — 가격 · 최소숙박 · 차단 · 수기 예약 · 예약 수정 · 옮기기 · 취소 · 되돌리기 · 대기 가격 보내기.
-   * 보기는 `ops_admin.access`. 기본 역할이 같아(대표 · 전무) 지금과 달라지는 건 없다. 전부 서버 액션(service role · Beds24)이라 RLS 와
+   * 보기는 `ops_calendar.view`(핫픽스 2026-12-11, 예전 `ops_admin.access`). 기본 역할이 같아(대표 · 전무) 지금과 달라지는 건 없다. 전부 서버 액션(service role · Beds24)이라 RLS 와
    * 상관없어 개인 부여 · 차단을 연다(「보되 못 바꾸는 사람」 · 「가격만 맡기는 사람」). docs/product/32-ops-admin-area.md
    */
   "ops_calendar.write": {
     roles: ["owner", "senior_managing_director"],
     individualGrant: true,
     individualDeny: true,
+    asksExpiry: false,
+    platformBypass: true,
+    systemOnly: false,
+    developerOnly: false,
+  },
+  /**
+   * 판매 캘린더 **보기**(핫픽스 2026-12-11) — PC `/admin/ops/calendar` · 모바일 `/mobile/ops/calendar` 와 그 화면이 읽는 데이터
+   * (격자 · 예약 상세 · 가격 · 이력 · 검색 · OTA 바로가기)만 연다. 매출 · 가동률 · 전표 · 자동화 · Beds24 크레딧은 그대로
+   * `ops_admin.access`(어드민만). 바꾸기는 여기에 더해 `ops_calendar.write`. 단계 표에서 어드민 · 매니저(J3 뒤 매니저 단계 CS 가
+   * 판매 캘린더를 못 보게 된 것을 되돌림). 역할 기본값은 §4 옮김 규칙의 어드민 · 매니저 역할, 개인 부여 · 막기 없음(J-D10).
+   * DB 시드는 `202612161101_hotfix_ops_calendar_view.sql`. docs/product/32-ops-admin-area.md
+   */
+  "ops_calendar.view": {
+    roles: ["owner", "senior_managing_director", "office_admin", "cs_staff", "field_manager"],
+    individualGrant: false,
+    individualDeny: false,
     asksExpiry: false,
     platformBypass: true,
     systemOnly: false,
@@ -845,7 +864,7 @@ export const CAPABILITY_KEYS = Object.keys(CAPABILITIES) as Capability[];
 export const ORG_TIERS = ["admin", "manager", "staff"] as const;
 export type OrgTier = (typeof ORG_TIERS)[number];
 
-/** 매니저 단계 — 17f §3-1 「매니저도」 칸 + 표에서 빠졌던 `bug.review`(pms-plan 2026-12-10) = 31개. */
+/** 매니저 단계 — 17f §3-1 「매니저도」 칸 + 표에서 빠졌던 `bug.review`(pms-plan 2026-12-10) = 31개, 핫픽스 `ops_calendar.view`(2026-12-11) = 32개. */
 const MANAGER_TIER_CAPABILITIES = [
   // 화면
   "admin_web.access",
@@ -859,6 +878,7 @@ const MANAGER_TIER_CAPABILITIES = [
   "cleaning.force_complete",
   "linen.manage",
   // 예약 · 방
+  "ops_calendar.view",
   "ops_calendar.write",
   "room_links.access",
   "property_info.edit",
@@ -891,7 +911,7 @@ const MANAGER_TIER_CAPABILITIES = [
 /**
  * **단계 → 권한 키**(0-J J1 · J-D10) — DB `capability_tiers` 시드와 정확히 같아야 한다(`j1-capability-tiers.test.ts` 가 마이그레이션을
  * 읽어 비교). 어드민 = 모든 키(`permission.manage` · `suggestion.manage_any` 포함 — permission.manage 는 J6 에서 키째 삭제),
- * 매니저 = 31개, 스태프 = `cleaning.work`(본인 것은 키 없이 누구나). 사람마다 더하거나 빼는 방법은 없다.
+ * 매니저 = 32개(핫픽스 `ops_calendar.view` 포함 — DB 는 J1 시드 + `202612161101` 덧붙임), 스태프 = `cleaning.work`(본인 것은 키 없이 누구나). 사람마다 더하거나 빼는 방법은 없다.
  *
  * J3(2026-12-10)부터 판정(`has_capability` · `capabilityAllowed`)이 이 표를 본다. RLS 정책의 역할 직접 보기를 바꾸는 건 J4.
  */

@@ -1,7 +1,7 @@
 "use server";
 
 import { getAdminSessionForApi } from "@/lib/admin-session";
-import { canAccessOpsAdmin, canAccessRoomLinks } from "@/lib/ops-admin";
+import { canAccessRoomLinks, canViewOpsCalendar } from "@/lib/ops-admin";
 import {
   type BookingHostPasteError,
   bookingHostSaveError,
@@ -21,7 +21,7 @@ import type { AppSession } from "@/lib/session";
  *
  * 도메인 계약: docs/product/35-room-links.md → 「판매 캘린더 OTA 바로가기」 · 권한: docs/engineering/05-rls-permissions.md
  *
- * **권한 A** — 판매 캘린더(`ops_admin.access`) **그리고** 룸 링크(`room_links.access`). 둘 중 하나라도 없으면 `forbidden`
+ * **권한 A** — 판매 캘린더(`ops_calendar.view`, 핫픽스 2026-12-11 — 예전 `ops_admin.access`) **그리고** 룸 링크(`room_links.access`). 둘 중 하나라도 없으면 `forbidden`
  * (화면을 옮기지 않는다 — 공용 액션 규칙). 부를 때마다 다시 보고, 읽기 · 쓰기 모두 세션 조직의 것만 다룬다.
  * 행 키는 서버가 이 회사 룸 링크 목록에서 다시 찾는다 — 화면이 보낸 유닛 id 는 받지 않는다.
  */
@@ -29,7 +29,7 @@ async function requireOtaLinkSession(): Promise<AppSession | null> {
   const auth = await getAdminSessionForApi();
   if (!auth.ok) return null;
   const { session } = auth;
-  if (!canAccessOpsAdmin(session) || !canAccessRoomLinks(session)) return null;
+  if (!canViewOpsCalendar(session) || !canAccessRoomLinks(session)) return null;
   return session;
 }
 

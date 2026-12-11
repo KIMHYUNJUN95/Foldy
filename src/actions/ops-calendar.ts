@@ -56,7 +56,7 @@ import {
 } from "@/lib/beds24/block-write";
 import { groupSelectionIntoRanges } from "@/lib/ops-calendar-selection";
 import { parsePropertyParam } from "@/lib/ops-calendar-properties";
-import { canAccessOpsAdmin, canWriteOpsCalendar } from "@/lib/ops-admin";
+import { canAccessOpsAdmin, canViewOpsCalendar, canWriteOpsCalendar } from "@/lib/ops-admin";
 import { getOpsSalesSummary } from "@/lib/ops-sales-summary-server";
 import type { OpsSalesSummary } from "@/lib/ops-sales-summary";
 import type { SalesYoyPrevious } from "@/lib/ops-sales-yoy";
@@ -208,13 +208,13 @@ function isValidAdjustmentInput(input: unknown): input is AdjustmentInput {
   return false;
 }
 
-/** 보기(읽기) — 운영 관리자 영역에 들어올 수 있으면 된다(`ops_admin.access`). */
+/** 보기(읽기) — 판매 캘린더를 볼 수 있으면 된다(`ops_calendar.view`, 핫픽스 2026-12-11 — 예전 `ops_admin.access`). */
 async function requireOpsReader() {
   // 화면을 옮기지 않고 「권한 없음」만 돌려준다 — 모바일 판매 캘린더 · 자동화도 같은 액션을 부른다.
   const auth = await getAdminSessionForApi();
   if (!auth.ok) return null;
   const { session } = auth;
-  if (!canAccessOpsAdmin(session)) return null;
+  if (!canViewOpsCalendar(session)) return null;
   return session;
 }
 
@@ -2704,6 +2704,9 @@ export type OpsSalesSummaryResult =
  * 창은 격자가 보고 있는 첫날과 일수로 받는다. 30일이면 30일 뷰, 아니면 그 달(월간 뷰 — 첫날이 1일이어야
  * 한다). 서버가 창을 **다시 계산해** 받은 값과 맞지 않으면 거절한다 — 임의 범위를 읽는 통로가 아니다.
  * 식은 `src/lib/ops-sales-summary.ts`(저쪽 건물 캘린더 그대로 — 34번 문서).
+ *
+ * 매출 · 수수료 · 가동률 · ADR 숫자라 판매 캘린더 보기(`ops_calendar.view`)만으로는 안 된다 — `ops_admin.access` 가 있어야
+ * 한다(2026-12-11 핫픽스). 화면도 같은 판정(`canSeeSales`)으로 버튼 · 미리 부르기를 숨긴다.
  */
 export async function loadOpsSalesSummary(args: {
   start: string;
@@ -2711,7 +2714,7 @@ export async function loadOpsSalesSummary(args: {
   properties?: readonly string[] | null;
 }): Promise<OpsSalesSummaryResult> {
   const session = await requireOpsReader();
-  if (!session) return { error: "forbidden", ok: false };
+  if (!session || !canAccessOpsAdmin(session)) return { error: "forbidden", ok: false };
   const start = typeof args.start === "string" ? args.start : "";
   const days = typeof args.days === "number" && Number.isInteger(args.days) ? args.days : 0;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || days < 1 || days > 31) return { error: "bad_window", ok: false };

@@ -6181,7 +6181,8 @@ const FALLBACK_DICTIONARY = {
           "guest_messages.view": "See the guest message inbox and conversations from Airbnb, Booking.com and other channels. They can’t reply.",
           "guest_messages.reply": "Reply to guests, leave internal notes, and mark conversations as done or later. Direct bookings can’t be replied to.",
           "guest_messages.manage": "Manage auto-message rules, saved replies, response targets, and Beds24 usage and inbound status.",
-          "ops_admin.access": "See the sales calendar, occupancy, revenue, ledger and automation screens (PC and app). Changing prices also needs “Sales calendar — make changes”.",
+          "ops_admin.access": "See the occupancy, revenue, ledger and automation screens (PC and app). The sales calendar has its own permission, “Sales calendar — view”.",
+          "ops_calendar.view": "See the sales calendar (PC and app): bookings, prices, minimum stay and change history. Changing them also needs “Sales calendar — make changes”.",
           "ops_calendar.write": "On the sales calendar: change prices, minimum stay, blocks and manual bookings, and edit, move or cancel reservations. Changes go straight to Airbnb and Booking.com.",
           "room_links.access": "See, connect and edit each room’s Airbnb and Booking.com listing links.",
           "automation.manage": "Turn Slack auto-sends (cleaning roster, alerts, etc.) on or off, change the time, channel and language, and send right now.",
@@ -6351,8 +6352,12 @@ const FALLBACK_DICTIONARY = {
             desc: "Open the user management screen and change roles",
           },
           "ops_admin.access": {
-            label: "Revenue Ops — sales calendar",
-            desc: "Sales calendar, occupancy, revenue, ledger and automation (prices go out to Airbnb / Booking.com)",
+            label: "Revenue Ops — revenue · occupancy",
+            desc: "Occupancy, revenue, ledger and automation",
+          },
+          "ops_calendar.view": {
+            label: "Sales calendar — view",
+            desc: "See bookings, prices, min stay and history on the sales calendar",
           },
           "room_links.access": {
             label: "Room links",
@@ -17481,7 +17486,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "guest_messages.view": "Airbnb · Booking.com 같은 손님 메시지함과 대화를 봐요. 답장은 못 해요.",
             "guest_messages.reply": "손님에게 답장하고, 내부 메모를 남기고, 대화를 「처리 끝」 · 「나중에」로 바꿔요. 직접 예약에는 답장할 수 없어요.",
             "guest_messages.manage": "자동 안내 규칙 · 정해 둔 문구 · 응답 목표 시간 · Beds24 사용량과 받는 통로 상태를 관리해요.",
-            "ops_admin.access": "판매 캘린더 · 가동률 · 매출 · 전표 · 자동화 화면을 봐요(PC · 앱). 가격을 바꾸려면 「판매 캘린더 — 바꾸기」도 필요해요.",
+            "ops_admin.access": "가동률 · 매출 · 전표 · 자동화 화면을 봐요(PC · 앱). 판매 캘린더는 따로 「판매 캘린더 — 보기」 권한이에요.",
+            "ops_calendar.view": "판매 캘린더(PC · 앱)에서 예약 · 가격 · 최소 숙박 · 바꾼 기록을 봐요. 바꾸려면 「판매 캘린더 — 바꾸기」도 필요해요.",
             "ops_calendar.write": "판매 캘린더에서 가격 · 최소 숙박 · 방 막기 · 수기 예약, 예약 수정 · 옮기기 · 취소를 해요. 바꾼 내용은 Airbnb · Booking.com 에 바로 나가요.",
             "room_links.access": "객실별 Airbnb · Booking.com 리스팅 링크를 보고 연결 · 편집해요.",
             "automation.manage": "Slack 자동 발송(청소 명단 · 알림 등)을 켜고 끄고, 보낼 시각 · 받는 곳 · 언어를 바꾸고, 지금 바로 보내요.",
@@ -17651,8 +17657,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
               desc: "사용자 관리 화면 접근 · 역할 변경",
             },
             "ops_admin.access": {
-              label: "운영 관리자 — 판매 캘린더",
-              desc: "판매 캘린더 · 가동률 · 매출 · 전표 · 자동화 (가격이 Airbnb · Booking.com 에 그대로 나감)",
+              label: "운영 관리자 — 매출 · 가동률",
+              desc: "가동률 · 매출 · 전표 · 자동화",
+            },
+            "ops_calendar.view": {
+              label: "판매 캘린더 — 보기",
+              desc: "판매 캘린더의 예약 · 가격 · 최소숙박 · 기록 보기",
             },
             "room_links.access": {
               label: "룸 링크",
@@ -28641,7 +28651,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
             "guest_messages.view": "Airbnb · Booking.com などのゲストメッセージ受信箱と会話を見ます。返信はできません。",
             "guest_messages.reply": "ゲストに返信し、内部メモを残し、会話を「対応済み」「あとで」にします。直接予約には返信できません。",
             "guest_messages.manage": "自動案内のルール、定型文、応答目標時間、Beds24 の使用量と受信の状態を管理します。",
-            "ops_admin.access": "販売カレンダー・稼働率・売上・伝票・自動化の画面を見ます（PC・アプリ）。価格を変えるには「販売カレンダー — 変更」も必要です。",
+            "ops_admin.access": "稼働率・売上・伝票・自動化の画面を見ます（PC・アプリ）。販売カレンダーは別の「販売カレンダー — 閲覧」権限です。",
+            "ops_calendar.view": "販売カレンダー（PC・アプリ）で予約・価格・最低泊数・変更履歴を見ます。変えるには「販売カレンダー — 変更」も必要です。",
             "ops_calendar.write": "販売カレンダーで価格・最低泊数・ブロック・手入力予約、予約の修正・移動・取消をします。変更は Airbnb・Booking.com にすぐ反映されます。",
             "room_links.access": "客室ごとの Airbnb・Booking.com のリスティングリンクを見て、連結・編集します。",
             "automation.manage": "Slack の自動送信（清掃名簿・通知など）をオン・オフし、送信時刻・送り先・言語を変え、今すぐ送ります。",
@@ -28811,8 +28822,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
               desc: "ユーザー管理画面へのアクセス · ロール変更",
             },
             "ops_admin.access": {
-              label: "運営管理者 — 販売カレンダー",
-              desc: "販売カレンダー · 稼働率 · 売上 · 伝票 · 自動化(料金は Airbnb · Booking.com にそのまま反映)",
+              label: "運営管理者 — 売上・稼働率",
+              desc: "稼働率 · 売上 · 伝票 · 自動化",
+            },
+            "ops_calendar.view": {
+              label: "販売カレンダー — 閲覧",
+              desc: "販売カレンダーの予約・料金・最低泊数・履歴を見る",
             },
             "room_links.access": {
               label: "ルームリンク",

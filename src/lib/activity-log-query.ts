@@ -27,7 +27,7 @@ import {
 import { getDictionary, type Dictionary } from "@/lib/i18n";
 import { getOrgLocale } from "@/lib/org-locale";
 import { toOriginalReservationId } from "@/lib/beds24/reservation-id";
-import { canAccessOpsAdmin } from "@/lib/ops-admin";
+import { canViewOpsCalendar } from "@/lib/ops-admin";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
@@ -237,14 +237,14 @@ export function pickReservationLinkId(
 
 /**
  * 옛 예약 줄(target_id 없음)에 `link_target_id` 를 붙인다 — 한 번의 조회, 같은 회사만. 실패하면 줄은 그대로.
- * 링크는 판매 캘린더(`ops_admin.access`)로만 가므로 그 권한이 없으면 찾지 않는다.
+ * 링크는 판매 캘린더(`ops_calendar.view`, 핫픽스 2026-12-11)로만 가므로 그 권한이 없으면 찾지 않는다.
  */
 async function withReservationLinks(
   session: AppSession,
   rows: ActivityLogRow[],
   options: { always?: boolean } = {},
 ): Promise<ActivityLogRow[]> {
-  if (!options.always && !canAccessOpsAdmin(session)) return rows;
+  if (!options.always && !canViewOpsCalendar(session)) return rows;
   const organizationId = session.organization.id;
   const originals = new Set<string>();
   for (const row of rows) {

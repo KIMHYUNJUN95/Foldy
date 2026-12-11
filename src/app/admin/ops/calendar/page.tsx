@@ -17,14 +17,14 @@ import { scheduleOpsCalendarOpenRefresh } from "@/lib/ops-calendar-open-refresh"
 import { resolveOpsCalendarMode } from "@/lib/ops-calendar-mode-preference";
 import { resolveOpsCalendarStatusFilter } from "@/lib/ops-calendar-status-filter-preference";
 import { serializeOpsStatusFilter } from "@/lib/ops-calendar-status-filter";
-import { canWriteOpsCalendar, opsNavId } from "@/lib/ops-admin";
+import { canAccessOpsAdmin, canWriteOpsCalendar, opsNavId } from "@/lib/ops-admin";
 import { isOpsRatesStale, opsRatesSyncedLabel } from "@/lib/ops-rates-freshness";
 import {
   buildOpsCalendarHref,
   parsePropertyParam,
   togglePropertySelection,
 } from "@/lib/ops-calendar-properties";
-import { requireOpsAdminPage } from "../ops-page-session";
+import { requireOpsCalendarPage } from "../ops-page-session";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
@@ -74,7 +74,7 @@ export default async function OpsCalendarPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const session = await requireOpsAdminPage("calendar");
+  const session = await requireOpsCalendarPage();
   const params = await searchParams;
   const dictionary = getDictionary(session.user.preferredLanguage);
   const copy = dictionary.opsAdmin.calendar;
@@ -189,6 +189,7 @@ export default async function OpsCalendarPage({
         {/* 격자에는 **행 단위** 데이터만 간다(`ops-calendar-rows.ts`) — 칸 이력 목록과 가격 개입 판정은
             격자가 필요할 때 서버 액션으로 따로 받는다(2026-09-30 속도). */}
         <OpsCalendarGrid
+          canSeeSales={canAccessOpsAdmin(session)}
           canWrite={canWriteOpsCalendar(session)}
           organizationId={session.organization.id}
           copy={{ ...copy, worldClock: dictionary.worldClock }}

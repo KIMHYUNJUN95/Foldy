@@ -857,6 +857,7 @@ function monthLabelOf(year: number, month: number, withYear: boolean, localeTag:
 }
 
 export function OpsCalendarGrid({
+  canSeeSales,
   canWrite,
   copy: copyProp,
   days: daysProp,
@@ -881,6 +882,11 @@ export function OpsCalendarGrid({
    * 예약 만들기, 막대 꾹 끌어 옮기기, 예약 패널의 수정 · 옮기기 · 취소, 이력의 되돌리기 · 지금 보내기가 없다. 서버 액션도 같은 키로 막는다.
    */
   canWrite: boolean;
+  /**
+   * 「매출 요약」(매출 · 수수료 · 가동률 · ADR)을 볼 수 있나 — 서버가 `canAccessOpsAdmin` 으로 정한다(2026-12-11 핫픽스).
+   * 없으면 버튼도, 올리기 · 포커스 미리 부르기도 없다. 액션도 같은 키로 막는다.
+   */
+  canSeeSales: boolean;
   copy: Copy;
   /** 요금이 하나라도 들어왔나. 없으면 격자 위에 안내 한 줄. */
   hasRates: boolean;
@@ -2500,7 +2506,7 @@ export function OpsCalendarGrid({
         .join("·")
     : null;
   const prefetchSales = () =>
-    days.length > 0 ? void prefetchSalesSummary(rows, { days: days.length, properties, start: days[0].date }) : undefined;
+    canSeeSales && days.length > 0 ? void prefetchSalesSummary(rows, { days: days.length, properties, start: days[0].date }) : undefined;
 
   return (
     /*
@@ -2675,7 +2681,7 @@ export function OpsCalendarGrid({
                     )}
                   </button>
                   {/* 매출 요약 — 보고 있는 기간 · 건물의 매출 · 수수료 · 가동률 · ADR · 빈방(가운데 모달). */}
-                  {days.length > 0 && (
+                  {canSeeSales && days.length > 0 && (
                     <button
                       aria-haspopup="dialog"
                       className="scw-tb is-panel"
@@ -3213,7 +3219,7 @@ export function OpsCalendarGrid({
         })()}
 
       {historyOpen && <OpsHistoryPanel canWrite={canWrite} copy={copy} onClose={() => setHistoryOpen(false)} />}
-      {salesOpen && days.length > 0 && (
+      {canSeeSales && salesOpen && days.length > 0 && (
         <OpsSalesSummaryModal
           copy={copy}
           organizationId={organizationId}

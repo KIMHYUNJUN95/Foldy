@@ -79,12 +79,35 @@ ops_admin.access   ← 이 키 하나가 영역 전체를 연다
 `ops_admin.access` 와 같은 어드민라 **지금 쓰는 사람에게는 달라지는 게 없다** — 나중에 「보기만 할 사람」에게 영역을 열어도 채널로 바로
 나가는 쓰기는 잠겨 있게 하려는 것. 없으면 판매 캘린더가 보기 전용(PC: 「수기 예약」 · 「가격 수정」 단추 · 빈칸 `+` · 막대 끌기 · 예약 패널의
 수정/옮기기/취소 · 이력의 되돌리기/지금 보내기가 없다. 모바일: 칸을 골라도 가격 · 최소숙박 · 차단 · 예약 만들기 없이 칸 이력만, 예약 시트 단추 없음).
-읽기(상세 · 이력 · 빈방 · 매출 요약)는 `ops_admin.access` 그대로. 개인 부여 · 차단 가능(「보되 못 바꾸는 사람」).
+읽기(상세 · 이력 · 빈방)는 판매 캘린더 보기 `ops_calendar.view`(또는 `ops_admin.access`), 「매출 요약」(매출 · 수수료 · 가동률 · ADR · 빈방)은
+`ops_admin.access` 만(2026-12-11 핫픽스 — 아래). 개인 부여 · 차단은 J3 부터 없다(권한 = 단계).
 
 ```
 ops_admin.access     ← 영역에 들어오기 · 보기
 ops_calendar.write   ← 판매 캘린더 바꾸기 (기본 어드민)
 ```
+
+**2026-12-11 핫픽스 — 판매 캘린더 「보기」를 뗐다(`ops_calendar.view`, pms-plan 판정 · 사용자 승인).** J3(권한 = 단계) 뒤 매니저 단계는
+`ops_calendar.write` 는 있는데 판매 캘린더를 못 봤다(보기가 `ops_admin.access` = 어드민 단계만). 그래서 판매 캘린더만 새 키로 연다.
+
+```
+ops_calendar.view    ← 판매 캘린더 보기 (어드민 · 매니저 단계)
+ops_calendar.write   ← 판매 캘린더 바꾸기 (어드민 · 매니저 단계) — 보기도 있어야 한다
+ops_admin.access     ← 가동률 · 매출 · 전표 · 자동화 · Beds24 크레딧 · 대시보드 홈 운영 숫자 (어드민 단계만)
+```
+
+- 매니저가 보는 것: 판매 캘린더 격자 · 예약 상세(금액 포함) · 가격 · 최소숙박 · 차단 · 이력 · 예약 검색 · OTA 바로가기(룸 링크 키도 있을 때) ·
+  「판매 캘린더에서 열기」 링크(`/go/reservation/[id]` · 전체 로그 예약 줄). 바꾸기는 `ops_calendar.write` 그대로.
+- 매니저가 못 보는 것: 가동률 · 매출 · 전표 · 자동화 화면과 메뉴 · Beds24 크레딧(PC 상단 게이지 · 모바일 캘린더 한 줄 — 값을 읽지도 보내지도 않는다) ·
+  대시보드 홈 운영 숫자 · 전체 로그 상세의 금액(그대로 `ops_admin.access`) · **판매 캘린더 안 「매출 요약」**(매출 · 수수료 · 가동률 · ADR · 빈방 —
+  액션 `loadOpsSalesSummary` 가 `ops_admin.access` 없으면 forbidden, 화면은 서버가 준 `canSeeSales`(= `canAccessOpsAdmin`) 가 거짓이면
+  PC 버튼 · 올리기/포커스 미리 부르기 · 모달, 모바일 칩 · 시트가 없다).
+- 앱 판정: `canViewOpsCalendar(session)` = `ops_calendar.view` 또는 `ops_admin.access`(`src/lib/ops-admin.ts`). 쓰기 `canWriteOpsCalendar` = 보기 + `ops_calendar.write`.
+  → 매니저 단계는 설정 › 판매 캘린더 탭(건물 · 방 규칙, `ops_calendar.write`)도 연다.
+- 문 · 읽기: PC `requireOpsCalendarPage()` · 모바일 페이지 · `/api/ops/calendar/*` 읽기 라우트(`getOpsReadSession`) · 보기 액션 `requireOpsReader` · 예약 검색 ·
+  OTA 바로가기 액션 · `loadOpsOtaCalendarPayload`.
+- RLS: 판매 캘린더가 사용자 세션으로 읽는 기록 표 3개(`beds24_price_jobs` · `price_change_logs` · `beds24_block_logs`)에 `ops_calendar.view` 읽기 정책을 더했다
+  (예전 `ops_admin.access` 정책은 그대로 — 둘은 OR). 마이그레이션 `202612161101_hotfix_ops_calendar_view.sql`, 운영 순서는 07 「핫픽스 판매 캘린더 보기」.
 
 > **나중에 쪼개야 하면 쪼갤 수 있다.** 권한 체계가 이미 그렇게 설계돼 있다
 > (역할 기반 + 개인 지정 부여/차단). 키를 추가하고 정책에 등록하면 된다 —

@@ -103,7 +103,7 @@ const mobileNavCalendar = {
   icon: CalendarCheck2,
 } as const satisfies NavigationItem;
 
-// 판매 캘린더(운영 관리자) — `ops_admin.access` 보유자에게만 보인다. 데스크톱 `/admin/ops/calendar` 의 모바일판.
+// 판매 캘린더 — `ops_calendar.view`(어드민 · 매니저, 핫픽스 2026-12-11) 보유자에게만 보인다. 데스크톱 `/admin/ops/calendar` 의 모바일판.
 // docs/product/33-calendar-write-features.md → 「모바일 판매 캘린더」 참고.
 const mobileNavOpsCalendar = {
   id: "ops-calendar",
@@ -111,7 +111,8 @@ const mobileNavOpsCalendar = {
   shortLabel: localizedNavigationLabels.mobile.opsCalendarShort,
   href: "/mobile/ops/calendar",
   icon: CalendarCog,
-  capability: "ops_admin.access",
+  capability: "ops_calendar.view",
+  orCapabilities: ["ops_admin.access"],
 } as const satisfies NavigationItem;
 
 // 룸 링크(운영 관리자 구역) — `room_links.access` 보유자에게만. 데스크톱 `/admin/settings/properties/room-links`(설정 › 숙소 정보 › 방 링크) 의 모바일판(보기 · 열기 ·
@@ -791,10 +792,12 @@ export const adminNavigation = [
   // 캘린더 안의 탭이 아니다 — 캘린더는 파는 곳이고 지표는 본 결과라 하는 일도 위험도 다르다
   // (docs/product/32-ops-admin-area.md → 「지표를 캘린더 안에 넣지 않는다」).
   //
-  // 전부 같은 키 하나(`ops_admin.access`)로 열린다. 권한이 없으면 메뉴가 통째로 안 보인다.
+  // 판매 캘린더만 `ops_calendar.view`(어드민 · 매니저, 핫픽스 2026-12-11), 나머지 넷은 `ops_admin.access`(어드민만).
+  // 매니저는 판매 캘린더 하나만 본다.
   {
     id: "ops-calendar",
-    capability: "ops_admin.access",
+    capability: "ops_calendar.view",
+    orCapabilities: ["ops_admin.access"],
     label: localizedNavigationLabels.admin.opsCalendar,
     href: "/admin/ops/calendar",
     icon: CalendarCog,

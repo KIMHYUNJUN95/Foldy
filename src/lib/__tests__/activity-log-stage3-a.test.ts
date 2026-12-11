@@ -37,7 +37,7 @@ vi.mock("@/lib/admin-session", () => ({
   getAdminSessionForApi: async () => ({ ok: true, session }),
   requireAdminSession: async () => session,
 }));
-vi.mock("@/lib/ops-admin", () => ({ canAccessOpsAdmin: () => true, canAccessRoomLinks: () => true }));
+vi.mock("@/lib/ops-admin", () => ({ canAccessOpsAdmin: () => true, canViewOpsCalendar: () => true, canAccessRoomLinks: () => true }));
 vi.mock("@/lib/room-links", () => ({
   loadBeds24RoomLinkNames: async () => new Map(),
   loadRoomLinkCanonicalBuildings: async () => new Set<string>(),

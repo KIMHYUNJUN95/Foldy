@@ -103,7 +103,7 @@ const ACTIVITY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  * 자세히의 「관리 화면 열기」 주소 — 줄 하나 기준.
  * 예약 줄은 보는 사람이 판매 캘린더(`ops_admin.access`)를 쓸 수 있으면 판매 캘린더로, 예약 id(uuid)가 있으면 `?resv=` 로
  * 그 예약 옆 패널까지 연다(`target_id` 가 없는 옛 줄 — Beds24 취소 — 은 서버가 읽을 때 찾은 `link_target_id`). 판매 캘린더를 못 쓰면 지금처럼 예약 캘린더. 다른 기능은 `activityFeatureHref` 그대로.
- * `salesCalendar` 는 서버가 `canAccessOpsAdmin(session)` 으로 정해 내려준다 — 화면에서 정하지 않는다.
+ * `salesCalendar` 는 서버가 `canViewOpsCalendar(session)` 으로 정해 내려준다 — 화면에서 정하지 않는다.
  */
 export function activityRowHref(
   row: { feature: ActivityFeature; target_id: string | null; link_target_id?: string | null },

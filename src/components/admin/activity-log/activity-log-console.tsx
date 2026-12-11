@@ -42,7 +42,7 @@ export type ActivityLogConsoleProps = {
   currencyCode: string | null;
   /** 예약 상태 이름(`dictionary.admin.reservationStatusLabels`). */
   statusLabels: Readonly<Record<string, string>>;
-  /** 판매 캘린더를 쓸 수 있는가 — 서버가 `canAccessOpsAdmin(session)` 으로 정한다. 예약 줄 「관리 화면 열기」가 판매 캘린더 패널로. */
+  /** 판매 캘린더를 쓸 수 있는가 — 서버가 `canViewOpsCalendar(session)` 으로 정한다. 예약 줄 「관리 화면 열기」가 판매 캘린더 패널로. */
   salesCalendar: boolean;
 };
 

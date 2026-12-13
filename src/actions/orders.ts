@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { scheduleOrderRejectedNotification } from "@/lib/notifications/sources/orders";
 import { canProcessOrders } from "@/lib/order-permissions";
 import {
   createOrderDeliveryUpdatedNotification,
@@ -267,6 +268,14 @@ export async function updateOrderRequestStatus(
       });
     }
     revalidatePath("/mobile/notifications");
+  }
+  if (input.targetStatus === "closed") {
+    // 요청한 사람에게 반려 알림(N3, 대시보드 `rejectOrder` 와 같은 사건). 상태 조건 쓰기라 두 쪽이 겹쳐도 한 번만 성공한다.
+    scheduleOrderRejectedNotification({
+      organizationId: session.organization.id,
+      orderId: input.orderId,
+      rejecterUserId: session.user.id,
+    });
   }
 
   // 승인 · 주문 · 거절 모두 두 화면을 다시 그린다(2026-11-10 — 예전엔 주문 처리 때만 알림 화면을 재검증하고, 승인 · 거절 뒤엔

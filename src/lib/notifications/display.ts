@@ -19,6 +19,7 @@ import {
   type NotificationRow,
   type NotificationType,
 } from "@/lib/notifications/types";
+import { eventNotificationText } from "@/lib/notifications/event-display";
 import { EMPTY_BUILDING_CATALOG, EMPTY_BUILDING_NAMES, type BuildingCatalog, type BuildingNames } from "@/lib/buildings/catalog-model";
 
 const BUG_STATUSES: readonly string[] = ["submitted", "reviewing", "fixed", "closed"];
@@ -104,6 +105,12 @@ export function getNotificationDisplay(
   const dictionary = getDictionary(locale);
   const copy = dictionary.mobile.notifications;
   const statusLabels = dictionary.mobile.orderStatusLabels;
+
+  // N3 새 사건 — 저장 종류와 상관없이 `payload.eventKey` 로 먼저 본다.
+  const event = eventNotificationText(notification.payload, locale, buildings.names);
+  if (event) {
+    return { title: event.title, body: event.body, statusLabel: event.source, kindLabel: event.source, locationLabel: event.locationLabel };
+  }
 
   if (notification.type === "order_processed" && isOrderProcessedPayload(notification.payload)) {
     const payload = notification.payload;

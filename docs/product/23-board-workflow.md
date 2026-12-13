@@ -768,6 +768,8 @@ App Store(1.2) · Google Play(UGC 정책)는 사용자 작성 콘텐츠가 있�
   조직 · 대상 존재 · 작성자 · 처리 권한을 모두 서버에서 검사한다.
 - 문구: `dictionary.board.*`(report* · reason* · block* · reports*), `dictionary.accountProfile.blockedUsers*` · `unblock` — ko/ja/en.
 
+- 알림(N3, 2026-12-13): 신고 → `board.moderate` 권한자에게 `board.reported`(신고한 사람 빼고, 같은 사람 · 같은 대상은 한 번, 대시보드 `/admin/board-reports`) — `src/lib/notifications/sources/board-report.ts` (커밋 전 · 운영 미적용 — 저장 종류(enum)는 마이그레이션 `202612230101` 에 들어 있다. 그 마이그레이션 적용 → 코드 배포 순서, 24 N3 줄 참고).
+
 ## 12-D. 화이트 리디자인 — 모바일 (2026-10-15)
 
 시안: 「R · 게시판」 Board-Phone · Board-Fold · Board-Tablet · BoardPost-Phone · BoardReport-Phone · BoardNew-Phone · BoardReports-Phone.

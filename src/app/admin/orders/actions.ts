@@ -28,6 +28,7 @@ import type { AppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database, Json } from "@/types/database";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { scheduleOrderRejectedNotification } from "@/lib/notifications/sources/orders";
 
 // 주문·비품 Excel / PDF 내보내기. 2026-07-14 에 예전 CSV 다운로드를 대체했다 — 클라이언트는
 // 현재 필터 값만 보내고 이 액션이 서버에서 목록을 다시 조회하므로, 파일은 항상
@@ -272,6 +273,11 @@ export async function rejectOrder(input: {
   if (!updated || updated.length === 0) return { ok: false, reason: "stale" };
 
   await logOrderAction(session, "order.reject", input.orderId, [{ field: "status", before: current.status, after: "closed" }], current.title);
+  scheduleOrderRejectedNotification({
+    organizationId: session.organization.id,
+    orderId: input.orderId,
+    rejecterUserId: session.user.id,
+  });
   revalidateOrders();
   return { ok: true };
 }

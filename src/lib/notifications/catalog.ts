@@ -40,8 +40,8 @@ export type NotificationCatalogEntry = {
   defaultChannels: readonly NotificationChannel[];
   /** N3 잠금 — 개인이 끌 수 없다(회사 어드민은 회사 설정에서 잠금을 풀 수 있다). */
   locked?: boolean;
-  /** ★ 급함 — 확인 → 다음 사람(24a §2). escalationMinutes = E1 기본. */
-  urgent?: { escalationMinutes: number };
+  /** ★ 급함 — 확인 → 다음 사람(24a §2). escalationMinutes = ①→② 기본, escalationMinutesFinal = ②→③ 기본(없으면 같음). */
+  urgent?: { escalationMinutes: number; escalationMinutesFinal?: number };
   /** 받는 사람 중 근무 중인 사람에게만 푸시(손님 메시지 도착). */
   onDutyPushOnly?: boolean;
   /** N6 · 24a §1 — 회사가 `notification_scopes` 로 건물별로 줄일 수 있다. */
@@ -111,8 +111,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p1("checkin.staff_check", cap(["checkin.call"]), { urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_check" }),
   p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"])),
   p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), { onDutyPushOnly: true }),
-  p1("guest_message.stalled", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 30 } }),
-  p1("guest_message.ai_handoff", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 30 } }),
+  p1("guest_message.stalled", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 } }),
+  p1("guest_message.ai_handoff", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 } }),
   p1("reservation.same_day_new", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true }),
   p1("reservation.same_day_cancel", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true }),
   p1("reservation.checkin_date_changed", cap(RESERVATION_CAPS), { buildingScoped: true }),
@@ -130,12 +130,12 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p1("attendance.abnormal_session", subjectAnd(["attendance.manage"]), { legacyType: "attendance_activity" }),
 
   // ── 2순위 (24a §3-2) ──
-  p2("leave.decided", SUBJECT),
+  p2("leave.decided", SUBJECT, { legacyType: "leave_activity" }),
   p2("order.processed", SUBJECT, { legacyType: "order_processed" }),
   p2("order.delivery_changed", SUBJECT, { legacyType: "order_processed" }),
-  p2("order.rejected", SUBJECT),
+  p2("order.rejected", SUBJECT, { legacyType: "order_activity" }),
   p2("attendance.correction_decided", SUBJECT, { legacyType: "attendance_activity" }),
-  p2("staff_document.reviewed", SUBJECT),
+  p2("staff_document.reviewed", SUBJECT, { legacyType: "staff_document_activity" }),
   p2("bug_report.status_changed", SUBJECT, { legacyType: "bug_report_activity" }),
   p2("task.assigned", SUBJECT, { legacyType: "task_shared" }),
   p2("task.updated", SUBJECT, { legacyType: "task_updated" }),
@@ -146,23 +146,24 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p2("board.comment_on_mine", SUBJECT, { legacyType: "board_activity" }),
   p2("bug_report.created", cap(["bug.review"]), { legacyType: "bug_report_activity" }),
   p2("checkin.call_missed", cap(["checkin.call"]), { legacyType: "checkin_call_missed" }),
-  p2("leave.requested", cap(["leave.approve"])),
+  p2("leave.requested", cap(["leave.approve"]), { legacyType: "leave_activity" }),
   p2("attendance.correction_requested", cap(["attendance.manage"]), { legacyType: "attendance_activity" }),
-  p2("order.requested", cap(["order_processor"]), { buildingScoped: true }),
-  p2("board.reported", cap(["board.moderate"])),
+  p2("order.requested", cap(["order_processor"]), { buildingScoped: true, legacyType: "order_activity" }),
+  p2("board.reported", cap(["board.moderate"]), { legacyType: "board_report" }),
   p2("residence_card.expiring", subjectAnd(["staff_documents.view"]), { legacyType: "id_document_expiring" }),
-  p2("lost_item.dispose_soon", cap(["lost_found.handle"]), { buildingScoped: true }),
-  p2("lost_item.disposed", cap(["lost_found.handle"]), { buildingScoped: true }),
-  p2("payroll.approval_overdue", cap(["payroll.approve"]), { locked: true }),
+  p2("lost_item.dispose_soon", cap(["lost_found.handle"]), { buildingScoped: true, legacyType: "lost_item_activity" }),
+  p2("lost_item.disposed", cap(["lost_found.handle"]), { buildingScoped: true, legacyType: "lost_item_activity" }),
+  // 받는 사람 = 그 칸 결재자(권한 있을 때) 또는 `payroll.approve` 모두 — 원본(sources/payroll-overdue.ts)이 정해 넘긴다.
+  p2("payroll.approval_overdue", { kind: "audience" }, { locked: true, legacyType: "payroll_activity" }),
   p2("task.due_soon", SUBJECT, { legacyType: "task_due_soon" }),
   p2("task.overdue", SUBJECT, { legacyType: "task_overdue" }),
   p2("announcement.important", { kind: "audience" }, { legacyType: "announcement_activity" }),
-  p2("integration.price_key_error", cap(["integrations.manage"])),
+  p2("integration.price_key_error", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
   p2("integration.translation_quota", cap(["guest_messages.manage"])),
   p2("integration.review_sync_failed", cap(["integrations.manage"])),
-  p2("platform_access.requested", { kind: "admin_tier" }, { locked: true }),
+  p2("platform_access.requested", { kind: "admin_tier" }, { locked: true, legacyType: "platform_access_activity" }),
   /** 아침 요약(24a §3-4) — 「요약으로」 · 근무 외 급한 알림을 모아 한 번. 받는 사람 = 쌓인 사람 본인. */
-  p2("summary.morning", SUBJECT),
+  p2("summary.morning", SUBJECT, { legacyType: "notification_summary" }),
 
   // ── 3순위 · 따라가기 (24a §3-3) ──
   p3("attendance.clock_in", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
@@ -213,8 +214,15 @@ function payloadEvent(payload: unknown): string | null {
   return null;
 }
 
+/** N3 새 종류는 여러 사건이 한 종류를 나눠 쓴다 — 엔진이 저장한 payload.eventKey 가 그 종류의 키면 그것, 아니면 기본. */
+function storedKey(payload: unknown, allowed: readonly string[], fallback: string): string {
+  const key =
+    payload && typeof payload === "object" && "eventKey" in payload ? (payload as { eventKey?: unknown }).eventKey : null;
+  return typeof key === "string" && allowed.includes(key) ? key : fallback;
+}
+
 /**
- * 지금 알림 종류(enum 16개) + payload 의 하위 사건 → 새 카탈로그 키(24a §6).
+ * 지금 알림 종류(enum 16개 + N3 9개) + payload 의 하위 사건 → 새 카탈로그 키(24a §6).
  * 기존 줄 · 기존 보내는 곳이 같은 키 체계로 회사 설정 · 개인 설정을 따르게 한다.
  */
 export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknown): string | null {
@@ -260,6 +268,24 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       return "checkin.staff_check";
     case "maintenance_urgent":
       return "maintenance.urgent";
+    case "notification_summary":
+      return "summary.morning";
+    case "leave_activity":
+      return storedKey(payload, ["leave.requested", "leave.decided"], "leave.requested");
+    case "order_activity":
+      return storedKey(payload, ["order.requested", "order.rejected"], "order.requested");
+    case "staff_document_activity":
+      return "staff_document.reviewed";
+    case "board_report":
+      return "board.reported";
+    case "lost_item_activity":
+      return storedKey(payload, ["lost_item.dispose_soon", "lost_item.disposed"], "lost_item.dispose_soon");
+    case "payroll_activity":
+      return "payroll.approval_overdue";
+    case "integration_activity":
+      return storedKey(payload, ["integration.price_key_error"], "integration.price_key_error");
+    case "platform_access_activity":
+      return "platform_access.requested";
     default: {
       const exhaustive: never = type;
       return exhaustive;

@@ -215,7 +215,6 @@
     "src/lib/lost-found-constants.ts",
     "src/lib/nav-badges.ts",
     "src/lib/notifications/display.ts",
-    "src/lib/notifications/task-reminders.ts",
     "src/lib/ops-recent-bookings-range.ts",
     "src/lib/report-schedule-time.ts",
     "src/lib/request-filters.ts",

@@ -28,8 +28,57 @@ function readAttendanceFacts(source: AdminNotificationSource | undefined): { eve
 const CORRECTION_QUEUE = "/admin/attendance/queue?filter=corr";
 const REVIEW_QUEUE = "/admin/attendance/queue?filter=review";
 
+const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/**
+ * N3 새 사건 — 저장 주소(모바일)가 아니라 `payload.eventKey` 로 대시보드 화면을 고른다. 모르는 사건이면 undefined(아래 주소 규칙으로).
+ * null = 받는 사람 본인 것(연차 결과 · 서류 확인)이라 대시보드에 같은 화면이 없음 → 펼침.
+ */
+function resolveN3AdminHref(source: AdminNotificationSource | undefined): string | null | undefined {
+  const payload = source?.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const record = payload as Record<string, unknown>;
+  const id = (key: string) => (typeof record[key] === "string" && SAFE_ID.test(record[key] as string) ? (record[key] as string) : null);
+  switch (record.eventKey) {
+    case "leave.requested": {
+      const requestId = id("requestId");
+      return requestId ? `/admin/attendance/leave?requestId=${requestId}` : "/admin/attendance/leave";
+    }
+    case "order.requested":
+    case "order.rejected": {
+      const orderId = id("orderId");
+      return orderId ? `/admin/orders?order=${orderId}` : "/admin/orders";
+    }
+    case "board.reported":
+      return "/admin/board-reports";
+    case "lost_item.dispose_soon":
+    case "lost_item.disposed": {
+      const itemId = id("itemId");
+      return itemId ? `/admin/lost-found?item=${itemId}` : "/admin/lost-found";
+    }
+    case "payroll.approval_overdue": {
+      const ym = typeof record.workYm === "string" && YM.test(record.workYm) ? record.workYm : null;
+      return ym ? `/admin/attendance/payroll?ym=${ym}` : "/admin/attendance/payroll";
+    }
+    case "integration.price_key_error":
+      return "/admin/settings/integrations";
+    case "platform_access.requested":
+      return "/admin/settings/organization";
+    case "summary.morning":
+      return "/admin";
+    case "leave.decided":
+    case "staff_document.reviewed":
+      return null;
+    default:
+      return undefined;
+  }
+}
+
 export function resolveAdminNotificationHref(href: string, source?: AdminNotificationSource): string | null {
   if (typeof href !== "string" || !href.startsWith("/") || href.startsWith("//")) return null;
+
+  const n3 = resolveN3AdminHref(source);
+  if (n3 !== undefined) return n3;
 
   // 이미 대시보드 주소(셀프 체크인 `/admin/checkin` 등) — 그대로.
   if (href === "/admin" || href.startsWith("/admin/") || href.startsWith("/admin?")) return href;

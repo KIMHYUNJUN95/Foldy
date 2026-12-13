@@ -6055,6 +6055,7 @@ export type Database = {
           created_at: string
           current_step: number
           escalation_minutes: number | null
+          escalation_minutes_final: number | null
           step_attempts: number
           retry_at: string | null
           event_key: string
@@ -6071,6 +6072,7 @@ export type Database = {
           created_at?: string
           current_step?: number
           escalation_minutes?: number | null
+          escalation_minutes_final?: number | null
           step_attempts?: number
           retry_at?: string | null
           event_key: string
@@ -6087,6 +6089,7 @@ export type Database = {
           created_at?: string
           current_step?: number
           escalation_minutes?: number | null
+          escalation_minutes_final?: number | null
           step_attempts?: number
           retry_at?: string | null
           event_key?: string
@@ -6179,6 +6182,7 @@ export type Database = {
           created_at: string
           enabled: boolean | null
           escalation_minutes: number | null
+          escalation_minutes_final: number | null
           event_key: string
           id: string
           locked: boolean | null
@@ -6195,6 +6199,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean | null
           escalation_minutes?: number | null
+          escalation_minutes_final?: number | null
           event_key: string
           id?: string
           locked?: boolean | null
@@ -6211,6 +6216,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean | null
           escalation_minutes?: number | null
+          escalation_minutes_final?: number | null
           event_key?: string
           id?: string
           locked?: boolean | null
@@ -6265,6 +6271,35 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      notification_scheduled_runs: {
+        Row: {
+          completed_at: string
+          job: string
+          organization_id: string
+          run_day: string
+        }
+        Insert: {
+          completed_at?: string
+          job: string
+          organization_id: string
+          run_day: string
+        }
+        Update: {
+          completed_at?: string
+          job?: string
+          organization_id?: string
+          run_day?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_scheduled_runs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       notification_scopes: {
         Row: {
@@ -9659,6 +9694,15 @@ export type Database = {
         Returns: boolean
       }
       notification_dispatch_tick: { Args: never; Returns: string }
+      notification_cron_call: { Args: { p_job: string }; Returns: string }
+      notification_step_wait_minutes: {
+        Args: {
+          p_current_step: number
+          p_escalation_minutes: number
+          p_escalation_minutes_final: number
+        }
+        Returns: number
+      }
       attendance_reminders_tick: { Args: never; Returns: string }
       notification_event_key_ok: { Args: { value: string }; Returns: boolean }
       recruit_save_review_note: {
@@ -10665,6 +10709,15 @@ export type Database = {
         | "checkin_call_missed"
         | "checkin_staff_check"
         | "maintenance_urgent"
+        | "notification_summary"
+        | "leave_activity"
+        | "order_activity"
+        | "staff_document_activity"
+        | "board_report"
+        | "lost_item_activity"
+        | "payroll_activity"
+        | "integration_activity"
+        | "platform_access_activity"
       order_request_status:
         | "requested"
         | "approved"
@@ -10884,6 +10937,15 @@ export const Constants = {
         "checkin_call_missed",
         "checkin_staff_check",
         "maintenance_urgent",
+        "notification_summary",
+        "leave_activity",
+        "order_activity",
+        "staff_document_activity",
+        "board_report",
+        "lost_item_activity",
+        "payroll_activity",
+        "integration_activity",
+        "platform_access_activity",
       ],
       order_request_status: [
         "requested",

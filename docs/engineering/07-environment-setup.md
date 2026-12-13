@@ -740,7 +740,9 @@ Webhook ingestion hardening (2026-07-22):
 Task reminder cron (production):
 
 - `GET/POST /api/tasks/reminders` first materializes recurring Todo / Shared Task instances for the active task window, then evaluates time-based notifications and fans out one deduped reminder per task per recipient. Due-soon = active task due today (Asia/Tokyo); overdue = active task due before today. It is org-scoped and participant-only. See `src/lib/notifications/task-reminders.ts` and `docs/product/14-notification-design.md`.
-- Driven daily by Vercel Cron (`vercel.json`, `0 23 * * *` UTC = 08:00 Asia/Tokyo). Authorized with `CRON_SECRET` only (returns 404 if `CRON_SECRET` is unset, 403 if the secret is missing/wrong).
+- **N3 (2026-12-13, 커밋 전 · 운영 미적용)**: Vercel Cron 에서 빠지고(`vercel.json` 줄 삭제) Supabase pg_cron 이 부른다 — 마이그레이션 `202612230101_n3_notification_stage_minutes_and_crons.sql` 의 `task-reminders`(매시 정각) · `daily-maintenance`(23:00 UTC, body `{"cleanup":true}` — **정리만**: 확인 안 된 가입 · 서류 보관 기한 · 주인 없는 업로드. 알림은 같은 시각 매시 틱이 맡아 다시 계산하지 않는다). 회사마다 그 회사 시간대의 기준 시각(`notification_org_settings.reference_time` 의 `task.due_soon` · `residence_card.expiring`, 없으면 08:00)부터 **6시간 안**일 때 그 회사를 돈다(날짜도 회사 시간대, 도쿄 고정 아님). 다 돈 (회사, 날짜)는 `notification_scheduled_runs` 에 끝남 표시 → 창 안의 다음 틱은 건너뛴다(`?organizationId=` 손으로 돌리기는 무시하고 다시). 회사는 id 순 · 틱마다 시작점을 돌리고, 할 일 · 재류카드 반복이 **따로** 20초 예산(새 회사 시작만 막음 — 두 반복 + 마지막 회사 몫이 60초 안) — 넘으면 새 회사를 시작하지 않고(`deferredOrganizations`) 표시가 없으니 다음 매시 틱이 다시 집는다. 실패한 회사도 같다: 할 일은 `runTaskReminders` 의 `failed`(후보 · 기능 스위치 · 참여자 · 반복 회차 상태 읽기 실패, 알림 넣기 실패 — 이미 보냄은 실패 아님), 재류카드는 넣기 실패가 0 일 때만 끝남 표시(서류 · 멤버십 · 이름 읽기 실패는 던져서 표시 없음). 두 번 보내기는 dedupe 키가 막는다. 6시간 창이라 서머타임 시작일에 기준 시각이 빠진 시간에 걸려도 놓치지 않는다. **기준 시각이 늦어 창이 자정을 넘으면(18시 이후) 0시 뒤 틱도 기준 날짜(`org.today` = 기준 시각이 있던 날)로 돈다 — 의도(알림은 기준일 몫, 할 일 · 아침 요약 · 매일 확인 공통).** 하루 정리(`{"cleanup":true}`)가 14일 지난 끝남 표시를 지운다. 매일 확인(`notification-daily-checks`)도 창 최소 6시간(기준 시각부터 그날 끝, 원래 매시 다시 돌고 dedupe 로 한 번). 인증 = `Authorization: Bearer <CRON_SECRET 또는 Vault notification_dispatch_cron_token>`(`authorizeCronSecretOrVaultToken`) — **이 라우트에 `CRON_SECRET` 은 더 이상 필요 없다**(손으로 부를 때만). 같은 마이그레이션이 `morning-summary`(15분, `/api/notifications/morning-summary`) · `notification-daily-checks`(매시 5분, `/api/notifications/daily-checks`)도 건다 — 모두 `notification_cron_call(이름)`(앱 주소 = Vault `app_cron_base_url`, 없으면 `not_configured`). `?organizationId=<id>` 는 그 회사만 · 시각 창 무시 · 정리 안 함.
+  - **운영 반영 순서**: ① 마이그레이션 `202612230101`(사용자 허락 뒤 대시보드 — enum 값 추가 9줄이 트랜잭션 밖 맨 앞. 코드가 먼저 나가면 2순위 새 알림 · 아침 요약 줄 쓰기가 실패한다) → ② 코드 배포. ①보다 코드가 먼저 나가면 Vercel 크론이 빠진 채 pg_cron 도 없어 할 일 · 재류카드 알림과 정리가 그날 안 돈다(배포 직후 ①을 바로). ②보다 ①이 먼저면 pg_cron 이 옛 라우트를 부르는데 옛 라우트는 Vault 토큰을 안 받아 403(로그만, 다음 배포 뒤 정상). 확인: `select jobname, status, return_message from cron.job_run_details d join cron.job j using (jobid) where j.jobname in ('task-reminders','daily-maintenance','morning-summary','notification-daily-checks') order by start_time desc limit 20;`
+- (N3 전) Driven daily by Vercel Cron (`vercel.json`, `0 23 * * *` UTC = 08:00 Asia/Tokyo). Authorized with `CRON_SECRET` only (returns 404 if `CRON_SECRET` is unset, 403 if the secret is missing/wrong).
 - Requires the `task_due_soon` / `task_overdue` enum values from `supabase/migrations/202606110001_task_reminder_notifications.sql` (**applied to the linked project on 2026-06-11**); if a fresh environment lacks them, reminder inserts fail soft (logged, no crash) until applied.
 - Manual trigger: `curl "$APP_URL/api/tasks/reminders" -H "Authorization: Bearer $CRON_SECRET"`.
 
@@ -803,7 +805,7 @@ Example subject:
 mailto:admin@example.com
 ```
 
-**N2 (2026-12-11, 커밋 전)** — 웹 푸시 보내기(`src/lib/notifications/web-push-sender.ts`, `web-push` 3.6.7)가 위 세 값을 읽는다.
+**N2 (2026-12-11, 커밋 `54ba4525` · 운영 반영 끝)** — 웹 푸시 보내기(`src/lib/notifications/web-push-sender.ts`, `web-push` 3.6.7)가 위 세 값을 읽는다.
 
 - 키 만들기: `npx web-push generate-vapid-keys` — 공개 키 → `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, 비밀 키 → `VAPID_PRIVATE_KEY`(서버 전용, Vercel 에 **Sensitive**). 값은 채팅 · 문서 · 로그에 적지 않는다.
 - `VAPID_SUBJECT`: `mailto:` 또는 `https://` — 회사 하나가 아니라 **제품 운영자 연락처**(판매 제품 기준). 
@@ -813,6 +815,7 @@ mailto:admin@example.com
 - 보내기 한계: 푸시 한 번 10초 timeout, 크론 한 틱 시간 예산 40초(넘으면 남은 줄은 다음 틱) · 사람(회사 안)당 구독 10개. 구독 주소는 브라우저 푸시 서비스(FCM · Mozilla · Apple · Windows) 호스트만 받는다 — 새 브라우저 푸시 서비스가 생기면 `src/actions/push-subscriptions.ts` 목록에 더한다.
 - **알려진 한계(공용 기기)**: 구독은 로그아웃할 때만 지운다. 로그아웃 없이 세션만 끝나면(쿠키 만료 · 브라우저 데이터 일부 삭제) 그 기기는 다음 사람이 켜기 전까지 앞 사람 알림(잠금 화면 글은 개인 정보 최소)을 계속 받을 수 있다.
 - **운영 반영 순서**: ① 마이그레이션 `202612210101_n2_maintenance_urgent_notification.sql`(enum 값 `maintenance_urgent` 하나 — 사용자 허락 뒤 대시보드) → ② Vercel 에 VAPID 세 값(Production) → ③ 코드 배포. ①보다 코드가 먼저 나가면 급한 수리 알림 줄 쓰기만 실패(로그) — 신고 저장은 그대로. ②가 없으면 앱 안 알림만 나간다. 되돌리기: 코드만 되돌리면 됨(enum 값은 지울 수 없고 남아도 무해).
+  - **2026-12-11 실제로 한 것**: 대시보드 SQL Editor 로 `202612210101` · `202612210102` 적용 → Vercel Production 에 VAPID 세 값 → 코드 배포(`54ba4525`). 남은 확인: 실제 기기 푸시 받기(사용자).
 
 ## LiveKit (셀프 체크인 직원 통화, 2026-11-06)
 

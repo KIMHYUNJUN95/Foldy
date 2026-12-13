@@ -10,6 +10,7 @@ import {
   type NotificationBuildings,
 } from "@/lib/notifications/display";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { eventNotificationText, n3CategoryOf } from "@/lib/notifications/event-display";
 import { categoryForType, type NotificationIconKey, type NotificationView } from "@/lib/notifications/grouping";
 import {
   isAnnouncementNotificationPayload,
@@ -99,6 +100,10 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
   const withActor = (name: string | null | undefined, object: string) =>
     name ? fill(copy.actorObject, { name, object }) : object;
   const payload = row.payload;
+
+  // N3 새 사건 — 저장 종류와 상관없이 `payload.eventKey` 로 먼저 본다.
+  const event = eventNotificationText(payload, locale, buildings.names);
+  if (event) return { title: event.title, object: event.object, icon: event.icon, source: event.source, event: event.event };
 
   if (
     (row.type === "task_shared" ||
@@ -308,7 +313,7 @@ export function buildNotificationViews(
       href: checkinLink ? checkinLink.href : row.href,
       staffCallId: checkinLink?.staffCallId ?? null,
       unread: !row.read_at,
-      category: categoryForType(row.type),
+      category: n3CategoryOf(row.payload) ?? categoryForType(row.type),
       icon: brief.icon,
       title: brief.title,
       object: brief.object,

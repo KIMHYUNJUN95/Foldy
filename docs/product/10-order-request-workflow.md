@@ -274,6 +274,8 @@ to read as if it worked). Deferred to the end-of-development notification batch.
 When Office Admin rejects a request: requester notification with the rejection reason is **planned, not implemented**. The reason is
 stored in `admin_memo` and shown on the request detail. Deferred to the notification batch.
 
+> N3(2026-12-13): 반려(대시보드 `rejectOrder` · 모바일 `updateOrderRequestStatus` 의 closed 모두, 상태 조건 쓰기라 한 번) → 요청한 사람에게 `order.rejected`, 새 요청 → 주문 처리 권한자에게 `order.requested`(급함이면 제목이 「급한 주문 요청」) — `src/lib/notifications/sources/orders.ts` (커밋 전 · 운영 미적용 — 저장 종류(enum)는 마이그레이션 `202612230101` 에 들어 있다. 그 마이그레이션 적용 → 코드 배포 순서, 24 N3 줄 참고). 승인 알림은 여전히 없음.
+
 ### Order Processed (주문 처리)
 
 When Office Admin marks the request as ordered (주문 처리):

@@ -23,6 +23,7 @@ import type { AppSession } from "@/lib/session";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { isCalendarYmd, tokyoToday, ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
+import { scheduleLostItemDisposedNotification } from "@/lib/notifications/sources/lost-items";
 
 type LostActionResult =
   | { ok: true }
@@ -192,6 +193,11 @@ export async function disposeLostItem(input: {
   await logLostItem(session, "lost_item.dispose", input.itemId, current.item_name, [
     { field: "status", before: current.status, after: "disposed" },
   ]);
+  scheduleLostItemDisposedNotification({
+    organizationId: session.organization.id,
+    itemId: input.itemId,
+    actorUserId: session.user.id,
+  });
   revalidateItem(input.itemId);
   return { ok: true };
 }

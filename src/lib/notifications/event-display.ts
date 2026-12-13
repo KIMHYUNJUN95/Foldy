@@ -1,0 +1,211 @@
+import type { Locale } from "@/lib/i18n";
+import { getDictionary } from "@/lib/i18n";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
+import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import type { NotificationCategory, NotificationIconKey } from "@/lib/notifications/grouping";
+import { isN3NotificationPayload, type N3EventKey } from "@/lib/notifications/types";
+
+/**
+ * N3 새 사건(2순위 · 아침 요약)의 글 — `payload.eventKey` 로 가른다(저장 종류 enum 과 상관없이). 서버에서만 부른다(사전을 읽는다).
+ *
+ * - `title` 은 잠금 화면 푸시 제목으로도 쓰인다 → 사람 이름 · 품목 · 건물을 넣지 않는 고정 문구(숫자만).
+ * - `object` 는 앱 안 줄의 「어느 것」, `body` 는 긴 문장(대시보드 펼침 · 예전 화면).
+ * - 날짜 키(YYYY-MM-DD)는 달력 날짜라 UTC 로 그대로 읽어 보는 사람 언어로 쓴다(시간대 변환 없음).
+ */
+
+export type EventNotificationText = {
+  title: string;
+  object: string;
+  body: string;
+  icon: NotificationIconKey;
+  category: NotificationCategory;
+  source: string;
+  /** 같은 종류 묶음 열쇠의 사건 부분. */
+  event: string;
+  locationLabel: string;
+};
+
+const fill = (template: string, values: Record<string, string | number>) =>
+  Object.entries(values).reduce((text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);
+
+function dateLabel(dateKey: string, locale: Locale): string {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return dateKey;
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(date);
+}
+
+function monthLabel(ym: string, locale: Locale): string {
+  const date = new Date(`${ym}-01T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return ym;
+  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", timeZone: "UTC" }).format(date);
+}
+
+/** 종류 탭 — 연차 · 직원 서류 · 급여는 근태, 게시판 신고는 게시판, 나머지는 업무. */
+const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
+  "leave.requested": "attendance",
+  "leave.decided": "attendance",
+  "order.requested": "work",
+  "order.rejected": "work",
+  "staff_document.reviewed": "attendance",
+  "board.reported": "board",
+  "lost_item.dispose_soon": "work",
+  "lost_item.disposed": "work",
+  "payroll.approval_overdue": "attendance",
+  "integration.price_key_error": "work",
+  "platform_access.requested": "work",
+  "summary.morning": "work",
+};
+
+export function n3CategoryOf(payload: unknown): NotificationCategory | null {
+  return isN3NotificationPayload(payload) ? CATEGORY_BY_EVENT[payload.eventKey] : null;
+}
+
+/** N3 사건이 아니거나 payload 가 깨졌으면 null — 부르는 쪽이 예전 분기로 넘어간다. */
+export function eventNotificationText(
+  payload: unknown,
+  locale: Locale,
+  names: BuildingNames,
+): EventNotificationText | null {
+  if (!isN3NotificationPayload(payload)) return null;
+  const dictionary = getDictionary(locale);
+  const c = dictionary.mobile.notifications.events;
+  const quote = (title: string) => fill(dictionary.mobile.notifications.w.quoted, { title });
+  const range = (start: string, end: string) =>
+    start === end ? dateLabel(start, locale) : fill(c.dateRange, { start: dateLabel(start, locale), end: dateLabel(end, locale) });
+  const placeOf = (buildingName: string, roomLabel?: string) => {
+    const building = buildingName ? localizeBuildingName(buildingName, names) : "";
+    const room = roomLabel && roomLabel !== "-" ? localizeRoomPlaceLabel(roomLabel, names) : "";
+    return room && room !== building ? [building, room].filter(Boolean).join(" ") : building;
+  };
+  const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
+  const category = CATEGORY_BY_EVENT[payload.eventKey];
+  const base = (
+    text: Omit<EventNotificationText, "body" | "locationLabel" | "category"> & { body?: string; locationLabel?: string },
+  ): EventNotificationText => ({
+    ...text,
+    category,
+    body: text.body ?? text.object,
+    locationLabel: text.locationLabel ?? "",
+  });
+
+  switch (payload.eventKey) {
+    case "leave.requested": {
+      const dates = range(payload.startDate, payload.endDate);
+      const object = payload.applicantName ? fill(c.withName, { name: payload.applicantName, text: dates }) : dates;
+      return base({ title: c.leaveRequestedTitle, object, icon: "clock", source: c.sLeave, event: payload.eventKey });
+    }
+    case "leave.decided":
+      return base({
+        title: payload.decision === "approved" ? c.leaveApprovedTitle : c.leaveRejectedTitle,
+        object: range(payload.startDate, payload.endDate),
+        icon: payload.decision === "approved" ? "check" : "flag",
+        source: c.sLeave,
+        event: `${payload.eventKey}:${payload.decision}`,
+      });
+    case "order.requested": {
+      const place = placeOf(payload.buildingName);
+      return base({
+        title: payload.urgent ? c.orderRequestedUrgentTitle : c.orderRequestedTitle,
+        object: join(quote(payload.orderTitle), place),
+        body: join(quote(payload.orderTitle), payload.itemCount > 1 ? fill(c.orderItems, { n: payload.itemCount }) : "", place),
+        icon: "box",
+        source: c.sOrder,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "order.rejected": {
+      const place = placeOf(payload.buildingName);
+      return base({
+        title: c.orderRejectedTitle,
+        object: join(quote(payload.orderTitle), place),
+        icon: "box",
+        source: c.sOrder,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "staff_document.reviewed":
+      return base({
+        title: payload.decision === "confirm" ? c.staffDocConfirmedTitle : c.staffDocReturnedTitle,
+        object: c.staffDocObject,
+        body: payload.decision === "confirm" ? c.staffDocObject : c.staffDocReturnedBody,
+        icon: payload.decision === "confirm" ? "check" : "flag",
+        source: c.sStaffDoc,
+        event: `${payload.eventKey}:${payload.decision}`,
+      });
+    case "board.reported": {
+      const object = payload.targetType === "comment" ? c.boardReportedComment : c.boardReportedPost;
+      return base({
+        title: c.boardReportedTitle,
+        object,
+        body: join(object, c.boardReportedBody),
+        icon: "flag",
+        source: c.sBoard,
+        event: payload.eventKey,
+      });
+    }
+    case "lost_item.dispose_soon": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      const n = Math.max(0, payload.daysLeft);
+      return base({
+        title: n === 0 ? c.lostDisposeTodayTitle : fill(c.lostDisposeSoonTitle, { n }),
+        object: join(quote(payload.itemName), place),
+        body: join(quote(payload.itemName), place, dateLabel(payload.dueDate, locale)),
+        icon: "clock",
+        source: c.sLost,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "lost_item.disposed": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: payload.auto ? c.lostAutoDisposedTitle : c.lostDisposedTitle,
+        object: join(quote(payload.itemName), place),
+        icon: "box",
+        source: c.sLost,
+        event: `${payload.eventKey}:${payload.auto ? "auto" : "manual"}`,
+        locationLabel: place,
+      });
+    }
+    case "payroll.approval_overdue": {
+      const values = { month: monthLabel(payload.workYm, locale), date: dateLabel(payload.payday, locale), n: Math.max(0, payload.daysLeft) };
+      return base({
+        title: c.payrollOverdueTitle,
+        object: fill(payload.daysLeft <= 0 ? c.payrollOverdueTodayBody : c.payrollOverdueBody, values),
+        icon: "flag",
+        source: c.sPayroll,
+        event: payload.eventKey,
+      });
+    }
+    case "integration.price_key_error":
+      return base({
+        title: payload.partial ? c.pricePartialTitle : c.priceFailedTitle,
+        object: fill(c.priceBody, { failed: payload.failed, total: payload.total }),
+        icon: "flag",
+        source: c.sIntegration,
+        event: `${payload.eventKey}:${payload.partial ? "partial" : "failed"}`,
+      });
+    case "platform_access.requested":
+      return base({
+        title: c.accessRequestedTitle,
+        object: c.accessRequestedBody,
+        icon: "user",
+        source: c.sAccess,
+        event: payload.eventKey,
+      });
+    case "summary.morning": {
+      const part = (template: string, value: number | undefined) => (value && value > 0 ? fill(template, { n: value }) : "");
+      const object =
+        join(
+          part(c.summaryCheckins, payload.checkins),
+          part(c.summaryCheckouts, payload.checkouts),
+          part(c.summaryCleanings, payload.cleanings),
+          part(c.summaryStaff, payload.scheduledStaff),
+          part(c.summaryDigest, payload.digestCount),
+        ) || c.summaryEmpty;
+      return base({ title: c.summaryTitle, object, icon: "bell", source: c.sSummary, event: payload.eventKey });
+    }
+  }
+}

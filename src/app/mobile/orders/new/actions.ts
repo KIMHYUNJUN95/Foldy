@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { scheduleOrderRequestedNotification } from "@/lib/notifications/sources/orders";
 import { isOwnResentRequest } from "@/lib/request-resend";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -181,6 +182,16 @@ export async function createOrderRequest(formData: FormData) {
     targetId: createdId,
     targetLabel: title,
     metadata: { items: parsedItems.length, urgency, building: buildingName },
+  });
+  // 주문 처리 권한자에게 알림(N3) — 같은 id 다시 보냄은 dedupe 키로 한 번.
+  scheduleOrderRequestedNotification({
+    organizationId: session.organization.id,
+    orderId: createdId,
+    requesterUserId: session.user.id,
+    orderTitle: title,
+    buildingName,
+    itemCount: parsedItems.length,
+    urgent: urgency === "high",
   });
 
   redirect(`/mobile/requests/orders/${createdId}?created=1&type=order`);

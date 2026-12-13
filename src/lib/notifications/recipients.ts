@@ -35,6 +35,8 @@ export type OrgEventSetting = {
   locked?: boolean | null;
   channels?: readonly NotificationChannel[] | null;
   escalationMinutes?: number | null;
+  /** ②→③ 분. null = 카탈로그 기본(없으면 escalationMinutes 와 같음). */
+  escalationMinutesFinal?: number | null;
 };
 export type OrgWideSetting = {
   offHoursUrgent?: "digest" | "push" | null;
@@ -67,6 +69,11 @@ export type RecipientEvent = {
   audienceUserIds?: readonly string[];
   followerUserIds?: readonly string[];
   buildingId?: string | null;
+  /**
+   * 부르는 쪽이 이미 정한 받는 사람(예전 직접 알림 — 참여자 · 근태 관리자 등). 있으면 카탈로그 받는 사람 규칙 대신 이 목록이 후보이고,
+   * 엔진은 줄이기만 한다(활성 멤버 · 회사 끔 · 개인 끔 · 요약). 넓히지 않는다.
+   */
+  recipientUserIds?: readonly string[];
 };
 
 export type PlannedRecipient = {
@@ -83,7 +90,15 @@ export type RecipientPlan = {
   /** 회사 · 잠금 판단으로 통째로 막힘. */
   suppressed: boolean;
   inWorkHours: boolean;
-  urgent: { step: UrgentStep; nextStep: UrgentStep | null; escalateAfterMinutes: number | null } | null;
+  urgent: {
+    step: UrgentStep;
+    nextStep: UrgentStep | null;
+    /** 지금 단계에서 다음 단계까지 기다릴 분(① 이면 ①→②, ② 면 ②→③). 넘기기 없음이면 null. */
+    escalateAfterMinutes: number | null;
+    /** 사건 줄에 담는 단계별 분 — ①→② · ②→③. 넘기기 없음이면 둘 다 null. */
+    escalationMinutes: number | null;
+    escalationMinutesFinal: number | null;
+  } | null;
 };
 
 /** 회사가 근무 시간 창을 안 정했을 때의 제품 기본(회사 시간대 기준). */
@@ -122,6 +137,10 @@ export function canFollow(tier: OrgTier, target: FollowTarget, eventKey: string 
 
 /** 카탈로그 규칙만으로 본 기본 후보(개인 「켬」 · 따라가기 전). */
 function baseCandidates(event: RecipientEvent, members: readonly RecipientMember[]): RecipientMember[] {
+  if (event.recipientUserIds) {
+    const explicit = new Set(event.recipientUserIds);
+    return members.filter((m) => explicit.has(m.userId));
+  }
   const r = event.entry.recipients;
   const subjects = new Set(event.subjectUserIds ?? []);
   switch (r.kind) {
@@ -222,7 +241,8 @@ export function planRecipients(
   let urgent: RecipientPlan["urgent"] = null;
 
   if (entry.urgent) {
-    const escalation = ctx.orgEvent?.escalationMinutes ?? entry.urgent.escalationMinutes;
+    const first = ctx.orgEvent?.escalationMinutes ?? entry.urgent.escalationMinutes;
+    const final = ctx.orgEvent?.escalationMinutesFinal ?? entry.urgent.escalationMinutesFinal ?? first;
     const requested = options.step ?? 1;
     let step: UrgentStep = requested;
     let pool = candidates;
@@ -244,7 +264,9 @@ export function planRecipients(
     }
     candidates = pool;
     const nextStep: UrgentStep | null = offHoursQuiet || step === 3 ? null : ((step + 1) as UrgentStep);
-    urgent = { step, nextStep, escalateAfterMinutes: nextStep ? escalation : null };
+    urgent = nextStep
+      ? { step, nextStep, escalateAfterMinutes: step >= 2 ? final : first, escalationMinutes: first, escalationMinutesFinal: final }
+      : { step, nextStep, escalateAfterMinutes: null, escalationMinutes: null, escalationMinutesFinal: null };
   }
 
   // 3) 채널

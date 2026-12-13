@@ -718,6 +718,7 @@ Create:
 
 - **설정 · 따라가기 · 줄이기 4표는 `authenticated` 에게 읽기만(SELECT 권한 · `for select` 정책만, 2026-12-10 검사 M4).** 쓰기는 모두 서버 액션
   (`src/actions/notification-settings.ts` — 권한 · 회사 · 본인 확인) → 서비스 롤. 클라이언트가 RLS 만 믿고 직접 쓰는 길은 없다.
+  - `notification_scheduled_runs`(N3): RLS 켬 · 정책 없음 · `public` · `anon` · `authenticated` 권한 회수, `service_role` 만 읽기 · 쓰기(크론 라우트 `/api/tasks/reminders` 만 씀). 쓰기는 `onConflict: organization_id,job,run_day`.
   - `notification_org_settings`: 읽기 = 그 회사 활성 멤버. 저장 = `saveNotificationOrgSetting` · `saveNotificationOrgWideSettings`('*' 줄) — `automation.manage`.
   - `notification_preferences` · `notification_follows`: 본인 줄(`user_id = auth.uid()`) + 활성 멤버십 읽기만.
     따라가기의 「볼 권한」은 RLS 가 아니라 서버 액션(`followNotificationTarget` → `canFollow` + 대상이 세션 회사 것인지)이 등록할 때, 엔진(`planRecipients`)이 보낼 때 다시 본다(24a §3-3).
@@ -733,6 +734,7 @@ Create:
     `_dispatch_tick` · `attendance_reminders_tick`.
   - `notification_ack` · `_advance_escalation` · `_escalation_failed` 는 회사를 인자로 받아 그 회사 줄만 바꾼다. 시스템 닫기(`notification_ack` 의 user null)는 서버 도우미 `closeNotificationIncident` 만 부른다. `notification_ack` 는 받는 사람을 보지 않는다 — 서버 액션
     `acknowledgeNotificationIncident` 가 「세션 회사의 열린 사건 · 이 사람이 그 사건 알림(`payload->>incidentId`)을 받았음」을 먼저 확인한다.
+- N3(`202612230101`, 커밋 전): `notification_step_wait_minutes`(immutable, 단계별 기다릴 분) · `notification_cron_call(이름)`(security definer — 정해진 이름 4개만 앱 주소로 부름: `task-reminders` · `daily-maintenance` · `morning-summary` · `daily-checks`, 그 밖은 오류) 모두 public · anon · authenticated 회수, `service_role` 만 실행. 표 권한 · 정책 변경 없음(칸 `escalation_minutes_final` 추가뿐).
 - 받는 사람 후보는 한 곳: `notification_member_candidates(org)` = 활성 멤버 · Auth 정지 아님 · 활성 플랫폼 운영자 아님(지원 보기는 멤버십이 없어 원래 빠짐) + 단계.
   권한 키는 엔진이 단계 표(`tierCan`)로 거른다. 근태 알림 · 재류카드 · 버그 신고 받는 사람도 이것을 쓴다(2026-12-10부터 운영자는 이 알림을 받지 않음).
 - 공용 액션 `src/actions/notification-settings.ts`: 세션 없음 · 지원 보기 → `forbidden`(redirect 없음). 서비스 롤로 쓰므로 모든 쿼리에 `organization_id = 세션 회사` · 본인 `user_id`.

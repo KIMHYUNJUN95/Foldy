@@ -38,6 +38,7 @@ import { beds24ScopedName } from "@/lib/beds24/credential-context";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
 import { logSystemActivity } from "@/lib/activity-log";
+import { schedulePriceJobFailedNotification } from "@/lib/notifications/sources/price-key";
 
 /**
  * 가격·최소숙박 작업 워커.
@@ -997,6 +998,14 @@ async function logPriceJobFailure(
     result: "failed",
     errorCode: args.errorCode,
     metadata: { job_type: job.job_type, failed: args.failed, total: args.total },
+  });
+  // 연결 관리 권한자에게 알림(N3) — 회사 날짜 하루 한 번. 실패해도 작업 결과는 그대로.
+  schedulePriceJobFailedNotification({
+    organizationId: job.organization_id,
+    jobId: job.id,
+    partial: args.partial === true,
+    failed: args.failed,
+    total: args.total,
   });
 }
 

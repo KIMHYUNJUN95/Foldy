@@ -20,6 +20,7 @@ import {
   type IdDocumentFields,
   type IdFieldErrorKey,
 } from "@/lib/staff-documents/fields";
+import { scheduleStaffDocumentReviewedNotification } from "@/lib/notifications/sources/staff-document";
 
 /**
  * 재류카드 · 마이넘버 카드 앞면 — 읽기 · 등록 · 관리자 확인(docs/product/41 §3, R2 2026-10-23).
@@ -260,6 +261,16 @@ export async function reviewIdDocument(
         decision: input?.decision === "confirm" || input?.decision === "return" ? input.decision : null,
       },
     });
+    // 서류 주인에게 알림(N3) — 성공했고 대상이 정해졌을 때만.
+    if (result.ok && detail.subjectUserId && (input.decision === "confirm" || input.decision === "return")) {
+      scheduleStaffDocumentReviewedNotification({
+        organizationId: session.organization.id,
+        documentId: input.documentId,
+        reviewerUserId: session.user.id,
+        subjectUserId: detail.subjectUserId,
+        decision: input.decision,
+      });
+    }
   }
   return result;
 }

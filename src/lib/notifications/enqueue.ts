@@ -15,7 +15,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/database";
 import { catalogEntry, type NotificationCatalogEntry } from "@/lib/notifications/catalog";
-import { loadPushChannels, loadRecipientContext } from "@/lib/notifications/engine-server";
+import { loadPushChannels, loadRecipientContext, type LoadedRecipientContext } from "@/lib/notifications/engine-server";
+import type { RecipientContextCache } from "@/lib/notifications/context-cache";
 import { planRecipients, type RecipientPlan, type UrgentStep } from "@/lib/notifications/recipients";
 
 type Service = SupabaseClient<Database>;
@@ -27,15 +28,27 @@ export type EnqueueInput = {
   subjectUserIds?: readonly string[];
   audienceUserIds?: readonly string[];
   followerUserIds?: readonly string[];
+  /** 부르는 쪽이 정한 받는 사람(예전 직접 알림 · 아침 요약) — 카탈로그 규칙 대신 이 목록, 엔진은 줄이기만(`RecipientEvent.recipientUserIds`). */
+  recipientUserIds?: readonly string[];
   buildingId?: string | null;
   href: string;
   sourceType: string;
   sourceId: string;
   /** 받는 사람마다 `${dedupeKey}:${userId}` 로 붙는다(같은 사건을 두 번 넣어도 한 번만). */
   dedupeKey: string;
+  /**
+   * true 면 `dedupeKey` 를 받는 사람 id 없이 그대로 쓴다 — 예전 키(`bug_report_status:<신고>:<상태>` · 재류카드 단계 키 등)를
+   * 그대로 지키려고. 중복 막기는 (받는 사람, 키) 고유라 받는 사람마다 따로다. ★ 급한 사건(사건 id 를 붙임)에는 쓰지 않는다.
+   */
+  dedupeKeyExact?: boolean;
   payload: { [key: string]: Json | undefined };
   /** ★ 급한 사건의 고유 키. 없으면 `${eventKey}:${sourceId}`. */
   incidentKey?: string;
+  /**
+   * 저장할 `notifications.type` — 예전 종류 알림(createNotification · 팬아웃)이 부른 종류를 그대로 지키려고(예: task_completed 는
+   * 카탈로그 키가 task.updated 라도 task_completed 로 저장해야 화면이 「완료」로 그린다). 없으면 카탈로그 `legacyType`.
+   */
+  storageType?: Database["public"]["Enums"]["notification_type"];
   now?: Date;
 };
 
@@ -65,6 +78,24 @@ export type EnqueueResult =
       incidentKey: string | null;
       incidentId: string | null;
     };
+
+/** `cache` 가 있으면 같은 회사 · 사건은 한 번만 읽는다(실패한 읽기는 캐시에서 빼 다음 호출이 다시 읽는다). */
+function loadRecipientContextCached(
+  service: Service,
+  organizationId: string,
+  entry: NotificationCatalogEntry,
+  options: { now?: Date; cache?: RecipientContextCache },
+): Promise<LoadedRecipientContext> {
+  const { cache, now } = options;
+  if (!cache) return loadRecipientContext(service, organizationId, entry, { now });
+  const key = `${organizationId}:${entry.key}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const pending = loadRecipientContext(service, organizationId, entry, { now });
+  cache.set(key, pending);
+  pending.catch(() => cache.delete(key));
+  return pending;
+}
 
 export function incidentKeyFor(input: Pick<EnqueueInput, "eventKey" | "sourceId" | "incidentKey">): string {
   return (input.incidentKey ?? `${input.eventKey}:${input.sourceId}`).slice(0, 200);
@@ -119,13 +150,22 @@ export function incidentContext(input: EnqueueInput): Json {
 export async function enqueueNotification(
   service: Service,
   input: EnqueueInput,
-  options: { step?: UrgentStep; incidentId?: string } = {},
+  options: {
+    step?: UrgentStep;
+    incidentId?: string;
+    /** 한 번의 실행(크론 · 일괄) 안에서 회사 · 사건별 받는 사람 재료를 한 번만 읽는다. */
+    contextCache?: RecipientContextCache;
+  } = {},
 ): Promise<EnqueueResult> {
   const entry: NotificationCatalogEntry | undefined = catalogEntry(input.eventKey);
   if (!entry) return { status: "skipped", reason: "unknown_event" };
-  if (!entry.legacyType) return { status: "skipped", reason: "no_storage" };
+  const storageType = input.storageType ?? entry.legacyType;
+  if (!storageType) return { status: "skipped", reason: "no_storage" };
 
-  const ctx = await loadRecipientContext(service, input.organizationId, entry, { now: input.now });
+  const ctx = await loadRecipientContextCached(service, input.organizationId, entry, {
+    now: input.now,
+    cache: options.contextCache,
+  });
   const plan = planRecipients(
     {
       entry,
@@ -133,6 +173,7 @@ export async function enqueueNotification(
       subjectUserIds: input.subjectUserIds,
       audienceUserIds: input.audienceUserIds,
       followerUserIds: input.followerUserIds,
+      recipientUserIds: input.recipientUserIds,
       buildingId: input.buildingId ?? null,
     },
     ctx,
@@ -159,7 +200,8 @@ export async function enqueueNotification(
         event_key: entry.key,
         current_step: plan.urgent.step,
         next_step: plan.urgent.nextStep,
-        escalation_minutes: plan.urgent.escalateAfterMinutes,
+        escalation_minutes: plan.urgent.escalationMinutes,
+        escalation_minutes_final: plan.urgent.escalationMinutesFinal,
         context: incidentContext(input),
       })
       .select("id")
@@ -199,17 +241,19 @@ export async function enqueueNotification(
   // 로그에는 사건 키(없으면 카탈로그 키)와 오류 코드만 — 받는 사람 id · dedupe 키 · 내용은 남기지 않는다.
   const logKey = incidentKey ?? entry.key;
   const pushWanted: { notificationId: string; userId: string }[] = [];
+  const dedupeFor = (userId: string) =>
+    input.dedupeKeyExact && !incidentId ? input.dedupeKey : recipientDedupeKey(input.dedupeKey, userId, incidentId);
   for (const r of plan.recipients) {
     const { data, error } = await service
       .from("notifications")
       .insert({
         organization_id: input.organizationId,
         recipient_user_id: r.userId,
-        type: entry.legacyType,
+        type: storageType,
         href: input.href,
         source_type: input.sourceType,
         source_id: input.sourceId,
-        dedupe_key: recipientDedupeKey(input.dedupeKey, r.userId, incidentId),
+        dedupe_key: dedupeFor(r.userId),
         payload: (r.digest ? { ...payloadBase, digest: true } : payloadBase) as Json,
       })
       .select("id")
@@ -224,7 +268,7 @@ export async function enqueueNotification(
             .from("notifications")
             .select("id")
             .eq("organization_id", input.organizationId)
-            .eq("dedupe_key", recipientDedupeKey(input.dedupeKey, r.userId, incidentId))
+            .eq("dedupe_key", dedupeFor(r.userId))
             .maybeSingle();
           if (existing.data?.id) pushWanted.push({ notificationId: existing.data.id, userId: r.userId });
         }

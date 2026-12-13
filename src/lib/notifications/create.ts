@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
 import { announcementAudience, type AnnouncementTarget } from "@/lib/announcement-target";
 import { eventKeyFromLegacy } from "@/lib/notifications/catalog";
+import type { RecipientContextCache } from "@/lib/notifications/context-cache";
 import { enqueueNotification } from "@/lib/notifications/enqueue";
 import { isNotificationsTableUnavailable } from "@/lib/notifications/schema";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -15,7 +16,7 @@ import type {
   SuggestionNotificationPayload,
   TaskNotificationPayload,
 } from "@/lib/notifications/types";
-import type { Database } from "@/types/database";
+import type { Database, Json } from "@/types/database";
 
 type TaskNotificationType =
   | "task_shared"
@@ -40,22 +41,23 @@ export async function notifyTaskParticipants(
     dedupeBase: string;
     payload: TaskNotificationPayload;
   },
-): Promise<void> {
-  const recipients = Array.from(new Set(params.recipientUserIds)).filter(
-    (id) => id && id !== params.actorUserId,
-  );
-  for (const recipientUserId of recipients) {
-    await createNotification(supabase, {
+  options: { contextCache?: RecipientContextCache } = {},
+): Promise<{ created: number; failed: boolean }> {
+  return enqueueLegacyFanOut(
+    supabase,
+    {
       organizationId: params.organizationId,
-      recipientUserId,
+      recipientUserIds: params.recipientUserIds,
+      actorUserId: params.actorUserId,
       type: params.type,
       href: `/mobile/tasks/${params.taskId}`,
       sourceType: "task",
       sourceId: params.taskId,
-      dedupeKey: `${params.dedupeBase}:${recipientUserId}`,
+      dedupeBase: params.dedupeBase,
       payload: params.payload,
-    });
-  }
+    },
+    options,
+  );
 }
 
 /**
@@ -73,21 +75,17 @@ export async function notifyProjectMembers(
     payload: ProjectNotificationPayload;
   },
 ): Promise<void> {
-  const recipients = Array.from(new Set(params.recipientUserIds)).filter(
-    (id) => id && id !== params.actorUserId,
-  );
-  for (const recipientUserId of recipients) {
-    await createNotification(supabase, {
-      organizationId: params.organizationId,
-      recipientUserId,
-      type: "project_shared",
-      href: `/mobile/tasks/projects/${params.projectId}`,
-      sourceType: "project",
-      sourceId: params.projectId,
-      dedupeKey: `${params.dedupeBase}:${recipientUserId}`,
-      payload: params.payload,
-    });
-  }
+  await enqueueLegacyFanOut(supabase, {
+    organizationId: params.organizationId,
+    recipientUserIds: params.recipientUserIds,
+    actorUserId: params.actorUserId,
+    type: "project_shared",
+    href: `/mobile/tasks/projects/${params.projectId}`,
+    sourceType: "project",
+    sourceId: params.projectId,
+    dedupeBase: params.dedupeBase,
+    payload: params.payload,
+  });
 }
 
 /**
@@ -107,21 +105,17 @@ export async function notifySuggestionParticipants(
     payload: SuggestionNotificationPayload;
   },
 ): Promise<void> {
-  const recipients = Array.from(new Set(params.recipientUserIds)).filter(
-    (id) => id && id !== params.actorUserId,
-  );
-  for (const recipientUserId of recipients) {
-    await createNotification(supabase, {
-      organizationId: params.organizationId,
-      recipientUserId,
-      type: "suggestion_activity",
-      href: `/mobile/suggestions/${params.suggestionId}`,
-      sourceType: "staff_suggestion",
-      sourceId: params.suggestionId,
-      dedupeKey: `${params.dedupeBase}:${recipientUserId}`,
-      payload: params.payload,
-    });
-  }
+  await enqueueLegacyFanOut(supabase, {
+    organizationId: params.organizationId,
+    recipientUserIds: params.recipientUserIds,
+    actorUserId: params.actorUserId,
+    type: "suggestion_activity",
+    href: `/mobile/suggestions/${params.suggestionId}`,
+    sourceType: "staff_suggestion",
+    sourceId: params.suggestionId,
+    dedupeBase: params.dedupeBase,
+    payload: params.payload,
+  });
 }
 
 /**
@@ -154,24 +148,23 @@ export async function notifyBoardCommentMentions(
     ? `board_mention_all:${params.commentId}`
     : `board_mention:${params.commentId}`;
 
-  for (const recipientUserId of recipients) {
-    await createNotification(supabase, {
-      organizationId: params.organizationId,
-      recipientUserId,
-      type: "board_activity",
-      href: `/mobile/board/${params.postId}`,
-      sourceType: "board_post",
-      sourceId: params.postId,
-      dedupeKey: `${dedupeBase}:${recipientUserId}`,
-      payload: {
-        postId: params.postId,
-        postTitle: params.postTitle,
-        actorUserId: params.actorUserId,
-        actorName: params.actorName,
-        event,
-      },
-    });
-  }
+  await enqueueLegacyFanOut(supabase, {
+    organizationId: params.organizationId,
+    recipientUserIds: recipients,
+    actorUserId: params.actorUserId,
+    type: "board_activity",
+    href: `/mobile/board/${params.postId}`,
+    sourceType: "board_post",
+    sourceId: params.postId,
+    dedupeBase,
+    payload: {
+      postId: params.postId,
+      postTitle: params.postTitle,
+      actorUserId: params.actorUserId,
+      actorName: params.actorName,
+      event,
+    },
+  });
 }
 
 /**
@@ -190,14 +183,15 @@ export async function notifyBoardPostAuthor(
   },
 ): Promise<void> {
   if (!params.authorUserId || params.authorUserId === params.actorUserId) return;
-  await createNotification(supabase, {
+  await enqueueLegacyFanOut(supabase, {
     organizationId: params.organizationId,
-    recipientUserId: params.authorUserId,
+    recipientUserIds: [params.authorUserId],
+    actorUserId: params.actorUserId,
     type: "board_activity",
     href: `/mobile/board/${params.postId}`,
     sourceType: "board_post",
     sourceId: params.postId,
-    dedupeKey: `${params.dedupeBase}:${params.authorUserId}`,
+    dedupeBase: params.dedupeBase,
     payload: params.payload,
   });
 }
@@ -219,21 +213,17 @@ export async function notifyAttendanceAdmins(
     payload: AttendanceNotificationPayload;
   },
 ): Promise<void> {
-  const recipients = Array.from(new Set(params.recipientUserIds)).filter(
-    (id) => id && id !== params.actorUserId,
-  );
-  for (const recipientUserId of recipients) {
-    await createNotification(supabase, {
-      organizationId: params.organizationId,
-      recipientUserId,
-      type: "attendance_activity",
-      href: params.href,
-      sourceType: "attendance",
-      sourceId: params.sourceId,
-      dedupeKey: `${params.dedupeBase}:${recipientUserId}`,
-      payload: params.payload,
-    });
-  }
+  await enqueueLegacyFanOut(supabase, {
+    organizationId: params.organizationId,
+    recipientUserIds: params.recipientUserIds,
+    actorUserId: params.actorUserId,
+    type: "attendance_activity",
+    href: params.href,
+    sourceType: "attendance",
+    sourceId: params.sourceId,
+    dedupeBase: params.dedupeBase,
+    payload: params.payload,
+  });
 }
 
 /**
@@ -301,18 +291,17 @@ export async function createImportantAnnouncementNotifications(
 
   const recipientUserIds = announcementAudience(params.target, members, params.actorUserId).map((member) => member.userId);
 
-  for (const recipientUserId of recipientUserIds) {
-    await createNotification(supabase, {
-      organizationId: params.organizationId,
-      recipientUserId,
-      type: "announcement_activity",
-      href: `/mobile/announcements/${params.announcementId}`,
-      sourceType: "announcement",
-      sourceId: params.announcementId,
-      dedupeKey: `announcement_important:${params.announcementId}:${recipientUserId}`,
-      payload,
-    });
-  }
+  await enqueueLegacyFanOut(supabase, {
+    organizationId: params.organizationId,
+    recipientUserIds,
+    actorUserId: params.actorUserId,
+    type: "announcement_activity",
+    href: `/mobile/announcements/${params.announcementId}`,
+    sourceType: "announcement",
+    sourceId: params.announcementId,
+    dedupeBase: `announcement_important:${params.announcementId}`,
+    payload,
+  });
 }
 
 /**
@@ -438,53 +427,148 @@ type CreateNotificationInput = {
   payload: Database["public"]["Tables"]["notifications"]["Insert"]["payload"];
 };
 
-/**
- * 예전 종류 알림에 새 카탈로그 키(`payload.eventKey`)를 붙인다(N1, 24a §6) — 받는 사람 설정 · 묶어 보내기 · 푸시가 이 키를 본다.
- * `payload.event`(화면 글이 읽는 값)는 건드리지 않고, 이미 eventKey 가 있으면 그대로 둔다.
- */
-function withEventKey(
-  type: CreateNotificationInput["type"],
-  payload: CreateNotificationInput["payload"],
-): CreateNotificationInput["payload"] {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || "eventKey" in payload) return payload;
-  const eventKey = eventKeyFromLegacy(type, payload);
-  return eventKey ? { ...payload, eventKey } : payload;
+type LegacyPayload = { [key: string]: Json | undefined };
+
+function asPayloadObject(payload: CreateNotificationInput["payload"]): LegacyPayload {
+  return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as LegacyPayload) : {};
 }
 
+/**
+ * 예전 종류 알림 → 공용 엔진(N3, 2026-12-13). 받는 사람은 부르는 쪽이 이미 정한 목록 그대로(엔진은 줄이기만 — 활성 멤버 ·
+ * 회사 끔 · 개인 끔 · 「요약으로」 · 2순위 개인 푸시 켬). 사건 키는 `eventKeyFromLegacy`(24a §6), 저장 줄 모양(type · href ·
+ * source · payload) · dedupe 키는 예전과 같다. 저장 종류(`type`)는 부른 쪽 종류 그대로(`storageType`) — 카탈로그 키가 같은
+ * 여러 종류(task_updated · task_completed)가 섞이지 않게. 엔진 쓰기 실패 · 시간대 없음 같은 예외는 던지지 않고 failed 로 돌려준다
+ * (알림 실패가 원본 저장을 되돌리지 않게 — 예전과 같음). 실패는 종류 · 이유 · 수만 기록한다(사람 id · 키 · 내용 없음).
+ */
+async function enqueueLegacy(
+  service: SupabaseClient<Database>,
+  input: {
+    organizationId: string;
+    recipientUserIds: readonly string[];
+    actorUserId?: string | null;
+    type: CreateNotificationInput["type"];
+    href: string;
+    sourceType: string;
+    sourceId: string;
+    dedupeKey: string;
+    dedupeKeyExact: boolean;
+    payload: CreateNotificationInput["payload"];
+  },
+  options: { contextCache?: RecipientContextCache } = {},
+): Promise<{ created: number; failed: boolean }> {
+  const payload = asPayloadObject(input.payload);
+  const eventKey =
+    typeof payload.eventKey === "string" ? payload.eventKey : eventKeyFromLegacy(input.type, payload);
+  if (!eventKey) return { created: 0, failed: true };
+  try {
+    const result = await enqueueNotification(
+      service,
+      {
+        organizationId: input.organizationId,
+        eventKey,
+        actorUserId: input.actorUserId ?? null,
+        recipientUserIds: input.recipientUserIds,
+        href: input.href,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        dedupeKey: input.dedupeKey,
+        dedupeKeyExact: input.dedupeKeyExact,
+        storageType: input.type,
+        payload,
+      },
+      { contextCache: options.contextCache },
+    );
+    if (result.status === "skipped") {
+      const failed = result.reason === "unknown_event" || result.reason === "no_storage";
+      if (failed) console.error("[notifications] legacy enqueue skipped", { type: input.type, reason: result.reason });
+      return { created: 0, failed };
+    }
+    if (result.status === "failed") {
+      console.error("[notifications] legacy enqueue failed", { type: input.type, reason: result.reason, failed: result.failed });
+      return { created: 0, failed: true };
+    }
+    if (result.failed > 0 || result.pushFailed > 0) {
+      console.error("[notifications] legacy enqueue incomplete", {
+        type: input.type,
+        failed: result.failed,
+        pushFailed: result.pushFailed,
+      });
+    }
+    return { created: result.created, failed: result.failed > 0 };
+  } catch (error) {
+    // 로그에는 종류 · 오류 이름만 — dedupe 키(사용자 id 포함) · 내용은 남기지 않는다.
+    console.error("[notifications] legacy enqueue failed", {
+      type: input.type,
+      error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+    });
+    return { created: 0, failed: true };
+  }
+}
+
+/**
+ * 여러 사람에게 같은 사건 — 받는 사람마다 `${dedupeBase}:${userId}`(예전 키와 같음). 작업자 본인은 뺀다.
+ * 결과를 돌려준다 — `failed` = 엔진 실패 · 알림 줄 쓰기 실패(이미 보냄 · 끔은 실패 아님). 크론은 이걸로 끝남 표시를 정한다.
+ */
+async function enqueueLegacyFanOut(
+  service: SupabaseClient<Database>,
+  input: {
+    organizationId: string;
+    recipientUserIds: readonly string[];
+    actorUserId: string | null;
+    type: CreateNotificationInput["type"];
+    href: string;
+    sourceType: string;
+    sourceId: string;
+    dedupeBase: string;
+    payload: CreateNotificationInput["payload"];
+  },
+  options: { contextCache?: RecipientContextCache } = {},
+): Promise<{ created: number; failed: boolean }> {
+  const recipients = Array.from(new Set(input.recipientUserIds)).filter((id) => id && id !== input.actorUserId);
+  if (recipients.length === 0) return { created: 0, failed: false };
+  return enqueueLegacy(
+    service,
+    {
+      organizationId: input.organizationId,
+      recipientUserIds: recipients,
+      actorUserId: input.actorUserId || null,
+      type: input.type,
+      href: input.href,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      dedupeKey: input.dedupeBase,
+      dedupeKeyExact: false,
+      payload: input.payload,
+    },
+    options,
+  );
+}
+
+/**
+ * 받는 사람 한 명 알림 — N3(2026-12-13)부터 공용 엔진으로(회사 끔 · 개인 끔 · 요약 · 푸시 켬을 따른다). `dedupeKey` 는 받은 그대로
+ * 저장한다(예전 키 그대로). `id` 는 엔진이 돌려주지 않아 늘 null(쓰는 곳 없음). 「이미 보냄」 · 「끔」은 created false · failed false.
+ */
 export async function createNotification(
   supabase: SupabaseClient<Database>,
   input: CreateNotificationInput,
+  options: { contextCache?: RecipientContextCache } = {},
 ): Promise<{ created: boolean; id: string | null; failed: boolean }> {
-  const { data, error } = await supabase
-    .from("notifications")
-    .insert({
-      organization_id: input.organizationId,
-      recipient_user_id: input.recipientUserId,
+  const result = await enqueueLegacy(
+    supabase,
+    {
+      organizationId: input.organizationId,
+      recipientUserIds: [input.recipientUserId],
       type: input.type,
       href: input.href,
-      source_type: input.sourceType,
-      source_id: input.sourceId,
-      dedupe_key: input.dedupeKey,
-      payload: withEventKey(input.type, input.payload),
-    })
-    .select("id")
-    .single();
-
-  if (error) {
-    // 중복 = 이미 보낸 것(실패 아님). 그 밖의 오류는 failed — 부르는 곳이 「이미 보냄」과 구분한다.
-    if (error.code === "23505") {
-      return { created: false, id: null, failed: false };
-    }
-    if (isNotificationsTableUnavailable(error.message)) {
-      console.warn("[notifications] create skipped — table not migrated");
-      return { created: false, id: null, failed: true };
-    }
-    // 로그에는 종류 · 오류 코드만 — dedupe 키(사용자 id 포함) · 오류 문구(입력값이 섞일 수 있음)는 남기지 않는다.
-    console.error("[notifications] create failed", { type: input.type, code: error.code ?? "unknown" });
-    return { created: false, id: null, failed: true };
-  }
-
-  return { created: true, id: (data as { id: string } | null)?.id ?? null, failed: false };
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      dedupeKey: input.dedupeKey,
+      dedupeKeyExact: true,
+      payload: input.payload,
+    },
+    options,
+  );
+  return { created: result.created > 0, id: null, failed: result.failed };
 }
 
 export async function createOrderProcessedNotification(params: {

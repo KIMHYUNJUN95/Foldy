@@ -38,10 +38,13 @@ describe("알림 카탈로그(24a)", () => {
     );
   });
 
-  it("급함 기본 넘기는 시간(E1): 직원 호출 1분 · 긴급 수리 10분 · 손님 답 없음 30분", () => {
+  it("급함 기본 넘기는 시간(E1): 직원 호출 1분 · 긴급 수리 10분 · 손님 답 없음 ①→② 5분 · ②→③ 10분(N3)", () => {
     expect(catalogEntry("checkin.staff_call")?.urgent?.escalationMinutes).toBe(1);
     expect(catalogEntry("maintenance.urgent")?.urgent?.escalationMinutes).toBe(10);
-    expect(catalogEntry("guest_message.stalled")?.urgent?.escalationMinutes).toBe(30);
+    expect(catalogEntry("maintenance.urgent")?.urgent?.escalationMinutesFinal).toBeUndefined();
+    for (const key of ["guest_message.stalled", "guest_message.ai_handoff"] as const) {
+      expect(catalogEntry(key)?.urgent, key).toEqual({ escalationMinutes: 5, escalationMinutesFinal: 10 });
+    }
     for (const e of NOTIFICATION_CATALOG) if (e.urgent) expect(e.priority).toBe(1);
   });
 
@@ -62,13 +65,25 @@ describe("알림 카탈로그(24a)", () => {
     expect(isSensitiveEvent(catalogEntry("bug_report.created")!)).toBe(false);
   });
 
-  it("지금 알림 종류 16개 모두 새 키로 이어진다(24a §6)", () => {
+  it("모든 알림 종류(enum — 예전 16개 + N3 9개)가 새 키로 이어진다(24a §6)", () => {
     for (const type of Constants.public.Enums.notification_type) {
       const key = eventKeyFromLegacy(type, {});
       expect(key, type).not.toBeNull();
       expect(isNotificationEventKey(key!), `${type} → ${key}`).toBe(true);
     }
     expect(eventKeyFromLegacy("bug_report_activity", { event: "created" })).toBe("bug_report.created");
+    // N3 — 한 종류를 나눠 쓰는 사건은 저장된 payload.eventKey 로, 모르는 키면 기본.
+    expect(eventKeyFromLegacy("leave_activity", { eventKey: "leave.decided" })).toBe("leave.decided");
+    expect(eventKeyFromLegacy("leave_activity", { eventKey: "order.rejected" })).toBe("leave.requested");
+    expect(eventKeyFromLegacy("lost_item_activity", { eventKey: "lost_item.disposed" })).toBe("lost_item.disposed");
+    expect(eventKeyFromLegacy("notification_summary", {})).toBe("summary.morning");
+    for (const e of NOTIFICATION_CATALOG) {
+      if (e.legacyType) expect(eventKeyFromLegacy(e.legacyType, { eventKey: e.key }), e.key).not.toBeNull();
+    }
+    for (const key of ["leave.requested", "leave.decided", "order.requested", "order.rejected", "staff_document.reviewed", "board.reported", "lost_item.dispose_soon", "lost_item.disposed", "payroll.approval_overdue", "integration.price_key_error", "platform_access.requested", "summary.morning"]) {
+      expect(catalogEntry(key)?.legacyType, key).toBeTruthy();
+      expect(eventKeyFromLegacy(catalogEntry(key)!.legacyType!, { eventKey: key }), key).toBe(key);
+    }
     expect(eventKeyFromLegacy("bug_report_activity", { event: "status_changed" })).toBe("bug_report.status_changed");
     expect(eventKeyFromLegacy("attendance_activity", { event: "correction_created" })).toBe("attendance.correction_requested");
     expect(eventKeyFromLegacy("attendance_activity", { event: "correction_approved" })).toBe("attendance.correction_decided");

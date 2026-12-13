@@ -8,6 +8,7 @@
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity-log";
 import { hasOrganizationContext } from "@/lib/session";
+import { scheduleLeaveDecidedNotification } from "@/lib/notifications/sources/leave";
 import type { Json } from "@/types/database";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { buildAdminExportMeta, type AdminExportMeta } from "@/lib/admin-export-meta";
@@ -95,6 +96,14 @@ export async function approveLeaveRequestAction(
       ...(selfApproved ? { path: "approve_button" } : {}),
     },
   );
+  if (result.ok && hasOrganizationContext(session)) {
+    scheduleLeaveDecidedNotification({
+      organizationId: session.organization.id,
+      requestId,
+      deciderUserId: session.user.id,
+      decision: "approved",
+    });
+  }
   if (result.ok) revalidatePath(LEAVE_PATH);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
@@ -106,6 +115,14 @@ export async function rejectLeaveRequestAction(
   const session = await requireAdminPageSession({ nextPath: LEAVE_PATH });
   const result = await rejectLeaveRequestForApprover(session, requestId, reason);
   await logLeave(session, "attendance_leave_reject", { type: "annual_leave_request", id: requestId }, result);
+  if (result.ok && hasOrganizationContext(session)) {
+    scheduleLeaveDecidedNotification({
+      organizationId: session.organization.id,
+      requestId,
+      deciderUserId: session.user.id,
+      decision: "rejected",
+    });
+  }
   if (result.ok) revalidatePath(LEAVE_PATH);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }

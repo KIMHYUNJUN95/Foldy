@@ -603,3 +603,7 @@ hourly-staff exclusion by real
 - **기타.** 취소 완료 화면은 주소 값이 아니라 `?id` 로 본인 신청을 다시 읽는다(취소된 신청이 아니면 내역으로) · `?state=waiting`
   미리보기는 개발 환경에서만 · 휴가계 탭이 처음 0건이어도 이후 문서가 오면 첫 직원으로 · 결재 · 잔여 표의 줄은 키보드(Enter · Space)로도 연다 ·
   팀 달력 화살표에 `aria-label`.
+
+## 알림 (N3, 2026-12-13)
+
+- 신청(임시 저장 · 어드민 혼자 본인 자동 승인 제외 — 대시보드 본인 신청 · 대신 신청 `admin_proxy` 도 보냄, 대신 신청은 낸 관리자가 빠짐) → `leave.approve` 권한자에게 `leave.requested`(대시보드 연차 결재 `?requestId=` 로), 승인 · 반려 → 신청한 사람에게 `leave.decided`. 원본 `src/lib/notifications/sources/leave.ts` (커밋 전 · 운영 미적용 — 저장 종류(enum)는 마이그레이션 `202612230101` 에 들어 있다. 그 마이그레이션 적용 → 코드 배포 순서, 24 N3 줄 참고).

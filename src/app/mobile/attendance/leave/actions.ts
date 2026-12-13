@@ -26,6 +26,7 @@ import {
 } from "@/lib/annual-leave-requests-server";
 import { trySoleAdminSelfApproval } from "@/lib/annual-leave-approvals-server";
 import { shouldTrySoleAdminSelfApproval } from "@/lib/leave-sole-admin";
+import { scheduleLeaveRequestedNotification } from "@/lib/notifications/sources/leave";
 
 const LEAVE_PATH = "/mobile/attendance/leave";
 const LEAVE_HISTORY_PATH = "/mobile/attendance/leave/history";
@@ -203,6 +204,19 @@ export async function submitLeaveRequestAction(input: {
         metadata: { path: "submit", submitted_via: "mobile" },
       });
     }
+  }
+  // 결재자에게 알림(N3) — 바로 본인 승인됐으면 알릴 사람이 없다(0-J).
+  if (!input.asDraft && !soleAdminSelfApproved) {
+    scheduleLeaveRequestedNotification({
+      organizationId: session.organization.id,
+      requestId: result.id,
+      applicantUserId: session.user.id,
+      applicantName: session.user.name?.trim() || null,
+      leaveType: requestInput.leaveType,
+      startDate: requestInput.startDate,
+      endDate: requestInput.endDate,
+      daysCount: requestInput.daysCount,
+    });
   }
   revalidatePath(LEAVE_PATH);
   revalidatePath(LEAVE_HISTORY_PATH);

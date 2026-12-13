@@ -249,3 +249,110 @@ export function isMaintenanceUrgentNotificationPayload(payload: unknown): payloa
   const record = payload as Record<string, unknown>;
   return typeof record.maintenanceId === "string" && typeof record.buildingName === "string" && typeof record.roomLabel === "string";
 }
+
+/**
+ * N3 새 사건(2순위 · 아침 요약) — 저장 종류(enum)와 상관없이 `payload.eventKey` 로 가른다. 글은 `event-display.ts`.
+ * 사람 이름은 연차 신청한 사람(`applicantName`, 앱 안 줄에만)뿐 — 잠금 화면 글은 늘 고정 문구.
+ */
+export type N3NotificationPayload =
+  | {
+      eventKey: "leave.requested";
+      requestId: string;
+      applicantName: string | null;
+      leaveType: string;
+      startDate: string;
+      endDate: string;
+      daysCount: number;
+    }
+  | { eventKey: "leave.decided"; requestId: string; decision: "approved" | "rejected"; leaveType: string; startDate: string; endDate: string }
+  | { eventKey: "order.requested"; orderId: string; orderTitle: string; buildingName: string; itemCount: number; urgent: boolean }
+  | { eventKey: "order.rejected"; orderId: string; orderTitle: string; buildingName: string }
+  | { eventKey: "staff_document.reviewed"; documentId: string; decision: "confirm" | "return" }
+  | { eventKey: "board.reported"; postId: string; commentId: string | null; targetType: "post" | "comment"; reason: string }
+  | {
+      eventKey: "lost_item.dispose_soon";
+      itemId: string;
+      itemName: string;
+      buildingName: string;
+      roomLabel: string;
+      dueDate: string;
+      daysLeft: number;
+    }
+  | { eventKey: "lost_item.disposed"; itemId: string; itemName: string; buildingName: string; roomLabel: string; auto: boolean }
+  | { eventKey: "payroll.approval_overdue"; workYm: string; payday: string; daysLeft: number; stage: "senmu" | "president" }
+  | { eventKey: "integration.price_key_error"; jobId: string; partial: boolean; failed: number; total: number }
+  | { eventKey: "platform_access.requested"; grantId: string }
+  | {
+      eventKey: "summary.morning";
+      dayKey: string;
+      checkins?: number;
+      checkouts?: number;
+      cleanings?: number;
+      scheduledStaff?: number;
+      scheduledStaffNames?: string[];
+      digestCount?: number;
+    };
+
+export type N3EventKey = N3NotificationPayload["eventKey"];
+
+export const N3_EVENT_KEYS: readonly N3EventKey[] = [
+  "leave.requested",
+  "leave.decided",
+  "order.requested",
+  "order.rejected",
+  "staff_document.reviewed",
+  "board.reported",
+  "lost_item.dispose_soon",
+  "lost_item.disposed",
+  "payroll.approval_overdue",
+  "integration.price_key_error",
+  "platform_access.requested",
+  "summary.morning",
+];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const str = (value: unknown): value is string => typeof value === "string";
+const num = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const optNum = (value: unknown) => value === undefined || num(value);
+
+/** 모양까지 맞는 N3 payload 만 true — 깨진 payload 는 예전 긴 문장(대체 글)으로 떨어진다. */
+export function isN3NotificationPayload(payload: unknown): payload is N3NotificationPayload {
+  if (!isRecord(payload) || !str(payload.eventKey)) return false;
+  const p = payload;
+  switch (p.eventKey) {
+    case "leave.requested":
+      return str(p.requestId) && str(p.startDate) && str(p.endDate) && (p.applicantName === null || str(p.applicantName));
+    case "leave.decided":
+      return str(p.requestId) && (p.decision === "approved" || p.decision === "rejected") && str(p.startDate) && str(p.endDate);
+    case "order.requested":
+      return str(p.orderId) && str(p.orderTitle) && str(p.buildingName) && typeof p.urgent === "boolean";
+    case "order.rejected":
+      return str(p.orderId) && str(p.orderTitle) && str(p.buildingName);
+    case "staff_document.reviewed":
+      return str(p.documentId) && (p.decision === "confirm" || p.decision === "return");
+    case "board.reported":
+      return str(p.postId) && (p.targetType === "post" || p.targetType === "comment");
+    case "lost_item.dispose_soon":
+      return str(p.itemId) && str(p.itemName) && str(p.buildingName) && str(p.roomLabel) && str(p.dueDate) && num(p.daysLeft);
+    case "lost_item.disposed":
+      return str(p.itemId) && str(p.itemName) && str(p.buildingName) && str(p.roomLabel) && typeof p.auto === "boolean";
+    case "payroll.approval_overdue":
+      return str(p.workYm) && str(p.payday) && num(p.daysLeft) && (p.stage === "senmu" || p.stage === "president");
+    case "integration.price_key_error":
+      return str(p.jobId) && typeof p.partial === "boolean" && num(p.failed) && num(p.total);
+    case "platform_access.requested":
+      return str(p.grantId);
+    case "summary.morning":
+      return (
+        str(p.dayKey) &&
+        optNum(p.checkins) &&
+        optNum(p.checkouts) &&
+        optNum(p.cleanings) &&
+        optNum(p.scheduledStaff) &&
+        optNum(p.digestCount)
+      );
+    default:
+      return false;
+  }
+}

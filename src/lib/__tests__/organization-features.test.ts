@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/notifications/create", () => ({
   notifyTaskParticipants: async (_db: unknown, input: { organizationId: string; taskId: string }) => {
     state.notified.push({ organizationId: input.organizationId, taskId: input.taskId });
+    return { created: 1, failed: false };
   },
 }));
 vi.mock("server-only", () => ({}));
@@ -299,8 +300,9 @@ describe("cron 건너뛰기 — 할 일 알림", () => {
     };
     state.notified = [];
     const fake = createFakeSupabase(tables as never);
-    const result = await runTaskReminders(fake.client as never);
-    expect(result.scanned).toBe(1);
+    const ra = await runTaskReminders(fake.client as never, { organizationId: A, timezone: "Asia/Tokyo" });
+    const rb = await runTaskReminders(fake.client as never, { organizationId: B, timezone: "Asia/Tokyo" });
+    expect(ra.scanned + rb.scanned).toBe(1);
     expect(state.notified.map((n) => n.taskId)).toEqual(["t-a"]);
     expect(tables.tasks).toHaveLength(2);
   });

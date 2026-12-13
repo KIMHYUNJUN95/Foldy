@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { notifyTaskParticipants } from "@/lib/notifications/create";
+import { createRecipientContextCache } from "@/lib/notifications/context-cache";
 import { filterOrganizationsWithFeature } from "@/lib/features";
 import {
   isRecurringOccurrenceDate,
@@ -7,7 +8,8 @@ import {
   OCCURRENCE_STATE_WINDOW_DAYS,
   outstandingOverdueOccurrences,
 } from "@/lib/tasks-recurrence";
-import { tokyoDateOf, tokyoToday, ymdShift } from "@/lib/tokyo-date";
+import { ymdShift } from "@/lib/tokyo-date";
+import { zonedDateOf, zonedDayStart, zonedToday } from "@/lib/zoned-date";
 import type { Database } from "@/types/database";
 
 type CandidateRow = {
@@ -58,6 +60,11 @@ export type TaskReminderResult = {
   dueSoonTasks: number;
   overdueTasks: number;
   notificationsAttempted: number;
+  /**
+   * 이번 실행이 다 끝나지 못한 수 — 읽기 실패(후보 · 기능 스위치 · 참여자 · 반복 회차 상태) · 알림 넣기 실패.
+   * 이미 보냄(dedupe) · 끔은 실패가 아니다. 0 이 아니면 크론이 끝남 표시를 하지 않아 다음 틱이 다시 돈다.
+   */
+  failed: number;
 };
 
 const EMPTY: TaskReminderResult = {
@@ -65,16 +72,18 @@ const EMPTY: TaskReminderResult = {
   dueSoonTasks: 0,
   overdueTasks: 0,
   notificationsAttempted: 0,
+  failed: 0,
 };
+const READ_FAILED: TaskReminderResult = { ...EMPTY, failed: 1 };
 
 /**
  * 시간 기반 할 일 알림을 평가해서 퍼뜨린다. 하루 한 번 크론
  * (`/api/tasks/reminders` 참고)에서 실행하도록 만들었으며, 이 두 유형을 만들 수 있는 유일한 경로다.
  *
- * 1차 규칙 (기능의 나머지처럼 도쿄 영업일 기준):
- * - **마감 임박** — `due_at` 도쿄 날짜 == 오늘인 진행 중 할 일 (`open`/`in_progress`).
+ * 1차 규칙 (회사 시간대 날짜 기준 — N3 전엔 도쿄 고정):
+ * - **마감 임박** — `due_at` 회사 날짜 == 오늘인 진행 중 할 일 (`open`/`in_progress`).
  *   같은 날 알림 한 번이며, 단계적으로 반복하지 않는다.
- * - **기한 초과** — `due_at` 도쿄 날짜가 오늘보다 앞인 진행 중 할 일.
+ * - **기한 초과** — `due_at` 회사 날짜가 오늘보다 앞인 진행 중 할 일.
  *
  * 스팸 방지: notifications 의 `unique (recipient_user_id, dedupe_key)`
  * 제약과 `dedupe_key = task_due_soon|task_overdue:<taskId>` 로 중복을 제거하므로, 각 할 일은
@@ -92,70 +101,70 @@ const EMPTY: TaskReminderResult = {
  */
 export async function runTaskReminders(
   supabase: SupabaseClient<Database>,
-  options: { organizationId?: string } = {},
+  options: { organizationId: string; timezone: string; now?: Date; today?: string },
 ): Promise<TaskReminderResult> {
-  const today = tokyoToday();
+  // N3(2026-12-13): 회사 하나씩, 그 회사 시간대의 날짜로 — 크론 라우트가 회사 기준 시각에 맞춰 부른다(scheduled-orgs).
+  // `today` 는 창이 시작된 회사 날짜(자정 넘긴 창이면 어제) — 없으면 회사 시간대의 오늘.
+  const tz = options.timezone;
+  const today = options.today ?? zonedToday(tz, options.now ?? new Date());
   const tomorrow = ymdShift(today, 1);
-  // 상한: 내일 00:00 JST 이전에 마감인 것은 오늘 이하이고, 미래 할 일은
+  // 상한: 회사 시간대 내일 0시 이전에 마감인 것은 오늘 이하이고, 미래 할 일은
   // 마감 임박도 기한 초과도 아니므로 후보 집합에 들어오지 않는다.
-  const upperBoundIso = new Date(`${tomorrow}T00:00:00+09:00`).toISOString();
+  const upperBoundIso = new Date(zonedDayStart(tomorrow, tz)).toISOString();
 
   // 일회성 후보 — 반복 업무는 아래에서 회차 기준으로 따로 본다.
-  let query = supabase
+  const query = supabase
     .from("tasks")
     .select("id, organization_id, title, due_at, scheduled_date, recurrence_rule, status")
     .not("due_at", "is", null)
     .in("status", ["open", "in_progress"])
     .is("deleted_at", null)
-    .lt("due_at", upperBoundIso);
-  if (options.organizationId) {
-    query = query.eq("organization_id", options.organizationId);
-  }
+    .lt("due_at", upperBoundIso)
+    .eq("organization_id", options.organizationId);
   // 반복 후보 — 앵커가 `due_at` 이 아니라 `scheduled_date` 에만 있을 수도 있어 날짜 조건 없이 읽는다.
   // 반복 행은 완료돼도 열린 채로 남으므로(2026-07-30) 상태 조건이 그대로 맞다.
-  let recurringQuery = supabase
+  const recurringQuery = supabase
     .from("tasks")
     .select("id, organization_id, title, due_at, scheduled_date, recurrence_rule, status")
     .not("recurrence_rule", "is", null)
     .in("status", ["open", "in_progress"])
-    .is("deleted_at", null);
-  if (options.organizationId) {
-    recurringQuery = recurringQuery.eq("organization_id", options.organizationId);
-  }
+    .is("deleted_at", null)
+    .eq("organization_id", options.organizationId);
 
   const [oneOffRes, recurringRes] = await Promise.all([query, recurringQuery]);
-  if (oneOffRes.error || !oneOffRes.data) return EMPTY;
+  if (oneOffRes.error || !oneOffRes.data || recurringRes.error) return READ_FAILED;
   const oneOffs = (oneOffRes.data as CandidateRow[]).filter(
     (r) => !isStandardRecurrence(r.recurrence_rule),
   );
-  const recurring = ((recurringRes.error ? [] : recurringRes.data ?? []) as CandidateRow[]).filter(
+  const recurring = ((recurringRes.data ?? []) as CandidateRow[]).filter(
     (r) => isStandardRecurrence(r.recurrence_rule),
   );
   const candidates = [...oneOffs, ...recurring];
   if (candidates.length === 0) return EMPTY;
   // 회사별 기능 스위치(D11) — 할 일 기능이 꺼진 회사의 할 일은 알리지 않는다(데이터는 그대로 둔다).
-  // 스위치를 못 읽으면(한 번 더 읽어도 실패) 이번 실행은 건너뛴다 — 다음 실행이 다시 본다.
+  // 스위치를 못 읽으면(한 번 더 읽어도 실패) 이번 실행은 건너뛰고 실패로 센다 — 끝남 표시가 없어 창 안의 다음 틱이 다시 본다.
   const enabledOrgs = await filterOrganizationsWithFeature(
     supabase,
     "tasks",
     candidates.map((r) => r.organization_id),
   );
-  if (!enabledOrgs.ok) return EMPTY;
+  if (!enabledOrgs.ok) return READ_FAILED;
   const rows = candidates.filter((r) => enabledOrgs.enabled.has(r.organization_id));
   if (rows.length === 0) return EMPTY;
 
   // 모든 후보 할 일의 참여자를 한 번의 왕복으로 가져온다 (N+1 방지).
   const taskIds = rows.map((r) => r.id);
-  const { data: partData } = await supabase
+  const { data: partData, error: partError } = await supabase
     .from("task_participants")
     .select("task_id, user_id")
     .in("task_id", taskIds);
+  if (partError) return READ_FAILED;
   const participantsByTask = new Map<string, string[]>();
   for (const p of (partData ?? []) as Array<{ task_id: string; user_id: string }>) {
     participantsByTask.set(p.task_id, [...(participantsByTask.get(p.task_id) ?? []), p.user_id]);
   }
 
-  // 반복 후보의 회차 상태(화면과 같은 창). 읽기에 실패하면 반복 알림은 이번 회차에 건너뛴다 —
+  // 반복 후보의 회차 상태(화면과 같은 창). 읽기에 실패하면 반복 알림은 이번 실행에서 건너뛰고 실패로 센다(다음 틱이 다시) —
   // 상태 없이 판정하면 끝낸 회차까지 «밀림» 으로 보고 틀린 알림을 보낸다.
   const resolvedByTask = new Map<string, Set<string>>();
   let recurringStatesOk = recurring.length === 0;
@@ -192,6 +201,9 @@ export async function runTaskReminders(
   let dueSoonTasks = 0;
   let overdueTasks = 0;
   let notificationsAttempted = 0;
+  let failed = recurringStatesOk ? 0 : 1;
+  // 할 일마다 받는 사람 재료(쿼리 ~9개)를 다시 읽지 않게 — 이 실행 안에서 회사 · 사건별 한 번.
+  const contextCache = createRecipientContextCache();
 
   for (const row of rows) {
     const recipients = participantsByTask.get(row.id) ?? [];
@@ -203,12 +215,12 @@ export async function runTaskReminders(
       decision = decideRecurringReminder({
         taskId: row.id,
         rule: row.recurrence_rule,
-        anchor: tokyoDateOf(row.due_at) ?? row.scheduled_date,
+        anchor: zonedDateOf(row.due_at, tz) ?? row.scheduled_date,
         today,
         resolvedDates: resolvedByTask.get(row.id) ?? new Set(),
       });
     } else {
-      const dueDate = tokyoDateOf(row.due_at);
+      const dueDate = zonedDateOf(row.due_at, tz);
       if (dueDate && dueDate < today) {
         decision = { type: "task_overdue", dedupeBase: `task_overdue:${row.id}` };
       } else if (dueDate === today) {
@@ -222,7 +234,7 @@ export async function runTaskReminders(
     else dueSoonTasks += 1;
     notificationsAttempted += recipients.length;
 
-    await notifyTaskParticipants(supabase, {
+    const sent = await notifyTaskParticipants(supabase, {
       organizationId: row.organization_id,
       taskId: row.id,
       recipientUserIds: recipients,
@@ -236,8 +248,9 @@ export async function runTaskReminders(
         actorUserId: null,
         event: overdue ? "overdue" : "due_soon",
       },
-    });
+    }, { contextCache });
+    if (sent.failed) failed += 1;
   }
 
-  return { scanned: rows.length, dueSoonTasks, overdueTasks, notificationsAttempted };
+  return { scanned: rows.length, dueSoonTasks, overdueTasks, notificationsAttempted, failed };
 }

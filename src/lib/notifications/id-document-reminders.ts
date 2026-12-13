@@ -1,7 +1,8 @@
 // 재류카드 만료 알림 — 하루 한 번 평가(2026-10-23, docs/product/41 「만료 알림」 · docs/product/14).
 //
-// 시간이 지나서 생기는 알림이라 누가 무엇을 해서 생기지 않는다 → 매일 `/api/tasks/reminders` 크론이 부른다(다른 작업과 따로 감싸서,
-// 여기서 실패해도 다른 작업 결과는 그대로).
+// 시간이 지나서 생기는 알림이라 누가 무엇을 해서 생기지 않는다 → `/api/tasks/reminders` 크론이 부른다(다른 작업과 따로 감싸서,
+// 여기서 실패해도 다른 작업 결과는 그대로). N3(2026-12-13)부터 회사 하나씩 · 그 회사 시간대의 오늘로, 회사 기준 시각
+// (`residence_card.expiring` reference_time, 없으면 08:00)에 맞춰 부른다(pg_cron 매시 · scheduled-orgs).
 //
 // 규칙:
 //   * 대상: 지금 카드(`is_current`) · **재류카드만**(마이넘버 카드 유효기간은 취로 자격이 아니다) · 상태 확인 대기/확인함(「다시 요청」은 날짜를 못 믿는다).
@@ -16,10 +17,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { notificationRecipientIdsWithCapability } from "@/lib/notifications/recipients-server";
 import { createNotification } from "@/lib/notifications/create";
+import { createRecipientContextCache } from "@/lib/notifications/context-cache";
 import type { IdDocumentExpiryNotificationPayload } from "@/lib/notifications/types";
 import { dueIdDocExpiryStage, idDocExpiryDedupeKey, ID_DOC_EXPIRY_THRESHOLDS } from "@/lib/staff-documents/expiry";
 import { daysUntil } from "@/lib/staff-documents/fields";
-import { tokyoToday, ymdShift } from "@/lib/tokyo-date";
+import { ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
 
 type Service = SupabaseClient<Database>;
@@ -38,15 +40,15 @@ const PAGE = 1000;
 
 export async function runIdDocumentExpiryReminders(
   service: Service,
-  options: { organizationId?: string; today?: string } = {},
+  options: { organizationId: string; today: string },
 ): Promise<IdDocumentReminderResult> {
-  const today = options.today ?? tokyoToday();
+  const today = options.today;
   // 90일 안(과 이미 지난 것)만 후보 — 그 밖은 오늘 보낼 단계가 없다.
   const horizon = ymdShift(today, ID_DOC_EXPIRY_THRESHOLDS.d90);
 
   const docs: DocRow[] = [];
   for (let from = 0; ; from += PAGE) {
-    let query = service
+    const query = service
       .from("staff_id_documents")
       .select("id, organization_id, user_id, expires_on")
       .eq("is_current", true)
@@ -55,8 +57,8 @@ export async function runIdDocumentExpiryReminders(
       .not("expires_on", "is", null)
       .lte("expires_on", horizon)
       .order("id")
-      .range(from, from + PAGE - 1);
-    if (options.organizationId) query = query.eq("organization_id", options.organizationId);
+      .range(from, from + PAGE - 1)
+      .eq("organization_id", options.organizationId);
     const { data, error } = await query;
     if (error) throw new Error(`id document reminders: ${error.message}`);
     const rows = (data ?? []) as DocRow[];
@@ -75,6 +77,8 @@ export async function runIdDocumentExpiryReminders(
   let due = 0;
   let created = 0;
   let failed = 0;
+  // 서류 × 받는 사람마다 받는 사람 재료를 다시 읽지 않게 — 이 실행 안에서 회사 · 사건별 한 번.
+  const contextCache = createRecipientContextCache();
   for (const [organizationId, items] of byOrg) {
     const userIds = [...new Set(items.map((item) => item.doc.user_id))];
     const [membershipRes, profileRes, admins] = await Promise.all([
@@ -82,6 +86,9 @@ export async function runIdDocumentExpiryReminders(
       service.from("profiles").select("id, name").in("id", userIds),
       notificationRecipientIdsWithCapability(service, organizationId, "staff_documents.view"),
     ]);
+    // 멤버십 · 이름을 못 읽으면 대상을 «비활성» 으로 보고 조용히 빠뜨리게 된다 — 던져서 크론이 끝남 표시를 하지 않게(다음 틱이 다시).
+    if (membershipRes.error) throw new Error(`id document reminders: memberships ${membershipRes.error.code ?? "unknown"}`);
+    if (profileRes.error) throw new Error(`id document reminders: profiles ${profileRes.error.code ?? "unknown"}`);
     const activeMembership = new Map<string, string>();
     for (const row of (membershipRes.data ?? []) as { id: string; user_id: string; status: string }[]) {
       if (row.status === "active") activeMembership.set(row.user_id, row.id);
@@ -109,7 +116,7 @@ export async function runIdDocumentExpiryReminders(
         sourceId: doc.id,
         dedupeKey,
         payload: { ...base, audience: "holder" },
-      });
+      }, { contextCache });
       if (holder.created) created += 1;
       else if (holder.failed) failed += 1;
       for (const adminId of admins) {
@@ -123,7 +130,7 @@ export async function runIdDocumentExpiryReminders(
           sourceId: doc.id,
           dedupeKey,
           payload: { ...base, audience: "admin" },
-        });
+        }, { contextCache });
         if (result.created) created += 1;
         else if (result.failed) failed += 1;
       }

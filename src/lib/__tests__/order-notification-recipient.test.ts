@@ -80,6 +80,9 @@ vi.mock("@/lib/notifications/create", () => ({
   createOrderProcessedNotification: processed,
 }));
 
+const rejected = vi.fn();
+vi.mock("@/lib/notifications/sources/orders", () => ({ scheduleOrderRejectedNotification: rejected }));
+
 const { updateOrderDeliveryDate, updateOrderRequestStatus } = await import("@/actions/orders");
 
 function order(status: string): Row {
@@ -103,6 +106,7 @@ const editDelivery = () => updateOrderDeliveryDate({ deliveryDate: "2026-11-26",
 beforeEach(() => {
   processed.mockClear();
   deliveryUpdated.mockClear();
+  rejected.mockClear();
   membershipsMode = "ok";
   memberships = [{ organization_id: ORG, status: "active", user_id: REPORTER }];
 });
@@ -133,5 +137,21 @@ describe("발주 알림 — 받는 사람 확인", () => {
 
     expect(await editDelivery()).toEqual({ ok: true, status: "ordered" });
     expect(deliveryUpdated).not.toHaveBeenCalled();
+  });
+});
+
+describe("모바일 반려(closed) — 요청한 사람에게 order.rejected", () => {
+  it("반려에 성공하면 한 번 · 이미 닫힌 주문(전환 실패)이면 안 보낸다", async () => {
+    orders = [order("requested")];
+    expect(await updateOrderRequestStatus({ orderId: "o1", targetStatus: "closed", reason: "중복" })).toEqual({
+      ok: true,
+      status: "closed",
+    });
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(rejected).toHaveBeenCalledWith({ organizationId: ORG, orderId: "o1", rejecterUserId: ADMIN });
+
+    expect((await updateOrderRequestStatus({ orderId: "o1", targetStatus: "closed" })).ok).toBe(false);
+    expect(rejected).toHaveBeenCalledTimes(1);
+    expect(processed).not.toHaveBeenCalled();
   });
 });

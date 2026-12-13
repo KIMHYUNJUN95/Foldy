@@ -102,6 +102,7 @@ export const ORG_OWNED_TABLES = [
   "notification_follows", // public
   "notification_org_settings", // public
   "notification_preferences", // public
+  "notification_scheduled_runs", // public
   "notification_scopes", // public
   "notification_usage_daily", // public
   "notifications", // public

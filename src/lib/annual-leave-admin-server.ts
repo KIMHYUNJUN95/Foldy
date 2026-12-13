@@ -16,6 +16,7 @@ import {
   type LeaveStatus,
 } from "@/lib/annual-leave-approvals-server";
 import { createLeaveRequest } from "@/lib/annual-leave-requests-server";
+import { scheduleLeaveRequestedNotification } from "@/lib/notifications/sources/leave";
 import { LEAVE_APPROVAL_KIND_SOLE_ADMIN, parseLeaveApprovalKind } from "@/lib/leave-sole-admin";
 import { leaveStampChar } from "@/lib/leave-document-stamp";
 import {
@@ -806,5 +807,19 @@ export async function createAdminLeaveRequest(
   const self = trySelf
     ? await trySoleAdminSelfApproval(service, organizationId, result.id, session.user.id)
     : { approved: false };
+  // 결재자에게 알림(N3) — 본인 · 대신 신청 모두. 낸 사람(대신 신청이면 관리자)은 엔진이 뺀다. 바로 본인 승인됐으면 알릴 사람이 없다(0-J).
+  if (!self.approved) {
+    scheduleLeaveRequestedNotification({
+      organizationId,
+      requestId: result.id,
+      applicantUserId: input.targetUserId,
+      submittedByUserId: session.user.id,
+      applicantName,
+      leaveType: input.leaveType,
+      startDate: normalized.startDate,
+      endDate: normalized.endDate,
+      daysCount: normalized.daysCount,
+    });
+  }
   return { ok: true, id: result.id, soleAdminSelfApproved: self.approved };
 }

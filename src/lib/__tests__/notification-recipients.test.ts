@@ -134,7 +134,7 @@ describe("근무 중 먼저(E2) · 급함 순서(24a §2)", () => {
   it("① 근무 중 ∩ 권한 — 출근 찍은 사람 먼저", () => {
     const plan = planRecipients({ entry: entry("maintenance.urgent") }, ctx({ duty: duty(["mgr1", "staff"]) }));
     expect(ids(plan)).toEqual(["mgr1"]);
-    expect(plan.urgent).toEqual({ step: 1, nextStep: 2, escalateAfterMinutes: 10 });
+    expect(plan.urgent).toEqual({ step: 1, nextStep: 2, escalateAfterMinutes: 10, escalationMinutes: 10, escalationMinutesFinal: 10 });
   });
 
   it("출근 찍은 사람이 없으면 오늘 근무 예정자", () => {
@@ -145,13 +145,13 @@ describe("근무 중 먼저(E2) · 급함 순서(24a §2)", () => {
   it("근무 중 0명이면 바로 ② 권한 전원", () => {
     const plan = planRecipients({ entry: entry("maintenance.urgent") }, ctx({ duty: duty(["staff"]) }));
     expect(ids(plan)).toEqual(["admin", "mgr1", "mgr2"]);
-    expect(plan.urgent).toEqual({ step: 2, nextStep: 3, escalateAfterMinutes: 10 });
+    expect(plan.urgent).toEqual({ step: 2, nextStep: 3, escalateAfterMinutes: 10, escalationMinutes: 10, escalationMinutesFinal: 10 });
   });
 
   it("③ 은 어드민 단계(운영자 · 제외 목록 빼고)", () => {
     const plan = planRecipients({ entry: entry("maintenance.urgent") }, ctx({ duty: duty(["mgr1"]) }), { step: 3 });
     expect(ids(plan)).toEqual(["admin"]);
-    expect(plan.urgent).toEqual({ step: 3, nextStep: null, escalateAfterMinutes: null });
+    expect(plan.urgent).toEqual({ step: 3, nextStep: null, escalateAfterMinutes: null, escalationMinutes: null, escalationMinutesFinal: null });
   });
 
   it("② 에서 푸시가 닿는 사람이 0명이면 바로 ③ 까지 같이", () => {
@@ -194,7 +194,7 @@ describe("근무 중 먼저(E2) · 급함 순서(24a §2)", () => {
       { entry: entry("maintenance.urgent") },
       ctx({ duty: duty(["staff"]), pushReachable: new Set(["mgr1"]) }),
     );
-    expect(plan.urgent).toEqual({ step: 2, nextStep: 3, escalateAfterMinutes: 10 });
+    expect(plan.urgent).toEqual({ step: 2, nextStep: 3, escalateAfterMinutes: 10, escalationMinutes: 10, escalationMinutesFinal: 10 });
   });
 
   it("회사 설정 넘기는 시간(E1)", () => {
@@ -203,6 +203,45 @@ describe("근무 중 먼저(E2) · 급함 순서(24a §2)", () => {
       ctx({ duty: duty(["mgr1"]), orgEvent: { escalationMinutes: 3 } }),
     );
     expect(plan.urgent?.escalateAfterMinutes).toBe(3);
+  });
+
+  it("단계별 넘기는 시간(N3) — 손님 답 없음: ① 에선 5분, ② 에선 10분", () => {
+    const first = planRecipients({ entry: entry("guest_message.stalled") }, ctx({ duty: duty(["mgr1"]) }));
+    expect(first.urgent).toMatchObject({ step: 1, nextStep: 2, escalateAfterMinutes: 5, escalationMinutes: 5, escalationMinutesFinal: 10 });
+    const second = planRecipients({ entry: entry("guest_message.stalled") }, ctx({ duty: duty(["mgr1"]) }), { step: 2 });
+    expect(second.urgent).toMatchObject({ step: 2, nextStep: 3, escalateAfterMinutes: 10 });
+    const handoff = planRecipients({ entry: entry("guest_message.ai_handoff") }, ctx({ duty: duty(["mgr1"]) }), { step: 2 });
+    expect(handoff.urgent?.escalateAfterMinutes).toBe(10);
+  });
+
+  it("단계별 넘기는 시간(N3) — 회사 설정이 카탈로그를 덮고, ②→③ 설정이 없으면 ①→② 와 같다", () => {
+    const both = planRecipients(
+      { entry: entry("guest_message.stalled") },
+      ctx({ duty: duty(["mgr1"]), orgEvent: { escalationMinutes: 2, escalationMinutesFinal: 7 } }),
+      { step: 2 },
+    );
+    expect(both.urgent).toMatchObject({ escalateAfterMinutes: 7, escalationMinutes: 2, escalationMinutesFinal: 7 });
+    const firstOnly = planRecipients(
+      { entry: entry("maintenance.urgent") },
+      ctx({ duty: duty(["mgr1"]), orgEvent: { escalationMinutes: 4 } }),
+      { step: 2 },
+    );
+    expect(firstOnly.urgent).toMatchObject({ escalateAfterMinutes: 4, escalationMinutes: 4, escalationMinutesFinal: 4 });
+  });
+
+  it("정해진 받는 사람(예전 직접 알림, N3) — 부른 쪽 목록 ∩ 이 회사 활성 멤버만, 목록 밖은 넣지 않는다", () => {
+    const plan = planRecipients(
+      { entry: entry("bug_report.created"), recipientUserIds: ["mgr1", "staff", "outsider"] },
+      ctx(),
+    );
+    expect(ids(plan)).toEqual(["mgr1", "staff"]);
+  });
+
+  it("정해진 받는 사람이어도 회사 끔이면 아무도 · 개인 끔이면 그 사람만 빠진다(N3)", () => {
+    const event = { entry: entry("bug_report.created"), recipientUserIds: ["mgr1", "staff"] };
+    expect(planRecipients(event, ctx({ orgEvent: { enabled: false } })).recipients).toEqual([]);
+    const personal = planRecipients(event, ctx({ eventPrefs: new Map([["staff", { mode: "off" as const }]]) }));
+    expect(ids(personal)).toEqual(["mgr1"]);
   });
 
   it("건물별 줄이기(N6) — 줄이기만, 권한을 넓히지 않는다", () => {
@@ -218,7 +257,7 @@ describe("근무 외 시간(P1) · 스태프 단계(P2)", () => {
     expect(ids(plan)).toEqual(["admin", "mgr1", "mgr2"]);
     for (const r of plan.recipients) expect(r).toMatchObject({ channels: ["in_app"], digest: true });
     expect(plan.inWorkHours).toBe(false);
-    expect(plan.urgent).toEqual({ step: 2, nextStep: null, escalateAfterMinutes: null });
+    expect(plan.urgent).toEqual({ step: 2, nextStep: null, escalateAfterMinutes: null, escalationMinutes: null, escalationMinutesFinal: null });
   });
 
   it("P1 「근무 외에도 푸시」 회사는 순서대로", () => {

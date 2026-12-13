@@ -5,6 +5,7 @@ import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { canModerateBoard, isBoardReportReason } from "@/lib/board-moderation";
+import { scheduleBoardReportedNotification } from "@/lib/notifications/sources/board-report";
 
 // 게시판 신고 · 차단 서버 액션 (2026-10-06, 앱 출시 준비 B4).
 // 두 표는 service-role 전용이라 모든 권한 · 조직 검사를 여기서 한다.
@@ -136,6 +137,14 @@ export async function reportBoardContent(
   }
 
   await logBoardModeration(session, "board.report", input, { metadata: { reason: input.reason } });
+  scheduleBoardReportedNotification({
+    organizationId: session.organization.id,
+    reporterUserId: session.user.id,
+    targetType: input.targetType,
+    postId: input.postId,
+    commentId: input.targetType === "comment" ? (input.commentId ?? null) : null,
+    reason: input.reason,
+  });
   revalidateBoard(input.postId);
   return { ok: true };
 }

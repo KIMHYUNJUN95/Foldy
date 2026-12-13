@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/activity-log", () => ({ logSystemActivity: vi.fn(async () => true) }));
+vi.mock("@/lib/notifications/sources/price-key", () => ({ schedulePriceJobFailedNotification: vi.fn() }));
 import {
   isWithinCoalesceWindow,
   mergePriceJobRoomUpdates,

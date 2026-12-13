@@ -73,11 +73,11 @@
 
 | 키 | 받는 사람 | 범위 | 끄기 | 출처 | 문서 | 메모 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `leave.decided` | 요청자 | 당사자 | 가능 | `attendance_leave_approve/reject` | 26 | 새 알림 |
+| `leave.decided` | 요청자 | 당사자 | 가능 | `attendance_leave_approve/reject` | 26 | 새 알림 · **N3 구현** |
 | `order.processed` · `order.delivery_changed` | 요청자 | 당사자 | 가능 | `order.status` · `order.delivery_date` | 10 | **지금 있음**(`order_processed`) |
-| `order.rejected` | 요청자 | 당사자 | 가능 | `order.reject` | 10 | 새 알림(10 §미룸) |
+| `order.rejected` | 요청자 | 당사자 | 가능 | `order.reject` | 10 | 새 알림(10 §미룸) · **N3 구현** |
 | `attendance.correction_decided` | 요청자 | 당사자 | 가능 | `attendance_correction_approve/reject` | 24 | **지금 있음** |
-| `staff_document.reviewed` | 당사자 | 당사자 | 가능 | `staff_document.review` | 41 | 새 알림 |
+| `staff_document.reviewed` | 당사자 | 당사자 | 가능 | `staff_document.review` | 41 | 새 알림 · **N3 구현** |
 | `bug_report.status_changed` | 신고자 | 당사자 | 가능 | `bug_report.status` | 25 | **지금 있음** |
 | `task.assigned` · `task.updated` · `task.comment` | 참여자 | 당사자 | 가능 | `task.participants/update/comment/complete` | 18 | **지금 있음**(자사 전용 기능, D11 기본 꺼짐) |
 | `project.invited` | 멤버 | 당사자 | 가능 | `task_project.members` | 18 | **지금 있음** |
@@ -85,19 +85,19 @@
 | `mention` · `board.comment_on_mine` | 당사자 | 당사자 | 가능 | `board.comment_create` · 멘션은 **활동 로그 키만 새로**(`mention.created`) | 23 | **알림은 지금 있음**(`board_activity`, `create.ts:132-173`) |
 | `bug_report.created` | `bug.review` | 전체 | 가능 | `bug_report.create` | 25 | **지금 있음**(`create.ts:350-400`) |
 | `checkin.call_missed` | `checkin.call` | 전체 | 가능 | `checkin.notify_staff`(`staff-call-server.ts:120`) — **새 로그**(`checkin.call_missed`) | 46 | **지금 있음**(`checkin_call_missed`) |
-| `leave.requested` | `leave.approve` | 전체 | 가능 · 아침 요약 가능 | `attendance_leave_request` | 26 | ⚠ 0-J(어드민 1명 회사 본인 자동 승인, J3c) |
+| `leave.requested` | `leave.approve` | 전체 | 가능 · 아침 요약 가능 | `attendance_leave_request` | 26 | ⚠ 0-J(어드민 1명 회사 본인 자동 승인, J3c) · **N3 구현(본인 자동 승인만 안 보냄 — 대시보드 본인 · 대신 신청도 보냄, 낸 사람 빠짐)** |
 | `attendance.correction_requested` | `attendance.manage` | 전체 | 가능 | `attendance_correction_request` | 24 | **지금 있음** |
-| `order.requested` | `order_processor` | 전체 | 가능 | `order.create` | 10 | 새 알림 |
-| `board.reported` | `board.moderate` | 전체 | 가능 | `board.report` | 23 | 새 알림 |
+| `order.requested` | `order_processor` | 전체 | 가능 | `order.create` | 10 | 새 알림 · **N3 구현** |
+| `board.reported` | `board.moderate` | 전체 | 가능 | `board.report` | 23 | 새 알림 · **N3 구현** |
 | `residence_card.expiring` | 당사자 + `staff_documents.view` | 당사자 / 전체 | 가능 | 크론(지금 `/api/tasks/reminders` 안) | 41 | **지금 있음**(`id_document_expiring`) |
-| `lost_item.dispose_soon` · `lost_item.disposed` | `lost_found.handle` | 전체 | 가능 | **새 크론 로그** · `lost_item.dispose` · `lost_item.purge` | 09 | ⚠ 0-J(J4 RLS) |
-| `payroll.approval_overdue` | 급여 설정의 결재자(회사 데이터) ∩ `payroll.approve`, 없으면 `payroll.approve` 전원 | 전체 | 🔒 | **새 크론**(회사 설정, 기본 지급 3일 전) | 40 | ⚠ 0-J(결재자 예외 `isOrgAdminTier`) |
+| `lost_item.dispose_soon` · `lost_item.disposed` | `lost_found.handle` | 전체 | 가능 | **새 크론 로그** · `lost_item.dispose` · `lost_item.purge` | 09 | ⚠ 0-J(J4 RLS) · **N3 구현(크론 `/api/notifications/daily-checks` · 자동 폐기 포함 · purge 는 안 보냄)** |
+| `payroll.approval_overdue` | 급여 설정의 결재자(회사 데이터) ∩ `payroll.approve`, 없으면 `payroll.approve` 전원 | 전체 | 🔒 | **새 크론**(회사 설정, 기본 지급 3일 전) | 40 | ⚠ 0-J(결재자 예외 `isOrgAdminTier`) · **N3 구현(기본 3일 고정 — 회사 설정 칸 없음)** |
 | `task.due_soon` · `task.overdue` | 참여자 | 당사자 | 가능 | 크론(지금 있음) | 18 | **지금 있음** |
 | `announcement.important` | 공지 대상 ∩ 볼 수 있는 사람 | 대상 | 가능 | `announcement.create/status` + 중요도 | 11 | **지금 있음 — 대상이 역할 이름 필터**(`create.ts:271-280` `.in("role")`) → 단계 · 고용 형태 · 팀으로(J4) ⚠ 0-J |
-| `integration.price_key_error` | `integrations.manage` | 전체 | 가능 | `price_job.failed/partial_failed` | 53 | 새 알림 |
+| `integration.price_key_error` | `integrations.manage` | 전체 | 가능 | `price_job.failed/partial_failed` | 53 | 새 알림 · **N3 구현(회사 날짜 하루 한 번)** |
 | `integration.translation_quota` | `guest_messages.manage` | 전체 | 가능 | **새 로그** | 47 · 51 | 22 「번역 바닥선 경고」 TODO |
 | `integration.review_sync_failed` | `integrations.manage` | 전체 | 가능 | **새 로그**(지금은 전역 env Slack `slack-notify.ts:24` 만) | 25-complaint | 전역 env → 0-I 회사별 |
-| `platform_access.requested` | 어드민 단계 · 운영자 아님 | 전체 | 🔒(어드민이 잠금 풀기 가능) | `platform_access.requested` | 17e | 새 키 안 만듦(승인이 단계 판정). 메일 사본은 N8 로 뺌 ⚠ 0-J |
+| `platform_access.requested` | 어드민 단계 · 운영자 아님 | 전체 | 🔒(어드민이 잠금 풀기 가능) | `platform_access.requested` | 17e | 새 키 안 만듦(승인이 단계 판정). 메일 사본은 N8 로 뺌 ⚠ 0-J · **N3 원본만 — 운영자 요청 화면 없어 부르는 곳 없음** |
 
 ### 3-3. 3순위 — 기본 꺼짐 · 따라가기 🔔 또는 설정에서 켬
 
@@ -187,6 +187,7 @@
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-13 | N3 검사 고침(커밋 전): 예전 종류 그대로 저장(`task_completed` 가 `task_updated` 로 바뀌던 것) · `order.rejected` 모바일 반려도 · `leave.requested` 대시보드 신청도 · 날짜 · 달 dedupe 키에 회사 id · ②→③ 분 규칙 「회사 final ?? 카탈로그 final ?? 실제 ①→② 분」 · 매일 확인 창(기준 시각부터 그날 끝, 자정 넘긴 창은 기준 날짜 키). 자세한 것은 24 기록 |
 | 2026-12-11 | N2 구현(커밋 전): `maintenance.urgent` 저장 종류 `maintenance_urgent` 추가(마이그레이션 `202612210101`, 예전 `no_storage` 해소) · 급한 수리 · 퇴근 미등록이 엔진으로 · §3-1 셀프 체크인 줄 · §5 「enum 안 씀」 줄 바로잡음. 연결 안 한 1순위 목록은 24 기록 |
 | 2026-12-10 | N1 구현(커밋 전): §1 「운영자 · 지원 보기 늘 뺌」 하나로 — 근태 알림 · 재류카드 · 버그 신고 받는 사람이 `notification_member_candidates`(활성 · 정지 아님 · 운영자 아님) 한 곳을 쓴다(`src/lib/notifications/recipients-server.ts`, 예전 `memberIdsWithCapability` 없앰). §5 근태 리마인더 크론 등록 · 회사 시간대. §6 새 키는 `payload.eventKey`. 버그 신고 생성 알림은 엔진으로 보낸다 |
 | 2026-12-10 | 처음 작성(N0). 코드 조사(앱 안 알림 · 크론 · Slack · 웹훅 · 활동 로그 키) + 받는 사람 설계(권한 키 · 단계 · 범위) · 24 §9 결정 반영(N3 잠금 4종 · N4 개인만 · 밤 출동 담당 없음 · N8 메일 뺌 · E1 · E2) |

@@ -6,6 +6,7 @@ This file records important project decisions.
 
 1. **손님 메시지 알림(답 없음 · AI 넘김)은 처음부터 5분에 답장 권한자 전원, 15분에 어드민 단계** — 회사 설정 기본값. 문서 24 E1 의 30분은 손님 메시지에 쓰지 않는다(다른 알림은 그대로). 엔진은 사건별 단계 분을 받는다.
 2. 「AI 꺼짐」 리마인더 `guest_ai.paused_reminder`(4시간마다) 를 알림 목록 24a 에 넣음.
+   - 고객 1번(우리 회사)은 「근무 외에도 푸시」(`off_hours_urgent = 'push'`)를 켠다 — 밤에도 위 순서대로 휴대폰이 울리게. **제품 기본값은 꺼짐 그대로**, 코드에 넣지 않고 N4 설정 › 알림 화면이 나오면 회사 어드민이 켠다(운영 DB 직접 수정 없음).
 3. 채점용 문제 세트 300문제는 1차 거르기 — 주제별 · 위험 0개로 보고, 자동 켜기는 그림자 모드 실제 건수로. 라벨은 사람이 50~60개 확인 뒤 사용.
 - 기록: `docs/product/51-ai-guest-messaging-product.md` §12-5 · §12-9 · §12-11 · `docs/planning/24-notification-batch-plan.md` E1 · `24a-notification-catalog.md`.
 

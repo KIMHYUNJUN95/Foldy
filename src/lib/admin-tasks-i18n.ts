@@ -16,7 +16,6 @@ export type AdminTasksDictionary = {
   taskWord: string; // "N작업"
   addTask: string;
   searchPlaceholder: string;
-  mobileView: string;
   sharedProjects: string;
   newProject: string;
   // 필터
@@ -165,7 +164,6 @@ export type AdminTasksDictionary = {
   dpUnshareDelete: string;
   dpAuthorOnly: string; // "원문은 작성자({name})만 수정할 수 있습니다"
   dpLeave: string;
-  dpMobileDetail: string;
   ctxBuilding: string;
   ctxBed: string;
   ctxTicket: string;
@@ -505,7 +503,7 @@ const koW: AdminTasksWhiteCopy = {
 const ko: AdminTasksDictionary = {
   vInbox: "관리함", vToday: "오늘", vTomorrow: "내일", vShared: "공유함", vInstr: "지시",
   vCompleted: "완료 · 기록", vCalendar: "캘린더", crumb: "사무실 · 투두이스트", taskWord: "{n}작업",
-  addTask: "작업 추가", searchPlaceholder: "작업 · 담당자 · 객실 검색", mobileView: "모바일 보기",
+  addTask: "작업 추가", searchPlaceholder: "작업 · 담당자 · 객실 검색",
   sharedProjects: "공유 프로젝트", newProject: "새 프로젝트",
   filterSearch: "제목 · 작성자 검색", filterDate: "날짜", filterPrio: "우선순위",
   secOverdue: "지연", secToday: "오늘",
@@ -538,7 +536,7 @@ const ko: AdminTasksDictionary = {
   phUploading: "업로드 중…",
   cpTitle: "예약 연결", cpHintBuilding: "건물을 선택하세요", cpHintRoom: "객실을 선택하면 해당 기간 예약이 표시됩니다", cpBuildings: "건물", cpRooms: "객실", cpReservations: "예약", cpSearch: "게스트명 또는 예약번호 검색", cpSearchClear: "지우기", cpSearchEmpty: "검색 결과가 없습니다", cpSearchEmptySub: "게스트명이나 예약번호로 다시 검색해보세요", cpNoBuilding: "등록된 건물이 없습니다", cpNoRooms: "등록된 객실이 없습니다", cpNoReservation: "이 기간에는 예약이 없습니다", cpGuest: "게스트", cpLoading: "불러오는 중", cpBack: "뒤로", cpClear: "연결 해제", cpApply: "적용", cpCancel: "취소", cpOccupied: "투숙 중", cpVacant: "공실", cpBlocked: "차단", cpNightsUnit: "박", cpChannelDirect: "직접 예약", cpLive: "체류중", cpRoomsUnit: "실", cpTodayGuests: "오늘 투숙", cpRoomSuffix: "호", cpBookingId: "예약번호", dpShare: "공유",
   dpDelete: "삭제", dpUnshareDelete: "공유 해제·삭제", dpAuthorOnly: "원문은 작성자({name})만 수정할 수 있습니다",
-  dpLeave: "나만 빠지기", dpMobileDetail: "모바일 상세",
+  dpLeave: "나만 빠지기",
   ctxBuilding: "건물", ctxBed: "객실", ctxTicket: "예약", ctxGuest: "게스트",
   schApply: "적용", schCancel: "취소", schNoRepeat: "반복 안 함",
   schQToday: "오늘", schQTomorrow: "내일", schQNextWeek: "다음 주", schQNextWeekend: "다음 주말", schQNoDate: "날짜 없음",
@@ -646,7 +644,7 @@ const jaW: AdminTasksWhiteCopy = {
 const ja: AdminTasksDictionary = {
   vInbox: "管理箱", vToday: "今日", vTomorrow: "明日", vShared: "共有", vInstr: "指示",
   vCompleted: "完了 · 記録", vCalendar: "カレンダー", crumb: "オフィス · Todoist", taskWord: "{n}件",
-  addTask: "タスク追加", searchPlaceholder: "タスク · 担当者 · 部屋 検索", mobileView: "モバイル表示",
+  addTask: "タスク追加", searchPlaceholder: "タスク · 担当者 · 部屋 検索",
   sharedProjects: "共有プロジェクト", newProject: "新規プロジェクト",
   filterSearch: "タイトル · 作成者 検索", filterDate: "日付", filterPrio: "優先度",
   secOverdue: "遅延", secToday: "今日",
@@ -679,7 +677,7 @@ const ja: AdminTasksDictionary = {
   phUploading: "アップロード中…",
   cpTitle: "予約リンク", cpHintBuilding: "建物を選択してください", cpHintRoom: "客室を選択すると該当期間の予約が表示されます", cpBuildings: "建物", cpRooms: "客室", cpReservations: "予約", cpSearch: "ゲスト名または予約番号で検索", cpSearchClear: "クリア", cpSearchEmpty: "検索結果がありません", cpSearchEmptySub: "ゲスト名や予約番号で再検索してください", cpNoBuilding: "登録された建物がありません", cpNoRooms: "登録された客室がありません", cpNoReservation: "この期間に予約はありません", cpGuest: "ゲスト", cpLoading: "読み込み中", cpBack: "戻る", cpClear: "リンク解除", cpApply: "適用", cpCancel: "キャンセル", cpOccupied: "滞在中", cpVacant: "空室", cpBlocked: "ブロック", cpNightsUnit: "泊", cpChannelDirect: "直接予約", cpLive: "滞在中", cpRoomsUnit: "室", cpTodayGuests: "本日の宿泊", cpRoomSuffix: "号", cpBookingId: "予約番号", dpShare: "共有",
   dpDelete: "削除", dpUnshareDelete: "共有解除・削除", dpAuthorOnly: "本文は作成者({name})のみ編集できます",
-  dpLeave: "自分だけ抜ける", dpMobileDetail: "モバイル詳細",
+  dpLeave: "自分だけ抜ける",
   ctxBuilding: "建物", ctxBed: "部屋", ctxTicket: "予約", ctxGuest: "ゲスト",
   schApply: "適用", schCancel: "キャンセル", schNoRepeat: "繰り返さない",
   schQToday: "今日", schQTomorrow: "明日", schQNextWeek: "来週", schQNextWeekend: "次の週末", schQNoDate: "日付なし",
@@ -787,7 +785,7 @@ const enW: AdminTasksWhiteCopy = {
 const en: AdminTasksDictionary = {
   vInbox: "Inbox", vToday: "Today", vTomorrow: "Tomorrow", vShared: "Shared", vInstr: "Directives",
   vCompleted: "Completed", vCalendar: "Calendar", crumb: "Office · Todoist", taskWord: "{n} tasks",
-  addTask: "Add task", searchPlaceholder: "Search tasks · people · rooms", mobileView: "Mobile view",
+  addTask: "Add task", searchPlaceholder: "Search tasks · people · rooms",
   sharedProjects: "Shared projects", newProject: "New project",
   filterSearch: "Search title · author", filterDate: "Date", filterPrio: "Priority",
   secOverdue: "Overdue", secToday: "Today",
@@ -820,7 +818,7 @@ const en: AdminTasksDictionary = {
   phUploading: "Uploading…",
   cpTitle: "Link reservation", cpHintBuilding: "Pick a building", cpHintRoom: "Pick a room to see its reservations", cpBuildings: "Buildings", cpRooms: "Rooms", cpReservations: "Reservations", cpSearch: "Search guest or booking id", cpSearchClear: "Clear", cpSearchEmpty: "No results", cpSearchEmptySub: "Try a guest name or booking id", cpNoBuilding: "No buildings registered", cpNoRooms: "No rooms registered", cpNoReservation: "No reservations in this period", cpGuest: "Guest", cpLoading: "Loading", cpBack: "Back", cpClear: "Unlink", cpApply: "Apply", cpCancel: "Cancel", cpOccupied: "Occupied", cpVacant: "Vacant", cpBlocked: "Blocked", cpNightsUnit: "n", cpChannelDirect: "Direct booking", cpLive: "Staying", cpRoomsUnit: "rooms", cpTodayGuests: "Guests today", cpRoomSuffix: "", cpBookingId: "Booking id", dpShare: "Share",
   dpDelete: "Delete", dpUnshareDelete: "Unshare · delete", dpAuthorOnly: "Only the author ({name}) can edit the content",
-  dpLeave: "Leave (me only)", dpMobileDetail: "Mobile detail",
+  dpLeave: "Leave (me only)",
   ctxBuilding: "Building", ctxBed: "Room", ctxTicket: "Reservation", ctxGuest: "Guest",
   schApply: "Apply", schCancel: "Cancel", schNoRepeat: "No repeat",
   schQToday: "Today", schQTomorrow: "Tomorrow", schQNextWeek: "Next week", schQNextWeekend: "Next weekend", schQNoDate: "No date",

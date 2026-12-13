@@ -16,10 +16,36 @@ type Props = {
   labels: CreatePanelLabels;
   reservations: ReservationPickRow[];
   places: PlacePickRow[];
+  /**
+   * 주소 `?new=1` 로 들어오면 처음부터 열어 둔다(N2.5 — 대시보드 예약 패널의 「불만 접수」가 여기로 온다).
+   * `initialReservationId` = 그 예약을 미리 골라 둔다(목록에 없으면 무시).
+   */
+  initialOpen?: boolean;
+  initialReservationId?: string | null;
 };
 
-export function ComplaintCreateLauncher({ label, labels, reservations, places }: Props) {
-  const [open, setOpen] = useState(false);
+export function ComplaintCreateLauncher({
+  label,
+  labels,
+  reservations,
+  places,
+  initialOpen = false,
+  initialReservationId = null,
+}: Props) {
+  const [open, setOpen] = useState(initialOpen);
+
+  const close = () => {
+    setOpen(false);
+    // 새로 고침해도 다시 열리지 않게 주소의 「열기」 표시만 지운다(나머지 거르기는 그대로).
+    if (initialOpen && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("new") || url.searchParams.has("reservationId")) {
+        url.searchParams.delete("new");
+        url.searchParams.delete("reservationId");
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+      }
+    }
+  };
 
   return (
     <>
@@ -32,7 +58,8 @@ export function ComplaintCreateLauncher({ label, labels, reservations, places }:
           labels={labels}
           reservations={reservations}
           places={places}
-          onClose={() => setOpen(false)}
+          initialReservationId={initialReservationId}
+          onClose={close}
         />
       ) : null}
     </>

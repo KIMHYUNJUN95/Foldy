@@ -11,7 +11,7 @@ import {
   markAllNotificationsRead,
 } from "@/lib/notifications/queries";
 import { buildNotificationViews, loadNotificationActorNames } from "@/lib/notifications/brief";
-import type { NotificationView } from "@/lib/notifications/grouping";
+import { toAdminNotificationViews, type AdminNotificationView } from "@/lib/notifications/admin-views";
 import { notificationBuildingsFor } from "@/lib/buildings/catalog";
 
 /** 종 팝오버 글자 — 로그인한 사람의 언어로 서버에서 정해 함께 보낸다. */
@@ -27,7 +27,8 @@ export type AdminNotifCopy = {
 /** `userId` = 보는 사람 — 벨이 내 알림만 실시간 구독할 때 쓴다(2026-10-29). `organizationId` = 세션 회사 — 다른 회사 알림 신호를 버린다(PMS 0-F 4단계). */
 export type AdminNotifData = {
   unread: number;
-  items: NotificationView[];
+  /** 대시보드 주소로 바꾼 줄(N2.5) — `/mobile` 주소는 없다. 대시보드에 같은 화면이 없으면 `/admin/notifications?id=`. */
+  items: AdminNotificationView[];
   copy: AdminNotifCopy | null;
   userId: string | null;
   organizationId: string | null;
@@ -72,14 +73,18 @@ export async function getAdminNotifications(): Promise<AdminNotifData> {
       listNotificationsForUser(supabase, ctx.scope, { limit: 20 }),
       countUnreadNotifications(supabase, ctx.scope),
     ]);
-    const actorNames = await loadNotificationActorNames(supabase, list.items);
+    const [actorNames, buildings] = await Promise.all([
+      loadNotificationActorNames(supabase, list.items),
+      notificationBuildingsFor(ctx.scope.organizationId, ctx.locale),
+    ]);
     const { views } = buildNotificationViews(list.items, {
       locale: ctx.locale,
       actorNames,
-      buildings: await notificationBuildingsFor(ctx.scope.organizationId, ctx.locale),
+      buildings,
       checkin: { surface: "admin", canViewCheckin: ctx.canViewCheckin },
     });
-    return { unread, items: views, copy, userId: ctx.scope.userId, organizationId: ctx.scope.organizationId };
+    const items = toAdminNotificationViews(list.items, views, { locale: ctx.locale, buildings });
+    return { unread, items, copy, userId: ctx.scope.userId, organizationId: ctx.scope.organizationId };
   } catch {
     return { unread: 0, items: [], copy, userId: ctx.scope.userId, organizationId: ctx.scope.organizationId };
   }

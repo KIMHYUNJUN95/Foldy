@@ -1,0 +1,64 @@
+/* 대시보드 알림 화면(N2.5, 2026-12-11) — 줄 모양은 화이트 리디자인 알림 줄(.nfw-row)을 그대로 쓴다.
+   카드 · 테두리 · 세로 구분선 없음, 줄 사이 가는 가로줄만, 펼친 줄 · 바로 온 줄은 옅은 보라 바탕(왼쪽 막대 없음).
+   움직임은 펼침(grid-template-rows)과 transform · opacity 만, prefers-reduced-motion 이면 끈다. */
+.anp { max-width: 960px; }
+
+.anp-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 8px; }
+.anp-bar .adm-sectabs { margin: 0; }
+.anp-bar__type { min-width: 148px; }
+.anp-bar__count {
+  margin: 0 0 0 auto; font-size: 13px; color: var(--nfw-soft); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.anp-bar__all, .anp-retry {
+  min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--nfw-pri-soft);
+  color: var(--nfw-pri-ink); font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background-color 150ms ease, transform 160ms var(--nfw-ease);
+}
+.anp-bar__all:hover:not(:disabled), .anp-retry:hover { background: #e7defc; }
+.anp-bar__all:active:not(:disabled), .anp-retry:active { transform: scale(.97); }
+.anp-bar__all:disabled { background: var(--nfw-field); color: var(--nfw-mute); cursor: default; }
+
+.anp-msg { margin: 4px 0 8px; font-size: 13px; color: var(--nfw-red); }
+.anp-msg[role="status"] { color: var(--nfw-soft); }
+
+.anp-list { margin: 0; padding: 0; list-style: none; }
+.anp-item { border-bottom: 0.5px solid var(--nfw-hair); }
+.anp-item:last-child { border-bottom: 0; }
+.anp-line { position: relative; display: flex; align-items: flex-start; gap: 16px; }
+.anp-line > .nfw-row { flex: 1; min-width: 0; min-height: 44px; padding-left: 12px; padding-right: 12px; }
+.anp-line:hover > .nfw-row { background: #faf9fc; }
+.anp-item[data-focused] .nfw-row, .anp-item:has(.anp-body[data-open]) .nfw-row { background: var(--nfw-sel); }
+
+/* 「여는 곳」 — 줄 오른쪽, 누름 칸 위에 얹지 않는다(글자만, 누르면 줄 전체가 반응).
+   안 읽음 점(8px)이 줄 오른쪽 끝(안쪽 여백 12px)에 있으므로 「여는 곳」은 점 칸(12 + 8 + 간격 12 = 32px) 왼쪽에 둔다 —
+   읽은 줄도 같은 자리라 줄마다 글자 위치가 흔들리지 않는다(고치기 1회차, 점이 「곳」 · 「所」를 가리던 것). */
+.anp-dest {
+  position: absolute; right: 32px; top: 14px; z-index: 0; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 168px; text-align: right;
+}
+.anp-line > .nfw-row .nfw-tx { padding-right: 200px; }
+.anp-line > .nfw-row[data-unread] .nfw-tx { padding-right: 180px; }
+.anp-dest__k { font-size: 11px; color: var(--nfw-faint); }
+.anp-dest__v { font-size: 13px; font-weight: 600; color: var(--nfw-pri-ink); }
+.anp-dest[data-inline] .anp-dest__v { color: var(--nfw-ink2); }
+
+/* 펼침 — 대시보드에 같은 화면이 없는 알림의 전체 문장. */
+.anp-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 260ms var(--nfw-ease); }
+.anp-body > div { overflow: hidden; min-height: 0; padding: 0 60px 0 60px; opacity: 0; transition: opacity 200ms ease; }
+.anp-body[data-open] { grid-template-rows: 1fr; }
+.anp-body[data-open] > div { padding-bottom: 14px; opacity: 1; }
+.anp-body p { margin: 0 0 6px; font-size: 14px; line-height: 1.6; color: var(--nfw-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+.anp-body__time { font-size: 12px; color: var(--nfw-faint); font-variant-numeric: tabular-nums; }
+
+.anp-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 72px 16px; text-align: center;
+}
+.anp-empty b { font-size: 15px; font-weight: 600; color: var(--nfw-ink); }
+.anp-empty span { font-size: 13px; color: var(--nfw-soft); }
+.anp-empty .anp-retry { margin-top: 8px; }
+
+.anp-limit { margin: 12px 0 0; font-size: 12px; color: var(--nfw-faint); text-align: center; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anp-body, .anp-body > div, .anp-bar__all, .anp-retry { transition: none; }
+}

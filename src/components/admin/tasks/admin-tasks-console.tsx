@@ -56,7 +56,6 @@ import {
   Search,
   Send,
   Share2,
-  Smartphone,
   Sun,
   Sunrise,
   Trash2,
@@ -4607,13 +4606,6 @@ export function AdminTasksConsole({
               {dict.mMoveTomorrow}
             </button>
           ) : null)}
-        {/* 상세 칸의 ⋯ 에서만 — 같은 작업을 모바일 상세로 연다(예전 패널 머리의 휴대폰 단추). */}
-        {p.fromDetail && (
-          <Link className="mitem" href={`/mobile/tasks/${t.id}`} onClick={close}>
-            <Smartphone size={15} />
-            {dict.dpMobileDetail}
-          </Link>
-        )}
         {/* "관리함으로" = 프로젝트에서 빼기. 비프로젝트 작업은 이미 관리함이라 프로젝트 작업에만 노출. */}
         {t.projectId && (isMine(t, meId) || meCanManageAny) && (
           <button

@@ -259,7 +259,6 @@ export type AnnouncementWhiteCopy = {
   republish: string;
   delete: string;
   close: string;
-  mobileView: string;
   noPermission: string;
   photoOpen: string;
   keep: string;
@@ -743,7 +742,6 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       republish: "다시 게시",
       delete: "공지 삭제",
       close: "상세 닫기",
-      mobileView: "모바일 화면으로 보기",
       noPermission: "이 공지는 작성자와 운영 관리자만 바꿀 수 있어요",
       photoOpen: "사진 {n} 크게 보기",
       keep: "그대로 두기",
@@ -1151,7 +1149,6 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       republish: "再掲載",
       delete: "お知らせを削除",
       close: "詳細を閉じる",
-      mobileView: "モバイル画面で見る",
       noPermission: "このお知らせは作成者と運営管理者のみ変更できます",
       photoOpen: "写真{n}を拡大",
       keep: "そのままにする",
@@ -1544,7 +1541,6 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       republish: "Post again",
       delete: "Delete notice",
       close: "Close details",
-      mobileView: "View on mobile",
       noPermission: "Only the author and operations admins can change this notice",
       photoOpen: "Open photo {n}",
       keep: "Keep it",

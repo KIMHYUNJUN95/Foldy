@@ -102,7 +102,34 @@
 
 ### PC 종 팝오버
 
-`05-admin-web-ia.md` 「Notification Center」 — 400px, 같은 줄 · 같은 묶음, 「알림 · 안 읽음 N · 모두 읽음」, 「알림 전체 보기 →」.
+`05-admin-web-ia.md` 「Notification Center」 — 400px, 같은 줄 · 같은 묶음, 「알림 · 안 읽음 N · 모두 읽음」, 「알림 전체 보기」(대시보드 알림 화면 `/admin/notifications`, N2.5).
+
+### 대시보드 알림 주소 (N2.5, 2026-12-11 — 커밋 전)
+
+알림에 저장된 주소(`notifications.href`)는 그대로 두고(모바일이 쓴다), **대시보드가 읽을 때** 순수 함수
+`resolveAdminNotificationHref(href, {type, payload})`(`src/lib/notifications/admin-href.ts`)로 대시보드 주소로 바꾼다.
+`null` 이면 대시보드에 같은 화면이 없다는 뜻 — 종은 `/admin/notifications?id=<id>` 로 보내고, 알림 화면은 줄 안에서 펼친다.
+줄 모양에 대시보드 주소를 얹는 건 `toAdminNotificationViews()`(`src/lib/notifications/admin-views.ts`). **대시보드 줄에는 `/mobile` 주소가 남지 않는다**(테스트 `src/lib/__tests__/admin-notification-href.test.ts`).
+
+| 저장된 주소 | 대시보드 주소 | 「여는 곳」 |
+| --- | --- | --- |
+| `/admin/…` | 그대로 | 화면에 따라 |
+| `/account/id-card` · `/account/…`(재류카드 주인 본인 만료 안내) | 없음 → 펼침 | 여기서 펼침 |
+| `/mobile/attendance/correction/status?id=`(수정 요청한 본인에게 가는 승인 · 반려 결과) | 없음 → 펼침 | 여기서 펼침 |
+| `/mobile/attendance` + 종류 `attendance_activity` · 수정 요청(`correction_created`, 관리자 받음) | `/admin/attendance/queue?filter=corr` | 근태 |
+| `/mobile/attendance` + 종류 `attendance_activity` · 이상 근무(`abnormal_session`, 관리자 받음) | `/admin/attendance/queue?filter=review(&sessionId=)` | 근태 |
+| `/mobile/attendance` + 수정 결과(`correction_approved` · `correction_rejected`) · 퇴근 미등록 안내(`open_session_reminder`) · 종류 없음 | 없음 → 펼침 | 여기서 펼침 |
+| `/mobile/tasks/projects/<id>` | `/admin/tasks` | 할 일 |
+| `/mobile/tasks/<id>` | `/admin/tasks?task=<id>` | 할 일 |
+| `/mobile/announcements/<id>` | 공지 패널 주소(`?id=<id>`) | 공지 |
+| `/mobile/requests/maintenance/<id>` | `/admin/maintenance?report=<id>` | 수리 |
+| `/mobile/requests/orders/<id>` | `/admin/orders?order=<id>` | 발주 |
+| `/mobile/users/<id>`(관리자가 받는 직원 서류 만료 안내 포함) | `/admin/users?member=<id>` | 직원 |
+| 그 밖(문의 · 버그 · 제안함 · 게시판 · 쿼리 붙은 모바일 주소 등) | 없음 → 줄 안에서 펼침 | 여기서 펼침 |
+
+경로 끝 슬래시는 떼고 본다(`/mobile/attendance/` = `/mobile/attendance`). 직원 호출처럼 주소 없이 버튼으로만 다루는 줄은 빈 주소 그대로(종에서 호출 창을 다시 연다).
+
+「모두 읽음」(대시보드 알림 화면)은 안 읽은 내 알림을 최근 순으로 **최대 1000건**(`MARK_ALL_UNDO_LIMIT`) 골라 읽음으로 바꾸고, 「실행 취소」는 바로 그 id 를 200건씩 나눠 되돌린다 — 토스트 숫자 = 읽음이 된 수 = 되돌리는 수. 넘는 나머지는 안 읽음으로 남는다.
 
 ### 움직임(전부 `prefers-reduced-motion` 이면 끔 · transform/opacity 위주)
 

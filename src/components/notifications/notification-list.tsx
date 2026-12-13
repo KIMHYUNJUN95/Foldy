@@ -6,7 +6,7 @@ import {
   deleteNotifications,
   markAllNotificationsRead,
   markNotificationsAsRead,
-} from "@/app/mobile/notifications/actions";
+} from "@/actions/notifications";
 import { EnvelopeOpenGlyph, NotificationGlyph, TrashGlyph } from "@/components/notifications/notification-icons";
 import { NotificationRowBody, rowLabelIds } from "@/components/notifications/notification-row";
 import { PushSubscribeRow } from "@/components/notifications/push-subscribe-row";

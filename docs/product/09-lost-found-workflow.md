@@ -119,6 +119,7 @@ Rules:
 - If the suggested guest/reservation is wrong or unavailable, the user should be able to edit or clear the link.
 
 Implementation note (2026-07-09):
+- **2026-12-11(N2.5): 대시보드 예약 패널의 분실물 접수 링크는 뺐다** — 대시보드는 모바일 화면으로 넘어가지 않고, 대시보드에는 분실물 접수 화면이 없다. 아래 모바일 주소는 모바일 안에서 그대로 쓴다.
 - The reservation-calendar linked entry is implemented via
   `/mobile/lost-found/new?reservationId=...`.
 - In that path, the form opens with reservation-linked building / room / guest context already

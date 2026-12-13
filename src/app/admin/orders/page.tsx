@@ -9,12 +9,22 @@ import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
-export default async function AdminOrdersPage() {
+export default async function AdminOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ order?: string }>;
+}) {
   const session = await requireAdminPageSession({ nextPath: "/admin/orders" });
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const buildingNames = await getSessionBuildingNames(session, locale);
-  const { orders, loadError, todayKey } = await getAdminOrders(session, buildingNames);
+  const [{ orders, loadError, todayKey }, params] = await Promise.all([
+    getAdminOrders(session, buildingNames),
+    searchParams,
+  ]);
+  // `?order=<id>` — 알림에서 들어오면 그 주문 패널을 연다(N2.5). 이 회사 목록에 있는 id 만 쓴다.
+  const requestedOrder = params.order?.trim() ?? "";
+  const initialOrderId = requestedOrder && orders.some((o) => o.id === requestedOrder) ? requestedOrder : null;
   const navItem = adminNavigation.find((i) => i.id === "orders");
   const title = navItem ? getNavigationLabel(navItem, locale) : dictionary.mobile.quickActions.order;
   return (
@@ -28,6 +38,7 @@ export default async function AdminOrdersPage() {
         orders={orders}
         loadError={loadError}
         todayKey={todayKey}
+        initialOrderId={initialOrderId}
       />
     </AdminShell>
   );

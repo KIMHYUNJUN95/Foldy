@@ -56,6 +56,8 @@ type OrdersConsoleProps = {
   orders: AdminOrderVM[];
   loadError: boolean;
   todayKey: string;
+  /** 처음부터 열어 둘 주문(`?order=` — 알림에서 들어올 때, N2.5). 목록에 없으면 페이지가 null 로 넘긴다. */
+  initialOrderId?: string | null;
 };
 
 type OrdView = "queue" | "cal" | "all";
@@ -67,7 +69,7 @@ function defaultRange(todayKey: string): { from: string; to: string } {
   return { from: iso(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()), to: todayKey };
 }
 
-export function OrdersConsole({ deleteAccess, locale, orders, loadError, todayKey }: OrdersConsoleProps) {
+export function OrdersConsole({ deleteAccess, locale, orders, loadError, todayKey, initialOrderId = null }: OrdersConsoleProps) {
   const router = useRouter();
   const dictionary = getDictionary(locale);
   const t = dictionary.admin.orders.console;
@@ -84,7 +86,7 @@ export function OrdersConsole({ deleteAccess, locale, orders, loadError, todayKe
     y: +todayKey.slice(0, 4),
     m: +todayKey.slice(5, 7) - 1,
   }));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialOrderId);
   const [confirm, setConfirm] = useState<{ kind: OrdActionKind; id: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 

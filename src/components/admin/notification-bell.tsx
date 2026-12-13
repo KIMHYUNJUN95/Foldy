@@ -23,7 +23,9 @@ import "@/components/notifications/notification-white.css";
  * 전체 알림 센터로 연결한다. docs/product/05-admin-web-ia.md → "Notification Center" 참고.
  *
  * 화이트 리디자인(2026-10-15, 시안 NotifPop-PC): 400px · 머리 「알림 · 안 읽음 N · 모두 읽음」 · 모바일 알림 화면과 같은 줄
- * (짧은 제목 · 대상 · 시각 · 어디서, 같은 날 같은 종류는 묶어서 「N개 더」) · 아래 「알림 전체 보기 →」.
+ * (짧은 제목 · 대상 · 시각 · 어디서, 같은 날 같은 종류는 묶어서 「N개 더」) · 아래 「알림 전체 보기」.
+ * N2.5(2026-12-11) — 줄 · 「전체 보기」는 대시보드 안에서만 연다: 줄 주소는 서버가 대시보드 주소로 바꿔 보낸다
+ * (`toAdminNotificationViews`), 같은 화면이 없으면 `/admin/notifications?id=` 에서 펼친다. 모바일 화면으로 가지 않는다.
  * 종에서 커지며 열림(오른쪽 위 기준 .96 → 1 + 페이드 160ms), Esc · 바깥 클릭으로 닫힘.
  */
 const MAX_GROUPS = 6;
@@ -150,8 +152,8 @@ export function NotificationBell({
 
           {copy ? <PushSubscribeRow copy={copy} /> : null}
 
-          <Link className="nfw-pop__foot" href="/notifications" onClick={() => setOpen(false)}>
-            {copy?.viewAll ?? labels.viewAll} →
+          <Link className="nfw-pop__foot" href="/admin/notifications" onClick={() => setOpen(false)}>
+            {copy?.viewAll ?? labels.viewAll}
           </Link>
         </div>
       )}

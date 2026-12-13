@@ -255,7 +255,7 @@ Maintenance requests can be created from:
 - Quick action on mobile home
 - Active cleaning timer
 - Admin web
-- Reservation calendar linked action (`/mobile/maintenance/new?reservationId=...`)
+- ~~Reservation calendar linked action (`/mobile/maintenance/new?reservationId=...`)~~ — 대시보드 예약 패널의 수리 접수 링크는 **2026-12-11(N2.5)에 뺐다**. 대시보드는 모바일 화면으로 넘어가지 않고, 대시보드에는 수리 접수 화면이 없다. 모바일 안의 같은 주소는 그대로.
 
 Implementation note (2026-07-09):
 - The reservation-calendar linked action is now implemented.

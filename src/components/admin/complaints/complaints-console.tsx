@@ -63,6 +63,9 @@ type Props = {
   canWrite: boolean;
   createReservations: ReservationPickRow[];
   createPlaces: PlacePickRow[];
+  /** `?new=1` — 등록 패널을 처음부터 연다(수기 보기 · 작성 권한자만). `createReservationId` = 미리 고를 예약. */
+  createOpen: boolean;
+  createReservationId: string | null;
   reviews: ExternalReview[];
   /** 필터를 적용한 전체 리뷰 수 — `reviews` 는 그중 앞쪽 일부만 담는다. */
   reviewTotal: number;
@@ -295,6 +298,8 @@ export function ComplaintsConsole(props: Props) {
         label={copy.createAction}
         reservations={props.createReservations}
         places={props.createPlaces}
+        initialOpen={props.createOpen}
+        initialReservationId={props.createReservationId}
         labels={{
           createTitle: copy.wCreateTitle,
           createSub: copy.wCreateSub,

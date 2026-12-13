@@ -1,13 +1,12 @@
 "use client";
 
 import { displayRoleOf } from "@/lib/support-mode";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import Link from "next/link";
-import { Search, Smartphone } from "lucide-react";
+import { Search } from "lucide-react";
 import { AdminAccountMenu } from "@/components/shell/admin-account-menu";
 import { AdminGuestSearch } from "@/components/shell/admin-guest-search";
-import { MobilePreview } from "@/components/shell/mobile-preview";
 import "@/components/admin/admin-console.css";
 import "@/components/admin/shared/adm-dropdown.css";
 import { useAdminNavBadges } from "@/components/admin/admin-nav-badges";
@@ -31,14 +30,12 @@ import { shouldShowOrgSwitch } from "@/lib/org-switch-view";
 type AdminShellProps = {
   activeItem?: (typeof adminNavigation)[number]["id"];
   children: React.ReactNode;
-  mobileHref?: string;
   title: ReactNode;
 };
 
-export function AdminShell({ activeItem, children, mobileHref = "/mobile", title }: AdminShellProps) {
+export function AdminShell({ activeItem, children, title }: AdminShellProps) {
   const { session } = useSession();
   // 훅은 조기 반환보다 앞에 와야 한다(세션이 없으면 아래에서 null 을 돌려준다).
-  const [previewOpen, setPreviewOpen] = useState(false);
   const navBadges = useAdminNavBadges();
   if (!session) {
     return null;
@@ -165,17 +162,7 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
             {/* Beds24 크레딧 — 레이아웃이 `ops_admin.access` 가진 사람에게만 첫 값을 준다(없으면 그리지 않는다). */}
             <Beds24CreditGauge copy={dictionary.beds24Credit} />
             <div className="top__actions">
-              {/* 전체 화면으로 넘어가는 대신 아이폰 모양 프레임으로 띄운다 — 어드민에서 일하는
-                  중에 보는 것이라 화면을 떠나지 않는 편이 낫다. 전체 화면으로 가는 길은
-                  미리보기 안의 「새 탭에서 열기」로 남겨 뒀다. */}
-              <button
-                type="button"
-                className="top__mobbtn"
-                onClick={() => setPreviewOpen(true)}
-              >
-                <span className="ic"><Smartphone /></span>
-                {c.mobileView}
-              </button>
+              {/* N2.5(2026-12-11) — 대시보드와 모바일은 완전히 나눈다: 예전 「모바일 보기」(아이폰 틀 미리보기) 버튼은 뺐다. */}
               <NotificationBell
                 labels={{
                   title: c.notifications,
@@ -219,17 +206,6 @@ export function AdminShell({ activeItem, children, mobileHref = "/mobile", title
           </div>
         </section>
       </div>
-
-      {previewOpen && (
-        <MobilePreview
-          href={mobileHref}
-          labels={{
-            title: c.mobilePreviewTitle,
-            close: c.mobilePreviewClose,
-          }}
-          onClose={() => setPreviewOpen(false)}
-        />
-      )}
     </main>
   );
 }

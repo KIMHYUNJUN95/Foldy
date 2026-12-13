@@ -243,18 +243,11 @@ function buildCalendarPrintHref(month: string, property: string | null) {
   return `/admin/calendar/print?${params.toString()}`;
 }
 
-function buildLinkedActionHref(
-  kind: "maintenance" | "complaint" | "lost",
-  reservationId: string,
-) {
-  const path =
-    kind === "maintenance"
-      ? "/mobile/maintenance/new"
-      : kind === "complaint"
-        ? "/mobile/complaints/new"
-        : "/mobile/lost-found/new";
-
-  return `${path}?reservationId=${encodeURIComponent(reservationId)}`;
+// N2.5(2026-12-11) — 대시보드는 모바일 화면으로 넘어가지 않는다. 대시보드에 접수할 곳이 있는 불만만 남겼다:
+// 컴플레인 화면의 등록 패널을 그 예약을 골라 둔 채로 연다. 수리 · 분실물은 대시보드에 등록 화면이 없어 링크를 뺐다.
+function buildComplaintIntakeHref(reservationId: string) {
+  const params = new URLSearchParams({ view: "manual", new: "1", reservationId });
+  return `/admin/complaints?${params.toString()}`;
 }
 
 function buildChannelLabel(
@@ -1730,7 +1723,7 @@ export function AdminReservationConsole({
                 showToast(copy.copyFailedToast, true);
               }
             }}
-            onLinkedAction={(kind) => router.push(buildLinkedActionHref(kind, panelReservation.id))}
+            onComplaintIntake={() => router.push(buildComplaintIntakeHref(panelReservation.id))}
             onSaveNote={() => saveNote(panelReservation.id)}
             reservation={panelReservation}
             roomLabel={panelReservation.roomLabel}
@@ -1768,7 +1761,7 @@ function ReservationPanel({
   onClose,
   onCopyReservationNo,
   onCopyPhone,
-  onLinkedAction,
+  onComplaintIntake,
   onRestoreMine,
   onRetryNote,
   onSaveNote,
@@ -1786,7 +1779,7 @@ function ReservationPanel({
   onClose: () => void;
   onCopyReservationNo: () => void;
   onCopyPhone: () => void;
-  onLinkedAction: (kind: "maintenance" | "complaint" | "lost") => void;
+  onComplaintIntake: () => void;
   onRestoreMine: (mine: string) => void;
   onRetryNote: () => void;
   onSaveNote: () => Promise<void>;
@@ -1910,14 +1903,8 @@ function ReservationPanel({
         <div className="acw-links">
           <span className="acw-k">{copy.wRegister}</span>
           <span>
-            <button className="acw-link" onClick={() => onLinkedAction("maintenance")} type="button">
-              {copy.linkMaintenance}
-            </button>
-            <button className="acw-link" onClick={() => onLinkedAction("complaint")} type="button">
+            <button className="acw-link" onClick={onComplaintIntake} type="button">
               {copy.linkComplaint}
-            </button>
-            <button className="acw-link" onClick={() => onLinkedAction("lost")} type="button">
-              {copy.linkLostFound}
             </button>
           </span>
         </div>

@@ -81,6 +81,8 @@ type Props = {
   labels: CreatePanelLabels;
   reservations: ReservationPickRow[];
   places: PlacePickRow[];
+  /** 미리 골라 둘 예약(대시보드 예약 패널에서 넘어올 때) — 고르기 목록에 있을 때만 쓴다. */
+  initialReservationId?: string | null;
   onClose: () => void;
 };
 
@@ -90,14 +92,16 @@ function platformLabel(plat: ComplaintPlatform, labels: CreatePanelLabels): stri
   return PLATFORMS[plat].name;
 }
 
-export function ComplaintCreatePanel({ labels, reservations, places, onClose }: Props) {
+export function ComplaintCreatePanel({ labels, reservations, places, initialReservationId = null, onClose }: Props) {
   const [isPending, startTransition] = useTransition();
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: isPending });
 
   const [platform, setPlatform] = useState<ComplaintPlatform>("direct");
   const [rating, setRating] = useState(0);
   const [linkMode, setLinkMode] = useState<LinkMode>("reservation");
-  const [reservationId, setReservationId] = useState("");
+  const [reservationId, setReservationId] = useState(() =>
+    initialReservationId && reservations.some((row) => row.reservationId === initialReservationId) ? initialReservationId : "",
+  );
   const [reservationSearch, setReservationSearch] = useState("");
   const [propertyName, setPropertyName] = useState("");
   const [roomLabel, setRoomLabel] = useState("");

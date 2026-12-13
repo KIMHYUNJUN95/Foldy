@@ -35,7 +35,7 @@ function logNotificationsSchemaUnavailable(context: string, message: string) {
 export async function listNotificationsForUser(
   supabase: SupabaseClient<Database>,
   scope: NotificationScope,
-  options?: { limit?: number },
+  options?: { limit?: number; unreadOnly?: boolean },
 ): Promise<NotificationsListResult> {
   const limit = options?.limit ?? 50;
   let query = supabase
@@ -43,6 +43,8 @@ export async function listNotificationsForUser(
     .select("*")
     .eq("recipient_user_id", scope.userId)
     .eq("organization_id", scope.organizationId);
+  // 대시보드 알림 화면 「안 읽음」 거르기(N2.5) — 안 읽은 것만 먼저 가져와야 오래된 안 읽음이 한도에 밀리지 않는다.
+  if (options?.unreadOnly) query = query.is("read_at", null);
   const exclude = excludeSourceTypesFilter(scope.excludeSourceTypes);
   if (exclude) query = query.or(exclude);
   const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
@@ -182,5 +184,110 @@ export async function markNotificationsReadByIds(
     return false;
   }
 
+  return true;
+}
+
+/** 알림 한 건 — 받는 사람 · 회사로 다시 건다(대시보드 알림 화면 `?id=` 가 목록 밖 알림을 펼칠 때, N2.5). */
+export async function getNotificationForUser(
+  supabase: SupabaseClient<Database>,
+  notificationId: string,
+  scope: NotificationScope,
+): Promise<NotificationRow | null> {
+  let query = supabase
+    .from("notifications")
+    .select("*")
+    .eq("id", notificationId)
+    .eq("recipient_user_id", scope.userId)
+    .eq("organization_id", scope.organizationId);
+  const exclude = excludeSourceTypesFilter(scope.excludeSourceTypes);
+  if (exclude) query = query.or(exclude);
+  const { data, error } = await query.maybeSingle();
+  if (error) {
+    if (isNotificationsTableUnavailable(error.message)) {
+      logNotificationsSchemaUnavailable("get one", error.message);
+      return null;
+    }
+    throw new Error(`notifications get failed: ${error.message}`);
+  }
+  return (data as NotificationRow | null) ?? null;
+}
+
+/** 「모두 읽음 + 실행 취소」 한 번에 다루는 최대 건수 — 되돌릴 수 있는 수와 읽음이 된 수를 같게 맞춘다. */
+export const MARK_ALL_UNDO_LIMIT = 1000;
+const ID_CHUNK = 200;
+
+/**
+ * 대시보드 「모두 읽음」 — 안 읽은 내 알림 id 를 먼저 고르고(최대 `MARK_ALL_UNDO_LIMIT`건) 그 id 만 200건씩 읽음으로 바꾼다.
+ * 돌려준 id = 실제로 읽음이 된 id = 「실행 취소」가 되돌리는 id(N2.5 고치기 1회차, 2026-12-11).
+ * 한도를 넘는 나머지는 안 읽음으로 남고 개수에 그대로 보인다(한 번 더 누르면 된다).
+ */
+export async function markAllNotificationsReadReturningIds(
+  supabase: SupabaseClient<Database>,
+  scope: NotificationScope,
+): Promise<string[] | null> {
+  let query = supabase
+    .from("notifications")
+    .select("id")
+    .eq("recipient_user_id", scope.userId)
+    .eq("organization_id", scope.organizationId)
+    .is("read_at", null)
+    .order("created_at", { ascending: false })
+    .limit(MARK_ALL_UNDO_LIMIT);
+  const exclude = excludeSourceTypesFilter(scope.excludeSourceTypes);
+  if (exclude) query = query.or(exclude);
+  const { data, error } = await query;
+  if (error) {
+    if (isNotificationsTableUnavailable(error.message)) {
+      logNotificationsSchemaUnavailable("mark all read (ids)", error.message);
+      return null;
+    }
+    console.error("[notifications] mark all read (ids) failed", error.message);
+    return null;
+  }
+  const ids = (data ?? []).map((row) => row.id);
+  const done: string[] = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const chunk = ids.slice(i, i + ID_CHUNK);
+    const ok = await markNotificationsReadByIds(supabase, chunk, scope);
+    if (!ok) return done.length ? done : null;
+    done.push(...chunk);
+  }
+  return done;
+}
+
+/** 여러 건 되돌리기 — 200건씩 나눠 `markNotificationsUnreadByIds` 를 부른다. 하나라도 실패하면 false. */
+export async function markNotificationsUnreadInChunks(
+  supabase: SupabaseClient<Database>,
+  notificationIds: string[],
+  scope: NotificationScope,
+): Promise<boolean> {
+  for (let i = 0; i < notificationIds.length; i += ID_CHUNK) {
+    const ok = await markNotificationsUnreadByIds(supabase, notificationIds.slice(i, i + ID_CHUNK), scope);
+    if (!ok) return false;
+  }
+  return true;
+}
+
+/** 읽음 되돌리기(「실행 취소」) — 내 알림만, read_at 칸만 비운다(authenticated 는 read_at 칸만 고칠 수 있다). */
+export async function markNotificationsUnreadByIds(
+  supabase: SupabaseClient<Database>,
+  notificationIds: string[],
+  scope: NotificationScope,
+): Promise<boolean> {
+  if (notificationIds.length === 0) return true;
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: null })
+    .in("id", notificationIds)
+    .eq("recipient_user_id", scope.userId)
+    .eq("organization_id", scope.organizationId);
+  if (error) {
+    if (isNotificationsTableUnavailable(error.message)) {
+      logNotificationsSchemaUnavailable("mark unread (ids)", error.message);
+      return false;
+    }
+    console.error("[notifications] mark unread (ids) failed", error.message);
+    return false;
+  }
   return true;
 }

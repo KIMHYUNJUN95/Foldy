@@ -70,6 +70,10 @@ type SearchParams = {
   n?: string;
   /** "1"이면 저장된 번역을 원문 대신 보여준다. */
   tr?: string;
+  /** "1"이면 등록 패널을 처음부터 연다(N2.5 — 대시보드 예약 패널의 「불만 접수」). 수기 보기 · 작성 권한자만. */
+  new?: string;
+  /** 등록 패널에 미리 고를 예약 id(`new=1` 과 함께). */
+  reservationId?: string;
 };
 
 export default async function AdminComplaintsPage({
@@ -220,6 +224,12 @@ export default async function AdminComplaintsPage({
         canWrite={canWrite}
         createReservations={createReservations}
         createPlaces={createPlaces}
+        createOpen={canWrite && view === "manual" && params.new === "1"}
+        createReservationId={
+          canWrite && view === "manual" && params.new === "1" && /^[A-Za-z0-9-]{1,64}$/.test(params.reservationId ?? "")
+            ? (params.reservationId as string)
+            : null
+        }
         reviews={reviews}
         reviewTotal={filteredReviews.length}
         reviewLimit={reviewLimit}

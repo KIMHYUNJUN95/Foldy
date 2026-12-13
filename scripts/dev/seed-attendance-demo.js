@@ -23,6 +23,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
 const fs = require("fs");
+const { assertOrgAdmin, deleteEmploymentTypes } = require("./employment-type-admin");
 
 function loadEnvFile(path) {
   if (!fs.existsSync(path)) return;
@@ -335,12 +336,14 @@ async function main() {
     ["member_bank_accounts", "user_id"],
     ["payroll_member_settings", "user_id"],
     ["hourly_rate_history", "user_id"],
-    ["employment_type_history", "user_id"],
     ["annual_leave_requests", "user_id"],
     ["annual_leave_baselines", "user_id"],
   ]) {
     must(await db.from(table).delete().eq("organization_id", orgId).in(col, allIds), `${table} 지우기`);
   }
+  // 고용 형태는 어드민 행위자로만 지운다(0-J J5 DB 트리거) — A 가 이 회사 어드민인지 먼저 본다(새 소속이면 owner → admin 으로 채워진다).
+  await assertOrgAdmin(db, orgId, A, "데모 관리자");
+  await deleteEmploymentTypes(db, orgId, allIds, A);
   const monthFirsts = MONTHS.map((ym) => `${ym}-01`);
   if (retiredIds.length) must(await db.from("memberships").delete().eq("organization_id", orgId).in("user_id", retiredIds), "예전 직원 소속 지우기");
   must(await db.from("payroll_month_approval_events").delete().eq("organization_id", orgId).in("target_month", monthFirsts), "결재 기록 지우기");

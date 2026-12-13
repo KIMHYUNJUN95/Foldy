@@ -3,53 +3,50 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IdDocumentPanel } from "@/components/identity/id-document-panel";
 import { useRouter } from "next/navigation";
-import { Check, ChevronRight, CircleHelp, Printer, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Printer, Search, X } from "lucide-react";
 import "./users-white.css";
-import { AdmDropdown, type AdmOption } from "../shared/adm-dropdown";
-import { AdminDatePicker } from "../shared/admin-date-picker";
+import Link from "next/link";
+import { AdmDropdown } from "../shared/adm-dropdown";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { AdminToast, useAdminToast } from "../shared/admin-toast";
 import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 import { UsersSectionTabs } from "./users-section-tabs";
 import { formatMemberHistory } from "./member-history";
+import { TierLockNote, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
+import { AdminConfirmDialog, TierChangeConfirm } from "./tier-change-confirm";
 import {
   deleteMember,
-  grantPermissionOverrideAction,
-  revokePermissionOverrideAction,
-  setMemberRole,
   setMemberStatus,
   unlockMemberLogin,
 } from "@/actions/users";
-import { capabilityGroupOf, groupPermissionRows } from "@/config/capability-groups";
-import { organizationRoles } from "@/config/roles";
+import { TierPermissionTable } from "@/components/shared/tier-permission-table";
+import { ORG_TIERS } from "@/config/capabilities";
+import { isOrgTier } from "@/lib/member-tier";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { haptic } from "@/lib/haptics";
 import { idDocChip } from "@/lib/staff-documents/chip";
 import { MAX_PRINT_PEOPLE } from "@/lib/staff-documents/print";
 import { settleAction } from "@/lib/settle-action";
-import { tokyoToday } from "@/lib/tokyo-date";
 import { formatPhoneDisplay, phoneHref } from "@/lib/phone-format";
 import { dotDateKey, dotDateOfIso } from "@/lib/users-display";
+import { resolveTeamName } from "@/lib/team-name";
+import type { TeamRow } from "@/lib/teams";
 
 /**
  * 사용자 콘솔 — 화이트 리디자인(2026-10-14, 시안 Users-PC · UsersGrant-PC · UsersDeact-PC).
- * 목록(이름+이메일 · 역할 · 소속 · 전화 · 상태 · 가입일) + 오른쪽 패널(연락처 · 역할/소속/상태 · 권한 한 목록).
- * 역할 · 소속은 고르는 즉시 저장, 비활성은 확인 창, 기한이 필요한 권한은 그 줄이 펼쳐져 기한을 고른다.
+ * 목록(이름+이메일 · 단계 · 고용 형태 · 팀 · 전화 · 상태 · 가입일) + 오른쪽 패널(연락처 · 단계/팀/고용 형태 · 상태 · 권한 보기).
+ * J5(2026-12-11): 역할 칸 · 거르기 · 고르기를 뺐다(결정 1) — 권한은 단계로만 정해진다. 단계는 여기서 보여 주기만(바꾸기 · 확인 · 충돌은 ③).
+ * 상태는 공용 고르기 버튼(`SegmentedControl`), 비활성은 확인 창.
  * 서버 계약은 그대로(`src/actions/users.ts`). docs/product/23-user-management.md
  */
 
 // 화면 데이터 모양은 서버 공용 로더와 같다(모바일 `/mobile/users` 도 같이 쓴다).
-export type { DirectoryMemberVM, MemberPanelVM, PermRowVM } from "@/lib/user-management-data";
+export type { DirectoryMemberVM, MemberPanelVM } from "@/lib/user-management-data";
 import type { DirectoryMemberVM, MemberPanelVM } from "@/lib/user-management-data";
 
 type Dict = ReturnType<typeof getDictionary>;
 
 const initialOf = (name: string) => name.replace(/\(.*\)/, "").trim().charAt(0) || "?";
-
-function addDays(key: string, days: number): string {
-  const date = new Date(`${key}T00:00:00+09:00`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
-}
 
 function errorText(code: string | undefined, dict: Dict): string {
   const c = dict.admin.users.console;
@@ -91,13 +88,18 @@ function errorText(code: string | undefined, dict: Dict): string {
 
 export function UsersConsole({
   members,
+  teams,
   panel,
   selectedId,
   locale,
   inviteCount,
   docsCount,
+  canViewEmployment,
 }: {
   members: DirectoryMemberVM[];
+  teams: TeamRow[];
+  /** 고용 형태 열 · 거르기를 그릴지 — 서버가 `payroll.view` 로 정한다(없으면 데이터도 null). */
+  canViewEmployment: boolean;
   panel: MemberPanelVM | null;
   selectedId: string | null;
   locale: Locale;
@@ -109,11 +111,15 @@ export function UsersConsole({
   const dict = getDictionary(locale);
   const u = dict.admin.users;
   const c = u.console;
-  const roleLabel = (role: string) => (dict.roles as Record<string, string>)[role] ?? role;
   const { toast, showToast, dismiss } = useAdminToast();
+  const empLabel = (type: string | undefined) => (type === "salaried" ? c.empSalaried : type === "hourly" ? c.empHourly : "—");
+  const teamById = new Map(teams.map((team) => [team.id, resolveTeamName(team, c)]));
+  const teamLabel = (id: string | null) => (id ? (teamById.get(id) ?? c.teamUnassigned) : c.teamUnassigned);
 
   const [query, setQuery] = useState("");
-  const [fRole, setFRole] = useState("");
+  const [fTier, setFTier] = useState("");
+  const [fEmp, setFEmp] = useState("");
+  const [fTeam, setFTeam] = useState("");
   const [fStatus, setFStatus] = useState("");
   const [fDoc, setFDoc] = useState(false);
   // idDoc 은 서버가 `staff_documents.view` 가 있을 때만 채운다 — 권한 없는 화면엔 칩도 거르기 칸도 없다.
@@ -140,12 +146,14 @@ export function UsersConsole({
     return members.filter((m) => {
       const hay = [m.name, m.email].join(" ").toLowerCase();
       const matchesQuery = !q || hay.includes(q) || (digits.length >= 2 && m.phone.replace(/\D/g, "").includes(digits));
-      const matchesRole = !fRole || m.role === fRole;
+      const matchesTier = !fTier || m.tier === fTier;
+      const matchesEmp = !fEmp || m.employment?.type === fEmp;
+      const matchesTeam = !fTeam || (fTeam === "none" ? !m.teamId : m.teamId === fTeam);
       const matchesStatus = !fStatus || (fStatus === "active" ? m.status === "active" : m.status !== "active");
       const matchesDoc = !fDoc || m.idDoc?.status === "pending";
-      return matchesQuery && matchesRole && matchesStatus && matchesDoc;
+      return matchesQuery && matchesTier && matchesEmp && matchesTeam && matchesStatus && matchesDoc;
     });
-  }, [members, query, fRole, fStatus, fDoc]);
+  }, [members, query, fTier, fEmp, fTeam, fStatus, fDoc]);
   const visibleIds = useMemo(() => new Set(filtered.map((m) => m.userId)), [filtered]);
   const pickedVisible = picked.filter((id) => visibleIds.has(id));
 
@@ -153,10 +161,10 @@ export function UsersConsole({
   const joined = (value: string | null) => dotDateOfIso(value) || "—";
   const open = (id: string) => router.push(`/admin/users?member=${id}`, { scroll: false });
   const close = () => router.push("/admin/users", { scroll: false });
-  const filtersOn = Boolean(query || fRole || fStatus || fDoc);
+  const filtersOn = Boolean(query || fTier || fEmp || fTeam || fStatus || fDoc);
 
   return (
-    <div className="usw">
+    <div className={canViewEmployment ? "usw" : "usw usw--noemp"}>
       <div className="usw-bar">
         <UsersSectionTabs
           active="members"
@@ -183,11 +191,44 @@ export function UsersConsole({
       <div className="usw-filters">
         <AdmDropdown
           size="sm"
-          ariaLabel={u.role}
-          value={fRole}
-          onChange={setFRole}
-          options={[{ value: "", label: c.filterAllRoles }, ...organizationRoles.map((role) => ({ value: role, label: roleLabel(role) }))]}
+          ariaLabel={c.colTier}
+          value={fTier}
+          onChange={setFTier}
+          options={[
+            { value: "", label: c.filterAllTiers },
+            { value: "admin", label: c.wTierAdmin },
+            { value: "manager", label: c.wTierManager },
+            { value: "staff", label: c.wTierStaff },
+          ]}
         />
+        {/* 고용 형태 거르기는 급여 보기 권한이 있을 때만(RLS 와 같은 범위). */}
+        {canViewEmployment ? (
+          <AdmDropdown
+            size="sm"
+            ariaLabel={c.colEmployment}
+            value={fEmp}
+            onChange={setFEmp}
+            options={[
+              { value: "", label: c.filterAllEmployment },
+              { value: "salaried", label: c.empSalaried },
+              { value: "hourly", label: c.empHourly },
+            ]}
+          />
+        ) : null}
+        {/* 팀이 없는 회사(빈 회사)는 팀 거르기를 그리지 않는다. */}
+        {teams.length > 0 ? (
+          <AdmDropdown
+            size="sm"
+            ariaLabel={c.colTeam}
+            value={fTeam}
+            onChange={setFTeam}
+            options={[
+              { value: "", label: c.filterAllTeams },
+              ...teams.map((team) => ({ value: team.id, label: resolveTeamName(team, c) })),
+              { value: "none", label: c.teamUnassigned },
+            ]}
+          />
+        ) : null}
         <AdmDropdown
           size="sm"
           ariaLabel={u.status}
@@ -253,7 +294,9 @@ export function UsersConsole({
 
       <div className="usw-th" aria-hidden="true">
         <span>{u.name}</span>
-        <span>{u.role}</span>
+        <span>{c.colTier}</span>
+        {canViewEmployment ? <span>{c.colEmployment}</span> : null}
+        <span>{c.colTeam}</span>
         <span>{c.wPhoneShort}</span>
         <span>{u.status}</span>
         <span className="r">{c.wJoined}</span>
@@ -267,7 +310,9 @@ export function UsersConsole({
               className="usw-link"
               onClick={() => {
                 setQuery("");
-                setFRole("");
+                setFTier("");
+                setFEmp("");
+                setFTeam("");
                 setFStatus("");
                 setFDoc(false);
               }}
@@ -314,7 +359,9 @@ export function UsersConsole({
                   <span>{m.email || "—"}</span>
                 </span>
               </span>
-              <span className="usw-c">{roleLabel(m.role)}</span>
+              <span className="usw-c">{tierLabel(c, m.tier)}</span>
+              {canViewEmployment ? <span className="usw-c">{empLabel(m.employment?.type)}</span> : null}
+              <span className="usw-c">{teamLabel(m.teamId)}</span>
               <span className="usw-c num">{formatPhoneDisplay(m.phone) || "—"}</span>
               <span className={`usw-c${m.status === "active" ? "" : " is-dim"}`}>
                 {m.status === "active" ? c.statusActive : c.statusInactive}
@@ -342,7 +389,6 @@ export function UsersConsole({
 }
 
 /** `forever` = 무기한(기한 없이 켬 · 끔, 2026-10-20 사용자 결정). */
-type Picker = { key: string; effect: "grant" | "deny"; preset: "forever" | "week" | "month" | "month3" | "date"; date: string };
 
 function MemberPanel({
   panel,
@@ -361,41 +407,54 @@ function MemberPanel({
   const u = dict.admin.users;
   const c = u.console;
   const m = panel.member;
-  const roleLabel = (role: string) => (dict.roles as Record<string, string>)[role] ?? role;
   const [pending, startTransition] = useTransition();
   const [confirm, setConfirm] = useState<"deactivate" | "delete" | null>(null);
-  const [picker, setPicker] = useState<Picker | null>(null);
-  // 누른 즉시 바뀐 모습을 보여 주고, 서버가 새로 그리면 서버 값으로 돌아간다(패널 데이터가 바뀌면 비운다).
-  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
-  // 권한 묶음 펼침(처음엔 전부 접힘 — 2026-10-22 사용자) · 「켜진 것만 보기」.
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [onlyOn, setOnlyOn] = useState(false);
-  // 물음표로 펼친 권한 설명(한 번에 하나).
-  const [helpOpen, setHelpOpen] = useState<string | null>(null);
-  const [optRole, setOptRole] = useState<string | null>(null);
+  // 단계별 권한 보기(J5 ④) — 패널 안에서 바뀌는 읽기 전용 화면. 들어가면 뒤로 단추, 나오면 「권한 보기」 줄로 포커스를 돌린다.
+  const [permView, setPermView] = useState(false);
+  const permEntryRef = useRef<HTMLButtonElement>(null);
+  const permBackRef = useRef<HTMLButtonElement>(null);
+  const permViewShown = useRef(false);
+  useEffect(() => {
+    if (permView) permBackRef.current?.focus();
+    else if (permViewShown.current) permEntryRef.current?.focus();
+    permViewShown.current = permView;
+  }, [permView]);
+  // 하위 보기에서 Esc = 사람 정보로 돌아가기(패널 전체를 닫지 않는다). 패널 훅(document 버블)보다 먼저 받도록 window 캡처에서 가로챈다.
+  useEffect(() => {
+    if (!permView) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPermView(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [permView]);
   const [optStatus, setOptStatus] = useState<string | null>(null);
-  const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: confirm !== null || pending });
-  const today = tokyoToday();
+  // 단계 바꾸기(J5 ③) — 고르면 확인 창부터, 되돌리기 토스트 없음(결정 7). 판정은 서버(`panel.tierControl` · RPC).
+  const tierCtl = panel.tierControl;
+  const memberTier = isOrgTier(m.tier) ? m.tier : null;
+  const tierChange = useTierChange({ membershipId: m.membershipId, currentTier: memberTier, c, onDone: onToast, onError: onToast });
+  const shownTier = tierChange.value;
+
+  const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: confirm !== null || pending || tierChange.target !== null || tierChange.pending });
   const readOnly = m.isSelf || panel.lock !== null;
   // 권한은 단계로 정해진다(0-J J3) — 권한 줄 · 안내 글이 쓰는 단계 이름.
   const tierName = m.tier === "admin" ? c.wTierAdmin : m.tier === "manager" ? c.wTierManager : c.wTierStaff;
   // 소속(현장 · 사무실)은 화면에서 뺐다(2026-10-28 사용자 — 역할로 이미 정해진다). DB `memberships.team_id` 는 그대로 둔다.
-  const dataKey = JSON.stringify([m.role, m.status, panel.perms]);
+  const dataKey = JSON.stringify([m.tier, m.status]);
   const lastKey = useRef(dataKey);
   useEffect(() => {
     if (lastKey.current === dataKey) return;
     lastKey.current = dataKey;
-    setOptimistic({});
-    setOptRole(null);
     setOptStatus(null);
   }, [dataKey]);
 
-  const role = optRole ?? m.role;
   const status = optStatus ?? (m.status === "active" ? "active" : "suspended");
 
   // 날짜는 사용자 관리 전체가 한 모양 — 「2026.11.19」(src/lib/users-display.ts).
   const longDate = (iso: string | null) => dotDateOfIso(iso) || "—";
-  const shortDate = (key: string) => dotDateKey(key);
 
   function run(task: () => Promise<{ ok: boolean; error?: string }>, success: string, rollback?: () => void) {
     startTransition(async () => {
@@ -420,180 +479,18 @@ function MemberPanel({
     });
   }
 
-  // 줄 수 있는 역할은 서버가 계산(`panel.assignableRoles` = 서버 `canAssignRole` 과 같은 판정, 0-G G2).
-  const roleOptions: AdmOption[] = panel.assignableRoles.map((value) => ({ value, label: roleLabel(value) }));
-  if (!roleOptions.some((option) => option.value === role)) roleOptions.unshift({ value: role, label: roleLabel(role) });
+  // 팀 · 고용 형태(J5) — 팀 이름은 `resolveTeamName`(기본 이름 그대로인 기본 팀만 번역).
+  const team = m.teamId ? panel.teams.find((t) => t.id === m.teamId) : undefined;
+  const teamName = team ? resolveTeamName(team, c) : c.teamUnassigned;
+  const empText = m.employment
+    ? m.employment.since
+      ? c.empSince.replace("{type}", m.employment.type === "salaried" ? c.empSalaried : c.empHourly).replace("{date}", dotDateKey(m.employment.since))
+      : m.employment.type === "salaried"
+        ? c.empSalaried
+        : c.empHourly
+    : "—";
 
-  // ── 권한 줄 ──
-  type Row = { id: string; label: string; on: boolean; src: string; bad?: boolean; disabled: boolean; onToggle: () => void };
-  const rows: Row[] = [];
-  const expiryText = (iso: string) => dotDateOfIso(iso);
-  const daysLeft = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.parse(`${today}T00:00:00+09:00`)) / 86_400_000) - 1;
-
-  if (!readOnly) {
-    for (const p of panel.perms) {
-      const on = optimistic[p.key] ?? p.on;
-      let src: string = c.wSrcOff;
-      let bad = false;
-      if (p.source === "tier") src = c.wSrcTier.replace("{tier}", tierName);
-      if (p.source === "role") src = p.canToggle ? c.wSrcRole.replace("{role}", roleLabel(m.role)) : c.wSrcLocked;
-      if (p.source === "grant") {
-        if (p.expires) {
-          const left = daysLeft(p.expires);
-          bad = left <= 7;
-          src = (bad ? c.wSrcGrantSoon : c.wSrcGrantUntil).replace("{date}", expiryText(p.expires)).replace("{n}", String(Math.max(left, 0)));
-        } else src = c.wSrcGrant;
-      }
-      if (p.source === "deny") {
-        bad = true;
-        src = p.expires ? c.wSrcDenyUntil.replace("{date}", expiryText(p.expires)) : c.wSrcDeny;
-      }
-      rows.push({
-        id: p.key,
-        label: p.label,
-        on,
-        src,
-        bad,
-        disabled: !p.canToggle || pending,
-        onToggle: () => {
-          const toastText = (p.on ? c.wToastOff : c.wToastOn).replace("{name}", p.label);
-          if ((p.source === "grant" || p.source === "deny") && p.overrideId) {
-            const overrideId = p.overrideId;
-            setOptimistic((prev) => ({ ...prev, [p.key]: !p.on }));
-            run(() => revokePermissionOverrideAction({ membershipId: m.membershipId, overrideId }), toastText, () =>
-              setOptimistic((prev) => ({ ...prev, [p.key]: p.on })),
-            );
-            return;
-          }
-          const effect = p.source === "role" ? "deny" : "grant";
-          if (p.needsExpiry) {
-            setPicker((current) =>
-              current?.key === p.key ? null : { key: p.key, effect, preset: "month", date: addDays(today, 30) },
-            );
-            return;
-          }
-          setOptimistic((prev) => ({ ...prev, [p.key]: !p.on }));
-          run(
-            () => grantPermissionOverrideAction({ membershipId: m.membershipId, permissionKey: p.key, effect, expiresAt: null, reason: "" }),
-            toastText,
-            () => setOptimistic((prev) => ({ ...prev, [p.key]: p.on })),
-          );
-        },
-      });
-    }
-  }
-  const onCount = rows.filter((row) => row.on).length;
-  const history = formatMemberHistory(panel.history, { dict, locale, teams: panel.teams });
-
-  function submitPicker() {
-    if (!picker) return;
-    const p = panel.perms.find((perm) => perm.key === picker.key);
-    if (!p) return;
-    const label = p.label;
-    const key = picker.key;
-    const expiresAt = picker.preset === "forever" ? null : `${picker.date}T23:59:59+09:00`;
-    setOptimistic((prev) => ({ ...prev, [key]: picker.effect === "grant" }));
-    setPicker(null);
-    run(
-      () => grantPermissionOverrideAction({ membershipId: m.membershipId, permissionKey: key, effect: picker.effect, expiresAt, reason: "" }),
-      (picker.effect === "grant" ? c.wToastOn : c.wToastOff).replace("{name}", label),
-      () => setOptimistic((prev) => ({ ...prev, [key]: p.on })),
-    );
-  }
-
-  const presets: { id: Picker["preset"]; label: string; days: number }[] = [
-    { id: "week", label: c.wWeek, days: 7 },
-    { id: "month", label: c.wMonth, days: 30 },
-    { id: "month3", label: c.wMonth3, days: 90 },
-  ];
-
-  // 권한 줄 하나(2026-10-22 묶음으로 나눔 — 줄 모양은 그대로).
-  const permRows = rows;
-  const visiblePermRows = onlyOn ? rows.filter((row) => row.on || picker?.key === row.id) : rows;
-  const renderPermRow = (row: (typeof rows)[number]) => {
-                  const isOpen = picker?.key === row.id;
-                  return (
-                    <div key={row.id} className={`usw-pr${row.on ? "" : " off"}${isOpen ? " open" : ""}`}>
-                      <div className="usw-pr__line">
-                        <span className="usw-pr__t">
-                          <b>
-                            {row.label}
-                            {c.permHelp[row.id] ? (
-                              <button
-                                type="button"
-                                className={`usw-help${helpOpen === row.id ? " on" : ""}`}
-                                aria-label={c.wPermHelpAria.replace("{name}", row.label)}
-                                aria-expanded={helpOpen === row.id}
-                                onClick={() => setHelpOpen((cur) => (cur === row.id ? null : row.id))}
-                              >
-                                <CircleHelp aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </b>
-                          <span className={row.bad ? "is-bad" : ""}>{isOpen ? (picker.effect === "grant" ? c.wAskGrant : c.wAskDeny) : row.src}</span>
-                        </span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={isOpen ? picker.effect === "grant" : row.on}
-                          aria-label={row.label}
-                          className={`usw-sw${(isOpen ? picker.effect === "grant" : row.on) ? " on" : ""}`}
-                          disabled={row.disabled}
-                          onClick={row.onToggle}
-                        >
-                          <i />
-                        </button>
-                      </div>
-                      {helpOpen === row.id && c.permHelp[row.id] ? <p className="usw-help-t">{c.permHelp[row.id]}</p> : null}
-                      {isOpen ? (
-                        <div className="usw-xp">
-                          <div className="usw-xp__q">
-                            <button
-                              type="button"
-                              className={picker.preset === "forever" ? "on" : ""}
-                              aria-pressed={picker.preset === "forever"}
-                              onClick={() => setPicker({ ...picker, preset: "forever" })}
-                            >
-                              {c.wForever}
-                            </button>
-                            {presets.map((preset) => (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                className={picker.preset === preset.id ? "on" : ""}
-                                aria-pressed={picker.preset === preset.id}
-                                onClick={() => setPicker({ ...picker, preset: preset.id, date: addDays(today, preset.days) })}
-                              >
-                                {preset.label}
-                              </button>
-                            ))}
-                            <AdminDatePicker
-                              value={picker.date}
-                              onChange={(value) => setPicker({ ...picker, preset: "date", date: value })}
-                              min={addDays(today, 1)}
-                              localeTag={locale}
-                              ariaLabel={c.wPickDate}
-                              display={picker.preset === "date" ? shortDate(picker.date) : c.wPickDate}
-                              labels={{ prevMonth: c.datePrev, nextMonth: c.dateNext, today: c.dateToday }}
-                            />
-                          </div>
-                          <div className="usw-xp__go">
-                            <button type="button" className="usw-btn is-ghost" onClick={() => setPicker(null)}>
-                              {c.cancel}
-                            </button>
-                            <button type="button" className="usw-btn is-pri" onClick={submitPicker} disabled={pending}>
-                              {picker.preset === "forever"
-                                ? picker.effect === "grant"
-                                  ? c.wGrantForever
-                                  : c.wDenyForever
-                                : (picker.effect === "grant" ? c.wGrantUntil : c.wDenyUntil).replace("{date}", shortDate(picker.date))}
-                            </button>
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-};
+  const history = formatMemberHistory(panel.history, { dict, locale, teams: panel.teams, memberName: m.name });
 
   return (
     <>
@@ -608,14 +505,33 @@ function MemberPanel({
               {m.name || "—"}
               {m.isSelf ? <span className="usw-me">{c.selfChip}</span> : null}
             </h2>
-            <span>{roleLabel(role)}</span>
+            <span>{tierName}</span>
           </div>
           <button type="button" className="usw-ic usw-ph__x" aria-label={c.wClose} onClick={onClose}>
             <X aria-hidden="true" />
           </button>
         </div>
 
+        {permView && panel.tierView && memberTier ? (
+          <div className="panel__body usw-pb usw-tpv">
+            <TierPermissionTable
+              view={panel.tierView}
+              initialTier={memberTier}
+              c={c}
+              idPrefix="usw-tpv"
+              leading={
+                <button ref={permBackRef} type="button" className="usw-ic usw-tpv__back" aria-label={c.tpvBack} onClick={() => setPermView(false)}>
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+              }
+            />
+          </div>
+        ) : (
         <div className="panel__body usw-pb">
+          {/* 알림 줄 자리는 늘 두고 글만 채운다 — 화면 읽기가 새 글을 놓치지 않게(빈 동안은 CSS 로 숨김). */}
+          <p className="usw-stale" role="status" data-empty={tierChange.staleText ? undefined : ""}>
+            {tierChange.staleText ?? ""}
+          </p>
           <dl className="usw-kv">
             <dt>{u.email}</dt>
             <dd>{m.email || "—"}</dd>
@@ -623,6 +539,30 @@ function MemberPanel({
             <dd className="num">{m.phone ? <a href={phoneHref(m.phone)}>{formatPhoneDisplay(m.phone)}</a> : "—"}</dd>
             <dt>{c.wJoinedShort}</dt>
             <dd className="num">{longDate(m.joinedAt)}</dd>
+            {/* 단계를 바꿀 수 없는 사람(매니저 · 스태프)에게는 글자만. 어드민에게는 아래 고르기 버튼(J5 ③). */}
+            {tierCtl.mode === "text" ? (
+              <>
+                <dt>{c.colTier}</dt>
+                <dd>{tierName}</dd>
+              </>
+            ) : null}
+            <dt>{c.colTeam}</dt>
+            <dd>{teamName}</dd>
+            {/* 고용 형태는 급여 보기 권한이 있을 때만(RLS `employment_type_history` 와 같은 범위 — 서버가 데이터부터 뺀다). */}
+            {panel.canViewEmployment ? (
+              <>
+                <dt>{c.colEmployment}</dt>
+                <dd className="usw-kv__row">
+                  <span className="num">{empText}</span>
+                  {/* 고용 형태 바꾸기는 어드민만(결정 5 — 서버 `apply_employment_type_change` 도 어드민만). 바꾸는 화면은 근태 › 시급. */}
+                  {panel.canChangeEmployment ? (
+                    <Link className="usw-link" href="/admin/attendance/wages">
+                      {c.empChange}
+                    </Link>
+                  ) : null}
+                </dd>
+              </>
+            ) : null}
             {m.identityRows.map((row) => (
               <Fragment key={row.label}>
                 <dt>{row.label}</dt>
@@ -633,54 +573,69 @@ function MemberPanel({
           {/* 신분 서류(docs/product/41 R2) — 서버가 staff_documents.view 를 본 뒤에만 실어 보낸다. */}
           {panel.idDocument.canView ? <IdDocumentPanel canReview={panel.idDocument.canReview} doc={panel.idDocument.doc} locale={locale} printHref={panel.idDocument.printHref} /> : null}
 
+          {tierCtl.mode !== "text" && shownTier ? (
+            <div className="usw-set usw-tier">
+              <span className="usw-set__k">{c.colTier}</span>
+              <SegmentedControl
+                fullWidth
+                activation="manual"
+                aria-label={c.colTier}
+                value={shownTier}
+                pending={tierChange.pending}
+                locked={tierCtl.mode === "locked"}
+                aria-describedby={tierCtl.mode === "locked" ? "usw-tier-lock" : undefined}
+                onLockedPress={() => haptic("warning")}
+                options={ORG_TIERS.map((tier) => ({ value: tier, label: tierLabel(c, tier) }))}
+                onChange={tierChange.request}
+              />
+              <p className="usw-note">{c.tierSum[shownTier]}</p>
+              {tierCtl.mode === "locked" ? (
+                <TierLockNote
+                  id="usw-tier-lock"
+                  reason={tierCtl.reason}
+                  lastOwner={panel.lastOwner}
+                  c={c}
+                  className="usw-note usw-tier__lock"
+                  renderLink={(kind, label) =>
+                    kind === "invite" ? (
+                      <Link className="usw-inline-link" href="/admin/users/invites">
+                        {label}
+                      </Link>
+                    ) : (
+                      <button type="button" className="usw-inline-link" onClick={onClose}>
+                        {label}
+                      </button>
+                    )
+                  }
+                />
+              ) : null}
+            </div>
+          ) : null}
+
           {readOnly ? (
             <p className="usw-note">{m.isSelf ? c.wSelfNote : c.wLockTierNote}</p>
           ) : (
             <div className="usw-set">
-              <span className="usw-set__k">{u.role}</span>
-              <AdmDropdown
-                options={roleOptions}
-                value={role}
-                ariaLabel={u.role}
-                disabled={pending || panel.lastOwner}
-                onChange={(value) => {
-                  if (value === role) return;
-                  const before = optRole;
-                  setOptRole(value);
-                  run(() => setMemberRole(m.membershipId, value, role), c.wToastRole, () => setOptRole(before));
-                }}
-              />
               <span className="usw-set__k">{u.status}</span>
-              <div className="usw-seg" role="radiogroup" aria-label={u.status}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={status === "active"}
-                  className={status === "active" ? "on" : ""}
-                  disabled={pending}
-                  onClick={() => {
-                    if (status === "active") return;
+              <SegmentedControl
+                fullWidth
+                activation="manual"
+                aria-label={u.status}
+                value={status}
+                pending={pending}
+                options={[
+                  { value: "active", label: c.statusActive },
+                  { value: "suspended", label: c.statusInactive, tone: "danger", disabled: panel.lastOwner && status === "active" },
+                ]}
+                onChange={(next) => {
+                  if (next === "active") {
                     setOptStatus("active");
                     run(() => setMemberStatus(m.membershipId, "active"), c.wToastStatus, () => setOptStatus(null));
-                  }}
-                >
-                  {c.statusActive}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={status !== "active"}
-                  className={status !== "active" ? "on" : ""}
-                  disabled={pending || (panel.lastOwner && status === "active")}
-                  onClick={() => {
-                    if (status !== "active") return;
-                    setConfirm("deactivate");
-                  }}
-                >
-                  {c.statusInactive}
-                </button>
-              </div>
-              {panel.lastOwner ? <p className="usw-note">{c.wLastOwnerNote}</p> : null}
+                    return;
+                  }
+                  setConfirm("deactivate");
+                }}
+              />
               {m.loginLocked ? (
                 <>
                   <span className="usw-set__k">{c.loginKey}</span>
@@ -701,42 +656,12 @@ function MemberPanel({
             </div>
           )}
 
-          {!readOnly ? (
-            <section className="usw-perm" aria-label={c.permTitle}>
-              <div className="usw-perm__h">
-                <b>{c.permTitle}</b>
-                {rows.length > 0 ? <span>{c.wPermCount.replace("{n}", String(onCount))}</span> : null}
-                {rows.length > 0 ? (
-                  <button type="button" className={`usw-only${onlyOn ? " on" : ""}`} aria-pressed={onlyOn} onClick={() => setOnlyOn((v) => !v)}>
-                    {c.wPermOnlyOn}
-                  </button>
-                ) : null}
-              </div>
-              <p className="usw-note">{panel.canManagePermissions ? c.wPermTierNote.replace("{tier}", tierName) : c.wPermOwnerOnly}</p>
-                              {groupPermissionRows(visiblePermRows).map((group) => {
-                  const groupRows = permRows.filter((row) => capabilityGroupOf(row.id) === group.id);
-                  const groupOn = groupRows.filter((row) => row.on).length;
-                  const pickerHere = Boolean(picker && group.rows.some((row) => row.id === picker.key));
-                  const expanded = onlyOn || pickerHere || (openGroups[group.id] ?? false);
-                  return (
-                    <div key={group.id} className={`usw-pg${expanded ? " is-open" : ""}`}>
-                      <button
-                        type="button"
-                        className="usw-pg__h"
-                        aria-expanded={expanded}
-                        disabled={onlyOn || pickerHere}
-                        onClick={() => setOpenGroups((prev) => ({ ...prev, [group.id]: !expanded }))}
-                      >
-                        <ChevronRight aria-hidden="true" />
-                        <b>{c.permGroups[group.id]}</b>
-                        <span className="num">{c.wPermGroupCount.replace("{on}", String(groupOn)).replace("{total}", String(groupRows.length))}</span>
-                      </button>
-                      {expanded ? group.rows.map(renderPermRow) : null}
-                    </div>
-                  );
-                })}
-
-            </section>
+          {panel.tierView && memberTier ? (
+            <button ref={permEntryRef} type="button" className="usw-tpv-entry" onClick={() => setPermView(true)}>
+              <span className="usw-tpv-entry__t">{c.tpvEntry}</span>
+              <span className="usw-tpv-entry__m">{c.tpvEntryMeta.replace("{tier}", tierLabel(c, memberTier))}</span>
+              <ChevronRight aria-hidden="true" />
+            </button>
           ) : null}
 
           <section className="usw-hist" aria-label={c.histTitle}>
@@ -764,13 +689,24 @@ function MemberPanel({
             </div>
           ) : null}
         </div>
+        )}
       </aside>
+
+      {tierChange.target && memberTier ? (
+        <TierChangeConfirm
+          copy={tierConfirmCopy(c, m.name, memberTier, tierChange.target)}
+          keepLabel={c.wKeep}
+          pending={tierChange.pending}
+          onCancel={tierChange.cancel}
+          onConfirm={tierChange.confirm}
+        />
+      ) : null}
 
       {confirm ? (
         <ConfirmModal
           kind={confirm}
           sharedAccount={confirm === "delete" ? panel.otherOrgs : panel.otherOrgsActive}
-          summary={[m.name, roleLabel(role), m.email].filter(Boolean).join(" · ")}
+          summary={[m.name, tierName, m.email].filter(Boolean).join(" · ")}
           dict={dict}
           pending={pending}
           onCancel={() => setConfirm(null)}
@@ -825,43 +761,26 @@ function ConfirmModal({
   onConfirm: () => void;
 }) {
   const c = dict.admin.users.console;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !pending) {
-        event.stopPropagation();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onCancel, pending]);
   const title = kind === "delete" ? c.wDeleteTitle : c.wDeactTitle;
   return (
-    <>
-      <div className="modal-scrim on usw-scrim" onClick={pending ? undefined : onCancel} />
-      <div className="modal on usw-modal" role="dialog" aria-modal="true" aria-labelledby="usw-confirm-t">
-        <div className="usw-modal__h">
-          <h2 id="usw-confirm-t">{title}</h2>
-          <span>{summary}</span>
-        </div>
-        <p className="usw-modal__b">{kind === "delete"
-            ? sharedAccount
-              ? c.wDeleteBodyShared
-              : c.wDeleteBody
-            : sharedAccount
-              ? c.wDeactBodyShared
-              : c.wDeactBody}</p>
-        {kind === "delete" ? <p className="usw-modal__b is-warn">{c.wDeleteWarn}</p> : null}
-        <div className="usw-modal__f">
-          {/* 첫 초점은 「그대로 두기」 — Enter 한 번에 되돌릴 수 없는 일이 일어나지 않게. */}
-          <button type="button" className="usw-btn is-gray" disabled={pending} onClick={onCancel} autoFocus>
-            {c.wKeep}
-          </button>
-          <button type="button" className="usw-btn is-danger" disabled={pending} onClick={onConfirm}>
-            {kind === "delete" ? c.deleteBtn : c.wDeactConfirm}
-          </button>
-        </div>
+    <AdminConfirmDialog
+      labelledBy="usw-confirm-t"
+      describedBy="usw-confirm-b"
+      pending={pending}
+      onCancel={onCancel}
+      keepLabel={c.wKeep}
+      confirmLabel={kind === "delete" ? c.deleteBtn : c.wDeactConfirm}
+      confirmClass="is-danger"
+      onConfirm={onConfirm}
+    >
+      <div className="usw-modal__h">
+        <h2 id="usw-confirm-t">{title}</h2>
+        <span>{summary}</span>
       </div>
-    </>
+      <p id="usw-confirm-b" className="usw-modal__b">
+        {kind === "delete" ? (sharedAccount ? c.wDeleteBodyShared : c.wDeleteBody) : sharedAccount ? c.wDeactBodyShared : c.wDeactBody}
+      </p>
+      {kind === "delete" ? <p className="usw-modal__b is-warn">{c.wDeleteWarn}</p> : null}
+    </AdminConfirmDialog>
   );
 }

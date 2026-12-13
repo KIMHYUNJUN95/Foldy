@@ -748,6 +748,7 @@ export type Database = {
           target_scope: Database["public"]["Enums"]["announcement_target_scope"]
           target_employment_types: string[]
           target_team_ids: string[]
+          target_team_snapshot: Json
           target_tiers: Database["public"]["Enums"]["org_tier"][]
           title: string
           updated_at: string
@@ -771,6 +772,8 @@ export type Database = {
           target_scope?: Database["public"]["Enums"]["announcement_target_scope"]
           target_employment_types?: string[]
           target_team_ids?: string[]
+          /** 앱에서 보내지 않음(트리거가 씀 — announcements_sync_target, 0-J J5). */
+          target_team_snapshot?: Json
           target_tiers?: Database["public"]["Enums"]["org_tier"][]
           title: string
           updated_at?: string
@@ -794,6 +797,8 @@ export type Database = {
           target_scope?: Database["public"]["Enums"]["announcement_target_scope"]
           target_employment_types?: string[]
           target_team_ids?: string[]
+          /** 앱에서 보내지 않음(트리거가 씀 — announcements_sync_target, 0-J J5). */
+          target_team_snapshot?: Json
           target_tiers?: Database["public"]["Enums"]["org_tier"][]
           title?: string
           updated_at?: string
@@ -9268,14 +9273,17 @@ export type Database = {
       teams: {
         Row: {
           created_at: string
+          default_kind: Database["public"]["Enums"]["team_kind"] | null
           id: string
           kind: Database["public"]["Enums"]["team_kind"]
           name: string
+          name_is_default: boolean | null
           organization_id: string
           updated_at: string
         }
         Insert: {
           created_at?: string
+          default_kind?: Database["public"]["Enums"]["team_kind"] | null
           id?: string
           kind: Database["public"]["Enums"]["team_kind"]
           name: string
@@ -9284,6 +9292,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          default_kind?: Database["public"]["Enums"]["team_kind"] | null
           id?: string
           kind?: Database["public"]["Enums"]["team_kind"]
           name?: string
@@ -9630,70 +9639,113 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      is_announcement_target: {
+      announcement_target_employment_from_roles: {
+        Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }
+        Returns: string[]
+      }
+      announcement_target_member_matches: {
         Args: {
           p_employment_types: string[]
           p_org: string
           p_scope: Database["public"]["Enums"]["announcement_target_scope"]
           p_team_ids: string[]
           p_tiers: Database["public"]["Enums"]["org_tier"][]
+          p_user: string
         }
         Returns: boolean
-      }
-      member_employment_type: {
-        Args: { p_on: string; p_org: string; p_user: string }
-        Returns: string
       }
       announcement_target_tiers_from_roles: {
         Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }
         Returns: Database["public"]["Enums"]["org_tier"][]
       }
-      announcement_target_employment_from_roles: {
-        Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }
-        Returns: string[]
+      announcement_team_snapshot: {
+        Args: { p_org: string; p_previous: Json; p_team_ids: string[] }
+        Returns: Json
       }
-      request_image_folder_open: {
-        Args: { p_folder: string }
-        Returns: boolean
+      annual_leave_half_day_span: {
+        Args: { p_end: string; p_start: string; p_unit: string }
+        Returns: unknown
       }
-      notification_member_candidates: {
-        Args: { p_organization_id: string }
-        Returns: { tier: Database["public"]["Enums"]["org_tier"]; user_id: string }[]
+      apply_employment_type_change: {
+        Args: {
+          p_actor_user_id: string
+          p_close_ids?: string[]
+          p_close_to?: string
+          p_delete_ids?: string[]
+          p_effective_from?: string
+          p_effective_to?: string
+          p_employment_type?: string
+          p_organization_id: string
+          p_user_id: string
+        }
+        Returns: Json
       }
-      notification_claim_deliveries: {
-        Args: { p_limit?: number }
-        Returns: Database["public"]["Tables"]["notification_deliveries"]["Row"][]
+      apply_membership_change: {
+        Args: {
+          p_actor_user_id: string
+          p_expected_role: Database["public"]["Enums"]["organization_role"]
+          p_membership_id: string
+          p_role?: Database["public"]["Enums"]["organization_role"]
+          p_status?: Database["public"]["Enums"]["membership_status"]
+          p_tier?: Database["public"]["Enums"]["org_tier"]
+        }
+        Returns: Json
       }
-      notification_finish_delivery: {
-        Args: { p_error?: string | null; p_id: string; p_ok: boolean; p_permanent?: boolean }
+      approve_annual_leave_request_atomic: {
+        Args: {
+          p_actor_user_id: string
+          p_approved_role: string | null
+          p_expected_used_days: number | null
+          p_organization_id: string
+          p_override_reason: string | null
+          p_request_id: string
+        }
         Returns: string
       }
-      notification_record_usage: {
-        Args: { p_channel: string; p_count?: number; p_organization_id: string }
+      approve_annual_leave_request_sole_admin: {
+        Args: {
+          p_actor_user_id: string
+          p_expected_used_days: number | null
+          p_organization_id: string
+          p_override_reason: string | null
+          p_request_id: string
+        }
+        Returns: string
+      }
+      approve_attendance_correction_atomic: {
+        Args: {
+          p_action_type: string
+          p_actor_user_id: string
+          p_before_json: Json
+          p_comment: string
+          p_create_session: boolean
+          p_organization_id: string
+          p_request_id: string
+          p_session_id: string
+          p_session_values: Json
+        }
+        Returns: string
+      }
+      attendance_approve_request_in_tx: {
+        Args: { p_approve: Json; p_organization_id: string }
+        Returns: boolean
+      }
+      attendance_insert_session_checked: {
+        Args: { p_approve_request?: Json | null; p_values: Json }
+        Returns: Json
+      }
+      attendance_lock_org_month: {
+        Args: { p_day: string; p_organization_id: string; p_shared: boolean }
         Returns: undefined
       }
-      notification_advance_escalation: {
-        Args: { p_organization_id: string; p_id: string; p_from: number; p_to: number; p_next?: number | null; p_due_now?: boolean }
-        Returns: boolean
+      attendance_lock_user_month: {
+        Args: { p_day: string; p_organization_id: string; p_user_id: string }
+        Returns: undefined
       }
-      notification_due_escalations: {
-        Args: { p_limit?: number }
-        Returns: Database["public"]["Tables"]["notification_acks"]["Row"][]
+      attendance_month_fingerprint: {
+        Args: { p_organization_id: string; p_target_month: string; p_user_id: string }
+        Returns: string
       }
-      notification_escalation_failed: {
-        Args: { p_organization_id: string; p_id: string; p_from: number }
-        Returns: number
-      }
-      notification_ack: {
-        Args: { p_organization_id: string; p_incident_key: string; p_user_id: string | null }
-        Returns: boolean
-      }
-      notification_retention_cleanup: { Args: never; Returns: Json }
-      notification_dispatch_cron_token_ok: {
-        Args: { p_token: string }
-        Returns: boolean
-      }
-      notification_dispatch_tick: { Args: never; Returns: string }
       notification_cron_call: { Args: { p_job: string }; Returns: string }
       notification_step_wait_minutes: {
         Args: {
@@ -9704,14 +9756,271 @@ export type Database = {
         Returns: number
       }
       attendance_reminders_tick: { Args: never; Returns: string }
-      notification_event_key_ok: { Args: { value: string }; Returns: boolean }
-      recruit_save_review_note: {
-        Args: { p_expected: string | null; p_id: string; p_note: string | null; p_organization_id: string }
+      attendance_session_overlaps: {
+        Args: {
+          p_clock_in_at: string
+          p_clock_out_at: string | null
+          p_exclude_session_id: string | null
+          p_organization_id: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
+      attendance_update_session_checked: {
+        Args: {
+          p_approve_request?: Json | null
+          p_changes: Json
+          p_expected_updated_at: string | null
+          p_organization_id: string
+          p_session_id: string
+        }
+        Returns: Json
+      }
+      attendance_user_month_finalized: {
+        Args: { p_day: string; p_organization_id: string; p_user_id: string }
+        Returns: boolean
+      }
+      auth_lock_access_token_hook: {
+        Args: { event: Json }
+        Returns: Json
+      }
+      auth_lock_user_id: {
+        Args: { p_email: string | null }
+        Returns: string | null
+      }
+      auth_login_begin: {
+        Args: {
+          p_captcha_after: number
+          p_captcha_passed: boolean
+          p_captcha_window_seconds: number
+          p_email?: string | null
+          p_email_hash: string
+          p_ip_hash: string | null
+          p_ip_limit: number
+          p_ip_window_seconds: number
+          p_lock_after: number
+          p_lock_window_seconds: number
+        }
+        Returns: {
+          attempt_id: number | null
+          locked_now: boolean
+          retry_after_seconds: number
+          status: string
+        }[]
+      }
+      auth_login_failure_count: {
+        Args: { p_email_hash: string; p_window_seconds: number }
+        Returns: number
+      }
+      auth_login_finish: {
+        Args: {
+          p_attempt_id: number
+          p_captcha_window_seconds: number
+          p_email?: string | null
+          p_lock_after: number
+          p_lock_window_seconds: number
+          p_outcome: string
+        }
+        Returns: { failures: number; locked: boolean; locked_now: boolean }[]
+      }
+      automation_tick_if_needed: { Args: never; Returns: string }
+      automation_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
+      backfill_activity_log: {
+        Args: { p_organization_id: string }
+        Returns: number
+      }
+      beds24_adopt_env_state: {
+        Args: {
+          p_integration_id: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
+      beds24_credit_usage_windows: {
+        Args: {
+          p_credential_key?: string
+          p_from: string
+          p_organization_id: string
+          p_to: string
+        }
+        Returns: {
+          actor_job: string | null
+          actor_kind: string
+          actor_name: string | null
+          actor_user_id: string | null
+          calls: number
+          cost: number
+          credential_key: string
+          feature: string
+          first_at: string
+          last_at: string
+          rate_limited: number
+          window_min_remaining: number | null
+          window_paused_at: string | null
+          window_resets_at: string | null
+        }[]
+      }
+      beds24_reconcile_cron_fire: { Args: never; Returns: string }
+      beds24_reconcile_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
+      beds24_record_account_credit: {
+        Args: {
+          p_expires_at: string
+          p_metadata: Json
+          p_source: string
+        }
+        Returns: undefined
+      }
+      beds24_record_account_credit_for: {
+        Args: {
+          p_expires_at: string
+          p_integration_id: string | null
+          p_metadata: Json
+          p_name: string
+          p_source: string
+        }
+        Returns: undefined
+      }
+      beds24_release_lock: {
+        Args: { p_lock_id: string; p_name: string }
+        Returns: boolean
+      }
+      beds24_tick_if_needed: { Args: never; Returns: string }
+      beds24_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
+      beds24_try_integration_lock: {
+        Args: {
+          p_integration_id: string
+          p_lock_id: string
+          p_locked_by: string
+          p_name: string
+          p_ttl_ms: number
+        }
+        Returns: boolean
+      }
+      beds24_try_lock: {
+        Args: {
+          p_lock_id: string
+          p_locked_by: string
+          p_name: string
+          p_ttl_ms: number
+        }
+        Returns: boolean
+      }
+      can_change_employment_type: { Args: { p_org: string; p_user: string }; Returns: boolean }
+      can_manage_attendance_payroll: {
+        Args: { target_organization_id: string }
+        Returns: boolean
+      }
+      can_view_staff_suggestion: {
+        Args: { target_suggestion_id: string }
+        Returns: boolean
+      }
+      capability_organization_ids: {
+        Args: { target_capability: string }
+        Returns: string[]
+      }
+      change_member_tier: {
+        Args: {
+          p_expected_tier: Database["public"]["Enums"]["org_tier"]
+          p_membership_id: string
+          p_new_tier: Database["public"]["Enums"]["org_tier"]
+          p_organization_id: string
+        }
+        Returns: Json
+      }
+      claim_due_task_report_schedules: {
+        Args: { p_limit?: number }
+        Returns: {
+          body: string
+          claimed_at: string | null
+          created_at: string
+          error: string | null
+          id: string
+          organization_id: string
+          report_date: string
+          send_at: string
+          sent_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }[]
+      }
+      claim_first_platform_admin: { Args: { p_user_id: string }; Returns: string }
+      cleaning_reassign_rooms: {
+        Args: {
+          p_actor: string
+          p_moves: Json
+          p_organization_id: string
+          p_work_date: string
+        }
+        Returns: number
+      }
+      count_announcement_recipients: {
+        Args: {
+          p_announcement_id?: string | null
+          p_organization_id: string
+          p_target_employment_types: string[]
+          p_target_scope: Database["public"]["Enums"]["announcement_target_scope"]
+          p_target_team_ids: string[]
+          p_target_tiers: Database["public"]["Enums"]["org_tier"][]
+        }
+        Returns: number
+      }
+      create_attendance_session_with_audit: {
+        Args: {
+          p_action_type: string
+          p_actor_user_id: string
+          p_organization_id: string
+          p_reason: string
+          p_values: Json
+        }
         Returns: string
       }
-      request_image_owners: {
-        Args: { p_names: string[] }
-        Returns: { name: string; owner_id: string | null }[]
+      current_platform_access: {
+        Args: { org: string }
+        Returns: { expires_at: string; grant_id: string }[]
+      }
+      decide_platform_access: {
+        Args: { approve: boolean; grant_id: string }
+        Returns: string
+      }
+      default_tier_for_role: {
+        Args: { p_role: Database["public"]["Enums"]["organization_role"] }
+        Returns: Database["public"]["Enums"]["org_tier"]
+      }
+      delete_membership_atomic: {
+        Args: { p_actor_user_id: string; p_delete_profile: boolean; p_membership_id: string }
+        Returns: Json
+      }
+      delete_org_secret: {
+        Args: { p_organization_id: string; p_purpose: string }
+        Returns: boolean
+      }
+      finalize_attendance_month_atomic: {
+        Args: {
+          p_actor_user_id: string
+          p_allowance_breakdown: Json
+          p_gross_amount: number
+          p_organization_id: string
+          p_rate_breakdown: Json
+          p_target_month: string
+          p_total_paid_minutes: number
+          p_user_id: string
+        }
+        Returns: string
+      }
+      finalize_attendance_month_checked: {
+        Args: {
+          p_actor_user_id: string
+          p_allowance_breakdown: Json
+          p_expected_fingerprint: string
+          p_gross_amount: number
+          p_organization_id: string
+          p_rate_breakdown: Json
+          p_target_month: string
+          p_total_paid_minutes: number
+          p_user_id: string
+        }
+        Returns: Json
       }
       guest_conversation_apply_messages: {
         Args: {
@@ -9769,6 +10078,15 @@ export type Database = {
           reservation_guest_name: string
         }[]
       }
+      guest_message_backfill_claim: {
+        Args: {
+          p_lease_seconds?: number
+          p_now?: string
+          p_organization_id: string
+          p_restart?: boolean
+        }
+        Returns: Database["public"]["Tables"]["guest_message_backfill_state"]["Row"][]
+      }
       guest_message_claim_manual_check: {
         Args: {
           p_interval_seconds?: number
@@ -9812,39 +10130,6 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      guest_message_save_settings: {
-        Args: {
-          p_credit_reserve: number
-          p_night_pause: boolean
-          p_organization_id: string
-          p_response_targets: Json
-          p_stall_hours: number
-        }
-        Returns: undefined
-      }
-      guest_message_saved_replies_reorder: {
-        Args: {
-          p_ids: string[]
-          p_organization_id: string
-        }
-        Returns: number
-      }
-      guest_message_set_resolved_reply: {
-        Args: {
-          p_id: string | null
-          p_organization_id: string
-        }
-        Returns: boolean
-      }
-      guest_message_backfill_claim: {
-        Args: {
-          p_lease_seconds?: number
-          p_now?: string
-          p_organization_id: string
-          p_restart?: boolean
-        }
-        Returns: Database["public"]["Tables"]["guest_message_backfill_state"]["Row"][]
-      }
       guest_message_enqueue_auto: {
         Args: {
           p_body: string
@@ -9872,27 +10157,38 @@ export type Database = {
         }
         Returns: { duplicate: boolean; outbox_id: string; same_body: boolean }[]
       }
-      guest_reply_similar: {
+      guest_message_save_settings: {
         Args: {
-          p_before?: string
-          p_embedding: string
-          p_limit?: number
+          p_credit_reserve: number
+          p_night_pause: boolean
           p_organization_id: string
-          p_property_name?: string
-          p_since?: string
+          p_response_targets: Json
+          p_stall_hours: number
         }
-        Returns: {
-          asked_at: string
-          conversation_id: string
-          distance: number
-          pair_id: string
-          property_name: string | null
-          question_text: string
-          reply_text: string | null
-        }[]
+        Returns: undefined
       }
+      guest_message_saved_replies_reorder: {
+        Args: {
+          p_ids: string[]
+          p_organization_id: string
+        }
+        Returns: number
+      }
+      guest_message_set_resolved_reply: {
+        Args: {
+          p_id: string | null
+          p_organization_id: string
+        }
+        Returns: boolean
+      }
+      guest_messages_cron_fire: { Args: { p_kind: string }; Returns: string }
+      guest_messages_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
       guest_reply_assist_cost_since: {
         Args: { p_since: string }
+        Returns: number
+      }
+      guest_reply_assist_cost_since_org: {
+        Args: { p_organization_id: string; p_since: string }
         Returns: number
       }
       guest_reply_assist_reserve: {
@@ -9908,20 +10204,6 @@ export type Database = {
         }
         Returns: boolean
       }
-      guest_reply_candidate_run_start: {
-        Args: {
-          p_organization_id: string
-          p_user_id: string
-          p_since: string
-          p_cap_micro_usd: number
-          p_reserve_micro_usd: number
-        }
-        Returns: { outcome: string; run_id: string | null }[]
-      }
-      guest_reply_assist_cost_since_org: {
-        Args: { p_organization_id: string; p_since: string }
-        Returns: number
-      }
       guest_reply_assist_reserve_v2: {
         Args: {
           p_organization_id: string
@@ -9936,6 +10218,16 @@ export type Database = {
         }
         Returns: boolean
       }
+      guest_reply_candidate_run_start: {
+        Args: {
+          p_organization_id: string
+          p_user_id: string
+          p_since: string
+          p_cap_micro_usd: number
+          p_reserve_micro_usd: number
+        }
+        Returns: { outcome: string; run_id: string | null }[]
+      }
       guest_reply_candidate_run_start_v2: {
         Args: {
           p_organization_id: string
@@ -9946,26 +10238,6 @@ export type Database = {
           p_reserve_micro_usd: number
         }
         Returns: { outcome: string; run_id: string | null }[]
-      }
-      translation_usage_since_org: {
-        Args: { p_organization_id: string; p_since: string }
-        Returns: number
-      }
-      write_org_secret: {
-        Args: { p_organization_id: string; p_purpose: string; p_secret: string; p_last4: string | null; p_actor: string | null }
-        Returns: string
-      }
-      read_org_secret: {
-        Args: { p_organization_id: string; p_purpose: string }
-        Returns: string | null
-      }
-      delete_org_secret: {
-        Args: { p_organization_id: string; p_purpose: string }
-        Returns: boolean
-      }
-      guest_reply_cluster_stats: {
-        Args: { p_organization_id: string; p_centroid: string; p_max_distance: number; p_since: string }
-        Returns: { ask_count: number; first_at: string | null; last_at: string | null }[]
       }
       guest_reply_cluster_recent: {
         Args: {
@@ -9985,354 +10257,32 @@ export type Database = {
           reply_text: string | null
         }[]
       }
-      translation_usage_since: {
-        Args: { p_since: string }
-        Returns: number
+      guest_reply_cluster_stats: {
+        Args: { p_organization_id: string; p_centroid: string; p_max_distance: number; p_since: string }
+        Returns: { ask_count: number; first_at: string | null; last_at: string | null }[]
       }
-      linen_submit_return: {
+      guest_reply_similar: {
         Args: {
-          p_building: string
-          p_image_urls: string[]
-          p_lines: Json
-          p_note: string
+          p_before?: string
+          p_embedding: string
+          p_limit?: number
           p_organization_id: string
-          p_submission_id: string
-        }
-        Returns: Json
-      }
-      linen_update_return: {
-        Args: {
-          p_building: string | null
-          p_expected_updated_at: string | null
-          p_image_urls: string[]
-          p_lines: Json
-          p_note: string
-          p_record_id: string
-        }
-        Returns: string
-      }
-      promote_staff_id_document: {
-        Args: {
-          p_document_id: string
-          p_organization_id: string
-          p_user_id: string
-        }
-        Returns: boolean
-      }
-      record_staff_id_ocr_read: {
-        Args: {
-          p_organization_id: string
-          p_user_id: string
-          p_document_id: string
-          p_consent_version: string
-          p_locale: string
-          p_since: string
-          p_user_limit: number
-          p_org_limit: number
-        }
-        Returns: boolean
-      }
-      annual_leave_half_day_span: {
-        Args: { p_end: string; p_start: string; p_unit: string }
-        Returns: unknown
-      }
-      approve_annual_leave_request_atomic: {
-        Args: {
-          p_actor_user_id: string
-          p_approved_role: string | null
-          p_expected_used_days: number | null
-          p_organization_id: string
-          p_override_reason: string | null
-          p_request_id: string
-        }
-        Returns: string
-      }
-      approve_annual_leave_request_sole_admin: {
-        Args: {
-          p_actor_user_id: string
-          p_expected_used_days: number | null
-          p_organization_id: string
-          p_override_reason: string | null
-          p_request_id: string
-        }
-        Returns: string
-      }
-      approve_attendance_correction_atomic: {
-        Args: {
-          p_action_type: string
-          p_actor_user_id: string
-          p_before_json: Json
-          p_comment: string
-          p_create_session: boolean
-          p_organization_id: string
-          p_request_id: string
-          p_session_id: string
-          p_session_values: Json
-        }
-        Returns: string
-      }
-      beds24_release_lock: {
-        Args: { p_lock_id: string; p_name: string }
-        Returns: boolean
-      }
-      automation_tick_if_needed: { Args: never; Returns: string }
-      automation_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
-      beds24_tick_if_needed: { Args: never; Returns: string }
-      beds24_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
-      guest_messages_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
-      guest_messages_cron_fire: { Args: { p_kind: string }; Returns: string }
-      beds24_reconcile_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
-      beds24_reconcile_cron_fire: { Args: never; Returns: string }
-      apply_membership_change: {
-        Args: {
-          p_actor_user_id: string
-          p_expected_role: Database["public"]["Enums"]["organization_role"]
-          p_membership_id: string
-          p_role?: Database["public"]["Enums"]["organization_role"]
-          p_status?: Database["public"]["Enums"]["membership_status"]
-          p_tier?: Database["public"]["Enums"]["org_tier"]
-        }
-        Returns: Json
-      }
-      claim_first_platform_admin: { Args: { p_user_id: string }; Returns: string }
-      default_tier_for_role: {
-        Args: { p_role: Database["public"]["Enums"]["organization_role"] }
-        Returns: Database["public"]["Enums"]["org_tier"]
-      }
-      delete_membership_atomic: {
-        Args: { p_actor_user_id: string; p_delete_profile: boolean; p_membership_id: string }
-        Returns: Json
-      }
-      claim_due_task_report_schedules: {
-        Args: { p_limit?: number }
-        Returns: {
-          body: string
-          claimed_at: string | null
-          created_at: string
-          error: string | null
-          id: string
-          organization_id: string
-          report_date: string
-          send_at: string
-          sent_at: string | null
-          status: string
-          updated_at: string
-          user_id: string
-        }[]
-      }
-      task_report_tick_if_needed: { Args: never; Returns: string }
-      task_report_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
-      beds24_record_account_credit: {
-        Args: {
-          p_expires_at: string
-          p_metadata: Json
-          p_source: string
-        }
-        Returns: undefined
-      }
-      beds24_record_account_credit_for: {
-        Args: {
-          p_expires_at: string
-          p_integration_id: string | null
-          p_metadata: Json
-          p_name: string
-          p_source: string
-        }
-        Returns: undefined
-      }
-      beds24_credit_usage_windows: {
-        Args: {
-          p_credential_key?: string
-          p_from: string
-          p_organization_id: string
-          p_to: string
+          p_property_name?: string
+          p_since?: string
         }
         Returns: {
-          actor_job: string | null
-          actor_kind: string
-          actor_name: string | null
-          actor_user_id: string | null
-          calls: number
-          cost: number
-          credential_key: string
-          feature: string
-          first_at: string
-          last_at: string
-          rate_limited: number
-          window_min_remaining: number | null
-          window_paused_at: string | null
-          window_resets_at: string | null
+          asked_at: string
+          conversation_id: string
+          distance: number
+          pair_id: string
+          property_name: string | null
+          question_text: string
+          reply_text: string | null
         }[]
-      }
-      beds24_try_lock: {
-        Args: {
-          p_lock_id: string
-          p_locked_by: string
-          p_name: string
-          p_ttl_ms: number
-        }
-        Returns: boolean
-      }
-      payroll_write_month_inputs: {
-        Args: { p_org: string; p_month: string; p_actor: string; p_rows: Json }
-        Returns: Database["public"]["Tables"]["payroll_month_inputs"]["Row"][]
-      }
-      payroll_set_payment_check: {
-        Args: { p_org: string; p_month: string; p_user: string; p_kind: string; p_on: boolean; p_actor: string }
-        Returns: string
-      }
-      payroll_round_rollback: {
-        Args: { p_org: string; p_month: string; p_from: string; p_to: string; p_actor?: string | null }
-        Returns: string
-      }
-      payroll_month_inputs_version: {
-        Args: { p_org: string; p_month: string }
-        Returns: string
-      }
-      payroll_request_approval: {
-        Args: {
-          p_org: string
-          p_month: string
-          p_actor: string
-          p_inputs_version: string
-          p_status: string
-          p_snapshot: Json
-          p_requested_at: string
-          p_senmu_approver: string | null
-          p_president_approver: string | null
-        }
-        Returns: string
-      }
-      payroll_bank_save: {
-        Args: { p_org: string; p_user: string; p_actor: string; p_account: Json; p_pending: boolean; p_history: Json }
-        Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
-      }
-      payroll_bank_confirm: {
-        Args: { p_org: string; p_user: string; p_actor: string; p_expect: Json }
-        Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
-      }
-      beds24_try_integration_lock: {
-        Args: {
-          p_integration_id: string
-          p_lock_id: string
-          p_locked_by: string
-          p_name: string
-          p_ttl_ms: number
-        }
-        Returns: boolean
-      }
-      beds24_adopt_env_state: {
-        Args: {
-          p_integration_id: string
-          p_organization_id: string
-        }
-        Returns: Json
-      }
-      can_manage_attendance_payroll: {
-        Args: { target_organization_id: string }
-        Returns: boolean
-      }
-      can_view_staff_suggestion: {
-        Args: { target_suggestion_id: string }
-        Returns: boolean
-      }
-      capability_organization_ids: {
-        Args: { target_capability: string }
-        Returns: string[]
-      }
-      create_attendance_session_with_audit: {
-        Args: {
-          p_action_type: string
-          p_actor_user_id: string
-          p_organization_id: string
-          p_reason: string
-          p_values: Json
-        }
-        Returns: string
-      }
-      finalize_attendance_month_atomic: {
-        Args: {
-          p_actor_user_id: string
-          p_allowance_breakdown: Json
-          p_gross_amount: number
-          p_organization_id: string
-          p_rate_breakdown: Json
-          p_target_month: string
-          p_total_paid_minutes: number
-          p_user_id: string
-        }
-        Returns: string
-      }
-      finalize_attendance_month_checked: {
-        Args: {
-          p_actor_user_id: string
-          p_allowance_breakdown: Json
-          p_expected_fingerprint: string
-          p_gross_amount: number
-          p_organization_id: string
-          p_rate_breakdown: Json
-          p_target_month: string
-          p_total_paid_minutes: number
-          p_user_id: string
-        }
-        Returns: Json
-      }
-      attendance_month_fingerprint: {
-        Args: { p_organization_id: string; p_target_month: string; p_user_id: string }
-        Returns: string
-      }
-      attendance_approve_request_in_tx: {
-        Args: { p_approve: Json; p_organization_id: string }
-        Returns: boolean
-      }
-      attendance_insert_session_checked: {
-        Args: { p_approve_request?: Json | null; p_values: Json }
-        Returns: Json
-      }
-      attendance_lock_org_month: {
-        Args: { p_day: string; p_organization_id: string; p_shared: boolean }
-        Returns: undefined
-      }
-      attendance_update_session_checked: {
-        Args: {
-          p_approve_request?: Json | null
-          p_changes: Json
-          p_expected_updated_at: string | null
-          p_organization_id: string
-          p_session_id: string
-        }
-        Returns: Json
-      }
-      attendance_session_overlaps: {
-        Args: {
-          p_clock_in_at: string
-          p_clock_out_at: string | null
-          p_exclude_session_id: string | null
-          p_organization_id: string
-          p_user_id: string
-        }
-        Returns: boolean
-      }
-      attendance_lock_user_month: {
-        Args: { p_day: string; p_organization_id: string; p_user_id: string }
-        Returns: undefined
-      }
-      attendance_user_month_finalized: {
-        Args: { p_day: string; p_organization_id: string; p_user_id: string }
-        Returns: boolean
       }
       has_active_membership: {
         Args: { target_organization_id: string }
         Returns: boolean
-      }
-      cleaning_reassign_rooms: {
-        Args: {
-          p_actor: string
-          p_moves: Json
-          p_organization_id: string
-          p_work_date: string
-        }
-        Returns: number
       }
       has_capability: {
         Args: {
@@ -10357,30 +10307,25 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_platform_access: {
+        Args: { target_organization_id: string }
+        Returns: boolean
+      }
       has_tier_capability: {
         Args: { p_key: string; p_org: string; p_user: string }
         Returns: boolean
       }
+      is_announcement_target: {
+        Args: {
+          p_employment_types: string[]
+          p_org: string
+          p_scope: Database["public"]["Enums"]["announcement_target_scope"]
+          p_team_ids: string[]
+          p_tiers: Database["public"]["Enums"]["org_tier"][]
+        }
+        Returns: boolean
+      }
       is_leave_approver: {
-        Args: { target_organization_id: string }
-        Returns: boolean
-      }
-      is_platform_admin: { Args: never; Returns: boolean }
-      platform_notice_text_ok: {
-        Args: { max_len: number; value: string }
-        Returns: boolean
-      }
-      // 0-G G3 — 비상 접근(202612100101 · 0106) · 운영용 함수(0104).
-      request_platform_access: {
-        Args: { access_reason: string; target_organization_id: string }
-        Returns: string
-      }
-      decide_platform_access: {
-        Args: { approve: boolean; grant_id: string }
-        Returns: string
-      }
-      revoke_platform_access: { Args: { grant_id: string }; Returns: string }
-      has_platform_access: {
         Args: { target_organization_id: string }
         Returns: boolean
       }
@@ -10388,62 +10333,7 @@ export type Database = {
         Args: { target_organization_id: string }
         Returns: boolean
       }
-      platform_access_organization_ids: { Args: never; Returns: string[] }
-      current_platform_access: {
-        Args: { org: string }
-        Returns: { expires_at: string; grant_id: string }[]
-      }
-      log_platform_access_view: {
-        Args: {
-          access_grant_id: string
-          screen_kind: string
-          screen_path: string
-          screen_surface: string
-          target_organization_id: string
-        }
-        Returns: boolean
-      }
-      ops_organizations_overview: {
-        Args: never
-        Returns: {
-          active_member_count: number
-          country_code: string
-          created_at: string
-          currency_code: string
-          name: string
-          organization_id: string
-          status: string
-          timezone: string
-        }[]
-      }
-      ops_integration_health: {
-        Args: { target_organization_id: string }
-        Returns: {
-          integration_id: string | null
-          last_error_at: string | null
-          last_error_code: string | null
-          last_success_at: string | null
-          last_webhook_at: string | null
-          method: string | null
-          provider: string
-          purpose: string
-          status: string
-        }[]
-      }
-      ops_job_health: {
-        Args: { target_organization_id: string }
-        Returns: {
-          failed_24h: number
-          job_kind: string
-          last_at: string | null
-          pending: number
-          total_24h: number
-        }[]
-      }
-      ops_usage_counts: {
-        Args: { target_organization_id: string }
-        Returns: { metric: string; value: number }[]
-      }
+      is_platform_admin: { Args: never; Returns: boolean }
       is_project_participant: {
         Args: { target_project_id: string }
         Returns: boolean
@@ -10486,7 +10376,47 @@ export type Database = {
           status: string
         }[]
       }
+      linen_submit_return: {
+        Args: {
+          p_building: string
+          p_image_urls: string[]
+          p_lines: Json
+          p_note: string
+          p_organization_id: string
+          p_submission_id: string
+        }
+        Returns: Json
+      }
+      linen_update_return: {
+        Args: {
+          p_building: string | null
+          p_expected_updated_at: string | null
+          p_image_urls: string[]
+          p_lines: Json
+          p_note: string
+          p_record_id: string
+        }
+        Returns: string
+      }
+      log_platform_access_view: {
+        Args: {
+          access_grant_id: string
+          screen_kind: string
+          screen_path: string
+          screen_surface: string
+          target_organization_id: string
+        }
+        Returns: boolean
+      }
       lostfound_auto_dispose: { Args: never; Returns: undefined }
+      member_employment_type: {
+        Args: { p_on: string; p_org: string; p_user: string }
+        Returns: string
+      }
+      member_management_rank: {
+        Args: { p_org: string; p_user: string }
+        Returns: Database["public"]["Enums"]["org_tier"]
+      }
       mutate_attendance_session_with_audit: {
         Args: {
           p_action_type: string
@@ -10499,10 +10429,184 @@ export type Database = {
         }
         Returns: boolean
       }
+      notification_ack: {
+        Args: { p_organization_id: string; p_incident_key: string; p_user_id: string | null }
+        Returns: boolean
+      }
+      notification_advance_escalation: {
+        Args: { p_organization_id: string; p_id: string; p_from: number; p_to: number; p_next?: number | null; p_due_now?: boolean }
+        Returns: boolean
+      }
+      notification_claim_deliveries: {
+        Args: { p_limit?: number }
+        Returns: Database["public"]["Tables"]["notification_deliveries"]["Row"][]
+      }
+      notification_dispatch_cron_token_ok: {
+        Args: { p_token: string }
+        Returns: boolean
+      }
+      notification_dispatch_tick: { Args: never; Returns: string }
+      notification_due_escalations: {
+        Args: { p_limit?: number }
+        Returns: Database["public"]["Tables"]["notification_acks"]["Row"][]
+      }
+      notification_escalation_failed: {
+        Args: { p_organization_id: string; p_id: string; p_from: number }
+        Returns: number
+      }
+      notification_event_key_ok: { Args: { value: string }; Returns: boolean }
+      notification_finish_delivery: {
+        Args: { p_error?: string | null; p_id: string; p_ok: boolean; p_permanent?: boolean }
+        Returns: string
+      }
+      notification_member_candidates: {
+        Args: { p_organization_id: string }
+        Returns: { tier: Database["public"]["Enums"]["org_tier"]; user_id: string }[]
+      }
+      notification_record_usage: {
+        Args: { p_channel: string; p_count?: number; p_organization_id: string }
+        Returns: undefined
+      }
+      notification_retention_cleanup: { Args: never; Returns: Json }
+      ops_integration_health: {
+        Args: { target_organization_id: string }
+        Returns: {
+          integration_id: string | null
+          last_error_at: string | null
+          last_error_code: string | null
+          last_success_at: string | null
+          last_webhook_at: string | null
+          method: string | null
+          provider: string
+          purpose: string
+          status: string
+        }[]
+      }
+      ops_job_health: {
+        Args: { target_organization_id: string }
+        Returns: {
+          failed_24h: number
+          job_kind: string
+          last_at: string | null
+          pending: number
+          total_24h: number
+        }[]
+      }
+      ops_organizations_overview: {
+        Args: never
+        Returns: {
+          active_member_count: number
+          country_code: string
+          created_at: string
+          currency_code: string
+          name: string
+          organization_id: string
+          status: string
+          timezone: string
+        }[]
+      }
+      ops_usage_counts: {
+        Args: { target_organization_id: string }
+        Returns: { metric: string; value: number }[]
+      }
+      payroll_bank_confirm: {
+        Args: { p_org: string; p_user: string; p_actor: string; p_expect: Json }
+        Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
+      }
+      payroll_bank_save: {
+        Args: { p_org: string; p_user: string; p_actor: string; p_account: Json; p_pending: boolean; p_history: Json }
+        Returns: Database["public"]["Tables"]["member_bank_accounts"]["Row"][]
+      }
+      payroll_month_inputs_version: {
+        Args: { p_org: string; p_month: string }
+        Returns: string
+      }
+      payroll_request_approval: {
+        Args: {
+          p_org: string
+          p_month: string
+          p_actor: string
+          p_inputs_version: string
+          p_status: string
+          p_snapshot: Json
+          p_requested_at: string
+          p_senmu_approver: string | null
+          p_president_approver: string | null
+        }
+        Returns: string
+      }
+      payroll_round_rollback: {
+        Args: { p_org: string; p_month: string; p_from: string; p_to: string; p_actor?: string | null }
+        Returns: string
+      }
+      payroll_set_payment_check: {
+        Args: { p_org: string; p_month: string; p_user: string; p_kind: string; p_on: boolean; p_actor: string }
+        Returns: string
+      }
+      payroll_write_month_inputs: {
+        Args: { p_org: string; p_month: string; p_actor: string; p_rows: Json }
+        Returns: Database["public"]["Tables"]["payroll_month_inputs"]["Row"][]
+      }
+      platform_access_organization_ids: { Args: never; Returns: string[] }
+      platform_notice_text_ok: {
+        Args: { max_len: number; value: string }
+        Returns: boolean
+      }
+      // 0-G G3 — 비상 접근(202612100101 · 0106) · 운영용 함수(0104).
+      promote_staff_id_document: {
+        Args: {
+          p_document_id: string
+          p_organization_id: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
+      prune_beds24_webhook_events: {
+        Args: {
+          p_batch?: number
+          p_keep_days?: number
+          p_raw_days?: number
+        }
+        Returns: Json
+      }
+      purge_expired_activity_logs: {
+        Args: { p_batch?: number }
+        Returns: Json
+      }
+      read_org_secret: {
+        Args: { p_organization_id: string; p_purpose: string }
+        Returns: string | null
+      }
       read_profile: {
         Args: { target_user_id?: string }
         Returns: Database["public"]["Tables"]["profiles"]["Row"][]
       }
+      record_staff_id_ocr_read: {
+        Args: {
+          p_organization_id: string
+          p_user_id: string
+          p_document_id: string
+          p_consent_version: string
+          p_locale: string
+          p_since: string
+          p_user_limit: number
+          p_org_limit: number
+        }
+        Returns: boolean
+      }
+      recruit_save_review_note: {
+        Args: { p_expected: string | null; p_id: string; p_note: string | null; p_organization_id: string }
+        Returns: string
+      }
+      redact_activity_log_subject: {
+        Args: {
+          p_organization_id: string
+          p_subject: string
+          p_actor_user_id?: string | null
+        }
+        Returns: number
+      }
+      /** 예전 기록 불러오기(202612070701) — service_role 만. 넣은 줄 수. */
       reopen_attendance_month_atomic: {
         Args: {
           p_actor_user_id: string
@@ -10514,6 +10618,19 @@ export type Database = {
         }
         Returns: boolean
       }
+      request_image_folder_open: {
+        Args: { p_folder: string }
+        Returns: boolean
+      }
+      request_image_owners: {
+        Args: { p_names: string[] }
+        Returns: { name: string; owner_id: string | null }[]
+      }
+      request_platform_access: {
+        Args: { access_reason: string; target_organization_id: string }
+        Returns: string
+      }
+      revoke_platform_access: { Args: { grant_id: string }; Returns: string }
       set_annual_leave_baseline_atomic: {
         Args: {
           p_allow_overwrite?: boolean
@@ -10539,73 +10656,16 @@ export type Database = {
         }
         Returns: string
       }
-      auth_lock_access_token_hook: {
-        Args: { event: Json }
-        Returns: Json
-      }
-      auth_lock_user_id: {
-        Args: { p_email: string | null }
-        Returns: string | null
-      }
-      auth_login_begin: {
+      take_auth_attempt: {
         Args: {
-          p_captcha_after: number
-          p_captcha_passed: boolean
-          p_captcha_window_seconds: number
-          p_email?: string | null
-          p_email_hash: string
+          p_action: string
+          p_email_hash: string | null
+          p_email_limit: number
           p_ip_hash: string | null
           p_ip_limit: number
-          p_ip_window_seconds: number
-          p_lock_after: number
-          p_lock_window_seconds: number
+          p_window_seconds: number
         }
-        Returns: {
-          attempt_id: number | null
-          locked_now: boolean
-          retry_after_seconds: number
-          status: string
-        }[]
-      }
-      auth_login_failure_count: {
-        Args: { p_email_hash: string; p_window_seconds: number }
-        Returns: number
-      }
-      auth_login_finish: {
-        Args: {
-          p_attempt_id: number
-          p_captcha_window_seconds: number
-          p_email?: string | null
-          p_lock_after: number
-          p_lock_window_seconds: number
-          p_outcome: string
-        }
-        Returns: { failures: number; locked: boolean; locked_now: boolean }[]
-      }
-      prune_beds24_webhook_events: {
-        Args: {
-          p_batch?: number
-          p_keep_days?: number
-          p_raw_days?: number
-        }
-        Returns: Json
-      }
-      purge_expired_activity_logs: {
-        Args: { p_batch?: number }
-        Returns: Json
-      }
-      redact_activity_log_subject: {
-        Args: {
-          p_organization_id: string
-          p_subject: string
-          p_actor_user_id?: string | null
-        }
-        Returns: number
-      }
-      /** 예전 기록 불러오기(202612070701) — service_role 만. 넣은 줄 수. */
-      backfill_activity_log: {
-        Args: { p_organization_id: string }
-        Returns: number
+        Returns: boolean
       }
       take_rate_limit: {
         Args: {
@@ -10620,16 +10680,27 @@ export type Database = {
         }
         Returns: number
       }
-      take_auth_attempt: {
+      task_report_tick_if_needed: { Args: never; Returns: string }
+      task_report_tick_token_ok: { Args: { p_token: string }; Returns: boolean }
+      team_default_name: {
+        Args: { p_kind: Database["public"]["Enums"]["team_kind"] }
+        Returns: string
+      }
+      tier_change_allowed: {
         Args: {
-          p_action: string
-          p_email_hash: string | null
-          p_email_limit: number
-          p_ip_hash: string | null
-          p_ip_limit: number
-          p_window_seconds: number
+          p_actor_rank: Database["public"]["Enums"]["org_tier"]
+          p_from: Database["public"]["Enums"]["org_tier"]
+          p_to: Database["public"]["Enums"]["org_tier"]
         }
         Returns: boolean
+      }
+      translation_usage_since: {
+        Args: { p_since: string }
+        Returns: number
+      }
+      translation_usage_since_org: {
+        Args: { p_organization_id: string; p_since: string }
+        Returns: number
       }
       update_staff_suggestion: {
         Args: {
@@ -10652,6 +10723,10 @@ export type Database = {
       upsert_room_daily_rates_if_newer: {
         Args: { p_rows: Json }
         Returns: { written_room_id: string; written_stay_date: string }[]
+      }
+      write_org_secret: {
+        Args: { p_organization_id: string; p_purpose: string; p_secret: string; p_last4: string | null; p_actor: string | null }
+        Returns: string
       }
     }
     Enums: {

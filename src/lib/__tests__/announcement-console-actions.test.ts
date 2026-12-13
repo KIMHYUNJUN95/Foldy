@@ -25,7 +25,7 @@ function builder(table: string) {
     update: (payload: unknown) => ((call.op = "update"), (call.payload = payload), chain),
     delete: () => ((call.op = "delete"), chain),
     eq: (column: string, value: unknown) => ((call.filters[column] = value), chain),
-    in: () => chain,
+    in: (column: string, values: unknown) => ((call.filters[`${column}:in`] = values), chain),
     maybeSingle: finish,
     single: finish,
     then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => finish().then(resolve, reject),
@@ -52,9 +52,17 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/env", () => ({ getPublicSupabaseEnv: () => ({ url: "https://proj.supabase.co" }) }));
+// J5 ⑤ — 받는 사람 수는 로그인 사용자 클라이언트로 RPC 를 부른다(권한은 RPC 안에서, 없으면 42501).
+type RpcCall = { fn: string; args: Record<string, unknown> };
+const rpcCalls: RpcCall[] = [];
+let rpcResult: { data: unknown; error: { code?: string; message: string } | null } = { data: 0, error: null };
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseServerClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: USER } } }) },
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      return rpcResult;
+    },
   }),
 }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => serviceClient }));
@@ -129,7 +137,9 @@ const baseInput = {
   content: "새 본문",
   status: "published" as const,
   targetScope: "everyone" as const,
-  targetRoles: [],
+  targetTiers: [] as string[],
+  targetEmploymentTypes: [] as string[],
+  targetTeamIds: [] as string[],
   imageUrls: [img("old.jpg")],
   isImportant: false,
   isPinned: false,
@@ -138,6 +148,7 @@ const baseInput = {
 };
 
 import {
+  countAnnouncementRecipients,
   deleteAnnouncementConsole,
   saveAnnouncementConsole,
   setAnnouncementStatusConsole,
@@ -152,6 +163,9 @@ beforeEach(() => {
   caps = ["announcement.create", "announcement.manage"];
   sessionOrg = ORG;
   operatorRow = false;
+  rpcCalls.length = 0;
+  // 게시 때 서버가 받는 사람을 다시 센다(J5 ⑤ 고치기 M1) — 기본은 받는 사람이 있는 회사.
+  rpcResult = { data: 5, error: null };
 });
 
 describe("0-G G2 — 공지에 운영자 따로 통과 없음(권한 키 하나로 판정, DB 공지 정책과 같음)", () => {
@@ -308,5 +322,258 @@ describe("지우기 · 보관 — 알림 정리", () => {
     scenario(existingRow({ status: "published" }), () => ({ data: null, error: { message: "boom" } }));
     expect(await setAnnouncementStatusConsole(ID, "archived")).toEqual({ ok: false, error: "save_failed" });
     expect(cleanupNotifications).not.toHaveBeenCalled();
+  });
+});
+
+// J5 ⑤ — 팀 대상 저장 · 받는 사람 수.
+const TEAM_OK = "5a5a5a5a-0000-4000-8000-0000000005a1";
+const TEAM_OTHER_ORG = "6b6b6b6b-0000-4000-8000-0000000006b1";
+const TEAM_DELETED = "7c7c7c7c-0000-4000-8000-0000000007c1";
+
+/** 이 회사 팀 = TEAM_OK 하나. teams 읽기는 organization_id 조건이 있어야 그 회사 팀만 준다. */
+function teamScenario(row: Record<string, unknown> | null, write: Responder = () => ({ data: [{ id: ID }], error: null })) {
+  scenario(row, (call) => {
+    if (call.table === "teams" && call.op === "select") {
+      const asked = (call.filters["id:in"] as string[] | undefined) ?? [];
+      return { data: call.filters["organization_id"] === ORG ? asked.filter((id) => id === TEAM_OK).map((id) => ({ id })) : [], error: null };
+    }
+    return write(call);
+  });
+}
+
+const rolesInput = (teamIds: string[]) => ({
+  ...baseInput,
+  targetScope: "roles" as const,
+  targetTiers: [] as string[],
+  targetEmploymentTypes: [] as string[],
+  targetTeamIds: teamIds,
+});
+
+describe("J5 ⑤ saveAnnouncementConsole — 팀 대상", () => {
+  it("다른 회사 팀을 고르면 invalid_target, 쓰기 없음", async () => {
+    teamScenario(null);
+    const result = await saveAnnouncementConsole(rolesInput([TEAM_OTHER_ORG]));
+    expect(result).toEqual({ ok: false, error: "invalid_target" });
+    expect(calls.some((c) => c.table === "announcements" && c.op !== "select")).toBe(false);
+    // 팀 확인은 세션 회사로 한정해 읽는다.
+    expect(calls.find((c) => c.table === "teams")?.filters["organization_id"]).toBe(ORG);
+  });
+
+  it("이 회사 팀이면 저장한다 — 새 저장은 target_roles 를 비운다", async () => {
+    teamScenario(null);
+    const result = await saveAnnouncementConsole(rolesInput([TEAM_OK]));
+    expect(result.ok).toBe(true);
+    const insert = calls.find((c) => c.table === "announcements" && c.op === "insert");
+    expect(insert?.payload).toMatchObject({ target_scope: "roles", target_team_ids: [TEAM_OK], target_roles: [] });
+  });
+
+  it("지워진 팀이라도 이 공지에 이미 있던 팀이면 수정 저장이 통과한다", async () => {
+    teamScenario(existingRow({ target_scope: "roles", target_team_ids: [TEAM_DELETED], status: "published" }));
+    const result = await saveAnnouncementConsole(rolesInput([TEAM_DELETED, TEAM_OK]));
+    expect(result.ok).toBe(true);
+  });
+
+  it("지워진 팀을 새 공지에 넣으면 막는다", async () => {
+    teamScenario(null);
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_DELETED]))).toEqual({ ok: false, error: "invalid_target" });
+  });
+
+  it("골라서인데 세 칸이 모두 비면 invalid_target", async () => {
+    teamScenario(null);
+    expect(await saveAnnouncementConsole(rolesInput([]))).toEqual({ ok: false, error: "invalid_target" });
+  });
+
+  it("DB 트리거가 23514 로 막으면 invalid_target 으로 돌려준다", async () => {
+    teamScenario(null, (call) =>
+      call.table === "announcements" && call.op === "insert"
+        ? { data: null, error: { message: "team org", code: "23514" } as { message: string } }
+        : { data: [{ id: ID }], error: null },
+    );
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_OK]))).toEqual({ ok: false, error: "invalid_target" });
+  });
+});
+
+describe("J5 ⑤ countAnnouncementRecipients — 서버 RPC 로만 센다", () => {
+  const input = {
+    organizationId: ORG,
+    targetScope: "roles" as const,
+    targetTiers: ["staff"],
+    targetEmploymentTypes: ["hourly"],
+    targetTeamIds: [TEAM_OK],
+  };
+
+  it("RPC 에 대상을 그대로 넘기고, 새 공지면 공지 id 없이(함수가 나를 뺀다)", async () => {
+    teamScenario(null);
+    rpcResult = { data: 7, error: null };
+    expect(await countAnnouncementRecipients(input)).toEqual({ ok: true, count: 7 });
+    expect(rpcCalls).toEqual([
+      {
+        fn: "count_announcement_recipients",
+        args: {
+          p_organization_id: ORG,
+          p_target_scope: "roles",
+          p_target_tiers: ["staff"],
+          p_target_employment_types: ["hourly"],
+          p_target_team_ids: [TEAM_OK],
+          p_announcement_id: null,
+        },
+      },
+    ]);
+  });
+
+  it("수정이면 공지 id 를 넘긴다(함수가 원래 쓴 사람을 뺀다) — 빼는 사람 id 는 넘기지 않는다", async () => {
+    teamScenario(existingRow({ created_by_user_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }));
+    caps = ["announcement.create", "announcement.manage"];
+    rpcResult = { data: 3, error: null };
+    await countAnnouncementRecipients({ ...input, announcementId: ID });
+    expect(rpcCalls[0].args["p_announcement_id"]).toBe(ID);
+    expect(rpcCalls[0].args).not.toHaveProperty("p_exclude_user_id");
+  });
+
+  it("세션 회사가 아니면 forbidden, RPC 를 부르지 않는다", async () => {
+    sessionOrg = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    expect(await countAnnouncementRecipients(input)).toEqual({ ok: false, error: "forbidden" });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("세 칸이 모두 비면 invalid_target", async () => {
+    expect(await countAnnouncementRecipients({ ...input, targetTiers: [], targetEmploymentTypes: [], targetTeamIds: [] })).toEqual({
+      ok: false,
+      error: "invalid_target",
+    });
+  });
+
+  it("RPC 가 42501(권한 없음)이면 forbidden, 다른 오류면 count_failed", async () => {
+    rpcResult = { data: null, error: { code: "42501", message: "no" } };
+    expect(await countAnnouncementRecipients(input)).toEqual({ ok: false, error: "forbidden" });
+    rpcResult = { data: null, error: { code: "XX000", message: "boom" } };
+    expect(await countAnnouncementRecipients(input)).toEqual({ ok: false, error: "count_failed" });
+  });
+});
+
+describe("J5 ⑤ 고치기 — 수 세기 · 게시 막기 · 팀 사라짐 · 입력 모양", () => {
+  const OTHER_AUTHOR = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const writes = () => calls.filter((c) => c.table === "announcements" && c.op !== "select");
+
+  it("받는 사람 0명이면 새 공지 게시를 거절한다(no_recipients) — 쓰기 없음", async () => {
+    teamScenario(null);
+    rpcResult = { data: 0, error: null };
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_OK]))).toEqual({ ok: false, error: "no_recipients" });
+    expect(writes()).toHaveLength(0);
+    // 새 공지는 공지 id 없이 센다(함수가 나를 뺌 — 작성 창 수와 같게).
+    expect(rpcCalls[0].args["p_announcement_id"]).toBeNull();
+  });
+
+  it("수를 세지 못하면 게시도 거절한다(count_failed) — 모르면 게시하지 않는다", async () => {
+    teamScenario(null);
+    rpcResult = { data: null, error: { code: "XX000", message: "boom" } };
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_OK]))).toEqual({ ok: false, error: "count_failed" });
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("초안 저장은 세지 않고 0명이어도 저장한다", async () => {
+    teamScenario(null);
+    rpcResult = { data: 0, error: null };
+    expect(await saveAnnouncementConsole({ ...rolesInput([TEAM_OK]), status: "draft" })).toEqual({ ok: true });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("게시 중 공지라도 대상을 바꾸면 다시 세고 0명이면 거절 — 공지 id 로 센다", async () => {
+    teamScenario(existingRow({ status: "published", created_by_user_id: OTHER_AUTHOR }));
+    rpcResult = { data: 0, error: null };
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_OK]))).toEqual({ ok: false, error: "no_recipients" });
+    expect(rpcCalls[0].args["p_announcement_id"]).toBe(ID);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("게시 중 공지를 대상 그대로(순서만 달라도) 본문만 고치면 다시 세지 않는다 — 그 사이 0명이 됐어도 저장", async () => {
+    teamScenario(
+      existingRow({
+        status: "published",
+        target_scope: "roles",
+        target_tiers: ["staff", "manager"],
+        target_employment_types: [],
+        target_team_ids: [TEAM_OK],
+      }),
+    );
+    rpcResult = { data: 0, error: null };
+    const sameTarget = { ...rolesInput([TEAM_OK]), targetTiers: ["manager", "staff"], content: "본문만 고침" };
+    expect(await saveAnnouncementConsole(sameTarget)).toEqual({ ok: true });
+    expect(rpcCalls).toHaveLength(0);
+    // 같은 공지라도 대상(단계)을 바꾸면 센다 → 0명이면 거절
+    const changed = { ...sameTarget, targetTiers: ["staff"] };
+    expect(await saveAnnouncementConsole(changed)).toEqual({ ok: false, error: "no_recipients" });
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0].args["p_announcement_id"]).toBe(ID);
+  });
+
+  it("보관된 공지를 수정 폼으로 다시 게시하면 대상이 같아도 센다 — 0명이면 거절", async () => {
+    teamScenario(existingRow({ status: "archived", target_scope: "roles", target_tiers: ["staff"], target_team_ids: [] }));
+    rpcResult = { data: 0, error: null };
+    const republish = { ...rolesInput([]), targetTiers: ["staff"] };
+    expect(await saveAnnouncementConsole(republish)).toEqual({ ok: false, error: "no_recipients" });
+    expect(rpcCalls).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("패널의 게시 · 다시 게시도 0명 · 세기 실패면 거절, 보관 · 초안은 세지 않는다", async () => {
+    scenario(existingRow({ status: "draft", target_scope: "roles", target_tiers: ["admin"] }));
+    rpcResult = { data: 0, error: null };
+    expect(await setAnnouncementStatusConsole(ID, "published")).toEqual({ ok: false, error: "no_recipients" });
+    rpcResult = { data: null, error: { code: "XX000", message: "boom" } };
+    expect(await setAnnouncementStatusConsole(ID, "published")).toEqual({ ok: false, error: "count_failed" });
+    expect(writes()).toHaveLength(0);
+    expect(rpcCalls[0].args).toMatchObject({ p_target_scope: "roles", p_target_tiers: ["admin"], p_announcement_id: ID });
+    rpcCalls.length = 0;
+    expect(await setAnnouncementStatusConsole(ID, "archived")).toEqual({ ok: true });
+    expect(rpcCalls).toHaveLength(0);
+    rpcResult = { data: 2, error: null };
+    expect(await setAnnouncementStatusConsole(ID, "published")).toEqual({ ok: true });
+  });
+
+  it("원래 팀이 사용자가 빼지 않았는데 사라지면 거절(M2) — 직접 뺐으면 통과", async () => {
+    teamScenario(existingRow({ status: "published", target_scope: "roles", target_team_ids: [TEAM_DELETED, TEAM_OK] }));
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_OK]))).toEqual({ ok: false, error: "invalid_target" });
+    expect(writes()).toHaveLength(0);
+    expect(await saveAnnouncementConsole({ ...rolesInput([TEAM_OK]), removedTargetTeamIds: [TEAM_DELETED] })).toEqual({ ok: true });
+  });
+
+  it("「전체」로 바꾸면 원래 팀이 빠져도 통과(범위를 직접 바꿈)", async () => {
+    teamScenario(existingRow({ status: "published", target_scope: "roles", target_team_ids: [TEAM_DELETED] }));
+    expect(await saveAnnouncementConsole({ ...baseInput })).toEqual({ ok: true });
+  });
+
+  it("팀 표를 못 읽으면 invalid_target 이 아니라 save_failed(L4)", async () => {
+    scenario(null, (call) =>
+      call.table === "teams" ? { data: null, error: { message: "down" } } : { data: [{ id: ID }], error: null },
+    );
+    expect(await saveAnnouncementConsole(rolesInput([TEAM_OK]))).toEqual({ ok: false, error: "save_failed" });
+  });
+
+  it("모양이 깨진 대상 입력은 500 이 아니라 invalid_target", async () => {
+    teamScenario(null);
+    const broken = [
+      { targetTiers: "staff" },
+      { targetEmploymentTypes: { 0: "hourly" } },
+      { targetTeamIds: [123] },
+      { targetTeamIds: "5a5a5a5a-0000-4000-8000-0000000005a1" },
+      { targetScope: 7 },
+    ];
+    for (const patch of broken) {
+      const input = { ...rolesInput([TEAM_OK]), ...patch } as unknown as Parameters<typeof saveAnnouncementConsole>[0];
+      expect(await saveAnnouncementConsole(input)).toEqual({ ok: false, error: "invalid_target" });
+    }
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("남의 공지 id 는 그 공지를 고칠 수 있을 때만 넘긴다 — 아니면 새 공지처럼(나를 뺌)", async () => {
+    const input = { organizationId: ORG, targetScope: "everyone" as const, targetTiers: [], targetEmploymentTypes: [], targetTeamIds: [], announcementId: ID };
+    scenario(existingRow({ created_by_user_id: OTHER_AUTHOR }));
+    caps = ["announcement.create"]; // 관리 권한 없음 + 작성자 아님 → 고칠 수 없음
+    await countAnnouncementRecipients(input);
+    expect(rpcCalls[0].args["p_announcement_id"]).toBeNull();
+    caps = ["announcement.create", "announcement.manage"];
+    await countAnnouncementRecipients(input);
+    expect(rpcCalls[1].args["p_announcement_id"]).toBe(ID);
   });
 });

@@ -515,18 +515,32 @@ describe("수동 정정 자동 닫기 — 승인 · 반려와 같은 판정 (0-G
 });
 
 describe("고용 형태 미정인 사람의 첫 저장 (0-J J3d)", () => {
-  it("이력 줄이 없는 사람에게 시급을 고르면 첫 employment_type_history 줄이 생긴다", async () => {
+  it("이력 줄이 없는 사람에게 시급을 고르면 첫 employment_type_history 줄이 생긴다(한 거래 RPC — 0-J J5)", async () => {
     tables.employment_type_history = [];
+    rpcReplies.apply_employment_type_change = { data: { result: "ok", id: "eth-1", deleted: 0, closed: 0 }, error: null };
     const today = tokyoToday();
     const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: today, note: "first" });
-    expect(res.ok).toBe(true);
-    expect(tables.employment_type_history).toHaveLength(1);
-    expect(tables.employment_type_history[0]).toMatchObject({
-      organization_id: ORG,
-      user_id: A,
-      employment_type: "hourly",
-      effective_from: today,
-      effective_to: null,
+    expect(res).toMatchObject({ ok: true, id: "eth-1" });
+    // 쓰기는 직접 insert 가 아니라 RPC 하나(DB 트리거가 같은 거래에서 행위자 = 어드민을 확인)
+    expect(tables.employment_type_history).toHaveLength(0);
+    const call = rpcCalls.find((c) => c.fn === "apply_employment_type_change");
+    expect(call?.args).toMatchObject({
+      p_organization_id: ORG,
+      p_user_id: A,
+      p_employment_type: "hourly",
+      p_effective_from: today,
+      p_effective_to: null,
+      p_delete_ids: [],
+      p_close_ids: [],
+      p_close_to: null,
     });
+    expect(typeof call?.args.p_actor_user_id).toBe("string");
+  });
+
+  it("RPC 가 forbidden 이면 forbidden 으로 돌려준다(어드민 아님 — DB 판정)", async () => {
+    tables.employment_type_history = [];
+    rpcReplies.apply_employment_type_change = { data: { result: "forbidden" }, error: null };
+    const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: tokyoToday() });
+    expect(res).toMatchObject({ ok: false, reason: "forbidden" });
   });
 });

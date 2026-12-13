@@ -15,7 +15,8 @@ import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { getAnnouncementDictionary, type AnnouncementWhiteCopy } from "@/lib/announcement-i18n";
 import { haptic } from "@/lib/haptics";
-import type { Locale } from "@/lib/i18n";
+import { dictionaries, type Locale } from "@/lib/i18n";
+import type { TargetLabelCopy } from "@/lib/announcement-target-label";
 import type { OrganizationRole } from "@/config/roles";
 import type { AdminAnnouncementVM, AdminAnnouncementsData } from "@/lib/admin-announcements";
 import {
@@ -40,9 +41,6 @@ function listDate(a: AdminAnnouncementVM): string | null {
   return a.status === "draft" ? a.updatedAt : a.publishedAt;
 }
 
-function targetText(a: AdminAnnouncementVM, w: AnnouncementWhiteCopy, roleLabel: RoleLabel): string {
-  return a.targetScope === "everyone" ? w.everyone : a.targetRoles.map(roleLabel).join(" · ");
-}
 
 function popupText(a: AdminAnnouncementVM, w: AnnouncementWhiteCopy): string | null {
   if (!a.popup) return null;
@@ -67,6 +65,11 @@ export function AnnouncementsConsole({
   const t = dictionary.console;
   const w = dictionary.white;
   const roleLabel: RoleLabel = (role: OrganizationRole) => dictionary.targetRoles[role];
+  // 작성 창 대상 칸 글자 — 공지 사전 + 기본 팀 이름(목록 · 패널 대상 글자는 서버가 만들어 온다).
+  const labelCopy: TargetLabelCopy = useMemo(() => {
+    const users = dictionaries[locale].admin.users.console;
+    return { ...w, teamFieldOption: users.teamFieldOption, teamOfficeOption: users.teamOfficeOption };
+  }, [locale, w]);
   const { toast, showToast, dismiss } = useAdminToast();
   const { announcements, loadError, creatableOrganizationIds } = data;
   const creatableOrganizations = useMemo(
@@ -144,10 +147,11 @@ export function AnnouncementsConsole({
           w={w}
           t={t}
           localeTag={adminLocaleTag(locale)}
-          roleLabel={roleLabel}
+          labelCopy={labelCopy}
           organizations={editing ? data.organizations : creatableOrganizations}
           currentOrgId={currentOrgId}
-          recipientCountsByOrg={data.recipientCountsByOrg}
+          teams={data.teams}
+          teamsOrganizationId={data.teamsOrganizationId}
           onClose={() => setComposer(null)}
           onSaved={(published) => {
             setComposer(null);
@@ -266,7 +270,7 @@ export function AnnouncementsConsole({
                     {a.isImportant ? <em className="is-red">{w.important}</em> : null}
                     {pop ? <em>{pop}</em> : null}
                   </span>
-                  <span className="anw-c">{targetText(a, w, roleLabel)}</span>
+                  <span className="anw-c anw-target" title={a.targetText}>{a.targetText}</span>
                   <span className="anw-c">{a.authorName || "—"}</span>
                   <span className="anw-c is-soft num">{shortDate(listDate(a))}</span>
                   <span className="anw-read num">
@@ -393,7 +397,8 @@ function NoticePanel({
       setConfirm(null);
       if (!result.ok) {
         haptic("error");
-        onToast(t.errProcess);
+        // 게시 · 다시 게시는 서버가 받는 사람을 다시 센다 — 0명이면 · 세지 못하면 거절(J5 ⑤ 고치기).
+        onToast(result.error === "no_recipients" ? w.vNoRecipients : result.error === "count_failed" ? w.vCountFailed : t.errProcess);
         return;
       }
       haptic("success");
@@ -431,7 +436,7 @@ function NoticePanel({
             </span>
             <h2>{item.title}</h2>
             <span className="anw-sub">
-              {[showOrg ? item.organizationName : null, targetText(item, w, roleLabel), item.authorName || null, stamp(item.status === "draft" ? item.updatedAt : item.publishedAt)]
+              {[showOrg ? item.organizationName : null, item.targetText, item.authorName || null, stamp(item.status === "draft" ? item.updatedAt : item.publishedAt)]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

@@ -49,8 +49,8 @@ const FEATURE_DETAIL_PATTERNS = {
   requests: /^\/mobile\/requests\/(maintenance|lost-found|orders)\/(?!new$|disposed$|returned$)[^/]+$/,
   suggestions: /^\/mobile\/suggestions\/(?!new$|referenced$)[^/]+(\/edit)?$/,
   tasks: /^\/mobile\/tasks\/(?!new$|projects$)[^/]+(\/edit)?$/,
-  /** 사용자 관리(2026-10-20) — 멤버 상세. 초대코드 · 서류 탭은 상세가 아니다. */
-  users: /^\/mobile\/users\/(?!invites$|documents$)[^/]+$/,
+  /** 사용자 관리(2026-10-20) — 멤버 상세 · 단계별 권한 보기(J5 ④ `/permissions`, 오른쪽 칸 안에서 바뀐다). 초대코드 · 서류 탭은 상세가 아니다. */
+  users: /^\/mobile\/users\/(?!(?:invites|documents)(?:\/|$))[^/]+(\/permissions)?$/,
   /** 사용자 관리 › 서류(재류카드 R4, 2026-10-26) — 한 사람 서류 · 대신 올리기. */
   staffDocs: /^\/mobile\/users\/documents\/[^/]+$/,
   /** 연결(PMS 0-C-3, 2026-12-03) — Slack · Beds24 연결 하나. 문서 56. */

@@ -18,6 +18,7 @@ export const INVITE_AUDIT_TARGET = "invite_code";
 
 export type UserAuditAction =
   | "member.role"
+  | "member.tier"
   | "member.status"
   | "member.team"
   | "member.report_access"

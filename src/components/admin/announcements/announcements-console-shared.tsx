@@ -11,7 +11,6 @@ import {
   Pin,
   ShieldAlert,
   Sparkles,
-  Users,
 } from "lucide-react";
 import type { AnnouncementConsoleDictionary } from "@/lib/announcement-i18n";
 import type { OrganizationRole } from "@/config/roles";
@@ -59,16 +58,6 @@ export function initial(name: string): string {
 // 도쿄 날짜 · 시각 함수(입력 칸 값 tokyoDateKey · tokyoTimeHm, 표기 annDate · annDateTime · annDayLabel)는
 // `@/lib/announcement-display` 한 곳에 있다(2026-11-20, 2차) — 여기에 다시 만들지 않는다.
 
-export function targetLabel(
-  a: Pick<AdminAnnouncementVM, "targetScope" | "targetRoles">,
-  t: AnnCopy,
-  roleLabel: RoleLabel,
-): string {
-  if (a.targetScope === "everyone") return t.everyone;
-  const names = a.targetRoles.map(roleLabel);
-  if (names.length <= 2) return names.join(" · ");
-  return `${names[0]} ${tpl(t.targetMore, names.length - 1)}`;
-}
 
 const STATUS_META: Record<AnnStatus, { icon: ReactNode; cls: string }> = {
   draft: { icon: <Sparkles aria-hidden="true" />, cls: "draft" },
@@ -130,23 +119,6 @@ export function FlagChips({ a, t }: { a: AdminAnnouncementVM; t: AnnCopy }) {
   return <span className="aflags">{chips}</span>;
 }
 
-export function TargetChip({
-  a,
-  t,
-  roleLabel,
-}: {
-  a: AdminAnnouncementVM;
-  t: AnnCopy;
-  roleLabel: RoleLabel;
-}) {
-  const everyone = a.targetScope === "everyone";
-  return (
-    <span className={`an-target${everyone ? " everyone" : ""}`}>
-      <Ic>{everyone ? <Megaphone aria-hidden="true" /> : <Users aria-hidden="true" />}</Ic>
-      {targetLabel(a, t, roleLabel)}
-    </span>
-  );
-}
 
 export function AuthorCell({ name }: { name: string }) {
   return (

@@ -158,9 +158,16 @@
 .adm .anw-cmp__side h3 { margin: 0; font-size: 15px; font-weight: 600; color: #16141f; }
 .adm .anw-field { display: flex; flex-direction: column; gap: 8px; }
 .adm .anw-field .anw-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
-.adm .anw-roles { display: flex; flex-wrap: wrap; gap: 6px; }
-.adm .anw-roles button { height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: #f4f4f7; font: inherit; font-size: 13px; color: #4c4958; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 140ms ease; }
-.adm .anw-roles button.on { background: var(--primary-tint); color: var(--primary-ink); font-weight: 600; }
+/* J5 ⑤ 대상 세 칸(단계 · 고용 형태 · 팀) — 왼쪽 이름 · 오른쪽 회색 드롭다운(공용 MultiSelectMenu). 2026-12-13 */
+.adm .anw-tgt { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.adm .anw-tgt__row { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr); align-items: center; gap: 10px; }
+.adm .anw-tgt__row > span { font-size: 13px; color: #3a3746; }
+.adm .anw-tgt__rule { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: #16141f; font-weight: 600; }
+.adm .anw-tgt__warn { margin: 0; padding: 8px 10px; border-radius: 9px; background: #fff6e5; color: #8a5300; font-size: 12px; line-height: 1.5; }
+.adm .anw-tgt__count { font-variant-numeric: tabular-nums; transition: opacity 160ms ease; }
+.adm .anw-tgt__count.is-stale { opacity: 0.45; }
+/* 목록 대상 칸 — 두 줄까지, 넘치면 말줄임(전체는 title · 패널). */
+.adm .anw-c.anw-target { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
 .adm .anw-sws { display: flex; flex-direction: column; }
 .adm .anw-swrow { display: flex; align-items: center; gap: 12px; min-height: 56px; border-top: 0.5px solid var(--separator); }
 .adm .anw-swrow__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -188,5 +195,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .adm .anw-tr, .adm .anw-pb, .adm .anw-people, .adm .anw-bar2 i, .adm .anw-viewer, .adm .anw-viewer img, .adm .anw-pic, .adm .anw-until, .adm .anw-cmp { animation: none; }
-  .adm .anw-sw, .adm .anw-sw i, .adm .anw-seg button, .adm .anw-btn, .adm .anw-new, .adm .anw-ic, .adm .anw-tr, .adm .anw-roles button, .adm .anw-shot, .adm .anw-bar2 i { transition: none; }
+  .adm .anw-sw, .adm .anw-sw i, .adm .anw-seg button, .adm .anw-btn, .adm .anw-new, .adm .anw-ic, .adm .anw-tr, .adm .anw-tgt__count, .adm .anw-shot, .adm .anw-bar2 i { transition: none; }
 }

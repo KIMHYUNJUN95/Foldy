@@ -1,6 +1,7 @@
 import type { getDictionary } from "@/lib/i18n";
 import type { MemberHistoryItem } from "@/lib/user-audit";
 import { dotDateOfIso } from "@/lib/users-display";
+import { resolveTeamName, type TeamNameInput } from "@/lib/team-name";
 
 /**
  * 멤버 「최근 변경」 한 줄 글 — 대시보드 패널과 모바일 상세가 같이 쓴다(2026-10-20 권한 정리 ④).
@@ -16,7 +17,8 @@ export function formatMemberHistory(
     dict,
     locale,
     teams,
-  }: { dict: Dict; locale: string; teams: { id: string; name: string; kind: string }[] },
+    memberName,
+  }: { dict: Dict; locale: string; teams: (TeamNameInput & { id: string })[]; memberName?: string },
 ): MemberHistoryLine[] {
   const c = dict.admin.users.console;
   const roleLabel = (role: unknown) => (dict.roles as Record<string, string>)[String(role)] ?? String(role ?? "—");
@@ -24,8 +26,13 @@ export function formatMemberHistory(
   const teamLabel = (id: unknown) => {
     const team = teams.find((t) => t.id === id);
     if (!team) return c.teamUnassigned;
-    return team.kind === "field" ? c.teamFieldOption : team.kind === "office" ? c.teamOfficeOption : team.name;
+    // 기본 이름 그대로인 기본 팀만 번역, 이름을 바꾼 팀은 그 이름(J5 — src/lib/team-name.ts).
+    return resolveTeamName(team, c);
   };
+  const tierName = (tier: unknown) => (tier === "admin" ? c.wTierAdmin : tier === "manager" ? c.wTierManager : tier === "staff" ? c.wTierStaff : "—");
+  // 「~로」 조사는 단계마다 따로 둔 글(ko 어드민으로 · 매니저로 · 스태프로) — 조사를 코드로 붙이지 않는다.
+  // 모르는 단계 값이면 조사 없는 이름을 끼우지 않고 「—」(문장이 깨지지 않게).
+  const tierTo = (tier: unknown) => (c.histTierTo as Record<string, string>)[String(tier)] ?? "—";
   const keyLabel = (key: unknown) => (c.keys as Record<string, { label: string } | undefined>)[String(key)]?.label ?? String(key ?? "—");
   const flagLabel: Record<string, string> = {
     "member.report_access": c.wReportFlag,
@@ -77,10 +84,21 @@ export function formatMemberHistory(
       case "member.login_unlock":
         text = c.histLoginUnlock;
         break;
+      // 단계 바꿈(J5 — `change_member_tier` 가 남긴 줄, metadata { tier_from, tier_to }).
+      case "member.tier":
+        text = c.histTier
+          .replace("{actor}", item.actorName || "—")
+          .replace("{name}", memberName || "—")
+          .replace("{from}", tierName(m.tier_from))
+          .replace("{to}", tierTo(m.tier_to));
+        break;
       default:
         text = null;
     }
-    if (text) lines.push({ id: item.id, text, meta: c.histMeta.replace("{date}", day(item.at)).replace("{actor}", item.actorName) });
+    if (!text) continue;
+    // 단계 줄은 글에 바꾼 사람이 이미 있어 아래 줄엔 날짜만.
+    const meta = item.action === "member.tier" ? day(item.at) : c.histMeta.replace("{date}", day(item.at)).replace("{actor}", item.actorName);
+    lines.push({ id: item.id, text, meta });
   }
   return lines;
 }

@@ -1143,6 +1143,11 @@ RLS) → 되돌리기 → 다시 적용, 모두 통과.
 로컬 시험(2026-12-11): before → 적용 → 다시 적용(같은 결과) → after → `scripts/dev/hotfix-calview-role-sim.sql`(끝에 rollback — 매니저 = 자기 회사 줄만 ·
 다른 회사 0 · 스태프 0), 모두 통과.
 
+**단계 표 운영 반영 뒤 확인(J5 ④ 고치기 M1 · 2026-12-13 · 공통)**: `capability_tiers` 를 바꾸는 마이그레이션을 운영에 적용한 뒤에는 `scripts/dev/capability-tiers-check.sql`(읽기 전용 ·
+select 만)을 돌려 단계마다 `keys` · `md5` 가 파일 머리의 `expected` 줄과 같은지, `unknown_keys = 0` 인지 본다. `expected` 줄은
+`src/lib/__tests__/j1-capability-tiers.test.ts` 가 `TIER_CAPABILITIES` 로 다시 계산해 비교하므로 TS 를 바꾸면 이 파일도 같이 고쳐야 테스트가 통과한다
+(같은 테스트가 `supabase/migrations/*.sql` 전체를 훑어 단계 표 DML 이 있는 파일을 모으고, 목록에 없는 파일이 생기면 실패한다). 로컬 2026-12-13: 어드민 57 · 매니저 32 · 스태프 1, 지문 일치.
+
 ## 0-J J4 — 살아 있는 RLS 가 역할을 보지 않게 · 공지 대상을 단계 · 고용 형태 · 팀으로 (2026-12-11 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
 
 마이그레이션 `supabase/migrations/202612170101_j4_rls_capabilities.sql`(한 거래 · `lock_timeout 5s`). 역할을 직접 보던 정책 **9개 → 0개**
@@ -1174,6 +1179,57 @@ RLS) → 되돌리기 → 다시 적용, 모두 통과.
 로컬에서 확인). 새 칸에만 있던 대상(J4 뒤 팀으로 고른 공지 등)은 사라진다.
 로컬 시험(2026-12-11): before → 적용 → after → `scripts/dev/0j-j4-guard-sim.sql`(끝에 rollback — 단계 · 고용 형태 · 팀별 보이는 공지 수 · 남의 댓글 · 읽음 쓰기
 42501 · 다른 회사 팀 · 빈 대상 · 잘못된 고용 형태 23514 · `organizations` 직접 수정 0행 · request-images 올리기) → 되돌리기 → 다시 적용, 모두 통과.
+
+### 0-J J5 (DB) — `202612220101_j5_tier_teams_targets.sql` (커밋 전 · 로컬만 적용)
+
+설계 · 결과: `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J5 결과(DB)」. 한 거래(`lock_timeout 5s`) · 끝에 스스로 확인(기본 팀 중복 · 스냅샷 · search_path · 실행 권한)하고 어긋나면 멈춘다.
+- 로컬 적용: `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202612220101_j5_tier_teams_targets.sql` 뒤
+  `supabase_migrations.schema_migrations` 에 `202612220101` 한 줄.
+- 로컬 시험: `scripts/dev/0j-j5-role-sim.sql`(끝에 rollback, `cases 114 | pass 114 | fail 0` — 오류는 sqlstate + 메시지까지 맞춤, teams 권한 4칸 · 받는 사람 수 공지 id 7칸(없는 id · 다른 회사 공지 id 22023 `invalid_announcement` 포함) 포함) ·
+  `bash scripts/dev/0j-j5-race-check.sh`(세션 셋으로 행위자 내리기 ↔ 단계 바꾸기 경합, pg_locks 로 기다림 확인, 끝에 지움 — `cases 4 | pass 4 | fail 0`).
+- **적용 전 읽기 전용 확인(운영 — 대시보드 SQL 편집기, 결과를 사용자에게 보고 · 쓰기 없음)**: ① 실제 어드민이 0 인 회사가 있으면 적용 전에 사용자 판단
+  (R-J21 · `last_owner` 가 그 회사를 지키지 못한다) ② 기본 이름 팀이 없는 회사 × 종류는 `default_kind` 가 비고, 다음 멤버는 그 종류의 가장 오래된 팀으로 간다
+  (팀이 아예 없으면 새 기본 팀을 만든다) — 몇 곳인지 보고 ③ 지운 팀을 가리키는 공지는 스냅샷에 이름이 없다(화면은 이름 없이 표시) — 개수 보고.
+
+  ```sql
+-- ① 회사마다 실제 어드민 수(활성 · 어드민 단계 · 운영자 아님) — 0 인 회사는 R-J21 · last_owner 판정 전 확인
+select o.id, o.name,
+  count(m.*) filter (where m.status = 'active' and m.tier = 'admin'
+    and not exists (select 1 from public.platform_admins pa where pa.user_id = m.user_id and pa.is_active)) as real_admins
+from public.organizations o left join public.memberships m on m.organization_id = o.id
+group by o.id, o.name order by real_admins, o.name;
+-- ② 기본 이름 팀이 없는 회사 × 종류(이름을 바꿨거나 팀이 없음) — backfill 이 기본 팀을 못 정하고 default_kind 가 비어 있게 됨
+select o.id, o.name, k.kind,
+  (select count(*) from public.teams t where t.organization_id = o.id and t.kind = k.kind) as teams_of_kind
+from public.organizations o
+cross join (values ('field'::public.team_kind, '현장'), ('office'::public.team_kind, '사무실')) as k(kind, default_name)
+where not exists (select 1 from public.teams t where t.organization_id = o.id and t.kind = k.kind and t.name = k.default_name)
+order by o.name, k.kind;
+-- ③ 지운 팀을 가리키는 공지(스냅샷에 이름이 남지 않음 — 화면은 이름 없이 「삭제된 팀」)
+select a.organization_id, a.id, a.created_at,
+  array(select x from unnest(a.target_team_ids) x where not exists (select 1 from public.teams t where t.id = x)) as missing_team_ids
+from public.announcements a
+where exists (select 1 from unnest(a.target_team_ids) x where not exists (select 1 from public.teams t where t.id = x))
+order by a.created_at desc;
+  ```
+- **운영 순서(사용자 컨펌 뒤): 앱을 먼저 배포한 뒤 마이그레이션(대시보드).** 이유:
+  - 반대로(예전 앱 + J5 DB) 하면 예전 앱의 `setEmploymentType`(서버 키로 직접 쓰기)은 insert 는 되지만 지우기 · 기간 닫기가
+    `employment_type_actor_required` 로 실패하고, 이어지는 보상 delete 도 같은 이유로 실패해 **기간이 겹치는 열린 줄 2개가 남는다 — 데이터가 깨진다.**
+  - 새 앱 + 예전 DB 는 `apply_employment_type_change` · `change_member_tier` 가 없어서 오류만 나고 아무것도 쓰지 않는다 — 안전. 배포와 적용 사이에는 그 화면만 실패한다.
+  - 나머지(새 칸은 기본값 · 생성 칸, 바뀐 함수는 인자 · 권한이 같음)는 어느 순서든 안전. 개발 시드도 이제 어드민 이름 + RPC 로만 쓴다.
+  - 마이그레이션 실행 순서: ① `202612220101_j5_tier_teams_targets.sql` → ② `202612220102_teams_grants.sql`(운영엔 2026-12-13 같은 내용이
+    이미 들어가 있지만 그대로 다시 실행한다 — grant / revoke 만이라 결과가 같고, 마이그레이션 기록도 이걸로 맞춰진다. pms-plan 판정 2026-12-13).
+- 되돌리기(사고 때만): **DB 먼저 → 그다음 앱**(같은 이유 — 예전 앱 + J5 DB 조합을 만들지 않는다. 그 사이 J5 앱의 고용 형태 · 단계 바꾸기는 오류만 난다) →
+  `scripts/dev/0j-j5-rollback.sql`(새 함수 · 트리거 · 칸 지움, 다시 쓴 함수 4개는 J4 · 202610230007 · J3 정의로). 팀 스냅샷 · 기본 팀 표시는 사라짐, `member.tier` 기록 줄은 남음.
+  **J5 공지는 `target_roles = []` 로 저장된다(J5 ⑤ — pms-plan 판정 2026-12-13 절충).** 되돌린 동안: ① J4 PC 목록 · 패널에서 그 공지 대상 칸이 비어 보임
+  ② 모바일은 대상 대신 일반 글자 ③ J4 작성 창에서 열면 저장이 막히거나 역할을 다시 고르면 팀 대상을 덮어씀. 읽기 권한 · 알림은 그대로(세 칸 + 판정 함수).
+  **되돌린 동안 J4 작성 창에서 J5 공지를 고치지 말 것.** 스크립트 머리말에도 같은 글.
+
+### teams 표 권한 — `202612220102_teams_grants.sql` (2026-12-13)
+
+- 2026-12-13 teams 권한 복구 — 운영 적용 끝 (202612220102 는 같은 내용, 다시 실행해도 같음)
+  (증상: 운영 `public.teams` 에 authenticated · service_role SELECT 가 없어 `permission denied for table teams` — `src/lib/cleaning-assign/data.ts:92` · `src/lib/work-conditions-server.ts:34`. 사용자가 대시보드 SQL 로 고침.
+  파일은 grant / revoke 만: authenticated SELECT · service_role SELECT/INSERT/UPDATE/DELETE · anon 전부 회수 · authenticated 쓰기류 회수. 로컬 적용 2026-12-13, 두 번 돌려 같은 결과 확인.)
 
 ## Storage
 

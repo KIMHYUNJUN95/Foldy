@@ -2390,40 +2390,29 @@ export async function setEmploymentType(input: {
   const pendingIds = openRows.filter((r) => r.effective_from >= input.effectiveFrom).map((r) => r.id);
   const activeIds = openRows.filter((r) => r.effective_from < input.effectiveFrom).map((r) => r.id);
 
-  // 새 행을 먼저 넣고 옛 행을 닫는다 — 넣기가 실패해도 옛 고용형태가 그대로 남는다(2026-10-26).
-  const ins = (await service
-    .from("employment_type_history")
-    .insert({
-      organization_id: organizationId,
-      user_id: input.userId,
-      employment_type: input.employmentType,
-      effective_from: input.effectiveFrom,
-      effective_to: gapFill?.effectiveTo ?? null,
-      created_by_user_id: actorId,
-    })
-    .select("id")
-    .single()) as { data: { id: string } | null; error: { message: string } | null };
-  if (ins.error || !ins.data) return { ok: false, reason: "error" };
-  const insertedId = ins.data.id;
-
-  if (pendingIds.length > 0) {
-    const del = await service.from("employment_type_history").delete().in("id", pendingIds);
-    if (del.error) {
-      await service.from("employment_type_history").delete().eq("id", insertedId);
-      return { ok: false, reason: "error" };
-    }
+  // 0-J J5: 미래 행 지우기 · 지금 행 닫기 · 새 행 넣기를 **한 거래**로(`apply_employment_type_change`, 서비스 키 전용).
+  // DB 트리거가 모든 쓰기를 「행위자 = 이 회사 어드민」으로 확인한다 — 행위자는 이 RPC 가 같은 거래 안에서 넘긴다
+  // (supabase-js 호출은 호출마다 따로 거래라 앱에서 set_config 로는 넘길 수 없다). 예전 세 번 요청 + 수동 되돌리기는 없앴다.
+  const rpc = (await (service as unknown as {
+    rpc(fn: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message: string } | null }>;
+  }).rpc("apply_employment_type_change", {
+    p_actor_user_id: actorId,
+    p_organization_id: organizationId,
+    p_user_id: input.userId,
+    p_employment_type: input.employmentType,
+    p_effective_from: input.effectiveFrom,
+    p_effective_to: gapFill?.effectiveTo ?? null,
+    p_delete_ids: pendingIds,
+    p_close_ids: activeIds,
+    p_close_to: activeIds.length > 0 ? closeIso : null,
+  })) as { data: { result?: string; id?: string | null } | null; error: { message: string } | null };
+  if (rpc.error || !rpc.data) {
+    if (rpc.error) console.error("[attendance] apply_employment_type_change failed", rpc.error.message);
+    return { ok: false, reason: "error" };
   }
-  if (activeIds.length > 0) {
-    const close = await service
-      .from("employment_type_history")
-      .update({ effective_to: closeIso })
-      .in("id", activeIds);
-    if (close.error) {
-      await service.from("employment_type_history").delete().eq("id", insertedId);
-      return { ok: false, reason: "error" };
-    }
-  }
-
+  if (rpc.data.result === "forbidden") return { ok: false, reason: "forbidden" };
+  if (rpc.data.result !== "ok" || !rpc.data.id) return { ok: false, reason: "error" };
+  const insertedId = rpc.data.id;
 
   await logActivity({
     organizationId: organizationId,
@@ -2431,7 +2420,7 @@ export async function setEmploymentType(input: {
     feature: "wages",
     action: "employment_type_set",
     targetType: "employment_type_history",
-    targetId: ins.data.id,
+    targetId: insertedId,
     metadata: {
       user_id: input.userId,
       employment_type: input.employmentType,
@@ -2442,7 +2431,7 @@ export async function setEmploymentType(input: {
 
   revalidatePath("/mobile/attendance/pay");
   revalidatePath("/admin/attendance/wages");
-  return { ok: true, id: ins.data.id };
+  return { ok: true, id: insertedId };
 }
 
 // ── Attendance allowance (추가수당) management ──────────────────────────────────

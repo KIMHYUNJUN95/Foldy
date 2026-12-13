@@ -28,6 +28,12 @@ describe("split pane detail patterns", () => {
     expect(matchesDetail(P.users, "/mobile/users/invites")).toBe(false);
     expect(matchesDetail(P.users, "/mobile/users")).toBe(false);
     expect(matchesDetail(P.users, "/mobile/users/documents")).toBe(false);
+    // J5 ④ — 단계별 권한 보기는 같은 칸 안에서 바뀐다. 서류 · 초대 아래 주소 · 시프트는 아니다.
+    expect(matchesDetail(P.users, "/mobile/users/cb934ba7-66b2-49a9-abdc-3fff26fa80ab/permissions")).toBe(true);
+    expect(matchesDetail(P.users, "/mobile/users/documents/permissions")).toBe(false);
+    expect(matchesDetail(P.users, "/mobile/users/invites/permissions")).toBe(false);
+    expect(matchesDetail(P.users, "/mobile/users/documents/cb934ba7-66b2-49a9-abdc-3fff26fa80ab")).toBe(false);
+    expect(matchesDetail(P.users, "/mobile/users/cb934ba7-66b2-49a9-abdc-3fff26fa80ab/shift")).toBe(false);
   });
 
   it("staff papers open one person, not the list (R4 2026-10-26)", () => {

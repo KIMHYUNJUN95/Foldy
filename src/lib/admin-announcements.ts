@@ -3,11 +3,21 @@ import { memberCapabilities } from "@/lib/capabilities-server";
 import { countsTowardRead } from "@/lib/announcement-display";
 import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
 import {
-  announcementPickerRecipientCounts,
   announcementRecipientCount,
   announcementTargetFromRow,
   isAnnouncementTarget,
 } from "@/lib/announcement-target";
+import {
+  announcementTargetText,
+  parseTeamSnapshot,
+  targetTeamLabels,
+  type TargetTeamLabel,
+} from "@/lib/announcement-target-label";
+import { announcementTargetLabelCopy } from "@/lib/announcements";
+import type { EmploymentType } from "@/lib/attendance";
+import { resolveTeamName } from "@/lib/team-name";
+import { getOrgTeams } from "@/lib/teams";
+import type { OrgTier } from "@/config/capabilities";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -37,19 +47,20 @@ export type AdminAnnouncementVM = {
   body: string[];
   authorId: string;
   authorName: string;
-  /**
-   * 수정 창 「받는 사람 n명」 — 고를 수 있는 대상(`announcementTargetKey`)마다 서버가 센 수, 이 공지를 쓴 사람은 뺐다.
-   * 숫자만 보낸다 — 쓴 사람 · 다른 멤버의 단계 · 고용 형태 · 팀은 화면으로 가지 않는다(0-J J4 리뷰 M2).
-   * 고칠 수 없는 공지(`canEdit` false)는 빈 표.
-   */
-  recipientCounts: Record<string, number>;
   status: "draft" | "published" | "archived";
   isImportant: boolean;
   isPinned: boolean;
   popup: boolean;
   popupUntil: string | null;
   targetScope: "everyone" | "roles";
-  targetRoles: OrganizationRole[];
+  /** J5 ⑤ — 저장된 대상 세 칸(작성 창이 이 값으로 연다). 팀은 고른 순서. */
+  targetTiers: OrgTier[];
+  targetEmploymentTypes: EmploymentType[];
+  targetTeamIds: string[];
+  /** J5 ⑥ — 서버가 만든 대상 글자(보는 사람 언어). 예) 「매니저, 스태프 (아르바이트) · 하우스키핑」. */
+  targetText: string;
+  /** 대상 팀 글자 — 지워진 팀은 `deleted`(「(삭제됨) 이름」). 작성 창이 지워진 팀 줄을 그릴 때 쓴다. */
+  targetTeams: TargetTeamLabel[];
   images: string[];
   publishedAt: string | null;
   archivedAt: string | null;
@@ -69,10 +80,12 @@ export type AdminAnnouncementsData = {
   announcements: AdminAnnouncementVM[];
   organizations: OrganizationRow[];
   /**
-   * 새 공지 작성 창 「받는 사람 n명」 — 조직마다, 고를 수 있는 대상(`announcementTargetKey`)마다 서버가 센 수(나 = 쓴 사람은 뺐다).
-   * 숫자만 보낸다 — 멤버마다의 단계 · 고용 형태 · 팀은 화면으로 가지 않는다(0-J J4 리뷰 M2).
+   * 작성 창 팀 고르기(J5 ⑤) — 지금 회사의 팀(이름은 보는 사람 언어). 「받는 사람 n명」은 작성 창이
+   * `countAnnouncementRecipients` 서버 액션으로 따로 센다(숫자만 — 멤버 정보는 화면으로 가지 않는다).
    */
-  recipientCountsByOrg: Record<string, Record<string, number>>;
+  teams: { id: string; label: string }[];
+  /** `teams` 가 속한 회사(지금 회사). 작성 창에서 다른 회사를 고르면 팀 칸을 막는다. */
+  teamsOrganizationId: string | null;
   me: { id: string; name: string; role: string };
   /**
    * 이 사용자가 공지를 만들 수 있는 조직 — 즉 서버 액션이
@@ -84,7 +97,7 @@ export type AdminAnnouncementsData = {
 };
 
 const announcementSelect =
-  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, target_team_snapshot, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
 
 function splitBody(content: string): string[] {
   const paragraphs = content
@@ -111,6 +124,7 @@ export function canSeeConsoleAnnouncement(
   return row.created_by_user_id === viewer.userId || viewer.caps.includes("announcement.manage");
 }
 
+
 /**
  * 현재 관리자가 볼 수 있는 모든 공지(쓰기 가능한 조직 전체)를 불러와, 작성자 / 조직 이름과
  * 파생된 도달 수 + 읽음 지표를 붙여 대시보드 콘솔에 준다. 읽기 전용이며,
@@ -128,7 +142,8 @@ export async function getAdminAnnouncements(
   const empty: AdminAnnouncementsData = {
     announcements: [],
     organizations: [],
-    recipientCountsByOrg: {},
+    teams: [],
+    teamsOrganizationId: null,
     me,
     creatableOrganizationIds: [],
     loadError: false,
@@ -217,17 +232,11 @@ export async function getAdminAnnouncements(
     // 3. 조직 전체의 활성 멤버 — 단계 · 그날 고용 형태 · 팀(0-J J4, 공지 읽기 RLS 와 같은 판정 재료).
     const audienceMembers = await loadAnnouncementAudienceMembers(service, sessionOrgId);
     const memberByUserId = new Map(audienceMembers.map((member) => [member.userId, member]));
-    // 작성 창 숫자 표 — 쓴 사람마다 한 번만 센다(같은 사람이 쓴 공지는 같은 표).
-    const pickerCountsByAuthor = new Map<string, Record<string, number>>();
-    const pickerCountsFor = (authorUserId: string) => {
-      let counts = pickerCountsByAuthor.get(authorUserId);
-      if (!counts) {
-        counts = announcementPickerRecipientCounts(audienceMembers, authorUserId);
-        pickerCountsByAuthor.set(authorUserId, counts);
-      }
-      return counts;
-    };
-    const recipientCountsByOrg: Record<string, Record<string, number>> = { [sessionOrgId]: pickerCountsFor(me.id) };
+    // 대상 글자(J5 ⑥) — 보는 사람 언어. 지금 팀은 지금 이름, 지워진 팀은 스냅숏 이름 + 「(삭제됨)」.
+    const labelCopy = announcementTargetLabelCopy(session.user.preferredLanguage);
+    const orgTeams = await getOrgTeams(sessionOrgId);
+    const liveTeams = new Map(orgTeams.map((team) => [team.id, team]));
+    const teams = orgTeams.map((team) => ({ id: team.id, label: resolveTeamName(team, labelCopy) }));
 
     // 4. 작성자 이름.
     const authorIds = [...new Set(rows.map((row) => row.created_by_user_id))];
@@ -287,10 +296,11 @@ export async function getAdminAnnouncements(
     const nowIso = new Date().toISOString();
 
     const announcements: AdminAnnouncementVM[] = rows.map((row) => {
-      const targetRoles = (row.target_roles ?? []) as OrganizationRole[];
+      const target = announcementTargetFromRow(row);
+      const targetTeams = targetTeamLabels(target.teamIds, parseTeamSnapshot(row.target_team_snapshot), liveTeams, labelCopy);
       const org = row.organization_id;
       // 쓴 사람이 지금 대상 구성원이면 분모에서 뺀다 — 상세(getAnnouncementReadSummary) · 작성 창 「받는 사람」과 같은 규칙.
-      const targetTotal = announcementRecipientCount(announcementTargetFromRow(row), audienceMembers, row.created_by_user_id);
+      const targetTotal = announcementRecipientCount(target, audienceMembers, row.created_by_user_id);
       const readCount = Math.min(readCountById.get(row.id) ?? 0, targetTotal);
       const isAuthor = row.created_by_user_id === me.id;
       const caps = capsByOrg.get(org) ?? [];
@@ -306,15 +316,17 @@ export async function getAdminAnnouncements(
         body: splitBody(row.content),
         authorId: row.created_by_user_id,
         authorName: authorNames.get(row.created_by_user_id) ?? "",
-        // 수정 창을 열 수 있는 사람에게만 — 못 고치는 공지엔 빈 표.
-        recipientCounts: canManage ? pickerCountsFor(row.created_by_user_id) : {},
         status: row.status,
         isImportant: row.is_important,
         isPinned: row.is_pinned,
         popup: row.show_popup_on_app_open,
         popupUntil: row.popup_until,
         targetScope: row.target_scope,
-        targetRoles,
+        targetTiers: target.tiers,
+        targetEmploymentTypes: target.employmentTypes,
+        targetTeamIds: target.teamIds,
+        targetText: announcementTargetText(target, targetTeams, labelCopy),
+        targetTeams,
         images: row.image_urls ?? [],
         publishedAt: row.published_at,
         archivedAt: row.archived_at,
@@ -336,7 +348,8 @@ export async function getAdminAnnouncements(
     return {
       announcements,
       organizations,
-      recipientCountsByOrg,
+      teams,
+      teamsOrganizationId: sessionOrgId,
       me,
       creatableOrganizationIds,
       loadError: false,

@@ -12,6 +12,15 @@ import {
   type AnnouncementAudienceMember,
 } from "@/lib/announcement-target";
 import { loadAnnouncementAudienceMembers } from "@/lib/announcement-audience-server";
+import { getAnnouncementDictionary } from "@/lib/announcement-i18n";
+import {
+  announcementTargetText,
+  parseTeamSnapshot,
+  targetTeamLabels,
+  type TargetLabelCopy,
+} from "@/lib/announcement-target-label";
+import { getDictionary, resolveLocale } from "@/lib/i18n";
+import { getOrgTeams } from "@/lib/teams";
 
 /**
  * 대상(전체 · 단계 · 고용 형태 · 팀 — 0-J J4)으로 사용자에게 보이는 공지만 반환한다.
@@ -45,6 +54,7 @@ type AnnouncementRow = Pick<
   | "target_tiers"
   | "target_employment_types"
   | "target_team_ids"
+  | "target_team_snapshot"
   | "status"
   | "is_important"
   | "is_pinned"
@@ -102,7 +112,41 @@ export type AnnouncementReadUser = {
 };
 
 const announcementSelect =
-  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, target_team_snapshot, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+
+/** 대상 글자에 쓰는 문구(공지 사전 + 기본 팀 이름) — 목록 · 상세 · 모바일이 같은 묶음. */
+export function announcementTargetLabelCopy(locale: string | null | undefined): TargetLabelCopy {
+  const resolved = resolveLocale(locale);
+  const dictionary = getDictionary(resolved);
+  const white = getAnnouncementDictionary(resolved).white;
+  const users = dictionary.admin.users.console;
+  return { ...white, teamFieldOption: users.teamFieldOption, teamOfficeOption: users.teamOfficeOption };
+}
+
+/**
+ * 공지마다 대상 글자(J5 ⑥) — 보는 사람 언어. 팀은 이 회사의 지금 팀 이름, 지워진 팀은 스냅숏 이름 + 「(삭제됨)」.
+ * 팀 목록은 한 번만 읽는다(서비스 키 — 이름 · 종류만, 회사 범위). 모바일 목록 · 상세가 쓴다.
+ */
+export async function getAnnouncementTargetTexts(
+  session: AppSession,
+  rows: readonly Pick<
+    AnnouncementRow,
+    "id" | "target_scope" | "target_tiers" | "target_employment_types" | "target_team_ids" | "target_team_snapshot"
+  >[],
+): Promise<Map<string, string>> {
+  const copy = announcementTargetLabelCopy(session.user.preferredLanguage);
+  const needsTeams = rows.some((row) => row.target_scope !== "everyone" && (row.target_team_ids ?? []).length > 0);
+  const orgId = session.organization?.id ?? null;
+  const orgTeams = needsTeams && orgId ? await getOrgTeams(orgId) : [];
+  const liveTeams = new Map(orgTeams.map((team) => [team.id, team]));
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    const target = announcementTargetFromRow(row);
+    const teams = targetTeamLabels(target.teamIds, parseTeamSnapshot(row.target_team_snapshot), liveTeams, copy);
+    out.set(row.id, announcementTargetText(target, teams, copy));
+  }
+  return out;
+}
 
 async function getAuthorNames(authorIds: string[]) {
   if (authorIds.length === 0) {

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 /**
  * 0-J J4 리뷰 M2 — 공지 콘솔 데이터(클라이언트로 직렬화되는 값)에 다른 멤버의 고용 형태 · 단계 · 팀이 들어가지 않는다.
- * 「받는 사람 n명」은 서버가 센 숫자 표(`recipientCountsByOrg` · 공지마다 `recipientCounts`)로만 간다.
+ * J5 ⑤ — 「받는 사람 n명」은 작성 창이 서버 액션(RPC `count_announcement_recipients`)으로 그때그때 센다.
+ * 콘솔 데이터에는 공지 자신의 대상(단계 · 고용 형태 · 팀 id) · 대상 글자 · 회사 팀 이름 목록만 간다.
  */
 const ORG = "org-1";
 const ME = "user-admin";
@@ -19,6 +20,7 @@ const tables: Record<string, Record<string, unknown>[]> = {
     },
   ],
   profiles: [{ id: "user-writer", name: "Writer" }],
+  teams: [{ id: "team-secret", organization_id: ORG, name: "Housekeeping", kind: "field", default_kind: null, name_is_default: false, sort_order: 0 }],
   announcement_reads: [],
   announcement_popup_dismissals: [],
 };
@@ -57,7 +59,6 @@ vi.mock("@/lib/announcement-audience-server", () => ({
 }));
 
 import { getAdminAnnouncements } from "@/lib/admin-announcements";
-import { announcementTargetFromPicker, announcementTargetKey } from "@/lib/announcement-target";
 
 describe("getAdminAnnouncements — 멤버 정보 없이 숫자만", () => {
   it("직렬화된 데이터에 고용 형태 · 단계 · 팀 · 다른 멤버 id 가 없다", async () => {
@@ -67,23 +68,20 @@ describe("getAdminAnnouncements — 멤버 정보 없이 숫자만", () => {
     } as never);
     expect(data.loadError).toBe(false);
     expect(data.announcements).toHaveLength(1);
-    // 숫자 표의 열쇠(대상 모양 — 「roles|staff|hourly|」)는 고를 수 있는 대상이라 빼고 본다. 값은 모두 숫자.
+    // 공지 자신의 대상 칸(target*)은 고른 값이라 빼고 본다 — 나머지에 멤버 정보가 없어야 한다.
     const json = JSON.stringify(data, (key, value) =>
-      key === "recipientCounts" || key === "recipientCountsByOrg" ? "<counts>" : value,
+      key.startsWith("target") || key === "teams" ? "<target>" : value,
     );
-    for (const leak of ["employmentType", "employment_type", "hourly", "salaried", "tier", "teamId", "team-secret", "user-other", "authorAudience", "audienceGroups", "myAudience"]) {
+    for (const leak of ["employmentType", "employment_type", "hourly", "salaried", "teamId", "team-secret", "user-other", "authorAudience", "audienceGroups", "myAudience", "recipientCounts"]) {
       expect(json, leak).not.toContain(leak);
     }
-    const countsJson = JSON.stringify([data.recipientCountsByOrg, data.announcements[0].recipientCounts]);
-    expect(countsJson).not.toContain("team-secret");
-    expect(countsJson).not.toContain("user-");
-    // 숫자 표 — 새 공지(나 = 쓴 사람 뺌)와 이 공지(쓴 사람 = 시급 스태프 뺌).
-    const hourlyKey = announcementTargetKey(announcementTargetFromPicker("roles", ["part_time_staff"]));
-    expect(data.recipientCountsByOrg[ORG][hourlyKey]).toBe(1);
-    expect(data.announcements[0].recipientCounts[hourlyKey]).toBe(0);
-    expect(data.announcements[0].recipientCounts[announcementTargetKey(announcementTargetFromPicker("everyone", []))]).toBe(2);
-    for (const counts of [data.recipientCountsByOrg[ORG], data.announcements[0].recipientCounts]) {
-      expect(Object.values(counts).every((value) => Number.isInteger(value))).toBe(true);
-    }
+    // 팀 메뉴 = 이 회사 팀의 id · 이름뿐(멤버 없음).
+    expect(data.teams).toEqual([{ id: "team-secret", label: "Housekeeping" }]);
+    expect(data.teamsOrganizationId).toBe(ORG);
+    const ann = data.announcements[0];
+    expect(ann.targetTiers).toEqual(["staff"]);
+    expect(ann.targetEmploymentTypes).toEqual(["hourly"]);
+    expect(typeof ann.targetText).toBe("string");
+    expect(ann.targetText.length).toBeGreaterThan(0);
   });
 });

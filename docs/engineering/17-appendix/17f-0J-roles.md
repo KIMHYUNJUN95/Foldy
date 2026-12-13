@@ -159,7 +159,7 @@
 | **J3 앱 판정** | 전환 전 「활성 멤버 tier null = 0」 확인 · 「전 → 후」 키 차이 목록 → 사용자 확인 · `tier set not null` · 개인 부여 · 막기 지우기(전환과 같이, 또는 J6) · 세션 · `isOrgTopAdmin` → 단계 · `isHourlyRole` → 고용 형태 · 청소 시작 시각 → 근무 조건(§3-5) · 순서 규칙(마지막 어드민 · 보호 대상 · 줄 수 있는 단계) · 초대 코드 | Opus | Haru 확인 |
 | **J4 RLS (살아 있는 것 9개 — §2 고침)** | 역할 직접 보기 → 권한 키 · 역할 없는 함수 · 공지 대상(단계 · 고용 형태 · 팀). **결과: 9 → 0(2026-12-11, 아래 「J4 결과」)** | Opus | Haru 확인 |
 | **J5 화면(시안 먼저)** | 사람 화면: 단계 · 고용 형태 · 팀 고르기 · 사람별 「권한」 화면 없애기 · 단계별 권한 보기(읽기 전용, 「매니저는 이것을 할 수 있어요」) · 공지 대상 고르기 (PC + 모바일 3폭) | Sonnet · Opus 리드 | 새 캔버스 시안 → 컨펌 |
-| **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 · 급여 계산(이력 줄만 · 없으면 unpriced)을 결정 6 기본값 함수와 맞추기 · staff(리더) 역할 정리 · 기존 리더는 매니저 단계(2026-12-10 사용자 결정) | Opus | 마지막 |
+| **J6 정리** | `organization_role` enum · `capability_roles` · `has_org_role` · `membership_permission_overrides` · `permission.manage` 키 · `attendance_payroll_admin` · `leave_approver_role` · 역할 i18n 키 삭제 · 급여 계산(이력 줄만 · 없으면 unpriced)을 결정 6 기본값 함수와 맞추기 · staff(리더) 역할 정리 · 기존 리더는 매니저 단계(2026-12-10 사용자 결정) · 옛 폼 액션 `createAnnouncement` · `updateAnnouncementStatus` · 안 쓰는 `announcementPickerRecipientCounts` · `announcementPickerTargets` 삭제 · 공지 저장의 동시 수정 잠금(`expectedUpdatedAt`)을 빠뜨린 요청도 거절하게(J5 ⑤⑥ 리뷰 LOW, 2026-12-13) | Opus | 마지막 |
 
 **J1 결과(2026-12-10 구현 · 커밋 전 · 로컬만 적용)** — 마이그레이션 `202612120101_j1_org_tiers.sql`: enum `org_tier` · `memberships.tier`(비어 있음 허용 · 채우지 않음) ·
 `capability_tiers`(어드민 56 = 모든 키 · 매니저 31 · 스태프 1, 원본 `TIER_CAPABILITIES`) · 새 키 `work_conditions.manage`(옛 레지스트리에도 등록) ·
@@ -450,6 +450,67 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 - **J6 후보(리뷰 a, 2026-12-11)**: `organizations` 표에서 authenticated 의 UPDATE 권한 자체를 회수 — J4 에서 정책을 지워 지금도 0행이지만, 권한까지 거두면
   나중에 누가 정책을 다시 열어도 막힌다(앱은 서비스 키로만 고친다).
 
+### J5 결과(DB) (2026-12-11) — 단계 바꾸기 · 기본 팀 · 고용 형태 · 받는 사람 수 · 팀 스냅샷 (`202612220101_j5_tier_teams_targets.sql`, 커밋 전 · 로컬만 적용)
+
+결정마다 따로 되돌릴 수 있는 경계(함수 · 트리거 · 칸)로 지었다. 결정 1~11 은 추천안 그대로(pms-plan 지시).
+
+- **결정 4 — 기본 팀**: `teams.kind` 는 이미 근무 유형(not null, 사용자 팀 「하우스키핑」도 field)이라 null 로 「사용자 팀」을 나타낼 수 없다 → 새 칸 `default_kind`
+  (field | office = 회사의 기본 팀, null = 사용자 팀 · 회사 × 종류마다 하나 · kind 와 같아야). 이름 표시는 생성 칸 `name_is_default`(= default_kind 있음 AND
+  name = `team_default_name(default_kind)`) — 참이면 언어별 기본 이름, 거짓이면 사용자가 쓴 이름. 생성 칸이라 이름을 바꾸면 저절로 거짓(깃발을 잊을 일 없음 · name 은 그대로라 읽는 코드 안 깨짐).
+  backfill: 회사 × 종류마다 기본 이름 그대로인 가장 오래된 팀만(로컬: 현장 14 · 사무실 15 → 기본 · 하우스키핑 1 → null). 새 회사: 첫 멤버십 트리거
+  `memberships_default_team()`(이제 `search_path = ''`)가 기본 팀 → 그 종류의 가장 오래된 팀 → `default_kind` 와 함께 새로 만들기(`on conflict`).
+- **결정 5 — 고용 형태는 어드민 단계만**: 서버 `setEmploymentType` = `wages.manage`(그대로) → 한 거래 RPC `apply_employment_type_change`(service_role 만).
+  DB = 트리거 `employment_type_history_admin_only`(**넣기 · 고치기 · 지우기 모두**) + `can_change_employment_type()`(활성 어드민 단계 또는 활성 운영자 멤버 = 앱과 같은 사람).
+  행위자는 RPC 가 같은 거래에 넣는 설정 `foldy.employment_actor` → 없으면 `auth.uid()`. 고치기 · 지우기(기간만 닫기 포함)는 행위자가 꼭 있어야 한다.
+  **왜 RPC**: supabase-js 는 호출마다 따로 거래라 앱에서 설정을 넣어도 다음 호출에 남지 않는다(덤: 지우기 · 닫기 · 넣기가 원자적).
+  **알려진 한계**: 서버 키로 직접 insert 하면(행위자 없음) `created_by_user_id` 를 믿는다 — 서버 키를 가진 코드는 아무 어드민 이름으로 넣을 수 있다. 앱 · 시드는 모두 RPC 를 쓴다.
+  회사 지우기 cascade 는 검사 밖(`pg_trigger_depth() > 1`).
+- **결정 8 — R-J21 만**: 「맨 위 한 명」 칸은 만들지 않음. 트리거 `platform_admins_keep_real_admin` — 운영자 켜기가 실제 어드민 0 을 만들면 `last_owner`.
+  멤버십 쪽은 J3c `enforce_last_active_owner` 그대로(겹치지 않음 — 이쪽은 `platform_admins` 쓰기만 봄, 같은 회사 행 잠금 · 같은 오류 이름).
+- **단계 바꾸기 RPC** `change_member_tier`(J-D3 · R-J18 · J-D11): 05 「0-J J5」 절. 자기 자신 `self` · 읽은 값과 다르면 `stale`(+ 지금 단계) · 마지막 실제 어드민 `last_owner`.
+  행위자 줄 FOR SHARE · 대상 줄 FOR UPDATE 를 멤버십 id 순서로 잡은 뒤 행위자 단계를 읽는다(내려가는 중인 행위자는 그 커밋 뒤 판정). `ok` 이면 같은 거래에서 `audit_logs` `member.tier`.
+- **`apply_membership_change` 도 J-D3**(J5 에서 다시 정의, 같은 서명): 단계가 바뀌면 `tier_change_allowed(행위자 단계, 지금, 새)` — 어긋나면 `forbidden`(서버 키 경로도).
+  상태 바꾸기(정지 · 내보내기 · 다시 켜기)는 대상이 스태프가 아니면 어드민 행위자만(매니저가 어드민을 정지하거나 정지된 어드민을 다시 켜 어드민 단계를 되살리는 길을 막음).
+  초대 수락(`join_organization_with_invite_code`)은 코드의 역할 기본 단계를 그대로 쓴다 — 판정은 코드를 만들 · 다시 켤 때(매니저는 스태프 단계 역할만).
+  **R-J18 은 `apply_membership_change` 에 인자를 더하지 않고 새 RPC 로 풀었다**(역할 바꾸기 시그니처 · 서비스 키 경로 그대로). 역할을 바꾸면 단계는 여전히 역할 기본값으로 돌아간다(R-J10).
+- **결정 6 — 받는 사람 수**: `count_announcement_recipients` · 판정은 `announcement_target_member_matches` 하나(`is_announcement_target` 도 이것을 부름).
+- **결정 9 — 팀 스냅샷**: `announcements.target_team_snapshot` jsonb `[{id, name, kind, default_kind, name_is_default}]`. 지운 팀 id 는 남고(R-J9) 마지막 이름도 남는다 →
+  화면 「(삭제됨) 이름」. 지운 팀 id 가 든 공지도 다시 저장된다(같은 회사 검사는 새로 더한 id 만). 기존 공지는 살아 있는 팀만 채움.
+- **로컬 결과표**(`scripts/dev/0j-j5-role-sim.sql`, 새 회사 4개 · 실제 JWT · rollback — `cases 107 | pass 107 | fail 0`, 오류는 sqlstate + 메시지까지 맞춤) + 경합 `scripts/dev/0j-j5-race-check.sh`(`cases 4 | pass 4`):
+
+  | 칸 | 어드민 | 매니저 | 스태프 | 다른 회사 · anon · 서비스 키 |
+  | --- | --- | --- | --- | --- |
+  | 단계 바꾸기 | 스태프 → 매니저 `ok` · 다른 어드민 내리기 `ok` · 자기 `self` · 읽은 값 다름 `stale` · 마지막 실제 어드민 `last_owner`(운영자가 시도) | 스태프 올리기 `forbidden` · 스태프 → 스태프 `no_change` · 어드민 건드리기 · 다른 매니저 내리기 `forbidden` | `forbidden` · 정지된 행위자 `forbidden` | 다른 회사 사람 `forbidden` · 내 회사 id + 남의 멤버십 `not_found` · 빈 회사 `forbidden` · 회사 밖 운영자 `forbidden` · anon / service_role 42501 · 서버 키 `apply_membership_change` 로 J-D3 어기기 · 매니저가 어드민 정지 / 정지된 어드민 다시 켜기 `forbidden`(어드민의 매니저 정지 · 매니저의 스태프 정지 `ok`) |
+  | 고용 형태 | RPC `ok`(지우기 · 닫기 · 넣기 한 번) · 직접 쓰기 42501 | RPC `forbidden` · 42501 | 본인 42501 | 다른 회사 어드민 이름 42501 · 운영자 멤버 `ok` · 행위자 없는 지우기 · 기간만 닫기 42501 `employment_type_actor_required` |
+  | 받는 사람 수 | 새 공지 = 나 빼고 5 · 팀 3 · 단계 AND 팀 0 · 빈 대상 0 · 없는 공지 id 22023 `invalid_announcement` | 스태프 2 · 시급 2 · 그 회사 공지 id = 작성자 빼기(공지 id 없으면 나 빼기) | 42501 | 다른 회사 42501 · anon 42501 · 서비스 키 6(빼는 사람 없음) · 공지 id 면 작성자 빼기 · 빈 회사 0 · 다른 회사 공지 id 22023(양쪽 방향) · 없는 id 22023(서비스 키도) |
+  | 팀 · 스냅샷 | 기본 팀 2 + 사용자 팀 · 이름 바꾸면 `name_is_default` 거짓 · 지운 팀 공지 다시 저장 OK · 보낸 스냅샷은 덮어씀 | — | 대상 공지 · 스냅샷 읽음 | 다른 회사 팀 · 공지 0행 · 다른 회사 팀 / 새 공지의 지운 팀 23514 |
+
+  + 판정 같은 답: J4 식 ↔ 공용 판정, 대상 조합 96개 × X 회사 멤버 6명 차이 0. 운영자 켜기 R-J21 `last_owner`(insert · 비활성 → 활성 둘 다).
+- **운영 순서: 앱 먼저 배포 → 마이그레이션.** 예전 앱 + J5 DB 는 고용 형태 지우기 · 닫기(와 보상 delete)가 `employment_type_actor_required` 로 실패해 기간이 겹치는 열린 줄 2개가 남는다. J5 앱 + 예전 DB 는 RPC 가 없어 오류만(쓰기 없음). 07 「0-J J5」.
+- 되돌리기: `scripts/dev/0j-j5-rollback.sql`(**DB 먼저 → 앱**, 같은 이유) — 로컬에서 거래 안에 돌려 확인. 지킴이: `src/lib/__tests__/j5-tier-teams-targets-migration.test.ts`.
+- ★ 앱이 할 일(J5 화면 단계): 단계 바꾸기는 **로그인 사용자 Supabase 클라이언트**로 `change_member_tier` 호출(서비스 키는 실행 권한 없음) · 받는 사람 수 표시 ·
+  팀 이름 표시 규칙(`name_is_default` · 스냅샷 「(삭제됨)」). 고용 형태 쓰기(`setEmploymentType` · 개발 `seed-pay` · 시드 `scripts/dev/employment-type-admin.js`)는 이미 RPC 로 바꿈(J5 DB 고침).
+  `team_default_name` · `announcement_team_snapshot` 은 authenticated 실행 없음 — 화면에서 부르지 말 것. `member.tier` 활동 로그 표시(`member-history.ts`)는 J5 화면 단계.
+  ★ 공지 대상 TS 짝 `isAnnouncementTarget`(`src/lib/announcement-target.ts`)은 그대로 있다 — 받는 사람 수를 TS 로 다시 세지 말 것(J6 정리 후보).
+### J5 ④ 결과(화면) (2026-12-13, 커밋 전) — 단계별 권한 보기 · 사람별 권한 목록 없앰
+
+- §3-1 「같은 단계면 권한 같음」 그대로 화면에: 사람 상세(PC 패널 · 모바일)의 사람별 켜기 · 끄기 · 기한 목록을 지우고 「권한 보기」 → 단계별 권한 표(읽기 전용). DB · 정책 변경 없음.
+- 셀렉터 하나 `buildTierPermissionView(enabledFeatures)`(`src/lib/tier-permission-view.ts`): `TIER_CAPABILITIES`(= `capability_tiers`) × `CAPABILITY_GROUPS`. 회사가 끈 기능(D11) 키는 줄째 숨김 — 회사별 서버 판정(`session.enabledFeatures`, 빈 회사 = `DEFAULT_ENABLED_FEATURES`). 시험 `tier-permission-view.test.ts`.
+- 옛 개인 부여 · 회수 액션(`grantPermissionOverrideAction` · `revokePermissionOverrideAction`, `src/actions/users.ts`)은 이제 화면에서 부르는 곳이 없고 서버가 이미 막는다(`forbidden`) — 표 · 액션 정리는 J6.
+
+### J5 ⑤⑥ 결과(화면) (2026-12-13, 커밋 전) — 공지 대상 고르기 · 대상 표시
+
+- ⑤ 작성 창: 「전체 / 골라서」(`SegmentedControl`) → 단계 · 고용 형태 · 팀(공용 `MultiSelectMenu`) → 규칙 문장 → 「N명에게 보내요」(서버 액션 `countAnnouncementRecipients` → RPC, 250ms · 마지막 요청만). 0명 · 세 칸 모두 빔 · 수 세는 중 · 세기 실패 = 게시 막힘(서버도 게시 때 다시 셈). 지운 팀 = 「(삭제됨) 이름」 + 빼기 + 경고. 팀 없음 · 다른 회사 = 「아직 팀이 없어요」.
+- ⑥ 대상 글자 하나(`announcementTargetText`, 서버가 보는 사람 언어로): 「매니저, 스태프 (아르바이트) · 팀」, 지운 팀 「(삭제됨) 이름」. PC 목록 2줄 · PC 패널 전체 · 모바일 목록 1줄 말줄임 · 모바일 상세 전체. 캔버스 설명 글의 예와 다르고 그림을 따름.
+- 새 저장은 `target_roles = []` — 옛 앱 · 되돌리기 스크립트는 새 공지의 역할 정보를 잃는다(§7 위험에 이어서). 옛 FormData `createAnnouncement` 는 그대로. `announcementPickerRecipientCounts`(`src/lib/announcement-target.ts`)와 그 시험은 이제 부르는 곳이 없음 — J6 정리.
+- **고치기 1차(독립 검사 뒤, 2026-12-13)**:
+  - RPC `count_announcement_recipients` 는 빼는 사람 id 를 받지 않는다(고치기 2차 — 사람 id 로 회사 사람 존재 · 단계를 캐는 길 막음). 마지막 인자 `p_announcement_id uuid default null`: null(새 공지) = 부른 사람(`auth.uid()`, 서비스 키는 아무도 안 뺌), id 가 있으면 그 공지가 `p_organization_id` 회사 것이어야 하고(없거나 다른 회사 = 22023 `invalid_announcement`) 작성자를 뺀다 — 남의 공지는 관리 권한(`announcement.manage`) 또는 서비스 키만(수정 권한과 같음, 아니면 22023). 마이그레이션 202612220101 을 제자리에서 고침(운영 전). `countAnnouncementRecipients` 는 그 공지를 고칠 수 있을 때만 id 를 넘기고, 아니면 새 공지처럼 센다.
+  - 게시 중 → 게시 중 이고 대상(범위 · 단계 · 고용 형태 · 팀, 순서 무관 — `announcementTargetsEqual`)이 **DB 에 저장된 행**과 같으면 서버가 다시 세지 않는다(본문만 고치기는 그 사이 0명이 됐어도 저장). 새 게시 · 초안/보관 → 게시(패널 「다시 게시」 포함) · 대상 바꾸기는 세고 0명 · 세기 실패면 거절. 화면이 보내는 표시는 믿지 않는다.
+  - 서버가 게시로 끝나는 길(`saveAnnouncementConsole` · `setAnnouncementStatusConsole`)마다 받는 사람을 다시 세어 0명 `no_recipients` · 세기 실패 `count_failed` 면 쓰지 않는다(초안 · 보관은 세지 않음). 작성 창도 수가 최신이 아니거나 세기 실패면 게시를 막는다.
+  - 수정 저장에서 원래 팀 id 가 사용자가 빼지 않았는데 사라지면 `invalid_target`(`removedTargetTeamIds` · `announcementTeamsKept`). 팀 표 읽기 오류는 `save_failed`. 대상 입력은 모양(배열 · 글자 · 200개)부터 확인.
+  - 화면: 이름 없는 지운 팀은 버리지 않고 「(삭제된 팀)」(새 키 `tgtDeletedTeamNoName`), 꼬리표 없앰(「(삭제됨) 이름」과 같은 말 반복 금지), 메뉴에서 뺀 지운 팀은 목록에서도 사라짐, 경고는 팀 칸 위(열린 메뉴에 안 가림), en 「Tier」 · 「No recipients」 · 팀만 고르면 「People in …」.
+- 확인: `scripts/dev/0j-j5-targets-sim.sql` `cases 19 | pass 19 | fail 0`, role-sim `cases 114 | pass 114 | fail 0`. 시험 `announcement-console-actions.test.ts`(팀 저장 · 숫자 세기 갈래), `j5-announcement-target-label.test.ts`(글자 · 규칙 · 세 언어 · 메뉴 칸 이름), `admin-announcements-no-member-leak.test.ts`(팀 목록 · 대상 글자, 다른 회사 · 숫자 표 새지 않음). 캡처 PC 1280 · 1440 · 모바일 390 · 700 · 1100 × ko/ja/en + 1.35배.
+
 ## 6. 남은 결정 (사용자)
 
 | # | 질문 | 추천 |
@@ -482,8 +543,8 @@ DB 설명(`comment on`)은 영어 — 한국어는 `--` 주석에만(Q9) ·
 | R-J17 | 운영 순서상 앱 배포와 J3a 실행 사이 몇 분은 앱(단계) · DB(역할 + 개인 부여) 판정이 다르다 | 몇 분 · 화면이 열리거나 닫히는 정도(DB 쓰기는 DB 판정). Haru 현장 관리자 스크립트를 **앱 배포 전에** 돌려 그 2명이 그 사이 급여 화면을 잃지 않게 했다(07 순서) |
 | R-J19 | 새 `member_can_receive` 는 `has_tier_capability` 의 「자기 자신만」 검사(`auth.uid()` 가 null 이거나 본인)를 물려받는다 — 로그인 사용자로 부르면 받는 사람이 부른 사람 하나로 줄어든다 | 실행 권한 service_role 만 그대로 유지 · 서비스 키로만 부른다(`notify_staff` · `can_take_call` 모두 service role) — 권한을 넓히지 않는다 |
 | R-J20 | 정책 삭제로 숙소 · 방을 개인 부여로 직접 쓰던 사람이 그 길을 잃는다 | 07 「0-J J3」 실제 실행 전 확인 쿼리(살아 있는 `property_room_manage` 부여 수만) — 0 이 아니면 사용자 확인 |
-| R-J18 | J5 에서 단계를 직접 바꾸는 화면이 생기면 「읽은 뒤 다른 사람이 단계를 바꿈」 을 막을 값이 필요 | J5 에서 `apply_membership_change` 에 `p_expected_tier` 를 더한다(지금은 `p_expected_role` 만) |
-| R-J21 | 마지막 어드민 트리거는 `memberships` 가 바뀔 때만 센다 — 유일한 실제 어드민을 나중에 운영자로 켜면(`platform_admins.is_active`) 실제 어드민 0 인 회사가 생긴다 | 드묾(운영자 켜기는 개발자만). apply-check `orgs_without_real_admin` 로 확인 · J5 「맨 위 한 명」 칸 때 같이 막는다 |
+| R-J18 | J5 에서 단계를 직접 바꾸는 화면이 생기면 「읽은 뒤 다른 사람이 단계를 바꿈」 을 막을 값이 필요 | **해소(J5 DB, 2026-12-11)** — 새 RPC `change_member_tier(…, p_expected_tier)` 가 다르면 `stale`. `apply_membership_change` 는 역할 바꾸기용으로 그대로 |
+| R-J21 | 마지막 어드민 트리거는 `memberships` 가 바뀔 때만 센다 — 유일한 실제 어드민을 나중에 운영자로 켜면(`platform_admins.is_active`) 실제 어드민 0 인 회사가 생긴다 | **해소(J5 DB, 2026-12-11)** — 트리거 `platform_admins_keep_real_admin` 이 운영자 켜기를 `last_owner` 로 막음(「맨 위 한 명」 칸은 만들지 않음, 결정 8) |
 | R-J22 | 어드민 단계가 운영자뿐인 회사에서는 어떤 어드민 변경도 막힌다(실제 어드민 0 → `last_owner`) | 의도(어드민 없는 회사를 만들지 않음) — 실제 어드민을 먼저 세운다. **적용 전** apply-check `orgs_without_real_admin` = 0 이어야 한다(목록 `orgs_without_real_admin_list`) |
 | R-J23 | 지원 보기 세션은 역할이 owner 라(세션 · `session.ts`) 세션 역할로 owner 만 보는 곳(활동 로그 IP 보기 · 급여 승인자 바꾸기 화면)이 지원 보는 사람을 대표처럼 본다 | **해소(J3c)** — 어드민 전용 읽기는 멤버십 단계(`isOrgAdminTier`)로 보고 지원 보기는 단계가 없어 늘 false. 예전 설명: **J3c 전부터** 있던 것 — 쓰기는 미들웨어가 막지만 IP 보기가 열릴 수 있다. 사용자 확인 뒤 별도 조각(지원 보기 금지 · 세션 역할 대신 DB 역할) |
 | R-J24 | 청소 「미신청」이 소속 팀 종류를 따른다 — 현장 역할인데 사무 팀에 있는 사람 · 팀 없는 사람은 빠지고, 사무 역할인데 현장 팀에 있는 사람은 들어간다 | 근무 유형의 뜻(§3-5) 그대로. 운영 반영 전 `rj14_no_team_active` · `rj14_not_applied_pool` 의 예전만 · 새만이 0 이 아니면 사용자 확인 |

@@ -6,25 +6,15 @@ import { SectionTabs } from "@/components/shell/section-tabs";
 import { resolveMobileSection } from "@/config/navigation";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getAnnouncementDictionary } from "@/lib/announcement-i18n";
-import { getPopupDismissals, getReadAnnouncementIds, getVisibleAnnouncements } from "@/lib/announcements";
+import { getAnnouncementTargetTexts, getPopupDismissals, getReadAnnouncementIds, getVisibleAnnouncements } from "@/lib/announcements";
 import { selectPopupCandidates } from "@/lib/announcement-rules";
 import { AnnouncementListMobile, type MobileNoticeGroup } from "@/components/announcements/announcement-list-mobile";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import type { OrganizationRole } from "@/config/roles";
 import { annDate, annDayKey, annDayLabel } from "@/lib/announcement-display";
 
 // 날짜 표기 · 묶음 열쇠는 lib/announcement-display 하나로(2026-11-20) — 묶음 머리 「2026.11.14 (토)」 · 고정 줄 날짜 「2026.11.18」.
 
-function targetLabel(
-  scope: string,
-  roles: string[],
-  copy: ReturnType<typeof getAnnouncementDictionary>
-): string {
-  if (scope === "everyone") return copy.white.everyone;
-  if (roles.length === 0) return copy.targetScopes.roles;
-  return roles.map((r) => copy.targetRoles[r as OrganizationRole] ?? r).join(" · ");
-}
 
 export default async function MobileAnnouncementsPage() {
   const navBadgesPromise = getMobileNavBadges();
@@ -51,13 +41,15 @@ export default async function MobileAnnouncementsPage() {
   const popupCandidates = announcements.filter(
     (announcement) => announcement.show_popup_on_app_open,
   );
-  const [dismissals, readIds] = await Promise.all([
+  const [dismissals, readIds, targetTexts] = await Promise.all([
     getPopupDismissals(
       session.user.id,
       popupCandidates.map((a) => a.id),
       session.organization.id,
     ),
     getReadAnnouncementIds(session.user.id, announcements.map((a) => a.id), session.organization.id),
+    // J5 ⑥ — 대상 글자(보는 사람 언어 · 지워진 팀은 「(삭제됨) 이름」). 목록 줄은 한 줄 말줄임.
+    getAnnouncementTargetTexts(session, announcements),
   ]);
   // 팝업 — 이미 읽었거나 7일 숨긴 공지 · 끝난 팝업은 빼고(2026-11-12). 홈과 같은 규칙 · 같은 세션 기록이라 두 번 뜨지 않는다.
   const popupAnnouncements = selectPopupCandidates(popupCandidates, { dismissedIds: dismissals, readIds, now })
@@ -82,7 +74,7 @@ export default async function MobileAnnouncementsPage() {
   const toRow = (ann: (typeof announcements)[number], withDate: boolean) => ({
     id: ann.id,
     title: ann.title,
-    meta: [withDate ? annDate(ann.published_at) : null, targetLabel(ann.target_scope, ann.target_roles as string[], copy), ann.author_name || null]
+    meta: [withDate ? annDate(ann.published_at) : null, targetTexts.get(ann.id) ?? null, ann.author_name || null]
       .filter(Boolean)
       .join(" · "),
     important: ann.is_important,

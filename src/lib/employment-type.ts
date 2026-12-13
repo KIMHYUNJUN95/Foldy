@@ -32,6 +32,19 @@ export function resolveEmploymentType(
   return row.employment_type === "salaried" ? "salaried" : "hourly";
 }
 
+/**
+ * 화면용 — 그날의 고용 형태와 그 줄이 시작된 날(J5 사람 화면 「정직원 · 2026.04.01부터」). 이력 줄이 없으면 역할 기본값 · since=null.
+ */
+export function resolveEmploymentWithSince(
+  rows: readonly EmploymentHistoryRow[],
+  role: string | null | undefined,
+  date: string,
+): { type: EmploymentType; since: string | null } {
+  const row = resolveEffective(rows, date);
+  if (!row) return { type: defaultEmploymentTypeForRole(role), since: null };
+  return { type: row.employment_type === "salaried" ? "salaried" : "hourly", since: row.effective_from };
+}
+
 export function isHourlyOn(rows: readonly EmploymentHistoryRow[], role: string | null | undefined, date: string): boolean {
   return resolveEmploymentType(rows, role, date) === "hourly";
 }

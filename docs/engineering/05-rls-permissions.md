@@ -1417,6 +1417,11 @@ not yet applied.** See `docs/planning/01-decision-log.md` → 2026-07-14 and
 - `memberships.team_id`: no separate RLS — covered by the existing `memberships` SELECT/write policies
   above. Writes to this column go through `setMemberTeam`, which additionally validates the target
   team belongs to the same org as the membership before saving.
+- **표 권한(2026-12-13, `202612220102_teams_grants.sql` — 운영은 같은 날 대시보드로 먼저 적용):** `authenticated` = SELECT 만
+  (위 SELECT 정책으로 자기 회사 활성 멤버의 팀만) · `service_role` = SELECT/INSERT/UPDATE/DELETE · `anon` = 없음.
+  authenticated 의 INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER 는 회수 — 쓰기 정책이 없으니 표 권한에서도 한 번 더 막는다.
+  팀 쓰기 길은 서버 키(`service_role`)와 SECURITY DEFINER 트리거 `memberships_default_team`(소유자 postgres)뿐. 그 전 운영에는 SELECT 가 빠져
+  `permission denied for table teams` 가 났다. 시험: `scripts/dev/0j-j5-role-sim.sql` `a7b`~`a7e`(자기 회사만 · anon 42501 · 직접 insert 42501 · 서버 읽기).
 
 ## 2026-07-13 User/Permission Model Rework
 
@@ -3012,3 +3017,58 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **호환 트리거** `announcements_sync_target`: 예전 앱이 `target_roles` 만 쓰면 새 칸을 채움 · 다른 회사 팀 · 잘못된 고용 형태 · 빈 대상은 23514.
 - 확인: `scripts/dev/0j-j4-apply-check.sql`(before · after) · `scripts/dev/0j-j4-guard-sim.sql`(로컬 · rollback) · 되돌리기 `scripts/dev/0j-j4-rollback.sql` ·
   지킴이 `src/lib/__tests__/j4-rls-capabilities.test.ts`.
+
+## 2026-12-13 0-J J5 ⑤⑥ (화면) — 공지 대상 고르기 · 받는 사람 수 (커밋 전 · 정책 · 마이그레이션 변경 없음)
+
+- 숫자 세기: 서버 액션 `countAnnouncementRecipients`(`src/app/admin/announcements/actions.ts`)가 **로그인 사용자 클라이언트**로 RPC `count_announcement_recipients` 를 부른다. 권한은 RPC 안 판정(작성 권한 · 같은 회사, 아니면 42501 → `forbidden`)에 맡기고, 액션은 세션 회사와 다른 회사면 RPC 전에 `forbidden`, 세 칸 모두 비면 `invalid_target`. 고칠 때 빼는 사람은 처음 쓴 사람 — 액션은 그 공지를 고칠 수 있을 때만 공지 id 를 넘기고, 빼는 사람 id 는 넘기지 않는다.
+- 저장: 공지 쓰기는 지금처럼 서버 키만(API 역할엔 쓰기 권한 없음). 팀 id 는 세션 회사 `teams` 를 읽어 확인(지운 팀은 그 공지에 원래 있던 것만), 다른 회사 팀 = `invalid_target`, DB 트리거 23514 도 같은 코드.
+- 팀 목록(작성 창)은 서버 전용 `getOrgTeams`(서비스 키)로 세션 회사만 — 다른 회사를 골라도 팀 메뉴는 잠김.
+- 시뮬레이션 `scripts/dev/0j-j5-targets-sim.sql`(로컬 · rollback): `cases 19 | pass 19 | fail 0` — 다른 회사 팀 거부(넣기 · 고치기), 앱 열쇠 직접 쓰기 막힘(어드민 · 스태프), 스냅숏 이름, 어드민 · 매니저 · 스태프 · 다른 회사가 보는 공지, 대상 밖 공지 id 직접 읽기 0행, RPC 숫자 = 실제로 보이는 사람 수(공지 6개).
+
+## 2026-12-11 0-J J5 (DB) — 단계 바꾸기 · 기본 팀 · 고용 형태 · 받는 사람 수 · 팀 스냅샷 (`202612220101`, 커밋 전 · 로컬만 적용)
+
+설계 · 결과표: `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J5 결과(DB)」. 정책은 새로 만들거나 바꾸지 않았다(함수 · 트리거 · 칸만).
+
+- **`change_member_tier(p_organization_id, p_membership_id, p_new_tier, p_expected_tier) → jsonb`** — SECURITY DEFINER · `search_path = ''` · **실행 authenticated 만**
+  (public · anon · service_role 회수 — 행위자는 언제나 `auth.uid()`, 인자로 받지 않음). 결과 `result`: `ok` · `no_change` · `unauthenticated` · `invalid` · `forbidden` ·
+  `not_found` · `self` · `stale`(+ 지금 `tier`, R-J18) · `last_owner`(J-D11). 순서(J-D3, `tier_change_allowed`): 어드민(운영자 멤버 포함) = 누구든 무엇으로든,
+  매니저 = 스태프 → 스태프만(올리기 · 다른 매니저 내리기 없음), 스태프 · 정지 · 비멤버(회사 밖 운영자 포함) = 없음. `user.manage` 단계 권한도 함께 본다.
+  **잠금(경합 방지)**: 행위자 자기 멤버십 줄 `FOR SHARE` + 대상 줄 `FOR UPDATE` 를 **멤버십 id 순서로** 잡고(서로를 바꾸는 두 사람이 교착하지 않게),
+  행위자 단계는 **두 잠금 뒤에** 다시 읽는다 — 행위자를 내리는 거래가 진행 중이면 그 커밋을 기다렸다가 새 단계로 판정한다(`scripts/dev/0j-j5-race-check.sh`).
+  그다음 J3c 트리거가 회사 행을 잠근다. 마지막 실제 어드민 판정은 J3c `enforce_last_active_owner` 하나 — 함수는 그 오류를 `last_owner` 로 바꿀 뿐. 역할은 안 건드림.
+  **기록**: `ok` 이면 같은 거래 안에서 `audit_logs` 한 줄(action `member.tier` · feature `users` · target membership · metadata `{tier_from, tier_to, user_id}`).
+- **`apply_membership_change`(J3, service_role 전용) 다시 정의** — 같은 서명 · 같은 권한, `search_path = ''`. 단계가 바뀌면(`p_tier` 또는 역할이 바뀌어 역할 기본 단계로
+  다시 정해질 때) `tier_change_allowed(member_management_rank(org, p_actor_user_id), 지금, 새)` 를 보고 어긋나면 `forbidden` — J5 전에는 서버 키 호출이면 아무 단계나 됐다.
+  **상태 바꾸기**(정지 · 내보내기 · 다시 켜기): 대상 단계가 스태프가 아니면 행위자가 어드민이어야 한다(아니면 `forbidden`) — 매니저가 어드민 · 매니저를 정지 · 내보내거나
+  정지된 어드민을 다시 켜 어드민 단계를 되살리는 길을 막는다. 스태프 대상 상태 변경은 앱 문 `actorCanManageUsersInOrg` 가 본다. 잠금은 change_member_tier 와 같은 id 순서. 단계 기록은 앱의 `member.role`
+  (metadata `tier_from` · `tier_to`) · `member.status`(`tier`)가 남긴다. 앱 `applyMembershipChange` 는 `forbidden` 을 그대로 돌려준다.
+- **초대 수락 길**: `join_organization_with_invite_code`(202611110003)는 `default_tier_for_role(초대 코드의 역할)` 로 단계를 정한다 — 행위자 판정은 초대를 **만들 때**
+  (`selectableInviteRolesInOrg` = `rolesAssignableBy(actorRankInOrg)`, 매니저는 기본 단계가 스태프인 역할만)와 다시 켤 때 한다. 초대 코드는 서버 키로만 쓰인다
+  (API 역할 쓰기 권한 없음). **알려진 한계**: 초대 코드 경로는 단계를 DB 가 아니라 앱에서 정한다(코드를 만들 때 고른 역할 → 수락 때 그 기본 단계, DB 는 행위자를 다시 보지 않음).
+  초대를 만든 사람이 나중에 내려가도 이미 만든 코드는 그대로 쓸 수 있다 — 결정 B(추천안 진행): 그대로 두고 코드 목록에서 끌 수 있게, 끄기는 ⑦ 초대 화면 단계에서 확인.
+- **R-J21** 트리거 `platform_admins_keep_real_admin`(AFTER insert · update of is_active, user_id): 운영자로 켜는 사람이 어떤 회사의 마지막 실제 어드민이면 `last_owner`(P0001).
+  J3c 와 같은 회사 행 잠금 · 같은 오류 이름. 끄기 · 비활성 줄 · 이미 다른 활성 줄이 있는 사람은 검사 안 함.
+- **고용 형태(결정 5)**: `employment_type_history` 는 그대로 API 역할 쓰기 권한 없음(다시 회수) + 트리거 `employment_type_history_admin_only`
+  (**BEFORE INSERT OR UPDATE OR DELETE**). 행위자 = 거래 설정 `foldy.employment_actor`(아래 RPC 만 넣음) → 없으면 `auth.uid()`.
+  - 넣기: 행위자가 있으면 `created_by_user_id` = 행위자여야 함. 행위자가 없으면(서버 키 직접 insert) **`created_by_user_id` 를 믿는다** — 알려진 한계: 서버 키를 가진 코드는
+    아무 어드민 이름으로나 넣을 수 있다. 서버 키는 서버에만 있고, 앱의 쓰기는 모두 아래 RPC 를 거친다.
+  - 고치기 · 지우기: 행위자가 꼭 있어야 함(없으면 42501 `employment_type_actor_required` — 기간만 닫는 update 도). 줄의 기록자는 지금 바꾸는 사람이 아니라서 믿지 않는다.
+  - 행위자는 그 회사의 활성 어드민 단계 또는 활성 운영자 멤버(`can_change_employment_type`, 앱 `wages.manage` 와 같은 사람). 아니면 42501 `employment_type_admin_only`.
+  - FK cascade(회사 지우기)는 검사하지 않는다(`pg_trigger_depth() > 1`) — 이 표에 쓰는 트리거가 새로 생기면 그 쓰기도 이 검사를 우회한다.
+- **`apply_employment_type_change(actor, org, user, type?, from?, to?, delete_ids[], close_ids[], close_to?) → jsonb`** — DEFINER · `search_path = ''` · **service_role 만**.
+  `can_change_employment_type` 를 먼저 보고(아니면 `forbidden`) 행위자를 거래 설정에 넣은 뒤 지우기 → 닫기 → 넣기를 **한 거래**로(그 회사 · 그 사람 줄만). 결과
+  `{result: ok | forbidden | invalid, id, deleted, closed}`. **왜 RPC 인가**: supabase-js 호출은 호출마다 따로 HTTP 요청 · 따로 거래라 앱에서 `set_config(…, true)` 를 해도
+  다음 호출에 남지 않는다. 덤으로 예전 「넣기 → 지우기 → 닫기 세 요청 + 실패 때 손으로 되돌리기」가 원자적인 한 번이 됐다. 쓰는 곳: `setEmploymentType`
+  (`src/app/admin/attendance/actions.ts`) · 개발 `seed-pay` · 시드 스크립트(`scripts/dev/employment-type-admin.js`).
+- **`count_announcement_recipients(org, scope, tiers, employment_types, team_ids, announcement_id default null) → integer`** — DEFINER · 실행 authenticated · service_role. announcement_id null = 부른 사람 빼기(서비스 키는 아무도 안 뺌), 있으면 같은 회사 공지여야 하고(없거나 다른 회사 22023 `invalid_announcement`) 그 작성자 빼기 — 남의 공지는 `announcement.manage` 또는 서비스 키만(아니면 22023).
+  로그인 호출은 그 회사 `announcement.create` 또는 `announcement.manage` 필요(아니면 42501 — 다른 회사 · 스태프). service_role(auth.uid() null)은 믿는 길(`has_tier_capability` 관례).
+- **판정 한 곳**: 내부 함수 `announcement_target_member_matches(org, user, …)`(API 역할 실행 없음) — J4 `is_announcement_target` 본문과 글자 그대로 같고 사용자만 인자.
+  `is_announcement_target`(실행 · 정책 그대로) 와 받는 사람 수가 둘 다 이것을 부른다. 지킴이 `src/lib/__tests__/j5-tier-teams-targets-migration.test.ts`.
+- **기본 팀 · `memberships_default_team()`** — `search_path = ''` 로 다시 정의(J5 전 `public`). 새 멤버에게 팀을 고르는 순서:
+  ① 역할에 맞는 종류의 **기본 팀**(`default_kind` = 그 종류) → ② 없으면 그 종류의 가장 오래된 팀 → ③ 그것도 없으면(빈 회사의 첫 멤버) 기본 팀을 만든다
+  (`insert … on conflict do nothing` — 유일 인덱스 `teams_org_default_kind_key`) → ④ 동시 가입으로 부딪혔으면 다시 읽는다. 팀을 직접 준 insert 는 건드리지 않는다.
+- 다른 새 함수: `team_default_name`(immutable) · `member_management_rank` · `tier_change_allowed` · `can_change_employment_type` · `announcement_team_snapshot` — **모두 service_role 만**
+  (authenticated 회수: 화면의 팀 이름은 `name_is_default` + i18n 사전으로 만들고 이 함수들을 부르지 않는다. `announcement_team_snapshot` 은 호출자 권한 트리거가 부르는데
+  공지는 서버 키로만 쓰인다 — API 역할은 공지 쓰기 권한이 없다. `team_default_name` 은 생성 칸 `name_is_default` 식 안에서도 쓰인다 — 팀 · 공지에 API 역할 쓰기 길이 생기면 그 역할에 EXECUTE 를 다시 줄 것). 모두 `search_path = ''`, public · anon 기본 실행 회수.
+- 시험: `scripts/dev/0j-j5-role-sim.sql`(로컬 · rollback, `cases 107 | pass 107 | fail 0` — 오류 기대값은 sqlstate + 메시지 그대로) ·
+  `scripts/dev/0j-j5-race-check.sh`(로컬 · 세션 셋 · 끝에 지움, `cases 4 | pass 4`) · 되돌리기 `scripts/dev/0j-j5-rollback.sql`(로컬에서 거래 안 시험).

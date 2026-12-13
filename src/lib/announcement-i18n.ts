@@ -314,6 +314,49 @@ export type AnnouncementWhiteCopy = {
   mTapPhoto: string;
   mPopupCount: string;
   mPopupLabel: string;
+  scopePick: string;
+  tgtTier: string;
+  tgtEmp: string;
+  tgtTeam: string;
+  tgtAny: string;
+  tgtAllHint: string;
+  tgtOr: string;
+  tgtAnd: string;
+  tgtRule: string;
+  tgtRuleTeams: string;
+  /** 팀 칸만 고른 규칙 문장(en 은 「People who are in …」가 되지 않게 따로). */
+  tgtRuleTeamsOnly: string;
+  tgtCount: string;
+  tgtCountOne: string;
+  tgtZero: string;
+  tgtNeedOne: string;
+  tgtNoTeams: string;
+  tgtRemove: string;
+  tgtDeletedWarn: string;
+  tgtCountFail: string;
+  tgtNobody: string;
+  lTierAdmin: string;
+  lTierManager: string;
+  lTierStaff: string;
+  lEmpHourly: string;
+  lEmpSalaried: string;
+  tgtListJoin: string;
+  tgtGroupJoin: string;
+  tgtEmpWrap: string;
+  tgtDeletedTeam: string;
+  /** 스냅숏에 이름도 없는 지워진 팀 — 빼지 않고 이 한 줄로 남긴다. */
+  tgtDeletedTeamNoName: string;
+  vTargetInvalid: string;
+  /** 서버가 받을 사람 0명이라 게시를 거절함. */
+  vNoRecipients: string;
+  /** 서버가 받을 사람 수를 세지 못해 게시를 거절함(초안은 됨). */
+  vCountFailed: string;
+  /** 고르기 메뉴 칸 이름(문장 속 lTier* 와 따로 — en 은 대문자 단수). */
+  oTierAdmin: string;
+  oTierManager: string;
+  oTierStaff: string;
+  oEmpHourly: string;
+  oEmpSalaried: string;
 };
 
 type AnnouncementDictionary = {
@@ -797,6 +840,44 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       mTapPhoto: "사진을 누르면 크게 볼 수 있어요",
       mPopupCount: "{i} / {n}",
       mPopupLabel: "앱 열 때 공지",
+      scopePick: "골라서",
+      tgtTier: "단계",
+      tgtEmp: "고용 형태",
+      tgtTeam: "팀",
+      tgtAny: "상관없음",
+      tgtAllHint: "모두에게 보내요",
+      tgtOr: " 또는 ",
+      tgtAnd: "{a}이면서 {b}",
+      tgtRule: "{x}인 사람",
+      tgtRuleTeams: "{x}",
+      tgtRuleTeamsOnly: "{x}인 사람",
+      tgtCount: "{n}명에게 보내요",
+      tgtCountOne: "{n}명에게 보내요",
+      tgtZero: "조건에 맞는 사람이 없어요",
+      tgtNeedOne: "한 칸 이상 골라 주세요",
+      tgtNoTeams: "아직 팀이 없어요",
+      tgtRemove: "빼기",
+      tgtDeletedWarn: "삭제된 팀에는 받는 사람이 없어요. 빼도 받는 사람은 늘지 않아요.",
+      tgtCountFail: "받는 사람 수를 세지 못했어요",
+      tgtNobody: "대상 없음",
+      lTierAdmin: "어드민",
+      lTierManager: "매니저",
+      lTierStaff: "스태프",
+      lEmpHourly: "아르바이트",
+      lEmpSalaried: "정직원",
+      tgtListJoin: ", ",
+      tgtGroupJoin: " · ",
+      tgtEmpWrap: "{tiers} ({emp})",
+      tgtDeletedTeam: "(삭제됨) {name}",
+      tgtDeletedTeamNoName: "(삭제된 팀)",
+      vTargetInvalid: "대상을 다시 골라 주세요. 없는 팀이나 단계가 있어요.",
+      vNoRecipients: "받는 사람이 없어 게시하지 않았어요. 대상을 다시 골라 주세요.",
+      vCountFailed: "받는 사람 수를 세지 못해 게시하지 않았어요. 잠시 뒤 다시 해 주세요.",
+      oTierAdmin: "어드민",
+      oTierManager: "매니저",
+      oTierStaff: "스태프",
+      oEmpHourly: "아르바이트",
+      oEmpSalaried: "정직원",
     },
   },
   ja: {
@@ -1204,6 +1285,44 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       mTapPhoto: "写真をタップすると拡大できます",
       mPopupCount: "{i} / {n}",
       mPopupLabel: "お知らせ",
+      scopePick: "選んで",
+      tgtTier: "段階",
+      tgtEmp: "雇用形態",
+      tgtTeam: "チーム",
+      tgtAny: "指定なし",
+      tgtAllHint: "全員に送ります",
+      tgtOr: "または",
+      tgtAnd: "{a}で、{b}",
+      tgtRule: "{x}の人",
+      tgtRuleTeams: "{x}",
+      tgtRuleTeamsOnly: "{x}の人",
+      tgtCount: "{n}人に送ります",
+      tgtCountOne: "{n}人に送ります",
+      tgtZero: "条件に合う人がいません",
+      tgtNeedOne: "1つ以上選んでください",
+      tgtNoTeams: "まだチームがありません",
+      tgtRemove: "外す",
+      tgtDeletedWarn: "削除されたチームには受け取る人がいません。外しても受け取る人は増えません。",
+      tgtCountFail: "対象者の人数を数えられませんでした",
+      tgtNobody: "対象なし",
+      lTierAdmin: "アドミン",
+      lTierManager: "マネージャー",
+      lTierStaff: "スタッフ",
+      lEmpHourly: "アルバイト",
+      lEmpSalaried: "正社員",
+      tgtListJoin: "、",
+      tgtGroupJoin: " · ",
+      tgtEmpWrap: "{tiers}（{emp}）",
+      tgtDeletedTeam: "（削除済み）{name}",
+      tgtDeletedTeamNoName: "（削除されたチーム）",
+      vTargetInvalid: "対象を選び直してください。存在しないチームや段階が含まれています。",
+      vNoRecipients: "受け取る人がいないため掲示しませんでした。対象を選び直してください。",
+      vCountFailed: "対象者の人数を数えられなかったため掲示しませんでした。しばらくしてからもう一度お試しください。",
+      oTierAdmin: "アドミン",
+      oTierManager: "マネージャー",
+      oTierStaff: "スタッフ",
+      oEmpHourly: "アルバイト",
+      oEmpSalaried: "正社員",
     },
   },
   en: {
@@ -1596,6 +1715,44 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       mTapPhoto: "Tap a photo to enlarge it",
       mPopupCount: "{i} / {n}",
       mPopupLabel: "Notice",
+      scopePick: "Choose",
+      tgtTier: "Tier",
+      tgtEmp: "Employment",
+      tgtTeam: "Team",
+      tgtAny: "Any",
+      tgtAllHint: "Sends to everyone",
+      tgtOr: " or ",
+      tgtAnd: "{a} and {b}",
+      tgtRule: "People who are {x}",
+      tgtRuleTeams: "in {x}",
+      tgtRuleTeamsOnly: "People in {x}",
+      tgtCount: "Sends to {n} people",
+      tgtCountOne: "Sends to {n} person",
+      tgtZero: "No one matches these conditions",
+      tgtNeedOne: "Choose at least one",
+      tgtNoTeams: "No teams yet",
+      tgtRemove: "Remove",
+      tgtDeletedWarn: "Deleted teams have no recipients. Removing them doesn't add anyone.",
+      tgtCountFail: "Could not count recipients",
+      tgtNobody: "No recipients",
+      lTierAdmin: "admins",
+      lTierManager: "managers",
+      lTierStaff: "staff",
+      lEmpHourly: "part-time",
+      lEmpSalaried: "full-time",
+      tgtListJoin: ", ",
+      tgtGroupJoin: " · ",
+      tgtEmpWrap: "{tiers} ({emp})",
+      tgtDeletedTeam: "(deleted) {name}",
+      tgtDeletedTeamNoName: "(deleted team)",
+      vTargetInvalid: "Choose the target again. It includes a team or tier that does not exist.",
+      vNoRecipients: "Not published: no one would receive it. Choose the target again.",
+      vCountFailed: "Not published: could not count recipients. Try again in a moment.",
+      oTierAdmin: "Admin",
+      oTierManager: "Manager",
+      oTierStaff: "Staff",
+      oEmpHourly: "Part-time",
+      oEmpSalaried: "Full-time",
     },
   },
 };

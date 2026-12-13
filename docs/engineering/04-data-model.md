@@ -270,9 +270,16 @@ id uuid primary key
 organization_id uuid not null references organizations(id) on delete cascade
 name text not null
 kind team_kind not null        -- 'field' | 'office'
+default_kind team_kind         -- 0-J J5: 회사의 기본 팀이면 field | office, 사용자가 만든 팀은 null. 회사 × 종류마다 하나(부분 유일 인덱스), kind 와 같아야(체크)
+name_is_default boolean        -- 0-J J5: 생성 칸 = default_kind 있음 AND name = team_default_name(default_kind). 참이면 화면은 언어별 기본 이름, 거짓이면 name
 created_at timestamptz not null default now()
 updated_at timestamptz not null default now()
 ```
+
+2026-12-11(`202612220101_j5_tier_teams_targets.sql`, 0-J J5): `kind` 는 근무 유형(현장 · 사무실) 뜻이라 사용자가 만든 팀도 가진다 — 그래서 「기본 팀」은
+`default_kind` 칸으로 따로 둔다. 기존 팀은 회사 × 종류마다 기본 이름(`현장` · `사무실`, `team_default_name()`)과 같은 가장 오래된 팀만 채웠다(이름을 바꾼 팀 · 사용자 팀은 null).
+`name_is_default` 는 생성 칸이라 이름을 바꾸면 저절로 거짓이 된다(쓰는 쪽이 깃발을 잊을 일 없음). 새 회사의 기본 팀은 첫 멤버십 때
+`memberships_default_team()` 트리거가 `default_kind` 와 함께 만든다(기본 팀 → 그 종류의 가장 오래된 팀 → 새로 만들기 순, `on conflict` 로 동시에 들어와도 하나).
 
 `team_kind` enum values:
 
@@ -956,6 +963,11 @@ Migrations: `202605100001_announcements.sql`, `202605100003_announcement_images.
 2026-11-12(`202611120003_announcements_hardening.sql`): 표 모양은 그대로, 로그인 사용자의 직접 쓰기 권한 회수 · 초안/보관 읽기 제한.
 2026-12-11(`202612170101_j4_rls_capabilities.sql`, 0-J J4): 대상 = 단계 · 고용 형태 · 팀 세 칸(비어 있지 않은 칸끼리 AND, 칸 안은 OR — `is_announcement_target` ↔
 `src/lib/announcement-target.ts`). 지난 공지는 `target_roles` 에서 옮김. 대상 지정(`target_scope = roles`)이면 세 칸 중 하나 이상(체크). 자세히 17f §5 「J4 결과」.
+2026-12-11(`202612220101_j5_tier_teams_targets.sql`, 0-J J5): `target_team_snapshot` — 팀을 지워도 `target_team_ids` 에 id 가 남고(R-J9) 스냅샷에 마지막 이름이 남는다.
+화면: 살아 있는 팀은 지금 이름(`name_is_default` 면 언어별 기본 이름), 없는 팀은 「(삭제됨) 스냅샷 이름」. 트리거 `announcements_sync_target` 가 저장마다 다시 계산
+(살아 있는 팀 → 새 항목, 지운 팀 → 이전 항목). 기존 공지는 살아 있는 팀만 채움. 지운 팀 id 가 든 공지도 다시 저장된다(같은 회사 검사는 새로 더한 id 만).
+받는 사람 수: `count_announcement_recipients(org, scope, tiers, employment_types, team_ids, announcement_id default null)` — 새 공지는 부른 사람, 고치는 공지는 같은 회사 공지의 작성자를 뺀다(판정은 `is_announcement_target` 과 같은 `announcement_target_member_matches` 하나). 자세히 17f §5 「J5 결과(DB)」.
+2026-12-13(J5 ⑤⑥, 커밋 전 · 스키마 변경 없음): 새 작성 창 저장은 `target_tiers` · `target_employment_types` · `target_team_ids` 만 채우고 `target_roles = '{}'` — 옛 앱 · 되돌리기 스크립트는 새 공지의 역할 정보를 못 본다(되돌릴 때 새 공지는 「대상 지정 · 역할 없음」이 됨). 화면 대상 글자는 `target_team_snapshot` 으로 지운 팀 이름을 그린다.
 공지를 지우거나 게시 중 공지를 내리면(보관 · 초안으로) `notifications`(source_type `announcement`)의 그 공지 행도 서버가 지운다.
 
 Fields:
@@ -971,7 +983,8 @@ target_property_ids uuid[]
 target_roles text[]                    -- 0-J J4(2026-12-11)부터 판정에 안 씀 · 옛 앱 호환 · J6 에서 지움
 target_tiers org_tier[] not null default '{}'               -- 0-J J4: 대상 단계(칸 안은 OR)
 target_employment_types text[] not null default '{}'        -- 0-J J4: hourly | salaried(회사 시간대 오늘의 고용 형태 이력)
-target_team_ids uuid[] not null default '{}'                -- 0-J J4: 같은 회사 팀(트리거가 확인)
+target_team_ids uuid[] not null default '{}'                -- 0-J J4: 같은 회사 팀(트리거가 확인 — J5 부터 이번에 새로 더한 id 만)
+target_team_snapshot jsonb not null default '[]'            -- 0-J J5: [{id, name, kind, default_kind, name_is_default}] 마지막 저장 때 팀(트리거만 씀)
 is_important boolean not null default false
 is_pinned boolean not null default false
 show_popup_on_app_open boolean not null default false
@@ -1755,7 +1768,7 @@ Tables (12):
 | `attendance_attempt_logs` | every attempt (success/failure) for admin diagnostics; `action_type`, `method`, `failure_reason` (gps_denied/outside_radius/qr_*/wifi_*/open_break_blocks_clock_out/midnight_crossing/open_session_exists). Admin-visible only; no payroll effect. |
 | `attendance_correction_requests` | user-submitted corrections; `status` (requested/in_review/approved/rejected), `reason_type`, `target_month` (YYYY-MM-01, migration `202606180003`), `desired_clock_in/out_at/_site_id`, `memo`, `image_urls` (**max 5**), `review_comment`/`reviewed_*`, `target_date` (세션 없는 예외 요청의 근무 날짜, 세션 요청은 null — migration `202610010002`, 2026-10-01). |
 | `attendance_session_audits` | append-only manager-action trail; `action_type` (manual_create/manual_update/invalidate/restore/correction_apply/reopen/finalize), mandatory `reason`, `before_json`/`after_json`. |
-| `employment_type_history` | per-person `employment_type` (hourly/salaried) with `effective_from`/`effective_to`. Past never reinterpreted. |
+| `employment_type_history` | per-person `employment_type` (hourly/salaried) with `effective_from`/`effective_to`. Past never reinterpreted. 0-J J5: trigger `employment_type_history_admin_only` (BEFORE INSERT OR UPDATE OR DELETE) — actor = transaction setting `foldy.employment_actor` (set only by RPC `apply_employment_type_change`, service_role, one transaction: delete pending → close active → insert) or `auth.uid()`; the actor must be an active admin-tier member (or active operator member) of the org (42501 `employment_type_admin_only`). UPDATE/DELETE without an actor → 42501 `employment_type_actor_required`. Known limit: a direct service-key INSERT with no actor trusts `created_by_user_id`. FK cascade not checked. |
 | `hourly_rate_history` | per-person `hourly_rate` with `effective_from`/`effective_to`. Past never changes. This remains the base contractual/default rate layer; one-off busy-day allowances must not be stored here. |
 | `attendance_pay_allowances` | **Implemented (2026-07-10, migration `202607100001`).** Date-based attendance allowance layer for busy/short-staffed days. Columns: `target_date`, nullable `target_user_id` (null = all hourly workers), `allowance_type` (`daily_fixed` / `hourly_extra` — calculation method), `amount_yen`, `category` (`regular` = 추가수당 / `special` = 특별수당, renamed from `reason_type` in migration `202607100003`; decides which payroll column the amount lands in), `memo`, `status` (`active` / `cancelled`), creator/canceller audit fields. Separate from `hourly_rate_history`; reflected into payroll calculation (`attendance-pay.ts`, split into 추가수당/특별수당 buckets) and preserved in the finalized snapshot's `allowance_breakdown jsonb` column. Read-only RLS (own targeted rows or payroll admin); create/cancel via service-role actions only, blocked for a finalized user-month. |
 | `attendance_month_snapshots` | per-person per-month payroll snapshot; `status` (draft/finalized/superseded/reopened), `total_paid_minutes`, `gross_amount`, `rate_breakdown jsonb`, `supersedes_snapshot_id`. Migration `202607030003_attendance_finalized_snapshot_unique.sql` enforces at most one `finalized` row per `(organization_id, user_id, target_month)` while preserving historical reopened/superseded rows. |

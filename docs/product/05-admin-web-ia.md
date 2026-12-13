@@ -1452,6 +1452,30 @@ Management Console" → Current Implementation Note.
 
 ### Users / Permissions / Settings
 
+#### 0-J J5 사람 화면 결정 (2026-12-11 · 결정 1~11 추천안 · 화면은 J5 다음 단계 · 커밋 전)
+
+- 결정 1 — 역할 열 · 필터를 빼고 단계 · 고용 형태 · 팀으로 바꿈
+- 결정 2 — access 묶음 이름을 「대시보드 · 사람 · 직원 서류」로
+- 결정 3 — 초대할 때 단계 고르기를 J5 에 포함
+- 결정 5 — 고용 형태는 어드민만
+- 결정 7 — 되돌리기 토스트 없음
+- 결정 10 — 공용 SegmentedControl + usw · muw 만, 나머지 11곳은 별도 커밋
+
+(4 · 6 · 8 · 9 · 11 은 `docs/planning/01-decision-log.md` 「0-J J5」 · 제품 11 · 01.)
+
+**J5 ① 구현 (2026-12-11 · 커밋 전)** — `/admin/users`:
+- 목록 열 = 이름 · **단계 · 고용 형태 · 팀** · 전화 · 상태 · 가입일(역할 열 · 역할 거르기 없음). 거르기 = 단계 · 고용 형태 · 팀(팀이 없는 회사는 팀 거르기 숨김 · 「팀 없음」 항목).
+  고용 형태는 `employment_type_history` 의 오늘(도쿄) 줄 — 읽기 실패면 「—」. 팀 이름은 `resolveTeamName`(`src/lib/team-name.ts`) — 기본 이름 그대로인 기본 팀(`default_kind` + `name_is_default`)만 언어별 「현장 · 사무실」, 이름을 바꾼 팀은 그 이름.
+- 오른쪽 칸: 역할 고르기 없음. 머리 아래 = 단계 이름. 정보 줄에 **단계 · 팀 · 고용 형태**(보여 주기만 — 「{형태} · {날짜}부터」). 단계 바꾸기는 ③(아래). 고용 형태 「바꾸기」 링크(근태 › 시급 `/admin/attendance/wages`)는 **어드민 단계만**(결정 5, 서버 `canChangeEmployment`).
+- **고용 형태 열 · 거르기 · 패널 줄은 급여 보기 권한(`payroll.view`)이 있을 때만**(리뷰 2026-12-11) — 서버(`loadUserDirectory`)가 권한이 없으면 이력을 아예 읽지 않고 `employment = null` · `canViewEmployment = false`(RLS `employment_type_history` = 본인 또는 `can_view_payroll` 보다 넓게 보여 주지 않음). 이때 목록은 6열(`.usw--noemp`). 본인 줄도 숨긴다(단순하게). 모바일 상세 `/mobile/users/[id]` 도 같은 판정.
+- 상태 고르기 = 공용 `SegmentedControl`(`src/components/shared/segmented-control.tsx` · `.seg` in `globals.css`, 칸 꽉 채움 · 비활성 = 빨강 글자). 상태 칸은 서버에 바로 저장하므로 `activation="manual"`(← → · Home · End 는 포커스만, Enter · Space · 클릭으로 고름), 저장 중은 `pending` = `aria-disabled`(포커스 유지). 화면만 바꾸는 탭은 기본 `auto`. tabs 의 탭 id 는 `idPrefix` + `segmentTabId()`. 권한 묶음 access 이름 = 「대시보드 · 사람 · 직원 서류」.
+- **J5 ③ 단계 바꾸기 (2026-12-11 · 커밋 전)** (사용자 확인 끝 2026-12-13: 모바일 시트 안 확인 · 마지막 어드민 안내 `tierLastOther` 하나 · 되돌리기 없음 · `last_owner` 는 운영자 · 동시 변경 때만) — 어드민이 보면 정보 줄의 단계 대신 「단계」 고르기 버튼(공용 `SegmentedControl`, `activation="manual"` · 아래 한 줄 설명 `tierSum`). 다른 단계를 고르면 저장하지 않고 **가운데 확인 창**(「{이름} 님을 {단계}로 바꿀까요?」 · 생기는/없어지는 기능 앞 3개 + 외 n개 · 첫 초점 「그대로 두기」 · 확인 = 보라 「{단계}로 바꾸기」 · Esc/바깥 = 닫기 · Tab 은 창 안에 갇히고 닫으면 누른 칸으로 포커스가 돌아감 — 공용 틀 `AdminConfirmDialog`(`src/components/admin/users/tier-change-confirm.tsx`, `useAdminPanelA11y` `trapFocus`), 비활성 · 삭제 확인 창도 같은 틀 · 바뀌는 기능이 없으면 `tierBodyNone`). 공용 액션 `changeMemberTier`(멤버십 id 가 UUID 가 아니면 바로 `invalid`)(`src/actions/member-tier.ts`)가 **로그인 사용자 클라이언트**로 `change_member_tier` 를 부르고(서비스 키 아님, 문 밖이면 `forbidden` — redirect 없음) 결과 코드 9개(ok · no_change · stale · forbidden · not_found · self · last_owner · invalid · unauthenticated)를 `mapTierChangeResult`(`src/lib/member-tier.ts`)로 푼다. 되돌리기 토스트 없음(결정 7) — success 햅틱은 서버 ok 뒤에만. 충돌(stale)은 패널 맨 위 노란 알림 줄(지금 단계 이름 · `role=status` 자리는 늘 두고 글만 채움) + `router.refresh()`. 마지막 어드민 안내는 단계 칸 아래 `tierLastOther` 하나(상태 칸 아래 예전 `wLastOwnerNote` 는 대시보드에서 뺌 — 모바일은 그대로). 잠금 안내 문단은 고르기 버튼 묶음의 `aria-describedby`. 상태 · 문구 훅은 공용 `src/components/shared/member-tier-ui.tsx`(모바일이 admin 폴더를 import 하지 않게). 고를 수 있는 단계는 서버가 정해 패널 데이터(`tierControl`)로 보낸다 — 어드민 = 남의 단계 세 개 중 하나 · 매니저 · 스태프 = 글자만(매니저는 스태프→스태프뿐이라 바꿀 것 없음) · 내 단계 · 마지막 어드민 = 잠금(`locked` — 칸은 `aria-disabled` + 흐림, 누르면 warning 햅틱) + 안내(마지막 어드민 「다른 사람을」 = 패널 닫기, 본인이 마지막 어드민 「멤버 초대」 = `/admin/users/invites`). 「권한 보기」 줄은 ④(아래).
+- 활동 이력에 `member.tier` 줄 — 문장형 「A 님이 B 님의 단계를 매니저에서 스태프로 바꿨어요」(도착 단계 조사는 단계마다 따로 — 어드민으로 · 매니저로 · 스태프로, ja 「…の段階を…から…に変更しました」 · en 「A changed B's tier from Manager to Staff」). 서버 · DB 판정: `docs/engineering/05-rls-permissions.md` 「0-J J5」.
+- **J5 ④ 권한 보기 · 읽기 전용 (2026-12-13 · 커밋 전)** — 사람별 권한 켜기 · 끄기 목록(옛 스위치 · 기한 고르기 · 「?」 도움말)은 패널에서 **뺐다**(17f §3-1 「같은 단계면 권한 같음」). 대신 패널 활동 이력 위 줄 「권한 보기 · {단계} 단계 ›」 → 패널 몸통이 **같은 칸 안에서** 단계별 권한 표로 바뀐다(맨 앞 ‹ 「사람 정보로 돌아가기」 · 돌아오면 그 줄로 포커스). 표 = 제목 「{단계} 단계 권한」 + 한 줄 안내(「같은 단계는 모두 같은 권한이에요. 사람마다 따로 주지 않아요.」) + 공용 `SegmentedControl`(세 단계 비교, 처음 = 그 사람 단계 · `kind="tabs"` — 아래 표가 `tabpanel`) + 「쓸 수 있는 것 n개」 · 「쓸 수 있는 것만 보기」(`aria-pressed`, 켜지면 옅은 보라 바탕) + 묶음(①② 의 묶음 이름 · 「n / m 쓸 수 있음」) 아래 줄마다 「쓸 수 있음 / 쓸 수 없음」(고치기 1차 2026-12-13: 「켜짐」 말을 「쓸 수 있음」 하나로). 권한 보기 중 Esc = 사람 정보로 돌아가기(패널 닫기 아님). 공용 컴포넌트 `src/components/shared/tier-permission-table.tsx`(모바일과 같은 것) · `.tpv*` in `globals.css`.
+- **J5 ⑤⑥ 공지 대상 고르기 · 대상 표시 (2026-12-13 · 커밋 전)** — `/admin/announcements` 작성 창 오른쪽 「대상」: 공용 `SegmentedControl` 「전체 / 골라서」 → 단계 · 고용 형태 · 팀 세 줄(줄 이름 + 회색 드롭다운 → 공용 체크박스 메뉴 `MultiSelectMenu`, 고른 줄은 옅은 보라 바탕 + 체크 — 왼쪽 막대 없음) → 규칙 문장 → 「N명에게 보내요」(서버가 셈, 250ms · 마지막 요청만 · 흐림 160ms). 0명 · 아무것도 안 고름이면 「게시」 막힘(이유는 숫자 자리와 버튼 아래). 지운 팀은 꼬리표 + 「빼기」 + 노란 안내. 누름 반응 `scale(.97)`(줄임 모션이면 투명도만). 목록 대상 칸은 2줄 말줄임(`.anw-target`), 패널 머리는 전체. 메뉴 칸 이름은 문장 속 이름과 따로(`oTier*` · `oEmp*` — en 「Admin · Staff · Part-time」). 자세히 제품 11 「J5 ⑤⑥」.
+  - **데이터는 셀렉터 하나** `buildTierPermissionView`(`src/lib/tier-permission-view.ts`) — 단계 표 `TIER_CAPABILITIES`(= DB `capability_tiers`) × 묶음 표 `CAPABILITY_GROUPS`, 시스템 전용 · 숨김 키 제외. 서버(`loadMemberPanel`)가 만들어 `tierView` 로 보낸다(같은 회사 사람일 때만). 패널을 열 수 있는 사람(사람 관리 문)은 모두 본다.
+  - **회사가 끈 기능(D11)의 권한 줄은 숨긴다(구현 세션 판단 — 끔 표시 대신 줄째 빼기)**: 채용 `job_application.*` · 할 일 `task.manage_any` · 업무일지 `can_generate_report` · 제안함 `suggestion.manage_any`. 판정은 서버에서 회사별 `session.enabledFeatures`, 기능 행이 없는 빈 회사는 `DEFAULT_ENABLED_FEATURES`(전부 끔)로. 묶음이 비면 묶음도 뺀다. 숫자(「n / m」 · 묶음 숫자)는 보이는 줄 기준.
+
 본 섹션(사용자 목록/상세/역할/상태/권한 부여/초대) 전체가 **개발자 기본 + `manage_users` 위임** 접근
 게이트를 공유한다 (`actorCanOpenUserManagement`, `src/lib/user-management-access.ts`, 2026-07-13).
 

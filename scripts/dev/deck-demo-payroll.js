@@ -13,6 +13,7 @@
  */
 const crypto = require("crypto");
 const { ORG_SLUG, ROSTER, connect, getDemoOrg, ensureDeckPeople, tokyoToday, addDays } = require("./deck-demo-roster");
+const { assertOrgAdmin, deleteEmploymentTypes } = require("./employment-type-admin");
 
 const APPLY = process.argv.includes("--apply");
 const CLEAN = process.argv.includes("--clean");
@@ -140,10 +141,11 @@ async function deleteRows(db, orgId, ids) {
     ["member_bank_accounts", "user_id"],
     ["payroll_member_settings", "user_id"],
     ["hourly_rate_history", "user_id"],
-    ["employment_type_history", "user_id"],
   ]) {
     must(await db.from(table).delete().eq("organization_id", orgId).in(col, ids), `${table} 지우기`);
   }
+  // 고용 형태는 어드민 행위자로만 지운다(0-J J5 DB 트리거) — 이 회사에서 가장 먼저 들어온 활성 어드민이 행위자.
+  await deleteEmploymentTypes(db, orgId, ids);
 }
 
 async function main() {
@@ -189,6 +191,8 @@ async function main() {
   const A = authIds[ADMIN_EMAIL];
   const S = authIds[SENMU_EMAIL];
   if (!A || !S) throw new Error("데모 관리자 · 전무 계정이 없다 — 먼저 seed-attendance-demo.js --apply 를 돌린다.");
+  // 고용 형태 기록자는 이 회사의 활성 어드민이어야 한다(0-J J5 DB 트리거).
+  await assertOrgAdmin(db, orgId, A, "데모 관리자");
 
   const insertMany = async (table, rows, select) => {
     const out = [];

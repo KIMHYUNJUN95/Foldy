@@ -6,13 +6,13 @@ import { MobileShell } from "@/components/shell/mobile-shell";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getAnnouncementDictionary } from "@/lib/announcement-i18n";
 import {
+  getAnnouncementTargetTexts,
   ensureAnnouncementRead,
   getAnnouncementReadAt,
   getVisibleAnnouncementById,
 } from "@/lib/announcements";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import type { OrganizationRole } from "@/config/roles";
 import { annDateTime } from "@/lib/announcement-display";
 import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
 
@@ -23,15 +23,6 @@ type PageProps = {
 };
 
 
-function targetLabel(
-  scope: string,
-  roles: string[],
-  copy: ReturnType<typeof getAnnouncementDictionary>
-): string {
-  if (scope === "everyone") return copy.white.everyone;
-  if (roles.length === 0) return copy.targetScopes.roles;
-  return roles.map((r) => copy.targetRoles[r as OrganizationRole] ?? r).join(" · ");
-}
 
 export default async function MobileAnnouncementDetailPage({
   params,
@@ -64,6 +55,8 @@ export default async function MobileAnnouncementDetailPage({
   if (!announcement) {
     notFound();
   }
+  // J5 ⑥ — 상세는 대상 글자 전체(줄임 없음).
+  const targetText = (await getAnnouncementTargetTexts(session, [announcement])).get(announcement.id) ?? null;
 
   // 읽음 기록은 응답을 보낸 뒤에 쓴다(`after`). 메뉴 배지는 그 전에 셌으므로, 이 공지가 안 읽음이었다면
   // 이 화면의 배지에서 하나 빼 — 열자마자 배지가 줄어드는 동작은 그대로다.
@@ -96,7 +89,7 @@ export default async function MobileAnnouncementDetailPage({
         <p className="ntw-d__meta">
           {[
             annDateTime(announcement.published_at),
-            targetLabel(announcement.target_scope, announcement.target_roles as string[], copy),
+            targetText,
             announcement.author_name || null,
           ]
             .filter(Boolean)

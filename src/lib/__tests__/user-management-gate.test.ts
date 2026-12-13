@@ -73,11 +73,12 @@ describe("역할 고르기 — 서버 canAssignRole 과 같은 판정(0-G G2 · 
     expect(rolesAssignableBy(null)).toEqual([]);
   });
 
-  it("화면은 actorRole 로 따로 계산하지 않고 서버가 준 패널 값을 쓴다", () => {
+  it("화면은 actorRole 로 따로 계산하지 않고, 역할 고르기도 없다(J5 결정 1 — 단계는 보여 주기만, 바꾸기는 ③)", () => {
     for (const file of ["src/components/admin/users/users-console.tsx", "src/components/mobile/users/mobile-member-detail.tsx"]) {
       const src = readFileSync(file, "utf8");
       expect(src, file).not.toMatch(/isOrgTopAdmin\(actorRole/);
-      expect(src, file).toMatch(/panel\.assignableRoles/);
+      expect(src, file).not.toMatch(/setMemberRole/);
+      expect(src, file).not.toMatch(/panel\.assignableRoles/);
     }
   });
 });

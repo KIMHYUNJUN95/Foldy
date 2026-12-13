@@ -11,7 +11,9 @@
 .adm .usw-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
 .adm .usw-filters .dd > button { min-height: 40px; border: 0; background: transparent; box-shadow: none; }
 
-.adm .usw-th, .adm .usw-tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 132px) 136px 72px 92px; column-gap: 16px; align-items: center; padding: 0 12px; }
+.adm .usw-th, .adm .usw-tr { display: grid; grid-template-columns: minmax(0, 1fr) 88px 88px minmax(72px, 128px) 128px 72px 92px; column-gap: 16px; align-items: center; padding: 0 12px; }
+/* 급여 보기 권한이 없으면 고용 형태 열이 빠진다(6열). */
+.adm .usw--noemp .usw-th, .adm .usw--noemp .usw-tr { grid-template-columns: minmax(0, 1fr) 88px minmax(72px, 128px) 128px 72px 92px; }
 .adm .usw-th { padding-bottom: 8px; border-bottom: 0.5px solid var(--separator); font-size: 12px; color: #6b6878; }
 .adm .usw-th .r, .adm .usw-c.r { text-align: right; }
 .adm .usw-rows { display: flex; flex-direction: column; }
@@ -69,6 +71,8 @@
 .adm .usw-kv dt { color: #6b6878; white-space: nowrap; } /* en 「Joined」 등이 두 줄로 꺾이지 않게 — 이름 칸은 가장 긴 이름 폭(최소 56px). */
 .adm .usw-kv dd { margin: 0; color: #16141f; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .usw-kv a { color: var(--primary-ink); }
+.adm .usw-kv dd.usw-kv__row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.adm .usw-kv__row .usw-link { flex: none; height: auto; padding: 0; font-size: 13px; }
 /* 전화 링크 — 글자는 그대로, 누르는 자리만 40px(2026-11-19). 칸의 말줄임(overflow)이 자리를 자르지 않게 링크 칸만 풀어 둔다. */
 .adm .usw-kv dd:has(> a) { overflow: visible; }
 .adm .usw-kv dd > a { position: relative; }
@@ -80,42 +84,15 @@
 .adm .usw-lock { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .adm .usw-lock__note { grid-column: 1 / -1; }
 .adm .usw-set .dd > button { width: 100%; height: 40px; border: 0; border-radius: 10px; background: #f4f4f7; box-shadow: none; font-size: 14px; font-weight: 500; }
-.adm .usw-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 2px; padding: 3px; border-radius: 10px; background: #f2f2f5; }
-.adm .usw-seg button { height: 40px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; color: #6b6878; cursor: pointer; transition: background 160ms ease, color 160ms ease, transform 140ms ease; }
-.adm .usw-seg button.on { background: #fff; color: #16141f; font-weight: 600; box-shadow: 0 1px 2px rgba(22, 20, 31, .12); }
-.adm .usw-seg button:disabled { cursor: default; }
 
-.adm .usw-perm { display: flex; flex-direction: column; padding-top: 16px; border-top: 0.5px solid var(--separator); }
-.adm .usw-perm__h { display: flex; align-items: baseline; justify-content: space-between; }
-.adm .usw-perm__h b { font-size: 15px; font-weight: 600; color: #16141f; }
-.adm .usw-perm__h span { font-size: 12px; color: #6b6878; }
-.adm .usw-perm .usw-note { padding: 4px 0 8px; }
-.adm .usw-pl { display: flex; flex-direction: column; }
-.adm .usw-pr { border-top: 0.5px solid var(--separator); }
-.adm .usw-pr:first-child { border-top: 0; }
-.adm .usw-pr__line { display: flex; align-items: center; gap: 12px; min-height: 52px; }
-.adm .usw-pr__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.adm .usw-pr__t b { font-size: 14px; font-weight: 500; color: #16141f; }
-.adm .usw-pr__t span { font-size: 12px; color: #6b6878; }
-.adm .usw-pr__t span.is-bad { color: #c5282e; }
-.adm .usw-pr.off .usw-pr__t b { font-weight: 400; color: #6b6878; }
-.adm .usw-pr.open { margin: 0 -10px; padding: 0 10px 12px; border-radius: 12px; border-top-color: transparent; background: #f4f1fd; }
-.adm .usw-pr.open + .usw-pr { border-top-color: transparent; }
-.adm .usw-sw { position: relative; width: 40px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 12px; background: #e3e3e8; cursor: pointer; transition: background 200ms ease; }
-.adm .usw-sw i { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(22, 20, 31, .2); transition: transform 220ms cubic-bezier(.23, 1, .32, 1); }
-.adm .usw-sw.on { background: var(--primary); }
-.adm .usw-sw.on i { transform: translateX(16px); }
-.adm .usw-sw:active:not(:disabled) i { width: 21px; }
-.adm .usw-sw.on:active:not(:disabled) i { transform: translateX(13px); }
-.adm .usw-sw:disabled { cursor: default; opacity: .5; }
-.adm .usw-sw:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.adm .usw-xp { display: flex; flex-direction: column; gap: 8px; animation: usw-down 220ms cubic-bezier(.23, 1, .32, 1) both; }
-@keyframes usw-down { from { opacity: 0; transform: translateY(-4px); } }
-.adm .usw-xp__q { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.adm .usw-xp__q > button { height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: #fff; font: inherit; font-size: 13px; color: #3a3746; cursor: pointer; transition: transform 140ms ease; }
-.adm .usw-xp__q > button.on { background: var(--primary); color: #fff; font-weight: 600; }
-.adm .usw-xp__q .datepick { height: 40px; padding: 0 10px; border: 0; border-radius: 9px; background: #fff; font-size: 13px; font-weight: 500; color: #3a3746; }
-.adm .usw-xp__go { display: flex; justify-content: flex-end; gap: 6px; }
+/* 단계별 권한 보기(0-J J5 ④) — 사람 정보 아래 줄 하나 → 누르면 패널 안이 읽기 전용 표로 바뀐다(표 모양은 globals.css `.tpv`). */
+.adm .usw-tpv-entry { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 16px; padding: 0; border: 0; border-top: 0.5px solid var(--separator); background: none; font: inherit; text-align: left; color: #16141f; cursor: pointer; }
+.adm .usw-tpv-entry__t { font-size: 15px; font-weight: 600; }
+.adm .usw-tpv-entry__m { margin-left: auto; font-size: 13px; color: #6b6878; }
+.adm .usw-tpv-entry svg { width: 16px; height: 16px; flex: none; color: #6b6878; }
+.adm .usw-tpv-entry:hover .usw-tpv-entry__t { color: var(--primary-ink); }
+.adm .usw-tpv-entry:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+.adm .usw-tpv__back { margin: 0 0 0 -8px; }
 
 .adm .usw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 150ms ease, transform 140ms ease, opacity 150ms ease; }
 .adm .usw-btn:disabled { opacity: .55; cursor: default; }
@@ -208,7 +185,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .adm .usw-tr, .adm .usw-pb, .adm .usw-xp, .adm .usi-tr, .adm .usi-bar i, .adm .usi-copy svg, .adm .usi-copy svg path, .adm .usi-copy svg polyline { animation: none; }
-  .adm .usw-sw, .adm .usw-sw i, .adm .usw-seg button, .adm .usw-btn, .adm .usw-ic, .adm .usi-ib, .adm .usi-regen, .adm .usi-submit, .adm .usw-tr { transition: none; }
+  .adm .usw-sw, .adm .usw-sw i, .adm .usw-btn, .adm .usw-ic, .adm .usi-ib, .adm .usi-regen, .adm .usi-submit, .adm .usw-tr { transition: none; }
 }
 
 /* 멤버 「최근 변경」(2026-10-20 권한 정리 ④) — 패널 맨 아래, 상자 없이 줄만. */
@@ -221,26 +198,6 @@
 .adm .usw-hist li span + span { font-size: 12px; color: #6b6878; }
 
 
-/* 권한 묶음(2026-10-22) — 기능별로 접고 펴기 · 「켜진 것만 보기」. 줄 모양(.usw-pr)은 그대로. */
-.adm .usw-perm__h { justify-content: flex-start; align-items: center; gap: 8px; }
-.adm .usw-only { margin-left: auto; height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: #f2f2f5; font: inherit; font-size: 12px; font-weight: 500; color: #3a3746; cursor: pointer; transition: background 150ms ease, color 150ms ease, transform 120ms ease; }
-.adm .usw-only.on { background: var(--primary); color: #fff; font-weight: 600; }
-.adm .usw-pg + .usw-pg { border-top: 0.5px solid var(--separator); }
-.adm .usw-pg.is-open { padding-bottom: 6px; }
-.adm .usw-pg__h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
-.adm .usw-pg__h:disabled { cursor: default; }
-.adm .usw-pg__h svg { width: 16px; height: 16px; flex: none; color: #6b6878; transition: transform 220ms cubic-bezier(.23, 1, .32, 1); }
-.adm .usw-pg.is-open .usw-pg__h svg { transform: rotate(90deg); }
-.adm .usw-pg__h b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: #16141f; }
-.adm .usw-pg__h span { font-size: 12px; color: #6b6878; }
-.adm .usw-pg__h:hover:not(:disabled) b { color: var(--primary-ink); }
-
-/* 권한 설명 물음표(2026-10-22) — 이름 옆 작은 ? · 누르면 줄 아래에 설명. */
-.adm .usw-help { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: #a3a0ae; vertical-align: -3px; cursor: pointer; transition: color 150ms ease, transform 120ms ease; }
-.adm .usw-help svg { width: 14px; height: 14px; }
-.adm .usw-help:hover, .adm .usw-help.on { color: var(--primary); }
-.adm .usw-help-t { margin: 0 0 12px; padding: 9px 11px; border-radius: 10px; background: #f6f5f9; font-size: 12px; line-height: 18px; color: #3a3746; animation: usw-help-in 180ms cubic-bezier(.23, 1, .32, 1); }
-@keyframes usw-help-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 
 /* 재류카드 A4 인쇄 고르기(R3, docs/product/17 · 41 §3-4) — 거르기 줄 오른쪽 끝. 고르는 동안 줄을 누르면 고름(서류 없는 줄은 흐리게 · 못 누름). */
 .adm .usw-printsel { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: #16141f; }
@@ -260,3 +217,13 @@
 .adm .usw-remove__btn:hover { background: #fdf1f1; }
 .adm .usw-remove__btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .adm .usw-remove__btn { transition: none; } }
+
+/* 단계 바꾸기(0-J J5 ③) — 고르기 버튼 · 잠금 안내 · 충돌 알림 줄. */
+.adm .usw-tier .usw-note { grid-column: 2; margin-top: -2px; }
+.adm .usw-tier__lock.is-warn { color: #8a5a00; }
+.adm .usw-inline-link { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--primary-ink); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.adm .tier-lock__link.is-invite { margin-inline-start: 0.3em; }
+.adm .usw-stale { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #fff6e0; color: #7a4f00; font-size: 13px; line-height: 1.5; text-wrap: pretty; }
+/* 알림 줄은 늘 마운트(role=status) — 비었을 땐 자리 · 색 없이(display:none 은 화면 읽기가 새 글을 놓칠 수 있어 쓰지 않는다). */
+.adm .usw-stale[data-empty] { margin: 0; padding: 0; background: none; }
+.adm .modal.usw-modal:focus { outline: none; }

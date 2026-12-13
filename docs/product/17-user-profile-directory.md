@@ -159,6 +159,7 @@ Admin user management (`/admin/users`) — 화이트 리디자인(2026-10-14, �
   - Each actor only sees roles they may assign (0-J J3c: `rolesAssignableBy(actorRankInOrg)` — admin tier = all roles, manager tier = staff-tier roles; `officeAdminAssignableRoles` removed); the server still enforces it.
 - **0-J J3(2026-12-10 · 커밋 전): 권한 목록은 읽기 전용** — 권한 = 단계(어드민 · 매니저 · 스태프)라 사람별 켜기 · 끄기가 없다. 목록 위 안내 한 줄(ko · ja · en), 부여 · 회수 문은 서버가 `forbidden`. 아래 스위치 규칙은 J3 전 기록(J5 에서 화면을 단계 보기로 바꿈).
 - 권한 — one list of switches (owner/전무/developer only; others see a one-line note). Each row says where it comes from: 역할로 받음 · 개인 부여(· 기한) · 개인 차단 · 꺼짐. Rules (server contract unchanged, `27-permission-override-workflow.md`):
+  - **→ 0-J J5 ④(2026-12-13)에서 바뀜**: 사람별 스위치 목록 없음, 「권한 보기」 → 단계별 권한 표(읽기 전용). `docs/product/05-admin-web-ia.md` 「J5 ④」.
   - off → on: grant override; on (from role) → off: deny override (only when the key allows deny and the role isn't deny-immune — otherwise the switch is disabled 「역할로 받음 · 끌 수 없음」).
   - grant/deny override → toggle back: revoke that override.
   - Keys that ask for an expiry (`asksExpiry`) expand the row: **무기한** · 1주 · 1개월 · 3개월 · 날짜 고르기 (shared `AdminDatePicker`) → [무기한으로 켜기/끄기] or [M월 D일까지 켜기/끄기]. Expiry = end of that Tokyo day; 무기한 = no `expires_at` (2026-10-20 사용자 결정, `27-permission-override-workflow.md`). Default chip stays 1개월. Reason is left empty (optional since 2026-09-30).
@@ -279,6 +280,7 @@ emil-design-eng · frontend-design). 대시보드 `/admin/users`(멤버 · 패�
   바꾼 뒤 「되돌리기」) → 권한 스위치(둘째 줄 = 역할로 받음 · 개인 부여 · 기한 · 개인 차단, 7일 안 만료 · 차단은 빨강). 기한을 묻는 권한은 그 줄이
   옅은 보라로 펼쳐져 **무기한** · 1주 · 1개월 · 3개월 · 날짜(공용 날짜 시트, 내일부터). 삭제 확인은 빨간 버튼 + 「되돌릴 수 없어요」.
   나 · 어드민 · 개발자 계정은 자물쇠 안내 + 값만.
+  **→ 0-J J5 ④(2026-12-13)**: 권한 스위치 · 기한 시트 없음 — 「권한 보기」 → `/mobile/users/{membershipId}/permissions` 단계별 권한 표(읽기 전용, 16 「J5 ④」).
 - **초대코드** `/mobile/users/invites` — 새 초대코드(조직이 여럿일 때만 조직 줄 · 역할 › · 코드 ↻ · 기한 · 횟수, 「세부 설정 바꾸기」로 코드 · 이름 ·
   (2026-12-01 unslop) 목록은 코드 밑에 코드 이름 한 줄 · 쓰는 중 먼저 + 아래 「끝난 코드 n」 묶음 · 쓰는 중 메타의 기한은 「N일 남음」(끝난 코드는 꺼 둠 / 다 씀 / 만료 날짜) · 끝난 줄은 복사 단추를 숨기되 ⋯ 열 자리는 유지 · 코드 굵기 500.
   기한(날짜 시트) · 횟수를 덮어씀) → 코드 목록(고정폭 코드 · 「역할 · 사용 / 최대회 · 기한」 · 복사 → 「✓ 복사됨」 1.5초 · 「⋯」 = 끄기/다시 켜기 · 삭제 → 확인).

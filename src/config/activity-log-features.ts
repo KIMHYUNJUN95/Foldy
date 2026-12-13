@@ -137,6 +137,8 @@ export const ACTIVITY_ACTIONS = [
   "organization.switch",
   // 옛 기록 — 사용자 관리(user-audit.ts)
   "member.role",
+  // 0-J J5: change_member_tier RPC 가 DB 안에서 남긴다(metadata {tier_from, tier_to}).
+  "member.tier",
   "member.status",
   "member.team",
   "member.report_access",

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
-import { organizationRoles } from "@/config/roles";
 import { haptic } from "@/lib/haptics";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { idDocChip } from "@/lib/staff-documents/chip";
@@ -19,8 +18,11 @@ import "./mobile-users.css";
  * 줄을 누르면 `/mobile/users/{membershipId}` — 태블릿 가로에서는 `SplitList` 가 오른쪽 칸에 연다. docs/product/17-user-profile-directory.md
  */
 
-type Filter = { status: "" | "active" | "inactive"; role: string };
-const NO_FILTER: Filter = { status: "", role: "" };
+// 역할 대신 단계로 거른다(J5 결정 1 — 역할 칸 · 거르기 없음).
+type Tier = "admin" | "manager" | "staff";
+const TIERS: Tier[] = ["admin", "manager", "staff"];
+type Filter = { status: "" | "active" | "inactive"; tier: "" | Tier };
+const NO_FILTER: Filter = { status: "", tier: "" };
 
 const initialOf = (name: string) => name.replace(/\(.*\)/, "").trim().charAt(0) || "?";
 
@@ -30,7 +32,7 @@ function matches(m: DirectoryMemberVM, query: string, f: Filter) {
   const hay = [m.name, m.email].join(" ").toLowerCase();
   const byQuery = !q || hay.includes(q) || (digits.length >= 2 && m.phone.replace(/\D/g, "").includes(digits));
   const byStatus = !f.status || (f.status === "active" ? m.status === "active" : m.status !== "active");
-  return byQuery && byStatus && (!f.role || m.role === f.role);
+  return byQuery && byStatus && (!f.tier || m.tier === f.tier);
 }
 
 export function MobileUsersList({
@@ -48,7 +50,7 @@ export function MobileUsersList({
   const dict = getDictionary(locale);
   const u = dict.admin.users;
   const c = u.console;
-  const roleLabel = (role: string) => (dict.roles as Record<string, string>)[role] ?? role;
+  const tierLabel = (tier: string | null) => (tier === "admin" ? c.wTierAdmin : tier === "manager" ? c.wTierManager : tier === "staff" ? c.wTierStaff : null);
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
@@ -63,11 +65,11 @@ export function MobileUsersList({
   );
   const active = shown.filter((m) => m.status === "active");
   const inactive = shown.filter((m) => m.status !== "active");
-  const filterOn = Boolean(filter.status || filter.role);
+  const filterOn = Boolean(filter.status || filter.tier);
   const filterText = filterOn
     ? [
         filter.status === "active" ? c.statusActive : filter.status === "inactive" ? c.statusInactive : null,
-        filter.role ? roleLabel(filter.role) : null,
+        filter.tier ? tierLabel(filter.tier) : null,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -84,7 +86,7 @@ export function MobileUsersList({
           {m.isSelf ? <span className="me">{c.selfChip}</span> : null}
         </span>
         <span className="muw-rm">
-          {[roleLabel(m.role), m.status === "active" ? null : c.statusInactive]
+          {[tierLabel(m.tier), m.status === "active" ? null : c.statusInactive]
             .filter(Boolean)
             .join(" · ")}
         </span>
@@ -193,13 +195,13 @@ export function MobileUsersList({
             title: c.mFilterTitle,
             all: c.mAll,
             status: u.status,
-            role: u.role,
+            tier: c.colTier,
             active: c.statusActive,
             inactive: c.statusInactive,
             reset: c.mFilterReset,
             apply: c.mFilterApply,
           }}
-          roleLabel={roleLabel}
+          tierLabel={(tier) => tierLabel(tier) ?? tier}
           onApply={(f) => setFilter(f)}
           onClose={() => setSheet(false)}
         />
@@ -212,14 +214,14 @@ function FilterSheet({
   initial,
   count,
   labels,
-  roleLabel,
+  tierLabel,
   onApply,
   onClose,
 }: {
   initial: Filter;
   count: (f: Filter) => number;
-  labels: Record<"title" | "all" | "status" | "role" | "active" | "inactive" | "reset" | "apply", string>;
-  roleLabel: (role: string) => string;
+  labels: Record<"title" | "all" | "status" | "tier" | "active" | "inactive" | "reset" | "apply", string>;
+  tierLabel: (tier: Tier) => string;
   onApply: (f: Filter) => void;
   onClose: () => void;
 }) {
@@ -252,11 +254,11 @@ function FilterSheet({
               {chip(draft.status === "inactive", labels.inactive, () => setDraft({ ...draft, status: "inactive" }))}
             </div>
           </div>
-          <div className="muw-fg" role="group" aria-label={labels.role}>
-            <span>{labels.role}</span>
+          <div className="muw-fg" role="group" aria-label={labels.tier}>
+            <span>{labels.tier}</span>
             <div>
-              {chip(draft.role === "", labels.all, () => setDraft({ ...draft, role: "" }))}
-              {organizationRoles.map((role) => chip(draft.role === role, roleLabel(role), () => setDraft({ ...draft, role })))}
+              {chip(draft.tier === "", labels.all, () => setDraft({ ...draft, tier: "" }))}
+              {TIERS.map((tier) => chip(draft.tier === tier, tierLabel(tier), () => setDraft({ ...draft, tier })))}
             </div>
           </div>
           <div className="muw-go">

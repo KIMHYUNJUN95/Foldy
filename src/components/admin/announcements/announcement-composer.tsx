@@ -10,10 +10,11 @@ import { AdmDropdown, type AdmOption } from "@/components/admin/shared/adm-dropd
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
 import {
   cleanupAnnouncementImagePaths,
+  countAnnouncementRecipients,
   saveAnnouncementConsole,
 } from "@/app/admin/announcements/actions";
 import { compressImageFile } from "@/components/announcements/announcement-image-uploader";
-import { organizationRoles, type OrganizationRole } from "@/config/roles";
+import { ORG_TIERS, type OrgTier } from "@/config/capabilities";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 import { RequestImage } from "@/components/request-image";
@@ -25,8 +26,12 @@ import {
 } from "@/lib/announcement-display";
 import type { AnnouncementWhiteCopy } from "@/lib/announcement-i18n";
 import type { AdminAnnouncementVM } from "@/lib/admin-announcements";
-import { announcementTargetFromPicker, announcementTargetKey } from "@/lib/announcement-target";
-import type { AnnCopy, RoleLabel } from "./announcements-console-shared";
+import { EMPLOYMENT_TYPES, announcementTargetsEqual } from "@/lib/announcement-target";
+import { announcementTargetRule, type TargetLabelCopy } from "@/lib/announcement-target-label";
+import type { EmploymentType } from "@/lib/attendance";
+import { MultiSelectMenu, type MultiSelectOption } from "@/components/shared/multi-select-menu";
+import { SegmentedControl } from "@/components/shared/segmented-control";
+import type { AnnCopy } from "./announcements-console-shared";
 
 const BUCKET = "announcement-images";
 const MAX_IMAGES = 5;
@@ -46,10 +51,11 @@ export function AnnouncementComposer({
   w,
   t,
   localeTag,
-  roleLabel,
+  labelCopy,
   organizations,
   currentOrgId,
-  recipientCountsByOrg,
+  teams,
+  teamsOrganizationId,
   onClose,
   onSaved,
 }: {
@@ -58,12 +64,15 @@ export function AnnouncementComposer({
   w: AnnouncementWhiteCopy;
   t: AnnCopy;
   localeTag: string;
-  roleLabel: RoleLabel;
+  /** 대상 규칙 문장 · 칸 이름 글자(공지 사전 + 기본 팀 이름). */
+  labelCopy: TargetLabelCopy;
   organizations: { id: string; name: string }[];
   /** 지금 보고 있는 조직(플랫폼 관리자는 null) — 새 공지의 처음 조직. */
   currentOrgId: string | null;
-  /** 조직별 · 대상별 받는 사람 수(서버가 셈, 나 = 쓴 사람 뺌 — 0-J J4). 숫자만 온다. */
-  recipientCountsByOrg: Record<string, Record<string, number>>;
+  /** 지금 회사의 팀(이름은 보는 사람 언어) — 팀 칸 메뉴. */
+  teams: { id: string; label: string }[];
+  /** `teams` 가 속한 회사. 다른 회사를 고르면 팀 칸을 막는다. */
+  teamsOrganizationId: string | null;
   onClose: () => void;
   onSaved: (published: boolean) => void;
 }) {
@@ -75,7 +84,10 @@ export function AnnouncementComposer({
   const [title, setTitle] = useState(item?.title ?? "");
   const [body, setBody] = useState(item?.content ?? "");
   const [scope, setScope] = useState<"everyone" | "roles">(item?.targetScope ?? "everyone");
-  const [roles, setRoles] = useState<OrganizationRole[]>(item?.targetRoles ?? []);
+  // J5 ⑤ — 단계 · 고용 형태 · 팀 세 칸. 칸 안은 「또는」, 칸끼리는 「이면서」(빈 칸 = 상관없음).
+  const [tiers, setTiers] = useState<OrgTier[]>(item?.targetTiers ?? []);
+  const [employmentTypes, setEmploymentTypes] = useState<EmploymentType[]>(item?.targetEmploymentTypes ?? []);
+  const [teamIds, setTeamIds] = useState<string[]>(item?.targetTeamIds ?? []);
   const [important, setImportant] = useState(item?.isImportant ?? false);
   const [pinned, setPinned] = useState(item?.isPinned ?? false);
   const [popup, setPopup] = useState(item?.popup ?? false);
@@ -108,7 +120,9 @@ export function AnnouncementComposer({
     newImages.length > 0 ||
     existingImages.length !== (item?.images.length ?? 0) ||
     scope !== (item?.targetScope ?? "everyone") ||
-    roles.join() !== (item?.targetRoles ?? []).join() ||
+    tiers.join() !== (item?.targetTiers ?? []).join() ||
+    employmentTypes.join() !== (item?.targetEmploymentTypes ?? []).join() ||
+    teamIds.join() !== (item?.targetTeamIds ?? []).join() ||
     important !== (item?.isImportant ?? false) ||
     pinned !== (item?.isPinned ?? false) ||
     popup !== (item?.popup ?? false) ||
@@ -134,17 +148,84 @@ export function AnnouncementComposer({
   }, [newImages]);
   useEffect(() => () => previewsRef.current.forEach((image) => URL.revokeObjectURL(image.previewUrl)), []);
 
-  // 「받는 사람 n명」은 쓴 사람을 뺀 수 — 게시 뒤 패널 분모(targetTotal)와 같은 함수(2026-11-20, 2차).
-  // 0-J J4: 역할 칩(모양 그대로)은 저장할 때와 같은 규칙으로 단계 · 고용 형태 · 팀 대상이 된다.
-  // 숫자는 서버가 대상마다 미리 셌다(멤버마다의 고용 형태를 화면으로 보내지 않는다 — 리뷰 M2).
-  const recipientCounts = item && org === item.organizationId ? item.recipientCounts : (recipientCountsByOrg[org] ?? {});
-  const recipients = recipientCounts[announcementTargetKey(announcementTargetFromPicker(scope, roles))] ?? 0;
+  // 팀 칸 메뉴 — 지금 회사의 팀 + 이 공지에 이미 걸린 지워진 팀(다시 고를 수 없어 「빼기」만). 다른 회사를 고르면 팀 칸을 막는다.
+  const teamsUsable = org !== "" && org === teamsOrganizationId;
+  // 이미 뺀 지워진 팀은 메뉴에서도 없앤다(다시 고를 수 없으니 남겨 둘 까닭이 없다). 이름 없는 id 도 「(삭제된 팀)」 줄로 들어온다.
+  const deletedTeams = (item?.targetTeams ?? []).filter((team) => team.deleted && teamIds.includes(team.id));
+  const teamOptions: MultiSelectOption[] = teamsUsable
+    ? [
+        ...teams.map((team) => ({ value: team.id, label: team.label })),
+        // 태그는 붙이지 않는다 — 줄 이름이 이미 「(삭제됨) 이름」 · 「(삭제된 팀)」이라 같은 말이 두 번 된다.
+        ...deletedTeams.map((team) => ({ value: team.id, label: team.label, removeOnly: true })),
+      ]
+    : [];
+  const pickedTeamIds = teamsUsable ? teamIds.filter((id) => teamOptions.some((o) => o.value === id)) : [];
+  const pickedTeams = pickedTeamIds.map((id) => {
+    const option = teamOptions.find((o) => o.value === id)!;
+    return { id, label: option.label, deleted: Boolean(option.removeOnly) };
+  });
+  const hasDeletedPicked = pickedTeams.some((team) => team.deleted);
+  const tierOptions: MultiSelectOption[] = ORG_TIERS.map((tier) => ({ value: tier, label: tier === "admin" ? w.oTierAdmin : tier === "manager" ? w.oTierManager : w.oTierStaff }));
+  const empOptions: MultiSelectOption[] = EMPLOYMENT_TYPES.map((type) => ({ value: type, label: type === "hourly" ? w.oEmpHourly : w.oEmpSalaried }));
+  const nothingPicked = scope === "roles" && tiers.length === 0 && employmentTypes.length === 0 && pickedTeamIds.length === 0;
+  const rule = scope === "roles" ? announcementTargetRule({ tiers, employmentTypes }, pickedTeams, labelCopy) : "";
+
+  // 「n명에게 보내요」 — 서버(RPC count_announcement_recipients)가 센다. 250ms 묶어 한 번, 늦게 온 옛 답은 버린다.
+  // 쓴 사람은 뺀다(수정이면 원래 쓴 사람, 새 공지면 나) — 게시 뒤 패널 분모(targetTotal)와 같은 규칙.
+  const [count, setCount] = useState<{ key: string; value: number | null; failed: boolean } | null>(null);
+  const countSeq = useRef(0);
+  const countKey = nothingPicked || !org ? "" : [org, scope, tiers.join(), employmentTypes.join(), pickedTeamIds.join()].join("|");
+  useEffect(() => {
+    if (!countKey) return;
+    const seq = ++countSeq.current;
+    const timer = window.setTimeout(() => {
+      void countAnnouncementRecipients({
+        organizationId: org,
+        targetScope: scope,
+        targetTiers: scope === "roles" ? tiers : [],
+        targetEmploymentTypes: scope === "roles" ? employmentTypes : [],
+        targetTeamIds: scope === "roles" ? pickedTeamIds : [],
+        announcementId: item?.id ?? null,
+      })
+        .then((result) => {
+          if (seq !== countSeq.current) return;
+          setCount(result.ok ? { key: countKey, value: result.count, failed: false } : { key: countKey, value: null, failed: true });
+        })
+        .catch(() => {
+          if (seq === countSeq.current) setCount({ key: countKey, value: null, failed: true });
+        });
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // countKey 가 세 칸 · 회사 · 범위를 모두 담는다 — 배열 자체를 넣으면 매번 다시 센다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [countKey]);
+  const countFresh = count !== null && count.key === countKey;
+  const zeroRecipients = countFresh && count.value === 0;
+  // 바뀌는 동안은 옛 숫자를 흐리게 둔다(빈 줄로 깜빡이지 않게).
+  const countText = nothingPicked
+    ? w.tgtNeedOne
+    : countFresh && count.failed
+      ? w.tgtCountFail
+      : zeroRecipients
+        ? w.tgtZero
+        : count?.value != null
+          ? (count.value === 1 ? w.tgtCountOne : w.tgtCount).replace("{n}", String(count.value))
+          : "\u00a0";
+  // 보내기를 막는 경우 — 고른 칸 없음(단추 아래에도 같은 글자) · 받을 사람 0명(안내는 수 줄에 한 번만) ·
+  // 수가 아직 새 조건을 못 따라옴(흐린 옛 숫자) · 세기 실패. 서버도 게시 때 다시 세어 0명 · 실패면 거절한다.
+  // 회사를 아직 안 골랐으면(countKey 빈 값) 막지 않는다 — 누르면 「회사를 골라 주세요」가 그 칸에 뜬다.
+  const countPending = countKey !== "" && (!countFresh || count.failed);
+  // 게시 중 공지를 대상 그대로 고치면(본문 · 제목만) 서버가 다시 세지 않는다 — 여기서도 0명 · 세는 중으로 막지 않는다(J5 ⑤ 고치기 2).
+  const keepsLiveTarget =
+    editingLive &&
+    item != null &&
+    announcementTargetsEqual(
+      { scope, tiers, employmentTypes, teamIds: scope === "roles" ? pickedTeamIds : [] },
+      { scope: item.targetScope, tiers: item.targetTiers, employmentTypes: item.targetEmploymentTypes, teamIds: item.targetTeamIds },
+    );
+  const publishBlocked = nothingPicked || (!keepsLiveTarget && (zeroRecipients || countPending));
 
   const orgOptions: AdmOption[] = organizations.map((o) => ({ value: o.id, label: o.name }));
-
-  function toggleRole(role: OrganizationRole) {
-    setRoles((prev) => (prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]));
-  }
 
   function handlePick(event: React.ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []);
@@ -185,7 +266,7 @@ export function AnnouncementComposer({
       bodyRef.current?.focus();
       return fail(t.vBodyRequired, "body");
     }
-    if (scope === "roles" && roles.length === 0) return fail(t.vRolesRequired);
+    if (nothingPicked) return fail(w.tgtNeedOne);
     clearError();
     setSavingAs(status);
 
@@ -238,7 +319,11 @@ export function AnnouncementComposer({
         content: trimmedBody,
         status,
         targetScope: scope,
-        targetRoles: scope === "roles" ? roles : [],
+        targetTiers: scope === "roles" ? tiers : [],
+        targetEmploymentTypes: scope === "roles" ? employmentTypes : [],
+        targetTeamIds: scope === "roles" ? pickedTeamIds : [],
+        // 사용자가 직접 뺀 원래 팀 — 서버는 이 밖에서 사라진 원래 팀이 있으면 거절한다(몰래 대상이 넓어지지 않게).
+        removedTargetTeamIds: (item?.targetTeamIds ?? []).filter((id) => !teamIds.includes(id)),
         imageUrls: [...existingImages, ...uploadedUrls],
         isImportant: important,
         isPinned: pinned,
@@ -254,7 +339,17 @@ export function AnnouncementComposer({
         // 저장이 안 됐으면 방금 올린 사진은 어디서도 가리키지 않는다 — 지운다(2026-11-12).
         cleanup();
         haptic("error");
-        fail(result.error === "conflict" ? t.errConflict : t.errProcess);
+        fail(
+          result.error === "conflict"
+            ? t.errConflict
+            : result.error === "invalid_target"
+              ? w.vTargetInvalid
+              : result.error === "no_recipients"
+                ? w.vNoRecipients
+                : result.error === "count_failed"
+                  ? w.vCountFailed
+                  : t.errProcess,
+        );
       }
     });
   }
@@ -382,25 +477,51 @@ export function AnnouncementComposer({
       <aside className="anw-cmp__side" aria-label={w.settings}>
         <h3>{w.settings}</h3>
         <div className="anw-field">
-          <span className="anw-k">{w.target}</span>
-          <div className="anw-seg" role="radiogroup" aria-label={w.target}>
-            <button type="button" role="radio" aria-checked={scope === "everyone"} className={scope === "everyone" ? "on" : ""} onClick={() => setScope("everyone")} disabled={busy}>
-              {w.scopeEveryone}
-            </button>
-            <button type="button" role="radio" aria-checked={scope === "roles"} className={scope === "roles" ? "on" : ""} onClick={() => setScope("roles")} disabled={busy}>
-              {w.scopeRoles}
-            </button>
-          </div>
+          <span className="anw-k" id="anw-target-k">{w.target}</span>
+          <SegmentedControl
+            options={[
+              { value: "everyone", label: w.scopeEveryone },
+              { value: "roles", label: w.scopePick },
+            ]}
+            value={scope}
+            onChange={setScope}
+            fullWidth
+            disabled={busy}
+            aria-labelledby="anw-target-k"
+          />
           {scope === "roles" ? (
-            <div className="anw-roles">
-              {organizationRoles.map((role) => (
-                <button type="button" key={role} aria-pressed={roles.includes(role)} className={roles.includes(role) ? "on" : ""} onClick={() => toggleRole(role)} disabled={busy}>
-                  {roleLabel(role)}
-                </button>
-              ))}
+            <div className="anw-tgt">
+              <div className="anw-tgt__row">
+                <span>{w.tgtTier}</span>
+                <MultiSelectMenu options={tierOptions} value={tiers} onChange={(next) => setTiers(next as OrgTier[])} emptyLabel={w.tgtAny} joiner={labelCopy.tgtListJoin} ariaLabel={w.tgtTier} disabled={busy} />
+              </div>
+              <div className="anw-tgt__row">
+                <span>{w.tgtEmp}</span>
+                <MultiSelectMenu options={empOptions} value={employmentTypes} onChange={(next) => setEmploymentTypes(next as EmploymentType[])} emptyLabel={w.tgtAny} joiner={labelCopy.tgtListJoin} ariaLabel={w.tgtEmp} disabled={busy} />
+              </div>
+              {/* 경고는 팀 칸 **위** — 팀 메뉴는 아래로 열려 칸 아래 글자를 덮는다(J5 ⑤ 고치기, en 1280 에서 확인). */}
+              {hasDeletedPicked ? <p className="anw-tgt__warn">{w.tgtDeletedWarn}</p> : null}
+              <div className="anw-tgt__row">
+                <span>{w.tgtTeam}</span>
+                <MultiSelectMenu
+                  options={teamOptions}
+                  value={pickedTeamIds}
+                  onChange={setTeamIds}
+                  emptyLabel={w.tgtAny}
+                  joiner={labelCopy.tgtListJoin}
+                  removeLabel={w.tgtRemove}
+                  ariaLabel={w.tgtTeam}
+                  disabled={busy || teamOptions.length === 0}
+                  disabledLabel={teamOptions.length === 0 ? w.tgtNoTeams : undefined}
+                />
+              </div>
+              <p className="anw-tgt__rule">{nothingPicked ? w.tgtAllHint : rule}</p>
             </div>
           ) : null}
-          <span className="anw-soft num">{w.recipients.replace("{n}", String(recipients))}</span>
+          {/* 받는 사람 수 — 바뀌는 동안 옛 숫자를 흐리게 두고, 새 숫자가 오면 바꿔 읽어 준다. */}
+          <span className={`anw-soft num anw-tgt__count${countFresh || nothingPicked ? "" : " is-stale"}`} aria-live="polite">
+            {countText}
+          </span>
         </div>
 
         <div className="anw-sws">
@@ -425,14 +546,14 @@ export function AnnouncementComposer({
 
         <div className="anw-cmp__foot">
           <span className="anw-soft" aria-live="polite">
-            {busy ? busyLabel : w.publishHint}
+            {busy ? busyLabel : nothingPicked ? w.tgtNeedOne : w.publishHint}
           </span>
           {editingLive ? (
             <div className="anw-two">
               <button type="button" className="anw-btn is-gray" onClick={leave} disabled={busy}>
                 {w.cancel}
               </button>
-              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={busy} aria-busy={savingAs === "published"}>
+              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={busy || publishBlocked} aria-busy={savingAs === "published"}>
                 {w.save}
               </button>
             </div>
@@ -441,7 +562,7 @@ export function AnnouncementComposer({
               <button type="button" className="anw-btn is-gray" onClick={() => submit("draft")} disabled={busy} aria-busy={savingAs === "draft"}>
                 {w.saveDraft}
               </button>
-              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={busy} aria-busy={savingAs === "published"}>
+              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={busy || publishBlocked} aria-busy={savingAs === "published"}>
                 {w.publish}
               </button>
             </div>

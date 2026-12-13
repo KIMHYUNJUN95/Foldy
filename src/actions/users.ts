@@ -161,7 +161,8 @@ function revalidateMember(membershipId: string) {
 
 // 202611110003 의 한 거래 함수들. database.ts 에 Relationships 가 없어 service.rpc() 에 타입이 붙지 않는다 — 필요한 만큼만 준다.
 type MembershipTxResult = {
-  result: "ok" | "stale" | "not_found" | "last_owner";
+  /** `forbidden`: 0-J J5 — 단계가 바뀌는데 행위자 단계 규칙(J-D3)에 안 맞음(DB 가 판정). */
+  result: "ok" | "stale" | "not_found" | "last_owner" | "forbidden";
   revoked?: string[];
   /** 0-J J3: 바뀐 뒤 단계(`apply_membership_change` 가 돌려준다). */
   tier?: string | null;
@@ -175,6 +176,7 @@ type MembershipRpcClient = {
  * 멤버십 변경(역할 · 상태 · 단계)을 **한 거래로** 한다(`apply_membership_change`). 거래 안에서 멤버십 줄을 잠그고 읽은
  * 역할(`expectedRole`)과 같은지 본다 — 다르면 `stale`. 0-J J3(202612140101): 단계 = 준 값 → 역할이 바뀌면 새 역할의 기본 단계 →
  * 그대로(다시 활성화해도 단계 유지, R-J10). 개인 부여 · 차단은 더 판정에 들지 않아 회수하지 않는다(`revoked` 는 늘 빈 목록).
+ * 0-J J5(202612220101): 단계가 바뀌면 DB 가 행위자의 단계로 J-D3 규칙을 다시 본다 — 어긋나면 `forbidden`(서비스 키여도).
  */
 async function applyMembershipChange(input: {
   membershipId: string;
@@ -183,7 +185,8 @@ async function applyMembershipChange(input: {
   role?: OrganizationRole;
   status?: MembershipStatus;
 }): Promise<
-  { ok: true; revoked: string[]; tier: string | null } | { ok: false; error: "stale" | "last_owner" | "invalid_member" | "save_failed" }
+  | { ok: true; revoked: string[]; tier: string | null }
+  | { ok: false; error: "stale" | "last_owner" | "forbidden" | "invalid_member" | "save_failed" }
 > {
   const { data, error } = await (getSupabaseServiceClient() as unknown as MembershipRpcClient).rpc("apply_membership_change", {
     p_membership_id: input.membershipId,
@@ -198,7 +201,8 @@ async function applyMembershipChange(input: {
   }
   if (data.result === "ok") return { ok: true, revoked: data.revoked ?? [], tier: data.tier ?? null };
   if (data.result === "not_found") return { ok: false, error: "invalid_member" };
-  return { ok: false, error: data.result === "stale" || data.result === "last_owner" ? data.result : "save_failed" };
+  if (data.result === "stale" || data.result === "last_owner" || data.result === "forbidden") return { ok: false, error: data.result };
+  return { ok: false, error: "save_failed" };
 }
 
 /**

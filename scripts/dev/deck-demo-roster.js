@@ -7,6 +7,7 @@ const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
 const fs = require("fs");
 const { ORG_SLUG, ROSTER } = require("./deck-demo-roster-data");
+const { deleteEmploymentTypes } = require("./employment-type-admin");
 
 const ACCOUNTS_FILE = ".env.demo-accounts";
 
@@ -187,7 +188,6 @@ async function removeDeckPeople({ sb }) {
     ["member_bank_accounts", "user_id"],
     ["payroll_member_settings", "user_id"],
     ["hourly_rate_history", "user_id"],
-    ["employment_type_history", "user_id"],
     ["annual_leave_requests", "user_id"],
     ["annual_leave_baselines", "user_id"],
     ["cleaning_staff_profiles", "user_id"],
@@ -197,6 +197,8 @@ async function removeDeckPeople({ sb }) {
     // 다른 시드가 쓰는 표가 아직 없는 환경이면 건너뛴다.
     if (res.error && !/does not exist|schema cache/i.test(res.error.message)) throw new Error(`${table}: ${res.error.message}`);
   }
+  // 고용 형태는 어드민 행위자로만 지운다(0-J J5 DB 트리거) — 이 회사에서 가장 먼저 들어온 활성 어드민이 행위자.
+  await deleteEmploymentTypes(sb, org.id, ids);
   must(await sb.from("memberships").delete().eq("organization_id", org.id).in("user_id", ids), "소속 지우기");
   for (const id of ids) {
     const left = must(await sb.from("memberships").select("organization_id").eq("user_id", id), "남은 소속");

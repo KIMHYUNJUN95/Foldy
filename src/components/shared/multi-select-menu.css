@@ -1,0 +1,22 @@
+/*
+ * 공용 여러 개 고르기 메뉴(`MultiSelectMenu`, J5 ⑤ 2026-12-13) — `.dd` 카드 · 줄 위에 체크 상자 · 회색 단추만 더한다.
+ * 두 번째 드롭다운 모양이 아니다(adm-dropdown.css 가 바탕). 고른 줄 = 옅은 보라 배경 + 보라 체크 상자, 왼쪽 막대 없음.
+ */
+:is(.adm, .dd-scope) .dd__btn--fill { height: 40px; border: 0; border-radius: 10px; background: #f2f2f5; font-weight: 500; transition: background 160ms ease, transform 160ms ease; }
+:is(.adm, .dd-scope) .dd__btn--fill:hover:not(:disabled) { background: #ececf0; }
+:is(.adm, .dd-scope) .dd__btn--fill:active:not(:disabled) { transform: scale(0.97); }
+:is(.adm, .dd-scope) .dd.open .dd__btn--fill { background: #ececf0; box-shadow: 0 0 0 3.5px var(--primary-soft); }
+:is(.adm, .dd-scope) .dd__btn--fill:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--adm-primary) 40%, transparent); }
+:is(.adm, .dd-scope) .msm .dd__menu { min-width: max(100%, 200px); }
+:is(.adm, .dd-scope) .msm__opt { min-height: 40px; padding: 0 10px; gap: 10px; }
+:is(.adm, .dd-scope) .msm__box { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #c9c7d1; background: #fff; color: #fff; transition: background 160ms ease, border-color 160ms ease; }
+:is(.adm, .dd-scope) .msm__box.on { background: var(--adm-primary); border-color: var(--adm-primary); }
+:is(.adm, .dd-scope) .msm__box svg { width: 13px; height: 13px; stroke-width: 3; }
+:is(.adm, .dd-scope) .msm__tag { flex: 0 0 auto; padding: 2px 7px; border-radius: 6px; background: #fdecee; color: #b42318; font-size: 11.5px; font-weight: 600; }
+:is(.adm, .dd-scope) .msm__rm { flex: 0 0 auto; margin-left: auto; padding: 3px 8px; border-radius: 7px; background: #f2f2f5; color: #3a3746; font-size: 12px; font-weight: 600; }
+:is(.adm, .dd-scope) .msm__opt:hover .msm__rm { background: #ececf0; }
+.dd-scope .msm__opt { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.adm, .dd-scope) .dd__btn--fill, :is(.adm, .dd-scope) .msm__box { transition: opacity 160ms ease; }
+  :is(.adm, .dd-scope) .dd__btn--fill:active:not(:disabled) { transform: none; opacity: 0.7; }
+}

@@ -68,8 +68,10 @@ export function announcementTargetFromPicker(scope: "everyone" | "roles", roles:
 }
 
 /**
- * 저장할 칸 — 새 대상 세 칸 + 옛 `target_roles`(J6 에서 지울 때까지 같이 쓴다: 옛 앱 · 되돌리기 스크립트가 읽는다).
- * DB 트리거 `announcements_sync_target` 은 세 칸을 같이 보내면 덮어쓰지 않는다.
+ * 저장할 칸 — 새 대상 세 칸 + 옛 `target_roles`. J5 ⑤ 작성 창은 `roles` 를 비워 보낸다(`target_roles = []`) — 역할로
+ * 되돌릴 수 없는 대상(팀 · 단계)이라서. 그래서 J5 로 저장한 공지는 옛 칸만 읽는 코드(되돌린 J4 앱 ·
+ * `scripts/dev/0j-j5-rollback.sql` 뒤)에서 대상 칸이 비고 · 모바일은 일반 글자 · J4 작성 창은 저장을 막거나 팀을 덮는다
+ * (되돌리기 머리말 · 07 참고). 칸은 J6 에서 지운다. DB 트리거 `announcements_sync_target` 은 세 칸을 같이 보내면 덮어쓰지 않는다.
  */
 export function announcementTargetColumns(target: AnnouncementTarget, roles: readonly OrganizationRole[]) {
   return {
@@ -100,6 +102,21 @@ export function announcementTargetFromRow(row: AnnouncementTargetRow): Announcem
     employmentTypes: EMPLOYMENT_TYPES.filter((type) => (row.target_employment_types ?? []).includes(type)),
     teamIds: [...new Set(row.target_team_ids ?? [])],
   };
+}
+
+/**
+ * 두 대상이 같은가 — 범위 · 단계 · 고용 형태 · 팀을 순서 · 중복과 상관없이 비교한다(J5 ⑤ 고치기 2).
+ * 게시 중 공지를 대상 그대로 고칠 때 서버가 받는 사람 수를 다시 세지 않을지 판정하는 데 쓴다 — 기준은 DB 에 저장된 값.
+ */
+export function announcementTargetsEqual(a: AnnouncementTarget, b: AnnouncementTarget): boolean {
+  if (a.scope !== b.scope) return false;
+  if (a.scope === "everyone") return true;
+  const same = (x: readonly string[], y: readonly string[]) => {
+    const sx = new Set(x);
+    const sy = new Set(y);
+    return sx.size === sy.size && [...sx].every((v) => sy.has(v));
+  };
+  return same(a.tiers, b.tiers) && same(a.employmentTypes, b.employmentTypes) && same(a.teamIds, b.teamIds);
 }
 
 /** 이 멤버가 공지 대상인가. 멤버가 아니면(null) 아니다. */
@@ -166,6 +183,70 @@ export function announcementPickerRecipientCounts(
     counts[announcementTargetKey(target)] = announcementRecipientCount(target, members, authorUserId);
   }
   return counts;
+}
+
+const TEAM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 한 공지에 고를 수 있는 팀 수 상한 — 입력 크기 막기(회사 팀 수보다 넉넉히). */
+export const MAX_ANNOUNCEMENT_TARGET_TEAMS = 100;
+
+/** 클라이언트가 보낸 그대로 — 타입을 믿지 않는다(서버 액션 입력은 아무 JSON 이나 올 수 있다). */
+export type AnnouncementTargetInput = {
+  scope: unknown;
+  tiers: unknown;
+  employmentTypes: unknown;
+  teamIds: unknown;
+};
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/**
+ * 작성 창(J5 ⑤ 단계 · 고용 형태 · 팀 고르기) 입력 → 대상. 모양만 본다(팀이 이 회사 것인지는 서버 액션이 DB 로 확인).
+ * 배열이 아니거나 글자가 아닌 값, 모르는 단계 · 고용 형태, uuid 가 아닌 팀 id, 너무 많은 팀,
+ * 「골라서」인데 세 칸이 모두 비었으면 null(액션은 `invalid_target` — 500 이 나지 않게 맨 먼저 모양을 본다).
+ * 「전체」면 세 칸을 비운다. 순서는 단계 · 고용 형태는 정해진 순서, 팀은 고른 순서(중복 제거).
+ */
+export function announcementTargetFromInput(input: AnnouncementTargetInput): AnnouncementTarget | null {
+  if (!input || typeof input !== "object" || typeof input.scope !== "string") return null;
+  if (input.scope === "everyone") return { scope: "everyone", tiers: [], employmentTypes: [], teamIds: [] };
+  if (input.scope !== "roles") return null;
+  const { tiers: rawTiers, employmentTypes: rawEmp, teamIds: rawTeams } = input;
+  if (!isStringArray(rawTiers) || !isStringArray(rawEmp) || !isStringArray(rawTeams)) return null;
+  if (rawTeams.length > MAX_ANNOUNCEMENT_TARGET_TEAMS * 2) return null;
+  if (!rawTiers.every(isTier) || !rawEmp.every(isEmployment)) return null;
+  const teamIds = [...new Set(rawTeams)];
+  if (teamIds.length > MAX_ANNOUNCEMENT_TARGET_TEAMS || !teamIds.every((id) => TEAM_ID_RE.test(id))) return null;
+  const tiers = ORG_TIERS.filter((tier) => rawTiers.includes(tier));
+  const employmentTypes = EMPLOYMENT_TYPES.filter((type) => rawEmp.includes(type));
+  if (tiers.length === 0 && employmentTypes.length === 0 && teamIds.length === 0) return null;
+  return { scope: "roles", tiers, employmentTypes, teamIds };
+}
+
+/**
+ * 저장해도 되는 팀인가 — 지금 이 회사의 팀이거나, 이미 이 공지에 들어 있던 팀(지워진 팀을 그대로 두고 다시 저장).
+ * 새로 넣는 팀이 다른 회사 것 · 없는 것이면 false. DB 트리거(23514)와 같은 규칙을 먼저 본다.
+ */
+export function announcementTeamsAllowed(
+  teamIds: readonly string[],
+  orgTeamIds: ReadonlySet<string>,
+  previousTeamIds: readonly string[],
+): boolean {
+  return teamIds.every((id) => orgTeamIds.has(id) || previousTeamIds.includes(id));
+}
+
+/**
+ * 원래 팀이 몰래 빠지지 않았나(J5 ⑤ 고치기 M2) — 수정 전 공지의 팀은 새 대상에 그대로 있거나, 사용자가 직접 뺀 목록
+ * (`removed`)에 있어야 한다. 화면이 이름을 못 찾아 버린 id 가 있으면 false → 저장 거절(대상이 넓어지는 것을 막는다).
+ * 「전체」로 바꾼 저장은 범위를 직접 바꾼 것이라 보지 않는다(부르는 쪽이 `roles` 일 때만 부른다).
+ */
+export function announcementTeamsKept(
+  previousTeamIds: readonly string[],
+  nextTeamIds: readonly string[],
+  removed: unknown,
+): boolean {
+  const removedIds = isStringArray(removed) ? removed : [];
+  return previousTeamIds.every((id) => nextTeamIds.includes(id) || removedIds.includes(id));
 }
 
 /** 역할 문자열 목록에서 조직 역할만 남긴다(작성 창 · 액션 입력 검사). */

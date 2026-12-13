@@ -1,8 +1,8 @@
 import type { Capability } from "@/config/capabilities";
 
 /**
- * 사용자 화면의 권한 토글 묶음(2026-10-22) — 36줄이 한 줄로 내려와 관리가 어려웠다(사용자). PC(`users-console`)와
- * 모바일(`mobile-member-detail`)이 이 순서 · 묶음을 그대로 쓴다. 새 권한 키를 만들면 여기 한 묶음에 넣는다
+ * 사용자 화면의 권한 묶음(2026-10-22) — 36줄이 한 줄로 내려와 관리가 어려웠다(사용자). 0-J J5 ④ 부터 단계별 권한 보기
+ * (`src/lib/tier-permission-view.ts` — PC 패널 · 모바일 `/permissions` 공용)가 이 순서 · 묶음을 그대로 쓴다. 새 권한 키를 만들면 여기 한 묶음에 넣는다
  * (`capability-groups.test.ts` 가 빠진 키를 잡는다). 묶음 이름은 `dictionary.admin.users.console.permGroups`.
  */
 export const CAPABILITY_GROUPS = [

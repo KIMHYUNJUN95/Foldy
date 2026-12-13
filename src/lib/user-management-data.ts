@@ -3,18 +3,23 @@ import "server-only";
 import { nationalityName } from "@/lib/identity-names";
 import { loadCurrentIdDocument, loadIdDocumentBadges, type IdDocumentBadge, type IdDocumentView } from "@/lib/staff-documents/server";
 import type { OrganizationRole } from "@/config/roles";
-import { CAPABILITY_KEYS, capabilityPolicy } from "@/config/capabilities";
-import { HIDDEN_CAPABILITIES } from "@/config/capability-groups";
-import { asOrgTier, computeCapabilities } from "@/lib/capabilities-server";
+import { DEFAULT_ENABLED_FEATURES } from "@/config/features";
+import { asOrgTier } from "@/lib/capabilities-server";
+import { buildTierPermissionView, type TierPermissionView } from "@/lib/tier-permission-view";
 import { getDictionary } from "@/lib/i18n";
 import { findLockedEmails } from "@/lib/auth-attempt-limit";
 import { readActorRankInOrg, readLastAdminInput } from "@/lib/user-management-access";
 import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { getOrgTeams } from "@/lib/teams";
+import { getOrgTeams, type TeamRow } from "@/lib/teams";
+import { resolveEmploymentWithSince } from "@/lib/employment-type";
+import { EmploymentHistoryReadError, loadEmploymentHistoryByUser, type EmploymentHistoryUserRow } from "@/lib/employment-type-server";
+import type { EmploymentType } from "@/lib/attendance";
+import { tokyoToday } from "@/lib/tokyo-date";
 import { canChangeTarget, removesLastOwner, targetLock } from "@/lib/user-management-guard";
 import { isOrgAdminTier, rolesAssignableBy } from "@/lib/user-management-gate";
+import { tierControlFor, type TierControl } from "@/lib/member-tier";
 import type { Database } from "@/types/database";
 
 /**
@@ -40,21 +45,12 @@ export type DirectoryMemberVM = {
   idDoc: IdDocumentBadge | null;
   /** 로그인 잠김(같은 계정 10번 틀림, `auth_account_locks`) — 「잠김」 표시 · 「잠금 풀기」. */
   loginLocked: boolean;
-};
-
-export type PermRowVM = {
-  kind: "cap";
-  key: string;
-  label: string;
-  /** 서버가 계산한 최종값 — 0-J J3 부터 멤버십 단계로만 정해진다. */
-  on: boolean;
-  /** `"tier"` = 단계로 받음(0-J J3). 예전 `"role" | "grant" | "deny"` 는 더 만들지 않는다(화면은 읽기 전용). */
-  source: "tier" | "role" | "grant" | "deny" | "off";
-  expires: string | null;
-  overrideId: string | null;
-  canToggle: boolean;
-  /** 켤 때 기한을 묻는다(`asksExpiry` — 무기한도 고를 수 있다). */
-  needsExpiry: boolean;
+  /** 멤버십 단계(admin · manager · staff, 0-J) — J5 목록 「단계」 칸 · 거르기. */
+  tier: "admin" | "manager" | "staff" | null;
+  /** 소속 팀(`memberships.team_id`) — 이름은 화면이 `resolveTeamName()` 으로. */
+  teamId: string | null;
+  /** 오늘(도쿄) 고용 형태 · 시작일 — 이력 읽기 실패면 null(「—」). */
+  employment: { type: EmploymentType; since: string | null } | null;
 };
 
 export type MemberPanelVM = {
@@ -73,10 +69,19 @@ export type MemberPanelVM = {
     isSelf: boolean;
     teamId: string | null;
     loginLocked: boolean;
+    /** 오늘(도쿄) 고용 형태 · 시작일(J5) — 읽기 실패면 null. */
+    employment: { type: EmploymentType; since: string | null } | null;
   };
-  teams: { id: string; name: string; kind: string }[];
-  perms: PermRowVM[];
-  canManagePermissions: boolean;
+  teams: TeamRow[];
+  /** 고용 형태 줄을 보일지 — 목록과 같은 판정(`payroll.view`). false 면 `member.employment` 는 늘 null. */
+  canViewEmployment: boolean;
+  /** 고용 형태 「바꾸기」를 보일지 — 실제 어드민 단계만(J5 결정 5, 서버 `apply_employment_type_change` 도 어드민만). */
+  canChangeEmployment: boolean;
+  /**
+   * 단계별 권한 보기(J5 ④ · 읽기 전용) — 세 단계 표. 이 회사의 켜진 기능(D11)을 서버가 적용해 보낸다(`buildTierPermissionView`).
+   * 패널을 열 수 있는 사람(사람 관리 문을 지난 사람)이면 누구나 본다 — 사람 정보가 아니라 제품 공통 단계 표다. 다른 회사 멤버십이면 null.
+   */
+  tierView: TierPermissionView | null;
   /**
    * 역할 고르기에 보일 역할 — 서버 `canAssignRole` 과 같은 판정(`rolesAssignableBy`, 0-G G2). 운영자 여부는 서버가 읽은 세션 값으로만
    * (화면이 actorRole 로 따로 계산하지 않는다).
@@ -86,6 +91,11 @@ export type MemberPanelVM = {
   lock: "tier" | null;
   /** 조직의 마지막 활성 · 운영자 아닌 어드민 단계 — 단계 내림 · 비활성 · 삭제가 막힌다(J3c). */
   lastOwner: boolean;
+  /**
+   * 단계 칸(J5 ③) — 서버가 정한다(`tierControlFor`, J-D3 · DB `tier_change_allowed` 와 같은 규칙). 어드민: 자기 말고 누구나 세 단계 중 하나로 ·
+   * 매니저 · 스태프: 글자만. 내 단계 · 마지막 어드민은 잠금(`locked`). 화면은 이 값대로 그리기만 하고 최종 판정은 RPC 가 한다.
+   */
+  tierControl: TierControl;
   /** 다른 조직 멤버십이 있다(상태 무관) — 삭제해도 로그인 계정은 남는다. */
   otherOrgs: boolean;
   /** 다른 조직에 활성 멤버십이 있다 — 비활성으로 바꿔도 로그인은 막히지 않는다. */
@@ -131,6 +141,13 @@ export type UserDirectory = {
   emailMap: Map<string, string>;
   /** 이 보는 사람이 서류 상태를 읽을 수 있는가 — 「확인 대기」 거르기 칸을 그릴지 정한다. */
   canViewIdDocs: boolean;
+  /**
+   * 이 보는 사람이 고용 형태를 읽을 수 있는가 — 그 회사 `payroll.view` 가 있을 때만(RLS `employment_type_history` = 본인 또는 `can_view_payroll`).
+   * 없으면 서버가 고용 형태를 아예 안 읽고 `employment = null`, 화면은 열 · 거르기 · 줄을 숨긴다(본인 줄도 숨김 — 단순하게).
+   */
+  canViewEmployment: boolean;
+  /** 회사 팀(J5 목록 「팀」 칸 · 거르기). 빈 회사면 []. */
+  teams: TeamRow[];
 };
 
 /** 멤버 목록 — 지금 세션 회사만(0-G G1: 예전 플랫폼 세션의 「모든 회사」 갈래 없앰). */
@@ -157,10 +174,14 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
   // 운영자도 회사 안에서는 멤버십 역할로 보인다(0-G G-D1 — 예전 「개발자」 표시 없앰).
   // 서류 상태는 권한이 있을 때만 읽는다(없으면 데이터 자체가 화면으로 안 간다).
   const canViewIdDocs = session.capabilities.includes("staff_documents.view");
-  const [idDocByUser, lockedEmails] = await Promise.all([
+  const canViewEmployment = session.capabilities.includes("payroll.view");
+  const [idDocByUser, lockedEmails, teams, employmentByUser] = await Promise.all([
     canViewIdDocs ? loadIdDocumentBadges(session.organization.id) : Promise.resolve(new Map<string, IdDocumentBadge>()),
     findLockedEmails([...emailMap.values()]),
+    getOrgTeams(session.organization.id),
+    canViewEmployment ? readEmploymentHistory(session.organization.id, userIds) : Promise.resolve(null),
   ]);
+  const today = tokyoToday();
 
   const members: DirectoryMemberVM[] = memberships.map((membership) => {
     const profile = profileMap.get(membership.user_id);
@@ -176,9 +197,24 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
       isSelf: membership.user_id === session.user.id,
       idDoc: idDocByUser.get(membership.user_id) ?? null,
       loginLocked: lockedEmails.has((emailMap.get(membership.user_id) ?? "").trim().toLowerCase()),
+      tier: asOrgTier(membership.tier),
+      teamId: membership.team_id ?? null,
+      employment: employmentByUser
+        ? resolveEmploymentWithSince(employmentByUser.get(membership.user_id) ?? [], membership.role, today)
+        : null,
     };
   });
-  return { members, memberships, profileMap, emailMap, canViewIdDocs };
+  return { members, memberships, profileMap, emailMap, canViewIdDocs, canViewEmployment, teams };
+}
+
+/** 고용 형태 이력(회사 한 번 읽기) — 읽기 실패는 null(화면은 「—」, 목록 전체는 그대로 뜬다). */
+async function readEmploymentHistory(organizationId: string, userIds: string[]): Promise<Map<string, EmploymentHistoryUserRow[]> | null> {
+  try {
+    return await loadEmploymentHistoryByUser(getSupabaseServiceClient(), organizationId, userIds);
+  } catch (error) {
+    if (error instanceof EmploymentHistoryReadError) return null;
+    throw error;
+  }
 }
 
 /** 「직원 서류」 탭 숫자 — 서류 목록과 같은 기준(이 조직 활성 멤버). */
@@ -194,12 +230,8 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   const dictionary = getDictionary(session.user.preferredLanguage);
   const { profileMap, emailMap } = directory;
 
-  // 권한 표는 그 회사의 실제 어드민 단계(운영자 아님)에게만 보인다(`isOrgAdminTier` — 0-J J3c). 0-J J3 부터 읽기 전용.
-  // 세션은 늘 활성 멤버 회사 하나라 `session.user.orgTier` · `platformOperator` 가 그 회사 기준이다(지원 보기는 단계 없음 → false).
-  const canManagePermissions = isOrgAdminTier(session.user) && selected.organization_id === session.organization.id;
   const profile = profileMap.get(selected.user_id);
   const isSelf = selected.user_id === session.user.id;
-  const keys = dictionary.admin.users.console.keys;
 
   // 바꿀 수 있는 대상 — 액션 `guardProtectedTarget` 과 같은 판정(단계 순서 J-D3 · J3c).
   // 순서는 서버가 그 회사 멤버십 · 운영자 여부를 다시 읽어 정한다(`actorRankInOrg`, 0-J J3c) — 다른 회사 사람이면 순서 없음.
@@ -210,7 +242,8 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
   const targetTier = asOrgTier(selected.tier);
 
   const [teams, ownerInput, otherOrgCounts, history] = await Promise.all([
-    getOrgTeams(selected.organization_id),
+    // 목록이 이미 읽은 같은 회사 팀(J5 — 한 번만 읽는다).
+    Promise.resolve(directory.teams),
     // 마지막 실제 어드민(0-J J3c — 어드민 단계 · 활성 운영자는 세지 않는다).
     selected.tier === "admin" && selected.status === "active"
       ? readLastAdminInput(selected.organization_id, selected.user_id)
@@ -238,29 +271,8 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     activeNonOperatorAdminCount: ownerInput?.activeNonOperatorAdminCount ?? 0,
   });
 
-  // 권한 표 — 0-J J3 부터 **읽기 전용**: 단계가 가진 키만 「단계로 받음」으로 보여 준다(개인 부여 · 차단은 판정에 들지 않는다).
-  // 판정식은 세션 · 액션과 같은 `computeCapabilities`(단계 → 키). 운영자 여부는 대상 쪽에서 보지 않는다(회사 안에서는 멤버십 하나).
-  const perms: PermRowVM[] = [];
-  if (canManagePermissions && !isSelf && !lock) {
-    const effective = new Set(computeCapabilities(targetTier));
-    for (const key of CAPABILITY_KEYS) {
-      if (capabilityPolicy(key).systemOnly) continue;
-      // 쓰는 화면이 없는 키는 그리지 않는다(`HIDDEN_CAPABILITIES`, 2026-10-22).
-      if (HIDDEN_CAPABILITIES.includes(key)) continue;
-      if (!effective.has(key)) continue;
-      perms.push({
-        kind: "cap",
-        key,
-        label: keys[key]?.label ?? key,
-        on: true,
-        source: "tier",
-        expires: null,
-        overrideId: null,
-        canToggle: false,
-        needsExpiry: false,
-      });
-    }
-  }
+  // 단계별 권한 보기(J5 ④) — 회사 기능 스위치는 세션 회사 기준이라 같은 회사 멤버십일 때만 만든다.
+  const tierView = selected.organization_id === session.organization.id ? buildTierPermissionView(session.enabledFeatures ?? DEFAULT_ENABLED_FEATURES) : null;
 
   return {
     member: {
@@ -286,13 +298,16 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
       isSelf,
       teamId: selected.team_id ?? null,
       loginLocked: directory.members.find((member) => member.membershipId === selected.id)?.loginLocked ?? false,
+      employment: directory.members.find((member) => member.membershipId === selected.id)?.employment ?? null,
     },
     teams,
-    perms,
-    canManagePermissions,
+    tierView,
+    canViewEmployment: directory.canViewEmployment,
+    canChangeEmployment: directory.canViewEmployment && isOrgAdminTier(session.user) && selected.organization_id === session.organization.id,
     assignableRoles: rolesAssignableBy(actorRank),
     lock,
     lastOwner,
+    tierControl: tierControlFor({ actorRank, targetTier, isSelf, lastOwner }),
     otherOrgs: otherOrgCounts.any > 0,
     otherOrgsActive: otherOrgCounts.active > 0,
     history,

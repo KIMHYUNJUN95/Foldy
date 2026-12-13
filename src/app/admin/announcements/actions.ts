@@ -1,7 +1,6 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import type { OrganizationRole } from "@/config/roles";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import type { ActivityChange } from "@/lib/activity-log-model";
 import { memberCapabilities } from "@/lib/capabilities-server";
@@ -10,9 +9,14 @@ import { getAnnouncementReadSummary } from "@/lib/announcements";
 import { nextPublishedAtOnEdit } from "@/lib/announcement-rules";
 import {
   announcementTargetColumns,
+  announcementTargetFromInput,
   announcementTargetFromPicker,
   announcementTargetFromRow,
+  announcementTargetsEqual,
+  announcementTeamsAllowed,
+  announcementTeamsKept,
   organizationRolesOnly,
+  type AnnouncementTarget,
 } from "@/lib/announcement-target";
 import {
   createImportantAnnouncementNotifications,
@@ -562,7 +566,12 @@ type SaveAnnouncementConsoleInput = {
   content: string;
   status: "draft" | "published";
   targetScope: "everyone" | "roles";
-  targetRoles: string[];
+  /** J5 ⑤ — 단계 · 고용 형태 · 팀 세 칸(칸 안 OR, 칸끼리 AND). 「전체」면 비운다. */
+  targetTiers: string[];
+  targetEmploymentTypes: string[];
+  targetTeamIds: string[];
+  /** 수정할 때 사용자가 직접 뺀 원래 팀 id — 이 밖에서 원래 팀이 사라지면 거절(M2). */
+  removedTargetTeamIds?: string[];
   imageUrls: string[];
   isImportant: boolean;
   isPinned: boolean;
@@ -572,8 +581,57 @@ type SaveAnnouncementConsoleInput = {
   expectedUpdatedAt?: string | null;
 };
 
-function normalizeConsoleTargetRoles(roles: string[]): OrganizationRole[] {
-  return organizationRolesOnly(roles);
+/**
+ * 고른 팀이 이 회사 팀인가(J5 ⑤) — 지금 이 회사 팀이거나 이 공지에 이미 있던 팀(지워진 팀)만 통과.
+ * DB 트리거도 같은 규칙으로 막지만(23514) 먼저 서버에서 보고 `invalid_target` 으로 돌려준다.
+ * 팀 표를 못 읽으면 `"failed"` — 사용자 잘못이 아니라 `save_failed`(L4).
+ */
+async function targetTeamsBelongToOrganization(
+  organizationId: string,
+  teamIds: readonly string[],
+  previousTeamIds: readonly string[],
+): Promise<"ok" | "invalid" | "failed"> {
+  if (teamIds.length === 0) return "ok";
+  const { data, error } = await getSupabaseServiceClient()
+    .from("teams")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .in("id", [...teamIds]);
+  if (error) return "failed";
+  return announcementTeamsAllowed(teamIds, new Set((data ?? []).map((row) => row.id)), previousTeamIds) ? "ok" : "invalid";
+}
+
+/**
+ * 게시 전에 받는 사람을 다시 센다(J5 ⑤ 고치기 M1) — 작성 창 · 패널 단추를 건너뛴 요청도 0명 공지를 게시하지 못하게.
+ * 로그인 사용자 클라이언트로 `count_announcement_recipients` 를 부른다(작성 창 수와 같은 함수 · 같은 권한 확인).
+ * 쓴 사람은 함수가 뺀다(수 줄 · 패널 분모와 같게) — 새 공지(`announcementId` null)는 부른 사람, 있는 공지는 그 작성자.
+ * 0명이면 `no_recipients`, 세지 못하면 `count_failed`(모르면 게시하지 않는다). 초안 저장은 부르지 않는다.
+ */
+async function publishRecipientCheck(
+  organizationId: string,
+  target: AnnouncementTarget,
+  announcementId: string | null,
+): Promise<"ok" | "no_recipients" | "count_failed"> {
+  try {
+    const supabase = await getSupabaseServerClient();
+    const { data, error } = await supabase.rpc("count_announcement_recipients", {
+      p_organization_id: organizationId,
+      p_target_scope: target.scope,
+      p_target_tiers: target.tiers,
+      p_target_employment_types: target.employmentTypes,
+      p_target_team_ids: target.teamIds,
+      p_announcement_id: announcementId,
+    });
+    if (error || typeof data !== "number") return "count_failed";
+    return data > 0 ? "ok" : "no_recipients";
+  } catch {
+    return "count_failed";
+  }
+}
+
+/** 저장 오류 → 결과 코드. 팀 회사 확인 트리거 · 대상 check 제약(23514)은 「대상을 다시 골라 주세요」. */
+function saveErrorCode(error: { code?: string } | null): string {
+  return error?.code === "23514" ? "invalid_target" : "save_failed";
 }
 
 // datetime-local 값("YYYY-MM-DDTHH:mm", 초는 있어도 됨)에는 시간대 정보가 없어서
@@ -604,10 +662,14 @@ export async function saveAnnouncementConsole(
   const title = input.title.trim();
   const content = input.content.trim();
   const status = input.status;
-  const targetScope = input.targetScope;
-  const targetRoles = normalizeConsoleTargetRoles(input.targetRoles);
-  // 0-J J4: 역할 칩(작성 창 모양 그대로) → 단계 · 고용 형태 · 팀. 옛 target_roles 는 J6 까지 같이 저장.
-  const target = announcementTargetFromPicker(targetScope, targetRoles);
+  // J5 ⑤: 작성 창이 단계 · 고용 형태 · 팀을 바로 보낸다. 모양 검사는 여기, 팀이 이 회사 것인지는 아래 경로마다.
+  // 새 저장은 옛 target_roles 를 비운다(J6 에서 칸을 지운다 — 옛 앱 · 되돌리기 스크립트는 새 대상의 역할 정보를 잃는다).
+  const target = announcementTargetFromInput({
+    scope: input.targetScope,
+    tiers: input.targetTiers ?? [],
+    employmentTypes: input.targetEmploymentTypes ?? [],
+    teamIds: input.targetTeamIds ?? [],
+  });
   const imageUrls = input.imageUrls.filter(Boolean);
   const announcementId = input.announcementId;
 
@@ -620,8 +682,7 @@ export async function saveAnnouncementConsole(
     title.length > maxAnnouncementTitleLength ||
     content.length > maxAnnouncementContentLength ||
     !["draft", "published"].includes(status) ||
-    !["everyone", "roles"].includes(targetScope) ||
-    (targetScope === "roles" && targetRoles.length === 0)
+    !target
   ) {
     // 방금 올린 사진이 고아가 되지 않게 치운다. 새 글이면 그 폴더 전체, 수정이면(권한 확인 뒤) 원래 목록에 없던 것만.
     const current = await getAnnouncement(announcementId);
@@ -643,7 +704,7 @@ export async function saveAnnouncementConsole(
       // 그 조직에 쓸 권한이 있을 때만 — 권한 없는 사람이 남의 업로드 폴더를 지우는 통로가 되지 않게.
       await cleanupSubmittedAnnouncementImages(imageUrls, input.organizationId, announcementId);
     }
-    return { ok: false, error: "invalid_announcement" };
+    return { ok: false, error: target ? "invalid_announcement" : "invalid_target" };
   }
 
   const service = getSupabaseServiceClient();
@@ -673,6 +734,30 @@ export async function saveAnnouncementConsole(
     if (!(await canManageAnnouncement(userId, existing))) {
       return { ok: false, error: "forbidden" };
     }
+    // 원래 팀이 사용자가 빼지 않았는데 사라졌으면 거절 — 화면이 이름 없는 id 를 버려 대상이 넓어지는 것을 막는다(M2).
+    if (
+      target.scope === "roles" &&
+      !announcementTeamsKept(existing.target_team_ids ?? [], target.teamIds, input.removedTargetTeamIds)
+    ) {
+      await cleanupStoragePaths(newlyUploaded);
+      return { ok: false, error: "invalid_target" };
+    }
+    const teamsCheck = await targetTeamsBelongToOrganization(organizationId, target.teamIds, existing.target_team_ids ?? []);
+    if (teamsCheck !== "ok") {
+      await cleanupStoragePaths(newlyUploaded);
+      return { ok: false, error: teamsCheck === "failed" ? "save_failed" : "invalid_target" };
+    }
+    // 게시 중 → 게시 중이고 대상이 DB 값 그대로면 다시 세지 않는다(본문 · 제목만 고치기 — 그 사이 0명이 됐어도 막지 않음).
+    // 새로 게시 · 초안/보관 → 게시 · 대상 바꾸기는 센다. 「같은가」는 화면 표시가 아니라 저장된 행과 비교(J5 ⑤ 고치기 2).
+    const keepsPublishedTarget =
+      existing.status === "published" && announcementTargetsEqual(announcementTargetFromRow(existing), target);
+    if (status === "published" && !keepsPublishedTarget) {
+      const recipients = await publishRecipientCheck(organizationId, target, existing.id);
+      if (recipients !== "ok") {
+        await cleanupStoragePaths(newlyUploaded);
+        return { ok: false, error: recipients };
+      }
+    }
 
     const wasPublished = existing.status === "published";
     // 수정 폼은 draft/published 만 만들므로 행이 보관됨으로 남지 않는다.
@@ -689,7 +774,7 @@ export async function saveAnnouncementConsole(
         published_at: nextPublishedAtOnEdit(existing, status, now),
         show_popup_on_app_open: input.showPopup,
         status,
-        ...announcementTargetColumns(target, targetRoles),
+        ...announcementTargetColumns(target, []),
         title,
       })
       .eq("id", announcementId)
@@ -700,7 +785,7 @@ export async function saveAnnouncementConsole(
 
     if (error) {
       await cleanupStoragePaths(newlyUploaded);
-      return { ok: false, error: "save_failed" };
+      return { ok: false, error: saveErrorCode(error) };
     }
     if (!updatedRows || updatedRows.length === 0) {
       await cleanupStoragePaths(newlyUploaded);
@@ -769,10 +854,22 @@ export async function saveAnnouncementConsole(
     await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
     return { ok: false, error: "forbidden" };
   }
+  const teamsCheck = await targetTeamsBelongToOrganization(organizationId, target.teamIds, []);
+  if (teamsCheck !== "ok") {
+    await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
+    return { ok: false, error: teamsCheck === "failed" ? "save_failed" : "invalid_target" };
+  }
+  if (status === "published") {
+    const recipients = await publishRecipientCheck(organizationId, target, null);
+    if (recipients !== "ok") {
+      await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
+      return { ok: false, error: recipients };
+    }
+  }
 
   const { error } = await service.from("announcements").insert({
     // 대상 칸을 먼저 펼친다 — organization_id 뒤에 펼침이 오면 조직 조건 가드가 확인하지 못한다.
-    ...announcementTargetColumns(target, targetRoles),
+    ...announcementTargetColumns(target, []),
     allow_comments: false,
     content,
     created_by_user_id: userId,
@@ -790,7 +887,7 @@ export async function saveAnnouncementConsole(
 
   if (error) {
     await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
-    return { ok: false, error: "save_failed" };
+    return { ok: false, error: saveErrorCode(error) };
   }
 
   if (status === "published" && input.isImportant) {
@@ -826,6 +923,15 @@ export async function setAnnouncementStatusConsole(
   if (!announcement) return { ok: false, error: "invalid_announcement" };
   if (!(await canManageAnnouncement(userId, announcement))) {
     return { ok: false, error: "forbidden" };
+  }
+  // 패널의 「게시」 · 「다시 게시」도 받는 사람을 다시 센다 — 0명 · 세기 실패면 게시하지 않는다(M1). 보관 · 초안은 그대로.
+  if (nextStatus === "published" && announcement.status !== "published") {
+    const recipients = await publishRecipientCheck(
+      announcement.organization_id,
+      announcementTargetFromRow(announcement),
+      announcement.id,
+    );
+    if (recipients !== "ok") return { ok: false, error: recipients };
   }
 
   const now = new Date().toISOString();
@@ -963,4 +1069,67 @@ export async function getAnnouncementReadStatusConsole(
       role: user.role,
     })),
   };
+}
+
+// ===========================================================================
+// J5 ⑤ — 작성 창 「N명에게 보내요」. 숫자 하나만 돌려준다(멤버 · 단계 · 고용 형태는 화면으로 보내지 않는다).
+// 세는 일은 DB 함수 `count_announcement_recipients` 가 한다(받는 사람 판정 `announcement_target_member_matches` 와 같은 규칙).
+// 로그인 사용자 클라이언트로 부른다 — 함수가 그 회사 `announcement.create` · `announcement.manage` 를 직접 확인한다(아니면 42501).
+// ===========================================================================
+
+export type CountAnnouncementRecipientsInput = {
+  organizationId: string;
+  targetScope: "everyone" | "roles";
+  targetTiers: string[];
+  targetEmploymentTypes: string[];
+  targetTeamIds: string[];
+  /** 수정 중이면 그 공지 id — 쓴 사람을 뺀다(목록 · 읽음 분모와 같게). 새 공지면 지금 사람을 뺀다. */
+  announcementId?: string | null;
+};
+
+export type CountAnnouncementRecipientsResult =
+  | { ok: true; count: number }
+  | { ok: false; error: "forbidden" | "invalid_target" | "count_failed" };
+
+export async function countAnnouncementRecipients(
+  input: CountAnnouncementRecipientsInput,
+): Promise<CountAnnouncementRecipientsResult> {
+  const supabase = await getSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "forbidden" };
+
+  const organizationId = input.organizationId;
+  if (!organizationId || !isValidUUID(organizationId) || organizationId !== (await getSessionOrgId())) {
+    return { ok: false, error: "forbidden" };
+  }
+  const target = announcementTargetFromInput({
+    scope: input.targetScope,
+    tiers: input.targetTiers ?? [],
+    employmentTypes: input.targetEmploymentTypes ?? [],
+    teamIds: input.targetTeamIds ?? [],
+  });
+  if (!target) return { ok: false, error: "invalid_target" };
+
+  // 고치는 공지면 그 id 를 넘겨 함수가 작성자를 뺀다(같은 회사 공지만 · 남의 공지는 관리 권한 — DB 함수도 같은 규칙).
+  // 그 공지를 고칠 수 없으면 새 공지처럼 센다(나를 뺌). 빼는 사람 id 는 넘기지 않는다(J5 ⑤ 고치기 2).
+  let announcementId: string | null = null;
+  if (input.announcementId && isValidUUID(input.announcementId)) {
+    const existing = await getAnnouncement(input.announcementId);
+    if (existing && existing.organization_id === organizationId && (await canManageAnnouncement(user.id, existing))) {
+      announcementId = existing.id;
+    }
+  }
+
+  const { data, error } = await supabase.rpc("count_announcement_recipients", {
+    p_organization_id: organizationId,
+    p_target_scope: target.scope,
+    p_target_tiers: target.tiers,
+    p_target_employment_types: target.employmentTypes,
+    p_target_team_ids: target.teamIds,
+    p_announcement_id: announcementId,
+  });
+  if (error) return { ok: false, error: error.code === "42501" ? "forbidden" : "count_failed" };
+  return { ok: true, count: typeof data === "number" ? data : 0 };
 }

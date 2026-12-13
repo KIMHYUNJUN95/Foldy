@@ -34,11 +34,13 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
     <AdminShell activeItem="users" title={dictionary.admin.users.title}>
       <UsersConsole
         members={directory.members}
+        teams={directory.teams}
         panel={panel}
         selectedId={panel ? panel.member.membershipId : null}
         locale={session.user.preferredLanguage}
         inviteCount={inviteCount}
         docsCount={directory.canViewIdDocs ? countDocsPeople(directory.members) : null}
+        canViewEmployment={directory.canViewEmployment}
       />
     </AdminShell>
   );

@@ -2,6 +2,13 @@
 
 This file records important project decisions.
 
+## 2026-12-13 — AI 손님 메시지: 넘기는 시간 확정 · 채점 세트 (사용자 결정)
+
+1. **손님 메시지 알림(답 없음 · AI 넘김)은 처음부터 5분에 답장 권한자 전원, 15분에 어드민 단계** — 회사 설정 기본값. 문서 24 E1 의 30분은 손님 메시지에 쓰지 않는다(다른 알림은 그대로). 엔진은 사건별 단계 분을 받는다.
+2. 「AI 꺼짐」 리마인더 `guest_ai.paused_reminder`(4시간마다) 를 알림 목록 24a 에 넣음.
+3. 채점용 문제 세트 300문제는 1차 거르기 — 주제별 · 위험 0개로 보고, 자동 켜기는 그림자 모드 실제 건수로. 라벨은 사람이 50~60개 확인 뒤 사용.
+- 기록: `docs/product/51-ai-guest-messaging-product.md` §12-5 · §12-9 · §12-11 · `docs/planning/24-notification-batch-plan.md` E1 · `24a-notification-catalog.md`.
+
 ## 2026-12-11 — AI 손님 메시지 상품 설계 보강 · 질문 19개 (사용자 결정 · 문서만 · 커밋 전)
 
 1. **직접 만들고, 외부 도구는 생기면 연동.** PriceLabs 는 손님 메시지 AI 가 없어 대상 아님. 문서 50 Q12 · 51-Q6 닫음. 외부는 `ExternalAgent` 어댑터 자리로만.

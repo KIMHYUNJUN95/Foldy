@@ -32,7 +32,7 @@
 | ② | 권한 ∩ 범위 전원 중 **①에서 아직 안 받은 사람만**(①에서 받은 사람은 다시 울리지 않음 · 줄 중복 없음). 조용한 시간인 사람은 앱 안만, 잠금 알림은 울림 | ①에서 E1 분 지나도 확인 없음 · 채널 계산(조용한 시간 · P2 · 개인 푸시 끔 · 근무 중만) 뒤 푸시로 닿을 사람이 0명이면 바로 ③ |
 | ③ | 어드민 단계(운영자 아님) | ②에서 E1 분 |
 
-- E1 기본(회사 설정): 직원 호출 1분 · 긴급 수리 10분 · 손님 답 없음 30분.
+- E1 기본(회사 설정): 직원 호출 1분 · 긴급 수리 10분 · **손님 메시지(답 없음 · AI 넘김)는 처음부터 5분에 ② · 15분에 ③**(2026-12-13 사용자 결정, 문서 51 §12-5 — 손님이 답을 기다리는 일이라 30분은 김). 손님 메시지 두 사건만 단계마다 분이 다르다(①→② 5분 · ②→③ 10분) — 엔진은 사건별 「단계별 분」을 받을 수 있어야 한다.
 - **근무 외 시간(24 P1)**: 회사 설정 「근무 외 시간 급한 알림」 기본 = 푸시 안 함 · 앱 안 + 아침 요약. 「근무 외에도 푸시」로 켠 회사만 위 순서대로.
   근무 시간 = 회사 근무 조건 · 오늘 근무 예정 기준(회사 시간대).
 - 한 명이 「확인」하면 끝 → 다른 사람 줄은 「OO님이 처리 중」. 열린 사건은 회사마다 키 하나(`notification_acks` 부분 고유) · 단계는 보낸 뒤에만 조건부로 넘김(한 번만, 보내기 실패면 다음 틱에 다시).
@@ -58,8 +58,9 @@
 | `checkin.staff_check` | `checkin.call` | 같음 | O | 푸시 | 가능 | ★ 1분 | **새 로그** | 43 · 44 | 셀프 체크인 앱 `kiosk/complete` 가 `checkin.notify_staff` 로 앱 안 알림만 만든다 — 엔진 연결은 staff_call 과 같이 결정 |
 | `checkin.device_offline` | `checkin.manage` ∪ `checkin.call` | 전체 | O | 푸시 | 가능 | — | **새 크론**(기기 신호 끊김) + 새 로그 | 54 | 기기 0대면 안 생김 |
 | `guest_message.new` | `guest_messages.reply` ∩ `guest_messages.view` | 전체 | O(근무 중만 푸시, 나머지 앱 안) | 푸시 — **대화 하나에 한 번**(24 P3) | 가능 | — (답 없으면 아래로) | **새 로그**(웹훅 적재 `webhook-ingest`) | 47 · 51 | 연동 없으면 안 생김 |
-| `guest_message.stalled` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 30분 | **새 크론**(회사 데이터 `stall_hours` 이미 있음) | 47 | 같음 |
-| `guest_message.ai_handoff` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 30분 | **새 로그**(`ai_handoffs`, 22 손님 메시지 갈래) | 49 · 51 | AI 미사용 회사는 안 생김 |
+| `guest_message.stalled` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 5분 · 15분 | **새 크론**(회사 데이터 `stall_hours` 이미 있음) | 47 | 같음 |
+| `guest_message.ai_handoff` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 5분 · 15분 | **새 로그**(`ai_handoffs`, 22 손님 메시지 갈래) | 49 · 51 | AI 미사용 회사는 안 생김 |
+| `guest_ai.paused_reminder` | 회사 전체 AI 끄기 권한자(매니저 단계 이상, 새 키 — 51 §12-5) | 전체 | — | 푸시 + 앱 안 | 가능 | — | **새 크론**(회사 전체 AI 가 꺼진 채 4시간 · 그 뒤 4시간마다, 회사 설정) + 끄기 · 켜기 감사 로그(F8) | 51 | AI 를 켠 적 없는 회사는 안 생김 · 다시 켜면 멈춤 |
 | `reservation.same_day_new` · `reservation.same_day_cancel` · `reservation.checkin_date_changed` | `cleaning.assign` ∪ `ops_calendar.write` | 전체(건물 따라가기로 좁힘) | O | 푸시 | 가능 | — | `reservation.created/updated/cancelled`(Beds24) · `reservation.manual_create/edit/move/cancel` + 회사 시간대로 「당일」 계산 | 15 · 33 · 37 | 수기 예약만으로도 동작. Slack `same_day_alert` · `cancel_alert`(자동화 36)는 회사 채널용으로 따로 유지 |
 | `cleaning.assignment_changed` | 당사자(배정된 사람) + 방 취소면 `cleaning.assign` | 당사자 | — | 푸시 | 가능 | — | `cleaning_assign.assign/unassign/reassign/cancel_day/cancel_request_accept/cancel_request_reject` | 37 | 배정 0건이면 안 생김 |
 | `cleaning.overdue` | 당사자 + `cleaning.assign` | 당사자 · 그 건물 | — | 푸시 | 가능 | — | **새 크론**(회사 설정 기본 16:00 · 1회, N5) + 새 시스템 로그 | 07 | 설정 없으면 기본값 |

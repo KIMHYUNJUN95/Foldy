@@ -1225,6 +1225,87 @@ order by a.created_at desc;
   ② 모바일은 대상 대신 일반 글자 ③ J4 작성 창에서 열면 저장이 막히거나 역할을 다시 고르면 팀 대상을 덮어씀. 읽기 권한 · 알림은 그대로(세 칸 + 판정 함수).
   **되돌린 동안 J4 작성 창에서 J5 공지를 고치지 말 것.** 스크립트 머리말에도 같은 글.
 
+### 0-J J5 ⑦ 초대 단계 — `202612220103_j5_invite_tier.sql` (2026-12-14, 커밋 전 · 로컬만 적용)
+
+- 로컬 적용: `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202612220103_j5_invite_tier.sql`. 확인 `scripts/dev/0j-j5-role-sim.sql` 「I」.
+- **운영 순서(사용자 컨펌 뒤): 앱 배포 → 0101 → 0102 → 0103 을 이어서 적용**(J5 묶음 순서 하나, pms-plan 판정). 창을 짧게 — 앱이 올라가면 바로 세 파일.
+- **창마다 무엇이 안 되는지**(로컬 실측 2026-12-14 — J5 앱 함수를 0103 블록만 되돌린 DB 에 직접 호출, 예전 앱 쪽은 service_role 직접 쓰기로 흉내):
+
+  | 창 | 안 되는 것 | 되는 것 |
+  | --- | --- | --- |
+  | 새 앱 + 예전 DB(0103 전) | 초대 만들기 · 켜기 · 끄기 · 지우기 → `save_failed` 안내(500 아님). 목록 · 「쓸 수 있는 코드」 수는 빈 칸 · 0 | 가입 미리보기 · 합류(책임자 칸이 없으면 확인을 건너뛰고 예전 가입 RPC 그대로) |
+  | 예전 앱 + 새 DB(앱만 먼저 되돌렸을 때) | 끄기 · 켜기 · 지우기 → `invite_actor_required`(예전 앱이 하는 사람을 못 넘김). 목록이 「멈춤」 코드를 쓰는 중으로 보임 — 그 코드 합류는 `invite_inactive` | 만들기(`created_by_user_id` 로 지나감 · 책임자 = 만든 사람) · 합류 |
+
+  예전 결정 B 문단의 「매니저도 끄기 가능」은 고치기 1 A 로 바뀜 — 줄 수 있는 단계의 코드만. i35 ②: 책임자가 그 단계를 더는 못 주면 코드는 멈춤(합류 `invite_inactive`), 다시 켜면 켠 사람이 책임자.
+- **0103 적용 전 멈출 코드 점검(읽기만, 고치기 4 — pms-plan 판정).** 0103 은 기존 코드의 책임자를 `created_by_user_id` 로 채우고, 합류 때
+  책임자가 지금도 그 단계를 줄 수 있는지 본다(i35 ②) — 그래서 지금 켜진 코드 가운데 적용 순간 멈추는 코드가 있을 수 있다. 아래 select 하나로 미리 센다.
+  - 누가 · 언제: **pms-plan 이 운영 DB 에서 읽기 전용으로 두 번** — ① 푸시 허락을 묻기 전 ② 0103 적용 직전(SQL 편집기, 쓰기 없음).
+  - 무엇을: 켜져 있고 기한이 남은(또는 없는) 코드. 0101 · 0103 의 칸 · 함수 없이 돈다 — `created_by_user_id` · 지금 멤버십 · 단계 · `default_role` 의 기본 단계만 쓰고,
+    `tier_change_allowed` · `member_management_rank`(활성 운영자 = 어드민) 규칙을 SQL 로 풀어 썼다. 고용 형태 코드는 지금 운영에 없어 따지지 않는다.
+  - 출력: 회사별 · 이유별 개수와 코드 id 목록(코드 값은 내지 않음). 이유 `no_profile`(created_by 비었거나 프로필 없음) · `left_company`(그 회사 활성 멤버 아님) · `tier_short`(단계 부족).
+  - 멈출 코드가 있으면 **사용자가 고른다**: 그대로 둔다 / 적용 뒤 어드민이 다시 켠다(켠 사람이 책임자) / 새 코드를 발급한다. **운영 데이터를 미리 고치지 않는다.**
+  - 로컬 확인(2026-12-14): 같은 고정 데이터(멀쩡 2 · 매니저 책임자의 어드민 · 매니저 코드 · 스태프 책임자 · 정지 · 프로필 삭제 · 회사 밖 운영자 · 꺼짐 · 기한 지남)로
+    0103 전 · 뒤 모두 `left_company 2 · no_profile 1 · tier_short 3` — 0103 뒤 가입 RPC 를 코드마다 실제로 불러 `invite_inactive` 6건과 같은 코드. role-sim 「I」 멈춤 경우
+    (i35b · i35c · i35j = 단계 부족, i35m = 정지, i35o = 삭제, i35d = 멈추지 않음)와 같은 갈래.
+
+  ```sql
+  -- 0-J J5 ⑦ — 0103 적용 전 멈출 코드 점검(읽기만). 0101 · 0103 함수 · 칸 없이 돈다.
+  -- 대상: 켜져 있고 기한이 남았거나 없는 코드. 책임자 = 0103 이 채울 값(created_by_user_id).
+  -- 단계 판정 = tier_change_allowed(책임자 순위, 'staff', 코드 단계) 를 풀어 씀: 어드민은 전부, 매니저는 스태프 코드만, 그 밖은 없음.
+  -- 책임자 순위 = member_management_rank 를 풀어 씀: 그 회사 활성 멤버여야 하고, 활성 운영자면 어드민, 아니면 멤버 단계.
+  with codes as (
+    select ic.id, ic.organization_id, ic.created_by_user_id,
+           case ic.default_role::text
+             when 'owner' then 'admin' when 'senior_managing_director' then 'admin' when 'office_admin' then 'admin'
+             when 'cs_staff' then 'manager' when 'field_manager' then 'manager'
+             else 'staff' end as code_tier
+      from public.invite_codes ic
+     where ic.is_active
+       and (ic.expires_at is null or ic.expires_at >= now())
+  ),
+  judged as (
+    select c.id, c.organization_id, c.code_tier,
+           p.id is not null as has_profile,
+           m.user_id is not null as is_member,
+           case
+             when m.user_id is null then null
+             when exists (select 1 from public.platform_admins pa where pa.user_id = c.created_by_user_id and pa.is_active) then 'admin'
+             else coalesce(m.tier::text,
+                           case m.role::text
+                             when 'owner' then 'admin' when 'senior_managing_director' then 'admin' when 'office_admin' then 'admin'
+                             when 'cs_staff' then 'manager' when 'field_manager' then 'manager'
+                             else 'staff' end)
+           end as issuer_rank
+      from codes c
+      left join public.profiles p on p.id = c.created_by_user_id
+      left join lateral (
+        select mm.user_id, mm.tier, mm.role
+          from public.memberships mm
+         where mm.organization_id = c.organization_id
+           and mm.user_id = c.created_by_user_id
+           and mm.status = 'active'
+         limit 1
+      ) m on true
+  )
+  select organization_id,
+         reason,
+         count(*) as codes,
+         array_agg(id order by id) as code_ids
+    from (
+      select j.*,
+             case
+               when not j.has_profile then 'no_profile'        -- created_by 비었거나 프로필 없음
+               when not j.is_member then 'left_company'        -- 그 회사 활성 멤버 아님
+               when not (j.issuer_rank = 'admin' or (j.issuer_rank = 'manager' and j.code_tier = 'staff')) then 'tier_short'
+             end as reason
+        from judged j
+    ) r
+   where reason is not null
+   group by organization_id, reason
+   order by organization_id, reason;
+  ```
+- 되돌리기(사고 때만): **DB 먼저 → 앱**(17f 와 같은 순서 — 그 사이 창은 표 첫째 줄: 정의된 오류만 나고 합류는 된다. 앱을 먼저 되돌리면 둘째 줄 창 — 끄기 · 지우기가 막히고 멈춘 코드가 쓰는 중으로 보인다). `scripts/dev/0j-j5-rollback.sql` 맨 앞 「⑦」 블록(트리거 · RPC 2개 지움, 합류 함수는 0101 정의로, 칸 세 개(`tier` · `employment_type` · `issued_by_user_id`) 지움 — 그 사이 만든 코드는 역할 기본 단계로 합류, 고용 형태는 사라짐).
+
 ### teams 표 권한 — `202612220102_teams_grants.sql` (2026-12-13)
 
 - 2026-12-13 teams 권한 복구 — 운영 적용 끝 (202612220102 는 같은 내용, 다시 실행해도 같음)

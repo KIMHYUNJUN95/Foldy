@@ -5101,12 +5101,15 @@ export type Database = {
           created_at: string
           created_by_user_id: string | null
           default_role: Database["public"]["Enums"]["organization_role"]
+          employment_type: string | null
           expires_at: string
           id: string
           is_active: boolean
+          issued_by_user_id: string | null
           max_uses: number
           name: string
           organization_id: string
+          tier: Database["public"]["Enums"]["org_tier"] | null
           updated_at: string
           used_count: number
         }
@@ -5115,12 +5118,15 @@ export type Database = {
           created_at?: string
           created_by_user_id?: string | null
           default_role: Database["public"]["Enums"]["organization_role"]
+          employment_type?: string | null
           expires_at: string
           id?: string
           is_active?: boolean
+          issued_by_user_id?: string | null
           max_uses: number
           name: string
           organization_id: string
+          tier?: Database["public"]["Enums"]["org_tier"] | null
           updated_at?: string
           used_count?: number
         }
@@ -5129,12 +5135,15 @@ export type Database = {
           created_at?: string
           created_by_user_id?: string | null
           default_role?: Database["public"]["Enums"]["organization_role"]
+          employment_type?: string | null
           expires_at?: string
           id?: string
           is_active?: boolean
+          issued_by_user_id?: string | null
           max_uses?: number
           name?: string
           organization_id?: string
+          tier?: Database["public"]["Enums"]["org_tier"] | null
           updated_at?: string
           used_count?: number
         }
@@ -5142,6 +5151,13 @@ export type Database = {
           {
             foreignKeyName: "invite_codes_created_by_user_id_fkey"
             columns: ["created_by_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invite_codes_issued_by_user_id_fkey"
+            columns: ["issued_by_user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -9987,6 +10003,14 @@ export type Database = {
         Args: { p_role: Database["public"]["Enums"]["organization_role"] }
         Returns: Database["public"]["Enums"]["org_tier"]
       }
+      delete_invite_code: {
+        Args: {
+          p_actor_user_id: string
+          p_invite_code_id: string
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       delete_membership_atomic: {
         Args: { p_actor_user_id: string; p_delete_profile: boolean; p_membership_id: string }
         Returns: Json
@@ -10655,6 +10679,15 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      set_invite_code_active: {
+        Args: {
+          p_active: boolean
+          p_actor_user_id: string
+          p_invite_code_id: string
+          p_organization_id: string
+        }
+        Returns: Json
       }
       take_auth_attempt: {
         Args: {

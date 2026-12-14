@@ -262,6 +262,15 @@ Read / Create / Update / Delete (2026-11-11 사용자 관리 점검):
 - 만들기 · 끄기 · 켜기 · 삭제는 service role 서버 함수(`src/lib/invite-codes-server.ts`), 목록 · 개수 읽기도 service role
   (`/admin/users/invites` · `/mobile/users/invites` · `user-management-data.ts`). 코드는 가입 비밀값이라 읽기 정책도 두지 않는다.
 - 다시 켜기도 만들기와 같은 역할 확인(그 조직에서 줄 수 있는 기본 역할인가)을 거친다. 바뀐 줄이 없으면(없는 코드 · 다른 조직) 기록하지 않는다.
+- **0-J J5 ⑦ (2026-12-14, `202612220103_j5_invite_tier.sql`) — 단계로 판정:** 코드는 `tier`(+ 선택 `employment_type`)를 갖는다. 어드민 단계 = 세 단계 + 고용 형태,
+  매니저 단계 = 스태프만 · 고용 형태 없음, 스태프 = 못 만듦. 앱(`selectableInviteTiers` · `canSetInviteEmployment`, 그 회사 멤버십 단계)이 먼저 거르고,
+  DB 트리거 `invite_codes_tier_guard`(SECURITY DEFINER · `search_path = ''`, 실행 권한 회수)가 만들기 · 다시 켜기 · 단계/고용/역할 바꾸기를 하는 사람
+  (`foldy.invite_actor` → `auth.uid()` → 만들기만 `created_by_user_id`)으로 다시 본다 — 42501 `invite_tier_forbidden` · `invite_employment_admin_only` · `invite_actor_required`.
+  **고치기 1(2026-12-14)**: 만들기 · 고치기 · 지우기 **모두** 판정(끄기 · 횟수 · 기한 · 회사 옮기기 · 지우기도 줄 수 있는 단계의 코드만 — 바꾸기 전 · 뒤 둘 다), `used_count` 만 바뀌는 합류는 판정 안 함.
+  켜진 채로 남는 고용 형태 코드는 어드민만, 고용 형태를 넣기 · 바꾸기 · 빼기는 켜짐 · 꺼짐 상관없이 어드민만, 회사 옮기기 포함(고치기 4). 켜기 · 끄기 RPC `set_invite_code_active` · 지우기 RPC `delete_invite_code` — **service_role 만**(anon · authenticated 회수),
+  `{result: ok | forbidden | employment_admin_only | not_found | invalid}`. 목록은 서버가 단계로 거른다(`listInvitesForActor`, 코드 글자 안 나감).
+  **책임자 `issued_by_user_id`**: 트리거가 만들기 · 다시 켜기 · 회사 옮기기 때 하는 사람으로 채우고 다른 값은 무시(`created_by_user_id` 도 덮어쓰기 무시). 합류는 책임자가 지금도 그 단계(+ 고용 형태면 어드민)를
+  줄 수 있어야 한다(i35 ②, 예전 역할 코드 포함) — 아니면 `invite_inactive`. 가입 화면에는 i35 로 멈춘 코드도 다른 쓸 수 없는 코드와 같은 `invalid_invite` 문구로 보인다(2026-11-11 합치기 그대로). 고용 이력은 책임자 이름으로, 좁은 길 `foldy.employment_join` 으로만. 예전 코드(tier null)는 역할 기본 단계(결정 B).
 
 Use:
 

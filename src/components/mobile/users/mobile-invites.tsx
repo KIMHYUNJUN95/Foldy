@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronRight, CircleAlert, Copy, Ellipsis, RefreshCw } from "lucide-react";
 import { createMobileInviteCode, deleteMobileInviteCode, setMobileInviteActive } from "@/app/mobile/users/actions";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { SegmentedControl } from "@/components/shared/segmented-control";
+import type { OrgTier } from "@/config/capabilities";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
 import { countText } from "@/lib/count-text";
 import { haptic } from "@/lib/haptics";
 import { settleAction } from "@/lib/settle-action";
 import { getDictionary, type Locale } from "@/lib/i18n";
-import { splitInvitesByState } from "@/lib/invite-list";
+import { splitInvitesByState, type InviteState } from "@/lib/invite-list";
 import { buildInviteName, generateInviteCode } from "@/lib/invite-code-gen";
 import { dotDateKey } from "@/lib/users-display";
 import { MobileUsersHead } from "./mobile-users-head";
@@ -20,7 +22,7 @@ import "./mobile-users.css";
 
 /**
  * 모바일 사용자 관리 — 초대코드(2026-10-20, 시안 ⑪ ~ ⑬). 대시보드 「멤버 초대」 탭과 같은 서버 본체(`src/lib/invite-codes-server.ts`).
- * 위 「새 초대코드」: 역할만 고르면 코드 · 이름 · 기한 · 횟수는 자동(「세부 설정 바꾸기」로 덮어쓰기). 아래 코드 목록: 코드(고정폭) 한 줄 +
+ * 위 「새 초대코드」: 단계만 고르면(0-J J5 ⑦ — 역할 대신 단계, 고용 형태는 어드민만 · 기본 「나중에」) 코드 · 이름 · 기한 · 횟수는 자동(「세부 설정 바꾸기」로 덮어쓰기). 아래 코드 목록: 코드(고정폭) 한 줄 +
  * 복사(누르면 「✓ 복사됨」 1.5초) + 「⋯」(끄기 · 다시 켜기 · 삭제). 만든 직후 새 코드는 맨 위에 옅은 보라.
  */
 
@@ -29,11 +31,18 @@ export type MobileInviteRow = {
   code: string;
   name: string;
   organizationId: string;
-  role: string;
+  /** 코드의 실제 단계 — 예전 코드(tier 비어 있음)는 역할의 기본 단계(서버가 계산, 결정 B). */
+  tier: OrgTier;
+  /** 가입할 때 붙는 고용 형태 — null 이면 「나중에」. */
+  employmentType: "hourly" | "salaried" | null;
   used: number;
   max: number;
-  /** live · off · used · expired */
-  state: "live" | "off" | "used" | "expired";
+  /** live · off · stopped(책임자 권한 없음 — 서버 판정) · used · expired */
+  state: InviteState;
+  /** 지금 책임자(issued_by) 이름 — 없으면 null. */
+  issuerName: string | null;
+  /** 켜기 · 다시 켜기를 이 사람이 할 수 있나(고용 형태 코드는 어드민만, 서버 판정). */
+  canActivate: boolean;
   until: string;
   createdAt: string;
 };
@@ -50,7 +59,8 @@ function inviteError(code: string, dict: Dict) {
 export function MobileInvites({
   rows,
   organizations,
-  roles,
+  tiers,
+  canSetEmployment,
   today,
   defaultCode,
   defaultOrganizationId,
@@ -63,7 +73,10 @@ export function MobileInvites({
 }: {
   rows: MobileInviteRow[];
   organizations: MobileInviteOrg[];
-  roles: string[];
+  /** 고를 수 있는 단계(서버 판정 `selectableInviteTiers`) — 어드민은 셋, 매니저는 스태프만. */
+  tiers: OrgTier[];
+  /** 고용 형태를 정할 수 있나(어드민 단계만, 결정 5). */
+  canSetEmployment: boolean;
   today: string;
   defaultCode: string;
   /** 처음 고른 조직 — 서버가 지금 조직으로 정한다(pickDefaultInviteOrganization). */
@@ -81,16 +94,23 @@ export function MobileInvites({
   const dict = getDictionary(locale);
   const c = dict.admin.users.console;
   const settings = dict.admin.settings;
-  const roleLabel = (role: string) => (dict.roles as Record<string, string>)[role] ?? role;
+  const tierName = (value: OrgTier) => (value === "admin" ? c.wTierAdmin : value === "manager" ? c.wTierManager : c.wTierStaff);
+  const empName = (value: "hourly" | "salaried" | null) => (value === "hourly" ? c.empHourly : value === "salaried" ? c.empSalaried : c.wEmpLater);
+  const rowTierText = (row: MobileInviteRow) => (row.employmentType ? `${tierName(row.tier)} · ${empName(row.employmentType)}` : tierName(row.tier));
   const [pending, startTransition] = useTransition();
+  const tierLabelId = useId();
+  const empLabelId = useId();
+  const empValueId = useId();
   const [orgId, setOrgId] = useState(defaultOrganizationId);
-  const [role, setRole] = useState(roles[0] ?? "");
+  // 기본은 스태프(가장 흔한 초대) — 고를 수 있는 단계에 없으면 첫 칸.
+  const [tier, setTier] = useState<OrgTier | "">(tiers.includes("staff") ? "staff" : (tiers[0] ?? ""));
+  const [employment, setEmployment] = useState<"hourly" | "salaried" | null>(null);
   const [code, setCode] = useState(defaultCode);
   const [advanced, setAdvanced] = useState(false);
   const [name, setName] = useState("");
   const [expiresAt, setExpiresAt] = useState(defaultExpiresAt);
   const [maxUses, setMaxUses] = useState(String(defaultMaxUses));
-  const [sheet, setSheet] = useState<"role" | "org" | "date" | { more: MobileInviteRow } | { del: MobileInviteRow } | null>(null);
+  const [sheet, setSheet] = useState<"emp" | "org" | "date" | { more: MobileInviteRow } | { del: MobileInviteRow } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [freshId, setFreshId] = useState<string | null>(null);
   /** 지우는 중인 코드 — 서버를 기다리지 않고 줄이 바로 접힌다(줄 접힘 공용 `.row-collapse`). 실패하면 다시 펴진다. */
@@ -135,7 +155,8 @@ export function MobileInvites({
     startTransition(async () => {
       const settled = await settleAction(() => createMobileInviteCode({
         organizationId: orgId,
-        defaultRole: role,
+        tier,
+        employmentType: canSetEmployment ? employment : null,
         code,
         name: advanced ? name : "",
         expiresAt,
@@ -157,7 +178,8 @@ export function MobileInvites({
   }
 
   function toggle(row: MobileInviteRow) {
-    const active = row.state === "off";
+    // 꺼 둠 · 멈춤(책임자 권한 없음)은 켜기 = 내가 책임자가 되는 보증. 멈췄어도 내가 켤 수 없는 코드(고용 형태)는 끄기.
+    const active = (row.state === "off" || row.state === "stopped") && row.canActivate;
     startTransition(async () => {
       const settled = await settleAction(() => setMobileInviteActive({ inviteCodeId: row.id, organizationId: row.organizationId, active }));
       if (settled.thrown) return failed();
@@ -220,13 +242,41 @@ export function MobileInvites({
             </button>
           </div>
         ) : null}
-        <div className="muw-kv">
-          <span>{dict.admin.users.role}</span>
-          <button type="button" className="val" aria-haspopup="dialog" onClick={() => setSheet("role")}>
-            {roleLabel(role)}
-            <ChevronRight className="muw-chev" aria-hidden="true" />
-          </button>
+        {/* 단계 칸이 여럿이면 줄 아래 꽉 찬 폭으로 — en · ja 세 칸이 폰 한 줄 오른쪽에 들어가지 않는다. */}
+        <div className={tiers.length > 1 ? "muw-kv muw-kv--stack" : "muw-kv"}>
+          <span id={tierLabelId}>{c.colTier}</span>
+          {tiers.length > 1 ? (
+            <SegmentedControl
+              fullWidth
+              aria-labelledby={tierLabelId}
+              options={tiers.map((value) => ({ value, label: tierName(value) }))}
+              value={tier || null}
+              onChange={(value) => {
+                haptic("light");
+                setTier(value);
+              }}
+            />
+          ) : (
+            <b>{tier ? tierName(tier) : "—"}</b>
+          )}
         </div>
+        {canSetEmployment ? (
+          <div className="muw-kv">
+            <span id={empLabelId}>{c.colEmployment}</span>
+            <button
+              type="button"
+              className="val"
+              aria-haspopup="dialog"
+              aria-labelledby={`${empLabelId} ${empValueId}`}
+              onClick={() => setSheet("emp")}
+            >
+              <span id={empValueId} style={employment ? undefined : { color: "var(--muted-foreground)" }}>
+                {empName(employment)}
+              </span>
+              <ChevronRight className="muw-chev" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         <div className="muw-kv">
           <span>{c.mInvCode}</span>
           {advanced ? (
@@ -264,7 +314,7 @@ export function MobileInvites({
               className="muw-input"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={buildInviteName(settings.inviteAutoName, roleLabel(role), today)}
+              placeholder={buildInviteName(settings.inviteAutoName, tier ? tierName(tier) : "", today)}
               aria-label={c.mInvName}
               autoComplete="off"
             />
@@ -303,7 +353,7 @@ export function MobileInvites({
       <button type="button" className="muw-link" aria-expanded={advanced} onClick={() => setAdvanced((open) => !open)}>
         {advanced ? c.wInvAdvancedClose : c.wInvAdvanced}
       </button>
-      <button type="button" className="muw-btn is-pri" style={{ width: "100%", marginTop: 4 }} disabled={pending || !orgId || !role} onClick={create}>
+      <button type="button" className="muw-btn is-pri" style={{ width: "100%", marginTop: 4 }} disabled={pending || !orgId || !tier} onClick={create}>
         {c.wInvCreate}
       </button>
     </section>
@@ -320,7 +370,7 @@ export function MobileInvites({
             {row.name ? <span className="muw-rn">{row.name}</span> : null}
             <span className="muw-rm num">
               {c.mInvMeta
-                .replace("{role}", roleLabel(row.role))
+                .replace("{role}", rowTierText(row))
                 .replace("{used}", String(row.used))
                 .replace("{max}", String(row.max))
                 .replace("{until}", row.until)
@@ -392,15 +442,18 @@ export function MobileInvites({
         </>
       )}
 
-      {sheet === "role" || sheet === "org" ? (
-        <BottomSheet onClose={() => setSheet(null)} ariaLabel={sheet === "role" ? c.mInvRoleSheet : c.mInvOrg}>
+      {sheet === "emp" || sheet === "org" ? (
+        <BottomSheet onClose={() => setSheet(null)} ariaLabel={sheet === "emp" ? c.colEmployment : c.mInvOrg}>
           {({ close }) => (
             <div className="muw-sh">
-              <b>{sheet === "role" ? c.mInvRoleSheet : c.mInvOrg}</b>
+              <b>{sheet === "emp" ? c.colEmployment : c.mInvOrg}</b>
               <div className="muw-opts" role="radiogroup">
-                {(sheet === "role" ? roles.map((value) => ({ value, label: roleLabel(value) })) : organizations.map((item) => ({ value: item.id, label: item.name }))).map(
+                {(sheet === "emp"
+                  ? (["", "salaried", "hourly"] as const).map((value) => ({ value, label: empName(value || null) }))
+                  : organizations.map((item) => ({ value: item.id, label: item.name }))
+                ).map(
                   (option) => {
-                    const on = sheet === "role" ? option.value === role : option.value === orgId;
+                    const on = sheet === "emp" ? option.value === (employment ?? "") : option.value === orgId;
                     return (
                       <button
                         key={option.value}
@@ -410,7 +463,7 @@ export function MobileInvites({
                         className="muw-opt"
                         onClick={() => {
                           haptic("light");
-                          if (sheet === "role") setRole(option.value);
+                          if (sheet === "emp") setEmployment(option.value === "salaried" || option.value === "hourly" ? option.value : null);
                           else {
                             setOrgId(option.value);
                             setCode(generateInviteCode(organizations.find((item) => item.id === option.value)?.codeSource ?? ""));
@@ -446,8 +499,13 @@ export function MobileInvites({
           {({ close }) => (
             <div className="muw-sh">
               <span className="muw-mono" style={{ textAlign: "center", fontSize: 13, color: "#6f6c7c" }}>
-                {sheet.more.code} · {roleLabel(sheet.more.role)} · {sheet.more.used} / {sheet.more.max}
+                {sheet.more.code} · {rowTierText(sheet.more)} · {sheet.more.used} / {sheet.more.max}
               </span>
+              {sheet.more.issuerName || sheet.more.state === "stopped" ? (
+                <span style={{ textAlign: "center", fontSize: 13, color: sheet.more.state === "stopped" ? "#c5282e" : "#6f6c7c" }}>
+                  {sheet.more.state === "stopped" ? (sheet.more.canActivate ? c.wInvStoppedHint : c.wInvStoppedAdminHint) : c.wInvIssuer.replace("{name}", sheet.more.issuerName ?? "")}
+                </span>
+              ) : null}
               <button
                 type="button"
                 className="muw-btn is-soft"
@@ -458,7 +516,9 @@ export function MobileInvites({
                   toggle(sheet.more);
                 }}
               >
-                {sheet.more.state === "off" ? c.wInvTurnOn : c.wInvTurnOff}
+                {(sheet.more.state === "off" || sheet.more.state === "stopped") && sheet.more.canActivate
+                  ? c.wInvTurnOn
+                  : c.wInvTurnOff}
               </button>
               <button
                 type="button"

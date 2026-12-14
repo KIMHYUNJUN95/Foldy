@@ -227,3 +227,9 @@
 /* 알림 줄은 늘 마운트(role=status) — 비었을 땐 자리 · 색 없이(display:none 은 화면 읽기가 새 글을 놓칠 수 있어 쓰지 않는다). */
 .adm .usw-stale[data-empty] { margin: 0; padding: 0; background: none; }
 .adm .modal.usw-modal:focus { outline: none; }
+/* 0-J J5 ⑦ — 초대 단계 · 고용 형태 */
+.adm .usi-fd .seg--full { width: 100%; margin: 0; }
+.adm .usi-fd__v { display: flex; align-items: center; height: 48px; padding: 0 14px; border-radius: 12px; background: #f4f4f7; font-size: 15px; font-weight: 500; color: #16141f; }
+.adm .usi-emp { margin-left: 6px; font-size: 12px; color: #6b6878; }
+.adm .usi-issuer { display: block; margin-top: 2px; font-size: 12px; color: #6b6878; }
+.adm .usi-tr > span.usi-until.is-stopped { color: #c5282e; }

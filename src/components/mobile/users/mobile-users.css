@@ -302,3 +302,6 @@ html[data-pane] .muw-tpv-paneback:focus-visible { outline: 2px solid var(--prima
 .muw-tier-lock .tier-lock__link.is-invite { margin-inline-start: 0.3em; }
 /* 알림 줄은 늘 마운트(role=status) — 비었을 땐 자리 · 색 없이. */
 .muw-stale[data-empty] { margin: 0; padding: 0; background: none; }
+/* 0-J J5 ⑦ — 초대 단계: 이름은 위, 고르기는 아래 꽉 찬 폭(세 칸이 en · ja 폰에서도 들어가게) */
+.muw-kv--stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 4px; }
+.muw-kv.muw-kv--stack > span:first-child { width: auto; }

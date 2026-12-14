@@ -2,18 +2,15 @@ import { MobileInvites, type MobileInviteRow } from "@/components/mobile/users/m
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getDictionary } from "@/lib/i18n";
 import { inviteFormDefaults } from "@/lib/invite-code-gen";
-import { inviteDaysLeft, inviteDaysLeftText, inviteState } from "@/lib/invite-list";
+import { inviteDaysLeft, inviteDaysLeftText } from "@/lib/invite-list";
 import { dotDateOfIso } from "@/lib/users-display";
-import { listManageableOrganizations, selectableInviteRolesInOrg } from "@/lib/invite-codes-server";
+import { inviteFormOptionsInOrg, listInvitesForActor, listManageableOrganizations } from "@/lib/invite-codes-server";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { loadStaffDocumentRoster } from "@/lib/staff-documents/roster-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoToday } from "@/lib/tokyo-date";
-import type { Database } from "@/types/database";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { requireMobileUserManagement } from "../gate";
-
-type InviteCodeRow = Database["public"]["Tables"]["invite_codes"]["Row"];
 
 /** 렌더 밖에서 읽는 지금 시각 — 코드 상태(만료) 판정용. */
 function nowMs() {
@@ -38,36 +35,33 @@ export default async function MobileInvitesPage() {
   const organizationIds = organizations.map((organization) => organization.id);
   // 지금 세션 조직의 코드만 — 다른 조직 코드를 한 목록에 섞지 않는다(PMS 0-F, 17d).
   const sessionOrgId = sessionOrganizationId(session);
-  const [{ data: inviteData }, memberCountResult, navBadges] = await Promise.all([
+  const now = nowMs();
+  // 이 사람이 줄 수 있는 단계의 코드만 · 책임자 판정(멈춤) 포함 — 서버가 거른다(J5 ⑦ 고치기 1 A · i35 ②).
+  const [listRows, memberCountResult, navBadges] = await Promise.all([
     sessionOrgId && organizationIds.includes(sessionOrgId)
-      ? service
-          .from("invite_codes")
-          .select("id, code, name, organization_id, default_role, expires_at, max_uses, used_count, is_active, created_at")
-          .eq("organization_id", sessionOrgId)
-          .order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] }),
+      ? listInvitesForActor(session.user.id, sessionOrgId, now)
+      : Promise.resolve([]),
     service.from("memberships").select("id", { count: "exact", head: true }).eq("organization_id", session.organization.id),
     navBadgesPromise,
   ]);
-  const invites = (inviteData ?? []) as InviteCodeRow[];
   // 「서류」 탭(R4) — 권한이 있을 때만, 숫자는 서류 목록과 같은 기준.
   const docsCount = session.capabilities.includes("staff_documents.view")
     ? (await loadStaffDocumentRoster(session)).length
     : null;
 
   const today = tokyoToday();
-  const now = nowMs();
   // 날짜는 사용자 관리 전체가 한 모양 — 「2026.11.19」(src/lib/users-display.ts).
   const dayText = (iso: string) => dotDateOfIso(iso);
   // 초대 폼 처음 값(조직 = 지금 보고 있는 조직)은 PC 와 같은 함수(2026-11-19 — 예전엔 목록 첫 조직이었다).
   const formDefaults = inviteFormDefaults(organizations, session.organization.id, today);
-  const rows: MobileInviteRow[] = invites.map((invite) => {
-    const state = inviteState(invite, now);
+  const rows: MobileInviteRow[] = listRows.map(({ invite, tier, state, issuerName, canActivate }) => {
     const daysLeft = state === "live" ? inviteDaysLeft(invite.expires_at, today) : null;
     const until =
       state === "off"
         ? c.wInvOff
-        : state === "used"
+        : state === "stopped"
+          ? c.wInvStopped
+          : state === "used"
           ? c.wInvUsedUp
           : state === "expired"
             ? c.wInvExpired.replace("{date}", dayText(invite.expires_at as string))
@@ -79,31 +73,37 @@ export default async function MobileInvitesPage() {
       code: invite.code,
       name: invite.name,
       organizationId: invite.organization_id,
-      role: invite.default_role,
+      tier,
+      employmentType: invite.employment_type === "hourly" || invite.employment_type === "salaried" ? invite.employment_type : null,
       used: invite.used_count,
       max: invite.max_uses,
       state,
+      issuerName,
+      canActivate,
       until,
       createdAt: invite.created_at,
     };
   });
 
-  // 줄 수 있는 기본 역할 — 그 회사 멤버십 역할 · 단계로 서버 판정과 같은 함수(0-J J-D3).
-  const selectableRoles = await selectableInviteRolesInOrg(
+  // 고를 수 있는 단계 · 고용 형태 — 그 회사 멤버십 단계로 서버 판정과 같은 함수(0-J J5 ⑦, J-D3 · 결정 5).
+  const formOptions = await inviteFormOptionsInOrg(
     { userId: session.user.id, role: session.user.role, sessionOrganizationId: session.organization.id },
     session.organization.id,
   );
 
   return (
     <MobileShell activeItem="users" badges={navBadges} title={dict.admin.users.title}>
+      {/* 회사가 바뀌면 폼을 새로 — 고른 단계 · 고용 형태가 다른 회사 판정으로 남지 않게(J5 ⑦ D). */}
       <MobileInvites
+        key={session.organization.id}
         rows={rows}
         organizations={organizations.map((organization) => ({
           id: organization.id,
           name: organization.name,
           codeSource: organization.slug || organization.name,
         }))}
-        roles={selectableRoles}
+        tiers={formOptions.tiers}
+        canSetEmployment={formOptions.canSetEmployment}
         today={today}
         // 초대코드의 첫 랜덤값은 서버가 정한다 — 클라이언트 첫 렌더에서 뽑으면 SSR 결과와 어긋난다.
         defaultCode={formDefaults.code}

@@ -4,6 +4,9 @@ import "server-only";
 
 import type { OrganizationRole } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { defaultTierForRole, type OrgTier } from "@/config/capabilities";
+import { issuerCanStillIssue } from "@/lib/invite-list";
+import { readIssuerRanks } from "@/lib/invite-codes-server";
 
 export type InviteValidationResult =
   | { ok: true; organizationId: string; defaultRole: OrganizationRole }
@@ -25,6 +28,9 @@ export async function validateInviteCode(
     max_uses: number;
     used_count: number;
     is_active: boolean;
+    tier: OrgTier | null;
+    employment_type: string | null;
+    issued_by_user_id: string | null;
   };
 
   const service = getSupabaseServiceClient();
@@ -36,13 +42,8 @@ export async function validateInviteCode(
 
   if (error || !rawData) return { ok: false, error: "invalid" };
   const data = rawData as unknown as InviteRow;
-  if (!data.is_active) return { ok: false, error: "inactive" };
-  if (data.expires_at && new Date(data.expires_at) < new Date()) {
-    return { ok: false, error: "expired" };
-  }
-  if (data.max_uses !== null && data.used_count >= data.max_uses) {
-    return { ok: false, error: "maxed_out" };
-  }
+  // 판정 순서는 가입 RPC(202612220103 join_organization_with_invite_code)와 같다: 회사 → 꺼짐 → 책임자 → 기한 → 횟수.
+  // 화면에는 모두 같은 `invalid_invite` 문구로 보이지만(2026-11-11), 순서를 맞춰 두 판정이 어긋나지 않게 한다.
   // 정지 · 보관 조직의 코드는 쓸 수 없다(2026-11-11) — 가입 RPC 도 같은 확인을 한다(202611110003).
   const { data: org, error: orgError } = await service
     .from("organizations")
@@ -50,6 +51,21 @@ export async function validateInviteCode(
     .eq("id", data.organization_id)
     .maybeSingle();
   if (orgError || (org as { status: string } | null)?.status !== "active") return { ok: false, error: "invalid" };
+  if (!data.is_active) return { ok: false, error: "inactive" };
+  // 책임자(issued_by)가 지금도 이 단계 · 고용 형태를 줄 수 있어야 한다(0-J J5 ⑦ i35 ②) — 가입 RPC 가 같은 규칙으로 다시 막는다(invite_inactive).
+  // 칸이 없는 DB(0103 전 — 배포 창)에는 책임자 개념이 없다: 확인을 건너뛰어 예전 가입 RPC 로 합류가 계속 되게 한다(07 「J5 ⑦」 창 표).
+  if ("issued_by_user_id" in (rawData as object)) {
+    const tier = data.tier ?? defaultTierForRole(data.default_role as OrganizationRole);
+    const issuerRanks = data.issued_by_user_id ? await readIssuerRanks(data.organization_id, [data.issued_by_user_id]) : new Map();
+    const issuerRank = data.issued_by_user_id ? (issuerRanks.get(data.issued_by_user_id) ?? null) : null;
+    if (!issuerCanStillIssue(issuerRank, tier, data.employment_type)) return { ok: false, error: "inactive" };
+  }
+  if (data.expires_at && new Date(data.expires_at) < new Date()) {
+    return { ok: false, error: "expired" };
+  }
+  if (data.max_uses !== null && data.used_count >= data.max_uses) {
+    return { ok: false, error: "maxed_out" };
+  }
 
   return {
     ok: true,

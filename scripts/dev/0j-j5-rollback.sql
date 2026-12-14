@@ -1,6 +1,6 @@
 -- 0-J J5 (DB) 되돌리기 — **사고 때만**, 한 거래로 실행한 **뒤에** 앱을 이전 배포로 되돌린다(DB 먼저: 예전 앱 + J5 DB 는 고용 형태
 -- 지우기 · 닫기가 실패해 기간이 겹치는 줄이 남는다. J5 앱 + 예전 DB 는 RPC 가 없어 오류만 난다).
--- 202612220101_j5_tier_teams_targets.sql 이 더한 것을 지우고, 다시 쓴 함수 4개를 J5 전 정의로 돌린다:
+-- 202612220103(⑦ 초대 단계)을 먼저 되돌리고, 202612220101_j5_tier_teams_targets.sql 이 더한 것을 지우고, 다시 쓴 함수 4개를 J5 전 정의로 돌린다:
 --   is_announcement_target · announcements_sync_target(+ 트리거 열 목록) ← 202612170101(J4)
 --   memberships_default_team ← 202610230007(search_path = public, kind 의 가장 오래된 팀)
 --   apply_membership_change ← 202612140101(J3, 단계 규칙 검사 없음 · 'forbidden' 없음)
@@ -16,6 +16,175 @@
 
 begin;
 set local lock_timeout = '5s';
+
+-- ⑦ 초대코드 단계(202612220103) — 이것부터 되돌린다(J5 앱 전으로). 합류 함수는 J2 정의(202612130101 4a) 그대로.
+-- 사라지는 데이터: invite_codes.tier · employment_type · issued_by_user_id(⑦ 로 만든 코드는 역할(default_role)만 남아 그 역할의
+--   기본 단계로 합류, 책임자 확인 없음 — J5 전과 같다).
+-- 그대로 남는 데이터: ⑦ 코드로 합류한 사람의 단계 · 고용 형태 이력(쓴 사람 = 그때 책임자).
+drop trigger if exists invite_codes_tier_guard on public.invite_codes;
+drop function if exists public.invite_codes_tier_guard();
+drop function if exists public.set_invite_code_active(uuid, uuid, uuid, boolean);
+drop function if exists public.delete_invite_code(uuid, uuid, uuid);
+-- 고용 이력 판정은 202612220101 정의로(⑦ 의 합류 길 foldy.employment_join 을 뺀다). 아래 J5 본 블록이 다시 지운다.
+create or replace function public.employment_type_history_admin_only()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_actor uuid := coalesce(
+    nullif(current_setting('foldy.employment_actor', true), '')::uuid,
+    auth.uid()
+  );
+begin
+  -- Skips rows touched by another trigger (FK cascade on organization delete). Caveat: if a trigger that writes to
+  -- employment_type_history is ever added, its writes bypass this guard too.
+  if pg_trigger_depth() > 1 then
+    -- FK cascade (organization deleted) or a write made by another trigger
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if v_actor is not null and new.created_by_user_id is distinct from v_actor then
+      raise exception 'employment_type_admin_only' using errcode = '42501';
+    end if;
+    v_actor := coalesce(v_actor, new.created_by_user_id);
+  elsif v_actor is null then
+    raise exception 'employment_type_actor_required' using errcode = '42501';
+  end if;
+
+  if tg_op in ('UPDATE', 'DELETE')
+     and not public.can_change_employment_type(old.organization_id, v_actor) then
+    raise exception 'employment_type_admin_only' using errcode = '42501';
+  end if;
+  if tg_op in ('INSERT', 'UPDATE')
+     and not public.can_change_employment_type(new.organization_id, v_actor) then
+    raise exception 'employment_type_admin_only' using errcode = '42501';
+  end if;
+
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$function$;
+
+revoke all on function public.employment_type_history_admin_only() from public, anon, authenticated;
+create or replace function public.join_organization_with_invite_code(p_user_id uuid, p_code text)
+returns table(organization_id uuid, role public.organization_role, status text)
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  v_invite     public.invite_codes%rowtype;
+  v_membership public.memberships%rowtype;
+  v_org_status public.organization_status;
+  v_code       text := upper(trim(coalesce(p_code, '')));
+begin
+  if p_user_id is null then
+    raise exception 'missing_user' using errcode = 'P0001';
+  end if;
+
+  if auth.uid() is not null and auth.uid() <> p_user_id then
+    raise exception 'forbidden' using errcode = 'P0001';
+  end if;
+
+  if v_code = '' then
+    raise exception 'missing_invite' using errcode = 'P0001';
+  end if;
+
+  select ic.*
+    into v_invite
+    from public.invite_codes ic
+   where ic.code = v_code
+   for update;
+
+  if not found then
+    raise exception 'invalid_invite' using errcode = 'P0001';
+  end if;
+
+  select o.status into v_org_status from public.organizations o where o.id = v_invite.organization_id;
+  if v_org_status is distinct from 'active'::public.organization_status then
+    raise exception 'invalid_invite' using errcode = 'P0001';
+  end if;
+
+  if not v_invite.is_active then
+    raise exception 'invite_inactive' using errcode = 'P0001';
+  end if;
+
+  if v_invite.expires_at is not null and v_invite.expires_at < now() then
+    raise exception 'invite_expired' using errcode = 'P0001';
+  end if;
+
+  select m.*
+    into v_membership
+    from public.memberships m
+   where m.organization_id = v_invite.organization_id
+     and m.user_id = p_user_id
+   for update;
+
+  if found then
+    if v_membership.status = 'active' then
+      return query
+      select v_membership.organization_id, v_membership.role, v_membership.status::text;
+      return;
+    end if;
+
+    if v_membership.status in ('suspended', 'removed') then
+      raise exception 'membership_blocked' using errcode = 'P0001';
+    end if;
+
+    -- 'invited': same rules as a new join (the code's role and use count)
+    if v_invite.used_count >= v_invite.max_uses then
+      raise exception 'invite_maxed' using errcode = 'P0001';
+    end if;
+
+    update public.memberships m
+       set status    = 'active',
+           role      = v_invite.default_role,
+           tier      = case
+                         when m.role is distinct from v_invite.default_role or m.tier is null
+                           then public.default_tier_for_role(v_invite.default_role)
+                         else m.tier
+                       end,
+           joined_at = coalesce(m.joined_at, now())
+     where m.id = v_membership.id
+     returning m.* into v_membership;
+
+    update public.invite_codes ic
+       set used_count = ic.used_count + 1
+     where ic.id = v_invite.id;
+
+    return query
+    select v_membership.organization_id, v_membership.role, v_membership.status::text;
+    return;
+  end if;
+
+  if v_invite.used_count >= v_invite.max_uses then
+    raise exception 'invite_maxed' using errcode = 'P0001';
+  end if;
+
+  insert into public.memberships (
+    organization_id, user_id, role, tier, status, joined_at
+  )
+  values (
+    v_invite.organization_id, p_user_id,
+    v_invite.default_role, public.default_tier_for_role(v_invite.default_role), 'active', now()
+  )
+  returning * into v_membership;
+
+  update public.invite_codes ic
+     set used_count = ic.used_count + 1
+   where ic.id = v_invite.id;
+
+  return query
+  select v_membership.organization_id, v_membership.role, v_membership.status::text;
+end;
+$function$;
+alter table public.invite_codes drop constraint if exists invite_codes_employment_type_check;
+drop index if exists public.invite_codes_issued_by_user_id_idx;
+alter table public.invite_codes drop constraint if exists invite_codes_issued_by_user_id_fkey;
+alter table public.invite_codes
+  drop column if exists issued_by_user_id, drop column if exists employment_type, drop column if exists tier;
 
 drop trigger if exists platform_admins_keep_real_admin on public.platform_admins;
 drop function if exists public.platform_admins_keep_real_admin();

@@ -46,7 +46,7 @@ const ALLOWED: Record<string, number> = {
   "src/actions/users.ts": 1,
   "src/lib/admin-linen-returns.ts": 1,
   "src/lib/linen-returns.ts": 1,
-  "src/lib/invite-codes-server.ts": 2,
+  "src/lib/invite-codes-server.ts": 1,
   // hasAnyRole 정의 + 안쪽 includes — 부르는 곳 없음(새로 부르면 이 수가 늘어 깨진다)
   "src/lib/admin-session.ts": 2,
   // 프로젝트 · 할 일의 owner/member — 조직 역할이 아님

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { buildInviteName, generateInviteCode } from "@/lib/invite-code-gen";
 import { dotDateKey } from "@/lib/users-display";
 import { countText } from "@/lib/count-text";
@@ -18,7 +19,14 @@ export type InviteCreateOrganization = {
 
 export type InviteCreateFormCopy = {
   organization: string;
-  role: string;
+  /** 「단계」 */
+  tier: string;
+  /** 「고용 형태」 */
+  employment: string;
+  /** 「나중에 정하기」 */
+  employmentLater: string;
+  employmentHourly: string;
+  employmentSalaried: string;
   autoHint?: string;
   advanced: string;
   regenerate: string;
@@ -43,7 +51,10 @@ type InviteCreateFormProps = {
   /** 서버가 결과를 돌려준다(2026-11-11) — 성공일 때만 폼을 비운다. 배너는 예전처럼 주소 쿼리(`?created=1` · `?error=키`)로 띄운다. */
   action: (formData: FormData) => Promise<{ ok: true } | { ok: false; error: string }>;
   organizations: InviteCreateOrganization[];
-  roles: { value: string; label: string }[];
+  /** 고를 수 있는 단계(서버 판정, 0-J J5 ⑦) — 어드민은 셋, 매니저는 스태프만. */
+  tiers: { value: "admin" | "manager" | "staff"; label: string }[];
+  /** 고용 형태를 정할 수 있나(어드민 단계만, 결정 5). 아니면 칸을 숨기고 늘 「나중에」(빈 값)로 보낸다. */
+  canSetEmployment: boolean;
   /** 도쿄 기준 오늘 (YYYY-MM-DD) — 기본 이름의 날짜와 만료일 하한. */
   today: string;
   /** 서버에서 계산한 기본 만료일. 랜덤이 아니라 하이드레이션 문제는 없다. */
@@ -65,12 +76,13 @@ type InviteCreateFormProps = {
  *
  * 예전에는 6개 항목을 전부 손으로 채워야 했고, 그래서 조직에는 파트타임용 코드 하나만 만들어져
  * 있었다 — 사무직으로 초대하려면 매번 이름/코드/만료일/횟수를 새로 짜야 했기 때문이다. 이제
- * **조직과 역할만** 고르면 나머지는 자동으로 채워지고, 필요할 때만 "세부 설정"을 펼쳐 덮어쓴다.
+ * **조직과 단계만**(0-J J5 ⑦ — 역할 대신 단계, 고용 형태는 어드민만 · 기본 「나중에」) 고르면 나머지는 자동으로 채워지고, 필요할 때만 "세부 설정"을 펼쳐 덮어쓴다.
  */
 export function InviteCreateForm({
   action,
   organizations,
-  roles,
+  tiers,
+  canSetEmployment,
   today,
   defaultExpiresAt,
   defaultCode,
@@ -79,20 +91,23 @@ export function InviteCreateForm({
   localeTag,
   copy,
 }: InviteCreateFormProps & { copy: InviteCreateFormCopy }) {
+  const tierLabelId = useId();
   const [organizationId, setOrganizationId] = useState(defaultOrganizationId);
-  const [role, setRole] = useState(roles[0]?.value ?? "");
+  // 기본은 스태프(가장 흔한 초대) — 고를 수 있는 단계에 없으면 첫 칸.
+  const [tier, setTier] = useState(tiers.some((option) => option.value === "staff") ? "staff" : (tiers[0]?.value ?? ""));
+  const [employment, setEmployment] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const [code, setCode] = useState(defaultCode);
   const [expiresAt, setExpiresAt] = useState(defaultExpiresAt);
   const [maxUses, setMaxUses] = useState(String(defaultMaxUses));
 
-  // 이름은 사용자가 직접 건드리기 전까지 역할 선택을 따라간다. 한 번이라도 입력하면 그 값을 지킨다.
+  // 이름은 사용자가 직접 건드리기 전까지 단계 선택을 따라간다. 한 번이라도 입력하면 그 값을 지킨다.
   const [nameTouched, setNameTouched] = useState(false);
   const [name, setName] = useState("");
 
-  const roleLabel = roles.find((option) => option.value === role)?.label ?? "";
-  const autoName = buildInviteName(copy.autoName, roleLabel, today);
+  const tierLabel = tiers.find((option) => option.value === tier)?.label ?? "";
+  const autoName = buildInviteName(copy.autoName, tierLabel, today);
   const nameValue = nameTouched ? name : autoName;
 
   function regenerateCode(nextOrganizationId = organizationId) {
@@ -159,11 +174,38 @@ export function InviteCreateForm({
       </div>
       ) : null}
 
-      <input type="hidden" name="defaultRole" value={role} />
+      <input type="hidden" name="tier" value={tier} />
       <div className="usi-fd">
-        <span className="usi-fd__l" aria-hidden="true">{copy.role}</span>
-        <AdmDropdown options={roles} value={role} onChange={setRole} placeholder={copy.role} ariaLabel={copy.role} />
+        <span className="usi-fd__l" id={tierLabelId}>{copy.tier}</span>
+        {tiers.length > 1 ? (
+          <SegmentedControl
+            fullWidth
+            aria-labelledby={tierLabelId}
+            options={tiers}
+            value={(tier || null) as (typeof tiers)[number]["value"] | null}
+            onChange={setTier}
+          />
+        ) : (
+          <b className="usi-fd__v">{tierLabel || "—"}</b>
+        )}
       </div>
+      <input type="hidden" name="employmentType" value={canSetEmployment ? employment : ""} />
+      {canSetEmployment ? (
+        <div className="usi-fd">
+          <span className="usi-fd__l" aria-hidden="true">{copy.employment}</span>
+          <AdmDropdown
+            options={[
+              { value: "", label: copy.employmentLater },
+              { value: "salaried", label: copy.employmentSalaried },
+              { value: "hourly", label: copy.employmentHourly },
+            ]}
+            value={employment}
+            onChange={setEmployment}
+            placeholder={copy.employmentLater}
+            ariaLabel={copy.employment}
+          />
+        </div>
+      ) : null}
 
       {advancedOpen ? (
         <div className="usi-form" style={{ paddingTop: 12, borderTop: "1px solid #f1f1f4" }}>

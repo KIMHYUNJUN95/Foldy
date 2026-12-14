@@ -6,6 +6,8 @@
 -- 회사 X(팀은 첫 멤버가 들어올 때 트리거가 만든다 = 새 회사 길): adm · adm2(어드민) · mgr(매니저) · st · st2(스태프) · op(어드민 단계 + 활성 운영자)
 --   + 사용자 팀 custom(현장 종류). 회사 Y: y_adm(실제 어드민 혼자). 회사 Z: outsider(다른 회사 어드민). 회사 E: 빈 회사(팀 · 멤버 없음).
 --   E 절 앞에서 더함: sus(X 의 정지된 어드민 단계) · op_out(어느 회사 멤버도 아닌 활성 운영자).
+--   I 절(J5 ⑦ 초대 단계, 202612220103 적용 뒤): j1~j9 = 아직 어느 회사에도 없는 사람(초대로 합류). iss · del = I 절에서 X 어드민으로
+--   넣는 책임자(멈춤 · 삭제 확인용 — 앞 절 수에 안 들어가게 I 절에서 넣는다).
 -- 동시에 단계를 바꿀 때의 잠금 순서는 이 파일(한 세션 · 끝에 rollback)로는 못 본다 → scripts/dev/0j-j5-race-check.sh.
 -- 사람마다 request.jwt.claims(sub, role authenticated) + set local role authenticated 로 부른다(anon · service_role 칸은 그 역할로).
 
@@ -18,7 +20,7 @@ create temp table j5_want (case_id text primary key, want text, note text);
 grant all on j5_people, j5_org, j5_result, j5_want to authenticated, anon, service_role;
 
 insert into j5_people (slot, user_id)
-select s, gen_random_uuid() from unnest(array['adm', 'adm2', 'mgr', 'st', 'st2', 'op', 'y_adm', 'outsider', 'e_adm', 'sus', 'op_out']) as s;
+select s, gen_random_uuid() from unnest(array['adm', 'adm2', 'mgr', 'st', 'st2', 'op', 'y_adm', 'outsider', 'e_adm', 'sus', 'op_out', 'j1', 'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'iss', 'del']) as s;
 
 insert into auth.users (id, aud, role, email)
 select user_id, 'authenticated', 'authenticated', 'j5-sim-' || slot || '-' || substr(user_id::text, 1, 8) || '@example.invalid'
@@ -513,6 +515,307 @@ select pg_temp.j5_val('e17_org_delete_cascade', null, 'postgres', format(
 insert into j5_want values ('e17_org_delete_cascade', '1', '회사 지우기 cascade 는 트리거에 안 막힘');
 insert into j5_result select 'e17b_rows_left', count(*)::text from public.employment_type_history where organization_id = pg_temp.org('Y');
 insert into j5_want values ('e17b_rows_left', '0', '이력도 함께 지워짐');
+
+-- ── I. 초대코드 단계(J5 ⑦ · 202612220103) — 만들기 · 다시 켜기 · 합류 ─────────────────────────────
+-- 앞 절(T · M · R)이 바꾼 단계를 처음대로 되돌린다: adm2 어드민 · st 스태프 · op 어드민 + 활성 운영자.
+update public.memberships set tier = 'admin' where id in (pg_temp.mid('adm2'), pg_temp.mid('op'));
+update public.memberships set tier = 'staff', role = 'staff' where id = pg_temp.mid('st');
+update public.platform_admins set is_active = true where user_id = pg_temp.uid('op');
+-- 만들기 = 서버(service_role)가 created_by_user_id 를 세션 사람으로 넣는 길. 결과 = tier:employment_type.
+create function pg_temp.inv_ins(p_actor text, p_org text, p_code text, p_tier text, p_role text, p_emp text, p_active boolean default true)
+returns text language sql as $f$
+  select format(
+    'insert into public.invite_codes (organization_id, code, name, default_role, tier, employment_type, expires_at, max_uses, is_active, created_by_user_id) values (%L, %L, ''j5 inv'', %L::public.organization_role, %s, %s, now() + interval ''1 day'', 5, %L, %s) returning coalesce(tier::text, ''-'') || '':'' || coalesce(employment_type, ''-'')',
+    pg_temp.org(p_org), p_code, p_role,
+    case when p_tier is null then 'null' else quote_literal(p_tier) || '::public.org_tier' end,
+    case when p_emp is null then 'null' else quote_literal(p_emp) end,
+    p_active,
+    case when p_actor is null then 'null' else quote_literal(pg_temp.uid(p_actor)) || '::uuid' end)
+$f$;
+create function pg_temp.inv_id(p_code text) returns uuid language sql stable as
+  $f$ select id from public.invite_codes where code = p_code $f$;
+create function pg_temp.inv_act(p_actor text, p_code text, p_org text, p_active boolean) returns text language sql as $f$
+  select format('select public.set_invite_code_active(%L::uuid, %L::uuid, %L::uuid, %L) ->> ''result''',
+    pg_temp.uid(p_actor), pg_temp.inv_id(p_code), pg_temp.org(p_org), p_active)
+$f$;
+create function pg_temp.inv_join(p_slot text, p_code text) returns text language sql as $f$
+  select format('select j.role::text || '':'' || j.status from public.join_organization_with_invite_code(%L::uuid, %L) j',
+    pg_temp.uid(p_slot), p_code)
+$f$;
+
+select pg_temp.j5_val('i01_adm_admin_salaried', null, 'service_role', pg_temp.inv_ins('adm', 'X', 'J5I-ADM-1', 'admin', 'office_admin', 'salaried'));
+insert into j5_want values ('i01_adm_admin_salaried', 'admin:salaried', '어드민: 어드민 단계 + 고용 형태');
+select pg_temp.j5_val('i02_mgr_staff', null, 'service_role', pg_temp.inv_ins('mgr', 'X', 'J5I-MGR-1', 'staff', 'staff', null));
+insert into j5_want values ('i02_mgr_staff', 'staff:-', '매니저: 스태프만(E3)');
+select pg_temp.j5_val('i03_mgr_manager', null, 'service_role', pg_temp.inv_ins('mgr', 'X', 'J5I-MGR-2', 'manager', 'field_manager', null));
+insert into j5_want values ('i03_mgr_manager', '42501 invite_tier_forbidden', '매니저가 매니저 단계 → 거부');
+select pg_temp.j5_val('i04_mgr_admin', null, 'service_role', pg_temp.inv_ins('mgr', 'X', 'J5I-MGR-3', 'admin', 'office_admin', null));
+insert into j5_want values ('i04_mgr_admin', '42501 invite_tier_forbidden', '매니저가 어드민 단계 → 거부');
+select pg_temp.j5_val('i05_mgr_staff_emp', null, 'service_role', pg_temp.inv_ins('mgr', 'X', 'J5I-MGR-4', 'staff', 'part_time_staff', 'hourly'));
+insert into j5_want values ('i05_mgr_staff_emp', '42501 invite_employment_admin_only', '고용 형태는 어드민만(결정 5)');
+select pg_temp.j5_val('i06_mgr_old_role_admin', null, 'service_role', pg_temp.inv_ins('mgr', 'X', 'J5I-MGR-5', null, 'office_admin', null));
+insert into j5_want values ('i06_mgr_old_role_admin', '42501 invite_tier_forbidden', 'tier 없이 어드민 역할 → 역할 기본 단계로 판정');
+select pg_temp.j5_val('i07_st_staff', null, 'service_role', pg_temp.inv_ins('st', 'X', 'J5I-ST-1', 'staff', 'staff', null));
+insert into j5_want values ('i07_st_staff', '42501 invite_tier_forbidden', '스태프는 못 만듦');
+select pg_temp.j5_val('i08_outsider', null, 'service_role', pg_temp.inv_ins('outsider', 'X', 'J5I-OUT-1', 'staff', 'staff', null));
+insert into j5_want values ('i08_outsider', '42501 invite_tier_forbidden', '다른 회사 어드민 → 거부');
+select pg_temp.j5_val('i09_suspended', null, 'service_role', pg_temp.inv_ins('sus', 'X', 'J5I-SUS-1', 'staff', 'staff', null));
+insert into j5_want values ('i09_suspended', '42501 invite_tier_forbidden', '정지된 어드민 → 거부');
+select pg_temp.j5_val('i10_op_member', null, 'service_role', pg_temp.inv_ins('op', 'X', 'J5I-OP-1', 'admin', 'office_admin', 'hourly'));
+insert into j5_want values ('i10_op_member', 'admin:hourly', '그 회사 멤버인 운영자 = 어드민');
+select pg_temp.j5_val('i11_op_not_member', null, 'service_role', pg_temp.inv_ins('op_out', 'X', 'J5I-OP-2', 'staff', 'staff', null));
+insert into j5_want values ('i11_op_not_member', '42501 invite_tier_forbidden', '회사 밖 운영자 → 거부');
+select pg_temp.j5_val('i12_no_actor', null, 'service_role', pg_temp.inv_ins(null, 'X', 'J5I-NA-1', 'staff', 'staff', null));
+insert into j5_want values ('i12_no_actor', '42501 invite_actor_required', '만든 사람 없이 → 거부');
+select pg_temp.j5_val('i13_jwt_insert', 'adm', 'authenticated', pg_temp.inv_ins('adm', 'X', 'J5I-JWT-1', 'staff', 'staff', null));
+insert into j5_want values ('i13_jwt_insert', '42501 permission denied for table invite_codes', '로그인 사용자 직접 쓰기 없음');
+select pg_temp.j5_val('i14_anon_insert', null, 'anon', pg_temp.inv_ins('adm', 'X', 'J5I-ANON-1', 'staff', 'staff', null));
+insert into j5_want values ('i14_anon_insert', '42501 permission denied for table invite_codes', 'anon 쓰기 없음');
+select pg_temp.j5_val('i15_forged_actor', 'mgr', 'postgres_as', pg_temp.inv_ins('adm', 'X', 'J5I-FORGE-1', 'admin', 'office_admin', null));
+insert into j5_want values ('i15_forged_actor', '42501 invite_tier_forbidden', 'JWT(mgr) 와 다른 created_by(adm) → 거부');
+
+-- 예전 코드(J5 ⑦ 전 — tier · 고용 형태 없음): adm 이 만든 꺼진 「오피스 관리자」 · 꺼진 「아르바이트」 코드.
+insert into public.invite_codes (organization_id, code, name, default_role, expires_at, max_uses, is_active, created_by_user_id)
+values (pg_temp.org('X'), 'J5I-OLD-ADM', 'old', 'office_admin', now() + interval '1 day', 5, false, pg_temp.uid('adm')),
+       (pg_temp.org('X'), 'J5I-OLD-PT', 'old', 'part_time_staff', now() + interval '1 day', 5, true, pg_temp.uid('adm')),
+       (pg_temp.org('X'), 'J5I-EMP-OFF', 'emp', 'part_time_staff', now() + interval '1 day', 5, false, pg_temp.uid('adm'));
+select set_config('foldy.invite_actor', pg_temp.uid('adm')::text, true);
+update public.invite_codes set tier = 'staff', employment_type = 'hourly' where code = 'J5I-EMP-OFF';
+select set_config('foldy.invite_actor', '', true);
+
+select pg_temp.j5_val('i16_mgr_reenable_old_admin', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-OLD-ADM', 'X', true));
+insert into j5_want values ('i16_mgr_reenable_old_admin', 'forbidden', '예전 코드도 지금 규칙(역할 기본 단계 = 어드민)');
+select pg_temp.j5_val('i17_adm_reenable_old_admin', null, 'service_role', pg_temp.inv_act('adm', 'J5I-OLD-ADM', 'X', true));
+insert into j5_want values ('i17_adm_reenable_old_admin', 'ok', '어드민은 다시 켬');
+select pg_temp.j5_val('i18_mgr_disable_admin', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-OLD-ADM', 'X', false));
+insert into j5_want values ('i18_mgr_disable_admin', 'forbidden', '끄기도 줄 수 있는 단계만(고치기 1 A)');
+select pg_temp.j5_val('i19_mgr_reenable_emp', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-EMP-OFF', 'X', true));
+insert into j5_want values ('i19_mgr_reenable_emp', 'employment_admin_only', '고용 형태 든 스태프 코드는 매니저가 못 켬 — 따로 오류');
+select pg_temp.j5_val('i20a_mgr_disable_own_staff', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-MGR-1', 'X', false));
+insert into j5_want values ('i20a_mgr_disable_own_staff', 'ok', '매니저: 스태프 코드 끄기');
+select pg_temp.j5_val('i20b_mgr_reenable_own_staff', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-MGR-1', 'X', true));
+insert into j5_want values ('i20b_mgr_reenable_own_staff', 'ok', '매니저: 스태프 코드 다시 켜기');
+select pg_temp.j5_val('i21_st_reenable', null, 'service_role', pg_temp.inv_act('st', 'J5I-EMP-OFF', 'X', true));
+insert into j5_want values ('i21_st_reenable', 'forbidden', '스태프는 못 켬');
+select pg_temp.j5_val('i22_other_org_scope', null, 'service_role', pg_temp.inv_act('outsider', 'J5I-OLD-ADM', 'Z', true));
+insert into j5_want values ('i22_other_org_scope', 'not_found', '다른 회사 범위로는 그 코드가 안 잡힘');
+select pg_temp.j5_val('i23_outsider_x', null, 'service_role', pg_temp.inv_act('outsider', 'J5I-OLD-ADM', 'X', true));
+insert into j5_want values ('i23_outsider_x', 'forbidden', '다른 회사 어드민이 X 코드 켜기 → 거부');
+select pg_temp.j5_val('i24_jwt_rpc', 'adm', 'authenticated', pg_temp.inv_act('adm', 'J5I-OLD-ADM', 'X', true));
+insert into j5_want values ('i24_jwt_rpc', '42501 permission denied for function set_invite_code_active', 'RPC 는 서버 키만');
+select pg_temp.j5_val('i25_anon_rpc', null, 'anon', pg_temp.inv_act('adm', 'J5I-OLD-ADM', 'X', true));
+insert into j5_want values ('i25_anon_rpc', '42501 permission denied for function set_invite_code_active', 'anon RPC 없음');
+select pg_temp.j5_val('i26_service_update_no_actor', null, 'service_role', format(
+  'update public.invite_codes set is_active = true where id = %L returning code', pg_temp.inv_id('J5I-EMP-OFF')));
+insert into j5_want values ('i26_service_update_no_actor', '42501 invite_actor_required', '서버 키 직접 켜기도 하는 사람 필요');
+select pg_temp.j5_val('i27_service_disable_no_actor', null, 'service_role', format(
+  'update public.invite_codes set is_active = false where id = %L returning code', pg_temp.inv_id('J5I-MGR-1')));
+insert into j5_want values ('i27_service_disable_no_actor', '42501 invite_actor_required', '끄기도 하는 사람 필요');
+select pg_temp.j5_val('i27b_mgr_disable_staff', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-MGR-1', 'X', false));
+insert into j5_want values ('i27b_mgr_disable_staff', 'ok', '매니저가 스태프 코드 끄기');
+select pg_temp.j5_val('i28_mgr_change_tier', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set tier = ''admin'' where id = %L returning code', pg_temp.inv_id('J5I-OLD-PT')));
+insert into j5_want values ('i28_mgr_change_tier', '42501 invite_tier_forbidden', '표 권한을 건너뛰어도 매니저가 켜진 코드를 어드민 단계로 못 바꿈');
+
+-- 합류(서버 키 · onboarding 길)
+select pg_temp.j5_val('i30_join_admin_salaried', null, 'service_role', pg_temp.inv_join('j1', 'J5I-ADM-1'));
+insert into j5_want values ('i30_join_admin_salaried', 'office_admin:active', '어드민 코드로 합류');
+insert into j5_result
+select 'i31_join_tier_emp', m.tier::text || ':' || coalesce(h.employment_type, '-') || ':' || coalesce((h.created_by_user_id = pg_temp.uid('adm'))::text, '-')
+       || ':' || coalesce((h.effective_from = (now() at time zone 'Asia/Tokyo')::date)::text, '-')
+from public.memberships m
+left join public.employment_type_history h on h.organization_id = m.organization_id and h.user_id = m.user_id
+where m.organization_id = pg_temp.org('X') and m.user_id = pg_temp.uid('j1');
+insert into j5_want values ('i31_join_tier_emp', 'admin:salaried:true:true', '단계 · 고용 형태(만든 사람 이름 · 회사 시간대 오늘)');
+select pg_temp.j5_val('i32_join_old_code', null, 'service_role', pg_temp.inv_join('j2', 'J5I-OLD-PT'));
+insert into j5_want values ('i32_join_old_code', 'part_time_staff:active', '예전 코드는 그대로 쓰임(결정 B)');
+insert into j5_result
+select 'i33_old_code_tier', m.tier::text || ':' || (select count(*) from public.employment_type_history h where h.organization_id = m.organization_id and h.user_id = m.user_id)
+from public.memberships m where m.organization_id = pg_temp.org('X') and m.user_id = pg_temp.uid('j2');
+insert into j5_want values ('i33_old_code_tier', 'staff:0', '역할 기본 단계 · 이력 없음');
+-- adm2 가 고용 형태 든 코드를 만든 뒤 매니저로 내려가면 → 책임자가 더는 줄 수 없어 멈춤(i35 = ②)
+select pg_temp.j5_val('i34_adm2_code', null, 'service_role', pg_temp.inv_ins('adm2', 'X', 'J5I-ADM2-1', 'staff', 'part_time_staff', 'hourly'));
+insert into j5_want values ('i34_adm2_code', 'staff:hourly', 'adm2(어드민) 코드');
+select pg_temp.j5_val('i34b_adm2_admin_code', null, 'service_role', pg_temp.inv_ins('adm2', 'X', 'J5I-ADM2-A', 'admin', 'office_admin', null));
+insert into j5_want values ('i34b_adm2_admin_code', 'admin:-', 'adm2(어드민) 어드민 코드');
+select pg_temp.j5_val('i34c_adm2_staff_code', null, 'service_role', pg_temp.inv_ins('adm2', 'X', 'J5I-ADM2-S', 'staff', 'staff', null));
+insert into j5_want values ('i34c_adm2_staff_code', 'staff:-', 'adm2(어드민) 스태프 코드(고용 형태 없음)');
+insert into public.invite_codes (organization_id, code, name, default_role, expires_at, max_uses, is_active, created_by_user_id)
+values (pg_temp.org('X'), 'J5I-ADM2-OLD', 'old', 'office_admin', now() + interval '1 day', 5, true, pg_temp.uid('adm2'));
+update public.memberships set tier = 'manager' where id = pg_temp.mid('adm2');
+select pg_temp.j5_val('i35_join_issuer_demoted_emp', null, 'service_role', pg_temp.inv_join('j3', 'J5I-ADM2-1'));
+insert into j5_want values ('i35_join_issuer_demoted_emp', 'P0001 invite_inactive', '② 책임자(매니저)가 고용 형태를 줄 수 없음 → 멈춤');
+insert into j5_result
+select 'i36_no_member_no_hist', (select count(*) from public.memberships where organization_id = pg_temp.org('X') and user_id = pg_temp.uid('j3'))
+       || ':' || (select count(*) from public.employment_type_history where organization_id = pg_temp.org('X') and user_id = pg_temp.uid('j3'));
+insert into j5_want values ('i36_no_member_no_hist', '0:0', '거절이면 멤버십 · 이력 모두 없음');
+select pg_temp.j5_val('i35b_join_issuer_demoted_admin', null, 'service_role', pg_temp.inv_join('j3', 'J5I-ADM2-A'));
+insert into j5_want values ('i35b_join_issuer_demoted_admin', 'P0001 invite_inactive', '② 어드민 코드 — 책임자가 매니저로 내려감');
+select pg_temp.j5_val('i35c_join_issuer_demoted_old_role', null, 'service_role', pg_temp.inv_join('j3', 'J5I-ADM2-OLD'));
+insert into j5_want values ('i35c_join_issuer_demoted_old_role', 'P0001 invite_inactive', '② 예전 역할 코드(office_admin → 어드민 단계)도 같은 규칙');
+select pg_temp.j5_val('i35d_join_demoted_mgr_staff_code', null, 'service_role', pg_temp.inv_join('j3', 'J5I-ADM2-S'));
+insert into j5_want values ('i35d_join_demoted_mgr_staff_code', 'staff:active', '매니저도 스태프는 줄 수 있음 → 합류');
+-- 매니저가 책임자 멈춘 고용 형태 코드를 다시 켜기 → 따로 오류. 다른 어드민(adm)이 다시 켜면 책임자 = adm, 만든 사람은 그대로.
+select pg_temp.j5_val('i35e_mgr_revouch_emp', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-ADM2-1', 'X', true));
+insert into j5_want values ('i35e_mgr_revouch_emp', 'employment_admin_only', '매니저는 고용 형태 코드를 다시 켤 수 없음');
+select pg_temp.j5_val('i35f_adm_revouch', null, 'service_role', pg_temp.inv_act('adm', 'J5I-ADM2-1', 'X', true));
+insert into j5_want values ('i35f_adm_revouch', 'ok', '켜진 채 멈춘 코드도 어드민이 다시 켬(보증)');
+insert into j5_result
+select 'i35g_issuer_after_revouch', (issued_by_user_id = pg_temp.uid('adm'))::text || ':' || (created_by_user_id = pg_temp.uid('adm2'))::text
+from public.invite_codes where code = 'J5I-ADM2-1';
+insert into j5_want values ('i35g_issuer_after_revouch', 'true:true', '책임자 = 다시 켠 사람, created_by 는 처음 만든 사람');
+select pg_temp.j5_val('i35h_join_after_revouch', null, 'service_role', pg_temp.inv_join('j5', 'J5I-ADM2-1'));
+insert into j5_want values ('i35h_join_after_revouch', 'part_time_staff:active', '다시 켠 뒤 합류');
+insert into j5_result
+select 'i35i_hist_actor_revoucher', h.employment_type || ':' || (h.created_by_user_id = pg_temp.uid('adm'))::text
+from public.employment_type_history h where h.organization_id = pg_temp.org('X') and h.user_id = pg_temp.uid('j5');
+insert into j5_want values ('i35i_hist_actor_revoucher', 'hourly:true', '이력 쓴 사람 = 다시 켠 사람(책임자)');
+-- 책임자가 스태프로 내려가면 스태프 코드도 멈춤
+update public.memberships set tier = 'staff' where id = pg_temp.mid('adm2');
+select pg_temp.j5_val('i35j_join_issuer_staff', null, 'service_role', pg_temp.inv_join('j6', 'J5I-ADM2-S'));
+insert into j5_want values ('i35j_join_issuer_staff', 'P0001 invite_inactive', '② 스태프 코드 — 책임자가 스태프로 내려감');
+update public.memberships set tier = 'admin' where id = pg_temp.mid('adm2');
+-- 책임자 정지 · 삭제
+insert into public.memberships (organization_id, user_id, role, status, tier)
+select pg_temp.org('X'), pg_temp.uid(s), 'office_admin', 'active', 'admin' from unnest(array['iss', 'del']) s;
+select pg_temp.j5_val('i35k_iss_code', null, 'service_role', pg_temp.inv_ins('iss', 'X', 'J5I-ISS-1', 'staff', 'staff', null));
+insert into j5_want values ('i35k_iss_code', 'staff:-', 'iss 코드');
+select pg_temp.j5_val('i35l_del_code', null, 'service_role', pg_temp.inv_ins('del', 'X', 'J5I-DEL-1', 'staff', 'staff', null));
+insert into j5_want values ('i35l_del_code', 'staff:-', 'del 코드');
+update public.memberships set status = 'suspended' where id = pg_temp.mid('iss');
+select pg_temp.j5_val('i35m_join_issuer_suspended', null, 'service_role', pg_temp.inv_join('j6', 'J5I-ISS-1'));
+insert into j5_want values ('i35m_join_issuer_suspended', 'P0001 invite_inactive', '② 책임자가 활성 멤버가 아님');
+delete from public.profiles where id = pg_temp.uid('del');
+insert into j5_result
+select 'i35n_issuer_deleted_null', (issued_by_user_id is null)::text || ':' || (created_by_user_id is null)::text
+from public.invite_codes where code = 'J5I-DEL-1';
+insert into j5_want values ('i35n_issuer_deleted_null', 'true:true', '프로필 삭제 → 책임자 · 만든 사람 null(FK SET NULL 이 트리거에 안 막힘)');
+select pg_temp.j5_val('i35o_join_issuer_deleted', null, 'service_role', pg_temp.inv_join('j6', 'J5I-DEL-1'));
+insert into j5_want values ('i35o_join_issuer_deleted', 'P0001 invite_inactive', '② 책임자 없음 = 멈춤');
+select pg_temp.j5_val('i35p_mgr_revouch_deleted', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-DEL-1', 'X', true));
+insert into j5_want values ('i35p_mgr_revouch_deleted', 'ok', '스태프 코드는 매니저도 다시 켬(책임자 = 매니저)');
+select pg_temp.j5_val('i35q_join_after_mgr_revouch', null, 'service_role', pg_temp.inv_join('j6', 'J5I-DEL-1'));
+insert into j5_want values ('i35q_join_after_mgr_revouch', 'staff:active', '다시 켠 뒤 합류');
+-- 'invited' 줄(staff) → 매니저 코드(adm 이 만듦)로 켜짐
+select pg_temp.j5_val('i37_adm_manager_code', null, 'service_role', pg_temp.inv_ins('adm', 'X', 'J5I-ADM-2', 'manager', 'field_manager', null));
+insert into j5_want values ('i37_adm_manager_code', 'manager:-', '어드민: 매니저 단계');
+insert into public.memberships (organization_id, user_id, role, status) values (pg_temp.org('X'), pg_temp.uid('j4'), 'staff', 'invited');
+select pg_temp.j5_val('i38_join_invited_row', null, 'service_role', pg_temp.inv_join('j4', 'J5I-ADM-2'));
+insert into j5_want values ('i38_join_invited_row', 'field_manager:active', 'invited 줄 → 코드 역할');
+insert into j5_result select 'i39_invited_tier', tier::text from public.memberships where organization_id = pg_temp.org('X') and user_id = pg_temp.uid('j4');
+insert into j5_want values ('i39_invited_tier', 'manager', 'invited 줄 → 코드 단계');
+insert into j5_result select 'i40_used_count', used_count::text from public.invite_codes where code = 'J5I-ADM-1';
+insert into j5_want values ('i40_used_count', '1', '합류가 올리는 used_count 는 트리거에 안 막힘');
+select pg_temp.j5_val('i41_jwt_join', 'j1', 'authenticated', pg_temp.inv_join('j1', 'J5I-MGR-1'));
+insert into j5_want values ('i41_jwt_join', '42501 permission denied for function join_organization_with_invite_code', '합류 RPC 는 서버 키만');
+select pg_temp.j5_val('i42_anon_join', null, 'anon', pg_temp.inv_join('j1', 'J5I-MGR-1'));
+insert into j5_want values ('i42_anon_join', '42501 permission denied for function join_organization_with_invite_code', 'anon 합류 없음');
+select pg_temp.j5_val('i43_join_disabled', null, 'service_role', pg_temp.inv_join('j2', 'J5I-MGR-1'));
+insert into j5_want values ('i43_join_disabled', 'P0001 invite_inactive', '끈 코드(i27)로는 합류 못 함');
+
+-- ── I2. 매니저가 어드민 코드(J5I-ADM-1, 켜짐)에 — 읽기 · 켜기 · 끄기 · 횟수 · 기한 · 지우기 모두 거부(고치기 1 A) ─────────
+select pg_temp.j5_val('i50_mgr_read_jwt', 'mgr', 'authenticated', 'select count(*)::text from public.invite_codes');
+insert into j5_want values ('i50_mgr_read_jwt', '42501 permission denied for table invite_codes', '로그인 사용자는 표를 못 읽음 — 목록은 서버가 단계로 거른다(앱 테스트)');
+select pg_temp.j5_val('i51_mgr_on_admin', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-ADM-1', 'X', true));
+insert into j5_want values ('i51_mgr_on_admin', 'forbidden', '켜기(이미 켜짐 = 보증) 거부');
+select pg_temp.j5_val('i52_mgr_off_admin', null, 'service_role', pg_temp.inv_act('mgr', 'J5I-ADM-1', 'X', false));
+insert into j5_want values ('i52_mgr_off_admin', 'forbidden', '끄기 거부');
+select pg_temp.j5_val('i53_mgr_max_admin', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set max_uses = 9 where id = %L returning code', pg_temp.inv_id('J5I-ADM-1')));
+insert into j5_want values ('i53_mgr_max_admin', '42501 invite_tier_forbidden', '횟수 바꾸기 거부');
+select pg_temp.j5_val('i54_mgr_expiry_admin', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set expires_at = now() + interval ''30 days'' where id = %L returning code', pg_temp.inv_id('J5I-ADM-1')));
+insert into j5_want values ('i54_mgr_expiry_admin', '42501 invite_tier_forbidden', '기한 바꾸기 거부');
+select pg_temp.j5_val('i55_mgr_delete_admin_rpc', null, 'service_role', format(
+  'select public.delete_invite_code(%L::uuid, %L::uuid, %L::uuid) ->> ''result''', pg_temp.uid('mgr'), pg_temp.inv_id('J5I-ADM-1'), pg_temp.org('X')));
+insert into j5_want values ('i55_mgr_delete_admin_rpc', 'forbidden', '지우기(RPC) 거부');
+select pg_temp.j5_val('i56_mgr_delete_admin_direct', 'mgr', 'postgres_as', format(
+  'delete from public.invite_codes where id = %L returning code', pg_temp.inv_id('J5I-ADM-1')));
+insert into j5_want values ('i56_mgr_delete_admin_direct', '42501 invite_tier_forbidden', '지우기(표 권한 건너뜀) 거부');
+select pg_temp.j5_val('i57_service_delete_no_actor', null, 'service_role', format(
+  'delete from public.invite_codes where id = %L returning code', pg_temp.inv_id('J5I-ADM-1')));
+insert into j5_want values ('i57_service_delete_no_actor', '42501 invite_actor_required', '서버 키 직접 지우기도 하는 사람 필요');
+select pg_temp.j5_val('i58_delete_rpc_jwt', 'adm', 'authenticated', format(
+  'select public.delete_invite_code(%L::uuid, %L::uuid, %L::uuid) ->> ''result''', pg_temp.uid('adm'), pg_temp.inv_id('J5I-ADM-1'), pg_temp.org('X')));
+insert into j5_want values ('i58_delete_rpc_jwt', '42501 permission denied for function delete_invite_code', '지우기 RPC 는 서버 키만');
+insert into j5_result select 'i59_admin_code_untouched', max_uses::text || ':' || is_active::text from public.invite_codes where code = 'J5I-ADM-1';
+insert into j5_want values ('i59_admin_code_untouched', '5:true', '어드민 코드는 그대로');
+
+-- ── I3. 트리거가 보는 칸 — 회사 옮기기 · 켜진 코드의 횟수 · 기한(고치기 1 B) · 책임자 칸 바깥 쓰기 ─────────────────
+select pg_temp.j5_val('i60_adm_move_org', 'adm', 'postgres_as', format(
+  'update public.invite_codes set organization_id = %L where id = %L returning code', pg_temp.org('Y'), pg_temp.inv_id('J5I-OLD-PT')));
+insert into j5_want values ('i60_adm_move_org', '42501 invite_tier_forbidden', 'X 어드민이 코드를 Y 로 옮김 → Y 에선 순위 없음');
+select pg_temp.j5_val('i61_yadm_move_org', 'y_adm', 'postgres_as', format(
+  'update public.invite_codes set organization_id = %L where id = %L returning code', pg_temp.org('Y'), pg_temp.inv_id('J5I-OLD-PT')));
+insert into j5_want values ('i61_yadm_move_org', '42501 invite_tier_forbidden', 'Y 어드민이 X 코드를 가져감 → X 에선 순위 없음');
+select pg_temp.j5_val('i62_mgr_max_staff', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set max_uses = 9 where id = %L returning max_uses::text', pg_temp.inv_id('J5I-OLD-PT')));
+insert into j5_want values ('i62_mgr_max_staff', '9', '매니저: 켜진 스태프 코드 횟수 바꾸기');
+select pg_temp.j5_val('i63_st_max_staff', 'st', 'postgres_as', format(
+  'update public.invite_codes set max_uses = 7 where id = %L returning code', pg_temp.inv_id('J5I-OLD-PT')));
+insert into j5_want values ('i63_st_max_staff', '42501 invite_tier_forbidden', '스태프: 켜진 코드 횟수 바꾸기 거부');
+select pg_temp.j5_val('i64_service_expiry_no_actor', null, 'service_role', format(
+  'update public.invite_codes set expires_at = now() + interval ''90 days'' where id = %L returning code', pg_temp.inv_id('J5I-OLD-PT')));
+insert into j5_want values ('i64_service_expiry_no_actor', '42501 invite_actor_required', '켜진 코드 기한 늘리기 — 하는 사람 필요');
+select pg_temp.j5_val('i65_mgr_expiry_emp', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set expires_at = now() + interval ''90 days'' where id = %L returning code', pg_temp.inv_id('J5I-ADM2-1')));
+insert into j5_want values ('i65_mgr_expiry_emp', '42501 invite_employment_admin_only', '켜진 고용 형태 코드 기한 → 어드민만');
+select pg_temp.j5_val('i66_adm_max_admin', 'adm', 'postgres_as', format(
+  'update public.invite_codes set max_uses = 6 where id = %L returning max_uses::text', pg_temp.inv_id('J5I-ADM-1')));
+insert into j5_want values ('i66_adm_max_admin', '6', '어드민: 어드민 코드 횟수');
+select pg_temp.j5_val('i67_forge_issuer', 'adm', 'postgres_as', format(
+  'update public.invite_codes set issued_by_user_id = %L where id = %L returning (issued_by_user_id = %L)::text',
+  pg_temp.uid('mgr'), pg_temp.inv_id('J5I-ADM-1'), pg_temp.uid('adm')));
+insert into j5_want values ('i67_forge_issuer', 'true', '책임자를 다른 사람으로 → 무시(그대로 adm)');
+select pg_temp.j5_val('i68_forge_issuer_service', null, 'service_role', format(
+  'update public.invite_codes set issued_by_user_id = %L, created_by_user_id = %L where id = %L returning (issued_by_user_id = %L and created_by_user_id = %L)::text',
+  pg_temp.uid('mgr'), pg_temp.uid('mgr'), pg_temp.inv_id('J5I-ADM-1'), pg_temp.uid('adm'), pg_temp.uid('adm')));
+insert into j5_want values ('i68_forge_issuer_service', 'true', '서버 키로 책임자 · 만든 사람 바꾸기 → 무시');
+select pg_temp.j5_val('i69_insert_issuer_forged', null, 'service_role', format(
+  'insert into public.invite_codes (organization_id, code, name, default_role, tier, max_uses, expires_at, created_by_user_id, issued_by_user_id) values (%L, ''J5I-FI-1'', ''fi'', ''staff'', ''staff'', 3, now() + interval ''1 day'', %L, %L) returning (issued_by_user_id = %L)::text',
+  pg_temp.org('X'), pg_temp.uid('mgr'), pg_temp.uid('adm'), pg_temp.uid('mgr')));
+insert into j5_want values ('i69_insert_issuer_forged', 'true', '만들 때 책임자 값은 무시 → 하는 사람(mgr)');
+insert into j5_result select 'i70_backfill_issuer', (issued_by_user_id = created_by_user_id)::text from public.invite_codes where code = 'J5I-OLD-ADM';
+insert into j5_want values ('i70_backfill_issuer', 'true', '만들 때 책임자 = 만든 사람');
+-- 꺼진 코드의 고용 형태 넣기 · 바꾸기 · 비우기도 어드민만(고치기 4 — 결정 2). J5I-MGR-1 = 꺼진 스태프 코드(i27b), J5I-EMP-OFF = 꺼진 hourly 코드.
+select pg_temp.j5_val('i72_mgr_set_emp_off', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set employment_type = ''hourly'' where id = %L returning code', pg_temp.inv_id('J5I-MGR-1')));
+insert into j5_want values ('i72_mgr_set_emp_off', '42501 invite_employment_admin_only', '매니저가 꺼진 코드에 고용 형태 넣기 → 거부');
+select pg_temp.j5_val('i73_mgr_change_emp_off', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set employment_type = ''salaried'' where id = %L returning code', pg_temp.inv_id('J5I-EMP-OFF')));
+insert into j5_want values ('i73_mgr_change_emp_off', '42501 invite_employment_admin_only', '매니저가 꺼진 코드 고용 형태 바꾸기 → 거부');
+select pg_temp.j5_val('i74_mgr_clear_emp_off', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set employment_type = null where id = %L returning code', pg_temp.inv_id('J5I-EMP-OFF')));
+insert into j5_want values ('i74_mgr_clear_emp_off', '42501 invite_employment_admin_only', '매니저가 꺼진 코드 고용 형태 비우기 → 거부');
+select pg_temp.j5_val('i75_mgr_max_off_ok', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set max_uses = 8 where id = %L returning max_uses::text || '':'' || coalesce(employment_type, ''-'')', pg_temp.inv_id('J5I-EMP-OFF')));
+insert into j5_want values ('i75_mgr_max_off_ok', '8:hourly', '꺼진 고용 형태 코드의 다른 칸(횟수)은 매니저도 고침 — 고용 형태는 그대로');
+select pg_temp.j5_val('i76_adm_set_emp_off', 'adm', 'postgres_as', format(
+  'update public.invite_codes set employment_type = ''hourly'' where id = %L returning coalesce(employment_type, ''-'') || '':'' || is_active::text', pg_temp.inv_id('J5I-MGR-1')));
+insert into j5_want values ('i76_adm_set_emp_off', 'hourly:false', '어드민은 꺼진 코드에 고용 형태 넣기 됨');
+-- 회사 옮기기: 두 회사 모두 어드민인 사람이 옮기면 책임자 = 옮긴 사람(고치기 4 — RLS 재감사 LOW)
+-- (Y 는 e17 에서 지워졌다 — Z 를 쓴다)
+insert into public.memberships (organization_id, user_id, role, status, tier) values (pg_temp.org('Z'), pg_temp.uid('adm2'), 'office_admin', 'active', 'admin');
+select pg_temp.j5_val('i77_move_org_issuer', 'adm2', 'postgres_as', format(
+  'update public.invite_codes set organization_id = %L where id = %L returning (organization_id = %L)::text || '':'' || (issued_by_user_id = %L)::text || '':'' || (created_by_user_id = %L)::text',
+  pg_temp.org('Z'), pg_temp.inv_id('J5I-ADM-1'), pg_temp.org('Z'), pg_temp.uid('adm2'), pg_temp.uid('adm')));
+insert into j5_want values ('i77_move_org_issuer', 'true:true:true', '두 회사 어드민이 옮김 → 책임자 = 옮긴 사람, 만든 사람은 그대로');
+-- 고용 형태 코드의 회사 옮기기도 어드민만(고치기 4 보충). mgr 은 X · Z 둘 다 매니저 — 스태프 코드 단계는 두 회사에서 줄 수 있다.
+insert into public.memberships (organization_id, user_id, role, status, tier) values (pg_temp.org('Z'), pg_temp.uid('mgr'), 'field_manager', 'active', 'manager');
+select pg_temp.j5_val('i78_mgr_move_emp_org', 'mgr', 'postgres_as', format(
+  'update public.invite_codes set organization_id = %L where id = %L returning code', pg_temp.org('Z'), pg_temp.inv_id('J5I-EMP-OFF')));
+insert into j5_want values ('i78_mgr_move_emp_org', '42501 invite_employment_admin_only', '매니저가 꺼진 고용 형태 코드를 다른 회사로 옮기기 → 거부');
+select pg_temp.j5_val('i78b_adm_move_emp_org', 'adm2', 'postgres_as', format(
+  'update public.invite_codes set organization_id = %L where id = %L returning (organization_id = %L)::text || '':'' || coalesce(employment_type, ''-'') || '':'' || (issued_by_user_id = %L)::text',
+  pg_temp.org('Z'), pg_temp.inv_id('J5I-EMP-OFF'), pg_temp.org('Z'), pg_temp.uid('adm2')));
+insert into j5_want values ('i78b_adm_move_emp_org', 'true:hourly:true', '두 회사 어드민은 고용 형태 코드도 옮김 → 책임자 = 옮긴 사람');
+
+-- 고용 이력 합류 길: 거래 설정만으로는 맞지 않는 줄을 못 넣는다
+select pg_temp.j5_val('i71_join_guc_forged', null, 'postgres', format(
+  $q$select set_config('foldy.employment_join', %L, true); insert into public.employment_type_history (organization_id, user_id, employment_type, effective_from, created_by_user_id) values (%L, %L, 'salaried', current_date, %L) returning 'inserted'$q$,
+  pg_temp.inv_id('J5I-ADM2-1'), pg_temp.org('X'), pg_temp.uid('st2'), pg_temp.uid('mgr')));
+insert into j5_want values ('i71_join_guc_forged', '42501 employment_type_admin_only', '합류 길 설정 + 맞지 않는 줄(형태 · 쓴 사람) → 거부');
+select set_config('foldy.employment_join', '', true);
 
 -- ── 결과 ─────────────────────────────────────────────────────────────────────────────────────
 select w.case_id, r.got, w.want,

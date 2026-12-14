@@ -209,7 +209,8 @@ export async function createInviteCode(formData: FormData): Promise<{ ok: true }
   const actor = await inviteActorOrRedirect();
   const result = await createInviteCodeAs(actor, {
     organizationId: String(formData.get("organizationId") ?? ""),
-    defaultRole: String(formData.get("defaultRole") ?? ""),
+    tier: String(formData.get("tier") ?? ""),
+    employmentType: String(formData.get("employmentType") ?? ""),
     code: String(formData.get("code") ?? ""),
     name: String(formData.get("name") ?? ""),
     expiresAt: String(formData.get("expiresAt") ?? ""),

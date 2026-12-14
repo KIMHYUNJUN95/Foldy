@@ -12,23 +12,21 @@ import { InviteCreateForm } from "@/components/admin/users/invite-create-form";
 import { UsersSectionTabs } from "@/components/admin/users/users-section-tabs";
 import "@/components/admin/users/users-white.css";
 import { loadStaffDocumentRoster } from "@/lib/staff-documents/roster-server";
-import { listManageableOrganizations, selectableInviteRolesInOrg } from "@/lib/invite-codes-server";
+import { inviteFormOptionsInOrg, listInvitesForActor, listManageableOrganizations } from "@/lib/invite-codes-server";
 import { getDictionary } from "@/lib/i18n";
 import { inviteFormDefaults } from "@/lib/invite-code-gen";
-import { inviteDaysLeft, inviteDaysLeftText, inviteState, splitInvitesByState } from "@/lib/invite-list";
+import { inviteDaysLeft, inviteDaysLeftText, splitInvitesByState } from "@/lib/invite-list";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { dotDateOfIso } from "@/lib/users-display";
 import { requireAdminSession } from "@/lib/admin-session";
 import { actorCanManageUsersInOrg } from "@/lib/user-management-access";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
-import type { Database } from "@/types/database";
 
 type PageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
-type InviteCodeRow = Database["public"]["Tables"]["invite_codes"]["Row"];
 
 
 /** 렌더 밖에서 읽는 지금 시각 — 코드 상태(만료) 판정용. */
@@ -52,9 +50,8 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
   const settings = dictionary.admin.settings;
   const tabs = dictionary.admin.users.console;
 
-  // office_admin 은 초대 코드로 office_admin 이상을 부여할 수 없다(canAssignRole 의 수동
-  // 역할 변경 단계와 같음) — 골랐다가 서버에서 거절되게 두지 않고 옵션을 숨긴다.
-  const selectableDefaultRoles = await selectableInviteRolesInOrg(
+  // 고를 수 있는 단계 · 고용 형태(0-J J5 ⑦) — 매니저는 스태프만, 고용 형태는 어드민만. 골랐다가 서버에서 거절되게 두지 않고 숨긴다.
+  const formOptions = await inviteFormOptionsInOrg(
     { userId: session.user.id, role: session.user.role, sessionOrganizationId: session.organization.id },
     session.organization.id,
   );
@@ -67,20 +64,12 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
     organizations.map((organization) => [organization.id, organization.name]),
   );
 
-  const inviteQuery = getSupabaseServiceClient()
-    .from("invite_codes")
-    .select(
-      "id, code, name, organization_id, default_role, expires_at, max_uses, used_count, is_active, created_by_user_id, created_at, updated_at",
-    )
-    .order("created_at", { ascending: false });
-
-  // 지금 세션 조직의 코드만 — 여러 조직을 관리해도 다른 조직 코드를 한 목록에 섞지 않는다(PMS 0-F, 17d).
+  // 지금 세션 조직의 코드 중 **이 사람이 줄 수 있는 단계의 코드만**(J5 ⑦ 고치기 1 A) — 여러 조직을 관리해도 다른 조직 코드를 섞지 않는다(PMS 0-F, 17d).
+  // 상태에는 책임자 판정(i35 ② — 책임자가 더는 줄 수 없으면 멈춤)이 들어간다. 서버가 거르고 계산한다.
   const sessionOrgId = sessionOrganizationId(session);
-  const { data: inviteData } =
-    sessionOrgId && organizationIds.includes(sessionOrgId)
-      ? await inviteQuery.eq("organization_id", sessionOrgId)
-      : { data: [] };
-  const inviteCodes = (inviteData ?? []) as InviteCodeRow[];
+  const now = nowMs();
+  const listRows =
+    sessionOrgId && organizationIds.includes(sessionOrgId) ? await listInvitesForActor(session.user.id, sessionOrgId, now) : [];
 
   // 초대코드의 첫 랜덤값은 서버가 정한다 — 클라이언트가 첫 렌더에서 새로 뽑으면 SSR 결과와
   // 어긋나 하이드레이션이 깨진다. 이후 재생성은 사용자가 조직을 바꾸거나 ↻ 를 누를 때만 일어난다.
@@ -95,16 +84,16 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
   const errorKey = firstParam(params.error);
 
   const localeTag = session.user.preferredLanguage;
-  const now = nowMs();
   // 날짜는 사용자 관리 전체가 한 모양 — 「2026.11.19」(연도까지 늘 보여 내년 · 지난해가 헷갈리지 않는다).
   const dayText = (iso: string) => dotDateOfIso(iso);
   // 코드 하나의 상태 — 쓸 수 있음 / 꺼 둠 / 다 씀 / 만료. 끝난 코드는 회색 줄로 내린다.
-  const rows = inviteCodes.map((invite) => {
-    const state = inviteState(invite, now);
+  const rows = listRows.map(({ invite, tier, state, issuerName, canActivate }) => {
     const until =
       state === "off"
         ? tabs.wInvOff
-        : state === "used"
+        : state === "stopped"
+          ? tabs.wInvStopped
+          : state === "used"
           ? tabs.wInvUsedUp
           : state === "expired"
             ? tabs.wInvExpired.replace("{date}", dayText(invite.expires_at as string))
@@ -114,7 +103,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
     const daysLeft = state === "live" ? inviteDaysLeft(invite.expires_at, today) : null;
     const leftText =
       daysLeft === null ? null : inviteDaysLeftText(daysLeft, { daysLeft: tabs.wInvDaysLeft, today: tabs.wInvDaysLeftToday });
-    return { invite, state, until, leftText };
+    return { invite, tier, state, issuerName, canActivate, until, leftText };
   });
   const { live: liveRows, ended: endedRows } = splitInvitesByState(rows);
   const liveCount = liveRows.length;
@@ -136,11 +125,25 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           ? settings.success.inviteDeleted
           : null;
 
-  const renderRow = ({ invite, state, until, leftText }: (typeof rows)[number]) => (
+  const tierText = (tier: "admin" | "manager" | "staff") =>
+    tier === "admin" ? tabs.wTierAdmin : tier === "manager" ? tabs.wTierManager : tabs.wTierStaff;
+
+  const renderRow = ({ invite, tier, state, issuerName, canActivate, until, leftText }: (typeof rows)[number]) => {
+    // 꺼 둠 · 멈춤은 켜기(= 내가 책임자가 되는 보증). 멈췄어도 내가 켤 수 없는 코드(고용 형태 — 어드민만)는 끄기만.
+    const turnOn = (state === "off" || state === "stopped") && canActivate;
+    return (
     <div key={invite.id} className={`usi-tr${state === "live" ? "" : " is-dead"}`}>
       <span className="usi-code">{invite.code}</span>
-      <span title={organizationNames.size > 1 ? organizationNames.get(invite.organization_id) : undefined}>{invite.name}</span>
-      <span>{dictionary.roles[invite.default_role]}</span>
+      <span title={organizationNames.size > 1 ? organizationNames.get(invite.organization_id) : undefined}>
+        {invite.name}
+        {issuerName ? <small className="usi-issuer">{tabs.wInvIssuer.replace("{name}", issuerName)}</small> : null}
+      </span>
+      <span>
+        {tierText(tier)}
+        {invite.employment_type === "hourly" || invite.employment_type === "salaried" ? (
+          <small className="usi-emp">{invite.employment_type === "hourly" ? tabs.empHourly : tabs.empSalaried}</small>
+        ) : null}
+      </span>
       <span className="usi-use">
         <span className="usi-bar">
           <i style={{ width: `${Math.min(100, Math.round((invite.used_count / Math.max(invite.max_uses, 1)) * 100))}%` }} />
@@ -149,7 +152,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           {invite.used_count} / {invite.max_uses}
         </small>
       </span>
-      <span className="num usi-until">
+      <span className={`num usi-until${state === "stopped" ? " is-stopped" : ""}`} title={state === "stopped" ? (canActivate ? tabs.wInvStoppedHint : tabs.wInvStoppedAdminHint) : undefined}>
         {until}
         {leftText ? <em className="usi-left">{leftText}</em> : null}
       </span>
@@ -160,17 +163,17 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
             labels={{ copy: tabs.wInvCopy, copied: tabs.wInvCopied, failed: tabs.wInvCopyFailed }}
           />
         ) : null}
-        {state === "live" || state === "off" ? (
-          <form action={invite.is_active ? deactivateInviteCode : activateInviteCode}>
+        {state === "live" || state === "off" || state === "stopped" ? (
+          <form action={turnOn ? activateInviteCode : deactivateInviteCode}>
             <input name="inviteCodeId" type="hidden" value={invite.id} />
             <input name="organizationId" type="hidden" value={invite.organization_id} />
             <button
               type="submit"
               className="usi-ib"
-              aria-label={invite.is_active ? tabs.wInvTurnOff : tabs.wInvTurnOn}
-              title={invite.is_active ? tabs.wInvTurnOff : tabs.wInvTurnOn}
+              aria-label={turnOn ? tabs.wInvTurnOn : tabs.wInvTurnOff}
+              title={turnOn ? tabs.wInvTurnOn : tabs.wInvTurnOff}
             >
-              {invite.is_active ? <Ban aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
+              {turnOn ? <RotateCcw aria-hidden="true" /> : <Ban aria-hidden="true" />}
             </button>
           </form>
         ) : null}
@@ -188,7 +191,8 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
         />
       </span>
     </div>
-  );
+    );
+  };
 
   return (
     <AdminShell activeItem="users" title={dictionary.admin.users.title}>
@@ -210,17 +214,17 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
                 {errorKey ? (settings.errors[errorKey] ?? settings.errors.save_failed) : flash}
               </p>
             ) : null}
+            {/* 회사가 바뀌면 폼을 새로 — 고른 단계 · 고용 형태가 다른 회사 판정으로 남지 않게(J5 ⑦ D). */}
             <InviteCreateForm
+              key={session.organization.id}
               action={createInviteCode}
               organizations={organizations.map((organization) => ({
                 id: organization.id,
                 name: organization.name,
                 codeSource: organization.slug || organization.name,
               }))}
-              roles={selectableDefaultRoles.map((role) => ({
-                value: role,
-                label: dictionary.roles[role],
-              }))}
+              tiers={formOptions.tiers.map((tier) => ({ value: tier, label: tierText(tier) }))}
+              canSetEmployment={formOptions.canSetEmployment}
               today={today}
               defaultExpiresAt={formDefaults.expiresAt}
               defaultCode={formDefaults.code}
@@ -229,7 +233,11 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
               localeTag={localeTag}
               copy={{
                 organization: settings.organization,
-                role: settings.inviteRole,
+                tier: tabs.colTier,
+                employment: tabs.colEmployment,
+                employmentLater: tabs.wEmpLater,
+                employmentHourly: tabs.empHourly,
+                employmentSalaried: tabs.empSalaried,
                 advanced: tabs.wInvAdvanced,
                 advancedClose: tabs.wInvAdvancedClose,
                 regenerate: settings.inviteRegenerate,
@@ -259,7 +267,7 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
             <div className="usi-th" aria-hidden="true">
               <span>{tabs.wInvColCode}</span>
               <span>{tabs.wInvColName}</span>
-              <span>{tabs.wInvColRole}</span>
+              <span>{tabs.wInvColTier}</span>
               <span>{tabs.wInvColUse}</span>
               <span>{tabs.wInvColUntil}</span>
               <span />

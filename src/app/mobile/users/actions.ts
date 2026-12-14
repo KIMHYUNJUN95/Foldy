@@ -24,7 +24,9 @@ function refresh() {
 
 export async function createMobileInviteCode(input: {
   organizationId: string;
-  defaultRole: string;
+  /** 0-J J5 ⑦ — 역할 대신 단계. 고용 형태는 비우면 「나중에」(어드민 단계만 정함). */
+  tier: string;
+  employmentType?: string | null;
   code?: string;
   name?: string;
   expiresAt?: string;

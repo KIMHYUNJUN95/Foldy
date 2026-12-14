@@ -169,6 +169,13 @@ function simulateRpc(name: string, args: Record<string, unknown>) {
     };
     return { data: { result: "ok", revoked: [], tier: nextTier }, error: null };
   }
+  if (name === "set_invite_code_active") {
+    // 202612220103 의 흉내 — 판정(단계 · 고용 형태)은 앱이 먼저 했고, DB 는 같은 조직의 그 줄만 바꾼다.
+    const row = db.tables.invite_codes.find((item) => item.id === args.p_invite_code_id && item.organization_id === args.p_organization_id);
+    if (!row) return { data: { result: "not_found" }, error: null };
+    row.is_active = args.p_active;
+    return { data: { result: "ok" }, error: null };
+  }
   if (name === "delete_membership_atomic") {
     if (!target) return { data: { result: "not_found" }, error: null };
     if (removesLastOwner({ deleted: true })) return { data: { result: "last_owner" }, error: null };
@@ -627,8 +634,9 @@ describe("invite codes", () => {
     expect(db.tables.invite_codes[0].is_active).toBe(false);
     const oa = { userId: "oa", role: "office_admin" as const, sessionOrganizationId: ORG };
     expect(await setInviteCodeActiveAs(oa, { inviteCodeId: "inv-1", organizationId: ORG, active: true })).toEqual({ ok: true });
-    // 끄기는 매니저도 된다(권한을 줄이는 쪽).
-    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-1", organizationId: ORG, active: false })).toEqual({ ok: true });
+    // J5 ⑦ 고치기 1 A — 끄기도 줄 수 있는 단계의 코드만. 매니저는 어드민 단계 코드를 끄지도 못한다.
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-1", organizationId: ORG, active: false })).toEqual({ ok: false, error: "forbidden" });
+    expect(db.tables.invite_codes[0].is_active).toBe(true);
   });
 
   it("다른 조직 · 없는 코드면 바뀐 줄이 없어 기록하지 않는다", async () => {
@@ -643,10 +651,10 @@ describe("invite codes", () => {
   it("직접 넣는 코드는 6자 이상 · 영문 대문자 · 숫자 · 하이픈만", async () => {
     const { createInviteCodeAs } = await import("@/lib/invite-codes-server");
     for (const code of ["AB1", "한글코드입니다", "HARU_2026", "HARU<script>"]) {
-      expect(await createInviteCodeAs(actor, { organizationId: ORG, defaultRole: "staff", code })).toEqual({ ok: false, error: "invalid_code" });
+      expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", code })).toEqual({ ok: false, error: "invalid_code" });
     }
     expect(db.tables.invite_codes).toHaveLength(0);
-    expect(await createInviteCodeAs(actor, { organizationId: ORG, defaultRole: "staff", code: "haru 2026" })).toEqual({ ok: true });
+    expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", code: "haru 2026" })).toEqual({ ok: true });
     expect(db.tables.invite_codes[0].code).toBe("HARU-2026");
   });
 
@@ -655,13 +663,13 @@ describe("invite codes", () => {
     // actor 는 ORG_B 에서도 대표 — 그래도 지금 세션 조직(ORG)이 아니면 안 된다.
     db.tables.memberships.push({ id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "owner", status: "active" });
     db.tables.invite_codes.push({ id: "inv-b", organization_id: ORG_B, default_role: "staff", is_active: true });
-    expect(await createInviteCodeAs(actor, { organizationId: ORG_B, defaultRole: "staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await createInviteCodeAs(actor, { organizationId: ORG_B, tier: "staff" })).toEqual({ ok: false, error: "forbidden" });
     expect(await setInviteCodeActiveAs(actor, { inviteCodeId: "inv-b", organizationId: ORG_B, active: false })).toEqual({ ok: false, error: "forbidden" });
     expect(await deleteInviteCodeAs(actor, { inviteCodeId: "inv-b", organizationId: ORG_B })).toEqual({ ok: false, error: "forbidden" });
     expect(db.tables.invite_codes).toHaveLength(1);
     expect(db.tables.invite_codes[0].is_active).toBe(true);
     // 조직 없는 세션(대표)도 거절.
-    expect(await createInviteCodeAs({ ...actor, sessionOrganizationId: null }, { organizationId: ORG, defaultRole: "staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await createInviteCodeAs({ ...actor, sessionOrganizationId: null }, { organizationId: ORG, tier: "staff" })).toEqual({ ok: false, error: "forbidden" });
   });
 
   it("조직 없는 플랫폼(개발자) 세션은 만들기 · 켜기/끄기 · 삭제 모두 거절 — 회사를 고른 뒤 관리", async () => {
@@ -669,16 +677,54 @@ describe("invite codes", () => {
     const dev = { userId: "dev", role: "developer_super_admin" as typeof actor.role, sessionOrganizationId: null };
     db.tables.platform_admins.push({ id: "pa-dev", user_id: "dev", role: "developer_super_admin", is_active: true });
     db.tables.invite_codes.push({ id: "inv-a", organization_id: ORG, default_role: "staff", is_active: true });
-    expect(await createInviteCodeAs(dev, { organizationId: ORG, defaultRole: "staff" })).toEqual({ ok: false, error: "forbidden" });
+    expect(await createInviteCodeAs(dev, { organizationId: ORG, tier: "staff" })).toEqual({ ok: false, error: "forbidden" });
     expect(await setInviteCodeActiveAs(dev, { inviteCodeId: "inv-a", organizationId: ORG, active: false })).toEqual({ ok: false, error: "forbidden" });
     expect(await deleteInviteCodeAs(dev, { inviteCodeId: "inv-a", organizationId: ORG })).toEqual({ ok: false, error: "forbidden" });
     expect(db.tables.invite_codes).toHaveLength(1);
     expect(db.tables.invite_codes[0].is_active).toBe(true);
   });
 
+  it("0-J J5 ⑦ — 매니저는 스태프 단계만, 고용 형태는 어드민만 정한다", async () => {
+    const { createInviteCodeAs } = await import("@/lib/invite-codes-server");
+    db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
+    const fm = { userId: "fm", role: "field_manager" as const, sessionOrganizationId: ORG };
+    expect(await createInviteCodeAs(fm, { organizationId: ORG, tier: "manager" })).toEqual({ ok: false, error: "invalid_invite" });
+    expect(await createInviteCodeAs(fm, { organizationId: ORG, tier: "admin" })).toEqual({ ok: false, error: "invalid_invite" });
+    expect(await createInviteCodeAs(fm, { organizationId: ORG, tier: "staff", employmentType: "hourly" })).toEqual({ ok: false, error: "forbidden" });
+    expect(db.tables.invite_codes).toHaveLength(0);
+    expect(await createInviteCodeAs(fm, { organizationId: ORG, tier: "staff", employmentType: "" })).toEqual({ ok: true });
+    expect(db.tables.invite_codes[0]).toMatchObject({ tier: "staff", employment_type: null, default_role: "staff" });
+    // 어드민: 고용 형태까지 — 시급이면 표시 역할은 알바.
+    expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", employmentType: "hourly" })).toEqual({ ok: true });
+    expect(db.tables.invite_codes[1]).toMatchObject({ tier: "staff", employment_type: "hourly", default_role: "part_time_staff" });
+    expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "admin" })).toEqual({ ok: true });
+    expect(db.tables.invite_codes[2]).toMatchObject({ tier: "admin", default_role: "office_admin" });
+    // 모르는 값은 거절.
+    expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "owner" })).toEqual({ ok: false, error: "invalid_invite" });
+    expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", employmentType: "contract" })).toEqual({ ok: false, error: "invalid_invite" });
+  });
+
+  it("0-J J5 ⑦ 결정 B — 다시 켜기는 오늘 규칙: 고용 형태가 붙은 코드는 매니저가 못 켠다 · 끄기는 된다", async () => {
+    const { setInviteCodeActiveAs } = await import("@/lib/invite-codes-server");
+    db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
+    db.tables.invite_codes.push({ id: "inv-e", organization_id: ORG, default_role: "part_time_staff", tier: "staff", employment_type: "hourly", is_active: false });
+    db.tables.invite_codes.push({ id: "inv-old", organization_id: ORG, default_role: "staff", tier: null, employment_type: null, is_active: false });
+    const fm = { userId: "fm", role: "field_manager" as const, sessionOrganizationId: ORG };
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-e", organizationId: ORG, active: true })).toEqual({ ok: false, error: "employment_admin_only" });
+    // 예전 코드(단계 비어 있음)는 역할의 기본 단계(스태프)로 판정 — 매니저도 켠다.
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-old", organizationId: ORG, active: true })).toEqual({ ok: true });
+    expect(await setInviteCodeActiveAs(actor, { inviteCodeId: "inv-e", organizationId: ORG, active: true })).toEqual({ ok: true });
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-e", organizationId: ORG, active: false })).toEqual({ ok: true });
+    // 감사 기록: 켜기는 새 책임자(하는 사람)를 남기고, 끄기는 남기지 않는다(고치기 4).
+    const metas = (audit.calls as unknown as Array<{ action: string; targetId: string; metadata: Record<string, unknown> }>)
+      .filter((c) => c.action === "invite.active" && c.targetId === "inv-e")
+      .map((c) => c.metadata);
+    expect(metas).toEqual([{ to: true, issuer: actor.userId }, { to: false }]);
+  });
+
   it("만료일은 도쿄 그날 끝(23:59:59 JST)이다", async () => {
     const { createInviteCodeAs } = await import("@/lib/invite-codes-server");
-    expect(await createInviteCodeAs(actor, { organizationId: ORG, defaultRole: "staff", expiresAt: "2026-12-01" })).toEqual({ ok: true });
+    expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", expiresAt: "2026-12-01" })).toEqual({ ok: true });
     expect(db.tables.invite_codes[0].expires_at).toBe("2026-12-01T14:59:59.000Z");
   });
 });
@@ -801,7 +847,7 @@ describe("createInviteCode (대시보드 폼 액션)", () => {
     const { createInviteCode } = await import("@/app/admin/settings/actions");
     const form = new FormData();
     form.set("organizationId", ORG);
-    form.set("defaultRole", "staff");
+    form.set("tier", "staff");
     form.set("code", "AB");
     expect(await createInviteCode(form)).toEqual({ ok: false, error: "invalid_code" });
     form.set("code", "HARU-2026");
@@ -826,12 +872,26 @@ describe("onboarding", () => {
       { code: "OFF-111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: false },
       { code: "MAX-111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 1, used_count: 1, is_active: true },
       { code: "SUS-111", organization_id: ORG_B, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true },
-      { code: "OK-1111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true },
+      { code: "OK-1111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: "iss" },
+      // J5 ⑦ i35 ② — 책임자가 없거나(지워짐) 더는 그 단계를 줄 수 없으면 멈춘 코드. 밖에는 같은 오류로.
+      { code: "ISS-111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: null },
+      { code: "DEM-111", organization_id: ORG, default_role: "office_admin", tier: "admin", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: "iss-m" },
     );
-    for (const code of ["NOPE-111", "EXP-111", "OFF-111", "MAX-111", "SUS-111"]) {
+    db.tables.memberships.push(
+      { id: "m-iss", organization_id: ORG, user_id: "iss", role: "office_admin", tier: "admin", status: "active" },
+      { id: "m-iss-m", organization_id: ORG, user_id: "iss-m", role: "field_manager", tier: "manager", status: "active" },
+    );
+    for (const code of ["NOPE-111", "EXP-111", "OFF-111", "MAX-111", "SUS-111", "ISS-111", "DEM-111"]) {
       expect(await previewInviteCode(code)).toEqual({ ok: false, errorKey: "invalid_invite" });
     }
     expect(await previewInviteCode("ok-1111")).toMatchObject({ ok: true, organizationName: "Haru" });
+    // 배포 창(J5 앱 + 0103 전 DB) — 책임자 칸이 없는 줄은 책임자 확인 없이 예전처럼 합류(07 「J5 ⑦」 창 표).
+    db.tables.invite_codes.push({ code: "PRE-0103", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true });
+    expect(await previewInviteCode("PRE-0103")).toMatchObject({ ok: true, organizationName: "Haru" });
+    // 판정 순서 = 가입 RPC(회사 → 꺼짐 → 책임자 → 기한 → 횟수, 고치기 4): 기한 지났고 책임자도 멈춘 코드는 「멈춤」이 먼저.
+    const { validateInviteCode } = await import("@/lib/auth-invite");
+    db.tables.invite_codes.push({ code: "ORD-111", organization_id: ORG, default_role: "staff", expires_at: past, max_uses: 1, used_count: 1, is_active: true, issued_by_user_id: null });
+    expect(await validateInviteCode("ORD-111")).toEqual({ ok: false, error: "inactive" });
   });
 
   it("초대 미리보기 — 6자 미만은 바로 invalid, 한 사용자가 10분에 10번 넘게 시도하면 막는다", async () => {

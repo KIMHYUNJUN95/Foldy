@@ -312,7 +312,10 @@ id uuid primary key
 organization_id uuid not null references organizations(id)
 code text unique not null
 name text not null
-default_role text not null
+default_role text not null      -- 0-J J5 ⑦ 부터 서버가 tier 에서 고른 표시 역할
+tier org_tier                    -- 0-J J5 ⑦ (null = 예전 코드 → default_tier_for_role(default_role))
+employment_type text             -- 0-J J5 ⑦ hourly | salaried | null(나중에), 합류 때 책임자 이름으로 고용 이력
+issued_by_user_id uuid references profiles(id) on delete set null  -- 0-J J5 ⑦ 책임자: 만든 사람 → 다시 켠 사람 · 회사 옮긴 사람(null = 멈춤)
 expires_at timestamptz not null
 max_uses integer not null
 used_count integer not null default 0
@@ -328,6 +331,9 @@ Business rules (2026-06-18 planning baseline):
 - `owner` invite code: one-time use
 - all other role categories: `expires_at = within 3 months`, `max_uses = 100` by default
 - Invite-code management UI is deferred; initial org/owner/code bootstrap is manual DB/admin-script work
+- **0-J J5 ⑦ (2026-12-14, `202612220103_j5_invite_tier.sql`)**: 초대는 역할 대신 단계(+ 고용 형태 선택). 쓰기 판정 트리거 `invite_codes_tier_guard`,
+  켜기/끄기 · 지우기 RPC `set_invite_code_active` · `delete_invite_code`(service_role), 합류는 책임자 확인(i35 ②) 뒤 코드 단계 · 고용 이력 한 줄.
+  `created_by_user_id` = 처음 만든 사람(안 바뀜), `issued_by_user_id` = 지금 책임자 — 17f §5 「J5 ⑦ 결과」.
 - Additional organizations can be joined by reusing the same account and entering another valid invite code
 - (2026-11-11) `expires_at` = the chosen day's **Tokyo** 23:59:59 (was UTC 23:59:59 → usable until 08:59 JST next day).
 - (2026-11-11) A hand-typed code is normalized (upper-case, spaces → `-`) and must match `^[A-Z0-9][A-Z0-9-]{4,30}[A-Z0-9]$`

@@ -26,9 +26,10 @@ describe("onboarding copy", () => {
     expect(o.joinFlow.invalidTitle).toBeUndefined();
   });
 
-  it("틀린 초대 코드는 한 문장", () => {
+  // 2026-11-11 · 0-J J5 ⑦: 틀림 · 만료 · 꺼짐 · 다 씀 · i35 정지를 한 문장으로 덮는다(코드가 있는지 맞혀 보는 길을 막기).
+  it("틀린 초대 코드는 한 문장 — 쓸 수 없는 코드도 같은 문장", () => {
     expect(getDictionary("ko").onboarding.errors.invalid_invite).toBe(
-      "코드가 맞지 않아요. 관리자에게 받은 코드를 다시 확인해 주세요",
+      "코드가 맞지 않거나 더 이상 쓸 수 없어요. 관리자에게 새 코드를 받으세요",
     );
   });
 

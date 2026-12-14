@@ -61,8 +61,10 @@ select 'new_org_owner_trigger', 'admin', m.tier::text
 from public.memberships m join j2_ctx c on c.org = m.organization_id join j2_people p on p.user_id = m.user_id and p.slot = 'owner_trigger';
 
 -- 2) 초대 수락 — 새 가입(코드 역할 field_manager → manager)
-insert into public.invite_codes (organization_id, code, name, default_role, expires_at, max_uses)
-select org, 'J2SIMFM' || upper(substr(md5(random()::text), 1, 6)), 'j2 sim', 'field_manager', now() + interval '1 day', 5 from j2_ctx;
+-- J5 ⑦(202612220103) 뒤로는 만든 사람이 있어야 만든다(invite_codes_tier_guard) — 회사 owner 가 만든 코드로.
+insert into public.invite_codes (organization_id, code, name, default_role, expires_at, max_uses, created_by_user_id)
+select org, 'J2SIMFM' || upper(substr(md5(random()::text), 1, 6)), 'j2 sim', 'field_manager', now() + interval '1 day', 5,
+       (select user_id from j2_people where slot = 'owner') from j2_ctx;
 
 select public.join_organization_with_invite_code(p.user_id, ic.code)
 from j2_people p, public.invite_codes ic join j2_ctx c on c.org = ic.organization_id

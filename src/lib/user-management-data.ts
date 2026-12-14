@@ -11,6 +11,7 @@ import { findLockedEmails } from "@/lib/auth-attempt-limit";
 import { readActorRankInOrg, readLastAdminInput } from "@/lib/user-management-access";
 import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
+import { listInvitesForActor } from "@/lib/invite-codes-server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgTeams, type TeamRow } from "@/lib/teams";
 import { resolveEmploymentWithSince } from "@/lib/employment-type";
@@ -322,9 +323,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
 
 /** 탭 숫자 — 이 조직에서 지금 쓸 수 있는 초대코드 수. */
 export async function loadUsableInviteCount(session: AppSession): Promise<number | null> {
-  const { data } = await getSupabaseServiceClient()
-    .from("invite_codes")
-    .select("expires_at, max_uses, used_count, is_active")
-    .eq("organization_id", session.organization.id);
-  return countUsableInvites((data ?? []) as { expires_at: string | null; max_uses: number; used_count: number; is_active: boolean }[]);
+  // 초대 목록과 같은 기준(J5 ⑦) — 이 사람이 줄 수 있는 단계의 코드만, 책임자 권한이 없어 멈춘 코드는 빼고 센다.
+  const rows = await listInvitesForActor(session.user.id, session.organization.id, Date.now());
+  return rows.filter((row) => row.state === "live").length;
 }

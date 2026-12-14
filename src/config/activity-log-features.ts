@@ -422,6 +422,12 @@ export const ACTIVITY_ACTIONS = [
   "integration.slack_webhook_clear",
   "integration.slack_channel_create",
   "integration.slack_target_channel",
+  // G5 운영자 콘솔 — Foldy 운영자가 회사 기능 스위치 · 시간대 · 통화를 바꿈(202612270101 RPC 가 그 회사 로그에 남긴다).
+  "organization_feature.update",
+  "organization_locale.update",
+  // G5 — 운영자가 회사를 만들고 이름을 바꿈(console-actions). 지우기는 회사와 함께 기록도 사라져 키가 없다.
+  "organization.create",
+  "organization.rename",
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 

@@ -8,7 +8,7 @@ import {
   saveAttendanceSiteSettings,
 } from "@/app/admin/settings/attendance/actions";
 import { AdminShell } from "@/components/shell/admin-shell";
-import { SettingsSubnav } from "@/components/admin/settings/settings-subnav";
+import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import { DdFormSelect } from "@/components/admin/shared/dd-form-select";
 import { SettingsConfirm } from "@/components/admin/settings/settings-confirm";
 import { SiteDangerActions } from "@/components/admin/settings/site-danger-actions";
@@ -150,6 +150,7 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
       <div className="stw">
         <SettingsSubnav
+          {...supportAccessTabProps(session)}
           active="attendance"
           settings={settings}
           showOrganization={session.user.platformOperator}

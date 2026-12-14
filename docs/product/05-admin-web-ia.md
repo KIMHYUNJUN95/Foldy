@@ -538,6 +538,7 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
   스위치 초점 고리가 잘리지 않게 공용 `.stw-tr > span`(한 줄 · 잘라 냄)을 `.stw-rules` 안에서만 푼다.
   건물 이름은 `useBuildingName()`. 건물이 없으면 빈 안내, 읽기 실패는 안내 한 줄. 표 아래 세 규칙 설명. `docs/product/33-calendar-write-features.md` 「회사별 건물 · 방 규칙」.
 - **연결**(`/admin/settings/integrations`, 2026-12-03 PMS 0-C-3 1차): 왼쪽 목록(알림 보내기 = Slack 업무일지 · 자동화 알림 · 운영 알림 / 예약 · 가격 = Beds24 · PriceLabs 「준비 중」, 줄마다 상태 점 + 낱말) + 오른쪽 패널(`?item=slack|beds24`, 아무것도 안 고르면 안내 한 줄). Slack 패널 = 연결 · 알림마다 채널(줄 아래 펼침 고르기 · 새 채널) · 시험 · 다시 확인 · 웹훅(끝 4자리) · 끊기, Beds24 패널 = ① 코드 넣기 → ② 확인(빠진 권한 줄만 빨강) → ③ 끝 · 다시 연결 · 끊기 · 연결 더하기 · 「잠깐 기본 연결로 받기」. `integrations.manage` 가 없으면 단추 없이 읽기만. 화면 조각은 `src/components/integrations/*`(모바일과 같은 것). `docs/product/56-integrations-settings.md`.
+- **Foldy 지원 접근**(`/admin/settings/support-access`, G5 2026-12-14 · 커밋 전): 탭은 어드민 단계에게만(`supportAccessTabProps`). 승인 대기(승인 · 거절 확인창 + 이유) · 열린 접근(「지금 닫기」) · 기록(상태 5개), 시각은 회사 시간대 + 도시 이름. 어드민 홈 위에는 대기 요청 한 줄 띠(어드민만). 기준: `docs/engineering/17-appendix/17e-0G.md` §6-4.
 - **알림**(`/admin/settings/notifications`, N4 2026-12-14 · 커밋 전): 탭은 회사가 있으면 보임(`SettingsSubnav showNotifications`). 왼쪽 = 내 알림(받는 방식 3개 · 알림마다 · 조용한 시간 · 따라가는 것은 개수 글만 — 모바일 링크 없음) + 회사 알림 묶음 줄(`automation.manage` 만), 오른쪽 = 고른 묶음 편집(알림마다 급함 · 보통 · 아침 요약, 받는 사람, 넘기는 분, 「직원이 끌 수 있어요」는 어드민만) + 아래 「저장하지 않은 변경 N곳 · 되돌리기 · 저장」 막대(`saveNotificationCompanySettings` 한 번). 공용 `SegmentedControl` · settings-white 그대로, 시각 칸(조용한 시간 · 근무 시간 · 기준 시각 · 아침 요약)은 공용 `AdminTimePicker`(모바일은 기기 시간 선택). 기준: 문서 24 기록 N4 A 갈래.
 - **급여**(`/admin/settings/payroll`): 왼쪽 会社名 · 매월 지급일(1~28) · 専務 · 社長 결재자 · 雇用保険 근로자 부담률(연도별 줄, 없는 해는 「요율 입력」),
   오른쪽 400px 「앞으로 12달 지급일」(토 · 일 · 공휴일이면 앞 평일, 옮긴 달은 이유). 칸을 벗어나면(blur · Enter) 바로 저장 + 짧은 알림. `docs/product/39` 「P1 구현」.
@@ -1660,10 +1661,17 @@ Management Console" → Current Implementation Note.
 
 ## 운영자 콘솔 `/ops` 주소 (0-G, 2026-12-14 기준)
 
-회사 대시보드(`/admin`)와 따로인 Foldy 운영자 화면. 들어가기는 활성 플랫폼 운영자만(서버 `getIdentityRows` · 액션 `forbidden`). `/ops` 홈은 아래 화면으로 가는 링크만.
+회사 대시보드(`/admin`)와 따로인 Foldy 운영자 화면(PC 전용). 들어가기는 활성 플랫폼 운영자만(서버 `getIdentityRows` · 액션 `forbidden`). 모든 화면이 같은 틀 `OpsShell` — 왼쪽 사이드바 묶음 「회사」(회사 목록 · 기능 · 시간대 · 통화 · 상태) · 「지원」(버그 신고 · 비상 접근 · Foldy 안내) · 「플랫폼」(서비스 점검 · 운영자 관리). 회사 단위 화면은 위쪽 회사 고르기(검색, `?org=`). 관리자 프로필 메뉴에 운영자에게만 「Foldy 운영자 콘솔」 한 줄. 설정 › 「회사」 탭은 없앴다(옛 주소는 운영자 → `/ops`, 그 밖 → `/admin/settings`).
 
 | 주소 | 화면 | 문서 |
 | --- | --- | --- |
+| `/ops` | 회사 목록(이름 · 상태 · 가입일(회사 시간대) · 직원 수 · 시간대 · 통화) · 만들기 · 이름 바꾸기 · 지우기(직원 0명일 때만, 위험 확인 창) | 17e §8 ① |
+| `/ops/features` | 회사별 기능 켜기/끄기 + 바뀐 기록 | 17e §8 ② |
+| `/ops/health` | 연결 상태 · 작업(「실패 기록 보기」) · 사용량 | 17e §8 ③ |
+| `/ops/bugs` | 버그 신고 — 회사 · 상태 거르기 · 「받은 시각」 칸 · 오른쪽 패널 상세 · 신고자 이름 숨김 | 17e §8 ③ |
+| `/ops/locale` | 시간대 · 통화 — 이름 검색 → 확인 창 하나 → 저장 | 17e §8 ④ |
+| `/ops/access` | 비상 접근 요청 · 내 요청(상태 5개, 기기 시간대) · 승인된 회사 「보기」 · 하루 5번 넘으면 안내 | 17e §8 ⑤ |
+| `/ops/notices` | Foldy 안내 목록 · 편집(세 언어 · 심각도 · 기간, 올해 날짜는 연도 생략) | 17e §8 ⑥ |
 | `/ops/service-pause` | 서비스 점검 켜고 끄기 · 문구 · 끝 시각 | 58 |
 | `/ops/operators` | 운영자 관리 — 활성 운영자 목록(이름 · 이메일 · 추가한 때 · 「나」) · 이메일로 추가(가입 · 이메일 확인한 계정만) · 해제(확인 창, 자기 자신이면 다른 문구 · 한 명뿐이면 해제 단추 없이 안내 · 본인 해제 성공이면 「운영자에서 나왔어요」 안내 뒤 약 2초 지나 `/onboarding`) · 해제 실패 알림은 목록 아래 줄(추가 칸 오류와 따로) · 아래 최근 기록 50줄(추가 · 해제 · 누가 · 언제, 기기 시간대 · 행위자 없음 = 「시스템에서 …」) | 17e §8 ⑦ |
 

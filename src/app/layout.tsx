@@ -15,6 +15,8 @@ import { NativeShellBridge } from "@/components/native/native-shell-bridge";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
 import { servicePauseWatcherCopy } from "@/components/service-pause/copy";
 import { ServicePauseWatcher } from "@/components/service-pause/service-pause-watcher";
+import { SupportViewBand } from "@/components/support-access/support-view-band";
+import { supportViewUntilText } from "@/lib/support-access-server";
 import { HistoryTrackerBoot } from "@/components/shell/history-tracker-boot";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { SplashScreen } from "@/components/pwa/splash-screen";
@@ -170,11 +172,14 @@ export default async function RootLayout({
   // 서비스 점검 띠 첫 그림 — 운영자만(다른 사람은 미들웨어가 이미 막았다). 5초 캐시된 공개 읽기.
   const platformOperator = session?.user.platformOperator ?? false;
   const servicePauseInitial = platformOperator ? await getServicePauseState() : null;
+  // 지원 보기(G3) 중이면 운영자 띠(G5) — 끝 시각은 그 회사 시간대 + 도시 이름으로(도쿄 고정 아님).
+  const supportMode = session?.supportMode ?? null;
+  const supportUntil = supportMode ? await supportViewUntilText(supportMode.organizationId, supportMode.expiresAt, documentLocale) : "";
 
   return (
     <html
       // 서비스 점검 운영자 띠 자리 — 첫 그림부터 잡아 화면이 밀리지 않게(service-pause.css).
-      data-sp-band={servicePauseInitial?.active ? "" : undefined}
+      data-sp-band={supportMode || servicePauseInitial?.active ? "" : undefined}
       lang={documentLocale}
       className={`${geistSans.variable} ${geistMono.variable} ${notoSansKr.variable} ${notoSansJp.variable} ${notoSerif.variable} h-full antialiased`}
       suppressHydrationWarning
@@ -224,7 +229,11 @@ export default async function RootLayout({
         <ClientErrorReporter />
         <HistoryTrackerBoot />
         <SessionProvider initialSession={session} orgClock={orgClock}>{children}</SessionProvider>
+        {supportMode && session ? (
+          <SupportViewBand company={session.organization.name} copy={dictionary.supportAccess} expiresAt={supportMode.expiresAt} untilText={supportUntil} />
+        ) : null}
         <ServicePauseWatcher
+          hideBand={supportMode !== null}
           copy={servicePauseWatcherCopy(dictionary.servicePause)}
           initial={servicePauseInitial}
           locale={documentLocale}

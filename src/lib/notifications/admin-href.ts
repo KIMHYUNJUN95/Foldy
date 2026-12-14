@@ -63,7 +63,7 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
     case "integration.price_key_error":
       return "/admin/settings/integrations";
     case "platform_access.requested":
-      return "/admin/settings/organization";
+      return "/admin/settings/support-access";
     case "summary.morning":
       return "/admin";
     case "leave.decided":

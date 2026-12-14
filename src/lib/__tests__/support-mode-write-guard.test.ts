@@ -134,6 +134,7 @@ describe("지원 보기 쓰기 막기 — 덮는 범위", () => {
       "src/app/ops/notice-actions.ts": "Foldy 안내 쓰기 — 운영자 전용, 회사 데이터 없음 · 사용자 클라이언트 + RLS(auth.getUser + platform_admins)",
       "src/app/ops/service-pause/actions.ts": "서비스 점검 켜기 · 끄기 — 운영자 전용, 회사 데이터 없음 · 사용자 클라이언트 + RLS(auth.getUser + platform_admins)",
       "src/app/ops/operators/actions.ts": "운영자 추가 · 해제 — 운영자 전용, 회사 데이터 없음 · 사용자 클라이언트 + ops_* RPC(auth.getUser + is_platform_admin)",
+      "src/app/ops/console-actions.ts": "G5 운영자 콘솔 — 운영자 전용, 회사 세션을 쓰지 않음 · 기능 · 시간대 · 비상 접근은 ops_* RPC(is_platform_admin + 그 회사 로그), 회사 만들기 · 이름 · 지우기만 운영자 확인 뒤 service role(auth.getUser + platform_admins)",
     };
     const unguarded: string[] = [];
     for (const file of useServerFiles) {

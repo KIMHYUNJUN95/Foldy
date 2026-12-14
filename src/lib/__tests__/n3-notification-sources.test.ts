@@ -286,7 +286,7 @@ describe("N3 대시보드 주소", () => {
     expect(href("lost_item.dispose_soon")).toBe("/admin/lost-found?item=l");
     expect(href("payroll.approval_overdue")).toBe("/admin/attendance/payroll?ym=2026-11");
     expect(href("integration.price_key_error")).toBe("/admin/settings/integrations");
-    expect(href("platform_access.requested")).toBe("/admin/settings/organization");
+    expect(href("platform_access.requested")).toBe("/admin/settings/support-access");
     expect(href("summary.morning")).toBe("/admin");
     for (const key of N3_EVENT_KEYS) expect(href(key) ?? "").not.toMatch(/^\/mobile/);
   });

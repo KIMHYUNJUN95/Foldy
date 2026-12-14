@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { SettingsSubnav } from "@/components/admin/settings/settings-subnav";
+import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import { AdminShell } from "@/components/shell/admin-shell";
 import type { AppSession } from "@/lib/session";
 import type { Dictionary, Locale } from "@/lib/i18n";
@@ -36,6 +36,7 @@ export function PropertyTabsFrame({
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
       <div className="stw">
         <SettingsSubnav
+          {...supportAccessTabProps(session)}
           active="properties"
           settings={settings}
           showOrganization={session.user.platformOperator}

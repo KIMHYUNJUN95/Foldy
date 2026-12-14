@@ -32,13 +32,15 @@ type Props = {
   platformOperator: boolean;
   /** 운영자만 서버가 채운다(띠 첫 그림). 나머지는 미들웨어가 이미 막았으니 꺼짐에서 시작. */
   initial: ServicePauseState | null;
+  /** 지원 보기 띠(G5)가 같은 자리에 떠 있으면 점검 띠는 그리지 않고 자리 속성도 건드리지 않는다. */
+  hideBand?: boolean;
 };
 
 /**
  * 점검 감시기(루트 레이아웃) — 쓰는 중에 점검이 켜지면 그 자리에 덮개(주소 그대로), 끝나면 「다시 열렸어요」 → 새로 고침.
  * 운영자는 덮개 대신 위쪽 띠. 로그인 화면 · 점검 화면 자체에서는 띄우지 않는다.
  */
-export function ServicePauseWatcher({ copy, locale, signedIn, platformOperator, initial }: Props) {
+export function ServicePauseWatcher({ copy, locale, signedIn, platformOperator, initial, hideBand = false }: Props) {
   const [state, setState] = useState<ServicePauseState | null>(initial);
   const [phase, setPhase] = useState<ServicePauseWatcherPhase>("hidden");
   const pathname = usePathname();
@@ -61,11 +63,11 @@ export function ServicePauseWatcher({ copy, locale, signedIn, platformOperator, 
   // 덮개가 떠 있는 동안 로그인 화면 등으로 옮겨 가면 닫는다.
   const effectivePhase: ServicePauseWatcherPhase = suppressed ? "hidden" : phase;
 
-  const showBand = platformOperator && state?.active === true && !pageMounted;
+  const showBand = platformOperator && state?.active === true && !pageMounted && !hideBand;
   // 서버가 `<html data-sp-band>` 로 첫 자리를 잡아 둔다 — 띠를 그리지 않게 되면(점검 끝 등) 그 자리를 거둔다.
   useEffect(() => {
-    if (!showBand) document.documentElement.removeAttribute("data-sp-band");
-  }, [showBand]);
+    if (!showBand && !hideBand) document.documentElement.removeAttribute("data-sp-band");
+  }, [showBand, hideBand]);
 
   return (
     <>

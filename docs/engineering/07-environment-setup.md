@@ -979,6 +979,19 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 - **안내 한 줄 넣기(G5 화면 전, 운영자 SQL):** `insert into platform_notices(title_ko,title_ja,title_en,body_ko,body_ja,body_en,severity,starts_at,ends_at,created_by) values (…, 'info', now(), now() + interval '1 day', '<내 profiles.id>');`
 - **되돌리기(앞으로만):** 새 마이그레이션으로 `drop table public.platform_notices;`(정책 · 색인 함께 삭제). 쓰는 코드(띠 · 액션)는 표가 없으면 빈 목록 · `failed` 로 조용히 실패하므로 앱을 먼저 되돌릴 필요 없음.
 
+## 0-G G5 — 운영자 콘솔 · 지원 접근 승인 DB (2026-12-14 구현 · 커밋 전 · **로컬만 적용 · 운영 미적용**)
+
+- **로컬 적용:** `docker exec -i supabase_db_local-sb psql -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/migrations/202612270101_g5_ops_console.sql`(한 파일 · `begin … commit` · `lock_timeout 5s`, 다시 돌려도 같은 결과).
+- **로컬 역할 시험:** `docker exec -i supabase_db_local-sb psql -U postgres -X < scripts/dev/0g-g5-role-sim.sql` — begin…rollback, 마지막 줄 `summary | 61 | 0`(pass 61 · fail 0). 운영 DB 에서는 돌리지 않는다(가짜 회사 · 사용자를 만든다).
+- **운영 적용 순서(사용자 확인 뒤):** G3(`202612100101` ~ `0107`) · J3c(`202612150101` — `is_organization_owner` = 어드민 단계)가 운영에 있어야 한다 → `202612270101_g5_ops_console.sql`(대시보드 SQL 편집기, 한 블록) → 앱 배포(G5 `/ops` · 「Foldy 지원 접근」 화면).
+  DB 만 먼저 나가도 예전 앱의 `request_platform_access(org, reason)` · `decide_platform_access(id, approve)` 호출은 기본 인자로 그대로 동작한다(기간 4시간 — 예전 24시간에서 줄어듦).
+  반대로 앱이 먼저 나가면 새 함수 · 새 인자가 없어 `/ops` 기능 켜기 · 시간대 · 내 요청 목록 · 회사 쪽 목록이 실패한다 — **DB 먼저**.
+- **적용 뒤 확인(읽기 전용):** `select pg_get_function_identity_arguments(oid) from pg_proc where proname in ('request_platform_access','decide_platform_access');` → 각 한 줄(`…, p_duration_hours integer` · `…, p_note text`) ·
+  `select count(*) from pg_policies where tablename = 'beds24_sync_locks';` → 0 · `select column_name from information_schema.columns where table_name = 'platform_access_grants' and column_name in ('duration_hours','decision_note');` → 2줄.
+- **`beds24_sync_locks` 주의:** 정책 0 · 세션(authenticated) 표 권한 없음 — 이 표를 사용자 클라이언트로 읽거나 쓰는 코드는 42501. 지금 코드는 모두 service role.
+- **되돌리기(앞으로만, 앱 먼저):** 새 마이그레이션으로 새 함수 4개 drop → `request_platform_access(uuid, text, integer)` · `decide_platform_access(uuid, boolean, text)` drop 뒤 `202612100101` 본문 · 권한으로 `(uuid, text)` · `(uuid, boolean)` 다시 만들기 →
+  `platform_access_log` 본문을 `202612100101` 로 → 마지막에 `duration_hours` · `decision_note` drop column(값은 사라짐). `beds24_sync_locks` 정책은 되살리지 않는다(회사 간 통과).
+
 
 ## 0-J J1 — 단계 DB 확장 (2026-12-10 구현 · 커밋 전 · **로컬만 적용** · 운영은 사용자 확인 뒤)
 

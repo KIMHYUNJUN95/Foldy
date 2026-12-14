@@ -7861,6 +7861,8 @@ export type Database = {
         Row: {
           decided_at: string | null
           decided_by: string | null
+          decision_note: string | null
+          duration_hours: number
           expires_at: string | null
           id: string
           operator_user_id: string
@@ -7875,6 +7877,8 @@ export type Database = {
         Insert: {
           decided_at?: string | null
           decided_by?: string | null
+          decision_note?: string | null
+          duration_hours?: number
           expires_at?: string | null
           id?: string
           operator_user_id: string
@@ -7888,6 +7892,8 @@ export type Database = {
         Update: {
           decided_at?: string | null
           decided_by?: string | null
+          decision_note?: string | null
+          duration_hours?: number
           expires_at?: string | null
           id?: string
           operator_user_id?: string
@@ -10765,7 +10771,7 @@ export type Database = {
         Returns: { expires_at: string; grant_id: string }[]
       }
       decide_platform_access: {
-        Args: { approve: boolean; grant_id: string }
+        Args: { approve: boolean; grant_id: string; p_note?: string | null }
         Returns: string
       }
       default_tier_for_role: {
@@ -11305,6 +11311,23 @@ export type Database = {
           target_name: string | null
         }[]
       }
+      ops_list_my_access_grants: {
+        Args: never
+        Returns: {
+          decided_at: string | null
+          decision_note: string | null
+          display_status: string
+          duration_hours: number
+          expires_at: string | null
+          grant_id: string
+          organization_id: string
+          organization_name: string
+          reason: string
+          requested_at: string
+          revoked_at: string | null
+          status: string
+        }[]
+      }
       ops_list_operators: {
         Args: never
         Returns: {
@@ -11328,13 +11351,42 @@ export type Database = {
           timezone: string
         }[]
       }
+      ops_delete_empty_organization: {
+        Args: { p_org: string }
+        Returns: string
+      }
       ops_remove_operator: {
         Args: { p_user_id: string }
         Returns: Json
       }
+      ops_set_organization_feature: {
+        Args: { p_enabled: boolean; p_feature: string; p_org: string }
+        Returns: string
+      }
+      ops_set_organization_locale: {
+        Args: { p_currency: string; p_org: string; p_timezone: string }
+        Returns: string
+      }
       ops_usage_counts: {
         Args: { target_organization_id: string }
         Returns: { metric: string; value: number }[]
+      }
+      org_support_access_grants: {
+        Args: { p_org: string }
+        Returns: {
+          decided_at: string | null
+          decided_by_name: string | null
+          decision_note: string | null
+          display_status: string
+          duration_hours: number
+          expires_at: string | null
+          grant_id: string
+          operator_name: string | null
+          reason: string
+          requested_at: string
+          revoked_at: string | null
+          status: string
+        }[]
       }
       payroll_bank_confirm: {
         Args: { p_org: string; p_user: string; p_actor: string; p_expect: Json }
@@ -11454,7 +11506,7 @@ export type Database = {
         Returns: { name: string; owner_id: string | null }[]
       }
       request_platform_access: {
-        Args: { access_reason: string; target_organization_id: string }
+        Args: { access_reason: string; p_duration_hours?: number; target_organization_id: string }
         Returns: string
       }
       revoke_platform_access: { Args: { grant_id: string }; Returns: string }

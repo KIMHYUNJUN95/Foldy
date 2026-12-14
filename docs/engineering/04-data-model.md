@@ -3285,3 +3285,21 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`knowledge_items`**(scope org · building · room, 모양 check `knowledge_items_scope_shape`, 건물 · 방 복합 외래키) · **`knowledge_item_texts`**(언어별 본문 · `embedding vector(1024)` HNSW) · **`knowledge_topics_custom`** · **`knowledge_candidates`**(유일 `(organization_id, source, source_ref)`).
 - **`ai_auto_policies`**(주제 × 건물 × 채널, nulls not distinct 유일) · **`ai_runs`**(대화 · 메시지 복합 외래키 set null(칸)) · **`ai_draft_outcomes`** · **`ai_handoffs`**(열린 · 맡은 것 부분 유일) · **`ai_consents`** · **`ai_import_jobs`** · **`ai_eval_sets`** · **`ai_eval_results`**(회사 null = 제품 공통 세트).
 - `202612260103`: `guest_reply_candidates` → `knowledge_candidates` 복사만(운영 0줄 — `draft_body.evidence` 는 원래 표에 저장된 가린 글(이름 · 연락처 · 숫자 · 비밀 문장 가림, 200자)이고 새로 가리지 않는다)(source `past_conversation` · source_ref `guest_reply_candidates:<id>` · 건물 칸 → `building.<snake>` · `added` → `approved` · `value_hashes` · `centroid` 는 옮기지 않음 · 다시 돌려도 같음). 코드는 아직 옛 표를 쓴다(묶음 E 에서 바꿈).
+
+## 2026-12-14 0-G G5 — 지원 접근 기간 · 거절 메모 · 운영자 콘솔 함수 (`202612270101_g5_ops_console.sql`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+- **`platform_access_grants`** 칸 두 개:
+  - `duration_hours smallint not null default 4` · check `platform_access_grants_duration_range`(1~24) — 운영자가 요청할 때 고르는 기간. **승인 시각부터** 센다(`expires_at = decided_at + duration_hours`). 기존 줄은 4 로 채워진다(예전 24시간 승인 줄의 `expires_at` 은 그대로 — 판정은 `expires_at`).
+  - `decision_note text null` · check `platform_access_grants_decision_note_len`(500자 이하) — 회사 어드민이 승인 · 거절할 때 남기는 한 줄(거절 이유). 앞뒤 공백을 지우고 빈 글은 null.
+  - 기존 CHECK `platform_access_grants_expiry_max`(최대 24시간)는 그대로.
+- 함수(바뀐 시그니처 — 같은 이름의 예전 것은 지움):
+  - `request_platform_access(target_organization_id uuid, access_reason text, p_duration_hours integer default 4) → uuid` — 기간 null · 1~24 밖이면 22023. 인자 둘로 부르는 예전 호출은 기본 4.
+  - `decide_platform_access(grant_id uuid, approve boolean, p_note text default null) → text`('approved' · 'denied') — 승인 = `expires_at = now() + duration_hours 시간`.
+- 새 함수: `ops_list_my_access_grants()` · `org_support_access_grants(p_org)` · `ops_set_organization_feature(p_org, p_feature, p_enabled)` · `ops_set_organization_locale(p_org, p_timezone, p_currency)` · `ops_delete_empty_organization(p_org)` — 반환 칸 · 권한은 05 「0-G G5」.
+  `display_status` = `status`, 단 `approved` 인데 `expires_at <= now()` 면 `'expired'`(표시만 — 표 값은 다음 요청 때 바뀐다).
+- 활동 로그(`audit_logs`): `platform_access.*` 줄의 `metadata` 에 `duration_hours` · `has_note`(유무만 — 메모 글은 넣지 않음). 운영자 쓰기 두 함수는 그 회사에
+  `feature = 'settings'` 한 줄 — action `organization_feature.update`(target_type `organization_feature` · target_label = 기능 키 · changes `enabled` · metadata `feature_key` · `before` · `after`) ·
+  `organization_locale.update`(target_type `organization` · changes `timezone` · `currency_code` · metadata 이전/새 값). 둘 다 `metadata.actor_kind = 'foldy_support'`, DB 에 한국어 없음.
+  화면 이름(i18n `dictionary.activityLog.actions` · `ACTIVITY_ACTIONS`)은 화면 갈래가 더한다.
+- `beds24_sync_locks`: 칸 변화 없음. 정책 0 · anon/authenticated 표 권한 없음(service role 만 — 05 「0-G G5」 R6).
+- 타입: `src/types/database.ts`(칸 두 개 · 함수 일곱).

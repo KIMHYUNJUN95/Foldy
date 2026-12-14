@@ -10,7 +10,7 @@ import { organizationRoles } from "@/config/roles";
  * ① 역할 → 단계 규칙 = 17f §4(문서 표를 직접 읽음) = TS `DEFAULT_TIER_FOR_ROLE` = 마이그레이션 `default_tier_for_role` (셋이 정확히 같다).
  * ② 마이그레이션 모양: 비어 있는 tier 만 채움 · 트리거(INSERT/UPDATE, invoker, search_path '') · tier not null 없음 ·
  *    개인 부여 · 막기 지우기 없음 · has_capability · 정책 · capability_roles 건드리지 않음 · 코드에 한글 없음.
- * ③ 앱 길: 회사 만들기(createOrganization)가 대표 멤버십에 tier 를 직접 넣는다.
+ * ③ 앱 길: 회사 만들기(운영자 콘솔 createOpsOrganization)가 대표 멤버십에 tier 를 직접 넣는다.
  * 실제 DB 쪽은 scripts/dev/0j-j2-apply-check.sql · 0j-j2-role-sim.sql.
  * 환경변수 J2_TIER_MIGRATION 으로 다른 파일을 읽을 수 있다(변형해서 이 시험이 깨지는지 보는 용도).
  */
@@ -173,10 +173,10 @@ describe("0-J J2 마이그레이션 모양", () => {
 });
 
 describe("0-J J2 앱 길 — 회사 만들기", () => {
-  const actions = readFileSync(process.env.J2_SETTINGS_ACTIONS ?? "src/app/admin/settings/actions.ts", "utf8");
+  const actions = readFileSync(process.env.J2_SETTINGS_ACTIONS ?? "src/app/ops/console-actions.ts", "utf8");
 
-  it("createOrganization 의 대표 멤버십이 tier 를 직접 넣는다", () => {
-    const start = actions.indexOf("export async function createOrganization");
+  it("createOpsOrganization 의 대표 멤버십이 tier 를 직접 넣는다", () => {
+    const start = actions.indexOf("export async function createOpsOrganization");
     expect(start).toBeGreaterThan(-1);
     const body = actions.slice(start, actions.indexOf("\n}\n", start));
     // 대표 멤버십 객체 안에서 tier 는 정확히 defaultTierForRole("owner") 하나

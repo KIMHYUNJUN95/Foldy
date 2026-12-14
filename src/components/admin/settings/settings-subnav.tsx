@@ -1,31 +1,42 @@
 import Link from "next/link";
-import type { Dictionary } from "@/lib/i18n";
+import { getDictionary, type Dictionary } from "@/lib/i18n";
+import { canManageSupportAccess } from "@/lib/support-access";
+import type { AppSession } from "@/lib/session";
 
 // 설정 섹션의 탭(2026-10-15 화이트 리디자인 — 밑줄 탭, 시안 Settings-PC).
 // `/admin/settings` 랜딩은 없어지고 이 탭이 설정의 첫 화면이다(랜딩은 권한에 맞는 탭으로 보낸다).
 // 초대코드는 2026-07-13 에 `/admin/users/invites` 로 옮겨져 여기 탭이 아니다.
-// 조직 설정은 플랫폼 개발자 전용이라 권한이 없으면 탭 자체를 노출하지 않는다.
+// 조직 설정 탭은 없어졌다(G5) — 회사 관리는 운영자 콘솔 /ops 에서.
 
-export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations" | "sales-calendar" | "properties" | "notifications";
+export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations" | "sales-calendar" | "properties" | "notifications" | "support-access";
 
 type Settings = Dictionary["admin"]["settings"];
+
+/** 「Foldy 지원 접근」 탭(0-G G5) — 어드민 단계에게만. 모든 설정 화면이 `{...supportAccessTabProps(session)}` 로 한 줄만 붙인다. 문구는 `dictionary.supportAccess`. */
+export function supportAccessTabProps(session: AppSession): { showSupportAccess: boolean; supportAccessLabel: string } {
+  return {
+    showSupportAccess: canManageSupportAccess(session),
+    supportAccessLabel: getDictionary(session.user.preferredLanguage).supportAccess.title,
+  };
+}
 
 export function SettingsSubnav({
   active,
   settings,
-  showOrganization,
   showPayroll = false,
   showAttendance = true,
   showIntegrations = false,
   showSalesCalendar = false,
   showProperties = false,
   showNotifications = false,
+  showSupportAccess = false,
+  supportAccessLabel,
   payrollLabel,
 }: {
   active: SettingsTab;
   settings: Settings;
-  /** 조직 설정 탭 노출 여부 — 플랫폼 개발자만 true. */
-  showOrganization: boolean;
+  /** 더는 그리지 않는다(G5 — 회사 만들기 · 이름 · 지우기는 운영자 콘솔 /ops 로 옮김). 부르는 쪽 호환용으로만 남김. */
+  showOrganization?: boolean;
   /** 급여 탭 노출 여부 — `payroll.manage` 가 있는 사람. */
   showPayroll?: boolean;
   /** 출퇴근 현장 탭 노출 여부 — `attendance.settings` 가 있는 사람(급여만 가진 사람은 끈다). */
@@ -38,12 +49,15 @@ export function SettingsSubnav({
   showProperties?: boolean;
   /** 알림 탭 노출 여부(N4) — 회사가 있는 관리자 모두(내 알림). 회사 알림 칸은 `automation.manage` 만 — 화면 데이터 · 액션이 따로 본다. 문서 24a. */
   showNotifications?: boolean;
+  /** Foldy 지원 접근 탭 노출 여부(0-G G5) — 어드민 단계만(`supportAccessTabProps`). */
+  showSupportAccess?: boolean;
+  supportAccessLabel?: string;
   payrollLabel?: string;
 }) {
   // 탭이 하나뿐이면 탭 줄 자체가 군더더기라 그리지 않는다.
   if (
-    Number(showOrganization) + Number(showPayroll) + Number(showAttendance) + Number(showIntegrations) + Number(showSalesCalendar) +
-      Number(showProperties) + Number(showNotifications) <
+    Number(showPayroll) + Number(showAttendance) + Number(showIntegrations) + Number(showSalesCalendar) +
+      Number(showProperties) + Number(showNotifications) + Number(showSupportAccess) <
     2
   ) {
     return null;
@@ -81,9 +95,11 @@ export function SettingsSubnav({
           {w.tabNotifications}
         </Link>
       ) : null}
-      {showOrganization ? <Link className={active === "organization" ? "on" : undefined} href="/admin/settings/organization" aria-current={active === "organization" ? "page" : undefined}>
-        {w.tabOrganization}
-      </Link> : null}
+      {showSupportAccess ? (
+        <Link className={active === "support-access" ? "on" : undefined} href="/admin/settings/support-access" aria-current={active === "support-access" ? "page" : undefined}>
+          {supportAccessLabel}
+        </Link>
+      ) : null}
     </nav>
   );
 }

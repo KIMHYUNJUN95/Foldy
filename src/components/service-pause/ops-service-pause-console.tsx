@@ -491,6 +491,8 @@ type ConfirmProps = {
   title: string;
   body: string;
   notice: string | null;
+  /** 본문 아래 추가 칸(입력 등) — 회사 쪽 지원 접근 거절 이유가 쓴다. */
+  children?: ReactNode;
   actionLabel: string;
   cancelLabel: string;
   pending: boolean;
@@ -503,7 +505,7 @@ export function ConfirmDialog(props: ConfirmProps) {
   return props.isWide ? <CenteredConfirm {...props} /> : <SheetConfirm {...props} />;
 }
 
-function CenteredConfirm({ lang, tone, title, body, notice, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
+function CenteredConfirm({ lang, tone, title, body, notice, children, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
   const ref = useAdminPanelA11y<HTMLDivElement>(onCancel, { trapFocus: true, disabled: pending });
   const titleId = useId();
   return (
@@ -514,6 +516,7 @@ function CenteredConfirm({ lang, tone, title, body, notice, actionLabel, cancelL
           {title}
         </h2>
         <p className="spo-dialog__body">{body}</p>
+        {children}
         {notice ? <p className="spo-dialog__notice">{notice}</p> : null}
         <div className="spo-modal__f">
           <button className="spo-btn spo-btn--gray" disabled={pending} onClick={onCancel} type="button">
@@ -528,13 +531,14 @@ function CenteredConfirm({ lang, tone, title, body, notice, actionLabel, cancelL
   );
 }
 
-function SheetConfirm({ lang, tone, title, body, notice, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
+function SheetConfirm({ lang, tone, title, body, notice, children, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
   return (
     <BottomSheet ariaLabel={title} dismissDisabled={pending} onClose={onCancel}>
       {({ close }) => (
         <div className="spo-sheet" lang={lang}>
           <p className="spo-dialog__title">{title}</p>
           <p className="spo-dialog__body">{body}</p>
+          {children}
           {notice ? <p className="spo-dialog__notice">{notice}</p> : null}
           <div className="spo-sheet__actions">
             <button className={tone === "danger" ? "spo-btn spo-btn--danger" : "spo-btn spo-btn--pri"} disabled={pending} onClick={onConfirm} type="button">

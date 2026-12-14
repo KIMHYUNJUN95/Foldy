@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import { SettingsSubnav } from "@/components/admin/settings/settings-subnav";
+import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import "@/components/admin/settings/settings-white.css";
 import { NotificationSettingsScreen } from "@/components/notification-settings/notification-settings-screen";
 import "@/components/notification-settings/notification-settings.css";
@@ -32,6 +32,7 @@ export default async function AdminNotificationSettingsPage() {
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
       <div className="stw">
         <SettingsSubnav
+          {...supportAccessTabProps(session)}
           active="notifications"
           settings={settings}
           showOrganization={session.user.platformOperator}

@@ -51,7 +51,7 @@ describe("AdminAccountMenu — 닫힌 모양", () => {
     const html = renderToStaticMarkup(
       <AdminAccountMenu
         avatarLabel={ko.admin.console.account}
-        copy={{ ...ko.orgSwitch, logout: ko.common.logout }}
+        copy={{ ...ko.orgSwitch, logout: ko.common.logout, opsConsole: ko.opsConsole.menuLink }}
         currentOrganizationId={A}
         orgName="Alpha Stay"
         organizations={two}

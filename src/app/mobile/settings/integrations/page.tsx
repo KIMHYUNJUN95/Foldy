@@ -5,6 +5,9 @@ import "@/components/integrations/integrations.css";
 import { getDictionary } from "@/lib/i18n";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getMobileNavBadges } from "@/lib/nav-badges";
+import { SupportAccessRow } from "@/components/support-access/support-access-row";
+import { canManageSupportAccess } from "@/lib/support-access";
+import { loadSupportAccessView } from "@/lib/support-access-server";
 
 import { requireIntegrationsSession } from "./gate";
 
@@ -16,7 +19,13 @@ export default async function MobileIntegrationsPage() {
   const navBadgesPromise = getMobileNavBadges();
   const session = await requireIntegrationsSession("/mobile/settings/integrations");
   const copy = getDictionary(session.user.preferredLanguage).integrations;
-  const [navBadges, data] = await Promise.all([navBadgesPromise, loadIntegrationsScreen(session.organization.id)]);
+  const showSupportAccess = canManageSupportAccess(session);
+  const [navBadges, data, support] = await Promise.all([
+    navBadgesPromise,
+    loadIntegrationsScreen(session.organization.id),
+    showSupportAccess ? loadSupportAccessView(session) : Promise.resolve(null),
+  ]);
+  const supportPending = support?.ok ? support.view.pending.length : 0;
 
   return (
     <MobileShell activeItem="integrations" badges={navBadges} title={copy.title} split wide>
@@ -34,6 +43,10 @@ export default async function MobileIntegrationsPage() {
             automationTargetNames={data.automationTargets}
             hrefFor={{ slack: "/mobile/settings/integrations/slack", beds24: "/mobile/settings/integrations/beds24" }}
           />
+          {/* Foldy 지원 접근(0-G G5) — 어드민 단계에게만. 대시보드로 가는 링크 없음. */}
+          {showSupportAccess ? (
+            <SupportAccessRow copy={getDictionary(session.user.preferredLanguage).supportAccess} href="/mobile/settings/integrations/support-access" pendingCount={supportPending} />
+          ) : null}
         </div>
       </SplitList>
     </MobileShell>

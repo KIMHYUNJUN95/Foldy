@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { AdminShell } from "@/components/shell/admin-shell";
-import { SettingsSubnav } from "@/components/admin/settings/settings-subnav";
+import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import { PayrollSettingsClient } from "@/components/admin/settings/payroll-settings-client";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import "@/components/admin/settings/settings-white.css";
@@ -62,6 +62,7 @@ export default async function AdminPayrollSettingsPage() {
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
       <div className="stw">
         <SettingsSubnav
+          {...supportAccessTabProps(session)}
           active="payroll"
           settings={settings}
           showOrganization={session.user.platformOperator}

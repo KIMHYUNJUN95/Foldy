@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 
 import { SalesCalendarRules, type SalesRulesProperty } from "@/components/admin/settings/sales-calendar-rules";
-import { SettingsSubnav } from "@/components/admin/settings/settings-subnav";
+import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import "@/components/admin/settings/settings-white.css";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { requireAdminSession } from "@/lib/admin-session";
@@ -77,6 +77,7 @@ export default async function AdminSalesCalendarSettingsPage({ searchParams }: P
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
       <div className="stw">
         <SettingsSubnav
+          {...supportAccessTabProps(session)}
           active="sales-calendar"
           settings={settings}
           showOrganization={session.user.platformOperator}

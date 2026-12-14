@@ -2,6 +2,20 @@
 
 This file records important project decisions.
 
+## 2026-12-14 — G5 운영자 콘솔 · 회사 쪽 Foldy 지원 접근 승인 (사용자 승인 — 시안 7Q4oHskc… 확정 8개)
+
+1. 안내 띠 자리를 미리 잡아 화면이 밀리지 않게(CLS). 닫은 안내는 쿠키 `foldy-notice-dismissed` 로 서버가 거른다.
+2. 회사 기능 켜기 · 끄기 · 시간대 · 통화는 서버 액션 → security definer RPC(`ops_set_organization_feature` · `ops_set_organization_locale`)로만, 그 회사 `audit_logs` 에 `actor_kind 'foldy_support'` 로 남긴다.
+3. 승인 자리는 PC 설정 「Foldy 지원 접근」 탭 + 모바일 설정 › 연결 › Foldy 지원 접근. 승인 · 거절 · 닫기는 **어드민 단계만**(서버 + DB `is_organization_owner`), 요청한 운영자 본인 · 운영자 겸 어드민은 안 됨.
+4. 지원 보기 띠는 맨 위 고정, 남은 시간 표시. 기간은 운영자가 1~24시간(기본 4) 고르고, 끝 = 승인 시각 + 기간.
+5. 거절은 확인 창 + 이유(선택, 500자 · 기록엔 「있음」만), 「지금 닫기」는 바로 닫고 토스트.
+6. 계정 메뉴의 콘솔 줄은 운영자에게만. 회사 만들기 · 이름 바꾸기 · 지우기는 회사 설정에서 빼고 `/ops` 로 옮김(옛 주소는 돌려보냄).
+7. `/ops/service-pause` · `/ops/operators` 는 실제 링크.
+8. R6: `beds24_sync_locks` 는 service role 전용(정책 · 권한 회수).
+- 상태 이름 5개 고정: 승인 대기 · 승인됨 · 거절됨 · 시간 끝남 · 어드민이 닫음(ja · en 도 두 화면 같은 말).
+- 시각은 회사 시간대 + 도시 이름(도쿄 하드코딩 없음), 올해 날짜는 연도 생략. 운영자 자신의 표는 기기 시간대.
+- 마이그레이션 `202612270101_g5_ops_console.sql`. 기록: `docs/engineering/17-appendix/17e-0G.md` §6-4 · §7 · §8 · `04` · `05` · `07` · `docs/product/16` · `05-admin-web-ia.md`.
+
 ## 2026-12-14 — 운영자 관리 화면 · 「개발자」 표시 구현 (사용자 승인 — G-D5 범위 바꿈 · J-D7)
 
 1. **G-D5 범위 바꿈** — 「운영자 추가는 나중」을 고쳐 `/ops/operators` 「운영자 관리」를 콘솔에 넣는다: 활성 운영자 목록(이름 · 이메일 · 추가한 때) · 이메일로 **이미 가입한 계정**만 추가(없으면 「가입한 계정이 없어요」) · 해제(확인 · 자기 자신이면 다른 문구) · **마지막 운영자는 해제 못 함** · 기록(`platform_admin_events`). DB 는 security definer RPC 4개(`ops_*`)가 `is_platform_admin()` 을 보고, 마지막 운영자 판정은 활성 줄 잠금(FOR UPDATE) 뒤. 다시 추가는 같은 줄을 되살린다. SQL 은 첫 운영자 · 비상 때만(07).

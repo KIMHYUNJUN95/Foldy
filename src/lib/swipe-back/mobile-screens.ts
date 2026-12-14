@@ -67,6 +67,7 @@ export const MOBILE_SCREENS: readonly string[] = [
   "/mobile/settings/integrations",
   "/mobile/settings/integrations/beds24",
   "/mobile/settings/integrations/slack",
+  "/mobile/settings/integrations/support-access",
   "/mobile/settings/notifications",
   "/mobile/shift",
   "/mobile/shift/today",

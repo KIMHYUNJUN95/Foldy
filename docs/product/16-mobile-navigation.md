@@ -1521,6 +1521,12 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 상세는 PC 패널과 같은 컴포넌트(`variant="mobile"`). Slack 채널 고르기는 공용 `BottomSheet`(X 없음), 끊기는 가운데 확인 창. 뒤로 단추 없음(밀어서 뒤로).
 - 권한 없는 사람은 `/mobile` 로, 바꾸기 권한(`integrations.manage`)이 없으면 단추 없이 읽기만. `loading.tsx` 는 `@/app/mobile/loading` 재수출. 자세한 내용 `docs/product/56-integrations-settings.md`.
 
+### 설정 › 연결 › Foldy 지원 접근 · 홈 띠 · 지원 보기 띠 (2026-12-14, PMS 0-G G5 · 커밋 전)
+- 어드민 단계에게만: 설정 › 연결 목록 아래 「Foldy 지원 접근」 줄(승인 대기 숫자 배지) → `/mobile/settings/integrations/support-access`(`split-pane.ts` 패턴 · `MOBILE_SCREENS` 등록 — 태블릿은 목록 오른쪽 칸, 폰 · 폴드는 이동 · 밀어서 뒤로). 문 = `requireSupportAccessSession`(어드민 아니면 `/mobile`), 화면 조각은 PC 와 같은 `SupportAccessScreen variant="mobile"`.
+- 구역: 승인 대기(승인 · 거절) · 열린 접근(「지금 닫기」 — 확인 없이 바로 + 토스트) · 기록. 거절은 공용 `BottomSheet`(X 없음)에서 이유(선택 500자). 시각은 회사 시간대 + 도시 이름.
+- 홈(`/mobile`) 맨 위 한 줄 「Foldy 지원 접근 요청 · 이름 · 이유 (4시간)」(어드민만 · 링크는 이 설정 화면 — 대시보드로 가는 링크 없음). Foldy 안내 띠와 함께 서버가 첫 그림부터 그려 화면이 밀리지 않는다(`HomeNoticeBands`, 닫기 쿠키).
+- 운영자가 지원 보기 중이면 위쪽 고정 띠 「비상 접근 중 · 회사 · 보기만 · 끝 시각 + 도시」 + 남은 시간 + 「보기 끝내기」 — 점검 운영자 띠와 같은 자리 · 같은 밀어내기(`html[data-sp-band]`), 둘이 겹치면 이 띠가 이긴다. 모바일 셸 본체는 안 바꿨다.
+
 ### 서비스 점검 덮개 · 운영자 띠와 셸 (2026-12-14, 커밋 전 · 문서 58)
 
 - 덮개는 셸 밖에서 그린다: 루트 레이아웃의 `ServicePauseWatcher` 가 `document.body` 로 portal. 셸(상단 · 탭바 · 사이드바 · 시트)은 그대로 두고 그 위를 덮는다 — 셸에 점검 전용 헤더 · 상태를 넣지 않는다.

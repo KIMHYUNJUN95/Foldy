@@ -1,0 +1,88 @@
+/* G5 운영자 콘솔(/ops) — 관리자 웹 콘솔 틀(.adm · .side · .main · .top) 위에 본문만. 흰 바탕 · 카드 테두리 없음 ·
+   구분선은 공용 0.5px var(--separator) · 세로 구분선 없음 · 선택은 옅은 배경만(왼쪽 막대 없음). PC 전용(1280 · 1440). */
+
+.adm .opc { display: flex; flex-direction: column; gap: 20px; }
+.adm .opc__bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.adm .opc__bar-gap { flex: 1; }
+.adm .opc__lede { margin: 0; font-size: 13px; line-height: 20px; color: var(--adm-muted); max-width: 720px; }
+.adm .opc__count { font-size: 13px; font-weight: 600; color: var(--adm-muted); font-variant-numeric: tabular-nums; }
+.adm .opc__h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--ink); }
+.adm .opc__sec + .opc__sec { padding-top: 22px; border-top: 0.5px solid var(--separator); }
+.adm .opc__empty { padding: 36px 0; text-align: center; font-size: 13px; color: var(--adm-muted); }
+.adm .opc__err { margin: 0; font-size: 13px; color: var(--danger); }
+.adm .opc__note { margin: 0; font-size: 12px; color: var(--faint); }
+
+/* 목록 + 오른쪽 상세 */
+.adm .opc__split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
+.adm .opc__split--solo { grid-template-columns: minmax(0, 1fr); }
+.adm .opc__pane { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 16px; padding: 20px; border-radius: 16px; background: var(--bg2); }
+.adm .opc__pane-h { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.adm .opc__pane-meta { margin: 0; font-size: 12.5px; color: var(--adm-muted); font-variant-numeric: tabular-nums; }
+.adm .opc__pane-body { margin: 0; font-size: 13px; line-height: 20px; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.adm .opc__pane-foot { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* 표 — 관리자 공용 .qtbl 위에 줄 높이 · 숫자 맞춤만 */
+.adm .opc .qtbl td { font-weight: 500; }
+.adm .opc .qtbl .opc__strong { font-weight: 600; color: var(--ink); }
+.adm .opc .qtbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.adm .opc .qtbl th.num { text-align: right; }
+.adm .opc .qtbl .muted { color: var(--adm-muted); font-variant-numeric: tabular-nums; }
+.adm .opc .qtbl .sub { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
+.adm .opc .qtbl .wrap { white-space: normal; overflow-wrap: anywhere; }
+.adm .opc .qtbl--static tbody tr { cursor: default; }
+.adm .opc .qtbl--static tbody tr:hover { background: none; }
+.adm .opc .qtbl tbody tr.sel td:first-child { box-shadow: none; }
+
+/* 입력 */
+.adm .opc__form { display: flex; flex-direction: column; gap: 14px; max-width: 560px; }
+.adm .opc__row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.adm .opc__label { font-size: 12px; font-weight: 600; color: var(--adm-muted); }
+.adm .opc__hint { font-size: 12px; color: var(--faint); }
+.adm .opc__input,
+.adm .opc__textarea {
+  width: 100%;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--card);
+  outline: none;
+}
+.adm .opc__textarea { min-height: 76px; resize: vertical; line-height: 20px; }
+.adm .opc__input:focus,
+.adm .opc__textarea:focus { border-color: var(--adm-primary); box-shadow: 0 0 0 3.5px var(--primary-soft); }
+.adm .opc__check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); cursor: pointer; }
+.adm .opc__check input { width: 16px; height: 16px; accent-color: var(--adm-primary); }
+
+/* 기능 스위치 — 한 줄 = 기능 하나 */
+.adm .opc__list { margin: 0; padding: 0; list-style: none; }
+.adm .opc__item { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 0; }
+.adm .opc__item + .opc__item { border-top: 0.5px solid var(--separator); }
+.adm .opc__item-main { flex: 1; min-width: 0; }
+.adm .opc__item-t { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.adm .opc__item-d { margin: 2px 0 0; font-size: 12.5px; color: var(--adm-muted); }
+.adm .opc__log { margin: 0; padding: 0; list-style: none; }
+.adm .opc__log li { display: flex; gap: 12px; justify-content: space-between; padding: 9px 0; font-size: 13px; color: var(--ink-soft); }
+.adm .opc__log li + li { border-top: 0.5px solid var(--separator); }
+.adm .opc__log time { flex: none; color: var(--adm-muted); font-variant-numeric: tabular-nums; }
+
+/* 연결 · 사용량 */
+.adm .opc__kv { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.adm .opc__kv-cell { padding: 14px 16px; border-radius: 14px; background: var(--bg2); }
+.adm .opc__kv-k { margin: 0; font-size: 12px; color: var(--adm-muted); }
+.adm .opc__kv-v { margin: 4px 0 0; font-size: 20px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* 기간 · 사진 */
+.adm .opc__hours { display: flex; align-items: center; gap: 12px; }
+.adm .opc__hours input[type="range"] { flex: 1; max-width: 320px; accent-color: var(--adm-primary); }
+.adm .opc__hours output { min-width: 56px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.adm .opc__photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.adm .opc__photos a { font-size: 13px; color: var(--primary-ink); }
+
+/* 안내 언어 칸 */
+.adm .opc__langs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.adm .opc__lang { display: flex; flex-direction: column; gap: 8px; }
+.adm .opc__when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

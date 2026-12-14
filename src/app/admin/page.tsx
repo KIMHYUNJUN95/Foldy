@@ -7,8 +7,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getAdminDashboard } from "@/lib/admin-dashboard";
-import { Suspense } from "react";
-import { PlatformNoticeSlot } from "@/components/shared/platform-notice-slot";
+import { HomeNoticeBands, loadHomeBands } from "@/components/shared/platform-notice-slot";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { attendanceQueueLiveSources, requestLiveSources, taskLiveSources } from "@/lib/live-sources";
@@ -38,6 +37,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   }
 
   const locale = session.user.preferredLanguage;
+  const bandsPromise = loadHomeBands(session);
   const dictionary = getDictionary(locale);
   const buildingNames = await getSessionBuildingNames(session, locale);
   const localeTag = locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US";
@@ -84,10 +84,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           ]}
         />
       ) : null}
-      {/* Foldy 안내 띠(0-G G4) — 읽기 전용, 닫기는 브라우저 저장. */}
-      <Suspense fallback={null}>
-        <PlatformNoticeSlot locale={locale} />
-      </Suspense>
+      {/* Foldy 안내 띠(0-G G4) + 지원 접근 요청 띠(G5, 어드민만) — 서버가 첫 그림부터 그려 자리를 잡는다. */}
+      <HomeNoticeBands bands={bandsPromise} locale={locale} supportHref="/admin/settings/support-access" />
       <DashboardHome
         buildingLabels={buildingNames}
         buildingOrder={buildingOrderOf(buildingCatalog)}

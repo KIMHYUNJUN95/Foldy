@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { canSeeMobileNavItem, mobileSidebarNavigation } from "@/config/navigation";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { canManageSupportAccess } from "@/lib/support-access";
 
 /**
  * 모바일 설정 › 연결(PMS 0-C-3) 문 — 로그인 · 온보딩 · 회사 · `integrations.read` + 관리자 웹(`admin_web.access`) 확인.
@@ -25,6 +26,27 @@ export async function requireIntegrationsSession(path: string) {
   }
   const item = mobileSidebarNavigation.find((i) => i.id === "integrations");
   if (!item || !canSeeMobileNavItem(item, session)) {
+    redirect("/mobile");
+  }
+  return session;
+}
+
+/**
+ * 모바일 설정 › 연결 › Foldy 지원 접근(0-G G5) 문 — 로그인 · 온보딩 · 회사 + **어드민 단계**. 아니면 `/mobile` 로.
+ * 연결 보기 권한(`integrations.read`)과는 별개로 어드민 단계만(승인 · 거절은 회사 대표급 결정). 화면의 액션 · DB 함수가 다시 막는다.
+ */
+export async function requireSupportAccessSession(path: string) {
+  const [state, session] = await Promise.all([getOnboardingState(), getCurrentAppSession()]);
+  if (state.status === "unauthenticated") {
+    redirect(`/auth/login?next=${encodeURIComponent(path)}`);
+  }
+  if (state.status !== "ready" || !session) {
+    redirect("/onboarding");
+  }
+  if (!hasOrganizationContext(session)) {
+    redirect("/mobile/unavailable");
+  }
+  if (!canManageSupportAccess(session)) {
     redirect("/mobile");
   }
   return session;

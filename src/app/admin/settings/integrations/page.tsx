@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { AdminShell } from "@/components/shell/admin-shell";
-import { SettingsSubnav } from "@/components/admin/settings/settings-subnav";
+import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import { Beds24Panel } from "@/components/integrations/beds24-panel";
 import { IntegrationsList, type IntegrationItem } from "@/components/integrations/integrations-list";
 import { SlackPanel } from "@/components/integrations/slack-panel";
@@ -52,6 +52,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
       <div className="stw">
         <SettingsSubnav
+          {...supportAccessTabProps(session)}
           active="integrations"
           settings={settings}
           showOrganization={session.user.platformOperator}

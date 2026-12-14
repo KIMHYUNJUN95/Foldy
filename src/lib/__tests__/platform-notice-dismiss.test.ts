@@ -75,3 +75,23 @@ describe("Foldy 안내 닫기 저장", () => {
     expect(pruneStaleDismissKeys(new Set(), null)).toBe(0);
   });
 });
+
+describe("청소 — 쿠키로 숨긴(기간 안) 안내의 닫기 기록은 지우지 않는다", () => {
+  it("현재 키 + 숨긴 키를 합친 집합으로 청소하면 숨긴 키는 남고 낡은 키만 지워진다", async () => {
+    const { pruneStaleDismissKeys, PLATFORM_NOTICE_DISMISS_COOKIE } = await import("@/lib/platform-notice-dismiss");
+    expect(PLATFORM_NOTICE_DISMISS_COOKIE).toBeTruthy();
+    const store = new Map([
+      ["foldy.platformNotice.dismissed.a.t", "1"],
+      ["foldy.platformNotice.dismissed.old.t", "1"],
+    ]);
+    const storage = {
+      get length() { return store.size; },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    pruneStaleDismissKeys(new Set(["foldy.platformNotice.dismissed.a.t"]), storage as never);
+    expect([...store.keys()]).toEqual(["foldy.platformNotice.dismissed.a.t"]);
+  });
+});

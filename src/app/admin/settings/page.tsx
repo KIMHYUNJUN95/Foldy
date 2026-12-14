@@ -33,10 +33,6 @@ export default async function AdminSettingsPage({
   if (canWriteOpsCalendar(session) && hasOrganizationContext(session)) {
     redirect(`/admin/settings/sales-calendar${suffix}`);
   }
-  // 플랫폼 운영자는 원래대로 조직 설정으로(0-G G1 — 회사 만들기는 플랫폼 일) — 회사가 있어도 아래 숙소 정보보다 먼저 본다.
-  if (session.user.platformOperator) {
-    redirect(`/admin/settings/organization${suffix}`);
-  }
   // 숙소 정보(0-D ④)는 회사가 있는 관리자 모두 볼 수 있다 — 위 탭 권한이 하나도 없는 관리자도 여기로.
   if (hasOrganizationContext(session)) {
     redirect(`/admin/settings/properties${suffix}`);

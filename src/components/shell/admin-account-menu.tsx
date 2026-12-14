@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronLeft, ChevronRight, LogOut, UserRound } from "lucide-react";
+import { ArrowLeftRight, ChevronLeft, ChevronRight, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { OrgSwitchList } from "@/components/shell/org-switch-list";
 import type { DisplayRole } from "@/lib/support-mode";
@@ -11,8 +11,9 @@ import { otherOrganizationCount } from "@/lib/org-switch-view";
 import "@/components/shell/org-switch.css";
 
 /**
- * PC 오른쪽 위 내 메뉴(PMS 0-B UI, 2026-12-07) — 소속 회사 2곳 이상일 때만 아바타가 이 메뉴를 연다(1곳이면 셸이
- * 예전처럼 /account 링크를 그린다). 메뉴: 내 정보 · 다른 회사로 이동(N곳 더) · 로그아웃. 「다른 회사로 이동」은 **같은 카드**
+ * PC 오른쪽 위 내 메뉴(PMS 0-B UI, 2026-12-07) — 소속 회사 2곳 이상이거나 Foldy 운영자일 때 아바타가 이 메뉴를 연다(둘 다
+ * 아니면 셸이 예전처럼 /account 링크를 그린다). 메뉴: 내 정보 · 다른 회사로 이동(N곳 더, 다른 회사가 있을 때만) · Foldy 운영자
+ * 콘솔(운영자만, G5 결정 6) · 로그아웃. 「다른 회사로 이동」은 **같은 카드**
  * 안에서 회사 목록으로 바뀐다(폭 280 그대로). 키보드: ↑↓ 이동 · Esc(목록 → 메뉴 → 닫고 아바타로). 바깥 클릭으로 닫힘.
  * 시안 https://claude.ai/artifact/N6fEat82kRweqeYqgM1m9k · docs/product/05-admin-web-ia.md 「상단 줄 — 내 메뉴」
  */
@@ -25,6 +26,7 @@ export function AdminAccountMenu({
   avatarLabel,
   copy,
   currentOrganizationId,
+  opsConsoleHref = null,
   orgName,
   organizations,
   role,
@@ -34,6 +36,7 @@ export function AdminAccountMenu({
   avatarLabel: string;
   copy: {
     back: string;
+    opsConsole: string;
     chooseCompany: string;
     failed: string;
     logout: string;
@@ -45,6 +48,8 @@ export function AdminAccountMenu({
     unavailable: string;
   };
   currentOrganizationId: string;
+  /** Foldy 운영자 콘솔 주소 — 운영자일 때만 넘긴다(세션의 platformOperator 판정은 셸이, 콘솔 진입 판정은 /ops 서버가). */
+  opsConsoleHref?: string | null;
   orgName: string;
   organizations: readonly SwitchableOrganization[];
   role: DisplayRole;
@@ -213,19 +218,33 @@ export function AdminAccountMenu({
                 <UserRound aria-hidden="true" />
                 <span className="osw-item__lbl">{copy.myProfile}</span>
               </Link>
-              <button
-                className="osw-item"
-                data-osw-item=""
-                data-osw-switch=""
-                onClick={showList}
-                role="menuitem"
-                type="button"
-              >
-                <ArrowLeftRight aria-hidden="true" />
-                <span className="osw-item__lbl">{copy.switchCompany}</span>
-                <span className="osw-item__meta">{copy.moreCount.replace("{count}", String(others))}</span>
-                <ChevronRight aria-hidden="true" className="osw-item__chev" />
-              </button>
+              {others > 0 ? (
+                <button
+                  className="osw-item"
+                  data-osw-item=""
+                  data-osw-switch=""
+                  onClick={showList}
+                  role="menuitem"
+                  type="button"
+                >
+                  <ArrowLeftRight aria-hidden="true" />
+                  <span className="osw-item__lbl">{copy.switchCompany}</span>
+                  <span className="osw-item__meta">{copy.moreCount.replace("{count}", String(others))}</span>
+                  <ChevronRight aria-hidden="true" className="osw-item__chev" />
+                </button>
+              ) : null}
+              {opsConsoleHref ? (
+                <Link
+                  className="osw-item"
+                  data-osw-item=""
+                  href={opsConsoleHref}
+                  onClick={() => close(false)}
+                  role="menuitem"
+                >
+                  <ShieldCheck aria-hidden="true" />
+                  <span className="osw-item__lbl">{copy.opsConsole}</span>
+                </Link>
+              ) : null}
               <div className="osw-sep" role="separator" />
               <form action={signOut} className="osw-form" role="none">
                 <button className="osw-item" data-osw-item="" role="menuitem" type="submit">

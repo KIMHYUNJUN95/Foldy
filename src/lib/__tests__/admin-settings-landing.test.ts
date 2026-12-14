@@ -48,9 +48,9 @@ beforeEach(() => {
 });
 
 describe("설정 첫 화면", () => {
-  it("플랫폼 운영자는 회사가 있어도 조직 설정으로(숙소 정보보다 먼저)", async () => {
+  it("플랫폼 운영자도 회사 설정 탭으로 — 조직 설정은 G5 에서 운영자 콘솔(/ops)로 옮겼다", async () => {
     session.user.platformOperator = true;
-    expect(await landing()).toBe("/admin/settings/organization");
+    expect(await landing()).toBe("/admin/settings/properties");
   });
   it("운영자 아닌 대표는 조직 설정으로 가지 않는다", async () => {
     session.user.role = "owner";

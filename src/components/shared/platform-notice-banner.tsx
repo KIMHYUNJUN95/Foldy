@@ -3,12 +3,13 @@
 /**
  * Foldy 안내 띠 — 회사 화면(/admin 홈 · /mobile 홈) 맨 위 읽기 전용(0-G G4, 17e §7). 시안은 G5.
  * 닫기는 브라우저 저장(localStorage · 안내 id 별) — 사람별 DB 표 없음. 저장이 막힌 브라우저면 이번 화면에서만 닫힌다.
- * 서버 첫 그림에서는 아무것도 그리지 않고(닫은 안내가 깜빡이지 않게) 붙은 뒤에 보인다.
+ * 첫 그림부터 서버가 그린다 — 닫은 안내는 서버가 쿠키(`foldy-notice-dismissed`)로 이미 뺀 목록을 받는다(0-G G5 결정 1: 붙은 뒤에
+ * 띠가 나타나 화면이 밀리던 구조를 고침). 옛 localStorage 닫기만 붙은 뒤 한 번 숨기고 쿠키로 옮겨 다음부터는 안 밀린다.
  */
 
 import { Info, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { persistDismissedKey, pruneStaleDismissKeys, readDismissedKeys } from "@/lib/platform-notice-dismiss";
+import { addDismissKeysToCookie, persistDismissedKey, pruneStaleDismissKeys, readDismissedKeys } from "@/lib/platform-notice-dismiss";
 import {
   platformNoticeDismissKey,
   type PlatformNoticeBanner,
@@ -49,27 +50,34 @@ const TONE: Record<PlatformNoticeBanner["severity"], string> = {
   critical: "bg-[var(--notice-critical-bg)] text-[var(--notice-critical-fg)]",
 };
 
-export function PlatformNoticeBannerList({ copy, notices }: { copy: Copy; notices: readonly PlatformNoticeBanner[] }) {
+/** `hiddenKeys` = 서버가 쿠키로 이미 걸러 낸 안내의 닫기 키 — 청소(`pruneStaleDismissKeys`)에서 지우지 않는다(기간 안인데 숨긴 것). */
+export function PlatformNoticeBannerList({ copy, notices, hiddenKeys = [] }: { copy: Copy; notices: readonly PlatformNoticeBanner[]; hiddenKeys?: readonly string[] }) {
   const keys = notices.map((n) => platformNoticeDismissKey(n.id, n.updatedAt));
-  // 서버 첫 그림 = null(그리지 않음) → 붙은 뒤 localStorage 를 읽어 닫은 안내를 뺀다.
+  // 서버 첫 그림 = 서버가 쿠키로 거른 목록 그대로(닫은 키 없음 "") → 붙은 뒤 localStorage 에만 있는 옛 닫기를 뺀다.
   const dismissed = useSyncExternalStore(
     subscribe,
     () => readDismissedKeys(keys, storage(), memoryDismissed),
-    () => null,
+    () => "",
   );
 
   const keysJoined = keys.join("\n");
+  const hiddenJoined = hiddenKeys.join("\n");
   useEffect(() => {
-    pruneStaleDismissKeys(new Set(keysJoined.split("\n").filter(Boolean)), storage());
-  }, [keysJoined]);
+    pruneStaleDismissKeys(new Set([...keysJoined.split("\n"), ...hiddenJoined.split("\n")].filter(Boolean)), storage());
+  }, [keysJoined, hiddenJoined]);
+  // 옛 localStorage 닫기를 쿠키로 옮긴다 — 다음 그림부터 서버가 알아서 뺀다.
+  useEffect(() => {
+    addDismissKeysToCookie(document, dismissed.split("\n").filter(Boolean));
+  }, [dismissed]);
 
   const dismiss = useCallback((key: string) => {
     memoryDismissed = new Set([...memoryDismissed, key]);
     persistDismissedKey(key, storage());
+    addDismissKeysToCookie(document, [key]);
     window.dispatchEvent(new Event(EVENT));
   }, []);
 
-  if (dismissed === null || notices.length === 0) return null;
+  if (notices.length === 0) return null;
   const hidden = new Set(dismissed.split("\n").filter(Boolean));
   const visible = notices.filter((n) => !hidden.has(platformNoticeDismissKey(n.id, n.updatedAt)));
   if (visible.length === 0) return null;

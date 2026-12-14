@@ -27,6 +27,7 @@ import {
 } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { canViewOpsCalendar } from "@/lib/ops-admin";
+import { OPS_HOME_PATH } from "@/components/ops/paths";
 import { shouldShowOrgSwitch } from "@/lib/org-switch-view";
 
 type AdminShellProps = {
@@ -48,9 +49,10 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
   const c = dictionary.admin.console;
   const orgName = session.organization.name;
   const userName = session.user.name ?? "";
-  // 회사 바꾸기 — 서버가 실어 준 목록이 2곳 이상일 때만(PMS 0-B UI). 1곳이면 아바타는 예전처럼 /account 링크.
+  // 내 메뉴 — 회사 2곳 이상(PMS 0-B UI)이거나 Foldy 운영자(G5 결정 6 — 회사 하나뿐이어도 콘솔 줄)일 때. 아니면 /account 링크.
   const switchable = displaySwitchableOrganizations(session);
-  const canSwitchOrg = shouldShowOrgSwitch(switchable);
+  const isOperator = session.user.platformOperator;
+  const showAccountMenu = shouldShowOrgSwitch(switchable) || isOperator;
 
   const groupLabel: Record<AdminNavGroupKey, string> = {
     operations: c.navGroupOps,
@@ -83,7 +85,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
             <Link
               aria-label={`${orgName} · ${c.orgSettings}`}
               className="orgsw__btn"
-              href="/admin/settings/organization"
+              href="/admin/settings"
               title={c.orgSettings}
             >
               <span className="orgsw__logo">{orgName.slice(0, 1)}</span>
@@ -181,7 +183,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                   empty: c.notifEmpty,
                 }}
               />
-              {canSwitchOrg ? (
+              {showAccountMenu ? (
                 <AdminAccountMenu
                   avatarLabel={c.account}
                   copy={{
@@ -192,11 +194,13 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                     menuLabel: dictionary.orgSwitch.menuLabel,
                     moreCount: dictionary.orgSwitch.moreCount,
                     myProfile: dictionary.orgSwitch.myProfile,
+                    opsConsole: dictionary.opsConsole.menuLink,
                     switchCompany: dictionary.orgSwitch.switchCompany,
                     switching: dictionary.orgSwitch.switching,
                     unavailable: dictionary.orgSwitch.unavailable,
                   }}
                   currentOrganizationId={session.organization.id}
+                  opsConsoleHref={isOperator ? OPS_HOME_PATH : null}
                   orgName={orgName}
                   organizations={switchable}
                   role={displayRoleOf(session)}

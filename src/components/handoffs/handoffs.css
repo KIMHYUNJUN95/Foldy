@@ -1,0 +1,160 @@
+/*
+ * 「넘긴 일」 대기함(51a §9, 시안 ② R) — 메시지함 모양(.gm-*) 위에 이 화면 것만 더한다.
+ * 규칙: 세로 구분선 · 카드 테두리 · 왼쪽 막대 없음, 고른 줄은 옅은 보라 바탕만, 빨강은 기한 지남 · 보내기 실패만.
+ */
+
+/* ── 목록 묶음 머리 ── */
+.hf-sec { display: flex; align-items: baseline; gap: 6px; padding: 14px 12px 6px; font-size: 12px; font-weight: 600; color: var(--gm-muted); }
+.hf-sec b { font-weight: 600; color: var(--gm-ink); font-variant-numeric: tabular-nums; }
+.gm-scroll > .hf-sec::before,
+.gm-scroll > .hf-sec + *::before,
+.gm-mrows > .hf-sec::before,
+.gm-mrows > .hf-sec + *::before,
+.gm-scroll > .hf-fold::before,
+.gm-mrows > .hf-fold::before { content: none; }
+.gm-mrows > .hf-sec { padding: 14px 8px 6px; }
+.hf-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--gm-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.hf-fold svg { transition: transform 160ms var(--gm-ease); }
+.hf-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.hf-fold:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+
+/* ── 줄 ── */
+.hf-row__count { flex: none; font-size: 12px; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
+.hf-row__place { margin-left: auto; flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--gm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hf-row__reason { font-size: 13px; color: var(--gm-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hf-row__meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--gm-muted); }
+.hf-row__timer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* 기한 지남은 목록 · 띠 어디서나 빨강(#c4364b) — 띠 타이머의 회색보다 뒤에 이기도록 묶어서 쓴다. */
+.hf-late,
+.hf-band__timer.hf-late,
+.hf-row__timer.hf-late { color: var(--gm-urgent); font-weight: 600; }
+.hf-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--gm-primary); }
+.hf-urgent { flex: none; font-size: 11px; font-weight: 600; color: var(--gm-primary); }
+
+/* ── 넘긴 이유 띠(대화 위 옅은 회색 상자 — 테두리 없음) ── */
+.hf-band {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 16px 28px 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--gm-fill);
+}
+.hf-band__top { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.hf-band__why { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hf-band__kicker { font-size: 12px; color: var(--gm-muted); }
+.hf-band__reason { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.hf-band__timer { font-size: 13px; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
+.hf-band__actions { flex: none; display: flex; align-items: center; gap: 8px; position: relative; flex-wrap: wrap; justify-content: flex-end; }
+.hf-band__actions > .gm-btn:not(.gm-btn--primary) { background: #fff; }
+.hf-band__actions > .gm-btn:not(.gm-btn--primary):hover:not(:disabled) { background: #efeff3; }
+.hf-band__note { margin: 0; font-size: 13px; color: var(--gm-muted); }
+.hf-band__race { margin: 0; font-size: 13px; color: var(--gm-ink); font-weight: 600; }
+.hf-band__new { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--gm-ink); }
+@media (max-width: 1360px) { .hf-band__top { flex-direction: column; } .hf-band__actions { justify-content: flex-start; } }
+.gm-mthread .hf-band { margin: 12px 0 0; }
+.gm-mthread .hf-band__top { flex-direction: column; gap: 6px; }
+
+/* 닫는 이유 — PC 팝오버 · 폰 시트 공용 몸통 */
+.hf-close { display: flex; flex-direction: column; gap: 2px; }
+.hf-close__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--gm-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.hf-close__item:hover { background: var(--gm-fill); }
+.hf-close__radio { flex: none; width: 18px; height: 18px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px #c9c7d2; transition: box-shadow 140ms var(--gm-ease); }
+.hf-close__item[aria-checked="true"] .hf-close__radio { box-shadow: inset 0 0 0 5.5px var(--gm-primary); }
+.hf-close__note { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 4px; }
+.hf-close__note label { display: flex; gap: 6px; font-size: 12px; color: var(--gm-muted); }
+.hf-close__note textarea {
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--gm-fill);
+  font: inherit;
+  font-size: 14px;
+  color: var(--gm-ink);
+  resize: vertical;
+}
+.hf-close__note textarea:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 0; }
+.hf-close__err { margin: 0; font-size: 12px; color: var(--gm-urgent); }
+.hf-close__go { display: flex; justify-content: flex-end; padding: 10px 16px 6px; }
+.gm-sheet .hf-close__item { padding: 0; min-height: 48px; font-size: 15px; }
+.gm-sheet .hf-close__note,
+.gm-sheet .hf-close__go { padding-left: 0; padding-right: 0; }
+.gm-sheet .hf-close__note textarea { font-size: 16px; }
+.gm-sheet .hf-close__go .gm-btn { width: 100%; min-height: 48px; }
+.hf-pop { width: 280px; }
+
+/* 「다음부터 AI가 답하게」 스위치 줄 */
+.hf-learn { display: flex; align-items: center; gap: 10px; padding: 0 0 10px; }
+.hf-learn__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hf-learn__text b { font-size: 13px; font-weight: 600; }
+.hf-learn__text span { font-size: 12px; color: var(--gm-muted); line-height: 1.45; }
+.hf-switch {
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: #d9d8df;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.hf-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(22, 20, 31, 0.2);
+  transition: transform 180ms var(--gm-ease);
+}
+.hf-switch[aria-checked="true"] { background: var(--gm-primary); }
+.hf-switch[aria-checked="true"]::after { transform: translateX(16px); }
+.hf-switch:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+.hf-foothint { margin: 0; font-size: 13px; color: var(--gm-muted); line-height: 1.5; }
+
+/* 빈 상태 · AI 꺼짐(유라) */
+.hf-empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 56px 20px; text-align: center; }
+.hf-empty b { font-size: 16px; font-weight: 600; }
+.hf-empty span { max-width: 300px; font-size: 13px; line-height: 1.55; color: var(--gm-muted); }
+.hf-empty .gm-btn { margin-top: 6px; text-decoration: none; }
+
+/* 모바일 아래 고정 버튼 줄(맡기 전) */
+.hf-mbar { display: flex; gap: 8px; }
+.hf-mbar > .gm-btn { min-height: 48px; border-radius: 14px; font-size: 15px; }
+.hf-mbar > .gm-btn--primary { flex: 1; }
+.hf-mlist-title { margin: 0 0 4px; font-size: 34px; line-height: 41px; font-weight: 600; letter-spacing: -0.02em; }

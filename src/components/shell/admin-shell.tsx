@@ -55,6 +55,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
   const showAccountMenu = shouldShowOrgSwitch(switchable) || isOperator;
 
   const groupLabel: Record<AdminNavGroupKey, string> = {
+    top: "",
     operations: c.navGroupOps,
     people: c.navGroupPeople,
     info: c.navGroupInfo,
@@ -107,7 +108,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
               if (items.length === 0) return null;
               return (
                 <div className="navgrp" key={groupKey}>
-                  <div className="navgrp__t">{groupLabel[groupKey]}</div>
+                  {groupLabel[groupKey] ? <div className="navgrp__t">{groupLabel[groupKey]}</div> : null}
                   {items.map((item) => {
                     const Icon = item.icon;
                     const count = navBadges[item.id] ?? 0;

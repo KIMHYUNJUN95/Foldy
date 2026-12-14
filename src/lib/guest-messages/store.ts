@@ -17,6 +17,7 @@ import {
   type SentOutboxRow,
 } from "@/lib/guest-messages/ingest-plan";
 import { resolveOutboundChannel } from "@/lib/guest-messages/beds24-normalize";
+import { markHandoffGuestMessage } from "@/lib/ai-handoffs/store";
 import { emojiHealCandidateIds, hasNonBmp, planEmojiHeals, type EmojiHealExisting } from "@/lib/guest-messages/emoji-heal";
 import type {
   ChannelCreditSnapshot,
@@ -478,6 +479,7 @@ export async function ingestConversationMessages(
   });
   const nowIso = args.now.toISOString();
   result.duplicates = plan.duplicates;
+  const insertedExternalIds = new Set<string>();
 
   if (plan.inserts.length > 0) {
     const rows = plan.inserts.map((message) => ({
@@ -500,6 +502,7 @@ export async function ingestConversationMessages(
     result.inserted = (inserted.data ?? []).length;
     result.insertedIds = ((inserted.data ?? []) as Array<{ id?: string }>).map((row) => row.id).filter((id): id is string => typeof id === "string");
     const insertedExternal = new Set(((inserted.data ?? []) as Array<{ external_id?: string | null }>).map((row) => row.external_id));
+    for (const id of insertedExternal) if (id) insertedExternalIds.add(id);
     result.maskedInserted = plan.inserts.some(
       (message) => insertedExternal.has(message.externalId) && message.body.includes("?") && !hasNonBmp(message.body),
     );
@@ -583,6 +586,15 @@ export async function ingestConversationMessages(
     p_now: nowIso,
   });
   if (applied.error) throw new Error(`conversation state apply failed: ${applied.error.message}`);
+
+  // 「넘긴 일」이 열린 대화에 손님이 또 보냄 → 새 메시지 점(51a §9). 과거 가져오기는 제외 · 기한 · 알림은 그대로.
+  if (!args.history && result.insertedIds?.length) {
+    const latestGuestAt = plan.inserts
+      .filter((message) => message.direction === "guest" && insertedExternalIds.has(message.externalId))
+      .reduce<string | null>((latest, message) => (!latest || message.sentAt > latest ? message.sentAt : latest), null);
+    if (latestGuestAt)
+      await markHandoffGuestMessage(supabase, { organizationId: args.organizationId, conversationId: conversation.id, at: latestGuestAt });
+  }
   return result;
 }
 

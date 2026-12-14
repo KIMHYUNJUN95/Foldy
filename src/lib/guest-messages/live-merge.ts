@@ -176,6 +176,7 @@ export function mergeThread(prev: InboxThread | null, next: InboxThread): InboxT
     autoRuns: keepIfSame(prev.autoRuns, next.autoRuns),
     links: keepIfSame(prev.links, next.links),
     resolvedDraft: keepIfSame(prev.resolvedDraft, next.resolvedDraft),
+    openHandoff: keepIfSame(prev.openHandoff ?? null, next.openHandoff ?? null),
   };
   const unchanged =
     merged.conversation === prev.conversation &&
@@ -184,7 +185,8 @@ export function mergeThread(prev: InboxThread | null, next: InboxThread): InboxT
     merged.sendEnabled === prev.sendEnabled &&
     merged.autoRuns === prev.autoRuns &&
     merged.links === prev.links &&
-    merged.resolvedDraft === prev.resolvedDraft;
+    merged.resolvedDraft === prev.resolvedDraft &&
+    merged.openHandoff === (prev.openHandoff ?? null);
   return unchanged ? prev : merged;
 }
 

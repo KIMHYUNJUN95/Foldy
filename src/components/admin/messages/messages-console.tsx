@@ -19,6 +19,7 @@ import { AdmDropdown, type AdmOption } from "@/components/admin/shared/adm-dropd
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
 import { AdminTimePicker } from "@/components/admin/shared/admin-time-picker";
 import { AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
+import { HandoffInboxMark, useInboxAutoCloseSend, type InboxAutoCloseCopy } from "@/components/handoffs/inbox-auto-close";
 import { AdminUndoToast } from "@/components/admin/shared/admin-undo-toast";
 import { useBuildingName } from "@/components/shared/building-names";
 import {
@@ -96,6 +97,7 @@ export function MessagesConsole({
   stall = null,
   taskKinds = [],
   taskCategoryCopy,
+  handoffCopy = null,
 }: {
   /** 실시간 구독 필터(조직) — 권한 · 조직 판정은 서버 액션이 다시 한다. */
   organizationId: string;
@@ -119,6 +121,8 @@ export function MessagesConsole({
   /** 이 사람이 메시지에서 만들 수 있는 업무(6단계 — 서버 `creatableKinds`). */
   taskKinds?: LinkTargetType[];
   taskCategoryCopy: TaskCategoryCopy;
+  /** 「넘긴 일」 문구 — 있으면 답장이 넘긴 일을 같이 닫을 때 되돌리기 토스트(51a §9). 답할 권한이 없으면 null. */
+  handoffCopy?: InboxAutoCloseCopy | null;
 }) {
   const router = useRouter();
   const now = useNow();
@@ -129,7 +133,7 @@ export function MessagesConsole({
   const found = search.active ? searchRows(search) : null;
   const [selected, setSelected] = useState<string | null>(selectedId ?? data?.rows[0]?.id ?? null);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
-  const { toast, showToast, dismiss } = useAdminToast();
+  const { toast, showToast, showActionToast, dismiss } = useAdminToast();
   const [undo, setUndo] = useState<{ id: string; stamp: number } | null>(null);
   // 번역해서 볼 언어 — 비우면 원문(§9).
   const [viewLang, setViewLang] = useState<StaffViewLang | null>(null);
@@ -248,6 +252,11 @@ export function MessagesConsole({
     follow.follow();
     afterChange();
   };
+  const sendWithHandoff = useInboxAutoCloseSend(
+    handoffCopy,
+    (message, action) => (action ? showActionToast(message, action) : showToast(message)),
+    afterChange,
+  );
 
   const statusOptions: AdmOption[] = [
     {
@@ -447,7 +456,10 @@ export function MessagesConsole({
           <>
             <div className="gm-thead">
               <div className="gm-thead__who">
-                <b className="gm-thead__name">{thread.conversation.guestName || copy.guestUnknown}</b>
+                <span className="gm-thead__nameline">
+                  <b className="gm-thead__name">{thread.conversation.guestName || copy.guestUnknown}</b>
+                  <HandoffInboxMark copy={handoffCopy} handoffId={thread.openHandoff?.id} surface="admin" />
+                </span>
                 <ThreadMetaLine row={thread.conversation} copy={copy} locale={locale} now={now} />
                 <GuestLocalTime className="gm-thead__local" copy={clockCopy} country={thread.reservation.guestCountry} compact />
               </div>
@@ -537,6 +549,7 @@ export function MessagesConsole({
                 variant="pc"
                 notify={(message) => showToast(message)}
                 onSent={afterSend}
+                sendReply={sendWithHandoff}
                 canManageReplies={canManage}
                 onEditBuilding={setEditBuilding}
                 insertsRefreshKey={insertsRefreshKey}
@@ -599,7 +612,7 @@ export function MessagesConsole({
           onSaved={() => setInsertsRefreshKey((n) => n + 1)}
         />
       ) : null}
-      {toast ? <AdminToast key={toast.id} message={toast.message} onDismiss={dismiss} /> : null}
+      {toast ? <AdminToast key={toast.id} message={toast.message} action={toast.action} onDismiss={dismiss} /> : null}
       {undo ? (
         <AdminUndoToast
           stamp={undo.stamp}
@@ -632,7 +645,7 @@ export function MessagesConsole({
   );
 }
 
-function ReservationPanel({
+export function ReservationPanel({
   thread,
   copy,
   locale,

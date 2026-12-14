@@ -289,6 +289,16 @@ const mobileNavMessages = {
   capability: "guest_messages.view",
 } as const satisfies NavigationItem;
 
+// 넘긴 일(2026-12-14) — AI 가 사람에게 넘긴 손님 메시지 대기함. 답장할 수 있는 사람(`guest_messages.reply`)만.
+// 사이드 메뉴 맨 위 + 하단 탭 후보. 페이지 문도 같은 판정(`canSeeMobileNavItem`). docs/product/51a §4-3
+export const mobileNavHandoffs = {
+  id: "handoffs",
+  label: localizedNavigationLabels.mobile.handoffs,
+  href: "/mobile/handoffs",
+  icon: Inbox,
+  capability: "guest_messages.reply",
+} as const satisfies NavigationItem;
+
 // 하단 탭 바는 가운데 액션("추가") 버튼을 쓰므로 탭이 4개뿐이다.
 // "청소"는 하단 바가 아니라 사이드 메뉴(햄버거)에 일부러 둔다.
 export const mobileBottomNavigation = [
@@ -301,6 +311,7 @@ export const mobileBottomNavigation = [
 // Operational ordering: 진입점 → 일일 코어(예약·청소·할일·요청·근태) → 커뮤니케이션(공지 · 게시판 한 줄·제안함)
 // → 참조(직원 목록). 리넨 반품은 0-H 3/4 부터 「요청」 줄 안 탭. 버그 신고는 일부러 뺐다(사이드바 푸터, 로그아웃 옆).
 export const mobileSidebarNavigation = [
+  mobileNavHandoffs,
   mobileNavHome,
   mobileNavCalendar,
   mobileNavCleaning,
@@ -682,6 +693,14 @@ export function mergeSectionBadges(
 }
 
 export const adminNavigation = [
+  // 넘긴 일(2026-12-14) — 사이드바 맨 위 독립 메뉴(제목 없는 `top` 묶음). 답장할 수 있는 사람만. docs/product/51a §4-3
+  {
+    id: "handoffs",
+    label: localizedNavigationLabels.admin.handoffs,
+    href: "/admin/handoffs",
+    icon: Inbox,
+    capability: "guest_messages.reply",
+  },
   {
     id: "dashboard",
     label: localizedNavigationLabels.admin.dashboard,
@@ -846,7 +865,7 @@ export const adminNavigation = [
 // 데스크톱 콘솔 사이드바 묶음 — 디자인 핸드오프와 같다: 운영 / 인력 / 정보.
 // 관리자 내비 id 를 묶음 그룹에 매핑한다. 목록에 없는 id 는 "operations" 에 들어간다.
 // docs/product/05-admin-web-ia.md → "Primary Navigation" 참고.
-export type AdminNavGroupKey = "operations" | "people" | "info" | "ops";
+export type AdminNavGroupKey = "top" | "operations" | "people" | "info" | "ops";
 
 export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   // 운영 관리자 — 가격·매출을 다루는 소수만 본다. 권한이 없으면 묶음째 사라진다.
@@ -855,6 +874,8 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   "ops-revenue": "ops",
   "ops-ledger": "ops",
   "ops-automation": "ops",
+  // 맨 위 — 제목 없이 혼자 서는 줄(넘긴 일)
+  handoffs: "top",
   // 운영
   dashboard: "operations",
   cleaning: "operations",
@@ -880,6 +901,7 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
 // 운영 관리자는 **맨 아래**다. 매일 쓰는 화면이 위에 있어야 하고, 이쪽은 들어오는 사람이
 // 몇 명뿐이라 위에 두면 대부분의 사용자에게 빈 자리만 남는다.
 export const adminNavGroupOrder: readonly AdminNavGroupKey[] = [
+  "top",
   "operations",
   "people",
   "info",

@@ -10,6 +10,8 @@
 
 export const SPLIT_PANE_NAME = "stayops-pane";
 export const SPLIT_PANE_MESSAGE = "stayops-pane";
+/** 칸 안의 읽기 전용 서버 액션이 도는 동안 올라가는 수 — 부트 스크립트가 이 값이 0 보다 크면 「바뀜」을 보내지 않는다. */
+export const PANE_QUIET_KEY = "__stayopsPaneQuiet";
 export const TABLET_QUERY = "(min-width: 1000px) and (min-height: 600px)";
 
 export type SplitPaneMessage =
@@ -18,6 +20,63 @@ export type SplitPaneMessage =
 
 export function isSplitPaneMessage(data: unknown): data is SplitPaneMessage {
   return Boolean(data && typeof data === "object" && (data as { type?: unknown }).type === SPLIT_PANE_MESSAGE);
+}
+
+/**
+ * 읽기만 하는 서버 액션(다시 읽기 · 대화 읽기)을 감싼다 — 칸 안에서도 왼쪽 목록에 「바뀜」을 보내지 않게(읽을 때마다 목록이 또 읽히던 것).
+ * 액션의 요청(fetch)은 부른 뒤 결과가 오기 전에 나가므로 이 사이 수가 올라가 있다. 칸 밖 · 서버에선 그냥 부른다.
+ */
+export function withPaneQuiet<T>(run: () => Promise<T>): Promise<T> {
+  if (typeof window === "undefined") return run();
+  const bag = window as unknown as Record<string, number | undefined>;
+  bag[PANE_QUIET_KEY] = (bag[PANE_QUIET_KEY] ?? 0) + 1;
+  const done = () => {
+    bag[PANE_QUIET_KEY] = Math.max(0, (bag[PANE_QUIET_KEY] ?? 1) - 1);
+  };
+  let pending: Promise<T>;
+  try {
+    pending = run();
+  } catch (error) {
+    done();
+    throw error;
+  }
+  return pending.finally(done);
+}
+
+/**
+ * 칸(iframe) 안에서 쓰기가 성공한 뒤 왼쪽 목록에 「바뀜」을 직접 한 번 알린다. 부트 스크립트의 자동 신호는 조용한 읽기와 겹치면
+ * (`withPaneQuiet` 수가 올라가 있는 동안 나간 쓰기) 빠질 수 있어서, 쓰기 경로는 이것으로 확실히 보낸다. 칸 밖이면 아무것도 안 한다.
+ */
+export function notifyPaneMutated(): void {
+  if (typeof window === "undefined") return;
+  if (window.parent === window || window.name !== SPLIT_PANE_NAME) return;
+  window.parent.postMessage({ type: SPLIT_PANE_MESSAGE, kind: "mutated" } satisfies SplitPaneMessage, window.location.origin);
+}
+
+/** 「바뀜」 신호 묶기 — 짧은 간격에 여러 번(부트 스크립트 자동 신호 + 쓰기 경로 직접 신호) 와도 마지막 뒤 한 번만 다시 읽는다. */
+export const PANE_MUTATION_MERGE_MS = 250;
+export function createPaneMutationBatcher(
+  run: () => void,
+  delayMs = PANE_MUTATION_MERGE_MS,
+  timers: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void } = {
+    set: (fn, ms) => setTimeout(fn, ms),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  },
+) {
+  let handle: unknown = null;
+  return {
+    push() {
+      if (handle !== null) timers.clear(handle);
+      handle = timers.set(() => {
+        handle = null;
+        run();
+      }, delayMs);
+    },
+    cancel() {
+      if (handle !== null) timers.clear(handle);
+      handle = null;
+    },
+  };
 }
 
 /** 상세 주소인가(`pathname` 만 본다). */
@@ -33,7 +92,7 @@ export function matchesDetail(pattern: RegExp, path: string): boolean {
 // 앞부분: 앱(Capacitor) 안이면 그리기 전에 `html[data-native-app]` 을 단다(2026-10-08, 네이티브 품질 N11). Capacitor 는 브리지를
 // 문서 시작 시점에 주입하므로 여기서 이미 보인다. 앱은 OS 시작 화면이 있으니 웹 시작 화면(`[data-splash]`)을 겹쳐 띄우지 않는다
 // (globals.css) — 겹치면 큰 원 아이콘 → 작은 네모 아이콘(튀어나오는 애니메이션)으로 로고가 순간 이동 · 흐려 보였다.
-export const SPLIT_PANE_BOOT_SCRIPT = `(function(){try{var C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform())document.documentElement.setAttribute("data-native-app","1")}catch(e){}})();(function(){try{if(window.top===window.self||window.name!=="${SPLIT_PANE_NAME}")return;document.documentElement.setAttribute("data-pane","1");var f=window.fetch;window.fetch=function(i,o){var p=f.apply(this,arguments);try{var h=o&&o.headers;var a=h&&(typeof h.get==="function"?(h.get("next-action")||h.get("Next-Action")):(h["next-action"]||h["Next-Action"]));if(a){p.then(function(){window.parent.postMessage({type:"${SPLIT_PANE_MESSAGE}",kind:"mutated"},window.location.origin)},function(){})}}catch(e){}return p}}catch(e){}})();`;
+export const SPLIT_PANE_BOOT_SCRIPT = `(function(){try{var C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform())document.documentElement.setAttribute("data-native-app","1")}catch(e){}})();(function(){try{if(window.top===window.self||window.name!=="${SPLIT_PANE_NAME}")return;document.documentElement.setAttribute("data-pane","1");var f=window.fetch;window.fetch=function(i,o){var p=f.apply(this,arguments);try{var h=o&&o.headers;var a=h&&(typeof h.get==="function"?(h.get("next-action")||h.get("Next-Action")):(h["next-action"]||h["Next-Action"]));if(a&&!(window.${PANE_QUIET_KEY}>0)){p.then(function(){window.parent.postMessage({type:"${SPLIT_PANE_MESSAGE}",kind:"mutated"},window.location.origin)},function(){})}}catch(e){}return p}}catch(e){}})();`;
 
 /**
  * 목록마다 오른쪽 칸에 열 상세 주소. 새로 만들기 · 하위 목록(처리 끝난 분실물 등)은 빼고, 상세의 수정 화면은 칸 안에 둔다.
@@ -46,6 +105,8 @@ const FEATURE_DETAIL_PATTERNS = {
   linen: /^\/mobile\/linen-return\/record\/[^/]+(\/edit)?$/,
   /** 손님 메시지(2026-11-13, 문서 47 §5-4) — 대화 한 건. 과거 답장 후보(`candidates`, 문서 49 §9-6)는 상세가 아니다. */
   messages: /^\/mobile\/messages\/(?!candidates$)[^/]+$/,
+  /** 넘긴 일(2026-12-14, 문서 51a §4-3) — 한 건. */
+  handoffs: /^\/mobile\/handoffs\/[^/]+$/,
   requests: /^\/mobile\/requests\/(maintenance|lost-found|orders)\/(?!new$|disposed$|returned$)[^/]+$/,
   suggestions: /^\/mobile\/suggestions\/(?!new$|referenced$)[^/]+(\/edit)?$/,
   tasks: /^\/mobile\/tasks\/(?!new$|projects$)[^/]+(\/edit)?$/,

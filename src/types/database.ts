@@ -740,11 +740,15 @@ export type Database = {
       ai_handoffs: {
         Row: {
           assigned_to: string | null
+          claimed_at: string | null
+          close_reason: "already_replied" | "no_reply_needed" | "spam" | "handled_elsewhere" | "other" | "inbox_reply" | null
           building_id: string | null
           conversation_id: string | null
           count: number
           created_at: string
           due_at: string | null
+          has_new_guest_message: boolean
+          last_guest_message_at: string | null
           id: string
           linked_task: string | null
           note: string | null
@@ -762,11 +766,15 @@ export type Database = {
         }
         Insert: {
           assigned_to?: string | null
+          claimed_at?: string | null
+          close_reason?: "already_replied" | "no_reply_needed" | "spam" | "handled_elsewhere" | "other" | "inbox_reply" | null
           building_id?: string | null
           conversation_id?: string | null
           count?: number
           created_at?: string
           due_at?: string | null
+          has_new_guest_message?: boolean
+          last_guest_message_at?: string | null
           id?: string
           linked_task?: string | null
           note?: string | null
@@ -784,11 +792,15 @@ export type Database = {
         }
         Update: {
           assigned_to?: string | null
+          claimed_at?: string | null
+          close_reason?: "already_replied" | "no_reply_needed" | "spam" | "handled_elsewhere" | "other" | "inbox_reply" | null
           building_id?: string | null
           conversation_id?: string | null
           count?: number
           created_at?: string
           due_at?: string | null
+          has_new_guest_message?: boolean
+          last_guest_message_at?: string | null
           id?: string
           linked_task?: string | null
           note?: string | null
@@ -871,6 +883,8 @@ export type Database = {
           emoji: boolean
           enabled: boolean
           guest_display_name: string | null
+          handoff_due_minutes_normal: number
+          handoff_due_minutes_urgent: number
           human_active_minutes: number
           languages: string[]
           max_consecutive_auto: number
@@ -891,6 +905,8 @@ export type Database = {
           emoji?: boolean
           enabled?: boolean
           guest_display_name?: string | null
+          handoff_due_minutes_normal?: number
+          handoff_due_minutes_urgent?: number
           human_active_minutes?: number
           languages?: string[]
           max_consecutive_auto?: number
@@ -911,6 +927,8 @@ export type Database = {
           emoji?: boolean
           enabled?: boolean
           guest_display_name?: string | null
+          handoff_due_minutes_normal?: number
+          handoff_due_minutes_urgent?: number
           human_active_minutes?: number
           languages?: string[]
           max_consecutive_auto?: number
@@ -10425,6 +10443,25 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      ai_handoff_open_or_merge: {
+        Args: {
+          p_building_id: string | null
+          p_conversation_id: string | null
+          p_due_at: string | null
+          p_organization_id: string
+          p_reason_code: string
+          p_severity: string
+          p_source_id: string
+          p_source_product: string
+          p_source_type: string
+        }
+        Returns: {
+          count: number
+          created: boolean
+          id: string
+          notification_incident_key: string | null
+        }[]
+      }
       ai_check_eval_set_org: { Args: never; Returns: unknown }
       ai_org_set_paused: {
         Args: { p_organization_id: string; p_paused: boolean }
@@ -11681,6 +11718,7 @@ export type Database = {
         | "payroll_activity"
         | "integration_activity"
         | "platform_access_activity"
+        | "guest_message_activity"
       order_request_status:
         | "requested"
         | "approved"
@@ -11909,6 +11947,7 @@ export const Constants = {
         "payroll_activity",
         "integration_activity",
         "platform_access_activity",
+        "guest_message_activity",
       ],
       order_request_status: [
         "requested",

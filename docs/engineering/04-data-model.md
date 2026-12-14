@@ -3303,3 +3303,20 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   화면 이름(i18n `dictionary.activityLog.actions` · `ACTIVITY_ACTIONS`)은 화면 갈래가 더한다.
 - `beds24_sync_locks`: 칸 변화 없음. 정책 0 · anon/authenticated 표 권한 없음(service role 만 — 05 「0-G G5」 R6).
 - 타입: `src/types/database.ts`(칸 두 개 · 함수 일곱).
+
+## 2026-12-14 AI 손님 메시지 1단계 묶음 C — 넘긴 일 대기함 (`202612280101_ai_msg_c_handoffs`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+- **`notification_type`** enum + `guest_message_activity`(손님 메시지 사건이 알림함에 저장될 종류 — 카탈로그 `guest_message.ai_handoff` 의 `legacyType`). 거래 밖 한 줄.
+- **`ai_handoffs`** + `close_reason text`(check: `already_replied` · `no_reply_needed` · `spam` · `handled_elsewhere` · `other` · `inbox_reply`) · `claimed_at timestamptz` ·
+  `has_new_guest_message boolean not null default false` · `last_guest_message_at timestamptz`.
+  - check `ai_handoffs_close_reason_state_check`: 이유는 `resolved` · `dismissed` 일 때만, `other` 는 빈 값 아닌 `note` 필수 · `ai_handoffs_note_length_check`(≤ 1000).
+  - 상태 = `spam` · `no_reply_needed` → `dismissed`, 나머지 → `resolved`(서버 `closeStatusFor`). `inbox_reply` = 메시지함 답장이 자동으로 닫음(사람이 고르는 이유 아님).
+  - 인덱스: `ai_handoffs_org_done_idx`(org, resolved_at desc — 끝난 일 7일) · `assigned_to` · `resolved_by`.
+- **`ai_org_settings`** + `handoff_due_minutes_urgent`(15) · `handoff_due_minutes_normal`(120) — 기한 = 넘긴 시각 + 분(회사 설정, 1~1440 / 1~10080).
+- 함수 **`ai_handoff_open_or_merge(org, source_product, source_type, source_id, reason_code, severity, building_id, conversation_id, due_at)`** → `(id, created, count, notification_incident_key)`.
+  열린 · 맡은 줄 부분 유일 인덱스에 `on conflict` 로 원자적으로 열기 · 묶기: 묶이면 `count + 1`, 급함이 오면 급함으로 올리고 기한을 당김(내려가지 않음). security invoker · service_role 만 실행.
+- **읽기 정책** `ai_handoffs: viewers can read` 다시 만듦 — `guest_messages.view` **또는** 지원 접근 회사(`platform_access_organization_ids()`, 읽기만 · 결정 1). 쓰기 정책 없음 그대로.
+- **`log_platform_access_view`** 다시 만듦 — 지원 접근 화면 기록 종류에 `handoffs` 추가(나머지 본문 202612100106 그대로).
+- 서버 규칙(칸 변화 없음): 남이 맡은(`claimed` · 다른 `assigned_to`) 일은 닫기 · 보내고 닫기 · 메시지함 자동 닫기 안 됨(결정 2) · 되돌리기는 `resolved_by` 본인만(결정 3). 봤음(새 메시지 점 끄기)은 안 맡았거나 내가 맡은 일 + `last_guest_message_at <= seenAt` 일 때만. 한 대화에 대화 단위 · 메시지 단위 열린 줄이 같이 있을 수 있어(유일 키가 source 단위) 답장 자동 닫기는 여러 줄을 닫을 수 있다.
+- 서버 코드: `src/lib/ai-handoffs/{types,model,server,store}.ts` · 액션 `src/actions/ai-handoffs.ts`. `source_id` 는 외래 키가 없어 `openOrMergeHandoff` 가 같은 회사 대화 · 메시지인지 읽어 확인한다(모르는 `source_type` 거부).
+- 로컬 시험 데이터 `scripts/dev/ai-msg-c-seed.sql`(Demo Stay — 11줄, 모든 상태) · 역할 시험 `scripts/dev/ai-msg-c-role-sim.sql`(27/0).

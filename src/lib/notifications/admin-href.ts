@@ -66,6 +66,10 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
       return "/admin/settings/support-access";
     case "summary.morning":
       return "/admin";
+    case "guest_message.ai_handoff": {
+      const handoffId = id("handoffId");
+      return handoffId ? `/admin/handoffs?handoff=${handoffId}` : "/admin/handoffs";
+    }
     case "leave.decided":
     case "staff_document.reviewed":
       return null;

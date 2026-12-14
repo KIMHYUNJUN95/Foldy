@@ -28,6 +28,7 @@ import type { Database } from "@/types/database";
  * - board:         읽음 행이 없는 조직 게시판 글 (본인이 쓴 글 제외; 열면 사라짐).
  * - users:         재류카드 / 마이넘버 카드 확인을 기다리는 사람 — `staff_documents.view` 권한이 있는
  *                  보는 사람에게만 (다른 사람에게는 키 자체가 없음).
+ * - handoffs:      「넘긴 일」 아직 아무도 안 맡은 것(status 'open') — `guest_messages.view` + `reply` 가 있는 사람에게만.
  * - messages:      손님 메시지 「답장 기다림」(끝난 「나중에」 포함) — `guest_messages.view` 가 있는 사람에게만.
  *                  docs/product/47-guest-messaging.md §5-2
  * - notifications: 읽지 않은 알림 (read_at 이 null). [임시 — 다시 살펴볼 것]
@@ -100,6 +101,21 @@ async function countUnreadAnnouncements(
   }
 }
 
+/** 「넘긴 일」 메뉴 숫자 = 안 맡은 일. 볼 · 답할 권한이 다 있는 사람만 센다(RLS 가 `guest_messages.view` 를 다시 본다). */
+export async function countUnclaimedHandoffs(
+  supabase: SupabaseClient<Database>,
+  session: { organization: { id: string }; capabilities: readonly string[] },
+): Promise<number> {
+  if (!session.capabilities.includes("guest_messages.view") || !session.capabilities.includes("guest_messages.reply")) return 0;
+  const res = await supabase
+    .from("ai_handoffs")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", session.organization.id)
+    .eq("source_product", "guest_message")
+    .eq("status", "open");
+  return res.error ? 0 : (res.count ?? 0);
+}
+
 /**
  * 현재 세션의 모바일 사이드 메뉴 배지 건수를 계산한다.
  * `cache()` 가 한 서버 요청 안의 반복 호출을 합친다.
@@ -122,7 +138,7 @@ export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
   const dayStartIso = dayStart.toISOString();
   const dayEndIso = dayEnd.toISOString();
 
-  const [cleaning, orders, maintenance, lostToday, linenReturn, announcements, board, notifications, users, messages] =
+  const [cleaning, orders, maintenance, lostToday, linenReturn, announcements, board, notifications, users, messages, handoffs] =
     await Promise.all([
       // 오늘 남은 청소 (도쿄): 시작했지만 아직 완료하지 않은 것.
       // 숫자는 방 수(2인 방 = 1, docs/product/45 C6) — 오늘 진행 중 기록은 적어서 방 키만 읽는다.
@@ -180,6 +196,7 @@ export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
       session.capabilities.includes("staff_documents.view") ? countPendingIdDocumentPeople(orgId) : Promise.resolve(0),
       // RLS 서버 클라이언트 — 읽기 정책이 `guest_messages.view` 를 다시 본다.
       session.capabilities.includes("guest_messages.view") ? countAwaitingConversations(supabase, orgId) : Promise.resolve(0),
+      countUnclaimedHandoffs(supabase, session).catch(() => 0),
     ]);
 
   return {
@@ -191,6 +208,7 @@ export const getMobileNavBadges = cache(async (): Promise<NavBadgeCounts> => {
     notifications,
     users,
     messages,
+    handoffs,
   };
 });
 

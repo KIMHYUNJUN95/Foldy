@@ -9,6 +9,7 @@ import type { InboxRowState, InboxThread, SnoozeInput } from "@/lib/guest-messag
 import { haptic } from "@/lib/haptics";
 import { createKeyedSingleFlight, mergeThread } from "@/lib/guest-messages/live-merge";
 import { settleWrite } from "@/lib/guest-messages/settle-write";
+import { withPaneQuiet } from "@/lib/split-pane";
 
 /**
  * 대화 한 건 읽기 · 상태 바꾸기(처리 끝 · 나중에) — PC · 모바일 공용.
@@ -61,7 +62,8 @@ export function useThread(conversationId: string | null, initial: InboxThread | 
     flight.current ??= createKeyedSingleFlight<string, Awaited<ReturnType<typeof getGuestConversation>>>(
       (id) => {
         const at = beginNavBadgeRead();
-        return getGuestConversation(id).then((result) => {
+        // 읽기만 — 태블릿 2분할 오른쪽 칸에서 왼쪽 목록에 「바뀜」을 보내지 않는다.
+        return withPaneQuiet(() => getGuestConversation(id)).then((result) => {
           // 메뉴 숫자(탭바 · 서랍 · 레일 · 사이드바) — 서버 렌더를 다시 받지 않으니 대화 읽기가 같이 가져온 수로 고친다.
           if (result.ok) reportNavBadge("messages", result.navAwaitingCount, at);
           return result;

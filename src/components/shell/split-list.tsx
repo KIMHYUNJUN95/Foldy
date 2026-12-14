@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { getDictionary } from "@/lib/i18n";
 import {
+  createPaneMutationBatcher,
   isSplitPaneMessage,
   matchesDetail,
   SPLIT_DETAIL_PATTERNS,
@@ -103,12 +104,14 @@ export function SplitList({
 
   // 칸에서 온 신호 — 바뀜이면 목록을 새로, 상세 밖으로 갔으면 칸을 닫고 이 화면을 그리로.
   useEffect(() => {
+    // 같은 쓰기의 신호가 둘(자동 + 직접) 와도 목록은 한 번만 다시 읽는다.
+    const mutations = createPaneMutationBatcher(() => router.refresh());
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       if (event.source !== frameRef.current?.contentWindow) return;
       if (!isSplitPaneMessage(event.data)) return;
       if (event.data.kind === "mutated") {
-        router.refresh();
+        mutations.push();
         return;
       }
       const path = event.data.path.replace(/([?&])pane=1(&|$)/, "$1").replace(/[?&]$/, "");
@@ -118,7 +121,10 @@ export function SplitList({
       else router.push(path);
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      mutations.cancel();
+    };
   }, [detailPattern, router]);
 
   // 고른 줄 표시 — 목록의 그 상세 링크에 테두리(링크가 아닌 줄은 표시 없이 칸만 열린다).

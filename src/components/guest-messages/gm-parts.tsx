@@ -26,6 +26,7 @@ import {
   type GuestMessageErrorKey,
 } from "@/actions/guest-messages";
 import { guestWrites } from "@/components/guest-messages/guest-writes";
+import { composerShowsQueuedToast, type ReplySender } from "@/components/guest-messages/reply-send";
 import {
   useBuildingName,
   useRoomPlaceLabel,
@@ -834,6 +835,8 @@ export function Composer({
   onEditBuilding,
   insertsRefreshKey = 0,
   onAssistSimilar,
+  sendReply = guestWrites.sendReply,
+  sendLabel,
 }: {
   /** 쓰던 글 보관 칸을 조직별로 나눈다(같은 기기를 다른 조직이 쓸 때 섞이지 않게). */
   organizationId: string;
@@ -854,6 +857,10 @@ export function Composer({
   insertsRefreshKey?: number;
   /** PC 만 — AI 도우미가 찾은 비슷한 과거 대화(오른쪽 패널에 그린다, 49 §8-5). */
   onAssistSimilar?: (similar: AssistSimilar[]) => void;
+  /** 「넘긴 일」 보내고 닫기(51a §9)가 보내기 경로만 바꾼다 — 결과 모양은 메시지함 답장과 같다. */
+  sendReply?: ReplySender;
+  /** 보내기 버튼 글(기본 「보내기」). */
+  sendLabel?: string;
 }) {
   const row = thread.conversation;
   // 답장이 막힌 대화(직접 예약 등)도 처음엔 「답장」 자리 — 막힘 안내(이메일 복사 · 내부 메모 쓰기)가 먼저 보인다(시안 States).
@@ -1095,7 +1102,7 @@ export function Composer({
       keyRef.current = newIdempotencyKey();
     keyBodyRef.current = keyBody;
     startTransition(async () => {
-      const result = await guestWrites.sendReply({
+      const result = await sendReply({
         conversationId: row.id,
         body,
         idempotencyKey: keyRef.current,
@@ -1108,9 +1115,10 @@ export function Composer({
       if (result.ok) {
         // 성공 햅틱은 서버가 큐에 넣었다고 확인한 뒤에만(16 「햅틱 — 공용 규칙」).
         haptic("success");
-        notify(
-          result.sendEnabled ? copy.queuedToast : copy.queuedDisabledToast,
-        );
+        if (composerShowsQueuedToast(result))
+          notify(
+            result.sendEnabled ? copy.queuedToast : copy.queuedDisabledToast,
+          );
         // 보내는 동안 화면을 떠났어도 상태로는 못 비우므로 보관을 직접 지운다.
         clearDraft(body);
         setText("");
@@ -1129,7 +1137,7 @@ export function Composer({
         // 자리 표시로 막힘 — 번역 확인 창을 닫고 칸 아래에 바로 보인다(창 뒤에 숨은 토스트 대신).
         if (view.closePreview) setPreview({ kind: "none" });
         if (view.inline) setSendError({ text, message: errorText(result.errorKey, copy) });
-        else notify(errorText(result.errorKey, copy), "error");
+        else if (!result.toastShown) notify(errorText(result.errorKey, copy), "error");
       }
     });
   };
@@ -1562,7 +1570,7 @@ export function Composer({
                 aria-label={
                   mode === "note"
                     ? copy.saveNote
-                    : fill(copy.sendTo, { channel })
+                    : (sendLabel ?? fill(copy.sendTo, { channel }))
                 }
                 disabled={sendDisabled}
                 onClick={submit}
@@ -1627,7 +1635,7 @@ export function Composer({
                   ? copy.sending
                   : mode === "note"
                     ? copy.saveNote
-                    : copy.send}
+                    : (sendLabel ?? copy.send)}
               </button>
             </div>
           ) : (

@@ -11,6 +11,7 @@ import {
 import { GUEST_WRITE_MESSAGE, type PaneMessage } from "@/lib/guest-messages/pane-messages";
 import { settleWrite } from "@/lib/guest-messages/settle-write";
 import { guestWriteFreshness } from "@/lib/guest-messages/write-freshness";
+import { notifyPaneMutated } from "@/lib/split-pane";
 
 /**
  * 손님 메시지 쓰기 — 화면은 서버 액션을 바로 부르지 않고 이것을 부른다(2026-11-20, 47 §5-9).
@@ -25,6 +26,8 @@ function marked<R extends { ok: boolean }>(conversationId: string, result: R): R
   if (typeof window !== "undefined" && window.parent !== window) {
     window.parent.postMessage({ type: GUEST_WRITE_MESSAGE, id: conversationId } satisfies PaneMessage, window.location.origin);
   }
+  // 칸 안의 대화 읽기(조용한 읽기)와 겹쳐도 왼쪽 목록이 다시 읽게 — 답장 · 처리 끝 · 미루기 모두 여기를 지난다.
+  notifyPaneMutated();
   return result;
 }
 
@@ -42,3 +45,4 @@ export const guestWrites = {
   retry: async (conversationId: string, outboxId: string, options?: Parameters<typeof retryGuestOutbox>[1]) =>
     settleWrite(async () => marked(conversationId, await retryGuestOutbox(outboxId, options))),
 };
+

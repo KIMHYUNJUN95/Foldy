@@ -451,6 +451,8 @@ export type InboxThread = {
   links: ThreadLinkView[];
   /** 이어진 업무가 끝났고 그 뒤 답장이 아직 없으면 「해결됐어요」 초안(자동으로 보내지 않는다). */
   resolvedDraft: ResolvedDraft | null;
+  /** 이 대화의 열린 「넘긴 일」(open · claimed) — 답할 권한이 있는 사람에게만 채운다(`getGuestConversation`). 없으면 null/없음. 51a §9. */
+  openHandoff?: { id: string; status: "open" | "claimed" } | null;
 };
 
 export type InboxListData = {

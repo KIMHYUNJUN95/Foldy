@@ -79,6 +79,14 @@ export const NAV_GLYPHS: Record<string, ReactNode> = {
       <path data-fill="" d="M20 11.5a7.5 7.5 0 01-10.9 6.7L4.5 19.5l1.2-4.2A7.5 7.5 0 1120 11.5z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
     </svg>
   ),
+  // 넘긴 일(2026-12-14) — 받은 쟁반에 들어오는 화살표(AI 가 사람에게 넘긴 일).
+  handoffs: (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path data-fill="" d="M4 13.5l2.1-6.3A2 2 0 018 5.8h8a2 2 0 011.9 1.4l2.1 6.3v4a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 17.5v-4z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <path data-knock="" d="M4 13.5h4.2l1.3 2.2h5l1.3-2.2H20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path data-knock="" d="M12 8.2v4M10.2 10.6L12 12.4l1.8-1.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   attendance: (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle data-fill="" cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />

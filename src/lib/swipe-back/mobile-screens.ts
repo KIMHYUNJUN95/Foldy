@@ -38,6 +38,8 @@ export const MOBILE_SCREENS: readonly string[] = [
   "/mobile/complaints/new",
   "/mobile/complaints/reviews/[id]",
   "/mobile/directory",
+  "/mobile/handoffs",
+  "/mobile/handoffs/[id]",
   "/mobile/linen-return",
   "/mobile/linen-return/ledger",
   "/mobile/linen-return/list",

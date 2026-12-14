@@ -233,6 +233,7 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "payroll.approval_overdue": { eventKey: "payroll.approval_overdue", workYm: "2026-11", payday: "2026-12-10", daysLeft: 2, stage: "senmu" },
   "integration.price_key_error": { eventKey: "integration.price_key_error", jobId: "j", partial: true, failed: 2, total: 5 },
   "platform_access.requested": { eventKey: "platform_access.requested", grantId: "g" },
+  "guest_message.ai_handoff": { eventKey: "guest_message.ai_handoff", handoffId: "h", reasonCode: "no_evidence", conversationId: "c" },
   "summary.morning": { eventKey: "summary.morning", dayKey: "2026-12-13", checkins: 3, checkouts: 0, cleanings: 4 },
 };
 
@@ -295,5 +296,19 @@ describe("N3 대시보드 주소", () => {
     expect(
       resolveAdminNotificationHref("/mobile/x", { payload: { ...SAMPLES["leave.requested"], requestId: "a/b?c" } }),
     ).toBe("/admin/attendance/leave");
+  });
+});
+
+describe("guest_message.ai_handoff — 「알림」이 아니라 손님 메시지로 보인다", () => {
+  it("종류 이름 · 제목 · 넘긴 이유(3개 언어)", async () => {
+    const { notificationTypeLabel } = await import("@/lib/notifications/display");
+    expect(notificationTypeLabel("guest_message_activity", "ko")).toBe("손님 메시지");
+    expect(notificationTypeLabel("guest_message_activity", "en")).toBe("Guest messages");
+    const ko = eventNotificationText(SAMPLES["guest_message.ai_handoff"], "ko", {})!;
+    expect(ko.title).toBe("AI가 손님 메시지를 넘겼어요");
+    expect(ko.object).toBe("근거 없음");
+    expect(ko.category).toBe("work");
+    expect(eventNotificationText({ ...SAMPLES["guest_message.ai_handoff"], reasonCode: "zzz" }, "ja", {})!.object).toBeTruthy();
+    expect(n3CategoryOf({ eventKey: "guest_message.ai_handoff" })).toBeNull();
   });
 });

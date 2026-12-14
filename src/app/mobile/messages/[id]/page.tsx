@@ -1,3 +1,4 @@
+import { inboxAutoCloseCopy } from "@/components/handoffs/inbox-auto-close-copy";
 import { notFound, redirect } from "next/navigation";
 import { getGuestConversation } from "@/actions/guest-messages";
 import { sessionHasFeature } from "@/config/features";
@@ -44,6 +45,7 @@ export default async function MobileMessageThreadPage({ params }: { params: Prom
           canSeeAccessCodes={canSeeStaffCodes(session.capabilities)}
           taskKinds={creatableKinds(session.capabilities, { tasksEnabled: sessionHasFeature(session, "tasks") })}
           taskCategoryCopy={{ maintenance: dict.maintenance.form.categories, lostFound: dict.lostFound.categoryLabels }}
+          handoffCopy={session.capabilities.includes("guest_messages.reply") ? inboxAutoCloseCopy(dict.handoffs) : null}
         />
       ) : (
         <InboxError copy={dict.guestMessages} />

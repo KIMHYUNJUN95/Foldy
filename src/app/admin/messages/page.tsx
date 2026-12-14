@@ -1,3 +1,4 @@
+import { inboxAutoCloseCopy } from "@/components/handoffs/inbox-auto-close-copy";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getGuestMessageBackfillStatus } from "@/actions/guest-messages-backfill";
@@ -210,6 +211,7 @@ export default async function AdminMessagesPage({
           stall={stall}
           taskKinds={creatableKinds(session.capabilities, { tasksEnabled: sessionHasFeature(session, "tasks") })}
           taskCategoryCopy={{ maintenance: dict.maintenance.form.categories, lostFound: dict.lostFound.categoryLabels }}
+          handoffCopy={session.capabilities.includes("guest_messages.reply") ? inboxAutoCloseCopy(dict.handoffs) : null}
         />
       </InboxSearchProvider>
     );

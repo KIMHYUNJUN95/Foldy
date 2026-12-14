@@ -458,6 +458,8 @@ export function notificationTypeLabel(type: NotificationType, locale: Locale) {
       return copy.events.sIntegration;
     case "platform_access_activity":
       return copy.events.sAccess;
+    case "guest_message_activity":
+      return copy.events.sGuestMessage;
     case "notification_summary":
       return copy.events.sSummary;
     default:

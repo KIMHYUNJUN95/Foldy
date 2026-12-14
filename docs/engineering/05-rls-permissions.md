@@ -3154,7 +3154,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 ## 2026-12-14 AI 손님 메시지 1단계 묶음 B (`202612260101` ~ `0103`, 로컬만 · 운영 미적용 · 커밋 전)
 
 - 새 표 13개 모두 RLS 켬 · `revoke all` 뒤 `service_role` 만 SELECT/INSERT/UPDATE/DELETE(TRUNCATE 등 없음, `ai_consents` 는 DELETE 도 없음).
-- 사람이 보는 표(`ai_org_settings` · `knowledge_items` · `knowledge_item_texts`(`embedding` 칸 빼고 칸 단위) · `knowledge_topics_custom` · `knowledge_candidates` · `ai_auto_policies` · `ai_handoffs` · `ai_consents` · `ai_import_jobs`): authenticated SELECT + 정책 `has_capability(org, auth.uid(), 'guest_messages.view')` + 선택 조직 restrictive. 운영자 지원 접근 갈래 없음(새 표는 운영자 0행 — 기존 손님 메시지 표와 다름, 결정 필요).
+- 사람이 보는 표(`ai_org_settings` · `knowledge_items` · `knowledge_item_texts`(`embedding` 칸 빼고 칸 단위) · `knowledge_topics_custom` · `knowledge_candidates` · `ai_auto_policies` · `ai_handoffs` · `ai_consents` · `ai_import_jobs`): authenticated SELECT + 정책 `has_capability(org, auth.uid(), 'guest_messages.view')` + 선택 조직 restrictive. 운영자 지원 접근 갈래 없음(새 표는 운영자 0행) — 단 `ai_handoffs` 는 묶음 C(2026-12-14 사용자 결정)에서 읽기 갈래 `platform_access_organization_ids()` 를 더했다(아래 묶음 C). 나머지 새 표는 그대로.
 - 기계 표(`ai_runs` · `ai_draft_outcomes` · `ai_eval_sets` · `ai_eval_results`): 브라우저 권한 없음.
 - 쓰기는 모두 서버(service role) — 서버 액션이 키를 본다(설정 쓰기 = `guest_messages.manage`). DB 가 직접 지키는 쓰기는 하나: RPC **`ai_org_set_paused(p_organization_id, p_paused)`**(SECURITY DEFINER · search_path '' · 선택 조직이어야 함 · 끄기 = `guest_messages.reply` · 다시 켜기 = `guest_messages.manage` · 처음 끈 사람 유지 · authenticated · service_role 만 실행).
 - **조직 확인을 쓰기 액션이 해야 하는 칸(묶음 C 필수)**: `ai_handoffs.source_id`(대화 · 메시지 · 체크인 등 여러 표 — 외래 키 불가) · `ai_import_jobs.building_ids`(배열 — 외래 키 불가) ·
@@ -3180,3 +3180,18 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   이로써 남은 운영자 갈래 = KEEP 3(`organizations` 2 · `platform_admins` 1 읽기) + G4 이후 운영자 전용 표(`platform_notices` · `platform_service_pause*`).
 - 로컬 시험 `scripts/dev/0g-g5-role-sim.sql`(begin … rollback, 가짜 회사 X · Y · Z · 가짜 사용자 6): **67/67 통과**(2026-12-14) — 요청(기간 4) · 기간 0/25/null 22023 · 스태프 요청 42501 · 매니저 · 스태프 · 다른 회사 어드민 · 운영자 본인 · 운영자인 같은 회사 어드민 승인 42501 · 어드민 승인 `expires_at = decided_at + 4h` · 메모 저장 · 기록 한 줄(duration · has_note, 메모 글 없음) · 목록 두 함수 권한 · 닫기 · 인자 둘 호출 기본 4 · 거절 + 이유 · 표시 상태 expired · 기능 · 시간대 함수 비운영자 42501 · 기록 한 줄 · 회사 사용자 직접 시간대 42501 · 운영자 JWT `beds24_sync_locks` 읽기 · 쓰기 · 지우기 42501 · service role 쓰기 ok · 빈 회사 지우기(어드민 42501 · 직원 있음 org_not_empty · 없음 not_found · 빈 회사 deleted) · anon 실행 42501.
 - 가드 `src/lib/__tests__/g5-ops-console-migration.test.ts`. `scripts/dev/0g-g3-apply-check.sql` 은 G4 이후 이미 `before`(운영자 전용 새 표 때문) — G5 기준은 role-sim.
+
+## 2026-12-14 AI 손님 메시지 1단계 묶음 C — 넘긴 일 (`202612280101`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- RLS: `ai_handoffs` 읽기 정책 `ai_handoffs: viewers can read` 를 다시 만들어 = `has_capability(org, auth.uid(), 'guest_messages.view')` **또는** `organization_id = any(platform_access_organization_ids())`(지원 접근 운영자 읽기 — 손님 메시지 표 202612100102 와 같은 갈래) + 선택 조직 restrictive. 사람 쓰기 정책 없음 — 쓰기는 모두 service_role + 조직 조건.
+- **결정 1(2026-12-14) 지원 접근은 읽기만**: 액션 `listHandoffs` · `getHandoff` 는 지원 세션에서도 같은 결과, 쓰기 6개(`claimHandoff` · `takeOverHandoff` · `closeHandoff` · `undoCloseHandoff` · `markHandoffSeen` · `sendAndCloseHandoff`)는 `session.supportMode` 면 `forbidden` — 미들웨어 POST 막기에만 기대지 않는다.
+- **결정 2 남이 맡은 일**: 닫기 · 보내고 닫기는 `claimed` 이고 `assigned_to` 가 내가 아니면 `forbidden`(먼저 「내가 가져오기」). 닫기 UPDATE 조건 `status = 'open' or assigned_to = 나` 로 맡기와 겹쳐도 지켜진다. 메시지함 답장 자동 닫기(`closeOpenHandoffForConversation`)도 같은 규칙이라 남이 맡은 일은 건너뛴다(맡은 사람이 직접 닫는다).
+- **결정 3 되돌리기**: 닫은 사람(`resolved_by`)만 — 아니면 `forbidden`, UPDATE 에도 `resolved_by = 나` 조건.
+- 지원 접근 화면 기록 `log_platform_access_view` 의 화면 종류에 `handoffs` 를 더했다(본문은 202612100106 그대로 다시 만듦 — security definer · search_path '' · authenticated 실행).
+- 새 함수 `ai_handoff_open_or_merge` 는 **security invoker**(sql · search_path ''), `public` · `anon` · `authenticated` 실행 회수, `service_role` 만.
+- 서버 액션 `src/actions/ai-handoffs.ts`(PC · 모바일 공용): 세션 회사 + `guest_messages.view` **와** `guest_messages.reply` 둘 다 — 없으면 `{ ok: false, error: "forbidden" }`(redirect 없음). 스태프 · 알바는 reply 없음 → 메뉴 없음 · 모두 forbidden.
+- 맡기 = 조건부 UPDATE(`status = 'open'`)로 한 사람만 — 진 사람은 `already_claimed` + 맡은 사람 이름(같은 회사 멤버 이름만 읽음). 맡기 · 가져오기는 알림 사건 확인을 서버가 직접 RPC `notification_ack`(맡은 사람 id) 로 — 그 사람이 알림을 받았는지 묻지 않는다.
+- `source_id` 조직 확인(묶음 B 에서 「묶음 C 필수」로 남긴 것): `openOrMergeHandoff` 가 `guest_conversations` · `guest_messages` 에서 같은 `organization_id` 를 읽어 확인, 없거나 모르는 대상이면 던진다. `conversation_id` · `building_id` 는 복합 외래 키.
+- 메시지함 대화 머리 「넘긴 일」 표시: `getGuestConversation` 이 `guest_messages.reply` 가 있을 때만 `ai_handoffs` 를 **RLS 세션 클라이언트**(`getSessionSupabaseClient`)로 읽어 `thread.openHandoff`(open · claimed 1건, 조직 조건 같이)를 채운다 — `guest_messages.view` 정책이 다시 걸린다. 실패하면 표시만 빠진다.
+- 보내고 닫기의 KB 후보(`knowledge_candidates`, source `handoff`, source_ref `handoff:<id>`)도 service_role + 세션 회사 — 바로 KB 가 되지 않는다(승인 대기).
+- 시험 `scripts/dev/ai-msg-c-role-sim.sql`(로컬 · rollback): 묶기 · 다른 회사 따로 · 닫힌 뒤 새 줄 · 닫기 이유 제약 4개 거부 · 어드민 · 매니저 = 자기 회사만, 스태프 · 알바 · 빈 회사 0줄, reply 키(어드민 · 매니저 O · 스태프 · 알바 X) · authenticated 직접 insert · update · delete · 함수 실행 42501 · 지원 접근 운영자 읽기 O · 직접 쓰기 42501 · 남이 맡은 일 닫기 0줄 · 남이 닫은 일 되돌리기 0줄(서버 조건부 UPDATE 와 같은 조건) — **27 통과 · 0 실패**.

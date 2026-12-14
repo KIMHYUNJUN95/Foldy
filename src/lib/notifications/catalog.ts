@@ -112,7 +112,10 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"])),
   p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), { onDutyPushOnly: true }),
   p1("guest_message.stalled", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 } }),
-  p1("guest_message.ai_handoff", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 } }),
+  p1("guest_message.ai_handoff", cap(["guest_messages.reply"], ["guest_messages.view"]), {
+    urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 },
+    legacyType: "guest_message_activity",
+  }),
   p1("reservation.same_day_new", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true }),
   p1("reservation.same_day_cancel", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true }),
   p1("reservation.checkin_date_changed", cap(RESERVATION_CAPS), { buildingScoped: true }),
@@ -286,6 +289,8 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       return storedKey(payload, ["integration.price_key_error"], "integration.price_key_error");
     case "platform_access_activity":
       return "platform_access.requested";
+    case "guest_message_activity":
+      return storedKey(payload, ["guest_message.ai_handoff"], "guest_message.ai_handoff");
     default: {
       const exhaustive: never = type;
       return exhaustive;

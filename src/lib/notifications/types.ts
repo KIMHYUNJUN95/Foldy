@@ -282,6 +282,7 @@ export type N3NotificationPayload =
   | { eventKey: "payroll.approval_overdue"; workYm: string; payday: string; daysLeft: number; stage: "senmu" | "president" }
   | { eventKey: "integration.price_key_error"; jobId: string; partial: boolean; failed: number; total: number }
   | { eventKey: "platform_access.requested"; grantId: string }
+  | { eventKey: "guest_message.ai_handoff"; handoffId: string; reasonCode: string; conversationId: string | null }
   | {
       eventKey: "summary.morning";
       dayKey: string;
@@ -307,6 +308,7 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "payroll.approval_overdue",
   "integration.price_key_error",
   "platform_access.requested",
+  "guest_message.ai_handoff",
   "summary.morning",
 ];
 
@@ -343,6 +345,8 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.jobId) && typeof p.partial === "boolean" && num(p.failed) && num(p.total);
     case "platform_access.requested":
       return str(p.grantId);
+    case "guest_message.ai_handoff":
+      return str(p.handoffId) && str(p.reasonCode) && (p.conversationId === null || p.conversationId === undefined || str(p.conversationId));
     case "summary.morning":
       return (
         str(p.dayKey) &&

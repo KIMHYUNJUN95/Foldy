@@ -1,6 +1,6 @@
 # 51a. AI 손님 메시지 — 1단계 상세 설계
 
-> 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. 나머지 묶음 C ~ H 는 구현 전.
+> 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. **묶음 C(넘긴 일 대기함) 서버 · DB · 화면(PC `/admin/handoffs` · 모바일 `/mobile/handoffs`) 구현 · 로컬 시험 끝(2026-12-14, 커밋 전 · 운영 미적용)** — §9. 나머지 묶음 D ~ H 는 구현 전.
 > 기준: 문서 51(기능 · 법 · 결정 전부) · §12-13(2026-12-14 정리). 이 문서는 「무엇을 어떤 순서로 짓나」만 적는다 — 왜는 51 에 있다.
 > 제품 기준: 모든 표 · 함수 · 화면은 **빈 회사가 오늘 가입해도 동작**해야 한다(CLAUDE.md 규칙 11). 우리 회사(Haru)는 고객 1번 — 지시문 · 정책 · 건물은 데이터로만 들어간다.
 
@@ -192,3 +192,56 @@
 - 끌기 대신(WCAG 2.5.7): 버튼 초점 + 화살표 키 16px · Shift 64px(`stepYuraHome`, 안내 `float.keyHint`), 판 「왼쪽 아래로」(`float.toLeftCorner`, `YURA_HOME_BOTTOM_LEFT`, 이미 그 자리면 숨김 — `isSameYuraSpot`). 「오늘은 숨기기」 자석은 누른 점이 표적 원(반지름 28, 켜진 뒤 33) 안일 때만(`inYuraHideZone`). 첫 손가락만(`isPrimary`). 비켜 앉기는 처음 자리에서만. 놓은 자리가 칸 안이면 바로 「집」 움직임으로. 쉬는 자리 판정은 `yuraRestSpot`(답장 비켜 서기 > 다녀오기 > 집) — 끌어 놓기 · 키 · 판 버튼은 다녀오기를 지워 놓은 자리가 바로 이김, 말풍선 끝에 다녀오지 않았으면 움직이지 않음. 키 이동은 모션 없이 바로. 움직임 줄이기: 칸 밖에 놓으면 사라졌다 나타나기, 숨기기는 작아지기 없이 옅게. `lostpointercapture` 도 누름 정리. 태블릿 사이드바 접기/펼치기는 본문 칸 ResizeObserver 로 다시 잼. 대시보드 칸 왼쪽 끝은 레일 폭(`--adm-side-w`).
 - 말풍선 · PC 판 자리는 `placeNearYura` 하나: 아래쪽 절반이면 위 · 위쪽이면 아래, 더 넓은 쪽(가운데 근처면 가운데), 화면 안, 유라 몸통을 가리지 않음, 꼬리 · transform-origin 이 유라 가운데. 말풍선도 위 · 아래 어디에도 다 안 들어가면 옆(`vertical: "left" | "right"`, 꼬리 `tailY`). PC 판(`placeYuraPanel`)은 위 · 아래 어느 쪽에도 다 안 들어가면 옆이 넓을 때 유라 옆 세로 가운데로(최대 760 높이로 자리 계산 — 위쪽 틈 없음, 내용이 바뀌면 다시 잼). 폰 판은 그대로 공용 `BottomSheet`. 마우스로 끈 뒤 click 이 안 오는 경우 다음 누름이 막히던 것도 고침(막기 표시는 다음 누름에서 품) · 마우스 잡기는 누른 점 기준.
 - 시험: `src/components/ai/__tests__/yura-float-model.test.ts`(말풍선 규칙 · 단계 3개 보임 · 회사 AI 꺼짐 · 사람별 설정 키 · 말 걸기 미루기 · 자리 칸 맞추기 · 창 크기 변경 · 예전 저장 자리 무시 · 말풍선 네 구석 · 화면 끝 · 낮은 창 옆 · 화살표 키 · 왼쪽 아래 · 숨기기 표적) · `yura-home.test.ts`(로그인 세션 단위).
+
+## 9. 묶음 C — 넘긴 일 대기함 (2026-12-14 서버 · DB · 화면 구현 · 커밋 전)
+
+시안 ②(캔버스 「넘긴 일」) 확정 뒤 구현. 마이그레이션 `202612280101_ai_msg_c_handoffs` · 서버 `src/lib/ai-handoffs/*` · 액션 `src/actions/ai-handoffs.ts` · 화면 PC `/admin/handoffs`(`src/components/handoffs/handoff-console.tsx`) · 모바일 `/mobile/handoffs` · `/mobile/handoffs/[id]`(`handoff-mobile.tsx`) · 메시지함 대화 머리 「넘긴 일」 표시(`HandoffInboxMark`). 화면 규칙은 문서 05 · 16.
+
+### 9-1. 정한 것 (2026-12-14 사용자 — 시안 ② 캔버스 결정 1~11)
+
+| # | 정한 것 |
+| --- | --- |
+| 1 | 닫기 이유 5개: 이미 답함 · 답 필요 없음 · 스팸 · 다른 곳에서 처리 · 기타(메모 필수) |
+| 2 | 「내가 가져오기」만, 확인 「○○님이 맡은 일이에요. 가져올까요?」 |
+| 3 | 타이머 문구 「N분 뒤 다음 사람에게」 / 「N分後に次の人へ」 / 「Next person in N min」 |
+| 4 | AI 꺼짐: 스태프는 글만, 매니저 · 어드민은 「AI 설정 열기」 버튼도 |
+| 5 | 반복 횟수 「3번」 / 「3回」 / 「3 times」 |
+| 6 | 끝난 일은 아래에 접어서, 최근 7일만 |
+| 7 | 아래 바는 흰 판 + 0.5px 선, 유리 없음 |
+| 8 | 모바일: 왼쪽 메뉴 「넘긴 일」+개수, 아래 탭 편집에서 고를 수 있음 |
+| 9 | AI 꺼짐 빈 상태: 「AI가 꺼져 있어요」 + 「AI를 켜면 여기로 모여요」 |
+| 10 | 대화 위 띠가 처리 끝 · 나중에를 대신함(넘긴 일 화면에서만) |
+| 11 | 1280 손님 패널 항상 열림, 1440 띠 이유는 한 줄 말줄임 |
+
+### 9-2. 실무 규칙 6개
+
+1. **열기 · 묶기는 DB 한 번**(`ai_handoff_open_or_merge`): 같은 대상의 열린 · 맡은 줄이 있으면 `count + 1` 만 — 알림 사건도 하나. 묶일 때 급함이 오면 급함으로 올리고 기한을 당긴다(내리지 않음).
+2. **닫힌 뒤 다시 넘기면 새 줄 · 새 사건**(부분 유일 인덱스는 열린 · 맡은 줄만).
+3. **기한** = 넘긴 시각 + 회사 설정 분(`ai_org_settings.handoff_due_minutes_*`, 기본 급함 15분 · 보통 2시간).
+4. **되돌리기는 닫은 지 10분 안**, 같은 대화에 새 일이 열려 있으면 `superseded`. 맡았던 일은 맡음으로(알림 없음), 안 맡았던 일은 열림 + 새 알림 사건(넘김이 다시 돈다).
+5. **보내고 닫기** = 메시지함 답장 경로(`sendGuestReply`, `handoffId` 같이)로 보내고 「이미 답함」으로 닫는다 — 같은 대화의 다른 경로 답장은 「메시지함에서 답함」. 보내기가 실패하면 닫지 않는다.
+6. **`source_id` 는 서버가 조직 확인**(외래 키 없음): 대화 · 메시지만 받고 같은 회사인지 읽어 본다.
+
+### 9-2a. 권한 결정 3개 (2026-12-14 사용자)
+
+1. **지원 접근(운영자 지원 보기)은 읽기만** — 읽기 정책에 지원 접근 갈래(`platform_access_organization_ids()`)를 더했고, 목록 · 하나 읽기는 같은 결과. 쓰기 6개(맡기 · 가져오기 · 닫기 · 되돌리기 · 봤음 · 보내고 닫기)는 서버가 `forbidden`(미들웨어 POST 막기에만 기대지 않음).
+2. **남이 맡은 일에는 답하거나 닫지 않는다** — 닫기 · 보내고 닫기는 `forbidden`, 먼저 「내가 가져오기」(결정 2 와 같은 흐름). 메시지함 답장 자동 닫기도 남이 맡은 일은 건너뛴다: 맡은 사람이 그 일을 쥐고 있으니 다른 사람이 답했다고 맡은 사람 몰래 닫지 않는다 — 맡은 사람이 대화(답장 포함)를 보고 직접 닫는다. 안 맡은 일 · 내가 맡은 일은 그대로 자동으로 닫힌다.
+3. **되돌리기는 닫은 사람만**(`resolved_by` 본인, 아니면 `forbidden`).
+
+### 9-3. 서버 계약 (화면이 쓰는 것)
+
+- 형식: `src/lib/ai-handoffs/types.ts`(`HandoffItem` · `HandoffQueue` · 결과형 · 오류 키 `forbidden | invalid | not_found | already_claimed | already_closed | note_required | undo_expired | superseded | send_failed | failed`).
+- 액션: `listHandoffs()` · `getHandoff(id)` · `claimHandoff(id)` · `takeOverHandoff(id)` · `closeHandoff(id, reason, note?)` · `undoCloseHandoff(id)` · `markHandoffSeen(id, seenAt)` · `sendAndCloseHandoff({ id, body, idempotencyKey, original?, bodyLang?, photos?, assistDraftId?, saveAsKbCandidate? })` — `photos` 는 메시지함 답장과 같은 입력(`prepareGuestReplyPhotoUpload` 로 올린 경로, 5장까지 · 사진이 있으면 글은 비워도 됨), 사진도 같은 답장 경로로 간다.
+- 닫기 상태: 스팸 · 답 필요 없음 = `dismissed`, 나머지 = `resolved`. 동시에 맡기면 한 사람만 — 진 사람은 `already_claimed` + `claimedByName`(화면은 오류 창 없이 「방금 ○○님이 맡았어요」). 맡은 뒤 기한 지남은 다시 알리지 않는다(사건은 맡을 때 확인됨). 보내기 실패는 `send_failed` — 일은 열린 채. 「다음부터 AI가 답하게」 미리 켬 = `suggestSaveAsKb`(넘긴 이유 `no_evidence` 일 때만), 켜면 승인 대기 후보로만.
+- 묶음 · 정렬: 안 맡음 · 내가 맡음 · 다른 사람 · 끝난 일(최근 7일 = 지금부터 7×24시간 전까지 닫힌 것, 달력 날짜 아님). 안에서는 기한 지남 → 기한 빠른 순 → 기한 없음, 끝난 일은 닫은 시각 최근 순(`sortHandoffs`).
+- 타이머 값 `nextEscalationAt` = 알림 사건의 다음 단계 시각(①→② 첫 넘김 분, ②→③ 마지막 넘김 분), 확인 · 끝 단계면 null.
+- 보내고 닫기 결과: 답장이 나갔으면 `{ ok: true, sent: true, closed: true, item, closedHandoffIds, … }`(내가 닫음 → 「닫았어요 · 되돌리기」). **같은 대화의 다른 열린 일도 메시지함 답장처럼 함께 닫고 `closedHandoffIds`(이 일이 맨 앞)에 모두 실어, 되돌리기는 그 전부에 한다(2026-12-14 결정).** 보내는 사이 남이 가져갔으면 `closed: false, reason: "taken_over"`, 남이 이미 닫았으면 `closed: false, reason: "closed_elsewhere"` — 답장은 나갔고 `item` 은 지금 줄, 되돌리기 · KB 후보 없음. `assistDraftId` 는 메시지함과 같이 넘어가 초안 자리 표시 검사 · 「그대로 / 고쳐 보냄」 기록이 남는다.
+- 봤음(`markHandoffSeen(id, seenAt)`): `seenAt` = 화면이 그린 마지막 손님 말 시각. 안 맡은 일이거나 내가 맡은 일이고, 그보다 늦은 손님 말이 없을 때만 점을 끈다. 결과 `{ ok: true, cleared }`(실제로 껐는가).
+- 메시지함 대화 머리 `thread.openHandoff`(`getGuestConversation`): 그 대화의 열린 · 맡은 넘긴 일 1건(`{ id, status }`) — `guest_messages.reply` 가 있는 사람에게만 채우고, RLS 세션 클라이언트로 읽는다(손님 메시지 줄만).
+- 메뉴 숫자 `countUnclaimedHandoffs`(`src/lib/nav-badges.ts`): **안 맡은(`open`) 손님 메시지(`source_product = 'guest_message'`) 일만** 센다 — 볼 · 답할 권한 둘 다 있을 때만, 아니면 0.
+- **한 대화에 열린 일이 여럿일 수 있다**: 열린 줄 하나는 `(organization_id, source_type, source_id)` 마다(`ai_handoffs_open_key`)라 대화 단위(`guest_conversation`) · 메시지 단위(`guest_message`) 일이 같은 대화에 같이 열릴 수 있다 — 그래서 답장 자동 닫기는 닫은 줄 전부를 `closedHandoffIds` 로 돌려주고(`closedHandoffId` = 그 첫 줄), 되돌리기는 그 전부에 한다. 같은 키로 다시 보낸 답장(duplicate)은 자동 닫기를 한 번 더 하되 첫 답장(outbox `created_at`) 뒤에 열린 일은 건드리지 않는다(첫 답장 시각을 못 읽으면 재시도를 건너뜀).
+- 메시지함 `sendGuestReply` 결과에 `closedHandoffId`(자동으로 닫은 일 — 되돌리기 토스트용) · 입력에 `handoffId?`.
+- 손님 새 메시지(웹훅 · 가져오기, 과거 백필 제외)는 `markHandoffGuestMessage` 가 열린 일에 점 · 마지막 시각을 적는다.
+- 알림: 카탈로그 `guest_message.ai_handoff` 저장 종류 `guest_message_activity`(알림 목록 표시 = 종류 「손님 메시지」 · 제목 「AI가 손님 메시지를 넘겼어요」 · 내용 = 넘긴 이유, 묶음 「업무」 — `event-display.ts` · `display.ts`), 앱 주소 `/mobile/handoffs/<id>` · 대시보드 주소 `/admin/handoffs?handoff=<id>`.
+- **아직 없는 것**: 넘긴 일을 여는 쪽(AI 판정 · 보내기 실패)은 묶음 D — 지금 `openOrMergeHandoff` 를 부르는 코드는 없다(시험 · 시험 데이터만).
+- 시험: `src/lib/__tests__/ai-handoffs.test.ts`(§6 시험 7 — 맡기 = 확인 · 닫기 = 사건 닫힘 · 묶임은 사건 하나, 다른 회사 · 빈 회사) · `src/lib/__tests__/ai-handoffs-actions.test.ts`(결정 1~3 · 메뉴 숫자 · 사진) · `scripts/dev/ai-msg-c-role-sim.sql`(27/0) · 시험 데이터 `scripts/dev/ai-msg-c-seed.sql`.

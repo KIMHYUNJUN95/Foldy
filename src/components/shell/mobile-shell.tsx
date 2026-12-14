@@ -136,6 +136,7 @@ const LAUNCHER_META: Record<string, { hue: number; icon: ReactNode }> = {
   directory: { hue: 225, icon: NAV_GLYPHS.directory },
   suggestions: { hue: 345, icon: NAV_GLYPHS.suggestions },
   attendance: { hue: 200, icon: NAV_GLYPHS.attendance },
+  handoffs: { hue: 265, icon: NAV_GLYPHS.handoffs },
 };
 
 const FALLBACK_ICON = FALLBACK_GLYPH;

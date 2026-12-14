@@ -57,6 +57,7 @@ import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { messageTextForTranslation } from "@/lib/guest-messages/message-body";
 import { ASSIST_PLACEHOLDER_LABELS, hasUnfilledPlaceholder } from "@/lib/guest-messages/ai-assist-model";
 import { attachReplyToPairs, draftPlaceholdersFor, recordAssistSent } from "@/lib/guest-messages/ai-assist-server";
@@ -72,6 +73,7 @@ import {
 } from "@/lib/guest-messages/reply-photos";
 import { cancelledConversationIds, verifyReplyPhotoObjects } from "@/lib/guest-messages/reply-photos-server";
 import { GUEST_MEDIA_BUCKET } from "@/lib/guest-messages/message-media";
+import { closeOpenHandoffForConversation } from "@/lib/ai-handoffs/server";
 
 const ALL_ASSIST_PLACEHOLDERS = Object.values(ASSIST_PLACEHOLDER_LABELS).flatMap((labels) => Object.values(labels));
 
@@ -338,7 +340,49 @@ export async function searchGuestConversations(input: {
   }
 }
 
+/** 답장 뒤 넘긴 일 자동 닫기 — 실패해도 답장은 이미 들어갔다(로그만, 빈 목록). */
+async function closeHandoffsAfterReply(
+  supabase: ReturnType<typeof db>,
+  input: Parameters<typeof closeOpenHandoffForConversation>[1],
+): Promise<string[]> {
+  try {
+    return await closeOpenHandoffForConversation(supabase, input);
+  } catch (error) {
+    logFailure("handoff auto close", error);
+    return [];
+  }
+}
+
+async function readOutboxCreatedAt(supabase: ReturnType<typeof db>, organizationId: string, outboxId: string): Promise<string | null> {
+  const found = await supabase
+    .from("guest_message_outbox")
+    .select("created_at")
+    .eq("organization_id", organizationId)
+    .eq("id", outboxId)
+    .maybeSingle();
+  if (found.error) return null;
+  return found.data?.created_at ?? null;
+}
+
 export type GetGuestConversationResult = ({ ok: true; thread: InboxThread } & NavAwaitingCount) | Failure;
+
+/** 대화 머리 「넘긴 일」 표시용 — RLS 세션 클라이언트로 읽어 `guest_messages.view` 규칙이 다시 걸린다. */
+async function readOpenHandoff(organizationId: string, conversationId: string): Promise<{ id: string; status: "open" | "claimed" } | null> {
+  const session = await getCurrentAppSession();
+  if (!session) return null;
+  const supabase = await getSessionSupabaseClient(session);
+  const { data, error } = await supabase
+    .from("ai_handoffs")
+    .select("id, status")
+    .eq("organization_id", organizationId)
+    .eq("source_product", "guest_message")
+    .eq("conversation_id", conversationId)
+    .in("status", ["open", "claimed"])
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? { id: data.id, status: data.status as "open" | "claimed" } : null;
+}
 
 export async function getGuestConversation(conversationId: string): Promise<GetGuestConversationResult> {
   const auth = await gate(false);
@@ -357,6 +401,12 @@ export async function getGuestConversation(conversationId: string): Promise<GetG
       }).then((thread) => ({ thread })),
     );
     if (!thread) return { ok: false, errorKey: "not_found" };
+    if (auth.capabilities.includes("guest_messages.reply")) {
+      thread.openHandoff = await readOpenHandoff(auth.organizationId, conversationId).catch((error) => {
+        logFailure("thread handoff", error);
+        return null;
+      });
+    }
     return navAwaitingCount === undefined ? { ok: true, thread } : { ok: true, thread, navAwaitingCount };
   } catch (error) {
     logFailure("thread", error);
@@ -366,7 +416,18 @@ export async function getGuestConversation(conversationId: string): Promise<GetG
 
 // ── 답장 · 내부 메모 ─────────────────────────────────────────────────────────
 
-export type SendGuestReplyResult = { ok: true; outboxId: string; duplicate: boolean; sendEnabled: boolean } | Failure;
+export type SendGuestReplyResult =
+  | {
+      ok: true;
+      outboxId: string;
+      duplicate: boolean;
+      sendEnabled: boolean;
+      /** 이 답장으로 함께 닫힌 「넘긴 일」(51a §9 — 「넘긴 일도 함께 닫았어요 · 되돌리기」). 없으면 null. `closedHandoffIds[0]` 과 같다. */
+      closedHandoffId: string | null;
+      /** 함께 닫힌 넘긴 일 전부(대화 단위 · 메시지 단위가 같이 열려 있었으면 여럿) — 되돌리기는 이 전부를 되돌린다. */
+      closedHandoffIds?: string[];
+    }
+  | Failure;
 
 export type PrepareGuestReplyPhotoUploadResult =
   | {
@@ -452,6 +513,8 @@ export async function sendGuestReply(input: {
   assistDraftId?: string | null;
   /** `prepareGuestReplyPhotoUpload` 로 올린 사진 경로(고른 순서, 5장까지). 사진이 있으면 글은 비워도 된다(47 §4-1). */
   photos?: string[] | null;
+  /** 「넘긴 일」에서 보냄 — 이 대화의 그 줄이면 닫는 이유가 「메시지함에서 답함」 대신 「이미 답함」(51a §9). */
+  handoffId?: string | null;
 }): Promise<SendGuestReplyResult> {
   const auth = await gate(true);
   if (!auth.ok) return auth;
@@ -524,13 +587,30 @@ export async function sendGuestReply(input: {
     if (!row?.outbox_id) throw new Error("enqueue returned no row");
     // 같은 키인데 글이 다르다 — 화면이 고친 글에 옛 키를 썼다. 새 글을 옛 줄로 덮지 않는다.
     if (row.duplicate && !row.same_body) return { ok: false, errorKey: "stale" };
-    if (row.duplicate)
+    const handoffId = typeof input.handoffId === "string" && UUID_RE.test(input.handoffId) ? input.handoffId : null;
+    if (row.duplicate) {
+      // 같은 키로 다시 보냄 — 첫 보내기 때 자동 닫기가 실패했을 수 있으니 한 번 더. 첫 답장 뒤에 새로 넘어온 일은 건드리지 않는다.
+      // 첫 답장 시각을 못 읽으면 건너뛴다 — 시각 제한 없이 닫지 않는다.
+      const firstSentAt = await readOutboxCreatedAt(supabase, auth.organizationId, row.outbox_id).catch(() => null);
+      const closedHandoffIds = firstSentAt
+        ? await closeHandoffsAfterReply(supabase, {
+            organizationId: auth.organizationId,
+            conversationId: conversation.id,
+            userId: auth.userId,
+            handoffId,
+            openedBefore: firstSentAt,
+            now: sentAt,
+          })
+        : [];
       return {
         ok: true,
         outboxId: row.outbox_id,
         duplicate: true,
         sendEnabled,
+        closedHandoffId: closedHandoffIds[0] ?? null,
+        closedHandoffIds,
       };
+    }
     const outboxId = row.outbox_id;
 
     // 도우미를 쓰는 조직에서만(키 있음) — 초안 결과 기록 · 질문 줄에 이번 답 붙이기. 실패는 삼킨다.
@@ -549,6 +629,15 @@ export async function sendGuestReply(input: {
       });
     }
     kickOutbox(auth.organizationId);
+    // 직원이 답했으니 이 대화의 열린 「넘긴 일」을 닫는다(51a §9 실무 규칙).
+    const closedHandoffIds = await closeHandoffsAfterReply(supabase, {
+      organizationId: auth.organizationId,
+      conversationId: conversation.id,
+      userId: auth.userId,
+      handoffId,
+      openedBefore: null,
+      now: sentAt,
+    });
     // 활동 로그(docs/product/57) — 답장 글은 남기지 않는다(손님 대화는 메시지함이 원본). 누가 · 어느 대화 · 사진 수 · 번역 여부만.
     // 헤더만 지금 읽고 넣기는 응답 뒤(보내기 응답을 늦추지 않음).
     await logActivityAfterResponse({
@@ -568,7 +657,7 @@ export async function sendGuestReply(input: {
         send_enabled: sendEnabled,
       },
     });
-    return { ok: true, outboxId, duplicate: false, sendEnabled };
+    return { ok: true, outboxId, duplicate: false, sendEnabled, closedHandoffId: closedHandoffIds[0] ?? null, closedHandoffIds };
   } catch (error) {
     logFailure("send", error);
     await logActivityAfterResponse({

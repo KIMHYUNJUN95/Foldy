@@ -13,6 +13,7 @@ import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { countAwaitingConversations } from "@/lib/guest-messages/inbox-server";
 import { countPendingIdDocumentPeople } from "@/lib/staff-documents/server";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
+import { countUnclaimedHandoffs } from "@/lib/nav-badges";
 
 // 관리자 콘솔은 모바일 앱과 완전히 분리된, 독립적으로 설치 가능한 PWA 다. Next.js 메타데이터는
 // 세그먼트별로 병합되므로 여기서 `manifest` 를 덮어쓰면 모든 /admin/* 경로가 루트 모바일 매니페스트 대신
@@ -43,7 +44,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const dictionary = getDictionary(session?.user.preferredLanguage ?? "ko");
   const creditEnabled = canViewBeds24Credit(session);
   // 숫자들은 서로 기다리지 않게 같이 센다.
-  const [pendingIdDocs, awaitingMessages, creditSnapshot] = await Promise.all([
+  const [pendingIdDocs, awaitingMessages, creditSnapshot, unclaimedHandoffs] = await Promise.all([
     // 사용자 메뉴 숫자 = 신분 서류 확인 대기 — 서류를 볼 권한이 있는 사람에게만 계산한다.
     session && session.capabilities.includes("staff_documents.view")
       ? countPendingIdDocumentPeople(session.organization.id)
@@ -55,10 +56,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     // 상단 줄 Beds24 크레딧 게이지 첫 값 — 판매 캘린더 권한이 있는 사람만. 우리 DB 한 줄 조회(Beds24 를 부르지 않는다).
     // 읽기가 실패해도 콘솔 전체가 죽지 않게 「모름」으로.
     session && creditEnabled ? getBeds24CreditSnapshot(session.organization.id).catch(() => null) : Promise.resolve(null),
+    // 「넘긴 일」 메뉴 숫자 = 안 맡은 일(51a §9).
+    session ? getSessionSupabaseClient(session).then((client) => countUnclaimedHandoffs(client, session)).catch(() => 0) : Promise.resolve(0),
   ]);
   const navBadges: Record<string, number> = {};
   if (pendingIdDocs > 0) navBadges.users = pendingIdDocs;
   if (awaitingMessages > 0) navBadges.messages = awaitingMessages;
+  if (unclaimedHandoffs > 0) navBadges.handoffs = unclaimedHandoffs;
   return (
     <>
       <AdminEntry />

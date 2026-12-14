@@ -19,6 +19,7 @@ import { AccessCodesSection } from "@/components/guest-messages/access-codes";
 import { AutoRunsList } from "@/components/guest-messages/auto-runs-list";
 import { useBuildingName } from "@/components/shared/building-names";
 import { TaskToast } from "@/components/tasks/task-toast";
+import { HandoffInboxMark, useInboxAutoCloseSend, type InboxAutoCloseCopy } from "@/components/handoffs/inbox-auto-close";
 import { StallNoticeLine } from "@/components/guest-messages/stall-notice";
 import { MobileCandidatesEntry } from "@/components/guest-messages/reply-candidates";
 import type { StallNotice } from "@/lib/guest-messages/channel-overview-server";
@@ -334,6 +335,7 @@ export function MobileThreadScreen({
   canSeeAccessCodes = false,
   taskKinds = [],
   taskCategoryCopy,
+  handoffCopy = null,
 }: {
   /** 실시간 구독 필터(조직 — 자동 안내 실행 줄). */
   organizationId: string;
@@ -350,6 +352,8 @@ export function MobileThreadScreen({
   /** 이 사람이 메시지에서 만들 수 있는 업무(6단계 — 서버 `creatableKinds`). */
   taskKinds?: LinkTargetType[];
   taskCategoryCopy: TaskCategoryCopy;
+  /** 「넘긴 일」 문구 — 있으면 답장이 넘긴 일을 같이 닫을 때 되돌리기 토스트(51a §9). 답할 권한이 없으면 null. */
+  handoffCopy?: InboxAutoCloseCopy | null;
 }) {
   const router = useRouter();
   const now = useNow();
@@ -386,6 +390,7 @@ export function MobileThreadScreen({
     follow.follow();
     controller.refresh();
   };
+  const sendWithHandoff = useInboxAutoCloseSend(handoffCopy, notify, controller.refresh);
 
   const setDone = (done: boolean) => {
     tellList(conversationId, stateAfterAction(done ? "done" : "reopen"));
@@ -485,6 +490,7 @@ export function MobileThreadScreen({
             {copy.bookingInfo}
           </span>
         </button>
+        <HandoffInboxMark copy={handoffCopy} handoffId={thread.openHandoff?.id} surface="mobile" />
         <button
           type="button"
           className="gm-iconbtn"
@@ -563,6 +569,7 @@ export function MobileThreadScreen({
             variant="phone"
             notify={(message) => notify(message)}
             onSent={afterSend}
+            sendReply={sendWithHandoff}
           />
         </div>
       </div>

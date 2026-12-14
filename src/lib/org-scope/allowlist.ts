@@ -215,6 +215,7 @@ export const ORG_SCOPE_DYNAMIC_FROM: Readonly<Record<string, number>> = {
   "src/app/admin/attendance/actions.ts": 1, // planPastGapFill — 시급 · 고용형태 이력 표
   "src/lib/complaints.ts": 4, // 연결 대상 표(assertLinksInOrg · findBySubmission · insertOnce)
   "src/lib/guest-messages/task-link-server.ts": 2, // 할 일 연결 대상 표
+  "src/lib/ai-handoffs/server.ts": 1, // openOrMergeHandoff — 출처 표(HANDOFF_SOURCE_TABLES), organization_id 조건 걸림
   "src/lib/request-resend.ts": 1, // isOwnResentRequest
   "src/lib/room-links-write.ts": 4, // 링크 표(room_listing_links · building_listing_links) 쓰기 4곳
   "src/lib/task-linked-context.ts": 1, // 연결 대상 확인

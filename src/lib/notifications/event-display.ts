@@ -53,6 +53,7 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "payroll.approval_overdue": "attendance",
   "integration.price_key_error": "work",
   "platform_access.requested": "work",
+  "guest_message.ai_handoff": "work",
   "summary.morning": "work",
 };
 
@@ -195,6 +196,16 @@ export function eventNotificationText(
         source: c.sAccess,
         event: payload.eventKey,
       });
+    case "guest_message.ai_handoff": {
+      const reasons = dictionary.handoffs.reasons as Record<string, string>;
+      return base({
+        title: c.handoffTitle,
+        object: reasons[payload.reasonCode] ?? dictionary.handoffs.reasons.other,
+        icon: "comment",
+        source: c.sGuestMessage,
+        event: payload.eventKey,
+      });
+    }
     case "summary.morning": {
       const part = (template: string, value: number | undefined) => (value && value > 0 ? fill(template, { n: value }) : "");
       const object =

@@ -42,17 +42,40 @@ type Copy = ReturnType<typeof getDictionary>["mobile"]["notifications"]["w"];
 const fill = (template: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);
 
-const tokyoDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" });
-const tokyoClock = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hour12: false });
+// 회사 시간대(`organizations.timezone`)마다 하나씩 — 도쿄를 박지 않는다(규칙 11, 2026-12-14). 시간대는 늘 인자로 받는다.
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+const clockFormats = new Map<string, Intl.DateTimeFormat>();
 
-function dayKeyOf(iso: string): string {
-  return tokyoDay.format(new Date(iso));
+function dayFormat(timeZone: string): Intl.DateTimeFormat {
+  let f = dayFormats.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormats.set(timeZone, f);
+  }
+  return f;
 }
 
-/** 오늘 「오전 8:02」 · 어제 「어제 18:20」 · 그 전 「10/13」. 오전/오후 표기는 사전 틀로(Node ICU 와 브라우저가 달라서). */
-export function formatNotificationShortTime(iso: string, todayKey: string, copy: Copy): string {
-  const dayKey = dayKeyOf(iso);
-  const [hh, mm] = tokyoClock.format(new Date(iso)).split(":").map(Number);
+function clockFormat(timeZone: string): Intl.DateTimeFormat {
+  let f = clockFormats.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    clockFormats.set(timeZone, f);
+  }
+  return f;
+}
+
+/** 그 시각의 회사 날짜(`YYYY-MM-DD`). */
+export function notificationDayKey(iso: string, timeZone: string): string {
+  return dayFormat(timeZone).format(new Date(iso));
+}
+
+/**
+ * 오늘 「오전 8:02」 · 어제 「어제 18:20」 · 그 전 「10/13」 — 회사 시간대 기준. 오전/오후 표기는 사전 틀로(Node ICU 와 브라우저가 달라서).
+ * `todayKey` 도 같은 시간대로 만든 값이어야 한다(`buildNotificationViews` 가 같이 만든다).
+ */
+export function formatNotificationShortTime(iso: string, todayKey: string, copy: Copy, timeZone: string): string {
+  const dayKey = notificationDayKey(iso, timeZone);
+  const [hh, mm] = clockFormat(timeZone).format(new Date(iso)).split(":").map(Number);
   const clock24 = `${hh}:${String(mm).padStart(2, "0")}`;
   if (dayKey === todayKey) {
     const h12 = hh % 12 === 0 ? 12 : hh % 12;
@@ -301,10 +324,12 @@ export function buildNotificationViews(
   rows: readonly NotificationRow[],
   // `checkin` 없으면 체크인 알림은 이동하지 않는다 — 막힌 화면으로 보내는 것보다 안전한 쪽.
   // `buildings` = 회사 건물(0-D ②, `notificationBuildingsFor`) — 없으면 건물 이름 · 키를 그대로 쓴다.
-  options: { locale: Locale; actorNames?: Map<string, string>; now?: Date; checkin?: CheckinNotificationAccess; buildings?: NotificationBuildings },
+  // `timeZone` = 회사 시간대(`getOrgLocale().timezone`) — 줄 시각 · 오늘/어제 묶음 모두 이것으로. 기본값 없음.
+  options: { locale: Locale; timeZone: string; actorNames?: Map<string, string>; now?: Date; checkin?: CheckinNotificationAccess; buildings?: NotificationBuildings },
 ): { views: NotificationView[]; todayKey: string } {
   const copy = getDictionary(options.locale).mobile.notifications.w;
-  const todayKey = dayKeyOf((options.now ?? new Date()).toISOString());
+  const { timeZone } = options;
+  const todayKey = notificationDayKey((options.now ?? new Date()).toISOString(), timeZone);
   const actorNames = options.actorNames ?? new Map<string, string>();
   const views = rows.map((row): NotificationView => {
     const brief = briefOf(row, options.locale, actorNames, options.buildings ?? EMPTY_NOTIFICATION_BUILDINGS);
@@ -325,9 +350,9 @@ export function buildNotificationViews(
       icon: brief.icon,
       title: brief.title,
       object: brief.object,
-      time: formatNotificationShortTime(row.created_at, todayKey, copy),
+      time: formatNotificationShortTime(row.created_at, todayKey, copy, timeZone),
       source: brief.source,
-      dayKey: dayKeyOf(row.created_at),
+      dayKey: notificationDayKey(row.created_at, timeZone),
       // 급한 알림은 사건마다 따로 — 묶이면 두 번째 사건의 「맡기」가 숨는다(N4).
       groupKey: `${row.type}:${brief.event}${incident.incidentId ? `:${incident.incidentId}` : ""}`,
       ...incident,

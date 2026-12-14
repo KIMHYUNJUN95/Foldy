@@ -20,10 +20,12 @@
 .adm .wclk__t { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .adm .wclk__t.is-hold { visibility: hidden; }
 /* 1360px 아래(1280 en · ja)에서는 짧은 이름 — 상단 줄이 줄바꿈되지 않게. */
-.adm .wclk__lb--short { display: none; }
+/* 긴 시간대 이름(「中央ヨーロッパ時間」 · 「Central European Time」)이 상단 줄을 밀지 않게 — 말줄임, 전체 이름은 title · aria-label. */
+.adm .wclk__lb { display: inline-block; max-width: 132px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.adm .wclk__lb--short { display: none; max-width: 96px; }
 @media (max-width: 1359px) {
   .adm .wclk__lb--full { display: none; }
-  .adm .wclk__lb--short { display: inline; }
+  .adm .wclk__lb--short { display: inline-block; }
 }
 
 /* ── 팝오버 — 칩 오른쪽 위 기준으로 커짐(.96 → 1, 160ms). 크레딧 · 알림 팝오버와 같은 움직임. ── */

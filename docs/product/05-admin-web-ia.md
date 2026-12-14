@@ -1681,17 +1681,27 @@ Management Console" → Current Implementation Note.
 - 사이드바 위 `.orgsw` 칸은 **회사 설정 링크로 남고 펼침 화살표(ChevronDown)를 뺐다**(바꾸기처럼 보이지 않게). 링크 이름은 「회사 이름 · 회사 설정」(`aria-label`, `admin.console.orgSettings` — 예전 `orgSwitch` 키 이름 바꿈).
 - 문구: `dictionary.orgSwitch`(ko · ja · en) + 로그아웃은 `common.logout`.
 
-## 상단 줄 — 세계 시각 (2026-11-29)
+## 상단 줄 — 세계 시각 (2026-11-29 · 회사 시간대 2026-12-14)
 
-상단 줄 **검색칸 왼쪽**에 칩 하나 「도쿄 · 서울 23:01」 + 해/달 아이콘(`src/components/admin/world-clock-chip.tsx`, 스타일 `world-clock.css`).
-모든 관리자에게 보인다(권한 없음 — 시계일 뿐). 칩은 검색칸과 같은 36px · `#f4f4f7` 바탕 · 9px 모서리, 진짜 `<button>`(`aria-expanded` · `aria-haspopup="dialog"`).
-1360px 아래(1280 en · ja)에서는 짧은 이름(「도쿄」 · 「東京」 · 「Tokyo」)만 — 상단 줄이 줄바꿈되지 않게.
+상단 줄 **검색칸 왼쪽**에 칩 하나 「회사 시간대 이름 23:01」 + 해/달 아이콘(`src/components/admin/world-clock-chip.tsx`, 스타일 `world-clock.css`).
+**기준은 회사 시간대(`organizations.timezone`)** — 도쿄 고정 없음(2026-12-14). 이름은 `Intl.DateTimeFormat` 의 시간대 이름을 화면 언어로(`timeZoneDisplayName`). **넓은 칩(1360px 이상)** = 긴 이름(`longGeneric`), **좁은 칩(1360px 아래)** = `longGeneric` · `shortGeneric` 중 짧은 쪽 — 단 4자 이하 약어(「ET」 · 「JST」)면 긴 이름. 숫자 이름(GMT+…)만 나오는 시간대는 IANA 마지막 조각. 실제로 나오는 이름(넓은 칩 / 좁은 칩, ko · ja · en):
+  - 도쿄: 「일본 표준시 / 일본 시간」 · 「日本標準時 / 日本標準時」 · 「Japan Standard Time / Japan Time」
+  - 뉴욕: 「미 동부 시간 / 뉴욕 시간」 · 「米国東部時間 / 米国東部時間」 · 「Eastern Time / Eastern Time」
+  - 베를린: 「중부유럽 표준시 / 독일 시간」 · 「中央ヨーロッパ標準時 / ドイツ時間」 · 「Central European Standard Time / Germany Time」
+  - 두바이: 「걸프만 표준시」 · 「湾岸標準時」 · 「Gulf Standard Time」(넓은 · 좁은 같음)
+  - 서울: 「한국 표준시 / 한국 표준시」 · 「韓国標準時 / 韓国時間」 · 「Korean Standard Time / South Korea Time」
+  - 이름 칸은 최대 132px(좁은 칩 96px) — 넘치면 말줄임, 전체 이름은 `title` · 칩 `aria-label`. `Intl` 이 못 읽는 시간대(`Factory` · `posixrules` 등 — DB 트리거는 통과)는 칩을 숨긴다(`isUsableTimeZone`). 회사 줄이 없으면 로그 없이 숨김. 표를 두지 않아 어느 회사든 그대로 동작한다.
+이름은 서버(루트 레이아웃 `readOrgClock`)가 한 번 만들어 `SessionProvider` 의 `orgClock` 으로 넘긴다(Node · 브라우저 ICU 차이로 hydration 이 어긋나지 않게). 회사 시간대를 못 읽으면 칩을 숨긴다(도쿄로 몰래 그리지 않음).
+예전 비교 도시 「서울」은 뺐다 — 고객 1번(한국 팀)에 맞춰 박은 값이고 회사 데이터가 아니며, 팝오버의 「한국 · 일본」 줄에 같은 정보가 있다.
+모든 관리자에게 보인다(권한 없음 — 시계일 뿐). 칩은 검색칸과 같은 36px · `#f4f4f7` 바탕 · 9px 모서리, 진짜 `<button>`(`aria-expanded` · `aria-haspopup="dialog"`, 이름 「세계 시각 — {city} {time}」).
+1360px 아래(1280)에서는 짧은 이름만 — 상단 줄이 줄바꿈되지 않게. 팝오버 머리 「{city} 기준 시차」(`worldClock.basis`).
 
 - 누르면 340px 팝오버(크레딧 · 알림 창과 같은 움직임 — 오른쪽 위에서 .96 → 1, 160ms · 동작 줄이기면 바로). 바깥 누르기 · Esc(포커스는 칩으로) · Tab 으로 벗어나면 닫힌다. 열리면 포커스가 창으로 간다.
-- 12줄(기준 다음부터 동쪽 → 서쪽, 2026-11-30 7→12): 한국 · 일본(기준, `Asia/Tokyo`) · 뉴질랜드 · 오클랜드(`Pacific/Auckland`) · 호주 · 시드니 · 대만 · 싱가포르 · 홍콩(`Asia/Taipei`) · 태국 · 인도네시아(`Asia/Bangkok`, 자카르타와 UTC+7 같음) · 인도(`Asia/Kolkata`, 「−3시간 30분」) · 이스라엘(`Asia/Jerusalem`) · 유럽 · 파리 · 베를린(`Europe/Paris`) · 영국 · 런던 · 미국 동부 · 뉴욕 · 미국 서부 · LA · 미국 · 하와이(`Pacific/Honolulu`).
+- 기준 줄(`worldClockRows`): 12줄 가운데 **회사 시간대와 지금 시각이 같은 줄**이 「기준」으로 맨 위에 오고 나머지는 원래 순서(도쿄 · 서울 회사 = 「한국 · 일본」, 뉴욕 회사 = 「미국 동부 · 뉴욕」, 베를린 회사 = 「유럽 · 파리 · 베를린」). 같은 줄이 없으면(예: 두바이) 회사 시간대 이름 줄을 맨 위에 더해 13줄. 기준 줄은 「지금 시각이 같은 줄」로 고르므로 서머타임이 바뀌는 날 기준 줄이 바뀔 수 있다(예: 서머타임 없는 회사와 유럽 줄) — 의도(지금 같은 시각을 보여 주는 게 목적). 시차 글자는 모두 회사 시간대 기준.
+- 12줄(2026-11-30 7→12, 도쿄 회사 기준 순서): 한국 · 일본(`Asia/Tokyo`) · 뉴질랜드 · 오클랜드(`Pacific/Auckland`) · 호주 · 시드니 · 대만 · 싱가포르 · 홍콩(`Asia/Taipei`) · 태국 · 인도네시아(`Asia/Bangkok`, 자카르타와 UTC+7 같음) · 인도(`Asia/Kolkata`, 「−3시간 30분」) · 이스라엘(`Asia/Jerusalem`) · 유럽 · 파리 · 베를린(`Europe/Paris`) · 영국 · 런던 · 미국 동부 · 뉴욕 · 미국 서부 · LA · 미국 · 하와이(`Pacific/Honolulu`).
   근거: 2025-12~ 체크인 실제 손님 나라 집계 — 미국·캐나다 약 1,290 · 호주 690 · 중화권/동남아 560 · 유럽 560 · 영국 250 · 태국·인도네시아 170 · 이스라엘 85 · 인도 70 · 뉴질랜드 60 · 하와이 22+.
   12줄이라 팝오버는 `max-height: calc(100vh - 96px)`, 머리는 두고 **목록만** 안에서 스크롤(얇은 스크롤바).
-  줄마다 현지 시각 · 도쿄 대비 시차 글자(「+2시간」 「−14시간」 「+1시간 30분」, 날짜가 다르면 「· 내일/어제」) · 낮/밤 글자 + 해/달 아이콘(색만으로 가르지 않는다). 밤 = 현지 21:00~08:00.
+  줄마다 현지 시각 · 회사 시간대 대비 시차 글자(「+2시간」 「−14시간」 「+1시간 30분」, 날짜가 다르면 「· 내일/어제」) · 낮/밤 글자 + 해/달 아이콘(색만으로 가르지 않는다). 밤 = 현지 21:00~08:00.
 - **분 단위만**(초 없음) · `tabular-nums` · 분이 바뀌는 순간에 다시 그린다(`useMinuteNow` — 다음 분 경계까지 `setTimeout` 하나를 화면 전체가 나눠 씀, 탭이 다시 보이면 바로 맞춤). 시계 글자는 `aria-live` 없음. 서버 그림 · 붙기 전엔 같은 폭의 빈 자리(hydration 어긋남 없음).
 - 시차 · 서머타임은 `Intl.DateTimeFormat` 의 `timeZone` 으로만 계산한다(`src/lib/world-clock.ts`, 고정 오프셋 없음). 문구 `dictionary.worldClock`(ko · ja · en).
 

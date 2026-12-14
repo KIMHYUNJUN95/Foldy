@@ -170,7 +170,7 @@ describe("toAdminNotificationViews — 대시보드 줄에는 /mobile 주소가 
   it("바꿀 수 있는 주소는 대시보드로, 없는 주소는 알림 화면 펼침으로, 직원 호출 버튼 줄은 빈 주소 그대로", () => {
     const rows = [row("a", "/mobile/tasks/t1"), row("b", "/mobile/board/x"), row("c", "")];
     const views = [view("a", "/mobile/tasks/t1"), view("b", "/mobile/board/x"), view("c", "", "call-1")];
-    const out = toAdminNotificationViews(rows, views, { locale: "ko" });
+    const out = toAdminNotificationViews(rows, views, { locale: "ko", timeZone: "Asia/Tokyo" });
     expect(out.map((v) => v.href)).toEqual(["/admin/tasks?task=t1", "/admin/notifications?id=b", ""]);
     expect(out.map((v) => v.adminHref)).toEqual(["/admin/tasks?task=t1", null, null]);
     expect(out.every((v) => !v.href.startsWith("/mobile"))).toBe(true);

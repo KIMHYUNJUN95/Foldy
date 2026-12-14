@@ -8,14 +8,20 @@
  * 서머타임이 바뀌는 날(3월 · 10월 · 11월)마다 한 시간씩 틀린다.
  */
 
-/** 기준 — 회사가 일하는 시각(한국 · 일본은 같은 시각이다). */
-export const BASE_TIME_ZONE = "Asia/Tokyo";
+/*
+ * 기준 = **회사 시간대**(`organizations.timezone`, 2026-12-14). 도쿄를 박지 않는다(CLAUDE.md 규칙 11) —
+ * 시차를 재는 함수는 모두 기준 시간대를 인자로 받는다(기본값 없음). 서버가 `getOrgLocale()` 로 읽어 넘긴다.
+ */
 
 /** 밤 = 현지 21:00 ~ 08:00. 이 시간대엔 손님에게 연락이 실례가 될 수 있다. */
 export const NIGHT_START_HOUR = 21;
 export const NIGHT_END_HOUR = 8;
 
-/** 상단 줄 팝오버의 12줄 — 기준(도쿄) 먼저, 나머지는 동 → 서(시차 순). 실제 체크인 손님 나라 집계(2025-12~) 기준. */
+/**
+ * 상단 줄 팝오버의 12줄 — 동 → 서(시차 순, 첫 줄 한국 · 일본은 예전 기준 자리). 고객 1번의 체크인 손님 나라 집계(2025-12~)로 고른
+ * 손님이 많은 곳이다. 회사 시간대와 지금 같은 시각인 줄이 있으면 그 줄이 기준이 되어 맨 위로, 없으면 회사 시간대 줄을 맨 위에 더한다
+ * (`worldClockRows`).
+ */
 export const WORLD_CLOCK_ZONES = [
   { key: "koreaJapan", timeZone: "Asia/Tokyo" },
   { key: "auckland", timeZone: "Pacific/Auckland" },
@@ -39,9 +45,9 @@ export type ZoneReading = {
   hour: number;
   minute: number;
   isNight: boolean;
-  /** 도쿄 대비 분(+ 는 도쿄보다 빠름). */
+  /** 기준(회사 시간대) 대비 분(+ 는 기준보다 빠름). */
   offsetMinutes: number;
-  /** 도쿄 날짜와 비교 — 내일이면 1, 어제면 −1. */
+  /** 기준 날짜와 비교 — 내일이면 1, 어제면 −1. */
   dayShift: -1 | 0 | 1;
 };
 
@@ -89,10 +95,10 @@ export function isNightHour(hour: number): boolean {
   return hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR;
 }
 
-/** 한 시간대의 지금 — 시각 · 낮밤 · 도쿄 대비 시차 · 날짜 차이. */
-export function readZone(date: Date, timeZone: string): ZoneReading {
+/** 한 시간대의 지금 — 시각 · 낮밤 · 기준(회사 시간대) 대비 시차 · 날짜 차이. 기준은 꼭 넘긴다(기본값 없음). */
+export function readZone(date: Date, timeZone: string, baseTimeZone: string): ZoneReading {
   const wall = wallClock(date, timeZone);
-  const base = wallClock(date, BASE_TIME_ZONE);
+  const base = wallClock(date, baseTimeZone);
   const shift = dayNumber(wall) - dayNumber(base);
   return {
     time: `${String(wall.hour).padStart(2, "0")}:${String(wall.minute).padStart(2, "0")}`,
@@ -115,7 +121,7 @@ export type OffsetCopy = {
   dayYesterday: string;
 };
 
-/** 도쿄 대비 시차 글자 — 「+2시간」 · 「−14시간」 · 「+1시간 30분」, 날짜가 다르면 「 · 내일」. 빼기는 U+2212. */
+/** 기준 대비 시차 글자 — 「+2시간」 · 「−14시간」 · 「+1시간 30분」, 날짜가 다르면 「 · 내일」. 빼기는 U+2212. */
 export function formatOffset(reading: Pick<ZoneReading, "offsetMinutes" | "dayShift">, copy: OffsetCopy): string {
   const { offsetMinutes, dayShift } = reading;
   let text: string;
@@ -134,6 +140,85 @@ export function formatOffset(reading: Pick<ZoneReading, "offsetMinutes" | "daySh
   if (dayShift === 1) return `${text} · ${copy.dayTomorrow}`;
   if (dayShift === -1) return `${text} · ${copy.dayYesterday}`;
   return text;
+}
+
+// ── 회사 시간대 기준 줄 · 이름 ─────────────────────────────────────────────────────
+
+export type WorldClockZoneLabel = {
+  /** 넓은 칩 · 팝오버 기준 줄 — 「미 동부 시간」 · 「日本標準時」 · 「Eastern Time」. */
+  long: string;
+  /** 1360px 아래 칩 — 긴 이름 · 짧은 이름 중 짧은 쪽, 4자 이하 약어(ET · JST)면 긴 이름. */
+  short: string;
+};
+
+function intlZoneName(timeZone: string, locale: string, style: "longGeneric" | "shortGeneric"): string | null {
+  try {
+    const part = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: style })
+      .formatToParts(new Date(0))
+      .find((p) => p.type === "timeZoneName");
+    return part?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 「GMT+03:00」 같은 숫자 이름이면 IANA 이름 마지막 조각(「Port_Moresby」 → 「Port Moresby」)이 더 읽기 좋다. */
+function ianaTail(timeZone: string): string {
+  const tail = timeZone.split("/").pop() ?? timeZone;
+  return tail.replace(/_/g, " ");
+}
+
+const isOffsetName = (name: string) => /^(GMT|UTC)([+−-]|$)/.test(name);
+/** 「ET」 · 「JST」 같은 4자 이하 라틴 약어 — 칩에 홀로 두면 뜻을 모른다. */
+const isAbbreviation = (name: string) => /^[A-Za-z]{1,4}$/.test(name);
+
+/**
+ * DB 트리거(`organizations_assert_valid_timezone`)는 통과하지만 `Intl` 이 못 읽는 이름(`Factory` · `posixrules` 등)이 있다.
+ * 그런 회사는 칩을 숨긴다(도쿄로 대신 그리지 않음).
+ */
+export function isUsableTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone }).format(new Date(0));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 시간대 → 보는 사람 언어의 이름(**하드코딩 표 없음** — `Intl` 의 시간대 이름). 1월 1일 값으로 읽어 서머타임 여부로 이름이 바뀌지
+ * 않는다(generic 이름이라 원래 같다). 서버에서 만들어 props 로 넘긴다 — Node · 브라우저 ICU 차이로 hydration 이 어긋나지 않게.
+ */
+export function timeZoneDisplayName(timeZone: string, locale: string): WorldClockZoneLabel {
+  const long = intlZoneName(timeZone, locale, "longGeneric");
+  const short = intlZoneName(timeZone, locale, "shortGeneric");
+  const longName = long && !isOffsetName(long) ? long : ianaTail(timeZone);
+  const shortCandidate = short && !isOffsetName(short) ? short : longName;
+  // 좁은 칩: 둘 중 짧은 쪽. 단 4자 이하 약어(ET · JST)면 긴 쪽 — 넘침은 CSS 말줄임 + title 이 막는다.
+  const shorter = shortCandidate.length < longName.length ? shortCandidate : longName;
+  const shortName = isAbbreviation(shorter) ? longName : shorter;
+  return { long: longName, short: shortName };
+}
+
+export type WorldClockRow =
+  | { kind: "zone"; key: WorldClockZoneKey; timeZone: string; isBase: boolean; reading: ZoneReading }
+  /** 목록에 회사 시간대와 같은 시각인 줄이 없을 때 맨 위에 더하는 기준 줄 — 이름은 `timeZoneDisplayName`. */
+  | { kind: "org"; timeZone: string; isBase: true; reading: ZoneReading };
+
+/**
+ * 팝오버 줄 — 회사 시간대가 기준. 지금 회사와 같은 시각(시차 0)인 첫 줄이 기준이 되어 맨 위로(서울 회사 → 「한국 · 일본」,
+ * 베를린 회사 → 「유럽 · 파리 · 베를린」), 없으면 회사 시간대 줄을 맨 위에 더한다. 나머지는 원래 순서(동 → 서).
+ */
+export function worldClockRows(date: Date, orgTimeZone: string): WorldClockRow[] {
+  const rows = WORLD_CLOCK_ZONES.map(
+    (zone): WorldClockRow => ({ kind: "zone", key: zone.key, timeZone: zone.timeZone, isBase: false, reading: readZone(date, zone.timeZone, orgTimeZone) }),
+  );
+  const baseIndex = rows.findIndex((row) => row.reading.offsetMinutes === 0 && row.reading.dayShift === 0);
+  if (baseIndex >= 0) {
+    const [base] = rows.splice(baseIndex, 1);
+    return [{ ...base, isBase: true }, ...rows];
+  }
+  return [{ kind: "org", timeZone: orgTimeZone, isBase: true, reading: readZone(date, orgTimeZone, orgTimeZone) }, ...rows];
 }
 
 // ── 손님 나라 → 시간대 ─────────────────────────────────────────────────────────
@@ -225,12 +310,13 @@ export type GuestClockReading =
 
 /** 계획 + 지금 → 화면에 그릴 값. 두 시각이면 **둘 다 밤일 때만** 밤(안내 한 줄이 헛울리지 않게). */
 export function readGuestClock(plan: GuestClockPlan, date: Date): GuestClockReading {
+  // 손님 줄은 시각 · 낮밤만 쓴다(시차 글자 없음) — 기준은 그 시간대 자신.
   if (plan.kind === "single") {
-    const reading = readZone(date, plan.timeZone);
+    const reading = readZone(date, plan.timeZone, plan.timeZone);
     return { kind: "single", time: reading.time, isNight: reading.isNight, basisCity: plan.basisCity };
   }
   const entries = plan.zones.map((zone) => {
-    const reading = readZone(date, zone.timeZone);
+    const reading = readZone(date, zone.timeZone, zone.timeZone);
     return { city: zone.city, time: reading.time, isNight: reading.isNight };
   });
   return { kind: "dual", entries, isNight: entries.every((entry) => entry.isNight) };

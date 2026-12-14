@@ -89,6 +89,7 @@ describe("id_document_expiring 알림 줄", () => {
     const base = { documentId: "doc-1", subjectUserId: "u", subjectName: "김하루", stage: "d30", daysLeft: 29 };
     const { views } = buildNotificationViews([row({ ...base, audience: "holder" }), row({ ...base, audience: "admin" })], {
       locale: "ko",
+      timeZone: "Asia/Tokyo",
       now: new Date("2026-10-23T01:00:00Z"),
     });
     expect(views[0].title).toBe("재류카드 기간이 29일 남았어요");
@@ -98,7 +99,7 @@ describe("id_document_expiring 알림 줄", () => {
 
   it("만료 단계(ja · en)", () => {
     const payload = { documentId: "doc-1", subjectUserId: "u", subjectName: "Kim", stage: "expired", daysLeft: -1, audience: "admin" };
-    expect(buildNotificationViews([row(payload)], { locale: "en" }).views[0].title).toBe("Kim's residence card period has passed");
-    expect(buildNotificationViews([row(payload)], { locale: "ja" }).views[0].title).toBe("Kimさんの在留カードの期間が過ぎています");
+    expect(buildNotificationViews([row(payload)], { locale: "en", timeZone: "Asia/Tokyo" }).views[0].title).toBe("Kim's residence card period has passed");
+    expect(buildNotificationViews([row(payload)], { locale: "ja", timeZone: "Asia/Tokyo" }).views[0].title).toBe("Kimさんの在留カードの期間が過ぎています");
   });
 });

@@ -38,7 +38,7 @@ describe("문구", () => {
     expect(display.body).not.toContain("{building}");
     expect(display.body).not.toContain("arakicho_a");
     expect(notificationTypeLabel(type, locale)).toBeTruthy();
-    const { views } = buildNotificationViews([row(type, payload)], { locale, buildings });
+    const { views } = buildNotificationViews([row(type, payload)], { locale, timeZone: "Asia/Tokyo", buildings });
     expect(views[0].title).toBe(display.title);
     expect(views[0].object).not.toContain("arakicho_a");
   });
@@ -71,7 +71,7 @@ describe("눌렀을 때", () => {
   it("권한 정보를 안 넘기면 이동하지 않는다, 다른 알림의 href 는 그대로", () => {
     const { views } = buildNotificationViews(
       [row("checkin_call_missed", payload), { ...row("board_activity", {}), href: "/mobile/board/1" }],
-      { locale: "ko" },
+      { locale: "ko", timeZone: "Asia/Tokyo" },
     );
     expect(views[0].href).toBe("");
     expect(views[1].href).toBe("/mobile/board/1");

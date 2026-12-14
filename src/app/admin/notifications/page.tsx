@@ -62,15 +62,18 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
   let focusMissing = false;
   let reachedLimit = false;
   let focusPrepended = false;
-  // 회사 시간대(`organizations.timezone`) — 긴급 시트의 맡은 시각(도쿄 고정 없음, 0-E). 읽기 실패면 시각만 빠진다.
+  // 회사 시간대(`organizations.timezone`) — 줄 시각 · 펼친 전체 시각 · 긴급 시트의 맡은 시각(도쿄 고정 없음, 0-E · 2026-12-14).
+  // 목록과 같이 읽는다 — 읽기 실패면 목록 읽기 실패와 같게 오류 화면.
   let timeZone = "";
   try {
     const supabase = await getSupabaseServerClient();
-    const [list, unreadCount, buildings] = await Promise.all([
+    const [list, unreadCount, buildings, orgLocale] = await Promise.all([
       listNotificationsForUser(supabase, scope, { limit: LIST_LIMIT }),
       countUnreadNotifications(supabase, scope),
       notificationBuildingsFor(session.organization.id, locale),
+      getOrgLocale(session.organization.id),
     ]);
+    timeZone = orgLocale.timezone;
     let rows: NotificationRow[] = list.items;
     reachedLimit = rows.length >= LIST_LIMIT;
     // 종에서 `?id=` 로 넘어왔는데 지금 목록(거르기 · 한도) 밖이면 그 한 건을 맨 위에 붙인다 — 내 알림일 때만.
@@ -82,7 +85,7 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
       }
       else focusMissing = true;
     }
-    const [actorNames, snapshots, followRows, orgLocale] = await Promise.all([
+    const [actorNames, snapshots, followRows] = await Promise.all([
       loadNotificationActorNames(supabase, rows),
       loadIncidentSnapshots({ organizationId: session.organization.id, userId: session.user.id, incidentIds: incidentIdsOf(rows) }),
       loadFollowViews({
@@ -92,18 +95,17 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
         catalog: buildings.catalog,
         surface: "admin",
       }),
-      getOrgLocale(session.organization.id),
     ]);
     incidents = snapshots;
-    timeZone = orgLocale.timezone;
     follows = followRows;
     const { views } = buildNotificationViews(rows, {
       locale,
+      timeZone,
       actorNames,
       buildings,
       checkin: { surface: "admin", canViewCheckin: session.capabilities.includes("checkin.view") },
     });
-    items = toAdminNotificationViews(rows, views, { locale, buildings });
+    items = toAdminNotificationViews(rows, views, { locale, timeZone, buildings });
     unread = unreadCount;
   } catch (error) {
     console.error("[admin/notifications] load failed", error instanceof Error ? error.message : error);

@@ -73,16 +73,24 @@ function formatDeliverySummary(
   return null;
 }
 
-function formatDateOnly(value: string, locale: Locale) {
+/**
+ * 날짜만 있는 값(`YYYY-MM-DD`, 납품일 등) — 시각이 없는 「그 날」이라 시간대 변환을 하지 않는다. UTC 자정으로 읽고 UTC 로 그린다
+ * (어느 회사 · 어느 서버 시간대에서도 같은 날, 2026-12-14 — 예전엔 도쿄 고정).
+ */
+export function formatDateOnly(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",
-    timeZone: "Asia/Tokyo",
-  }).format(new Date(`${value}T00:00:00+09:00`));
+    timeZone: "UTC",
+  }).format(new Date(`${value}T00:00:00Z`));
 }
 
-export function formatNotificationTimestamp(value: string, locale: Locale) {
+/**
+ * 알림 시각 전체(「2026. 12. 14. 15:47」) — **회사 시간대**(`organizations.timezone`)로. 기본값 없음 — 부르는 곳이 서버에서
+ * `getOrgLocale()` 로 읽어 넘긴다(도쿄 고정 금지, 규칙 11).
+ */
+export function formatNotificationTimestamp(value: string, locale: Locale, timeZone: string) {
   // hour12 는 false 여야 한다: Node.js ICU 는 ko 로케일에서 "PM 03:51" 로 렌더하는 반면
   // 브라우저는 "오후 03:51" 로 렌더해 React 하이드레이션 불일치가 생긴다.
   // 24시간 형식은 두 환경에서 일관된다.
@@ -93,7 +101,7 @@ export function formatNotificationTimestamp(value: string, locale: Locale) {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    timeZone: "Asia/Tokyo",
+    timeZone,
   }).format(new Date(value));
 }
 

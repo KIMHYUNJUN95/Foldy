@@ -7,7 +7,7 @@ import {
 } from "next/font/google";
 import localFont from "next/font/local";
 import Script from "next/script";
-import { SessionProvider } from "@/components/providers/session-provider";
+import { SessionProvider, type OrgClock } from "@/components/providers/session-provider";
 import { KeyboardInsetSync } from "@/components/pwa/keyboard-inset-sync";
 import { ClientErrorReporter } from "@/components/native/client-error-reporter";
 import { NativeAuthBridge } from "@/components/native/native-auth-bridge";
@@ -22,10 +22,12 @@ import { TouchTabletDetect } from "@/components/pwa/touch-tablet-detect";
 import { getDictionary } from "@/lib/i18n";
 import { resolveRequestLocale } from "@/lib/request-locale";
 import { buildOutdatedEngineScript } from "@/lib/outdated-engine-guard";
-import { getCurrentAppSession } from "@/lib/session";
+import { getOrgLocale } from "@/lib/org-locale";
+import { getCurrentAppSession, type AppSession } from "@/lib/session";
 import { getServicePauseState } from "@/lib/service-pause/state";
 import { SPLIT_PANE_BOOT_SCRIPT } from "@/lib/split-pane";
 import { STALE_CHUNK_RECOVERY_SCRIPT } from "@/lib/stale-chunk-recovery";
+import { isUsableTimeZone, timeZoneDisplayName } from "@/lib/world-clock";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -137,13 +139,32 @@ async function resolveDocumentLocale(session: Awaited<ReturnType<typeof getCurre
   return resolveRequestLocale(session);
 }
 
+/**
+ * 회사 시간대 + 이름(대시보드 상단 세계 시각 칩 기준, 2026-12-14). 요청당 한 번(`getOrgLocale` 은 React cache) — 페이지가 같은 값을
+ * 읽어도 다시 묻지 않는다. 읽기 실패면 null — 칩은 그리지 않는다(도쿄로 몰래 떨어지지 않음, 규칙 11).
+ */
+async function readOrgClock(session: AppSession | null): Promise<OrgClock | null> {
+  if (!session) return null;
+  try {
+    const { timezone } = await getOrgLocale(session.organization.id);
+    // DB 는 통과해도 Intl 이 못 읽는 시간대(Factory 등)면 칩을 숨긴다 — 클라이언트 시계가 던지지 않게.
+    if (!isUsableTimeZone(timezone)) return null;
+    return { timeZone: timezone, label: timeZoneDisplayName(timezone, session.user.preferredLanguage) };
+  } catch (error) {
+    // 회사 줄이 없으면(막 지운 회사 등) 조용히 숨김 — 요청마다 로그를 찍지 않는다. 그 밖의 읽기 실패만 남긴다.
+    const message = error instanceof Error ? error.message : String(error);
+    if (message !== "org_locale_not_found") console.error("[layout] org timezone read failed", message);
+    return null;
+  }
+}
+
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   const session = await getCurrentAppSession();
-  const documentLocale = await resolveDocumentLocale(session);
+  const [documentLocale, orgClock] = await Promise.all([resolveDocumentLocale(session), readOrgClock(session)]);
   const dictionary = getDictionary(documentLocale);
   const appShellCopy = dictionary.appShell;
   // 서비스 점검 띠 첫 그림 — 운영자만(다른 사람은 미들웨어가 이미 막았다). 5초 캐시된 공개 읽기.
@@ -202,7 +223,7 @@ export default async function RootLayout({
         <NativeUpdateGate copy={appShellCopy} />
         <ClientErrorReporter />
         <HistoryTrackerBoot />
-        <SessionProvider initialSession={session}>{children}</SessionProvider>
+        <SessionProvider initialSession={session} orgClock={orgClock}>{children}</SessionProvider>
         <ServicePauseWatcher
           copy={servicePauseWatcherCopy(dictionary.servicePause)}
           initial={servicePauseInitial}

@@ -36,7 +36,7 @@ type AdminShellProps = {
 };
 
 export function AdminShell({ activeItem, children, title }: AdminShellProps) {
-  const { session } = useSession();
+  const { session, orgClock } = useSession();
   // 훅은 조기 반환보다 앞에 와야 한다(세션이 없으면 아래에서 null 을 돌려준다).
   const navBadges = useAdminNavBadges();
   if (!session) {
@@ -144,8 +144,9 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
               <div className="top__crumb">{orgName} · {c.crumbOps}</div>
               <div className="top__h">{title}</div>
             </div>
-            {/* 세계 시각 — 도쿄(= 서울) 칩, 누르면 손님이 많은 7곳. 검색칸 왼쪽에 서서 오른쪽 묶음을 민다(world-clock.css). */}
-            <WorldClockChip copy={dictionary.worldClock} />
+            {/* 세계 시각 — 회사 시간대 칩, 누르면 손님이 많은 12곳(회사 기준 시차). 검색칸 왼쪽에 서서 오른쪽 묶음을 민다(world-clock.css).
+                회사 시간대를 못 읽었으면 그리지 않는다(도쿄로 떨어지지 않음). */}
+            {orgClock ? <WorldClockChip copy={dictionary.worldClock} orgClock={orgClock} /> : null}
             {/* 판매 캘린더 권한이 있으면 예약 검색(고객명 · 예약번호 · 전화번호 → 예약 상세 패널).
                 없으면 예전 자리 표시 입력 그대로 — 그 사람에게 열어 줄 패널이 없다. */}
             {canViewOpsCalendar(session) ? (

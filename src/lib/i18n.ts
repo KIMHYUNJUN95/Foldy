@@ -2861,14 +2861,12 @@ const FALLBACK_DICTIONARY = {
   },
   /**
    * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
-   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
+   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} · {city} 자리표시 — {city} 는 회사 시간대 이름, 2026-12-14).
    */
   worldClock: {
     title: "World clock",
-    basis: "Differences from Tokyo",
-    chipLabel: "Tokyo · Seoul",
-    chipShort: "Tokyo",
-    chipAria: "World clock — Tokyo · Seoul {time}",
+    basis: "Differences from {city}",
+    chipAria: "World clock — {city} {time}",
     day: "Day",
     night: "Night",
     offsetHours: "{sign}{h}h",
@@ -14647,14 +14645,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
   },
   /**
    * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
-   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
+   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} · {city} 자리표시 — {city} 는 회사 시간대 이름, 2026-12-14).
    */
   worldClock: {
     title: "세계 시각",
-    basis: "도쿄와의 시차",
-    chipLabel: "도쿄 · 서울",
-    chipShort: "도쿄",
-    chipAria: "세계 시각 — 도쿄 · 서울 {time}",
+    basis: "{city} 기준 시차",
+    chipAria: "세계 시각 — {city} {time}",
     day: "낮",
     night: "밤",
     offsetHours: "{sign}{h}시간",
@@ -26229,14 +26225,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
   },
   /**
    * 세계 시각 · 손님 현지 시각(2026-11-29) — PC 상단 줄 칩 · 팝오버, 예약 상세 · 손님 메시지의 「현지 시각」 줄.
-   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} 자리표시).
+   * docs/product/05-admin-web-ia.md 「상단 줄 — 세계 시각」 · 47-guest-messaging.md 「손님 현지 시각」. 함수 값 없음({time} · {city} 자리표시 — {city} 는 회사 시간대 이름, 2026-12-14).
    */
   worldClock: {
     title: "世界時計",
-    basis: "東京との時差",
-    chipLabel: "東京 · ソウル",
-    chipShort: "東京",
-    chipAria: "世界時計 — 東京 · ソウル {time}",
+    basis: "{city}との時差",
+    chipAria: "世界時計 — {city} {time}",
     day: "昼",
     night: "夜",
     offsetHours: "{sign}{h}時間",

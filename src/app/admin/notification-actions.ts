@@ -13,6 +13,7 @@ import {
 import { buildNotificationViews, loadNotificationActorNames } from "@/lib/notifications/brief";
 import { toAdminNotificationViews, type AdminNotificationView } from "@/lib/notifications/admin-views";
 import { notificationBuildingsFor } from "@/lib/buildings/catalog";
+import { getOrgLocale } from "@/lib/org-locale";
 import { incidentIdsOf, loadIncidentSnapshots } from "@/lib/notifications/incident-state";
 import type { IncidentSnapshot } from "@/lib/notifications/urgent";
 import type { UrgentCopy } from "@/components/notifications/urgent-incident-sheet";
@@ -98,7 +99,7 @@ export async function getAdminNotifications(): Promise<AdminNotifData> {
       listNotificationsForUser(supabase, ctx.scope, { limit: 20 }),
       countUnreadNotifications(supabase, ctx.scope),
     ]);
-    const [actorNames, buildings, incidents] = await Promise.all([
+    const [actorNames, buildings, incidents, orgLocale] = await Promise.all([
       loadNotificationActorNames(supabase, list.items),
       notificationBuildingsFor(ctx.scope.organizationId, ctx.locale),
       loadIncidentSnapshots({
@@ -106,14 +107,18 @@ export async function getAdminNotifications(): Promise<AdminNotifData> {
         userId: ctx.scope.userId,
         incidentIds: incidentIdsOf(list.items),
       }),
+      // 회사 시간대 — 줄 시각 · 펼친 전체 시각(도쿄 고정 없음, 2026-12-14). 실패면 아래 catch(지난 목록 유지).
+      getOrgLocale(ctx.scope.organizationId),
     ]);
+    const timeZone = orgLocale.timezone;
     const { views } = buildNotificationViews(list.items, {
       locale: ctx.locale,
+      timeZone,
       actorNames,
       buildings,
       checkin: { surface: "admin", canViewCheckin: ctx.canViewCheckin },
     });
-    const items = toAdminNotificationViews(list.items, views, { locale: ctx.locale, buildings });
+    const items = toAdminNotificationViews(list.items, views, { locale: ctx.locale, timeZone, buildings });
     const base = { userId: ctx.scope.userId, organizationId: ctx.scope.organizationId, viewerName: ctx.viewerName };
     return { unread, items, copy, incidents, ...base };
   } catch {

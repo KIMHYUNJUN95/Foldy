@@ -10,12 +10,20 @@ import {
 import type { AppMode } from "@/config/routes";
 import { hasAdminWebAccess } from "@/config/capabilities";
 import type { AppSession } from "@/lib/session";
+import type { WorldClockZoneLabel } from "@/lib/world-clock";
+
+/**
+ * 회사 시간대(`organizations.timezone`) + 보는 사람 언어의 이름 — 루트 레이아웃이 서버에서 읽어 넘긴다(2026-12-14).
+ * 읽지 못하면 null — 도쿄로 몰래 떨어지지 않는다(받는 쪽이 그리지 않는다).
+ */
+export type OrgClock = { timeZone: string; label: WorldClockZoneLabel };
 
 type SessionContextValue = {
   canAccessAdmin: boolean;
   canSwitchMode: boolean;
   mode: AppMode;
   session: AppSession | null;
+  orgClock: OrgClock | null;
   setMode: (mode: AppMode) => void;
 };
 
@@ -24,11 +32,13 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 type SessionProviderProps = {
   children: ReactNode;
   initialSession: AppSession | null;
+  orgClock?: OrgClock | null;
 };
 
 export function SessionProvider({
   children,
   initialSession,
+  orgClock = null,
 }: SessionProviderProps) {
   const [mode, setModeState] = useState<AppMode>(
     initialSession?.user.preferredMode ?? "mobile",
@@ -44,6 +54,7 @@ export function SessionProvider({
       canSwitchMode,
       mode,
       session: initialSession,
+      orgClock,
       setMode(nextMode) {
         if (nextMode === "admin" && !canAccessAdmin) {
           return;
@@ -56,7 +67,7 @@ export function SessionProvider({
         setModeState(nextMode);
       },
     };
-  }, [initialSession, mode]);
+  }, [initialSession, mode, orgClock]);
 
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

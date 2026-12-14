@@ -33,7 +33,8 @@ export function adminNotificationsInlineHref(id: string): string {
 export function toAdminNotificationViews(
   rows: readonly NotificationRow[],
   views: readonly NotificationView[],
-  options: { locale: Locale; buildings?: NotificationBuildings },
+  // `timeZone` = 회사 시간대 — 펼친 줄의 전체 시각(기본값 없음, 규칙 11).
+  options: { locale: Locale; timeZone: string; buildings?: NotificationBuildings },
 ): AdminNotificationView[] {
   return views.map((view, index) => {
     const row = rows[index];
@@ -46,7 +47,7 @@ export function toAdminNotificationViews(
       adminHref,
       destination: adminNotificationDestination(adminHref),
       body: display?.body ?? view.object,
-      fullTime: row ? formatNotificationTimestamp(row.created_at, options.locale) : view.time,
+      fullTime: row ? formatNotificationTimestamp(row.created_at, options.locale, options.timeZone) : view.time,
     };
   });
 }

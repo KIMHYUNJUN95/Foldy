@@ -58,6 +58,8 @@ export default async function MobileNotificationsPage() {
   const follows = await loadFollowViews({ ...scope, locale, catalog: buildings.catalog, surface: "mobile" });
   const { views, todayKey } = buildNotificationViews(items, {
     locale,
+    // 줄 시각 · 오늘/어제 묶음도 회사 시간대(2026-12-14 — 예전엔 도쿄 고정).
+    timeZone: orgLocale.timezone,
     actorNames,
     buildings,
     checkin: { surface: "mobile", canViewCheckin: session.capabilities.includes("checkin.view") },

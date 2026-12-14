@@ -13,6 +13,8 @@ import { ClientErrorReporter } from "@/components/native/client-error-reporter";
 import { NativeAuthBridge } from "@/components/native/native-auth-bridge";
 import { NativeShellBridge } from "@/components/native/native-shell-bridge";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
+import { servicePauseWatcherCopy } from "@/components/service-pause/copy";
+import { ServicePauseWatcher } from "@/components/service-pause/service-pause-watcher";
 import { HistoryTrackerBoot } from "@/components/shell/history-tracker-boot";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { SplashScreen } from "@/components/pwa/splash-screen";
@@ -21,6 +23,7 @@ import { getDictionary } from "@/lib/i18n";
 import { resolveRequestLocale } from "@/lib/request-locale";
 import { buildOutdatedEngineScript } from "@/lib/outdated-engine-guard";
 import { getCurrentAppSession } from "@/lib/session";
+import { getServicePauseState } from "@/lib/service-pause/state";
 import { SPLIT_PANE_BOOT_SCRIPT } from "@/lib/split-pane";
 import { STALE_CHUNK_RECOVERY_SCRIPT } from "@/lib/stale-chunk-recovery";
 import "./globals.css";
@@ -141,10 +144,16 @@ export default async function RootLayout({
 }>) {
   const session = await getCurrentAppSession();
   const documentLocale = await resolveDocumentLocale(session);
-  const appShellCopy = getDictionary(documentLocale).appShell;
+  const dictionary = getDictionary(documentLocale);
+  const appShellCopy = dictionary.appShell;
+  // 서비스 점검 띠 첫 그림 — 운영자만(다른 사람은 미들웨어가 이미 막았다). 5초 캐시된 공개 읽기.
+  const platformOperator = session?.user.platformOperator ?? false;
+  const servicePauseInitial = platformOperator ? await getServicePauseState() : null;
 
   return (
     <html
+      // 서비스 점검 운영자 띠 자리 — 첫 그림부터 잡아 화면이 밀리지 않게(service-pause.css).
+      data-sp-band={servicePauseInitial?.active ? "" : undefined}
       lang={documentLocale}
       className={`${geistSans.variable} ${geistMono.variable} ${notoSansKr.variable} ${notoSansJp.variable} ${notoSerif.variable} h-full antialiased`}
       suppressHydrationWarning
@@ -194,6 +203,13 @@ export default async function RootLayout({
         <ClientErrorReporter />
         <HistoryTrackerBoot />
         <SessionProvider initialSession={session}>{children}</SessionProvider>
+        <ServicePauseWatcher
+          copy={servicePauseWatcherCopy(dictionary.servicePause)}
+          initial={servicePauseInitial}
+          locale={documentLocale}
+          platformOperator={platformOperator}
+          signedIn={session !== null}
+        />
       </body>
     </html>
   );

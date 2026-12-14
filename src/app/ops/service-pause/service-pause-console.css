@@ -1,0 +1,510 @@
+/* /ops/service-pause — 운영자 점검 켜고 끄기(docs/product/58). 흰 바탕 · 카드 테두리 없음 · 구분선 0.5px. */
+
+.spo {
+  min-height: 100dvh;
+  background: var(--background);
+  color: var(--foreground);
+  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+}
+.spo__wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+@media (min-width: 1000px) {
+  .spo {
+    padding: 40px 48px;
+  }
+  .spo__wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 56px;
+    align-items: start;
+  }
+}
+.spo__crumb {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+.spo__crumb:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.spo__h1 {
+  margin: 4px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+@media (min-width: 1000px) {
+  .spo__h1 {
+    font-size: 24px;
+  }
+}
+.spo__lede {
+  margin: 8px 0 0;
+  max-width: 560px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.spo:lang(ko),
+.spo-sheet:lang(ko),
+.spo-modal:lang(ko) {
+  word-break: keep-all;
+}
+.spo__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 24px;
+}
+.spo__status-label {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+@media (min-width: 600px) {
+  .spo__status-label {
+    width: 96px;
+  }
+}
+.spo__status-value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+.spo__status-value b {
+  font-weight: 600;
+}
+.spo__dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 99px;
+  background: #a9a6b4;
+}
+.spo__dot[data-on="true"] {
+  background: var(--primary);
+}
+.spo__sep-dot {
+  color: #a9a6b4;
+}
+.spo__meta {
+  font-size: 14px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.spo__rule {
+  height: 0.5px;
+  margin: 20px 0;
+  background: var(--separator);
+}
+.spo__h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.spo__help {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* 추천 문구 단추 + 목록(PC 드롭다운) */
+.spo__preset {
+  position: relative;
+  margin-bottom: 4px;
+}
+.spo__preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #f2f1f6;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (max-width: 599px) {
+  .spo__preset-btn {
+    width: 100%;
+  }
+}
+.spo__preset-btn > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spo__preset-ic {
+  color: var(--primary-ink);
+  display: flex;
+}
+.spo__chev {
+  color: var(--muted-foreground);
+  display: flex;
+}
+.spo__pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(460px, calc(100vw - 40px));
+  padding: 6px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 12px 32px rgba(15, 23, 42, 0.14),
+    0 2px 6px rgba(15, 23, 42, 0.06);
+  transform-origin: top left;
+  animation: spo-pop-in 150ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes spo-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.spo__option {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.spo__option[data-active="true"],
+.spo__option:hover {
+  background: var(--primary-tint);
+}
+.spo__option-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.spo__option-body {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 폰 시트의 목록 — 줄 사이 구분선, 본문 줄바꿈 */
+.spo__sheet-list .spo__option {
+  padding: 14px 0;
+  border-radius: 0;
+}
+.spo__sheet-list .spo__option + .spo__option {
+  border-top: 0.5px solid var(--separator);
+}
+.spo__sheet-list .spo__option:hover {
+  background: transparent;
+}
+.spo__sheet-list .spo__option-body {
+  white-space: normal;
+}
+
+/* 언어별 문구 칸 — 떠 있는 이름표 */
+.spo__field {
+  position: relative;
+  margin-top: 16px;
+}
+.spo__field label {
+  position: absolute;
+  top: -8px;
+  left: 12px;
+  padding: 0 4px;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.spo__field textarea {
+  display: block;
+  width: 100%;
+  min-height: 66px;
+  padding: 14px 16px;
+  border: 1px solid #e0e0e6;
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  resize: vertical;
+}
+.spo__field textarea::placeholder {
+  color: var(--text-3);
+}
+.spo__field textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+.spo__field textarea[lang="ja"] {
+  word-break: auto-phrase;
+}
+
+/* 예상 종료 */
+.spo__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.spo__when .adp {
+  width: 180px;
+}
+.spo__when .atp {
+  width: 104px;
+}
+.spo__clear {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.spo__tz {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.spo__keep {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.spo__error {
+  margin: 16px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--destructive);
+}
+
+/* 단추 */
+.spo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+@media (max-width: 599px) {
+  .spo__actions {
+    flex-direction: column;
+  }
+}
+.spo-btn {
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.spo-btn--pri {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.spo-btn--gray {
+  background: #f2f1f6;
+  color: var(--foreground);
+}
+.spo-btn--text {
+  background: none;
+  color: var(--foreground);
+}
+.spo-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.spo-btn:focus-visible,
+.spo__preset-btn:focus-visible,
+.spo__option:focus-visible,
+.spo__clear:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 미리 보기(PC 오른쪽) — 좁은 화면에서는 시안처럼 숨긴다 */
+.spo__preview {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .spo__preview {
+    display: block;
+    position: sticky;
+    top: 40px;
+  }
+}
+.spo__preview-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.spo__preview-frame {
+  margin-top: 12px;
+  padding: 20px;
+  border-radius: 20px;
+  background: #f7f7f9;
+}
+.spo__preview-screen {
+  padding: 40px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+/* 가운데 확인 창(PC) */
+.spo-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(15, 23, 42, 0.42);
+  animation: spo-fade 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.spo-modal {
+  position: fixed;
+  z-index: 71;
+  top: 50%;
+  left: 50%;
+  width: min(420px, calc(100vw - 40px));
+  padding: 24px;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+  transform: translate(-50%, -50%);
+  animation: spo-modal-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.spo-modal:focus {
+  outline: none;
+}
+@keyframes spo-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes spo-modal-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.97);
+  }
+}
+.spo-dialog__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.spo-dialog__body {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #55525f;
+}
+.spo-dialog__notice {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--notice-info-bg);
+  color: var(--notice-info-fg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.spo-modal__f {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+.spo-modal__f .spo-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+/* 폰 시트 안 단추 — 꽉 찬 주 단추 + 아래 글자 단추 */
+.spo-sheet {
+  padding: 0 20px calc(20px + env(safe-area-inset-bottom));
+}
+.spo-sheet .spo-dialog__title {
+  font-size: 19px;
+}
+.spo-sheet .spo-sheet__actions {
+  margin-top: 20px;
+}
+.spo-sheet .spo-btn {
+  width: 100%;
+}
+.spo-sheet .spo-btn--pri {
+  min-height: 50px;
+  font-size: 16px;
+}
+.spo-sheet .spo-btn--text {
+  margin-top: 6px;
+}
+
+/* 결과 알림 */
+.spo-toast {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 90;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+.spo-toast > span {
+  pointer-events: auto;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spo__pop,
+  .spo-modal,
+  .spo-scrim {
+    animation-name: spo-fade;
+    animation-duration: 120ms;
+  }
+}

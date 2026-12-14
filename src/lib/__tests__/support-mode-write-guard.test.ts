@@ -132,6 +132,7 @@ describe("지원 보기 쓰기 막기 — 덮는 범위", () => {
       "src/app/onboarding/actions.ts": "온보딩 — 아직 회사 세션 없음(auth.getUser)",
       "src/app/announcements/popup-actions.ts": "공지 팝업 닫기 — 사용자 클라이언트 · RLS(auth.getUser)",
       "src/app/ops/notice-actions.ts": "Foldy 안내 쓰기 — 운영자 전용, 회사 데이터 없음 · 사용자 클라이언트 + RLS(auth.getUser + platform_admins)",
+      "src/app/ops/service-pause/actions.ts": "서비스 점검 켜기 · 끄기 — 운영자 전용, 회사 데이터 없음 · 사용자 클라이언트 + RLS(auth.getUser + platform_admins)",
     };
     const unguarded: string[] = [];
     for (const file of useServerFiles) {

@@ -3241,3 +3241,14 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   개인 부여 회수를 하지 않고 `{result, revoked: [], tier}` 를 돌려준다. 다시 활성이 되어도 단계는 그대로(R-J10).
 - 앱: 세션 · 사람 관리 · 청소 · 알림 · 초대가 역할 대신 단계로 고른다(`.in("role")` → `.in("tier")`, `src/types/database.ts` 의 `tier` not null).
 - 자세한 권한은 `05-rls-permissions.md` 「0-J J3」, 운영 순서는 `07-environment-setup.md` 「0-J J3」.
+
+## 2026-12-14 서비스 점검 — Foldy 전체 스위치 (`202612240101`, 커밋 전 · 로컬만 적용)
+
+- 새 표 **`platform_service_pause`**(공개 단일 행, `id smallint = 1` CHECK): `active` · `message_ko/ja/en`(null 허용 · 1~500자 CHECK — 비면 화면 기본 문구) ·
+  `ends_at`(예상 끝, null 허용) · `started_at`(트리거가 정함) · `updated_at`. 회사 칸 없음(회사별 점검 없음). 누가 켰는지는 이 표에 두지 않는다(anon 이 읽는 표).
+- 새 표 **`platform_service_pause_events`**(감사 기록): `action`(`start` · `update` · `end`) · `actor_id`(→ profiles, set null) · `actor_name`(그때 이름) ·
+  `active` · `message_*` · `ends_at` · `created_at`. AFTER UPDATE 트리거(definer)만 쓴다.
+- 트리거 `platform_service_pause_before_update`: 꺼짐 → 켜짐이면 `started_at = now()`, 켜진 채면 그대로, 끄면 `started_at` · `ends_at` · 문구를 비운다.
+  바뀐 `ends_at` 이 지금 이전이면 22023. `updated_at = now()`. 클라이언트가 보낸 `started_at` · `id` 는 무시(칸 권한도 없음).
+- 막힌 요청: 화면은 `/service-pause` rewrite(화면은 200 · no-store, API · 서버 액션은 503 JSON `service_paused`) — 상세 17e §7-1.
+- 이름: `maintenance` 는 수리 요청 기능이라 쓰지 않는다. 코드 `src/lib/service-pause/*`, 화면 말 「서비스 점검」. 설계 `17-appendix/17e-0G.md` §7-1.

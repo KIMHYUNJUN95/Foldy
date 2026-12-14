@@ -46,6 +46,9 @@ const KEEP = new Set([
   "platform_notices|platform admins can insert platform notices",
   "platform_notices|platform admins can update platform notices",
   "platform_notices|platform admins can delete platform notices",
+  // 서비스 점검 — 회사 데이터가 아닌 Foldy 전체 스위치 · 그 감사 기록(17e §7-1).
+  "platform_service_pause|platform admins can update service pause",
+  "platform_service_pause_events|platform admins can read service pause events",
 ]);
 
 /**

@@ -3114,3 +3114,18 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   `admin.settings.errors.duplicate_code`). 「이미 있다 · 다른 회사가 쓴다」를 말하지 않는다. 우리 회사 · 다른 회사 겹침을 가리지 않고 같은 응답(리뷰 LOW-5).
 - 시험: `scripts/dev/0j-j6b-role-sim.sql`(로컬 · rollback, `cases 29 | pass 29 | fail 0`) · `scripts/dev/0j-j6b-race-check.sh`(세션 셋, `cases 12 | pass 12`) ·
   글자 지킴이 `src/lib/__tests__/j6b-cleanup-migration.test.ts` · 되돌리기 `scripts/dev/0j-j6b-rollback.sql`. j2 role-sim 낡은 기대값 2건도 J3 근거로 고침(17f §5 「J6b 결과」).
+
+## 2026-12-14 서비스 점검 `platform_service_pause` · `platform_service_pause_events` (`202612240101`, 커밋 전 · 로컬만 적용)
+
+- `platform_service_pause`: RLS 켬. **anon · authenticated 모두 SELECT**(정책 `anyone can read service pause`, `using (true)` — 로그인 전 화면 · 상태 API · 앱 · 실시간 구독).
+  표 권한은 둘 다 SELECT 만, authenticated 에 **칸 단위 UPDATE**(`active` · `message_ko/ja/en` · `ends_at`). INSERT · DELETE 권한 없음(단일 행은 마이그레이션이 넣음).
+  UPDATE 정책 `platform admins can update service pause` = `is_platform_admin()`(using · with check). 운영자가 아니면 0줄, anon 은 42501.
+- `platform_service_pause_events`: RLS 켬. authenticated SELECT 만 · 정책 `platform admins can read service pause events` = `is_platform_admin()`. anon 권한 없음(42501).
+  쓰기는 트리거 함수(definer, 실행 권한 public · anon · authenticated 회수)만.
+- 실시간: `platform_service_pause` 만 `supabase_realtime` 에 넣음(기록 표는 안 넣음). 신호의 행에는 공개 칸만 있다.
+- 서버 쪽 두 겹: `/ops` 액션(`src/app/ops/service-pause/actions.ts`)이 활성 운영자인지 확인(아니면 `forbidden`) → 사용자 클라이언트로 써서 정책이 다시 확인(service role 안 씀).
+  미들웨어(`middleware.ts` `servicePauseGate`)는 켜져 있을 때만 토큰 확인 + `is_platform_admin()` RPC(사용자별 30초 캐시)로 운영자를 통과시킨다.
+  RPC 오류면 `/ops/*` 만 통과(그 화면 · 액션이 운영자를 다시 보고 쓰기는 RLS 가 막음), 나머지는 막는다. 막힌 화면은 rewrite(화면은 200 · no-store, API · 서버 액션은 503 JSON).
+- 로컬 확인(2026-12-14, `supabase_db_local-sb` · 거래 안에서 되돌림 + supabase-js 실제 구독): anon 읽기 1줄 · anon UPDATE 42501 · anon 기록 42501 ·
+  일반 사용자 UPDATE 0줄 · 기록 0줄 · INSERT · DELETE 42501 · 운영자 켜기 → `started_at` 서버 값 · `started_at` 직접 UPDATE 42501 · 과거 `ends_at` 22023 ·
+  기록 start/update/end + actor 이름 · postgres 비상 끄기 동작 · anon · authenticated 구독자 모두 켜짐 · 꺼짐 UPDATE 신호 받음(칸은 공개 8칸뿐).

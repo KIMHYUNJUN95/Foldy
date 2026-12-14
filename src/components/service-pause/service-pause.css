@@ -1,0 +1,258 @@
+/* 서비스 점검(docs/product/58) — 점검 화면 · 덮개 · 운영자 띠 · 로그인 한 줄. 유리 효과 · 그라데이션 없음. */
+
+.sp-screen {
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+  text-align: center;
+  color: var(--foreground);
+}
+.sp-screen__mark {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 20px;
+}
+.sp-screen__title {
+  margin: 0 0 10px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  outline: none;
+}
+/* 제목 포커스는 프로그램이 주는 것(덮개가 뜰 때 · 다시 열림) — 공용 :focus-visible 테두리를 이 제목에서만 끈다. */
+.sp-screen__title:focus,
+.sp-screen__title:focus-visible {
+  outline: none;
+}
+.sp-screen__body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+.sp-screen[lang="ko"] .sp-screen__body,
+.sp-screen[lang="ko"] .sp-screen__title,
+.sp-screen[lang="ko"] .sp-screen__foot {
+  word-break: keep-all;
+}
+.sp-screen[lang="ja"] .sp-screen__body,
+.sp-screen[lang="ja"] .sp-screen__title {
+  word-break: auto-phrase;
+}
+.sp-screen__end {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #f7f7f9;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  text-align: left;
+}
+.sp-screen__end-value {
+  color: var(--foreground);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.sp-screen__foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 24px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.sp-screen__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: #a9a6b4;
+}
+.sp-screen__signout {
+  margin-top: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary-ink);
+  cursor: pointer;
+}
+.sp-screen__signout:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+.sp-screen__signout[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* 점검 화면(서버) — 화면 가운데. 1.35배 글자에서도 넘치면 스크롤. */
+.sp-page {
+  display: flex;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: var(--background);
+}
+
+/* 덮개 — 두 단계 등장(흰 바탕 → 내용). 나갈 때 180ms. */
+.sp-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: #ffffff;
+  opacity: 0;
+  transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.sp-cover__content {
+  width: 100%;
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1) 60ms,
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1) 60ms;
+}
+.sp-cover[data-state="open"] {
+  opacity: 1;
+}
+.sp-cover[data-state="open"] .sp-cover__content {
+  opacity: 1;
+  transform: none;
+}
+.sp-cover[data-state="closing"] {
+  opacity: 0;
+  transition-duration: 180ms;
+}
+.sp-cover[data-state="closing"] .sp-cover__content {
+  opacity: 0;
+  transition-delay: 0ms;
+  transition-duration: 180ms;
+}
+/* 「다시 열렸어요」로 바꿀 때 — 나가고 들어오기(mode="wait"). */
+.sp-swap {
+  transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.sp-swap[data-leaving="true"] {
+  opacity: 0;
+}
+.sp-swap[data-entering="true"] {
+  animation: sp-fade-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes sp-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 운영자 띠 — 브랜드 8% 옅은 바탕, 한 줄(넘치면 말줄임). */
+.sp-band {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2147482900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: calc(env(safe-area-inset-top) + 6px) 16px 6px;
+  background: var(--notice-info-bg);
+  color: var(--notice-info-fg);
+  font-size: 13px;
+  line-height: 20px;
+}
+.sp-band__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--primary);
+}
+.sp-band__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-band__text b {
+  font-weight: 600;
+}
+.sp-band__since {
+  color: #55525f;
+  font-variant-numeric: tabular-nums;
+}
+.sp-band__link {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 0;
+  color: var(--primary-ink);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sp-band__link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-cover,
+  .sp-cover[data-state="closing"] {
+    transition: opacity 160ms linear;
+  }
+  .sp-cover__content,
+  .sp-cover[data-state="closing"] .sp-cover__content {
+    transform: none;
+    transition: opacity 160ms linear;
+  }
+  .sp-swap[data-entering="true"] {
+    animation-duration: 160ms;
+  }
+}
+
+/* 운영자 띠가 떠 있는 동안 앱 판(모바일 셸 main · 대시보드 격자)을 내린다.
+   띠가 위쪽 안전 영역(상태바)까지 이미 채우고, 셸은 자기 안에서 안전 영역을 다시 더하므로 내리는 양 = 띠 높이 - 안전 영역.
+   첫 그림은 서버가 단 `html[data-sp-band]` + 기본 높이(안전 영역 + 32px)로 잡고, 붙은 뒤 실제 높이(--sp-band-h)로 맞춘다. */
+html[data-sp-band] {
+  --sp-band-offset: calc(var(--sp-band-h, calc(env(safe-area-inset-top, 0px) + 32px)) - env(safe-area-inset-top, 0px));
+}
+html[data-sp-band] body {
+  padding-top: var(--sp-band-offset);
+}
+html[data-sp-band] main.h-dvh,
+html[data-sp-band] .adm .app {
+  height: calc(100dvh - var(--sp-band-offset));
+}
+/* 당겨서 새로 고침 표시(셸 `data-ptr-indicator`, fixed top-0)도 띠 아래로. */
+html[data-sp-band] [data-ptr-indicator] {
+  top: var(--sp-band-offset);
+}
+
+.sp-swap {
+  width: 100%;
+}

@@ -372,6 +372,8 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
 | 특정 하루 | `AdminDatePicker` | `DateFormField` |
 | 특정 월 | `AdminMonthPicker` | — |
 
+- `AdminDatePicker` 의 「오늘」은 기본 도쿄 오늘이다. 회사 운영일이 아니라 **보는 사람 기기 날짜**가 기준인 화면만 `todayKey` 를 넘긴다(지금은 `/ops/service-pause` 끝 시각 하나 — 문서 58).
+
 - **네이티브 `<input type="date">` 사용 금지.** 브라우저 기본 캘린더가 떠서 콘솔과 절대 같아지지 않는다.
   (2026-07-14에 분실물·수리점검·주문 필터바, 연차 신청 모달, 연차 잔여 입사일 편집에서 전부 제거함.)
 - 캐논 캘린더 크롬은 청소 기록 탭 범위 피커의 `.calpop` 팝오버다 — 폭 292px, radius 16px, padding 14px,

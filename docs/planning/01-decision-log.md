@@ -2,6 +2,15 @@
 
 This file records important project decisions.
 
+## 2026-12-14 — 서비스 점검 모드(Foldy 전체 막기) (사용자 결정 · 시안 확정 「시안 확정하고 구현 시작하자」)
+
+1. **스위치는 Foldy 전체 하나** — 회사별 멈춤 없음. 표 `platform_service_pause`(한 줄) · 켜고 끄기는 플랫폼 운영자만(`/ops/service-pause`, RLS `is_platform_admin()`).
+2. **막는 곳** — 모든 화면 · API · 서버 액션, `/go/reservation`(직원 Slack 바로가기)도 같이. **계속 도는 것** — Beds24 웹훅 · 크론 · `/auth/*` · 새 배포 확인. 운영자는 통과하고 「운영자만 접속 중」 띠를 본다.
+3. **이미 열린 화면도 실시간으로 덮는다**(realtime 신호 → 덮개). 화면 요청은 점검 화면(200 · no-store · Retry-After — Next 16 은 rewrite 화면 상태 코드를 페이지 결과로 덮음), API · 서버 액션은 503 JSON.
+4. **실패하면 열어 둔다(fail-open)** — 상태를 1.5초 안에 못 읽으면 막지 않는다. 비상 끄기 SQL 은 07 문서.
+5. 안내 문구는 ko · ja · en 칸 + 추천 문구 5개(사전 공통), 끝 시각은 보는 사람 기기 시간대. 이름은 수리 요청(maintenance)과 겹치지 않게 「service pause」.
+- 기록: `docs/product/58-service-pause.md` · `docs/engineering/04` · `05` · `07` · `17-appendix/17e-0G.md` §7-1 · `docs/product/16-mobile-navigation.md`.
+
 ## 2026-12-14 — AI 손님 메시지: 1단계 상세 설계 컨펌 · 링크 한 번 읽기 (사용자 결정)
 
 1. 문서 51a 컨펌 — 새 권한 키 없음(AI 설정 = `guest_messages.manage`) · 한도 100% 면 자동 · 초안 모두 멈춤(수동 답장은 됨) · `ai_org_settings` 따로 표 · 답 후보 표를 「승인 대기」 표 하나로 옮김. 짓는 순서 묶음 A~H.

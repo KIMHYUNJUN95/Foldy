@@ -20,6 +20,14 @@ import {
   parseSupportModeCookie,
   supportScreenTarget,
 } from "@/lib/support-mode";
+import {
+  createOperatorCache,
+  getServicePauseState,
+  isServicePauseExemptPath,
+  servicePauseBlockKind,
+  servicePauseRetryAfterSeconds,
+} from "@/lib/service-pause/core";
+import { SERVICE_PAUSE_ERROR, SERVICE_PAUSE_PATH } from "@/lib/service-pause/types";
 import type { Database } from "@/types/database";
 
 // `/ops` — 플랫폼 운영자 자리(0-G G1 빈 자리 · G5 운영 콘솔). 로그인한 사람만.
@@ -158,7 +166,86 @@ function nextWithMethod(request: NextRequest): NextResponse {
   return NextResponse.next({ request: { headers: forwarded } });
 }
 
+type CookieToSet = { name: string; value: string; options: Parameters<NextResponse["cookies"]["set"]>[2] };
+
+const servicePauseOperators = createOperatorCache();
+
+function matchesOpsPath(pathname: string) {
+  return pathname === "/ops" || pathname.startsWith("/ops/");
+}
+
+/**
+ * 서비스 점검(17e §7-1) — 켜져 있으면 운영자 · 면제 주소(서버끼리 부르는 route · 로그인 · 점검 화면 · 정적 파일) 말고 전부 막는다.
+ * 꺼져 있으면 캐시된 상태 하나만 보고 지나간다(DB · Auth 호출 없음). 켜져 있을 때만 토큰을 확인하고 운영자 여부는 사용자별 30초 캐시.
+ * 토큰이 갱신되면 그 쿠키를 돌려줘야 하므로(안 그러면 회전된 refresh 토큰으로 로그아웃) `cookies` 로 넘겨 응답에 싣는다.
+ */
+async function servicePauseGate(request: NextRequest): Promise<{ blocked: NextResponse | null; cookies: CookieToSet[] }> {
+  const cookies: CookieToSet[] = [];
+  const { pathname } = request.nextUrl;
+  if (isServicePauseExemptPath(pathname, request.method)) return { blocked: null, cookies };
+  // 엉뚱한 주소로 온 Supabase 콜백(`/?code=…`)은 아래 runMiddleware 가 면제 주소 `/auth/callback` 으로 돌린다 — 막으면 운영자가 로그인을 못 한다.
+  if (isMisroutedSupabaseCallback(pathname, request.nextUrl.searchParams)) return { blocked: null, cookies };
+  const state = await getServicePauseState();
+  if (!state.active) return { blocked: null, cookies };
+
+  const supabase = createServerClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        cookies.push(...cookiesToSet);
+      },
+    },
+  });
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (userId) {
+    let operator = servicePauseOperators.get(userId);
+    if (operator === undefined) {
+      const { data, error } = await supabase.rpc("is_platform_admin");
+      if (!error) servicePauseOperators.set(userId, data === true);
+      // RPC 오류 때 `/ops/*`(점검 끄기 화면 · 그 서버 액션이 POST 되는 곳)만 통과 — 운영자가 점검을 못 끄는 일을 막는다.
+      // 안전한 이유: `/ops` 화면 · 액션이 운영자인지 서버에서 다시 보고(아니면 forbidden), 쓰기는 RLS(is_platform_admin())가 또 막는다.
+      // 다른 주소까지 열면 DB 가 흔들릴 때 일반 사용자가 점검을 지나가므로 그대로 막는다. `/auth/*` 는 처음부터 면제.
+      operator = error ? matchesOpsPath(pathname) : data === true;
+    }
+    if (operator) return { blocked: null, cookies };
+  }
+
+  const headers = {
+    "Cache-Control": "no-store",
+    "Retry-After": String(servicePauseRetryAfterSeconds(state.endsAt)),
+  };
+  const kind = servicePauseBlockKind(pathname, request.method, request.headers);
+  const target = request.nextUrl.clone();
+  target.pathname = SERVICE_PAUSE_PATH;
+  target.search = "";
+  let blocked: NextResponse;
+  if (kind === "json") {
+    blocked = NextResponse.json({ error: SERVICE_PAUSE_ERROR }, { status: 503, headers });
+  } else if (kind === "redirect") {
+    // multipart 문서 이동 POST — GET 으로 바꿔 보내야 Next 가 본문을 서버 액션으로 읽지 않는다. 점검이 끝나면 그 화면이 홈으로 보낸다.
+    blocked = NextResponse.redirect(target, { status: 303, headers });
+  } else {
+    // 상태값은 주지 않는다 — Next 16 은 rewrite 한 App Router 화면의 응답 상태를 페이지가 정해 200 으로 나간다(빌드 서버 확인 2026-12-14).
+    // 화면 200 은 의도(로그인 앱 · no-store · Android WebView 의 HTTP 오류 errorPath 를 피함). API · 서버 액션은 위에서 503 JSON.
+    blocked = NextResponse.rewrite(target, { headers });
+  }
+  cookies.forEach(({ name, value, options }) => blocked.cookies.set(name, value, options));
+  return { blocked, cookies: [] };
+}
+
 export async function middleware(request: NextRequest, event?: NextFetchEvent) {
+  const pause = await servicePauseGate(request);
+  if (pause.blocked) return pause.blocked;
+  const response = await runMiddleware(request, event);
+  pause.cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+  return response;
+}
+
+async function runMiddleware(request: NextRequest, event?: NextFetchEvent) {
   const supportGate = supportModeWriteBlock(request);
   if (supportGate.blocked) return supportGate.blocked;
   // 지났거나 틀린 쿠키는 응답에서 지우는 것만으로는 모자란다 — 이 요청의 세션 판정(`session.ts`)이 다른 시각으로 다시 읽으면

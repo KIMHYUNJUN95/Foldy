@@ -39,6 +39,11 @@ type InlineDatePickerProps = {
   placeholder?: string;
   labels: Pick<AdminDatePickerLabels, "prevMonth" | "nextMonth" | "today" | "prevYear" | "nextYear">;
   /**
+   * 「오늘」 날짜 키(YYYY-MM-DD)를 화면이 직접 줄 때(기본 = 도쿄 오늘). 회사 운영일이 아닌 **보는 사람 기기 날짜**가
+   * 기준인 화면(예: 서비스 점검 끝 시각 — docs/product/58)만 쓴다. 「오늘」 단추와 빈 값일 때 처음 달에 쓰인다.
+   */
+  todayKey?: string;
+  /**
    * 머리에 앞뒤 **해** 단추(«  ») 를 더한다(기본 꺼짐, 2026-12-03). 재류카드 만료일처럼 몇 년 뒤 날짜를 고르는 칸용 —
    * 달 화살표만으로는 수십 번 눌러야 한다. 켤 때는 `labels.prevYear` · `nextYear` 를 함께 넘긴다.
    */
@@ -85,6 +90,11 @@ function formatDateKey(date: Date): string {
   const month = parts.find((part) => part.type === "month")?.value ?? "01";
   const day = parts.find((part) => part.type === "day")?.value ?? "01";
   return `${year}-${month}-${day}`;
+}
+
+/** 피커의 「오늘」 키 — 화면이 준 `todayKey` 가 있으면 그것, 없으면 도쿄 오늘(기본). */
+export function adminDatePickerToday(todayKey?: string, now: Date = new Date()): string {
+  return todayKey ?? formatDateKey(now);
 }
 
 function shiftDateKey(key: string, delta: number): string {
@@ -194,7 +204,9 @@ function InlineDatePicker({
   placeholder,
   labels,
   yearStep = false,
+  todayKey,
 }: InlineDatePickerProps) {
+  const resolveToday = () => adminDatePickerToday(todayKey);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -202,7 +214,7 @@ function InlineDatePicker({
   // 값이 비어 있어도(아직 선택 전) 안전하게 동작한다: min 의 달로, 없으면 오늘의 달로 대체해,
   // 첫 선택 전에도 달력이 항상 유효한 달을 그리게 한다.
   const [calendarMonth, setCalendarMonth] = useState(
-    () => value.slice(0, 7) || min?.slice(0, 7) || formatDateKey(new Date()).slice(0, 7),
+    () => value.slice(0, 7) || min?.slice(0, 7) || resolveToday().slice(0, 7),
   );
   const upperDate = max ?? "9999-12-31";
   const cells = useMemo(
@@ -252,7 +264,7 @@ function InlineDatePicker({
         disabled={disabled}
         onClick={() => {
           if (!open) {
-            setCalendarMonth(value.slice(0, 7) || min?.slice(0, 7) || formatDateKey(new Date()).slice(0, 7));
+            setCalendarMonth(value.slice(0, 7) || min?.slice(0, 7) || resolveToday().slice(0, 7));
           }
           setOpen((current) => !current);
         }}
@@ -291,7 +303,7 @@ function InlineDatePicker({
               ),
             )}
           </div>
-          <button type="button" className="adp__today" onClick={() => choose(formatDateKey(new Date()))}>
+          <button type="button" className="adp__today" onClick={() => choose(resolveToday())}>
             {labels.today}
           </button>
         </div>

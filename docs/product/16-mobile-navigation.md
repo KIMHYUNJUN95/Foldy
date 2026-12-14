@@ -1518,3 +1518,13 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 목록은 `SplitList detail="integrations"`(`split-pane.ts` 패턴 `/mobile/settings/integrations/<slack|beds24>`) — 폰은 목록 → 상세 이동, 태블릿은 오른쪽 칸. 폴드는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px — 셸 760px 대체 칸이 아니라 스스로 배치). 폰 토스트는 탭 바 위 공용 도크 높이(`--tabbar-h + 40px`).
 - 상세는 PC 패널과 같은 컴포넌트(`variant="mobile"`). Slack 채널 고르기는 공용 `BottomSheet`(X 없음), 끊기는 가운데 확인 창. 뒤로 단추 없음(밀어서 뒤로).
 - 권한 없는 사람은 `/mobile` 로, 바꾸기 권한(`integrations.manage`)이 없으면 단추 없이 읽기만. `loading.tsx` 는 `@/app/mobile/loading` 재수출. 자세한 내용 `docs/product/56-integrations-settings.md`.
+
+### 서비스 점검 덮개 · 운영자 띠와 셸 (2026-12-14, 커밋 전 · 문서 58)
+
+- 덮개는 셸 밖에서 그린다: 루트 레이아웃의 `ServicePauseWatcher` 가 `document.body` 로 portal. 셸(상단 · 탭바 · 사이드바 · 시트)은 그대로 두고 그 위를 덮는다 — 셸에 점검 전용 헤더 · 상태를 넣지 않는다.
+- 덮개 = `role="alertdialog"` · `aria-modal` · `data-native-back-overlay`(스와이프 뒤로 · 네이티브 뒤로 안 받음) · `data-swipe-back="off"` · Esc 무시. 뒤 화면에 `inert` 는 걸지 않는다(하이드레이션 불일치) — 포커스가 밖으로 나가면 제목으로 되돌린다.
+- 운영자 띠는 맨 위 고정이고 위쪽 안전 영역까지 칠한다. 떠 있는 동안 `html[data-sp-band]` 로 `body` 를 「띠 높이 − 위쪽 안전 영역」만큼 내리고 셸 `main.h-dvh` 높이를
+  그만큼 줄이며, 당겨서 새로고침 표시(`[data-ptr-indicator]`, fixed top-0)도 같은 양만큼 내린다 — 셸의 안전 영역 패딩(`pt-[env(safe-area-inset-top)]` 등)은 그대로 두고 두 번 들어가지 않게 빼는 방식.
+  셸 파일은 고치지 않는다. 첫 그림은 서버가 `<html data-sp-band>` 로 잡는다(밀림 없음).
+- 덮개가 떠 있는 동안 덮개 밖을 향한 키 입력은 막힌다(셸 전역 단축키 · 시트 Esc 포함).
+- `/auth/*` · `/service-pause` 에서는 덮개가 없다.

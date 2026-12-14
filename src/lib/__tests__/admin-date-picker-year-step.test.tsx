@@ -37,3 +37,13 @@ describe("달 · 해 넘기기는 shiftMonthKey(도쿄 키 정수 산술)", () =
     expect(adminDatePickerStep("2026-03", -12)).toBe("2025-03");
   });
 });
+
+describe("「오늘」 키(todayKey) — 기기 날짜를 쓰는 화면용(서비스 점검 끝 시각, 문서 58)", () => {
+  it("주면 그 키, 안 주면 도쿄 오늘(기본 그대로)", async () => {
+    const { adminDatePickerToday } = await import("@/components/admin/shared/admin-date-picker");
+    // 2026-12-14T16:30Z = 도쿄 12-15 01:30
+    const now = new Date("2026-12-14T16:30:00Z");
+    expect(adminDatePickerToday(undefined, now)).toBe("2026-12-15");
+    expect(adminDatePickerToday("2026-12-14", now)).toBe("2026-12-14");
+  });
+});

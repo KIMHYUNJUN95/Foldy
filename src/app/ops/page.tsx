@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signOut } from "@/app/auth/actions";
-import { FALLBACK_PRIMARY, FallbackScreen } from "@/components/fallback-screen";
+import { FALLBACK_PRIMARY, FALLBACK_SECONDARY, FallbackScreen } from "@/components/fallback-screen";
+import { SERVICE_PAUSE_OPS_PATH } from "@/components/service-pause/format";
 import { getDictionary } from "@/lib/i18n";
 import { getIdentityRows } from "@/lib/identity-rows";
 import { getOnboardingState, OPS_HOME_PATH } from "@/lib/onboarding";
@@ -37,6 +39,9 @@ export default async function OpsHomePage() {
           {dictionary.common.logout}
         </button>
       </form>
+      <Link className={FALLBACK_SECONDARY} href={SERVICE_PAUSE_OPS_PATH}>
+        {dictionary.servicePause.opsLink}
+      </Link>
     </FallbackScreen>
   );
 }

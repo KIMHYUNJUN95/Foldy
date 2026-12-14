@@ -6,6 +6,7 @@ import { requestPasswordReset, signInWithGoogle, signOut } from "@/app/auth/acti
 import { AuthFrame } from "@/app/auth/login/auth-frame";
 import { FoldyMark } from "@/components/brand/foldy-mark";
 import { GreetingLine } from "@/components/shared/greeting-line";
+import { ServicePauseLoginNotice } from "@/components/service-pause/service-pause-login-notice";
 import { EmailLoginForm } from "@/app/auth/login/email-login-form";
 import { EmailNewPasswordForm } from "@/app/auth/login/email-new-password-form";
 import { EmailResetForm } from "@/app/auth/login/email-reset-form";
@@ -20,6 +21,7 @@ import { getDictionary, resolvePreSessionLocale, type Locale } from "@/lib/i18n"
 import { getDeviceSurfaceFromHeaders, isMobileUserAgent } from "@/lib/mobile-device";
 import { getOnboardingState, readyDestination } from "@/lib/onboarding";
 import { sanitizeNextPath } from "@/lib/safe-redirect";
+import { getServicePauseState } from "@/lib/service-pause/state";
 import { turnstileSiteKey } from "@/lib/turnstile";
 
 const LOCALE_COOKIE = "stayops_locale";
@@ -106,6 +108,25 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const t = dictionary.auth;
   const c = t.console;
   const errorMessage = resolveAuthErrorMessage(params.error, dictionary, params.retry);
+  // 서비스 점검 중이면 로그인 폼 위에 한 줄(docs/product/58 결정 3). 폼은 그대로 — 운영자는 로그인해야 들어온다.
+  const servicePause = await getServicePauseState();
+  const sp = dictionary.servicePause;
+  const servicePauseNotice = (flush: boolean) =>
+    servicePause.active ? (
+      <ServicePauseLoginNotice
+        copy={{
+          loginTitle: sp.loginTitle,
+          loginBody: sp.loginBody,
+          loginBodyWithEnd: sp.loginBodyWithEnd,
+          todayAt: sp.todayAt,
+          tomorrowAt: sp.tomorrowAt,
+          dateAt: sp.dateAt,
+        }}
+        endsAt={servicePause.endsAt}
+        flush={flush}
+        locale={locale}
+      />
+    ) : null;
 
   // 모바일 우선 로그인: 폰/태블릿에서는 로그인 후 항상 모바일 앱으로
   // 보낸다 — 역할 기반 관리자 기본값과 ?next=/admin/... 값을 덮어쓴다.
@@ -422,6 +443,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <h1 className="aw-title"><GreetingLine surface="login" locale={locale} fallback={t.email.welcomeTitle} /></h1>
           <p className="aw-lede">{t.email.loginSubtitle}</p>
         </div>
+        {servicePauseNotice(false)}
         {params.sent === "password_updated" && (
           <div className="banner banner--info">
             <span className="banner__ic"><Ic>{Mail}</Ic></span>
@@ -463,6 +485,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <h1 className="aw-title"><GreetingLine surface="login" locale={locale} fallback={c.welcomeTitle} /></h1>
           <p className="aw-lede">{c.welcomeLede}</p>
         </div>
+        {servicePauseNotice(true)}
         {isAttendanceQrEntry && (
           <div className="banner banner--info" style={{ marginTop: 0 }}>
             <span className="banner__ic"><Ic>{QrMark}</Ic></span>

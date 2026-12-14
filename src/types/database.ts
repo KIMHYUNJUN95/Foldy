@@ -7394,6 +7394,86 @@ export type Database = {
           },
         ]
       }
+      platform_service_pause: {
+        Row: {
+          active: boolean
+          ends_at: string | null
+          id: number
+          message_en: string | null
+          message_ja: string | null
+          message_ko: string | null
+          started_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          ends_at?: string | null
+          id?: number
+          message_en?: string | null
+          message_ja?: string | null
+          message_ko?: string | null
+          started_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          ends_at?: string | null
+          id?: number
+          message_en?: string | null
+          message_ja?: string | null
+          message_ko?: string | null
+          started_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      platform_service_pause_events: {
+        Row: {
+          action: string
+          active: boolean
+          actor_id: string | null
+          actor_name: string | null
+          created_at: string
+          ends_at: string | null
+          id: number
+          message_en: string | null
+          message_ja: string | null
+          message_ko: string | null
+        }
+        Insert: {
+          action: string
+          active: boolean
+          actor_id?: string | null
+          actor_name?: string | null
+          created_at?: string
+          ends_at?: string | null
+          id?: never
+          message_en?: string | null
+          message_ja?: string | null
+          message_ko?: string | null
+        }
+        Update: {
+          action?: string
+          active?: boolean
+          actor_id?: string | null
+          actor_name?: string | null
+          created_at?: string
+          ends_at?: string | null
+          id?: never
+          message_en?: string | null
+          message_ja?: string | null
+          message_ko?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_service_pause_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       price_change_logs: {
         Row: {
           adjust_mode: string | null

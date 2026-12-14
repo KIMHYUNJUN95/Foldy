@@ -1716,3 +1716,19 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
 - **운영 반영 순서(사용자 허락 뒤 · SQL Editor)** — ① `202612070005` → ② `202612070003` · `202612070004`(순서 무관) → ③ 앱 배포. 앱이 0005 보다 먼저 나가면 그 사이 기존 회사 번역이 100,000자로 묶인다.
 - **확인 SQL(읽기만)** — 각 파일 머리말. 요약: board-attachments SELECT 정책이 새 이름 하나 · `cron.job` 에 `beds24-webhook-events-retention` 한 줄 · 기준 시각 이전 회사 중 번역 한도 null 0곳.
 - **되돌리기** — 각 파일 머리말(0003: 새 정책 drop 후 202606250001 읽기 정책 다시, 0004: unschedule + 함수 drop, 0005: 앱을 먼저 되돌린 뒤 450000 → null — 관리자가 일부러 450000 을 적은 회사도 null 이 됨).
+
+### 서비스 점검 — `202612240101_service_pause.sql` (2026-12-14, 커밋 전 · 로컬만 적용)
+
+Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 막힌 화면은 `/service-pause` rewrite(화면은 200 · no-store, API · 서버 액션은 503 JSON). 운영자 · 서버끼리 부르는 경로(Beds24 웹훅 · 크론 · pg_cron net.http_post · automation tick) · 로그인 · 콜백 · 점검 화면 · 정적 파일은 열려 있다. 새 env 없음.
+
+- **로컬 적용:** `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202612240101_service_pause.sql`(두 번 돌려도 같음).
+- **운영 DB 적용 전 확인(읽기만):** ① `select to_regclass('public.platform_service_pause');` 가 null(처음) ② `select count(*) from platform_admins where is_active;` ≥ 1(켤 사람이 있는지)
+  ③ `select pubname from pg_publication where pubname = 'supabase_realtime';` 한 줄. 적용 뒤: 표에 `active = false` 한 줄 ·
+  `select tablename from pg_publication_tables where pubname='supabase_realtime' and tablename like 'platform_service%';` = `platform_service_pause` 하나.
+- **적용 기록:** SQL Editor 로 적용하면 마이그레이션 기록이 안 남는다 — 적용 뒤 `insert into supabase_migrations.schema_migrations(version, name) values ('202612240101', 'service_pause') on conflict do nothing;` 한 줄.
+- **순서:** 마이그레이션 → 앱 배포. 앱이 먼저 나가도 표가 없으면(PGRST205) 상태 읽기가 실패 → 막지 않음(fail-open). 실패도 5초 캐시 · 1.5초 시간 제한이라 지연 · 로그 폭주 없음.
+- **비상시 끄기(SQL Editor, postgres):** `update public.platform_service_pause set active = false where id = 1;` — 각 서버 인스턴스는 최대 5초(상태 캐시) 뒤 풀린다.
+- **되돌리기(앞으로만, 새 마이그레이션):** `drop table public.platform_service_pause_events; drop table public.platform_service_pause;` 뒤 트리거 함수 둘 drop.
+  표가 없으면 미들웨어는 막지 않는다(fail-open).
+- **면제 주소를 더해야 할 때:** 새 크론 route(vercel.json · pg_cron) · 외부 웹훅을 만들면 `src/lib/service-pause/core.ts` `EXEMPT_EXACT` 에도 넣는다.
+  `src/lib/__tests__/service-pause-core.test.ts` 가 vercel.json · 마이그레이션의 `'/api/…'` 주소가 모두 면제인지 본다.

@@ -9,22 +9,31 @@ import {
 } from "@/actions/notifications";
 import { EnvelopeOpenGlyph, NotificationGlyph, TrashGlyph } from "@/components/notifications/notification-icons";
 import { NotificationRowBody, rowLabelIds } from "@/components/notifications/notification-row";
+import { FollowingList } from "@/components/notifications/following-list";
 import { PushSubscribeRow } from "@/components/notifications/push-subscribe-row";
+import { UrgentIncidentSheet } from "@/components/notifications/urgent-incident-sheet";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useIsTablet, useSplitPush } from "@/components/shell/split-list";
 import { requestStaffCallReopen } from "@/lib/checkin/staff-call-events";
 import { haptic } from "@/lib/haptics";
 import {
-  filterByTab,
   groupNotificationViews,
-  NOTIFICATION_TABS,
   sectionizeGroups,
-  unreadByTab,
   type NotificationGroup,
   type NotificationSection,
-  type NotificationTab,
   type NotificationView,
 } from "@/lib/notifications/grouping";
+import type { FollowView } from "@/lib/notifications/follow-views";
+import {
+  incidentRowStatus,
+  isUrgentView,
+  fillTemplate as fill,
+  LIST_TABS,
+  type IncidentSnapshot,
+  type ListTab,
+} from "@/lib/notifications/urgent";
 import type { Dictionary } from "@/lib/i18n";
 import "./notification-white.css";
 
@@ -43,9 +52,6 @@ import "./notification-white.css";
 
 type Copy = Dictionary["mobile"]["notifications"]["w"] & { title: string };
 
-const fill = (template: string, values: Record<string, string | number>) =>
-  Object.entries(values).reduce((text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);
-
 const COLLAPSE_MS = 280;
 const READ_STAGGER_MS = 420;
 
@@ -57,14 +63,41 @@ type NotificationListProps = {
   items: NotificationView[];
   todayKey: string;
   copy: Copy;
+  /** N4 — 내가 받은 급한 알림 사건 상태(incidentId → 상태). 서버가 미리 읽는다. */
+  incidents?: Record<string, IncidentSnapshot>;
+  /** N4 — 내가 따라가는 것. */
+  follows?: FollowView[];
+  /** N4 — 「내가 맡을게요」 뒤 「OO님이 맡음」에 쓸 내 이름. */
+  viewerName?: string;
+  /** N4 — 머리 톱니 → 알림 설정. */
+  settingsHref?: string | null;
+  /** N4 — 회사 시간대(`organizations.timezone`) — 긴급 시트의 맡은 시각. */
+  timeZone: string;
 };
 
-export function NotificationList({ items, todayKey, copy }: NotificationListProps) {
+type RowExtras = { urgentLabel: string | null; status: string | null };
+
+function filterListTab(views: NotificationView[], tab: ListTab): NotificationView[] {
+  return tab === "urgent" ? views.filter(isUrgentView) : views;
+}
+
+export function NotificationList({
+  items,
+  todayKey,
+  copy,
+  incidents = {},
+  follows = [],
+  viewerName = "",
+  settingsHref = null,
+  timeZone,
+}: NotificationListProps) {
   const splitPush = useSplitPush();
+  const router = useRouter();
   const isTablet = useIsTablet();
   const [, startTransition] = useTransition();
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<NotificationTab>("all");
+  const [tab, setTab] = useState<ListTab>("all");
+  const [urgentOpen, setUrgentOpen] = useState<NotificationView | null>(null);
   const [gone, setGone] = useState<Set<string>>(() => new Set()); // 접히는 중
   const [removed, setRemoved] = useState<Set<string>>(() => new Set()); // 다 접혀 빠짐
   const [readLocal, setReadLocal] = useState<Set<string>>(() => new Set());
@@ -84,11 +117,37 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
         .map((item) => (item.unread && readLocal.has(item.id) ? { ...item, unread: false } : item)),
     [items, removed, readLocal],
   );
-  const counts = useMemo(() => unreadByTab(views), [views]);
-  const tabItems = useMemo(() => filterByTab(views, tab).filter((item) => !gone.has(item.id)), [views, tab, gone]);
+  // N4: 「안 읽음 N」은 탭 한 곳에만(전체 N · 긴급 N) — 머리의 「안 읽음 N개」 줄은 뺐다(4차 시안 7).
+  const counts = useMemo(
+    () => ({
+      all: views.filter((item) => item.unread).length,
+      urgent: views.filter((item) => item.unread && isUrgentView(item)).length,
+    }),
+    [views],
+  );
+  const listTab: ListTab = tab === "following" ? "all" : tab;
+  const tabItems = useMemo(
+    () => (tab === "following" ? [] : filterListTab(views, listTab).filter((item) => !gone.has(item.id))),
+    [views, tab, listTab, gone],
+  );
   const sections = useMemo(
-    () => sectionizeGroups(groupNotificationViews(filterByTab(views, tab)), todayKey),
-    [views, tab, todayKey],
+    () => (tab === "following" ? [] : sectionizeGroups(groupNotificationViews(filterListTab(views, listTab)), todayKey)),
+    [views, tab, listTab, todayKey],
+  );
+  const n4 = copy.n4;
+  const pushCopy = useMemo(() => ({ ...copy, intro: copy.n4 }), [copy]);
+  const rowExtras = useCallback(
+    (view: NotificationView): RowExtras => {
+      if (!isUrgentView(view)) return { urgentLabel: null, status: null };
+      const status = incidentRowStatus(view.incidentId ? incidents[view.incidentId] : null);
+      const text = !status
+        ? null
+        : status.key === "takenBy"
+          ? fill(n4.takenBy, { name: status.name })
+          : n4[status.key];
+      return { urgentLabel: n4.urgent, status: text };
+    },
+    [incidents, n4],
   );
 
   // 열린 줄 — 다른 데를 누르면 닫는다.
@@ -103,12 +162,10 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [openRow]);
 
-  const tabLabel: Record<NotificationTab, string> = {
+  const tabLabel: Record<ListTab, string> = {
     all: copy.tabAll,
-    work: copy.tabWork,
-    notice: copy.tabNotice,
-    board: copy.tabBoard,
-    attendance: copy.tabAttendance,
+    urgent: n4.tabUrgent,
+    following: n4.tabFollowing,
   };
   const sectionLabel: Record<NotificationSection, string> = {
     today: copy.sectionToday,
@@ -186,6 +243,11 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
 
   function openNotification(view: NotificationView) {
     if (view.unread) markRead([view.id]);
+    // N4: 급한 알림은 시트로 — 맡기 · 남은 시간 · 자세히(사건 상태를 못 읽었으면 보통 알림처럼 연다).
+    if (view.incidentId && incidents[view.incidentId]) {
+      setUrgentOpen(view);
+      return;
+    }
     if (view.staffCallId) requestStaffCallReopen(view.staffCallId);
     if (!view.href) return;
     if (isTablet) setActiveId(view.id);
@@ -233,9 +295,13 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
   if (views.length === 0) {
     return (
       <div className="nfw">
-        <Header copy={copy} unread={0} onMarkAll={null} onClear={null} />
-        <PushSubscribeRow copy={copy} />
-        <EmptyState body={copy.emptyBody} title={copy.empty} />
+        <Header copy={copy} onMarkAll={null} onClear={null} settingsHref={settingsHref} />
+        <PushSubscribeRow copy={pushCopy} presentation={isTablet ? "card" : "sheet"} settingsHref={settingsHref} />
+        {follows.length ? (
+          <FollowingList copy={n4} follows={follows} />
+        ) : (
+          <EmptyState body={copy.emptyBody} title={copy.empty} />
+        )}
       </div>
     );
   }
@@ -271,11 +337,17 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
             copy={copy}
             onClear={views.length ? enterSelect : null}
             onMarkAll={counts.all ? handleMarkAllRead : null}
-            unread={counts.all}
+            settingsHref={settingsHref}
           />
-          <PushSubscribeRow copy={copy} />
+          <PushSubscribeRow copy={pushCopy} presentation={isTablet ? "card" : "sheet"} settingsHref={settingsHref} />
+          {tab !== "following" ? (
+            <p className="nfw-intro">
+              <b>{n4.introQ}</b>
+              {n4.introA}
+            </p>
+          ) : null}
           <div aria-label={copy.tabsLabel} className="nfw-tabs" role="tablist">
-            {NOTIFICATION_TABS.map((key) => (
+            {LIST_TABS.map((key) => (
               <button
                 aria-selected={tab === key}
                 className="nfw-tab"
@@ -288,7 +360,7 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
                 type="button"
               >
                 {tabLabel[key]}
-                {key !== "all" && counts[key] > 0 ? <b>{counts[key]}</b> : null}
+                {key !== "following" && counts[key] > 0 ? <b>{counts[key]}</b> : null}
               </button>
             ))}
           </div>
@@ -301,8 +373,14 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
         </p>
       ) : null}
 
-      {sections.length === 0 ? (
-        <EmptyState body="" title={copy.tabEmpty} />
+      {tab === "following" ? (
+        <FollowingList copy={n4} follows={follows} />
+      ) : sections.length === 0 ? (
+        tab === "urgent" ? (
+          <EmptyState body={n4.urgentEmptyBody} title={n4.urgentEmpty} />
+        ) : (
+          <EmptyState body="" title={copy.tabEmpty} />
+        )
       ) : (
         <div className="nfw-list" data-wide={isTablet ? "" : undefined} role={selectMode ? "group" : undefined}>
           {sections.map(({ section, groups }) => (
@@ -337,6 +415,7 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
                     onToggleSelect={toggleIds}
                     openRow={openRow}
                     restDots={restDots}
+                    rowExtras={rowExtras}
                     selected={selected}
                     selectMode={selectMode}
                     swipeable={!selectMode && !isTablet}
@@ -358,6 +437,23 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
             {fill(copy.deleteSelected, { n: selectedCount })}
           </button>
         </div>
+      ) : null}
+
+      {urgentOpen && urgentOpen.incidentId && incidents[urgentOpen.incidentId] ? (
+        <UrgentIncidentSheet
+          copy={n4}
+          key={urgentOpen.id}
+          onClose={() => setUrgentOpen(null)}
+          onOpenTarget={(href) => {
+            if (isTablet) setActiveId(urgentOpen.id);
+            splitPush(href);
+          }}
+          onStale={() => router.refresh()}
+          snapshot={incidents[urgentOpen.incidentId]}
+          timeZone={timeZone}
+          view={urgentOpen}
+          viewerName={viewerName}
+        />
       ) : null}
 
       {confirmOpen ? (
@@ -396,47 +492,57 @@ export function NotificationList({ items, todayKey, copy }: NotificationListProp
 
 function Header({
   copy,
-  unread,
   onMarkAll,
   onClear,
+  settingsHref,
 }: {
   copy: Copy;
-  unread: number;
   onMarkAll: (() => void) | null;
   onClear: (() => void) | null;
+  settingsHref: string | null;
 }) {
-  const [before, after] = copy.unreadSummary.split("{n}");
+  // N4(4차 시안 7): 「모두 읽음」은 조용한 글자 버튼, 「안 읽음 N」은 탭에만, 톱니 → 알림 설정.
   return (
     <div className="nfw-h">
       <div className="nfw-h__t">
         <h1>{copy.title}</h1>
-        <p aria-live="polite">
-          {unread > 0 ? (
-            <>
-              {before}
-              <b>{unread}</b>
-              {after}
-            </>
-          ) : (
-            copy.allRead
-          )}
-        </p>
       </div>
-      {onMarkAll || onClear ? (
-        <div className="nfw-h__acts">
-          {onMarkAll ? (
-            <button className="nfw-tbtn" data-tone="pri" onClick={onMarkAll} type="button">
-              {copy.markAllRead}
-            </button>
-          ) : null}
-          {onClear ? (
-            <button className="nfw-tbtn" onClick={onClear} type="button">
-              {copy.clear}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="nfw-h__acts">
+        {onMarkAll ? (
+          <button className="nfw-tbtn" onClick={onMarkAll} type="button">
+            {copy.markAllRead}
+          </button>
+        ) : null}
+        {onClear ? (
+          <button className="nfw-tbtn" onClick={onClear} type="button">
+            {copy.clear}
+          </button>
+        ) : null}
+        {settingsHref ? (
+          <Link aria-label={copy.n4.settings} className="nfw-gear" href={settingsHref}>
+            <GearGlyph />
+          </Link>
+        ) : null}
+      </div>
     </div>
+  );
+}
+
+function GearGlyph() {
+  return (
+    <svg aria-hidden="true" fill="none" height="22" viewBox="0 0 24 24" width="22">
+      <path
+        d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </svg>
   );
 }
 
@@ -480,6 +586,7 @@ type GroupBlockProps = {
   onDelete: (ids: string[]) => void;
   onToggleExpand: () => void;
   onToggleSelect: (ids: string[]) => void;
+  rowExtras: (view: NotificationView) => RowExtras;
 };
 
 function GroupBlock(props: GroupBlockProps) {
@@ -518,6 +625,7 @@ function GroupBlock(props: GroupBlockProps) {
         onOpenRow={props.onOpenRow}
         onRead={props.onRead}
         onToggleSelect={props.onToggleSelect}
+        extras={props.rowExtras(group.head)}
         open={props.openRow === `g:${group.head.id}`}
         rowKey={`g:${group.head.id}`}
         selectMode={selectMode}
@@ -544,6 +652,7 @@ function GroupBlock(props: GroupBlockProps) {
                 onOpenRow={props.onOpenRow}
                 onRead={props.onRead}
                 onToggleSelect={props.onToggleSelect}
+                extras={props.rowExtras(item)}
                 open={props.openRow === item.id}
                 rowKey={item.id}
                 selectMode={false}
@@ -588,6 +697,7 @@ type SwipeRowProps = {
   onRead: (ids: string[]) => void;
   onDelete: (ids: string[]) => void;
   onToggleSelect: (ids: string[]) => void;
+  extras: RowExtras;
 };
 
 function SwipeRow(props: SwipeRowProps) {
@@ -785,7 +895,7 @@ function SwipeRow(props: SwipeRowProps) {
               dotIndex={props.dotIndex}
               hit={
                 <button
-                  aria-labelledby={rowLabelIds(baseId, showDot)}
+                  aria-labelledby={rowLabelIds(baseId, showDot, Boolean(props.extras.urgentLabel))}
                   aria-pressed={props.selectMode ? props.selected : undefined}
                   className="nfw-hit"
                   onClick={onHit}
@@ -794,8 +904,10 @@ function SwipeRow(props: SwipeRowProps) {
               }
               more={props.more}
               object={props.object}
+              status={props.extras.status}
               unread={unread}
               unreadLabel={copy.unread}
+              urgentLabel={props.extras.urgentLabel}
               view={view}
             />
           </div>

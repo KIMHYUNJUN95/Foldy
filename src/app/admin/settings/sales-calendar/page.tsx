@@ -85,6 +85,7 @@ export default async function AdminSalesCalendarSettingsPage({ searchParams }: P
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar
           showProperties={hasOrganizationContext(session)}
+          showNotifications={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
         {errorMessage ? (

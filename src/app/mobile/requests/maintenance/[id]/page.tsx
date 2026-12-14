@@ -18,6 +18,9 @@ import "@/components/requests/maintenance-detail.css";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { FollowButton } from "@/components/notifications/follow-button";
+import { loadFollowId } from "@/lib/notifications/follow-views";
+import { canFollow } from "@/lib/notifications/recipients";
 
 type ListFilterQuery = {
   building?: string;
@@ -96,7 +99,21 @@ export default async function MobileMaintenanceDetailPage({ params, searchParams
   const canHandle = await canHandleMaintenance(session.organization.id, session.user.id);
   const showCreatedBanner = query.created === "1";
 
-  const navBadges = await navBadgesPromise;
+  // N4 「따라가기」 — 이 단계가 수리 요청을 따라갈 수 있을 때만(서버 판정, 액션도 다시 판정).
+  const tier = session.user.orgTier;
+  const followable = Boolean(tier && canFollow(tier, "maintenance", null));
+  const [navBadges, followId] = await Promise.all([
+    navBadgesPromise,
+    followable
+      ? loadFollowId({
+          organizationId: session.organization.id,
+          userId: session.user.id,
+          targetType: "maintenance",
+          targetId: report.id,
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const n4 = dictionary.mobile.notifications.w.n4;
 
   // 화이트 리디자인(2026-10-13, 시안 ReqDetail-Phone · Req-Tablet): 카드 · 아이콘 상자 · 배지 대신 위 한 줄(우선순위 · 상태 · 분류) →
   // 제목 → 「호실 · 건물 · 신고자 · 시각」 → (연결된 예약) → 사진 → 설명 → 정보 줄 → 처리 결과 → 현장 처리.
@@ -116,6 +133,9 @@ export default async function MobileMaintenanceDetailPage({ params, searchParams
           <span>{copy.statusLabels[report.status]}</span>
           <span>{copy.form.categories[report.category]}</span>
           {report.cleaning_session_id ? <span className="mdw-from">{copy.fromCleaningTag}</span> : null}
+          {followable ? (
+            <FollowButton copy={n4} initialFollowId={followId} targetId={report.id} targetType="maintenance" />
+          ) : null}
         </div>
         <h1 className="mdw-title">{report.issue_title}</h1>
         <p className="mdw-sub">

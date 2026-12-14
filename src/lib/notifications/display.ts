@@ -433,6 +433,25 @@ export function notificationTypeLabel(type: NotificationType, locale: Locale) {
       return copy.checkinKind;
     case "maintenance_urgent":
       return copy.maintenanceKind;
+    // N3 새 종류 · 아침 요약(N4, 2026-12-14) — 예전엔 「알림」으로 떨어졌다.
+    case "leave_activity":
+      return copy.events.sLeave;
+    case "order_activity":
+      return copy.events.sOrder;
+    case "staff_document_activity":
+      return copy.events.sStaffDoc;
+    case "board_report":
+      return copy.events.sBoard;
+    case "lost_item_activity":
+      return copy.events.sLost;
+    case "payroll_activity":
+      return copy.events.sPayroll;
+    case "integration_activity":
+      return copy.events.sIntegration;
+    case "platform_access_activity":
+      return copy.events.sAccess;
+    case "notification_summary":
+      return copy.events.sSummary;
     default:
       return copy.fallbackKind;
   }

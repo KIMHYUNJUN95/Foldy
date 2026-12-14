@@ -6,7 +6,7 @@ import type { Dictionary } from "@/lib/i18n";
 // 초대코드는 2026-07-13 에 `/admin/users/invites` 로 옮겨져 여기 탭이 아니다.
 // 조직 설정은 플랫폼 개발자 전용이라 권한이 없으면 탭 자체를 노출하지 않는다.
 
-export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations" | "sales-calendar" | "properties";
+export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations" | "sales-calendar" | "properties" | "notifications";
 
 type Settings = Dictionary["admin"]["settings"];
 
@@ -19,6 +19,7 @@ export function SettingsSubnav({
   showIntegrations = false,
   showSalesCalendar = false,
   showProperties = false,
+  showNotifications = false,
   payrollLabel,
 }: {
   active: SettingsTab;
@@ -35,12 +36,14 @@ export function SettingsSubnav({
   showSalesCalendar?: boolean;
   /** 숙소 정보 탭 노출 여부(0-D ④) — 회사가 있는 관리자 모두(보기). 고치기는 `property_info.edit` 만 — 화면 · 액션이 따로 본다. */
   showProperties?: boolean;
+  /** 알림 탭 노출 여부(N4) — 회사가 있는 관리자 모두(내 알림). 회사 알림 칸은 `automation.manage` 만 — 화면 데이터 · 액션이 따로 본다. 문서 24a. */
+  showNotifications?: boolean;
   payrollLabel?: string;
 }) {
   // 탭이 하나뿐이면 탭 줄 자체가 군더더기라 그리지 않는다.
   if (
     Number(showOrganization) + Number(showPayroll) + Number(showAttendance) + Number(showIntegrations) + Number(showSalesCalendar) +
-      Number(showProperties) <
+      Number(showProperties) + Number(showNotifications) <
     2
   ) {
     return null;
@@ -71,6 +74,11 @@ export function SettingsSubnav({
       {showProperties ? (
         <Link className={active === "properties" ? "on" : undefined} href="/admin/settings/properties" aria-current={active === "properties" ? "page" : undefined}>
           {w.tabProperties}
+        </Link>
+      ) : null}
+      {showNotifications ? (
+        <Link className={active === "notifications" ? "on" : undefined} href="/admin/settings/notifications" aria-current={active === "notifications" ? "page" : undefined}>
+          {w.tabNotifications}
         </Link>
       ) : null}
       {showOrganization ? <Link className={active === "organization" ? "on" : undefined} href="/admin/settings/organization" aria-current={active === "organization" ? "page" : undefined}>

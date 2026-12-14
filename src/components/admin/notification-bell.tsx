@@ -14,6 +14,9 @@ import { useLiveRefresh } from "@/components/shared/live-refresh";
 import { requestStaffCallReopen } from "@/lib/checkin/staff-call-events";
 import { notificationLiveSources } from "@/lib/live-sources";
 import { groupNotificationViews, type NotificationGroup } from "@/lib/notifications/grouping";
+import { AdminNotificationToasts } from "@/components/admin/notification-toasts";
+import { pushToasts, syncToastIncidents, takeNewToasts, type AdminToastItem } from "@/lib/notifications/admin-toasts";
+import { fillTemplate as fill } from "@/lib/notifications/urgent";
 import "@/components/notifications/notification-white.css";
 
 /**
@@ -29,8 +32,6 @@ import "@/components/notifications/notification-white.css";
  * 종에서 커지며 열림(오른쪽 위 기준 .96 → 1 + 페이드 160ms), Esc · 바깥 클릭으로 닫힘.
  */
 const MAX_GROUPS = 6;
-const fill = (template: string, values: Record<string, string | number>) =>
-  Object.entries(values).reduce((text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);
 
 export function NotificationBell({
   labels,
@@ -38,7 +39,19 @@ export function NotificationBell({
   labels: { title: string; markAll: string; viewAll: string; empty: string };
 }) {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<AdminNotifData>({ unread: 0, items: [], copy: null, userId: null, organizationId: null });
+  const [data, setData] = useState<AdminNotifData>({
+    unread: 0,
+    items: [],
+    copy: null,
+    userId: null,
+    organizationId: null,
+    incidents: {},
+    viewerName: "",
+  });
+  // N4 PC 토스트 — 처음 **성공한** 읽기의 줄은 기준으로만 삼고, 그 뒤 다시 받을 때 새로 생긴 안 읽은 줄만 띄운다.
+  // 떠 있는 긴급 토스트는 다시 읽은 사건 상태로 맞춘다(다른 사람이 맡으면 「OO님이 맡음」 → 2초 뒤 사라짐).
+  const [toasts, setToasts] = useState<AdminToastItem[]>([]);
+  const seenRef = useRef<Set<string> | null>(null);
   const [reading, setReading] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -50,7 +63,19 @@ export function NotificationBell({
     let alive = true;
     getAdminNotifications()
       .then((d) => {
-        if (alive) setData(d);
+        if (!alive) return;
+        if (d.failed) {
+          // 읽기 실패 — 지난 목록 · 토스트를 그대로 둔다(빈 목록으로 바꾸지 않고, 기준도 만들지 않는다).
+          setData((prev) => (prev.copy ? prev : d));
+          return;
+        }
+        const fresh = takeNewToasts(seenRef, d);
+        setToasts((current) => {
+          const synced = syncToastIncidents(current, d.incidents);
+          if (fresh.length > 0) return pushToasts(synced, fresh);
+          return synced === current ? current : [...synced];
+        });
+        setData(d);
       })
       .catch(() => {});
     return () => {
@@ -58,6 +83,7 @@ export function NotificationBell({
     };
   }, [reloadKey]);
   const reload = useCallback(() => setReloadKey((n) => n + 1), []);
+  const dismissToast = useCallback((id: string) => setToasts((current) => current.filter((item) => item.view.id !== id)), []);
   useLiveRefresh(data.userId ? notificationLiveSources(data.userId, data.organizationId) : [], reload);
 
   useEffect(() => {
@@ -85,8 +111,10 @@ export function NotificationBell({
     setReading(true); // 점이 차례로 사라진다
     await markAllAdminNotificationsRead();
     const fresh = await getAdminNotifications().catch(() => null);
+    const ok = fresh && !fresh.failed ? fresh : null;
+    if (ok) takeNewToasts(seenRef, ok); // 모두 읽음 뒤 받은 줄은 기준에만 넣는다(토스트 없음)
     window.setTimeout(() => {
-      if (fresh) setData(fresh);
+      if (ok) setData(ok);
       setReading(false);
     }, 380);
   }
@@ -150,13 +178,23 @@ export function NotificationBell({
             </div>
           )}
 
-          {copy ? <PushSubscribeRow copy={copy} /> : null}
+          {copy ? <PushSubscribeRow copy={copy} settingsHref="/admin/settings/notifications" /> : null}
 
           <Link className="nfw-pop__foot" href="/admin/notifications" onClick={() => setOpen(false)}>
             {copy?.viewAll ?? labels.viewAll}
           </Link>
         </div>
       )}
+
+      {copy ? (
+        <AdminNotificationToasts
+          copy={copy.n4}
+          items={toasts}
+          onDismiss={dismissToast}
+          urgentLabel={copy.n4.urgent}
+          viewerName={data.viewerName}
+        />
+      ) : null}
     </div>
   );
 }

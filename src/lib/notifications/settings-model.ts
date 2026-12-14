@@ -1,0 +1,327 @@
+/**
+ * 알림 설정 화면(N4) 순수 규칙 — 서버 로더(`settings-view.ts`) · 액션(`src/actions/notification-settings.ts`) · 화면이 같이 쓴다.
+ * DB · 세션 · 회사 값 없음(클라이언트에서 import 해도 된다). 문서: docs/planning/24 §8 N4 · §9, 24a §3-5.
+ *
+ * - 회사 설정 묶음 6개(손님 · 청소 · 수리 · 직원 · 돈 · 기타) — 사건 키 → 묶음.
+ * - 회사 「얼마나 급한가요」 3개 ↔ 표 칸(channels · digest). 추천과 같으면 칸을 비운다(null = 추천 그대로).
+ * - 개인 「사건별」 3개(바로 · 아침 요약 · 끔) ↔ mode(null/on · digest · off).
+ * - 기능이 꺼진 회사엔 그 기능 알림을 숨긴다(셀프 체크인 · 손님 AI · 할 일 · 업무일지 · 제안함, 출처 기능이 아직 없는 사건).
+ */
+import { tierCan, type OrgTier } from "@/config/capabilities";
+import type { FeatureKey } from "@/config/features";
+import {
+  NOTIFICATION_CATALOG,
+  catalogEntry,
+  type NotificationCatalogEntry,
+  type NotificationChannel,
+} from "@/lib/notifications/catalog";
+import { orgDigestAllowed, type DeliveryStyle } from "@/lib/notifications/recipients";
+
+export const SETTING_GROUPS = ["guest", "cleaning", "maintenance", "staff", "money", "other"] as const;
+export type SettingGroup = (typeof SETTING_GROUPS)[number];
+
+const GROUP_PREFIX: readonly [string, SettingGroup][] = [
+  ["guest_message.", "guest"],
+  ["checkin.", "guest"],
+  ["checkout.", "guest"],
+  ["cleaning.", "cleaning"],
+  ["reservation.", "cleaning"],
+  ["maintenance.", "maintenance"],
+  ["leave.", "staff"],
+  ["attendance.", "staff"],
+  ["staff_document.", "staff"],
+  ["residence_card.", "staff"],
+  ["member.", "staff"],
+  ["payroll.", "money"],
+  ["order.", "money"],
+];
+
+export function settingGroupOf(key: string): SettingGroup {
+  return GROUP_PREFIX.find(([prefix]) => key.startsWith(prefix))?.[1] ?? "other";
+}
+
+/** 사건이 기대는 기능. null = 늘 있음. 'pending' = 보내는 곳이 아직 없는 사건(목록에만 있음). */
+export type EventSource = FeatureKey | "self_checkin" | "guest_ai" | "pending";
+
+const SOURCE: Readonly<Record<string, EventSource>> = {
+  "guest_message.ai_handoff": "guest_ai",
+  "integration.translation_quota": "pending",
+  "integration.review_sync_failed": "pending",
+  "cleaning.overdue": "pending",
+  "daily_report.slack_result": "work_report",
+  "suggestion.activity": "suggestions",
+  "project.invited": "tasks",
+};
+
+export function eventSource(key: string): EventSource | null {
+  if (SOURCE[key]) return SOURCE[key];
+  if (key.startsWith("checkin.") || key.startsWith("checkout.")) return "self_checkin";
+  if (key.startsWith("task.")) return "tasks";
+  return null;
+}
+
+export type SourceFlags = { features: readonly FeatureKey[]; selfCheckin: boolean; guestAi: boolean };
+
+export function eventAvailable(key: string, flags: SourceFlags): boolean {
+  const source = eventSource(key);
+  if (source === null) return true;
+  if (source === "pending") return false;
+  if (source === "self_checkin") return flags.selfCheckin;
+  if (source === "guest_ai") return flags.guestAi;
+  return flags.features.includes(source);
+}
+
+/** 셀프 체크인 · 손님 AI 가 꺼져 숨긴 알림이 있나 — 회사 화면 「켜면 여기에 나타나요」 안내. */
+export function hasHiddenOptionalSources(flags: SourceFlags): boolean {
+  return !flags.selfCheckin || !flags.guestAi;
+}
+
+/** 화면 목록에서 빼는 사건 — 아침 요약은 「모든 알림 공통」 줄이 맡는다. */
+const NOT_LISTED = new Set(["summary.morning"]);
+
+/** 회사 설정 표에 나오는 사건(1 · 2순위, 기능 켜진 것). 3순위는 따라가기 · 개인 켜기만이라 회사 표에 없다. */
+export function companyEventEntries(flags: SourceFlags): NotificationCatalogEntry[] {
+  return NOTIFICATION_CATALOG.filter((e) => e.priority !== 3 && !NOT_LISTED.has(e.key) && eventAvailable(e.key, flags));
+}
+
+// ── 회사 「얼마나 급한가요」 ──────────────────────────────────────────────
+
+/** 넘기는 분 상한(서버 검사 · 화면 입력이 같이 쓴다 — DB 체크와 같은 값). */
+export const MAX_ESCALATION_MINUTES = 1440;
+
+export const ORG_URGENCIES = ["urgent", "normal", "digest"] as const;
+export type OrgUrgency = (typeof ORG_URGENCIES)[number];
+
+export type OrgEventRow = {
+  enabled?: boolean | null;
+  locked?: boolean | null;
+  channels?: readonly string[] | null;
+  digest?: boolean | null;
+  escalation_minutes?: number | null;
+  escalation_minutes_final?: number | null;
+  reference_time?: string | null;
+};
+
+export function recommendedUrgency(entry: NotificationCatalogEntry): OrgUrgency {
+  return entry.defaultChannels.includes("push") ? "urgent" : "normal";
+}
+
+export function effectiveLocked(entry: NotificationCatalogEntry, row: OrgEventRow | undefined): boolean {
+  return row?.locked ?? entry.locked ?? false;
+}
+
+export function orgUrgencyOf(entry: NotificationCatalogEntry, row: OrgEventRow | undefined): OrgUrgency {
+  const locked = effectiveLocked(entry, row);
+  if (row?.digest === true && orgDigestAllowed(entry, locked)) return "digest";
+  if (row?.channels) return row.channels.includes("push") ? "urgent" : "normal";
+  return recommendedUrgency(entry);
+}
+
+/**
+ * 「얼마나 급한가요」 → 표 칸. 추천과 같으면 channels = null(추천 그대로). 「아침에 한 번에」는 잠금 · ★ 급함이면 null(쓸 수 없음).
+ */
+export function orgFieldsForUrgency(
+  entry: NotificationCatalogEntry,
+  urgency: OrgUrgency,
+  locked: boolean,
+): { channels: NotificationChannel[] | null; digest: boolean | null } | null {
+  if (urgency === "digest") {
+    if (!orgDigestAllowed(entry, locked)) return null;
+    return { channels: null, digest: true };
+  }
+  if (urgency === recommendedUrgency(entry)) return { channels: null, digest: null };
+  return { channels: urgency === "urgent" ? ["in_app", "push"] : ["in_app"], digest: null };
+}
+
+/** 추천 설정에서 바뀌었나(「바꿈」 표시 · 「추천으로 되돌리기」). */
+export function orgRowChanged(entry: NotificationCatalogEntry, row: OrgEventRow | undefined): boolean {
+  if (!row) return false;
+  if (row.enabled === false) return true;
+  if (row.locked != null && row.locked !== (entry.locked ?? false)) return true;
+  if (orgUrgencyOf(entry, row) !== recommendedUrgency(entry)) return true;
+  if (row.escalation_minutes != null && row.escalation_minutes !== entry.urgent?.escalationMinutes) return true;
+  if (row.escalation_minutes_final != null && row.escalation_minutes_final !== (entry.urgent?.escalationMinutesFinal ?? entry.urgent?.escalationMinutes))
+    return true;
+  if (row.reference_time != null && row.reference_time.slice(0, 5) !== DEFAULT_REFERENCE_TIMES[entry.key]) return true;
+  return false;
+}
+
+/** 회사 설정 「기준 시각」이 있는 사건과 제품 기본(보내는 곳의 기본값과 같은 값 — 회사 값이 아니다). */
+export const DEFAULT_REFERENCE_TIMES: Readonly<Record<string, string>> = {
+  "attendance.missing_clock_out": "18:30",
+  "lost_item.dispose_soon": "09:00",
+  "payroll.approval_overdue": "09:00",
+  "task.due_soon": "08:00",
+  "residence_card.expiring": "08:00",
+  "summary.morning": "08:00",
+};
+
+// ── 누가 받나요 ──────────────────────────────────────────────────────────
+
+export type WhoKind = "holders" | "self" | "self_and_holders" | "admins" | "audience";
+export type WhoSummary = { kind: WhoKind; count: number };
+
+/** 받는 사람 규칙 → 화면 한 줄 + 지금 그 권한이 있는 활성 멤버 수(단계로 센다 — 근무 중 · 건물 줄이기 전). */
+export function whoSummary(entry: NotificationCatalogEntry, memberTiers: readonly OrgTier[]): WhoSummary {
+  const r = entry.recipients;
+  const holders = (anyOf: readonly string[], allOf?: readonly string[]) =>
+    memberTiers.filter(
+      (t) =>
+        anyOf.some((c) => tierCan(t, c as Parameters<typeof tierCan>[1])) &&
+        (allOf ?? []).every((c) => tierCan(t, c as Parameters<typeof tierCan>[1])),
+    ).length;
+  switch (r.kind) {
+    case "capability":
+      return { kind: "holders", count: holders(r.anyOf, r.allOf) };
+    case "subject_and_capability":
+      return { kind: "self_and_holders", count: holders(r.anyOf, r.allOf) };
+    case "subject":
+      return { kind: "self", count: 0 };
+    case "admin_tier":
+      return { kind: "admins", count: memberTiers.filter((t) => t === "admin").length };
+    case "audience":
+    case "members":
+      return { kind: "audience", count: 0 };
+  }
+}
+
+// ── 개인 「사건별」 ──────────────────────────────────────────────────────
+
+export const PERSONAL_MODES = ["instant", "digest", "off"] as const;
+export type PersonalMode = (typeof PERSONAL_MODES)[number];
+
+export function personalModeOf(mode: string | null | undefined): PersonalMode {
+  return mode === "digest" ? "digest" : mode === "off" ? "off" : "instant";
+}
+
+export function storedModeFor(mode: PersonalMode): "on" | "digest" | "off" | null {
+  return mode === "instant" ? null : mode;
+}
+
+/**
+ * 개인이 「아침에 한 번에」를 고를 수 있나 — 잠금 · ★ 급함 · 손님이 기다리는 알림(손님 묶음)은 바로만.
+ * 「받지 않기」는 잠금만 막는다.
+ */
+export function personalDigestAllowed(entry: NotificationCatalogEntry, locked: boolean): boolean {
+  return !locked && !entry.urgent && settingGroupOf(entry.key) !== "guest";
+}
+
+/** 이 단계가 받을 수 있는 1 · 2순위 사건인가(개인 화면 목록). 공지 대상 · 당사자 사건은 누구나. */
+export function eventVisibleToTier(entry: NotificationCatalogEntry, tier: OrgTier): boolean {
+  const r = entry.recipients;
+  switch (r.kind) {
+    case "capability":
+      return r.anyOf.some((c) => tierCan(tier, c)) && (r.allOf ?? []).every((c) => tierCan(tier, c));
+    case "admin_tier":
+      return tier === "admin";
+    case "subject":
+    case "subject_and_capability":
+    case "audience":
+    case "members":
+      return true;
+  }
+}
+
+export function personalEventEntries(tier: OrgTier, flags: SourceFlags): NotificationCatalogEntry[] {
+  return companyEventEntries(flags).filter((e) => eventVisibleToTier(e, tier));
+}
+
+// ── 화면 데이터(직렬화되는 모양) ────────────────────────────────────────
+
+export type PersonalEventView = {
+  key: string;
+  group: SettingGroup;
+  locked: boolean;
+  mode: PersonalMode;
+  digestAllowed: boolean;
+};
+
+export type PersonalSettingsView = {
+  storedStyle: DeliveryStyle | null;
+  style: DeliveryStyle;
+  /** 단계 기본(「추천」 표시) — 이것과 같은 값을 고르면 저장 칸을 비운다(추천을 따라감). */
+  recommendedStyle: DeliveryStyle;
+  quietStart: string | null;
+  quietEnd: string | null;
+  /** 이 사람이 받는 잠금 알림(항상 받는 알림). */
+  alwaysOn: string[];
+  events: PersonalEventView[];
+  followCount: number;
+};
+
+export type CompanyEventView = {
+  key: string;
+  group: SettingGroup;
+  priority: 1 | 2 | 3;
+  enabled: boolean;
+  locked: boolean;
+  catalogLocked: boolean;
+  urgency: OrgUrgency;
+  recommendedUrgency: OrgUrgency;
+  digestAllowed: boolean;
+  /** ★ 급함 — 넘기는 분 두 칸. 아니면 null. */
+  escalation: { first: number; final: number; defaultFirst: number; defaultFinal: number } | null;
+  referenceTime: string | null;
+  defaultReferenceTime: string | null;
+  who: WhoSummary;
+  changed: boolean;
+};
+
+export type CompanyWideView = {
+  offHoursUrgent: "digest" | "push";
+  workDayStart: string | null;
+  workDayEnd: string | null;
+  morningSummaryTime: string;
+  changed: boolean;
+};
+
+export type CompanySettingsView = {
+  events: CompanyEventView[];
+  wide: CompanyWideView;
+  memberCount: number;
+  adminCount: number;
+  /** 셀프 체크인 · 손님 AI 가 꺼져 숨긴 알림이 있다. */
+  hiddenOptional: boolean;
+  /** 잠금(직원이 끌 수 있는지)을 바꿀 수 있는 사람 — 어드민 단계만. */
+  canChangeLock: boolean;
+};
+
+export type NotificationSettingsView = {
+  personal: PersonalSettingsView;
+  company: CompanySettingsView | null;
+};
+
+/** 회사 사건 줄 하나 → 화면 데이터. */
+export function companyEventView(
+  entry: NotificationCatalogEntry,
+  row: OrgEventRow | undefined,
+  memberTiers: readonly OrgTier[],
+): CompanyEventView {
+  const locked = effectiveLocked(entry, row);
+  const defaultFirst = entry.urgent?.escalationMinutes ?? 0;
+  const defaultFinal = entry.urgent?.escalationMinutesFinal ?? defaultFirst;
+  const first = row?.escalation_minutes ?? defaultFirst;
+  return {
+    key: entry.key,
+    group: settingGroupOf(entry.key),
+    priority: entry.priority,
+    enabled: row?.enabled !== false,
+    locked,
+    catalogLocked: entry.locked ?? false,
+    urgency: orgUrgencyOf(entry, row),
+    recommendedUrgency: recommendedUrgency(entry),
+    digestAllowed: orgDigestAllowed(entry, locked),
+    escalation: entry.urgent
+      ? { first, final: row?.escalation_minutes_final ?? (entry.urgent.escalationMinutesFinal ?? first), defaultFirst, defaultFinal }
+      : null,
+    referenceTime: row?.reference_time ? row.reference_time.slice(0, 5) : (DEFAULT_REFERENCE_TIMES[entry.key] ?? null),
+    defaultReferenceTime: DEFAULT_REFERENCE_TIMES[entry.key] ?? null,
+    who: whoSummary(entry, memberTiers),
+    changed: orgRowChanged(entry, row),
+  };
+}
+
+export function isKnownSettingsEvent(key: string): boolean {
+  const entry = catalogEntry(key);
+  return Boolean(entry && entry.priority !== 3 && !NOT_LISTED.has(key));
+}

@@ -50,7 +50,7 @@ vi.mock("@/lib/supabase/service", () => ({
 import {
   acknowledgeNotificationIncident,
   followNotificationTarget,
-  saveNotificationOrgSetting,
+  saveNotificationCompanySettings,
   saveNotificationOrgWideSettings,
   saveNotificationPreference,
   saveNotificationQuietHours,
@@ -78,7 +78,7 @@ describe("세션 없음 · 지원 보기 → forbidden (redirect 없음)", () =>
     expect(await followNotificationTarget({ targetType: "building", targetId: BUILDING, eventKey: null })).toEqual({ ok: false, errorKey: "forbidden" });
     expect(await acknowledgeNotificationIncident("x:1")).toEqual({ ok: false, errorKey: "forbidden" });
     state.session = { ...session("admin", ["automation.manage"]), supportMode: { organizationId: ORG } };
-    expect(await saveNotificationOrgSetting({ eventKey: "bug_report.created", enabled: false })).toEqual({ ok: false, errorKey: "forbidden" });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "bug_report.created", enabled: false }] })).toEqual({ ok: false, errorKey: "forbidden" });
     expect(state.calls).toEqual([]);
   });
 });
@@ -150,20 +150,21 @@ describe("따라가기 — 등록할 때도 볼 권한(24a §3-3)", () => {
 describe("회사 설정 — automation.manage 만", () => {
   it("권한 없으면 forbidden", async () => {
     state.session = session("staff");
-    expect(await saveNotificationOrgSetting({ eventKey: "bug_report.created", enabled: false })).toEqual({ ok: false, errorKey: "forbidden" });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "bug_report.created", enabled: false }] })).toEqual({ ok: false, errorKey: "forbidden" });
   });
 
   it("권한 있으면 회사 줄 upsert(updated_by = 본인)", async () => {
     state.session = session("admin", ["automation.manage"]);
-    expect(await saveNotificationOrgSetting({ eventKey: "bug_report.created", enabled: false, channels: ["in_app"] })).toEqual({ ok: true });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "bug_report.created", enabled: false, urgency: "normal" }] })).toEqual({ ok: true });
     const up = state.calls.find((c) => c.op === "upsert")!;
-    expect(up.payload).toMatchObject({ organization_id: ORG, event_key: "bug_report.created", enabled: false, channels: ["in_app"], updated_by: USER });
+    expect(up.payload).toMatchObject({ organization_id: ORG, event_key: "bug_report.created", enabled: false, updated_by: USER });
   });
 
-  it("모르는 채널 · 범위 밖 넘기는 분은 invalid", async () => {
+  it("모르는 급함 · 범위 밖 넘기는 분은 invalid", async () => {
     state.session = session("admin", ["automation.manage"]);
-    expect(await saveNotificationOrgSetting({ eventKey: "bug_report.created", channels: ["fax" as never] })).toEqual({ ok: false, errorKey: "invalid" });
-    expect(await saveNotificationOrgSetting({ eventKey: "bug_report.created", escalationMinutes: 0 })).toEqual({ ok: false, errorKey: "invalid" });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "bug_report.created", urgency: "fax" as never }] })).toEqual({ ok: false, errorKey: "invalid" });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "guest_message.stalled", escalationMinutes: 0 }] })).toEqual({ ok: false, errorKey: "invalid" });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "guest_message.stalled", escalationMinutes: 1441 }] })).toEqual({ ok: false, errorKey: "invalid" });
   });
 });
 
@@ -183,7 +184,7 @@ describe("M2 — 보낸 칸만 바꾼다(안 보낸 칸을 null 로 덮지 않�
 
   it("회사 설정: enabled 만 보내면 잠금 · 채널 · 넘기는 분 · 기준 시각 칸이 없다", async () => {
     state.session = session("admin", ["automation.manage"]);
-    expect(await saveNotificationOrgSetting({ eventKey: "bug_report.created", enabled: false })).toEqual({ ok: true });
+    expect(await saveNotificationCompanySettings({ events: [{ eventKey: "bug_report.created", enabled: false }] })).toEqual({ ok: true });
     const up = state.calls.find((c) => c.op === "upsert")!.payload as Record<string, unknown>;
     expect(up.enabled).toBe(false);
     for (const k of ["locked", "channels", "escalation_minutes", "reference_time"]) expect(k in up).toBe(false);

@@ -16,6 +16,9 @@ import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { loadMemberPanel, loadUserDirectory } from "@/lib/user-management-data";
 import { requireMobileUserManagement } from "../gate";
+import { FollowButton } from "@/components/notifications/follow-button";
+import { loadFollowId } from "@/lib/notifications/follow-views";
+import { canFollow } from "@/lib/notifications/recipients";
 
 /**
  * 모바일 사용자 관리 — 멤버 상세(2026-10-20, 시안 ④ ~ ⑩). 폰 · 폴드는 이 화면으로 넘어오고(뒤로 = 화면 스와이프), 태블릿 가로는
@@ -41,12 +44,36 @@ export default async function MobileMemberPage({ params }: { params: Promise<{ i
     userId && hasOrganizationContext(session)
       ? await loadMemberPayrollPanel(getSupabaseServiceClient(), session.organization.id, session.user.id, userId, today).catch(() => null)
       : null;
+  // N4 「따라가기」 — 다른 사람만, 이 단계가 사람을 따라갈 수 있을 때만.
+  const tier = session.user.orgTier;
+  const followable = Boolean(
+    userId && userId !== session.user.id && tier && hasOrganizationContext(session) && canFollow(tier, "person", null),
+  );
+  const followId =
+    followable && userId && hasOrganizationContext(session)
+      ? await loadFollowId({
+          organizationId: session.organization.id,
+          userId: session.user.id,
+          targetType: "person",
+          targetId: userId,
+        }).catch(() => null)
+      : null;
   return (
     <MobileShell activeItem="users" badges={navBadges} title={getDictionary(locale).admin.users.console.mDetailTitle}>
       <MobileMemberDetail
         key={panel.member.membershipId}
         panel={panel}
         locale={locale}
+        followSlot={
+          followable && userId ? (
+            <FollowButton
+              copy={getDictionary(locale).mobile.notifications.w.n4}
+              initialFollowId={followId}
+              targetId={userId}
+              targetType="person"
+            />
+          ) : null
+        }
         payrollSlot={
           payroll ? (
             <MemberPayrollSection

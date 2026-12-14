@@ -4,6 +4,8 @@
 .mdw-created { margin: 0; font-size: 13px; font-weight: 600; color: #5a30cf; }
 .mdw-kick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: #6b6878; }
 .mdw-kick > * + *::before { content: "·"; margin-right: 6px; color: #c9c6d3; }
+/* N4 「따라가기」 버튼은 줄 오른쪽 끝 — 가운뎃점 없이. */
+.mdw-kick > .nfw-follow::before { content: none; }
 .mdw-pri { font-weight: 600; }
 .mdw-pri.is-urgent { color: #c5282e; }
 .mdw-pri.is-high { color: #a8641c; }

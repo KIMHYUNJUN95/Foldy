@@ -329,6 +329,15 @@ export const mobileSidebarNavigation = [
     icon: UserCog,
     capability: "user.manage",
   },
+  // 알림 설정(N4, 2026-12-14) — 회사가 있는 사람 모두(권한 키 없음). 내 알림은 누구나, 회사 알림 칸은 `automation.manage` 만
+  // 화면 안에 보인다(저장은 서버 액션이 다시 막는다). 데스크톱 `/admin/settings/notifications` 와 데이터 · 액션을 같이 쓴다.
+  // See docs/planning/24-notification-batch-plan.md §8 N4.
+  {
+    id: "notification-settings",
+    label: localizedNavigationLabels.mobile.notificationSettings,
+    href: "/mobile/settings/notifications",
+    icon: Bell,
+  },
   // 연결(PMS 0-C-3, 2026-12-03) — 회사의 Slack · Beds24 연결 상태 · 연결하기. 데스크톱 `/admin/settings/integrations` 의
   // 모바일판. 보기 키 `integrations.read`(대표 · 전무 기본 + 개인 부여) — 바꾸기는 화면 안에서 `integrations.manage`.
   // See docs/product/56-integrations-settings.md.

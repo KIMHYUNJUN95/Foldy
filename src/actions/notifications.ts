@@ -16,6 +16,11 @@ import {
   MARK_ALL_UNDO_LIMIT,
   type NotificationScope,
 } from "@/lib/notifications/queries";
+import { loadIncidentSnapshots } from "@/lib/notifications/incident-state";
+import { loadFollowId } from "@/lib/notifications/follow-views";
+import type { FollowTarget } from "@/lib/notifications/catalog";
+
+const FOLLOW_TARGETS: readonly FollowTarget[] = ["person", "building", "reservation", "maintenance"];
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -125,4 +130,38 @@ export async function markAllNotificationsReadWithUndo() {
 
   revalidateNotificationScreens();
   return { ok: true as const, ids };
+}
+
+/**
+ * 급한 알림 사건 하나의 지금 상태(N4) — 시트 · 대시보드 줄 · PC 토스트가 맡기 뒤 · 열려 있는 동안 다시 읽는다.
+ * 내가 받은 사건만(`loadIncidentSnapshots` 가 받는 사람 = 나로 거른다). 없거나 못 읽으면 `snapshot: null`.
+ */
+export async function getNotificationIncident(incidentId: string) {
+  const scope = await getNotificationScope();
+  if (!scope) return { ok: false as const, error: "unauthorized" };
+  if (typeof incidentId !== "string" || !incidentId) return { ok: false as const, error: "invalid" };
+  const snapshots = await loadIncidentSnapshots({
+    organizationId: scope.organizationId,
+    userId: scope.userId,
+    incidentIds: [incidentId],
+  });
+  return { ok: true as const, snapshot: snapshots[incidentId] ?? null };
+}
+
+/**
+ * N4 「따라가기」 되돌리기용 — 방금 따라가기 한 줄의 id(내 것 · 세션 회사 것만). `followNotificationTarget` 은 id 를 돌려주지 않는다.
+ */
+export async function getNotificationFollowId(input: { targetType: FollowTarget; targetId: string }) {
+  const scope = await getNotificationScope();
+  if (!scope) return { ok: false as const, error: "unauthorized" };
+  if (!FOLLOW_TARGETS.includes(input?.targetType) || typeof input.targetId !== "string" || !input.targetId) {
+    return { ok: false as const, error: "invalid" };
+  }
+  const id = await loadFollowId({
+    organizationId: scope.organizationId,
+    userId: scope.userId,
+    targetType: input.targetType,
+    targetId: input.targetId.trim(),
+  });
+  return { ok: true as const, id };
 }

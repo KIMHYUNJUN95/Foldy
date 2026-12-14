@@ -44,6 +44,7 @@ export function PropertyTabsFrame({
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar={canWriteOpsCalendar(session)}
           showProperties={hasOrganizationContext(session)}
+          showNotifications={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
         {showRoomLinks || aside ? (

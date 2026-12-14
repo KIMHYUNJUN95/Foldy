@@ -140,6 +140,11 @@ export function resolveAdminNotificationHref(href: string, source?: AdminNotific
 /** 「여는 곳」 이름 키 — 대시보드 알림 화면이 줄마다 어디로 가는지 보여 준다. null 주소 = 줄 안에서 펼침. */
 export type AdminNotificationDestination =
   | "tasks"
+  | "leave"
+  | "payroll"
+  | "lostFound"
+  | "boardReports"
+  | "settings"
   | "announcements"
   | "maintenance"
   | "orders"
@@ -154,6 +159,12 @@ export function adminNotificationDestination(adminHref: string | null): AdminNot
   if (!adminHref) return "inline";
   const path = adminHref.split("?")[0];
   if (path === "/admin/users/documents") return "documents";
+  // N4 — 2순위 사건(연차 · 급여 · 분실물 · 신고 · 설정)도 「여는 곳」 이름을 따로 보인다.
+  if (path.startsWith("/admin/attendance/leave")) return "leave";
+  if (path.startsWith("/admin/attendance/payroll")) return "payroll";
+  if (path.startsWith("/admin/lost-found")) return "lostFound";
+  if (path.startsWith("/admin/board-reports")) return "boardReports";
+  if (path.startsWith("/admin/settings")) return "settings";
   const area = path.split("/")[2] ?? "";
   switch (area) {
     case "tasks":

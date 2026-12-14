@@ -728,8 +728,9 @@ Create:
 - **설정 · 따라가기 · 줄이기 4표는 `authenticated` 에게 읽기만(SELECT 권한 · `for select` 정책만, 2026-12-10 검사 M4).** 쓰기는 모두 서버 액션
   (`src/actions/notification-settings.ts` — 권한 · 회사 · 본인 확인) → 서비스 롤. 클라이언트가 RLS 만 믿고 직접 쓰는 길은 없다.
   - `notification_scheduled_runs`(N3): RLS 켬 · 정책 없음 · `public` · `anon` · `authenticated` 권한 회수, `service_role` 만 읽기 · 쓰기(크론 라우트 `/api/tasks/reminders` 만 씀). 쓰기는 `onConflict: organization_id,job,run_day`.
-  - `notification_org_settings`: 읽기 = 그 회사 활성 멤버. 저장 = `saveNotificationOrgSetting` · `saveNotificationOrgWideSettings`('*' 줄) — `automation.manage`.
+  - `notification_org_settings`: 읽기 = 그 회사 활성 멤버. 저장 = `saveNotificationOrgWideSettings`('*' 줄, 예전 한 건 저장 `saveNotificationOrgSetting` 은 N4 에서 지움) — `automation.manage`. N4(2026-12-14, 커밋 전): 설정 화면 한 번에 저장 `saveNotificationCompanySettings`(되돌리기 포함)도 `automation.manage` — **잠금(`locked`) 바꾸기 · 잠긴 알림 끄기 · 잠긴 알림 되돌리기는 어드민 단계만**(`orgTier = admin`, 아니면 `forbidden` — 잠김 판정은 회사 줄 잠금이 카탈로그보다 먼저, 되돌리기도 같음). 회사는 세션에서만. RLS · 권한(GRANT)은 그대로(`202612250101` 은 칸 두 개 + 체크만).
   - `notification_preferences` · `notification_follows`: 본인 줄(`user_id = auth.uid()`) + 활성 멤버십 읽기만.
+    N4: 받는 방식 `saveNotificationDeliveryStyle` · 알림마다 `saveNotificationPreference`(잠긴 알림은 `locked`, 손님 · 급한 · 잠긴 알림의 아침 요약은 `invalid`) · 조용한 시간 — 모두 본인 줄만, 세션 없음 · 지원 보기면 `forbidden`.
     따라가기의 「볼 권한」은 RLS 가 아니라 서버 액션(`followNotificationTarget` → `canFollow` + 대상이 세션 회사 것인지)이 등록할 때, 엔진(`planRecipients`)이 보낼 때 다시 본다(24a §3-3).
   - `notification_scopes`: 읽기 = 본인 줄 또는 `automation.manage`. 건물 · 사람이 같은 회사인지 트리거 `notification_scopes_same_org`(L1)가 모든 쓰기에서 확인(23514).
 - `push_subscriptions` · `device_push_tokens`: 본인 줄 읽기 · 지우기(정책은 using · with check 둘 다). **N2 검사(2026-12-11, `202612210102`): authenticated 의 insert · update 권한 회수** — 브라우저가 직접 써서 주소 · 키 검사 · 10개 상한을 건너뛰지 못하게(앱에 직접 쓰는 곳 없음 확인, device_push_tokens 는 RN R3 에서 서버 API 로). N2(2026-12-11) 실제 쓰기는 공용 액션 `src/actions/push-subscriptions.ts`(세션 · 회사 · 지원 보기 아님 확인 → `forbidden`, 회사 · 사람은 세션에서만) → 서비스 롤 — 저장은 `do nothing` 충돌이라 다른 회사 줄을 옮기지 않는다. 로그아웃 정리(`src/lib/push-subscription-device.ts`)는 쿠키의 회사 id + 로그인한 사람 줄만 지운다.

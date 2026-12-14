@@ -60,6 +60,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
           showIntegrations
           showSalesCalendar={canWriteOpsCalendar(session)}
           showProperties={hasOrganizationContext(session)}
+          showNotifications={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
         <div className="stw-split itg">

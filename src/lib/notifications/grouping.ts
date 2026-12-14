@@ -46,6 +46,9 @@ export type NotificationView = {
   staffCallId?: string | null;
   /** 같은 종류인가를 가르는 열쇠(종류 + 사건). 같은 날 · 같은 열쇠가 이어지면 한 줄로 묶는다. */
   groupKey: string;
+  /** 급한 알림(N4) — 사건 id(`notification_acks.id`) · 사건 열쇠(맡기 액션에 넘긴다). 급한 알림이 아니면 없다. */
+  incidentId?: string | null;
+  incidentKey?: string | null;
 };
 
 export type NotificationGroup = {

@@ -82,6 +82,7 @@ export function MobileMemberDetail({
   locale,
   shiftSlot,
   payrollSlot,
+  followSlot,
 }: {
   panel: MemberPanelVM;
   locale: Locale;
@@ -89,6 +90,8 @@ export function MobileMemberDetail({
   shiftSlot?: React.ReactNode;
   /** 「급여 설정」 구역(`wages.manage` 가 있을 때만 서버가 그려 넘긴다 — docs/product/39 §3-A). */
   payrollSlot?: React.ReactNode;
+  /** N4 「따라가기」 버튼(따라갈 수 있을 때만 서버가 그려 넘긴다). */
+  followSlot?: React.ReactNode;
 }) {
   const router = useRouter();
   const dict = getDictionary(locale);
@@ -193,6 +196,7 @@ export function MobileMemberDetail({
           </h1>
           <span>{tierName}</span>
         </div>
+        {followSlot}
       </div>
       {/* 알림 줄 자리는 늘 두고 글만 채운다(화면 읽기가 새 글을 놓치지 않게 — 빈 동안은 CSS 로 자리 없음). */}
       <p className="muw-stale" role="status" data-empty={tierChange.staleText ? undefined : ""}>

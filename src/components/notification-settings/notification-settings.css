@@ -1,0 +1,191 @@
+/* 알림 설정(N4, 2026-12-14) — 모바일 `/mobile/settings/notifications` · 대시보드 `/admin/settings/notifications` 공용.
+   흰 바탕 · 카드 테두리 없음 · 세로 구분선 없음 · 선택은 옅은 보라 바탕만(왼쪽 막대 없음) · 구분선은 공용 0.5px #E4E3E9.
+   보라 var(--primary) · 회색 글자 #6b6878(4.5:1) · 빨강 #c5282e. 문서 docs/planning/24 §8 N4. 움직임 줄이기면 끈다. */
+
+.ns { color: #16141f; font-size: 14px; }
+.ns .num { font-variant-numeric: tabular-nums; }
+.ns :is(a, button, input, select):focus-visible, .ns-sheet :is(a, button, input, select):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ── 화면 틀 ── */
+.ns-m { display: flex; flex-direction: column; gap: 18px; padding-bottom: 24px; }
+.ns-m > h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+.ns-cols { display: flex; flex-direction: column; gap: 30px; }
+/* 폴드: 가운데 읽기 칸 · 태블릿: 회사 칸이 있으면 두 칸(내 알림 | 회사 알림). */
+@media (min-width: 600px) {
+  .ns-m { width: 100%; max-width: 640px; margin: 0 auto; }
+}
+@media (min-width: 1000px) and (min-height: 600px) {
+  .ns-m.has-company { max-width: 1120px; }
+  .ns-m.has-company .ns-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+}
+
+.ns-sec { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.ns-sec > header h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
+.ns-sec > header p { margin: 4px 0 0; font-size: 13px; color: #6b6878; line-height: 1.5; }
+.ns-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ns-block > h3 { margin: 0 0 0 2px; font-size: 13px; font-weight: 600; color: #6b6878; }
+.ns-hint { margin: 0 2px; font-size: 13px; color: #6b6878; line-height: 1.5; }
+
+/* ── 큰 선택(라디오 3개) ── */
+.ns-choices { display: flex; flex-direction: column; }
+.ns-choice { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start; padding: 13px 12px; border-radius: 14px; cursor: pointer; transition: background 150ms ease; }
+.ns-choice + .ns-choice::before { content: ""; position: absolute; top: 0; left: 46px; right: 12px; height: 0.5px; background: #e4e3e9; }
+.ns-choice:hover { background: #f7f6fa; }
+.ns-choice.is-on { background: #f3effd; }
+.ns-choice.is-on::before, .ns-choice.is-on + .ns-choice::before { opacity: 0; }
+.ns-choice input { position: absolute; opacity: 0; pointer-events: none; }
+.ns-choice:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ns-radio { width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #b9b6c4; display: grid; place-items: center; transition: box-shadow 160ms ease; }
+.ns-radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); transform: scale(0.4); opacity: 0; transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms ease; }
+.ns-choice.is-on .ns-radio { box-shadow: inset 0 0 0 1.5px var(--primary); }
+.ns-choice.is-on .ns-radio::after { transform: scale(1); opacity: 1; }
+.ns-choice__t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ns-choice__t b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.ns-choice__t span { font-size: 13px; color: #6b6878; line-height: 1.45; overflow-wrap: anywhere; }
+.ns-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #f3effd; color: #5a30cf; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ns-tag.is-grey { background: #f4f4f7; color: #3a3746; }
+
+/* ── 줄(값 · 열기) ── */
+.ns-rows { display: flex; flex-direction: column; }
+.ns-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 12px; border: 0; border-radius: 14px; background: transparent; font: inherit; color: inherit; text-align: left; text-decoration: none; transition: background 150ms ease; }
+button.ns-row, a.ns-row { cursor: pointer; }
+.ns-row + .ns-row::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 0.5px; background: #e4e3e9; }
+@media (hover: hover) { button.ns-row:hover, a.ns-row:hover { background: #f7f6fa; } }
+.ns-row.is-on { background: #f3effd; }
+.ns-row.is-on::before, .ns-row.is-on + .ns-row::before { opacity: 0; }
+.ns-row__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ns-row__t b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.ns-row__t span { font-size: 13px; color: #6b6878; line-height: 1.45; overflow-wrap: anywhere; }
+.ns-row__v { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #3a3746; text-align: right; overflow-wrap: anywhere; }
+.ns-row__v svg { width: 16px; height: 16px; color: #8d8a99; flex: none; }
+.ns-row__v.is-quiet { color: #6b6878; font-weight: 500; }
+.ns-counts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.ns-count { padding: 2px 8px; border-radius: 999px; background: #f4f4f7; color: #3a3746; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ns-count.is-urgent { background: #fdf1f1; color: #b3232a; }
+
+/* 항상 받는 알림 — 칩 대신 단순 목록 */
+.ns-plain { margin: 0; padding: 0 12px; list-style: none; }
+.ns-plain li { position: relative; padding: 10px 0; font-size: 14px; overflow-wrap: anywhere; }
+.ns-plain li + li::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 0.5px; background: #e4e3e9; }
+
+/* ── 입력 ── */
+.ns-times { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; padding: 4px 12px 8px; }
+.ns-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ns-field > span { font-size: 13px; font-weight: 600; color: #3a3746; }
+.ns-input { min-height: 44px; min-width: 0; padding: 0 12px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; font-size: 15px; color: #16141f; font-variant-numeric: tabular-nums; }
+/* 「오전 09:00」 · 「午前 09:00」 · 「09:00 AM」 + 기기 시계 표시가 글자 크기 1.35배에서도 안 잘리게 — 글자 크기를 따라 넓어진다. */
+.ns-input[type="time"] { width: auto; min-width: 10em; }
+.ns-input.is-min { width: 88px; text-align: right; }
+.ns-input[aria-invalid="true"] { background: #fdf1f1; box-shadow: inset 0 0 0 1.5px #c5282e; }
+.ns-err { margin: 0; font-size: 13px; color: #c5282e; }
+.ns-min { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: #3a3746; }
+
+.ns-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ns-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 0; max-width: 100%; padding: 0 16px; border: 0; border-radius: 12px; background: #f4f4f7; font: inherit; font-size: 14px; font-weight: 600; color: #3a3746; text-align: center; text-wrap: balance; cursor: pointer; transition: background 150ms ease, opacity 150ms ease; }
+.ns-btn:hover { background: #ececf1; }
+.ns-btn.is-pri { background: var(--primary); color: #fff; }
+.ns-btn.is-pri:hover { background: var(--primary-hover, var(--primary)); }
+.ns-btn.is-quiet { min-height: 36px; padding: 0 8px; background: transparent; color: #5a30cf; }
+.ns-btn.is-quiet:hover { background: #f3effd; }
+.ns-btn.is-danger { background: #fdf1f1; color: #c5282e; }
+.ns-btn:disabled, .ns-btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+
+/* 스위치 */
+.ns-switch { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.ns-switch__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ns-switch__t b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.ns-switch__t span { font-size: 13px; color: #6b6878; line-height: 1.45; overflow-wrap: anywhere; }
+.ns-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.ns-track { position: relative; width: 46px; height: 28px; border-radius: 999px; background: #d9d7e0; transition: background 180ms ease; }
+.ns-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(22, 20, 31, 0.2); transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1); }
+.ns-switch input:checked + .ns-track { background: var(--primary); }
+.ns-switch input:checked + .ns-track::after { transform: translateX(18px); }
+.ns-switch input:focus-visible + .ns-track { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ns-switch input:disabled + .ns-track { opacity: 0.5; }
+.ns-switch:has(input:disabled) { cursor: default; }
+
+/* ── 회사 알림 ── */
+.ns-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 14px; border-radius: 14px; background: #f4f4f7; font-size: 13px; color: #3a3746; }
+.ns-banner b { font-weight: 600; color: #16141f; }
+.ns-banner.is-changed { background: #f3effd; }
+
+/* 사건 하나(편집 칸) */
+.ns-events { display: flex; flex-direction: column; }
+.ns-event { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 16px 2px; }
+.ns-event + .ns-event::before { content: ""; position: absolute; top: 0; left: 2px; right: 2px; height: 0.5px; background: #e4e3e9; }
+.ns-event__hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ns-event__hd b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.ns-event__hd .ns-btn.is-quiet { margin-left: auto; }
+.ns-event__who { margin: 0; font-size: 13px; color: #6b6878; line-height: 1.45; overflow-wrap: anywhere; }
+.ns-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.ns-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13px; color: #3a3746; line-height: 1.45; }
+.ns-steps li > i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #f4f4f7; color: #3a3746; font-style: normal; font-size: 12px; font-weight: 700; }
+.ns-steps li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; overflow-wrap: anywhere; }
+.ns-mute { font-size: 13px; color: #6b6878; }
+
+/* 개인 「알림마다 정하기」 */
+.ns-pgroup { display: flex; flex-direction: column; gap: 2px; }
+.ns-pgroup + .ns-pgroup { margin-top: 14px; }
+.ns-pgroup > h4 { margin: 0 2px 4px; font-size: 13px; font-weight: 600; color: #6b6878; }
+.ns-pevent { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 4px; }
+.ns-pevent + .ns-pevent::before { content: ""; position: absolute; top: 0; left: 2px; right: 2px; height: 0.5px; background: #e4e3e9; }
+.ns-pevent > b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; flex: 1 1 140px; }
+/* 좁은 폭(en 390 「Morning summary」)에서 칸 글자가 끝에 붙지 않게 — 칸 안 줄바꿈 허용 · 안쪽 여백 유지. */
+.ns-pevent .seg { display: flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.ns-pevent .seg > button { flex: 1 1 0; min-width: 0; height: auto; min-height: 32px; padding: 6px 10px; line-height: 1.2; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+
+/* 저장 막대(PC) · 시트 아래 */
+.ns-savebar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; margin-top: 8px; border-radius: 14px; background: #16141f; color: #fff; animation: ns-rise 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.ns-savebar > span { flex: 1 1 160px; font-size: 14px; font-weight: 600; }
+.ns-savebar .ns-btn { min-height: 40px; }
+.ns-savebar .ns-btn:not(.is-pri) { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.ns-savebar .ns-btn.is-pri { background: #fff; color: #16141f; }
+
+/* 시트 안 */
+.ns-sheet { display: flex; flex-direction: column; gap: 6px; padding: 4px 20px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; max-height: min(78dvh, 720px); scrollbar-width: none; }
+.ns-sheet::-webkit-scrollbar { display: none; }
+.ns-sheet > header { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; }
+.ns-sheet > header h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.ns-sheet > header p { margin: 0; font-size: 13px; color: #6b6878; line-height: 1.5; }
+.ns-sheet__foot { position: sticky; bottom: calc(-20px - env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0 calc(4px + env(safe-area-inset-bottom)); margin-top: 6px; background: var(--surface, #fff); box-shadow: 0 -0.5px 0 #e4e3e9; }
+.ns-sheet__foot > span { flex: 1 1 140px; font-size: 13px; font-weight: 600; color: #3a3746; }
+.ns-sheet__foot .ns-btn.is-pri { flex: 0 1 auto; min-width: 120px; }
+
+/* 확인 창(가운데) */
+.ns-scrim { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(22, 20, 31, 0.42); animation: ns-fade 160ms ease; }
+.ns-dialog { width: min(400px, 100%); padding: 22px 20px 18px; border-radius: 20px; background: #fff; display: flex; flex-direction: column; gap: 10px; animation: ns-pop 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.ns-dialog h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.ns-dialog p { margin: 0; font-size: 14px; color: #3a3746; line-height: 1.5; }
+.ns-dialog .ns-actions { justify-content: flex-end; margin-top: 8px; }
+
+/* 토스트 — 게시판 토스트와 같은 모양 */
+.ns-toast { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; gap: 14px; width: fit-content; max-width: min(440px, calc(100% - 32px)); margin: 0 auto; padding: 12px 16px; border-radius: 14px; background: #16141f; color: #fff; font-size: 14px; font-weight: 500; animation: ns-rise 200ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.ns-toast.is-undo { padding-right: 6px; }
+.ns-toast > span { min-width: 0; overflow-wrap: anywhere; }
+.ns-toast__act { min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: #c9b8ff; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ns-toast.is-error { background: #8e1d22; }
+.ns-admin-toast .ns-toast { bottom: 28px; }
+
+/* ── 대시보드 ── */
+.ns-admin-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); gap: 40px; align-items: start; }
+.ns-admin-cols > aside { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-height: calc(100dvh - 120px); overflow-y: auto; padding: 4px 4px 0; }
+.ns-admin-cols > aside > header h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.ns-admin-cols > aside > header p { margin: 4px 0 0; font-size: 13px; color: #6b6878; line-height: 1.5; }
+.ns-admin-empty { margin: 0; padding: 28px 4px; font-size: 14px; color: #6b6878; }
+.ns-admin-left { display: flex; flex-direction: column; gap: 36px; min-width: 0; max-width: 680px; }
+
+@keyframes ns-rise { from { transform: translateY(8px); opacity: 0; } }
+@keyframes ns-fade { from { opacity: 0; } }
+@keyframes ns-pop { from { transform: scale(0.96); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ns *, .ns-sheet *, .ns-savebar, .ns-scrim, .ns-dialog, .ns-toast { animation: none !important; transition: none !important; }
+}
+
+/* 대시보드 「알림마다 정하기」 — 그 자리에서 펼침 */
+.ns-detail-inline { margin-top: 12px; padding: 4px 16px 16px; border-radius: 14px; background: var(--surface-muted, #f6f5f9); }
+.ns-admin-only { max-width: 640px; }
+/* 「이 기기」 — 푸시를 못 쓰는 기기(앱 · 키 없음 · 브라우저 미지원)는 줄이 안 그려져서 제목도 숨긴다. */
+.ns-device:has(> h3:only-child) { display: none; }
+/* 대시보드 `.adm .seg` 기본 여백(22px 0 20px)이 편집 칸 간격을 벌려서 0 으로 — 간격은 .ns-event gap 이 맡는다. */
+.adm .ns .seg { margin: 0; }

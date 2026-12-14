@@ -239,3 +239,194 @@
 .nfw-push__t small { font-size: 12px; color: var(--nfw-faint); }
 .nfw-push__t .nfw-push__err { color: var(--nfw-red); }
 .nfw-pop .nfw-push { padding: 0 8px 0 16px; border-top: 0.5px solid var(--separator); }
+
+/* ══ N4 (2026-12-14, 4차 시안 6 · 7) — 줄은 두 줄까지: 1줄 = [긴급] 제목 … 시각(오른쪽), 2줄 = 상태 · 대상 · 어디서. ══ */
+.nfw-l1 { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; }
+/* 제목은 2줄까지(좁은 분할 칸 · 긴 en/ja 제목), 시각은 첫 줄 기준선에 붙는다. 2줄 = 상태 · 대상은 한 줄 말줄임 그대로. */
+.nfw-l1 .nfw-t { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.nfw-l1 .nfw-m { margin-top: 0; flex: none; white-space: nowrap; }
+.nfw-tx > .nfw-o { width: 100%; }
+/* 「긴급」 — 빨간 점 + 글자(#c4364b, 흰 바탕 대비 5.3:1). 색만으로 뜻을 전하지 않는다. */
+.nfw-urg { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #c4364b; }
+.nfw-urg__dot { width: 6px; height: 6px; border-radius: 50%; background: #c4364b; }
+.nfw .nfw-urg { font-size: 13px; }
+
+/* 머리 — 「모두 읽음」은 조용한 글자 버튼 · 톱니 → 설정. */
+.nfw-gear { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; color: var(--nfw-soft); transition: transform 140ms var(--nfw-ease); }
+.nfw-gear:active, .nfw-tbtn:active { transform: scale(.97); }
+.nfw-gear:focus-visible { outline: 2px solid var(--nfw-pri); outline-offset: 2px; }
+.nfw-pop .nfw-gear { width: 36px; height: 36px; }
+
+/* 「이게 뭐예요?」 안내 한 줄. */
+.nfw-intro { margin: -6px 0 0; font-size: 13px; line-height: 1.45; color: var(--nfw-faint); }
+.nfw-intro b { font-weight: 600; color: var(--nfw-ink2); margin-right: 4px; }
+.nfw .nfw-intro { font-size: 14px; }
+
+/* 따라가는 것 목록 — 줄마다 「그만」. */
+.nfw-fl { display: flex; flex-direction: column; }
+.nfw-fl__row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 0; border-top: 0.5px solid var(--nfw-hair); }
+.nfw-fl__row:first-child { border-top-color: transparent; }
+.nfw-fl__tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+.nfw-fl__tx b { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nfw-fl__tx span { font-size: 14px; color: var(--nfw-ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nfw-fl__tx small { font-size: 12px; color: var(--nfw-faint); }
+.nfw-fl__stop { flex: none; min-height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 15px; font-weight: 600; color: var(--nfw-soft); cursor: pointer; border-radius: 12px; transition: transform 140ms var(--nfw-ease); }
+.nfw-fl__stop:active { transform: scale(.97); }
+.nfw-fl__stop:disabled { opacity: .45; }
+
+/* ══ N4 급한 알림 시트(4차 시안 6) — 공용 BottomSheet 안. 큰 버튼 하나 · 작은 남은 시간 · 「자세히」. ══ */
+.nfu {
+  --nfw-ink: #16141f; --nfw-ink2: #4c4958; --nfw-soft: #6b6878; --nfw-faint: var(--text-3); --nfw-pri: #7a52e6; --nfw-pri-ink: #5a30cf;
+  --nfw-ease: cubic-bezier(.23, 1, .32, 1);
+  display: flex; flex-direction: column; gap: 10px; padding: 4px 20px calc(20px + env(safe-area-inset-bottom)); color: var(--nfw-ink);
+}
+.nfu-tag { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: #c4364b; }
+.nfu-t { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; letter-spacing: -0.02em; }
+.nfu-o { margin: -4px 0 0; font-size: 15px; color: var(--nfw-ink2); }
+.nfu-note { margin: 4px 0 0; font-size: 15px; line-height: 1.45; color: var(--nfw-ink2); }
+.nfu-claim {
+  margin-top: 10px; height: 54px; border: 0; border-radius: 16px; background: var(--nfw-pri); color: #fff; font-size: 17px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: transform 160ms var(--nfw-ease), opacity 160ms ease;
+}
+.nfu-claim:active { transform: scale(.97); }
+.nfu-claim:disabled { opacity: .8; cursor: default; }
+.nfu-claim:focus-visible, .nfu-open:focus-visible, .nfu-more__btn:focus-visible { outline: 2px solid var(--nfw-pri); outline-offset: 2px; }
+.nfu-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; animation: nfu-spin 700ms linear infinite; }
+@keyframes nfu-spin { to { transform: rotate(360deg); } }
+.nfu-err { margin: 0; font-size: 14px; color: #c4364b; }
+/* 남은 시간 — 숫자 폭 고정(tabular-nums)이라 1초마다 글자가 흔들리지 않는다. */
+.nfu-count { margin: 0; text-align: center; font-size: 13px; color: var(--nfw-soft); font-variant-numeric: tabular-nums; }
+.nfu-done { margin-top: 6px; display: flex; align-items: flex-start; gap: 12px; }
+.nfu-done div { display: flex; flex-direction: column; gap: 2px; }
+.nfu-done b { font-size: 17px; font-weight: 700; }
+.nfu-done span { font-size: 15px; color: var(--nfw-ink2); }
+.nfu-check { flex: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #e7f6ec; color: #1f7a3d; }
+/* 체크 그리기 0.35s — 서버가 맡음을 확인한 뒤에만(`data-draw`). */
+.nfu-check[data-draw] path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: nfu-draw 350ms var(--nfw-ease) forwards; }
+@keyframes nfu-draw { to { stroke-dashoffset: 0; } }
+.nfu-open {
+  margin-top: 8px; height: 50px; border: 0; border-radius: 16px; background: var(--nfw-field, #f4f4f7); color: var(--nfw-pri-ink); font-size: 16px; font-weight: 600;
+  cursor: pointer; transition: transform 160ms var(--nfw-ease);
+}
+.nfu-open:active { transform: scale(.97); }
+.nfu-more { margin-top: 2px; }
+.nfu-more__btn {
+  min-height: 44px; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 600;
+  color: var(--nfw-soft); cursor: pointer;
+}
+/* 화살표 90° 0.2s · 내용은 투명도 + 4px(높이는 움직이지 않는다). */
+.nfu-more__btn svg { transition: transform 200ms var(--nfw-ease); }
+.nfu-more__btn[aria-expanded="true"] svg { transform: rotate(90deg); }
+.nfu-dl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.nfu-dl[data-open] { animation: nfu-reveal 200ms var(--nfw-ease); }
+@keyframes nfu-reveal { from { opacity: 0; transform: translateY(-4px); } }
+.nfu-dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.nfu-dl dt { color: var(--nfw-soft); }
+.nfu-dl dd { margin: 0; text-align: right; color: var(--nfw-ink); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .nfu * { transition: none !important; }
+  .nfu-check[data-draw] path { animation: none; stroke-dashoffset: 0; }
+  .nfu-dl[data-open] { animation: nfu-fade 150ms ease; }
+  .nfu-spin { animation-duration: 1400ms; }
+}
+@keyframes nfu-fade { from { opacity: 0; } }
+
+/* ── N4 푸시 켜기 안내(4차 시안 9) — 폰 시트 · PC 종 아래 카드 · 막힘 ───────────────────────── */
+.nfw-pin {
+  --nfw-ink: #16141f; --nfw-ink2: #4c4958; --nfw-soft: #6b6878; --nfw-pri: #7a52e6; --nfw-pri-ink: #5a30cf; --nfw-pri-soft: #f1ecfd;
+  --nfw-ease: cubic-bezier(.23, 1, .32, 1);
+  display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 18px; background: var(--nfw-pri-soft); }
+.nfw-pin[data-kind="sheet"] { background: transparent; padding: 4px 20px calc(20px + env(safe-area-inset-bottom)); gap: 10px; }
+.nfw-pin[data-kind="blocked"] { background: #f4f4f7; }
+.nfw-pop .nfw-pin { margin: 8px 12px; }
+.nfw-pin__t { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--nfw-ink); }
+.nfw-pin[data-kind="sheet"] .nfw-pin__t { font-size: 19px; }
+.nfw-pin__b { margin: 0; font-size: 13px; line-height: 1.5; color: var(--nfw-ink2); }
+.nfw-pin__always { margin: 0; font-size: 12px; line-height: 1.5; color: var(--nfw-soft); }
+.nfw-pin__acts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.nfw-pin__on { flex: 1; min-height: 44px; border-radius: 14px; background: var(--nfw-pri); color: #fff; font-size: 15px; font-weight: 600; transition: transform 140ms var(--nfw-ease); }
+.nfw-pin__on:active { transform: scale(.97); }
+.nfw-pin__on:disabled { opacity: .55; }
+.nfw-pin__on:focus-visible, .nfw-pin__rest:focus-visible { outline: 2px solid var(--nfw-pri); outline-offset: 2px; }
+.nfw-pin__rest { align-self: flex-start; font-size: 12px; color: var(--nfw-pri-ink); text-decoration: underline; text-underline-offset: 2px; }
+.nfw-pin__how { align-self: flex-start; padding-inline: 0; }
+.nfw-pin__steps { animation: nfu-reveal 200ms var(--nfw-ease); }
+@media (prefers-reduced-motion: reduce) { .nfw-pin__on { transition: none; } .nfw-pin__steps { animation: nfu-fade 150ms ease; } }
+
+/* ── N4 따라가기 버튼 · 토스트(4차 시안 10) — 상세 오른쪽 위. 켜짐은 옅은 보라 바탕(왼쪽 막대 없음). ─────────────── */
+.nfw-follow {
+  position: relative; flex: none; margin-left: auto; min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #f4f4f7; color: #4c4958;
+  font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  transition: transform 140ms cubic-bezier(.23, 1, .32, 1), background-color 160ms ease, color 160ms ease;
+}
+/* 손가락 칸 44px — 보이는 알약은 36px, 위아래로 4px 씩 넓힌다. */
+.nfw-follow::after { content: ""; position: absolute; inset: -4px 0; }
+.nfw-follow[data-on] { background: #f1ecfd; color: #5a30cf; }
+.nfw-follow:active { transform: scale(.97); }
+.nfw-follow:disabled { opacity: .7; cursor: default; }
+.nfw-follow:focus-visible { outline: 2px solid #7a52e6; outline-offset: 2px; }
+.nfw-follow__spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: nfu-spin 700ms linear infinite; }
+.nfw-ftoast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 95; width: fit-content; max-width: calc(100% - 32px);
+  margin: 0 auto; display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 14px; background: #16141f; color: #fff;
+  font-size: 14px; animation: nfw-ftoast-in 200ms cubic-bezier(.23, 1, .32, 1) both;
+}
+.nfw-ftoast[data-surface="admin"] { left: auto; right: 24px; bottom: 24px; margin: 0; animation-name: nfw-ftoast-side; }
+.nfw-ftoast__act { min-height: 44px; margin: -12px -8px; padding: 0 8px; border: 0; background: transparent; color: #c9b8ff; font: inherit; font-weight: 600; cursor: pointer; }
+@keyframes nfw-ftoast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes nfw-ftoast-side { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .nfw-follow { transition: none; }
+  .nfw-ftoast, .nfw-ftoast[data-surface="admin"] { animation: nfu-fade 150ms ease both; }
+}
+
+/* ── N4 PC 토스트(4차 시안 8) — 오른쪽 아래 380px, 새 것이 아래 · 쌓이면 위로. 긴급은 맡기 · 자세히 + 남은 시간, 일반은 5초. ── */
+.nfw-tsts {
+  position: fixed; right: 24px; bottom: 24px; z-index: 96; width: 380px; max-width: calc(100vw - 48px);
+  display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+}
+.nfw-tst {
+  pointer-events: auto; position: relative; display: flex; align-items: flex-start; gap: 4px; padding: 14px 8px 14px 16px;
+  border-radius: 16px; background: #fff; color: #16141f; font-size: 14px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .06), 0 12px 32px rgba(20, 16, 40, .16);
+  animation: nfw-tst-in 180ms cubic-bezier(.23, 1, .32, 1) both;
+}
+/* 긴급이 떠 있으면 일반은 물러난다 — 투명도 대신 글자색 · 그림자만 낮춰 대비(4.5:1)는 지킨다. */
+.nfw-tst[data-dim] { color: #4a4757; box-shadow: 0 1px 3px rgba(0, 0, 0, .05), 0 6px 18px rgba(20, 16, 40, .08); }
+.nfw-tst__body, .nfw-tst__in { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+.nfw-tst__body { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.nfw-tst__body:focus-visible, .nfw-tst__x:focus-visible, .nfw-tst__claim:focus-visible, .nfw-tst__more:focus-visible {
+  outline: 2px solid #7a52e6; outline-offset: 2px;
+}
+.nfw-tst__l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nfw-tst__t { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nfw-tst__l1 time { margin-left: auto; flex: none; font-size: 13px; color: #6b6878; font-variant-numeric: tabular-nums; }
+.nfw-tst__o { margin-top: 4px; font-size: 15px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.nfw-tst__w { display: block; margin-top: 6px; font-size: 16px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.nfw-tst__a { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.nfw-tst__claim {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 18px; border: 0; border-radius: 12px;
+  background: #7a52e6; color: #fff; font: inherit; font-weight: 700; cursor: pointer; transition: transform 160ms ease-out, background-color 160ms ease;
+}
+.nfw-tst__claim:hover { background: #6a42d8; }
+.nfw-tst__claim:active { transform: scale(.97); }
+.nfw-tst__claim:disabled { cursor: default; background: #8f6dea; }
+.nfw-tst__more {
+  min-height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: #f3f2f7; color: #16141f; font: inherit; font-weight: 600; cursor: pointer;
+  transition: transform 160ms ease-out;
+}
+.nfw-tst__more:active { transform: scale(.97); }
+.nfw-tst__nx { margin: 10px 0 0; font-size: 13px; color: #4a4757; font-variant-numeric: tabular-nums; }
+.nfw-tst__err { margin: 8px 0 0; font-size: 13px; color: #c4364b; }
+.nfw-tst__ok { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-weight: 600; color: #2f7a4a; animation: nfu-fade 150ms ease both; }
+.nfw-tst__x {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-top: -6px; border: 0; border-radius: 10px;
+  background: transparent; color: #6b6878; cursor: pointer;
+}
+.nfw-tst__x:hover { background: #f3f2f7; color: #16141f; }
+@keyframes nfw-tst-in { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .nfw-tst { animation: nfu-fade 150ms ease both; }
+  .nfw-tst__claim, .nfw-tst__more { transition: none; }
+  .nfw-tst__claim:active, .nfw-tst__more:active { transform: none; }
+}

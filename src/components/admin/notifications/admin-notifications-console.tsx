@@ -7,12 +7,22 @@ import { markAllNotificationsReadWithUndo, markNotificationsAsRead, markNotifica
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { AdminUndoToast } from "@/components/admin/shared/admin-undo-toast";
+import { FollowingList } from "@/components/notifications/following-list";
 import { NotificationRowBody, rowLabelIds } from "@/components/notifications/notification-row";
+import { UrgentIncidentSheet, type UrgentCopy } from "@/components/notifications/urgent-incident-sheet";
 import { requestStaffCallReopen } from "@/lib/checkin/staff-call-events";
 import type { Dictionary } from "@/lib/i18n";
 import type { AdminNotificationDestination } from "@/lib/notifications/admin-href";
-import type { AdminNotificationView } from "@/lib/notifications/admin-views";
+import type { AdminFeatureCount, AdminNotificationView } from "@/lib/notifications/admin-views";
+import type { FollowView } from "@/lib/notifications/follow-views";
 import type { NotificationCategory } from "@/lib/notifications/grouping";
+import {
+  fillTemplate as fill,
+  incidentRowStatus,
+  isUrgentView,
+  type IncidentSnapshot,
+  type ListTab,
+} from "@/lib/notifications/urgent";
 import "./admin-notifications.css";
 
 /**
@@ -24,9 +34,6 @@ export type AdminNotificationsCopy = Dictionary["admin"]["notificationsPage"] & 
   typeLabels: Record<NotificationCategory, string>;
   unreadDot: string;
 };
-
-const fill = (template: string, values: Record<string, string | number>) =>
-  Object.entries(values).reduce((text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);
 
 function destinationLabel(copy: AdminNotificationsCopy, destination: AdminNotificationDestination): string {
   switch (destination) {
@@ -44,6 +51,16 @@ function destinationLabel(copy: AdminNotificationsCopy, destination: AdminNotifi
       return copy.destUsers;
     case "documents":
       return copy.destDocuments;
+    case "leave":
+      return copy.destLeave;
+    case "payroll":
+      return copy.destPayroll;
+    case "lostFound":
+      return copy.destLostFound;
+    case "boardReports":
+      return copy.destBoardReports;
+    case "settings":
+      return copy.destSettings;
     case "checkin":
       return copy.destCheckin;
     case "other":
@@ -53,26 +70,42 @@ function destinationLabel(copy: AdminNotificationsCopy, destination: AdminNotifi
   }
 }
 
+const SETTINGS_HREF = "/admin/settings/notifications";
+
 export function AdminNotificationsConsole({
   copy,
+  n4,
   items,
+  incidents,
+  follows,
+  features,
+  viewerName,
+  timeZone,
   unreadTotal,
-  filter,
+  tab,
+  tabCounts,
   type,
   focusId,
-  extraId,
   focusMissing,
   limit,
   loadError,
 }: {
   copy: AdminNotificationsCopy;
+  /** 급한 알림 · 따라가기 글(모바일과 같은 `w.n4`). */
+  n4: UrgentCopy;
   items: AdminNotificationView[];
+  incidents: Record<string, IncidentSnapshot>;
+  follows: FollowView[];
+  features: AdminFeatureCount[];
+  viewerName: string;
+  /** 회사 시간대 — 긴급 시트의 맡은 시각. */
+  timeZone: string;
   unreadTotal: number;
-  filter: "unread" | "all";
+  tab: ListTab;
+  /** 탭 옆 안 읽음 개수(서버가 거르기 전 목록에서 셈). */
+  tabCounts: { all: number; urgent: number };
   type: NotificationCategory | null;
   focusId: string | null;
-  /** `?id=` 때문에 거르기 밖에서 붙은 줄 — 개수에 넣지 않는다. */
-  extraId: string | null;
   focusMissing: boolean;
   limit: number | null;
   loadError: boolean;
@@ -87,6 +120,7 @@ export function AdminNotificationsConsole({
   const [undoPending, setUndoPending] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [urgentOpen, setUrgentOpen] = useState<AdminNotificationView | null>(null);
 
   const rows = useMemo(
     () => items.map((item) => (readOverride.has(item.id) ? { ...item, unread: !readOverride.get(item.id) } : item)),
@@ -104,16 +138,28 @@ export function AdminNotificationsConsole({
   }, [items, readOverride]);
   // 「모두 읽음」 버튼은 종류와 관계없이 내 안 읽은 알림 전체를 본다.
   const unreadCount = Math.max(0, unreadTotal + overrideDelta);
-  // 보이는 개수 — 종류로 거르면 그 종류 줄에서 센다. `?id=` 로 붙은 줄은 빼고 센다.
-  const counted = extraId ? rows.filter((row) => row.id !== extraId) : rows;
-  const shownUnread = type ? counted.filter((row) => row.unread).length : unreadCount;
+  // 탭 개수에도 낙관적 읽음을 얹는다(읽은 줄은 바로 빠진다).
+  const shownCounts = {
+    all: Math.max(0, tabCounts.all + overrideDelta),
+    urgent: Math.max(
+      0,
+      tabCounts.urgent +
+        items.reduce((delta, item) => {
+          const forced = readOverride.get(item.id);
+          if (forced === undefined || !isUrgentView(item)) return delta;
+          if (forced && item.unread) return delta - 1;
+          if (!forced && !item.unread) return delta + 1;
+          return delta;
+        }, 0),
+    ),
+  };
 
-  const hrefWith = (next: { filter?: "unread" | "all"; type?: NotificationCategory | null }) => {
+  const hrefWith = (next: { tab?: ListTab; type?: NotificationCategory | null }) => {
     const params = new URLSearchParams();
-    const f = next.filter ?? filter;
+    const nextTab = next.tab ?? tab;
     const t = next.type === undefined ? type : next.type;
-    if (f === "unread") params.set("filter", "unread");
-    if (t) params.set("type", t);
+    if (nextTab !== "all") params.set("tab", nextTab);
+    if (t && nextTab !== "following") params.set("type", t);
     const query = params.toString();
     return query ? `${pathname}?${query}` : pathname;
   };
@@ -189,38 +235,60 @@ export function AdminNotificationsConsole({
 
   const empty = (() => {
     if (type) return { title: copy.emptyType, body: null };
-    if (filter === "unread") return { title: copy.emptyUnread, body: copy.emptyUnreadBody };
+    if (tab === "urgent") return { title: n4.urgentEmpty, body: n4.urgentEmptyBody };
     return { title: copy.emptyAll, body: copy.emptyAllBody };
   })();
+
+  const rowStatus = (item: AdminNotificationView): string | null => {
+    const status = incidentRowStatus(item.incidentId ? incidents[item.incidentId] : null);
+    if (!status) return null;
+    return status.key === "takenBy" ? fill(n4.takenBy, { name: status.name }) : n4[status.key];
+  };
+  const tabLabel = (label: string, n: number) => (n > 0 ? `${label} ${n}` : label);
 
   let dotIndex = 0;
 
   return (
     <div className="anp nfw" data-reading={reading ? "" : undefined}>
-      <div className="anp-bar">
-        <AdminSectionTabs
-          ariaLabel={copy.filterAria}
-          currentId={filter}
-          tabs={[
-            { id: "unread", href: hrefWith({ filter: "unread" }), label: copy.filterUnread },
-            { id: "all", href: hrefWith({ filter: "all" }), label: copy.filterAll },
-          ]}
-        />
-        <div className="anp-bar__type">
-          <AdmDropdown
-            ariaLabel={copy.typeAria}
-            onChange={(value) => router.replace(hrefWith({ type: value === "all" ? null : (value as NotificationCategory) }))}
-            options={typeOptions}
-            size="sm"
-            value={type ?? "all"}
-          />
-        </div>
-        <p aria-live="polite" className="anp-bar__count">
-          {filter === "unread" ? fill(copy.countUnread, { n: shownUnread }) : fill(copy.countAll, { n: counted.length })}
-        </p>
-        <button className="anp-bar__all" disabled={unreadCount === 0 || reading || loadError} onClick={markAll} type="button">
+      <div className="anp-head">
+        <button className="anp-quiet" disabled={unreadCount === 0 || reading || loadError} onClick={markAll} type="button">
           {copy.markAll}
         </button>
+        <Link aria-label={copy.settingsAria} className="anp-gear" href={SETTINGS_HREF}>
+          <svg aria-hidden="true" fill="none" height="18" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24" width="18">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        </Link>
+      </div>
+      {tab === "following" ? null : (
+        <p className="anp-intro">
+          <b>{n4.introQ}</b> {n4.introA}
+        </p>
+      )}
+      <div className="anp-cols">
+      <div className="anp-main">
+      <div className="anp-bar">
+        <AdminSectionTabs
+          ariaLabel={n4.tabsLabel}
+          currentId={tab}
+          tabs={[
+            { id: "all", href: hrefWith({ tab: "all" }), label: tabLabel(copy.tabAll, shownCounts.all) },
+            { id: "urgent", href: hrefWith({ tab: "urgent" }), label: tabLabel(copy.tabUrgent, shownCounts.urgent) },
+            { id: "following", href: hrefWith({ tab: "following" }), label: copy.tabFollowing },
+          ]}
+        />
+        {tab === "following" ? null : (
+          <div className="anp-bar__type">
+            <AdmDropdown
+              ariaLabel={copy.typeAria}
+              onChange={(value) => router.replace(hrefWith({ type: value === "all" ? null : (value as NotificationCategory) }))}
+              options={typeOptions}
+              size="sm"
+              value={type ?? "all"}
+            />
+          </div>
+        )}
       </div>
 
       {error ? (
@@ -234,7 +302,9 @@ export function AdminNotificationsConsole({
         </p>
       ) : null}
 
-      {loadError ? (
+      {tab === "following" && !loadError ? (
+        <FollowingList copy={n4} follows={follows} />
+      ) : loadError ? (
         <div className="anp-empty" role="alert">
           <b>{copy.loadError}</b>
           <button className="anp-retry" onClick={() => router.refresh()} type="button">
@@ -256,8 +326,14 @@ export function AdminNotificationsConsole({
               focused={item.id === focusId}
               item={item}
               key={item.id}
+              status={isUrgentView(item) ? rowStatus(item) : null}
+              urgentLabel={isUrgentView(item) ? n4.urgent : null}
               onActivate={() => {
                 markRead(item);
+                if (item.incidentId && incidents[item.incidentId]) {
+                  setUrgentOpen(item);
+                  return;
+                }
                 if (item.staffCallId) requestStaffCallReopen(item.staffCallId);
                 if (!item.adminHref) toggle(item.id);
               }}
@@ -266,7 +342,40 @@ export function AdminNotificationsConsole({
         </ul>
       )}
 
-      {limit && !loadError && rows.length > 0 ? <p className="anp-limit">{fill(copy.limitNote, { n: limit })}</p> : null}
+      {limit && !loadError && rows.length > 0 && tab !== "following" ? (
+        <p className="anp-limit">{fill(copy.limitNote, { n: limit })}</p>
+      ) : null}
+      </div>
+
+      {features.length > 0 ? (
+        <aside aria-labelledby="anp-feat-h" className="anp-feat">
+          <h2 id="anp-feat-h">{copy.byFeature}</h2>
+          <ul>
+            {features.map((feature) => (
+              <li data-urgent={feature.key === "urgent" ? "" : undefined} key={feature.key}>
+                <span>{feature.key === "urgent" ? n4.urgent : destinationLabel(copy, feature.key)}</span>
+                <b>{feature.count}</b>
+              </li>
+            ))}
+          </ul>
+          <p>{copy.byFeatureNote}</p>
+        </aside>
+      ) : null}
+      </div>
+
+      {urgentOpen && urgentOpen.incidentId && incidents[urgentOpen.incidentId] ? (
+        <UrgentIncidentSheet
+          copy={n4}
+          key={urgentOpen.id}
+          onClose={() => setUrgentOpen(null)}
+          onOpenTarget={urgentOpen.adminHref ? (href) => router.push(href) : null}
+          onStale={() => router.refresh()}
+          snapshot={incidents[urgentOpen.incidentId]}
+          view={{ ...urgentOpen, href: urgentOpen.adminHref ?? "" }}
+          timeZone={timeZone}
+          viewerName={viewerName}
+        />
+      ) : null}
 
       {undo ? (
         <AdminUndoToast
@@ -289,7 +398,11 @@ function NotificationLine({
   focused,
   dotIndex,
   onActivate,
+  status,
+  urgentLabel,
 }: {
+  status: string | null;
+  urgentLabel: string | null;
   item: AdminNotificationView;
   copy: AdminNotificationsCopy;
   expanded: boolean;
@@ -300,8 +413,11 @@ function NotificationLine({
   const baseId = useId();
   const bodyId = `${baseId}-body`;
   const destId = `${baseId}-dest`;
-  const labelledBy = `${rowLabelIds(baseId, item.unread)} ${destId}`;
-  const hit = item.adminHref ? (
+  const labelledBy = `${rowLabelIds(baseId, item.unread, Boolean(urgentLabel))} ${destId}`;
+  const opensSheet = Boolean(urgentLabel && item.incidentId);
+  const hit = opensSheet ? (
+    <button aria-haspopup="dialog" aria-labelledby={labelledBy} className="nfw-hit" onClick={onActivate} type="button" />
+  ) : item.adminHref ? (
     <Link aria-labelledby={labelledBy} className="nfw-hit" href={item.adminHref} onClick={onActivate} />
   ) : (
     <button
@@ -321,7 +437,9 @@ function NotificationLine({
           dotIndex={dotIndex}
           hit={hit}
           object={item.object}
+          status={status}
           unread={item.unread}
+          urgentLabel={urgentLabel}
           unreadLabel={copy.unreadDot}
           view={item}
         />

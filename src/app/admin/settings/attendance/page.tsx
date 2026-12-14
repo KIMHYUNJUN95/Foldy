@@ -157,6 +157,7 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
           showIntegrations={canOpenIntegrationsSettings(session)}
           showSalesCalendar={canWriteOpsCalendar(session)}
           showProperties={hasOrganizationContext(session)}
+          showNotifications={hasOrganizationContext(session)}
           payrollLabel={getPayrollSettingsCopy(session.user.preferredLanguage).tab}
         />
 

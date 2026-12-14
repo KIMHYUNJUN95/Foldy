@@ -8,7 +8,10 @@
  * - 회사 끔 → 아무도 안 받음(잠금이면 무시). 개인 끔 → 안 받음(잠금이면 무시). 「요약으로」 → 앱 안 + digest.
  * - 1순위 = 푸시 + 앱 안, 2순위 = 앱 안(개인이 푸시 켬), 3순위 = 따라가기 · 개인 켜기만.
  * - 조용한 시간(개인만, N4) → 푸시 안 함. 잠금은 근무 시간 안이면 울림.
- * - 스태프 단계(P2) → 근무 중일 때만 푸시(본인 설정 `pushOutsideDuty` 로 바꿈). 잠금은 예외.
+ * - 개인 「알림 받는 방식」 큰 선택(N4, `deliveryStyle`) → 사건별 푸시: 모두 바로 = 받는 알림 다 · 근무 중에만 = 근무 중일 때만
+ *   (잠금 예외) · 중요한 것만 = 회사 「급해요」 · 잠금 · 내가 당사자인 알림만. 없으면 단계 기본(스태프 근무 중에만 · 그 밖 중요한 것만).
+ *   회사 채널(push 포함 여부)이 상한 — 개인 방식 · 사건별 개인 푸시는 좁히기만(잠금은 끌 수 없음). 규칙 하나 = `resolveDeliveryStyle` + `pushFor`.
+ * - 회사 「아침에 한 번에」(N4, `orgEvent.digest`) → 받는 사람 모두 앱 안 + 요약(잠금 · ★ 급함은 무시).
  * - ★ 급함 · 🔒 잠금 사건이 근무 외 시간(P1)이면 회사 설정 `offHoursUrgent` 기본 = 푸시 안 함 · 앱 안 + 요약, 넘기기 없음.
  * - ★ 급함 순서: ① 근무 중 ∩ 권한 → 0명이면 ② 권한 전원 → (푸시 닿는 사람 0명이면 바로) ③ 어드민 단계.
  */
@@ -23,12 +26,40 @@ import {
 
 export type RecipientMember = { userId: string; tier: OrgTier };
 
+/** N4 개인 「알림 받는 방식」 큰 선택 3개. */
+export const DELIVERY_STYLES = ["all", "on_duty", "important"] as const;
+export type DeliveryStyle = (typeof DELIVERY_STYLES)[number];
+
+export function isDeliveryStyle(value: unknown): value is DeliveryStyle {
+  return typeof value === "string" && (DELIVERY_STYLES as readonly string[]).includes(value);
+}
+
+/**
+ * 큰 선택의 실제 값 — 저장한 값이 있으면 그것, 없으면 단계 기본(스태프 = 근무 중에만, 매니저 · 어드민 = 중요한 것만).
+ * N4 전의 「근무 밖에도 푸시」(pushOutsideDuty = true)만 켠 줄은 「중요한 것만」으로 읽는다(그때 뜻 = 근무 밖에도 1순위 푸시).
+ */
+export function resolveDeliveryStyle(
+  tier: OrgTier,
+  pref: Pick<GlobalPreference, "deliveryStyle" | "pushOutsideDuty"> | undefined,
+): DeliveryStyle {
+  if (pref?.deliveryStyle && isDeliveryStyle(pref.deliveryStyle)) return pref.deliveryStyle;
+  if (pref?.pushOutsideDuty === true) return "important";
+  return tier === "staff" ? "on_duty" : "important";
+}
+
+/** 회사 「아침에 한 번에」를 이 사건에 쓸 수 있나 — 잠금 · ★ 급한 사건은 늘 바로 보낸다. */
+export function orgDigestAllowed(entry: NotificationCatalogEntry, locked: boolean): boolean {
+  return !locked && !entry.urgent;
+}
+
 export type EventPreference = { mode?: "on" | "off" | "digest" | null; push?: boolean | null };
 export type GlobalPreference = {
   mode?: "on" | "off" | "digest" | null;
   quietStartMinutes?: number | null;
   quietEndMinutes?: number | null;
   pushOutsideDuty?: boolean | null;
+  /** N4 큰 선택. null = 단계 기본(`resolveDeliveryStyle`). */
+  deliveryStyle?: DeliveryStyle | null;
 };
 export type OrgEventSetting = {
   enabled?: boolean | null;
@@ -37,6 +68,8 @@ export type OrgEventSetting = {
   escalationMinutes?: number | null;
   /** ②→③ 분. null = 카탈로그 기본(없으면 escalationMinutes 와 같음). */
   escalationMinutesFinal?: number | null;
+  /** N4 「아침에 한 번에」 — 잠금 · ★ 급함 사건은 무시. */
+  digest?: boolean | null;
 };
 export type OrgWideSetting = {
   offHoursUrgent?: "digest" | "push" | null;
@@ -210,21 +243,28 @@ export function planRecipients(
   if (!locked) candidates = candidates.filter((m) => prefMode(m.userId) !== "off");
 
   // 2) 급함 순서
-  const offHoursQuiet = Boolean(entry.urgent || entry.locked) && !inWorkHours && (ctx.orgWide?.offHoursUrgent ?? "digest") !== "push";
+  const offHoursQuiet = Boolean(entry.urgent || locked) && !inWorkHours && (ctx.orgWide?.offHoursUrgent ?? "digest") !== "push";
   const onDutySet = ctx.duty.clockedIn.size > 0 ? ctx.duty.clockedIn : ctx.duty.scheduled;
   const orgChannels = ctx.orgEvent?.channels ?? null;
   const isOnDuty = (m: RecipientMember) => onDutySet.has(m.userId) || ctx.duty.clockedIn.has(m.userId);
-  const isDigest = (m: RecipientMember) => !locked && prefMode(m.userId) === "digest";
+  const orgDigest = ctx.orgEvent?.digest === true && orgDigestAllowed(entry, locked);
+  const isDigest = (m: RecipientMember) => !locked && (orgDigest || prefMode(m.userId) === "digest");
+  // 회사가 이 사건을 「급해요」(푸시 채널)로 두었나 — 회사 줄이 없으면 카탈로그 기본.
+  const orgPush = orgChannels ? orgChannels.includes("push") : entry.defaultChannels.includes("push");
 
   // 푸시 판정 하나 — 채널 계산과 ② 「푸시가 실제로 닿는 사람」 판정(24a §2)이 같은 함수를 쓴다.
   const pushFor = (m: RecipientMember): boolean => {
     const eventPref = ctx.eventPrefs?.get(m.userId);
     const globalPref = ctx.globalPrefs?.get(m.userId);
     const onDuty = isOnDuty(m);
-    let push: boolean;
-    if (entry.priority === 1) push = orgChannels ? orgChannels.includes("push") : entry.defaultChannels.includes("push");
-    else push = eventPref?.push === true && (orgChannels ? orgChannels.includes("push") : true);
-    if (entry.priority === 1 && eventPref?.push === false && !locked) push = false;
+    const style = resolveDeliveryStyle(m.tier, globalPref);
+    // 회사 설정은 기본값이자 상한, 개인이 직접 켠 것만 넘는다(2026-12-14 리드 판정 — 24 §6 2순위 「푸시는 사람이 켬」과 같은 원리).
+    // all = 회사 「급함」 · 「보통」 모두 언제든(개인 상향) · on_duty = 「급함」만, 근무 중에만(아래) · important = 「급함」만, 언제든.
+    // 회사 「아침 요약」은 어떤 방식이어도 요약에만(아래 isDigest).
+    let push = style === "all" ? true : orgPush;
+    // 사건별 개인 푸시 「켬」도 개인 상향 — 그 사건 하나를 직접 고른 것, 방식과 별개. 끔은 늘 통한다. 잠금은 끌 수 없다.
+    if (eventPref?.push === true) push = true;
+    if (eventPref?.push === false && !locked) push = false;
     if (entry.onDutyPushOnly && !onDuty) push = false;
     if (isDigest(m)) push = false;
     if (offHoursQuiet) push = false;
@@ -234,7 +274,7 @@ export function planRecipients(
     const inQuiet = quietStart != null && quietEnd != null && inMinuteWindow(ctx.nowMinutes, quietStart, quietEnd);
     if (inQuiet && !(locked && inWorkHours)) push = false;
 
-    if (m.tier === "staff" && !onDuty && globalPref?.pushOutsideDuty !== true && !locked) push = false;
+    if (style === "on_duty" && !onDuty && !locked) push = false;
     return push;
   };
 

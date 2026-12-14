@@ -11,6 +11,9 @@ import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { notificationBuildingsFor } from "@/lib/buildings/catalog";
+import { loadFollowViews } from "@/lib/notifications/follow-views";
+import { incidentIdsOf, loadIncidentSnapshots } from "@/lib/notifications/incident-state";
+import { getOrgLocale } from "@/lib/org-locale";
 
 export default async function MobileNotificationsPage() {
   const navBadgesPromise = getMobileNavBadges();
@@ -43,11 +46,20 @@ export default async function MobileNotificationsPage() {
     navBadgesPromise,
   ]);
   // 줄 글자(짧은 제목 · 대상 · 시각)는 여기서 만든다 — 클라이언트에 사전을 싣지 않는다(화이트 리디자인 2026-10-15).
-  const actorNames = await loadNotificationActorNames(supabase, items);
+  // N4: 급한 알림 사건 상태(맡은 사람 · 남은 시간)와 「따라가는 것」을 같이 미리 읽는다(서로 기다리지 않게 한 번에).
+  const scope = { organizationId: session.organization.id, userId: session.user.id };
+  // 회사 시간대 — 긴급 시트의 맡은 시각(도쿄 고정 없음, 0-E).
+  const [actorNames, buildings, incidents, orgLocale] = await Promise.all([
+    loadNotificationActorNames(supabase, items),
+    notificationBuildingsFor(session.organization.id, locale),
+    loadIncidentSnapshots({ ...scope, incidentIds: incidentIdsOf(items) }),
+    getOrgLocale(session.organization.id),
+  ]);
+  const follows = await loadFollowViews({ ...scope, locale, catalog: buildings.catalog, surface: "mobile" });
   const { views, todayKey } = buildNotificationViews(items, {
     locale,
     actorNames,
-    buildings: await notificationBuildingsFor(session.organization.id, locale),
+    buildings,
     checkin: { surface: "mobile", canViewCheckin: session.capabilities.includes("checkin.view") },
   });
 
@@ -72,7 +84,16 @@ export default async function MobileNotificationsPage() {
           </>
         ) : (
           <SplitList detail="notifications">
-          <NotificationList copy={{ ...copy.w, title: copy.title }} items={views} todayKey={todayKey} />
+          <NotificationList
+            copy={{ ...copy.w, title: copy.title }}
+            follows={follows}
+            incidents={incidents}
+            items={views}
+            settingsHref="/mobile/settings/notifications"
+            todayKey={todayKey}
+            viewerName={session.user.name}
+            timeZone={orgLocale.timezone}
+          />
           </SplitList>
         )}
       </div>

@@ -538,6 +538,7 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
   스위치 초점 고리가 잘리지 않게 공용 `.stw-tr > span`(한 줄 · 잘라 냄)을 `.stw-rules` 안에서만 푼다.
   건물 이름은 `useBuildingName()`. 건물이 없으면 빈 안내, 읽기 실패는 안내 한 줄. 표 아래 세 규칙 설명. `docs/product/33-calendar-write-features.md` 「회사별 건물 · 방 규칙」.
 - **연결**(`/admin/settings/integrations`, 2026-12-03 PMS 0-C-3 1차): 왼쪽 목록(알림 보내기 = Slack 업무일지 · 자동화 알림 · 운영 알림 / 예약 · 가격 = Beds24 · PriceLabs 「준비 중」, 줄마다 상태 점 + 낱말) + 오른쪽 패널(`?item=slack|beds24`, 아무것도 안 고르면 안내 한 줄). Slack 패널 = 연결 · 알림마다 채널(줄 아래 펼침 고르기 · 새 채널) · 시험 · 다시 확인 · 웹훅(끝 4자리) · 끊기, Beds24 패널 = ① 코드 넣기 → ② 확인(빠진 권한 줄만 빨강) → ③ 끝 · 다시 연결 · 끊기 · 연결 더하기 · 「잠깐 기본 연결로 받기」. `integrations.manage` 가 없으면 단추 없이 읽기만. 화면 조각은 `src/components/integrations/*`(모바일과 같은 것). `docs/product/56-integrations-settings.md`.
+- **알림**(`/admin/settings/notifications`, N4 2026-12-14 · 커밋 전): 탭은 회사가 있으면 보임(`SettingsSubnav showNotifications`). 왼쪽 = 내 알림(받는 방식 3개 · 알림마다 · 조용한 시간 · 따라가는 것은 개수 글만 — 모바일 링크 없음) + 회사 알림 묶음 줄(`automation.manage` 만), 오른쪽 = 고른 묶음 편집(알림마다 급함 · 보통 · 아침 요약, 받는 사람, 넘기는 분, 「직원이 끌 수 있어요」는 어드민만) + 아래 「저장하지 않은 변경 N곳 · 되돌리기 · 저장」 막대(`saveNotificationCompanySettings` 한 번). 공용 `SegmentedControl` · settings-white 그대로, 시각 칸(조용한 시간 · 근무 시간 · 기준 시각 · 아침 요약)은 공용 `AdminTimePicker`(모바일은 기기 시간 선택). 기준: 문서 24 기록 N4 A 갈래.
 - **급여**(`/admin/settings/payroll`): 왼쪽 会社名 · 매월 지급일(1~28) · 専務 · 社長 결재자 · 雇用保険 근로자 부담률(연도별 줄, 없는 해는 「요율 입력」),
   오른쪽 400px 「앞으로 12달 지급일」(토 · 일 · 공휴일이면 앞 평일, 옮긴 달은 이유). 칸을 벗어나면(blur · Enter) 바로 저장 + 짧은 알림. `docs/product/39` 「P1 구현」.
 - **출퇴근 현장**: 상자 없는 표(현장 + 인쇄 이름 · 연결 건물 · 반경 · QR 상태) + 오른쪽 패널. 위 한 줄
@@ -671,13 +672,21 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
 **알림 화면 `/admin/notifications` (N2.5, 2026-12-11 — 시안 캔버스 QGauDd9AK3PMmnL8uuzDzU, 커밋 전):**
 대시보드 전용 알림 목록. `src/app/admin/notifications/page.tsx` · `src/components/admin/notifications/admin-notifications-console.tsx`.
 - 서버에서 세션 · 회사 확인(`requireAdminPageSession`) 뒤 내 알림만 읽는다(받는 사람 = 나 · 회사 = 지금 회사 · 꺼진 기능 알림 제외). 최근 100건, 넘으면 아래에 안내 줄.
-- 위 줄: 「안 읽음 · 전체」(`AdminSectionTabs`, 주소 `?filter=unread`, 기본 전체) · 종류 고르기(`AdmDropdown` — 전체 · 업무 · 공지 · 게시판 · 근태, 주소 `?type=`) · 개수(`aria-live`, 숫자 고정폭) · 「모두 읽음」.
+- 위 줄(N4, 2026-12-14 바꿈): 탭 「전체 N · 긴급 N · 따라가는 것」(`AdminSectionTabs`, 주소 `?tab=all|urgent|following`, 기본 전체 — N 은 안 읽음 수, 탭에만) · 종류 고르기(`AdmDropdown` — 전체 · 업무 · 공지 · 게시판 · 근태, 주소 `?type=`) · 「이게 뭐예요?」(펼침 안내) · 「모두 읽음」(조용한 글자 버튼) · 톱니(→ `/admin/settings/notifications`, 대시보드 설정으로만). **예전 `?filter=unread` 는 없앴다**(그 주소로 오면 전체 탭).
+- 오른쪽 칸 「기능별」: 지금 목록의 줄을 여는 곳별로 센다(급한 알림은 「긴급」 하나로 맨 위, 0 개는 뺌) + 「회사에서 켠 기능만 보여요」. 「따라가는 것」 탭은 따라가는 사람 · 건물 · 예약 · 수리 요청 목록, 줄마다 「그만」.
+- 급한 알림 줄(빨간 점 + 「긴급」 #c4364b)을 누르면 긴급 카드(가운데 카드 — 무슨 일 → 「내가 맡을게요」 → 남은 시간 · 「자세히」 지금 · 다음 · 그다음). 맡기는 공용 `acknowledgeNotificationIncident`. 카드는 모바일과 같은 `urgent-incident-sheet.tsx`(공용 `BottomSheet` 의 태블릿 모양)라 **창 높이가 600px 미만이면 아래 시트로 뜬다** — 대시보드 공용 가운데 모달(`admin/shared`)에는 이 모양이 없어 그대로 둔다. 맡은 시각은 회사 시간대. 「따라가는 것」 탭의 건물 줄은 숙소 설정의 그 건물로 연다(`/admin/settings/properties?b=<건물 키>`).
 - 줄은 종 · 모바일과 **같은 줄 모양**(`NotificationRowBody`)에 오른쪽 「여는 곳」(할 일 · 공지 · 수리 · 발주 · 근태 · 직원 · 직원 서류 · 셀프 체크인 · 대시보드 / 「여기서 펼침」)을 붙인다. 묶음(「N개 더」)은 쓰지 않고 한 건씩.
 - 줄을 누르면 읽음으로 바꾸고(낙관적, 실패하면 되돌리고 알림) — 대시보드 주소가 있으면 그 화면으로, 없으면(문의 · 버그 · 제안함 · 게시판 등) 줄 아래에 전체 문장 · 날짜 시각을 펼친다(`aria-expanded`). `?id=<id>` 로 오면 그 줄을 옅은 보라로 펼쳐 두고, 목록 밖이면 그 한 건을 맨 위에 붙인다(내 알림이 아니면 「찾을 수 없음」 안내).
 - 「모두 읽음」은 확인 창 없이 바로 하고 「실행 취소」 토스트(`AdminUndoToast`) — 취소하면 그때 읽음이 된 알림만 다시 안 읽음으로.
 - 빈 상태(안 읽음 없음 · 알림 없음 · 이 종류 없음) · 불러오기 실패(「다시 시도」) · 로딩(`admin/loading` 재사용). 누름 칸 40px 이상, 문구는 `admin.notificationsPage`(ko · ja · en).
 - 새로 받는 주소: 발주 `/admin/orders?order=<id>`(그 발주를 펼친 채로 — 목록에 있을 때만) · 불만 `/admin/complaints?view=manual&new=1&reservationId=<id>`(접수 패널 열기, 쓰기 권한 있을 때만). 전체 대응표: `14-notification-design.md` 「대시보드 알림 주소」.
 - 읽음 · 안 읽음 · 모두 읽음 서버 액션은 모바일 · 대시보드 공용 `src/actions/notifications.ts`(예전 `src/app/mobile/notifications/actions.ts` 를 옮김).
+
+**PC 토스트 (N4, 2026-12-14 — 커밋 전, `src/components/admin/notification-toasts.tsx` · 규칙 `src/lib/notifications/admin-toasts.ts`):**
+종이 알림을 다시 받을 때(실시간 감시) **새로 생긴 안 읽은 알림만** 오른쪽 아래(380px, body 포털)에 띄운다 — 화면을 처음 열 때 받은 알림 · 「모두 읽음」 뒤 받은 줄은 띄우지 않는다.
+- 일반: `role="status"`, 5초 뒤 사라짐(마우스를 올리면 기다림), 누르면 그 알림을 대시보드 안에서 연다(대시보드 주소 또는 `/admin/notifications?id=`). 닫기 X(i18n 라벨).
+- 긴급(열린 사건): 누를 때까지 남음. 「무슨 일」만 `role="alert"`(1초마다 바뀌는 남은 시간은 읽어 주는 곳 밖) · 「내가 맡을게요」 · 「자세히」 + 남은 시간. 맡으면(나 또는 다른 사람) 초록 줄 「OO님이 맡음 · 2초 뒤 사라져요」 뒤 2초에 사라짐 — 종이 다시 읽을 때마다 떠 있는 토스트의 사건 상태를 새 상태로 맞추므로, 다른 사람이 맡아도 그 줄로 바뀐다(이름이 없으면 「누군가 맡음」). 종 읽기가 실패하면 토스트 기준을 만들지 않는다(다음 성공 때 한꺼번에 뜨지 않게). 긴급이 떠 있으면 일반은 글자색 · 그림자만 낮춘다(대비 유지).
+- 한 번에 4개까지 — 넘치면 오래된 일반부터 뺀다(긴급은 남김). 새 것이 아래, 오른쪽에서 16px · 0.18s 들어옴, 움직임 줄이기면 투명도만. 모바일 화면 링크 없음.
 
 ### List / Detail Pattern
 

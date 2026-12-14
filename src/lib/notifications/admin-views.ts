@@ -50,3 +50,24 @@ export function toAdminNotificationViews(
     };
   });
 }
+
+/**
+ * N4 대시보드 오른쪽 칸 「기능별」 — 지금 목록의 줄을 여는 곳별로 센다(급한 알림은 「긴급」 하나로 먼저).
+ * 회사에서 끈 기능은 목록에 줄이 없어(목록이 이미 거른다) 여기에도 안 나온다 · 0 개는 빼고 많은 순.
+ */
+export type AdminFeatureCount = { key: AdminNotificationDestination | "urgent"; count: number };
+export function adminFeatureCounts(views: readonly AdminNotificationView[]): AdminFeatureCount[] {
+  let urgent = 0;
+  const byDest = new Map<AdminNotificationDestination, number>();
+  for (const view of views) {
+    if (view.incidentId) {
+      urgent += 1;
+      continue;
+    }
+    byDest.set(view.destination, (byDest.get(view.destination) ?? 0) + 1);
+  }
+  const rest = [...byDest.entries()]
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) => b.count - a.count);
+  return urgent > 0 ? [{ key: "urgent", count: urgent }, ...rest] : rest;
+}

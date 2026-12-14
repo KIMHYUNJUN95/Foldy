@@ -152,7 +152,8 @@ describe("adminNotificationDestination", () => {
     expect(adminNotificationDestination("/admin/users/documents")).toBe("documents");
     expect(adminNotificationDestination(`/admin/users?member=${ID}`)).toBe("users");
     expect(adminNotificationDestination("/admin/checkin")).toBe("checkin");
-    expect(adminNotificationDestination("/admin/settings")).toBe("other");
+    expect(adminNotificationDestination("/admin/settings")).toBe("settings"); // N4 — 설정도 이름으로
+    expect(adminNotificationDestination("/admin/calendar")).toBe("other");
   });
 
   it("null → 펼침", () => {

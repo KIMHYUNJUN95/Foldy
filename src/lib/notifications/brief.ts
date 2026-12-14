@@ -12,6 +12,7 @@ import {
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { eventNotificationText, n3CategoryOf } from "@/lib/notifications/event-display";
 import { categoryForType, type NotificationIconKey, type NotificationView } from "@/lib/notifications/grouping";
+import { incidentRefOf } from "@/lib/notifications/urgent";
 import {
   isAnnouncementNotificationPayload,
   isAttendanceNotificationPayload,
@@ -289,6 +290,12 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
   return { title: legacy.title, object: legacy.body, icon: "bell", source: legacy.kindLabel, event: "legacy" };
 }
 
+/** 급한 알림이면 사건 id · 열쇠(N4). */
+function incidentFields(payload: unknown): Pick<NotificationView, "incidentId" | "incidentKey"> {
+  const ref = incidentRefOf(payload);
+  return ref ? { incidentId: ref.incidentId, incidentKey: ref.incidentKey } : {};
+}
+
 /** 알림 행들 → 화면 줄(최근 순 그대로). `now` 는 테스트 · 같은 요청 안 일관성용. */
 export function buildNotificationViews(
   rows: readonly NotificationRow[],
@@ -301,6 +308,7 @@ export function buildNotificationViews(
   const actorNames = options.actorNames ?? new Map<string, string>();
   const views = rows.map((row): NotificationView => {
     const brief = briefOf(row, options.locale, actorNames, options.buildings ?? EMPTY_NOTIFICATION_BUILDINGS);
+    const incident = incidentFields(row.payload);
     const checkinPayload =
       row.type === "checkin_staff_call" || row.type === "checkin_call_missed" || row.type === "checkin_staff_check"
         ? ((row.payload ?? {}) as { callId?: unknown })
@@ -320,7 +328,9 @@ export function buildNotificationViews(
       time: formatNotificationShortTime(row.created_at, todayKey, copy),
       source: brief.source,
       dayKey: dayKeyOf(row.created_at),
-      groupKey: `${row.type}:${brief.event}`,
+      // 급한 알림은 사건마다 따로 — 묶이면 두 번째 사건의 「맡기」가 숨는다(N4).
+      groupKey: `${row.type}:${brief.event}${incident.incidentId ? `:${incident.incidentId}` : ""}`,
+      ...incident,
     };
   });
   return { views, todayKey };

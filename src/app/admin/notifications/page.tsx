@@ -4,7 +4,11 @@ import { hiddenNotificationSourceTypes } from "@/config/features";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { notificationBuildingsFor } from "@/lib/buildings/catalog";
 import { getDictionary } from "@/lib/i18n";
-import { toAdminNotificationViews, type AdminNotificationView } from "@/lib/notifications/admin-views";
+import { adminFeatureCounts, toAdminNotificationViews, type AdminNotificationView } from "@/lib/notifications/admin-views";
+import { loadFollowViews, type FollowView } from "@/lib/notifications/follow-views";
+import { incidentIdsOf, loadIncidentSnapshots } from "@/lib/notifications/incident-state";
+import { isUrgentView, parseListTab, type IncidentSnapshot, type ListTab } from "@/lib/notifications/urgent";
+import { getOrgLocale } from "@/lib/org-locale";
 import { buildNotificationViews, loadNotificationActorNames } from "@/lib/notifications/brief";
 import { NOTIFICATION_TABS, type NotificationCategory } from "@/lib/notifications/grouping";
 import {
@@ -17,13 +21,14 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 
 // N2.5(2026-12-11) — 대시보드 알림 화면. 대시보드는 모바일 화면으로 넘어가지 않는다: 줄마다 대시보드 주소로 바꿔 열고
 // (`resolveAdminNotificationHref`), 대시보드에 같은 화면이 없으면 이 화면 줄 안에서 펼친다.
-// 주소: `?filter=unread`(기본 전체) · `?type=work|notice|board|attendance` · `?id=<알림 id>`(그 줄을 펼쳐 둔다 — 종에서 넘어올 때).
+// 주소: `?tab=all|urgent|following`(N4, 기본 전체) · `?type=work|notice|board|attendance` · `?id=<알림 id>`(그 줄을 펼쳐 둔다 — 종에서 넘어올 때).
+// N4(2026-12-14): 「안 읽음 / 전체」 거르기 대신 탭 「전체 N · 긴급 N · 따라가는 것」(N = 안 읽음) · 오른쪽 칸 「기능별」.
 // 문서: docs/product/05-admin-web-ia.md 「알림 화면」 · docs/product/14-notification-design.md 「대시보드 알림 주소」.
 
 const LIST_LIMIT = 100;
 const SAFE_ID = /^[A-Za-z0-9-]{1,64}$/;
 
-type SearchParams = { filter?: string; type?: string; id?: string };
+type SearchParams = { tab?: string; type?: string; id?: string };
 
 function pickType(value: string | undefined): NotificationCategory | null {
   return NOTIFICATION_TABS.find((tab) => tab !== "all" && tab === value) as NotificationCategory | undefined ?? null;
@@ -39,7 +44,7 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
   const page = dictionary.admin.notificationsPage;
   const w = dictionary.mobile.notifications.w;
 
-  const filter: "unread" | "all" = params.filter === "unread" ? "unread" : "all";
+  const tab: ListTab = parseListTab(params.tab);
   const type = pickType(params.type);
   const focusId = params.id && SAFE_ID.test(params.id) ? params.id : null;
 
@@ -50,15 +55,19 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
   };
 
   let items: AdminNotificationView[] = [];
+  let incidents: Record<string, IncidentSnapshot> = {};
+  let follows: FollowView[] = [];
   let unread = 0;
   let loadError = false;
   let focusMissing = false;
   let reachedLimit = false;
   let focusPrepended = false;
+  // 회사 시간대(`organizations.timezone`) — 긴급 시트의 맡은 시각(도쿄 고정 없음, 0-E). 읽기 실패면 시각만 빠진다.
+  let timeZone = "";
   try {
     const supabase = await getSupabaseServerClient();
     const [list, unreadCount, buildings] = await Promise.all([
-      listNotificationsForUser(supabase, scope, { limit: LIST_LIMIT, unreadOnly: filter === "unread" }),
+      listNotificationsForUser(supabase, scope, { limit: LIST_LIMIT }),
       countUnreadNotifications(supabase, scope),
       notificationBuildingsFor(session.organization.id, locale),
     ]);
@@ -73,7 +82,21 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
       }
       else focusMissing = true;
     }
-    const actorNames = await loadNotificationActorNames(supabase, rows);
+    const [actorNames, snapshots, followRows, orgLocale] = await Promise.all([
+      loadNotificationActorNames(supabase, rows),
+      loadIncidentSnapshots({ organizationId: session.organization.id, userId: session.user.id, incidentIds: incidentIdsOf(rows) }),
+      loadFollowViews({
+        organizationId: session.organization.id,
+        userId: session.user.id,
+        locale,
+        catalog: buildings.catalog,
+        surface: "admin",
+      }),
+      getOrgLocale(session.organization.id),
+    ]);
+    incidents = snapshots;
+    timeZone = orgLocale.timezone;
+    follows = followRows;
     const { views } = buildNotificationViews(rows, {
       locale,
       actorNames,
@@ -87,15 +110,19 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
     loadError = true;
   }
 
-  // 종류 거르기는 화면 줄 종류(`category`)로 — 펼쳐 둘 줄은 종류가 달라도 남긴다.
-  const visible = type ? items.filter((item) => item.category === type || item.id === focusId) : items;
-  // 거르기 밖인데 `?id=` 때문에 붙은 줄 — 개수(「전체 N」 · 이 종류 안 읽음 N)에 넣지 않는다.
-  const focusRow = focusId ? visible.find((item) => item.id === focusId) : undefined;
-  const extraId =
-    focusRow &&
-    (focusPrepended || (type !== null && focusRow.category !== type) || (filter === "unread" && !focusRow.unread))
-      ? focusRow.id
-      : null;
+  // 탭 개수(안 읽음) · 기능별 칸은 종류 거르기 전 전체 목록에서 센다. `?id=` 때문에 목록 밖에서 붙인 한 줄은 세지 않는다.
+  const counted = focusPrepended && focusId ? items.filter((item) => item.id !== focusId) : items;
+  const tabCounts = {
+    all: counted.filter((item) => item.unread).length,
+    urgent: counted.filter((item) => item.unread && isUrgentView(item)).length,
+  };
+  const features = adminFeatureCounts(counted);
+  // 종류 거르기는 화면 줄 종류(`category`)로 — 펼쳐 둘 줄은 종류가 달라도 남긴다. 긴급 탭은 급한 알림 줄만.
+  const visible = items.filter(
+    (item) =>
+      item.id === focusId ||
+      ((!type || item.category === type) && (tab !== "urgent" || isUrgentView(item))),
+  );
 
   const copy: AdminNotificationsCopy = {
     ...page,
@@ -107,9 +134,15 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
     <AdminShell title={page.title}>
       <AdminNotificationsConsole
         copy={copy}
-        filter={filter}
+        features={features}
+        follows={follows}
+        incidents={incidents}
+        n4={w.n4}
+        tab={tab}
+        tabCounts={tabCounts}
+        timeZone={timeZone}
+        viewerName={session.user.name ?? ""}
         focusId={focusId}
-        extraId={extraId}
         focusMissing={focusMissing}
         items={visible}
         limit={reachedLimit ? LIST_LIMIT : null}

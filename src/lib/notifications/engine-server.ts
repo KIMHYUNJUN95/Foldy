@@ -14,6 +14,7 @@ import { readOrgLocale } from "@/lib/org-locale";
 import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
 import type { NotificationCatalogEntry, NotificationChannel } from "@/lib/notifications/catalog";
 import { minutesOfDayIn, timeToMinutes } from "@/lib/notifications/org-time";
+import { isDeliveryStyle } from "@/lib/notifications/recipients";
 import type {
   EventPreference,
   GlobalPreference,
@@ -26,11 +27,11 @@ type Service = SupabaseClient<Database>;
 
 type OrgSettingRow = Pick<
   Database["public"]["Tables"]["notification_org_settings"]["Row"],
-  "event_key" | "enabled" | "locked" | "channels" | "escalation_minutes" | "escalation_minutes_final" | "reference_time" | "off_hours_urgent" | "work_day_start" | "work_day_end"
+  "event_key" | "enabled" | "locked" | "channels" | "escalation_minutes" | "escalation_minutes_final" | "digest" | "reference_time" | "off_hours_urgent" | "work_day_start" | "work_day_end"
 >;
 type PreferenceRow = Pick<
   Database["public"]["Tables"]["notification_preferences"]["Row"],
-  "user_id" | "event_key" | "mode" | "push" | "quiet_start" | "quiet_end" | "push_outside_duty"
+  "user_id" | "event_key" | "mode" | "push" | "quiet_start" | "quiet_end" | "push_outside_duty" | "delivery_style"
 >;
 
 export type RecipientRows = {
@@ -67,6 +68,7 @@ export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: 
           : null,
         escalationMinutes: eventRow.escalation_minutes,
         escalationMinutesFinal: eventRow.escalation_minutes_final,
+        digest: eventRow.digest,
       }
     : undefined;
   const orgWide: OrgWideSetting | undefined = wideRow
@@ -87,6 +89,7 @@ export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: 
         quietStartMinutes: timeToMinutes(p.quiet_start),
         quietEndMinutes: timeToMinutes(p.quiet_end),
         pushOutsideDuty: p.push_outside_duty,
+        deliveryStyle: isDeliveryStyle(p.delivery_style) ? p.delivery_style : null,
       });
   }
 
@@ -134,12 +137,12 @@ export async function loadRecipientContext(
     service.rpc("notification_member_candidates", { p_organization_id: organizationId }),
     service
       .from("notification_org_settings")
-      .select("event_key, enabled, locked, channels, escalation_minutes, escalation_minutes_final, reference_time, off_hours_urgent, work_day_start, work_day_end")
+      .select("event_key, enabled, locked, channels, escalation_minutes, escalation_minutes_final, digest, reference_time, off_hours_urgent, work_day_start, work_day_end")
       .eq("organization_id", organizationId)
       .in("event_key", [entry.key, "*"]),
     service
       .from("notification_preferences")
-      .select("user_id, event_key, mode, push, quiet_start, quiet_end, push_outside_duty")
+      .select("user_id, event_key, mode, push, quiet_start, quiet_end, push_outside_duty, delivery_style")
       .eq("organization_id", organizationId)
       .in("event_key", [entry.key, "*"]),
     entry.buildingScoped

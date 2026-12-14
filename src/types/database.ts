@@ -6834,6 +6834,7 @@ export type Database = {
           enabled: boolean | null
           escalation_minutes: number | null
           escalation_minutes_final: number | null
+          digest: boolean | null
           event_key: string
           id: string
           locked: boolean | null
@@ -6851,6 +6852,7 @@ export type Database = {
           enabled?: boolean | null
           escalation_minutes?: number | null
           escalation_minutes_final?: number | null
+          digest?: boolean | null
           event_key: string
           id?: string
           locked?: boolean | null
@@ -6868,6 +6870,7 @@ export type Database = {
           enabled?: boolean | null
           escalation_minutes?: number | null
           escalation_minutes_final?: number | null
+          digest?: boolean | null
           event_key?: string
           id?: string
           locked?: boolean | null
@@ -6890,6 +6893,7 @@ export type Database = {
           organization_id: string
           push: boolean | null
           push_outside_duty: boolean | null
+          delivery_style: string | null
           quiet_end: string | null
           quiet_start: string | null
           updated_at: string
@@ -6903,6 +6907,7 @@ export type Database = {
           organization_id: string
           push?: boolean | null
           push_outside_duty?: boolean | null
+          delivery_style?: string | null
           quiet_end?: string | null
           quiet_start?: string | null
           updated_at?: string
@@ -6916,6 +6921,7 @@ export type Database = {
           organization_id?: string
           push?: boolean | null
           push_outside_duty?: boolean | null
+          delivery_style?: string | null
           quiet_end?: string | null
           quiet_start?: string | null
           updated_at?: string

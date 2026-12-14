@@ -10,8 +10,9 @@ import "./notification-white.css";
  * 줄 전체를 누르는 건 `hit`(늘어난 버튼/링크 — 줄 위를 덮는다)이고, 「N개 더」는 그 위에 따로 떠 있는 버튼이다(버튼 안에
  * 버튼을 넣지 않는다). `hit` 은 `aria-labelledby={rowLabelIds(id)}` 로 줄 글자를 이름으로 읽는다.
  */
-export function rowLabelIds(baseId: string, unread: boolean) {
-  return [`${baseId}-t`, `${baseId}-o`, `${baseId}-m`, unread ? `${baseId}-u` : null].filter(Boolean).join(" ");
+export function rowLabelIds(baseId: string, unread: boolean, urgent = false) {
+  // N4: 급한 줄은 「긴급」(-g)을 먼저 읽는다.
+  return [urgent ? `${baseId}-g` : null, `${baseId}-t`, `${baseId}-o`, `${baseId}-m`, unread ? `${baseId}-u` : null].filter(Boolean).join(" ");
 }
 
 export function NotificationRowBody({
@@ -24,6 +25,8 @@ export function NotificationRowBody({
   more,
   check,
   dotIndex,
+  urgentLabel,
+  status,
 }: {
   baseId: string;
   view: NotificationView;
@@ -36,7 +39,13 @@ export function NotificationRowBody({
   check?: { selected: boolean } | null;
   /** 「모두 읽음」 때 점이 차례로 사라지는 순서. */
   dotIndex?: number;
+  /** N4 — 급한 알림이면 제목 앞 빨간 점 + 「긴급」 글자(색만으로 뜻을 전하지 않는다). */
+  urgentLabel?: string | null;
+  /** N4 — 둘째 줄 맨 앞 상태(「Sato님이 맡음」 · 「아직 아무도 안 맡음」 · 「처리를 기다려요」). */
+  status?: string | null;
 }) {
+  // N4(2026-12-14, 4차 시안 7): 줄 정보는 두 줄까지 — 1줄 = [긴급] 제목 … 시각, 2줄 = 상태 · 대상 · 어디서.
+  const second = [status, object, view.source].filter(Boolean).join(" · ");
   return (
     <div className="nfw-row" data-check={check ? "" : undefined} data-selected={check?.selected ? "" : undefined} data-unread={unread ? "" : undefined}>
       {hit}
@@ -51,12 +60,25 @@ export function NotificationRowBody({
         <NotificationGlyph icon={view.icon} />
       </span>
       <span className="nfw-tx">
-        <span className="nfw-t" id={`${baseId}-t`}>
-          {view.title}
+        <span className="nfw-l1">
+          {urgentLabel ? (
+            <span className="nfw-urg" id={`${baseId}-g`}>
+              <span aria-hidden="true" className="nfw-urg__dot" />
+              {urgentLabel}
+            </span>
+          ) : null}
+          <span className="nfw-t" id={`${baseId}-t`}>
+            {view.title}
+          </span>
+          <span className="nfw-m" id={`${baseId}-m`}>
+            {view.time}
+          </span>
         </span>
-        <span className="nfw-o" id={`${baseId}-o`}>
-          {object}
-        </span>
+        {second ? (
+          <span className="nfw-o" id={`${baseId}-o`}>
+            {second}
+          </span>
+        ) : null}
         {more ? (
           <button
             aria-controls={more.controls}
@@ -72,9 +94,6 @@ export function NotificationRowBody({
             <ChevronDownGlyph />
           </button>
         ) : null}
-        <span className="nfw-m" id={`${baseId}-m`}>
-          {view.source ? `${view.time} · ${view.source}` : view.time}
-        </span>
       </span>
       {unread && !check ? (
         <span className="nfw-dot" style={dotIndex != null ? ({ "--i": dotIndex } as React.CSSProperties) : undefined}>

@@ -136,7 +136,11 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
       <span className="usi-code">{invite.code}</span>
       <span title={organizationNames.size > 1 ? organizationNames.get(invite.organization_id) : undefined}>
         {invite.name}
-        {issuerName ? <small className="usi-issuer">{tabs.wInvIssuer.replace("{name}", issuerName)}</small> : null}
+        {issuerName ? (
+          <small className="usi-issuer" title={tabs.wInvIssuer.replace("{name}", issuerName)}>
+            {tabs.wInvIssuer.replace("{name}", issuerName)}
+          </small>
+        ) : null}
       </span>
       <span>
         {tierText(tier)}

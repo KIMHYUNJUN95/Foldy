@@ -3081,3 +3081,36 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   공지는 서버 키로만 쓰인다 — API 역할은 공지 쓰기 권한이 없다. `team_default_name` 은 생성 칸 `name_is_default` 식 안에서도 쓰인다 — 팀 · 공지에 API 역할 쓰기 길이 생기면 그 역할에 EXECUTE 를 다시 줄 것). 모두 `search_path = ''`, public · anon 기본 실행 회수.
 - 시험: `scripts/dev/0j-j5-role-sim.sql`(로컬 · rollback, `cases 107 | pass 107 | fail 0` — 오류 기대값은 sqlstate + 메시지 그대로) ·
   `scripts/dev/0j-j5-race-check.sh`(로컬 · 세션 셋 · 끝에 지움, `cases 4 | pass 4`) · 되돌리기 `scripts/dev/0j-j5-rollback.sql`(로컬에서 거래 안 시험).
+
+## 0-J J6a 앱 정리 (2026-12-14, DB 변경 없음)
+
+- 앱의 TS 판정 `isAnnouncementTarget` · `issuerCanStillIssue` · 가입 미리보기(`auth-invite.ts`)는 **표시 전용** — 실제 허용/거절은 DB. 쓰기 길은 모두 DB 가 막는다: 초대 만들기 = 서비스 키 insert + 트리거(`invite_tier_forbidden` · `invite_actor_required`, `invite-codes-server.ts:203`), 끄기 · 지우기 = RPC `set_invite_code_active` · `delete_invite_code`(`:254` · `:290`), 단계 바꾸기 = `change_member_tier`(`src/actions/member-tier.ts:27`), 고용 형태 = `apply_employment_type_change`(`src/app/admin/attendance/actions.ts:2398`), 공지 받는 사람 수 = `count_announcement_recipients`(`announcements/actions.ts:434` · `:948`), 가입 = 가입 RPC(`invite_inactive`).
+- 옛 개인 부여 · 회수 서버 액션 2개 삭제(부르는 곳 0). 공지 수정은 `expectedUpdatedAt` 없으면 거절.
+- TS↔SQL 같은 답 표 시험: `src/lib/__tests__/j6-ts-sql-parity-table.test.ts`(사례 번호는 `scripts/dev/0j-j5-role-sim.sql`).
+
+## 0-J J6b DB 정리 (2026-12-14, `202612220104_j6b_cleanup.sql`, 커밋 전 · 로컬만 적용)
+
+- **고용 형태 바꾸기 잠금** — `apply_employment_type_change`(서명 · service_role 전용 · 결과 값 그대로 + 새 결과 `stale`)가 맨 먼저
+  `pg_advisory_xact_lock(hashtextextended('foldy.invite_join:' || org || ':' || user, 0))` 를 잡는다 — 0103 합류(`join_organization_with_invite_code`)와 **글자 그대로 같은 열쇠**.
+  같은 사람 · 같은 회사의 합류 · 바꾸기 · 바꾸기끼리가 한 줄로 선다. 권한 확인(`can_change_employment_type`)은 잠금 뒤.
+- **열린 줄은 RPC 가 정한다** — 앱(`setEmploymentType`, `src/app/admin/attendance/actions.ts` — 함수 시작 :2313 근처 ~ RPC 부르기 :2398 근처)은 열린 줄을 거래 밖에서 미리 읽어 지울 줄 · 닫을 줄 id 를 넘긴다.
+  잠금 아래에서 다시 본다: 열린 줄을 새로 넣는 호출(`p_employment_type` 있음 + `p_effective_to` null)은 그 사람의 열린 줄이 모두 지울 줄 · 닫을 줄에 있어야 하고,
+  닫을 줄은 모두 아직 열려 있어야 한다 — 아니면 **아무것도 쓰지 않고** `{result: 'stale'}`(앱은 `error` 로 알림 · 다시 하면 새로 읽음). 닫기는 언제나 아직 열린 줄만
+  (먼저 끝난 바꾸기의 끝 날짜를 덮어쓰지 않음). 빈 날 채우기(닫힌 줄) · 지우기만(시드) 호출은 열린 줄 판정을 하지 않는다.
+- **회사 밖 사람에게 쓰지 않음** — 권한 확인 뒤 · 낡음 판정 앞에서, 대상이 그 회사에 멤버십 줄이 아예 없으면 아무것도 쓰지 않고 `{result: 'invalid'}`
+  (상태는 보지 않는다 — 정지 · 그만둔 사람의 이력 채우기는 정상). 권한 없는 사람은 그 전에 `forbidden` 이라 멤버 여부를 떠볼 수 없다. 앱은 `ok` 아님 → `error`
+  (`actions.ts:2414` 근처). 앱은 원래 그 회사 멤버만 고르지만 서비스 키 RPC 자체도 지킨다(J6b 리뷰).
+- **한 사람 열린 줄 하나** — 부분 unique 인덱스 `employment_type_history_one_open_idx (organization_id, user_id) where effective_to is null`. 서비스 키 직접 쓰기까지 막는
+  마지막 벽(23505). 적용 전 겹침이 있으면 마이그레이션이 `j6b_open_rows_overlap` 으로 멈춘다(데이터를 고치지 않음, 확인 쿼리 07 「0-J J6b」).
+- **`has_capability` anon 실행 회수**(R-J5) — authenticated · service_role 은 그대로. 확인한 것: 앱 · 스크립트에서 `rpc("has_capability")` 0곳 · 로그인 전 길(가입 ·
+  초대 미리보기 `src/lib/auth-invite.ts` = 서비스 키, 합류 = DEFINER RPC)은 이 함수를 anon 으로 부르지 않는다 · `/admin` · `/mobile` 은 middleware 가 로그인을 먼저 요구 · `has_capability` 를 부르는 정책 52개 가운데 `{public}` 대상 정책은 모두 로그인 업무 표(공지 · 청소 ·
+  수리 · 분실 · 발주 · 린넨 · 근태 QR 등)라 anon 으로 읽을 길이 없다 · storage 정책 중 anon 대상 0개. 이것을 부르는 INVOKER 함수(`can_manage_attendance_payroll` ·
+  `can_view_payroll` 등)도 로그인 전용. 운영은 2026-12-10 에 이미 anon 실행 없음 — 0104 는 로컬 · 기록을 운영과 맞춘다.
+- **`organizations` authenticated UPDATE 회수** — 확인한 것: 앱의 `organizations` 고치기는 `updateOrganization`(`src/app/admin/settings/actions.ts:120`, 서비스 키) 한 곳뿐 ·
+  `organizations` 를 고치는 SECURITY INVOKER 함수 0개(본문에 `update … organizations` 가 보이는 함수 4개는 모두 DEFINER — `platform_admins_keep_real_admin` ·
+  `join_organization_with_invite_code` · `enforce_last_active_owner` · `approve_annual_leave_request_sole_admin`, 그것도 읽기만). J4 에서 UPDATE 정책을 지워 이미 0행이었지만
+  이제 권한까지 없다(42501) — 나중에 정책을 다시 열어도 막힌다. authenticated SELECT · service_role 은 그대로. anon 의 표 권한은 이번 범위 밖(정책 없음 → 0행).
+- **초대코드 겹침 문구**(DB 변경 없음) — 직접 넣은 코드가 겹치면(`invite_codes.code` 전역 unique, 23505) 「이 코드는 쓸 수 없어요. 다른 코드를 정해 주세요.」 한 문장(ko · ja · en,
+  `admin.settings.errors.duplicate_code`). 「이미 있다 · 다른 회사가 쓴다」를 말하지 않는다. 우리 회사 · 다른 회사 겹침을 가리지 않고 같은 응답(리뷰 LOW-5).
+- 시험: `scripts/dev/0j-j6b-role-sim.sql`(로컬 · rollback, `cases 29 | pass 29 | fail 0`) · `scripts/dev/0j-j6b-race-check.sh`(세션 셋, `cases 12 | pass 12`) ·
+  글자 지킴이 `src/lib/__tests__/j6b-cleanup-migration.test.ts` · 되돌리기 `scripts/dev/0j-j6b-rollback.sql`. j2 role-sim 낡은 기대값 2건도 J3 근거로 고침(17f §5 「J6b 결과」).

@@ -435,37 +435,6 @@ describe("unlockMemberLogin", () => {
   });
 });
 
-// 0-J J3(J-D10): 권한은 단계 3개로만 — 사람별 개인 부여 · 차단 화면은 읽기 전용, 두 액션은 누가 불러도 forbidden 이고 아무것도 쓰지 않는다.
-describe("사람별 권한은 읽기 전용(0-J J3)", () => {
-  const overrideWrites = () => db.writes.filter((w) => w.table === "membership_permission_overrides");
-
-  it("대표가 불러도 부여는 forbidden — 줄 · 기록 없음", async () => {
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    expect(await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" })).toEqual({ ok: false, error: "forbidden" });
-    expect(await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "user.manage", reason: "x" })).toEqual({ ok: false, error: "forbidden" });
-    expect(overrideWrites()).toHaveLength(0);
-    expect(audit.calls).toHaveLength(0);
-  });
-
-  it("대표가 불러도 회수는 forbidden — 예전 줄은 그대로", async () => {
-    const { revokePermissionOverrideAction } = await import("@/actions/users");
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-staff" })).toEqual({ ok: false, error: "forbidden" });
-    expect(activeOverride("ov-staff")).toBe(true);
-    expect(overrideWrites()).toHaveLength(0);
-    expect(audit.calls).toHaveLength(0);
-  });
-
-  it("운영자 + 그 회사 활성 멤버여도 forbidden", async () => {
-    db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "senior_managing_director", status: "active" });
-    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
-    state.actor = "op";
-    const { grantPermissionOverrideAction, revokePermissionOverrideAction } = await import("@/actions/users");
-    expect(await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" })).toEqual({ ok: false, error: "forbidden" });
-    expect(await revokePermissionOverrideAction({ membershipId: "m-staff", overrideId: "ov-staff" })).toEqual({ ok: false, error: "forbidden" });
-    expect(overrideWrites()).toHaveLength(0);
-  });
-});
-
 describe("사용자 관리 — 운영자 + 그 회사 활성 멤버(0-G G1 항목 9, 안 C)", () => {
   it("운영자 + office_admin 멤버는 사용자 관리 액션(역할 바꾸기)이 열린다", async () => {
     db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "office_admin", status: "active" });
@@ -490,32 +459,10 @@ describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활�
     expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: true });
   });
 
-  it("운영자라도 대상 회사 멤버가 아니면 권한 표를 못 바꾼다", async () => {
-    db.tables.memberships.push({ id: "m-op-b", organization_id: ORG_B, user_id: "op", role: "owner", status: "active" });
-    db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
-    state.actor = "op";
-    state.sessionOrg = ORG_B;
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    const result = await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" });
-    expect(result.ok).toBe(false);
-    expect(db.tables.membership_permission_overrides.some((row) => row.permission_key === "leave.approve")).toBe(false);
-  });
-
-  it("운영자가 꺼진(is_active=false) office_admin 은 그대로 막힌다", async () => {
-    addOperator("office_admin", false);
-    const { grantPermissionOverrideAction } = await import("@/actions/users");
-    expect(
-      await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" }),
-    ).toEqual({ ok: false, error: "forbidden" });
-  });
-
-  it("운영자가 아닌 office_admin(어드민 단계) — 권한 표 forbidden · 다른 어드민 단계는 바꾼다(0-J J3c, 대표 역할 없음)", async () => {
+  it("운영자가 아닌 office_admin(어드민 단계) — 다른 어드민 단계는 바꾼다(0-J J3c, 대표 역할 없음)", async () => {
     db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" });
     state.actor = "oa";
-    const { grantPermissionOverrideAction, setMemberStatus } = await import("@/actions/users");
-    expect(
-      await grantPermissionOverrideAction({ membershipId: "m-staff", permissionKey: "leave.approve", reason: "x" }),
-    ).toEqual({ ok: false, error: "forbidden" });
+    const { setMemberStatus } = await import("@/actions/users");
     // 직책 owner 인 사람도 단계가 어드민이면 같은 어드민 단계가 바꾼다 — 다른 실제 어드민이 남아 마지막 어드민 막기에도 안 걸린다.
     expect(await setMemberStatus("m-owner2", "suspended")).toEqual({ ok: true });
   });

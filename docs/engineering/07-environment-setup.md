@@ -1312,6 +1312,34 @@ order by a.created_at desc;
   (증상: 운영 `public.teams` 에 authenticated · service_role SELECT 가 없어 `permission denied for table teams` — `src/lib/cleaning-assign/data.ts:92` · `src/lib/work-conditions-server.ts:34`. 사용자가 대시보드 SQL 로 고침.
   파일은 grant / revoke 만: authenticated SELECT · service_role SELECT/INSERT/UPDATE/DELETE · anon 전부 회수 · authenticated 쓰기류 회수. 로컬 적용 2026-12-13, 두 번 돌려 같은 결과 확인.)
 
+### 0-J J6b DB 정리 — `202612220104_j6b_cleanup.sql` (2026-12-14, 커밋 전 · 로컬만 적용)
+
+- 내용: `apply_employment_type_change` 에 합류와 같은 advisory lock + 잠금 아래 열린 줄 다시 보기(낡은 미리 읽기 = `stale`, 아무것도 안 씀) ·
+  `employment_type_history_one_open_idx`(한 사람 열린 줄 하나) · `has_capability` anon 실행 회수 · `organizations` authenticated UPDATE 회수. 자세히 05 「0-J J6b」.
+- **0103 에 기댄다 — 0101 → 0102 → 0103 → 0104 순서**(J5 묶음 뒤 같은 창 또는 그 뒤 아무 때나). 잠금 열쇠가 0103 `join_organization_with_invite_code` 와 같아야
+  합류 · 바꾸기가 한 줄로 선다 — 0103 없이 0104 만 올리면 바꾸기끼리만 한 줄로 서고 합류와는 따로 돈다(오류는 없음). 0101 의 `can_change_employment_type` ·
+  고용 이력 트리거는 꼭 있어야 한다(없으면 함수 만들기가 실패하지는 않지만 부를 때 오류).
+- **앱과의 순서: 상관없음.** 함수 서명 · 결과 값이 그대로이고, 새 결과 `stale` 은 지금 앱(`setEmploymentType`)이 「ok 아님 = `error`」로 받아 「저장 실패」로 알린다
+  (다시 누르면 새로 읽어 성공). 멤버십 줄이 없는 대상의 `invalid` 도 같은 길(앱은 그 회사 멤버만 고르므로 보통 안 남). 타입(`src/types/database.ts`) 바뀜 없음.
+- **적용 전 확인(읽기만 — 운영 SQL 편집기, pms-plan)**: 열린 줄이 둘 이상인 사람이 있으면 0104 는 `j6b_open_rows_overlap` 으로 **멈춘다**(아무것도 안 바뀜 — 거래 하나).
+  아래가 0행이어야 한다. 행이 있으면 사용자에게 보여 주고 고를 때까지 적용하지 않는다(운영 데이터를 미리 고치지 않는다).
+
+  ```sql
+  -- 0-J J6b — 0104 적용 전: 한 사람 열린 고용 형태 줄이 둘 이상인지(읽기만). 0행이어야 한다.
+  select organization_id, user_id, count(*) as open_rows, array_agg(effective_from order by effective_from) as froms
+    from public.employment_type_history
+   where effective_to is null
+   group by organization_id, user_id
+  having count(*) > 1;
+  ```
+- 적용 뒤 확인(읽기만): `select has_function_privilege('anon', 'public.has_capability(uuid, uuid, text)', 'execute'), has_table_privilege('authenticated', 'public.organizations', 'update'), (select count(*) from pg_indexes where indexname = 'employment_type_history_one_open_idx');`
+  → `false | false | 1`. 운영은 anon 실행이 0104 전에도 없었다(17f R-J5, 2026-12-10) — 첫 칸은 원래 `false`.
+- 로컬 적용: `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202612220104_j6b_cleanup.sql`(두 번 돌려도 같음).
+  확인 `scripts/dev/0j-j6b-role-sim.sql`(rollback) · `bash scripts/dev/0j-j6b-race-check.sh`(세션 셋 · 끝에 지움). 되돌리기 `scripts/dev/0j-j6b-rollback.sql`
+  — **`has_capability` anon 실행은 되돌리지 않는다**(J6b 리뷰: 운영은 0104 전에도 없었고, 다시 주면 R-J5 노출 — 로그인 없이 남의 멤버십 · 권한 묻기 — 이 열린다.
+  로컬도 같은 상태로 둔다). 되돌리기 = 고용 형태 함수 0101 정의 · 인덱스 지움 · organizations authenticated UPDATE 다시 줌.
+  로컬에서 되돌리기(`false | true | 0`) → 다시 적용(`false | false | 1`) 확인(2026-12-14).
+
 ## Storage
 
 Active Supabase Storage buckets:

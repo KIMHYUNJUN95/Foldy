@@ -39,7 +39,6 @@ export type AnnouncementTargetRow = {
 
 const isTier = (v: string): v is OrgTier => (ORG_TIERS as readonly string[]).includes(v);
 const isEmployment = (v: string): v is EmploymentType => (EMPLOYMENT_TYPES as readonly string[]).includes(v);
-const isRole = (v: string): v is OrganizationRole => (organizationRoles as readonly string[]).includes(v);
 
 /**
  * 옛 역할 고르기 → 새 대상(지난 공지 옮기기 · 작성 창 칩 저장). SQL `announcement_target_tiers_from_roles` ·
@@ -119,7 +118,10 @@ export function announcementTargetsEqual(a: AnnouncementTarget, b: AnnouncementT
   return same(a.tiers, b.tiers) && same(a.employmentTypes, b.employmentTypes) && same(a.teamIds, b.teamIds);
 }
 
-/** 이 멤버가 공지 대상인가. 멤버가 아니면(null) 아니다. */
+/**
+ * 이 멤버가 공지 대상인가. 멤버가 아니면(null) 아니다.
+ * 표시 전용 — 실제 허용/거절은 DB(`announcement_target_member_matches` · RLS). 받는 사람 수 · 읽음 표시에만 쓴다. 표: j6-ts-sql-parity-table.test.ts
+ */
 export function isAnnouncementTarget(target: AnnouncementTarget, member: AnnouncementAudienceMember | null): boolean {
   if (!member) return false;
   if (target.scope === "everyone") return true;
@@ -157,32 +159,6 @@ export function announcementTargetKey(target: AnnouncementTarget): string {
   if (target.scope === "everyone") return "everyone";
   const sorted = (values: readonly string[]) => [...values].sort().join(",");
   return `roles|${sorted(target.tiers)}|${sorted(target.employmentTypes)}|${sorted(target.teamIds)}`;
-}
-
-/** 작성 창(역할 칩)에서 고를 수 있는 모든 대상 — 「전체」 · 아무 칩도 안 고름 · 역할 조합 127가지(겹치면 하나). */
-export function announcementPickerTargets(): AnnouncementTarget[] {
-  const byKey = new Map<string, AnnouncementTarget>();
-  const add = (target: AnnouncementTarget) => byKey.set(announcementTargetKey(target), target);
-  add(announcementTargetFromPicker("everyone", []));
-  add(announcementTargetFromPicker("roles", []));
-  for (let mask = 1; mask < 1 << organizationRoles.length; mask += 1) {
-    add(announcementTargetFromPicker("roles", organizationRoles.filter((_, i) => (mask & (1 << i)) !== 0)));
-  }
-  return [...byKey.values()];
-}
-
-/**
- * 작성 창용 「받는 사람 n명」 — 고를 수 있는 대상마다 서버가 센 수(쓴 사람 뺌). 화면에는 이 숫자 표만 간다.
- */
-export function announcementPickerRecipientCounts(
-  members: readonly AnnouncementAudienceMember[],
-  authorUserId: string | null,
-): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const target of announcementPickerTargets()) {
-    counts[announcementTargetKey(target)] = announcementRecipientCount(target, members, authorUserId);
-  }
-  return counts;
 }
 
 const TEAM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -247,11 +223,6 @@ export function announcementTeamsKept(
 ): boolean {
   const removedIds = isStringArray(removed) ? removed : [];
   return previousTeamIds.every((id) => nextTeamIds.includes(id) || removedIds.includes(id));
-}
-
-/** 역할 문자열 목록에서 조직 역할만 남긴다(작성 창 · 액션 입력 검사). */
-export function organizationRolesOnly(values: readonly string[]): OrganizationRole[] {
-  return values.filter(isRole);
 }
 
 export { isEmployment as isEmploymentTypeValue, isTier as isOrgTierValue };

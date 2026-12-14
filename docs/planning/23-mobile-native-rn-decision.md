@@ -121,7 +121,7 @@
 | 6 | **알림 · Slack 링크**가 웹 주소로 저장(`notifications.href` = `/mobile/tasks/…` 등, Slack 「Foldy 에서 열기」 = `/go/reservation/[id]` → 폰이면 `/mobile`, `surface-routing.ts`). 푸시 패키지 없음 | 웹 주소 → 앱 화면 표를 `packages/` 에. `/mobile` 은퇴 뒤 예전 줄 · 폰 브라우저 행선지 결정. Universal Links · `assetlinks.json`(`public/.well-known` 없음) 새로 |
 | 7 | **시험 · CI**: vitest 563개 중 32개가 모바일 · 셸 참조, e2e 없음. CI = vitest + Capacitor `ios-build-check.yml` · `ios-testflight.yml`(`cap sync ios`) | jest/RNTL + Maestro + EAS 작업 흐름. TestFlight 작업 흐름 갈아타는 시점 = R3 |
 | 8 | **82화면 밖의 직원 웹 화면**: `/onboarding` · `/auth` · `/account`(신분증 포함) · `/notifications` · `/announcements` · `/go` · `/support` · `/offline` | R2 ~ R4 이식 범위에 넣음(`/support` · `/legal/*` 공개 페이지는 웹 유지) |
-| 9 | PC 콘솔 **모바일 미리보기**가 `/mobile` 을 iframe 으로(`mobile-preview.tsx`, `admin-shell.tsx`) · PC 캘린더가 폰이면 `/mobile/calendar` 로(`admin/calendar/page.tsx:26`) · `appendUserAgent: "StayOpsApp"` 로 앱 판정 13곳 | R5 은퇴 때 함께 정리(미리보기는 없애거나 앱 스크린샷 안내로) |
+| 9 | PC 콘솔 **모바일 미리보기**가 `/mobile` 을 iframe 으로(`mobile-preview.tsx`, `admin-shell.tsx`) · `appendUserAgent: "StayOpsApp"` 로 앱 판정 13곳 | ~~미리보기~~ 는 0-J J6a(2026-12-14)에서 삭제 끝(`mobile-preview.tsx` · 버튼). `admin/calendar/page.tsx` 의 모바일 주소 만들기(`buildMobileCalendarHref`)도 같이 삭제 — 그 페이지에 `/mobile` 코드는 남지 않았다. 앱 판정(`appendUserAgent`) 13곳은 R5 은퇴 때 정리 |
 | 10 | **서버 액션 모양**: `src/app/mobile` 액션 10파일이 `redirect()`, 12파일이 FormData | API 로 낼 때 결과를 돌려주는 순수 함수로(§6-1 과 같은 방향) |
 | 11 | **사전** `src/lib/i18n.ts` 1.7MB 한 덩어리 · 함수 항목 약 366개 · `useBuildingName` 은 React 컨텍스트 훅 | 언어별 · 영역별로 쪼개 `packages/`, 함수 항목은 `{name}` 자리표시로, 건물 이름 현지화는 순수 함수로 |
 | 12 | **앱 id** `com.harutokyo.foldy`(회사 이름 — 규칙 11 위반, 22 Q8 「바꾼다」 확정) | RN 앱은 **R2 에서 처음부터 중립 id** 로 등록(스토어 등록 전 마지막 기회). Capacitor 앱과 다른 앱이 되므로 R5 이행 안내 필요 |

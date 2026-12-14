@@ -145,6 +145,8 @@ const baseInput = {
   isPinned: false,
   showPopup: false,
   popupUntil: null,
+  // 수정 요청은 화면이 본 updated_at 을 꼭 보낸다(J6a — 없으면 invalid_announcement). 새 공지는 쓰지 않는다.
+  expectedUpdatedAt: V1 as string | null | undefined,
 };
 
 import {
@@ -244,6 +246,22 @@ describe("saveAnnouncementConsole — 수정", () => {
     await saveAnnouncementConsole({ ...baseInput, expectedUpdatedAt: V1 });
     const payload = calls.find((c) => c.op === "update")?.payload as { published_at: string };
     expect(payload.published_at).toBe(OLD_PUBLISHED);
+  });
+
+  it("수정인데 expectedUpdatedAt 이 없으면(빠뜨린 요청) conflict 도 저장도 아닌 invalid_announcement — 쓰기 없음 · 새 사진 치움(J6a)", async () => {
+    scenario(existingRow({ status: "published", archived_at: null }));
+    for (const missing of [undefined, null, ""]) {
+      calls.length = 0;
+      removed.length = 0;
+      const result = await saveAnnouncementConsole({
+        ...baseInput,
+        imageUrls: [img("old.jpg"), img("new.jpg")],
+        expectedUpdatedAt: missing,
+      });
+      expect(result, String(missing)).toEqual({ ok: false, error: "invalid_announcement" });
+      expect(calls.some((c) => c.op === "update"), String(missing)).toBe(false);
+      expect(removed).toEqual([[`${ORG}/${ID}/new.jpg`]]);
+    }
   });
 
   it("불러온 updated_at 으로만 고친다 — 0줄이면 conflict 이고 새로 올린 사진을 치운다", async () => {

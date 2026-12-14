@@ -6,10 +6,10 @@
 --   새 회사 + 대표: 앱(src/app/admin/settings/actions.ts createOrganization)처럼 tier='admin' 을 넣음 → admin · tier 없이 넣어도(트리거) admin
 --   초대 수락(join_organization_with_invite_code): 새 가입 → 코드 역할 규칙 · 'invited' 줄 활성화 → 규칙
 --   역할 바꾸기(apply_membership_change): tier 가 새 역할 규칙을 따라감 · 상태만 바꾸면 tier 그대로
---   역할 그대로 + tier 직접 지정 → 지킴 · 그 뒤 역할과 무관한 칸 수정 → 지킴 · 역할 바뀌면 규칙으로 되돌아감
+--   역할 그대로 + tier 직접 지정 → 지킴 · 그 뒤 역할과 무관한 칸 수정 → 지킴 · 역할 바뀌어도 단계 그대로(J3 뒤 — J6b 에서 기대값 고침)
 --   tier 를 직접 넣어 만들기 → 지킴 · tier 를 null 로 바꾸기 → 규칙으로 다시 채움
 --   has_tier_capability 가 바뀐 tier 를 따라감(어드민 · 매니저 · 스태프 대표 키)
---   has_capability(지금 판정)는 이 회사에서도 역할 기본값 그대로(J2 는 판정을 바꾸지 않는다)
+--   has_capability(지금 판정)는 J3 뒤 단계를 따른다(= has_tier_capability — J6b 에서 기대값 고침)
 -- 실행: psql -X -v ON_ERROR_STOP=1 -f scripts/dev/0j-j2-role-sim.sql
 
 begin;
@@ -170,12 +170,14 @@ select 'tier_cap_override_admin', 'true|true',
        public.has_tier_capability(c.org, p.user_id, 'payroll.view')::text || '|' || public.has_tier_capability(c.org, p.user_id, 'permission.manage')::text
 from j2_ctx c, j2_people p where p.slot = 'invited_row';
 
--- 역할이 바뀌면(문장이 tier 를 안 건드림) 규칙으로 되돌아감: cs_staff → part_time_staff → staff
+-- 역할이 바뀌어도(문장이 tier 를 안 건드림) 단계는 그대로 — J6b(2026-12-14) 기대값 고침: 예전 기대 part_time_staff:staff(J2 규칙 —
+-- 역할 바뀌면 규칙으로 되돌아감)는 J3 에서 낡았다. 근거: 17f-0J-roles.md:213 「트리거 memberships_fill_tier 는 tier 가 null 일 때만 규칙
+-- (R-J9 해소 — 역할 바꿔도 단계 안 바뀜)」 · :550 R-J9 「J3 에서 해소 — 트리거가 tier 가 null 일 때만 규칙을 넣는다」. 함수 동작은 바꾸지 않음.
 update public.memberships m set role = 'part_time_staff'
 from j2_ctx c, j2_people p
 where m.organization_id = c.org and m.user_id = p.user_id and p.slot = 'invited_row';
 insert into j2_sim
-select 'role_change_resets_override', 'part_time_staff:staff', m.role::text || ':' || m.tier::text
+select 'role_change_keeps_tier', 'part_time_staff:admin' /* J3 뒤: 지정한 admin 단계 유지(17f:213 · :550) */, m.role::text || ':' || m.tier::text
 from public.memberships m join j2_ctx c on c.org = m.organization_id join j2_people p on p.user_id = m.user_id and p.slot = 'invited_row';
 
 -- 역할을 바꾸면서 같은 문장이 tier 도 정하면 → 그 값
@@ -217,9 +219,12 @@ cross join lateral (
 ) e
 where p.slot in ('owner', 'invitee', 'explicit', 'invited_row');
 
--- 7) 지금 판정(has_capability)은 tier 를 보지 않는다 — 역할 staff + 단계 manager 인 사람도 staff 기본값대로
+-- 7) 지금 판정(has_capability)은 단계를 따른다 — 역할 staff + 단계 manager 인 사람은 매니저 키(cleaning.assign)도 참.
+-- J6b(2026-12-14) 기대값 고침: 예전 기대 true|false(J2 때 has_capability 는 역할 기본값 — 「J2 는 판정을 바꾸지 않는다」)는 J3 에서 낡았다.
+-- 근거: 17f-0J-roles.md:214 「has_capability 본문 = has_tier_capability 하나(실행 권한 그대로)」 · :208 운영 확인 「has_capability 가
+-- has_tier_capability 로 넘김 … 불일치 0」. 칸 이름은 그대로 둔다(예전 기록과 맞추려고). 함수 동작은 바꾸지 않음.
 insert into j2_sim
-select 'has_capability_ignores_tier', 'true|false',
+select 'has_capability_follows_tier', 'true|true', -- J3 뒤: 단계(manager) 판정(17f:214 · :208)
        public.has_capability(c.org, p.user_id, 'cleaning.work')::text || '|' || public.has_capability(c.org, p.user_id, 'cleaning.assign')::text
 from j2_ctx c, j2_people p where p.slot = 'invited_row';
 

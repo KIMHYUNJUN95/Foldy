@@ -8,8 +8,6 @@ import { rolesAssignableBy } from "@/lib/user-management-gate";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession } from "@/lib/session";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
-import type { MemberOverride } from "@/lib/permission-overrides-server";
-import type { CapabilityEffect } from "@/config/capabilities";
 import {
   actorCanManageUsersInOrg,
   actorIsAdminTierInOrg,
@@ -366,28 +364,6 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
 
 // 소속 팀 바꾸기(`setMemberTeam`)는 2026-10-28 지웠다 — 소속(현장 · 사무실)은 역할로 이미 정해져 화면에서 뺐다.
 // `memberships.team_id` 값과 지난 이력(`member.team`)은 그대로 남는다.
-
-// 개인 부여 · 차단은 0-J J3 부터 판정에 들지 않는다(권한 = 멤버십 단계, 17f §3-1 J-D10). 화면은 읽기 전용이고, 두 액션은 옛
-// 화면 · 직접 호출에도 바꾸지 않게 늘 `forbidden` 을 돌려준다. 예전 값은 `membership_permission_overrides` · 보관표에 남아 있다.
-
-export async function grantPermissionOverrideAction(_input: {
-  membershipId: string;
-  permissionKey: string;
-  effect?: CapabilityEffect;
-  expiresAt?: string | null;
-  reason: string;
-}): Promise<{ ok: boolean; error?: string; override?: MemberOverride }> {
-  void _input; // 옛 화면 · 직접 호출과 모양을 맞추려고 받기만 한다.
-  return { ok: false, error: "forbidden" };
-}
-
-export async function revokePermissionOverrideAction(_input: {
-  membershipId: string;
-  overrideId: string;
-}): Promise<ActionResult> {
-  void _input; // 옛 화면 · 직접 호출과 모양을 맞추려고 받기만 한다.
-  return { ok: false, error: "forbidden" };
-}
 
 /**
  * 멤버 하드 삭제 가드(2026-07-13 모델 개편). 기본은 비활성화이고, 하드 삭제는

@@ -10,12 +10,10 @@ import { nextPublishedAtOnEdit } from "@/lib/announcement-rules";
 import {
   announcementTargetColumns,
   announcementTargetFromInput,
-  announcementTargetFromPicker,
   announcementTargetFromRow,
   announcementTargetsEqual,
   announcementTeamsAllowed,
   announcementTeamsKept,
-  organizationRolesOnly,
   type AnnouncementTarget,
 } from "@/lib/announcement-target";
 import {
@@ -28,12 +26,7 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 
-type AnnouncementInsert =
-  Database["public"]["Tables"]["announcements"]["Insert"];
 type AnnouncementRow = Database["public"]["Tables"]["announcements"]["Row"];
-type AnnouncementStatus = Database["public"]["Enums"]["announcement_status"];
-type AnnouncementTargetScope =
-  Database["public"]["Enums"]["announcement_target_scope"];
 
 const announcementImageBucket = "announcement-images";
 const maxAnnouncementImages = 5;
@@ -135,10 +128,6 @@ async function canManageAnnouncement(
   const caps = await memberCapabilities(announcement.organization_id, userId);
   if (caps.includes("announcement.manage")) return true;
   return announcement.created_by_user_id === userId && caps.includes("announcement.create");
-}
-
-function normalizeTargetRoles(formData: FormData) {
-  return organizationRolesOnly(formData.getAll("targetRoles").map(String));
 }
 
 async function cleanupStoragePaths(paths: string[]) {
@@ -310,178 +299,6 @@ async function logAnnouncement(
   });
 }
 
-export async function createAnnouncement(formData: FormData) {
-  const userId = await getCurrentUserId();
-  if (!userId) {
-    redirect("/auth/login?next=/admin/announcements");
-  }
-
-  const organizationId = String(formData.get("organizationId") ?? "");
-  const announcementId = String(formData.get("announcementId") ?? "");
-  const title = String(formData.get("title") ?? "").trim();
-  const content = String(formData.get("content") ?? "").trim();
-  const status = String(formData.get("status") ?? "draft") as AnnouncementStatus;
-  const targetScope = String(
-    formData.get("targetScope") ?? "everyone",
-  ) as AnnouncementTargetScope;
-  const targetRoles = normalizeTargetRoles(formData);
-  // 0-J J4: 역할 칩 → 단계 · 고용 형태 · 팀(받는 사람 판정은 새 칸, 옛 target_roles 는 J6 까지 같이 저장).
-  const target = announcementTargetFromPicker(targetScope, targetRoles);
-  const imageUrls = formData
-    .getAll("imageUrls")
-    .map(String)
-    .filter(Boolean);
-
-  if (!organizationId || !isValidUUID(organizationId)) {
-    await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
-    announcementsRedirect("error=invalid_organization");
-  }
-
-  if (
-    !title ||
-    !content ||
-    title.length > maxAnnouncementTitleLength ||
-    content.length > maxAnnouncementContentLength ||
-    !announcementId ||
-    !isValidUUID(announcementId) ||
-    !["draft", "published"].includes(status) ||
-    !["everyone", "roles"].includes(targetScope) ||
-    (targetScope === "roles" && targetRoles.length === 0)
-  ) {
-    await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
-    announcementsRedirect("error=invalid_announcement");
-  }
-
-  // 제출된 모든 이미지 URL 의 구조를 검증한다
-  if (
-    imageUrls.length > maxAnnouncementImages ||
-    imageUrls.some(
-      (url) => !isValidAnnouncementImageUrl(url, organizationId, announcementId),
-    )
-  ) {
-    await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
-    announcementsRedirect("error=invalid_images");
-  }
-
-  if (!(await canCreateInOrganization(userId, organizationId))) {
-    await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
-    announcementsRedirect("error=forbidden");
-  }
-
-  const now = new Date().toISOString();
-  const announcement: AnnouncementInsert = {
-    // 대상 칸을 먼저 펼친다 — organization_id 뒤에 펼침이 오면 조직 조건 가드가 확인하지 못한다.
-    ...announcementTargetColumns(target, targetRoles),
-    allow_comments: formData.get("allowComments") === "on",
-    content,
-    created_by_user_id: userId,
-    id: announcementId,
-    image_urls: imageUrls,
-    is_important: formData.get("isImportant") === "on",
-    is_pinned: formData.get("isPinned") === "on",
-    organization_id: organizationId,
-    published_at: status === "published" ? now : null,
-    show_popup_on_app_open: formData.get("showPopup") === "on",
-    status,
-    title,
-  };
-
-  const service = getSupabaseServiceClient();
-  const { error } = await service
-    .from("announcements")
-    .insert(announcement);
-
-  if (error) {
-    await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
-    announcementsRedirect("error=save_failed");
-  }
-
-  if (announcement.status === "published" && announcement.is_important) {
-    await createImportantAnnouncementNotifications(service, {
-      organizationId,
-      announcementId,
-      announcementTitle: title,
-      actorUserId: userId,
-      target,
-    });
-  }
-
-  await logAnnouncement(userId, organizationId, "announcement.create", announcementId, title, [
-    { field: "status", before: null, after: status },
-  ]);
-  announcementsRedirect("created=1");
-}
-
-export async function updateAnnouncementStatus(formData: FormData) {
-  const userId = await getCurrentUserId();
-  if (!userId) {
-    redirect("/auth/login?next=/admin/announcements");
-  }
-
-  const announcementId = String(formData.get("announcementId") ?? "");
-  const nextStatus = String(formData.get("status") ?? "") as AnnouncementStatus;
-
-  if (
-    !announcementId ||
-    !isValidUUID(announcementId) ||
-    !["draft", "published", "archived"].includes(nextStatus)
-  ) {
-    announcementsRedirect("error=invalid_announcement");
-  }
-
-  const announcement = await getAnnouncement(announcementId);
-  if (!announcement) {
-    announcementsRedirect("error=invalid_announcement");
-  }
-
-  if (!(await canManageAnnouncement(userId, announcement))) {
-    announcementsRedirect("error=forbidden");
-  }
-
-  const now = new Date().toISOString();
-  const service = getSupabaseServiceClient();
-  const { error } = await service
-    .from("announcements")
-    .update({
-      archived_at: nextStatus === "archived" ? now : null,
-      published_at: nextStatus === "published" ? now : announcement.published_at,
-      status: nextStatus,
-    })
-    .eq("id", announcementId)
-    .eq("organization_id", announcement.organization_id);
-
-  if (error) {
-    announcementsRedirect("error=save_failed");
-  }
-
-  // 게시 중이던 공지를 내리면(보관 · 초안으로) 알림함에서도 내린다 — 대상 직원은 더 이상 열 수 없다.
-  if (announcement.status === "published" && nextStatus !== "published") {
-    await deleteAnnouncementNotifications(service, {
-      organizationId: announcement.organization_id,
-      announcementId: announcement.id,
-    });
-  }
-
-  if (
-    nextStatus === "published" &&
-    announcement.status !== "published" &&
-    announcement.is_important
-  ) {
-    await createImportantAnnouncementNotifications(service, {
-      organizationId: announcement.organization_id,
-      announcementId: announcement.id,
-      announcementTitle: announcement.title,
-      actorUserId: userId,
-      target: announcementTargetFromRow(announcement),
-    });
-  }
-
-  await logAnnouncement(userId, announcement.organization_id, "announcement.status", announcement.id, announcement.title, [
-    { field: "status", before: announcement.status, after: nextStatus },
-  ]);
-  announcementsRedirect("statusUpdated=1");
-}
-
 export async function deleteAnnouncement(formData: FormData) {
   const userId = await getCurrentUserId();
   if (!userId) {
@@ -577,7 +394,7 @@ type SaveAnnouncementConsoleInput = {
   isPinned: boolean;
   showPopup: boolean;
   popupUntil: string | null;
-  /** 수정할 때 불러온 행의 updated_at — 그사이 남이 고쳤으면 저장하지 않고 `conflict`(2026-11-12). */
+  /** 수정할 때 불러온 행의 updated_at — 그사이 남이 고쳤으면 저장하지 않고 `conflict`(2026-11-12). 수정인데 없으면 `invalid_announcement`(J6a). 새 공지는 필요 없음. */
   expectedUpdatedAt?: string | null;
 };
 
@@ -734,6 +551,12 @@ export async function saveAnnouncementConsole(
     if (!(await canManageAnnouncement(userId, existing))) {
       return { ok: false, error: "forbidden" };
     }
+    // 동시 수정 잠금 값(`expectedUpdatedAt`)을 빠뜨린 수정 요청은 잠금 없이 덮어쓰게 두지 않고 잘못된 요청으로 거절한다(J6a).
+    // `conflict` 는 값이 있는데 그사이 바뀐 경우에만. 새 공지(아래 insert 경로)는 불러온 행이 없어 이 값이 필요 없다.
+    if (typeof input.expectedUpdatedAt !== "string" || input.expectedUpdatedAt === "") {
+      await cleanupStoragePaths(newlyUploaded);
+      return { ok: false, error: "invalid_announcement" };
+    }
     // 원래 팀이 사용자가 빼지 않았는데 사라졌으면 거절 — 화면이 이름 없는 id 를 버려 대상이 넓어지는 것을 막는다(M2).
     if (
       target.scope === "roles" &&
@@ -780,7 +603,7 @@ export async function saveAnnouncementConsole(
       .eq("id", announcementId)
       .eq("organization_id", existing.organization_id);
     // 동시 수정 막기 — 불러온 뒤 누가 고치거나 보관했으면 0줄이 되어 덮어쓰지 않는다(보관 공지를 몰래 되살리지 않음).
-    if (input.expectedUpdatedAt) update = update.eq("updated_at", input.expectedUpdatedAt);
+    update = update.eq("updated_at", input.expectedUpdatedAt);
     const { data: updatedRows, error } = await update.select("id");
 
     if (error) {

@@ -274,7 +274,8 @@ select pg_temp.j5_val('e4_service_by_outsider', null, 'service_role', pg_temp.em
 insert into j5_want values ('e4_service_by_outsider', '42501 employment_type_admin_only', '다른 회사 어드민 → 거부');
 select pg_temp.j5_val('e4b_service_by_suspended_adm', null, 'service_role', pg_temp.emp_ins('st', 'sus', 'hourly', 0));
 insert into j5_want values ('e4b_service_by_suspended_adm', '42501 employment_type_admin_only', '정지된 어드민 → 거부');
-select pg_temp.j5_val('e5_service_by_adm', null, 'service_role', pg_temp.emp_ins('st2', 'adm', 'salaried', 1));
+-- J6b(0104): 대상 st2 → adm2. st2 는 e1d 로 이미 열린 줄이 있어 한 사람 열린 줄 하나 인덱스(23505)에 걸린다 — 이 경우는 트리거 권한(어드민 → 허용)만 본다.
+select pg_temp.j5_val('e5_service_by_adm', null, 'service_role', pg_temp.emp_ins('adm2', 'adm', 'salaried', 1));
 insert into j5_want values ('e5_service_by_adm', 'ok', '어드민 → 허용');
 select pg_temp.j5_val('e6_service_by_op', null, 'service_role', pg_temp.emp_ins('mgr', 'op', 'salaried', 2));
 insert into j5_want values ('e6_service_by_op', 'ok', '운영자 멤버(앱 wages.manage 와 같음) → 허용');

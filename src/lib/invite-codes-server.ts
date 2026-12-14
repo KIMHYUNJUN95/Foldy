@@ -4,7 +4,7 @@ import type { OrganizationRole, Role } from "@/config/roles";
 import { ORG_TIERS, defaultTierForRole, type OrgTier } from "@/config/capabilities";
 import { EMPLOYMENT_TYPES } from "@/lib/announcement-target";
 import type { EmploymentType } from "@/lib/attendance";
-import { actorRankInOrg, rolesAssignableBy, type ActorRank } from "@/lib/user-management-gate";
+import { actorRankInOrg, type ActorRank } from "@/lib/user-management-gate";
 import { asOrgTier } from "@/lib/capabilities-server";
 import { inviteState, inviteTiersFor, issuerCanStillIssue, type InviteState } from "@/lib/invite-list";
 import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
@@ -22,16 +22,6 @@ import type { Database } from "@/types/database";
  * — 결과를 그대로 화면에 돌려준다)이 같은 판정 · 같은 쓰기를 쓰게 여기로 모았다. 권한 판정은 `/admin/users` 와 같다
  * (개발자이거나 그 조직에서 `user.manage` 를 받음). docs/product/17-user-profile-directory.md
  */
-
-// owner 와 cs_staff 는 초대 코드 셀프 생성에서 일부러 뺐다(2026-07-09):
-// owner 는 아직 만들지 않은 별도 1회용 흐름이 필요하고, cs_staff 는 초대 분류 자체가 없다
-// (관리자 지정 전용, src/config/roles.ts).
-export const INVITE_DEFAULT_ROLES = [
-  "staff",
-  "part_time_staff",
-  "office_admin",
-  "field_manager",
-] as const satisfies readonly OrganizationRole[];
 
 /**
  * `sessionOrganizationId` — 지금 세션의 조직(플랫폼 전용 세션이면 null). PMS 0-F 3단계: 초대 만들기 · 켜기/끄기 · 삭제는 **세션 조직에만**
@@ -59,16 +49,6 @@ type InviteInsert = Database["public"]["Tables"]["invite_codes"]["Insert"];
  */
 function inviteOrgAllowed(actor: InviteActor, organizationId: string): boolean {
   return actor.sessionOrganizationId !== null && actor.sessionOrganizationId === organizationId;
-}
-
-/**
- * 이 사람이 초대코드 기본 역할로 줄 수 있는 역할 — 역할 바꾸기와 **같은 판정**(`rolesAssignableBy(actorRankInOrg)`, 0-J J3c): 어드민 단계(그 회사
- * 활성 멤버인 운영자 포함)는 전부, 매니저 단계는 스태프 단계 역할만(J-D3). 「대표 역할 없음 — 맨 위 = 어드민 단계」(2026-12-10). 초대 코드가 단계를
- * 고르는 건 J5 — 지금은 역할 → 단계 규칙.
- */
-export function selectableInviteRoles(actor: ActorRank | null): OrganizationRole[] {
-  const allowed = rolesAssignableBy(actor);
-  return INVITE_DEFAULT_ROLES.filter((candidate) => allowed.includes(candidate));
 }
 
 /**
@@ -207,6 +187,8 @@ export async function createInviteCodeAs(
 
   // `invite_codes.code` 는 전역 unique 다. 자동 생성 코드가 부딪히면 조용히 다시 뽑고, 사용자가
   // 직접 넣은 코드가 부딪히면 그 사실을 알려준다 — 말없이 다른 코드로 바꿔치기하면 안 된다.
+  // J6b(리뷰 LOW-5): 문구는 「이 코드는 쓸 수 없어요」 한 가지(`duplicate_code`) — 「이미 있다 · 다른 회사가 쓴다」를 말하지 않는다.
+  // 겹침 여부를 미리 조회하지 않고 넣기의 23505 만 본다(우리 회사 · 다른 회사를 가리지 않음 → 응답 · 문구가 같다).
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const code = isAutoCode ? generateInviteCode(codeSource) : normalizeInviteCode(rawCode);
     const invite: InviteInsert = {

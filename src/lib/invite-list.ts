@@ -18,6 +18,7 @@ export function inviteTiersFor(rank: ActorRank | null): OrgTier[] {
 /**
  * 책임자가 지금도 이 코드를 내줄 수 있나 — 가입 RPC ②(202612220103)와 같은 규칙: 그 회사 활성 멤버(순위 있음)이고, 코드 단계를 고를 수 있고,
  * 고용 형태가 든 코드면 어드민 단계(`can_change_employment_type`). 책임자 없음(삭제 · 예전 데이터) = 못 냄.
+ * 표시 전용 — 실제 허용/거절은 DB(가입 RPC `invite_inactive`). 목록 상태 · 가입 미리보기에만 쓴다. 표: j6-ts-sql-parity-table.test.ts
  */
 export function issuerCanStillIssue(rank: ActorRank | null, tier: OrgTier, employmentType: string | null): boolean {
   if (rank === null) return false;

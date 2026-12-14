@@ -483,7 +483,9 @@ Current implementation:
   - 서버가 다시 확인: 단계 · 고용 형태는 정해진 값만, 팀은 세션 회사 팀만(지운 팀은 그 공지에 원래 있던 것만), 다른 회사 팀이면 `invalid_target`(DB 트리거 23514 도 같은 코드로). 새 저장은 `target_tiers` · `target_employment_types` · `target_team_ids` 만 쓰고 `target_roles` 는 `[]`.
 - **대상 표시 ⑥**: 글자는 서버가 보는 사람 언어로 만든다(`getAnnouncementTargetTexts` · `announcementTargetText`) — 「매니저, 스태프 (아르바이트) · 하우스키핑」(단계 목록 + 괄호 고용 형태 · 팀은 ` · ` 로), 전체 = 「전체」, 지운 팀 = 「(삭제됨) 이름」(스냅숏 이름). PC 목록 = 대상 칸 2줄 말줄임, PC 패널 = 머리 한 줄 전체, 모바일 목록 = 한 줄 말줄임, 모바일 상세 = 전체.
   - 캔버스 설명 글의 예와 모양이 다르다 — 시안 그림(「단계 (고용 형태) · 팀」)을 따랐다.
-- 옛 FormData 액션 `createAnnouncement` 는 그대로(새 작성 창은 부르지 않음 — J6 정리 후보).
+- 옛 FormData 액션 `createAnnouncement` · `updateAnnouncementStatus` · `announcementPickerRecipientCounts` · `announcementPickerTargets` 는 **삭제**(0-J J6a, 2026-12-14 — 부르는 곳 0 확인).
+- **동시 수정 잠금(J6a)**: 공지 수정 저장에 `expectedUpdatedAt` 이 없거나 빈 값이면 `invalid_announcement` 로 거절(올린 사진은 정리). 새로 만들 때는 필요 없다. 모바일은 공지를 읽기만 한다.
+- 받는 사람 판정 TS 짝 `isAnnouncementTarget` 은 **표시 전용** — 실제 허용/거절은 DB. 표 시험: `src/lib/__tests__/j6-ts-sql-parity-table.test.ts`.
 
 ## Comments Policy For Dashboard
 

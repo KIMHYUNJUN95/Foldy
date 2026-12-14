@@ -19,7 +19,7 @@ vi.mock("@/lib/user-management-access", async () => {
   };
 });
 
-import { listManageableOrganizations, selectableInviteRoles } from "@/lib/invite-codes-server";
+import { listManageableOrganizations, selectableInviteTiers } from "@/lib/invite-codes-server";
 import { actorRankInOrg } from "@/lib/user-management-gate";
 
 const A = "00000000-0000-4000-8000-0000000000a1";
@@ -66,19 +66,19 @@ describe("listManageableOrganizations — 활성 멤버 회사만", () => {
   });
 });
 
-describe("selectableInviteRoles — 역할 바꾸기와 같은 판정(0-J J-D3 · J3c 단계 순서)", () => {
+describe("selectableInviteTiers — 단계 바꾸기와 같은 순서 규칙(0-J J-D3 · J5 ⑦)", () => {
   const rank = (orgTier: "admin" | "manager" | "staff", platformOperator = false) => actorRankInOrg({ orgTier, platformOperator });
-  it("어드민 단계는 역할 이름과 상관없이 모든 초대 역할(대표 역할 없음 — 맨 위 = 어드민 단계)", () => {
-    expect(selectableInviteRoles(rank("admin"))).toEqual(["staff", "part_time_staff", "office_admin", "field_manager"]);
+  it("어드민 단계는 세 단계 모두(대표 역할 없음 — 맨 위 = 어드민 단계)", () => {
+    expect(selectableInviteTiers(rank("admin"))).toEqual(["admin", "manager", "staff"]);
   });
-  it("매니저 단계는 기본 단계가 스태프인 역할만(staff · part_time_staff)", () => {
-    expect(selectableInviteRoles(rank("manager"))).toEqual(["staff", "part_time_staff"]);
+  it("매니저 단계는 스태프만", () => {
+    expect(selectableInviteTiers(rank("manager"))).toEqual(["staff"]);
   });
   it("스태프 단계 · 순서 없음은 아무것도", () => {
-    expect(selectableInviteRoles(rank("staff"))).toEqual([]);
-    expect(selectableInviteRoles(null)).toEqual([]);
+    expect(selectableInviteTiers(rank("staff"))).toEqual([]);
+    expect(selectableInviteTiers(null)).toEqual([]);
   });
   it("그 회사 활성 멤버인 운영자는 어드민과 같다(J3c — R-J16 차이 없앰)", () => {
-    expect(selectableInviteRoles(rank("staff", true))).toEqual(["staff", "part_time_staff", "office_admin", "field_manager"]);
+    expect(selectableInviteTiers(rank("staff", true))).toEqual(["admin", "manager", "staff"]);
   });
 });

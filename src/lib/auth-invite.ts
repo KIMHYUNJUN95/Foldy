@@ -52,6 +52,7 @@ export async function validateInviteCode(
     .maybeSingle();
   if (orgError || (org as { status: string } | null)?.status !== "active") return { ok: false, error: "invalid" };
   if (!data.is_active) return { ok: false, error: "inactive" };
+  // 표시 전용 — 실제 허용/거절은 DB(가입 RPC). 여기는 미리보기 화면에 미리 알려 줄 뿐이다.
   // 책임자(issued_by)가 지금도 이 단계 · 고용 형태를 줄 수 있어야 한다(0-J J5 ⑦ i35 ②) — 가입 RPC 가 같은 규칙으로 다시 막는다(invite_inactive).
   // 칸이 없는 DB(0103 전 — 배포 창)에는 책임자 개념이 없다: 확인을 건너뛰어 예전 가입 RPC 로 합류가 계속 되게 한다(07 「J5 ⑦」 창 표).
   if ("issued_by_user_id" in (rawData as object)) {

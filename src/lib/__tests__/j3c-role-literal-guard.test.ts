@@ -38,15 +38,14 @@ const ALLOWED: Record<string, number> = {
   "src/lib/employment-type.ts": 1,
   // 공지 대상 — J4 에서 판정은 단계 · 고용 형태 · 팀으로 옮김(읽기 · 알림 · 사진 경로는 역할을 안 본다). 남은 것:
   // 옛 역할 → 새 대상 옮김 규칙 한 곳(SQL 짝, J6 에서 작성 창이 바뀌면 지움). 작성기는 J5 ⑤ 에서 단계 · 고용 형태 · 팀 세 칸으로 바뀌어 빠짐.
-  "src/lib/announcement-target.ts": 3,
+  "src/lib/announcement-target.ts": 2,
   // 역할으로 묶은 표 — J6(옛 역할 표 지우기) 대상: 현장 모드 · 현장 업무 역할 · 지우기 면제 역할(DENY_IMMUNE_ROLES —
   // J3 부터 판정에 안 쓰임). 시급 역할(hourlyRoles)은 J3d 에서 지움(고용 형태 판정으로).
   "src/config/roles.ts": 2,
-  // 값 검사(들어온 문자열이 조직 역할인지 · 초대 기본 역할 후보인지) — 권한 판정 아님
+  // 값 검사(들어온 문자열이 조직 역할인지) — 권한 판정 아님
   "src/actions/users.ts": 1,
   "src/lib/admin-linen-returns.ts": 1,
   "src/lib/linen-returns.ts": 1,
-  "src/lib/invite-codes-server.ts": 1,
   // hasAnyRole 정의 + 안쪽 includes — 부르는 곳 없음(새로 부르면 이 수가 늘어 깨진다)
   "src/lib/admin-session.ts": 2,
   // 프로젝트 · 할 일의 owner/member — 조직 역할이 아님

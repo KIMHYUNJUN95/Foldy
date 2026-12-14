@@ -143,7 +143,7 @@
 /* 초대 목록 칸 — 1280 에서 목록 폭 764(본문 1152 − 폼 340 − 간격 48), 좌우 여백 24 를 빼면 740.
    코드 112(13자 고정폭 · 굵기 500) · 이름 나머지(최소 64, 1280 에서 약 72) · 역할 136(ja 「アルバイトリーダー」 117 + 여유) · 사용 72 · 기한 184(en 「Until 2026.12.31 30 days left」 한 줄)
    · 단추 124(40 × 3 + 2 × 2) · 간격 8 × 5. 고정 합 628 + 40. 1440 에서는 이름이 더 넓다. */
-.adm .usi-th, .adm .usi-tr { display: grid; grid-template-columns: 112px minmax(64px, 1fr) 136px 72px 184px 124px; column-gap: 8px; align-items: center; padding: 0 12px; }
+.adm .usi-th, .adm .usi-tr { display: grid; grid-template-columns: 112px minmax(120px, 1fr) 96px 72px 136px 124px; column-gap: 8px; align-items: center; padding: 0 12px; }
 .adm .usi-th > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .adm .usi-th { padding-bottom: 8px; border-bottom: 0.5px solid var(--separator); font-size: 12px; color: #6b6878; }
 .adm .usi-tr { min-height: 56px; border-top: 0.5px solid var(--separator); transition: background 150ms ease; animation: usw-in 300ms cubic-bezier(.23, 1, .32, 1) both; }
@@ -162,7 +162,7 @@
 .adm .usi-bar i { display: block; height: 100%; border-radius: 3px; background: var(--primary); transform-origin: left; animation: usi-fill 500ms cubic-bezier(.23, 1, .32, 1) both; }
 .adm .usi-tr.is-dead .usi-bar { display: none; }
 .adm .usi-tr .usi-until { white-space: normal; line-height: 18px; }
-.adm .usi-left { margin-left: 6px; font-style: normal; font-size: 12px; color: #6b6878; white-space: nowrap; }
+.adm .usi-left { display: block; font-style: normal; font-size: 12px; line-height: 16px; color: #6b6878; white-space: normal; }
 .adm .usi-sub { margin: 18px 0 0; padding: 0 12px 8px; font-size: 13px; line-height: 18px; color: #6b6878; }
 .adm .usi-rows > .usi-sub + .usi-tr { border-top: 0; }
 @keyframes usi-fill { from { transform: scaleX(0); } }
@@ -231,5 +231,5 @@
 .adm .usi-fd .seg--full { width: 100%; margin: 0; }
 .adm .usi-fd__v { display: flex; align-items: center; height: 48px; padding: 0 14px; border-radius: 12px; background: #f4f4f7; font-size: 15px; font-weight: 500; color: #16141f; }
 .adm .usi-emp { margin-left: 6px; font-size: 12px; color: #6b6878; }
-.adm .usi-issuer { display: block; margin-top: 2px; font-size: 12px; color: #6b6878; }
+.adm .usi-issuer { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: #6b6878; white-space: normal; overflow-wrap: anywhere; }
 .adm .usi-tr > span.usi-until.is-stopped { color: #c5282e; }

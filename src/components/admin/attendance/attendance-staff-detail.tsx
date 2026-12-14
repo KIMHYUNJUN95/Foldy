@@ -143,7 +143,7 @@ export function AttendanceStaffDetail({
             ) : null}
           </div>
           <div className="uhead__sub">
-            {attendanceRoleLabel(data.user.role, dictionary.roles as Record<string, string>)}
+            {attendanceRoleLabel(data.user.role, dictionary.roles as Record<string, string>, data.user.isDeveloper)}
             <span className="sep" />
             {data.monthLabel}
           </div>

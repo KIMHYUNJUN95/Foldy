@@ -197,7 +197,7 @@ export function ProjectsBoard({
                           >
                             {u.name}
                           </button>
-                          <span className="tkw-people__r">{u.role}</span>
+                          <span className="tkw-people__r">{u.roleLabel ?? ""}</span>
                         </div>
                       ))}
                     </div>

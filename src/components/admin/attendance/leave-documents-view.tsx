@@ -14,8 +14,8 @@ function Ic({ children }: { children: React.ReactNode }) {
   return <span className="ic">{children}</span>;
 }
 
-function roleLabel(role: string | null, dictionary: Dictionary): string {
-  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>);
+function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
+  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>, isDeveloper);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -267,7 +267,7 @@ export function LeaveDocumentsView({
                 <div className="demp__b">
                   <div className="demp__nm">{latest.applicantName}</div>
                   <div className="demp__s">
-                    {roleLabel(latest.applicantRole, dictionary)} · {lc.docsEmpLatest(fmtMd(latest.startDate))}
+                    {roleLabel(latest.applicantRole, dictionary, latest.applicantIsDeveloper)} · {lc.docsEmpLatest(fmtMd(latest.startDate))}
                   </div>
                 </div>
                 <span className="demp__cnt">{lc.docsEmpCount(docs.length)}</span>
@@ -284,7 +284,7 @@ export function LeaveDocumentsView({
           </span>
           <span className="dtop__t">{doc.applicantName}</span>
           <span className="dtop__s">
-            {roleLabel(doc.applicantRole, dictionary)} · {lc.docsCountLabel(empDocs.length)}
+            {roleLabel(doc.applicantRole, dictionary, doc.applicantIsDeveloper)} · {lc.docsCountLabel(empDocs.length)}
           </span>
           <span className="toolbar__spacer" />
           <button type="button" className="btn btn--pri btn--sm" onClick={() => window.print()}>

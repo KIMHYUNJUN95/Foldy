@@ -7,6 +7,7 @@
 
 import "server-only";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { escapeIlikeFragment } from "@/lib/guest-search";
 import { leaveApprovalRoute, soleAdminResultToError } from "@/lib/leave-sole-admin";
@@ -40,6 +41,8 @@ export type LeaveQueueItem = {
   id: string;
   applicantName: string;
   applicantRole: string | null;
+  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만). */
+  applicantIsDeveloper: boolean;
   avatarInitial: string;
   leaveType: LeaveType;
   startDate: string;
@@ -153,11 +156,12 @@ export async function isSessionLeaveApprover(session: AppSession): Promise<boole
   return isApprover;
 }
 
-function toQueueItem(row: RequestRow, roleByUser: Map<string, string>): LeaveQueueItem {
+function toQueueItem(row: RequestRow, who: ApplicantDisplay): LeaveQueueItem {
   return {
     id: row.id,
     applicantName: row.applicant_name,
-    applicantRole: roleByUser.get(row.user_id) ?? null,
+    applicantRole: who.roleByUser.get(row.user_id) ?? null,
+    applicantIsDeveloper: who.operatorIds.has(row.user_id),
     avatarInitial: avatarInitialOf(row.applicant_name),
     leaveType: row.leave_type as LeaveType,
     startDate: row.start_date,
@@ -170,22 +174,24 @@ function toQueueItem(row: RequestRow, roleByUser: Map<string, string>): LeaveQue
   };
 }
 
+type ApplicantDisplay = { roleByUser: Map<string, string>; operatorIds: Set<string> };
+
 async function rolesByUser(
   service: Service,
   organizationId: string,
   userIds: string[],
-): Promise<Map<string, string>> {
+): Promise<ApplicantDisplay> {
   const map = new Map<string, string>();
-  if (userIds.length === 0) return map;
-  const { data } = await service
-    .from("memberships")
-    .select("user_id, role")
-    .eq("organization_id", organizationId)
-    .in("user_id", Array.from(new Set(userIds)));
+  if (userIds.length === 0) return { roleByUser: map, operatorIds: new Set() };
+  const ids = Array.from(new Set(userIds));
+  const [{ data }, operatorIds] = await Promise.all([
+    service.from("memberships").select("user_id, role").eq("organization_id", organizationId).in("user_id", ids),
+    readActiveOperatorIds(service, ids),
+  ]);
   const rows = (data ?? []) as { user_id: string; role: string }[];
-  // 화면 표시용(연차 큐의 역할 글자) — 멤버십 역할 그대로(0-G G-D1, 예전 「개발자」 표시 없앰).
+  // 화면 표시용(연차 큐의 역할 글자) — 멤버십 역할 + 활성 운영자면 「개발자」(0-J J-D7, 글자만).
   rows.forEach((r) => map.set(r.user_id, r.role));
-  return map;
+  return { roleByUser: map, operatorIds };
 }
 
 /** `today`(YYYY-MM-DD)가 속한 도쿄 주(월–일), 양끝 포함 날짜 문자열로 반환. */

@@ -151,6 +151,8 @@ export type CleaningAssignCopy = {
   rolePart: string;
   roleManager: string;
   roleLeader: string;
+  /** 0-J J-D7 — 활성 플랫폼 운영자의 역할 글자(표시만). */
+  roleDeveloper: string;
   more: string; // "{n}명 더 보기"
   conflict: string;
   errDayCancelled: string;
@@ -721,6 +723,7 @@ const ko: CleaningAssignCopy = {
   rolePart: "알바",
   roleManager: "현장 관리자",
   roleLeader: "알바 리더",
+  roleDeveloper: "개발자",
   more: "{n}명 더 보기",
   conflict: "방금 다른 담당자가 바꿔서 새로 불러왔어요",
   errHasRecord: "청소 기록이 있는 사람은 이 방에서 뺄 수 없어요",
@@ -1271,6 +1274,7 @@ const ja: CleaningAssignCopy = {
   rolePart: "アルバイト",
   roleManager: "現場管理者",
   roleLeader: "バイトリーダー",
+  roleDeveloper: "開発者",
   more: "あと{n}人を表示",
   conflict: "ほかの担当者が変更したため再読み込みしました",
   errHasRecord: "清掃記録がある人はこの部屋から外せません",
@@ -1821,6 +1825,7 @@ const en: CleaningAssignCopy = {
   rolePart: "Part-time",
   roleManager: "Field manager",
   roleLeader: "Part-time leader",
+  roleDeveloper: "Developer",
   more: "Show {n} more",
   conflict: "Another manager just changed this — reloaded",
   errHasRecord: "Someone with a cleaning record can’t be taken off this room.",

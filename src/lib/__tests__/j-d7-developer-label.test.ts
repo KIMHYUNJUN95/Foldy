@@ -81,6 +81,13 @@ describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제�
     "src/lib/board-queries.ts",
     "src/lib/bug-reports.ts",
     "src/lib/tasks.ts",
+    // 근태 · 연차 · 급여 · 청소 배정(2026-12-14 사용자 지시 「근태 · 연차 · 급여 · 청소 배정도 개발자로 전부 다」)
+    "src/lib/admin-attendance.ts",
+    "src/lib/attendance-roster.ts",
+    "src/lib/annual-leave-admin-server.ts",
+    "src/lib/annual-leave-approvals-server.ts",
+    "src/lib/cleaning-assign/data.ts",
+    "src/lib/cleaning-assign/person-shift.ts",
   ];
 
   it.each(SITES)("%s — readActiveOperatorIds 로 읽고, 판정은 글자(개발자 · isDeveloper)에만", (path) => {
@@ -89,7 +96,7 @@ describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제�
     const uses = src.split("\n").filter((line) => line.includes("operatorIds.has("));
     expect(uses.length).toBeGreaterThan(0);
     for (const line of uses) {
-      expect(line, line).toMatch(/developer_super_admin|isDeveloper/);
+      expect(line, line).toMatch(/developer_super_admin|isDeveloper/i);
       expect(line, line).not.toMatch(/\.filter\(|\.sort\(|ROLE_ORDER/);
     }
   });
@@ -98,6 +105,51 @@ describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제�
     const src = read("src/app/mobile/directory/page.tsx");
     expect(src).toContain("(ROLE_ORDER[a.role] ?? 99) - (ROLE_ORDER[b.role] ?? 99)");
     expect(src).toMatch(/role: m\.role,/);
+  });
+
+  it("할 일 공유 고르기 — 역할 코드(u.role)를 그대로 찍지 않고 서버가 만든 roleLabel", () => {
+    const tasks = read("src/lib/tasks.ts");
+    expect(tasks).toContain("isDeveloper ? roles.developer_super_admin");
+    for (const path of ["src/components/tasks/share-picker.tsx", "src/components/tasks/projects-board.tsx", "src/components/admin/tasks/admin-tasks-console.tsx"]) {
+      const src = read(path);
+      expect(src, path).toContain("u.roleLabel");
+      expect(src, path).not.toMatch(/>\{u\.role\}</);
+    }
+  });
+
+  it("청소 배정 하루 판 — 화면용일 때만 운영자 표를 읽는다(제안 다시 계산은 안 읽음)", () => {
+    const data = read("src/lib/cleaning-assign/data.ts");
+    expect(data).toContain("buildDay(supabase, organizationId, date, viewerId, { developerLabel: true })");
+    expect(data).toContain("const day = await buildDay(supabase, organizationId, date, ownerId);");
+    expect(data).toContain("opts.developerLabel");
+  });
+
+  it("연차 화면 · 내보내기 — 모르는 역할 코드를 그대로 찍지 않는다", () => {
+    expect(read("src/components/admin/attendance/leave-queue-client.tsx")).not.toContain("map[role] ?? role");
+    expect(read("src/app/admin/attendance/leave/actions.ts")).not.toMatch(/\[role\] \?\? role/);
+  });
+
+  it("근태 · 연차 · 급여 · 청소 배정 화면 — 글자 함수에 개발자 표시를 넘긴다", () => {
+    const expectations: Array<[string, string[]]> = [
+      ["src/components/admin/attendance/attendance-wages-client.tsx", ["r.isDeveloper", "row.isDeveloper"]],
+      ["src/components/admin/attendance/attendance-payroll-client.tsx", ["row.isDeveloper"]],
+      ["src/components/admin/attendance/attendance-queue-client.tsx", ["r.requesterIsDeveloper"]],
+      ["src/components/admin/attendance/attendance-staff-detail.tsx", ["data.user.isDeveloper"]],
+      ["src/components/admin/attendance/attendance-roster-client.tsx", ["attendanceRoleLabel(e.roleCode,", "e.isDeveloper)"]],
+      ["src/components/admin/attendance/leave-queue-client.tsx", ["item.applicantIsDeveloper"]],
+      ["src/components/admin/attendance/leave-request-modal.tsx", ["summary.isDeveloper"]],
+      ["src/components/admin/attendance/leave-documents-view.tsx", ["doc.applicantIsDeveloper"]],
+      ["src/components/admin/attendance/leave-ledger-view.tsx", ["e.applicantIsDeveloper"]],
+      ["src/components/admin/attendance/leave-balance-view.tsx", ["e.isDeveloper", "emp.isDeveloper"]],
+      ["src/app/admin/attendance/leave/actions.ts", ["e.applicantIsDeveloper", "e.isDeveloper"]],
+      ["src/components/admin/cleaning-assign/assign-day-board.tsx", ["roleLabel(p.role, copy, p.isDeveloper)"]],
+      ["src/components/admin/cleaning-assign/assign-settings.tsx", ["roleLabel(p.role, copy, p.isDeveloper)"]],
+      ["src/components/admin/cleaning-assign/person-shift-parts.tsx", ["roleLabel(person.role, copy, person.isDeveloper)"]],
+    ];
+    for (const [path, needles] of expectations) {
+      const src = read(path);
+      for (const needle of needles) expect(src, `${path} — ${needle}`).toContain(needle);
+    }
   });
 
   it("제안함 받는 사람 — 글자만 개발자, 거르기 · 고르기는 role", () => {

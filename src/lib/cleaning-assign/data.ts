@@ -10,6 +10,7 @@ import {
   timeToMinutes,
   type ShiftDayState,
 } from "@/lib/cleaning-assign/day-state";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import { isTeamKind, NO_MEMBER_CONTEXT, resolveFirstStart, resolveFirstStartMinutes, type FirstStartSource, type TeamKind, type WorkConditions } from "@/lib/work-conditions";
 import { loadMemberWorkContexts, loadWorkConditions } from "@/lib/work-conditions-server";
 import { createSharedRoomReads, loadAddBlockedRoomKeys, loadAssignDayRooms, loadUsualByRoomKey, loadDaySessionRows, loadRangeDayRooms, loadStayKeysOrEmpty } from "@/lib/cleaning-assign/rooms";
@@ -395,6 +396,8 @@ export type BoardPerson = {
   userId: string;
   name: string;
   role: string;
+  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만 · 판정은 role 그대로). */
+  isDeveloper: boolean;
   /**
    * 「미신청」 목록에 넣나 — **서버가 여기(`isNotApplied`) 한 곳에서만** 정한다(0-J J3c, R-J14). 화면(`assign-day-board.tsx`)은 이 값만 보고
    * 역할 · 팀을 다시 보지 않는다.
@@ -445,7 +448,7 @@ export type DayBoard = {
 type DayBuild = { board: DayBoard; suggestPeople: SuggestPerson[]; suggestRooms: SuggestRoom[]; fixedTiers: Record<string, Record<string, number>> };
 
 export async function loadDayBoard(supabase: Client, organizationId: string, date: string, viewerId: string): Promise<DayBoard> {
-  return (await buildDay(supabase, organizationId, date, viewerId)).board;
+  return (await buildDay(supabase, organizationId, date, viewerId, { developerLabel: true })).board;
 }
 
 /**
@@ -505,7 +508,8 @@ async function loadMonthWorkDays(
   return out;
 }
 
-async function buildDay(supabase: Client, organizationId: string, date: string, viewerId: string): Promise<DayBuild> {
+/** `developerLabel` — 화면에 그릴 때만 「개발자」 표시(0-J J-D7)를 읽는다. 제안 다시 계산(서버 액션)은 읽지 않는다(false). */
+async function buildDay(supabase: Client, organizationId: string, date: string, viewerId: string, opts: { developerLabel?: boolean } = {}): Promise<DayBuild> {
   const compareAssignRooms = assignRoomComparator(buildingOrderOf(await getOrgBuildingCatalog(organizationId)));
   const [rooms, members, profiles, settings, fixedTiers, assignments, applications, daySessions, heldForAdd, usualByRoomKey, conditions] = await Promise.all([
     loadAssignDayRooms(supabase, organizationId, date, viewerId),
@@ -526,11 +530,17 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
   const names = new Map(members.map((m) => [m.userId, m.name]));
   // 목록 밖 사람의 팀 종류 · 소속 지점 — 처음 출근 시각만 같은 규칙으로(「미신청」 판정에는 넣지 않는다, R-J14).
   let extraContexts = new Map<string, { teamKind: TeamKind | null; homeSiteId: string | null }>();
-  if (extraIds.length > 0) {
-    const [extra, contexts] = await Promise.all([
-      supabase.from("profiles").select("id, name").in("id", extraIds),
-      loadMemberWorkContexts(supabase, organizationId, extraIds),
-    ]);
+  // 「개발자」 표시(0-J J-D7) — 목록 밖 사람 읽기와 같은 왕복에서 한 번만. 화면용일 때만 · 못 읽으면 빈 모음(역할 글자 그대로).
+  const [extraRead, operatorIds] = await Promise.all([
+    extraIds.length > 0
+      ? Promise.all([supabase.from("profiles").select("id, name").in("id", extraIds), loadMemberWorkContexts(supabase, organizationId, extraIds)])
+      : Promise.resolve(null),
+    opts.developerLabel
+      ? readActiveOperatorIds(supabase, [...new Set([...members.map((m) => m.userId), ...applications.map((a) => a.userId)])])
+      : Promise.resolve(new Set<string>()),
+  ]);
+  if (extraRead) {
+    const [extra, contexts] = extraRead;
     for (const row of extra.data ?? []) names.set(row.id, row.name);
     extraContexts = contexts;
   }
@@ -621,6 +631,7 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
       phone: member.phone,
       priority: profile.priority,
       role: member.role,
+      isDeveloper: operatorIds.has(userId),
       notApplied: isNotApplied({ applied: Boolean(app), fieldTeam: member.fieldTeam }),
       rooms: mine
         .map((row) => ({ propertyName: row.propertyName, roomKey: row.roomKey, roomLabel: row.roomLabel, withOthers: (byRoom.get(row.roomKey)?.length ?? 1) - 1 }))
@@ -1145,6 +1156,8 @@ export type SettingsPerson = {
   userId: string;
   name: string;
   role: string;
+  /** 0-J J-D7 — 표시만. */
+  isDeveloper: boolean;
   profile: StaffProfile;
   /** 보이는 처음 출근 시각(분) — `resolveFirstStart` 결과(J3e). */
   defaultStartMinutes: number;
@@ -1207,9 +1220,10 @@ export async function loadSettingsView(
       return { active: row.is_active, id: row.id, name: row.name, properties: property };
     });
   const ids = members.map((m) => m.userId);
-  const [trainee, activity] = await Promise.all([
+  const [trainee, activity, operatorIds] = await Promise.all([
     loadTraineeCounts(supabase, organizationId, ids, today),
     loadAttendanceActivity(supabase, organizationId, ids, today),
+    readActiveOperatorIds(supabase, ids),
   ]);
   const headcount = new Map((roomSettings.data ?? []).map((row) => [row.room_key, row.usual_headcount]));
   return {
@@ -1226,6 +1240,7 @@ export async function loadSettingsView(
         name: member.name,
         profile,
         role: member.role,
+        isDeveloper: operatorIds.has(member.userId),
         traineeCount: trainee.get(member.userId)?.total ?? 0,
         userId: member.userId,
       };

@@ -806,7 +806,7 @@ export function AttendanceQueueClient({
                           </span>
                           <div>
                             <div className="who__nm">{r.requesterName}</div>
-                            <div className="who__sub">{attendanceRoleLabel(r.requesterRole, roleNames)}</div>
+                            <div className="who__sub">{attendanceRoleLabel(r.requesterRole, roleNames, r.requesterIsDeveloper)}</div>
                           </div>
                         </div>
                       </td>

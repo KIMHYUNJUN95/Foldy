@@ -855,7 +855,7 @@ export function AssignDayBoard({ board, copy, locale, today, shared, propertyLab
                 <div className="cas-person__main">
                   <span className="cas-person__name">
                     {p.name}
-                    <small className="is-muted">{roleLabel(p.role, copy)}</small>
+                    <small className="is-muted">{roleLabel(p.role, copy, p.isDeveloper)}</small>
                     {cardChip(p.userId)}
                     {p.priority ? <small>{copy.prio}</small> : null}
                   </span>

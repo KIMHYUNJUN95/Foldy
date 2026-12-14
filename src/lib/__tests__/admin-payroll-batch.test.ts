@@ -302,6 +302,8 @@ async function legacyPayrollRows(userIds: string[], localeTag: string) {
       userId,
       userName: (tables.profiles.find((p) => p.id === userId)?.name as string) ?? "—",
       role: (membership?.role as string | undefined) ?? null,
+      // 0-J J-D7 표시 전용 — 활성 운영자(platform_admins)면 true. 급여 숫자와는 무관.
+      isDeveloper: (tables.platform_admins ?? []).some((p) => p.user_id === userId && p.is_active === true),
       employment,
       employmentMissing: employment === "none" && sessionUserIds.has(userId),
       totalPaidMinutes: effectivePaidMinutes,

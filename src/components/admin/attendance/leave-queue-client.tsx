@@ -91,10 +91,11 @@ function fmtSubmitted(iso: string | null, localeTag: string): string {
   }).format(d);
 }
 
-function roleLabel(role: string | null, dictionary: Dictionary): string {
-  if (!role) return "—";
+function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
   const map = dictionary.roles as Record<string, string>;
-  return map[role] ?? role;
+  if (isDeveloper && map.developer_super_admin) return map.developer_super_admin; // 0-J J-D7 — 표시만
+  if (!role || !Object.hasOwn(map, role)) return "—"; // 역할 코드는 화면에 찍지 않는다(2026-11-29)
+  return map[role] || "—";
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -628,7 +629,7 @@ export function LeaveQueueClient({
                         </span>
                         <div>
                           <div className="who__nm">{item.applicantName}</div>
-                          <div className="who__sub">{roleLabel(item.applicantRole, dictionary)}</div>
+                          <div className="who__sub">{roleLabel(item.applicantRole, dictionary, item.applicantIsDeveloper)}</div>
                         </div>
                       </div>
                     </td>
@@ -877,7 +878,7 @@ function LeavePanel({
                 >
                   {item.applicantName}
                 </span>
-                <span className="panel__sub">{roleLabel(item.applicantRole, dictionary)}</span>
+                <span className="panel__sub">{roleLabel(item.applicantRole, dictionary, item.applicantIsDeveloper)}</span>
               </span>
             </span>
           </div>

@@ -4471,7 +4471,7 @@ export function AdminTasksConsole({
                 <Avatar id={u.id} />
                 <div className="urow__b">
                   <div className="urow__n">{u.name}</div>
-                  <div className="urow__r">{u.role}</div>
+                  <div className="urow__r">{u.roleLabel ?? ""}</div>
                 </div>
                 <span className="ucheck">
                   <Check size={14} />
@@ -5053,7 +5053,7 @@ export function AdminTasksConsole({
                         <Avatar id={u.id} />
                         <div className="urow__b">
                           <div className="urow__n">{u.name}</div>
-                          <div className="urow__r">{u.role}</div>
+                          <div className="urow__r">{u.roleLabel ?? ""}</div>
                         </div>
                         <span className="ucheck">
                           <Check size={14} />

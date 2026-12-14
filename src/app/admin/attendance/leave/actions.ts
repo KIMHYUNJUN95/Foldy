@@ -228,9 +228,13 @@ function leaveStatusLabel(status: LeaveStatus, lc: Lc): string {
   return lc.statusCancelled;
 }
 
-function roleLabelOf(role: string | null, dictionary: Dictionary): string {
+/** 내보내기 역할 칸 — 화면과 같은 글자(활성 플랫폼 운영자면 「개발자」, 0-J J-D7 · 표시만). */
+function roleLabelOf(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
+  if (isDeveloper) return dictionary.roles.developer_super_admin;
+  const roles = dictionary.roles as Record<string, string>;
   if (!role) return "";
-  return (dictionary.roles as Record<string, string>)[role] ?? role;
+  if (!Object.hasOwn(roles, role)) return "—"; // 모르는 역할 코드는 내보내기에도 찍지 않는다(2026-11-29)
+  return roles[role] || "—";
 }
 
 function ledgerSheet(entries: LeaveLedgerEntry[], meta: AdminExportMeta): AdminTableSheet {
@@ -264,7 +268,7 @@ function ledgerSheet(entries: LeaveLedgerEntry[], meta: AdminExportMeta): AdminT
       processedAt: e.processedAt,
       docNo: e.documentNumber ?? "",
       applicant: e.applicantName,
-      role: roleLabelOf(e.applicantRole, dictionary),
+      role: roleLabelOf(e.applicantRole, dictionary, e.applicantIsDeveloper),
       type: leaveTypeLabel(e.leaveType, lc),
       start: e.startDate,
       end: e.endDate,
@@ -378,7 +382,7 @@ async function balanceSheet(
     columns,
     rows: rows.map((e) => ({
       staff: e.name,
-      role: roleLabelOf(e.role, dictionary),
+      role: roleLabelOf(e.role, dictionary, e.isDeveloper),
       hire: e.hireDate ?? "",
       paid: e.ineligible ? lc.balanceIneligiblePill : `${e.grant - e.usedBase} / ${e.grant}`,
       special: e.bonus ? `${e.bonus - e.usedBonus} / ${e.bonus}` : "",

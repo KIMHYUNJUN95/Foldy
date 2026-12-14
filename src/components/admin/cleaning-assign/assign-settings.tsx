@@ -296,7 +296,7 @@ function FixedTab({
                     ariaLabel={fill(copy.addToTier, { tier: tierText })}
                     disabled={busy}
                     onChange={(value) => value && commit([...entries.filter((e) => e.userId !== value), { tier, userId: value }])}
-                    options={view.people.filter((p) => !entries.some((e) => e.userId === p.userId)).map((p) => ({ label: `${p.name} · ${roleLabel(p.role, copy)}`, value: p.userId }))}
+                    options={view.people.filter((p) => !entries.some((e) => e.userId === p.userId)).map((p) => ({ label: `${p.name} · ${roleLabel(p.role, copy, p.isDeveloper)}`, value: p.userId }))}
                   />
                 </div>
               </div>
@@ -368,7 +368,7 @@ function PeopleTab({
         {list.map((p) => (
           <div key={p.userId} className="cas-trow" role="row">
             <b>{p.name}</b>
-            <span className="cas-dim">{roleLabel(p.role, copy)}</span>
+            <span className="cas-dim">{roleLabel(p.role, copy, p.isDeveloper)}</span>
             {canManageWorkConditions ? (
               <AdmDropdown
                 size="sm"

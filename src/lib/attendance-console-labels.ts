@@ -18,8 +18,12 @@ export function attendanceMethodLabel(method: string | null | undefined, c: Meth
   }
 }
 
-/** 역할 코드 → 사전 이름. 비어 있거나 사전에 없는 값은 「—」 — 역할 코드(`part_time_staff` 같은)는 화면에 찍지 않는다(2026-11-29). */
-export function attendanceRoleLabel(role: string | null | undefined, roles: Record<string, string>): string {
+/**
+ * 역할 코드 → 사전 이름. 비어 있거나 사전에 없는 값은 「—」 — 역할 코드(`part_time_staff` 같은)는 화면에 찍지 않는다(2026-11-29).
+ * `isDeveloper`(0-J J-D7) — 활성 플랫폼 운영자면 역할 대신 「개발자」. 표시만 — 서버가 `readActiveOperatorIds` 로 정한 boolean.
+ */
+export function attendanceRoleLabel(role: string | null | undefined, roles: Record<string, string>, isDeveloper?: boolean): string {
+  if (isDeveloper && roles.developer_super_admin) return roles.developer_super_admin;
   if (!role || !Object.hasOwn(roles, role)) return "—";
   return roles[role] || "—";
 }

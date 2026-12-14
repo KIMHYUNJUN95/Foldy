@@ -7,6 +7,7 @@ import {
   getDisplayRoomLabel,
 } from "@/lib/room-label-normalization";
 import type { AppSession } from "@/lib/session";
+import { getDictionary } from "@/lib/i18n";
 import { isOwnerOrCanManageAny } from "@/config/roles";
 // 커스텀 요일 규칙 형식의 파서는 정확히 하나이며 클라이언트 안전 쌍둥이에 있어서
 // 두 반복 테이블이 서로 어긋날 수 없다(그 파일 헤더의 경고 참고).
@@ -103,8 +104,11 @@ export type TaskRecord = {
 
 export type TaskDetail = TaskRecord & { updates: TaskUpdateEntry[] };
 
-/** `isDeveloper` = 활성 플랫폼 운영자(0-J J-D7) — 역할 글자만 「개발자」로 보이게 하는 표시 전용 표시. 거르기 · 판정은 `role`(멤버십). */
-export type ShareableUser = { id: string; name: string; role: string; isDeveloper?: boolean };
+/**
+ * `isDeveloper` = 활성 플랫폼 운영자(0-J J-D7) — 역할 글자만 「개발자」로 보이게 하는 표시 전용 표시. 거르기 · 판정은 `role`(멤버십).
+ * `roleLabel` = 화면에 찍는 역할 글자(보는 사람 언어 · 운영자면 「개발자」). 화면은 `role` 코드를 그대로 찍지 않는다.
+ */
+export type ShareableUser = { id: string; name: string; role: string; isDeveloper?: boolean; roleLabel?: string };
 
 function isMissingTable(message: string): boolean {
   return message.includes("does not exist") || message.includes("schema cache");
@@ -1039,11 +1043,14 @@ export async function getShareableUsers(session: AppSession): Promise<ShareableU
   } catch {
     // 표시 전용 — 못 읽으면 멤버십 역할 글자(닫힘).
   }
+  const roles = getDictionary(session.user.preferredLanguage).roles as Record<string, string>;
   return rows
     .filter((r) => r.user_id !== session.user.id)
     .map((r) => {
       const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
-      return { id: r.user_id, name: profile?.name ?? "", role: r.role, isDeveloper: operatorIds.has(r.user_id) };
+      const isDeveloper = operatorIds.has(r.user_id);
+      const roleLabel = isDeveloper ? roles.developer_super_admin : Object.hasOwn(roles, r.role) ? roles[r.role] : "";
+      return { id: r.user_id, name: profile?.name ?? "", role: r.role, isDeveloper, roleLabel };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }

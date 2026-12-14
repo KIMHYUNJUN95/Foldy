@@ -68,9 +68,10 @@ function calcDays(start: string, end: string, dur: LeaveDurationUnit): number {
   return (dur === "am" || dur === "pm") && n === 1 ? 0.5 : n;
 }
 
-function roleLabelOf(role: string | null, dictionary: Dictionary): string {
-  if (!role) return "";
+function roleLabelOf(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
   const map = dictionary.roles as Record<string, string>;
+  if (isDeveloper && map.developer_super_admin) return map.developer_super_admin; // 0-J J-D7 — 표시만
+  if (!role) return "";
   return map[role] ?? "";
 }
 
@@ -372,7 +373,7 @@ export function LeaveRequestModal({
               <div>
                 <div className="fpill__nm">{summary.name || currentUserName}</div>
                 <div className="fpill__s">
-                  {roleLabelOf(summary.role, dictionary) ? `${roleLabelOf(summary.role, dictionary)} · ` : ""}
+                  {roleLabelOf(summary.role, dictionary, summary.isDeveloper) ? `${roleLabelOf(summary.role, dictionary, summary.isDeveloper)} · ` : ""}
                   {summary.hireDate ? `${lc.fpillHirePrefix} ${summary.hireDate.replace(/-/g, "/")}` : ""}
                 </div>
               </div>

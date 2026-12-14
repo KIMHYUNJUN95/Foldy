@@ -23,8 +23,8 @@ import { leaveGrantSchedule } from "./leave-grant-schedule";
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
-function roleLabel(role: string | null, dictionary: Dictionary): string {
-  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>);
+function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
+  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>, isDeveloper);
 }
 
 function fmtMd(iso: string): string {
@@ -126,7 +126,7 @@ export function LeaveBalanceView({
                               </span>
                             ) : null}
                           </div>
-                          <div className="who__sub">{roleLabel(e.role, dictionary)}</div>
+                          <div className="who__sub">{roleLabel(e.role, dictionary, e.isDeveloper)}</div>
                         </div>
                       </div>
                     </td>
@@ -320,7 +320,7 @@ function EmployeeDrawer({
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: "-.02em" }}>{emp.name}</div>
               <div className="panel__sub" style={{ fontSize: 12 }}>
-                {roleLabel(emp.role, dictionary)} · {lc.balanceHiredPrefix} {emp.hireDate ?? "—"}
+                {roleLabel(emp.role, dictionary, emp.isDeveloper)} · {lc.balanceHiredPrefix} {emp.hireDate ?? "—"}
               </div>
             </div>
             {!editing && emp.provisional ? (

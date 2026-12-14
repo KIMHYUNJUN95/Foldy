@@ -7,6 +7,7 @@
 import "server-only";
 import { shouldTrySoleAdminSelfApproval } from "@/lib/leave-sole-admin";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import type { AppSession } from "@/lib/session";
 import {
   isSessionLeaveApprover,
@@ -69,6 +70,8 @@ export type ApplicantLeaveSummary = {
   userId: string;
   name: string;
   role: string | null;
+  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만). */
+  isDeveloper: boolean;
   hireDate: string | null;
   baseRemaining: number;
   bonusRemaining: number;
@@ -97,12 +100,12 @@ export async function getApplicantLeaveSummary(
   const membership = memData as { role: string; status: string } | null;
   if (!membership || membership.status !== "active") return null;
 
-  const { data: profData } = await service
-    .from("profiles")
-    .select("name")
-    .eq("id", userId)
-    .maybeSingle();
+  const [{ data: profData }, operatorIds] = await Promise.all([
+    service.from("profiles").select("name").eq("id", userId).maybeSingle(),
+    readActiveOperatorIds(service, [userId]),
+  ]);
   const name = (profData as { name: string } | null)?.name ?? "";
+  const isDeveloper = operatorIds.has(userId);
 
   const baseline = await getAnnualLeaveBaseline(service, organizationId, userId);
   if (!baseline) {
@@ -110,6 +113,7 @@ export async function getApplicantLeaveSummary(
       userId,
       name,
       role: membership.role,
+      isDeveloper,
       hireDate: null,
       baseRemaining: 0,
       bonusRemaining: 0,
@@ -133,6 +137,7 @@ export async function getApplicantLeaveSummary(
     userId,
     name,
     role: membership.role,
+    isDeveloper,
     hireDate: baseline.hireDate,
     baseRemaining: summary.baseRemaining,
     bonusRemaining: summary.bonusRemaining,
@@ -181,6 +186,8 @@ export type AdminLeaveBalanceRow = {
   initial: string;
   bg: string;
   role: string | null;
+  /** 0-J J-D7 — 표시만(시급 제외 판정은 role · 고용 형태 이력 그대로). */
+  isDeveloper: boolean;
   hireDate: string | null;
   grant: number; // 유급 풀 부여 합계 (= baseRemaining + usedBase)
   usedBase: number;
@@ -221,7 +228,7 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
   if (userIds.length === 0) return [];
   const roleByUser = new Map(members.map((m) => [m.user_id, m.role]));
 
-  const [profRes, baseRes, reqData] = await Promise.all([
+  const [profRes, baseRes, reqData, operatorIds] = await Promise.all([
     service.from("profiles").select("id, name, hire_date").in("id", userIds),
     service
       .from("annual_leave_baselines")
@@ -242,6 +249,7 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
           .order("id", { ascending: true })
           .range(from, to),
     ),
+    readActiveOperatorIds(service, userIds),
   ]);
   if (profRes.error) throw new Error(`leave balances: profiles read failed: ${profRes.error.message}`);
   if (baseRes.error) throw new Error(`leave balances: baselines read failed: ${baseRes.error.message}`);
@@ -297,8 +305,9 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
       name,
       initial: Array.from(name)[0] ?? "?",
       bg: avatarBgFor(userId),
-      // 운영자도 멤버십 역할 그대로(0-G G-D1 — 예전 「개발자」 표시 없앰).
+      // 역할 칸은 멤버십 역할 그대로, 글자만 활성 운영자면 「개발자」(0-J J-D7 — isDeveloper).
       role: roleByUser.get(userId) ?? null,
+      isDeveloper: operatorIds.has(userId),
       hireDate,
       usedBase: used.base,
       usedBonus: used.bonus,
@@ -442,6 +451,7 @@ export type LeaveDocument = {
   applicantInitial: string;
   applicantBg: string;
   applicantRole: string | null; // 원본 조직 역할. 라벨은 클라이언트에서 붙인다
+  applicantIsDeveloper: boolean; // 0-J J-D7 — 표시만
   leaveType: LeaveType;
   startDate: string;
   endDate: string;
@@ -536,11 +546,12 @@ export async function listLeaveDocuments(session: AppSession): Promise<LeaveDocu
 
   const applicantIds = [...new Set(rows.map((r) => r.user_id))];
   const approverIds = [...new Set(rows.map((r) => r.approved_by_user_id).filter((v): v is string => Boolean(v)))];
-  const [memRes, profRes] = await Promise.all([
+  const [memRes, profRes, operatorIds] = await Promise.all([
     service.from("memberships").select("user_id, role").eq("organization_id", organizationId).in("user_id", applicantIds),
     approverIds.length > 0
       ? service.from("profiles").select("id, name").in("id", approverIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    readActiveOperatorIds(service, applicantIds),
   ]);
   const roleByUser = new Map(((memRes.data ?? []) as { user_id: string; role: string }[]).map((m) => [m.user_id, m.role]));
   const nameById = new Map(((profRes.data ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
@@ -555,6 +566,7 @@ export async function listLeaveDocuments(session: AppSession): Promise<LeaveDocu
       applicantInitial: Array.from(r.applicant_name)[0] ?? "?",
       applicantBg: avatarBgFor(r.user_id),
       applicantRole: roleByUser.get(r.user_id) ?? null,
+      applicantIsDeveloper: operatorIds.has(r.user_id),
       leaveType: r.leave_type as LeaveType,
       startDate: r.start_date,
       endDate: r.end_date,
@@ -597,6 +609,7 @@ export type LeaveLedgerEntry = {
   applicantInitial: string;
   applicantBg: string;
   applicantRole: string | null;
+  applicantIsDeveloper: boolean; // 0-J J-D7 — 표시만
   leaveType: LeaveType;
   startDate: string;
   endDate: string;
@@ -666,11 +679,12 @@ export async function listLeaveLedger(session: AppSession): Promise<LeaveLedgerE
         .filter((v): v is string => Boolean(v)),
     ),
   ];
-  const [memRes, profRes] = await Promise.all([
+  const [memRes, profRes, operatorIds] = await Promise.all([
     service.from("memberships").select("user_id, role").eq("organization_id", organizationId).in("user_id", applicantIds),
     processorIds.length > 0
       ? service.from("profiles").select("id, name").in("id", processorIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    readActiveOperatorIds(service, applicantIds),
   ]);
   const roleByUser = new Map(((memRes.data ?? []) as { user_id: string; role: string }[]).map((m) => [m.user_id, m.role]));
   const nameById = new Map(((profRes.data ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
@@ -705,6 +719,7 @@ export async function listLeaveLedger(session: AppSession): Promise<LeaveLedgerE
       applicantInitial: Array.from(r.applicant_name)[0] ?? "?",
       applicantBg: avatarBgFor(r.user_id),
       applicantRole: roleByUser.get(r.user_id) ?? null,
+      applicantIsDeveloper: operatorIds.has(r.user_id),
       leaveType: r.leave_type as LeaveType,
       startDate: r.start_date,
       endDate: r.end_date,

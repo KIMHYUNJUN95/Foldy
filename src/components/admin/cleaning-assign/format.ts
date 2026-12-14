@@ -61,7 +61,9 @@ export function agoText(iso: string, now: number, copy: CleaningAssignCopy): str
   return fill(copy.agoDay, { n: Math.round(minutes / 1440) });
 }
 
-export function roleLabel(role: string, copy: CleaningAssignCopy): string {
+/** 사람 역할 글자. `isDeveloper`(활성 플랫폼 운영자, 0-J J-D7)면 「개발자」 — 표시만, 판정은 role 그대로. */
+export function roleLabel(role: string, copy: CleaningAssignCopy, isDeveloper?: boolean): string {
+  if (isDeveloper) return copy.roleDeveloper;
   if (role === "part_time_staff") return copy.rolePart;
   if (role === "staff") return copy.roleLeader;
   if (role === "field_manager") return copy.roleManager;

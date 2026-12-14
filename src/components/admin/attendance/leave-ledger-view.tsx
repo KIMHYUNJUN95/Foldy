@@ -17,8 +17,8 @@ import { countLeaveLedgerByStatus, filterLeaveLedger, leaveLedgerProcessedKey, t
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
-function roleLabel(role: string | null, dictionary: Dictionary): string {
-  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>);
+function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
+  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>, isDeveloper);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -224,7 +224,7 @@ export function LeaveLedgerView({
                           </span>
                           <div>
                             <div className="who__nm">{e.applicantName}</div>
-                            <div className="who__sub">{roleLabel(e.applicantRole, dictionary)}</div>
+                            <div className="who__sub">{roleLabel(e.applicantRole, dictionary, e.applicantIsDeveloper)}</div>
                           </div>
                         </div>
                       </td>

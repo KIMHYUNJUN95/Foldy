@@ -17,7 +17,7 @@ export function psRoomText(room: { propertyName: string; roomLabel: string }, la
 
 /** 「아르바이트 · 기본 출근 9:45 · 우선」 */
 export function psPersonLine(person: PersonShift["person"], copy: CleaningAssignCopy): string {
-  return [roleLabel(person.role, copy), fill(copy.psBaseStart, { time: timeLabel(person.startMinutes) }), person.priority ? copy.prio : "", person.trainee ? copy.colTrainee : ""]
+  return [roleLabel(person.role, copy, person.isDeveloper), fill(copy.psBaseStart, { time: timeLabel(person.startMinutes) }), person.priority ? copy.prio : "", person.trainee ? copy.colTrainee : ""]
     .filter(Boolean)
     .join(" · ");
 }

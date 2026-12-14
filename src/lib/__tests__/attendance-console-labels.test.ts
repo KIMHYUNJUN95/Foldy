@@ -73,6 +73,15 @@ describe("attendanceRoleLabel", () => {
       for (const r of ["owner", "cs_staff", "part_time_staff"]) expect(attendanceRoleLabel(r, roles)).not.toContain("_");
     }
   });
+  it("활성 플랫폼 운영자(isDeveloper)면 역할과 관계없이 「개발자」 — 세 언어(0-J J-D7)", () => {
+    for (const [locale, word] of [["ko", "개발자"], ["ja", "開発者"], ["en", "Developer"]] as const) {
+      const roles = getDictionary(locale).roles as Record<string, string>;
+      expect(attendanceRoleLabel("owner", roles, true)).toBe(word);
+      expect(attendanceRoleLabel(null, roles, true)).toBe(word);
+    }
+    const ko = getDictionary("ko").roles as Record<string, string>;
+    expect(attendanceRoleLabel("part_time_staff", ko, false)).toBe("아르바이트");
+  });
 });
 
 describe("날짜 표기", () => {

@@ -552,7 +552,7 @@ function PayrollPanel({
                 >
                   {row.userName}
                 </span>
-                <span className="panel__sub">{attendanceRoleLabel(row.role, roles)}</span>
+                <span className="panel__sub">{attendanceRoleLabel(row.role, roles, row.isDeveloper)}</span>
               </span>
             </span>
           </div>

@@ -25,6 +25,8 @@ import {
   getComposerInserts,
   type ComposerInserts,
 } from "@/actions/guest-messages-compose";
+import { Yura, type YuraState } from "@/components/ai/yura";
+import { setYuraConversation } from "@/components/ai/yura-conversation";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useBuildingName } from "@/components/shared/building-names";
 import { fill, type GmCopy } from "@/components/guest-messages/gm-format";
@@ -35,6 +37,7 @@ import {
   draftToDiscardOnLeave,
   resolveDraftResult,
   segmentDraft,
+  yuraStateOf,
   type AssistDraft,
   type AssistState,
 } from "@/components/guest-messages/ai-assist-model";
@@ -216,22 +219,12 @@ function PenGlyph() {
   );
 }
 
-function InfoGlyph() {
+/** 줄 앞 작은 유라 — 표시만(글은 옆 문장이 말한다). */
+function YuraMark({ state }: { state: YuraState }) {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v5" />
-      <path d="M12 16.5v.01" />
-    </svg>
+    <span className="ax-yura" aria-hidden="true">
+      <Yura state={state} size={28} />
+    </span>
   );
 }
 
@@ -265,6 +258,12 @@ export function AssistLine({
   const a = copy.assist;
   const [sheetOpen, setSheetOpen] = useState(false);
   const { overview, state } = assist;
+  const face = yuraStateOf(state, Boolean(overview?.capReached));
+  useEffect(() => {
+    // 도움 줄이 사라지면(대화 바뀜 · 못 읽음) 떠 있는 유라도 대화 표정을 놓는다.
+    setYuraConversation(overview ? { active: true, status: face } : { active: false, status: "idle" });
+  }, [overview, face]);
+  useEffect(() => () => setYuraConversation({ active: false, status: "idle" }), []);
   if (!overview) return null;
   const pc = variant === "pc";
   const similar = overview.similar;
@@ -347,9 +346,7 @@ export function AssistLine({
   if (state.kind === "loading") {
     body = (
       <div className="ax-line" role="status">
-        <span className="ax-spark">
-          <PenGlyph />
-        </span>
+        <YuraMark state="think" />
         <span>{a.drafting}</span>
       </div>
     );
@@ -377,7 +374,7 @@ export function AssistLine({
     body = (
       <>
         <div className="ax-quiet" role="status">
-          <InfoGlyph />
+          <YuraMark state={face} />
           <div className="ax-quiet__text">
             {title}
             <span>{desc}</span>
@@ -495,9 +492,7 @@ function DraftLine({
 
   return (
     <div className="ax-line" role="status">
-      <span className="ax-spark">
-        <PenGlyph />
-      </span>
+      <YuraMark state={yuraStateOf(state, false)} />
       <span className={pc ? undefined : "ax-ell"}>
         <span>{lead}</span>
         {marks.map((mark) => (

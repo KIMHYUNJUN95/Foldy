@@ -1528,3 +1528,19 @@ Future navigation additions must also update the side-menu badge table and `getM
   셸 파일은 고치지 않는다. 첫 그림은 서버가 `<html data-sp-band>` 로 잡는다(밀림 없음).
 - 덮개가 떠 있는 동안 덮개 밖을 향한 키 입력은 막힌다(셸 전역 단축키 · 시트 Esc 포함).
 - `/auth/*` · `/service-pause` 에서는 덮개가 없다.
+
+### 떠 있는 유라 (2026-12-14, AI 손님 메시지 화면 층 · 커밋 전)
+- 셸에 한 번만 붙인다(`mobile-shell.tsx` → `src/components/ai/yura-float.tsx`, `surface="mobile"`). 화면마다 따로 붙이지 않는다. 분할 칸 · 미리보기 iframe 안에서는 그리지 않는다.
+- 보이는 사람: `guest_messages.view` 단계(어드민 · 매니저)만, 회사 AI 가 켜져 있을 때만 — 판정은 서버 `readYuraSnapshot()`(`src/lib/ai-yura/yura-server.ts`) 하나, 화면은 GET `/api/yura/snapshot`(no-store, 숨김이면 숨김 JSON — redirect 없음)으로 60초마다 묻는다. 스태프 · 회사 AI 꺼짐은 아예 그리지 않는다.
+- 크기 폰 64px · 폴드/태블릿 68px. 제자리에서 흔들리지 않는다(표정이 바뀐 뒤 4초만 살짝 움직임). 줄이기 설정이면 옅어지기만.
+- 말풍선: 기본 「중요할 때만」(자주 · 중요할 때만 · 안 함), 사이 90초 이상 · 6초 보임 · 같은 말 다시 안 함 · 푸시로 이미 알린 건 안 함 · 초안은 중요하지 않음. 입력 칸이 열려 있거나 패널이 열려 있으면 말풍선 없음.
+- 움직임: 짧게 다녀오기(해당 대화 줄 근처). 폰은 0.25초 꾹 누른 뒤 끌기, 던지면 가장자리로 붙음, 숨기는 칸에 놓으면 오늘 숨김 + 5초 되돌리기 토스트. 끄는 요소에 `data-swipe-back="off"`.
+- 글자 · 배지 위에 앉으면 반 칸씩 위로 비켜 앉음. 일반 입력 칸에 커서가 있으면 숨고, 답장 입력 칸이면 작아져 옆으로 비킴. 시트 · 대화 상자가 열려 있으면 숨음. 폰은 스크롤 내릴 때 숨음.
+- 누르면 공용 `BottomSheet`(X 없음): 「답을 기다리는 손님 N」 줄 · 유라 설정(말 거는 횟수 · 자리 왼쪽/오른쪽) · 오늘은 숨기기. 설정은 사람마다 기기 localStorage(`foldy.yura.float.v1.mobile.<userId>`).
+- 홈: 유라가 보이는 동안 폰 빠른 실행 줄 오른쪽(또는 왼쪽)에 유라 크기만큼 빈 칸(`html[data-yura-float]`).
+- 셸에는 얇은 입구(`yura-float.tsx`)만 들어가고, 그림 · 움직임 층(`yura-float-layer.tsx`)은 볼 수 있을 때만 `next/dynamic`(ssr 끔)으로 불러온다.
+- 셸이 html 에 신호를 단다: `data-shell-chrome="shown|hidden"`(머리 막대가 숨을 때 유라도 숨음 — 따로 스크롤 기준 없음) · `data-shell-menu`(왼쪽 메뉴가 열려 있거나 닫히는 중). `[data-native-back-overlay]` · 대화 상자 · 시트가 화면 안에 보이면 숨음(화면 밖에 붙어만 있는 패널은 무시, 밀려 들어오는 움직임이 끝나면 다시 봄). 메뉴가 열리면 「오늘 숨김」 되돌리기 토스트는 닫힘 — 메뉴의 「유라 다시 보기」 줄이 대신함.
+- 숨어 있는 동안(오늘 숨김 · 스크롤 · 메뉴/시트 · 패널 · 입력 중)은 말을 걸지 않고 기록도 안 한다 — 가장 최근 사건 하나만 들고 있다가 다시 보일 때 말한다(`yuraMustDefer` · `createYuraDeferQueue`).
+- 오늘 숨김은 이 기기 자정에 끝난다(사람별 기기 설정이라 — 읽을 때마다 시각 비교 + 자정 타이머 · 화면 다시 볼 때 재확인). 노치 · 가로 화면은 `env(safe-area-inset-*)` 를 재는 숨은 칸으로 피하고, 키보드가 올라오면 visualViewport 기준으로만 잰다.
+- 「유라 다시 보기」(2026-12-14 사용자 결정): 오늘 숨겼을 때만, 유라를 볼 수 있는 사람에게만 왼쪽 메뉴 고정 줄(`MobileMenuPanel` `actionItems`, `.mm__pinned` 안 `button.mm__row`)에 한 줄. 누르면 메뉴가 닫히고 유라가 바로 나온다.
+- 움직임 값은 `src/components/ai/yura-motion.ts` 한 곳. 자세한 내용 `docs/product/51a-ai-guest-messaging-stage1-design.md` §8.

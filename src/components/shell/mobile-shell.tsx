@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import type { ReactNode, UIEvent } from "react";
-import { Bell } from "lucide-react";
+import { Bell, Eye } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
@@ -39,6 +39,8 @@ import { useDrawerDragClose } from "@/components/shell/use-drawer-drag-close";
 import { OfflinePill } from "@/components/shell/offline-pill";
 import { useToastMotion } from "@/components/shell/use-toast-motion";
 import { useNavBadges } from "@/components/shared/nav-badge-overrides";
+import { YuraFloat } from "@/components/ai/yura-float";
+import { useYuraRestore } from "@/components/ai/yura-restore";
 
 type MobileShellProps = {
   // 버그 신고는 사이드바 내비 목록에 없지만(로그아웃 옆 푸터에 있다)
@@ -666,6 +668,29 @@ export function MobileShell({
     });
   }, [createOpen, navTabIds, router, startNavSave]);
 
+  // 「유라 다시 보기」 메뉴 줄 — 오늘 숨겼을 때만(볼 수 있는 사람 · 회사 AI 켜짐).
+  const yuraRestore = useYuraRestore(
+    "mobile",
+    session?.user.id ?? "",
+    session?.organization?.id ?? "",
+    Boolean(session?.capabilities.includes("guest_messages.view")),
+  );
+
+  // 떠 있는 유라가 셸 머리(스크롤) · 메뉴(열림 ~ 닫히는 움직임 끝)를 따라 숨게 — html 속성 두 개로만 알린다.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.shellChrome = headerVisible ? "shown" : "hidden";
+    if (sidebarChromeLocked) root.dataset.shellMenu = "";
+    else delete root.dataset.shellMenu;
+  }, [headerVisible, sidebarChromeLocked]);
+  useEffect(
+    () => () => {
+      delete document.documentElement.dataset.shellChrome;
+      delete document.documentElement.dataset.shellMenu;
+    },
+    [],
+  );
+
   if (!session) return null;
 
   void appearance;
@@ -757,6 +782,15 @@ export function MobileShell({
 
       {/* 하단 탭 저장 실패 알림 — 셸(당겨서 새로고침으로 transform 이 걸리는 판) 밖에 두어 화면 기준으로 고정한다. */}
       {navSaveFailed ? <ShellErrorToast onDismiss={dismissNavSaveFailed} text={dictionary.common.bottomNavSaveFailed} /> : null}
+
+      {/* 떠 있는 유라 — 보이기는 서버(손님 메시지 보기 단계 AND 회사 AI 켜짐), 셸마다 한 번. 16 「떠 있는 유라」. */}
+      <YuraFloat
+        surface="mobile"
+        userId={session.user.id}
+        organizationId={session.organization.id}
+        copy={dictionary.guestMessages}
+        canView={session.capabilities.includes("guest_messages.view")}
+      />
 
       {/* Option-B PTR 표시기 — 맨 위 고정, 셸 전체가 내려오면서 드러난다 */}
       {/* 셸(헤더 + 콘텐츠 + 하단 내비)이 함께 이동하고, 이 고정 레이어가
@@ -879,6 +913,11 @@ export function MobileShell({
             open={sidebarOpen}
             opsItems={opsNavItems}
             pinnedItems={pinnedNavItems}
+            actionItems={
+              yuraRestore.visible
+                ? [{ id: "yura-restore", label: dictionary.guestMessages.assist.yura.float.showAgain, icon: Eye, onSelect: yuraRestore.restore }]
+                : []
+            }
             opsTitle={dictionary.admin.console.navGroupOpsAdmin}
             orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             userName={session.user.name}

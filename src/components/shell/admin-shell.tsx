@@ -4,7 +4,7 @@ import { displayRoleOf } from "@/lib/support-mode";
 import type { ReactNode } from "react";
 
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { Eye, Search } from "lucide-react";
 import { AdminAccountMenu } from "@/components/shell/admin-account-menu";
 import { AdminGuestSearch } from "@/components/shell/admin-guest-search";
 import "@/components/admin/admin-console.css";
@@ -14,6 +14,8 @@ import { Beds24CreditGauge } from "@/components/admin/beds24-credit-gauge";
 import { NotificationBell } from "@/components/admin/notification-bell";
 import { WorldClockChip } from "@/components/admin/world-clock-chip";
 import { useSession } from "@/components/providers/session-provider";
+import { YuraFloat } from "@/components/ai/yura-float";
+import { useYuraRestore } from "@/components/ai/yura-restore";
 import {
   adminNavigation,
   adminNavGroupOf,
@@ -125,6 +127,13 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                 </div>
               );
             })}
+            {/* 「유라 다시 보기」 — 오늘 숨겼을 때만, 설정 묶음 바로 아래. */}
+            <AdminYuraRestore
+              userId={session.user.id}
+              organizationId={session.organization.id}
+              canView={session.capabilities.includes("guest_messages.view")}
+              label={dictionary.guestMessages.assist.yura.float.showAgain}
+            />
           </div>
         </aside>
 
@@ -206,6 +215,39 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
           </div>
         </section>
       </div>
+      {/* 떠 있는 유라 — 보이기는 서버(손님 메시지 보기 단계 AND 회사 AI 켜짐), 셸마다 한 번. 16 「떠 있는 유라」. */}
+      <YuraFloat
+        surface="admin"
+        userId={session.user.id}
+        organizationId={session.organization.id}
+        copy={dictionary.guestMessages}
+        canView={session.capabilities.includes("guest_messages.view")}
+      />
     </main>
+  );
+}
+
+function AdminYuraRestore({
+  userId,
+  organizationId,
+  canView,
+  label,
+}: {
+  userId: string;
+  organizationId: string;
+  canView: boolean;
+  label: string;
+}) {
+  const { visible, restore } = useYuraRestore("admin", userId, organizationId, canView);
+  if (!visible) return null;
+  return (
+    <div className="navgrp">
+      <button type="button" className="navi navi--action" onClick={restore}>
+        <span className="ic">
+          <Eye />
+        </span>
+        <span className="navi__t">{label}</span>
+      </button>
+    </div>
   );
 }

@@ -460,6 +460,15 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
+/* 폰 — 떠 있는 유라(젤리 약 45px · 화면 끝 12px)가 보이는 쪽에 그만큼 빈 칸. 유라가 html 에 쪽을 적는다(yura-float.tsx). */
+@media (max-width: 599px) {
+  html[data-yura-float="right"] .hm__qa {
+    padding-right: 44px;
+  }
+  html[data-yura-float="left"] .hm__qa {
+    padding-left: 44px;
+  }
+}
 .hm__qa-item {
   display: flex;
   flex-direction: column;

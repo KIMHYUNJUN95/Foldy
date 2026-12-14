@@ -1766,3 +1766,11 @@ Management Console" → Current Implementation Note.
 - 라벨 · 머리글 · 작은 제목은 **대문자 + 자간 넓힘 금지** — 문장 표기, `letter-spacing: 0`, 굵기 600 이하. 굵기 700 이상은 한 화면의 큰 제목(약 22px 이상)과 금액 · 큰 숫자만. 예외: 초대코드 · 시간 입력의 고정폭 자간.
 - 판매 캘린더(`ops-console` 의 opsg / opsp 격자)와 인쇄 · PDF 문서는 이 정리에서 제외.
 - 내보내기: 매출 · 가동률 · 두 기간 비교는 클라이언트가 기간 · 달 · 건물을 날것 값(`YYYY-MM`, 모드, 범위, 정식 이름)으로만 보내고, 글자(기간 · 달 이름 · 건물 · 객실 이름)는 서버가 세션 언어로 만든다(`src/lib/ops-export-labels.ts`, CLAUDE.md 4b).
+
+## 떠 있는 유라 (2026-12-14, AI 손님 메시지 화면 층 · 커밋 전)
+- `admin-shell.tsx` 에 한 번(`YuraFloat surface="admin"`). 보이는 사람 · 회사 AI 판정은 모바일과 같은 서버 판정 `readYuraSnapshot()` · GET `/api/yura/snapshot`.
+- 크기 68px, 오른쪽 아래(설정에서 왼쪽). 다녀오기는 위아래로만, 스크롤해도 숨지 않음. PC 는 마우스를 조금 움직이면 끌기 시작.
+- 누르면 공용 팝오버(카드 테두리 없음): 「답을 기다리는 손님 N」 → `/admin/messages?c=<id>`, 관리 권한(`guest_messages.manage`)이면 「AI 설정」 → `/admin/messages?tab=settings`, 유라 설정 · 오늘은 숨기기. 모바일 화면으로 가는 링크 없음.
+- 끌기 안내 문구는 마우스용 따로(`dragHintMouse`).
+- 「유라 다시 보기」(2026-12-14 사용자 결정): 오늘 숨겼을 때만 · 유라를 볼 수 있는 사람에게만 사이드바 맨 아래(설정 묶음 뒤)에 공용 `.navi` 줄 하나(`navi--action` 버튼). 누르면 바로 다시 나타남. 모바일로 가는 링크 없음.
+- 설정은 사람마다 localStorage(`foldy.yura.float.v1.admin.<userId>`). 자세한 내용 51a §8.

@@ -177,3 +177,14 @@
 | D2 | 한도 100% 에서 초안까지 멈출지, 자동만 멈출지 | **둘 다 멈춤** — 회사 비용을 넘기지 않음. 어드민이 한도를 올리면 바로 다시 |
 | D3 | `ai_org_settings` 를 따로 표로 | **따로**(칸 15개 · 권한이 다름) |
 | D4 | 기존 `guest_reply_candidates` 를 `knowledge_candidates` 로 옮김 | **옮김**(승인 대기 목록 하나) — 옛 표는 옮긴 뒤 다음 묶음에서 지움 |
+
+## 8. 화면 층 — 떠 있는 유라 (2026-12-14 구현 · 커밋 전)
+- 화면 층은 들어갔다. 데이터 줄은 묶음이 끝나는 대로 붙인다: 「넘긴 대화」 줄 = 묶음 D, 「초안」 줄 = 묶음 C, 「사용량」 줄 = 묶음 H. 지금 패널에는 「답을 기다리는 손님 N」 줄만 보인다.
+- 회사 AI 켜짐 판정은 `orgGuestAiEnabled()`(`src/lib/ai-yura/yura-access.ts`) 한 곳 — 지금은 「AI 키가 있고 회사 월 한도가 0 보다 큼」. `ai_org_settings` 스위치가 생기면 이 함수만 바꾼다. 보임 = 회사 AI 켜짐 + `guest_messages.view`.
+- 서버: GET `/api/yura/snapshot`(`src/app/api/yura/snapshot/route.ts`, `Cache-Control: private, no-store`) → `readYuraSnapshot()`(실패 · 권한 없음은 숨김 스냅숏 — redirect 없음). 화면은 200 + JSON 이 아니면(서비스 점검 503 등) 조용히 숨김(`readYuraSnapshotResponse`) — 오류 표시 · 추가 재시도 없음. 계정 · 회사가 바뀐 채 요청 중이면 새 주인으로 다시 묻는다 · `src/lib/ai-yura/yura-server.ts`(회사 설정은 서비스 클라이언트, 기다리는 대화 수 · 가장 오래/최근 기다림은 세션 RLS 클라이언트). 빈 회사에서도 「기다리는 손님 없음」으로 동작.
+- 말풍선 규칙(순수 함수 `shouldShowBubble`, `src/components/ai/yura-float-model.ts`): 안 함 → 푸시로 알린 것 → 사용량은 관리 권한만 → 중요도 → 같은 말 → 90초 간격. 중요한 사건 = 오래 기다림 · 문구에 없는 질문 · 사용량. 초안 · 새 대기는 「자주」에서만.
+- 다듬기 6개: 흔들림 없음 · 잡을 때 「놀람」/끌 때 「아주 신남」(그림에 없어 가장 가까운 `alert` · `sent` 로 대신) · 글자/배지 위면 비켜 앉음 · 초안은 중요하지 않음 · 회사 AI 꺼지면 완전히 숨김 · 대시보드는 스크롤에 안 숨음.
+- 손님 메시지 대화 화면의 AI 도움 줄(`ai-assist.tsx`)은 별 아이콘 대신 유라 얼굴 28px 과 상태 표정만(`yuraStateOf`). 「AI 켜짐 ▾」 · 대화별 끄기 · 직원 답장 중/AI 꺼짐 상태는 묶음 D.
+- 숨어 있을 땐 말 걸기 미루기: 오늘 숨김 · 스크롤 숨김 · 시트/메뉴 · 패널 · 입력 중 · 누르는 중이면 기록(`ledger`) · 줄 강조 · 다녀오기 · aria-live 모두 안 함, 가장 최근 사건 하나만(사람 · 회사와 함께) 들고 있다가 다시 보이면 말함. 꺼낼 때 · 한 장이 바뀔 때 다시 확인 — 사람 · 회사가 바뀌었거나 그 사건이 지금 한 장에 없으면(답이 끝난 대화) 버림(`yuraEventStillLive`). 이전 스냅숏 · 미룬 사건 · 말풍선은 모듈에 둬서 셸이 다시 붙어도 이어짐.
+- 끌기는 ref + rAF 로 transform 만 쓰고, 상태는 잡을 때 · 놓을 때 · 자석 바뀔 때만 바꾼다.
+- 시험: `src/components/ai/__tests__/yura-float-model.test.ts`(말풍선 규칙 · 단계 3개 보임 · 회사 AI 꺼짐 · 사람별 설정 키 · 말 걸기 미루기).

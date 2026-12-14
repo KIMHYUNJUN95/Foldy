@@ -1329,6 +1329,9 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
 .ax-line b { font-weight: 600; color: var(--gm-ink); }
 .ax-sep { color: var(--gm-muted); }
 .ax-spark { flex: none; display: inline-flex; color: var(--gm-ai); }
+/* 줄 앞 작은 유라(28 상자 · 젤리 약 20px) — 상자 여백만큼 바깥으로 당겨 글과 간격을 맞춘다. */
+.ax-yura { flex: none; display: inline-flex; margin: -6px -4px -6px -6px; }
+.ax-quiet .ax-yura { margin-top: -5px; }
 .ax-line__end { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 14px; }
 .ax-line__end--reasons { flex: 0 1 auto; flex-wrap: wrap; gap: 4px 12px; }
 .ax-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1349,7 +1352,7 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
 }
 .ax-link--ink { color: var(--gm-primary); text-decoration: none; }
 .ax-quiet { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--gm-fill); font-size: 13px; line-height: 1.5; color: var(--gm-ink); }
-.ax-quiet svg { flex: none; margin-top: 2px; color: var(--gm-muted); }
+.ax-quiet > svg { flex: none; margin-top: 2px; color: var(--gm-muted); }
 .ax-quiet__text { min-width: 0; }
 .ax-quiet__text span { display: block; font-size: 12px; color: var(--gm-muted); }
 .ax-quiet__act { flex: none; margin-left: auto; align-self: center; }

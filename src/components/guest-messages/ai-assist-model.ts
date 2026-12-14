@@ -4,6 +4,7 @@
 
 import { ASSIST_PLACEHOLDER_LABELS } from "@/lib/guest-messages/ai-assist-model";
 import type { AssistCheck, AssistDraftResult } from "@/lib/guest-messages/ai-assist-types";
+import type { YuraState } from "@/components/ai/yura-art";
 
 export type AssistDraft = {
   draftId: string;
@@ -163,4 +164,14 @@ export function fitFieldHeight(input: {
   const lines = Math.ceil(Math.max(0, contentHeight - 0.5) / lineHeight);
   const fitted = Math.min(Math.max(lines, minLines), maxLines);
   return Math.round(fitted * lineHeight + chrome);
+}
+
+/** 도우미 상태 → 유라 표정(51a 「유라 표정」 표 중 지금 있는 상태만). 떠 있는 유라도 같은 표정을 따른다. */
+export function yuraStateOf(state: AssistState, capped: boolean): YuraState {
+  if (state.kind === "loading") return "think";
+  if (state.kind === "draft") return state.needsHuman || state.checks.length > 0 ? "alert" : "draft";
+  if (state.kind === "direct") return "handoff";
+  if (state.kind === "fail") return "error";
+  if (capped || state.kind === "cap") return "sleepy";
+  return "idle";
 }

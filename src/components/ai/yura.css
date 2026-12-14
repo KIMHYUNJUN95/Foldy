@@ -1,0 +1,35 @@
+/* 유라(확정 마스코트) 공용 그림 규칙 — 메시지함 · 떠 있는 유라가 함께 쓴다. 움직임은 상태가 바뀔 때 한 번만(data-play). */
+.yura { flex: none; display: block; overflow: visible; }
+.yura .char, .yura .arm, .yura .drips, .yura .fx { transform-box: view-box; }
+.yura .char { transform-origin: 60px 108px; }
+.yura .drips { transform-origin: 60px 80px; }
+.yura .arm { transform-origin: 92px 60px; }
+.yura .fx { transform-origin: 60px 60px; }
+.yura .float { animation: yuraFloat 3s ease-in-out infinite; }
+.yura .ld { animation: yuraDot 1.05s ease-in-out infinite; }
+.yura .ld1 { animation-delay: 150ms; }
+.yura .ld2 { animation-delay: 300ms; }
+/* 한 번만 — 상태가 바뀔 때(`data-play`). */
+.yura[data-play] .drips { animation: yuraWob 0.85s var(--gm-ease, cubic-bezier(0.23, 1, 0.32, 1)) 0.08s; }
+.yura[data-play]:is([data-state="draft"], [data-state="sent"]) .char { animation: yuraHop 0.8s cubic-bezier(0.23, 1, 0.32, 1); }
+.yura[data-play]:is([data-state="draft"], [data-state="sent"], [data-state="alert"], [data-state="error"]) .fx { animation: yuraPop 0.4s cubic-bezier(0.23, 1, 0.32, 1) 0.3s both; }
+.yura[data-play]:is([data-state="alert"], [data-state="error"], [data-state="tilt"]) .char { animation: yuraTilt 0.7s cubic-bezier(0.23, 1, 0.32, 1); }
+.yura[data-play]:is([data-state="sleepy"], [data-state="off"], [data-state="handoff"]) .char { animation: yuraNod 0.9s cubic-bezier(0.23, 1, 0.32, 1); }
+.yura[data-play][data-state="sleepy"] .fx { animation: yuraZ 0.9s cubic-bezier(0.23, 1, 0.32, 1) both; }
+.yura[data-play][data-state="aside"] .char { animation: yuraPeek 0.7s cubic-bezier(0.23, 1, 0.32, 1); }
+.yura[data-play][data-state="think"] .char { animation: yuraThink 0.6s cubic-bezier(0.23, 1, 0.32, 1); }
+.yura[data-play]:is([data-state="idle"], [data-state="hello"]) .char { animation: yuraHello 0.8s cubic-bezier(0.23, 1, 0.32, 1); }
+@keyframes yuraFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+@keyframes yuraDot { 0%, 100% { opacity: 0.35; } 40% { opacity: 1; } }
+@keyframes yuraWob { 0% { transform: none; } 25% { transform: scale(1.05, 0.82); } 50% { transform: scale(0.96, 1.14); } 75% { transform: scale(1.02, 0.95); } 100% { transform: none; } }
+@keyframes yuraHello { 0% { transform: none; } 20% { transform: scale(1.06, 0.92); } 45% { transform: translateY(-6px) scale(0.96, 1.05); } 70% { transform: scale(1.02, 0.98); } 100% { transform: none; } }
+@keyframes yuraHop { 0% { transform: none; } 18% { transform: scale(1.1, 0.86); } 45% { transform: translateY(-16px) scale(0.94, 1.08); } 72% { transform: scale(1.08, 0.9); } 100% { transform: none; } }
+@keyframes yuraTilt { 0% { transform: rotate(10deg); } 55% { transform: rotate(-4deg); } 100% { transform: none; } }
+@keyframes yuraNod { 0% { transform: none; } 35% { transform: translateY(3px) scale(1.04, 0.94); } 70% { transform: translateY(-1px); } 100% { transform: none; } }
+@keyframes yuraZ { 0% { opacity: 0; transform: translate(-6px, 8px); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+@keyframes yuraPeek { 0% { transform: translateX(34px); } 100% { transform: none; } }
+@keyframes yuraThink { 0% { transform: none; } 30% { transform: scale(1.04, 0.95); } 100% { transform: none; } }
+@keyframes yuraPop { 0% { opacity: 0; transform: scale(0.6); } 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .yura, .yura * { animation: none !important; }
+}

@@ -255,6 +255,13 @@
   position: relative;
   text-decoration: none;
 }
+.adm .navi--action {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
 .adm .navi + .navi {
   margin-top: 1px;
 }

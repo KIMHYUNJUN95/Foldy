@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { ChevronRight, Search, Settings, X } from "lucide-react";
 import { OrgSwitchRow, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 import {
@@ -60,6 +60,7 @@ export function MobileMenuPanel({
   orgSwitch,
   session,
   pinnedItems = [],
+  actionItems = [],
   userName,
   userSub,
 }: {
@@ -95,6 +96,10 @@ export function MobileMenuPanel({
    * 셸이 권한으로 거른 목록. 찾기 결과에도 들어간다. docs/product/16-mobile-navigation.md.
    */
   pinnedItems?: NavigationItem[];
+  /**
+   * 주소 없이 바로 하는 줄(「유라 다시 보기」 등, 2026-12-14) — 고정 줄과 같은 모양 · 자리. 누르면 서랍을 닫고 `onSelect`.
+   */
+  actionItems?: { id: string; label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>; onSelect: () => void }[];
   userName: string;
   userSub: string;
 }) {
@@ -226,7 +231,32 @@ export function MobileMenuPanel({
         )}
       </div>
 
-      {pinnedItems.length > 0 && !q ? <nav aria-label={pinnedItems.map((i) => getNavigationLabel(i, locale)).join(", ")} className="mm__pinned">{pinnedItems.map(row)}</nav> : null}
+      {(pinnedItems.length > 0 || actionItems.length > 0) && !q ? (
+        <div className="mm__pinned">
+          {pinnedItems.length > 0 ? (
+            <nav aria-label={pinnedItems.map((i) => getNavigationLabel(i, locale)).join(", ")} className="flex flex-col">
+              {pinnedItems.map(row)}
+            </nav>
+          ) : null}
+          {actionItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                className="mm__row text-left"
+                key={item.id}
+                onClick={() => {
+                  onClose();
+                  item.onSelect();
+                }}
+                type="button"
+              >
+                <Icon aria-hidden="true" className="mm__row-ico" />
+                <span className="mm__row-lbl">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="mm__foot">
         <Link className="mm__foot-link" href="/account?mode=mobile" onClick={onClose}>

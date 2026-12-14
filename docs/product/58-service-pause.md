@@ -1,6 +1,7 @@
 # 58 · 서비스 점검(「서비스 점검」 모드)
 
-> 상태: **구현 · 로컬 확인 — 커밋 전**(2026-12-14). 작업 트리 `.claude/worktrees/service-pause`. 마이그레이션 `202612240101_service_pause.sql` 은 로컬만 적용.
+> 상태: **운영 반영 끝**(2026-12-14). 커밋 `cc967540`(main · 배포 READY), 마이그레이션 `202612240101_service_pause.sql` 운영 적용 · 확인 끝. 띠 · 오른쪽 패널 겹침 고침 `e42fc58a`(배포 READY).
+> 2026-12-14 02:56Z 부터 12-18 08:00Z 까지 켜 둔 점검은 실제 유지보수용(시험 아님).
 > 시안 캔버스 MphabJSx…(재수정 뒤 결정 11개 사용자 확정, 2026-12-14).
 > 서버 · DB 설계: `docs/engineering/17-appendix/17e-0G.md` §7-1 · `04-data-model.md` · `05-rls-permissions.md` · `07-environment-setup.md` 같은 날 항목.
 > 이름: 「maintenance」는 수리 요청 기능이라 쓰지 않는다 — 코드 `service-pause`, 화면 말 「서비스 점검」.

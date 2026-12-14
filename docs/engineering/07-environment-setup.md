@@ -938,7 +938,7 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 운영자 자리 자체는 회사 밖 일(`/ops`, G3 · G5 에서 운영 콘솔)과 G2 까지 남는 DB 통과 갈래(`platform_bypass`)에만 쓰인다. 회사 멤버십이
 없는 운영자는 로그인하면 `/ops` 빈 자리로만 간다(가짜 회사 `"platform"` 은 없앴다).
 
-- **운영자 추가 · 해제는 화면에서(2026-12-14):** 활성 운영자가 `/ops` → 「운영자 관리」(`/ops/operators`)에서 이메일로 추가 · 해제한다. 사람은 먼저 일반 계정으로 가입해야 한다(없으면 「가입한 계정이 없어요」). 마지막 운영자는 해제할 수 없고, 바뀐 자리는 최대 30초 뒤 반영(미들웨어 캐시). 기록은 `platform_admin_events`(같은 화면 아래).
+- **운영자 추가 · 해제는 화면에서(2026-12-14):** 활성 운영자가 `/ops` → 「운영자 관리」(`/ops/operators`)에서 이메일로 추가 · 해제한다. 사람은 먼저 일반 계정으로 가입해야 한다(없으면 「가입한 계정이 없어요」). 마지막 운영자는 해제할 수 없고, 바뀐 자리는 최대 30초 뒤 반영(미들웨어 캐시). 기록은 `platform_admin_events`(같은 화면 아래). 마이그레이션 `202612240201_platform_operators.sql` **운영 적용 끝**(2026-12-14, 커밋 `5892818a` — 확인: RPC 4개 · `platform_admins` 정책 1개 · authenticated 수정 권한 없음 · 기록 표 있음 · 활성 운영자 1).
 - **운영자 추가 SQL — 첫 운영자 · 비상 때만(운영 DB · 사용자 허락 뒤 · SQL 편집기):** 운영자가 한 명도 없거나 화면이 안 열릴 때만. 앱에 회사 화면 「개발자로 지정」 버튼은 없다(G1 에서 없앰).
   ```sql
   insert into public.platform_admins (user_id, role, is_active)
@@ -1760,7 +1760,7 @@ env 스위치 3개는 이제 **플랫폼 비상 스위치**다. 실제 동작은
 - **확인 SQL(읽기만)** — 각 파일 머리말. 요약: board-attachments SELECT 정책이 새 이름 하나 · `cron.job` 에 `beds24-webhook-events-retention` 한 줄 · 기준 시각 이전 회사 중 번역 한도 null 0곳.
 - **되돌리기** — 각 파일 머리말(0003: 새 정책 drop 후 202606250001 읽기 정책 다시, 0004: unschedule + 함수 drop, 0005: 앱을 먼저 되돌린 뒤 450000 → null — 관리자가 일부러 450000 을 적은 회사도 null 이 됨).
 
-### 서비스 점검 — `202612240101_service_pause.sql` (2026-12-14, 커밋 전 · 로컬만 적용)
+### 서비스 점검 — `202612240101_service_pause.sql` (2026-12-14, **운영 적용 끝** — 커밋 `cc967540`)
 
 Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 막힌 화면은 `/service-pause` rewrite(화면은 200 · no-store, API · 서버 액션은 503 JSON). 운영자 · 서버끼리 부르는 경로(Beds24 웹훅 · 크론 · pg_cron net.http_post · automation tick) · 로그인 · 콜백 · 점검 화면 · 정적 파일은 열려 있다. 새 env 없음.
 

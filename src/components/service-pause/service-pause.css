@@ -248,6 +248,17 @@ html[data-sp-band] main.h-dvh,
 html[data-sp-band] .adm .app {
   height: calc(100dvh - var(--sp-band-offset));
 }
+/* 화면 맨 위에 붙는 오른쪽 패널(대시보드 상세 · 예약 캘린더 · 급여 준비 · 직원 호출)도 띠 아래에서 시작한다.
+   새 오른쪽 패널을 만들면 `.adm .panel` 을 쓰거나 `data-side-panel` 을 단다. */
+html[data-sp-band] .adm .panel,
+html[data-sp-band] .adm .ppr-panel,
+html[data-sp-band] [data-side-panel] {
+  top: var(--sp-band-offset);
+}
+html[data-sp-band] .adm .admcal__panel {
+  top: var(--sp-band-offset);
+  height: calc(100vh - var(--sp-band-offset));
+}
 /* 당겨서 새로 고침 표시(셸 `data-ptr-indicator`, fixed top-0)도 띠 아래로. */
 html[data-sp-band] [data-ptr-indicator] {
   top: var(--sp-band-offset);

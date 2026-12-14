@@ -287,6 +287,7 @@ export function PcCall(props: CallViewProps & { stay: StaffCallStay | null }) {
     <aside
       role="dialog"
       aria-label={labels.title}
+      data-side-panel
       className={`staff-call-enter fixed inset-y-0 right-0 ${CALL_Z} box-border flex w-[440px] max-w-full flex-col overflow-y-auto bg-white p-6 text-[#16141f] shadow-[-8px_0_24px_rgba(20,22,26,.06)] [word-break:keep-all]`}
     >
       <div className="relative h-[294px] flex-none overflow-hidden rounded-xl bg-[#17191c]">

@@ -543,6 +543,7 @@ export async function sendGuestReply(input: {
             conversationId: conversation.id,
             draftId: assistDraftId,
             sentText: original ?? body,
+            outboxId,
           });
         await attachReplyToPairs(supabase, auth.organizationId, conversation, body, sentAt);
       });

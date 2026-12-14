@@ -60,7 +60,7 @@ const SCHEMA = `
     id uuid primary key default gen_random_uuid(),
     organization_id uuid not null,
     conversation_id uuid not null,
-    kind text not null check (kind in ('reply', 'auto')),
+    kind text not null check (kind in ('reply', 'auto', 'ai')),
     body text not null check (length(btrim(body)) > 0),
     status text not null default 'queued',
     next_try_at timestamptz not null default now(),

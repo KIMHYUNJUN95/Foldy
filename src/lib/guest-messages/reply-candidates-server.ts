@@ -20,7 +20,10 @@ import {
   tokyoMonthBounds,
   tokyoMonthsAgoStart,
 } from "@/lib/guest-messages/ai-assist-model";
-import { callGuestJsonModel, guestAiCapsFor, parseVector, savedReplyVectors, secretsOf, type GuestJsonCall } from "@/lib/guest-messages/ai-assist-server";
+import { maskForModel } from "@/lib/ai/mask";
+import { parseVector } from "@/lib/ai/providers/embeddings";
+import { callGuestJsonModel, type GuestJsonCall } from "@/lib/ai/providers/text-model";
+import { guestAiCapsFor, savedReplyVectors, secretsOf } from "@/lib/guest-messages/ai-assist-server";
 import { buildGuestInfoSystem, buildSavedReplySystem } from "@/lib/guest-messages/ai-business-context";
 import { GUEST_AI_CONFIG, hasAnthropicKey, hasVoyageKey, isGuestAiFake } from "@/lib/guest-messages/ai-config";
 import { GUEST_LANGS, type GuestLang, type Localized } from "@/lib/guest-messages/guest-info-model";
@@ -382,8 +385,23 @@ const GUEST_INFO_SCHEMA = {
 
 type JsonCall = GuestJsonCall;
 
-const callJsonModel = (system: string, user: string, schema: Record<string, unknown>, maxTokens: number): Promise<JsonCall> =>
-  callGuestJsonModel({ system, user, schema, maxTokens, timeoutMs: 120_000, logTag: "[guest-candidates]" });
+// 지시문 = 회사 글(그대로). 사용자 글 = masker 가 이미 가린 과거 대화 묶음 — 정해 둔 문구 후보(손님 질문 섞임)는 손님 가리기를 한 번 더(멱등),
+// 숙소 정보 후보(직원 답만 — 손님 이름 · 연락처는 masker.reply 가 이미 가림)는 회사 가리기(비밀 값만 — 건물 주소 · 전화는 찾는 값이라 남김).
+const callJsonModel = (
+  system: string,
+  user: string,
+  schema: Record<string, unknown>,
+  maxTokens: number,
+  userSource: { source: "guest" } | { source: "org"; secrets: readonly string[] },
+): Promise<JsonCall> =>
+  callGuestJsonModel({
+    system: maskForModel(system, { source: "org" }),
+    user: maskForModel(user, userSource),
+    schema,
+    maxTokens,
+    timeoutMs: 120_000,
+    logTag: "[guest-candidates]",
+  });
 
 // ── 가짜 모델(GUEST_AI_FAKE=1 — 로컬 시험) ─────────────────────────────────────
 
@@ -633,7 +651,7 @@ async function extractSavedReplies(
     let parsed: unknown;
     if (isGuestAiFake()) parsed = fakeSavedReplyOutput(batch);
     else {
-      const call = await callJsonModel(savedReplySystem, user, SAVED_REPLY_SCHEMA, 6000);
+      const call = await callJsonModel(savedReplySystem, user, SAVED_REPLY_SCHEMA, 6000, { source: "guest" });
       addUsage(totals, call);
       if (!call.ok) return;
       parsed = call.parsed;
@@ -737,7 +755,7 @@ async function extractGuestInfo(
     let parsed: unknown;
     if (isGuestAiFake()) parsed = fakeGuestInfoOutput(replies, open);
     else {
-      const call = await callJsonModel(guestInfoSystem, user, GUEST_INFO_SCHEMA, 4000);
+      const call = await callJsonModel(guestInfoSystem, user, GUEST_INFO_SCHEMA, 4000, { source: "org", secrets: masker.secrets });
       addUsage(totals, call);
       if (!call.ok) return;
       parsed = call.parsed;

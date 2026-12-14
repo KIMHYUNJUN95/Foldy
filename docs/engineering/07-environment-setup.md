@@ -1340,6 +1340,41 @@ order by a.created_at desc;
   로컬도 같은 상태로 둔다). 되돌리기 = 고용 형태 함수 0101 정의 · 인덱스 지움 · organizations authenticated UPDATE 다시 줌.
   로컬에서 되돌리기(`false | true | 0`) → 다시 적용(`false | false | 1`) 확인(2026-12-14).
 
+### AI 손님 메시지 묶음 B — `202612260101` ~ `0103` (2026-12-14, 커밋 전 · 로컬만 적용 · 운영 미적용)
+
+- 파일: `0101` 출처 칸(`guest_messages.origin` · `ai_run_id`, outbox kind `ai`, 대화 끄기 칸, 출처 트리거) · `0102` 새 표 13개 · RLS · `ai_org_set_paused` ·
+  시험 세트 회사 확인 트리거 · `0103` `guest_reply_candidates` → `knowledge_candidates` 복사(운영 0줄 — 2026-12-14 리드 확인).
+- **운영 순서(사용자 컨펌 뒤 · 대시보드 SQL)**: 이 트리에 같이 있는 운영 미적용 `202612230101`(N3) 다음에 → `0101` → `0102` → `0103` →
+  아래 「적용 뒤 따로」 · 「origin 채우기」 → 코드 배포. 코드가 먼저 나가면 `origin` · `ai_*` 칸 · 표가 없어 AI 초안 보내기 뒤 출처 표시(로그만)와 outbox 종류 판정이 실패한다.
+  J5 · N1 · N2 는 이미 운영 반영 끝.
+- **큰 표 잠금(운영 guest_messages 13만 줄 · 369MB)**: 새 고유 인덱스를 만들지 않는다 — 조직 포함 외래 키는 이미 있는 `guest_messages_id_org_uidx` ·
+  `rooms_id_org_uidx` · `tasks_id_org_uidx`(202612070201)를 쓴다. 칸 더하기는 기본값 없음(메타데이터만 — 그래도 ACCESS EXCLUSIVE 를 거래 끝까지 쥔다),
+  체크 · 외래 키는 마이그레이션에선 `not valid` 로만(옛 줄 훑기 없음 — 새 줄은 바로 검사), 파일마다 `lock_timeout = '5s'` — 잠금을 못 잡으면 실패하니 그대로 다시 실행
+  (모두 `if not exists` · `drop … if exists`).
+- **적용 뒤 따로(거래 밖)**: `scripts/ops/ai-msg-b-after-apply.sql` 의 네 문장을 **한 문장씩 따로** 실행 — `create index concurrently guest_messages_ai_run_idx` ·
+  `validate constraint` 셋(`guest_messages_origin_check` · `guest_messages_ai_run_fkey` · `guest_message_outbox_kind_check`). validate 는 따로 돌면
+  SHARE UPDATE EXCLUSIVE 라 읽기 · 쓰기를 막지 않는다(같은 거래에 두면 칸 더하기의 ACCESS EXCLUSIVE 를 쥔 채 369MB 를 훑어서 뺐다). 새 칸이 모두 null 이라 실패하지 않는다.
+- **origin 채우기(옛 줄 — 마이그레이션에 넣지 않음)**: 먼저 `begin; set local session_replication_role = replica; rollback;` 로 운영 권한을 시험한다 —
+  권한 오류면 같은 파일 맨 아래 「대안」(그 거래 안에서만 실시간 · updated_at 트리거를 끄고 같은 거래에서 다시 켬 — ALTER 잠금이 다른 세션 쓰기를 커밋까지
+  기다리게 해서 그들의 신호는 잃지 않음, 대신 몇 초 쓰기 멈춤 → 2천 줄씩)을 쓴다(로컬 실측: 대안도 updated_at · 실시간 그대로, 끝난 뒤 트리거 모두 켜짐).
+  기본은 `scripts/ops/ai-msg-b-origin-backfill.sql` 블록을 SQL 편집기에서 **`UPDATE 0` 이 나올 때까지 되풀이**
+  (한 번 1만 줄 · `skip locked` · 60초 상한). 트리거를 표 단위로 끄지 않고 그 트랜잭션만 `session_replication_role = replica` — 채우는 줄의 `updated_at` ·
+  실시간 신호만 건너뛰고(화면이 13만 번 다시 읽지 않게), 같은 시각 다른 세션 쓰기는 실시간 · updated_at 트리거가 그대로 돈다(로컬 실측: 채우기 뒤
+  `realtime.messages` 그대로 · `updated_at` 그대로, 보통 update 는 신호 1개). 채우기 전 null 은 「알 수 없음」과 같아 화면이 깨지지 않는다.
+- 확인 SQL:
+  ```sql
+  select conname, convalidated from pg_constraint
+   where conname in ('guest_messages_origin_check','guest_message_outbox_kind_check','guest_messages_ai_run_fkey','ai_handoffs_linked_task_fkey');
+  -- 적용 직후 linked_task 만 t, 「적용 뒤 따로」 뒤 모두 t
+  select count(*) from pg_tables where schemaname = 'public' and (tablename like 'ai\_%' or tablename like 'knowledge\_%');  -- 13
+  select origin, count(*) from public.guest_messages group by 1 order by 1;  -- 채우기 뒤 null 은 큐 없는 host(채널에서 직접 보낸 답)만
+  select count(*) from public.guest_messages m
+    left join public.guest_message_outbox o on o.id = m.outbox_id and o.organization_id = m.organization_id
+   where m.origin is null and public.guest_message_origin_for(m.direction, o.kind) is not null;  -- 0
+  ```
+- 로컬 시험: `scripts/dev/ai-msg-b-role-sim.sql`(rollback — 역할별 읽기 · 끄기 RPC · service_role 실제 insert 의 출처 트리거 · 시험 세트 · 연결 할 일 회사 확인).
+- 되돌리기: 각 파일 머리말(`0103` → `0102` → `0101` 순서, 코드 먼저 되돌린 뒤).
+
 ## Storage
 
 Active Supabase Storage buckets:

@@ -640,3 +640,243 @@ describe("와이파이 가리기 · 이름표 겹침(2026-11-18)", () => {
     }
   });
 });
+
+describe("어댑터 옮기기 스냅샷(51a 묶음 A — 동작 글자 하나 안 바뀜)", () => {
+  it("모델 · 임베딩에 나가는 요청 전체와 초안 결과가 그대로다", async () => {
+    vi.stubEnv("GUEST_AI_FAKE", "");
+    vi.stubEnv("VOYAGE_API_KEY", "test-voyage");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    fake.tables.guest_messages.push(
+      { id: uuid(13), organization_id: ORG, conversation_id: CONV, direction: "host", body: "Welcome! Check-in is from 15:00.", sent_at: "2026-11-17T01:00:00.000Z" },
+    );
+    fake.tables.guest_messages.sort((a, b) => String(a.sent_at).localeCompare(String(b.sent_at)));
+    const embedBodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+      if (!String(url).includes("voyageai")) throw new Error(`unexpected fetch ${url}`);
+      const body = JSON.parse(init.body) as { input: string[] };
+      embedBodies.push(body);
+      return new Response(
+        JSON.stringify({ data: body.input.map((_, index) => ({ index, embedding: Array.from({ length: 1024 }, (_, i) => (i === index ? 1 : 0)) })) }),
+        { status: 200 },
+      );
+    });
+    const calls: unknown[] = [];
+    state.claude = (...args: unknown[]) => {
+      calls.push(args);
+      return {
+        stop_reason: "end_turn",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              kind: "draft",
+              text: "Hello! Your door code is {entry_code_room}. Wi-Fi: {wifi}",
+              checks: ["door code"],
+              needsHuman: false,
+              reason: "",
+            }),
+          },
+        ],
+        usage: { input_tokens: 1200, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      };
+    };
+    try {
+      const overview = await getReplyAssist(CONV);
+      const result = await draftGuestReply(CONV);
+      expect({ overview, result: { ...result, draftId: "<id>" }, embedBodies, calls }).toMatchSnapshot();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("가리기 한 곳 · 어댑터 입구 · 두 회사(51a 묶음 A · 0-F)", () => {
+  function realModels() {
+    vi.stubEnv("GUEST_AI_FAKE", "");
+    vi.stubEnv("VOYAGE_API_KEY", "test-voyage");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    const embedded: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body) as { input: string[] };
+      embedded.push(...body.input);
+      return new Response(
+        JSON.stringify({ data: body.input.map((_, index) => ({ index, embedding: Array.from({ length: 1024 }, (_, i) => (i === 0 ? 1 : 0)) })) }),
+        { status: 200 },
+      );
+    });
+    const prompts: string[] = [];
+    state.claude = (...args: unknown[]) => {
+      const request = args[0] as { system: string; messages: Array<{ content: string }> };
+      prompts.push(`${request.system}\n${request.messages[0].content}`);
+      return {
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: JSON.stringify({ kind: "draft", text: "Hello!", checks: [], needsHuman: false, reason: "" }) }],
+        usage: { input_tokens: 10, output_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      };
+    };
+    return { embedded, prompts };
+  }
+
+  it("손님 글의 전화 · 이메일 · 예약 번호 · 이름은 모델 · 임베딩에 나가지 않는다(방 번호 · 시각은 남는다)", async () => {
+    const { embedded, prompts } = realModels();
+    try {
+      const question = fake.tables.guest_messages.find((row) => row.id === Q)!;
+      question.body = "Hi I'm Emma, call +81 90 1234 5678 or emma@example.com, booking HMABCD1234. Room 101 at 15:00?";
+      const result = await draftGuestReply(CONV);
+      expect(result.ok).toBe(true);
+      const sent = [...embedded, ...prompts].join("\n");
+      for (const leaked of ["1234 5678", "emma@example.com", "HMABCD1234", "Emma,"]) expect(sent).not.toContain(leaked);
+      expect(prompts[0]).toContain("Room 101 at 15:00?");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("그 대화의 Beds24 · 채널 예약 번호는 모양이 짧거나 소문자여도 나가지 않는다", async () => {
+    const { embedded, prompts } = realModels();
+    try {
+      const conv = fake.tables.guest_conversations.find((row) => row.id === CONV)!;
+      conv.provider_booking_id = "B24-77";
+      conv.reservation_id = uuid(90);
+      fake.tables.reservations = [
+        { id: uuid(90), organization_id: ORG, original_reservation_id: "BK-551", api_reference: "BK-551", api_reference_snake: null },
+      ];
+      const question = fake.tables.guest_messages.find((row) => row.id === Q)!;
+      question.body = "Booking bk-551 (b24-77): can we check in at 15:00?";
+      const result = await draftGuestReply(CONV);
+      expect(result.ok).toBe(true);
+      const sent = [...embedded, ...prompts].join("\n").toLowerCase();
+      for (const leaked of ["bk-551", "b24-77"]) expect(sent).not.toContain(leaked);
+      expect(prompts[0]).toContain("15:00?");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("B 회사 초안에 A 회사 과거 답이 들어가지 않는다 — 반대도 같다", async () => {
+    const { prompts } = realModels();
+    try {
+      fake.tables.guest_reply_pairs.push({
+        id: uuid(72),
+        organization_id: OTHER_ORG,
+        question_message_id: uuid(73),
+        conversation_id: uuid(74),
+        property_name: "아라키초A",
+        asked_at: "2026-10-01T00:00:00.000Z",
+        question_text: "other org question",
+        reply_text: "OTHER-ORG-ONLY answer",
+        embedding: "[1]",
+        embed_model: "voyage-4",
+      });
+      expect((await draftGuestReply(CONV)).ok).toBe(true);
+      expect(prompts.at(-1)).toContain("It is […].");
+      expect(prompts.at(-1)).not.toContain("OTHER-ORG-ONLY");
+
+      state.session = { organization: { id: OTHER_ORG }, user: { id: USER, preferredLanguage: "en" }, capabilities: MANAGE };
+      expect((await draftGuestReply(FOREIGN)).ok).toBe(true);
+      expect(prompts.at(-1)).toContain("OTHER-ORG-ONLY");
+      expect(prompts.at(-1)).not.toContain("It is […].");
+      expect(prompts.at(-1)).not.toContain(ROOM_101);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("어댑터는 가리지 않은 글을 받으면 던진다(밖으로 나가기 전)", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    const { callGuestJsonModel } = await import("@/lib/ai/providers/text-model");
+    const { embedTexts } = await import("@/lib/ai/providers/embeddings");
+    const { maskForModel } = await import("@/lib/ai/mask");
+    const ok = maskForModel("hello", { source: "org" });
+    const request = { schema: {}, maxTokens: 10, timeoutMs: 10, logTag: "[t]" };
+    await expect(callGuestJsonModel({ ...request, system: "raw" as never, user: ok })).rejects.toThrow(/unmasked/);
+    await expect(callGuestJsonModel({ ...request, system: ok, user: { text: "forged" } as never })).rejects.toThrow(/unmasked/);
+    await expect(embedTexts(["raw" as never], "query")).rejects.toThrow(/unmasked/);
+  });
+});
+
+describe("출처(origin) — AI 초안으로 보낸 답(51a 묶음 B)", () => {
+  // DB 함수(guest_message_enqueue_reply)가 넣는 대기 메시지 줄 — 트리거가 outbox.kind=reply 로 origin 'staff' 를 채운 상태.
+  function storeQueuedMessage(outboxId: string) {
+    fake.tables.guest_messages.push({
+      id: uuid(700 + fake.tables.guest_messages.length),
+      organization_id: ORG,
+      conversation_id: CONV,
+      direction: "host",
+      body: "queued",
+      sent_at: "2026-11-18T02:00:00.000Z",
+      outbox_id: outboxId,
+      origin: "staff",
+    });
+  }
+
+  it("초안 id 와 함께 보내면 그 줄은 ai_draft, 초안 없이 보내면 staff 그대로", async () => {
+    const result = await draftGuestReply(CONV);
+    if (!result.ok || result.kind !== "draft") throw new Error("draft expected");
+    const sent = await sendGuestReply({ conversationId: CONV, body: result.text, idempotencyKey: "key-origin-01", assistDraftId: result.draftId });
+    if (!sent.ok) throw new Error("send expected");
+    storeQueuedMessage(sent.outboxId);
+    for (const fn of state.after) await fn();
+    expect(fake.tables.guest_messages.find((row) => row.outbox_id === sent.outboxId)?.origin).toBe("ai_draft");
+
+    state.after = [];
+    const plain = await sendGuestReply({ conversationId: CONV, body: "Thanks!", idempotencyKey: "key-origin-02" });
+    if (!plain.ok) throw new Error("send expected");
+    storeQueuedMessage(plain.outboxId);
+    for (const fn of state.after) await fn();
+    expect(fake.tables.guest_messages.find((row) => row.outbox_id === plain.outboxId)?.origin).toBe("staff");
+  });
+
+  it("같은 초안 id 로 두 번 보내면 처음 보낸 줄만 ai_draft(끝 기록이 겹치면 두 번째는 staff)", async () => {
+    const OUTCOME = new Set(["sent_as_is", "sent_edited", "discarded"]);
+    // 끝 기록(draft_id 하나에 보냄 · 버림 하나) 유일 인덱스를 흉내 낸다.
+    state.db = {
+      ...fake.client,
+      from: (table: string) => {
+        const builder = fake.client.from(table);
+        if (table !== "guest_reply_assist_events") return builder;
+        const insert = builder.insert.bind(builder);
+        builder.insert = ((row: Record<string, unknown>) => {
+          const taken = fake.tables.guest_reply_assist_events.some(
+            (event) => event.draft_id === row.draft_id && OUTCOME.has(String(event.kind)) && OUTCOME.has(String(row.kind)),
+          );
+          return taken ? Promise.resolve({ data: null, error: { code: "23505" } }) : insert(row);
+        }) as typeof builder.insert;
+        return builder;
+      },
+    } as typeof fake.client;
+
+    const result = await draftGuestReply(CONV);
+    if (!result.ok || result.kind !== "draft") throw new Error("draft expected");
+    const first = await sendGuestReply({ conversationId: CONV, body: result.text, idempotencyKey: "key-origin-04", assistDraftId: result.draftId });
+    if (!first.ok) throw new Error("send expected");
+    storeQueuedMessage(first.outboxId);
+    for (const fn of state.after) await fn();
+
+    state.after = [];
+    const second = await sendGuestReply({ conversationId: CONV, body: result.text, idempotencyKey: "key-origin-05", assistDraftId: result.draftId });
+    if (!second.ok) throw new Error("send expected");
+    storeQueuedMessage(second.outboxId);
+    for (const fn of state.after) await fn();
+
+    expect(fake.tables.guest_messages.find((row) => row.outbox_id === first.outboxId)?.origin).toBe("ai_draft");
+    expect(fake.tables.guest_messages.find((row) => row.outbox_id === second.outboxId)?.origin).toBe("staff");
+  });
+
+  it("다른 대화 · 다른 회사 초안 id 로는 ai_draft 가 붙지 않는다", async () => {
+    fake.tables.guest_reply_assist_events.push({
+      id: uuid(82),
+      organization_id: OTHER_ORG,
+      conversation_id: FOREIGN,
+      kind: "draft",
+      draft_id: uuid(83),
+      draft_hash: "x",
+      placeholders: [],
+    });
+    const sent = await sendGuestReply({ conversationId: CONV, body: "Hello", idempotencyKey: "key-origin-03", assistDraftId: uuid(83) });
+    if (!sent.ok) throw new Error("send expected");
+    storeQueuedMessage(sent.outboxId);
+    for (const fn of state.after) await fn();
+    expect(fake.tables.guest_messages.find((row) => row.outbox_id === sent.outboxId)?.origin).toBe("staff");
+  });
+});

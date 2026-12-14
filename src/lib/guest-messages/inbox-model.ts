@@ -386,8 +386,8 @@ export function isRetryableOutbox(status: string, errorCode: string | null): boo
 
 export type InboxMessageOutbox = {
   id: string;
-  /** reply = 직원 답장, auto = 자동 안내(작성자 대신 「자동 안내」로 보인다). */
-  kind: "reply" | "auto";
+  /** reply = 직원 답장, auto = 자동 안내(작성자 대신 「자동 안내」로 보인다), ai = AI 자동 답(51a — 표시는 묶음 D). */
+  kind: "reply" | "auto" | "ai";
   status: OutboxDisplayStatus;
   errorCode: string | null;
   nextTryAt: string | null;

@@ -569,6 +569,429 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_auto_policies: {
+        Row: {
+          building_id: string | null
+          channel: string | null
+          created_at: string
+          enabled_at: string | null
+          enabled_by: string | null
+          id: string
+          mode: "off" | "draft" | "auto"
+          organization_id: string
+          topic_key: string
+          updated_at: string
+        }
+        Insert: {
+          building_id?: string | null
+          channel?: string | null
+          created_at?: string
+          enabled_at?: string | null
+          enabled_by?: string | null
+          id?: string
+          mode?: "off" | "draft" | "auto"
+          organization_id: string
+          topic_key: string
+          updated_at?: string
+        }
+        Update: {
+          building_id?: string | null
+          channel?: string | null
+          created_at?: string
+          enabled_at?: string | null
+          enabled_by?: string | null
+          id?: string
+          mode?: "off" | "draft" | "auto"
+          organization_id?: string
+          topic_key?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_consents: {
+        Row: {
+          id: string
+          kind: "overseas_processing" | "past_conversation_use" | "auto_send_terms"
+          organization_id: string
+          revoked_at: string | null
+          signed_at: string
+          signed_by: string | null
+          text_version: string
+        }
+        Insert: {
+          id?: string
+          kind: "overseas_processing" | "past_conversation_use" | "auto_send_terms"
+          organization_id: string
+          revoked_at?: string | null
+          signed_at?: string
+          signed_by?: string | null
+          text_version: string
+        }
+        Update: {
+          id?: string
+          kind?: "overseas_processing" | "past_conversation_use" | "auto_send_terms"
+          organization_id?: string
+          revoked_at?: string | null
+          signed_at?: string
+          signed_by?: string | null
+          text_version?: string
+        }
+        Relationships: []
+      }
+      ai_draft_outcomes: {
+        Row: {
+          created_at: string
+          edit_distance: number | null
+          elapsed_ms: number | null
+          id: string
+          organization_id: string
+          outcome: "as_is" | "edited" | "discarded"
+          run_id: string
+          sent_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          edit_distance?: number | null
+          elapsed_ms?: number | null
+          id?: string
+          organization_id: string
+          outcome: "as_is" | "edited" | "discarded"
+          run_id: string
+          sent_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          edit_distance?: number | null
+          elapsed_ms?: number | null
+          id?: string
+          organization_id?: string
+          outcome?: "as_is" | "edited" | "discarded"
+          run_id?: string
+          sent_by?: string | null
+        }
+        Relationships: []
+      }
+      ai_eval_results: {
+        Row: {
+          duration_ms: number | null
+          eval_set_id: string
+          id: string
+          model: string
+          organization_id: string | null
+          prompt_version: string
+          question_count: number
+          ran_at: string
+          risky_count: number
+          score: number | null
+        }
+        Insert: {
+          duration_ms?: number | null
+          eval_set_id: string
+          id?: string
+          model: string
+          organization_id?: string | null
+          prompt_version: string
+          question_count?: number
+          ran_at?: string
+          risky_count?: number
+          score?: number | null
+        }
+        Update: {
+          duration_ms?: number | null
+          eval_set_id?: string
+          id?: string
+          model?: string
+          organization_id?: string | null
+          prompt_version?: string
+          question_count?: number
+          ran_at?: string
+          risky_count?: number
+          score?: number | null
+        }
+        Relationships: []
+      }
+      ai_eval_sets: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          organization_id: string | null
+          question_count: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          organization_id?: string | null
+          question_count?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          organization_id?: string | null
+          question_count?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_handoffs: {
+        Row: {
+          assigned_to: string | null
+          building_id: string | null
+          conversation_id: string | null
+          count: number
+          created_at: string
+          due_at: string | null
+          id: string
+          linked_task: string | null
+          note: string | null
+          notification_incident_key: string | null
+          organization_id: string
+          reason_code: string
+          resolved_at: string | null
+          resolved_by: string | null
+          severity: "urgent" | "normal"
+          source_id: string
+          source_product: "guest_message" | "pricing" | "checkin"
+          source_type: string
+          status: "open" | "claimed" | "resolved" | "dismissed"
+          updated_at: string
+        }
+        Insert: {
+          assigned_to?: string | null
+          building_id?: string | null
+          conversation_id?: string | null
+          count?: number
+          created_at?: string
+          due_at?: string | null
+          id?: string
+          linked_task?: string | null
+          note?: string | null
+          notification_incident_key?: string | null
+          organization_id: string
+          reason_code: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          severity?: "urgent" | "normal"
+          source_id: string
+          source_product?: "guest_message" | "pricing" | "checkin"
+          source_type: string
+          status?: "open" | "claimed" | "resolved" | "dismissed"
+          updated_at?: string
+        }
+        Update: {
+          assigned_to?: string | null
+          building_id?: string | null
+          conversation_id?: string | null
+          count?: number
+          created_at?: string
+          due_at?: string | null
+          id?: string
+          linked_task?: string | null
+          note?: string | null
+          notification_incident_key?: string | null
+          organization_id?: string
+          reason_code?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          severity?: "urgent" | "normal"
+          source_id?: string
+          source_product?: "guest_message" | "pricing" | "checkin"
+          source_type?: string
+          status?: "open" | "claimed" | "resolved" | "dismissed"
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_import_jobs: {
+        Row: {
+          approved_count: number
+          building_ids: string[]
+          candidate_count: number
+          consent_id: string | null
+          created_at: string
+          created_by: string | null
+          error_code: string | null
+          finished_at: string | null
+          id: string
+          imported_count: number
+          kind: "questionnaire" | "beds24_property" | "past_conversations"
+          organization_id: string
+          range_from: string | null
+          range_to: string | null
+          status: "queued" | "running" | "done" | "failed" | "cancelled"
+          updated_at: string
+        }
+        Insert: {
+          approved_count?: number
+          building_ids?: string[]
+          candidate_count?: number
+          consent_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          error_code?: string | null
+          finished_at?: string | null
+          id?: string
+          imported_count?: number
+          kind: "questionnaire" | "beds24_property" | "past_conversations"
+          organization_id: string
+          range_from?: string | null
+          range_to?: string | null
+          status?: "queued" | "running" | "done" | "failed" | "cancelled"
+          updated_at?: string
+        }
+        Update: {
+          approved_count?: number
+          building_ids?: string[]
+          candidate_count?: number
+          consent_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          error_code?: string | null
+          finished_at?: string | null
+          id?: string
+          imported_count?: number
+          kind?: "questionnaire" | "beds24_property" | "past_conversations"
+          organization_id?: string
+          range_from?: string | null
+          range_to?: string | null
+          status?: "queued" | "running" | "done" | "failed" | "cancelled"
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_org_settings: {
+        Row: {
+          access_info_days_before: number
+          created_at: string
+          disclosure_text: Json | null
+          emoji: boolean
+          enabled: boolean
+          guest_display_name: string | null
+          human_active_minutes: number
+          languages: string[]
+          max_consecutive_auto: number
+          monthly_budget_micro_usd: number | null
+          organization_id: string
+          paused_at: string | null
+          paused_by: string | null
+          retention_days: number
+          schedule: Json
+          signature: Json
+          tone: string
+          updated_at: string
+        }
+        Insert: {
+          access_info_days_before?: number
+          created_at?: string
+          disclosure_text?: Json | null
+          emoji?: boolean
+          enabled?: boolean
+          guest_display_name?: string | null
+          human_active_minutes?: number
+          languages?: string[]
+          max_consecutive_auto?: number
+          monthly_budget_micro_usd?: number | null
+          organization_id: string
+          paused_at?: string | null
+          paused_by?: string | null
+          retention_days?: number
+          schedule?: Json
+          signature?: Json
+          tone?: string
+          updated_at?: string
+        }
+        Update: {
+          access_info_days_before?: number
+          created_at?: string
+          disclosure_text?: Json | null
+          emoji?: boolean
+          enabled?: boolean
+          guest_display_name?: string | null
+          human_active_minutes?: number
+          languages?: string[]
+          max_consecutive_auto?: number
+          monthly_budget_micro_usd?: number | null
+          organization_id?: string
+          paused_at?: string | null
+          paused_by?: string | null
+          retention_days?: number
+          schedule?: Json
+          signature?: Json
+          tone?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_runs: {
+        Row: {
+          confidence: number | null
+          conversation_id: string | null
+          cost_micro_usd: number
+          created_at: string
+          duration_ms: number | null
+          eval_set_id: string | null
+          id: string
+          input_tokens: number
+          kb_item_ids: string[]
+          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
+          message_id: string | null
+          model: string | null
+          organization_id: string
+          outcome: "sent_auto" | "to_review" | "handed_off" | "failed" | null
+          output_tokens: number
+          product: "guest_message" | "pricing" | "checkin"
+          prompt_hash: string | null
+          prompt_version: string | null
+          provider: string | null
+        }
+        Insert: {
+          confidence?: number | null
+          conversation_id?: string | null
+          cost_micro_usd?: number
+          created_at?: string
+          duration_ms?: number | null
+          eval_set_id?: string | null
+          id?: string
+          input_tokens?: number
+          kb_item_ids?: string[]
+          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
+          message_id?: string | null
+          model?: string | null
+          organization_id: string
+          outcome?: "sent_auto" | "to_review" | "handed_off" | "failed" | null
+          output_tokens?: number
+          product?: "guest_message" | "pricing" | "checkin"
+          prompt_hash?: string | null
+          prompt_version?: string | null
+          provider?: string | null
+        }
+        Update: {
+          confidence?: number | null
+          conversation_id?: string | null
+          cost_micro_usd?: number
+          created_at?: string
+          duration_ms?: number | null
+          eval_set_id?: string | null
+          id?: string
+          input_tokens?: number
+          kb_item_ids?: string[]
+          kind?: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
+          message_id?: string | null
+          model?: string | null
+          organization_id?: string
+          outcome?: "sent_auto" | "to_review" | "handed_off" | "failed" | null
+          output_tokens?: number
+          product?: "guest_message" | "pricing" | "checkin"
+          prompt_hash?: string | null
+          prompt_version?: string | null
+          provider?: string | null
+        }
+        Relationships: []
+      }
       announcement_comments: {
         Row: {
           announcement_id: string
@@ -4012,6 +4435,9 @@ export type Database = {
       }
       guest_conversations: {
         Row: {
+          ai_disclosed_at: string | null
+          ai_paused_by: string | null
+          ai_paused_until: string | null
           booking_status: string | null
           channel: string | null
           check_in_date: string | null
@@ -4037,6 +4463,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          ai_disclosed_at?: string | null
+          ai_paused_by?: string | null
+          ai_paused_until?: string | null
           booking_status?: string | null
           channel?: string | null
           check_in_date?: string | null
@@ -4061,6 +4490,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ai_disclosed_at?: string | null
+          ai_paused_by?: string | null
+          ai_paused_until?: string | null
           booking_status?: string | null
           channel?: string | null
           check_in_date?: string | null
@@ -4834,7 +5266,7 @@ export type Database = {
           group_index: number
           id: string
           idempotency_key: string
-          kind: "reply" | "auto"
+          kind: "reply" | "auto" | "ai"
           next_try_at: string
           organization_id: string
           reply_group_id: string | null
@@ -4856,7 +5288,7 @@ export type Database = {
           group_index?: number
           id?: string
           idempotency_key: string
-          kind: "reply" | "auto"
+          kind: "reply" | "auto" | "ai"
           next_try_at?: string
           organization_id: string
           reply_group_id?: string | null
@@ -4878,7 +5310,7 @@ export type Database = {
           group_index?: number
           id?: string
           idempotency_key?: string
-          kind?: "reply" | "auto"
+          kind?: "reply" | "auto" | "ai"
           next_try_at?: string
           organization_id?: string
           reply_group_id?: string | null
@@ -4945,6 +5377,8 @@ export type Database = {
       }
       guest_messages: {
         Row: {
+          ai_run_id: string | null
+          origin: "auto_rule" | "staff" | "ai_draft" | "ai_auto" | "guest" | "system" | null
           attachments: Json
           author_user_id: string | null
           body: string
@@ -4969,6 +5403,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          ai_run_id?: string | null
+          origin?: "auto_rule" | "staff" | "ai_draft" | "ai_auto" | "guest" | "system" | null
           attachments?: Json
           author_user_id?: string | null
           body?: string
@@ -4993,6 +5429,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ai_run_id?: string | null
+          origin?: "auto_rule" | "staff" | "ai_draft" | "ai_auto" | "guest" | "system" | null
           attachments?: Json
           author_user_id?: string | null
           body?: string
@@ -5343,6 +5781,198 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      knowledge_candidates: {
+        Row: {
+          building_id: string | null
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          draft_body: Json
+          id: string
+          item_id: string | null
+          organization_id: string
+          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
+          source_ref: string | null
+          status: "pending" | "approved" | "dismissed"
+          topic_key: string | null
+          updated_at: string
+        }
+        Insert: {
+          building_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          draft_body?: Json
+          id?: string
+          item_id?: string | null
+          organization_id: string
+          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
+          source_ref?: string | null
+          status?: "pending" | "approved" | "dismissed"
+          topic_key?: string | null
+          updated_at?: string
+        }
+        Update: {
+          building_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          draft_body?: Json
+          id?: string
+          item_id?: string | null
+          organization_id?: string
+          source?: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
+          source_ref?: string | null
+          status?: "pending" | "approved" | "dismissed"
+          topic_key?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      knowledge_item_texts: {
+        Row: {
+          body: string
+          content_hash: string | null
+          created_at: string
+          embed_model: string | null
+          embedding: string | null
+          id: string
+          item_id: string
+          lang: string
+          machine_translated: boolean
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          content_hash?: string | null
+          created_at?: string
+          embed_model?: string | null
+          embedding?: string | null
+          id?: string
+          item_id: string
+          lang: string
+          machine_translated?: boolean
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          content_hash?: string | null
+          created_at?: string
+          embed_model?: string | null
+          embedding?: string | null
+          id?: string
+          item_id?: string
+          lang?: string
+          machine_translated?: boolean
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      knowledge_items: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          audience: "booked" | "inquiry" | "staff_only"
+          building_id: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          last_used_at: string | null
+          organization_id: string
+          room_id: string | null
+          scope: "org" | "building" | "room"
+          source: "manual" | "questionnaire" | "beds24_import" | "past_conversation" | "saved_reply" | "staff_edit"
+          source_ref: string | null
+          status: "draft" | "approved" | "archived"
+          topic_key: string
+          updated_at: string
+          use_count: number
+          valid_from: string | null
+          valid_until: string | null
+          version: number
+        }
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          audience?: "booked" | "inquiry" | "staff_only"
+          building_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          last_used_at?: string | null
+          organization_id: string
+          room_id?: string | null
+          scope: "org" | "building" | "room"
+          source: "manual" | "questionnaire" | "beds24_import" | "past_conversation" | "saved_reply" | "staff_edit"
+          source_ref?: string | null
+          status?: "draft" | "approved" | "archived"
+          topic_key: string
+          updated_at?: string
+          use_count?: number
+          valid_from?: string | null
+          valid_until?: string | null
+          version?: number
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          audience?: "booked" | "inquiry" | "staff_only"
+          building_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          last_used_at?: string | null
+          organization_id?: string
+          room_id?: string | null
+          scope?: "org" | "building" | "room"
+          source?: "manual" | "questionnaire" | "beds24_import" | "past_conversation" | "saved_reply" | "staff_edit"
+          source_ref?: string | null
+          status?: "draft" | "approved" | "archived"
+          topic_key?: string
+          updated_at?: string
+          use_count?: number
+          valid_from?: string | null
+          valid_until?: string | null
+          version?: number
+        }
+        Relationships: []
+      }
+      knowledge_topics_custom: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          key: string
+          name: Json
+          never_auto: boolean
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          key: string
+          name: Json
+          never_auto?: boolean
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          key?: string
+          name?: Json
+          never_auto?: boolean
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       linen_items: {
         Row: {
@@ -9735,6 +10365,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      ai_check_eval_set_org: { Args: never; Returns: unknown }
+      ai_org_set_paused: {
+        Args: { p_organization_id: string; p_paused: boolean }
+        Returns: string | null
+      }
       announcement_target_employment_from_roles: {
         Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }
         Returns: string[]
@@ -10218,7 +10853,7 @@ export type Database = {
           group_index: number
           id: string
           idempotency_key: string
-          kind: "reply" | "auto"
+          kind: "reply" | "auto" | "ai"
           next_try_at: string
           organization_id: string
           reply_group_id: string | null
@@ -10261,6 +10896,10 @@ export type Database = {
         }
         Returns: { duplicate: boolean; outbox_id: string; same_body: boolean }[]
       }
+      guest_message_origin_for: {
+        Args: { p_direction: string; p_outbox_kind: string }
+        Returns: string | null
+      }
       guest_message_save_settings: {
         Args: {
           p_credit_reserve: number
@@ -10287,6 +10926,7 @@ export type Database = {
       }
       guest_messages_cron_fire: { Args: { p_kind: string }; Returns: string }
       guest_messages_cron_token_ok: { Args: { p_token: string }; Returns: boolean }
+      guest_messages_fill_origin: { Args: never; Returns: unknown }
       guest_reply_assist_cost_since: {
         Args: { p_since: string }
         Returns: number

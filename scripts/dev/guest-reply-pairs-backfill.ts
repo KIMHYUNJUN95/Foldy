@@ -28,7 +28,9 @@ import {
   tokyoMonthsAgoStart,
   type ThreadMessage,
 } from "@/lib/guest-messages/ai-assist-model";
-import { canonicalPropertyName, embedTexts, secretsOf } from "@/lib/guest-messages/ai-assist-server";
+import { maskForModel } from "@/lib/ai/mask";
+import { embedTexts } from "@/lib/ai/providers/embeddings";
+import { canonicalPropertyName, secretsOf } from "@/lib/guest-messages/ai-assist-server";
 import { GUEST_AI_CONFIG, activeEmbedModel, hasVoyageKey } from "@/lib/guest-messages/ai-config";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import type { Database } from "@/types/database";
@@ -90,7 +92,7 @@ async function flush() {
     stats.written += part.length;
     return;
   }
-  const vectors = await embedTexts(part.map((pair) => pair.question_text), "query");
+  const vectors = await embedTexts(part.map((pair) => maskForModel(pair.question_text, { source: "guest" })), "query");
   if (!vectors) {
     stats.failedBatches += 1;
     console.error(`  임베딩 실패 — ${part.length}개 건너뜀(다시 돌리면 이어서)`);

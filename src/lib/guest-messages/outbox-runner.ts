@@ -58,7 +58,7 @@ export type RunGuestOutboxResult =
 
 type DueRow = {
   id: string;
-  kind: "reply" | "auto";
+  kind: "reply" | "auto" | "ai";
   attempts: number;
   next_try_at: string;
   created_at: string;
@@ -114,7 +114,7 @@ export async function runGuestOutbox(
 
   // 직원 답장을 먼저 읽고, 남은 자리를 자동 안내로 채운다 — 자동 안내가 수백 줄 밀려 있어도 답장이 밀려나지 않게.
   const slots = OUTBOX_BATCH_LIMIT * 2;
-  const readDue = (kind: "reply" | "auto", limit: number) =>
+  const readDue = (kind: "reply" | "auto" | "ai", limit: number) =>
     supabase
       .from("guest_message_outbox")
       .select("id")
@@ -127,6 +127,7 @@ export async function runGuestOutbox(
   const dueReplies = await readDue("reply", slots);
   if (dueReplies.error) throw new Error(`outbox due read failed: ${dueReplies.error.message}`);
   const dueIds = ((dueReplies.data ?? []) as Array<{ id: string }>).map((row) => row.id).slice(0, slots);
+  // kind 'ai' 줄은 아직 읽지 않는다 — 묶음 짜기(outbox.ts) · 순서 조건 · 보내기는 묶음 D(docs/engineering/04 「outbox kind = 'ai'」).
   if (dueIds.length < slots) {
     const dueAuto = await readDue("auto", slots - dueIds.length);
     if (dueAuto.error) throw new Error(`outbox due read failed: ${dueAuto.error.message}`);
@@ -597,7 +598,7 @@ async function linkSentMessage(
   supabase: Client,
   args: {
     organizationId: string;
-    kind: "reply" | "auto";
+    kind: "reply" | "auto" | "ai";
     conversationId: string;
     provider: string;
     outboxId: string;

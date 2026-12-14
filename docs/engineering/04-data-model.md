@@ -3252,3 +3252,27 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   바뀐 `ends_at` 이 지금 이전이면 22023. `updated_at = now()`. 클라이언트가 보낸 `started_at` · `id` 는 무시(칸 권한도 없음).
 - 막힌 요청: 화면은 `/service-pause` rewrite(화면은 200 · no-store, API · 서버 액션은 503 JSON `service_paused`) — 상세 17e §7-1.
 - 이름: `maintenance` 는 수리 요청 기능이라 쓰지 않는다. 코드 `src/lib/service-pause/*`, 화면 말 「서비스 점검」. 설계 `17-appendix/17e-0G.md` §7-1.
+
+## 2026-12-14 AI 손님 메시지 1단계 묶음 B — 출처 칸 · AI 표 11 + 지식 표 (`202612260101` ~ `0103`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+설계: `docs/product/51a-ai-guest-messaging-stage1-design.md` §3. 모든 표 `organization_id`(→ organizations cascade), 빈 회사도 동작(설정 줄이 없으면 기본값).
+
+- **`guest_messages`** + `origin text null`(check `auto_rule` · `staff` · `ai_draft` · `ai_auto` · `guest` · `system`) · `ai_run_id uuid null`(→ `ai_runs` set null).
+  `before insert or update of outbox_id, direction` 트리거 `guest_messages_fill_origin` 이 비어 있을 때만 채운다(`guest_message_origin_for(direction, outbox.kind)`: guest → guest · system → system · internal → staff · host + 큐 `reply` → staff · `auto` → auto_rule · `ai` → ai_auto · 큐 없는 host → null).
+  AI 초안으로 보낸 답은 `recordAssistSent` 가 같은 `outbox_id` 줄을 `staff` → `ai_draft` 로 바꾼다(그 초안의 「보냄」 기록을 처음 쓸 때만 — 같은 초안을 두 번 보내면 두 번째는 staff).
+  옛 줄은 마이그레이션이 아니라 운영 절차(`scripts/ops/ai-msg-b-origin-backfill.sql`, 1만 줄씩 — 07 「AI 손님 메시지 묶음 B」)로 채운다.
+- 큰 표 쪽 체크 · 외래 키는 마이그레이션에선 `not valid`, validate 와 `guest_messages_ai_run_idx`(concurrently)는 적용 뒤 `scripts/ops/ai-msg-b-after-apply.sql`.
+- 복합 외래 키는 이미 있는 고유 인덱스(`guest_messages_id_org_uidx` · `rooms_id_org_uidx` · `tasks_id_org_uidx`, 202612070201)를 쓴다 — 새 유일 제약 없음.
+- **outbox `kind = 'ai'`(2026-12-14)**: 체크 · 타입만 넓혔다(받은함은 `ai` 를 그대로 넘김). **보내기 실행(`outbox-runner`)은 아직 `ai` 줄을 읽지 않는다** —
+  묶음 짜기(`outbox.ts` 는 reply · auto 만), 같은 대화 순서 조건(`202611300001` 잡기 함수는 reply 에만), 보내기 · 표시는 **묶음 D**. 지금 `ai` 줄을 만드는 코드는 없다.
+  묶음 D 주의: 크론 깨우기 `guest_messages_cron_fire('outbox')`(202611130006)는 kind 와 상관없이 queued 줄을 세므로, 보내지 못하는 `ai` 줄이 생기면 매 분 깨운다 —
+  러너가 `ai` 를 읽는 것과 같은 커밋에서 열 것. 손님 답 표시(`p_reply_at`)는 auto 만 비우므로 AI 답은 답한 것으로 센다. 크레딧 주체는 직원 답만 사람.
+- **외래 키 대신 확인**: `ai_eval_results` · `ai_runs` 의 `eval_set_id` 는 트리거 `ai_check_eval_set_org`(세트가 공용이거나 같은 회사), `ai_handoffs.linked_task` 는
+  `tasks (id, organization_id)` 복합 외래 키(set null). `ai_handoffs.source_id`(여러 표 가리킴) · `ai_import_jobs.building_ids`(배열)는 DB 가 못 지킨다 — 05 참고.
+- TODO: 운영 적용 뒤 `supabase gen types` 로 `src/types/database.ts` 정리(지금은 손으로 — 표 · 함수 이름순 자리만 맞춤).
+- **`guest_message_outbox.kind`** check 에 `ai` 추가.
+- **`guest_conversations`** + `ai_paused_until` · `ai_paused_by`(→ auth.users set null) · `ai_disclosed_at`.
+- **`ai_org_settings`**(회사 pk) — `enabled`(기본 false) · `paused_at` · `paused_by` · `guest_display_name` · `signature jsonb` · `tone`(기본 polite) · `emoji` · `languages`(기본 ko · ja · en) · `disclosure_text jsonb null`(null = 제품 기본 문구, 있으면 빈 값 아닌 언어별 글) · `access_info_days_before`(1) · `human_active_minutes`(30) · `max_consecutive_auto`(3) · `monthly_budget_micro_usd null` · `retention_days`(365) · `schedule jsonb`.
+- **`knowledge_items`**(scope org · building · room, 모양 check `knowledge_items_scope_shape`, 건물 · 방 복합 외래키) · **`knowledge_item_texts`**(언어별 본문 · `embedding vector(1024)` HNSW) · **`knowledge_topics_custom`** · **`knowledge_candidates`**(유일 `(organization_id, source, source_ref)`).
+- **`ai_auto_policies`**(주제 × 건물 × 채널, nulls not distinct 유일) · **`ai_runs`**(대화 · 메시지 복합 외래키 set null(칸)) · **`ai_draft_outcomes`** · **`ai_handoffs`**(열린 · 맡은 것 부분 유일) · **`ai_consents`** · **`ai_import_jobs`** · **`ai_eval_sets`** · **`ai_eval_results`**(회사 null = 제품 공통 세트).
+- `202612260103`: `guest_reply_candidates` → `knowledge_candidates` 복사만(운영 0줄 — `draft_body.evidence` 는 원래 표에 저장된 가린 글(이름 · 연락처 · 숫자 · 비밀 문장 가림, 200자)이고 새로 가리지 않는다)(source `past_conversation` · source_ref `guest_reply_candidates:<id>` · 건물 칸 → `building.<snake>` · `added` → `approved` · `value_hashes` · `centroid` 는 옮기지 않음 · 다시 돌려도 같음). 코드는 아직 옛 표를 쓴다(묶음 E 에서 바꿈).

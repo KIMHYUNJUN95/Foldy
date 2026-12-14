@@ -3129,3 +3129,15 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 로컬 확인(2026-12-14, `supabase_db_local-sb` · 거래 안에서 되돌림 + supabase-js 실제 구독): anon 읽기 1줄 · anon UPDATE 42501 · anon 기록 42501 ·
   일반 사용자 UPDATE 0줄 · 기록 0줄 · INSERT · DELETE 42501 · 운영자 켜기 → `started_at` 서버 값 · `started_at` 직접 UPDATE 42501 · 과거 `ends_at` 22023 ·
   기록 start/update/end + actor 이름 · postgres 비상 끄기 동작 · anon · authenticated 구독자 모두 켜짐 · 꺼짐 UPDATE 신호 받음(칸은 공개 8칸뿐).
+
+## 2026-12-14 AI 손님 메시지 1단계 묶음 B (`202612260101` ~ `0103`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- 새 표 13개 모두 RLS 켬 · `revoke all` 뒤 `service_role` 만 SELECT/INSERT/UPDATE/DELETE(TRUNCATE 등 없음, `ai_consents` 는 DELETE 도 없음).
+- 사람이 보는 표(`ai_org_settings` · `knowledge_items` · `knowledge_item_texts`(`embedding` 칸 빼고 칸 단위) · `knowledge_topics_custom` · `knowledge_candidates` · `ai_auto_policies` · `ai_handoffs` · `ai_consents` · `ai_import_jobs`): authenticated SELECT + 정책 `has_capability(org, auth.uid(), 'guest_messages.view')` + 선택 조직 restrictive. 운영자 지원 접근 갈래 없음(새 표는 운영자 0행 — 기존 손님 메시지 표와 다름, 결정 필요).
+- 기계 표(`ai_runs` · `ai_draft_outcomes` · `ai_eval_sets` · `ai_eval_results`): 브라우저 권한 없음.
+- 쓰기는 모두 서버(service role) — 서버 액션이 키를 본다(설정 쓰기 = `guest_messages.manage`). DB 가 직접 지키는 쓰기는 하나: RPC **`ai_org_set_paused(p_organization_id, p_paused)`**(SECURITY DEFINER · search_path '' · 선택 조직이어야 함 · 끄기 = `guest_messages.reply` · 다시 켜기 = `guest_messages.manage` · 처음 끈 사람 유지 · authenticated · service_role 만 실행).
+- **조직 확인을 쓰기 액션이 해야 하는 칸(묶음 C 필수)**: `ai_handoffs.source_id`(대화 · 메시지 · 체크인 등 여러 표 — 외래 키 불가) · `ai_import_jobs.building_ids`(배열 — 외래 키 불가) ·
+  `ai_runs.kb_item_ids`(배열). 이 칸을 쓰는 서버 액션은 넣기 전에 그 id 가 같은 `organization_id` 인지 읽어 확인한다. DB 가 지키는 것: `eval_set_id`(트리거 —
+  공용 세트이거나 같은 회사) · `linked_task`(tasks 복합 외래 키) · 대화 · 메시지 · 건물 · 방(복합 외래 키).
+- 출처 트리거 함수(`guest_messages_fill_origin` · `guest_message_origin_for`)는 service_role 만 실행 — guest_messages 쓰기는 service_role · definer 함수뿐(authenticated 는 SELECT 만).
+- 시험 `scripts/dev/ai-msg-b-role-sim.sql`(로컬 · rollback, 2026-12-14 고치기 뒤 다시 돌림): service_role 실제 insert · update 의 출처 트리거 ai_auto · authenticated 의 출처 함수 거부 · 남의 회사 시험 세트 · 할 일 연결 거부, 어드민 · 매니저 = 자기 회사 1 · 남 0, 스태프 · 집주인(비소속) · 운영자 0, 기계 표 모두 거부, 매니저 끄기 O · 다시 켜기 X(51a §6 시험 6), 빈 회사 0행 · 끄기 때 기본 설정 줄(시험 9), 0-F `guest_reply_similar` 다른 회사 0.

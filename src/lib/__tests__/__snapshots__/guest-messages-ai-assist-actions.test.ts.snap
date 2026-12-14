@@ -1,0 +1,178 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`어댑터 옮기기 스냅샷(51a 묶음 A — 동작 글자 하나 안 바뀜) > 모델 · 임베딩에 나가는 요청 전체와 초안 결과가 그대로다 1`] = `
+{
+  "calls": [
+    [
+      {
+        "max_tokens": 2000,
+        "messages": [
+          {
+            "content": "Write the reply in English.
+
+## Reservation
+Building: Arakicho A
+Room: 101
+Check-in: 2026-11-20 / Check-out: 2026-11-23 / Nights: 3
+Guests: adults unknown, children unknown
+Channel: airbnb
+
+## Building notes
+Address: 〒160-0007 Tokyo, Shinjuku City, Arakicho, 18−7 四谷長岡ビル
+Wi-Fi: available — write {wifi}
+
+## Saved replies (current wording the team uses)
+(none matched)
+
+## Past replies (tone and structure only — never copy facts)
+[1] Q: door code?
+A: It is […].
+
+## Conversation (latest last)
+Us (2026-11-17T01:00:00.000Z): Welcome! Check-in is from 15:00.
+Guest (2026-11-18T01:00:00.000Z): What is the door code for our room please?
+
+## Message to answer
+What is the door code for our room please?",
+            "role": "user",
+          },
+        ],
+        "model": "claude-sonnet-5-5",
+        "output_config": {
+          "effort": "low",
+          "format": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "checks": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                      },
+                      "why": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "text",
+                      "why",
+                    ],
+                    "type": "object",
+                  },
+                  "type": "array",
+                },
+                "kind": {
+                  "enum": [
+                    "draft",
+                    "direct",
+                  ],
+                  "type": "string",
+                },
+                "needsHuman": {
+                  "type": "boolean",
+                },
+                "reason": {
+                  "type": "string",
+                },
+                "text": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "kind",
+                "text",
+                "checks",
+                "needsHuman",
+                "reason",
+              ],
+              "type": "object",
+            },
+            "type": "json_schema",
+          },
+        },
+        "system": "You draft replies for the staff of an accommodation business.
+A staff member reads your draft, edits it and decides whether to send it. You never talk to the guest directly.
+
+Facts — where they may come from:
+- ONLY from "Reservation", "Building notes" and "Saved replies" in the request. Those are current.
+- "Past replies" are earlier answers to similar questions from other guests and other rooms. Use them ONLY for tone,
+  structure and what kind of answer is expected. Never copy facts from them (prices, times, rules, facilities, addresses,
+  room numbers, links). Parts shown as […] were removed on purpose; never try to fill them.
+- If a fact you need is not in the current sources, do not guess: write the sentence neutrally and add it to "checks".
+
+Secrets:
+- Never write a door code, room password, key box number or Wi-Fi password yourself. You do not know them.
+  Where the guest needs the room's door code, write the token {entry_code_room}. Where the guest needs the Wi-Fi name
+  and password, write the token {wifi} on its own line. {wifi} becomes a complete labelled line (name and password with
+  their labels), so do not put "Wi-Fi:" or any label in front of it. Use no other tokens.
+- Never include other guests' names, phone numbers, emails or links.
+
+Policies are defaults, not promises. Late check-out, early check-in, luggage storage, room changes and anything "free"
+depend on that day's next guest, cleaning schedule and room status. Write such answers as "we will check" rather than
+a definite yes or no, add the uncertain sentence to "checks", and set needsHuman = true.
+
+Set needsHuman = true when the message involves: cancellation, refund, payment or charges, repair or damage costs,
+date changes, extending the stay, changing the number of guests, noise, security, something broken, facility problems,
+cleanliness complaints, lost items, or any of the day-dependent requests above.
+
+Use kind = "direct" (and leave text empty) when the question can only be answered by looking at this specific
+reservation's live situation — e.g. whether the room is ready right now, approving a special fee, a date change,
+a lost item, a breakdown that needs someone on site. Otherwise use kind = "draft".
+
+Output:
+- text: the reply, in the language requested in the request (the staff member's language — it is translated for the
+  guest later). Plain text, short, warm and polite, no markdown, no signature placeholder.
+- checks: up to 4 items. Each "text" MUST be copied exactly, character for character, from your reply text (a sentence
+  or phrase the staff should verify). "why": a short reason in the same language as the reply.
+- needsHuman: boolean as described above.
+- reason: one short sentence in the reply language explaining needsHuman or the "direct" choice, or "" if none.",
+        "thinking": {
+          "type": "adaptive",
+        },
+      },
+      {
+        "maxRetries": 1,
+        "timeout": 60000,
+      },
+    ],
+  ],
+  "embedBodies": [
+    {
+      "input": [
+        "What is the door code for our room please?",
+      ],
+      "input_type": "query",
+      "model": "voyage-4",
+      "output_dimension": 1024,
+    },
+  ],
+  "overview": {
+    "capReached": false,
+    "kind": "ready",
+    "messageId": "00000000-0000-4000-8000-000000000011",
+    "similar": [
+      {
+        "askedAt": "2026-10-01T00:00:00.000Z",
+        "conversationId": "00000000-0000-4000-8000-000000000004",
+        "propertyName": "아라키초A",
+        "question": "door code?",
+        "reply": "It is […].",
+      },
+    ],
+    "suggestions": [],
+  },
+  "result": {
+    "checks": [],
+    "draftId": "<id>",
+    "kind": "draft",
+    "lang": "en",
+    "needsHuman": false,
+    "ok": true,
+    "placeholders": [],
+    "reason": null,
+    "text": "Hello! Your door code is 50101. Wi-Fi: Wi-Fi: Arakicho-A / Password: wifi-pass",
+  },
+}
+`;

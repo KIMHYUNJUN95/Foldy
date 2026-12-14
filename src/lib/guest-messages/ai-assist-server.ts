@@ -14,16 +14,16 @@
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
-import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { clipMasked, joinMasked, maskForModel, maskedPrompt, type MaskedText } from "@/lib/ai/mask";
+import { embedTexts, parseVector } from "@/lib/ai/providers/embeddings";
+import { callGuestJsonModel, type ModelUsage } from "@/lib/ai/providers/text-model";
 import { buildDraftSystemPrompt } from "@/lib/guest-messages/ai-business-context";
 import { getOrgAiBusinessPhrase, getOrgSettings } from "@/lib/org-settings";
 import { guestAiCapAllows, isMissingRpcFunctionError, resolveGuestAiCaps, type GuestAiCaps } from "@/lib/org-settings-model";
 import {
   assistTextOf,
   assistTopicFlags,
-  costMicroUsd,
-  fakeEmbedding,
   fillAssistPlaceholders,
   filterChecks,
   guestEntryCodeFor,
@@ -115,17 +115,6 @@ export function secretsOf(building: BuildingGuestInfo | null): string[] {
 
 const hideSecrets = (text: string, secrets: readonly string[]) => maskEntryCodes(text, secrets).split(MASKED_CODE).join(MASK);
 
-export function parseVector(raw: unknown): number[] | null {
-  if (Array.isArray(raw)) return raw.every((value) => typeof value === "number") ? (raw as number[]) : null;
-  if (typeof raw !== "string") return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) && parsed.every((value) => typeof value === "number") ? (parsed as number[]) : null;
-  } catch {
-    return null;
-  }
-}
-
 function cosine(a: readonly number[], b: readonly number[]): number {
   if (a.length !== b.length || a.length === 0) return 0;
   let dot = 0;
@@ -137,54 +126,6 @@ function cosine(a: readonly number[], b: readonly number[]): number {
     nb += b[i] * b[i];
   }
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
-}
-
-function clip(text: string, max: number): string {
-  const chars = Array.from(text);
-  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
-}
-
-// ── Voyage 임베딩 ─────────────────────────────────────────────────────────────
-
-const VOYAGE_URL = "https://api.voyageai.com/v1/embeddings";
-
-/** 글 묶음 → 뜻 숫자(입력 순서). 키 없음 · 실패 · 모양 틀림이면 null. */
-export async function embedTexts(texts: readonly string[], inputType: "query" | "document"): Promise<number[][] | null> {
-  if (texts.length === 0) return [];
-  const input = texts.map((text) => clip(text, GUEST_AI_CONFIG.embedMaxChars) || " ");
-  if (isGuestAiFake()) return input.map((text) => fakeEmbedding(text, GUEST_AI_CONFIG.embedDim));
-  const key = process.env.VOYAGE_API_KEY?.trim();
-  if (!key) return null;
-  try {
-    const response = await fetch(VOYAGE_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        input,
-        model: GUEST_AI_CONFIG.embedModel,
-        input_type: inputType,
-        output_dimension: GUEST_AI_CONFIG.embedDim,
-      }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) {
-      console.error(`[guest-ai] voyage error ${response.status}`);
-      return null;
-    }
-    const json = (await response.json()) as { data?: Array<{ embedding?: unknown; index?: number }> };
-    const rows = [...(json.data ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-    if (rows.length !== input.length) return null;
-    const out: number[][] = [];
-    for (const row of rows) {
-      const vector = parseVector(row.embedding);
-      if (!vector || vector.length !== GUEST_AI_CONFIG.embedDim) return null;
-      out.push(vector);
-    }
-    return out;
-  } catch {
-    console.error("[guest-ai] voyage request failed");
-    return null;
-  }
 }
 
 // ── 대화 · 질문 ───────────────────────────────────────────────────────────────
@@ -215,6 +156,7 @@ async function ensureQuestionEmbedding(
   conversation: ConversationDbRow,
   question: ThreadMessage,
   codes: readonly string[],
+  reservationNumbers: readonly string[],
 ): Promise<PairEmbedding | null> {
   const existing = await db
     .from("guest_reply_pairs")
@@ -229,7 +171,10 @@ async function ensureQuestionEmbedding(
   if (stored && stored.length === GUEST_AI_CONFIG.embedDim) return { literal: toVectorLiteral(stored), vector: stored };
 
   const questionText = maskQuestion(assistTextOf(question.body), codes, [conversation.guest_name]);
-  const vectors = await embedTexts([questionText], "query");
+  const vectors = await embedTexts(
+    [maskForModel(questionText, { source: "guest", secrets: codes, names: [conversation.guest_name], reservationNumbers })],
+    "query",
+  );
   if (!vectors) return null;
   const vector = vectors[0];
   const literal = toVectorLiteral(vector);
@@ -253,8 +198,9 @@ async function ensureQuestionEmbedding(
 
 // ── 정해 둔 문구 ──────────────────────────────────────────────────────────────
 
-function savedReplyEmbedText(reply: SavedReply): string {
-  return [reply.title, reply.bodies.ko, reply.bodies.ja, reply.bodies.en].map((part) => part.trim()).filter(Boolean).join("\n");
+function savedReplyEmbedText(reply: SavedReply): MaskedText {
+  const text = [reply.title, reply.bodies.ko, reply.bodies.ja, reply.bodies.en].map((part) => part.trim()).filter(Boolean).join("\n");
+  return maskForModel(text, { source: "org" });
 }
 
 function savedReplyHash(reply: SavedReply): string {
@@ -458,18 +404,30 @@ export async function recordAssistFeedback(
 /** 보낸 뒤 — 초안과 같은 글이면 sent_as_is, 아니면 sent_edited(한 초안에 한 번). 실패는 삼킨다. */
 export async function recordAssistSent(
   db: Client,
-  input: { organizationId: string; userId: string; conversationId: string; draftId: string; sentText: string },
+  input: { organizationId: string; userId: string; conversationId: string; draftId: string; sentText: string; outboxId?: string },
 ): Promise<void> {
   try {
     const origin = await loadDraftOrigin(db, input.organizationId, input.draftId);
     if (!origin || origin.conversation_id !== input.conversationId || origin.draft_hash === null) return;
-    await insertEvent(db, input.organizationId, {
+    const saved = await insertEvent(db, input.organizationId, {
       conversation_id: input.conversationId,
       user_id: input.userId,
       kind: sentKindFor(origin.draft_hash, sha256(normalizeForCompare(input.sentText))),
       draft_id: input.draftId,
       message_id: origin.message_id,
     });
+    // 출처 칸(51a §3-1): 이 대화의 진짜 초안으로 보낸 줄만 staff → ai_draft. 트리거가 채운 staff 만 바꾼다.
+    // 같은 초안을 두 번 보내면 두 번째는 sent 기록이 겹친다(23505) — 처음 보낸 줄에만 ai_draft 를 단다.
+    if (input.outboxId && saved.ok && !saved.duplicate) {
+      const marked = await db
+        .from("guest_messages")
+        .update({ origin: "ai_draft" })
+        .eq("organization_id", input.organizationId)
+        .eq("conversation_id", input.conversationId)
+        .eq("outbox_id", input.outboxId)
+        .eq("origin", "staff");
+      if (marked.error) console.error("[guest-ai] origin mark failed", { code: marked.error.code });
+    }
   } catch {
     console.error("[guest-ai] sent record failed");
   }
@@ -516,21 +474,48 @@ type Prepared = {
   thread: ThreadMessage[];
   building: BuildingGuestInfo | null;
   codes: string[];
+  /** 그 예약의 Beds24 번호 · 채널 번호(Airbnb HM… · Booking) — 모양이 짧거나 달라도 같은 값을 가린다. */
+  reservationNumbers: string[];
   replies: SavedReply[];
   embedding: PairEmbedding | null;
 };
+
+/** 그 대화의 Beds24 번호 + 예약의 채널 번호(`original_reservation_id` · 원본 `apiReference`) — 읽기 실패 · 예약 없음은 빈 칸(가리기는 모양 규칙이 받친다). */
+async function loadReservationNumbers(db: Client, organizationId: string, conversation: ConversationDbRow): Promise<string[]> {
+  const numbers = [conversation.provider_booking_id];
+  if (conversation.reservation_id) {
+    const { data, error } = await db
+      .from("reservations")
+      .select(
+        "original_reservation_id, api_reference:raw_payload->>apiReference, api_reference_snake:raw_payload->>api_reference",
+      )
+      .eq("organization_id", organizationId)
+      .eq("id", conversation.reservation_id)
+      .maybeSingle();
+    const row = error
+      ? null
+      : (data as { original_reservation_id?: unknown; api_reference?: unknown; api_reference_snake?: unknown } | null);
+    for (const value of [row?.original_reservation_id, row?.api_reference, row?.api_reference_snake]) {
+      if (typeof value === "string") numbers.push(value);
+    }
+  }
+  return [...new Set(numbers.map((value) => value.trim()).filter(Boolean))];
+}
 
 async function prepare(db: Client, organizationId: string, conversation: ConversationDbRow): Promise<Prepared | null> {
   const thread = await loadRecentThread(db, organizationId, conversation.id);
   const question = pickAssistQuestion(thread);
   if (!question) return null;
-  const [building, replies] = await Promise.all([
+  const [building, replies, reservationNumbers] = await Promise.all([
     loadBuildingGuestInfo(db, organizationId, conversation.property_name),
     loadSavedReplies(db, organizationId),
+    loadReservationNumbers(db, organizationId, conversation),
   ]);
   const codes = secretsOf(building);
-  const embedding = hasVoyageKey() ? await ensureQuestionEmbedding(db, organizationId, conversation, question, codes) : null;
-  return { question, thread, building, codes, replies, embedding };
+  const embedding = hasVoyageKey()
+    ? await ensureQuestionEmbedding(db, organizationId, conversation, question, codes, reservationNumbers)
+    : null;
+  return { question, thread, building, codes, reservationNumbers, replies, embedding };
 }
 
 export async function buildAssistOverview(
@@ -625,8 +610,8 @@ async function loadGuestCounts(db: Client, organizationId: string, reservationId
   }
 }
 
-function buildingNotes(building: BuildingGuestInfo | null, lang: GuestLang, codes: readonly string[]): string {
-  if (!building) return "(no notes for this building)";
+function buildingNotes(building: BuildingGuestInfo | null, lang: GuestLang, codes: readonly string[]): MaskedText {
+  if (!building) return maskForModel("(no notes for this building)", { source: "org" });
   const lines: string[] = [];
   const address = building.address?.[lang] || building.address?.en;
   if (address) lines.push(`Address: ${address}`);
@@ -636,7 +621,7 @@ function buildingNotes(building: BuildingGuestInfo | null, lang: GuestLang, code
     if (picked) lines.push(`${field}: ${hideSecrets(picked.text, codes)}`);
   }
   lines.push(`Wi-Fi: ${building.guestInfo.wifiName.trim() || building.guestInfo.wifiPassword.trim() ? "available — write {wifi}" : "not recorded"}`);
-  return lines.join("\n");
+  return maskForModel(lines.join("\n"), { source: "org" });
 }
 
 function buildUserPrompt(args: {
@@ -644,23 +629,31 @@ function buildUserPrompt(args: {
   conversation: ConversationDbRow;
   counts: GuestCounts;
   prepared: Prepared;
-  savedReplies: string[];
+  savedReplies: MaskedText[];
   similar: AssistSimilar[];
   /** 회사 건물 이름 표(답장 언어) — `getOrgBuildingNames`. */
   buildingNames: BuildingNames;
-}): string {
+}): MaskedText {
   const { lang, conversation, counts, prepared, buildingNames } = args;
+  // 손님 대화 · 과거 답에서 온 글은 손님 가리기(이름 · 연락처 · 번호 + 비밀 값), 회사 데이터는 비밀 값만.
+  const guest = (text: string) =>
+    maskForModel(text, {
+      source: "guest",
+      secrets: prepared.codes,
+      names: [conversation.guest_name],
+      reservationNumbers: prepared.reservationNumbers,
+    });
+  const org = (text: string) => maskForModel(text, { source: "org" });
   const building = conversation.property_name ? localizeBuildingName(conversation.property_name, buildingNames) : "unknown";
   const room = conversation.room_label ? localizeRoomPlaceLabel(conversation.room_label, buildingNames) : "unknown";
-  const thread = prepared.thread
-    .slice(-GUEST_AI_CONFIG.threadLines)
-    .map((message) => {
-      const text = clip(hideSecrets(assistTextOf(message.body), prepared.codes), 800);
-      return `${message.direction === "guest" ? "Guest" : "Us"} (${message.sent_at}): ${text || "(photo)"}`;
-    })
-    .join("\n");
-  const sections = [
-    `Write the reply in ${LANG_NAMES[lang]}.`,
+  const thread = joinMasked(
+    prepared.thread.slice(-GUEST_AI_CONFIG.threadLines).map((message) => {
+      const text = clipMasked(guest(assistTextOf(message.body)), 800);
+      return maskedPrompt`${org(message.direction === "guest" ? "Guest" : "Us")} (${org(message.sent_at)}): ${text.text ? text : org("(photo)")}`;
+    }),
+    "\n",
+  );
+  const reservation = org(
     [
       "## Reservation",
       `Building: ${building}`,
@@ -669,84 +662,41 @@ function buildUserPrompt(args: {
       `Guests: adults ${counts.adults ?? "unknown"}, children ${counts.children ?? "unknown"}`,
       `Channel: ${conversation.channel ?? "unknown"}`,
     ].join("\n"),
-    `## Building notes\n${buildingNotes(prepared.building, lang, prepared.codes)}`,
-    `## Saved replies (current wording the team uses)\n${args.savedReplies.length ? args.savedReplies.map((text, i) => `[${i + 1}] ${clip(text, 1200)}`).join("\n\n") : "(none matched)"}`,
-    `## Past replies (tone and structure only — never copy facts)\n${
-      args.similar.length
-        ? args.similar.map((item, i) => `[${i + 1}] Q: ${clip(item.question, 500)}\nA: ${clip(item.reply ?? "", 900)}`).join("\n\n")
-        : "(none)"
-    }`,
-    `## Conversation (latest last)\n${thread}`,
-    `## Message to answer\n${clip(hideSecrets(assistTextOf(prepared.question.body), prepared.codes), 2000)}`,
+  );
+  const saved = args.savedReplies.length
+    ? joinMasked(
+        args.savedReplies.map((text, i) => maskedPrompt`[${org(String(i + 1))}] ${clipMasked(text, 1200)}`),
+        "\n\n",
+      )
+    : org("(none matched)");
+  const past = args.similar.length
+    ? joinMasked(
+        args.similar.map(
+          (item, i) =>
+            maskedPrompt`[${org(String(i + 1))}] Q: ${clipMasked(guest(item.question), 500)}\nA: ${clipMasked(guest(item.reply ?? ""), 900)}`,
+        ),
+        "\n\n",
+      )
+    : org("(none)");
+  const question = clipMasked(guest(assistTextOf(prepared.question.body)), 2000);
+  const sections = [
+    org(`Write the reply in ${LANG_NAMES[lang]}.`),
+    reservation,
+    maskedPrompt`## Building notes\n${buildingNotes(prepared.building, lang, prepared.codes)}`,
+    maskedPrompt`## Saved replies (current wording the team uses)\n${saved}`,
+    maskedPrompt`## Past replies (tone and structure only — never copy facts)\n${past}`,
+    maskedPrompt`## Conversation (latest last)\n${thread}`,
+    maskedPrompt`## Message to answer\n${question}`,
   ];
-  return sections.join("\n\n");
+  return joinMasked(sections, "\n\n");
 }
-
-type ModelUsage = { model: string; inputTokens: number; outputTokens: number; costMicroUsd: number };
 
 /** 실패해도 쓴 토큰 · 비용은 돌려준다(거절 · 잘림 · 모양 틀림도 요금이 나간다). 요청 자체가 실패하면 0. */
 type ModelCall =
   | ({ ok: true; output: DraftOutput } & ModelUsage)
   | ({ ok: false; reason: "unavailable" | "failed" } & ModelUsage);
 
-const NO_USAGE: ModelUsage = { model: GUEST_AI_CONFIG.draftModel, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
-
-/** 손님 메시지 AI 의 JSON 출력 호출 하나 — 초안(§8)과 과거 답 후보(§9)가 같이 쓴다. 키 없음 · 키 거절은 `unavailable`, 그 밖은 `failed`. */
-export type GuestJsonCall = ({ ok: true; parsed: unknown } | { ok: false; reason: "unavailable" | "failed" }) & ModelUsage;
-
-export async function callGuestJsonModel(request: {
-  system: string;
-  user: string;
-  schema: Record<string, unknown>;
-  maxTokens: number;
-  timeoutMs: number;
-  logTag: string;
-}): Promise<GuestJsonCall> {
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) return { ok: false, reason: "unavailable", ...NO_USAGE };
-  const client = new Anthropic();
-  let response: Anthropic.Message;
-  try {
-    response = await client.messages.create(
-      {
-        model: GUEST_AI_CONFIG.draftModel,
-        max_tokens: request.maxTokens,
-        thinking: { type: "adaptive" },
-        output_config: { effort: "low", format: { type: "json_schema", schema: request.schema } },
-        system: request.system,
-        messages: [{ role: "user", content: request.user }],
-      },
-      { timeout: request.timeoutMs, maxRetries: 1 },
-    );
-  } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-      console.error(`${request.logTag} Claude API key rejected`);
-      return { ok: false, reason: "unavailable", ...NO_USAGE };
-    }
-    console.error(error instanceof Anthropic.APIError ? `${request.logTag} Claude API error ${error.status}` : `${request.logTag} Claude request failed`);
-    return { ok: false, reason: "failed", ...NO_USAGE };
-  }
-  const usage = {
-    input_tokens: response.usage.input_tokens,
-    output_tokens: response.usage.output_tokens,
-    cache_creation_input_tokens: response.usage.cache_creation_input_tokens,
-    cache_read_input_tokens: response.usage.cache_read_input_tokens,
-  };
-  const base: ModelUsage = {
-    model: GUEST_AI_CONFIG.draftModel,
-    inputTokens: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
-    outputTokens: usage.output_tokens,
-    costMicroUsd: costMicroUsd(usage, GUEST_AI_CONFIG.draftPricePerMTok),
-  };
-  if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return { ok: false, reason: "failed", ...base };
-  const text = response.content.find((block): block is Anthropic.TextBlock => block.type === "text")?.text;
-  try {
-    return { ok: true, parsed: text ? JSON.parse(text) : null, ...base };
-  } catch {
-    return { ok: false, reason: "failed", ...base };
-  }
-}
-
-async function callDraftModel(system: string, user: string, lang: GuestLang): Promise<ModelCall> {
+async function callDraftModel(system: MaskedText, user: MaskedText, lang: GuestLang): Promise<ModelCall> {
   if (isGuestAiFake()) return { ok: true, output: FAKE_DRAFTS[lang], model: FAKE_DRAFT_MODEL, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   const call = await callGuestJsonModel({
     system,
@@ -850,12 +800,12 @@ export async function buildAssistDraft(
   const savedTexts = matched
     .map((reply) => savedReplyText(reply.bodies, viewer.lang, context)?.text ?? null)
     .filter((text): text is string => Boolean(text))
-    .map((text) => hideSecrets(text, prepared.codes));
+    .map((text) => maskForModel(text, { source: "org", secrets: prepared.codes }));
   const counts = await loadGuestCounts(db, organizationId, conversation.reservation_id);
   const buildingNames = await getOrgBuildingNames(organizationId, viewer.lang);
   const user = buildUserPrompt({ lang: viewer.lang, conversation, counts, prepared, savedReplies: savedTexts, similar, buildingNames });
 
-  const system = buildDraftSystemPrompt(await getOrgAiBusinessPhrase(db, organizationId, orgSettings));
+  const system = maskForModel(buildDraftSystemPrompt(await getOrgAiBusinessPhrase(db, organizationId, orgSettings)), { source: "org" });
   const call = await callDraftModel(system, user, viewer.lang);
   const usage = {
     model: call.model,

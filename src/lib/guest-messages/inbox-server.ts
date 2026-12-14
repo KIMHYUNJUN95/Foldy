@@ -728,7 +728,7 @@ const ALERT_OUTBOX_STATUSES: OutboxDisplayStatus[] = ["queued", "sending", "fail
 
 type ThreadOutboxRow = {
   id: string;
-  kind: "reply" | "auto";
+  kind: "reply" | "auto" | "ai";
   status: OutboxDisplayStatus;
   error_code: string | null;
   next_try_at: string | null;
@@ -898,7 +898,7 @@ export async function loadInboxThread(
       outbox: outbox
         ? {
             id: outbox.id,
-            kind: outbox.kind === "auto" ? "auto" : "reply",
+            kind: outbox.kind === "auto" || outbox.kind === "ai" ? outbox.kind : "reply",
             status: outbox.status,
             errorCode: outbox.error_code,
             nextTryAt: outbox.next_try_at,

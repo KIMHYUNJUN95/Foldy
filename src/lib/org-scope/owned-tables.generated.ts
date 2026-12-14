@@ -17,6 +17,15 @@ export const ORG_OWNED_TABLES = [
   "stay_rooms", // checkin
   "stay_tokens", // checkin
   "stays", // checkin
+  "ai_auto_policies", // public
+  "ai_consents", // public
+  "ai_draft_outcomes", // public
+  "ai_eval_results", // public
+  "ai_eval_sets", // public
+  "ai_handoffs", // public
+  "ai_import_jobs", // public
+  "ai_org_settings", // public
+  "ai_runs", // public
   "announcement_comments", // public
   "announcement_popup_dismissals", // public
   "announcement_reads", // public
@@ -88,6 +97,10 @@ export const ORG_OWNED_TABLES = [
   "invite_codes", // public
   "job_application_deletions", // public
   "job_applications", // public
+  "knowledge_candidates", // public
+  "knowledge_item_texts", // public
+  "knowledge_items", // public
+  "knowledge_topics_custom", // public
   "linen_items", // public
   "linen_return_records", // public
   "lost_items", // public

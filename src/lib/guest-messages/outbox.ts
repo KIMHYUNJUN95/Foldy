@@ -44,7 +44,7 @@ export type OutboxStatus = "queued" | "sending" | "sent" | "uncertain" | "failed
 
 export type OutboxRow = {
   id: string;
-  kind: "reply" | "auto";
+  kind: "reply" | "auto" | "ai";
   status: OutboxStatus;
   attempts: number;
   next_try_at: string;

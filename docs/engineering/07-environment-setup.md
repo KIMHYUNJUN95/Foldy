@@ -1180,7 +1180,7 @@ select 만)을 돌려 단계마다 `keys` · `md5` 가 파일 머리의 `expecte
 로컬 시험(2026-12-11): before → 적용 → after → `scripts/dev/0j-j4-guard-sim.sql`(끝에 rollback — 단계 · 고용 형태 · 팀별 보이는 공지 수 · 남의 댓글 · 읽음 쓰기
 42501 · 다른 회사 팀 · 빈 대상 · 잘못된 고용 형태 23514 · `organizations` 직접 수정 0행 · request-images 올리기) → 되돌리기 → 다시 적용, 모두 통과.
 
-### 0-J J5 (DB) — `202612220101_j5_tier_teams_targets.sql` (커밋 전 · 로컬만 적용)
+### 0-J J5 (DB) — `202612220101_j5_tier_teams_targets.sql` (운영 반영 끝 2026-12-14 · 0102 와 함께)
 
 설계 · 결과: `docs/engineering/17-appendix/17f-0J-roles.md` §5 「J5 결과(DB)」. 한 거래(`lock_timeout 5s`) · 끝에 스스로 확인(기본 팀 중복 · 스냅샷 · search_path · 실행 권한)하고 어긋나면 멈춘다.
 - 로컬 적용: `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202612220101_j5_tier_teams_targets.sql` 뒤
@@ -1225,7 +1225,7 @@ order by a.created_at desc;
   ② 모바일은 대상 대신 일반 글자 ③ J4 작성 창에서 열면 저장이 막히거나 역할을 다시 고르면 팀 대상을 덮어씀. 읽기 권한 · 알림은 그대로(세 칸 + 판정 함수).
   **되돌린 동안 J4 작성 창에서 J5 공지를 고치지 말 것.** 스크립트 머리말에도 같은 글.
 
-### 0-J J5 ⑦ 초대 단계 — `202612220103_j5_invite_tier.sql` (2026-12-14, 커밋 전 · 로컬만 적용)
+### 0-J J5 ⑦ 초대 단계 — `202612220103_j5_invite_tier.sql` (2026-12-14, 운영 반영 끝 — 적용 전 살아 있는 코드 0)
 
 - 로컬 적용: `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202612220103_j5_invite_tier.sql`. 확인 `scripts/dev/0j-j5-role-sim.sql` 「I」.
 - **운영 순서(사용자 컨펌 뒤): 앱 배포 → 0101 → 0102 → 0103 을 이어서 적용**(J5 묶음 순서 하나, pms-plan 판정). 창을 짧게 — 앱이 올라가면 바로 세 파일.
@@ -1312,7 +1312,7 @@ order by a.created_at desc;
   (증상: 운영 `public.teams` 에 authenticated · service_role SELECT 가 없어 `permission denied for table teams` — `src/lib/cleaning-assign/data.ts:92` · `src/lib/work-conditions-server.ts:34`. 사용자가 대시보드 SQL 로 고침.
   파일은 grant / revoke 만: authenticated SELECT · service_role SELECT/INSERT/UPDATE/DELETE · anon 전부 회수 · authenticated 쓰기류 회수. 로컬 적용 2026-12-13, 두 번 돌려 같은 결과 확인.)
 
-### 0-J J6b DB 정리 — `202612220104_j6b_cleanup.sql` (2026-12-14, 커밋 전 · 로컬만 적용)
+### 0-J J6b DB 정리 — `202612220104_j6b_cleanup.sql` (2026-12-14, 운영 반영 끝 — 적용 뒤 확인 `false | false | 1`)
 
 - 내용: `apply_employment_type_change` 에 합류와 같은 advisory lock + 잠금 아래 열린 줄 다시 보기(낡은 미리 읽기 = `stale`, 아무것도 안 씀) ·
   `employment_type_history_one_open_idx`(한 사람 열린 줄 하나) · `has_capability` anon 실행 회수 · `organizations` authenticated UPDATE 회수. 자세히 05 「0-J J6b」.

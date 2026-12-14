@@ -938,7 +938,8 @@ on conflict (organization_id, feature_key) do update set enabled = excluded.enab
 운영자 자리 자체는 회사 밖 일(`/ops`, G3 · G5 에서 운영 콘솔)과 G2 까지 남는 DB 통과 갈래(`platform_bypass`)에만 쓰인다. 회사 멤버십이
 없는 운영자는 로그인하면 `/ops` 빈 자리로만 간다(가짜 회사 `"platform"` 은 없앴다).
 
-- **운영자 추가(운영 DB · 사용자 허락 뒤 · SQL 편집기):** 앱에 「개발자로 지정」 버튼은 없다(G1 에서 없앰). 사람은 먼저 일반 계정으로 가입한다.
+- **운영자 추가 · 해제는 화면에서(2026-12-14):** 활성 운영자가 `/ops` → 「운영자 관리」(`/ops/operators`)에서 이메일로 추가 · 해제한다. 사람은 먼저 일반 계정으로 가입해야 한다(없으면 「가입한 계정이 없어요」). 마지막 운영자는 해제할 수 없고, 바뀐 자리는 최대 30초 뒤 반영(미들웨어 캐시). 기록은 `platform_admin_events`(같은 화면 아래).
+- **운영자 추가 SQL — 첫 운영자 · 비상 때만(운영 DB · 사용자 허락 뒤 · SQL 편집기):** 운영자가 한 명도 없거나 화면이 안 열릴 때만. 앱에 회사 화면 「개발자로 지정」 버튼은 없다(G1 에서 없앰).
   ```sql
   insert into public.platform_admins (user_id, role, is_active)
   values ('<profiles.id>', 'developer_super_admin', true)

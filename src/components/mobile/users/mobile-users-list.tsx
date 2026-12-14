@@ -86,7 +86,8 @@ export function MobileUsersList({
           {m.isSelf ? <span className="me">{c.selfChip}</span> : null}
         </span>
         <span className="muw-rm">
-          {[tierLabel(m.tier), m.status === "active" ? null : c.statusInactive]
+          {/* 활성 운영자는 단계 대신 「개발자」(J-D7 — 표시만, 거르기는 단계 그대로). */}
+          {[m.isDeveloper ? c.wTierDeveloper : tierLabel(m.tier), m.status === "active" ? null : c.statusInactive]
             .filter(Boolean)
             .join(" · ")}
         </span>

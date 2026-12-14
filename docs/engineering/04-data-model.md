@@ -3242,6 +3242,15 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 앱: 세션 · 사람 관리 · 청소 · 알림 · 초대가 역할 대신 단계로 고른다(`.in("role")` → `.in("tier")`, `src/types/database.ts` 의 `tier` not null).
 - 자세한 권한은 `05-rls-permissions.md` 「0-J J3」, 운영 순서는 `07-environment-setup.md` 「0-J J3」.
 
+## 2026-12-14 운영자 관리 기록 — `platform_admin_events` (`202612240201`, 커밋 전 · 로컬만 적용)
+
+- 새 표 **`platform_admin_events`**(플랫폼 감사 기록 — 활동 로그 `audit_logs` 는 회사 단위라 따로 둠): `id bigint identity` · `action`(`add` · `remove` CHECK) ·
+  `target_user_id`(→ profiles, set null) · `target_name` · `target_email`(그때 값) · `actor_id`(→ profiles, set null — 없으면 시스템 · SQL) · `actor_name` · `created_at`. 인덱스 `created_at desc` · `(target_user_id, created_at desc)`.
+- `platform_admins` AFTER INSERT · UPDATE OF is_active, user_id · DELETE 트리거(`platform_admins_log_event`)만 쓴다 — 활성 여부가 실제로 바뀔 때만(활성 줄 DELETE = `remove`). 행위자는 `auth.uid()` 에 프로필이 있을 때만, 없으면 비움(화면에 「시스템에서 … 추가/해제」).
+- `platform_admins` 자체는 2026-12-14 같은 마이그레이션에서 authenticated · anon 쓰기 권한 · 쓰기 정책을 걷었다(쓰기는 `ops_*` RPC · service role 만, 05 참고).
+- `platform_admins` 칸은 그대로. 해제는 `is_active = false`(지우지 않음), 다시 추가는 같은 줄(`unique (user_id, role)`)을 되살린다.
+- 화면 `/ops/operators` · RPC 는 05 「운영자 관리 RPC」.
+
 ## 2026-12-14 서비스 점검 — Foldy 전체 스위치 (`202612240101`, 커밋 전 · 로컬만 적용)
 
 - 새 표 **`platform_service_pause`**(공개 단일 행, `id smallint = 1` CHECK): `active` · `message_ko/ja/en`(null 허용 · 1~500자 CHECK — 비면 화면 기본 문구) ·

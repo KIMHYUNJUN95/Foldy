@@ -33,13 +33,12 @@ function createPolicies(text: string) {
  */
 const BRANCH = /=\s*any\s*\(\(select public\.platform_access_organization_ids\(\)\)::uuid\[\]\)/i;
 
-/** 운영자 갈래로 남아도 되는 정책(KEEP 6 + G4 안내 표 4) — 운영자 전용 표 · 회사 읽기 · 회사 만들기. 17e §4-1. */
+/** 운영자 갈래로 남아도 되는 정책(KEEP 5 + G4 안내 표 4 — 2026-12-14 `platform_admins` 쓰기 정책은 202612240201 이 지움) — 운영자 전용 표 · 회사 읽기 · 회사 만들기. 17e §4-1. */
 const KEEP = new Set([
   "beds24_sync_locks|platform admins can manage sync locks",
   "beds24_sync_locks|platform admins can read sync locks",
   "organizations|members can read own organization",
   "organizations|platform admins can create organizations",
-  "platform_admins|platform admins can manage platform admins",
   "platform_admins|platform admins can read platform admins",
   // G4 Foldy 안내 — 회사 데이터가 아닌 운영자 전용 쓰기 표(17e §7).
   "platform_notices|authenticated can read active platform notices",
@@ -120,7 +119,7 @@ describe("0-G G3 비상 접근 · 운영용 함수 마이그레이션", () => {
     for (const p of withBranch) expect(`${p.table}|${p.name}|${p.command}`).toMatch(/\|select$/);
   });
 
-  it("G3 뒤로 KEEP 6 밖에 운영자 갈래(is_platform_admin · platform_admins) 정책을 새로 만들지 않는다", () => {
+  it("G3 뒤로 KEEP 5 밖에 운영자 갈래(is_platform_admin · platform_admins) 정책을 새로 만들지 않는다", () => {
     for (const p of policies) {
       if (!/is_platform_admin|platform_admins/i.test(p.body)) continue;
       expect(KEEP.has(`${p.table}|${p.name}`), `${p.table}|${p.name}`).toBe(true);

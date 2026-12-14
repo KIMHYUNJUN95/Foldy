@@ -92,7 +92,14 @@ const reservation: ReservationDetailSource = {
 };
 
 /** 가짜 supabase — 부른 eq 를 적어 두고, 회사가 맞을 때만 행을 준다. */
-function fakeClient(rows: { reservations?: Record<string, unknown> | null; memberships?: Record<string, unknown> | null }, calls: string[][]) {
+function fakeClient(
+  rows: {
+    reservations?: Record<string, unknown> | null;
+    memberships?: Record<string, unknown> | null;
+    platform_admins?: { user_id: string; is_active: boolean }[] | "error";
+  },
+  calls: string[][],
+) {
   return () => ({
     from(table: string) {
       const filters: Record<string, string> = {};
@@ -102,6 +109,13 @@ function fakeClient(rows: { reservations?: Record<string, unknown> | null; membe
           filters[column] = value;
           calls.push([table, column, value]);
           return builder;
+        },
+        limit: async () => {
+          const list = rows.platform_admins;
+          if (table !== "platform_admins" || list === undefined) return { data: [], error: null };
+          if (list === "error") return { data: null, error: { message: "boom" } };
+          const want = filters.is_active === (true as unknown as string);
+          return { data: list.filter((r) => r.user_id === filters.user_id && r.is_active === want), error: null };
         },
         maybeSingle: async () => {
           const row = (rows as Record<string, Record<string, unknown> | null | undefined>)[table] ?? null;
@@ -170,6 +184,45 @@ describe("loadActivityDetailExtras — 권한 · 회사 범위", () => {
     });
     expect(result).toEqual({ ok: true, extras: { actorRole: "어드민", reservation: { state: "missing" } } });
     expect(calls).toContainEqual(["reservations", "organization_id", ORG]);
+    expect(calls).toContainEqual(["memberships", "organization_id", ORG]);
+  });
+
+  it("J-D7 — 활성 플랫폼 운영자는 역할 대신 「개발자」, 운영자 표를 못 읽으면 멤버십 역할(닫힘)", async () => {
+    const actorRow = () => logRow({ feature: "users", actor_kind: "user", actor_user_id: USER_ID, system_source: null });
+    const member = { role: "owner", organization_id: ORG };
+    const dev = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
+      getLog: async () => actorRow(),
+      client: fakeClient({ memberships: member, platform_admins: [{ user_id: USER_ID, is_active: true }] }, []),
+    });
+    const inactive = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
+      getLog: async () => actorRow(),
+      client: fakeClient({ memberships: member, platform_admins: [{ user_id: USER_ID, is_active: false }] }, []),
+    });
+    const failed = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
+      getLog: async () => actorRow(),
+      client: fakeClient({ memberships: member, platform_admins: "error" }, []),
+    });
+    if (!dev.ok || !inactive.ok || !failed.ok) throw new Error("expected ok");
+    expect(dev.extras.actorRole).toBe("개발자");
+    expect(inactive.extras.actorRole).toBe("어드민");
+    expect(failed.extras.actorRole).toBe("어드민");
+  });
+
+  it("J-D7 — 이 회사 멤버십 줄이 없어도 활성 운영자면 「개발자」, 운영자도 아니면 역할 줄 없음(지금 기준)", async () => {
+    const actorRow = () => logRow({ feature: "users", actor_kind: "user", actor_user_id: USER_ID, system_source: null });
+    const calls: string[][] = [];
+    const dev = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
+      getLog: async () => actorRow(),
+      client: fakeClient({ platform_admins: [{ user_id: USER_ID, is_active: true }] }, calls),
+    });
+    const nobody = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
+      getLog: async () => actorRow(),
+      client: fakeClient({ platform_admins: [] }, []),
+    });
+    if (!dev.ok || !nobody.ok) throw new Error("expected ok");
+    expect(dev.extras.actorRole).toBe("개발자");
+    expect(nobody.extras.actorRole).toBeNull();
+    // 멤버십 조회는 여전히 내 회사로 좁힌다.
     expect(calls).toContainEqual(["memberships", "organization_id", ORG]);
   });
 

@@ -1,0 +1,178 @@
+/* /ops/operators — 운영자 관리(17e G-D5). 틀 · 단추 · 확인 창은 service-pause-console.css(spo-*) 그대로, 여기는 목록 · 입력 · 기록만.
+   흰 바탕 · 카드 테두리 없음 · 구분선은 공용 0.5px var(--separator) · 세로 구분선 없음. */
+
+.opo__h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 24px;
+}
+.opo__count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.opo__list,
+.opo__log {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.opo__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 0;
+}
+.opo__row + .opo__row {
+  border-top: 0.5px solid var(--separator);
+}
+.opo__who {
+  flex: 1;
+  min-width: 0;
+}
+.opo__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.opo__name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opo__tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f0ebfd;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.opo__meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.opo__email {
+  overflow-wrap: anywhere;
+}
+.opo__remove {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--destructive);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.opo__remove:hover {
+  background: var(--destructive-bg);
+}
+.opo__remove:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.opo__remove:focus-visible,
+.opo__field input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.opo__note {
+  margin-top: 8px;
+}
+/* 해제 실패 — 목록 바로 아래(추가 폼 오류와 따로). */
+.opo__list-error {
+  margin-top: 8px;
+}
+/* 나를 해제한 뒤 안내 — 비어 있어도 자리(상태 알림 영역)는 둔다. */
+.opo__leaving {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.opo__leaving:empty {
+  margin: 0;
+}
+
+.opo__form {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.opo__field {
+  flex: 1;
+  min-width: 0;
+  margin-top: 8px;
+}
+.opo__field input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid #e0e0e6;
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 16px; /* iOS 확대 막기 */
+}
+.opo__field input:focus-visible {
+  outline-offset: -1px;
+  border-color: transparent;
+}
+.opo__field input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+.opo__add {
+  flex: none;
+  margin-top: 8px;
+}
+@media (max-width: 599px) {
+  .opo__form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.opo__log-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 16px;
+  padding: 10px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.opo__log-row + .opo__log-row {
+  border-top: 0.5px solid var(--separator);
+}
+.opo__log-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.opo__log-time {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}

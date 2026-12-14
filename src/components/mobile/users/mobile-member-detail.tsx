@@ -22,7 +22,7 @@ import { SegmentedControl } from "@/components/shared/segmented-control";
 import { resolveTeamName } from "@/lib/team-name";
 import { ORG_TIERS } from "@/config/capabilities";
 import { isOrgTier } from "@/lib/member-tier";
-import { TierLockNote, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
+import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
 import { MobileUsersToast, type UsersToast } from "./mobile-users-toast";
 import "./mobile-users.css";
 
@@ -101,7 +101,8 @@ export function MobileMemberDetail({
   const [optStatus, setOptStatus] = useState<string | null>(null);
   const readOnly = m.isSelf || panel.lock !== null;
   // 권한은 단계로 정해진다(0-J J3) — 권한 줄 · 안내 글이 쓰는 단계 이름.
-  const tierName = m.tier === "admin" ? c.wTierAdmin : m.tier === "manager" ? c.wTierManager : c.wTierStaff;
+  // 표시 이름 — 활성 운영자면 「개발자」(J-D7). 단계 고르기 · 권한 보기는 실제 단계(`tierLabel`) 그대로.
+  const tierName = memberTierDisplay(c, isOrgTier(m.tier) ? m.tier : "staff", m.isDeveloper);
   // 팀 · 고용 형태(J5 ②) — 보여 주기만. 팀 이름은 `resolveTeamName`(기본 이름 그대로인 기본 팀만 번역).
   const team = m.teamId ? panel.teams.find((t) => t.id === m.teamId) : undefined;
   const teamName = team ? resolveTeamName(team, c) : c.teamUnassigned;

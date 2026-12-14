@@ -75,6 +75,19 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
   if (lastOwner === null) return { error: "delete_failed" };
   if (lastOwner) return { error: "last_owner" };
 
+  // 플랫폼 개발자 권한을 끈다(2026-11-11) — 로그인 계정이 지워져도 platform_admins 행은 profiles 에 묶여 남아(profiles 는 지우지 않는다)
+  // 「활성 개발자」로 세어졌다(`is_platform_admin()` · `has_capability` 의 개발자 분기 · 화면의 개발자 표시 · 사용자 관리의 보호 대상 판정).
+  // 0-G G1(2026-12-08): 남긴다 — 앱에서 운영자를 만드는 길(온보딩 「첫 개발자 되기」 · 사용자 관리 「개발자 지정」)은 없앴고
+  // 운영자 추가 · 해제는 `/ops/operators`(2026-12-14, RPC) · 첫 운영자는 DB 절차(문서 07)지만, 탈퇴한 계정이 「활성 운영자」로 남으면 안 되므로
+  // 끄기만은 여기서 계속 한다(service role — RPC 의 마지막 운영자 보호를 일부러 거치지 않는다. 기록은 트리거가 `platform_admin_events` 에 남김).
+  // 묘비 처리(이름 지우기)보다 **먼저** 끈다(2026-12-14) — 기록 트리거가 그때 이름을 남기므로, 나중에 끄면 기록의 이름이 빈칸이 된다.
+  // 먼저 꺼도 아래 멤버십 정리의 `last_owner` 판정은 그대로다 — 모든 회사에는 운영자가 아닌 어드민이 늘 하나 이상 있다(R-J21 · J3c).
+  const platformOff = await mustWrite(
+    "account delete: platform admin deactivate",
+    service.from("platform_admins").update({ is_active: false }).eq("user_id", user.id),
+  );
+  if (!platformOff) return { error: "delete_failed" };
+
   // 프로필을 묘비 처리: 개인정보를 지우고 삭제됨으로 표시한다.
   // 운영 기록(출퇴근, 청소, 할 일)이 남도록
   // user_id FK 를 유지하고 깨지지 않고 "탈퇴한 사용자" 로 표시된다.
@@ -110,16 +123,6 @@ export async function deleteAccount(): Promise<DeleteAccountResult> {
     console.error("[account delete] membership removal failed", removeError.message);
     return { error: removeError.message?.includes("last_owner") ? "last_owner" : "delete_failed" };
   }
-
-  // 플랫폼 개발자 권한을 끈다(2026-11-11) — 로그인 계정이 지워져도 platform_admins 행은 profiles 에 묶여 남아(profiles 는 지우지 않는다)
-  // 「활성 개발자」로 세어졌다(`is_platform_admin()` · `has_capability` 의 개발자 분기 · 화면의 개발자 표시 · 사용자 관리의 보호 대상 판정).
-  // 0-G G1(2026-12-08): 남긴다 — 앱에서 운영자를 만드는 길(온보딩 「첫 개발자 되기」 · 사용자 관리 「개발자 지정」)은 없앴고
-  // 운영자 추가는 DB 직접 절차뿐이지만(문서 07), 탈퇴한 계정이 「활성 운영자」로 남으면 안 되므로 끄기만은 여기서 계속 한다.
-  const platformOff = await mustWrite(
-    "account delete: platform admin deactivate",
-    service.from("platform_admins").update({ is_active: false }).eq("user_id", user.id),
-  );
-  if (!platformOff) return { error: "delete_failed" };
 
   // auth 사용자를 하드 삭제 — 이메일을 재가입에 쓸 수 있게 풀어 준다.
   // ON DELETE CASCADE FK 를 없앴으므로 profiles 행은 남는다.

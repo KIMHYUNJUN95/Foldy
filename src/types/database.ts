@@ -7923,6 +7923,54 @@ export type Database = {
           },
         ]
       }
+      platform_admin_events: {
+        Row: {
+          action: string
+          actor_id: string | null
+          actor_name: string | null
+          created_at: string
+          id: number
+          target_email: string | null
+          target_name: string | null
+          target_user_id: string | null
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          actor_name?: string | null
+          created_at?: string
+          id?: never
+          target_email?: string | null
+          target_name?: string | null
+          target_user_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          actor_name?: string | null
+          created_at?: string
+          id?: never
+          target_email?: string | null
+          target_name?: string | null
+          target_user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_admin_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_admin_events_target_user_id_fkey"
+            columns: ["target_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       platform_admins: {
         Row: {
           created_at: string
@@ -11212,6 +11260,10 @@ export type Database = {
         Returns: undefined
       }
       notification_retention_cleanup: { Args: never; Returns: Json }
+      ops_add_operator: {
+        Args: { p_email: string }
+        Returns: Json
+      }
       ops_integration_health: {
         Args: { target_organization_id: string }
         Returns: {
@@ -11236,6 +11288,27 @@ export type Database = {
           total_24h: number
         }[]
       }
+      ops_list_operator_events: {
+        Args: { p_limit?: number }
+        Returns: {
+          action: string
+          actor_name: string | null
+          created_at: string
+          id: number
+          target_email: string | null
+          target_name: string | null
+        }[]
+      }
+      ops_list_operators: {
+        Args: never
+        Returns: {
+          added_at: string
+          email: string | null
+          is_self: boolean
+          name: string | null
+          user_id: string
+        }[]
+      }
       ops_organizations_overview: {
         Args: never
         Returns: {
@@ -11248,6 +11321,10 @@ export type Database = {
           status: string
           timezone: string
         }[]
+      }
+      ops_remove_operator: {
+        Args: { p_user_id: string }
+        Returns: Json
       }
       ops_usage_counts: {
         Args: { target_organization_id: string }

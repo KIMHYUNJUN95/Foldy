@@ -1,6 +1,6 @@
 "use client";
 
-import { displayRoleOf } from "@/lib/support-mode";
+import { displayRoleOf, displaySwitchableOrganizations } from "@/lib/support-mode";
 import type { ReactNode } from "react";
 
 import Link from "next/link";
@@ -49,7 +49,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
   const orgName = session.organization.name;
   const userName = session.user.name ?? "";
   // 회사 바꾸기 — 서버가 실어 준 목록이 2곳 이상일 때만(PMS 0-B UI). 1곳이면 아바타는 예전처럼 /account 링크.
-  const switchable = session.switchableOrganizations ?? [];
+  const switchable = displaySwitchableOrganizations(session);
   const canSwitchOrg = shouldShowOrgSwitch(switchable);
 
   const groupLabel: Record<AdminNavGroupKey, string> = {

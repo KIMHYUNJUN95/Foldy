@@ -1649,6 +1649,17 @@ Management Console" → Current Implementation Note.
 다른 콘솔 로더들은 내부에서 `loadError` 플래그로 접어 화면을 유지한다. 위 셋도 같은 방식으로
 바꾸는 것이 낫지만, 우선 **떨어질 곳을 제대로 만들어 두는 것**을 먼저 했다.
 
+## 운영자 콘솔 `/ops` 주소 (0-G, 2026-12-14 기준)
+
+회사 대시보드(`/admin`)와 따로인 Foldy 운영자 화면. 들어가기는 활성 플랫폼 운영자만(서버 `getIdentityRows` · 액션 `forbidden`). `/ops` 홈은 아래 화면으로 가는 링크만.
+
+| 주소 | 화면 | 문서 |
+| --- | --- | --- |
+| `/ops/service-pause` | 서비스 점검 켜고 끄기 · 문구 · 끝 시각 | 58 |
+| `/ops/operators` | 운영자 관리 — 활성 운영자 목록(이름 · 이메일 · 추가한 때 · 「나」) · 이메일로 추가(가입 · 이메일 확인한 계정만) · 해제(확인 창, 자기 자신이면 다른 문구 · 한 명뿐이면 해제 단추 없이 안내 · 본인 해제 성공이면 「운영자에서 나왔어요」 안내 뒤 약 2초 지나 `/onboarding`) · 해제 실패 알림은 목록 아래 줄(추가 칸 오류와 따로) · 아래 최근 기록 50줄(추가 · 해제 · 누가 · 언제, 기기 시간대 · 행위자 없음 = 「시스템에서 …」) | 17e §8 ⑦ |
+
+- 화면 부품은 서비스 점검 화면과 같은 것(`ConfirmDialog` tone="danger" · `ResultToast` · 넓은 화면 가운데 확인 창 / 좁으면 시트). 문구 `dictionary.opsOperators`(ko · ja · en).
+
 ## 상단 줄 — 내 메뉴 · 회사 바꾸기 (PMS 0-B UI, 2026-12-07)
 
 - 소속 active 회사가 **2곳 이상**(서버가 실은 `session.switchableOrganizations`)일 때만 오른쪽 위 아바타가 메뉴 단추가 된다(`AdminAccountMenu`, `src/components/shell/admin-account-menu.tsx`). 1곳이면 예전처럼 `/account?mode=admin` 링크.
@@ -1656,6 +1667,7 @@ Management Console" → Current Implementation Note.
 - 「다른 회사로 이동」은 **같은 카드** 안에서 회사 목록으로 바뀐다: 44px 머리(뒤로 단추 · 「회사 고르기」) + 회사 줄(모바일 시트와 같은 `OrgSwitchList`). 지금 회사 = `#f1ecfd` + 체크 + `aria-current`, 왼쪽 막대 없음.
 - 움직임: 열기 160ms scale .97→1(오른쪽 위 기준, `cubic-bezier(.23,1,.32,1)`) · 닫기 120ms · **키보드로 열면 움직임 없음** · 메뉴 ↔ 목록 translateX 12px + 투명도 180ms · 줄임 동작 설정이면 투명도만.
 - 키보드: `role=menu` · ↑↓ · Home/End · Esc(목록 → 메뉴 → 닫고 아바타로 초점) · Tab = 닫고 아바타 다음(Shift+Tab 이면 앞) 요소로 · 바깥 클릭 닫기. 이동 중에는 닫히지 않는다. 실패 뒤 초점은 누른 줄로.
+- **역할 글자(2026-12-14, J-D7):** 활성 플랫폼 운영자는 머리 · 사이드바 회사 칸 · 회사 줄의 역할이 「개발자」(`displayRoleOf` · `displaySwitchableOrganizations`). 지원 보기 중이면 「Foldy 지원」. 표시만 — 회사 권한은 멤버십 단계.
 - 이동 흐름은 모바일과 같다(진행 표시 · 나머지 흐리게 · 성공 햅틱 · 흰 화면 120ms · `finishOrgSwitch`, 실패 빨간 한 줄 — 서버가 거절(`forbidden` · `invalid`)하면 목록 새로 불러오기 + 「이동할 수 없어요」 문구, bfcache 복귀는 새로 불러오기). 문서 16 「메뉴 서랍 — 다른 회사로 이동」.
 - 사이드바 위 `.orgsw` 칸은 **회사 설정 링크로 남고 펼침 화살표(ChevronDown)를 뺐다**(바꾸기처럼 보이지 않게). 링크 이름은 「회사 이름 · 회사 설정」(`aria-label`, `admin.console.orgSettings` — 예전 `orgSwitch` 키 이름 바꿈).
 - 문구: `dictionary.orgSwitch`(ko · ja · en) + 로그아웃은 `common.logout`.

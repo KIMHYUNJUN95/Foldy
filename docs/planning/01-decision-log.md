@@ -2,6 +2,13 @@
 
 This file records important project decisions.
 
+## 2026-12-14 — 운영자 관리 화면 · 「개발자」 표시 구현 (사용자 승인 — G-D5 범위 바꿈 · J-D7)
+
+1. **G-D5 범위 바꿈** — 「운영자 추가는 나중」을 고쳐 `/ops/operators` 「운영자 관리」를 콘솔에 넣는다: 활성 운영자 목록(이름 · 이메일 · 추가한 때) · 이메일로 **이미 가입한 계정**만 추가(없으면 「가입한 계정이 없어요」) · 해제(확인 · 자기 자신이면 다른 문구) · **마지막 운영자는 해제 못 함** · 기록(`platform_admin_events`). DB 는 security definer RPC 4개(`ops_*`)가 `is_platform_admin()` 을 보고, 마지막 운영자 판정은 활성 줄 잠금(FOR UPDATE) 뒤. 다시 추가는 같은 줄을 되살린다. SQL 은 첫 운영자 · 비상 때만(07).
+2. **J-D7 구현** — 활성 운영자는 직원 목록 · 프로필(상세) · 계정 메뉴(회사 바꾸기 줄 포함) · 활동 로그에서 단계 대신 「개발자」로만 보인다. **표시만** — 회사 권한 · 단계 거르기 · 단계 바꾸기 · 권한 보기는 멤버십 단계 그대로. 운영자 여부는 서버가 service role 로 user_id 목록만 읽어 boolean 으로 내린다(`platform_admins` RLS 는 열지 않음), 못 읽으면 단계 이름(닫힘).
+3. 바뀐 운영자 자리는 다른 사람 쪽 미들웨어 캐시 때문에 **최대 30초 뒤** 반영된다(58).
+- 기록: `docs/engineering/17-appendix/17e-0G.md` G-D5 · §8 · `17f-0J-roles.md` J-D7 · `docs/engineering/04` · `05` · `07` · `docs/product/05-admin-web-ia.md` · `58-service-pause.md`.
+
 ## 2026-12-14 — 서비스 점검 모드(Foldy 전체 막기) (사용자 결정 · 시안 확정 「시안 확정하고 구현 시작하자」)
 
 1. **스위치는 Foldy 전체 하나** — 회사별 멈춤 없음. 표 `platform_service_pause`(한 줄) · 켜고 끄기는 플랫폼 운영자만(`/ops/service-pause`, RLS `is_platform_admin()`).

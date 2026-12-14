@@ -145,7 +145,9 @@ export function SuggestionsCompose({
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const photosRef = useRef<HTMLDivElement>(null);
 
-  const roleLabel = (role: string) => roleLabels[role] ?? role;
+  // 활성 운영자는 글자만 「개발자」(0-J J-D7) — 받는 사람 고르기 · 거르기는 멤버십 역할 그대로.
+  const roleLabel = (role: string, isDeveloper?: boolean) =>
+    (isDeveloper ? roleLabels.developer_super_admin : undefined) ?? roleLabels[role] ?? role;
   const msg = (key: ComposeErrorKey) => copy.errors[key] ?? copy.errors.save_failed;
   const announce = (key: ComposeErrorKey) =>
     setAnnouncement((a) => ({ text: msg(key), n: a.n + 1 }));
@@ -334,7 +336,7 @@ export function SuggestionsCompose({
             </span>
             <div className="sgw-c__rb">
               <div className="sgw-c__rn">{recipient.name}</div>
-              <div className="sgw-c__rr">{roleLabel(recipient.role)}</div>
+              <div className="sgw-c__rr">{roleLabel(recipient.role, recipient.isDeveloper)}</div>
             </div>
             <button
               className="sgw-c__chg"

@@ -12,7 +12,7 @@ import { AdminToast, useAdminToast } from "../shared/admin-toast";
 import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 import { UsersSectionTabs } from "./users-section-tabs";
 import { formatMemberHistory } from "./member-history";
-import { TierLockNote, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
+import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
 import { AdminConfirmDialog, TierChangeConfirm } from "./tier-change-confirm";
 import {
   deleteMember,
@@ -359,7 +359,7 @@ export function UsersConsole({
                   <span>{m.email || "—"}</span>
                 </span>
               </span>
-              <span className="usw-c">{tierLabel(c, m.tier)}</span>
+              <span className="usw-c">{memberTierDisplay(c, m.tier, m.isDeveloper)}</span>
               {canViewEmployment ? <span className="usw-c">{empLabel(m.employment?.type)}</span> : null}
               <span className="usw-c">{teamLabel(m.teamId)}</span>
               <span className="usw-c num">{formatPhoneDisplay(m.phone) || "—"}</span>
@@ -441,7 +441,8 @@ function MemberPanel({
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: confirm !== null || pending || tierChange.target !== null || tierChange.pending });
   const readOnly = m.isSelf || panel.lock !== null;
   // 권한은 단계로 정해진다(0-J J3) — 권한 줄 · 안내 글이 쓰는 단계 이름.
-  const tierName = m.tier === "admin" ? c.wTierAdmin : m.tier === "manager" ? c.wTierManager : c.wTierStaff;
+  // 표시 이름 — 활성 운영자면 「개발자」(J-D7). 단계 고르기 · 권한 보기는 실제 단계(`tierLabel`) 그대로.
+  const tierName = memberTierDisplay(c, isOrgTier(m.tier) ? m.tier : "staff", m.isDeveloper);
   // 소속(현장 · 사무실)은 화면에서 뺐다(2026-10-28 사용자 — 역할로 이미 정해진다). DB `memberships.team_id` 는 그대로 둔다.
   const dataKey = JSON.stringify([m.tier, m.status]);
   const lastKey = useRef(dataKey);

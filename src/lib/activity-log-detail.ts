@@ -116,7 +116,7 @@ type Deps = {
 const defaultDeps: Deps = { getLog: getActivityLog, client: () => getSupabaseServiceClient() };
 
 type EqBuilder = {
-  eq: (column: string, value: string) => EqBuilder;
+  eq: (column: string, value: string | boolean) => EqBuilder;
   maybeSingle: () => PromiseLike<{ data: unknown; error: unknown }>;
   limit: (count: number) => PromiseLike<{ data: unknown; error: unknown }>;
 };
@@ -138,9 +138,23 @@ async function readActorRole(deps: Deps, organizationId: string, userId: string)
     .eq("organization_id", organizationId)
     .eq("user_id", userId);
   const { data, error } = await query.maybeSingle();
-  if (error || !data) return null;
-  const role = (data as { role?: unknown }).role;
+  if (error) return null;
+  const role = data ? (data as { role?: unknown }).role : null;
+  // 0-J J-D7 — 활성 플랫폼 운영자는 역할 대신 「개발자」로만 보인다(표시만, **지금 기준** — 기록 당시가 아니라 여는 때의 운영자 여부).
+  // 이 회사 멤버십 줄이 없어도(지원 접근으로 한 일 등) 운영자면 「개발자」. 로그 줄 자체가 이 회사 범위로 읽힌 것이라 범위는 그대로다.
+  // 운영자 여부를 못 읽으면 멤버십 역할 그대로(닫힘), 멤버십도 없으면 역할 줄을 숨긴다(null).
+  if (await isActiveOperator(deps, userId)) return "developer_super_admin";
   return typeof role === "string" ? role : null;
+}
+
+async function isActiveOperator(deps: Deps, userId: string): Promise<boolean> {
+  try {
+    const query = (deps.client().from("platform_admins") as SelectBuilder).select("user_id").eq("user_id", userId).eq("is_active", true);
+    const { data, error } = await query.limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** 발송 큐에서 읽는 칸 — 밖으로는 `buildActivityReplyExtras` 가 고른 것만 나간다. */

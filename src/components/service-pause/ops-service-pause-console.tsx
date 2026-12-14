@@ -53,8 +53,8 @@ function subscribeWide(listener: () => void) {
   query.addEventListener("change", listener);
   return () => query.removeEventListener("change", listener);
 }
-/** 폰 폭이면 시트, 넓으면 가운데 창 · 드롭다운(시안 결정 5 · 10). */
-function useIsWide() {
+/** 폰 폭이면 시트, 넓으면 가운데 창 · 드롭다운(시안 결정 5 · 10). 운영자 관리(`/ops/operators`)도 같이 쓴다. */
+export function useIsWide() {
   return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => true);
 }
 
@@ -485,6 +485,8 @@ function PresetPicker({
 
 type ConfirmProps = {
   lang: ServicePauseLocale;
+  /** 되돌리기 어려운 동작(운영자 해제 등)이면 빨간 단추. */
+  tone?: "danger";
   isWide: boolean;
   title: string;
   body: string;
@@ -496,11 +498,12 @@ type ConfirmProps = {
   onCancel: () => void;
 };
 
-function ConfirmDialog(props: ConfirmProps) {
+/** 확인 창 — 넓으면 가운데 창, 폰이면 공용 시트. `/ops` 화면끼리 같이 쓴다. */
+export function ConfirmDialog(props: ConfirmProps) {
   return props.isWide ? <CenteredConfirm {...props} /> : <SheetConfirm {...props} />;
 }
 
-function CenteredConfirm({ lang, title, body, notice, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
+function CenteredConfirm({ lang, tone, title, body, notice, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
   const ref = useAdminPanelA11y<HTMLDivElement>(onCancel, { trapFocus: true, disabled: pending });
   const titleId = useId();
   return (
@@ -516,7 +519,7 @@ function CenteredConfirm({ lang, title, body, notice, actionLabel, cancelLabel, 
           <button className="spo-btn spo-btn--gray" disabled={pending} onClick={onCancel} type="button">
             {cancelLabel}
           </button>
-          <button className="spo-btn spo-btn--pri" disabled={pending} onClick={onConfirm} type="button">
+          <button className={tone === "danger" ? "spo-btn spo-btn--danger" : "spo-btn spo-btn--pri"} disabled={pending} onClick={onConfirm} type="button">
             {actionLabel}
           </button>
         </div>
@@ -525,7 +528,7 @@ function CenteredConfirm({ lang, title, body, notice, actionLabel, cancelLabel, 
   );
 }
 
-function SheetConfirm({ lang, title, body, notice, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
+function SheetConfirm({ lang, tone, title, body, notice, actionLabel, cancelLabel, pending, onConfirm, onCancel }: ConfirmProps) {
   return (
     <BottomSheet ariaLabel={title} dismissDisabled={pending} onClose={onCancel}>
       {({ close }) => (
@@ -534,7 +537,7 @@ function SheetConfirm({ lang, title, body, notice, actionLabel, cancelLabel, pen
           <p className="spo-dialog__body">{body}</p>
           {notice ? <p className="spo-dialog__notice">{notice}</p> : null}
           <div className="spo-sheet__actions">
-            <button className="spo-btn spo-btn--pri" disabled={pending} onClick={onConfirm} type="button">
+            <button className={tone === "danger" ? "spo-btn spo-btn--danger" : "spo-btn spo-btn--pri"} disabled={pending} onClick={onConfirm} type="button">
               {actionLabel}
             </button>
             <button className="spo-btn spo-btn--text" disabled={pending} onClick={close} type="button">
@@ -547,7 +550,7 @@ function SheetConfirm({ lang, title, body, notice, actionLabel, cancelLabel, pen
   );
 }
 
-function ResultToast({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+export function ResultToast({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   const ref = useToastMotion<HTMLSpanElement>(onDismiss);
   return (
     <div className="spo-toast" role="status">

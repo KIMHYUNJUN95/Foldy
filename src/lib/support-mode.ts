@@ -143,10 +143,24 @@ export function shouldSkipSideEffectWrite(session: Pick<AppSession, "supportMode
   return Boolean(session?.supportMode);
 }
 
-/** 지원 보기 세션의 표시 역할 — 화면 · 기록에 운영자가 회사 대표로 보이지 않게(Q2). 판정용 역할(`user.role`)과 따로다. */
+/**
+ * 화면에 보이는 역할 — 판정용 역할(`user.role`)과 따로다(표시 전용).
+ * - 지원 보기 세션이면 「Foldy 지원」(0-G Q2 — 운영자가 회사 대표로 보이지 않게).
+ * - 활성 플랫폼 운영자면 「개발자」(0-J J-D7 — 계정 메뉴 · 프로필 · 회사 바꾸기 줄). 회사 안 권한은 멤버십 단계 그대로.
+ */
 export type DisplayRole = AppSession["user"]["role"] | "support";
 export function displayRoleOf(session: Pick<AppSession, "user" | "supportMode">): DisplayRole {
-  return session.supportMode ? "support" : session.user.role;
+  if (session.supportMode) return "support";
+  return session.user.platformOperator ? "developer_super_admin" : session.user.role;
+}
+
+/** 회사 바꾸기 목록의 표시용 줄 — 활성 운영자면 줄마다 역할을 「개발자」로(J-D7). 고르는 값(id)은 그대로. */
+export function displaySwitchableOrganizations(
+  session: Pick<AppSession, "user" | "supportMode" | "switchableOrganizations">,
+): NonNullable<AppSession["switchableOrganizations"]> {
+  const list = session.switchableOrganizations ?? [];
+  if (session.supportMode || !session.user.platformOperator) return list;
+  return list.map((org) => ({ ...org, role: "developer_super_admin" as const }));
 }
 
 /**

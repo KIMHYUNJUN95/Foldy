@@ -7,6 +7,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { directoryRoleTag } from "@/lib/directory-role-tag";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import type { Database } from "@/types/database";
 
 type MembershipRow = Database["public"]["Tables"]["memberships"]["Row"];
@@ -52,25 +53,30 @@ export default async function MobileDirectoryPage() {
   const memberships = (membershipData ?? []) as Pick<MembershipRow, "id" | "user_id" | "role" | "status" | "joined_at">[];
   const userIds = memberships.map((m) => m.user_id);
 
-  // 운영자도 회사 안에서는 멤버십 역할로 보인다(0-G G-D1).
-  const { data: profileData } =
-    userIds.length > 0 ? await service.from("profiles").select("id, name, phone_number").in("id", userIds) : { data: [] };
+  // 활성 운영자는 글자만 「개발자」(0-J J-D7) — 묶음 · 정렬 · 이름 옆 글자의 갈래는 멤버십 역할 그대로(권한 판정은 0-G G-D1 대로 멤버십).
+  const [{ data: profileData }, operatorIds] = await Promise.all([
+    userIds.length > 0 ? service.from("profiles").select("id, name, phone_number").in("id", userIds) : Promise.resolve({ data: [] }),
+    readActiveOperatorIds(service, userIds),
+  ]);
 
   const profileMap = new Map(((profileData ?? []) as Pick<ProfileRow, "id" | "name" | "phone_number">[]).map((p) => [p.id, p]));
 
   const people: DirectoryPerson[] = memberships
     .map((m) => {
       const profile = profileMap.get(m.user_id);
-      const roleLabel = roles[m.role] ?? m.role;
+      const isDeveloper = operatorIds.has(m.user_id);
+      const roleLabel = isDeveloper ? roles.developer_super_admin : (roles[m.role] ?? m.role);
       return {
         membershipId: m.id,
         name: profile?.name ?? "—",
         role: m.role,
         roleLabel,
-        roleTag: directoryRoleTag(m.role, roleLabel, {
-          fieldManager: copy.roleTagFieldManager,
-          partLeader: copy.roleTagPartLeader,
-        }),
+        roleTag: isDeveloper
+          ? roleLabel
+          : directoryRoleTag(m.role, roleLabel, {
+              fieldManager: copy.roleTagFieldManager,
+              partLeader: copy.roleTagPartLeader,
+            }),
         phone: profile?.phone_number ?? "",
         joinedAt: m.joined_at,
         isSelf: m.user_id === session.user.id,

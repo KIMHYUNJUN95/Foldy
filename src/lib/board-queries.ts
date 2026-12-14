@@ -23,6 +23,7 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { bestEffortWrite } from "@/lib/db-write-guard";
 import { getBoardHiddenFor, type BoardHiddenSet } from "@/lib/board-moderation";
 import { shouldSkipSideEffectWrite } from "@/lib/support-mode";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 
 export type MentionableMember = {
   id: string;
@@ -73,11 +74,15 @@ async function fetchAuthorInfo(
   if (ids.length === 0) return map;
 
   const roles = getDictionary(locale).roles as Record<string, string>;
-  const { data, error } = await supabase
-    .from("memberships")
-    .select("user_id, role, profiles(name)")
-    .eq("organization_id", organizationId)
-    .in("user_id", ids);
+  // 활성 운영자는 역할 글자만 「개발자」(0-J J-D7, 표시 전용 — service role 로 user_id 목록만 읽고, 실패하면 멤버십 역할 글자).
+  const [{ data, error }, operatorIds] = await Promise.all([
+    supabase
+      .from("memberships")
+      .select("user_id, role, profiles(name)")
+      .eq("organization_id", organizationId)
+      .in("user_id", ids),
+    readActiveOperatorIds(getSupabaseServiceClient(), ids),
+  ]);
   if (error) return map;
 
   for (const m of (data ?? []) as Array<{
@@ -88,7 +93,7 @@ async function fetchAuthorInfo(
     const profile = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
     map.set(m.user_id, {
       name: profile?.name ?? "",
-      roleLabel: roles[m.role] ?? m.role,
+      roleLabel: operatorIds.has(m.user_id) ? roles.developer_super_admin : (roles[m.role] ?? m.role),
     });
   }
   return map;
@@ -529,13 +534,15 @@ export async function searchMentionableMembers(
     role: string;
     profiles: { name: string } | { name: string }[] | null;
   }>;
+  // 활성 운영자는 역할 글자만 「개발자」(0-J J-D7, 표시 전용).
+  const operatorIds = await readActiveOperatorIds(getSupabaseServiceClient(), rows.map((r) => r.user_id));
   return rows
     .map((r) => {
       const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
       return {
         id: r.user_id,
         name: profile?.name ?? "",
-        role: roles[r.role] ?? r.role,
+        role: operatorIds.has(r.user_id) ? roles.developer_super_admin : (roles[r.role] ?? r.role),
         avatarColor: avatarColorFor(r.user_id),
       } satisfies MentionableMember;
     })

@@ -22,6 +22,15 @@ export function tierLabel(c: Console, tier: OrgTier | string | null | undefined)
   return tier === "admin" ? c.wTierAdmin : tier === "manager" ? c.wTierManager : tier === "staff" ? c.wTierStaff : "—";
 }
 
+/**
+ * 사람에게 붙는 표시 이름(0-J J-D7) — 활성 플랫폼 운영자면 단계 대신 「개발자」, 아니면 단계 이름.
+ * 표시만 바꾼다: 단계 필터 · 단계 바꾸기 컨트롤 · 단계 권한 보기는 실제 단계(`tierLabel`)를 그대로 쓴다.
+ * `isDeveloper` 는 서버가 platform_admins 를 읽어 내린 값 — 못 읽었으면 false(단계 이름으로 닫힘).
+ */
+export function memberTierDisplay(c: Console, tier: OrgTier | string | null | undefined, isDeveloper: boolean | undefined): string {
+  return isDeveloper ? c.wTierDeveloper : tierLabel(c, tier);
+}
+
 /** 확인 창 · 시트 문구 한 벌. */
 export function tierConfirmCopy(c: Console, name: string, from: OrgTier, to: OrgTier) {
   const toPhrase = c.histTierTo[to];

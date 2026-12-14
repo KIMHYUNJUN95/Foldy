@@ -11,6 +11,7 @@ import {
   buildSupportModeCookie,
   checkPlatformAccess,
   displayRoleOf,
+  displaySwitchableOrganizations,
   grantMatchesSupportMode,
   createSupportViewDeduper,
   isForeignOrigin,
@@ -442,9 +443,19 @@ describe("지원 세션 표시 · 부수 쓰기 건너뛰기", () => {
   } as unknown as AppSession["user"];
   const supportMode = { organizationId: ORG, grantId: GRANT, expiresAt: new Date(NOW + 60_000).toISOString() };
 
-  it("표시 역할은 지원 세션이면 support, 아니면 원래 역할", () => {
+  it("표시 역할은 지원 세션이면 support, 운영자면 개발자(J-D7), 아니면 원래 역할", () => {
     expect(displayRoleOf({ user, supportMode })).toBe("support");
-    expect(displayRoleOf({ user, supportMode: null })).toBe("owner");
+    expect(displayRoleOf({ user, supportMode: null })).toBe("developer_super_admin");
+    const member = { ...user, platformOperator: false } as AppSession["user"];
+    expect(displayRoleOf({ user: member, supportMode: null })).toBe("owner");
+  });
+
+  it("회사 바꾸기 줄 — 운영자면 줄마다 개발자, 지원 세션 · 일반 멤버는 그대로", () => {
+    const orgs = [{ id: ORG, name: "A", role: "owner" }] as unknown as NonNullable<AppSession["switchableOrganizations"]>;
+    expect(displaySwitchableOrganizations({ user, supportMode: null, switchableOrganizations: orgs })[0].role).toBe("developer_super_admin");
+    expect(displaySwitchableOrganizations({ user, supportMode, switchableOrganizations: orgs })[0].role).toBe("owner");
+    const member = { ...user, platformOperator: false } as AppSession["user"];
+    expect(displaySwitchableOrganizations({ user: member, supportMode: null, switchableOrganizations: orgs })[0].role).toBe("owner");
   });
 
   it("shouldSkipSideEffectWrite — 지원 세션에서만 true", () => {

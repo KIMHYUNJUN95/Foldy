@@ -11,11 +11,15 @@
   max-width: 1040px;
   margin: 0 auto;
 }
+/* 한 열 화면(운영자 관리) — 미리 보기 열 없음 */
+.spo__wrap--single {
+  max-width: 640px;
+}
 @media (min-width: 1000px) {
   .spo {
     padding: 40px 48px;
   }
-  .spo__wrap {
+  .spo__wrap:not(.spo__wrap--single) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
     gap: 56px;
@@ -340,6 +344,10 @@
 .spo-btn--pri {
   background: var(--primary);
   color: var(--primary-foreground);
+}
+.spo-btn--danger {
+  background: var(--destructive);
+  color: #ffffff;
 }
 .spo-btn--gray {
   background: #f2f1f6;

@@ -15,6 +15,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import {
   notifyBugReportCreated,
   notifyBugReportStatusChanged,
@@ -191,11 +192,15 @@ async function fetchReporterInfo(
   if (ids.length === 0) return map;
 
   const roles = getDictionary(locale).roles as Record<string, string>;
-  const { data, error } = await supabase
-    .from("memberships")
-    .select("user_id, role, profiles(name)")
-    .eq("organization_id", organizationId)
-    .in("user_id", ids);
+  // 활성 운영자는 역할 글자만 「개발자」(0-J J-D7, 표시 전용 — service role 로 user_id 목록만, 실패하면 멤버십 역할 글자).
+  const [{ data, error }, operatorIds] = await Promise.all([
+    supabase
+      .from("memberships")
+      .select("user_id, role, profiles(name)")
+      .eq("organization_id", organizationId)
+      .in("user_id", ids),
+    readActiveOperatorIds(getSupabaseServiceClient(), ids),
+  ]);
   if (error) return map;
 
   for (const m of (data ?? []) as Array<{
@@ -207,7 +212,7 @@ async function fetchReporterInfo(
     const role = m.role;
     map.set(m.user_id, {
       name: profile?.name ?? "",
-      roleLabel: roles[role] ?? role ?? null,
+      roleLabel: operatorIds.has(m.user_id) ? roles.developer_super_admin : (roles[role] ?? role ?? null),
     });
   }
   return map;

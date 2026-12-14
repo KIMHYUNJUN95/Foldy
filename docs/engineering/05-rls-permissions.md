@@ -2897,7 +2897,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 도우미 4(`can_view_payroll` · `can_manage_attendance_payroll` · `is_leave_approver` · `can_manage_transport`) · 트리거 함수 4(`enforce_lost_item_processing` · `enforce_maintenance_report_processing` · `enforce_order_request_insert` · `enforce_order_request_processing`)에서 `is_platform_admin()` 갈래 삭제. `read_profile` = **본인만**(`202612090108` 고침 — 0101 의 「같은 회사 멤버」 갈래는 동료 전체 프로필 회귀였다). `selected_organization_ids()` = 운영자 갈래 없음 — 머리말 `x-foldy-org` 가 멤버가 아닌 회사를 가리키면 빈 배열(0-F 안 C RESTRICTIVE 15표가 그 회사 줄을 하나도 안 보여 줌, R-G7).
 - 정책: 플랫폼 갈래가 있던 정책 125개 중 **110개 갈래 삭제**(없앨 것 80 · G3 비상 열람으로 넘길 것 30 — 지금은 갈래만 빠짐). 다시 만듦 85 · 통째 삭제 10(R-G2 — 「platform admins can manage …」 ALL 정책만 있던 숙소 · 판매 · 방 연결 표; 앱 쓰기는 모두 service role 이라 세션 쓰기 길이 없어 회사 권한 정책을 더하지 않음) · RESTRICTIVE 「org selected」 15개는 `organization_id = any(selected_organization_ids())` 만으로 다시 만듦. 정책 이름의 「platform admins」 글자는 그대로 둠.
 - **`202612090108` 독립 검사 고침**: `membership_permission_overrides` 읽기 = `has_capability(organization_id, auth.uid(), 'permission.manage')`(어드민 · 멤버인 운영자) · `organizations` UPDATE 운영자 갈래 삭제(USING · WITH CHECK — 남의 회사 이름 · 상태 바꾸기 막음). 운영자 회사 간 통과 제거 — KEEP(organizations SELECT 등) · REPLACE 8개는 G3 에서.
-- **남은 플랫폼 갈래 14개(의도)**: KEEP 6 — `organizations` 2(읽기 · 만들기) · `platform_admins` 2 · `beds24_sync_locks` 2 / REPLACE 8(G3 에서 `has_platform_access` 로) — `auto_message_runs` · `beds24_block_logs` · `beds24_price_jobs` · `beds24_webhook_events` 2 · `guest_message_backfill_state` · `guest_message_channel_state` · `price_change_logs`.
+- **남은 플랫폼 갈래 14개(의도)**: KEEP 6 — `organizations` 2(읽기 · 만들기) · `platform_admins` 2 · `beds24_sync_locks` 2 (2026-12-14 `202612240201` 이 `platform_admins` 쓰기 정책을 지워 **KEEP 5 · `platform_admins` 1(읽기)**) / REPLACE 8(G3 에서 `has_platform_access` 로) — `auto_message_runs` · `beds24_block_logs` · `beds24_price_jobs` · `beds24_webhook_events` 2 · `guest_message_backfill_state` · `guest_message_channel_state` · `price_change_logs`.
 - 사진 저장소 「org members can upload/delete request images」는 `0107` 이 운영자 갈래만 빼고 다시 만듦(`public.request_image_folder_allows(` 그대로) — 가드 `request-image-folders-policy.test.ts` 의 「마지막 정의 파일」을 `0107` 로 옮김.
 - **알려진 한계**: 공지 `target_roles` 는 역할 이름 판정이라 G-D1 로 넓어지지 않는다 — 0-J 2차 J4 로 넘김(`request_image_folder_allows` 는 `p_role` 을 안 써 영향 없음). 플랫폼 일(설정 `updateOrganization` · `deleteOrganization` · 모든 회사 목록)은 service role + `platformOperator` 문 예외 — G5 `/ops` 로 옮김. `bug_reports` · `audit_logs` 의 운영자 회사 밖 읽기는 G3 까지 없음.
 - 확인: `scripts/dev/0g-g2-apply-check.sql`(읽기 전용, 적용 전 `before` · 뒤 `after` — 남은 갈래 14 · public 함수 운영자 참조는 허용 4개뿐 · `platform_bypass` 기본값 false · `has_capability` 가 읽지 않음. 시드를 다시 만들어 값이 true 로 돌아와도 판정 미사용이면 통과, Q1) · `scripts/dev/g2-parity-check.sql`(DB ↔ TS 256칸, rollback — 로컬 0 어긋남, 예전 함수는 64 어긋남 = 멤버 아닌 회사의 운영자).
@@ -2938,7 +2938,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   운영자 아니면 42501.
 - **`bug_reports`**: /ops(G5) service role 로 읽음, RLS 운영자 갈래 없음(Q1 = B). 사진 라우트(`src/app/api/request-images/[...path]/route.ts`)의 운영자 문은
   `bug-reports` 폴더 · 같은 회사 신고 줄이 있을 때만.
-- **남은 운영자 갈래 = KEEP 6**(`organizations` 2 · `platform_admins` 2 · `beds24_sync_locks` 2). 가드 `src/lib/__tests__/g3-platform-access-migrations.test.ts` ·
+- **남은 운영자 갈래 = KEEP 5**(`organizations` 2 · `platform_admins` 1(읽기) · `beds24_sync_locks` 2 — 2026-12-14 `202612240201` 이 쓰기 정책 「platform admins can manage platform admins」를 지움). 가드 `src/lib/__tests__/g3-platform-access-migrations.test.ts` ·
   확인 `scripts/dev/0g-g3-apply-check.sql`.
 - **SELECT 때 DB 쓰기 없음**: SELECT · ALL 정책 식에 volatile 함수 0개(로컬 조회) — 화면 GET 의 부수 쓰기는 앱(TS) 쪽 문제.
 
@@ -3114,6 +3114,26 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   `admin.settings.errors.duplicate_code`). 「이미 있다 · 다른 회사가 쓴다」를 말하지 않는다. 우리 회사 · 다른 회사 겹침을 가리지 않고 같은 응답(리뷰 LOW-5).
 - 시험: `scripts/dev/0j-j6b-role-sim.sql`(로컬 · rollback, `cases 29 | pass 29 | fail 0`) · `scripts/dev/0j-j6b-race-check.sh`(세션 셋, `cases 12 | pass 12`) ·
   글자 지킴이 `src/lib/__tests__/j6b-cleanup-migration.test.ts` · 되돌리기 `scripts/dev/0j-j6b-rollback.sql`. j2 role-sim 낡은 기대값 2건도 J3 근거로 고침(17f §5 「J6b 결과」).
+
+## 2026-12-14 운영자 관리 RPC · `platform_admin_events` (`202612240201`, 커밋 전 · 로컬만 적용)
+
+- `platform_admins` **직접 쓰기 막기**(2026-12-14 독립 검사 반영): 옛 정책 「platform admins can manage platform admins」(FOR ALL, `202605090001:274-278`) drop ·
+  `revoke insert, update, delete, truncate on public.platform_admins from public, anon, authenticated`. 읽기 정책 · SELECT 는 그대로(신원 줄 · 운영자 확인이 씀).
+  이전엔 운영자가 PostgREST 로 바로 PATCH/DELETE 해 마지막 운영자 보호 · 기록을 건너뛸 수 있었다. 앱의 다른 쓰기는 계정 삭제(`src/app/account/actions.ts`, service role)뿐이라 영향 없다.
+  화면 쓰기는 아래 RPC 4개로만(모두 `security definer` · `search_path = ''` · 첫 줄에서 `is_platform_admin()` 아니면 `forbidden` 42501 ·
+  실행 권한 public · anon 회수, authenticated · service_role 부여):
+  - `ops_list_operators()` — 활성 운영자(user_id · 이름 · 이메일 · 추가한 때 · `is_self`).
+  - `ops_list_operator_events(p_limit)` — 기록 최근 순(1~200, 기본 50).
+  - `ops_add_operator(p_email)` — `auth.users` × `profiles` 에서 이메일(소문자 · 앞뒤 공백 뺌) + **이메일 확인한 계정**(`email_confirmed_at is not null`)으로 찾기 → 정확히 1명이 아니면 `not_found` · 활성 줄 잠금(FOR UPDATE) 뒤 운영자 다시 확인 → 이미면 `already` →
+    `on conflict (user_id, role) do update set is_active = true`(다시 추가는 같은 줄). 그 사람이 어느 회사의 하나뿐인 실제 어드민이면 R-J21 트리거가 `last_owner` 를 낸다(액션이 문구로 바꿈).
+  - `ops_remove_operator(p_user_id)` — 같은 잠금 → 활성 운영자 아니면 `not_operator` → 남는 사람이 1명 이하이면 `last_operator` → `is_active = false`(지우지 않음).
+- `platform_admin_events`: RLS 켬 · 정책 없음 · public · anon · authenticated 권한 모두 회수(읽기는 `ops_list_operator_events` 만). 쓰기는 `platform_admins` AFTER INSERT · UPDATE OF is_active, user_id · DELETE
+  트리거(definer, 실행 권한 회수)만 — 활성 여부가 실제로 바뀔 때만 한 줄(활성 줄 DELETE 는 `remove`). 그래서 계정 삭제(`src/app/account/actions.ts` 의 service role 끄기)와 SQL 편집기로 바꾼 것도 남는다(행위자 없음 = 「시스템」).
+- 계정 삭제의 운영자 끄기는 RPC 를 거치지 않는다(의도) — 마지막 운영자라도 본인 탈퇴는 막지 않는다. 그때는 07 의 SQL(첫 운영자) 절차로 다시 세운다.
+- 서버 두 겹: `src/app/ops/operators/actions.ts` 가 활성 운영자인지 확인(아니면 `forbidden`, redirect 없음) → 사용자 클라이언트로 RPC(service role 안 씀).
+- J-D7 「개발자」 표시용 읽기(`src/lib/platform-operator-flags.ts` `readActiveOperatorIds` · `activity-log-detail.ts`)는 서버 service role 로 **보이는 사람들의 user_id 목록만** 읽어 boolean 만 내린다. 못 읽으면 false(단계 이름).
+- 로컬 확인(2026-12-14, `supabase_db_local-sb` · 거래 안에서 되돌림): 마지막 운영자 해제 `last_operator` · 모르는 이메일 `not_found` · 대문자 이메일 추가 · 다시 `already` · 해제 → 다시 추가 · 기록 add/remove/add + 행위자 ·
+  하나뿐인 어드민 추가 `last_owner` · 운영자 아님 `forbidden` · anon 실행 권한 없음 · 기록 표 직접 읽기 42501. 같은 판정을 PGlite 테스트(`ops-operators-migration.test.ts`)가 돈다.
 
 ## 2026-12-14 서비스 점검 `platform_service_pause` · `platform_service_pause_events` (`202612240101`, 커밋 전 · 로컬만 적용)
 

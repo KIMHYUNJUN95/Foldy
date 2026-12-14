@@ -12,6 +12,7 @@ import { readActorRankInOrg, readLastAdminInput } from "@/lib/user-management-ac
 import { loadMemberHistory, type MemberHistoryItem } from "@/lib/user-audit";
 import type { AppSession } from "@/lib/session";
 import { listInvitesForActor } from "@/lib/invite-codes-server";
+import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgTeams, type TeamRow } from "@/lib/teams";
 import { resolveEmploymentWithSince } from "@/lib/employment-type";
@@ -48,6 +49,8 @@ export type DirectoryMemberVM = {
   loginLocked: boolean;
   /** 멤버십 단계(admin · manager · staff, 0-J) — J5 목록 「단계」 칸 · 거르기. */
   tier: "admin" | "manager" | "staff" | null;
+  /** 활성 플랫폼 운영자(0-J J-D7) — 단계 대신 「개발자」로만 보인다(표시 전용 · 거르기 · 권한은 `tier`). 못 읽었으면 false. */
+  isDeveloper: boolean;
   /** 소속 팀(`memberships.team_id`) — 이름은 화면이 `resolveTeamName()` 으로. */
   teamId: string | null;
   /** 오늘(도쿄) 고용 형태 · 시작일 — 이력 읽기 실패면 null(「—」). */
@@ -65,6 +68,8 @@ export type MemberPanelVM = {
     role: string;
     /** 멤버십 단계(admin · manager · staff, 0-J) — 권한은 이것으로 정해진다. 역할은 직책 표시. */
     tier: string | null;
+    /** 활성 플랫폼 운영자(0-J J-D7) — 머리 · 요약 · 단계 줄에 단계 대신 「개발자」. 단계 바꾸기 · 권한 보기는 `tier` 그대로. */
+    isDeveloper: boolean;
     status: string;
     joinedAt: string | null;
     isSelf: boolean;
@@ -172,15 +177,17 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
     ((profileData ?? []) as Pick<ProfileRow, "id" | "name" | "phone_number" | "can_generate_report" | "nationality" | "name_ko" | "name_ja" | "name_en" | "name_katakana">[]).map((profile) => [profile.id, profile]),
   );
 
-  // 운영자도 회사 안에서는 멤버십 역할로 보인다(0-G G-D1 — 예전 「개발자」 표시 없앰).
+  // 0-J J-D7 — 활성 플랫폼 운영자는 단계 대신 「개발자」로만 보인다(표시만 · 권한은 멤버십 단계 그대로). 운영자 표는 service role 로
+  // user_id 목록만 읽고 boolean 만 내린다(platform_admins RLS 는 열지 않는다). 읽기 실패면 모두 false — 단계 이름으로(닫힘).
   // 서류 상태는 권한이 있을 때만 읽는다(없으면 데이터 자체가 화면으로 안 간다).
   const canViewIdDocs = session.capabilities.includes("staff_documents.view");
   const canViewEmployment = session.capabilities.includes("payroll.view");
-  const [idDocByUser, lockedEmails, teams, employmentByUser] = await Promise.all([
+  const [idDocByUser, lockedEmails, teams, employmentByUser, developerIds] = await Promise.all([
     canViewIdDocs ? loadIdDocumentBadges(session.organization.id) : Promise.resolve(new Map<string, IdDocumentBadge>()),
     findLockedEmails([...emailMap.values()]),
     getOrgTeams(session.organization.id),
     canViewEmployment ? readEmploymentHistory(session.organization.id, userIds) : Promise.resolve(null),
+    readActiveOperatorIds(service, userIds),
   ]);
   const today = tokyoToday();
 
@@ -199,6 +206,7 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
       idDoc: idDocByUser.get(membership.user_id) ?? null,
       loginLocked: lockedEmails.has((emailMap.get(membership.user_id) ?? "").trim().toLowerCase()),
       tier: asOrgTier(membership.tier),
+      isDeveloper: developerIds.has(membership.user_id),
       teamId: membership.team_id ?? null,
       employment: employmentByUser
         ? resolveEmploymentWithSince(employmentByUser.get(membership.user_id) ?? [], membership.role, today)
@@ -294,6 +302,7 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
       ],
       role: selected.role,
       tier: targetTier,
+      isDeveloper: directory.members.find((m) => m.membershipId === selected.id)?.isDeveloper ?? false,
       status: selected.status,
       joinedAt: selected.joined_at,
       isSelf,

@@ -103,7 +103,8 @@ export type TaskRecord = {
 
 export type TaskDetail = TaskRecord & { updates: TaskUpdateEntry[] };
 
-export type ShareableUser = { id: string; name: string; role: string };
+/** `isDeveloper` = 활성 플랫폼 운영자(0-J J-D7) — 역할 글자만 「개발자」로 보이게 하는 표시 전용 표시. 거르기 · 판정은 `role`(멤버십). */
+export type ShareableUser = { id: string; name: string; role: string; isDeveloper?: boolean };
 
 function isMissingTable(message: string): boolean {
   return message.includes("does not exist") || message.includes("schema cache");
@@ -1026,11 +1027,23 @@ export async function getShareableUsers(session: AppSession): Promise<ShareableU
     role: string;
     profiles: { name: string } | { name: string }[] | null;
   }>;
+  // 활성 운영자 표시(0-J J-D7) — service role 로 user_id 목록만 읽는다. 실패하면 모두 false(멤버십 역할 글자).
+  // 늦게 불러온다 — 이 파일은 할 일 화면 곳곳 · 테스트가 가져오는데, service 모듈(`server-only`)을 맨 위에서 끌어오지 않으려고.
+  let operatorIds = new Set<string>();
+  try {
+    const [{ getSupabaseServiceClient }, { readActiveOperatorIds }] = await Promise.all([
+      import("@/lib/supabase/service"),
+      import("@/lib/platform-operator-flags"),
+    ]);
+    operatorIds = await readActiveOperatorIds(getSupabaseServiceClient(), rows.map((r) => r.user_id));
+  } catch {
+    // 표시 전용 — 못 읽으면 멤버십 역할 글자(닫힘).
+  }
   return rows
     .filter((r) => r.user_id !== session.user.id)
     .map((r) => {
       const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
-      return { id: r.user_id, name: profile?.name ?? "", role: r.role };
+      return { id: r.user_id, name: profile?.name ?? "", role: r.role, isDeveloper: operatorIds.has(r.user_id) };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }

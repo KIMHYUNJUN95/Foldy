@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { displayRoleOf } from "@/lib/support-mode";
+import { displayRoleOf, displaySwitchableOrganizations } from "@/lib/support-mode";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -708,7 +708,7 @@ export function MobileShell({
       unavailable: dictionary.orgSwitch.unavailable,
     },
     currentId: session.organization.id,
-    organizations: session.switchableOrganizations ?? [],
+    organizations: displaySwitchableOrganizations(session),
     roleLabels: dictionary.roles,
   };
 

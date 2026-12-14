@@ -9,37 +9,226 @@ export type YuraFreq = "often" | "important" | "never";
 export type YuraSide = "left" | "right";
 export type YuraSurface = "mobile" | "admin";
 
+/**
+ * 이 기기에 남기는 개인 설정 — 말 거는 횟수 · 오늘 숨김만. **자리는 남기지 않는다**(2026-12-14 사용자 결정):
+ * 새로 들어올 때마다(새로 고침 · 새 탭 · 앱 다시 열기 · 다시 로그인) 오른쪽 아래 구석에서 시작하고, 그 뒤로는 사용자 마음대로.
+ */
 export type YuraStoredPrefs = {
-  side: YuraSide;
-  /** 아래 안전선에서 띄운 높이(px) — 사용자가 놓아 둔 「집」. */
-  lift: number;
   freq: YuraFreq;
   /** 「오늘은 숨기기」 끝 시각(이 기기 자정, ms). 0 = 숨기지 않음. */
   hiddenUntil: number;
 };
 
 /** 말 걸기 기본 = 「중요할 때만」(2026-12-14 확정). */
-export const YURA_DEFAULT_PREFS: YuraStoredPrefs = Object.freeze({ side: "right", lift: 0, freq: "important", hiddenUntil: 0 });
+export const YURA_DEFAULT_PREFS: YuraStoredPrefs = Object.freeze({ freq: "important", hiddenUntil: 0 });
 
-/** 사람 · 화면 종류마다 따로 — 같은 기기에서 계정이 바뀌어도 자리 · 설정이 섞이지 않게. */
+/** 사람 · 화면 종류마다 따로 — 같은 기기에서 계정이 바뀌어도 설정이 섞이지 않게. */
 export function yuraPrefsKey(userId: string, surface: YuraSurface): string {
   return `foldy.yura.float.v1.${surface}.${userId}`;
 }
 
-export function parseYuraPrefs(raw: string | null): YuraStoredPrefs {
-  let stored: Partial<Record<keyof YuraStoredPrefs, unknown>> = {};
+/** 예전에 저장된 자리(side · lift)는 읽지 않는다 — `hadPosition` 이면 저장소에서 지우도록 다시 쓴다. */
+export function parseYuraPrefs(raw: string | null): YuraStoredPrefs & { hadPosition: boolean } {
+  let stored: Record<string, unknown> = {};
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed === "object") stored = parsed as typeof stored;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) stored = parsed as Record<string, unknown>;
   } catch {
     stored = {};
   }
   return {
-    side: stored.side === "left" ? "left" : "right",
-    lift: typeof stored.lift === "number" && Number.isFinite(stored.lift) ? Math.max(0, Math.round(stored.lift)) : 0,
     freq: stored.freq === "often" || stored.freq === "never" ? stored.freq : "important",
     hiddenUntil: typeof stored.hiddenUntil === "number" && Number.isFinite(stored.hiddenUntil) ? stored.hiddenUntil : 0,
+    hadPosition: "side" in stored || "lift" in stored || "home" in stored,
   };
+}
+
+// ── 자리(문서 하나 동안만 — 저장하지 않음) ─────────────────────────────────────
+
+/**
+ * 사용자가 놓아 둔 「집」 — 가까운 가로 끝 · 세로 끝에서 떨어진 거리(px). 화면 크기가 바뀌어도 같은 구석 기준으로 다시 맞춘다.
+ * null = 처음 자리(오른쪽 아래 구석).
+ */
+export type YuraHome = { side: YuraSide; inset: number; anchor: "top" | "bottom"; lift: number };
+
+/** 유라 상자(왼쪽 위 점)가 놓일 수 있는 칸 — 머리 아래 · 레일/사이드바 옆 · 안전 영역 안. 아래 끝은 가로 자리마다 다르다(탭 바 · 답장 칸). */
+export type YuraArea = {
+  minX: number;
+  maxX: number;
+  minY: number;
+  /** 상자 아래 끝이 닿을 수 있는 가장 낮은 선(장애물 없을 때). */
+  floor: number;
+  /** 바닥을 올리는 장애물 — 가로 범위와 윗변. */
+  obstacles: readonly { left: number; right: number; top: number }[];
+  size: number;
+};
+
+/** 상자 x 에서의 가장 낮은 y(상자 왼쪽 위 기준). */
+export function yuraMaxYAt(area: YuraArea, x: number): number {
+  let floor = area.floor;
+  for (const o of area.obstacles) if (o.left < x + area.size && o.right > x) floor = Math.min(floor, o.top);
+  return Math.max(area.minY, floor - area.size);
+}
+
+const clampNum = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+
+/** 칸 안으로 — 가로 먼저, 그 가로의 바닥으로 세로. */
+export function clampYuraPoint(area: YuraArea, p: { x: number; y: number }): { x: number; y: number } {
+  const x = clampNum(p.x, area.minX, area.maxX);
+  return { x, y: clampNum(p.y, area.minY, yuraMaxYAt(area, x)) };
+}
+
+/** 놓은 자리 → 집(가까운 끝 기준 거리). 칸 밖에 놓였으면 먼저 칸 안으로. */
+export function yuraHomeFromPoint(area: YuraArea, p: { x: number; y: number }): YuraHome {
+  const c = clampYuraPoint(area, p);
+  const maxY = yuraMaxYAt(area, c.x);
+  const fromLeft = c.x - area.minX;
+  const fromRight = area.maxX - c.x;
+  const fromTop = c.y - area.minY;
+  const fromBottom = maxY - c.y;
+  return {
+    side: fromLeft < fromRight ? "left" : "right",
+    inset: Math.round(Math.max(0, Math.min(fromLeft, fromRight))),
+    anchor: fromTop < fromBottom ? "top" : "bottom",
+    lift: Math.round(Math.max(0, Math.min(fromTop, fromBottom))),
+  };
+}
+
+/** 집 → 지금 칸에서의 자리(늘 칸 안). null 이면 오른쪽 아래 구석. */
+export function yuraPointFromHome(area: YuraArea, home: YuraHome | null): { x: number; y: number } {
+  const h = home ?? { side: "right", inset: 0, anchor: "bottom", lift: 0 };
+  const x = clampNum(h.side === "left" ? area.minX + h.inset : area.maxX - h.inset, area.minX, area.maxX);
+  const y = h.anchor === "top" ? area.minY + h.lift : yuraMaxYAt(area, x) - h.lift;
+  return clampYuraPoint(area, { x, y });
+}
+
+/** 판의 「왼쪽 아래로」 — 키보드 · 끌기 없이 갈 수 있는 두 번째 구석(WCAG 2.5.7). */
+export const YURA_HOME_BOTTOM_LEFT: YuraHome = { side: "left", inset: 0, anchor: "bottom", lift: 0 };
+
+/** 같은 자리인가 — 집 값이 달라도 지금 칸에서 같은 점이면 같다(좁은 칸에선 왼쪽 0 = 오른쪽 0). */
+export function isSameYuraSpot(area: YuraArea, a: YuraHome | null, b: YuraHome | null): boolean {
+  const p = yuraPointFromHome(area, a);
+  const q = yuraPointFromHome(area, b);
+  return Math.round(p.x) === Math.round(q.x) && Math.round(p.y) === Math.round(q.y);
+}
+
+/** 화살표 키 한 번 — 지금 자리에서 dx · dy 만큼, 칸 안으로. */
+export function stepYuraHome(area: YuraArea, home: YuraHome | null, dx: number, dy: number): YuraHome {
+  const p = yuraPointFromHome(area, home);
+  return yuraHomeFromPoint(area, { x: p.x + dx, y: p.y + dy });
+}
+
+/**
+ * 끌기 밖에서 유라가 있을 자리 — 답장 칸 비켜 서기 > 대화 줄 다녀오기 > 집(처음 자리면 비켜 앉기만큼 위).
+ * 사용자가 끌어 놓거나 키 · 판 버튼으로 옮기면 화면이 다녀오기(`tripY`)를 지운다 — 그래야 놓은 자리가 바로 이긴다.
+ */
+export function yuraRestSpot(
+  area: YuraArea,
+  home: YuraHome | null,
+  opts: { nudge: number; tripY: number | null; retreat: boolean },
+): { x: number; y: number; scale: number } {
+  const p = yuraPointFromHome(area, home);
+  const s = area.size;
+  if (opts.retreat) {
+    const left = (home?.side ?? "right") === "left";
+    const edgeX = left ? area.minX : area.maxX;
+    return { x: left ? edgeX - s * 0.15 : edgeX + s * 0.15, y: yuraMaxYAt(area, edgeX), scale: 0.75 };
+  }
+  if (opts.tripY !== null) return { x: p.x, y: clampNum(opts.tripY - s / 2, area.minY, yuraMaxYAt(area, p.x)), scale: 1 };
+  return { x: p.x, y: Math.max(area.minY, p.y - opts.nudge), scale: 1 };
+}
+
+/** 「오늘은 숨기기」 표적 원의 반지름(원 56px). 이미 켜졌으면 커진 원(×1.18)만큼 봐준다 — 경계에서 깜빡이지 않게. */
+export const YURA_HIDE_ZONE_R = 28;
+
+/** 손가락 · 커서가 표적 원 안인가 — 유라 몸이 아니라 누른 점으로 본다(아래 가운데도 평범한 자리로 놓을 수 있게). */
+export function inYuraHideZone(pointer: { x: number; y: number }, zone: { x: number; y: number }, on: boolean): boolean {
+  return Math.hypot(pointer.x - zone.x, pointer.y - zone.y) <= (on ? Math.round(YURA_HIDE_ZONE_R * 1.18) : YURA_HIDE_ZONE_R);
+}
+
+// ── 말풍선 · 판 자리 ─────────────────────────────────────────────────────────
+
+export type YuraPopPlacement = {
+  /** 화면 기준 왼쪽 위. */
+  left: number;
+  top: number;
+  /** 유라 위 · 아래 — 위아래 어디에도 다 안 들어가면 옆(left = 상자가 유라 왼쪽). */
+  vertical: "above" | "below" | "left" | "right";
+  align: "start" | "center" | "end";
+  /** 꼬리(화살표) 가로 자리 — 상자 왼쪽에서. 유라 가운데를 가리킨다. */
+  tailX: number;
+  /** 옆에 둘 때 꼬리 세로 자리 — 상자 위에서. 위 · 아래면 0. */
+  tailY: number;
+  /** 고른 쪽(위/아래)에 쓸 수 있는 높이 — 판의 최대 높이. */
+  room: number;
+  width: number;
+};
+
+/**
+ * 유라 옆에 띄울 상자(말풍선 · PC 판) 자리 — 유라를 가리지 않고 화면 안에.
+ * - 세로: 유라가 아래쪽 절반이면 위, 위쪽 절반이면 아래. 그쪽에 안 들어가고 반대쪽엔 들어가면 반대로.
+ * - 가로: 화면 가운데 근처면 유라 위 가운데, 아니면 더 넓은 쪽으로 펼친다. 그리고 화면 안으로.
+ * - 위아래 어디에도 다 안 들어가면(낮은 창) 몸통을 덮지 않게 더 넓은 옆으로(`beside: false` 면 끈다 — PC 판은 따로 옆을 고른다).
+ * 젤리 몸통은 상자 안쪽(가로 15% · 세로 12% 여백)이라 그 테두리를 기준으로 붙인다.
+ */
+export function placeNearYura(
+  yura: { x: number; y: number; size: number },
+  box: { w: number; h: number },
+  view: { vw: number; vh: number; margin?: number; gap?: number; beside?: boolean },
+): YuraPopPlacement {
+  const margin = view.margin ?? 8;
+  const gap = view.gap ?? 6;
+  const s = yura.size;
+  const bodyTop = yura.y + s * 0.12;
+  const bodyBottom = yura.y + s * 0.88;
+  const bodyLeft = yura.x + s * 0.15;
+  const bodyRight = yura.x + s * 0.85;
+  const cx = yura.x + s / 2;
+  const cy = yura.y + s / 2;
+  const width = Math.max(0, Math.min(box.w, view.vw - margin * 2));
+
+  const roomAbove = Math.max(0, bodyTop - gap - margin);
+  const roomBelow = Math.max(0, view.vh - margin - (bodyBottom + gap));
+  let vertical: "above" | "below" = cy > view.vh / 2 ? "above" : "below";
+  if (vertical === "above" && roomAbove < box.h && roomBelow >= box.h) vertical = "below";
+  else if (vertical === "below" && roomBelow < box.h && roomAbove >= box.h) vertical = "above";
+  if (view.beside !== false && roomAbove < box.h && roomBelow < box.h) {
+    const roomRight = view.vw - margin - (bodyRight + gap);
+    const roomLeft = bodyLeft - gap - margin;
+    if (Math.max(roomRight, roomLeft) >= width) {
+      const toRight = roomRight >= roomLeft;
+      const sideTop = clampNum(cy - box.h / 2, margin, Math.max(margin, view.vh - margin - box.h));
+      return {
+        left: Math.round(toRight ? bodyRight + gap : bodyLeft - gap - width),
+        top: Math.round(sideTop),
+        vertical: toRight ? "right" : "left",
+        align: toRight ? "start" : "end",
+        tailX: 0,
+        tailY: Math.round(clampNum(cy - sideTop, 14, Math.max(14, box.h - 14))),
+        room: Math.round(Math.max(0, view.vh - margin * 2)),
+        width,
+      };
+    }
+  }
+  const room = vertical === "above" ? roomAbove : roomBelow;
+  const rawTop = vertical === "above" ? bodyTop - gap - Math.min(box.h, room) : bodyBottom + gap;
+  const top = clampNum(rawTop, margin, view.vh - margin - box.h);
+
+  let align: YuraPopPlacement["align"];
+  let rawLeft: number;
+  if (Math.abs(cx - view.vw / 2) <= view.vw * 0.15) {
+    align = "center";
+    rawLeft = cx - width / 2;
+  } else if (view.vw - cx >= cx) {
+    align = "start";
+    rawLeft = bodyLeft;
+  } else {
+    align = "end";
+    rawLeft = bodyRight - width;
+  }
+  const left = clampNum(rawLeft, margin, view.vw - margin - width);
+  const tailX = clampNum(cx - left, 16, width - 16);
+  return { left: Math.round(left), top: Math.round(top), vertical, align, tailX: Math.round(tailX), tailY: 0, room: Math.round(room), width };
 }
 
 // ── 서버가 주는 한 장(GET `/api/yura/snapshot` · `readYuraSnapshot`) ─────────────────────────────
@@ -204,4 +393,49 @@ export async function readYuraSnapshotResponse(res: Response): Promise<YuraSnaps
   } catch {
     return YURA_HIDDEN_SNAPSHOT;
   }
+}
+
+/**
+ * PC 판 자리 — 말풍선과 같은 규칙(위/아래 · 넓은 쪽 · 화면 안). 판이 위 · 아래 어느 쪽에도 다 안 들어가면
+ * 옆이 넓을 때 유라 옆에 세로 가운데로(넓은 화면에서 가운데쯤 놓았을 때), 그것도 안 되면 고른 쪽에서 스크롤.
+ * 유라 몸통은 늘 가리지 않는다.
+ */
+export function placeYuraPanel(
+  yura: { x: number; y: number; size: number },
+  panel: { w: number; h: number },
+  view: { vw: number; vh: number; margin: number; gap: number },
+): { left: number; top: number; maxHeight: number; origin: string; mode: "above" | "below" | "beside" } {
+  const s = yura.size;
+  const v = placeNearYura(yura, panel, { ...view, beside: false });
+  const bodyTop = yura.y + s * 0.12;
+  const bodyBottom = yura.y + s * 0.88;
+  const bodyLeft = yura.x + s * 0.15;
+  const bodyRight = yura.x + s * 0.85;
+  const cy = yura.y + s / 2;
+  const vertical = () => {
+    const h = Math.min(panel.h, v.room);
+    const top = v.vertical === "above" ? bodyTop - view.gap - h : bodyBottom + view.gap;
+    return {
+      left: v.left,
+      top: Math.round(top),
+      maxHeight: v.room,
+      origin: `${v.tailX}px ${v.vertical === "above" ? "100%" : "0%"}`,
+      mode: v.vertical === "above" ? ("above" as const) : ("below" as const),
+    };
+  };
+  if (v.room >= panel.h) return vertical();
+  const roomRight = view.vw - view.margin - (bodyRight + view.gap);
+  const roomLeft = bodyLeft - view.gap - view.margin;
+  if (Math.max(roomRight, roomLeft) < v.width) return vertical();
+  const toRight = roomRight >= roomLeft;
+  const maxHeight = Math.max(0, view.vh - view.margin * 2);
+  const h = Math.min(panel.h, maxHeight);
+  const top = clampNum(cy - h / 2, view.margin, view.vh - view.margin - h);
+  return {
+    left: Math.round(toRight ? bodyRight + view.gap : bodyLeft - view.gap - v.width),
+    top: Math.round(top),
+    maxHeight: Math.round(maxHeight),
+    origin: `${toRight ? "0%" : "100%"} ${Math.round(cy - top)}px`,
+    mode: "beside",
+  };
 }

@@ -9,6 +9,19 @@ import {
   shouldShowBubble,
   yuraEventsBetween,
   yuraPrefsKey,
+  clampYuraPoint,
+  placeNearYura,
+  placeYuraPanel,
+  yuraHomeFromPoint,
+  yuraMaxYAt,
+  yuraPointFromHome,
+  YURA_HOME_BOTTOM_LEFT,
+  YURA_HIDE_ZONE_R,
+  inYuraHideZone,
+  isSameYuraSpot,
+  stepYuraHome,
+  yuraRestSpot,
+  type YuraArea,
   type YuraEvent,
   type YuraSnapshot,
 } from "@/components/ai/yura-float-model";
@@ -120,17 +133,227 @@ describe("개인 설정", () => {
     expect(yuraPrefsKey("u1", "admin")).toContain("u1");
   });
 
-  it("기본은 오른쪽 · 「중요할 때만」, 깨진 값은 기본으로", () => {
-    expect(parseYuraPrefs(null)).toEqual(YURA_DEFAULT_PREFS);
+  it("기본은 「중요할 때만」, 깨진 값은 기본으로", () => {
+    expect(parseYuraPrefs(null)).toEqual({ ...YURA_DEFAULT_PREFS, hadPosition: false });
     expect(YURA_DEFAULT_PREFS.freq).toBe("important");
-    expect(parseYuraPrefs("{broken")).toEqual(YURA_DEFAULT_PREFS);
-    expect(parseYuraPrefs(JSON.stringify({ side: "up", freq: "loud", lift: -20, hiddenUntil: "x" }))).toEqual(YURA_DEFAULT_PREFS);
-    expect(parseYuraPrefs(JSON.stringify({ side: "left", freq: "never", lift: 40.4, hiddenUntil: 9 }))).toEqual({
-      side: "left",
-      freq: "never",
-      lift: 40,
-      hiddenUntil: 9,
-    });
+    expect(parseYuraPrefs("{broken")).toEqual({ ...YURA_DEFAULT_PREFS, hadPosition: false });
+    expect(parseYuraPrefs(JSON.stringify({ freq: "loud", hiddenUntil: "x" }))).toEqual({ ...YURA_DEFAULT_PREFS, hadPosition: false });
+    expect(parseYuraPrefs(JSON.stringify({ freq: "never", hiddenUntil: 9 }))).toEqual({ freq: "never", hiddenUntil: 9, hadPosition: false });
+  });
+
+  it("자리는 저장하지 않는다 — 예전에 저장된 side · lift 는 읽지 않고 지울 표시만", () => {
+    const old = parseYuraPrefs(JSON.stringify({ side: "left", lift: 240, freq: "often", hiddenUntil: 0 }));
+    expect(old).toEqual({ freq: "often", hiddenUntil: 0, hadPosition: true });
+    expect(old).not.toHaveProperty("side");
+    expect(old).not.toHaveProperty("lift");
+    expect(Object.keys(YURA_DEFAULT_PREFS).sort()).toEqual(["freq", "hiddenUntil"]);
+  });
+});
+
+// 폰 390 × 844 비슷한 칸 — 머리 아래 60, 탭 바 윗변 760(바닥 선 = 760 − 상자 64 = 696).
+const SIZE = 64;
+const phone = (over: Partial<YuraArea> = {}): YuraArea => ({
+  minX: 2,
+  maxX: 390 - 2 - SIZE,
+  minY: 60,
+  floor: 820,
+  obstacles: [{ left: 0, right: 390, top: 760 }],
+  size: SIZE,
+  ...over,
+});
+
+describe("자리 — 자유롭게 놓기", () => {
+  it("처음 자리(null) = 오른쪽 아래 구석", () => {
+    const area = phone();
+    expect(yuraPointFromHome(area, null)).toEqual({ x: area.maxX, y: 760 - SIZE });
+  });
+
+  it("칸 안에 놓으면 그 자리 그대로", () => {
+    const area = phone();
+    const home = yuraHomeFromPoint(area, { x: 40, y: 300 });
+    expect(home).toEqual({ side: "left", inset: 38, anchor: "top", lift: 240 });
+    expect(yuraPointFromHome(area, home)).toEqual({ x: 40, y: 300 });
+  });
+
+  it("화면 밖 · 탭 바 위 · 머리 위로 걸치면 칸 안으로", () => {
+    const area = phone();
+    expect(clampYuraPoint(area, { x: -50, y: 10 })).toEqual({ x: 2, y: 60 });
+    expect(clampYuraPoint(area, { x: 500, y: 900 })).toEqual({ x: area.maxX, y: 760 - SIZE });
+    expect(yuraHomeFromPoint(area, { x: 500, y: 900 })).toEqual({ side: "right", inset: 0, anchor: "bottom", lift: 0 });
+  });
+
+  it("레일 · 사이드바 위에는 못 앉는다(칸 왼쪽 끝이 레일 오른쪽)", () => {
+    const area = phone({ minX: 88, maxX: 700 });
+    expect(clampYuraPoint(area, { x: 20, y: 200 }).x).toBe(88);
+  });
+
+  it("바닥은 가로 자리마다 — 오른쪽에만 있는 장애물(답장 칸)", () => {
+    const area = phone({ obstacles: [{ left: 200, right: 390, top: 600 }] });
+    expect(yuraMaxYAt(area, 20)).toBe(820 - SIZE);
+    expect(yuraMaxYAt(area, 300)).toBe(600 - SIZE);
+    expect(clampYuraPoint(area, { x: 300, y: 700 }).y).toBe(600 - SIZE);
+  });
+
+  it("화면 크기가 바뀌어도 가까운 구석 기준으로 다시 맞춘다(돌리기 · 창 줄이기)", () => {
+    const wide: YuraArea = { minX: 0, maxX: 1200, minY: 64, floor: 800, obstacles: [], size: 68 };
+    const home = yuraHomeFromPoint(wide, { x: 1100, y: 650 }); // 오른쪽 아래 근처
+    expect(home).toEqual({ side: "right", inset: 100, anchor: "bottom", lift: 82 });
+    const narrow: YuraArea = { ...wide, maxX: 600, floor: 500 };
+    expect(yuraPointFromHome(narrow, home)).toEqual({ x: 500, y: 500 - 68 - 82 });
+    // 저장된 자리보다 창이 작아지면 칸 안으로
+    const tiny: YuraArea = { ...wide, maxX: 50, floor: 150 };
+    const p = yuraPointFromHome(tiny, home);
+    expect(p.x).toBeGreaterThanOrEqual(0);
+    expect(p.x).toBeLessThanOrEqual(50);
+    expect(p.y).toBeGreaterThanOrEqual(64);
+    expect(p.y).toBeLessThanOrEqual(150 - 68);
+  });
+});
+
+describe("말풍선 · 판 자리", () => {
+  const view = { vw: 1280, vh: 800 };
+  const box = { w: 220, h: 44 };
+  const S2 = 68;
+  const bodyTop = (y: number) => y + S2 * 0.12;
+  const bodyBottom = (y: number) => y + S2 * 0.88;
+  const inside = (p: { left: number; top: number; width: number }, h: number) =>
+    p.left >= 8 && p.top >= 8 && p.left + p.width <= view.vw - 8 && p.top + h <= view.vh - 8;
+
+  it("오른쪽 위 — 아래로 · 왼쪽으로 펼침, 유라를 가리지 않음", () => {
+    const yura = { x: 1180, y: 80, size: S2 };
+    const p = placeNearYura(yura, box, view);
+    expect(p.vertical).toBe("below");
+    expect(p.align).toBe("end");
+    expect(p.top).toBeGreaterThanOrEqual(bodyBottom(yura.y));
+    expect(inside(p, box.h)).toBe(true);
+  });
+
+  it("왼쪽 아래 — 위로 · 오른쪽으로 펼침", () => {
+    const yura = { x: 30, y: 680, size: S2 };
+    const p = placeNearYura(yura, box, view);
+    expect(p.vertical).toBe("above");
+    expect(p.align).toBe("start");
+    expect(p.top + box.h).toBeLessThanOrEqual(bodyTop(yura.y));
+    expect(inside(p, box.h)).toBe(true);
+  });
+
+  it("왼쪽 위 · 오른쪽 아래도", () => {
+    expect(placeNearYura({ x: 30, y: 80, size: S2 }, box, view)).toMatchObject({ vertical: "below", align: "start" });
+    expect(placeNearYura({ x: 1180, y: 680, size: S2 }, box, view)).toMatchObject({ vertical: "above", align: "end" });
+  });
+
+  it("가운데 근처면 유라 위 가운데", () => {
+    const yura = { x: 640 - 34, y: 600, size: S2 };
+    const p = placeNearYura(yura, box, view);
+    expect(p.align).toBe("center");
+    expect(p.left + p.width / 2).toBe(640);
+    expect(p.tailX).toBe(110);
+  });
+
+  it("화면 끝에 붙어도 화면 안 · 꼬리는 유라 가운데를 가리킨다", () => {
+    const yura = { x: -10, y: 300, size: S2 };
+    const p = placeNearYura(yura, box, view);
+    expect(p.left).toBe(8);
+    expect(p.tailX).toBe(16); // 가운데(24)가 모서리 둥근 곳 안쪽이라 16 으로
+    const right = placeNearYura({ x: 1240, y: 300, size: S2 }, box, view);
+    expect(right.left + right.width).toBe(1272);
+    expect(right.left + right.tailX).toBe(1240 + 34 > 1272 - 16 ? 1272 - 16 : 1240 + 34);
+  });
+
+  it("좁은 폰 — 넓은 말풍선은 화면 폭에 맞춘다", () => {
+    const p = placeNearYura({ x: 300, y: 120, size: 64 }, { w: 500, h: 60 }, { vw: 390, vh: 844 });
+    expect(p.width).toBe(374);
+    expect(p.left).toBe(8);
+    expect(p.vertical).toBe("below");
+  });
+
+  it("PC 판(높이 큼) — 고른 쪽 그대로, 남은 높이(room)가 판의 최대 높이", () => {
+    const p = placeNearYura({ x: 100, y: 420, size: S2 }, { w: 360, h: 600 }, { vw: 1280, vh: 820, margin: 12, gap: 10, beside: false });
+    expect(p.vertical).toBe("above");
+    expect(p.room).toBe(Math.round(420 + S2 * 0.12 - 10 - 12));
+    const low = placeNearYura({ x: 100, y: 100, size: S2 }, { w: 360, h: 280 }, { vw: 1280, vh: 820, margin: 12, gap: 10 });
+    expect(low.vertical).toBe("below");
+    expect(low.top).toBe(Math.round(100 + S2 * 0.88 + 10));
+  });
+});
+
+describe("말풍선 — 위아래에 다 안 들어가면 옆", () => {
+  const S2 = 68;
+  it("낮은 창 — 몸통을 덮지 않고 넓은 옆으로, 꼬리는 유라 가운데 높이", () => {
+    const view = { vw: 1280, vh: 180 };
+    const yura = { x: 100, y: 50, size: S2 };
+    const box = { w: 220, h: 120 };
+    const p = placeNearYura(yura, box, view);
+    expect(p.vertical).toBe("right");
+    expect(p.left).toBeGreaterThanOrEqual(yura.x + S2 * 0.85);
+    expect(p.top).toBeGreaterThanOrEqual(8);
+    expect(p.top + box.h).toBeLessThanOrEqual(view.vh - 8);
+    expect(p.top + p.tailY).toBe(yura.y + S2 / 2);
+    const right = placeNearYura({ x: 1150, y: 50, size: S2 }, box, view);
+    expect(right.vertical).toBe("left");
+    expect(right.left + right.width).toBeLessThanOrEqual(1150 + S2 * 0.15);
+  });
+
+  it("옆에도 안 들어가면 예전처럼 위/아래(화면 안으로)", () => {
+    const p = placeNearYura({ x: 100, y: 50, size: S2 }, { w: 300, h: 120 }, { vw: 320, vh: 180 });
+    expect(["above", "below"]).toContain(p.vertical);
+  });
+
+  it("PC 판은 옆을 따로 고른다(beside: false)", () => {
+    const p = placeNearYura({ x: 100, y: 50, size: S2 }, { w: 220, h: 120 }, { vw: 1280, vh: 180, beside: false });
+    expect(["above", "below"]).toContain(p.vertical);
+    expect(placeYuraPanel({ x: 100, y: 50, size: S2 }, { w: 360, h: 400 }, { vw: 1280, vh: 300, margin: 12, gap: 10 }).mode).toBe("beside");
+  });
+});
+
+describe("자리 — 키보드 · 판 버튼 · 숨기기 표적", () => {
+  const SIZE2 = 64;
+  const area: YuraArea = { minX: 2, maxX: 324, minY: 60, floor: 820, obstacles: [{ left: 0, right: 390, top: 760 }], size: SIZE2 };
+
+  it("화살표 한 번 = 16px, 칸 끝에선 더 못 간다", () => {
+    const up = stepYuraHome(area, null, 0, -16);
+    expect(yuraPointFromHome(area, up)).toEqual({ x: 324, y: 760 - SIZE2 - 16 });
+    const left = stepYuraHome(area, up, -64, 0);
+    expect(yuraPointFromHome(area, left).x).toBe(324 - 64);
+    expect(yuraPointFromHome(area, stepYuraHome(area, null, 16, 16))).toEqual(yuraPointFromHome(area, null));
+  });
+
+  it("「왼쪽 아래로」 · 같은 자리 판정", () => {
+    expect(yuraPointFromHome(area, YURA_HOME_BOTTOM_LEFT)).toEqual({ x: 2, y: 760 - SIZE2 });
+    expect(isSameYuraSpot(area, YURA_HOME_BOTTOM_LEFT, yuraHomeFromPoint(area, { x: 2, y: 696 }))).toBe(true);
+    expect(isSameYuraSpot(area, null, YURA_HOME_BOTTOM_LEFT)).toBe(false);
+    // 유라 한 칸 폭밖에 안 되는 칸 — 왼쪽 아래 = 오른쪽 아래
+    const thin: YuraArea = { ...area, maxX: 2 };
+    expect(isSameYuraSpot(thin, null, YURA_HOME_BOTTOM_LEFT)).toBe(true);
+  });
+
+  it("숨기기는 누른 점이 표적 원 안일 때만 — 원 밖 아래 가운데는 평범한 자리", () => {
+    const zone = { x: 195, y: 700 };
+    expect(inYuraHideZone({ x: 195, y: 700 }, zone, false)).toBe(true);
+    expect(inYuraHideZone({ x: 195 + YURA_HIDE_ZONE_R, y: 700 }, zone, false)).toBe(true);
+    expect(inYuraHideZone({ x: 195 + YURA_HIDE_ZONE_R + 2, y: 700 }, zone, false)).toBe(false);
+    // 켜진 뒤엔 커진 원만큼 봐준다(경계에서 깜빡이지 않게)
+    expect(inYuraHideZone({ x: 195 + YURA_HIDE_ZONE_R + 2, y: 700 }, zone, true)).toBe(true);
+    expect(inYuraHideZone({ x: 195, y: 640 }, zone, true)).toBe(false);
+  });
+});
+
+describe("쉬는 자리 — 다녀오기 · 비켜 서기 · 놓은 자리", () => {
+  const area: YuraArea = { minX: 2, maxX: 324, minY: 60, floor: 820, obstacles: [{ left: 0, right: 390, top: 760 }], size: 64 };
+  const dropped = yuraHomeFromPoint(area, { x: 40, y: 300 });
+
+  it("다녀오기 중이면 줄 높이(가로는 집 그대로)", () => {
+    expect(yuraRestSpot(area, dropped, { nudge: 0, tripY: 500, retreat: false })).toEqual({ x: 40, y: 468, scale: 1 });
+  });
+
+  it("사용자가 옮기면 다녀오기를 지운다 → 놓은 자리가 바로 이긴다", () => {
+    const moved = yuraHomeFromPoint(area, { x: 200, y: 150 });
+    expect(yuraRestSpot(area, moved, { nudge: 0, tripY: null, retreat: false })).toEqual({ x: 200, y: 150, scale: 1 });
+  });
+
+  it("답장 칸 비켜 서기가 가장 먼저 · 처음 자리 비켜 앉기는 위로", () => {
+    expect(yuraRestSpot(area, dropped, { nudge: 0, tripY: 500, retreat: true })).toMatchObject({ y: 760 - 64, scale: 0.75 });
+    expect(yuraRestSpot(area, null, { nudge: 29, tripY: null, retreat: false })).toEqual({ x: 324, y: 760 - 64 - 29, scale: 1 });
   });
 });
 
@@ -225,5 +448,28 @@ describe("조회 응답 — 이상하면 조용히 숨김", () => {
     expect(await readYuraSnapshotResponse(new Response("{", { status: 200, headers: { "content-type": "application/json" } }))).toEqual(YURA_HIDDEN_SNAPSHOT);
     expect(await readYuraSnapshotResponse(json([1]))).toEqual(YURA_HIDDEN_SNAPSHOT);
     expect(await readYuraSnapshotResponse(json({ manage: true }))).toEqual(YURA_HIDDEN_SNAPSHOT);
+  });
+});
+
+describe("PC 판 자리", () => {
+  const view = { vw: 1280, vh: 800, margin: 12, gap: 10 };
+  const S3 = 68;
+  it("구석(오른쪽 아래)이면 위로 · 왼쪽으로 펼침", () => {
+    const at = placeYuraPanel({ x: 1198, y: 716, size: S3 }, { w: 360, h: 440 }, view);
+    expect(at.mode).toBe("above");
+    expect(at.top + 440).toBeLessThanOrEqual(716 + S3 * 0.12);
+    expect(at.left + 360).toBeLessThanOrEqual(1268);
+  });
+  it("가운데 높이라 위 · 아래 다 모자라면 옆으로 — 유라를 가리지 않음 · 화면 안", () => {
+    const at = placeYuraPanel({ x: 296, y: 386, size: S3 }, { w: 360, h: 440 }, view);
+    expect(at.mode).toBe("beside");
+    expect(at.left).toBeGreaterThanOrEqual(296 + S3 * 0.85);
+    expect(at.top).toBeGreaterThanOrEqual(12);
+    expect(at.top + 440).toBeLessThanOrEqual(788);
+  });
+  it("옆도 모자라면(좁은 창) 고른 쪽에서 스크롤", () => {
+    const at = placeYuraPanel({ x: 200, y: 300, size: S3 }, { w: 360, h: 600 }, { vw: 480, vh: 700, margin: 12, gap: 10 });
+    expect(at.mode).toBe("below");
+    expect(at.maxHeight).toBeLessThan(600);
   });
 });

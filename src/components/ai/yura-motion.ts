@@ -31,10 +31,12 @@ export const YURA_MOTION = {
   /** 서버 한 장을 다시 읽는 간격 · 다시 쓰는 기간. */
   pollMs: 60_000,
   staleMs: 30_000,
-  /** 집 · 다녀오기 · 던지기 · 끌기 쫓아가기 시간(ms)과 곡선. */
+  /** 집 · 다녀오기 · 놓은 뒤 칸 안으로 들어오기 시간(ms)과 곡선. */
   homeMs: 420,
   tripMs: 380,
-  flingMs: 460,
+  settleMs: 200,
+  /** 말풍선 등장(투명도 + 0.95→1). */
+  bubbleInMs: 180,
   easeOut: "cubic-bezier(0.23, 1, 0.32, 1)",
   easeSpring: "cubic-bezier(0.3, 1.35, 0.5, 1)",
   easeJelly: "cubic-bezier(0.3, 1.5, 0.5, 1)",
@@ -46,7 +48,8 @@ export function yuraMotionVars(): CSSProperties {
   return {
     "--yf-home": `${m.homeMs}ms`,
     "--yf-trip": `${m.tripMs}ms`,
-    "--yf-fling": `${m.flingMs}ms`,
+    "--yf-settle": `${m.settleMs}ms`,
+    "--yf-bubble-in": `${m.bubbleInMs}ms`,
     "--yf-fade": `${m.fadeMs}ms`,
     "--yf-ease": m.easeOut,
     "--yf-spring": m.easeSpring,

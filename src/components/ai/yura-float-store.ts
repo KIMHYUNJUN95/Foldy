@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * 떠 있는 유라 개인 설정 — 사람 · 화면 종류마다, 이 기기의 localStorage(키 `yuraPrefsKey`). 규칙은 `yura-float-model.ts`.
- * 셸이 다시 그려져도(화면 전환) 모듈 값이 남아 자리가 그대로다.
+ * 떠 있는 유라 개인 설정 — 사람 · 화면 종류마다, 이 기기의 localStorage(키 `yuraPrefsKey`, 말 거는 횟수 · 오늘 숨김만). 규칙은 `yura-float-model.ts`.
+ * 자리(「집」)는 저장하지 않는다 — `yura-home.ts`(문서 하나 · 로그인 세션 하나 동안만).
  */
 
 import { useSyncExternalStore } from "react";
@@ -59,8 +59,8 @@ if (typeof document !== "undefined") {
 function save() {
   if (!storageKey) return;
   try {
-    const { side, lift, freq, hiddenUntil } = prefs;
-    window.localStorage.setItem(storageKey, JSON.stringify({ side, lift, freq, hiddenUntil }));
+    const { freq, hiddenUntil } = prefs;
+    window.localStorage.setItem(storageKey, JSON.stringify({ freq, hiddenUntil }));
   } catch {
     /* 저장이 막힌 기기(사생활 모드 등) — 이번 화면에서만 기억한다 */
   }
@@ -80,7 +80,10 @@ export function initYuraFloatPrefs(userId: string, surface: YuraSurface) {
   } catch {
     raw = null;
   }
-  prefs = withHidden(parseYuraPrefs(raw));
+  const { hadPosition, ...parsed } = parseYuraPrefs(raw);
+  prefs = withHidden(parsed);
+  // 예전 버전이 남긴 자리(side · lift)는 지운다 — 들어올 때는 늘 구석에서.
+  if (hadPosition) save();
   scheduleWake();
   emit();
 }

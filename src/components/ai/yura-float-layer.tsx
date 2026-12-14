@@ -3,12 +3,17 @@
 /**
  * 떠 있는 유라 본체 — 진입(`yura-float.tsx`)이 서버 한 장이 보이라고 할 때만 불러온다. docs/product/16-mobile-navigation.md 「떠 있는 유라」 · 51a §8.
  *
- * - 자리: 폰 = 하단 탭 바 위 오른쪽, 넓은 화면 = 오른쪽 아래 구석(아래 · 옆 안전 영역 뺌). 사용자가 옮기면 그 자리가 「집」(사람별 localStorage).
+ * - 자리: 들어올 때마다(새로 고침 · 새 탭 · 앱 다시 열기 · 다시 로그인) 오른쪽 아래 구석 — 폰은 하단 탭 바 위. 사용자가 놓은 자리가
+ *   「집」(가까운 가로 · 세로 끝에서의 거리, `yura-home.ts` — 문서 · 로그인 세션 하나 동안, 저장 안 함). 칸 = 머리 아래 · 레일/사이드바 옆 ·
+ *   안전 영역 · 탭 바 위. 칸이 바뀌면(창 크기 · 방향 · 키보드 · 사이드바 접기/펼치기) 다시 맞춘다.
  * - 숨기: 시트 · 대화상자 · 메뉴(열림 ~ 닫히는 움직임), 일반 입력칸에 쓰는 중, 모바일은 셸 머리가 숨을 때(대시보드는 스크롤해도 그대로).
- *   답장 칸에 쓰는 중이면 작게 아래 구석으로 비켜 선다. 밑에 글자 · 배지가 있으면 살짝 위로 비켜 선다.
+ *   답장 칸에 쓰는 중이면 작게 아래 구석으로 비켜 선다. 처음 자리(구석)에서만 밑에 글자 · 배지가 있으면 살짝 위로 비켜 선다.
  * - 말풍선: 규칙은 `shouldShowBubble`, 숨어 있는 동안 생긴 사건은 기록하지 않고 미뤘다가 보이게 되면(`yuraMustDefer`). 6초 뒤 사라짐.
+ *   자리는 `placeNearYura` — 아래쪽 절반이면 위 · 위쪽이면 아래, 더 넓은 쪽(가운데 근처면 가운데), 화면 안 · 꼬리가 유라를 가리킴. PC 판도 같은 규칙.
  * - 스스로 움직이기: 사건이 생기면 그 대화 줄 높이까지 위아래로만 다녀오고 집으로. 가만히 있을 땐 둥실도 멈춘다.
- * - 끌기: 폰 · 태블릿 꾹(0.25초) · PC 누르고 조금 움직이기. 끄는 동안은 상태 대신 rAF 로 transform 만. 놓으면 가까운 왼쪽/오른쪽.
+ * - 끌기: 폰 · 태블릿 꾹(0.25초) · PC 누르고 조금 움직이기. 끄는 동안은 상태 대신 rAF 로 transform 만. 놓은 자리에 그대로
+ *   (칸 밖으로 걸쳤으면 0.2초 안으로, 던지기 없음). 스스로 움직인 뒤(다녀오기 · 답장 비켜 서기 · 비켜 앉기 · 숨기)는 그 집으로 돌아온다.
+ *   「오늘은 숨기기」는 누른 점이 표적 원 안일 때만. 끌기 대신(WCAG 2.5.7): 초점 + 화살표 키(16px · Shift 64px), 판의 「왼쪽 아래로」 · 「처음 자리로」.
  * - 움직임 줄이기: 날지 않고 사라졌다 나타나기.
  */
 
@@ -20,22 +25,39 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Yura, type YuraState } from "@/components/ai/yura";
-import { endOfLocalDay, initYuraFloatPrefs, setYuraFloatPrefs, useYuraFloatPrefs } from "@/components/ai/yura-float-store";
 import {
+  endOfLocalDay,
+  initYuraFloatPrefs,
+  setYuraFloatPrefs,
+  useYuraFloatPrefs,
+} from "@/components/ai/yura-float-store";
+import { setYuraHome, useYuraHome } from "@/components/ai/yura-home";
+import {
+  YURA_HOME_BOTTOM_LEFT,
   createYuraDeferQueue,
+  inYuraHideZone,
+  isSameYuraSpot,
+  placeNearYura,
+  placeYuraPanel,
   shouldShowBubble,
+  stepYuraHome,
+  yuraHomeFromPoint,
+  yuraPointFromHome,
+  yuraRestSpot,
   yuraEventsBetween,
   yuraMustDefer,
   type YuraEvent,
   type YuraFreq,
   type YuraSide,
   type YuraSnapshot,
+  type YuraArea,
   type YuraSurface,
 } from "@/components/ai/yura-float-model";
 import { YURA_MOTION, yuraMotionVars } from "@/components/ai/yura-motion";
@@ -73,12 +95,8 @@ type Layout = {
   size: number;
   phone: boolean;
   zoneY: number;
-  /** 안전한 칸 — 머리 아래 · 레일 오른쪽 · 탭 바 / 답장 칸 / 알림 위. */
-  top: number;
-  left: number;
-  right: number;
-  bottomLeft: number;
-  bottomRight: number;
+  /** 안전한 칸 — 머리 아래 · 레일/사이드바 오른쪽 · 옆 안전 영역 안, 바닥은 탭 바 / 답장 칸 / 알림 위(가로 자리마다). */
+  area: YuraArea;
 };
 
 const OBSTACLES = ".tabbar, .gm-composer, [data-yura-avoid]";
@@ -146,7 +164,12 @@ function measure(surface: YuraSurface): Layout {
     if (visible(head)) top = Math.max(top, head.offsetTop + head.offsetHeight);
   } else {
     const side = document.querySelector(".adm .side");
-    if (visible(side)) left = side.getBoundingClientRect().right;
+    if (visible(side)) {
+      // 마우스를 올리면 펼쳐진 폭은 본문 위로 넘칠 뿐 — 칸은 레일 폭(격자 칸)으로.
+      const r = side.getBoundingClientRect();
+      const rail = parseFloat(window.getComputedStyle(side).getPropertyValue("--adm-side-w"));
+      left = rail > 0 ? r.left + rail : r.right;
+    }
     const head = document.querySelector(".adm header.top");
     if (visible(head)) top = head.getBoundingClientRect().bottom;
   }
@@ -156,8 +179,8 @@ function measure(surface: YuraSurface): Layout {
   const rightX = right - margin - size;
   // 키보드가 열려 있으면 그 위가 바닥(안전 영역은 키보드 뒤), 아니면 아래 안전 영역 위.
   const floor = keyboard ? viewBottom : layoutH - safe.bottom;
-  let bottomLeft = floor;
-  let bottomRight = floor;
+  const gap = phone ? 6 : 16;
+  const obstacles: { left: number; right: number; top: number }[] = [];
   const consider = (node: Element) => {
     if (!visible(node) || node.closest("[data-yura-own]")) return;
     // 탭 바는 스크롤 때 미끄러져 내려가도 자리는 그대로 — 변형 전 높이(레이아웃 바닥 기준)로 본다.
@@ -165,25 +188,29 @@ function measure(surface: YuraSurface): Layout {
     const topEdge = node.classList.contains("tabbar") ? layoutH - node.offsetHeight : r.top;
     // 키보드 뒤 · 보이는 칸 위쪽 절반 남짓(머리 쪽 알림)은 바닥으로 치지 않는다.
     if (r.height === 0 || topEdge > viewBottom || topEdge < viewTop + (viewBottom - viewTop) * 0.45) return;
-    if (r.left < leftX + size && r.right > leftX) bottomLeft = Math.min(bottomLeft, topEdge);
-    if (r.left < rightX + size && r.right > rightX) bottomRight = Math.min(bottomRight, topEdge);
+    if (r.right <= leftX || r.left >= rightX + size) return;
+    obstacles.push({ left: Math.round(r.left), right: Math.round(r.right), top: Math.round(topEdge - gap) });
   };
   document.querySelectorAll(OBSTACLES).forEach(consider);
   document.querySelectorAll<HTMLElement>(FLOATING_NOTES).forEach((node) => {
     if (node.offsetParent === null) consider(node);
   });
-  const gap = phone ? 6 : 16;
+  obstacles.sort((a, b) => a.left - b.left || a.top - b.top);
+  const lowest = obstacles.reduce((m, o) => Math.min(m, o.top), Math.round(floor - gap));
   return {
     vw,
     vh,
     size,
     phone,
-    zoneY: phone ? Math.round(Math.min(bottomLeft, bottomRight) - 96) : vh - 96,
-    top: Math.round(top + 8),
-    left: Math.round(leftX),
-    right: Math.round(rightX),
-    bottomLeft: Math.round(bottomLeft - gap),
-    bottomRight: Math.round(bottomRight - gap),
+    zoneY: phone ? lowest - 96 + gap : vh - 96,
+    area: {
+      minX: Math.round(leftX),
+      maxX: Math.round(Math.max(leftX, rightX)),
+      minY: Math.round(top + 8),
+      floor: Math.round(floor - gap),
+      obstacles,
+      size,
+    },
   };
 }
 
@@ -222,12 +249,16 @@ function useLayout(surface: YuraSurface, enabled: boolean): Layout | null {
         kick();
       });
       observer.observe(document.body, { childList: true, subtree: true });
+      // 태블릿 사이드바 접기/펼치기 · 레일 — 창 크기는 그대로고 본문 칸 폭만 바뀐다.
+      const columns = new ResizeObserver(kick);
+      document.querySelectorAll("[data-shell-scroll]").forEach((el) => columns.observe(el));
       kick();
       return () => {
         if (timer !== null) window.clearTimeout(timer);
         window.removeEventListener("resize", kick);
         window.visualViewport?.removeEventListener("resize", kick);
         observer.disconnect();
+        columns.disconnect();
       };
     },
     [read, enabled],
@@ -308,6 +339,13 @@ function coversContent(box: { x: number; y: number; size: number }): boolean {
   return false;
 }
 
+/** 말풍선이 자라나는 점 — 꼬리 쪽(유라 쪽). */
+function bubbleOrigin(at: { vertical: "above" | "below" | "left" | "right"; tailX: number; tailY: number }): string {
+  if (at.vertical === "left") return `100% ${at.tailY}px`;
+  if (at.vertical === "right") return `0% ${at.tailY}px`;
+  return `${at.tailX}px ${at.vertical === "above" ? "100%" : "0%"}`;
+}
+
 // ── 본체 ──────────────────────────────────────────────────────────────────
 
 /** 상태로는 잡기 · 자석 바뀜 · 놓기 때만 — 끄는 동안 자리는 `live` ref 와 rAF 가 맡는다. */
@@ -348,6 +386,10 @@ export function YuraFloatLayer({
   // 다른 화면에서 띄운 말풍선이 아직 살아 있으면 이어서 보인다(셸 재마운트).
   const [bubble, setBubble] = useState<YuraEvent | null>(() => (activeBubble && activeBubble.until > Date.now() ? activeBubble.event : null));
   const [tripY, setTripY] = useState<number | null>(null);
+  const tripRef = useRef<number | null>(null);
+  useEffect(() => {
+    tripRef.current = tripY;
+  }, [tripY]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [grabbing, setGrabbing] = useState(false);
   const [vanish, setVanish] = useState(false);
@@ -355,7 +397,11 @@ export function YuraFloatLayer({
   const [toast, setToast] = useState(false);
   const [awake, setAwake] = useState(false);
   const [nudge, setNudge] = useState(0);
-  const [motion, setMotion] = useState<"home" | "trip" | "fling" | "none">("home");
+  const [motion, setMotion] = useState<"home" | "trip" | "settle" | "none">("home");
+  const [bubbleBox, setBubbleBox] = useState<{ key: string; w: number; h: number } | null>(null);
+  const homeOwner = `${userId}:${surface}`;
+  const home = useYuraHome(homeOwner);
+  const bubbleRef = useRef<HTMLAnchorElement | null>(null);
 
   const press = useRef<{ id: number; x: number; y: number; touch: boolean; timer: number | null; moved: boolean } | null>(null);
   const live = useRef<DragLive | null>(null);
@@ -561,6 +607,8 @@ export function YuraFloatLayer({
     const id = later(() => {
       activeBubble = null;
       setBubble(null);
+      // 다녀오지 않았으면(줄이 안 보였거나 사용자가 옮김) 돌아올 것도 없다.
+      if (tripRef.current === null) return;
       moveTo(() => {
         setMotion("trip");
         setTripY(null);
@@ -586,30 +634,25 @@ export function YuraFloatLayer({
     if (next) fireRef.current(next);
   }, [snapshot, ready, owner]);
 
-  // ── 자리 계산 ──
+  // ── 자리 계산 ── 집 = 사용자가 놓은 자리(문서 하나 동안만, 저장 안 함) · 없으면 오른쪽 아래 구석.
   const S = layout?.size ?? YURA_SIZE_WIDE;
-  const side: YuraSide = prefs.side;
-  const bottom = layout ? (side === "left" ? layout.bottomLeft : layout.bottomRight) : 0;
-  const clampY = (y: number) => (layout ? Math.min(Math.max(y, layout.top), bottom - S) : y);
-  const homeX = layout ? (side === "left" ? layout.left : layout.right) : 0;
-  const homeY = clampY(bottom - S - prefs.lift - nudge);
+  const area = layout?.area ?? null;
+  const homePt = area ? yuraPointFromHome(area, home) : { x: 0, y: 0 };
+  const side: YuraSide = home?.side ?? "right";
+  const homeX = homePt.x;
+  const homeY = area ? Math.max(area.minY, homePt.y - nudge) : 0;
   const retreat = typing === "composer";
-  const zone = layout ? { x: Math.round((layout.left + layout.right + S) / 2), y: layout.zoneY } : { x: 0, y: 0 };
+  const zone = area && layout ? { x: Math.round((area.minX + area.maxX + S) / 2), y: layout.zoneY } : { x: 0, y: 0 };
 
-  let x = homeX;
-  let y = homeY;
-  let scale = 1;
+  // 답장 쓰는 중이면 가까운 쪽 아래 구석으로 작게, 다녀오기면 그 줄 높이, 아니면 집(`yuraRestSpot`).
+  const rest = area ? yuraRestSpot(area, home, { nudge, tripY, retreat }) : { x: 0, y: 0, scale: 1 };
+  let x = rest.x;
+  let y = rest.y;
+  let scale = rest.scale;
   if (drag) {
     // 잡기 · 자석 바뀜 때의 자리 — 그 사이 움직임은 rAF 가 style 에 직접 쓴다.
     x = drag.x;
     y = drag.y;
-  } else if (retreat) {
-    // 답장 쓰는 중 — 답장 칸 바로 위 구석으로 붙어 작아진다(머리의 버튼 · 대화 글을 가리지 않게).
-    y = bottom - S;
-    x = side === "left" ? x - S * 0.15 : x + S * 0.15;
-    scale = 0.75;
-  } else if (tripY !== null) {
-    y = clampY(tripY - S / 2);
   }
   if (vanish) {
     x = zone.x - S / 2;
@@ -647,19 +690,20 @@ export function YuraFloatLayer({
     return () => window.clearTimeout(t);
   }, [face]);
 
-  // 집에 있을 때 밑에 글자 · 배지가 있으면 살짝 위로 비켜 선다(다듬기 ③). 스크롤이 멈추거나 자리가 바뀐 뒤 한 번 본다.
-  const atHome = !drag && !retreat && tripY === null && !vanish && !hidden;
-  const homeKey = `${homeX}:${bottom - S - prefs.lift}:${S}`;
+  // 처음 자리(구석)에서만 — 밑에 글자 · 배지가 있으면 살짝 위로 비켜 선다(다듬기 ③). 사용자가 놓은 자리는 그대로 둔다.
+  // 스크롤이 멈추거나 자리가 바뀐 뒤 한 번 본다.
+  const atHome = !drag && !retreat && tripY === null && !vanish && !hidden && home === null;
+  const homeKey = `${homePt.x}:${homePt.y}:${S}`;
   useEffect(() => {
-    if (!atHome || !layout) return;
+    if (!atHome || !area) return;
     const t = window.setTimeout(() => {
-      const baseY = Math.min(Math.max(bottom - S - prefs.lift, layout.top), bottom - S);
+      const baseY = homePt.y;
       // 반 칸씩 세 번까지 올려 보고 빈 곳이 있으면 거기, 없으면 집 그대로(멀리 떠나지 않는다).
       let next = 0;
       if (coversContent({ x: homeX, y: baseY, size: S })) {
         for (const k of [0.45, 0.9, 1.35]) {
           const step = Math.round(S * k);
-          if (baseY - step < layout.top) break;
+          if (baseY - step < area.minY) break;
           if (!coversContent({ x: homeX, y: baseY - step, size: S })) {
             next = step;
             break;
@@ -673,12 +717,14 @@ export function YuraFloatLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atHome, homeKey, scrollHidden, layout]);
 
-  // 홈 화면 빠른 실행 줄이 유라 자리만큼 비켜 두게 — 보일 때만 html 에 쪽을 적는다.
-  const shown = !prefs.hidden;
+  // 홈 화면 빠른 실행 줄이 유라 자리만큼 비켜 두게 — 보이고 아래쪽에 있을 때만 html 에 쪽을 적는다.
+  // 구석 가까이(가로 · 세로 모두 유라 한 칸 안)일 때만 — 다른 곳에 놓았으면 빈 칸을 두지 않는다.
+  const nearCorner = home === null || (home.anchor === "bottom" && home.inset < S && home.lift < S);
+  const floatSide = !prefs.hidden && nearCorner ? side : null;
   useEffect(() => {
     const root = document.documentElement;
     const token = ++floatAttrToken;
-    if (shown) root.dataset.yuraFloat = side;
+    if (floatSide) root.dataset.yuraFloat = floatSide;
     else delete root.dataset.yuraFloat;
     return () => {
       // 화면 전환(셸 재마운트) 사이에 빈 칸이 흔들리지 않게 — 새 셸이 다시 적지 않았을 때만 지운다.
@@ -686,19 +732,77 @@ export function YuraFloatLayer({
         if (floatAttrToken === token) delete root.dataset.yuraFloat;
       }, 400);
     };
-  }, [shown, side]);
+  }, [floatSide]);
 
-  if (!layout) return null;
+  // 말풍선 크기 — 그린 뒤 재서(칠하기 전) 유라 둘레 자리를 고른다. 재기 전 한 번은 안 보이게.
+  const bubbleShown = Boolean(bubble && !hidden && !drag && !panelOpen && typing === "none");
+  const bubbleKey = bubble ? `${bubble.id}:${layout?.vw ?? 0}` : "";
+  useLayoutEffect(() => {
+    const el = bubbleRef.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    setBubbleBox((cur) => (cur && cur.key === bubbleKey && cur.w === w && cur.h === h ? cur : { key: bubbleKey, w, h }));
+  }, [bubbleKey, bubbleShown]);
 
-  // ── 끌기 ──
-  const toSideHome = (px: number, py: number, vx: number, vy: number) => {
-    const projX = px + S / 2 + vx * 200;
-    const nextSide: YuraSide = projX < (layout.left + layout.right + S) / 2 ? "left" : "right";
-    const b = nextSide === "left" ? layout.bottomLeft : layout.bottomRight;
-    const targetY = Math.min(Math.max(py + vy * 160, layout.top), b - S);
-    setMotion("fling");
+  if (!layout || !area) return null;
+
+  // ── 끌기 ── 놓은 자리에 그대로(칸 밖으로 걸쳤으면 짧게 안으로). 던지기 · 옆 붙기 없음.
+  const dropAt = (px: number, py: number) => {
+    const next = yuraHomeFromPoint(area, { x: px, y: py });
+    const to = yuraPointFromHome(area, next);
+    // 칸 안에 놓았으면 움직일 게 없다 — transitionend 가 안 오니 바로 「집」.
+    const still = Math.round(to.x) === Math.round(px) && Math.round(to.y) === Math.round(py);
+    const apply = () => {
+      // 놓은 자리가 이긴다 — 다녀오기 중이었어도 줄 높이로 다시 끌려가지 않게(말풍선은 새 자리 기준으로 다시 붙는다).
+      setTripY(null);
+      setNudge(0);
+      setYuraHome(homeOwner, next);
+    };
+    if (reduced && !still) {
+      // 움직임 줄이기 — 칸 안으로 날지 않고 사라졌다 나타나기.
+      moveTo(() => {
+        setMotion("home");
+        apply();
+      });
+      return;
+    }
+    setMotion(reduced || still ? "home" : "settle");
+    apply();
+  };
+
+  const goHome = (next: typeof home) => {
+    setPanelOpen(false);
+    moveTo(() => {
+      setMotion("home");
+      setTripY(null);
+      setNudge(0);
+      setYuraHome(homeOwner, next);
+    });
+  };
+
+  // 화살표 키로 옮기기(끌기 대신) — 16px, Shift 면 64px. 칸 안으로.
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    // 끈 뒤 click 이 안 온 경우 — 다음 키 입력(Enter · Space)이 먹히지 않게.
+    suppressClick.current = false;
+    const unit = event.shiftKey ? 64 : 16;
+    const step: Record<string, [number, number]> = {
+      ArrowLeft: [-unit, 0],
+      ArrowRight: [unit, 0],
+      ArrowUp: [0, -unit],
+      ArrowDown: [0, unit],
+    };
+    const d = step[event.key];
+    if (!d || drag || event.altKey || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    setPanelOpen(false);
+    const next = stepYuraHome(area, yuraHomeFromPoint(area, { x: homeX, y: homeY }), d[0], d[1]);
+    // 키 이동은 자주 누르는 조작이라 움직임 없이 바로(움직임 줄이기와 상관없이) — 다음 프레임에 「집」으로 되돌린다.
+    setMotion("none");
+    later(() => setMotion("home"), 32);
+    setTripY(null);
     setNudge(0);
-    setYuraFloatPrefs({ side: nextSide, lift: Math.round(b - S - targetY) });
+    setYuraHome(homeOwner, next);
   };
 
   // 끄는 동안 — 상태를 거치지 않고 한 프레임에 한 번 style 에 직접.
@@ -737,7 +841,10 @@ export function YuraFloatLayer({
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return;
+    // 두 번째 손가락 · 이미 누르는 중이면 무시 — 끄는 도중 다른 손가락이 끼어들지 않게.
+    if (press.current || !event.isPrimary || event.button !== 0) return;
+    // 끈 뒤 브라우저가 click 을 안 보내는 경우가 있어(마우스) — 막기 표시는 다음 누름에서 늘 푼다.
+    suppressClick.current = false;
     const touch = event.pointerType !== "mouse";
     event.currentTarget.setPointerCapture(event.pointerId);
     const p = { id: event.pointerId, x: event.clientX, y: event.clientY, touch, timer: null as number | null, moved: false };
@@ -764,7 +871,8 @@ export function YuraFloatLayer({
         }
         return;
       }
-      if (dist > YURA_MOTION.mouseDragPx) grab(event.clientX, event.clientY, event.timeStamp);
+      // 누른 점 기준으로 잡아야 커서와 유라 사이가 벌어지지 않는다.
+      if (dist > YURA_MOTION.mouseDragPx) grab(p.x, p.y, event.timeStamp);
       return;
     }
     const now = event.timeStamp;
@@ -774,12 +882,13 @@ export function YuraFloatLayer({
     const dt = Math.max(16, now - first.t);
     const vx = (event.clientX - first.x) / dt;
     const vy = (event.clientY - first.y) / dt;
-    const speed = Math.min(Math.hypot(vx, vy), 2.5);
+    // 움직임 줄이기 — 늘어나기 · 기울기 없이 자리만.
+    const speed = reduced ? 0 : Math.min(Math.hypot(vx, vy), 2.5);
     const stretch = Math.min(speed * 0.08, 0.16);
     const nx = event.clientX - drag.ox;
     const ny = event.clientY - drag.oy;
-    const magnet = Math.hypot(nx + S / 2 - zone.x, ny + S / 2 - zone.y) < Math.max(64, S);
     const wasMagnet = live.current?.magnet ?? false;
+    const magnet = inYuraHideZone({ x: event.clientX, y: event.clientY }, zone, wasMagnet);
     live.current = {
       x: nx,
       y: ny,
@@ -787,7 +896,7 @@ export function YuraFloatLayer({
       sx: 1 + stretch,
       sy: 1 - stretch * 0.7,
       rot: speed > 0.05 ? (Math.atan2(vy, vx) * 180) / Math.PI : 0,
-      dx: Math.max(-6, Math.min(6, -vx * 6)),
+      dx: reduced ? 0 : Math.max(-6, Math.min(6, -vx * 6)),
     };
     if (magnet !== wasMagnet) {
       if (magnet) haptic("light");
@@ -813,14 +922,15 @@ export function YuraFloatLayer({
       return;
     }
     suppressClick.current = true;
-    const now = event.timeStamp;
-    const first = samples.current.find((s) => now - s.t < 100) ?? samples.current[0];
-    const dt = Math.max(16, now - (first?.t ?? now));
-    const vx = cancelled || !first ? 0 : (event.clientX - first.x) / dt;
-    const vy = cancelled || !first ? 0 : (event.clientY - first.y) / dt;
     const last = live.current ?? { x: drag.x, y: drag.y, magnet: drag.magnet };
     live.current = null;
     resetBody();
+    if (last.magnet && !cancelled && reduced) {
+      // 움직임 줄이기 — 작아지며 빨려 들지 않고 그 자리에서 옅게 사라진다.
+      setDrag(null);
+      hideToday();
+      return;
+    }
     if (last.magnet && !cancelled) {
       setVanish(true);
       setDrag(null);
@@ -831,7 +941,7 @@ export function YuraFloatLayer({
       return;
     }
     setDrag(null);
-    toSideHome(last.x, last.y, vx, vy);
+    dropAt(last.x, last.y);
   };
 
   const onClick = () => {
@@ -846,7 +956,10 @@ export function YuraFloatLayer({
 
   const awaiting = snapshot.awaiting;
   const sentence = awaiting && awaiting > 0 ? fill(f.headBusy, { n: awaiting }) : f.headQuiet;
-  const bubbleRight = x > layout.vw / 2;
+  const bubbleMeasured = bubbleBox !== null && bubbleBox.key === bubbleKey;
+  const bubbleAt = bubbleMeasured
+    ? placeNearYura({ x, y, size: S }, bubbleBox, { vw: layout.vw, vh: layout.vh })
+    : null;
 
   const layer = (
     <div data-yura-own="" className="yf-layer" data-surface={surface} style={yuraMotionVars()}>
@@ -895,7 +1008,9 @@ export function YuraFloatLayer({
           onPointerMove={onPointerMove}
           onPointerUp={(e) => endPress(e, false)}
           onPointerCancel={(e) => endPress(e, true)}
+          onLostPointerCapture={(e) => endPress(e, true)}
           onClick={onClick}
+          onKeyDown={onKeyDown}
           onContextMenu={(e) => e.preventDefault()}
         >
           <span className="yf__float">
@@ -905,14 +1020,28 @@ export function YuraFloatLayer({
           </span>
         </button>
         <span id="yf-hint" className="yf-sr">
-          {surface === "admin" ? f.dragHintMouse : f.dragHint}
+          {`${surface === "admin" ? f.dragHintMouse : f.dragHint} ${f.keyHint}`}
         </span>
 
-        {bubble && !hidden && !drag && !panelOpen && typing === "none" ? (
+        {bubble && bubbleShown ? (
           <Link
+            ref={bubbleRef}
             href={bubble.conversationId ? convHref(bubble.conversationId) : messagesHref}
             className="yf-bubble"
-            data-side={bubbleRight ? "right" : "left"}
+            data-v={bubbleAt?.vertical ?? "above"}
+            data-measuring={bubbleAt ? undefined : ""}
+            style={
+              bubbleAt
+                ? ({
+                    // .yf 안 좌표 — 유라가 다녀오기로 움직여도 같이 따라간다.
+                    left: bubbleAt.left - x,
+                    top: bubbleAt.top - y,
+                    "--yf-tail": `${bubbleAt.tailX}px`,
+                    "--yf-tail-y": `${bubbleAt.tailY}px`,
+                    transformOrigin: bubbleOrigin(bubbleAt),
+                  } as CSSProperties)
+                : undefined
+            }
             onClick={() => setBubble(null)}
           >
             {bubbleText(bubble, gm)}
@@ -949,6 +1078,10 @@ export function YuraFloatLayer({
       manage={snapshot.manage && surface === "admin"}
       sentence={sentence}
       messagesHref={messagesHref}
+      atCorner={home === null || isSameYuraSpot(area, home, null)}
+      atLeftCorner={isSameYuraSpot(area, home, YURA_HOME_BOTTOM_LEFT)}
+      onResetHome={() => goHome(null)}
+      onLeftCorner={() => goHome(YURA_HOME_BOTTOM_LEFT)}
       onHideToday={() => {
         setPanelOpen(false);
         hideToday();
@@ -1014,12 +1147,32 @@ function FloatPopover({
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
-  const right = anchor.x > window.innerWidth / 2;
+  // 판 원래 높이 — 칠하기 전에 재서 자리를 고르고(위/아래에 다 안 들어가면 유라 옆으로), 내용이 바뀌면 다시 잰다.
+  const [natural, setNatural] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setNatural(el.scrollHeight);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    Array.from(el.children).forEach((child) => ro.observe(child));
+    const mo = new MutationObserver(read);
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, []);
+  const vw = window.innerWidth;
+  // 판은 760 까지만 — 자리도 그 높이로 골라야 위쪽에 틈이 생기지 않는다.
+  const at = placeYuraPanel(anchor, { w: 360, h: Math.min(natural, 760) }, { vw, vh: window.innerHeight, margin: 12, gap: 10 });
   const style: CSSProperties = {
-    bottom: Math.max(12, window.innerHeight - anchor.y + 10 - Math.round(anchor.size * 0.12)), // 상자 위 여백 12% 만큼 붙인다
-    ...(right ? { right: Math.max(12, window.innerWidth - anchor.x - anchor.size) } : { left: Math.max(12, anchor.x) }),
-    maxHeight: Math.min(760, anchor.y - 16),
-    transformOrigin: right ? "bottom right" : "bottom left",
+    left: at.left,
+    top: at.top,
+    width: Math.min(360, vw - 24),
+    maxHeight: Math.min(760, at.maxHeight),
+    transformOrigin: at.origin,
     ...yuraMotionVars(),
   };
   return createPortal(
@@ -1088,6 +1241,10 @@ function FloatPanelBody({
   manage,
   sentence,
   messagesHref,
+  atCorner,
+  atLeftCorner,
+  onResetHome,
+  onLeftCorner,
   onHideToday,
 }: {
   copy: YuraCopy;
@@ -1095,6 +1252,12 @@ function FloatPanelBody({
   manage: boolean;
   sentence: string;
   messagesHref: string;
+  /** 처음 자리(오른쪽 아래)에 있나 — 아닐 때만 「처음 자리로」. */
+  atCorner: boolean;
+  /** 이미 왼쪽 아래인가 — 아닐 때만 「왼쪽 아래로」. */
+  atLeftCorner: boolean;
+  onResetHome: () => void;
+  onLeftCorner: () => void;
   onHideToday: () => void;
 }) {
   const f = copy.float;
@@ -1157,21 +1320,21 @@ function FloatPanelBody({
           />
           <p className="yfp-hint">{freqHint[prefs.freq]}</p>
         </div>
-        <div className="yfp-set">
-          <span className="yfp-set__lbl">{f.sideTitle}</span>
-          <Seg
-            label={f.sideTitle}
-            value={prefs.side}
-            onChange={(side) => setYuraFloatPrefs({ side, lift: 0 })}
-            options={[
-              { value: "left", label: f.sideLeft },
-              { value: "right", label: f.sideRight },
-            ]}
-          />
+        <div className="yfp-acts">
+          {atCorner ? null : (
+            <button type="button" className="yfp-hide" onClick={onResetHome}>
+              {f.resetSpot}
+            </button>
+          )}
+          {atLeftCorner ? null : (
+            <button type="button" className="yfp-hide" onClick={onLeftCorner}>
+              {f.toLeftCorner}
+            </button>
+          )}
+          <button type="button" className="yfp-hide" onClick={onHideToday}>
+            {f.hideToday}
+          </button>
         </div>
-        <button type="button" className="yfp-hide" onClick={onHideToday}>
-          {f.hideToday}
-        </button>
       </section>
     </>
   );

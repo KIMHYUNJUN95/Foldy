@@ -23,10 +23,10 @@
     transform var(--yf-trip) var(--yf-ease),
     opacity 200ms ease;
 }
-/* 놓을 때 — 속도대로 날아가 벽에 붙으며 살짝 튕김 */
-.yf[data-motion="fling"] {
+/* 놓을 때 — 놓은 자리 그대로, 화면 밖으로 걸쳤으면 짧게 안으로(던지기 없음) */
+.yf[data-motion="settle"] {
   transition:
-    transform var(--yf-fling) var(--yf-spring),
+    transform var(--yf-settle) var(--yf-ease),
     opacity 200ms ease;
 }
 .yf[data-motion="drag"],
@@ -119,13 +119,12 @@
   }
 }
 
-/* 말풍선 — 흰 카드 · 그림자만, 화면 안쪽으로 */
+/* 말풍선 — 흰 카드 · 그림자만. 자리(left/top · 꼬리 --yf-tail · transform-origin)는 placeNearYura 가 유라 자리로 정한다. */
 .yf-bubble {
   position: absolute;
-  /* 상자 위 여백(12%)을 빼서 젤리 머리 바로 위에 뜬다 */
-  bottom: calc(100% - var(--yf-s, 48px) * 0.12 + 6px);
+  display: block;
   width: max-content;
-  max-width: min(260px, calc(100vw - 96px));
+  max-width: min(260px, calc(100vw - 16px));
   padding: 10px 14px;
   border-radius: 16px;
   background: var(--surface, #fff);
@@ -138,17 +137,40 @@
     0 1px 2px rgb(22 20 31 / 0.06),
     0 10px 28px rgb(22 20 31 / 0.14);
   text-decoration: none;
-  animation: yfBubbleIn 260ms var(--yf-ease) both;
+  animation: yfBubbleIn var(--yf-bubble-in) var(--yf-ease) both;
 }
-.yf-bubble[data-side="right"] {
-  right: calc(var(--yf-s, 48px) * 0.15); /* 젤리 가장자리에 맞춘다(상자 여백 15% 안쪽) */
-  transform-origin: calc(100% - 20px) 100%;
-  border-bottom-right-radius: 6px;
+.yf-bubble[data-measuring] {
+  visibility: hidden;
+  animation: none;
 }
-.yf-bubble[data-side="left"] {
-  left: calc(var(--yf-s, 48px) * 0.15);
-  transform-origin: 20px 100%;
-  border-bottom-left-radius: 6px;
+/* 꼬리 — 유라 가운데를 가리킨다 */
+.yf-bubble::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--yf-tail, 50%) - 6px);
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.yf-bubble[data-v="above"]::after {
+  bottom: -5px;
+}
+.yf-bubble[data-v="below"]::after {
+  top: -5px;
+}
+/* 위아래에 다 안 들어가 옆에 둘 때 — 꼬리는 옆에서 유라 가운데 높이를 가리킨다 */
+.yf-bubble[data-v="left"]::after,
+.yf-bubble[data-v="right"]::after {
+  top: calc(var(--yf-tail-y, 50%) - 6px);
+}
+.yf-bubble[data-v="left"]::after {
+  left: auto;
+  right: -5px;
+}
+.yf-bubble[data-v="right"]::after {
+  left: -5px;
 }
 .yf-bubble:focus-visible {
   outline: 2px solid var(--primary);
@@ -157,7 +179,7 @@
 @keyframes yfBubbleIn {
   from {
     opacity: 0;
-    transform: scale(0.9);
+    transform: scale(0.95);
   }
 }
 
@@ -415,8 +437,13 @@
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-.yfp-hide {
+.yfp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
   margin-top: 6px;
+}
+.yfp-hide {
   min-height: 44px;
   padding: 0 4px;
   border: 0;
@@ -447,9 +474,18 @@
   .yf-zone__dot {
     transition: none;
   }
-  .yf-bubble,
   .yf-toast,
   .yfp--pop {
     animation: none;
+  }
+  /* 움직임 줄이기 — 말풍선은 커지지 않고 옅게만 나타난다 */
+  .yf-bubble {
+    animation-name: yfFadeIn;
+  }
+}
+
+@keyframes yfFadeIn {
+  from {
+    opacity: 0;
   }
 }

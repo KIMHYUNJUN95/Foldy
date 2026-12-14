@@ -1,6 +1,7 @@
 -- AI 손님 메시지 묶음 B — 옛 guest_messages.origin 채우기(운영 절차, docs/engineering/07 「AI 묶음 B origin 채우기」).
 --
 -- 0. 먼저 권한 시험(한 번): `begin; set local session_replication_role = replica; rollback;`
+--    (2026-12-14 운영 실측: 대시보드 postgres 역할은 이 권한이 없어 「대안」을 썼다 — 1만 줄은 upstream timeout, 2천 줄씩 됨)
 --    오류 없이 끝나면 아래 「기본」, 권한 오류(42501)면 맨 아래 「대안」을 쓴다.
 --
 -- 마이그레이션 202612260101 적용 뒤, SQL 편집기에서 이 블록을 「UPDATE 0」이 나올 때까지 되풀이한다(한 번에 1만 줄).

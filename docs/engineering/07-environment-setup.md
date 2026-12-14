@@ -1340,7 +1340,14 @@ order by a.created_at desc;
   로컬도 같은 상태로 둔다). 되돌리기 = 고용 형태 함수 0101 정의 · 인덱스 지움 · organizations authenticated UPDATE 다시 줌.
   로컬에서 되돌리기(`false | true | 0`) → 다시 적용(`false | false | 1`) 확인(2026-12-14).
 
-### AI 손님 메시지 묶음 B — `202612260101` ~ `0103` (2026-12-14, 커밋 전 · 로컬만 적용 · 운영 미적용)
+### AI 손님 메시지 묶음 B — `202612260101` ~ `0103` (2026-12-14 운영 반영 끝)
+
+- **운영 반영 결과(2026-12-14, 대시보드 SQL 편집기)**: `0101` → `0102` → `0103` → 적용 뒤 네 문장 → origin 채우기 차례로 끝, 읽기 전용 확인 —
+  표 13개 RLS 켜짐 · anon 읽기 없음 · 기계 표 4개 authenticated 권한 없음 · 제약 4개 모두 `convalidated = t` · `guest_messages_ai_run_idx` valid ·
+  채울 줄 0(손님 50,071 · 직원 1,304 · 시스템 1,233 · null 80,813 = 큐 없는 host) · 채운 옛 줄 `updated_at` 바뀜 0 · 트리거 5개 모두 켜짐.
+  - `0102` 실행 때 대시보드 「Potential issues」 창(파괴 · RLS 없는 표)은 「Run without RLS」 — 파일이 고리로 RLS 를 켜고, 파괴 경고는 없는 객체의 `drop … if exists` 뿐.
+  - **운영에선 기본 채우기를 못 쓴다**: 대시보드 `postgres` 역할은 `session_replication_role` 을 바꿀 수 없다(`has_parameter_privilege` false) → 「대안」으로 했다.
+  - **한 번 2천 줄**: 1만 줄은 대시보드 `upstream timeout`(본문 trigram GIN 색인 갱신이 느림 — 거래째 되돌려져 바뀐 것 없음), 1천 줄 2~10초, 2천 줄로 약 26번.
 
 - 파일: `0101` 출처 칸(`guest_messages.origin` · `ai_run_id`, outbox kind `ai`, 대화 끄기 칸, 출처 트리거) · `0102` 새 표 13개 · RLS · `ai_org_set_paused` ·
   시험 세트 회사 확인 트리거 · `0103` `guest_reply_candidates` → `knowledge_candidates` 복사(운영 0줄 — 2026-12-14 리드 확인).

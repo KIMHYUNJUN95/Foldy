@@ -17,6 +17,7 @@ import { checkAddExtraRoom } from "@/lib/cleaning-assign/extra-room";
 import { canHoldRoom, canSwapPerson, applyHoldSteps, holdRemovedUserIds, holdUpsertRow, personHasRoomRecord, releaseHoldSteps, restoreIdsAfterRelease, suggestionsInProperties } from "@/lib/cleaning-assign/room-rules";
 import { loadAssignDayRooms, loadDaySessionRows, MAX_DEFER_DAYS } from "@/lib/cleaning-assign/rooms";
 import { writeSettingLog } from "@/lib/cleaning-assign/setting-log-server";
+import { scheduleCleaningAssignmentChanged, type CleaningAssignmentChange } from "@/lib/notifications/sources/cleaning";
 import { FLAG_THRESHOLD_OPTIONS, isAssignRuleKey, normalizeAssignRules, TRAINEE_CHECK_STEP, type AssignRule } from "@/lib/cleaning-assign/rules";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { activityRoomsList } from "@/lib/activity-log-model";
@@ -123,10 +124,35 @@ async function reassignRoomsBody(input: { date: string; moves: RoomMove[] }): Pr
     })),
     metadata: { date: input.date, rooms: activityRoomsList(movedRooms), count: moves.length },
   });
+  scheduleCleaningAssignmentChanged(reassignNotices(organizationId, session.user.id, input.date, moves, roomBy));
   // 옮기기는 이미 저장됐다(트랜잭션) — 화면을 새로 읽게 하고 실패를 알린다.
   await changed(session.organization.id);
   if (applied.includes(false)) return { ok: false, reason: "error" };
   return { moved: Number(result.data ?? moves.length), ok: true };
+}
+
+/** 옮긴 방 → 사람마다 알림 하나 — 받은 방이 있으면 「나에게 옮겨짐」, 빠지기만 했으면 「다른 사람에게 옮겨짐」. */
+function reassignNotices(
+  organizationId: string,
+  actorUserId: string,
+  date: string,
+  moves: readonly RoomMove[],
+  roomBy: ReadonlyMap<string, { propertyName: string; roomLabel: string }>,
+): CleaningAssignmentChange[] {
+  const roomsOf = (pick: (m: RoomMove) => string, userId: string) =>
+    moves
+      .filter((m) => pick(m) === userId)
+      .flatMap((m) => {
+        const room = roomBy.get(m.roomKey);
+        return room ? [{ propertyName: room.propertyName, roomLabel: room.roomLabel }] : [];
+      });
+  const users = [...new Set(moves.flatMap((m) => [m.toUserId, m.fromUserId]))];
+  return users.map((userId) => {
+    const incoming = roomsOf((m) => m.toUserId, userId);
+    return incoming.length > 0
+      ? { organizationId, actorUserId, userId, kind: "reassigned_in" as const, workDate: date, rooms: incoming }
+      : { organizationId, actorUserId, userId, kind: "reassigned_out" as const, workDate: date, rooms: roomsOf((m) => m.fromUserId, userId) };
+  });
 }
 
 /**

@@ -124,7 +124,7 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "recoverStuckJobs", count: 1, verdict: "플랫폼", area: "캘린더", reason: "Beds24 계정 단위 처리 — 조직 id 를 받으면 그 조직만, 없으면 전체(전역 가격 작업 워커) · 0-C 에서 연결 → 조직 · 조건부 .eq(organization_id)" },
   { file: "src/lib/beds24/price-job-worker.ts", table: "beds24_price_jobs", fn: "runNextPriceJobInScope", count: 5, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/price-job-worker.ts", table: "room_daily_rates", fn: "patchLocalRates", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
-  { file: "src/lib/beds24/process-webhook-booking.ts", table: "properties", fn: "processBeds24WebhookBooking", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
+  { file: "src/lib/beds24/process-webhook-booking.ts", table: "properties", fn: "storeBeds24WebhookBooking", count: 1, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/process-webhook-booking.ts", table: "reservations", fn: "deleteStaleRowsForSameBooking", count: 2, verdict: "연결 단위", area: "예약", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/property-rates-state.ts", table: "beds24_deferred_refreshes", fn: "readMissedContext", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/property-rates-state.ts", table: "beds24_property_rates_state", fn: "listNetCandidates", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },

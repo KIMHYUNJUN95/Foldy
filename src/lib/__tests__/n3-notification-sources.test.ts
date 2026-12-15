@@ -241,6 +241,12 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "integration.review_sync_failed": { eventKey: "integration.review_sync_failed", dayKey: "2026-12-15", ageDays: 3 },
   "guest_message.new": { eventKey: "guest_message.new", conversationId: "c" },
   "guest_message.stalled": { eventKey: "guest_message.stalled", conversationId: "c", minutes: 10 },
+  "checkin.device_offline": { eventKey: "checkin.device_offline", deviceId: "d", deviceName: "Lobby", buildingName: "Harbor A", lastSeenAt: "2026-12-15T01:00:00Z" },
+  "reservation.same_day_new": { eventKey: "reservation.same_day_new", reservationId: "r", buildingName: "Harbor A", roomLabel: "201", checkInDate: "2026-12-15" },
+  "reservation.same_day_cancel": { eventKey: "reservation.same_day_cancel", reservationId: "r", buildingName: "Harbor A", roomLabel: "201", checkInDate: "2026-12-15" },
+  "reservation.checkin_date_changed": { eventKey: "reservation.checkin_date_changed", reservationId: "r", buildingName: "Harbor A", roomLabel: "201", fromDate: "2026-12-15", toDate: "2026-12-16" },
+  "cleaning.assignment_changed": { eventKey: "cleaning.assignment_changed", kind: "assigned", workDate: "2026-12-15", buildingName: "Harbor A", roomLabel: "201", roomCount: 2 },
+  "cleaning.overdue": { eventKey: "cleaning.overdue", dayKey: "2026-12-15", roomCount: 3, buildingName: "Harbor A", roomLabel: "201" },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

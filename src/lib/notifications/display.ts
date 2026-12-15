@@ -460,6 +460,12 @@ export function notificationTypeLabel(type: NotificationType, locale: Locale) {
       return copy.events.sAccess;
     case "guest_message_activity":
       return copy.events.sGuestMessage;
+    case "checkin_device_activity":
+      return copy.events.sDevice;
+    case "reservation_activity":
+      return copy.events.sReservation;
+    case "cleaning_activity":
+      return copy.events.sCleaning;
     case "notification_summary":
       return copy.events.sSummary;
     default:

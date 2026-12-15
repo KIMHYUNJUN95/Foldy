@@ -60,6 +60,12 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "guest_message.new": "work",
   "guest_message.stalled": "work",
   "guest_message.ai_handoff": "work",
+  "checkin.device_offline": "work",
+  "reservation.same_day_new": "work",
+  "reservation.same_day_cancel": "work",
+  "reservation.checkin_date_changed": "work",
+  "cleaning.assignment_changed": "work",
+  "cleaning.overdue": "work",
   "summary.morning": "work",
 };
 
@@ -258,6 +264,75 @@ export function eventNotificationText(
         icon: "comment",
         source: c.sGuestMessage,
         event: payload.eventKey,
+      });
+    }
+    case "checkin.device_offline": {
+      const place = placeOf(payload.buildingName);
+      return base({
+        title: c.deviceOfflineTitle,
+        object: join(fill(c.deviceOfflineBody, { device: payload.deviceName }), place),
+        icon: "flag",
+        source: c.sDevice,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "reservation.same_day_new":
+    case "reservation.same_day_cancel": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: payload.eventKey === "reservation.same_day_new" ? c.reservationSameDayNewTitle : c.reservationSameDayCancelTitle,
+        object: join(place, dateLabel(payload.checkInDate, locale)),
+        icon: payload.eventKey === "reservation.same_day_new" ? "bell" : "flag",
+        source: c.sReservation,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "reservation.checkin_date_changed": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: c.reservationCheckinChangedTitle,
+        object: join(
+          place,
+          fill(c.reservationCheckinChangedBody, { from: dateLabel(payload.fromDate, locale), to: dateLabel(payload.toDate, locale) }),
+        ),
+        icon: "clock",
+        source: c.sReservation,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "cleaning.assignment_changed": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      const rooms = payload.roomCount > 1 ? fill(c.cleaningRoomsMore, { place, n: payload.roomCount - 1 }) : place;
+      const titles = {
+        assigned: c.cleaningAssignedTitle,
+        unassigned: c.cleaningUnassignedTitle,
+        reassigned_in: c.cleaningReassignedInTitle,
+        reassigned_out: c.cleaningReassignedOutTitle,
+        day_cancelled: c.cleaningDayCancelledTitle,
+        cancel_rejected: c.cleaningCancelRejectedTitle,
+        room_cancelled: c.cleaningRoomCancelledTitle,
+      } as const;
+      return base({
+        title: titles[payload.kind],
+        object: join(rooms, dateLabel(payload.workDate, locale)),
+        icon: payload.kind === "assigned" || payload.kind === "reassigned_in" ? "bell" : "flag",
+        source: c.sCleaning,
+        event: `${payload.eventKey}:${payload.kind}`,
+        locationLabel: place,
+      });
+    }
+    case "cleaning.overdue": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: c.cleaningOverdueTitle,
+        object: join(fill(c.cleaningOverdueBody, { n: Math.max(1, payload.roomCount) }), place),
+        icon: "clock",
+        source: c.sCleaning,
+        event: payload.eventKey,
+        locationLabel: place,
       });
     }
     case "summary.morning": {

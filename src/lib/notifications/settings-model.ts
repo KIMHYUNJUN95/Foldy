@@ -49,7 +49,6 @@ export type EventSource = FeatureKey | "self_checkin" | "guest_ai" | "pending";
 
 const SOURCE: Readonly<Record<string, EventSource>> = {
   "guest_message.ai_handoff": "guest_ai",
-  "cleaning.overdue": "pending",
   "daily_report.slack_result": "work_report",
   "suggestion.activity": "suggestions",
   "project.invited": "tasks",
@@ -158,6 +157,7 @@ export const DEFAULT_REFERENCE_TIMES: Readonly<Record<string, string>> = {
   "task.due_soon": "08:00",
   "residence_card.expiring": "08:00",
   "summary.morning": "08:00",
+  "cleaning.overdue": "16:00",
 };
 
 // ── 누가 받나요 ──────────────────────────────────────────────────────────

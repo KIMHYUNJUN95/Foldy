@@ -80,6 +80,19 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
       const handoffId = id("handoffId");
       return handoffId ? `/admin/handoffs?handoff=${handoffId}` : "/admin/handoffs";
     }
+    case "checkin.device_offline":
+      return "/admin/checkin/devices";
+    case "reservation.same_day_new":
+    case "reservation.same_day_cancel":
+    case "reservation.checkin_date_changed":
+      return "/admin/calendar";
+    case "cleaning.assignment_changed":
+    case "cleaning.overdue": {
+      const day = typeof record.workDate === "string" ? record.workDate : record.dayKey;
+      return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+        ? `/admin/cleaning-assign?date=${day}`
+        : "/admin/cleaning-assign";
+    }
     case "leave.decided":
     case "staff_document.reviewed":
       return null;

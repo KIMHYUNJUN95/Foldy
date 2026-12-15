@@ -16,6 +16,7 @@ import {
 } from "@/lib/beds24/calendar-client";
 import { resolveReservationStatusFromBeds24Record } from "@/lib/beds24/reservation-status";
 import { opsReservationKind } from "@/lib/ops-reservation-kind";
+import { scheduleReservationNotice } from "@/lib/notifications/sources/reservations";
 import { processBeds24WebhookBooking } from "@/lib/beds24/process-webhook-booking";
 import {
   acquireBeds24Lock,
@@ -1190,6 +1191,7 @@ async function submitManualBookingInScope(args: {
       }
       const saved = await processBeds24WebhookBooking({
         organizationIdDefault: session.organization.id,
+        notificationActorUserId: session.user.id,
         payload,
         supabase,
       });
@@ -1582,6 +1584,7 @@ async function submitReservationEditInScope(args: {
         notApplied = diffBookingReadback(updatePayload, fetched.booking);
         const saved = await processBeds24WebhookBooking({
           organizationIdDefault: session.organization.id,
+          notificationActorUserId: session.user.id,
           payload: fetched.booking,
           supabase,
         });
@@ -2069,7 +2072,7 @@ async function submitReservationMoveInScope(args: {
       const fetched = await fetchBeds24BookingById(bookingId, { timeoutMs: MOVE_READ_TIMEOUT_MS });
       if (!("skipped" in fetched) && fetched.ok) {
         notApplied = diffMoveReadback(payload, fetched.booking);
-        const saved = await processBeds24WebhookBooking({ organizationIdDefault: session.organization.id, payload: fetched.booking, supabase });
+        const saved = await processBeds24WebhookBooking({ organizationIdDefault: session.organization.id, notificationActorUserId: session.user.id, payload: fetched.booking, supabase });
         if (saved.ok) stale = false;
         else console.error("[ops/reservation-move] local upsert skipped", { bookingId, result: saved });
       }
@@ -2210,7 +2213,7 @@ async function submitReservationCancelInScope(args: {
     }
     if (readback && resolveReservationStatusFromBeds24Record(readback) !== "cancelled") {
       console.error("[ops/reservation-cancel] Beds24 readback is not cancelled", { bookingId });
-      await processBeds24WebhookBooking({ organizationIdDefault: session.organization.id, payload: readback, supabase });
+      await processBeds24WebhookBooking({ organizationIdDefault: session.organization.id, notificationActorUserId: session.user.id, payload: readback, supabase });
       revalidateOpsCalendars();
       return { error: "not_applied", ok: false };
     }
@@ -2220,6 +2223,17 @@ async function submitReservationCancelInScope(args: {
       .eq("organization_id", session.organization.id)
       .eq("id", row.id);
     if (marked.error) console.error("[ops/reservation-cancel] local status update failed", { bookingId, code: marked.error.code });
+    // 우리 표를 여기서 「취소」로 바꿔 뒤따르는 웹훅은 바뀐 것이 없다 — 당일 취소 알림은 여기서 넣는다(실패면 웹훅이 넣는다).
+    else
+      scheduleReservationNotice({
+        organizationId: session.organization.id,
+        kind: "cancelled",
+        reservationId: row.id,
+        propertyName: row.property_name,
+        roomLabel: row.room_label,
+        checkInDate: row.check_in_date,
+        actorUserId: session.user.id,
+      });
     await signalBeds24Change(session.organization.id, "reservations");
 
     revalidateOpsCalendars();

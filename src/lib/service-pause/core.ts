@@ -152,6 +152,7 @@ const EXEMPT_EXACT = new Set<string>([
   "/api/notifications/daily-checks",
   "/api/notifications/dispatch",
   "/api/notifications/morning-summary",
+  "/api/notifications/push-now",
   "/api/ops/stats-tick",
   "/api/recruit/applications",
   "/api/recruit/sync",

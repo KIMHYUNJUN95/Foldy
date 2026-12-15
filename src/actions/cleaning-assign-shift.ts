@@ -8,6 +8,7 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { activityRoomsList } from "@/lib/activity-log-model";
 import { cleaningPersonNames, logCleaningActivity } from "@/lib/cleaning-activity";
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
+import { scheduleCleaningAssignmentChanged } from "@/lib/notifications/sources/cleaning";
 import {
   guardAssignAction,
   assigner,
@@ -96,6 +97,18 @@ async function cancelPersonDayBody(input: { date: string; userId: string }, opti
     changes: [{ field: "work_day", before: input.date, after: null }],
     metadata: { date: input.date, unassigned_count: freedRooms.length, ...(freedRooms.length > 0 ? { unassigned_rooms: activityRoomsList(freedRooms) } : {}) },
   });
+  scheduleCleaningAssignmentChanged([
+    {
+      organizationId,
+      actorUserId: session.user.id,
+      userId: input.userId,
+      kind: "day_cancelled",
+      workDate: input.date,
+      rooms: (assignments.data ?? [])
+        .filter((row) => removedIds.has(row.id))
+        .map((row) => ({ propertyName: row.property_name, roomLabel: row.room_label })),
+    },
+  ]);
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -131,6 +144,16 @@ async function resolveCancelRequestBody(input: { date: string; userId: string; a
     targetLabel: names.get(input.userId) ?? null,
     metadata: { date: input.date },
   });
+  scheduleCleaningAssignmentChanged([
+    {
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      userId: input.userId,
+      kind: "cancel_rejected",
+      workDate: input.date,
+      rooms: [],
+    },
+  ]);
   await changed(session.organization.id);
   return { ok: true };
 }

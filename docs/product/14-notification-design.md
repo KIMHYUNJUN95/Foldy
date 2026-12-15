@@ -98,6 +98,9 @@
 | `bug_report_activity` | 새 버그 신고가 왔어요 · 버그 신고 상태가 바뀌었어요 | ‘신고’ | 벌레 · 버그 신고 |
 | `id_document_expiring`(2026-10-23) | 재류카드 기간이 N일 남았어요 · 재류카드 기간이 지났어요 / 관리자 「OOO님 재류카드 …」 | 본인 「새 카드를 등록해 주세요」 · 관리자 「갱신 신청 여부를 확인해 주세요」 | 시계(만료는 깃발) · 재류카드 · **근태 탭** — 규칙은 docs/product/41 「만료 표시 · 만료 알림」 |
 | `checkin_staff_call` · `checkin_call_missed` · `checkin_staff_check`(2026-11-06) | 손님이 직원을 부르고 있어요 · 받지 못한 호출이 있어요 · 직원 확인이 필요한 체크인이 있어요 | 건물 이름(보는 사람 언어) | 종(직원 확인은 깃발) · 셀프 체크인 · 업무 탭. 저장된 href 는 `/admin/checkin` 이지만 **관리자 콘솔 + `checkin.view` 일 때만 이동**하고 모바일 · 권한 없는 사람은 줄을 눌러도 이동하지 않는다(`resolveCheckinNotificationLink`). 호출 알림은 그 호출이 아직 울리는 중이면 닫아 둔 받기 화면을 다시 띄운다. docs/product/46 §4 · §6 |
+| `checkin_device_activity`(2026-12-15 묶음 2) | 체크인 태블릿 연결이 끊겼어요 | 「기기 이름 · 15분 넘게 신호가 없어요」 | 셀프 체크인 · `/admin/checkin/devices` |
+| `reservation_activity`(2026-12-15 묶음 2) | 오늘 체크인하는 새 예약 · 오늘 체크인 예약이 취소됐어요 · 체크인 날짜가 바뀌었어요 | 건물 · 방(보는 사람 언어) · 날짜 바뀜은 「전 → 뒤」. 손님 이름 없음 | 예약 · `/mobile/calendar` |
+| `cleaning_activity`(2026-12-15 묶음 2) | 청소가 배정됐어요 · 배정된 청소가 빠졌어요 · 나에게/다른 사람에게 옮겨졌어요 · 청소 근무가 취소됐어요 · 취소 요청이 거절됐어요 · 아직 끝나지 않은 청소가 있어요 | 「방 외 N곳」 · 「남은 방 N곳」 | 청소 |
 | `attendance_activity` | 정정 요청이 왔어요 · 정정 요청이 승인됐어요 · 반려됐어요 · 확인이 필요한 근무가 있어요 · 아직 근무 중인가요? | 직원 이름 · 「내 근태 정정 요청」 · 「퇴근 기록을 남겨 주세요」 | 시계 · 근태 |
 | 모르는 종류 · 깨진 payload | 예전 긴 제목(`getNotificationDisplay`) | 예전 본문 | 종 |
 
@@ -487,7 +490,7 @@ One discriminated notification type `suggestion_activity` (migration `2026061600
 
 Display: `getNotificationDisplay` branches on `payload.event` for the title/body (`mobile.notifications.suggestion*`, ko/ja/en); kind label `suggestionKind`. The author edit flow (only while `submitted`) reuses the `created` / `referenced` events: it compares the recipient against the pre-edit value and the reference set against the previous set (returned by the atomic `update_staff_suggestion` function), so an unchanged recipient sends nothing and already-referenced users are not re-notified. Self-notifications are always suppressed.
 
-## Guest messages · integrations — notifications (connection bundle 1, 2026-12-15, 커밋 전 · 운영 미적용)
+## Guest messages · integrations — notifications (connection bundle 1, 2026-12-15, 운영 반영 — 9e223750, migration 202701020101)
 
 Engine path (`enqueueNotification`, catalog `src/lib/notifications/catalog.ts`). Plan: `docs/planning/24` §9 E4–E6 · P3, catalog rows `24a`.
 
@@ -502,6 +505,20 @@ Engine path (`enqueueNotification`, catalog `src/lib/notifications/catalog.ts`).
 | `platform_access.requested` | `/ops` `requestOpsAccess` RPC success | (existing) | request id | — |
 
 Company threshold: `notification_org_settings.trigger_minutes` (1–10080, only on `guest_message.stalled` · `integration.inventory_webhook_missing` rows; null = default). No settings UI yet. Companies without Beds24 or AI simply produce none of these.
+
+## Field work — notifications (connection bundle 2, 2026-12-15, 커밋 전 · 운영 미적용)
+
+Engine path, migration `202701030101_notif_bundle2.sql`. Plan `docs/planning/24` 기록 · catalog rows `24a` §3-1.
+
+| Event | Fires when | Stored type | Dedupe / incident key | Closes / recipients |
+| --- | --- | --- | --- | --- |
+| `checkin.staff_call` ★ · `checkin.staff_check` ★ | E7 (candidate A): SQL `checkin.notify_staff` still writes the in-app rows; it then calls `notification_push_now` → pg_net POST `/api/notifications/push-now` (Vault cron token, sent after commit). The route **adopts** the existing rows (`notification_adopt_row` — adds eventKey/incidentKey/osLevel, no new row) and runs dispatch once | existing `checkin_staff_call` · `checkin_staff_check` | original keys `checkin_staff_call:<call>` · `checkin_staff_check:<stay>`; incident `checkin.staff_call:<call>` · `checkin.staff_check:<stay>` | staff_call: trigger closes when the call leaves `ringing`; route re-checks before/after enqueue. staff_check: no closing source (ack · final step). Recipients = the rows `notify_staff` already chose (`checkin.call` for calls, `checkin.view` for staff check — catalog matches); escalation steps ② · ③ stay inside those recipients (incident context keeps them). If pg_net / the route fails, the dispatch route's first stage re-picks un-adopted rows from the last 5 min (`notification_push_now_pending`). The closing trigger never blocks the call status change (warning only) |
+| `checkin.device_offline` | dispatch route stage (every minute): registered device, last ping 15 min–24 h ago, not yet notified for this outage | `checkin_device_activity` | `checkin_device_offline:<device>:<last ping ms>` | device pings again (any unread offline row older than the last ping is closed per device — also covers a missed mark and a second outage) or is unregistered → unread rows read, flag cleared. `checkin.manage` ∪ `checkin.call` |
+| `reservation.same_day_new` · `same_day_cancel` · `checkin_date_changed` | after `processBeds24WebhookBooking` stores a real change (webhook · manual create/edit/move) and after manual cancel; "today" = company timezone | `reservation_activity` | `reservation_same_day_new:<id>` · `reservation_same_day_cancel:<id>` · `reservation_checkin_date_changed:<id>:<from>:<to>` | `cleaning.assign` ∪ `ops_calendar.write`, building-scoped, actor excluded, inquiries skipped; an inquiry / request that becomes confirmed counts as a new booking (same key, rings once) |
+| `cleaning.assignment_changed` | room assign · unassign · day cancel · cancel-request accept / reject · PC reassign | `cleaning_activity` | `cleaning_assignment_changed:<kind>:<date>:<room|day>:<ms>` | the assigned person only, past dates skipped |
+| `cleaning.overdue` | hourly daily-check from company reference time (default 16:00) — rooms still open per assignee | `cleaning_activity` | `cleaning_overdue:<date>:<user>` | next day key. assignee + `cleaning.assign` |
+
+Not wired yet: bulk assignment actions (suggestions · add person · month apply · release hold) and room disappearing by booking cancel (`room_cancelled` kind prepared). Attendance abnormal / missing clock-out next day were already wired via `attendance-reminders` (no code change).
 
 ## Open Questions
 

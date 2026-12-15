@@ -135,8 +135,9 @@ const RESERVATION_CAPS: readonly Capability[] = ["cleaning.assign", "ops_calenda
 export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   // ── 1순위 (24a §3-1) ──
   p1("checkin.staff_call", cap(["checkin.call"]), { locked: true, urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_call" }),
-  p1("checkin.staff_check", cap(["checkin.call"]), { urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_check" }),
-  p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"])),
+  // 받는 사람은 셀프 체크인 앱이 넣는 앱 안 줄과 같은 `checkin.view`(apps/checkin kiosk/complete) — 넘기기 ② 도 같은 사람들(묶음 2 검사).
+  p1("checkin.staff_check", cap(["checkin.view"]), { urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_check" }),
+  p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"]), { legacyType: "checkin_device_activity" }),
   p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), {
     onDutyPushOnly: true,
     actions: ["open"],
@@ -150,11 +151,11 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
     urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 },
     legacyType: "guest_message_activity",
   }),
-  p1("reservation.same_day_new", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true }),
-  p1("reservation.same_day_cancel", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true }),
-  p1("reservation.checkin_date_changed", cap(RESERVATION_CAPS), { buildingScoped: true }),
-  p1("cleaning.assignment_changed", subjectAnd(["cleaning.assign"]), { buildingScoped: true }),
-  p1("cleaning.overdue", subjectAnd(["cleaning.assign"]), { buildingScoped: true }),
+  p1("reservation.same_day_new", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true, legacyType: "reservation_activity" }),
+  p1("reservation.same_day_cancel", cap(RESERVATION_CAPS), { buildingScoped: true, slackOverlap: true, legacyType: "reservation_activity" }),
+  p1("reservation.checkin_date_changed", cap(RESERVATION_CAPS), { buildingScoped: true, legacyType: "reservation_activity" }),
+  p1("cleaning.assignment_changed", subjectAnd(["cleaning.assign"]), { buildingScoped: true, legacyType: "cleaning_activity" }),
+  p1("cleaning.overdue", subjectAnd(["cleaning.assign"]), { buildingScoped: true, legacyType: "cleaning_activity" }),
   p1("maintenance.urgent", cap(["maintenance_status_change"]), {
     legacyType: "maintenance_urgent",
     locked: true,
@@ -259,6 +260,8 @@ const INTEGRATION_STORED_KEYS = [
   "integration.review_sync_failed",
 ] as const;
 const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled"] as const;
+const RESERVATION_STORED_KEYS = ["reservation.same_day_new", "reservation.same_day_cancel", "reservation.checkin_date_changed"] as const;
+const CLEANING_STORED_KEYS = ["cleaning.assignment_changed", "cleaning.overdue"] as const;
 
 /** N3 새 종류는 여러 사건이 한 종류를 나눠 쓴다 — 엔진이 저장한 payload.eventKey 가 그 종류의 키면 그것, 아니면 기본. */
 function storedKey(payload: unknown, allowed: readonly string[], fallback: string): string {
@@ -268,7 +271,7 @@ function storedKey(payload: unknown, allowed: readonly string[], fallback: strin
 }
 
 /**
- * 지금 알림 종류(enum 16개 + N3 9개) + payload 의 하위 사건 → 새 카탈로그 키(24a §6).
+ * 지금 알림 종류(enum 16개 + N3 12개) + payload 의 하위 사건 → 새 카탈로그 키(24a §6).
  * 기존 줄 · 기존 보내는 곳이 같은 키 체계로 회사 설정 · 개인 설정을 따르게 한다.
  */
 export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknown): string | null {
@@ -334,6 +337,12 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       return "platform_access.requested";
     case "guest_message_activity":
       return storedKey(payload, GUEST_MESSAGE_STORED_KEYS, "guest_message.ai_handoff");
+    case "checkin_device_activity":
+      return "checkin.device_offline";
+    case "reservation_activity":
+      return storedKey(payload, RESERVATION_STORED_KEYS, "reservation.same_day_new");
+    case "cleaning_activity":
+      return storedKey(payload, CLEANING_STORED_KEYS, "cleaning.assignment_changed");
     default: {
       const exhaustive: never = type;
       return exhaustive;

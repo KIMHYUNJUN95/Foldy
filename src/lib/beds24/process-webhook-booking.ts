@@ -22,7 +22,12 @@ import {
   toOriginalReservationId,
 } from "@/lib/beds24/reservation-id";
 import { recoverReservationRoomLabelById } from "@/lib/beds24/reservations-backfill";
-import { resolveReservationStatusFromBeds24Record } from "@/lib/beds24/reservation-status";
+import {
+  isPendingBeds24Inquiry,
+  isPendingBeds24InquiryStatus,
+  resolveReservationStatusFromBeds24Record,
+} from "@/lib/beds24/reservation-status";
+import { scheduleReservationNotice, type ReservationNotice } from "@/lib/notifications/sources/reservations";
 import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/beds24/room-sync";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { Database } from "@/types/database";
@@ -51,6 +56,8 @@ export type WebhookBookingActivity = {
   checkOutDate: string | null;
   /** 변경(updated)일 때 저장돼 있던 값과 실제로 다른 칸만. 비어 있으면 활동을 남기지 않는다. */
   changes?: ActivityChange[];
+  /** 건물 정규 이름(프로퍼티 마스터 우선) — 당일 예약 알림의 건물 범위용. */
+  propertyName?: string | null;
 };
 
 export type ProcessWebhookBookingResult =
@@ -76,6 +83,10 @@ export type ProcessWebhookBookingResult =
       };
       /** 활동 로그용(docs/product/57) — 무엇이 바뀌었는지 · 어느 회사. 웹훅 처리기가 응답 뒤에 한 번에 남긴다. */
       activity?: WebhookBookingActivity;
+      /** 확정된 적 없는 문의 · 예약 요청이 이번 배달로 취소(거절 · 만료)됨 — 당일 취소 알림을 보내지 않는다(활동 로그는 남김). */
+      cancelledPendingInquiry?: boolean;
+      /** 문의 · 예약 요청이던 예약이 이번 배달로 확정됨 — 당일 예약 알림은 「새 예약」으로 본다(활동 로그와 별개). */
+      confirmedFromInquiry?: Pick<WebhookBookingActivity, "organizationId" | "propertyName" | "roomLabel" | "checkInDate">;
     }
   | {
       /** 저장된 것보다 오래된 배달(`modifiedTime`) — 덮어쓰지 않고 건너뛴다(`webhook-booking-guard.ts`). */
@@ -286,6 +297,7 @@ async function processCancelledWebhookBooking(params: {
         ...(linkedReservationId ? { reservationId: linkedReservationId } : {}),
         updatedRows: cancelledExisting.updatedRows + finalized.activeCleaned,
         cleanedRows: finalized.activeCleaned + finalized.staleRemoved,
+        ...(cancelledExisting.pendingInquiryOnly ? { cancelledPendingInquiry: true } : {}),
         roomSync: params.roomSync,
       },
       // 재배달(이미 취소된 행만 다시 덮음)이면 상태가 바뀌지 않았다 → 활동 줄을 또 남기지 않는다.
@@ -419,6 +431,8 @@ async function upsertReservationByBookingIdentity(params: {
         status: params.status,
       })
     : [];
+  // 문의 · 예약 요청이던 예약이 확정으로 바뀐 배달 — 당일 예약 알림에서는 「새 예약」이다(우리 상태 칸은 둘 다 confirmed 일 수 있음).
+  const wasPendingInquiry = isPendingBeds24InquiryStatus(previous?.rawStatus ?? null);
   const reservationFields = {
     property_name: params.propertyName,
     room_label: params.storedRoomLabel,
@@ -444,6 +458,7 @@ async function upsertReservationByBookingIdentity(params: {
       mode: "updated_existing" as const,
       preservedSource: existing.source,
       changes,
+      wasPendingInquiry,
     };
   }
 
@@ -467,6 +482,7 @@ async function upsertReservationByBookingIdentity(params: {
     mode: (previous ? "moved_existing" : "inserted") as "moved_existing" | "inserted",
     preservedSource: params.source,
     changes,
+    wasPendingInquiry,
   };
 }
 
@@ -549,7 +565,7 @@ export function readWebhookStayDates(payload: Beds24JsonRecord): {
   return { checkInDate, checkOutDate };
 }
 
-export async function processBeds24WebhookBooking(params: {
+type ProcessWebhookBookingParams = {
   payload: Beds24JsonRecord;
   organizationIdDefault: string | null;
   supabase: SupabaseClient<Database>;
@@ -559,7 +575,49 @@ export async function processBeds24WebhookBooking(params: {
   pinOrganization?: WebhookOrganizationPin;
   /** false = env 토큰(기본 회사 Beds24 계정)을 쓰는 단계(최소숙박 읽기)를 건너뛴다 — 다른 회사 연결 주소. 기본 true. */
   envTokenAllowed?: boolean;
-}): Promise<ProcessWebhookBookingResult> {
+  /** 수기 예약(만들기 · 고치기 · 옮기기 · 취소)을 한 사람 — 당일 예약 알림에서 본인을 뺀다. 웹훅은 비움. */
+  notificationActorUserId?: string | null;
+};
+
+/**
+ * 저장 결과 → 당일 예약 알림 재료. 실제로 바뀐 배달(`activity`)이거나 문의 · 요청이 확정된 배달(`confirmedFromInquiry` —
+ * 「새 예약」으로 본다, 키가 예약마다 하나라 두 번 울리지 않는다)일 때만. 확정된 적 없는 문의 · 요청의 취소(거절 · 만료)는
+ * `pendingInquiry` 로 표시해 알리지 않는다.
+ */
+export function reservationNoticeFromResult(
+  result: ProcessWebhookBookingResult,
+  params: Pick<ProcessWebhookBookingParams, "payload" | "notificationActorUserId">,
+): ReservationNotice | null {
+  if (!result.ok || result.mode === "skipped_stale") return null;
+  const confirmed = result.confirmedFromInquiry;
+  const activity = result.activity;
+  const source = confirmed ?? activity;
+  if (!source) return null;
+  return {
+    organizationId: source.organizationId,
+    kind: confirmed ? "created" : activity!.kind,
+    reservationId: result.reservationId,
+    propertyName: source.propertyName ?? null,
+    roomLabel: source.roomLabel,
+    checkInDate: source.checkInDate,
+    changes: confirmed ? undefined : activity!.changes,
+    pendingInquiry: isPendingBeds24Inquiry(params.payload) || result.cancelledPendingInquiry === true,
+    actorUserId: params.notificationActorUserId ?? null,
+  };
+}
+
+/**
+ * 예약 한 건 저장(웹훅 · 수기 예약 공용). 실제로 바뀐 배달이면 응답 뒤에 당일 예약 알림을 넣는다
+ * (`src/lib/notifications/sources/reservations.ts` — 당일이 아니면 아무것도 안 한다).
+ */
+export async function processBeds24WebhookBooking(params: ProcessWebhookBookingParams): Promise<ProcessWebhookBookingResult> {
+  const result = await storeBeds24WebhookBooking(params);
+  const notice = reservationNoticeFromResult(result, params);
+  if (notice) scheduleReservationNotice(notice);
+  return result;
+}
+
+async function storeBeds24WebhookBooking(params: ProcessWebhookBookingParams): Promise<ProcessWebhookBookingResult> {
   const { payload, supabase } = params;
   const sanitizedPayload = withUnverifiedMarker(sanitizeRawPayload(payload), params.unverifiedAt);
 
@@ -709,6 +767,7 @@ export async function processBeds24WebhookBooking(params: {
         kind: "cancelled",
         guestName: guestName ?? null,
         roomLabel: activityPlaceLabel(propertyName, storedRoomLabel),
+        propertyName: propertyName ?? null,
         checkInDate: checkInDate ?? null,
         checkOutDate: checkOutDate ?? null,
       },
@@ -803,6 +862,7 @@ export async function processBeds24WebhookBooking(params: {
             kind: "created",
             guestName,
             roomLabel: activityPlaceLabel(propertyName, storedRoomLabel),
+            propertyName,
             checkInDate,
             checkOutDate,
           }
@@ -812,11 +872,16 @@ export async function processBeds24WebhookBooking(params: {
               kind: "updated",
               guestName,
               roomLabel: activityPlaceLabel(propertyName, storedRoomLabel),
+              propertyName,
               checkInDate,
               checkOutDate,
               changes: upsertResult.changes,
             }
           : undefined,
+    confirmedFromInquiry:
+      upsertResult.mode !== "inserted" && upsertResult.wasPendingInquiry && !isPendingBeds24Inquiry(payload)
+        ? { organizationId, propertyName, roomLabel: activityPlaceLabel(propertyName, storedRoomLabel), checkInDate }
+        : undefined,
     roomSync: {
       propertyId: roomSync.propertyId,
       roomId: roomSync.roomId,

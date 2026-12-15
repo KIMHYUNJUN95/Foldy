@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { filterRowsOfSameBeds24Booking, toOriginalReservationId } from "@/lib/beds24/reservation-id";
+import { isPendingBeds24InquiryStatus } from "@/lib/beds24/reservation-status";
 import type { Database } from "@/types/database";
 
 export type ReservationLookupRow = {
@@ -14,15 +15,18 @@ export type ReservationLookupRow = {
   check_out_date?: string | null;
   /** `raw_payload` 의 Beds24 자기 예약번호(`bookId` → `id`). 옛 행이면 `null`. */
   bookingId: string | null;
+  /** `raw_payload.status` 원문 — 문의 · 요청이 확정으로 바뀐 순간(당일 예약 알림)을 알아본다. */
+  rawStatus?: string | null;
 };
 
-type ReservationLookupDbRow = Omit<ReservationLookupRow, "bookingId"> & {
+type ReservationLookupDbRow = Omit<ReservationLookupRow, "bookingId" | "rawStatus"> & {
+  raw_status: string | null;
   raw_book_id: string | null;
   raw_id: string | null;
 };
 
 const LOOKUP_SELECT =
-  "id, source, source_reservation_id, status, room_label, guest_name, check_in_date, check_out_date, raw_book_id:raw_payload->>bookId, raw_id:raw_payload->>id";
+  "id, source, source_reservation_id, status, room_label, guest_name, check_in_date, check_out_date, raw_book_id:raw_payload->>bookId, raw_id:raw_payload->>id, raw_status:raw_payload->>status";
 
 const ACTIVE_STATUSES = new Set<Database["public"]["Enums"]["reservation_status"]>([
   "confirmed",
@@ -67,8 +71,8 @@ export async function findReservationRowsByOriginalBookingId(
 
   const byId = new Map<string, ReservationLookupRow>();
   for (const row of (data ?? []) as unknown as ReservationLookupDbRow[]) {
-    const { raw_book_id, raw_id, ...rest } = row;
-    byId.set(row.id, { ...rest, bookingId: raw_book_id?.trim() || raw_id?.trim() || null });
+    const { raw_book_id, raw_id, raw_status, ...rest } = row;
+    byId.set(row.id, { ...rest, bookingId: raw_book_id?.trim() || raw_id?.trim() || null, rawStatus: raw_status ?? null });
   }
 
   const rows = filterRowsOfSameBeds24Booking([...byId.values()], options?.beds24BookingId);
@@ -108,7 +112,10 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
   const reservationIds = matchedRows.map((row) => row.id);
   const primaryReservationId = pickPrimaryReservationId(matchedRows, params.beds24BookingId);
   // 이번 배달로 실제 「취소」로 바뀐 행 수 — 재배달(이미 취소)이면 0 → 활동 로그를 다시 남기지 않는다.
-  const notYetCancelled = matchedRows.filter((row) => row.status !== "cancelled").length;
+  const openRows = matchedRows.filter((row) => row.status !== "cancelled");
+  const notYetCancelled = openRows.length;
+  // 확정된 적 없는 문의 · 예약 요청이 거절 · 만료된 것 — 「취소」 활동은 남기되 당일 취소 알림은 보내지 않는다.
+  const pendingInquiryOnly = openRows.length > 0 && openRows.every((row) => isPendingBeds24InquiryStatus(row.rawStatus ?? null));
   const updateResult = await params.supabase
     .from("reservations")
     .update(
@@ -141,6 +148,7 @@ export async function cancelReservationRowsByOriginalBookingId(params: {
     matchedRows: matchedRows.length,
     updatedRows: updateResult.data?.length ?? 0,
     statusChangedRows: notYetCancelled,
+    pendingInquiryOnly,
     reservationIds,
     primaryReservationId,
   };

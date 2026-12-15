@@ -51,6 +51,11 @@ export type EnqueueInput = {
    * 카탈로그 키가 task.updated 라도 task_completed 로 저장해야 화면이 「완료」로 그린다). 없으면 카탈로그 `legacyType`.
    */
   storageType?: Database["public"]["Enums"]["notification_type"];
+  /**
+   * 원본이 이미 넣은 앱 안 알림 줄의 키(셀프 체크인 `checkin.notify_staff` 가 넣은 `checkin_staff_call:<호출>` 등) — 받는 사람마다
+   * 이 키의 줄이 있으면 새 줄을 만들지 않고 그 줄에 푸시를 붙인다(앱 안 알림이 두 개 생기지 않게). 없는 사람만 새 줄.
+   */
+  adoptDedupeKey?: string;
   now?: Date;
 };
 
@@ -140,13 +145,37 @@ export function incidentContext(input: EnqueueInput): Json {
     actorUserId: input.actorUserId ?? null,
     subjectUserIds: [...(input.subjectUserIds ?? [])],
     audienceUserIds: [...(input.audienceUserIds ?? [])],
+    // 부르는 쪽이 정한 받는 사람 — ② 넘기기는 이 사람들 안에서(카탈로그로 다시 계산하면 원래 줄과 어긋남), ③ 은 엔진 규칙대로 회원 중 어드민 단계 전원이 더해진다.
+    ...(input.recipientUserIds ? { recipientUserIds: [...input.recipientUserIds] } : {}),
     buildingId: input.buildingId ?? null,
     href: input.href,
     sourceType: input.sourceType,
     sourceId: input.sourceId,
     dedupeKey: input.dedupeKey,
     payload: input.payload as Json,
+    ...(input.adoptDedupeKey ? { adoptDedupeKey: input.adoptDedupeKey } : {}),
   };
+}
+
+/**
+ * 원본이 넣은 줄 입양 — 있으면 엔진 표시(eventKey · 사건 키 등)를 한 번만 덧붙이고 그 줄 id 를 돌려준다(DB 함수
+ * `notification_adopt_row`, service_role 전용 — 앱 코드는 알림 줄을 read_at 말고는 직접 고치지 않는다). 이미 표시가 있는 줄은 그대로.
+ */
+async function adoptExistingRow(
+  service: Service,
+  organizationId: string,
+  userId: string,
+  dedupeKey: string,
+  payloadBase: { [key: string]: Json | undefined },
+): Promise<string | null> {
+  const { data, error } = await service.rpc("notification_adopt_row", {
+    p_organization_id: organizationId,
+    p_recipient_user_id: userId,
+    p_dedupe_key: dedupeKey,
+    p_patch: payloadBase as Json,
+  });
+  if (error) return null;
+  return data ?? null;
 }
 
 export async function enqueueNotification(
@@ -248,6 +277,14 @@ export async function enqueueNotification(
   const dedupeFor = (userId: string) =>
     input.dedupeKeyExact && !incidentId ? input.dedupeKey : recipientDedupeKey(input.dedupeKey, userId, incidentId);
   for (const r of plan.recipients) {
+    if (input.adoptDedupeKey) {
+      const adopted = await adoptExistingRow(service, input.organizationId, r.userId, input.adoptDedupeKey, payloadBase);
+      if (adopted) {
+        alreadyReceived += 1;
+        if (r.channels.includes("push")) pushWanted.push({ notificationId: adopted, userId: r.userId });
+        continue;
+      }
+    }
     const { data, error } = await service
       .from("notifications")
       .insert({
@@ -272,6 +309,7 @@ export async function enqueueNotification(
             .from("notifications")
             .select("id")
             .eq("organization_id", input.organizationId)
+            .eq("recipient_user_id", r.userId)
             .eq("dedupe_key", dedupeFor(r.userId))
             .maybeSingle();
           if (existing.data?.id) pushWanted.push({ notificationId: existing.data.id, userId: r.userId });

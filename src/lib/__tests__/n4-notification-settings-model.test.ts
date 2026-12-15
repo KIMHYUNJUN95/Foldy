@@ -48,7 +48,7 @@ describe("묶음 · 기능 꺼진 알림 숨기기", () => {
     expect(eventAvailable("checkin.staff_call", FLAGS_ALL)).toBe(true);
     expect(eventAvailable("task.assigned", FLAGS_ALL)).toBe(true);
     expect(eventAvailable("integration.review_sync_failed", FLAGS_ALL)).toBe(true);
-    expect(eventAvailable("cleaning.overdue", FLAGS_ALL)).toBe(false);
+    expect(eventAvailable("cleaning.overdue", FLAGS_ALL)).toBe(true); // 묶음 2 에서 연결(2026-12-15)
   });
 
   it("스태프 목록엔 관리 알림이 없다 · 어드민은 있다", () => {

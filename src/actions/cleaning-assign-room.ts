@@ -5,6 +5,7 @@ import { loadAssignDayRooms, loadDaySessionRows } from "@/lib/cleaning-assign/ro
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { cleaningPersonNames, logCleaningActivity } from "@/lib/cleaning-activity";
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
+import { scheduleCleaningAssignmentChanged } from "@/lib/notifications/sources/cleaning";
 import {
   guardAssignAction,
   assigner,
@@ -74,6 +75,16 @@ async function assignToRoomBody(input: { date: string; roomKey: string; userId: 
     changes: [{ field: "assignee", before: null, after: names.get(input.userId) ?? null }],
     metadata: { room: room.sessionRoomLabel, date: input.date, user_id: input.userId },
   });
+  scheduleCleaningAssignmentChanged([
+    {
+      organizationId,
+      actorUserId: session.user.id,
+      userId: input.userId,
+      kind: "assigned",
+      workDate: input.date,
+      rooms: [{ propertyName: room.propertyName, roomLabel: room.roomLabel }],
+    },
+  ]);
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -121,6 +132,16 @@ async function unassignFromRoomBody(input: { date: string; roomKey: string; user
     changes: [{ field: "assignee", before: names.get(input.userId) ?? null, after: null }],
     metadata: { room: placeLabel, date: input.date, user_id: input.userId },
   });
+  scheduleCleaningAssignmentChanged([
+    {
+      organizationId,
+      actorUserId: session.user.id,
+      userId: input.userId,
+      kind: "unassigned",
+      workDate: input.date,
+      rooms: [{ propertyName: assignment.data.property_name, roomLabel: assignment.data.room_label }],
+    },
+  ]);
   await changed(session.organization.id);
   return { ok: true };
 }

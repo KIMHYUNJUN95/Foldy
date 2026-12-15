@@ -95,6 +95,7 @@ export type Database = {
           id: string
           last_seen_at: string | null
           name: string
+          offline_notified_at: string | null
           organization_id: string
           os_version: string | null
           property_key: string
@@ -110,6 +111,7 @@ export type Database = {
           id?: string
           last_seen_at?: string | null
           name: string
+          offline_notified_at?: string | null
           organization_id: string
           os_version?: string | null
           property_key: string
@@ -125,6 +127,7 @@ export type Database = {
           id?: string
           last_seen_at?: string | null
           name?: string
+          offline_notified_at?: string | null
           organization_id?: string
           os_version?: string | null
           property_key?: string
@@ -11737,6 +11740,23 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: { tier: Database["public"]["Enums"]["org_tier"]; user_id: string }[]
       }
+      notification_adopt_row: {
+        Args: {
+          p_dedupe_key: string
+          p_organization_id: string
+          p_patch: Json
+          p_recipient_user_id: string
+        }
+        Returns: string
+      }
+      notification_push_now_pending: {
+        Args: { p_limit?: number }
+        Returns: { event_key: string; organization_id: string; source_id: string }[]
+      }
+      notification_push_now: {
+        Args: { p_event_key: string; p_organization_id: string; p_source_id: string }
+        Returns: string
+      }
       notification_record_usage: {
         Args: { p_channel: string; p_count?: number; p_organization_id: string }
         Returns: undefined
@@ -11749,6 +11769,24 @@ export type Database = {
       notification_slack_finish: {
         Args: { p_error?: string | null; p_id: string; p_permanent?: boolean; p_result: string }
         Returns: string
+      }
+      notification_device_offline_candidates: {
+        Args: { p_limit?: number }
+        Returns: {
+          device_id: string
+          last_seen_at: string
+          organization_id: string
+          property_key: string
+        }[]
+      }
+      notification_device_offline_mark: {
+        Args: { p_device_id: string; p_last_seen_at: string; p_organization_id: string }
+        Returns: boolean
+      }
+      notification_device_offline_recover: { Args: { p_limit?: number }; Returns: number }
+      notification_device_offline_recover_targets: {
+        Args: { p_limit?: number }
+        Returns: { device_id: string; organization_id: string }[]
       }
       notification_guest_stalled_candidates: {
         Args: { p_limit?: number }
@@ -12196,6 +12234,9 @@ export type Database = {
         | "integration_activity"
         | "platform_access_activity"
         | "guest_message_activity"
+        | "checkin_device_activity"
+        | "reservation_activity"
+        | "cleaning_activity"
       order_request_status:
         | "requested"
         | "approved"
@@ -12425,6 +12466,9 @@ export const Constants = {
         "integration_activity",
         "platform_access_activity",
         "guest_message_activity",
+        "checkin_device_activity",
+        "reservation_activity",
+        "cleaning_activity",
       ],
       order_request_status: [
         "requested",

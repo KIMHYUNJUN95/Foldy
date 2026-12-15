@@ -289,6 +289,26 @@ export type N3NotificationPayload =
   | { eventKey: "guest_message.new"; conversationId: string }
   | { eventKey: "guest_message.stalled"; conversationId: string; minutes: number }
   | { eventKey: "guest_message.ai_handoff"; handoffId: string; reasonCode: string; conversationId: string | null }
+  | { eventKey: "checkin.device_offline"; deviceId: string; deviceName: string; buildingName: string; lastSeenAt: string }
+  | { eventKey: "reservation.same_day_new"; reservationId: string; buildingName: string; roomLabel: string; checkInDate: string }
+  | { eventKey: "reservation.same_day_cancel"; reservationId: string; buildingName: string; roomLabel: string; checkInDate: string }
+  | {
+      eventKey: "reservation.checkin_date_changed";
+      reservationId: string;
+      buildingName: string;
+      roomLabel: string;
+      fromDate: string;
+      toDate: string;
+    }
+  | {
+      eventKey: "cleaning.assignment_changed";
+      kind: CleaningAssignmentChangeKind;
+      workDate: string;
+      buildingName: string;
+      roomLabel: string;
+      roomCount: number;
+    }
+  | { eventKey: "cleaning.overdue"; dayKey: string; roomCount: number; buildingName: string; roomLabel: string }
   | {
       eventKey: "summary.morning";
       dayKey: string;
@@ -299,6 +319,17 @@ export type N3NotificationPayload =
       scheduledStaffNames?: string[];
       digestCount?: number;
     };
+
+export const CLEANING_ASSIGNMENT_CHANGE_KINDS = [
+  "assigned",
+  "unassigned",
+  "reassigned_in",
+  "reassigned_out",
+  "day_cancelled",
+  "cancel_rejected",
+  "room_cancelled",
+] as const;
+export type CleaningAssignmentChangeKind = (typeof CLEANING_ASSIGNMENT_CHANGE_KINDS)[number];
 
 export type N3EventKey = N3NotificationPayload["eventKey"];
 
@@ -321,6 +352,12 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "guest_message.new",
   "guest_message.stalled",
   "guest_message.ai_handoff",
+  "checkin.device_offline",
+  "reservation.same_day_new",
+  "reservation.same_day_cancel",
+  "reservation.checkin_date_changed",
+  "cleaning.assignment_changed",
+  "cleaning.overdue",
   "summary.morning",
 ];
 
@@ -371,6 +408,23 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.conversationId) && num(p.minutes);
     case "guest_message.ai_handoff":
       return str(p.handoffId) && str(p.reasonCode) && (p.conversationId === null || p.conversationId === undefined || str(p.conversationId));
+    case "checkin.device_offline":
+      return str(p.deviceId) && str(p.deviceName) && str(p.buildingName) && str(p.lastSeenAt);
+    case "reservation.same_day_new":
+    case "reservation.same_day_cancel":
+      return str(p.reservationId) && str(p.buildingName) && str(p.roomLabel) && str(p.checkInDate);
+    case "reservation.checkin_date_changed":
+      return str(p.reservationId) && str(p.buildingName) && str(p.roomLabel) && str(p.fromDate) && str(p.toDate);
+    case "cleaning.assignment_changed":
+      return (
+        (CLEANING_ASSIGNMENT_CHANGE_KINDS as readonly unknown[]).includes(p.kind) &&
+        str(p.workDate) &&
+        str(p.buildingName) &&
+        str(p.roomLabel) &&
+        num(p.roomCount)
+      );
+    case "cleaning.overdue":
+      return str(p.dayKey) && num(p.roomCount) && str(p.buildingName) && str(p.roomLabel);
     case "summary.morning":
       return (
         str(p.dayKey) &&

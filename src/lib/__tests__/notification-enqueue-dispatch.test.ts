@@ -419,3 +419,65 @@ describe("escalateIncident — H1 보낸 뒤 올리기 · M5 회사 id", () => {
     expect(s.notifications.map((n) => n.recipient_user_id).sort()).toEqual(["admin", "mgr1", "mgr2"]);
   });
 });
+
+describe("묶음 2 — 부른 쪽이 정한 받는 사람 · 입양", () => {
+  it("사건 줄 context 에 받는 사람이 남고, 넘기기(②)도 그 사람들 안에서만 보낸다", async () => {
+    const s = fakeService({});
+    await enqueueNotification(s.client, { ...input, recipientUserIds: ["mgr1", "mgr2"] });
+    expect(s.ackInserts[0]?.context).toMatchObject({ recipientUserIds: ["mgr1", "mgr2"] });
+
+    const esc = fakeService({});
+    const restricted = {
+      id: "inc-1",
+      organization_id: "org-1",
+      incident_key: "checkin.staff_check:m-1",
+      event_key: "checkin.staff_check",
+      current_step: 1,
+      next_step: 2,
+      step_started_at: "2026-12-10T00:00:00Z",
+      escalation_minutes: 1,
+      context: { ...(s.ackInserts[0]?.context as object) },
+      acked_by: null,
+      acked_at: null,
+      step_attempts: 0,
+      retry_at: null,
+      created_at: "2026-12-10T00:00:00Z",
+    } as never;
+    expect(await escalateIncident(esc.client, restricted)).toBe(true);
+    expect(esc.notifications.map((n) => n.recipient_user_id).sort()).toEqual(["mgr1", "mgr2"]);
+  });
+
+  it("받는 사람을 정하지 않은 사건은 예전처럼 카탈로그로 다시 계산한다", async () => {
+    const s = fakeService({});
+    await enqueueNotification(s.client, input);
+    expect(s.ackInserts[0]?.context).not.toHaveProperty("recipientUserIds");
+  });
+
+  it("입양 — 원래 줄이 있는 사람은 새 줄 없이 그 줄로 푸시만, 없는 사람은 새 줄", async () => {
+    state.clockedIn = new Set(["mgr1", "mgr2"]);
+    state.pushChannels = new Map([
+      ["mgr1", ["sub-1"]],
+      ["mgr2", ["sub-2"]],
+    ]);
+    const s = fakeService({
+      rpc: (fn, args) =>
+        fn === "notification_adopt_row"
+          ? { data: args.p_recipient_user_id === "mgr1" ? "orig-1" : null, error: null }
+          : { data: true, error: null },
+    });
+    const r = await enqueueNotification(s.client, {
+      ...input,
+      recipientUserIds: ["mgr1", "mgr2"],
+      adoptDedupeKey: "checkin_staff_check:m-1",
+    });
+    expect(r.status).toBe("queued");
+    const adoptCalls = s.rpcCalls.filter((c) => c.fn === "notification_adopt_row");
+    expect(adoptCalls.map((c) => c.args)).toEqual([
+      expect.objectContaining({ p_organization_id: "org-1", p_recipient_user_id: "mgr1", p_dedupe_key: "checkin_staff_check:m-1" }),
+      expect.objectContaining({ p_recipient_user_id: "mgr2" }),
+    ]);
+    expect(adoptCalls[0]?.args.p_patch).toMatchObject({ eventKey: "checkin.staff_check", incidentId: "inc-new" });
+    expect(s.notifications.map((n) => n.recipient_user_id)).toEqual(["mgr2"]);
+    expect(s.deliveryRows.map((d) => d.notification_id).sort()).toEqual(["n-1", "orig-1"]);
+  });
+});

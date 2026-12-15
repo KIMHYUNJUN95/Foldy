@@ -52,12 +52,14 @@ type IncidentContext = {
   actorUserId?: string | null;
   subjectUserIds?: string[];
   audienceUserIds?: string[];
+  recipientUserIds?: string[];
   buildingId?: string | null;
   href?: string;
   sourceType?: string;
   sourceId?: string;
   dedupeKey?: string;
   payload?: { [key: string]: Json | undefined };
+  adoptDedupeKey?: string;
 };
 
 function readContext(value: Json): IncidentContext | null {
@@ -133,6 +135,7 @@ export async function escalateIncident(
         actorUserId: ctx.actorUserId ?? null,
         subjectUserIds: ctx.subjectUserIds ?? [],
         audienceUserIds: ctx.audienceUserIds ?? [],
+        ...(Array.isArray(ctx.recipientUserIds) ? { recipientUserIds: ctx.recipientUserIds } : {}),
         buildingId: ctx.buildingId ?? null,
         href: ctx.href!,
         sourceType: ctx.sourceType!,
@@ -140,6 +143,7 @@ export async function escalateIncident(
         dedupeKey: ctx.dedupeKey!,
         payload: ctx.payload ?? {},
         incidentKey: row.incident_key,
+        ...(typeof ctx.adoptDedupeKey === "string" ? { adoptDedupeKey: ctx.adoptDedupeKey } : {}),
         now,
       },
       { step: to, incidentId: row.id },

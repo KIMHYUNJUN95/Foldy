@@ -236,7 +236,7 @@ export async function buildingBelongs(organizationId: string, buildingId: string
   return catalog.byId.has(buildingId);
 }
 
-const CANDIDATE_COLUMNS = "id, source, topic_key, building_id, room_id, draft_body, created_at, status";
+const CANDIDATE_COLUMNS = "id, source, topic_key, building_id, room_id, draft_body, created_at, status, differs_from_item_id";
 
 export type CandidateRow = {
   id: string;
@@ -247,6 +247,7 @@ export type CandidateRow = {
   draft_body: unknown;
   created_at: string;
   status: "pending" | "approved" | "dismissed";
+  differs_from_item_id?: string | null;
 };
 
 export async function loadCandidateRows(

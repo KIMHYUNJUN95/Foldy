@@ -13,6 +13,7 @@ import type {
   KbItemInput,
   KbItemSummary,
   KbScope,
+  KbTextInput,
   KbTopic,
 } from "@/lib/ai/kb-types";
 
@@ -153,7 +154,12 @@ export function groupCandidates(candidates: readonly KbCandidate[]): KbCandidate
 
 /** 여러 후보를 한 답으로 합칠 수 있나 — 같은 묶음이어야 한다(같은 주제 · 건물). */
 export function canMergeCandidates(selected: readonly KbCandidate[]): boolean {
-  return selected.length > 1 && selected.every((c) => c.groupKey === selected[0].groupKey);
+  return selected.length > 1 && selected.every((c) => c.groupKey === selected[0].groupKey && !kbCandidateSolo(c));
+}
+
+/** 하나씩만 승인하는 후보 — Beds24 숙소 글(언어별 글 전부) · 「자료와 다름」(지금 자료를 바꿈). 합쳐 승인에서 뺀다. */
+export function kbCandidateSolo(c: Pick<KbCandidate, "differsFromItemId" | "importDraft">): boolean {
+  return Boolean(c.differsFromItemId) || c.importDraft?.kind === "beds24_text";
 }
 
 /** 후보의 답 글(기본 언어 → 아무 언어). */
@@ -264,13 +270,15 @@ export type KbApproveRetry = {
   topicKey: string;
   scope: KbScope;
   answer: string;
+  /** 언어별 글(Beds24 숙소 글 후보) — 다시 열 때 모든 언어를 그대로. */
+  texts?: KbTextInput[];
   failure: KbFailure;
 };
 
 /** 이미 결정된 후보(already_decided)는 다시 열 것이 없다 — `null`. */
 export function kbApproveRetry(ids: string[], item: KbItemInput, failure: KbFailure): KbApproveRetry | null {
   if (failure.error === "already_decided") return null;
-  return { ids, topicKey: item.topicKey, scope: item.scope, answer: item.texts[0]?.body ?? "", failure };
+  return { ids, topicKey: item.topicKey, scope: item.scope, answer: item.texts[0]?.body ?? "", texts: item.texts, failure };
 }
 
 /**

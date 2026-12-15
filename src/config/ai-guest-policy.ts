@@ -44,6 +44,24 @@ export function canDoKbAction(action: KbAction, capabilities: readonly string[],
 }
 
 /**
+ * 지식베이스 가져오기(묶음 E1, 51a §10-4 · §10-11): 실행 기록 보기 = 보기 권한(지원 보기도), 「지금 가져오기」 = 관리(어드민),
+ * 「자료가 틀림」(가져온 차이 버리기) = 답장 권한. 지원 보기(운영자)는 읽기만.
+ */
+export const KB_IMPORT_ACTION_CAPABILITY: Readonly<Record<"read" | "run" | "dismiss", Capability>> = {
+  read: "guest_messages.view",
+  run: "guest_messages.manage",
+  dismiss: "guest_messages.reply",
+};
+
+export type KbImportAction = keyof typeof KB_IMPORT_ACTION_CAPABILITY;
+
+export function canDoKbImportAction(action: KbImportAction, capabilities: readonly string[], supportMode: unknown): boolean {
+  if (action !== "read" && supportMode) return false;
+  if (!capabilities.includes(KB_IMPORT_ACTION_CAPABILITY.read)) return false;
+  return capabilities.includes(KB_IMPORT_ACTION_CAPABILITY[action]);
+}
+
+/**
  * 방별 손님용 비밀번호(결정 11, 51a §10-9): 상태(있음/없음 · 끝 2자리) 읽기 = 보기 권한(지원 보기도 — 끝 2자리는 빼고),
  * 저장 · 바꾸기 · 방 고르기 · 지우기 · 값 보기 = 관리(어드민). DB 함수도 관리 권한을 다시 본다.
  */

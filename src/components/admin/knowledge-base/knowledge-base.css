@@ -167,3 +167,44 @@
   outline: 2px solid var(--gm-primary);
   outline-offset: 2px;
 }
+
+/* 가져오기 보기(E1) — 마지막 실행 · 「지금 가져오기」 · 실행 기록. 색 알약 없음(회색 글, 빨강은 실패만) · 고른 줄은 옅은 배경만 */
+.kb-imp { display: flex; flex-direction: column; gap: 22px; animation: kb-fade 220ms var(--gm-ease); }
+.kb-imp__top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px; }
+.kb-imp__lead { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 320px; }
+.kb-imp__last { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 16px; font-weight: 600; color: var(--gm-ink); }
+.kb-imp__last > span:last-child { font-size: 13px; font-weight: 400; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
+.kb-imp__counts { margin: 0; font-size: 13px; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
+.kb-imp__act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
+.kb-imp__act .gm-btn { display: inline-flex; align-items: center; gap: 8px; }
+.kb-imp__notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--gm-muted); line-height: 1.5; }
+.kb-imp__tone { display: inline-flex; align-items: center; gap: 6px; color: var(--gm-ink); white-space: nowrap; }
+.kb-imp__tone[data-tone="partial"],
+.kb-imp__tone[data-tone="cancelled"] { color: var(--gm-muted); }
+.kb-imp__tone[data-tone="failed"] { color: var(--gm-urgent); }
+.kb-imp__spin {
+  width: 12px; height: 12px; flex: none; border-radius: 999px;
+  border: 1.5px solid currentColor; border-right-color: transparent; opacity: 0.7;
+  animation: kb-spin 900ms linear infinite;
+}
+.kb-jobs td { padding: 12px; white-space: nowrap; color: var(--gm-ink); font-variant-numeric: tabular-nums; }
+.kb-jobs th:first-child, .kb-jobs td:first-child { padding-left: 0; }
+.kb-jobs .kb-num { text-align: right; }
+.kb-jobs td[data-tone="error"] { color: var(--gm-urgent); font-weight: 600; }
+.kb-jobs__row { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .kb-jobs__row:hover td { background: var(--gm-fill); } }
+.kb-jobs__row[aria-selected="true"] td { background: var(--gm-select); }
+.kb-imp__items { margin: 0; padding: 0; list-style: none; }
+.kb-imp__items li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 0; box-shadow: inset 0 -0.5px 0 var(--gm-sep); }
+.kb-imp__items li:last-child { box-shadow: none; }
+.kb-imp__item { font-size: 13px; color: var(--gm-ink); }
+.kb-imp__open { margin-left: -4px; }
+/* 「자료와 다름」은 오류가 아니라 살펴볼 것 — 빨강 대신 기존 주의(호박색) 톤 */
+.kb-cand__diff { margin-left: 8px; color: #9a6b00; /* 다른 화면의 amber 톤(--atw-amber 등)과 같은 값 */ font-weight: 600; }
+.kb-sec__info .kb-cand__diff { margin-left: 0; margin-right: 4px; }
+@keyframes kb-spin { to { transform: rotate(360deg); } }
+@keyframes kb-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .kb-imp { animation: none; }
+  .kb-imp__spin { animation-duration: 2.4s; }
+}

@@ -8,14 +8,19 @@ import {
   listKnowledgeBase,
   listKnowledgeCandidates,
 } from "@/actions/knowledge-base";
+import { dismissImportedDifference } from "@/actions/knowledge-import";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast, type AdminToastAction } from "@/components/admin/shared/admin-toast";
 import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput } from "@/lib/ai/kb-types";
+import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary, Locale } from "@/lib/i18n";
+import { KbImportView, KbJobPanel, useKbImportWatch, type KbImportNotice } from "./kb-import";
+import { kbImportDay, knownKey } from "./kb-import-view";
 import { KbPanel, type KbPanelTarget, type KbSharedLabels } from "./kb-panel";
 import {
   KB_UNDO_MS,
+  canMergeCandidates,
   candidateAnswer,
   kbApproveRetry,
   kbDeferredSettles,
@@ -54,10 +59,13 @@ export function KbConsole({
   initialCandidates,
   supportMode,
   shared,
+  timeZone,
 }: {
   copy: KbCopy;
   topicNames: Readonly<Record<string, string>>;
   locale: Locale;
+  /** 회사 시간대 — 가져오기 시각 표시용. */
+  timeZone: string | null;
   initialGrid: KbGrid | null;
   initialCandidates: KbCandidate[];
   supportMode: boolean;
@@ -66,12 +74,18 @@ export function KbConsole({
   const [grid, setGrid] = useState<KbGrid | null>(initialGrid);
   const [candidates, setCandidates] = useState<KbCandidate[]>(initialCandidates);
   const [load, setLoad] = useState<LoadState>(initialGrid ? "ready" : "error");
-  const [view, setView] = useState<"table" | "queue">("table");
+  const [view, setView] = useState<"table" | "queue" | "import">("table");
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");
   const [started, setStarted] = useState(false);
-  const [panel, setPanel] = useState<KbPanelTarget | null>(null);
+  const [panel, setPanelState] = useState<KbPanelTarget | null>(null);
+  // 실행 기록 패널 — 지식베이스 패널과 한 번에 하나만 열린다.
+  const [jobPanel, setJobPanel] = useState<string | null>(null);
+  const setPanel = useCallback((next: KbPanelTarget | null) => {
+    if (next) setJobPanel(null);
+    setPanelState(next);
+  }, []);
   const [selected, setSelected] = useState<string[]>([]);
   const [leaving, setLeaving] = useState<string[]>([]);
   const [retry, setRetry] = useState<KbApproveRetry | null>(null);
@@ -234,6 +248,40 @@ export function KbConsole({
     });
   };
 
+  /** 「자료가 맞음」 — 가져온 다른 글을 버리고 같은 글은 다시 묻지 않는다. 버리기처럼 「되돌리기」 동안 기다렸다 보낸다. */
+  const keepApproved = (id: string) => {
+    const nextId = nextCandidateAfter([id]);
+    setRetry(null);
+    setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
+    scheduleDecision([id], copy.differsKept, async () => {
+      const res = await dismissImportedDifference(id);
+      return res.ok ? { ok: true } : { ok: false, error: kbErrorKey(res.error) };
+    });
+  };
+
+  const onImportNotice = (notice: KbImportNotice) => {
+    if (notice.finished) {
+      void refreshQuietly();
+      // 메뉴 「AI 답장」 배지(대기 후보 수)를 맞춘다.
+      if (notice.created > 0) router.refresh();
+    }
+    if (notice.created > 0) {
+      showActionToast(notice.message, {
+        label: copy.importOpenQueue,
+        onAction: () => switchView("queue"),
+      });
+    } else if (notice.tone === "ok") showToast(notice.message);
+    else showToast(notice.message, false, ADMIN_TOAST_ERROR_MS);
+  };
+  // 보기를 바꾸면 실행 패널은 닫는다(다른 보기 위에 남지 않게).
+  const switchView = (next: "table" | "queue" | "import") => {
+    setJobPanel(null);
+    setView(next);
+  };
+  // 직접 실행 지켜보기는 콘솔이 들고 있다 — 다른 보기로 가도 끝나면 토스트 · 다시 받기.
+  const importWatch = useKbImportWatch({ copy, delegated: view === "import", onNotice: onImportNotice });
+
+
   const nextCandidateAfter = (ids: string[]): string | null => {
     const order = groupCandidates(visibleCandidates).flat();
     const last = Math.max(...ids.map((id) => order.findIndex((c) => c.id === id)));
@@ -264,16 +312,34 @@ export function KbConsole({
       {grid ? <KbHead grid={grid} copy={copy} note={readOnlyNote} /> : null}
 
       <div className="kb-views" role="group" aria-label={copy.viewsAria}>
-        <button type="button" className="kb-view" aria-pressed={view === "table"} onClick={() => setView("table")}>
+        <button type="button" className="kb-view" aria-pressed={view === "table"} onClick={() => switchView("table")}>
           {copy.viewTable}
         </button>
-        <button type="button" className="kb-view" aria-pressed={view === "queue"} onClick={() => setView("queue")}>
+        <button type="button" className="kb-view" aria-pressed={view === "queue"} onClick={() => switchView("queue")}>
           {copy.viewQueue}
           {pendingCount > 0 ? <span className="kb-view__n">{pendingCount}</span> : null}
         </button>
+        <button type="button" className="kb-view" aria-pressed={view === "import"} onClick={() => switchView("import")}>
+          {copy.viewImport}
+        </button>
       </div>
 
-      {load === "loading" ? (
+      {view === "import" ? (
+        <KbImportView
+          copy={copy}
+          locale={locale}
+          timeZone={timeZone}
+          activeJobId={jobPanel}
+          onOpenJob={(id) => {
+            setPanelState(null);
+            setJobPanel(id);
+          }}
+          onNotice={onImportNotice}
+          watching={importWatch.watching}
+          onStarted={importWatch.start}
+          onWatchResult={importWatch.report}
+        />
+      ) : load === "loading" ? (
         <KbSkeleton copy={copy} topics={grid?.topics.length ?? null} buildings={grid?.buildings.length ?? null} />
       ) : load === "error" || !grid ? (
         <div className="kb-status" data-tone="error" role="alert">
@@ -287,7 +353,7 @@ export function KbConsole({
         </div>
       ) : view === "table" ? (
         grid.kbEmpty && !started && pendingCount === 0 ? (
-          <KbFirstDay grid={grid} copy={copy} canWrite={canWrite} onStart={() => setStarted(true)} />
+          <KbFirstDay grid={grid} copy={copy} canWrite={canWrite} onStart={() => setStarted(true)} onImport={() => switchView("import")} />
         ) : (
           <KbTable
             grid={grid}
@@ -319,6 +385,7 @@ export function KbConsole({
           onOpen={(ids) => setPanel({ kind: "candidate", ids })}
           onDismiss={dismissMany}
           locale={locale}
+          timeZone={timeZone}
         />
       )}
 
@@ -349,10 +416,29 @@ export function KbConsole({
           }}
           onApprove={approve}
           onDismiss={dismissMany}
+          onKeepApproved={keepApproved}
+          timeZone={timeZone}
           onNext={(id) => setPanel(id ? { kind: "candidate", ids: [id] } : null)}
           nextCandidateAfter={nextCandidateAfter}
           onSaved={onSaved}
           onError={(key) => showToast(errorText(key), false, ADMIN_TOAST_ERROR_MS)}
+        />
+      ) : null}
+
+      {jobPanel ? (
+        <KbJobPanel
+          key={jobPanel}
+          jobId={jobPanel}
+          copy={copy}
+          locale={locale}
+          timeZone={timeZone}
+          buildingName={buildingName}
+          canOpenCandidate={(id) => visibleCandidates.some((c) => c.id === id)}
+          onOpenCandidate={(id) => {
+            setView("queue");
+            setPanel({ kind: "candidate", ids: [id] });
+          }}
+          onClose={() => setJobPanel(null)}
         />
       ) : null}
 
@@ -399,7 +485,19 @@ function KbSkeleton({ copy, topics, buildings }: { copy: KbCopy; topics: number 
   );
 }
 
-function KbFirstDay({ grid, copy, canWrite, onStart }: { grid: KbGrid; copy: KbCopy; canWrite: boolean; onStart: () => void }) {
+function KbFirstDay({
+  grid,
+  copy,
+  canWrite,
+  onStart,
+  onImport,
+}: {
+  grid: KbGrid;
+  copy: KbCopy;
+  canWrite: boolean;
+  onStart: () => void;
+  onImport: () => void;
+}) {
   const defaults = grid.topics.filter((t) => !t.custom).length;
   return (
     <div className="kb-status">
@@ -409,10 +507,10 @@ function KbFirstDay({ grid, copy, canWrite, onStart }: { grid: KbGrid; copy: KbC
         <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" onClick={onStart}>
           {copy.emptyStart.replace("{n}", String(defaults))}
         </button>
-        {/* 가져오기는 다음 묶음 — 어드민에게만 자리를 보여 주고 아직 누를 수 없다. 매니저 화면에는 버튼 없음(시안 r-mgr). */}
+        {/* 가져오기는 어드민만(시안 r-mgr) — 「가져오기」 보기로 넘어간다. */}
         {canWrite && grid.canDelete ? (
-          <button type="button" className="gm-btn gm-btn--lg" disabled title={copy.emptyImportLater}>
-            {copy.emptyImport} · {copy.emptyImportLater}
+          <button type="button" className="gm-btn gm-btn--lg" onClick={onImport}>
+            {copy.emptyImport}
           </button>
         ) : null}
       </div>
@@ -607,9 +705,23 @@ function sourceLabel(source: KbCandidate["source"], copy: KbCopy): string {
       return copy.sourceGap;
     case "manual_import":
       return copy.sourceManualImport;
+    case "beds24_import":
+      return copy.sourceBeds24Import;
     default:
       return copy.sourcePastConversation;
   }
+}
+
+/** 가져온 후보의 출처 덧말 — 칸 이름 · 언어들 · 비슷한 답 횟수. */
+function importMeta(c: KbCandidate, copy: KbCopy): string[] {
+  const draft = c.importDraft;
+  if (!draft) return [];
+  if (draft.kind === "beds24_text") {
+    const key = knownKey(draft.field, copy.importFields);
+    const langs = Object.keys(c.bodies).map((l) => l.toUpperCase());
+    return [key ? copy.importFields[key] : copy.importFieldUnknown, ...(langs.length > 0 ? [langs.join(" ")] : [])];
+  }
+  return draft.count > 1 ? [copy.importSimilar.replace("{n}", String(draft.count))] : [];
 }
 
 function KbQueue({
@@ -626,6 +738,7 @@ function KbQueue({
   onOpen,
   onDismiss,
   locale,
+  timeZone,
 }: {
   copy: KbCopy;
   candidates: KbCandidate[];
@@ -640,15 +753,13 @@ function KbQueue({
   onOpen: (ids: string[]) => void;
   onDismiss: (ids: string[]) => void;
   locale: Locale;
+  timeZone: string | null;
 }) {
   const groups = groupCandidates(candidates);
   const visible = candidates.filter((c) => !leaving.includes(c.id));
   const chosen = visible.filter((c) => selected.includes(c.id));
-  const mergeable = chosen.length > 1 && chosen.every((c) => c.groupKey === chosen[0].groupKey);
-  const when = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US", {
-    month: "numeric",
-    day: "numeric",
-  });
+  const mergeable = canMergeCandidates(chosen);
+  const localeTag = adminLocaleTag(locale);
 
   if (visible.length === 0) {
     return (
@@ -688,7 +799,8 @@ function KbQueue({
                       ) : null}
                       <button type="button" className="kb-cand__body" onClick={() => onOpen([c.id])}>
                         <span className="kb-cand__meta">
-                          {sourceLabel(c.source, copy)} · {when.format(new Date(c.createdAt))}
+                          {[sourceLabel(c.source, copy), ...importMeta(c, copy), kbImportDay(c.createdAt, localeTag, timeZone)].join(" · ")}
+                          {c.differsFromItemId ? <span className="kb-cand__diff">{copy.differsBadge}</span> : null}
                         </span>
                         {c.question ? <span className="kb-cand__q">{c.question}</span> : null}
                         <span className="kb-cand__a">{candidateAnswer(c, baseLang)}</span>

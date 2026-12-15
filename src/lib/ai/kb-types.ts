@@ -77,7 +77,7 @@ export type KbGrid = {
   supportView: boolean;
 };
 
-export type KbCandidateSource = "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation";
+export type KbCandidateSource = "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import";
 
 export type KbCandidate = {
   id: string;
@@ -92,7 +92,15 @@ export type KbCandidate = {
   /** 「합쳐 승인」 묶음 — 같은 주제 · 건물(주제 모르면 건물만)이면 같은 값. */
   groupKey: string;
   createdAt: string;
+  /** 가져오기 후보(E1)의 출처 정보 — Beds24 숙소 글이면 칸 이름, 지난 답장 묶음이면 비슷한 답 횟수 · 언어. 그 밖 null. */
+  importDraft?: KbCandidateImportDraft | null;
+  /** 「자료와 다름」 — 이 글과 다른, 지금 승인된 항목 id. 승인하면 이 항목을 바꾼다(`replacesItemId`). */
+  differsFromItemId?: string | null;
 };
+
+export type KbCandidateImportDraft =
+  | { kind: "beds24_text"; externalPropertyId: string | null; field: string | null }
+  | { kind: "past_reply"; count: number; lang: string | null; latestAt: string | null };
 
 export type KbTextInput = { lang: string; body: string };
 
@@ -187,3 +195,59 @@ export type AccessCodeSaveResult = { ok: true; code: AccessCodeStatus } | KbFail
 export type AccessCodeDeleteResult = { ok: true; id: string } | KbFailure;
 /** 값 — 화면은 잠깐 보여 주고 상태에 남기지 않는다. */
 export type AccessCodeRevealResult = { ok: true; id: string; value: string } | KbFailure;
+
+// ── 지식베이스 가져오기(묶음 E1, 51a §10-11) ─────────────────────────────────────
+
+export type KbImportJobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+
+/** 실행 한 번 — 숫자는 이번 실행 것. `errorCode`: no_connection · beds24_unavailable · mask_unavailable · stale · failed · null. */
+export type KbImportJob = {
+  id: string;
+  trigger: "daily" | "manual";
+  status: KbImportJobStatus;
+  runDate: string;
+  /** 매일 실행의 그날 몇 번째 시도(1~3, 일시 실패 뒤 30분 뒤 다시). 「지금 가져오기」는 언제나 1. */
+  attempt: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  created: number;
+  skipped: number;
+  failed: number;
+  deferred: number;
+  errorCode: string | null;
+};
+
+/** 항목 결과 — 문구는 화면이 `dictionary.knowledgeBase.importReasons[reasonKey]` · `importAlts[altKey]` 로. */
+export type KbImportJobItem = {
+  id: string;
+  sourceKind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations";
+  itemKey: string;
+  buildingId: string | null;
+  field: string | null;
+  lang: string | null;
+  outcome: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred";
+  reasonKey: string | null;
+  altKey: string | null;
+  candidateId: string | null;
+};
+
+export type KbImportErrorKey = "forbidden" | "invalid" | "not_found" | "failed" | "cooldown" | "busy" | "no_connection" | "ai_disabled";
+export type KbImportFailure = { ok: false; error: KbImportErrorKey; retryAt?: string };
+
+export type KbImportStatus = {
+  lastJob: KbImportJob | null;
+  running: boolean;
+  /** 「지금 가져오기」 다시 누를 수 있는 때(ISO) — null 이면 지금 가능. */
+  cooldownUntil: string | null;
+  /** 이 사람이 「지금 가져오기」를 누를 수 있나(관리 권한 · 지원 보기 아님). */
+  canRun: boolean;
+  caps: { maxCandidatesPerRun: number; maxPending: number };
+  pendingCandidates: number;
+};
+
+export type KbImportStatusResult = { ok: true; status: KbImportStatus } | KbImportFailure;
+/** 「지금 가져오기」 — 실행 줄을 잡자마자 돌아온다(`job.status` = running). 끝은 상태 · 실행 목록을 다시 읽어 본다. */
+export type KbImportRunNowResult = { ok: true; jobId: string; job: KbImportJob } | KbImportFailure;
+export type KbImportJobsResult = { ok: true; jobs: KbImportJob[] } | KbImportFailure;
+export type KbImportJobDetailResult = { ok: true; job: KbImportJob; items: KbImportJobItem[] } | KbImportFailure;
+export type KbImportDismissResult = { ok: true; candidateId: string } | KbImportFailure;

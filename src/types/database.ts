@@ -942,8 +942,66 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_import_job_items: {
+        Row: {
+          alt_key: string | null
+          building_id: string | null
+          candidate_id: string | null
+          content_hash: string | null
+          created_at: string
+          field: string | null
+          id: string
+          item_key: string
+          job_id: string
+          lang: string | null
+          organization_id: string
+          outcome: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred"
+          reason_key: string | null
+          source_kind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations"
+        }
+        Insert: {
+          alt_key?: string | null
+          building_id?: string | null
+          candidate_id?: string | null
+          content_hash?: string | null
+          created_at?: string
+          field?: string | null
+          id?: string
+          item_key: string
+          job_id: string
+          lang?: string | null
+          organization_id: string
+          outcome: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred"
+          reason_key?: string | null
+          source_kind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations"
+        }
+        Update: {
+          alt_key?: string | null
+          building_id?: string | null
+          candidate_id?: string | null
+          content_hash?: string | null
+          created_at?: string
+          field?: string | null
+          id?: string
+          item_key?: string
+          job_id?: string
+          lang?: string | null
+          organization_id?: string
+          outcome?: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred"
+          reason_key?: string | null
+          source_kind?: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations"
+        }
+        Relationships: []
+      }
       ai_import_jobs: {
         Row: {
+          attempt: number
+          deferred_count: number
+          failed_count: number
+          run_date: string | null
+          skipped_count: number
+          started_at: string | null
+          trigger: "daily" | "manual" | null
           approved_count: number
           building_ids: string[]
           candidate_count: number
@@ -954,7 +1012,7 @@ export type Database = {
           finished_at: string | null
           id: string
           imported_count: number
-          kind: "questionnaire" | "beds24_property" | "past_conversations"
+          kind: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import"
           organization_id: string
           range_from: string | null
           range_to: string | null
@@ -962,6 +1020,13 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          attempt?: number
+          deferred_count?: number
+          failed_count?: number
+          run_date?: string | null
+          skipped_count?: number
+          started_at?: string | null
+          trigger?: "daily" | "manual" | null
           approved_count?: number
           building_ids?: string[]
           candidate_count?: number
@@ -972,7 +1037,7 @@ export type Database = {
           finished_at?: string | null
           id?: string
           imported_count?: number
-          kind: "questionnaire" | "beds24_property" | "past_conversations"
+          kind: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import"
           organization_id: string
           range_from?: string | null
           range_to?: string | null
@@ -980,6 +1045,13 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          attempt?: number
+          deferred_count?: number
+          failed_count?: number
+          run_date?: string | null
+          skipped_count?: number
+          started_at?: string | null
+          trigger?: "daily" | "manual" | null
           approved_count?: number
           building_ids?: string[]
           candidate_count?: number
@@ -990,7 +1062,7 @@ export type Database = {
           finished_at?: string | null
           id?: string
           imported_count?: number
-          kind?: "questionnaire" | "beds24_property" | "past_conversations"
+          kind?: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import"
           organization_id?: string
           range_from?: string | null
           range_to?: string | null
@@ -999,8 +1071,31 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_import_text_hashes: {
+        Row: {
+          content_hash: string
+          item_key: string
+          organization_id: string
+          seen_at: string
+        }
+        Insert: {
+          content_hash: string
+          item_key: string
+          organization_id: string
+          seen_at?: string
+        }
+        Update: {
+          content_hash?: string
+          item_key?: string
+          organization_id?: string
+          seen_at?: string
+        }
+        Relationships: []
+      }
       ai_org_settings: {
         Row: {
+          import_max_candidates_per_run: number
+          import_max_pending: number
           access_info_days_before: number
           created_at: string
           disclosure_text: Json | null
@@ -1023,6 +1118,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          import_max_candidates_per_run?: number
+          import_max_pending?: number
           access_info_days_before?: number
           created_at?: string
           disclosure_text?: Json | null
@@ -1045,6 +1142,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          import_max_candidates_per_run?: number
+          import_max_pending?: number
           access_info_days_before?: number
           created_at?: string
           disclosure_text?: Json | null
@@ -5938,6 +6037,9 @@ export type Database = {
       }
       knowledge_candidates: {
         Row: {
+          content_hash: string | null
+          differs_from_item_id: string | null
+          import_job_id: string | null
           building_id: string | null
           created_at: string
           decided_at: string | null
@@ -5947,13 +6049,16 @@ export type Database = {
           item_id: string | null
           organization_id: string
           room_id: string | null
-          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
+          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import"
           source_ref: string | null
           status: "pending" | "approved" | "dismissed"
           topic_key: string | null
           updated_at: string
         }
         Insert: {
+          content_hash?: string | null
+          differs_from_item_id?: string | null
+          import_job_id?: string | null
           building_id?: string | null
           created_at?: string
           decided_at?: string | null
@@ -5963,13 +6068,16 @@ export type Database = {
           item_id?: string | null
           organization_id: string
           room_id?: string | null
-          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
+          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import"
           source_ref?: string | null
           status?: "pending" | "approved" | "dismissed"
           topic_key?: string | null
           updated_at?: string
         }
         Update: {
+          content_hash?: string | null
+          differs_from_item_id?: string | null
+          import_job_id?: string | null
           building_id?: string | null
           created_at?: string
           decided_at?: string | null
@@ -5979,7 +6087,7 @@ export type Database = {
           item_id?: string | null
           organization_id?: string
           room_id?: string | null
-          source?: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
+          source?: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import"
           source_ref?: string | null
           status?: "pending" | "approved" | "dismissed"
           topic_key?: string | null
@@ -6095,6 +6203,33 @@ export type Database = {
           valid_from?: string | null
           valid_until?: string | null
           version?: number
+        }
+        Relationships: []
+      }
+      knowledge_source_dismissals: {
+        Row: {
+          content_hash: string
+          created_at: string
+          dismissed_by: string | null
+          id: string
+          item_id: string
+          organization_id: string
+        }
+        Insert: {
+          content_hash: string
+          created_at?: string
+          dismissed_by?: string | null
+          id?: string
+          item_id: string
+          organization_id: string
+        }
+        Update: {
+          content_hash?: string
+          created_at?: string
+          dismissed_by?: string | null
+          id?: string
+          item_id?: string
+          organization_id?: string
         }
         Relationships: []
       }
@@ -10748,6 +10883,10 @@ export type Database = {
           valid_from: string
           valid_until: string
         }[]
+      }
+      ai_kb_import_due_organizations: {
+        Args: { p_limit?: number }
+        Returns: { organization_id: string; run_date: string; timezone: string }[]
       }
       ai_kb_usage_counts: {
         Args: { p_item_ids?: string[]; p_organization_id: string; p_since: string }

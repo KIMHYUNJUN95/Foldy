@@ -31,10 +31,12 @@ import type {
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary, Locale } from "@/lib/i18n";
+import { kbImportDay, knownKey } from "./kb-import-view";
 import {
   KB_HEAVY_USAGE,
   KB_TOPIC_ACCESS_KINDS,
   accessRowsFor,
+  canMergeCandidates,
   candidateAnswer,
   dayBefore,
   isLive,
@@ -85,6 +87,10 @@ type PanelProps = {
   onOpenQueue: () => void;
   onApprove: (ids: string[], item: KbItemInput) => void;
   onDismiss: (ids: string[]) => void;
+  /** 「자료가 맞음」 — 「자료와 다름」 후보만(가져온 글을 버리고 다시 묻지 않음). */
+  onKeepApproved: (id: string) => void;
+  /** 회사 시간대 — 지난 답장 날짜 표시용. 못 읽었으면 null(「—」). */
+  timeZone: string | null;
   onNext: (id: string | null) => void;
   nextCandidateAfter: (ids: string[]) => string | null;
   onSaved: (message: string) => void;
@@ -781,29 +787,51 @@ function CandidatePanel({
   candidates,
   leaving,
   copy,
+  locale,
+  timeZone,
   canWrite,
   topicName,
   buildingName,
   onApprove,
   onDismiss,
+  onKeepApproved,
   onNext,
   nextCandidateAfter,
+  onRefresh,
   retry,
 }: PanelProps & { target: { kind: "candidate"; ids: string[] } }) {
-  const chosen = target.ids
+  const found = target.ids
     .map((id) => candidates.find((c) => c.id === id))
     .filter((c): c is KbCandidate => Boolean(c) && !leaving.includes(c!.id));
+  // 합칠 수 없는 묶음(Beds24 숙소 글 · 「자료와 다름」 포함)은 첫 후보 하나만 다룬다.
+  const chosen = found.length > 1 && !canMergeCandidates(found) ? found.slice(0, 1) : found;
   const head = chosen[0] ?? null;
+  // 「자료와 다름」 — 비교할 지금 승인 자료(표 요약). 승인하면 이 항목을 바꾼다(replacesItemId).
+  const differs = head?.differsFromItemId ? (grid.items.find((i) => i.id === head.differsFromItemId) ?? null) : null;
+  // Beds24 숙소 글은 언어별 글을 모두 승인한다(하나만 골라 다른 언어를 버리지 않게).
+  const multiLang = chosen.length === 1 && head?.importDraft?.kind === "beds24_text" && Object.keys(head.bodies).length > 0;
+  const initialTexts = (): Record<string, string> => {
+    if (retry?.texts?.length) return Object.fromEntries(retry.texts.map((t) => [t.lang, t.body]));
+    if (!head) return {};
+    return multiLang ? { ...head.bodies } : { [grid.baseLang]: retry?.answer ?? candidateAnswer(head, grid.baseLang) };
+  };
   // 늦게 보낸 승인이 실패해 다시 열렸으면 그때 고른 주제 · 범위 · 고친 글로 시작한다(리뷰 3).
-  const [topicKey, setTopicKey] = useState(retry?.topicKey ?? head?.topicKey ?? "");
-  const scopes: KbScope[] = head?.roomId ? ["room", "building", "org"] : head?.buildingId ? ["building", "org"] : ["org"];
+  const [topicKey, setTopicKey] = useState(retry?.topicKey ?? differs?.topicKey ?? head?.topicKey ?? "");
+  const scopes: KbScope[] = differs
+    ? [differs.scope]
+    : head?.roomId
+      ? ["room", "building", "org"]
+      : head?.buildingId
+        ? ["building", "org"]
+        : ["org"];
   const [scope, setScope] = useState<KbScope>(retry && scopes.includes(retry.scope) ? retry.scope : scopes[0]);
   const [editing, setEditing] = useState(Boolean(retry));
-  const [answer, setAnswer] = useState(retry?.answer ?? (head ? candidateAnswer(head, grid.baseLang) : ""));
+  const [texts, setTexts] = useState<Record<string, string>>(initialTexts);
   const placeLabel = useRoomPlaceLabel();
+  const localeTag = adminLocaleTag(locale);
 
   // 다른 사람이 먼저 승인 · 버림(시안 r-race) — 목록에서 사라진 후보.
-  if (!head || chosen.length !== target.ids.length) {
+  if (!head || found.length !== target.ids.length) {
     const next = nextCandidateAfter(target.ids);
     return (
       <>
@@ -821,22 +849,29 @@ function CandidatePanel({
     );
   }
 
-  const buildingId = scope === "org" ? null : head.buildingId;
-  const roomId = scope === "room" ? head.roomId : null;
-  const replaces =
-    grid.items.find(
-      (i) =>
-        i.topicKey === topicKey &&
-        i.scope === scope &&
-        i.audience === "booked" &&
-        (scope === "org" || i.buildingId === buildingId) &&
-        (scope !== "room" || i.roomId === roomId) &&
-        isLive(i),
-    ) ?? null;
-  const ready = Boolean(topicKey) && answer.trim().length > 0;
+  const buildingId = scope === "org" ? null : (differs?.buildingId ?? head.buildingId);
+  const roomId = scope === "room" ? (differs?.roomId ?? head.roomId) : null;
+  const replaces = differs
+    ? differs
+    : (grid.items.find(
+        (i) =>
+          i.topicKey === topicKey &&
+          i.scope === scope &&
+          i.audience === "booked" &&
+          (scope === "org" || i.buildingId === buildingId) &&
+          (scope !== "room" || i.roomId === roomId) &&
+          isLive(i),
+      ) ?? null);
+  const langOrder = orderedLanguages(grid.baseLang, Object.keys(texts)).filter((l) => l in texts);
+  const filled = langOrder.map((lang) => ({ lang, body: (texts[lang] ?? "").trim() })).filter((t) => t.body.length > 0);
+  // 언어별 글을 모두 승인하는 후보는 빈 언어가 있으면 막는다(말없이 그 언어를 빼지 않게).
+  const emptyLang = multiLang && filled.length < langOrder.length;
+  const ready = Boolean(topicKey) && filled.length > 0 && !emptyLang;
   const rawRoomLabel = head.roomId ? grid.buildings.flatMap((b) => b.rooms).find((r) => r.id === head.roomId)?.label : null;
   const roomLabel = rawRoomLabel ? placeLabel(rawRoomLabel) : null;
   const failure = retry?.failure ?? null;
+  const draft = head.importDraft ?? null;
+  const fieldKey = draft?.kind === "beds24_text" ? knownKey(draft.field, copy.importFields) : null;
 
   const approve = (replacesItemId?: string) => {
     if (!ready) return;
@@ -848,21 +883,46 @@ function CandidatePanel({
         scope,
         buildingId,
         roomId,
-        texts: [{ lang: grid.baseLang, body: answer.trim() }],
+        ...(differs ? { audience: differs.audience } : {}),
+        texts: filled,
         replacesItemId: replacesItemId ?? replaces?.id ?? null,
       },
     );
   };
 
   const scopeLabel = (s: KbScope) => (s === "room" ? copy.scopeRoom : s === "building" ? copy.scopeBuilding : copy.scopeOrg);
+  const resetTexts = () => {
+    setEditing(false);
+    setTexts(multiLang ? { ...head.bodies } : { [grid.baseLang]: candidateAnswer(head, grid.baseLang) });
+  };
 
   return (
     <>
       <div className="panel__body">
         <p className="kb-sec__line">
-          {buildingName(head.buildingId)}
-          {roomLabel ? ` · ${roomLabel}` : ""}
+          {[
+            buildingName(head.buildingId),
+            roomLabel,
+            draft?.kind === "beds24_text" ? (fieldKey ? copy.importFields[fieldKey] : copy.importFieldUnknown) : null,
+            draft?.kind === "past_reply" && draft.count > 1 ? copy.importSimilar.replace("{n}", String(draft.count)) : null,
+            draft?.kind === "past_reply" && draft.latestAt ? copy.importLatest.replace("{date}", kbImportDay(draft.latestAt, localeTag, timeZone)) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
+        {differs ? (
+          <p className="kb-sec__info">
+            <b className="kb-cand__diff">{copy.differsBadge}</b> {copy.differsNote}
+          </p>
+        ) : head.differsFromItemId ? (
+          <div className="kb-sec__info" role="status">
+            <p className="kb-sec__line">{copy.differsMissing}</p>
+            <button type="button" className="kb-code__btn" onClick={onRefresh}>
+              {copy.differsRefresh}
+            </button>
+          </div>
+        ) : null}
+        {differs ? <DiffersCurrent itemId={differs.id} copy={copy} locale={locale} langs={orderedLanguages(grid.baseLang, Object.keys(texts))} /> : null}
         {chosen.map((c) =>
           c.question ? (
             <div className="kb-sec" key={`q-${c.id}`}>
@@ -872,11 +932,36 @@ function CandidatePanel({
           ) : null,
         )}
         <div className="kb-sec">
-          <p className="kb-sec__label">{copy.answer}</p>
-          {editing ? (
-            <textarea className="kb-text" value={answer} onChange={(e) => setAnswer(e.target.value)} maxLength={4000} autoFocus />
+          <p className="kb-sec__label">{differs ? copy.differsImported : copy.answer}</p>
+          {multiLang ? (
+            langOrder.map((lang) => (
+              <div className="kb-lang" key={lang}>
+                <span className="kb-lang__head">
+                  <b>{langName(lang, locale)}</b>
+                </span>
+                {editing ? (
+                  <textarea
+                    className="kb-text"
+                    aria-label={`${copy.answer} · ${langName(lang, locale)}`}
+                    value={texts[lang] ?? ""}
+                    onChange={(e) => setTexts((prev) => ({ ...prev, [lang]: e.target.value }))}
+                    maxLength={4000}
+                  />
+                ) : (
+                  <p className="kb-lang__body">{texts[lang]}</p>
+                )}
+              </div>
+            ))
+          ) : editing ? (
+            <textarea
+              className="kb-text"
+              value={texts[grid.baseLang] ?? ""}
+              onChange={(e) => setTexts({ [grid.baseLang]: e.target.value })}
+              maxLength={4000}
+              autoFocus
+            />
           ) : (
-            <p className="kb-lang__body">{answer}</p>
+            <p className="kb-lang__body">{texts[grid.baseLang]}</p>
           )}
           {chosen.length > 1
             ? chosen.slice(1).map((c) => (
@@ -886,6 +971,11 @@ function CandidatePanel({
               ))
             : null}
           {editing ? <p className="kb-sec__line">{copy.placeholderHint}</p> : null}
+          {emptyLang ? (
+            <p className="kb-sec__line" role="status">
+              {copy.emptyLangNote}
+            </p>
+          ) : null}
         </div>
         {failure ? (
           <div className="kb-sec" role="alert">
@@ -903,7 +993,7 @@ function CandidatePanel({
             ) : null}
           </div>
         ) : null}
-        {canWrite ? (
+        {canWrite && !differs ? (
           <>
             <div className="kb-sec">
               <p className="kb-sec__label">{copy.pickTopic}</p>
@@ -936,31 +1026,98 @@ function CandidatePanel({
       {canWrite ? (
         <div className="panel__foot">
           {editing ? (
-            <button
-              type="button"
-              className="gm-btn"
-              onClick={() => {
-                setEditing(false);
-                setAnswer(candidateAnswer(head, grid.baseLang));
-              }}
-            >
+            <button type="button" className="gm-btn" onClick={resetTexts}>
               {copy.cancel}
             </button>
           ) : (
             <>
-              <button type="button" className="gm-btn kb-foot__left" onClick={() => onDismiss(chosen.map((c) => c.id))}>
-                {chosen.length > 1 ? copy.dismissMany.replace("{n}", String(chosen.length)) : copy.dismiss}
-              </button>
+              {differs ? (
+                <button type="button" className="gm-btn kb-foot__left" onClick={() => onKeepApproved(head.id)}>
+                  {copy.differsKeep}
+                </button>
+              ) : (
+                <button type="button" className="gm-btn kb-foot__left" onClick={() => onDismiss(chosen.map((c) => c.id))}>
+                  {chosen.length > 1 ? copy.dismissMany.replace("{n}", String(chosen.length)) : copy.dismiss}
+                </button>
+              )}
               <button type="button" className="gm-btn" onClick={() => setEditing(true)}>
                 {copy.editApprove}
               </button>
             </>
           )}
           <button type="button" className="gm-btn gm-btn--primary" disabled={!ready} onClick={() => approve()}>
-            {chosen.length > 1 && !editing ? copy.mergeApprove.replace("{n}", String(chosen.length)) : copy.approve}
+            {differs ? copy.differsReplace : chosen.length > 1 && !editing ? copy.mergeApprove.replace("{n}", String(chosen.length)) : copy.approve}
           </button>
         </div>
       ) : null}
     </>
+  );
+}
+
+/** 「자료와 다름」의 지금 승인 자료 — 가져온 글과 나란히 비교하도록 언어별 글을 보여 준다. */
+function DiffersCurrent({ itemId, copy, locale, langs }: { itemId: string; copy: KbCopy; locale: Locale; langs: string[] }) {
+  const [state, setState] = useState<KbItemDetail | "loading" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getKnowledgeItem(itemId)
+      .then((res) => {
+        if (alive) setState(res.ok ? res.item : "error");
+      })
+      .catch(() => {
+        if (alive) setState("error");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [itemId, attempt]);
+  if (state === "loading") {
+    return (
+      <div className="kb-sec kb-diff" role="status" aria-live="polite">
+        <p className="kb-sec__label">{copy.differsCurrent}</p>
+        <p className="kb-sec__line">{copy.loading}</p>
+      </div>
+    );
+  }
+  if (state === "error") {
+    return (
+      <div className="kb-sec kb-diff" role="alert">
+        <p className="kb-sec__label">{copy.differsCurrent}</p>
+        <p className="kb-sec__line" data-tone="error">
+          {copy.differsLoadFailed}
+        </p>
+        <div>
+          <button
+            type="button"
+            className="gm-btn"
+            onClick={() => {
+              setState("loading");
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {copy.retry}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const shown = [...state.texts].sort((a, b) => {
+    const ia = langs.indexOf(a.lang);
+    const ib = langs.indexOf(b.lang);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  return (
+    <div className="kb-sec kb-diff">
+      <p className="kb-sec__label">{copy.differsCurrent}</p>
+      {shown.map((t) => (
+        <div className="kb-lang" key={t.lang}>
+          <span className="kb-lang__head">
+            <b>{langName(t.lang, locale)}</b>
+            {t.machineTranslated ? copy.langMachine : null}
+          </span>
+          <p className="kb-lang__body">{t.body}</p>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -22,13 +22,17 @@ export type Beds24TickInput = {
   pendingPriceJobs: boolean;
   /** 재시도 한도 안의 미뤄 둔 재조회 수. */
   deferredRefreshes: number;
+  /** 오늘 06:00(회사 시간대)이 지나고 아직 지식베이스 매일 가져오기를 안 한 회사 수(51a §10-11). 기본 0. */
+  kbImportsDue?: number;
 };
 
-export type Beds24TickAction = "cooldown" | "run_price_jobs" | "refresh_deferred" | "idle";
+export type Beds24TickAction = "cooldown" | "run_price_jobs" | "refresh_deferred" | "kb_import" | "idle";
 
+/** 지식베이스 매일 가져오기는 가장 뒤 — 하루 한 번이라 가격 작업 · 재조회가 없는 틱에 돈다. */
 export function decideBeds24Tick(input: Beds24TickInput): Beds24TickAction {
   if (input.cooldownActive) return "cooldown";
   if (input.pendingPriceJobs) return "run_price_jobs";
   if (input.deferredRefreshes > 0) return "refresh_deferred";
+  if ((input.kbImportsDue ?? 0) > 0) return "kb_import";
   return "idle";
 }

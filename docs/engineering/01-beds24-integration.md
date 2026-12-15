@@ -1563,3 +1563,14 @@ Beds24 V2 크레딧은 **계정 단위 5분 창**(한도 200 — `x-five-min-lim
 
 - 회사마다 Beds24 에 넣을 것은 설정 「연결」 → Beds24 상세 「실시간 받기」에서 만든다: URL 칸 = 연결 주소 `…/api/beds24/webhook/<연결 id>`(비밀 없음), カスタムヘッダー 칸 = `x-beds24-webhook-secret: <비밀값>` 한 줄(만든 때 한 번만 보임, **`:` 까지 그대로** — 콜론이 빠지면 Beds24 가 보내지 않는다, 2026-12-08 운영 확인). 연결 주소는 `?secret=` 도 받는다(헤더를 못 넣는 다른 PMS 용, 둘 다면 헤더가 이김). 동작: `docs/product/56-integrations-settings.md` §5-2, 서버: `docs/engineering/17-appendix/17b-0C.md` 「웹훅 설정 화면 구현」.
 - 「마지막 신호」 = `organization_integrations.last_webhook_at`(인증 통과 배달, 1분에 한 번까지 적음). 받기 경로 · 처리 방식(웹훅 우선)은 바뀌지 않았다.
+
+## 2026-12-15 AI 지식베이스 가져오기(묶음 E1) — 숙소 글 하루 한 번 (커밋 전 · 운영 미적용)
+
+- 부르는 것: `GET /properties?includeTexts=property`(쪽 넘김 최대 5쪽) 하나. `beds24Fetch` 를 지나 크레딧 기록(feature `rooms_sync` · action `properties.texts.get` · job `kb_import`, 수동 실행이면 누른 사람). 자격은 회사별 `inBeds24OrganizationScope` — 연결 없는 회사는 부르지 않는다.
+- 때: 회사 시간대 06:00 이 지난 뒤 하루 한 번(기존 1분 틱이 판정 — 새 cron 없음) + 어드민 「지금 가져오기」(10분 쿨다운). 숙소 글이 바뀌었다는 웹훅이 Beds24 에 없어서 하루 한 번 읽고 숙소 · 칸 · 언어별 해시로 바뀐 것만 후보로 만든다 — **잦은 폴링 아님**(51a 결정 29 고침).
+- 회사의 AI 손님 메시지가 켜진 회사(`ai_org_settings.enabled`)만 읽는다 — 꺼진 회사는 매일 판정에서 빠지고 「지금 가져오기」는 `ai_disabled`. 오늘 「지금 가져오기」가 끝까지 성공했으면 그날 매일 실행은 건너뛴다.
+- 하루 읽기 상한: 매일 실행이 일시 실패(`beds24_unavailable` · `mask_unavailable` · `stale` · `start_failed`)면 30분 뒤 다시, 최대 2번 — **하루 매일 실행 최대 3번**(DB `attempt` 1~3 check + 고유 인덱스로 보장). 그 밖 실패는 그날 다시 안 함.
+- 시간: 틱 한 번에 회사 1곳. 요청마다 `AbortSignal.timeout(남은 시간)`, 틱 마감에서 15초를 남기고 남은 시간이 5초 미만이면 다음 쪽을 읽지 않는다(라우트 수명 60초 안). 2쪽 이후 시간 초과는 이미 읽은 쪽을 살리고 일시 실패로 끝낸다. 「지금 가져오기」도 마감 45초. 쪽마다 실행 줄 하트비트(`updated_at`).
+- 지난 손님 대화는 Beds24 를 다시 부르지 않고 이미 저장된 `guest_messages` 에서 읽는다(크레딧 0).
+- 아직 확인 못 함: `includeTexts=property` 응답의 칸 이름 · 모양(실제 호출 금지라 별칭 여러 개로 받게 만듦 — `src/lib/ai/kb-import-model.ts` `BEDS24_TEXT_FIELDS`). 운영 첫 실행 뒤 `ai_import_job_items` 로 맞는지 본다.
+- 토큰 · 비밀값은 로그 · 오류 · 실행 기록에 남지 않는다(오류는 코드만).

@@ -13,6 +13,7 @@ import { isCalendarYmd } from "@/lib/tokyo-date";
 import type {
   KbAudience,
   KbCandidate,
+  KbCandidateImportDraft,
   KbCandidateSource,
   KbItemInput,
   KbItemState,
@@ -269,6 +270,7 @@ type CandidateRow = {
   room_id: string | null;
   draft_body: unknown;
   created_at: string;
+  differs_from_item_id?: string | null;
 };
 
 function str(value: unknown): string | null {
@@ -301,7 +303,21 @@ export function toKbCandidate(row: CandidateRow): KbCandidate {
     bodies,
     groupKey: `${row.topic_key ?? "-"}|${row.building_id ?? "-"}`,
     createdAt: row.created_at,
+    importDraft: importDraftOf(body),
+    differsFromItemId: row.differs_from_item_id ?? null,
   };
+}
+
+/** 가져오기 후보의 draft_body(§10-11) → 화면이 쓰는 출처 정보. 다른 후보는 null. */
+function importDraftOf(body: Record<string, unknown>): KbCandidateImportDraft | null {
+  if (body.kind === "beds24_text") {
+    return { kind: "beds24_text", externalPropertyId: str(body.external_property_id), field: str(body.field) };
+  }
+  if (body.kind === "past_reply") {
+    const count = typeof body.count === "number" && Number.isFinite(body.count) ? Math.max(1, Math.floor(body.count)) : 1;
+    return { kind: "past_reply", count, lang: str(body.lang), latestAt: str(body.latest_at) };
+  }
+  return null;
 }
 
 /** 후보 id 목록 — 중복 빼고 1 ~ 20개 · 모두 uuid. */

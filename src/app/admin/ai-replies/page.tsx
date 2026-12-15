@@ -7,10 +7,13 @@ import { AdminShell } from "@/components/shell/admin-shell";
 import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { getDictionary } from "@/lib/i18n";
+import { getOrgLocale } from "@/lib/org-locale";
 import "@/components/guest-messages/guest-messages.css";
 import "@/components/admin/knowledge-base/knowledge-base.css";
 
 export const dynamic = "force-dynamic";
+// 「지금 가져오기」(runBeds24ImportNow)의 after() 가 이 페이지 함수 시간 안에서 돈다 — Beds24 읽기 마감 45초 + 뒷일.
+export const maxDuration = 60;
 
 /**
  * AI 답장 › 지식베이스(PC, 묶음 E0) — 주제 × 건물 답 표 · 오른쪽 패널 · 승인 대기. docs/product/51a §10 · 05-admin-web-ia.
@@ -30,7 +33,11 @@ export default async function AdminAiRepliesPage() {
   }
   const sectionTabs = resolveAdminSectionTabs("messages", session, locale);
   const copy = dict.knowledgeBase;
-  const [grid, candidates] = await Promise.all([listKnowledgeBase(), listKnowledgeCandidates()]);
+  const [grid, candidates, orgLocale] = await Promise.all([
+    listKnowledgeBase(),
+    listKnowledgeCandidates(),
+    getOrgLocale(session.organization.id).catch(() => null),
+  ]);
 
   return (
     <AdminShell activeItem="messages" title={title}>
@@ -54,6 +61,7 @@ export default async function AdminAiRepliesPage() {
             initialGrid={grid.ok ? grid.grid : null}
             initialCandidates={candidates.ok ? candidates.candidates : []}
             supportMode={Boolean(session.supportMode)}
+            timeZone={orgLocale?.timezone ?? null}
             shared={{
               pickRange: dict.admin.shared.pickRange,
               datePrevMonth: dict.admin.shared.datePrevMonth,

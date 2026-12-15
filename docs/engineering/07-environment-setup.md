@@ -1788,3 +1788,14 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
   표가 없으면 미들웨어는 막지 않는다(fail-open).
 - **면제 주소를 더해야 할 때:** 새 크론 route(vercel.json · pg_cron) · 외부 웹훅을 만들면 `src/lib/service-pause/core.ts` `EXEMPT_EXACT` 에도 넣는다.
   `src/lib/__tests__/service-pause-core.test.ts` 가 vercel.json · 마이그레이션의 `'/api/…'` 주소가 모두 면제인지 본다.
+
+### AI 지식베이스 Beds24 가져오기 — `202701040101_ai_msg_e1_beds24_import.sql` (2026-12-15, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+설명 51a §10-11 · 표 04 · 권한 05.
+
+- **로컬 적용:** `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202701040101_ai_msg_e1_beds24_import.sql`(두 번 돌려도 같음). 시험: `docker exec -i supabase_db_local-sb psql -U postgres -At < scripts/dev/ai-msg-e1-role-sim.sql` → `TOTAL|45 pass|0 fail`.
+- **운영 적용 전 확인(읽기만):** ① E0 `202701010101` · `0102` 가 있음 — `select to_regclass('public.access_codes');` 가 null 이 아님 ② `select to_regclass('public.ai_import_job_items');` 가 null(처음) ③ `select count(*) from ai_import_jobs;`(기존 줄은 kind 가 옛 값 — check 바꿔도 안 걸림).
+- **적용 뒤 확인:** `select column_name, column_default from information_schema.columns where table_name = 'ai_org_settings' and column_name like 'import_max%';` = 30 · 100 / `select to_regclass('public.ai_import_text_hashes'), to_regclass('public.knowledge_source_dismissals');` 둘 다 있음 / `select has_function_privilege('authenticated', 'public.ai_kb_import_due_organizations(integer)', 'execute');` = false / `select pg_get_constraintdef(oid) from pg_constraint where conname = 'ai_import_jobs_attempt_check';` = `CHECK (attempt >= 1 AND attempt <= 3)` / `select indexdef from pg_indexes where indexname = 'ai_import_jobs_beds24_daily_key';` 에 `(organization_id, run_date, attempt)` / `select pg_get_constraintdef(oid) from pg_constraint where conname = 'ai_import_job_items_outcome_check';` 에 `skipped` / `select * from public.ai_kb_import_due_organizations(50);`(AI 가 켜져 있고 06:00 이 지난 Beds24 회사만 나옴 — AI 꺼진 회사는 안 나옴).
+- **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202701040101', 'ai_msg_e1_beds24_import') on conflict do nothing;`
+- **순서:** **마이그레이션 먼저 → 그다음 앱 푸시.** 코드가 먼저면 새 칸(`attempt` 등)이 없어 가져오기 상태 · 실행 액션이 실패한다(틱은 판정 함수가 없어 가져오기를 건너뜀). 마이그레이션만 먼저면 옛 라우트가 「idle」로 답해 배포 전까지 1분마다 빈 틱 요청만 간다. 첫 매일 실행은 배포 뒤 AI 가 켜진 회사의 회사 시간 06:00 이 지난 첫 틱(이미 지났으면 바로)이며 Beds24 크레딧을 쓴다(일시 실패면 같은 날 30분 뒤 최대 2번 더).
+- **되돌리기(앞으로만, 새 마이그레이션):** 새 표 3개 drop · 새 칸 drop · check 를 원래 목록으로 · 판정 함수 drop · `beds24_tick_if_needed` 를 `202612030402` 본문으로.

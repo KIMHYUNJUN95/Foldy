@@ -3354,3 +3354,17 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `log_platform_access_view` 다시 만듦 — 화면 종류에 `ai-replies` 추가(본문은 `202612280101` 그대로).
 - 서버 코드: `src/lib/ai/access-codes-server.ts` · `src/actions/room-access-codes.ts` · 타입 `src/lib/ai/kb-types.ts`(`AccessCode*`) · `src/types/database.ts`(표 2 · 함수 3) · 조직 소유 표 목록 다시 만듦(`owned-tables.generated.ts`, 167개).
 
+
+## 2026-12-15 AI 손님 메시지 묶음 E1 — Beds24 가져오기 (`202701040101_ai_msg_e1_beds24_import`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+설명 · 흐름 51a §10-11.
+
+- **`knowledge_candidates`**: source check 에 `beds24_import` 추가. 새 칸 `differs_from_item_id uuid null`(「자료와 다름」 — `(differs_from_item_id, organization_id) → knowledge_items(id, organization_id) on delete set null (differs_from_item_id)`) · `content_hash text null`(sha256 hex 64자 check) · `import_job_id uuid null`(`(import_job_id, organization_id) → ai_import_jobs on delete set null (import_job_id)`). 부분 인덱스 2개.
+- **`ai_import_jobs`**: kind check 에 `beds24_import` 추가. 새 칸 `trigger`(`daily|manual`) · `run_date date`(회사 날짜) · `attempt int not null default 1`(check 1~3 — 매일 실행의 그날 시도 번호) · `started_at` · `skipped_count` · `failed_count` · `deferred_count`(≥ 0). check: `beds24_import` 이면 trigger · run_date 필수. 고유 부분 인덱스 `ai_import_jobs_beds24_active_key`(회사마다 queued/running 하나) · `ai_import_jobs_beds24_daily_key`(회사 · run_date · attempt 마다 daily 하나 — attempt check 와 함께 하루 매일 실행 최대 3번). `updated_at` 은 실행 중 하트비트(기존 `set_updated_at` 트리거 + 앱이 쪽마다 · 단계마다 갱신). 만든 후보 수는 기존 `imported_count`.
+- **`ai_import_job_items`** (새 표): `organization_id` · `job_id`(`(job_id, org) → ai_import_jobs`, cascade) · `source_kind`(`beds24_property_texts|beds24_airbnb_listing|past_conversations`) · `item_key` · `building_id`(복합 외래 키, set null 칸) · `field` · `lang` · `outcome`(`imported|matches_kb|dismissed_before|skipped|failed|deferred`, 이름 붙은 check `ai_import_job_items_outcome_check` — `skipped` = 건물에 안 이어진 숙소 실행당 요약) · `reason_key` · `alt_key`(i18n 키 꼴 check, imported · matches_kb 가 아니면 reason 필수) · `candidate_id`(복합 외래 키, set null 칸) · `content_hash` · `created_at`.
+- **`ai_import_text_hashes`** (새 표): PK `(organization_id, item_key)` · `content_hash` · `seen_at` — 숙소 · 칸 · 언어별 지난번 해시(`beds24:<숙소>:<칸>:<언어>`).
+- **`knowledge_source_dismissals`** (새 표): `organization_id` · `item_id`(`(item_id, org) → knowledge_items`, cascade) · `content_hash` · `dismissed_by`(→ auth.users, set null) · 유일 `(organization_id, item_id, content_hash)` — 「자료가 틀림」 뒤 같은 내용 다시 묻지 않기.
+- **`ai_org_settings`**: `import_max_candidates_per_run int not null default 30`(0~200) · `import_max_pending int not null default 100`(0~1000).
+- 함수 **`ai_kb_import_due_organizations(p_limit int default 5)`** → `(organization_id, run_date, timezone)` — security definer · `search_path ''` · service_role 만. 활성 회사 · AI 켜짐(`ai_org_settings.enabled`) · Beds24 숙소 있음 · 회사 시간 ≥ 06:00 · 15분 안 하트비트 있는 도는 줄 없음 · 오늘 수동 실행 성공(done · error_code null) 없음 · 오늘 daily 줄이 없거나 모든 줄이 일시 실패(`beds24_unavailable|mask_unavailable|stale|start_failed` 또는 하트비트 멈춘 running)이고 마지막이 30분 지났고 attempt < 3, limit 1~50. 반환 칸은 그대로지만 본문을 바꿔 `drop function` 뒤 다시 만든다(앱 `planDailyAttempt` 와 같은 판정).
+- **`beds24_tick_if_needed()`** 다시 정의: 위 함수에 대상이 있으면 할 일로 본다(나머지는 `202612030402` 그대로).
+- 서버 코드: `src/lib/ai/{kb-import-model,kb-import-server}.ts` · `src/actions/knowledge-import.ts` · 타입 `src/types/database.ts`. 역할 시험 `scripts/dev/ai-msg-e1-role-sim.sql`(45개).

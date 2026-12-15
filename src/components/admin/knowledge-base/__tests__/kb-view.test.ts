@@ -269,6 +269,7 @@ describe("늦게 보낸 승인 실패 (리뷰 3)", () => {
       topicKey: "wifi",
       scope: "building",
       answer: "고친 답",
+      texts: [{ lang: "ko", body: "고친 답" }],
       failure: { ok: false, error: "conflict", conflictItemId: "i9" },
     });
   });

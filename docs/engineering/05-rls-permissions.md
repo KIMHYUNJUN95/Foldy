@@ -3228,3 +3228,14 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 시험(역할 시험 19개): 쓰기 · 끝 2자리 · 표에 값 없음 · 다시 저장 = 같은 줄 · 매니저 · 다른 건물 · 다른 회사 쓰기 거부 · JWT 역할 표 읽기 · 함수 실행 거부 · 어드민 보기 · `ai_fill` · 다른 회사 0줄 · 기록 줄 · 매니저 보기 거부(기록 없음) · 가리기 자리 표시 · 경계 · B 회사 가리기 변화 없음 · 지우면 Vault 도 지움 · 기록은 남음 · `/admin/ai-replies` 지원 기록 · service_role 보기 기록 고치기 · 지우기 막힘 · 코드 표 truncate 막힘.
 
 
+
+## 2026-12-15 AI 손님 메시지 묶음 E1 — Beds24 가져오기 (`202701040101`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- 새 표 3개(`ai_import_job_items` · `ai_import_text_hashes` · `knowledge_source_dismissals`): RLS 켬 · `revoke all from public, anon, authenticated, service_role` 뒤 service_role 에 `select, insert, update, delete`(truncate 없음). 사람 쓰기 정책 없음 — 쓰기는 서버 액션 · 틱의 service_role + 세션 회사(틱은 판정 함수가 준 회사).
+- 읽기: `ai_import_jobs` · `ai_import_job_items` · `knowledge_source_dismissals` = authenticated SELECT + 「<표>: viewers can read」(`has_capability(org, auth.uid(), 'guest_messages.view') or organization_id = any(platform_access_organization_ids())`) + 「org selected: <표>」 RESTRICTIVE. `ai_import_jobs` 는 이번에 지원 보기 갈래가 더해졌다(위 묶음 B 줄의 「운영자 0행」은 이 표에선 바뀜). **`ai_import_text_hashes` 는 사람이 못 읽는다**(authenticated 권한 없음).
+- 모든 새 외래 키는 조직 포함 복합 키(다른 회사 실행 · 건물 · 후보 · 항목에 못 붙음).
+- `ai_kb_import_due_organizations` = service_role 만(authenticated · anon 실행 회수).
+- 액션 판정 한 곳 `KB_IMPORT_ACTION_CAPABILITY`(`src/config/ai-guest-policy.ts`): 보기 = `guest_messages.view`(지원 보기 포함) · 「지금 가져오기」 = `guest_messages.manage`(결정 6 — 어드민만) · 「자료가 틀림」 = `guest_messages.reply`(매니저도). 지원 보기는 보기만. 공용 액션이라 거부 = `forbidden`.
+- 가져온 글은 저장 전 `mask_access_codes`(Vault) + 회사 와이파이 · 출입 번호 바꾸기 + 비밀 문장 지우기. Vault 실패면 저장하지 않는다(대체 가리기로 저장 없음).
+- 회사별 AI 켜기: 판정 함수 · 실행기 모두 `ai_org_settings.enabled = true` 회사만(꺼지면 매일 실행 대상 아님 · 「지금 가져오기」 `ai_disabled`). 하루 매일 실행 상한 3번은 DB(`attempt` check + 고유 인덱스)가 보장.
+- 시험: `scripts/dev/ai-msg-e1-role-sim.sql` 45개(어드민 · 매니저 · 지원 운영자 읽기 · 스태프 · 알바 0줄 · 다른 회사 0줄 · 해시 표 못 읽음 · 사람 쓰기 거부 · 고유 인덱스 · 시도 번호 상한 · skipped 결과 · 조직 외래 키 · 판정 함수 권한 · 06:00 전후 · 오늘 줄 · 도는 줄 · AI 꺼진 회사 · 일시 실패 30분 전/후 · 시도 3번 · 다시 못 하는 실패 · start_failed 다시 · 하트비트 멈춤 · 수동 성공/일시 실패 · Beds24 없는 회사).

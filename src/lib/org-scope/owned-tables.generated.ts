@@ -25,7 +25,9 @@ export const ORG_OWNED_TABLES = [
   "ai_eval_results", // public
   "ai_eval_sets", // public
   "ai_handoffs", // public
+  "ai_import_job_items", // public
   "ai_import_jobs", // public
+  "ai_import_text_hashes", // public
   "ai_org_settings", // public
   "ai_runs", // public
   "announcement_comments", // public
@@ -102,6 +104,7 @@ export const ORG_OWNED_TABLES = [
   "knowledge_candidates", // public
   "knowledge_item_texts", // public
   "knowledge_items", // public
+  "knowledge_source_dismissals", // public
   "knowledge_topics_custom", // public
   "linen_items", // public
   "linen_return_records", // public

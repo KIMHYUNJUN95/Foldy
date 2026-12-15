@@ -260,6 +260,7 @@ const ITEM_SOURCE_OF_CANDIDATE: Record<string, ItemRow["source"]> = {
   past_conversation: "past_conversation",
   gap: "manual",
   manual_import: "manual",
+  beds24_import: "beds24_import",
 };
 
 type CreateOutcome =

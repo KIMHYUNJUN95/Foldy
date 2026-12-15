@@ -10,6 +10,7 @@ import {
   decideBeds24Tick,
 } from "@/lib/beds24/tick-plan";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { KB_IMPORTS_PER_TICK, defaultKbImportDeps, loadDueKbImports, runDueKbImports } from "@/lib/ai/kb-import-server";
 import { safeEqualSecret } from "@/lib/api-secret";
 
 /**
@@ -29,6 +30,9 @@ import { safeEqualSecret } from "@/lib/api-secret";
  * PMS 0-C-2b-2 수정 A: 「가격 작업이 남았다」는 **돌 수 있는 회사**(쓸 연결이 있고 그 연결이 쿨다운이 아닌)의 작업만 센다
  * (`planPriceJobOrganizations` — 연결이 아예 없는 회사 작업은 거기서 큐에서 뺀다). 쿨다운도 회사 연결 범위에서 본다.
  * 가격 작업을 골랐는데 하나도 안 돌았으면(잠금 · 방금 쿨다운) 같은 틱에서 미룬 재조회로 넘어간다.
+ *
+ * 묶음 E1: 할 일이 둘 다 없으면 지식베이스 매일 가져오기(회사 시간대 06:00 이 지나고 오늘 아직 안 돈 회사, 51a §10-11).
+ * 새 cron 은 없다 — SQL 이 같은 판정으로 이 라우트를 부른다.
  */
 
 export const dynamic = "force-dynamic";
@@ -76,7 +80,7 @@ async function handle(request: NextRequest) {
 
   const startedAt = Date.now();
   try {
-    const [plan, deferredResult] = await Promise.all([
+    const [plan, deferredResult, kbDue] = await Promise.all([
       // 회사 고르기 DB 오류는 「지금 못 봄」 — 500 대신 503 으로 끝내고 다음 틱(1분 뒤)이 다시 본다(마지막 수정 작은 1).
       planPriceJobOrganizations(scopedPriceJobDeps(supabase)).catch((error: unknown) => {
         console.error("[beds24/tick] price job plan failed", { message: error instanceof Error ? error.message : "unknown" });
@@ -88,6 +92,7 @@ async function handle(request: NextRequest) {
         .lt("attempts", DEFERRED_REFRESH_MAX_ATTEMPTS)
         .order("requested_at", { ascending: true })
         .limit(MAX_REFRESHES_PER_RUN),
+      loadDueKbImports(supabase, KB_IMPORTS_PER_TICK),
     ]);
     if (!plan) return NextResponse.json({ action: "unavailable", ok: false }, { status: 503 });
     if (deferredResult.error) {
@@ -97,8 +102,9 @@ async function handle(request: NextRequest) {
 
     const action = decideBeds24Tick({
       // 남은 가격 작업 회사가 모두 그 연결 쿨다운이고 다른 할 일이 없을 때만 「쿨다운」.
-      cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0,
+      cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0 && kbDue.length === 0,
       deferredRefreshes: deferredRows.length,
+      kbImportsDue: kbDue.length,
       pendingPriceJobs: plan.ready.length > 0,
     });
 
@@ -123,6 +129,11 @@ async function handle(request: NextRequest) {
     if (action === "refresh_deferred") {
       const refreshes = await refreshDeferredBeds24Properties(supabase, deferredRows, startedAt);
       return NextResponse.json({ action, ok: true, refreshes });
+    }
+
+    if (action === "kb_import") {
+      const imports = await runDueKbImports(defaultKbImportDeps(supabase), kbDue, startedAt + MAX_RUNTIME_MS);
+      return NextResponse.json({ action, ok: true, imports: imports.length });
     }
 
     return NextResponse.json({

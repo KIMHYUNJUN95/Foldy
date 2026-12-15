@@ -66,6 +66,30 @@ const assigned = (userId: string, hasRecord = false) => ({ at: "", by: null, has
 const now = new Date("2026-10-28T02:20:00Z"); // 도쿄 11:20
 
 describe("buildCleaningBoard", () => {
+  // PC 청소 현황과 같은 방만(2026-12-15 사용자 결정) — 그날 체크아웃 + 그날 청소 기록이 있는 방.
+  it("지난 날에서 밀려 온 방 · 수기 추가는 그날 기록이 있을 때만 — 숫자에서도 빠진다", () => {
+    const carry = { carriedFrom: "2026-10-26", carryDays: 2, source: "carry" as const };
+    const { rows, summary } = buildCleaningBoard({
+      now,
+      nowMinutes: 11 * 60 + 20,
+      people: [person("a")],
+      rooms: [
+        room("checkout"),
+        room("checkout-carried", { ...carry, source: "checkout" }),
+        room("carry", carry),
+        room("carry-assigned", { ...carry, people: [assigned("a")] }),
+        room("carry-progress", { ...carry, people: [assigned("a", true)], status: "progress" }),
+        room("carry-done", { ...carry, status: "done" }),
+        room("extra", { source: "extra" }),
+        room("extra-done", { source: "extra", status: "done" }),
+      ],
+      sessions: new Map(),
+    });
+    expect(rows.map((row) => row.roomKey)).toEqual(["checkout", "checkout-carried", "carry-progress", "carry-done", "extra-done"]);
+    expect(summary).toEqual({ done: 2, open: 2, progress: 1, total: 5, waiting: 0 });
+    expect(attentionRows(rows).map((row) => row.roomKey)).toEqual(["checkout", "checkout-carried"]);
+  });
+
   it("방마다 상태 하나 — 끝남 · 청소 중(흐른 분) · 담당 없음 · 대기", () => {
     const { rows, summary } = buildCleaningBoard({
       now,
@@ -138,6 +162,24 @@ describe("buildCleaningBoard", () => {
       sessions: new Map(),
     });
     expect(rows.map((r) => r.roomKey)).toEqual(["d"]);
+  });
+
+  it("예약이 취소돼도 이미 시작 · 끝낸 방은 남는다(PC 청소 현황과 같다)", () => {
+    const { rows } = buildCleaningBoard({
+      now,
+      nowMinutes: 11 * 60 + 20,
+      people: [person("a")],
+      rooms: [
+        room("live", { cancelled: true, people: [assigned("a", true)] }),
+        room("finished", { cancelled: true, people: [assigned("a", true)] }),
+        room("untouched", { cancelled: true, people: [assigned("a")] }),
+      ],
+      sessions: new Map([
+        ["live", { completedAt: null, startedAt: "2026-10-28T02:00:00Z" }],
+        ["finished", { completedAt: "2026-10-28T01:30:00Z", startedAt: "2026-10-28T01:00:00Z" }],
+      ]),
+    });
+    expect(rows.map((row) => [row.roomKey, row.kind, row.canAdd])).toEqual([["live", "progress", false], ["finished", "done", false]]);
   });
 
   it("시작 전 방만 담당을 바꿀 수 있다", () => {

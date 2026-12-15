@@ -11,7 +11,8 @@ import { canAddPerson, canRemovePerson } from "@/lib/cleaning-assign/room-rules"
  * - 대기: 담당이 있고 아직 시작 전(늦음 아님)
  * - 담당 없음: 담당이 아무도 없음
  *
- * 미룬 방 · 「처리 끝」으로 둔 방 · 예약이 취소된 방은 현황판에 그리지 않는다(PC 배정 화면에서 다룬다).
+ * 그리는 방은 PC 청소 현황과 같은 기준(`isBoardRoom`, 2026-12-15 사용자 결정) — 그날 체크아웃 방 + 그날 청소 기록이 있는 방.
+ * 다른 날로 미룬 방 · 「처리 끝」으로 둔 방 · 기록 없이 예약이 취소된 방은 그리지 않는다(PC 배정 화면에서 다룬다).
  */
 
 export const LATE_GRACE_MINUTES = 30;
@@ -49,6 +50,15 @@ export type CleaningBoardRow = {
 
 export type CleaningBoardSummary = { total: number; done: number; progress: number; waiting: number; open: number };
 
+/**
+ * 현황판에 그릴 방인가 — PC 청소 현황(`getAdminCleaningToday`)과 같은 기준: 그날 체크아웃 방, 그 밖의 방(지난 날에서 밀려 온 방 ·
+ * 수기 추가)은 그날 청소 기록이 있을 때만. 기록 없는 나머지는 PC 배정 하루 보기에서 다룬다(문서 45 R2).
+ */
+export function isBoardRoom(room: BoardRoom): boolean {
+  if (room.deferredUntil || room.resolvedHold) return false;
+  return (room.source === "checkout" && !room.cancelled) || room.status !== "pending";
+}
+
 export function buildCleaningBoard(input: {
   rooms: BoardRoom[];
   people: BoardPerson[];
@@ -58,7 +68,14 @@ export function buildCleaningBoard(input: {
   now: Date;
 }): { rows: CleaningBoardRow[]; summary: CleaningBoardSummary } {
   const personById = new Map(input.people.map((p) => [p.userId, p]));
-  const visible = input.rooms.filter((room) => !room.deferredUntil && !room.resolvedHold && !room.cancelled);
+  // 이름표 규칙이 없는 새 건물은 기록이 「건물 방」 라벨로 묶여 온다 — 방 키로 못 찾으면 그 라벨로 찾는다.
+  const sessionOf = (room: BoardRoom) => input.sessions.get(room.roomKey) ?? input.sessions.get(room.sessionRoomLabel) ?? null;
+  // 예약이 취소된 방은 하루 보기가 늘 「시작 전」으로 준다(`ghostAssignRoom`) — 이미 시작 · 끝낸 방은 기록으로 상태를 정한다.
+  const withRecordStatus = (room: BoardRoom): BoardRoom => {
+    const session = room.cancelled ? sessionOf(room) : null;
+    return session ? { ...room, status: session.completedAt ? "done" : "progress" } : room;
+  };
+  const visible = input.rooms.map(withRecordStatus).filter(isBoardRoom);
 
   // 그 사람이 오늘 무언가 시작했는가 — **본인 기록**으로 본다(C11). 다른 방을 청소 중이면 이 방은 「차례 기다림」이지 늦은 게 아니다.
   const startedPeople = new Set<string>();
@@ -67,8 +84,7 @@ export function buildCleaningBoard(input: {
   }
 
   const rows = visible.map((room): CleaningBoardRow => {
-    // 이름표 규칙이 없는 새 건물은 기록이 「건물 방」 라벨로 묶여 온다 — 방 키로 못 찾으면 그 라벨로 찾는다.
-    const session = input.sessions.get(room.roomKey) ?? input.sessions.get(room.sessionRoomLabel) ?? null;
+    const session = sessionOf(room);
     const people = room.people.map((p) => ({ name: p.name, removable: canRemovePerson(room, p.hasRecord), userId: p.userId }));
     const canAdd = canAddPerson(room);
     let kind: BoardKind;

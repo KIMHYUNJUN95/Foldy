@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { Bell, LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { getNavigationLabel, getNavigationTabLabel, mobileNavBugs, type NavigationItem } from "@/config/navigation";
@@ -63,6 +63,7 @@ export function useNavCollapsed(): [boolean, (next: boolean) => void] {
 const badgeText = (count: number) => (count > 99 ? "99+" : String(count));
 
 export function MobileSideNav({
+  actionItems = [],
   activeItem,
   badges,
   editIcon,
@@ -79,6 +80,8 @@ export function MobileSideNav({
   userName,
   userRole,
 }: {
+  /** 링크가 아닌 한 번 누르기 줄(「유라 다시 보이기」) — 사이드바 고정 줄 묶음 안. 레일은 햄버거 서랍(`MobileMenuPanel`)이 같은 줄을 보여 준다. */
+  actionItems?: { id: string; label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>; onSelect: () => void }[];
   activeItem?: string;
   badges: Partial<Record<string, number>>;
   editIcon: ReactNode;
@@ -297,8 +300,24 @@ export function MobileSideNav({
               {opsItems.map(sideLink)}
             </>
           )}
-          {pinnedItems.length > 0 ? (
-            <div className="mt-2 flex flex-col gap-0.5 border-t-[0.5px] border-[var(--separator)] pt-2">{pinnedItems.map(sideLink)}</div>
+          {pinnedItems.length > 0 || actionItems.length > 0 ? (
+            <div className="mt-2 flex flex-col gap-0.5 border-t-[0.5px] border-[var(--separator)] pt-2">
+              {pinnedItems.map(sideLink)}
+              {actionItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    className="flex h-11 shrink-0 items-center gap-3 rounded-[10px] px-2.5 text-left text-[15px] text-[#3a3746] transition-colors hover:bg-[#f7f7f9]"
+                    key={item.id}
+                    onClick={item.onSelect}
+                    type="button"
+                  >
+                    <Icon aria-hidden="true" className="size-5 shrink-0 text-text-3" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
         </div>
         {orgSwitch ? <OrgSwitchRow compact data={orgSwitch} onOpen={orgSwitch.onOpen} /> : null}

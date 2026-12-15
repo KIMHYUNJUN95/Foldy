@@ -87,7 +87,7 @@ export function useYuraSnapshot(owner: string, enabled: boolean): YuraSnapshot |
   return current.value;
 }
 
-/** 읽기만(묻지 않음) — 셸 메뉴의 「유라 다시 보기」처럼 진입(`YuraFloat`)이 이미 묻고 있는 한 장을 같이 볼 때. */
+/** 읽기만(묻지 않음) — 셸 메뉴의 「유라 다시 보이기」처럼 진입(`YuraFloat`)이 이미 묻고 있는 한 장을 같이 볼 때. */
 export function useYuraSnapshotPeek(owner: string, enabled: boolean): YuraSnapshot | null {
   const current = useSyncExternalStore(
     subscribe,

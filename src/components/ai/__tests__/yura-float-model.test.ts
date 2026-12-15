@@ -16,8 +16,13 @@ import {
   yuraMaxYAt,
   yuraPointFromHome,
   YURA_HOME_BOTTOM_LEFT,
-  YURA_HIDE_ZONE_R,
+  YURA_OBSTACLES,
+  YURA_SIZE_PHONE,
+  YURA_SIZE_WIDE,
   inYuraHideZone,
+  yuraFloatSize,
+  yuraHideZoneR,
+  yuraRestoreVisible,
   isSameYuraSpot,
   stepYuraHome,
   yuraRestSpot,
@@ -329,12 +334,23 @@ describe("자리 — 키보드 · 판 버튼 · 숨기기 표적", () => {
 
   it("숨기기는 누른 점이 표적 원 안일 때만 — 원 밖 아래 가운데는 평범한 자리", () => {
     const zone = { x: 195, y: 700 };
-    expect(inYuraHideZone({ x: 195, y: 700 }, zone, false)).toBe(true);
-    expect(inYuraHideZone({ x: 195 + YURA_HIDE_ZONE_R, y: 700 }, zone, false)).toBe(true);
-    expect(inYuraHideZone({ x: 195 + YURA_HIDE_ZONE_R + 2, y: 700 }, zone, false)).toBe(false);
+    const S = YURA_SIZE_PHONE;
+    const r = yuraHideZoneR(S);
+    expect(inYuraHideZone({ x: 195, y: 700 }, zone, false, S)).toBe(true);
+    expect(inYuraHideZone({ x: 195 + r, y: 700 }, zone, false, S)).toBe(true);
+    expect(inYuraHideZone({ x: 195 + r + 2, y: 700 }, zone, false, S)).toBe(false);
     // 켜진 뒤엔 커진 원만큼 봐준다(경계에서 깜빡이지 않게)
-    expect(inYuraHideZone({ x: 195 + YURA_HIDE_ZONE_R + 2, y: 700 }, zone, true)).toBe(true);
-    expect(inYuraHideZone({ x: 195, y: 640 }, zone, true)).toBe(false);
+    expect(inYuraHideZone({ x: 195 + r + 2, y: 700 }, zone, true, S)).toBe(true);
+    expect(inYuraHideZone({ x: 195, y: 640 }, zone, true, S)).toBe(false);
+  });
+
+  it("표적 원은 유라 크기에 비례 — 처음 확정 64 → 28, 폰 72 → 32, 넓은 화면 88 → 39", () => {
+    expect(yuraHideZoneR(64)).toBe(28);
+    expect(yuraHideZoneR(YURA_SIZE_PHONE)).toBe(32);
+    expect(yuraHideZoneR(YURA_SIZE_WIDE)).toBe(39);
+    // 넓은 화면에선 폰 원 밖 점도 원 안
+    expect(inYuraHideZone({ x: 36, y: 0 }, { x: 0, y: 0 }, false, YURA_SIZE_PHONE)).toBe(false);
+    expect(inYuraHideZone({ x: 36, y: 0 }, { x: 0, y: 0 }, false, YURA_SIZE_WIDE)).toBe(true);
   });
 });
 
@@ -471,5 +487,66 @@ describe("PC 판 자리", () => {
     const at = placeYuraPanel({ x: 200, y: 300, size: S3 }, { w: 360, h: 600 }, { vw: 480, vh: 700, margin: 12, gap: 10 });
     expect(at.mode).toBe("below");
     expect(at.maxHeight).toBeLessThan(600);
+  });
+});
+
+describe("떠 있는 유라 크기(2026-12-15 — 폰 72 · 넓은 화면 88)", () => {
+  it("모바일은 폭 · 높이 모두 600 이상(폴드 · 태블릿)일 때만 88, 나머지 72 — 대시보드는 늘 88", () => {
+    expect(yuraFloatSize("mobile", 390, 844)).toBe(72);
+    expect(yuraFloatSize("mobile", 599, 900)).toBe(72);
+    // 가로로 눕힌 폰
+    expect(yuraFloatSize("mobile", 844, 390)).toBe(72);
+    expect(yuraFloatSize("mobile", 600, 599)).toBe(72);
+    expect(yuraFloatSize("mobile", 600, 600)).toBe(88);
+    expect(yuraFloatSize("mobile", 680, 900)).toBe(88);
+    expect(yuraFloatSize("mobile", 1194, 834)).toBe(88);
+    // 대시보드 — 좁거나 낮은 창도
+    expect(yuraFloatSize("admin", 390, 844)).toBe(88);
+    expect(yuraFloatSize("admin", 1280, 400)).toBe(88);
+    expect(yuraFloatSize("admin", 1440, 900)).toBe(88);
+  });
+
+  it("누를 칸(상자 전체)은 44 이상", () => {
+    expect(YURA_SIZE_PHONE).toBeGreaterThanOrEqual(44);
+    expect(YURA_SIZE_WIDE).toBeGreaterThanOrEqual(44);
+  });
+});
+
+describe("「유라 다시 보이기」 줄 보임 조건", () => {
+  it("볼 자격(셸 canView + 서버 한 장 visible) + 오늘 숨김일 때만", () => {
+    expect(yuraRestoreVisible(true, { visible: true }, true)).toBe(true);
+    // 숨기지 않았거나 자정이 지나 풀리면 줄도 없다
+    expect(yuraRestoreVisible(true, { visible: true }, false)).toBe(false);
+    // 스태프(셸이 거름) · 회사 AI 꺼짐(서버 visible false) · 한 장 아직 없음
+    expect(yuraRestoreVisible(false, { visible: true }, true)).toBe(false);
+    expect(yuraRestoreVisible(true, { visible: false }, true)).toBe(false);
+    expect(yuraRestoreVisible(true, null, true)).toBe(false);
+  });
+});
+
+describe("폰 탭 바 중앙 편집 버튼 비켜 놓기", () => {
+  it("장애물에 탭 바와 솟은 편집 버튼 원이 같이 들어 있다", () => {
+    const list = YURA_OBSTACLES.split(",").map((x) => x.trim());
+    expect(list).toContain(".tabbar");
+    expect(list).toContain(".tabbar__fab .circle");
+  });
+
+  it("아래 가운데(편집 버튼 위)는 바닥이 버튼 원 윗변까지 올라간다 — 구석은 탭 바 윗변", () => {
+    const S = YURA_SIZE_PHONE;
+    // 390 폭 · 탭 바 윗변 760(−6 간격) · 52px 원이 26px 솟음(169~221, 윗변 734 −6)
+    const area: YuraArea = {
+      minX: 2,
+      maxX: 390 - 2 - S,
+      minY: 60,
+      floor: 820,
+      obstacles: [
+        { left: 0, right: 390, top: 754 },
+        { left: 169, right: 221, top: 728 },
+      ],
+      size: S,
+    };
+    expect(yuraMaxYAt(area, 195 - S / 2)).toBe(728 - S);
+    expect(yuraMaxYAt(area, 2)).toBe(754 - S);
+    expect(yuraMaxYAt(area, area.maxX)).toBe(754 - S);
   });
 });

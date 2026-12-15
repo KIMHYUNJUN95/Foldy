@@ -669,7 +669,7 @@ export function MobileShell({
     });
   }, [createOpen, navTabIds, router, startNavSave]);
 
-  // 「유라 다시 보기」 메뉴 줄 — 오늘 숨겼을 때만(볼 수 있는 사람 · 회사 AI 켜짐).
+  // 「유라 다시 보이기」 메뉴 줄 — 오늘 숨겼을 때만(볼 수 있는 사람 · 회사 AI 켜짐).
   const yuraRestore = useYuraRestore(
     "mobile",
     session?.user.id ?? "",
@@ -698,6 +698,10 @@ export function MobileShell({
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
+  // 서랍(폰 · 폴드 레일의 햄버거)과 태블릿 사이드바(서랍 없음)가 같은 줄을 쓴다.
+  const yuraActionItems = yuraRestore.visible
+    ? [{ id: "yura-restore", label: dictionary.guestMessages.assist.yura.float.showAgain, icon: Eye, onSelect: yuraRestore.restore }]
+    : [];
   // 회사 바꾸기(PMS 0-B UI) — 서버가 실은 목록(2곳 이상일 때만 줄 · 시트가 그려진다).
   const orgSwitchData: MobileOrgSwitchData = {
     copy: {
@@ -914,11 +918,7 @@ export function MobileShell({
             open={sidebarOpen}
             opsItems={opsNavItems}
             pinnedItems={pinnedNavItems}
-            actionItems={
-              yuraRestore.visible
-                ? [{ id: "yura-restore", label: dictionary.guestMessages.assist.yura.float.showAgain, icon: Eye, onSelect: yuraRestore.restore }]
-                : []
-            }
+            actionItems={yuraActionItems}
             opsTitle={dictionary.admin.console.navGroupOpsAdmin}
             orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             userName={session.user.name}
@@ -946,6 +946,7 @@ export function MobileShell({
           onMenu={openSidebar}
           opsItems={opsNavItems}
           pinnedItems={pinnedNavItems}
+          actionItems={yuraActionItems}
           opsTitle={dictionary.admin.console.navGroupOpsAdmin}
           orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
           tabItems={bottomItems}

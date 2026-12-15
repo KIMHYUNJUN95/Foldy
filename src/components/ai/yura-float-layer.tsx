@@ -36,11 +36,14 @@ import {
   endOfLocalDay,
   initYuraFloatPrefs,
   setYuraFloatPrefs,
+  showYuraAgain,
   useYuraFloatPrefs,
 } from "@/components/ai/yura-float-store";
 import { setYuraHome, useYuraHome } from "@/components/ai/yura-home";
 import {
   YURA_HOME_BOTTOM_LEFT,
+  YURA_OBSTACLES,
+  YURA_SIZE_WIDE,
   createYuraDeferQueue,
   inYuraHideZone,
   isSameYuraSpot,
@@ -52,6 +55,8 @@ import {
   yuraPointFromHome,
   yuraRestSpot,
   yuraEventsBetween,
+  yuraFloatSize,
+  yuraHideZoneR,
   yuraMustDefer,
   type YuraEvent,
   type YuraFreq,
@@ -85,10 +90,6 @@ function subscribeReduced(fn: () => void) {
 const useReducedMotion = () =>
   useSyncExternalStore(subscribeReduced, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
 
-/** 상자 한 변 — 젤리 실제 크기는 가로 70% · 세로 67%. 폰 64(젤리 약 45px) · 넓은 화면 68(약 48px). 2026-12-14 확정. */
-const YURA_SIZE_PHONE = 64;
-const YURA_SIZE_WIDE = 68;
-
 type Layout = {
   vw: number;
   vh: number;
@@ -99,7 +100,6 @@ type Layout = {
   area: YuraArea;
 };
 
-const OBSTACLES = ".tabbar, .gm-composer, [data-yura-avoid]";
 /** 떠 있는 알림 — 흐름 안의 status(화면 읽기용 등)까지 매번 재지 않게, 고정 위치(offsetParent 없음)만 본다. */
 const FLOATING_NOTES = "[role='alert'], [role='status']";
 
@@ -146,7 +146,7 @@ function measure(surface: YuraSurface): Layout {
   const vh = Math.round(viewBottom);
   const safe = safeInsets();
   const phone = surface === "mobile" && vw < 600;
-  const size = phone ? YURA_SIZE_PHONE : YURA_SIZE_WIDE;
+  const size = yuraFloatSize(surface, vw, layoutH);
   // 젤리 가장자리가 화면 끝에서 12(폰) · 24(넓은 화면) — 상자는 여백 15% 만큼 바깥으로 나가도 된다.
   const margin = (phone ? 12 : 24) - Math.round(size * 0.15);
   let top = 0;
@@ -181,28 +181,33 @@ function measure(surface: YuraSurface): Layout {
   const floor = keyboard ? viewBottom : layoutH - safe.bottom;
   const gap = phone ? 6 : 16;
   const obstacles: { left: number; right: number; top: number }[] = [];
+  // 숨기기 표적 높이는 탭 바 기준 — 솟은 편집 버튼으로 더 올라가지 않게 따로 든다.
+  let lowestBar = Math.round(floor - gap);
   const consider = (node: Element) => {
     if (!visible(node) || node.closest("[data-yura-own]")) return;
-    // 탭 바는 스크롤 때 미끄러져 내려가도 자리는 그대로 — 변형 전 높이(레이아웃 바닥 기준)로 본다.
+    // 탭 바는 스크롤 때 미끄러져 내려가도 자리는 그대로 — 변형 전 높이(레이아웃 바닥 기준)로 본다. 탭 바 안 편집 버튼도 같은 만큼 되돌린다.
     const r = node.getBoundingClientRect();
-    const topEdge = node.classList.contains("tabbar") ? layoutH - node.offsetHeight : r.top;
+    const bar = node.closest(".tabbar");
+    const barShift = bar instanceof HTMLElement ? bar.getBoundingClientRect().top - (layoutH - bar.offsetHeight) : 0;
+    const topEdge = node === bar ? layoutH - (bar as HTMLElement).offsetHeight : r.top - barShift;
     // 키보드 뒤 · 보이는 칸 위쪽 절반 남짓(머리 쪽 알림)은 바닥으로 치지 않는다.
     if (r.height === 0 || topEdge > viewBottom || topEdge < viewTop + (viewBottom - viewTop) * 0.45) return;
     if (r.right <= leftX || r.left >= rightX + size) return;
-    obstacles.push({ left: Math.round(r.left), right: Math.round(r.right), top: Math.round(topEdge - gap) });
+    const top = Math.round(topEdge - gap);
+    obstacles.push({ left: Math.round(r.left), right: Math.round(r.right), top });
+    if (!(bar && node !== bar)) lowestBar = Math.min(lowestBar, top);
   };
-  document.querySelectorAll(OBSTACLES).forEach(consider);
+  document.querySelectorAll(YURA_OBSTACLES).forEach(consider);
   document.querySelectorAll<HTMLElement>(FLOATING_NOTES).forEach((node) => {
     if (node.offsetParent === null) consider(node);
   });
   obstacles.sort((a, b) => a.left - b.left || a.top - b.top);
-  const lowest = obstacles.reduce((m, o) => Math.min(m, o.top), Math.round(floor - gap));
   return {
     vw,
     vh,
     size,
     phone,
-    zoneY: phone ? lowest - 96 + gap : vh - 96,
+    zoneY: phone ? lowestBar - 96 + gap : vh - 96,
     area: {
       minX: Math.round(leftX),
       maxX: Math.round(Math.max(leftX, rightX)),
@@ -460,7 +465,7 @@ export function YuraFloatLayer({
       raf = null;
       if (surface === "mobile") setScrollHidden(root.dataset.shellChrome === "hidden");
       const menu = root.dataset.shellMenu !== undefined;
-      // 메뉴가 열리면 되돌리기 토스트는 닫는다 — 메뉴의 「유라 다시 보기」 줄이 대신하고, 토스트가 그 줄을 가린다.
+      // 메뉴가 열리면 되돌리기 토스트는 닫는다 — 메뉴의 「유라 다시 보이기」 줄이 대신하고, 토스트가 그 줄을 가린다.
       if (menu) setToast(false);
       const open =
         menu ||
@@ -888,7 +893,7 @@ export function YuraFloatLayer({
     const nx = event.clientX - drag.ox;
     const ny = event.clientY - drag.oy;
     const wasMagnet = live.current?.magnet ?? false;
-    const magnet = inYuraHideZone({ x: event.clientX, y: event.clientY }, zone, wasMagnet);
+    const magnet = inYuraHideZone({ x: event.clientX, y: event.clientY }, zone, wasMagnet, S);
     live.current = {
       x: nx,
       y: ny,
@@ -968,7 +973,7 @@ export function YuraFloatLayer({
         className="yf-zone"
         data-on={drag ? "" : undefined}
         data-magnet={drag?.magnet ? "" : undefined}
-        style={{ left: zone.x, top: zone.y }}
+        style={{ left: zone.x, top: zone.y, "--yf-zone-r": `${yuraHideZoneR(S)}px` } as CSSProperties}
         aria-hidden="true"
       >
         <span className="yf-zone__dot">
@@ -1060,7 +1065,7 @@ export function YuraFloatLayer({
           <button
             type="button"
             onClick={() => {
-              setYuraFloatPrefs({ hiddenUntil: 0 });
+              showYuraAgain();
               setToast(false);
             }}
           >

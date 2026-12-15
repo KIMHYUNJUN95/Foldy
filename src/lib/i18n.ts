@@ -13599,7 +13599,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
           toLeftCorner: "왼쪽 아래로",
           keyHint: "유라를 고른 상태에서 화살표 키로 옮길 수 있어요. Shift 를 같이 누르면 더 크게 움직여요.",
           hideToday: "오늘은 숨기기",
-          showAgain: "유라 다시 보기",
+          showAgain: "유라 다시 보이기",
           hideZone: "숨기기",
           hiddenToast: "유라를 오늘 숨겼어요",
           undo: "되돌리기",

@@ -22,6 +22,31 @@ export type YuraStoredPrefs = {
 /** 말 걸기 기본 = 「중요할 때만」(2026-12-14 확정). */
 export const YURA_DEFAULT_PREFS: YuraStoredPrefs = Object.freeze({ freq: "important", hiddenUntil: 0 });
 
+/**
+ * 떠 있는 유라 상자 한 변 — 젤리 실제 크기는 가로 70% · 세로 67%. 폰 72(젤리 약 50px) · 넓은 화면 88(약 62px).
+ * 2026-12-15 「너무 작다, PC 는 더」로 64/68 에서 키움. 누를 칸 = 상자 전체(44 이상).
+ * 모바일 표면은 폭 · 높이 모두 600 이상(폴드 · 태블릿)일 때만 88 — 가로로 눕힌 폰(844×390)은 72. 대시보드는 늘 88.
+ */
+export const YURA_SIZE_PHONE = 72;
+export const YURA_SIZE_WIDE = 88;
+
+/** `vh` = 레이아웃 높이(키보드로 줄지 않는 값) — 키보드가 올라올 때 크기가 바뀌지 않게. */
+export function yuraFloatSize(surface: YuraSurface, vw: number, vh: number): number {
+  if (surface === "admin") return YURA_SIZE_WIDE;
+  return vw >= 600 && vh >= 600 ? YURA_SIZE_WIDE : YURA_SIZE_PHONE;
+}
+
+/** 바닥을 올리는 것 — 탭 바 · 중앙 편집 버튼(탭 바 위로 26px 솟은 원 — 아래 가운데에 놓아도 가리지 않게) · 답장 칸 · 표시한 요소. */
+export const YURA_OBSTACLES = ".tabbar, .tabbar__fab .circle, .gm-composer, [data-yura-avoid]";
+
+/**
+ * 「유라 다시 보이기」 줄(모바일 메뉴 · 대시보드 사이드바)이 보이나 — 유라 자체가 보일 자격(셸이 세션으로 먼저 거른 `canView` +
+ * 서버 한 장의 `visible` = 매니저 · 어드민 단계 · 회사 AI 켜짐)이 있고, 오늘 숨겨 둔 동안만. 자정에 숨김이 풀리면 줄도 사라진다.
+ */
+export function yuraRestoreVisible(canView: boolean, snapshot: { visible: boolean } | null, hidden: boolean): boolean {
+  return canView && Boolean(snapshot?.visible) && hidden;
+}
+
 /** 사람 · 화면 종류마다 따로 — 같은 기기에서 계정이 바뀌어도 설정이 섞이지 않게. */
 export function yuraPrefsKey(userId: string, surface: YuraSurface): string {
   return `foldy.yura.float.v1.${surface}.${userId}`;
@@ -138,12 +163,18 @@ export function yuraRestSpot(
   return { x: p.x, y: Math.max(area.minY, p.y - opts.nudge), scale: 1 };
 }
 
-/** 「오늘은 숨기기」 표적 원의 반지름(원 56px). 이미 켜졌으면 커진 원(×1.18)만큼 봐준다 — 경계에서 깜빡이지 않게. */
-export const YURA_HIDE_ZONE_R = 28;
+/** 「오늘은 숨기기」 표적 원의 반지름 — 유라 크기에 비례(처음 확정 64 → 28 과 같은 7/16): 폰 72 → 32 · 넓은 화면 88 → 39. */
+export function yuraHideZoneR(size: number): number {
+  return Math.round((size * 7) / 16);
+}
 
-/** 손가락 · 커서가 표적 원 안인가 — 유라 몸이 아니라 누른 점으로 본다(아래 가운데도 평범한 자리로 놓을 수 있게). */
-export function inYuraHideZone(pointer: { x: number; y: number }, zone: { x: number; y: number }, on: boolean): boolean {
-  return Math.hypot(pointer.x - zone.x, pointer.y - zone.y) <= (on ? Math.round(YURA_HIDE_ZONE_R * 1.18) : YURA_HIDE_ZONE_R);
+/**
+ * 손가락 · 커서가 표적 원 안인가 — 유라 몸이 아니라 누른 점으로 본다(아래 가운데도 평범한 자리로 놓을 수 있게).
+ * 이미 켜졌으면 커진 원(×1.18)만큼 봐준다 — 경계에서 깜빡이지 않게.
+ */
+export function inYuraHideZone(pointer: { x: number; y: number }, zone: { x: number; y: number }, on: boolean, size: number): boolean {
+  const r = yuraHideZoneR(size);
+  return Math.hypot(pointer.x - zone.x, pointer.y - zone.y) <= (on ? Math.round(r * 1.18) : r);
 }
 
 // ── 말풍선 · 판 자리 ─────────────────────────────────────────────────────────

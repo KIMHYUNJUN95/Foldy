@@ -184,11 +184,12 @@
 }
 
 /* 「숨기기」 동그라미 — 끄는 동안만 */
+/* 반지름 --yf-zone-r 은 유라 크기에서(yuraHideZoneR — 폰 32 · 넓은 화면 39). */
 .yf-zone {
   position: absolute;
-  width: 56px;
-  height: 56px;
-  margin: -28px 0 0 -28px; /* 동그라미 가운데 = 놓을 자리 */
+  width: calc(var(--yf-zone-r, 28px) * 2);
+  height: calc(var(--yf-zone-r, 28px) * 2);
+  margin: calc(var(--yf-zone-r, 28px) * -1) 0 0 calc(var(--yf-zone-r, 28px) * -1); /* 동그라미 가운데 = 놓을 자리 */
   opacity: 0;
   transform: translateY(12px) scale(0.9);
   transition:
@@ -202,8 +203,8 @@
 .yf-zone__dot {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: calc(var(--yf-zone-r, 28px) * 2);
+  height: calc(var(--yf-zone-r, 28px) * 2);
   border-radius: 50%;
   background: rgb(22 20 31 / 0.72);
   color: #fff;

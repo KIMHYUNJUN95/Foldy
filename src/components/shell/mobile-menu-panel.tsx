@@ -97,7 +97,7 @@ export function MobileMenuPanel({
    */
   pinnedItems?: NavigationItem[];
   /**
-   * 주소 없이 바로 하는 줄(「유라 다시 보기」 등, 2026-12-14) — 고정 줄과 같은 모양 · 자리. 누르면 서랍을 닫고 `onSelect`.
+   * 주소 없이 바로 하는 줄(「유라 다시 보이기」 등, 2026-12-14) — 고정 줄과 같은 모양 · 자리. 누르면 서랍을 닫고 `onSelect`.
    */
   actionItems?: { id: string; label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>; onSelect: () => void }[];
   userName: string;

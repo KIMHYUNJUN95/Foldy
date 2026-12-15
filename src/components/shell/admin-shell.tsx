@@ -130,7 +130,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                 </div>
               );
             })}
-            {/* 「유라 다시 보기」 — 오늘 숨겼을 때만, 설정 묶음 바로 아래. */}
+            {/* 「유라 다시 보이기」 — 오늘 숨겼을 때만, 설정 묶음 바로 아래. */}
             <AdminYuraRestore
               userId={session.user.id}
               organizationId={session.organization.id}
@@ -248,9 +248,10 @@ function AdminYuraRestore({
   if (!visible) return null;
   return (
     <div className="navgrp">
-      <button type="button" className="navi navi--action" onClick={restore}>
+      {/* 접힌 레일에선 글자가 투명 — 이름은 aria-label 로. */}
+      <button type="button" className="navi navi--action" onClick={restore} aria-label={label}>
         <span className="ic">
-          <Eye />
+          <Eye aria-hidden="true" />
         </span>
         <span className="navi__t">{label}</span>
       </button>

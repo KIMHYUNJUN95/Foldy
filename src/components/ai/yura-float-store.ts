@@ -97,6 +97,11 @@ export function setYuraFloatPrefs(patch: Partial<YuraStoredPrefs>) {
   emit();
 }
 
+/** 「오늘은 숨기기」 풀기 — 토스트 「되돌리기」 · 셸 메뉴 · 대시보드 사이드바 「유라 다시 보이기」가 같이 쓴다. */
+export function showYuraAgain() {
+  setYuraFloatPrefs({ hiddenUntil: 0 });
+}
+
 /** 이 기기의 오늘 자정(「오늘은 숨기기」 끝). */
 export function endOfLocalDay(): number {
   const d = new Date();

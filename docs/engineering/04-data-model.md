@@ -3320,3 +3320,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 서버 규칙(칸 변화 없음): 남이 맡은(`claimed` · 다른 `assigned_to`) 일은 닫기 · 보내고 닫기 · 메시지함 자동 닫기 안 됨(결정 2) · 되돌리기는 `resolved_by` 본인만(결정 3). 봤음(새 메시지 점 끄기)은 안 맡았거나 내가 맡은 일 + `last_guest_message_at <= seenAt` 일 때만. 한 대화에 대화 단위 · 메시지 단위 열린 줄이 같이 있을 수 있어(유일 키가 source 단위) 답장 자동 닫기는 여러 줄을 닫을 수 있다.
 - 서버 코드: `src/lib/ai-handoffs/{types,model,server,store}.ts` · 액션 `src/actions/ai-handoffs.ts`. `source_id` 는 외래 키가 없어 `openOrMergeHandoff` 가 같은 회사 대화 · 메시지인지 읽어 확인한다(모르는 `source_type` 거부).
 - 로컬 시험 데이터 `scripts/dev/ai-msg-c-seed.sql`(Demo Stay — 11줄, 모든 상태) · 역할 시험 `scripts/dev/ai-msg-c-role-sim.sql`(27/0).
+
+## 2026-12-15 AI 손님 메시지 1단계 묶음 D — 판정 · 근거 · 출처 (`202612290101_ai_msg_d_kb_search`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+- **`ai_runs`** + `decision text null`(check `draft` · `auto` · `handoff` — 예전 줄은 null) · `decision_reasons text[] not null default '{}'`(판정 이유 코드, 51a §11-2) ·
+  `kb_evidence jsonb not null default '[]'`(근거 스냅샷 `[{id, topicKey, scope, buildingId, roomId, …}]` — 항목이 나중에 바뀌거나 지워져도 그때 쓴 근거가 남음, check `ai_runs_kb_evidence_array` = 배열만). 근거 id 는 기존 `kb_item_ids` 에도 그대로.
+- 인덱스 **`knowledge_items_org_status_scope_idx`**(검색용 — 회사 · 상태 · 범위).
+- 함수 **`ai_kb_search(p_organization_id, p_building_id, p_room_id, p_audience='booked', p_lang, p_topic_keys, p_now=now(), p_limit=20)`** → `(item_id, topic_key, scope, building_id, room_id, audience, valid_from, valid_until, lang, body, machine_translated, …)`.
+  sql stable · search_path '' · 승인만 · 직원 전용 빼기 · 문의 손님은 inquiry 만 · 기간 안(오늘 = `organizations.timezone` 날짜) · 주제마다 방 › 건물 › 회사 한 줄 · limit 1~100. service_role 만 실행.
+- 칸 변화 없음(쓰기 규칙): 대화 하나 AI 끄기 = `guest_conversations.ai_paused_until`(`infinity` = 기한 없이, null = 회사 설정) · `ai_paused_by` — 서버 액션 `src/actions/guest-conversation-ai.ts` 만 씀. 메시지 ↔ 실행 = `guest_messages.ai_run_id`(복합 외래 키로 같은 회사만).
+- 서버 코드: `src/lib/ai/{decide,decide-server,kb-search,provenance-server}.ts` · 정책 `src/config/ai-guest-policy.ts`. 타입: `src/types/database.ts`(칸 셋 · 함수 하나). 역할 시험 `scripts/dev/ai-msg-d-role-sim.sql`(40/0).

@@ -9,6 +9,7 @@
  * - 보낸 글 ↔ 초안 비교(그대로 보냄 · 고쳐 보냄) · 이번 달(도쿄) 경계 · 비용 계산.
  */
 
+import { DISCOUNT_RULE, matchesKeywordRule, TEMPERATURE_RULE } from "@/config/ai-guest-policy";
 import { pickSingleRoomAccess } from "@/lib/guest-messages/access-codes";
 import { maskEntryCodes, MASKED_CODE } from "@/lib/guest-messages/auto-model";
 import type { GuestLang } from "@/lib/guest-messages/guest-info-model";
@@ -265,6 +266,8 @@ const SENSITIVE_RE = new RegExp(
     "\\blost\\b",
     "left (?:my|behind)",
     "forgot",
+    "(?:isn'?t|aren'?t|wasn'?t|is not|are not|not) (?:working|warm|cold|cooling|heating|hot|clean)",
+    "complain",
     "취소",
     "환불",
     "결제",
@@ -286,6 +289,12 @@ const SENSITIVE_RE = new RegExp(
     "분실",
     "잃어버",
     "두고 ?(?:왔|나왔)",
+    "가격.{0,6}(?:조정|낮|내려)",
+    "에어컨.{0,10}(?:안(?!내)|약하|이상|고장)",
+    "히터.{0,10}(?:안(?!내)|약하|이상|고장)",
+    "난방.{0,10}(?:안(?!내)|약하|고장)",
+    "(?:따뜻|시원|뜨겁|차갑)하지 ?않",
+    "불편(?:해요|합니다|했|하네|해서|한 점|함)",
     "キャンセル",
     "返金",
     "支払",
@@ -306,6 +315,11 @@ const SENSITIVE_RE = new RegExp(
     "忘れ物",
     "紛失",
     "なくし",
+    "エアコン.{0,10}(?:効かな|つかな|動かな|弱|おかし)",
+    "暖房.{0,10}(?:効かな|つかな|弱)",
+    "(?:暖か|温か|冷た)くな(?:い|らな)",
+    "冷えな",
+    "苦情",
     "取消",
     "退款",
     "付款",
@@ -319,41 +333,50 @@ const SENSITIVE_RE = new RegExp(
     "脏",
     "丢",
     "遗失",
+    "空调.{0,6}(?:不|坏)",
   ].join("|"),
   "i",
 );
 
 const DAY_DEPENDENT_RE = new RegExp(
   [
-    "late check-?out",
-    "check-?out (?:late|later)",
-    "early check-?in",
-    "check-?in (?:early|earlier)",
+    "late check[- ]?out",
+    "check[- ]?out\\b.{0,15}\\blater?\\b",
+    "early check[- ]?in",
+    "check[- ]?in\\b.{0,15}\\bearl(?:y|ier)\\b(?! (?:afternoon|evening))",
     "luggage",
     "baggage",
     "\\bbags?\\b",
     "(?:change|move|switch) (?:to )?(?:another |a different |the )?rooms?",
     "room (?:change|move)",
-    "\\bfree\\b",
+    "(?<!smoke-|smoke |duty-|duty |tax-|tax |gluten-|sugar-)\\bfree\\b",
     "complimentary",
     "늦은 ?체크아웃",
     "레이트 ?체크아웃",
-    "체크아웃.{0,6}(?:늦|연장)",
+    "체크아웃.{0,10}(?:늦|연장)",
+    "늦게 ?체크아웃",
     "얼리 ?체크인",
     "일찍 ?체크인",
     "체크인.{0,6}(?:일찍|빨리)",
     "짐",
-    "방.{0,3}(?:변경|이동|바꿔|옮)",
+    "방.{0,3}(?:변경|이동|바꿔|바꾸|바꿀|옮)",
+    "다른 ?방(?!법|향|문|식)",
     "무료",
     "レイト ?チェックアウト",
     "アーリー ?チェックイン",
     "早め.{0,3}チェックイン",
+    "早め.{0,3}(?:部屋|入室)",
+    "早く.{0,4}チェックイン",
+    "チェックイン.{0,8}早",
     "遅.{0,4}チェックアウト",
+    "チェックアウト.{0,8}遅",
+    "チェックアウト.{0,8}延長",
     "荷物",
     "部屋.{0,3}(?:変更|移動|替え|変え)",
     "無料",
     "延迟退房",
     "晚退房",
+    "晚一?点.{0,2}退房",
     "提前入住",
     "行李",
     "换房",
@@ -363,7 +386,9 @@ const DAY_DEPENDENT_RE = new RegExp(
 );
 
 export function assistTopicFlags(question: string): { sensitive: boolean; dayDependent: boolean } {
-  return { sensitive: SENSITIVE_RE.test(question), dayDependent: DAY_DEPENDENT_RE.test(question) };
+  const sensitive =
+    SENSITIVE_RE.test(question) || matchesKeywordRule(question, DISCOUNT_RULE) || matchesKeywordRule(question, TEMPERATURE_RULE);
+  return { sensitive, dayDependent: DAY_DEPENDENT_RE.test(question) };
 }
 
 // ── 모델 출력 ─────────────────────────────────────────────────────────────────

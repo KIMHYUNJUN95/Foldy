@@ -3195,3 +3195,11 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 메시지함 대화 머리 「넘긴 일」 표시: `getGuestConversation` 이 `guest_messages.reply` 가 있을 때만 `ai_handoffs` 를 **RLS 세션 클라이언트**(`getSessionSupabaseClient`)로 읽어 `thread.openHandoff`(open · claimed 1건, 조직 조건 같이)를 채운다 — `guest_messages.view` 정책이 다시 걸린다. 실패하면 표시만 빠진다.
 - 보내고 닫기의 KB 후보(`knowledge_candidates`, source `handoff`, source_ref `handoff:<id>`)도 service_role + 세션 회사 — 바로 KB 가 되지 않는다(승인 대기).
 - 시험 `scripts/dev/ai-msg-c-role-sim.sql`(로컬 · rollback): 묶기 · 다른 회사 따로 · 닫힌 뒤 새 줄 · 닫기 이유 제약 4개 거부 · 어드민 · 매니저 = 자기 회사만, 스태프 · 알바 · 빈 회사 0줄, reply 키(어드민 · 매니저 O · 스태프 · 알바 X) · authenticated 직접 insert · update · delete · 함수 실행 42501 · 지원 접근 운영자 읽기 O · 직접 쓰기 42501 · 남이 맡은 일 닫기 0줄 · 남이 닫은 일 되돌리기 0줄(서버 조건부 UPDATE 와 같은 조건) — **27 통과 · 0 실패**.
+
+## 2026-12-15 AI 손님 메시지 1단계 묶음 D — 판정 · 근거 · 대화 끄기 (`202612290101`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- **`ai_kb_search`**: `revoke execute from public, anon, authenticated` · `grant execute to service_role` 만. 첫 인자 `p_organization_id` 필수 — 호출하는 서버(`searchKnowledge`)가 세션 회사 / 판정 대상 대화의 회사를 넣는다. 함수 안에서 회사 조건 · 승인 상태 · 직원 전용 제외를 지킨다(service_role 은 RLS 를 건너뛰므로).
+- **`ai_runs`** 새 칸 3개(판정 · 이유 · 근거 스냅샷): 사람 읽기 · 쓰기 GRANT 없음 그대로(실행 기록은 서버만). 근거 · 출처는 서버 액션 `getConversationProvenance`(`guest_messages.view`)가 service_role + 회사 조건으로 읽어 돌려준다.
+- **대화 하나 AI 끄기 · 켜기**(`pauseConversationAi` · `resumeConversationAi`, `src/actions/guest-conversation-ai.ts`): **매니저 · 어드민 = 끄기 O · 켜기 O, 스태프 · 집주인 · 운영자 = X**(2026-12-15 사용자 판정). 판정 한 곳 `CONVERSATION_AI_TOGGLE_CAPABILITY`(`src/config/ai-guest-policy.ts`) — 둘 다 `guest_messages.reply`. 운영자 지원 접근(supportMode)은 쓰기 거부. 쓰기는 service_role + `.eq("organization_id", 세션 회사)` — `guest_conversations` 에 사람 쓰기 정책 · GRANT 가 없어 DB 직접 쓰기는 모든 사람 역할에서 거부. 회사 전체 멈춤 `ai_org_set_paused` 는 바뀌지 않음(다시 켜기 = manage).
+- `linkMessageToRun`: 같은 회사 · 같은 대화 run 만 · `direction = host` · `ai_run_id` 가 빈 메시지만 — DB 도 `(ai_run_id, organization_id)` 복합 외래 키로 남의 회사 run 을 거부.
+- 시험 `scripts/dev/ai-msg-d-role-sim.sql`(로컬 · rollback, 40/0): 어드민 · 매니저 · 스태프 · 운영자 · 집주인 모두 검색 함수 실행 거부 · anon 거부 · 검색 범위 순서 · 기간 · 거르기 · 두 조직 · 빈 회사 · `ai_runs` 사람 읽기 거부 · 대화 끄기 칸 사람 직접 쓰기 거부 · 판정 키 역할별(어드민 · 매니저 O, 스태프 · 알바 · 운영자 · 집주인 X) · 남의 회사 run 잇기 거부.

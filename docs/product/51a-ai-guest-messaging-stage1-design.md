@@ -1,6 +1,6 @@
 # 51a. AI 손님 메시지 — 1단계 상세 설계
 
-> 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. **묶음 C(넘긴 일 대기함) 서버 · DB · 화면(PC `/admin/handoffs` · 모바일 `/mobile/handoffs`) 구현 · 운영 반영 끝(2e69b016)** — §9. **시안 ③ 지식베이스 결정 1~32 확정(2026-12-15 사용자 — 모두 추천안대로)** — 묶음 E 를 E1 Beds24 가져오기 · E2 참고 자료 · E3 브라우저 확장으로 나눔(§10). 나머지 묶음 D ~ H 는 구현 전.
+> 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. **묶음 C(넘긴 일 대기함) 서버 · DB · 화면(PC `/admin/handoffs` · 모바일 `/mobile/handoffs`) 구현 · 운영 반영 끝(2e69b016)** — §9. **시안 ③ 지식베이스 결정 1~32 확정(2026-12-15 사용자 — 모두 추천안대로)** — 묶음 E 를 E1 Beds24 가져오기 · E2 참고 자료 · E3 브라우저 확장으로 나눔(§10). **묶음 D 서버 쪽(KB 검색 · 판정 · 근거/출처 계약 · 대화 하나 AI 끄기/켜기) 로컬 구현 · 커밋 전(2026-12-15)** — 마이그레이션 `202612290101`, 시험 `scripts/dev/ai-msg-d-role-sim.sql` · §11. ① 화면 연결 · 나머지 묶음 E ~ H 는 구현 전.
 > 기준: 문서 51(기능 · 법 · 결정 전부) · §12-13(2026-12-14 정리). 이 문서는 「무엇을 어떤 순서로 짓나」만 적는다 — 왜는 51 에 있다.
 > 제품 기준: 모든 표 · 함수 · 화면은 **빈 회사가 오늘 가입해도 동작**해야 한다(CLAUDE.md 규칙 11). 우리 회사(Haru)는 고객 1번 — 지시문 · 정책 · 건물은 데이터로만 들어간다.
 
@@ -153,7 +153,7 @@
 | **A. 바닥** | 가리기 함수 하나(51 §4-4) · 어댑터 한 겹(§5 — 지금 함수 옮기기만) · 0-F 두 조직 시험 끝내기 | 기존 초안 동작이 글자 하나 안 바뀜(스냅샷) · 가리기 표본 시험 · 두 조직 시험 | 없음 |
 | **B. 표 · 권한** | §3 마이그레이션 · RLS · DB 타입 · `origin` 채우기 | 역할 3단계 × 표 읽기/쓰기 실제 역할 시험 · 집주인 · 운영자 0줄 | 없음 |
 | **C. 대기함** | `ai_handoffs` 공용 · 알림 잇기(§4-3) · ② 화면 PC · 모바일 | 넘김 → 알림 → 맡기 = 넘김 멈춤 실제로 돌려 봄 | **② 시안** |
-| **D. 초안 + 근거 · 출처** | KB 검색 · 판정 함수 · ① 메시지함 근거 칩 · 출처 표시 · 대화 끄기 | 상황표 시험(검사 7개 × 금지 목록 × 채널 규칙) · 지금 초안보다 나빠지지 않음(채점 세트) | **① 시안 확정(2026-12-15, 51 §6-2a)** — 화면 시작 가능 |
+| **D. 초안 + 근거 · 출처** | KB 검색 · 판정 함수 · ① 메시지함 근거 칩 · 출처 표시 · 대화 끄기 — **서버 쪽 구현 · 커밋 끝(2026-12-15, §11, 운영 마이그레이션 미적용)** | 상황표 시험(검사 7개 × 금지 목록 × 채널 규칙) · 지금 초안보다 나빠지지 않음(채점 세트) | **① 시안 확정(2026-12-15, 51 §6-2a)** — 화면 시작 가능 |
 | **E. 지식베이스** | KB 표 · 승인 대기 · 배움(§4-2) · 방별 손님용 비밀번호 칸 · **E1 Beds24 가져오기(중) → E2 참고 자료 · 파일 · 링크(중~대) → E3 브라우저 확장(대)** — §10-5 (2026-12-15 시안 ③ 확정으로 나눔) | 빈 회사(Beds24 없음)에서 파일 · 붙여 넣기로 항목 만들기 → 승인 → 초안 근거로 쓰임 · Beds24 회사는 가져오기 → 승인 대기 | **③ 시안 확정(2026-12-15)** |
 | **F. 세팅 · 시험 채팅창** | 마법사(51 §7-1) · 동의 · 가져오기 셋 · 시험 채팅창 · 우리 회사 옮기기(51 §7-2) | **빈 회사가 마법사만으로 첫 초안까지**(로컬 새 조직) · Haru 동작 그대로 | **⑥ 시안** |
 | **G. 자동 보내기 · 설정** | 주제별 켜기 · 그림자 모드 · 고지 문구 · 시간표 · 한도 알림 · 비상 스위치(0-G 화면 줄) | 그림자 모드 2주 기준(51-Q2) 넘은 주제만 켜짐 · 고지 문구 첫 답에만 | **④ 시안** |
@@ -387,3 +387,51 @@
 - 권한 정리: 「어드민만」은 결정 6(가져오기)과 19(참고 자료 넣기 · 지우기)뿐이다. 지식베이스 답을 직접 쓰고 승인하는 일은 §2 대로 매니저도 한다.
 - **정함(2026-12-15 사용자)**: 매니저도 꺼진 대화의 AI 를 다시 켤 수 있다 — §6 시험 6 고침.
 - **2026-12-14 결정과 바뀐 점**: F18 「공개 링크 한 번 읽기 · 바뀜 다시 읽기는 나중」 → 매일 06:00 다시 읽기를 E2 에 넣음(01 2026-12-15 항목에 번복으로 적음).
+
+## 11. 묶음 D 서버 계약 (2026-12-15 로컬 구현 · 커밋 전)
+
+화면(① 메시지함 근거 칩 · 출처 표시 · 「AI 켜짐 ▾」)은 아직 없다 — 아래 계약을 ① 시안 구현이 그대로 부른다. 모든 함수는 회사(organization_id) 조건이 필수이고, 빈 회사(설정 · KB · 정책 0줄)에서도 오류 없이 돈다.
+
+### 11-1. DB (마이그레이션 `202612290101_ai_msg_d_kb_search.sql`)
+
+- `ai_runs` 칸 3개: `decision`(draft · auto · handoff, null 허용 — 예전 줄), `decision_reasons text[]`(이유 코드, 기본 `{}`), `kb_evidence jsonb`(근거 스냅샷 배열 — 항목이 나중에 지워져도 이름이 남음, 배열 제약).
+- 인덱스 `knowledge_items_org_status_scope_idx`.
+- 함수 `ai_kb_search(p_organization_id, p_building_id, p_room_id, p_audience='booked', p_lang, p_topic_keys, p_now=now(), p_limit=20)` — **service_role 만 실행**(public · anon · authenticated 회수). 승인(approved)만 · 직원 전용 빼기 · 문의(inquiry) 손님은 inquiry 항목만 · 기간 안(오늘 = **회사 시간대** 날짜, `organizations.timezone`) · 같은 주제는 방 › 건물 › 회사 하나만 · 글은 고른 언어 › 사람이 쓴 글 › 아무 글.
+
+### 11-2. 판정 — 한 함수
+
+- 순수 판정 `decideAiAction(input)` (`src/lib/ai/decide.ts`) → `{ action: draft|auto|handoff, reasons[], handoff{reasonCode, severity}|null, evidenceIds, kbEmpty }`.
+- 서버 실행 `runAiDecision(service, {organizationId, conversationId, guestText, topicKey, lang, model, now, record?, openHandoff?})` (`src/lib/ai/decide-server.ts`): 상황 읽기(대화 · 회사 시간대 · `ai_org_settings` · 건물 · 예약 상태 · 직원/AI 답 60개 · `ai_auto_policies` · 자동 금지 주제 · KB 수 · 사용량 한도 · 플랫폼 스위치) → KB 검색(주제를 알 때만) → 판정 → 넘김이면 **먼저** `openOrMergeHandoff`(§9) → `record` 면 `ai_runs` 한 줄(근거 id · 스냅샷 · 판정 · 이유). outcome = 대기함 열림 `handed_off` · 열기 실패 `failed`(오류는 그대로 던짐) · 넘김인데 안 엶(`openHandoff:false`) `null` · 초안/자동 `to_review`. `ai_runs` 저장이 실패하면: 대기함을 이미 열었으면 던지지 않고 로그만 남기고 넘김 결과를 돌려준다(다시 시도해 대기함 count 가 두 번 오르지 않게) · 열기 오류와 함께 나면 열기 오류를 던진다(기록 오류는 로그) · 넘김이 아니면 던진다. `kind` 는 실행 종류라 늘 `draft` — 판정 결과는 `decision` 칸(`auto_send` 는 G 가 실제로 보낼 때). 결과의 `evidence` 는 근거로 쓴 항목의 id · 주제 · 범위만(KB 원문 없음). **자동 발송은 하지 않는다(묶음 G).**
+- **예약 상태 = 판매 캘린더와 같은 판정(`opsReservationKind`) · 예약 없음은 문의**(2026-12-15 사용자 결정, `decisionBookingStatus`): 대화에 이어진 예약이 없으면 문의(inquiry). 있으면 `opsReservationKind(reservations.status, raw_payload.status)` 결과 그대로 — 취소 · 노쇼 → cancelled, Beds24 문의(inquiry · 5) → inquiry, 요청(request · 3) → request, 그 밖(원본 상태 없음 · 검정 black/4 포함) → confirmed. 판매 캘린더에서 확정으로 보이는 예약은 판정에서도 확정이다(따로 기준을 만들지 않는다). 대화의 `booking_status` 는 판정에 쓰지 않는다. **출입 정보(체크인 방법 · 비밀번호 · 와이파이) 질문은 confirmed 일 때만** 넘김 대상에서 빠지고, 문의 · 요청 · 취소 · 예약 없음은 `access_info_inquiry` 넘김. KB 검색도 confirmed 만 `p_audience = booked`, 나머지 inquiry. 자동 안내의 `autoBookingStatus` 는 그대로.
+- 사람 답 = origin `staff` · `ai_draft` · **null(채널 앱에서 직원이 직접 보낸 답)** — `human_active` 와 연속 자동 수 끊기에 모두 쓴다.
+- **넘김 이유**(하나라도 있으면 handoff): `channel_not_replyable` · `channel_window_closed`(Booking: 체크아웃 7일 · 손님 마지막 말 14일) · `prompt_injection` · `forbidden.<주제>`(민감 · 날짜 따라 다름 · 안전 · 리뷰 협박 · 강한 감정 · 사람 요청 · 봇이냐 질문) · `booking_self_service` · `access_info_inquiry` · `topic_off` · `topic_unknown` · `no_evidence`. 대기함 이유 코드 = no_evidence / forbidden_topic / strong_emotion 등 §9 사전 키 안에서만, 급함 = 안전 · 강한 감정 · 리뷰 협박.
+- **초안 이유**(넘김이 아니면 모음, 0개면 auto): `policy_not_auto` · `topic_never_auto` · `no_model_output` · `model_not_confident` · `model_checks`(검사 7개 중 하나라도 실패) · `airbnb_inquiry_link` · `org_ai_off` · `org_paused` · `conversation_paused` · `human_active`(직원이 N분 안에 답함) · `consecutive_auto_limit` · `budget_exhausted` · `platform_switch_off` · `access_info_too_early`.
+- 금지 목록 · 채널 기간 · 지시 끼워 넣기 모양은 `src/config/ai-guest-policy.ts` 한 곳. 손님 글은 AI 로 가기 전에 `MaskedText` 로만 간다(묶음 A).
+
+### 11-3. 근거 · 출처 표시 계약 (`src/lib/ai/provenance-server.ts`)
+
+- `loadMessageProvenance(service, {organizationId, messageIds, locale})` → 메시지마다 `{ source: auto_rule|staff|ai_draft|ai_auto, runId, decision, evidence: [{id, name, topicKey, scope, buildingId, roomId, deleted}] }`. 이름 = 회사 주제 이름(locale › en › 아무 값 › 주제 키). 지금 승인 상태가 아닌 항목은 `deleted: true`(칩을 흐리게).
+- `linkMessageToRun(service, {organizationId, messageId, runId})` — 같은 회사 · **같은 대화**의 run 만, 우리가 보낸(`direction = host`) · 아직 비어 있는 메시지에만 잇는다(DB 외래 키 `(ai_run_id, organization_id)` 도 막음).
+- 서버 액션 `getConversationProvenance(conversationId)` — `guest_messages.view`.
+
+### 11-4. 대화 하나 AI 끄기 · 켜기 (`src/actions/guest-conversation-ai.ts`)
+
+- `pauseConversationAi(conversationId, minutes?)` — 분 없음 = 기한 없이(`infinity`), 1 ~ 10080분. `resumeConversationAi(conversationId)` = `null`(회사 설정을 따름).
+- **권한(2026-12-15 사용자 판정): 매니저 · 어드민 = 끄기 O · 켜기 O, 스태프 · 집주인 · 운영자 = X.** 판정은 `CONVERSATION_AI_TOGGLE_CAPABILITY`(`src/config/ai-guest-policy.ts`) 한 곳 — 끄기 · 켜기 모두 `guest_messages.reply`. 운영자 지원 접근(supportMode)은 쓰기 금지. 회사 전체 AI 멈춤 풀기(`ai_org_set_paused`)는 그대로 어드민(manage).
+- 쓰기는 service_role 만(대화 표에 사람 쓰기 정책 없음) · 결과 `ok · pausedUntil` 또는 `forbidden · invalid · not_found · failed`.
+
+### 11-5. 시험
+
+- `src/lib/__tests__/ai-msg-d-decide.test.ts` — §6-3 상황표(초안 · 넘김 · 급함 · Booking 기간 · 출입 정보 · 회사 시간대) · §6-4 공격 · §6-9 빈 회사 · 「지금 초안보다 나빠지지 않음」(예전 안전망 표본은 모두 넘김) · **사람이 정한 「반드시 넘김」 문장 목록**(안전망 표본 요건과 따로 — 정규식이 놓치면 실패) · **평범한 질문 오탐 목록**(넓힌 단어마다 평범한 문장, ko · ja · en · zh — 두 목록이 함께 통과해야 함) · 판정용 예약 상태(판매 캘린더 `opsReservationKind` 와 같은 결과 표 · 예약 없음/문의/요청/취소/확정 × 와이파이 질문) · 주제 모름.
+- `src/lib/__tests__/ai-msg-d-server.test.ts` — §6-6 권한 5줄 · §6-1 두 조직(검색 · 대화 · 출처) · 기록 순서(넘김 먼저 · 실패 = failed · 안 엶 = null) · 주제 모름 검색 안 함 · 예약 없는 대화 = inquiry 검색 · 채널 직접 답 = 사람 답 · 잇기(다른 대화 · 손님 메시지 거부).
+- `scripts/dev/ai-msg-d-role-sim.sql` — 로컬 실제 역할: 검색 범위 순서 · 기간(회사 시간대) · 승인 전/직원 전용/문의 거르기 · 두 조직 · 빈 회사 · 검색 함수는 사람 역할 모두 실행 불가 · `ai_runs` 제약 · 대화 끄기 칸 사람 직접 쓰기 0 · 판정 키 역할별.
+
+### 11-6. 남은 것 (① 화면 · G 에서)
+
+- 지금 보내는 초안 경로(`sendGuestReply` · `recordAssistSent`)는 아직 `ai_runs` 줄을 만들지 않아 `linkMessageToRun` 을 잇지 않았다 — ① 화면 연결 때.
+- **주제를 모르면(`topicKey` null) 넘김** — 이유 `topic_unknown` + `no_evidence`, 대기함 코드 `no_evidence`, KB 를 검색하지 않고 근거도 기록하지 않는다. 고른 이유: §4-1 흐름은 분류 → 주제로 KB 검색 → 근거 칩 있는 초안이고, 51 §3-1 검사 2(근거 없으면 넘김)와 같다. 주제 없이 KB 전체를 뒤지면 관계없는 항목이 근거 칩에 붙고, 근거 없는 초안은 §4-1 의 「초안 = 근거 칩」과 어긋난다. 분류기가 들어오기 전엔 기존 초안 경로(묶음 A 안전망)가 그대로 돌아 메시지함은 나빠지지 않는다.
+- **검사 4 「건물 · 채널에서 AI 꺼짐(F23)」 전용 데이터가 아직 없다** — 지금은 `ai_auto_policies` 에 주제 `*` · 건물/채널 `off` 줄로만 표현되고 그때 판정은 `topic_off` 넘김이다. F23 의 뜻(외부 AI 도구를 쓰는 곳 = Foldy 가 아예 끼지 않음 vs 넘김)은 G 의 켜고 끄기 화면과 함께 정한다.
+- 금지 주제 정규식은 기존 초안 안전망(`ai-assist-model.ts` `SENSITIVE_RE` · `DAY_DEPENDENT_RE`)과 `ai-guest-policy.ts` 두 곳이 한 판정(`forbiddenTopicsOf`)으로 모인다. 2026-12-15 독립 검사에서 넓힘(띄어 쓴 check in/out · 할인 · 흥정 · 고장 · 춥다/덥다 불만 · 문 앞 낯선 사람 · 문 안 잠김, ko · ja · en · zh). 기존 초안 경로도 같은 정규식을 써서 더 자주 「사람 확인」이 붙는다(더 안전한 쪽). 재검사에서 평범한 질문 오탐(할인 매장 · 날씨 · 「불편하시겠지만」 · 「다른 방법」 · 「누가 문자」 · knock on wood · 금연 · 가스레인지 · 커피가 등)이 나와 단어 하나 패턴을 **대상 + 동사 꼴**로 좁혔다(할인은 요금 · 숙박 · 예약과 함께 또는 「할인해 주」 꼴, 춥다/덥다는 방 · 실내와 함께, 누가는 노크 · 문 앞에 있음, 연기 · 가스는 냄새 · 나옴과 함께). 안전(급함) 패턴이 가장 좁다. → **같은 날 마지막 확인에서 좁힌 뒤 놓침(「가스가 새요」 · 「Smoke everywhere」 · 「할인 있어요?」 · 「너무 추워요」 등)이 나와 방식을 바꿨다 — 원칙: 「넓은 핵심 단어 + 제외 목록, 안전은 놓침보다 오탐 쪽으로」 · 「위험 신호가 있으면 제외보다 먼저」 · 「남은 빈틈은 묶음 G 분류기 몫」.** 위험 신호 — 경찰 · police · 警察 · 报警 · 911/110/119 전화 · 스파크 · spark · 탄/타는 냄새 · 烧焦 는 그것만으로 안전, 냄새 · 새요 · 안 꺼져 · 臭 · 漏れ · 消えない · smell · leak · won't turn off · 漏 · 味道 가 글에 있으면 제외 꼴(가스레인지 · 禁煙 등)을 지우지 않는다(`KeywordRule.keep`). 할인도 예약 · 직접 · book · direct · 予約 · 直接 · 预订 이 있으면 제외를 쓰지 않는다. 병원 · 소화기 · 가스 밸브 같은 안전 쪽 오탐은 설계 의도로 둔다. 안전 · 할인 · 추위/더위는 `ai-guest-policy.ts` 의 `KeywordRule`(`SAFETY_RULE` · `DISCOUNT_RULE` · `TEMPERATURE_RULE`, `matchesKeywordRule`): 핵심 단어(가스 · 연기 · 煙 · smoke · fire · 烟 · 사람/낯선 사람 + 문 · 밖 / 할인 · 割引 · discount · cheaper · 便宜 · 优惠 / 추워 · 寒 · freezing · too hot)로 잡고, 알려진 평범한 꼴(가스레인지 · 禁煙 · 흡연 · smoke-free · 체크인 연기 · 할인점 · 싸게 먹을 · cheaper taxi · 便宜的餐厅 · 「누가 … 주나요?」)만 글에서 지운 뒤 본다. 추위/더위는 방 · 물 · 냉난방 말이 없고 날씨 · 바깥 말이 있거나 질문으로 끝나면 보지 않는다. 중국어 冷 · 热 는 한 글자로는 热水 · 冷气 같은 낱말이 너무 많아 정도 말(太 · 好 · 很 · 真 · 有点)과 함께일 때만 본다. 한국어 「불」도 불편 · 불가 때문에 불났 · 불이 났 · 불 붙 · 불길로 둔다.
+- 시각으로 묻는 이른 체크인(「Can we arrive at 10am?」)은 정규식으로 막지 않는다 — 모델 needsHuman · 묶음 G 분류기에 맡김.
+- 플랫폼 스위치는 `GUEST_MESSAGES_SEND_ENABLED` + Anthropic 키를 다시 쓴다.
+- 설정 · KB 가 비면 모두 넘김(no_evidence) — 판정 호출을 크론에 붙이는 G 에서 대기함 양을 본다.

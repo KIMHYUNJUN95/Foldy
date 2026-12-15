@@ -334,14 +334,19 @@ export async function guestAiCapsFor(db: Client, organizationId: string): Promis
   return resolveGuestAiCaps(settings.guestAiMonthlyCapMicroUsd, guestAiMonthlyCapMicroUsd());
 }
 
+/** 한도에 닿았나 — 읽기 실패는 던진다(자동 판정은 실패를 「한도 없음」으로 보지 않는다). */
+export async function assistCapReached(db: Client, organizationId: string, now: Date): Promise<boolean> {
+  const [caps, orgSpent, platformSpent] = await Promise.all([
+    guestAiCapsFor(db, organizationId),
+    orgMonthlyCostMicroUsd(db, organizationId, now),
+    monthlyCostMicroUsd(db, now),
+  ]);
+  return !guestAiCapAllows({ orgSpent, platformSpent, reserve: GUEST_AI_CONFIG.draftReserveMicroUsd, caps });
+}
+
 async function capReachedSafe(db: Client, organizationId: string, now: Date): Promise<boolean> {
   try {
-    const [caps, orgSpent, platformSpent] = await Promise.all([
-      guestAiCapsFor(db, organizationId),
-      orgMonthlyCostMicroUsd(db, organizationId, now),
-      monthlyCostMicroUsd(db, now),
-    ]);
-    return !guestAiCapAllows({ orgSpent, platformSpent, reserve: GUEST_AI_CONFIG.draftReserveMicroUsd, caps });
+    return await assistCapReached(db, organizationId, now);
   } catch {
     return false;
   }

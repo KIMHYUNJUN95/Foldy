@@ -950,10 +950,13 @@ export type Database = {
           conversation_id: string | null
           cost_micro_usd: number
           created_at: string
+          decision: string | null
+          decision_reasons: string[]
           duration_ms: number | null
           eval_set_id: string | null
           id: string
           input_tokens: number
+          kb_evidence: Json
           kb_item_ids: string[]
           kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
           message_id: string | null
@@ -971,10 +974,13 @@ export type Database = {
           conversation_id?: string | null
           cost_micro_usd?: number
           created_at?: string
+          decision?: string | null
+          decision_reasons?: string[]
           duration_ms?: number | null
           eval_set_id?: string | null
           id?: string
           input_tokens?: number
+          kb_evidence?: Json
           kb_item_ids?: string[]
           kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
           message_id?: string | null
@@ -992,10 +998,13 @@ export type Database = {
           conversation_id?: string | null
           cost_micro_usd?: number
           created_at?: string
+          decision?: string | null
+          decision_reasons?: string[]
           duration_ms?: number | null
           eval_set_id?: string | null
           id?: string
           input_tokens?: number
+          kb_evidence?: Json
           kb_item_ids?: string[]
           kind?: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
           message_id?: string | null
@@ -10463,6 +10472,31 @@ export type Database = {
         }[]
       }
       ai_check_eval_set_org: { Args: never; Returns: unknown }
+      ai_kb_search: {
+        Args: {
+          p_audience?: string
+          p_building_id?: string
+          p_lang?: string
+          p_limit?: number
+          p_now?: string
+          p_organization_id: string
+          p_room_id?: string
+          p_topic_keys?: string[]
+        }
+        Returns: {
+          audience: string
+          body: string
+          building_id: string
+          item_id: string
+          lang: string
+          room_id: string
+          scope: string
+          status: string
+          topic_key: string
+          valid_from: string
+          valid_until: string
+        }[]
+      }
       ai_org_set_paused: {
         Args: { p_organization_id: string; p_paused: boolean }
         Returns: string | null

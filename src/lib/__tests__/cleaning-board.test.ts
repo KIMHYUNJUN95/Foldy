@@ -219,11 +219,29 @@ describe("orderAssignCandidates", () => {
       person("many", { rooms: [{ propertyName: "가부키초", roomKey: "1", roomLabel: "1", withOthers: 0 }, { propertyName: "가부키초", roomKey: "2", roomLabel: "2", withOthers: 0 }] }),
       person("few", { rooms: [{ propertyName: "바바", roomKey: "3", roomLabel: "3", withOthers: 0 }] }),
       person("same", { rooms: [{ propertyName: "아라키초A", roomKey: "4", roomLabel: "4", withOthers: 0 }, { propertyName: "아라키초A", roomKey: "5", roomLabel: "5", withOthers: 0 }, { propertyName: "아라키초A", roomKey: "6", roomLabel: "6", withOthers: 0 }] }),
-      person("off", { applied: false }),
+      person("off", { applied: false, notApplied: true }),
+    ];
+    const { today, others } = orderAssignCandidates(people, "아라키초A", []);
+    expect(today.map((p) => p.userId)).toEqual(["same", "few", "many"]);
+    expect(others.map((p) => p.userId)).toEqual(["off"]);
+  });
+
+  // PC 배정의 「미신청」과 같은 사람만(2026-12-15).
+  it("「더 보기」에는 미신청 현장 인원만 — 사무실 사람 · 그날 일정이 취소된 사람은 빠진다", () => {
+    const people = [
+      person("field-off", { applied: false, notApplied: true }),
+      person("office", { applied: false, notApplied: false }),
       person("cancelled", { cancelled: true }),
     ];
-    const { today, others } = orderAssignCandidates(people, "아라키초A");
-    expect(today.map((p) => p.userId)).toEqual(["same", "few", "many"]);
-    expect(others.map((p) => p.userId)).toEqual(["cancelled", "off"]);
+    const { today, others } = orderAssignCandidates(people, "아라키초A", []);
+    expect(today).toEqual([]);
+    expect(others.map((p) => p.userId)).toEqual(["field-off"]);
+  });
+
+  it("이미 그 방에 든 사람은 누구든 위에 보인다 — 빼기를 할 수 있어야 한다", () => {
+    const people = [person("office", { applied: false }), person("cancelled", { cancelled: true }), person("field-off", { applied: false, notApplied: true })];
+    const { today, others } = orderAssignCandidates(people, "아라키초A", ["office", "cancelled", "field-off"]);
+    expect(today.map((p) => p.userId)).toEqual(["cancelled", "field-off", "office"]);
+    expect(others).toEqual([]);
   });
 });

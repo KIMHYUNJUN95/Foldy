@@ -66,6 +66,8 @@ export type BoardViewPerson = {
   name: string;
   applied: boolean;
   cancelled: boolean;
+  /** PC 배정과 같은 「미신청」(서버 판정) — 담당 넣기 「더 보기」에 나오는 사람. */
+  notApplied: boolean;
   /** 그날 몫(작은 방 1 · 큰 방 1.5) — 하루 몫 경고(문서 45 L6). */
   load: number;
   rooms: { propertyName: string; roomKey: string; roomLabel: string }[];
@@ -454,7 +456,7 @@ function AssignPanel({
   const [confirming, setConfirming] = useState(false);
   // 시작한 방은 사람을 더 넣지 않는다 — 지금 든 사람만 보여 준다(문서 45 A2~A4).
   const candidates = row.canAdd ? people : people.filter((p) => initial.includes(p.userId));
-  const { today, others } = orderAssignCandidates(candidates, row.propertyName);
+  const { today, others } = orderAssignCandidates(candidates, row.propertyName, initial);
   const bName = useBuildingName();
 
   const toggle = (userId: string) => {

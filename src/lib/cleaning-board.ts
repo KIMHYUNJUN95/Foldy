@@ -162,17 +162,18 @@ export function matchesFilter(row: CleaningBoardRow, filter: BoardFilter): boole
 }
 
 /**
- * 담당 넣기 시트의 사람 순서 — 오늘 나온 사람(신청 · 배정)만 위에, 그 방 건물에 이미 방이 있는 사람 먼저, 그다음 방이 적은 사람.
- * 신청하지 않은 현장 인원은 `others` 로 따로(시트에서 접어 둔다).
+ * 담당 넣기 시트의 사람 순서 — 오늘 나온 사람(신청 · 배정)과 이미 이 방에 든 사람(`inRoom` — 빼기를 할 수 있게)만 위에,
+ * 그 방 건물에 이미 방이 있는 사람 먼저, 그다음 방이 적은 사람.
+ * `others`(시트에서 접어 둔다)는 PC 배정과 같은 「미신청」(`notApplied`, 서버 판정)만 — 사무실 사람 · 그날 일정이 취소된 사람은 넣지 않는다.
  */
-export type AssignCandidate = Pick<BoardPerson, "userId" | "name" | "applied" | "cancelled"> & { rooms: { propertyName: string }[] };
+export type AssignCandidate = Pick<BoardPerson, "userId" | "name" | "applied" | "cancelled" | "notApplied"> & { rooms: { propertyName: string }[] };
 
-export function orderAssignCandidates<P extends AssignCandidate>(people: P[], propertyName: string): { today: P[]; others: P[] } {
-  const working = (p: P) => (p.applied && !p.cancelled) || p.rooms.length > 0;
+export function orderAssignCandidates<P extends AssignCandidate>(people: P[], propertyName: string, inRoom: readonly string[]): { today: P[]; others: P[] } {
+  const working = (p: P) => (p.applied && !p.cancelled) || p.rooms.length > 0 || inRoom.includes(p.userId);
   const sameBuilding = (p: P) => p.rooms.some((r) => r.propertyName === propertyName);
   const today = people
     .filter(working)
     .sort((a, b) => Number(sameBuilding(b)) - Number(sameBuilding(a)) || a.rooms.length - b.rooms.length || a.name.localeCompare(b.name));
-  const others = people.filter((p) => !working(p)).sort((a, b) => a.name.localeCompare(b.name));
+  const others = people.filter((p) => p.notApplied && !working(p)).sort((a, b) => a.name.localeCompare(b.name));
   return { others, today };
 }

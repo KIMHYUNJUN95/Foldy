@@ -73,6 +73,7 @@ export async function CleaningBoardScreen({ session }: { session: AppSession }) 
     cancelled: p.cancelled,
     load: p.load,
     name: p.name,
+    notApplied: p.notApplied,
     rooms: p.rooms.map((r) => ({ propertyName: r.propertyName, roomKey: r.roomKey, roomLabel: r.roomLabel })),
     userId: p.userId,
   }));

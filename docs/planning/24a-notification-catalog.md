@@ -54,18 +54,18 @@
 
 | 키 | 받는 사람 | 범위 | 근무 중 | 채널 | 끄기 | ★ | 출처 | 문서 | 빈 회사 · 메모 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `checkin.staff_call` | `checkin.call` | 전체 → 건물별 줄이기 | O | 푸시 + 앱 안 | 🔒 | ★ 1분 | **새 로그** `checkin.call_created`(지금은 `call_accept` · `call_end` 만) · `checkin.notify_staff` | 43 · 46 · 54 | 기기 없으면 안 생김. 지금은 SQL `checkin.notify_staff`(셀프 체크인 앱)가 앱 안 알림 `checkin_staff_call` 을 직접 만든다 — **엔진 · 푸시 연결은 결정 대기**(24 기록 2026-12-11 N2: 울림 45초 < 보내기 크론 1분) |
+| `checkin.staff_call` | `checkin.call` | 전체 → 건물별 줄이기 | O | 푸시 + 앱 안 | 🔒 | ★ 1분 | **새 로그** `checkin.call_created`(지금은 `call_accept` · `call_end` 만) · `checkin.notify_staff` | 43 · 46 · 54 | 기기 없으면 안 생김. 지금은 SQL `checkin.notify_staff`(셀프 체크인 앱)가 앱 안 알림 `checkin_staff_call` 을 직접 만든다 — **호출 순간 바로 푸시로 지금 연결 — 확정**(24 E7, 2026-12-15 · 크론 안 기다림) |
 | `checkin.staff_check` | `checkin.call` | 같음 | O | 푸시 | 가능 | ★ 1분 | **새 로그** | 43 · 44 | 셀프 체크인 앱 `kiosk/complete` 가 `checkin.notify_staff` 로 앱 안 알림만 만든다 — 엔진 연결은 staff_call 과 같이 결정 |
 | `checkin.device_offline` | `checkin.manage` ∪ `checkin.call` | 전체 | O | 푸시 | 가능 | — | **새 크론**(기기 신호 끊김) + 새 로그 | 54 | 기기 0대면 안 생김 |
-| `guest_message.new` | `guest_messages.reply` ∩ `guest_messages.view` | 전체 | O(근무 중만 푸시, 나머지 앱 안) | 푸시 — **대화 하나에 한 번**(24 P3) | 가능 | — (답 없으면 아래로) | **새 로그**(웹훅 적재 `webhook-ingest`) | 47 · 51 | 연동 없으면 안 생김 |
-| `guest_message.stalled` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 5분 · 15분 | **새 크론**(회사 데이터 `stall_hours` 이미 있음) | 47 | 같음 |
+| `guest_message.new` | `guest_messages.reply` ∩ `guest_messages.view` | 전체 | O(근무 중만 푸시, 나머지 앱 안) | 푸시 — **대화 하나에 한 번**(24 P3) | 가능 | — (답 없으면 아래로) | **새 로그**(웹훅 적재 `webhook-ingest`) — **연결 묶음 1 구현(2026-12-15, 커밋 전)**: `store.ts` 적용 RPC 뒤, 「답장 대기」로 **들어올 때** 한 번(키 `guest_message_new:<대화>:<받기 전 마지막 메시지 ms | initial>` — 같은 대기 창의 여러 메시지 · 동시 웹훅도 한 번) · 넘긴 일에 맡은 사람이 있으면 그 사람에게만 넘긴 일 하나에 한 번(E5, 키 `guest_message_new:handoff:<id>`, 맡은 사람이 후보가 아니면 원래 받는 사람) | 47 · 51 | 연동 없으면 안 생김 |
+| `guest_message.stalled` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 5분 · 15분 | **새 크론**(1분마다) — 시작 기준 **손님 마지막 메시지 뒤 10분**(회사 설정, 24 E4). ※ `stall_hours` 는 「받는 통로 멈춤」이라 다른 값. **연결 묶음 1 구현(2026-12-15, 커밋 전)**: 매분 보내기 라우트 맨 앞 단계가 DB 후보 함수 `notification_guest_stalled_candidates`(답장 대기 또는 끝난 미룸 · 손님 뒤 답장 없음 · 회사 `trigger_minutes` 기본 10 · 보는 기간 기준 + 24시간)로 사건을 연다 — 사건 키 `guest_message.stalled:<대화>:<마지막 직원 답장 ms | initial>[:s<미룸 끝 ms>]` = 답장 창 하나에 한 사건. 대기 한 번에 한 번(P3): `guest_conversations.waiting_since`(대기 시작, 상태 트리거) 뒤에 만든 사건 줄(열림 · 확인 · 닫힘)이 있으면 후보에서 뺀다 — 손님이 더 보내도 · 확인만 누르고 답하지 않아도 · 끝난 미룸이 울린 뒤 손님이 써서 `:s` 가 빠져도 다시 안 울림, 처리 끝 뒤 다시 씀 · 미룸이 처음 끝남은 새 대기라 울림. 연 뒤 다시 읽어 그새 답했으면 바로 닫고, 지난 창 키로 남은 열린 사건은 새로 열기 전에 닫는다. 닫기: 직원 답장이 실제로 나감(발송 성공 `linkSentMessage`, 자동 안내 제외 — 큐에 넣기만 해서는 닫지 않음: 발송 실패 · 발송 꺼짐이면 대화가 그대로 대기라 다시 울려야 함) · 처리 끝 · 미룸 · 웹훅 · 과거 가져오기 답장으로 done 이 됨(받기 전 상태와 관계없이 — 끝난 미룸 · 외부 채널 답장 포함) · 웹훅 상태가 대기 밖으로 | 47 | 같음 |
 | `guest_message.ai_handoff` | `guest_messages.reply` | 전체 | O | 푸시 | 가능 | ★ 5분 · 15분 | **새 로그**(`ai_handoffs`, 22 손님 메시지 갈래) | 49 · 51 | AI 미사용 회사는 안 생김 |
 | `guest_ai.paused_reminder` | 회사 전체 AI 끄기 권한자(매니저 단계 이상, 새 키 — 51 §12-5) | 전체 | — | 푸시 + 앱 안 | 가능 | — | **새 크론**(회사 전체 AI 가 꺼진 채 4시간 · 그 뒤 4시간마다, 회사 설정) + 끄기 · 켜기 감사 로그(F8) | 51 | AI 를 켠 적 없는 회사는 안 생김 · 다시 켜면 멈춤 |
 | `reservation.same_day_new` · `reservation.same_day_cancel` · `reservation.checkin_date_changed` | `cleaning.assign` ∪ `ops_calendar.write` | 전체(건물 따라가기로 좁힘) | O | 푸시 | 가능 | — | `reservation.created/updated/cancelled`(Beds24) · `reservation.manual_create/edit/move/cancel` + 회사 시간대로 「당일」 계산 | 15 · 33 · 37 | 수기 예약만으로도 동작. Slack `same_day_alert` · `cancel_alert`(자동화 36)는 회사 채널용으로 따로 유지 |
 | `cleaning.assignment_changed` | 당사자(배정된 사람) + 방 취소면 `cleaning.assign` | 당사자 | — | 푸시 | 가능 | — | `cleaning_assign.assign/unassign/reassign/cancel_day/cancel_request_accept/cancel_request_reject` | 37 | 배정 0건이면 안 생김 |
 | `cleaning.overdue` | 당사자 + `cleaning.assign` | 당사자 · 그 건물 | — | 푸시 | 가능 | — | **새 크론**(회사 설정 기본 16:00 · 1회, N5) + 새 시스템 로그 | 07 | 설정 없으면 기본값 |
 | `maintenance.urgent` | `maintenance_status_change` | 전체 → 건물별 줄이기(N6) | O | 푸시 | 🔒 | ★ 10분 | `maintenance.create` + 중요도 긴급 — **N2 연결(2026-12-11)**: `createMaintenanceRecord` 저장 뒤 `scheduleMaintenanceUrgentNotification`(enum `maintenance_urgent`), 상태 바뀜 · 강제 완료/무효 · 삭제 때 사건 닫기. 중요도는 만든 뒤 바꾸는 길이 없어 「긴급으로 올리기」는 없음 | 08 | 동작 |
-| `integration.disconnected` · `integration.inventory_webhook_missing` | `integrations.manage` | 전체 | — | 푸시 | 가능 | — | **새 크론**(자동 감지). 사람 행동은 `integration.beds24_disconnect/fallback` | 33 · 56 · 17b | 연동 없으면 안 생김 |
+| `integration.disconnected` · `integration.inventory_webhook_missing` | `integrations.manage` | 전체 | — | 푸시 | 가능 | — | **새 크론**(자동 감지). 사람 행동은 `integration.beds24_disconnect/fallback`. **연결 묶음 1 구현(2026-12-15, 커밋 전)**: 끊김 = 살아 있던 연결이 `needs_reconnect` 로 **바뀐 순간** 한 번 — Beds24 refresh 실패(어댑터 `onNeedsReconnect`, 크론 갱신도 같은 길) · Slack 봇 호출 실패(`recordSlackOutcome`). 어드민이 직접 하는 설치 실패 · 연결 시험(`testSlackBot` — needs_reconnect 로 바꿀 수 있음)은 화면이 보여 줘서 알리지 않음(범위). 키 `integration_disconnected:<연결>:<세대>` — Slack 세대 = 바꾼 순간의 `updated_at`(다시 설치 뒤 보내기 없이 또 끊겨도 다시 알림), Beds24 = 마지막 다시 연결 시각, 급함 아니라 사건 줄 없음 · 재고 웹훅 = 매시 매일 확인, Beds24 예약 연결이 산 회사만 `beds24_property_rates_state.last_webhook_at` 최근값이 회사 `trigger_minutes`(기본 720분)보다 오래면 회사 날짜 하루 한 번(기준이 짧아도 · 키 `inventory_webhook_missing:<회사>:<날짜>`), 다시 들어오면 그 회사의 안 읽은 알림을 읽음으로(E6 닫기), 받은 적 없으면 판단 안 함. 새 Beds24 호출 없음 | 33 · 56 · 17b | 연동 없으면 안 생김 |
 | `attendance.missing_clock_out` | 당사자 → 다음 날 `attendance.manage` | 당사자 | — | 푸시 | 가능 | — | 크론 `/api/attendance/reminders`(N1 에서 pg_cron 등록 · 회사 기준 시각) — **N2(2026-12-11)부터 엔진으로**(`createAttendanceOpenSessionReminder` → `enqueueNotification`, 구독 기기에 웹 푸시). 다음 날 `attendance.manage` 넘기기는 아직 없음 | 21 · 24 | 근태 안 쓰는 회사는 안 생김 |
 | `attendance.abnormal_session` | `attendance.manage` + 당사자 | 전체 | — | 푸시 | 가능 | — | 같은 크론(**지금 등록 안 됨 → 실제로 안 나감**) | 24 | 근태 안 쓰는 회사는 안 생김 |
 
@@ -95,9 +95,9 @@
 | `task.due_soon` · `task.overdue` | 참여자 | 당사자 | 가능 | 크론(지금 있음) | 18 | **지금 있음** |
 | `announcement.important` | 공지 대상 ∩ 볼 수 있는 사람 | 대상 | 가능 | `announcement.create/status` + 중요도 | 11 | **지금 있음 — 대상이 역할 이름 필터**(`create.ts:271-280` `.in("role")`) → 단계 · 고용 형태 · 팀으로(J4) ⚠ 0-J |
 | `integration.price_key_error` | `integrations.manage` | 전체 | 가능 | `price_job.failed/partial_failed` | 53 | 새 알림 · **N3 구현(회사 날짜 하루 한 번)** |
-| `integration.translation_quota` | `guest_messages.manage` | 전체 | 가능 | **새 로그** | 47 · 51 | 22 「번역 바닥선 경고」 TODO |
-| `integration.review_sync_failed` | `integrations.manage` | 전체 | 가능 | **새 로그**(지금은 전역 env Slack `slack-notify.ts:24` 만) | 25-complaint | 전역 env → 0-I 회사별 |
-| `platform_access.requested` | 어드민 단계 · 운영자 아님 | 전체 | 🔒(어드민이 잠금 풀기 가능) | `platform_access.requested` | 17e | 새 키 안 만듦(승인이 단계 판정). 메일 사본은 N8 로 뺌 ⚠ 0-J · **N3 원본만 — 운영자 요청 화면 없어 부르는 곳 없음** |
+| `integration.translation_quota` | `guest_messages.manage` | 전체 | 가능 | 번역 예산(`createTranslationBudget.reserve` 가 막힘) — **연결 묶음 1 구현(2026-12-15, 커밋 전)**: 리뷰 · 손님 번역 · 답장 미리보기 모두, 예산과 같은 도쿄 달 한 번(키 `translation_quota:<회사>:<도쿄 YYYY-MM>`, 그 달 줄이 있으면 받는 사람을 다시 읽지 않고 건너뜀, 회사 한도 · 플랫폼 한도 글 다름). **알려진 한계**: 번역 예산 달이 회사 시간대가 아니라 도쿄 달 | 47 · 51 | 22 「번역 바닥선 경고」 |
+| `integration.review_sync_failed` | `integrations.manage` | 전체 | 가능 | 리뷰 건강 확인(`/api/beds24/reviews-sync/health`) — **연결 묶음 1 구현(2026-12-15, 커밋 전)**: 멈춘 회사마다 회사 날짜 하루 한 번(키 `review_sync_failed:<회사>:<날짜>`), 운영 Slack 은 그대로 | 25-complaint | 전역 env Slack 은 운영용으로 남김 |
+| `platform_access.requested` | 어드민 단계 · 운영자 아님 | 전체 | 🔒(어드민이 잠금 풀기 가능) | `platform_access.requested` | 17e | 새 키 안 만듦(승인이 단계 판정). 메일 사본은 N8 로 뺌 ⚠ 0-J · **연결 묶음 1(2026-12-15, 커밋 전): `/ops` 콘솔 `requestOpsAccess` 가 RPC 성공 뒤 부른다(키 = 요청 id)** |
 
 ### 3-3. 3순위 — 기본 꺼짐 · 따라가기 🔔 또는 설정에서 켬
 
@@ -162,7 +162,7 @@
 | 받는 사람 함수 3개 · 운영자 처리 다름 | `capabilities-server.ts:96` · `attendance-review` · `checkin.notify_staff` | 공용 하나(운영자 · 지원 보기 뺌) | N1 — **됨(2026-12-10, 커밋 전)**: `notification_member_candidates` + `recipients-server.ts` 하나. `checkin.notify_staff` 는 SQL 안에서 같은 규칙(`checkin.member_can_receive`)이라 그대로 |
 | 전역 Slack env(운영 경보 · 업무일지) | `src/lib/slack-notify.ts:24` · `src/lib/daily-report-slack.ts:21-28` | 0-I 회사별 받는 곳 | 0-I |
 | 알림 문구 한국어 고정(운영 경보) | `slack-notify.ts` 호출처 `api/beds24/reviews-sync/health/route.ts:86` | 받는 사람 언어 사전 | 0-I · N2 |
-| ~~`checkin_staff_call` · `checkin_staff_check` enum 만들고 안 씀~~ — **틀린 줄(2026-12-11 N2 확인)**: 셋 다(`checkin_call_missed` 포함) 셀프 체크인 앱이 SQL `checkin.notify_staff` 로 앱 안 알림을 만든다 | `202611060001_checkin_staff_calls.sql` · `apps/checkin` | 엔진(대기열 · 푸시 · 넘기기)으로 옮길지 결정 필요 — 울림 45초가 보내기 크론 1분보다 짧음 | 결정 대기 |
+| ~~`checkin_staff_call` · `checkin_staff_check` enum 만들고 안 씀~~ — **틀린 줄(2026-12-11 N2 확인)**: 셋 다(`checkin_call_missed` 포함) 셀프 체크인 앱이 SQL `checkin.notify_staff` 로 앱 안 알림을 만든다 | `202611060001_checkin_staff_calls.sql` · `apps/checkin` | 호출 순간 바로 푸시(크론 안 기다림)로 연결 — 24 E7 | 확정 2026-12-15 · 구현 전 |
 
 ## 6. 지금 알림 → 새 키 대응 (이어 쓰기)
 
@@ -187,6 +187,7 @@
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-15 | 연결 묶음 1 구현(커밋 전 · 운영 미적용): `guest_message.new` · `guest_message.stalled`(저장 `guest_message_activity`) · `integration.disconnected` · `inventory_webhook_missing` · `translation_quota` · `review_sync_failed`(저장 `integration_activity`) · `platform_access.requested` 원본 연결. 회사 기준 분 `notification_org_settings.trigger_minutes`(답 없음 · 재고 웹훅만, 마이그레이션 `202701020101`). 받는 사람 좁히기 `restrictToUserIds`(E5 — 후보와 겹치지 않으면 원래 받는 사람) |
 | 2026-12-14 | N4 화면 A 갈래(커밋 전): 개인 「받는 방식」 3개(`notification_preferences.delivery_style` — 다 받기 · 근무 중에만(잠긴 알림은 예외) · 중요할 때만(회사 급함만), null = 단계 기본 — **회사 설정이 기본값이자 상한, 개인이 직접 켠 것만 넘는다**(리드 판정 2026-12-14): 다 받기 = 회사 「급함」 · 「보통」 모두 언제든 푸시 · 근무 중에만 = 「급함」만 근무 중에 · 중요할 때만 = 「급함」만 언제든 · 회사 「아침 요약」은 방식과 상관없이 요약에만 · 사건별 개인 「푸시 켬」도 통함) · 회사 「아침 요약」(`notification_org_settings.digest` — 모두 앱 안 + 아침 요약, 푸시 없음 · 잠긴/급한 알림엔 무시). 잠금은 어드민만 바꾼다. 출처 없는 `cleaning.overdue` · `translation_quota` · `review_sync_failed` 와 꺼진 기능 줄은 설정 화면에 안 보임 |
 | 2026-12-14 | N4 화면 B 갈래(커밋 전): ★ 급한 알림(§2)의 사건 상태를 화면이 읽는다 — 시트 · 목록 둘째 줄 · PC 토스트에 지금 단계 · 남은 시간(단계 시작 + 단계 분) · 맡은 사람. 맡기는 받은 사람만(서버가 다시 거름). 3순위 따라가기(§3-3)는 사람 · 수리 상세에 버튼, 건물 · 예약은 상세 화면이 없어 버튼 없음 |
 | 2026-12-13 | N3 검사 고침(커밋 전): 예전 종류 그대로 저장(`task_completed` 가 `task_updated` 로 바뀌던 것) · `order.rejected` 모바일 반려도 · `leave.requested` 대시보드 신청도 · 날짜 · 달 dedupe 키에 회사 id · ②→③ 분 규칙 「회사 final ?? 카탈로그 final ?? 실제 ①→② 분」 · 매일 확인 창(기준 시각부터 그날 끝, 자정 넘긴 창은 기준 날짜 키). 자세한 것은 24 기록 |

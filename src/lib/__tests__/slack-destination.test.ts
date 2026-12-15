@@ -6,6 +6,8 @@ vi.mock("server-only", () => ({}));
 
 const h = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeSlackDb> }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => h.db.client }));
+const disconnected = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/notifications/sources/integrations", () => ({ scheduleIntegrationDisconnectedNotification: disconnected }));
 
 import { deleteOrgSecret, readOrgSecret, writeOrgSecret } from "@/lib/org-secrets";
 import {
@@ -51,6 +53,7 @@ function connectBot(org: string, status = "connected") {
     last_success_at: null,
     last_error_at: null,
     last_error_code: null,
+    updated_at: "2026-12-01T00:00:00.000Z",
   });
   h.db.putSecret(org, "slack.bot_token", BOT_TOKEN);
 }
@@ -312,6 +315,34 @@ describe("보내기 — 봇 · 웹훅 · env, 결과 기록", () => {
       expect(integrationOf(OTHER).last_error_at).toEqual(expect.any(String));
     });
   }
+
+  it("연결 끊김 알림(24a integration.disconnected): 살아 있던 봇이 다시 연결 필요로 바뀐 순간 한 번 · 토큰 없음", async () => {
+    disconnected.mockClear();
+    connectBot(OTHER);
+    setTarget(OTHER, "ops_alert");
+    slack.api("chat.postMessage", { ok: false, error: "token_revoked" });
+    await sendSlackMessage(OTHER, "ops_alert", { text: "x" });
+    expect(disconnected).toHaveBeenCalledTimes(1);
+    const arg = disconnected.mock.calls[0][0];
+    expect(arg).toMatchObject({ organizationId: OTHER, provider: "slack", purpose: "workspace" });
+    for (const secret of SECRETS) expect(JSON.stringify(arg)).not.toContain(secret);
+    slack.api("chat.postMessage", { ok: false, error: "token_revoked" });
+    await sendSlackMessage(OTHER, "ops_alert", { text: "x" });
+    expect(disconnected).toHaveBeenCalledTimes(1);
+    slack.api("chat.postMessage", { ok: false, error: "not_in_channel" });
+    await sendSlackMessage(OTHER, "ops_alert", { text: "x" });
+    expect(disconnected).toHaveBeenCalledTimes(1);
+    // 다시 설치(성공 보내기 없이 last_success_at 그대로) 뒤 또 끊김 → 세대(updated_at)가 달라 다시 알린다.
+    // 가짜 DB 에는 updated_at 트리거가 없어 다시 설치를 손으로 흉내 낸다.
+    Object.assign(integrationOf(OTHER), { status: "connected", updated_at: "2026-12-15T09:00:00.000Z" });
+    targetOf(OTHER, "ops_alert").status = "ok";
+    slack.api("chat.postMessage", { ok: false, error: "token_revoked" });
+    await sendSlackMessage(OTHER, "ops_alert", { text: "x" });
+    expect(disconnected).toHaveBeenCalledTimes(2);
+    expect(disconnected.mock.calls[1][0].generation).toBe("2026-12-15T09:00:00.000Z");
+    expect(disconnected.mock.calls[1][0].generation).not.toBe(disconnected.mock.calls[0][0].generation);
+    expect(integrationOf(OTHER).last_success_at).toBeNull();
+  });
 
   it("오류 → 상태 표(순수 함수)", () => {
     expect(slackErrorEffect("not_in_channel")).toMatchObject({ targetStatus: "not_in_channel" });

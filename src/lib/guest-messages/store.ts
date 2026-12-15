@@ -18,6 +18,11 @@ import {
 } from "@/lib/guest-messages/ingest-plan";
 import { resolveOutboundChannel } from "@/lib/guest-messages/beds24-normalize";
 import { markHandoffGuestMessage } from "@/lib/ai-handoffs/store";
+import {
+  scheduleCloseGuestStalledIncidents,
+  shouldCloseStalledAfterApply,
+  scheduleGuestMessageNewNotification,
+} from "@/lib/notifications/sources/guest-messages";
 import { emojiHealCandidateIds, hasNonBmp, planEmojiHeals, type EmojiHealExisting } from "@/lib/guest-messages/emoji-heal";
 import type {
   ChannelCreditSnapshot,
@@ -586,15 +591,30 @@ export async function ingestConversationMessages(
     p_now: nowIso,
   });
   if (applied.error) throw new Error(`conversation state apply failed: ${applied.error.message}`);
+  const statusAfter = (applied.data as Array<{ status: string }> | null)?.[0]?.status ?? null;
 
   // 「넘긴 일」이 열린 대화에 손님이 또 보냄 → 새 메시지 점(51a §9). 과거 가져오기는 제외 · 기한 · 알림은 그대로.
   if (!args.history && result.insertedIds?.length) {
     const latestGuestAt = plan.inserts
       .filter((message) => message.direction === "guest" && insertedExternalIds.has(message.externalId))
       .reduce<string | null>((latest, message) => (!latest || message.sentAt > latest ? message.sentAt : latest), null);
-    if (latestGuestAt)
+    if (latestGuestAt) {
       await markHandoffGuestMessage(supabase, { organizationId: args.organizationId, conversationId: conversation.id, at: latestGuestAt });
+      // 새 손님 메시지 알림(24a guest_message.new · E5 · P3) — 판정 · 받는 사람은 알림 원본이, 응답 뒤에.
+      if (statusAfter)
+        scheduleGuestMessageNewNotification(supabase, {
+          organizationId: args.organizationId,
+          conversationId: conversation.id,
+          previousLastMessageAt: conversation.last_message_at ?? null,
+          latestGuestAt,
+          previousStatus: conversation.status,
+          status: statusAfter,
+        });
+    }
   }
+  // 직원 답장으로 대기가 풀렸으면(끝난 미룸 · 과거 가져오기 포함) 열린 「답 없음」 사건을 닫는다(E4).
+  if (shouldCloseStalledAfterApply({ previousStatus: conversation.status, statusAfter }))
+    scheduleCloseGuestStalledIncidents(args.organizationId, conversation.id);
   return result;
 }
 

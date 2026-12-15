@@ -4488,6 +4488,7 @@ export type Database = {
           snooze_until: string | null
           status: "awaiting" | "done" | "snoozed"
           updated_at: string
+          waiting_since: string | null
         }
         Insert: {
           ai_disclosed_at?: string | null
@@ -4515,6 +4516,7 @@ export type Database = {
           snooze_until?: string | null
           status?: "awaiting" | "done" | "snoozed"
           updated_at?: string
+          waiting_since?: string | null
         }
         Update: {
           ai_disclosed_at?: string | null
@@ -4542,6 +4544,7 @@ export type Database = {
           snooze_until?: string | null
           status?: "awaiting" | "done" | "snoozed"
           updated_at?: string
+          waiting_since?: string | null
         }
         Relationships: [
           {
@@ -6887,6 +6890,7 @@ export type Database = {
           preview_level: string | null
           preview_locked: boolean | null
           os_level: string | null
+          trigger_minutes: number | null
         }
         Insert: {
           channels?: string[] | null
@@ -6908,6 +6912,7 @@ export type Database = {
           preview_level?: string | null
           preview_locked?: boolean | null
           os_level?: string | null
+          trigger_minutes?: number | null
         }
         Update: {
           channels?: string[] | null
@@ -6929,6 +6934,7 @@ export type Database = {
           preview_level?: string | null
           preview_locked?: boolean | null
           os_level?: string | null
+          trigger_minutes?: number | null
         }
         Relationships: []
       }
@@ -11469,6 +11475,16 @@ export type Database = {
       notification_slack_finish: {
         Args: { p_error?: string | null; p_id: string; p_permanent?: boolean; p_result: string }
         Returns: string
+      }
+      notification_guest_stalled_candidates: {
+        Args: { p_limit?: number }
+        Returns: {
+          conversation_id: string
+          incident_key: string
+          last_guest_at: string
+          organization_id: string
+          trigger_minutes: number
+        }[]
       }
       notification_slack_handoff_refill: {
         Args: { p_limit?: number }

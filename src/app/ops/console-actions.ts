@@ -18,6 +18,7 @@ import { isFeatureKey } from "@/config/features";
 import { actionResult } from "@/lib/action-result";
 import { logActivity } from "@/lib/activity-log";
 import { getIdentityRows } from "@/lib/identity-rows";
+import { schedulePlatformAccessRequestedNotification } from "@/lib/notifications/sources/platform-access";
 import { OPS_ACCESS_HOURS_MAX, OPS_ACCESS_HOURS_MIN, OPS_ACCESS_REASON_MAX } from "@/lib/ops-console";
 import { buildSupportModeCookie, grantMatchesSupportMode, parseSupportModeCookie, SUPPORT_MODE_COOKIE } from "@/lib/support-mode";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -275,12 +276,16 @@ export async function requestOpsAccess(organizationId: string, reason: string, h
     ) {
       return { ok: false, error: "invalid" };
     }
-    const { error } = await ctx.supabase.rpc("request_platform_access", {
+    const { data: grantId, error } = await ctx.supabase.rpc("request_platform_access", {
       target_organization_id: organizationId,
       access_reason: text,
       p_duration_hours: hours,
     });
     if (error) return { ok: false, error: rpcError(error) };
+    // 그 회사 어드민에게 「지원 접근 요청」(24a platform_access.requested) — 같은 요청은 한 번(키 = 요청 id), 응답 뒤.
+    if (typeof grantId === "string" && UUID.test(grantId)) {
+      schedulePlatformAccessRequestedNotification({ organizationId, grantId, operatorUserId: ctx.userId });
+    }
     refresh();
     return { ok: true };
   }, "failed");

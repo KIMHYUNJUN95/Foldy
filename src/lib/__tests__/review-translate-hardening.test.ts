@@ -10,6 +10,8 @@ import { createComplaintsFakeDb } from "@/lib/__tests__/complaints-fake-db";
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => state.db }));
+const quota = vi.hoisted(() => ({ schedule: vi.fn() }));
+vi.mock("@/lib/notifications/sources/integrations", () => ({ scheduleTranslationQuotaNotification: quota.schedule }));
 
 import {
   createTranslationBudget,
@@ -275,6 +277,20 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
     const calls = withDb([{ organization_id: ORG, translation_monthly_char_cap: 450_000 }], { translation_usage_since: 100 });
     expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(null);
     expect(calls).toEqual(["translation_usage_since", "translation_usage_since_org"]);
+  });
+
+  it("한도에 막히면 번역 한도 알림을 한 번 넣는다(24a integration.translation_quota) — 안 막히면 넣지 않는다", async () => {
+    quota.schedule.mockClear();
+    withDb([{ organization_id: ORG, translation_monthly_char_cap: null }], { translation_usage_since: 100_000, translation_usage_since_org: 100_000 });
+    const budget = createTranslationBudget({ organizationId: ORG });
+    expect(await budget.reserve(1)).toBe("organization");
+    expect(await budget.reserve(1)).toBe("organization");
+    expect(quota.schedule).toHaveBeenCalledTimes(1);
+    expect(quota.schedule).toHaveBeenCalledWith(ORG, "organization");
+    quota.schedule.mockClear();
+    withDb([platformCapSettings], { translation_usage_since: 0, translation_usage_since_org: 0 });
+    expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe(null);
+    expect(quota.schedule).not.toHaveBeenCalled();
   });
 
   it("설정 행은 있는데 칸이 비면 새 회사 몫(10만 자)으로 막는다", async () => {

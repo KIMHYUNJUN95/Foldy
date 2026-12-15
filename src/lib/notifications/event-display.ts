@@ -53,6 +53,12 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "payroll.approval_overdue": "attendance",
   "integration.price_key_error": "work",
   "platform_access.requested": "work",
+  "integration.disconnected": "work",
+  "integration.inventory_webhook_missing": "work",
+  "integration.translation_quota": "work",
+  "integration.review_sync_failed": "work",
+  "guest_message.new": "work",
+  "guest_message.stalled": "work",
   "guest_message.ai_handoff": "work",
   "summary.morning": "work",
 };
@@ -194,6 +200,54 @@ export function eventNotificationText(
         object: c.accessRequestedBody,
         icon: "user",
         source: c.sAccess,
+        event: payload.eventKey,
+      });
+    case "integration.disconnected":
+      return base({
+        title: c.integrationDisconnectedTitle,
+        object: c.integrationDisconnectedBody,
+        icon: "flag",
+        source: c.sIntegration,
+        event: payload.eventKey,
+      });
+    case "integration.inventory_webhook_missing":
+      return base({
+        title: c.inventoryWebhookMissingTitle,
+        object: fill(c.inventoryWebhookMissingBody, { n: Math.max(1, Math.round(payload.hours)) }),
+        icon: "flag",
+        source: c.sIntegration,
+        event: payload.eventKey,
+      });
+    case "integration.translation_quota":
+      return base({
+        title: c.translationQuotaTitle,
+        object: payload.limit === "platform" ? c.translationQuotaPlatformBody : c.translationQuotaBody,
+        icon: "flag",
+        source: c.sIntegration,
+        event: payload.eventKey,
+      });
+    case "integration.review_sync_failed":
+      return base({
+        title: c.reviewSyncFailedTitle,
+        object: fill(c.reviewSyncFailedBody, { n: Math.max(0, payload.ageDays) }),
+        icon: "flag",
+        source: c.sIntegration,
+        event: payload.eventKey,
+      });
+    case "guest_message.new":
+      return base({
+        title: c.guestMessageNewTitle,
+        object: c.guestMessageNewBody,
+        icon: "comment",
+        source: c.sGuestMessage,
+        event: payload.eventKey,
+      });
+    case "guest_message.stalled":
+      return base({
+        title: c.guestMessageStalledTitle,
+        object: fill(c.guestMessageStalledBody, { n: Math.max(1, payload.minutes) }),
+        icon: "comment",
+        source: c.sGuestMessage,
         event: payload.eventKey,
       });
     case "guest_message.ai_handoff": {

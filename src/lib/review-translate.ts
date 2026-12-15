@@ -24,6 +24,7 @@ import {
   type TranslationLimit,
 } from "@/lib/org-settings-model";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { scheduleTranslationQuotaNotification } from "@/lib/notifications/sources/integrations";
 
 export type TranslationPart = "review" | "positive" | "negative" | "headline" | "private";
 export type TranslationLocale = "ko" | "ja" | "en";
@@ -171,6 +172,7 @@ export type TranslationBudget = {
 export function createTranslationBudget(options: { strict?: boolean; organizationId: string }): TranslationBudget {
   let used: Promise<{ globalUsed: number; orgUsed: number; caps: TranslationCaps }> | null = null;
   let reserved = 0;
+  let notified = false;
   return {
     async reserve(chars) {
       if (!used) {
@@ -186,7 +188,14 @@ export function createTranslationBudget(options: { strict?: boolean; organizatio
       }
       const { globalUsed, orgUsed, caps } = await used;
       const blockedBy = translationBudgetBlockedBy({ globalUsed: globalUsed + reserved, orgUsed: orgUsed + reserved, add: chars, caps });
-      if (blockedBy) return blockedBy;
+      if (blockedBy) {
+        // 한도에 막힘 — 연결 관리 권한자에게 회사 달 한 번(24a integration.translation_quota, dedupe 키가 묶는다).
+        if (!notified) {
+          notified = true;
+          scheduleTranslationQuotaNotification(options.organizationId, blockedBy);
+        }
+        return blockedBy;
+      }
       reserved += chars;
       return null;
     },

@@ -235,6 +235,12 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "platform_access.requested": { eventKey: "platform_access.requested", grantId: "g" },
   "guest_message.ai_handoff": { eventKey: "guest_message.ai_handoff", handoffId: "h", reasonCode: "no_evidence", conversationId: "c" },
   "summary.morning": { eventKey: "summary.morning", dayKey: "2026-12-13", checkins: 3, checkouts: 0, cleanings: 4 },
+  "integration.disconnected": { eventKey: "integration.disconnected", integrationId: "i", provider: "beds24" },
+  "integration.inventory_webhook_missing": { eventKey: "integration.inventory_webhook_missing", dayKey: "2026-12-15", hours: 13 },
+  "integration.translation_quota": { eventKey: "integration.translation_quota", monthKey: "2026-12", limit: "organization" },
+  "integration.review_sync_failed": { eventKey: "integration.review_sync_failed", dayKey: "2026-12-15", ageDays: 3 },
+  "guest_message.new": { eventKey: "guest_message.new", conversationId: "c" },
+  "guest_message.stalled": { eventKey: "guest_message.stalled", conversationId: "c", minutes: 10 },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

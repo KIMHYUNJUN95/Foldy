@@ -282,6 +282,12 @@ export type N3NotificationPayload =
   | { eventKey: "payroll.approval_overdue"; workYm: string; payday: string; daysLeft: number; stage: "senmu" | "president" }
   | { eventKey: "integration.price_key_error"; jobId: string; partial: boolean; failed: number; total: number }
   | { eventKey: "platform_access.requested"; grantId: string }
+  | { eventKey: "integration.disconnected"; integrationId: string; provider: string }
+  | { eventKey: "integration.inventory_webhook_missing"; dayKey: string; hours: number }
+  | { eventKey: "integration.translation_quota"; monthKey: string; limit: "organization" | "platform" }
+  | { eventKey: "integration.review_sync_failed"; dayKey: string; ageDays: number }
+  | { eventKey: "guest_message.new"; conversationId: string }
+  | { eventKey: "guest_message.stalled"; conversationId: string; minutes: number }
   | { eventKey: "guest_message.ai_handoff"; handoffId: string; reasonCode: string; conversationId: string | null }
   | {
       eventKey: "summary.morning";
@@ -308,6 +314,12 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "payroll.approval_overdue",
   "integration.price_key_error",
   "platform_access.requested",
+  "integration.disconnected",
+  "integration.inventory_webhook_missing",
+  "integration.translation_quota",
+  "integration.review_sync_failed",
+  "guest_message.new",
+  "guest_message.stalled",
   "guest_message.ai_handoff",
   "summary.morning",
 ];
@@ -345,6 +357,18 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.jobId) && typeof p.partial === "boolean" && num(p.failed) && num(p.total);
     case "platform_access.requested":
       return str(p.grantId);
+    case "integration.disconnected":
+      return str(p.integrationId) && str(p.provider);
+    case "integration.inventory_webhook_missing":
+      return str(p.dayKey) && num(p.hours);
+    case "integration.translation_quota":
+      return str(p.monthKey) && (p.limit === "organization" || p.limit === "platform");
+    case "integration.review_sync_failed":
+      return str(p.dayKey) && num(p.ageDays);
+    case "guest_message.new":
+      return str(p.conversationId);
+    case "guest_message.stalled":
+      return str(p.conversationId) && num(p.minutes);
     case "guest_message.ai_handoff":
       return str(p.handoffId) && str(p.reasonCode) && (p.conversationId === null || p.conversationId === undefined || str(p.conversationId));
     case "summary.morning":

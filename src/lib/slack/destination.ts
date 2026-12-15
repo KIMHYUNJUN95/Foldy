@@ -22,6 +22,7 @@ import { slackErrorEffect } from "@/lib/slack/errors";
 import { postSlackWebhook } from "@/lib/slack/webhook";
 import { callSlackApi } from "@/lib/slack/web-api";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { scheduleIntegrationDisconnectedNotification } from "@/lib/notifications/sources/integrations";
 
 export const SLACK_BOT_TOKEN_PURPOSE = "slack.bot_token";
 export const slackWebhookPurpose = (target: string) => `slack.webhook.${target}`;
@@ -203,6 +204,28 @@ export async function recordSlackOutcome(
     if (via.kind === "bot") {
       if (effect?.targetStatus) targetPatch.status = effect.targetStatus;
       if (!effect) targetPatch.status = "ok";
+      // 살아 있던 연결이 「다시 연결 필요」로 바뀐 순간만 알린다(이미 그 상태면 다시 안 울림 — 24a integration.disconnected).
+      // 세대 = 이 바꾸기의 updated_at(트리거) — 바뀐 순간마다 새 값이라, 다시 설치한 뒤 한 번도 안 보내고 또 끊겨도 다시 알린다.
+      if (effect?.integrationStatus === "needs_reconnect") {
+        const flipped = await db
+          .from("organization_integrations")
+          .update({ status: "needs_reconnect" } as never)
+          .eq("id", via.integrationId)
+          .eq("organization_id", organizationId)
+          .neq("status", "needs_reconnect")
+          .neq("status", "disconnected")
+          .select("id, updated_at");
+        const row = (flipped.data as Array<{ id: string; updated_at: string }> | null)?.[0];
+        if (flipped.error) console.error("[slack] reconnect flip failed", { code: flipped.error.code });
+        else if (row)
+          scheduleIntegrationDisconnectedNotification({
+            organizationId,
+            integrationId: row.id,
+            provider: "slack",
+            purpose: "workspace",
+            generation: row.updated_at,
+          });
+      }
       const integrationPatch: Record<string, unknown> = effect
         ? { last_error_at: now, last_error_code: effect.code, ...(effect.integrationStatus ? { status: effect.integrationStatus } : {}) }
         : { last_success_at: now };

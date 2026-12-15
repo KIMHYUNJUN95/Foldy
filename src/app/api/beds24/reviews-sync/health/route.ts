@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { postSlackText } from "@/lib/slack-notify";
 import { requestMatchesSecret } from "@/lib/api-secret";
+import { notifyReviewSyncFailed } from "@/lib/notifications/sources/integrations";
 
 /**
  * 리뷰 수집이 «조용히 멈췄는지» 점검한다.
@@ -94,6 +95,21 @@ async function handle(request: NextRequest) {
     notified = result.ok ? "sent" : result.reason;
   }
 
+  // 회사마다 앱 알림(24a integration.review_sync_failed) — 연결 관리 권한자에게 회사 날짜 하루 한 번(하루 4회 불려도 dedupe 키로).
+  // 운영 Slack(위)은 그대로 둔다. 한 회사가 실패해도 다른 회사는 계속.
+  let orgAlerts = 0;
+  for (const org of staleOrgs) {
+    try {
+      const result = await notifyReviewSyncFailed(supabase, org.organizationId, org.ageDays ?? STALE_AFTER_DAYS);
+      if (result.status === "queued") orgAlerts += 1;
+    } catch (error) {
+      console.error("[beds24/reviews-sync/health] org alert failed", {
+        organizationId: org.organizationId,
+        message: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }
+
   // 200 으로 두는 이유: 이 엔드포인트의 실패와 «수집이 멈췄다» 는 사실은 다른 것이다.
   // 호출부(워크플로)가 `stale` 을 보고 빨간불을 낼지 정한다.
   return NextResponse.json({
@@ -104,6 +120,7 @@ async function handle(request: NextRequest) {
     staleAfterDays: STALE_AFTER_DAYS,
     organizations,
     notified,
+    orgAlerts,
   });
 }
 

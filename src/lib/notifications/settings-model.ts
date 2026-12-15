@@ -49,8 +49,6 @@ export type EventSource = FeatureKey | "self_checkin" | "guest_ai" | "pending";
 
 const SOURCE: Readonly<Record<string, EventSource>> = {
   "guest_message.ai_handoff": "guest_ai",
-  "integration.translation_quota": "pending",
-  "integration.review_sync_failed": "pending",
   "cleaning.overdue": "pending",
   "daily_report.slack_result": "work_report",
   "suggestion.activity": "suggestions",

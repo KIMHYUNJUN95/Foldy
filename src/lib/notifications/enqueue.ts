@@ -30,6 +30,8 @@ export type EnqueueInput = {
   followerUserIds?: readonly string[];
   /** 부르는 쪽이 정한 받는 사람(예전 직접 알림 · 아침 요약) — 카탈로그 규칙 대신 이 목록, 엔진은 줄이기만(`RecipientEvent.recipientUserIds`). */
   recipientUserIds?: readonly string[];
+  /** 카탈로그 후보 중 이 사람들만(겹치는 사람이 없으면 후보 그대로) — `RecipientEvent.restrictToUserIds`. */
+  restrictToUserIds?: readonly string[];
   buildingId?: string | null;
   href: string;
   sourceType: string;
@@ -174,6 +176,7 @@ export async function enqueueNotification(
       audienceUserIds: input.audienceUserIds,
       followerUserIds: input.followerUserIds,
       recipientUserIds: input.recipientUserIds,
+      restrictToUserIds: input.restrictToUserIds,
       buildingId: input.buildingId ?? null,
     },
     ctx,

@@ -36,7 +36,8 @@ describe("묶음 · 기능 꺼진 알림 숨기기", () => {
     expect(keys).not.toContain("guest_message.ai_handoff");
     expect(keys).not.toContain("task.assigned");
     expect(keys).not.toContain("suggestion.activity");
-    expect(keys).not.toContain("integration.translation_quota");
+    // 연결 묶음 1(2026-12-15) — 연동 알림은 원본이 이어져 모든 회사에 나온다(받는 사람은 연결 관리 권한).
+    expect(keys).toContain("integration.translation_quota");
     expect(keys).not.toContain("summary.morning");
     expect(keys).toContain("guest_message.new");
     expect(keys).toContain("maintenance.urgent");
@@ -46,7 +47,8 @@ describe("묶음 · 기능 꺼진 알림 숨기기", () => {
   it("켜면 나온다", () => {
     expect(eventAvailable("checkin.staff_call", FLAGS_ALL)).toBe(true);
     expect(eventAvailable("task.assigned", FLAGS_ALL)).toBe(true);
-    expect(eventAvailable("integration.review_sync_failed", FLAGS_ALL)).toBe(false);
+    expect(eventAvailable("integration.review_sync_failed", FLAGS_ALL)).toBe(true);
+    expect(eventAvailable("cleaning.overdue", FLAGS_ALL)).toBe(false);
   });
 
   it("스태프 목록엔 관리 알림이 없다 · 어드민은 있다", () => {

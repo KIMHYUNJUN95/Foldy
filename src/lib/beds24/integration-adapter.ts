@@ -62,6 +62,11 @@ export type Beds24AdapterDeps = {
   opsAlert?: (text: string) => Promise<unknown>;
   /** 테스트용 — refresh 잠금 기다리기. 기본 setTimeout. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * 연결이 「다시 연결 필요」로 **바뀐 순간** 한 번(24a `integration.disconnected`). `generation` = 마지막 다시 연결 시각
+   * (없으면 null) — 같은 연결 세대에 한 번만 알리는 키. 실패해도 결과는 같다.
+   */
+  onNeedsReconnect?: (event: { organizationId: string; integrationId: string; purpose: string; generation: string | null }) => void;
 };
 
 export type Beds24ConnectInput = {
@@ -1283,6 +1288,14 @@ async function refreshLocked(
     if (marked === "no_match") {
       tokenCache.delete(integrationId);
       return superseded;
+    }
+    // 위에서 needs_reconnect 줄은 이미 돌려보냈고 guard 가 상태를 고정하니, 적용됨 = 이번에 바뀐 것.
+    if (marked === "applied" && failure.status === "needs_reconnect" && deps.onNeedsReconnect) {
+      try {
+        deps.onNeedsReconnect({ organizationId, integrationId, purpose: row.purpose, generation: guard.metadata.last_reconnected_at ?? null });
+      } catch {
+        console.error("[beds24/integration] needs_reconnect notify failed");
+      }
     }
     return result;
   };

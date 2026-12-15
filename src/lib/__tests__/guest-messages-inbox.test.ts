@@ -22,6 +22,13 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// 알림 원본(연결 묶음 1)은 따로 시험한다(notif-bundle1.test.ts) — 여기선 응답 뒤 작업 수를 늘리지 않게 바꿔 끼운다.
+const notif = vi.hoisted(() => ({ closeStalled: vi.fn(), closeStalledNow: vi.fn(async () => 0), newMessage: vi.fn() }));
+vi.mock("@/lib/notifications/sources/guest-messages", () => ({
+  scheduleCloseGuestStalledIncidents: notif.closeStalled,
+  scheduleGuestMessageNewNotification: notif.newMessage,
+  closeGuestStalledIncidents: notif.closeStalledNow,
+}));
 vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/building-catalog")).buildingCatalogModuleMock());
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => state.after.push(fn) }));
@@ -253,6 +260,9 @@ describe("답장 보내기", () => {
     expect(pending?.external_id).toBeUndefined();
     expect(state.after).toHaveLength(0);
     expect(fake.tables.guest_conversations.find((row) => row.id === AIRBNB)?.status).toBe("awaiting");
+    // 큐에 넣었을 뿐 — 발송이 실패할 수 있으니 「답 없음」 사건은 닫지 않는다(실제로 나간 뒤 outbox-runner 가 닫는다).
+    expect(notif.closeStalled).not.toHaveBeenCalled();
+    expect(notif.closeStalledNow).not.toHaveBeenCalled();
   });
 
   it("같은 키로 두 번 누르면 한 줄만", async () => {
@@ -303,10 +313,14 @@ describe("답장 보내기", () => {
 
 describe("처리 끝 · 나중에", () => {
   it("처리 끝 → done, 되돌리기 → awaiting", async () => {
+    notif.closeStalled.mockClear();
     expect(await setGuestConversationDone(AIRBNB, true)).toEqual({ ok: true });
     expect(fake.tables.guest_conversations[0]).toMatchObject({ status: "done", snooze_until: null });
+    // 처리 끝이면 「답 없음」 사건을 닫는다 · 되돌리기(답장 기다림)는 닫지 않는다.
+    expect(notif.closeStalled).toHaveBeenCalledTimes(1);
     expect(await setGuestConversationDone(AIRBNB, false)).toEqual({ ok: true });
     expect(fake.tables.guest_conversations[0].status).toBe("awaiting");
+    expect(notif.closeStalled).toHaveBeenCalledTimes(1);
   });
 
   it("나중에 → snoozed + 시각, 풀면 손님 말이 답장보다 나중일 때만 답장 기다림", async () => {
@@ -381,8 +395,10 @@ describe("발송 작업", () => {
   });
 
   it("켜져 있으면 보내고, 대기 메시지 줄에 번호를 잇고, 대화 상태 함수를 부른다", async () => {
+    notif.closeStalledNow.mockClear();
     const sent = await sendGuestReply({ conversationId: AIRBNB, body: "Hi", idempotencyKey: KEY });
     if (!sent.ok) throw new Error("send failed");
+    expect(notif.closeStalledNow).not.toHaveBeenCalled();
     const send = vi.fn(async (items: Array<{ outboxId: string }>) => ({
       kind: "sent" as const,
       items: items.map((item) => ({ outboxId: item.outboxId, ok: true as const, externalId: "beds24-555" })),
@@ -395,6 +411,8 @@ describe("발송 작업", () => {
     expect(linked).toHaveLength(1);
     expect(linked[0].external_id).toBe("beds24-555");
     expect(fake.rpcCalls.map((call) => call.name)).toContain("guest_conversation_apply_messages");
+    // 실제로 나갔을 때만 「답 없음」 사건을 닫는다.
+    expect(notif.closeStalledNow).toHaveBeenCalledWith(fake.client, ORG, AIRBNB);
   });
 
   it("회사별 칸 — env 켬 · A 회사 켬 · B 회사 끔이면 B 는 disabled(칸을 실제로 읽는다, PMS 0-A-1 ④)", async () => {
@@ -423,8 +441,11 @@ describe("발송 작업", () => {
     const send = vi.fn(async () => {
       throw new Error("boom");
     });
+    notif.closeStalledNow.mockClear();
     await expect(runGuestOutbox(fake.client as never, ORG, { enabled: true, adapter: { send }, now: new Date(Date.now() + 1000) })).rejects.toThrow();
     expect(fake.tables.guest_message_outbox[0].status).toBe("uncertain");
+    // 나갔는지 모르면 닫지 않는다 — 대화는 그대로 대기라 「답 없음」이 다시 울릴 수 있어야 한다.
+    expect(notif.closeStalledNow).not.toHaveBeenCalled();
   });
 });
 

@@ -21,6 +21,7 @@ import type { Beds24CreditActor } from "@/lib/beds24/credit-usage-types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { createServerBeds24GuestMessageAdapter } from "@/lib/guest-messages/adapter-server";
+import { closeGuestStalledIncidents } from "@/lib/notifications/sources/guest-messages";
 import { processOutboxBatch, OUTBOX_BATCH_LIMIT, type OutboxRow, type OutboxUpdate } from "@/lib/guest-messages/outbox";
 import { toChannelKey } from "@/lib/guest-messages/inbox-model";
 import { AUTO_LATE_GRACE_MS, autoBookingStatus } from "@/lib/guest-messages/auto-model";
@@ -662,6 +663,8 @@ async function linkSentMessage(
     p_now: new Date().toISOString(),
   });
   if (applied.error) console.error("[guest-messages/outbox] conversation state apply failed", applied.error.message);
+  // 답장이 나갔으면(자동 안내 제외) 열린 「답 없음」 사건을 닫는다(24a guest_message.stalled · E4).
+  else if (args.kind !== "auto") await closeGuestStalledIncidents(supabase, args.organizationId, args.conversationId);
 }
 
 /**

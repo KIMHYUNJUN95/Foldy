@@ -8,6 +8,7 @@ import "server-only";
  *   넘겨도 기준 시각이 있던 날 몫). 크론이 몇 분에 돌든 창 판정은 `referenceWindowDay`(scheduled-orgs 와 같은 함수). 같은 회사 날짜 ·
  *   같은 대상은 dedupe 키로 한 번 — 크론이 매시 돌아도 하루 한 번.
  * - 분실물 자동 폐기(`lost_item.disposed`): DB 가 자동 폐기한 줄을 시각과 상관없이 찾아 알린다(같은 키라 한 번).
+ * - 재고 소식 없음(`integration.inventory_webhook_missing`, E6): Beds24 예약 연결이 살아 있는 회사만, 매시 확인 · 회사 날짜 하루 한 번.
  * - 활성 회사만 · id 순 · 틱마다 시작점을 돌린다(`rotateForTick`). 45초가 지나면 새 회사를 시작하지 않는다 — 창이 최소 6시간이라
  *   밀린 회사는 다음 매시 틱이 다시 집는다. 매시 다시 돌아도(자동 폐기 확인 때문에 원래 매시) 같은 대상은 dedupe 키로 한 번.
  * - 회사 하나가 실패해도 다른 회사는 계속(회사 id 만 기록). 모든 읽기 · 쓰기는 그 회사 id 로 거른다.
@@ -21,6 +22,7 @@ import { minutesOfDayIn } from "@/lib/notifications/org-time";
 import { referenceWindowDay, rotateForTick, SCHEDULED_RUN_BUDGET_MS } from "@/lib/notifications/scheduled-orgs";
 import { runLostItemChecks } from "@/lib/notifications/sources/lost-items";
 import { runPayrollOverdueCheck } from "@/lib/notifications/sources/payroll-overdue";
+import { runInventoryWebhookCheck } from "@/lib/notifications/sources/integrations";
 import { zonedToday } from "@/lib/zoned-date";
 
 type Service = SupabaseClient<Database>;
@@ -93,6 +95,11 @@ export async function runNotificationDailyChecks(
           else summary.skipped += 1;
         }
       }
+
+      const inventory = await runInventoryWebhookCheck(service, { organizationId: org.id, todayKey, now, contextCache });
+      if (inventory?.status === "queued") summary.queued += 1;
+      else if (inventory?.status === "failed") summary.failed += 1;
+      else if (inventory) summary.skipped += 1;
     } catch (orgError) {
       summary.orgErrors += 1;
       console.error("[notifications/daily-checks] org failed", {

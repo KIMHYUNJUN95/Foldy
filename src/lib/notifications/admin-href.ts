@@ -61,7 +61,17 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
       return ym ? `/admin/attendance/payroll?ym=${ym}` : "/admin/attendance/payroll";
     }
     case "integration.price_key_error":
+    case "integration.disconnected":
+    case "integration.inventory_webhook_missing":
+    case "integration.review_sync_failed":
       return "/admin/settings/integrations";
+    case "integration.translation_quota":
+      return "/admin/messages";
+    case "guest_message.new":
+    case "guest_message.stalled": {
+      const conversationId = id("conversationId");
+      return conversationId ? `/admin/messages?c=${conversationId}` : "/admin/messages";
+    }
     case "platform_access.requested":
       return "/admin/settings/support-access";
     case "summary.morning":

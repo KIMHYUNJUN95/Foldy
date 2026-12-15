@@ -57,6 +57,7 @@ import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { scheduleCloseGuestStalledIncidents } from "@/lib/notifications/sources/guest-messages";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { messageTextForTranslation } from "@/lib/guest-messages/message-body";
 import { ASSIST_PLACEHOLDER_LABELS, hasUnfilledPlaceholder } from "@/lib/guest-messages/ai-assist-model";
@@ -638,6 +639,8 @@ export async function sendGuestReply(input: {
       openedBefore: null,
       now: sentAt,
     });
+    // 「답 없음」 사건은 여기서 닫지 않는다 — 큐에 넣었을 뿐이라 발송이 실패하면 대화는 그대로 대기다. 실제로 나간 뒤
+    // (outbox-runner linkSentMessage) 또는 웹훅으로 답장이 들어와 done 이 될 때(store) 닫는다(24a guest_message.stalled · E4).
     // 활동 로그(docs/product/57) — 답장 글은 남기지 않는다(손님 대화는 메시지함이 원본). 누가 · 어느 대화 · 사진 수 · 번역 여부만.
     // 헤더만 지금 읽고 넣기는 응답 뒤(보내기 응답을 늦추지 않음).
     await logActivityAfterResponse({
@@ -749,6 +752,7 @@ async function updateConversationStatus(
     if (updated.error) throw new Error(updated.error.message);
     const row = (updated.data ?? [])[0] as { id: string; guest_name: string | null } | undefined;
     if (!row) return { ok: false, errorKey: "not_found" };
+    if (patch.status !== "awaiting") scheduleCloseGuestStalledIncidents(auth.organizationId, row.id);
     await logConversationActivity(auth, activityAction, row.id, row.guest_name, patch.snooze_until ? { snooze_until: patch.snooze_until } : undefined);
     return { ok: true };
   } catch (error) {

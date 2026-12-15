@@ -37,6 +37,11 @@ vi.mock("@/lib/notifications/slack-sender", () => ({
   }),
 }));
 
+// 맨 앞 「답 없음」 단계(연결 묶음 1)는 notif-bundle1.test.ts 가 시험한다 — 여기선 바로 끝나게.
+vi.mock("@/lib/notifications/sources/guest-messages", () => ({
+  runGuestStalledCheck: vi.fn(async () => ({ candidates: 0, opened: 0, skipped: 0, failed: 0, closedAfterOpen: 0 })),
+}));
+
 import { POST } from "@/app/api/notifications/dispatch/route";
 
 beforeEach(() => {
@@ -55,7 +60,9 @@ describe("dispatch 라우트 — Slack 단계", () => {
     const body = await res.json();
     expect(h.calls).toEqual(["push", "slack"]);
     expect(body).toMatchObject({ ok: true, slack: { sent: 1 } });
-    expect(h.dispatchOptions?.budgetMs).toBe(30_000);
+    // 푸시 몫 = 남은 예산 − Slack 몫(10초). 앞 단계가 지나간 몇 ms 만큼 줄 수 있다.
+    expect(h.dispatchOptions?.budgetMs).toBeLessThanOrEqual(30_000);
+    expect(h.dispatchOptions?.budgetMs).toBeGreaterThan(29_000);
     expect(h.slackOptions!.deadline).toBeGreaterThanOrEqual(before + 40_000);
     expect(h.slackOptions!.deadline).toBeLessThanOrEqual(Date.now() + 40_000);
   });

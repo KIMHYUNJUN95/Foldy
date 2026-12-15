@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 import { BEDS24_SEND_TIMEOUT_MS, createBeds24GuestMessageAdapter, outboundChannelRefusal } from "@/lib/guest-messages/beds24-adapter";
 import {
   classifyGuestChannel,
@@ -1059,7 +1061,7 @@ describe("webhook ingest never throws", () => {
 type Call = { table: string; op: string; filters: Array<[string, string, unknown]>; payload?: unknown; options?: unknown };
 type Reply = { data?: unknown; error?: { message: string; code?: string } | null };
 
-function fakeSupabase(handler: (call: Call) => Reply) {
+function fakeSupabase(handler: (call: Call) => Reply, rpcData: unknown = []) {
   const calls: Call[] = [];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const builder = (table: string) => {
@@ -1090,7 +1092,7 @@ function fakeSupabase(handler: (call: Call) => Reply) {
     from: (table: string) => builder(table),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
-      return { data: [], error: null };
+      return { data: rpcData, error: null };
     },
   };
   return { client: client as unknown as Parameters<typeof import("@/lib/guest-messages/store").ingestConversationMessages>[0], calls, rpcCalls };
@@ -1146,6 +1148,41 @@ describe("ingestConversationMessages (fake DB)", () => {
         }),
       },
     ]);
+  });
+
+  it("an external-channel reply that ends an expired snooze closes open stalled incidents (not only awaiting → done)", async () => {
+    vi.resetModules();
+    const close = vi.fn();
+    vi.doMock("@/lib/notifications/sources/guest-messages", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("@/lib/notifications/sources/guest-messages")>()),
+      scheduleCloseGuestStalledIncidents: close,
+      scheduleGuestMessageNewNotification: vi.fn(),
+    }));
+    try {
+      const { ingestConversationMessages, EMPTY_SEED } = await import("@/lib/guest-messages/store");
+      const reply = [message({ externalId: "r1", direction: "host", body: "On it", sentAt: "2026-11-12T02:50:00Z" })];
+      const run = async (row: Record<string, unknown>, statusAfter: string, history = false) => {
+        const { client } = fakeSupabase((call) => (call.table === "guest_conversations" ? { data: row } : { data: [] }), [{ status: statusAfter }]);
+        await ingestConversationMessages(client, { organizationId: ORG, provider: "beds24", providerBookingId: "1", seed: EMPTY_SEED, messages: reply, now, history });
+      };
+      const expiredSnooze = { ...conversationRow, status: "snoozed", snooze_until: "2026-11-12T01:00:00Z", last_guest_at: "2026-11-12T00:30:00Z" };
+      await run(expiredSnooze, "done");
+      expect(close).toHaveBeenCalledWith(ORG, "conv-1");
+      close.mockClear();
+      await run({ ...conversationRow, status: "awaiting", last_guest_at: "2026-11-12T00:30:00Z" }, "done");
+      expect(close).toHaveBeenCalledTimes(1);
+      close.mockClear();
+      // 과거 가져오기(backfill)로 답장이 들어와 done 이 돼도 닫는다 — 닫기는 해가 없다.
+      await run(expiredSnooze, "done", true);
+      expect(close).toHaveBeenCalledTimes(1);
+      close.mockClear();
+      await run(conversationRow, "done");
+      await run({ ...conversationRow, status: "awaiting" }, "awaiting");
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("@/lib/notifications/sources/guest-messages");
+      vi.resetModules();
+    }
   });
 
   it("throws when the conversation re-read after a unique conflict fails (counted as a failed booking)", async () => {

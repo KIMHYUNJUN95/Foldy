@@ -120,6 +120,11 @@ export type RecipientEvent = {
    * 엔진은 줄이기만 한다(활성 멤버 · 회사 끔 · 개인 끔 · 요약). 넓히지 않는다.
    */
   recipientUserIds?: readonly string[];
+  /**
+   * 카탈로그 후보 중 이 사람들만(E5 — 맡은 사람이 있는 넘긴 대화의 새 손님 메시지는 맡은 사람에게만). 권한 규칙은 그대로 거치고,
+   * 겹치는 사람이 없으면(맡은 사람이 권한을 잃음 · 나감) 카탈로그 후보 그대로 — 아무도 못 받는 일을 막는다.
+   */
+  restrictToUserIds?: readonly string[];
 };
 
 export type PlannedRecipient = {
@@ -185,6 +190,14 @@ export function canFollow(tier: OrgTier, target: FollowTarget, eventKey: string 
 
 /** 카탈로그 규칙만으로 본 기본 후보(개인 「켬」 · 따라가기 전). */
 function baseCandidates(event: RecipientEvent, members: readonly RecipientMember[]): RecipientMember[] {
+  const base = catalogCandidates(event, members);
+  if (!event.restrictToUserIds) return base;
+  const only = new Set(event.restrictToUserIds);
+  const narrowed = base.filter((m) => only.has(m.userId));
+  return narrowed.length > 0 ? narrowed : base;
+}
+
+function catalogCandidates(event: RecipientEvent, members: readonly RecipientMember[]): RecipientMember[] {
   if (event.recipientUserIds) {
     const explicit = new Set(event.recipientUserIds);
     return members.filter((m) => explicit.has(m.userId));

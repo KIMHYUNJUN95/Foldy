@@ -137,8 +137,15 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p1("checkin.staff_call", cap(["checkin.call"]), { locked: true, urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_call" }),
   p1("checkin.staff_check", cap(["checkin.call"]), { urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_check" }),
   p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"])),
-  p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), { onDutyPushOnly: true, actions: ["open"] }),
-  p1("guest_message.stalled", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 } }),
+  p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), {
+    onDutyPushOnly: true,
+    actions: ["open"],
+    legacyType: "guest_message_activity",
+  }),
+  p1("guest_message.stalled", cap(["guest_messages.reply"], ["guest_messages.view"]), {
+    urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 },
+    legacyType: "guest_message_activity",
+  }),
   p1("guest_message.ai_handoff", cap(["guest_messages.reply"], ["guest_messages.view"]), {
     urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 },
     legacyType: "guest_message_activity",
@@ -154,8 +161,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
     urgent: { escalationMinutes: 10 },
     buildingScoped: true,
   }),
-  p1("integration.disconnected", cap(["integrations.manage"])),
-  p1("integration.inventory_webhook_missing", cap(["integrations.manage"])),
+  p1("integration.disconnected", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
+  p1("integration.inventory_webhook_missing", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
   p1("attendance.missing_clock_out", SUBJECT, { legacyType: "attendance_activity" }),
   p1("attendance.abnormal_session", subjectAnd(["attendance.manage"]), { legacyType: "attendance_activity" }),
 
@@ -189,8 +196,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p2("task.overdue", SUBJECT, { legacyType: "task_overdue" }),
   p2("announcement.important", { kind: "audience" }, { legacyType: "announcement_activity" }),
   p2("integration.price_key_error", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
-  p2("integration.translation_quota", cap(["guest_messages.manage"])),
-  p2("integration.review_sync_failed", cap(["integrations.manage"])),
+  p2("integration.translation_quota", cap(["guest_messages.manage"]), { legacyType: "integration_activity" }),
+  p2("integration.review_sync_failed", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
   p2("platform_access.requested", { kind: "admin_tier" }, { locked: true, legacyType: "platform_access_activity" }),
   /** 아침 요약(24a §3-4) — 「요약으로」 · 근무 외 급한 알림을 모아 한 번. 받는 사람 = 쌓인 사람 본인. */
   p2("summary.morning", SUBJECT, { legacyType: "notification_summary" }),
@@ -243,6 +250,15 @@ function payloadEvent(payload: unknown): string | null {
   }
   return null;
 }
+
+const INTEGRATION_STORED_KEYS = [
+  "integration.price_key_error",
+  "integration.disconnected",
+  "integration.inventory_webhook_missing",
+  "integration.translation_quota",
+  "integration.review_sync_failed",
+] as const;
+const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled"] as const;
 
 /** N3 새 종류는 여러 사건이 한 종류를 나눠 쓴다 — 엔진이 저장한 payload.eventKey 가 그 종류의 키면 그것, 아니면 기본. */
 function storedKey(payload: unknown, allowed: readonly string[], fallback: string): string {
@@ -313,11 +329,11 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
     case "payroll_activity":
       return "payroll.approval_overdue";
     case "integration_activity":
-      return storedKey(payload, ["integration.price_key_error"], "integration.price_key_error");
+      return storedKey(payload, INTEGRATION_STORED_KEYS, "integration.price_key_error");
     case "platform_access_activity":
       return "platform_access.requested";
     case "guest_message_activity":
-      return storedKey(payload, ["guest_message.ai_handoff"], "guest_message.ai_handoff");
+      return storedKey(payload, GUEST_MESSAGE_STORED_KEYS, "guest_message.ai_handoff");
     default: {
       const exhaustive: never = type;
       return exhaustive;

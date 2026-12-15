@@ -1617,6 +1617,28 @@ describe("refresh", () => {
     expect(store.rows[0]).toMatchObject({ status: "needs_reconnect", lastErrorCode: "refresh_token_invalid" });
   });
 
+  it("needs_reconnect 로 바뀐 순간 onNeedsReconnect 한 번(24a integration.disconnected) · 이미 needs_reconnect 면 다시 부르지 않음 · 일시 오류는 부르지 않음", async () => {
+    const row = reservationsRow({ metadata: { last_reconnected_at: "2026-12-01T00:00:00Z" } });
+    const store = memoryStore([row]);
+    store.secrets.set(`${ORG}:reservations`, REFRESH);
+    const onNeedsReconnect = vi.fn();
+    const dead = beds24Mock({ token: { status: 401, body: { success: false, error: "Refresh token expired" } } });
+    await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, { ...deps(store, dead.fetchImpl), onNeedsReconnect });
+    expect(onNeedsReconnect).toHaveBeenCalledTimes(1);
+    expect(onNeedsReconnect).toHaveBeenCalledWith({ organizationId: ORG, integrationId: row.id, purpose: "reservations", generation: "2026-12-01T00:00:00Z" });
+    expectNoSecrets(onNeedsReconnect.mock.calls);
+    await refreshBeds24Integration({ organizationId: ORG, integrationId: row.id }, { ...deps(store, dead.fetchImpl), onNeedsReconnect });
+    expect(onNeedsReconnect).toHaveBeenCalledTimes(1);
+
+    const healthy = reservationsRow();
+    const store2 = memoryStore([healthy]);
+    store2.secrets.set(`${ORG}:reservations`, REFRESH);
+    const flaky = beds24Mock({ token: { status: 503, body: {} } });
+    const onFlaky = vi.fn();
+    await refreshBeds24Integration({ organizationId: ORG, integrationId: healthy.id }, { ...deps(store2, flaky.fetchImpl), onNeedsReconnect: onFlaky });
+    expect(onFlaky).not.toHaveBeenCalled();
+  });
+
   it("응답에 새 refreshToken 이 오면 Vault 에 저장(시스템 → actor null) · 같으면 안 씀", async () => {
     const row = reservationsRow();
     const store = memoryStore([row]);

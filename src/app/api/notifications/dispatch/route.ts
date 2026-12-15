@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authorizeCronSecretOrVaultToken } from "@/lib/cron-token-auth";
-import { runNotificationDispatch } from "@/lib/notifications/dispatch";
+import { DISPATCH_BUDGET_MS, runNotificationDispatch } from "@/lib/notifications/dispatch";
+import { runSlackQueue } from "@/lib/notifications/slack-sender";
 import { createWebPushSender } from "@/lib/notifications/web-push-sender";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -11,10 +12,14 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
  * (`supabase/migrations/202612200101_n1_notification_engine.sql`). 인증은 `Authorization: Bearer` 만 —
  * `CRON_SECRET` 또는 Vault 토큰(`notification_dispatch_cron_token_ok`). 둘 다 아니면 404/403.
  * 웹 푸시(N2)는 VAPID 값이 다 있을 때만 꽂힌다 — 없으면 push 줄은 지금처럼 not_configured 영구 실패.
+ * Slack 은 따로인 회사 단위 대기열(`notification_slack_queue`) — 푸시 다음 단계로 같은 시간 예산 안에서 돈다(`runSlackQueue`).
+ * 푸시가 예산을 다 써도 Slack 몫(`SLACK_RESERVE_MS`)은 남긴다. 두 단계는 따로 감싸 한쪽이 던져도 다른 쪽은 돌고, 그 틱은 500.
  */
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const SLACK_RESERVE_MS = 10_000;
 
 export async function POST(request: NextRequest) {
   const auth = await authorizeCronSecretOrVaultToken(
@@ -26,12 +31,26 @@ export async function POST(request: NextRequest) {
   if (!auth.ok) {
     return NextResponse.json({ ok: false, error: auth.status === 404 ? "not_found" : "forbidden" }, { status: auth.status });
   }
+  const service = getSupabaseServiceClient();
+  const deadline = Date.now() + DISPATCH_BUDGET_MS;
+  let summary: Awaited<ReturnType<typeof runNotificationDispatch>> | null = null;
+  let slack: Awaited<ReturnType<typeof runSlackQueue>> | null = null;
   try {
     const push = createWebPushSender();
-    const summary = await runNotificationDispatch(getSupabaseServiceClient(), push ? { senders: { push } } : {});
-    return NextResponse.json({ ok: true, ...summary });
+    summary = await runNotificationDispatch(service, {
+      senders: push ? { push } : undefined,
+      budgetMs: DISPATCH_BUDGET_MS - SLACK_RESERVE_MS,
+    });
   } catch (error) {
-    console.error("[notifications/dispatch] failed", error instanceof Error ? error.message : "unknown");
-    return NextResponse.json({ ok: false, error: "dispatch_failed" }, { status: 500 });
+    console.error("[notifications/dispatch] push stage failed", error instanceof Error ? error.message : "unknown");
   }
+  try {
+    slack = await runSlackQueue(service, { deadline });
+  } catch (error) {
+    console.error("[notifications/dispatch] slack stage failed", error instanceof Error ? error.message : "unknown");
+  }
+  if (!summary || !slack) {
+    return NextResponse.json({ ok: false, error: "dispatch_failed", push: summary ? "ok" : "failed", slack: slack ? "ok" : "failed" }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, ...summary, slack });
 }

@@ -4,8 +4,8 @@ import "server-only";
  * 보내기 크론 본체(단계 N1) — `/api/notifications/dispatch` 가 1분마다(할 일 있을 때만) 부른다.
  *
  * 1) 대기열(`notification_deliveries`)을 SKIP LOCKED 로 집어 채널별 보내는 쪽에 넘기고 결과를 기록한다.
- *    보내는 쪽은 부르는 곳이 넣는다 — 웹 푸시는 N2(`web-push-sender.ts`, VAPID 환경 값이 있을 때만), Expo(RN R3) · Slack(0-I 뒤)은
- *    아직 없어 영구 실패로 닫는다(엔진은 구독 · 토큰이 있는 사람만 대기열에 넣는다).
+ *    보내는 쪽은 부르는 곳이 넣는다 — 웹 푸시는 N2(`web-push-sender.ts`, VAPID 환경 값이 있을 때만), Slack 은 `slack-sender.ts`
+ *    (회사마다 자기 연결 · 채널), Expo(RN R3)는 아직 없어 영구 실패로 닫는다(엔진은 구독 · 토큰이 있는 사람만 대기열에 넣는다).
  * 2) ★ 급한 사건 중 넘길 때가 된 것을 다음 단계로 넘긴다 — 먼저 보내고(사건 id 기준 dedupe 라 다시 해도 안전),
  *    다 들어간 뒤 조건부 UPDATE(`notification_advance_escalation`)로 한 번만 단계를 올린다. 보내기 실패면 다음 틱이 다시.
  *

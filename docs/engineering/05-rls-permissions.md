@@ -735,6 +735,9 @@ Create:
   - `notification_scopes`: 읽기 = 본인 줄 또는 `automation.manage`. 건물 · 사람이 같은 회사인지 트리거 `notification_scopes_same_org`(L1)가 모든 쓰기에서 확인(23514).
 - `push_subscriptions` · `device_push_tokens`: 본인 줄 읽기 · 지우기(정책은 using · with check 둘 다). **N2 검사(2026-12-11, `202612210102`): authenticated 의 insert · update 권한 회수** — 브라우저가 직접 써서 주소 · 키 검사 · 10개 상한을 건너뛰지 못하게(앱에 직접 쓰는 곳 없음 확인, device_push_tokens 는 RN R3 에서 서버 API 로). N2(2026-12-11) 실제 쓰기는 공용 액션 `src/actions/push-subscriptions.ts`(세션 · 회사 · 지원 보기 아님 확인 → `forbidden`, 회사 · 사람은 세션에서만) → 서비스 롤 — 저장은 `do nothing` 충돌이라 다른 회사 줄을 옮기지 않는다. 로그아웃 정리(`src/lib/push-subscription-device.ts`)는 쿠키의 회사 id + 로그인한 사람 줄만 지운다.
 - `notification_deliveries` · `notification_acks` · `notification_usage_daily`: 정책 없음 — 서비스 롤만.
+- `notification_slack_queue`(2026-12-15 `202612310101`): RLS 켬 · 정책 없음 · `public` · `anon` · `authenticated` 권한 회수, `service_role` 만 읽기 · 쓰기.
+  함수 `notification_slack_claim(limit)` · `notification_slack_finish(id, result, error, permanent)` · `notification_slack_release(ids)`(마감으로 못 보낸 줄 되돌리기) · `notification_slack_handoff_refill(limit)`(다시 채울 넘김 — 여러 회사를 도는 크론 판정, 틱과 라우트가 같이 씀) — security definer · `search_path ''` · `service_role` 만 실행. 넣기는 서버 코드(`queueSlackNotification`)가 회사 id 를 서버가 정한 값으로만, 보낼 때 출처(넘김)도 그 줄의 회사로만 읽는다.
+  `notification_dispatch_tick` 을 같은 마이그레이션에서 다시 정의(기한 된 Slack 줄 · 다시 채울 넘김도 할 일로 봄, 권한 그대로). 역할 시험 `scripts/dev/notif-slack-queue-role-sim.sql`(로컬, 41 · 0).
   `notification_acks` 열린 사건은 `(organization_id, incident_key) where acked_at is null` 부분 고유 — 회사끼리 키가 겹쳐도 되고, 확인(또는 시스템 닫기) 뒤 같은 키로 새 사건(M5).
 - 함수 15개(모두 `search_path ''`):
   - `notification_event_key_ok` — 표 제약식이 쓰므로 `authenticated` · `service_role` 실행(D2, 읽기만 하는 immutable 모양 확인).

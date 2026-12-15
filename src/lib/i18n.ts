@@ -121,6 +121,11 @@ export const localizedNavigationLabels = {
 } satisfies Record<string, Record<string, LocalizedText>>;
 
 const FALLBACK_DICTIONARY = {
+  /** 알림 Slack 보내기(dispatch slack-sender) — 회사 기본 언어로 그린다. `{reason}` 은 `.replace()`. */
+  notificationSlack: {
+    reason: "Reason: {reason}",
+    openInDashboard: "Open in the Foldy dashboard",
+  },
   /*
    * 넘긴 일(AI 손님 메시지 묶음 C, 2026-12-14) — AI 가 사람에게 넘긴 손님 메시지 대기함(PC /admin/handoffs · 모바일 /mobile/handoffs).
    * docs/product/51a §4-3 · §9. `{n}` · `{d}` · `{time}` · `{name}` 자리는 `.replace()` 로 채운다(함수 값 없음).
@@ -12377,6 +12382,11 @@ function mergeDictionary<T extends Record<string, unknown>>(base: T, override: D
 
 const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> = {
   ko: {
+    /** 알림 Slack 보내기(dispatch slack-sender) — 회사 기본 언어로 그린다. `{reason}` 은 `.replace()`. */
+    notificationSlack: {
+      reason: "이유: {reason}",
+      openInDashboard: "Foldy 대시보드에서 열기",
+    },
   handoffs: {
     title: "넘긴 일",
     filterSource: "출처",
@@ -24396,6 +24406,11 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     },
   },
   ja: {
+    /** 알림 Slack 보내기(dispatch slack-sender) — 회사 기본 언어로 그린다. `{reason}` 은 `.replace()`. */
+    notificationSlack: {
+      reason: "理由: {reason}",
+      openInDashboard: "Foldyダッシュボードで開く",
+    },
   handoffs: {
     title: "引き継ぎ",
     filterSource: "出どころ",

@@ -2,6 +2,8 @@
  * Slack 연동 시험용 메모리 DB — service 클라이언트의 모양(from · rpc)만 흉내 낸다.
  * 표: organization_integrations · organization_slack_targets · organization_secret_refs(+ 비밀 값).
  * 부분 유니크 두 개(회사 · 공급자 · 용도 / Slack 팀)는 23505 로 흉내 낸다. 시험 파일이 아니라 도우미(*.test.ts 아님).
+ * upsert `ignoreDuplicates` = 충돌 줄은 그대로 두고 결과에서 뺌(ON CONFLICT DO NOTHING), `order` = 실제로 정렬(null 은 뒤).
+ * 다른 rpc 는 `rpcHandlers` 에 시험이 직접 넣는다(없으면 PGRST202).
  */
 
 type Row = Record<string, unknown>;
@@ -20,6 +22,7 @@ export function createFakeSlackDb() {
   const failRpc = new Set<string>();
   const failWrites = new Set<string>(); // 이 표의 쓰기(update · insert · upsert · delete)만 실패
   const calls: string[] = [];
+  const rpcHandlers = new Map<string, (args: Record<string, unknown>) => { data: unknown; error: { code: string; message: string } | null }>();
   let seq = 0;
 
   function uniqueViolation(table: string, candidate: Row, ignore?: Row): boolean {
@@ -45,6 +48,8 @@ export function createFakeSlackDb() {
     let op: "select" | "update" | "insert" | "upsert" | "delete" = "select";
     let payload: Row | Row[] | null = null;
     let conflict: string[] = [];
+    let ignoreDuplicates = false;
+    const orders: Array<{ column: string; ascending: boolean }> = [];
     let single: "single" | "maybe" | null = null;
     let limitN: number | null = null;
 
@@ -69,6 +74,7 @@ export function createFakeSlackDb() {
         for (const raw of Array.isArray(payload) ? payload : [payload as Row]) {
           const existing =
             op === "upsert" && conflict.length > 0 ? rows.find((r) => conflict.every((c) => r[c] === raw[c])) : undefined;
+          if (existing && ignoreDuplicates) continue;
           if (existing) {
             Object.assign(existing, raw);
             result.push(existing);
@@ -84,6 +90,19 @@ export function createFakeSlackDb() {
         result = rows.filter(match);
         tables[table] = rows.filter((r) => !match(r));
       }
+      if (orders.length > 0) {
+        result = [...result].sort((a, b) => {
+          for (const { column, ascending } of orders) {
+            const x = a[column];
+            const y = b[column];
+            if (x === y) continue;
+            if (x == null) return 1;
+            if (y == null) return -1;
+            return (x < y ? -1 : 1) * (ascending ? 1 : -1);
+          }
+          return 0;
+        });
+      }
       if (limitN !== null) result = result.slice(0, limitN);
       if (single) {
         if (result.length === 0) return single === "maybe" ? { data: null, error: null } : { data: null, error: { code: "PGRST116", message: "none" } };
@@ -95,20 +114,26 @@ export function createFakeSlackDb() {
     const node: Record<string, unknown> = {
       select: () => node,
       insert: (p: Row | Row[]) => ((op = "insert"), (payload = p), node),
-      upsert: (p: Row | Row[], opts?: { onConflict?: string }) => (
-        (op = "upsert"), (payload = p), (conflict = (opts?.onConflict ?? "").split(",").map((s) => s.trim()).filter(Boolean)), node
+      upsert: (p: Row | Row[], opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => (
+        (op = "upsert"),
+        (payload = p),
+        (ignoreDuplicates = opts?.ignoreDuplicates === true),
+        (conflict = (opts?.onConflict ?? "").split(",").map((s) => s.trim()).filter(Boolean)),
+        node
       ),
       update: (p: Row) => ((op = "update"), (payload = p), node),
       delete: () => ((op = "delete"), node),
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), node),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), node),
+      gt: (c: string, v: string | number) => (filters.push((r) => r[c] != null && (r[c] as string | number) > v), node),
+      lte: (c: string, v: string | number) => (filters.push((r) => r[c] != null && (r[c] as string | number) <= v), node),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), node),
       like: (c: string, pattern: string) => {
         const re = new RegExp(`^${pattern.replace(/[.]/g, "\\.").replace(/%/g, ".*")}$`);
         filters.push((r) => typeof r[c] === "string" && re.test(r[c] as string));
         return node;
       },
-      order: () => node,
+      order: (column: string, opts?: { ascending?: boolean }) => (orders.push({ column, ascending: opts?.ascending !== false }), node),
       limit: (n: number) => ((limitN = n), node),
       maybeSingle: () => ((single = "maybe"), node),
       single: () => ((single = "single"), node),
@@ -122,6 +147,8 @@ export function createFakeSlackDb() {
       return { channel_id: null, channel_name: null, is_private: false, enabled: true, status: "unchecked", last_success_at: null, last_error_at: null, last_error_code: null };
     if (table === "organization_integrations")
       return { status: "connected", scopes: [], metadata: {}, last_success_at: null, last_error_at: null, last_error_code: null, external_account_id: null };
+    if (table === "notification_slack_queue")
+      return { payload: {}, href: null, status: "queued", attempts: 0, next_attempt_at: "2026-12-15T01:00:00.000Z", locked_at: null, last_error: null, sent_at: null, created_at: "2026-12-15T01:00:00.000Z" };
     return {};
   }
 
@@ -147,6 +174,8 @@ export function createFakeSlackDb() {
       );
       return { data: had, error: null };
     }
+    const handler = rpcHandlers.get(name);
+    if (handler) return handler(args);
     return { data: null, error: { code: "PGRST202", message: "no function" } };
   }
 
@@ -160,6 +189,7 @@ export function createFakeSlackDb() {
     failRpc,
     failWrites,
     calls,
+    rpcHandlers,
     putSecret(org: string, purpose: string, value: string) {
       secrets.set(`${org}|${purpose}`, value);
       tables.organization_secret_refs.push({ organization_id: org, purpose, last4: value.slice(-4), updated_at: "2026-12-01T00:00:00Z" });

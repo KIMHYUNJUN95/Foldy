@@ -7015,6 +7015,68 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_slack_queue: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_key: string
+          href: string | null
+          id: string
+          last_error: string | null
+          locked_at: string | null
+          next_attempt_at: string
+          organization_id: string
+          payload: Json
+          sent_at: string | null
+          source_id: string
+          source_type: string
+          status: string
+          target: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_key: string
+          href?: string | null
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          next_attempt_at?: string
+          organization_id: string
+          payload?: Json
+          sent_at?: string | null
+          source_id: string
+          source_type: string
+          status?: string
+          target: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_key?: string
+          href?: string | null
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          next_attempt_at?: string
+          organization_id?: string
+          payload?: Json
+          sent_at?: string | null
+          source_id?: string
+          source_type?: string
+          status?: string
+          target?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_slack_queue_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notification_usage_daily: {
         Row: {
           channel: string
@@ -11343,6 +11405,19 @@ export type Database = {
         Returns: undefined
       }
       notification_retention_cleanup: { Args: never; Returns: Json }
+      notification_slack_claim: {
+        Args: { p_limit?: number }
+        Returns: Database["public"]["Tables"]["notification_slack_queue"]["Row"][]
+      }
+      notification_slack_finish: {
+        Args: { p_error?: string | null; p_id: string; p_permanent?: boolean; p_result: string }
+        Returns: string
+      }
+      notification_slack_handoff_refill: {
+        Args: { p_limit?: number }
+        Returns: { conversation_id: string | null; id: string; organization_id: string; reason_code: string }[]
+      }
+      notification_slack_release: { Args: { p_ids: string[] }; Returns: number }
       ops_add_operator: {
         Args: { p_email: string }
         Returns: Json

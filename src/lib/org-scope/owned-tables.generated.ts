@@ -117,6 +117,7 @@ export const ORG_OWNED_TABLES = [
   "notification_preferences", // public
   "notification_scheduled_runs", // public
   "notification_scopes", // public
+  "notification_slack_queue", // public
   "notification_usage_daily", // public
   "notifications", // public
   "ops_manual_booking_requests", // public

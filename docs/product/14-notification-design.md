@@ -9,7 +9,7 @@
   회사 끔 · 개인 끔(잠금이면 무시) · 요약 · 조용한 시간(개인만) · 스태프는 근무 중에만 푸시 · 근무 외 급한 알림은 회사 설정(기본 앱 안 + 요약) ·
   ★ 급함 순서 ① 근무 중 ∩ 권한 → ② 권한 전원 → ③ 어드민 단계. 시각은 회사 시간대(`org-time.ts`).
 - **보내기** `enqueue.ts` — 앱 안 알림(사람마다 dedupe) + 푸시 대기열(구독 · 토큰이 있는 사람만). `dispatch.ts` + `/api/notifications/dispatch`(1분 크론, 할 일 있을 때만) —
-  N1 에는 보내는 쪽이 없어(웹 푸시 N2 · Expo R3 · Slack 0-I) 대기열 줄은 영구 실패로 닫는다. ★ 넘기기는 조건부 UPDATE 로 한 번만.
+  보내는 쪽 — 웹 푸시(N2) · Slack(2026-12-15, 아래 「Slack 보내기」), Expo(R3)는 아직 없어 영구 실패로 닫는다. ★ 넘기기는 조건부 UPDATE 로 한 번만.
 - **설정 액션** `src/actions/notification-settings.ts`(껍데기 — 판정 · 쓰기는 세션을 받는 `src/lib/notifications/settings-core.ts`, 문서 23 §6-1) — 개인 설정 · 조용한 시간 · 따라가기(등록할 때 볼 권한 + 이 회사 대상) · 회사 설정(`automation.manage`) · 급한 알림 확인(받은 사람만).
   오류 문구 `dictionary.mobile.notifications.settingsErrors`(ko · ja · en).
 - **지금 알림과 이어 쓰기**: `createNotification` 이 `payload.eventKey` 를 붙인다(기존 `payload.event` 유지). 버그 신고 생성 알림은 엔진으로 보낸다.
@@ -22,6 +22,34 @@
 - **같이 쓰는 기기**: 다른 사람(또는 다른 회사)이 쓰던 기기 구독이면 「꺼짐」으로 보이고, 켜면 새 구독으로 바뀐다. 로그아웃하면 그 기기 구독이 지워진다(로그아웃 없이 세션만 끝나면 다음 사람이 켜기 전까지 앞 사람 알림이 올 수 있음 — 07 「알려진 한계」). 한 사람이 회사 여러 곳이면 기기 구독은 마지막으로 켠 회사 것. 한 사람(회사 안) 구독은 최근 10개까지.
 - **받는 글**: 서버가 받는 사람 언어로 만든다. 잠금 화면에 보이므로 본문은 급한 수리 · 셀프 체크인 · 퇴근 미등록만, 나머지는 제목 + 「눌러서 보기」(사람 이름 · 손님 정보 없음). 같은 ★ 사건은 새 알림이 앞 알림을 바꾼다. 누르면 그 화면으로(이미 열린 Foldy 창이 있으면 그 창이 앞으로). 이동 주소는 `/mobile/...` 라 PC 에서도 모바일 화면이 열린다(N4 에서 PC 주소 나누기 검토).
 - **보내는 알림(N2)**: `maintenance.urgent`(★) · `attendance.missing_clock_out` · 그리고 엔진을 거치는 기존 알림(버그 신고 생성 등) 중 카탈로그가 푸시인 것. 원본이 아직 없는 1순위와 셀프 체크인 호출은 24 기록(2026-12-11 N2).
+
+### Slack 보내기 (2026-12-15 — 커밋 전)
+
+- **무엇을**: 사건 하나를 **회사가 고른 Slack 채널 한 곳**에 한 번(사람마다 아님). 어떤 사건이 어느 자리로 가는지는 `src/lib/notifications/slack-sender.ts` 의 `SLACK_NOTIFICATION_ROUTES` 한 곳 —
+  지금은 `guest_message.ai_handoff`(AI 가 넘긴 손님 메시지) → 자리 `ops_alert`(설정 › 연결 › Slack 「운영 알림」). 다른 사건은 이 표에 한 줄 더하면 같은 길로 간다.
+- **받는 곳**: 회사가 직접 연결한 것만 — ① 봇(OAuth 연결 + 「운영 알림」 채널 고름 + 봇이 채널에 있음 + 봇 토큰 비밀) ② 회사 웹훅 비밀. 기본 회사 env 웹훅(`SLACK_OPS_ALERT_WEBHOOK_URL`)은 알림에 쓰지 않는다.
+  고르는 순서 · 결과 기록은 `src/lib/slack/destination.ts` 그대로.
+- **대기열 — 회사 단위(2026-12-15 리뷰 뒤 바꿈)**: 표 `notification_slack_queue`(마이그레이션 `202612310101_notif_slack_org_queue.sql`) — (회사, 사건, 출처) 고유 한 줄.
+  사람 알림 줄(`notifications` · `notification_deliveries`)에 붙이지 않는다 → 알림 지움 · 계정 지움 · 보관 정리 · 받을 사람 0명 · 앱 안 알림 실패 · 급한 사건 늦은 단계와 상관없이 Slack 은 남는다.
+  넘김이 새로 열리면(`src/lib/ai-handoffs/server.ts`) 앱 안 알림 결과와 상관없이 `queueSlackNotification()` — 길이 없는 사건 · 받는 곳이 없는 회사는 **줄을 만들지 않는다**(실패 · 다시 시도가 쌓이지 않음).
+  줄에는 글 재료(id · 이유 코드만)와 앱 주소만 담는다. 읽기 · 쓰기 · 함수 실행은 service_role 만(RLS 켜짐 · 정책 없음).
+- **처리**: 크론 라우트(`/api/notifications/dispatch`)가 푸시 다음 Slack 단계(`runSlackQueue`)를 같은 시간 예산(40초) 안에서 돈다 — 푸시는 Slack 몫 10초를 남긴다.
+  두 단계는 따로 감싼다 — 한쪽이 던져도 다른 쪽은 돌고, 그 틱은 500.
+  다시 채우기 → `notification_slack_claim`(5줄씩 · SKIP LOCKED · 10분 넘은 sending 다시 집기) → 보내기 → `notification_slack_finish`(sent · skipped · 다시 시도 · failed, 보낸 것만 사용량 `slack` 1).
+  남은 시간이 호출 하나(10초)에 모자라면 더 집지 않고, 집었지만 못 보낸 줄은 `notification_slack_release` 로 queued 에 되돌린다(시도 수 1 되돌림 · 잠금 해제).
+  `notification_dispatch_tick()` 은 기한 된 Slack 줄 · 다시 채울 넘김이 있어도 라우트를 부른다.
+- **다시 채우기**: 넘김 열기 때 대기열 쓰기가 실패했으면, 크론이 1~15분 전에 열린 **아직 open** 인 넘김 중 Slack 줄이 없고 회사에 「운영 알림」 받는 곳이 있는 것을 다시 넣는다(판정은 SQL `notification_slack_handoff_refill` 한 곳 — 틱도 같은 함수, unique 라 멱등, 부분 색인 `ai_handoffs_open_created_idx`). 15분보다 오래된 넘김은 새로 올리지 않는다(연결 직후 옛 넘김이 쏟아지지 않게).
+- **보낼 때 확인**: 넘김이 이미 맡김 · 닫힘이면 보내지 않고 `skipped`(`slack_source_closed`). 연결이 끊겼으면 `skipped`(`slack_not_configured`) — 다시 시도 없음.
+- **실패**: `slackErrorEffect` 그대로 — 토큰 취소 · 권한 없음 → 연결 「다시 연결 필요」 + 영구 실패, 채널 없음 · 봇이 채널에 없음 · 보관됨 → 자리 상태 + 영구 실패,
+  속도 제한 · 5xx · 시간 초과 · 연결 실패 → 다시 시도(2^시도 분 간격, 최대 5번), 웹훅 404 · 410 등 그 밖 → 영구 실패. 토큰 · 웹훅 주소는 로그 · 오류 칸에 넣지 않는다.
+- **두 번 갈 수 있음(받아들임)**: 보내기가 시간 초과(10초)로 끝났는데 Slack 이 실제로는 받았으면 다시 시도에서 한 번 더 간다. 운영 채널 알림이라 빠지는 것보다 낫다고 본다.
+- **글**: 회사 기본 언어(`organizations.default_locale`, ko · ja · en) — 제목(앱 안 알림과 같은 문구) + 이유 한 줄(`dictionary.notificationSlack.reason`) + 「Foldy 대시보드에서 열기」 링크(`/admin/handoffs?handoff=…`, `admin-href.ts`).
+  공유 채널이라 손님 글 · 이름은 넣지 않는다. 모바일 주소는 넣지 않는다. 기준 주소는 `NEXT_PUBLIC_APP_URL` → `APP_BASE_URL` → Vercel 운영 주소(없으면 링크 없이).
+- **알려진 한계**: 회사별 사건마다 Slack 켜고 끄기(`notification_org_settings.channels` 의 `slack`)는 아직 읽지 않는다 — 「운영 알림」 채널을 고르면 켜짐.
+  다시 채우기는 넘김만(다른 사건이 Slack 길을 얻으면 같은 꼴로 더한다).
+  크론이 15분 넘게 멈추면 그동안 쓰기가 실패한 넘김은 다시 채우지 못한다(넘김 자체 · 앱 안 알림은 그대로).
+  큐 표의 끝난 줄(sent · skipped · failed) 정리는 아직 없다 — N10 보관 정리 때 함께 넣는다.
+- **운영 반영 순서**: 마이그레이션 `202612310101` 을 **먼저** 적용한 뒤 앱을 배포한다(표 · 함수가 없으면 넣기 · 크론 Slack 단계가 실패한다).
 
 ## 알림 화면 — 화이트 리디자인 (2026-10-15 구현)
 

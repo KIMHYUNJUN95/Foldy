@@ -45,6 +45,7 @@ import {
   type GmCopy,
 } from "@/components/guest-messages/gm-format";
 import { useThread } from "@/components/guest-messages/use-thread";
+import { AiStatusLine, AiToggle, EvidenceSheet, useConversationAi, type EvidenceOpen } from "@/components/guest-messages/ai-state";
 import { useInboxLive } from "@/components/guest-messages/use-inbox-live";
 import { statusIncludesDone } from "@/lib/guest-messages/inbox-paging";
 import { useInboxSearchContext } from "@/components/guest-messages/inbox-search-provider";
@@ -362,6 +363,9 @@ export function MobileThreadScreen({
   const controller = useThread(conversationId, initial);
   const thread = controller.thread;
   const follow = useThreadFollow(thread);
+  const lastMessageId = thread?.messages[thread.messages.length - 1]?.id ?? "";
+  const ai = useConversationAi(thread?.conversation.id ?? null, lastMessageId, copy.aiState, notify);
+  const [evidence, setEvidence] = useState<EvidenceOpen | null>(null);
   const bookingNumber = thread?.reservation.bookingNumber ?? null;
   // 실시간(47 §5-9) — 이 대화의 새 말 · 발송 상태 · 사진 사본 · 자동 안내 줄. 들어온 말에는 햅틱 없음.
   const liveSources = useMemo(() => guestThreadLiveSources(organizationId, conversationId), [organizationId, conversationId]);
@@ -482,14 +486,18 @@ export function MobileThreadScreen({
     <div className="gm-root gm-mthread">
       <div className="gm-mthread__head">
         {/* 버튼 이름은 손님 이름만(1분마다 바뀌는 시각이 이름에 섞이지 않게) — 「예약 정보 보기」는 덧붙인 설명으로 읽는다. */}
-        <button type="button" className="gm-mthread__who" onClick={() => setSheet("info")} aria-labelledby={nameId} aria-describedby={subId}>
-          <h1 id={nameId}>{row.guestName || copy.guestUnknown}</h1>
-          <span className="gm-mthread__sub">{sub}</span>
-          <GuestLocalTime className="gm-mthread__local" copy={clockCopy} country={thread.reservation.guestCountry} compact />
-          <span id={subId} className="gm-sr-only">
-            {copy.bookingInfo}
-          </span>
-        </button>
+        {/* 「AI 켜짐」은 이름 아래 작은 줄(51 §6-2a 결정 3) — 예약 정보 버튼 안에 버튼을 넣지 않게 형제로 둔다. */}
+        <div className="gm-mthread__whocol">
+          <button type="button" className="gm-mthread__who" onClick={() => setSheet("info")} aria-labelledby={nameId} aria-describedby={subId}>
+            <h1 id={nameId}>{row.guestName || copy.guestUnknown}</h1>
+            <span className="gm-mthread__sub">{sub}</span>
+            <GuestLocalTime className="gm-mthread__local" copy={clockCopy} country={thread.reservation.guestCountry} compact />
+            <span id={subId} className="gm-sr-only">
+              {copy.bookingInfo}
+            </span>
+          </button>
+          <AiToggle ai={ai} copy={copy.aiState} variant="phone" />
+        </div>
         <HandoffInboxMark copy={handoffCopy} handoffId={thread.openHandoff?.id} surface="mobile" />
         <button
           type="button"
@@ -532,10 +540,13 @@ export function MobileThreadScreen({
           pickedIds={picked}
           onTogglePick={togglePick}
           endRef={follow.endRef}
+          provenance={ai.provenance}
+          onOpenEvidence={setEvidence}
         />
       </div>
       <div className="gm-mfoot">
         <NewMessagesPill count={follow.unseen} copy={copy} onJump={follow.jump} />
+        {selecting ? null : <AiStatusLine ai={ai} copy={copy.aiState} handoffHref={(id) => `/mobile/handoffs/${id}`} />}
         {selecting ? (
           <div className="gm-tselect" role="group" aria-label={copy.taskPickMessages}>
             <span className="gm-hint">{picked.size > 0 ? fill(copy.taskPickedCount, { n: picked.size }) : copy.taskSelectHint}</span>
@@ -574,6 +585,7 @@ export function MobileThreadScreen({
         </div>
       </div>
 
+      <EvidenceSheet open={evidence} copy={copy.aiState} onClose={() => setEvidence(null)} />
       {sheet === "info" ? (
         <BottomSheet onClose={() => setSheet("none")} ariaLabel={copy.bookingInfo} className="gm-root">
           <div className="gm-sheet">

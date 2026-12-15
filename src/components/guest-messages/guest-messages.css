@@ -376,6 +376,14 @@
 .gm-thead__who { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .gm-thead__name { font-size: 16px; font-weight:600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gm-thead__nameline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 이름이 먼저 — 칸이 좁으면(PC 1280 · 넘긴 일 표시와 같이) 「AI 켜짐 ▾」 을 이름 아래 자기 줄로 내린다. 글은 그대로. */
+.gm-thead__who { container: gm-who / inline-size; }
+.gm-thead__name { flex: 0 1 auto; min-width: 4em; }
+@container gm-who (max-width: 360px) {
+  .gm-thead__nameline { flex-wrap: wrap; row-gap: 0; }
+  .gm-thead__nameline .gm-aitoggle { flex-basis: 100%; }
+  .gm-thead__nameline .gm-aichip { margin-left: -6px; }
+}
 /* 대화 머리 「넘긴 일」 표시(51a §9) — 옅은 보라 작은 글자 칩, 누르면 같은 쪽 넘긴 일 화면. 테두리 없음. */
 .gm-hfmark {
   flex: none;
@@ -480,6 +488,99 @@
 .gm-pop__item:hover { background: var(--gm-fill); }
 .gm-pop__custom { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 6px; box-shadow: 0 -0.5px 0 var(--gm-sep); margin-top: 4px; }
 .gm-pop__pickers { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ══ AI 상태 · 출처 · 근거(묶음 D ① — docs/product/51 §6-2a) ══════════════ */
+/* 「● AI 켜짐 ▾」 — 보라는 AI 표시에만(점). 글은 회색, 배지 · 색 바탕 없음. */
+.gm-aitoggle { position: relative; flex: none; display: inline-flex; }
+.gm-aichip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gm-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* 보이는 칸은 작게 · 누르는 칸은 44px. */
+.gm-aichip::after { content: ""; position: absolute; inset: -8px -2px; }
+.gm-aichip:hover { background: var(--gm-fill); }
+.gm-aichip__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #b4b2bd; }
+.gm-aichip__dot[data-on],
+.gm-aichip[data-on] .gm-aichip__dot { background: var(--gm-ai); }
+.gm-pop--ai {
+  left: 0;
+  right: auto;
+  width: 280px;
+  transform-origin: top left;
+  transition:
+    transform 220ms var(--gm-ease),
+    opacity 220ms var(--gm-ease);
+}
+.gm-aimenu { display: flex; flex-direction: column; }
+.gm-aimenu__item { justify-content: space-between; gap: 12px; }
+.gm-aimenu__item[aria-checked="true"] { color: var(--gm-primary); font-weight: 600; }
+.gm-aimenu__item[aria-disabled] { cursor: default; }
+.gm-aimenu__item[aria-disabled]:hover { background: none; }
+.gm-aimenu__foot { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 10px 16px 6px; box-shadow: 0 -0.5px 0 var(--gm-sep); font-size: 12px; line-height: 1.45; color: var(--gm-muted); }
+.gm-aisheet { padding: 0 4px 12px; }
+.gm-aisheet .gm-aimenu__item { min-height: 48px; font-size: 15px; }
+.gm-aisheet .gm-aimenu__foot { font-size: 13px; }
+
+/* 답장 칸 위 상태 한 줄 — 조용한 회색 글 + 글 버튼. */
+.gm-aistatus { margin-bottom: 8px; }
+.gm-aistatus--line { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; font-size: 13px; line-height: 1.45; color: var(--gm-muted); }
+.gm-aistatus__text { min-width: 0; flex: 1; }
+
+/* 근거 칩 — 회색 알약, 누르면 0.97(공용 누름 규칙). 지운 항목은 흐리게. */
+/* 출처 줄 아래 자기 줄 — 말풍선 폭 안에서 줄을 바꾸고, 칩 하나가 길면 말줄임. */
+.gm-evchips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 100%; min-width: 0; }
+.gm-evchip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--gm-fill);
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--gm-ink);
+  white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
+}
+/* 말줄임은 안쪽 글에만 — 버튼에 overflow 를 걸면 ::after 누름 영역(44px)까지 잘린다. */
+.gm-evchip__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+button.gm-evchip { cursor: pointer; }
+button.gm-evchip::after { content: ""; position: absolute; inset: -11px -2px; }
+button.gm-evchip:hover { background: var(--gm-select); }
+.gm-evchip[data-deleted] { color: var(--gm-muted); opacity: 0.6; }
+
+/* 근거 글 — 쓰인 부분은 옅은 보라. */
+.gm-ev { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gm-ev__body { margin: 0; font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--gm-ink); }
+.gm-ev__used { background: var(--gm-select); color: inherit; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.gm-ev__note { margin: 0; font-size: 12px; color: var(--gm-muted); }
+.gm-ev__close { align-self: flex-start; }
+.gm-evsheet { padding: 4px 20px 20px; }
+
+/* 모바일 머리 — 이름 버튼 아래 「AI 켜짐」 작은 줄. */
+.gm-mthread__whocol { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.gm-mthread__whocol .gm-mthread__who { flex: none; width: 100%; }
+.gm-mthread__whocol .gm-aichip { margin-left: -6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-pop--ai { transition: none; }
+}
 
 /* ══ 모바일 ═══════════════════════════════════════════════════════════════ */
 .gm-mlist-head { display: flex; flex-direction: column; gap: 12px; margin-bottom: 8px; }

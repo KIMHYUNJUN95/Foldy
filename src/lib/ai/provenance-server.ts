@@ -11,35 +11,17 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { loadTopicNames, type KbEvidenceSnapshot } from "@/lib/ai/kb-search";
+import {
+  MESSAGE_SOURCE_LABELS,
+  sourceLabelOf,
+  type EvidenceChip,
+  type MessageProvenance,
+  type MessageSourceLabel,
+} from "@/lib/ai/provenance-types";
 
 type Service = SupabaseClient<Database>;
 
-export const MESSAGE_SOURCE_LABELS = ["auto_rule", "staff", "ai_draft", "ai_auto"] as const;
-export type MessageSourceLabel = (typeof MESSAGE_SOURCE_LABELS)[number];
-
-export type EvidenceChip = {
-  id: string;
-  /** 주제 이름(회사 주제면 그 이름 · 아니면 주제 키). */
-  name: string;
-  topicKey: string;
-  scope: KbEvidenceSnapshot["scope"];
-  buildingId: string | null;
-  roomId: string | null;
-  /** 지금은 지워진(또는 보관된) 항목. */
-  deleted: boolean;
-};
-
-export type MessageProvenance = {
-  messageId: string;
-  source: MessageSourceLabel | null;
-  runId: string | null;
-  decision: "draft" | "auto" | "handoff" | null;
-  evidence: EvidenceChip[];
-};
-
-export function sourceLabelOf(origin: string | null): MessageSourceLabel | null {
-  return (MESSAGE_SOURCE_LABELS as readonly string[]).includes(origin ?? "") ? (origin as MessageSourceLabel) : null;
-}
+export { MESSAGE_SOURCE_LABELS, sourceLabelOf, type EvidenceChip, type MessageProvenance, type MessageSourceLabel };
 
 function parseSnapshot(value: unknown): KbEvidenceSnapshot[] {
   if (!Array.isArray(value)) return [];

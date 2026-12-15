@@ -100,6 +100,9 @@ import { REPLY_PHOTO_LIMITS, channelAcceptsGif, isPhotoSendableChannel, isReplyP
 import { useIsTablet } from "@/components/shell/split-list";
 import { autoBookingStatus } from "@/lib/guest-messages/auto-model";
 import { GmConfirm, errorText, type GmNotify } from "@/components/guest-messages/gm-common";
+import { SourceChipsRow, SourceFoot, type EvidenceOpen } from "@/components/guest-messages/ai-state";
+import { sourceLineOf } from "@/components/guest-messages/ai-state-model";
+import type { MessageProvenance } from "@/lib/ai/provenance-types";
 
 // 예전 경로(`gm-parts`)로 부르는 곳이 많아 그대로 내보낸다 — 정의는 `gm-common`(사진 조각과 서로 부르지 않게).
 export { GmConfirm, errorText, type GmNotify };
@@ -287,6 +290,8 @@ export function ThreadMessages({
   pickedIds,
   onTogglePick,
   endRef,
+  provenance,
+  onOpenEvidence,
 }: {
   thread: InboxThread;
   copy: GmCopy;
@@ -306,6 +311,9 @@ export function ThreadMessages({
   selectable?: boolean;
   pickedIds?: ReadonlySet<string>;
   onTogglePick?: (id: string) => void;
+  /** 보낸 메시지 출처 · 근거(묶음 D ①) — 없으면 예전처럼 「자동 안내」 · 작성자 이름만. */
+  provenance?: ReadonlyMap<string, MessageProvenance>;
+  onOpenEvidence?: (open: EvidenceOpen) => void;
 }) {
   const now = useNow();
   const [translations, setTranslations] = useState<
@@ -592,6 +600,8 @@ export function ThreadMessages({
                 sendEnabled={thread.sendEnabled}
                 notify={notify}
                 onChanged={onChanged}
+                provenance={provenance?.get(m.id)}
+                onOpenEvidence={onOpenEvidence}
               />
             );
           })}
@@ -666,6 +676,8 @@ function HostMessage({
   sendEnabled,
   notify,
   onChanged,
+  provenance,
+  onOpenEvidence,
 }: {
   conversationId: string;
   message: InboxMessage;
@@ -676,6 +688,8 @@ function HostMessage({
   sendEnabled: boolean;
   notify: GmNotify;
   onChanged: () => void;
+  provenance?: MessageProvenance;
+  onOpenEvidence?: (open: EvidenceOpen) => void;
 }) {
   const [showWritten, setShowWritten] = useState(false);
   const [confirmRetry, setConfirmRetry] = useState(false);
@@ -741,6 +755,7 @@ function HostMessage({
     );
   })();
 
+  const sourceLine = sourceLineOf(message, provenance);
   return (
     <div className="gm-msg gm-msg--host" data-status={status}>
       <div className="gm-bubble gm-bubble--host">
@@ -753,7 +768,7 @@ function HostMessage({
       {/* 항목 사이 「·」 는 CSS(`.gm-sep-list`) — 줄이 바뀌어도 줄 앞에 「·」 가 남지 않게. */}
       <span className="gm-msg__foot gm-sep-list gm-sep-list--end">
         <span>{foot}</span>
-        {message.outbox?.kind === "auto" ? <span>{copy.autoMessageLabel}</span> : message.authorName ? <span>{message.authorName}</span> : null}
+        <SourceFoot line={sourceLine} copy={copy.aiState} autoLabel={copy.autoMessageLabel} />
         {message.bodyTranslated ? (
           <span>
             <button
@@ -766,6 +781,15 @@ function HostMessage({
           </span>
         ) : null}
       </span>
+      <SourceChipsRow
+        line={sourceLine}
+        copy={copy.aiState}
+        onOpenChip={
+          onOpenEvidence
+            ? (chip) => onOpenEvidence({ chip, sentTexts: [message.body, message.bodyTranslated ?? ""] })
+            : undefined
+        }
+      />
       {canReply &&
       outbox &&
       !outbox.locked &&

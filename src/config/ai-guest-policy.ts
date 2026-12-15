@@ -8,11 +8,20 @@
 
 import type { Capability } from "@/config/capabilities";
 
-/** 대화 하나 AI 끄기 · 켜기(2026-12-15 사용자 판정 — 매니저 · 어드민 모두 끄기 O · 켜기 O). */
+/**
+ * 대화 하나 AI 끄기 · 켜기(2026-12-15 사용자 판정 — 매니저 · 어드민 모두 끄기 O · 켜기 O).
+ * 실제 판정은 이 권한 키 하나 — 손님 답장 권한(`guest_messages.reply`)을 가진 사람 모두. 화면 문구도 이 규칙대로 적는다.
+ */
 export const CONVERSATION_AI_TOGGLE_CAPABILITY: Readonly<Record<"pause" | "resume", Capability>> = {
   pause: "guest_messages.reply",
   resume: "guest_messages.reply",
 };
+
+/** 화면의 「AI 켜짐 ▾」 메뉴를 누를 수 있나 — 서버 액션 판정과 같은 키 · 지원 보기(읽기 전용)는 막음. */
+export function canToggleConversationAi(capabilities: readonly string[], supportMode: unknown): boolean {
+  if (supportMode) return false;
+  return capabilities.includes(CONVERSATION_AI_TOGGLE_CAPABILITY.pause) && capabilities.includes(CONVERSATION_AI_TOGGLE_CAPABILITY.resume);
+}
 
 /** 기한 없이 끈 대화의 `ai_paused_until` 값. 다시 켜면 null(회사 설정을 따름). */
 export const CONVERSATION_AI_PAUSE_FOREVER = "infinity";

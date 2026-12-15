@@ -44,6 +44,7 @@ import {
   type GmCopy,
 } from "@/components/guest-messages/gm-format";
 import { useThread } from "@/components/guest-messages/use-thread";
+import { AiStatusLine, AiToggle, EvidenceView, useConversationAi, type EvidenceOpen } from "@/components/guest-messages/ai-state";
 import { useInboxLive } from "@/components/guest-messages/use-inbox-live";
 import { statusIncludesDone } from "@/lib/guest-messages/inbox-paging";
 import { useInboxSearchContext } from "@/components/guest-messages/inbox-search-provider";
@@ -172,6 +173,13 @@ export function MessagesConsole({
   const controller = useThread(selected, initialThread);
   const thread = controller.thread;
   const follow = useThreadFollow(thread);
+  const lastMessageId = thread?.messages[thread.messages.length - 1]?.id ?? "";
+  const ai = useConversationAi(thread?.conversation.id ?? null, lastMessageId, copy.aiState, showToast);
+  // 근거 칸은 그 대화에서만 — 대화를 바꾸면 예약 칸으로 돌아간다.
+  const [evidence, setEvidence] = useState<(EvidenceOpen & { conversationId: string }) | null>(null);
+  // 다른 대화로 넘어가면 근거 칸을 비운다 — A → B → A 로 돌아와도 예전 칸이 다시 열리지 않게(렌더 중 조정, effect 없이).
+  if (evidence && evidence.conversationId !== thread?.conversation.id) setEvidence(null);
+  const openEvidence = evidence && evidence.conversationId === thread?.conversation.id ? evidence : null;
   const bookingNumber = thread?.conversation.id === selected ? (thread?.reservation.bookingNumber ?? null) : null;
 
   // 실시간(47 §5-9) — 목록 줄은 그 대화만, 열린 대화는 조용히 다시 읽어 합친다. 들어온 말에는 햅틱 없음.
@@ -459,6 +467,7 @@ export function MessagesConsole({
                 <span className="gm-thead__nameline">
                   <b className="gm-thead__name">{thread.conversation.guestName || copy.guestUnknown}</b>
                   <HandoffInboxMark copy={handoffCopy} handoffId={thread.openHandoff?.id} surface="admin" />
+                  <AiToggle ai={ai} copy={copy.aiState} variant="pc" />
                 </span>
                 <ThreadMetaLine row={thread.conversation} copy={copy} locale={locale} now={now} />
                 <GuestLocalTime className="gm-thead__local" copy={clockCopy} country={thread.reservation.guestCountry} compact />
@@ -534,10 +543,13 @@ export function MessagesConsole({
                 pickedIds={picked}
                 onTogglePick={togglePick}
                 endRef={follow.endRef}
+                provenance={ai.provenance}
+                onOpenEvidence={(open) => setEvidence({ ...open, conversationId: thread.conversation.id })}
               />
             </div>
             <div className="gm-tfoot">
               <NewMessagesPill count={follow.unseen} copy={copy} onJump={follow.jump} />
+              <AiStatusLine ai={ai} copy={copy.aiState} handoffHref={(id) => `/admin/handoffs?handoff=${id}`} />
               <Composer
                 key={thread.conversation.id}
                 organizationId={organizationId}
@@ -582,6 +594,13 @@ export function MessagesConsole({
               controller.refresh();
             }}
           />
+        </aside>
+      ) : thread && openEvidence ? (
+        <aside className="gm-console__panel gm-console__panel--evidence" aria-label={copy.aiState.evidenceTitle}>
+          <EvidenceView key={openEvidence.chip.id} open={openEvidence} copy={copy.aiState} />
+          <button type="button" className="gm-btn gm-ev__close" onClick={() => setEvidence(null)}>
+            {copy.aiState.evidenceClose}
+          </button>
         </aside>
       ) : thread ? (
         <ReservationPanel

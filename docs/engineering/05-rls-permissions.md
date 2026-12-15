@@ -726,7 +726,7 @@ Create:
 마이그레이션 `202612200101_n1_notification_engine.sql`. 모든 표 RLS 켬 + 「선택한 회사」 RESTRICTIVE 한 겹(`x-foldy-org`).
 
 - **설정 · 따라가기 · 줄이기 4표는 `authenticated` 에게 읽기만(SELECT 권한 · `for select` 정책만, 2026-12-10 검사 M4).** 쓰기는 모두 서버 액션
-  (`src/actions/notification-settings.ts` — 권한 · 회사 · 본인 확인) → 서비스 롤. 클라이언트가 RLS 만 믿고 직접 쓰는 길은 없다.
+  (`src/actions/notification-settings.ts` 껍데기 → `src/lib/notifications/settings-core.ts` — 권한 · 회사 · 본인 확인) → 서비스 롤. 클라이언트가 RLS 만 믿고 직접 쓰는 길은 없다.
   - `notification_scheduled_runs`(N3): RLS 켬 · 정책 없음 · `public` · `anon` · `authenticated` 권한 회수, `service_role` 만 읽기 · 쓰기(크론 라우트 `/api/tasks/reminders` 만 씀). 쓰기는 `onConflict: organization_id,job,run_day`.
   - `notification_org_settings`: 읽기 = 그 회사 활성 멤버. 저장 = `saveNotificationOrgWideSettings`('*' 줄, 예전 한 건 저장 `saveNotificationOrgSetting` 은 N4 에서 지움) — `automation.manage`. N4(2026-12-14, 커밋 전): 설정 화면 한 번에 저장 `saveNotificationCompanySettings`(되돌리기 포함)도 `automation.manage` — **잠금(`locked`) 바꾸기 · 잠긴 알림 끄기 · 잠긴 알림 되돌리기는 어드민 단계만**(`orgTier = admin`, 아니면 `forbidden` — 잠김 판정은 회사 줄 잠금이 카탈로그보다 먼저, 되돌리기도 같음). 회사는 세션에서만. RLS · 권한(GRANT)은 그대로(`202612250101` 은 칸 두 개 + 체크만).
   - `notification_preferences` · `notification_follows`: 본인 줄(`user_id = auth.uid()`) + 활성 멤버십 읽기만.
@@ -747,7 +747,7 @@ Create:
 - N3(`202612230101`, 커밋 전): `notification_step_wait_minutes`(immutable, 단계별 기다릴 분) · `notification_cron_call(이름)`(security definer — 정해진 이름 4개만 앱 주소로 부름: `task-reminders` · `daily-maintenance` · `morning-summary` · `daily-checks`, 그 밖은 오류) 모두 public · anon · authenticated 회수, `service_role` 만 실행. 표 권한 · 정책 변경 없음(칸 `escalation_minutes_final` 추가뿐).
 - 받는 사람 후보는 한 곳: `notification_member_candidates(org)` = 활성 멤버 · Auth 정지 아님 · 활성 플랫폼 운영자 아님(지원 보기는 멤버십이 없어 원래 빠짐) + 단계.
   권한 키는 엔진이 단계 표(`tierCan`)로 거른다. 근태 알림 · 재류카드 · 버그 신고 받는 사람도 이것을 쓴다(2026-12-10부터 운영자는 이 알림을 받지 않음).
-- 공용 액션 `src/actions/notification-settings.ts`: 세션 없음 · 지원 보기 → `forbidden`(redirect 없음). 서비스 롤로 쓰므로 모든 쿼리에 `organization_id = 세션 회사` · 본인 `user_id`.
+- 공용 액션 `src/actions/notification-settings.ts` · `push-subscriptions.ts`: 세션 없음 · 지원 보기 → `forbidden`(redirect 없음). 판정은 세션 객체를 받는 core 한 곳(`src/lib/notifications/session-gate.ts` `notificationMemberGate` → `settings-core.ts` · `push-devices-core.ts`) — 나중의 앱 API(Bearer)도 같은 함수를 부른다(문서 23 §6-1). 서비스 롤로 쓰므로 모든 쿼리에 `organization_id = 세션 회사` · 본인 `user_id`.
 
 ## recurring_work_templates / recurring_work_occurrences
 

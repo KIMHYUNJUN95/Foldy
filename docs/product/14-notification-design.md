@@ -10,7 +10,7 @@
   ★ 급함 순서 ① 근무 중 ∩ 권한 → ② 권한 전원 → ③ 어드민 단계. 시각은 회사 시간대(`org-time.ts`).
 - **보내기** `enqueue.ts` — 앱 안 알림(사람마다 dedupe) + 푸시 대기열(구독 · 토큰이 있는 사람만). `dispatch.ts` + `/api/notifications/dispatch`(1분 크론, 할 일 있을 때만) —
   N1 에는 보내는 쪽이 없어(웹 푸시 N2 · Expo R3 · Slack 0-I) 대기열 줄은 영구 실패로 닫는다. ★ 넘기기는 조건부 UPDATE 로 한 번만.
-- **설정 액션** `src/actions/notification-settings.ts` — 개인 설정 · 조용한 시간 · 따라가기(등록할 때 볼 권한 + 이 회사 대상) · 회사 설정(`automation.manage`) · 급한 알림 확인(받은 사람만).
+- **설정 액션** `src/actions/notification-settings.ts`(껍데기 — 판정 · 쓰기는 세션을 받는 `src/lib/notifications/settings-core.ts`, 문서 23 §6-1) — 개인 설정 · 조용한 시간 · 따라가기(등록할 때 볼 권한 + 이 회사 대상) · 회사 설정(`automation.manage`) · 급한 알림 확인(받은 사람만).
   오류 문구 `dictionary.mobile.notifications.settingsErrors`(ko · ja · en).
 - **지금 알림과 이어 쓰기**: `createNotification` 이 `payload.eventKey` 를 붙인다(기존 `payload.event` 유지). 버그 신고 생성 알림은 엔진으로 보낸다.
 - **근태 리마인더**: 회사 시간대 · 회사 기준 시각(`attendance.missing_clock_out` 의 `reference_time`, 기본 18:30) · pg_cron 30분마다.

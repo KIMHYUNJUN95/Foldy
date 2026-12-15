@@ -1,6 +1,8 @@
 // N4 알림 설정 액션 — 큰 선택 저장 · 회사 표 한 번에 저장 · 잠금은 어드민만 · 회사 잠금이 개인 끄기를 막음.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 type Call = { table: string; op: string; payload?: unknown; filters: Array<[string, string, unknown]> };
 const state: {
   session: unknown;

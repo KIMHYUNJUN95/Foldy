@@ -106,6 +106,8 @@
 - 권한 판정은 **서버 함수 한 곳**에서 하고, 쿠키 세션(웹 서버 액션)과 Bearer 토큰(앱 API)이 **같은 함수**를 부른다. 두 곳에 권한 검사를 두지 않는다.
 - 0-G 가 만드는 회사 권한(`has_capability` · `platformOperator` 분리 · 비상 접근 읽기 전용), 0-B 회사 바꾸기, 0-F 선택 회사(`x-foldy-org` · `selected_organization_ids()`)를 API 가 그대로 따른다 — **새 규칙을 만들지 않는다.**
 - 그래서 0-G · 0단계 구현에서 권한 · 회사 판정을 `cookies()` · `redirect()` 같은 웹 전용 API 에 묶지 않고, 세션 객체를 받는 순수 함수로 두는 쪽을 고른다(이미 `getAdminSessionForApi()` 가 그 모양).
+- 따른 곳: **알림 설정 · 푸시 기기 · 알림함**(2026-12-15) — `src/lib/notifications/session-gate.ts` · `settings-core.ts` · `push-devices-core.ts` · `inbox-core.ts`, 서버 액션은 껍데기(기록: 24 「기록」).
+- core 는 **받은 세션을 그대로 믿는다** → 앱 API(Bearer)는 세션을 `getCurrentAppSession` 과 같은 규칙(활성 멤버십으로 회사 결정, `supportMode` · `capabilities` · `orgTier` 채움)으로 만들고, 입력값으로 회사 id 를 받아 조립하지 않는다. 회사 판정 순수 헬퍼는 `src/lib/session-context.ts`(`hasOrganizationContext`, next/* 없음).
 - 전체 로그(57)에 남는 「누가 · 어디서」는 API 호출도 똑같이 남긴다(앱 · 버전 표시).
 - 회사별 기능 스위치(D11 · `organization_settings`) · 요금제 한도는 API 응답에 실어 앱 메뉴가 서버를 따른다.
 

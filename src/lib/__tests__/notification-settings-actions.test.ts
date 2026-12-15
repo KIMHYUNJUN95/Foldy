@@ -1,6 +1,8 @@
 // 알림 설정 공용 액션(src/actions/notification-settings.ts) — 권한 · 회사 범위 · 따라가기 등록 판정 · 급한 알림 확인.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 type Call = { table: string; op: string; payload?: unknown; filters: Array<[string, string, unknown]> };
 const state: {
   session: unknown;

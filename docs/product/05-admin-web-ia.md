@@ -695,7 +695,7 @@ Permissions · Invite Codes · Attendance Sites/QR 등)은 위 3개 그룹의 �
 - 「모두 읽음」은 확인 창 없이 바로 하고 「실행 취소」 토스트(`AdminUndoToast`) — 취소하면 그때 읽음이 된 알림만 다시 안 읽음으로.
 - 빈 상태(안 읽음 없음 · 알림 없음 · 이 종류 없음) · 불러오기 실패(「다시 시도」) · 로딩(`admin/loading` 재사용). 누름 칸 40px 이상, 문구는 `admin.notificationsPage`(ko · ja · en).
 - 새로 받는 주소: 발주 `/admin/orders?order=<id>`(그 발주를 펼친 채로 — 목록에 있을 때만) · 불만 `/admin/complaints?view=manual&new=1&reservationId=<id>`(접수 패널 열기, 쓰기 권한 있을 때만). 전체 대응표: `14-notification-design.md` 「대시보드 알림 주소」.
-- 읽음 · 안 읽음 · 모두 읽음 서버 액션은 모바일 · 대시보드 공용 `src/actions/notifications.ts`(예전 `src/app/mobile/notifications/actions.ts` 를 옮김).
+- 읽음 · 안 읽음 · 모두 읽음 서버 액션은 모바일 · 대시보드 공용 `src/actions/notifications.ts`(예전 `src/app/mobile/notifications/actions.ts` 를 옮김 — 범위 · 검사 · 쿼리는 세션을 받는 `src/lib/notifications/inbox-core.ts`).
 
 **PC 토스트 (N4, 2026-12-14 — 커밋 전, `src/components/admin/notification-toasts.tsx` · 규칙 `src/lib/notifications/admin-toasts.ts`):**
 종이 알림을 다시 받을 때(실시간 감시) **새로 생긴 안 읽은 알림만** 오른쪽 아래(380px, body 포털)에 띄운다 — 화면을 처음 열 때 받은 알림 · 「모두 읽음」 뒤 받은 줄은 띄우지 않는다.

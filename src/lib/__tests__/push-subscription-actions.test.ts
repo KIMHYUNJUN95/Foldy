@@ -47,6 +47,9 @@ vi.mock("@/lib/session", () => ({
   getCurrentAppSession: async () => state.session,
   hasOrganizationContext: (s: { organization: { id: string } | null }) => Boolean(s.organization?.id),
 }));
+vi.mock("@/lib/session-context", () => ({
+  hasOrganizationContext: (s: { organization: { id: string } | null }) => Boolean(s.organization?.id),
+}));
 vi.mock("@/lib/supabase/service", () => ({
   getSupabaseServiceClient: () => ({ from: (t: string) => builder(t) }),
 }));

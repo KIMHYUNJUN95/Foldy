@@ -1,5 +1,5 @@
 /* 모바일 청소 현황판(배정 담당) — 폰 · 폴드 ≥ 600(건물 2열) · 태블릿 가로 ≥ 1000 × 600(오른쪽 칸).
-   시안 「R · 청소 현황판」 캔버스 2riUcpk…: 흰 바탕 · 상자 없이 회색 머리말 + 0.5px 구분선 · 보라는 끝남 · 청소 중과 주요 버튼만 · 주황은 담당 없음 · 늦음만.
+   시안 「R · 청소 현황판」 캔버스 2riUcpk…: 흰 바탕 · 상자 없이 회색 머리말 + 0.5px 구분선 · 보라는 끝남 · 청소 중과 주요 버튼만 · 주황은 담당 없음만.
    docs/product/07-cleaning-workflow.md 「모바일 청소 현황판」 */
 
 .cbd { display: flex; min-height: 100%; color: #16141f; background: #fff; }
@@ -28,8 +28,9 @@
 .cbd-bar .is-waiting { background: #dcdce2; }
 .cbd-bar .is-open { background: #f07b1a; }
 /* 폰에서 두 줄로 꺾이지 않게 한 줄 가로 스크롤 — 스크롤바는 숨김 */
-.cbd-filters { display: flex; flex-wrap: nowrap; gap: 2px; margin: 0 -8px; overflow-x: auto; scrollbar-width: none; }
+.cbd-filters { display: flex; flex-wrap: nowrap; gap: 0; margin: 0 -8px; overflow-x: auto; scrollbar-width: none; }
 .cbd-filters::-webkit-scrollbar { display: none; }
+.cbd-filters[data-more] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
 .cbd-filter { flex: none; white-space: nowrap; }
 .cbd-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 15px; color: #6b6878; cursor: pointer; transition: background 160ms ease, color 160ms ease; }
 .cbd-filter i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -40,44 +41,42 @@
 .cbd-filter.is-open i { background: #f07b1a; }
 .cbd-filter.is-on { background: #f2f2f7; color: #16141f; }
 
-/* 먼저 챙길 방 — 옅은 주황 묶음 */
-.cbd-attn { display: flex; flex-direction: column; }
-.cbd-arow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 14px 8px 0; border: 0; border-bottom: .5px solid #e4e3e9; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.cbd-arow:last-child { border-bottom: 0; }
-.cbd-arow .cbd-room { font-size: 17px; }
-.cbd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-/* 자르지 않고 줄바꿈 — 건물 이름이 긴 STAY ARI 는 폰에서 두 줄을 넘겨 다음 체크인 날짜가 잘렸다. */
-.cbd-main > span { font-size: 13px; line-height: 18px; color: #6b6878; overflow-wrap: break-word; word-break: auto-phrase; }
-.cbd-main > span:lang(ko), :lang(ko) .cbd-main > span { word-break: keep-all; }
-.cbd-nowrap { white-space: nowrap; }
-.cbd-seg { display: inline-block; max-width: 100%; vertical-align: top; }
-.cbd-warn { display: block; padding-left: 12px; text-indent: -12px; font-size: 15px; font-weight: 500; line-height: 20px; color: #6b6878; }
-.cbd-warn::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #f07b1a; vertical-align: 2px; }
-.cbd-pill { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; background: #f4f1fd; color: #5a30cf; font-size: 15px; font-weight: 600; white-space: nowrap; }
-.cbd-link { flex: none; font-size: 15px; font-weight: 600; color: #7a52e6; white-space: nowrap; }
+.cbd-pill { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: #f4f1fd; color: #5a30cf; font-size: 15px; font-weight: 600; white-space: nowrap; }
 
 /* 건물별 */
 .cbd-groups { display: flex; flex-direction: column; gap: 20px; }
 .cbd-group { display: flex; flex-direction: column; }
 .cbd-group__h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 4px; }
 .cbd-group__h b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 18px; color: #6b6878; }
-.cbd-group__h span { font-size: 13px; line-height: 18px; color: #8e8c99; white-space: nowrap; }
-.cbd-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
+.cbd-group__h span { font-size: 13px; line-height: 18px; color: #6b6878; white-space: nowrap; }
+.cbd-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; border: 0; background: #fff; font: inherit; color: inherit; text-align: left; }
 /* 구분선은 글자 시작점(아이콘 뒤)부터 — 공용 0.5px 규칙 */
 .cbd-row::after { content: ""; position: absolute; left: 34px; right: 0; bottom: 0; height: .5px; background: #e4e3e9; }
 .cbd-group .cbd-row:last-child::after { display: none; }
 button.cbd-row { cursor: pointer; }
-.cbd-row.is-sel, .cbd-arow.is-sel { background: #f2effc; }
+.cbd-row.is-sel { background: #f2effc; }
 .cbd-ic { width: 22px; height: 22px; flex: none; }
-/* 폭을 모든 줄에서 같게 — 건물 이름이 방 이름인 줄(Okubo A)도 다음 글자 시작점이 맞는다. 큰 글자에서는 잘리지 않고 줄바꿈. */
-.cbd-room { flex: none; width: 76px; font-size: 17px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
-.cbd-who { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; color: #3c3a46; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cbd-who.is-open, .cbd-who.is-done { color: #8e8c99; }
-.cbd-who.is-open::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #f07b1a; vertical-align: 1px; }
+/* 방 번호는 같은 폭(52px)이라 다음 글자 시작점이 맞는다. 건물 이름이 방 이름인 줄(Okubo A)처럼 길면 45% 까지 늘고, 그보다 길면 줄바꿈. */
+.cbd-room { flex: none; min-width: 52px; max-width: 45%; font-size: 17px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.cbd-room:lang(ko), :lang(ko) .cbd-room { word-break: keep-all; }
+.cbd-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; background: inherit; }
+.cbd-who { max-width: 100%; font-size: 15px; line-height: 20px; color: #3c3a46; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbd-who.is-open { color: #b4520a; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.cbd-who.is-done { color: #6b6878; }
+/* 담당 2명 이상 — 전체가 한 줄이면 짧은 이름은 위로 잘려 안 보이고, 두 줄로 꺾이면 그 자리를 덮는다(바탕은 행에서 물려받음). */
+.cbd-who.is-many { height: 20px; white-space: normal; background: inherit; }
+.cbd-who__all { display: block; max-height: 40px; overflow: hidden; overflow-wrap: anywhere; }
+.cbd-who__short { position: relative; display: flex; gap: 4px; height: 20px; margin-top: -40px; background: inherit; white-space: nowrap; }
+.cbd-who__short span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cbd-who__short b { flex: none; font-weight: 500; }
+/* 작은 글 — 자르지 않고 조각 사이에서만 줄바꿈. 가운뎃점은 조각 앞에 있고, 줄 맨 앞의 점은 왼쪽 밖으로 나가 잘린다. */
+.cbd-info { max-width: 100%; overflow: hidden; font-size: 13px; line-height: 18px; color: #6b6878; }
+.cbd-segs { display: flex; flex-wrap: wrap; margin-left: -12px; }
+.cbd-seg { position: relative; min-width: 0; padding-left: 12px; overflow-wrap: break-word; word-break: auto-phrase; }
+.cbd-seg:lang(ko), :lang(ko) .cbd-seg { word-break: keep-all; }
+.cbd-seg::before { content: "·"; position: absolute; left: 0; width: 12px; text-align: center; }
 .cbd-st { flex: none; font-size: 15px; line-height: 20px; color: #6b6878; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cbd-st.is-progress { color: #5a30cf; font-weight: 600; }
-.cbd-st.is-late { color: #b4520a; font-weight: 500; }
-.cbd-st.is-open { color: #5a30cf; font-weight: 600; }
 
 /* 아래 링크 */
 .cbd-links { display: flex; flex-direction: column; padding-left: 16px; border-radius: 12px; background: #f2f2f7; }

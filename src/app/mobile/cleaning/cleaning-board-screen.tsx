@@ -61,7 +61,7 @@ export async function CleaningBoardScreen({ session }: { session: AppSession }) 
     }
   }
 
-  const { rows, summary } = buildCleaningBoard({ now, nowMinutes: tokyoMinutes(now), people: board.people, rooms: board.rooms, sessions });
+  const { rows, summary } = buildCleaningBoard({ now, nowMinutes: tokyoMinutes(now), rooms: board.rooms, sessions });
   const roomByKey = new Map(board.rooms.map((room) => [room.roomKey, room]));
   const viewRows: BoardViewRow[] = rows.map((row) => {
     const room = roomByKey.get(row.roomKey);

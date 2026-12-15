@@ -7,18 +7,15 @@ import { canAddPerson, canRemovePerson } from "@/lib/cleaning-assign/room-rules"
  *
  * - 끝남: 오늘 끝낸 기록이 있음
  * - 청소 중: 진행 중 기록 — 흐른 분. 2인 방에서 일부만 끝냈으면 「1/2 끝남」(`partial`, 흐른 분 없음)
- * - 늦음: 담당이 있는데 담당 누구도 **자기 기록**이 없고(같은 방 동료의 시작은 내 시작이 아니다, 문서 45 C11), 가장 이른 출근 시각에서 30분이 지남
- * - 대기: 담당이 있고 아직 시작 전(늦음 아님)
+ * - 대기: 담당이 있고 아직 시작 전. 출근 시각이 지나도 「늦음」으로 따로 표시하지 않는다(2026-12-15 사용자 결정)
  * - 담당 없음: 담당이 아무도 없음
  *
  * 그리는 방은 PC 청소 현황과 같은 기준(`isBoardRoom`, 2026-12-15 사용자 결정) — 그날 체크아웃 방 + 그날 청소 기록이 있는 방.
  * 다른 날로 미룬 방 · 「처리 끝」으로 둔 방 · 기록 없이 예약이 취소된 방은 그리지 않는다(PC 배정 화면에서 다룬다).
  */
 
-export const LATE_GRACE_MINUTES = 30;
-
-export type BoardKind = "done" | "progress" | "late" | "waiting" | "open";
-export type BoardFilter = "all" | "done" | "progress" | "waiting" | "open";
+export type BoardKind = "done" | "progress" | "waiting" | "open";
+export type BoardFilter = "all" | BoardKind;
 
 export type BoardSessionInfo = { startedAt: string; completedAt: string | null };
 
@@ -35,10 +32,6 @@ export type CleaningBoardRow = {
   partial: { done: number; need: number } | null;
   /** 끝남 — 끝난 시각(ISO). */
   completedAt: string | null;
-  /** 늦음 — 출근 시각에서 지난 분 · 출근 시각(분) · 그 사람 이름. */
-  lateMinutes: number | null;
-  plannedStartMinutes: number | null;
-  plannedName: string | null;
   arrivingGuests: number | null;
   hasTurnover: boolean;
   usualHeadcount: number;
@@ -61,13 +54,11 @@ export function isBoardRoom(room: BoardRoom): boolean {
 
 export function buildCleaningBoard(input: {
   rooms: BoardRoom[];
-  people: BoardPerson[];
   sessions: Map<string, BoardSessionInfo>;
-  /** 지금 시각(도쿄, 자정부터 분) — 오늘이 아니면 null(늦음 · 흐른 분을 그리지 않는다). */
+  /** 지금 시각(도쿄, 자정부터 분) — 오늘이 아니면 null(흐른 분을 그리지 않는다). */
   nowMinutes: number | null;
   now: Date;
 }): { rows: CleaningBoardRow[]; summary: CleaningBoardSummary } {
-  const personById = new Map(input.people.map((p) => [p.userId, p]));
   // 이름표 규칙이 없는 새 건물은 기록이 「건물 방」 라벨로 묶여 온다 — 방 키로 못 찾으면 그 라벨로 찾는다.
   const sessionOf = (room: BoardRoom) => input.sessions.get(room.roomKey) ?? input.sessions.get(room.sessionRoomLabel) ?? null;
   // 예약이 취소된 방은 하루 보기가 늘 「시작 전」으로 준다(`ghostAssignRoom`) — 이미 시작 · 끝낸 방은 기록으로 상태를 정한다.
@@ -77,21 +68,12 @@ export function buildCleaningBoard(input: {
   };
   const visible = input.rooms.map(withRecordStatus).filter(isBoardRoom);
 
-  // 그 사람이 오늘 무언가 시작했는가 — **본인 기록**으로 본다(C11). 다른 방을 청소 중이면 이 방은 「차례 기다림」이지 늦은 게 아니다.
-  const startedPeople = new Set<string>();
-  for (const room of input.rooms) {
-    for (const person of room.people) if (person.hasRecord) startedPeople.add(person.userId);
-  }
-
   const rows = visible.map((room): CleaningBoardRow => {
     const session = sessionOf(room);
     const people = room.people.map((p) => ({ name: p.name, removable: canRemovePerson(room, p.hasRecord), userId: p.userId }));
     const canAdd = canAddPerson(room);
     let kind: BoardKind;
     let elapsedMinutes: number | null = null;
-    let lateMinutes: number | null = null;
-    let plannedStartMinutes: number | null = null;
-    let plannedName: string | null = null;
 
     if (room.status === "done") kind = "done";
     else if (room.status === "progress") {
@@ -100,23 +82,7 @@ export function buildCleaningBoard(input: {
       if (session && input.nowMinutes !== null && !room.partial) {
         elapsedMinutes = Math.max(0, Math.floor((input.now.getTime() - new Date(session.startedAt).getTime()) / 60000));
       }
-    } else if (people.length === 0) kind = "open";
-    else {
-      kind = "waiting";
-      const earliest = room.people
-        .map((p) => personById.get(p.userId))
-        .filter((p): p is BoardPerson => Boolean(p))
-        .sort((a, b) => a.startMinutes - b.startMinutes)[0];
-      if (earliest) {
-        plannedStartMinutes = earliest.startMinutes;
-        plannedName = earliest.name;
-        const nobodyStarted = room.people.every((p) => !startedPeople.has(p.userId));
-        if (input.nowMinutes !== null && nobodyStarted && input.nowMinutes - earliest.startMinutes >= LATE_GRACE_MINUTES) {
-          kind = "late";
-          lateMinutes = input.nowMinutes - earliest.startMinutes;
-        }
-      }
-    }
+    } else kind = people.length === 0 ? "open" : "waiting";
 
     return {
       arrivingGuests: room.arrivingGuests,
@@ -127,10 +93,7 @@ export function buildCleaningBoard(input: {
       partial: kind === "progress" ? room.partial : null,
       hasTurnover: room.hasTurnover,
       kind,
-      lateMinutes,
       people,
-      plannedName,
-      plannedStartMinutes,
       propertyName: room.propertyName,
       roomKey: room.roomKey,
       roomLabel: room.roomLabel,
@@ -143,22 +106,33 @@ export function buildCleaningBoard(input: {
     open: rows.filter((r) => r.kind === "open").length,
     progress: rows.filter((r) => r.kind === "progress").length,
     total: rows.length,
-    waiting: rows.filter((r) => r.kind === "waiting" || r.kind === "late").length,
+    waiting: rows.filter((r) => r.kind === "waiting").length,
   };
   return { rows, summary };
 }
 
-/** 「먼저 챙길 방」 — 담당 없음 먼저, 그다음 늦은 방(많이 늦은 순). */
-export function attentionRows<R extends CleaningBoardRow>(rows: R[]): R[] {
-  const open = rows.filter((r) => r.kind === "open");
-  const late = rows.filter((r) => r.kind === "late").sort((a, b) => (b.lateMinutes ?? 0) - (a.lateMinutes ?? 0));
-  return [...open, ...late];
+export function matchesFilter(row: CleaningBoardRow, filter: BoardFilter): boolean {
+  return filter === "all" || row.kind === filter;
 }
 
-export function matchesFilter(row: CleaningBoardRow, filter: BoardFilter): boolean {
-  if (filter === "all") return true;
-  if (filter === "waiting") return row.kind === "waiting" || row.kind === "late";
-  return row.kind === filter;
+export type BoardGroup<R extends CleaningBoardRow> = { propertyName: string; rows: R[]; total: number; done: number };
+
+/**
+ * 건물별 묶음(2026-12-15 — 「먼저 챙길 방」을 따로 두지 않고 목록 하나로) — 건물은 처음 나온 순서, 안에서는 담당 없는 방 먼저 ·
+ * 나머지는 원래 순서. `total` · `done` 은 거르기 전 전체 수다. 거른 뒤 방이 없는 건물은 빠진다.
+ */
+export function groupBoardRows<R extends CleaningBoardRow>(rows: R[], filter: BoardFilter): BoardGroup<R>[] {
+  const groups = new Map<string, BoardGroup<R>>();
+  for (const row of rows) {
+    let group = groups.get(row.propertyName);
+    if (!group) groups.set(row.propertyName, (group = { done: 0, propertyName: row.propertyName, rows: [], total: 0 }));
+    group.total += 1;
+    if (row.kind === "done") group.done += 1;
+    if (matchesFilter(row, filter)) group.rows.push(row);
+  }
+  return [...groups.values()]
+    .filter((group) => group.rows.length > 0)
+    .map((group) => ({ ...group, rows: [...group.rows.filter((row) => row.kind === "open"), ...group.rows.filter((row) => row.kind !== "open")] }));
 }
 
 /**

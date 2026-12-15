@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { BoardPerson, BoardRoom } from "@/lib/cleaning-assign/data";
+import type { BoardRoom } from "@/lib/cleaning-assign/data";
 import { shiftDayState } from "@/lib/cleaning-assign/day-state";
 import { physicalKeyOf, sessionRoomKeyLookup } from "@/lib/cleaning-assign/room-key";
 import { shortRoomKeys } from "@/lib/cleaning-assign/suggest";
@@ -476,36 +476,22 @@ describe("표 3 — 어떤 기록을 어떻게 세나", () => {
     usualHeadcount: 1,
     ...over,
   });
-  const boardPeople = (ids: string[]) => ids.map((userId) => ({ userId, name: userId, startMinutes: 600 }) as BoardPerson);
   const seat = (userId: string, hasRecord: boolean) => ({ at: "", by: null, hasRecord, name: userId, trainee: false, userId });
 
-  it("C11 「늦음」 — 같은 방 동료의 시작은 내 시작이 아니다", () => {
+  it("C11 현황판에 「늦음」은 없다 — 시작 전이면 출근 시각과 무관하게 대기", () => {
     const { rows } = buildCleaningBoard({
       now: new Date(),
-      nowMinutes: 700,
-      people: boardPeople(["me", "mate", "solo"]),
+      nowMinutes: 1400,
       rooms: [boardRoom("shared", { people: [seat("me", false), seat("mate", true)], status: "progress" }), boardRoom("mine", { people: [seat("me", false)] })],
       sessions: new Map(),
     });
-    expect(rows.find((row) => row.roomKey === "mine")?.kind).toBe("late");
-  });
-
-  it("C11 「늦음」 — 본인이 다른 방을 시작했으면 차례 기다림이다", () => {
-    const { rows } = buildCleaningBoard({
-      now: new Date(),
-      nowMinutes: 700,
-      people: boardPeople(["me"]),
-      rooms: [boardRoom("first", { people: [seat("me", true)], status: "progress" }), boardRoom("next", { people: [seat("me", false)] })],
-      sessions: new Map(),
-    });
-    expect(rows.find((row) => row.roomKey === "next")?.kind).toBe("waiting");
+    expect(rows.find((row) => row.roomKey === "mine")?.kind).toBe("waiting");
   });
 
   it("A2 모바일 현황판 — 청소 중 방은 넣기 막고, 기록 없는 사람만 뺄 수 있다", () => {
     const { rows } = buildCleaningBoard({
       now: new Date(),
       nowMinutes: 700,
-      people: boardPeople(["a", "b"]),
       rooms: [boardRoom("r", { people: [seat("a", true), seat("b", false)], status: "progress" })],
       sessions: new Map(),
     });

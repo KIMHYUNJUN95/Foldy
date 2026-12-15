@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { assignToRoom, unassignFromRoom } from "@/actions/cleaning-assign-room";
-import { dayLabel, timeLabel, tokyoTime } from "@/components/admin/cleaning-assign/format";
+import { dayLabel, tokyoTime } from "@/components/admin/cleaning-assign/format";
 import { MobileConfirm } from "@/components/mobile/mobile-confirm";
 import { useBuildingName } from "@/components/shared/building-names";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
@@ -13,11 +13,8 @@ import { useIsTablet } from "@/components/shell/split-list";
 import { TaskToast } from "@/components/tasks/task-toast";
 import { addWarningText, assignFailText, fill, type CleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import { directAddWarnings } from "@/lib/cleaning-assign/room-rules";
-import { boardLateParts, boardLateText } from "@/lib/cleaning-board-late";
-import type { Locale } from "@/lib/i18n";
 import {
-  attentionRows,
-  matchesFilter,
+  groupBoardRows,
   orderAssignCandidates,
   type BoardFilter,
   type CleaningBoardRow,
@@ -29,35 +26,54 @@ import "./cleaning-board.css";
 /**
  * 모바일 청소 현황판(배정 담당 · 2026-10-28, 시안 「R · 청소 현황판」 2riUcpk…).
  *
- * 위에서부터: 제목 · 실시간 → 「18개 중 7개 끝남」 + 막대 하나(범례 = 상태 거르기) → 「먼저 챙길 방」(담당 없음 · 늦음, 옅은 주황 묶음)
- * → 건물별 방 한 줄(상태는 색 + 모양: 끝남 ✓ · 청소 중 채워지는 원 · 대기 빈 원 · 담당 없음/늦음 !).
+ * 위에서부터: 제목 · 실시간 → 「18개 중 7개 끝남」 + 막대 하나(범례 = 상태 거르기)
+ * → 건물별 방 목록 **하나**(2026-12-15, 시안 ED2uSz9… — 「먼저 챙길 방」을 따로 두면 같은 방이 두 번 나와 없앴다).
+ * 담당 없는 방은 그 건물 맨 위에서 「담당 넣기」로 바로 잡는다. 상태는 색 + 모양: 끝남 ✓ · 청소 중 채워지는 원 · 대기 빈 원 · 담당 없음 !.
  * 시작 전 방을 누르면 담당 넣기 — 폰 · 폴드는 공용 바닥 시트, 태블릿 가로는 오른쪽 칸. 넣고 나면 확인 창 없이 「되돌리기」 토스트.
  * 시작 버튼은 없다(알바는 「오늘 내 방」에서 시작). docs/product/07-cleaning-workflow.md 「모바일 청소 현황판」
  */
 
-function LateText({ copy, locale, minutes }: { copy: CleaningAssignCopy; locale: Locale; minutes: number }) {
-  const { after, before, t } = boardLateParts(minutes, locale, copy);
+/** 「 · 」로 이은 작은 글 — 조각 안에서는 꺾지 않고, 줄이 바뀌면 가운뎃점은 숨는다(점을 조각 앞에 두고 줄 시작의 점은 왼쪽 밖으로). */
+function SubParts({ text }: { text: string }) {
+  return (
+    <span className="cbd-segs">
+      {text.split(" · ").map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 ? " " : null}
+          <span className="cbd-seg">{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** 담당 이름 — 한 줄에 다 들어가면 전부, 모자라면 「Olivia Hayes +1」. 재지 않고 CSS 로만: 전체가 두 줄로 꺾이면 짧은 이름이 덮는다. */
+function WhoNames({ names }: { names: string[] }) {
+  if (names.length < 2) return names[0] ?? null;
   return (
     <>
-      {before}
-      <span className="cbd-nowrap">{t}</span>
-      {after}
+      <span className="cbd-who__all">{names.join(" · ")}</span>
+      <span className="cbd-who__short" aria-hidden="true">
+        <span>{names[0]}</span>
+        <b>+{names.length - 1}</b>
+      </span>
     </>
   );
 }
 
-/** 「 · 」로 이은 부제 — 조각(이름 · 시간 · 건물)마다 줄바꿈 없이, 조각 사이에서만 꺾는다. */
-function SubParts({ text }: { text: string }) {
-  const parts = text.split(" · ");
-  return (
-    <>
-      {parts.map((part, i) => (
-        <Fragment key={i}>
-          <span className="cbd-seg">{i < parts.length - 1 ? `${part}\u00a0·` : part}</span>{" "}
-        </Fragment>
-      ))}
-    </>
-  );
+/** 가로로 넘치는 거르기 — 오른쪽에 더 있을 때만 끝을 흐린다(끝까지 밀면 사라진다). ref 콜백이라 방이 나중에 생겨도 붙는다. */
+function watchMoreToRight(el: HTMLElement | null) {
+  if (!el) return;
+  const sync = () => void el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  sync();
+  el.addEventListener("scroll", sync, { passive: true });
+  const observer = new ResizeObserver(sync);
+  observer.observe(el);
+  for (const child of el.children) observer.observe(child);
+  return () => {
+    el.removeEventListener("scroll", sync);
+    observer.disconnect();
+  };
 }
 
 export type BoardViewRow = CleaningBoardRow & { info: string; startedAt: string | null };
@@ -75,7 +91,7 @@ export type BoardViewPerson = {
 
 type Toast = { stamp: number; message: string; undo: (() => void) | null };
 
-const FILTERS: BoardFilter[] = ["all", "done", "progress", "waiting", "open"];
+const FILTERS: BoardFilter[] = ["all", "open", "progress", "waiting", "done"];
 
 /** 1분마다 다시 그린다 — 청소 중 흐른 분. */
 function useMinuteNow(): number {
@@ -161,21 +177,7 @@ export function CleaningBoardView({
   const fullName = (row: { propertyName: string; roomLabel: string }) =>
     row.roomLabel === row.propertyName ? bName(row.propertyName) : `${bName(row.propertyName)} ${row.roomLabel}`;
 
-  const attention = attentionRows(rows);
-  const groups = useMemo(() => {
-    const out: { propertyName: string; rows: BoardViewRow[]; total: number; done: number }[] = [];
-    for (const row of rows) {
-      let group = out.find((g) => g.propertyName === row.propertyName);
-      if (!group) {
-        group = { done: 0, propertyName: row.propertyName, rows: [], total: 0 };
-        out.push(group);
-      }
-      group.total += 1;
-      if (row.kind === "done") group.done += 1;
-      if (matchesFilter(row, filter)) group.rows.push(row);
-    }
-    return out.filter((g) => g.rows.length > 0);
-  }, [rows, filter]);
+  const groups = useMemo(() => groupBoardRows(rows, filter), [rows, filter]);
 
   const selected = rows.find((row) => row.roomKey === openKey) ?? null;
   const pct = summary.total > 0 ? Math.round((summary.done / summary.total) * 100) : 0;
@@ -201,8 +203,7 @@ export function CleaningBoardView({
       const minutes = row.startedAt ? Math.max(0, Math.floor((now - new Date(row.startedAt).getTime()) / 60000)) : row.elapsedMinutes;
       return minutes === null ? copy.boardFilterProgress : fill(copy.boardMinutes, { n: minutes });
     }
-    if (row.kind === "late") return boardLateText(row.lateMinutes ?? 0, locale as Locale, copy, "tag");
-    if (row.kind === "open") return copy.boardAdd;
+    if (row.kind === "open") return row.editable ? copy.boardAdd : "";
     return copy.boardWaiting;
   };
   const whoText = (row: BoardViewRow) => (row.people.length > 0 ? row.people.map((p) => p.name).join(" · ") : copy.boardFilterOpen);
@@ -272,35 +273,30 @@ export function CleaningBoardView({
     });
   };
 
-  const rowButton = (row: BoardViewRow, inAttention: boolean) => {
-    const inner = inAttention ? (
-      <>
-        <span className="cbd-room">{roomName(row)}</span>
-        <span className="cbd-main">
-          <b className="cbd-warn">{row.kind === "open" ? copy.boardFilterOpen : <LateText minutes={row.lateMinutes ?? 0} locale={locale as Locale} copy={copy} />}</b>
-          <span>
-            <SubParts
-              text={
-                row.kind === "open"
-                  ? [bName(row.propertyName), row.info].filter(Boolean).join(" · ")
-                  : [bName(row.propertyName), fill(copy.boardPlanned, { name: row.plannedName ?? "", time: timeLabel(row.plannedStartMinutes ?? 0) })].join(" · ")
-              }
-            />
-          </span>
-        </span>
-        <span className={row.kind === "open" ? "cbd-pill" : "cbd-link"}>{row.kind === "open" ? copy.boardAdd : copy.boardView}</span>
-      </>
-    ) : (
+  const rowItem = (row: BoardViewRow) => {
+    const state = stateText(row);
+    // 작은 글(다음 체크인 · 인원)은 담당을 정할 때 필요한 정보라 담당 없는 방에만 붙인다.
+    const sub = row.kind === "open" ? row.info : "";
+    const inner = (
       <>
         <StatusIcon row={row} now={now} />
         <span className="cbd-room">{roomName(row)}</span>
-        <span className={`cbd-who is-${row.kind}`}>{whoText(row)}</span>
-        <span className={`cbd-st is-${row.kind}`}>{stateText(row)}</span>
+        <span className="cbd-cell">
+          <span className={`cbd-who is-${row.kind}${row.people.length > 1 ? " is-many" : ""}`}>
+            {row.people.length > 0 ? <WhoNames names={row.people.map((p) => p.name)} /> : copy.boardFilterOpen}
+          </span>
+          {sub ? (
+            <span className="cbd-info">
+              <SubParts text={sub} />
+            </span>
+          ) : null}
+        </span>
+        {state ? <span className={row.kind === "open" ? "cbd-pill" : `cbd-st is-${row.kind}`}>{state}</span> : null}
       </>
     );
-    const cls = `${inAttention ? "cbd-arow" : "cbd-row"}${isTablet && openKey === row.roomKey ? " is-sel" : ""}`;
+    const cls = `cbd-row${isTablet && openKey === row.roomKey ? " is-sel" : ""}`;
     return row.editable ? (
-      <button key={row.roomKey} type="button" className={cls} onClick={() => open(row)} aria-label={`${fullName(row)} · ${whoText(row)} · ${stateText(row)}`}>
+      <button key={row.roomKey} type="button" className={cls} onClick={() => open(row)} aria-label={[fullName(row), whoText(row), state, sub].filter(Boolean).join(" · ")}>
         {inner}
       </button>
     ) : (
@@ -356,7 +352,7 @@ export function CleaningBoardView({
                 {summary.waiting > 0 ? <i className="is-waiting" style={{ flexGrow: summary.waiting }} /> : null}
                 {summary.open > 0 ? <i className="is-open" style={{ flexGrow: summary.open }} /> : null}
               </div>
-              <div className="cbd-filters" data-swipe-back="off" role="group" aria-label={copy.boardFilterLabel}>
+              <div ref={watchMoreToRight} className="cbd-filters" data-swipe-back="off" role="group" aria-label={copy.boardFilterLabel}>
                 {FILTERS.map((f) => (
                   <button
                     key={f}
@@ -376,12 +372,6 @@ export function CleaningBoardView({
               </div>
             </section>
 
-            {attention.length > 0 && filter === "all" ? (
-              <section className="cbd-attn" aria-label={copy.boardAttention}>
-                {attention.map((row) => rowButton(row, true))}
-              </section>
-            ) : null}
-
             {groups.length === 0 ? <p className="cbd-empty is-filter">{copy.boardEmptyFilter}</p> : null}
             <div className="cbd-groups">
               {groups.map((group) => (
@@ -390,7 +380,7 @@ export function CleaningBoardView({
                     <b>{bName(group.propertyName)}</b>
                     <span>{fill(copy.boardProgress, { d: group.done, n: group.total })}</span>
                   </div>
-                  {group.rows.map((row) => rowButton(row, false))}
+                  {group.rows.map((row) => rowItem(row))}
                 </section>
               ))}
             </div>

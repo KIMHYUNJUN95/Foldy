@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoardPerson, BoardRoom } from "@/lib/cleaning-assign/data";
-import { attentionRows, buildCleaningBoard, matchesFilter, orderAssignCandidates } from "@/lib/cleaning-board";
+import { buildCleaningBoard, groupBoardRows, matchesFilter, orderAssignCandidates } from "@/lib/cleaning-board";
 
 function room(roomKey: string, over: Partial<BoardRoom> = {}): BoardRoom {
   return {
@@ -72,7 +72,6 @@ describe("buildCleaningBoard", () => {
     const { rows, summary } = buildCleaningBoard({
       now,
       nowMinutes: 11 * 60 + 20,
-      people: [person("a")],
       rooms: [
         room("checkout"),
         room("checkout-carried", { ...carry, source: "checkout" }),
@@ -87,14 +86,12 @@ describe("buildCleaningBoard", () => {
     });
     expect(rows.map((row) => row.roomKey)).toEqual(["checkout", "checkout-carried", "carry-progress", "carry-done", "extra-done"]);
     expect(summary).toEqual({ done: 2, open: 2, progress: 1, total: 5, waiting: 0 });
-    expect(attentionRows(rows).map((row) => row.roomKey)).toEqual(["checkout", "checkout-carried"]);
   });
 
   it("방마다 상태 하나 — 끝남 · 청소 중(흐른 분) · 담당 없음 · 대기", () => {
     const { rows, summary } = buildCleaningBoard({
       now,
       nowMinutes: 11 * 60 + 20,
-      people: [person("a"), person("b", { startMinutes: 11 * 60 })],
       rooms: [
         room("101", { people: [assigned("a")], status: "done" }),
         room("201", { people: [assigned("a")], status: "progress" }),
@@ -116,7 +113,6 @@ describe("buildCleaningBoard", () => {
     const { rows, summary } = buildCleaningBoard({
       now,
       nowMinutes: 11 * 60 + 20,
-      people: [person("a"), person("b")],
       rooms: [room("601", { people: [assigned("a"), assigned("b")], status: "progress", partial: { done: 1, need: 2 } })],
       sessions: new Map([["601", { completedAt: "2026-10-28T01:42:00Z", startedAt: "2026-10-28T01:10:00Z" }]]),
     });
@@ -125,27 +121,21 @@ describe("buildCleaningBoard", () => {
     expect(summary.done).toBe(0);
   });
 
-  it("출근 30분 지나도록 담당 누구도 시작 안 했으면 늦음, 다른 방을 하는 중이면 늦음 아님", () => {
-    const { rows } = buildCleaningBoard({
+  it("출근 시각이 한참 지나도 시작 전이면 그냥 대기다 — 늦음은 표시하지 않는다(2026-12-15 사용자 결정)", () => {
+    const { rows, summary } = buildCleaningBoard({
       now,
       nowMinutes: 11 * 60 + 20,
-      people: [person("late", { startMinutes: 10 * 60 + 30 }), person("busy", { startMinutes: 9 * 60 })],
-      rooms: [
-        room("302", { people: [assigned("late")] }),
-        room("501", { people: [assigned("busy", true)], status: "progress" }),
-        room("502", { people: [assigned("busy")] }),
-      ],
+      rooms: [room("302", { people: [assigned("a")] })],
       sessions: new Map(),
     });
-    expect(rows[0]).toMatchObject({ kind: "late", lateMinutes: 50, plannedName: "late", plannedStartMinutes: 630 });
-    expect(rows[2].kind).toBe("waiting");
+    expect(rows[0].kind).toBe("waiting");
+    expect(summary.waiting).toBe(1);
   });
 
-  it("오늘이 아니면 늦음 · 흐른 분을 계산하지 않는다", () => {
+  it("오늘이 아니면 흐른 분을 계산하지 않는다", () => {
     const { rows } = buildCleaningBoard({
       now,
       nowMinutes: null,
-      people: [person("a", { startMinutes: 0 })],
       rooms: [room("1", { people: [assigned("a")] }), room("2", { people: [assigned("a")], status: "progress" })],
       sessions: new Map([["2", { completedAt: null, startedAt: "2026-10-28T00:00:00Z" }]]),
     });
@@ -157,7 +147,6 @@ describe("buildCleaningBoard", () => {
     const { rows } = buildCleaningBoard({
       now,
       nowMinutes: 600,
-      people: [],
       rooms: [room("a", { deferredUntil: "2026-10-29" }), room("b", { resolvedHold: true, status: "done" }), room("c", { cancelled: true }), room("d")],
       sessions: new Map(),
     });
@@ -168,7 +157,6 @@ describe("buildCleaningBoard", () => {
     const { rows } = buildCleaningBoard({
       now,
       nowMinutes: 11 * 60 + 20,
-      people: [person("a")],
       rooms: [
         room("live", { cancelled: true, people: [assigned("a", true)] }),
         room("finished", { cancelled: true, people: [assigned("a", true)] }),
@@ -186,7 +174,6 @@ describe("buildCleaningBoard", () => {
     const { rows } = buildCleaningBoard({
       now,
       nowMinutes: 600,
-      people: [],
       rooms: [room("a"), room("b", { status: "progress" }), room("c", { status: "done" })],
       sessions: new Map(),
     });
@@ -194,22 +181,47 @@ describe("buildCleaningBoard", () => {
   });
 });
 
-describe("attentionRows · matchesFilter", () => {
+describe("groupBoardRows · matchesFilter", () => {
   const { rows } = buildCleaningBoard({
     now,
     nowMinutes: 12 * 60,
-    people: [person("x", { startMinutes: 11 * 60 }), person("y", { startMinutes: 10 * 60 })],
-    rooms: [room("w1", { people: [assigned("x")] }), room("o1"), room("w2", { people: [assigned("y")] })],
+    rooms: [
+      room("b1", { propertyName: "바바", people: [assigned("x")] }),
+      room("a1", { people: [assigned("x")], status: "done" }),
+      room("b2", { propertyName: "바바" }),
+      room("a2", { people: [assigned("x", true)], status: "progress" }),
+      room("b3", { propertyName: "바바" }),
+      room("a3", { people: [assigned("y")] }),
+    ],
     sessions: new Map(),
   });
+  const shape = (filter: Parameters<typeof groupBoardRows>[1]) =>
+    groupBoardRows(rows, filter).map((g) => [g.propertyName, g.rows.map((r) => r.roomKey), g.done, g.total]);
 
-  it("담당 없음 먼저, 늦은 방은 많이 늦은 순", () => {
-    expect(attentionRows(rows).map((r) => r.roomKey)).toEqual(["o1", "w2", "w1"]);
+  it("건물은 처음 나온 순서, 안에서는 담당 없는 방 먼저 · 나머지는 원래 순서", () => {
+    expect(shape("all")).toEqual([
+      ["바바", ["b2", "b3", "b1"], 0, 3],
+      ["아라키초A", ["a1", "a2", "a3"], 1, 3],
+    ]);
   });
 
-  it("대기 거르기에는 늦은 방도 들어간다", () => {
-    expect(rows.filter((r) => matchesFilter(r, "waiting")).map((r) => r.roomKey)).toEqual(["w1", "w2"]);
-    expect(rows.filter((r) => matchesFilter(r, "open")).map((r) => r.roomKey)).toEqual(["o1"]);
+  it("거르면 빈 건물은 빠지고, 끝난 수 · 전체 수는 거르기 전 그대로다", () => {
+    expect(shape("open")).toEqual([["바바", ["b2", "b3"], 0, 3]]);
+    expect(shape("waiting")).toEqual([
+      ["바바", ["b1"], 0, 3],
+      ["아라키초A", ["a3"], 1, 3],
+    ]);
+    // 끝난 방이 없는 건물(바바)은 통째로 빠진다.
+    expect(shape("done").map(([name]) => name)).toEqual(["아라키초A"]);
+  });
+
+  it("방이 없으면 빈 목록", () => {
+    expect(groupBoardRows([], "all")).toEqual([]);
+  });
+
+  it("거르기는 상태 하나와 정확히 맞는다", () => {
+    expect(rows.filter((r) => matchesFilter(r, "open")).map((r) => r.roomKey)).toEqual(["b2", "b3"]);
+    expect(rows.filter((r) => matchesFilter(r, "all"))).toHaveLength(6);
   });
 });
 

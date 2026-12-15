@@ -542,18 +542,10 @@ export type CleaningAssignCopy = {
   boardFilterProgress: string;
   boardFilterWaiting: string;
   boardFilterOpen: string;
-  boardAttention: string;
-  boardLate: string; // 1시간 미만 — "{t} 지남"
-  boardLateHours: string; // 1시간 이상 — "시작 예정 {t} 지남"
-  boardLateTag: string; // "{t} 늦음"
-  boardUnitHour: string;
-  boardUnitMin: string;
-  boardPlanned: string;
   boardIn: string;
   boardGuests: string;
   boardNoIn: string;
   boardAdd: string;
-  boardView: string;
   boardMinutes: string;
   boardWaiting: string;
   boardRecords: string;
@@ -1093,18 +1085,10 @@ const ko: CleaningAssignCopy = {
   boardFilterProgress: "청소 중",
   boardFilterWaiting: "대기",
   boardFilterOpen: "담당 없음",
-  boardAttention: "먼저 챙길 방",
-  boardLate: "{t} 지남",
-  boardLateHours: "시작 예정 {t} 지남",
-  boardLateTag: "{t} 늦음",
-  boardUnitHour: "시간",
-  boardUnitMin: "분",
-  boardPlanned: "{name} · {time} 시작 예정",
   boardIn: "들어옴 {time}",
   boardGuests: "{n}명",
   boardNoIn: "오늘 들어오는 손님 없음",
   boardAdd: "넣기",
-  boardView: "보기",
   boardMinutes: "{n}분",
   boardWaiting: "대기",
   boardRecords: "지난 청소 기록",
@@ -1644,18 +1628,10 @@ const ja: CleaningAssignCopy = {
   boardFilterProgress: "清掃中",
   boardFilterWaiting: "待機",
   boardFilterOpen: "担当なし",
-  boardAttention: "先に確認する部屋",
-  boardLate: "{t}経過",
-  boardLateHours: "開始予定から{t}経過",
-  boardLateTag: "{t}遅れ",
-  boardUnitHour: "時間",
-  boardUnitMin: "分",
-  boardPlanned: "{name} · {time} 開始予定",
   boardIn: "チェックイン {time}",
   boardGuests: "{n}名",
   boardNoIn: "本日のチェックインなし",
   boardAdd: "入れる",
-  boardView: "見る",
   boardMinutes: "{n}分",
   boardWaiting: "待機",
   boardRecords: "過去の清掃記録",
@@ -2195,18 +2171,10 @@ const en: CleaningAssignCopy = {
   boardFilterProgress: "Cleaning",
   boardFilterWaiting: "Waiting",
   boardFilterOpen: "Unassigned",
-  boardAttention: "Needs attention",
-  boardLate: "{t} past start time",
-  boardLateHours: "Due to start {t} ago",
-  boardLateTag: "{t} late",
-  boardUnitHour: "h",
-  boardUnitMin: "m",
-  boardPlanned: "{name} · due {time}",
   boardIn: "In {time}",
   boardGuests: "{n} guests",
   boardNoIn: "No check-in today",
   boardAdd: "Assign",
-  boardView: "View",
   boardMinutes: "{n} min",
   boardWaiting: "Waiting",
   boardRecords: "Past cleaning records",

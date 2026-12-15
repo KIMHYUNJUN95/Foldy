@@ -543,6 +543,8 @@ export type CleaningAssignCopy = {
   boardFilterWaiting: string;
   boardFilterOpen: string;
   boardIn: string;
+  boardCheckinOn: string; // "{date} 체크인" — 현황판 목록 한 줄용이라 짧게
+  boardCheckinToday: string; // "오늘 체크인" — 같은 줄
   boardGuests: string;
   boardNoIn: string;
   boardAdd: string;
@@ -1086,6 +1088,8 @@ const ko: CleaningAssignCopy = {
   boardFilterWaiting: "대기",
   boardFilterOpen: "담당 없음",
   boardIn: "들어옴 {time}",
+  boardCheckinOn: "{date} 체크인",
+  boardCheckinToday: "오늘 체크인",
   boardGuests: "{n}명",
   boardNoIn: "오늘 들어오는 손님 없음",
   boardAdd: "넣기",
@@ -1629,6 +1633,8 @@ const ja: CleaningAssignCopy = {
   boardFilterWaiting: "待機",
   boardFilterOpen: "担当なし",
   boardIn: "チェックイン {time}",
+  boardCheckinOn: "{date} IN",
+  boardCheckinToday: "本日IN",
   boardGuests: "{n}名",
   boardNoIn: "本日のチェックインなし",
   boardAdd: "入れる",
@@ -2172,6 +2178,8 @@ const en: CleaningAssignCopy = {
   boardFilterWaiting: "Waiting",
   boardFilterOpen: "Unassigned",
   boardIn: "In {time}",
+  boardCheckinOn: "In {date}",
+  boardCheckinToday: "In today",
   boardGuests: "{n} guests",
   boardNoIn: "No check-in today",
   boardAdd: "Assign",

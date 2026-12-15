@@ -76,7 +76,8 @@ function watchMoreToRight(el: HTMLElement | null) {
   };
 }
 
-export type BoardViewRow = CleaningBoardRow & { info: string; startedAt: string | null };
+/** `brief` = 목록의 짧은 체크인 글(손님 이름 없음), `info` = 담당 넣기 · 화면 읽기용 전체 글(손님 이름까지). */
+export type BoardViewRow = CleaningBoardRow & { brief: string; info: string; startedAt: string | null };
 export type BoardViewPerson = {
   userId: string;
   name: string;
@@ -276,7 +277,7 @@ export function CleaningBoardView({
   const rowItem = (row: BoardViewRow) => {
     const state = stateText(row);
     // 작은 글(다음 체크인 · 인원)은 담당을 정할 때 필요한 정보라 담당 없는 방에만 붙인다.
-    const sub = row.kind === "open" ? row.info : "";
+    const sub = row.kind === "open" ? row.brief : "";
     const inner = (
       <>
         <StatusIcon row={row} now={now} />
@@ -296,7 +297,7 @@ export function CleaningBoardView({
     );
     const cls = `cbd-row${isTablet && openKey === row.roomKey ? " is-sel" : ""}`;
     return row.editable ? (
-      <button key={row.roomKey} type="button" className={cls} onClick={() => open(row)} aria-label={[fullName(row), whoText(row), state, sub].filter(Boolean).join(" · ")}>
+      <button key={row.roomKey} type="button" className={cls} onClick={() => open(row)} aria-label={[fullName(row), whoText(row), state, row.kind === "open" ? row.info : ""].filter(Boolean).join(" · ")}>
         {inner}
       </button>
     ) : (

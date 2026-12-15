@@ -1,5 +1,5 @@
 import { CleaningBoardView, type BoardViewPerson, type BoardViewRow } from "@/components/mobile/cleaning-board/cleaning-board-view";
-import { checkInText } from "@/components/admin/cleaning-assign/format";
+import { boardCheckInText, checkInText } from "@/components/admin/cleaning-assign/format";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
@@ -66,7 +66,7 @@ export async function CleaningBoardScreen({ session }: { session: AppSession }) 
   const viewRows: BoardViewRow[] = rows.map((row) => {
     const room = roomByKey.get(row.roomKey);
     const started = row.kind === "progress" && !row.partial ? ((sessions.get(row.roomKey) ?? (room ? sessions.get(room.sessionRoomLabel) : undefined))?.startedAt ?? null) : null;
-    return { ...row, info: room ? checkInText(room, copy) : "", startedAt: started };
+    return { ...row, brief: room ? boardCheckInText(room, copy) : "", info: room ? checkInText(room, copy) : "", startedAt: started };
   });
   const people: BoardViewPerson[] = board.people.map((p) => ({
     applied: p.applied,

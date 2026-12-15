@@ -34,12 +34,14 @@ export function weekdayShort(date: string, locale: string): string {
   return new Intl.DateTimeFormat(tag(locale), { timeZone: "UTC", weekday: "short" }).format(utc(date));
 }
 
+type CheckInRoom = { hasTurnover: boolean; arrivingGuests: number | null; arrivingGuestName: string | null; nextCheckInDate: string | null; nextGuests: number | null; nextGuestName: string | null };
+
 /**
  * 방의 체크인 한 줄 — 「오늘 체크인 2명 · 손님 이름」 · 「다음 체크인 10/24 · 3명 · 손님 이름」 · 「체크인 없음」(30일 안에 없음).
  * 하루 보기 · 오늘 내 방이 같이 쓴다.
  */
 export function checkInText(
-  room: { hasTurnover: boolean; arrivingGuests: number | null; arrivingGuestName: string | null; nextCheckInDate: string | null; nextGuests: number | null; nextGuestName: string | null },
+  room: CheckInRoom,
   copy: CleaningAssignCopy,
 ): string {
   if (room.hasTurnover) {
@@ -51,6 +53,17 @@ export function checkInText(
       .join(" · ");
   }
   return copy.noCheckin;
+}
+
+/**
+ * 모바일 현황판 목록의 짧은 체크인 글 — 「오늘 체크인 · 4명」 · 「12/16 체크인 · 4명」. 이름 길이에 따라 줄 높이가 달라지지 않게
+ * 손님 이름은 넣지 않는다(눌러서 여는 담당 넣기에 `checkInText` 로 나온다). 날짜의 빗금 뒤에는 줄바꿈 금지 글자를 둔다.
+ */
+export function boardCheckInText(room: CheckInRoom, copy: CleaningAssignCopy): string {
+  if (!room.hasTurnover && !room.nextCheckInDate) return copy.noCheckin;
+  const when = room.hasTurnover ? copy.boardCheckinToday : fill(copy.boardCheckinOn, { date: shortDate(room.nextCheckInDate!).replace("/", "/\u2060") });
+  const guests = room.hasTurnover ? room.arrivingGuests : room.nextGuests;
+  return guests ? `${when} · ${fill(copy.guestsN, { n: guests })}` : when;
 }
 
 export function agoText(iso: string, now: number, copy: CleaningAssignCopy): string {

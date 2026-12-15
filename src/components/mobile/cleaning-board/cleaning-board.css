@@ -57,9 +57,10 @@ button.cbd-row { cursor: pointer; }
 .cbd-row.is-sel { background: #f2effc; }
 .cbd-ic { width: 22px; height: 22px; flex: none; }
 /* 방 번호는 같은 폭(52px)이라 다음 글자 시작점이 맞는다. 건물 이름이 방 이름인 줄(Okubo A)처럼 길면 45% 까지 늘고, 그보다 길면 줄바꿈. */
-.cbd-room { flex: none; min-width: 52px; max-width: 45%; font-size: 17px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.cbd-room { flex: 0 1 auto; min-width: max(52px, 2.6em); max-width: 45%; font-size: 17px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
 .cbd-room:lang(ko), :lang(ko) .cbd-room { word-break: keep-all; }
-.cbd-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; background: inherit; }
+/* 긴 방 이름 + 큰 글자여도 담당 칸은 80px 를 지킨다(방 이름이 대신 줄바꿈). */
+.cbd-cell { flex: 1; min-width: 80px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; background: inherit; }
 .cbd-who { max-width: 100%; font-size: 15px; line-height: 20px; color: #3c3a46; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cbd-who.is-open { color: #b4520a; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .cbd-who.is-done { color: #6b6878; }

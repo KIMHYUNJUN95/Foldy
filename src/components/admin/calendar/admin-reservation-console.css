@@ -300,7 +300,7 @@
 
 .adm .admcal__grid-wrap {
   overflow: auto;
-  max-height: calc(100vh - 320px);
+  max-height: calc(100vh - 320px - var(--sp-band-offset, 0px));
 }
 
 .adm .admcal__grid {
@@ -1476,7 +1476,7 @@
 .adm .acw-legend i { width: 6px; height: 6px; border-radius: 50%; }
 .adm .acw-legend i.is-block { width: 12px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, rgba(100, 116, 139, .22) 0 3px, rgba(100, 116, 139, .06) 3px 6px); }
 .adm .acw .admcal__grid-card { border: 0; border-radius: 0; box-shadow: none; background: #fff; }
-.adm .acw .admcal__grid-wrap { max-height: calc(100vh - 210px); }
+.adm .acw .admcal__grid-wrap { max-height: calc(100vh - 210px - var(--sp-band-offset, 0px)); }
 .adm .acw .admcal__grid-corner, .adm .acw .admcal__grid-days { background: #fff; border: 0; box-shadow: none; }
 .adm .acw .admcal__grid-corner { color: transparent; }
 .adm .acw .admcal__grid-corner svg { display: none; }

@@ -52,6 +52,10 @@ Foldy 운영자(`session.user.platformOperator`)가 **Foldy 전체**(모든 회�
   모바일 셸 `main.h-dvh` · 대시보드 `.adm .app` 높이 · 당겨서 새로 고침 표시(`[data-ptr-indicator]`) 위치를 같은 값으로(`html[data-sp-band]`, `service-pause.css`).
   화면 맨 위에 붙는 오른쪽 패널(대시보드 공용 `.adm .panel` · 예약 캘린더 `.admcal__panel` · 급여 준비 `.ppr-panel` · 직원 호출 `[data-side-panel]`)도
   띠 아래에서 시작한다(2026-12-14 겹침 고침). 새 오른쪽 패널은 `.adm .panel` 을 쓰거나 `data-side-panel` 을 단다.
+  대시보드 본문 열(`.adm .main`)과 화면 높이를 직접 쓰는 본문 칸(판매 캘린더 가격 수정 열 · 예약 캘린더 격자 · 할 일 · 알림 설정 · 세계 시각)도
+  `- var(--sp-band-offset, 0px)` 로 같이 줄어든다(2026-12-16 — 틀만 줄고 본문은 그대로라 바닥 32px 이 화면 밖으로 밀려 판매 캘린더 아래
+  떠 있는 바가 잘리던 것). 새 대시보드 CSS 에서 `100vh` · `100dvh` 높이를 쓰면 이 값을 빼야 한다 — `service-pause-band-heights.test.ts` 가 막는다.
+  지원 보기 띠(`SupportViewBand`)도 같은 값을 쓰므로 함께 맞는다.
   첫 그림부터 서버가 `<html data-sp-band>` 를 달아(운영자 · 켜짐일 때) 기본 높이로 자리를 잡고, 붙은 뒤 실제 띠 높이로 맞춘다 — 화면이 한 번 밀리지 않는다.
 
 ### 3-3. 운영자 화면 `/ops/service-pause` (`ops-service-pause-console.tsx`)

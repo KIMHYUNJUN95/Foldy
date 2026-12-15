@@ -586,7 +586,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: 100dvh;
+  /* 점검 · 지원 보기 띠가 뜨면 틀(.app)과 같이 줄어든다 — 안 그러면 바닥이 띠 높이만큼 화면 밖으로 밀린다. */
+  height: calc(100dvh - var(--sp-band-offset, 0px));
   background: #ffffff;
 }
 .adm .top {
@@ -2251,7 +2252,7 @@
 .adm .limpact__note--warn .ic { color: var(--danger); }
 
 /* ---- 휴가 콘솔: 팀 캘린더 (TimeTree 방식의 이어지는 다일 막대) ---- */
-.adm .calcard { display:flex; flex-direction:column; padding:16px 20px 20px; min-height:calc(100vh - 248px); }
+.adm .calcard { display:flex; flex-direction:column; padding:16px 20px 20px; min-height:calc(100vh - 248px - var(--sp-band-offset, 0px)); }
 .adm .calcard .card__t { font-size:15px; }
 .adm .calcard__head { display:flex; align-items:center; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
 /* 「승인된 휴가만 보입니다」 — 알약 대신 회색 글자(2026-11-29) */

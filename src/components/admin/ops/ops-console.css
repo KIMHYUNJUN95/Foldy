@@ -1043,7 +1043,7 @@
    */
   position: sticky;
   top: 12px;
-  max-height: calc(100dvh - 62px - 24px);
+  max-height: calc(100dvh - 62px - 24px - var(--sp-band-offset, 0px));
   min-height: 0;
   background: var(--card);
   border: 1px solid var(--line);
@@ -1079,7 +1079,7 @@
  * 선택한 칸 목록(2026-10-01) — 남는 세로 공간을 쓴다. 칸을 고르면 패널이 화면 높이까지 서고(`has-list`),
  * 목록만 안에서 넘긴다 — 바닥 버튼은 제자리. 숫자는 tabular-nums, 인상 = 위험색 · 인하 = 남색(칸 이력 카드와 같은 짝).
  */
-.opsp.has-list { height: calc(100dvh - 62px - 24px); }
+.opsp.has-list { height: calc(100dvh - 62px - 24px - var(--sp-band-offset, 0px)); }
 .opspl {
   flex: 1 1 auto;
   min-height: 140px;

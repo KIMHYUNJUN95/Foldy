@@ -14,11 +14,14 @@ import "server-only";
  * - 내 줄이면 키를 새로 한다(같은 주소로 다시 구독하면 키가 바뀔 수 있음). 사람 한 명(회사 안) 구독은 최근 10개만 남긴다.
  */
 
+import { DEVICE_LABEL_MAX, isDeviceLevelFilter, type DeviceLevelFilter } from "@/lib/notifications/native-settings";
+import { withB1ColumnFallback } from "@/lib/notifications/b1-schema-fallback";
 import { notificationMemberGate } from "@/lib/notifications/session-gate";
 import { PUSH_SUBSCRIPTIONS_PER_USER } from "@/lib/notifications/types";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
+export type { DeviceLevelFilter };
 export type PushDeviceErrorKey = "forbidden" | "invalid" | "failed" | "taken";
 export type PushDeviceResult = { ok: true } | { ok: false; errorKey: PushDeviceErrorKey };
 
@@ -100,12 +103,19 @@ export async function registerPushDevice(
     return { ok: false, errorKey: "failed" };
   }
   if (!data) return { ok: false, errorKey: "taken" };
-  const refreshed = await service
-    .from("push_subscriptions")
-    .update({ p256dh: input.p256dh, auth: input.auth, user_agent: userAgent })
-    .eq("organization_id", organizationId)
-    .eq("user_id", gate.session.user.id)
-    .eq("id", data.id);
+  const refresh = (extra: { last_seen_at?: string }) =>
+    service
+      .from("push_subscriptions")
+      .update({ p256dh: input.p256dh, auth: input.auth, user_agent: userAgent, ...extra })
+      .eq("organization_id", organizationId)
+      .eq("user_id", gate.session.user.id)
+      .eq("id", data.id);
+  // last_seen_at 은 B1 칸 — 마이그레이션 전 배포에서도 기기 등록이 깨지지 않게 칸이 없으면 빼고 한 번 더.
+  const refreshed = await withB1ColumnFallback(
+    "push_register",
+    () => refresh({ last_seen_at: new Date().toISOString() }),
+    () => refresh({}),
+  );
   if (refreshed.error) {
     console.error("[push] subscribe failed", { code: refreshed.error.code ?? "unknown" });
     return { ok: false, errorKey: "failed" };
@@ -165,17 +175,138 @@ export async function unregisterPushDevice(
 export async function readPushDeviceState(
   rawSession: AppSession | null,
   input: { endpoint: string },
-): Promise<{ ok: true; active: boolean } | { ok: false; errorKey: PushDeviceErrorKey }> {
+): Promise<{ ok: true; active: boolean; enabled: boolean } | { ok: false; errorKey: PushDeviceErrorKey }> {
   const gate = notificationMemberGate(rawSession);
   if (!gate.ok) return gate;
   if (!validEndpoint(input?.endpoint)) return { ok: false, errorKey: "invalid" };
+  const service = getSupabaseServiceClient();
+  const organizationId = gate.session.organization.id;
+  const userId = gate.session.user.id;
+  const { data, error } = await withB1ColumnFallback<{ data: { id: string; enabled?: boolean } | null; error: { code?: string } | null }>(
+    "push_device_state",
+    () =>
+      service
+        .from("push_subscriptions")
+        .select("id, enabled")
+        .eq("organization_id", organizationId)
+        .eq("user_id", userId)
+        .eq("endpoint", input.endpoint)
+        .maybeSingle(),
+    () =>
+      service
+        .from("push_subscriptions")
+        .select("id")
+        .eq("organization_id", organizationId)
+        .eq("user_id", userId)
+        .eq("endpoint", input.endpoint)
+        .maybeSingle(),
+  );
+  if (error) return { ok: false, errorKey: "failed" };
+  // active = 이 브라우저 구독이 서버에 있음 · enabled = 「받는 기기」에서 끄지 않음(B1). 있지만 꺼짐이면 active true · enabled false.
+  return { ok: true, active: Boolean(data), enabled: Boolean(data) && data?.enabled !== false };
+}
+
+// ── B1 기기 목록(24b §1-5 · B-10) — 「받는 기기」 화면: 이름 · 켜기/끄기 · 급한 것만 · 지우기 ────────────────
+
+export type PushDeviceSummary = {
+  id: string;
+  label: string | null;
+  userAgent: string | null;
+  enabled: boolean;
+  levelFilter: DeviceLevelFilter;
+  lastSeenAt: string | null;
+  /** 지금 보고 있는 이 브라우저의 구독인가(화면이 넘긴 endpoint 와 같음). */
+  isThisDevice: boolean;
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 내 웹 푸시 기기(이 회사) — 최근 것부터. endpoint 는 돌려주지 않는다(받는 주소 = 비밀에 가까움). */
+export async function listPushDevicesForSession(
+  rawSession: AppSession | null,
+  input: { currentEndpoint?: string | null } = {},
+): Promise<{ ok: true; devices: PushDeviceSummary[] } | { ok: false; errorKey: PushDeviceErrorKey }> {
+  const gate = notificationMemberGate(rawSession);
+  if (!gate.ok) return gate;
   const { data, error } = await getSupabaseServiceClient()
     .from("push_subscriptions")
-    .select("id")
+    .select("id, endpoint, label, user_agent, enabled, level_filter, last_seen_at")
     .eq("organization_id", gate.session.organization.id)
     .eq("user_id", gate.session.user.id)
-    .eq("endpoint", input.endpoint)
-    .maybeSingle();
-  if (error) return { ok: false, errorKey: "failed" };
-  return { ok: true, active: Boolean(data) };
+    .order("updated_at", { ascending: false });
+  if (error) {
+    console.error("[push] device list failed", { code: error.code ?? "unknown" });
+    return { ok: false, errorKey: "failed" };
+  }
+  const current = typeof input?.currentEndpoint === "string" ? input.currentEndpoint : null;
+  return {
+    ok: true,
+    devices: (data ?? []).map((row) => ({
+      id: row.id,
+      label: row.label,
+      userAgent: row.user_agent,
+      enabled: row.enabled,
+      levelFilter: isDeviceLevelFilter(row.level_filter) ? row.level_filter : "all",
+      lastSeenAt: row.last_seen_at,
+      isThisDevice: current !== null && row.endpoint === current,
+    })),
+  };
+}
+
+/** 기기 하나 바꾸기 — 내 줄만. 보낸 칸만(label null = 이름 지우기, levelFilter null = 모두 받기). */
+export async function updatePushDeviceForSession(
+  rawSession: AppSession | null,
+  input: { deviceId: string; enabled?: boolean; label?: string | null; levelFilter?: DeviceLevelFilter | null },
+): Promise<PushDeviceResult | { ok: false; errorKey: "not_found" }> {
+  const gate = notificationMemberGate(rawSession);
+  if (!gate.ok) return gate;
+  if (typeof input?.deviceId !== "string" || !UUID_RE.test(input.deviceId)) return { ok: false, errorKey: "invalid" };
+  if (input.enabled !== undefined && typeof input.enabled !== "boolean") return { ok: false, errorKey: "invalid" };
+  if (input.levelFilter != null && !isDeviceLevelFilter(input.levelFilter)) return { ok: false, errorKey: "invalid" };
+  let label: string | null | undefined = undefined;
+  if (input.label !== undefined) {
+    if (input.label !== null && typeof input.label !== "string") return { ok: false, errorKey: "invalid" };
+    label = input.label?.trim() || null;
+    if (label && label.length > DEVICE_LABEL_MAX) return { ok: false, errorKey: "invalid" };
+  }
+  const fields = {
+    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+    ...(label !== undefined ? { label } : {}),
+    ...(input.levelFilter !== undefined ? { level_filter: input.levelFilter === "all" ? null : input.levelFilter } : {}),
+  };
+  if (Object.keys(fields).length === 0) return { ok: false, errorKey: "invalid" };
+  const { data, error } = await getSupabaseServiceClient()
+    .from("push_subscriptions")
+    .update(fields)
+    .eq("organization_id", gate.session.organization.id)
+    .eq("user_id", gate.session.user.id)
+    .eq("id", input.deviceId)
+    .select("id");
+  if (error) {
+    console.error("[push] device update failed", { code: error.code ?? "unknown" });
+    return { ok: false, errorKey: "failed" };
+  }
+  if (!data || data.length === 0) return { ok: false, errorKey: "not_found" };
+  return { ok: true };
+}
+
+/** 목록에서 기기 지우기(다른 기기 포함 — 내 줄만). 이 브라우저 줄이면 화면이 구독도 끊는다. */
+export async function removePushDeviceByIdForSession(
+  rawSession: AppSession | null,
+  input: { deviceId: string },
+): Promise<PushDeviceResult> {
+  const gate = notificationMemberGate(rawSession);
+  if (!gate.ok) return gate;
+  if (typeof input?.deviceId !== "string" || !UUID_RE.test(input.deviceId)) return { ok: false, errorKey: "invalid" };
+  const { error } = await getSupabaseServiceClient()
+    .from("push_subscriptions")
+    .delete()
+    .eq("organization_id", gate.session.organization.id)
+    .eq("user_id", gate.session.user.id)
+    .eq("id", input.deviceId);
+  if (error) {
+    console.error("[push] device remove failed", { code: error.code ?? "unknown" });
+    return { ok: false, errorKey: "failed" };
+  }
+  return { ok: true };
 }

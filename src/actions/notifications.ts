@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import type { FollowTarget } from "@/lib/notifications/catalog";
 import {
   deleteNotificationsForSession,
+  getNotificationBadgeForSession,
   getNotificationFollowIdForSession,
   getNotificationIncidentForSession,
   markAllNotificationsReadForSession,
@@ -64,4 +65,9 @@ export async function getNotificationIncident(incidentId: string) {
 /** N4 「따라가기」 되돌리기용 — 방금 따라가기 한 줄의 id. `followNotificationTarget` 은 id 를 돌려주지 않는다. */
 export async function getNotificationFollowId(input: { targetType: FollowTarget; targetId: string }) {
   return getNotificationFollowIdForSession(await getCurrentAppSession(), input);
+}
+
+/** B1 앱 아이콘 숫자 — 안 읽은 수 + 내 「앱 아이콘 숫자」 켬 여부(읽음 · 지우기 · 실시간 갱신 뒤 화면이 setAppBadge 에 쓴다). */
+export async function getNotificationBadge() {
+  return getNotificationBadgeForSession(await getCurrentAppSession(), getSupabaseServerClient);
 }

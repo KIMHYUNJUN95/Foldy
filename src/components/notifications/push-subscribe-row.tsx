@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { getPushSubscriptionState, removePushSubscription, savePushSubscription } from "@/actions/push-subscriptions";
-import { isNativeApp } from "@/lib/native-app";
+import { VAPID_PUBLIC_KEY, keyBytes, registration, subscriptionInput } from "./web-push-client";
 
 export type PushRowCopy = {
   pushOff: string;
@@ -46,32 +46,6 @@ function introDismissed(): boolean {
 }
 
 type State = "hidden" | "off" | "on" | "denied";
-
-const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
-
-function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
-  const pad = "=".repeat((4 - (base64url.length % 4)) % 4);
-  const raw = atob((base64url + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  const out = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
-function subscriptionInput(sub: PushSubscription) {
-  const json = sub.toJSON();
-  return {
-    endpoint: sub.endpoint,
-    p256dh: json.keys?.p256dh ?? "",
-    auth: json.keys?.auth ?? "",
-    userAgent: navigator.userAgent,
-  };
-}
-
-async function registration(): Promise<ServiceWorkerRegistration | null> {
-  if (!VAPID_PUBLIC_KEY || isNativeApp()) return null;
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return null;
-  return (await navigator.serviceWorker.getRegistration()) ?? null;
-}
 
 export function PushSubscribeRow({
   copy,

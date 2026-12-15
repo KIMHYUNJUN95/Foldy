@@ -10,10 +10,14 @@
 import { tierCan, type OrgTier } from "@/config/capabilities";
 import type { FeatureKey } from "@/config/features";
 import {
+  LOWERABLE_OS_LEVELS,
   NOTIFICATION_CATALOG,
   catalogEntry,
+  effectiveOsLevel,
+  osLevelRank,
   type NotificationCatalogEntry,
   type NotificationChannel,
+  type NotificationOsLevel,
 } from "@/lib/notifications/catalog";
 import { orgDigestAllowed, type DeliveryStyle } from "@/lib/notifications/recipients";
 
@@ -100,6 +104,7 @@ export type OrgEventRow = {
   escalation_minutes?: number | null;
   escalation_minutes_final?: number | null;
   reference_time?: string | null;
+  os_level?: string | null;
 };
 
 export function recommendedUrgency(entry: NotificationCatalogEntry): OrgUrgency {
@@ -143,6 +148,7 @@ export function orgRowChanged(entry: NotificationCatalogEntry, row: OrgEventRow 
   if (row.escalation_minutes_final != null && row.escalation_minutes_final !== (entry.urgent?.escalationMinutesFinal ?? entry.urgent?.escalationMinutes))
     return true;
   if (row.reference_time != null && row.reference_time.slice(0, 5) !== DEFAULT_REFERENCE_TIMES[entry.key]) return true;
+  if (effectiveOsLevel(entry, row.os_level) !== entry.osLevel) return true;
   return false;
 }
 
@@ -263,6 +269,10 @@ export type CompanyEventView = {
   escalation: { first: number; final: number; defaultFirst: number; defaultFinal: number } | null;
   referenceTime: string | null;
   defaultReferenceTime: string | null;
+  /** B1 휴대폰 알림 단계(24b §1-1) — 지금 값 · 추천 · 고를 수 있는 낮은 단계들(추천 아래만). */
+  osLevel: NotificationOsLevel;
+  recommendedOsLevel: NotificationOsLevel;
+  lowerOsLevels: NotificationOsLevel[];
   who: WhoSummary;
   changed: boolean;
 };
@@ -272,6 +282,9 @@ export type CompanyWideView = {
   workDayStart: string | null;
   workDayEnd: string | null;
   morningSummaryTime: string;
+  /** B1 잠금 화면 미리보기 회사 기본 + 잠금(24b §1-3). */
+  previewLevel: "title_only" | "safe" | "full";
+  previewLocked: boolean;
   changed: boolean;
 };
 
@@ -316,6 +329,9 @@ export function companyEventView(
       : null,
     referenceTime: row?.reference_time ? row.reference_time.slice(0, 5) : (DEFAULT_REFERENCE_TIMES[entry.key] ?? null),
     defaultReferenceTime: DEFAULT_REFERENCE_TIMES[entry.key] ?? null,
+    osLevel: effectiveOsLevel(entry, row?.os_level),
+    recommendedOsLevel: entry.osLevel,
+    lowerOsLevels: LOWERABLE_OS_LEVELS.filter((level) => osLevelRank(level) < osLevelRank(entry.osLevel)),
     who: whoSummary(entry, memberTiers),
     changed: orgRowChanged(entry, row),
   };

@@ -8,6 +8,9 @@ import { saveNotificationCompanySettings, type CompanyEventPatch, type CompanyWi
 import { SegmentedControl } from "@/components/shared/segmented-control";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
+import { alertLevelOptions, companyPreviewUi, osLevelPatch } from "@/lib/notifications/b1-screen";
+import type { NotificationOsLevel } from "@/lib/notifications/catalog";
+import type { PreviewLevel } from "@/lib/notifications/native-settings";
 import { MAX_ESCALATION_MINUTES, SETTING_GROUPS, type CompanyEventView, type CompanySettingsView, type CompanyWideView, type OrgUrgency, type SettingGroup } from "@/lib/notifications/settings-model";
 
 import { NsConfirm, NsSwitch, NsTimeField, TIME_RE, errorText, fill, useAfterPending, type NsCopy } from "./ns-shared";
@@ -16,7 +19,7 @@ import { eventName } from "./personal-settings";
 type ShowToast = (text: string, opts?: { tone?: "ok" | "error"; undo?: () => void }) => void;
 type Panel = SettingGroup | "wide";
 
-type EventDraft = { urgency?: OrgUrgency; locked?: boolean; first?: string; final?: string; referenceTime?: string };
+type EventDraft = { urgency?: OrgUrgency; locked?: boolean; first?: string; final?: string; referenceTime?: string; osLevel?: NotificationOsLevel };
 type WideDraft = { offHoursUrgent?: "digest" | "push"; workDayStart?: string; workDayEnd?: string; morningSummaryTime?: string };
 
 const DEFAULT_WORK_START = "09:00";
@@ -39,6 +42,7 @@ function eventValues(view: CompanyEventView, draft: EventDraft | undefined) {
     first: draft?.first ?? String(view.escalation?.first ?? ""),
     final: draft?.final ?? String(view.escalation?.final ?? ""),
     referenceTime: draft?.referenceTime ?? view.referenceTime ?? view.defaultReferenceTime ?? "",
+    osLevel: draft?.osLevel ?? view.osLevel,
   };
 }
 
@@ -54,6 +58,12 @@ function eventPatch(view: CompanyEventView, draft: EventDraft | undefined, canCh
   }
   if (v.urgency !== view.urgency) {
     patch.urgency = v.urgency;
+    changed = true;
+  }
+  // 「울림」(B1 결정 ⑥) — 추천과 같으면 null(추천 따라가기). 추천보다 높이기는 화면이 막고 서버도 invalid.
+  const os = osLevelPatch(view.osLevel, view.recommendedOsLevel, v.osLevel);
+  if (os !== undefined) {
+    patch.osLevel = os;
     changed = true;
   }
   if (view.escalation && v.urgency === "urgent") {
@@ -217,6 +227,29 @@ export function CompanySettings({
     run({ reset: [key] });
   };
 
+  // 잠금 화면 미리보기(B1 결정 ⑦) — 바로 저장(편집 묶음과 따로). 잠겼으면 어드민만 값을 바꾸고, 잠그기는 어드민만 — 서버가 다시 막는다(forbidden).
+  const [preview, setPreview] = useState({ level: view.wide.previewLevel as PreviewLevel, locked: view.wide.previewLocked });
+  const previewUi = companyPreviewUi({ locked: preview.locked, isAdmin: view.canChangeLock });
+  const savePreview = (next: { level: PreviewLevel; locked: boolean }) => {
+    if (pending) return;
+    const previous = preview;
+    setPreview(next);
+    const wide: CompanyWidePatch =
+      next.locked !== previous.locked ? { previewLocked: next.locked } : { previewLevel: next.level === "safe" ? null : next.level };
+    startTransition(async () => {
+      const result = await saveNotificationCompanySettings({ wide });
+      if (!result.ok) {
+        setPreview(previous);
+        haptic("error");
+        showToast(errorText(copy, result), { tone: "error" });
+        return;
+      }
+      haptic("success");
+      showToast(copy.saved);
+      router.refresh();
+    });
+  };
+
   const setDraft = (key: string, patch: EventDraft) => setDrafts((d) => ({ ...d, [key]: { ...d[key], ...patch } }));
 
   const editor = (target: Panel) =>
@@ -285,6 +318,16 @@ export function CompanySettings({
         </button>
       </div>
       {view.hiddenOptional ? <p className="ns-hint">{copy.hiddenOptional}</p> : null}
+
+      <CompanyPreviewBlock
+        copy={copy}
+        isAdmin={view.canChangeLock}
+        level={preview.level}
+        locked={preview.locked}
+        onChange={savePreview}
+        pending={pending}
+        ui={previewUi}
+      />
     </section>
   );
 
@@ -473,8 +516,11 @@ function EventEditor({
           </button>
         ) : null}
       </div>
+      <span className="ns-sublabel" id={`${id}-r`}>
+        {copy.b1.receiveTitle}
+      </span>
       <SegmentedControl<OrgUrgency>
-        aria-labelledby={`${id}-n`}
+        aria-labelledby={`${id}-n ${id}-r`}
         fullWidth
         onChange={(urgency) => onChange({ urgency })}
         options={[
@@ -488,6 +534,28 @@ function EventEditor({
       <p className="ns-event__who">
         {copy.urgencies[v.urgency].desc} · {whoText(copy, view)}
         {!v.digestAllowed && v.urgency !== "urgent" ? ` · ${copy.digestBlocked}` : ""}
+      </p>
+
+      <span className="ns-sublabel" id={`${id}-a`}>
+        {copy.b1.alertTitle}
+      </span>
+      <SegmentedControl<NotificationOsLevel>
+        aria-describedby={`${id}-ah`}
+        aria-labelledby={`${id}-n ${id}-a`}
+        fullWidth
+        onChange={(osLevel) => onChange({ osLevel })}
+        options={alertLevelOptions(view.recommendedOsLevel, view.lowerOsLevels).map((o) => ({
+          value: o.value,
+          label: copy.b1.osLevels[o.value].label,
+          disabled: o.disabled,
+        }))}
+        size="sm"
+        value={v.osLevel}
+      />
+      <p className="ns-event__who" id={`${id}-ah`}>
+        {copy.b1.osLevels[v.osLevel].desc}
+        {v.osLevel === view.recommendedOsLevel ? ` · ${copy.recommended}` : ""}
+        {view.recommendedOsLevel !== "urgent" || view.lowerOsLevels.length ? ` · ${copy.b1.osLevelHint}` : ""}
       </p>
 
       {view.escalation && v.urgency === "urgent" ? (
@@ -617,6 +685,62 @@ function WideEditor({
           variant={variant}
         />
       </div>
+    </div>
+  );
+}
+
+/** 회사 「알림 미리 보기」 — 단계 셋 + 「모두에게 고정」(어드민만). 매니저는 잠겼으면 값도 못 바꾼다(결정 ⑦). */
+function CompanyPreviewBlock({
+  copy,
+  level,
+  locked,
+  isAdmin,
+  ui,
+  pending,
+  onChange,
+}: {
+  copy: NsCopy;
+  level: PreviewLevel;
+  locked: boolean;
+  isAdmin: boolean;
+  ui: { canEditLevel: boolean; canToggleLock: boolean };
+  pending: boolean;
+  onChange: (next: { level: PreviewLevel; locked: boolean }) => void;
+}) {
+  const id = useId();
+  const b1 = copy.b1;
+  return (
+    <div className="ns-block" id="ns-sec-company-preview">
+      <h3 id={`${id}-t`}>{b1.companyPreviewTitle}</h3>
+      <p className="ns-hint" id={`${id}-h`}>
+        {b1.companyPreviewHint}
+      </p>
+      <SegmentedControl<PreviewLevel>
+        aria-describedby={!ui.canEditLevel ? `${id}-lk` : `${id}-h`}
+        aria-labelledby={`${id}-t`}
+        fullWidth
+        onChange={(next) => onChange({ level: next, locked })}
+        options={(["title_only", "safe", "full"] as const).map((value) => ({
+          value,
+          label: b1.previewLevels[value].label,
+          disabled: !ui.canEditLevel || pending,
+        }))}
+        size="sm"
+        value={level}
+      />
+      <p className="ns-event__who">{b1.previewLevels[level].desc}</p>
+      <NsSwitch
+        checked={locked}
+        disabled={!ui.canToggleLock || pending}
+        hint={isAdmin ? b1.companyPreviewLockHint : copy.lockReadonly}
+        label={b1.companyPreviewLock}
+        onChange={(next) => onChange({ level, locked: next })}
+      />
+      {!ui.canEditLevel ? (
+        <p className="ns-hint" id={`${id}-lk`}>
+          {b1.companyPreviewLockedManager}
+        </p>
+      ) : null}
     </div>
   );
 }

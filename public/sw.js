@@ -213,6 +213,39 @@ function samePushPath(raw) {
   }
 }
 
+// B1(docs/planning/24b §1 · §3): 단계(level)별로 울림을 바꾼다 — quiet = 소리 · 진동 없이(silent), urgent = 누를 때까지 남김
+// (requireInteraction — Chrome · Edge 데스크톱만, Safari · Firefox 는 무시). 버튼(actions)은 Chrome · Edge(데스크톱 · Android)만 보인다.
+// 브라우저마다 다른 것은 기능 확인으로만 고른다(지원 안 하면 그 칸을 빼고 보인다).
+const PUSH_LEVELS = ["urgent", "immediate", "normal", "quiet"];
+const PUSH_ACTIONS = ["ack", "open", "read"];
+
+function supportsNotificationActions() {
+  return typeof Notification !== "undefined" && "actions" in Notification.prototype;
+}
+
+function maxNotificationActions() {
+  const max = typeof Notification !== "undefined" && typeof Notification.maxActions === "number" ? Notification.maxActions : 2;
+  return Math.max(0, Math.min(max, 2));
+}
+
+// 앱 아이콘 숫자 — 설치한 PWA(iOS 16.4+ 홈 화면 · 데스크톱 Chrome · Edge 설치 앱)만. 숫자가 아니면 건드리지 않는다.
+async function applyAppBadge(count) {
+  if (typeof count !== "number" || !Number.isFinite(count)) return;
+  const nav = self.navigator;
+  try {
+    if (count > 0 && typeof nav.setAppBadge === "function") await nav.setAppBadge(Math.floor(count));
+    else if (count <= 0 && typeof nav.clearAppBadge === "function") await nav.clearAppBadge();
+  } catch {
+    /* 권한 · 지원 없음 — 무시 */
+  }
+}
+
+// 열린 Foldy 탭에 알린다 — 탭 제목 숫자 · 파비콘 점 · 대시보드 소리는 화면 쪽이 이 메시지로 바꾼다.
+async function tellWindows(message) {
+  const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: false });
+  for (const win of wins) win.postMessage(message);
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -223,26 +256,77 @@ self.addEventListener("push", (event) => {
   const title = typeof data.title === "string" && data.title ? data.title : "Foldy";
   // 빈 tag 에 renotify 를 주면 Chrome 이 알림을 띄우지 않는다 — tag 가 있을 때만 같이.
   const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
-  // badge 는 단색 그림이어야 한다(컬러 아이콘이면 Android 상태 표시줄에 흰 사각형) — 단색 파일이 생기기 전까지 넣지 않는다.
+  const level = PUSH_LEVELS.includes(data.level) ? data.level : "immediate"; // 서버 pushLevelFor 와 같은 기본값
+  const options = {
+    body: typeof data.body === "string" ? data.body : "",
+    tag,
+    renotify: Boolean(tag) && level !== "quiet",
+    silent: level === "quiet",
+    requireInteraction: level === "urgent",
+    icon: OFFLINE_ICON,
+    data: {
+      url: samePushPath(data.url),
+      notificationId: typeof data.notificationId === "string" ? data.notificationId : null,
+      incidentKey: typeof data.incidentKey === "string" ? data.incidentKey : null,
+    },
+  };
+  if (supportsNotificationActions() && Array.isArray(data.actions)) {
+    const actions = data.actions
+      .filter((a) => a && PUSH_ACTIONS.includes(a.action) && typeof a.title === "string" && a.title)
+      .slice(0, maxNotificationActions())
+      .map((a) => ({ action: a.action, title: a.title }));
+    if (actions.length > 0) options.actions = actions;
+  }
+  // badge(옵션)는 단색 그림이어야 한다(컬러 아이콘이면 Android 상태 표시줄에 흰 사각형) — 단색 파일이 생기기 전까지 넣지 않는다.
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: typeof data.body === "string" ? data.body : "",
-      tag,
-      renotify: Boolean(tag),
-      icon: OFFLINE_ICON,
-      data: { url: samePushPath(data.url) },
-    }),
+    Promise.all([
+      self.registration.showNotification(title, options),
+      applyAppBadge(data.badge),
+      tellWindows({ type: "foldy-push", level, badge: typeof data.badge === "number" ? data.badge : null }).catch(() => {}),
+    ]),
   );
 });
+
+// 버튼 「확인」 · 「읽음」 — 창을 열지 않고 같은 출처 POST(로그인 쿠키가 같이 간다: SW fetch 기본 credentials = same-origin).
+// 서버는 Origin · Sec-Fetch-Site 를 보고 다른 사이트 요청을 막는다(`src/app/api/notifications/action/route.ts`).
+// 「확인」이 실패하면(로그아웃 · 이미 확인됨이 아닌 오류) 그 화면을 연다 — 사람이 직접 확인하게.
+async function postNotificationAction(body) {
+  try {
+    const res = await fetch("/api/notifications/action", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (json && typeof json.badge === "number") {
+      await applyAppBadge(json.badge);
+      await tellWindows({ type: "foldy-badge", badge: json.badge }).catch(() => {});
+    }
+    return res.ok && json && json.ok === true;
+  } catch {
+    return false;
+  }
+}
 
 // 누르면 같은 출처의 그 주소로 — 이 SW 가 다스리는 Foldy 창(앞에 있는 창 → 보이는 창 → 아무 창 순)을 앞으로 가져와 옮긴다.
 // 다스리는 창이 없거나 옮기기가 안 되면 새 창.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const path = samePushPath(event.notification.data && event.notification.data.url);
+  const data = event.notification.data || {};
+  const path = samePushPath(data.url);
   const target = new URL(path, self.location.origin).href;
   event.waitUntil(
     (async () => {
+      // 「읽음」 · 「확인」이 실패하면(로그아웃 · 네트워크) 그 화면을 연다 — 누른 일이 조용히 사라지지 않게.
+      if (event.action === "read" && data.notificationId) {
+        const ok = await postNotificationAction({ action: "read", notificationId: data.notificationId });
+        if (ok) return;
+      }
+      if (event.action === "ack" && data.incidentKey) {
+        const ok = await postNotificationAction({ action: "ack", incidentKey: data.incidentKey });
+        if (ok) return;
+      }
       const wins = await self.clients.matchAll({ type: "window" });
       const pick =
         wins.find((w) => w.focused) || wins.find((w) => w.visibilityState === "visible") || wins[0] || null;

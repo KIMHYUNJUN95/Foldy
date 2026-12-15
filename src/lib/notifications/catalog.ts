@@ -51,7 +51,45 @@ export type NotificationCatalogEntry = {
   /** P4 — 회사가 같은 소식의 Slack 채널을 연결했으면 푸시 기본 끔(0-I 뒤 적용). */
   slackOverlap?: boolean;
   legacyType: LegacyNotificationType | null;
+  /** B1 울림 단계(24b §2) — 기본은 ★ 급함이면 urgent, 아니면 순위로(1 = immediate · 2 = normal · 3 = quiet). 회사는 내리기만. */
+  osLevel: NotificationOsLevel;
+  /** B1 알림 버튼(24b §1-6 · B-9) — 설정 아님, 카탈로그 고정. */
+  actions: readonly NotificationAction[];
 };
+
+/** 24b §2-1 — 높은 것부터. 웹: urgent = requireInteraction · renotify, quiet = silent. RN: iOS 끼어들기 · Android 채널. */
+export type NotificationOsLevel = "urgent" | "immediate" | "normal" | "quiet";
+export const NOTIFICATION_OS_LEVELS: readonly NotificationOsLevel[] = ["urgent", "immediate", "normal", "quiet"];
+/** 회사가 고를 수 있는 값(DB 체크와 같음) — urgent 는 「내린 값」이 될 수 없다. */
+export const LOWERABLE_OS_LEVELS: readonly NotificationOsLevel[] = ["immediate", "normal", "quiet"];
+
+export type NotificationAction = "ack" | "open" | "read";
+
+/** 클수록 높은 단계(urgent 3 … quiet 0). */
+export function osLevelRank(level: NotificationOsLevel): number {
+  return 3 - NOTIFICATION_OS_LEVELS.indexOf(level);
+}
+
+export function isNotificationOsLevel(value: unknown): value is NotificationOsLevel {
+  return typeof value === "string" && (NOTIFICATION_OS_LEVELS as readonly string[]).includes(value);
+}
+
+/** 회사 값은 카탈로그보다 낮을 때만 쓴다(B-3 내리기만) — 같거나 높거나 모르는 값이면 카탈로그 그대로. */
+export function effectiveOsLevel(entry: Pick<NotificationCatalogEntry, "osLevel">, orgLevel: string | null | undefined): NotificationOsLevel {
+  if (isNotificationOsLevel(orgLevel) && osLevelRank(orgLevel) < osLevelRank(entry.osLevel)) return orgLevel;
+  return entry.osLevel;
+}
+
+/** 단계를 내리면 버튼도 그 단계 기본으로(급함에서 내린 사건에 「확인」은 남기지 않는다 — 넘기기는 그대로 돈다). */
+export function actionsForLevel(entry: NotificationCatalogEntry, level: NotificationOsLevel): readonly NotificationAction[] {
+  return level === entry.osLevel ? entry.actions : defaultActions(level);
+}
+
+function defaultActions(level: NotificationOsLevel): readonly NotificationAction[] {
+  if (level === "urgent") return ["ack"]; // 결정 B1-①: 「열기」는 알림 누르기로 — 버튼은 「확인」 하나
+  if (level === "normal") return ["read"];
+  return [];
+}
 
 /** 문서 57 §민감 기능 — 받는 사람도 이 키가 있어야 하고, 푸시 · 잠금 화면 글자도 이 기준. */
 export const SENSITIVE_CAPABILITIES: readonly Capability[] = [
@@ -72,36 +110,25 @@ const cap = (anyOf: readonly Capability[], allOf?: readonly Capability[]): Recip
 const subjectAnd = (anyOf: readonly Capability[]): RecipientSpec => ({ kind: "subject_and_capability", anyOf });
 const SUBJECT: RecipientSpec = { kind: "subject" };
 
-const p1 = (key: string, recipients: RecipientSpec, extra: Partial<NotificationCatalogEntry> = {}): NotificationCatalogEntry => ({
-  key,
-  priority: 1,
-  recipients,
-  defaultChannels: PUSH,
-  legacyType: null,
-  ...extra,
-});
-const p2 = (key: string, recipients: RecipientSpec, extra: Partial<NotificationCatalogEntry> = {}): NotificationCatalogEntry => ({
-  key,
-  priority: 2,
-  recipients,
-  defaultChannels: IN_APP,
-  legacyType: null,
-  ...extra,
-});
+type EntryDraft = Omit<NotificationCatalogEntry, "osLevel" | "actions"> & Partial<Pick<NotificationCatalogEntry, "osLevel" | "actions">>;
+
+function withNativeDefaults(draft: EntryDraft): NotificationCatalogEntry {
+  const osLevel: NotificationOsLevel =
+    draft.osLevel ?? (draft.urgent ? "urgent" : draft.priority === 1 ? "immediate" : draft.priority === 2 ? "normal" : "quiet");
+  return { ...draft, osLevel, actions: draft.actions ?? defaultActions(osLevel) };
+}
+
+const p1 = (key: string, recipients: RecipientSpec, extra: Partial<NotificationCatalogEntry> = {}): NotificationCatalogEntry =>
+  withNativeDefaults({ key, priority: 1, recipients, defaultChannels: PUSH, legacyType: null, ...extra });
+const p2 = (key: string, recipients: RecipientSpec, extra: Partial<NotificationCatalogEntry> = {}): NotificationCatalogEntry =>
+  withNativeDefaults({ key, priority: 2, recipients, defaultChannels: IN_APP, legacyType: null, ...extra });
 const p3 = (
   key: string,
   recipients: RecipientSpec,
   follow: NotificationCatalogEntry["follow"],
   extra: Partial<NotificationCatalogEntry> = {},
-): NotificationCatalogEntry => ({
-  key,
-  priority: 3,
-  recipients,
-  defaultChannels: IN_APP,
-  follow,
-  legacyType: null,
-  ...extra,
-});
+): NotificationCatalogEntry =>
+  withNativeDefaults({ key, priority: 3, recipients, defaultChannels: IN_APP, follow, legacyType: null, ...extra });
 
 const RESERVATION_CAPS: readonly Capability[] = ["cleaning.assign", "ops_calendar.write"];
 
@@ -110,7 +137,7 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p1("checkin.staff_call", cap(["checkin.call"]), { locked: true, urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_call" }),
   p1("checkin.staff_check", cap(["checkin.call"]), { urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_check" }),
   p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"])),
-  p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), { onDutyPushOnly: true }),
+  p1("guest_message.new", cap(["guest_messages.reply"], ["guest_messages.view"]), { onDutyPushOnly: true, actions: ["open"] }),
   p1("guest_message.stalled", cap(["guest_messages.reply"], ["guest_messages.view"]), { urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 } }),
   p1("guest_message.ai_handoff", cap(["guest_messages.reply"], ["guest_messages.view"]), {
     urgent: { escalationMinutes: 5, escalationMinutesFinal: 10 },

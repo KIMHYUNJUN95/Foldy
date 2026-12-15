@@ -12,9 +12,15 @@ import type { OrgTier } from "@/config/capabilities";
 import type { Database } from "@/types/database";
 import { readOrgLocale } from "@/lib/org-locale";
 import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
-import type { NotificationCatalogEntry, NotificationChannel } from "@/lib/notifications/catalog";
+import {
+  effectiveOsLevel,
+  type NotificationCatalogEntry,
+  type NotificationChannel,
+  type NotificationOsLevel,
+} from "@/lib/notifications/catalog";
 import { minutesOfDayIn, timeToMinutes } from "@/lib/notifications/org-time";
-import { isDeliveryStyle } from "@/lib/notifications/recipients";
+import { withB1ColumnFallback } from "@/lib/notifications/b1-schema-fallback";
+import { deviceAcceptsLevel, isDeliveryStyle } from "@/lib/notifications/recipients";
 import type {
   EventPreference,
   GlobalPreference,
@@ -27,11 +33,11 @@ type Service = SupabaseClient<Database>;
 
 type OrgSettingRow = Pick<
   Database["public"]["Tables"]["notification_org_settings"]["Row"],
-  "event_key" | "enabled" | "locked" | "channels" | "escalation_minutes" | "escalation_minutes_final" | "digest" | "reference_time" | "off_hours_urgent" | "work_day_start" | "work_day_end"
+  "event_key" | "enabled" | "locked" | "channels" | "escalation_minutes" | "escalation_minutes_final" | "digest" | "reference_time" | "off_hours_urgent" | "work_day_start" | "work_day_end" | "os_level"
 >;
 type PreferenceRow = Pick<
   Database["public"]["Tables"]["notification_preferences"]["Row"],
-  "user_id" | "event_key" | "mode" | "push" | "quiet_start" | "quiet_end" | "push_outside_duty" | "delivery_style"
+  "user_id" | "event_key" | "mode" | "push" | "quiet_start" | "quiet_end" | "push_outside_duty" | "delivery_style" | "muted_until"
 >;
 
 export type RecipientRows = {
@@ -40,9 +46,11 @@ export type RecipientRows = {
   preferences: readonly PreferenceRow[];
   scopes: readonly { user_id: string; building_id: string }[];
   clockedInUserIds: readonly string[];
-  /** 웹 푸시 구독 · Expo 기기 토큰이 있는 사람. */
+  /** 웹 푸시 구독 · Expo 기기 토큰이 있는 사람(B1: 켜진 기기 · 이 사건 단계를 받는 기기만). */
   pushUserIds: readonly string[];
   nowMinutes: number;
+  /** epoch ms — 잠깐 끄기 비교. */
+  nowMs?: number;
 };
 
 const CHANNELS: readonly NotificationChannel[] = ["in_app", "push", "slack"];
@@ -69,6 +77,7 @@ export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: 
         escalationMinutes: eventRow.escalation_minutes,
         escalationMinutesFinal: eventRow.escalation_minutes_final,
         digest: eventRow.digest,
+        osLevel: eventRow.os_level,
       }
     : undefined;
   const orgWide: OrgWideSetting | undefined = wideRow
@@ -90,6 +99,7 @@ export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: 
         quietEndMinutes: timeToMinutes(p.quiet_end),
         pushOutsideDuty: p.push_outside_duty,
         deliveryStyle: isDeliveryStyle(p.delivery_style) ? p.delivery_style : null,
+        mutedUntilMs: mutedUntilMs(p.muted_until),
       });
   }
 
@@ -110,9 +120,37 @@ export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: 
     // 오늘 근무 예정(scheduled)은 J3e 근무 조건 · 근무표가 들어오면 채운다 — 지금은 출근 찍은 사람만.
     duty: { clockedIn: new Set(rows.clockedInUserIds), scheduled: new Set<string>() },
     nowMinutes: rows.nowMinutes,
+    nowMs: rows.nowMs,
     pushReachable: new Set(rows.pushUserIds),
     referenceMinutes: timeToMinutes(eventRow?.reference_time ?? null),
   };
+}
+
+function mutedUntilMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** 이 사건 단계를 받을 켜진 기기가 있는 사람 — 끈 기기 · 「급한 것만」 기기는 여기서 빠진다. */
+function reachableUserIds(rows: readonly { user_id: string; level_filter: string | null }[], level: NotificationOsLevel): string[] {
+  return rows.filter((r) => deviceAcceptsLevel(r.level_filter, level)).map((r) => r.user_id);
+}
+
+type Rows<T> = { data: T[] | null; error: { code?: string; message: string } | null };
+
+type DeviceRow = { user_id: string; level_filter: string | null };
+
+/** 켜진 기기(웹 구독 · 앱 토큰)와 기기별 단계 거르기 값. B1 칸이 아직 없으면(마이그레이션 전) 예전 읽기 = 모든 기기 켜짐 · 전부 받기. */
+function deviceRowsWithFallback(
+  what: string,
+  primary: () => PromiseLike<Rows<DeviceRow>>,
+  legacy: () => PromiseLike<Rows<{ user_id: string }>>,
+): Promise<Rows<DeviceRow>> {
+  return withB1ColumnFallback<Rows<DeviceRow>>(what, primary, async () => {
+    const res = await legacy();
+    return { data: res.data?.map((r) => ({ user_id: r.user_id, level_filter: null })) ?? null, error: res.error };
+  });
 }
 
 function rowsOrThrow<T>(res: { data: T[] | null; error: { code?: string; message: string } | null }, what: string): T[] {
@@ -135,16 +173,44 @@ export async function loadRecipientContext(
 
   const [candidates, orgSettings, preferences, scopes, sessions, webPush, devices] = await Promise.all([
     service.rpc("notification_member_candidates", { p_organization_id: organizationId }),
-    service
-      .from("notification_org_settings")
-      .select("event_key, enabled, locked, channels, escalation_minutes, escalation_minutes_final, digest, reference_time, off_hours_urgent, work_day_start, work_day_end")
-      .eq("organization_id", organizationId)
-      .in("event_key", [entry.key, "*"]),
-    service
-      .from("notification_preferences")
-      .select("user_id, event_key, mode, push, quiet_start, quiet_end, push_outside_duty, delivery_style")
-      .eq("organization_id", organizationId)
-      .in("event_key", [entry.key, "*"]),
+    withB1ColumnFallback<Rows<OrgSettingRow>>(
+      "org_settings",
+      () =>
+        service
+          .from("notification_org_settings")
+          .select(
+            "event_key, enabled, locked, channels, escalation_minutes, escalation_minutes_final, digest, reference_time, off_hours_urgent, work_day_start, work_day_end, os_level",
+          )
+          .eq("organization_id", organizationId)
+          .in("event_key", [entry.key, "*"]),
+      async () => {
+        const res = await service
+          .from("notification_org_settings")
+          .select(
+            "event_key, enabled, locked, channels, escalation_minutes, escalation_minutes_final, digest, reference_time, off_hours_urgent, work_day_start, work_day_end",
+          )
+          .eq("organization_id", organizationId)
+          .in("event_key", [entry.key, "*"]);
+        return { data: res.data?.map((r) => ({ ...r, os_level: null })) ?? null, error: res.error };
+      },
+    ),
+    withB1ColumnFallback<Rows<PreferenceRow>>(
+      "preferences",
+      () =>
+        service
+          .from("notification_preferences")
+          .select("user_id, event_key, mode, push, quiet_start, quiet_end, push_outside_duty, delivery_style, muted_until")
+          .eq("organization_id", organizationId)
+          .in("event_key", [entry.key, "*"]),
+      async () => {
+        const res = await service
+          .from("notification_preferences")
+          .select("user_id, event_key, mode, push, quiet_start, quiet_end, push_outside_duty, delivery_style")
+          .eq("organization_id", organizationId)
+          .in("event_key", [entry.key, "*"]);
+        return { data: res.data?.map((r) => ({ ...r, muted_until: null })) ?? null, error: res.error };
+      },
+    ),
     entry.buildingScoped
       ? service
           .from("notification_scopes")
@@ -158,21 +224,32 @@ export async function loadRecipientContext(
       .eq("organization_id", organizationId)
       .eq("status", "open")
       .eq("operating_date", today),
-    service.from("push_subscriptions").select("user_id").eq("organization_id", organizationId),
-    service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId),
+    deviceRowsWithFallback(
+      "push_subscriptions",
+      () => service.from("push_subscriptions").select("user_id, level_filter").eq("organization_id", organizationId).eq("enabled", true),
+      () => service.from("push_subscriptions").select("user_id").eq("organization_id", organizationId),
+    ),
+    deviceRowsWithFallback(
+      "device_push_tokens",
+      () => service.from("device_push_tokens").select("user_id, level_filter").eq("organization_id", organizationId).eq("enabled", true),
+      () => service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId),
+    ),
   ]);
+  const orgSettingRows = rowsOrThrow(orgSettings, "org_settings");
+  const level = effectiveOsLevel(entry, orgSettingRows.find((r) => r.event_key === entry.key)?.os_level);
 
   const rows: RecipientRows = {
     candidates: rowsOrThrow(candidates, "candidates"),
-    orgSettings: rowsOrThrow(orgSettings, "org_settings"),
+    orgSettings: orgSettingRows,
     preferences: rowsOrThrow(preferences, "preferences"),
     scopes: rowsOrThrow(scopes, "scopes"),
     clockedInUserIds: rowsOrThrow(sessions, "duty").map((r) => r.user_id),
     pushUserIds: [
-      ...rowsOrThrow(webPush, "push_subscriptions").map((r) => r.user_id),
-      ...rowsOrThrow(devices, "device_push_tokens").map((r) => r.user_id),
+      ...reachableUserIds(rowsOrThrow(webPush, "push_subscriptions"), level),
+      ...reachableUserIds(rowsOrThrow(devices, "device_push_tokens"), level),
     ],
     nowMinutes: minutesOfDayIn(timezone, now),
+    nowMs: now.getTime(),
   };
   return { ...assembleRecipientContext(entry, rows), timezone };
 }
@@ -195,19 +272,45 @@ export async function loadEventReferenceMinutes(
   return timeToMinutes(res.data?.reference_time ?? null);
 }
 
-/** 푸시 대기열에 넣을 채널 — 웹 구독 있으면 push, 기기 토큰 있으면 expo. 없으면 넣지 않는다(앱 안만). */
+/**
+ * 푸시 대기열에 넣을 채널 — 켜진 웹 구독이 있으면 push, 켜진 기기 토큰이 있으면 expo. 없으면 넣지 않는다(앱 안만).
+ * B1: 이 사건 단계(`level`)를 받지 않는 기기(「급한 것만」)는 셈하지 않는다. 보내기(web-push-sender)도 기기마다 다시 거른다.
+ */
 export async function loadPushChannels(
   service: Service,
   organizationId: string,
   userIds: readonly string[],
+  level: NotificationOsLevel = "normal",
 ): Promise<Map<string, ("push" | "expo")[]>> {
   const out = new Map<string, ("push" | "expo")[]>();
   if (userIds.length === 0) return out;
   const [web, devices] = await Promise.all([
-    service.from("push_subscriptions").select("user_id").eq("organization_id", organizationId).in("user_id", [...userIds]),
-    service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId).in("user_id", [...userIds]),
+    deviceRowsWithFallback(
+      "push_subscriptions",
+      () =>
+        service
+          .from("push_subscriptions")
+          .select("user_id, level_filter")
+          .eq("organization_id", organizationId)
+          .eq("enabled", true)
+          .in("user_id", [...userIds]),
+      () => service.from("push_subscriptions").select("user_id").eq("organization_id", organizationId).in("user_id", [...userIds]),
+    ),
+    deviceRowsWithFallback(
+      "device_push_tokens",
+      () =>
+        service
+          .from("device_push_tokens")
+          .select("user_id, level_filter")
+          .eq("organization_id", organizationId)
+          .eq("enabled", true)
+          .in("user_id", [...userIds]),
+      () => service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId).in("user_id", [...userIds]),
+    ),
   ]);
-  for (const r of rowsOrThrow(web, "push_subscriptions")) out.set(r.user_id, [...new Set([...(out.get(r.user_id) ?? []), "push" as const])]);
-  for (const r of rowsOrThrow(devices, "device_push_tokens")) out.set(r.user_id, [...new Set([...(out.get(r.user_id) ?? []), "expo" as const])]);
+  for (const id of reachableUserIds(rowsOrThrow(web, "push_subscriptions"), level))
+    out.set(id, [...new Set([...(out.get(id) ?? []), "push" as const])]);
+  for (const id of reachableUserIds(rowsOrThrow(devices, "device_push_tokens"), level))
+    out.set(id, [...new Set([...(out.get(id) ?? []), "expo" as const])]);
   return out;
 }

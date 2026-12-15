@@ -22,6 +22,8 @@ import {
   type FollowTarget,
   type NotificationCatalogEntry,
   type NotificationChannel,
+  effectiveOsLevel,
+  type NotificationOsLevel,
 } from "@/lib/notifications/catalog";
 
 export type RecipientMember = { userId: string; tier: OrgTier };
@@ -52,6 +54,11 @@ export function orgDigestAllowed(entry: NotificationCatalogEntry, locked: boolea
   return !locked && !entry.urgent;
 }
 
+/** B1 기기 「급한 것만」(level_filter) — urgent_only 기기는 급함 단계만 받는다. null · 'all' · 모르는 값 = 전부. */
+export function deviceAcceptsLevel(levelFilter: string | null | undefined, level: NotificationOsLevel): boolean {
+  return levelFilter !== "urgent_only" || level === "urgent";
+}
+
 export type EventPreference = { mode?: "on" | "off" | "digest" | null; push?: boolean | null };
 export type GlobalPreference = {
   mode?: "on" | "off" | "digest" | null;
@@ -60,6 +67,8 @@ export type GlobalPreference = {
   pushOutsideDuty?: boolean | null;
   /** N4 큰 선택. null = 단계 기본(`resolveDeliveryStyle`). */
   deliveryStyle?: DeliveryStyle | null;
+  /** B1 잠깐 끄기 끝(epoch ms). 지나면 무시. 잠금 알림은 근무 중이면 뚫는다(조용한 시간과 같은 줄). */
+  mutedUntilMs?: number | null;
 };
 export type OrgEventSetting = {
   enabled?: boolean | null;
@@ -70,6 +79,8 @@ export type OrgEventSetting = {
   escalationMinutesFinal?: number | null;
   /** N4 「아침에 한 번에」 — 잠금 · ★ 급함 사건은 무시. */
   digest?: boolean | null;
+  /** B1 회사가 내린 울림 단계 — 카탈로그보다 낮을 때만 통한다(`effectiveOsLevel`). */
+  osLevel?: string | null;
 };
 export type OrgWideSetting = {
   offHoursUrgent?: "digest" | "push" | null;
@@ -91,6 +102,8 @@ export type RecipientContext = {
   duty: { clockedIn: ReadonlySet<string>; scheduled: ReadonlySet<string> };
   /** 회사 시간대 기준 지금 분(0~1439). */
   nowMinutes: number;
+  /** 지금(epoch ms) — 잠깐 끄기 비교용. 없으면 Date.now(). */
+  nowMs?: number;
   /** 푸시 받을 수 있는 사람(구독 · 기기 토큰). 모르면 undefined = 닿는다고 본다. */
   pushReachable?: ReadonlySet<string>;
 };
@@ -123,6 +136,8 @@ export type RecipientPlan = {
   /** 회사 · 잠금 판단으로 통째로 막힘. */
   suppressed: boolean;
   inWorkHours: boolean;
+  /** B1 실제 울림 단계(카탈로그 · 회사 내리기 반영). */
+  osLevel: NotificationOsLevel;
   urgent: {
     step: UrgentStep;
     nextStep: UrgentStep | null;
@@ -211,7 +226,9 @@ export function planRecipients(
   const workStart = ctx.orgWide?.workDayStartMinutes ?? DEFAULT_WORK_DAY_START_MINUTES;
   const workEnd = ctx.orgWide?.workDayEndMinutes ?? DEFAULT_WORK_DAY_END_MINUTES;
   const inWorkHours = ctx.duty.clockedIn.size > 0 || inMinuteWindow(ctx.nowMinutes, workStart, workEnd);
-  const empty: RecipientPlan = { recipients: [], suppressed: true, inWorkHours, urgent: null };
+  const osLevel = effectiveOsLevel(entry, ctx.orgEvent?.osLevel);
+  const nowMs = ctx.nowMs ?? Date.now();
+  const empty: RecipientPlan = { recipients: [], suppressed: true, inWorkHours, osLevel, urgent: null };
 
   if (ctx.orgEvent?.enabled === false && !locked) return empty;
 
@@ -273,6 +290,8 @@ export function planRecipients(
     const quietEnd = globalPref?.quietEndMinutes;
     const inQuiet = quietStart != null && quietEnd != null && inMinuteWindow(ctx.nowMinutes, quietStart, quietEnd);
     if (inQuiet && !(locked && inWorkHours)) push = false;
+    const muted = globalPref?.mutedUntilMs != null && globalPref.mutedUntilMs > nowMs;
+    if (muted && !(locked && inWorkHours)) push = false;
 
     if (style === "on_duty" && !onDuty && !locked) push = false;
     return push;
@@ -320,5 +339,5 @@ export function planRecipients(
     };
   });
 
-  return { recipients, suppressed: false, inWorkHours, urgent };
+  return { recipients, suppressed: false, inWorkHours, osLevel, urgent };
 }

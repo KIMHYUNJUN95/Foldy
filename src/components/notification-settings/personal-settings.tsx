@@ -16,21 +16,26 @@ import { NsTimeField, TIME_RE, errorText, fill, type NsCopy } from "./ns-shared"
 type ShowToast = (text: string, opts?: { tone?: "ok" | "error"; undo?: () => void }) => void;
 
 /**
- * 「내 알림」 — 누구나. 큰 선택 3개(바로 저장 · 되돌리기) · 항상 받는 알림 · 방해 금지 시간 · 알림마다 정하기 · 따라가는 것 · 이 기기.
+ * 「내 알림」 — 누구나. (B1) 상태 카드 · 잠깐 끄기 → 큰 선택 3개(바로 저장 · 되돌리기) → 방해 금지 시간 → 알림마다 정하기 → (모바일) 자세히
+ * → 항상 받는 알림 · 따라가는 것. 「이 기기」 줄은 B1 상태 카드가 대신한다.
  * 모바일은 「알림마다 정하기」를 시트로, 대시보드는 그 자리에서 펼친다. 저장은 서버가 확인한 뒤에만 토스트 · 햅틱.
  */
 export function PersonalSettings({
   copy,
   view,
   variant,
-  device,
+  top,
+  more,
   followHref,
   showToast,
 }: {
   copy: NsCopy;
   view: PersonalSettingsView;
   variant: "mobile" | "admin";
-  device?: ReactNode;
+  /** B1 — 맨 위 상태 카드 · 잠깐 끄기(문서 24b §4). */
+  top?: ReactNode;
+  /** B1 — 모바일 「자세히」 묶음(소리 · 미리보기 · 내 기기), 「알림마다 정하기」 다음 자리. */
+  more?: ReactNode;
   followHref?: string | null;
   showToast: ShowToast;
 }) {
@@ -89,7 +94,9 @@ export function PersonalSettings({
         <h2 id="ns-personal-title">{copy.personalTitle}</h2>
       </header>
 
-      <div className="ns-block" role="radiogroup" aria-labelledby={`${styleName}-t`}>
+      {top}
+
+      <div className="ns-block" id="ns-personal" role="radiogroup" aria-labelledby={`${styleName}-t`}>
         <h3 id={`${styleName}-t`}>{copy.styleTitle}</h3>
         <div className="ns-choices">
           {DELIVERY_STYLES.map((value) => (
@@ -118,29 +125,15 @@ export function PersonalSettings({
       </div>
 
       <div className="ns-block">
-        <h3>{copy.alwaysOnTitle}</h3>
-        {view.alwaysOn.length ? (
-          <>
-            <ul className="ns-plain">
-              {view.alwaysOn.map((key) => (
-                <li key={key}>{eventName(copy, key)}</li>
-              ))}
-            </ul>
-            <p className="ns-hint">{copy.alwaysOnHint}</p>
-          </>
-        ) : (
-          <p className="ns-hint">{copy.alwaysOnEmpty}</p>
-        )}
-      </div>
-
-      <div className="ns-block">
         <div className="ns-rows">
           <button aria-expanded={quietOpen} className="ns-row" onClick={() => setQuietOpen((o) => !o)} type="button">
             <span className="ns-row__t">
               <b>{copy.quietTitle}</b>
               <span>{copy.quietHint}</span>
             </span>
-            <span className={quiet.start ? "ns-row__v num" : "ns-row__v is-quiet"}>{quietLabel}</span>
+            <span className={quiet.start ? "ns-row__v num" : "ns-row__v is-quiet"}>
+              <span>{quietLabel}</span>
+            </span>
           </button>
         </div>
         {quietOpen ? (
@@ -187,19 +180,32 @@ export function PersonalSettings({
                 <b>{copy.followTitle}</b>
                 <span>{copy.followHint}</span>
               </span>
-              <span className={view.followCount ? "ns-row__v num" : "ns-row__v num is-quiet"}>{view.followCount ? fill(copy.followCount, { n: view.followCount }) : copy.followNone}</span>
+              <span className={view.followCount ? "ns-row__v num" : "ns-row__v num is-quiet"}>
+                <span>{view.followCount ? fill(copy.followCount, { n: view.followCount }) : copy.followNone}</span>
+              </span>
             </div>
           )}
         </div>
         {detailOpen && variant === "admin" ? <div className="ns-detail-inline">{detailList}</div> : null}
       </div>
 
-      {device ? (
-        <div className="ns-block ns-device">
-          <h3>{copy.deviceTitle}</h3>
-          {device}
-        </div>
-      ) : null}
+      {more}
+
+      <div className="ns-block">
+        <h3>{copy.alwaysOnTitle}</h3>
+        {view.alwaysOn.length ? (
+          <>
+            <ul className="ns-plain">
+              {view.alwaysOn.map((key) => (
+                <li key={key}>{eventName(copy, key)}</li>
+              ))}
+            </ul>
+            <p className="ns-hint">{copy.alwaysOnHint}</p>
+          </>
+        ) : (
+          <p className="ns-hint">{copy.alwaysOnEmpty}</p>
+        )}
+      </div>
 
       {detailOpen && variant === "mobile" ? (
         <BottomSheet ariaLabelledBy="ns-detail-title" onClose={() => setDetailOpen(false)}>

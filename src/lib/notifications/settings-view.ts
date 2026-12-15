@@ -6,6 +6,8 @@ import "server-only";
  * 회사 칸은 automation.manage 가 있을 때만 채운다. 빈 회사(설정 줄 · 멤버 0)에서도 추천값으로 그려진다.
  */
 import type { OrgTier } from "@/config/capabilities";
+import { withB1ColumnFallback } from "@/lib/notifications/b1-schema-fallback";
+import { DEFAULT_PREVIEW_LEVEL, isPreviewLevel } from "@/lib/notifications/native-settings";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { checkinDb } from "@/lib/checkin/server";
@@ -24,6 +26,16 @@ import {
   type OrgEventRow,
   type SourceFlags,
 } from "@/lib/notifications/settings-model";
+
+/** 회사 줄 — B1 칸(os_level · preview_*)이 아직 없는 DB(마이그레이션 전 배포)에서는 비어 온다. */
+type OrgViewRow = OrgEventRow & {
+  event_key: string;
+  off_hours_urgent?: string | null;
+  work_day_start?: string | null;
+  work_day_end?: string | null;
+  preview_level?: string | null;
+  preview_locked?: boolean | null;
+};
 
 const hhmm = (value: string | null | undefined) => (value ? value.slice(0, 5) : null);
 
@@ -53,12 +65,25 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
       .select("event_key, mode, push_outside_duty, quiet_start, quiet_end, delivery_style")
       .eq("organization_id", organizationId)
       .eq("user_id", userId),
-    db
-      .from("notification_org_settings")
-      .select(
-        "event_key, enabled, locked, channels, digest, escalation_minutes, escalation_minutes_final, reference_time, off_hours_urgent, work_day_start, work_day_end",
-      )
-      .eq("organization_id", organizationId),
+    withB1ColumnFallback<{ data: OrgViewRow[] | null; error: { code?: string } | null }>(
+      "settings_view_org",
+      () =>
+        db
+          .from("notification_org_settings")
+          .select(
+            "event_key, enabled, locked, channels, digest, escalation_minutes, escalation_minutes_final, reference_time, os_level, off_hours_urgent, work_day_start, work_day_end, preview_level, preview_locked",
+          )
+          .eq("organization_id", organizationId),
+      async () => {
+        const res = await db
+          .from("notification_org_settings")
+          .select(
+            "event_key, enabled, locked, channels, digest, escalation_minutes, escalation_minutes_final, reference_time, off_hours_urgent, work_day_start, work_day_end",
+          )
+          .eq("organization_id", organizationId);
+        return { data: res.data?.map((r) => ({ ...r, os_level: null })) ?? null, error: res.error };
+      },
+    ),
     db
       .from("notification_follows")
       .select("id", { count: "exact", head: true })
@@ -75,9 +100,7 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
   // 지금 있는 AI(답장 초안 도움 · guest_ai_monthly_cap)는 넘김을 만들지 않는다 → 끔. 51a 가 들어오면 회사 AI 대화 켜짐을 여기서 읽는다.
   const flags: SourceFlags = { features: session.enabledFeatures ?? [], selfCheckin, guestAi: false };
   const prefs = new Map((prefsRes.data ?? []).map((p) => [p.event_key, p]));
-  const orgRows = new Map<string, OrgEventRow & { off_hours_urgent?: string | null; work_day_start?: string | null; work_day_end?: string | null }>(
-    (orgRes.data ?? []).map((r) => [r.event_key, r]),
-  );
+  const orgRows = new Map<string, OrgViewRow>((orgRes.data ?? []).map((r) => [r.event_key, r]));
   const globalPref = prefs.get("*");
 
   // ── 개인 ──
@@ -128,8 +151,12 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
         workDayStart: hhmm(wideRow?.work_day_start),
         workDayEnd: hhmm(wideRow?.work_day_end),
         morningSummaryTime,
+        previewLevel: isPreviewLevel(wideRow?.preview_level) ? wideRow.preview_level : DEFAULT_PREVIEW_LEVEL,
+        previewLocked: wideRow?.preview_locked === true,
         changed:
           wideRow?.off_hours_urgent === "push" ||
+          (isPreviewLevel(wideRow?.preview_level) && wideRow.preview_level !== DEFAULT_PREVIEW_LEVEL) ||
+          wideRow?.preview_locked === true ||
           Boolean(wideRow?.work_day_start || wideRow?.work_day_end) ||
           morningSummaryTime !== morningDefault,
       },

@@ -195,7 +195,7 @@ describe("보내기", () => {
       if (sub.endpoint.endsWith("/2")) throw Object.assign(new Error("gone"), { statusCode: 410 });
       return {};
     });
-    const sender = createWebPushSender({ config: CONFIG, send, loadBuildings: async () => EMPTY_NOTIFICATION_BUILDINGS })!;
+    const sender = createWebPushSender({ config: CONFIG, send, loadBuildings: async () => EMPTY_NOTIFICATION_BUILDINGS, countBadge: async () => 3 })!;
     expect(await sender(delivery, client)).toEqual({ ok: true });
     expect(send).toHaveBeenCalledTimes(2);
     const payload = JSON.parse(send.mock.calls[0][1]);
@@ -205,6 +205,7 @@ describe("보내기", () => {
     expect(subRead?.filters).toEqual([
       ["organization_id", ORG],
       ["user_id", USER],
+      ["enabled", true],
       ["order", "updated_at"],
       ["limit", 10],
     ]);
@@ -221,14 +222,14 @@ describe("보내기", () => {
     const send = vi.fn(async () => {
       throw Object.assign(new Error("busy"), { statusCode: 429 });
     });
-    const sender = createWebPushSender({ config: CONFIG, send, loadBuildings: async () => EMPTY_NOTIFICATION_BUILDINGS })!;
+    const sender = createWebPushSender({ config: CONFIG, send, loadBuildings: async () => EMPTY_NOTIFICATION_BUILDINGS, countBadge: async () => 3 })!;
     expect(await sender(delivery, client)).toEqual({ ok: false, error: "push_transient", permanent: false });
     expect(deletes).toEqual([]);
   });
 
   it("구독이 없으면 영구 실패, 알림 줄이 없으면 영구 실패", async () => {
     const send = vi.fn();
-    const sender = createWebPushSender({ config: CONFIG, send, loadBuildings: async () => EMPTY_NOTIFICATION_BUILDINGS })!;
+    const sender = createWebPushSender({ config: CONFIG, send, loadBuildings: async () => EMPTY_NOTIFICATION_BUILDINGS, countBadge: async () => 3 })!;
     expect(await sender(delivery, fakeService({ notification: checkinRow(), subscriptions: [] }).client)).toMatchObject({
       ok: false,
       permanent: true,

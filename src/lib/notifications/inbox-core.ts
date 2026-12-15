@@ -11,6 +11,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isMissingColumnError } from "@/lib/notifications/b1-schema-fallback";
 import type { FollowTarget } from "@/lib/notifications/catalog";
 import { loadFollowId } from "@/lib/notifications/follow-views";
 import { loadIncidentSnapshots } from "@/lib/notifications/incident-state";
@@ -22,6 +23,7 @@ import {
   markNotificationsReadByIds,
   markNotificationsUnreadInChunks,
   MARK_ALL_UNDO_LIMIT,
+  countUnreadNotifications,
 } from "@/lib/notifications/queries";
 import { notificationScopeForSession } from "@/lib/notifications/session-gate";
 import type { AppSession } from "@/lib/session";
@@ -104,6 +106,39 @@ export async function markAllNotificationsReadWithUndoForSession(session: AppSes
   const ids = await markAllNotificationsReadReturningIds(await db(), scope);
   if (ids === null) return same({ ok: false as const, error: "save_failed" });
   return { result: { ok: true as const, ids }, changed: true };
+}
+
+/**
+ * B1 앱 아이콘 숫자(24b §1-4 · B-6) — 종 배지와 같은 범위의 안 읽은 수 + 내 「앱 아이콘 숫자」 켬 여부.
+ * 화면은 읽음 · 지우기 · 실시간 갱신 뒤 이 값으로 `navigator.setAppBadge` / `clearAppBadge`(badgeOn false 면 지움)를 부른다.
+ * 웹 푸시는 배지만 바꾸는 조용한 푸시가 없어 **닫힌 다른 기기**는 다음 푸시 · 앱 열 때 맞춰진다.
+ */
+export async function getNotificationBadgeForSession(session: AppSession | null, db: () => Promise<Db>) {
+  const scope = notificationScopeForSession(session);
+  if (!scope) return UNAUTHORIZED;
+  const client = await db();
+  const [unread, pref] = await Promise.all([
+    countUnreadNotifications(client, scope).catch(() => null),
+    client
+      .from("notification_preferences")
+      .select("badge_count, tab_badge, desktop_sound")
+      .eq("organization_id", scope.organizationId)
+      .eq("user_id", scope.userId)
+      .eq("event_key", "*")
+      .maybeSingle(),
+  ]);
+  // 못 읽으면 실패로 — 화면 · SW 는 배지를 건드리지 않는다(틀린 숫자로 지우거나 붙이지 않게). B1 칸이 아직 없으면(마이그레이션 전) 켬으로.
+  if (unread === null || (pref.error && !isMissingColumnError(pref.error))) return { ok: false as const, error: "failed" };
+  // B1 화면: 대시보드 탭 제목 「(3) Foldy」 켬(null = 켬) · 열린 탭 소리(null = 급한 것만) — 탭 배지 훅이 같이 쓴다.
+  const row = pref.error ? null : pref.data;
+  const desktopSound = row?.desktop_sound === "off" || row?.desktop_sound === "immediate" ? row.desktop_sound : ("urgent" as const);
+  return {
+    ok: true as const,
+    badge: unread,
+    badgeOn: row ? row.badge_count !== "off" : true,
+    tabBadge: row?.tab_badge !== false,
+    desktopSound,
+  };
 }
 
 /** 급한 알림 사건 하나의 지금 상태(N4) — 내가 받은 사건만(`loadIncidentSnapshots` 가 받는 사람 = 나로 거른다). 없거나 못 읽으면 `snapshot: null`. */

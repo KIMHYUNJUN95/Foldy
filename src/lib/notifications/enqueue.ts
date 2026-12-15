@@ -232,6 +232,7 @@ export async function enqueueNotification(
   const payloadBase = {
     ...input.payload,
     eventKey: entry.key,
+    osLevel: plan.osLevel,
     ...(incidentKey ? { incidentKey, incidentId, step } : {}),
   };
 
@@ -285,7 +286,7 @@ export async function enqueueNotification(
   let pushQueued = 0;
   let pushFailed = 0;
   if (pushWanted.length > 0) {
-    const channels = await loadPushChannels(service, input.organizationId, pushWanted.map((p) => p.userId));
+    const channels = await loadPushChannels(service, input.organizationId, pushWanted.map((p) => p.userId), plan.osLevel);
     const targets = pushWanted.flatMap((p) => (channels.get(p.userId) ?? []).map((channel) => ({ ...p, channel })));
     const rows = targets.map((t) => ({
       organization_id: input.organizationId,

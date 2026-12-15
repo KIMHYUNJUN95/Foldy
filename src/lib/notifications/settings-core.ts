@@ -23,8 +23,13 @@ import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
   catalogEntry,
+  isNotificationOsLevel,
+  LOWERABLE_OS_LEVELS,
+  osLevelRank,
   type FollowTarget,
+  type NotificationOsLevel,
 } from "@/lib/notifications/catalog";
+import { isPreviewLevel, type PreviewLevel } from "@/lib/notifications/native-settings";
 import {
   canFollow,
   isDeliveryStyle,
@@ -410,10 +415,16 @@ export type CompanyEventPatch = {
   escalationMinutes?: number | null;
   escalationMinutesFinal?: number | null;
   referenceTime?: string | null;
+  /** B1 휴대폰 알림 단계 — 카탈로그보다 낮추기만(24b §1-1 · B-2). null = 추천(카탈로그)으로. */
+  osLevel?: NotificationOsLevel | null;
 };
 
 export type CompanyWidePatch = {
   offHoursUrgent?: "digest" | "push";
+  /** B1 잠금 화면 미리보기 회사 기본(24b §1-3 · B-4). null = 추천(safe). */
+  previewLevel?: PreviewLevel | null;
+  /** 미리보기를 회사 값으로 고정 — 어드민 단계만. */
+  previewLocked?: boolean;
   workDayStart?: string | null;
   workDayEnd?: string | null;
   morningSummaryTime?: string | null;
@@ -521,6 +532,13 @@ export async function saveNotificationCompanySettingsForSession(
       return fail("invalid");
     if (patch.urgency !== undefined && !ORG_URGENCIES.includes(patch.urgency))
       return fail("invalid");
+    if (
+      patch.osLevel != null &&
+      (!isNotificationOsLevel(patch.osLevel) ||
+        !LOWERABLE_OS_LEVELS.includes(patch.osLevel) ||
+        osLevelRank(patch.osLevel) >= osLevelRank(entry.osLevel))
+    )
+      return fail("invalid");
     const locked =
       patch.locked ??
       effectiveLocked(entry, { locked: lockedNow.get(entry.key) ?? null });
@@ -553,6 +571,7 @@ export async function saveNotificationCompanySettingsForSession(
       ...(patch.referenceTime !== undefined
         ? { reference_time: patch.referenceTime }
         : {}),
+      ...(patch.osLevel !== undefined ? { os_level: patch.osLevel } : {}),
       updated_by: session.user.id,
       updated_at: now,
       organization_id: organizationId,
@@ -561,8 +580,35 @@ export async function saveNotificationCompanySettingsForSession(
   }
 
   if (wide) {
-    const { offHoursUrgent, workDayStart, workDayEnd, morningSummaryTime } =
-      wide;
+    const {
+      offHoursUrgent,
+      workDayStart,
+      workDayEnd,
+      morningSummaryTime,
+      previewLevel,
+      previewLocked,
+    } = wide;
+    if (previewLevel != null && !isPreviewLevel(previewLevel))
+      return fail("invalid");
+    if (previewLocked !== undefined && typeof previewLocked !== "boolean")
+      return fail("invalid");
+    if (previewLocked !== undefined && !isAdmin) return fail("forbidden");
+    // 결정 B1-7: 회사 미리보기가 잠겨 있으면 그 값도 어드민만 바꾼다(잠금 = 어드민이 정한 값 고정).
+    if (previewLevel !== undefined && !isAdmin) {
+      const lock = await db
+        .from("notification_org_settings")
+        .select("preview_locked")
+        .eq("organization_id", organizationId)
+        .eq("event_key", "*")
+        .maybeSingle();
+      if (lock.error) {
+        logFailure("company preview lock read", lock.error);
+        return fail("failed");
+      }
+      if (lock.data?.preview_locked) return fail("forbidden");
+    }
+    const previewTouched =
+      previewLevel !== undefined || previewLocked !== undefined;
     if (
       offHoursUrgent !== undefined &&
       offHoursUrgent !== "digest" &&
@@ -582,8 +628,14 @@ export async function saveNotificationCompanySettingsForSession(
     }
     if (morningSummaryTime != null && !TIME_RE.test(morningSummaryTime))
       return fail("invalid");
-    if (offHoursUrgent !== undefined || hoursTouched) {
+    if (offHoursUrgent !== undefined || hoursTouched || previewTouched) {
       rows.push({
+        ...(previewLevel !== undefined
+          ? { preview_level: previewLevel === "safe" ? null : previewLevel }
+          : {}),
+        ...(previewLocked !== undefined
+          ? { preview_locked: previewLocked ? true : null }
+          : {}),
         ...(offHoursUrgent !== undefined
           ? { off_hours_urgent: offHoursUrgent }
           : {}),

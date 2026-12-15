@@ -6704,6 +6704,10 @@ export type Database = {
           token: string
           updated_at: string
           user_id: string
+          enabled: boolean
+          label: string | null
+          last_seen_at: string | null
+          level_filter: string | null
         }
         Insert: {
           created_at?: string
@@ -6713,6 +6717,10 @@ export type Database = {
           token: string
           updated_at?: string
           user_id: string
+          enabled?: boolean
+          label?: string | null
+          last_seen_at?: string | null
+          level_filter?: string | null
         }
         Update: {
           created_at?: string
@@ -6722,6 +6730,10 @@ export type Database = {
           token?: string
           updated_at?: string
           user_id?: string
+          enabled?: boolean
+          label?: string | null
+          last_seen_at?: string | null
+          level_filter?: string | null
         }
         Relationships: []
       }
@@ -6872,6 +6884,9 @@ export type Database = {
           updated_by: string | null
           work_day_end: string | null
           work_day_start: string | null
+          preview_level: string | null
+          preview_locked: boolean | null
+          os_level: string | null
         }
         Insert: {
           channels?: string[] | null
@@ -6890,6 +6905,9 @@ export type Database = {
           updated_by?: string | null
           work_day_end?: string | null
           work_day_start?: string | null
+          preview_level?: string | null
+          preview_locked?: boolean | null
+          os_level?: string | null
         }
         Update: {
           channels?: string[] | null
@@ -6908,6 +6926,9 @@ export type Database = {
           updated_by?: string | null
           work_day_end?: string | null
           work_day_start?: string | null
+          preview_level?: string | null
+          preview_locked?: boolean | null
+          os_level?: string | null
         }
         Relationships: []
       }
@@ -6925,6 +6946,14 @@ export type Database = {
           quiet_start: string | null
           updated_at: string
           user_id: string
+          muted_until: string | null
+          badge_count: string | null
+          preview_level: string | null
+          sound_urgent: string | null
+          sound_normal: string | null
+          vibrate: boolean | null
+          desktop_sound: string | null
+          tab_badge: boolean | null
         }
         Insert: {
           created_at?: string
@@ -6939,6 +6968,14 @@ export type Database = {
           quiet_start?: string | null
           updated_at?: string
           user_id: string
+          muted_until?: string | null
+          badge_count?: string | null
+          preview_level?: string | null
+          sound_urgent?: string | null
+          sound_normal?: string | null
+          vibrate?: boolean | null
+          desktop_sound?: string | null
+          tab_badge?: boolean | null
         }
         Update: {
           created_at?: string
@@ -6953,6 +6990,14 @@ export type Database = {
           quiet_start?: string | null
           updated_at?: string
           user_id?: string
+          muted_until?: string | null
+          badge_count?: string | null
+          preview_level?: string | null
+          sound_urgent?: string | null
+          sound_normal?: string | null
+          vibrate?: boolean | null
+          desktop_sound?: string | null
+          tab_badge?: boolean | null
         }
         Relationships: []
       }
@@ -7109,6 +7154,10 @@ export type Database = {
           updated_at: string
           user_agent: string | null
           user_id: string
+          enabled: boolean
+          label: string | null
+          last_seen_at: string | null
+          level_filter: string | null
         }
         Insert: {
           auth: string
@@ -7120,6 +7169,10 @@ export type Database = {
           updated_at?: string
           user_agent?: string | null
           user_id: string
+          enabled?: boolean
+          label?: string | null
+          last_seen_at?: string | null
+          level_filter?: string | null
         }
         Update: {
           auth?: string
@@ -7131,6 +7184,10 @@ export type Database = {
           updated_at?: string
           user_agent?: string | null
           user_id?: string
+          enabled?: boolean
+          label?: string | null
+          last_seen_at?: string | null
+          level_filter?: string | null
         }
         Relationships: []
       }

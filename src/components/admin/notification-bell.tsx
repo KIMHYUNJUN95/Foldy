@@ -1,6 +1,7 @@
 "use client";
 
 import { PushSubscribeRow } from "@/components/notifications/push-subscribe-row";
+import { requestBadgeSync } from "@/components/notifications/app-badge";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
@@ -86,6 +87,14 @@ export function NotificationBell({
   const dismissToast = useCallback((id: string) => setToasts((current) => current.filter((item) => item.view.id !== id)), []);
   useLiveRefresh(data.userId ? notificationLiveSources(data.userId, data.organizationId) : [], reload);
 
+  // B1 — 안 읽은 수가 바뀌면(읽음 · 지우기 · 실시간) 탭 제목 「(n)」 · 앱 아이콘 숫자를 바로 다시 맞춘다(`AdminTabBadge` 가 듣는다).
+  const unreadSeen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!data.copy) return;
+    if (unreadSeen.current !== null && unreadSeen.current !== data.unread) requestBadgeSync();
+    unreadSeen.current = data.unread;
+  }, [data.copy, data.unread]);
+
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
@@ -110,6 +119,7 @@ export function NotificationBell({
   async function markAll() {
     setReading(true); // 점이 차례로 사라진다
     await markAllAdminNotificationsRead();
+    requestBadgeSync();
     const fresh = await getAdminNotifications().catch(() => null);
     const ok = fresh && !fresh.failed ? fresh : null;
     if (ok) takeNewToasts(seenRef, ok); // 모두 읽음 뒤 받은 줄은 기준에만 넣는다(토스트 없음)

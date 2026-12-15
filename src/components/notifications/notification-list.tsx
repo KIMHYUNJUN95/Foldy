@@ -10,6 +10,7 @@ import {
 import { EnvelopeOpenGlyph, NotificationGlyph, TrashGlyph } from "@/components/notifications/notification-icons";
 import { NotificationRowBody, rowLabelIds } from "@/components/notifications/notification-row";
 import { FollowingList } from "@/components/notifications/following-list";
+import { requestBadgeSync } from "@/components/notifications/app-badge";
 import { PushSubscribeRow } from "@/components/notifications/push-subscribe-row";
 import { UrgentIncidentSheet } from "@/components/notifications/urgent-incident-sheet";
 import Link from "next/link";
@@ -196,7 +197,9 @@ export function NotificationList({
           setGone((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
           setRemoved((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
           fail();
+          return;
         }
+        requestBadgeSync(); // B1 — 앱 아이콘 숫자 · 탭 제목을 바로 다시 맞춘다
       });
     },
     [fail],
@@ -212,7 +215,9 @@ export function NotificationList({
         if (!result.ok) {
           setReadLocal((prev) => new Set([...prev].filter((id) => !unreadIds.includes(id))));
           fail();
+          return;
         }
+        requestBadgeSync();
       });
     },
     [fail, views],
@@ -237,7 +242,9 @@ export function NotificationList({
       if (!result.ok) {
         setReadLocal((prev) => new Set([...prev].filter((id) => !unreadIds.includes(id))));
         fail();
+        return;
       }
+      requestBadgeSync();
     });
   }
 

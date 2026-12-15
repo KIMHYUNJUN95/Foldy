@@ -162,7 +162,7 @@ describe("푸시 기기 core", () => {
 
   it("해제 · 상태도 세션 회사 · 본인 줄만", async () => {
     expect(await unregisterPushDevice(session("staff"), { endpoint: ENDPOINT })).toEqual({ ok: true });
-    expect(await readPushDeviceState(session("staff"), { endpoint: ENDPOINT })).toEqual({ ok: true, active: false });
+    expect(await readPushDeviceState(session("staff"), { endpoint: ENDPOINT })).toEqual({ ok: true, active: false, enabled: false });
     for (const c of state.calls) expect(c.filters).toEqual(expect.arrayContaining([["eq", "organization_id", ORG], ["eq", "user_id", USER]]));
     expect(await unregisterPushDevice(session("staff"), { endpoint: "https://evil.example.com/x" })).toEqual({ ok: false, errorKey: "invalid" });
   });
@@ -183,6 +183,7 @@ describe("가드 — core 는 웹 전용 API 에 묶이지 않는다", () => {
     "src/lib/notifications/settings-core.ts",
     "src/lib/notifications/push-devices-core.ts",
     "src/lib/notifications/inbox-core.ts",
+    "src/lib/notifications/native-settings-core.ts",
   ];
   it.each(CORE_FILES)("%s — server-only · next/headers · next/navigation · next/cache · use server 없음", (file) => {
     const text = readFileSync(file, "utf8");

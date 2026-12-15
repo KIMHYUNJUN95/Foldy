@@ -7,6 +7,7 @@ import { markAllNotificationsReadWithUndo, markNotificationsAsRead, markNotifica
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { AdminUndoToast } from "@/components/admin/shared/admin-undo-toast";
+import { requestBadgeSync } from "@/components/notifications/app-badge";
 import { FollowingList } from "@/components/notifications/following-list";
 import { NotificationRowBody, rowLabelIds } from "@/components/notifications/notification-row";
 import { UrgentIncidentSheet, type UrgentCopy } from "@/components/notifications/urgent-incident-sheet";
@@ -179,7 +180,9 @@ export function AdminNotificationsConsole({
       if (!result?.ok) {
         setRead([item.id], false);
         setError(copy.actionFailed);
+        return;
       }
+      requestBadgeSync();
     });
   };
 
@@ -202,6 +205,7 @@ export function AdminNotificationsConsole({
         setError(copy.actionFailed);
         return;
       }
+      requestBadgeSync();
       window.setTimeout(() => {
         setRead(result.ids, true);
         setReading(false);
@@ -224,6 +228,7 @@ export function AdminNotificationsConsole({
         return;
       }
       setRead(ids, false);
+      requestBadgeSync();
       router.refresh();
     });
   };

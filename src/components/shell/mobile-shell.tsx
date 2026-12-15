@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import "@/components/shell/pull-refresh.css";
 import { useDrawerDragClose } from "@/components/shell/use-drawer-drag-close";
 import { OfflinePill } from "@/components/shell/offline-pill";
+import { AppBadgeSync } from "@/components/notifications/app-badge-sync";
 import { useToastMotion } from "@/components/shell/use-toast-motion";
 import { useNavBadges } from "@/components/shared/nav-badge-overrides";
 import { YuraFloat } from "@/components/ai/yura-float";
@@ -1066,6 +1067,8 @@ export function MobileShell({
               셸이 내려가면서 드러난다. 여기에는 translateY 가 없고 그라디언트 커튼도 필요 없다. */}
           <div className="relative flex-1 overflow-hidden">
             <OfflinePill label={dictionary.common.offlineBanner} />
+            {/* B1 앱 아이콘 숫자 맞추기(문서 24b §8) — 그리는 것 없음 */}
+            {session ? <AppBadgeSync /> : null}
             <div
               data-shell-scroll=""
               className={cn(

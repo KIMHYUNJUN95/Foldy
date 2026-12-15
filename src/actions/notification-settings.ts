@@ -20,6 +20,13 @@ import {
   type NotificationSettingsErrorKey as CoreErrorKey,
   type NotificationSettingsResult as CoreResult,
 } from "@/lib/notifications/settings-core";
+import {
+  readNativeNotificationSettingsForSession,
+  saveNotificationAlertStyleForSession,
+  saveNotificationMuteForSession,
+  type NotificationAlertStylePatch,
+} from "@/lib/notifications/native-settings-core";
+import type { MutePreset } from "@/lib/notifications/native-settings";
 import { getCurrentAppSession } from "@/lib/session";
 
 export type NotificationSettingsErrorKey = CoreErrorKey;
@@ -75,4 +82,18 @@ export async function acknowledgeNotificationIncident(
   incidentKey: string,
 ): Promise<{ ok: true; acknowledged: boolean } | { ok: false; errorKey: NotificationSettingsErrorKey }> {
   return acknowledgeNotificationIncidentForSession(await currentSession(), incidentKey);
+}
+
+/** B1 개인 「네이티브 급」 칸(잠깐 끄기 · 소리 · 진동 · 앱 아이콘 숫자 · 미리보기 · 대시보드 탭) — 문서 24b §1. */
+export async function getNativeNotificationSettings() {
+  return readNativeNotificationSettingsForSession(await currentSession());
+}
+
+/** 잠깐 끄기 — 1시간 · 근무 끝까지 · 내일 아침, null = 다시 켜기. */
+export async function saveNotificationMute(preset: MutePreset | null) {
+  return saveNotificationMuteForSession(await currentSession(), preset);
+}
+
+export async function saveNotificationAlertStyle(patch: NotificationAlertStylePatch) {
+  return saveNotificationAlertStyleForSession(await currentSession(), patch);
 }

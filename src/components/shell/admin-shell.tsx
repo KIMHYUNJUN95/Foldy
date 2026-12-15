@@ -12,6 +12,7 @@ import "@/components/admin/shared/adm-dropdown.css";
 import { useAdminNavBadges } from "@/components/admin/admin-nav-badges";
 import { Beds24CreditGauge } from "@/components/admin/beds24-credit-gauge";
 import { NotificationBell } from "@/components/admin/notification-bell";
+import { AdminTabBadge } from "@/components/admin/admin-tab-badge";
 import { WorldClockChip } from "@/components/admin/world-clock-chip";
 import { useSession } from "@/components/providers/session-provider";
 import { YuraFloat } from "@/components/ai/yura-float";
@@ -64,6 +65,8 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
 
   return (
     <main className="adm">
+      {/* B1 탭 제목 「(3) Foldy」 · 앱 배지 · 열린 탭 소리(결정 ③) — 그리는 것 없음. */}
+      <AdminTabBadge />
       <div className="app">
         {/*
          * ── 사이드바 (따뜻한 에스프레소 레일) ──

@@ -226,9 +226,12 @@ describe("끄기 · 상태", () => {
   });
   it("상태는 내 줄 · 이 회사 기준(다른 사람이 쓰던 기기면 꺼짐으로 보인다)", async () => {
     state.results["push_subscriptions:select"] = { data: null, error: null };
-    expect(await getPushSubscriptionState({ endpoint: GOOD.endpoint })).toEqual({ ok: true, active: false });
-    state.results["push_subscriptions:select"] = { data: { id: SUB_ID }, error: null };
-    expect(await getPushSubscriptionState({ endpoint: GOOD.endpoint })).toEqual({ ok: true, active: true });
+    expect(await getPushSubscriptionState({ endpoint: GOOD.endpoint })).toEqual({ ok: true, active: false, enabled: false });
+    state.results["push_subscriptions:select"] = { data: { id: SUB_ID, enabled: true }, error: null };
+    expect(await getPushSubscriptionState({ endpoint: GOOD.endpoint })).toEqual({ ok: true, active: true, enabled: true });
+    // B1 — 구독은 있는데 「받는 기기」에서 끈 상태는 active true · enabled false 로 구분된다.
+    state.results["push_subscriptions:select"] = { data: { id: SUB_ID, enabled: false }, error: null };
+    expect(await getPushSubscriptionState({ endpoint: GOOD.endpoint })).toEqual({ ok: true, active: true, enabled: false });
     expect(state.calls[0].filters).toEqual([
       ["organization_id", ORG],
       ["user_id", USER],

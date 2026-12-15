@@ -3200,10 +3200,31 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 보내고 닫기의 KB 후보(`knowledge_candidates`, source `handoff`, source_ref `handoff:<id>`)도 service_role + 세션 회사 — 바로 KB 가 되지 않는다(승인 대기).
 - 시험 `scripts/dev/ai-msg-c-role-sim.sql`(로컬 · rollback): 묶기 · 다른 회사 따로 · 닫힌 뒤 새 줄 · 닫기 이유 제약 4개 거부 · 어드민 · 매니저 = 자기 회사만, 스태프 · 알바 · 빈 회사 0줄, reply 키(어드민 · 매니저 O · 스태프 · 알바 X) · authenticated 직접 insert · update · delete · 함수 실행 42501 · 지원 접근 운영자 읽기 O · 직접 쓰기 42501 · 남이 맡은 일 닫기 0줄 · 남이 닫은 일 되돌리기 0줄(서버 조건부 UPDATE 와 같은 조건) — **27 통과 · 0 실패**.
 
-## 2026-12-15 AI 손님 메시지 1단계 묶음 D — 판정 · 근거 · 대화 끄기 (`202612290101`, 로컬만 · 운영 미적용 · 커밋 전)
+## 2026-12-15 AI 손님 메시지 1단계 묶음 D — 판정 · 근거 · 대화 끄기 (`202612290101`, 운영 적용 · `4f5d8f4b`)
 
 - **`ai_kb_search`**: `revoke execute from public, anon, authenticated` · `grant execute to service_role` 만. 첫 인자 `p_organization_id` 필수 — 호출하는 서버(`searchKnowledge`)가 세션 회사 / 판정 대상 대화의 회사를 넣는다. 함수 안에서 회사 조건 · 승인 상태 · 직원 전용 제외를 지킨다(service_role 은 RLS 를 건너뛰므로).
 - **`ai_runs`** 새 칸 3개(판정 · 이유 · 근거 스냅샷): 사람 읽기 · 쓰기 GRANT 없음 그대로(실행 기록은 서버만). 근거 · 출처는 서버 액션 `getConversationProvenance`(`guest_messages.view`)가 service_role + 회사 조건으로 읽어 돌려준다.
 - **대화 하나 AI 끄기 · 켜기**(`pauseConversationAi` · `resumeConversationAi`, `src/actions/guest-conversation-ai.ts`): **매니저 · 어드민 = 끄기 O · 켜기 O, 스태프 · 집주인 · 운영자 = X**(2026-12-15 사용자 판정). 판정 한 곳 `CONVERSATION_AI_TOGGLE_CAPABILITY`(`src/config/ai-guest-policy.ts`) — 둘 다 `guest_messages.reply`. 운영자 지원 접근(supportMode)은 쓰기 거부. 쓰기는 service_role + `.eq("organization_id", 세션 회사)` — `guest_conversations` 에 사람 쓰기 정책 · GRANT 가 없어 DB 직접 쓰기는 모든 사람 역할에서 거부. 회사 전체 멈춤 `ai_org_set_paused` 는 바뀌지 않음(다시 켜기 = manage).
 - `linkMessageToRun`: 같은 회사 · 같은 대화 run 만 · `direction = host` · `ai_run_id` 가 빈 메시지만 — DB 도 `(ai_run_id, organization_id)` 복합 외래 키로 남의 회사 run 을 거부.
 - 시험 `scripts/dev/ai-msg-d-role-sim.sql`(로컬 · rollback, 40/0): 어드민 · 매니저 · 스태프 · 운영자 · 집주인 모두 검색 함수 실행 거부 · anon 거부 · 검색 범위 순서 · 기간 · 거르기 · 두 조직 · 빈 회사 · `ai_runs` 사람 읽기 거부 · 대화 끄기 칸 사람 직접 쓰기 거부 · 판정 키 역할별(어드민 · 매니저 O, 스태프 · 알바 · 운영자 · 집주인 X) · 남의 회사 run 잇기 거부.
+
+## 2026-12-15 AI 손님 메시지 묶음 E0 — 지식베이스 화면 (`202701010101`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- **KB 표 4개(`knowledge_items` · `knowledge_item_texts` · `knowledge_topics_custom` · `knowledge_candidates`) 읽기 정책 「<표>: viewers can read」** = `has_capability(org, auth.uid(), 'guest_messages.view') or organization_id = any(platform_access_organization_ids())` — 승인된 지원 접근 운영자는 읽기만(51a §9-2a · §10-4). 선택 조직 RESTRICTIVE 정책 · 사람 쓰기 정책 없음은 그대로(위 묶음 B 줄의 「운영자 0행」은 이 4개 표에선 바뀜).
+- **`ai_kb_usage_counts`**: `revoke execute from public, anon, authenticated` · service_role 만 · 첫 인자 `p_organization_id` 필수(호출 서버가 세션 회사).
+- 서버 액션 `src/actions/knowledge-base.ts`(공용 — PC · 모바일): 판정 한 곳 `KB_ACTION_CAPABILITY` / `canDoKbAction()` — **읽기 = `guest_messages.view` · 쓰기(만들기 · 고치기 · 날짜로 끝내기 · 승인 · 합쳐 승인 · 거절 · 넘긴 일 후보 · 주제 더하기) = `guest_messages.reply`(매니저 · 어드민) · 항목 지우기 = `guest_messages.manage`(어드민)**. 지원 보기(supportMode)는 쓰기 · 지우기 `forbidden`. 거부는 redirect 없이 결과로. 쓰기는 service_role + `.eq("organization_id", 세션 회사)` — 건물 · 방 · 후보 · 넘긴 일 · 대화 모두 세션 회사 조건으로 다시 읽어 확인.
+- 시험 `scripts/dev/ai-msg-e0-role-sim.sql`(로컬 · rollback, 50/0 — 아래 비밀번호 저장소 22개 포함): 어드민 · 매니저 · 지원 운영자 = A 읽기 O · 스태프 · 알바 · 집주인 0줄 · 모두 B 0줄 · 승인 없는 B 를 고른 운영자 0줄 · 운영자 · 매니저 직접 쓰기 막힘 · 쓰인 횟수 함수 사람 역할 · anon 거부 · 기본 언어 갈래 · B 후보에 A 방 외래 키 거부 · 정책 4개 지원 갈래.
+- **지원 보기 읽기(E0 결정 4)**: `src/actions/guest-conversation-ai.ts` 의 출처 · 근거 칩 · 근거 글(`getEvidenceText`) · KB 개수를 지원 보기에도 연다(읽기 정책 지원 갈래와 같은 범위). 쓰기(대화 AI 끄기 · 켜기)는 그대로 `forbidden`.
+- 알아 둘 것: KB 읽기 정책의 지원 갈래로 승인된 지원 운영자는 `knowledge_candidates.draft_body` 원문(가리기 전 손님 · 직원 글)을 읽을 수 있다 — `guest_messages` 지원 읽기와 같은 노출 수준(화면 액션은 저장소 값을 가려서 보냄).
+
+## 2026-12-15 AI 손님 메시지 묶음 E0 — 방별 손님용 비밀번호 저장소 (`202701010102`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- **`access_codes` · `access_code_reveals`**: RLS 켬 · 정책 0개 · `revoke all from public, anon, authenticated, service_role` 뒤 service_role 에 `access_codes` = `select, insert, update, delete`(truncate 없음) · `access_code_reveals` = `select, insert` 만(보기 기록 고치기 · 지우기 불가). 화면 JWT 로는 표를 못 읽는다(값은 Vault, 표에도 끝 2자리뿐).
+- **함수 3개**(`write_access_code` · `reveal_access_codes` · `mask_access_codes`): SECURITY DEFINER · `search_path = ''` · `revoke execute from public, anon, authenticated` · service_role 만. 첫 인자 조직(서버가 세션 회사). `write_access_code` 와 `reveal_access_codes(reason = staff_view)` 는 **actor 의 `guest_messages.manage` 를 DB 가 다시 본다**(`has_capability`, 아니면 42501). 건물 · 방이 그 조직 것인지도 DB 가 본다(22023). 값을 꺼내는 길은 `reveal_access_codes` 하나 — 기록을 먼저 쓰고 이 조직 id 의 값만 돌려준다.
+- 서버 액션 `src/actions/room-access-codes.ts`: 판정 한 곳 `ACCESS_CODE_ACTION_CAPABILITY` / `canDoAccessCodeAction()` — **상태 목록 = `guest_messages.view`(지원 보기도, 끝 2자리는 null) · 저장 · 방 고르기 · 지우기 · 값 보기 = `guest_messages.manage`(어드민)**. 지원 보기 · 매니저는 `forbidden`. 모든 쿼리 `.eq("organization_id", 세션 회사)`.
+- 답장 채우기(`ai-assist-server.ts`)는 초안 만들 때만 `ai_fill` 이유로 꺼낸다(보는 사람 id 기록) — **채울 줄만**, 출입 번호 줄은 코드를 볼 수 있는 사람(`guest_messages.manage` 또는 `property_info.edit` — 매니저까지, 2026-12-15 확정)일 때만, 와이파이 줄은 답장 권한자 모두(확정). 값 「보기」(`staff_view`)는 어드민만. `reveal_access_codes(reason = ai_fill)` 은 actor 권한을 DB 가 다시 보지 않는다 — **`p_actor` 를 세션 사용자로 넘기는 것은 부르는 서버 코드 책임**(`loadGuestAccessValues` 한 곳).
+- 저장소 값 가리기는 `mask_access_codes`(값 반환 없음): 답장 도우미(임베딩 · `guest_reply_pairs.question_text` · 모델 입력 · 출력) · 메시지함 코드 못 보는 사람의 마지막 줄 · 대화 전체 보기의 우리 쪽 글(자동 안내 · 직원 · AI 초안, 2026-12-15 확정) · 검색 조각 · 검색어 · KB 항목 · 후보 화면 글 · 예약 패널 최근 메시지 · 넘긴 일 후보 저장(답 · 질문). 실패하면 도우미 · 후보 저장은 멈추고(보내고 닫기 자체는 성공) 메시지함은 숫자 묶음 전체를 가린다(영문 와이파이 비밀번호는 그 장애 동안 남는 한계). 검색은 코드 못 보는 사람에게 가린 본문에 검색어가 남은 본문 맞음만 돌려준다(앞부분 조각으로 값 알아내기 막기).
+- `createCandidateFromHandoff` 는 클라이언트 `answer` 를, 「보내고 닫기」(`saveAsKbCandidate`)는 `original` · `body` 를 서버가 읽은 그 대화의 보낸 글(넘긴 뒤 · 같은 회사)과 맞춰 본 뒤에만 쓴다(앞쪽은 아니면 `invalid`, 뒤쪽은 후보 없이 성공).
+- 시험(역할 시험 19개): 쓰기 · 끝 2자리 · 표에 값 없음 · 다시 저장 = 같은 줄 · 매니저 · 다른 건물 · 다른 회사 쓰기 거부 · JWT 역할 표 읽기 · 함수 실행 거부 · 어드민 보기 · `ai_fill` · 다른 회사 0줄 · 기록 줄 · 매니저 보기 거부(기록 없음) · 가리기 자리 표시 · 경계 · B 회사 가리기 변화 없음 · 지우면 Vault 도 지움 · 기록은 남음 · `/admin/ai-replies` 지원 기록 · service_role 보기 기록 고치기 · 지우기 막힘 · 코드 표 truncate 막힘.
+
+

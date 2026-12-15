@@ -133,14 +133,14 @@ describe("getEvidenceText — 근거 글", () => {
     }
   });
 
-  it("운영자 지원 보기는 forbidden — KB 표 RLS 에 지원 갈래가 없다", async () => {
+  it("운영자 지원 보기도 읽는다(E0 결정 4 — 읽기 전용)", async () => {
     session = sessionFor("admin", { supportMode: { kind: "support" } });
-    expect(await getEvidenceText(KB_A)).toEqual({ ok: false, error: "forbidden" });
+    expect((await getEvidenceText(KB_A)).ok).toBe(true);
   });
 });
 
-describe("getConversationAiView — 운영자 지원 보기는 KB 를 싣지 않는다", () => {
-  it("근거 칩 비움 · 빈 KB 안내 없음 · 출처 표시는 그대로", async () => {
+describe("getConversationAiView — 운영자 지원 보기도 회사 사람과 같은 읽기(E0 결정 4)", () => {
+  it("근거 칩 · 빈 KB 안내 · 출처 표시 모두 그대로, 끄기 · 켜기만 못 함", async () => {
     service.tables.guest_messages.push({
       id: "m2", organization_id: ORG_A, conversation_id: CONV_A, direction: "host", origin: "ai_auto", author_user_id: null, ai_run_id: "r1", sent_at: recent(60),
     });
@@ -157,9 +157,10 @@ describe("getConversationAiView — 운영자 지원 보기는 KB 를 싣지 않
     const support = await getConversationAiView(CONV_A);
     expect(support.ok).toBe(true);
     if (!support.ok) return;
-    expect(support.view.kbEmpty).toBe(false);
+    expect(support.view.kbEmpty).toBe(true);
+    expect(support.view.canToggle).toBe(false);
     const row = support.view.provenance.find((item) => item.messageId === "m2");
     expect(row?.source).toBe("ai_auto");
-    expect(row?.evidence).toEqual([]);
+    expect(row?.evidence).toHaveLength(1);
   });
 });

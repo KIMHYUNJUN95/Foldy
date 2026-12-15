@@ -28,7 +28,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => servi
 vi.mock("@/lib/ai-handoffs/server", () => ({ openOrMergeHandoff: (...args: unknown[]) => openOrMergeHandoff(...(args as [])) }));
 vi.mock("@/lib/guest-messages/ai-assist-server", () => ({ assistCapReached: vi.fn(async () => false) }));
 
-import { getConversationProvenance, pauseConversationAi, resumeConversationAi } from "@/actions/guest-conversation-ai";
+import { getConversationProvenance, getEvidenceText, pauseConversationAi, resumeConversationAi } from "@/actions/guest-conversation-ai";
 import { hostRunStats, runAiDecision } from "@/lib/ai/decide-server";
 import { linkMessageToRun, loadMessageProvenance } from "@/lib/ai/provenance-server";
 
@@ -378,5 +378,35 @@ describe("출처 읽기 액션 권한", () => {
     session = sessionFor("manager");
     const result = await getConversationProvenance(CONV_A);
     expect(result.ok && result.messages.map((m) => m.messageId).sort()).toEqual(["m-a1", "m-a2"]);
+  });
+});
+
+describe("E0 결정 4 — 지원 보기는 읽기만", () => {
+  const KB_UUID = "ab0c0000-0000-4000-8000-0000000000a1";
+  const support = () => sessionFor("admin", { supportMode: { kind: "support" } });
+
+  it("출처 · 근거 칩이 회사 사람과 같다(근거를 비우지 않음)", async () => {
+    session = support();
+    const result = await getConversationProvenance(CONV_A);
+    const first = result.ok ? result.messages.find((m) => m.messageId === "m-a1") : undefined;
+    expect(first?.evidence.length).toBeGreaterThan(0);
+  });
+
+  it("근거 글 읽기 열림 · 이 회사 항목만", async () => {
+    service.tables.knowledge_items.push(kbRow(ORG_A, KB_UUID, "checkin_time"));
+    service.tables.knowledge_item_texts = [
+      { organization_id: ORG_A, item_id: KB_UUID, lang: "ko", body: "체크인은 15시부터", machine_translated: false },
+    ];
+    session = support();
+    const result = await getEvidenceText(KB_UUID);
+    expect(result.ok).toBe(true);
+    session = { ...support(), organization: { id: ORG_B } };
+    expect(await getEvidenceText(KB_UUID)).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("끄기 · 켜기는 그대로 거부", async () => {
+    session = support();
+    expect(await pauseConversationAi(CONV_A, null)).toEqual({ ok: false, error: "forbidden" });
+    expect(await resumeConversationAi(CONV_A)).toEqual({ ok: false, error: "forbidden" });
   });
 });

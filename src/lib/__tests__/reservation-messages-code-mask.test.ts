@@ -123,7 +123,12 @@ beforeEach(() => {
     organization_settings: [{ organization_id: ORG, guest_messages_send_enabled: true }],
   };
   currentTables = tables;
-  state.db = createFakeSupabase(tables, {}).client;
+  state.db = createFakeSupabase(tables, {
+    mask_access_codes: (args) => ({
+      data: (args.p_texts as string[]).map((text) => (args.p_organization_id === ORG ? text.split(STORED_VALUE).join("{entry_code_room}") : text)),
+      error: null,
+    }),
+  }).client;
 });
 
 async function load() {
@@ -132,7 +137,15 @@ async function load() {
   return result.messages;
 }
 
+/** 방별 비밀번호 저장소(Vault) 값 흉내 — 시험용 가짜 값. */
+const STORED_VALUE = "sunflowerkey";
+
 describe("loadReservationMessages — 출입 코드 가림", () => {
+  it("코드를 못 보면 우리 쪽 글의 저장소 값도 DB 가리기로 바뀐다(51a §10-9)", async () => {
+    currentTables.guest_messages[0].body = `Door key word: ${STORED_VALUE}`;
+    const messages = await load();
+    expect(messages.find((m) => m.direction === "host")?.body).toBe("Door key word: {entry_code_room}");
+  });
   it("view 만 있는 역할은 우리 쪽 글(원문 · 번역 원문)의 그 건물 코드가 가려진다", async () => {
     const [host] = await load();
     expect(host.direction).toBe("host");

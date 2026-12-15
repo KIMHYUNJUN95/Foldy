@@ -439,6 +439,11 @@ body:lang(ja) {
     bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* `top` 토스트: 바닥 시트가 열린 동안 — 시트 미리보기 · 버튼을 가리지 않게 화면 위쪽, 안전 영역 아래로. */
+.toast-dock.toast-dock--top {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
 /* 되돌릴 수 있는 시간 — 알약 아래 가는 줄이 줄어든다(`TaskToast` 의 `lifeMs`). */
 .toast-life {
   position: absolute;

@@ -26,7 +26,7 @@ import {
   UUID_RE,
 } from "@/lib/guest-messages/inbox-model";
 import { canSeeStaffCodes } from "@/lib/guest-messages/access-codes";
-import { loadBuildingMap, maskHostText } from "@/lib/guest-messages/inbox-server";
+import { loadBuildingMap, maskHostText, maskStoredTexts } from "@/lib/guest-messages/inbox-server";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { ensureConversationForBooking, resolveConversationSeed } from "@/lib/guest-messages/store";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -219,8 +219,13 @@ export async function loadReservationMessages(reservationId: string): Promise<Lo
     // 출입 코드 가림 — 메시지함 목록과 같다: 우리 쪽 글(host)만, 건물 정보는 한 번만 읽는다(못 읽으면 숫자를 모두 가림).
     const needsMask = !auth.canSeeCodes && preview.some((row) => row.direction === "host");
     const buildings = needsMask ? await loadBuildingMap(db(), auth.organizationId) : null;
+    const hostTexts = needsMask ? preview.filter((row) => row.direction === "host").flatMap((row) => [row.body, row.body_translated ?? ""]) : [];
+    const storedMasked = new Map<string, string>();
+    (await maskStoredTexts(db(), auth.organizationId, hostTexts)).forEach((text, i) => storedMasked.set(hostTexts[i], text));
     const shown = (row: (typeof preview)[number], text: string | null): string | null =>
-      text === null || !needsMask || row.direction !== "host" ? text : maskHostText(buildings, conversation.property_name, text);
+      text === null || !needsMask || row.direction !== "host"
+        ? text
+        : maskHostText(buildings, conversation.property_name, storedMasked.get(text) ?? text);
 
     const messages: ReservationMessagePreview[] = preview.reverse().map((row) => {
       const box = row.outbox_id ? outboxById.get(row.outbox_id) : undefined;

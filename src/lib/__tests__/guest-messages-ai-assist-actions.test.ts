@@ -97,7 +97,16 @@ function conversation(over: Record<string, unknown>) {
   };
 }
 
+/** 방별 비밀번호 저장소(Vault) 흉내 — `mask_access_codes` 는 이 회사 값만 자리 표시로(값은 돌려주지 않음). */
+let storedValues: string[] = [];
+
 const RPC = {
+  mask_access_codes: (args: Record<string, unknown>) => ({
+    data: (args.p_texts as string[]).map((text) =>
+      args.p_organization_id === ORG ? storedValues.reduce((out, value) => out.split(value).join("{entry_code_room}"), text) : text,
+    ),
+    error: null,
+  }),
   guest_reply_similar: (args: Record<string, unknown>, tables: Tables) => ({
     data: (tables.guest_reply_pairs ?? [])
       .filter((row) => row.organization_id === args.p_organization_id && row.reply_text !== null && row.embedding)
@@ -155,6 +164,7 @@ beforeEach(() => {
   state.session = { organization: { id: ORG }, user: { id: USER, preferredLanguage: "en" }, capabilities: MANAGE };
   state.after = [];
   state.claude = null;
+  storedValues = [];
   fake = createFakeSupabase(
     {
       guest_conversations: [
@@ -727,6 +737,54 @@ describe("가리기 한 곳 · 어댑터 입구 · 두 회사(51a 묶음 A · 0-
       const sent = [...embedded, ...prompts].join("\n");
       for (const leaked of ["1234 5678", "emma@example.com", "HMABCD1234", "Emma,"]) expect(sent).not.toContain(leaked);
       expect(prompts[0]).toContain("Room 101 at 15:00?");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("저장소(Vault) 값은 개요의 임베딩 · guest_reply_pairs.question_text · 초안 모델 입력 어디에도 나가지 않는다", async () => {
+    const { embedded, prompts } = realModels();
+    try {
+      storedValues = ["sunflowerkey"];
+      fake.tables.guest_messages.find((row) => row.id === Q)!.body = "Is the door code still sunflowerkey for tonight?";
+      expect((await getReplyAssist(CONV)).kind).toBe("ready");
+      const pair = fake.tables.guest_reply_pairs.find((row) => row.question_message_id === Q);
+      expect(String(pair?.question_text)).not.toContain("sunflowerkey");
+      expect(embedded.length).toBeGreaterThan(0);
+      expect(embedded.join("\n")).not.toContain("sunflowerkey");
+      expect((await draftGuestReply(CONV)).ok).toBe(true);
+      expect(prompts.join("\n")).not.toContain("sunflowerkey");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("모델 글에 저장소 값이 나오면 자리 표시로 되돌린다 · 가리기 함수가 실패하면 초안 없이 failed(비용은 정산)", async () => {
+    realModels();
+    try {
+      storedValues = ["sunflowerkey"];
+      state.claude = () => ({
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: JSON.stringify({ kind: "draft", text: "The code is sunflowerkey.", checks: [], needsHuman: false, reason: "" }) }],
+        usage: { input_tokens: 10, output_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      });
+      state.session = { ...state.session!, capabilities: REPLY };
+      const result = await draftGuestReply(CONV);
+      expect(result).toMatchObject({ ok: true, kind: "draft" });
+      expect(result.ok && result.kind === "draft" ? result.text : "").not.toContain("sunflowerkey");
+
+      const rpc = RPC as Record<string, unknown>;
+      const original = rpc.mask_access_codes;
+      let calls = 0;
+      // 대화 글 가리기는 통과, 모델 글 가리기에서 실패.
+      rpc.mask_access_codes = (args: Record<string, unknown>) =>
+        ++calls === 1 ? (original as (a: Record<string, unknown>) => unknown)(args) : { data: null, error: { code: "x" } };
+      try {
+        expect(await draftGuestReply(CONV)).toEqual({ ok: false, errorKey: "failed" });
+        expect(fake.tables.guest_reply_assist_events.some((row) => row.kind === "pending")).toBe(false);
+      } finally {
+        rpc.mask_access_codes = original;
+      }
     } finally {
       vi.unstubAllGlobals();
     }

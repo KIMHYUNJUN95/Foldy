@@ -229,7 +229,10 @@ describe("미리보기 자르기", () => {
 });
 
 describe("searchInbox — 조직 범위", () => {
-  function fakeDb(rpcRows: SearchRpcRow[], options: { failBuildingInfo?: boolean } = {}) {
+  function fakeDb(
+    rpcRows: SearchRpcRow[] | ((args: Record<string, unknown>) => SearchRpcRow[]),
+    options: { failBuildingInfo?: boolean; stored?: string; conversations?: Record<string, unknown>[] } = {},
+  ) {
     const calls: { rpc: Array<{ name: string; args: Record<string, unknown> }>; eq: Array<[string, unknown]> } = { rpc: [], eq: [] };
     const query = (table: string) => {
       const chain: Record<string, unknown> = {};
@@ -237,7 +240,8 @@ describe("searchInbox — 조직 범위", () => {
         get(_, prop) {
           if (prop === "then") {
             const failed = options.failBuildingInfo && table === "property_operation_infos";
-            return (resolve: (v: unknown) => void) => resolve(failed ? { data: null, error: { code: "x" } } : { data: [], error: null });
+            const data = table === "guest_conversations" ? (options.conversations ?? []) : [];
+            return (resolve: (v: unknown) => void) => resolve(failed ? { data: null, error: { code: "x" } } : { data, error: null });
           }
           if (prop === "eq") return (col: string, val: unknown) => (calls.eq.push([col, val]), self);
           return () => self;
@@ -249,7 +253,11 @@ describe("searchInbox — 조직 범위", () => {
       from: (table: string) => query(table),
       rpc: async (name: string, args: Record<string, unknown>) => {
         calls.rpc.push({ name, args });
-        if (name === "guest_conversation_search") return { data: rpcRows, error: null };
+        if (name === "guest_conversation_search") return { data: typeof rpcRows === "function" ? rpcRows(args) : rpcRows, error: null };
+        if (name === "mask_access_codes") {
+          const texts = args.p_texts as string[];
+          return { data: options.stored ? texts.map((text) => text.split(options.stored!).join("{entry_code_room}")) : texts, error: null };
+        }
         return { data: [], error: null };
       },
     };
@@ -277,6 +285,78 @@ describe("searchInbox — 조직 범위", () => {
     const seen = fakeDb([]);
     await searchInbox(seen.db as never, "org-1", "482913", { building: null, channel: "all" });
     expect(seen.calls.rpc.find((c) => c.name === "guest_conversation_search")!.args.p_code_mask).toBeUndefined();
+  });
+  it("코드를 못 보면 저장소 값으로 찾는 검색은 결과 없이 — 검색 함수도 안 부른다", async () => {
+    const { db, calls } = fakeDb([], { stored: "sunflowerkey" });
+    const result = await searchInbox(db as never, "org-1", "sunflowerkey", { building: null, channel: "all" }, NOW, {
+      canSeeCodes: false,
+      canManageAuto: false,
+    });
+    expect(result.results).toEqual([]);
+    expect(calls.rpc.some((c) => c.name === "guest_conversation_search")).toBe(false);
+    expect(calls.rpc.find((c) => c.name === "mask_access_codes")!.args.p_organization_id).toBe("org-1");
+  });
+  it("코드를 못 보면 찾은 글 조각도 저장소 가리기를 거친다 — 볼 수 있으면 안 부른다", async () => {
+    const rows = [rpcRow("11111111-1111-4111-8111-111111111111", { body_message_id: "m1", body_direction: "host", body: "Door sunflowerkey, parking is free" })];
+    const hidden = fakeDb(rows, { stored: "sunflowerkey" });
+    await searchInbox(hidden.db as never, "org-1", "parking", { building: null, channel: "all" }, NOW, { canSeeCodes: false, canManageAuto: false });
+    const masked = hidden.calls.rpc.filter((c) => c.name === "mask_access_codes").map((c) => (c.args.p_texts as string[]).join(" "));
+    expect(masked.some((text) => text.includes("sunflowerkey"))).toBe(true);
+    const seen = fakeDb(rows, { stored: "sunflowerkey" });
+    await searchInbox(seen.db as never, "org-1", "parking", { building: null, channel: "all" }, NOW);
+    expect(seen.calls.rpc.some((c) => c.name === "mask_access_codes")).toBe(false);
+  });
+  it("코드를 못 보면 저장소 값 앞부분을 늘려 가며 찾아도(「12」「123」…) 결과 유무가 바뀌지 않는다 — 이름 맞음은 남는다", async () => {
+    const CONV_ID = "11111111-1111-4111-8111-111111111111";
+    const NAMED_ID = "22222222-2222-4222-8222-222222222222";
+    const stored = "123456";
+    const conversation = (id: string, guest: string) => ({
+      id,
+      organization_id: "org-1",
+      provider: "beds24",
+      provider_booking_id: null,
+      reservation_id: null,
+      property_name: null,
+      room_label: null,
+      channel: "airbnb",
+      booking_status: null,
+      check_in_date: null,
+      check_out_date: null,
+      guest_name: guest,
+      guest_language: "en",
+      status: "open",
+      snooze_until: null,
+      last_guest_at: null,
+      last_reply_at: null,
+      last_message_at: "2026-11-17T00:00:00Z",
+    });
+    // 검색 함수 흉내 — 우리 쪽 본문에 검색어가 들어 있으면 그 본문으로 맞는다(저장소 값은 DB 검색에서 안 가려진다).
+    const rpc = (args: Record<string, unknown>) => {
+      const q = String(args.p_like).replace(/%/g, "").toLowerCase();
+      const body = `Door code ${stored}, see you soon`;
+      return body.toLowerCase().includes(q) ? [rpcRow(CONV_ID, { body_message_id: "m1", body_direction: "host", body })] : [];
+    };
+    const presence: boolean[] = [];
+    for (const query of ["12", "123", "1234", "12345"]) {
+      const { db } = fakeDb(rpc, { stored, conversations: [conversation(CONV_ID, "Tanaka")] });
+      const result = await searchInbox(db as never, "org-1", query, { building: null, channel: "all" }, NOW, { canSeeCodes: false, canManageAuto: false });
+      presence.push(result.results.length > 0);
+    }
+    expect(presence).toEqual([false, false, false, false]);
+    // 다른 이유(손님 이름)로 맞은 대화는 본문 맞음만 빠지고 남는다.
+    const named = fakeDb([rpcRow(NAMED_ID, { name_hit: true, guest_name: "Kim 12", body_message_id: "m2", body_direction: "host", body: `code ${stored}` })], {
+      stored,
+      conversations: [conversation(NAMED_ID, "Kim 12")],
+    });
+    const kept = await searchInbox(named.db as never, "org-1", "12", { building: null, channel: "all" }, NOW, { canSeeCodes: false, canManageAuto: false });
+    expect(kept.results.map((item) => item.match.hits)).toEqual([["name"]]);
+    // 저장소 값과 상관없는 본문 맞음은 그대로, 볼 수 있는 사람은 앞부분으로도 찾는다.
+    const plain = fakeDb(rpc, { stored, conversations: [conversation(CONV_ID, "Tanaka")] });
+    const door = await searchInbox(plain.db as never, "org-1", "door", { building: null, channel: "all" }, NOW, { canSeeCodes: false, canManageAuto: false });
+    expect(door.results.length).toBe(1);
+    const seen = fakeDb(rpc, { stored, conversations: [conversation(CONV_ID, "Tanaka")] });
+    const own = await searchInbox(seen.db as never, "org-1", "123", { building: null, channel: "all" }, NOW);
+    expect(own.results.length).toBe(1);
   });
   it("검색은 상태 탭을 받지 않고 늘 전체 상태에서 — 건물 · 채널 필터는 그대로 건다", async () => {
     const { db, calls } = fakeDb([]);

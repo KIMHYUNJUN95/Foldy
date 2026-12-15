@@ -1,5 +1,11 @@
 # Admin Dashboard IA
 
+## 2026-12-15 「AI 답장」 탭 › 「지식베이스」 `/admin/ai-replies` (AI 손님 메시지 묶음 E0 · 커밋 전)
+
+- **자리**: 사이드바 「손님 메시지」 줄의 섹션 탭 「메시지 · **AI 답장** · 피드백」(`adminNavSections.messages`, 권한 `guest_messages.view`). 탭 안 두 번째 줄 탭 「지식베이스」(지금은 하나). 탭 숫자 = 승인 대기 후보 수(0이면 없음), **사이드바 줄 숫자에는 더하지 않음**(`excludeFromBadge`).
+- **화면**: 위 숫자 줄(N% 채움 · 주제 · 건물) → 보기 바꾸기 「답 표 · 승인 대기 N」 → 답 표(공용 `AdmDropdown` 건물 · 상태 거르기 + 찾기 + 범례, 주제 × 건물 표 · 주제 열 고정 · 세로 구분선 없음 · 0.5px #E4E3E9 줄) / 승인 대기(묶음별 · 옅은 배경 선택 · 아래 고정 묶음 버튼 줄). 칸 · 후보를 누르면 공용 오른쪽 패널(`.panel`, 덮개 없음). 기간 = `AdminDateRangePicker` · 끝내기 날 = `AdminDatePicker`. 확인 창 = 공용 `.modal`. 토스트 = `useAdminToast`(되돌리기 5초). 자세한 규칙 51a §10-10.
+- 첫날 빈 상태 「N개 주제로 시작」 · 「안내문 가져오기 · 곧 열려요」(어드민만, 누를 수 없음) · 로딩 뼈대 · 오류 「다시 시도」 · 지원 보기 읽기만. 1280 · 1440 × ko · ja · en 가로 넘침 없음 확인.
+
 ## 2026-12-14 「넘긴 일」 `/admin/handoffs` (AI 손님 메시지 1단계 묶음 C · 커밋 전)
 
 - **메뉴**: 사이드바 **맨 위 독립 줄**(묶음 `top` — 묶음 이름 없음) 「넘긴 일」(`id: "handoffs"`), 숫자 = 안 맡은 일(레이아웃 `countUnclaimedHandoffs`). `guest_messages.view` + `reply` 가 없으면 메뉴가 숨고 주소로 들어와도 `AdminNoAccess`.

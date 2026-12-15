@@ -23,6 +23,43 @@ export function canToggleConversationAi(capabilities: readonly string[], support
   return capabilities.includes(CONVERSATION_AI_TOGGLE_CAPABILITY.pause) && capabilities.includes(CONVERSATION_AI_TOGGLE_CAPABILITY.resume);
 }
 
+/**
+ * 지식베이스 화면 액션 권한(51a §2 · §10-4 · 묶음 E0) — 서버 액션 · 화면 버튼 둘 다 이 표만 본다.
+ * 답 쓰기 · 고치기 · 날짜로 끝내기 · 승인 · 합쳐 승인 · 거절 · 후보 만들기 · 주제 더하기 = 답장 권한(매니저 · 어드민).
+ * 항목 지우기는 어드민만 — 기록을 남기는 길(날짜로 끝내기, 결정 8)이 따로 있고 지우면 되돌릴 수 없다.
+ */
+export const KB_ACTION_CAPABILITY: Readonly<Record<"read" | "write" | "delete", Capability>> = {
+  read: "guest_messages.view",
+  write: "guest_messages.reply",
+  delete: "guest_messages.manage",
+};
+
+export type KbAction = keyof typeof KB_ACTION_CAPABILITY;
+
+/** 지식베이스 액션을 할 수 있나 — 읽기 말고는 지원 보기(읽기 전용) 세션을 막는다. 읽기도 보기 권한은 있어야 한다. */
+export function canDoKbAction(action: KbAction, capabilities: readonly string[], supportMode: unknown): boolean {
+  if (action !== "read" && supportMode) return false;
+  if (!capabilities.includes(KB_ACTION_CAPABILITY.read)) return false;
+  return capabilities.includes(KB_ACTION_CAPABILITY[action]);
+}
+
+/**
+ * 방별 손님용 비밀번호(결정 11, 51a §10-9): 상태(있음/없음 · 끝 2자리) 읽기 = 보기 권한(지원 보기도 — 끝 2자리는 빼고),
+ * 저장 · 바꾸기 · 방 고르기 · 지우기 · 값 보기 = 관리(어드민). DB 함수도 관리 권한을 다시 본다.
+ */
+export const ACCESS_CODE_ACTION_CAPABILITY = {
+  read: "guest_messages.view",
+  manage: "guest_messages.manage",
+} as const;
+
+export type AccessCodeAction = keyof typeof ACCESS_CODE_ACTION_CAPABILITY;
+
+export function canDoAccessCodeAction(action: AccessCodeAction, capabilities: readonly string[], supportMode: unknown): boolean {
+  if (action !== "read" && supportMode) return false;
+  if (!capabilities.includes(ACCESS_CODE_ACTION_CAPABILITY.read)) return false;
+  return capabilities.includes(ACCESS_CODE_ACTION_CAPABILITY[action]);
+}
+
 /** 기한 없이 끈 대화의 `ai_paused_until` 값. 다시 켜면 null(회사 설정을 따름). */
 export const CONVERSATION_AI_PAUSE_FOREVER = "infinity";
 /** 기한을 정해 끌 때 고를 수 있는 최대 분(7일). */

@@ -192,3 +192,92 @@ describe("메뉴 숫자", () => {
     expect(await countUnclaimedHandoffs(client, { ...session, capabilities: ["guest_messages.view"] })).toBe(0);
   });
 });
+
+describe("보내고 닫기 — 지식베이스 후보는 실제 보낸 글만(재감사 3 · 4)", () => {
+  const STORED = "SIMVAL-7731";
+  function setupWithMask(maskFails = false) {
+    setup([row({})]);
+    const tables = service.tables;
+    service = createFakeSupabase(tables, {
+      mask_access_codes: (args) =>
+        maskFails
+          ? { data: null, error: { code: "x" } }
+          : { data: (args.p_texts as string[]).map((text) => text.split(STORED).join("{wifi}")), error: null },
+    });
+    sendGuestReply.mockImplementationOnce(async () => {
+      service.tables.guest_messages.push({
+        id: "gm-1",
+        organization_id: ORG,
+        conversation_id: CONV,
+        direction: "host",
+        body: `Wifi: ${STORED}`,
+        body_translated: `와이파이: ${STORED}`,
+        sent_at: "2026-12-14T02:30:00.000Z",
+      });
+      return { ok: true, outboxId: "o-1", sendEnabled: true };
+    });
+  }
+
+  it("원문이 실제 보낸 글과 같으면 가린 뒤 후보로", async () => {
+    setupWithMask();
+    const result = await sendAndCloseHandoff({
+      id: ID,
+      body: `Wifi: ${STORED}`,
+      original: `와이파이: ${STORED}`,
+      idempotencyKey: "k".repeat(16),
+      saveAsKbCandidate: true,
+    });
+    expect(result).toMatchObject({ ok: true, sent: true, closed: true });
+    expect(service.tables.knowledge_candidates).toHaveLength(1);
+    const answer = (service.tables.knowledge_candidates[0].draft_body as { answer: string }).answer;
+    expect(answer).toBe("와이파이: {wifi}");
+    expect(JSON.stringify(service.tables.knowledge_candidates)).not.toContain(STORED);
+  });
+
+  it("화면이 보낸 원문이 실제 보낸 글과 다르면 후보 없음 · 보내고 닫기는 성공", async () => {
+    setupWithMask();
+    const result = await sendAndCloseHandoff({
+      id: ID,
+      body: "made up",
+      original: "지어낸 답",
+      idempotencyKey: "k".repeat(16),
+      saveAsKbCandidate: true,
+    });
+    expect(result).toMatchObject({ ok: true, sent: true, closed: true, kbCandidateId: null });
+    expect(service.tables.knowledge_candidates).toHaveLength(0);
+  });
+
+  it("건물 정보(비밀 값) 읽기가 실패해도 후보만 안 만들고 보내고 닫기는 성공", async () => {
+    setupWithMask();
+    const client = service.client as unknown as { from: (table: string) => unknown };
+    const from = client.from.bind(client);
+    const broken: unknown = new Proxy(
+      {},
+      {
+        get: (_, prop) =>
+          prop === "then" ? (resolve: (v: unknown) => void) => resolve({ data: null, error: { code: "x" } }) : () => broken,
+      },
+    );
+    client.from = (table: string) => (table === "property_operation_infos" ? broken : from(table));
+    const result = await sendAndCloseHandoff({
+      id: ID,
+      body: `Wifi: ${STORED}`,
+      idempotencyKey: "k".repeat(16),
+      saveAsKbCandidate: true,
+    });
+    expect(result).toMatchObject({ ok: true, sent: true, closed: true, kbCandidateId: null });
+    expect(service.tables.knowledge_candidates).toHaveLength(0);
+  });
+
+  it("가리기가 실패해도 후보만 안 만들고 보내고 닫기는 성공", async () => {
+    setupWithMask(true);
+    const result = await sendAndCloseHandoff({
+      id: ID,
+      body: `Wifi: ${STORED}`,
+      idempotencyKey: "k".repeat(16),
+      saveAsKbCandidate: true,
+    });
+    expect(result).toMatchObject({ ok: true, sent: true, closed: true, kbCandidateId: null });
+    expect(service.tables.knowledge_candidates).toHaveLength(0);
+  });
+});

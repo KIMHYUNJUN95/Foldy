@@ -34,12 +34,12 @@ import type {
   TakeOverHandoffResult,
   UndoCloseHandoffResult,
 } from "@/lib/ai-handoffs/types";
+import { loadHandoffReplies, pickSentAnswer, saveHandoffKbCandidate } from "@/lib/ai/kb-server";
 import { UUID_RE } from "@/lib/guest-messages/inbox-model";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 const NEEDED: Capability[] = ["guest_messages.view", "guest_messages.reply"];
-const QUESTION_MAX = 2000;
 
 type Gate = { ok: true; organizationId: string; userId: string } | HandoffFailure;
 
@@ -61,6 +61,40 @@ function logFailure(where: string, error: unknown) {
 }
 
 const failed: HandoffFailure = { ok: false, error: "failed" };
+
+type Service = ReturnType<typeof getSupabaseServiceClient>;
+
+/**
+ * 보내고 닫기의 지식베이스 후보 — 화면이 보낸 원문 · 본문은 그 대화에 실제로 보낸 우리 글과 같을 때만 쓴다(createCandidateFromHandoff 와 같은 규칙).
+ * 후보는 덤이라 실패해도 로그만 남기고 null — 이미 나간 답장 · 닫기 결과를 바꾸지 않는다.
+ */
+async function saveSentReplyCandidate(
+  service: Service,
+  organizationId: string,
+  row: NonNullable<Awaited<ReturnType<typeof loadHandoffRow>>>,
+  wanted: string[],
+): Promise<string | null> {
+  if (!row.conversation_id) return null;
+  try {
+    const replies = await loadHandoffReplies(service, organizationId, row.conversation_id, row.created_at);
+    const answer = pickSentAnswer(replies, wanted);
+    if (!answer) return null;
+    const saved = await saveHandoffKbCandidate(service, {
+      organizationId,
+      handoffId: row.id,
+      conversationId: row.conversation_id,
+      buildingId: row.building_id,
+      reasonCode: row.reason_code,
+      createdAt: row.created_at,
+      answer,
+    });
+    // 같은 넘긴 일로 이미 후보가 있으면 null(새로 만든 후보만 알려 준다).
+    return saved?.created ? saved.id : null;
+  } catch (error) {
+    logFailure("kb candidate", error);
+    return null;
+  }
+}
 
 export async function listHandoffs(): Promise<ListHandoffsResult> {
   const auth = await gate(false);
@@ -261,17 +295,8 @@ export async function sendAndCloseHandoff(input: {
     }
 
     let kbCandidateId: string | null = null;
-    const answerText = typeof input.original === "string" && input.original.trim() ? input.original.trim() : (input.body ?? "").trim();
-    if (input.saveAsKbCandidate === true && answerText) {
-      kbCandidateId = await saveHandoffCandidate(service, {
-        organizationId: auth.organizationId,
-        handoffId: row.id,
-        conversationId: row.conversation_id,
-        buildingId: row.building_id,
-        reasonCode: row.reason_code,
-        createdAt: row.created_at,
-        answer: answerText,
-      });
+    if (input.saveAsKbCandidate === true) {
+      kbCandidateId = await saveSentReplyCandidate(service, auth.organizationId, row, [input.original ?? "", input.body ?? ""]);
     }
     return {
       ok: true,
@@ -287,56 +312,4 @@ export async function sendAndCloseHandoff(input: {
     logFailure("send and close", error);
     return failed;
   }
-}
-
-/** 승인 대기 후보 하나(같은 넘긴 일은 한 번만 — (조직, source, source_ref) 고유). 실패는 로그만 — 답장은 이미 나갔다. */
-async function saveHandoffCandidate(
-  service: ReturnType<typeof getSupabaseServiceClient>,
-  input: {
-    organizationId: string;
-    handoffId: string;
-    conversationId: string;
-    buildingId: string | null;
-    reasonCode: string;
-    createdAt: string;
-    answer: string;
-  },
-): Promise<string | null> {
-  const question = await service
-    .from("guest_messages")
-    .select("body")
-    .eq("organization_id", input.organizationId)
-    .eq("conversation_id", input.conversationId)
-    .eq("direction", "guest")
-    .lte("sent_at", input.createdAt)
-    .order("sent_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (question.error) logFailure("candidate question read", question.error);
-  const res = await service
-    .from("knowledge_candidates")
-    .upsert(
-      {
-        organization_id: input.organizationId,
-        source: "handoff",
-        source_ref: `handoff:${input.handoffId}`,
-        building_id: input.buildingId,
-        draft_body: {
-          kind: "handoff",
-          handoff_id: input.handoffId,
-          conversation_id: input.conversationId,
-          reason_code: input.reasonCode,
-          question: question.data?.body ? question.data.body.slice(0, QUESTION_MAX) : null,
-          answer: input.answer.slice(0, QUESTION_MAX),
-        },
-      },
-      { onConflict: "organization_id,source,source_ref", ignoreDuplicates: true },
-    )
-    .select("id")
-    .maybeSingle();
-  if (res.error) {
-    logFailure("candidate save", res.error);
-    return null;
-  }
-  return res.data?.id ?? null;
 }

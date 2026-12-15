@@ -17,6 +17,8 @@ export const ORG_OWNED_TABLES = [
   "stay_rooms", // checkin
   "stay_tokens", // checkin
   "stays", // checkin
+  "access_code_reveals", // public
+  "access_codes", // public
   "ai_auto_policies", // public
   "ai_consents", // public
   "ai_draft_outcomes", // public

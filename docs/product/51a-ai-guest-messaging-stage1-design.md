@@ -1,6 +1,6 @@
 # 51a. AI 손님 메시지 — 1단계 상세 설계
 
-> 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. **묶음 C(넘긴 일 대기함) 서버 · DB · 화면(PC `/admin/handoffs` · 모바일 `/mobile/handoffs`) 구현 · 운영 반영 끝(2e69b016)** — §9. **시안 ③ 지식베이스 결정 1~32 확정(2026-12-15 사용자 — 모두 추천안대로)** — 묶음 E 를 E1 Beds24 가져오기 · E2 참고 자료 · E3 브라우저 확장으로 나눔(§10). **묶음 D 서버 쪽(KB 검색 · 판정 · 근거/출처 계약 · 대화 하나 AI 끄기/켜기) 로컬 구현 · 커밋 전(2026-12-15)** — 마이그레이션 `202612290101`, 시험 `scripts/dev/ai-msg-d-role-sim.sql` · §11. **① 화면 연결(근거 칩 · 출처 글 · 「AI 켜짐 ▾」 · 상태 줄) 로컬 구현 · 커밋 전(2026-12-15, 작업 트리 ai-msg-d-ui)** — 51 §6-2a 구현 상태 · §11-6. 나머지 묶음 E ~ H 는 구현 전.
+> 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. **묶음 C(넘긴 일 대기함) 서버 · DB · 화면(PC `/admin/handoffs` · 모바일 `/mobile/handoffs`) 구현 · 운영 반영 끝(2e69b016)** — §9. **시안 ③ 지식베이스 결정 1~32 확정(2026-12-15 사용자 — 모두 추천안대로)** — 묶음 E 를 E1 Beds24 가져오기 · E2 참고 자료 · E3 브라우저 확장으로 나눔(§10). **묶음 D 서버 쪽(KB 검색 · 판정 · 근거/출처 계약 · 대화 하나 AI 끄기/켜기) · ① 화면 연결(근거 칩 · 출처 글 · 「AI 켜짐 ▾」 · 상태 줄) 구현 · 운영 반영 끝(2026-12-15, `4f5d8f4b` · `225934d8` · 운영 DB `202612290101` 적용)** — 시험 `scripts/dev/ai-msg-d-role-sim.sql` · §11 · 51 §6-2a. **묶음 E0 서버 · DB(지식베이스 화면 액션) 로컬 구현 · 커밋 전(2026-12-15, 작업 트리 ai-msg-d-ui · `feat/ai-msg-e0`)** — 마이그레이션 `202701010101` · `0102`(방별 손님용 비밀번호 암호화 저장소), 시험 `scripts/dev/ai-msg-e0-role-sim.sql` · §10-8 · §10-9. **E0 결정 4개 확정(2026-12-15 사용자 — 모두 추천안)**: 비밀번호 저장 = 암호화 저장소(A) · KB 쓰기/승인 = 매니저도 · 번역 기준 = 회사 기본 언어 · 지원 보기 = 읽기만. E0 화면 · 나머지 묶음 E1 ~ H 는 구현 전.
 > 기준: 문서 51(기능 · 법 · 결정 전부) · §12-13(2026-12-14 정리). 이 문서는 「무엇을 어떤 순서로 짓나」만 적는다 — 왜는 51 에 있다.
 > 제품 기준: 모든 표 · 함수 · 화면은 **빈 회사가 오늘 가입해도 동작**해야 한다(CLAUDE.md 규칙 11). 우리 회사(Haru)는 고객 1번 — 지시문 · 정책 · 건물은 데이터로만 들어간다.
 
@@ -254,7 +254,7 @@
 - **아직 없는 것**: 넘긴 일을 여는 쪽(AI 판정 · 보내기 실패)은 묶음 D — 지금 `openOrMergeHandoff` 를 부르는 코드는 없다(시험 · 시험 데이터만).
 - 시험: `src/lib/__tests__/ai-handoffs.test.ts`(§6 시험 7 — 맡기 = 확인 · 닫기 = 사건 닫힘 · 묶임은 사건 하나, 다른 회사 · 빈 회사) · `src/lib/__tests__/ai-handoffs-actions.test.ts`(결정 1~3 · 메뉴 숫자 · 사진) · `scripts/dev/ai-msg-c-role-sim.sql`(27/0) · 시험 데이터 `scripts/dev/ai-msg-c-seed.sql`.
 
-## 10. 묶음 E — 지식베이스 (2026-12-15 시안 ③ 결정 1~32 확정 · 구현 전)
+## 10. 묶음 E — 지식베이스 (2026-12-15 시안 ③ 결정 1~32 확정 · E0 서버 · 화면 로컬 구현 · 커밋 전)
 
 시안 ③ 캔버스 「AI 지식베이스」(https://claude.ai/artifact/SgjJNV624YL56smskpGNBW)의 결정 1~32 를 사용자가 **모두 추천안대로** 확정했다(2026-12-15). 화면 규칙은 구현 때 문서 05 · 16 에 옮긴다.
 
@@ -304,7 +304,7 @@
 | `ai_consents` (있음) 에 종류 `channel_extension` + `ai_org_settings.extension_enabled`(제안) | 동의한 사람 · 시각 · 약관 판 · 끈 사람 · 시각 | 확장 동의 기록(회사별 기본 꺼짐) |
 | **방별 손님용 비밀번호 칸**(제안) | 방마다 손님용 출입 비밀번호 · 홈 와이파이 · 포켓 와이파이(이름 · 비밀번호) | 결정 11. 아래 |
 
-- **방별 손님용 비밀번호 칸(결정 11)**: 방 정보 화면(0-D)에 방마다 「손님용 비밀번호」 칸을 두고 홈 · 포켓 와이파이를 함께 넣는다. `{wifi}` · `{entry_code_room}` 은 **서버가 그 예약의 방 값으로** 채운다(모델에는 값을 주지 않음 — 49 §4 그대로). **값이 빈 방은 자동으로 보내지 않고** 초안 또는 넘김으로. 저장 자리는 확정안대로 **방 정보 칸**이다(칸 이름은 제안). 문서 54 의 `access_codes`(값은 Vault)는 이 칸의 **저장 방식(암호화)으로만** 검토할 거리다. 지금 건물 단위 와이파이(`property_operation_infos.guest_info`) · 방 단위 출입 값(`room_access`)과 어떻게 맞출지는 구현 계획 때 적는다.
+- **방별 손님용 비밀번호 칸(결정 11)**: 방 정보 화면(0-D)에 방마다 「손님용 비밀번호」 칸을 두고 홈 · 포켓 와이파이를 함께 넣는다. `{wifi}` · `{entry_code_room}` 은 **서버가 그 예약의 방 값으로** 채운다(모델에는 값을 주지 않음 — 49 §4 그대로). **값이 빈 방은 자동으로 보내지 않고** 초안 또는 넘김으로. **저장 = 암호화 저장소(Vault + `access_codes`, 2026-12-15 확정 · §10-9 구현)**. 옛 방 단위 값(`room_access`)은 마이그레이션이 옮겼고, 건물 와이파이(`guest_info`)는 방 값이 없을 때 대신 쓴다.
 - 새 표 모두 `organization_id not null` · 조직 포함 외래 키(§3-2 규칙 그대로). 비밀값 원문은 이 표들에 두지 않는다.
 
 ### 10-4. 권한 · RLS
@@ -315,7 +315,8 @@
 | 승인 대기 후보 승인 · 합쳐 승인 · 「자료와 다름」/「자료가 틀림」 · 「가리기가 틀림」 신고 | `guest_messages.reply` (§2 그대로) |
 | 가져오기 실행 · 「지금 가져오기」 · 참고 자료 추가/삭제 · 「지금 다시 읽기」 · 「직접만」 · 확장 켜기(위험 동의) · 가리기 고치기 | `guest_messages.manage` (어드민) |
 
-- 매니저는 참고 자료 · 가져오기 · 확장 상태를 **보기만**. 스태프 · 집주인 · 플랫폼 운영자는 못 읽는다(지원 보기는 §9-2a 처럼 읽기만 — 묶음 E 에서 정함).
+- 지식베이스 항목 직접 쓰기 · 고치기 · 날짜로 끝내기 · 회사 주제 더하기 · 넘긴 일에서 후보 만들기 = `guest_messages.reply`(위 승인과 같은 줄). **항목 지우기 = `guest_messages.manage`(어드민)** — 되돌릴 수 없고 기록을 남기는 길(날짜로 끝내기, 결정 8)이 따로 있어서(E0 구현 판단 · 사용자 확인 대기, §10-8). 판정은 `KB_ACTION_CAPABILITY` 한 표(`src/config/ai-guest-policy.ts`).
+- 매니저는 참고 자료 · 가져오기 · 확장 상태를 **보기만**. 스태프 · 집주인은 못 읽는다. **지원 보기(승인된 운영자)는 KB 표 4개를 읽기만(E0 마이그레이션 `202701010101` 이 읽기 정책에 §9-2a 와 같은 지원 갈래를 더함)** — 쓰기는 서버 액션이 `forbidden`.
 - `knowledge_sources` · `knowledge_mask_reports` · `knowledge_source_dismissals` · `ai_import_job_items`: 읽기 = 멤버 + `guest_messages.view`, 쓰기 = 서버 액션으로만(직접 쓰기 정책 없음). `knowledge_source_chunks`: service_role 전용.
 - 확장이 보내는 글은 서버가 회사 · 사람 · `manage` · 확장 켜짐을 확인하고 받는다(꺼진 회사는 거절).
 
@@ -323,7 +324,7 @@
 
 | 묶음 | 크기 | 내용 | 끝 기준 |
 | --- | --- | --- | --- |
-| **E0 (E1 과 함께)** | — | KB 표 화면 「AI 답장 › 지식베이스」(주제 × 건물 표 · 승인 대기 목록 · 오른쪽 패널 · 합쳐 승인) · 방 › 건물 › 회사 순서 · 빠진 언어는 한국어 답 번역 + 「번역」 표시 · 정책 바뀜은 옛 답 날짜로 끝내고 새 답 추가 · 고치기 전 「지난 30일 N번 쓰임」 경고 · 비밀값 자리 표시 · 방별 손님용 비밀번호 칸 · 모바일은 「넘긴 일」 뒤 바텀시트 「지식베이스에 넣을까요」만 | 빈 회사에서 항목 만들기 → 승인 → 초안 근거로 쓰임 |
+| **E0 (E1 과 함께)** | — | KB 표 화면 「AI 답장 › 지식베이스」(주제 × 건물 표 · 승인 대기 목록 · 오른쪽 패널 · 합쳐 승인) · 방 › 건물 › 회사 순서 · 빠진 언어는 회사 기본 언어 답 번역 + 「번역」 표시 · 정책 바뀜은 옛 답 날짜로 끝내고 새 답 추가 · 고치기 전 「지난 30일 N번 쓰임」 경고 · 비밀값 자리 표시 · 방별 손님용 비밀번호 칸 · 모바일은 「넘긴 일」 뒤 바텀시트 「지식베이스에 넣을까요」만 | 빈 회사에서 항목 만들기 → 승인 → 초안 근거로 쓰임 · **서버 · DB 로컬 구현(2026-12-15, §10-8) · 화면 · 방별 비밀번호 저장은 전** |
 | **E1 Beds24 가져오기** | 중 | §10-1 ① · 06:00 확인 · 「지금 가져오기」 · 못 가져온 이유 · 「자료와 다름」 | Beds24 회사에서 숙소 글 · (시험 호출 뒤) 에어비앤비 리스팅 · 90일 직원 답장 → 승인 대기 |
 | **E2 참고 자료 · 파일 · 링크** | 중~대 | §10-2 전부 · 링크 안전(§4-6) · 다시 읽기 · 한도 · 30일 3번 후보 | 빈 회사가 파일 하나로 초안 근거까지 · 7일 실패 시 출처 빠짐 |
 | **E3 브라우저 확장** | 대 | §10-1 ② · 동의 기록 · 이어 읽기 | RN · 데스크톱 일정과 묶어 시기 결정(문서 23) |
@@ -352,14 +353,14 @@
 | 1 | 자리: 「AI 답장」 안의 탭 「지식베이스」(사이드바 독립 메뉴 아님) |
 | 2 | 첫 화면: 주제 × 건물 표 |
 | 3 | 범위 순서: 방 › 건물 › 회사. 좁은 답이 이긴다 |
-| 4 | 빠진 언어: 한국어 답을 번역해서 쓰고, 표에 「번역」 표시 |
+| 4 | 빠진 언어: **회사 기본 언어 답**을 번역해서 쓰고, 표에 「번역」 표시 (2026-12-15 E0 확정 — 「한국어」를 회사 값 `organizations.default_locale` 로, 규칙 11) |
 | 5 | 승인 대기: 주제 · 건물로 묶고 「합쳐 승인」 허용 |
 | 6 | 가져오기 권한: 어드민만. 가져온 것은 모두 승인 대기로 |
 | 7 | 비밀번호 같은 값: 가져오지 않고 자리 표시로 바꾸며 경고 |
 | 8 | 정책이 바뀌면: 옛 답은 날짜로 끝내고 새 답을 추가. 기록은 남음 |
 | 9 | 많이 쓰인 답: 고치기 전에 「지난 30일 N번 쓰임」 경고 |
 | 10 | 모바일: 지식베이스 화면 없음(51 §8). 넘긴 일을 보낸 뒤 바텀시트 「지식베이스에 넣을까요」만 |
-| 11 | 방별 손님용 비밀번호 칸: 방 정보(0-D 건물 · 방 설정)에 칸을 더함. 답에서는 `{wifi}` · `{entry_code_room}` 자리 표시로만 부름 |
+| 11 | 방별 손님용 비밀번호 칸: 방 정보(0-D 건물 · 방 설정)에 칸을 더함. 답에서는 `{wifi}` · `{entry_code_room}` 자리 표시로만 부름. **저장 방식 = 암호화 저장소(A, 2026-12-15 E0 확정)** — Vault + `access_codes`(문서 54 와 같은 구조), §10-9 |
 | 12 | `{wifi}` 값이 빈 방: 자동으로 보내지 않고 초안으로 두거나 사람에게 넘김 |
 | 13 | 답 순서: 승인된 답이 먼저, 답이 없을 때만 자료를 봄 |
 | 14 | 자료만으로 찾은 답: 초안까지만. 회사가 켜면 자동으로 보냄 |
@@ -385,10 +386,93 @@
 - 결정 표 밖의 시안 ③-G 내용(§10-1 · §10-5): Beds24 로 가져오는 것 · 안 오는 것 목록, 로그인 비밀번호는 받지 않음, 하지 않는 것 3개(공개 리스팅 긁어 오기 · 채널 비밀번호 보관 · 원격 브라우저), 구현 순서 Beds24 → 파일 · 링크 → 확장.
 
 - 권한 정리: 「어드민만」은 결정 6(가져오기)과 19(참고 자료 넣기 · 지우기)뿐이다. 지식베이스 답을 직접 쓰고 승인하는 일은 §2 대로 매니저도 한다.
+- **E0 결정 4개(2026-12-15 사용자 — 모두 추천안)**: ① 방별 손님용 비밀번호 = 암호화 저장소(Vault + `access_codes`, §10-9) ② KB 쓰기 · 승인 = 답장 권한(매니저도) · 지우기 = 관리(어드민) — 지금 구현 그대로 ③ 번역 기준 = 회사 기본 언어(결정 4 고침) ④ 지원 보기 = 읽기만(KB · 근거 칩 · 근거 글 읽기 열림, 쓰기 거부).
+- **E0 비밀번호 보이기 범위 3개(2026-12-15 사용자 — 모두 추천안, 확정)**: ① 초안에 출입 번호 채우기 = `canSeeCodes`(`guest_messages.manage` 또는 `property_info.edit` — 매니저까지), 값 「보기」는 어드민만 ② 와이파이 이름 · 비밀번호는 답장 권한자 모두의 초안에 채움(출입 번호만 ①) ③ 대화 전체 보기에서 코드 못 보는 사람에게 직원 · AI 초안 글도 메시지함과 같은 기준으로 가림(§10-9).
 - **정함(2026-12-15 사용자)**: 매니저도 꺼진 대화의 AI 를 다시 켤 수 있다 — §6 시험 6 고침.
 - **2026-12-14 결정과 바뀐 점**: F18 「공개 링크 한 번 읽기 · 바뀜 다시 읽기는 나중」 → 매일 06:00 다시 읽기를 E2 에 넣음(01 2026-12-15 항목에 번복으로 적음).
 
-## 11. 묶음 D 서버 계약 (2026-12-15 로컬 구현 · 커밋 전)
+### 10-8. E0 서버 계약 (2026-12-15 로컬 구현 · 커밋 전)
+
+화면(PC 「AI 답장 › 지식베이스」 · 모바일 「넘긴 일」 뒤 바텀시트)이 부르는 공용 서버 액션 — `src/actions/knowledge-base.ts`. 형식은 `src/lib/ai/kb-types.ts`(클라이언트도 가져다 씀), 순수 규칙은 `src/lib/ai/kb-model.ts`, 읽기 · 쓰기 도우미는 `src/lib/ai/kb-server.ts`.
+
+| 액션 | 입력 | 결과(`ok: true`) | 권한 |
+| --- | --- | --- | --- |
+| `listKnowledgeBase()` | — | `grid: KbGrid` — `today`(회사 시간대) · `baseLang` · `languages` · `topics[]`(기본 20개 + 회사 주제, 키만 · 이름은 i18n/회사 값) · `buildings[]`(방 포함) · `items: KbItemSummary[]` · `pendingCount` · `kbEmpty` · `canWrite` · `canDelete` · `supportView` | 읽기 |
+| `getKnowledgeItem(id)` | 항목 id | `item: KbItemDetail`(글 전체 · `usage30d`) | 읽기 |
+| `listKnowledgeCandidates()` | — | `candidates: KbCandidate[]`(승인 대기만 · `groupKey` = 주제 · 건물 묶음, 결정 5) | 읽기 |
+| `createKnowledgeItem(KbItemInput)` | 주제 · 범위(org/building/room) · 건물/방 · 손님 단계 · 기간 · 언어별 글 · `replacesItemId?` | `KbSaveResult` — `item` · `maskedSecrets` · `endedItemId` | 쓰기 |
+| `updateKnowledgeItem(KbItemPatch)` | `id` · `expectedVersion` · 글/손님 단계/기간 | 〃 (버전 +1) | 쓰기 |
+| `endKnowledgeItem({id, endDate, expectedVersion})` | 끝날(그날까지 씀) | 〃 | 쓰기 |
+| `approveKnowledgeItem(id)` | 승인 전(draft) 항목 | 〃 | 쓰기 |
+| `deleteKnowledgeItem(id)` | 항목 id | `{ id }` — 하드 삭제(글 같이 지워짐) | **지우기(어드민)** |
+| `approveKnowledgeCandidates({candidateIds, item})` | 후보 1~20개 + 다듬은 최종 `KbItemInput` | `item` · `approvedCandidateIds` · `maskedSecrets` · `endedItemId` | 쓰기 |
+| `dismissKnowledgeCandidates(ids)` | 후보 id 들 | `dismissedCandidateIds`(이미 결정된 건 건너뜀) | 쓰기 |
+| `createCandidateFromHandoff({handoffId, answer?, topicKey?})` | 답장으로 닫힌(`resolved`) 넘긴 일 | `candidateId` · `created`(같은 넘긴 일은 한 번만) | 쓰기 |
+| `createKnowledgeTopic({name})` | 언어별 이름 | `topic`(키 `c.` + 12자는 서버가 만듦 · 화면에 안 보임) | 쓰기 |
+
+- 실패는 모두 `{ ok: false, error }` — `forbidden` · `invalid` · `not_found` · `conflict`(같은 칸 · 손님 단계에 기간이 겹치는 승인 항목 → `conflictItemId` 를 `replacesItemId` 로 다시) · `stale`(버전 다름) · `already_decided` · `secret_like`(`langs`) · `not_closed` · `no_reply` · `failed`.
+- 권한: 읽기 = `guest_messages.view` · 쓰기 = `guest_messages.reply` · 지우기 = `guest_messages.manage` — `KB_ACTION_CAPABILITY` / `canDoKbAction()` 한 곳. 지원 보기 세션은 읽기만. 조직 id 는 세션에서만, 쓰기는 service_role + 조직 조건.
+- 칸 = (주제, 범위, 건물) — 방 항목은 그 방의 건물 칸 안에(`roomId`), 저장 때 방의 건물(`properties.building_id`)을 같이 넣는다. 「적용 중인 답」 고르기는 `resolveKbItems()` — DB `ai_kb_search` 와 같은 방 › 건물 › 회사 규칙(시험이 둘을 맞춰 봄).
+- 상태(`state`) = 회사 시간대 오늘 기준 `active` · `scheduled` · `ended` · `draft` · `archived`. 정책이 바뀌면 `createKnowledgeItem({... validFrom, replacesItemId})` → 옛 항목 끝날 = 새 시작일 전날(결정 8 · 새 항목 저장 실패 시 되돌림).
+- 「번역」: `translatedLangs` = 회사 손님 언어(`ai_org_settings.languages`) 중 글이 없는 언어. 보낼 때는 **회사 기본 언어(`organizations.default_locale`) 글**을 번역한다 — `ai_kb_search` 글 순서가 고른 언어 › 기본 언어 › 사람이 쓴 글(결정 4 의 「한국어」를 회사 값으로, 규칙 11).
+- 「지난 30일 N번 쓰임」: `usage30d` = DB 함수 `ai_kb_usage_counts`(`ai_runs.kb_item_ids`, 시험 실행 제외 · service_role 만).
+- 비밀 값: 저장 전에 회사의 와이파이 이름 · 비밀번호 · 출입 번호(지금은 `property_operation_infos`)를 글에서 `{wifi}` · `{entry_code_room}` 으로 바꾸고 `maskedSecrets: true`(결정 7 · 18). 모르는 「비밀번호 + 숫자」 꼴이 남으면 `secret_like` 로 거절. 후보 목록도 값 대신 자리 표시로 보여 준다.
+- 넘긴 일 후보 저장(`saveHandoffKbCandidate`)은 「보내고 닫기」(§9-3)와 같은 함수 — 후보에 방(`knowledge_candidates.room_id`, 대화의 방)과 주제를 같이 넣을 수 있다.
+- DB(`202701010101_ai_msg_e0_kb_screen.sql`): `knowledge_candidates.room_id`(+ (방, 조직) 외래 키 · 방 지우면 null) · KB 표 4개 읽기 정책에 지원 갈래 · `ai_kb_search` 기본 언어 갈래 · `ai_kb_usage_counts`.
+- 비밀 값(저장소 연결, 2026-12-15): 저장 전 글 · 후보 보기는 먼저 DB 함수 `mask_access_codes` 로 저장소(§10-9)의 방 · 건물 값을 가리고(값은 DB 밖으로 안 나옴 · 기록 없음), 그다음 건물 정보 칸 값을 가린다.
+- 지원 보기(E0 결정 4): KB 읽기 · 근거 칩 · 근거 글(`getEvidenceText`) · KB 개수는 회사 사람과 같은 결과(`guest-conversation-ai.ts`), 쓰기는 모두 `forbidden`. 지원 접근 화면 기록 종류에 `ai-replies`(`/admin/ai-replies`) 추가(`202701010102` 가 `log_platform_access_view` 다시 만듦).
+- 시험: `src/lib/__tests__/knowledge-base-actions.test.ts`(권한 · 지원 보기 · 조직 격리 · 합쳐 승인 · 경쟁 · 쓰인 횟수 · 범위 순서 · 비밀 값 · 바꾸기 · 방별 비밀번호) · `ai-msg-d-server.test.ts` · `ai-msg-d-view.test.ts`(지원 보기 읽기 열림 · 쓰기 거부) · `scripts/dev/ai-msg-e0-role-sim.sql`(로컬 DB, 50개).
+- 남은 것: 화면(PC 표 · 패널 · 방 칸 「손님용 비밀번호」 · 모바일 바텀시트).
+
+### 10-9. 방별 손님용 비밀번호 저장소 (결정 11 · 2026-12-15 A 확정 · 로컬 구현 · 커밋 전)
+
+문서 54 §5-1 · §5-2 와 **같은 구조**(셀프 체크인도 이 저장소를 쓴다). 마이그레이션 `202701010102_ai_msg_e0_access_codes.sql`.
+
+- **`access_codes`**: 회사 · 건물 · 방(null = 건물 공용) · 종류(`entry` · `wifi_name` · `wifi_password`) · 대상(`guest`/`staff`, 지금은 손님용만 씀) · `vault_secret_id` · `last2`(끝 2자리, 값이 4자 이상일 때만) · `needs_review` + `source_label`(옛 값을 방에 못 맞춘 줄 「확인 필요」) · `updated_by` · 시각. 값은 **Vault 에만**. 줄을 지우면 트리거가 Vault 값도 지운다(하드 삭제).
+- **`access_code_reveals`**: 값을 꺼낼 때마다 한 줄 — 누가(`viewer_user_id`) · 언제 · 건물 · 방 · 종류 · 이유(`staff_view` 사람 「보기」 / `ai_fill` 답장 채우기 · 가리기 / `checkin_complete` · `guest_web` 셀프 체크인 몫) · 대화. 코드 줄을 지워도 기록은 남는다.
+- 표 둘 다 RLS 켬 · 화면 JWT(anon/authenticated) 권한 없음 · service_role 만. DB 함수 3개도 service_role 만, `search_path = ''`:
+  - `write_access_code(org, building, room, kind, secret, actor)` — 같은 (건물, 방/공용, 종류)는 한 줄(값만 바뀜). 조직의 건물 · 그 건물의 방인지, **actor 가 `guest_messages.manage` 인지 DB 가 다시 본다**.
+  - `reveal_access_codes(org, ids[], reason, actor, conversation)` — **값을 꺼내는 유일한 길**. 기록을 먼저 남기고 이 회사 id 의 값만 돌려준다. `staff_view` 는 actor 의 manage 를 다시 본다.
+  - `mask_access_codes(org, texts[])` — 글 속 저장 값(3자 이상 · 영숫자 경계)을 `{entry_code_room}` / `{wifi}` 로 바꾼 글만 돌려준다.
+- **옮기기**: 옛 `property_operation_infos.room_access` 를 방(`rooms.name` · `room_label` · 라벨 끝 토큰이 하나로 맞을 때)으로 옮기고, 못 맞추면 「확인 필요」 줄. 다시 돌려도 같은 결과. **옛 칸은 비우지 않았다**(캘린더 · 자동 안내 · 답장 후보가 아직 읽음 — 옮긴 뒤 비우기는 다음 묶음).
+- **서버 액션** `src/actions/room-access-codes.ts`(권한 표 `ACCESS_CODE_ACTION_CAPABILITY` / `canDoAccessCodeAction()`):
+
+| 액션 | 결과(`ok: true`) | 권한 |
+| --- | --- | --- |
+| `listRoomAccessCodes()` | `board: AccessCodeBoard` — `buildings[]`(방 포함) · `codes: AccessCodeStatus[]`(있음 · 끝 2자리 · 확인 필요 — **값 없음**) · `canManage` · `supportView` | 보기(`guest_messages.view`) · 지원 보기는 `last2` 를 null 로 |
+| `saveRoomAccessCode({buildingId, roomId, kind, value})` | `code`(상태) — 저장/바꾸기, 빈 값 · 200자 넘음 · 남의 건물/방은 `invalid` | 관리(어드민) |
+| `assignRoomAccessCode({id, roomId})` | 「확인 필요」 줄 → 그 건물의 방 줄(값 그대로). 같은 방 · 종류가 이미 있으면 `conflict` | 관리 |
+| `deleteRoomAccessCode(id)` | `{ id }` — 하드 삭제(Vault 값도) | 관리 |
+| `revealRoomAccessCode(id)` | `{ id, value }` — 한 번에 하나, 누를 때마다 `staff_view` 기록 | 관리 |
+
+- 지원 보기 · 매니저는 쓰기 · 보기 `forbidden`. 형식은 `src/lib/ai/kb-types.ts`(`AccessCode*`), 도우미는 `src/lib/ai/access-codes-server.ts`.
+- **답장 채우기**(`src/lib/guest-messages/ai-assist-server.ts`): 초안 만들 때만 저장소를 본다 — 대화의 방(`guest_conversations.room_id`) 값 › 건물 공용 값 › 옛 건물 정보 칸 순. **실제로 채울 줄만 꺼낸다**(`ai_fill` 기록도 그 줄만): 출입 번호 줄은 코드를 볼 수 있는 사람(`canSeeCodes` — 매니저까지, 확정 ①)일 때만, 와이파이 이름 · 비밀번호 줄은 답장 권한자 모두(확정 ②). `{wifi}` 는 방 와이파이가 건물 와이파이보다 먼저. 저장소를 못 읽으면 옛 칸으로 계속.
+- **저장소 값 가리기(값을 꺼내지 않는 길, 2026-12-15 RLS 검사 반영)**: 모두 `mask_access_codes`(DB 안에서 바꾼 글만 받음 · 기록 없음). 함수는 한 번에 500개까지라 서버(`maskStoredAccessCodes`)가 같은 글을 한 번만 남겨 500개씩 나눠 동시에 부르고 원래 순서로 되돌린다(`MASK_ACCESS_CODES_BATCH` = SQL 막기와 같은 값). 한 조각이라도 실패하면 전체를 실패로 본다.
+  - 답장 도우미: 대화 글 전체를 먼저 가린 뒤 Voyage 임베딩 · `guest_reply_pairs.question_text` · 모델 입력에 쓴다(개요 · 초안 둘 다). 모델 글 · 이유도 채우기 전에 다시 가린다. 가리기가 실패하면 개요 = `unavailable`, 초안 = `failed`(잡아 둔 비용은 정산).
+  - 메시지함(코드 못 보는 사람): 목록 · 따라잡기 · 검색의 우리 쪽 마지막 줄과 검색 결과 글 조각을 가린다(옛 칸 가리기 다음에). 검색어 자체가 저장 값이면 결과 없이(검색 함수도 안 부름). 가리기가 실패하면 숫자 묶음 전체를 가린다. **앞부분 조각으로 찾기 막기**(2026-12-15 재감사): 검색 후보의 우리 쪽 본문을 먼저 가리고, 가린 본문에 검색어가 더 이상 없으면 그 본문 맞음을 뺀다 — 「12」「123」… 늘려 가며 찾아도 결과 유무가 바뀌지 않는다. 손님 이름 · 예약 번호 등 다른 이유로 맞은 대화는 남는다(본문 맞음만 빠짐).
+  - 남은 한계: 가리기(Vault · DB 함수)가 실패하면 메시지함은 숫자 묶음만 가리므로(`maskAllCodeLike`) 영문 와이파이 비밀번호는 그 장애 동안 보일 수 있다.
+  - 대화 전체 보기(`loadInboxThread`, 코드 못 보는 사람 — 확정 ③): 자동 안내뿐 아니라 직원 답장 · AI 초안으로 보낸 우리 쪽 글(본문 · 직원 원문)도 저장소 값 → 옛 건물 칸(`maskHostText`, 건물을 못 읽거나 못 찾으면 숫자 묶음) 순으로 가린다. 손님 말은 그대로.
+  - 지식베이스: 항목 하나 열기(`getKnowledgeItem` · 저장 뒤 돌려주는 항목) · 후보 보기 글을 화면에 보내기 전에 가린다(지원 보기 포함).
+  - 예약 패널 최근 메시지(`reservation-messages.ts`, 코드 못 보는 사람): 우리 쪽 글(원문 · 번역 원문)도 같은 방식.
+  - 넘긴 일 후보(`saveHandoffKbCandidate` — 「보내고 닫기」 · `createCandidateFromHandoff` 둘 다): 답 · 질문을 저장 전에 저장소 값 → 건물 정보 칸 값 순으로 가린다(가리기 · 건물 정보 읽기가 실패하면 로그만 남기고 저장 안 함 — 보내고 닫기 결과는 성공 그대로, `kbCandidateId: null`).
+- **넘긴 일 후보의 답 확인**(`loadHandoffReplies` · `pickSentAnswer`, `src/lib/ai/kb-server.ts`): 화면이 보낸 글을 그대로 믿지 않는다 — 넘긴 뒤 그 대화에 보낸 우리 글(`guest_messages.body` 또는 직원 원문 `body_translated`, 최신 20개) 중 같은 글만 쓴다. `createCandidateFromHandoff` 는 없으면 `invalid`(`answer` 가 없으면 마지막 보낸 글), 「보내고 닫기」(`saveAsKbCandidate`)는 `original` › `body` 중 맞는 것만 — 없으면 후보 없이 성공.
+- **표 권한**: `access_codes` = service_role `select · insert · update · delete`(truncate 없음), `access_code_reveals` = service_role `select · insert` 만 — 보기 기록은 고치기 · 지우기 불가(코드 지울 때 `code_id` set null 은 외래 키 동작).
+
+### 10-10. E0 화면 (2026-12-15 로컬 구현 · 커밋 전)
+
+**PC 「손님 메시지」 › 「AI 답장」 탭 › 「지식베이스」** — `/admin/ai-replies`(`src/app/admin/ai-replies/page.tsx` · `src/components/admin/knowledge-base/*`). 권한 `guest_messages.view`. 탭 숫자 = 승인 대기 후보 수(`countPendingKbCandidates`, 0이면 없음) — **손님 메시지 줄 숫자에는 더하지 않는다**(`excludeFromBadge`).
+
+- **답 표**(주제 × 건물): 열 = 주제 · 쓰임 30일 · 회사 공통 · 건물들(가로 스크롤, 주제 열 고정). 칸 말은 하나 — 승인 · 공통 · 비어 있음(빨강, 답 없음 + 대기 후보) · — · 사람이 답함, 덧붙임 「번역」 · 「곧 끝남 · M/D」(7일 안) · 「대기 N」 · 「방 N」. 회사 열에 회사 답이 없고 건물 답만 있으면 「건물마다」. 위 숫자 줄 「N% 채움 · 주제 N개 · 건물 N곳」, 건물 · 상태(살펴볼 것 · 곧 끝남 · 번역) 거르기 · 찾기, 범례(「—」 포함). 순수 판정 `kb-view.ts`.
+- **오른쪽 패널**(공용 `.panel`, 덮개 없음 — 표를 계속 누를 수 있음): 지금 답 · 언어 줄(기본 언어 먼저, 없는 언어는 「○○ 답을 번역해서 보내요」, 기계 번역 글은 「기계 번역」) · 「지난 30일 답에 N번 쓰였어요」 · 기간. 승인된 칸은 아래 버튼 **「기간 끝내기 · 고치기」만**. 답이 없으면 「답 쓰기」, 승인 전 항목은 「승인」. 고치기 — 30일 20번 넘게 쓰인 답이면 먼저 「많이 쓰인 답」 확인(새 답 더하기 = 정책 바뀜: 새 답 시작 전날 지금 답이 끝남 / 그래도 고치기). 기간 = `AdminDateRangePicker`(비우면 「기간 없음」), 끝내기 = `AdminDatePicker`. 지우기(어드민) = 가운데 확인 창. `conflict` 면 「지금 답 바꾸기」로 `replacesItemId` 다시 보냄, `secret_like` · `stale` 는 패널 안에 빨강 한 줄.
+- **방 비밀번호 줄**(결정 11): 「체크인 방법」 · 「와이파이」 주제의 건물 칸에서만 — 건물 공용 줄 → 방마다 「있음 · 끝 42」/「없음」, 「방 확인 필요 · N」. 「보기」는 어드민(`canManage`)만 · 10초 뒤 저절로 숨김 · 값은 상태에 잠깐만(`revealRoomAccessCode` 가 볼 때마다 기록). 저장 · 바꾸기 · 방 고르기 화면은 이 묶음 밖.
+- **승인 대기**: 묶음(`groupKey`)별, 상자 테두리 없이 옅은 배경 선택. 줄 버튼 「버리기 · 고쳐서 승인 · 승인」, 여러 개 고르면 「N개 합쳐 승인」(같은 묶음일 때만) · 「N개 버리기」. 패널에서 주제(모르면 필수) · 범위(방 · 건물 · 회사) 고르기, 같은 칸에 승인 답이 있으면 「지금 답을 바꿔요」 + `replacesItemId`. 승인 → 줄 접힘(`.row-collapse` + `data-leaving`) · 숫자 줄어듦 · 토스트 「표에 넣었어요 · 되돌리기」, 버리기도 되돌리기. **서버에 되돌리기 액션이 없어** 보내기를 「되돌리기」 토스트 수명에 묶는다 — 토스트(5초)가 사라질 때 보내고, 마우스 · Tab 초점으로 토스트가 멈춘 동안은 기다린다(되돌리기 = 안 보냄). 화면을 떠나거나 가려지면(`pagehide` · `visibilitychange` hidden) 바로 보내고, 그 뒤 누른 되돌리기는 「이미 처리됐어요」 토스트. 앞서 보낸 일의 실패 안내는 지금 떠 있는 되돌리기 토스트를 덮지 않고 그 뒤에 나온다. **늦게 보낸 승인이 실패하면** 패널이 닫혀 있거나 그 후보 · 다음 후보를 보고 있을 때만 그 후보 패널을 다시 열어 오류를 붙이고, 다른 칸 · 다른 후보를 보고 있으면 쓰던 글을 지키려고 「후보를 승인하지 못했어요 · 다시 열기」 토스트로만 알린다(고친 글 · 주제 · 범위 그대로, 충돌이면 「오늘부터 바꾸기」 = 그 답을 `replacesItemId` 로), 충돌 · 낡음이면 표 · 후보를 다시 받는다. 성공하면 메뉴 배지도 다시 센다(`router.refresh`). 그 사이 남이 처리했으면 패널 「다른 사람이 먼저 처리했어요 · 다음 후보」. 칸 패널에서 고치기 · 기간 끝내기가 `stale` 이면 지금 답을 다시 받아 「다른 사람이 고쳤어요 — 최신 내용을 다시 불러왔어요」. 미래 날짜 새 답을 저장하면 지금 답 자리에 넣지 않고 지금 답을 다시 받는다(늦게 온 옛 응답은 지금 답 id 와 다르면 버린다). 방 이름은 보는 사람 언어로(`useRoomPlaceLabel`), 언어 줄 머리는 언어 이름. 성공 햅틱은 서버 확인 뒤에만.
+- **빈 · 로딩 · 오류**: 첫날 「N개 주제로 시작」(표 열기) · 「안내문 가져오기 · 곧 열려요」(누를 수 없음, 어드민만 보임). 다시 읽을 때 「답 표를 불러오는 중이에요 · 주제 N개 · 건물 N곳」 뼈대. 오류 = 「다시 시도」. 지원 보기 · 쓰기 권한 없음 = 읽기만(버튼 없음).
+
+**모바일 넘긴 일 「보내고 닫기」 뒤 시트** (`src/components/handoffs/handoff-kb-sheet.tsx`): 폰 · 폴드 · 태블릿 모두 공용 `BottomSheet`(태블릿은 가운데 카드). 보낼 때 스위치 대신 닫은 **뒤** 「보낸 답을 지식베이스에 넣을까요」 — 보낸 글 미리 보기(건물 · 방) · 「승인 대기로 보내기 / 이번엔 안 넣기」 · 「승인 · 표 보기는 PC 지식베이스에서 해요」. `createCandidateFromHandoff({handoffId, answer})` → 토스트(넣음 · 이미 대기 중 · 안 닫힘 · 답장 없음 · 실패). 사진만 보낸 답은 시트 없음. 모바일 지식베이스 화면 · PC 로 가는 링크는 없다. PC 넘긴 일 패널은 스위치 그대로.
+
+**계약에 없어 화면이 대신 한 것(다음 묶음 후보)**: 승인 · 버리기 되돌리기 액션(지금은 토스트가 사라질 때 보냄) · 시트에서 범위 · 주제 고르기(`createCandidateFromHandoff` 에 범위 없음, 주제 추정 없음) · 주제별 질문 수(「쓰임 30일」로 대신, 「비어 있음」 = 답 없음 + 대기 후보) · 기본 주제 한 번에 만들기 · 안내문 가져오기 액션 · 요약에 답 글이 없어 찾기는 주제 이름 · 자리 표시만.
+
+## 11. 묶음 D 서버 계약 (2026-12-15 구현 · 운영 반영 끝 — `4f5d8f4b` · `225934d8`)
 
 화면(① 메시지함 근거 칩 · 출처 표시 · 「AI 켜짐 ▾」)은 아직 없다 — 아래 계약을 ① 시안 구현이 그대로 부른다. 모든 함수는 회사(organization_id) 조건이 필수이고, 빈 회사(설정 · KB · 정책 0줄)에서도 오류 없이 돈다.
 
@@ -417,7 +501,7 @@
 ### 11-4. 대화 하나 AI 끄기 · 켜기 (`src/actions/guest-conversation-ai.ts`)
 
 - `pauseConversationAi(conversationId, minutes?)` — 분 없음 = 기한 없이(`infinity`), 1 ~ 10080분. `resumeConversationAi(conversationId)` = `null`(회사 설정을 따름).
-- **권한(2026-12-15 사용자 판정): 매니저 · 어드민 = 끄기 O · 켜기 O, 스태프 · 집주인 · 운영자 = X.** 판정은 `CONVERSATION_AI_TOGGLE_CAPABILITY`(`src/config/ai-guest-policy.ts`) 한 곳 — 끄기 · 켜기 모두 `guest_messages.reply`. 운영자 지원 접근(supportMode)은 쓰기 금지. 회사 전체 AI 멈춤 풀기(`ai_org_set_paused`)는 그대로 어드민(manage).
+- **권한(2026-12-15 사용자 판정): 매니저 · 어드민 = 끄기 O · 켜기 O, 스태프 · 집주인 · 운영자 = X.** 판정은 `CONVERSATION_AI_TOGGLE_CAPABILITY`(`src/config/ai-guest-policy.ts`) 한 곳 — 끄기 · 켜기 모두 `guest_messages.reply`. 운영자 지원 접근(supportMode)은 쓰기 금지 · 읽기(출처 · 근거 칩 · 근거 글 · KB 개수)는 회사 사람과 같다(E0 결정 4, 2026-12-15). 회사 전체 AI 멈춤 풀기(`ai_org_set_paused`)는 그대로 어드민(manage).
 - 쓰기는 service_role 만(대화 표에 사람 쓰기 정책 없음) · 결과 `ok · pausedUntil` 또는 `forbidden · invalid · not_found · failed`.
 
 ### 11-5. 시험

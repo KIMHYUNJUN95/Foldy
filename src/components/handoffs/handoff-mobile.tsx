@@ -20,6 +20,8 @@ import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useBuildingName } from "@/components/shared/building-names";
 import { GuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { TaskToast } from "@/components/tasks/task-toast";
+import type { ReplySender } from "@/components/guest-messages/reply-send";
+import { HandoffKbSheet } from "./handoff-kb-sheet";
 import {
   ChevronGlyph,
   HandoffBand,
@@ -27,7 +29,6 @@ import {
   HandoffEmpty,
   HandoffRowBody,
   HandoffSectionHead,
-  LearnSwitch,
   useHandoffQueue,
   useSendAndClose,
   type HandoffNotify,
@@ -38,6 +39,7 @@ import {
   buildingsOf,
   detailItemState,
   handoffErrorText,
+  kbSheetAnswer,
   sendAndCloseToast,
   replaceItem,
   sectionsOf,
@@ -236,9 +238,11 @@ export function HandoffMobileDetail({
   const controller = useThread(item.conversationId, initialThread);
   const thread = controller.thread;
   const follow = useThreadFollow(thread);
-  const [sheet, setSheet] = useState<"none" | "info" | "more" | "close" | "take" | "task">("none");
+  const [sheet, setSheet] = useState<"none" | "info" | "more" | "close" | "take" | "task" | "kb">("none");
   const [taskKind, setTaskKind] = useState<LinkTargetType | null>(taskKinds[0] ?? null);
-  const [learn, setLearn] = useState(initialItem.suggestSaveAsKb);
+  // 폰은 스위치 대신 닫은 뒤 시트로 묻는다(51a §10) — 보낼 때 후보를 따로 만들지 않는다.
+  const lastBody = useRef<string | null>(null);
+  const [kbAnswer, setKbAnswer] = useState<string | null>(null);
   const [sendFailed, setSendFailed] = useState(false);
   const markSeen = hq.markSeen;
   useEffect(() => {
@@ -247,12 +251,18 @@ export function HandoffMobileDetail({
 
   const sendReply = useSendAndClose({
     handoffId: item.id,
-    learn,
+    learn: false,
     onStart: () => setSendFailed(false),
     onDone: (done) => {
       const toast = sendAndCloseToast(done, copy);
-      if (done.closed) hq.settleClosed(done.item, toast.message, done.closedIds);
-      else {
+      if (done.closed) {
+        hq.settleClosed(done.item, toast.message, done.closedIds);
+        const answer = kbSheetAnswer(lastBody.current);
+        if (answer && !readOnly) {
+          setKbAnswer(answer);
+          setSheet("kb");
+        }
+      } else {
         // 답장은 나갔지만 그 사이 남이 가져갔거나 닫았다 — 되돌리기 없이 알리고 큐를 다시 읽는다.
         show(toast.message);
         void hq.refresh();
@@ -264,6 +274,13 @@ export function HandoffMobileDetail({
       void hq.refresh();
     },
   });
+  const sendAndAsk = useCallback<ReplySender>(
+    (input) => {
+      lastBody.current = input.body;
+      return sendReply(input);
+    },
+    [sendReply],
+  );
 
   const open = itemOpen;
   const race = hq.race?.id === item.id ? hq.race.name : null;
@@ -323,7 +340,6 @@ export function HandoffMobileDetail({
             <p className="hf-foothint">{copy.supportReadOnly}</p>
           ) : item.group === "mine" && thread ? (
             <>
-              <LearnSwitch checked={learn} onChange={setLearn} copy={copy} />
               <Composer
                 key={thread.conversation.id}
                 organizationId={organizationId}
@@ -338,7 +354,7 @@ export function HandoffMobileDetail({
                   follow.follow();
                   controller.refresh();
                 }}
-                sendReply={sendReply}
+                sendReply={sendAndAsk}
                 sendLabel={copy.sendClose}
               />
             </>
@@ -455,7 +471,19 @@ export function HandoffMobileDetail({
           />
         </BottomSheet>
       ) : null}
-      {toast ? <TaskToast key={toast.id} message={toast.message} action={toast.action} onDismiss={dismiss} /> : null}
+      {sheet === "kb" && kbAnswer ? (
+        <HandoffKbSheet
+          handoffId={item.id}
+          answer={kbAnswer}
+          place={placeLabel(item.buildingCanonicalName, item.roomLabel)}
+          copy={copy.kbSheet}
+          notify={(message) => show(message)}
+          onClose={() => setSheet("none")}
+        />
+      ) : null}
+      {toast ? (
+        <TaskToast key={toast.id} message={toast.message} action={toast.action} onDismiss={dismiss} elevated={sheet === "kb"} top={sheet === "kb"} />
+      ) : null}
     </div>
   );
 }

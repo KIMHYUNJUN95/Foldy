@@ -60,10 +60,11 @@ describe("메뉴 합치기 0-H 4/4 — PC 손님 메시지 | 피드백", () => {
   it("메시지 권한이 있으면 메시지 | 피드백 탭(ko · ja · en), 줄은 손님 메시지 그대로", () => {
     expect(resolveAdminSectionTabs("messages", messagesOnly, "ko").map((tab) => [tab.id, tab.href, tab.label])).toEqual([
       ["messages", "/admin/messages", "메시지"],
+      ["ai-replies", "/admin/ai-replies", "AI 답장"],
       ["complaints", "/admin/complaints", "피드백"],
     ]);
-    expect(resolveAdminSectionTabs("messages", owner, "ja").map((tab) => tab.label)).toEqual(["メッセージ", "ゲストの声"]);
-    expect(resolveAdminSectionTabs("messages", owner, "en").map((tab) => tab.label)).toEqual(["Messages", "Feedback"]);
+    expect(resolveAdminSectionTabs("messages", owner, "ja").map((tab) => tab.label)).toEqual(["メッセージ", "AI返信", "ゲストの声"]);
+    expect(resolveAdminSectionTabs("messages", owner, "en").map((tab) => tab.label)).toEqual(["Messages", "AI replies", "Feedback"]);
     const shown = presentAdminNavItem(item("messages"), owner);
     expect(shown.href).toBe("/admin/messages");
     expect(getNavigationLabel(shown, "ko")).toBe("손님 메시지");
@@ -88,10 +89,16 @@ describe("메뉴 합치기 0-H 4/4 — PC 손님 메시지 | 피드백", () => {
     expect(adminSectionMenuIdForPath("/admin/complaints")).toBe("messages");
     expect(adminSectionMenuIdForPath("/admin/messages")).toBe("messages");
     expect(adminSectionMenuIdForPath("/admin/complaintsx")).toBeNull();
+    expect(adminSectionMenuIdForPath("/admin/ai-replies")).toBe("messages");
   });
 });
 
 describe("메뉴 합치기 0-H 4/4 — PC 메뉴 숫자 합", () => {
+  it("AI 답장 탭 숫자(승인 대기)는 탭에만 — 손님 메시지 줄 숫자에 더하지 않는다(묶음 E0)", () => {
+    expect(mergeAdminSectionBadges({ messages: 3, "ai-replies": 4 }, owner)).toEqual({ messages: 3, "ai-replies": 4 });
+    expect(mergeAdminSectionBadges({ "ai-replies": 4 }, owner)).toEqual({ "ai-replies": 4 });
+  });
+
   it("손님 메시지 줄 숫자 = 이 사람에게 보이는 탭 숫자만, 다른 키는 그대로", () => {
     expect(mergeAdminSectionBadges({ messages: 3, complaints: 2, users: 1 }, owner)).toEqual({
       messages: 5,

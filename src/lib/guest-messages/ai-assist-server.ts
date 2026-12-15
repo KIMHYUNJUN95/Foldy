@@ -8,6 +8,7 @@
  *   강제 도구 호출(`tool_choice: tool`)은 생각(thinking)과 같이 쓸 수 없어 `output_config.format` 으로 모양을 고정한다.
  * - 모델에 주지 않는 것: 출입 코드 · 와이파이 값(모델은 `{entry_code_room}` · `{wifi}` 만 쓴다), 다른 손님 이름 · 연락처(가리기 뒤).
  * - 채우기: 출입 코드는 코드를 볼 수 있는 사람(`canSeeCodes`)에게만, **지금 예약의 방** 손님용 번호로. 직원용 번호는 넣지 않는다.
+ *   방별 비밀번호 저장소(Vault, 51a §10-9)의 방 → 건물 공용 값이 먼저, 없으면 옛 건물 정보 칸. 저장소 값은 초안 만들 때만 꺼낸다(ai_fill 기록).
  * - `GUEST_AI_FAKE=1`: 외부 호출 없이 가짜 숫자 · 고정 초안(로컬 시험).
  */
 
@@ -73,7 +74,8 @@ import { getDictionary } from "@/lib/i18n";
 import { localizeBuildingName, localizeRoomPlaceLabel, getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { nightsBetween, replyBlockReason } from "@/lib/guest-messages/inbox-model";
 import type { Database } from "@/types/database";
-import { getOrgBuildingNameSets, getOrgBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
+import { getOrgBuildingCatalog, getOrgBuildingNameSets, getOrgBuildingNames, type BuildingNames } from "@/lib/buildings/catalog";
+import { loadGuestAccessValues, maskStoredAccessCodes, type GuestAccessValues } from "@/lib/ai/access-codes-server";
 
 type Client = SupabaseClient<Database>;
 
@@ -483,6 +485,8 @@ type Prepared = {
   reservationNumbers: string[];
   replies: SavedReply[];
   embedding: PairEmbedding | null;
+  /** 방별 비밀번호 저장소 값(초안 만들 때만 — 꺼낼 때 기록이 남는다). 없으면 옛 칸으로 대신. */
+  stored: GuestAccessValues | null;
 };
 
 /** 그 대화의 Beds24 번호 + 예약의 채널 번호(`original_reservation_id` · 원본 `apiReference`) — 읽기 실패 · 예약 없음은 빈 칸(가리기는 모양 규칙이 받친다). */
@@ -507,20 +511,59 @@ async function loadReservationNumbers(db: Client, organizationId: string, conver
   return [...new Set(numbers.map((value) => value.trim()).filter(Boolean))];
 }
 
-async function prepare(db: Client, organizationId: string, conversation: ConversationDbRow): Promise<Prepared | null> {
-  const thread = await loadRecentThread(db, organizationId, conversation.id);
+/**
+ * 저장소(Vault)의 이 대화 방 · 건물 값 — 대화의 room_id 가 있으면 그 방, 없으면 건물(예약 건물 이름 → 회사 건물 목록).
+ * 실패하면 null(옛 칸으로 대신 — 초안은 계속).
+ */
+async function loadStoredAccess(
+  db: Client,
+  organizationId: string,
+  conversation: ConversationDbRow,
+  draftFor: { actorId: string; canSeeCodes: boolean },
+): Promise<GuestAccessValues | null> {
+  try {
+    const [room, catalog] = await Promise.all([
+      db.from("guest_conversations").select("room_id").eq("organization_id", organizationId).eq("id", conversation.id).maybeSingle(),
+      getOrgBuildingCatalog(organizationId),
+    ]);
+    if (room.error) throw new Error(room.error.code ?? "unknown");
+    const roomId = (room.data as { room_id?: string | null } | null)?.room_id ?? null;
+    const buildingId = catalog.lookup(conversation.property_name)?.id ?? null;
+    return await loadGuestAccessValues(db, organizationId, { roomId, buildingId }, {
+      actorId: draftFor.actorId,
+      conversationId: conversation.id,
+      includeEntry: draftFor.canSeeCodes,
+    });
+  } catch (error) {
+    console.error("[guest-ai] stored access codes unavailable", error instanceof Error ? error.message : "unknown");
+    return null;
+  }
+}
+
+async function prepare(
+  db: Client,
+  organizationId: string,
+  conversation: ConversationDbRow,
+  draftFor: { actorId: string; canSeeCodes: boolean } | null = null,
+): Promise<Prepared | null> {
+  // 저장소(Vault) 값은 대화 글에서 DB 안에서 먼저 가린다(값은 안 받음) — Voyage · guest_reply_pairs · 모델 입력 모두 가린 글로.
+  // 못 가리면 던진다(부르는 쪽이 unavailable / failed 로).
+  const rawThread = await loadRecentThread(db, organizationId, conversation.id);
+  const maskedBodies = await maskStoredAccessCodes(db, organizationId, rawThread.map((message) => message.body ?? ""));
+  const thread = rawThread.map((message, i) => (message.body === null ? message : { ...message, body: maskedBodies[i] }));
   const question = pickAssistQuestion(thread);
   if (!question) return null;
-  const [building, replies, reservationNumbers] = await Promise.all([
+  const [building, replies, reservationNumbers, stored] = await Promise.all([
     loadBuildingGuestInfo(db, organizationId, conversation.property_name),
     loadSavedReplies(db, organizationId),
     loadReservationNumbers(db, organizationId, conversation),
+    draftFor ? loadStoredAccess(db, organizationId, conversation, draftFor) : Promise.resolve(null),
   ]);
   const codes = secretsOf(building);
   const embedding = hasVoyageKey()
     ? await ensureQuestionEmbedding(db, organizationId, conversation, question, codes, reservationNumbers)
     : null;
-  return { question, thread, building, codes, reservationNumbers, replies, embedding };
+  return { question, thread, building, codes, reservationNumbers, replies, embedding, stored };
 }
 
 export async function buildAssistOverview(
@@ -719,11 +762,17 @@ async function callDraftModel(system: MaskedText, user: MaskedText, lang: GuestL
   return { ok: true, output, ...base };
 }
 
-function wifiText(building: BuildingGuestInfo | null, lang: GuestLang): string | null {
+/** 와이파이 안내 글 — 저장소의 방 · 건물 값이 있으면 그 값이 건물 정보 칸보다 먼저. */
+function wifiText(building: BuildingGuestInfo | null, lang: GuestLang, stored: GuestAccessValues | null = null): string | null {
   if (!building) return null;
   const copy = getDictionary(lang).guestMessages;
+  const guestInfo = {
+    ...building.guestInfo,
+    wifiName: stored?.wifiName ?? building.guestInfo.wifiName,
+    wifiPassword: stored?.wifiPassword ?? building.guestInfo.wifiPassword,
+  };
   return (
-    buildGuestInserts(building.guestInfo, lang, {
+    buildGuestInserts(guestInfo, lang, {
       wifi: copy.insertWifiFormat,
       wifiNameOnly: copy.insertWifiNameOnly,
       wifiPasswordOnly: copy.insertWifiPasswordOnly,
@@ -755,7 +804,7 @@ export async function buildAssistDraft(
 ): Promise<AssistDraftResult> {
   if (assistBlocked(conversation)) return { ok: false, errorKey: "forbidden" };
   if (!hasAnthropicKey()) return { ok: false, errorKey: "unavailable" };
-  const prepared = await prepare(db, organizationId, conversation);
+  const prepared = await prepare(db, organizationId, conversation, { actorId: viewer.userId, canSeeCodes: viewer.canSeeCodes });
   if (!prepared) return { ok: false, errorKey: "invalid" };
 
   // 한도 확인 + 비용 잡아 두기를 DB 잠금 하나 안에서(동시에 눌러도 한도를 크게 넘지 않게). 부른 뒤 같은 줄을 실제 값으로 바꾼다.
@@ -825,7 +874,14 @@ export async function buildAssistDraft(
 
   const flags = assistTopicFlags(assistTextOf(prepared.question.body));
   const needsHuman = call.output.needsHuman || flags.sensitive || flags.dayDependent;
-  const reason = call.output.reason === null ? null : hideSecrets(call.output.reason, prepared.codes);
+  // 모델 글에 저장소 값이 섞여 나와도 DB 안에서 자리 표시로 되돌린다(채우기 전에).
+  const maskedOutput = await maskStoredAccessCodes(db, organizationId, [call.output.text, call.output.reason ?? ""]).catch(() => null);
+  if (!maskedOutput) {
+    await settleReserved(db, organizationId, draftId, { ...usage, kind: "failed" });
+    return { ok: false, errorKey: "failed" };
+  }
+  const [outputText, outputReason] = maskedOutput;
+  const reason = call.output.reason === null ? null : hideSecrets(outputReason, prepared.codes);
 
   if (call.output.kind === "direct") {
     await settleReserved(db, organizationId, draftId, { ...usage, kind: "direct" });
@@ -834,16 +890,18 @@ export async function buildAssistDraft(
 
   // 모델이 코드 값을 어디서 봤더라도(가리기 빠짐) 그대로 내보내지 않는다 — 자리 표시로 돌려 이 방 값으로만 채운다.
   // 모델 글에 와이파이 값이 나오면 {wifi} 로, 출입 코드면 {entry_code_room} 로 되돌린 뒤 채운다. 「Wi-Fi: {wifi}」 처럼 앞에 붙인 이름은 뗀다.
-  const wifiValues = wifiValuesOf(prepared.building);
-  const withoutWifi = maskEntryCodes(call.output.text, wifiValues).split(MASKED_CODE).join(ASSIST_TOKENS.wifi);
+  const wifiValues = [...wifiValuesOf(prepared.building), prepared.stored?.wifiName, prepared.stored?.wifiPassword].filter(
+    (value): value is string => Boolean(value),
+  );
+  const withoutWifi = maskEntryCodes(outputText, wifiValues).split(MASKED_CODE).join(ASSIST_TOKENS.wifi);
   const safeText = stripWifiLabelBeforeToken(
     maskEntryCodes(withoutWifi, prepared.codes).split(MASKED_CODE).join(ASSIST_TOKENS.entryCode),
   );
   const filled = fillAssistPlaceholders(
     safeText,
     {
-      entryCode: viewer.canSeeCodes ? guestEntryCodeFor(prepared.building, conversation.room_label) : null,
-      wifi: wifiText(prepared.building, viewer.lang),
+      entryCode: viewer.canSeeCodes ? (prepared.stored?.entryCode ?? guestEntryCodeFor(prepared.building, conversation.room_label)) : null,
+      wifi: wifiText(prepared.building, viewer.lang, prepared.stored),
     },
     viewer.lang,
   );

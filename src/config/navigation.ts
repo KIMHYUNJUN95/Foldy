@@ -959,6 +959,8 @@ export type AdminSectionTab = {
   href: string;
   capability?: Capability;
   feature?: FeatureKey;
+  /** 메뉴 숫자에 더하지 않는 탭 — 탭 옆에만 보이는 숫자(AI 답장 「승인 대기」: 답장 기다림과 섞지 않는다). */
+  excludeFromBadge?: true;
 };
 
 export const adminNavSections = {
@@ -983,6 +985,14 @@ export const adminNavSections = {
       label: localizedNavigationLabels.admin.messagesTab,
       href: "/admin/messages",
       capability: "guest_messages.view",
+    },
+    // AI 답장 › 지식베이스(묶음 E0, 2026-12-15) — 숫자 = 승인 대기 후보, 사이드바 「손님 메시지」 숫자에는 더하지 않는다. 51a §10
+    {
+      id: "ai-replies",
+      label: localizedNavigationLabels.admin.aiRepliesTab,
+      href: "/admin/ai-replies",
+      capability: "guest_messages.view",
+      excludeFromBadge: true,
     },
     { id: "complaints", label: localizedNavigationLabels.admin.complaintsTab, href: "/admin/complaints" },
   ],
@@ -1049,6 +1059,7 @@ export function mergeAdminSectionBadges(
   let out = badges;
   for (const menuId of Object.keys(adminNavSections) as AdminSectionId[]) {
     const counts = visibleAdminSectionTabs(menuId, session)
+      .filter((tab) => !tab.excludeFromBadge)
       .map((tab) => badges[tab.id])
       .filter((n): n is number => typeof n === "number");
     if (counts.length === 0 && badges[menuId] === undefined) continue;

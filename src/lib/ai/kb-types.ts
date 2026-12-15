@@ -1,0 +1,189 @@
+/**
+ * 지식베이스 화면(묶음 E0) 서버 계약 형식 — PC 「AI 답장 › 지식베이스」 · 모바일 「지식베이스에 넣을까요」 바텀시트가 쓴다.
+ * docs/product/51a §10-8. 순수 형식만(서버 import 없음) — 클라이언트 컴포넌트도 가져다 쓴다.
+ *
+ * - 주제는 키로만 오간다. 표시 이름은 `name`(회사가 붙인 이름)이 있으면 그것, 없으면 i18n `guestMessages.aiState.topics[key]`.
+ * - 글에는 비밀 값이 없다 — 와이파이 · 출입 번호는 `{wifi}` · `{entry_code_room}` 자리 표시로만 들어 있고 서버가 보낼 때 채운다.
+ */
+
+export type KbScope = "org" | "building" | "room";
+export type KbAudience = "booked" | "inquiry" | "staff_only";
+export type KbStatus = "draft" | "approved" | "archived";
+/** 오늘(회사 시간대) 기준 — 쓰는 중 · 시작 전 · 날짜로 끝남 · 승인 전 · 보관. */
+export type KbItemState = "active" | "scheduled" | "ended" | "draft" | "archived";
+
+export type KbLangText = { lang: string; machineTranslated: boolean };
+
+export type KbItemSummary = {
+  id: string;
+  topicKey: string;
+  scope: KbScope;
+  buildingId: string | null;
+  roomId: string | null;
+  audience: KbAudience;
+  status: KbStatus;
+  state: KbItemState;
+  /** YYYY-MM-DD(회사 시간대 날짜) · null = 처음부터 / 끝없이. */
+  validFrom: string | null;
+  validUntil: string | null;
+  /** 저장된 글의 언어(`machineTranslated` = 기계 번역 글 → 「번역」 표시). */
+  languages: KbLangText[];
+  /** 회사 손님 언어 중 글이 없는 언어 — 보낼 때 기본 언어 답을 번역해서 쓴다(결정 4) → 표에 「번역」 표시. */
+  translatedLangs: string[];
+  /** 지난 30일 근거로 쓰인 횟수(`ai_runs.kb_item_ids`, 시험 실행 제외). */
+  usage30d: number;
+  /** 글에 든 자리 표시(`{wifi}` · `{entry_code_room}` …) — 값은 없다. */
+  placeholders: string[];
+  version: number;
+  source: string;
+  updatedAt: string;
+};
+
+export type KbItemDetail = KbItemSummary & {
+  texts: Array<{ lang: string; body: string; machineTranslated: boolean }>;
+  approvedAt: string | null;
+  createdAt: string;
+};
+
+export type KbTopic = {
+  key: string;
+  /** 회사가 붙인 이름(보는 사람 언어 › en › 아무 값). null = 플랫폼 기본 주제 → i18n 이름. */
+  name: string | null;
+  custom: boolean;
+  /** 회사가 「자동 금지」로 둔 주제. */
+  neverAuto: boolean;
+};
+
+export type KbRoom = { id: string; label: string };
+export type KbBuilding = { id: string; canonicalName: string; name: string; rooms: KbRoom[] };
+
+export type KbGrid = {
+  /** 회사 시간대 오늘(YYYY-MM-DD) — `state` 계산 기준. */
+  today: string;
+  /** 회사 기본 언어(`organizations.default_locale`) — 빠진 언어는 이 언어 답을 번역한다. */
+  baseLang: string;
+  /** 회사 손님 언어(`ai_org_settings.languages`, 없으면 제품 기본). */
+  languages: string[];
+  topics: KbTopic[];
+  /** 열(건물) — 보관 건물 빼고 회사 카탈로그 순서. 회사 열은 따로 없다(scope = org 항목). */
+  buildings: KbBuilding[];
+  /** 모든 항목(끝난 것 · 승인 전 포함). 칸 = (topicKey, scope, buildingId) — 방 항목은 그 방의 건물 칸 안에. */
+  items: KbItemSummary[];
+  pendingCount: number;
+  kbEmpty: boolean;
+  /** 이 사람이 쓸 수 있나(답장 권한 · 지원 보기 아님) · 지울 수 있나(어드민). 서버도 같은 판정으로 막는다. */
+  canWrite: boolean;
+  canDelete: boolean;
+  supportView: boolean;
+};
+
+export type KbCandidateSource = "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation";
+
+export type KbCandidate = {
+  id: string;
+  source: KbCandidateSource;
+  topicKey: string | null;
+  buildingId: string | null;
+  roomId: string | null;
+  /** 손님 질문(가린 글) · 직원 답(비밀 값은 자리 표시로 바뀐 글). 옛 후보는 `bodies`(언어별). */
+  question: string | null;
+  answer: string | null;
+  bodies: Record<string, string>;
+  /** 「합쳐 승인」 묶음 — 같은 주제 · 건물(주제 모르면 건물만)이면 같은 값. */
+  groupKey: string;
+  createdAt: string;
+};
+
+export type KbTextInput = { lang: string; body: string };
+
+export type KbItemInput = {
+  topicKey: string;
+  scope: KbScope;
+  buildingId?: string | null;
+  roomId?: string | null;
+  audience?: KbAudience;
+  validFrom?: string | null;
+  validUntil?: string | null;
+  texts: KbTextInput[];
+  /** 정책이 바뀜(결정 8) — 이 항목을 `validFrom` 전날로 끝내고 새 항목을 더한다. 같은 주제 · 범위 · 대상이어야 한다. */
+  replacesItemId?: string | null;
+};
+
+export type KbItemPatch = {
+  id: string;
+  /** 화면이 본 버전 — 그 사이 다른 사람이 고쳤으면 `stale`. */
+  expectedVersion: number;
+  audience?: KbAudience;
+  validFrom?: string | null;
+  validUntil?: string | null;
+  /** 주면 글 전체를 바꾼다(빠진 언어 글은 지움). */
+  texts?: KbTextInput[];
+};
+
+export type KbErrorKey =
+  | "forbidden"
+  | "invalid"
+  | "not_found"
+  /** 같은 칸(주제 · 범위 · 대상 · 손님 단계)에 기간이 겹치는 승인 항목이 있다 → `conflictItemId` 를 「바꾸기」(replacesItemId)로. */
+  | "conflict"
+  /** 그 사이 다른 사람이 고침(버전 다름). */
+  | "stale"
+  /** 후보가 이미 승인 · 거절됨(다른 사람이 먼저). */
+  | "already_decided"
+  /** 비밀번호처럼 보이는 값이 글에 있다 → `{entry_code_room}` · `{wifi}` 자리 표시로 바꿔 달라. `langs` = 걸린 언어. */
+  | "secret_like"
+  /** 넘긴 일이 아직 안 닫혔거나(답장으로 닫힌 일만) 답장을 못 찾음. */
+  | "not_closed"
+  | "no_reply"
+  | "failed";
+
+export type KbFailure = { ok: false; error: KbErrorKey; conflictItemId?: string; langs?: string[] };
+
+export type KbGridResult = { ok: true; grid: KbGrid } | KbFailure;
+export type KbItemResult = { ok: true; item: KbItemDetail } | KbFailure;
+/** `maskedSecrets` = 글에 든 실제 와이파이 · 출입 번호 값을 자리 표시로 바꿔 저장함 → 화면이 경고(결정 7). */
+export type KbSaveResult = { ok: true; item: KbItemDetail; maskedSecrets: boolean; endedItemId: string | null } | KbFailure;
+export type KbDeleteResult = { ok: true; id: string } | KbFailure;
+export type KbCandidatesResult = { ok: true; candidates: KbCandidate[] } | KbFailure;
+export type KbApproveResult =
+  | { ok: true; item: KbItemDetail; approvedCandidateIds: string[]; maskedSecrets: boolean; endedItemId: string | null }
+  | KbFailure;
+export type KbDismissResult = { ok: true; dismissedCandidateIds: string[] } | KbFailure;
+export type KbCandidateCreateResult = { ok: true; candidateId: string; created: boolean } | KbFailure;
+export type KbTopicCreateResult = { ok: true; topic: KbTopic } | KbFailure;
+
+// ── 방별 손님용 비밀번호(결정 11 — 암호화 저장소, docs/product/51a §10-9 · 54 §5-1) ──────────────────────
+// 값은 화면으로 오지 않는다(있음/없음 + 끝 2자리만). 값 자체는 `revealRoomAccessCode` 한 번에 한 개 — 어드민만 · 누를 때마다 기록.
+
+export type AccessCodeKind = "entry" | "wifi_name" | "wifi_password";
+
+export type AccessCodeStatus = {
+  id: string;
+  buildingId: string;
+  /** null = 건물 공용(방 값이 없을 때 대신 씀) 또는 「확인 필요」(needsReview). */
+  roomId: string | null;
+  kind: AccessCodeKind;
+  /** 끝 2자리(값이 4글자 이상일 때만). 지원 보기 세션에는 null. */
+  last2: string | null;
+  /** 옛 칸에서 옮길 때 방을 못 맞춘 줄 — 손님에게 쓰지 않는다. 방을 골라 주거나(`assignRoomAccessCode`) 지운다. */
+  needsReview: boolean;
+  /** needsReview 줄의 옛 방 이름(그대로, 데이터). */
+  sourceLabel: string | null;
+  updatedAt: string;
+};
+
+export type AccessCodeBoard = {
+  buildings: KbBuilding[];
+  codes: AccessCodeStatus[];
+  /** 저장 · 바꾸기 · 지우기 · 보기 가능(guest_messages.manage, 지원 보기 아님). */
+  canManage: boolean;
+  supportView: boolean;
+};
+
+export type AccessCodeSaveInput = { buildingId: string; roomId: string | null; kind: AccessCodeKind; value: string };
+
+export type AccessCodeListResult = { ok: true; board: AccessCodeBoard } | KbFailure;
+export type AccessCodeSaveResult = { ok: true; code: AccessCodeStatus } | KbFailure;
+export type AccessCodeDeleteResult = { ok: true; id: string } | KbFailure;
+/** 값 — 화면은 잠깐 보여 주고 상태에 남기지 않는다. */
+export type AccessCodeRevealResult = { ok: true; id: string; value: string } | KbFailure;

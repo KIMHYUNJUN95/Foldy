@@ -158,3 +158,13 @@
 .hf-mbar > .gm-btn { min-height: 48px; border-radius: 14px; font-size: 15px; }
 .hf-mbar > .gm-btn--primary { flex: 1; }
 .hf-mlist-title { margin: 0 0 4px; font-size: 34px; line-height: 41px; font-weight: 600; letter-spacing: -0.02em; }
+
+/* 보내고 닫기 뒤 「지식베이스에 넣을까요」 시트(묶음 E0) */
+.hf-kbsheet { gap: 12px; }
+.hf-kbsheet .gm-sheet__title { margin: 0; }
+.hf-kbsheet__body { margin: 0; font-size: 14px; line-height: 1.55; color: var(--gm-muted); }
+.hf-kbsheet__preview { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--gm-fill); display: flex; flex-direction: column; gap: 6px; }
+.hf-kbsheet__preview figcaption { font-size: 12px; color: var(--gm-muted); }
+.hf-kbsheet__preview blockquote { margin: 0; font-size: 14px; line-height: 1.55; color: var(--gm-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; scrollbar-width: none; }
+.hf-kbsheet__preview blockquote::-webkit-scrollbar { display: none; }
+.hf-kbsheet__foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--gm-muted); text-align: center; }

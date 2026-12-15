@@ -170,9 +170,9 @@ function fullTables(): Record<string, Row[]> {
  */
 function instrument(
   tables: Record<string, Row[]>,
-  options: { failTables?: readonly string[]; throwTables?: readonly string[] } = {},
+  options: { failTables?: readonly string[]; throwTables?: readonly string[]; rpc?: Parameters<typeof createFakeSupabase>[1] } = {},
 ) {
-  const fake = createFakeSupabase(tables);
+  const fake = createFakeSupabase(tables, options.rpc);
   const reads: Read[] = [];
   let deepestDone = 0;
   const client = {
@@ -352,5 +352,50 @@ describe("대화 열기 — 읽기 묶음", () => {
     expect(thread?.conversation.outboxAlert).toBe("failed");
     expect(thread?.messages[0].outbox).toMatchObject({ id: oldSent.id, kind: "auto", locked: true });
     expect(thread?.messages[0].body).not.toContain("482193");
+  });
+});
+
+describe("대화 열기 — 코드 못 보는 사람은 우리 쪽 글 모두 가림(2026-12-15 결정 ③)", () => {
+  const STORED = "sunflowerkey";
+  const rpc = {
+    mask_access_codes: (args: Record<string, unknown>) => ({
+      data: (args.p_texts as string[]).map((text) => text.split(STORED).join("{wifi}")),
+      error: null,
+    }),
+  };
+  function tables() {
+    const all = fullTables();
+    all.guest_messages = [
+      msg(1, { body: "wifi?" }),
+      msg(2, { direction: "host", body: `Wifi ${STORED}`, body_translated: `와이파이 ${STORED}`, author_user_id: STAFF, outbox_id: uuid("e", 2) }),
+      msg(3, { direction: "host", body: `Key ${STORED} · door 7788`, outbox_id: uuid("e", 4) }),
+      msg(4, { body: `guest said ${STORED}` }),
+    ];
+    all.guest_message_outbox = [outbox(2), outbox(4, { kind: "ai" })];
+    return all;
+  }
+
+  it("직원 답장 · AI 초안 글도 저장소 값 · 옛 칸(못 읽으면 숫자) 기준으로 가린다 — 손님 말은 그대로", async () => {
+    const db = instrument(tables(), { rpc, failTables: ["property_operation_infos"] });
+    const thread = await loadInboxThread(db.client, ORG, CONV, OPTIONS);
+    const byId = new Map(thread!.messages.map((m) => [m.id, m]));
+    expect(byId.get(uuid("d", 2))).toMatchObject({ body: "Wifi {wifi}", bodyTranslated: "와이파이 {wifi}" });
+    expect(byId.get(uuid("d", 3))?.body).toBe("Key {wifi} · door ••••");
+    expect(byId.get(uuid("d", 4))?.body).toBe(`guest said ${STORED}`);
+  });
+
+  it("저장소 가리기가 실패하면 숫자 묶음을 모두 가린다", async () => {
+    const db = instrument(tables(), { rpc: { mask_access_codes: () => ({ data: null, error: { code: "x" } }) } });
+    const thread = await loadInboxThread(db.client, ORG, CONV, OPTIONS);
+    expect(thread!.messages.find((m) => m.id === uuid("d", 3))?.body).not.toContain("7788");
+  });
+
+  it("코드를 볼 수 있으면 원문 그대로 — 가리기를 부르지 않는다", async () => {
+    let called = false;
+    const db = instrument(tables(), { rpc: { mask_access_codes: (args) => ((called = true), rpc.mask_access_codes(args)) } });
+    const thread = await loadInboxThread(db.client, ORG, CONV, { ...OPTIONS, visibility: { canSeeCodes: true, canManageAuto: true } });
+    expect(thread!.messages.find((m) => m.id === uuid("d", 2))).toMatchObject({ body: `Wifi ${STORED}`, bodyTranslated: `와이파이 ${STORED}` });
+    expect(thread!.messages.find((m) => m.id === uuid("d", 3))?.body).toBe(`Key ${STORED} · door 7788`);
+    expect(called).toBe(false);
   });
 });

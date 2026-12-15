@@ -5,7 +5,8 @@
  *
  * - 권한은 `CONVERSATION_AI_TOGGLE_CAPABILITY`(src/config/ai-guest-policy.ts) 한 곳에서만 정한다 —
  *   2026-12-15 사용자 판정: 매니저 · 어드민 모두 끄기 O · 켜기 O, 스태프 · 집주인 · 운영자 X.
- * - 지원 보기(운영자 · 읽기 전용) 세션은 쓰기를 막는다. 공용 액션이라 거부는 redirect 없이 `forbidden`.
+ * - 지원 보기(운영자 · 읽기 전용) 세션은 쓰기를 막고 읽기(출처 · 근거 칩 · 근거 글 · KB 개수)는 연다 — E0 결정 4,
+ *   KB 표 RLS 지원 읽기 갈래(202701010101). 공용 액션이라 거부는 redirect 없이 `forbidden`.
  * - 조직 id 는 세션에서만. 쓰기는 service_role + 조직 조건(사람 쓰기 RLS 정책 없음).
  */
 
@@ -102,16 +103,8 @@ export async function resumeConversationAi(conversationId: string): Promise<Conv
   }
 }
 
-/**
- * `supportMode` 면 근거 칩(KB 주제 키 · 회사 주제 이름)을 비운다 — KB 표 RLS 에 지원 접근 갈래가 없다(202612260102).
- * 출처 표시(`guest_messages.origin`)는 지원 읽기 갈래가 있어 그대로 둔다.
- */
-async function readProvenance(
-  organizationId: string,
-  conversationId: string,
-  locale: string,
-  supportMode: unknown,
-): Promise<MessageProvenance[]> {
+/** 보낸 메시지 출처 · 근거 칩 — 지원 보기도 같은 결과(읽기 전용, KB 지원 읽기 갈래 202701010101). */
+async function readProvenance(organizationId: string, conversationId: string, locale: string): Promise<MessageProvenance[]> {
   const service = getSupabaseServiceClient();
   const { data, error } = await service
     .from("guest_messages")
@@ -123,8 +116,7 @@ async function readProvenance(
     .limit(200);
   if (error) throw new Error(error.code ?? "unknown");
   const map = await loadMessageProvenance(service, { organizationId, messageIds: (data ?? []).map((row) => row.id), locale });
-  const rows = [...map.values()];
-  return supportMode ? rows.map((row) => ({ ...row, evidence: [] })) : rows;
+  return [...map.values()];
 }
 
 /** 대화의 보낸 메시지 출처 · 근거 칩 — 화면(묶음 D ① 시안)이 쓴다. */
@@ -133,7 +125,7 @@ export async function getConversationProvenance(conversationId: string): Promise
   if (!auth.ok) return auth;
   if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) return { ok: false, error: "invalid" };
   try {
-    return { ok: true, messages: await readProvenance(auth.organizationId, conversationId, auth.locale, auth.supportMode) };
+    return { ok: true, messages: await readProvenance(auth.organizationId, conversationId, auth.locale) };
   } catch (error) {
     logFailure("provenance", error);
     return { ok: false, error: "failed" };
@@ -180,8 +172,7 @@ export async function getConversationAiView(conversationId: string): Promise<Con
         .limit(20),
       // 지원 보기에서도 읽는 의도된 예외 — 밖으로 나가는 건 「직원 답장 중」 판정뿐이고, 지원이 읽을 수 있는 guest_messages 로도 알 수 있는 값.
       service.from("ai_org_settings").select("human_active_minutes").eq("organization_id", auth.organizationId).maybeSingle(),
-      // 지원 보기는 KB 를 세지 않는다(KB RLS 에 지원 갈래 없음) — 빈 KB 안내도 회사 사람에게만.
-      auth.supportMode ? Promise.resolve(null) : countKnowledgeItems(service, auth.organizationId),
+      countKnowledgeItems(service, auth.organizationId),
       canSeeHandoff
         ? service
             .from("ai_handoffs")
@@ -192,7 +183,7 @@ export async function getConversationAiView(conversationId: string): Promise<Con
             .order("created_at", { ascending: false })
             .limit(1)
         : Promise.resolve({ data: [] as Array<{ id: string; reason_code: string }>, error: null }),
-      readProvenance(auth.organizationId, conversationId, auth.locale, auth.supportMode),
+      readProvenance(auth.organizationId, conversationId, auth.locale),
     ]);
     if (conversation.error || hosts.error) throw new Error(conversation.error?.code ?? hosts.error?.code ?? "unknown");
     if (!conversation.data) return { ok: false, error: "not_found" };
@@ -228,12 +219,11 @@ export async function getConversationAiView(conversationId: string): Promise<Con
 
 /**
  * 근거 칩을 눌렀을 때 — KB 항목 글 하나(보는 사람 언어 › 영어). 이 회사 항목만 · 직원 전용 글도 직원에게는 보인다.
- * 지원 보기(운영자)는 막는다 — KB 표 RLS 에 지원 접근 갈래가 없다(202612260102). service_role 로 그 규칙을 넘지 않게.
+ * 지원 보기(운영자)도 읽는다 — 읽기 전용(E0 결정 4, KB 표 RLS 지원 읽기 갈래 202701010101).
  */
 export async function getEvidenceText(itemId: string): Promise<EvidenceTextResult> {
   const auth = await gate("read");
   if (!auth.ok) return auth;
-  if (auth.supportMode) return { ok: false, error: "forbidden" };
   if (typeof itemId !== "string" || !UUID_RE.test(itemId)) return { ok: false, error: "invalid" };
   try {
     const service = getSupabaseServiceClient();

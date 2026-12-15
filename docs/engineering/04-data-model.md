@@ -3322,7 +3322,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 서버 코드: `src/lib/ai-handoffs/{types,model,server,store}.ts` · 액션 `src/actions/ai-handoffs.ts`. `source_id` 는 외래 키가 없어 `openOrMergeHandoff` 가 같은 회사 대화 · 메시지인지 읽어 확인한다(모르는 `source_type` 거부).
 - 로컬 시험 데이터 `scripts/dev/ai-msg-c-seed.sql`(Demo Stay — 11줄, 모든 상태) · 역할 시험 `scripts/dev/ai-msg-c-role-sim.sql`(27/0).
 
-## 2026-12-15 AI 손님 메시지 1단계 묶음 D — 판정 · 근거 · 출처 (`202612290101_ai_msg_d_kb_search`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+## 2026-12-15 AI 손님 메시지 1단계 묶음 D — 판정 · 근거 · 출처 (`202612290101_ai_msg_d_kb_search`, 운영 적용 · `4f5d8f4b`)
 
 - **`ai_runs`** + `decision text null`(check `draft` · `auto` · `handoff` — 예전 줄은 null) · `decision_reasons text[] not null default '{}'`(판정 이유 코드, 51a §11-2) ·
   `kb_evidence jsonb not null default '[]'`(근거 스냅샷 `[{id, topicKey, scope, buildingId, roomId, …}]` — 항목이 나중에 바뀌거나 지워져도 그때 쓴 근거가 남음, check `ai_runs_kb_evidence_array` = 배열만). 근거 id 는 기존 `kb_item_ids` 에도 그대로.
@@ -3331,3 +3331,26 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   sql stable · search_path '' · 승인만 · 직원 전용 빼기 · 문의 손님은 inquiry 만 · 기간 안(오늘 = `organizations.timezone` 날짜) · 주제마다 방 › 건물 › 회사 한 줄 · limit 1~100. service_role 만 실행.
 - 칸 변화 없음(쓰기 규칙): 대화 하나 AI 끄기 = `guest_conversations.ai_paused_until`(`infinity` = 기한 없이, null = 회사 설정) · `ai_paused_by` — 서버 액션 `src/actions/guest-conversation-ai.ts` 만 씀. 메시지 ↔ 실행 = `guest_messages.ai_run_id`(복합 외래 키로 같은 회사만).
 - 서버 코드: `src/lib/ai/{decide,decide-server,kb-search,provenance-server}.ts` · 정책 `src/config/ai-guest-policy.ts`. 타입: `src/types/database.ts`(칸 셋 · 함수 하나). 역할 시험 `scripts/dev/ai-msg-d-role-sim.sql`(40/0).
+
+## 2026-12-15 AI 손님 메시지 묶음 E0 — 지식베이스 화면 서버 (`202701010101_ai_msg_e0_kb_screen`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+- **`knowledge_candidates`** + `room_id uuid null` — 방 단위 후보(넘긴 일 대화의 방). 외래 키 `knowledge_candidates_room_fkey` `(room_id, organization_id) → rooms(id, organization_id) on delete set null (room_id)` · 부분 인덱스 `knowledge_candidates_room_idx`.
+- 함수 **`ai_kb_search`** 같은 서명으로 다시 — 글 고르는 순서만 바뀜: 고른 언어 › **회사 기본 언어(`organizations.default_locale`)** › 사람이 쓴 글 › 언어 이름(전에는 고른 언어 다음이 알파벳 순이라 en 이 먼저 나왔다 · 51a 결정 4). 범위 순서 · 기간 · 거르기는 그대로. service_role 만.
+- 새 함수 **`ai_kb_usage_counts(p_organization_id, p_since, p_item_ids uuid[] = null)`** → `(item_id, uses bigint)` — `ai_runs.kb_item_ids` 를 펼쳐 셈(회사 조건 · `created_at >= p_since` · 시험 실행(`eval_set_id`) 제외). sql stable · search_path '' · service_role 만. 「지난 30일 N번 쓰임」(51a §10-8).
+- 서버 코드: `src/actions/knowledge-base.ts` · `src/lib/ai/{kb-types,kb-model,kb-server}.ts` · 권한 표 `KB_ACTION_CAPABILITY`(`src/config/ai-guest-policy.ts`). 타입 `src/types/database.ts`(칸 하나 · 함수 하나). 시험 `scripts/dev/ai-msg-e0-role-sim.sql`(28/0) · `src/lib/__tests__/knowledge-base-actions.test.ts`.
+- 쓰기 규칙(칸 변화 없음): 항목 정책이 바뀌면 옛 줄 `valid_until` = 새 `valid_from` 전날 · 새 줄 추가(결정 8) · 고칠 때마다 `version` +1(조건부 UPDATE 로 동시 고치기 막음). 글은 저장 전에 회사 비밀 값을 `{wifi}` · `{entry_code_room}` 으로 바꿈 — 값은 KB 에 남지 않는다.
+
+## 2026-12-15 AI 손님 메시지 묶음 E0 — 방별 손님용 비밀번호 저장소 (`202701010102_ai_msg_e0_access_codes`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+51a 결정 11 · 문서 54 §5-1 · §5-2 와 같은 구조(셀프 체크인 공용). 설명 51a §10-9.
+
+- **`access_codes`** (새 표): `id` · `organization_id`(→ organizations, cascade) · `building_id not null`(`(building_id, organization_id)` → buildings, cascade) · `room_id null`(null = 건물 공용, `(room_id, organization_id)` → rooms, cascade) · `kind` check(`entry` · `wifi_name` · `wifi_password`) · `audience` check(`guest` · `staff`, 기본 guest) · `vault_secret_id uuid`(Vault 참조 — 값은 표에 없음) · `last2 text`(≤ 2자, 값이 4자 이상일 때만) · `needs_review bool` · `source_label text`(확인 필요 줄에만 · 그때 `room_id` null · ≤ 120자) · `updated_by`(→ auth.users, set null) · `created_at` · `updated_at`(트리거).
+  - 유일 인덱스 3개: 방 줄 `(org, room_id, kind, audience)` · 건물 공용 `(org, building_id, kind, audience) where room_id is null and not needs_review` · 확인 필요 `(org, building_id, source_label, kind, audience) where needs_review`. 건물 · 방 인덱스.
+  - AFTER DELETE 트리거 `access_codes_delete_vault()` — Vault 값도 지움(하드 삭제).
+- **`access_code_reveals`** (새 표): `id` · `organization_id`(cascade) · `code_id`(→ access_codes, **set null** — 코드를 지워도 기록 남음) · `building_id` · `room_id` · `kind` · `reason` check(`staff_view` · `ai_fill` · `checkin_complete` · `guest_web`) · `viewer_user_id` · `conversation_id` · `created_at`. 값은 적지 않는다.
+- 권한: 표 둘 다 RLS 켬 · 정책 없음 · service_role 만 — `access_codes` 는 `select, insert, update, delete`, `access_code_reveals` 는 `select, insert`(감사 기록 고치기 · 지우기 불가).
+- 함수(모두 SECURITY DEFINER · `search_path = ''` · service_role 만): `write_access_code(org, building, room, kind, secret, actor) → uuid` · `reveal_access_codes(org, ids[], reason, actor, conversation = null) → (code_id, secret)` · `mask_access_codes(org, texts[]) → text[]`.
+- 옮기기(마이그레이션 안 DO 블록): `property_operation_infos.room_access` → 방이 하나로 맞으면 방 줄, 아니면 확인 필요 줄 · 다시 돌려도 같은 결과. **옛 jsonb 는 비우지 않음**.
+- `log_platform_access_view` 다시 만듦 — 화면 종류에 `ai-replies` 추가(본문은 `202612280101` 그대로).
+- 서버 코드: `src/lib/ai/access-codes-server.ts` · `src/actions/room-access-codes.ts` · 타입 `src/lib/ai/kb-types.ts`(`AccessCode*`) · `src/types/database.ts`(표 2 · 함수 3) · 조직 소유 표 목록 다시 만듦(`owned-tables.generated.ts`, 167개).
+

@@ -569,6 +569,130 @@ export type Database = {
   }
   public: {
     Tables: {
+      access_code_reveals: {
+        Row: {
+          id: string
+          organization_id: string
+          code_id: string | null
+          building_id: string | null
+          room_id: string | null
+          kind: string
+          reason: "staff_view" | "ai_fill" | "checkin_complete" | "guest_web"
+          viewer_user_id: string | null
+          conversation_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          code_id?: string | null
+          building_id?: string | null
+          room_id?: string | null
+          kind: string
+          reason: "staff_view" | "ai_fill" | "checkin_complete" | "guest_web"
+          viewer_user_id?: string | null
+          conversation_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          code_id?: string | null
+          building_id?: string | null
+          room_id?: string | null
+          kind?: string
+          reason?: "staff_view" | "ai_fill" | "checkin_complete" | "guest_web"
+          viewer_user_id?: string | null
+          conversation_id?: string | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "access_code_reveals_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "access_code_reveals_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "access_codes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      access_codes: {
+        Row: {
+          id: string
+          organization_id: string
+          building_id: string
+          room_id: string | null
+          kind: "entry" | "wifi_name" | "wifi_password"
+          audience: "guest" | "staff"
+          vault_secret_id: string | null
+          last2: string | null
+          needs_review: boolean
+          source_label: string | null
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          building_id: string
+          room_id?: string | null
+          kind: "entry" | "wifi_name" | "wifi_password"
+          audience?: "guest" | "staff"
+          vault_secret_id?: string | null
+          last2?: string | null
+          needs_review?: boolean
+          source_label?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          building_id?: string
+          room_id?: string | null
+          kind?: "entry" | "wifi_name" | "wifi_password"
+          audience?: "guest" | "staff"
+          vault_secret_id?: string | null
+          last2?: string | null
+          needs_review?: boolean
+          source_label?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "access_codes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "access_codes_building_fkey"
+            columns: ["building_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "buildings"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "access_codes_room_fkey"
+            columns: ["room_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       ai_auto_policies: {
         Row: {
           building_id: string | null
@@ -5822,6 +5946,7 @@ export type Database = {
           id: string
           item_id: string | null
           organization_id: string
+          room_id: string | null
           source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
           source_ref: string | null
           status: "pending" | "approved" | "dismissed"
@@ -5837,6 +5962,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           organization_id: string
+          room_id?: string | null
           source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
           source_ref?: string | null
           status?: "pending" | "approved" | "dismissed"
@@ -5852,6 +5978,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           organization_id?: string
+          room_id?: string | null
           source?: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation"
           source_ref?: string | null
           status?: "pending" | "approved" | "dismissed"
@@ -10622,6 +10749,10 @@ export type Database = {
           valid_until: string
         }[]
       }
+      ai_kb_usage_counts: {
+        Args: { p_item_ids?: string[]; p_organization_id: string; p_since: string }
+        Returns: { item_id: string; uses: number }[]
+      }
       ai_org_set_paused: {
         Args: { p_organization_id: string; p_paused: boolean }
         Returns: string | null
@@ -11408,6 +11539,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      mask_access_codes: {
+        Args: { p_organization_id: string; p_texts: string[] }
+        Returns: string[]
+      }
       lostfound_auto_dispose: { Args: never; Returns: undefined }
       member_employment_type: {
         Args: { p_on: string; p_org: string; p_user: string }
@@ -11671,6 +11806,16 @@ export type Database = {
         Args: { p_batch?: number }
         Returns: Json
       }
+      reveal_access_codes: {
+        Args: {
+          p_actor: string | null
+          p_code_ids: string[]
+          p_conversation_id?: string | null
+          p_organization_id: string
+          p_reason: "staff_view" | "ai_fill"
+        }
+        Returns: { code_id: string; secret: string }[]
+      }
       read_org_secret: {
         Args: { p_organization_id: string; p_purpose: string }
         Returns: string | null
@@ -11830,6 +11975,17 @@ export type Database = {
       upsert_room_daily_rates_if_newer: {
         Args: { p_rows: Json }
         Returns: { written_room_id: string; written_stay_date: string }[]
+      }
+      write_access_code: {
+        Args: {
+          p_actor: string
+          p_building_id: string
+          p_kind: "entry" | "wifi_name" | "wifi_password"
+          p_organization_id: string
+          p_room_id: string | null
+          p_secret: string
+        }
+        Returns: string
       }
       write_org_secret: {
         Args: { p_organization_id: string; p_purpose: string; p_secret: string; p_last4: string | null; p_actor: string | null }

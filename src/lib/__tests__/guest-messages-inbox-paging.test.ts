@@ -387,3 +387,41 @@ describe("목록 리듀서 — 더 불러온 줄 붙이기", () => {
     expect(state.paged).toBe(false);
   });
 });
+
+describe("방별 비밀번호 저장소 값 가리기 — 목록 마지막 줄(51a §10-9)", () => {
+  const STORED = "sunflowerkey";
+  const maskRpc = (args: Record<string, unknown>) => ({
+    data: (args.p_texts as string[]).map((text) => (args.p_organization_id === ORG ? text.split(STORED).join("{entry_code_room}") : text)),
+    error: null,
+  });
+  function seed(maskHandler: (args: Record<string, unknown>) => { data: unknown; error: unknown }, body = `Door: ${STORED}`) {
+    const id = uuid("1", 7);
+    return createFakeSupabase(
+      { guest_conversations: [conversation(id)], guest_message_outbox: [] },
+      {
+        guest_conversation_last_lines: () => ({ data: [{ conversation_id: id, direction: "host", body }], error: null }),
+        mask_access_codes: maskHandler,
+      },
+    );
+  }
+  const hidden = { canSeeCodes: false, canManageAuto: false };
+
+  it("코드를 못 보면 우리 쪽 마지막 줄의 저장 값을 DB 가리기로 바꾼다 — 볼 수 있으면 그대로 · 부르지도 않는다", async () => {
+    const fake = seed(maskRpc);
+    const list = await loadInboxList(fake.client as never, ORG, { status: "all", building: null }, NOW, hidden);
+    expect(list.rows[0].lastLine?.body).toBe("Door: {entry_code_room}");
+    expect(fake.rpcCalls.find((c) => c.name === "mask_access_codes")?.args).toMatchObject({ p_organization_id: ORG });
+
+    const seen = seed(maskRpc);
+    const open = await loadInboxList(seen.client as never, ORG, { status: "all", building: null }, NOW);
+    expect(open.rows[0].lastLine?.body).toBe(`Door: ${STORED}`);
+    expect(seen.rpcCalls.some((c) => c.name === "mask_access_codes")).toBe(false);
+  });
+
+  it("가리기 함수가 실패해도 목록은 열리고 숫자 묶음은 가린다", async () => {
+    const fake = seed(() => ({ data: null, error: { code: "x" } }), "Door: 482913#");
+    const list = await loadInboxList(fake.client as never, ORG, { status: "all", building: null }, NOW, hidden);
+    expect(list.rows[0].lastLine?.body).not.toContain("482913");
+    expect(fake.rpcCalls.some((c) => c.name === "mask_access_codes")).toBe(true);
+  });
+});

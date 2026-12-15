@@ -33,6 +33,7 @@ export function TaskToast({
   raised = false,
   role = "status",
   tone = "neutral",
+  top = false,
   under = false,
 }: {
   /** 실행 취소 같은 단일 행동. 없으면 안내 전용 토스트. `icon` 기본은 되돌리기 화살표, `null` 이면 글만. */
@@ -57,6 +58,8 @@ export function TaskToast({
   role?: "status" | "alert";
   /** `danger` 는 되돌릴 수 없는 쪽(건너뛰기/삭제) · 실패의 아이콘 칩만 물들인다. */
   tone?: "neutral" | "danger";
+  /** 화면 위쪽(안전 영역 아래) — 바닥 시트가 열린 채 알림을 띄울 때 시트 버튼을 가리지 않게. 보통 `elevated` 와 함께. */
+  top?: boolean;
   /** 시트(z 80) 아래(z 75)에 둔다 — 시트가 열리면 가려지던 예전 자리(운영 캘린더 · 시프트 · 사용자 관리). */
   under?: boolean;
 }) {
@@ -68,6 +71,7 @@ export function TaskToast({
         "toast-dock pointer-events-none fixed inset-x-0 flex justify-center px-4",
         raised && "toast-dock--raised",
         low && "toast-dock--low",
+        top && "toast-dock--top",
         elevated ? "z-[95]" : under ? "z-[75]" : "z-[80]",
       )}
       ref={ref}

@@ -116,6 +116,20 @@ export async function countUnclaimedHandoffs(
   return res.error ? 0 : (res.count ?? 0);
 }
 
+/** 관리자 「AI 답장」 탭 숫자 = 지식베이스 승인 대기 후보(51a §10 결정 — 0이면 숫자 없음). 보기 권한자만 · 실패하면 0. */
+export async function countPendingKbCandidates(
+  supabase: SupabaseClient<Database>,
+  session: { organization: { id: string }; capabilities: readonly string[] },
+): Promise<number> {
+  if (!session.capabilities.includes("guest_messages.view")) return 0;
+  const res = await supabase
+    .from("knowledge_candidates")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", session.organization.id)
+    .eq("status", "pending");
+  return res.error ? 0 : (res.count ?? 0);
+}
+
 /**
  * 현재 세션의 모바일 사이드 메뉴 배지 건수를 계산한다.
  * `cache()` 가 한 서버 요청 안의 반복 호출을 합친다.

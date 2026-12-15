@@ -11,6 +11,7 @@ import { pickResolvedLink, type ResolvedDraft, type ThreadLinkView } from "@/lib
 
 import { loadBookingAutoRuns } from "@/lib/guest-messages/auto-rules-server";
 import { maskEntryCodes } from "@/lib/guest-messages/auto-model";
+import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import {
   buildSearchArgs,
   CODE_LIKE_SOURCE,
@@ -31,7 +32,7 @@ import {
   untilCursorClauses,
   type DoneCursor,
 } from "@/lib/guest-messages/inbox-paging";
-import { loadBuildingGuestInfo, loadBuildingGuestInfos, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
+import { loadBuildingGuestInfos, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
@@ -268,7 +269,10 @@ async function decorateRows(
     loadOpenOutbox(db, organizationId, ids),
     visibility.canSeeCodes ? null : loadBuildingMap(db, organizationId),
   ]);
-  if (!visibility.canSeeCodes) maskHostLines(buildingMap, visible, lastLines);
+  if (!visibility.canSeeCodes) {
+    maskHostLines(buildingMap, visible, lastLines);
+    await maskStoredHostLines(db, organizationId, lastLines);
+  }
   return sortInboxRows(
     visible.map((row) =>
       toInboxRow(row, { lastLine: lastLines.get(row.id) ?? null, outboxStatuses: outbox.get(row.id) ?? [] }, now),
@@ -441,6 +445,26 @@ export function maskHostLines(
 }
 
 /**
+ * 방별 비밀번호 저장소(Vault) 값 가리기 — DB 안에서 바꾼 글만 받는다(값은 서버로 안 옴 · 기록 없음, 51a §10-9).
+ * 실패하면 코드처럼 보이는 숫자를 모두 가린다(못 가린 글을 보이지 않게).
+ */
+export async function maskStoredTexts(db: Client, organizationId: string, texts: readonly string[]): Promise<string[]> {
+  if (texts.length === 0) return [];
+  try {
+    return await maskStoredAccessCodes(db, organizationId, texts);
+  } catch {
+    return texts.map(maskAllCodeLike);
+  }
+}
+
+/** 목록 한 줄(우리 쪽 글)에 저장소 값 가리기 — 옛 칸 가리기(`maskHostLines`) 다음에. */
+async function maskStoredHostLines(db: Client, organizationId: string, lastLines: Map<string, { direction: GuestMessageDirection; body: string }>) {
+  const lines = [...lastLines.values()].filter((line) => line.direction === "host");
+  const masked = await maskStoredTexts(db, organizationId, lines.map((line) => line.body));
+  lines.forEach((line, i) => (line.body = masked[i]));
+}
+
+/**
  * 우리 쪽 글 한 줄에서 그 건물의 출입 코드를 가린다 — 건물 정보를 못 읽었거나(null) 그 건물을 못 찾으면 코드처럼 보이는 숫자를 모두 가린다.
  * 메시지함 목록(`maskHostLines`)과 예약 패널 최근 메시지가 같이 쓴다(2026-12-03).
  */
@@ -523,7 +547,10 @@ export async function loadInboxRowsByIds(
     loadOpenOutbox(db, organizationId, foundIds),
     visibility.canSeeCodes ? null : loadBuildingMap(db, organizationId),
   ]);
-  if (!visibility.canSeeCodes) maskHostLines(buildings, rows, lastLines);
+  if (!visibility.canSeeCodes) {
+    maskHostLines(buildings, rows, lastLines);
+    await maskStoredHostLines(db, organizationId, lastLines);
+  }
   const seen = new Set(foundIds);
   return {
     updates: rows.map((row) => ({
@@ -548,6 +575,24 @@ export type InboxSearchResult = {
  * `query` 는 `normalizeSearchQuery` 를 거친 값. 결과는 이름이 맞은 대화 먼저, 그다음 나머지(각각 마지막 메시지 최신순) 50개,
  * 줄 모양은 목록과 같다(코드 가리기 포함). **상태 탭은 보지 않는다**(전체 상태에서 — 줄의 상태 표시로 구분), 건물 · 채널 필터는 건다.
  */
+/**
+ * 저장소 값의 앞부분 조각(「12」「123」…)으로 찾아 결과 유무로 값을 알아내지 못하게 — 우리 쪽 본문을 DB 에서 가린 뒤
+ * 가린 본문에 검색어가 더 이상 없으면 그 본문 맞음만 뺀다. 이름 · 예약 번호 등 다른 맞음은 그대로 남는다.
+ */
+async function withoutStoredValueHits(db: Client, organizationId: string, rows: SearchRpcRow[], query: string): Promise<SearchRpcRow[]> {
+  const host = rows.filter((row) => row.body_message_id && row.body !== null && row.body_direction === "host");
+  if (host.length === 0) return rows;
+  const masked = await maskStoredTexts(db, organizationId, host.map((row) => row.body!));
+  const byRow = new Map(host.map((row, i) => [row, masked[i]]));
+  const needle = query.toLowerCase();
+  return rows.map((row) => {
+    const text = byRow.get(row);
+    if (text === undefined || text === row.body) return row;
+    if (text.toLowerCase().includes(needle)) return { ...row, body: text };
+    return { ...row, body_message_id: null, body_direction: null, body: null };
+  });
+}
+
 export async function searchInbox(
   db: Client,
   organizationId: string,
@@ -560,6 +605,10 @@ export async function searchInbox(
   // 코드를 못 보는 사람 — 조직의 모든 건물 코드를 모아 우리 쪽 말에서 가린 뒤에 맞춘다(코드 숫자로 찾아 코드를 알아내지 못하게).
   // 건물 정보는 여기서 한 번만 읽어 검색 조건과 목록 한 줄 가리기에 같이 쓴다(2026-11-20 — 예전엔 두 번 읽었다).
   const buildings = visibility.canSeeCodes ? null : await loadBuildingMap(db, organizationId);
+  // 저장소(Vault) 값 자체로 찾는 검색은 결과 없이 — 값은 서버로 가져오지 않고 DB 가 검색어를 가렸는지만 본다.
+  if (!visibility.canSeeCodes && (await maskStoredTexts(db, organizationId, [query]))[0] !== query) {
+    return { results: [], truncated: false, bodyRecentOnly: false };
+  }
   const codes: string[] | null = visibility.canSeeCodes
     ? []
     : buildings
@@ -584,7 +633,13 @@ export async function searchInbox(
   });
   if (error) throw new Error(`conversation search failed: ${error.code ?? "unknown"}`);
   const candidates = (data ?? []) as SearchRpcRow[];
-  const picked = pickSearchMatches(candidates, query, { canSeeCodes: visibility.canSeeCodes, codes });
+  const matchable = visibility.canSeeCodes ? candidates : await withoutStoredValueHits(db, organizationId, candidates, query);
+  const picked = pickSearchMatches(matchable, query, { canSeeCodes: visibility.canSeeCodes, codes });
+  if (!visibility.canSeeCodes) {
+    const withSnippet = picked.filter((item) => item.match.snippet);
+    const masked = await maskStoredTexts(db, organizationId, withSnippet.map((item) => item.match.snippet!.text));
+    withSnippet.forEach((item, i) => (item.match.snippet = { ...item.match.snippet!, text: masked[i] }));
+  }
   const truncated = candidates.length >= SEARCH_FETCH_LIMIT || picked.length >= SEARCH_RESULT_LIMIT;
   if (picked.length === 0) return { results: [], truncated, bodyRecentOnly };
 
@@ -597,7 +652,10 @@ export async function searchInbox(
   ]);
   if (found.error) throw new Error(`conversation read failed: ${found.error.message}`);
   const rows = (found.data ?? []) as ConversationDbRow[];
-  if (!visibility.canSeeCodes) maskHostLines(buildings, rows, lastLines);
+  if (!visibility.canSeeCodes) {
+    maskHostLines(buildings, rows, lastLines);
+    await maskStoredHostLines(db, organizationId, lastLines);
+  }
   const byId = new Map(rows.map((row) => [row.id, row]));
   const results: InboxSearchResult["results"] = [];
   for (const item of picked) {
@@ -853,23 +911,25 @@ export async function loadInboxThread(
   const outboxRows = await completeThreadOutbox(db, organizationId, conversationId, (outboxRes.data ?? []) as ThreadOutboxRow[], messageRows);
   const outboxById = new Map(outboxRows.map((row) => [row.id, row]));
 
-  // 자동 안내 글의 출입 코드 — 볼 권한이 없으면 가린다(코드를 못 읽으면 숫자 묶음을 모두 가린다).
-  const hasAuto = messageRows.some((row) => row.outbox_id && outboxById.get(row.outbox_id)?.kind === "auto");
+  // 우리 쪽 글(자동 안내 · 직원 답장 · AI 초안)의 출입 코드 — 볼 권한이 없으면 메시지함과 같은 기준으로 가린다(2026-12-15 결정 ③):
+  // 저장소(Vault) 값은 DB 안에서 먼저, 그다음 옛 건물 정보 칸 코드. 어느 쪽이든 못 읽으면 숫자 묶음을 모두 가린다.
+  const hostRows = visibility.canSeeCodes ? [] : messageRows.filter((row) => row.direction === "host");
   const maskP: Promise<((text: string) => string) | null> =
-    !visibility.canSeeCodes && hasAuto
-      ? loadBuildingGuestInfo(db, organizationId, conversation.property_name)
-          .then((building) => codesOf(building))
-          .then(
-            (codes) => (text: string) => maskEntryCodes(text, codes),
-            () => maskAllCodeLike,
-          )
+    hostRows.length > 0
+      ? loadBuildingMap(db, organizationId).then((buildings) => (text: string) => maskHostText(buildings, conversation.property_name, text))
       : Promise.resolve(null);
+  const storedTexts = hostRows.flatMap((row) => [row.body, row.body_translated].filter((text): text is string => !!text));
+  const storedP: Promise<Map<string, string>> =
+    storedTexts.length > 0
+      ? maskStoredTexts(db, organizationId, storedTexts).then((masked) => new Map(storedTexts.map((text, i) => [text, masked[i]])))
+      : Promise.resolve(new Map());
 
-  const [authors, translations, signedMedia, mask, reservationRes, autoRuns, links, resolvedDraft] = await Promise.all([
+  const [authors, translations, signedMedia, mask, storedMasked, reservationRes, autoRuns, links, resolvedDraft] = await Promise.all([
     authorsP,
     translationsP,
     signedMediaP,
     maskP,
+    storedP,
     reservationP,
     autoRunsP,
     linksP,
@@ -879,7 +939,7 @@ export async function loadInboxThread(
   const messages: InboxMessage[] = messageRows.map((row) => {
     const outbox = row.outbox_id ? outboxById.get(row.outbox_id) : undefined;
     const isAuto = outbox?.kind === "auto";
-    const hide = (text: string | null) => (text && isAuto && mask ? mask(text) : text);
+    const hide = (text: string | null) => (text && row.direction === "host" && mask ? mask(storedMasked.get(text) ?? text) : text);
     return {
       id: row.id,
       direction: row.direction,

@@ -288,3 +288,19 @@ export async function markSeenOnce(
   seen.delete(key);
   return false;
 }
+
+export type KbSheetResultKey = "created" | "already" | "notClosed" | "noReply" | "failed";
+
+/** 「지식베이스에 넣을까요」 결과 → 토스트 문구 키. 이미 대기 중인 같은 답이면 새로 안 만들고 `already`. */
+export function kbSheetResultKey(res: { ok: true; created: boolean } | { ok: false; error: string }): KbSheetResultKey {
+  if (res.ok) return res.created ? "created" : "already";
+  if (res.error === "not_closed") return "notClosed";
+  if (res.error === "no_reply") return "noReply";
+  return "failed";
+}
+
+/** 보내고 닫기 뒤 시트를 띄울 답 — 글이 있을 때만(사진만 보낸 답은 근거가 못 된다). */
+export function kbSheetAnswer(body: string | null | undefined): string | null {
+  const text = (body ?? "").trim();
+  return text.length > 0 ? text : null;
+}

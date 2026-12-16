@@ -88,7 +88,7 @@ export async function loadBuildingFollowers(
 export async function loadTargetFollowers(
   service: Service,
   organizationId: string,
-  targetType: "person" | "reservation",
+  targetType: "person" | "reservation" | "maintenance",
   targetIds: readonly string[],
   eventKey: string,
 ): Promise<string[]> {

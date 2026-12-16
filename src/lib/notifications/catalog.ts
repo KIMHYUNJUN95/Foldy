@@ -224,13 +224,14 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p3("reservation.new", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true, legacyType: "reservation_activity" }),
   p3("checkin.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true, legacyType: "checkin_device_activity" }),
   p3("checkout.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true }),
-  p3("maintenance.resolved", cap(["maintenance_status_change"]), { target: "maintenance", view: ["maintenance_status_change"] }),
-  p3("lost_item.registered", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true }),
-  p3("lost_item.returned", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true }),
+  // 수리 완료 — 신고자(당사자)는 따라가기 없이 받는다(엔진 3순위 당사자 규칙).
+  p3("maintenance.resolved", subjectAnd(["maintenance_status_change"]), { target: "maintenance", view: ["maintenance_status_change"] }, { buildingScoped: true, legacyType: "maintenance_urgent" }),
+  p3("lost_item.registered", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true, legacyType: "lost_item_activity" }),
+  p3("lost_item.returned", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true, legacyType: "lost_item_activity" }),
   p3("announcement.published", { kind: "audience" }, { target: "building", view: "member" }, { legacyType: "announcement_activity", inAppOnly: true }),
   p3("board.new_post", { kind: "members" }, { target: "building", view: "member" }, { legacyType: "board_activity" }),
   p3("daily_report.slack_result", cap(["automation.manage"]), { target: "person", view: ["automation.manage"] }, { legacyType: "integration_activity" }),
-  p3("member.tier_changed", SUBJECT, { target: "person", view: ["user.manage"] }),
+  p3("member.tier_changed", SUBJECT, { target: "person", view: ["user.manage"] }, { legacyType: "platform_access_activity" }),
 ];
 
 const BY_KEY: ReadonlyMap<string, NotificationCatalogEntry> = new Map(NOTIFICATION_CATALOG.map((e) => [e.key, e]));
@@ -335,7 +336,7 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
     case "checkin_staff_check":
       return "checkin.staff_check";
     case "maintenance_urgent":
-      return "maintenance.urgent";
+      return storedKey(payload, ["maintenance.resolved"], "maintenance.urgent");
     case "notification_summary":
       return "summary.morning";
     case "leave_activity":
@@ -347,13 +348,17 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
     case "board_report":
       return "board.reported";
     case "lost_item_activity":
-      return storedKey(payload, ["lost_item.dispose_soon", "lost_item.disposed"], "lost_item.dispose_soon");
+      return storedKey(
+        payload,
+        ["lost_item.dispose_soon", "lost_item.disposed", "lost_item.registered", "lost_item.returned"],
+        "lost_item.dispose_soon",
+      );
     case "payroll_activity":
       return "payroll.approval_overdue";
     case "integration_activity":
       return storedKey(payload, INTEGRATION_STORED_KEYS, "integration.price_key_error");
     case "platform_access_activity":
-      return "platform_access.requested";
+      return storedKey(payload, ["member.tier_changed"], "platform_access.requested");
     case "guest_message_activity":
       return storedKey(payload, GUEST_MESSAGE_STORED_KEYS, "guest_message.ai_handoff");
     case "checkin_device_activity":

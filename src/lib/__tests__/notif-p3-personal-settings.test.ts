@@ -40,9 +40,16 @@ describe("개인 목록에 3순위 — 단계가 볼 수 있는 것만", () => {
 
   it("보내는 곳이 없는 3순위는 안 보인다(켜도 안 오니까)", () => {
     const admin = personalEventEntries("admin", FLAGS_ALL).map((e) => e.key);
-    for (const k of ["attendance.clock_in", "checkout.completed", "maintenance.resolved", "member.tier_changed"]) {
+    for (const k of ["attendance.clock_in", "checkout.completed"]) {
       expect(admin).not.toContain(k);
     }
+    // 연결 묶음 3-c 로 연결된 사건은 보인다 — 단계 바뀜 · 수리 완료는 당사자 사건이라 스태프도.
+    for (const k of ["maintenance.resolved", "lost_item.registered", "lost_item.returned", "member.tier_changed"]) {
+      expect(admin).toContain(k);
+    }
+    const staff = personalEventEntries("staff", FLAGS_ALL).map((e) => e.key);
+    expect(staff).toContain("member.tier_changed");
+    expect(staff).toContain("maintenance.resolved");
   });
 
   it("회사 표는 그대로 1 · 2순위만", () => {
@@ -189,7 +196,7 @@ describe("개인 저장 — 서버", () => {
       expect(await saveNotificationPreference({ eventKey: "cleaning.started", mode: "on" })).toEqual({ ok: false, errorKey: "invalid" });
     }
     expect(await saveNotificationPreference({ eventKey: "leave.requested", mode: "off" })).toEqual({ ok: false, errorKey: "invalid" });
-    expect(await saveNotificationPreference({ eventKey: "member.tier_changed", mode: "on" })).toEqual({ ok: false, errorKey: "invalid" });
+    expect(await saveNotificationPreference({ eventKey: "checkout.completed", mode: "on" })).toEqual({ ok: false, errorKey: "invalid" });
     // 할 일 기능이 꺼진 회사(enabledFeatures 없음)
     expect(await saveNotificationPreference({ eventKey: "task.assigned", mode: "off" })).toEqual({ ok: false, errorKey: "invalid" });
     expect(state.calls.filter((c) => c.op === "upsert")).toEqual([]);

@@ -261,6 +261,10 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
     checkInDate: "2026-12-20",
   },
   "daily_report.slack_result": { eventKey: "daily_report.slack_result", reportDate: "2026-12-16", reason: "error" },
+  "maintenance.resolved": { eventKey: "maintenance.resolved", maintenanceId: "m", buildingName: "", roomLabel: "201", isBuildingOnly: false },
+  "lost_item.registered": { eventKey: "lost_item.registered", itemId: "i", itemName: "Wallet", buildingName: "", roomLabel: "201" },
+  "lost_item.returned": { eventKey: "lost_item.returned", itemId: "i", itemName: "Wallet", buildingName: "", roomLabel: "201" },
+  "member.tier_changed": { eventKey: "member.tier_changed", tierFrom: "staff", tierTo: "manager" },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

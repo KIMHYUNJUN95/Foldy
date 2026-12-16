@@ -15,6 +15,7 @@
 import { revalidatePath } from "next/cache";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { scheduleMaintenanceUrgentClose } from "@/lib/notifications/maintenance-urgent";
+import { maintenanceBecameResolved, scheduleMaintenanceResolved } from "@/lib/notifications/sources/maintenance-resolved";
 import {
   isMaintenanceStatus,
   isMaintenanceTerminal,
@@ -176,6 +177,9 @@ export async function updateMaintenanceHandling(
     changes: input.status !== existing.status ? [{ field: "status", before: existing.status, after: input.status }] : [],
     metadata: { photos_added: mergedImages.length - previousImages.length },
   });
+  if (maintenanceBecameResolved(existing.status, input.status)) {
+    scheduleMaintenanceResolved({ organizationId: session.organization.id, maintenanceId: reportId, actorUserId: session.user.id });
+  }
   revalidatePath(`/mobile/requests/maintenance/${reportId}`);
   revalidatePath("/mobile/requests");
   revalidatePath("/admin/maintenance");

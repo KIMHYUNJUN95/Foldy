@@ -54,11 +54,7 @@ const SOURCE: Readonly<Record<string, EventSource>> = {
   "attendance.clock_out": "pending",
   "attendance.late": "pending",
   "checkout.completed": "pending",
-  "maintenance.resolved": "pending",
-  "lost_item.registered": "pending",
-  "lost_item.returned": "pending",
   "daily_report.slack_result": "work_report",
-  "member.tier_changed": "pending",
   "suggestion.activity": "suggestions",
   "project.invited": "tasks",
 };

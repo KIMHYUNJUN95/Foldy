@@ -14,6 +14,7 @@ import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { lostItemClock, type LostItemStatus } from "@/lib/lost-found-constants";
 import type { RecipientContextCache } from "@/lib/notifications/context-cache";
 import { enqueueNotification, type EnqueueInput, type EnqueueResult } from "@/lib/notifications/enqueue";
+import { loadBuildingFollowers } from "@/lib/notifications/sources/activity-feed";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { scheduleNotificationSource } from "@/lib/notifications/sources/run-after";
 
@@ -101,6 +102,72 @@ export async function notifyLostItemDisposed(
 
 export function scheduleLostItemDisposedNotification(input: { organizationId: string; itemId: string; actorUserId: string }): void {
   scheduleNotificationSource("lost item disposed", () => notifyLostItemDisposed(getSupabaseServiceClient(), input));
+}
+
+/**
+ * 3순위 「분실물 등록」 · 「분실물 반환」(연결 묶음 3-c, 24a §3-3) — 받는 사람은 엔진: 그 건물을 따라가기한 사람(`lost_found.handle`
+ * 다시 판정, 건물 범위 지킴) · 개인 설정에서 켠 사람, 등록 · 반환한 사람 본인은 빠진다. 키는 분실물마다 하나 — 되돌렸다가 다시
+ * 반환해도 또 울리지 않는다. 손님 이름 · 설명 · 메모 · 송장번호는 싣지 않는다(2순위와 같은 품목 이름 · 건물 · 방만).
+ */
+type LostItemFollowEvent = "lost_item.registered" | "lost_item.returned";
+type LostItemFollowNotice = { organizationId: string; itemId: string; actorUserId: string };
+
+async function notifyLostItemFollowEvent(
+  service: Service,
+  event: LostItemFollowEvent,
+  input: LostItemFollowNotice,
+): Promise<EnqueueResult | null> {
+  const { data, error } = await service
+    .from("lost_items")
+    .select(NOTICE_SELECT)
+    .eq("organization_id", input.organizationId)
+    .eq("id", input.itemId)
+    .maybeSingle();
+  if (error) throw new Error(`lost_item_read_failed:${error.code ?? "unknown"}`);
+  if (!data) return null;
+  const row = data as LostItemNoticeRow;
+  // 응답 뒤에 읽는다 — 그 사이 되돌렸으면 반환 알림은 보내지 않는다.
+  if (event === "lost_item.returned" && row.status !== "returned") return null;
+
+  // 건물 목록을 못 읽으면 건물 모름으로 — 건물 범위로 줄인 사람에게 새지 않게(엔진 `buildingUnknown`).
+  const catalog = await getOrgBuildingCatalog(input.organizationId).catch((error: unknown) => {
+    console.error(`[notifications] ${event} building catalog read failed`, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  });
+  const building = row.property_name ? (catalog?.lookup(row.property_name) ?? null) : null;
+  const followerUserIds = building ? await loadBuildingFollowers(service, input.organizationId, building.id, event) : [];
+
+  return enqueueNotification(service, {
+    organizationId: input.organizationId,
+    eventKey: event,
+    actorUserId: input.actorUserId,
+    followerUserIds,
+    buildingId: building?.id ?? null,
+    buildingUnknown: !building,
+    href: `/mobile/requests/lost-found/${row.id}`,
+    sourceType: "lost_item",
+    sourceId: row.id,
+    dedupeKey: `${event === "lost_item.registered" ? "lost_item_registered" : "lost_item_returned"}:${row.id}`,
+    payload: { itemId: row.id, ...place(row) },
+  });
+}
+
+export function notifyLostItemRegistered(service: Service, input: LostItemFollowNotice): Promise<EnqueueResult | null> {
+  return notifyLostItemFollowEvent(service, "lost_item.registered", input);
+}
+
+export function notifyLostItemReturned(service: Service, input: LostItemFollowNotice): Promise<EnqueueResult | null> {
+  return notifyLostItemFollowEvent(service, "lost_item.returned", input);
+}
+
+export function scheduleLostItemRegistered(input: LostItemFollowNotice): void {
+  scheduleNotificationSource("lost_item.registered", () => notifyLostItemRegistered(getSupabaseServiceClient(), input));
+}
+
+export function scheduleLostItemReturned(input: LostItemFollowNotice): void {
+  scheduleNotificationSource("lost_item.returned", () => notifyLostItemReturned(getSupabaseServiceClient(), input));
 }
 
 /** 자동 폐기를 찾는 창 — 하루 한 번 도는 DB 작업 뒤 매시 확인이 두 번은 볼 수 있게 넉넉히. */

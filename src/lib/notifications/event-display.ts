@@ -73,6 +73,10 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "reservation.new": "work",
   "checkin.completed": "work",
   "daily_report.slack_result": "work",
+  "maintenance.resolved": "work",
+  "lost_item.registered": "work",
+  "lost_item.returned": "work",
+  "member.tier_changed": "work",
   "summary.morning": "work",
 };
 
@@ -391,6 +395,39 @@ export function eventNotificationText(
         source: c.sDevice,
         event: payload.eventKey,
         locationLabel: place,
+      });
+    }
+    case "maintenance.resolved": {
+      const place = placeOf(payload.buildingName, payload.isBuildingOnly ? undefined : payload.roomLabel);
+      return base({
+        title: c.maintenanceResolvedTitle,
+        object: place,
+        icon: "check",
+        source: c.sMaintenance,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "lost_item.registered":
+    case "lost_item.returned": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: payload.eventKey === "lost_item.registered" ? c.lostRegisteredTitle : c.lostReturnedTitle,
+        object: join(quote(payload.itemName), place),
+        icon: payload.eventKey === "lost_item.registered" ? "box" : "check",
+        source: c.sLost,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "member.tier_changed": {
+      const tiers = c.tierNames;
+      return base({
+        title: c.tierChangedTitle,
+        object: fill(c.tierChangedBody, { from: tiers[payload.tierFrom], to: tiers[payload.tierTo] }),
+        icon: "user",
+        source: c.sAccount,
+        event: `${payload.eventKey}:${payload.tierTo}`,
       });
     }
     case "daily_report.slack_result":

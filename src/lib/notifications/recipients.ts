@@ -302,8 +302,13 @@ export function planRecipients(
   let candidates: RecipientMember[];
   if (entry.priority === 3) {
     const followers = new Set(event.followerUserIds ?? []);
+    // 계약: 3순위 subject · subject_and_capability 줄은 당사자에게 따라가기 · 볼 권한 판정 없이 간다 — 걸리는 건 활성 멤버 ·
+    // 처리한 사람 빠짐 · 건물 범위(inScope) · 개인 「받지 않기」뿐. 새 3순위 당사자 줄을 넣으면 이 규칙을 그대로 물려받는다.
+    const subjectKind = entry.recipients.kind === "subject" || entry.recipients.kind === "subject_and_capability";
+    const subjects = new Set(subjectKind ? (event.subjectUserIds ?? []) : []);
     candidates = members.filter(
       (m) =>
+        subjects.has(m.userId) ||
         (followers.has(m.userId) && followAllowed(entry, m)) ||
         (optedIn(m.userId) && mayOptIn(entry, m, event)),
     );

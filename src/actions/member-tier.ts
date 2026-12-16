@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { isOrgTier, mapTierChangeResult, type TierChangeResult } from "@/lib/member-tier";
+import { scheduleMemberTierChanged } from "@/lib/notifications/sources/member-tier";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -32,6 +33,18 @@ export async function changeMemberTier(membershipId: string, newTier: string, ex
   });
   if (error) console.error("[member-tier] change_member_tier failed", error.message);
   const result = mapTierChangeResult(data, error);
+
+  // 바뀐 사람 본인에게만 — DB 가 기대 단계(expectedTier)와 같을 때만 바꾸므로 이전 단계 = expectedTier.
+  if (result.ok && result.changed) {
+    scheduleMemberTierChanged({
+      organizationId,
+      membershipId,
+      actorUserId: auth.session.user.id,
+      tierFrom: expectedTier,
+      tierTo: result.tier,
+      changedAt: new Date().toISOString(),
+    });
+  }
 
   // 바뀌었거나(ok) 화면 값이 낡았으면(stale) 두 화면을 새로 그린다.
   if ((result.ok && result.changed) || (!result.ok && result.error === "stale")) {

@@ -8,6 +8,7 @@ const serverClient = vi.fn(async () => ({ rpc }));
 const serviceClient = vi.fn();
 const revalidatePath = vi.fn();
 const redirect = vi.fn();
+const scheduleTierNotice = vi.fn();
 
 vi.mock("@/lib/admin-session", () => ({ getAdminSessionForApi: () => gate() }));
 vi.mock("@/lib/org-scope/organization-id", () => ({ sessionOrganizationId: () => "11111111-1111-4111-8111-111111111111" }));
@@ -15,13 +16,14 @@ vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: serverClient 
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdminClient: serviceClient, getSupabaseServiceClient: serviceClient }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("@/lib/notifications/sources/member-tier", () => ({ scheduleMemberTierChanged: scheduleTierNotice }));
 
 const { changeMemberTier } = await import("@/actions/member-tier");
 const MID = "f2d9111c-5c8b-4279-a917-54df90538c35";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  gate.mockResolvedValue({ ok: true, session: {} });
+  gate.mockResolvedValue({ ok: true, session: { user: { id: "actor" } } });
 });
 
 describe("changeMemberTier", () => {
@@ -37,6 +39,15 @@ describe("changeMemberTier", () => {
       p_expected_tier: "manager",
     });
     expect(revalidatePath).toHaveBeenCalled();
+    // 알림(연결 묶음 3-c) — 당사자에게 이전 · 새 단계, 바꾼 사람은 세션에서.
+    expect(scheduleTierNotice).toHaveBeenCalledTimes(1);
+    expect(scheduleTierNotice.mock.calls[0]![0]).toMatchObject({
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      membershipId: MID,
+      actorUserId: "actor",
+      tierFrom: "manager",
+      tierTo: "staff",
+    });
   });
   it("stale 이면 지금 값과 함께 돌려주고 다시 그린다", async () => {
     rpc.mockResolvedValue({ data: { result: "stale", tier: "staff" }, error: null });
@@ -50,6 +61,7 @@ describe("changeMemberTier", () => {
     rpc.mockResolvedValueOnce({ data: { result: "forbidden" }, error: null });
     await expect(changeMemberTier(MID, "staff", "admin")).resolves.toEqual({ ok: false, error: "forbidden" });
     expect(revalidatePath).not.toHaveBeenCalled();
+    expect(scheduleTierNotice).not.toHaveBeenCalled();
   });
   it("문 밖이면 redirect 없이 코드로", async () => {
     gate.mockResolvedValueOnce({ ok: false, status: 401 });

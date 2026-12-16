@@ -52,7 +52,9 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
     case "board.reported":
       return "/admin/board-reports";
     case "lost_item.dispose_soon":
-    case "lost_item.disposed": {
+    case "lost_item.disposed":
+    case "lost_item.registered":
+    case "lost_item.returned": {
       const itemId = id("itemId");
       return itemId ? `/admin/lost-found?item=${itemId}` : "/admin/lost-found";
     }
@@ -93,6 +95,13 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
     }
     case "daily_report.slack_result":
       return "/admin/settings/integrations";
+    case "maintenance.resolved": {
+      const maintenanceId = id("maintenanceId");
+      return maintenanceId ? `/admin/maintenance?report=${maintenanceId}` : "/admin/maintenance";
+    }
+    // 내 계정은 대시보드에도 같은 화면(관리자 틀)이 있다 — 틀을 못박아 모바일로 넘기지 않는다.
+    case "member.tier_changed":
+      return "/account?mode=admin";
     case "cleaning.assignment_changed":
     case "cleaning.overdue": {
       const day = typeof record.workDate === "string" ? record.workDate : record.dayKey;

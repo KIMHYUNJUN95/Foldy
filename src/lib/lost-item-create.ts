@@ -14,6 +14,7 @@ import {
   getDisplayRoomLabel,
 } from "@/lib/room-label-normalization";
 import { isLostItemCategory, type LostItemCategory } from "@/lib/lost-found-constants";
+import { scheduleLostItemRegistered } from "@/lib/notifications/sources/lost-items";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { isOwnResentRequest } from "@/lib/request-resend";
 import type { AppSession } from "@/lib/session";
@@ -140,5 +141,8 @@ export async function createLostItemRecord(session: AppSession, input: LostItemC
   ) {
     createdId = requestId;
   }
-  return createdId ? { ok: true, id: createdId } : fail("save_failed");
+  if (!createdId) return fail("save_failed");
+  // 같은 요청을 다시 보낸 경우도 키(분실물마다 하나)가 같아 한 번만 간다.
+  scheduleLostItemRegistered({ organizationId: session.organization.id, itemId: createdId, actorUserId: session.user.id });
+  return { ok: true, id: createdId };
 }

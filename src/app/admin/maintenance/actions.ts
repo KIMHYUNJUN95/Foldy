@@ -12,6 +12,7 @@ import { revalidatePath } from "next/cache";
 import { deleteMaintenanceReport } from "@/actions/request-delete";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { scheduleMaintenanceUrgentClose } from "@/lib/notifications/maintenance-urgent";
+import { scheduleMaintenanceResolved } from "@/lib/notifications/sources/maintenance-resolved";
 import { requireAdminSession } from "@/lib/admin-session";
 import { isMaintenanceTerminal, type MaintenanceStatus } from "@/lib/maintenance-constants";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -95,6 +96,9 @@ export async function applyMaintenanceException(input: {
 
   // 강제 완료 · 무효 = 처리 끝 — ★ 급한 알림 넘기기를 멈춘다(N2).
   scheduleMaintenanceUrgentClose({ organizationId: session.organization.id, maintenanceId: input.reportId });
+  if (input.kind === "force") {
+    scheduleMaintenanceResolved({ organizationId: session.organization.id, maintenanceId: input.reportId, actorUserId: session.user.id });
+  }
 
   revalidatePath("/admin/maintenance");
   revalidatePath(`/mobile/requests/maintenance/${input.reportId}`);

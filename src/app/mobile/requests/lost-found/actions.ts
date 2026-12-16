@@ -20,6 +20,7 @@ import {
   type LostItemStatus,
   type LostReturnMethod,
 } from "@/lib/lost-found-constants";
+import { scheduleLostItemReturned } from "@/lib/notifications/sources/lost-items";
 import { getCurrentAppSession } from "@/lib/session";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
@@ -198,6 +199,9 @@ export async function updateLostItemHandling(
       ...(becomingReturned ? { return_method: returnMethod } : {}),
     },
   });
+  if (becomingReturned) {
+    scheduleLostItemReturned({ organizationId: session.organization.id, itemId, actorUserId: session.user.id });
+  }
   revalidatePath(`/mobile/requests/lost-found/${itemId}`);
   revalidatePath("/mobile/requests");
   revalidatePath("/admin/lost-found");

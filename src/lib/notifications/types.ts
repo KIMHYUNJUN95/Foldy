@@ -332,6 +332,9 @@ export type N3NotificationPayload =
       checkInDate: string;
     }
   | { eventKey: "daily_report.slack_result"; reportDate: string; reason: "not_configured" | "error" }
+  | { eventKey: "maintenance.resolved"; maintenanceId: string; buildingName: string; roomLabel: string; isBuildingOnly: boolean }
+  | { eventKey: "lost_item.registered" | "lost_item.returned"; itemId: string; itemName: string; buildingName: string; roomLabel: string }
+  | { eventKey: "member.tier_changed"; tierFrom: NotificationTier; tierTo: NotificationTier }
   | {
       eventKey: "summary.morning";
       dayKey: string;
@@ -353,6 +356,10 @@ export const CLEANING_ASSIGNMENT_CHANGE_KINDS = [
   "room_cancelled",
 ] as const;
 export type CleaningAssignmentChangeKind = (typeof CLEANING_ASSIGNMENT_CHANGE_KINDS)[number];
+
+/** 단계 이름(`org_tier`) — 알림 payload 모양 검사용. */
+export type NotificationTier = "admin" | "manager" | "staff";
+const NOTIFICATION_TIERS: readonly unknown[] = ["admin", "manager", "staff"];
 
 export type N3EventKey = N3NotificationPayload["eventKey"];
 
@@ -388,6 +395,10 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "reservation.new",
   "checkin.completed",
   "daily_report.slack_result",
+  "maintenance.resolved",
+  "lost_item.registered",
+  "lost_item.returned",
+  "member.tier_changed",
   "summary.morning",
 ];
 
@@ -469,6 +480,13 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.stayId) && str(p.buildingName) && str(p.roomLabel) && num(p.roomCount) && str(p.checkInDate);
     case "daily_report.slack_result":
       return str(p.reportDate) && (p.reason === "not_configured" || p.reason === "error");
+    case "maintenance.resolved":
+      return str(p.maintenanceId) && str(p.buildingName) && str(p.roomLabel) && typeof p.isBuildingOnly === "boolean";
+    case "lost_item.registered":
+    case "lost_item.returned":
+      return str(p.itemId) && str(p.itemName) && str(p.buildingName) && str(p.roomLabel);
+    case "member.tier_changed":
+      return NOTIFICATION_TIERS.includes(p.tierFrom) && NOTIFICATION_TIERS.includes(p.tierTo);
     case "summary.morning":
       return (
         str(p.dayKey) &&

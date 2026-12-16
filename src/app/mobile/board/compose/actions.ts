@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { scheduleBoardNewPost } from "@/lib/notifications/sources/activity-feed";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -87,6 +88,8 @@ export async function createBoardPost(
     targetId: id,
     metadata: { pinned: shouldPin, images: imageUrls.length, files: safeAttachments.length },
   });
+
+  scheduleBoardNewPost({ organizationId: orgId, actorUserId: user.id, postId: id, postTitle: insertData.title ?? "" });
 
   revalidatePath("/mobile/board");
 

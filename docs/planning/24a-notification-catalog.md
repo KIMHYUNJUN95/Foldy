@@ -106,13 +106,13 @@
 | 키 | 따라가기 대상 | 볼 권한(따라가기 · 받기) | 출처 | 메모 |
 | --- | --- | --- | --- | --- |
 | `attendance.clock_in` · `attendance.clock_out` · `attendance.late` | 사람 | `attendance.manage`(민감, 지금 어드민만) | `attendance_clock_in/out` · 지각 = **새 크론** | 매니저도 따라가려면 새 읽기 키(가칭 `attendance.view_team`) 필요 — **0-J 결정** ⚠. 지각은 근무 예정 데이터 없으면 안 생김 |
-| `cleaning.started` · `cleaning.completed` | 건물 | `cleaning.read_all`(스태프는 자기 배정만 — 당사자) | `cleaning.start/complete` | |
+| `cleaning.started` · `cleaning.completed` | 건물 | `cleaning.read_all`(스태프는 자기 배정만 — 당사자) | `cleaning.start/complete` | **연결 묶음 3-a 구현(2026-12-16, 커밋 전 · 운영 미적용)**: `startSessionCore` · `completeSessionCore`(`src/lib/cleaning-session-ops.ts`) 활동 로그 뒤 응답 다음에(`scheduleCleaningProgress`, 실패해도 청소는 그대로). 세션 라벨에서 회사 건물을 공용 `catalog.lookup()`(기준 이름 · 키 · 세 언어 이름, 대소문자 무시)으로 찾아 그 건물 따라가기(`notification_follows` — 이 회사 · 이 건물 · 사건 키 비었거나 같음) + 개인 켬 → 엔진이 볼 권한 · 건물 범위 · 보낸 사람 빠짐을 다시 본다. 키 `cleaning_started:<세션>` · `cleaning_completed:<세션>`(끝내기 되돌린 뒤 다시 끝내도 안 울림) · 저장 `cleaning_activity` · 글 = 건물 · 방 · 날짜. 대시보드 주소 = `/admin/cleaning?date=`. **건물을 못 찾으면**(이름 안 맞음 · 건물 목록 읽기 실패) 건물 모름(`buildingUnknown`)으로 넣어 건물 범위로 줄인 사람은 빠진다(범위 없는 사람만). **관리자 대리 완료**(`forceCompleteCleaningSession`)도 그날(청소 운영 날짜) 처리한 것이면 같은 키로 `cleaning.completed`. **한계**: 2인 방 같이 배정된 사람(당사자) 자동 받기는 안 넣음 — 따라가기 · 켬만 · 지난 날 줄을 닫는 `closeStaleSessionCore`(`cleaned=true`) · 관리자가 지난 날을 대리 완료하는 것은 늦은 처리라 알리지 않음 · 대리 완료를 취소해 지운 기록을 다시 완료하면 새 세션이라 한 번 더 울림 |
 | `reservation.new` (조건: 채널 · 숙박 수) | 건물 · 예약 | `ops_calendar.write`(예약 읽기 전용 키 없음 — 가칭 `reservations.view` 후보, 0-J 결정 ⚠) | `reservation.created` · `manual_create` | |
 | `checkin.completed` · `checkout.completed` | 예약 · 건물 | `checkin.view`(민감) | `checkin.stay_verified` · 체크아웃 = **새 로그** | |
 | `maintenance.resolved` | 수리 건 | 신고자는 자동 · 그 밖 `maintenance_status_change` | `maintenance.handle` · `force_close` | ⚠ 0-J(J4 수리 읽기 RLS) |
 | `lost_item.registered` · `lost_item.returned` | 건물 | `lost_found.handle` | `lost_item.create/return` | ⚠ 0-J(J4) |
-| `announcement.published` | — | 공지 대상 | `announcement.create/status` | N7: 앱 안만, 푸시 안 함 |
-| `board.new_post` | — | 활성 멤버 | `board.post_create` | |
+| `announcement.published` | — | 공지 대상 | `announcement.create/status` | N7: 앱 안만, 푸시 안 함. **연결 묶음 3-a 구현(2026-12-16, 커밋 전 · 운영 미적용)**: 대시보드 공지 새로 · 수정 · 상태 바꾸기 세 곳이 같은 판정(`shouldNotifyAnnouncementPublished`) — **일반 공지가 처음 게시될 때만**(전에 게시된 적 없음 = `published_at` 비어 있음 · 이미 게시 중인 줄을 고치는 것은 `published_at` 이 빈 예전 줄이어도 아님). 중요 공지는 `announcement.important` 하나만 · 게시 중 일반 → 중요로 올리면 이 알림은 지움(`deleteAnnouncementPublishedNotifications`) · 수정 · 내렸다 다시 게시는 안 울림. 저장 액션 안에서 기다려 넣는다(바로 내리기와 순서가 꼬이지 않게, 실패는 로그만). 받는 사람 = 공지 대상(글쓴이 빠짐) 중 켠 사람. 푸시는 카탈로그 `inAppOnly` 로 엔진이 막음(개인 「모두 받기」 · 사건 푸시 켬이어도) · 설정도 막음(회사 「급해요」 저장 거절 · 예전 push 줄은 보통으로 보임 · 개인 푸시 켜기 저장 거절). 키 `announcement_published:<공지>` · 저장 `announcement_activity`(payload.eventKey 로 구분) · source_type `announcement` 라 공지를 내리거나 지우면 같이 지워짐 |
+| `board.new_post` | — | 활성 멤버 | `board.post_create` | **연결 묶음 3-a 구현(2026-12-16, 커밋 전 · 운영 미적용)**: `createBoardPost` 저장 · 활동 로그 뒤 응답 다음에. 활성 멤버 중 켠 사람(글쓴이 빠짐). 키 `board_new_post:<글>` · 저장 `board_activity`(payload.eventKey 로 구분) · 글 = 제목만(본문 없음) · 대시보드엔 게시판 화면이 없어 줄 안에서 펼침. 글을 지우거나(`deleteBoardPost`) 신고로 내리면(`resolveBoardReport` remove) 그 글의 「새 글」 알림을 지운다(`deleteBoardNewPostNotifications`, 실패는 로그만) |
 | `daily_report.slack_result` | — | `automation.manage` | `task_daily_report_slack_sent`(result=failed) | 업무일지 자사 전용(D11) |
 | `member.tier_changed` | — | 당사자 | 단계 바뀜 로그(J3c) | 옛 `member.permission_*`(개인 부여 폐지) 대신 ⚠ 0-J |
 
@@ -175,10 +175,10 @@
 | `order_processed` | `order.processed` · `order.delivery_changed` |
 | `task_shared/updated/completed` · `task_due_soon/overdue` · `project_shared` | `task.*` · `project.invited` |
 | `suggestion_activity` | `suggestion.activity` |
-| `board_activity` | `board.comment_on_mine` · `mention` |
+| `board_activity` | `board.comment_on_mine` · `mention` · `board.new_post`(payload.eventKey, 2026-12-16) |
 | `attendance_activity` | `attendance.correction_requested/decided` · `attendance.abnormal_session` · `attendance.missing_clock_out` |
 | `id_document_expiring` | `residence_card.expiring` |
-| `announcement_activity` | `announcement.important` |
+| `announcement_activity` | `announcement.important` · `announcement.published`(payload.eventKey, 2026-12-16) |
 | `bug_report_activity` | `bug_report.created`(받는 사람 `bug.review`) · `bug_report.status_changed` |
 | `checkin_call_missed` · `checkin_staff_call` · `checkin_staff_check` | `checkin.call_missed` · `checkin.staff_call` · `checkin.staff_check` |
 | `maintenance_urgent`(새 값, N2 2026-12-11) | `maintenance.urgent` |
@@ -187,6 +187,8 @@
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-16 | 연결 묶음 3-a 점검 고침(커밋 전): 건물 찾기를 공용 `catalog.lookup()` 으로 · 건물 모름이면 범위 줄인 사람 뺌(엔진 `buildingUnknown`) · **3순위는 전체 줄('*') 「on」으로 켜지지 않음**(그 사건을 켠 것만, 1 · 2순위 그대로) · 일반 공지 알림은 저장 안에서 기다려 넣음 · 일반 → 중요로 올리면 일반 알림 지움 · `published_at` 빈 예전 게시 줄 수정은 처음 게시 아님 · `inAppOnly` 사건은 회사 · 개인 설정이 푸시 저장 거절 · 게시글 지움 · 신고로 내림 → 새 글 알림 지움 · 관리자 대리 완료(그날)도 `cleaning.completed`. §3-3 각 줄 |
+| 2026-12-16 | 연결 묶음 3-a 구현(커밋 전 · 운영 미적용): `cleaning.started` · `cleaning.completed`(저장 `cleaning_activity`) · `announcement.published`(`announcement_activity`, 처음 게시되는 일반 공지만 · 앱 안만 — 카탈로그 `inAppOnly`) · `board.new_post`(`board_activity`) 원본 연결. 마이그레이션 없음(기존 종류 + payload.eventKey). 건물 따라가기 읽기 첫 연결(`loadBuildingFollowers`). 자세한 것 §3-3 각 줄 |
 | 2026-12-16 | 근무 외 직원 호출 받는 사람(커밋 전 · 운영 미적용): §3-1 `checkin.staff_call` 의 판정 대기를 결정으로 — 근무 외엔 회사가 고른 사람만 푸시(비우면 어드민 단계 전원), 마이그레이션 `202701060101_notif_off_hours_call_recipients.sql` · 카탈로그 `offHoursOnCall` |
 | 2026-12-15 | 연결 묶음 2 구현(커밋 전 · 운영 미적용): `checkin.staff_call` · `checkin.staff_check` 호출 순간 푸시(E7 — DB pg_net → `/api/notifications/push-now`, 앱 안 줄 입양) · `checkin.device_offline`(저장 `checkin_device_activity`) · 당일 예약 3종(`reservation_activity`) · `cleaning.assignment_changed` · `cleaning.overdue`(`cleaning_activity`) 원본 연결. 근태 두 줄은 이미 연결됨을 확인(코드 변경 없음). 마이그레이션 `202701030101_notif_bundle2.sql`. 한계는 §3-1 각 줄. 독립 검사 뒤 고침: staff_check 받는 사람 `checkin.view` 로 맞춤 · 넘기기는 처음 받은 사람 안에서 · 즉시 푸시 매분 다시 집기 · 트리거 예외 처리 · 기기 기준 끊김 알림 닫기 · 문의/요청 → 확정 = 새 예약 · 청소 배정 알림 사람별 실패 격리. 재검토 뒤 고침: 확정된 적 없는 문의 · 요청의 취소는 당일 취소 알림 없음 · 즉시 푸시 다시 집기 키 엄격 uuid · 넣을 게 없는 줄 표시(`pushNowSkipped`) |
 | 2026-12-15 | 연결 묶음 1 구현(운영 반영(9e223750, 마이그레이션 202701020101)): `guest_message.new` · `guest_message.stalled`(저장 `guest_message_activity`) · `integration.disconnected` · `inventory_webhook_missing` · `translation_quota` · `review_sync_failed`(저장 `integration_activity`) · `platform_access.requested` 원본 연결. 회사 기준 분 `notification_org_settings.trigger_minutes`(답 없음 · 재고 웹훅만, 마이그레이션 `202701020101`). 받는 사람 좁히기 `restrictToUserIds`(E5 — 후보와 겹치지 않으면 원래 받는 사람) |

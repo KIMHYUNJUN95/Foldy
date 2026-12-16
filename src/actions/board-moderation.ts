@@ -6,6 +6,7 @@ import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { canModerateBoard, isBoardReportReason } from "@/lib/board-moderation";
 import { scheduleBoardReportedNotification } from "@/lib/notifications/sources/board-report";
+import { deleteBoardNewPostNotifications } from "@/lib/notifications/sources/activity-feed";
 
 // 게시판 신고 · 차단 서버 액션 (2026-10-06, 앱 출시 준비 B4).
 // 두 표는 service-role 전용이라 모든 권한 · 조직 검사를 여기서 한다.
@@ -279,6 +280,7 @@ export async function resolveBoardReport(
           await logBoardModeration(session, "board.report_remove", input, { result: "failed", errorCode: "save_failed" });
           return { error: "save_failed" };
         }
+        await deleteBoardNewPostNotifications(service, { organizationId: orgId, postId: input.postId });
       } else {
         // 아직 안 지워진 댓글만 — 이미 쓴 사람이 지웠으면 그 기록(지운 사람 · 시각)을 덮어쓰지 않는다.
         const { data, error } = await service

@@ -124,6 +124,11 @@ export type RecipientEvent = {
   followerUserIds?: readonly string[];
   buildingId?: string | null;
   /**
+   * 건물이 있는 사건인데 건물을 못 찾음(이름이 회사 건물과 안 맞음 · 건물 목록 읽기 실패) — 건물 범위로 줄인 사람은 빼고
+   * 범위 제한 없는 사람만 남긴다(못 찾았다고 범위가 풀리지 않게). 건물 없는 사건(공지 등)에는 쓰지 않는다.
+   */
+  buildingUnknown?: boolean;
+  /**
    * 부르는 쪽이 이미 정한 받는 사람(예전 직접 알림 — 참여자 · 근태 관리자 등). 있으면 카탈로그 받는 사람 규칙 대신 이 목록이 후보이고,
    * 엔진은 줄이기만 한다(활성 멤버 · 회사 끔 · 개인 끔 · 요약). 넓히지 않는다.
    */
@@ -283,12 +288,15 @@ export function planRecipients(
 
   // 건물별 줄이기 — 줄이 있는 사람만, 그 건물이 아니면 뺀다. 건물이 없는 사건은 줄이지 않는다.
   const inScope = (m: RecipientMember) => {
-    if (!entry.buildingScoped || !event.buildingId) return true;
+    if (!entry.buildingScoped) return true;
     const allowed = ctx.scopes?.get(m.userId);
+    if (!event.buildingId) return !event.buildingUnknown || !allowed || allowed.size === 0;
     return !allowed || allowed.size === 0 || allowed.has(event.buildingId);
   };
 
   const prefMode = (userId: string) => ctx.eventPrefs?.get(userId)?.mode ?? ctx.globalPrefs?.get(userId)?.mode ?? null;
+  // 3순위는 기본 꺼짐 — 켜기는 그 사건을 직접 켠 것만(전체 줄 「on」으로 한꺼번에 켜지지 않는다). 끔 · 요약은 전체 줄도 그대로 따른다.
+  const optedIn = (userId: string) => ctx.eventPrefs?.get(userId)?.mode === "on";
 
   // 1) 기본 후보
   let candidates: RecipientMember[];
@@ -297,7 +305,7 @@ export function planRecipients(
     candidates = members.filter(
       (m) =>
         (followers.has(m.userId) && followAllowed(entry, m)) ||
-        (prefMode(m.userId) === "on" && mayOptIn(entry, m, event)),
+        (optedIn(m.userId) && mayOptIn(entry, m, event)),
     );
   } else {
     candidates = baseCandidates(event, members);
@@ -335,6 +343,7 @@ export function planRecipients(
     // 사건별 개인 푸시 「켬」도 개인 상향 — 그 사건 하나를 직접 고른 것, 방식과 별개. 끔은 늘 통한다. 잠금은 끌 수 없다.
     if (eventPref?.push === true) push = true;
     if (eventPref?.push === false && !locked) push = false;
+    if (entry.inAppOnly) push = false;
     if (entry.onDutyPushOnly && !onDuty) push = false;
     if (isDigest(m)) push = false;
     if (offHoursQuiet) push = false;

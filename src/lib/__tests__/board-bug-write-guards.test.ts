@@ -66,6 +66,11 @@ vi.mock("@/lib/notifications/create", () => ({
   notifyBugReportCreated: async () => {},
   notifyBugReportStatusChanged: notifyStatusChanged,
 }));
+const deleteNewPostNotifications = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/notifications/sources/activity-feed", () => ({
+  deleteBoardNewPostNotifications: deleteNewPostNotifications,
+  scheduleBoardNewPost: () => {},
+}));
 vi.mock("@/lib/board-queries", () => ({
   getActiveOrgMemberIds: async () => [],
   searchMentionableMembers: async () => [],
@@ -83,6 +88,7 @@ const writes = (table: string) => calls.filter((c) => c.table === table && c.op 
 const orgEq = `eq:organization_id:${ORG}`;
 
 beforeEach(() => {
+  deleteNewPostNotifications.mockClear();
   calls = [];
   notifyStatusChanged.mockClear();
   capabilities = [];
@@ -201,6 +207,8 @@ describe("게시글 쓰기 — 조직 · 살아 있는 글 조건(F)", () => {
     const [u] = writes("board_posts");
     expect(u.filters).toEqual(expect.arrayContaining(["eq:id:p1", orgEq, "is:deleted_at:null"]));
     expect(u.selected).toBe(true);
+    // 지운 글의 「새 글」 알림도 같이 지운다(알림 묶음 3-a).
+    expect(deleteNewPostNotifications).toHaveBeenCalledWith(expect.anything(), { organizationId: ORG, postId: "p1" });
   });
 
   it("삭제: 그 사이 이미 지워져 0줄이어도 성공(지우려던 결과와 같음 — 화면에 오류를 띄우지 않음)", async () => {
@@ -266,6 +274,7 @@ describe("신고 쓰기 — 상태 · 조직 · 본인 조건(C)", () => {
     expect(await resolveBoardReport({ targetType: "post", postId: "p1", action: "remove" })).toEqual({ ok: true });
     const [u] = writes("board_posts");
     expect(u.filters).toEqual(expect.arrayContaining(["eq:id:p1", orgEq, "is:deleted_at:null"]));
+    expect(deleteNewPostNotifications).toHaveBeenCalledWith(expect.anything(), { organizationId: ORG, postId: "p1" });
   });
 
   it("활동 로그: 신고 처리(지움)는 board.report_remove 한 줄 · 본문 없음", async () => {

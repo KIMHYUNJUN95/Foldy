@@ -93,8 +93,18 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
         ? `/admin/cleaning-assign?date=${day}`
         : "/admin/cleaning-assign";
     }
+    case "cleaning.started":
+    case "cleaning.completed": {
+      const day = record.cleaningDate;
+      return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/cleaning?date=${day}` : "/admin/cleaning";
+    }
+    case "announcement.published": {
+      const announcementId = id("announcementId");
+      return announcementId ? announcementPanelHref(announcementId) : "/admin/announcements";
+    }
     case "leave.decided":
     case "staff_document.reviewed":
+    case "board.new_post":
       return null;
     default:
       return undefined;

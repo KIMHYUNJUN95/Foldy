@@ -66,6 +66,10 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "reservation.checkin_date_changed": "work",
   "cleaning.assignment_changed": "work",
   "cleaning.overdue": "work",
+  "cleaning.started": "work",
+  "cleaning.completed": "work",
+  "announcement.published": "notice",
+  "board.new_post": "board",
   "summary.morning": "work",
 };
 
@@ -335,6 +339,34 @@ export function eventNotificationText(
         locationLabel: place,
       });
     }
+    case "cleaning.started":
+    case "cleaning.completed": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: payload.eventKey === "cleaning.started" ? c.cleaningStartedTitle : c.cleaningCompletedTitle,
+        object: join(place, dateLabel(payload.cleaningDate, locale)),
+        icon: payload.eventKey === "cleaning.started" ? "clock" : "check",
+        source: c.sCleaning,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "announcement.published":
+      return base({
+        title: c.announcementPublishedTitle,
+        object: quote(payload.announcementTitle),
+        icon: "megaphone",
+        source: c.sAnnouncement,
+        event: payload.eventKey,
+      });
+    case "board.new_post":
+      return base({
+        title: c.boardNewPostTitle,
+        object: payload.postTitle ? quote(payload.postTitle) : c.boardNewPostUntitled,
+        icon: "comment",
+        source: c.sBoard,
+        event: payload.eventKey,
+      });
     case "summary.morning": {
       const part = (template: string, value: number | undefined) => (value && value > 0 ? fill(template, { n: value }) : "");
       const object =

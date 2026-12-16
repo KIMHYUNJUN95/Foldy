@@ -310,6 +310,15 @@ export type N3NotificationPayload =
     }
   | { eventKey: "cleaning.overdue"; dayKey: string; roomCount: number; buildingName: string; roomLabel: string }
   | {
+      eventKey: "cleaning.started" | "cleaning.completed";
+      sessionId: string;
+      buildingName: string;
+      roomLabel: string;
+      cleaningDate: string;
+    }
+  | { eventKey: "announcement.published"; announcementId: string; announcementTitle: string }
+  | { eventKey: "board.new_post"; postId: string; postTitle: string }
+  | {
       eventKey: "summary.morning";
       dayKey: string;
       checkins?: number;
@@ -358,6 +367,10 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "reservation.checkin_date_changed",
   "cleaning.assignment_changed",
   "cleaning.overdue",
+  "cleaning.started",
+  "cleaning.completed",
+  "announcement.published",
+  "board.new_post",
   "summary.morning",
 ];
 
@@ -425,6 +438,13 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       );
     case "cleaning.overdue":
       return str(p.dayKey) && num(p.roomCount) && str(p.buildingName) && str(p.roomLabel);
+    case "cleaning.started":
+    case "cleaning.completed":
+      return str(p.sessionId) && str(p.buildingName) && str(p.roomLabel) && str(p.cleaningDate);
+    case "announcement.published":
+      return str(p.announcementId) && str(p.announcementTitle);
+    case "board.new_post":
+      return str(p.postId) && str(p.postTitle);
     case "summary.morning":
       return (
         str(p.dayKey) &&

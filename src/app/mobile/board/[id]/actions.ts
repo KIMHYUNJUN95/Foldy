@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { deleteBoardNewPostNotifications } from "@/lib/notifications/sources/activity-feed";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -643,6 +644,7 @@ export async function deleteBoardPost(postId: string): Promise<ActionResult> {
   }
   // 0줄 = 그 사이 이미 지워짐(다른 기기 · 관리자). 지우려던 결과와 같으니 성공으로 두고 화면만 새로 그린다.
   await logBoard(session, "board.post_delete", { postId }, { metadata: { by_author: isAuthor } });
+  await deleteBoardNewPostNotifications(service, { organizationId: session.organization.id, postId });
 
   revalidateBoard(postId);
   return { ok: true };

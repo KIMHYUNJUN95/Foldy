@@ -36,6 +36,7 @@ import {
   localizeRoomPlaceLabel,
 } from "@/lib/room-label-normalization";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { forceCompleteProgressNotice, scheduleCleaningProgress } from "@/lib/notifications/sources/activity-feed";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { isUnmeasuredSession } from "@/lib/cleaning-unmeasured";
 import { roomWriteErrorKind, sessionRoomKeyOf } from "@/lib/cleaning-assign/room-key";
@@ -345,6 +346,17 @@ export async function forceCompleteCleaningSession(
     },
     ...(result.ok ? {} : { result: "failed" as const, errorCode: result.reason }),
   });
+  if (result.ok) {
+    const notice = forceCompleteProgressNotice({
+      organizationId: session.organization.id,
+      actorUserId: session.user.id,
+      sessionId: result.sessionId,
+      sessionRoomLabel: room,
+      cleaningDate: result.cleaningDate,
+      today: getCleaningOperatingDateKey(),
+    });
+    if (notice) scheduleCleaningProgress(notice);
+  }
   return result;
 }
 

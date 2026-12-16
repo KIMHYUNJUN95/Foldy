@@ -20,6 +20,11 @@ import {
   createImportantAnnouncementNotifications,
   deleteAnnouncementNotifications,
 } from "@/lib/notifications/create";
+import {
+  deleteAnnouncementPublishedNotifications,
+  sendAnnouncementPublished,
+  shouldNotifyAnnouncementPublished,
+} from "@/lib/notifications/sources/activity-feed";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { getCurrentAppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -639,6 +644,9 @@ export async function saveAnnouncementConsole(
       input.isImportant &&
       (!wasPublished || !existing.is_important || targetChanged)
     ) {
+      if (wasPublished && !existing.is_important) {
+        await deleteAnnouncementPublishedNotifications(service, { organizationId, announcementId });
+      }
       await createImportantAnnouncementNotifications(service, {
         organizationId,
         announcementId,
@@ -646,6 +654,16 @@ export async function saveAnnouncementConsole(
           actorUserId: userId,
         target,
       });
+    }
+    if (
+      shouldNotifyAnnouncementPublished({
+        nextStatus: status,
+        isImportant: input.isImportant,
+        previousStatus: existing.status,
+        previousPublishedAt: existing.published_at,
+      })
+    ) {
+      await sendAnnouncementPublished(service, { organizationId, actorUserId: userId, announcementId, announcementTitle: title, target });
     }
     await logAnnouncement(
       userId,
@@ -722,6 +740,9 @@ export async function saveAnnouncementConsole(
       target,
     });
   }
+  if (shouldNotifyAnnouncementPublished({ nextStatus: status, isImportant: input.isImportant, previousStatus: null, previousPublishedAt: null })) {
+    await sendAnnouncementPublished(service, { organizationId, actorUserId: userId, announcementId, announcementTitle: title, target });
+  }
   await logAnnouncement(userId, organizationId, "announcement.create", announcementId, title, [
     { field: "status", before: null, after: status },
   ]);
@@ -790,6 +811,22 @@ export async function setAnnouncementStatusConsole(
       announcementId: announcement.id,
       announcementTitle: announcement.title,
       actorUserId: userId,
+      target: announcementTargetFromRow(announcement),
+    });
+  }
+  if (
+    shouldNotifyAnnouncementPublished({
+      nextStatus,
+      isImportant: announcement.is_important,
+      previousStatus: announcement.status,
+      previousPublishedAt: announcement.published_at,
+    })
+  ) {
+    await sendAnnouncementPublished(service, {
+      organizationId: announcement.organization_id,
+      actorUserId: userId,
+      announcementId: announcement.id,
+      announcementTitle: announcement.title,
       target: announcementTargetFromRow(announcement),
     });
   }

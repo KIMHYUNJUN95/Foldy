@@ -49,6 +49,8 @@ export type NotificationCatalogEntry = {
    * (`notification_off_hours_recipients`, 비면 어드민 단계)에게만 푸시. 지금은 직원 호출 하나 — 손님이 문 앞에서 기다린다.
    */
   offHoursOnCall?: boolean;
+  /** 앱 안 알림만 — 개인 · 회사 설정이 푸시를 켜도 푸시는 보내지 않는다(N7 일반 공지). */
+  inAppOnly?: boolean;
   /** N6 · 24a §1 — 회사가 `notification_scopes` 로 건물별로 줄일 수 있다. */
   buildingScoped?: boolean;
   /** 따라가기 대상과 볼 권한(member = 같은 회사 멤버면 누구나). */
@@ -217,16 +219,16 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p3("attendance.clock_in", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
   p3("attendance.clock_out", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
   p3("attendance.late", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
-  p3("cleaning.started", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true }),
-  p3("cleaning.completed", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true }),
+  p3("cleaning.started", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
+  p3("cleaning.completed", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("reservation.new", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true }),
   p3("checkin.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true }),
   p3("checkout.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true }),
   p3("maintenance.resolved", cap(["maintenance_status_change"]), { target: "maintenance", view: ["maintenance_status_change"] }),
   p3("lost_item.registered", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true }),
   p3("lost_item.returned", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true }),
-  p3("announcement.published", { kind: "audience" }, { target: "building", view: "member" }, { legacyType: "announcement_activity" }),
-  p3("board.new_post", { kind: "members" }, { target: "building", view: "member" }),
+  p3("announcement.published", { kind: "audience" }, { target: "building", view: "member" }, { legacyType: "announcement_activity", inAppOnly: true }),
+  p3("board.new_post", { kind: "members" }, { target: "building", view: "member" }, { legacyType: "board_activity" }),
   p3("daily_report.slack_result", cap(["automation.manage"]), { target: "person", view: ["automation.manage"] }),
   p3("member.tier_changed", SUBJECT, { target: "person", view: ["user.manage"] }),
 ];
@@ -271,7 +273,7 @@ const INTEGRATION_STORED_KEYS = [
 ] as const;
 const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled"] as const;
 const RESERVATION_STORED_KEYS = ["reservation.same_day_new", "reservation.same_day_cancel", "reservation.checkin_date_changed"] as const;
-const CLEANING_STORED_KEYS = ["cleaning.assignment_changed", "cleaning.overdue"] as const;
+const CLEANING_STORED_KEYS = ["cleaning.assignment_changed", "cleaning.overdue", "cleaning.started", "cleaning.completed"] as const;
 
 /** N3 새 종류는 여러 사건이 한 종류를 나눠 쓴다 — 엔진이 저장한 payload.eventKey 가 그 종류의 키면 그것, 아니면 기본. */
 function storedKey(payload: unknown, allowed: readonly string[], fallback: string): string {
@@ -312,9 +314,10 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       if (event === "open_session_reminder") return "attendance.missing_clock_out";
       return "attendance.correction_requested";
     case "board_activity":
+      if (storedKey(payload, ["board.new_post"], "") === "board.new_post") return "board.new_post";
       return event === "mentioned" || event === "mention_all" ? "mention" : "board.comment_on_mine";
     case "announcement_activity":
-      return "announcement.important";
+      return storedKey(payload, ["announcement.important", "announcement.published"], "announcement.important");
     case "bug_report_activity":
       return event === "status_changed" ? "bug_report.status_changed" : "bug_report.created";
     case "id_document_expiring":

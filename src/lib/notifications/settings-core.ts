@@ -104,6 +104,8 @@ export async function saveNotificationPreferenceForSession(
   if (input.mode != null && !MODES.includes(input.mode)) return fail("invalid");
   if (input.push != null && typeof input.push !== "boolean")
     return fail("invalid");
+  // 앱 안 알림만인 사건(N7 일반 공지)은 개인이 푸시를 켤 수 없다(엔진도 보내지 않는다).
+  if (input.push === true && entry.inAppOnly) return fail("invalid");
   // 잠금 사건은 개인이 끄거나 요약으로 돌릴 수 없다(N3) — 잠금은 회사 줄이 카탈로그보다 먼저(N4: 회사가 풀었거나 새로 잠갔을 수 있다).
   if (input.mode === "off" || input.mode === "digest") {
     const orgRow = await getSupabaseServiceClient()

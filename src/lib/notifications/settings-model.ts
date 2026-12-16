@@ -115,6 +115,8 @@ export function effectiveLocked(entry: NotificationCatalogEntry, row: OrgEventRo
 export function orgUrgencyOf(entry: NotificationCatalogEntry, row: OrgEventRow | undefined): OrgUrgency {
   const locked = effectiveLocked(entry, row);
   if (row?.digest === true && orgDigestAllowed(entry, locked)) return "digest";
+  // 앱 안 알림만인 사건(N7 일반 공지)은 「급해요」(푸시)가 없다 — 예전 줄에 push 가 있어도 보통으로 보여 준다.
+  if (entry.inAppOnly) return "normal";
   if (row?.channels) return row.channels.includes("push") ? "urgent" : "normal";
   return recommendedUrgency(entry);
 }
@@ -131,6 +133,7 @@ export function orgFieldsForUrgency(
     if (!orgDigestAllowed(entry, locked)) return null;
     return { channels: null, digest: true };
   }
+  if (urgency === "urgent" && entry.inAppOnly) return null;
   if (urgency === recommendedUrgency(entry)) return { channels: null, digest: null };
   return { channels: urgency === "urgent" ? ["in_app", "push"] : ["in_app"], digest: null };
 }

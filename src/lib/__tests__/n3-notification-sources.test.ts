@@ -247,6 +247,10 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "reservation.checkin_date_changed": { eventKey: "reservation.checkin_date_changed", reservationId: "r", buildingName: "Harbor A", roomLabel: "201", fromDate: "2026-12-15", toDate: "2026-12-16" },
   "cleaning.assignment_changed": { eventKey: "cleaning.assignment_changed", kind: "assigned", workDate: "2026-12-15", buildingName: "Harbor A", roomLabel: "201", roomCount: 2 },
   "cleaning.overdue": { eventKey: "cleaning.overdue", dayKey: "2026-12-15", roomCount: 3, buildingName: "Harbor A", roomLabel: "201" },
+  "cleaning.started": { eventKey: "cleaning.started", sessionId: "s-1", buildingName: "Harbor A", roomLabel: "201", cleaningDate: "2026-12-15" },
+  "cleaning.completed": { eventKey: "cleaning.completed", sessionId: "s-1", buildingName: "Harbor A", roomLabel: "201", cleaningDate: "2026-12-15" },
+  "announcement.published": { eventKey: "announcement.published", announcementId: "a-1", announcementTitle: "Holiday hours" },
+  "board.new_post": { eventKey: "board.new_post", postId: "p-1", postTitle: "Lunch" },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

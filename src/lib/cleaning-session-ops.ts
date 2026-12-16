@@ -8,6 +8,7 @@ import {
 } from "@/lib/cleaning";
 import { signalCleaningAssignChange } from "@/lib/cleaning-assign/live";
 import { logCleaningActivity } from "@/lib/cleaning-activity";
+import { scheduleCleaningProgress } from "@/lib/notifications/sources/activity-feed";
 import { roomRecordDecision, roomWriteErrorKind, sameRoomRecords, sessionRoomKeyOf } from "@/lib/cleaning-assign/room-key";
 import { roomStartBlock, sessionCloseFields, sessionReopenFields } from "@/lib/cleaning-assign/room-rules";
 import { loadAssignDayRooms } from "@/lib/cleaning-assign/rooms";
@@ -187,6 +188,14 @@ export async function startSessionCore(
     targetLabel: roomLabel,
     metadata: { room: roomLabel, date: day, task: taskKey },
   });
+  scheduleCleaningProgress({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    event: "cleaning.started",
+    sessionId: data.id,
+    sessionRoomLabel: roomLabel,
+    cleaningDate: day,
+  });
   return { ok: true, sessionId: data.id, startedAt: data.started_at };
 }
 
@@ -233,6 +242,14 @@ export async function completeSessionCore(
     targetId: activeSession.id,
     targetLabel: activeSession.room_label,
     metadata: { room: activeSession.room_label, date: activeSession.cleaning_date, duration_seconds: durationSeconds, has_note: Boolean(notes) },
+  });
+  scheduleCleaningProgress({
+    organizationId: session.organization.id,
+    actorUserId: session.user.id,
+    event: "cleaning.completed",
+    sessionId: activeSession.id,
+    sessionRoomLabel: activeSession.room_label,
+    cleaningDate: activeSession.cleaning_date,
   });
   return { ok: true, durationSeconds };
 }

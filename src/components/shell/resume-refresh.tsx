@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { hasOpenOverlay } from "@/lib/swipe-back/controller";
 
 /** 이만큼 넘게 나가 있다 돌아오면 새로 고친다. */
@@ -11,21 +11,24 @@ const STALE_MS = 5 * 60_000;
 function isEditing() {
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest('input, textarea, select, [contenteditable="true"]')) return true;
-  if (hasOpenOverlay()) return true;
+  if (hasOpenOverlay() || document.querySelector('[data-photo-draft="true"]')) return true;
   // 포커스는 없어도 글이 든 칸이 있으면(작성 화면을 두고 나갔다 온 경우) 다시 불러오지 않는다 — 다음 복귀 때 다시 본다.
   // React 의 제어 입력칸은 value 속성까지 맞춰 써서 「바뀐 칸」을 가려낼 수 없어, 빈 칸이 아니면 다 쓰는 중으로 본다.
   const typed = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"], input[type="url"]';
   for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(typed)) {
     if (field.value.trim()) return true;
   }
+  for (const editor of document.querySelectorAll<HTMLElement>('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
+    if (editor.textContent?.trim()) return true;
+  }
   return false;
 }
 
-async function deployChanged() {
+async function deployChanged(signal: AbortSignal) {
   const current = process.env.FOLDY_DEPLOY_ID;
   if (!current || current === "dev") return false;
   try {
-    const res = await fetch("/api/build", { cache: "no-store" });
+    const res = await fetch("/api/build", { cache: "no-store", signal });
     if (!res.ok) return false;
     const body = (await res.json()) as { build?: unknown };
     return typeof body.build === "string" && body.build !== current;
@@ -46,27 +49,72 @@ async function deployChanged() {
 export function ResumeRefresh() {
   const router = useRouter();
 
+  const pathname = usePathname();
   useEffect(() => {
-    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
+    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : null;
+    let pending: AbortController | undefined;
+    // 확인을 마치기 전에 다시 숨기면 같은 화면으로 복귀할 때만 재시도한다.
+    let unfinishedHref: string | undefined;
+
+    function cancel() {
+      pending?.abort();
+      pending = undefined;
+    }
+
+    function onHide() {
+      cancel();
+      hiddenAt ??= Date.now();
+    }
 
     async function onVisibility() {
       if (document.visibilityState === "hidden") {
-        hiddenAt = Date.now();
+        onHide();
         return;
       }
-      const away = hiddenAt ? Date.now() - hiddenAt : 0;
-      hiddenAt = 0;
-      if (away < STALE_MS || !navigator.onLine) return;
-      if (!isEditing() && (await deployChanged())) {
-        window.location.reload();
+      if (hiddenAt === null || document.visibilityState !== "visible") return;
+      const away = Date.now() - hiddenAt;
+      hiddenAt = null;
+      const href = window.location.href;
+      const retry = unfinishedHref === href;
+      unfinishedHref = undefined;
+      if ((!retry && away < STALE_MS) || !navigator.onLine) return;
+      if (isEditing()) {
+        router.refresh();
         return;
       }
-      router.refresh();
+
+      unfinishedHref = href;
+      const controller = new AbortController();
+      pending = controller;
+      const { signal } = controller;
+      // 입력 뒤 포커스를 옮기거나 칸을 비워도 이번 복귀에서는 초안을 보호한다.
+      let edited = false;
+      const protect = () => { edited = true; };
+      document.addEventListener("input", protect, { capture: true, signal });
+      document.addEventListener("change", protect, { capture: true, signal });
+
+      function finish(changed: boolean) {
+        if (signal.aborted) return;
+        unfinishedHref = undefined;
+        cancel();
+        if (document.visibilityState !== "visible" || !navigator.onLine || window.location.href !== href) return;
+        if (changed && !edited && !isEditing()) window.location.reload();
+        else router.refresh();
+      }
+
+      const timer = setTimeout(() => finish(false), 5_000);
+      signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+      finish(await deployChanged(signal));
     }
 
     document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [router]);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [router, pathname]);
 
   return null;
 }

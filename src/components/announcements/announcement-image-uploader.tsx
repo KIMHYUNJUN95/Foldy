@@ -62,17 +62,20 @@ export async function compressImageFile(file: File, options: CompressOptions = {
   }
 
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return file;
-  // JPEG 로 바꿀 때 투명한 곳이 검게 나오지 않게 흰 바탕.
-  if (options.type === "image/jpeg") {
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
+  try {
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    // JPEG 로 바꿀 때 투명한 곳이 검게 나오지 않게 흰 바탕.
+    if (options.type === "image/jpeg") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(bitmap, 0, 0, width, height);
+  } finally {
+    bitmap.close();
   }
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
 
   // PNG 는 PNG 유지(투명도 보존), WebP 는 WebP 유지, 나머지는 → JPEG
   const outputType = options.type
@@ -119,31 +122,24 @@ export const AnnouncementImageUploader = forwardRef<
 ) {
   const [items, setItems] = useState<PreviewItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [compressing, setCompressing] = useState(false);
+  const draft = items.length > 0 || compressing ? "true" : undefined;
   const pickInputRef = useRef<HTMLInputElement>(null);
-  // 정리용 effect 에서 쓰도록 현재 항목을 ref 로 추적
+  // 비동기 압축 도중의 선택도 한도에 포함한다. 완료한 URL은 렌더 전에 바로 등록한다.
   const itemsRef = useRef(items);
+  const reserved = useRef(0);
+  const mounted = useRef(true);
 
-  // 매 렌더 뒤 ref 를 최신으로 유지 (렌더 중에 하면 안 됨)
   useEffect(() => {
-    itemsRef.current = items;
-  });
-
-  // 언마운트 시 모든 blob URL 해제
-  useEffect(() => {
+    mounted.current = true;
     return () => {
-      for (const item of itemsRef.current) {
-        URL.revokeObjectURL(item.previewUrl);
-      }
+      mounted.current = false;
+      for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
+      itemsRef.current = [];
     };
   }, []);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      getItems: () => items,
-    }),
-    [items],
-  );
+  useImperativeHandle(ref, () => ({ getItems: () => itemsRef.current }), []);
 
   const handlePickChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -160,7 +156,7 @@ export const AnnouncementImageUploader = forwardRef<
       }
 
       // 검증: 개수 (현재 항목 기준)
-      if (itemsRef.current.length + selected.length > maxImages) {
+      if (itemsRef.current.length + reserved.current + selected.length > maxImages) {
         setError(errorCountExceeded);
         return;
       }
@@ -174,35 +170,43 @@ export const AnnouncementImageUploader = forwardRef<
 
       setError(null);
 
-      const newItems: PreviewItem[] = await Promise.all(
-        selected.map(async (file) => {
-          const compressed = await compressImageFile(file);
-          const previewUrl = URL.createObjectURL(compressed);
-          return {
+      reserved.current += selected.length;
+      setCompressing(true);
+      const newItems: PreviewItem[] = [];
+      try {
+        const files = await Promise.all(selected.map(file => compressImageFile(file)));
+        if (!mounted.current) return;
+        for (const file of files) {
+          newItems.push({
             id: `${Date.now()}-${Math.random()}`,
-            file: compressed,
-            previewUrl,
-          };
-        }),
-      );
-
-      setItems((prev) => [...prev, ...newItems]);
+            file,
+            previewUrl: URL.createObjectURL(file),
+          });
+        }
+        itemsRef.current = [...itemsRef.current, ...newItems];
+        setItems(itemsRef.current);
+      } catch {
+        for (const item of newItems) URL.revokeObjectURL(item.previewUrl);
+        if (mounted.current) setError(errorTypeInvalid);
+      } finally {
+        reserved.current -= selected.length;
+        if (mounted.current && reserved.current === 0) setCompressing(false);
+      }
     },
     [errorTypeInvalid, errorCountExceeded, errorSizeExceeded, maxImages],
   );
 
   const removeItem = useCallback((id: string) => {
-    setItems((prev) => {
-      const item = prev.find((i) => i.id === id);
-      if (item) URL.revokeObjectURL(item.previewUrl);
-      return prev.filter((i) => i.id !== id);
-    });
+    const item = itemsRef.current.find(i => i.id === id);
+    if (item) URL.revokeObjectURL(item.previewUrl);
+    itemsRef.current = itemsRef.current.filter(i => i.id !== id);
+    setItems(itemsRef.current);
     setError(null);
   }, []);
 
   if (variant === "white") {
     return (
-      <div className="ofw-photos">
+      <div className="ofw-photos" data-photo-draft={draft}>
         <span className="ofw-photos__k">
           {imageAttachmentsLabel} <em>· {items.length}/{maxImages}</em>
         </span>
@@ -242,7 +246,7 @@ export const AnnouncementImageUploader = forwardRef<
   }
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2.5" data-photo-draft={draft}>
       <span className="text-xs font-semibold text-muted-foreground">{imageAttachmentsLabel}</span>
 
       {/* 미리보기 & 추가 버튼을 가로 스크롤 행에 배치 */}

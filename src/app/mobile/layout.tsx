@@ -17,15 +17,18 @@ import { hasCurrentIdDocument } from "@/lib/staff-documents/server";
 export default async function MobileLayout({ children }: { children: React.ReactNode }) {
   const session = await getCurrentAppSession();
   // 회사 건물 카탈로그(0-D ②) — 화면이 `useBuildingName()` 등으로 이름 · 순서 · 지도를 읽는다. 빈 회사면 빈 목록.
-  const buildingCatalog = toClientBuildingCatalog(await getSessionBuildingCatalog(session));
+  const [catalog, hasDocument] = await Promise.all([
+    getSessionBuildingCatalog(session),
+    session && hasOrganizationContext(session) && !session.user.identityIncomplete
+      ? hasCurrentIdDocument(session.organization.id, session.user.id).catch(() => true)
+      : true,
+  ]);
+  const buildingCatalog = toClientBuildingCatalog(catalog);
   const dictionary = getDictionary(session?.user.preferredLanguage ?? "ko");
   const tagline = dictionary.mobile.splashTagline;
   const identity = dictionary.onboarding.identity;
   // 이름이 다 찬 조직 멤버인데 신분 서류가 없으면 「카드를 등록해 주세요」(R2, docs/product/41 §3-1). 레이아웃은 새로 불러올 때만 그린다.
-  const needsDocument =
-    session && hasOrganizationContext(session) && !session.user.identityIncomplete
-      ? !(await hasCurrentIdDocument(session.organization.id, session.user.id).catch(() => true))
-      : false;
+  const needsDocument = !hasDocument;
   const idCard = dictionary.idCard;
   return (
     <>

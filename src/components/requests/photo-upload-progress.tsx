@@ -20,6 +20,7 @@ export type PhotoState = "wait" | "up" | "done" | "error";
 
 export function usePhotoUpload(organizationId: string, requestType: RequestImageType) {
   const requestIdRef = useRef<string | null>(null);
+  const active = useRef<string | null>(null);
   const uploaded = useRef(new Map<string, { path: string; url: string }>());
   const [items, setItems] = useState<PreviewItem[]>([]);
   const [states, setStates] = useState<Record<string, PhotoState>>({});
@@ -33,7 +34,10 @@ export function usePhotoUpload(organizationId: string, requestType: RequestImage
   /** 올리기 — 다 올라가면 사진 순서대로 주소, 하나라도 실패하면 null(실패한 사진은 빨간 「다시」). */
   const run = useCallback(
     async (list: PreviewItem[]): Promise<string[] | null> => {
+      // 상태가 화면에 반영되기 전 연속 탭도 막는다. 포기 후에는 새 요청 ID만 유효하다.
+      if (active.current !== null) return null;
       const id = requestId();
+      active.current = id;
       setItems(list);
       setRunning(true);
       setStates(Object.fromEntries(list.map((it) => [it.id, uploaded.current.has(it.id) ? "done" : "wait"])));
@@ -41,20 +45,27 @@ export function usePhotoUpload(organizationId: string, requestType: RequestImage
       let failed = false;
       let next = 0;
       const worker = async () => {
-        while (next < todo.length) {
+        while (active.current === id && next < todo.length) {
           const it = todo[next++];
           setStates((s) => ({ ...s, [it.id]: "up" }));
           try {
             const res = await uploadRequestImageOne({ item: it, organizationId, requestId: id, requestType });
+            if (active.current !== id) {
+              void removeRequestImages([res.path]).catch(() => {});
+              return;
+            }
             uploaded.current.set(it.id, res);
             setStates((s) => ({ ...s, [it.id]: "done" }));
           } catch {
+            if (active.current !== id) return;
             failed = true;
             setStates((s) => ({ ...s, [it.id]: "error" }));
           }
         }
       };
       await Promise.all([worker(), worker()]);
+      if (active.current !== id) return null;
+      active.current = null;
       setRunning(false);
       if (failed) return null;
       return list.map((it) => uploaded.current.get(it.id)!.url);
@@ -67,6 +78,8 @@ export function usePhotoUpload(organizationId: string, requestType: RequestImage
     const paths = [...uploaded.current.values()].map((v) => v.path);
     uploaded.current.clear();
     requestIdRef.current = null;
+    active.current = null;
+    setRunning(false);
     setItems([]);
     setStates({});
     void removeRequestImages(paths).catch(() => {});
@@ -106,8 +119,8 @@ export function PhotoUploadStrip({
               key={it.id}
               type="button"
               className={`pup__t is-${st}`}
-              onClick={st === "error" ? onRetry : undefined}
-              disabled={st !== "error"}
+              onClick={st === "error" && !busy ? onRetry : undefined}
+              disabled={st !== "error" || busy}
               aria-label={st === "error" ? retryLabel : undefined}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- 미리 보기(blob:) */}

@@ -27,6 +27,8 @@ vi.mock("@/lib/session", () => ({
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => service.client }));
 vi.mock("@/lib/ai-handoffs/server", () => ({ openOrMergeHandoff: (...args: unknown[]) => openOrMergeHandoff(...(args as [])) }));
 vi.mock("@/lib/guest-messages/ai-assist-server", () => ({ assistCapReached: vi.fn(async () => false) }));
+// 참고 자료 검색의 질문 임베딩 — 외부 호출 없이 「임베딩 못 씀」(자료 없음)으로.
+vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: vi.fn(async () => null) }));
 
 import { getConversationProvenance, getEvidenceText, pauseConversationAi, resumeConversationAi } from "@/actions/guest-conversation-ai";
 import { hostRunStats, runAiDecision } from "@/lib/ai/decide-server";

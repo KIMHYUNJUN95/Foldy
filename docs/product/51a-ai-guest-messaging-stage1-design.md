@@ -291,7 +291,9 @@
 - 한도: **회사당 20파일 · 500쪽 · 200MB**(요금제마다 다름 — 회사 설정 값), 링크는 개수로만 셈. 파일 형식 **PDF · Word · txt · JPG · PNG**, 파일당 **50쪽 · 20MB**. 서버가 다시 검사한다.
 - **30일 안에 3번 넘게** 근거로 쓰인 대목은 승인 대기 후보가 된다(`knowledge_candidates`, 출처 「참고 자료」) — 승인되면 KB 항목이 되어 자료보다 먼저 쓰인다.
 
-### 10-3. 데이터 (모두 **제안** — 이름 · 모양은 묶음 E 구현 때 database-engineer 가 정함)
+### 10-3. 데이터 (처음엔 제안 — **E0 · E1 · E2 에서 실제로 지음**, 실제 이름 · 모양은 §10-8 · §10-11 · §10-13)
+
+> **2026-12-16 E2 구현(로컬만 · 운영 미적용 · 커밋 전):** `knowledge_sources` · `knowledge_source_chunks` · `knowledge_mask_reports` 는 위 제안 이름 그대로 지었다. 다른 점: `status` 에 `processing` · `failed` 를 더함 · `content_hash` 칸 · `last_error_key` 칸 · 신고 표에 `source_id` · `page` · `note` · `resolved_*` · 후보에 `reference_source_id` · `ai_runs.reference_chunk_ids/hashes`(30일 3번 판정용). 자세히 §10-13.
 
 | 표 · 칸 (제안) | 칸 (핵심만) | 왜 |
 | --- | --- | --- |
@@ -317,7 +319,7 @@
 
 - 지식베이스 항목 직접 쓰기 · 고치기 · 날짜로 끝내기 · 회사 주제 더하기 · 넘긴 일에서 후보 만들기 = `guest_messages.reply`(위 승인과 같은 줄). **항목 지우기 = `guest_messages.manage`(어드민)** — 되돌릴 수 없고 기록을 남기는 길(날짜로 끝내기, 결정 8)이 따로 있어서(E0 구현 판단 · 사용자 확인 대기, §10-8). 판정은 `KB_ACTION_CAPABILITY` 한 표(`src/config/ai-guest-policy.ts`).
 - 매니저는 참고 자료 · 가져오기 · 확장 상태를 **보기만**. 스태프 · 집주인은 못 읽는다. **지원 보기(승인된 운영자)는 KB 표 4개를 읽기만(E0 마이그레이션 `202701010101` 이 읽기 정책에 §9-2a 와 같은 지원 갈래를 더함)** — 쓰기는 서버 액션이 `forbidden`.
-- `knowledge_sources` · `knowledge_mask_reports` · `knowledge_source_dismissals` · `ai_import_job_items`: 읽기 = 멤버 + `guest_messages.view`, 쓰기 = 서버 액션으로만(직접 쓰기 정책 없음). `knowledge_source_chunks`: service_role 전용.
+- `knowledge_sources` · `knowledge_mask_reports` · `knowledge_source_dismissals` · `ai_import_job_items`: 읽기 = 멤버 + `guest_messages.view`, 쓰기 = 서버 액션으로만(직접 쓰기 정책 없음). `knowledge_source_chunks`: service_role 전용. **(E2 구현 2026-12-16 — 그대로 지음 · 지원 보기 갈래 포함, 버킷 `knowledge-sources` 정책은 §10-13)**
 - 확장이 보내는 글은 서버가 회사 · 사람 · `manage` · 확장 켜짐을 확인하고 받는다(꺼진 회사는 거절).
 
 ### 10-5. 짓는 순서 — E 를 셋으로
@@ -527,6 +529,84 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
 - **후보 읽기 모양**: `KbCandidate.importDraft`(`beds24_text` {externalPropertyId, field} · `past_reply` {count ≥ 1, lang, latestAt}) · `differsFromItemId`(`toKbCandidate` · `CANDIDATE_COLUMNS` 에 `differs_from_item_id`).
 - **시험**: `src/components/admin/knowledge-base/__tests__/kb-import-view.test.ts`(버튼 상태 · 결과 말 · 끝난 실행 토스트 · 시작 거부 토스트 · 끝남 판정 · 지켜보기 다음 걸음(끝남 · 기다림 · 죽은 실행 멈춤) · 회사 시간대 시각 · 시간대 없음/잘못됨 「—」 · 시작 칸 날짜 · 합쳐 승인 빼기 · 후보 모양 · 다시 열기 언어별 글).
 
+### 10-13. E2 참고 자료 — DB 계약 (2026-12-16 로컬 구현 · **운영 미적용 · 커밋 전**)
+
+마이그레이션 `supabase/migrations/202701050101_ai_msg_e2_reference_sources.sql` · 역할 시험 `scripts/dev/ai-msg-e2-role-sim.sql`(158개). 서버 코드(읽기 · 가리기 · 임베딩 · 틱 갈래)는 `src/lib/ai/reference-*` · `src/actions/knowledge-reference.ts`.
+
+- **`knowledge_sources`**: `kind`(`file|link`) · `title`(1~200) · 링크 = `url`(https 만 · 2048자 · 사용자정보 `@` 없음, 파일 칸 모두 빈 값) / 파일 = `storage_path`(`<회사 id>/…` 로 시작 · `..` · `//` 금지) · `mime`(pdf · docx · txt · jpg · png) · `pages` · `bytes`, `refresh_mode` 는 `manual` 만. `scope`(`org|building|room`, `knowledge_items` 와 같은 모양 check) · 건물 · 방은 조직 포함 외래 키(cascade). `refresh_mode`(`daily|manual`, 기본 manual) · `status`(`processing|active|warning|stale|failed`, 기본 processing) · `last_ok_at` · `last_tried_at` · `fail_since`(warning · stale 이면 필수) · `last_error_key`(i18n 키 꼴) · `content_hash`(sha256 hex) · `language`(자료 글의 주 언어 — 소문자 2~3자 코드 또는 `other`, 모르면 null · 번역 판단용 ③-F) · `content_changed_at`(다시 읽기가 지난번과 다른 해시를 만든 마지막 시각 → 화면 「내용 바뀜」, 처음 읽기는 null) · `raw_sha256`(받은 원본 바이트 sha256 — 매일 다시 읽을 때 같으면 꺼내기 · Claude 읽기를 건너뜀, 한도 판정 밖). 같은 링크 · 같은 범위는 한 줄(고유 인덱스). **붙여 넣은 글**은 화면이 `.txt` 파일(`text/plain`)로 올린다 — 칸 추가 없음.
+- **`knowledge_source_chunks`**: **service_role 전용**(authenticated 권한 없음). `source_id`(조직 포함 외래 키, cascade) · `ord`(자료 안 순서, `(source_id, ord)` 고유) · `page` · `body`(**가린 본**, 1~8000자) · `content_hash`(hex64 필수) · `embedding vector(1024)` · `embed_model`. 다시 읽기는 서버가 그 자료의 대목을 통째로 바꿔 넣는다.
+- **`knowledge_mask_reports`**: 「가리기가 틀림」. `source_id`(cascade) · `chunk_id`(set null — 다시 읽어도 신고는 남음) · `page` · `reported_by` · `status`(`open|fixed|dismissed`, open 이면 `resolved_at` 없음) · `note`(≤1000) · `resolved_by` · `resolved_at`.
+- **`ai_org_settings` 한도(회사별)**: `reference_max_files` 20 · `reference_max_pages` 500 · `reference_max_bytes` 200MB · `reference_file_max_pages` 50 · `reference_file_max_bytes` 20MB(버킷 한도와 같음, 위로 못 올림) · `reference_auto_send` false(결정 — 참고 자료만 근거면 기본은 초안) · `reference_max_links` 100(1~10000, 링크 개수 — 파일 한도와 따로). 서버 기본값도 같은 수여야 한다.
+- **회사 한도는 DB 가 지킨다(2026-12-16 독립 검사 H3)**: `knowledge_sources` 트리거 `knowledge_sources_limits` 가 넣기 · 회사/종류/쪽/바이트 고치기마다 **회사 잠금**(advisory xact lock) 안에서 다른 줄을 센다 — 파일 수(처리 중 줄 포함) · 회사 바이트 · 파일당 바이트 · 파일당 쪽 · 회사 쪽 · 링크 수. 넘으면 `P0001`, message = 한도 키(`file_too_large|file_too_many_pages|files_full|bytes_full|pages_full|links_full` — 서버 `ReferenceLimitError` 와 같은 이름), detail `ai_reference_limit`. 동시 요청은 잠금으로 차례가 생겨 두 번째가 첫 번째를 보고 판정한다(둘 다 통과 · 둘 다 거절 없음). 늘어나는 값만 보므로 한도를 낮춘 뒤에도 줄이기 · 상태 고치기는 된다. **쪽 예약**: 서버는 꺼낸 쪽 수를 알면 임베딩 전에 `pages` 를 먼저 적는다(update) — 거절되면 돈을 쓰지 않는다. `ai_reference_replace_chunks` 의 최종 쪽도 같은 트리거로 다시 판정(넘으면 전체 취소 · 옛 대목 그대로). 서버의 미리 세기는 빠른 안내용으로 남는다.
+- **실행 항목**: `ai_import_job_items` 에 넣을 때 `source_id` 가 그 회사에 없는(지워진 · 다른 회사) 자료면 트리거가 null 로 바꾼다 — 200개 묶음 넣기가 외래 키 하나로 통째로 실패하지 않게(독립 검사 M4).
+- **하루 정리(독립 검사 M2)**: `ai_reference_sweep_due_organizations(p_limit=5)` → `(organization_id, run_date)` = 파일 자료 줄이나 버킷 파일이 있는 회사 · 회사 시간 06:00 지남 · 오늘(회사 날짜) `knowledge_source_sweeps` 줄 없음(AI 꺼짐 · 매일 링크 없음과 무관). 서버는 `knowledge_source_sweeps (organization_id, run_date)` insert on conflict do nothing 으로 잡고 정리 뒤 `finished_at` · `removed_count`. `beds24_tick_if_needed()` 도 이 대상을 할 일로 본다 — 틱 라우트 갈래는 서버 코드 몫. service_role 만.
+- **7일 판정 한 곳**: AI 가 쓰는 자료 = `status in (active, warning)` 이고 `fail_since` 가 없거나 7일 안(`fail_since > p_now - 7일` — **정확히 7일이면 못 씀**, 서버의 stale 판정도 이 경계에 맞춘다). 이 판정은 `ai_reference_search` 안에만 있다(서버가 따로 세지 않음). 다시 읽는 동안에도 status 는 active/warning 그대로 — processing · failed 는 대목이 아직 없는 자료.
+- **`ai_reference_search(p_organization_id, p_building_id, p_room_id, p_query_embedding, p_limit=8, p_now)`**: 위 자료 + 범위(회사 · 그 건물 · 그 방)의 대목에서 비슷한 순 위 N개(1~50)를 고른 뒤 방 > 건물 > 회사 순으로 돌려준다. 회사 범위 정확 계산(hnsw 는 거르기 뒤 놓침이 있어 쓰지 않음 — 회사당 대목이 적어서). service_role 만 실행.
+- **`ai_reference_replace_chunks(p_organization_id, p_source_id, p_chunks jsonb, p_content_hash, p_pages=null, p_bytes=null, p_language=null, p_now=now())`** → `(chunk_count, content_changed)`: 다시 읽기 성공을 **한 트랜잭션**으로 — 자료 줄 잠금(그 회사 것 아니면 `P0002 reference_source_not_found`) → 그 자료 대목 모두 지우기 → `p_chunks`(`[{ord, page, body, content_hash, embedding, embed_model}]`, 0~2000개, embedding = pgvector 글 · 숫자 배열 · null) 넣기 → 자료 줄 `active` · `fail_since`/`last_error_key` 비움 · `last_ok_at = last_tried_at = p_now` · 해시 · 쪽/바이트/언어(null 이면 그대로) · 해시가 바뀌었으면 `content_changed_at = p_now`. 하나라도 틀리면(칸 수 · 같은 ord · check) 전체 취소 — 옛 대목 그대로. 실패 쪽(warning · fail_since)은 서버가 자료 줄만 고친다. service_role 만.
+- **AI 예산(회사 · 플랫폼 한도)**: 참고 자료를 Claude 로 읽은 비용은 `ai_runs` kind `kb_extract` 로 남고, 한도 판정이 쓰는 두 합(`guest_reply_assist_cost_since_org` · `guest_reply_assist_cost_since`)이 이 줄도 더한다(시험 실행 제외). 읽기 비용도 회사 한도 안에서 센다.
+- **30일 3번(결정 22)**: 답에 쓴 대목은 `ai_runs.reference_chunk_ids` · `reference_chunk_hashes`(각 ≤ 50) 에 남긴다. `ai_reference_usage_counts(p_organization_id, p_since, p_hashes)` 가 해시별로 쓴 실행 수(평가 실행 빼고)를 센다 → 3번이면 후보 `source='reference_frequent'` · `source_ref='ref:'||content_hash`(check) · `reference_source_id` 로 승인 대기에 넣는다(기존 고유 `(org, source, source_ref)` 로 한 번만).
+- **매일 다시 읽기**: `ai_import_jobs.kind` 에 `file` · `link` · `reference_refresh` 추가(`reference_refresh` 는 trigger · run_date 필수, 회사마다 도는 줄 하나 · 그날 시도 번호 고유). `ai_reference_refresh_due_organizations(p_limit)` = E1 과 같은 규칙(AI 켜짐 · daily 링크 있음 · 회사 시간 06:00 뒤 · 15분 하트비트 · 일시 실패 `mask_unavailable|embed_unavailable|stale|start_failed|deferred` 30분 뒤 최대 3번 — `deferred` = 시간이 모자라 못 읽은 링크가 남은 실행). `beds24_tick_if_needed()` 가 이 함수도 본다 — **틱 라우트의 `reference_refresh` 갈래는 서버 코드 몫**. 항목 기록은 `ai_import_job_items.source_kind` 에 `reference_file|reference_link` + `source_id`(set null).
+- **버킷 `knowledge-sources`**(마이그레이션이 만듦, 비공개 · 20MB · mime 5개): 경로 `<회사 id>/<자료 id>/<파일 이름>`(이름은 영문 · 숫자 · `._-` 1~160자 — 서버가 바꿔서 올림). 읽기 = `guest_messages.view` 또는 지원 보기(정책 하나). **사람 올리기 · 지우기 · 고치기 정책 없음** — 올리기는 서버가 한도 · 자료 줄을 먼저 만든 뒤 발급한 서명 올림 주소로만, 지우기는 서버(service_role)만. **자료 줄을 지워도 파일은 남는다**(건물 삭제 cascade 포함) — 서버 액션이 파일도 지운다.
+- 권한 요약은 §10-4 · 문서 05, 표 모양은 문서 04.
+
+### 10-14. E2 서버 — 읽기 · 안전 (2026-12-16 로컬 구현 · 커밋 전)
+
+코드: `src/lib/ai/safe-fetch.ts` · `reference-model.ts`(순수) · `reference-extract.ts` · `providers/document-reader.ts` · `reference-server.ts` · 액션 `src/actions/knowledge-reference.ts`(PC · 모바일 공용). 화면 · 초안 연결 · 30일 3번 후보 작업은 E2-c.
+
+- **링크 안전 읽기(`safeFetch`)**: https 만(계정 · 443 밖 포트 거절) · 이름을 한 번 풀어 **그 IP 로 고정해** 연결(DNS 바꿔치기 막기) · 내부 주소(사설 · 루프백 · 링크 로컬 · CGNAT · 메타데이터 · IPv6 ULA · IPv4 매핑 등) 막기 · 다시 보냄은 3번까지 매번 같은 검사 · 로그인 화면으로 보내거나 비밀번호 칸이 있으면 `login_required` · 형식 html · txt · pdf 만 · 풀린 크기 2MB · 10초. 쿠키 · 인증 머리는 보내지 않는다.
+- **꺼내기(`extractReferenceText`)**: 앞 바이트가 밝힌 형식과 다르면 `type_mismatch`. PDF = `unpdf`(쪽별, 파일당 쪽 한도를 먼저 봄) · docx = `mammoth`(옛 .doc 없음) · txt/HTML = BOM → 밝힌 문자 집합 → UTF-8 → Shift_JIS, HTML 은 스크립트 · 메뉴 · 머리말 · 꼬리말 · 폼 뺌. **그림(JPG · PNG) · 글자 층 없는 PDF(쪽마다 20자 미만)는 Claude 가 옮겨 적음**(`readDocumentWithClaude`, 그림 5MB · PDF 32MB · 2분, `GUEST_AI_FAKE=1` 이면 가짜 글).
+- **저장 전 가리기(결정 2)**: 꺼낸 글은 받자마자 저장소(Vault) 비밀번호 → 건물 정보 칸 값 → 비밀 꼴 문장 순서로 가린다. Vault 가 안 되면 `mask_unavailable` 로 **아무것도 저장하지 않는다**. 대목 · 임베딩 · 이후 사용은 가린 글만.
+- **대목**: 문단 기준 1,200자 상한 · 120자 겹침 · 쪽 번호 유지, 자료당 1,000개 넘으면 `too_much_text`. 내용 해시가 같으면 다시 임베딩하지 않음. 바꿀 땐 RPC `ai_reference_replace_chunks` **한 번**(옛 대목 지우기 + 새 대목 넣기 + 자료 줄 active · 해시 · 쪽 · 바이트 · 언어 · 성공 시각 · 내용이 바뀌었으면 `content_changed_at`)이 한 트랜잭션으로 한다 — 실패하면 옛 대목 그대로, 자료 줄만 실패 상태로. 링크는 쪽 · 바이트를 넘기지 않는다.
+- **상태**: 성공 = active · 실패 기록 지움 / 한 번도 못 읽음 = failed / 읽은 적 있으면 warning + 처음 실패 시각 유지(7일 판정은 SQL). 같은 자료는 2분 안에 겹쳐 읽지 않는다(`last_tried_at` 조건부 잡기).
+- **실행 기록**: 사람이 시작한 읽기(파일 올림 · 링크 추가 · 지금 다시 읽기) = `ai_import_jobs` kind `file|link` · trigger manual + 항목 하나. 매일 = `reference_refresh` · 회사 1곳/틱 · 링크마다 하트비트 · 마감 20초 전이면 남은 링크는 `deferred` 로 적고 실행도 `deferred` 로 끝내 같은 날 30분 뒤 다시(SQL 다시 하기 목록에 `deferred` 포함). 매일 대상은 링크 상한 최대값(10,000)까지 읽는다. 끝에 **저장소 치우기**: 자료 줄 없는 폴더(건물 삭제 cascade 등) · 24시간 넘게 안 올린 파일 줄을 지운다(회사 폴더만 · 한 번에 20개).
+- **틱**: `decideBeds24Tick` 에 `reference_refresh`(가격 작업 · 재조회 · 지식베이스 가져오기 다음). 라우트가 `loadDueReferenceRefreshes` → `runDueReferenceRefreshes`.
+- **검색(`searchReferences`)**: 가린 질문을 query 로 임베딩해 pgvector 글자 꼴(`[..]`)로 `ai_reference_search` 에 넘긴다. 임베딩을 못 쓰면 빈 목록.
+- **액션 · 권한**(`KB_ACTION_CAPABILITY`): 목록 `referenceList` = 보기(지원 보기도) · 넣기/지우기/다시 읽기/「직접만」/가리기 고치기 = 관리 · 「가리기가 틀림」 신고 = 답장. 거부는 `forbidden`(redirect 없음).
+  - 파일 올리기: 서버가 형식(5개) · 크기 · 회사 한도를 보고 자료 줄(processing)을 **먼저** 만든 뒤 서명 올림 주소(경로 `<회사>/<자료>/<서버가 바꾼 이름>`). 올린 뒤 `finalizeReferenceUpload` 가 저장소의 실제 크기 · 형식을 다시 보고(다르면 파일 · 줄 지움) 읽기를 `after()` 로.
+  - 링크: 주소 꼴 · 링크 수(회사 설정 `ai_org_settings.reference_max_links`, 기본 100 · 1~10000) → 줄 → 첫 읽기 `after()`. 같은 링크 · 같은 범위면 `duplicate`.
+  - 지우기: 저장소 파일 → 대목 → 줄(하드 삭제). 파일 지우기가 실패하면 줄을 남긴다.
+  - 가리기 고치기: 고친 글도 다시 가린 뒤 임베딩을 새로 만든다. 자료 내용 해시는 그대로(같은 원문이면 고친 대목 유지, 원문이 바뀌면 새로 꺼냄).
+- **Claude 읽기 비용(E2-c)**: 그림 · 스캔 PDF 를 Claude 로 읽기 전에 회사 AI 한도(`assistCapReached` — 회사 월 한도 + 플랫폼 한도, 읽기 실패 = 막음)를 본다. 다 썼으면 부르지 않고 `budget_exhausted`(자료 줄 오류 — 다시 하기 목록 아님, 다음 매일 읽기 · 「지금 다시 읽기」에). 부른 뒤엔 성공 · 실패 모두 `ai_runs` 한 줄(kind `kb_extract` · 토큰 · `cost_micro_usd`)로 기록. 한도 합계 RPC(`guest_reply_assist_cost_since[_org]`)가 `ai_runs` kind `kb_extract` 도 더한다 — `202701050101` 에서 반영(§10-13).
+- **2026-12-16 독립 검사 고치기(로컬 · 커밋 전)**:
+  - 비용 = **먼저 잡고 나중에 맞춤**: Claude 를 부르기 전에 쪽 수로 어림한 비용을 `ai_runs`(kind `kb_extract`) 한 줄로 먼저 넣고(동시 읽기가 한도를 같이 넘지 않게), 끝나면 실제 토큰 · 비용으로 고친다. 읽기가 던져도 0 으로 맞춘다.
+  - **쪽 수를 먼저 DB 에 쓴다**: 스캔 PDF · 그림은 Claude 를 부르기 전에 자료 줄 `pages` 를 올려 DB 한도 트리거(P0001 · detail `ai_reference_limit`)가 판정하게 한다 — 넘으면 `pages_full` 등 한도 키로 실패, Claude · 임베딩을 부르지 않는다. 대목 바꾸기 RPC · 자료 넣기 · 링크 넣기 · 올림 마무리의 같은 오류도 한도 키로 바꾼다(`referenceLimitKey`). 마무리에서 한도에 걸리면 파일 · 줄을 지운다.
+  - **틱 시간 안에서만 Claude 읽기**: 매일 다시 읽기는 남은 시간이 읽기 상한 + 15초보다 짧으면 부르지 않고 `reader_deferred`(상태를 바꾸지 않음 · 실행 항목 skipped) — 다음 틱에. 사람이 연 읽기(`after()`)는 상한 없이, `/admin/ai-replies` 의 `maxDuration` 300.
+  - **멈춘 읽기 되살리기**: `processing` 인데 `last_tried_at` 이 15분 넘게 지난 자료는 실패 `read_interrupted` 로(읽은 적 있으면 warning), 같이 멈춘 실행 줄(`reference_refresh` · `file` · `link`)을 닫는다.
+  - **하루 정리 = 틱 따로**: `decideBeds24Tick` 의 `reference_sweep`(다시 읽기 다음). `ai_reference_sweep_due_organizations` 로 회사 · 날짜를 받아 `knowledge_source_sweeps` 에 넣기 충돌 무시로 **잡은 곳만** 실행(되살리기 + 버려진 올림 · 고아 파일 정리 → `finished_at` · `removed_count`), 틱당 5곳. 매일 다시 읽기 안의 정리는 뺐다.
+  - 회사 시간대가 없으면 UTC 로 대신하지 않는다 — 실행 기록 줄만 쓰지 않고 읽기는 그대로.
+  - 「지금 다시 읽기」를 마무리 안 된 파일(processing · 읽은 적 없음)에 누르면 올림 마무리로 넘긴다(결과 코드 같음 — 화면의 마무리 다시 하기 계약 그대로).
+  - 「가리기가 틀림」 처리: 대목이 이미 없으면 `not_found`, 신고가 이미 처리됐으면(0줄) `busy` — 신고는 열린 채 두지 않는다.
+  - **2차 검사**: docx 압축 폭탄은 선언된 크기를 믿지 않고 실제로 풀면서(`inflateRawSync` 출력 상한 = 30MB · 압축비 100 중 작은 값) 합을 세어 넘으면 `too_large` — 통과한 원본만 mammoth 에 넘긴다(`zipInflatedTotal`, 22바이트 미만 zip 은 unreadable). 파일 읽기가 실패하면 그 읽기에서 예약한 쪽 수를 되돌린다(첫 읽기 = null · 다시 읽기 = 이전 성공 값).
+  - **원본 해시로 건너뛰기**: 링크 · 파일에서 받은 원본 바이트의 sha256 을 가리기 전에 계산해 `knowledge_sources.raw_sha256` 에 저장(성공 때만). 다음 읽기(매일 · 「지금 다시 읽기」 · 파일 다시 읽기 모두)에 같고, 지난 읽기가 성공(active · 실패 기록 없음)이고 대목이 남아 있으면 꺼내기 · Claude 읽기 · 임베딩 없이 읽음 시각 · 실패 기록만 갱신(「내용 바뀜」 없음). 실패 · 중단 · 첫 읽기는 같아도 다시 읽는다. 비밀 값이 나중에 바뀐 경우의 다시 가리기는 판정 대기 — 지금은 그때도 건너뛴다.
+  - 남은 것: 스캔 PDF 10쪽씩 나눠 읽기(PDF 나누기 의존성 승인 필요) · PDF 글자 꺼내기 시간 상한(같은 스레드라 타이머로 못 끊음 — worker 설계 필요).
+- **시험**: `ai-safe-fetch` · `ai-reference-model`(꺼내기 포함) · `ai-reference-server`(RPC 바꾸기 · 비용 · 한도 포함) · `ai-reference-actions`(권한 표 5역할 × 9액션).
+
+### 10-15. E2-c 판정 · 출처 · 「30일 3번」 (2026-12-16 로컬 구현 · 커밋 전)
+
+코드: `src/lib/ai/decide.ts`(순수 판정) · `decide-server.ts` · `provenance-server.ts` · `provenance-types.ts` · `reference-server.ts`(`proposeFrequentReferenceCandidates`) · `src/components/guest-messages/ai-state-model.ts`(칩 이름).
+
+- **근거 순서**: 승인 KB(주제를 알 때) › 참고 자료 › 넘김. 자료 검색은 **주제를 몰라도** 한다 — 손님 글을 가린 뒤(비밀 값 · 손님 이름) query 임베딩 → `ai_reference_search`(대화의 건물 · 방 범위). 회사 AI 한도를 다 썼으면 검색 · 임베딩을 하지 않는다(질문 임베딩은 지금 KB 검색처럼 따로 돈을 적지 않고 한도 아래에서만). 가리기 · 비밀 읽기 · 임베딩 · 검색 중 하나라도 실패하면 자료 없음(판정은 그대로 이어짐).
+- **비슷함 기준**(`REFERENCE_DECISION_RULES`, `ai_reference_search` 의 1 - 거리): 근거 0.5 이상 · 「자료와 다름」 0.6 이상 · 많아야 3개(비슷한 순).
+- **자료만 근거**(KB 근거 없음 + 0.5 이상 대목): 넘기지 않는다. 이유 `reference_only`(표시) + 회사가 `ai_org_settings.reference_auto_send` 를 켜지 않았으면 `reference_not_auto`(초안). 켰으면 다른 검사가 다 지날 때 자동. 주제를 모르면 정책이 없어 `policy_not_auto` 로 초안. 자료도 없으면 예전대로 `topic_unknown` · `no_evidence` 넘김. 금지 주제 · 주제 끔 · 채널 등 넘김 이유는 자료가 있어도 넘김.
+- **「자료와 다름」 규칙**: 승인 KB 답을 쓰는데 0.6 이상 자료 대목이 있으면 이유 `reference_conflict`(표시만 · 자동을 막지 않음) — **KB 가 이긴다.** 내용을 비교하지는 않는다(모델 없이 틀린 판정을 하지 않게) — 「같은 내용을 자료도 말하니 글이 다를 수 있다, 사람이 확인」 표시. 둘 다 기록.
+- **기록**: `ai_runs.reference_chunk_ids` · `reference_chunk_hashes`(같은 순서, 최대 50) · `kb_evidence` 에 KB 줄(예전 꼴 그대로) 뒤로 자료 줄 `{kind:"reference", id(대목), sourceId, title, page, scope, contentHash}` — 대목 글은 넣지 않는다.
+- **출처 칩**: `EvidenceChip` 에 `kind`(`kb` · `reference`) · `sourceId` · `page`, `MessageProvenance.referenceConflict`. 자료 칩 이름 = 지금 자료 제목(지워졌으면 기록 때 제목 + deleted). 칩 글: `aiState.refChip` 「자료에서 찾음 · {name}」 · `refChipPage` 「… · {page}쪽」 · `referenceConflict` 「자료와 다름」(ko · ja · en).
+- **「30일 3번」 후보**: 지난 30일(시험 실행 제외, `ai_reference_usage_counts`) 근거 · 「자료와 다름」으로 **3번 넘게** 기록된 대목(내용 해시) → `knowledge_candidates` `source=reference_frequent` · `source_ref='ref:'||해시` · `content_hash` · `reference_source_id` · 범위(자료의 건물 · 방) · `draft_body {kind:"reference_passage", answer(저장된 가린 대목, 2,000자), source_title, page, uses}` · 승인 대기. 해시가 한 번 후보가 되면(지운 후보 포함) 다시 만들지 않는다. 대목이 이제 없으면 건너뜀. 판정 기록 직후 그 판정의 해시만 보고(매일 링크 없는 회사도), 매일 읽기 끝에 회사 전체를 다시 본다(한 번에 20개).
+- **한도 합계**: 한도 합계 RPC 2개가 `ai_runs`(kind `kb_extract` · `eval_set_id is null` · `cost_micro_usd > 0` · 기간 안)도 더한다 — `202701050101` 에서 반영(Claude 읽기 비용이 회사 · 플랫폼 한도에 들어감).
+- **시험**: `ai-msg-e2c-decide`(순서 · 초안 · 자동 켬 · 다름 · 주제 없음) · `ai-msg-e2c-server`(검색 · 기록 · 한도 · 실패) · `ai-msg-e2c-provenance`(칩 · 3개 언어) · `ai-msg-e2c-candidates`(기준 · 중복 · 남의 회사).
+
+### 10-16. E2 화면 — 참고 자료 (2026-12-16 로컬 구현 · 커밋 전)
+
+- **자리**: 지식베이스 보기 바꾸기 네 번째 「참고 자료」(새 페이지 아님, `kb-reference.tsx`). 보기를 바꾸면 답 · 후보 패널과 실행 패널이 닫힘. 메시지 근거 칩(자료)에서 `/admin/ai-replies?view=reference&source=<id>` 로 오면 이 보기 + 그 자료 패널이 열림.
+- **위**: 안내 두 줄 · 「자료 넣기」(관리 권한만, 매니저는 자물쇠 + 「보기만」 글). 회사 사용량 = 파일 x/한도 · 쪽 · MB 막대(`role="meter"`, 다 차면 빨강) + 링크는 개수만 + 요금제 안내. 카드 테두리 없음(옅은 회색 바탕).
+- **목록**: 자료(아이콘 칸 · 제목 · 종류·쪽 / 호스트) · 쓰는 곳(회사 전체 / 건물 · 방 이름은 현지화 훅) · 언어(`Intl.DisplayNames`) · 상태(7px 점 + 말: 읽음 · 내용 바뀜 · 읽기 실패 · 읽는 중(돌기) · 근거에서 빠짐) + 「신고 n」 · 마지막 읽음(회사 시간대) · 다시 읽기(링크 매일 06:00 / 직접만, 파일 「—」). 「내용 바뀜」 = `content_changed_at` 7일. 읽는 중이 있으면 4초마다 다시 받음(응답 뒤 다음 요청).
+- **오른쪽 패널(공용 `.panel`)**: 상태 + 설명(읽는 중은 아직 근거 아님 · 실패 며칠째(마지막 성공 뒤 경과 24시간 단위) · 근거에서 빠지기까지 남은 날 · 한 번도 못 읽음 · 빠짐) · 이유(로그인 필요 → 「파일로 올려 주세요」, `budget_exhausted` → 「이번 달 AI 예산 · 저절로 다시 안 함」, `links_full` → 「회사 링크 수 한도」, `read_interrupted` → 「읽다가 멈춤 · 지금 다시 읽기」, `reader_deferred` → 「차례 기다림 · 잠시 뒤 자동으로」, 모르는 키 → 「잠시 뒤 다시」) · 「지금 다시 읽기」 · 「직접만」 스위치(링크) · 자료 정보 · 신고(관리: 「해당 부분 고치기」 → 해당 부분 글 고쳐서 저장 / 「그대로 둠」) · 가린 값(저장된 부분의 `[…]` · `{wifi}` · `{entry_code_room}` 은 ••••, 「가리기가 잘못됐어요」 메모 — 비밀값을 적지 말라는 안내, 1000자) · 읽은 기록(최근 12번, 결과 · 시각 · 매일/직접 · 이유). 아래 「자료 지우기」(가운데 확인 창, 되돌릴 수 없음) · 실패한 링크는 「주소 고치기」 = 지우고 같은 이름 · 쓰는 곳 · 다시 읽기로 넣기 패널을 연다(고치기 액션 없음).
+- **넣기 패널**: 링크 · 파일 · 글 붙여 넣기(세 칸 버튼). 링크 = 주소 + 다시 읽기(매일 / 직접만). 파일 = 버튼(끌어 놓기도 됨) · 5형식 · 파일당 20MB · 50쪽 · 회사 한도를 서버와 같은 순서로 먼저 봄. 사진(JPEG · PNG)은 공용 압축(`compressImageFile`) 뒤 다시 확인. 붙여 넣은 글은 `.txt` 로 같은 서명 올림. 쓰는 곳 = 회사 전체 / 건물 / 방(공용 `AdmDropdown`). 파일 형식은 브라우저가 몰라도(빈 값) 확장자로 정한 형식으로 다시 감싸 올림(storage 가 `contentType` 옵션 대신 파일 type 을 씀). 올리기 실패면 만든 자료 줄을 지워 한도를 돌려줌. 마무리(`finalizeReferenceUpload`)가 통신 실패 · `failed` · `not_uploaded` 면 한 번 다시, 그래도 안 되거나 다른 거절이면 자료 줄을 지움(「읽는 중」 유령 방지), `busy`(이미 읽기 시작)는 그대로 둠. 서버가 다시 거름.
+- **빈 회사**: 유라 + 「링크 넣기 · 파일 고르기 · 글 붙여 넣기」 + 넣어 볼 자료 5개(매뉴얼 · 숙소 웹사이트 등). 매니저는 버튼 없이 안내만.
+- **권한**: 매니저는 보기 + 가리기 신고만(넣기 · 지우기 · 다시 읽기 · 신고 처리 없음). 화면은 서버가 준 `canManage` · `canReport` 만 따름. 상세(읽은 기록 · 가린 대목 · 열린 신고)는 읽기 전용 액션 `getReferenceSourceDetail`(`src/actions/knowledge-reference-detail.ts`, `referenceList` 권한 · 회사 거름).
+- **메시지 근거 칩(자료)**: 칩을 누르면 자료 이름 · 쪽 · 「참고 자료를 근거로 씀」만 — 자료 원문은 직원에게 보이지 않음. PC 메시지 콘솔은 「참고 자료에서 보기」 링크, 모바일은 「관리자 · 매니저만 지식베이스에서 볼 수 있어요」 안내. 「자료와 다름」(`referenceConflict`)은 출처 줄 아래 칩 줄 끝에 주황 점 + 말.
+- **안 한 것**: 바뀐 내용 비교 보기 · 「근거로 쓰임 n번」 칸 · 읽기 단계별 진행 · 「읽기 멈추기」 · 모바일 참고 자료 화면.
+
 ## 11. 묶음 D 서버 계약 (2026-12-15 구현 · 운영 반영 끝 — `4f5d8f4b` · `225934d8`)
 
 화면(① 메시지함 근거 칩 · 출처 표시 · 「AI 켜짐 ▾」)은 아직 없다 — 아래 계약을 ① 시안 구현이 그대로 부른다. 모든 함수는 회사(organization_id) 조건이 필수이고, 빈 회사(설정 · KB · 정책 0줄)에서도 오류 없이 돈다.
@@ -543,8 +623,8 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
 - 서버 실행 `runAiDecision(service, {organizationId, conversationId, guestText, topicKey, lang, model, now, record?, openHandoff?})` (`src/lib/ai/decide-server.ts`): 상황 읽기(대화 · 회사 시간대 · `ai_org_settings` · 건물 · 예약 상태 · 직원/AI 답 60개 · `ai_auto_policies` · 자동 금지 주제 · KB 수 · 사용량 한도 · 플랫폼 스위치) → KB 검색(주제를 알 때만) → 판정 → 넘김이면 **먼저** `openOrMergeHandoff`(§9) → `record` 면 `ai_runs` 한 줄(근거 id · 스냅샷 · 판정 · 이유). outcome = 대기함 열림 `handed_off` · 열기 실패 `failed`(오류는 그대로 던짐) · 넘김인데 안 엶(`openHandoff:false`) `null` · 초안/자동 `to_review`. `ai_runs` 저장이 실패하면: 대기함을 이미 열었으면 던지지 않고 로그만 남기고 넘김 결과를 돌려준다(다시 시도해 대기함 count 가 두 번 오르지 않게) · 열기 오류와 함께 나면 열기 오류를 던진다(기록 오류는 로그) · 넘김이 아니면 던진다. `kind` 는 실행 종류라 늘 `draft` — 판정 결과는 `decision` 칸(`auto_send` 는 G 가 실제로 보낼 때). 결과의 `evidence` 는 근거로 쓴 항목의 id · 주제 · 범위만(KB 원문 없음). **자동 발송은 하지 않는다(묶음 G).**
 - **예약 상태 = 판매 캘린더와 같은 판정(`opsReservationKind`) · 예약 없음은 문의**(2026-12-15 사용자 결정, `decisionBookingStatus`): 대화에 이어진 예약이 없으면 문의(inquiry). 있으면 `opsReservationKind(reservations.status, raw_payload.status)` 결과 그대로 — 취소 · 노쇼 → cancelled, Beds24 문의(inquiry · 5) → inquiry, 요청(request · 3) → request, 그 밖(원본 상태 없음 · 검정 black/4 포함) → confirmed. 판매 캘린더에서 확정으로 보이는 예약은 판정에서도 확정이다(따로 기준을 만들지 않는다). 대화의 `booking_status` 는 판정에 쓰지 않는다. **출입 정보(체크인 방법 · 비밀번호 · 와이파이) 질문은 confirmed 일 때만** 넘김 대상에서 빠지고, 문의 · 요청 · 취소 · 예약 없음은 `access_info_inquiry` 넘김. KB 검색도 confirmed 만 `p_audience = booked`, 나머지 inquiry. 자동 안내의 `autoBookingStatus` 는 그대로.
 - 사람 답 = origin `staff` · `ai_draft` · **null(채널 앱에서 직원이 직접 보낸 답)** — `human_active` 와 연속 자동 수 끊기에 모두 쓴다.
-- **넘김 이유**(하나라도 있으면 handoff): `channel_not_replyable` · `channel_window_closed`(Booking: 체크아웃 7일 · 손님 마지막 말 14일) · `prompt_injection` · `forbidden.<주제>`(민감 · 날짜 따라 다름 · 안전 · 리뷰 협박 · 강한 감정 · 사람 요청 · 봇이냐 질문) · `booking_self_service` · `access_info_inquiry` · `topic_off` · `topic_unknown` · `no_evidence`. 대기함 이유 코드 = no_evidence / forbidden_topic / strong_emotion 등 §9 사전 키 안에서만, 급함 = 안전 · 강한 감정 · 리뷰 협박.
-- **초안 이유**(넘김이 아니면 모음, 0개면 auto): `policy_not_auto` · `topic_never_auto` · `no_model_output` · `model_not_confident` · `model_checks`(검사 7개 중 하나라도 실패) · `airbnb_inquiry_link` · `org_ai_off` · `org_paused` · `conversation_paused` · `human_active`(직원이 N분 안에 답함) · `consecutive_auto_limit` · `budget_exhausted` · `platform_switch_off` · `access_info_too_early`.
+- **넘김 이유**(하나라도 있으면 handoff): `channel_not_replyable` · `channel_window_closed`(Booking: 체크아웃 7일 · 손님 마지막 말 14일) · `prompt_injection` · `forbidden.<주제>`(민감 · 날짜 따라 다름 · 안전 · 리뷰 협박 · 강한 감정 · 사람 요청 · 봇이냐 질문) · `booking_self_service` · `access_info_inquiry` · `topic_off` · `topic_unknown` · `no_evidence`(이 두 개는 **승인 KB 도 쓸 만한 참고 자료도 없을 때만** — 자료 대목이 있으면 `reference_only` 로 초안). 넘김이면 자료 이유(`reference_only` · `reference_conflict`)와 자료 대목은 결과에서 뺀다(넘긴 답에는 자료가 쓰이지 않음). 대기함 이유 코드 = no_evidence / forbidden_topic / strong_emotion 등 §9 사전 키 안에서만, 급함 = 안전 · 강한 감정 · 리뷰 협박.
+- **초안 이유**(넘김이 아니면 모음, 0개면 auto): `policy_not_auto` · `topic_never_auto` · `no_model_output` · `model_not_confident` · `model_checks`(검사 7개 중 하나라도 실패) · `airbnb_inquiry_link` · `org_ai_off` · `org_paused` · `conversation_paused` · `human_active`(직원이 N분 안에 답함) · `consecutive_auto_limit` · `budget_exhausted` · `platform_switch_off` · `access_info_too_early` · `reference_not_auto`(승인 KB 없이 참고 자료만이고 회사 설정 「자료만으로 자동」이 꺼짐). **표시 전용 2개는 auto 를 막지 않음**: `reference_only`(참고 자료만 근거) · `reference_conflict`(승인 KB 와 자료가 함께 맞음 — 「자료와 다름」 표시) — 이 둘만 남으면 auto.
 - 금지 목록 · 채널 기간 · 지시 끼워 넣기 모양은 `src/config/ai-guest-policy.ts` 한 곳. 손님 글은 AI 로 가기 전에 `MaskedText` 로만 간다(묶음 A).
 
 ### 11-3. 근거 · 출처 표시 계약 (`src/lib/ai/provenance-server.ts`)

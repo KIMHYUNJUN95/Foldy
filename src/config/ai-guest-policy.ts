@@ -27,18 +27,41 @@ export function canToggleConversationAi(capabilities: readonly string[], support
  * 지식베이스 화면 액션 권한(51a §2 · §10-4 · 묶음 E0) — 서버 액션 · 화면 버튼 둘 다 이 표만 본다.
  * 답 쓰기 · 고치기 · 날짜로 끝내기 · 승인 · 합쳐 승인 · 거절 · 후보 만들기 · 주제 더하기 = 답장 권한(매니저 · 어드민).
  * 항목 지우기는 어드민만 — 기록을 남기는 길(날짜로 끝내기, 결정 8)이 따로 있고 지우면 되돌릴 수 없다.
+ * 참고 자료(묶음 E2, 결정 19 · 18): 목록 = 보기 · 넣기 · 지우기 · 다시 읽기 · 「직접만」 · 가리기 고치기 = 관리(어드민) ·
+ * 「가리기가 틀림」 신고 = 답장 권한.
  */
-export const KB_ACTION_CAPABILITY: Readonly<Record<"read" | "write" | "delete", Capability>> = {
+export const KB_ACTION_CAPABILITY: Readonly<
+  Record<
+    | "read"
+    | "write"
+    | "delete"
+    | "referenceList"
+    | "referenceAdd"
+    | "referenceDelete"
+    | "referenceRefresh"
+    | "referenceMode"
+    | "referenceMaskReport"
+    | "referenceMaskFix",
+    Capability
+  >
+> = {
   read: "guest_messages.view",
   write: "guest_messages.reply",
   delete: "guest_messages.manage",
+  referenceList: "guest_messages.view",
+  referenceAdd: "guest_messages.manage",
+  referenceDelete: "guest_messages.manage",
+  referenceRefresh: "guest_messages.manage",
+  referenceMode: "guest_messages.manage",
+  referenceMaskReport: "guest_messages.reply",
+  referenceMaskFix: "guest_messages.manage",
 };
 
 export type KbAction = keyof typeof KB_ACTION_CAPABILITY;
 
 /** 지식베이스 액션을 할 수 있나 — 읽기 말고는 지원 보기(읽기 전용) 세션을 막는다. 읽기도 보기 권한은 있어야 한다. */
 export function canDoKbAction(action: KbAction, capabilities: readonly string[], supportMode: unknown): boolean {
-  if (action !== "read" && supportMode) return false;
+  if (action !== "read" && action !== "referenceList" && supportMode) return false;
   if (!capabilities.includes(KB_ACTION_CAPABILITY.read)) return false;
   return capabilities.includes(KB_ACTION_CAPABILITY[action]);
 }

@@ -23,21 +23,42 @@ type Service = SupabaseClient<Database>;
 
 export { MESSAGE_SOURCE_LABELS, sourceLabelOf, type EvidenceChip, type MessageProvenance, type MessageSourceLabel };
 
-function parseSnapshot(value: unknown): KbEvidenceSnapshot[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry) => {
-    if (!entry || typeof entry !== "object") return [];
+type ReferenceSnapshot = { id: string; sourceId: string; title: string; page: number | null; scope: KbEvidenceSnapshot["scope"] };
+type Snapshot = { kb: KbEvidenceSnapshot[]; references: ReferenceSnapshot[] };
+
+function scopeOf(value: unknown): KbEvidenceSnapshot["scope"] {
+  return value === "room" || value === "building" ? value : "org";
+}
+
+/** `ai_runs.kb_evidence` — KB 줄(kind 없음 · 예전 기록)과 자료 줄(`kind: "reference"`, E2-c)이 섞여 있다. */
+function parseSnapshot(value: unknown): Snapshot {
+  const out: Snapshot = { kb: [], references: [] };
+  if (!Array.isArray(value)) return out;
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
     const row = entry as Record<string, unknown>;
-    if (typeof row.id !== "string" || typeof row.topicKey !== "string") return [];
-    const scope = row.scope === "room" || row.scope === "building" ? row.scope : "org";
-    return [{
+    if (typeof row.id !== "string") continue;
+    if (row.kind === "reference") {
+      if (typeof row.sourceId !== "string") continue;
+      out.references.push({
+        id: row.id,
+        sourceId: row.sourceId,
+        title: typeof row.title === "string" ? row.title : "",
+        page: typeof row.page === "number" && Number.isInteger(row.page) && row.page > 0 ? row.page : null,
+        scope: scopeOf(row.scope),
+      });
+      continue;
+    }
+    if (typeof row.topicKey !== "string") continue;
+    out.kb.push({
       id: row.id,
       topicKey: row.topicKey,
-      scope,
+      scope: scopeOf(row.scope),
       buildingId: typeof row.buildingId === "string" ? row.buildingId : null,
       roomId: typeof row.roomId === "string" ? row.roomId : null,
-    }];
-  });
+    });
+  }
+  return out;
 }
 
 export async function loadMessageProvenance(
@@ -55,18 +76,24 @@ export async function loadMessageProvenance(
   if (error) throw new Error(`provenance messages read failed: ${error.code ?? "unknown"}`);
 
   const runIds = [...new Set((messages ?? []).map((row) => row.ai_run_id).filter((id): id is string => Boolean(id)))];
-  const runs = new Map<string, { decision: string | null; snapshot: KbEvidenceSnapshot[] }>();
+  const runs = new Map<string, { decision: string | null; snapshot: Snapshot; conflict: boolean }>();
   if (runIds.length > 0) {
     const { data, error: runError } = await service
       .from("ai_runs")
-      .select("id, decision, kb_evidence")
+      .select("id, decision, decision_reasons, kb_evidence")
       .eq("organization_id", input.organizationId)
       .in("id", runIds);
     if (runError) throw new Error(`provenance runs read failed: ${runError.code ?? "unknown"}`);
-    for (const row of data ?? []) runs.set(row.id, { decision: row.decision, snapshot: parseSnapshot(row.kb_evidence) });
+    for (const row of data ?? []) {
+      runs.set(row.id, {
+        decision: row.decision,
+        snapshot: parseSnapshot(row.kb_evidence),
+        conflict: (row.decision_reasons ?? []).includes("reference_conflict"),
+      });
+    }
   }
 
-  const snapshots = [...runs.values()].flatMap((run) => run.snapshot);
+  const snapshots = [...runs.values()].flatMap((run) => run.snapshot.kb);
   const itemIds = [...new Set(snapshots.map((item) => item.id))];
   const alive = new Set<string>();
   if (itemIds.length > 0) {
@@ -80,6 +107,18 @@ export async function loadMessageProvenance(
     for (const row of data ?? []) alive.add(row.id);
   }
   const names = await loadTopicNames(service, input.organizationId, snapshots.map((item) => item.topicKey), input.locale);
+  // 자료 칩 이름은 지금 제목 — 자료가 지워졌으면 기록 때 제목 + deleted.
+  const sourceIds = [...new Set([...runs.values()].flatMap((run) => run.snapshot.references.map((ref) => ref.sourceId)))];
+  const sourceTitles = new Map<string, string>();
+  if (sourceIds.length > 0) {
+    const { data, error: sourceError } = await service
+      .from("knowledge_sources")
+      .select("id, title")
+      .eq("organization_id", input.organizationId)
+      .in("id", sourceIds);
+    if (sourceError) throw new Error(`provenance sources read failed: ${sourceError.code ?? "unknown"}`);
+    for (const row of data ?? []) sourceTitles.set(row.id, row.title);
+  }
 
   for (const row of messages ?? []) {
     const run = row.ai_run_id ? runs.get(row.ai_run_id) : undefined;
@@ -89,11 +128,29 @@ export async function loadMessageProvenance(
       source: sourceLabelOf(row.origin),
       runId: run ? row.ai_run_id : null,
       decision,
-      evidence: (run?.snapshot ?? []).map((item) => ({
-        ...item,
-        name: names.get(item.topicKey) ?? item.topicKey,
-        deleted: !alive.has(item.id),
-      })),
+      evidence: [
+        ...(run?.snapshot.kb ?? []).map((item): EvidenceChip => ({
+          ...item,
+          kind: "kb",
+          sourceId: null,
+          page: null,
+          name: names.get(item.topicKey) ?? item.topicKey,
+          deleted: !alive.has(item.id),
+        })),
+        ...(run?.snapshot.references ?? []).map((ref): EvidenceChip => ({
+          kind: "reference",
+          id: ref.id,
+          name: sourceTitles.get(ref.sourceId) ?? ref.title,
+          topicKey: "",
+          sourceId: ref.sourceId,
+          page: ref.page,
+          scope: ref.scope,
+          buildingId: null,
+          roomId: null,
+          deleted: !sourceTitles.has(ref.sourceId),
+        })),
+      ],
+      referenceConflict: run?.conflict ?? false,
     });
   }
   return out;

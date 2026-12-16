@@ -53,7 +53,27 @@ export type DecisionReason =
   | "budget_exhausted"
   | "platform_switch_off"
   | "airbnb_inquiry_link"
-  | "access_info_too_early";
+  | "access_info_too_early"
+  // 참고 자료(E2-c, 51a §10-15)
+  | "reference_not_auto"
+  // 표시만(자동을 막지 않음)
+  | "reference_only"
+  | "reference_conflict";
+
+/** 기록 · 화면 표시용 이유 — 자동을 막지 않는다. */
+const INFO_REASONS: ReadonlySet<string> = new Set(["reference_only", "reference_conflict"]);
+
+/**
+ * 참고 자료 근거 규칙(51a §10-15). 비슷함은 `ai_reference_search` 의 코사인 비슷함(1 - 거리).
+ * - 근거로 쓰기: `evidenceMinSimilarity` 이상인 대목만, 위에서 `maxEvidence` 개까지.
+ * - 「자료와 다름」: 승인 KB 답을 쓰는데 `conflictMinSimilarity` 이상인 대목이 있으면 — 같은 내용을 자료도 말한다는 뜻이라
+ *   글이 다를 수 있다. 내용 비교는 하지 않는다(모델 없이 틀린 판정을 하지 않게) — KB 가 이기고 표시만 남긴다.
+ */
+export const REFERENCE_DECISION_RULES = {
+  evidenceMinSimilarity: 0.5,
+  conflictMinSimilarity: 0.6,
+  maxEvidence: 3,
+} as const;
 
 const HANDOFF_REASONS: ReadonlySet<string> = new Set([
   "channel_not_replyable",
@@ -99,6 +119,8 @@ export type DecisionInput = {
     humanActiveMinutes: number;
     maxConsecutiveAuto: number;
     accessInfoDaysBefore: number;
+    /** 참고 자료만 근거일 때도 자동 보내기(`ai_org_settings.reference_auto_send`, 기본 끔). 없으면 끔. */
+    referenceAutoSend?: boolean;
   } | null;
   /** 플랫폼 비상 스위치(켜짐 = 자동 가능). */
   platformAutoOn: boolean;
@@ -124,6 +146,8 @@ export type DecisionInput = {
   /** 회사가 「자동 금지」로 더한 주제(`knowledge_topics_custom.never_auto`). */
   companyNeverAutoTopics: readonly string[];
   evidence: readonly DecisionEvidence[];
+  /** 참고 자료 검색 결과(대목 id · 비슷함) — 검색을 안 했으면 빈 목록. 주제가 없어도 쓴다. */
+  references?: readonly { id: string; similarity: number }[];
   /** 회사의 KB 항목 수(승인 여부 무관) — 0 이면 「KB 를 채워 주세요」. */
   orgKbCount: number;
   /** 모델 초안 결과 — 아직 안 만들었으면 null. */
@@ -137,6 +161,10 @@ export type AiDecision = {
   handoff: { reasonCode: string; severity: HandoffSeverity } | null;
   /** 근거로 쓸 수 있는 KB 항목 id(검사 2 를 지난 것만). */
   evidenceIds: string[];
+  /** 기록할 참고 자료 대목 id — 자료만 근거면 근거 대목, KB 답을 쓰면 「자료와 다름」 대목(KB 가 이김). */
+  referenceIds: string[];
+  /** KB 답을 썼지만 같은 내용의 자료 대목이 있다(「자료와 다름」 표시). */
+  referenceConflict: boolean;
   /** 회사 KB 가 비었다 — 화면이 「KB 를 채워 주세요」를 띄운다. */
   kbEmpty: boolean;
 };
@@ -221,17 +249,35 @@ export function decideAiAction(input: DecisionInput): AiDecision {
 
   if (input.policyMode === "off") reasons.push("topic_off");
 
-  // 검사 2 — 승인 · 기간 · 공개 범위가 맞는 근거. 주제를 모르면 어느 항목도 이 질문의 근거가 아니다(넘김, 51a §11-6).
-  if (!input.topicKey) reasons.push("topic_unknown");
+  // 검사 2 — 승인 · 기간 · 공개 범위가 맞는 근거. 주제를 모르면 어느 KB 항목도 이 질문의 근거가 아니다(51a §11-6).
   const evidenceIds = input.topicKey
     ? input.evidence.filter((item) => evidenceUsable(item, today, conversation.bookingStatus)).map((item) => item.id)
     : [];
-  if (evidenceIds.length === 0) reasons.push("no_evidence");
+  // 순서: 승인 KB › 참고 자료(주제 없이도) › 넘김(51a §10-15).
+  const references = [...(input.references ?? [])].sort((a, b) => b.similarity - a.similarity);
+  const pick = (min: number) =>
+    references.filter((hit) => hit.similarity >= min).slice(0, REFERENCE_DECISION_RULES.maxEvidence).map((hit) => hit.id);
+  let referenceIds: string[] = [];
+  let referenceConflict = false;
+  if (evidenceIds.length > 0) {
+    referenceIds = pick(REFERENCE_DECISION_RULES.conflictMinSimilarity);
+    referenceConflict = referenceIds.length > 0;
+    if (referenceConflict) reasons.push("reference_conflict");
+  } else {
+    referenceIds = pick(REFERENCE_DECISION_RULES.evidenceMinSimilarity);
+    if (referenceIds.length > 0) reasons.push("reference_only");
+    else {
+      if (!input.topicKey) reasons.push("topic_unknown");
+      reasons.push("no_evidence");
+    }
+  }
 
   const handoffReasons = reasons.filter((reason) => HANDOFF_REASONS.has(reason) || reason.startsWith("forbidden."));
   const kbEmpty = input.orgKbCount === 0;
   if (handoffReasons.length > 0) {
-    return { action: "handoff", reasons, handoff: handoffFor(handoffReasons, forbidden), evidenceIds, kbEmpty };
+    // 넘긴 답에는 자료가 쓰이지 않는다 — 자료 대목 · 충돌 표시를 근거로 남기지 않는다(대목 해시 · 자주 쓰인 후보 셈 · 칩).
+    const kept = reasons.filter((reason) => reason !== "reference_only" && reason !== "reference_conflict");
+    return { action: "handoff", reasons: kept, handoff: handoffFor(handoffReasons, forbidden), evidenceIds, referenceIds: [], referenceConflict: false, kbEmpty };
   }
 
   // 여기부터는 초안 이상 — 자동이 막히는 이유만 모은다.
@@ -257,8 +303,10 @@ export function decideAiAction(input: DecisionInput): AiDecision {
     const opensOn = ymdShift(conversation.checkInDate, -(org?.accessInfoDaysBefore ?? 1));
     if (today < opensOn) reasons.push("access_info_too_early");
   }
+  if (evidenceIds.length === 0 && referenceIds.length > 0 && !org?.referenceAutoSend) reasons.push("reference_not_auto");
 
-  return { action: reasons.length === 0 ? "auto" : "draft", reasons, handoff: null, evidenceIds, kbEmpty };
+  const blocking = reasons.filter((reason) => !INFO_REASONS.has(reason));
+  return { action: blocking.length === 0 ? "auto" : "draft", reasons, handoff: null, evidenceIds, referenceIds, referenceConflict, kbEmpty };
 }
 
 

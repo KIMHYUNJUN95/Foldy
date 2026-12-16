@@ -271,7 +271,7 @@ beforeEach(() => {
 
 describe("권한 표(KB_ACTION_CAPABILITY)", () => {
   it("읽기 = 보기 · 쓰기 = 답장 · 지우기 = 관리", () => {
-    expect(KB_ACTION_CAPABILITY).toEqual({ read: "guest_messages.view", write: "guest_messages.reply", delete: "guest_messages.manage" });
+    expect(KB_ACTION_CAPABILITY).toMatchObject({ read: "guest_messages.view", write: "guest_messages.reply", delete: "guest_messages.manage" });
     expect(canDoKbAction("write", MANAGER_CAPS, null)).toBe(true);
     expect(canDoKbAction("delete", MANAGER_CAPS, null)).toBe(false);
     expect(canDoKbAction("read", STAFF_CAPS, null)).toBe(false);

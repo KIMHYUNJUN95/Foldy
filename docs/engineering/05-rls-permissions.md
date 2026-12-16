@@ -3240,3 +3240,25 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 가져온 글은 저장 전 `mask_access_codes`(Vault) + 회사 와이파이 · 출입 번호 바꾸기 + 비밀 문장 지우기. Vault 실패면 저장하지 않는다(대체 가리기로 저장 없음).
 - 회사별 AI 켜기: 판정 함수 · 실행기 모두 `ai_org_settings.enabled = true` 회사만(꺼지면 매일 실행 대상 아님 · 「지금 가져오기」 `ai_disabled`). 하루 매일 실행 상한 3번은 DB(`attempt` check + 고유 인덱스)가 보장.
 - 시험: `scripts/dev/ai-msg-e1-role-sim.sql` 45개(어드민 · 매니저 · 지원 운영자 읽기 · 스태프 · 알바 0줄 · 다른 회사 0줄 · 해시 표 못 읽음 · 사람 쓰기 거부 · 고유 인덱스 · 시도 번호 상한 · skipped 결과 · 조직 외래 키 · 판정 함수 권한 · 06:00 전후 · 오늘 줄 · 도는 줄 · AI 꺼진 회사 · 일시 실패 30분 전/후 · 시도 3번 · 다시 못 하는 실패 · start_failed 다시 · 하트비트 멈춤 · 수동 성공/일시 실패 · Beds24 없는 회사).
+
+## 2026-12-16 AI 손님 메시지 묶음 E2 — 참고 자료 (`202701050101`, 로컬만 · 운영 미적용 · 커밋 전)
+
+- 새 표 3개(`knowledge_sources` · `knowledge_source_chunks` · `knowledge_mask_reports`): RLS 켬 · `revoke all from public, anon, authenticated, service_role` 뒤 service_role 에 `select, insert, update, delete`(truncate 없음). 사람 쓰기 정책 없음 — 쓰기는 서버 액션의 service_role + 세션 회사.
+- 읽기: `knowledge_sources` · `knowledge_mask_reports` = authenticated SELECT + 「<표>: viewers can read」(`has_capability(org, auth.uid(), 'guest_messages.view') or organization_id = any(platform_access_organization_ids())`) + 「org selected: <표>」 RESTRICTIVE. **`knowledge_source_chunks` 는 사람이 못 읽는다**(authenticated 권한 · 정책 없음 — 임베딩 표와 같음). 가린 대목은 상세 액션(`getReferenceSourceDetail`, `src/actions/knowledge-reference-detail.ts`)으로 보기 권한자(`referenceList` — 지원 보기 포함)에게 **최대 20개**만 서버가 회사 조건으로 골라 준다(이미 가린 글 · 읽기 전용).
+- 모든 새 외래 키는 조직 포함 복합 키(다른 회사 건물 · 방 · 자료 · 대목에 못 붙음).
+- 함수 5개(`ai_reference_search` · `ai_reference_usage_counts` · `ai_reference_refresh_due_organizations` · `ai_reference_replace_chunks` · `ai_reference_sweep_due_organizations`) = service_role 만(authenticated · anon · public 실행 회수). `ai_reference_replace_chunks` 는 자료가 첫 인자 회사 것인지 잠금으로 확인하고 아니면 거절(P0002). `ai_reference_refresh_due_organizations` · `ai_reference_sweep_due_organizations`(버킷 `storage.objects` 를 읽음) 만 security definer(`search_path ''`), 나머지는 호출자 권한.
+- 트리거 함수 2개(`knowledge_sources_enforce_limits` · `ai_import_job_items_drop_missing_source`) = 실행 권한 public · anon · authenticated 회수(트리거로만 돈다). **회사 한도는 DB 가 지킨다** — `knowledge_sources` 넣기 · 회사/종류/쪽/바이트 고치기마다 회사 advisory xact lock 안에서 파일 수 · 회사 쪽 · 회사 바이트 · 파일당 쪽/바이트 · 링크 수를 세고 넘으면 P0001(51a §10-13). 서버의 미리 세기는 안내용일 뿐 동시 요청은 이 트리거가 차례로 판정.
+- 새 표 `knowledge_source_sweeps`(하루 정리 잡기): RLS 켬 · 정책 없음 · service_role 만 select/insert/update/delete.
+- 버킷 `knowledge-sources` storage 정책 — **사람(authenticated) 정책은 읽기 하나뿐**(2026-12-16 독립 검사 반영):
+
+  | 동작 | 정책 | 누가 |
+  | --- | --- | --- |
+  | 읽기(SELECT) | 「knowledge sources: viewers can read」 | 경로 첫 칸 회사의 `guest_messages.view` 또는 지원 보기 운영자. uuid 가 아닌 경로는 오류 없이 거부 |
+  | 올리기(INSERT) | **없음** | 서버가 회사 한도 · 자료 줄을 먼저 만든 뒤 발급한 서명 올림 주소(`createSignedUploadUrl`, 경로 하나)로만 |
+  | 지우기(DELETE) | **없음** | service_role(서버)만 |
+  | 고치기(UPDATE) | **없음** | 덮어쓰기 없음 |
+
+  예전 판의 「managers can upload」 · 「managers can delete」 는 마이그레이션이 이름으로 `drop policy if exists` 한다. 읽기 정책의 범위는 사용자 판정 대기(지금은 그대로).
+- 액션 권한(서버 코드 몫, 51a §10-4): 보기 = view · 「가리기가 틀림」 신고 = reply · 자료 추가/삭제 · 다시 읽기 · 한도 = manage.
+- AI 예산 합 함수 2개(`guest_reply_assist_cost_since_org` · `guest_reply_assist_cost_since`)는 본문만 바뀜(문서 읽기 비용 `kb_extract` 더함) — 호출자 권한 · `search_path ''` · service_role 만 그대로.
+- 시험: `scripts/dev/ai-msg-e2-role-sim.sql` 158개(원본 해시 칸, 회사 한도 — 파일 수 · 처리 중 줄 · 바이트 · 파일당 쪽 · 쪽 예약 순서 · replace_chunks 최종 쪽 · 링크 수 · 설정 줄 없는 회사 기본값 · 거절 코드, 실행 항목 — 지워진 · 다른 회사 자료 null, 정리 대상 — 파일만 · 버킷만 · 오늘 잡음 · 틱, 사람은 어드민도 버킷 직접 올리기 · 지우기 거절 · service_role 은 지움, 예산 합 — kb_extract 셈 · 시험 실행 · 다른 회사 제외 포함, 대목 바꾸기 RPC — 다른 회사 거절 · 권한 · 전체 취소 · 상한 포함, 어드민 · 매니저 · 지원 운영자 읽기 · 스태프 · 알바 · anon 0줄 · 다른 회사 0줄 · 대목 표 못 읽음 · 사람 쓰기 거부 · 버킷 올리기/읽기/지우기/고치기 역할별 · 잘못된 경로 · check · cascade · 함수 권한 · 검색 순서 · 7일 판정 · 사용 수 · 판정 함수).

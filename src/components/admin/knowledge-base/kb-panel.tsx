@@ -626,7 +626,7 @@ function CellPanel({
 }
 
 /** 가운데 확인 창 — 공용 `.modal` 모양. 첫 초점은 맨 앞(취소) 버튼 — Enter 한 번에 되돌리기 어려운 일이 일어나지 않게. */
-function KbConfirm({
+export function KbConfirm({
   title,
   body,
   actions,

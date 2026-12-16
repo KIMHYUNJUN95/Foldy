@@ -960,7 +960,8 @@ export type Database = {
           organization_id: string
           outcome: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred"
           reason_key: string | null
-          source_kind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations"
+          source_id: string | null
+          source_kind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations" | "reference_file" | "reference_link"
         }
         Insert: {
           alt_key?: string | null
@@ -976,7 +977,8 @@ export type Database = {
           organization_id: string
           outcome: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred"
           reason_key?: string | null
-          source_kind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations"
+          source_id?: string | null
+          source_kind: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations" | "reference_file" | "reference_link"
         }
         Update: {
           alt_key?: string | null
@@ -992,7 +994,8 @@ export type Database = {
           organization_id?: string
           outcome?: "imported" | "matches_kb" | "dismissed_before" | "skipped" | "failed" | "deferred"
           reason_key?: string | null
-          source_kind?: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations"
+          source_id?: string | null
+          source_kind?: "beds24_property_texts" | "beds24_airbnb_listing" | "past_conversations" | "reference_file" | "reference_link"
         }
         Relationships: []
       }
@@ -1015,7 +1018,7 @@ export type Database = {
           finished_at: string | null
           id: string
           imported_count: number
-          kind: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import"
+          kind: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import" | "file" | "link" | "reference_refresh"
           organization_id: string
           range_from: string | null
           range_to: string | null
@@ -1040,7 +1043,7 @@ export type Database = {
           finished_at?: string | null
           id?: string
           imported_count?: number
-          kind: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import"
+          kind: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import" | "file" | "link" | "reference_refresh"
           organization_id: string
           range_from?: string | null
           range_to?: string | null
@@ -1065,7 +1068,7 @@ export type Database = {
           finished_at?: string | null
           id?: string
           imported_count?: number
-          kind?: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import"
+          kind?: "questionnaire" | "beds24_property" | "past_conversations" | "beds24_import" | "file" | "link" | "reference_refresh"
           organization_id?: string
           range_from?: string | null
           range_to?: string | null
@@ -1114,6 +1117,13 @@ export type Database = {
           organization_id: string
           paused_at: string | null
           paused_by: string | null
+          reference_auto_send: boolean
+          reference_file_max_bytes: number
+          reference_file_max_pages: number
+          reference_max_bytes: number
+          reference_max_files: number
+          reference_max_links: number
+          reference_max_pages: number
           retention_days: number
           schedule: Json
           signature: Json
@@ -1138,6 +1148,13 @@ export type Database = {
           organization_id: string
           paused_at?: string | null
           paused_by?: string | null
+          reference_auto_send?: boolean
+          reference_file_max_bytes?: number
+          reference_file_max_pages?: number
+          reference_max_bytes?: number
+          reference_max_files?: number
+          reference_max_links?: number
+          reference_max_pages?: number
           retention_days?: number
           schedule?: Json
           signature?: Json
@@ -1162,6 +1179,13 @@ export type Database = {
           organization_id?: string
           paused_at?: string | null
           paused_by?: string | null
+          reference_auto_send?: boolean
+          reference_file_max_bytes?: number
+          reference_file_max_pages?: number
+          reference_max_bytes?: number
+          reference_max_files?: number
+          reference_max_links?: number
+          reference_max_pages?: number
           retention_days?: number
           schedule?: Json
           signature?: Json
@@ -1193,6 +1217,8 @@ export type Database = {
           product: "guest_message" | "pricing" | "checkin"
           prompt_hash: string | null
           prompt_version: string | null
+          reference_chunk_hashes: string[]
+          reference_chunk_ids: string[]
           provider: string | null
         }
         Insert: {
@@ -1217,6 +1243,8 @@ export type Database = {
           product?: "guest_message" | "pricing" | "checkin"
           prompt_hash?: string | null
           prompt_version?: string | null
+          reference_chunk_hashes?: string[]
+          reference_chunk_ids?: string[]
           provider?: string | null
         }
         Update: {
@@ -1241,6 +1269,8 @@ export type Database = {
           product?: "guest_message" | "pricing" | "checkin"
           prompt_hash?: string | null
           prompt_version?: string | null
+          reference_chunk_hashes?: string[]
+          reference_chunk_ids?: string[]
           provider?: string | null
         }
         Relationships: []
@@ -6051,8 +6081,9 @@ export type Database = {
           id: string
           item_id: string | null
           organization_id: string
+          reference_source_id: string | null
           room_id: string | null
-          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import"
+          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import" | "reference_frequent"
           source_ref: string | null
           status: "pending" | "approved" | "dismissed"
           topic_key: string | null
@@ -6070,8 +6101,9 @@ export type Database = {
           id?: string
           item_id?: string | null
           organization_id: string
+          reference_source_id?: string | null
           room_id?: string | null
-          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import"
+          source: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import" | "reference_frequent"
           source_ref?: string | null
           status?: "pending" | "approved" | "dismissed"
           topic_key?: string | null
@@ -6089,8 +6121,9 @@ export type Database = {
           id?: string
           item_id?: string | null
           organization_id?: string
+          reference_source_id?: string | null
           room_id?: string | null
-          source?: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import"
+          source?: "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import" | "reference_frequent"
           source_ref?: string | null
           status?: "pending" | "approved" | "dismissed"
           topic_key?: string | null
@@ -6209,6 +6242,90 @@ export type Database = {
         }
         Relationships: []
       }
+      knowledge_mask_reports: {
+        Row: {
+          chunk_id: string | null
+          created_at: string
+          id: string
+          note: string | null
+          organization_id: string
+          page: number | null
+          reported_by: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+          source_id: string
+          status: "open" | "fixed" | "dismissed"
+          updated_at: string
+        }
+        Insert: {
+          chunk_id?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          organization_id: string
+          page?: number | null
+          reported_by?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          source_id: string
+          status?: "open" | "fixed" | "dismissed"
+          updated_at?: string
+        }
+        Update: {
+          chunk_id?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          organization_id?: string
+          page?: number | null
+          reported_by?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          source_id?: string
+          status?: "open" | "fixed" | "dismissed"
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      knowledge_source_chunks: {
+        Row: {
+          body: string
+          content_hash: string
+          created_at: string
+          embed_model: string | null
+          embedding: string | null
+          id: string
+          ord: number
+          organization_id: string
+          page: number | null
+          source_id: string
+        }
+        Insert: {
+          body: string
+          content_hash: string
+          created_at?: string
+          embed_model?: string | null
+          embedding?: string | null
+          id?: string
+          ord: number
+          organization_id: string
+          page?: number | null
+          source_id: string
+        }
+        Update: {
+          body?: string
+          content_hash?: string
+          created_at?: string
+          embed_model?: string | null
+          embedding?: string | null
+          id?: string
+          ord?: number
+          organization_id?: string
+          page?: number | null
+          source_id?: string
+        }
+        Relationships: []
+      }
       knowledge_source_dismissals: {
         Row: {
           content_hash: string
@@ -6233,6 +6350,122 @@ export type Database = {
           id?: string
           item_id?: string
           organization_id?: string
+        }
+        Relationships: []
+      }
+      knowledge_source_sweeps: {
+        Row: {
+          finished_at: string | null
+          organization_id: string
+          removed_count: number | null
+          run_date: string
+          started_at: string
+        }
+        Insert: {
+          finished_at?: string | null
+          organization_id: string
+          removed_count?: number | null
+          run_date: string
+          started_at?: string
+        }
+        Update: {
+          finished_at?: string | null
+          organization_id?: string
+          removed_count?: number | null
+          run_date?: string
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_source_sweeps_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_sources: {
+        Row: {
+          building_id: string | null
+          bytes: number | null
+          content_changed_at: string | null
+          content_hash: string | null
+          created_at: string
+          created_by: string | null
+          fail_since: string | null
+          id: string
+          kind: "file" | "link"
+          language: string | null
+          last_error_key: string | null
+          last_ok_at: string | null
+          last_tried_at: string | null
+          mime: string | null
+          organization_id: string
+          pages: number | null
+          raw_sha256: string | null
+          refresh_mode: "daily" | "manual"
+          room_id: string | null
+          scope: "org" | "building" | "room"
+          status: "processing" | "active" | "warning" | "stale" | "failed"
+          storage_path: string | null
+          title: string
+          updated_at: string
+          url: string | null
+        }
+        Insert: {
+          building_id?: string | null
+          bytes?: number | null
+          content_changed_at?: string | null
+          content_hash?: string | null
+          created_at?: string
+          created_by?: string | null
+          fail_since?: string | null
+          id?: string
+          kind: "file" | "link"
+          language?: string | null
+          last_error_key?: string | null
+          last_ok_at?: string | null
+          last_tried_at?: string | null
+          mime?: string | null
+          organization_id: string
+          pages?: number | null
+          raw_sha256?: string | null
+          refresh_mode?: "daily" | "manual"
+          room_id?: string | null
+          scope?: "org" | "building" | "room"
+          status?: "processing" | "active" | "warning" | "stale" | "failed"
+          storage_path?: string | null
+          title: string
+          updated_at?: string
+          url?: string | null
+        }
+        Update: {
+          building_id?: string | null
+          bytes?: number | null
+          content_changed_at?: string | null
+          content_hash?: string | null
+          created_at?: string
+          created_by?: string | null
+          fail_since?: string | null
+          id?: string
+          kind?: "file" | "link"
+          language?: string | null
+          last_error_key?: string | null
+          last_ok_at?: string | null
+          last_tried_at?: string | null
+          mime?: string | null
+          organization_id?: string
+          pages?: number | null
+          raw_sha256?: string | null
+          refresh_mode?: "daily" | "manual"
+          room_id?: string | null
+          scope?: "org" | "building" | "room"
+          status?: "processing" | "active" | "warning" | "stale" | "failed"
+          storage_path?: string | null
+          title?: string
+          updated_at?: string
+          url?: string | null
         }
         Relationships: []
       }
@@ -10925,6 +11158,52 @@ export type Database = {
       ai_org_set_paused: {
         Args: { p_organization_id: string; p_paused: boolean }
         Returns: string | null
+      }
+      ai_reference_refresh_due_organizations: {
+        Args: { p_limit?: number }
+        Returns: { organization_id: string; run_date: string; timezone: string }[]
+      }
+      ai_reference_replace_chunks: {
+        Args: {
+          p_bytes?: number
+          p_chunks: Json
+          p_content_hash: string
+          p_language?: string
+          p_now?: string
+          p_organization_id: string
+          p_pages?: number
+          p_source_id: string
+        }
+        Returns: { chunk_count: number; content_changed: boolean }[]
+      }
+      ai_reference_search: {
+        Args: {
+          p_building_id?: string
+          p_limit?: number
+          p_now?: string
+          p_organization_id: string
+          p_query_embedding?: string
+          p_room_id?: string
+        }
+        Returns: {
+          body: string
+          chunk_id: string
+          content_hash: string
+          kind: "file" | "link"
+          page: number | null
+          scope: "org" | "building" | "room"
+          similarity: number
+          source_id: string
+          title: string
+        }[]
+      }
+      ai_reference_sweep_due_organizations: {
+        Args: { p_limit?: number }
+        Returns: { organization_id: string; run_date: string }[]
+      }
+      ai_reference_usage_counts: {
+        Args: { p_hashes?: string[]; p_organization_id: string; p_since: string }
+        Returns: { content_hash: string; last_used_at: string; uses: number }[]
       }
       announcement_target_employment_from_roles: {
         Args: { p_roles: Database["public"]["Enums"]["organization_role"][] }

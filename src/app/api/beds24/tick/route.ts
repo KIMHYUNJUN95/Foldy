@@ -11,6 +11,15 @@ import {
 } from "@/lib/beds24/tick-plan";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { KB_IMPORTS_PER_TICK, defaultKbImportDeps, loadDueKbImports, runDueKbImports } from "@/lib/ai/kb-import-server";
+import {
+  REFERENCE_REFRESHES_PER_TICK,
+  REFERENCE_SWEEPS_PER_TICK,
+  defaultReferenceDeps,
+  loadDueReferenceRefreshes,
+  loadDueReferenceSweeps,
+  runDueReferenceRefreshes,
+  runDueReferenceSweeps,
+} from "@/lib/ai/reference-server";
 import { safeEqualSecret } from "@/lib/api-secret";
 
 /**
@@ -80,7 +89,7 @@ async function handle(request: NextRequest) {
 
   const startedAt = Date.now();
   try {
-    const [plan, deferredResult, kbDue] = await Promise.all([
+    const [plan, deferredResult, kbDue, referenceDue, sweepDue] = await Promise.all([
       // 회사 고르기 DB 오류는 「지금 못 봄」 — 500 대신 503 으로 끝내고 다음 틱(1분 뒤)이 다시 본다(마지막 수정 작은 1).
       planPriceJobOrganizations(scopedPriceJobDeps(supabase)).catch((error: unknown) => {
         console.error("[beds24/tick] price job plan failed", { message: error instanceof Error ? error.message : "unknown" });
@@ -93,6 +102,8 @@ async function handle(request: NextRequest) {
         .order("requested_at", { ascending: true })
         .limit(MAX_REFRESHES_PER_RUN),
       loadDueKbImports(supabase, KB_IMPORTS_PER_TICK),
+      loadDueReferenceRefreshes(supabase, REFERENCE_REFRESHES_PER_TICK),
+      loadDueReferenceSweeps(supabase, REFERENCE_SWEEPS_PER_TICK),
     ]);
     if (!plan) return NextResponse.json({ action: "unavailable", ok: false }, { status: 503 });
     if (deferredResult.error) {
@@ -102,9 +113,11 @@ async function handle(request: NextRequest) {
 
     const action = decideBeds24Tick({
       // 남은 가격 작업 회사가 모두 그 연결 쿨다운이고 다른 할 일이 없을 때만 「쿨다운」.
-      cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0 && kbDue.length === 0,
+      cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0 && kbDue.length === 0 && referenceDue.length === 0 && sweepDue.length === 0,
       deferredRefreshes: deferredRows.length,
       kbImportsDue: kbDue.length,
+      referenceRefreshesDue: referenceDue.length,
+      referenceSweepsDue: sweepDue.length,
       pendingPriceJobs: plan.ready.length > 0,
     });
 
@@ -134,6 +147,16 @@ async function handle(request: NextRequest) {
     if (action === "kb_import") {
       const imports = await runDueKbImports(defaultKbImportDeps(supabase), kbDue, startedAt + MAX_RUNTIME_MS);
       return NextResponse.json({ action, ok: true, imports: imports.length });
+    }
+
+    if (action === "reference_refresh") {
+      const refreshes = await runDueReferenceRefreshes(defaultReferenceDeps(supabase), referenceDue, startedAt + MAX_RUNTIME_MS);
+      return NextResponse.json({ action, ok: true, refreshes: refreshes.length });
+    }
+
+    if (action === "reference_sweep") {
+      const sweeps = await runDueReferenceSweeps(supabase, sweepDue, startedAt + MAX_RUNTIME_MS);
+      return NextResponse.json({ action, ok: true, sweeps: sweeps.length });
     }
 
     return NextResponse.json({

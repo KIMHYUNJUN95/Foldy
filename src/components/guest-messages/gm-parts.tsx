@@ -784,6 +784,7 @@ function HostMessage({
       <SourceChipsRow
         line={sourceLine}
         copy={copy.aiState}
+        referenceConflict={provenance?.referenceConflict ?? false}
         onOpenChip={
           onOpenEvidence
             ? (chip) => onOpenEvidence({ chip, sentTexts: [message.body, message.bodyTranslated ?? ""] })

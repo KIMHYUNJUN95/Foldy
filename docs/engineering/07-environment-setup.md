@@ -854,6 +854,7 @@ it builds the report deterministically from the day's completed tasks with a loc
 - `GUEST_AI_MONTHLY_CAP_USD` — 한 달(도쿄) 초안 비용 상한, 기본 30(비어 있으면 기본값, `0` 이면 초안 끔). 모든 조직 합. **2026-12-02 PMS 0-A-1: 이 값은 플랫폼 전체 한도이자 회사 한도의 기본값** — 회사 칸 `organization_settings.guest_ai_monthly_cap_micro_usd` 가 있으면 그 회사는 그 값(플랫폼 한도보다 클 수 없음), 둘 다 검사.
 - `GUEST_AI_FAKE=1` — 로컬 시험용. 외부 호출 없이 가짜 숫자 · 고정 초안. `VERCEL_ENV=production` · `NODE_ENV=production` 에서는 무시.
 - 백필 `scripts/dev/guest-reply-pairs-backfill.ts` 는 `.env` 를 읽지 않는다 — 환경 변수를 직접 넘기고, 로컬 주소가 아니면 `--allow-remote` 없이 멈춘다.
+- **참고 자료(51a §10-14, 2026-12-16)**: 새 키 없음 — 그림 · 스캔 PDF 옮겨 적기는 `ANTHROPIC_API_KEY`, 대목 임베딩은 `VOYAGE_API_KEY` 를 같이 쓴다. 의존성 `unpdf`(PDF 글자) · `mammoth`(docx 글자)는 **서버 전용**(`reference-extract.ts` 가 `server-only` 안에서 동적 import). 링크 읽기는 밖으로 https 연결을 연다(내부 주소 막음).
 
 ### Slack single-channel delivery
 
@@ -1788,6 +1789,17 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
   표가 없으면 미들웨어는 막지 않는다(fail-open).
 - **면제 주소를 더해야 할 때:** 새 크론 route(vercel.json · pg_cron) · 외부 웹훅을 만들면 `src/lib/service-pause/core.ts` `EXEMPT_EXACT` 에도 넣는다.
   `src/lib/__tests__/service-pause-core.test.ts` 가 vercel.json · 마이그레이션의 `'/api/…'` 주소가 모두 면제인지 본다.
+
+### AI 참고 자료(파일 · 링크) — `202701050101_ai_msg_e2_reference_sources.sql` (2026-12-16, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+설명 51a §10-13 · 표 04 · 권한 05. 새 환경변수 없음. **버킷 `knowledge-sources` 는 마이그레이션이 만든다**(대시보드에서 따로 만들지 않음).
+
+- **로컬 적용:** `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202701050101_ai_msg_e2_reference_sources.sql`(두 번 돌려도 같음). 시험: `docker exec -i supabase_db_local-sb psql -U postgres -At < scripts/dev/ai-msg-e2-role-sim.sql` → `TOTAL|158 pass|0 fail`(E0 50 · E1 45 도 다시 돌려 0 fail).
+- **운영 적용 전 확인(읽기만):** ① E1 `202701040101` 이 있음 — `select to_regclass('public.ai_import_job_items');` 가 null 이 아님 ② `select to_regclass('public.knowledge_sources');` 가 null(처음) ③ `select extversion from pg_extension where extname = 'vector';` 이 있음.
+- **적용 뒤 확인:** `select to_regclass('public.knowledge_sources'), to_regclass('public.knowledge_source_chunks'), to_regclass('public.knowledge_mask_reports');` 모두 있음 / `select id, public, file_size_limit from storage.buckets where id = 'knowledge-sources';` = false · 20971520 / `select has_function_privilege('authenticated', 'public.ai_reference_refresh_due_organizations(integer)', 'execute');` = false / `select has_function_privilege('authenticated', 'public.ai_reference_replace_chunks(uuid, uuid, jsonb, text, integer, bigint, text, timestamptz)', 'execute');` = false / `select column_default from information_schema.columns where table_name = 'ai_org_settings' and column_name = 'reference_max_links';` = 100 / `select policyname from pg_policies where tablename = 'objects' and policyname like 'knowledge sources%';` = 「viewers can read」 하나뿐 / `select tgname from pg_trigger where tgname in ('knowledge_sources_limits', 'ai_import_job_items_missing_source');` 2줄 / `select has_function_privilege('authenticated', 'public.ai_reference_sweep_due_organizations(integer)', 'execute');` = false / `select to_regclass('public.knowledge_source_sweeps');` 있음 / `select public.beds24_tick_if_needed();` 이 오류 없이 답함.
+- **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202701050101', 'ai_msg_e2_reference_sources') on conflict do nothing;`
+- **순서:** 마이그레이션 먼저 → 그다음 앱 푸시. 마이그레이션만 먼저면 daily 링크 · 파일 자료 · 버킷 파일이 없어 다시 읽기 · 정리 대상이 없다(틱은 그대로).
+- **되돌리기(앞으로만, 새 마이그레이션):** 예산 합 함수 2개를 `202612020008` · `202611180005` 본문으로 · 트리거 2개 · 트리거 함수 2개 drop · 새 표 4개(정리 표 포함) · 함수 5개 drop · 새 칸 drop · check 를 E1 목록으로 · 버킷 비우고 지우기 · `beds24_tick_if_needed` 를 `202701040101` 본문으로.
 
 ### AI 지식베이스 Beds24 가져오기 — `202701040101_ai_msg_e1_beds24_import.sql` (2026-12-15, **로컬만 적용 · 운영 미적용 · 커밋 전**)
 

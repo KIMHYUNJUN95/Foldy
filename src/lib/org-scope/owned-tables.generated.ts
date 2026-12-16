@@ -104,7 +104,11 @@ export const ORG_OWNED_TABLES = [
   "knowledge_candidates", // public
   "knowledge_item_texts", // public
   "knowledge_items", // public
+  "knowledge_mask_reports", // public
+  "knowledge_source_chunks", // public
   "knowledge_source_dismissals", // public
+  "knowledge_source_sweeps", // public
+  "knowledge_sources", // public
   "knowledge_topics_custom", // public
   "linen_items", // public
   "linen_return_records", // public

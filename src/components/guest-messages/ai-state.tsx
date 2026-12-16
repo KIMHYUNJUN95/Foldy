@@ -353,17 +353,79 @@ export function SourceChipsRow({
   line,
   copy,
   onOpenChip,
+  referenceConflict = false,
 }: {
   line: SourceLine;
   copy: AiCopy;
   onOpenChip?: (chip: EvidenceChip) => void;
+  /** 승인 KB 답을 썼지만 참고 자료가 다르게 말함 — 칩 줄 끝에 「자료와 다름」(KB 가 이김, 51a E2-c). */
+  referenceConflict?: boolean;
 }) {
-  if ((line.kind !== "ai_auto" && line.kind !== "ai_draft") || line.chips.length === 0) return null;
-  return <EvidenceChips chips={line.chips} copy={copy} onOpen={onOpenChip} />;
+  if (line.kind !== "ai_auto" && line.kind !== "ai_draft") return null;
+  if (line.chips.length === 0 && !referenceConflict) return null;
+  return (
+    <span className="gm-evrow">
+      <EvidenceChips chips={line.chips} copy={copy} onOpen={onOpenChip} />
+      {referenceConflict ? (
+        <span className="gm-evconflict" title={copy.referenceConflictHint}>
+          {copy.referenceConflict}
+          <span className="sr-only">{` — ${copy.referenceConflictHint}`}</span>
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
-/** 근거 글 하나 — 쓰인 부분은 옅은 보라(결정 1). PC 오른쪽 칸 · 모바일 시트 공용. */
-export function EvidenceView({ open, copy }: { open: EvidenceOpen; copy: AiCopy }) {
+/**
+ * 근거 칸 — PC 오른쪽 칸 · 모바일 시트 공용. KB 칩은 항목 글(쓰인 부분 옅은 보라, 결정 1),
+ * 참고 자료 칩은 자료 이름 · 쪽만 — 대목 원문은 직원에게 보이지 않고 지식베이스 › 참고 자료(관리자 · 매니저)에서 본다.
+ */
+export function EvidenceView({
+  open,
+  copy,
+  referenceHref,
+}: {
+  open: EvidenceOpen;
+  copy: AiCopy;
+  /** PC 만 — 자료 칩에서 지식베이스 참고 자료 보기로 가는 주소. 없으면 안내 글만. */
+  referenceHref?: (sourceId: string) => string;
+}) {
+  if (open.chip.kind === "reference") return <ReferenceEvidenceView open={open} copy={copy} referenceHref={referenceHref} />;
+  return <KbEvidenceView open={open} copy={copy} />;
+}
+
+function ReferenceEvidenceView({
+  open,
+  copy,
+  referenceHref,
+}: {
+  open: EvidenceOpen;
+  copy: AiCopy;
+  referenceHref?: (sourceId: string) => string;
+}) {
+  const { chip } = open;
+  return (
+    <div className="gm-ev">
+      <span className="gm-panel__kicker">
+        {copy.evidenceTitle} · {copy.scope[chip.scope]}
+      </span>
+      <h2 className="gm-panel__title">{evidenceChipLabel(chip, copy)}</h2>
+      {chip.deleted ? <p className="gm-ev__note">{copy.evidenceDeleted}</p> : null}
+      <p className="gm-ev__note">{copy.refEvidenceNote}</p>
+      {referenceHref && chip.sourceId && !chip.deleted ? (
+        <p className="gm-ev__note">
+          <a className="gm-link" href={referenceHref(chip.sourceId)}>
+            {copy.refEvidenceOpen}
+          </a>
+        </p>
+      ) : (
+        <p className="gm-ev__note">{copy.refEvidenceLocked}</p>
+      )}
+    </div>
+  );
+}
+
+function KbEvidenceView({ open, copy }: { open: EvidenceOpen; copy: AiCopy }) {
   const [state, setState] = useState<{ id: string; item: KbEvidenceText | null; failed: boolean } | null>(null);
   const id = open.chip.id;
 

@@ -8,6 +8,8 @@ import "server-only";
  * - 자동 발송은 하지 않는다(묶음 G) — `auto` 판정도 기록은 `to_review` 로 남는다. `kind` 는 실행 종류(초안 판정 = draft)라
  *   판정 결과는 `decision` 칸이 나타낸다(`auto_send` 는 G 가 실제로 보낼 때).
  * - 손님 글 원문은 판정 정규식에만 쓰고 모델에 보내지 않는다. 모델에는 `MaskedText` 만(초안 쪽 책임).
+ * - 근거 순서(E2-c, 51a §10-15): 승인 KB › 참고 자료(주제를 몰라도 검색 — 가린 손님 글의 임베딩) › 넘김.
+ *   자료 검색은 회사 AI 한도가 남았을 때만(질문 임베딩도 같은 한도 아래). 검색 실패는 자료 없음으로.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -29,6 +31,9 @@ import {
   type KbEvidenceSnapshot,
   type KbHit,
 } from "@/lib/ai/kb-search";
+import { loadKbSecrets } from "@/lib/ai/kb-server";
+import { maskForModel, type MaskedText } from "@/lib/ai/mask";
+import { proposeFrequentReferenceCandidates, searchReferences, type ReferenceHit } from "@/lib/ai/reference-server";
 import { hasAnthropicKey } from "@/lib/guest-messages/ai-config";
 import { assistCapReached } from "@/lib/guest-messages/ai-assist-server";
 import { envAllowsSend } from "@/lib/org-settings-model";
@@ -45,8 +50,9 @@ export class AiDecisionTargetError extends Error {
   }
 }
 
-export type DecisionContext = Omit<DecisionInput, "guestText" | "topicKey" | "model" | "policyMode" | "evidence"> & {
+export type DecisionContext = Omit<DecisionInput, "guestText" | "topicKey" | "model" | "policyMode" | "evidence" | "references"> & {
   buildingId: string | null;
+  guestName: string | null;
   roomId: string | null;
   audience: "booked" | "inquiry";
   policyRows: AutoPolicyRow[];
@@ -86,7 +92,7 @@ export async function loadDecisionContext(
   const { organizationId, conversationId, now } = input;
   const { data: conversation, error } = await service
     .from("guest_conversations")
-    .select("id, channel, check_in_date, check_out_date, ai_paused_until, last_guest_at, property_id, room_id, reservation_id")
+    .select("id, channel, check_in_date, check_out_date, ai_paused_until, last_guest_at, property_id, room_id, reservation_id, guest_name")
     .eq("organization_id", organizationId)
     .eq("id", conversationId)
     .maybeSingle();
@@ -97,7 +103,7 @@ export async function loadDecisionContext(
     service.from("organizations").select("timezone").eq("id", organizationId).maybeSingle(),
     service
       .from("ai_org_settings")
-      .select("enabled, paused_at, human_active_minutes, max_consecutive_auto, access_info_days_before")
+      .select("enabled, paused_at, human_active_minutes, max_consecutive_auto, access_info_days_before, reference_auto_send")
       .eq("organization_id", organizationId)
       .maybeSingle(),
     conversation.property_id
@@ -145,6 +151,7 @@ export async function loadDecisionContext(
           humanActiveMinutes: row.human_active_minutes,
           maxConsecutiveAuto: row.max_consecutive_auto,
           accessInfoDaysBefore: row.access_info_days_before,
+          referenceAutoSend: row.reference_auto_send === true,
         }
       : null,
     platformAutoOn: hasAnthropicKey() && envAllowsSend(process.env.GUEST_MESSAGES_SEND_ENABLED, true),
@@ -163,6 +170,7 @@ export async function loadDecisionContext(
     orgKbCount: kbCount,
     buildingId: (property.data as { building_id: string | null } | null)?.building_id ?? null,
     roomId: conversation.room_id,
+    guestName: conversation.guest_name,
     audience: bookingStatus === "confirmed" ? "booked" : "inquiry",
     policyRows: (policies.data ?? []) as AutoPolicyRow[],
   };
@@ -183,10 +191,53 @@ export type RunAiDecisionInput = {
   openHandoff?: boolean;
 };
 
+/** 참고 자료 근거의 기록 꼴(`ai_runs.kb_evidence` 안, KB 줄과 함께) — 칩 「자료에서 찾음 · 이름 · N쪽」. 대목 글은 넣지 않는다. */
+export type ReferenceEvidenceSnapshot = {
+  kind: "reference";
+  id: string;
+  sourceId: string;
+  title: string;
+  page: number | null;
+  scope: ReferenceHit["scope"];
+  contentHash: string;
+};
+
+/** `ai_runs.reference_chunk_ids` · `_hashes` 상한(판정은 최대 `REFERENCE_DECISION_RULES.maxEvidence` 개). */
+const MAX_REFERENCE_RECORD = 50;
+
+/** 가린 손님 글로 자료 검색 — 가리기 · 비밀 읽기 · 임베딩 · 검색 중 하나라도 실패하면 자료 없음(판정은 KB · 넘김으로). */
+async function referenceHitsFor(
+  service: Service,
+  context: DecisionContext,
+  input: { organizationId: string; guestText: string; now: Date },
+): Promise<ReferenceHit[]> {
+  if (!context.budgetLeft || !input.guestText.trim()) return [];
+  try {
+    const secrets = await loadKbSecrets(service, input.organizationId);
+    const query: MaskedText = maskForModel(input.guestText, {
+      source: "guest",
+      secrets: [...secrets.wifi, ...secrets.entry],
+      names: context.guestName ? [context.guestName] : [],
+    });
+    return await searchReferences(service, {
+      organizationId: input.organizationId,
+      buildingId: context.buildingId,
+      roomId: context.roomId,
+      query,
+      now: input.now,
+    });
+  } catch (error) {
+    console.error("[ai-decide] reference search skipped", { message: error instanceof Error ? error.message : "unknown" });
+    return [];
+  }
+}
+
 export type RunAiDecisionResult = {
   decision: AiDecision;
   /** 판정이 근거로 쓴 항목만 — id · 주제 · 범위(원문은 돌려주지 않는다). */
   evidence: KbEvidenceSnapshot[];
+  /** 기록한 참고 자료 대목(근거 또는 「자료와 다름」) — 제목 · 쪽만, 글은 없음. */
+  references: ReferenceEvidenceSnapshot[];
   handoff: { id: string; created: boolean; count: number } | null;
 };
 
@@ -205,6 +256,7 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
         now,
       })
     : [];
+  const referenceHits = await referenceHitsFor(service, context, { organizationId: input.organizationId, guestText: input.guestText, now });
   const decision = decideAiAction({
     ...context,
     guestText: input.guestText,
@@ -222,9 +274,19 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
       validFrom: hit.validFrom,
       validUntil: hit.validUntil,
     })),
+    references: referenceHits.map((hit) => ({ id: hit.chunkId, similarity: hit.similarity })),
   });
 
   const evidence = evidenceSnapshot(hits, decision.evidenceIds);
+  const byChunk = new Map(referenceHits.map((hit) => [hit.chunkId, hit]));
+  const references: ReferenceEvidenceSnapshot[] = decision.referenceIds
+    .slice(0, MAX_REFERENCE_RECORD)
+    .flatMap((id) => {
+      const hit = byChunk.get(id);
+      return hit
+        ? [{ kind: "reference" as const, id: hit.chunkId, sourceId: hit.sourceId, title: hit.title, page: hit.page, scope: hit.scope, contentHash: hit.contentHash }]
+        : [];
+    });
 
   // 넘김을 먼저 연다 — 기록의 outcome 이 실제로 일어난 일과 맞게(열기 실패 = failed 로 남기고 오류를 그대로 던짐).
   let handoff: RunAiDecisionResult["handoff"] = null;
@@ -258,7 +320,9 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
       conversation_id: input.conversationId,
       message_id: input.record.messageId ?? null,
       kb_item_ids: decision.evidenceIds,
-      kb_evidence: evidence,
+      kb_evidence: [...evidence, ...references],
+      reference_chunk_ids: references.map((ref) => ref.id),
+      reference_chunk_hashes: references.map((ref) => ref.contentHash),
       decision: decision.action,
       decision_reasons: decision.reasons,
       confidence: input.record.confidence ?? null,
@@ -269,9 +333,17 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
       // 대기함이 이미 열렸거나(다시 시도하면 count 가 또 오름) 열기 오류가 먼저면 기록 실패는 로그만 — 넘김 결과 · 열기 오류가 우선.
       if (handoff || handoffError) console.error("[ai-decide] run record failed", { code: error.code ?? "unknown" });
       else throw new Error(`ai run record failed: ${error.code ?? "unknown"}`);
+    } else if (references.length > 0) {
+      // 「30일 3번」 후보 — 이 판정의 대목만. 실패해도 판정은 그대로(매일 읽기가 다시 본다).
+      await proposeFrequentReferenceCandidates(service, input.organizationId, now, references.map((ref) => ref.contentHash)).catch(
+        (candidateError: unknown) => {
+          console.error("[ai-decide] reference candidates skipped", { message: candidateError instanceof Error ? candidateError.message : "unknown" });
+          return 0;
+        },
+      );
     }
   }
   if (handoffError) throw handoffError;
 
-  return { decision, evidence, handoff };
+  return { decision, evidence, references, handoff };
 }

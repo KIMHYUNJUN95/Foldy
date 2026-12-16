@@ -597,7 +597,12 @@ export function MessagesConsole({
         </aside>
       ) : thread && openEvidence ? (
         <aside className="gm-console__panel gm-console__panel--evidence" aria-label={copy.aiState.evidenceTitle}>
-          <EvidenceView key={openEvidence.chip.id} open={openEvidence} copy={copy.aiState} />
+          <EvidenceView
+            key={openEvidence.chip.id}
+            open={openEvidence}
+            copy={copy.aiState}
+            referenceHref={(sourceId) => `/admin/ai-replies?view=reference&source=${encodeURIComponent(sourceId)}`}
+          />
           <button type="button" className="gm-btn gm-ev__close" onClick={() => setEvidence(null)}>
             {copy.aiState.evidenceClose}
           </button>

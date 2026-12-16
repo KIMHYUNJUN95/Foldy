@@ -85,9 +85,15 @@ export function highlightUsed(body: string, sentTexts: ReadonlyArray<string | nu
  * 서버는 회사 이름이 없으면 키를 그대로 넣어 보낸다(`loadTopicNames`) — 이름이 키와 같으면 회사 이름이 없는 것.
  */
 export function evidenceChipLabel(
-  chip: Pick<EvidenceChip, "name" | "topicKey">,
-  copy: { topics: Readonly<Record<string, string>>; topicFallback: string },
+  chip: Pick<EvidenceChip, "name" | "topicKey"> & Partial<Pick<EvidenceChip, "kind" | "page">>,
+  copy: { topics: Readonly<Record<string, string>>; topicFallback: string; refChip?: string; refChipPage?: string },
 ): string {
+  // 참고 자료 대목(E2-c) — 「자료에서 찾음 · 제목 · N쪽」. 제목이 비면 「참고 자료」.
+  if (chip.kind === "reference") {
+    const name = chip.name.trim() || copy.topicFallback;
+    const template = chip.page != null ? copy.refChipPage : copy.refChip;
+    return template ? template.replace("{page}", String(chip.page)).replace("{name}", name) : name;
+  }
   const custom = chip.name.trim();
   if (custom && custom !== chip.topicKey) return custom;
   return (Object.hasOwn(copy.topics, chip.topicKey) ? copy.topics[chip.topicKey] : null) || copy.topicFallback;

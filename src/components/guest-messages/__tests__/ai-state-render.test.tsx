@@ -15,7 +15,7 @@ import type { EvidenceChip } from "@/lib/ai/provenance-types";
 import { getDictionary, type Locale } from "@/lib/i18n";
 
 const copy = getDictionary("ko").guestMessages.aiState;
-const chip = (id: string, name: string, deleted = false): EvidenceChip => ({ id, name, topicKey: id, scope: "org", buildingId: null, roomId: null, deleted });
+const chip = (id: string, name: string, deleted = false): EvidenceChip => ({ kind: "kb", sourceId: null, page: null, id, name, topicKey: id, scope: "org", buildingId: null, roomId: null, deleted });
 
 function aiOf(view: Partial<ConversationAiView> | null): ConversationAi {
   const full: ConversationAiView | null = view

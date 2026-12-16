@@ -18,6 +18,7 @@ import type { Dictionary, Locale } from "@/lib/i18n";
 import { KbImportView, KbJobPanel, useKbImportWatch, type KbImportNotice } from "./kb-import";
 import { kbImportDay, knownKey } from "./kb-import-view";
 import { KbPanel, type KbPanelTarget, type KbSharedLabels } from "./kb-panel";
+import { KbReferenceView } from "./kb-reference";
 import {
   KB_UNDO_MS,
   canMergeCandidates,
@@ -49,6 +50,8 @@ type LoadState = "ready" | "loading" | "error";
  * 「되돌리기」 동안 서버에 보내지 않고 기다리는 승인 · 버리기(서버에 되돌리기 액션이 없다 — 토스트가 사라지면 보낸다).
  * `token` = 그 토스트의 버튼 객체 — 지금 보이는 토스트가 이 일의 것인지 가린다.
  */
+type KbView = "table" | "queue" | "import" | "reference";
+
 type DeferredOp = { ids: string[]; token: AdminToastAction; run: () => Promise<void> };
 
 export function KbConsole({
@@ -60,6 +63,7 @@ export function KbConsole({
   supportMode,
   shared,
   timeZone,
+  initialReferenceId = null,
 }: {
   copy: KbCopy;
   topicNames: Readonly<Record<string, string>>;
@@ -70,11 +74,13 @@ export function KbConsole({
   initialCandidates: KbCandidate[];
   supportMode: boolean;
   shared: KbSharedLabels;
+  /** 메시지 근거 칩(참고 자료)에서 왔을 때 — 참고 자료 보기를 열고 그 자료 패널을 띄운다. */
+  initialReferenceId?: string | null;
 }) {
   const [grid, setGrid] = useState<KbGrid | null>(initialGrid);
   const [candidates, setCandidates] = useState<KbCandidate[]>(initialCandidates);
   const [load, setLoad] = useState<LoadState>(initialGrid ? "ready" : "error");
-  const [view, setView] = useState<"table" | "queue" | "import">("table");
+  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : "table");
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");
@@ -274,8 +280,10 @@ export function KbConsole({
     else showToast(notice.message, false, ADMIN_TOAST_ERROR_MS);
   };
   // 보기를 바꾸면 실행 패널은 닫는다(다른 보기 위에 남지 않게).
-  const switchView = (next: "table" | "queue" | "import") => {
+  const switchView = (next: KbView) => {
     setJobPanel(null);
+    // 참고 자료 보기는 자기 패널을 쓴다 — 답 · 후보 패널이 위에 남지 않게.
+    if (next === "reference") setPanelState(null);
     setView(next);
   };
   // 직접 실행 지켜보기는 콘솔이 들고 있다 — 다른 보기로 가도 끝나면 토스트 · 다시 받기.
@@ -322,9 +330,21 @@ export function KbConsole({
         <button type="button" className="kb-view" aria-pressed={view === "import"} onClick={() => switchView("import")}>
           {copy.viewImport}
         </button>
+        <button type="button" className="kb-view" aria-pressed={view === "reference"} onClick={() => switchView("reference")}>
+          {copy.ref.view}
+        </button>
       </div>
 
-      {view === "import" ? (
+      {view === "reference" ? (
+        <KbReferenceView
+          copy={copy}
+          locale={locale}
+          timeZone={timeZone}
+          buildings={grid?.buildings ?? []}
+          focusSourceId={initialReferenceId}
+          onToast={(message, tone) => (tone === "error" ? showToast(message, false, ADMIN_TOAST_ERROR_MS) : showToast(message))}
+        />
+      ) : view === "import" ? (
         <KbImportView
           copy={copy}
           locale={locale}

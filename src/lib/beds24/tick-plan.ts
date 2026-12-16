@@ -24,15 +24,21 @@ export type Beds24TickInput = {
   deferredRefreshes: number;
   /** 오늘 06:00(회사 시간대)이 지나고 아직 지식베이스 매일 가져오기를 안 한 회사 수(51a §10-11). 기본 0. */
   kbImportsDue?: number;
+  /** 오늘 06:00(회사 시간대)이 지나고 아직 참고 자료 링크 매일 다시 읽기를 안 한 회사 수(51a §10-13). 기본 0. */
+  referenceRefreshesDue?: number;
+  /** 오늘(회사 날짜) 아직 참고 자료 정리(버려진 올리기 · 남은 파일 · 멈춘 읽기)를 안 한 회사 수 — 매일 링크가 없는 회사도 포함. 기본 0. */
+  referenceSweepsDue?: number;
 };
 
-export type Beds24TickAction = "cooldown" | "run_price_jobs" | "refresh_deferred" | "kb_import" | "idle";
+export type Beds24TickAction = "cooldown" | "run_price_jobs" | "refresh_deferred" | "kb_import" | "reference_refresh" | "reference_sweep" | "idle";
 
-/** 지식베이스 매일 가져오기는 가장 뒤 — 하루 한 번이라 가격 작업 · 재조회가 없는 틱에 돈다. */
+/** 지식베이스 매일 가져오기 · 참고 자료 링크 다시 읽기 · 참고 자료 정리는 가장 뒤 — 하루 한 번이라 가격 작업 · 재조회가 없는 틱에 돈다(한 틱에 하나). */
 export function decideBeds24Tick(input: Beds24TickInput): Beds24TickAction {
   if (input.cooldownActive) return "cooldown";
   if (input.pendingPriceJobs) return "run_price_jobs";
   if (input.deferredRefreshes > 0) return "refresh_deferred";
   if ((input.kbImportsDue ?? 0) > 0) return "kb_import";
+  if ((input.referenceRefreshesDue ?? 0) > 0) return "reference_refresh";
+  if ((input.referenceSweepsDue ?? 0) > 0) return "reference_sweep";
   return "idle";
 }

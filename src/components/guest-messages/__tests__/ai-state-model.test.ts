@@ -7,13 +7,14 @@ import { TIER_CAPABILITIES } from "@/config/capabilities";
 import { humanActiveOf, pickEvidenceText } from "@/lib/ai/conversation-ai-view";
 import type { EvidenceChip, MessageProvenance } from "@/lib/ai/provenance-types";
 
-const chip: EvidenceChip = { id: "kb-1", name: "체크인 시간", topicKey: "checkin_time", scope: "org", buildingId: null, roomId: null, deleted: false };
+const chip: EvidenceChip = { kind: "kb", sourceId: null, page: null, id: "kb-1", name: "체크인 시간", topicKey: "checkin_time", scope: "org", buildingId: null, roomId: null, deleted: false };
 const prov = (source: MessageProvenance["source"], evidence: EvidenceChip[] = []): MessageProvenance => ({
   messageId: "m1",
   source,
   runId: null,
   decision: null,
   evidence,
+  referenceConflict: false,
 });
 
 describe("출처 줄(51 §6-2a 결정 2)", () => {

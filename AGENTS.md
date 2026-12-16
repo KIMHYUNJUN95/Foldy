@@ -1,307 +1,36 @@
-# AGENTS.md
-
-## Purpose
-
-This file defines project-specific rules for Codex and other AI coding agents working on Foldy.
-
-Foldy is not a generic Next.js demo. It is an operations product for accommodation teams. UI changes, permission changes, workflow changes, and data-model changes can create real operational risk. Keep docs and code aligned at all times.
-
-## Highest Priority Rules
-
-1. Reply to the user in Korean by default.
-2. Read the relevant Markdown docs before changing code.
-3. If behavior, UI, permissions, routes, statuses, or data shape changes, update the related docs in the same work cycle.
-4. `docs/` is part of the source of truth. If docs and code disagree, identify which side is correct and update the other side.
-5. After code changes, run `npm run lint` and `npm run build` unless blocked.
-6. Do not silently change the tech stack, role model, deletion policy, multilingual strategy, or PWA-first direction.
-7. A task is not complete until both code and the matching Markdown docs are updated together in the same completion cycle.
-8. For any feature addition, modification, or behavior change, always update the matching Markdown documentation in the same work cycle to keep docs and implementation aligned. This is mandatory and must never be skipped.
-
-## Read These First
-
-Before making changes, read in this order:
-
-1. `README.md`
-2. `docs/planning/01-decision-log.md`
-3. `docs/planning/04-project-workflow.md`
-4. `docs/planning/05-ai-collaboration-rules.md`
-5. `docs/planning/06-current-status.md`
-6. `docs/engineering/07-environment-setup.md`
-7. Relevant files under `docs/product`, `docs/engineering`, and `docs/design`
-
-## Project Snapshot
-
-- Product: Foldy
-- Domain: accommodation and hotel operations
-- Users: field staff, part-time staff, office/admin staff
-- Languages: Korean, Japanese, English from the start
-- Direction: mobile PWA plus admin web in one product
-
-## Current Stack
-
-- Next.js 16 App Router
-- React 19
-- TypeScript
-- Tailwind CSS v4
-- Supabase Auth / Postgres / Storage / RLS
-- Beds24 integration
-
-Primary commands:
-
-```bash
-npm run dev
-npm run lint
-npm run build
-npm run cleaning:normalize-room-labels
-```
-
-## Important Directories
-
-- `src/app`: routes, server actions, API routes
-- `src/components`: shared UI and domain components
-- `src/lib`: i18n, session, Supabase, Beds24, domain helpers
-- `src/config`: roles, navigation, routes
-- `src/types/database.ts`: generated or maintained DB types
-- `supabase/migrations`: database migrations
-- `docs`: planning, product, design, engineering source of truth
-- `scripts/dev`: local maintenance and backfill scripts
-
-## Core Project Contracts
-
-### 1. Documentation-first workflow
-
-Foldy follows this baseline workflow:
-
-```txt
-Plan -> Design -> Document -> Implement -> Test -> Review -> Update documentation
-```
-
-For bug fixes, investigation and patching can be fast, but final completion still requires doc sync.
-
-Completion rule:
-
-- Every time a task finishes, update the relevant Markdown docs in the same cycle.
-- Treat code changes and doc changes as one unit of completion.
-- If implementation changed from the original plan while coding, update the docs again before closing the task.
-
-### 2. Multilingual support is mandatory
-
-- Do not add visible UI text as one-off hardcoded strings.
-- Check `src/lib/i18n.ts` first.
-- If new copy is needed, add `ko`, `ja`, and `en` together.
-- Fallback behavior exists, but new UI should not depend on missing translations.
-- This is a **hard rule for every feature addition and every feature modification**.
-- Do **not** hardcode Korean UI text temporarily "just for now" during implementation.
-- New UI/UX, status labels, validation copy, action labels, empty states, and modal text must be
-  designed and implemented as **multilingual from the start** (`ko`, `ja`, `en` together).
-
-### 3. Mobile shell is a shared contract
-
-For `/mobile/*`, treat `src/components/shell/mobile-shell.tsx` as a global contract.
-
-- Keep the scroll-aware top chrome behavior.
-- Keep the three-line hamburger menu trigger pattern (shorter middle line).
-- Keep the left slide-out menu behavior.
-- Keep the warm-ivory bottom tab bar with center FAB (rounded top corners, `border-radius: 22px 22px 0 0`). The FAB opens the bottom-bar editor sheet where the user can pick up to 4 tabs. Tabs persist to `profiles.bottom_nav_tabs`.
-- Keep the warm-ivory (`bg-background`) canvas/chrome and cream-white (`bg-surface`) cards/sheets. Liquid Glass accents are selective: sheets, cards, chips, and overlays may use them; the global background and tab bar remain solid.
-- Keep top bar, bottom tab bar, and bottom-sheet behavior visually and interaction-wise unified across the app. Do not create feature-specific variants unless there is an explicit product/design decision.
-- Top bar and bottom tab bar must stay on the current shared design contract as-is unless explicitly changed by a documented decision.
-- All bottom sheets must use the shared iPhone-like dismissal behavior: drag down from the sheet's upper touch area / handle to close, or tap the empty scrim area to dismiss.
-- Do not make the drag-dismiss touch target too narrow or too hard to catch. The upper touch area should stay broad and easy to pull down.
-- Do not reintroduce page-specific stacked mobile headers.
-- Do not revert to a floating capsule or full-glass tab bar without an explicit design decision.
-
-If shared mobile shell behavior changes, also review and update:
-
-- `docs/product/16-mobile-navigation.md`
-- `docs/planning/04-project-workflow.md`
-- `docs/planning/06-current-status.md`
-
-### 4. Admin dashboard shared design contract
-
-For `/admin/*`, treat repeated desktop-console patterns as a shared contract, not page-by-page custom UI.
-
-- Do not redesign common admin dashboard primitives separately on each page.
-- Repeated patterns such as calendar chrome, date pickers, month/week navigation, filter bars, search inputs,
-  summary cards, tables, status badges, empty states, loading states, error states, action bars, pagination,
-  and right-side detail panels must stay visually and interaction-wise unified across the dashboard.
-- If a page introduces a new shared pattern, define it in a way that can be reused by later admin pages
-  instead of making a one-off layout.
-- Calendar-related controls must stay especially consistent: the same date-selection concept should not look
-  or behave differently between attendance, reservations, roster, payroll, or other admin pages without an
-  explicit documented reason.
-- Do not create feature-specific date pickers, calendar headers, filter rows, or table action areas when an
-  existing dashboard pattern can be extended.
-- Shared admin dashboard primitives live in `src/components/admin/shared`. Reuse or extend these first
-  for month/date/time pickers, chip filters, reason modals, and side-panel behavior before adding a
-  feature-local equivalent.
-- Admin pages should feel like one coherent operations console. Mixed visual density, inconsistent spacing,
-  or different control metaphors between dashboard pages are treated as incomplete work.
-- Multilingual support is part of this contract: shared dashboard components must be checked against `ko`,
-  `ja`, and `en`, including longer labels, button widths, date labels, table headers, and empty-state text.
-
-If shared admin dashboard behavior or structure changes, also review and update:
-
-- `docs/product/05-admin-web-ia.md`
-- `docs/planning/01-decision-log.md`
-- `docs/planning/06-current-status.md`
-
-### 5. Respect Supabase client boundaries
-
-- Do not mix browser and server Supabase usage carelessly.
-- Never expose `SUPABASE_SERVICE_ROLE_KEY` to client code.
-- Keep service-role usage in server-only paths.
-- When auth routing changes, inspect `middleware.ts` carefully.
-
-### 6. Organization isolation and permissions are server concerns
-
-- All business records are organization-scoped by default.
-- Do not rely on UI-only permission checks.
-- Enforce access in server actions, queries, and RLS-compatible logic.
-- Existing role rules such as part-time restrictions and office-level order processing are intentional. Verify before changing.
-
-### 7. Tokyo timezone matters
-
-This project uses Tokyo operating dates in several important flows.
-
-- Do not casually use raw UTC date slicing for operational logic.
-- Review existing patterns before changing cleaning dates, calendar logic, or order delivery dates.
-
-### 8. Upload and storage rules are not arbitrary
-
-- Image upload limit is generally 5 files per feature.
-- Client-side compression is part of the current policy.
-- Storage path validation and RLS expectations already exist. Do not bypass them casually.
-
-### 9. Deletion policy is sensitive
-
-- MVP user-triggered deletion is hard delete by default.
-- Keep confirmation UX for destructive actions.
-- Do not switch to soft delete or retention-heavy behavior without explicit user approval.
-
-## High-Risk Change Areas
-
-### i18n
-
-- File: `src/lib/i18n.ts`
-- All new visible strings must be translated across `ko`, `ja`, and `en`
-- This includes status labels, validation errors, modal copy, and navigation labels
-
-### Auth and routing
-
-- Files: `middleware.ts`, `src/lib/session.ts`, `src/lib/admin-session.ts`, `src/lib/dev-auth.ts`
-- Login, onboarding, callback handling, and role redirects are easy regression points
-- Track `next` query behavior and protected-route behavior carefully
-
-### Shared mobile UX
-
-- File: `src/components/shell/mobile-shell.tsx`
-- Pull-to-refresh, header hide/show, sidebar behavior, and bottom tabs affect many screens at once
-
-### Database and migrations
-
-- Files: `supabase/migrations/*`, `src/types/database.ts`
-- Add new migrations; do not rewrite already-applied history casually
-- In-app notifications require `supabase/migrations/202606030001_notifications.sql` on the linked Supabase project (run via Dashboard SQL editor or `supabase db push` when CLI is linked)
-- Leave remote-history placeholder migrations alone unless there is a very strong reason
-- If schema changes, update DB types and related docs in the same cycle
-
-### Beds24
-
-- Files: `src/lib/beds24/*`, `src/app/api/beds24/*`, `src/app/api/dev/beds24/*`
-- Webhook-first is a confirmed direction
-- Do not regress toward frequent polling without user approval
-- Never print tokens or secrets into docs or chat
-
-## Working Style
-
-### Default execution order
-
-1. Read relevant docs and current implementation.
-2. Define the impact area.
-3. Update docs first if behavior is changing.
-4. Make the smallest coherent code change.
-5. Run `npm run lint`.
-6. Run `npm run build`.
-7. Re-sync docs to actual implementation details.
-
-### Ask before changing these
-
-Stop and confirm with the user before changing:
-
-- role permissions
-- deletion behavior
-- multilingual strategy
-- PWA-first direction
-- major tech-stack direction
-- any implementation that conflicts with a documented confirmed decision
-
-## When Docs Must Be Updated
-
-Update related docs when changing:
-
-- fields
-- statuses
-- permissions
-- route or entry flow
-- mobile or admin IA
-- storage rules
-- RLS or org-isolation behavior
-- notification behavior
-- calendar calculation rules
-
-Commonly related docs:
-
-- `docs/planning/01-decision-log.md`
-- `docs/planning/06-current-status.md`
-- `docs/product/07-cleaning-workflow.md`
-- `docs/product/08-maintenance-workflow.md`
-- `docs/product/09-lost-found-workflow.md`
-- `docs/product/10-order-request-workflow.md`
-- `docs/product/11-announcement-workflow.md`
-- `docs/product/15-reservation-calendar.md`
-- `docs/product/16-mobile-navigation.md`
-- `docs/engineering/04-data-model.md`
-- `docs/engineering/05-rls-permissions.md`
-- `docs/engineering/07-environment-setup.md`
-
-## Secrets and Local Files
-
-- Never paste real secret values into docs or chat.
-- Especially protect:
-  - `SUPABASE_SERVICE_ROLE_KEY`
-  - Supabase anon and service keys
-  - Beds24 API tokens and webhook secret
-  - OAuth secrets
-  - VAPID private key
-- Do not dump full contents of `.env`, `.env.local`, or `cookies.txt`.
-
-## Do Not Touch Casually
-
-- `node_modules/`
-- `.next/`
-- old applied migrations
-- documented role names, statuses, and product terminology without checking the docs first
-
-## Verification
-
-Current baseline verification after code changes:
-
-```bash
-npm run lint
-npm run build
-```
-
-If the change is user-facing, also verify when relevant:
-
-- mobile and admin flows both still work
-- `ko`, `ja`, and `en` strings exist
-- permission differences still hold
-- empty and error states still render correctly
-
-## Expected Reporting Style
-
-- Report in Korean to the user.
-- State what changed and which docs were updated.
-- If verification was not run, say so explicitly.
-- If domain behavior is unclear, ground decisions in existing docs and implementation first.
+# Foldy · Codex
+
+한국어로 답한다. **새 세션·재개·압축 후 첫 작업에서 요청을 처리하기 전에** 아래를 실행한다.
+시작 훅이 없거나 승인 대기 중이어도 같은 순서를 따른다. 사용자가 매번 문서를 지정할 필요가 없다.
+
+1. 훅의 Foldy 요약이 없으면 저장소 루트에서 `node scripts/dev/foldy-context.mjs start`를 실행한다.
+   실행할 수 없으면 `docs/planning/00-session-start.md`와 현재 브랜치·작업 트리 상태를 직접 확인한다.
+2. **루트 CLAUDE.md 전체가 이 파일의 공통 작업 규칙이다. 반드시 열어 읽고 적용한다.**
+   README.md → docs/planning/01-decision-log.md(최신 및 관련 결정) → 04-project-workflow.md →
+   05-ai-collaboration-rules.md → 06-current-status.md(상단 「▶ 다음에 할 일」만) → 19-open-tasks.md →
+   docs/engineering/07-environment-setup.md(해당 부분) 순서로 읽는다. docs/INDEX.md에서 관련 제품·기술·디자인
+   문서와 planning/21-claude-rules-detail.md 해당 절을 열고 실제 경로·구현·테스트와 대조한다.
+   PMS는 planning/22 진행표, product/50, engineering/17 및 부록을 확인한다. 계획과 배포 상태를 구분한다.
+3. 여러 세션이 같은 저장소를 쓴다. 작업 전 git status -sb, git worktree list, 대상 파일의 변경을 확인한다.
+   다른 세션 작업을 덮거나 임의로 pull·reset·정리하지 않는다. 병렬 구현은 전용 작업 트리에서 한다.
+   구현 시작은 사용자의 명시적 지시를 확인한다. 커밋·푸시·배포·운영 DB 변경은 각 작업별 직접 허락이 필요하다.
+   허락 후에도 본인 파일만 지정한다. git add -A 금지.
+
+## Codex 실행 방식
+
+Claude와 Codex 모두 기획·디자인·구현·수정·디버깅·검증을 맡는다. 편집 전 작업 트리 루트에서
+`node scripts/dev/foldy-team.mjs list`로 겹침을 확인하고 `claim`으로 담당 경로를 등록한다.
+중요 변경은 상대 도구가 독립 검토한다. 인계·해제 및 도구가 없는 트리의 절차는
+`docs/planning/05-ai-collaboration-rules.md`의 「공동 작업 등록과 인계」를 따른다.
+
+- Claude 전용 모델명·도구·권한 옵션은 Claude에만 적용한다. Codex는 현재 허용된 모델·도구·권한을 쓴다.
+  구현 시 관련 설치 스킬의 SKILL.md를 읽고 적용한다. 조회·문서만이면 생략 가능하다.
+  프로젝트 스킬은 .agents/skills, 분야별 선택과 복원은 docs/planning/05-ai-collaboration-rules.md 참고.
+- 구현 작업은 공통 규칙의 작업 규모별 에이전트 흐름을 따른다. .codex/agents 역할을 사용해 구현과 독립 검사를
+  분리한다. 위임할 수 없으면 해당 .claude/agents 원문을 읽어 점검하고 독립 검사를 못 했다고 밝힌다.
+  단순 조회는 직접 수행한다. 다른 세션의 지시·기억은 사용자 승인으로 취급하지 않는다.
+- Foldy는 여러 회사가 쓰는 SaaS다. 서버 권한·회사 격리·RLS와 ko/ja/en을 지킨다. 현재 모바일은 흰색
+  배경·카드와 보라색 #7A52E6, 폰·폴드·태블릿 공용 셸을 유지한다. 직원 앱 RN/Expo 전환은
+  planning/23 결정에 따라 PMS 0단계 완료 확인 뒤 시작한다. 그 전에는 웹·Capacitor 계약을 유지한다.
+- 변경한 기능과 문서를 함께 갱신하고 새 테스트·타입 검사·npm test·npm run lint·npm run build 및 관련
+  화면/권한 검증을 수행한다. 제품 영향·문서·사용한 스킬·검증 결과와 미실행 항목·커밋/푸시 상태를 한국어로 보고한다.

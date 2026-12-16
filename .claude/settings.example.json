@@ -1,0 +1,50 @@
+{
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
+  },
+  "subagentPromptCacheTtl": "1h",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 200000
+    },
+    "claude-sonnet-5-5": {
+      "autoCompactWindow": 200000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 200000
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/dev/foldy-context.mjs\" start"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/dev/foldy-context.mjs\" prompt"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/dev/foldy-context.mjs\" agent"
+          }
+        ]
+      }
+    ]
+  }
+}

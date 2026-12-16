@@ -31,7 +31,7 @@ import {
   resolveBottomNavItems,
 } from "@/config/navigation";
 import { haptic } from "@/lib/haptics";
-import { commitScreenEntrance, consumeScreenEntrance, setNavDirection, type ScreenEntrance } from "@/lib/nav-direction";
+import { clearNavDirection, commitScreenEntrance, consumeScreenEntrance, setNavDirection, type ScreenEntrance } from "@/lib/nav-direction";
 import { getDictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import "@/components/shell/pull-refresh.css";
@@ -789,6 +789,9 @@ export function MobileShell({
             window.matchMedia("(prefers-reduced-motion: reduce)").matches;
           const current = window.location.pathname + window.location.search;
 
+          // 같은 경로를 다시 누르면 셸이 그대로 남아 캡처 단계의 탭 방향이 다음 상세 이동으로 넘어간다.
+          // 하위 화면에서 탭 첫 화면으로 돌아갈 때만 기존 탭 방향을 유지한다.
+          if (window.location.pathname === item.href.split("?")[0]) clearNavDirection();
           if (current !== item.href) {
             // 되돌아갈 때 예전 스크롤 위치가 복원되면 "리셋"이 아니게 되므로 저장분을 버린다.
             SCROLL_POSITIONS.delete(item.href);

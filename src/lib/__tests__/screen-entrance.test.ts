@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // 모듈 상태(직전 화면 경로 · 로딩 자리 셸)를 테스트마다 새로.
@@ -23,6 +24,18 @@ describe("consumeScreenEntrance — 화면 들어오는 움직임 (2026-10-21)",
     const nav = await load();
     nav.mount("/mobile", false);
     expect(nav.mount("/mobile/tasks", false)).toEqual({ kind: "forward", direction: "forward" });
+  });
+
+  it("활성 탭을 다시 눌러도 다음 상세 화면은 맨 위에서 앞으로 열린다", async () => {
+    const shell = readFileSync("src/components/shell/mobile-shell.tsx", "utf8");
+    const tabClick = shell.slice(shell.indexOf("const renderTab ="), shell.indexOf("router.push(item.href)"));
+    // 쿼리만 바뀌어도 기존 셸을 재사용할 수 있으므로 router.push 분기 전에 처리한다.
+    expect(tabClick).toContain('if (window.location.pathname === item.href.split("?")[0]) clearNavDirection();');
+    const nav = await load();
+    nav.mount("/mobile/cleaning", false);
+    nav.setNavDirection("tab");
+    nav.clearNavDirection();
+    expect(nav.mount("/mobile/cleaning/records", false)).toEqual({ kind: "forward", direction: "forward" });
   });
 
   it("탭바 이동은 탭 전환(밀지 않음)", async () => {

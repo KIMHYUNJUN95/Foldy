@@ -17,6 +17,7 @@ import {
 import { resolveReservationStatusFromBeds24Record } from "@/lib/beds24/reservation-status";
 import { opsReservationKind } from "@/lib/ops-reservation-kind";
 import { scheduleReservationNotice } from "@/lib/notifications/sources/reservations";
+import { scheduleCleaningRoomCancelled } from "@/lib/notifications/sources/cleaning";
 import { processBeds24WebhookBooking } from "@/lib/beds24/process-webhook-booking";
 import {
   acquireBeds24Lock,
@@ -2223,8 +2224,8 @@ async function submitReservationCancelInScope(args: {
       .eq("organization_id", session.organization.id)
       .eq("id", row.id);
     if (marked.error) console.error("[ops/reservation-cancel] local status update failed", { bookingId, code: marked.error.code });
-    // 우리 표를 여기서 「취소」로 바꿔 뒤따르는 웹훅은 바뀐 것이 없다 — 당일 취소 알림은 여기서 넣는다(실패면 웹훅이 넣는다).
-    else
+    // 우리 표를 여기서 「취소」로 바꿔 뒤따르는 웹훅은 바뀐 것이 없다 — 당일 취소 · 배정 방 취소 알림은 여기서 넣는다(실패면 웹훅이 넣는다).
+    else {
       scheduleReservationNotice({
         organizationId: session.organization.id,
         kind: "cancelled",
@@ -2234,6 +2235,8 @@ async function submitReservationCancelInScope(args: {
         checkInDate: row.check_in_date,
         actorUserId: session.user.id,
       });
+      scheduleCleaningRoomCancelled({ organizationId: session.organization.id, reservationId: row.id, actorUserId: session.user.id });
+    }
     await signalBeds24Change(session.organization.id, "reservations");
 
     revalidateOpsCalendars();

@@ -186,7 +186,7 @@
 | `/account/id-card` · `/account/…`(재류카드 주인 본인 만료 안내) | 없음 → 펼침 | 여기서 펼침 |
 | `/mobile/attendance/correction/status?id=`(수정 요청한 본인에게 가는 승인 · 반려 결과) | 없음 → 펼침 | 여기서 펼침 |
 | `/mobile/attendance` + 종류 `attendance_activity` · 수정 요청(`correction_created`, 관리자 받음) | `/admin/attendance/queue?filter=corr` | 근태 |
-| `/mobile/attendance` + 종류 `attendance_activity` · 이상 근무(`abnormal_session`, 관리자 받음) | `/admin/attendance/queue?filter=review(&sessionId=)` | 근태 |
+| `/mobile/attendance` + 종류 `attendance_activity` · 이상 근무(`abnormal_session`, 관리자 받음 — 본인용 `audience: "self"` 줄은 펼침) | `/admin/attendance/queue?filter=review(&sessionId=)` | 근태 |
 | `/mobile/attendance` + 수정 결과(`correction_approved` · `correction_rejected`) · 퇴근 미등록 안내(`open_session_reminder`) · 종류 없음 | 없음 → 펼침 | 여기서 펼침 |
 | `/mobile/tasks/projects/<id>` | `/admin/tasks` | 할 일 |
 | `/mobile/tasks/<id>` | `/admin/tasks?task=<id>` | 할 일 |
@@ -482,7 +482,7 @@ One discriminated type `attendance_activity` (migration `202606180001`) via `pay
 | `correction_created` | a worker submits a correction/exception request | owner + `attendance_payroll_admin` (never the requester) |
 | `correction_approved` | an attendance admin approves a correction request | the requester |
 | `correction_rejected` | an attendance admin rejects a correction request | the requester |
-| `abnormal_session` | a session crosses midnight (clock-out) or stays open from a prior Tokyo day (cron) | owner + `attendance_payroll_admin` |
+| `abnormal_session` | a session crosses midnight (clock-out) or stays open from a prior Tokyo day (cron) | owner + `attendance_payroll_admin`; for the cron (prior-day open session) the worker also gets a self-worded row (`audience: "self"`, no name, `attendance_stale_self:<session>:<date>`) and is dropped from the admin list |
 | `open_session_reminder` | worker still has an open session after 18:30 Tokyo (cron, once/day) | the worker themselves |
 
 `notifyAttendanceAdmins` / `createAttendanceOpenSessionReminder` (`src/lib/notifications/create.ts`);
@@ -532,10 +532,10 @@ Engine path, migration `202701030101_notif_bundle2.sql`. Plan `docs/planning/24`
 | `checkin.staff_call` ★ · `checkin.staff_check` ★ | E7 (candidate A): SQL `checkin.notify_staff` still writes the in-app rows; it then calls `notification_push_now` → pg_net POST `/api/notifications/push-now` (Vault cron token, sent after commit). The route **adopts** the existing rows (`notification_adopt_row` — adds eventKey/incidentKey/osLevel, no new row) and runs dispatch once | existing `checkin_staff_call` · `checkin_staff_check` | original keys `checkin_staff_call:<call>` · `checkin_staff_check:<stay>`; incident `checkin.staff_call:<call>` · `checkin.staff_check:<stay>` | staff_call: trigger closes when the call leaves `ringing`; route re-checks before/after enqueue. staff_check: no closing source (ack · final step). Recipients = the rows `notify_staff` already chose (`checkin.call` for calls, `checkin.view` for staff check — catalog matches); escalation steps ② · ③ stay inside those recipients (incident context keeps them). If pg_net / the route fails, the dispatch route's first stage re-picks un-adopted rows from the last 5 min (`notification_push_now_pending`). The closing trigger never blocks the call status change (warning only) |
 | `checkin.device_offline` | dispatch route stage (every minute): registered device, last ping 15 min–24 h ago, not yet notified for this outage | `checkin_device_activity` | `checkin_device_offline:<device>:<last ping ms>` | device pings again (any unread offline row older than the last ping is closed per device — also covers a missed mark and a second outage) or is unregistered → unread rows read, flag cleared. `checkin.manage` ∪ `checkin.call` |
 | `reservation.same_day_new` · `same_day_cancel` · `checkin_date_changed` | after `processBeds24WebhookBooking` stores a real change (webhook · manual create/edit/move) and after manual cancel; "today" = company timezone | `reservation_activity` | `reservation_same_day_new:<id>` · `reservation_same_day_cancel:<id>` · `reservation_checkin_date_changed:<id>:<from>:<to>` | `cleaning.assign` ∪ `ops_calendar.write`, building-scoped, actor excluded, inquiries skipped; an inquiry / request that becomes confirmed counts as a new booking (same key, rings once) |
-| `cleaning.assignment_changed` | room assign · unassign · day cancel · cancel-request accept / reject · PC reassign | `cleaning_activity` | `cleaning_assignment_changed:<kind>:<date>:<room|day>:<ms>` | the assigned person only, past dates skipped |
+| `cleaning.assignment_changed` | room assign · unassign · day cancel · cancel-request accept / reject · PC reassign · bulk assign (suggestions · month apply · add room with people — one per person, multi-day = date range) · booking cancel removing an assigned room (webhook · manual cancel) | `cleaning_activity` | `cleaning_assignment_changed:<kind>:<date>:<room|day>:<ms>`; room cancel ends with the reservation id instead of ms (intended: cancel → reactivate → cancel again of the same booking does not ring a second time) | the assigned person only (room cancel also building-scoped `cleaning.assign`), actor excluded, past dates skipped |
 | `cleaning.overdue` | hourly daily-check from company reference time (default 16:00) — rooms still open per assignee | `cleaning_activity` | `cleaning_overdue:<date>:<user>` | next day key. assignee + `cleaning.assign` |
 
-Not wired yet: bulk assignment actions (suggestions · add person · month apply · release hold) and room disappearing by booking cancel (`room_cancelled` kind prepared). Attendance abnormal / missing clock-out next day were already wired via `attendance-reminders` (no code change).
+Not wired yet: hold · release hold (paired with 5-second undo) and rooms that disappear because a booking moved room / date. Attendance abnormal / missing clock-out next day reach `attendance.manage` and, since 2026-12-16, the worker themself (self wording).
 
 ## Open Questions
 

@@ -16,13 +16,13 @@ const SAFE_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 export type AdminNotificationSource = { type?: string | null; payload?: unknown };
 
-function readAttendanceFacts(source: AdminNotificationSource | undefined): { event: string | null; sessionId: string | null } {
+function readAttendanceFacts(source: AdminNotificationSource | undefined): { event: string | null; sessionId: string | null; selfAudience: boolean } {
   const payload = source?.payload;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return { event: null, sessionId: null };
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return { event: null, sessionId: null, selfAudience: false };
   const record = payload as Record<string, unknown>;
   const event = typeof record.event === "string" ? record.event : null;
   const sessionId = typeof record.sessionId === "string" && SAFE_ID.test(record.sessionId) ? record.sessionId : null;
-  return { event, sessionId };
+  return { event, sessionId, selfAudience: record.audience === "self" };
 }
 
 const CORRECTION_QUEUE = "/admin/attendance/queue?filter=corr";
@@ -160,10 +160,10 @@ export function resolveAdminNotificationHref(href: string, source?: AdminNotific
 
   if (path === "/mobile/attendance") {
     if (source?.type && source.type !== "attendance_activity") return null;
-    const { event, sessionId } = readAttendanceFacts(source);
-    // 관리자가 받는 것: 수정 요청(`correction_created`) · 이상 근무(`abnormal_session`). 승인 · 반려 결과는 요청한 본인 것 → 펼침.
+    const { event, sessionId, selfAudience } = readAttendanceFacts(source);
+    // 관리자가 받는 것: 수정 요청(`correction_created`) · 이상 근무(`abnormal_session`). 승인 · 반려 결과 · 본인용 이상 근무는 본인 것 → 펼침.
     if (event === "correction_created") return CORRECTION_QUEUE;
-    if (event === "abnormal_session") {
+    if (event === "abnormal_session" && !selfAudience) {
       return sessionId ? `${REVIEW_QUEUE}&sessionId=${sessionId}` : REVIEW_QUEUE;
     }
     // 퇴근 미등록 안내 — 대시보드에 「내 근무」 화면이 없다 → 펼침.

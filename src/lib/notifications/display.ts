@@ -309,6 +309,16 @@ export function getNotificationDisplay(
     isAttendanceNotificationPayload(notification.payload)
   ) {
     const payload = notification.payload;
+    // 지난 날짜 열린 근무 — 당사자 본인 줄은 이름 없는 본인용 글.
+    if (payload.event === "abnormal_session" && payload.audience === "self") {
+      return {
+        title: copy.attendanceAbnormalSelfTitle,
+        body: copy.attendanceAbnormalSelfBody,
+        statusLabel: copy.attendanceKind,
+        kindLabel: copy.attendanceKind,
+        locationLabel: "",
+      };
+    }
     const title =
       payload.event === "correction_created"
         ? copy.attendanceCorrectionTitle

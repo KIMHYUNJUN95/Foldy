@@ -17,7 +17,7 @@ import { checkAddExtraRoom } from "@/lib/cleaning-assign/extra-room";
 import { canHoldRoom, canSwapPerson, applyHoldSteps, holdRemovedUserIds, holdUpsertRow, personHasRoomRecord, releaseHoldSteps, restoreIdsAfterRelease, suggestionsInProperties } from "@/lib/cleaning-assign/room-rules";
 import { loadAssignDayRooms, loadDaySessionRows, MAX_DEFER_DAYS } from "@/lib/cleaning-assign/rooms";
 import { writeSettingLog } from "@/lib/cleaning-assign/setting-log-server";
-import { scheduleCleaningAssignmentChanged, type CleaningAssignmentChange } from "@/lib/notifications/sources/cleaning";
+import { assignedNotices, scheduleCleaningAssignmentChanged, type CleaningAssignmentChange } from "@/lib/notifications/sources/cleaning";
 import { FLAG_THRESHOLD_OPTIONS, isAssignRuleKey, normalizeAssignRules, TRAINEE_CHECK_STEP, type AssignRule } from "@/lib/cleaning-assign/rules";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { activityRoomsList } from "@/lib/activity-log-model";
@@ -209,6 +209,8 @@ async function applyDaySuggestionsBody(input: { date: string; onlyFixed?: boolea
       },
     });
   }
+  // 새로 들어간 줄만(이미 있던 줄은 upsert 가 건너뛴다) — 사람마다 하나.
+  scheduleCleaningAssignmentChanged(assignedNotices(organizationId, session.user.id, addedRows.map((r) => ({ ...r, work_date: input.date }))));
   await changed(session.organization.id);
   return { added: addedRows.length, ok: true };
 }
@@ -339,6 +341,7 @@ async function addRoomForDayBody(input: { date: string; roomKey: string; note?: 
     console.error("[cleaning-assign] extra room failed", { code: extra.error.code });
     return { ok: false, reason: "error" };
   }
+  let addedUserIds: string[] = [];
   if (userIds.length > 0) {
     // 배정 · 신청이 실패하면 방 추가도 되돌린다 — 「실패」라고 하고 사람 없는 수기 방이 남으면 안 된다.
     const rollback = async (assignmentIds: string[]): Promise<AssignFail> => {
@@ -361,7 +364,7 @@ async function addRoomForDayBody(input: { date: string; roomKey: string; note?: 
         })),
         { ignoreDuplicates: true, onConflict: "organization_id,work_date,room_key,user_id" },
       )
-      .select("id");
+      .select("id, user_id");
     if (insert.error) {
       console.error("[cleaning-assign] add room assign failed", { code: insert.error.code });
       return rollback([]);
@@ -369,6 +372,7 @@ async function addRoomForDayBody(input: { date: string; roomKey: string; note?: 
     const insertedIds = (insert.data ?? []).map((row) => row.id);
     const applied = await Promise.all(userIds.map((userId) => ensureApplication(organizationId, userId, input.date, session.user.id)));
     if (applied.includes(false)) return rollback(insertedIds);
+    addedUserIds = (insert.data ?? []).map((row) => row.user_id);
   }
   const placeLabel = buildSessionRoomLabel(option.propertyName, option.roomLabel);
   await logCleaningActivity(session, "cleaning_assign.add_room", {
@@ -377,6 +381,13 @@ async function addRoomForDayBody(input: { date: string; roomKey: string; note?: 
     changes: userIds.map((userId) => ({ field: "assignee", before: null, after: memberNames.get(userId) ?? null })),
     metadata: { room: placeLabel, date: input.date, has_note: Boolean(note) },
   });
+  scheduleCleaningAssignmentChanged(
+    assignedNotices(
+      organizationId,
+      session.user.id,
+      addedUserIds.map((userId) => ({ work_date: input.date, user_id: userId, property_name: option.propertyName, room_label: option.roomLabel })),
+    ),
+  );
   await changed(session.organization.id);
   return { ok: true };
 }
@@ -651,7 +662,7 @@ async function applyMonthSuggestionsBody(input: { ym: string }): Promise<AssignO
       })),
       { ignoreDuplicates: true, onConflict: "organization_id,work_date,room_key,user_id" },
     )
-    .select("work_date, user_id");
+    .select("work_date, user_id, property_name, room_label");
   if (result.error) {
     console.error("[cleaning-assign] apply month failed", { code: result.error.code });
     return { ok: false, reason: "error" };
@@ -669,6 +680,8 @@ async function applyMonthSuggestionsBody(input: { ym: string }): Promise<AssignO
       },
     });
   }
+  // 날마다가 아니라 사람마다 하나(첫날 ~ 마지막 날) — 한 달을 넣어도 한 사람에게 알림 하나.
+  scheduleCleaningAssignmentChanged(assignedNotices(organizationId, session.user.id, addedRows));
   await changed(session.organization.id);
   return { added: addedRows.length, ok: true };
 }

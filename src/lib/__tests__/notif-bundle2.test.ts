@@ -255,8 +255,10 @@ describe("청소 배정 바뀜", () => {
     expect(callsIn("src/actions/cleaning-assign-room.ts")).toEqual(["assigned", "unassigned"]);
     expect(callsIn("src/actions/cleaning-assign-shift.ts")).toEqual(["day_cancelled", "cancel_rejected"]);
     const admin = callsIn("src/app/admin/cleaning-assign/actions.ts");
-    expect(admin).toHaveLength(1);
-    expect(admin[0]).toMatch(/^reassignNotices\(/);
+    // PC 옮기기 + 일괄 배정 3곳(묶음 2 차이, 2026-12-16 — 제안대로 넣기 · 방 추가 · 달 적용은 `assignedNotices`).
+    expect(admin).toHaveLength(4);
+    expect(admin.filter((c) => /^reassignNotices\(/.test(c))).toHaveLength(1);
+    expect(admin.filter((c) => /^assignedNotices\(/.test(c))).toHaveLength(3);
   });
 });
 

@@ -73,7 +73,9 @@ export type PushMessageOptions = {
 function bodyAllowed(row: Pick<NotificationRow, "type" | "payload">): boolean {
   if (row.type === "maintenance_urgent") return true;
   if (row.type === "checkin_staff_call" || row.type === "checkin_call_missed" || row.type === "checkin_staff_check") return true;
-  return row.type === "attendance_activity" && isAttendanceNotificationPayload(row.payload) && row.payload.event === "open_session_reminder";
+  if (row.type !== "attendance_activity" || !isAttendanceNotificationPayload(row.payload)) return false;
+  // 본인에게 가는 고정 문구(이름 없음)만 — 관리자용 이상 근무는 직원 이름이 들어가 싣지 않는다.
+  return row.payload.event === "open_session_reminder" || (row.payload.event === "abnormal_session" && row.payload.audience === "self");
 }
 
 /** 「full」에서도 본문을 싣지 않는 종류 — 금액 · 재류카드 · 직원 서류(24 §7, 24b §1-8). */

@@ -89,6 +89,8 @@ export type AttendanceNotificationPayload = {
     | "open_session_reminder";
   /** 알림의 대상 작업자 (관리자 알림); 리마인더에서는 수신자 본인. */
   subjectUserId?: string | null;
+  /** "self" = 당사자 본인에게 가는 줄(지난 날짜 열린 근무 — 이름 없는 본인용 글). 없으면 관리자용. */
+  audience?: "self";
   subjectName?: string | null;
   sessionId?: string | null;
   correctionId?: string | null;
@@ -304,6 +306,8 @@ export type N3NotificationPayload =
       eventKey: "cleaning.assignment_changed";
       kind: CleaningAssignmentChangeKind;
       workDate: string;
+      /** 여러 날 묶음(달 적용)의 마지막 날 — 하루면 없다. */
+      lastWorkDate?: string;
       buildingName: string;
       roomLabel: string;
       roomCount: number;
@@ -432,6 +436,7 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return (
         (CLEANING_ASSIGNMENT_CHANGE_KINDS as readonly unknown[]).includes(p.kind) &&
         str(p.workDate) &&
+        (p.lastWorkDate === undefined || str(p.lastWorkDate)) &&
         str(p.buildingName) &&
         str(p.roomLabel) &&
         num(p.roomCount)

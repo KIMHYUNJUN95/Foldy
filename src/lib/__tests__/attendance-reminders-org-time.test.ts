@@ -6,7 +6,9 @@ vi.mock("server-only", () => ({}));
 
 const state = vi.hoisted(() => ({
   reminders: [] as { organizationId: string; userId: string; tokyoDate: string }[],
-  admin: [] as { organizationId: string; dedupeBase: string }[],
+  admin: [] as { organizationId: string; dedupeBase: string; recipientUserIds: string[] }[],
+  self: [] as { organizationId: string; userId: string; sessionId: string; dateKey: string }[],
+  admins: ["admin-1"] as string[],
   tz: new Map<string, string>(),
   ref: new Map<string, number | null>(),
   reminderResult: { created: true, failed: false } as { created: boolean; failed: boolean },
@@ -17,11 +19,15 @@ vi.mock("@/lib/notifications/create", () => ({
     state.reminders.push(p);
     return state.reminderResult;
   },
-  notifyAttendanceAdmins: async (_s: unknown, p: { organizationId: string; dedupeBase: string }) => {
+  notifyAttendanceAdmins: async (_s: unknown, p: { organizationId: string; dedupeBase: string; recipientUserIds: string[] }) => {
     state.admin.push(p);
   },
+  createAttendanceStaleSessionSelfNotice: async (_s: unknown, p: { organizationId: string; userId: string; sessionId: string; dateKey: string }) => {
+    state.self.push(p);
+    return { created: true, failed: false };
+  },
 }));
-vi.mock("@/lib/attendance-review", () => ({ getMemberIdsWithCapability: async () => ["admin-1"] }));
+vi.mock("@/lib/attendance-review", () => ({ getMemberIdsWithCapability: async () => state.admins }));
 vi.mock("@/lib/org-locale", () => ({
   readOrgLocale: async (_db: unknown, orgId: string) => {
     const timezone = state.tz.get(orgId);
@@ -53,6 +59,8 @@ function fakeService(sessions: Session[]) {
 beforeEach(() => {
   state.reminders = [];
   state.admin = [];
+  state.self = [];
+  state.admins = ["admin-1"];
   state.tz = new Map([
     ["org-tokyo", "Asia/Tokyo"],
     ["org-ny", "America/New_York"],
@@ -103,6 +111,23 @@ describe("runAttendanceReminders — 회사 시간대", () => {
     const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-10" }]);
     await runAttendanceReminders(service, { now });
     expect(state.admin.map((a) => a.dedupeBase)).toEqual(["attendance_stale:s-ny:2026-12-11"]);
+  });
+
+  // 묶음 2 차이(2026-12-16) — 카탈로그 `attendance.abnormal_session` = attendance.manage + 당사자.
+  it("지난 운영일의 열린 근무는 당사자 본인도 받는다(본인용 글) — 같은 날 퇴근 미등록 안내와 겹치지 않는다", async () => {
+    const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-10" }]);
+    const r = await runAttendanceReminders(service, { now });
+    expect(state.self).toEqual([{ organizationId: "org-ny", userId: "u-ny", sessionId: "s-ny", dateKey: "2026-12-11" }]);
+    expect(state.reminders).toEqual([]);
+    expect(r.selfAlerts).toBe(1);
+  });
+
+  it("당사자가 근태 관리자여도 관리자 글은 빼고 본인용 하나만", async () => {
+    state.admins = ["admin-1", "u-ny"];
+    const service = fakeService([{ id: "s-ny", organization_id: "org-ny", user_id: "u-ny", operating_date: "2026-12-10" }]);
+    await runAttendanceReminders(service, { now });
+    expect(state.admin[0]?.recipientUserIds).toEqual(["admin-1"]);
+    expect(state.self.map((x) => x.userId)).toEqual(["u-ny"]);
   });
 
   it("시간대를 못 읽는 회사는 건너뛰고 다른 회사는 그대로", async () => {

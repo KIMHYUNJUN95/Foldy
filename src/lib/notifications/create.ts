@@ -257,6 +257,34 @@ export async function createAttendanceOpenSessionReminder(
 }
 
 /**
+ * 지난 날짜에 열린 채 남은 근무 — 당사자 본인 알림(카탈로그 `attendance.abnormal_session` = attendance.manage + 당사자).
+ * 관리자 알림(`notifyAttendanceAdmins`)과 따로 본인용 글(이름 없음 — 잠금 화면에 남의 이름이 나오지 않는다). 근무 · 날짜마다 한 번.
+ */
+export async function createAttendanceStaleSessionSelfNotice(
+  service: SupabaseClient<Database>,
+  params: { organizationId: string; userId: string; sessionId: string; dateKey: string },
+): Promise<{ created: boolean; failed: boolean }> {
+  try {
+    const result = await enqueueNotification(service, {
+      organizationId: params.organizationId,
+      eventKey: "attendance.abnormal_session",
+      recipientUserIds: [params.userId],
+      href: "/mobile/attendance",
+      sourceType: "attendance",
+      sourceId: params.sessionId,
+      dedupeKey: `attendance_stale_self:${params.sessionId}:${params.dateKey}`,
+      payload: { event: "abnormal_session", audience: "self", subjectUserId: params.userId, sessionId: params.sessionId },
+    });
+    if (result.status === "failed") return { created: false, failed: true };
+    if (result.status === "skipped") return { created: false, failed: false };
+    return { created: result.created > 0, failed: result.failed > 0 };
+  } catch (error) {
+    console.error("[notifications] stale session self notice failed", error instanceof Error ? error.message : "unknown");
+    return { created: false, failed: true };
+  }
+}
+
+/**
  * 중요 공지 게시 알림을 대상 활성 조직 멤버에게 팬아웃하며, 작업자 본인은 제외한다. 대상 판정은 0-J J4 의
  * 단계 · 고용 형태 · 팀(`announcementAudience` — 공지 읽기 RLS `is_announcement_target` 과 같은 규칙). 중복 제거는
  * 공지 + 수신자 단위이므로 같은 공지를 다시 게시해도 중복 알림이 쌓이지 않는다.

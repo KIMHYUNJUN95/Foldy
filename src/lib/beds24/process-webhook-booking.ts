@@ -28,6 +28,7 @@ import {
   resolveReservationStatusFromBeds24Record,
 } from "@/lib/beds24/reservation-status";
 import { scheduleReservationNotice, type ReservationNotice } from "@/lib/notifications/sources/reservations";
+import { scheduleCleaningRoomCancelled } from "@/lib/notifications/sources/cleaning";
 import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/beds24/room-sync";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { Database } from "@/types/database";
@@ -608,12 +609,17 @@ export function reservationNoticeFromResult(
 
 /**
  * 예약 한 건 저장(웹훅 · 수기 예약 공용). 실제로 바뀐 배달이면 응답 뒤에 당일 예약 알림을 넣는다
- * (`src/lib/notifications/sources/reservations.ts` — 당일이 아니면 아무것도 안 한다).
+ * (`src/lib/notifications/sources/reservations.ts` — 당일이 아니면 아무것도 안 한다). 취소면 배정 방이 사라졌는지도 본다
+ * (`scheduleCleaningRoomCancelled`).
  */
 export async function processBeds24WebhookBooking(params: ProcessWebhookBookingParams): Promise<ProcessWebhookBookingResult> {
   const result = await storeBeds24WebhookBooking(params);
   const notice = reservationNoticeFromResult(result, params);
   if (notice) scheduleReservationNotice(notice);
+  // 확정된 예약이 실제로 취소된 배달만 — 그 방 배정이 사라졌으면 배정된 사람에게(문의 · 요청의 취소는 배정 대상이 아니었다).
+  if (notice?.kind === "cancelled" && !notice.pendingInquiry && notice.reservationId) {
+    scheduleCleaningRoomCancelled({ organizationId: notice.organizationId, reservationId: notice.reservationId, actorUserId: notice.actorUserId ?? null });
+  }
   return result;
 }
 

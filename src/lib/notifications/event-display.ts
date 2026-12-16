@@ -321,7 +321,7 @@ export function eventNotificationText(
       } as const;
       return base({
         title: titles[payload.kind],
-        object: join(rooms, dateLabel(payload.workDate, locale)),
+        object: join(rooms, range(payload.workDate, payload.lastWorkDate ?? payload.workDate)),
         icon: payload.kind === "assigned" || payload.kind === "reassigned_in" ? "bell" : "flag",
         source: c.sCleaning,
         event: `${payload.eventKey}:${payload.kind}`,

@@ -7,8 +7,9 @@
 //      "아직 근무 중 / 이미 퇴근" 선택은 홈 프롬프트에 있고, 이것은
 //      알림 센터에 뜨는 푸시 채널 넛지다.
 //   2. 관리자 "미완료 / 오래된" 알림 — 그 회사의 이전 날짜부터 계속 열려 있는 세션(퇴근
-//      기록 없음, 자정을 넘김)에 대해. 대상은 owner / attendance_payroll_admin 만이며, 세션당 하루
-//      한 번 중복 제거. (퇴근 시각의 자정 넘김 알림은 다른 곳에서 동기적으로 발송한다.)
+//      기록 없음, 자정을 넘김)에 대해. 대상은 `attendance.manage` 이며, 세션당 하루
+//      한 번 중복 제거. 2026-12-16 부터 당사자 본인도 본인용 글로 받는다(카탈로그 = attendance.manage + 당사자) —
+//      당사자가 관리자여도 관리자 글은 빼고 본인용 하나만.
 //
 // pg_cron(`attendance_reminders_tick`, 30분마다) 또는 CRON_SECRET 으로 /api/attendance/reminders 가 호출한다. 인스턴스 생성 엔진이 아니다.
 
@@ -16,6 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import {
   createAttendanceOpenSessionReminder,
+  createAttendanceStaleSessionSelfNotice,
   notifyAttendanceAdmins,
 } from "@/lib/notifications/create";
 import { getMemberIdsWithCapability } from "@/lib/attendance-review";
@@ -60,6 +62,8 @@ export async function runAttendanceReminders(
   /** 알림 줄 쓰기 오류(중복 아님) 수 — 「이미 보냄」과 구분해 센다(다음 30분 틱이 같은 dedupe 키로 다시 시도). */
   remindersFailed: number;
   abnormalAlerts: number;
+  /** 지난 날짜 열린 근무의 당사자 본인 알림(새로 들어간 것). */
+  selfAlerts: number;
   openSessions: number;
   skippedOrgs: number;
 }> {
@@ -78,6 +82,7 @@ export async function runAttendanceReminders(
 
   let remindersCreated = 0;
   let abnormalAlerts = 0;
+  let selfAlerts = 0;
   let skippedOrgs = 0;
   let remindersFailed = 0;
 
@@ -124,7 +129,7 @@ export async function runAttendanceReminders(
         admins ??= await getMemberIdsWithCapability(service, organizationId, "attendance.manage");
         await notifyAttendanceAdmins(service, {
           organizationId,
-          recipientUserIds: admins,
+          recipientUserIds: admins.filter((id) => id !== s.user_id),
           actorUserId: null,
           dedupeBase: `attendance_stale:${s.id}:${today}`,
           href: "/mobile/attendance",
@@ -137,9 +142,16 @@ export async function runAttendanceReminders(
           },
         });
         abnormalAlerts += 1;
+        const self = await createAttendanceStaleSessionSelfNotice(service, {
+          organizationId,
+          userId: s.user_id,
+          sessionId: s.id,
+          dateKey: today,
+        });
+        if (self.created) selfAlerts += 1;
       }
     }
   }
 
-  return { remindersCreated, remindersFailed, abnormalAlerts, openSessions: openSessions.length, skippedOrgs };
+  return { remindersCreated, remindersFailed, abnormalAlerts, selfAlerts, openSessions: openSessions.length, skippedOrgs };
 }

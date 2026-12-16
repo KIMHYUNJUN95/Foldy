@@ -262,6 +262,7 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
       case "correction_rejected":
         return { title: copy.tCorrectionRejected, object: copy.oMyCorrection, icon: "clock", source: src, event: payload.event };
       case "abnormal_session":
+        if (payload.audience === "self") return { title: copy.tAbnormalSelf, object: copy.oMyOpenShift, icon: "clock", source: src, event: payload.event };
         return { title: copy.tAbnormal, object: name ?? copy.oShift, icon: "clock", source: src, event: payload.event };
       default:
         return { title: copy.tReminder, object: copy.oReminder, icon: "clock", source: src, event: payload.event };

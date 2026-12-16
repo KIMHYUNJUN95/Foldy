@@ -31,7 +31,7 @@ const field = {
   matches: () => true,
   getBoundingClientRect: () => ({ top: 640 - shell.scrollTop, bottom: 700 - shell.scrollTop }),
   closest: (selector: string) => {
-    if (mode === "auth") return selector === ".authw" ? {} : null;
+    if (mode === "auth") return selector.split(", ").includes(".authw") ? {} : null;
     if (selector === "[data-shell-scroll]") return shell;
     if (selector === "[data-shell-column]") return column;
     if (mode === "sheet" && selector.includes("[data-sheet]")) return {};
@@ -50,7 +50,7 @@ function resize(height: number) {
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal("window", Object.assign(new EventTarget(), { visualViewport: viewport, innerHeight: 800 }));
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { document: doc, visualViewport: viewport, innerHeight: 800 }));
   vi.stubGlobal("document", doc);
   Object.assign(viewport, { height: 800, offsetTop: 0, scale: 1 });
   mode = "normal";
@@ -117,7 +117,7 @@ function mountPane(crossOrigin = false) {
   hook.cleanup();
   mode = "pane";
   const parentViewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
-  const parentWindow = Object.assign(new EventTarget(), { innerHeight: 900, visualViewport: parentViewport });
+  const parentWindow = Object.assign(new EventTarget(), { document: { documentElement: { style: style() } }, innerHeight: 900, visualViewport: parentViewport });
   Object.assign(window, {
     parent: parentWindow,
     frameElement: crossOrigin ? null : { getBoundingClientRect: () => ({ top: 120, bottom: 920, height: 800 }) },

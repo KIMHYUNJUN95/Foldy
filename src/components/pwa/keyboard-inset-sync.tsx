@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import { keyboardViewport, observeIOSKeyboard } from "@/lib/keyboard-viewport";
+import { hasNativePlugin, nativePlatform } from "@/lib/native-app";
 
 /**
  * 화면 키보드 높이를 <html> 의 `--keyboard-inset` CSS 변수로 내보낸다 (VisualViewport
@@ -18,6 +20,8 @@ export function KeyboardInsetSync() {
     // frameElement는 다른 출처에서는 null이므로 그때는 부모 창에 접근하지 않는다.
     const frame = root.hasAttribute("data-pane") ? window.frameElement : null;
     const parentView = frame ? window.parent.visualViewport : null;
+    const host = parentView ? window.parent : window;
+    let nativeHeight = 0;
     let visibleTop = 0;
     let visibleBottom = window.innerHeight;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -29,6 +33,11 @@ export function KeyboardInsetSync() {
 
     const reveal = () => {
       const field = document.activeElement;
+      if (nativeHeight && field?.closest("[data-sheet]") && field.matches("input, textarea, select, [contenteditable=true]")) {
+        clearSpace();
+        field.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        return;
+      }
       if (
         !field?.matches(
           "textarea, input:not([type]), input:is([type=text],[type=search],[type=password],[type=email],[type=tel],[type=url],[type=number]), [contenteditable=true]",
@@ -42,8 +51,15 @@ export function KeyboardInsetSync() {
       const foot = field.closest<HTMLElement>(".gm-mfoot .gm-composer--phone");
       const column = field.closest<HTMLElement>("[data-shell-column]");
       if (padded && (padded !== column || foot)) clearSpace();
-      if (!shell && field.closest(".authw")) {
-        // 로그인·가입은 모바일 셸 없이 문서 전체가 스크롤된다.
+      if (!shell && field.closest(".authw, .obw-main")) {
+        // 로그인·가입·초기 설정은 모바일 셸 없이 문서 전체가 스크롤된다.
+        const nested = field.closest<HTMLElement>(".obw-main .overflow-y-auto");
+        if (nested && nested.scrollHeight > nested.clientHeight) {
+          const area = nested.getBoundingClientRect();
+          const input = field.getBoundingClientRect();
+          nested.scrollTop += Math.max(0, input.bottom - Math.min(area.bottom, visibleBottom) + 8)
+            || Math.min(0, input.top - Math.max(area.top, visibleTop) - 8);
+        }
         const rect = field.getBoundingClientRect();
         const delta = Math.max(0, rect.bottom - visibleBottom + 8) || Math.min(0, rect.top - visibleTop - 8);
         if (delta) window.scrollBy(0, delta);
@@ -55,7 +71,8 @@ export function KeyboardInsetSync() {
       const scroller = foot ?? shell;
       const bounds = scroller.getBoundingClientRect();
       const rect = field.getBoundingClientRect();
-      const bottom = Math.min(bounds.bottom, visibleBottom) - 8;
+      const actionBar = field.closest(".gm-cand-m")?.querySelector(".gm-cand-mbar");
+      const bottom = Math.min(bounds.bottom, visibleBottom, actionBar?.getBoundingClientRect().top ?? Infinity) - 8;
       const top = Math.max(bounds.top, visibleTop) + 8;
       // 가로에서 입력칸이 보이는 높이보다 크면 아래쪽(커서·전송 버튼)을 기준으로 고정한다.
       const delta =
@@ -86,29 +103,42 @@ export function KeyboardInsetSync() {
 
     const update = (event?: Event) => {
       const viewport = parentView ?? vv;
-      const hostHeight = parentView ? window.parent.innerHeight : window.innerHeight;
-      // 확대 자체로 줄어든 높이를 제외한다. iOS는 키보드가 열리며 화면 전체를
-      // 위로 밀기도 하므로 아래가 가려지지 않아도 위쪽 가림을 확인한다.
-      const height = viewport.height * Math.max(1, viewport.scale || 1);
-      const keyboardOpen = hostHeight - height > 1;
-      const bottom = height + viewport.offsetTop;
-      visibleTop = 0;
-      visibleBottom = window.innerHeight;
-      if (keyboardOpen) {
-        const origin = parentView && frame ? frame.getBoundingClientRect().top : 0;
-        visibleBottom = Math.max(0, Math.min(window.innerHeight, bottom - origin));
-        visibleTop = Math.max(0, Math.min(visibleBottom, viewport.offsetTop - origin));
-      }
+      const hostHeight = host.innerHeight;
+      const origin = parentView && frame ? frame.getBoundingClientRect().top : 0;
+      const bounds = keyboardViewport(hostHeight, viewport, nativeHeight, origin, window.innerHeight);
+      visibleTop = bounds.top;
+      visibleBottom = bounds.bottom;
+      const keyboardOpen = visibleTop > 0 || visibleBottom < window.innerHeight - 1;
       const inset = window.innerHeight - visibleBottom;
+      // useThreadFollow와 같은 하단 80px 기준. 여백이 늘기 전 맨 아래였을 때만 마지막 말을 따라간다.
+      const thread = keyboardOpen && Math.round(inset) > (parseFloat(root.style.getPropertyValue("--keyboard-inset")) || 0)
+        ? document.activeElement?.closest(".gm-mthread")?.closest<HTMLElement>("[data-shell-scroll]")
+        : null;
+      const following = thread && thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 80;
       root.style.setProperty("--keyboard-inset", Math.round(inset) + "px");
       root.style.setProperty("--keyboard-viewport-height", visibleBottom - visibleTop + "px");
+      if (thread && following) thread.scrollTop = thread.scrollHeight;
       // 사용자가 직접 스크롤할 때는 기존 포커스 확인만 유지한다.
       if (keyboardOpen && event?.type === "scroll") return;
       clearTimeout(timer);
       if (keyboardOpen) timer = setTimeout(reveal, 120);
       else clearSpace();
     };
-    update();
+    // 부모 창에서만 브리지를 구독한다. 나중에 열린 상세 창도 현 높이를 읽는다.
+    const key = "--foldy-ios-keyboard-height";
+    const signal = "foldy:ios-keyboard";
+    const readHeight = () => {
+      nativeHeight = Number(host.document.documentElement.style.getPropertyValue(key)) || 0;
+      update();
+    };
+    const stop = !frame && nativePlatform() === "ios" && hasNativePlugin("Keyboard")
+      ? observeIOSKeyboard(window, (height) => {
+          root.style.setProperty(key, String(height));
+          window.dispatchEvent(new Event(signal));
+        })
+      : undefined;
+    host.addEventListener(signal, readHeight);
+    readHeight();
     parentView?.addEventListener("resize", update);
     parentView?.addEventListener("scroll", update);
     vv.addEventListener("resize", update);
@@ -119,6 +149,9 @@ export function KeyboardInsetSync() {
     return () => {
       clearTimeout(timer);
       clearSpace();
+      stop?.();
+      host.removeEventListener(signal, readHeight);
+      root.style.removeProperty(key);
       parentView?.removeEventListener("resize", update);
       parentView?.removeEventListener("scroll", update);
       vv.removeEventListener("resize", update);

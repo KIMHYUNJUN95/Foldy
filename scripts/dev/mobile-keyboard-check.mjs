@@ -1,5 +1,5 @@
 // PLAYWRIGHT_PATH=/path/to/playwright-core node scripts/dev/mobile-keyboard-check.mjs
-// 실제 Composer와 키보드 동기화. 외부 전송 없이 VisualViewport 변화만 모의한다.
+// 실제 Composer와 키보드 동기화. 외부 전송 없이 VisualViewport 변화 및 iOS 앱 키보드 이벤트를 모의한다.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -16,10 +16,14 @@ const entry = `
   const d = getDictionary(window.lang);
   const root = createRoot(document.querySelector("#root"));
   window.form = () => root.render(h("div",null,h(KeyboardInsetSync),h("div",{style:{height:900}}),h("input",{type:"search"})));
+  window.candidate = () => root.render(h("div",{className:"gm-root gm-cand-m","data-bar":""},
+    h(KeyboardInsetSync), h("div",{style:{height:900}}),
+    h("textarea",{className:"gm-cand-notch__input"}),
+    h("div",{className:"gm-cand-mbar"}, h("button",{className:"gm-btn"},"Save"))));
   window.draw = () => root.render(h("div", {className:"gm-root gm-mthread"},
     h(KeyboardInsetSync),
-    h("div",{className:"gm-mthread__body",style:{minHeight:1200}}),
-    h("div",{className:"gm-mfoot"}, h("div",null,h(Composer, {
+    h("div",{className:"gm-mthread__body",style:{minHeight:1200}}, h("span",{id:"last",style:{marginTop:"auto"}},"Last message")),
+    h("div",{className:"gm-mfoot"}, window.nativeTest && h("aside",{style:{height:80}},"Knowledge base"), h("div",null,h(Composer, {
       organizationId:"local", variant:"phone", locale:window.lang, canReply:true, canManageReplies:false,
       copy:d.guestMessages, clockCopy:d.worldClock, notify:()=>{}, onSent:()=>{},
       thread:{conversation:{id:"local",channel:"airbnb",guestLanguage:"ja"},messages:[],reservation:{}},
@@ -75,7 +79,7 @@ const { output } = await build({
 const browser = await chromium.launch();
 try {
   const failures = [];
-  for (const [width,height,inset,lang] of [[390,844,340,"ko"],[844,390,210,"ja"],[600,720,300,"en"],[1024,768,310,"ko"]]) {
+  for (const [width,height,inset,lang] of [[430,932,320,"ko"],[390,844,340,"ko"],[844,390,210,"ja"],[600,720,300,"en"],[1024,768,310,"ko"]]) {
     const page = await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});
     page.setDefaultTimeout(3000);
     page.on("pageerror", e=>failures.push(e.message));
@@ -89,9 +93,21 @@ try {
     await page.goto("https://localhost/");
     await page.evaluate(locale=>{
       window.lang=locale;
+      window.nativeTest=innerWidth===430;
+      if (window.nativeTest) {
+        window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"ios",isPluginAvailable:name=>name==="Keyboard"};
+        document.querySelector("main").style.paddingTop="100px"; // 상태 막대 + 점검 안내
+      }
       window.sends=0;
       window.unexpected=()=>{window.sends++;throw Error("unexpected write")};
       window.keyboard=(px,offset=0)=>{
+        if (window.nativeTest) {
+          for (const phase of ["Will","Did"]) {
+            const name="keyboard"+phase+(px?"Show":"Hide");
+            window.dispatchEvent(Object.assign(new Event(name),{keyboardHeight:px}));
+          }
+          return;
+        }
         Object.defineProperties(visualViewport,{
           height:{configurable:true,value:innerHeight-px-offset},
           offsetTop:{configurable:true,value:offset},
@@ -109,6 +125,9 @@ try {
     const check=async (kind,el)=>{
       await el.focus();
       await page.waitForTimeout(220);
+      if(width===430 && kind==="reply") {
+        await page.evaluate(()=>{const sc=document.querySelector("main");sc.scrollTop=sc.scrollHeight});
+      }
       await page.evaluate(px=>window.keyboard(px),inset);
       await page.waitForTimeout(350);
       const result=await el.evaluate(input=>{
@@ -122,9 +141,35 @@ try {
       });
       console.log(width,kind,height-inset,result);
       if (!result.visible || result.bottom>height-inset+1 || result.top<0 || result.send>height-inset+1 || result.font<16) failures.push([width,kind]);
+      if (width===430 && kind==="reply") {
+        const verify=async()=>{
+          const state=await page.evaluate(()=>{
+            const last=document.querySelector("#last").getBoundingClientRect();
+            const foot=document.querySelector(".gm-mfoot").getBoundingClientRect();
+            const button=document.querySelector(".gm-send-round");
+            const rect=button.getBoundingClientRect();
+            return {last:last.bottom,top:last.top,foot:foot.top,edge:foot.bottom,send:rect.bottom,
+              hit:button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),
+              inset:document.documentElement.style.getPropertyValue("--keyboard-inset")};
+          });
+          console.log("iOS",state);
+          if(Math.abs(state.edge-(height-inset))>1 || state.top<100 || state.last>state.foot+1 || state.send>height-inset+1 || !state.hit || state.inset!==inset+"px") failures.push(state);
+        };
+        await verify();
+        // 웹뷰에서도 뒤늦게 높이를 알렸을 때 키보드 여백을 두 번 빼지 않는다.
+        for (const px of [inset,0]) {
+          await page.evaluate(value=>{
+            Object.defineProperty(visualViewport,"height",{configurable:true,value:innerHeight-value});
+            visualViewport.dispatchEvent(new Event("resize"));
+          },px);
+          await page.waitForTimeout(180);
+          await verify();
+        }
+      }
       await el.blur();
       await page.evaluate(()=>window.keyboard(0));
       await page.waitForTimeout(220);
+      assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue("--keyboard-inset")),"0px");
     };
     await field.fill("한글 日本語 English");
     await field.press("Enter");
@@ -180,11 +225,32 @@ try {
     await search.fill("Search");
     await check("form",search);
     assert.equal(await page.locator("[data-shell-column]").evaluate(el=>el.style.paddingBottom),"");
+    if(width===430) {
+      await page.evaluate(()=>window.candidate());
+      const edit=page.locator(".gm-cand-notch__input");
+      await edit.fill("Draft");
+      await page.evaluate(px=>window.keyboard(px),inset);
+      await page.waitForTimeout(350);
+      const bar=await page.locator(".gm-cand-mbar .gm-btn").boundingBox();
+      const inputBox=await edit.boundingBox();
+      console.log("candidate",inputBox,bar);
+      if(!bar || bar.y+bar.height>height-inset+1 || inputBox.y+inputBox.height>bar.y ||
+        !await page.locator(".gm-cand-mbar .gm-btn").isVisible()) failures.push("candidate");
+      await page.evaluate(()=>window.keyboard(0));
+    }
     await page.close();
   }
   // 태블릿 오른쪽 상세 칸은 iframe 자체의 viewport가 줄어들지 않는다.
   const outer=await browser.newPage({viewport:{width:1024,height:768},hasTouch:true});
-  await outer.setContent('<iframe style="position:fixed;inset:60px 0 auto auto;width:580px;height:688px;border:0"></iframe>');
+  await outer.evaluate(()=>{
+    window.lang="ko";
+    window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"ios",isPluginAvailable:name=>name==="Keyboard"};
+  });
+  await outer.setContent('<div id="root"></div><iframe style="position:fixed;inset:60px 0 auto auto;width:580px;height:688px;border:0"></iframe>');
+  for (const file of output) {
+    if (file.type==="chunk") await outer.addScriptTag({content:file.code});
+  }
+  await outer.locator(".gm-field__input").waitFor({timeout:3000});
   const pane=outer.frames()[1];
   await pane.setContent('<style>body{margin:0}*{box-sizing:border-box}[data-shell-scroll]{height:100dvh;overflow:auto;padding:18px 24px 32px!important}</style><main data-shell-scroll><div id="root" data-shell-column></div></main>');
   await pane.evaluate(()=>{document.documentElement.dataset.pane="";window.lang="ko"});
@@ -203,6 +269,26 @@ try {
   const box=await input.boundingBox();
   console.log("pane bottom",box.y+box.height);
   if (box.y+box.height>459) failures.push("pane");
+  await outer.evaluate(()=>{
+    Object.defineProperty(visualViewport,"height",{configurable:true,value:innerHeight});
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  const paneInset=()=>pane.evaluate(()=>document.documentElement.style.getPropertyValue("--keyboard-inset"));
+  assert.equal(await paneInset(),"0px");
+  const frameBox=await outer.locator("iframe").boundingBox();
+  const keyboardHeight=310;
+  const keyboardTop=outer.viewportSize().height-keyboardHeight;
+  const overlap=Math.max(0,Math.min(frameBox.height,frameBox.y+frameBox.height-keyboardTop));
+  assert.ok(overlap>0 && overlap<keyboardHeight);
+  await outer.evaluate(height=>{
+    window.dispatchEvent(Object.assign(new Event("keyboardWillShow"),{keyboardHeight:height}));
+  },keyboardHeight);
+  await outer.waitForTimeout(350);
+  assert.equal(await paneInset(),Math.round(overlap)+"px");
+  const nativeBox=await input.boundingBox();
+  if(nativeBox.y+nativeBox.height>keyboardTop+1) failures.push("native pane");
+  await outer.evaluate(()=>window.dispatchEvent(new Event("keyboardDidHide")));
+  assert.equal(await paneInset(),"0px");
   await outer.close();
   assert.deepEqual(failures,[]);
 } finally {await browser.close()}

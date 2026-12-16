@@ -66,14 +66,23 @@ const INFO_REASONS: ReadonlySet<string> = new Set(["reference_only", "reference_
 /**
  * 참고 자료 근거 규칙(51a §10-15). 비슷함은 `ai_reference_search` 의 코사인 비슷함(1 - 거리).
  * - 근거로 쓰기: `evidenceMinSimilarity` 이상인 대목만, 위에서 `maxEvidence` 개까지.
- * - 「자료와 다름」: 승인 KB 답을 쓰는데 `conflictMinSimilarity` 이상인 대목이 있으면 — 같은 내용을 자료도 말한다는 뜻이라
- *   글이 다를 수 있다. 내용 비교는 하지 않는다(모델 없이 틀린 판정을 하지 않게) — KB 가 이기고 표시만 남긴다.
+ * - 「자료와 다름」: 승인 KB 답을 쓰는데 `conflictMinSimilarity` 이상인 대목(위에서 `maxEvidence` 개)을 서버가 KB 답과 AI 로
+ *   비교해(`reference-compare`) 실제로 다르다(`differs: true`)고 나온 것만 — KB 가 이기고 표시만 남긴다. 비교 안 함 · 실패 · 같음은 표시 없음.
  */
 export const REFERENCE_DECISION_RULES = {
   evidenceMinSimilarity: 0.5,
   conflictMinSimilarity: 0.6,
   maxEvidence: 3,
 } as const;
+
+/** 비교할 대목 — 비슷함 `conflictMinSimilarity` 이상, 높은 순 `maxEvidence` 개. */
+export function conflictCandidateIds(references: readonly { id: string; similarity: number }[]): string[] {
+  return [...references]
+    .sort((a, b) => b.similarity - a.similarity)
+    .filter((hit) => hit.similarity >= REFERENCE_DECISION_RULES.conflictMinSimilarity)
+    .slice(0, REFERENCE_DECISION_RULES.maxEvidence)
+    .map((hit) => hit.id);
+}
 
 const HANDOFF_REASONS: ReadonlySet<string> = new Set([
   "channel_not_replyable",
@@ -147,7 +156,7 @@ export type DecisionInput = {
   companyNeverAutoTopics: readonly string[];
   evidence: readonly DecisionEvidence[];
   /** 참고 자료 검색 결과(대목 id · 비슷함) — 검색을 안 했으면 빈 목록. 주제가 없어도 쓴다. */
-  references?: readonly { id: string; similarity: number }[];
+  references?: readonly { id: string; similarity: number; differs?: boolean }[];
   /** 회사의 KB 항목 수(승인 여부 무관) — 0 이면 「KB 를 채워 주세요」. */
   orgKbCount: number;
   /** 모델 초안 결과 — 아직 안 만들었으면 null. */
@@ -260,7 +269,8 @@ export function decideAiAction(input: DecisionInput): AiDecision {
   let referenceIds: string[] = [];
   let referenceConflict = false;
   if (evidenceIds.length > 0) {
-    referenceIds = pick(REFERENCE_DECISION_RULES.conflictMinSimilarity);
+    const differing = new Set(references.filter((hit) => hit.differs === true).map((hit) => hit.id));
+    referenceIds = conflictCandidateIds(references).filter((id) => differing.has(id));
     referenceConflict = referenceIds.length > 0;
     if (referenceConflict) reasons.push("reference_conflict");
   } else {

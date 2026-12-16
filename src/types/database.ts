@@ -6400,10 +6400,12 @@ export type Database = {
           last_error_key: string | null
           last_ok_at: string | null
           last_tried_at: string | null
+          mask_fingerprint: string | null
           mime: string | null
           organization_id: string
           pages: number | null
           raw_sha256: string | null
+          remask_requested_at: string | null
           refresh_mode: "daily" | "manual"
           room_id: string | null
           scope: "org" | "building" | "room"
@@ -6427,10 +6429,12 @@ export type Database = {
           last_error_key?: string | null
           last_ok_at?: string | null
           last_tried_at?: string | null
+          mask_fingerprint?: string | null
           mime?: string | null
           organization_id: string
           pages?: number | null
           raw_sha256?: string | null
+          remask_requested_at?: string | null
           refresh_mode?: "daily" | "manual"
           room_id?: string | null
           scope?: "org" | "building" | "room"
@@ -6454,10 +6458,12 @@ export type Database = {
           last_error_key?: string | null
           last_ok_at?: string | null
           last_tried_at?: string | null
+          mask_fingerprint?: string | null
           mime?: string | null
           organization_id?: string
           pages?: number | null
           raw_sha256?: string | null
+          remask_requested_at?: string | null
           refresh_mode?: "daily" | "manual"
           room_id?: string | null
           scope?: "org" | "building" | "room"
@@ -11159,9 +11165,22 @@ export type Database = {
         Args: { p_organization_id: string; p_paused: boolean }
         Returns: string | null
       }
+      ai_reference_finish_remask: {
+        Args: {
+          p_mask_fingerprint: string
+          p_organization_id: string
+          p_remask_requested_at: string
+          p_source_id: string
+        }
+        Returns: boolean
+      }
       ai_reference_refresh_due_organizations: {
         Args: { p_limit?: number }
         Returns: { organization_id: string; run_date: string; timezone: string }[]
+      }
+      ai_reference_remask_due_organizations: {
+        Args: { p_limit?: number }
+        Returns: { organization_id: string }[]
       }
       ai_reference_replace_chunks: {
         Args: {
@@ -11169,9 +11188,11 @@ export type Database = {
           p_chunks: Json
           p_content_hash: string
           p_language?: string
+          p_mask_fingerprint?: string
           p_now?: string
           p_organization_id: string
           p_pages?: number
+          p_remask_requested_at?: string
           p_source_id: string
         }
         Returns: { chunk_count: number; content_changed: boolean }[]

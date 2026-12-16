@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHash, createHmac, hkdfSync } from "node:crypto";
 
 /**
  * 참고 자료 실행기(묶음 E2) — 파일 읽기 · 링크 읽기 · 매일 06:00 링크 다시 읽기(틱) · 검색. docs/product/51a §10-13.
@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
  */
 
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
+import { contentHash } from "@/lib/ai/kb-import-model";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { KB_LIMITS, replaceSecretValues, type KbSecretValues } from "@/lib/ai/kb-model";
 import { maskForModel, type MaskedText } from "@/lib/ai/mask";
@@ -189,7 +190,7 @@ export function referenceLimitKey(error: { code?: string; message?: string; deta
 }
 
 export const SOURCE_COLUMNS =
-  "id, kind, title, url, storage_path, mime, pages, bytes, scope, building_id, room_id, refresh_mode, status, last_ok_at, last_tried_at, fail_since, last_error_key, content_hash, raw_sha256, language, content_changed_at, created_at, updated_at";
+  "id, kind, title, url, storage_path, mime, pages, bytes, scope, building_id, room_id, refresh_mode, status, last_ok_at, last_tried_at, fail_since, last_error_key, content_hash, raw_sha256, mask_fingerprint, remask_requested_at, language, content_changed_at, created_at, updated_at";
 
 export type SourceRow = {
   id: string;
@@ -211,6 +212,8 @@ export type SourceRow = {
   last_error_key: string | null;
   content_hash: string | null;
   raw_sha256: string | null;
+  mask_fingerprint: string | null;
+  remask_requested_at: string | null;
   language: string | null;
   content_changed_at: string | null;
   created_at: string;
@@ -272,8 +275,46 @@ function cleanSecrets(text: string, secrets: KbSecretValues): string {
   return replaced.secretLike ? scrubSecretSentences(replaced.body, [...secrets.wifi, ...secrets.entry]) : replaced.body;
 }
 
-/** 저장 전 가리기 — Vault 가 안 되면 null(대체 가리기로 저장하지 않는다). 순서 · 길이는 입력과 같다. */
-export async function maskReferenceTexts(service: Service, organizationId: string, texts: readonly string[]): Promise<string[] | null> {
+type AccessCodeVersion = { id: string; vault_secret_id: string | null; updated_at: string };
+type MaskSecrets = { secrets: KbSecretValues; fingerprint: string };
+
+const MASK_FINGERPRINT_LABEL = "foldy-reference-mask-fingerprint-v1";
+
+/** 지문 HMAC 키 — 새 env 없이 서버 전용 비밀에서 용도별로 파생(HKDF). 키 값은 로그하지 않는다. */
+function maskFingerprintKey(): Buffer {
+  const root = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!root) throw new Error("mask fingerprint key unavailable");
+  return Buffer.from(hkdfSync("sha256", root, "", MASK_FINGERPRINT_LABEL, 32));
+}
+
+/**
+ * 가리기에 쓴 회사 비밀값 묶음의 지문(51a §10-13 판정 ③) — 건물 칸 값(코드 안 기본값 포함) + Vault 출입 번호 줄의 판(id · 비밀 id ·
+ * 고친 시각, 값은 DB 밖으로 나오지 않음). 값 자체는 저장 · 로그하지 않는다. 소금 없는 해시면 4자리 출입 번호를 사전 대입으로
+ * 맞출 수 있어 서버 비밀 파생 키의 HMAC-SHA256 — 키가 바뀌면 지문이 모두 달라져 한 번 다시 가린다(문제 없음).
+ */
+export function maskFingerprint(secrets: KbSecretValues, codes: readonly AccessCodeVersion[]): string {
+  const hash = createHmac("sha256", maskFingerprintKey()).update("mask_v1");
+  for (const value of [...secrets.wifi].sort()) hash.update(`\u0000w\u0001${value}`);
+  for (const value of [...secrets.entry].sort()) hash.update(`\u0000e\u0001${value}`);
+  for (const row of [...codes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    hash.update(`\u0000c\u0001${row.id}\u0001${row.vault_secret_id ?? ""}\u0001${row.updated_at}`);
+  }
+  return hash.digest("hex");
+}
+
+/** 지금 비밀값 묶음 + 지문. 읽기 실패는 던진다(부르는 쪽이 mask_unavailable 로). */
+async function loadMaskSecrets(service: Service, organizationId: string): Promise<MaskSecrets> {
+  const codes = await service
+    .from("access_codes")
+    .select("id, vault_secret_id, updated_at")
+    .eq("organization_id", organizationId)
+    .range(0, 49_999);
+  if (codes.error) throw new Error(`access code versions read: ${code(codes.error)}`);
+  const secrets = await loadKbSecrets(service, organizationId);
+  return { secrets, fingerprint: maskFingerprint(secrets, (codes.data ?? []) as AccessCodeVersion[]) };
+}
+
+async function maskWith(service: Service, organizationId: string, texts: readonly string[], secrets: KbSecretValues): Promise<string[] | null> {
   if (texts.length === 0) return [];
   let stored: string[];
   try {
@@ -282,9 +323,14 @@ export async function maskReferenceTexts(service: Service, organizationId: strin
     console.error("[ai-reference] access code mask unavailable");
     return null;
   }
-  const secrets = await loadKbSecrets(service, organizationId);
   const all = [...secrets.wifi, ...secrets.entry];
   return stored.map((text) => maskForModel(cleanSecrets(text, secrets), { source: "org", secrets: all }).text);
+}
+
+/** 저장 전 가리기 — Vault 가 안 되면 null(대체 가리기로 저장하지 않는다). 순서 · 길이는 입력과 같다. */
+export async function maskReferenceTexts(service: Service, organizationId: string, texts: readonly string[]): Promise<string[] | null> {
+  if (texts.length === 0) return [];
+  return maskWith(service, organizationId, texts, await loadKbSecrets(service, organizationId));
 }
 
 /** 이미 가린 글(대목)을 모델 · 임베딩 입력 꼴로. */
@@ -315,7 +361,7 @@ async function replaceChunks(
   source: SourceRow,
   chunks: readonly ReferenceChunk[],
   vectors: readonly number[][],
-  input: { hash: string; pages: number | null; now: Date },
+  input: { hash: string; pages: number | null; now: Date; fingerprint: string },
 ): Promise<{ ok: true } | { ok: false; errorKey: string }> {
   const model = activeEmbedModel();
   const { error } = await service.rpc("ai_reference_replace_chunks", {
@@ -333,6 +379,9 @@ async function replaceChunks(
     // 링크는 쪽 · 바이트를 넘기지 않는다(자료 줄 check — 링크는 늘 null).
     p_pages: source.kind === "file" && input.pages !== null ? input.pages : undefined,
     p_now: input.now.toISOString(),
+    p_mask_fingerprint: input.fingerprint,
+    // 읽기 전에 본 요청 시각 — 그 뒤에 새로 찍힌 요청은 남아 다음 틱이 다시 가린다.
+    p_remask_requested_at: source.remask_requested_at ?? undefined,
   });
   if (error) {
     // 최종 쪽으로 회사 한도를 다시 판정 — 넘으면 한 트랜잭션 전체가 취소되고 옛 대목이 남는다.
@@ -357,8 +406,15 @@ async function storeContent(
   organizationId: string,
   pages: readonly ReferencePage[],
   pageCount: number | null,
-): Promise<{ ok: true; changed: boolean; written: boolean; hash: string; chunks: number } | { ok: false; errorKey: string }> {
-  const masked = await maskReferenceTexts(deps.service, organizationId, pages.map((page) => page.text));
+): Promise<{ ok: true; changed: boolean; written: boolean; hash: string; chunks: number; fingerprint: string } | { ok: false; errorKey: string }> {
+  let mask: MaskSecrets;
+  try {
+    mask = await loadMaskSecrets(deps.service, organizationId);
+  } catch {
+    console.error("[ai-reference] mask secrets unavailable");
+    return { ok: false, errorKey: "mask_unavailable" };
+  }
+  const masked = await maskWith(deps.service, organizationId, pages.map((page) => page.text), mask.secrets);
   if (!masked) return { ok: false, errorKey: "mask_unavailable" };
   const chunks = chunkPages(pages.map((page, index) => ({ page: page.page, text: masked[index] })));
   if (chunks.length === 0) return { ok: false, errorKey: "empty" };
@@ -370,14 +426,14 @@ async function storeContent(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("source_id", source.id);
-    if (!count.error && (count.count ?? 0) > 0) return { ok: true, changed: false, written: false, hash, chunks: count.count ?? 0 };
+    if (!count.error && (count.count ?? 0) > 0) return { ok: true, changed: false, written: false, hash, chunks: count.count ?? 0, fingerprint: mask.fingerprint };
   }
   const previousHash = source.content_hash;
   const vectors = await embedChunks(deps, chunks);
   if (!vectors) return { ok: false, errorKey: "embed_unavailable" };
-  const replaced = await replaceChunks(deps.service, organizationId, source, chunks, vectors, { hash, pages: pageCount, now: deps.now() });
+  const replaced = await replaceChunks(deps.service, organizationId, source, chunks, vectors, { hash, pages: pageCount, now: deps.now(), fingerprint: mask.fingerprint });
   if (!replaced.ok) return replaced;
-  return { ok: true, changed: hash !== previousHash, written: true, hash, chunks: chunks.length };
+  return { ok: true, changed: hash !== previousHash, written: true, hash, chunks: chunks.length, fingerprint: mask.fingerprint };
 }
 
 /** 같은 자료를 겹쳐 읽지 않게 — 마지막 시도가 쿨다운 안이면 잡지 못한다. 잡으면 `last_tried_at` 을 지금으로. */
@@ -421,7 +477,8 @@ function rawSha256(bytes: Uint8Array): string {
 /**
  * 받은 원본(가리기 전 바이트)이 지난 성공 때와 같으면 대목 수, 아니면 null. 지난 읽기가 성공(active)이고 대목이 남아 있을 때만
  * 건너뛴다 — 실패 · 중단 · 첫 읽기(processing)는 다시 읽는다. 사람이 누른 「지금 다시 읽기」도 같다(같은 원본 = 같은 결과).
- * 판정 대기: 비밀 값(Vault · 건물 칸)이 나중에 바뀌어 다시 가려야 하는 경우도 지금은 건너뛴다(51a §10-14).
+ * 비밀값 지문이 다르거나 다시 가리기 요청이 있으면(51a §10-13 판정 ③) 원본을 다시 꺼내지 않고 **저장된 대목만** 다시 가린다 —
+ * 스캔 자료도 Claude 를 다시 부르지 않는다(비용 = 바뀐 대목의 임베딩뿐). 다시 가리기를 못 하면 null(전체 다시 읽기).
  */
 async function unchangedRawChunks(deps: ReferenceDeps, organizationId: string, source: SourceRow, raw: string): Promise<number | null> {
   if (source.status !== "active" || source.last_error_key || !source.content_hash || source.raw_sha256 !== raw) return null;
@@ -430,13 +487,104 @@ async function unchangedRawChunks(deps: ReferenceDeps, organizationId: string, s
     .select("id", { count: "exact", head: true })
     .eq("organization_id", organizationId)
     .eq("source_id", source.id);
-  return !count.error && (count.count ?? 0) > 0 ? (count.count ?? 0) : null;
+  if (count.error || (count.count ?? 0) === 0) return null;
+  const remasked = await remaskStoredChunks(deps, organizationId, source);
+  return remasked.ok ? (count.count ?? 0) : null;
+}
+
+type StoredChunkRow = { id: string; ord: number; page: number | null; body: string; content_hash: string };
+
+/**
+ * 저장된 대목만 지금 비밀값으로 다시 가리기 — 지문이 같고 요청이 없으면 아무것도 하지 않는다. 바뀐 대목만 다시 임베딩 · 고치고
+ * `ai_reference_finish_remask` 로 지문 저장 · 읽기 전에 본 요청 비우기. 원본 다시 받기 · Claude 읽기 없음.
+ */
+async function remaskStoredChunks(
+  deps: ReferenceDeps,
+  organizationId: string,
+  source: SourceRow,
+): Promise<{ ok: true; changedChunks: number } | { ok: false; errorKey: string }> {
+  let mask: MaskSecrets;
+  try {
+    mask = await loadMaskSecrets(deps.service, organizationId);
+  } catch {
+    console.error("[ai-reference] mask secrets unavailable");
+    return { ok: false, errorKey: "mask_unavailable" };
+  }
+  if (mask.fingerprint === source.mask_fingerprint && !source.remask_requested_at) return { ok: true, changedChunks: 0 };
+  const listed = await deps.service
+    .from("knowledge_source_chunks")
+    .select("id, ord, page, body, content_hash")
+    .eq("organization_id", organizationId)
+    .eq("source_id", source.id)
+    .order("ord", { ascending: true })
+    .range(0, REFERENCE_RULES.maxChunksPerSource - 1);
+  if (listed.error) return { ok: false, errorKey: "write_failed" };
+  const rows = (listed.data ?? []) as StoredChunkRow[];
+  const masked = await maskWith(deps.service, organizationId, rows.map((row) => row.body), mask.secrets);
+  if (!masked) return { ok: false, errorKey: "mask_unavailable" };
+  const next: ReferenceChunk[] = rows.map((row, index) => ({ ord: row.ord, page: row.page, text: masked[index], hash: contentHash(masked[index]) }));
+  const changed = next.map((chunk, index) => ({ chunk, row: rows[index] })).filter(({ chunk, row }) => chunk.text !== row.body);
+  if (changed.length > 0) {
+    const vectors = await embedChunks(deps, changed.map(({ chunk }) => chunk));
+    if (!vectors) return { ok: false, errorKey: "embed_unavailable" };
+    const model = activeEmbedModel();
+    for (const [index, { chunk, row }] of changed.entries()) {
+      // 읽어 둔 본문일 때만 고친다 — 그 사이 다른 읽기가 대목을 바꿨으면(0줄) 옛 본문으로 덮지 않고 실패.
+      const updated = await deps.service
+        .from("knowledge_source_chunks")
+        .update({ body: chunk.text, content_hash: chunk.hash, embedding: toVectorLiteral(vectors[index]), embed_model: model })
+        .eq("organization_id", organizationId)
+        .eq("id", row.id)
+        .eq("content_hash", row.content_hash)
+        .select("id");
+      // 일부만 고쳐졌으면 요청을 비우지 않는다 — 다음 틱이 다시(같은 비밀값이면 같은 결과).
+      if (updated.error || ((updated.data ?? []) as unknown[]).length !== 1) {
+        if (updated.error) console.error("[ai-reference] remask chunk write failed", code(updated.error));
+        return { ok: false, errorKey: "write_failed" };
+      }
+    }
+    // 자료 해시도 새 대목으로 — 다음 다시 읽기가 「내용 바뀜」으로 잘못 보지 않게(content_changed_at 은 그대로). 읽어 둔 해시일 때만.
+    if (!source.content_hash) return { ok: false, errorKey: "write_failed" };
+    const hashed = await deps.service
+      .from("knowledge_sources")
+      .update({ content_hash: sourceContentHash(next) })
+      .eq("organization_id", organizationId)
+      .eq("id", source.id)
+      .eq("content_hash", source.content_hash)
+      .select("id");
+    if (hashed.error || ((hashed.data ?? []) as unknown[]).length !== 1) {
+      if (hashed.error) console.error("[ai-reference] remask hash write failed", code(hashed.error));
+      return { ok: false, errorKey: "write_failed" };
+    }
+  }
+  const finished = await deps.service.rpc("ai_reference_finish_remask", {
+    p_organization_id: organizationId,
+    p_source_id: source.id,
+    p_mask_fingerprint: mask.fingerprint,
+    // 요청 없이 지문만 다르면(코드 안 기본값이 바뀜) 비울 요청이 없다 — 가장 이른 시각으로 지문만 적는다.
+    p_remask_requested_at: source.remask_requested_at ?? new Date(0).toISOString(),
+  });
+  if (finished.error) {
+    console.error("[ai-reference] remask finish failed", code(finished.error));
+    return { ok: false, errorKey: "write_failed" };
+  }
+  return { ok: true, changedChunks: changed.length };
 }
 
 /** 성공 마무리 — 대목을 RPC 로 바꿨으면 원본 해시만, 아니면 상태와 함께. */
-async function finishOk(deps: ReferenceDeps, organizationId: string, source: SourceRow, stored: { written: boolean; hash: string }, raw: string, pages?: number): Promise<void> {
+async function finishOk(deps: ReferenceDeps, organizationId: string, source: SourceRow, stored: { written: boolean; hash: string; fingerprint: string }, raw: string, pages?: number): Promise<void> {
   if (!stored.written) {
     await writeState(deps, organizationId, source, { ok: true, hash: stored.hash, pages, raw });
+    // 대목은 그대로(새로 가려도 같은 글) — 지문 · 읽기 전에 본 요청만 마무리.
+    if (stored.fingerprint !== source.mask_fingerprint || source.remask_requested_at) {
+      const { error } = await deps.service.rpc("ai_reference_finish_remask", {
+        p_organization_id: organizationId,
+        p_source_id: source.id,
+        p_mask_fingerprint: stored.fingerprint,
+        p_remask_requested_at: source.remask_requested_at ?? new Date(0).toISOString(),
+      });
+      if (error) console.error("[ai-reference] mask fingerprint write failed", code(error));
+    }
     return;
   }
   const { error } = await deps.service.from("knowledge_sources").update({ raw_sha256: raw }).eq("organization_id", organizationId).eq("id", source.id);
@@ -1016,6 +1164,71 @@ export async function runDueReferenceRefreshes(
       console.error("[ai-reference] daily run threw", error instanceof Error ? error.name : "unknown");
       out.push({ organizationId, result: "failed" });
     }
+  }
+  return out;
+}
+
+// ── 다시 가리기(틱) ───────────────────────────────────────────────────────────
+
+export const REFERENCE_REMASKS_PER_TICK = 5;
+
+/** 비밀값이 바뀌어 다시 가릴 회사 — SQL `ai_reference_remask_due_organizations`. 실패는 빈 목록. */
+export async function loadDueReferenceRemasks(service: Service, limit: number): Promise<Array<{ organization_id: string }>> {
+  try {
+    const due = await service.rpc("ai_reference_remask_due_organizations", { p_limit: limit });
+    if (due.error) {
+      console.error("[ai-reference] remask due read failed", code(due.error));
+      return [];
+    }
+    return (due.data ?? []) as Array<{ organization_id: string }>;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 다시 가리기 요청이 있는 자료마다 저장된 대목만 다시 가린다(원본 · Claude 없음, 바뀐 대목만 임베딩). 자료를 잡을 때 last_tried_at 을
+ * 찍는다(SQL 다시 하기 30분 규칙). 처리 중(processing) 자료는 건너뛰고 요청을 남긴다. 대목이 없는 실패 자료는 지문만 적고 요청을
+ * 비운다 — 다음 읽기가 새 비밀값으로 가린다. `sources` = 이번에 잡은 자료 수(0 이면 틱이 다른 갈래로 넘어간다).
+ */
+export async function runDueReferenceRemasks(
+  deps: ReferenceDeps,
+  rows: readonly { organization_id: string }[],
+  deadline: number,
+): Promise<Array<{ organizationId: string; sources: number; failed: number }>> {
+  const out: Array<{ organizationId: string; sources: number; failed: number }> = [];
+  for (const row of rows.slice(0, REFERENCE_REMASKS_PER_TICK)) {
+    if (Date.now() > deadline) break;
+    const organizationId = row.organization_id;
+    const listed = await deps.service
+      .from("knowledge_sources")
+      .select(SOURCE_COLUMNS)
+      .eq("organization_id", organizationId)
+      .not("remask_requested_at", "is", null)
+      .order("remask_requested_at", { ascending: true })
+      .range(0, 9_999);
+    if (listed.error) {
+      console.error("[ai-reference] remask list failed", code(listed.error));
+      out.push({ organizationId, sources: 0, failed: 1 });
+      continue;
+    }
+    let sources = 0;
+    let failed = 0;
+    for (const source of (listed.data ?? []) as SourceRow[]) {
+      if (Date.now() + LINK_RESERVE_MS > deadline) break;
+      // 첫 읽기 · 다시 읽기 도중이면 건드리지 않는다 — 그 읽기가 옛 비밀값으로 가렸을 수 있어 지문을 적거나 요청을 비우면 안 된다.
+      if (source.status === "processing") continue;
+      if (!(await claimSource(deps.service, organizationId, source.id, deps.now()))) continue;
+      sources += 1;
+      try {
+        const result = await remaskStoredChunks(deps, organizationId, source);
+        if (!result.ok) failed += 1;
+      } catch {
+        console.error("[ai-reference] remask threw");
+        failed += 1;
+      }
+    }
+    out.push({ organizationId, sources, failed });
   }
   return out;
 }

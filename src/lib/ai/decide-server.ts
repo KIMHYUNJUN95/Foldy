@@ -10,12 +10,15 @@ import "server-only";
  * - 손님 글 원문은 판정 정규식에만 쓰고 모델에 보내지 않는다. 모델에는 `MaskedText` 만(초안 쪽 책임).
  * - 근거 순서(E2-c, 51a §10-15): 승인 KB › 참고 자료(주제를 몰라도 검색 — 가린 손님 글의 임베딩) › 넘김.
  *   자료 검색은 회사 AI 한도가 남았을 때만(질문 임베딩도 같은 한도 아래). 검색 실패는 자료 없음으로.
+ * - 「자료와 다름」: KB 답을 쓰는 판정이면 비슷함 높은 대목을 KB 답과 AI 로 비교(`reference-compare` — 캐시 · 예약 후 정산 · 한도)해
+ *   실제로 다른 것만 표시. 비교를 못 하면 표시 없음.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { openOrMergeHandoff } from "@/lib/ai-handoffs/server";
 import {
+  conflictCandidateIds,
   decideAiAction,
   decisionBookingStatus,
   resolvePolicyMode,
@@ -33,6 +36,7 @@ import {
 } from "@/lib/ai/kb-search";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { maskForModel, type MaskedText } from "@/lib/ai/mask";
+import { compareWithClaude, findDifferingReferences, type ComparePair, type ReferenceComparer } from "@/lib/ai/reference-compare";
 import { proposeFrequentReferenceCandidates, searchReferences, type ReferenceHit } from "@/lib/ai/reference-server";
 import { hasAnthropicKey } from "@/lib/guest-messages/ai-config";
 import { assistCapReached } from "@/lib/guest-messages/ai-assist-server";
@@ -189,6 +193,8 @@ export type RunAiDecisionInput = {
   record?: { runId: string; messageId?: string | null; confidence?: number | null; promptVersion?: string | null };
   /** false = 넘김 판정이어도 대기함을 열지 않는다(시험 채팅창 · 보내지 않는 모드). 기본 true. */
   openHandoff?: boolean;
+  /** 「자료와 다름」 비교 공급자 — 시험용. 기본 Claude. */
+  compare?: ReferenceComparer;
 };
 
 /** 참고 자료 근거의 기록 꼴(`ai_runs.kb_evidence` 안, KB 줄과 함께) — 칩 「자료에서 찾음 · 이름 · N쪽」. 대목 글은 넣지 않는다. */
@@ -232,6 +238,45 @@ async function referenceHitsFor(
   }
 }
 
+/** KB 답을 쓰는 판정만 — 비슷함 높은 대목 × 근거 KB 답을 비교해 실제로 다른 대목 id. 무엇이 실패해도 빈 묶음. */
+async function differingReferences(
+  service: Service,
+  input: { organizationId: string; now: Date; compare: ReferenceComparer; decision: AiDecision; hits: readonly KbHit[]; referenceHits: readonly ReferenceHit[] },
+): Promise<Set<string>> {
+  if (input.decision.action === "handoff" || input.decision.evidenceIds.length === 0) return new Set();
+  const candidates = conflictCandidateIds(input.referenceHits.map((hit) => ({ id: hit.chunkId, similarity: hit.similarity })));
+  if (candidates.length === 0) return new Set();
+  const used = new Set(input.decision.evidenceIds);
+  const kbHits = input.hits.flatMap((hit) => (used.has(hit.itemId) && hit.body?.trim() ? [{ itemId: hit.itemId, body: hit.body }] : []));
+  const byChunk = new Map(input.referenceHits.map((hit) => [hit.chunkId, hit]));
+  const pairs: ComparePair[] = candidates.flatMap((chunkId) => {
+    const chunk = byChunk.get(chunkId);
+    return chunk
+      ? kbHits.map((kb) => ({ itemId: kb.itemId, kbBody: kb.body, chunkId, chunkBody: chunk.body, chunkHash: chunk.contentHash }))
+      : [];
+  });
+  if (pairs.length === 0) return new Set();
+  try {
+    const secrets = await loadKbSecrets(service, input.organizationId);
+    return await findDifferingReferences(service, {
+      organizationId: input.organizationId,
+      compare: input.compare,
+      secrets: [...secrets.wifi, ...secrets.entry],
+      pairs,
+      allows: async () => {
+        try {
+          return !(await assistCapReached(service, input.organizationId, input.now));
+        } catch {
+          return false;
+        }
+      },
+    });
+  } catch (error) {
+    console.error("[ai-decide] reference compare skipped", { message: error instanceof Error ? error.message : "unknown" });
+    return new Set();
+  }
+}
+
 export type RunAiDecisionResult = {
   decision: AiDecision;
   /** 판정이 근거로 쓴 항목만 — id · 주제 · 범위(원문은 돌려주지 않는다). */
@@ -257,7 +302,7 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
       })
     : [];
   const referenceHits = await referenceHitsFor(service, context, { organizationId: input.organizationId, guestText: input.guestText, now });
-  const decision = decideAiAction({
+  const decisionInput: DecisionInput = {
     ...context,
     guestText: input.guestText,
     topicKey: input.topicKey,
@@ -275,7 +320,23 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
       validUntil: hit.validUntil,
     })),
     references: referenceHits.map((hit) => ({ id: hit.chunkId, similarity: hit.similarity })),
+  };
+  const firstPass = decideAiAction(decisionInput);
+  const differing = await differingReferences(service, {
+    organizationId: input.organizationId,
+    now,
+    compare: input.compare ?? compareWithClaude,
+    decision: firstPass,
+    hits,
+    referenceHits,
   });
+  const decision =
+    differing.size > 0
+      ? decideAiAction({
+          ...decisionInput,
+          references: referenceHits.map((hit) => ({ id: hit.chunkId, similarity: hit.similarity, differs: differing.has(hit.chunkId) })),
+        })
+      : firstPass;
 
   const evidence = evidenceSnapshot(hits, decision.evidenceIds);
   const byChunk = new Map(referenceHits.map((hit) => [hit.chunkId, hit]));

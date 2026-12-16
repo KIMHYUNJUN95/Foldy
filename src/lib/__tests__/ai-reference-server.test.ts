@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 import type { MaskedText } from "@/lib/ai/mask";
@@ -15,20 +15,24 @@ vi.mock("@/lib/ai/access-codes-server", () => ({
     return texts.map((text) => text.replaceAll("7390", "[출입 번호]"));
   }),
 }));
+const kbSecrets = { wifi: ["sunny2026"], entry: ["4821"] };
 vi.mock("@/lib/ai/kb-server", () => ({
-  loadKbSecrets: vi.fn(async () => ({ wifi: ["sunny2026"], entry: ["4821"] })),
+  loadKbSecrets: vi.fn(async () => ({ wifi: [...kbSecrets.wifi], entry: [...kbSecrets.entry] })),
 }));
 
 import {
   REFERENCE_BUCKET,
   ingestFile,
+  loadDueReferenceRemasks,
   loadDueReferenceSweeps,
+  maskFingerprint,
   meteredReader,
   recoverStaleReferences,
   referenceLimitKey,
   refreshLink,
   runDueReferenceSweeps,
   runDueReferenceRefreshes,
+  runDueReferenceRemasks,
   runManualReference,
   searchReferences,
   sweepReferenceStorage,
@@ -111,8 +115,20 @@ function fakeReplaceChunks(args: Record<string, unknown>, tables: Record<string,
     content_hash: args.p_content_hash,
     pages: args.p_pages ?? src.pages,
     content_changed_at: changed ? args.p_now : (src.content_changed_at ?? null),
+    mask_fingerprint: args.p_mask_fingerprint ?? src.mask_fingerprint ?? null,
+    remask_requested_at:
+      args.p_remask_requested_at && src.remask_requested_at && String(src.remask_requested_at) <= String(args.p_remask_requested_at) ? null : (src.remask_requested_at ?? null),
   });
   return { data: [{ chunk_count: (args.p_chunks as unknown[]).length, content_changed: changed }], error: null };
+}
+
+/** `ai_reference_finish_remask` 흉내 — 지문 저장 · 읽기 전에 본 요청까지만 비움. */
+function fakeFinishRemask(args: Record<string, unknown>, tables: Record<string, FakeRow[]>) {
+  const src = tables.knowledge_sources.find((row) => row.id === args.p_source_id && row.organization_id === args.p_organization_id);
+  if (!src) return { data: null, error: { code: "P0002" } };
+  src.mask_fingerprint = args.p_mask_fingerprint;
+  if (src.remask_requested_at && String(src.remask_requested_at) <= String(args.p_remask_requested_at)) src.remask_requested_at = null;
+  return { data: src.remask_requested_at === null, error: null };
 }
 
 function source(overrides: Record<string, unknown>) {
@@ -167,8 +183,14 @@ function deps(overrides: Partial<ReferenceDeps> = {}): ReferenceDeps {
   };
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(() => {
+  // 지문 HMAC 키를 파생하는 서버 전용 비밀 — 시험 값(실제 키 아님).
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
   maskState.fail = false;
+  kbSecrets.wifi = ["sunny2026"];
+  kbSecrets.entry = ["4821"];
   replaceFails = false;
   replaceError = null;
   budgetOk = true;
@@ -190,11 +212,19 @@ beforeEach(() => {
         source({ id: LINK_2, organization_id: ORG_B, kind: "link", url: "https://example.com/b", refresh_mode: "daily" }),
       ],
       knowledge_source_chunks: [],
+      access_codes: [{ id: "ac-1", organization_id: ORG, vault_secret_id: "v-1", updated_at: "2026-12-01T00:00:00Z" }],
       ai_import_jobs: [],
       ai_import_job_items: [],
     },
     {
       ai_reference_replace_chunks: fakeReplaceChunks,
+      ai_reference_finish_remask: fakeFinishRemask,
+      ai_reference_remask_due_organizations: (args: Record<string, unknown>, tables: Record<string, FakeRow[]>) => ({
+        data: [...new Set(tables.knowledge_sources.filter((row) => row.remask_requested_at).map((row) => row.organization_id))]
+          .slice(0, Number(args.p_limit ?? 5))
+          .map((organization_id) => ({ organization_id })),
+        error: null,
+      }),
       ai_reference_search: () => ({
         data: [
           { chunk_id: "c1", source_id: FILE, title: "안내", kind: "file", scope: "org", body: "체크인 15시", page: 1, content_hash: "h", similarity: 0.82 },
@@ -709,5 +739,167 @@ describe("원본 해시로 다시 꺼내기 건너뛰기(M5)", () => {
     maskState.fail = true;
     await refreshLink(deps(), ORG, LINK);
     expect(sourceRow(LINK).raw_sha256).toBe(before);
+  });
+});
+
+describe("회사 비밀값이 바뀌면 다시 가리기(판정 ③)", () => {
+  const LATER = "2026-12-15T00:00:00Z";
+  const REQUESTED = "2026-12-16T00:30:00Z";
+  const linkBody = () => chunksOf(LINK).map((row) => String(row.body)).join("\n");
+
+  it("읽기 성공 때 비밀값 묶음 지문(HMAC)을 replace 에 넘겨 저장 — 값 자체는 어디에도 없다", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    const fp = sourceRow(LINK).mask_fingerprint as string;
+    expect(fp).toMatch(/^[0-9a-f]{64}$/);
+    expect((fake.rpcCalls.find((call) => call.name === "ai_reference_replace_chunks")?.args as Record<string, unknown> | undefined)?.p_mask_fingerprint).toBe(fp);
+    expect(JSON.stringify(sourceRow(LINK))).not.toContain("sunny2026");
+  });
+
+  it("지문은 건물 값 · 출입 번호 줄 판이 바뀌면 달라지고, 순서와는 무관", () => {
+    const codes = [{ id: "a", vault_secret_id: "v", updated_at: "t1" }, { id: "b", vault_secret_id: null, updated_at: "t1" }];
+    const base = maskFingerprint({ wifi: ["x", "y"], entry: ["1"] }, codes);
+    expect(maskFingerprint({ wifi: ["y", "x"], entry: ["1"] }, [...codes].reverse())).toBe(base);
+    expect(maskFingerprint({ wifi: ["x", "z"], entry: ["1"] }, codes)).not.toBe(base);
+    expect(maskFingerprint({ wifi: ["x", "y"], entry: ["1"] }, [{ ...codes[0], updated_at: "t2" }, codes[1]])).not.toBe(base);
+  });
+
+  it("지문은 서버 비밀에서 파생한 키의 HMAC — 키 없이 사전 대입으로 못 맞춘다 · 키가 바뀌면 지문도 바뀐다 · 키 없으면 던진다", () => {
+    const secrets = { wifi: [], entry: ["1234"] };
+    const fp = maskFingerprint(secrets, []);
+    const plain = createHash("sha256").update("mask_v1").update("\u0000e\u00011234").digest("hex");
+    expect(fp).toMatch(/^[0-9a-f]{64}$/);
+    expect(fp).not.toBe(plain);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "another-key");
+    expect(maskFingerprint(secrets, [])).not.toBe(fp);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    expect(() => maskFingerprint(secrets, [])).toThrow();
+  });
+
+  it("틱: 처리 중(첫 읽기 · 다시 읽기 도중) 자료는 건너뛰고 요청을 남긴다 — 지문 · 잡기 시각도 그대로", async () => {
+    Object.assign(sourceRow(LINK), { status: "processing", remask_requested_at: REQUESTED, last_tried_at: null, mask_fingerprint: null });
+    expect(await runDueReferenceRemasks(deps(), [{ organization_id: ORG }], Date.now() + 60_000)).toEqual([{ organizationId: ORG, sources: 0, failed: 0 }]);
+    expect(sourceRow(LINK)).toMatchObject({ remask_requested_at: REQUESTED, last_tried_at: null, mask_fingerprint: null });
+    expect(fake.rpcCalls.some((call) => call.name === "ai_reference_finish_remask")).toBe(false);
+  });
+
+  it("틱: 다시 가리는 사이 대목이 다른 읽기로 바뀌면(고친 줄 0) 실패 · 요청 남김 · 새 대목 그대로", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    kbSecrets.wifi = ["sunny2026", "주차장"];
+    Object.assign(sourceRow(LINK), { remask_requested_at: REQUESTED, last_tried_at: LATER });
+    // 임베딩 도중 다른 읽기가 대목을 통째로 바꿈(새 id).
+    const swap = () => {
+      fake.tables.knowledge_source_chunks = fake.tables.knowledge_source_chunks.map((row) => (row.source_id === LINK ? { ...row, id: `new-${String(row.id)}`, body: "새 내용" } : row));
+    };
+    const base = deps();
+    const out = await runDueReferenceRemasks({ ...base, embed: async (texts) => (swap(), base.embed(texts)) }, [{ organization_id: ORG }], Date.now() + 60_000);
+    expect(out).toEqual([{ organizationId: ORG, sources: 1, failed: 1 }]);
+    expect(sourceRow(LINK).remask_requested_at).toBe(REQUESTED);
+    expect(chunksOf(LINK).every((row) => row.body === "새 내용")).toBe(true);
+    expect(fake.rpcCalls.some((call) => call.name === "ai_reference_finish_remask")).toBe(false);
+  });
+
+  it("틱: 다시 가리는 사이 자료 해시가 바뀌면(다른 읽기) 해시를 덮어쓰지 않고 실패 · 요청 남김", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    kbSecrets.wifi = ["sunny2026", "주차장"];
+    Object.assign(sourceRow(LINK), { remask_requested_at: REQUESTED, last_tried_at: LATER });
+    const bump = () => {
+      fake.tables.knowledge_sources = fake.tables.knowledge_sources.map((row) => (row.id === LINK ? { ...row, content_hash: "other-read" } : row));
+    };
+    const base = deps();
+    const out = await runDueReferenceRemasks({ ...base, embed: async (texts) => (bump(), base.embed(texts)) }, [{ organization_id: ORG }], Date.now() + 60_000);
+    expect(out).toEqual([{ organizationId: ORG, sources: 1, failed: 1 }]);
+    expect(sourceRow(LINK)).toMatchObject({ content_hash: "other-read", remask_requested_at: REQUESTED });
+    expect(fake.rpcCalls.some((call) => call.name === "ai_reference_finish_remask")).toBe(false);
+  });
+
+  it("읽는 도중 비밀값이 바뀌면 — 저장은 하되 지문은 시작 때 값이라, 다음 읽기가 지문 비교로 다시 가린다", async () => {
+    const startFp = maskFingerprint({ wifi: ["sunny2026"], entry: ["4821"] }, [{ id: "ac-1", vault_secret_id: "v-1", updated_at: "2026-12-01T00:00:00Z" }]);
+    // 가린 뒤 · 저장 전(임베딩 도중)에 건물 값이 바뀜 — 이번 저장은 옛 값으로 가린 대목.
+    const base = deps();
+    await refreshLink({ ...base, embed: async (texts) => ((kbSecrets.wifi = ["sunny2026", "주차장"]), base.embed(texts)) }, ORG, LINK);
+    expect(sourceRow(LINK).mask_fingerprint).toBe(startFp);
+    expect(linkBody()).toContain("주차장");
+    sourceRow(LINK).last_tried_at = LATER;
+    expect(await refreshLink(deps(), ORG, LINK)).toMatchObject({ ok: true, changed: false });
+    expect(linkBody()).not.toContain("주차장");
+    expect(sourceRow(LINK).mask_fingerprint).not.toBe(startFp);
+  });
+
+  it("원본 같고 지문 같으면 건너뜀(임베딩 · 가리기 없음)", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    sourceRow(LINK).last_tried_at = LATER;
+    const embeds = embedCalls.length;
+    maskState.fail = true;
+    expect(await refreshLink(deps(), ORG, LINK)).toMatchObject({ ok: true, changed: false });
+    expect(embedCalls.length).toBe(embeds);
+  });
+
+  it("원본 같고 건물 값(코드 기본값 포함)이 바뀌면 — 다시 꺼내지 않고 저장된 대목만 다시 가림 · 바뀐 대목만 임베딩", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    const before = sourceRow(LINK).mask_fingerprint;
+    sourceRow(LINK).last_tried_at = LATER;
+    expect(linkBody()).toContain("주차장");
+    kbSecrets.wifi = ["sunny2026", "주차장"];
+    let fetched = 0;
+    const embeds = embedCalls.length;
+    const result = await refreshLink(deps({ fetchUrl: async () => (fetched++, fetchResult) }), ORG, LINK);
+    expect(result).toMatchObject({ ok: true, changed: false });
+    expect(fetched).toBe(1);
+    expect(linkBody()).not.toContain("주차장");
+    expect(embedCalls.length).toBe(embeds + 1);
+    expect(sourceRow(LINK).mask_fingerprint).not.toBe(before);
+    expect(fake.rpcCalls.filter((call) => call.name === "ai_reference_replace_chunks")).toHaveLength(1);
+  });
+
+  it("틱: 요청 있는 자료만 저장된 대목을 다시 가리고 요청을 비움 · 다른 회사는 그대로", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    kbSecrets.wifi = ["sunny2026", "주차장"];
+    Object.assign(sourceRow(LINK), { remask_requested_at: REQUESTED, last_tried_at: LATER });
+    Object.assign(sourceRow(LINK_2), { remask_requested_at: REQUESTED, last_tried_at: LATER });
+    fake.tables.knowledge_source_chunks.push({ id: "b-1", organization_id: ORG_B, source_id: LINK_2, ord: 0, page: null, body: "주차장 B", content_hash: "x" });
+    const due = await loadDueReferenceRemasks(fake.client as never, 5);
+    expect(due.map((row) => row.organization_id).sort()).toEqual([ORG, ORG_B].sort());
+    const out = await runDueReferenceRemasks(deps(), [{ organization_id: ORG }], Date.now() + 60_000);
+    expect(out).toEqual([{ organizationId: ORG, sources: 1, failed: 0 }]);
+    expect(linkBody()).not.toContain("주차장");
+    expect(sourceRow(LINK)).toMatchObject({ remask_requested_at: null, last_tried_at: NOW.toISOString() });
+    expect(sourceRow(LINK_2).remask_requested_at).toBe(REQUESTED);
+    expect(chunksOf(LINK_2)[0].body).toBe("주차장 B");
+  });
+
+  it("틱: 비밀값이 그대로(지문 같음)여도 요청은 비우고, 바뀐 대목이 없으면 임베딩 없음", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    Object.assign(sourceRow(LINK), { remask_requested_at: REQUESTED, last_tried_at: LATER });
+    const embeds = embedCalls.length;
+    await runDueReferenceRemasks(deps(), [{ organization_id: ORG }], Date.now() + 60_000);
+    expect(embedCalls.length).toBe(embeds);
+    expect(sourceRow(LINK).remask_requested_at).toBeNull();
+  });
+
+  it("틱: 가리기(Vault)가 안 되면 요청을 남겨 다음에 다시", async () => {
+    await refreshLink(deps(), ORG, LINK);
+    Object.assign(sourceRow(LINK), { remask_requested_at: REQUESTED, last_tried_at: LATER });
+    maskState.fail = true;
+    expect(await runDueReferenceRemasks(deps(), [{ organization_id: ORG }], Date.now() + 60_000)).toEqual([{ organizationId: ORG, sources: 1, failed: 1 }]);
+    expect(sourceRow(LINK).remask_requested_at).toBe(REQUESTED);
+  });
+
+  it("다시 읽기 도중 새 요청이 찍히면(읽기 전에 본 시각보다 뒤) 비우지 않는다", async () => {
+    Object.assign(sourceRow(LINK), { remask_requested_at: "2026-12-16T00:00:00Z" });
+    const later = "2026-12-16T00:59:00Z";
+    // 가짜 DB 는 줄을 참조로 돌려주므로 새 객체로 바꿔 「읽어 둔 값」과 갈라 놓는다.
+    const stamp = () => {
+      fake.tables.knowledge_sources = fake.tables.knowledge_sources.map((row) => (row.id === LINK ? { ...row, remask_requested_at: later } : row));
+    };
+    await refreshLink(deps({ fetchUrl: async () => (stamp(), fetchResult) }), ORG, LINK);
+    expect(sourceRow(LINK).remask_requested_at).toBe(later);
+  });
+
+  it("틱 판단: 다시 가리기는 가격 작업 · 미룬 재조회 다음, 매일 일보다 먼저", async () => {
+    const { decideBeds24Tick } = await import("@/lib/beds24/tick-plan");
+    const base = { cooldownActive: false, pendingPriceJobs: false, deferredRefreshes: 0 };
+    expect(decideBeds24Tick({ ...base, referenceRemasksDue: 1, kbImportsDue: 1, referenceRefreshesDue: 1 })).toBe("reference_remask");
+    expect(decideBeds24Tick({ ...base, deferredRefreshes: 1, referenceRemasksDue: 1 })).toBe("refresh_deferred");
+    expect(decideBeds24Tick({ ...base, pendingPriceJobs: true, referenceRemasksDue: 1 })).toBe("run_price_jobs");
   });
 });

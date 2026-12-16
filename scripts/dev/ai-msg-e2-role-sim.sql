@@ -128,8 +128,8 @@ begin
     end;
     reset role;
     insert into results (name, ok, seen) values (
-      '읽기: ' || who || case when expect_rows then ' 는 A 자료 7 · 신고 1 · 파일 1 읽음' else ' 는 0줄' end,
-      case when expect_rows then n_src = 7 and n_rep = 1 and n_obj = 1 else n_src = 0 and n_rep = 0 and n_obj = 0 end,
+      '읽기: ' || who || case when expect_rows then ' 는 A 자료 7 · 신고 1 읽음 · 원본 파일 0(판정 ① 서버만)' else ' 는 0줄' end,
+      case when expect_rows then n_src = 7 and n_rep = 1 and n_obj = 0 else n_src = 0 and n_rep = 0 and n_obj = 0 end,
       n_src || '/' || n_rep || '/' || n_obj);
     insert into results (name, ok, seen) values ('격리: ' || who || ' 는 B 자료 · 신고 · 파일 0줄', n_b = 0, n_b::text);
     insert into results (name, ok, seen) values ('권한: ' || who || ' 는 대목 표 못 읽음', chunk_denied, chunk_denied::text);
@@ -876,6 +876,216 @@ from pg_class c where c.oid = 'public.knowledge_source_sweeps'::regclass;
 insert into results (name, ok, seen) values
   ('원본 해시: hex64 아니면 거절', pg_temp.rejects(format($q$update public.knowledge_sources set raw_sha256 = 'XYZ' where id = %L$q$, pg_temp.v('srcB')), '23514'), ''),
   ('원본 해시: hex64 는 저장(한도 판정 없음)', pg_temp.rejects(format($q$update public.knowledge_sources set raw_sha256 = %L where id = %L; select 1/0$q$, repeat('c', 64), pg_temp.v('srcB')), '22012'), '');
+
+-- ── 판정 반영(202701070101) ─────────────────────────────────────────────────────────
+insert into results (name, ok, seen)
+select '판정①: 버킷 사람 정책 0개', count(*) = 0, count(*)::text
+from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'knowledge sources%';
+
+do $$
+declare
+  n int;
+begin
+  set local role service_role;
+  select count(*) into n from storage.objects where bucket_id = 'knowledge-sources' and name like pg_temp.v('orgA') || '/%';
+  reset role;
+  insert into results (name, ok, seen) values ('판정①: service_role 은 원본 파일 목록을 봄', n >= 1, n::text);
+end
+$$;
+
+insert into results (name, ok, seen)
+select '판정③: 새 칸 2개 · 한도 트리거 대상 칸(organization_id · kind · pages · bytes)에 없음',
+       (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'knowledge_sources'
+         and column_name in ('mask_fingerprint', 'remask_requested_at')) = 2
+       and (select array_agg(a.attname::text order by a.attname) from pg_trigger t
+              join pg_attribute a on a.attrelid = t.tgrelid and a.attnum = any (t.tgattr::int2[])
+             where t.tgname = 'knowledge_sources_limits') = array['bytes', 'kind', 'organization_id', 'pages'],
+       '';
+
+insert into results (name, ok, seen)
+select '판정③: 트리거 함수 · 새 함수 실행 권한 — authenticated · anon 없음, service_role 있음',
+       not has_function_privilege('authenticated', 'public.knowledge_sources_request_remask()', 'execute')
+       and not has_function_privilege('anon', 'public.knowledge_sources_request_remask()', 'execute')
+       and not has_function_privilege('authenticated', 'public.ai_reference_remask_due_organizations(integer)', 'execute')
+       and not has_function_privilege('anon', 'public.ai_reference_remask_due_organizations(integer)', 'execute')
+       and not has_function_privilege('authenticated', 'public.ai_reference_finish_remask(uuid, uuid, text, timestamptz)', 'execute')
+       and not has_function_privilege('anon', 'public.ai_reference_finish_remask(uuid, uuid, text, timestamptz)', 'execute')
+       and not has_function_privilege('authenticated', 'public.ai_reference_replace_chunks(uuid, uuid, jsonb, text, integer, bigint, text, timestamptz, text, timestamptz)', 'execute')
+       and has_function_privilege('service_role', 'public.ai_reference_remask_due_organizations(integer)', 'execute')
+       and has_function_privilege('service_role', 'public.ai_reference_finish_remask(uuid, uuid, text, timestamptz)', 'execute')
+       and (select count(*) from pg_proc where proname = 'ai_reference_replace_chunks') = 1
+       and (select p.prosecdef and p.proconfig = array['search_path=""'] from pg_proc p where p.proname = 'knowledge_sources_request_remask'),
+       '';
+
+-- 사람은 새 칸을 못 씀(어드민도).
+do $$
+declare
+  who text;
+  denied boolean;
+begin
+  foreach who in array array['adminA', 'managerA'] loop
+    perform public.sim_as(pg_temp.v(who), pg_temp.v('orgA'));
+    set local role authenticated;
+    begin
+      update public.knowledge_sources set remask_requested_at = null, mask_fingerprint = repeat('a', 64) where organization_id = pg_temp.v('orgA');
+      denied := false;
+    exception when insufficient_privilege then denied := true;
+    end;
+    reset role;
+    insert into results (name, ok, seen) values ('판정③: ' || who || ' 는 새 칸 못 씀', denied, denied::text);
+  end loop;
+end
+$$;
+
+-- 원천이 바뀌면 그 회사만 찍힘 · 상관없는 칸은 안 찍힘 · 지문 check.
+do $$
+declare
+  a uuid := pg_temp.v('orgA');
+  b uuid := pg_temp.v('orgB');
+  n_a int; n_a_all int; n_b int;
+  code_id uuid;
+  info_id uuid;
+begin
+  update public.knowledge_sources set remask_requested_at = null where organization_id in (a, b);
+
+  -- 상관없는 칸(note)만 바뀜 → 안 찍힘
+  insert into public.property_operation_infos (organization_id, canonical_name) values (a, 'sim e2 remask') returning id into info_id;
+  update public.knowledge_sources set remask_requested_at = null where organization_id in (a, b);
+  update public.property_operation_infos set note = 'memo' where id = info_id;
+  select count(*) filter (where remask_requested_at is not null) into n_a from public.knowledge_sources where organization_id = a;
+  insert into results (name, ok, seen) values ('판정③: 건물 정보 메모만 바꾸면 안 찍힘', n_a = 0, n_a::text);
+
+  -- 와이파이(guest_info) 바뀜 → A 전부 찍힘, B 안 찍힘
+  update public.property_operation_infos set guest_info = jsonb_build_object('wifiPassword', 'sim-new-pass') where id = info_id;
+  select count(*) filter (where remask_requested_at is not null), count(*) into n_a, n_a_all from public.knowledge_sources where organization_id = a;
+  select count(*) filter (where remask_requested_at is not null) into n_b from public.knowledge_sources where organization_id = b;
+  insert into results (name, ok, seen) values
+    ('판정③: 건물 와이파이 칸 바뀜 → A 자료 모두 찍힘', n_a = n_a_all and n_a > 0, n_a || '/' || n_a_all),
+    ('판정③: 다른 회사(B) 자료는 안 찍힘(건물 정보)', n_b = 0, n_b::text);
+
+  -- 출입 코드(access_codes) 넣기 · 고치기 · 지우기 → A 만
+  update public.knowledge_sources set remask_requested_at = null where organization_id in (a, b);
+  insert into public.access_codes (organization_id, building_id, kind, vault_secret_id)
+    values (a, pg_temp.v('buildingA'), 'entry', vault.create_secret('sim-e2-code', 'sim-e2-remask:' || gen_random_uuid()::text)) returning id into code_id;
+  select count(*) filter (where remask_requested_at is not null) into n_a from public.knowledge_sources where organization_id = a;
+  select count(*) filter (where remask_requested_at is not null) into n_b from public.knowledge_sources where organization_id = b;
+  insert into results (name, ok, seen) values
+    ('판정③: 출입 코드 넣기 → A 찍힘', n_a = n_a_all, n_a::text),
+    ('판정③: 다른 회사(B) 자료는 안 찍힘(출입 코드)', n_b = 0, n_b::text);
+  update public.knowledge_sources set remask_requested_at = null where organization_id = a;
+  -- 값과 상관없는 칸(검토 표시 · 수정자)만 → 안 찍힘
+  update public.access_codes set updated_by = null, needs_review = false where id = code_id;
+  select count(*) filter (where remask_requested_at is not null) into n_a from public.knowledge_sources where organization_id = a;
+  insert into results (name, ok, seen) values ('판정③: 출입 코드 값과 상관없는 칸만 → 안 찍힘', n_a = 0, n_a::text);
+  -- 값 바꾸기(write_access_code 처럼 vault_secret_id · last2 를 다시 씀) → 찍힘
+  update public.access_codes set vault_secret_id = vault_secret_id, last2 = '12' where id = code_id;
+  select count(*) filter (where remask_requested_at is not null) into n_a from public.knowledge_sources where organization_id = a;
+  insert into results (name, ok, seen) values ('판정③: 출입 코드 값 고치기 → A 찍힘', n_a = n_a_all, n_a::text);
+  update public.knowledge_sources set remask_requested_at = null where organization_id = a;
+  delete from public.access_codes where id = code_id;
+  select count(*) filter (where remask_requested_at is not null) into n_a from public.knowledge_sources where organization_id = a;
+  insert into results (name, ok, seen) values ('판정③: 출입 코드 지우기 → A 찍힘', n_a = n_a_all, n_a::text);
+
+  insert into results (name, ok, seen) values ('판정③: 지문은 hex64 만',
+    pg_temp.rejects(format($q$update public.knowledge_sources set mask_fingerprint = 'XYZ' where id = %L$q$, pg_temp.v('srcLinkA')), '23514'), '');
+end
+$$;
+
+-- 리뷰 반영: 요청 시각은 뒤로 가지 않음 · 와이파이 아닌 손님 칸은 안 찍힘 · 찍기는 updated_at 을 안 바꿈.
+do $$
+declare
+  a uuid := pg_temp.v('orgA');
+  src uuid := pg_temp.v('srcLinkA');
+  info_id uuid;
+  later timestamptz := now() + interval '1 hour';
+  r record;
+  n_a int;
+  cleared boolean;
+begin
+  select id into info_id from public.property_operation_infos where organization_id = a and canonical_name = 'sim e2 remask';
+  -- 다른 트랜잭션이 이미 더 늦은 요청을 찍어 둔 상황(하위 트랜잭션으로 써서 같은 트랜잭션 거르기를 타지 않게).
+  begin
+    update public.knowledge_sources set remask_requested_at = later where id = src;
+  exception when others then raise;
+  end;
+  update public.property_operation_infos set guest_info = jsonb_build_object('wifiPassword', 'sim-newer-pass') where id = info_id;
+  select remask_requested_at into r from public.knowledge_sources where id = src;
+  insert into results (name, ok, seen) values ('리뷰: 요청 시각은 뒤로 가지 않음(늦은 값보다 큼)', r.remask_requested_at > later, r.remask_requested_at::text);
+  cleared := public.ai_reference_finish_remask(a, src, repeat('f', 64), later);
+  insert into results (name, ok, seen) values ('리뷰: 먼저 본 시각(R)보다 늦은 요청은 finish 가 안 비움', not cleared, cleared::text);
+
+  -- 손님 칸 중 와이파이가 아닌 키만 바뀜 → 안 찍힘
+  update public.knowledge_sources set remask_requested_at = null where organization_id = a;
+  update public.property_operation_infos set guest_info = guest_info || jsonb_build_object('checkInTime', '15:00') where id = info_id;
+  select count(*) filter (where remask_requested_at is not null) into n_a from public.knowledge_sources where organization_id = a;
+  insert into results (name, ok, seen) values ('리뷰: 손님 칸 중 와이파이 아닌 키만 → 안 찍힘', n_a = 0, n_a::text);
+
+  -- 찍기는 자료 updated_at 을 바꾸지 않음
+  set local session_replication_role = replica;
+  update public.knowledge_sources set updated_at = '2000-01-01 00:00:00+00', remask_requested_at = null where id = src;
+  set local session_replication_role = origin;
+  update public.property_operation_infos set guest_info = jsonb_build_object('wifiName', 'sim-newer-name') where id = info_id;
+  select updated_at, remask_requested_at into r from public.knowledge_sources where id = src;
+  insert into results (name, ok, seen) values ('리뷰: 찍기는 updated_at 그대로', r.remask_requested_at is not null and r.updated_at = '2000-01-01 00:00:00+00', r.updated_at::text);
+  update public.knowledge_sources set title = title || ' (sim)' where id = src;
+  select updated_at into r from public.knowledge_sources where id = src;
+  insert into results (name, ok, seen) values ('리뷰: 다른 칸 고치면 updated_at 은 바뀜', r.updated_at > '2000-01-01 00:00:00+00', '');
+end
+$$;
+
+-- 대상 판정 · 바꾸기 RPC 의 비우기 · finish.
+do $$
+declare
+  a uuid := pg_temp.v('orgA');
+  src uuid := pg_temp.v('srcLinkA');
+  t0 timestamptz := now() - interval '10 minutes';
+  due boolean;
+  cleared boolean;
+  r record;
+begin
+  update public.knowledge_sources set remask_requested_at = null where organization_id = a;
+  select exists (select 1 from public.ai_reference_remask_due_organizations(50) x where x.organization_id = a) into due;
+  insert into results (name, ok, seen) values ('판정③: 요청 없으면 대상 아님', not due, '');
+
+  update public.knowledge_sources set remask_requested_at = t0, last_tried_at = t0 - interval '1 day' where id = src;
+  select exists (select 1 from public.ai_reference_remask_due_organizations(50) x where x.organization_id = a) into due;
+  insert into results (name, ok, seen) values ('판정③: 요청 뒤 시도 없음 → 바로 대상(06:00 규칙 없음)', due, '');
+
+  update public.knowledge_sources set last_tried_at = t0 + interval '1 minute' where id = src;
+  select exists (select 1 from public.ai_reference_remask_due_organizations(50) x where x.organization_id = a) into due;
+  insert into results (name, ok, seen) values ('판정③: 요청 뒤 시도했고 30분 안 → 대상 아님', not due, '');
+
+  update public.knowledge_sources set last_tried_at = now() - interval '31 minutes', remask_requested_at = now() - interval '40 minutes' where id = src;
+  select exists (select 1 from public.ai_reference_remask_due_organizations(50) x where x.organization_id = a) into due;
+  insert into results (name, ok, seen) values ('판정③: 실패 뒤 30분 지나면 다시 대상', due, '');
+  insert into results (name, ok, seen) values ('판정③: 틱 판정이 다시 가리기를 봄(idle 아님)', public.beds24_tick_if_needed() <> 'idle', '');
+
+  -- replace_chunks: 본 시각 이전 요청만 비움, 지문 저장
+  update public.knowledge_sources set remask_requested_at = t0 where id = src;
+  perform * from public.ai_reference_replace_chunks(a, src, '[]'::jsonb, repeat('d', 64),
+    p_mask_fingerprint => repeat('e', 64), p_remask_requested_at => t0 - interval '1 minute');
+  select remask_requested_at, mask_fingerprint into r from public.knowledge_sources where id = src;
+  insert into results (name, ok, seen) values ('판정③: replace — 읽는 사이 새 요청은 남김 · 지문 저장',
+    r.remask_requested_at = t0 and r.mask_fingerprint = repeat('e', 64), coalesce(r.remask_requested_at::text, 'null'));
+  perform * from public.ai_reference_replace_chunks(a, src, '[]'::jsonb, repeat('d', 64), p_remask_requested_at => t0);
+  select remask_requested_at, mask_fingerprint into r from public.knowledge_sources where id = src;
+  insert into results (name, ok, seen) values ('판정③: replace — 본 요청이면 비움 · 지문 null 이면 그대로',
+    r.remask_requested_at is null and r.mask_fingerprint = repeat('e', 64), '');
+  insert into results (name, ok, seen) values ('판정③: replace — 지문 꼴 틀리면 22023',
+    pg_temp.rejects(format($q$select * from public.ai_reference_replace_chunks(%L::uuid, %L::uuid, '[]'::jsonb, %L, p_mask_fingerprint => 'bad')$q$, a, src, repeat('d', 64)), '22023'), '');
+
+  -- finish_remask: 상태 · 해시 그대로, 비우기 규칙 같음, 다른 회사 P0002
+  update public.knowledge_sources set status = 'warning', fail_since = now(), remask_requested_at = t0 where id = src;
+  cleared := public.ai_reference_finish_remask(a, src, repeat('f', 64), t0 - interval '1 minute');
+  insert into results (name, ok, seen) values ('판정③: finish — 새 요청 있으면 안 비움(false)', not cleared, cleared::text);
+  cleared := public.ai_reference_finish_remask(a, src, repeat('f', 64), t0);
+  select status, content_hash, mask_fingerprint, remask_requested_at into r from public.knowledge_sources where id = src;
+  insert into results (name, ok, seen) values ('판정③: finish — 비움 · 지문 저장 · 상태(warning) · 해시 그대로',
+    cleared and r.remask_requested_at is null and r.mask_fingerprint = repeat('f', 64) and r.status = 'warning' and r.content_hash = repeat('d', 64), r.status);
+  insert into results (name, ok, seen) values ('판정③: finish — 다른 회사 자료면 P0002',
+    pg_temp.rejects(format($q$select public.ai_reference_finish_remask(%L::uuid, %L::uuid, %L, now())$q$, pg_temp.v('orgB'), src, repeat('f', 64)), 'P0002'), '');
+end
+$$;
 
 -- ── 설정 기본값 ──────────────────────────────────────────────────────────────────
 insert into results (name, ok, seen)

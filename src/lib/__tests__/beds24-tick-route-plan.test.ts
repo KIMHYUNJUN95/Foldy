@@ -15,6 +15,11 @@ const state = vi.hoisted(() => ({
   refreshed: 0,
   globalCooldownReads: 0,
   planError: null as Error | null,
+  remaskDue: [] as Array<{ organization_id: string }>,
+  remaskClaimed: 0,
+  remaskRuns: 0,
+  referenceDue: [] as Array<{ organization_id: string }>,
+  referenceRuns: 0,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -58,6 +63,21 @@ vi.mock("@/lib/beds24/tick-deferred", () => ({
   },
 }));
 
+vi.mock("@/lib/ai/reference-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ai/reference-server")>()),
+  loadDueReferenceRemasks: async () => state.remaskDue,
+  runDueReferenceRemasks: async (_deps: unknown, rows: Array<{ organization_id: string }>) => {
+    state.remaskRuns += 1;
+    return rows.map((row) => ({ organizationId: row.organization_id, sources: state.remaskClaimed, failed: 0 }));
+  },
+  loadDueReferenceRefreshes: async () => state.referenceDue,
+  runDueReferenceRefreshes: async () => {
+    state.referenceRuns += 1;
+    return [];
+  },
+  defaultReferenceDeps: () => ({}),
+}));
+
 import { POST } from "@/app/api/beds24/tick/route";
 
 const request = () =>
@@ -72,6 +92,11 @@ beforeEach(() => {
   state.refreshed = 0;
   state.globalCooldownReads = 0;
   state.planError = null;
+  state.remaskDue = [];
+  state.remaskClaimed = 0;
+  state.remaskRuns = 0;
+  state.referenceDue = [];
+  state.referenceRuns = 0;
 });
 
 describe("Beds24 틱 — 회사 고르기 DB 오류(마지막 수정 작은 1)", () => {
@@ -118,5 +143,25 @@ describe("Beds24 틱 — 돌 수 있는 회사만 센다", () => {
   it("남은 회사가 모두 쿨다운이고 다른 할 일이 없으면 cooldown", async () => {
     state.plan.cooling = ["a"];
     expect((await (await POST(request())).json()).action).toBe("cooldown");
+  });
+});
+
+describe("Beds24 틱 — 다시 가리기가 틱을 붙잡지 않는다(51a 판정 ③ 낮음 7)", () => {
+  it("다시 가리기에서 잡은 자료가 0(모두 쿨다운 · 처리 중)이면 같은 틱에서 다음 갈래로", async () => {
+    state.remaskDue = [{ organization_id: "a" }];
+    state.referenceDue = [{ organization_id: "a" }];
+    const body = await (await POST(request())).json();
+    expect(state.remaskRuns).toBe(1);
+    expect(body.action).toBe("reference_refresh");
+    expect(state.referenceRuns).toBe(1);
+  });
+
+  it("하나라도 잡았으면 이번 틱은 다시 가리기로 끝", async () => {
+    state.remaskDue = [{ organization_id: "a" }];
+    state.remaskClaimed = 1;
+    state.referenceDue = [{ organization_id: "a" }];
+    const body = await (await POST(request())).json();
+    expect(body).toMatchObject({ action: "reference_remask", remasks: 1 });
+    expect(state.referenceRuns).toBe(0);
   });
 });

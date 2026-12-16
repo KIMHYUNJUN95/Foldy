@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REFERENCE_DECISION_RULES, decideAiAction, type DecisionInput } from "@/lib/ai/decide";
+import { REFERENCE_DECISION_RULES, conflictCandidateIds, decideAiAction, type DecisionInput } from "@/lib/ai/decide";
 
 // 2026-12-15 12:00 Asia/Tokyo
 const NOW = new Date("2026-12-15T03:00:00.000Z");
@@ -85,8 +85,8 @@ describe("E2-c 판정 순서 — 승인 KB › 참고 자료 › 넘김", () => 
 });
 
 describe("「자료와 다름」 — KB 가 이기고 표시만", () => {
-  it("KB 답을 쓰는데 비슷함이 높은 자료 대목이 있으면 reference_conflict · 둘 다 기록 · 자동은 막지 않음", () => {
-    const d = decideAiAction(input({ evidence: KB, references: [{ id: "r1", similarity: HIGH }, { id: "r2", similarity: MID }] }));
+  it("KB 답과 비교해 실제로 다른 자료 대목(differs)만 reference_conflict · 둘 다 기록 · 자동은 막지 않음", () => {
+    const d = decideAiAction(input({ evidence: KB, references: [{ id: "r1", similarity: HIGH, differs: true }, { id: "r2", similarity: MID, differs: true }] }));
     expect(d.action).toBe("auto");
     expect(d.evidenceIds).toEqual(["kb-1"]);
     expect(d.referenceIds).toEqual(["r1"]);
@@ -95,9 +95,28 @@ describe("「자료와 다름」 — KB 가 이기고 표시만", () => {
   });
 
   it("다른 이유로 초안이어도 표시는 남는다", () => {
-    const d = decideAiAction(input({ evidence: KB, policyMode: "draft", references: [{ id: "r1", similarity: HIGH }] }));
+    const d = decideAiAction(input({ evidence: KB, policyMode: "draft", references: [{ id: "r1", similarity: HIGH, differs: true }] }));
     expect(d.action).toBe("draft");
     expect(d.reasons).toEqual(expect.arrayContaining(["policy_not_auto", "reference_conflict"]));
+  });
+
+  it("비슷하기만 하고 비교하지 않았거나(미정) 같다고 나오면 표시 · 기록 없음", () => {
+    for (const differs of [undefined, false]) {
+      const d = decideAiAction(input({ evidence: KB, references: [{ id: "r1", similarity: HIGH, differs }] }));
+      expect(d).toMatchObject({ action: "auto", referenceIds: [], referenceConflict: false });
+      expect(d.reasons).toEqual([]);
+    }
+  });
+
+  it("비교 대상 = 비슷함 0.6 이상 상위 3개(differs 와 무관)", () => {
+    const refs = [
+      { id: "a", similarity: HIGH },
+      { id: "b", similarity: HIGH + 0.05 },
+      { id: "c", similarity: MID },
+      { id: "d", similarity: HIGH + 0.01 },
+      { id: "e", similarity: HIGH + 0.02 },
+    ];
+    expect(conflictCandidateIds(refs)).toEqual(["b", "e", "d"]);
   });
 });
 

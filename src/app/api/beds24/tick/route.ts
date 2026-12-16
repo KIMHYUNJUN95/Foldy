@@ -13,11 +13,14 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { KB_IMPORTS_PER_TICK, defaultKbImportDeps, loadDueKbImports, runDueKbImports } from "@/lib/ai/kb-import-server";
 import {
   REFERENCE_REFRESHES_PER_TICK,
+  REFERENCE_REMASKS_PER_TICK,
   REFERENCE_SWEEPS_PER_TICK,
   defaultReferenceDeps,
   loadDueReferenceRefreshes,
+  loadDueReferenceRemasks,
   loadDueReferenceSweeps,
   runDueReferenceRefreshes,
+  runDueReferenceRemasks,
   runDueReferenceSweeps,
 } from "@/lib/ai/reference-server";
 import { safeEqualSecret } from "@/lib/api-secret";
@@ -89,7 +92,7 @@ async function handle(request: NextRequest) {
 
   const startedAt = Date.now();
   try {
-    const [plan, deferredResult, kbDue, referenceDue, sweepDue] = await Promise.all([
+    const [plan, deferredResult, kbDue, referenceDue, sweepDue, remaskDue] = await Promise.all([
       // 회사 고르기 DB 오류는 「지금 못 봄」 — 500 대신 503 으로 끝내고 다음 틱(1분 뒤)이 다시 본다(마지막 수정 작은 1).
       planPriceJobOrganizations(scopedPriceJobDeps(supabase)).catch((error: unknown) => {
         console.error("[beds24/tick] price job plan failed", { message: error instanceof Error ? error.message : "unknown" });
@@ -104,6 +107,7 @@ async function handle(request: NextRequest) {
       loadDueKbImports(supabase, KB_IMPORTS_PER_TICK),
       loadDueReferenceRefreshes(supabase, REFERENCE_REFRESHES_PER_TICK),
       loadDueReferenceSweeps(supabase, REFERENCE_SWEEPS_PER_TICK),
+      loadDueReferenceRemasks(supabase, REFERENCE_REMASKS_PER_TICK),
     ]);
     if (!plan) return NextResponse.json({ action: "unavailable", ok: false }, { status: 503 });
     if (deferredResult.error) {
@@ -111,15 +115,25 @@ async function handle(request: NextRequest) {
     }
     const deferredRows = (deferredResult.data ?? []) as DeferredRefreshRow[];
 
-    const action = decideBeds24Tick({
-      // 남은 가격 작업 회사가 모두 그 연결 쿨다운이고 다른 할 일이 없을 때만 「쿨다운」.
-      cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0 && kbDue.length === 0 && referenceDue.length === 0 && sweepDue.length === 0,
-      deferredRefreshes: deferredRows.length,
-      kbImportsDue: kbDue.length,
-      referenceRefreshesDue: referenceDue.length,
-      referenceSweepsDue: sweepDue.length,
-      pendingPriceJobs: plan.ready.length > 0,
-    });
+    const decide = (remasksDue: number) =>
+      decideBeds24Tick({
+        // 남은 가격 작업 회사가 모두 그 연결 쿨다운이고 다른 할 일이 없을 때만 「쿨다운」.
+        cooldownActive: plan.ready.length === 0 && plan.cooling.length > 0 && deferredRows.length === 0 && kbDue.length === 0 && referenceDue.length === 0 && sweepDue.length === 0 && remasksDue === 0,
+        deferredRefreshes: deferredRows.length,
+        kbImportsDue: kbDue.length,
+        referenceRefreshesDue: referenceDue.length,
+        referenceSweepsDue: sweepDue.length,
+        referenceRemasksDue: remasksDue,
+        pendingPriceJobs: plan.ready.length > 0,
+      });
+    let action = decide(remaskDue.length);
+
+    if (action === "reference_remask") {
+      const remasks = await runDueReferenceRemasks(defaultReferenceDeps(supabase), remaskDue, startedAt + MAX_RUNTIME_MS);
+      if (remasks.some((row) => row.sources > 0)) return NextResponse.json({ action, ok: true, remasks: remasks.length });
+      // 하나도 못 잡았으면(모두 쿨다운 · 처리 중 · 목록 읽기 실패) 요청이 남아 있어도 이번 틱을 붙잡지 않고 다음 갈래로.
+      action = decide(0);
+    }
 
     if (action === "run_price_jobs") {
       const outcomes: PriceJobOutcome[] = [];

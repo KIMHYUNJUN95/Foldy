@@ -3392,3 +3392,14 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **실행 항목 트리거** `ai_import_job_items_missing_source`(BEFORE INSERT · UPDATE OF source_id → `ai_import_job_items_drop_missing_source()`): 그 회사에 없는(지워진 · 다른 회사) 자료 id 는 `source_id` 를 null 로 — 묶음 넣기가 외래 키로 통째로 실패하지 않게.
 - **`knowledge_source_sweeps`** (새 표, service_role 전용): `organization_id`(cascade) · `run_date`(회사 날짜) · `started_at` · `finished_at` · `removed_count`. PK `(organization_id, run_date)` — 하루 정리 잡기. 판정 함수 `ai_reference_sweep_due_organizations(p_limit default 5)` → `(organization_id, run_date)`: 파일 자료 줄이나 버킷 파일이 있는 회사 · 회사 시간 06:00 지남 · 오늘 줄 없음(AI 꺼짐과 무관). `beds24_tick_if_needed()` 도 이 대상을 할 일로 본다.
 - **AI 예산 합**: `guest_reply_assist_cost_since_org` · `guest_reply_assist_cost_since` 를 다시 정의 — 기존 두 합에 `ai_runs` 의 `kind = 'kb_extract'` · `eval_set_id is null` · `cost_micro_usd > 0` · 기간 안 줄을 더한다(인자 · 권한 · 보안 설정 그대로). 부분 인덱스 `ai_runs_kb_extract_cost_idx (created_at)`. `ai_runs.kind` check 는 이미 `kb_extract` 를 허용.
+
+## 2026-12-16 AI 손님 메시지 E2 판정 반영 (`202701070101_ai_msg_e2_decisions`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+설명 · 규칙 51a §10-13 「판정 반영」.
+
+- **`knowledge_sources`** 새 칸: `mask_fingerprint text`(대목을 가릴 때 쓴 회사 비밀값 묶음의 sha256, check `knowledge_sources_mask_fingerprint_check` hex64) · `remask_requested_at timestamptz`(비밀값 원천이 바뀐 시각 — 트리거가 찍고 서버가 비움). 부분 인덱스 `knowledge_sources_remask_idx (organization_id) where remask_requested_at is not null`. 한도 트리거 대상 칸이 아니다.
+- **트리거** `access_codes_request_remask`(AFTER INSERT · DELETE — 값(`vault_secret_id`) 있는 줄만 · UPDATE OF `vault_secret_id`, `organization_id`) · `property_operation_infos_request_remask`(AFTER INSERT · UPDATE · DELETE — UPDATE 는 `shared_access` · `room_access` · `guest_info` 의 `wifiName` · `wifiPassword` · `canonical_name` · 회사가 바뀔 때만) → `knowledge_sources_request_remask()`(security definer · `search_path ''`): 바뀐 줄의 회사(고치기에서 회사가 바뀌면 둘 다) `knowledge_sources` 모든 줄에 `remask_requested_at = greatest(기존 + 1µs, clock_timestamp())` — **뒤로 가지 않음**(서버의 「요청 ≤ 본 시각이면 비움」이 새 요청을 지우지 않게). 같은 트랜잭션이 이미 찍은 줄은 다시 쓰지 않음.
+- **`knowledge_sources_set_updated_at` 다시 만듦**: WHEN 조건 — `remask_requested_at` · `mask_fingerprint` · `updated_at` 밖의 칸이 바뀔 때만 `updated_at` 을 바꿈(찍기 · 지문 저장은 「방금 고침」이 아님).
+- **함수**: `ai_reference_remask_due_organizations(p_limit default 5)` → `(organization_id)` · `ai_reference_finish_remask(p_organization_id, p_source_id, p_mask_fingerprint, p_remask_requested_at)` → boolean · `ai_reference_replace_chunks` 에 `p_mask_fingerprint` · `p_remask_requested_at`(기본 null, 옛 8인자 판 drop) · `beds24_tick_if_needed()` 다시 정의(다시 가리기 대상 포함). 모두 service_role 만.
+- **인덱스** `ai_runs_org_prompt_hash_idx (organization_id, prompt_hash) where prompt_hash is not null` — 「자료와 다름」 비교 결과 캐시(`prompt_version = 'reference_compare_v1'`)를 회사 · 프롬프트 해시로 찾기.
+- 버킷 `knowledge-sources` 의 사람 읽기 정책 drop — 사람 정책 0개. 역할 시험 `scripts/dev/ai-msg-e2-role-sim.sql` 189개.

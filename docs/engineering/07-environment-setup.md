@@ -1790,6 +1790,18 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
 - **면제 주소를 더해야 할 때:** 새 크론 route(vercel.json · pg_cron) · 외부 웹훅을 만들면 `src/lib/service-pause/core.ts` `EXEMPT_EXACT` 에도 넣는다.
   `src/lib/__tests__/service-pause-core.test.ts` 가 vercel.json · 마이그레이션의 `'/api/…'` 주소가 모두 면제인지 본다.
 
+### AI 참고 자료 판정 반영 — `202701070101_ai_msg_e2_decisions.sql` (2026-12-16, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+설명 51a §10-13 「판정 반영」 · 표 04 · 권한 05. 새 환경변수 없음.
+
+- **로컬 적용:** `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202701070101_ai_msg_e2_decisions.sql`(두 번 돌려도 같음). 시험: `scripts/dev/ai-msg-e2-role-sim.sql` → `TOTAL|189 pass|0 fail`(E0 50 · E1 45 도 0 fail).
+- **운영 적용 전 확인(읽기만):** `select count(*) from pg_proc where proname = 'ai_reference_replace_chunks';` = 1(8인자) / `select to_regclass('public.knowledge_source_sweeps');` 있음(202701050101 적용됨).
+- **적용 뒤 확인:** `select count(*) from pg_policies where tablename = 'objects' and policyname like 'knowledge sources%';` = 0 / `select pg_get_function_identity_arguments('public.ai_reference_replace_chunks'::regproc);` 끝이 `p_mask_fingerprint text, p_remask_requested_at timestamp with time zone` / `select tgname from pg_trigger where tgname in ('access_codes_request_remask', 'property_operation_infos_request_remask');` 2줄 / `select has_function_privilege('authenticated', 'public.ai_reference_remask_due_organizations(integer)', 'execute');` = false / `select public.beds24_tick_if_needed();` 오류 없음.
+- **인덱스:** `ai_runs_org_prompt_hash_idx` 도 같이 만든다(트랜잭션 안이라 concurrently 아님 — `ai_runs` 가 작아 잠깐 잠김, lock_timeout 에 걸리면 다시 실행). 확인: `select to_regclass('public.ai_runs_org_prompt_hash_idx');` 있음. 되돌리기는 `drop index`.
+- **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202701070101', 'ai_msg_e2_decisions') on conflict do nothing;`
+- **순서:** 마이그레이션 먼저 → 앱 푸시. 지금 배포된 코드는 `replace_chunks` 를 이름 인자 8개로 부르므로 새 10인자 판(뒤 2개 기본 null)과 그대로 맞는다. 적용 직후 지금 운영에 있는 자료 줄은 `remask_requested_at` 이 null 이라 바로 대상이 되지 않는다 — 첫 비밀값 변경부터 찍힘(이미 저장된 대목을 한 번 다시 가리려면 앱 배포 뒤 `update knowledge_sources set remask_requested_at = now()` 를 따로 판단).
+- **되돌리기(앞으로만, 새 마이그레이션):** `knowledge_sources_set_updated_at` 를 WHEN 없이(202701050101 본문) 다시 만들기 · `knowledge_sources_remask_idx` · `ai_runs_org_prompt_hash_idx` drop · 트리거 2개 · `knowledge_sources_request_remask` · `ai_reference_remask_due_organizations` · `ai_reference_finish_remask` drop · 두 칸 · 인덱스 drop · `ai_reference_replace_chunks` 를 202701050101 8인자 본문으로(10인자 drop) · `beds24_tick_if_needed` 를 202701050101 본문으로 · 읽기 정책을 202701050101 본문으로 다시 만들기.
+
 ### AI 참고 자료(파일 · 링크) — `202701050101_ai_msg_e2_reference_sources.sql` (2026-12-16, **로컬만 적용 · 운영 미적용 · 커밋 전**)
 
 설명 51a §10-13 · 표 04 · 권한 05. 새 환경변수 없음. **버킷 `knowledge-sources` 는 마이그레이션이 만든다**(대시보드에서 따로 만들지 않음).

@@ -22,6 +22,8 @@ vi.mock("@/lib/guest-messages/ai-config", async (importOriginal) => ({
 vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: (...args: unknown[]) => embedTexts(...(args as [readonly { text: string }[]])) }));
 
 import { runAiDecision } from "@/lib/ai/decide-server";
+import type { ReferenceComparer } from "@/lib/ai/reference-compare";
+import { assistCapReached } from "@/lib/guest-messages/ai-assist-server";
 
 type Tables = Record<string, Record<string, unknown>[]>;
 
@@ -83,11 +85,24 @@ function setup(opts: { autoSend?: boolean; kb?: boolean } = {}) {
 
 afterEach(() => vi.unstubAllEnvs());
 
+type CompareCall = { system: string; user: string };
+let compareCalls: CompareCall[];
+/** 가짜 비교 공급자 — 실제 외부 호출 없음. */
+function comparer(differs: boolean | "fail" | "throw", costMicroUsd = 700): ReferenceComparer {
+  return async (prompt) => {
+    compareCalls.push({ system: prompt.system.text, user: prompt.user.text });
+    const usage = { model: "claude-test", inputTokens: 300, outputTokens: 20, costMicroUsd };
+    if (differs === "throw") throw new Error("timeout");
+    return differs === "fail" ? { ok: false, ...usage } : { ok: true, differs, ...usage };
+  };
+}
+
 const model = { confident: true, checks: [], body: "No parking on site." };
 
 beforeEach(() => {
   vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
   capReached = false;
+  compareCalls = [];
   embedTexts.mockClear();
   openOrMergeHandoff.mockClear();
 });
@@ -130,11 +145,11 @@ describe("E2-c 서버 판정 — 자료 검색 · 기록", () => {
     expect(result.decision.action).toBe("auto");
   });
 
-  it("KB 답이 있으면 KB 가 이기고 「자료와 다름」 표시 · 둘 다 기록", async () => {
+  it("KB 답이 있고 비교에서 내용이 다르면 KB 가 이기고 「자료와 다름」 표시 · 둘 다 기록", async () => {
     setup({ kb: true });
     const result = await runAiDecision(service.client as never, {
       organizationId: ORG_A, conversationId: CONV_A, guestText: "Is there parking?", topicKey: "parking", model, now: NOW,
-      record: { runId: "run-2" },
+      record: { runId: "run-2" }, compare: comparer(true),
     });
     expect(result.decision).toMatchObject({ action: "auto", evidenceIds: ["kb-p"], referenceIds: ["c-hi"], referenceConflict: true });
     const run = service.tables.ai_runs.find((row) => row.id === "run-2");
@@ -165,5 +180,111 @@ describe("E2-c 서버 판정 — 자료 검색 · 기록", () => {
     expect(result.decision.action).toBe("handoff");
     expect(result.references).toEqual([]);
     logged.mockRestore();
+  });
+});
+
+describe("② 「자료와 다름」 — AI 비교로 실제로 다를 때만", () => {
+  const run = (compare: ReferenceComparer, runId?: string, org = ORG_A) =>
+    runAiDecision(service.client as never, {
+      organizationId: org, conversationId: CONV_A, guestText: "Is there parking?", topicKey: "parking", model, now: NOW, compare,
+      ...(runId ? { record: { runId } } : {}),
+    });
+  const compareRows = () => service.tables.ai_runs.filter((row) => row.kind === "kb_extract" && row.prompt_version === "reference_compare_v1");
+
+  it("같다고 나오면 표시 없음 · 자료 대목도 기록하지 않음(KB 가 이김)", async () => {
+    setup({ kb: true });
+    const result = await run(comparer(false), "run-s");
+    expect(result.decision).toMatchObject({ action: "auto", referenceIds: [], referenceConflict: false });
+    expect(service.tables.ai_runs.find((row) => row.id === "run-s")?.reference_chunk_ids).toEqual([]);
+  });
+
+  it("비교는 비슷함 높은 대목만 · 가린 글만 · 자료 글을 데이터 경계로 감싼다", async () => {
+    setup({ kb: true });
+    await run(comparer(true));
+    expect(compareCalls).toHaveLength(1);
+    const call = compareCalls[0];
+    expect(call.system).toMatch(/data/i);
+    expect(call.system).toMatch(/instruction/i);
+    expect(call.user).toContain("<reference_excerpt>");
+    expect(call.user).toContain("</reference_excerpt>");
+    expect(call.user).toContain("<kb_answer>");
+  });
+
+  it("비용은 예약 줄(kb_extract)을 먼저 넣고 실제 값으로 정산 · 결과를 남긴다", async () => {
+    setup({ kb: true });
+    await run(comparer(true, 1234));
+    const rows = compareRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ organization_id: ORG_A, cost_micro_usd: 1234, decision_reasons: ["reference_differs"], kb_item_ids: ["kb-p"] });
+    // 「30일 3번」 사용 횟수(ai_reference_usage_counts)에 비교 줄이 섞이지 않게 — 대목 해시 · id 는 넣지 않는다(열쇠는 prompt_hash).
+    expect(rows[0].reference_chunk_hashes).toBeUndefined();
+    expect(rows[0].reference_chunk_ids).toBeUndefined();
+    expect(String(rows[0].prompt_hash)).toMatch(/^[0-9a-f]{64}$/);
+    // 예약 → 정산 순서(같은 줄을 고침).
+    const writes = service.writes.filter((w) => w.table === "ai_runs" && (w.payload as Record<string, unknown>)?.kind !== "draft");
+    expect(writes.map((w) => w.op)).toEqual(["insert", "update"]);
+  });
+
+  it("같은 KB 항목 + 대목(해시) 결과는 캐시 — 두 번째 판정은 다시 부르지 않는다", async () => {
+    setup({ kb: true });
+    await run(comparer(true));
+    const second = await run(comparer(false));
+    expect(compareCalls).toHaveLength(1);
+    expect(second.decision.referenceConflict).toBe(true);
+  });
+
+  it("다른 회사의 같은 키 캐시는 쓰지 않는다", async () => {
+    setup({ kb: true });
+    await run(comparer(true));
+    const key = compareRows()[0].prompt_hash;
+    service.tables.ai_runs = [{ ...compareRows()[0], id: "other", organization_id: ORG_B, prompt_hash: key, decision_reasons: ["reference_same"] }];
+    expect((await run(comparer(true))).decision.referenceConflict).toBe(true);
+    expect(compareCalls).toHaveLength(2);
+  });
+
+  it("비교 실패 · 던짐(시간 초과)이면 표시 없음 · 캐시하지 않음 · 쓴 비용은 기록", async () => {
+    setup({ kb: true });
+    expect((await run(comparer("fail", 300))).decision.referenceConflict).toBe(false);
+    expect(compareRows()[0]).toMatchObject({ cost_micro_usd: 300, outcome: "failed", decision_reasons: [] });
+    expect((await run(comparer("throw"))).decision.referenceConflict).toBe(false);
+    expect(compareCalls).toHaveLength(2);
+  });
+
+  it("회사 예산을 넘었으면 비교하지 않고 표시 없음", async () => {
+    setup({ kb: true });
+    // 판정 문맥(한도 남음) → 비교 직전 확인(한도 닿음).
+    vi.mocked(assistCapReached).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const result = await run(comparer(true));
+    expect(compareCalls).toHaveLength(0);
+    expect(result.decision.referenceConflict).toBe(false);
+    expect(compareRows()).toHaveLength(0);
+  });
+
+  it("KB 답이 없으면(자료만) 비교하지 않는다", async () => {
+    setup();
+    await run(comparer(true));
+    expect(compareCalls).toHaveLength(0);
+  });
+
+  it("대목마다 차례로 — 부를 때마다 회사 한도를 다시 보고, 닿으면 남은 대목은 비교하지 않는다", async () => {
+    setup({ kb: true });
+    service.tables.knowledge_source_chunks.push(chunk(ORG_A, "c-hi2", 0.81));
+    // 한도 = 비교 한 번 — 앞선 비교의 예약 줄이 보이면 닿음(동시에 돌리면 둘 다 「남음」을 본다).
+    vi.mocked(assistCapReached).mockImplementation(async () => compareRows().length > 0);
+    try {
+      await run(comparer(true));
+    } finally {
+      vi.mocked(assistCapReached).mockImplementation(async () => capReached);
+    }
+    expect(compareCalls).toHaveLength(1);
+    expect(compareRows()).toHaveLength(1);
+  });
+
+  it("같은 열쇠(같은 KB 글 + 같은 대목 해시)는 한 번만 부르고 결과를 두 대목에 같이 쓴다", async () => {
+    setup({ kb: true });
+    service.tables.knowledge_source_chunks.push({ ...chunk(ORG_A, "c-dup", 0.8), content_hash: "h-c-hi" });
+    const result = await run(comparer(true));
+    expect(compareCalls).toHaveLength(1);
+    expect([...result.decision.referenceIds].sort()).toEqual(["c-dup", "c-hi"]);
   });
 });

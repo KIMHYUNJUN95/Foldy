@@ -1,5 +1,9 @@
 # Mobile Navigation
 
+## 손님 대화 입력칸 (2026-12-17)
+
+답장과 내부 메모를 쓸 때 양옆의 보라색 강조선이 잘리지 않도록 작성 영역의 스크롤 경계를 좌우 4px씩 넓힌다. 입력칸과 보내기 버튼의 위치는 유지한다.
+
 ## 아이폰 앱 키보드 높이 (2026-12-16)
 
 - TestFlight 앱의 키보드가 답장 입력칸을 가린 사례가 있어, iOS에서 Keyboard 플러그인이 설치된 경우 `KeyboardInsetSync`가 창의 `keyboardWillShow`·`keyboardDidShow`와 닫기 이벤트를 함께 듣는다. `KeyboardResize.None`으로 웹 화면 크기가 그대로여도 적용한다.

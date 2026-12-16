@@ -139,6 +139,22 @@ try {
         const visible=input===hit;
         return {visible,top:Math.round(r.top),bottom:Math.round(r.bottom),send:Math.round(send?.bottom||0),font:parseFloat(getComputedStyle(input).fontSize)};
       });
+      if (kind === "reply" || kind === "long draft" || kind === "note") {
+        const edges = await el.evaluate(input => {
+          const composer = input.closest(".gm-composer--phone");
+          const box = composer.getBoundingClientRect();
+          const field = input.getBoundingClientRect();
+          const foot = composer.closest(".gm-mfoot").getBoundingClientRect();
+          return {
+            left: field.left - box.left,
+            right: box.right - field.right,
+            widthLoss: foot.width - field.width,
+            overflow: composer.scrollWidth - composer.clientWidth,
+          };
+        });
+        assert.ok(edges.left >= 4 && edges.right >= 4 && Math.abs(edges.widthLoss) < 1 && !edges.overflow,
+          JSON.stringify({width,kind,edges}));
+      }
       console.log(width,kind,height-inset,result);
       if (!result.visible || result.bottom>height-inset+1 || result.top<0 || result.send>height-inset+1 || result.font<16) failures.push([width,kind]);
       if (width===430 && kind==="reply") {

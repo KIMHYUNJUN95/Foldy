@@ -27,6 +27,7 @@ import {
   type OffHoursCallView,
   type OrgUrgency,
   type SettingGroup,
+  triggerPatch,
 } from "@/lib/notifications/settings-model";
 
 import { NsConfirm, NsSwitch, NsTimeField, TIME_RE, errorText, fill, useAfterPending, type NsCopy } from "./ns-shared";
@@ -35,7 +36,7 @@ import { eventName } from "./personal-settings";
 type ShowToast = (text: string, opts?: { tone?: "ok" | "error"; undo?: () => void }) => void;
 type Panel = SettingGroup | "wide";
 
-type EventDraft = { urgency?: OrgUrgency; locked?: boolean; first?: string; final?: string; referenceTime?: string; osLevel?: NotificationOsLevel };
+type EventDraft = { urgency?: OrgUrgency; locked?: boolean; first?: string; final?: string; referenceTime?: string; osLevel?: NotificationOsLevel; trigger?: number };
 type WideDraft = { offHoursUrgent?: "digest" | "push"; workDayStart?: string; workDayEnd?: string; morningSummaryTime?: string };
 
 const DEFAULT_WORK_START = "09:00";
@@ -61,7 +62,14 @@ function eventValues(view: CompanyEventView, draft: EventDraft | undefined) {
     final: draft?.final ?? String(view.escalation?.final ?? ""),
     referenceTime: draft?.referenceTime ?? view.referenceTime ?? view.defaultReferenceTime ?? "",
     osLevel: draft?.osLevel ?? view.osLevel,
+    trigger: draft?.trigger ?? view.trigger?.minutes ?? null,
   };
+}
+
+/** 「언제부터 알릴까요」 칸 이름 — 시간 단위 사건은 딱 떨어지면 시간, 아니면 분(옛 값). */
+function triggerLabel(copy: NsCopy, unit: "minutes" | "hours", minutes: number): string {
+  if (unit === "hours" && minutes % 60 === 0) return fill(copy.trigger.hours, { n: String(minutes / 60) });
+  return fill(copy.trigger.minutes, { n: String(minutes) });
 }
 
 /** 바꾼 칸 → 서버로 보낼 묶음. 바뀐 게 없으면 null, 값이 틀리면 "invalid". */
@@ -95,6 +103,12 @@ function eventPatch(view: CompanyEventView, draft: EventDraft | undefined, canCh
       patch.escalationMinutesFinal = Number(v.final);
       changed = true;
     }
+  }
+  // 「언제부터 알릴까요」 — 추천(제품 기본)과 같으면 null(기본 따라가기).
+  const trigger = triggerPatch(view.trigger, v.trigger);
+  if (trigger !== undefined) {
+    patch.triggerMinutes = trigger;
+    changed = true;
   }
   const currentRef = view.referenceTime ?? view.defaultReferenceTime ?? "";
   if (view.defaultReferenceTime && v.referenceTime !== currentRef) {
@@ -609,6 +623,32 @@ function EventEditor({
         {v.osLevel === view.recommendedOsLevel ? ` · ${copy.recommended}` : ""}
         {view.recommendedOsLevel !== "urgent" || view.lowerOsLevels.length ? ` · ${copy.b1.osLevelHint}` : ""}
       </p>
+
+      {view.trigger && v.trigger !== null ? (
+        <>
+          <span className="ns-sublabel" id={`${id}-t`}>
+            {copy.trigger.title}
+          </span>
+          <SegmentedControl<string>
+            aria-describedby={`${id}-th`}
+            aria-labelledby={`${id}-n ${id}-t`}
+            fullWidth
+            onChange={(next) => onChange({ trigger: Number(next) })}
+            options={view.trigger.options.map((minutes) => ({
+              value: String(minutes),
+              label: triggerLabel(copy, view.trigger!.unit, minutes),
+            }))}
+            size="sm"
+            value={String(v.trigger)}
+          />
+          <p className="ns-event__who" id={`${id}-th`}>
+            {fill(view.key === "guest_message.stalled" ? copy.trigger.stalledHint : copy.trigger.inventoryHint, {
+              n: triggerLabel(copy, view.trigger.unit, v.trigger),
+            })}
+            {v.trigger === view.trigger.defaultMinutes ? ` · ${copy.recommended}` : ""}
+          </p>
+        </>
+      ) : null}
 
       {view.escalation && v.urgency === "urgent" ? (
         <div className="ns-block">

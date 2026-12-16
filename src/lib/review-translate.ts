@@ -15,7 +15,8 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { tokyoMonthBounds } from "@/lib/guest-messages/ai-assist-model";
+import { orgMonthBounds, platformMonthBounds } from "@/lib/notifications/org-month";
+import { readOrgLocale } from "@/lib/org-locale";
 import { getOrgSettings } from "@/lib/org-settings";
 import {
   resolveTranslationCaps,
@@ -177,19 +178,27 @@ export function createTranslationBudget(options: { strict?: boolean; organizatio
     async reserve(chars) {
       if (!used) {
         const db = untyped(getSupabaseServiceClient() as unknown as SupabaseClient<unknown>);
-        // 달 시작 = 도쿄 날짜 기준(플랫폼 합 · 회사 합 같이) — 2026-12-02 검토 L5. 예전엔 UTC 1일 0시(도쿄 9시)였다.
-        const since = tokyoMonthBounds(new Date()).start;
+        // 달 시작(2026-12-16): 플랫폼 공용 바닥 = 플랫폼 달 하나(도쿄 — DeepL 키 하나를 모든 회사가 같이 쓰니 회사마다 나눌 수 없다),
+        // 회사 한도 = 회사 시간대 달(organizations.timezone). 시간대를 못 읽거나 이상하면 플랫폼 달(예전과 같은 값).
+        const now = new Date();
+        const platformSince = platformMonthBounds(now).start;
         used = (async () => {
-          const globalUsed = await monthlyCharsUsed(db, since, options.strict === true);
+          const timezoneRead = readOrgLocale(db, options.organizationId).then(
+            (locale) => locale.timezone,
+            () => null,
+          );
+          const globalUsed = await monthlyCharsUsed(db, platformSince, options.strict === true);
+          const orgSince = orgMonthBounds(await timezoneRead, now).start;
           const caps = resolveTranslationCaps((await getOrgSettings(db, options.organizationId)).translationMonthlyCharCap);
-          const orgUsed = (await orgMonthlyCharsUsed(db, options.organizationId, since)) ?? globalUsed;
+          // 회사 합을 못 읽으면 전체 합(플랫폼 달)으로 대신 — 안전한 쪽(멈추는 쪽)으로.
+          const orgUsed = (await orgMonthlyCharsUsed(db, options.organizationId, orgSince)) ?? globalUsed;
           return { globalUsed, orgUsed, caps };
         })();
       }
       const { globalUsed, orgUsed, caps } = await used;
       const blockedBy = translationBudgetBlockedBy({ globalUsed: globalUsed + reserved, orgUsed: orgUsed + reserved, add: chars, caps });
       if (blockedBy) {
-        // 한도에 막힘 — 연결 관리 권한자에게 회사 달 한 번(24a integration.translation_quota, dedupe 키가 묶는다).
+        // 한도에 막힘 — 연결 관리 권한자에게 한도 종류마다 그 달 한 번(24a integration.translation_quota, dedupe 키가 묶는다).
         if (!notified) {
           notified = true;
           scheduleTranslationQuotaNotification(options.organizationId, blockedBy);

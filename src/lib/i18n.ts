@@ -12871,6 +12871,14 @@ const FALLBACK_DICTIONARY = {
     minutesUnit: "min",
     minutesInvalid: "Enter 1 to 1440 minutes.",
     referenceTitle: "Send at",
+    // 4a — 「언제부터 알릴까요」 기준 분(손님 답 없음 · 예약 받기 설정 빠짐)
+    trigger: {
+      title: "Alert after",
+      minutes: "{n} min",
+      hours: "{n} h",
+      stalledHint: "Alerts when a guest message has had no reply for {n}.",
+      inventoryHint: "Alerts when no rate or availability updates have arrived for {n} (at most once a day).",
+    },
     lockLabel: "Staff can turn it off",
     lockHint: "When off, every staff member always gets it.",
     lockReadonly: "Only admins can change this.",
@@ -25719,6 +25727,14 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       minutesUnit: "분",
       minutesInvalid: "1~1440분 사이로 적어 주세요.",
       referenceTitle: "보내는 시각",
+      // 4a — 「언제부터 알릴까요」 기준 분(손님 답 없음 · 예약 받기 설정 빠짐)
+      trigger: {
+        title: "알리기 시작",
+        minutes: "{n}분",
+        hours: "{n}시간",
+        stalledHint: "손님 메시지에 {n} 동안 답이 없으면 알려요.",
+        inventoryHint: "가격 · 빈방 소식이 {n} 동안 오지 않으면 알려요(하루 한 번까지).",
+      },
       lockLabel: "직원이 끌 수 있어요",
       lockHint: "끄면 모든 직원이 항상 받아요.",
       lockReadonly: "어드민만 바꿀 수 있어요.",
@@ -38539,6 +38555,14 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       minutesUnit: "分",
       minutesInvalid: "1〜1440分で入力してください。",
       referenceTitle: "送る時刻",
+      // 4a — 「언제부터 알릴까요」 기준 분(손님 답 없음 · 예약 받기 설정 빠짐)
+      trigger: {
+        title: "通知を始めるまで",
+        minutes: "{n}分",
+        hours: "{n}時間",
+        stalledHint: "ゲストメッセージに{n}返信がないとお知らせします。",
+        inventoryHint: "料金・空室の更新が{n}届かないとお知らせします（1日1回まで）。",
+      },
       lockLabel: "スタッフがオフにできる",
       lockHint: "オフにすると全スタッフが必ず受け取ります。",
       lockReadonly: "アドミンだけが変更できます。",

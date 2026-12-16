@@ -86,6 +86,8 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
   const tier: OrgTier = session.user.orgTier ?? "staff";
   const canManage = session.capabilities.includes("automation.manage");
   const db = getSupabaseServiceClient();
+  // 옛 select 로 떨어지면(trigger_minutes 칸이 없는 DB) 「알리기 시작」 칸을 숨긴다 — 저장이 실패하지 않게.
+  let triggerColumnMissing = false;
 
   const [prefsRes, orgRes, followRes, selfCheckin, membersRes] = await Promise.all([
     db
@@ -99,7 +101,7 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
         db
           .from("notification_org_settings")
           .select(
-            "event_key, enabled, locked, channels, digest, escalation_minutes, escalation_minutes_final, reference_time, os_level, off_hours_urgent, work_day_start, work_day_end, preview_level, preview_locked",
+            "event_key, enabled, locked, channels, digest, escalation_minutes, escalation_minutes_final, reference_time, os_level, trigger_minutes, off_hours_urgent, work_day_start, work_day_end, preview_level, preview_locked",
           )
           .eq("organization_id", organizationId),
       async () => {
@@ -109,7 +111,8 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
             "event_key, enabled, locked, channels, digest, escalation_minutes, escalation_minutes_final, reference_time, off_hours_urgent, work_day_start, work_day_end",
           )
           .eq("organization_id", organizationId);
-        return { data: res.data?.map((r) => ({ ...r, os_level: null })) ?? null, error: res.error };
+        triggerColumnMissing = true;
+        return { data: res.data?.map((r) => ({ ...r, os_level: null, trigger_minutes: null })) ?? null, error: res.error };
       },
     ),
     db
@@ -182,7 +185,10 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
     const morningDefault = DEFAULT_REFERENCE_TIMES["summary.morning"]!;
     const morningSummaryTime = hhmm(morningRow?.reference_time) ?? morningDefault;
     view.company = {
-      events: companyEvents.map((entry) => companyEventView(entry, orgRows.get(entry.key), memberTiers)),
+      events: companyEvents.map((entry) => {
+        const event = companyEventView(entry, orgRows.get(entry.key), memberTiers);
+        return triggerColumnMissing ? { ...event, trigger: null } : event;
+      }),
       wide: {
         offHoursUrgent: wideRow?.off_hours_urgent === "push" ? "push" : "digest",
         workDayStart: hhmm(wideRow?.work_day_start),

@@ -5,7 +5,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: (task: () => unknown) => void task() }));
 vi.mock("@/lib/notifications/enqueue", () => ({ enqueueNotification: vi.fn(), closeNotificationIncident: vi.fn() }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: vi.fn() }));
-vi.mock("@/lib/org-locale", () => ({ readOrgLocale: vi.fn(async () => ({ timezone: "America/New_York" })) }));
+const orgTz = vi.hoisted(() => ({ timezone: "America/New_York" }));
+vi.mock("@/lib/org-locale", () => ({ readOrgLocale: vi.fn(async () => ({ timezone: orgTz.timezone })) }));
 
 import { closeNotificationIncident, enqueueNotification } from "@/lib/notifications/enqueue";
 import { catalogEntry, eventKeyFromLegacy, type NotificationCatalogEntry } from "@/lib/notifications/catalog";
@@ -90,6 +91,7 @@ beforeEach(() => {
   enqueue.mockReset();
   closeIncident.mockReset();
   resetTranslationQuotaMemo();
+  orgTz.timezone = "America/New_York";
 });
 
 describe("guest_message.new — P3 · E5", () => {
@@ -338,19 +340,61 @@ describe("integration.inventory_webhook_missing — E6", () => {
 });
 
 describe("integration.translation_quota · review_sync_failed", () => {
-  it("번역 한도: 예산과 같은 도쿄 달 한 번 · 이미 보낸 달이면 받는 사람을 읽지 않고 건너뜀", async () => {
-    expect(translationQuotaEvent(ORG, "2026-12", "platform").dedupeKey).toBe(`translation_quota:${ORG}:2026-12`);
+  it("번역 한도: 회사 한도와 같은 회사 시간대 달 한 번 · 이미 보낸 달이면 받는 사람을 읽지 않고 건너뜀", async () => {
+    expect(translationQuotaEvent(ORG, "2026-12", "platform").dedupeKey).toBe(`translation_quota:${ORG}:2026-12:platform`);
     enqueue.mockResolvedValue({ status: "queued" } as never);
-    // UTC 11월 30일 16시 = 도쿄 12월 1일 — 예산 달(도쿄 12월)로 센다.
+    // UTC 11월 30일 16시 = 도쿄 12월 1일 · 뉴욕 11월 30일 11시 — 회사(뉴욕) 달 11월로 센다(2026-12-16, 예전엔 도쿄 달).
     const empty = fakeService({ notifications: { data: [] } });
     await notifyTranslationQuota(empty.service, ORG, "organization", new Date("2026-11-30T16:00:00Z"));
-    expect(enqueue.mock.calls[0][1]).toMatchObject({ dedupeKey: `translation_quota:${ORG}:2026-12`, payload: { monthKey: "2026-12", limit: "organization" } });
+    expect(enqueue.mock.calls[0][1]).toMatchObject({ dedupeKey: `translation_quota:${ORG}:2026-11:organization`, payload: { monthKey: "2026-11", limit: "organization" } });
     expect(empty.filters).toContainEqual({ table: "notifications", op: "eq", args: ["organization_id", ORG] });
-    // 같은 서버 두 번째: 메모리로 건너뜀(조회도 없음).
+    // 이미 보냈는지는 회사 달 1일 0시(뉴욕 11월 1일 0시 = UTC 04시)부터 본다.
+    expect(empty.filters).toContainEqual(expect.objectContaining({ table: "notifications", op: "gte" }));
+    const gte = empty.filters.find((f) => f.op === "gte")!;
+    expect(new Date(String(gte.args[1])).toISOString()).toBe("2026-11-01T04:00:00.000Z");
+    expect(empty.filters).toContainEqual({ table: "notifications", op: "like", args: ["dedupe_key", `translation_quota:${ORG}:2026-11:organization:%`] });
+    // 같은 서버 두 번째(아직 뉴욕 11월): 메모리로 건너뜀(조회도 없음).
     const again = fakeService({ notifications: { data: [] } });
-    expect(await notifyTranslationQuota(again.service, ORG, "organization", new Date("2026-12-02T00:00:00Z"))).toBeNull();
+    expect(await notifyTranslationQuota(again.service, ORG, "organization", new Date("2026-12-01T03:00:00Z"))).toBeNull();
     expect(again.filters).toHaveLength(0);
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("번역 한도: 플랫폼 바닥 · 회사 한도는 각자 자기 달에 한 번 — 서로 삼키지 않음(오클랜드, 회사 달이 도쿄보다 먼저 바뀜)", async () => {
+    orgTz.timezone = "Pacific/Auckland";
+    enqueue.mockResolvedValue({ status: "queued" } as never);
+    // UTC 11월 30일 12시 = 오클랜드 12월 1일 01시 · 도쿄 11월 30일 21시 — 회사 달 12월, 플랫폼 달 11월.
+    const t1 = new Date("2026-11-30T12:00:00Z");
+    const p1 = fakeService({ notifications: { data: [] } });
+    await notifyTranslationQuota(p1.service, ORG, "platform", t1);
+    expect(enqueue.mock.calls[0][1]).toMatchObject({ dedupeKey: `translation_quota:${ORG}:2026-11:platform`, payload: { monthKey: "2026-11", limit: "platform" } });
+    // 플랫폼 달은 도쿄 11월 1일 0시부터 본다 · 회사 시간대는 읽지 않아도 된다.
+    expect(new Date(String(p1.filters.find((f) => f.op === "gte")!.args[1])).toISOString()).toBe("2026-10-31T15:00:00.000Z");
+    expect(p1.filters).toContainEqual({ table: "notifications", op: "like", args: ["dedupe_key", `translation_quota:${ORG}:2026-11:platform:%`] });
+    // 같은 회사 달(오클랜드 12월) 몇 시간 뒤 진짜 회사 한도 — 플랫폼 알림에 먹히지 않고 따로 한 번.
+    const t2 = new Date("2026-11-30T14:00:00Z"); // 오클랜드 12월 1일 03시 · 도쿄 아직 11월 30일 23시
+    const o1 = fakeService({ notifications: { data: [] } });
+    await notifyTranslationQuota(o1.service, ORG, "organization", t2);
+    expect(enqueue.mock.calls[1][1]).toMatchObject({ dedupeKey: `translation_quota:${ORG}:2026-12:organization`, payload: { monthKey: "2026-12", limit: "organization" } });
+    // 오클랜드 12월 1일 0시(여름 시간 +13) = UTC 11월 30일 11시.
+    expect(new Date(String(o1.filters.find((f) => f.op === "gte")!.args[1])).toISOString()).toBe("2026-11-30T11:00:00.000Z");
+    // 각자 자기 키로 건너뜀: 같은 달 다시 막혀도 더 안 보낸다.
+    const again = fakeService({ notifications: { data: [] } });
+    expect(await notifyTranslationQuota(again.service, ORG, "platform", t2)).toBeNull();
+    expect(await notifyTranslationQuota(again.service, ORG, "organization", new Date("2026-12-05T00:00:00Z"))).toBeNull();
+    expect(again.filters).toHaveLength(0);
+    // 도쿄가 12월로 넘어가면 플랫폼 바닥은 새 달 — 다시 한 번.
+    const p2 = fakeService({ notifications: { data: [] } });
+    await notifyTranslationQuota(p2.service, ORG, "platform", new Date("2026-11-30T16:00:00Z"));
+    expect(enqueue.mock.calls[2][1]).toMatchObject({ dedupeKey: `translation_quota:${ORG}:2026-12:platform` });
+    expect(enqueue).toHaveBeenCalledTimes(3);
+  });
+
+  it("번역 한도: 다른 서버가 이미 보낸 줄은 같은 한도 종류 키로만 찾는다", async () => {
+    const sent = fakeService({ notifications: { data: [{ id: "n1" }] } });
+    expect(await notifyTranslationQuota(sent.service, ORG, "organization", new Date("2026-12-10T00:00:00Z"))).toBeNull();
+    expect(sent.filters).toContainEqual({ table: "notifications", op: "like", args: ["dedupe_key", `translation_quota:${ORG}:2026-12:organization:%`] });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("번역 한도: 다른 서버가 이미 보낸 달이면(알림 줄 있음) 건너뜀", async () => {

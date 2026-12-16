@@ -105,6 +105,7 @@ export type OrgEventRow = {
   escalation_minutes_final?: number | null;
   reference_time?: string | null;
   os_level?: string | null;
+  trigger_minutes?: number | null;
 };
 
 export function recommendedUrgency(entry: NotificationCatalogEntry): OrgUrgency {
@@ -152,7 +153,51 @@ export function orgRowChanged(entry: NotificationCatalogEntry, row: OrgEventRow 
     return true;
   if (row.reference_time != null && row.reference_time.slice(0, 5) !== DEFAULT_REFERENCE_TIMES[entry.key]) return true;
   if (effectiveOsLevel(entry, row.os_level) !== entry.osLevel) return true;
+  const trigger = TRIGGER_MINUTE_EVENTS[entry.key];
+  if (trigger && row.trigger_minutes != null && row.trigger_minutes !== trigger.defaultMinutes) return true;
   return false;
+}
+
+// ── 「언제부터 알릴까요」 기준 분(notification_org_settings.trigger_minutes) ─────────
+
+/** DB 체크(202701020101)와 같은 범위 — 1분 ~ 7일. */
+export const MIN_TRIGGER_MINUTES = 1;
+export const MAX_TRIGGER_MINUTES = 10080;
+
+export type TriggerMinuteRule = {
+  /** 제품 기본(null 일 때 보내는 곳 · SQL 후보 함수가 쓰는 값 — 회사 값이 아니다). */
+  defaultMinutes: number;
+  /** 화면 단위 — 분으로 고르기 · 시간으로 고르기(저장은 늘 분). */
+  unit: "minutes" | "hours";
+  /** 화면 고르기 칸(분). 서버는 범위만 본다(DB 체크와 같게). */
+  options: readonly number[];
+};
+
+/**
+ * 회사가 기준 분을 바꿀 수 있는 사건 — DB 체크가 허용하는 키와 같아야 한다(다른 키에 값을 쓰면 DB 가 거절).
+ * 손님 답 없음 기본 10분(SQL `notification_guest_stalled_candidates` 의 coalesce 10) · 재고 소식 없음 기본 12시간.
+ */
+export const TRIGGER_MINUTE_EVENTS: Readonly<Record<string, TriggerMinuteRule>> = {
+  "guest_message.stalled": { defaultMinutes: 10, unit: "minutes", options: [5, 10, 15, 30, 60] },
+  "integration.inventory_webhook_missing": { defaultMinutes: 12 * 60, unit: "hours", options: [6 * 60, 12 * 60, 24 * 60, 48 * 60] },
+};
+
+export function validTriggerMinutes(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MIN_TRIGGER_MINUTES && value <= MAX_TRIGGER_MINUTES;
+}
+
+/**
+ * 회사 화면 저장 묶음의 `triggerMinutes` — 화면(`company-settings.tsx` eventPatch)과 시험이 같이 쓴다.
+ * 지금 보이는 값과 같으면 undefined(안 보냄), 추천(제품 기본)으로 고르면 null(기본 따라가기), 아니면 그 분.
+ */
+export function triggerPatch(trigger: CompanyEventView["trigger"], next: number | null | undefined): number | null | undefined {
+  if (!trigger || next == null || next === trigger.minutes) return undefined;
+  return next === trigger.defaultMinutes ? null : next;
+}
+
+/** 화면 값 → 저장 칸. 기본과 같으면 null(제품 기본을 따라감). */
+export function storedTriggerMinutes(key: string, minutes: number): number | null {
+  return TRIGGER_MINUTE_EVENTS[key]?.defaultMinutes === minutes ? null : minutes;
 }
 
 /** 회사 설정 「기준 시각」이 있는 사건과 제품 기본(보내는 곳의 기본값과 같은 값 — 회사 값이 아니다). */
@@ -308,6 +353,8 @@ export type CompanyEventView = {
   escalation: { first: number; final: number; defaultFirst: number; defaultFinal: number } | null;
   referenceTime: string | null;
   defaultReferenceTime: string | null;
+  /** 「언제부터 알릴까요」 기준 분 — 바꿀 수 있는 사건만(아니면 null). options 에 지금 값이 늘 들어 있다. */
+  trigger: { minutes: number; defaultMinutes: number; unit: "minutes" | "hours"; options: number[] } | null;
   /** B1 휴대폰 알림 단계(24b §1-1) — 지금 값 · 추천 · 고를 수 있는 낮은 단계들(추천 아래만). */
   osLevel: NotificationOsLevel;
   recommendedOsLevel: NotificationOsLevel;
@@ -382,12 +429,21 @@ export function companyEventView(
       : null,
     referenceTime: row?.reference_time ? row.reference_time.slice(0, 5) : (DEFAULT_REFERENCE_TIMES[entry.key] ?? null),
     defaultReferenceTime: DEFAULT_REFERENCE_TIMES[entry.key] ?? null,
+    trigger: triggerView(entry.key, row?.trigger_minutes),
     osLevel: effectiveOsLevel(entry, row?.os_level),
     recommendedOsLevel: entry.osLevel,
     lowerOsLevels: LOWERABLE_OS_LEVELS.filter((level) => osLevelRank(level) < osLevelRank(entry.osLevel)),
     who: whoSummary(entry, memberTiers),
     changed: orgRowChanged(entry, row),
   };
+}
+
+function triggerView(key: string, stored: number | null | undefined): CompanyEventView["trigger"] {
+  const rule = TRIGGER_MINUTE_EVENTS[key];
+  if (!rule) return null;
+  const minutes = validTriggerMinutes(stored) ? stored : rule.defaultMinutes;
+  const options = [...new Set([...rule.options, minutes])].sort((a, b) => a - b);
+  return { minutes, defaultMinutes: rule.defaultMinutes, unit: rule.unit, options };
 }
 
 /** 설정이 받는 사건 키. 회사 표는 1 · 2순위만, 개인은 3순위(기본 꺼짐 줄)도. */

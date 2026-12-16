@@ -9,8 +9,8 @@ import "server-only";
  * - 재고 소식 없음(`integration.inventory_webhook_missing`): 매시 확인. Beds24 연결이 살아 있는 회사만, 가격 · 빈방 웹훅
  *   마지막 도착이 회사 기준 분(기본 12시간)보다 오래면 회사 날짜 하루 한 번(E6 — 기준이 짧아도 하루 1번). 다시 들어오면 닫는다 —
  *   급한 알림이 아니라 사건 줄이 없으므로, 안 읽은 그 알림을 읽음으로 바꾼다. 한 번도 받은 적 없는 회사는 보지 않는다.
- * - 번역 한도(`integration.translation_quota`): 한도에 막힌 첫 번역에서 한 달 한 번. 달은 번역 예산과 같은 도쿄 달
- *   (`tokyoMonthBounds`) — 회사 시간대 예산 달은 알려진 한계(문서 24a).
+ * - 번역 한도(`integration.translation_quota`): 한도 종류마다 그 달 한 번(키에 종류). 회사 한도 = **회사 시간대 달**(`orgMonthBounds`,
+ *   2026-12-16 — 못 읽거나 이상하면 플랫폼 달), 플랫폼 공용 바닥 = 플랫폼 달(도쿄) — 번역 예산이 세는 달과 같다.
  * - 리뷰 가져오기 멈춤(`integration.review_sync_failed`): 리뷰 건강 확인(매일)이 멈춘 회사마다 회사 날짜 하루 한 번.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -25,13 +25,14 @@ import { planBeds24ReservationTargets, type Beds24ConnectionRow } from "@/lib/be
 import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
 import { INTEGRATION_STATUSES, type IntegrationStatus } from "@/lib/org-integration-rules";
-import { tokyoMonthBounds } from "@/lib/guest-messages/ai-assist-model";
-import { tokyoDateOf } from "@/lib/tokyo-date";
+import { orgMonthBounds, platformMonthBounds } from "@/lib/notifications/org-month";
+import { MAX_TRIGGER_MINUTES, TRIGGER_MINUTE_EVENTS } from "@/lib/notifications/settings-model";
 
 type Service = SupabaseClient<Database>;
 
-export const INVENTORY_WEBHOOK_DEFAULT_MINUTES = 12 * 60;
-export const TRIGGER_MINUTES_MAX = 10080;
+/** 제품 기본 · 상한 — 회사 화면 「언제부터 알릴까요」(settings-model)와 같은 값. */
+export const INVENTORY_WEBHOOK_DEFAULT_MINUTES = TRIGGER_MINUTE_EVENTS["integration.inventory_webhook_missing"]!.defaultMinutes;
+export const TRIGGER_MINUTES_MAX = MAX_TRIGGER_MINUTES;
 
 /** 회사 기준 분(`notification_org_settings.trigger_minutes`) — 없거나 읽기 실패면 null(기본값 사용). */
 export async function loadEventTriggerMinutes(service: Service, organizationId: string, eventKey: string): Promise<number | null> {
@@ -182,42 +183,59 @@ export function translationQuotaEvent(organizationId: string, monthKey: string, 
     href: "/mobile/messages",
     sourceType: "organization",
     sourceId: organizationId,
-    dedupeKey: `translation_quota:${organizationId}:${monthKey}`,
+    // 한도 종류마다 따로 — 플랫폼 달 · 회사 달이 몇 시간 어긋나도 한 알림이 다른 알림을 삼키지 않는다(2026-12-16).
+    dedupeKey: `translation_quota:${organizationId}:${monthKey}:${limit}`,
     payload: { monthKey, limit },
   };
 }
 
-/** 번역 예산과 같은 달(도쿄 달). */
-export function translationQuotaMonthKey(now: Date): string {
-  return (tokyoDateOf(now.toISOString()) as string).slice(0, 7);
+/** 한도 종류의 달 — 회사 한도 = 회사 시간대 달, 플랫폼 공용 바닥 = 플랫폼 달(도쿄). 회사 시간대가 없거나 이상하면 플랫폼 달. */
+export function translationQuotaMonthKey(now: Date, timezone?: string | null, limit: "organization" | "platform" = "organization"): string {
+  return (limit === "platform" ? platformMonthBounds(now) : orgMonthBounds(timezone, now)).monthKey;
 }
 
+/** 회사 시간대 — 읽기 실패 · 이상한 줄이면 null(부르는 쪽이 플랫폼 달로 떨어진다). 알림 하나 때문에 번역을 막지 않는다. */
+export async function readOrgTimezoneOrNull(service: Service, organizationId: string): Promise<string | null> {
+  try {
+    return (await readOrgLocale(service, organizationId)).timezone;
+  } catch {
+    return null;
+  }
+}
+
+/** 회사 + 한도 종류 → 이미 보낸 달. */
 const quotaNotifiedMonth = new Map<string, string>();
 
-/** 이번 달 이미 보냈으면 건너뛴다 — 같은 서버는 메모리로, 아니면 그 달 알림 줄 하나만 가볍게 확인(받는 사람을 다시 읽지 않게). */
+/**
+ * 한도 종류마다 그 달 한 번 — 같은 서버는 메모리로, 아니면 그 키의 알림 줄 하나만 가볍게 확인(받는 사람을 다시 읽지 않게).
+ * 회사 한도는 회사 달, 플랫폼 바닥은 플랫폼 달로 센다(번역 예산과 같은 달).
+ */
 export async function notifyTranslationQuota(
   service: Service,
   organizationId: string,
   limit: "organization" | "platform",
   now: Date = new Date(),
 ): Promise<EnqueueResult | null> {
-  const monthKey = translationQuotaMonthKey(now);
-  if (quotaNotifiedMonth.get(organizationId) === monthKey) return null;
+  const month =
+    limit === "platform" ? platformMonthBounds(now) : orgMonthBounds(await readOrgTimezoneOrNull(service, organizationId), now);
+  const monthKey = month.monthKey;
+  const memoKey = `${organizationId}:${limit}`;
+  if (quotaNotifiedMonth.get(memoKey) === monthKey) return null;
   const existing = await service
     .from("notifications")
     .select("id")
     .eq("organization_id", organizationId)
     .eq("type", "integration_activity")
-    .gte("created_at", tokyoMonthBounds(now).start)
-    .like("dedupe_key", `translation_quota:${organizationId}:${monthKey}:%`)
+    .gte("created_at", month.start)
+    .like("dedupe_key", `translation_quota:${organizationId}:${monthKey}:${limit}:%`)
     .limit(1);
   if (existing.error) throw new Error(`translation_quota_check_failed:${existing.error.code ?? "unknown"}`);
   if ((existing.data ?? []).length > 0) {
-    quotaNotifiedMonth.set(organizationId, monthKey);
+    quotaNotifiedMonth.set(memoKey, monthKey);
     return null;
   }
   const result = await enqueueNotification(service, translationQuotaEvent(organizationId, monthKey, limit));
-  if (result.status === "queued") quotaNotifiedMonth.set(organizationId, monthKey);
+  if (result.status === "queued") quotaNotifiedMonth.set(memoKey, monthKey);
   return result;
 }
 

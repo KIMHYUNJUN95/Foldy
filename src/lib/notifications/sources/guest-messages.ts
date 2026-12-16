@@ -19,10 +19,12 @@ import { closeNotificationIncident, enqueueNotification, type EnqueueInput, type
 import type { RecipientContextCache } from "@/lib/notifications/context-cache";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { scheduleNotificationSource } from "@/lib/notifications/sources/run-after";
+import { TRIGGER_MINUTE_EVENTS } from "@/lib/notifications/settings-model";
 
 type Service = SupabaseClient<Database>;
 
-export const GUEST_STALLED_DEFAULT_MINUTES = 10;
+/** 제품 기본 — 회사 화면 「언제부터 알릴까요」와 같은 값(SQL 후보 함수의 coalesce 10 과도 같아야 한다). */
+export const GUEST_STALLED_DEFAULT_MINUTES = TRIGGER_MINUTE_EVENTS["guest_message.stalled"]!.defaultMinutes;
 const STALLED_PREFIX = "guest_message.stalled:";
 
 const msOf = (iso: string | null | undefined): string => {

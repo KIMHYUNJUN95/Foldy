@@ -12,6 +12,7 @@ import "server-only";
  * - 따라가기는 등록할 때도 볼 권한(24a §3-3) — `canFollow` + 대상이 이 회사 것인지. 보낼 때는 엔진이 다시 본다.
  * - 회사 전체('*') 설정 = `saveNotificationOrgWideSettingsForSession`(근무 외 급한 알림 · 근무 시간 창, automation.manage).
  * - 저장은 보낸 칸만(undefined = 그대로, null = 지우기) — 부분 저장이 다른 칸을 지우지 않는다.
+ * - 「언제부터 알릴까요」 기준 분(`trigger_minutes`)은 회사 표 저장에 같이 — 손님 답 없음 · 재고 소식 없음만, 1~10080 · null = 기본.
  * - N4: 개인 큰 선택 `saveNotificationDeliveryStyleForSession`, 회사 표 한 번에 저장 `saveNotificationCompanySettingsForSession`
  *   (추천으로 되돌리기 = 줄 지우기). 잠금(직원이 끌 수 있는지)은 어드민 단계만 바꾼다 · 잠금 알림은 개인이 끄거나 요약으로 못 돌린다
  *   (회사 줄의 잠금이 카탈로그보다 먼저).
@@ -40,10 +41,13 @@ import {
 import {
   MAX_ESCALATION_MINUTES,
   ORG_URGENCIES,
+  TRIGGER_MINUTE_EVENTS,
   effectiveLocked,
   eventSource,
   isKnownSettingsEvent,
   orgFieldsForUrgency,
+  storedTriggerMinutes,
+  validTriggerMinutes,
   personalDigestAllowed,
   personalEventEntries,
   type OrgUrgency,
@@ -446,6 +450,11 @@ export type CompanyEventPatch = {
   escalationMinutes?: number | null;
   escalationMinutesFinal?: number | null;
   referenceTime?: string | null;
+  /**
+   * 「언제부터 알릴까요」 기준 분 — `TRIGGER_MINUTE_EVENTS` 사건만(손님 답 없음 · 재고 소식 없음), 1~10080 정수(DB 체크와 같음).
+   * null = 제품 기본으로 되돌리기. 기본과 같은 값도 null 로 저장한다.
+   */
+  triggerMinutes?: number | null;
   /** B1 휴대폰 알림 단계 — 카탈로그보다 낮추기만(24b §1-1 · B-2). null = 추천(카탈로그)으로. */
   osLevel?: NotificationOsLevel | null;
 };
@@ -561,6 +570,12 @@ export async function saveNotificationCompanySettingsForSession(
       return fail("invalid");
     if (patch.referenceTime != null && !TIME_RE.test(patch.referenceTime))
       return fail("invalid");
+    if (
+      patch.triggerMinutes !== undefined &&
+      (!TRIGGER_MINUTE_EVENTS[entry.key] ||
+        (patch.triggerMinutes !== null && !validTriggerMinutes(patch.triggerMinutes)))
+    )
+      return fail("invalid");
     if (patch.urgency !== undefined && !ORG_URGENCIES.includes(patch.urgency))
       return fail("invalid");
     if (
@@ -603,6 +618,12 @@ export async function saveNotificationCompanySettingsForSession(
         ? { reference_time: patch.referenceTime }
         : {}),
       ...(patch.osLevel !== undefined ? { os_level: patch.osLevel } : {}),
+      ...(patch.triggerMinutes !== undefined
+        ? {
+            trigger_minutes:
+              patch.triggerMinutes === null ? null : storedTriggerMinutes(entry.key, patch.triggerMinutes),
+          }
+        : {}),
       updated_by: session.user.id,
       updated_at: now,
       organization_id: organizationId,

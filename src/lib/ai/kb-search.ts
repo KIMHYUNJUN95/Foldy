@@ -10,6 +10,8 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { isDefaultTopicKey } from "@/lib/ai/kb-model";
+import { getDictionary, isLocale } from "@/lib/i18n";
 
 type Service = SupabaseClient<Database>;
 
@@ -93,7 +95,10 @@ export function evidenceSnapshot(hits: readonly KbHit[], ids: readonly string[])
     .map((hit) => ({ id: hit.itemId, topicKey: hit.topicKey, scope: hit.scope, buildingId: hit.buildingId, roomId: hit.roomId }));
 }
 
-/** 회사가 만든 주제 이름(언어별) — 없으면 주제 키 그대로. */
+/**
+ * 주제 이름(언어별) — 기본 주제는 늘 사전(표 · 대시보드와 같게, 저장된 줄 이름은 안 씀 — 사전이 바뀌면 따라감),
+ * 회사 주제는 회사가 붙인 이름, 없으면 주제 키 그대로.
+ */
 export async function loadTopicNames(
   service: Service,
   organizationId: string,
@@ -101,12 +106,17 @@ export async function loadTopicNames(
   locale: string,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>(topicKeys.map((key) => [key, key]));
-  if (topicKeys.length === 0) return out;
+  const dictionaryNames = getDictionary(isLocale(locale) ? locale : "en").guestMessages.aiState.topics as Record<string, string>;
+  for (const key of topicKeys) {
+    if (isDefaultTopicKey(key) && dictionaryNames[key]) out.set(key, dictionaryNames[key]);
+  }
+  const customKeys = [...new Set(topicKeys)].filter((key) => !isDefaultTopicKey(key));
+  if (customKeys.length === 0) return out;
   const { data, error } = await service
     .from("knowledge_topics_custom")
     .select("key, name")
     .eq("organization_id", organizationId)
-    .in("key", [...new Set(topicKeys)]);
+    .in("key", customKeys);
   if (error) throw new Error(`kb topic names failed: ${error.code ?? "unknown"}`);
   for (const row of data ?? []) {
     const names = (row.name ?? {}) as Record<string, unknown>;

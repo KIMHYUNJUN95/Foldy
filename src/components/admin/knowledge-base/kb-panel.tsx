@@ -1,8 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { listRoomAccessCodes, revealRoomAccessCode } from "@/actions/room-access-codes";
+import {
+  assignRoomAccessCode,
+  deleteRoomAccessCode,
+  listRoomAccessCodes,
+  revealRoomAccessCode,
+  saveRoomAccessCode,
+} from "@/actions/room-access-codes";
 import {
   approveKnowledgeItem,
   createKnowledgeItem,
@@ -18,6 +24,8 @@ import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11
 import { useRoomPlaceLabel } from "@/components/shared/building-names";
 import type {
   AccessCodeBoard,
+  AccessCodeKind,
+  AccessCodeStatus,
   KbBuilding,
   KbCandidate,
   KbErrorKey,
@@ -34,7 +42,10 @@ import type { Dictionary, Locale } from "@/lib/i18n";
 import { kbImportDay, knownKey } from "./kb-import-view";
 import {
   KB_HEAVY_USAGE,
+  ACCESS_CODE_INPUT_MAX,
   KB_TOPIC_ACCESS_KINDS,
+  accessCodeInputError,
+  accessEditKey,
   accessRowsFor,
   canMergeCandidates,
   candidateAnswer,
@@ -45,6 +56,8 @@ import {
   kbNeedsRefresh,
   orderedLanguages,
   shortDate,
+  roomsWithKind,
+  upsertAccessCode,
   type KbApproveRetry,
 } from "./kb-view";
 
@@ -95,8 +108,10 @@ type PanelProps = {
   nextCandidateAfter: (ids: string[]) => string | null;
   onSaved: (message: string) => void;
   onError: (key: KbErrorKey) => void;
-  /** 늦게 보낸 승인이 실패해 다시 연 후보 — 고친 글 · 오류를 그대로 보여 준다. */
+  /** 승인이 실패한 후보 — 고친 글 · 오류를 그대로 보여 준다. */
   retry: KbApproveRetry | null;
+  /** 승인을 서버에 보내는 중 — 결정 버튼을 막는다(두 번 보내지 않게). */
+  deciding: boolean;
   /** 다른 사람이 먼저 바꿨을 때 표 · 후보를 다시 받는다. */
   onRefresh: () => void;
 };
@@ -201,7 +216,8 @@ function CellPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const placeLabel = useRoomPlaceLabel();
 
-  useEffect(() => onModal(confirm !== null), [confirm, onModal]);
+  const [codesConfirm, setCodesConfirm] = useState(false);
+  useEffect(() => onModal(confirm !== null || codesConfirm), [confirm, codesConfirm, onModal]);
 
   const liveId = live?.id ?? null;
   // 늦게 온 옛 응답이 새 상세를 덮지 않게 — 지금 답 id 로 받은 응답만 넣는다.
@@ -549,7 +565,7 @@ function CellPanel({
             </ul>
           </div>
         ) : null}
-        {building && KB_TOPIC_ACCESS_KINDS[target.topicKey] ? <RoomCodes topicKey={target.topicKey} building={building} copy={copy} /> : null}
+        {building && KB_TOPIC_ACCESS_KINDS[target.topicKey] ? <RoomCodes topicKey={target.topicKey} building={building} copy={copy} onSaved={onSaved} onConfirm={setCodesConfirm} /> : null}
         {pendingInCell > 0 ? (
           <div className="kb-sec">
             <p className="kb-sec__line">{copy.pendingLine.replace("{n}", String(pendingInCell))}</p>
@@ -680,25 +696,63 @@ export function KbConfirm({
   );
 }
 
+/** 「확인 필요」 줄이 접히는 시간 — globals.css `.row-collapse` 와 같은 길이. */
+const KB_ROW_LEAVE_MS = 260;
+
+type CodeEdit = { key: string; roomId: string | null; kind: AccessCodeKind; label: string };
+
 /**
- * 방 비밀번호 줄(결정 11) — 있음/없음 + 끝 2자리만. 「보기」는 어드민(`canManage`)만, 한 번에 하나, 10초 뒤 저절로 숨김.
- * 값은 상태에 잠깐만 두고 화면을 떠나면 지운다(서버가 볼 때마다 기록).
+ * 방 비밀번호 줄(결정 11) — 있음/없음 + 끝 2자리만. 어드민(`canManage`)만 보기 · 넣기/바꾸기 · 지우기 · 「확인 필요」 방 고르기.
+ * 「보기」 값은 상태에 잠깐만(10초), 넣은 값은 저장 뒤 입력칸을 비워 다시 보이지 않는다. 매니저 · 지원 보기는 읽기만.
  */
-function RoomCodes({ topicKey, building, copy }: { topicKey: string; building: KbBuilding; copy: KbCopy }) {
+function RoomCodes({
+  topicKey,
+  building,
+  copy,
+  onSaved,
+  onConfirm,
+}: {
+  topicKey: string;
+  building: KbBuilding;
+  copy: KbCopy;
+  onSaved: (message: string) => void;
+  onConfirm: (open: boolean) => void;
+}) {
   const [board, setBoard] = useState<AccessCodeBoard | null>(null);
   const [failed, setFailed] = useState(false);
   const [revealed, setRevealed] = useState<{ id: string; value: string } | null>(null);
+  // 「보기」와 쓰기(저장 · 방 고르기 · 지우기)는 따로 — 보기가 끝나도 진행 중인 저장 버튼이 다시 켜지지 않게.
   const [revealing, setRevealing] = useState<string | null>(null);
-  const [revealError, setRevealError] = useState<KbErrorKey | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<CodeEdit | null>(null);
+  const [draft, setDraft] = useState("");
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const placeLabel = useRoomPlaceLabel();
+  const hintId = useId();
+
+  const reload = useCallback(() => {
+    void listRoomAccessCodes()
+      .then((res) => {
+        if (res.ok) setBoard(res.board);
+        else setFailed(true);
+      })
+      .catch(() => setFailed(true));
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    void listRoomAccessCodes().then((res) => {
-      if (!alive) return;
-      if (res.ok) setBoard(res.board);
-      else setFailed(true);
-    });
+    void listRoomAccessCodes()
+      .then((res) => {
+        if (!alive) return;
+        if (res.ok) setBoard(res.board);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     return () => {
       alive = false;
     };
@@ -709,6 +763,9 @@ function RoomCodes({ topicKey, building, copy }: { topicKey: string; building: K
     const timer = window.setTimeout(() => setRevealed(null), KB_REVEAL_MS);
     return () => window.clearTimeout(timer);
   }, [revealed]);
+
+  useEffect(() => onConfirm(removing !== null), [removing, onConfirm]);
+  useEffect(() => () => onConfirm(false), [onConfirm]);
 
   if (failed) {
     return (
@@ -721,62 +778,291 @@ function RoomCodes({ topicKey, building, copy }: { topicKey: string; building: K
     );
   }
   if (!board) return null;
-  const { rows, needsReview } = accessRowsFor(topicKey, building, board.codes);
-  if (rows.length === 0) return null;
+  const canEdit = board.canManage && !board.supportView;
+  const { rows, review } = accessRowsFor(topicKey, building, board.codes, { withEmptyShared: canEdit });
+  if (rows.length === 0 && review.length === 0) return null;
   const many = (KB_TOPIC_ACCESS_KINDS[topicKey]?.length ?? 0) > 1;
+  const roomName = (roomId: string) => placeLabel(building.rooms.find((r) => r.id === roomId)?.label ?? "");
+
+  // 액션이 던지면(네트워크 끊김) 일반 실패로 — 버튼이 막힌 채 남지 않게.
+  const threw = (): KbFailure => ({ ok: false, error: "failed" });
+
+  const fail = (key: KbErrorKey) => {
+    if (key === "stale" || key === "not_found") {
+      setError(copy.roomSecretStale);
+      reload();
+      return;
+    }
+    setError(key === "conflict" ? copy.roomSecretConflict : key === "invalid" ? copy.roomSecretInvalid : copy.errors[key]);
+  };
+
+  // 줄을 접은 뒤 목록에서 빼거나 바꾼다(확인 필요 줄 — 방 고르기 · 지우기).
+  const collapse = (id: string, apply: (codes: AccessCodeStatus[]) => AccessCodeStatus[]) => {
+    setLeaving((prev) => [...prev, id]);
+    window.setTimeout(() => {
+      setBoard((b) => (b ? { ...b, codes: apply(b.codes) } : b));
+      setLeaving((prev) => prev.filter((x) => x !== id));
+    }, KB_ROW_LEAVE_MS);
+  };
 
   const reveal = async (id: string) => {
     setRevealing(id);
-    setRevealError(null);
-    const res = await revealRoomAccessCode(id);
+    setError(null);
+    const res = await revealRoomAccessCode(id).catch(threw);
     setRevealing(null);
     if (res.ok) setRevealed({ id: res.id, value: res.value });
-    else setRevealError(kbErrorKey(res.error));
+    else fail(kbErrorKey(res.error));
   };
+
+  const startEdit = (edit: CodeEdit) => {
+    setEditing(edit);
+    setDraft("");
+    setError(null);
+  };
+  const cancelEdit = () => {
+    setEditing(null);
+    setDraft("");
+    setError(null);
+  };
+
+  const save = async () => {
+    if (!editing || busy) return;
+    if (accessCodeInputError(draft)) {
+      setError(copy.roomSecretInvalid);
+      return;
+    }
+    setBusy(editing.key);
+    setError(null);
+    const res = await saveRoomAccessCode({ buildingId: building.id, roomId: editing.roomId, kind: editing.kind, value: draft }).catch(threw);
+    setBusy(null);
+    if (!res.ok) {
+      fail(kbErrorKey(res.error));
+      return;
+    }
+    setDraft("");
+    setEditing(null);
+    setRevealed((r) => (r?.id === res.code.id ? null : r));
+    setBoard((b) => (b ? { ...b, codes: upsertAccessCode(b.codes, res.code) } : b));
+    onSaved(copy.roomSecretSaved);
+  };
+
+  const assign = async (id: string) => {
+    const roomId = picks[id];
+    if (!roomId || busy) return;
+    setBusy(id);
+    setError(null);
+    const res = await assignRoomAccessCode({ id, roomId }).catch(threw);
+    setBusy(null);
+    if (!res.ok) {
+      fail(kbErrorKey(res.error));
+      return;
+    }
+    setRevealed((r) => (r?.id === id ? null : r));
+    collapse(id, (codes) => upsertAccessCode(codes, res.code));
+    onSaved(copy.roomSecretAssigned);
+  };
+
+  const remove = async () => {
+    if (!removing || busy) return;
+    const { id } = removing;
+    setBusy(id);
+    setError(null);
+    const res = await deleteRoomAccessCode(id).catch(threw);
+    setBusy(null);
+    setRemoving(null);
+    if (!res.ok) {
+      fail(kbErrorKey(res.error));
+      return;
+    }
+    setRevealed((r) => (r?.id === id ? null : r));
+    const deleted = board.codes.find((c) => c.id === id);
+    if (editing && deleted && accessEditKey(deleted) === editing.key) cancelEdit();
+    collapse(id, (codes) => codes.filter((c) => c.id !== id));
+    onSaved(copy.roomSecretDeleted);
+  };
+
+  const status = (code: AccessCodeStatus | null) => {
+    if (!code) return copy.roomSecretUnset;
+    if (revealed?.id === code.id) return <code className="kb-code__value">{revealed.value}</code>;
+    return code.last2 ? copy.roomSecretSet.replace("{last2}", code.last2) : copy.roomSecretSetShort;
+  };
+
+  const revealButton = (code: AccessCodeStatus) => (
+    <button
+      type="button"
+      className="kb-code__btn"
+      disabled={revealing === code.id}
+      aria-busy={revealing === code.id}
+      onClick={() => (revealed?.id === code.id ? setRevealed(null) : void reveal(code.id))}
+    >
+      {revealed?.id === code.id ? copy.roomSecretHide : copy.roomSecretReveal}
+    </button>
+  );
+
+  const deleteButton = (code: AccessCodeStatus, label: string) => (
+    <button type="button" className="kb-code__btn kb-danger" disabled={busy !== null} onClick={() => setRemoving({ id: code.id, label })}>
+      {copy.roomSecretDelete}
+    </button>
+  );
+
+  const editor = (edit: CodeEdit) => (
+    <form
+      className="kb-acc__edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <div className="kb-acc__fields">
+        <input
+          className="kb-acc__input"
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            cancelEdit();
+          }}
+          maxLength={ACCESS_CODE_INPUT_MAX}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          data-1p-ignore=""
+          data-lpignore="true"
+          autoFocus
+          aria-label={copy.roomSecretInputLabel.replace("{label}", edit.label)}
+          aria-describedby={hintId}
+          aria-invalid={error !== null}
+        />
+        <button type="button" className="gm-btn" onClick={cancelEdit}>
+          {copy.roomSecretCancel}
+        </button>
+        <button type="submit" className="gm-btn gm-btn--primary" disabled={busy !== null || draft.trim().length === 0} aria-busy={busy === edit.key}>
+          {copy.roomSecretSave}
+        </button>
+      </div>
+      <p className="kb-acc__hint" id={hintId}>
+        {copy.roomSecretInputHint}
+      </p>
+    </form>
+  );
 
   return (
     <div className="kb-sec">
       <p className="kb-sec__label">{copy.roomSecret}</p>
-      <ul className="kb-rooms">
+      <ul className="kb-acc">
         {rows.map((row) => {
-          const place = row.roomId ? placeLabel(building.rooms.find((r) => r.id === row.roomId)?.label ?? "") : copy.roomSecretShared;
+          const place = row.roomId ? roomName(row.roomId) : copy.roomSecretShared;
           const label = many ? `${place} · ${copy.roomSecretKind[row.kind]}` : place;
+          const key = `${row.roomId ?? "shared"}-${row.kind}`;
           const code = row.code;
-          const shown = code && revealed?.id === code.id ? revealed.value : null;
+          const open = editing?.key === key;
           return (
-            <li key={`${row.roomId ?? "shared"}-${row.kind}`}>
-              <span>{label}</span>
-              <span className="kb-code">
-                {shown ? (
-                  <code className="kb-code__value">{shown}</code>
-                ) : code ? (
-                  code.last2 ? copy.roomSecretSet.replace("{last2}", code.last2) : copy.roomSecretSetShort
-                ) : (
-                  copy.roomSecretUnset
-                )}
-                {code && board.canManage && !board.supportView ? (
-                  <button
-                    type="button"
-                    className="kb-code__btn"
-                    disabled={revealing === code.id}
-                    aria-busy={revealing === code.id}
-                    onClick={() => (shown ? setRevealed(null) : void reveal(code.id))}
-                  >
-                    {shown ? copy.roomSecretHide : copy.roomSecretReveal}
-                  </button>
-                ) : null}
-              </span>
+            <li key={key} data-open={open ? "" : undefined}>
+              <div className="kb-acc__row">
+                <span className="kb-acc__label">
+                  {many ? `${place} · ` : place}
+                  {many ? <span className="kb-acc__kind">{copy.roomSecretKind[row.kind]}</span> : null}
+                </span>
+                <span className="kb-code">
+                  <span className="kb-acc__state">{status(code)}</span>
+                  {code && canEdit ? revealButton(code) : null}
+                  {canEdit && !open ? (
+                    <button
+                      type="button"
+                      className="kb-code__btn"
+                      disabled={busy !== null}
+                      onClick={() => startEdit({ key, roomId: row.roomId, kind: row.kind, label })}
+                    >
+                      {code ? copy.roomSecretChange : copy.roomSecretAdd}
+                    </button>
+                  ) : null}
+                  {code && canEdit ? deleteButton(code, label) : null}
+                </span>
+              </div>
+              {open ? editor(editing) : null}
             </li>
           );
         })}
       </ul>
-      {needsReview > 0 ? <p className="kb-sec__line">{`${copy.roomSecretReview} · ${needsReview}`}</p> : null}
-      {revealError ? (
+      {review.length > 0 ? (
+        <>
+          <p className="kb-sec__label">{`${copy.roomSecretReview} · ${review.length}`}</p>
+          {canEdit ? (
+            <ul className="kb-acc">
+              {review.map((code) => {
+                const kindLabel = copy.roomSecretKind[code.kind];
+                const from = code.sourceLabel ? copy.roomSecretReviewFrom.replace("{label}", placeLabel(code.sourceLabel)) : null;
+                const label = from ? `${from} · ${kindLabel}` : kindLabel;
+                const taken = roomsWithKind(board.codes, building.id, code.kind);
+                const options = building.rooms.filter((r) => !taken.has(r.id)).map((r) => ({ value: r.id, label: roomName(r.id) }));
+                return (
+                  <li key={code.id} className="row-collapse" data-leaving={leaving.includes(code.id) ? "" : undefined}>
+                    <div>
+                      <div className="kb-acc__row">
+                        <span className="kb-acc__label" title={label}>
+                          {from ? `${from} · ` : null}
+                          <span className="kb-acc__kind">{kindLabel}</span>
+                        </span>
+                        <span className="kb-code">
+                          <span className="kb-acc__state">{status(code)}</span>
+                          {revealButton(code)}
+                          {deleteButton(code, label)}
+                        </span>
+                      </div>
+                      <div className="kb-acc__fields kb-acc__pick">
+                        {options.length > 0 ? (
+                          <>
+                            <AdmDropdown
+                              size="sm"
+                              ariaLabel={`${copy.roomSecretPickRoom} · ${label}`}
+                              placeholder={copy.roomSecretPickRoom}
+                              value={picks[code.id] ?? ""}
+                              onChange={(roomId) => setPicks((prev) => ({ ...prev, [code.id]: roomId }))}
+                              options={options}
+                              disabled={busy !== null}
+                            />
+                            <button
+                              type="button"
+                              className="gm-btn gm-btn--primary"
+                              disabled={busy !== null || !picks[code.id]}
+                              aria-busy={busy === code.id}
+                              onClick={() => void assign(code.id)}
+                            >
+                              {copy.roomSecretAssign}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="kb-acc__hint">{copy.roomSecretNoRoomFree}</span>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          <p className="kb-sec__line">{copy.roomSecretReviewHint}</p>
+        </>
+      ) : null}
+      {error ? (
         <p className="kb-sec__line" data-tone="error" role="alert">
-          {copy.errors[revealError]}
+          {error}
         </p>
       ) : null}
       <p className="kb-sec__line">{copy.roomSecretNote}</p>
+      {removing ? (
+        <KbConfirm
+          title={copy.roomSecretDeleteTitle}
+          body={copy.roomSecretDeleteBody.replace("{label}", removing.label)}
+          onClose={() => setRemoving(null)}
+          actions={[
+            { label: copy.roomSecretCancel, onClick: () => setRemoving(null) },
+            { label: copy.roomSecretDelete, danger: true, disabled: busy !== null, onClick: () => void remove() },
+          ]}
+        />
+      ) : null}
     </div>
   );
 }
@@ -799,6 +1085,7 @@ function CandidatePanel({
   nextCandidateAfter,
   onRefresh,
   retry,
+  deciding,
 }: PanelProps & { target: { kind: "candidate"; ids: string[] } }) {
   const found = target.ids
     .map((id) => candidates.find((c) => c.id === id))
@@ -815,7 +1102,7 @@ function CandidatePanel({
     if (!head) return {};
     return multiLang ? { ...head.bodies } : { [grid.baseLang]: retry?.answer ?? candidateAnswer(head, grid.baseLang) };
   };
-  // 늦게 보낸 승인이 실패해 다시 열렸으면 그때 고른 주제 · 범위 · 고친 글로 시작한다(리뷰 3).
+  // 승인이 실패해 다시 열렸으면 그때 고른 주제 · 범위 · 고친 글로 시작한다(리뷰 3).
   const [topicKey, setTopicKey] = useState(retry?.topicKey ?? differs?.topicKey ?? head?.topicKey ?? "");
   const scopes: KbScope[] = differs
     ? [differs.scope]
@@ -874,7 +1161,7 @@ function CandidatePanel({
   const fieldKey = draft?.kind === "beds24_text" ? knownKey(draft.field, copy.importFields) : null;
 
   const approve = (replacesItemId?: string) => {
-    if (!ready) return;
+    if (!ready || deciding) return;
     haptic("light");
     onApprove(
       chosen.map((c) => c.id),
@@ -986,7 +1273,7 @@ function CandidatePanel({
             </p>
             {failure.error === "conflict" && failure.conflictItemId && canWrite ? (
               <div>
-                <button type="button" className="gm-btn" disabled={!ready} onClick={() => approve(failure.conflictItemId)}>
+                <button type="button" className="gm-btn" disabled={!ready || deciding} onClick={() => approve(failure.conflictItemId)}>
                   {copy.conflictReplace}
                 </button>
               </div>
@@ -1032,11 +1319,11 @@ function CandidatePanel({
           ) : (
             <>
               {differs ? (
-                <button type="button" className="gm-btn kb-foot__left" onClick={() => onKeepApproved(head.id)}>
+                <button type="button" className="gm-btn kb-foot__left" disabled={deciding} onClick={() => onKeepApproved(head.id)}>
                   {copy.differsKeep}
                 </button>
               ) : (
-                <button type="button" className="gm-btn kb-foot__left" onClick={() => onDismiss(chosen.map((c) => c.id))}>
+                <button type="button" className="gm-btn kb-foot__left" disabled={deciding} onClick={() => onDismiss(chosen.map((c) => c.id))}>
                   {chosen.length > 1 ? copy.dismissMany.replace("{n}", String(chosen.length)) : copy.dismiss}
                 </button>
               )}
@@ -1045,7 +1332,7 @@ function CandidatePanel({
               </button>
             </>
           )}
-          <button type="button" className="gm-btn gm-btn--primary" disabled={!ready} onClick={() => approve()}>
+          <button type="button" className="gm-btn gm-btn--primary" disabled={!ready || deciding} aria-busy={deciding} onClick={() => approve()}>
             {differs ? copy.differsReplace : chosen.length > 1 && !editing ? copy.mergeApprove.replace("{n}", String(chosen.length)) : copy.approve}
           </button>
         </div>

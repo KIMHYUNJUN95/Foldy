@@ -350,3 +350,33 @@ export function pickLocalizedName(names: unknown, locale: string): string | null
   const map = names as Record<string, unknown>;
   return [map[locale], map.en, ...Object.values(map)].map(str).find((value) => value !== null) ?? null;
 }
+
+/**
+ * 넘긴 일 시트의 주제 추천(돈 드는 모델 호출 없이) — 글에 주제 이름의 낱말이 모두 들어 있으면 맞음, 점수 = 맞은 낱말 길이 합.
+ * 가장 높은 주제 하나만 · 동점이면 null(모르면 고르지 않는다). 이름은 회사 주제 이름 + 기본 주제의 ko · ja · en 이름.
+ */
+export function suggestTopicFromText(
+  texts: ReadonlyArray<string | null>,
+  topics: ReadonlyArray<{ key: string; names: readonly string[] }>,
+): string | null {
+  const haystack = texts.filter((text): text is string => Boolean(text)).join("\n").toLowerCase();
+  if (!haystack.trim()) return null;
+  let best: { key: string; score: number } | null = null;
+  let tie = false;
+  for (const topic of topics) {
+    let score = 0;
+    for (const name of topic.names) {
+      const words = name.toLowerCase().split(/\s+/).filter(Boolean);
+      if (words.length === 0 || !words.every((word) => haystack.includes(word))) continue;
+      score = Math.max(score, words.reduce((sum, word) => sum + Array.from(word).length, 0));
+    }
+    if (score === 0) continue;
+    if (!best || score > best.score) {
+      best = { key: topic.key, score };
+      tie = false;
+    } else if (score === best.score && topic.key !== best.key) {
+      tie = true;
+    }
+  }
+  return best && !tie ? best.key : null;
+}

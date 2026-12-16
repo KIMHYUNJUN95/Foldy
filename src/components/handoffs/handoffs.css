@@ -168,3 +168,18 @@
 .hf-kbsheet__preview blockquote { margin: 0; font-size: 14px; line-height: 1.55; color: var(--gm-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; scrollbar-width: none; }
 .hf-kbsheet__preview blockquote::-webkit-scrollbar { display: none; }
 .hf-kbsheet__foot { margin: 0; font-size: 12px; line-height: 1.5; color: var(--gm-muted); text-align: center; }
+/* 범위(공용 .gm-tseg) · 주제(공용 .gm-select) — 시트에서는 늘 한 줄, 누르는 자리 44px */
+.hf-kbsheet__picks { display: flex; flex-direction: column; gap: 12px; }
+.hf-kbsheet__pick { display: flex; flex-direction: column; gap: 6px; }
+.hf-kbsheet__k { font-size: 13px; color: var(--gm-muted); }
+.hf-kbsheet .gm-tseg { grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); }
+.hf-kbsheet .gm-tseg__item { min-height: 44px; font-size: 14px; }
+.hf-kbsheet__select { width: 100%; min-height: 44px; font-size: 15px; }
+/* 긴 언어(en)에서 버튼 줄이 열을 넘지 않게 — 「안 넣기」는 그대로, 보내기 버튼 글만 두 줄로(높이 48px 이상 유지) */
+.hf-kbsheet .hf-mbar > .gm-btn { min-width: 0; flex-shrink: 0; }
+.hf-kbsheet .hf-mbar > .gm-btn--primary { flex: 1 1 0; white-space: normal; text-align: center; padding-block: 6px; overflow-wrap: anywhere; }
+.hf-kbsheet__hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--gm-muted); overflow-wrap: anywhere; }
+.hf-kbsheet__skel { display: flex; flex-direction: column; gap: 12px; }
+.hf-kbsheet__skelbar { display: block; height: 44px; border-radius: 12px; background: var(--gm-fill); animation: hf-kbsheet-pulse 1.2s ease-in-out infinite; }
+@keyframes hf-kbsheet-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .hf-kbsheet__skelbar { animation: none; } }

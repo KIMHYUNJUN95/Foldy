@@ -75,6 +75,8 @@ export type KbGrid = {
   canWrite: boolean;
   canDelete: boolean;
   supportView: boolean;
+  /** 「N개 주제로 시작」을 누른 회사(`createDefaultKnowledgeTopics`) — 항목이 없어도 첫날 화면 대신 표를 연다. */
+  defaultTopicsStarted: boolean;
 };
 
 export type KbCandidateSource = "edited_reply" | "handoff" | "gap" | "manual_import" | "past_conversation" | "beds24_import";
@@ -145,7 +147,10 @@ export type KbErrorKey =
   | "no_reply"
   | "failed";
 
-export type KbFailure = { ok: false; error: KbErrorKey; conflictItemId?: string; langs?: string[] };
+/** 되돌리기가 막힌 이유(`stale` 과 같이) — 10분 지남 · 그 사이 고침(새 항목 · 바뀐 옛 항목) · AI 답장이 이미 근거로 씀. */
+export type KbUndoBlocked = "expired" | "edited" | "used";
+
+export type KbFailure = { ok: false; error: KbErrorKey; conflictItemId?: string; langs?: string[]; undoBlocked?: KbUndoBlocked };
 
 export type KbGridResult = { ok: true; grid: KbGrid } | KbFailure;
 export type KbItemResult = { ok: true; item: KbItemDetail } | KbFailure;
@@ -159,6 +164,32 @@ export type KbApproveResult =
 export type KbDismissResult = { ok: true; dismissedCandidateIds: string[] } | KbFailure;
 export type KbCandidateCreateResult = { ok: true; candidateId: string; created: boolean } | KbFailure;
 export type KbTopicCreateResult = { ok: true; topic: KbTopic } | KbFailure;
+
+/** 승인 되돌리기 — 만든 항목은 지워지고(하드 삭제) 후보는 승인 대기로. 바꾸기 승인이었으면 옛 항목 끝날을 되살린 id. */
+export type KbUndoApproveResult = { ok: true; itemId: string; restoredCandidateIds: string[]; restoredItemId: string | null } | KbFailure;
+/** 버리기 되돌리기 — 이 사람이 10분 안에 버린 후보 중 실제로 승인 대기로 돌린 id. */
+export type KbUndoDismissResult = { ok: true; restoredCandidateIds: string[] } | KbFailure;
+/** 「N개 주제로 시작」 — 이번에 새로 넣은 기본 주제 줄 수(두 번째부터 0). */
+export type KbDefaultTopicsResult = { ok: true; created: number; topics: KbTopic[] } | KbFailure;
+
+/** 넘긴 일 시트(모바일 「지식베이스에 넣을까요」)가 미리 고를 값. 돈 드는 모델 호출 없이 이미 있는 데이터로만. */
+export type KbHandoffSuggestion = {
+  handoffId: string;
+  /** 넘긴 뒤 그 대화로 보낸 마지막 우리 글 · 넘기기 직전 손님 글 — 저장소 · 건물 정보 비밀 값은 자리 표시로. */
+  answer: string | null;
+  question: string | null;
+  buildingId: string | null;
+  roomId: string | null;
+  /** 고를 수 있는 범위(방이 있으면 room, 건물이 있으면 building, 회사는 늘). */
+  scopes: KbScope[];
+  suggestedScope: KbScope;
+  suggestedTopicKey: string | null;
+  /** evidence = 그 대화 AI 판정의 근거 주제 · keyword = 손님 글 · 답에 주제 이름이 들어 있음. */
+  suggestedFrom: "evidence" | "keyword" | null;
+  /** 시트 고르기 목록 — 기본 주제 + 회사 주제, 이름은 보는 사람 언어로 이미 풀어 둠. */
+  topics: Array<{ key: string; name: string; custom: boolean }>;
+};
+export type KbHandoffSuggestionResult = { ok: true; suggestion: KbHandoffSuggestion } | KbFailure;
 
 // ── 방별 손님용 비밀번호(결정 11 — 암호화 저장소, docs/product/51a §10-9 · 54 §5-1) ──────────────────────
 // 값은 화면으로 오지 않는다(있음/없음 + 끝 2자리만). 값 자체는 `revealRoomAccessCode` 한 번에 한 개 — 어드민만 · 누를 때마다 기록.

@@ -176,7 +176,8 @@ describe("51a §6 시험 1 — 두 조직(서버 경로)", () => {
       decision: "draft",
       evidence: [
         { id: "kb-a", name: "체크인 시간", deleted: false },
-        { id: "kb-gone", name: "parking", deleted: true },
+        // 기본 주제 이름은 서버가 사전으로(보는 사람 언어) — 회사 줄이 없어도 키 대신 이름.
+        { id: "kb-gone", name: "주차", deleted: true },
       ],
     });
     expect(map.get("m-a2")).toMatchObject({ source: "staff", runId: null, evidence: [] });

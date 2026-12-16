@@ -76,16 +76,23 @@ vi.mock("@/lib/guest-messages/guest-info-server", () => ({
 import {
   approveKnowledgeCandidates,
   createCandidateFromHandoff,
+  createDefaultKnowledgeTopics,
   createKnowledgeItem,
   createKnowledgeTopic,
   deleteKnowledgeItem,
   dismissKnowledgeCandidates,
   endKnowledgeItem,
+  getHandoffKbSuggestion,
   getKnowledgeItem,
   listKnowledgeBase,
   listKnowledgeCandidates,
+  undoApproveKnowledgeCandidates,
+  undoDismissKnowledgeCandidates,
   updateKnowledgeItem,
 } from "@/actions/knowledge-base";
+import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
+import { suggestTopicFromText } from "@/lib/ai/kb-model";
+import { loadTopicNames } from "@/lib/ai/kb-search";
 import {
   assignRoomAccessCode,
   deleteRoomAccessCode,
@@ -142,6 +149,8 @@ function candidate(id: string, overrides: Record<string, unknown> = {}) {
 type Rows = Record<string, Array<Record<string, unknown>>>;
 /** 가짜 Vault — 값은 표 밖(이 Map)에만. 진짜 DB 함수 규칙(권한 · 조직 · 기록)은 scripts/dev/ai-msg-e0-role-sim.sql 이 본다. */
 let vault: Map<string, string>;
+/** `ai_kb_undo_approve` 가짜 — 실제 판정 · 잠금 · 한 트랜잭션은 DB 함수(시험: scripts/dev/ai-msg-e0f-role-sim.sql). */
+let undoRpc: (args: Record<string, unknown>) => { data: unknown; error: unknown };
 const MANAGE_ACTORS = new Set(["admin"]);
 
 function accessCodeRpcs() {
@@ -257,8 +266,9 @@ function seed(extra: Record<string, unknown[]> = {}) {
       ],
       ...extra,
     },
-    { ai_kb_usage_counts: usage, ...accessCodeRpcs() },
+    { ai_kb_usage_counts: usage, ai_kb_undo_approve: (args) => undoRpc(args), ...accessCodeRpcs() },
   );
+  undoRpc = () => ({ data: [{ status: "ok", restored_item_id: null }], error: null });
 }
 
 const asAdmin = () => (session = { organization: { id: ORG }, user: { id: "admin", preferredLanguage: "ko" }, capabilities: ADMIN_CAPS, supportMode: null });
@@ -675,5 +685,233 @@ describe("방별 손님용 비밀번호(결정 11 — 암호화 저장소)", () 
     expect(support.ok).toBe(true);
     expect(JSON.stringify(support)).not.toContain(SECRET);
     expect(service.tables.access_code_reveals ?? []).toHaveLength(0);
+  });
+});
+
+describe("승인 · 버리기 되돌리기(E0 후속)", () => {
+  const NEW_ITEM = "e9000000-0000-4000-8000-000000000009";
+  const merged = { topicKey: "parking", scope: "building", buildingId: BLD, texts: [{ lang: "ko", body: "건물 앞 코인 주차장을 쓰세요." }] };
+
+  /** 가짜 DB 는 `id-N` 을 주므로 실제 DB 처럼 uuid 로 바꿔 둔다(후보 연결 포함). */
+  async function approve(ids: string[], itemInput: Record<string, unknown> = merged) {
+    const result = await approveKnowledgeCandidates({ candidateIds: ids, item: itemInput });
+    if (!result.ok) throw new Error(`approve failed: ${result.error}`);
+    const row = service.tables.knowledge_items.find((r) => r.id === result.item.id)!;
+    row.id = NEW_ITEM;
+    for (const text of service.tables.knowledge_item_texts) if (text.item_id === result.item.id) text.item_id = NEW_ITEM;
+    for (const cand of service.tables.knowledge_candidates) if (cand.item_id === result.item.id) cand.item_id = NEW_ITEM;
+    return row;
+  }
+
+  const kbWrites = () => service.writes.filter((w) => w.table === "knowledge_items" || w.table === "knowledge_candidates");
+
+  it("승인 되돌리기는 DB 함수 한 번(한 트랜잭션) — 조직 · 사람은 세션에서, 서버는 표를 직접 안 고친다", async () => {
+    undoRpc = () => ({ data: [{ status: "ok", restored_item_id: ITEM }], error: null });
+    const undo = await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_2, CAND_1, CAND_2] });
+    expect(undo).toEqual({ ok: true, itemId: NEW_ITEM, restoredCandidateIds: [CAND_2, CAND_1], restoredItemId: ITEM });
+    const calls = service.rpcCalls.filter((c) => c.name === "ai_kb_undo_approve");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toEqual({ p_organization_id: ORG, p_actor: "admin", p_item_id: NEW_ITEM, p_candidate_ids: [CAND_2, CAND_1], p_window_seconds: 600 });
+    expect(kbWrites()).toHaveLength(0);
+  });
+
+  it("DB 함수 결과 → 기존 오류 키(되살리기 못 하면 전체 실패 — 일부만 되돌린 ok 는 없음)", async () => {
+    const cases: Array<[string, unknown]> = [
+      ["expired", { ok: false, error: "stale", undoBlocked: "expired" }],
+      ["edited", { ok: false, error: "stale", undoBlocked: "edited" }],
+      ["used", { ok: false, error: "stale", undoBlocked: "used" }],
+      ["overlap", { ok: false, error: "stale", undoBlocked: "edited" }],
+      ["already_decided", { ok: false, error: "already_decided" }],
+      ["forbidden", { ok: false, error: "forbidden" }],
+      ["invalid", { ok: false, error: "invalid" }],
+      ["not_found", { ok: false, error: "not_found" }],
+      ["mystery", { ok: false, error: "failed" }],
+    ];
+    for (const [status, expected] of cases) {
+      undoRpc = () => ({ data: [{ status, restored_item_id: null }], error: null });
+      expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual(expected);
+    }
+    undoRpc = () => ({ data: null, error: { code: "55P03" } });
+    expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual({ ok: false, error: "failed" });
+    undoRpc = () => ({ data: [], error: null });
+    expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual({ ok: false, error: "failed" });
+    expect(kbWrites()).toHaveLength(0);
+  });
+
+  it("지원 보기 · 잘못된 id 는 DB 함수를 부르지 않음, 다른 회사 세션은 그 회사 id 로만", async () => {
+    session = { ...session, supportMode: { grantId: "g" } };
+    expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual({ ok: false, error: "forbidden" });
+    asAdmin();
+    expect(await undoApproveKnowledgeCandidates({ itemId: "nope", candidateIds: [CAND_1] })).toEqual({ ok: false, error: "invalid" });
+    expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [] })).toEqual({ ok: false, error: "invalid" });
+    expect(service.rpcCalls.some((c) => c.name === "ai_kb_undo_approve")).toBe(false);
+    session = { organization: { id: ORG_B }, user: { id: "admin", preferredLanguage: "ko" }, capabilities: ADMIN_CAPS, supportMode: null };
+    await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] });
+    expect(service.rpcCalls.find((c) => c.name === "ai_kb_undo_approve")?.args).toMatchObject({ p_organization_id: ORG_B });
+  });
+
+  it("바꾸기 승인은 새 항목에 옛 항목 · 옛 끝날을 적는다(되돌리기가 쓰는 값)", async () => {
+    const row = await approve([CAND_1], { topicKey: "checkin_time", scope: "org", validFrom: "2027-01-01", replacesItemId: ITEM, texts: [{ lang: "ko", body: "16시부터" }] });
+    expect(row).toMatchObject({ replaced_item_id: ITEM, replaced_valid_until: null });
+    expect(service.tables.knowledge_items.find((r) => r.id === ITEM)?.valid_until).toBe("2026-12-31");
+  });
+
+  it("버리기 되돌리기 — 내가 10분 안에 버린 것만 승인 대기로, 두 번째는 already_decided", async () => {
+    asManager();
+    await dismissKnowledgeCandidates([CAND_1, CAND_2]);
+    expect(await undoDismissKnowledgeCandidates([CAND_1, CAND_2])).toEqual({ ok: true, restoredCandidateIds: [CAND_1, CAND_2] });
+    expect(service.tables.knowledge_candidates.find((r) => r.id === CAND_1)).toMatchObject({ status: "pending", decided_by: null, decided_at: null });
+    expect(await undoDismissKnowledgeCandidates([CAND_1])).toEqual({ ok: false, error: "already_decided" });
+  });
+
+  it("버리기 되돌리기 — 10분 지남 stale · 남이 버린 것 · 다른 회사 · 지원 보기", async () => {
+    await dismissKnowledgeCandidates([CAND_1]);
+    service.tables.knowledge_candidates.find((r) => r.id === CAND_1)!.decided_at = new Date(Date.now() - 11 * 60_000).toISOString();
+    expect(await undoDismissKnowledgeCandidates([CAND_1])).toEqual({ ok: false, error: "stale", undoBlocked: "expired" });
+    await dismissKnowledgeCandidates([CAND_2]);
+    asManager();
+    expect(await undoDismissKnowledgeCandidates([CAND_2])).toEqual({ ok: false, error: "already_decided" });
+    expect(await undoDismissKnowledgeCandidates([CAND_B])).toEqual({ ok: false, error: "not_found" });
+    session = { ...session, supportMode: { grantId: "g" } };
+    expect(await undoDismissKnowledgeCandidates([CAND_2])).toEqual({ ok: false, error: "forbidden" });
+  });
+});
+
+describe("넘긴 일 시트 — 범위 · 주제 · 추천", () => {
+  const savedRow = () => service.tables.knowledge_candidates.find((c) => c.source_ref === `handoff:${HANDOFF}`);
+
+  it("범위 org → 건물 · 방 없음 / building → 건물만 / room → 방 + 그 방의 건물", async () => {
+    expect((await createCandidateFromHandoff({ handoffId: HANDOFF, scope: "org", topicKey: "wifi" })).ok).toBe(true);
+    expect(savedRow()).toMatchObject({ building_id: null, room_id: null, topic_key: "wifi" });
+    service.tables.knowledge_candidates = service.tables.knowledge_candidates.filter((c) => c.source_ref !== `handoff:${HANDOFF}`);
+    expect((await createCandidateFromHandoff({ handoffId: HANDOFF, scope: "building" })).ok).toBe(true);
+    expect(savedRow()).toMatchObject({ building_id: BLD, room_id: null });
+    service.tables.knowledge_candidates = service.tables.knowledge_candidates.filter((c) => c.source_ref !== `handoff:${HANDOFF}`);
+    expect((await createCandidateFromHandoff({ handoffId: HANDOFF, scope: "room" })).ok).toBe(true);
+    expect(savedRow()).toMatchObject({ building_id: BLD, room_id: ROOM });
+  });
+
+  it("방이 없는 대화에 room · 건물 없는 일에 building · 모르는 범위 · 모르는 주제는 invalid", async () => {
+    service.tables.guest_conversations[0].room_id = null;
+    expect(await createCandidateFromHandoff({ handoffId: HANDOFF, scope: "room" })).toEqual({ ok: false, error: "invalid" });
+    service.tables.ai_handoffs[0].building_id = null;
+    expect(await createCandidateFromHandoff({ handoffId: HANDOFF, scope: "building" })).toEqual({ ok: false, error: "invalid" });
+    expect(await createCandidateFromHandoff({ handoffId: HANDOFF, scope: "planet" as never })).toEqual({ ok: false, error: "invalid" });
+    expect(await createCandidateFromHandoff({ handoffId: HANDOFF, topicKey: "c.000000000000" })).toEqual({ ok: false, error: "invalid" });
+    expect(savedRow()).toBeUndefined();
+  });
+
+  it("추천 — 근거가 없으면 주제 이름 맞추기(와이파이) · 범위 방 · 답은 가린 글 · 주제는 보는 사람 언어", async () => {
+    const result = await getHandoffKbSuggestion(HANDOFF);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const s = result.suggestion;
+    expect(s).toMatchObject({ handoffId: HANDOFF, buildingId: BLD, roomId: ROOM, suggestedTopicKey: "wifi", suggestedFrom: "keyword", suggestedScope: "room" });
+    expect(s.scopes).toEqual(["room", "building", "org"]);
+    expect(s.answer).toBe("와이파이는 {wifi} / {wifi} 입니다.");
+    expect(s.question).toBe("와이파이 비번이 뭐예요?");
+    expect(s.topics.find((t) => t.key === "wifi")?.name).toBe("와이파이");
+    expect(s.topics).toHaveLength(KB_DEFAULT_TOPIC_KEYS.length);
+    expect(service.rpcCalls.some((call) => call.name !== "mask_access_codes")).toBe(false);
+  });
+
+  it("추천의 가린 답을 그대로 돌려보내도 그 보낸 글로 맞춘다 — 저장소 비밀번호 · 건물 정보 값 모두", async () => {
+    service.tables.access_codes = [{ id: "ac-1", organization_id: ORG, room_id: ROOM, kind: "entry" }];
+    vault.set("ac-1", "4821#");
+    service.tables.guest_messages.push({
+      id: "m3", organization_id: ORG, conversation_id: CONV, direction: "host", body: "현관 번호는 4821# 이고 와이파이는 sunny2026 입니다.", sent_at: "2026-12-14T02:20:00.000Z",
+    });
+    const suggestion = await getHandoffKbSuggestion(HANDOFF);
+    const answer = suggestion.ok ? suggestion.suggestion.answer : null;
+    expect(answer).toBe("현관 번호는 {entry_code_room} 이고 와이파이는 {wifi} 입니다.");
+    expect(await createCandidateFromHandoff({ handoffId: HANDOFF, answer: answer! })).toMatchObject({ ok: true, created: true });
+    expect(JSON.stringify(savedRow()?.draft_body)).toContain("{entry_code_room}");
+    expect(JSON.stringify(savedRow()?.draft_body)).not.toContain("4821#");
+    // 보낸 적 없는 가린 글은 여전히 invalid.
+    service.tables.knowledge_candidates = service.tables.knowledge_candidates.filter((c) => c.source_ref !== `handoff:${HANDOFF}`);
+    expect(await createCandidateFromHandoff({ handoffId: HANDOFF, answer: "현관 번호는 {entry_code_room} 입니다." })).toEqual({ ok: false, error: "invalid" });
+  });
+
+  it("추천 — 그 대화의 AI 근거 주제가 먼저(evidence)", async () => {
+    service.tables.ai_runs.push({
+      id: "r-ev",
+      organization_id: ORG,
+      conversation_id: CONV,
+      created_at: "2026-12-14T02:00:01.000Z",
+      eval_set_id: null,
+      kb_item_ids: [],
+      kb_evidence: [{ kind: "reference", id: "x", sourceId: "s" }, { id: ITEM, topicKey: "parking", scope: "org", buildingId: null, roomId: null }],
+    });
+    const result = await getHandoffKbSuggestion(HANDOFF);
+    expect(result.ok && result.suggestion).toMatchObject({ suggestedTopicKey: "parking", suggestedFrom: "evidence", suggestedScope: "building" });
+  });
+
+  it("추천 — 안 닫힌 일 not_closed · 다른 회사 not_found · 지원 보기 forbidden", async () => {
+    session = { organization: { id: ORG_B }, user: { id: "admin", preferredLanguage: "ko" }, capabilities: ADMIN_CAPS, supportMode: null };
+    expect(await getHandoffKbSuggestion(HANDOFF)).toEqual({ ok: false, error: "not_found" });
+    asAdmin();
+    session = { ...session, supportMode: { grantId: "g" } };
+    expect(await getHandoffKbSuggestion(HANDOFF)).toEqual({ ok: false, error: "forbidden" });
+    asAdmin();
+    service.tables.ai_handoffs[0].status = "open";
+    expect(await getHandoffKbSuggestion(HANDOFF)).toEqual({ ok: false, error: "not_closed" });
+  });
+
+  it("주제 맞추기(순수) — 이름의 낱말이 모두 들어 있어야 · 동점이면 null", () => {
+    const topics = [
+      { key: "check_in_method", names: ["체크인 방법", "How to check in"] },
+      { key: "checkin_time", names: ["체크인 시간", "Check-in time"] },
+      { key: "parking", names: ["주차", "Parking"] },
+    ];
+    expect(suggestTopicFromText(["체크인 방법 알려 주세요"], topics)).toBe("check_in_method");
+    expect(suggestTopicFromText(["what is the check-in TIME?"], topics)).toBe("checkin_time");
+    expect(suggestTopicFromText(["체크인 언제?"], topics)).toBeNull();
+    expect(suggestTopicFromText(["주차 · 체크인 방법"], topics)).toBe("check_in_method");
+    expect(suggestTopicFromText([""], topics)).toBeNull();
+  });
+});
+
+describe("기본 주제 한 번에 만들기", () => {
+  it("기본 주제 20개를 회사 주제 줄로(ko · ja · en 이름) — 두 번째는 새로 만들지 않음 · 표에 시작 표시", async () => {
+    asManager();
+    const before = await listKnowledgeBase();
+    expect(before.ok && before.grid.defaultTopicsStarted).toBe(false);
+    const first = await createDefaultKnowledgeTopics();
+    expect(first.ok && first.created).toBe(KB_DEFAULT_TOPIC_KEYS.length);
+    const rows = service.tables.knowledge_topics_custom.filter((r) => r.organization_id === ORG);
+    expect(rows).toHaveLength(KB_DEFAULT_TOPIC_KEYS.length);
+    expect(rows.find((r) => r.key === "wifi")).toMatchObject({ name: { ko: "와이파이", ja: "Wi-Fi", en: "Wi-Fi" }, never_auto: false });
+    const second = await createDefaultKnowledgeTopics();
+    expect(second.ok && second.created).toBe(0);
+    expect(service.tables.knowledge_topics_custom.filter((r) => r.organization_id === ORG)).toHaveLength(KB_DEFAULT_TOPIC_KEYS.length);
+    const after = await listKnowledgeBase();
+    expect(after.ok && after.grid.defaultTopicsStarted).toBe(true);
+    expect(after.ok && after.grid.topics.filter((t) => !t.custom)).toHaveLength(KB_DEFAULT_TOPIC_KEYS.length);
+    expect(after.ok && after.grid.topics.filter((t) => t.custom)).toHaveLength(0);
+  });
+
+  it("근거 칩 · 출처의 기본 주제 이름은 저장된 줄 이름이 아니라 사전(언어별) — 사전이 바뀌어도 따라감", async () => {
+    service.tables.knowledge_topics_custom.push(
+      { organization_id: ORG, key: "wifi", name: { ko: "옛 와이파이 이름", en: "Old" }, never_auto: false },
+      { organization_id: ORG, key: "c.aaaaaaaaaaaa", name: { ko: "회사 주제" }, never_auto: false },
+    );
+    const ko = await loadTopicNames(service.client as never, ORG, ["wifi", "c.aaaaaaaaaaaa", "parking"], "ko");
+    expect(Object.fromEntries(ko)).toEqual({ wifi: "와이파이", "c.aaaaaaaaaaaa": "회사 주제", parking: "주차" });
+    const ja = await loadTopicNames(service.client as never, ORG, ["wifi"], "ja");
+    expect(ja.get("wifi")).toBe("Wi-Fi");
+    const unknown = await loadTopicNames(service.client as never, ORG, ["wifi"], "xx");
+    expect(unknown.get("wifi")).toBe("Wi-Fi");
+  });
+
+  it("이미 있는 줄(자동 금지 등)은 그대로 · 지원 보기 · 직원은 forbidden", async () => {
+    service.tables.knowledge_topics_custom.push({ id: "t1", organization_id: ORG, key: "wifi", name: { ko: "우리 와이파이" }, never_auto: true });
+    const result = await createDefaultKnowledgeTopics();
+    expect(result.ok && result.created).toBe(KB_DEFAULT_TOPIC_KEYS.length - 1);
+    expect(service.tables.knowledge_topics_custom.find((r) => r.key === "wifi")).toMatchObject({ never_auto: true, name: { ko: "우리 와이파이" } });
+    session = { ...session, supportMode: { grantId: "g" } };
+    expect(await createDefaultKnowledgeTopics()).toEqual({ ok: false, error: "forbidden" });
+    asAdmin();
+    session = { ...session, capabilities: STAFF_CAPS };
+    expect(await createDefaultKnowledgeTopics()).toEqual({ ok: false, error: "forbidden" });
   });
 });

@@ -304,3 +304,37 @@ export function kbSheetAnswer(body: string | null | undefined): string | null {
   const text = (body ?? "").trim();
   return text.length > 0 ? text : null;
 }
+
+/**
+ * 시트 → `createCandidateFromHandoff` 입력. 답은 늘 시트가 가진 보낸 원문 — 서버 추천의 `answer` 는 가린 글이라 되돌려 보내지
+ * 않는다. 추천을 못 받았으면(`picked` 없음) 범위 · 주제 없이 예전처럼, 주제 「모름」(빈 값)은 null.
+ */
+export function kbSheetPayload(
+  handoffId: string,
+  answer: string,
+  picked: { scope: "org" | "building" | "room" | null; topicKey: string } | null,
+): { handoffId: string; answer: string; scope?: "org" | "building" | "room" | null; topicKey?: string | null } {
+  if (!picked) return { handoffId, answer };
+  return { handoffId, answer, scope: picked.scope, topicKey: picked.topicKey || null };
+}
+
+/** 시트 미리 고르기를 기다리는 최대 시간 — 넘으면 예전 시트(고르기 없이)로. */
+export const KB_SUGGESTION_TIMEOUT_MS = 6000;
+
+/** 추천 요청을 시간 안에서만 기다린다 — 시간 초과 · 던짐은 null(시트가 막히지 않게). */
+export function kbSuggestionWithin<T>(request: Promise<T>, ms: number = KB_SUGGESTION_TIMEOUT_MS): Promise<T | null> {
+  return new Promise<T | null>((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    request.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AccessCodeStatus, KbCandidate, KbItemInput, KbItemSummary } from "@/lib/ai/kb-types";
 import {
+  ACCESS_CODE_INPUT_MAX,
+  accessCodeInputError,
   accessRowsFor,
   canMergeCandidates,
   candidateAnswer,
@@ -10,18 +12,20 @@ import {
   kbApproveRetry,
   kbCell,
   kbCoverage,
-  kbDeferredSettles,
   kbDetailAfterSave,
   kbErrorKey,
   kbNeedsRefresh,
-  kbRetryMayOpen,
-  kbUndoOutcome,
+  kbUndoFailKey,
   orderedLanguages,
   pendingByCell,
+  roomsWithKind,
   rowMatches,
   shortDate,
   textMatches,
   topicLabel,
+  upsertAccessCode,
+  accessEditKey,
+  kbLatestGate,
 } from "../kb-view";
 
 const TODAY = "2026-12-15";
@@ -228,32 +232,62 @@ describe("방 비밀번호 줄(결정 11)", () => {
     const { rows } = accessRowsFor("wifi", building, []);
     expect(rows.map((r) => `${r.roomId}:${r.kind}`)).toEqual(["r1:wifi_name", "r1:wifi_password", "r2:wifi_name", "r2:wifi_password"]);
   });
+
+  it("어드민 화면은 비어 있는 건물 공용 줄도 보여 「넣기」를 할 수 있고, 「확인 필요」 줄은 review 로 모은다", () => {
+    const review = code({ id: "review", roomId: null, needsReview: true, sourceLabel: "옛 101" });
+    const { rows, review: list } = accessRowsFor("check_in_method", building, [review], { withEmptyShared: true });
+    expect(rows.map((r) => [r.roomId, r.code?.id ?? null])).toEqual([
+      [null, null],
+      ["r1", null],
+      ["r2", null],
+    ]);
+    expect(list.map((c) => c.id)).toEqual(["review"]);
+  });
+
+  it("값 판정 — 공백만 · 200자 넘음은 invalid, 앞뒤 공백은 떼고 센다", () => {
+    expect(accessCodeInputError("   ")).toBe("invalid");
+    expect(accessCodeInputError("x".repeat(ACCESS_CODE_INPUT_MAX + 1))).toBe("invalid");
+    expect(accessCodeInputError(` ${"x".repeat(ACCESS_CODE_INPUT_MAX)} `)).toBeNull();
+    expect(accessCodeInputError("1234")).toBeNull();
+  });
+
+  it("저장 · 방 고르기 뒤 같은 id 는 바꾸고 새 줄은 더한다", () => {
+    const before = [code({ id: "a", last2: "11" }), code({ id: "review", roomId: null, needsReview: true })];
+    const assigned = upsertAccessCode(before, code({ id: "review", roomId: "r2", needsReview: false }));
+    expect(assigned.map((c) => [c.id, c.roomId, c.needsReview])).toEqual([
+      ["a", "r1", false],
+      ["review", "r2", false],
+    ]);
+    expect(upsertAccessCode(before, code({ id: "new", roomId: "r2" })).map((c) => c.id)).toEqual(["a", "review", "new"]);
+  });
+
+  it("방 고르기 — 이미 그 종류 값이 있는 방은 뺀다(다른 건물 · 다른 종류 · 확인 필요 줄은 세지 않음)", () => {
+    const codes = [
+      code({ id: "a", roomId: "r1" }),
+      code({ id: "b", roomId: "r2", kind: "wifi_name" }),
+      code({ id: "c", roomId: "r2", buildingId: "b2" }),
+      code({ id: "d", roomId: null, needsReview: true }),
+    ];
+    expect([...roomsWithKind(codes, "b1", "entry")]).toEqual(["r1"]);
+  });
 });
 
-describe("되돌리기 토스트와 보내기 (리뷰 1)", () => {
-  const op = { label: "Undo", onAction: () => undefined };
-  const other = { label: "Undo", onAction: () => undefined };
-
-  it("그 일의 토스트가 보이는 동안(멈춤 포함)은 보내지 않는다", () => {
-    expect(kbDeferredSettles(op, op)).toBe(false);
+describe("되돌리기 실패 문구 (51a §10-10a)", () => {
+  it("막힌 이유가 있으면 그대로 — 10분 지남 · 고침 · AI 가 씀", () => {
+    expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "expired" })).toBe("expired");
+    expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "edited" })).toBe("edited");
+    expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "used" })).toBe("used");
   });
-  it("토스트가 사라지거나 다른 토스트로 바뀌면 보낸다", () => {
-    expect(kbDeferredSettles(op, null)).toBe(true);
-    expect(kbDeferredSettles(op, undefined)).toBe(true);
-    expect(kbDeferredSettles(op, other)).toBe(true);
-  });
-  it("기다리는 일이 없으면 보낼 것도 없다", () => {
-    expect(kbDeferredSettles(null, op)).toBe(false);
-    expect(kbDeferredSettles(null, null)).toBe(false);
-  });
-  it("이미 보낸 뒤 누른 되돌리기는 「이미 처리됨」", () => {
-    expect(kbUndoOutcome(op, op)).toBe("undo");
-    expect(kbUndoOutcome(null, op)).toBe("already");
-    expect(kbUndoOutcome(other, op)).toBe("already");
+  it("이미 처리됨 · 권한 없음 · 없어짐은 한 줄, 그 밖은 실패", () => {
+    expect(kbUndoFailKey({ ok: false, error: "already_decided" })).toBe("gone");
+    expect(kbUndoFailKey({ ok: false, error: "forbidden" })).toBe("gone");
+    expect(kbUndoFailKey({ ok: false, error: "not_found" })).toBe("gone");
+    expect(kbUndoFailKey({ ok: false, error: "stale" })).toBe("failed");
+    expect(kbUndoFailKey({ ok: false, error: "failed" })).toBe("failed");
   });
 });
 
-describe("늦게 보낸 승인 실패 (리뷰 3)", () => {
+describe("승인 실패 (리뷰 3)", () => {
   const input: KbItemInput = {
     topicKey: "wifi",
     scope: "building",
@@ -298,18 +332,28 @@ describe("저장 뒤 지금 답 (리뷰 5)", () => {
   });
 });
 
-describe("실패한 승인 패널 다시 열기 (재리뷰 1)", () => {
-  it("패널이 닫혀 있으면 연다", () => {
-    expect(kbRetryMayOpen(null, ["c1"], "c2")).toBe(true);
+describe("UI 리뷰 후속 (E0f)", () => {
+  const code = (over: Partial<AccessCodeStatus>): AccessCodeStatus => ({
+    id: "c1",
+    buildingId: "b1",
+    roomId: null,
+    kind: "entry",
+    last2: "42",
+    needsReview: false,
+    sourceLabel: null,
+    updatedAt: "2026-12-16T00:00:00Z",
+    ...over,
   });
-  it("그 후보나 승인 뒤 넘어간 다음 후보를 보고 있으면 연다", () => {
-    expect(kbRetryMayOpen({ kind: "candidate", ids: ["c1"] }, ["c1"], "c2")).toBe(true);
-    expect(kbRetryMayOpen({ kind: "candidate", ids: ["c2"] }, ["c1"], "c2")).toBe(true);
-    expect(kbRetryMayOpen({ kind: "candidate", ids: ["c1", "c3"] }, ["c1", "c3"], null)).toBe(true);
+  it("편집 줄 키 — 건물 공용 · 방 줄은 표 줄과 같은 키, 「확인 필요」 줄은 편집 줄이 아니다(null)", () => {
+    expect(accessEditKey(code({}))).toBe("shared-entry");
+    expect(accessEditKey(code({ roomId: "r1" }))).toBe("r1-entry");
+    expect(accessEditKey(code({ needsReview: true, sourceLabel: "옛 201" }))).toBeNull();
   });
-  it("다른 칸 · 다른 후보를 보고 있으면 열지 않는다(토스트로 알림)", () => {
-    expect(kbRetryMayOpen({ kind: "cell" }, ["c1"], "c2")).toBe(false);
-    expect(kbRetryMayOpen({ kind: "candidate", ids: ["c9"] }, ["c1"], "c2")).toBe(false);
-    expect(kbRetryMayOpen({ kind: "candidate", ids: ["c2"] }, ["c1"], null)).toBe(false);
+  it("겹친 다시 받기 — 가장 마지막에 시작한 응답만 쓴다", () => {
+    const gate = kbLatestGate();
+    const a = gate.next();
+    const b = gate.next();
+    expect(gate.isLatest(a)).toBe(false);
+    expect(gate.isLatest(b)).toBe(true);
   });
 });

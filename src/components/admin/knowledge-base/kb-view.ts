@@ -37,7 +37,7 @@ export type KbCell = {
 export const KB_ENDING_SOON_DAYS = 7;
 /** 이만큼 쓰인 답을 고치면 「많이 쓰인 답을 고칠까요」를 먼저 묻는다(결정 9). */
 export const KB_HEAVY_USAGE = 20;
-/** 승인 · 버리기 「되돌리기」 시간 — 이 시간이 지나야 서버에 보낸다(서버에 되돌리기 액션이 없다). */
+/** 승인 · 버리기 「되돌리기」 토스트 시간 — 보내기는 바로, 되돌리기는 서버가 10분 안에서 판정한다. */
 export const KB_UNDO_MS = 5000;
 
 function ymdToDays(ymd: string): number {
@@ -221,42 +221,62 @@ export type KbAccessRow = {
 };
 
 /**
- * 한 건물 · 한 주제의 방 비밀번호 줄 — 건물 공용 줄(있을 때만) 다음에 방 순서대로, 방마다 그 주제의 종류 하나씩.
- * 「확인 필요」(needsReview) 줄은 손님에게 쓰지 않으니 따로 센다.
+ * 한 건물 · 한 주제의 방 비밀번호 줄 — 건물 공용 줄(있을 때만, `withEmptyShared` 면 빈 줄도) 다음에 방 순서대로, 방마다 그 주제의 종류 하나씩.
+ * 「확인 필요」(needsReview) 줄은 손님에게 쓰지 않으니 `review` 로 따로 모은다.
  */
 export function accessRowsFor(
   topicKey: string,
   building: Pick<KbBuilding, "id" | "rooms">,
   codes: readonly AccessCodeStatus[],
-): { rows: KbAccessRow[]; needsReview: number } {
+  options: { withEmptyShared?: boolean } = {},
+): { rows: KbAccessRow[]; needsReview: number; review: AccessCodeStatus[] } {
   const kinds = KB_TOPIC_ACCESS_KINDS[topicKey] ?? [];
-  if (kinds.length === 0) return { rows: [], needsReview: 0 };
+  if (kinds.length === 0) return { rows: [], needsReview: 0, review: [] };
   const mine = codes.filter((c) => c.buildingId === building.id && kinds.includes(c.kind));
   const live = mine.filter((c) => !c.needsReview);
+  const review = mine.filter((c) => c.needsReview);
   const rows: KbAccessRow[] = [];
   for (const kind of kinds) {
-    const shared = live.find((c) => c.roomId === null && c.kind === kind);
-    if (shared) rows.push({ roomId: null, kind, code: shared });
+    const shared = live.find((c) => c.roomId === null && c.kind === kind) ?? null;
+    if (shared || options.withEmptyShared) rows.push({ roomId: null, kind, code: shared });
   }
   for (const room of building.rooms) {
     for (const kind of kinds) rows.push({ roomId: room.id, kind, code: live.find((c) => c.roomId === room.id && c.kind === kind) ?? null });
   }
-  return { rows, needsReview: mine.length - live.length };
+  return { rows, needsReview: review.length, review };
 }
 
-// ── 되돌리기 토스트와 보내기를 한 몸으로(리뷰 1) ──────────────────────────────────────────────
+/** 서버(`ACCESS_CODE_VALUE_MAX`)와 같은 한도 — 서버 모듈은 화면에서 못 부르니 숫자만 맞춘다. */
+export const ACCESS_CODE_INPUT_MAX = 200;
+
+/** 저장 전 값 판정 — 앞뒤 공백을 떼고 비었거나 200자를 넘으면 `invalid`(서버도 같은 판정). */
+export function accessCodeInputError(value: string): "invalid" | null {
+  const v = value.trim();
+  return v.length === 0 || v.length > ACCESS_CODE_INPUT_MAX ? "invalid" : null;
+}
+
+/** 저장 · 방 고르기 뒤 목록 — 같은 id 는 바꾸고, 없으면 더한다(값은 없고 상태만). */
+export function upsertAccessCode(codes: readonly AccessCodeStatus[], code: AccessCodeStatus): AccessCodeStatus[] {
+  return codes.some((c) => c.id === code.id) ? codes.map((c) => (c.id === code.id ? code : c)) : [...codes, code];
+}
+
+/** 방 고르기 목록에서 이미 그 종류 값이 있는 방(고르면 conflict) — 화면은 이 방들을 고를 수 없게 둔다. */
+export function roomsWithKind(codes: readonly AccessCodeStatus[], buildingId: string, kind: AccessCodeKind): Set<string> {
+  return new Set(
+    codes.filter((c) => c.buildingId === buildingId && c.kind === kind && !c.needsReview && c.roomId).map((c) => c.roomId as string),
+  );
+}
+
+// ── 되돌리기(서버 액션, 51a §10-10a) ──────────────────────────────────────────────
 
 /**
- * 기다리던 승인 · 버리기를 지금 보낼지 — 그 일의 「되돌리기」 토스트가 화면에서 사라졌으면(시간 끝 · 다른 토스트로 바뀜) 보낸다.
- * 토스트가 멈춘 동안(마우스 · 초점)은 토스트가 남아 있으니 보내지 않는다.
+ * 되돌리기 실패 문구 키 — 막힌 이유(`undoBlocked`: 10분 지남 · 그 사이 고침 · AI 가 씀)가 있으면 그것,
+ * 이미 처리됨 · 권한 없음(승인한 사람만) · 없어짐은 「되돌릴 수 없어요」 한 줄, 그 밖은 실패.
  */
-export function kbDeferredSettles(opToken: object | null, visibleToken: object | null | undefined): boolean {
-  return opToken !== null && visibleToken !== opToken;
-}
-
-/** 「되돌리기」를 눌렀을 때 — 그 일이 아직 기다리는 중이면 되돌리고, 이미 보냈으면 「이미 처리됨」. */
-export function kbUndoOutcome(opToken: object | null, clickedToken: object): "undo" | "already" {
-  return opToken === clickedToken ? "undo" : "already";
+export function kbUndoFailKey(failure: KbFailure): "expired" | "edited" | "used" | "gone" | "failed" {
+  if (failure.undoBlocked) return failure.undoBlocked;
+  if (failure.error === "already_decided" || failure.error === "forbidden" || failure.error === "not_found") return "gone";
+  return "failed";
 }
 
 /** 실패 뒤 표 · 후보를 다시 받아야 하는 오류(다른 사람이 먼저 바꿈). */
@@ -264,7 +284,7 @@ export function kbNeedsRefresh(error: KbErrorKey): boolean {
   return error === "conflict" || error === "stale" || error === "already_decided";
 }
 
-/** 늦게 보낸 승인이 실패했을 때 후보 패널을 다시 여는 상태 — 고친 글 · 주제 · 범위를 그대로 두고 오류를 붙인다. */
+/** 승인이 실패했을 때 그 후보 패널에 붙이는 상태 — 고친 글 · 주제 · 범위를 그대로 두고 오류를 붙인다. */
 export type KbApproveRetry = {
   ids: string[];
   topicKey: string;
@@ -275,7 +295,7 @@ export type KbApproveRetry = {
   failure: KbFailure;
 };
 
-/** 이미 결정된 후보(already_decided)는 다시 열 것이 없다 — `null`. */
+/** 이미 결정된 후보(already_decided)는 붙일 것이 없다 — `null`(토스트로). */
 export function kbApproveRetry(ids: string[], item: KbItemInput, failure: KbFailure): KbApproveRetry | null {
   if (failure.error === "already_decided") return null;
   return { ids, topicKey: item.topicKey, scope: item.scope, answer: item.texts[0]?.body ?? "", texts: item.texts, failure };
@@ -290,17 +310,14 @@ export function kbDetailAfterSave(savedId: string, liveId: string | null): "set"
   return savedId === liveId ? "set" : "refetch";
 }
 
-/**
- * 늦게 보낸 승인이 실패했을 때 후보 패널을 바로 다시 열어도 되는지 — 패널이 닫혀 있거나, 그 후보 · 승인 뒤 넘어간 다음 후보를
- * 보고 있을 때만. 다른 칸 · 다른 후보를 보고 있으면 쓰던 글이 사라지므로 열지 않고 「다시 열기」 토스트로 알린다.
- */
-export function kbRetryMayOpen(
-  current: { kind: "cell" } | { kind: "candidate"; ids: readonly string[] } | null,
-  failedIds: readonly string[],
-  nextId: string | null,
-): boolean {
-  if (!current) return true;
-  if (current.kind !== "candidate") return false;
-  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
-  return same(current.ids, failedIds) || (nextId !== null && same(current.ids, [nextId]));
+/** 비밀번호 줄의 편집 키 — 표 줄(`${roomId ?? "shared"}-${kind}`)과 같게. 「확인 필요」 줄은 편집하지 않으니 null. */
+export function accessEditKey(code: AccessCodeStatus): string | null {
+  return code.needsReview ? null : `${code.roomId ?? "shared"}-${code.kind}`;
 }
+
+/** 겹쳐 보낸 다시 받기 중 마지막에 시작한 것만 쓰게 — 늦게 온 옛 응답이 새 응답을 덮지 않는다. */
+export function kbLatestGate() {
+  let seq = 0;
+  return { next: () => ++seq, isLatest: (n: number) => n === seq };
+}
+

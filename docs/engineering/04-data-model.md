@@ -3337,6 +3337,12 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 칸 변화 없음(쓰기 규칙): 대화 하나 AI 끄기 = `guest_conversations.ai_paused_until`(`infinity` = 기한 없이, null = 회사 설정) · `ai_paused_by` — 서버 액션 `src/actions/guest-conversation-ai.ts` 만 씀. 메시지 ↔ 실행 = `guest_messages.ai_run_id`(복합 외래 키로 같은 회사만).
 - 서버 코드: `src/lib/ai/{decide,decide-server,kb-search,provenance-server}.ts` · 정책 `src/config/ai-guest-policy.ts`. 타입: `src/types/database.ts`(칸 셋 · 함수 하나). 역할 시험 `scripts/dev/ai-msg-d-role-sim.sql`(40/0).
 
+## 2026-12-16 AI 손님 메시지 묶음 E0f — 후보 승인 되돌리기 (`202701080101_ai_msg_e0f_kb_undo`, **로컬 시험만 · 운영 미적용 · 커밋 전**)
+
+- **`knowledge_items`** + `replaced_item_id uuid null` · `replaced_valid_until date null` — 이 항목이 `replacesItemId` 로 끝낸 옛 항목과 끝내기 전 끝날(null = 끝없음). 외래 키 `knowledge_items_replaced_fkey` `(replaced_item_id, organization_id) → knowledge_items(id, organization_id) on delete set null (replaced_item_id)` · 부분 인덱스 `knowledge_items_replaced_idx`. 승인 되돌리기가 새 항목을 하드 삭제하고 옛 항목 끝날을 이 값으로 되살린다. 표 권한 · RLS 변화 없음.
+- 새 함수 **`ai_kb_undo_approve(p_organization_id, p_actor, p_item_id, p_candidate_ids uuid[], p_window_seconds int = 600)`** → `(status text, restored_item_id uuid)` — security definer · `search_path ''` · service_role 만 실행. 후보 → 옛 항목 → 새 항목 순서로 `for update` 로 잡고(명시 잠금은 이 함수만) 판정(사람 · 10분 · 버전 1 · 안 씀 · 옛 항목 그대로 · 겹침 없음) 뒤 대기 후보 `differs_from_item_id` 를 옛 항목으로 다시 잇기(옛 항목 있을 때만) · 삭제 · 후보 대기 · 옛 끝날 되살림을 한 트랜잭션에서. status: `ok` · `not_found` · `already_decided` · `forbidden` · `invalid` · `expired` · `edited` · `used` · `overlap`. 51a §10-10a.
+- 새 칸 없이: 기본 주제 한 번에 만들기는 `knowledge_topics_custom` 에 기본 키(`KB_DEFAULT_TOPIC_KEYS`) 줄을 넣는다 — 기본 키 줄이 있으면 표의 `defaultTopicsStarted`. 기본 키 줄의 `name` 은 읽지 않는다(이름은 늘 사전).
+
 ## 2026-12-15 AI 손님 메시지 묶음 E0 — 지식베이스 화면 서버 (`202701010101_ai_msg_e0_kb_screen`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
 
 - **`knowledge_candidates`** + `room_id uuid null` — 방 단위 후보(넘긴 일 대화의 방). 외래 키 `knowledge_candidates_room_fkey` `(room_id, organization_id) → rooms(id, organization_id) on delete set null (room_id)` · 부분 인덱스 `knowledge_candidates_room_idx`.

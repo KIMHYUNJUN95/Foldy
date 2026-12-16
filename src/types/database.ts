@@ -6184,6 +6184,8 @@ export type Database = {
           id: string
           last_used_at: string | null
           organization_id: string
+          replaced_item_id: string | null
+          replaced_valid_until: string | null
           room_id: string | null
           scope: "org" | "building" | "room"
           source: "manual" | "questionnaire" | "beds24_import" | "past_conversation" | "saved_reply" | "staff_edit"
@@ -6206,6 +6208,8 @@ export type Database = {
           id?: string
           last_used_at?: string | null
           organization_id: string
+          replaced_item_id?: string | null
+          replaced_valid_until?: string | null
           room_id?: string | null
           scope: "org" | "building" | "room"
           source: "manual" | "questionnaire" | "beds24_import" | "past_conversation" | "saved_reply" | "staff_edit"
@@ -6228,6 +6232,8 @@ export type Database = {
           id?: string
           last_used_at?: string | null
           organization_id?: string
+          replaced_item_id?: string | null
+          replaced_valid_until?: string | null
           room_id?: string | null
           scope?: "org" | "building" | "room"
           source?: "manual" | "questionnaire" | "beds24_import" | "past_conversation" | "saved_reply" | "staff_edit"
@@ -6240,7 +6246,15 @@ export type Database = {
           valid_until?: string | null
           version?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_items_replaced_fkey"
+            columns: ["replaced_item_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_items"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
       }
       knowledge_mask_reports: {
         Row: {
@@ -11156,6 +11170,16 @@ export type Database = {
       ai_kb_import_due_organizations: {
         Args: { p_limit?: number }
         Returns: { organization_id: string; run_date: string; timezone: string }[]
+      }
+      ai_kb_undo_approve: {
+        Args: {
+          p_actor: string
+          p_candidate_ids: string[]
+          p_item_id: string
+          p_organization_id: string
+          p_window_seconds?: number
+        }
+        Returns: { restored_item_id: string | null; status: string }[]
       }
       ai_kb_usage_counts: {
         Args: { p_item_ids?: string[]; p_organization_id: string; p_since: string }

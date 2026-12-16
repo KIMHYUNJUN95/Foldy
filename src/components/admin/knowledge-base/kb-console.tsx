@@ -1,16 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   approveKnowledgeCandidates,
+  createDefaultKnowledgeTopics,
   dismissKnowledgeCandidates,
   listKnowledgeBase,
   listKnowledgeCandidates,
+  undoApproveKnowledgeCandidates,
+  undoDismissKnowledgeCandidates,
 } from "@/actions/knowledge-base";
 import { dismissImportedDifference } from "@/actions/knowledge-import";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
-import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast, type AdminToastAction } from "@/components/admin/shared/admin-toast";
+import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
 import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput } from "@/lib/ai/kb-types";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
@@ -24,10 +27,9 @@ import {
   canMergeCandidates,
   candidateAnswer,
   kbApproveRetry,
-  kbDeferredSettles,
   kbNeedsRefresh,
-  kbRetryMayOpen,
-  kbUndoOutcome,
+  kbLatestGate,
+  kbUndoFailKey,
   groupCandidates,
   kbCell,
   kbCoverage,
@@ -46,13 +48,12 @@ export type KbCopy = Dictionary["knowledgeBase"];
 
 type LoadState = "ready" | "loading" | "error";
 
-/**
- * 「되돌리기」 동안 서버에 보내지 않고 기다리는 승인 · 버리기(서버에 되돌리기 액션이 없다 — 토스트가 사라지면 보낸다).
- * `token` = 그 토스트의 버튼 객체 — 지금 보이는 토스트가 이 일의 것인지 가린다.
- */
 type KbView = "table" | "queue" | "import" | "reference";
 
-type DeferredOp = { ids: string[]; token: AdminToastAction; run: () => Promise<void> };
+/** 줄 접힘 시간 — globals.css `.row-collapse` 와 같은 길이. */
+const KB_ROW_LEAVE_MS = 260;
+
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 export function KbConsole({
   copy,
@@ -84,7 +85,7 @@ export function KbConsole({
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");
-  const [started, setStarted] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [panel, setPanelState] = useState<KbPanelTarget | null>(null);
   // 실행 기록 패널 — 지식베이스 패널과 한 번에 하나만 열린다.
   const [jobPanel, setJobPanel] = useState<string | null>(null);
@@ -95,174 +96,179 @@ export function KbConsole({
   const [selected, setSelected] = useState<string[]>([]);
   const [leaving, setLeaving] = useState<string[]>([]);
   const [retry, setRetry] = useState<KbApproveRetry | null>(null);
+  const [deciding, setDeciding] = useState(false);
   const { toast, showToast, showActionToast, dismiss, setPaused } = useAdminToast();
   const router = useRouter();
-  const deferred = useRef<DeferredOp | null>(null);
 
   const canWrite = Boolean(grid?.canWrite) && !supportMode;
   const readOnlyNote = supportMode || grid?.supportView ? copy.supportView : grid && !grid.canWrite ? copy.readOnly : null;
 
   const errorText = useCallback((key: KbErrorKey | string) => copy.errors[kbErrorKey(key)], [copy]);
+  const showError = (message: string) => showToast(message, false, ADMIN_TOAST_ERROR_MS);
+
+  // 겹친 다시 받기는 마지막에 시작한 응답만 쓴다(늦게 온 옛 응답이 새 표를 덮지 않게).
+  const [gate] = useState(kbLatestGate);
+  const fetchBoth = useCallback(async () => {
+    const n = gate.next();
+    const both = await Promise.all([listKnowledgeBase(), listKnowledgeCandidates()]).catch(() => null);
+    return gate.isLatest(n) ? { both } : null;
+  }, [gate]);
 
   const reload = useCallback(async () => {
     setLoad("loading");
-    const [g, c] = await Promise.all([listKnowledgeBase(), listKnowledgeCandidates()]);
-    if (!g.ok) {
+    const got = await fetchBoth();
+    if (!got) return;
+    const [g, c] = got.both ?? [null, null];
+    if (!g?.ok) {
       setLoad("error");
       return;
     }
     setGrid(g.grid);
-    if (c.ok) setCandidates(c.candidates);
+    if (c?.ok) setCandidates(c.candidates);
     setLoad("ready");
-  }, []);
+  }, [fetchBoth]);
 
+  /** 조용히 다시 받기 — 던지지 않는다(실패하면 지금 표를 그대로 둔다). 먼저 시작한 「불러오기」를 대신했으면 뼈대도 이 결과로 끝낸다. */
   const refreshQuietly = useCallback(async () => {
-    const [g, c] = await Promise.all([listKnowledgeBase(), listKnowledgeCandidates()]);
-    if (g.ok) setGrid(g.grid);
-    if (c.ok) setCandidates(c.candidates);
-  }, []);
+    const got = await fetchBoth();
+    if (!got) return;
+    const [g, c] = got.both ?? [null, null];
+    if (!g?.ok) {
+      setLoad((prev) => (prev === "loading" ? "error" : prev));
+      return;
+    }
+    setGrid(g.grid);
+    setLoad((prev) => (prev === "loading" ? "ready" : prev));
+    if (c?.ok) setCandidates(c.candidates);
+  }, [fetchBoth]);
 
-  /** 늦게 보낸 일이 실패했는데 지금 다른 「되돌리기」가 떠 있으면 — 그 토스트를 덮지 않고 끝난 뒤 보여 준다(리뷰 8). */
-  const queuedNotice = useRef<{ message: string; action?: AdminToastAction } | null>(null);
-  // 늦게 끝난 실패가 「지금 보고 있는 패널」을 보고 판단하게(비동기 콜백은 옛 렌더 값을 쥐고 있다).
+  // 서버 응답이 왔을 때 「지금 보고 있는 패널」로 판단하게(비동기 콜백은 옛 렌더 값을 쥐고 있다).
   const panelNow = useRef<KbPanelTarget | null>(null);
   useEffect(() => {
     panelNow.current = panel;
   }, [panel]);
-
-  const flushDeferred = useCallback(() => {
-    const op = deferred.current;
-    if (!op) return;
-    deferred.current = null;
-    void op.run();
-  }, []);
-
-  // 화면을 떠나거나 가려지면 기다리던 승인 · 버리기를 바로 보낸다 — pagehide 만으로는 탭 닫기 · 앱 전환에서 잘린다(리뷰 2).
-  useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") flushDeferred();
-    };
-    document.addEventListener("visibilitychange", onHidden);
-    window.addEventListener("pagehide", flushDeferred);
-    return () => {
-      document.removeEventListener("visibilitychange", onHidden);
-      window.removeEventListener("pagehide", flushDeferred);
-      flushDeferred();
-    };
-  }, [flushDeferred]);
-
-  // 보내기는 「되돌리기」 토스트 수명에 묶는다 — 토스트가 멈춘 동안(마우스 · Tab 초점)엔 기다리고, 사라지면 보낸다(리뷰 1).
-  const showNotice = (notice: { message: string; action?: AdminToastAction }) => {
-    if (notice.action) showActionToast(notice.message, notice.action);
-    else showToast(notice.message, false, ADMIN_TOAST_ERROR_MS);
-  };
-  const showQueued = useEffectEvent(showNotice);
-  useEffect(() => {
-    if (kbDeferredSettles(deferred.current?.token ?? null, toast?.action)) flushDeferred();
-    if (!deferred.current && !toast && queuedNotice.current) {
-      const notice = queuedNotice.current;
-      queuedNotice.current = null;
-      showQueued(notice);
-    }
-  }, [toast, flushDeferred]);
-
-  const notifyFailure = (message: string, action?: AdminToastAction) => {
-    if (deferred.current) queuedNotice.current = { message, action };
-    else showNotice({ message, action });
-  };
-
-  /** 줄을 바로 접고 「되돌리기」 토스트 — 토스트가 사라지면 서버에 보낸다. 실패하면 줄을 다시 편다. */
-  const scheduleDecision = (
-    ids: string[],
-    message: string,
-    send: () => Promise<{ ok: true } | KbFailure>,
-    onFail?: (failure: KbFailure) => void,
-  ) => {
-    flushDeferred();
-    setLeaving((prev) => [...prev, ...ids]);
-    setSelected((prev) => prev.filter((id) => !ids.includes(id)));
-    const run = async () => {
-      const res = await send();
-      setLeaving((prev) => prev.filter((id) => !ids.includes(id)));
-      if (res.ok) {
-        haptic("success");
-        setCandidates((prev) => prev.filter((c) => !ids.includes(c.id)));
-        void refreshQuietly();
-        // 메뉴 「AI 답장」 배지(대기 후보 수)를 맞춘다(리뷰 9).
-        router.refresh();
-        return;
-      }
-      if (kbNeedsRefresh(res.error)) void refreshQuietly();
-      if (onFail) onFail(res);
-      else notifyFailure(errorText(res.error));
-    };
-    const action: AdminToastAction = {
-      label: copy.toastUndo,
-      onAction: () => {
-        if (kbUndoOutcome(deferred.current?.token ?? null, action) === "already") {
-          showToast(copy.toastAlreadySent, false, ADMIN_TOAST_ERROR_MS);
-          return;
-        }
-        deferred.current = null;
-        setLeaving((prev) => prev.filter((id) => !ids.includes(id)));
-      },
-    };
-    deferred.current = { ids, token: action, run };
-    showActionToast(message, action, KB_UNDO_MS);
-  };
+  const panelShows = (ids: string[]) => panelNow.current?.kind === "candidate" && sameIds(panelNow.current.ids, ids);
 
   const visibleCandidates = useMemo(() => candidates.filter((c) => !leaving.includes(c.id)), [candidates, leaving]);
   const pendingCount = visibleCandidates.length;
   const pending = useMemo(() => pendingByCell(visibleCandidates), [visibleCandidates]);
 
-  const approve = (ids: string[], item: KbItemInput) => {
-    const nextId = nextCandidateAfter(ids);
+  /** 줄을 접기 시작 — 서버가 받아 주면 `settle`, 실패하면 `restore`. */
+  const fold = (ids: string[]) => {
+    setLeaving((prev) => [...prev, ...ids]);
+    setSelected((prev) => prev.filter((id) => !ids.includes(id)));
+  };
+  const restore = (ids: string[]) => setLeaving((prev) => prev.filter((id) => !ids.includes(id)));
+  const settle = (ids: string[]) => {
+    window.setTimeout(() => {
+      setCandidates((prev) => prev.filter((c) => !ids.includes(c.id)));
+      restore(ids);
+      void refreshQuietly();
+    }, KB_ROW_LEAVE_MS);
+    // 메뉴 「AI 답장」 배지(대기 후보 수)를 맞춘다.
+    router.refresh();
+  };
+
+  /** 되돌리기 결과 — 성공이면 후보가 승인 대기로 돌아오고, 막혔으면 이유(10분 지남 · 고침 · AI 가 씀)를 알린다. */
+  const afterUndo = (res: { ok: true } | KbFailure) => {
+    if (res.ok) {
+      haptic("success");
+      showToast(copy.undoDone);
+    } else {
+      const key = kbUndoFailKey(res);
+      showError(key === "expired" || key === "edited" || key === "used" ? copy.undoBlocked[key] : key === "gone" ? copy.undoGone : copy.undoFailed);
+    }
+    void refreshQuietly();
+    router.refresh();
+  };
+
+  // 네트워크가 끊겨 던지면 「되돌리지 못했어요」 + 다시 받기(약속이 버려지지 않게).
+  const undoThrew = () => afterUndo({ ok: false, error: "failed" });
+
+  /** 승인 — 바로 보내고, 서버가 받아 준 뒤 줄을 접고 「되돌리기」 토스트. 실패하면 그 패널에 오류(고친 글 그대로). */
+  const approve = async (ids: string[], item: KbItemInput) => {
+    if (deciding) return;
     setRetry(null);
-    setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
-    scheduleDecision(
-      ids,
-      copy.toastApproved,
-      async () => {
-        const res = await approveKnowledgeCandidates({ candidateIds: ids, item });
-        return res.ok ? { ok: true } : res;
-      },
-      // 실패하면 그 후보 패널을 다시 열어 오류를 붙인다 — 고친 글은 그대로, 충돌이면 「오늘부터 바꾸기」(리뷰 3).
-      (failure) => {
-        const next = kbApproveRetry(ids, item, failure);
-        if (!next) {
-          notifyFailure(errorText(failure.error));
-          return;
-        }
-        const reopen = () => {
-          setRetry(next);
-          setPanel({ kind: "candidate", ids });
-        };
-        // 다른 칸 · 다른 후보를 보고 있으면 패널을 빼앗지 않는다 — 쓰던 글이 사라진다.
-        if (kbRetryMayOpen(panelNow.current, ids, nextId)) reopen();
-        else notifyFailure(copy.toastApproveFailed, { label: copy.toastReopen, onAction: reopen });
-      },
+    setDeciding(true);
+    const res = await approveKnowledgeCandidates({ candidateIds: ids, item }).catch((): KbFailure => ({ ok: false, error: "failed" }));
+    setDeciding(false);
+    if (!res.ok) {
+      if (kbNeedsRefresh(res.error)) void refreshQuietly();
+      const next = kbApproveRetry(ids, item, res);
+      if (next && panelShows(ids)) setRetry(next);
+      else showError(errorText(res.error));
+      return;
+    }
+    haptic("success");
+    const nextId = nextCandidateAfter(ids);
+    if (panelShows(ids)) setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
+    fold(ids);
+    settle(ids);
+    const itemId = res.item.id;
+    const approvedIds = res.approvedCandidateIds;
+    showActionToast(
+      res.maskedSecrets ? copy.toastMasked : copy.toastApproved,
+      { label: copy.toastUndo, onAction: () => void undoApproveKnowledgeCandidates({ itemId, candidateIds: approvedIds }).then(afterUndo).catch(undoThrew) },
+      KB_UNDO_MS,
     );
   };
 
-  const dismissMany = (ids: string[]) => {
+  /** 버리기 — 줄을 바로 접고 보낸다. 받아 주면 「되돌리기」 토스트, 실패하면 줄을 다시 편다. */
+  const dismissMany = async (ids: string[]) => {
     const nextId = nextCandidateAfter(ids);
     setRetry(null);
     if (panel?.kind === "candidate") setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
-    scheduleDecision(ids, ids.length > 1 ? copy.toastDismissedMany.replace("{n}", String(ids.length)) : copy.toastDismissed, async () => {
-      const res = await dismissKnowledgeCandidates(ids);
-      return res.ok ? { ok: true } : res;
-    });
+    fold(ids);
+    const res = await dismissKnowledgeCandidates(ids).catch((): KbFailure => ({ ok: false, error: "failed" }));
+    if (!res.ok) {
+      restore(ids);
+      if (kbNeedsRefresh(res.error)) void refreshQuietly();
+      showError(errorText(res.error));
+      return;
+    }
+    haptic("success");
+    settle(ids);
+    const dismissed = res.dismissedCandidateIds;
+    showActionToast(
+      ids.length > 1 ? copy.toastDismissedMany.replace("{n}", String(ids.length)) : copy.toastDismissed,
+      { label: copy.toastUndo, onAction: () => void undoDismissKnowledgeCandidates(dismissed).then(afterUndo).catch(undoThrew) },
+      KB_UNDO_MS,
+    );
   };
 
-  /** 「자료가 맞음」 — 가져온 다른 글을 버리고 같은 글은 다시 묻지 않는다. 버리기처럼 「되돌리기」 동안 기다렸다 보낸다. */
-  const keepApproved = (id: string) => {
+  /** 「자료가 맞음」 — 가져온 다른 글을 버리고 같은 글은 다시 묻지 않는다. 바로 보낸다(되돌리기 없음 — 다시 묻지 않기 기록까지 되돌리는 액션이 없다). */
+  const keepApproved = async (id: string) => {
     const nextId = nextCandidateAfter([id]);
     setRetry(null);
     setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
-    scheduleDecision([id], copy.differsKept, async () => {
-      const res = await dismissImportedDifference(id);
-      return res.ok ? { ok: true } : { ok: false, error: kbErrorKey(res.error) };
-    });
+    fold([id]);
+    const res = await dismissImportedDifference(id).catch((): KbFailure => ({ ok: false, error: "failed" }));
+    if (!res.ok) {
+      restore([id]);
+      void refreshQuietly();
+      showError(errorText(res.error));
+      return;
+    }
+    haptic("success");
+    settle([id]);
+    showToast(copy.differsKept);
+  };
+
+  /** 첫날 「N개 주제로 시작」 — 서버에 회사 기본 주제를 넣고(`defaultTopicsStarted`) 표를 다시 받는다. */
+  const startDefaults = async () => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const res = await createDefaultKnowledgeTopics().catch((): KbFailure => ({ ok: false, error: "failed" }));
+      if (!res.ok) {
+        showError(errorText(res.error));
+        return;
+      }
+      haptic("success");
+      await refreshQuietly();
+    } finally {
+      setStarting(false);
+    }
   };
 
   const onImportNotice = (notice: KbImportNotice) => {
@@ -372,8 +378,9 @@ export function KbConsole({
           </div>
         </div>
       ) : view === "table" ? (
-        grid.kbEmpty && !started && pendingCount === 0 ? (
-          <KbFirstDay grid={grid} copy={copy} canWrite={canWrite} onStart={() => setStarted(true)} onImport={() => switchView("import")} />
+        // 첫날 화면은 쓸 수 있는 사람만 — 「시작」이 서버에 회사 기본 주제를 넣는다. 읽기만 하는 사람은 빈 표를 본다.
+        canWrite && grid.kbEmpty && !grid.defaultTopicsStarted && pendingCount === 0 ? (
+          <KbFirstDay grid={grid} copy={copy} canWrite={canWrite} starting={starting} onStart={() => void startDefaults()} onImport={() => switchView("import")} />
         ) : (
           <KbTable
             grid={grid}
@@ -403,7 +410,7 @@ export function KbConsole({
           buildingName={buildingName}
           onSelect={setSelected}
           onOpen={(ids) => setPanel({ kind: "candidate", ids })}
-          onDismiss={dismissMany}
+          onDismiss={(ids) => void dismissMany(ids)}
           locale={locale}
           timeZone={timeZone}
         />
@@ -434,9 +441,10 @@ export function KbConsole({
             setPanel(null);
             setView("queue");
           }}
-          onApprove={approve}
-          onDismiss={dismissMany}
-          onKeepApproved={keepApproved}
+          deciding={deciding}
+          onApprove={(ids, item) => void approve(ids, item)}
+          onDismiss={(ids) => void dismissMany(ids)}
+          onKeepApproved={(id) => void keepApproved(id)}
           timeZone={timeZone}
           onNext={(id) => setPanel(id ? { kind: "candidate", ids: [id] } : null)}
           nextCandidateAfter={nextCandidateAfter}
@@ -509,12 +517,14 @@ function KbFirstDay({
   grid,
   copy,
   canWrite,
+  starting,
   onStart,
   onImport,
 }: {
   grid: KbGrid;
   copy: KbCopy;
   canWrite: boolean;
+  starting: boolean;
   onStart: () => void;
   onImport: () => void;
 }) {
@@ -524,7 +534,7 @@ function KbFirstDay({
       <p className="kb-status__title">{copy.emptyTitle}</p>
       <p className="kb-status__body">{grid.buildings.length === 0 ? copy.noBuildings : copy.emptyBody}</p>
       <div className="kb-status__actions">
-        <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" onClick={onStart}>
+        <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" disabled={starting} aria-busy={starting} onClick={onStart}>
           {copy.emptyStart.replace("{n}", String(defaults))}
         </button>
         {/* 가져오기는 어드민만(시안 r-mgr) — 「가져오기」 보기로 넘어간다. */}

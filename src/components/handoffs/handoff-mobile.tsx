@@ -476,6 +476,7 @@ export function HandoffMobileDetail({
           handoffId={item.id}
           answer={kbAnswer}
           place={placeLabel(item.buildingCanonicalName, item.roomLabel)}
+          buildingName={item.buildingCanonicalName}
           copy={copy.kbSheet}
           notify={(message) => show(message)}
           onClose={() => setSheet("none")}

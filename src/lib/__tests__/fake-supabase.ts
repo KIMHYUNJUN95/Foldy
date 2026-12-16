@@ -220,6 +220,14 @@ export function createFakeSupabase(
         filters.push((row) => String(valueOf(row, column)) >= String(value));
         return api;
       },
+      /** 배열 칸 `@>` — 주어진 값이 모두 들어 있는 줄. */
+      contains(column: string, values: unknown[]) {
+        filters.push((row) => {
+          const cell = valueOf(row, column);
+          return Array.isArray(cell) && values.every((value) => cell.map(String).includes(String(value)));
+        });
+        return api;
+      },
       gt(column: string, value: unknown) {
         filters.push((row) => String(valueOf(row, column)) > String(value));
         return api;

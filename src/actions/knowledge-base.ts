@@ -13,14 +13,18 @@
  */
 
 import { canDoKbAction, type KbAction } from "@/config/ai-guest-policy";
+import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
 import {
+  isDefaultTopicKey,
   isUuid,
   newCustomTopicKey,
   normalizeIdList,
   normalizeItemInput,
   normalizeTexts,
   normalizeTopicName,
+  pickLocalizedName,
   sanitizeTexts,
+  suggestTopicFromText,
   windowsOverlap,
   type NormalizedItemInput,
 } from "@/lib/ai/kb-model";
@@ -53,16 +57,25 @@ import type {
   KbItemDetail,
   KbCandidateCreateResult,
   KbCandidatesResult,
+  KbDefaultTopicsResult,
   KbDeleteResult,
   KbDismissResult,
   KbFailure,
   KbGridResult,
+  KbHandoffSuggestion,
+  KbHandoffSuggestionResult,
   KbItemPatch,
   KbItemResult,
   KbSaveResult,
+  KbScope,
   KbTextInput,
+  KbTopic,
   KbTopicCreateResult,
+  KbUndoApproveResult,
+  KbUndoBlocked,
+  KbUndoDismissResult,
 } from "@/lib/ai/kb-types";
+import { getDictionary, locales } from "@/lib/i18n";
 import { isCalendarYmd, ymdShift } from "@/lib/tokyo-date";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -100,7 +113,7 @@ export async function listKnowledgeBase(): Promise<KbGridResult> {
   if (!auth.ok) return auth;
   try {
     const service = getSupabaseServiceClient();
-    const [ctx, topics, buildings, rows, texts, usage, pending] = await Promise.all([
+    const [ctx, topics, buildings, rows, texts, usage, pending, started] = await Promise.all([
       loadKbOrgContext(service, auth.organizationId),
       loadKbTopics(service, auth.organizationId, auth.locale),
       loadKbBuildings(service, auth.organizationId, auth.locale),
@@ -112,8 +125,14 @@ export async function listKnowledgeBase(): Promise<KbGridResult> {
         .select("id", { count: "exact", head: true })
         .eq("organization_id", auth.organizationId)
         .eq("status", "pending"),
+      service
+        .from("knowledge_topics_custom")
+        .select("key", { count: "exact", head: true })
+        .eq("organization_id", auth.organizationId)
+        .in("key", [...KB_DEFAULT_TOPIC_KEYS]),
     ]);
     if (pending.error) throw new Error(`pending count: ${pending.error.code ?? "unknown"}`);
+    if (started.error) throw new Error(`topics started: ${started.error.code ?? "unknown"}`);
     const textsByItem = new Map<string, typeof texts>();
     for (const text of texts) textsByItem.set(text.item_id, [...(textsByItem.get(text.item_id) ?? []), text]);
     return {
@@ -130,6 +149,7 @@ export async function listKnowledgeBase(): Promise<KbGridResult> {
         canWrite: canDoKbAction("write", auth.capabilities, auth.supportView),
         canDelete: canDoKbAction("delete", auth.capabilities, auth.supportView),
         supportView: auth.supportView,
+        defaultTopicsStarted: (started.count ?? 0) > 0,
       },
     };
   } catch (error) {
@@ -289,9 +309,11 @@ async function createItem(
   let validFrom = input.validFrom;
   let replaced: ItemRow | null = null;
   let replacedEnd: string | null = null;
+  let replacedPrevUntil: string | null = null;
   if (input.replacesItemId) {
     replaced = (await loadItemRows(service, organizationId, [input.replacesItemId]))[0] ?? null;
     if (!replaced) return notFound;
+    replacedPrevUntil = replaced.valid_until;
     if (replaced.status !== "approved" || !sameCell(replaced, cell)) return invalid;
     validFrom = validFrom ?? today;
     replacedEnd = ymdShift(validFrom, -1);
@@ -318,7 +340,7 @@ async function createItem(
     if (!replaced) return;
     await service
       .from("knowledge_items")
-      .update({ valid_until: replaced.valid_until, version: replaced.version + 2 })
+      .update({ valid_until: replacedPrevUntil, version: replaced.version + 2 })
       .eq("organization_id", organizationId)
       .eq("id", replaced.id);
   };
@@ -342,6 +364,8 @@ async function createItem(
       approved_at: now,
       created_by: auth.userId,
       version: 1,
+      replaced_item_id: replaced?.id ?? null,
+      replaced_valid_until: replacedPrevUntil,
     })
     .select("id")
     .single();
@@ -651,57 +675,303 @@ export async function dismissKnowledgeCandidates(candidateIds: string[]): Promis
   }
 }
 
+/** 승인 · 버리기를 되돌릴 수 있는 시간(서버가 본다) — 토스트보다 넉넉하게, 그 사이 AI 가 쓰기 전까지만. */
+const UNDO_WINDOW_MS = 10 * 60_000;
+
+const undoBlocked = (reason: KbUndoBlocked): KbFailure => ({ ok: false, error: "stale", undoBlocked: reason });
+
+const UNDO_APPROVE_RESULT: Record<string, KbFailure> = {
+  expired: undoBlocked("expired"),
+  edited: undoBlocked("edited"),
+  used: undoBlocked("used"),
+  overlap: undoBlocked("edited"),
+  already_decided: { ok: false, error: "already_decided" },
+  forbidden,
+  invalid,
+  not_found: notFound,
+};
+
+/**
+ * 후보 승인 되돌리기 — DB 함수 `ai_kb_undo_approve` 한 번(한 트랜잭션): 승인으로 만든 항목을 지우고(하드 삭제 — 쓰이기 전이라
+ * 남길 기록이 없음) 후보는 승인 대기로, 바꾸기 승인이었으면 옛 항목 끝날을 되살린다. 승인한 사람만 · 10분 안 · 그 사이 안 고치고
+ * AI 가 안 썼고 되살릴 기간에 같은 칸 다른 답이 없을 때만 — 판정 · 잠금은 함수 안. 하나라도 못 하면 아무것도 안 바뀐다.
+ */
+export async function undoApproveKnowledgeCandidates(input: { itemId: string; candidateIds: string[] }): Promise<KbUndoApproveResult> {
+  const auth = await gate("write");
+  if (!auth.ok) return auth;
+  const ids = normalizeIdList(input?.candidateIds);
+  if (!input || !isUuid(input.itemId) || !ids) return invalid;
+  try {
+    const service = getSupabaseServiceClient();
+    const { data, error } = await service.rpc("ai_kb_undo_approve", {
+      p_organization_id: auth.organizationId,
+      p_actor: auth.userId,
+      p_item_id: input.itemId,
+      p_candidate_ids: ids,
+      p_window_seconds: UNDO_WINDOW_MS / 1000,
+    });
+    if (error) throw new Error(`undo approve: ${error.code ?? "unknown"}`);
+    const row = (data ?? [])[0];
+    if (!row) throw new Error("undo approve: empty");
+    if (row.status === "ok") return { ok: true, itemId: input.itemId, restoredCandidateIds: ids, restoredItemId: row.restored_item_id ?? null };
+    const failure = UNDO_APPROVE_RESULT[row.status];
+    if (!failure) throw new Error(`undo approve: status ${row.status}`);
+    return failure;
+  } catch (error) {
+    logFailure("undo approve", error);
+    return failed;
+  }
+}
+
+/** 버리기 되돌리기 — 이 사람이 10분 안에 버린 후보만 승인 대기로. 하나도 못 돌리면 이유(`stale` expired / `already_decided` / `not_found`). */
+export async function undoDismissKnowledgeCandidates(candidateIds: string[]): Promise<KbUndoDismissResult> {
+  const auth = await gate("write");
+  if (!auth.ok) return auth;
+  const ids = normalizeIdList(candidateIds, 200);
+  if (!ids) return invalid;
+  try {
+    const service = getSupabaseServiceClient();
+    const since = new Date(Date.now() - UNDO_WINDOW_MS).toISOString();
+    const { data, error } = await service
+      .from("knowledge_candidates")
+      .update({ status: "pending", decided_by: null, decided_at: null })
+      .eq("organization_id", auth.organizationId)
+      .in("id", ids)
+      .eq("status", "dismissed")
+      .eq("decided_by", auth.userId)
+      .gte("decided_at", since)
+      .select("id");
+    if (error) throw new Error(`undo dismiss: ${error.code ?? "unknown"}`);
+    const restored = new Set((data ?? []).map((row) => row.id));
+    if (restored.size > 0) return { ok: true, restoredCandidateIds: ids.filter((id) => restored.has(id)) };
+
+    const rows = await service
+      .from("knowledge_candidates")
+      .select("id, status, decided_by")
+      .eq("organization_id", auth.organizationId)
+      .in("id", ids);
+    if (rows.error) throw new Error(`undo dismiss read: ${rows.error.code ?? "unknown"}`);
+    if ((rows.data ?? []).length === 0) return notFound;
+    const mineButOld = (rows.data ?? []).some((row) => row.status === "dismissed" && row.decided_by === auth.userId);
+    return mineButOld ? undoBlocked("expired") : { ok: false, error: "already_decided" };
+  } catch (error) {
+    logFailure("undo dismiss", error);
+    return failed;
+  }
+}
+
+const HANDOFF_SCOPES: readonly KbScope[] = ["org", "building", "room"];
+/** 방마다 값이 다른 주제 — 시트가 범위를 「방」으로 미리 고른다(나머지는 건물). */
+const ROOM_FIRST_TOPICS = new Set(["check_in_method", "wifi"]);
+
+type HandoffContext = {
+  handoff: { id: string; conversation_id: string; building_id: string | null; reason_code: string; created_at: string; resolved_at: string | null };
+  buildingId: string | null;
+  roomId: string | null;
+};
+
+/** 답장으로 닫힌 넘긴 일 + 대화의 방(이 회사 방일 때만 · 방의 건물). */
+async function loadHandoffContext(service: Service, organizationId: string, handoffId: string): Promise<HandoffContext | KbFailure> {
+  const handoff = await service
+    .from("ai_handoffs")
+    .select("id, status, conversation_id, building_id, reason_code, created_at, resolved_at")
+    .eq("organization_id", organizationId)
+    .eq("id", handoffId)
+    .maybeSingle();
+  if (handoff.error) throw new Error(`handoff read: ${handoff.error.code ?? "unknown"}`);
+  if (!handoff.data) return notFound;
+  if (handoff.data.status !== "resolved") return { ok: false, error: "not_closed" };
+  const conversationId = handoff.data.conversation_id;
+  if (!conversationId) return { ok: false, error: "no_reply" };
+  const conversation = await service
+    .from("guest_conversations")
+    .select("room_id")
+    .eq("organization_id", organizationId)
+    .eq("id", conversationId)
+    .maybeSingle();
+  if (conversation.error) throw new Error(`conversation read: ${conversation.error.code ?? "unknown"}`);
+  const roomId = conversation.data?.room_id ?? null;
+  const room = roomId ? await roomBuildingOf(service, organizationId, roomId) : null;
+  return {
+    handoff: { ...handoff.data, conversation_id: conversationId },
+    buildingId: handoff.data.building_id ?? room?.buildingId ?? null,
+    roomId: room ? roomId : null,
+  };
+}
+
+function handoffScopes(ctx: { buildingId: string | null; roomId: string | null }): KbScope[] {
+  return [...(ctx.roomId ? (["room"] as const) : []), ...(ctx.buildingId ? (["building"] as const) : []), "org"];
+}
+
 /**
  * 닫힌 넘긴 일의 직원 답장 → 승인 대기 후보(모바일 「지식베이스에 넣을까요」). 답장 권한.
- * `answer` 를 안 주면 넘긴 뒤 마지막 직원 답장을 쓴다. 방은 대화의 방(`guest_conversations.room_id`).
+ * `answer` 를 안 주면 넘긴 뒤 마지막 직원 답장을 쓴다. `scope` — room = 대화의 방(+ 그 방의 건물) · building = 건물만 · org = 둘 다 없음,
+ * 안 주면 예전처럼 건물 + 대화의 방. 같은 넘긴 일은 한 번만(이미 있으면 그 후보 · `created: false`, 범위 · 주제는 안 바꿈).
  */
-export async function createCandidateFromHandoff(input: { handoffId: string; answer?: string; topicKey?: string | null }): Promise<KbCandidateCreateResult> {
+export async function createCandidateFromHandoff(input: {
+  handoffId: string;
+  answer?: string;
+  topicKey?: string | null;
+  scope?: KbScope | null;
+}): Promise<KbCandidateCreateResult> {
   const auth = await gate("write");
   if (!auth.ok) return auth;
   if (!input || !isUuid(input.handoffId)) return invalid;
   const answerInput = typeof input.answer === "string" ? input.answer.trim() : "";
   const topicKey = input.topicKey ?? null;
   if (topicKey !== null && (typeof topicKey !== "string" || !/^[a-z0-9_.]{2,64}$/.test(topicKey))) return invalid;
+  const scope = input.scope ?? null;
+  if (scope !== null && !HANDOFF_SCOPES.includes(scope)) return invalid;
   try {
     const service = getSupabaseServiceClient();
-    const handoff = await service
-      .from("ai_handoffs")
-      .select("id, status, conversation_id, building_id, reason_code, created_at")
-      .eq("organization_id", auth.organizationId)
-      .eq("id", input.handoffId)
-      .maybeSingle();
-    if (handoff.error) throw new Error(`handoff read: ${handoff.error.code ?? "unknown"}`);
-    if (!handoff.data) return notFound;
-    if (handoff.data.status !== "resolved") return { ok: false, error: "not_closed" };
-    const conversationId = handoff.data.conversation_id;
-    if (!conversationId) return { ok: false, error: "no_reply" };
+    const ctx = await loadHandoffContext(service, auth.organizationId, input.handoffId);
+    if ("ok" in ctx) return ctx;
+    if (scope && !handoffScopes(ctx).includes(scope)) return invalid;
     if (topicKey && !(await topicExists(service, auth.organizationId, topicKey))) return invalid;
 
     // 답은 서버가 읽은 실제 보낸 글만 — 화면이 보낸 answer 는 넘긴 뒤 그 대화에 보낸 우리 글과 같을 때만 그 글을 고른다.
-    const [conversation, sent] = await Promise.all([
-      service.from("guest_conversations").select("room_id").eq("organization_id", auth.organizationId).eq("id", conversationId).maybeSingle(),
-      loadHandoffReplies(service, auth.organizationId, conversationId, handoff.data.created_at),
-    ]);
-    if (conversation.error) throw new Error(`conversation read: ${conversation.error.code ?? "unknown"}`);
+    const sent = await loadHandoffReplies(service, auth.organizationId, ctx.handoff.conversation_id, ctx.handoff.created_at);
     if (sent.length === 0) return { ok: false, error: "no_reply" };
-    const answer = answerInput ? pickSentAnswer(sent, [answerInput]) : sent[0].body;
+    const answer = answerInput
+      ? (pickSentAnswer(sent, [answerInput]) ?? (await pickMaskedSentAnswer(service, auth.organizationId, sent, answerInput)))
+      : sent[0].body;
     if (!answer) return invalid;
 
+    const target =
+      scope === "org"
+        ? { buildingId: null, roomId: null }
+        : scope === "building"
+          ? { buildingId: ctx.buildingId, roomId: null }
+          : { buildingId: ctx.buildingId, roomId: ctx.roomId };
     const saved = await saveHandoffKbCandidate(service, {
       organizationId: auth.organizationId,
-      handoffId: handoff.data.id,
-      conversationId,
-      buildingId: handoff.data.building_id,
-      roomId: conversation.data?.room_id ?? null,
+      handoffId: ctx.handoff.id,
+      conversationId: ctx.handoff.conversation_id,
+      ...target,
       topicKey,
-      reasonCode: handoff.data.reason_code,
-      createdAt: handoff.data.created_at,
+      reasonCode: ctx.handoff.reason_code,
+      createdAt: ctx.handoff.created_at,
       answer,
     });
     if (!saved) return failed;
     return { ok: true, candidateId: saved.id, created: saved.created };
   } catch (error) {
     logFailure("candidate from handoff", error);
+    return failed;
+  }
+}
+
+/** 시트가 미리 보기(`getHandoffKbSuggestion`, 가린 글)를 그대로 돌려보낸 경우 — 보낸 글을 같은 방식으로 가려 맞으면 그 보낸 글. */
+async function pickMaskedSentAnswer(
+  service: Service,
+  organizationId: string,
+  sent: ReadonlyArray<{ body: string; original: string | null }>,
+  wanted: string,
+): Promise<string | null> {
+  const bodies = [...new Set(sent.flatMap((row) => (row.original ? [row.body, row.original] : [row.body])))];
+  const cleaned = await cleanTexts(service, organizationId, bodies.map((body, i) => ({ lang: `s${i}`, body })));
+  const at = cleaned.texts.findIndex((text) => text.body.trim() === wanted);
+  return at >= 0 ? bodies[at] : null;
+}
+
+/** 그 대화의 AI 판정(넘긴 일이 닫히기 전, 최신 5개)이 근거로 쓴 KB 주제 — 참고 자료 줄은 뺀다. */
+async function evidenceTopicOf(service: Service, organizationId: string, ctx: HandoffContext): Promise<string | null> {
+  let query = service
+    .from("ai_runs")
+    .select("kb_evidence")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", ctx.handoff.conversation_id)
+    .is("eval_set_id", null);
+  if (ctx.handoff.resolved_at) query = query.lte("created_at", ctx.handoff.resolved_at);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(5);
+  if (error) throw new Error(`evidence read: ${error.code ?? "unknown"}`);
+  for (const run of data ?? []) {
+    const entries = Array.isArray(run.kb_evidence) ? (run.kb_evidence as Array<Record<string, unknown>>) : [];
+    const hit = entries.find((entry) => entry && entry.kind !== "reference" && typeof entry.topicKey === "string");
+    if (hit) return hit.topicKey as string;
+  }
+  return null;
+}
+
+/**
+ * 넘긴 일 시트가 미리 고를 값 — 답 미리 보기(가린 글) · 건물 · 방 · 고를 수 있는 범위 · 추천 범위 · 추천 주제 · 주제 목록(보는 사람 언어).
+ * 주제 추천은 모델을 부르지 않는다: ① 그 대화 AI 판정의 근거 주제 ② 손님 글 · 답에 든 주제 이름(ko · ja · en · 회사 이름) ③ 모르면 null.
+ */
+export async function getHandoffKbSuggestion(handoffId: string): Promise<KbHandoffSuggestionResult> {
+  const auth = await gate("write");
+  if (!auth.ok) return auth;
+  if (!isUuid(handoffId)) return invalid;
+  try {
+    const service = getSupabaseServiceClient();
+    const ctx = await loadHandoffContext(service, auth.organizationId, handoffId);
+    if ("ok" in ctx) return ctx;
+    const [sent, question, customRows, evidenceTopic] = await Promise.all([
+      loadHandoffReplies(service, auth.organizationId, ctx.handoff.conversation_id, ctx.handoff.created_at),
+      service
+        .from("guest_messages")
+        .select("body")
+        .eq("organization_id", auth.organizationId)
+        .eq("conversation_id", ctx.handoff.conversation_id)
+        .eq("direction", "guest")
+        .lte("sent_at", ctx.handoff.created_at)
+        .order("sent_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      service.from("knowledge_topics_custom").select("key, name").eq("organization_id", auth.organizationId).order("created_at"),
+      evidenceTopicOf(service, auth.organizationId, ctx),
+    ]);
+    if (question.error) throw new Error(`question read: ${question.error.code ?? "unknown"}`);
+    if (customRows.error) throw new Error(`topics read: ${customRows.error.code ?? "unknown"}`);
+
+    const rawQuestion = question.data?.body?.trim() || null;
+    const rawAnswer = sent[0]?.body ?? null;
+    const cleaned = await cleanTexts(service, auth.organizationId, [
+      { lang: "answer", body: rawAnswer ?? "" },
+      { lang: "question", body: rawQuestion ?? "" },
+    ]);
+    const answer = rawAnswer === null ? null : cleaned.texts[0].body;
+    const questionText = rawQuestion === null ? null : cleaned.texts[1].body;
+
+    const localNames = getDictionary(auth.locale).guestMessages.aiState.topics as Record<string, string>;
+    const allNames = locales.map((locale) => getDictionary(locale).guestMessages.aiState.topics as Record<string, string>);
+    const custom = (customRows.data ?? []).filter((row) => !isDefaultTopicKey(row.key));
+    const topics: KbHandoffSuggestion["topics"] = [
+      ...KB_DEFAULT_TOPIC_KEYS.map((key) => ({ key, name: localNames[key] ?? key, custom: false })),
+      ...custom.map((row) => ({ key: row.key, name: pickLocalizedName(row.name, auth.locale) ?? row.key, custom: true })),
+    ];
+    const known = new Set(topics.map((topic) => topic.key));
+    const keywordTopic = suggestTopicFromText(
+      [questionText, answer],
+      [
+        ...KB_DEFAULT_TOPIC_KEYS.map((key) => ({ key, names: allNames.map((names) => names[key]).filter(Boolean) })),
+        ...custom.map((row) => ({
+          key: row.key,
+          names: Object.values((row.name ?? {}) as Record<string, unknown>).filter((name): name is string => typeof name === "string"),
+        })),
+      ],
+    );
+    const suggestedTopicKey = evidenceTopic && known.has(evidenceTopic) ? evidenceTopic : keywordTopic;
+    const suggestedFrom = suggestedTopicKey === null ? null : suggestedTopicKey === evidenceTopic ? "evidence" : "keyword";
+    const scopes = handoffScopes(ctx);
+    const roomFirst = !suggestedTopicKey || ROOM_FIRST_TOPICS.has(suggestedTopicKey);
+    const suggestedScope: KbScope = ctx.roomId && roomFirst ? "room" : ctx.buildingId ? "building" : "org";
+    return {
+      ok: true,
+      suggestion: {
+        handoffId,
+        answer,
+        question: questionText,
+        buildingId: ctx.buildingId,
+        roomId: ctx.roomId,
+        scopes,
+        suggestedScope,
+        suggestedTopicKey,
+        suggestedFrom,
+        topics,
+      },
+    };
+  } catch (error) {
+    logFailure("handoff suggestion", error);
     return failed;
   }
 }
@@ -723,6 +993,51 @@ export async function createKnowledgeTopic(input: { name: Record<string, string>
     return { ok: true, topic: { key, name: display, custom: true, neverAuto: false } };
   } catch (error) {
     logFailure("topic create", error);
+    return failed;
+  }
+}
+
+/**
+ * 「N개 주제로 시작」 — 플랫폼 기본 주제(`KB_DEFAULT_TOPIC_KEYS`)를 회사 주제 줄로 넣는다(이름 ko · ja · en = i18n).
+ * 기본 주제는 줄이 없어도 표에 늘 보이므로, 이 줄은 「시작함」 표시(`defaultTopicsStarted`)와 회사별 설정(자동 금지) 자리다.
+ * 두 번 눌러도 새로 만들지 않는다((조직, 키) 고유 · 이미 있는 줄은 그대로).
+ */
+export async function createDefaultKnowledgeTopics(): Promise<KbDefaultTopicsResult> {
+  const auth = await gate("write");
+  if (!auth.ok) return auth;
+  try {
+    const service = getSupabaseServiceClient();
+    const existing = await service
+      .from("knowledge_topics_custom")
+      .select("key")
+      .eq("organization_id", auth.organizationId)
+      .in("key", [...KB_DEFAULT_TOPIC_KEYS]);
+    if (existing.error) throw new Error(`default topics read: ${existing.error.code ?? "unknown"}`);
+    const have = new Set((existing.data ?? []).map((row) => row.key));
+    const missing = KB_DEFAULT_TOPIC_KEYS.filter((key) => !have.has(key));
+    let created = 0;
+    if (missing.length > 0) {
+      const names = locales.map((locale) => [locale, getDictionary(locale).guestMessages.aiState.topics as Record<string, string>] as const);
+      const { data, error } = await service
+        .from("knowledge_topics_custom")
+        .upsert(
+          missing.map((key) => ({
+            organization_id: auth.organizationId,
+            key,
+            name: Object.fromEntries(names.map(([locale, map]) => [locale, map[key] ?? key])),
+            never_auto: false,
+            created_by: auth.userId,
+          })),
+          { onConflict: "organization_id,key", ignoreDuplicates: true },
+        )
+        .select("key");
+      if (error) throw new Error(`default topics insert: ${error.code ?? "unknown"}`);
+      created = (data ?? []).filter((row) => !have.has(row.key)).length;
+    }
+    const topics: KbTopic[] = await loadKbTopics(service, auth.organizationId, auth.locale);
+    return { ok: true, created, topics };
+  } catch (error) {
+    logFailure("default topics", error);
     return failed;
   }
 }

@@ -168,6 +168,31 @@
   outline-offset: 2px;
 }
 
+/* 방 비밀번호 줄(결정 11) — 넣기 · 바꾸기는 줄 아래에 펼침, 「확인 필요」 줄은 방 고르기. 테두리 없음 · 구분선은 공용 0.5px */
+.kb-acc { margin: 0; padding: 0; list-style: none; }
+.kb-acc > li { box-shadow: inset 0 -0.5px 0 var(--gm-sep); }
+.kb-acc > li:last-child { box-shadow: none; }
+.kb-acc__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; font-size: 13px; }
+.kb-acc__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* 종류 이름(「Wi-Fiパスワード」)은 통째로 줄을 넘긴다 — 두 글자만 남는 줄 없이 */
+.kb-acc__kind { white-space: nowrap; }
+/* 상태 · 버튼은 한 줄로 — 남는 폭은 이름이 쓴다 */
+.kb-acc .kb-code { flex: 0 0 auto; flex-wrap: nowrap; white-space: nowrap; justify-content: flex-end; }
+.kb-acc__state { color: var(--gm-muted); }
+.kb-acc__edit { display: flex; flex-direction: column; gap: 6px; padding: 0 0 10px; animation: kb-fade 180ms var(--gm-ease); }
+.kb-acc__fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kb-acc__pick { padding: 0 0 10px; }
+.kb-acc__input {
+  flex: 1 1 160px; min-width: 0; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--gm-fill);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--gm-ink);
+}
+.kb-acc__input:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 1px; }
+.kb-acc__input[aria-invalid="true"] { outline: 2px solid var(--gm-urgent); outline-offset: 1px; }
+.kb-acc__hint { margin: 0; font-size: 12px; color: var(--gm-muted); }
+@media (prefers-reduced-motion: reduce) {
+  .kb-acc__edit { animation: none; }
+}
+
 /* 가져오기 보기(E1) — 마지막 실행 · 「지금 가져오기」 · 실행 기록. 색 알약 없음(회색 글, 빨강은 실패만) · 고른 줄은 옅은 배경만 */
 .kb-imp { display: flex; flex-direction: column; gap: 22px; animation: kb-fade 220ms var(--gm-ease); }
 .kb-imp__top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px; }

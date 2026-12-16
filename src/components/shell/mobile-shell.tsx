@@ -968,9 +968,10 @@ export function MobileShell({
             // 내려가며 맨 위 틈으로 표시기가 드러난다.
             zIndex: 2,
             transform: `translateY(${shellY})`,
+            // 새로고침 뒤 0px을 지나 위로 튀면 하단에 틈이 생기므로 제자리에서 멈춘다.
             transition: isPulling
               ? "none"
-              : "transform 420ms cubic-bezier(0.34,1.56,0.64,1)",
+              : "transform 420ms cubic-bezier(0.22,1,0.36,1)",
             willChange: isPulling || isRefreshPending || contentOffset > 0 ? "transform" : "auto",
           }}
         >

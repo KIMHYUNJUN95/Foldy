@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UIEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, Pencil, Phone } from "lucide-react";
 import "./mobile-calendar.css";
@@ -165,6 +165,17 @@ const CALENDAR_COMPACT_LANE_OFFSET = 4;
 const CALENDAR_SINGLE_ROW_HEIGHT = 48;
 const DEFAULT_CHECK_IN_TIME = "16:00";
 const DEFAULT_CHECK_OUT_TIME = "10:00";
+
+/** 양쪽에 조금이라도 걸친 날짜와 화면 위아래 한 줄을 포함한 객실 범위. end는 제외한다. */
+export function calendarViewport(
+  left: number, top: number, width: number, height: number, dayCount: number, roomCount: number,
+) {
+  const first = Math.min(dayCount - 1, Math.floor(left / DAY_WIDTH));
+  const last = Math.min(dayCount - 1, Math.max(first, Math.ceil((left + width - ROOM_LABEL_WIDTH) / DAY_WIDTH) - 1));
+  const start = Math.max(0, Math.floor(top / CALENDAR_SINGLE_ROW_HEIGHT) - 1);
+  const end = Math.min(roomCount, Math.ceil((top + height) / CALENDAR_SINGLE_ROW_HEIGHT) + 1);
+  return { first, last, start, end };
+}
 
 type ReservationBarBounds = {
   leftPx: number;
@@ -573,82 +584,75 @@ export function MobileCalendarView({
     return counts;
   }, [activeInRange, dates, rooms, scopedRoomBlocks]);
 
-  // 자동 스크롤: 월/건물별 첫 진입 때 오늘(과 전날)이 보이게 한다.
-  // Set 으로 selectedMonth+selectedProperty 조합이 세션당 최대 한 번만 스크롤하게 한다.
-  // mode 를 의존성 배열에 넣어 개요 패널이 마운트될 때 이펙트가 다시 실행되게 한다.
+  // 목록 · 지도에서 되돌아올 때 같은 건물과 달의 가로 · 세로 위치를 함께 복원한다.
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const lastDateLabelRef = useRef<string | null>(null);
-  const autoScrolledKeys = useRef(new Set<string>());
-  const [visibleDateRangeLabel, setVisibleDateRangeLabel] = useState<string | null>(null);
+  const rangeRef = useRef<HTMLSpanElement>(null);
+  const positions = useRef(new Map<string, { left: number; top: number }>());
+  const scrollKey = JSON.stringify([selectedMonth, selectedProperty]);
+  const mountedGrid = useRef<{ grid: HTMLDivElement; key: string } | null>(null);
+  const handleGridScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const { scrollLeft: left, scrollTop: top } = event.currentTarget;
+    positions.current.set(scrollKey, { left, top });
+    window.dispatchEvent(new CustomEvent("mobile-shell-scroll", { detail: { scrollTop: top } }));
+  }, [scrollKey]);
 
-  const updateVisibleDateRangeLabel = useCallback(
-    (scrollLeft: number, clientWidth: number) => {
-      let label: string | null = null;
-      if (dates.length > 0) {
-        const startIndex = Math.max(0, Math.min(dates.length - 1, Math.floor(scrollLeft / DAY_WIDTH)));
-        const visibleDateCount = Math.max(1, Math.ceil((clientWidth - ROOM_LABEL_WIDTH) / DAY_WIDTH));
-        const endIndex = Math.max(
-          startIndex,
-          Math.min(dates.length - 1, startIndex + visibleDateCount - 1),
-        );
-        label = `${formatDateLabel(dates[startIndex], locale)} - ${formatDateLabel(dates[endIndex], locale)}`;
-      }
-      // 라벨 텍스트가 실제로 바뀔 때만 다시 렌더한다. 스크롤 프레임마다 setState 를 부르면
-      // 캘린더 전체가 프레임마다 다시 그려져 메인 스레드가 굶고,
-      // JS로 움직이는 고정 헤더가 컴포지터가 처리하는 그리드 스크롤보다 뒤처져 떨렸다.
-      if (label !== lastDateLabelRef.current) {
-        lastDateLabelRef.current = label;
-        setVisibleDateRangeLabel(label);
-      }
-    },
-    [dates, locale],
-  );
+  useLayoutEffect(() => {
+    const grid = scrollRef.current;
+    if (!grid) {
+      mountedGrid.current = null;
+      return;
+    }
+    // 같은 표에서 날짜만 바꾼 경우 pickDate의 부드러운 이동을 중단하지 않는다.
+    if (mountedGrid.current?.grid === grid && mountedGrid.current.key === scrollKey) return;
+    mountedGrid.current = { grid, key: scrollKey };
+    const saved = positions.current.get(scrollKey);
+    grid.scrollLeft = saved?.left ?? Math.max(0, selectedIndex - 1) * DAY_WIDTH;
+    grid.scrollTop = saved?.top ?? 0;
+    positions.current.set(scrollKey, { left: grid.scrollLeft, top: grid.scrollTop });
+  }, [mode, scrollKey, selectedIndex, isOutOfWindow]);
 
-  // 그리드는 이제 네이티브 2축 스크롤 면이다(sticky 헤더 + sticky 방 라벨 열이
-  // JS 동기화 없이 함께 움직임). 그래서 세로 스크롤도 맡으며, 페이지 스크롤러만 듣던
-  // 셸의 자동 숨김 상단 크롬에 scrollTop 을 전달한다.
-  // 객실 칸 뒤로 넘어간 막대는 글자를 보이는 시작점으로 민다 — React 상태 대신 DOM 에 바로(스크롤 프레임마다 다시 그리지 않게).
-  const barFitFrame = useRef<number | null>(null);
-  const fitBarLabels = useCallback(() => {
-    barFitFrame.current = null;
+  useLayoutEffect(() => {
     const grid = scrollRef.current;
     if (!grid) return;
-    const visibleLeft = grid.scrollLeft;
-    grid.querySelectorAll<HTMLElement>(".mcw-bar[data-l]").forEach((bar) => {
-      const left = Number(bar.dataset.l);
-      const width = Number(bar.dataset.w);
-      const maxWidth = barLabelMaxWidth({ barLeft: left, barRight: left + width, visibleLeft });
-      bar.style.paddingLeft = maxWidth === null ? "" : `${Math.max(8, width - 8 - maxWidth)}px`;
-      bar.toggleAttribute("data-squeezed", maxWidth !== null && maxWidth < 24);
-    });
-  }, []);
-  const scheduleBarFit = useCallback(() => {
-    if (barFitFrame.current === null) barFitFrame.current = requestAnimationFrame(fitBarLabels);
-  }, [fitBarLabels]);
-  useEffect(() => {
-    window.addEventListener("resize", scheduleBarFit);
-    return () => {
-      window.removeEventListener("resize", scheduleBarFit);
-      if (barFitFrame.current !== null) cancelAnimationFrame(barFitFrame.current);
-      barFitFrame.current = null;
+    // 행은 48px 고정. 경계 앞뒤 한 줄만 더 준비하고, 화면 밖 객실의 막대는 건드리지 않는다.
+    const rows = grid.getElementsByClassName("mcw-row");
+    const labels = dates.map((date) => formatDateLabel(date, locale));
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const left = Math.max(0, grid.scrollLeft);
+      const top = Math.max(0, grid.scrollTop);
+      const width = grid.clientWidth;
+      const height = grid.clientHeight;
+      const { first, last, start, end } = calendarViewport(left, top, width, height, labels.length, rows.length);
+      const range = labels.length ? labels[first] + " - " + labels[last] + " · " : "";
+      // 별도 텍스트 노드만 바꿔 전체 예약표의 React 렌더를 피한다.
+      if (rangeRef.current && rangeRef.current.textContent !== range) rangeRef.current.textContent = range;
+      for (let i = start; i < end; i++) {
+        rows[i].querySelectorAll<HTMLElement>(".mcw-bar[data-l]").forEach((bar) => {
+          const x = Number(bar.dataset.l);
+          const w = Number(bar.dataset.w);
+          if (x + w < left || x > left + width) return;
+          const maxWidth = barLabelMaxWidth({ barLeft: x, barRight: x + w, visibleLeft: left });
+          const padding = maxWidth === null ? "" : Math.max(8, w - 8 - maxWidth) + "px";
+          if (bar.style.paddingLeft !== padding) bar.style.paddingLeft = padding;
+          bar.toggleAttribute("data-squeezed", maxWidth !== null && maxWidth < 24);
+        });
+      }
     };
-  }, [scheduleBarFit]);
-  // 막대가 바뀌거나 격자가 다시 붙을 때(월 · 건물 · 보기 전환) 한 번 다시 맞춘다.
-  useEffect(() => {
-    scheduleBarFit();
-  }, [mode, roomBarLayouts, scheduleBarFit]);
-
-  const handleGridScroll = useCallback(
-    (event: UIEvent<HTMLDivElement>) => {
-      const { scrollLeft, scrollTop, clientWidth } = event.currentTarget;
-      window.dispatchEvent(
-        new CustomEvent("mobile-shell-scroll", { detail: { scrollTop } }),
-      );
-      updateVisibleDateRangeLabel(scrollLeft, clientWidth);
-      scheduleBarFit();
-    },
-    [scheduleBarFit, updateVisibleDateRangeLabel],
-  );
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(grid);
+    grid.addEventListener("scroll", schedule, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      grid.removeEventListener("scroll", schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [dates, locale, mode, roomBarLayouts, isOutOfWindow]);
 
   // 예약 상세 시트 — 공용 BottomSheet(2026-10-19). 고르면 띄우고, 시트가 미끄러져 나간 뒤 onClose 에서 비운다.
   const openReservationSheet = useCallback((reservationId: string) => {
@@ -738,28 +742,6 @@ export function MobileCalendarView({
   // 건물 없이 들어오면 **늘 건물 고르기 화면**이다(2026-10-15 사용자 결정 — 「건물 고르기 화면 그대로 있어야 해」).
   // 예전엔 지난번 건물로 저절로 넘겼는데(localStorage → 이후 쿠키), 고르기를 보려는 사람을 가로채서 없앴다.
 
-  useEffect(() => {
-    if (mode !== "overview") return;
-    if (selectedIndex < 1) return;
-    const container = scrollRef.current;
-    if (!container) return;
-    const scrollKey = `${selectedMonth}:${selectedProperty ?? ""}`;
-    if (autoScrolledKeys.current.has(scrollKey)) return;
-    // 고른 날(기본 오늘)의 전날이 왼쪽 가장자리에, 고른 날이 그다음 열에 오도록 위치시키고,
-    // 나머지는 직접 스크롤해서 본다. 스크롤 내용의 전체 너비가 잡힌 뒤에 scrollLeft 를 설정하도록
-    // rAF 를 두 번 미룬다(안 그러면 첫 열기 스크롤이 0으로 막힘).
-    autoScrolledKeys.current.add(scrollKey);
-    const target = (selectedIndex - 1) * DAY_WIDTH;
-    const apply = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-      el.scrollLeft = target;
-      updateVisibleDateRangeLabel(el.scrollLeft, el.clientWidth);
-    };
-    const raf = requestAnimationFrame(() => requestAnimationFrame(apply));
-    return () => cancelAnimationFrame(raf);
-  }, [mode, selectedIndex, selectedMonth, selectedProperty, updateVisibleDateRangeLabel]);
-
   // 날짜 고르기 시트에서 고른 날 — 같은 달이면 그 자리로 부드럽게 옮기고, 다른 달이면 그 달을 서버에서 다시 읽는다.
   const pickDate = useCallback(
     (date: string) => {
@@ -778,13 +760,6 @@ export function MobileCalendarView({
     },
     [dates, router, selectedMonth, selectedProperty],
   );
-
-  useEffect(() => {
-    if (mode !== "overview") return;
-    const container = scrollRef.current;
-    if (!container) return;
-    updateVisibleDateRangeLabel(container.scrollLeft, container.clientWidth);
-  }, [mode, selectedMonth, selectedProperty, updateVisibleDateRangeLabel]);
 
   const w = wcopy;
   const propertyName = (name: string) => propertyLabelMap[name] ?? name;
@@ -1127,8 +1102,6 @@ export function MobileCalendarView({
               onTouchMove={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
               ref={scrollRef}
-              // 21rem → 24rem: 아래에 고른 날 요약 줄(44 + 여백)이 생겼다(2026-10-28).
-              style={{ maxHeight: "calc(100dvh - 24rem - env(safe-area-inset-bottom, 0px))" }}
             >
               <div className="mcw-grid__in" style={{ minWidth: `${ROOM_LABEL_WIDTH + dates.length * DAY_WIDTH}px` }}>
                 {/* 열 바탕 — 세로선 대신 주말은 옅은 회색, 오늘은 옅은 보라(PC 와 같은 규칙). */}
@@ -1296,7 +1269,7 @@ export function MobileCalendarView({
                   {copy.legendDirect}
                 </span>
               </span>
-              <span>{visibleDateRangeLabel ? `${visibleDateRangeLabel} · ` : ""}{w.hint}</span>
+              <span><span ref={rangeRef} />{w.hint}</span>
             </p>
           </>
         )

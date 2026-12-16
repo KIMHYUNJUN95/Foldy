@@ -1,0 +1,212 @@
+// npm run build 후 PLAYWRIGHT_PATH=/path/to/playwright-core node scripts/dev/mobile-viewport.mjs
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { build } from "vite";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright-core");
+const chunks = ".next/static/chunks";
+const globals = readdirSync(chunks).filter(file => file.endsWith(".css"))
+  .map(file => readFileSync(resolve(chunks, file), "utf8"))
+  .find(css => css.includes("94dvh") && css.includes("overscroll-y-contain"));
+if (!globals) throw Error("먼저 npm run build를 실행하세요.");
+
+// 로그인·서버 없이 실제 선택창과 번역을 사용한다.
+const entry = `
+  import React from "react";
+  import { createRoot } from "react-dom/client";
+  import { BottomSheet } from "@/components/shell/bottom-sheet";
+  import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
+  import { HireDatePicker } from "@/components/attendance/hire-date-picker";
+  import { LeaveDatePicker } from "@/components/attendance/leave-date-picker";
+  import { TimePickerSheet } from "@/components/attendance/time-picker-sheet";
+  import "@/components/attendance/attendance.css";
+  import { getDictionary } from "@/lib/i18n";
+  const root = createRoot(document.querySelector("#root"));
+  window.showForm = key => {
+    root.render(React.createElement(BottomSheet, { key, onClose() {} },
+      React.createElement("div", { style: { height: key === "motion" ? 1000 : 400 } }),
+      React.createElement("textarea", { style: { width: "100%" } })));
+  };
+  window.show = ([locale, name]) => {
+    const d = getDictionary(locale);
+    const w = d.mobile.calendarW;
+    const component = { DatePickerSheet, HireDatePicker, LeaveDatePicker, TimePickerSheet }[name];
+    root.render(React.createElement(component, {
+      key: locale + name, locale, copy: d.leave,
+      labels: { title: w.pickDate, prevMonth: w.prevMonth, nextMonth: w.nextMonth, today: d.mobile.today },
+      label: d.attendance.corrFieldClockIn, confirmLabel: d.attendance.corrTimeConfirm,
+      value: name === "TimePickerSheet" ? "13:10" : "2026-08-15",
+      today: "2026-08-15", startDate: "2026-08-15", endDate: "2026-08-17",
+      onClose() {}, onConfirm() {}, onSelect() {}
+    }));
+  };
+`;
+const { output } = await build({
+  configFile: false, envFile: false, logLevel: "error",
+  resolve: { alias: { "@": resolve("src") } },
+  plugins: [{
+    name: "offline-picker",
+    enforce: "pre",
+    resolveId(id) {
+      if (id === "picker-entry" || id === "@/lib/haptics") return "\0" + id;
+    },
+    load(id) {
+      if (id === "\0picker-entry") return entry;
+      if (id === "\0@/lib/haptics") return "export const haptic = () => {}";
+    },
+  }],
+  build: { write: false, rollupOptions: {
+    input: "picker-entry", output: { format: "iife", codeSplitting: false },
+  } },
+});
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ hasTouch: true, reducedMotion: "reduce" });
+  page.setDefaultTimeout(3000);
+  await page.route("**/*", route => route.abort());
+  await page.setContent('<!doctype html><div id="root"></div>');
+  await page.addStyleTag({ content: globals });
+  for (const item of output) {
+    if (item.fileName.endsWith(".css")) await page.addStyleTag({ content: item.source });
+    if (item.type === "chunk") await page.addScriptTag({ content: item.code });
+  }
+  const sizes = [[390,844], [844,390], [667,375], [320,568], [600,900], [900,600], [1024,768], [768,1024]];
+  const sheet = page.locator("[data-sheet]");
+  let count = 0;
+  for (const locale of ["ko", "ja", "en"]) {
+    for (const picker of ["DatePickerSheet", "HireDatePicker", "LeaveDatePicker", "TimePickerSheet"]) {
+      const previous = await page.$("[data-sheet]");
+      await page.evaluate(args => window.show(args), [locale, picker]);
+      if (previous) await previous.waitForElementState("hidden");
+      await sheet.waitFor();
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        const context = [locale, picker, width, height].join(" ");
+        const overflow = await sheet.evaluate(el => {
+          el.scrollTop = 0;
+          return Math.max(el.scrollWidth - el.clientWidth, document.documentElement.scrollWidth - innerWidth);
+        });
+        if (overflow > 1) throw Error(context + " 가로 넘침 " + overflow + "px");
+        if (width === 844 || width === 667) {
+          const visible = await sheet.evaluate(async el => {
+            await new Promise(requestAnimationFrame);
+            await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+            const bounds = el.getBoundingClientRect();
+            const button = [...el.querySelectorAll("button")].at(-1).getBoundingClientRect();
+            return button.top >= Math.max(bounds.top, 0) && button.bottom <= Math.min(bounds.bottom, innerHeight);
+          });
+          if (!visible) throw Error(context + " 스크롤 전 마지막 버튼 잘림");
+        }
+        // 실제 저장 없이 스크롤 후 터치 가능 여부까지 확인한다.
+        await sheet.locator("button").last().tap({ trial: true }).catch(error => {
+          throw Error(context + " 마지막 버튼 접근 실패", { cause: error });
+        });
+        count++;
+      }
+    }
+  }
+  console.log(count + "개 모바일 선택창 검사 통과");
+
+  const keyboards = [[390,844,340], [844,390,210], [600,720,300], [1024,768,310]];
+  for (const [width, height, inset] of keyboards) {
+    await page.setViewportSize({ width, height });
+    const previous = await page.$("[data-sheet]");
+    await page.evaluate(width => {
+      document.documentElement.style.removeProperty("--keyboard-inset");
+      window.showForm(width);
+    }, width);
+    if (previous) await previous.waitForElementState("hidden");
+    const field = sheet.locator("textarea");
+    await field.waitFor();
+    await field.evaluate((el, inset) => {
+      el.focus();
+      document.documentElement.style.setProperty("--keyboard-inset", inset + "px");
+    }, inset);
+    // 키보드 열림 대기와 부드러운 스크롤을 모두 마친 뒤 측정한다.
+    await page.waitForTimeout(900);
+    const bottom = await field.evaluate(el => el.getBoundingClientRect().bottom);
+    if (bottom > height - inset) throw Error(width + "×" + height + " 키보드가 입력란을 " + (bottom - height + inset) + "px 가림");
+  }
+  console.log(keyboards.length + "개 키보드 가림 검사 통과");
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const oldSheet = await page.$("[data-sheet]");
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--keyboard-inset");
+    window.showForm("motion");
+  });
+  await oldSheet.waitForElementState("hidden");
+  await sheet.waitFor();
+  await page.waitForTimeout(550);
+  await sheet.evaluate(el => {
+    window.motion = { gap: 0, frames: 0 };
+    function sample() {
+      window.motion.frames++;
+      window.motion.gap = Math.max(window.motion.gap, innerHeight - el.getBoundingClientRect().bottom);
+      window.motion.id = requestAnimationFrame(sample);
+    }
+    sample();
+  });
+  for (const [width, height] of [[390,844], [844,390]]) {
+    await page.setViewportSize({ width, height });
+    const handle = sheet.locator(".cursor-grab").first();
+    await handle.tap();
+    await page.waitForTimeout(500);
+    const { x, y } = await handle.boundingBox();
+    await page.mouse.move(x + 40, y + 16);
+    await page.mouse.down();
+    await page.mouse.move(x + 40, y + 52, { steps: 12 });
+    await page.waitForTimeout(80);
+    await page.mouse.move(x + 40, y + 51);
+    await page.waitForTimeout(40);
+    const pulled = await sheet.evaluate(el => el.getBoundingClientRect().bottom - innerHeight);
+    await page.mouse.up();
+    if (pulled < 10) throw Error(width + "px 손잡이 끌기 실패");
+    await page.waitForTimeout(550);
+    const offset = await sheet.evaluate(el => el.getBoundingClientRect().bottom - innerHeight);
+    if (Math.abs(offset) > 1) throw Error(width + "px 드래그 해제 뒤 시트 하단 이탈 " + offset + "px");
+    await sheet.evaluate(el => el.scrollTop = 120);
+    await page.waitForTimeout(150);
+    if (!await sheet.evaluate(el => el.scrollTop > 0)) throw Error(width + "px 시트 스크롤 실패");
+    await sheet.evaluate(el => el.scrollTop = 0);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(550);
+  const motion = await sheet.evaluate(el => {
+    cancelAnimationFrame(window.motion.id);
+    return { ...window.motion, end: el.getBoundingClientRect().bottom - innerHeight };
+  });
+
+  // 셸을 부팅하지 않고 실제 복귀 곡선을 별도 판에 적용한다.
+  const shell = readFileSync("src/components/shell/mobile-shell.tsx", "utf8");
+  const transition = shell.match(/data-swipe-surface=""[\s\S]*?"(transform 420ms [^"]+)"/)?.[1];
+  if (!transition) throw Error("당겨서 새로고침 복귀 전환을 찾지 못했습니다.");
+  const refresh = await page.evaluate(async transition => {
+    const surface = document.createElement("div");
+    surface.style.cssText = "position:fixed;inset:0;transform:translateY(80px)";
+    document.body.append(surface);
+    const start = surface.getBoundingClientRect().top;
+    surface.style.transition = transition;
+    surface.style.transform = "translateY(0px)";
+    let min = start;
+    let frames = 0;
+    const begin = performance.now();
+    do {
+      await new Promise(requestAnimationFrame);
+      const top = surface.getBoundingClientRect().top;
+      if (top > 0 && top < start) frames++;
+      min = Math.min(min, top);
+    } while (performance.now() - begin < 550);
+    const end = surface.getBoundingClientRect().top;
+    surface.remove();
+    return { start, min, end, frames };
+  }, transition);
+  console.log({ motion, refresh });
+  if (motion.gap > 1 || Math.abs(motion.end) > 1) throw Error("시트 하단 이탈");
+  if (refresh.start !== 80 || refresh.min < -1 || Math.abs(refresh.end) > 1 || !refresh.frames) throw Error("당겨서 새로고침 복귀 이탈");
+} finally {
+  await browser.close();
+}

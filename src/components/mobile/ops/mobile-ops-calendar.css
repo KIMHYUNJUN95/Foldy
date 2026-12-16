@@ -275,7 +275,7 @@ a.mops-pill { padding-inline: 14px; }
 .mops-grid {
   position: relative;
   height: calc(100dvh - 17.5rem - env(safe-area-inset-bottom, 0px));
-  min-height: 340px;
+  min-height: 0; /* 실제 남은 높이는 setHeight에서 측정한다. */
   overflow: auto;
   /* 고무줄 튕김 없이 끝에서 멈춘다(2026-10-02 「객실이 다 보이면 더 올라가지 않게」). 맨 위의 당겨서 새로고침은
      셸이 터치로 따로 받는다. */

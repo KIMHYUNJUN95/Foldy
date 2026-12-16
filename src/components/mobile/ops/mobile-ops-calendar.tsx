@@ -1261,6 +1261,9 @@ export function MobileOpsCalendar({
     const grid = scrollerRef.current;
     const root = rootRef.current;
     if (!grid || !root) return;
+    const outer = root.closest<HTMLElement>("[data-shell-scroll]");
+    const previousOverflow = outer?.style.overflowY;
+    if (outer) outer.scrollTop = 0;
     const HEADER = 64;
     const tabbar = document.querySelector<HTMLElement>("nav.tabbar");
     let hidden = false;
@@ -1272,7 +1275,7 @@ export function MobileOpsCalendar({
     let tabTop = window.innerHeight;
     let screenBottom = window.innerHeight;
     const measure = () => {
-      naturalTop = grid.getBoundingClientRect().top + (hidden ? HEADER : 0);
+      naturalTop = grid.getBoundingClientRect().top + (outer?.scrollTop ?? 0) + (hidden ? HEADER : 0);
       // 넓은 화면(태블릿 · 펼친 폴드)에서는 탭 바가 숨는다(`display: none` — 메뉴는 왼쪽 레일). 그때는 창 바닥까지.
       const barShown = Boolean(tabbar && tabbar.getClientRects().length > 0);
       if (barShown && tabbar && !hidden) {
@@ -1303,9 +1306,8 @@ export function MobileOpsCalendar({
     let shrinkTimer: ReturnType<typeof setTimeout> | null = null;
     const setHeight = (value: number) => {
       shellScrollRef.current.quietUntil = performance.now() + 120;
-      // 가로 모드처럼 키가 낮은 화면에서는 최소 높이를 낮춘다 — 320px 를 고집하면 격자가 화면 밖으로 넘쳐 탭 바 밑에
-      // 깔렸다(2026-10-02 가로 · 폴드 점검).
-      const floor = window.innerHeight < 560 ? 160 : 320;
+      // 날짜 머리와 최소 한 줄을 남긴다. 도구줄 때문에 이 높이조차 없으면 바깥도 넘길 수 있게 한다.
+      const floor = HEAD_H + TOP_H + LANE_H + 4;
       /*
        * **객실이 적으면 격자를 내용 높이로 줄인다**(2026-10-02 사용자 지적 「객실 적은 건물은 밑에 빈 공간이 남고 위로
        * 많이 올라간다」). 예전엔 늘 탭 바까지 채워 아래가 빈 흰 칸이었고, 거기를 밀면 바깥 페이지가 끌려 올라갔다.
@@ -1314,7 +1316,16 @@ export function MobileOpsCalendar({
       const pad = grid.querySelector<HTMLElement>(".mops-endpad");
       const rowsBottom = pad ? pad.offsetTop + 2 : Number.POSITIVE_INFINITY; // + 위아래 테두리
       const target = Math.max(floor, Math.floor(value));
-      grid.style.height = `${rowsBottom <= target ? rowsBottom : target}px`;
+      const height = Math.min(rowsBottom, target);
+      grid.style.height = `${height}px`;
+      // 마지막까지 넘겼을 때 빈 여백이 객실을 고정 날짜 머리 밑으로 밀지 않도록 한다.
+      if (pad) pad.style.maxHeight = `${Math.max(0, height - floor)}px`;
+      if (outer) {
+        const needsScroll = height > value;
+        outer.style.overflowY = needsScroll ? "auto" : "hidden";
+        if (!needsScroll) outer.scrollTop = 0;
+        root.style.paddingBottom = needsScroll ? `${Math.max(0, window.innerHeight - tabTop)}px` : "";
+      }
     };
     const apply = (animate: boolean) => {
       if (shrinkTimer) clearTimeout(shrinkTimer);
@@ -1383,6 +1394,8 @@ export function MobileOpsCalendar({
       window.removeEventListener("orientationchange", onOrientation);
       window.visualViewport?.removeEventListener("resize", onOrientation);
       if (settleTimer) clearTimeout(settleTimer);
+      if (outer) outer.style.overflowY = previousOverflow ?? "";
+      root.style.paddingBottom = "";
       refitGridRef.current = null;
     };
   }, []);
@@ -1395,22 +1408,6 @@ export function MobileOpsCalendar({
     return () => detach.forEach((off) => off());
   }, []);
 
-  /*
-   * 이 화면은 **격자 안에서만 넘긴다** — 셸 본문(바깥 스크롤)은 잠근다. 셸 본문의 위아래 여백(머리 84px · 탭 바 124px)
-   * 때문에 바깥이 수십 px 더 넘어가, 격자 밖을 밀면 화면 전체가 위로 끌려 올라갔다(2026-10-02). 당겨서 새로고침은 셸이
-   * 터치로 따로 받으므로 그대로 된다.
-   */
-  useEffect(() => {
-    let outer = rootRef.current?.parentElement ?? null;
-    while (outer && getComputedStyle(outer).overflowY !== "auto") outer = outer.parentElement;
-    if (!outer) return;
-    const previous = outer.style.overflowY;
-    outer.scrollTop = 0;
-    outer.style.overflowY = "hidden";
-    return () => {
-      outer.style.overflowY = previous;
-    };
-  }, []);
   const onGridScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const grid = event.currentTarget;
     const state = shellScrollRef.current;

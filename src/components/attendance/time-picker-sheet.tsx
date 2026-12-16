@@ -11,7 +11,6 @@ import {
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 
 const ITEM_H = 44; // 드럼 항목당 px
-const PAD_H = ITEM_H * 2; // 위·아래 2칸 여백이 선택 행을 가운데 유지
 
 const HOUR_ITEMS = Array.from({ length: 12 }, (_, i) =>
   String(i + 1).padStart(2, "0"),
@@ -111,13 +110,13 @@ const DrumCol = forwardRef<HTMLDivElement, DrumColProps>(
 
     return (
       <div ref={ref} className="drum" onScroll={handleScroll}>
-        <div style={{ height: PAD_H }} />
+        <div aria-hidden="true" className="drum__pad" />
         {items.map((item) => (
           <div key={item} className="drum__item">
             {item}
           </div>
         ))}
-        <div style={{ height: PAD_H }} />
+        <div aria-hidden="true" className="drum__pad" />
       </div>
     );
   },

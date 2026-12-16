@@ -196,6 +196,8 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     function onTouchStart(e: TouchEvent) {
       candidate = false;
       if (!shownRef.current || draggingRef.current || e.touches.length !== 1) return;
+      // 시트 자체가 스크롤될 때 처음으로 돌아가는 동작을 닫기로 처리하지 않는다.
+      if (sheet!.scrollTop > 0) return;
       const target = e.target instanceof Element ? e.target : null;
       if (!target || target.closest("[data-sheet-handle]") || target.closest(CONTENT_BLOCKED)) return;
       for (let el: Element | null = target; el && el !== sheet; el = el.parentElement) {
@@ -223,7 +225,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       if (Math.abs(dx) < CONTENT_SLOP && Math.abs(dy) < CONTENT_SLOP) return;
       candidate = false;
       if (dy <= 0 || Math.abs(dy) <= Math.abs(dx)) return;
-      if (scroller && scroller.scrollTop > 0) return;
+      if (sheet!.scrollTop > 0 || (scroller && scroller.scrollTop > 0)) return;
       if (e.cancelable) e.preventDefault();
       // 터치 시작 지점이 아니라 여기서부터 시작 — 슬롭 거리만큼 튀지 않는다
       begin(sheet!, touch.clientY, e.timeStamp, "content");

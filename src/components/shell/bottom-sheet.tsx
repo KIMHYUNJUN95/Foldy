@@ -354,11 +354,14 @@ export function BottomSheet({
             className={cn(
               "w-full max-w-[460px] rounded-t-[24px] bg-surface px-5 pb-[calc(max(20px,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] pt-0",
               "motion-reduce:transition-none!",
+              // 내용이 화면보다 길면 마지막 버튼까지 시트 안에서 넘긴다. 본문만 스크롤하는
+              // flex 시트는 기존 제목·하단 고정과 팝오버 배치를 유지한다.
+              !className?.split(/\s+/).includes("flex") && "max-h-[94dvh] overflow-y-auto overscroll-y-contain",
               // 키 낮은 화면(가로 모드) — 더 넓고 더 높게. 폭 460px · 높이 88% 로는 가로에서 내용이 몇 줄밖에 안 보였다(2026-10-02).
               "[@media(max-height:560px)]:max-w-[600px] [@media(max-height:560px)]:max-h-[94dvh]",
               // 넓은 화면 — 폭 560 가운데(펼친 폴드 · 태블릿 세로는 바닥에서, 태블릿 가로는 가운데 카드로).
               "fold:max-w-[560px]",
-              tabletCard && "tablet:max-h-[86dvh] tablet:rounded-[24px] tablet:pb-5 tablet:shadow-[0_30px_80px_-30px_rgba(2,6,23,0.6)]",
+              tabletCard && "tablet:max-h-[86dvh] tablet:rounded-[24px] tablet:shadow-[0_30px_80px_-30px_rgba(2,6,23,0.6)]",
               // 가운데 카드는 아래에서 조금만 올라오며 나타난다(바닥 시트처럼 화면 밖에서 오면 거리가 너무 길다).
               shown ? "translate-y-0" : tabletCard ? "translate-y-full tablet:translate-y-10" : "translate-y-full",
               className,
@@ -376,6 +379,8 @@ export function BottomSheet({
             role="dialog"
             style={{
               ...drag.sheetStyle,
+              // scrollIntoView가 키보드 뒤의 입력칸도 화면 안에 있다고 판단하지 않도록 한다.
+              scrollPaddingBottom: "calc(var(--keyboard-inset, 0px) + 8px)",
               // **`translate` 도 함께 전환한다**(2026-10-05). 열고 닫는 `translate-y-full` / `translate-y-0` 은 Tailwind v4 에서
               // `transform` 이 아니라 **`translate` 속성**으로 나온다 — 전에는 `transform` 만 전환해서 시트가 미끄러지지 않고
               // 툭 나타났다 툭 사라졌다(스크림만 서서히). `transform` 은 끌기(`drag.sheetStyle`)가 쓴다.

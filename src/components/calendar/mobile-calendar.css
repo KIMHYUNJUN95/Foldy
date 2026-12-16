@@ -247,3 +247,16 @@
 @keyframes mcw-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (min-width: 600px) { .mcw-toast { bottom: 32px; } }
 @media (prefers-reduced-motion: reduce) { .mcw-toast span { animation: none; } }
+
+/* 날짜 머리(84px)와 객실 두 줄(96px)은 짧은 화면에서도 남기고, 나머지는 셸에서 넘긴다. */
+.mcw-grid { max-height: max(180px, calc(100dvh - 24rem - env(safe-area-inset-bottom, 0px))); }
+@media (min-width: 600px) {
+  .mcw-grid { max-height: max(180px, calc(100dvh - 16rem - env(safe-area-inset-bottom, 0px))); }
+}
+@media (min-width: 600px) and (max-height: 560px) {
+  .mcw:has(> .mcw-grid) { gap: 8px; }
+  .mcw:has(> .mcw-grid) > .mcw-h { flex-direction: row-reverse; align-items: center; justify-content: space-between; }
+  .mcw-h__pick { min-width: 0; font-size: 20px; line-height: 24px; }
+  .mcw-h__top { flex: none; }
+  .mcw-grid { max-height: max(180px, calc(100dvh - 9rem - env(safe-area-inset-bottom, 0px))); }
+}

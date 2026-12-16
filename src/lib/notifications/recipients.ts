@@ -14,6 +14,9 @@
  * - 회사 「아침에 한 번에」(N4, `orgEvent.digest`) → 받는 사람 모두 앱 안 + 요약(잠금 · ★ 급함은 무시).
  * - ★ 급함 · 🔒 잠금 사건이 근무 외 시간(P1)이면 회사 설정 `offHoursUrgent` 기본 = 푸시 안 함 · 앱 안 + 요약, 넘기기 없음.
  * - ★ 급함 순서: ① 근무 중 ∩ 권한 → 0명이면 ② 권한 전원 → (푸시 닿는 사람 0명이면 바로) ③ 어드민 단계.
+ * - 근무 외 당번(카탈로그 `offHoursOnCall`, 지금은 직원 호출만 · 2026-12-16): 근무 외면 `offHoursUrgent` 와 상관없이
+ *   후보 = 회사가 고른 사람(`offHoursRecipients`) ∩ 권한 → 비면 권한 있는 어드민 단계. ② 부터 시작해 그 사람들 안에서,
+ *   닿는 사람 0명이면 ③ 어드민 단계(평소 규칙). 조용한 시간 · 잠깐 끄기도 근무 시간 안처럼 뚫는다(잠금 알림).
  */
 import { tierCan, type Capability, type OrgTier } from "@/config/capabilities";
 import {
@@ -106,6 +109,11 @@ export type RecipientContext = {
   nowMs?: number;
   /** 푸시 받을 수 있는 사람(구독 · 기기 토큰). 모르면 undefined = 닿는다고 본다. */
   pushReachable?: ReadonlySet<string>;
+  /**
+   * 근무 외 당번 — 회사가 이 사건에 고른 사람(`notification_off_hours_recipients`). 카탈로그 `offHoursOnCall` 사건에만 쓴다.
+   * 없거나 비었으면 어드민 단계. 권한 · 활성은 여기서 다시 거른다(목록에 남은 옛 사람은 조용히 빠진다).
+   */
+  offHoursRecipients?: readonly string[];
 };
 
 export type RecipientEvent = {
@@ -229,6 +237,31 @@ function mayOptIn(entry: NotificationCatalogEntry, member: RecipientMember, even
   return baseCandidates(event, [member]).length > 0 || followAllowed(entry, member);
 }
 
+/**
+ * 근무 외 당번 후보 — 회사가 고른 사람 ∩ 지금 후보(활성 · 건물 · 카탈로그 권한) ∩ 카탈로그 권한(명시 받는 사람 목록이어도 다시 본다).
+ * 비면(안 골랐거나 모두 권한을 잃음 · 나감) 후보 중 권한 있는 어드민 단계 → 그래도 없으면 멤버 중 권한 있는 어드민 단계
+ * → 그래도 없으면 후보 그대로(아무도 못 받는 일을 막는다 — ③ 이 어드민을 다시 더한다).
+ */
+function offHoursOnCallPool(
+  entry: NotificationCatalogEntry,
+  candidates: readonly RecipientMember[],
+  members: readonly RecipientMember[],
+  chosen: readonly string[] | undefined,
+): RecipientMember[] {
+  const r = entry.recipients;
+  const allowed = (m: RecipientMember) => (r.kind === "capability" ? capabilityMatch(m, r.anyOf, r.allOf) : true);
+  if (chosen && chosen.length > 0) {
+    const set = new Set(chosen);
+    const picked = candidates.filter((m) => set.has(m.userId) && allowed(m));
+    if (picked.length > 0) return picked;
+  }
+  const admins = candidates.filter((m) => m.tier === "admin" && allowed(m));
+  if (admins.length > 0) return admins;
+  const anyAdmins = members.filter((m) => m.tier === "admin" && allowed(m));
+  if (anyAdmins.length > 0) return anyAdmins;
+  return [...candidates];
+}
+
 export function planRecipients(
   event: RecipientEvent,
   ctx: RecipientContext,
@@ -272,8 +305,15 @@ export function planRecipients(
   candidates = candidates.filter(inScope);
   if (!locked) candidates = candidates.filter((m) => prefMode(m.userId) !== "off");
 
+  // 1-1) 근무 외 당번 — 근무 시간 안에는 아무것도 바꾸지 않는다.
+  const onCall = Boolean(entry.offHoursOnCall) && !inWorkHours;
+  if (onCall) candidates = offHoursOnCallPool(entry, candidates, members, ctx.offHoursRecipients);
+
   // 2) 급함 순서
-  const offHoursQuiet = Boolean(entry.urgent || locked) && !inWorkHours && (ctx.orgWide?.offHoursUrgent ?? "digest") !== "push";
+  const offHoursQuiet =
+    !onCall && Boolean(entry.urgent || locked) && !inWorkHours && (ctx.orgWide?.offHoursUrgent ?? "digest") !== "push";
+  // 잠금 알림이 조용한 시간 · 잠깐 끄기를 뚫는 때 — 근무 시간 안, 또는 근무 외 당번(회사가 그 시간에 받으라고 고른 사람).
+  const lockedBreaksQuiet = locked && (inWorkHours || onCall);
   const onDutySet = ctx.duty.clockedIn.size > 0 ? ctx.duty.clockedIn : ctx.duty.scheduled;
   const orgChannels = ctx.orgEvent?.channels ?? null;
   const isOnDuty = (m: RecipientMember) => onDutySet.has(m.userId) || ctx.duty.clockedIn.has(m.userId);
@@ -302,9 +342,9 @@ export function planRecipients(
     const quietStart = globalPref?.quietStartMinutes;
     const quietEnd = globalPref?.quietEndMinutes;
     const inQuiet = quietStart != null && quietEnd != null && inMinuteWindow(ctx.nowMinutes, quietStart, quietEnd);
-    if (inQuiet && !(locked && inWorkHours)) push = false;
+    if (inQuiet && !lockedBreaksQuiet) push = false;
     const muted = globalPref?.mutedUntilMs != null && globalPref.mutedUntilMs > nowMs;
-    if (muted && !(locked && inWorkHours)) push = false;
+    if (muted && !lockedBreaksQuiet) push = false;
 
     if (style === "on_duty" && !onDuty && !locked) push = false;
     return push;
@@ -318,6 +358,8 @@ export function planRecipients(
     const requested = options.step ?? 1;
     let step: UrgentStep = requested;
     let pool = candidates;
+    // 근무 외 당번은 ② 부터 — 고른 사람이 곧 「지금 받을 사람」이다(①의 오늘 근무 예정은 근무 외에 뜻이 없다).
+    if (step === 1 && onCall) step = 2;
     if (step === 1) {
       const onDuty = candidates.filter((m) => onDutySet.has(m.userId));
       if (onDuty.length > 0 && !offHoursQuiet) pool = onDuty;

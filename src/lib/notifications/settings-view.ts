@@ -5,13 +5,14 @@ import "server-only";
  * 세션 회사 · 본인 줄만 읽는다(서비스 키 — 화면 권한은 호출하는 페이지 게이트 + 저장 액션이 다시 본다).
  * 회사 칸은 automation.manage 가 있을 때만 채운다. 빈 회사(설정 줄 · 멤버 0)에서도 추천값으로 그려진다.
  */
-import type { OrgTier } from "@/config/capabilities";
+import { tierCan, type OrgTier } from "@/config/capabilities";
 import { withB1ColumnFallback } from "@/lib/notifications/b1-schema-fallback";
 import { DEFAULT_PREVIEW_LEVEL, isPreviewLevel } from "@/lib/notifications/native-settings";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { checkinDb } from "@/lib/checkin/server";
 import { isDeliveryStyle, resolveDeliveryStyle } from "@/lib/notifications/recipients";
+import { OFF_HOURS_ON_CALL_EVENT } from "@/lib/notifications/settings-core";
 import {
   DEFAULT_REFERENCE_TIMES,
   companyEventEntries,
@@ -23,6 +24,7 @@ import {
   personalModeOf,
   settingGroupOf,
   type NotificationSettingsView,
+  type OffHoursCallView,
   type OrgEventRow,
   type SourceFlags,
 } from "@/lib/notifications/settings-model";
@@ -36,6 +38,44 @@ type OrgViewRow = OrgEventRow & {
   preview_level?: string | null;
   preview_locked?: boolean | null;
 };
+
+/**
+ * 근무 외 직원 호출 받는 사람 — 고를 수 있는 사람(받을 수 있는 멤버 중 checkin.call 단계) + 이름 + 지금 목록.
+ * 읽기 실패(표가 아직 없는 DB 포함)는 화면 전체를 막지 않는다 — 고르기 칸만 숨긴다(null).
+ */
+async function loadOffHoursCallView(
+  organizationId: string,
+  members: readonly { user_id: string; tier: OrgTier }[],
+): Promise<OffHoursCallView | null> {
+  const db = getSupabaseServiceClient();
+  const eligible = members.filter((m) => tierCan(m.tier, "checkin.call"));
+  const [listRes, namesRes] = await Promise.all([
+    db
+      .from("notification_off_hours_recipients")
+      .select("user_id")
+      .eq("organization_id", organizationId)
+      .eq("event_key", OFF_HOURS_ON_CALL_EVENT),
+    eligible.length
+      ? db.from("profiles").select("id, name").in("id", eligible.map((m) => m.user_id))
+      : Promise.resolve({ data: [] as { id: string; name: string }[], error: null }),
+  ]);
+  if (listRes.error || namesRes.error) {
+    console.error("[notifications] off-hours recipients view failed", listRes.error?.code ?? namesRes.error?.code ?? "unknown");
+    return null;
+  }
+  const names = new Map((namesRes.data ?? []).map((p) => [p.id, p.name]));
+  const eligibleIds = new Set(eligible.map((m) => m.user_id));
+  const stored = (listRes.data ?? []).map((r) => r.user_id);
+  const options = eligible
+    .map((m) => ({ userId: m.user_id, name: names.get(m.user_id)?.trim() || "—", tier: m.tier }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    eventKey: OFF_HOURS_ON_CALL_EVENT,
+    options,
+    selected: stored.filter((id) => eligibleIds.has(id)),
+    staleCount: stored.filter((id) => !eligibleIds.has(id)).length,
+  };
+}
 
 const hhmm = (value: string | null | undefined) => (value ? value.slice(0, 5) : null);
 
@@ -139,13 +179,19 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
   };
 
   if (canManage) {
-    const memberTiers = ((membersRes.data ?? []) as { tier: OrgTier }[]).map((m) => m.tier);
+    const memberRows = (membersRes.data ?? []) as { user_id: string; tier: OrgTier }[];
+    const memberTiers = memberRows.map((m) => m.tier);
+    const companyEvents = companyEventEntries(flags);
+    // 직원 호출 줄이 보일 때만(셀프 체크인 쓰는 회사) 고르기 칸 데이터를 읽는다.
+    const offHoursCall = companyEvents.some((e) => e.key === OFF_HOURS_ON_CALL_EVENT)
+      ? await loadOffHoursCallView(organizationId, memberRows)
+      : null;
     const wideRow = orgRows.get("*");
     const morningRow = orgRows.get("summary.morning");
     const morningDefault = DEFAULT_REFERENCE_TIMES["summary.morning"]!;
     const morningSummaryTime = hhmm(morningRow?.reference_time) ?? morningDefault;
     view.company = {
-      events: companyEventEntries(flags).map((entry) => companyEventView(entry, orgRows.get(entry.key), memberTiers)),
+      events: companyEvents.map((entry) => companyEventView(entry, orgRows.get(entry.key), memberTiers)),
       wide: {
         offHoursUrgent: wideRow?.off_hours_urgent === "push" ? "push" : "digest",
         workDayStart: hhmm(wideRow?.work_day_start),
@@ -164,6 +210,7 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
       adminCount: memberTiers.filter((t) => t === "admin").length,
       hiddenOptional: hasHiddenOptionalSources(flags),
       canChangeLock: tier === "admin",
+      offHoursCall,
     };
   }
   return view;

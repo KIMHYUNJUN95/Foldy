@@ -12619,6 +12619,14 @@ const FALLBACK_DICTIONARY = {
     lockLabel: "Staff can turn it off",
     lockHint: "When off, every staff member always gets it.",
     lockReadonly: "Only admins can change this.",
+    onCall: {
+      title: "Who gets it outside work hours",
+      hint: "Outside work hours with no one clocked in, only the people chosen here get the push. Leave empty for all admins.",
+      empty: "All admins",
+      aria: "Who gets staff calls outside work hours",
+      stale: "{n} people can no longer receive it — they are removed when you save.",
+      tiers: { admin: "Admin", manager: "Manager", staff: "Staff" },
+    },
     wideTitle: "All notifications",
     offHoursTitle: "Urgent notifications outside work hours",
     offHours: {
@@ -25193,6 +25201,14 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       lockLabel: "직원이 끌 수 있어요",
       lockHint: "끄면 모든 직원이 항상 받아요.",
       lockReadonly: "어드민만 바꿀 수 있어요.",
+      onCall: {
+        title: "근무 외 받는 사람",
+        hint: "근무 시간 밖에 출근한 사람이 없으면 여기서 고른 사람만 푸시를 받아요. 비우면 어드민 전원.",
+        empty: "어드민 전원",
+        aria: "근무 외 직원 호출 받는 사람",
+        stale: "이제 받을 수 없는 {n}명은 저장하면 빠져요.",
+        tiers: { admin: "어드민", manager: "매니저", staff: "스태프" },
+      },
       wideTitle: "모든 알림 공통",
       offHoursTitle: "근무 시간 밖 급한 알림",
       offHours: {
@@ -37739,6 +37755,14 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       lockLabel: "スタッフがオフにできる",
       lockHint: "オフにすると全スタッフが必ず受け取ります。",
       lockReadonly: "アドミンだけが変更できます。",
+      onCall: {
+        title: "勤務時間外に受け取る人",
+        hint: "勤務時間外で出勤中の人がいないとき、ここで選んだ人だけがプッシュを受け取ります。空欄ならアドミン全員。",
+        empty: "アドミン全員",
+        aria: "勤務時間外のスタッフ呼び出しを受け取る人",
+        stale: "受け取れなくなった{n}人は保存すると外れます。",
+        tiers: { admin: "アドミン", manager: "マネージャー", staff: "スタッフ" },
+      },
       wideTitle: "すべての通知に共通",
       offHoursTitle: "勤務時間外の急ぎの通知",
       offHours: {

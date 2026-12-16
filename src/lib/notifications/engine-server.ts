@@ -51,6 +51,8 @@ export type RecipientRows = {
   nowMinutes: number;
   /** epoch ms — 잠깐 끄기 비교. */
   nowMs?: number;
+  /** 근무 외 당번(`offHoursOnCall` 사건만) — 회사가 고른 사람. 없으면 어드민 단계(엔진). */
+  offHoursRecipientIds?: readonly string[];
 };
 
 const CHANNELS: readonly NotificationChannel[] = ["in_app", "push", "slack"];
@@ -122,6 +124,7 @@ export function assembleRecipientContext(entry: NotificationCatalogEntry, rows: 
     nowMinutes: rows.nowMinutes,
     nowMs: rows.nowMs,
     pushReachable: new Set(rows.pushUserIds),
+    offHoursRecipients: rows.offHoursRecipientIds,
     referenceMinutes: timeToMinutes(eventRow?.reference_time ?? null),
   };
 }
@@ -153,6 +156,24 @@ function deviceRowsWithFallback(
   });
 }
 
+/**
+ * 근무 외 당번 목록(`offHoursOnCall` 사건만 읽는다). 읽기 실패(표가 아직 없는 DB 포함)는 던지지 않고 빈 목록 —
+ * 엔진이 어드민 단계로 넘긴다. 직원 호출 푸시가 설정 읽기 하나 때문에 통째로 막히면 안 된다.
+ */
+async function loadOffHoursRecipientIds(service: Service, organizationId: string, entry: NotificationCatalogEntry): Promise<string[]> {
+  if (!entry.offHoursOnCall) return [];
+  const res = await service
+    .from("notification_off_hours_recipients")
+    .select("user_id")
+    .eq("organization_id", organizationId)
+    .eq("event_key", entry.key);
+  if (res.error) {
+    console.error("[notifications] off-hours recipients read failed — falling back to admins", res.error.code ?? "unknown");
+    return [];
+  }
+  return (res.data ?? []).map((r) => r.user_id);
+}
+
 function rowsOrThrow<T>(res: { data: T[] | null; error: { code?: string; message: string } | null }, what: string): T[] {
   if (res.error) throw new Error(`notification_load_failed:${what}:${res.error.code ?? "unknown"}`);
   return res.data ?? [];
@@ -171,7 +192,7 @@ export async function loadRecipientContext(
   // 지금 시각(조용한 시간 · 근무 시간 판정)만 회사 시간대다.
   const today = await attendanceOperatingDate(organizationId, now);
 
-  const [candidates, orgSettings, preferences, scopes, sessions, webPush, devices] = await Promise.all([
+  const [candidates, orgSettings, preferences, scopes, sessions, webPush, devices, offHoursRecipientIds] = await Promise.all([
     service.rpc("notification_member_candidates", { p_organization_id: organizationId }),
     withB1ColumnFallback<Rows<OrgSettingRow>>(
       "org_settings",
@@ -234,6 +255,7 @@ export async function loadRecipientContext(
       () => service.from("device_push_tokens").select("user_id, level_filter").eq("organization_id", organizationId).eq("enabled", true),
       () => service.from("device_push_tokens").select("user_id").eq("organization_id", organizationId),
     ),
+    loadOffHoursRecipientIds(service, organizationId, entry),
   ]);
   const orgSettingRows = rowsOrThrow(orgSettings, "org_settings");
   const level = effectiveOsLevel(entry, orgSettingRows.find((r) => r.event_key === entry.key)?.os_level);
@@ -250,6 +272,7 @@ export async function loadRecipientContext(
     ],
     nowMinutes: minutesOfDayIn(timezone, now),
     nowMs: now.getTime(),
+    offHoursRecipientIds,
   };
   return { ...assembleRecipientContext(entry, rows), timezone };
 }

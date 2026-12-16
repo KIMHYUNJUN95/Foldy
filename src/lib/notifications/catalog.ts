@@ -44,6 +44,11 @@ export type NotificationCatalogEntry = {
   urgent?: { escalationMinutes: number; escalationMinutesFinal?: number };
   /** 받는 사람 중 근무 중인 사람에게만 푸시(손님 메시지 도착). */
   onDutyPushOnly?: boolean;
+  /**
+   * 근무 외 당번(2026-12-16) — 근무 외(출근자 0명 AND 근무 시간 창 밖)에는 회사 `offHoursUrgent` 와 상관없이 회사가 고른 사람
+   * (`notification_off_hours_recipients`, 비면 어드민 단계)에게만 푸시. 지금은 직원 호출 하나 — 손님이 문 앞에서 기다린다.
+   */
+  offHoursOnCall?: boolean;
   /** N6 · 24a §1 — 회사가 `notification_scopes` 로 건물별로 줄일 수 있다. */
   buildingScoped?: boolean;
   /** 따라가기 대상과 볼 권한(member = 같은 회사 멤버면 누구나). */
@@ -134,7 +139,12 @@ const RESERVATION_CAPS: readonly Capability[] = ["cleaning.assign", "ops_calenda
 
 export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   // ── 1순위 (24a §3-1) ──
-  p1("checkin.staff_call", cap(["checkin.call"]), { locked: true, urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_call" }),
+  p1("checkin.staff_call", cap(["checkin.call"]), {
+    locked: true,
+    urgent: { escalationMinutes: 1 },
+    offHoursOnCall: true,
+    legacyType: "checkin_staff_call",
+  }),
   // 받는 사람은 셀프 체크인 앱이 넣는 앱 안 줄과 같은 `checkin.view`(apps/checkin kiosk/complete) — 넘기기 ② 도 같은 사람들(묶음 2 검사).
   p1("checkin.staff_check", cap(["checkin.view"]), { urgent: { escalationMinutes: 1 }, legacyType: "checkin_staff_check" }),
   p1("checkin.device_offline", cap(["checkin.manage", "checkin.call"]), { legacyType: "checkin_device_activity" }),

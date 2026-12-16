@@ -7134,6 +7134,33 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_off_hours_recipients: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          event_key: string
+          id: string
+          organization_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          event_key: string
+          id?: string
+          organization_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          event_key?: string
+          id?: string
+          organization_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       notification_org_settings: {
         Row: {
           channels: string[] | null
@@ -11756,6 +11783,10 @@ export type Database = {
       notification_push_now: {
         Args: { p_event_key: string; p_organization_id: string; p_source_id: string }
         Returns: string
+      }
+      notification_set_off_hours_recipients: {
+        Args: { p_actor: string | null; p_event_key: string; p_organization_id: string; p_user_ids: string[] }
+        Returns: number
       }
       notification_record_usage: {
         Args: { p_channel: string; p_count?: number; p_organization_id: string }

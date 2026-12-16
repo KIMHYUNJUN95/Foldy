@@ -4,14 +4,30 @@ import { ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, useTransition, type ReactNode } from "react";
 
-import { saveNotificationCompanySettings, type CompanyEventPatch, type CompanyWidePatch } from "@/actions/notification-settings";
+import {
+  saveNotificationCompanySettings,
+  saveNotificationOffHoursRecipients,
+  type CompanyEventPatch,
+  type CompanyWidePatch,
+  type NotificationSettingsResult,
+} from "@/actions/notification-settings";
+import { MultiSelectMenu } from "@/components/shared/multi-select-menu";
 import { SegmentedControl } from "@/components/shared/segmented-control";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
 import { alertLevelOptions, companyPreviewUi, osLevelPatch } from "@/lib/notifications/b1-screen";
 import type { NotificationOsLevel } from "@/lib/notifications/catalog";
 import type { PreviewLevel } from "@/lib/notifications/native-settings";
-import { MAX_ESCALATION_MINUTES, SETTING_GROUPS, type CompanyEventView, type CompanySettingsView, type CompanyWideView, type OrgUrgency, type SettingGroup } from "@/lib/notifications/settings-model";
+import {
+  MAX_ESCALATION_MINUTES,
+  SETTING_GROUPS,
+  type CompanyEventView,
+  type CompanySettingsView,
+  type CompanyWideView,
+  type OffHoursCallView,
+  type OrgUrgency,
+  type SettingGroup,
+} from "@/lib/notifications/settings-model";
 
 import { NsConfirm, NsSwitch, NsTimeField, TIME_RE, errorText, fill, useAfterPending, type NsCopy } from "./ns-shared";
 import { eventName } from "./personal-settings";
@@ -87,6 +103,15 @@ function eventPatch(view: CompanyEventView, draft: EventDraft | undefined, canCh
   return changed ? patch : null;
 }
 
+/** 근무 외 받는 사람 — 고른 값이 지금 저장된 값과 다른가(순서 무관). 받을 수 없게 된 옛 줄이 있으면 저장으로 정리한다. */
+function onCallChanged(view: OffHoursCallView | null, draft: string[] | null): boolean {
+  if (!view || draft === null) return false;
+  if (view.staleCount > 0) return true;
+  if (draft.length !== view.selected.length) return true;
+  const saved = new Set(view.selected);
+  return draft.some((id) => !saved.has(id));
+}
+
 function wideValues(view: CompanyWideView, draft: WideDraft) {
   return {
     offHoursUrgent: draft.offHoursUrgent ?? view.offHoursUrgent,
@@ -145,6 +170,10 @@ export function CompanySettings({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [drafts, setDrafts] = useState<Record<string, EventDraft>>({});
   const [wideDraft, setWideDraft] = useState<WideDraft>({});
+  // 근무 외 직원 호출 받는 사람(대시보드만) — null = 안 바꿈.
+  const [onCallDraft, setOnCallDraft] = useState<string[] | null>(null);
+  const onCallView = variant === "admin" ? view.offHoursCall : null;
+  const onCallDirty = onCallChanged(onCallView, onCallDraft);
   const [confirmReset, setConfirmReset] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -165,21 +194,26 @@ export function CompanySettings({
     if (wide === "invalid") invalid.add("*");
     return { events, wide: wide === "invalid" ? null : wide, invalid };
   }, [drafts, view.events, view.canChangeLock, view.wide, wideDraft]);
-  const unsaved = patches.events.length + (patches.wide ? 1 : 0) + patches.invalid.size;
+  const unsaved = patches.events.length + (patches.wide ? 1 : 0) + patches.invalid.size + (onCallDirty ? 1 : 0);
   const changedCount = view.events.filter((e) => e.changed).length + (view.wide.changed ? 1 : 0);
 
   const discard = () => {
     setDrafts({});
     setWideDraft({});
+    setOnCallDraft(null);
   };
 
   const afterSave = useAfterPending(pending);
-  const run = (input: Parameters<typeof saveNotificationCompanySettings>[0], after?: () => void) => {
+  // 회사 표 저장 → (바꿨으면) 근무 외 받는 사람 저장. 앞이 실패하면 뒤는 보내지 않는다 · 뒤가 실패해도 다시 저장하면 같은 값으로 맞춰진다.
+  const run = (input: Parameters<typeof saveNotificationCompanySettings>[0] | null, after?: () => void, onCall?: string[] | null) => {
     startTransition(async () => {
-      const result = await saveNotificationCompanySettings(input);
+      let result: NotificationSettingsResult = { ok: true };
+      if (input) result = await saveNotificationCompanySettings(input);
+      if (onCall && result.ok) result = await saveNotificationOffHoursRecipients({ userIds: onCall });
       if (!result.ok) {
+        const failed = result;
         haptic("error");
-        showToast(errorText(copy, result), { tone: "error" });
+        showToast(errorText(copy, failed), { tone: "error" });
         return;
       }
       haptic("success");
@@ -198,11 +232,18 @@ export function CompanySettings({
       showToast(copy.errors.invalid, { tone: "error" });
       return;
     }
-    if (!patches.events.length && !patches.wide) {
+    // 받을 수 없게 된 옛 줄은 다른 칸을 저장할 때도 함께 정리한다(안내 「저장하면 빠져요」).
+    const staleCleanup = onCallView && onCallView.staleCount > 0 && (patches.events.length > 0 || patches.wide) ? onCallView.selected : null;
+    const onCall = onCallDirty ? onCallDraft : staleCleanup;
+    if (!patches.events.length && !patches.wide && !onCall) {
       after?.();
       return;
     }
-    run({ events: patches.events, ...(patches.wide ? { wide: patches.wide } : {}) }, after);
+    run(
+      patches.events.length || patches.wide ? { events: patches.events, ...(patches.wide ? { wide: patches.wide } : {}) } : null,
+      after,
+      onCall,
+    );
   };
 
   const resetAll = () => {
@@ -264,6 +305,11 @@ export function CompanySettings({
             draft={drafts[event.key]}
             invalid={patches.invalid.has(event.key)}
             key={event.key}
+            onCall={
+              onCallView && event.key === onCallView.eventKey
+                ? { view: onCallView, value: onCallDraft ?? onCallView.selected, onChange: setOnCallDraft, pending }
+                : undefined
+            }
             onChange={(p) => setDraft(event.key, p)}
             onReset={() => resetOne(event.key)}
             pending={pending}
@@ -485,6 +531,7 @@ function EventEditor({
   canChangeLock,
   pending,
   variant,
+  onCall,
   onChange,
   onReset,
 }: {
@@ -495,6 +542,8 @@ function EventEditor({
   canChangeLock: boolean;
   pending: boolean;
   variant: "mobile" | "admin";
+  /** 근무 외 받는 사람 고르기 — 대시보드의 직원 호출 줄에만. */
+  onCall?: { view: OffHoursCallView; value: string[]; onChange: (next: string[]) => void; pending: boolean };
   onChange: (patch: EventDraft) => void;
   onReset: () => void;
 }) {
@@ -603,6 +652,8 @@ function EventEditor({
         </div>
       ) : null}
 
+      {onCall ? <OnCallPicker copy={copy} {...onCall} /> : null}
+
       {showReference ? (
         <NsTimeField
           invalid={invalid && !TIME_RE.test(v.referenceTime)}
@@ -620,6 +671,43 @@ function EventEditor({
         label={copy.lockLabel}
         onChange={(canTurnOff) => onChange({ locked: !canTurnOff })}
       />
+    </div>
+  );
+}
+
+/** 근무 외 직원 호출 받는 사람 — 공용 여러 개 고르기 메뉴. 비우면 어드민 전원(엔진). 저장은 오른쪽 칸 저장 막대로 함께. */
+function OnCallPicker({
+  copy,
+  view,
+  value,
+  pending,
+  onChange,
+}: {
+  copy: NsCopy;
+  view: OffHoursCallView;
+  value: string[];
+  pending: boolean;
+  onChange: (next: string[]) => void;
+}) {
+  const id = useId();
+  const c = copy.onCall;
+  const options = view.options.map((o) => ({ value: o.userId, label: o.name, tag: c.tiers[o.tier] }));
+  return (
+    <div aria-describedby={`${id}-h`} aria-labelledby={`${id}-t`} className="ns-block" role="group">
+      <h3 id={`${id}-t`}>{c.title}</h3>
+      <p className="ns-hint" id={`${id}-h`}>
+        {c.hint}
+      </p>
+      <MultiSelectMenu
+        ariaLabel={c.aria}
+        disabled={pending}
+        emptyLabel={c.empty}
+        joiner={copy.listSep}
+        onChange={onChange}
+        options={options}
+        value={value}
+      />
+      {view.staleCount > 0 ? <p className="ns-hint">{fill(c.stale, { n: view.staleCount })}</p> : null}
     </div>
   );
 }

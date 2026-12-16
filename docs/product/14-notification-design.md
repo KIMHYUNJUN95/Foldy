@@ -8,6 +8,11 @@
 - **받는 사람** `recipients.ts`(순수 함수 `planRecipients` · `canFollow`) — 후보는 `notification_member_candidates`(활성 · 정지 아님 · 운영자 아님) 하나.
   회사 끔 · 개인 끔(잠금이면 무시) · 요약 · 조용한 시간(개인만) · 스태프는 근무 중에만 푸시 · 근무 외 급한 알림은 회사 설정(기본 앱 안 + 요약) ·
   ★ 급함 순서 ① 근무 중 ∩ 권한 → ② 권한 전원 → ③ 어드민 단계. 시각은 회사 시간대(`org-time.ts`).
+  **근무 외 직원 호출 받는 사람(2026-12-16, 커밋 전)**: 직원 호출(`checkin.staff_call`, 카탈로그 `offHoursOnCall`)만은 근무 외(출근자 0명 AND 근무 시간 창 밖)에
+  회사 「근무 외 급한 알림」 설정과 상관없이 회사가 고른 사람에게만 푸시 — 비우면 `checkin.call` 권한 어드민 단계 전원, 권한 잃음 · 떠난 사람은 조용히 빠짐
+  (아무도 안 남으면 어드민 단계). ② 부터(고른 사람 안) · 닿는 사람이 없으면 ③ 은 어드민 단계를 더함 · 조용한 시간 · 잠깐 끄기를 뚫음. 고르기 = 대시보드
+  설정 › 알림 › 회사 설정의 직원 호출 줄 「근무 외 받는 사람」(공용 `MultiSelectMenu`, `automation.manage`, 다른 칸과 같은 저장 막대로 저장 —
+  문구 `dictionary.notificationSettings.onCall`). 모바일 회사 설정 화면에는 이 칸이 없다. 받을 수 없게 된 옛 줄은 「저장하면 빠져요」 안내 뒤 저장으로 정리.
 - **보내기** `enqueue.ts` — 앱 안 알림(사람마다 dedupe) + 푸시 대기열(구독 · 토큰이 있는 사람만). `dispatch.ts` + `/api/notifications/dispatch`(1분 크론, 할 일 있을 때만) —
   보내는 쪽 — 웹 푸시(N2) · Slack(2026-12-15, 아래 「Slack 보내기」), Expo(R3)는 아직 없어 영구 실패로 닫는다. ★ 넘기기는 조건부 UPDATE 로 한 번만.
 - **설정 액션** `src/actions/notification-settings.ts`(껍데기 — 판정 · 쓰기는 세션을 받는 `src/lib/notifications/settings-core.ts`, 문서 23 §6-1) — 개인 설정 · 조용한 시간 · 따라가기(등록할 때 볼 권한 + 이 회사 대상) · 회사 설정(`automation.manage`) · 급한 알림 확인(받은 사람만).

@@ -295,6 +295,19 @@ export type CompanySettingsView = {
   hiddenOptional: boolean;
   /** 잠금(직원이 끌 수 있는지)을 바꿀 수 있는 사람 — 어드민 단계만. */
   canChangeLock: boolean;
+  /**
+   * 근무 외 직원 호출 받는 사람(2026-12-16) — 직원 호출 줄이 보일 때만(셀프 체크인 쓰는 회사). 대시보드만 고르기 칸을 그린다.
+   * `options` = 지금 받을 수 있는 사람(활성 · checkin.call 단계), `selected` = 그중 고른 사람(권한을 잃은 옛 줄은 빠진 값).
+   */
+  offHoursCall: OffHoursCallView | null;
+};
+
+export type OffHoursCallView = {
+  eventKey: string;
+  options: { userId: string; name: string; tier: OrgTier }[];
+  selected: string[];
+  /** 목록에 남았지만 지금은 받을 수 없는 사람 수(권한 잃음 · 비활성) — 저장하면 정리된다. */
+  staleCount: number;
 };
 
 export type NotificationSettingsView = {

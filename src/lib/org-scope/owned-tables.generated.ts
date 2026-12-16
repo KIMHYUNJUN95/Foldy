@@ -118,6 +118,7 @@ export const ORG_OWNED_TABLES = [
   "notification_acks", // public
   "notification_deliveries", // public
   "notification_follows", // public
+  "notification_off_hours_recipients", // public
   "notification_org_settings", // public
   "notification_preferences", // public
   "notification_scheduled_runs", // public

@@ -11,6 +11,7 @@ import {
   followNotificationTargetForSession,
   saveNotificationCompanySettingsForSession,
   saveNotificationDeliveryStyleForSession,
+  saveNotificationOffHoursRecipientsForSession,
   saveNotificationOrgWideSettingsForSession,
   saveNotificationPreferenceForSession,
   saveNotificationQuietHoursForSession,
@@ -76,6 +77,13 @@ export async function saveNotificationCompanySettings(
   input: Parameters<typeof saveNotificationCompanySettingsForSession>[1],
 ): Promise<NotificationSettingsResult> {
   return saveNotificationCompanySettingsForSession(await currentSession(), input);
+}
+
+/** 근무 외 직원 호출 받는 사람(회사 알림 설정 — automation.manage). 빈 목록 = 어드민 단계 전원. */
+export async function saveNotificationOffHoursRecipients(
+  input: Parameters<typeof saveNotificationOffHoursRecipientsForSession>[1],
+): Promise<NotificationSettingsResult> {
+  return saveNotificationOffHoursRecipientsForSession(await currentSession(), input);
 }
 
 export async function acknowledgeNotificationIncident(

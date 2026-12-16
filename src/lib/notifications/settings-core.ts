@@ -15,10 +15,12 @@ import "server-only";
  * - N4: 개인 큰 선택 `saveNotificationDeliveryStyleForSession`, 회사 표 한 번에 저장 `saveNotificationCompanySettingsForSession`
  *   (추천으로 되돌리기 = 줄 지우기). 잠금(직원이 끌 수 있는지)은 어드민 단계만 바꾼다 · 잠금 알림은 개인이 끄거나 요약으로 못 돌린다
  *   (회사 줄의 잠금이 카탈로그보다 먼저).
+ * - 근무 외 직원 호출 받는 사람 `saveNotificationOffHoursRecipientsForSession`(automation.manage · 받을 권한 있는 멤버만).
  * - 급한 알림 확인: `notification_ack` RPC 는 받는 사람을 보지 않는다 → 여기서 「이 회사 열린 사건 · 내가 받은 알림」을 먼저 확인.
  */
 
 import type { Database } from "@/types/database";
+import { tierCan } from "@/config/capabilities";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
@@ -745,4 +747,64 @@ export async function acknowledgeNotificationIncidentForSession(
     return fail("failed");
   }
   return { ok: true, acknowledged: data === true };
+}
+
+// ── 근무 외 직원 호출 받는 사람(2026-12-16) ─────────────────────────────────
+
+/** 한 사건에 고를 수 있는 최대 인원(DB 함수와 같은 상한). */
+export const MAX_OFF_HOURS_RECIPIENTS = 50;
+/** 근무 외 당번을 고를 수 있는 사건 — 카탈로그 `offHoursOnCall`(지금은 직원 호출 하나). */
+export const OFF_HOURS_ON_CALL_EVENT = "checkin.staff_call";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 근무 외 직원 호출 받는 사람 목록 바꾸기 — 회사 알림 설정을 바꿀 수 있는 사람(`automation.manage`)만, 회사는 세션에서만.
+ * 고른 사람은 모두 이 회사의 받을 수 있는 멤버(활성 · 정지 아님 · 운영자 아님 = `notification_member_candidates`)이고
+ * 단계가 `checkin.call` 을 가져야 한다 — 하나라도 아니면 `invalid`(아무것도 쓰지 않음). 빈 목록 = 어드민 단계 전원(엔진).
+ * 쓰기는 DB 함수 하나(지우고 넣기 한 트랜잭션) — 회사 밖 사람은 복합 외래키가 다시 막는다.
+ */
+export async function saveNotificationOffHoursRecipientsForSession(
+  rawSession: AppSession | null,
+  input: { userIds: readonly string[] },
+): Promise<NotificationSettingsResult> {
+  const gate = notificationMemberGate(rawSession);
+  if (!gate.ok) return gate;
+  const { session } = gate;
+  if (!session.capabilities.includes("automation.manage"))
+    return fail("forbidden");
+  const raw = Array.isArray(input?.userIds) ? input.userIds : null;
+  if (!raw || raw.length > MAX_OFF_HOURS_RECIPIENTS) return fail("invalid");
+  if (!raw.every((id) => typeof id === "string" && UUID_RE.test(id)))
+    return fail("invalid");
+  const userIds = [...new Set(raw.map((id) => id.toLowerCase()))];
+  const organizationId = session.organization.id;
+  const db = getSupabaseServiceClient();
+
+  if (userIds.length > 0) {
+    const members = await db.rpc("notification_member_candidates", {
+      p_organization_id: organizationId,
+    });
+    if (members.error) {
+      logFailure("off-hours recipients members", members.error);
+      return fail("failed");
+    }
+    const eligible = new Set(
+      (members.data ?? [])
+        .filter((m) => tierCan(m.tier, "checkin.call"))
+        .map((m) => m.user_id.toLowerCase()),
+    );
+    if (!userIds.every((id) => eligible.has(id))) return fail("invalid");
+  }
+
+  const { error } = await db.rpc("notification_set_off_hours_recipients", {
+    p_organization_id: organizationId,
+    p_event_key: OFF_HOURS_ON_CALL_EVENT,
+    p_user_ids: userIds,
+    p_actor: session.user.id,
+  });
+  if (error) {
+    logFailure("off-hours recipients save", error);
+    return fail("failed");
+  }
+  return { ok: true };
 }

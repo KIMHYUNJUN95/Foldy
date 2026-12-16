@@ -49,7 +49,18 @@ export type EventSource = FeatureKey | "self_checkin" | "guest_ai" | "pending";
 
 const SOURCE: Readonly<Record<string, EventSource>> = {
   "guest_message.ai_handoff": "guest_ai",
-  "daily_report.slack_result": "work_report",
+  // 3순위 중 보내는 곳이 아직 없는 사건 — 개인 목록에 「켜면 받음」으로 두면 켜도 아무것도 안 온다. 연결하면 여기서 뺀다.
+  "attendance.clock_in": "pending",
+  "attendance.clock_out": "pending",
+  "attendance.late": "pending",
+  "reservation.new": "pending",
+  "checkin.completed": "pending",
+  "checkout.completed": "pending",
+  "maintenance.resolved": "pending",
+  "lost_item.registered": "pending",
+  "lost_item.returned": "pending",
+  "daily_report.slack_result": "pending",
+  "member.tier_changed": "pending",
   "suggestion.activity": "suggestions",
   "project.invited": "tasks",
 };
@@ -194,15 +205,32 @@ export function whoSummary(entry: NotificationCatalogEntry, memberTiers: readonl
 
 // ── 개인 「사건별」 ──────────────────────────────────────────────────────
 
-export const PERSONAL_MODES = ["instant", "digest", "off"] as const;
+export const PERSONAL_MODES = ["instant", "follow", "digest", "off"] as const;
 export type PersonalMode = (typeof PERSONAL_MODES)[number];
 
-export function personalModeOf(mode: string | null | undefined): PersonalMode {
+/**
+ * 저장 칸 → 화면 값. `followDefault`(3순위)는 엔진 3순위 규칙과 같게 — 사건 줄 「on」 = 바로(따라가지 않는 일도),
+ * 비었음 = 따라갈 때만(처음 상태), 「off」 = 받지 않기(따라가기 알림까지 막음). 전체 줄 '*' 「on」은 보지 않는다.
+ */
+export function personalModeOf(mode: string | null | undefined, followDefault = false): PersonalMode {
+  if (followDefault) return mode === "on" ? "instant" : mode === "off" ? "off" : "follow";
   return mode === "digest" ? "digest" : mode === "off" ? "off" : "instant";
 }
 
-export function storedModeFor(mode: PersonalMode): "on" | "digest" | "off" | null {
-  return mode === "instant" ? null : mode;
+/** 화면 값 → 저장 칸. 기본값과 같으면 null(기본을 따라감). */
+export function storedModeFor(mode: PersonalMode, followDefault = false): "on" | "digest" | "off" | null {
+  if (followDefault) return mode === "instant" ? "on" : mode === "off" ? "off" : mode === "digest" ? "digest" : null;
+  return mode === "instant" || mode === "follow" ? null : mode;
+}
+
+/** 이 줄의 기본 값 — 3순위는 따라갈 때만, 나머지는 바로. */
+export function personalDefaultMode(followDefault: boolean): PersonalMode {
+  return followDefault ? "follow" : "instant";
+}
+
+/** 3순위(따라가기 · 개인 켜기만) — 개인 목록에서 「따라갈 때만」이 기본인 줄. */
+export function personalFollowDefault(entry: NotificationCatalogEntry): boolean {
+  return entry.priority === 3;
 }
 
 /**
@@ -210,10 +238,12 @@ export function storedModeFor(mode: PersonalMode): "on" | "digest" | "off" | nul
  * 「받지 않기」는 잠금만 막는다.
  */
 export function personalDigestAllowed(entry: NotificationCatalogEntry, locked: boolean): boolean {
+  // 3순위는 사건 줄 「on」 또는 따라가기로만 받는다(엔진) — 「아침에 한 번에」는 선택지에 없다.
+  if (personalFollowDefault(entry)) return false;
   return !locked && !entry.urgent && settingGroupOf(entry.key) !== "guest";
 }
 
-/** 이 단계가 받을 수 있는 1 · 2순위 사건인가(개인 화면 목록). 공지 대상 · 당사자 사건은 누구나. */
+/** 이 단계가 받을 수 있는 사건인가(개인 화면 목록). 공지 대상 · 당사자 · 멤버 사건은 누구나. */
 export function eventVisibleToTier(entry: NotificationCatalogEntry, tier: OrgTier): boolean {
   const r = entry.recipients;
   switch (r.kind) {
@@ -229,8 +259,11 @@ export function eventVisibleToTier(entry: NotificationCatalogEntry, tier: OrgTie
   }
 }
 
+/** 개인 목록 — 회사 표의 1 · 2순위 + 이 단계가 볼 수 있는 3순위(기본 꺼짐 줄, 기능 켜진 것). */
 export function personalEventEntries(tier: OrgTier, flags: SourceFlags): NotificationCatalogEntry[] {
-  return companyEventEntries(flags).filter((e) => eventVisibleToTier(e, tier));
+  return NOTIFICATION_CATALOG.filter(
+    (e) => !NOT_LISTED.has(e.key) && eventAvailable(e.key, flags) && eventVisibleToTier(e, tier),
+  );
 }
 
 // ── 화면 데이터(직렬화되는 모양) ────────────────────────────────────────
@@ -241,6 +274,10 @@ export type PersonalEventView = {
   locked: boolean;
   mode: PersonalMode;
   digestAllowed: boolean;
+  /** 3순위 — 기본 「따라갈 때만」(바로 · 따라갈 때만 · 받지 않기). 「바꿈」 세기 · 기본 값이 이것으로 정해진다. */
+  followDefault: boolean;
+  /** 앱 안에서만(푸시 없음, N7 일반 공지) — 화면이 안내 한 줄을 붙인다. */
+  inAppOnly: boolean;
 };
 
 export type PersonalSettingsView = {
@@ -266,6 +303,8 @@ export type CompanyEventView = {
   urgency: OrgUrgency;
   recommendedUrgency: OrgUrgency;
   digestAllowed: boolean;
+  /** 「급해요」(푸시)를 고를 수 있나 — 앱 안 알림만인 사건은 아니다(서버도 거절). */
+  urgentAllowed: boolean;
   /** ★ 급함 — 넘기는 분 두 칸. 아니면 null. */
   escalation: { first: number; final: number; defaultFirst: number; defaultFinal: number } | null;
   referenceTime: string | null;
@@ -338,6 +377,7 @@ export function companyEventView(
     urgency: orgUrgencyOf(entry, row),
     recommendedUrgency: recommendedUrgency(entry),
     digestAllowed: orgDigestAllowed(entry, locked),
+    urgentAllowed: !entry.inAppOnly,
     escalation: entry.urgent
       ? { first, final: row?.escalation_minutes_final ?? (entry.urgent.escalationMinutesFinal ?? first), defaultFirst, defaultFinal }
       : null,
@@ -351,7 +391,8 @@ export function companyEventView(
   };
 }
 
-export function isKnownSettingsEvent(key: string): boolean {
+/** 설정이 받는 사건 키. 회사 표는 1 · 2순위만, 개인은 3순위(기본 꺼짐 줄)도. */
+export function isKnownSettingsEvent(key: string, scope: "company" | "personal" = "company"): boolean {
   const entry = catalogEntry(key);
-  return Boolean(entry && entry.priority !== 3 && !NOT_LISTED.has(key));
+  return Boolean(entry && (scope === "personal" || entry.priority !== 3) && !NOT_LISTED.has(key));
 }

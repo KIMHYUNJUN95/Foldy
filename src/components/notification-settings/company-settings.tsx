@@ -51,6 +51,8 @@ function eventValues(view: CompanyEventView, draft: EventDraft | undefined) {
   const digestAllowed = !locked && view.escalation === null;
   let urgency = draft?.urgency ?? view.urgency;
   if (urgency === "digest" && !digestAllowed) urgency = "normal";
+  // 앱 안 알림만인 사건은 「급해요」(푸시)가 없다 → 보통으로 보인다(서버도 거절).
+  if (urgency === "urgent" && !view.urgentAllowed) urgency = "normal";
   return {
     locked,
     urgency,
@@ -573,7 +575,7 @@ function EventEditor({
         fullWidth
         onChange={(urgency) => onChange({ urgency })}
         options={[
-          { value: "urgent", label: copy.urgencies.urgent.label },
+          { value: "urgent", label: copy.urgencies.urgent.label, disabled: !view.urgentAllowed },
           { value: "normal", label: copy.urgencies.normal.label },
           { value: "digest", label: copy.urgencies.digest.label, disabled: !v.digestAllowed },
         ]}
@@ -583,6 +585,7 @@ function EventEditor({
       <p className="ns-event__who">
         {copy.urgencies[v.urgency].desc} · {whoText(copy, view)}
         {!v.digestAllowed && v.urgency !== "urgent" ? ` · ${copy.digestBlocked}` : ""}
+        {!view.urgentAllowed ? ` · ${copy.inAppOnlyNote}` : ""}
       </p>
 
       <span className="ns-sublabel" id={`${id}-a`}>

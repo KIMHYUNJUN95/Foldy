@@ -10,9 +10,8 @@ import { withB1ColumnFallback } from "@/lib/notifications/b1-schema-fallback";
 import { DEFAULT_PREVIEW_LEVEL, isPreviewLevel } from "@/lib/notifications/native-settings";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { checkinDb } from "@/lib/checkin/server";
 import { isDeliveryStyle, resolveDeliveryStyle } from "@/lib/notifications/recipients";
-import { OFF_HOURS_ON_CALL_EVENT } from "@/lib/notifications/settings-core";
+import { OFF_HOURS_ON_CALL_EVENT, selfCheckinEnabled } from "@/lib/notifications/settings-core";
 import {
   DEFAULT_REFERENCE_TIMES,
   companyEventEntries,
@@ -20,6 +19,7 @@ import {
   effectiveLocked,
   hasHiddenOptionalSources,
   personalDigestAllowed,
+  personalFollowDefault,
   personalEventEntries,
   personalModeOf,
   settingGroupOf,
@@ -78,19 +78,6 @@ async function loadOffHoursCallView(
 }
 
 const hhmm = (value: string | null | undefined) => (value ? value.slice(0, 5) : null);
-
-/** 셀프 체크인을 쓰는 회사인가 — 숙소 설정 줄이 하나라도 있으면. 읽기 실패는 「안 씀」(알림 줄만 숨는다). */
-async function selfCheckinEnabled(organizationId: string): Promise<boolean> {
-  try {
-    const { count, error } = await checkinDb()
-      .from("property_settings")
-      .select("property_key", { count: "exact", head: true })
-      .eq("organization_id", organizationId);
-    return !error && (count ?? 0) > 0;
-  } catch {
-    return false;
-  }
-}
 
 export async function loadNotificationSettingsView(session: AppSession): Promise<NotificationSettingsView> {
   const organizationId = session.organization.id;
@@ -158,8 +145,10 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
       key: entry.key,
       group: settingGroupOf(entry.key),
       locked,
-      mode: personalModeOf(prefs.get(entry.key)?.mode),
+      mode: personalModeOf(prefs.get(entry.key)?.mode, personalFollowDefault(entry)),
       digestAllowed: personalDigestAllowed(entry, locked),
+      followDefault: personalFollowDefault(entry),
+      inAppOnly: entry.inAppOnly === true,
     });
   }
   const storedStyle = isDeliveryStyle(globalPref?.delivery_style) ? globalPref.delivery_style : null;

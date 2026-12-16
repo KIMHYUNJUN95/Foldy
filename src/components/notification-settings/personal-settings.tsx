@@ -9,7 +9,7 @@ import { SegmentedControl } from "@/components/shared/segmented-control";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
 import { DELIVERY_STYLES, type DeliveryStyle } from "@/lib/notifications/recipients";
-import { SETTING_GROUPS, storedModeFor, type PersonalMode, type PersonalSettingsView } from "@/lib/notifications/settings-model";
+import { SETTING_GROUPS, personalDefaultMode, storedModeFor, type PersonalMode, type PersonalSettingsView } from "@/lib/notifications/settings-model";
 
 import { NsTimeField, TIME_RE, errorText, fill, type NsCopy } from "./ns-shared";
 
@@ -47,7 +47,7 @@ export function PersonalSettings({
   const [pending, startTransition] = useTransition();
   const styleName = useId();
 
-  const changedModes = view.events.filter((e) => (modes[e.key] ?? "instant") !== "instant").length;
+  const changedModes = view.events.filter((e) => (modes[e.key] ?? defaultMode(e)) !== defaultMode(e)).length;
 
   const saveStyle = (next: DeliveryStyle, previous: DeliveryStyle, withUndo: boolean) => {
     setStyle(next);
@@ -68,11 +68,13 @@ export function PersonalSettings({
   };
 
   const saveMode = (key: string, next: PersonalMode) => {
-    const previous = modes[key] ?? "instant";
+    const event = view.events.find((e) => e.key === key);
+    const followDefault = event?.followDefault ?? false;
+    const previous = modes[key] ?? (event ? defaultMode(event) : "instant");
     if (next === previous) return;
     setModes((m) => ({ ...m, [key]: next }));
     startTransition(async () => {
-      const result = await saveNotificationPreference({ eventKey: key, mode: storedModeFor(next) });
+      const result = await saveNotificationPreference({ eventKey: key, mode: storedModeFor(next, followDefault) });
       if (!result.ok) {
         setModes((m) => ({ ...m, [key]: previous }));
         haptic("error");
@@ -170,7 +172,7 @@ export function PersonalSettings({
                 <span>{copy.followHint}</span>
               </span>
               <span className={view.followCount ? "ns-row__v" : "ns-row__v is-quiet"}>
-                <span className="num">{view.followCount ? fill(copy.followCount, { n: view.followCount }) : copy.followNone}</span>
+                <span className="num ns-row__wrap">{view.followCount ? fill(copy.followCount, { n: view.followCount }) : copy.followNone}</span>
                 <ChevronRight aria-hidden="true" />
               </span>
             </Link>
@@ -181,7 +183,7 @@ export function PersonalSettings({
                 <span>{copy.followHint}</span>
               </span>
               <span className={view.followCount ? "ns-row__v num" : "ns-row__v num is-quiet"}>
-                <span>{view.followCount ? fill(copy.followCount, { n: view.followCount }) : copy.followNone}</span>
+                <span className="ns-row__wrap">{view.followCount ? fill(copy.followCount, { n: view.followCount }) : copy.followNone}</span>
               </span>
             </div>
           )}
@@ -226,6 +228,10 @@ export function eventName(copy: NsCopy, key: string): string {
   return (copy.events as Record<string, string>)[key] ?? key;
 }
 
+function defaultMode(event: { followDefault: boolean }): PersonalMode {
+  return personalDefaultMode(event.followDefault);
+}
+
 function PersonalEventList({
   copy,
   view,
@@ -240,37 +246,61 @@ function PersonalEventList({
   onChange: (key: string, mode: PersonalMode) => void;
 }) {
   const groups = useMemo(
-    () => SETTING_GROUPS.map((group) => ({ group, events: view.events.filter((e) => e.group === group) })).filter((g) => g.events.length),
+    () =>
+      SETTING_GROUPS.map((group) => ({ group, events: view.events.filter((e) => e.group === group && !e.followDefault) })).filter(
+        (g) => g.events.length,
+      ),
     [view.events],
   );
-  if (!groups.length) return <p className="ns-hint">{copy.noEvents}</p>;
-  const anyBlocked = view.events.some((e) => !e.digestAllowed);
+  const followRows = useMemo(() => view.events.filter((e) => e.followDefault), [view.events]);
+  if (!groups.length && !followRows.length) return <p className="ns-hint">{copy.noEvents}</p>;
+  const anyBlocked = view.events.some((e) => !e.digestAllowed && !e.followDefault);
+  const row = (event: PersonalSettingsView["events"][number]) => (
+    <div className="ns-pevent" key={event.key}>
+      <b>
+        {eventName(copy, event.key)}
+        {event.inAppOnly ? <small className="ns-pevent__note">{copy.inAppOnlyNote}</small> : null}
+      </b>
+      <SegmentedControl<PersonalMode>
+        activation="manual"
+        aria-label={eventName(copy, event.key)}
+        onChange={(mode) => onChange(event.key, mode)}
+        // 3순위 줄은 바로(on) · 따라갈 때만(비움, 기본) · 받지 않기(off) — 아침 요약은 엔진이 3순위에 쓰지 않는다.
+        options={
+          event.followDefault
+            ? [
+                { value: "instant", label: copy.modes.instant },
+                { value: "follow", label: copy.modes.followShort },
+                { value: "off", label: copy.modes.off },
+              ]
+            : [
+                { value: "instant", label: copy.modes.instant },
+                { value: "digest", label: copy.modes.digestShort, disabled: !event.digestAllowed },
+                { value: "off", label: copy.modes.off },
+              ]
+        }
+        pending={pending}
+        size="sm"
+        value={modes[event.key] ?? defaultMode(event)}
+      />
+    </div>
+  );
   return (
     <div>
       {groups.map(({ group, events }) => (
         <div className="ns-pgroup" key={group}>
           <h4>{copy.groups[group]}</h4>
-          {events.map((event) => (
-            <div className="ns-pevent" key={event.key}>
-              <b>{eventName(copy, event.key)}</b>
-              <SegmentedControl<PersonalMode>
-                activation="manual"
-                aria-label={eventName(copy, event.key)}
-                onChange={(mode) => onChange(event.key, mode)}
-                options={[
-                  { value: "instant", label: copy.modes.instant },
-                  { value: "digest", label: copy.modes.digestShort, disabled: !event.digestAllowed },
-                  { value: "off", label: copy.modes.off },
-                ]}
-                pending={pending}
-                size="sm"
-                value={modes[event.key] ?? "instant"}
-              />
-            </div>
-          ))}
+          {events.map(row)}
         </div>
       ))}
       {anyBlocked ? <p className="ns-hint" style={{ marginTop: 12 }}>{copy.modeDigestBlocked}</p> : null}
+      {followRows.length ? (
+        <div className="ns-pgroup">
+          <h4>{copy.followRowsTitle}</h4>
+          <p className="ns-hint">{copy.followRowsHint}</p>
+          {followRows.map(row)}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -41,9 +41,11 @@ import {
   MAX_ESCALATION_MINUTES,
   ORG_URGENCIES,
   effectiveLocked,
+  eventSource,
   isKnownSettingsEvent,
   orgFieldsForUrgency,
   personalDigestAllowed,
+  personalEventEntries,
   type OrgUrgency,
 } from "@/lib/notifications/settings-model";
 import { notificationMemberGate } from "@/lib/notifications/session-gate";
@@ -89,6 +91,30 @@ function logFailure(action: string, error: { code?: string } | null) {
 
 // ── 개인 설정 ─────────────────────────────────────────────────────────────
 
+/** 셀프 체크인을 쓰는 회사인가 — 숙소 설정 줄이 하나라도 있으면. 읽기 실패는 「안 씀」(알림 줄만 숨는다). */
+export async function selfCheckinEnabled(organizationId: string): Promise<boolean> {
+  try {
+    // checkin 스키마 — `@/lib/checkin/server` 는 웹 세션을 끌고 와서 core 에선 직접 쓴다.
+    const { count, error } = await getSupabaseServiceClient()
+      .schema("checkin")
+      .from("property_settings")
+      .select("property_key", { count: "exact", head: true })
+      .eq("organization_id", organizationId);
+    return !error && (count ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** 이 사람 화면 목록에 있는 사건인가 — 단계 · 기능 켜짐 · 연결 안 된(pending) 사건 빼기. 화면 목록과 같은 판정. */
+async function inPersonalList(session: AppSession & { organization: { id: string } }, key: string): Promise<boolean> {
+  const tier = session.user.orgTier ?? "staff";
+  // 셀프 체크인 켜짐은 DB 를 읽어야 해서 그 사건일 때만 본다. 손님 AI 넘김은 화면처럼 아직 끔.
+  const selfCheckin = eventSource(key) === "self_checkin" ? await selfCheckinEnabled(session.organization.id) : false;
+  const flags = { features: session.enabledFeatures ?? [], selfCheckin, guestAi: false };
+  return personalEventEntries(tier, flags).some((e) => e.key === key);
+}
+
 export async function saveNotificationPreferenceForSession(
   rawSession: AppSession | null,
   input: {
@@ -100,7 +126,8 @@ export async function saveNotificationPreferenceForSession(
   const gate = notificationMemberGate(rawSession);
   if (!gate.ok) return gate;
   const entry = catalogEntry(input.eventKey);
-  if (!entry) return fail("invalid");
+  if (!entry || !isKnownSettingsEvent(entry.key, "personal")) return fail("invalid");
+  if (!(await inPersonalList(gate.session, entry.key))) return fail("invalid");
   if (input.mode != null && !MODES.includes(input.mode)) return fail("invalid");
   if (input.push != null && typeof input.push !== "boolean")
     return fail("invalid");

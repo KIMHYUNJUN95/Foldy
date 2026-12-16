@@ -93,12 +93,12 @@ describe("개인 설정", () => {
 
   it("잠금 사건은 개인이 끌 수 없다(locked)", async () => {
     state.session = session("admin");
-    const lockedKey = (await import("@/lib/notifications/catalog")).LOCKED_EVENT_KEYS[0]!;
-    expect(await saveNotificationPreference({ eventKey: lockedKey, mode: "off" })).toEqual({ ok: false, errorKey: "locked" });
+    // 셀프 체크인 잠금 사건은 기능 켜짐(DB)이 필요해 단계만으로 보이는 잠금 사건으로 본다.
+    expect(await saveNotificationPreference({ eventKey: "platform_access.requested", mode: "off" })).toEqual({ ok: false, errorKey: "locked" });
   });
 
   it("저장은 세션의 회사 · 본인 줄로만", async () => {
-    state.session = session("staff");
+    state.session = session("admin");
     expect(await saveNotificationPreference({ eventKey: "bug_report.created", mode: "digest", push: false })).toEqual({ ok: true });
     const up = state.calls.find((c) => c.op === "upsert")!;
     expect(up.table).toBe("notification_preferences");
@@ -172,7 +172,7 @@ describe("회사 설정 — automation.manage 만", () => {
 
 describe("M2 — 보낸 칸만 바꾼다(안 보낸 칸을 null 로 덮지 않음)", () => {
   it("개인 설정: push 만 보내면 mode 칸이 없다 · 명시한 null 은 지운다", async () => {
-    state.session = session("staff");
+    state.session = session("admin");
     expect(await saveNotificationPreference({ eventKey: "bug_report.created", push: true })).toEqual({ ok: true });
     const up = state.calls.find((c) => c.op === "upsert")!.payload as Record<string, unknown>;
     expect(up.push).toBe(true);

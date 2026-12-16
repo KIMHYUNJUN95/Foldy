@@ -93,7 +93,7 @@ describe("큰 선택 — 알림 받는 방식", () => {
 
 describe("개인 사건별 — 회사 잠금이 카탈로그보다 먼저", () => {
   it("회사가 잠근 사건은 끌 수 없다(locked)", async () => {
-    state.session = session("staff");
+    state.session = session("admin");
     state.results["notification_org_settings:select"] = { data: { locked: true }, error: null };
     expect(await saveNotificationPreference({ eventKey: "bug_report.created", mode: "off" })).toEqual({ ok: false, errorKey: "locked" });
     expect(upserts()).toEqual([]);

@@ -128,7 +128,7 @@ describe("설정 core — 쿠키 없이 세션 객체만", () => {
 
   it("회사가 잠근 알림은 개인이 끌 수 없다(locked)", async () => {
     state.results["notification_org_settings:select"] = { data: { locked: true }, error: null };
-    expect(await saveNotificationPreferenceForSession(session("staff"), { eventKey: "bug_report.created", mode: "off" })).toEqual({ ok: false, errorKey: "locked" });
+    expect(await saveNotificationPreferenceForSession(session("admin"), { eventKey: "bug_report.created", mode: "off" })).toEqual({ ok: false, errorKey: "locked" });
     expect(state.calls.some((c) => c.op === "upsert")).toBe(false);
   });
 

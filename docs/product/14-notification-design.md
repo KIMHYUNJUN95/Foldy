@@ -549,7 +549,7 @@ Engine path, migration `202701030101_notif_bundle2.sql`. Plan `docs/planning/24`
 Not wired yet: hold · release hold (paired with 5-second undo) and rooms that disappear because a booking moved room / date. Attendance abnormal / missing clock-out next day reach `attendance.manage` and, since 2026-12-16, the worker themself (self wording).
 
 
-## Bundle 4-b — check-out · late · new-booking filter · retention (2026-12-16, 커밋 전 · 운영 미적용, migration `202701100101_notif_bundle4b.sql`)
+## Bundle 4-b — check-out · late · new-booking filter · retention (2026-12-16, 커밋 `80596f48` · 운영 적용 2026-12-16, migration `202701100101_notif_bundle4b.sql`)
 
 Plan `docs/planning/24` 기록 · catalog rows `24a` §3-3.
 

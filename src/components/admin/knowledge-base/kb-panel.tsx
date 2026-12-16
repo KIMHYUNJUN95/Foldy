@@ -702,8 +702,8 @@ const KB_ROW_LEAVE_MS = 260;
 type CodeEdit = { key: string; roomId: string | null; kind: AccessCodeKind; label: string };
 
 /**
- * 방 비밀번호 줄(결정 11) — 있음/없음 + 끝 2자리만. 어드민(`canManage`)만 보기 · 넣기/바꾸기 · 지우기 · 「확인 필요」 방 고르기.
- * 「보기」 값은 상태에 잠깐만(10초), 넣은 값은 저장 뒤 입력칸을 비워 다시 보이지 않는다. 매니저 · 지원 보기는 읽기만.
+ * 방 비밀번호 줄(결정 11) — 있음/없음 + 끝 2자리만. 관리 권한(`canManage` — manage 또는 property_info.edit, 매니저 포함)만 보기 · 넣기/바꾸기 · 지우기 · 「확인 필요」 방 고르기.
+ * 「보기」 값은 상태에 잠깐만(10초), 넣은 값은 저장 뒤 입력칸을 비워 다시 보이지 않는다. 지원 보기는 읽기만.
  */
 function RoomCodes({
   topicKey,

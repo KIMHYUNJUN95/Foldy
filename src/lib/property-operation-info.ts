@@ -17,7 +17,7 @@ import type { Database, Json } from "@/types/database";
 // 규칙(합치기 · 검사 · 오류 나누기)은 `property-operation-info-rules.ts` — 여기는 DB 읽기 · 쓰기만.
 
 const SELECT_COLUMNS =
-  "canonical_name, address_ko, address_ja, address_en, shared_access, room_access, note, updated_at";
+  "canonical_name, address_ko, address_ja, address_en, shared_access, note, updated_at";
 
 function untyped(client: SupabaseClient<Database>): SupabaseClient {
   return client as unknown as SupabaseClient;
@@ -111,7 +111,6 @@ export async function savePropertyOperationInfo(input: {
   const service = untyped(getSupabaseServiceClient());
   const values = {
     ...checked.value,
-    room_access: checked.value.room_access as unknown as Json,
     shared_access: checked.value.shared_access as unknown as Json,
   };
 

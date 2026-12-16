@@ -50,6 +50,7 @@ import { savePropertyOperationInfo } from "@/lib/property-operation-info";
 import type { AppSession } from "@/lib/session";
 import { propertyMapMetaBase } from "@/lib/property-map-links";
 import { TEST_BUILDING_RECORDS } from "./fixtures/building-catalog";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 
 const ORG = "00000000-0000-4000-8000-000000000900";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000901";
@@ -323,7 +324,6 @@ describe("출입 코드 저장 ↔ 손님용 정보 저장 — 어느 쪽이 먼
   const staffInput = {
     address: base.address,
     note: "현관 왼쪽",
-    roomAccess: base.roomAccess ?? [],
     sharedAccess: base.sharedAccess.map((access, index) => (index === 0 ? { ...access, code: "123456" } : access)),
   };
   const session = { organization: { id: ORG } } as unknown as AppSession;
@@ -462,9 +462,26 @@ describe("답장 칸 넣기 목록", () => {
   });
 
   it("출입 코드는 manage 또는 property_info.edit 가 있는 사람만(임시 — 47 §6-3 · Q9)", async () => {
-    // 출입 번호는 회사 데이터(property_operation_infos)에서만 — 코드 기본값 없음(0-D ②). 가짜 값.
-    const opInfo = { organization_id: ORG, canonical_name: "가부키초", address_ko: "", address_ja: "", address_en: "", note: "", updated_at: null, shared_access: [], room_access: [{ roomLabel: "202", code: "9090*" }], guest_info: {}, guest_info_updated_at: null };
-    const tables = () => ({ guest_conversations: [conversation("가부키초", "202")], property_operation_infos: [opInfo], guest_message_saved_replies: [] });
+    // 방 출입 번호는 저장소(access_codes · Vault)에서만 — 옛 room_access 칸은 비었다(51a §10-9). 가짜 값.
+    const buildingId = (await getOrgBuildingCatalog(ORG)).byCanonical.get("가부키초")!.id;
+    const opInfo = { organization_id: ORG, canonical_name: "가부키초", address_ko: "", address_ja: "", address_en: "", note: "", updated_at: null, shared_access: [], room_access: [], guest_info: {}, guest_info_updated_at: null };
+    const reveals: Array<Record<string, unknown>> = [];
+    const tables = () => ({
+      guest_conversations: [conversation("가부키초", "202")],
+      property_operation_infos: [opInfo],
+      guest_message_saved_replies: [],
+      access_codes: [{ id: "code-202", organization_id: ORG, audience: "guest", building_id: buildingId, room_id: "room-202", kind: "entry", last2: "0*", needs_review: false, source_label: null, updated_at: null }],
+      properties: [{ id: "prop-1", organization_id: ORG, building_id: buildingId }],
+      rooms: [{ id: "room-202", organization_id: ORG, property_id: "prop-1", name: "202", room_label: "가부키초 202" }],
+    });
+    const fakeDb = (rows: Tables) =>
+      createFakeSupabase(rows, {
+        ...RPC,
+        reveal_access_codes: (args: Record<string, unknown>) => {
+          reveals.push(args);
+          return { data: (args.p_code_ids as string[]).map((id) => ({ code_id: id, secret: "9090*" })), error: null };
+        },
+      });
     state.session = as(["guest_messages.view", "guest_messages.reply"]);
     state.db = fakeDb(tables()).client;
     const plain = await getComposerInserts(CONV);
@@ -479,6 +496,32 @@ describe("답장 칸 넣기 목록", () => {
     state.db = fakeDb(tables()).client;
     const manager = await getComposerInserts(CONV);
     expect(manager.ok && (manager.data.building?.staffCodes.length ?? 0) > 0).toBe(true);
+    // 볼 수 있는 두 사람만 꺼냈다 — 이유 staff_conversation, 지금 사용자 · 이 대화로(DB 가 다시 확인 · 기록)
+    expect(reveals.map((call) => [call.p_reason, call.p_actor, call.p_conversation_id, call.p_code_ids])).toEqual([
+      ["staff_conversation", ME, CONV, ["code-202"]],
+      ["staff_conversation", ME, CONV, ["code-202"]],
+    ]);
+  });
+
+  it("저장소를 못 읽어도 넣기 목록은 열린다 — 방 번호만 빠지고 실패는 로그", async () => {
+    state.session = as(["guest_messages.view", "guest_messages.reply", "guest_messages.manage"]);
+    const buildingId = (await getOrgBuildingCatalog(ORG)).byCanonical.get("가부키초")!.id;
+    state.db = createFakeSupabase(
+      {
+        guest_conversations: [conversation("가부키초", "202")],
+        property_operation_infos: [{ organization_id: ORG, canonical_name: "가부키초", address_ko: "", address_ja: "", address_en: "", note: "", updated_at: null, shared_access: [{ labelKey: "doorPassword", code: "4040*" }], room_access: [], guest_info: {}, guest_info_updated_at: null }],
+        guest_message_saved_replies: [],
+        access_codes: [{ id: "code-202", organization_id: ORG, audience: "guest", building_id: buildingId, room_id: "room-202", kind: "entry", last2: "0*", needs_review: false, source_label: null, updated_at: null }],
+        properties: [{ id: "prop-1", organization_id: ORG, building_id: buildingId }],
+        rooms: [{ id: "room-202", organization_id: ORG, property_id: "prop-1", name: "202", room_label: "가부키초 202" }],
+      },
+      { ...RPC, reveal_access_codes: () => ({ data: null, error: { code: "XX000", message: "vault down" } }) },
+    ).client;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await getComposerInserts(CONV);
+    expect(result.ok && result.data.building?.staffCodes.map((code) => code.code)).toEqual(["4040*"]);
+    expect(spy.mock.calls.some((call) => String(call[0]).includes("room codes unavailable"))).toBe(true);
+    spy.mockRestore();
   });
 
   it("답장 권한이 없으면 forbidden", async () => {

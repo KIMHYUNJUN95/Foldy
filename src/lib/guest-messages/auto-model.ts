@@ -303,9 +303,26 @@ export type AutoFillContext = {
   guestInfo: GuestInfo | null;
   /** 공용 출입 코드 줄(「창고: 519」) — 언어별 라벨. 없으면 null. */
   sharedCodes: Localized | null;
-  /** 이 방 출입 코드 값. */
+  /** 이 방 출입 코드 값 — 큐 넣기 직전에 저장소에서 꺼내 채운다(계획 때는 null, `codeRefs` 로 「있음」만 본다). */
   roomCode: string | null;
+  /**
+   * 저장소(access_codes · Vault) 줄 참조 — 값이 아니다(51a §10-9). `rooms` = 방마다 출입 번호 줄(묶음이면 방 전부, 하나라도 없으면 null).
+   * 와이파이 줄이 있으면 건물 정보 칸 값 대신 그 줄을 쓴다.
+   */
+  codeRefs?: AutoCodeRefsInCtx | null;
+  /** 저장소에서 꺼낸 와이파이 값(큐 넣기 직전에만). */
+  storedWifiName?: string | null;
+  storedWifiPassword?: string | null;
 };
+
+export type AutoCodeRefsInCtx = {
+  rooms: Array<{ label: string | null; id: string }> | null;
+  wifiName: string | null;
+  wifiPassword: string | null;
+};
+
+/** 계획 · 미리 보기: 저장소 값은 꺼내지 않고 「있음」이면 가린 자리 표시로 본다. 큐 넣기는 꺼낸 값으로 다시 채운다. */
+export type AutoFillMode = { storedPresenceOnly?: boolean };
 
 const VARIABLE_RE = /\{([a-z_]+)\}/g;
 
@@ -324,8 +341,14 @@ function localizedValue(value: Localized | null | undefined, lang: GuestLang): s
   return pickLocalized(value, lang)?.text ?? null;
 }
 
-export function autoVariableValue(name: AutoVariable, ctx: AutoFillContext, lang: GuestLang): string | null {
+function storedOr(id: string | null | undefined, value: string | null | undefined, mode: AutoFillMode, fallback: string | null): string | null {
+  if (!id) return fallback;
+  return value?.trim() || (mode.storedPresenceOnly ? MASKED_CODE : null);
+}
+
+export function autoVariableValue(name: AutoVariable, ctx: AutoFillContext, lang: GuestLang, mode: AutoFillMode = {}): string | null {
   const info = ctx.guestInfo;
+  const refs = ctx.codeRefs ?? null;
   switch (name) {
     case "guest_name":
       return ctx.guestName?.trim() || null;
@@ -346,9 +369,9 @@ export function autoVariableValue(name: AutoVariable, ctx: AutoFillContext, lang
     case "checkout_time":
       return info ? localizedValue(info.checkOut, lang) : null;
     case "wifi_name":
-      return info?.wifiName.trim() || null;
+      return storedOr(refs?.wifiName, ctx.storedWifiName, mode, info?.wifiName.trim() || null);
     case "wifi_password":
-      return info?.wifiPassword.trim() || null;
+      return storedOr(refs?.wifiPassword, ctx.storedWifiPassword, mode, info?.wifiPassword.trim() || null);
     case "directions":
       return info ? localizedValue(info.directions, lang) : null;
     case "luggage":
@@ -362,16 +385,21 @@ export function autoVariableValue(name: AutoVariable, ctx: AutoFillContext, lang
     case "entry_code_shared":
       return localizedValue(ctx.sharedCodes, lang);
     case "entry_code_room":
-      return ctx.roomCode?.trim() || null;
+      return ctx.roomCode?.trim() || (mode.storedPresenceOnly && refs?.rooms?.length ? MASKED_CODE : null);
   }
 }
 
 /** 변수 채우기 — 값이 없는 변수는 그대로 두고 `missing` 에 남긴다(자동 안내는 하나라도 비면 보내지 않는다). */
-export function fillAutoVariables(body: string, ctx: AutoFillContext, lang: GuestLang): { text: string; missing: AutoVariable[] } {
+export function fillAutoVariables(
+  body: string,
+  ctx: AutoFillContext,
+  lang: GuestLang,
+  mode: AutoFillMode = {},
+): { text: string; missing: AutoVariable[] } {
   const missing: AutoVariable[] = [];
   const text = body.replace(VARIABLE_RE, (token, name: string) => {
     if (!(AUTO_VARIABLES as readonly string[]).includes(name)) return token;
-    const value = autoVariableValue(name as AutoVariable, ctx, lang);
+    const value = autoVariableValue(name as AutoVariable, ctx, lang, mode);
     if (value === null) {
       if (!missing.includes(name as AutoVariable)) missing.push(name as AutoVariable);
       return token;
@@ -387,11 +415,16 @@ export type AutoMessageBuild =
   | { ok: false; reason: "empty_variable"; lang: GuestLang; missing: AutoVariable[]; text: string };
 
 /** 손님 언어의 본문(없으면 영어) → 채운 글. */
-export function buildAutoMessage(bodies: Localized, guestLanguage: string | null, ctx: AutoFillContext): AutoMessageBuild {
+export function buildAutoMessage(
+  bodies: Localized,
+  guestLanguage: string | null,
+  ctx: AutoFillContext,
+  mode: AutoFillMode = {},
+): AutoMessageBuild {
   const wanted = autoLangFor(guestLanguage);
   const picked = pickLocalized(bodies, wanted);
   if (!picked) return { ok: false, reason: "no_body", lang: wanted };
-  const filled = fillAutoVariables(picked.text, ctx, picked.lang);
+  const filled = fillAutoVariables(picked.text, ctx, picked.lang, mode);
   if (filled.missing.length > 0) return { ok: false, reason: "empty_variable", lang: picked.lang, missing: filled.missing, text: filled.text };
   return { ok: true, text: filled.text, lang: picked.lang };
 }
@@ -464,7 +497,8 @@ export function planAutoRun(args: {
   const refusal = replyBlockReason(booking.channel);
   if (refusal) return { status: "skipped", scheduledAt, skipReason: refusal, missingVariables: [] };
 
-  const built = buildAutoMessage(rule.bodies, booking.guestLanguage, args.ctx);
+  // 계획은 저장소 값을 꺼내지 않는다 — 줄이 있으면 「있음」. 실제 값은 큐 넣기 직전에(`ai_fill` 기록).
+  const built = buildAutoMessage(rule.bodies, booking.guestLanguage, args.ctx, { storedPresenceOnly: true });
   if (!built.ok) {
     return built.reason === "no_body"
       ? { status: "skipped", scheduledAt, skipReason: "no_body", missingVariables: [] }

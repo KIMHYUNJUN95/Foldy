@@ -102,14 +102,14 @@ export async function loadKbUsage(
   return new Map(((data ?? []) as Array<{ item_id: string; uses: number }>).map((row) => [row.item_id, Number(row.uses) || 0]));
 }
 
-/** 회사 비밀 값 전부(모든 건물의 와이파이 이름 · 비밀번호 / 공용 · 방 출입 번호). */
+/** 건물 칸의 비밀 값(모든 건물의 와이파이 이름 · 비밀번호 / 공용 출입 번호). 방 번호는 저장소 안에서 가린다(51a §10-9). */
 export async function loadKbSecrets(service: Service, organizationId: string): Promise<KbSecretValues> {
   const buildings = await loadBuildingGuestInfos(service, organizationId);
   const wifi: string[] = [];
   const entry: string[] = [];
   for (const building of buildings) {
     for (const value of [building.guestInfo.wifiName, building.guestInfo.wifiPassword]) if (value.trim()) wifi.push(value);
-    for (const access of [...building.sharedAccess, ...building.roomAccess]) if (access.code.trim()) entry.push(access.code);
+    for (const access of building.sharedAccess) if (access.code.trim()) entry.push(access.code);
   }
   return { wifi, entry };
 }

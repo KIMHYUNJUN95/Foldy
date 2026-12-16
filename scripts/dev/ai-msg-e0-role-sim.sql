@@ -269,7 +269,7 @@ declare
 begin
   set local role service_role;
   begin
-    perform public.write_access_code(pg_temp.v('orgA'), pg_temp.v('buildingA'), pg_temp.v('roomA'), 'entry', 'SIMVAL-0000', pg_temp.v('managerA'));
+    perform public.write_access_code(pg_temp.v('orgA'), pg_temp.v('buildingA'), pg_temp.v('roomA'), 'entry', 'SIMVAL-0000', pg_temp.v('staffA'));
     outcome := 'allowed';
   exception when insufficient_privilege then outcome := 'forbidden';
   end;
@@ -285,7 +285,7 @@ begin
   end;
   reset role;
   insert into results (name, ok, seen) values
-    ('번호 쓰기: 매니저(manage 없음) 거절 · 다른 건물 방 거절 · B 회사로 A 건물 거절', outcome = 'forbidden/invalid/denied', outcome);
+    ('번호 쓰기: 직원(edit 없음) 거절 · 다른 건물 방 거절 · B 회사로 A 건물 거절(2026-12-16 E0g 부터 매니저는 edit 로 허용 — e0g sim)', outcome = 'forbidden/invalid/denied', outcome);
 end
 $$;
 
@@ -323,13 +323,13 @@ end
 $$;
 insert into results (name, ok, seen)
 select '번호 권한: anon · authenticated 실행 권한 없음(쓰기 · 보기 · 가리기)',
-  not has_function_privilege('anon', 'public.reveal_access_codes(uuid, uuid[], text, uuid, uuid)', 'execute')
-  and not has_function_privilege('authenticated', 'public.reveal_access_codes(uuid, uuid[], text, uuid, uuid)', 'execute')
+  not has_function_privilege('anon', 'public.reveal_access_codes(uuid, uuid[], text, uuid, uuid, uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.reveal_access_codes(uuid, uuid[], text, uuid, uuid, uuid)', 'execute')
   and not has_function_privilege('authenticated', 'public.write_access_code(uuid, uuid, uuid, text, text, uuid)', 'execute')
   and not has_function_privilege('authenticated', 'public.mask_access_codes(uuid, text[])', 'execute'), '';
 
 select pg_temp.as_server();
--- 보기: 어드민 「보기」 = 값 + 기록 한 줄 / 매니저 = 거절 · 기록 없음 / 다른 회사 id = 0줄 · 기록 없음 / 서버 채우기 = 기록(ai_fill).
+-- 보기: 어드민 「보기」 = 값 + 기록 한 줄 / 매니저(edit) = 허용 · 직원 = 거절 · 기록 없음 / 다른 회사 id = 0줄 · 기록 없음 / 서버 채우기 = 기록(ai_fill).
 set local role service_role;
 create temp table rv as
 select 'admin' as q, r.* from public.reveal_access_codes(pg_temp.v('orgA'), array[pg_temp.ac('room_entry')], 'staff_view', pg_temp.v('adminA')) r
@@ -365,9 +365,15 @@ begin
     outcome := 'allowed';
   exception when insufficient_privilege then outcome := 'forbidden';
   end;
+  begin
+    perform * from public.reveal_access_codes(pg_temp.v('orgA'), array[pg_temp.ac('room_entry')], 'staff_view', pg_temp.v('staffA'));
+    outcome := outcome || '/allowed';
+  exception when insufficient_privilege then outcome := outcome || '/forbidden';
+  end;
   reset role;
+  -- 2026-12-16 E0g: 매니저(property_info.edit)는 「보기」 허용(기록 한 줄), edit 없는 직원은 거절 · 기록 없음.
   insert into results (name, ok, seen) values
-    ('보기: 매니저 「보기」 거절 · 기록도 안 남음', outcome = 'forbidden' and (select count(*) from public.access_code_reveals) = before, outcome);
+    ('보기: 매니저(edit) 허용 · 직원(edit 없음) 거절 · 기록은 매니저 한 줄만', outcome = 'allowed/forbidden' and (select count(*) from public.access_code_reveals) = before + 1, outcome);
 end
 $$;
 

@@ -43,7 +43,7 @@
 | 청소 | `supabase/migrations/202605210001_cleaning_sessions.sql:3` | 방 × 날짜 청소 횟수 → 「청소 N회 × 단가」 | **단가 칸이 없다**. 방을 글자로 가리킨다 |
 | 리넨 | `supabase/migrations/202606100002_linen_returns.sql:15` | 리넨 수량 | 단가 없다 |
 | 숙소 · 방 | `properties`(`src/types/database.ts:6604`) · `rooms`(`:7293`) | 집주인 → 숙소 연결 자리 | `buildings` 표는 0-D에서 생긴다(문서 17 §1-1) |
-| 출입 번호 | `property_operation_infos.room_access` · `shared_access` (`src/types/database.ts:6657`) | 집주인 화면에는 **절대 안 보인다** | — |
+| 출입 번호 | 방 번호 = `access_codes` + Vault(옛 `room_access` 는 늘 `[]` — 51a §10-9a) · 건물 공용 = `property_operation_infos.shared_access` | 집주인 화면에는 **절대 안 보인다** | — |
 | 감사 기록 | `supabase/migrations/202605090001_initial_foundation.sql:76` (`audit_logs`) | 정산서 고친 기록은 따로 둔다(§5-5) | — |
 
 **정리:** 매출 쪽 숫자는 거의 다 있다. **비용 쪽 숫자(청소 단가 · 비품 값 · 수리비)는 하나도 없다.** 그래서 MVP는 계약에 「단가」를 두고, 나머지는 사람이 넣는 「비용 줄」로 받는다(§3-3).

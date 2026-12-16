@@ -46,7 +46,6 @@ vi.mock("@/lib/guest-messages/guest-info-server", async (importOriginal) => {
           guestInfo: {},
           guestInfoUpdatedAt: null,
           sharedAccess: [{ code: "482915", labelKey: "doorPassword" }],
-          roomAccess: [{ roomLabel: "101", code: "7731" }],
           hasNote: false,
         },
       ];
@@ -125,7 +124,7 @@ beforeEach(() => {
   currentTables = tables;
   state.db = createFakeSupabase(tables, {
     mask_access_codes: (args) => ({
-      data: (args.p_texts as string[]).map((text) => (args.p_organization_id === ORG ? text.split(STORED_VALUE).join("{entry_code_room}") : text)),
+      data: (args.p_texts as string[]).map((text) => (args.p_organization_id === ORG ? [STORED_VALUE, ROOM_101_STORED].reduce((out, value) => out.split(value).join("{entry_code_room}"), text) : text)),
       error: null,
     }),
   }).client;
@@ -139,6 +138,8 @@ async function load() {
 
 /** 방별 비밀번호 저장소(Vault) 값 흉내 — 시험용 가짜 값. */
 const STORED_VALUE = "sunflowerkey";
+/** 101호 손님용 번호 — 옛 room_access 칸이 아니라 저장소에만 있다(51a §10-9). */
+const ROOM_101_STORED = "7731";
 
 describe("loadReservationMessages — 출입 코드 가림", () => {
   it("코드를 못 보면 우리 쪽 글의 저장소 값도 DB 가리기로 바뀐다(51a §10-9)", async () => {
@@ -203,7 +204,6 @@ describe("maskHostLines(메시지함 목록) — 같은 판정", () => {
     guestInfo: {},
     guestInfoUpdatedAt: null,
     sharedAccess: [{ code: "482915", labelKey: "doorPassword" }],
-    roomAccess: [{ roomLabel: "101", code: "7731" }],
     hasNote: false,
   } as never;
   const run = (propertyName: string) => {

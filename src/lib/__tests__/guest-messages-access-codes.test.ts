@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { accessCodesReducer, canSeeStaffCodes, conversationAccessCodes, pickRoomAccess, pickSingleRoomAccess, sameRoom, type AccessCodesView } from "@/lib/guest-messages/access-codes";
-import type { PropertyAccessInfo, PropertyRoomCode } from "@/lib/property-map-links";
+import type { PropertyAccessInfo } from "@/lib/property-map-links";
 
 /**
  * 대화 「출입 번호」 규칙 한 곳 — 방 맞추기 · 볼 사람 · 이 대화 번호 목록. docs/product/47 §6-3 · Q9
@@ -80,10 +80,6 @@ describe("pickRoomAccess — 정확히 같은 라벨 먼저 · 손님용은 하�
     expect(pickSingleRoomAccess("201_2", [item("201", "1"), item("201", "2")])).toBeNull();
     expect(pickSingleRoomAccess("301", [item("201", "1")])).toBeNull();
   });
-  it("직원용 목록: 202 와 K202 가 같이 있어도 K202 대화엔 K202 것만", () => {
-    const rooms = [item("202", "1111"), item("K202", "2222")];
-    expect(conversationAccessCodes({ sharedAccess: [], roomAccess: rooms }, "K202", { shared: () => "", room: (l) => l }).map((c) => c.code)).toEqual(["2222"]);
-  });
 });
 
 describe("canSeeStaffCodes — manage 또는 property_info.edit 만(Q9)", () => {
@@ -98,59 +94,32 @@ describe("canSeeStaffCodes — manage 또는 property_info.edit 만(Q9)", () => 
   });
 });
 
-describe("conversationAccessCodes — 공용 번호 + 이 방 번호", () => {
+describe("conversationAccessCodes — 공용 번호 + 저장소에서 꺼낸 이 방 번호", () => {
   const shared: PropertyAccessInfo[] = [
     { labelKey: "doorPassword", code: "000000" },
     { labelKey: "keyBox", code: "   " },
     { labelKey: "storagePassword", code: "111111", prefixKey: "floor1" },
-  ];
-  const rooms: PropertyRoomCode[] = [
-    { roomLabel: "201", code: "222222" },
-    { roomLabel: "202", code: "333333" },
-    { roomLabel: "203", code: "" },
   ];
   const labels = {
     shared: (access: PropertyAccessInfo) => `S:${access.labelKey}${access.prefixKey ? `@${access.prefixKey}` : ""}`,
     room: (roomLabel: string) => `R:${roomLabel}`,
   };
 
-  it("빈 번호는 빼고, 다른 방 번호는 넣지 않는다 — 공용 먼저 · 방은 뒤", () => {
-    expect(conversationAccessCodes({ sharedAccess: shared, roomAccess: rooms }, "아라키초A 201", labels)).toEqual([
+  it("빈 번호는 빼고 — 공용 먼저 · 방은 뒤", () => {
+    expect(conversationAccessCodes({ sharedAccess: shared }, [{ roomLabel: "201", code: "222222" }], labels)).toEqual([
       { kind: "shared", label: "S:doorPassword", code: "000000" },
       { kind: "shared", label: "S:storagePassword@floor1", code: "111111" },
       { kind: "room", label: "R:201", code: "222222" },
     ]);
   });
 
-  it.each([["201_2"], ["201_2_2"], ["아라키초A 201_2"]])("변형 라벨 %s 도 201 방 번호가 나온다", (room) => {
-    expect(conversationAccessCodes({ sharedAccess: [], roomAccess: rooms }, room, labels)).toEqual([
-      { kind: "room", label: "R:201", code: "222222" },
-    ]);
+  it("방 번호가 없으면 공용 번호만, 빈 방 번호는 빠진다", () => {
+    expect(conversationAccessCodes({ sharedAccess: shared }, [], labels).map((c) => c.kind)).toEqual(["shared", "shared"]);
+    expect(conversationAccessCodes({ sharedAccess: [] }, [{ roomLabel: "203", code: " " }], labels)).toEqual([]);
   });
 
-  it("K202 → 202 · 2 → 2f 방 번호가 나온다", () => {
-    expect(conversationAccessCodes({ sharedAccess: [], roomAccess: rooms }, "K202", labels)).toEqual([
-      { kind: "room", label: "R:202", code: "333333" },
-    ]);
-    const floors: PropertyRoomCode[] = [
-      { roomLabel: "2f", code: "4444" },
-      { roomLabel: "3f", code: "5555" },
-    ];
-    expect(conversationAccessCodes({ sharedAccess: [], roomAccess: floors }, "2", labels)).toEqual([
-      { kind: "room", label: "R:2f", code: "4444" },
-    ]);
-  });
-
-  it("방 라벨이 없으면 공용 번호만", () => {
-    expect(conversationAccessCodes({ sharedAccess: shared, roomAccess: rooms }, null, labels).map((c) => c.kind)).toEqual(["shared", "shared"]);
-  });
-
-  it("맞는 방이 있어도 번호가 비었으면 빠진다", () => {
-    expect(conversationAccessCodes({ sharedAccess: [], roomAccess: rooms }, "203", labels)).toEqual([]);
-  });
-
-  it("건물을 모르면 빈 목록", () => {
-    expect(conversationAccessCodes(null, "201", labels)).toEqual([]);
+  it("건물을 모르면 방 번호가 있어도 빈 목록", () => {
+    expect(conversationAccessCodes(null, [{ roomLabel: "201", code: "222222" }], labels)).toEqual([]);
   });
 });
 

@@ -8,6 +8,8 @@
  * - 「번호 보기」를 누를 때만 부른다 — 화면 처음 데이터에는 번호가 없다(볼 수 있는지 참/거짓만).
  * - 조직 id 는 세션에서. 대화는 이 조직 것만 읽고(`loadConversationRow`), 건물 번호도 이 조직 줄만.
  * - 라벨은 보는 사람 언어. 실패 로그 · 결과에 번호 값을 넣지 않는다.
+ * - 방 번호는 저장소(Vault)에서 이 대화 방 것만 꺼낸다(이유 `staff_conversation` — DB 가 권한 · 대화 방을 다시 보고 기록, 51a §10-9).
+ *   지원 보기는 꺼내지 않는다. 못 꺼내면 공용 번호만 보이고 실패는 로그로 남긴다.
  */
 
 import {
@@ -24,6 +26,7 @@ import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { conversationRoomCodes } from "@/lib/ai/access-codes-server";
 
 
 export async function getConversationAccessCodes(conversationId: string): Promise<ConversationAccessCodesResult> {
@@ -40,10 +43,15 @@ export async function getConversationAccessCodes(conversationId: string): Promis
     if (!conversation) return { ok: false, errorKey: "not_found" };
     const building = await loadBuildingGuestInfo(db, organizationId, conversation.property_name);
     const dict = getDictionary(session.user.preferredLanguage);
-    const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
+    const [buildingNames, roomCodes] = await Promise.all([
+      getSessionBuildingNames(session, session.user.preferredLanguage),
+      building && !session.supportMode
+        ? conversationRoomCodes(db, organizationId, session.user.id, conversation, building.canonicalName)
+        : Promise.resolve([]),
+    ]);
     return {
       ok: true,
-      codes: conversationAccessCodes(building, conversation.room_label, {
+      codes: conversationAccessCodes(building, roomCodes, {
         shared: (access) => accessLabel(access, dict.mobile),
         room: (roomLabel) => dict.guestMessages.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, buildingNames)),
       }),

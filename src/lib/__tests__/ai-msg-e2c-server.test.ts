@@ -61,6 +61,13 @@ function chunk(org: string, id: string, similarity: number, page: number | null 
   return { id, organization_id: org, source_id: `src-${id}`, title: "Parking guide", body: "Body", page, content_hash: `h-${id}`, similarity };
 }
 
+/** 가짜 저장소 가리기 — 진짜는 DB 안(mask_access_codes). 시험용 방 번호 7390 만 가린다. */
+let maskFails = false;
+const maskAccessCodes = (args: Record<string, unknown>) =>
+  maskFails
+    ? { data: null, error: { code: "vault_down" } }
+    : { data: (args.p_texts as string[]).map((text) => text.replace(/7390/g, "{entry_code_room}")), error: null };
+
 function setup(opts: { autoSend?: boolean; kb?: boolean } = {}) {
   service = createFakeSupabase(
     {
@@ -79,7 +86,7 @@ function setup(opts: { autoSend?: boolean; kb?: boolean } = {}) {
       knowledge_source_chunks: [chunk(ORG_A, "c-hi", 0.82), chunk(ORG_A, "c-lo", 0.3), chunk(ORG_B, "c-b", 0.99)],
       ai_runs: [],
     },
-    { ai_kb_search: kbSearch, ai_reference_search: referenceSearch },
+    { ai_kb_search: kbSearch, ai_reference_search: referenceSearch, mask_access_codes: maskAccessCodes },
   );
 }
 
@@ -102,6 +109,7 @@ const model = { confident: true, checks: [], body: "No parking on site." };
 beforeEach(() => {
   vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
   capReached = false;
+  maskFails = false;
   compareCalls = [];
   embedTexts.mockClear();
   openOrMergeHandoff.mockClear();
@@ -157,6 +165,24 @@ describe("E2-c 서버 판정 — 자료 검색 · 기록", () => {
     expect(run?.reference_chunk_ids).toEqual(["c-hi"]);
     expect(run?.decision_reasons).toEqual(["reference_conflict"]);
     expect((run?.kb_evidence as unknown[]).length).toBe(2);
+  });
+
+  it("저장소 방 번호는 질문 임베딩(Voyage) 전에 가린다 — 가리기 실패면 자료 검색 없음", async () => {
+    setup();
+    await runAiDecision(service.client as never, {
+      organizationId: ORG_A, conversationId: CONV_A, guestText: "Door code 7390 does not work, parking?", topicKey: null, model, now: NOW, openHandoff: false,
+    });
+    expect(JSON.stringify(embedTexts.mock.calls[0][0])).not.toContain("7390");
+    embedTexts.mockClear();
+    maskFails = true;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await runAiDecision(service.client as never, {
+      organizationId: ORG_A, conversationId: CONV_A, guestText: "Door code 7390?", topicKey: null, model, now: NOW, openHandoff: false,
+    });
+    expect(embedTexts).not.toHaveBeenCalled();
+    expect(result.references).toEqual([]);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("7390");
+    logged.mockRestore();
   });
 
   it("회사 AI 한도를 다 쓰면 질문 임베딩 · 자료 검색을 하지 않는다", async () => {

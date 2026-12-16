@@ -86,19 +86,20 @@ export function canDoKbImportAction(action: KbImportAction, capabilities: readon
 
 /**
  * 방별 손님용 비밀번호(결정 11, 51a §10-9): 상태(있음/없음 · 끝 2자리) 읽기 = 보기 권한(지원 보기도 — 끝 2자리는 빼고),
- * 저장 · 바꾸기 · 방 고르기 · 지우기 · 값 보기 = 관리(어드민). DB 함수도 관리 권한을 다시 본다.
+ * 저장 · 바꾸기 · 방 고르기 · 지우기 · 값 보기 = 보기 권한 + 관리 묶음 중 하나(`guest_messages.manage` 또는 `property_info.edit` —
+ * 매니저도 예전 캘린더처럼 고친다, 2026-12-16 사용자 결정). DB 함수(`write_access_code` · `reveal_access_codes` staff_view)도 같은 규칙으로 다시 본다.
  */
 export const ACCESS_CODE_ACTION_CAPABILITY = {
-  read: "guest_messages.view",
-  manage: "guest_messages.manage",
+  read: ["guest_messages.view"],
+  manage: ["guest_messages.manage", "property_info.edit"],
 } as const;
 
 export type AccessCodeAction = keyof typeof ACCESS_CODE_ACTION_CAPABILITY;
 
 export function canDoAccessCodeAction(action: AccessCodeAction, capabilities: readonly string[], supportMode: unknown): boolean {
   if (action !== "read" && supportMode) return false;
-  if (!capabilities.includes(ACCESS_CODE_ACTION_CAPABILITY.read)) return false;
-  return capabilities.includes(ACCESS_CODE_ACTION_CAPABILITY[action]);
+  if (!capabilities.includes("guest_messages.view")) return false;
+  return ACCESS_CODE_ACTION_CAPABILITY[action].some((key) => capabilities.includes(key));
 }
 
 /** 기한 없이 끈 대화의 `ai_paused_until` 값. 다시 켜면 null(회사 설정을 따름). */

@@ -3,6 +3,7 @@
  * 권한은 부르는 쪽이 먼저 본다(규칙: `guest_messages.manage`, 멈추기: manage 또는 view + reply, 보기: view).
  */
 
+import { loadAutoCodeRefResolver } from "@/lib/ai/access-codes-server";
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -393,9 +394,10 @@ export async function previewAutoRule(
   const booking = toAutoBooking(row, (conversation.data as { guest_language: string | null; channel: string | null } | null) ?? null, autoBuildings);
   if (!booking) return null;
   const building = await loadBuildingGuestInfo(db, organizationId, booking.propertyName);
-  const ctx = autoFillContextFor(booking, building, autoBuildings.names);
+  // 미리 보기는 저장소 값을 꺼내지 않는다 — 방 번호 · 저장소 와이파이는 있으면 「••••」(51a §10-9).
+  const ctx = autoFillContextFor(booking, building, autoBuildings.names, await loadAutoCodeRefResolver(db, organizationId));
   const picked = pickLocalized(args.bodies, args.lang);
   if (!picked) return { text: "", lang: args.lang, missing: [], fellBackToEnglish: false, noBody: true };
-  const filled = fillAutoVariables(picked.text, ctx, picked.lang);
+  const filled = fillAutoVariables(picked.text, ctx, picked.lang, { storedPresenceOnly: true });
   return { text: filled.text, lang: picked.lang, missing: filled.missing, fellBackToEnglish: picked.lang !== args.lang, noBody: false };
 }

@@ -11122,6 +11122,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      access_code_label_key: { Args: { p_label: string }; Returns: string }
       ai_handoff_open_or_merge: {
         Args: {
           p_building_id: string | null
@@ -12341,10 +12342,11 @@ export type Database = {
       reveal_access_codes: {
         Args: {
           p_actor: string | null
+          p_building_id?: string | null
           p_code_ids: string[]
           p_conversation_id?: string | null
           p_organization_id: string
-          p_reason: "staff_view" | "ai_fill"
+          p_reason: "staff_view" | "ai_fill" | "staff_duty" | "staff_calendar" | "staff_conversation"
         }
         Returns: { code_id: string; secret: string }[]
       }

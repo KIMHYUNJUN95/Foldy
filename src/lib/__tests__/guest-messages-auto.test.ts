@@ -223,13 +223,16 @@ describe("자동 안내 — 변수 · 언어", () => {
     expect(autoBookingStatus("cancelled", "confirmed")).toBe("cancelled");
     expect(autoBookingStatus("confirmed", "request")).toBe("request");
     expect(autoBookingStatus("confirmed", "black")).toBe("black");
-    const building = { canonicalName: "아라키초A", guestInfo: emptyGuestInfo(), guestInfoUpdatedAt: null, sharedAccess: [{ labelKey: "storage" as const, code: "519" }], roomAccess: [{ roomLabel: "201", code: "2010*" }], hasNote: false };
-    const filled = autoFillContextFor(toAutoBooking(row, null, AUTO_BUILDINGS)!, building, TEST_BUILDING_NAME_SETS);
+    const building = { canonicalName: "아라키초A", guestInfo: emptyGuestInfo(), guestInfoUpdatedAt: null, sharedAccess: [{ labelKey: "storage" as const, code: "519" }], hasNote: false };
+    const refsOf = (_property: string | null, label: string | null) => ({ entry: label === "201" ? "code-201" : null, wifiName: null, wifiPassword: null });
+    const filled = autoFillContextFor(toAutoBooking(row, null, AUTO_BUILDINGS)!, building, TEST_BUILDING_NAME_SETS, refsOf);
     expect(filled.sharedCodes?.en).toBe("519");
-    expect(filled.roomCode).toBe("2010*");
+    // 방 번호는 값이 아니라 저장소 줄 참조만 — 큐 넣기 직전에 꺼낸다(51a §10-9)
+    expect(filled.roomCode).toBeNull();
+    expect(filled.codeRefs?.rooms).toEqual([{ label: "201", id: "code-201" }]);
     expect(filled.building?.en).toBe("Arakicho A");
-    const dup = autoFillContextFor({ ...toAutoBooking(row, null)!, roomLabel: "201_2" }, { ...building, roomAccess: [{ roomLabel: "201", code: "1*" }, { roomLabel: "201", code: "2*" }] });
-    expect(dup.roomCode).toBeNull();
+    const none = autoFillContextFor({ ...toAutoBooking(row, null)!, roomLabel: "301" }, building, undefined, refsOf);
+    expect(none.codeRefs?.rooms).toBeNull();
   });
 });
 
@@ -507,6 +510,101 @@ describe("자동 안내 — 계획 바퀴 · 큐 넣기", () => {
   });
 });
 
+describe("자동 안내 — 방 번호는 저장소에서(51a §10-9)", () => {
+  const building = () => TEST_BUILDING_CATALOG.byCanonical.get(TEST_BUILDING_RECORDS[0].canonicalName)!;
+  const storeTables = (over: Partial<Tables> = {}) => ({
+    auto_message_rules: [ruleRow({ body_en: "Code {entry_code_room}" })],
+    access_codes: [
+      { id: "code-201", organization_id: ORG, audience: "guest", building_id: building().id, room_id: "room-201", kind: "entry", last2: "0*", needs_review: false, source_label: null, updated_at: null },
+      { id: "code-202", organization_id: ORG, audience: "guest", building_id: building().id, room_id: "room-202", kind: "entry", last2: "0*", needs_review: false, source_label: null, updated_at: null },
+    ],
+    properties: [{ id: "prop-1", organization_id: ORG, building_id: building().id }],
+    rooms: [
+      { id: "room-201", organization_id: ORG, property_id: "prop-1", name: "201", room_label: "아라키초A 201" },
+      { id: "room-202", organization_id: ORG, property_id: "prop-1", name: "202", room_label: "아라키초A 202" },
+    ],
+    ...over,
+  });
+  const revealRpc = (calls: Array<Record<string, unknown>>, fail = false) => ({
+    reveal_access_codes: (args: Record<string, unknown>) => {
+      calls.push(args);
+      if (fail) return { data: null, error: { code: "XX000", message: "vault down" } };
+      const secrets: Record<string, string> = { "code-201": "2010*", "code-202": "2020*" };
+      return { data: (args.p_code_ids as string[]).map((id) => ({ code_id: id, secret: secrets[id] })), error: null };
+    },
+  });
+  const due = new Date("2026-11-19T09:01:00.000Z");
+
+  it("계획은 꺼내지 않고(기록 없음) · 큐 넣기 직전에 그 방 줄 하나만 ai_fill 로 꺼내 채운다", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const fake = createFakeSupabase({ ...makeDb().tables, ...storeTables() } as Tables, { ...ENQUEUE_RPC, ...revealRpc(calls) });
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    expect(fake.tables.auto_message_runs[0]).toMatchObject({ status: "scheduled" });
+    expect(calls).toHaveLength(0);
+    const result = await runAutoMessagePlanner(fake.client as never, ORG, { now: due, enqueue: true });
+    expect(result.enqueued).toBe(1);
+    expect(calls).toEqual([{ p_organization_id: ORG, p_code_ids: ["code-201"], p_reason: "ai_fill", p_actor: null, p_conversation_id: null }]);
+    expect(fake.tables.guest_message_outbox[0]).toMatchObject({ body: "Code 2010*" });
+  });
+
+  it("방 번호를 안 쓰는 본문은 꺼내지 않는다", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const fake = createFakeSupabase({ ...makeDb().tables, ...storeTables({ auto_message_rules: [ruleRow()] }) } as Tables, { ...ENQUEUE_RPC, ...revealRpc(calls) });
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    expect((await runAutoMessagePlanner(fake.client as never, ORG, { now: due, enqueue: true })).enqueued).toBe(1);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("저장소를 못 읽으면 이번엔 넣지 않고 줄은 scheduled 그대로(다음 바퀴에 다시)", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const fake = createFakeSupabase({ ...makeDb().tables, ...storeTables() } as Tables, { ...ENQUEUE_RPC, ...revealRpc(calls, true) });
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    const result = await runAutoMessagePlanner(fake.client as never, ORG, { now: due, enqueue: true });
+    expect(result).toMatchObject({ enqueued: 0, writeErrors: 1 });
+    expect(fake.tables.guest_message_outbox ?? []).toHaveLength(0);
+    expect(fake.tables.auto_message_runs[0].status).toBe("scheduled");
+  });
+
+  it("방 줄이 없는 방(301)은 빈 변수로 skipped — 다른 방 번호를 쓰지 않는다", async () => {
+    const fake = createFakeSupabase({ ...makeDb({ reservations: [reservationRow({ room_label: "301" })] }).tables, ...storeTables() } as Tables, { ...ENQUEUE_RPC, ...revealRpc([]) });
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    expect(fake.tables.auto_message_runs[0]).toMatchObject({ status: "skipped", skip_reason: "empty_variable", missing_variables: ["entry_code_room"] });
+  });
+
+  it("건물 공용 번호 줄이 있어도 방을 못 찾은 예약(301)은 공용 번호로 채우지 않고 skipped", async () => {
+    const withShared = [
+      ...storeTables().access_codes,
+      { id: "code-shared", organization_id: ORG, audience: "guest", building_id: building().id, room_id: null, kind: "entry", last2: "9*", needs_review: false, source_label: null, updated_at: null },
+    ];
+    const fake = createFakeSupabase(
+      { ...makeDb({ reservations: [reservationRow({ room_label: "301" })] }).tables, ...storeTables({ access_codes: withShared }) } as Tables,
+      { ...ENQUEUE_RPC, ...revealRpc([]) },
+    );
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    expect(fake.tables.auto_message_runs[0]).toMatchObject({ status: "skipped", skip_reason: "empty_variable", missing_variables: ["entry_code_room"] });
+  });
+
+  it("방 번호 줄이 없는 건물은 건물 공용 번호로 채운다", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const sharedOnly = [
+      { id: "code-shared", organization_id: ORG, audience: "guest", building_id: building().id, room_id: null, kind: "entry", last2: "9*", needs_review: false, source_label: null, updated_at: null },
+    ];
+    const fake = createFakeSupabase(
+      { ...makeDb({ reservations: [reservationRow({ room_label: "301" })] }).tables, ...storeTables({ access_codes: sharedOnly }) } as Tables,
+      { ...ENQUEUE_RPC, ...revealRpc(calls) },
+    );
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    expect(fake.tables.auto_message_runs[0]).toMatchObject({ status: "scheduled" });
+  });
+
+  it("다른 회사 저장소 줄은 안 본다", async () => {
+    const other = storeTables().access_codes.map((row) => ({ ...row, organization_id: OTHER_ORG }));
+    const fake = createFakeSupabase({ ...makeDb().tables, ...storeTables({ access_codes: other }) } as Tables, { ...ENQUEUE_RPC, ...revealRpc([]) });
+    await runAutoMessagePlanner(fake.client as never, ORG, { now: NOW });
+    expect(fake.tables.auto_message_runs[0]).toMatchObject({ status: "skipped", skip_reason: "empty_variable" });
+  });
+});
+
 describe("자동 안내 — 발송 우선순위", () => {
   const row = (id: string, kind: "reply" | "auto", created: string): OutboxRow => ({
     id,
@@ -745,19 +843,21 @@ describe("자동 안내 리뷰 — 확정 직후 · 트리거 바뀜 · 숫자 �
       { ...base, id: "r-a", bid: "70002", source_reservation_id: "70002::room::202", room_label: "202", master_id: "70001" },
       { ...base, id: "r-m", bid: "70001", source_reservation_id: "70001::room::201", room_label: "201", master_id: null },
     ];
-    const buildingInfo = { canonicalName: "아라키초A", guestInfo: emptyGuestInfo(), guestInfoUpdatedAt: null, sharedAccess: [], roomAccess: [{ roomLabel: "201", code: "2010*" }, { roomLabel: "202", code: "2020*" }], hasNote: false };
-    const loaded = assembleAutoBookings(rows, new Map(), new Map([["아라키초A", buildingInfo]]));
+    const buildingInfo = { canonicalName: "아라키초A", guestInfo: emptyGuestInfo(), guestInfoUpdatedAt: null, sharedAccess: [], hasNote: false };
+    const refsFor = (labels: string[]) => (_property: string | null, label: string | null) => ({ entry: label && labels.includes(label) ? `code-${label}` : null, wifiName: null, wifiPassword: null });
+    const loaded = assembleAutoBookings(rows, new Map(), new Map([["아라키초A", buildingInfo]]), undefined, refsFor(["201", "202"]));
     const master = loaded.get("70001")!;
     const member = loaded.get("70002")!;
     expect(master.booking).toMatchObject({ groupRooms: ["201", "202"], guests: 4 });
     expect(master.ctx.room?.en).toBe("201 / 202");
-    expect(master.ctx.roomCode).toBe("201 2010* / 202 2020*");
+    expect(master.ctx.codeRefs?.rooms).toEqual([{ label: "201", id: "code-201" }, { label: "202", id: "code-202" }]);
     expect(member.booking.groupMember).toBe(true);
     expect(planAutoRun({ rule: rule(), booking: member.booking, existing: null, ctx: member.ctx, now: NOW })).toBeNull();
     expect(planAutoRun({ rule: rule(), booking: member.booking, existing: { id: "x", status: "scheduled", scheduledAt: "2026-11-19T09:00:00.000Z", skipReason: null, missingVariables: [], pausedAt: null }, ctx: member.ctx, now: NOW })).toMatchObject({ status: "cancelled", skipReason: "not_target" });
     // 한 방 코드가 없으면 방 코드 변수는 비어서 막힌다
-    const partial = assembleAutoBookings(rows, new Map(), new Map([["아라키초A", { ...buildingInfo, roomAccess: [{ roomLabel: "201", code: "2010*" }] }]]));
-    expect(partial.get("70001")!.ctx.roomCode).toBeNull();
+    const partial = assembleAutoBookings(rows, new Map(), new Map([["아라키초A", buildingInfo]]), undefined, refsFor(["201"]));
+    expect(partial.get("70001")!.ctx.codeRefs?.rooms).toBeNull();
+    expect(planAutoRun({ rule: rule({ bodies: { ko: "", ja: "", en: "Code {entry_code_room}" } }), booking: partial.get("70001")!.booking, existing: null, ctx: partial.get("70001")!.ctx, now: NOW })).toMatchObject({ status: "skipped", skipReason: "empty_variable", missingVariables: ["entry_code_room"] });
   });
 
   it("묶음의 한 방만 웹훅으로 와도 대표 예약에 묶음 방 전부로 계획한다", async () => {

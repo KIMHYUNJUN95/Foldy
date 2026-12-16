@@ -16,6 +16,9 @@
  * 발송 플래그가 꺼져 있으면 큐에 넣지 않는다 — 꺼진 동안 쌓인 「내일 체크인 안내」가 나중에 한꺼번에 나가지 않게. 보낼 시각에서 6시간이
  * 지나면 past_due 로 건너뛴다(`AUTO_LATE_GRACE_MS`).
  *
+ * 방 출입 번호 · 저장소 와이파이는 저장소(access_codes · Vault)에서만 — 계획은 줄 참조로 「있음」만 보고, 큐 넣기 직전에 `ai_fill` 로 꺼낸다
+ * (방 › 건물 공용 순서, 답장 채우기와 같음 · 51a §10-9). 값이 없으면 빈 변수 → 보내지 않는다.
+ *
  * 본문 · 손님 이름 · 출입 코드는 로그에 남기지 않는다.
  */
 
@@ -42,9 +45,16 @@ import {
   type AutoSkipReason,
   type DesiredAutoRun,
   type ExistingAutoRun,
+  usedAutoVariables,
 } from "@/lib/guest-messages/auto-model";
 import { classifyGuestChannel, resolveOutboundChannel } from "@/lib/guest-messages/beds24-normalize";
-import { accessLabel, pickSingleRoomAccess } from "@/lib/guest-messages/access-codes";
+import { accessLabel } from "@/lib/guest-messages/access-codes";
+import {
+  NO_AUTO_CODE_REFS,
+  loadAutoCodeRefResolver,
+  revealAccessCodes,
+  type AutoCodeRefResolver,
+} from "@/lib/ai/access-codes-server";
 import { GUEST_LANGS, type GuestLang, type Localized } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfos, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import { nightsBetween, normalizeGuestLanguage, toChannelKey } from "@/lib/guest-messages/inbox-model";
@@ -201,28 +211,32 @@ function perLang(make: (lang: GuestLang, dict: Dict) => string): Localized {
 
 /**
  * 예약 하나의 변수 재료. 건물 · 방은 손님 언어마다(사전), 공용 출입 코드는 하나면 코드만 · 여럿이면 「라벨 코드」를 「 / 」로.
+ * 방 출입 번호 · 저장소 와이파이는 값이 아니라 줄 참조(`codeRefs`)만 싣는다 — 큐 넣기 직전에 `ai_fill` 로 꺼낸다(51a §10-9).
  */
 export function autoFillContextFor(
   booking: AutoBooking,
   building: BuildingGuestInfo | null,
   buildingNames: Record<GuestLang, BuildingNames> = EMPTY_AUTO_BUILDINGS.names,
+  refsOf: AutoCodeRefResolver = NO_AUTO_CODE_REFS,
 ): AutoFillContext {
   const sharedCodes = building?.sharedAccess.filter((access) => access.code.trim()) ?? [];
-  const codeFor = (label: string | null) =>
-    pickSingleRoomAccess(label, building?.roomAccess.filter((room) => room.code.trim()) ?? [])?.code.trim() || null;
+  const entryRefsFor = (labels: readonly (string | null)[]) => {
+    const refs = labels.map((label) => ({ label, id: refsOf(booking.propertyName, label).entry }));
+    return refs.every((ref): ref is { label: string | null; id: string } => !!ref.id) ? refs : null;
+  };
   // 묶음 대표면 방 전부(「201 / 202」) — 방 코드도 방마다, 하나라도 없으면 빈 값(보내지 않음).
   const rooms = booking.groupRooms && booking.groupRooms.length > 1 ? booking.groupRooms : null;
   if (rooms) {
-    const codes = rooms.map((label) => codeFor(label));
     const localizedRooms = perLang((lang) => rooms.map((label) => localizeRoomPlaceLabel(label, buildingNames[lang])).join(" / "));
-    const base = autoFillContextFor({ ...booking, groupRooms: null }, building, buildingNames);
+    const base = autoFillContextFor({ ...booking, groupRooms: null }, building, buildingNames, refsOf);
     return {
       ...base,
       room: localizedRooms,
-      roomCode: codes.every((code): code is string => !!code) ? rooms.map((label, index) => `${label} ${codes[index]}`).join(" / ") : null,
+      codeRefs: base.codeRefs ? { ...base.codeRefs, rooms: entryRefsFor(rooms) } : null,
     };
   }
-  const roomCode = codeFor(booking.roomLabel);
+  const refs = refsOf(booking.propertyName, booking.roomLabel);
+  const roomRefs = booking.roomLabel ? entryRefsFor([booking.roomLabel]) : null;
   return {
     guestName: booking.guestName,
     checkInDate: booking.checkInDate,
@@ -238,8 +252,39 @@ export function autoFillContextFor(
         : sharedCodes.length === 1
           ? perLang(() => sharedCodes[0].code.trim())
           : perLang((_lang, dict) => sharedCodes.map((access) => `${accessLabel(access, dict.mobile)} ${access.code.trim()}`).join(" / ")),
-    roomCode,
+    roomCode: null,
+    codeRefs: { rooms: roomRefs, wifiName: refs.wifiName, wifiPassword: refs.wifiPassword },
   };
+}
+
+/**
+ * 큐 넣기 직전 — 규칙 본문이 쓰는 저장소 값만 꺼낸다(이유 `ai_fill`, 손님에게 나가는 글 하나마다 기록). 꺼낸 값이 비면 그 변수는 빈 값
+ * (자동 안내는 보내지 않음). 꺼내기 실패는 던진다(부르는 쪽이 이번엔 넣지 않고 다음 바퀴에 다시).
+ */
+export async function withStoredAutoCodes(
+  db: Client,
+  organizationId: string,
+  ctx: AutoFillContext,
+  bodies: Localized,
+): Promise<AutoFillContext> {
+  const refs = ctx.codeRefs;
+  if (!refs) return ctx;
+  const used = new Set(GUEST_LANGS.flatMap((lang) => usedAutoVariables(bodies[lang] ?? "")));
+  const roomRefs = used.has("entry_code_room") ? refs.rooms : null;
+  const wifiName = used.has("wifi_name") ? refs.wifiName : null;
+  const wifiPassword = used.has("wifi_password") ? refs.wifiPassword : null;
+  const ids = [...new Set([...(roomRefs ?? []).map((ref) => ref.id), wifiName, wifiPassword].filter((id): id is string => !!id))];
+  if (ids.length === 0) return ctx;
+  const values = await revealAccessCodes(db, organizationId, ids, { reason: "ai_fill", actorId: null });
+  const valueOf = (id: string | null) => (id ? values.get(id)?.trim() || null : null);
+  const codes = roomRefs?.map((ref) => valueOf(ref.id)) ?? null;
+  const roomCode =
+    roomRefs && codes && codes.every((code): code is string => !!code)
+      ? roomRefs.length > 1
+        ? roomRefs.map((ref, index) => `${ref.label ?? ""} ${codes[index]}`.trim()).join(" / ")
+        : codes[0]
+      : null;
+  return { ...ctx, roomCode, storedWifiName: valueOf(wifiName), storedWifiPassword: valueOf(wifiPassword) };
 }
 
 export async function loadAutoRules(db: Client, organizationId: string): Promise<AutoRule[]> {
@@ -357,6 +402,7 @@ export function assembleAutoBookings(
   conversations: ReadonlyMap<string, ConversationHint>,
   buildings: ReadonlyMap<string, BuildingGuestInfo>,
   catalogBuildings: AutoBuildings = EMPTY_AUTO_BUILDINGS,
+  refsOf: AutoCodeRefResolver = NO_AUTO_CODE_REFS,
 ): Map<string, LoadedBooking> {
   const perId = new Map<string, { booking: AutoBooking; group: string }>();
   for (const row of rows) {
@@ -390,7 +436,7 @@ export function assembleAutoBookings(
     }
     for (const booking of finalMembers) {
       const building = booking.propertyName ? (buildings.get(booking.propertyName) ?? null) : null;
-      out.set(booking.providerBookingId, { booking, ctx: autoFillContextFor(booking, building, catalogBuildings.names) });
+      out.set(booking.providerBookingId, { booking, ctx: autoFillContextFor(booking, building, catalogBuildings.names, refsOf) });
     }
   }
   return out;
@@ -426,8 +472,12 @@ async function loadBookingsFromRows(
   if (rows.length === 0) return new Map();
   const buildings = new Map((await loadBuildingGuestInfos(db, organizationId)).map((building) => [building.canonicalName, building]));
   const ids = rows.map(providerBookingIdOf).filter((id): id is string => !!id);
-  const conversations = await loadConversationHints(db, organizationId, ids);
-  return assembleAutoBookings(rows, conversations, buildings, autoBuildingsOf(await getOrgBuildingCatalog(organizationId)));
+  const [conversations, catalog, refsOf] = await Promise.all([
+    loadConversationHints(db, organizationId, ids),
+    getOrgBuildingCatalog(organizationId),
+    loadAutoCodeRefResolver(db, organizationId),
+  ]);
+  return assembleAutoBookings(rows, conversations, buildings, autoBuildingsOf(catalog), refsOf);
 }
 
 type RunRow = {
@@ -772,7 +822,16 @@ async function enqueueDueAutoRuns(
       continue;
     }
     if (!isAutoRunDue(desired.scheduledAt, args.now)) continue;
-    const built = buildAutoMessage(rule.bodies, entry.booking.guestLanguage, entry.ctx);
+    let filledCtx: AutoFillContext;
+    try {
+      filledCtx = await withStoredAutoCodes(db, organizationId, entry.ctx, rule.bodies);
+    } catch (cause) {
+      // 저장소를 못 읽으면 이번엔 넣지 않는다(줄은 scheduled 그대로 — 다음 바퀴가 다시). 값은 로그에 없다.
+      counts.errors += 1;
+      console.error("[guest-messages/auto] stored codes unavailable", { runId: row.id, error: cause instanceof Error ? cause.message : "unknown" });
+      continue;
+    }
+    const built = buildAutoMessage(rule.bodies, entry.booking.guestLanguage, filledCtx);
     if (!built.ok) {
       if (await patch(run, { status: "skipped", skip_reason: built.reason, missing_variables: built.reason === "empty_variable" ? built.missing : [] })) {
         counts.skipped += 1;

@@ -19,6 +19,7 @@ import { buildReplyContext, guestDictionaries } from "@/lib/guest-messages/reply
 import { buildGuestInserts, GUEST_LANGS, type GuestInsertItem, type GuestLang } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import { accessLabel, canSeeStaffCodes, conversationAccessCodes } from "@/lib/guest-messages/access-codes";
+import { conversationRoomCodes } from "@/lib/ai/access-codes-server";
 import { savedReplyText, type ReplyContext, type SavedReplyVariable } from "@/lib/guest-messages/saved-reply-model";
 import { loadSavedReplies } from "@/lib/guest-messages/saved-replies-server";
 import { getDictionary } from "@/lib/i18n";
@@ -69,6 +70,11 @@ export async function getComposerInserts(conversationId: string): Promise<Compos
     const staffT = staffDict.mobile;
     const staffCopy = staffDict.guestMessages;
     const canSeeCodes = canSeeStaffCodes(session.capabilities);
+    // 방 번호는 저장소에서 이 대화 방 것만(이유 staff_conversation — DB 가 다시 확인 · 기록). 지원 보기는 꺼내지 않는다.
+    const roomCodes =
+      canSeeCodes && building && !session.supportMode
+        ? await conversationRoomCodes(db, organizationId, session.user.id, conversation, building.canonicalName)
+        : [];
     return {
       ok: true,
       data: {
@@ -86,7 +92,7 @@ export async function getComposerInserts(conversationId: string): Promise<Compos
                 ]),
               ) as Record<GuestLang, GuestInsertItem[]>,
               staffCodes: canSeeCodes
-                ? conversationAccessCodes(building, conversation.room_label, {
+                ? conversationAccessCodes(building, roomCodes, {
                     shared: (access) => accessLabel(access, staffT),
                     room: (roomLabel) => staffCopy.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, staffBuildingNames)),
                   }).map(({ label, code }) => ({ label, code }))

@@ -78,7 +78,6 @@ type CalendarSelection =
   | null;
 
 type AccessDraft = PropertyAccessInfo & { id: string };
-type RoomCodeDraft = { roomLabel: string; code: string };
 
 export type AdminReservationConsoleProps = {
   beds24SyncPaused: boolean;
@@ -301,7 +300,6 @@ function cloneBuildingInfos(buildingInfos: PropertyMapMeta[]) {
         googleMapsUrl: item.googleMapsUrl,
         kind: item.kind,
         note: item.note ?? "",
-        roomAccess: (item.roomAccess ?? []).map((room) => ({ ...room })),
         sharedAccess: item.sharedAccess.map((access, index) => ({
           ...access,
           id: `${item.canonicalName}-${index}`,
@@ -315,7 +313,6 @@ function cloneBuildingInfos(buildingInfos: PropertyMapMeta[]) {
       googleMapsUrl: string;
       kind: PropertyMapMeta["kind"];
       note: string;
-      roomAccess: RoomCodeDraft[];
       sharedAccess: AccessDraft[];
     }
   >;
@@ -780,7 +777,6 @@ export function AdminReservationConsole({
       data: {
         address: draft.address,
         note: draft.note,
-        roomAccess: draft.roomAccess,
         sharedAccess: draft.sharedAccess.map((entry) => {
           const { id, ...access } = entry;
           void id;
@@ -1503,45 +1499,11 @@ export function AdminReservationConsole({
 
                 <div className="acw-info__c">
                   <span className="acw-k">{copy.wRoomCodes}</span>
-                  {card.info.roomAccess.length === 0 ? (
-                    <span className="acw-note is-dim">{copy.noRoomAccess}</span>
-                  ) : (
-                    <div className="acw-rcs">
-                    {card.info.roomAccess.map((room) => (
-                      <div className="acw-rc" key={room.roomLabel}>
-                        <span className="acw-mono">{bRoom(room.roomLabel)}</span>
-                        {isEditing ? (
-                          <input
-                            aria-label={room.roomLabel}
-                            className="admcal__code-input"
-                            onChange={(event) =>
-                              setPropertyDrafts((current) => ({
-                                ...current,
-                                [card.propertyName]: {
-                                  ...current[card.propertyName],
-                                  roomAccess: current[card.propertyName].roomAccess.map((item) =>
-                                    item.roomLabel === room.roomLabel ? { ...item, code: event.target.value } : item,
-                                  ),
-                                },
-                              }))
-                            }
-                            value={room.code}
-                          />
-                        ) : (
-                          room.code ? (
-                            <CopyCode
-                              code={room.code}
-                              copiedLabel={copy.wCodeCopied}
-                              label={copy.wCopyCode.replace("{label}", room.roomLabel)}
-                            />
-                          ) : (
-                            <span className="acw-soft">{copy.none}</span>
-                          )
-                        )}
-                      </div>
-                    ))}
-                    </div>
-                  )}
+                  {/* 방 출입 번호는 지식베이스(저장소)에서만 보고 고친다 — 여기는 그쪽으로 가는 길만(51a §10-9). */}
+                  <span className="acw-note is-dim">{copy.wRoomCodesInKbHint}</span>
+                  <Link className="acw-link" href="/admin/ai-replies">
+                    {copy.wRoomCodesInKb}
+                  </Link>
                 </div>
               </section>
             );

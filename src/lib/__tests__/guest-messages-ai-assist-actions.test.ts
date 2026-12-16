@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
+import { TEST_BUILDING_CATALOG } from "./fixtures/building-catalog";
 
 /**
  * AI 답장 도우미 액션 — 권한(보기 + 답장) · 조직 · 코드 채우기 기준 · 자리 표시 남은 채 보내기 막기 · 기록.
@@ -100,7 +101,16 @@ function conversation(over: Record<string, unknown>) {
 /** 방별 비밀번호 저장소(Vault) 흉내 — `mask_access_codes` 는 이 회사 값만 자리 표시로(값은 돌려주지 않음). */
 let storedValues: string[] = [];
 
+const ARAKI_ID = TEST_BUILDING_CATALOG.byCanonical.get("아라키초A")!.id;
+const VAULT: Record<string, string> = { "code-101": ROOM_101, "code-102": ROOM_102 };
+let reveals: Array<Record<string, unknown>> = [];
+
 const RPC = {
+  reveal_access_codes: (args: Record<string, unknown>) => {
+    reveals.push(args);
+    if (args.p_organization_id !== ORG) return { data: [], error: null };
+    return { data: (args.p_code_ids as string[]).filter((id) => VAULT[id]).map((id) => ({ code_id: id, secret: VAULT[id] })), error: null };
+  },
   mask_access_codes: (args: Record<string, unknown>) => ({
     data: (args.p_texts as string[]).map((text) =>
       args.p_organization_id === ORG ? storedValues.reduce((out, value) => out.split(value).join("{entry_code_room}"), text) : text,
@@ -165,6 +175,7 @@ beforeEach(() => {
   state.after = [];
   state.claude = null;
   storedValues = [];
+  reveals = [];
   fake = createFakeSupabase(
     {
       guest_conversations: [
@@ -194,6 +205,16 @@ beforeEach(() => {
       guest_reply_assist_events: [],
       guest_message_saved_replies: [],
       guest_message_outbox: [],
+      // 방 출입 번호는 저장소(access_codes · Vault)에서 — 옛 room_access 칸은 비었다(51a §10-9). 대화엔 room_id 가 없어 방 이름으로 찾는다.
+      access_codes: [
+        { id: "code-101", organization_id: ORG, audience: "guest", building_id: ARAKI_ID, room_id: "room-101", kind: "entry", last2: "01", needs_review: false, source_label: null, updated_at: null },
+        { id: "code-102", organization_id: ORG, audience: "guest", building_id: ARAKI_ID, room_id: "room-102", kind: "entry", last2: "02", needs_review: false, source_label: null, updated_at: null },
+      ],
+      properties: [{ id: "prop-araki", organization_id: ORG, building_id: ARAKI_ID }],
+      rooms: [
+        { id: "room-101", organization_id: ORG, property_id: "prop-araki", name: "101", room_label: "아라키초A 101" },
+        { id: "room-102", organization_id: ORG, property_id: "prop-araki", name: "102", room_label: "아라키초A 102" },
+      ],
       property_operation_infos: [
         {
           organization_id: ORG,
@@ -204,10 +225,7 @@ beforeEach(() => {
           note: "",
           updated_at: null,
           shared_access: [{ labelKey: "storagePassword", code: STAFF_ONLY }],
-          room_access: [
-            { roomLabel: "101", code: ROOM_101 },
-            { roomLabel: "102", code: ROOM_102 },
-          ],
+          room_access: [],
           guest_info: { wifiName: "Arakicho-A", wifiPassword: "wifi-pass" },
           guest_info_updated_at: null,
         },
@@ -285,6 +303,8 @@ describe("초안 · 코드 채우기", () => {
     const [event] = fake.tables.guest_reply_assist_events;
     expect(event).toMatchObject({ organization_id: ORG, kind: "draft", draft_id: result.draftId, message_id: Q, user_id: USER });
     expect(JSON.stringify(event)).not.toContain(ROOM_101);
+    // 이 방 줄만 꺼냈다(ai_fill · 지금 사용자 · 이 대화로 기록)
+    expect(reveals.map((call) => [call.p_reason, call.p_actor, call.p_conversation_id, call.p_code_ids])).toEqual([["ai_fill", USER, CONV, ["code-101"]]]);
   });
 
   it("코드 권한이 없으면 자리 표시가 남고, 남은 채로 보내면 서버가 막는다", async () => {

@@ -83,14 +83,14 @@ const APP_STATUS = ["pending", "pending", "screening", "pending", "interview", "
 // ── 건물 정보(가짜 출입 코드) ─────────────────────────────────────────────
 const note = "Demo data - fictional access codes for App Store review.";
 const BUILDING_INFOS = [
-  { name: "아라키초A", shared: [{ labelKey: "storage", code: "0000" }], rooms: ["201", "202", "301", "302", "401", "402", "501", "502", "602", "701", "702"].map((l, i) => ({ roomLabel: l, code: `D${1000 + i * 7}#` })) },
-  { name: "아라키초B", shared: [{ labelKey: "roomPassword", code: "123456", noteKey: "allRoomsSame" }, { labelKey: "storagePassword", prefixKey: "floor1", code: "0000" }, { labelKey: "keyBox", prefixKey: "floor1", code: "1111" }], rooms: [] },
-  { name: "가부키초", shared: [{ labelKey: "keyBox", prefixKey: "floor1", code: "2222" }], rooms: ["202", "203", "302", "303", "402", "403", "502", "603", "802", "803"].map((l, i) => ({ roomLabel: l, code: `K${2000 + i * 11}#` })) },
-  { name: "다카다노바바", shared: [{ labelKey: "storagePassword", prefixKey: "floor1", code: "3333" }, { labelKey: "linenStorageEntrancePassword", prefixKey: "floor1", code: "4444" }, { labelKey: "keyBoxPassword", prefixKey: "floor1", code: "555" }], rooms: ["2f", "3f", "4f", "5f", "6f", "7f", "8f", "9f"].map((l, i) => ({ roomLabel: l, code: `${3000 + i * 13}` })) },
-  { name: "오쿠보A", shared: [{ labelKey: "keyBoxPassword", code: "6666" }, { labelKey: "storagePassword", code: "0000" }], rooms: [] },
-  { name: "오쿠보B", shared: [{ labelKey: "keyBoxPassword", code: "7777" }, { labelKey: "storagePassword", code: "0000" }], rooms: [] },
-  { name: "오쿠보C", shared: [{ labelKey: "doorPassword", code: "8888" }, { labelKey: "keyBoxPassword", code: "9999" }], rooms: [] },
-  { name: "STAY ARI Apartment Hotel", shared: [{ labelKey: "keyBoxPassword", code: "1234" }, { labelKey: "storagePassword", code: "0000" }], rooms: [] },
+  { name: "아라키초A", shared: [{ labelKey: "storage", code: "0000" }] },
+  { name: "아라키초B", shared: [{ labelKey: "roomPassword", code: "123456", noteKey: "allRoomsSame" }, { labelKey: "storagePassword", prefixKey: "floor1", code: "0000" }, { labelKey: "keyBox", prefixKey: "floor1", code: "1111" }] },
+  { name: "가부키초", shared: [{ labelKey: "keyBox", prefixKey: "floor1", code: "2222" }] },
+  { name: "다카다노바바", shared: [{ labelKey: "storagePassword", prefixKey: "floor1", code: "3333" }, { labelKey: "linenStorageEntrancePassword", prefixKey: "floor1", code: "4444" }, { labelKey: "keyBoxPassword", prefixKey: "floor1", code: "555" }] },
+  { name: "오쿠보A", shared: [{ labelKey: "keyBoxPassword", code: "6666" }, { labelKey: "storagePassword", code: "0000" }] },
+  { name: "오쿠보B", shared: [{ labelKey: "keyBoxPassword", code: "7777" }, { labelKey: "storagePassword", code: "0000" }] },
+  { name: "오쿠보C", shared: [{ labelKey: "doorPassword", code: "8888" }, { labelKey: "keyBoxPassword", code: "9999" }] },
+  { name: "STAY ARI Apartment Hotel", shared: [{ labelKey: "keyBoxPassword", code: "1234" }, { labelKey: "storagePassword", code: "0000" }] },
 ];
 
 // ── 가격 ───────────────────────────────────────────────────────────────────
@@ -216,7 +216,8 @@ function priceFor(base, ymd, roomIdx) {
     organization_id: orgId,
     canonical_name: b.name,
     shared_access: b.shared,
-    room_access: b.rooms,
+    // 옛 방 번호 칸은 비었다(E0g, DB check) — 방 번호는 지식베이스 「방 비밀번호」(access_codes · Vault)로만 넣는다.
+    room_access: [],
     note,
   }));
 

@@ -2921,7 +2921,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **갈래는 SELECT 에만**: SELECT 정책 81개 = `0102` 28(public 26표 26 + storage `guest-message-media` 읽기 + `realtime.messages` 손님 메시지 라이브) + `0103` 53(REMOVE 41표) — public 79 · 표 67(26 + 41)에
   `or organization_id = any ((select public.platform_access_organization_ids())::uuid[])` — initplan 한 번(줄마다 함수 부르지 않음, 2026-12-09 Q10).
   부모 EXISTS 표 · storage(경로 첫 칸) · realtime(topic) 도 같은 꼴. `has_platform_access` 는 함수로만 남는다(정책 식엔 없음). 쓰기 정책 · 쓰기 함수에는 없다 → 승인 중에도 UPDATE 0줄 · INSERT/DELETE 42501(로컬 시험).
-- **비밀 칸 표는 갈래 없음(R2)**: `attendance_qr_tokens`(QR 토큰 원문) · `attendance_trusted_devices`(`token_hash`) · `property_operation_infos`(건물 · 방 출입 번호 · 와이파이)는
+- **비밀 칸 표는 갈래 없음(R2)**: `attendance_qr_tokens`(QR 토큰 원문) · `attendance_trusted_devices`(`token_hash`) · `property_operation_infos`(건물 공용 출입 번호 · 와이파이 — 방 번호 `room_access` 는 E0g 부터 늘 `[]`, 저장소 `access_codes` + Vault)는
   원래 정책 그대로 — 승인 중 운영자도 0줄(로컬 시험). 판단 · 남긴 표 목록은 17e §4-5. 확인 항목 `secret_tables_with_branch = ''`.
 - **스팸 막기(R3)**: `request_platform_access` 는 운영자 × 회사 24시간 안 5번까지(넘으면 errcode `PA429` · `platform_access: daily request limit reached`).
   `log_platform_access_view` 는 경로가 `^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$`(`%` 없음 — 인코딩으로 중복 막기 피하기 차단, 3차) · 300자 이하(넘으면 거부) · surface = 경로 첫 칸 · 화면 종류가 허용 목록(`src/app/admin` · `src/app/mobile`
@@ -3218,6 +3218,19 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 시험 `scripts/dev/ai-msg-e0-role-sim.sql`(로컬 · rollback, 50/0 — 아래 비밀번호 저장소 22개 포함): 어드민 · 매니저 · 지원 운영자 = A 읽기 O · 스태프 · 알바 · 집주인 0줄 · 모두 B 0줄 · 승인 없는 B 를 고른 운영자 0줄 · 운영자 · 매니저 직접 쓰기 막힘 · 쓰인 횟수 함수 사람 역할 · anon 거부 · 기본 언어 갈래 · B 후보에 A 방 외래 키 거부 · 정책 4개 지원 갈래.
 - **지원 보기 읽기(E0 결정 4)**: `src/actions/guest-conversation-ai.ts` 의 출처 · 근거 칩 · 근거 글(`getEvidenceText`) · KB 개수를 지원 보기에도 연다(읽기 정책 지원 갈래와 같은 범위). 쓰기(대화 AI 끄기 · 켜기)는 그대로 `forbidden`.
 - 알아 둘 것: KB 읽기 정책의 지원 갈래로 승인된 지원 운영자는 `knowledge_candidates.draft_body` 원문(가리기 전 손님 · 직원 글)을 읽을 수 있다 — `guest_messages` 지원 읽기와 같은 노출 수준(화면 액션은 저장소 값을 가려서 보냄).
+
+## 2026-12-16 AI 손님 메시지 E0g — 옛 `room_access` 비우기 · 직원 화면 꺼내기 이유 3개 (`202701090101`, 로컬만 · 커밋 전)
+
+- `property_operation_infos.room_access` 는 늘 `[]`(check) — 옛 RLS(활성 멤버 읽기)로 평문 방 번호가 나가던 길이 닫혔다. 직원 화면은 서버(service_role)가 `reveal_access_codes` 로만 꺼낸다(화면 한 번에 한 번 · 200개씩 · 꺼낼 때마다 기록). 함수 GRANT 그대로(service_role 만 · SECURITY DEFINER · `search_path = ''`).
+- 새 이유 셋은 actor 필수 · 받은 id **전부**가 그 회사의 손님용 방 출입 번호 줄(방 줄 또는 확인 필요 줄)이어야 하고, 하나라도 안 맞으면 전체 42501(값 · 기록 없음):
+  - `staff_duty` — `cleaning.work` + 오늘(Asia/Tokyo) 그 사람 `cleaning_assignments` 의 같은 건물 · 방(방 이름이 건물의 방 하나에만 맞음) 또는 같은 이름 확인 필요 줄. 앱 `/mobile/shift/today` 입장 권한 · 배정 조회와 같음.
+  - `staff_calendar` — 그 회사 활성 멤버(옛 칸 RLS `current_user_active_organization_ids` 와 같음 — 모든 역할). 지원 보기 운영자는 멤버가 아니라 거절(앱도 지원 보기면 부르지 않음).
+  - `staff_conversation` — `guest_messages.view` + (`manage` 또는 `property_info.edit`)(앱 `canSeeStaffCodes` 와 같음) + 그 회사 대화 + **서버가 확인한 건물 id `p_building_id`(필수 — 함수 인자 6개, 옛 5개짜리는 drop)**: DB 가 그 건물이 같은 회사인지, 대화의 `room_id` 건물 · 없으면 `property_id` → `properties.building_id` 를 알면 그와 같은지, 받은 줄 모두 그 건물인지 다시 본다(별칭 이름 대화도 통과 · 다른 건물 id 는 42501). 위조해도 얻는 것 없음 — staff_conversation 이 되는 사람은 모두 `staff_view` 도 되는 사람. + 그 대화 방(`room_id`, 없으면 이름이 하나에만 맞는 방) 또는 대화 방 이름과 같은 확인 필요 줄.
+- **매니저도 방 비밀번호 관리(2026-12-16 사용자 결정)**: `write_access_code` 와 `reveal_access_codes(staff_view)` 의 DB 권한 확인이 `guest_messages.manage` → **`guest_messages.view` + (`guest_messages.manage` 또는 `property_info.edit`)**(매니저 `cs_staff` 포함). 앱 `ACCESS_CODE_ACTION_CAPABILITY.manage` 같은 규칙(넣기/바꾸기 · 방 고르기 · 지우기 · 보기). 방 번호뿐 아니라 건물 공용 출입 번호 · 와이파이 이름 · 비밀번호 줄에도 같은 권한(지금 캘린더 편집 창의 매니저 범위와 같음). 지원 보기는 그대로 읽기만(앱 `forbidden`, 운영자는 멤버 아님). 직원 · 알바 · 다른 회사는 42501.
+- 방 이름 맞추기는 `public.access_code_label_key(text)`(immutable · `search_path ''` · service_role 만) — 공백 · NBSP · 전각 공백 묶음 → 공백 하나 · 앞뒤 자르기 · 소문자. 앱 `cleanLabel` 과 같음.
+- 마이그레이션 옮기기는 지식베이스에서 지운 번호를 되살리지 않는다 — 방 entry 줄(방 줄 · 확인 필요 줄)이 있던 건물에서 방에 정확히 맞는데 줄이 없으면 아무것도 안 넣고(확인 필요 줄도 — 직원 화면에 보이므로), 방에 안 맞는 값만 `needs_review` 줄로(같은 값이 이미 있으면 안 넣음). 공용 줄만 있던 건물은 E0 규칙대로 방 줄로 옮긴다. 비우는 update 동안만 `property_operation_infos_touch` 트리거를 끈다(`updated_at` 보존). 배포 순서 = 앱 먼저 → 마이그레이션. 운영 적용 전 「옮기지 못하고 비워질 줄」 개수 확인 쿼리(값은 안 꺼냄, 0 이어야 함)는 51a §10-9a.
+- `ai_fill` 은 여전히 DB 권한 확인이 없다(서버가 세션 권한을 본 뒤 부름 — E0 그대로). 자동 안내는 사람 없이 돌아 actor · 대화 null 로 기록된다.
+- 시험 `scripts/dev/ai-msg-e0g-role-sim.sql`(로컬 rollback · 마이그레이션 두 번): 비우기 · 값 보존 · check · GRANT · 어드민/매니저/직원/알바/다른 회사/지원 보기 × 이유 셋 · staff_view · 쓰기 · 별칭/다른 건물 대화 · 되살리지 않기 · 중복 방지 · updated_at 보존 · 공백 키 — 80개 PASS.
 
 ## 2026-12-15 AI 손님 메시지 묶음 E0 — 방별 손님용 비밀번호 저장소 (`202701010102`, 로컬만 · 운영 미적용 · 커밋 전)
 

@@ -128,10 +128,10 @@ export function toInboxRow(
   };
 }
 
-/** 건물의 출입 코드 값 전부(공용 + 방). */
+/** 건물의 공용 출입 코드 값. 방 번호는 저장소 안에서 가린다(`maskStoredAccessCodes`, 51a §10-9). */
 function codesOf(building: BuildingGuestInfo | null): string[] {
   if (!building) return [];
-  return [...building.sharedAccess.map((access) => access.code), ...building.roomAccess.map((room) => room.code)].filter((code) => code.trim());
+  return building.sharedAccess.map((access) => access.code).filter((code) => code.trim());
 }
 
 /** 코드 값을 못 읽었을 때 — 세 자리 이상 숫자 · 기호 묶음을 모두 가린다(덜 가리는 것보다 더 가리는 쪽). */
@@ -609,11 +609,8 @@ export async function searchInbox(
   if (!visibility.canSeeCodes && (await maskStoredTexts(db, organizationId, [query]))[0] !== query) {
     return { results: [], truncated: false, bodyRecentOnly: false };
   }
-  const codes: string[] | null = visibility.canSeeCodes
-    ? []
-    : buildings
-      ? [...buildings.values()].flatMap((building) => codesOf(building))
-      : null;
+  // 못 보는 사람은 숫자 꼴을 모두 가린 글에서 맞춘다(null) — 방 번호는 저장소에 있어 목록으로 줄 수 없다(E0g, 51a §10-9a).
+  const codes: string[] | null = visibility.canSeeCodes ? [] : null;
   const args = buildSearchArgs(query, { buildings: (await getOrgBuildingCatalog(organizationId)).all, canSeeCodes: visibility.canSeeCodes, codes, now });
   const bodyRecentOnly = args.p_body_since !== null;
   const { data, error } = await db.rpc("guest_conversation_search", {

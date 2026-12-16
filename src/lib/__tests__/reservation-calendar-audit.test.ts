@@ -131,7 +131,6 @@ describe("건물 운영 정보 — 읽기 오류 · 지운 코드", () => {
   const base = {
     ...propertyMapMetaBase(TEST_BUILDING_CATALOG.list[0]),
     sharedAccess: [{ labelKey: "doorPassword" as const, code: "1111" }],
-    roomAccess: [{ roomLabel: "101", code: "2222" }],
   };
 
   it("코드 기본값으로 물러서는 건 표가 없을 때뿐", () => {
@@ -148,7 +147,6 @@ describe("건물 운영 정보 — 읽기 오류 · 지운 코드", () => {
     const checked = validatePropertyInfoInput(base, {
       address: base.address,
       note: "",
-      roomAccess: (base.roomAccess ?? []).map((room) => ({ ...room, code: "" })),
       sharedAccess: base.sharedAccess.map((access) => ({ ...access, code: "" })),
     });
     expect(checked.ok).toBe(true);
@@ -159,13 +157,11 @@ describe("건물 운영 정보 — 읽기 오류 · 지운 코드", () => {
       address_ja: checked.value.address_ja,
       address_en: checked.value.address_en,
       note: checked.value.note,
-      room_access: checked.value.room_access,
       shared_access: checked.value.shared_access,
       updated_at: "2026-11-12T00:00:00+00:00",
     });
     expect(merged.sharedAccess.every((access) => access.code === "")).toBe(true);
-    expect(merged.roomAccess?.every((room) => room.code === "")).toBe(true);
-    expect(merged.roomAccess?.length).toBe(base.roomAccess?.length);
+    expect(merged.roomAccess).toEqual([]);
     expect(merged.updatedAt).toBe("2026-11-12T00:00:00+00:00");
   });
 
@@ -176,14 +172,22 @@ describe("건물 운영 정보 — 읽기 오류 · 지운 코드", () => {
       address_ja: null,
       address_en: null,
       note: null,
-      room_access: [],
       shared_access: [],
     });
     expect(merged.roomAccess).toEqual([]);
     expect(merged.sharedAccess).toEqual([]);
     expect(merged.address.ko).toBe(base.address.ko);
-    expect(mergePropertyMapMeta(base).roomAccess).toEqual(base.roomAccess);
+    expect(mergePropertyMapMeta(base).sharedAccess).toEqual(base.sharedAccess);
     expect(mergePropertyMapMeta(base).updatedAt).toBeNull();
+  });
+
+  it("방 출입 번호는 받지 않는다 — 옛 화면이 roomAccess 를 보내도 저장 값에 없다(51a §10-9)", () => {
+    const legacy = { address: base.address, note: "", sharedAccess: [], roomAccess: [{ roomLabel: "101", code: "2222" }] };
+    const checked = validatePropertyInfoInput(base, legacy as Parameters<typeof validatePropertyInfoInput>[1]);
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    expect(checked.value).not.toHaveProperty("room_access");
+    expect(JSON.stringify(checked.value)).not.toContain("2222");
   });
 
   it("너무 긴 값은 거른다", () => {

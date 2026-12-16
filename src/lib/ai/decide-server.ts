@@ -34,6 +34,7 @@ import {
   type KbEvidenceSnapshot,
   type KbHit,
 } from "@/lib/ai/kb-search";
+import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { compareWithClaude, findDifferingReferences, type ComparePair, type ReferenceComparer } from "@/lib/ai/reference-compare";
@@ -219,8 +220,12 @@ async function referenceHitsFor(
 ): Promise<ReferenceHit[]> {
   if (!context.budgetLeft || !input.guestText.trim()) return [];
   try {
-    const secrets = await loadKbSecrets(service, input.organizationId);
-    const query: MaskedText = maskForModel(input.guestText, {
+    // 저장소 방 번호는 Voyage 로 가기 전에 DB 안에서 먼저 가린다(실패하면 검색 없이 — 아래 catch).
+    const [storedMasked, secrets] = await Promise.all([
+      maskStoredAccessCodes(service, input.organizationId, [input.guestText]),
+      loadKbSecrets(service, input.organizationId),
+    ]);
+    const query: MaskedText = maskForModel(storedMasked[0], {
       source: "guest",
       secrets: [...secrets.wifi, ...secrets.entry],
       names: context.guestName ? [context.guestName] : [],

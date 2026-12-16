@@ -1,5 +1,10 @@
 # Admin Dashboard IA
 
+## 2026-12-16 캘린더 「건물 정보」 편집 창 — 방 번호 칸 → 「지식베이스에서 관리」 (E0g · 커밋 전)
+
+- `/admin/calendar` 「건물 정보」 편집 창에서 **방별 출입 번호 입력 칸을 뺐다**. 그 자리에 힌트 한 줄(`wRoomCodesInKbHint`) + 「지식베이스에서 관리」 링크(`/admin/ai-replies`, 같은 대시보드 안 — 모바일로 넘어가지 않음). 문구 `wRoomCodesInKb` · `wRoomCodesInKbHint`(ko · ja · en). 주소 · 공용 출입 번호 · 메모 편집은 그대로.
+- 저장(`savePropertyOperationInfo`)은 방 번호를 받지 않는다 — 입력 모양(`PropertyInfoInput`)에 `roomAccess` 가 없고, 옛 화면이 보내도 검사(`validatePropertyInfoInput`)가 쓰지 않는다(무시). DB 칸은 늘 `[]`(check). 방 번호는 지식베이스 「방 비밀번호 줄」(51a §10-10)에서만 넣기 · 바꾸기 · 지우기. 근거 51a §10-9a.
+
 ## 2026-12-15 「AI 답장」 탭 › 「지식베이스」 `/admin/ai-replies` (AI 손님 메시지 묶음 E0 · 커밋 전)
 
 - **자리**: 사이드바 「손님 메시지」 줄의 섹션 탭 「메시지 · **AI 답장** · 피드백」(`adminNavSections.messages`, 권한 `guest_messages.view`). 탭 안 두 번째 줄 탭 「지식베이스」(지금은 하나). 탭 숫자 = 승인 대기 후보 수(0이면 없음), **사이드바 줄 숫자에는 더하지 않음**(`excludeFromBadge`).

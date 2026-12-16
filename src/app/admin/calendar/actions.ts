@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 import { canEditPropertyOperationInfo } from "@/lib/admin-calendar-dashboard";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import type { PropertyMapMeta } from "@/lib/property-map-links";
-import { loadBuildingGuestInfo, saveBuildingGuestInfo, toGuestInfoView, type BuildingGuestInfoView } from "@/lib/guest-messages/guest-info-server";
+import {
+  countStoredRoomCodes,
+  loadBuildingGuestInfo,
+  saveBuildingGuestInfo,
+  toGuestInfoView,
+  type BuildingGuestInfoView,
+} from "@/lib/guest-messages/guest-info-server";
 import { savePropertyOperationInfo } from "@/lib/property-operation-info";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { saveReservationInternalNote } from "@/lib/reservation-internal-notes";
@@ -68,7 +74,8 @@ export type SavePropertyInfoActionResult =
 
 export async function savePropertyOperationInfoAction(input: {
   canonicalName: string;
-  data: Pick<PropertyMapMeta, "address" | "note" | "roomAccess" | "sharedAccess">;
+  /** 방 출입 번호는 받지 않는다(편집은 지식베이스 — 51a §10-9). 옛 화면이 보내도 저장 규칙이 무시한다. */
+  data: Pick<PropertyMapMeta, "address" | "note" | "sharedAccess">;
   expectedUpdatedAt: string | null;
 }): Promise<SavePropertyInfoActionResult> {
   const auth = await getAdminSessionForApi();
@@ -120,7 +127,9 @@ export async function saveBuildingGuestInfoAction(input: {
   const expectedUpdatedAt = validateExpectedUpdatedAt(input.expectedUpdatedAt);
   if (expectedUpdatedAt === undefined) return { error: "invalid_input", ok: false };
   try {
-    const result = await saveBuildingGuestInfo(getSupabaseServiceClient(), auth.session.organization.id, {
+    const service = getSupabaseServiceClient();
+    const organizationId = auth.session.organization.id;
+    const result = await saveBuildingGuestInfo(service, organizationId, {
       canonicalName: input.canonicalName,
       guestInfo: input.guestInfo,
       expectedUpdatedAt,
@@ -128,10 +137,14 @@ export async function saveBuildingGuestInfoAction(input: {
     if (result.ok) {
       revalidatePath("/admin/calendar");
       revalidatePath("/admin/messages");
-      return { ok: true, building: toGuestInfoView(result.building) };
+      const roomCodes = await countStoredRoomCodes(service, organizationId, result.building.canonicalName);
+      return { ok: true, building: toGuestInfoView(result.building, roomCodes) };
     }
-    // 출입 코드 값은 브라우저로 보내지 않는다(개수만).
-    if (result.error === "conflict") return { ok: false, error: "conflict", current: toGuestInfoView(result.current) };
+    // 출입 코드 값은 브라우저로 보내지 않는다(개수만 — 방 번호 개수는 저장소에서).
+    if (result.error === "conflict") {
+      const roomCodes = await countStoredRoomCodes(service, organizationId, result.current.canonicalName);
+      return { ok: false, error: "conflict", current: toGuestInfoView(result.current, roomCodes) };
+    }
     return result;
   } catch (error) {
     console.error("[guest-info] action failed", { name: error instanceof Error ? error.name : "unknown" });
@@ -152,9 +165,12 @@ export async function loadBuildingGuestInfoAction(canonicalName: string): Promis
   if (!auth.ok) return { error: "forbidden", ok: false };
   if (typeof canonicalName !== "string" || canonicalName.length > 100) return { error: "invalid_property", ok: false };
   try {
-    const building = await loadBuildingGuestInfo(getSupabaseServiceClient(), auth.session.organization.id, canonicalName);
+    const service = getSupabaseServiceClient();
+    const organizationId = auth.session.organization.id;
+    const building = await loadBuildingGuestInfo(service, organizationId, canonicalName);
     if (!building) return { error: "invalid_property", ok: false };
-    return { ok: true, building: toGuestInfoView(building), canEdit: canEditPropertyOperationInfo(auth.session) };
+    const roomCodes = await countStoredRoomCodes(service, organizationId, building.canonicalName);
+    return { ok: true, building: toGuestInfoView(building, roomCodes), canEdit: canEditPropertyOperationInfo(auth.session) };
   } catch (error) {
     console.error("[guest-info] load failed", { name: error instanceof Error ? error.name : "unknown" });
     return { error: "load_failed", ok: false };

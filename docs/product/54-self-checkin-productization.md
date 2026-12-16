@@ -37,7 +37,7 @@
 - **태블릿 앱:** `apps/checkin-kiosk`(Kotlin · Compose 네이티브, Android 전용).
 - **데이터:** `checkin` 스키마 13개 표. RLS는 켜고 정책은 0개 — service_role 서버만 읽고 쓴다(문서 16 §3).
 - **직원 화면:** Foldy `src/app/admin/checkin` · `src/actions/checkin/*`(calls · devices · settings · stays).
-- **출입 번호:** `property_operation_infos.shared_access` · `room_access` jsonb에 들어 있다. 8개 건물 값이 입력돼 있다(값은 이 문서에 적지 않는다).
+- **출입 번호:** 건물 공용은 `property_operation_infos.shared_access` jsonb, 방 번호는 저장소(`access_codes` + Vault)에 들어 있다 (2026-12-16 E0g: 방 번호는 `access_codes` + Vault 저장소로 옮기고 `room_access` 는 늘 `[]` — 51a §10-9a). 8개 건물 값이 입력돼 있다(값은 이 문서에 적지 않는다).
 - **이미 조직 칸이 있는 것:** `checkin.devices` · `stays` · `staff_calls` · `deletions`, 자식 표에도 `organization_id`가 있다.
 - **이미 건물별 설정인 것:** `checkin.property_settings`(환영 문구 · 약관 · 필수 칸 · 영상 초 · 연락처 · 본인 확인 방식 · 직원 PIN). 다만 열쇠가 문자열 `property_key`다.
 
@@ -157,6 +157,8 @@
 ### 5-2. 비밀 칸 (출입 번호)
 
 > **구현 상태(2026-12-15, AI 손님 메시지 E0 — 로컬 구현 · 커밋 전)**: `access_codes` · `access_code_reveals` 와 함수 3개를 51a 결정 11(방별 손님용 비밀번호)과 **같은 구조로 먼저 지었다** — 마이그레이션 `202701010102`, 51a §10-9. 위 표와 다른 점: 칸 이름 `vault_secret_id` · `last2`(끝 2자리) · `needs_review` + `source_label`(옛 값을 방에 못 맞춘 줄), 종류는 `entry` · `wifi_name` · `wifi_password`, `label` 칸은 없음. 기록의 이유에 `ai_fill`(답장 채우기 · 가리기)을 더했고, 보는 쪽은 지금 직원 id 만(기기 id · stay id 칸은 셀프 체크인 구현 때 더함). 「보기」 권한은 새 키 대신 `guest_messages.manage`(단계 3개 규칙 — 어드민). 옮기기는 `room_access` 만 했고 **옛 칸은 아직 비우지 않았다**(캘린더 · 자동 안내 · 답장 후보가 아직 읽음). `shared_access`(건물 공용 · 직원용 섞임)는 아직 안 옮김.
+>
+> **E0g(2026-12-16 · 로컬 구현 · 커밋 전)**: 옛 `room_access` 를 다시 옮긴 뒤 **비웠다**(check 로 늘 `[]`). 직원 화면 · 자동 안내 · 손님 사전 등록 웹도 저장소에서 읽고(이유 `staff_duty` · `staff_calendar` · `staff_conversation` · `staff_view` 추가), 편집은 지식베이스 한 곳. 「보기」 · 쓰기 권한은 `guest_messages.view` + (`manage` 또는 `property_info.edit`)로 넓힘(매니저 포함, 사용자 결정) — 51a §10-9a.
 
 - 값은 **Supabase Vault**에 둔다(54-Q3). 표에는 참조 id만.
 - 읽는 길은 SECURITY DEFINER 함수 하나뿐이다: 「조직 확인 → 권한 확인 → 기록 남기기 → 값 돌려주기」. 기록이 실패하면 값도 안 준다.

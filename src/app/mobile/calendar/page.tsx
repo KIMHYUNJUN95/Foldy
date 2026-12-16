@@ -8,6 +8,8 @@ import { excludePendingInquiries, isPendingBeds24InquiryStatus } from "@/lib/bed
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { loadPropertyMapMeta } from "@/lib/property-operation-info";
+import { loadCalendarRoomCodes } from "@/lib/ai/access-codes-server";
+import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { getCalendarReservationNumbers } from "@/lib/reservation-display-id";
 import { resolveRoomBlockRoom } from "@/lib/room-block-room";
 import { listReservationInternalNotesInWindow, pickReservationNotes } from "@/lib/reservation-internal-notes";
@@ -255,7 +257,11 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
       .order("id", { ascending: true })
       .range(from, to),
   );
-  const sidePromise = Promise.all([getMobileNavBadges(), loadPropertyMapMeta(session)]);
+  const sidePromise = Promise.all([
+    getMobileNavBadges(),
+    loadPropertyMapMeta(session),
+    session.supportMode ? Promise.resolve(null) : loadRoomCodesByName(session.organization.id, session.user.id),
+  ]);
   // 첫 await 전에 거절돼도 처리되지 않은 거절로 남지 않게 — 실제 오류는 아래 await 가 그대로 던진다.
   roomBlocksPromise.catch(() => undefined);
   sidePromise.catch(() => undefined);
@@ -481,8 +487,9 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
       }
     : null;
 
-  const [navBadges, buildingInfoResult] = await sidePromise;
-  const buildingInfos = buildingInfoResult.items;
+  const [navBadges, buildingInfoResult, roomCodesByName] = await sidePromise;
+  // 방 번호 목록(meta.roomAccess) — 옛 room_access 칸 대신 저장소에서(51a §10-9). 화면 컴포넌트가 읽는 모양은 그대로.
+  const buildingInfos = buildingInfoResult.items.map((item) => ({ ...item, roomAccess: roomCodesByName?.get(item.canonicalName) ?? [] }));
 
   return (
     // 넓은 화면(2026-10-05): 폭 전부(`wide`) — 격자는 날짜 칸이 고정 폭이라 넓을수록 더 많은 날을 한 번에 본다. 목록 · 건물
@@ -589,4 +596,25 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
       />
     </MobileShell>
   );
+}
+
+/**
+ * 방 출입 번호 — 저장소(Vault)에서 한 번에(이유 staff_calendar, DB 가 활성 멤버인지 다시 확인 · 기록). 건물 정식 이름 → 목록.
+ * 번호 목록을 그리는 운영 중 건물(`catalog.list` — 보관 건물은 목록 없음)의 줄만 꺼낸다. 건물 카드는 화면 안에서 서버 없이 바꿔 열리므로
+ * (`mobile-calendar-view.tsx`) 건물 하나로 더 줄이지 않는다. 못 꺼내면 null(번호 없이 화면은 그대로) — 실패는 로그로. 지원 보기는 부르지 않는다.
+ */
+async function loadRoomCodesByName(organizationId: string, userId: string) {
+  try {
+    const catalog = await getOrgBuildingCatalog(organizationId);
+    const codes = await loadCalendarRoomCodes(
+      getSupabaseServiceClient(),
+      organizationId,
+      userId,
+      new Set(catalog.list.map((building) => building.id)),
+    );
+    return new Map(catalog.list.map((building) => [building.canonicalName, codes.get(building.id) ?? []]));
+  } catch (error) {
+    console.error("[mobile-calendar] room codes unavailable", error instanceof Error ? error.message : "unknown");
+    return null;
+  }
 }

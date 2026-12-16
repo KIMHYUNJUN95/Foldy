@@ -4,7 +4,7 @@
  * 방별 손님용 비밀번호 서버 액션(결정 11 — 암호화 저장소). docs/product/51a §10-9 · 54 §5-1 · §5-2.
  * PC 지식베이스 화면(방 칸 「손님용 비밀번호」)이 부른다.
  *
- * - 화면에는 값이 가지 않는다 — 상태(있음/없음 · 끝 2자리)만. 값은 `revealRoomAccessCode` 로 한 번에 하나, 어드민만, 누를 때마다 기록.
+ * - 화면에는 값이 가지 않는다 — 상태(있음/없음 · 끝 2자리)만. 값은 `revealRoomAccessCode` 로 한 번에 하나, 관리 권한(manage 또는 property_info.edit)만, 누를 때마다 기록.
  * - 권한: `ACCESS_CODE_ACTION_CAPABILITY`(src/config/ai-guest-policy.ts). 지원 보기는 상태만(끝 2자리 없음), 쓰기 · 보기 forbidden.
  * - 조직 id 는 세션에서. service_role + 조직 조건, 쓰기 · 보기 DB 함수는 조직 · 권한을 한 번 더 본다.
  * - 지우기는 되돌릴 수 없다(하드 삭제 — Vault 값도 함께 지워짐). 보기 기록은 남는다.
@@ -140,7 +140,7 @@ export async function assignRoomAccessCode(input: unknown): Promise<AccessCodeSa
   }
 }
 
-/** 지우기(하드 삭제) — Vault 값도 트리거로 지워진다. 그 방은 건물 공용 값 → 옛 칸 순으로 대신 쓴다. */
+/** 지우기(하드 삭제) — Vault 값도 트리거로 지워진다. 옛 칸은 비었다(E0g) — 그 방은 비어 있게 된다. */
 export async function deleteRoomAccessCode(id: unknown): Promise<AccessCodeDeleteResult> {
   const auth = await gate("manage");
   if (!auth.ok) return auth;
@@ -161,7 +161,7 @@ export async function deleteRoomAccessCode(id: unknown): Promise<AccessCodeDelet
   }
 }
 
-/** 값 보기 — 어드민만, 한 번에 하나, 부를 때마다 보기 기록(staff_view). 값은 로그에 남기지 않는다. */
+/** 값 보기 — 관리 권한(manage 또는 property_info.edit)만, 한 번에 하나, 부를 때마다 보기 기록(staff_view). 값은 로그에 남기지 않는다. */
 export async function revealRoomAccessCode(id: unknown): Promise<AccessCodeRevealResult> {
   const auth = await gate("manage");
   if (!auth.ok) return auth;

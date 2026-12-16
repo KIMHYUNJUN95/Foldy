@@ -2134,7 +2134,7 @@ Organization-scoped shared building-operation metadata used by both admin and mo
 - `address_ja`
 - `address_en`
 - `shared_access jsonb`
-- `room_access jsonb`
+- `room_access jsonb` — **비움(E0g, 2026-12-16)**: 늘 `[]`(check `property_operation_infos_room_access_empty`). 방 출입 번호는 `access_codes`(Vault)에 — 아래 E0 · E0g 절. 칸은 옛 앱 select 때문에 남김
 - `note`
 - timestamps
 
@@ -3361,7 +3361,8 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`access_code_reveals`** (새 표): `id` · `organization_id`(cascade) · `code_id`(→ access_codes, **set null** — 코드를 지워도 기록 남음) · `building_id` · `room_id` · `kind` · `reason` check(`staff_view` · `ai_fill` · `checkin_complete` · `guest_web`) · `viewer_user_id` · `conversation_id` · `created_at`. 값은 적지 않는다.
 - 권한: 표 둘 다 RLS 켬 · 정책 없음 · service_role 만 — `access_codes` 는 `select, insert, update, delete`, `access_code_reveals` 는 `select, insert`(감사 기록 고치기 · 지우기 불가).
 - 함수(모두 SECURITY DEFINER · `search_path = ''` · service_role 만): `write_access_code(org, building, room, kind, secret, actor) → uuid` · `reveal_access_codes(org, ids[], reason, actor, conversation = null) → (code_id, secret)` · `mask_access_codes(org, texts[]) → text[]`.
-- 옮기기(마이그레이션 안 DO 블록): `property_operation_infos.room_access` → 방이 하나로 맞으면 방 줄, 아니면 확인 필요 줄 · 다시 돌려도 같은 결과. **옛 jsonb 는 비우지 않음**.
+- 옮기기(마이그레이션 안 DO 블록): `property_operation_infos.room_access` → 방이 하나로 맞으면 방 줄, 아니면 확인 필요 줄 · 다시 돌려도 같은 결과. 옛 jsonb 는 E0 에서는 비우지 않았고 **E0g(`202701090101`)에서 다시 옮긴 뒤 비움**.
+- **E0g (`202701090101`, 2026-12-16 · 커밋 전)**: ① 같은 규칙으로 다시 옮김(이미 있는 줄은 `updated_by` null 일 때만 옛 칸 값으로 Vault 값 · `last2` 바꿈) ② `room_access = '[]'` + check `property_operation_infos_room_access_empty`(칸은 지우지 않음 — 옛 앱이 select) ③ `access_code_reveals.reason` check 에 `staff_duty` · `staff_calendar` · `staff_conversation` 추가, `reveal_access_codes` 가 이 셋의 권한을 DB 에서 다시 확인(51a §10-9a 표). 함수 이름 · 인자 · 반환 그대로(`src/types/database.ts` 는 `p_reason` 합에 셋 추가). 지식 자료 다시 가리기 트리거는 그대로.
 - `log_platform_access_view` 다시 만듦 — 화면 종류에 `ai-replies` 추가(본문은 `202612280101` 그대로).
 - 서버 코드: `src/lib/ai/access-codes-server.ts` · `src/actions/room-access-codes.ts` · 타입 `src/lib/ai/kb-types.ts`(`AccessCode*`) · `src/types/database.ts`(표 2 · 함수 3) · 조직 소유 표 목록 다시 만듦(`owned-tables.generated.ts`, 167개).
 

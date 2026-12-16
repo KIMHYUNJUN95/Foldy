@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   building: null as unknown,
   buildingThrows: false,
   buildingCalls: [] as Array<{ organizationId: string; propertyName: string | null }>,
+  roomCodes: [] as Array<{ roomLabel: string; code: string }>,
+  roomCalls: [] as unknown[][],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -26,6 +28,13 @@ vi.mock("@/lib/guest-messages/guest-info-server", () => ({
     state.buildingCalls.push({ organizationId, propertyName });
     if (state.buildingThrows) throw new Error("property info read failed: 500");
     return state.building;
+  }),
+}));
+
+vi.mock("@/lib/ai/access-codes-server", () => ({
+  conversationRoomCodes: vi.fn(async (...args: unknown[]) => {
+    state.roomCalls.push(args.slice(1));
+    return state.roomCodes;
   }),
 }));
 
@@ -63,10 +72,6 @@ const FAKE_BUILDING = {
     { labelKey: "doorPassword", code: "000000" },
     { labelKey: "keyBox", code: "  " },
   ],
-  roomAccess: [
-    { roomLabel: "201", code: "111111" },
-    { roomLabel: "202", code: "222222" },
-  ],
 };
 
 beforeEach(() => {
@@ -74,6 +79,8 @@ beforeEach(() => {
   state.building = FAKE_BUILDING;
   state.buildingThrows = false;
   state.buildingCalls = [];
+  state.roomCodes = [{ roomLabel: "201", code: "111111" }];
+  state.roomCalls = [];
   state.db = createFakeSupabase({
     guest_conversations: [conversation(CONV, ORG, "201"), conversation(OTHER_CONV, OTHER_ORG, "201")],
   }).client;
@@ -122,6 +129,15 @@ describe("번호 목록", () => {
       ],
     });
     expect(state.buildingCalls).toEqual([{ organizationId: ORG, propertyName: "가부키초" }]);
+    // 방 번호는 저장소에서 이 대화 것만(이유 staff_conversation — DB 가 다시 확인, 51a §10-9)
+    expect(state.roomCalls).toEqual([[ORG, as([]).user.id, expect.objectContaining({ id: CONV, room_label: "201" }), "가부키초"]]);
+  });
+
+  it("지원 보기는 저장소 방 번호를 꺼내지 않는다 — 공용만", async () => {
+    state.session = { ...as(["guest_messages.view", "guest_messages.manage"]), supportMode: true } as Session;
+    const result = await getConversationAccessCodes(CONV);
+    expect(result.ok && result.codes.map((code) => code.kind)).toEqual(["shared"]);
+    expect(state.roomCalls).toHaveLength(0);
   });
 
   it("manage — 건물을 모르면 빈 목록", async () => {

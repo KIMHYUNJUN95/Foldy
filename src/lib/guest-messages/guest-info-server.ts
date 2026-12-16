@@ -14,7 +14,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
-import { propertyMapMetaBase, type PropertyAccessInfo, type PropertyMapMeta, type PropertyRoomCode } from "@/lib/property-map-links";
+import { propertyMapMetaBase, type PropertyAccessInfo, type PropertyMapMeta } from "@/lib/property-map-links";
 import { mergePropertyMapMeta, type PropertyOperationInfoOverride } from "@/lib/property-operation-info-rules";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { sanitizeGuestInfo, validateGuestInfoInput, type GuestInfo } from "@/lib/guest-messages/guest-info-model";
@@ -23,7 +23,7 @@ import type { Database, Json } from "@/types/database";
 type Client = SupabaseClient<Database>;
 
 const COLUMNS =
-  "canonical_name, address_ko, address_ja, address_en, shared_access, room_access, note, updated_at, guest_info, guest_info_updated_at";
+  "canonical_name, address_ko, address_ja, address_en, shared_access, note, updated_at, guest_info, guest_info_updated_at";
 
 type Row = PropertyOperationInfoOverride & { guest_info: unknown; guest_info_updated_at: string | null };
 
@@ -34,9 +34,8 @@ export type BuildingGuestInfo = {
   guestInfo: GuestInfo;
   /** 손님용 칸 버전 — 저장할 때 「내가 본 버전」으로 다시 보낸다. null = 아직 저장 안 함. */
   guestInfoUpdatedAt: string | null;
-  /** 직원용 — 출입 코드(따로 표시) · 운영 메모 있음 여부. */
+  /** 직원용 — 공용 출입 코드(따로 표시) · 운영 메모 있음 여부. 방 출입 번호는 저장소(access_codes · Vault)에만 있다(51a §10-9). */
   sharedAccess: PropertyAccessInfo[];
-  roomAccess: PropertyRoomCode[];
   hasNote: boolean;
 };
 
@@ -53,15 +52,32 @@ export type BuildingGuestInfoView = {
   hasNote: boolean;
 };
 
-export function toGuestInfoView(building: BuildingGuestInfo): BuildingGuestInfoView {
+/** `roomCodeCount` = 저장소의 이 건물 방 출입 번호 줄 수(`countStoredRoomCodes`) — 값은 읽지 않는다. */
+export function toGuestInfoView(building: BuildingGuestInfo, roomCodeCount: number): BuildingGuestInfoView {
   return {
     canonicalName: building.canonicalName,
     guestInfo: building.guestInfo,
     guestInfoUpdatedAt: building.guestInfoUpdatedAt,
     sharedCodeCount: building.sharedAccess.filter((access) => access.code.trim()).length,
-    roomCodeCount: building.roomAccess.filter((room) => room.code.trim()).length,
+    roomCodeCount,
     hasNote: building.hasNote,
   };
+}
+
+/** 저장소(access_codes)의 이 건물 방 손님용 출입 번호 줄 수(확인 필요 줄 포함) — 개수만, 값 · 기록 없음. */
+export async function countStoredRoomCodes(db: Client, organizationId: string, canonicalName: string): Promise<number> {
+  const building = (await getOrgBuildingCatalog(organizationId)).byCanonical.get(canonicalName);
+  if (!building) return 0;
+  const { count, error } = await db
+    .from("access_codes")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("building_id", building.id)
+    .eq("kind", "entry")
+    .eq("audience", "guest")
+    .or("room_id.not.is.null,needs_review.eq.true");
+  if (error) throw new Error(`access codes count failed: ${error.code ?? "unknown"}`);
+  return count ?? 0;
 }
 
 function untyped(client: Client): SupabaseClient {
@@ -76,7 +92,6 @@ function toBuilding(base: PropertyMapMeta, row: Row | null): BuildingGuestInfo {
     guestInfo: sanitizeGuestInfo(row?.guest_info),
     guestInfoUpdatedAt: row?.guest_info_updated_at ?? null,
     sharedAccess: merged.sharedAccess,
-    roomAccess: merged.roomAccess ?? [],
     hasNote: Boolean(merged.note?.trim()),
   };
 }
@@ -158,7 +173,6 @@ export async function saveBuildingGuestInfo(
         address_ja: base.address.ja,
         address_en: base.address.en,
         shared_access: base.sharedAccess as unknown as Json,
-        room_access: (base.roomAccess ?? []) as unknown as Json,
         note: base.note ?? "",
         guest_info: value,
         // 직원이 저장한 줄이 아니다 — 「줄 없음」 화면에서 연 출입 코드 저장이 이 줄을 고칠 수 있게(property-operation-info.ts).

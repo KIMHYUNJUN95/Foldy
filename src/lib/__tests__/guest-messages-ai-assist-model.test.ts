@@ -142,47 +142,29 @@ describe("자리 표시", () => {
   });
 });
 
-describe("이 방 손님용 출입 코드", () => {
-  const building = {
-    sharedAccess: [
-      { labelKey: "storagePassword", code: "9999" },
-      { labelKey: "doorPassword", code: "1111" },
-    ],
-    roomAccess: [
-      { roomLabel: "201", code: "2010" },
-      { roomLabel: "202", code: "2020" },
-    ],
-  };
+describe("손님용 공용 출입 코드(저장소에 값이 없을 때만 부른다)", () => {
+  const sharedAccess = [
+    { labelKey: "storagePassword", code: "9999" },
+    { labelKey: "doorPassword", code: "1111" },
+  ];
 
-  it("지금 방 번호만 — 다른 방 · 직원용은 고르지 않는다", () => {
-    expect(guestEntryCodeFor(building, "202")).toBe("2020");
-    expect(guestEntryCodeFor(building, "아라키초A 201")).toBe("2010");
-    expect(guestEntryCodeFor(building, "301")).toBeNull();
-    expect(guestEntryCodeFor(building, null)).toBeNull();
-  });
-
-  it("표기만 다른 방은 후보가 하나일 때만 — 둘이면 못 찾음(다른 방 번호를 보내지 않는다)", () => {
-    expect(guestEntryCodeFor(building, "201_2")).toBe("2010");
-    const twice = { sharedAccess: [], roomAccess: [{ roomLabel: "201", code: "1" }, { roomLabel: "201", code: "2" }] };
-    expect(guestEntryCodeFor(twice, "201_2")).toBeNull();
-  });
-
-  it("방 코드가 없는 건물은 손님용 공용 번호 하나일 때만", () => {
-    expect(guestEntryCodeFor({ sharedAccess: building.sharedAccess, roomAccess: [] }, "1")).toBe("1111");
-    expect(guestEntryCodeFor({ sharedAccess: [{ labelKey: "storagePassword", code: "9" }], roomAccess: [] }, "1")).toBeNull();
+  it("손님용 공용 번호가 하나일 때만 — 직원용은 고르지 않는다", () => {
+    expect(guestEntryCodeFor({ sharedAccess })).toBe("1111");
+    expect(guestEntryCodeFor({ sharedAccess: [{ labelKey: "storagePassword", code: "9" }] })).toBeNull();
     expect(
-      guestEntryCodeFor(
-        {
-          sharedAccess: [
-            { labelKey: "doorPassword", code: "1" },
-            { labelKey: "roomPassword", code: "2" },
-          ],
-          roomAccess: [],
-        },
-        "1",
-      ),
+      guestEntryCodeFor({
+        sharedAccess: [
+          { labelKey: "doorPassword", code: "1" },
+          { labelKey: "roomPassword", code: "2" },
+        ],
+      }),
     ).toBeNull();
-    expect(guestEntryCodeFor(null, "1")).toBeNull();
+    expect(guestEntryCodeFor(null)).toBeNull();
+  });
+
+  it("옛 방 번호 칸은 읽지 않는다(방 번호는 저장소에만 — 51a §10-9)", () => {
+    const legacy = { sharedAccess: [], roomAccess: [{ roomLabel: "201", code: "2010" }] };
+    expect(guestEntryCodeFor(legacy)).toBeNull();
   });
 });
 

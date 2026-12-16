@@ -105,14 +105,20 @@ function wifiValuesOf(building: BuildingGuestInfo | null): string[] {
   return [building.guestInfo.wifiName, building.guestInfo.wifiPassword].filter((value) => value.trim());
 }
 
-/** 가릴 값 전부: 출입 코드(공용 + 방) + 와이파이 이름 · 비밀번호. 저장 · 모델 입력 · 모델 출력 모두 이 목록으로 가린다. */
+/**
+ * 건물 칸의 가릴 값: 공용 출입 코드 + 와이파이 이름 · 비밀번호. 방 번호 · 저장소 와이파이는 저장소 안에서 먼저 가린다
+ * (`maskStoredAccessCodes`, 51a §10-9) — 이 목록은 그 위에 한 번 더.
+ */
 export function secretsOf(building: BuildingGuestInfo | null): string[] {
   if (!building) return [];
-  return [
-    ...building.sharedAccess.map((access) => access.code),
-    ...building.roomAccess.map((room) => room.code),
-    ...wifiValuesOf(building),
-  ].filter((code) => code.trim());
+  return [...building.sharedAccess.map((access) => access.code), ...wifiValuesOf(building)].filter((code) => code.trim());
+}
+
+/** 저장소 값(방 › 건물 공용) → 없을 때만, 그 건물에 방 번호 줄이 없으면 손님용 공용 번호. 저장소를 못 읽었으면 null. */
+function storedOrSharedEntryCode(prepared: Pick<Prepared, "stored" | "building">): string | null {
+  if (!prepared.stored) return null;
+  if (prepared.stored.entryCode) return prepared.stored.entryCode;
+  return prepared.stored.buildingHasRoomEntries ? null : guestEntryCodeFor(prepared.building);
 }
 
 const hideSecrets = (text: string, secrets: readonly string[]) => maskEntryCodes(text, secrets).split(MASKED_CODE).join(MASK);
@@ -459,8 +465,12 @@ export async function attachReplyToPairs(
     const thread = (await loadRecentThread(db, organizationId, conversation.id)).filter((message) => message.sent_at < before);
     const question = pickAssistQuestion(thread);
     if (!question || sentAt.getTime() - Date.parse(question.sent_at) > PAIR_WINDOW_MS) return;
-    const building = await loadBuildingGuestInfo(db, organizationId, conversation.property_name);
-    const masked = maskPastReply(text, secretsOf(building), [conversation.guest_name]);
+    // 저장소 값(방 번호 · 와이파이)은 DB 안에서 먼저 가린다 — 못 가리면 던져 저장하지 않는다(아래 catch).
+    const [[storedMasked], building] = await Promise.all([
+      maskStoredAccessCodes(db, organizationId, [text]),
+      loadBuildingGuestInfo(db, organizationId, conversation.property_name),
+    ]);
+    const masked = maskPastReply(storedMasked, secretsOf(building), [conversation.guest_name]);
     const { error } = await db
       .from("guest_reply_pairs")
       .update({ reply_text: masked, updated_at: new Date().toISOString() })
@@ -485,7 +495,7 @@ type Prepared = {
   reservationNumbers: string[];
   replies: SavedReply[];
   embedding: PairEmbedding | null;
-  /** 방별 비밀번호 저장소 값(초안 만들 때만 — 꺼낼 때 기록이 남는다). 없으면 옛 칸으로 대신. */
+  /** 방별 비밀번호 저장소 값(초안 만들 때만 — 꺼낼 때 기록이 남는다). 못 읽었으면 null(출입 번호는 채우지 않는다). */
   stored: GuestAccessValues | null;
 };
 
@@ -512,8 +522,8 @@ async function loadReservationNumbers(db: Client, organizationId: string, conver
 }
 
 /**
- * 저장소(Vault)의 이 대화 방 · 건물 값 — 대화의 room_id 가 있으면 그 방, 없으면 건물(예약 건물 이름 → 회사 건물 목록).
- * 실패하면 null(옛 칸으로 대신 — 초안은 계속).
+ * 저장소(Vault)의 이 대화 방 · 건물 값 — 대화의 room_id 가 있으면 그 방, 없으면 방 이름이 맞는 방(하나일 때만), 그다음 건물 공용.
+ * 실패하면 null(출입 번호는 채우지 않고 초안은 계속).
  */
 async function loadStoredAccess(
   db: Client,
@@ -529,7 +539,7 @@ async function loadStoredAccess(
     if (room.error) throw new Error(room.error.code ?? "unknown");
     const roomId = (room.data as { room_id?: string | null } | null)?.room_id ?? null;
     const buildingId = catalog.lookup(conversation.property_name)?.id ?? null;
-    return await loadGuestAccessValues(db, organizationId, { roomId, buildingId }, {
+    return await loadGuestAccessValues(db, organizationId, { roomId, buildingId, roomLabel: conversation.room_label }, {
       actorId: draftFor.actorId,
       conversationId: conversation.id,
       includeEntry: draftFor.canSeeCodes,
@@ -900,7 +910,7 @@ export async function buildAssistDraft(
   const filled = fillAssistPlaceholders(
     safeText,
     {
-      entryCode: viewer.canSeeCodes ? (prepared.stored?.entryCode ?? guestEntryCodeFor(prepared.building, conversation.room_label)) : null,
+      entryCode: viewer.canSeeCodes ? storedOrSharedEntryCode(prepared) : null,
       wifi: wifiText(prepared.building, viewer.lang, prepared.stored),
     },
     viewer.lang,

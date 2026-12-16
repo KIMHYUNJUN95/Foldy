@@ -7,14 +7,15 @@ import { todaySkipReason } from "@/lib/cleaning-assign/task-kind";
 import { physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
 import { getCleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
-import { loadTodayRooms } from "@/lib/cleaning-assign/data";
+import { loadAssignments, loadTodayRooms } from "@/lib/cleaning-assign/data";
+import { loadDutyRoomCodes } from "@/lib/ai/access-codes-server";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { loadPropertyMapMeta } from "@/lib/property-operation-info";
 import { localizePropertyName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { getSessionBuildingNames } from "@/lib/buildings/catalog";
+import { getOrgBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 /** 배정 · 신청이 바뀌면 새로고침 없이 다시 읽는다(PC ↔ 모바일 실시간, `src/lib/cleaning-assign/live.ts`). */
 const LIVE_KINDS = ["cleaning_assign"] as const;
@@ -91,10 +92,15 @@ export default async function MobileShiftTodayPage() {
     else if (!entry.others.has(row.staff_user_id)) entry.others.set(row.staff_user_id, value);
   }
   const buildingLabels = await getSessionBuildingNames(session, locale);
-  // 방 출입 번호 · 지도 링크 — 회사 건물 카탈로그 + 저장된 운영 정보(0-D ②). 전엔 코드 기본값(우리 회사 값)이었다.
-  // 읽기 실패면 비운다(출입 번호 없이 — 옛 값을 보이지 않는다).
-  const propertyInfos = (await loadPropertyMapMeta(session)).items;
-  const metaByName = new Map(propertyInfos.map((item) => [item.canonicalName, item]));
+  // 지도 링크 — 회사 건물 카탈로그 + 저장된 운영 정보(0-D ②). 전엔 코드 기본값(우리 회사 값)이었다.
+  // 읽기 실패면 비운다.
+  // 방 출입 번호 — 저장소(Vault)에서 오늘 내 배정 방만 한 번에(이유 staff_duty, DB 가 배정을 다시 확인 · 기록). 지원 보기는 꺼내지 않는다.
+  // 못 꺼내면 번호 없이 화면은 그대로, 실패는 로그로 남긴다(51a §10-9).
+  const [propertyMeta, doorCodes] = await Promise.all([
+    loadPropertyMapMeta(session),
+    session.supportMode ? Promise.resolve(new Map<string, string>()) : loadMyDoorCodes(service, session.organization.id, session.user.id, today),
+  ]);
+  const metaByName = new Map(propertyMeta.items.map((item) => [item.canonicalName, item]));
   const rooms = data.rooms.map((room) => {
     const meta = metaByName.get(room.propertyName) ?? null;
     const entry = sessionsByRoom.get(room.roomKey) ?? sessionsByRoom.get(room.sessionRoomLabel) ?? null;
@@ -130,7 +136,7 @@ export default async function MobileShiftTodayPage() {
       // 오늘 청소 안 하는 이유 — 서버 `startMyRoom` 과 같은 규칙(`todaySkipReason`).
       skipReason: todaySkipReason({ ...room, status, hasSession: roomSession !== null }),
       buildingLabel: localizePropertyName(room.propertyName, buildingLabels),
-      doorCode: meta?.roomAccess?.find((item) => item.roomLabel === room.roomLabel)?.code ?? null,
+      doorCode: doorCodes.get(room.roomKey) ?? null,
       mapsUrl: meta?.googleMapsUrl ?? null,
       session: roomSession,
     };
@@ -143,4 +149,23 @@ export default async function MobileShiftTodayPage() {
       <TodayRoomsView copy={copy} locale={locale} data={{ ...data, rooms }} stale={stale} />
     </MobileShell>
   );
+}
+
+async function loadMyDoorCodes(
+  service: ReturnType<typeof getSupabaseServiceClient>,
+  organizationId: string,
+  userId: string,
+  today: string,
+): Promise<Map<string, string>> {
+  try {
+    const [assignments, catalog] = await Promise.all([
+      loadAssignments(service, organizationId, today, today, userId),
+      getOrgBuildingCatalog(organizationId),
+    ]);
+    const idByName = new Map(catalog.list.map((building) => [building.canonicalName, building.id]));
+    return await loadDutyRoomCodes(service, organizationId, userId, assignments, (name) => idByName.get(name) ?? null);
+  } catch (error) {
+    console.error("[shift-today] door codes unavailable", error instanceof Error ? error.message : "unknown");
+    return new Map();
+  }
 }

@@ -68,7 +68,6 @@ vi.mock("@/lib/guest-messages/guest-info-server", () => ({
       canonicalName: "건물A",
       guestInfo: { wifiName: "FoldyNet-5G", wifiPassword: "sunny2026" },
       sharedAccess: [{ code: "4821" }],
-      roomAccess: [{ roomLabel: "101", code: "7390" }],
     },
   ]),
 }));
@@ -151,7 +150,8 @@ type Rows = Record<string, Array<Record<string, unknown>>>;
 let vault: Map<string, string>;
 /** `ai_kb_undo_approve` 가짜 — 실제 판정 · 잠금 · 한 트랜잭션은 DB 함수(시험: scripts/dev/ai-msg-e0f-role-sim.sql). */
 let undoRpc: (args: Record<string, unknown>) => { data: unknown; error: unknown };
-const MANAGE_ACTORS = new Set(["admin"]);
+/** DB 함수 권한 흉내 — view + (manage 또는 property_info.edit), 2026-12-16 사용자 결정. */
+const MANAGE_ACTORS = new Set(["admin", "editor"]);
 
 function accessCodeRpcs() {
   return {
@@ -273,6 +273,9 @@ function seed(extra: Record<string, unknown[]> = {}) {
 
 const asAdmin = () => (session = { organization: { id: ORG }, user: { id: "admin", preferredLanguage: "ko" }, capabilities: ADMIN_CAPS, supportMode: null });
 const asManager = () => (session = { organization: { id: ORG }, user: { id: "manager", preferredLanguage: "ko" }, capabilities: MANAGER_CAPS, supportMode: null });
+/** 숙소 정보 편집 권한이 있는 매니저(cs_staff 기본) — 방 비밀번호 보기 · 고치기 O. */
+const asEditorManager = () =>
+  (session = { organization: { id: ORG }, user: { id: "editor", preferredLanguage: "ko" }, capabilities: [...MANAGER_CAPS, "property_info.edit"], supportMode: null });
 
 beforeEach(() => {
   seed();
@@ -377,6 +380,9 @@ describe("표 칸 · 쓰인 횟수 · 번역 표시", () => {
 
 describe("항목 쓰기", () => {
   it("글 속 실제 와이파이 · 출입 번호는 자리 표시로 바꿔 저장(maskedSecrets)", async () => {
+    // 방 번호는 저장소(Vault)에만 있다 — 옛 room_access 칸은 비었다(51a §10-9).
+    service.tables.access_codes = [{ id: "ac-room", organization_id: ORG, building_id: BLD, room_id: ROOM, kind: "entry", audience: "guest" }];
+    vault.set("ac-room", "7390");
     const result = await createKnowledgeItem({
       topicKey: "wifi",
       scope: "room",
@@ -610,7 +616,7 @@ describe("방별 손님용 비밀번호(결정 11 — 암호화 저장소)", () 
     expect(manager.ok && manager.board.canManage).toBe(false);
   });
 
-  it("보기(reveal)는 어드민만 · 누를 때마다 기록", async () => {
+  it("보기(reveal)는 관리 권한만(편집 권한 없는 매니저 X) · 누를 때마다 기록", async () => {
     const saved = await saveRoomAccessCode({ buildingId: BLD, roomId: ROOM, kind: "entry", value: SECRET });
     const id = saved.ok ? saved.code.id : "";
     expect(await revealRoomAccessCode(id)).toEqual({ ok: true, id, value: SECRET });
@@ -624,7 +630,27 @@ describe("방별 손님용 비밀번호(결정 11 — 암호화 저장소)", () 
     expect(service.tables.access_code_reveals).toHaveLength(1);
   });
 
-  it("매니저 · 지원 보기는 저장 · 지우기 · 방 고르기 거부", async () => {
+  it("숙소 정보 편집 권한 매니저는 목록 관리 · 저장 · 보기 · 방 고르기 · 지우기 O(2026-12-16), 지원 보기는 여전히 X", async () => {
+    asEditorManager();
+    const list = await listRoomAccessCodes();
+    expect(list.ok && list.board.canManage).toBe(true);
+    const saved = await saveRoomAccessCode({ buildingId: BLD, roomId: null, kind: "entry", value: SECRET });
+    expect(saved.ok).toBe(true);
+    const id = saved.ok ? saved.code.id : "";
+    expect(await revealRoomAccessCode(id)).toEqual({ ok: true, id, value: SECRET });
+    expect(service.tables.access_code_reveals?.at(-1)).toMatchObject({ reason: "staff_view", viewer_user_id: "editor" });
+    const REVIEW = "ac0000fe-0000-4000-8000-000000000000";
+    service.tables.access_codes!.push(
+      { id: REVIEW, organization_id: ORG, building_id: BLD, room_id: null, kind: "entry", audience: "guest", last2: "55", needs_review: true, source_label: "101호", updated_at: "2026-12-15T00:00:00Z" },
+    );
+    vault.set(REVIEW, SECRET);
+    expect(await assignRoomAccessCode({ id: REVIEW, roomId: ROOM })).toMatchObject({ ok: true, code: { roomId: ROOM } });
+    expect(await deleteRoomAccessCode(id)).toEqual({ ok: true, id });
+    session = { ...session, supportMode: { operatorUserId: "op" } };
+    expect(await saveRoomAccessCode({ buildingId: BLD, roomId: ROOM, kind: "entry", value: SECRET })).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("매니저(편집 권한 없음) · 지원 보기는 저장 · 지우기 · 방 고르기 거부", async () => {
     asManager();
     expect(await saveRoomAccessCode({ buildingId: BLD, roomId: ROOM, kind: "entry", value: SECRET })).toEqual({ ok: false, error: "forbidden" });
     expect(await deleteRoomAccessCode(ITEM)).toEqual({ ok: false, error: "forbidden" });

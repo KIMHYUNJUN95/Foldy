@@ -1,5 +1,5 @@
 /**
- * 건물 운영 정보(주소 · 출입 코드 · 운영 메모) 합치기 · 검사 규칙 — **순수 모듈** (2026-11-12 예약 캘린더 점검).
+ * 건물 운영 정보(주소 · 공용 출입 코드 · 운영 메모) 합치기 · 검사 규칙 — **순수 모듈** (2026-11-12 예약 캘린더 점검).
  *
  * DB 를 읽고 쓰는 쪽은 `property-operation-info.ts`. 여기는 테스트할 수 있게 규칙만 둔다.
  *
@@ -8,7 +8,7 @@
  * - **기본값으로 물러서는 건 표가 없을 때뿐**(42P01 · PGRST205). 다른 오류(권한 · 네트워크 · 시간 초과)에 기본값을 보이면
  *   이미 바뀐 출입 코드를 옛 값으로 보여 준다 — 그때는 오류로 다룬다.
  */
-import type { PropertyAccessInfo, PropertyMapMeta, PropertyRoomCode } from "@/lib/property-map-links";
+import type { PropertyAccessInfo, PropertyMapMeta } from "@/lib/property-map-links";
 
 export type PropertyOperationInfoOverride = {
   canonical_name: string;
@@ -16,7 +16,6 @@ export type PropertyOperationInfoOverride = {
   address_ja: string | null;
   address_en: string | null;
   shared_access: unknown;
-  room_access: unknown;
   note: string | null;
   updated_at?: string | null;
 };
@@ -73,31 +72,20 @@ export function sanitizeSharedAccess(value: unknown): PropertyAccessInfo[] | nul
   return result;
 }
 
-/** 객실 출입 코드 — 방 이름이 있는 줄만, 빈 코드도 남긴다. 목록이 아니면 `null`. */
-export function sanitizeRoomAccess(value: unknown): PropertyRoomCode[] | null {
-  if (!Array.isArray(value)) return null;
-  const result: PropertyRoomCode[] = [];
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const record = entry as Record<string, unknown>;
-    const roomLabel = text(record.roomLabel);
-    if (!roomLabel) continue;
-    result.push({ roomLabel, code: text(record.code).slice(0, PROPERTY_INFO_LIMITS.code) });
-  }
-  return result;
-}
-
 export function cloneBasePropertyMapMeta(item: PropertyMapMeta): PropertyMapMeta {
   return {
     ...item,
     note: item.note ?? "",
-    roomAccess: (item.roomAccess ?? []).map((room) => ({ ...room })),
+    roomAccess: [],
     sharedAccess: item.sharedAccess.map((access) => ({ ...access })),
     updatedAt: null,
   };
 }
 
-/** 코드 기본값 + 저장된 줄. 저장된 줄이 있으면 출입 코드 · 메모는 저장된 값 그대로(빈 값 포함). 주소만 비면 기본 주소. */
+/**
+ * 코드 기본값 + 저장된 줄. 저장된 줄이 있으면 공용 출입 정보 · 메모는 저장된 값 그대로(빈 값 포함). 주소만 비면 기본 주소.
+ * 방 출입 번호(`roomAccess`)는 이 표에서 읽지 않는다 — 저장소(access_codes · Vault)로 옮겼고 화면마다 서버가 채운다(51a §10-9).
+ */
 export function mergePropertyMapMeta(base: PropertyMapMeta, override?: PropertyOperationInfoOverride): PropertyMapMeta {
   if (!override) return cloneBasePropertyMapMeta(base);
   return {
@@ -108,15 +96,18 @@ export function mergePropertyMapMeta(base: PropertyMapMeta, override?: PropertyO
       en: text(override.address_en) || base.address.en,
     },
     note: text(override.note),
-    roomAccess: sanitizeRoomAccess(override.room_access) ?? (base.roomAccess ?? []).map((room) => ({ ...room })),
+    roomAccess: [],
     sharedAccess: sanitizeSharedAccess(override.shared_access) ?? base.sharedAccess.map((access) => ({ ...access })),
     updatedAt: override.updated_at ?? null,
   };
 }
 
-export type PropertyInfoInput = Pick<PropertyMapMeta, "address" | "note" | "roomAccess" | "sharedAccess">;
+export type PropertyInfoInput = Pick<PropertyMapMeta, "address" | "note" | "sharedAccess">;
 
-/** 저장할 값 검사 · 다듬기 — 길이 · 줄 수 제한. 통과하면 DB 에 그대로 넣을 값. */
+/**
+ * 저장할 값 검사 · 다듬기 — 길이 · 줄 수 제한. 통과하면 DB 에 그대로 넣을 값.
+ * 방 출입 번호는 받지 않는다 — 옛 화면이 `roomAccess` 를 보내도 무시한다(편집은 지식베이스 한 곳, 51a §10-9).
+ */
 export function validatePropertyInfoInput(
   base: PropertyMapMeta,
   data: PropertyInfoInput,
@@ -128,7 +119,6 @@ export function validatePropertyInfoInput(
         address_ja: string;
         address_ko: string;
         note: string;
-        room_access: PropertyRoomCode[];
         shared_access: PropertyAccessInfo[];
       };
     }
@@ -139,14 +129,13 @@ export function validatePropertyInfoInput(
   const addresses = [data.address.ko, data.address.ja, data.address.en].map(text);
   const note = text(data.note);
   const rawShared = Array.isArray(data.sharedAccess) ? data.sharedAccess : [];
-  const rawRooms = Array.isArray(data.roomAccess) ? data.roomAccess : [];
-  if (rawShared.length > PROPERTY_INFO_LIMITS.entries || rawRooms.length > PROPERTY_INFO_LIMITS.entries) {
+  if (rawShared.length > PROPERTY_INFO_LIMITS.entries) {
     return { ok: false, error: "too_long" };
   }
   if (addresses.some((value) => value.length > PROPERTY_INFO_LIMITS.address) || note.length > PROPERTY_INFO_LIMITS.note) {
     return { ok: false, error: "too_long" };
   }
-  const codes = [...rawShared, ...rawRooms].map((entry) => text((entry as { code?: unknown })?.code));
+  const codes = rawShared.map((entry) => text((entry as { code?: unknown })?.code));
   if (codes.some((code) => code.length > PROPERTY_INFO_LIMITS.code)) return { ok: false, error: "too_long" };
   return {
     ok: true,
@@ -155,7 +144,6 @@ export function validatePropertyInfoInput(
       address_ja: addresses[1] || base.address.ja,
       address_en: addresses[2] || base.address.en,
       note,
-      room_access: sanitizeRoomAccess(rawRooms) ?? [],
       shared_access: sanitizeSharedAccess(rawShared) ?? [],
     },
   };

@@ -10,7 +10,6 @@
  */
 
 import { DISCOUNT_RULE, matchesKeywordRule, TEMPERATURE_RULE } from "@/config/ai-guest-policy";
-import { pickSingleRoomAccess } from "@/lib/guest-messages/access-codes";
 import { maskEntryCodes, MASKED_CODE } from "@/lib/guest-messages/auto-model";
 import type { GuestLang } from "@/lib/guest-messages/guest-info-model";
 import { messagePlainText } from "@/lib/guest-messages/message-body";
@@ -539,20 +538,14 @@ export function similarityOf(distance: number): number {
 const GUEST_SHARED_ACCESS = new Set(["roomPassword", "doorPassword"]);
 
 /**
- * 초안 `{entry_code_room}` 에 넣을 값 — **지금 예약의 방**에 저장된 번호, 없으면 손님용 공용 번호(모든 방 같음 · 현관),
- * 그것도 없으면 null(자리 표시가 남는다). 다른 방 · 직원용 번호는 절대 고르지 않는다.
+ * 초안 `{entry_code_room}` 대신 값 — 저장소(방 · 건물 공용 줄)에 값이 없을 때만 부른다. 손님용 공용 번호(모든 방 같음 · 현관)가
+ * 정확히 하나면 그것, 아니면 null(자리 표시가 남는다). 방 번호는 저장소에만 있다(51a §10-9) — 그 건물에 방 번호가 있으면 부르는 쪽이
+ * 이 값을 쓰지 않는다(다른 방 · 직원용 번호는 절대 고르지 않는다).
  */
 export function guestEntryCodeFor(
-  building: {
-    sharedAccess: ReadonlyArray<{ labelKey: string; code: string }>;
-    roomAccess: ReadonlyArray<{ roomLabel: string; code: string }>;
-  } | null,
-  roomLabel: string | null,
+  building: { sharedAccess: ReadonlyArray<{ labelKey: string; code: string }> } | null,
 ): string | null {
   if (!building) return null;
-  const room = pickSingleRoomAccess(roomLabel, building.roomAccess.filter((item) => item.code.trim()));
-  if (room) return room.code.trim();
-  if (building.roomAccess.some((item) => item.code.trim())) return null;
   const shared = building.sharedAccess.filter((item) => item.code.trim() && GUEST_SHARED_ACCESS.has(item.labelKey));
   return shared.length === 1 ? shared[0].code.trim() : null;
 }

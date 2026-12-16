@@ -274,14 +274,16 @@ describe("searchInbox — 조직 범위", () => {
     expect(calls.eq.some(([col]) => col === "organization_id")).toBe(true);
     for (const call of calls.rpc) expect(call.args.p_organization_id).toBe("org-1");
   });
-  it("코드를 못 보는 사람은 가리기 정규식을 넘긴다(코드를 못 읽으면 숫자 묶음 전체)", async () => {
-    const { db, calls } = fakeDb([], { failBuildingInfo: true });
-    await searchInbox(db as never, "org-1", "482913", { building: null, channel: "all" }, new Date(), {
-      canSeeCodes: false,
-      canManageAuto: false,
-    });
-    const args = calls.rpc.find((c) => c.name === "guest_conversation_search")!.args;
-    expect(args.p_code_mask).toBe("[0-9#*]{3,}");
+  it("코드를 못 보는 사람은 숫자 묶음 전체를 가리는 정규식을 넘긴다(방 번호는 저장소에 있어 목록으로 못 줌 — E0g)", async () => {
+    for (const options of [{ failBuildingInfo: true }, {}]) {
+      const { db, calls } = fakeDb([], options);
+      await searchInbox(db as never, "org-1", "482913", { building: null, channel: "all" }, new Date(), {
+        canSeeCodes: false,
+        canManageAuto: false,
+      });
+      const args = calls.rpc.find((c) => c.name === "guest_conversation_search")!.args;
+      expect(args.p_code_mask).toBe("[0-9#*]{3,}");
+    }
     const seen = fakeDb([]);
     await searchInbox(seen.db as never, "org-1", "482913", { building: null, channel: "all" });
     expect(seen.calls.rpc.find((c) => c.name === "guest_conversation_search")!.args.p_code_mask).toBeUndefined();

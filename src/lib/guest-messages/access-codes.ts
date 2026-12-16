@@ -5,16 +5,17 @@
  *   대소문자 무시하고 ① t == c ② 끝 `#` 와 그 앞 `_숫자` 묶음을 뗀 t == c(`201_2` · `401_2_2` · `202#`)
  *   ③ ②의 t 가 영문 한 글자 + 숫자, c 가 그 숫자(`K202` ↔ `202` — `Ab402` ↔ `402` 는 아님)
  *   ④ ②의 t 가 숫자, c 가 숫자 + f(`2` ↔ `2f`, 거꾸로도). 이 밖의 느슨한 맞추기는 하지 않는다.
- *   정확히 같은 라벨(①)이 있으면 그것만 · 손님에게 가는 값(`pickSingleRoomAccess`)은 후보가 하나일 때만 쓴다(둘 이상이면 못 찾음). 답장 칸 넣기 목록 · 자동 안내 변수 · 예약 패널 「출입 번호」가 같이 쓴다.
+ *   정확히 같은 라벨(①)이 있으면 그것만 · 손님에게 가는 값(`pickSingleRoomAccess`)은 후보가 하나일 때만 쓴다(둘 이상이면 못 찾음).
+ *   지금은 자동 안내가 예약 방 이름 → 저장소 방을 찾을 때(정확히 맞는 방이 없을 때만) 쓴다(51a §10-9).
  * - `canSeeStaffCodes`: 번호를 볼 사람 — `guest_messages.manage` 또는 `property_info.edit`(Q9 확정).
  *   대화 방 라벨이 비었거나 공백뿐이면(코드 방 라벨도 다듬어 비면) 맞지 않는다. AI 답장 도우미 손님용 번호도 같은 규칙.
- * - `conversationAccessCodes`: 이 대화에 보일 번호 — 공용 번호(빈 값 빼고) + 이 방 번호(빈 값 · 다른 방 빼고). 라벨은 부르는 쪽이 정한다.
+ * - `conversationAccessCodes`: 이 대화에 보일 번호 — 공용 번호(빈 값 빼고) + 저장소에서 꺼낸 이 방 번호. 라벨은 부르는 쪽이 정한다.
  *
  * 번호 값은 서버 안에서만 다룬다 — 화면에는 권한을 다시 본 서버 액션(`getConversationAccessCodes`)으로만 간다.
  */
 
 import type { Dictionary } from "@/lib/i18n";
-import type { PropertyAccessInfo, PropertyRoomCode } from "@/lib/property-map-links";
+import type { PropertyAccessInfo } from "@/lib/property-map-links";
 
 export type ConversationAccessCode = { kind: "shared" | "room"; label: string; code: string };
 
@@ -83,10 +84,13 @@ export function accessLabel(access: PropertyAccessInfo, t: Dictionary["mobile"])
   return prefix ? `${prefix} · ${labels[access.labelKey]}` : labels[access.labelKey];
 }
 
-/** 이 대화에 보일 번호 — 공용 먼저, 이 방은 뒤. 건물을 모르면 빈 목록. */
+/**
+ * 이 대화에 보일 번호 — 공용 먼저, 이 방은 뒤. 건물을 모르면 빈 목록.
+ * 방 번호(`roomCodes`)는 부르는 쪽이 저장소에서 이 대화 방 것만 꺼내 넘긴다(`loadConversationRoomCodes`, 51a §10-9).
+ */
 export function conversationAccessCodes(
-  building: { sharedAccess: readonly PropertyAccessInfo[]; roomAccess: readonly PropertyRoomCode[] } | null,
-  conversationRoom: string | null,
+  building: { sharedAccess: readonly PropertyAccessInfo[] } | null,
+  roomCodes: ReadonlyArray<{ roomLabel: string; code: string }>,
   labels: { shared: (access: PropertyAccessInfo) => string; room: (roomLabel: string) => string },
 ): ConversationAccessCode[] {
   if (!building) return [];
@@ -94,7 +98,8 @@ export function conversationAccessCodes(
     ...building.sharedAccess
       .filter((access) => access.code.trim())
       .map((access): ConversationAccessCode => ({ kind: "shared", label: labels.shared(access), code: access.code })),
-    ...pickRoomAccess(conversationRoom, building.roomAccess.filter((room) => room.code.trim()))
+    ...roomCodes
+      .filter((room) => room.code.trim())
       .map((room): ConversationAccessCode => ({ kind: "room", label: labels.room(room.roomLabel), code: room.code })),
   ];
 }

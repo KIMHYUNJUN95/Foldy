@@ -85,7 +85,14 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
     case "reservation.same_day_new":
     case "reservation.same_day_cancel":
     case "reservation.checkin_date_changed":
+    case "reservation.new":
       return "/admin/calendar";
+    case "checkin.completed": {
+      const day = record.checkInDate;
+      return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/checkin?date=${day}` : "/admin/checkin";
+    }
+    case "daily_report.slack_result":
+      return "/admin/settings/integrations";
     case "cleaning.assignment_changed":
     case "cleaning.overdue": {
       const day = typeof record.workDate === "string" ? record.workDate : record.dayKey;

@@ -251,6 +251,16 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "cleaning.completed": { eventKey: "cleaning.completed", sessionId: "s-1", buildingName: "Harbor A", roomLabel: "201", cleaningDate: "2026-12-15" },
   "announcement.published": { eventKey: "announcement.published", announcementId: "a-1", announcementTitle: "Holiday hours" },
   "board.new_post": { eventKey: "board.new_post", postId: "p-1", postTitle: "Lunch" },
+  "reservation.new": { eventKey: "reservation.new", reservationId: "r-1", buildingName: "Harbor A", roomLabel: "201", checkInDate: "2026-12-20" },
+  "checkin.completed": {
+    eventKey: "checkin.completed",
+    stayId: "s-1",
+    buildingName: "Harbor A",
+    roomLabel: "201",
+    roomCount: 2,
+    checkInDate: "2026-12-20",
+  },
+  "daily_report.slack_result": { eventKey: "daily_report.slack_result", reportDate: "2026-12-16", reason: "error" },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

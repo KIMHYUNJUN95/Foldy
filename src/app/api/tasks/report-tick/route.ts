@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canSendDailyReport, logDailyReportSent, postDailyReportToSlack } from "@/lib/daily-report-slack";
 import { filterOrganizationsWithFeature } from "@/lib/features";
+import { scheduleDailyReportSlackFailed } from "@/lib/notifications/sources/daily-report";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { safeEqualSecret } from "@/lib/api-secret";
 
@@ -89,6 +90,13 @@ export async function POST(request: NextRequest) {
     if (!posted.ok) {
       failed += 1;
       await finish({ status: "failed", error: posted.reason });
+      scheduleDailyReportSlackFailed({
+        organizationId: row.organization_id,
+        userId: row.user_id,
+        reportDate: row.report_date,
+        reason: posted.reason,
+        actorUserId: null,
+      });
       continue;
     }
     sent += 1;

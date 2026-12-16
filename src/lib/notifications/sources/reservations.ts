@@ -13,11 +13,15 @@ import "server-only";
  *   수기 예약은 바꾼 사람이 빠진다.
  * - 같은 사건(같은 예약 · 같은 날짜 변경)은 키로 한 번 — 수기 저장 뒤 같은 내용 웹훅이 다시 와도(바뀐 칸 없음) 다시 울리지 않는다.
  * - 알림에는 건물(정규 이름) · 방 · 날짜만 — 손님 이름은 싣지 않는다(잠금 화면 푸시).
+ * - 3순위 `reservation.new`(연결 묶음 3-b, 24a §3-3): 같은 배달에서 체크인이 회사 오늘보다 **뒤**인 새 확정 예약만 — 그 건물을 따라가기한
+ *   사람 · 개인 설정에서 켠 사람(엔진). 오늘 체크인은 1순위 「당일 새 예약」 하나만(그 받는 사람이 3순위 볼 권한을 다 품는다), 지난 날짜는
+ *   늦게 들어온 기록이라 알리지 않는다. 키는 예약마다 하나(`reservation_new:<예약>`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActivityChange } from "@/lib/activity-log-model";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { enqueueNotification, type EnqueueResult } from "@/lib/notifications/enqueue";
+import { loadBuildingFollowers } from "@/lib/notifications/sources/activity-feed";
 import { scheduleNotificationSource } from "@/lib/notifications/sources/run-after";
 import { readOrgLocale } from "@/lib/org-locale";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -36,6 +40,11 @@ export type ReservationNotice = {
   changes?: readonly ActivityChange[];
   /** Beds24 문의 · 예약 요청(확정 전) — 알리지 않는다. */
   pendingInquiry?: boolean;
+  /**
+   * Beds24 배달로 우리 표에 처음 들어왔지만 예약 시각(`bookingTime`)이 없거나 `RESERVATION_NEW_BOOKING_WINDOW_MS` 보다 오래됨 —
+   * 회사가 막 연결했거나 놓친 웹훅이 나중 수정으로 들어온 것. 3순위 「새 예약」만 막는다(당일 예약 판정은 그대로).
+   */
+  lateInsert?: boolean;
   actorUserId?: string | null;
 };
 
@@ -48,20 +57,46 @@ export type PlannedReservationNotice = {
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const dateOf = (value: unknown): string | null => (typeof value === "string" && DATE_KEY.test(value) ? value : null);
 
-/** 순수 — 회사 오늘(`todayKey`) 기준으로 보낼 사건을 고른다. 없으면 null. */
-export function planReservationNotice(notice: ReservationNotice, todayKey: string): PlannedReservationNotice | null {
-  const reservationId = notice.reservationId;
-  if (!reservationId || notice.pendingInquiry) return null;
+function placeOf(notice: ReservationNotice, reservationId: string) {
   const building = notice.propertyName?.trim() ?? "";
   // 활동 로그의 방 이름은 「건물 방」을 합친 값 — 알림 글은 건물(번역) · 방을 따로 그린다.
   const room = notice.roomLabel && building && notice.roomLabel.startsWith(`${building} `)
     ? notice.roomLabel.slice(building.length + 1)
     : notice.roomLabel;
-  const place = {
+  return {
     reservationId,
     buildingName: building,
     roomLabel: room && room !== "(unknown)" ? room : "-",
   };
+}
+
+/** 3순위 「새 예약」으로 볼 Beds24 예약 시각 창 — 이보다 오래된 예약이 처음 들어오면 새 예약으로 알리지 않는다. */
+export const RESERVATION_NEW_BOOKING_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export type PlannedReservationNewNotice = {
+  eventKey: "reservation.new";
+  dedupeKey: string;
+  payload: { [key: string]: string };
+};
+
+/** 순수 — 3순위 「새 예약」: 확정된 새 예약 중 체크인이 회사 오늘(`todayKey`)보다 뒤인 것만. */
+export function planReservationNewNotice(notice: ReservationNotice, todayKey: string): PlannedReservationNewNotice | null {
+  const reservationId = notice.reservationId;
+  if (notice.kind !== "created" || !reservationId || notice.pendingInquiry || notice.lateInsert) return null;
+  const checkIn = dateOf(notice.checkInDate);
+  if (!checkIn || checkIn <= todayKey) return null;
+  return {
+    eventKey: "reservation.new",
+    dedupeKey: `reservation_new:${reservationId}`,
+    payload: { ...placeOf(notice, reservationId), checkInDate: checkIn },
+  };
+}
+
+/** 순수 — 회사 오늘(`todayKey`) 기준으로 보낼 사건을 고른다. 없으면 null. */
+export function planReservationNotice(notice: ReservationNotice, todayKey: string): PlannedReservationNotice | null {
+  const reservationId = notice.reservationId;
+  if (!reservationId || notice.pendingInquiry) return null;
+  const place = placeOf(notice, reservationId);
   const checkIn = dateOf(notice.checkInDate);
   if (notice.kind === "created") {
     if (checkIn !== todayKey) return null;
@@ -99,7 +134,10 @@ export async function notifyReservationNotice(
   // 키 · 날짜가 안 맞으면 회사 시간대를 읽지 않는다(웹훅 대부분은 당일이 아니다).
   if (!notice.reservationId || notice.pendingInquiry) return null;
   const { timezone } = await readOrgLocale(service, notice.organizationId);
-  const plan = planReservationNotice(notice, zonedToday(timezone, now));
+  const today = zonedToday(timezone, now);
+  const fresh = planReservationNewNotice(notice, today);
+  if (fresh) return notifyReservationNew(service, notice, fresh, now);
+  const plan = planReservationNotice(notice, today);
   if (!plan) return null;
   const catalog = notice.propertyName ? await getOrgBuildingCatalog(notice.organizationId) : null;
   return enqueueNotification(service, {
@@ -116,8 +154,43 @@ export async function notifyReservationNotice(
   });
 }
 
+async function notifyReservationNew(
+  service: Service,
+  notice: ReservationNotice,
+  plan: PlannedReservationNewNotice,
+  now: Date,
+): Promise<EnqueueResult> {
+  // 건물 목록을 못 읽거나 건물을 못 찾으면 건물 모름 — 건물 범위로 줄인 사람에게 새지 않게(엔진 `buildingUnknown`).
+  const catalog = notice.propertyName
+    ? await getOrgBuildingCatalog(notice.organizationId).catch((error: unknown) => {
+        console.error("[notifications] reservation.new building catalog read failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      })
+    : null;
+  const building = catalog && notice.propertyName ? catalog.lookup(notice.propertyName) : null;
+  const followerUserIds = building
+    ? await loadBuildingFollowers(service, notice.organizationId, building.id, plan.eventKey)
+    : [];
+  return enqueueNotification(service, {
+    organizationId: notice.organizationId,
+    eventKey: plan.eventKey,
+    actorUserId: notice.actorUserId ?? null,
+    followerUserIds,
+    buildingId: building?.id ?? null,
+    buildingUnknown: !building,
+    href: `/mobile/calendar?reservationId=${encodeURIComponent(plan.payload.reservationId)}`,
+    sourceType: "reservation",
+    sourceId: plan.payload.reservationId,
+    dedupeKey: plan.dedupeKey,
+    payload: plan.payload,
+    now,
+  });
+}
+
 /** 예약 저장 뒤 응답 다음에(`after`) 넣는다 — 실패해도 예약 저장 · 웹훅 응답은 그대로(로그만). */
 export function scheduleReservationNotice(notice: ReservationNotice): void {
   if (!notice.reservationId || notice.pendingInquiry) return;
-  scheduleNotificationSource("reservation same day", () => notifyReservationNotice(getSupabaseServiceClient(), notice));
+  scheduleNotificationSource("reservation", () => notifyReservationNotice(getSupabaseServiceClient(), notice));
 }

@@ -322,6 +322,16 @@ export type N3NotificationPayload =
     }
   | { eventKey: "announcement.published"; announcementId: string; announcementTitle: string }
   | { eventKey: "board.new_post"; postId: string; postTitle: string }
+  | { eventKey: "reservation.new"; reservationId: string; buildingName: string; roomLabel: string; checkInDate: string }
+  | {
+      eventKey: "checkin.completed";
+      stayId: string;
+      buildingName: string;
+      roomLabel: string;
+      roomCount: number;
+      checkInDate: string;
+    }
+  | { eventKey: "daily_report.slack_result"; reportDate: string; reason: "not_configured" | "error" }
   | {
       eventKey: "summary.morning";
       dayKey: string;
@@ -375,6 +385,9 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "cleaning.completed",
   "announcement.published",
   "board.new_post",
+  "reservation.new",
+  "checkin.completed",
+  "daily_report.slack_result",
   "summary.morning",
 ];
 
@@ -450,6 +463,12 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.announcementId) && str(p.announcementTitle);
     case "board.new_post":
       return str(p.postId) && str(p.postTitle);
+    case "reservation.new":
+      return str(p.reservationId) && str(p.buildingName) && str(p.roomLabel) && str(p.checkInDate);
+    case "checkin.completed":
+      return str(p.stayId) && str(p.buildingName) && str(p.roomLabel) && num(p.roomCount) && str(p.checkInDate);
+    case "daily_report.slack_result":
+      return str(p.reportDate) && (p.reason === "not_configured" || p.reason === "error");
     case "summary.morning":
       return (
         str(p.dayKey) &&

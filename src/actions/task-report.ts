@@ -1,6 +1,7 @@
 "use server";
 
 import { logDailyReportSent, postDailyReportToSlack } from "@/lib/daily-report-slack";
+import { scheduleDailyReportSlackFailed } from "@/lib/notifications/sources/daily-report";
 import { buildDailyReportText, type DailyReportDraft, type DailyReportItem } from "@/lib/daily-report";
 import { getFieldActivities } from "@/lib/field-activity";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -265,7 +266,16 @@ export async function sendDailyReportToSlack(
   if (!session || !hasOrganizationContext(session) || !sessionHasFeature(session, "work_report")) return fail("forbidden");
 
   const posted = await postDailyReportToSlack(session.organization.id, text);
-  if (!posted.ok) return fail(posted.reason, posted.code);
+  if (!posted.ok) {
+    scheduleDailyReportSlackFailed({
+      organizationId: session.organization.id,
+      userId: session.user.id,
+      reportDate: day,
+      reason: posted.reason,
+      actorUserId: session.user.id,
+    });
+    return fail(posted.reason, posted.code);
+  }
 
   // 감사 기록 — 실패가 **이미 전달된** Slack 메시지를 실패로 보이게 만들면 안 된다(삼키지 않고 로그만, 공용 본체).
   await logDailyReportSent({ organizationId: session.organization.id, userId: session.user.id, date: day, characterCount: text.length });

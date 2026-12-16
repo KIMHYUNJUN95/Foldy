@@ -221,15 +221,15 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p3("attendance.late", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
   p3("cleaning.started", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("cleaning.completed", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
-  p3("reservation.new", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true }),
-  p3("checkin.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true }),
+  p3("reservation.new", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true, legacyType: "reservation_activity" }),
+  p3("checkin.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true, legacyType: "checkin_device_activity" }),
   p3("checkout.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true }),
   p3("maintenance.resolved", cap(["maintenance_status_change"]), { target: "maintenance", view: ["maintenance_status_change"] }),
   p3("lost_item.registered", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true }),
   p3("lost_item.returned", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true }),
   p3("announcement.published", { kind: "audience" }, { target: "building", view: "member" }, { legacyType: "announcement_activity", inAppOnly: true }),
   p3("board.new_post", { kind: "members" }, { target: "building", view: "member" }, { legacyType: "board_activity" }),
-  p3("daily_report.slack_result", cap(["automation.manage"]), { target: "person", view: ["automation.manage"] }),
+  p3("daily_report.slack_result", cap(["automation.manage"]), { target: "person", view: ["automation.manage"] }, { legacyType: "integration_activity" }),
   p3("member.tier_changed", SUBJECT, { target: "person", view: ["user.manage"] }),
 ];
 
@@ -270,9 +270,15 @@ const INTEGRATION_STORED_KEYS = [
   "integration.inventory_webhook_missing",
   "integration.translation_quota",
   "integration.review_sync_failed",
+  "daily_report.slack_result",
 ] as const;
 const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled"] as const;
-const RESERVATION_STORED_KEYS = ["reservation.same_day_new", "reservation.same_day_cancel", "reservation.checkin_date_changed"] as const;
+const RESERVATION_STORED_KEYS = [
+  "reservation.same_day_new",
+  "reservation.same_day_cancel",
+  "reservation.checkin_date_changed",
+  "reservation.new",
+] as const;
 const CLEANING_STORED_KEYS = ["cleaning.assignment_changed", "cleaning.overdue", "cleaning.started", "cleaning.completed"] as const;
 
 /** N3 새 종류는 여러 사건이 한 종류를 나눠 쓴다 — 엔진이 저장한 payload.eventKey 가 그 종류의 키면 그것, 아니면 기본. */
@@ -351,7 +357,7 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
     case "guest_message_activity":
       return storedKey(payload, GUEST_MESSAGE_STORED_KEYS, "guest_message.ai_handoff");
     case "checkin_device_activity":
-      return "checkin.device_offline";
+      return storedKey(payload, ["checkin.device_offline", "checkin.completed"], "checkin.device_offline");
     case "reservation_activity":
       return storedKey(payload, RESERVATION_STORED_KEYS, "reservation.same_day_new");
     case "cleaning_activity":

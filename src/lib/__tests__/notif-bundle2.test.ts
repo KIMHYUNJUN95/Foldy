@@ -130,7 +130,9 @@ describe("당일 예약 — 회사 시간대 판정 · 키", () => {
     expect(input).toMatchObject({ eventKey: "reservation.same_day_new", buildingId: "b-1", sourceId: "r-1", href: "/mobile/calendar" });
     enqueue.mockClear();
     await notifyReservationNotice(service, base, { now: new Date("2026-12-15T03:00:00Z") }); // 뉴욕 12-14
-    expect(enqueue).not.toHaveBeenCalled();
+    // 당일이 아니면 1순위는 없고, 앞으로 체크인하는 새 예약은 3순위 「새 예약」(묶음 3-b) 하나만.
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue.mock.calls[0]![1].eventKey).toBe("reservation.new");
   });
 
   it("받는 사람은 카탈로그(배정 ∪ 캘린더 쓰기, 건물 범위) — 같은 사람 한 번은 엔진 몫", () => {

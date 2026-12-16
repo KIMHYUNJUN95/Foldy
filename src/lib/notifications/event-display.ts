@@ -70,6 +70,9 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "cleaning.completed": "work",
   "announcement.published": "notice",
   "board.new_post": "board",
+  "reservation.new": "work",
+  "checkin.completed": "work",
+  "daily_report.slack_result": "work",
   "summary.morning": "work",
 };
 
@@ -366,6 +369,40 @@ export function eventNotificationText(
         icon: "comment",
         source: c.sBoard,
         event: payload.eventKey,
+      });
+    case "reservation.new": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      return base({
+        title: c.reservationNewTitle,
+        object: join(place, dateLabel(payload.checkInDate, locale)),
+        icon: "bell",
+        source: c.sReservation,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "checkin.completed": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      const rooms = payload.roomCount > 1 ? fill(c.cleaningRoomsMore, { place, n: payload.roomCount - 1 }) : place;
+      return base({
+        title: c.checkinCompletedTitle,
+        object: join(rooms, dateLabel(payload.checkInDate, locale)),
+        icon: "check",
+        source: c.sDevice,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "daily_report.slack_result":
+      return base({
+        title: c.dailyReportSlackFailedTitle,
+        object: join(
+          dateLabel(payload.reportDate, locale),
+          payload.reason === "not_configured" ? c.dailyReportSlackNotConfigured : c.dailyReportSlackError,
+        ),
+        icon: "flag",
+        source: c.sDailyReport,
+        event: `${payload.eventKey}:${payload.reason}`,
       });
     case "summary.morning": {
       const part = (template: string, value: number | undefined) => (value && value > 0 ? fill(template, { n: value }) : "");

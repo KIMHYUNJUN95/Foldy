@@ -17,6 +17,7 @@ import { logCheckinActivity } from "@/lib/checkin/activity";
 import { loadCheckinArrivals, loadCheckinStayDetail, type CheckinStayDetail } from "@/lib/checkin/stays";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import { scheduleCheckinCompleted } from "@/lib/notifications/sources/checkin-stays";
 
 /**
  * 셀프 체크인 직원 — 도착 목록 · 상세 · 파일 열람 · 확인함 · 체크인 코드 보기. docs/engineering/16 §4-1.
@@ -139,7 +140,7 @@ export async function markCheckinStayVerified(stayId: string): Promise<MarkCheck
       .eq("id", stayId)
       .eq("status", "checked_in")
       .is("verified_at", null)
-      .select("id, property_key")
+      .select("id, property_key, check_in_date")
       .maybeSingle();
     throwOnCheckinError(error, "stays");
 
@@ -159,6 +160,13 @@ export async function markCheckinStayVerified(stayId: string): Promise<MarkCheck
     await writeCheckinAuditAfterChange({ organizationId: gate.organizationId, userId: gate.userId, action: "stay_verified", stayId });
     // 손님 이름은 남기지 않는다 — 대상은 건물까지, 예약은 id 로만.
     await logCheckinActivity(gate, "checkin.stay_verified", { targetType: "checkin_stay", targetId: stayId, propertyKey: updated.property_key });
+    scheduleCheckinCompleted({
+      organizationId: gate.organizationId,
+      actorUserId: gate.userId,
+      stayId,
+      propertyKey: updated.property_key,
+      checkInDate: updated.check_in_date,
+    });
     revalidatePath("/admin/checkin");
     return { ok: true as const, verifiedAt: now, already: false };
   });

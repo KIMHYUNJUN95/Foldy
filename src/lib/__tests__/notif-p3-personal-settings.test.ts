@@ -40,7 +40,7 @@ describe("개인 목록에 3순위 — 단계가 볼 수 있는 것만", () => {
 
   it("보내는 곳이 없는 3순위는 안 보인다(켜도 안 오니까)", () => {
     const admin = personalEventEntries("admin", FLAGS_ALL).map((e) => e.key);
-    for (const k of ["attendance.clock_in", "reservation.new", "maintenance.resolved", "member.tier_changed"]) {
+    for (const k of ["attendance.clock_in", "checkout.completed", "maintenance.resolved", "member.tier_changed"]) {
       expect(admin).not.toContain(k);
     }
   });

@@ -27,7 +27,11 @@ import {
   isPendingBeds24InquiryStatus,
   resolveReservationStatusFromBeds24Record,
 } from "@/lib/beds24/reservation-status";
-import { scheduleReservationNotice, type ReservationNotice } from "@/lib/notifications/sources/reservations";
+import {
+  RESERVATION_NEW_BOOKING_WINDOW_MS,
+  scheduleReservationNotice,
+  type ReservationNotice,
+} from "@/lib/notifications/sources/reservations";
 import { scheduleCleaningRoomCancelled } from "@/lib/notifications/sources/cleaning";
 import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/beds24/room-sync";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
@@ -584,10 +588,15 @@ type ProcessWebhookBookingParams = {
  * 저장 결과 → 당일 예약 알림 재료. 실제로 바뀐 배달(`activity`)이거나 문의 · 요청이 확정된 배달(`confirmedFromInquiry` —
  * 「새 예약」으로 본다, 키가 예약마다 하나라 두 번 울리지 않는다)일 때만. 확정된 적 없는 문의 · 요청의 취소(거절 · 만료)는
  * `pendingInquiry` 로 표시해 알리지 않는다.
+ *
+ * 3순위 「새 예약」 홍수 막기(`lateInsert`): Beds24 배달로 처음 들어온 예약은 Beds24 `bookingTime` 이 `now` 기준 창 안일 때만 새 예약 —
+ * 회사가 막 연결했거나 놓친 웹훅이 나중 수정으로 와서 처음 저장되는 오래된 예약은 알리지 않는다(시각이 없으면 조용히 건너뜀).
+ * 수기 만들기는 늘 새 예약, 문의 · 요청 → 확정은 확정 시점이 기준이라 예약 시각을 보지 않는다.
  */
 export function reservationNoticeFromResult(
   result: ProcessWebhookBookingResult,
   params: Pick<ProcessWebhookBookingParams, "payload" | "notificationActorUserId">,
+  now: number = Date.now(),
 ): ReservationNotice | null {
   if (!result.ok || result.mode === "skipped_stale") return null;
   const confirmed = result.confirmedFromInquiry;
@@ -603,13 +612,22 @@ export function reservationNoticeFromResult(
     checkInDate: source.checkInDate,
     changes: confirmed ? undefined : activity!.changes,
     pendingInquiry: isPendingBeds24Inquiry(params.payload) || result.cancelledPendingInquiry === true,
+    lateInsert: !confirmed && activity!.kind === "created" && !params.notificationActorUserId
+      ? !isRecentBeds24Booking(params.payload, now)
+      : undefined,
     actorUserId: params.notificationActorUserId ?? null,
   };
 }
 
+function isRecentBeds24Booking(payload: Beds24JsonRecord, now: number): boolean {
+  const raw = payload.bookingTime;
+  const bookedAt = typeof raw === "string" ? Date.parse(raw) : NaN;
+  return Number.isFinite(bookedAt) && now - bookedAt <= RESERVATION_NEW_BOOKING_WINDOW_MS;
+}
+
 /**
- * 예약 한 건 저장(웹훅 · 수기 예약 공용). 실제로 바뀐 배달이면 응답 뒤에 당일 예약 알림을 넣는다
- * (`src/lib/notifications/sources/reservations.ts` — 당일이 아니면 아무것도 안 한다). 취소면 배정 방이 사라졌는지도 본다
+ * 예약 한 건 저장(웹훅 · 수기 예약 공용). 실제로 바뀐 배달이면 응답 뒤에 예약 알림을 넣는다
+ * (`src/lib/notifications/sources/reservations.ts` — 당일 예약 · 앞으로 체크인하는 새 예약(3순위)만, 나머지는 아무것도 안 한다). 취소면 배정 방이 사라졌는지도 본다
  * (`scheduleCleaningRoomCancelled`).
  */
 export async function processBeds24WebhookBooking(params: ProcessWebhookBookingParams): Promise<ProcessWebhookBookingResult> {

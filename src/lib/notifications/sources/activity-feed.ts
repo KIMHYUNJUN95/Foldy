@@ -84,6 +84,29 @@ export async function loadBuildingFollowers(
   return [...ids];
 }
 
+/** 이 대상들(예약 · 사람 등 `target_type` 하나)을 따라가기한 사람 — 이 회사 줄만, 사건 키가 비었으면(모든 사건) 포함. */
+export async function loadTargetFollowers(
+  service: Service,
+  organizationId: string,
+  targetType: "person" | "reservation",
+  targetIds: readonly string[],
+  eventKey: string,
+): Promise<string[]> {
+  if (targetIds.length === 0) return [];
+  const { data, error } = await service
+    .from("notification_follows")
+    .select("user_id, event_key")
+    .eq("organization_id", organizationId)
+    .eq("target_type", targetType)
+    .in("target_id", [...targetIds]);
+  if (error) throw new Error(`follows read failed: ${error.message}`);
+  const ids = new Set<string>();
+  for (const row of data ?? []) {
+    if (row.event_key === null || row.event_key === eventKey) ids.add(row.user_id);
+  }
+  return [...ids];
+}
+
 export async function notifyCleaningProgress(service: Service, notice: CleaningProgressNotice): Promise<EnqueueResult> {
   // 건물 목록을 못 읽으면 건물 모름으로 — 건물 범위로 줄인 사람에게 새지 않게(엔진 `buildingUnknown`).
   const catalog = await getOrgBuildingCatalog(notice.organizationId).catch((error: unknown) => {

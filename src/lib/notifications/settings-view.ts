@@ -21,6 +21,7 @@ import {
   personalDigestAllowed,
   personalFollowDefault,
   personalEventEntries,
+  personalSubjectAuto,
   personalModeOf,
   settingGroupOf,
   type NotificationSettingsView,
@@ -149,6 +150,7 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
       digestAllowed: personalDigestAllowed(entry, locked),
       followDefault: personalFollowDefault(entry),
       inAppOnly: entry.inAppOnly === true,
+      subjectAuto: personalSubjectAuto(entry),
     });
   }
   const storedStyle = isDeliveryStyle(globalPref?.delivery_style) ? globalPref.delivery_style : null;

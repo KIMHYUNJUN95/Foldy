@@ -227,6 +227,11 @@ export function personalFollowDefault(entry: NotificationCatalogEntry): boolean 
   return entry.priority === 3;
 }
 
+/** 3순위 당사자 줄(`subject` · `subject_and_capability`) — 당사자는 「따라갈 때만」이어도 받는다(`planRecipients` 3순위). */
+export function personalSubjectAuto(entry: NotificationCatalogEntry): boolean {
+  return entry.priority === 3 && (entry.recipients.kind === "subject" || entry.recipients.kind === "subject_and_capability");
+}
+
 /**
  * 개인이 「아침에 한 번에」를 고를 수 있나 — 잠금 · ★ 급함 · 손님이 기다리는 알림(손님 묶음)은 바로만.
  * 「받지 않기」는 잠금만 막는다.
@@ -272,6 +277,8 @@ export type PersonalEventView = {
   followDefault: boolean;
   /** 앱 안에서만(푸시 없음, N7 일반 공지) — 화면이 안내 한 줄을 붙인다. */
   inAppOnly: boolean;
+  /** 3순위 당사자 사건 — 내 일이면 따라가지 않아도 받는다(엔진 당사자 규칙). 화면이 안내 한 줄을 붙인다. */
+  subjectAuto: boolean;
 };
 
 export type PersonalSettingsView = {

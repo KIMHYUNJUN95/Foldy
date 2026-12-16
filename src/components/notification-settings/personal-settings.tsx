@@ -260,6 +260,7 @@ function PersonalEventList({
       <b>
         {eventName(copy, event.key)}
         {event.inAppOnly ? <small className="ns-pevent__note">{copy.inAppOnlyNote}</small> : null}
+        {event.subjectAuto ? <small className="ns-pevent__note">{copy.subjectAutoNote}</small> : null}
       </b>
       <SegmentedControl<PersonalMode>
         activation="manual"

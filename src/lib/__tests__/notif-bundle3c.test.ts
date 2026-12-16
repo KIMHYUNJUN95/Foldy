@@ -24,15 +24,16 @@ vi.mock("@/lib/buildings/catalog", () => {
 
 import { enqueueNotification } from "@/lib/notifications/enqueue";
 import { catalogEntry, eventKeyFromLegacy, type NotificationCatalogEntry } from "@/lib/notifications/catalog";
-import { planRecipients, type RecipientContext, type RecipientMember } from "@/lib/notifications/recipients";
+import { canFollow, planRecipients, type RecipientContext, type RecipientMember } from "@/lib/notifications/recipients";
 import { resolveAdminNotificationHref } from "@/lib/notifications/admin-href";
 import { eventNotificationText } from "@/lib/notifications/event-display";
 import { isN3NotificationPayload } from "@/lib/notifications/types";
-import { eventSource } from "@/lib/notifications/settings-model";
+import { eventSource, personalSubjectAuto } from "@/lib/notifications/settings-model";
 import { maintenanceBecameResolved, notifyMaintenanceResolved } from "@/lib/notifications/sources/maintenance-resolved";
 import { notifyLostItemRegistered, notifyLostItemReturned } from "@/lib/notifications/sources/lost-items";
 import { notifyMemberTierChanged } from "@/lib/notifications/sources/member-tier";
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { tierCan } from "@/config/capabilities";
 
 const ORG = "11111111-2222-4333-8444-555555555555";
 const ITEM = "22222222-3333-4444-8555-666666666666";
@@ -147,6 +148,35 @@ describe("엔진 — 3순위 당사자 사건은 당사자가 자동으로 받�
     expect(ids(plan)).toEqual(["rep"]);
   });
 
+  it("수리 완료 — 건물 따라가기한 볼 권한자도 받고, 범위 밖 · 처리한 사람은 빠지고, 신고자 겸 따라가기는 한 번", () => {
+    const BOTH: RecipientMember = { userId: "both", tier: "manager" };
+    const FAR: RecipientMember = { userId: "far", tier: "admin" };
+    const DOER: RecipientMember = { userId: "doer", tier: "admin" };
+    const scopes = new Map([["far", new Set(["b-9"])]]);
+    const plan = planRecipients(
+      {
+        entry: entry("maintenance.resolved"),
+        subjectUserIds: ["both"],
+        followerUserIds: ["admin", "both", "far", "staff", "doer"],
+        buildingId: "b-1",
+        actorUserId: "doer",
+      },
+      ctx({ members: [ADMIN, STAFF, BOTH, FAR, DOER], scopes }),
+    );
+    expect(plan.recipients.map((r) => r.userId).sort()).toEqual(["admin", "both"]);
+  });
+
+  it("수리 완료 — 건물은 따라갈 수 있어도 수리 상태 권한이 없으면 빠진다", () => {
+    // 스태프는 건물을 따라갈 수 있다(게시판 · 공지 등 누구나 보는 사건) — 그래도 수리 완료는 다시 판정에서 빠진다.
+    expect(tierCan("staff", "maintenance_status_change")).toBe(false);
+    expect(canFollow("staff", "building", null)).toBe(true);
+    const plan = planRecipients(
+      { entry: entry("maintenance.resolved"), subjectUserIds: [], followerUserIds: ["staff", "admin"], buildingId: "b-1", actorUserId: "rep" },
+      ctx(),
+    );
+    expect(plan.recipients.map((r) => r.userId)).toEqual(["admin"]);
+  });
+
   it("따라가기 다른 3순위는 그대로 기본 꺼짐", () => {
     expect(planRecipients({ entry: entry("lost_item.registered"), subjectUserIds: ["staff"] }, ctx()).recipients).toEqual([]);
   });
@@ -165,17 +195,22 @@ describe("수리 완료(maintenance.resolved)", () => {
   it("신고자는 당사자, 수리 건 따라가기한 사람, 키는 건마다 하나, 메모 · 제목 없음", async () => {
     const { service, filters } = fakeService({
       maintenance_reports: [{ data: row }],
-      notification_follows: [{ data: [{ user_id: "u-f", event_key: null }, { user_id: "u-x", event_key: "maintenance.urgent" }] }],
+      notification_follows: [
+        { data: [{ user_id: "u-f", event_key: null }, { user_id: "u-x", event_key: "maintenance.urgent" }] },
+        { data: [{ user_id: "u-f", event_key: null }, { user_id: "u-b", event_key: null }] },
+      ],
     });
     await notifyMaintenanceResolved(service, { organizationId: ORG, maintenanceId: ITEM, actorUserId: ACTOR });
     expect(enqueue).toHaveBeenCalledTimes(1);
     const input = enqueue.mock.calls[0]![1];
+    expect(filters.some((f) => f.table === "notification_follows" && f.op === "eq" && f.args[0] === "target_type" && f.args[1] === "building")).toBe(true);
+    expect(filters.some((f) => f.table === "notification_follows" && f.op === "eq" && f.args[0] === "target_id" && f.args[1] === "b-1")).toBe(true);
+    expect([...(input.followerUserIds ?? [])].sort()).toEqual(["u-b", "u-f"]);
     expect(input).toMatchObject({
       organizationId: ORG,
       eventKey: "maintenance.resolved",
       actorUserId: ACTOR,
       subjectUserIds: [REPORTER],
-      followerUserIds: ["u-f"],
       buildingId: "b-1",
       buildingUnknown: false,
       href: `/mobile/requests/maintenance/${ITEM}`,
@@ -188,6 +223,16 @@ describe("수리 완료(maintenance.resolved)", () => {
     expect(orgFiltered(filters, "maintenance_reports")).toBe(true);
     expect(orgFiltered(filters, "notification_follows")).toBe(true);
     expect(filters.some((f) => f.table === "notification_follows" && f.op === "eq" && f.args[0] === "target_type" && f.args[1] === "maintenance")).toBe(true);
+  });
+
+  it("건물을 모르면 수리 건 따라가기만 · 건물 모름", async () => {
+    const { service, filters } = fakeService({
+      maintenance_reports: [{ data: { ...row, property_name: "Nowhere" } }],
+      notification_follows: [{ data: [{ user_id: "u-f", event_key: null }] }],
+    });
+    await notifyMaintenanceResolved(service, { organizationId: ORG, maintenanceId: ITEM, actorUserId: ACTOR });
+    expect(enqueue.mock.calls[0]![1]).toMatchObject({ followerUserIds: ["u-f"], buildingId: null, buildingUnknown: true });
+    expect(filters.some((f) => f.table === "notification_follows" && f.args[0] === "target_type" && f.args[1] === "building")).toBe(false);
   });
 
   it("다시 열렸거나(완료가 아님) 없으면 안 넣는다", async () => {
@@ -338,6 +383,29 @@ describe("단계 바뀜(member.tier_changed) — 당사자만", () => {
   it("공용 액션은 실제로 바뀐 때만 부른다", () => {
     const action = read("src/actions/member-tier.ts");
     expect(action).toMatch(/if \(result\.ok && result\.changed\)[\s\S]*scheduleMemberTierChanged\(/);
+  });
+});
+
+describe("설정 — 당사자 줄 안내", () => {
+  it("3순위 당사자 줄만 안내가 붙는다(카탈로그 받는 사람 종류로)", () => {
+    expect(personalSubjectAuto(catalogEntry("maintenance.resolved")!)).toBe(true);
+    expect(personalSubjectAuto(catalogEntry("member.tier_changed")!)).toBe(true);
+    expect(personalSubjectAuto(catalogEntry("lost_item.registered")!)).toBe(false);
+    expect(personalSubjectAuto(catalogEntry("cleaning.assignment_changed")!)).toBe(false);
+  });
+
+  it("세 언어 안내 글이 있고 ko 에 한자가 없다", () => {
+    for (const locale of ["ko", "ja", "en"] as const) {
+      const note = (getDictionary(locale) as unknown as { notificationSettings: { subjectAutoNote?: unknown } }).notificationSettings.subjectAutoNote;
+      expect(typeof note).toBe("string");
+      expect((note as string).length).toBeGreaterThan(0);
+    }
+    expect(getDictionary("ko").notificationSettings.subjectAutoNote).not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it("공용 개인 설정 줄이 안내를 그린다(모바일 · 대시보드 같은 화면)", () => {
+    const src = read("src/components/notification-settings/personal-settings.tsx");
+    expect(src).toContain("event.subjectAuto ? <small className=\"ns-pevent__note\">{copy.subjectAutoNote}</small>");
   });
 });
 

@@ -20,6 +20,42 @@ export type LiveRefreshScheduler = {
   dispose(): void;
 };
 
+type RefreshRouter = { refresh(): void };
+const queuedRefreshes = new WeakMap<RefreshRouter, Set<symbol>>();
+
+// 알림과 화면별 구독의 600ms 타이머가 함께 끝나면 다음 한 프레임 안에 한 번만 읽는다.
+// 각 구독의 신호 처리와 직접 갱신 콜백은 독립적으로 유지한다.
+export function createRouterLiveScheduler(
+  router: RefreshRouter,
+  getOnChange?: () => (() => void) | undefined,
+): LiveRefreshScheduler {
+  const owner = Symbol();
+  const scheduler = createLiveRefreshScheduler({
+    refresh() {
+      const onChange = getOnChange?.();
+      if (onChange) return onChange();
+      const pending = queuedRefreshes.get(router);
+      if (pending) {
+        pending.add(owner);
+        return;
+      }
+      const owners = new Set([owner]);
+      queuedRefreshes.set(router, owners);
+      setTimeout(() => {
+        queuedRefreshes.delete(router);
+        if (owners.size) router.refresh();
+      }, 16);
+    },
+  });
+  return {
+    ...scheduler,
+    dispose() {
+      scheduler.dispose();
+      queuedRefreshes.get(router)?.delete(owner);
+    },
+  };
+}
+
 export function createLiveRefreshScheduler({
   refresh,
   debounceMs = LIVE_REFRESH_DEBOUNCE_MS,

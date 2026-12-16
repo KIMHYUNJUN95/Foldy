@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLiveRefreshScheduler } from "@/lib/live-refresh-schedule";
+import { createLiveRefreshScheduler, createRouterLiveScheduler } from "@/lib/live-refresh-schedule";
 
 /**
  * 실시간 갱신 스케줄 (2026-10-29) — 신호가 몰려도 한 번, 숨은 탭은 미뤘다가, 오래 가려졌거나 다시 붙으면 따라잡기.
@@ -12,6 +12,46 @@ describe("createLiveRefreshScheduler", () => {
     now = 0;
   });
   afterEach(() => vi.useRealTimers());
+
+  it("앱 복귀 때 같은 라우터만 합치고 직접 갱신과 다음 신호는 유지한다", () => {
+    const router = { refresh: vi.fn() };
+    const other = { refresh: vi.fn() };
+    const custom = vi.fn();
+    const schedulers = [
+      createRouterLiveScheduler(router),
+      createRouterLiveScheduler(router),
+      createRouterLiveScheduler(other),
+      createRouterLiveScheduler(router, () => custom),
+    ];
+    schedulers.forEach(s => s.onHidden());
+    vi.advanceTimersByTime(61_000);
+    schedulers.forEach(s => s.onVisible());
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(other.refresh).toHaveBeenCalledTimes(1);
+    expect(custom).toHaveBeenCalledTimes(1);
+    schedulers[0].onReconnect();
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    schedulers.forEach(s => s.dispose());
+  });
+
+  it("대기 중 구독 해제는 해당 요청만 거둔다", () => {
+    const router = { refresh: vi.fn() };
+    const first = createRouterLiveScheduler(router);
+    const second = createRouterLiveScheduler(router);
+    first.onReconnect();
+    second.onReconnect();
+    vi.advanceTimersByTime(600);
+    first.dispose();
+    vi.advanceTimersByTime(50);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    second.onReconnect();
+    vi.advanceTimersByTime(600);
+    second.dispose();
+    vi.advanceTimersByTime(50);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
 
   function make() {
     const refresh = vi.fn();

@@ -1,5 +1,7 @@
 "use client";
 
+import { submitRequest } from "./submit-request";
+
 // 수리 신고 폼 — 화이트 리디자인(2026-10-14, 시안 MaintNew-Phone · MaintNewConfirm-Phone · MaintNew-Fold).
 
 import { useRef, useState, useTransition } from "react";
@@ -60,6 +62,7 @@ export function MaintenanceCreateForm({
   })();
   const inferredInitialRoom = inferredInitialBuilding ? defaultRoom : "";
 
+  const [retryForm, setRetryForm] = useState<FormData | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const [selectedBuilding, setSelectedBuilding] = useState(inferredInitialBuilding);
@@ -118,7 +121,12 @@ export function MaintenanceCreateForm({
     setConfirmOpen(true);
   }
 
+  function send(form: FormData) {
+    startTransition(() => submitRequest(createMaintenanceReport, form, setRetryForm));
+  }
+
   async function handleConfirm() {
+    if (retryForm) return send(retryForm);
     const form = formRef.current;
     if (!form) return;
 
@@ -158,9 +166,7 @@ export function MaintenanceCreateForm({
       formData.append("imageUrls", url);
     }
 
-    startTransition(async () => {
-      await createMaintenanceReport(formData);
-    });
+    send(formData);
   }
 
   const urgencyOptions = URGENCY_TONES.map((tone) => ({ value: tone, label: copy.form.urgencies[tone] }));
@@ -168,7 +174,7 @@ export function MaintenanceCreateForm({
   return (
     <>
       {/* 화이트 리디자인(2026-10-14, 시안 MaintNew-Phone · MaintNewConfirm-Phone · MaintNew-Fold): 이름표 칸 → 종류 알약 → 긴급도 세그먼트 → 확인 시트. 2026-12-01: 태블릿 두 칸 · 보내는 사람 한 줄. */}
-      <form action={createMaintenanceReport} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
+      <form inert={retryForm !== null} action={createMaintenanceReport} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
         <input name="cleaningSessionId" type="hidden" value={cleaningSessionId} />
         <input name="propertyName" type="hidden" value={selectedBuilding} />
         <input name="guestName" type="hidden" value={linkedGuestName} />
@@ -265,9 +271,12 @@ export function MaintenanceCreateForm({
 
       {confirmOpen ? (
         <ConfirmFormSheet
-          cancelLabel={copy.wCancel}
-          confirmLabel={copy.wSend}
+          cancelLabel={retryForm ? copy.backToList : copy.wCancel}
+          confirmLabel={retryForm ? imgCopy.uploadRetry : copy.wSend}
+          onExplicitExit={retryForm ? () => window.location.replace("/mobile/requests") : undefined}
           onCancel={() => {
+            // 응답만 끊겼다면 이미 저장된 사진일 수 있다.
+            if (retryForm) return;
             photos.abandon();
             setConfirmOpen(false);
           }}
@@ -285,6 +294,7 @@ export function MaintenanceCreateForm({
           sub={summary.item}
           title={copy.wConfirmTitle}
         >
+          {retryForm ? <p className="ofw-err" role="alert">{copy.errors.save_failed}</p> : null}
           <PhotoUploadStrip
             items={photos.items}
             states={photos.states}

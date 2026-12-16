@@ -80,11 +80,6 @@ function linkHost(link: string): string | null {
   }
 }
 
-function normalizeQuantity(value: string) {
-  const digits = value.replace(/[^0-9]/g, "");
-  return digits.replace(/^0+(?=\d)/, "");
-}
-
 function OrderItemRowComponent({
   canRemove,
   copy,
@@ -177,8 +172,8 @@ function OrderItemRowComponent({
             id={qtyId}
             autoComplete="off"
             className={cn("ofw-nf__in", errors.includes("quantity") && "is-err")}
-            inputMode="numeric"
-            onChange={(event) => onChange(item.id, { quantity: normalizeQuantity(event.target.value) })}
+            inputMode="decimal"
+            onChange={(event) => onChange(item.id, { quantity: event.target.value })}
             placeholder={copy.quantityPlaceholder}
             type="text"
             value={item.quantity}

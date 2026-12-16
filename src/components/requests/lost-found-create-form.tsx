@@ -1,5 +1,7 @@
 "use client";
 
+import { submitRequest } from "./submit-request";
+
 // 분실물 신고 폼 — 화이트 리디자인(2026-10-14, 시안 LFNew-Phone · LFNewConfirm-Phone · LFNew-Fold).
 
 import { useRef, useState, useTransition } from "react";
@@ -53,6 +55,7 @@ export function LostFoundCreateForm({
   })();
   const inferredInitialRoom = inferredInitialBuilding ? defaultRoom : "";
 
+  const [retryForm, setRetryForm] = useState<FormData | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const [selectedBuilding, setSelectedBuilding] = useState(inferredInitialBuilding);
@@ -113,7 +116,12 @@ export function LostFoundCreateForm({
     setConfirmOpen(true);
   }
 
+  function send(form: FormData) {
+    startTransition(() => submitRequest(createLostItem, form, setRetryForm));
+  }
+
   async function handleConfirm() {
+    if (retryForm) return send(retryForm);
     const form = formRef.current;
     if (!form) return;
 
@@ -150,9 +158,7 @@ export function LostFoundCreateForm({
       formData.append("imageUrls", url);
     }
 
-    startTransition(async () => {
-      await createLostItem(formData);
-    });
+    send(formData);
   }
 
   const disposeLabel = (() => {
@@ -164,7 +170,7 @@ export function LostFoundCreateForm({
   return (
     <>
       {/* 화이트 리디자인(2026-10-14, 시안 LFNew-Phone · LFNewConfirm-Phone · LFNew-Fold): 상자 없이 이름표 칸 → 분류 타일 → 확인 시트. */}
-      <form action={createLostItem} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
+      <form inert={retryForm !== null} action={createLostItem} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
         <input name="cleaningSessionId" type="hidden" value={cleaningSessionId} />
         <input name="guestName" type="hidden" value={linkedGuestName} />
         <input name="reservationId" type="hidden" value={linkedReservationId} />
@@ -248,9 +254,12 @@ export function LostFoundCreateForm({
 
       {confirmOpen ? (
         <ConfirmFormSheet
-          cancelLabel={copy.wCancel}
-          confirmLabel={copy.wRegister}
+          cancelLabel={retryForm ? copy.backToList : copy.wCancel}
+          confirmLabel={retryForm ? imgCopy.uploadRetry : copy.wRegister}
+          onExplicitExit={retryForm ? () => window.location.replace("/mobile/requests") : undefined}
           onCancel={() => {
+            // 응답만 끊겼다면 이미 저장된 사진일 수 있다.
+            if (retryForm) return;
             photos.abandon();
             setConfirmOpen(false);
           }}
@@ -268,6 +277,7 @@ export function LostFoundCreateForm({
           sub={summary.item}
           title={copy.wConfirmTitle}
         >
+          {retryForm ? <p className="ofw-err" role="alert">{copy.errors.save_failed}</p> : null}
           <PhotoUploadStrip
             items={photos.items}
             states={photos.states}

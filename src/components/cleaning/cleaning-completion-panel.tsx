@@ -275,13 +275,13 @@ export function CleaningCompletionPanel({
 
               <form action={cancelCleaningSession} className="mt-4 space-y-2">
                 <input name="sessionId" type="hidden" value={sessionId} />
-                <Button
+                <SubmitButton
                   autoFocus
                   className="h-12 w-full rounded-[14px] bg-destructive text-base! font-semibold! text-white hover:bg-destructive/90"
-                  type="submit"
+                  variant="destructive"
                 >
                   {labels.confirmCancelCleaning}
-                </Button>
+                </SubmitButton>
                 <Button
                   className="h-12 w-full rounded-[14px] border-0 bg-[#f4f4f7] text-base! font-medium!"
                   onClick={close}

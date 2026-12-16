@@ -1,5 +1,10 @@
 # Maintenance Workflow
 
+## 모바일 등록 재시도 (2026-12-16)
+
+등록 요청 중 연결이 끊기면 확인창에 오류를 표시한다. 저장 여부가 불확실하므로 처음 제출한 내용과 사진, 요청 ID로만 다시 보낸다. 이때 배경 터치나 아래로 쓸어내리기로는 닫히지 않는다. 목록 버튼을 눌렀을 때만 사진을 삭제하지 않고 요청 목록으로 돌아간다. 로그인과 완료 화면 이동은 그대로 따른다.
+
+
 ## Purpose
 
 The maintenance workflow is used to report problems or field issues that regular staff or part-time staff cannot resolve themselves.

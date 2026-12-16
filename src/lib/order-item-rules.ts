@@ -33,3 +33,8 @@ export function isOrderItemTextWithinLimits(item: { link: string; memo: string; 
     item.link.length <= ORDER_ITEM_LIMITS.linkMax
   );
 }
+
+/** 소수점 아래 여섯 자리까지 받으므로 정수로 더한 뒤 환산한다. */
+export function totalOrderQuantity(values: readonly string[]): number {
+  return values.reduce((sum, value) => sum + Math.round(Number(normalizeOrderQuantity(value)) * 1_000_000), 0) / 1_000_000;
+}

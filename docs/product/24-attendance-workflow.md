@@ -1,5 +1,9 @@
 # Attendance / 근태 Workflow
 
+## 출퇴근 QR 재시도 (2026-12-16)
+
+화면 종료 후 카메라 권한이 허용돼도 받은 영상 트랙을 즉시 닫고 스캔을 시작하지 않는다. 다시 찍거나 QR 링크에서 재시도하면 위치를 새로 요청한다. 제출 시 그 시도의 위치 결과를 기다리며 이전 시도의 응답은 무시한다.
+
 Status: live multi-slice attendance domain. The original 2026-06-17 design port is now backed by real
 GPS + QR clock-in/out, breaks, self history, correction requests/status, self pay view, notifications,
 transport-reimbursement backend, roster, and the admin attendance/payroll/transport dashboard slices.

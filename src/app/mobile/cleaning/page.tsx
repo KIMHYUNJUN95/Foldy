@@ -215,7 +215,7 @@ function getLocalizedRoomTitle(
   return `${buildingLabel} ${displayRoomLabel}`;
 }
 function formatTime(value: string | null, locale: Locale) {
-  if (!value) return "-";
+  if (!value || !Number.isFinite(Date.parse(value))) return "-";
   return new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -726,6 +726,8 @@ export default async function MobileCleaningPage({
           <section className="cln-active">
             <h2 className="cln-h">{copy.activeCleaning}</h2>
             <CleaningCompletionPanel
+              key={activeSession.id}
+              initialNowMs={new Date().getTime()}
               labels={{
                 cancelCleaning: copy.cancelCleaning,
                 cancelCleaningMessage: copy.cancelCleaningMessage,

@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, List, Map as MapIcon } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { Dictionary } from "@/lib/i18n";
 import { useBuildingMapPlaces } from "@/components/calendar/building-map/map-places";
 import type { MapBuilding } from "./building-map/building-map";
@@ -68,8 +68,10 @@ export function BuildingPicker({ rows, w }: { rows: BuildingPickerRow[]; w: Dict
   const hasMap = buildings.length > 0;
   const view: View = hasMap ? storedView : "list";
   // 지도의 처음 장면과 같은 박자로 목록 판이 올라오고 줄이 차례로 들어온다(세션 첫 번째는 길게, 그 뒤엔 짧게).
-  const [intro, setIntro] = useState<MapIntro>("none");
-  useEffect(() => {
+  // 서버가 보낸 목록이 먼저 보였다가 첫 장면을 시작하며 사라지지 않도록 한다.
+  // 동작 줄이기는 CSS에서도 처음부터 적용한다.
+  const [intro, setIntro] = useState<MapIntro>("full");
+  useLayoutEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (view === "map") setIntro(decideMapIntro());
   }, [view]);
@@ -108,7 +110,7 @@ export function BuildingPicker({ rows, w }: { rows: BuildingPickerRow[]; w: Dict
   );
 
   return (
-    <div className={`mcw bpk${view === "map" ? " is-map" : ""}${intro === "full" ? " is-intro" : intro === "short" ? " is-short" : ""}${view === "map" && selected ? " has-sel" : ""}`}>
+    <div className={`mcw bpk${view === "map" ? " is-map" : ""}${view !== "map" ? "" : intro === "full" ? " is-intro" : intro === "short" ? " is-short" : ""}${view === "map" && selected ? " has-sel" : ""}`}>
       <div className="mcw-h is-row">
         <div className="mcw-h__main">
           <span className="mcw-h__k">{w.title}</span>

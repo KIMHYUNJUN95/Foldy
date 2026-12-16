@@ -121,7 +121,9 @@ export function BuildingMap({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Vec>([0, 0]);
-  const [cam, setCam] = useState<Cam>({ s: 1, tx: 0, ty: 0 });
+  const [target, setTarget] = useState<{ ids: string[]; s: number } | null>(
+    selectedId ? { ids: [selectedId], s: focusZoom } : null,
+  );
   const [expanded, setExpanded] = useState<string[] | null>(null);
   const [intro, setIntro] = useState<MapIntro | null>(null);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -131,6 +133,8 @@ export function BuildingMap({
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
+      // 회전·탭 전환 중 잠시 0이 되어도 지도와 첫 장면을 다시 만들지 않는다.
+      if (width < 1 || height < 1) return;
       setSize((prev) => (Math.abs(prev[0] - width) < 1 && Math.abs(prev[1] - height) < 1 ? prev : [width, height]));
     });
     ro.observe(el);
@@ -231,6 +235,18 @@ export function BuildingMap({
   }, [layout, buildings]);
   const heightOf = useMemo(() => new Map(shapes.map((s) => [s.id, s.H])), [shapes]);
   const byId = useMemo(() => new Map(buildings.map((b) => [b.id, b])), [buildings]);
+
+  // 회전 뒤에도 같은 건물·묶음을 비추도록 화면 좌표 대신 대상과 배율만 기억한다.
+  const cam = useMemo<Cam>(() => {
+    const base = { s: 1, tx: 0, ty: 0 };
+    if (!layout || !target) return base;
+    const points = target.ids.map(id => worldOf.get(id)).filter((p): p is Vec => !!p);
+    if (!points.length) return base;
+    const x = points.reduce((sum, p) => sum + p[0], 0) / points.length;
+    const y = points.reduce((sum, p) => sum + p[1], 0) / points.length;
+    const { s } = target;
+    return { s, tx: layout.C[0] - x * s, ty: insetTop + (H - insetTop) * 0.54 - y * s };
+  }, [layout, target, worldOf, insetTop, H]);
 
   const screen = (w: Vec, c: Cam = cam): Vec => [c.tx + w[0] * c.s, c.ty + w[1] * c.s];
 
@@ -422,16 +438,10 @@ export function BuildingMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, cam, selectedId, worldOf, heightOf, byId, buildings, copy, badges, insetRight, avoid, ctaOn]);
 
-  const baseCam: Cam = { s: 1, tx: 0, ty: 0 };
-  const focusAt = (w: Vec, s: number) => {
-    if (!layout) return;
-    setCam({ s, tx: layout.C[0] - w[0] * s, ty: insetTop + (H - insetTop) * 0.54 - w[1] * s });
-  };
-
   function reset() {
     setExpanded(null);
     onSelect(null);
-    setCam(baseCam);
+    setTarget(null);
   }
 
   function pickCluster(ids: string[]) {
@@ -451,15 +461,14 @@ export function BuildingMap({
         need = Math.max(need, Math.min(sx, sy));
       }
     }
-    const center: Vec = [ws.reduce((a, p) => a + p[0], 0) / ws.length, ws.reduce((a, p) => a + p[1], 0) / ws.length];
     if (cam.s >= MAX_ZOOM * 0.98 || !Number.isFinite(need) || need > MAX_ZOOM * 1.02) {
       // 끝까지 다가가도 못 가르면(같은 자리) 이름표를 세로로 펼친다.
-      focusAt(center, Math.min(MAX_ZOOM, Math.max(cam.s * 1.6, 3.2)));
+      setTarget({ ids, s: Math.min(MAX_ZOOM, Math.max(cam.s * 1.6, 3.2)) });
       setExpanded(ids);
       return;
     }
     setExpanded(null);
-    focusAt(center, Math.min(MAX_ZOOM, need * 1.08));
+    setTarget({ ids, s: Math.min(MAX_ZOOM, need * 1.08) });
   }
 
   function pickBuilding(id: string) {
@@ -469,8 +478,7 @@ export function BuildingMap({
     }
     setExpanded(null);
     onSelect(id);
-    const w = worldOf.get(id);
-    if (w) focusAt(w, Math.max(cam.s, focusZoom));
+    setTarget({ ids: [id], s: Math.max(cam.s, focusZoom) });
   }
 
   // 목록에서 고른 건물이 바뀌면(바깥에서) 그 건물로
@@ -478,17 +486,9 @@ export function BuildingMap({
   useEffect(() => {
     if (lastSel.current === selectedId) return;
     lastSel.current = selectedId;
-    // 바깥에서 고름을 풀면(PC 패널의 「소식 보기」) 처음 화면으로 물러난다.
-    if (!selectedId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setExpanded(null);
-      setCam({ s: 1, tx: 0, ty: 0 });
-      return;
-    }
-    const w = worldOf.get(selectedId);
-    if (w && layout) setCam({ s: Math.max(cam.s, focusZoom), tx: layout.C[0] - w[0] * Math.max(cam.s, focusZoom), ty: insetTop + (H - insetTop) * 0.54 - w[1] * Math.max(cam.s, focusZoom) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+    setExpanded(null);
+    setTarget(prev => selectedId ? { ids: [selectedId], s: Math.max(prev?.s ?? 1, focusZoom) } : null);
+  }, [selectedId, focusZoom]);
 
   const zoomed = cam.s > 1.01 || cam.tx !== 0 || cam.ty !== 0;
   const focusIds = expanded ?? (selectedId ? [selectedId] : null);
@@ -606,7 +606,7 @@ export function BuildingMap({
                 <svg aria-hidden="true" className="bm-b__svg" height="1" width="1">
                   <ellipse className="bm-b__shadow" cx="7" cy="3" rx={shape.h * 2.4 + 5} ry={shape.h * 1.1 + 2.5} />
                   <ellipse className="bm-b__ripple" rx={shape.h * 2.2} ry={shape.h * 1.1} />
-                  {b.empty > 0 ? <ellipse className="bm-b__ring" rx="13" ry="6.5" /> : null}
+                  <ellipse className="bm-b__ring" rx="13" ry="6.5" />
                   {pulse?.kind === "clean" ? (
                     <g className="bm-b__pulse is-clean" key={`c${pulse.n}`}>
                       <ellipse rx={shape.h * 2.2} ry={shape.h * 1.1} />
@@ -639,13 +639,11 @@ export function BuildingMap({
                       </g>
                     </g>
                   ) : null}
-                  {b.empty > 0 ? (
-                    <g className="bm-b__beam" style={{ transform: `translateY(${-shape.H}px)` }}>
-                      <rect fill={`url(#${uid}b)`} height="64" width="8" x="-4" y="-64" />
-                      <rect fill={`url(#${uid}b)`} height="56" width="1.2" x="-.6" y="-56" />
-                      <circle className="bm-b__dot" r="3.2" />
-                    </g>
-                  ) : null}
+                  <g className="bm-b__beam" style={{ transform: `translateY(${-shape.H}px)` }}>
+                    <rect fill={`url(#${uid}b)`} height="64" width="8" x="-4" y="-64" />
+                    <rect fill={`url(#${uid}b)`} height="56" width="1.2" x="-.6" y="-56" />
+                    <circle className="bm-b__dot" r="3.2" />
+                  </g>
                 </svg>
                 <button
                   aria-label={`${b.label} · ${badge}`}
@@ -726,7 +724,7 @@ export function BuildingMap({
               >
                 <b>{c.label}</b>
                 {c.badge ? (
-                  <em className={c.badge.tone ?? (c.badge.vac ? "v" : undefined)} key={c.badge.text}>
+                  <em className={c.badge.tone ?? (c.badge.vac ? "v" : undefined)} key={badges ? c.badge.text : undefined}>
                     {c.badge.text}
                   </em>
                 ) : null}

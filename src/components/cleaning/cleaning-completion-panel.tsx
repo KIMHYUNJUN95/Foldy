@@ -36,10 +36,15 @@ type CleaningCompletionPanelProps = {
   maintenanceHref: string;
   roomLabel: string;
   sessionId: string;
+  initialNowMs: number;
   startedAt: string;
   startedAtLabel: string;
   taskLabel: string;
 };
+
+function elapsedSeconds(started: number, now: number) {
+  return Number.isFinite(started) ? Math.max(0, Math.floor((now - started) / 1000)) : 0;
+}
 
 function formatElapsed(totalSeconds: number) {
   const hours = Math.floor(totalSeconds / 3600);
@@ -62,11 +67,13 @@ export function CleaningCompletionPanel({
   maintenanceHref,
   roomLabel,
   sessionId,
+  initialNowMs,
   startedAt,
   startedAtLabel,
   taskLabel,
 }: CleaningCompletionPanelProps) {
-  const [elapsed, setElapsed] = useState(0);
+  // 첫 HTML과 수화 시점에는 같은 서버 시각을 사용해 진행 중인 링이 0으로 튀지 않게 한다.
+  const [elapsed, setElapsed] = useState(() => elapsedSeconds(Date.parse(startedAt), initialNowMs));
   const [isConfirming, setIsConfirming] = useState(false);
   const [isCancelConfirming, setIsCancelConfirming] = useState(false);
   const [notes, setNotes] = useState("");
@@ -75,7 +82,7 @@ export function CleaningCompletionPanel({
     const started = new Date(startedAt).getTime();
 
     function updateElapsed() {
-      setElapsed(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+      setElapsed(elapsedSeconds(started, Date.now()));
     }
 
     updateElapsed();

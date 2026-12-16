@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { closeStaleCleaningSession, startCleaningSession } from "@/app/mobile/cleaning/actions";
+import { CleaningActionButton, CleaningActionGroup } from "@/components/cleaning/cleaning-action-group";
 import { CleaningNotice } from "@/components/cleaning/cleaning-notice";
 import { resolveCleaningTaskLabel } from "@/lib/dashboard-format";
 import { CleaningCompletionPanel } from "@/components/cleaning/cleaning-completion-panel";
@@ -339,9 +340,9 @@ function RowRight({
         <input type="hidden" name="taskKey" value={taskKey} />
         {/* 서버가 지금 목록을 다시 본다(문서 45 C13). 수기 경로(「기타 청소」)에는 이 값이 없다. */}
         <input type="hidden" name="source" value="list" />
-        <button className="cln-start" type="submit">
+        <CleaningActionButton className="cln-start">
           {startLabel}
-        </button>
+        </CleaningActionButton>
       </form>
     );
   }
@@ -702,22 +703,22 @@ export default async function MobileCleaningPage({
             <b>{assignCopy.staleHead}</b>
             <p>{fill(assignCopy.staleBody, { date: dayLabel(staleActiveDate, locale), room: activeRoomTitle, time: tokyoTime(activeSession.started_at) })}</p>
             <p className="cln-stale__hint">{assignCopy.staleHint}</p>
-            <div className="cln-stale__acts">
+            <CleaningActionGroup className="cln-stale__acts">
               <form action={closeStaleCleaningSession}>
                 <input type="hidden" name="sessionId" value={activeSession.id} />
                 <input type="hidden" name="cleaned" value="1" />
-                <button className="cln-start" type="submit">
+                <CleaningActionButton className="cln-start">
                   {assignCopy.staleCleaned}
-                </button>
+                </CleaningActionButton>
               </form>
               <form action={closeStaleCleaningSession}>
                 <input type="hidden" name="sessionId" value={activeSession.id} />
                 <input type="hidden" name="cleaned" value="0" />
-                <button className="cln-start is-ghost" type="submit">
+                <CleaningActionButton className="cln-start is-ghost">
                   {assignCopy.staleNotCleaned}
-                </button>
+                </CleaningActionButton>
               </form>
-            </div>
+            </CleaningActionGroup>
           </section>
         ) : null}
 
@@ -761,7 +762,7 @@ export default async function MobileCleaningPage({
           </section>
         ) : null}
 
-        <div className="cln-cols">
+        <CleaningActionGroup className="cln-cols">
           <section className="cln-col">
             <h2 className="cln-h">
               {copy.cleaningListTitle}
@@ -914,7 +915,7 @@ export default async function MobileCleaningPage({
               )}
             </section>
           </div>
-        </div>
+        </CleaningActionGroup>
       </div>
     </MobileShell>
   );

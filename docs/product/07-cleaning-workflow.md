@@ -1,5 +1,11 @@
 ﻿# Cleaning Workflow
 
+## 2026-12-16 모바일 청소 연속 입력과 현황판
+
+- 청소 목록에서 한 방을 시작하면 응답을 받을 때까지 목록의 다른 시작 버튼도 잠근다. 지난 청소 종료의 두 선택지도 한 번에 하나만 보낸다. 수기 청소는 별도 흐름이다. 서버에서 권한과 최신 목록을 다시 확인하는 동작은 유지한다.
+- 현황판은 현재 필터에서 경과 시간을 표시할 방이 있을 때만 30초마다 갱신한다. 화면이 가려지면 멈추고 돌아오면 즉시 시간을 다시 계산한다.
+- `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-cleaning-check.mjs`로 서버 호출 없이 연속 제출 차단과 응답 후 재시도를 확인한다.
+
 ## Beds24 문의 · 예약 요청은 청소 대상이 아니다 (2026-11-19)
 
 - 문의(`inquiry` · 5) · 예약 요청(`request` · 3)은 우리 표에 `confirmed` 로 들어오지만 아직 숙박이 아니다. 퇴실 청소 · 셋팅 · 턴오버 · 다음 체크인(`cleaning-targets.ts`), 청소 배정 방 목록 · 한 달 퇴실 · 다음 체크인 채우기 · 오늘 내 방 청소 종류(`cleaning-assign/rooms.ts`), 자동화 청소 명단 데이터 경고(`automation/data.ts` `findCleaningDataIssues`)에서 DB 단계로 뺀다. 판정은 `src/lib/beds24/reservation-status.ts` 한 곳 — `isPendingBeds24InquiryStatus` · `isPendingBeds24Inquiry`(원본 값이 정확히 `inquiry` · `request` · 글자 "3"/"5" · 숫자 3/5 — DB 거르기와 같은 집합, 대소문자 · 공백이 다르면 셈) · `excludePendingInquiries`(DB 에서 `NOT (raw_payload @> '{"status":…}')`). `raw_payload->>status NOT IN (…)` 은 원본 상태가 없는 줄(운영 3,490줄)까지 떨어뜨려서 쓰지 않는다.

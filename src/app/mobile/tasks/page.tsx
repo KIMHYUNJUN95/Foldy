@@ -62,7 +62,6 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
-  const buildingNames = await getSessionBuildingNames(session, locale);
   // 2026-07-30 "공유함"(sent) 탭이 "지시"(instr)로 재구성됐다. 예전 링크·북마크·되돌아오기 쿼리가
   // 아직 `view=sent` 를 실어 오므로 조용히 새 키로 넘긴다.
   const rawView = params.view === "sent" ? "instr" : (params.view ?? "");
@@ -79,6 +78,7 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
     occurrenceOrders,
     completions,
     fieldActivities,
+    buildingNames,
   ] = await Promise.all([
     getVisibleTasks(session),
     getVisibleProjects(session),
@@ -92,6 +92,7 @@ export default async function MobileTasksPage({ searchParams }: PageProps) {
       userId: session.user.id,
       locale,
     }),
+    getSessionBuildingNames(session, locale),
   ]);
   // 프로젝트 할 일은 프로젝트 탭에만 있다. 완료 탭은 필터로 프로젝트
   // 완료분을 여전히 보여주므로 따로 넘긴다.

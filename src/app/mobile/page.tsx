@@ -47,8 +47,8 @@ import { LiveRefresh } from "@/components/shared/live-refresh";
 import { requestLiveSources } from "@/lib/live-sources";
 import { HomeNoticeBands, loadHomeBands } from "@/components/shared/platform-notice-slot";
 import { FoldyLoader } from "@/components/shared/foldy-loader";
-import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
-import { buildingOrderOf } from "@/lib/buildings/catalog-model";
+import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
+import { buildingNamesFor, buildingOrderOf, EMPTY_BUILDING_NAMES } from "@/lib/buildings/catalog-model";
 
 type QuickActionItem = {
   colorClass: "a" | "b" | "c" | "d";
@@ -114,18 +114,19 @@ async function HomeBody({
   const m = dictionary.mobile;
   const a = dictionary.attendance;
 
-  const [checkInOut, todayActivity, activeSession, latestAnnouncement, openAttendanceSession] =
+  const [checkInOut, todayActivity, activeSession, latestAnnouncement, openAttendanceSession, catalog] =
     await Promise.all([
       getHomeCheckInOutReservations(session),
       getHomeTodayActivity(session, 10),
       getHomeActiveCleaningSession(session),
       getHomeImportantAnnouncement(session),
       getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
+      getSessionBuildingCatalog(session),
     ]);
 
-  const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
+  const buildingNames = catalog.all.length === 0 ? EMPTY_BUILDING_NAMES : buildingNamesFor(catalog.all, session.user.preferredLanguage);
   const buildingLabels = buildingNames;
-  const buildingOrder = buildingOrderOf(await getSessionBuildingCatalog(session));
+  const buildingOrder = buildingOrderOf(catalog);
 
   const quickActionItems: QuickActionItem[] = [
     {

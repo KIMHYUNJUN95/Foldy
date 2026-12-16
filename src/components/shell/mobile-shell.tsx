@@ -453,7 +453,38 @@ export function MobileShell({
     : `${computeContentOffset(pullDistanceState)}px`;
   const isReadyToRefresh = pullDistanceState >= PULL_THRESHOLD;
 
+  const mouseDragRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  // 시스템이 손짓을 가로채면 touchend가 오지 않으므로 대기 중인 프레임도 함께 거둔다.
+  const cancelPull = useCallback(() => {
+    mouseDragRef.current = false;
+    suppressClickRef.current = false;
+    ptrEligibleRef.current = false;
+    isPullingRef.current = false;
+    pullDistanceRef.current = 0;
+    if (pullRafRef.current) {
+      cancelAnimationFrame(pullRafRef.current);
+      pullRafRef.current = 0;
+    }
+    setIsPulling(false);
+    setPullDistanceState(0);
+  }, []);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) cancelPull();
+    };
+    window.addEventListener("pagehide", cancelPull);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", cancelPull);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (pullRafRef.current) cancelAnimationFrame(pullRafRef.current);
+    };
+  }, [cancelPull]);
+
   function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (e.touches.length !== 1) return cancelPull();
     if (sidebarOpen || isRefreshPending) return;
     ptrEligibleRef.current = e.currentTarget.scrollTop <= 0;
     if (!ptrEligibleRef.current) return;
@@ -463,7 +494,8 @@ export function MobileShell({
   }
 
   function handleTouchMove(e: React.TouchEvent<HTMLDivElement>) {
-    if (isRefreshPending || e.touches.length !== 1) return;
+    if (e.touches.length !== 1) return cancelPull();
+    if (isRefreshPending) return;
     if (e.currentTarget.scrollTop > 0) {
       // 부적격으로 표시하고 기준점을 다시 잡아, 나중에 0으로 돌아와도 오래된 Y 와 비교하지 않게 한다.
       ptrEligibleRef.current = false;
@@ -506,8 +538,6 @@ export function MobileShell({
 
   // PC 「모바일 보기」(iframe) 안에서는 마우스로 끌어내려도 당겨서 새로고침(2026-10-15 사용자 지적 — 마우스는 터치 이벤트가 없어
   // 미리보기에서만 안 됐다). 마우스 포인터를 손가락처럼 같은 처리로 넘긴다. 진짜 폰 · 태블릿 칸(data-pane)에는 영향 없음.
-  const mouseDragRef = useRef(false);
-  const suppressClickRef = useRef(false);
   const inPreviewRef = useRef(false);
   useEffect(() => {
     try {
@@ -538,20 +568,19 @@ export function MobileShell({
     handleTouchEnd();
   }
 
-  function handleTouchEnd() {
-    const wasPulling = isPullingRef.current;
+  function handlePointerCancel() {
+    // 실제 터치 스크롤에서도 pointercancel이 먼저 오므로 마우스 미리보기만 처리한다.
+    if (mouseDragRef.current) cancelPull();
+  }
+
+  function handleTouchEnd(e?: React.TouchEvent<HTMLDivElement>) {
+    if (e?.touches.length) return cancelPull();
     ptrEligibleRef.current = false;
-    if (!wasPulling) return;
+    if (!isPullingRef.current) return;
     const dist = pullDistanceRef.current;
-    isPullingRef.current = false;
-    setIsPulling(false);
-    syncPullDistance(0);
-    // 대기 중인 프레임을 취소하고 쉬는 값 0을 지금 확정해, 되돌아가는 애니메이션이 지연 없이 돈다.
-    if (pullRafRef.current) {
-      cancelAnimationFrame(pullRafRef.current);
-      pullRafRef.current = 0;
-    }
-    setPullDistanceState(0);
+    const suppressClick = suppressClickRef.current;
+    cancelPull();
+    suppressClickRef.current = suppressClick;
     if (dist >= PULL_THRESHOLD) {
       haptic("light");
       startRefreshTransition(() => { router.refresh(); });
@@ -1087,13 +1116,14 @@ export function MobileShell({
               // 넓은 모드(가로 · 폴드) — 본문도 노치 · 카메라 옆 안전 영역만큼 안쪽으로(세로에서는 0 이라 그대로).
               style={wide ? { paddingLeft: "calc(1.25rem + env(safe-area-inset-left))", paddingRight: "calc(1.25rem + env(safe-area-inset-right))" } : undefined}
               onTouchEnd={handleTouchEnd}
+              onTouchCancel={cancelPull}
               onTouchMove={handleTouchMove}
               onTouchStart={handleTouchStart}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerLeave={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              onPointerCancel={handlePointerCancel}
               onClickCapture={(e) => {
                 // 끌어내린 뒤 손을 뗀 자리가 링크여도 열리지 않게.
                 if (suppressClickRef.current) {

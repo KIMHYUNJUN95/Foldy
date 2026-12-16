@@ -58,7 +58,7 @@ export function useDrawerDragClose({
     }
 
     function onTouchStart(event: TouchEvent) {
-      phase = "idle";
+      cancelDrag();
       if (!openRef.current || event.touches.length !== 1) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [data-swipe-back="off"]')) return;
@@ -71,6 +71,7 @@ export function useDrawerDragClose({
 
     function onTouchMove(event: TouchEvent) {
       if (phase === "idle") return;
+      if (event.touches.length !== 1) return cancelDrag();
       const touch = event.touches[0];
       if (!touch) return;
       const dx = touch.clientX - startX;
@@ -100,6 +101,18 @@ export function useDrawerDragClose({
     }
 
     function onTouchEnd(event: TouchEvent) {
+      finishDrag(event.touches.length === 0);
+    }
+
+    function cancelDrag() {
+      finishDrag(false);
+    }
+
+    function onVisibility() {
+      if (document.hidden) cancelDrag();
+    }
+
+    function finishDrag(released: boolean) {
       if (phase !== "dragging") {
         phase = "idle";
         return;
@@ -108,7 +121,7 @@ export function useDrawerDragClose({
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       document.documentElement.removeAttribute("data-gesture");
-      const close = event.type === "touchend" && (-offset >= width * CLOSE_RATIO || velocity <= -FLICK);
+      const close = released && openRef.current && (-offset >= width * CLOSE_RATIO || velocity <= -FLICK);
       // 남은 거리를 원래 곡선으로 마저 간다(닫힘: React 가 -100% 를 쓴다 · 취소: 제자리).
       drawer!.style.transition = baseTransition;
       const backdrop = backdropRef?.current;
@@ -122,7 +135,7 @@ export function useDrawerDragClose({
         haptic("light");
         onCloseRef.current();
       } else {
-        drawer!.style.transform = "translate3d(0, 0, 0)";
+        drawer!.style.transform = openRef.current ? "translate3d(0, 0, 0)" : "translate3d(-100%, 0, 0)";
       }
       offset = 0;
     }
@@ -130,14 +143,17 @@ export function useDrawerDragClose({
     drawer.addEventListener("touchstart", onTouchStart, { passive: true });
     drawer.addEventListener("touchmove", onTouchMove, { passive: false });
     drawer.addEventListener("touchend", onTouchEnd);
-    drawer.addEventListener("touchcancel", onTouchEnd);
+    drawer.addEventListener("touchcancel", cancelDrag);
+    window.addEventListener("pagehide", cancelDrag);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       drawer.removeEventListener("touchstart", onTouchStart);
       drawer.removeEventListener("touchmove", onTouchMove);
       drawer.removeEventListener("touchend", onTouchEnd);
-      drawer.removeEventListener("touchcancel", onTouchEnd);
-      if (frame) cancelAnimationFrame(frame);
-      document.documentElement.removeAttribute("data-gesture");
+      drawer.removeEventListener("touchcancel", cancelDrag);
+      window.removeEventListener("pagehide", cancelDrag);
+      document.removeEventListener("visibilitychange", onVisibility);
+      cancelDrag();
     };
   }, [drawerRef, backdropRef]);
 }

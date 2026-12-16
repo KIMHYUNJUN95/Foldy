@@ -1,6 +1,7 @@
+import { attachSwipeBack } from "@/lib/swipe-back/controller";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CATCH_UP_PX,
   decideCommit,
@@ -185,4 +186,52 @@ describe("MOBILE_SCREENS", () => {
     walk(join(process.cwd(), "src/app/mobile"), "/mobile");
     expect([...MOBILE_SCREENS].sort()).toEqual(pages.sort());
   });
+});
+
+vi.mock("@/lib/swipe-back/history-tracker", () => ({ getBackTarget: () => null }));
+
+it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange"])("밀던 중 %s가 오면 원위치로 돌아온다", (reason) => {
+  vi.useFakeTimers();
+  const node = () => Object.assign(new EventTarget(), {
+    style: { transform: "translateY(0px)" }, hasAttribute: () => false, setAttribute: vi.fn(),
+    removeAttribute: vi.fn(), querySelectorAll: () => [], append: vi.fn(), appendChild: vi.fn(),
+    remove: vi.fn(), getBoundingClientRect: () => ({ width: 390, left: 0, right: 390, top: 0, bottom: 844 }),
+  });
+  const surface = node();
+  const doc = Object.assign(node(), {
+    body: node(), documentElement: node(), createElement: node, querySelector: () => null,
+    visibilityState: "hidden",
+  });
+  const win = Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout, location: { pathname: "/mobile/cleaning/records" },
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout,
+  });
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", doc);
+  vi.stubGlobal("Element", class {});
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "28" }));
+  const replace = vi.fn();
+  const detach = attachSwipeBack({ main: doc as unknown as HTMLElement, surface: surface as unknown as HTMLElement, replace, isSwipeScreen: () => true });
+  const touch = (type: string, ...xs: number[]) => surface.dispatchEvent(Object.assign(new Event(type), {
+    touches: xs.map(clientX => ({ clientX, clientY: 30 })),
+  }));
+  try {
+    touch("touchstart", 50);
+    touch("touchmove", 80);
+    touch("touchmove", 290);
+    vi.advanceTimersByTime(30);
+    expect(surface.style.transform).toContain("translate3d");
+    if (reason === "pagehide") win.dispatchEvent(new Event(reason));
+    else if (reason === "visibilitychange") doc.dispatchEvent(new Event(reason));
+    else touch(reason, 290, 320);
+    touch("touchend");
+    vi.advanceTimersByTime(1000);
+    expect(surface.style.transform).toBe("translateY(0px)");
+    expect(doc.documentElement.removeAttribute).toHaveBeenCalledWith("data-gesture");
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    detach();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

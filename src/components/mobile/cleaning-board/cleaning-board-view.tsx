@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useState, useTransition } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { assignToRoom, unassignFromRoom } from "@/actions/cleaning-assign-room";
 import { dayLabel, tokyoTime } from "@/components/admin/cleaning-assign/format";
@@ -17,6 +17,7 @@ import {
   groupBoardRows,
   orderAssignCandidates,
   type BoardFilter,
+  type BoardGroup,
   type CleaningBoardRow,
   type CleaningBoardSummary,
 } from "@/lib/cleaning-board";
@@ -94,14 +95,26 @@ type Toast = { stamp: number; message: string; undo: (() => void) | null };
 
 const FILTERS: BoardFilter[] = ["all", "open", "progress", "waiting", "done"];
 
-/** 1분마다 다시 그린다 — 청소 중 흐른 분. */
-function useMinuteNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
+/** 일부 완료는 시간이 아닌 완료 비율을 표시한다. */
+export function boardNeedsClock(groups: BoardGroup<BoardViewRow>[]) {
+  return groups.some((group) => group.rows.some((row) => row.kind === "progress" && !row.partial && row.startedAt));
+}
+
+export function watchBoardClock(update: (now: number) => void) {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const tick = () => update(Date.now());
+  function sync() {
+    clearInterval(timer);
+    if (document.hidden) return;
+    tick();
+    timer = setInterval(tick, 30_000);
+  }
+  sync();
+  document.addEventListener("visibilitychange", sync);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", sync);
+  };
 }
 
 function StatusIcon({ row, now }: { row: BoardViewRow; now: number }) {
@@ -162,7 +175,6 @@ export function CleaningBoardView({
   const router = useRouter();
   const isTablet = useIsTablet();
   const bName = useBuildingName();
-  const now = useMinuteNow();
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -179,6 +191,12 @@ export function CleaningBoardView({
     row.roomLabel === row.propertyName ? bName(row.propertyName) : `${bName(row.propertyName)} ${row.roomLabel}`;
 
   const groups = useMemo(() => groupBoardRows(rows, filter), [rows, filter]);
+
+  const needsClock = useMemo(() => boardNeedsClock(groups), [groups]);
+  const [now, setNow] = useState(() => Date.now());
+  useLayoutEffect(() => {
+    if (needsClock) return watchBoardClock(setNow);
+  }, [needsClock]);
 
   const selected = rows.find((row) => row.roomKey === openKey) ?? null;
   const pct = summary.total > 0 ? Math.round((summary.done / summary.total) * 100) : 0;

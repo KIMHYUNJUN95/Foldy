@@ -129,28 +129,29 @@ export function AppErrorScreen({
         >
           {copy.errorRetry}
         </button>
-        <button
-          onClick={() => window.location.assign("/")}
-          style={{
-            marginTop: 10,
-            width: "100%",
-            height: 44,
-            border: 0,
-            background: "transparent",
-            color: "#7a52e6",
-            font: "inherit",
-            fontSize: 14,
-            fontWeight: 600,
-            transition: "transform 160ms ease-out",
-          }}
-          onPointerDown={(e) => { e.currentTarget.style.transform = "scale(0.97)"; }}
-          onPointerLeave={(e) => { e.currentTarget.style.transform = ""; }}
-          onPointerUp={(e) => { e.currentTarget.style.transform = ""; }}
-          onPointerCancel={(e) => { e.currentTarget.style.transform = ""; }}
-          type="button"
-        >
-          {copy.errorHome}
-        </button>
+        <form action="/" method="get">
+          <button
+            style={{
+              marginTop: 10,
+              width: "100%",
+              height: 44,
+              border: 0,
+              background: "transparent",
+              color: "#7a52e6",
+              font: "inherit",
+              fontSize: 14,
+              fontWeight: 600,
+              transition: "transform 160ms ease-out",
+            }}
+            onPointerDown={(e) => { e.currentTarget.style.transform = "scale(0.97)"; }}
+            onPointerLeave={(e) => { e.currentTarget.style.transform = ""; }}
+            onPointerUp={(e) => { e.currentTarget.style.transform = ""; }}
+            onPointerCancel={(e) => { e.currentTarget.style.transform = ""; }}
+            type="submit"
+          >
+            {copy.errorHome}
+          </button>
+        </form>
       </div>
     </main>
   );

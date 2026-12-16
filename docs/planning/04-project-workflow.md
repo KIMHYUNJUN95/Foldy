@@ -2,6 +2,9 @@
 
 ## 모바일 화면 회귀 점검 (2026-12-16)
 
+- 사진 전송 검사는 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-photo-check.mjs`로 실행한다. 390·700·1024px에서 A 실패 → B 전송 중 재시도 차단 → B 완료 뒤 A만 재전송을 확인한다. 저장소 요청은 모의 응답이다.
+- `npx vitest run resume-refresh mobile-photo-retry mobile-load-parallel`로 복귀 중 입력·사진·재진입, 압축 한도와 취소, 조회 시작 순서를 확인한다. 실기기는 로그인 뒤 사진만 고른 상태에서 앱 복귀와 회전도 확인한다.
+
 빌드 후 Chromium이 설치된 환경에서 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-viewport.mjs`로 선택창 4종 × 3개 언어 × 8개 크기와 모의 키보드 4건을 확인한다. 탭·손잡이 끌기·스크롤·회전 중 시트 하단과 새로고침 복귀 곡선을 적용한 모의 화면의 하단 틈도 프레임마다 측정한다(허용 오차 1px). 실제 iOS 로그인과 키보드는 별도로 확인한다.
 
 - 손잡이와 본문을 충분히 내린 뒤 터치 취소·두 손가락·앱 전환을 각각 재현한다. 정상 해제에서만 닫혀야 한다. 뒤로가기와 왼쪽 메뉴도 이동 도중 취소하고 위치·누름 반응 복구를 확인한다.

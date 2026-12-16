@@ -275,7 +275,11 @@ export function DesktopOnboarding({
       if (result.ok) {
         // 코드 없이 저장했으면 서버가 `/onboarding` 으로 돌려보낸다 — 거기서 초대코드 화면이 뜬다.
         if (result.redirectTo === "/onboarding") {
-          window.location.assign(`/onboarding?lang=${locale}${safeNext ? `&next=${encodeURIComponent(safeNext)}` : ""}`);
+          // 같은 경로에서 폼 제출 상태까지 초기화해야 다음 단계의 가입 버튼이 활성화된다.
+          const target = new URL("/onboarding", window.location.origin);
+          target.searchParams.set("lang", locale);
+          if (safeNext) target.searchParams.set("next", safeNext);
+          window.location.assign(target.href);
           return;
         }
         setDone({ dest: result.redirectTo, orgChanged: result.orgChanged === true });

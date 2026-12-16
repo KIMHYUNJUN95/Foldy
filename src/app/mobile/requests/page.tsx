@@ -46,7 +46,6 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
-  const buildingNames = await getSessionBuildingNames(session, locale);
   const datePreset = parseRequestDatePreset(params.date);
   const dateRange = parseRequestDateRange({
     endDate: params.endDate,
@@ -55,7 +54,7 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
   const hasCustomRange = Boolean(dateRange.startDate || dateRange.endDate);
   const dateFilter = hasCustomRange ? dateRange : { datePreset };
 
-  const [lostItems, maintenanceReports, orderRequests, roomCatalog] = await Promise.all([
+  const [lostItems, maintenanceReports, orderRequests, roomCatalog, buildingNames] = await Promise.all([
     getOrgLostItems(session, dateFilter),
     getOrgMaintenanceReports(session, dateFilter),
     // 분리된 catch: 주문 조회 실패가 페이지 전체를 무너뜨리면 안 된다.
@@ -64,6 +63,7 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
       return [];
     }),
     getActiveRoomCatalogServer(session.organization.id).catch(() => undefined),
+    getSessionBuildingNames(session, locale),
   ]);
 
   const navBadges = await navBadgesPromise;

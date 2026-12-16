@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 /**
  * 신분 서류 A4 인쇄 화면(재류카드 R3, docs/product/41 §3-4 · 시안 A4-Print).
  *
@@ -58,6 +60,7 @@ export function IdCardPrintView({
   const [ready, setReady] = useState(people.length === 0);
   const [error, setError] = useState<string | null>(null);
   // 닫기를 막는 탭에서 돌아갈 곳. 폰 화면이면 미들웨어가 /mobile 쪽으로 보낸다.
+  const router = useRouter();
   const backHref = "/admin/users";
   const [footerAt, setFooterAt] = useState(() => new Date(printedAt));
   const [zoom, setZoom] = useState(1);
@@ -151,7 +154,7 @@ export function IdCardPrintView({
               window.close();
               // 탭을 닫을 수 없는 경우(방문 기록이 여러 개) — 사용자 관리로.
               window.setTimeout(() => {
-                if (!window.closed) window.location.assign(backHref);
+                if (!window.closed) router.push(backHref);
               }, 150);
             }}
             type="button"

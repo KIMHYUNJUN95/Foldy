@@ -1,4 +1,26 @@
+import Foundation
+
+#if DEBUG
+struct DebugLoginLaunch {
+    private var first = true
+
+    mutating func prepare(_ request: URLRequest) -> URLRequest {
+        guard first else { return request }
+        first = false
+        let origin = "https://stay-ops-two.vercel.app"
+        guard request.httpMethod == "GET", let url = request.url?.absoluteString,
+              url == origin || url == origin + "/",
+              let login = URL(string: origin + "/auth/login?next=%2Fmobile") else { return request }
+        var start = request
+        start.url = login
+        return start
+    }
+}
+#endif
+
+#if canImport(UIKit)
 import UIKit
+import WebKit
 import Capacitor
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -8,7 +30,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
+        #if DEBUG
+        window?.rootViewController = DebugLoginBridge()
+        #else
         window?.rootViewController = CAPBridgeViewController()
+        #endif
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
@@ -39,3 +65,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         return ApplicationDelegateProxy.shared.application(UIApplication.shared, open: url, options: [:])
     }
 }
+
+#if DEBUG
+private final class DebugLoginBridge: CAPBridgeViewController {
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        DebugLoginWebView(frame: frame, configuration: configuration)
+    }
+}
+
+// Capacitor는 serverURL을 앱 내부 이동 판정에도 사용한다. 첫 요청만 바꿔 콜백은 앱 안에서 처리한다.
+private final class DebugLoginWebView: WKWebView {
+    private var launch = DebugLoginLaunch()
+
+    override func load(_ request: URLRequest) -> WKNavigation? {
+        super.load(launch.prepare(request))
+    }
+}
+#endif
+#endif

@@ -691,6 +691,9 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--key
 }
 /* 위로 튀어나온 새 메시지 알림은 자르지 않고 답장 본문만 넘긴다. */
 .gm-mfoot .gm-composer--phone {
+  /* 세로 스크롤이 가로도 자르므로 입력 폭은 유지하고 4px 초점 고리까지 담는다. */
+  margin-inline: -4px;
+  padding-inline: 4px;
   --gm-room: var(--keyboard-viewport-height, 100dvh - var(--keyboard-inset, 0px));
   max-height: max(96px, calc(var(--gm-room) - 128px));
   overflow-y: auto;

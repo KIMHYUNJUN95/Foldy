@@ -1,5 +1,19 @@
 # iOS · Android 앱 출시 계획
 
+## Xcode 개발 실행
+
+iOS Debug에서 운영 기본 주소로 실행하면 `/auth/login?next=%2Fmobile`로 시작한다. Capacitor의 서버 기준 주소는 유지하고 웹뷰의 첫 요청이 운영 기본 주소의 GET일 때만 바꾼다. 첫 요청이 POST이거나 다른 경로·쿼리·프래그먼트가 있으면 그대로 두고 이후 요청도 바꾸지 않는다. Google 계정 선택 뒤 `/auth/callback`이 Safari로 빠지지 않고 앱 안에서 열리는지 확인한다. 점검 중 접속은 기존 플랫폼 운영자 권한을 따른다. 로컬·미리보기 주소와 Release는 기존 시작 주소를 유지한다.
+
+```sh
+(
+  set -e
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/login-test"; rmdir "$tmp"' EXIT
+  swiftc -D DEBUG ios/App/App/SceneDelegate.swift scripts/dev/ios-debug-login-test.swift -o "$tmp/login-test"
+  "$tmp/login-test"
+)
+```
+
 > **이 문서가 출시 작업의 단일 체크리스트다.** 사용자와 진행하는 작업은 전부 iOS · Android 출시를 향한다(2026-10-06 사용자 지시).
 > 항목을 끝내면 상태를 `[x]` 로 바꾸고 커밋 해시 · 날짜를 적는다. 세부 근거는 `docs/engineering/03-deployment-strategy.md` 「App Store 준비」.
 

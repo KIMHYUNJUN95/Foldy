@@ -411,7 +411,22 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     return why === null;
   }
 
+  function onPageHide() {
+    // 숨겨진 화면에서는 전환 타이머가 멎을 수 있어 즉시 복구한다. 이미 시작한 이동은 그대로 둔다.
+    if (phase === "pending") reset();
+    else if (phase === "dragging" || phase === "settling") teardown(true);
+  }
+
+  function onVisibilityChange() {
+    if (document.visibilityState === "hidden") onPageHide();
+  }
+
   function onTouchStart(event: TouchEvent) {
+    // 두 번째 손가락도 touchstart를 보낸다. reset만 하면 판과 밑그림이 밀린 채 남는다.
+    if (phase === "dragging") {
+      settle(0, 0, () => teardown(true));
+      return;
+    }
     if (phase === "settling" || phase === "navigating") return;
     reset();
     if (event.touches.length !== 1) return;
@@ -541,6 +556,8 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   };
   externalGesture = external;
 
+  window.addEventListener("pagehide", onPageHide);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   surface.addEventListener("touchstart", onTouchStart, { passive: true });
   surface.addEventListener("touchmove", onTouchMove, { passive: false });
   surface.addEventListener("touchend", onTouchEnd);
@@ -548,6 +565,8 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   surface.addEventListener("input", onInput, true);
 
   return () => {
+    window.removeEventListener("pagehide", onPageHide);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     surface.removeEventListener("touchstart", onTouchStart);
     surface.removeEventListener("touchmove", onTouchMove);
     surface.removeEventListener("touchend", onTouchEnd);

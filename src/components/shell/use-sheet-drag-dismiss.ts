@@ -56,6 +56,8 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
   const [height, setHeight] = useState(0); // 드래그 시작 시 캡처한 시트 높이 (스크림 흐림용)
 
   // 실시간 값을 window 리스너용으로 비춰 둔다.
+  const pointerRef = useRef<number | null>(null);
+  const candidateRef = useRef(false);
   const draggingRef = useRef(false);
   const dragYRef = useRef(0);
   const startYRef = useRef(0);
@@ -80,6 +82,8 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
   // 시트가 숨겨졌는데 오래된 드래그 오프셋이 남아 있으면 지워서 다음 열기가 깨끗하게 한다.
   useEffect(() => {
     if (shown) return;
+    candidateRef.current = false;
+    pointerRef.current = null;
     if (dragYRef.current === 0 && !draggingRef.current) return;
     if (draggingRef.current) document.documentElement.removeAttribute("data-gesture");
     draggingRef.current = false;
@@ -130,7 +134,8 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     setDragY(0);
   }
 
-  function release() {
+  function release(cancelled: boolean) {
+    pointerRef.current = null;
     draggingRef.current = false;
     document.documentElement.removeAttribute("data-gesture");
     sourceRef.current = null;
@@ -144,25 +149,43 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       dragRafRef.current = 0;
     }
     setDragY(0);
-    if (dy >= threshold || velRef.current >= VELOCITY_CLOSE) {
+    if (!cancelled && (dy >= threshold || velRef.current >= VELOCITY_CLOSE)) {
       onDismissRef.current();
     }
   }
 
   useEffect(() => {
     function onMove(e: PointerEvent) {
-      if (!draggingRef.current || sourceRef.current !== "handle") return;
+      if (sourceRef.current !== "handle" || pointerRef.current !== e.pointerId) return;
       e.preventDefault();
       follow(e.clientY, e.timeStamp);
     }
-    function onUp() {
-      if (!draggingRef.current || sourceRef.current !== "handle") return;
-      release();
+    function onUp(e: PointerEvent) {
+      if (sourceRef.current !== "handle" || pointerRef.current !== e.pointerId) return;
+      release(e.type === "pointercancel");
     }
+    // 시스템이 손짓을 중단하면 거리나 속도와 관계없이 제자리로 돌린다.
+    function cancel() {
+      candidateRef.current = false;
+      if (draggingRef.current) release(true);
+    }
+    function onVisibility() {
+      if (document.hidden) cancel();
+    }
+    function onMultiTouch(e: TouchEvent) {
+      if (e.touches.length > 1) cancel();
+    }
+    window.addEventListener("pagehide", cancel);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("touchstart", onMultiTouch, { capture: true, passive: true });
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
     return () => {
+      window.removeEventListener("pagehide", cancel);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("touchstart", onMultiTouch, true);
+      if (draggingRef.current) document.documentElement.removeAttribute("data-gesture");
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -179,7 +202,6 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
   useEffect(() => {
     const sheet = sheetRef?.current;
     if (!sheet) return;
-    let candidate = false;
     let startX = 0;
     let startY = 0;
     let scroller: HTMLElement | null = null;
@@ -194,7 +216,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     }
 
     function onTouchStart(e: TouchEvent) {
-      candidate = false;
+      candidateRef.current = false;
       if (!shownRef.current || draggingRef.current || e.touches.length !== 1) return;
       // 시트 자체가 스크롤될 때 처음으로 돌아가는 동작을 닫기로 처리하지 않는다.
       if (sheet!.scrollTop > 0) return;
@@ -205,7 +227,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       }
       const active = document.activeElement;
       if (active && sheet!.contains(active) && active.matches("input, textarea, select, [contenteditable='true']")) return;
-      candidate = true;
+      candidateRef.current = true;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
       scroller = scrollerFor(target);
@@ -219,11 +241,11 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
         follow(touch.clientY, e.timeStamp);
         return;
       }
-      if (!candidate) return;
+      if (!candidateRef.current) return;
       const dx = touch.clientX - startX;
       const dy = touch.clientY - startY;
       if (Math.abs(dx) < CONTENT_SLOP && Math.abs(dy) < CONTENT_SLOP) return;
-      candidate = false;
+      candidateRef.current = false;
       if (dy <= 0 || Math.abs(dy) <= Math.abs(dx)) return;
       if (sheet!.scrollTop > 0 || (scroller && scroller.scrollTop > 0)) return;
       if (e.cancelable) e.preventDefault();
@@ -231,9 +253,9 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       begin(sheet!, touch.clientY, e.timeStamp, "content");
     }
 
-    function onTouchEnd() {
-      candidate = false;
-      if (draggingRef.current && sourceRef.current === "content") release();
+    function onTouchEnd(e: TouchEvent) {
+      candidateRef.current = false;
+      if (draggingRef.current && sourceRef.current === "content") release(e.type === "touchcancel" || e.touches.length > 0);
     }
 
     sheet.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -250,7 +272,10 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
   }, [sheetRef]);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
-    if (!shownRef.current) return;
+    if (!shownRef.current || !e.isPrimary || e.button !== 0) return;
+    // 이전 손짓의 종료 신호가 누락돼도 다음 손짓은 새로 시작한다.
+    if (draggingRef.current) release(true);
+    pointerRef.current = e.pointerId;
     const handle = e.currentTarget as HTMLElement;
     begin(handle.closest("[data-sheet]") as HTMLElement | null, e.clientY, e.timeStamp, "handle");
      

@@ -24,7 +24,8 @@ const entry = `
   import { getDictionary } from "@/lib/i18n";
   const root = createRoot(document.querySelector("#root"));
   window.showForm = key => {
-    root.render(React.createElement(BottomSheet, { key, onClose() {} },
+    window.closedSheets = 0;
+    root.render(React.createElement(BottomSheet, { key, onClose() { window.closedSheets++; } },
       React.createElement("div", { style: { height: key === "motion" ? 1000 : 400 } }),
       React.createElement("textarea", { style: { width: "100%" } })));
   };
@@ -207,6 +208,55 @@ try {
   console.log({ motion, refresh });
   if (motion.gap > 1 || Math.abs(motion.end) > 1) throw Error("시트 하단 이탈");
   if (refresh.start !== 80 || refresh.min < -1 || Math.abs(refresh.end) > 1 || !refresh.frames) throw Error("당겨서 새로고침 복귀 이탈");
+
+  // 브라우저가 입력을 취소하거나 페이지가 가려지면 닫기 거리 이상 당겨도 복귀해야 한다.
+  const failures = [];
+  for (const reason of ["pointercancel", "touchcancel", "pagehide", "secondTouch", "newPrimary", "pointerup"]) {
+    await page.evaluate(key => window.showForm(key), reason);
+    await page.waitForTimeout(560);
+    const result = await sheet.evaluate(async (el, reason) => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const handle = el.querySelector("[data-sheet-handle]");
+      const body = handle.nextElementSibling;
+      const pointer = (type, y, pointerId = 1) => handle.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId, pointerType: "touch", isPrimary: true, clientY: y,
+      }));
+      const touch = (type, y) => body.dispatchEvent(new TouchEvent(type, {
+        bubbles: true, cancelable: true,
+        touches: y ? [new Touch({ identifier: 1, target: body, clientX: 60, clientY: y })] : [],
+      }));
+      if (reason === "touchcancel") {
+        touch("touchstart", 100);
+        touch("touchmove", 130);
+        touch("touchmove", 510);
+      } else {
+        pointer("pointerdown", 100);
+        pointer("pointermove", 480);
+      }
+      await wait(100);
+      const offset = () => Math.round(el.getBoundingClientRect().bottom - innerHeight);
+      const pulled = offset();
+      if (reason === "pagehide") window.dispatchEvent(new Event("pagehide"));
+      else if (reason === "newPrimary") {
+        // 시스템이 이전 손짓의 종료 이벤트를 누락한 뒤 새 손가락으로 누르는 경우.
+        pointer("pointerdown", 100, 2);
+        pointer("pointerup", 100, 2);
+      } else if (reason === "secondTouch") {
+        handle.dispatchEvent(new TouchEvent("touchstart", {
+          bubbles: true, touches: [1, 2].map(identifier => new Touch({ identifier, target: handle })),
+        }));
+      } else if (reason === "touchcancel") touch(reason, 0);
+      else pointer(reason, 480);
+      await wait(550);
+      return { pulled, end: offset(), closes: window.closedSheets, height: el.offsetHeight, stuck: document.documentElement.hasAttribute("data-gesture") };
+    }, reason);
+    console.log(reason, result);
+    const wrongEnd = reason === "pointerup"
+      ? result.end < result.height - 1 || result.closes !== 1
+      : Math.abs(result.end) > 1 || result.closes !== 0;
+    if (result.pulled < 100 || wrongEnd || result.stuck) failures.push(reason);
+  }
+  if (failures.length) throw Error("시트 드래그 검사 실패 " + failures.join(", "));
 } finally {
   await browser.close();
 }

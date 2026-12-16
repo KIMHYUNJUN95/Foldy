@@ -66,8 +66,9 @@ describe("카탈로그 · 저장 종류", () => {
     }
     expect(eventKeyFromLegacy("attendance_activity", { event: "correction_created" })).toBe("attendance.correction_requested");
     expect(eventKeyFromLegacy("attendance_activity", { event: "abnormal_session" })).toBe("attendance.abnormal_session");
-    expect(eventSource("attendance.late")).toBe("pending");
-    expect(eventSource("checkout.completed")).toBe("pending");
+    // 묶음 4-b 에서 이어졌다.
+    expect(eventSource("attendance.late")).toBeNull();
+    expect(eventSource("checkout.completed")).toBe("self_checkin"); // 셀프 체크인을 켠 회사만
   });
 });
 

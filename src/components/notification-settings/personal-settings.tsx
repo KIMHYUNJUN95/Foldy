@@ -4,12 +4,30 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useState, useTransition, type ReactNode } from "react";
 
-import { saveNotificationDeliveryStyle, saveNotificationPreference, saveNotificationQuietHours } from "@/actions/notification-settings";
+import {
+  saveNotificationDeliveryStyle,
+  saveNotificationPreference,
+  saveNotificationQuietHours,
+  saveNotificationReservationFilter,
+} from "@/actions/notification-settings";
+import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
+import { MultiSelectMenu } from "@/components/shared/multi-select-menu";
 import { SegmentedControl } from "@/components/shared/segmented-control";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
 import { DELIVERY_STYLES, type DeliveryStyle } from "@/lib/notifications/recipients";
-import { SETTING_GROUPS, personalDefaultMode, storedModeFor, type PersonalMode, type PersonalSettingsView } from "@/lib/notifications/settings-model";
+import {
+  RESERVATION_CHANNELS,
+  RESERVATION_FILTER_EVENT,
+  RESERVATION_MIN_NIGHT_OPTIONS,
+  SETTING_GROUPS,
+  personalDefaultMode,
+  storedModeFor,
+  type PersonalMode,
+  type PersonalSettingsView,
+  type ReservationChannel,
+  type ReservationFilter,
+} from "@/lib/notifications/settings-model";
 
 import { NsTimeField, TIME_RE, errorText, fill, type NsCopy } from "./ns-shared";
 
@@ -88,7 +106,13 @@ export function PersonalSettings({
 
   const quietLabel = quiet.start && quiet.end ? fill(copy.quietOn, { start: quiet.start, end: quiet.end }) : copy.quietOff;
 
-  const detailList = <PersonalEventList copy={copy} modes={modes} onChange={saveMode} pending={pending} view={view} />;
+  const reservationFilter =
+    view.reservationFilter && (modes[RESERVATION_FILTER_EVENT] ?? "follow") !== "off" ? (
+      <ReservationFilterEditor copy={copy} initial={view.reservationFilter} showToast={showToast} />
+    ) : null;
+  const detailList = (
+    <PersonalEventList copy={copy} extraFor={{ [RESERVATION_FILTER_EVENT]: reservationFilter }} modes={modes} onChange={saveMode} pending={pending} view={view} />
+  );
 
   return (
     <section aria-labelledby="ns-personal-title" className="ns-sec">
@@ -225,7 +249,7 @@ export function PersonalSettings({
 }
 
 export function eventName(copy: NsCopy, key: string): string {
-  return (copy.events as Record<string, string>)[key] ?? key;
+  return (copy.events as Record<string, string>)[key] ?? (copy.b4.events as Record<string, string>)[key] ?? key;
 }
 
 function defaultMode(event: { followDefault: boolean }): PersonalMode {
@@ -238,9 +262,12 @@ function PersonalEventList({
   modes,
   pending,
   onChange,
+  extraFor,
 }: {
   copy: NsCopy;
   view: PersonalSettingsView;
+  /** 줄 아래에 붙는 사건별 칸(새 예약 개인 조건). */
+  extraFor?: Record<string, ReactNode>;
   modes: Record<string, PersonalMode>;
   pending: boolean;
   onChange: (key: string, mode: PersonalMode) => void;
@@ -284,6 +311,7 @@ function PersonalEventList({
         size="sm"
         value={modes[event.key] ?? defaultMode(event)}
       />
+      {extraFor?.[event.key] ?? null}
     </div>
   );
   return (
@@ -395,6 +423,65 @@ function QuietEditor({
           {error}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * 새 예약 개인 조건(묶음 4-b) — 채널 여러 개 + 최소 숙박 수. 아무것도 안 고르면 모두 받는다.
+ * 바꿀 때마다 바로 저장, 서버가 확인한 뒤에만 토스트 · 햅틱. 실패하면 앞 값으로 되돌린다.
+ */
+function ReservationFilterEditor({ copy, initial, showToast }: { copy: NsCopy; initial: ReservationFilter; showToast: ShowToast }) {
+  const f = copy.b4.reservationFilter;
+  const [filter, setFilter] = useState<ReservationFilter>(initial);
+  const [pending, startTransition] = useTransition();
+  const titleId = useId();
+
+  const save = (next: ReservationFilter) => {
+    const previous = filter;
+    setFilter(next);
+    startTransition(async () => {
+      const result = await saveNotificationReservationFilter({ channels: [...next.channels], minNights: next.minNights });
+      if (!result.ok) {
+        setFilter(previous);
+        haptic("error");
+        showToast(errorText(copy, result), { tone: "error" });
+        return;
+      }
+      haptic("success");
+      showToast(f.saved);
+    });
+  };
+
+  return (
+    <div aria-labelledby={titleId} className="ns-pfilter" role="group">
+      <p className="ns-pevent__note" id={titleId}>
+        {f.title} · {f.hint}
+      </p>
+      <div className="ns-pfilter__row">
+        <MultiSelectMenu
+          ariaLabel={f.channelsLabel}
+          disabled={pending}
+          emptyLabel={f.channelsAll}
+          joiner={copy.listSep}
+          onChange={(channels) =>
+            save({ ...filter, channels: RESERVATION_CHANNELS.filter((c) => channels.includes(c)) as ReservationChannel[] })
+          }
+          options={RESERVATION_CHANNELS.map((c) => ({ value: c, label: f.channels[c] }))}
+          value={[...filter.channels]}
+        />
+        <AdmDropdown
+          ariaLabel={f.minNightsLabel}
+          disabled={pending}
+          onChange={(value) => save({ ...filter, minNights: value ? Number(value) : null })}
+          options={[
+            { value: "", label: f.minNightsAny },
+            ...RESERVATION_MIN_NIGHT_OPTIONS.map((n) => ({ value: String(n), label: fill(f.minNightsN, { n }) })),
+          ]}
+          size="sm"
+          value={filter.minNights ? String(filter.minNights) : ""}
+        />
+      </div>
     </div>
   );
 }

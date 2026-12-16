@@ -47,7 +47,7 @@ export default async function AdminNotificationSettingsPage() {
           showNotifications
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
-        <NotificationSettingsScreen copy={dictionary.notificationSettings} locale={locale} native={native.settings} variant="admin" view={view} />
+        <NotificationSettingsScreen copy={{ ...dictionary.notificationSettings, b4: dictionary.notificationBundle4b }} locale={locale} native={native.settings} variant="admin" view={view} />
       </div>
     </AdminShell>
   );

@@ -138,6 +138,8 @@ export type RecipientEvent = {
    * 겹치는 사람이 없으면(맡은 사람이 권한을 잃음 · 나감) 카탈로그 후보 그대로 — 아무도 못 받는 일을 막는다.
    */
   restrictToUserIds?: readonly string[];
+  /** 이 사람들은 뺀다(묶음 4-b 새 예약 개인 조건 — 조건에 안 맞는 사람). 넓히지 않고 줄이기만. */
+  excludeUserIds?: readonly string[];
 };
 
 export type PlannedRecipient = {
@@ -284,7 +286,8 @@ export function planRecipients(
   if (ctx.orgEvent?.enabled === false && !locked) return empty;
 
   const excluded = ctx.excludedUserIds ?? new Set<string>();
-  const members = ctx.members.filter((m) => !excluded.has(m.userId) && m.userId !== event.actorUserId);
+  const filteredOut = new Set(event.excludeUserIds ?? []);
+  const members = ctx.members.filter((m) => !excluded.has(m.userId) && !filteredOut.has(m.userId) && m.userId !== event.actorUserId);
 
   // 건물별 줄이기 — 줄이 있는 사람만, 그 건물이 아니면 뺀다. 건물이 없는 사건은 줄이지 않는다.
   const inScope = (m: RecipientMember) => {

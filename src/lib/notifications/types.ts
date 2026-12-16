@@ -331,6 +331,23 @@ export type N3NotificationPayload =
       roomCount: number;
       checkInDate: string;
     }
+  | {
+      eventKey: "checkout.completed";
+      reservationId: string;
+      buildingName: string;
+      roomLabel: string;
+      roomCount: number;
+      checkOutDate: string;
+    }
+  | {
+      eventKey: "attendance.late";
+      /** 회사 시간대 그날 날짜(YYYY-MM-DD). */
+      dayKey: string;
+      userId: string;
+      personName: string;
+      /** 근무 시작 「HH:mm」(회사 시간대). */
+      startTime: string;
+    }
   | { eventKey: "daily_report.slack_result"; reportDate: string; reason: "not_configured" | "error" }
   | { eventKey: "maintenance.resolved"; maintenanceId: string; buildingName: string; roomLabel: string; isBuildingOnly: boolean }
   | { eventKey: "lost_item.registered" | "lost_item.returned"; itemId: string; itemName: string; buildingName: string; roomLabel: string }
@@ -403,6 +420,8 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "board.new_post",
   "reservation.new",
   "checkin.completed",
+  "checkout.completed",
+  "attendance.late",
   "daily_report.slack_result",
   "maintenance.resolved",
   "lost_item.registered",
@@ -489,6 +508,10 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.reservationId) && str(p.buildingName) && str(p.roomLabel) && str(p.checkInDate);
     case "checkin.completed":
       return str(p.stayId) && str(p.buildingName) && str(p.roomLabel) && num(p.roomCount) && str(p.checkInDate);
+    case "checkout.completed":
+      return str(p.reservationId) && str(p.buildingName) && str(p.roomLabel) && num(p.roomCount) && str(p.checkOutDate);
+    case "attendance.late":
+      return str(p.dayKey) && str(p.userId) && str(p.personName) && str(p.startTime) && /^\d{2}:\d{2}$/.test(p.startTime);
     case "daily_report.slack_result":
       return str(p.reportDate) && (p.reason === "not_configured" || p.reason === "error");
     case "maintenance.resolved":

@@ -15,6 +15,7 @@ import {
   saveNotificationOrgWideSettingsForSession,
   saveNotificationPreferenceForSession,
   saveNotificationQuietHoursForSession,
+  saveNotificationReservationFilterForSession,
   unfollowNotificationTargetForSession,
   type CompanyEventPatch as CoreCompanyEventPatch,
   type CompanyWidePatch as CoreCompanyWidePatch,
@@ -43,6 +44,10 @@ export async function saveNotificationPreference(
   input: Parameters<typeof saveNotificationPreferenceForSession>[1],
 ): Promise<NotificationSettingsResult> {
   return saveNotificationPreferenceForSession(await currentSession(), input);
+}
+
+export async function saveNotificationReservationFilter(input: { channels: string[]; minNights: number | null }): Promise<NotificationSettingsResult> {
+  return saveNotificationReservationFilterForSession(await currentSession(), input);
 }
 
 export async function saveNotificationQuietHours(

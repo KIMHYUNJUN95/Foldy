@@ -16,7 +16,7 @@ export default async function MobileNotificationSettingsPage() {
   const navBadgesPromise = getMobileNavBadges();
   const session = await requireNotificationSettingsSession("/mobile/settings/notifications");
   const dictionary = getDictionary(session.user.preferredLanguage);
-  const copy = dictionary.notificationSettings;
+  const copy = { ...dictionary.notificationSettings, b4: dictionary.notificationBundle4b };
   const [navBadges, view, native] = await Promise.all([
     navBadgesPromise,
     loadNotificationSettingsView(session),

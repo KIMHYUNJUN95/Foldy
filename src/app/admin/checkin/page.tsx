@@ -44,6 +44,7 @@ export default async function AdminCheckinPage({ searchParams }: { searchParams:
       </div>
       <CheckinTodayConsole
         copy={copy}
+        checkoutCopy={dictionary.notificationBundle4b.checkout}
         shared={shared}
         locale={locale}
         date={date}

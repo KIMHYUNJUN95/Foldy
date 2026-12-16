@@ -1,3 +1,4 @@
+import { tokyoClock } from "@/lib/automation/schedule";
 import { tokyoDateOf } from "@/lib/tokyo-date";
 
 /**
@@ -10,4 +11,13 @@ import { tokyoDateOf } from "@/lib/tokyo-date";
  */
 export async function attendanceOperatingDate(_organizationId: string, now: Date = new Date()): Promise<string> {
   return tokyoDateOf(now.toISOString()) as string;
+}
+
+/**
+ * 근태 운영일과 **같은 기준**의 그 순간 날짜 · 그날 분(0~1439) — 「그날 근무 시작 + N분」을 출근 기록과 비교하는 곳
+ * (출근 늦음 알림, 묶음 4-b)이 쓴다. 날짜는 `attendanceOperatingDate` 그대로라 출근 저장과 어긋나지 않는다.
+ * 근태를 회사 시간대로 옮길 때 이 함수도 같이 바꾼다.
+ */
+export async function attendanceOperatingClock(organizationId: string, now: Date = new Date()): Promise<{ date: string; minutes: number }> {
+  return { date: await attendanceOperatingDate(organizationId, now), minutes: tokyoClock(now).minutes };
 }

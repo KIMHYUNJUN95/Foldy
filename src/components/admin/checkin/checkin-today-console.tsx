@@ -13,12 +13,13 @@ import type { CheckinArrivalRow } from "@/lib/checkin/model";
 import { groupArrivalRows, formatTokyoTime, rosterDots, roomsText, rowStatus } from "@/lib/checkin/staff-view";
 import type { Locale } from "@/lib/i18n";
 import { channelLabel, fill, localeTagOf, routeLabel, statusLabel, type CheckinCopy, type CheckinSharedCopy } from "./checkin-copy";
-import { CheckinStayPanel } from "./checkin-stay-panel";
+import { CheckinStayPanel, type CheckoutCopy } from "./checkin-stay-panel";
 import { CheckinState } from "./checkin-ui";
 import "./checkin.css";
 
 export function CheckinTodayConsole({
   copy,
+  checkoutCopy,
   shared,
   locale,
   date,
@@ -27,6 +28,7 @@ export function CheckinTodayConsole({
   result,
 }: {
   copy: CheckinCopy;
+  checkoutCopy: CheckoutCopy;
   shared: CheckinSharedCopy;
   locale: Locale;
   date: string;
@@ -139,6 +141,7 @@ export function CheckinTodayConsole({
           key={selectedId}
           stayId={selectedId}
           copy={copy}
+          checkoutCopy={checkoutCopy}
           locale={locale}
           noAccessTitle={shared.noAccessTitle}
           onClose={() => setSelectedId(null)}

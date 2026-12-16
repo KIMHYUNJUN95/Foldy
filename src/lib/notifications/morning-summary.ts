@@ -312,10 +312,10 @@ export async function runMorningSummaryForOrg(
 /** 크론 하나(15분마다) — 지금 기준 시각 창 안인 회사만. `organizationId` 를 주면 그 회사만 · 시각 창 무시. */
 export async function runMorningSummary(
   service: Service,
-  options: { now?: Date; organizationId?: string } = {},
+  options: { now?: Date; organizationId?: string; deadline?: number } = {},
 ): Promise<MorningSummaryResult> {
   const now = options.now ?? new Date();
-  const startedAt = Date.now();
+  const deadline = options.deadline ?? Date.now() + SCHEDULED_RUN_BUDGET_MS;
   const result: MorningSummaryResult = {
     organizations: 0,
     failedOrganizations: 0,
@@ -335,7 +335,7 @@ export async function runMorningSummary(
   });
   result.organizations = orgs.length;
   for (const org of rotateForTick(orgs, now, 15)) {
-    if (Date.now() - startedAt > SCHEDULED_RUN_BUDGET_MS) {
+    if (Date.now() > deadline) {
       result.deferredOrganizations += 1;
       continue;
     }

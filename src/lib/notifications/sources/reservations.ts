@@ -23,6 +23,7 @@ import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { enqueueNotification, type EnqueueResult } from "@/lib/notifications/enqueue";
 import { loadBuildingFollowers } from "@/lib/notifications/sources/activity-feed";
 import { scheduleNotificationSource } from "@/lib/notifications/sources/run-after";
+import { RESERVATION_FILTER_EVENT, parseReservationFilter, reservationMatchesFilter } from "@/lib/notifications/settings-model";
 import { readOrgLocale } from "@/lib/org-locale";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
@@ -173,11 +174,13 @@ async function notifyReservationNew(
   const followerUserIds = building
     ? await loadBuildingFollowers(service, notice.organizationId, building.id, plan.eventKey)
     : [];
+  const excludeUserIds = await reservationFilterExclusions(service, notice.organizationId, plan.payload.reservationId);
   return enqueueNotification(service, {
     organizationId: notice.organizationId,
     eventKey: plan.eventKey,
     actorUserId: notice.actorUserId ?? null,
     followerUserIds,
+    excludeUserIds,
     buildingId: building?.id ?? null,
     buildingUnknown: !building,
     href: `/mobile/calendar?reservationId=${encodeURIComponent(plan.payload.reservationId)}`,
@@ -187,6 +190,29 @@ async function notifyReservationNew(
     payload: plan.payload,
     now,
   });
+}
+
+/**
+ * 새 예약 개인 조건(묶음 4-b, notification_preferences.filters) — 채널 · 최소 숙박 수가 안 맞는 사람. 조건을 둔 사람만 읽는다.
+ * 읽기 실패(칸이 없는 DB 포함)면 아무도 빼지 않는다 — 놓치는 것보다 더 받는 쪽.
+ */
+async function reservationFilterExclusions(service: Service, organizationId: string, reservationId: string): Promise<string[]> {
+  const prefs = await service
+    .from("notification_preferences")
+    .select("user_id, filters")
+    .eq("organization_id", organizationId)
+    .eq("event_key", RESERVATION_FILTER_EVENT)
+    .not("filters", "is", null);
+  if (prefs.error || !prefs.data?.length) return [];
+  const reservation = await service
+    .from("reservations")
+    .select("source, check_in_date, check_out_date")
+    .eq("organization_id", organizationId)
+    .eq("id", reservationId)
+    .maybeSingle();
+  if (reservation.error || !reservation.data) return [];
+  const facts = { source: reservation.data.source, checkIn: reservation.data.check_in_date, checkOut: reservation.data.check_out_date };
+  return prefs.data.filter((row) => !reservationMatchesFilter(parseReservationFilter(row.filters), facts)).map((row) => row.user_id);
 }
 
 /** 예약 저장 뒤 응답 다음에(`after`) 넣는다 — 실패해도 예약 저장 · 웹훅 응답은 그대로(로그만). */

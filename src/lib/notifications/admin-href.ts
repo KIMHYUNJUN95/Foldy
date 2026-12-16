@@ -93,6 +93,14 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
       const day = record.checkInDate;
       return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/checkin?date=${day}` : "/admin/checkin";
     }
+    case "checkout.completed":
+      return "/admin/calendar";
+    case "attendance.late": {
+      const userId = id("userId");
+      const day = typeof record.dayKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.dayKey) ? record.dayKey : null;
+      if (!userId) return "/admin/attendance/roster";
+      return day ? `/admin/attendance/staff/${userId}?ym=${day.slice(0, 7)}` : `/admin/attendance/staff/${userId}`;
+    }
     case "daily_report.slack_result":
       return "/admin/settings/integrations";
     case "maintenance.resolved": {

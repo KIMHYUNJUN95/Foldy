@@ -72,6 +72,8 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "board.new_post": "board",
   "reservation.new": "work",
   "checkin.completed": "work",
+  "checkout.completed": "work",
+  "attendance.late": "attendance",
   "daily_report.slack_result": "work",
   "maintenance.resolved": "work",
   "lost_item.registered": "work",
@@ -95,6 +97,7 @@ export function eventNotificationText(
   if (!isN3NotificationPayload(payload)) return null;
   const dictionary = getDictionary(locale);
   const c = dictionary.mobile.notifications.events;
+  const b4 = dictionary.notificationBundle4b.display;
   const quote = (title: string) => fill(dictionary.mobile.notifications.w.quoted, { title });
   const range = (start: string, end: string) =>
     start === end ? dateLabel(start, locale) : fill(c.dateRange, { start: dateLabel(start, locale), end: dateLabel(end, locale) });
@@ -397,6 +400,28 @@ export function eventNotificationText(
         source: c.sDevice,
         event: payload.eventKey,
         locationLabel: place,
+      });
+    }
+    case "checkout.completed": {
+      const place = placeOf(payload.buildingName, payload.roomLabel);
+      const rooms = payload.roomCount > 1 ? fill(c.cleaningRoomsMore, { place, n: payload.roomCount - 1 }) : place;
+      return base({
+        title: b4.checkoutCompletedTitle,
+        object: join(rooms, dateLabel(payload.checkOutDate, locale)),
+        icon: "check",
+        source: c.sReservation,
+        event: payload.eventKey,
+        locationLabel: place,
+      });
+    }
+    case "attendance.late": {
+      const name = payload.personName.trim() || c.tierNames.staff;
+      return base({
+        title: b4.attendanceLateTitle,
+        object: fill(c.withName, { name, text: fill(b4.attendanceLateBody, { time: payload.startTime }) }),
+        icon: "clock",
+        source: c.sAttendance,
+        event: payload.eventKey,
       });
     }
     case "maintenance.resolved": {

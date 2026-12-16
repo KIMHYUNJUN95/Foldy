@@ -26,6 +26,7 @@ import { getOptionalBeds24ApiEnv } from "@/lib/env";
 import { getPlatformHomeOrganizationId } from "@/lib/platform-home";
 import { INTEGRATION_STATUSES, type IntegrationStatus } from "@/lib/org-integration-rules";
 import { orgMonthBounds, platformMonthBounds } from "@/lib/notifications/org-month";
+import { loadSentMarks, recordSentMark } from "@/lib/notifications/sent-marks";
 import { MAX_TRIGGER_MINUTES, TRIGGER_MINUTE_EVENTS } from "@/lib/notifications/settings-model";
 
 type Service = SupabaseClient<Database>;
@@ -189,6 +190,11 @@ export function translationQuotaEvent(organizationId: string, monthKey: string, 
   };
 }
 
+/** 이미 보냄 표시 키(`notification_sent_marks`) — 회사 · 달 · 한도 종류마다 한 번. */
+export function translationQuotaMarkKey(organizationId: string, monthKey: string, limit: "organization" | "platform"): string {
+  return `translation_quota:${organizationId}:${monthKey}:${limit}`;
+}
+
 /** 한도 종류의 달 — 회사 한도 = 회사 시간대 달, 플랫폼 공용 바닥 = 플랫폼 달(도쿄). 회사 시간대가 없거나 이상하면 플랫폼 달. */
 export function translationQuotaMonthKey(now: Date, timezone?: string | null, limit: "organization" | "platform" = "organization"): string {
   return (limit === "platform" ? platformMonthBounds(now) : orgMonthBounds(timezone, now)).monthKey;
@@ -221,6 +227,12 @@ export async function notifyTranslationQuota(
   const monthKey = month.monthKey;
   const memoKey = `${organizationId}:${limit}`;
   if (quotaNotifiedMonth.get(memoKey) === monthKey) return null;
+  // 보관 기간이 알림 줄을 지워도 그 달 다시 가지 않게 — 알림 줄과 따로 남긴 보냄 표시를 먼저 본다(묶음 4-b).
+  const markKey = translationQuotaMarkKey(organizationId, monthKey, limit);
+  if ((await loadSentMarks(service, organizationId, [markKey])).has(markKey)) {
+    quotaNotifiedMonth.set(memoKey, monthKey);
+    return null;
+  }
   const existing = await service
     .from("notifications")
     .select("id")
@@ -232,10 +244,17 @@ export async function notifyTranslationQuota(
   if (existing.error) throw new Error(`translation_quota_check_failed:${existing.error.code ?? "unknown"}`);
   if ((existing.data ?? []).length > 0) {
     quotaNotifiedMonth.set(memoKey, monthKey);
+    await recordSentMark(service, organizationId, markKey);
     return null;
   }
   const result = await enqueueNotification(service, translationQuotaEvent(organizationId, monthKey, limit));
-  if (result.status === "queued") quotaNotifiedMonth.set(memoKey, monthKey);
+  // 받는 사람이 없거나 꺼짐(skipped)이면 이 인스턴스에선 다시 읽지 않되 표시는 남기지 않는다(나중에 받는 사람이 생기면 그 달 안에 감).
+  if (result.status === "skipped") quotaNotifiedMonth.set(memoKey, monthKey);
+  // 쓰기 실패가 하나라도 있으면 표시하지 않는다(재류카드와 같은 규칙) — 다음 번역 때 다시, 이미 간 사람은 dedupe 키가 막는다.
+  if (result.status === "queued" && !(result.failed > 0)) {
+    quotaNotifiedMonth.set(memoKey, monthKey);
+    await recordSentMark(service, organizationId, markKey);
+  }
   return result;
 }
 

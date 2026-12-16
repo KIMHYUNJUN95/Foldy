@@ -41,6 +41,11 @@ export type CheckinArrivalRow = {
   route: "tablet" | "pre_registered" | null;
   verifiedAt: string | null;
   verifiedByName: string | null;
+  /** 직원 「체크아웃 확인함」(묶음 4-b). */
+  checkedOutAt: string | null;
+  checkedOutByName: string | null;
+  /** false = checked_out_* 칸이 아직 없는 DB(마이그레이션 전) — 체크아웃 버튼을 숨긴다. */
+  checkoutSupported: boolean;
 };
 
 export type CheckinArrivalSummary = {

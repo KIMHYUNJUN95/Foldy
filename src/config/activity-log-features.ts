@@ -331,6 +331,7 @@ export const ACTIVITY_ACTIONS = [
   "checkin.settings_update",
   "checkin.staff_call_setting",
   "checkin.stay_verified",
+  "checkin.checkout_completed",
   "checkin.call_accept",
   "checkin.call_end",
   "checkin.device_code_issue",

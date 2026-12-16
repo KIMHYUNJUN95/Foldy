@@ -7,8 +7,8 @@ import { useToastMotion } from "@/components/shell/use-toast-motion";
 import type { Dictionary } from "@/lib/i18n";
 import type { NotificationSettingsResult } from "@/actions/notification-settings";
 
-/** 알림 설정(N4) 화면 글 — `dictionary.notificationSettings`. */
-export type NsCopy = Dictionary["notificationSettings"];
+/** 알림 설정(N4) 화면 글 — `dictionary.notificationSettings` + 묶음 4-b 글(`b4` = `dictionary.notificationBundle4b`). */
+export type NsCopy = Dictionary["notificationSettings"] & { b4: Dictionary["notificationBundle4b"] };
 
 export const fill = (template: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((text, [key, value]) => text.split(`{${key}}`).join(String(value)), template);

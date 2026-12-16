@@ -19,8 +19,11 @@ import { alertLevelOptions, companyPreviewUi, osLevelPatch } from "@/lib/notific
 import type { NotificationOsLevel } from "@/lib/notifications/catalog";
 import type { PreviewLevel } from "@/lib/notifications/native-settings";
 import {
+  DEFAULT_RETENTION_DAYS,
   MAX_ESCALATION_MINUTES,
+  RETENTION_DAY_OPTIONS,
   SETTING_GROUPS,
+  type RetentionDays,
   type CompanyEventView,
   type CompanySettingsView,
   type CompanyWideView,
@@ -37,7 +40,7 @@ type ShowToast = (text: string, opts?: { tone?: "ok" | "error"; undo?: () => voi
 type Panel = SettingGroup | "wide";
 
 type EventDraft = { urgency?: OrgUrgency; locked?: boolean; first?: string; final?: string; referenceTime?: string; osLevel?: NotificationOsLevel; trigger?: number };
-type WideDraft = { offHoursUrgent?: "digest" | "push"; workDayStart?: string; workDayEnd?: string; morningSummaryTime?: string };
+type WideDraft = { offHoursUrgent?: "digest" | "push"; workDayStart?: string; workDayEnd?: string; morningSummaryTime?: string; retentionDays?: RetentionDays };
 
 const DEFAULT_WORK_START = "09:00";
 const DEFAULT_WORK_END = "18:00";
@@ -134,6 +137,7 @@ function wideValues(view: CompanyWideView, draft: WideDraft) {
     workDayStart: draft.workDayStart ?? view.workDayStart ?? DEFAULT_WORK_START,
     workDayEnd: draft.workDayEnd ?? view.workDayEnd ?? DEFAULT_WORK_END,
     morningSummaryTime: draft.morningSummaryTime ?? view.morningSummaryTime,
+    retentionDays: draft.retentionDays ?? view.retentionDays,
   };
 }
 
@@ -158,6 +162,11 @@ function widePatch(view: CompanyWideView, draft: WideDraft): CompanyWidePatch | 
   if (v.morningSummaryTime !== view.morningSummaryTime) {
     if (!TIME_RE.test(v.morningSummaryTime)) return "invalid";
     patch.morningSummaryTime = v.morningSummaryTime;
+    changed = true;
+  }
+  // 보관 기간(묶음 4-b) — 칸을 못 읽은 DB(null)면 보내지 않는다.
+  if (v.retentionDays !== null && v.retentionDays !== view.retentionDays) {
+    patch.retentionDays = v.retentionDays;
     changed = true;
   }
   return changed ? patch : null;
@@ -265,7 +274,13 @@ export function CompanySettings({
   const resetAll = () => {
     const reset = view.events.filter((e) => e.changed && (!e.catalogLocked || view.canChangeLock)).map((e) => e.key);
     const wide: CompanyWidePatch | undefined = view.wide.changed
-      ? { offHoursUrgent: "digest", workDayStart: null, workDayEnd: null, morningSummaryTime: null }
+      ? {
+          offHoursUrgent: "digest",
+          workDayStart: null,
+          workDayEnd: null,
+          morningSummaryTime: null,
+          ...(view.wide.retentionDays !== null ? { retentionDays: DEFAULT_RETENTION_DAYS } : {}),
+        }
       : undefined;
     if (!reset.length && !wide) {
       setConfirmReset(false);
@@ -491,7 +506,8 @@ function GroupRow({
   onOpen: () => void;
 }) {
   const counts = { urgent: 0, normal: 0, digest: 0 } as Record<OrgUrgency, number>;
-  for (const e of events) counts[e.urgency] += 1;
+  // 3순위(알리기 시작만 고르는 줄)는 「받기」가 없어 세지 않는다.
+  for (const e of events) if (e.priority !== 3) counts[e.urgency] += 1;
   const kinds = (Object.keys(counts) as OrgUrgency[]).filter((k) => counts[k] > 0);
   const names = events.slice(0, 2).map((e) => eventName(copy, e.key));
   const rest = events.length - names.length;
@@ -567,6 +583,8 @@ function EventEditor({
   const name = eventName(copy, view.key);
   const id = useId();
   const showReference = Boolean(view.defaultReferenceTime) && view.key !== "summary.morning";
+  // 3순위 사건은 받는 사람이 각자 정한다 — 회사는 「알리기 시작」만(서버도 다른 칸은 거절).
+  const triggerOnly = view.priority === 3;
   const canReset = view.changed && (!view.catalogLocked || canChangeLock);
   const firstBad = invalid && !validMinutes(v.first);
   const finalBad = invalid && !validMinutes(v.final);
@@ -581,48 +599,53 @@ function EventEditor({
           </button>
         ) : null}
       </div>
-      <span className="ns-sublabel" id={`${id}-r`}>
-        {copy.b1.receiveTitle}
-      </span>
-      <SegmentedControl<OrgUrgency>
-        aria-labelledby={`${id}-n ${id}-r`}
-        fullWidth
-        onChange={(urgency) => onChange({ urgency })}
-        options={[
-          { value: "urgent", label: copy.urgencies.urgent.label, disabled: !view.urgentAllowed },
-          { value: "normal", label: copy.urgencies.normal.label },
-          { value: "digest", label: copy.urgencies.digest.label, disabled: !v.digestAllowed },
-        ]}
-        size="sm"
-        value={v.urgency}
-      />
-      <p className="ns-event__who">
-        {copy.urgencies[v.urgency].desc} · {whoText(copy, view)}
-        {!v.digestAllowed && v.urgency !== "urgent" ? ` · ${copy.digestBlocked}` : ""}
-        {!view.urgentAllowed ? ` · ${copy.inAppOnlyNote}` : ""}
-      </p>
+      {triggerOnly ? <p className="ns-event__who">{copy.b4.triggerOnlyNote}</p> : null}
+      {triggerOnly ? null : (
+        <>
+          <span className="ns-sublabel" id={`${id}-r`}>
+            {copy.b1.receiveTitle}
+          </span>
+          <SegmentedControl<OrgUrgency>
+            aria-labelledby={`${id}-n ${id}-r`}
+            fullWidth
+            onChange={(urgency) => onChange({ urgency })}
+            options={[
+              { value: "urgent", label: copy.urgencies.urgent.label, disabled: !view.urgentAllowed },
+              { value: "normal", label: copy.urgencies.normal.label },
+              { value: "digest", label: copy.urgencies.digest.label, disabled: !v.digestAllowed },
+            ]}
+            size="sm"
+            value={v.urgency}
+          />
+          <p className="ns-event__who">
+            {copy.urgencies[v.urgency].desc} · {whoText(copy, view)}
+            {!v.digestAllowed && v.urgency !== "urgent" ? ` · ${copy.digestBlocked}` : ""}
+            {!view.urgentAllowed ? ` · ${copy.inAppOnlyNote}` : ""}
+          </p>
 
-      <span className="ns-sublabel" id={`${id}-a`}>
-        {copy.b1.alertTitle}
-      </span>
-      <SegmentedControl<NotificationOsLevel>
-        aria-describedby={`${id}-ah`}
-        aria-labelledby={`${id}-n ${id}-a`}
-        fullWidth
-        onChange={(osLevel) => onChange({ osLevel })}
-        options={alertLevelOptions(view.recommendedOsLevel, view.lowerOsLevels).map((o) => ({
-          value: o.value,
-          label: copy.b1.osLevels[o.value].label,
-          disabled: o.disabled,
-        }))}
-        size="sm"
-        value={v.osLevel}
-      />
-      <p className="ns-event__who" id={`${id}-ah`}>
-        {copy.b1.osLevels[v.osLevel].desc}
-        {v.osLevel === view.recommendedOsLevel ? ` · ${copy.recommended}` : ""}
-        {view.recommendedOsLevel !== "urgent" || view.lowerOsLevels.length ? ` · ${copy.b1.osLevelHint}` : ""}
-      </p>
+          <span className="ns-sublabel" id={`${id}-a`}>
+            {copy.b1.alertTitle}
+          </span>
+          <SegmentedControl<NotificationOsLevel>
+            aria-describedby={`${id}-ah`}
+            aria-labelledby={`${id}-n ${id}-a`}
+            fullWidth
+            onChange={(osLevel) => onChange({ osLevel })}
+            options={alertLevelOptions(view.recommendedOsLevel, view.lowerOsLevels).map((o) => ({
+              value: o.value,
+              label: copy.b1.osLevels[o.value].label,
+              disabled: o.disabled,
+            }))}
+            size="sm"
+            value={v.osLevel}
+          />
+          <p className="ns-event__who" id={`${id}-ah`}>
+            {copy.b1.osLevels[v.osLevel].desc}
+            {v.osLevel === view.recommendedOsLevel ? ` · ${copy.recommended}` : ""}
+            {view.recommendedOsLevel !== "urgent" || view.lowerOsLevels.length ? ` · ${copy.b1.osLevelHint}` : ""}
+          </p>
+        </>
+      )}
 
       {view.trigger && v.trigger !== null ? (
         <>
@@ -642,7 +665,13 @@ function EventEditor({
             value={String(v.trigger)}
           />
           <p className="ns-event__who" id={`${id}-th`}>
-            {fill(view.key === "guest_message.stalled" ? copy.trigger.stalledHint : copy.trigger.inventoryHint, {
+            {fill(
+              view.key === "guest_message.stalled"
+                ? copy.trigger.stalledHint
+                : view.key === "attendance.late"
+                  ? copy.b4.lateHint
+                  : copy.trigger.inventoryHint,
+              {
               n: triggerLabel(copy, view.trigger.unit, v.trigger),
             })}
             {v.trigger === view.trigger.defaultMinutes ? ` · ${copy.recommended}` : ""}
@@ -707,13 +736,15 @@ function EventEditor({
         />
       ) : null}
 
-      <NsSwitch
-        checked={!v.locked}
-        disabled={!canChangeLock}
-        hint={canChangeLock ? copy.lockHint : copy.lockReadonly}
-        label={copy.lockLabel}
-        onChange={(canTurnOff) => onChange({ locked: !canTurnOff })}
-      />
+      {triggerOnly ? null : (
+        <NsSwitch
+          checked={!v.locked}
+          disabled={!canChangeLock}
+          hint={canChangeLock ? copy.lockHint : copy.lockReadonly}
+          label={copy.lockLabel}
+          onChange={(canTurnOff) => onChange({ locked: !canTurnOff })}
+        />
+      )}
     </div>
   );
 }
@@ -816,6 +847,26 @@ function WideEditor({
           variant={variant}
         />
       </div>
+      {v.retentionDays !== null ? (
+        <div className="ns-event">
+          <div className="ns-event__hd">
+            <b id={`${id}-ret`}>{copy.b4.retention.title}</b>
+          </div>
+          <SegmentedControl<string>
+            aria-describedby={`${id}-reth`}
+            aria-labelledby={`${id}-ret`}
+            fullWidth
+            onChange={(next) => onChange({ retentionDays: Number(next) as RetentionDays })}
+            options={RETENTION_DAY_OPTIONS.map((days) => ({ value: String(days), label: fill(copy.b4.retention.days, { n: days }) }))}
+            size="sm"
+            value={String(v.retentionDays)}
+          />
+          <p className="ns-event__who" id={`${id}-reth`}>
+            {copy.b4.retention.hint}
+            {v.retentionDays === DEFAULT_RETENTION_DAYS ? ` · ${copy.recommended}` : ""}
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

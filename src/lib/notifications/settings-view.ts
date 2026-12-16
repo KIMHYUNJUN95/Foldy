@@ -14,10 +14,14 @@ import { isDeliveryStyle, resolveDeliveryStyle } from "@/lib/notifications/recip
 import { OFF_HOURS_ON_CALL_EVENT, selfCheckinEnabled } from "@/lib/notifications/settings-core";
 import {
   DEFAULT_REFERENCE_TIMES,
+  DEFAULT_RETENTION_DAYS,
+  RESERVATION_FILTER_EVENT,
   companyEventEntries,
   companyEventView,
   effectiveLocked,
   hasHiddenOptionalSources,
+  isRetentionDays,
+  parseReservationFilter,
   personalDigestAllowed,
   personalFollowDefault,
   personalEventEntries,
@@ -27,6 +31,8 @@ import {
   type NotificationSettingsView,
   type OffHoursCallView,
   type OrgEventRow,
+  type ReservationFilter,
+  type RetentionDays,
   type SourceFlags,
 } from "@/lib/notifications/settings-model";
 
@@ -79,6 +85,31 @@ async function loadOffHoursCallView(
 }
 
 const hhmm = (value: string | null | undefined) => (value ? value.slice(0, 5) : null);
+
+/** 회사 알림 보관 기간 — 칸이 없는 DB(마이그레이션 전)면 null(화면이 칸을 숨긴다). 값이 없으면 기본 90일. */
+async function loadRetentionDays(organizationId: string): Promise<RetentionDays | null> {
+  const { data, error } = await getSupabaseServiceClient()
+    .from("notification_org_settings")
+    .select("retention_days")
+    .eq("organization_id", organizationId)
+    .eq("event_key", "*")
+    .maybeSingle();
+  if (error) return null;
+  return isRetentionDays(data?.retention_days) ? data.retention_days : DEFAULT_RETENTION_DAYS;
+}
+
+/** 본인 새 예약 조건 — 칸이 없는 DB 면 null(칸 숨김). */
+async function loadReservationFilter(organizationId: string, userId: string): Promise<ReservationFilter | null> {
+  const { data, error } = await getSupabaseServiceClient()
+    .from("notification_preferences")
+    .select("filters")
+    .eq("organization_id", organizationId)
+    .eq("user_id", userId)
+    .eq("event_key", RESERVATION_FILTER_EVENT)
+    .maybeSingle();
+  if (error) return null;
+  return parseReservationFilter(data?.filters);
+}
 
 export async function loadNotificationSettingsView(session: AppSession): Promise<NotificationSettingsView> {
   const organizationId = session.organization.id;
@@ -157,6 +188,10 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
     });
   }
   const storedStyle = isDeliveryStyle(globalPref?.delivery_style) ? globalPref.delivery_style : null;
+  // 새 예약 개인 조건(묶음 4-b) — 따로 읽는다: filters 칸이 없는 DB(마이그레이션 전)면 칸만 숨기고 화면은 그대로.
+  const reservationFilter = events.some((e) => e.key === RESERVATION_FILTER_EVENT)
+    ? await loadReservationFilter(organizationId, userId)
+    : null;
 
   const view: NotificationSettingsView = {
     personal: {
@@ -168,6 +203,7 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
       alwaysOn,
       events,
       followCount: followRes.error ? 0 : (followRes.count ?? 0),
+      reservationFilter,
     },
     company: null,
   };
@@ -184,6 +220,7 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
     const morningRow = orgRows.get("summary.morning");
     const morningDefault = DEFAULT_REFERENCE_TIMES["summary.morning"]!;
     const morningSummaryTime = hhmm(morningRow?.reference_time) ?? morningDefault;
+    const retentionDays = await loadRetentionDays(organizationId);
     view.company = {
       events: companyEvents.map((entry) => {
         const event = companyEventView(entry, orgRows.get(entry.key), memberTiers);
@@ -196,7 +233,9 @@ export async function loadNotificationSettingsView(session: AppSession): Promise
         morningSummaryTime,
         previewLevel: isPreviewLevel(wideRow?.preview_level) ? wideRow.preview_level : DEFAULT_PREVIEW_LEVEL,
         previewLocked: wideRow?.preview_locked === true,
+        retentionDays,
         changed:
+          (retentionDays !== null && retentionDays !== DEFAULT_RETENTION_DAYS) ||
           wideRow?.off_hours_urgent === "push" ||
           (isPreviewLevel(wideRow?.preview_level) && wideRow.preview_level !== DEFAULT_PREVIEW_LEVEL) ||
           wideRow?.preview_locked === true ||

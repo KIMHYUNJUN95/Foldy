@@ -5,11 +5,11 @@
 // 「대신 입력」은 P1(FR-S04)이라 이번에는 없다. docs/product/44 §4-4
 import { useCallback, useEffect, useState } from "react";
 import { CircleCheck, FileVideo, ImageIcon, TriangleAlert, X } from "lucide-react";
-import { getCheckinStayDetail, markCheckinStayVerified, openCheckinDocument, type GetCheckinStayDetailResult } from "@/actions/checkin/stays";
+import { getCheckinStayDetail, markCheckinStayCheckedOut, markCheckinStayVerified, openCheckinDocument, type GetCheckinStayDetailResult } from "@/actions/checkin/stays";
 import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11y";
 import { useBuildingName, useRoomPlaceLabel } from "@/components/shared/building-names";
 import { haptic } from "@/lib/haptics";
-import type { Locale } from "@/lib/i18n";
+import type { Dictionary, Locale } from "@/lib/i18n";
 import type { CheckinGuestDetail, CheckinStayDetail } from "@/lib/checkin/stays";
 import { MISSING_FIELD_ORDER, firstGuestToShow, formatMonthDay, formatTokyoStamp, mrzState, nightsBetween, panelAccess, stayNeedsStaffCheck } from "@/lib/checkin/staff-view";
 import { checkinNationalityName } from "@/lib/checkin/country";
@@ -22,9 +22,12 @@ type Load = { kind: "loading" } | { kind: "ready"; data: Loaded } | { kind: "err
 
 type Viewer = { url: string; kind: string } | null;
 
+export type CheckoutCopy = Dictionary["notificationBundle4b"]["checkout"];
+
 export function CheckinStayPanel({
   stayId,
   copy,
+  checkoutCopy,
   locale,
   noAccessTitle,
   onClose,
@@ -33,6 +36,7 @@ export function CheckinStayPanel({
 }: {
   stayId: string;
   copy: CheckinCopy;
+  checkoutCopy: CheckoutCopy;
   locale: Locale;
   noAccessTitle: string;
   onClose: () => void;
@@ -45,8 +49,9 @@ export function CheckinStayPanel({
   const [viewer, setViewer] = useState<Viewer>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
   const closeViewer = useCallback(() => setViewer(null), []);
-  const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: viewer !== null || verifying });
+  const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: viewer !== null || verifying || checkingOut });
 
   const fetchDetail = useCallback(async (): Promise<Load> => {
     try {
@@ -107,6 +112,27 @@ export function CheckinStayPanel({
     }
   }
 
+  async function checkOut() {
+    if (checkingOut) return;
+    setCheckingOut(true);
+    try {
+      const result = await markCheckinStayCheckedOut(stayId);
+      if (result.ok) {
+        haptic("success");
+        onToast(result.already ? checkoutCopy.already : checkoutCopy.saved);
+        setLoad(await fetchDetail());
+        onChanged();
+      } else {
+        haptic("error");
+        onToast(result.errorKey === "not_checked_in" ? checkoutCopy.notCheckedIn : copy.actionFailed);
+      }
+    } catch {
+      onToast(copy.actionFailed);
+    } finally {
+      setCheckingOut(false);
+    }
+  }
+
   const data = load.kind === "ready" ? load.data : null;
   const access = data
     ? panelAccess({
@@ -119,7 +145,7 @@ export function CheckinStayPanel({
 
   return (
     <>
-      <div className="panel-scrim on" onClick={verifying ? undefined : onClose} />
+      <div className="panel-scrim on" onClick={verifying || checkingOut ? undefined : onClose} />
       <aside ref={panelRef} className="panel on ck-panel" role="dialog" aria-label={copy.panelLabel} tabIndex={-1}>
         <div className="ck-hd">
           <span className="ck-hd__k">{copy.panelLabel}</span>
@@ -182,6 +208,22 @@ export function CheckinStayPanel({
                     {copy.verifyButton}
                   </button>
                 )}
+              </div>
+            ) : null}
+            {data.detail.stay.checkedOutAt ? (
+              <div className="ck-pf">
+                <span className="ck-done">
+                  <CircleCheck aria-hidden="true" />
+                  {data.detail.stay.checkedOutByName
+                    ? fill(checkoutCopy.done, { at: formatTokyoStamp(data.detail.stay.checkedOutAt), name: data.detail.stay.checkedOutByName })
+                    : fill(checkoutCopy.doneNoName, { at: formatTokyoStamp(data.detail.stay.checkedOutAt) })}
+                </span>
+              </div>
+            ) : data.detail.stay.status === "checked_in" && data.detail.stay.checkoutSupported ? (
+              <div className="ck-pf">
+                <button type="button" className="ck-btn is-block" onClick={() => void checkOut()} disabled={checkingOut} aria-busy={checkingOut}>
+                  {checkoutCopy.button}
+                </button>
               </div>
             ) : null}
           </>

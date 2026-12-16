@@ -267,6 +267,15 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "member.tier_changed": { eventKey: "member.tier_changed", tierFrom: "staff", tierTo: "manager" },
   "attendance.clock_in": { eventKey: "attendance.clock_in", sessionId: "s1", userId: "u1", personName: "Kim", timeLabel: "09:02", operatingDate: "2026-12-16" },
   "attendance.clock_out": { eventKey: "attendance.clock_out", sessionId: "s1", userId: "u1", personName: "Kim", timeLabel: "18:10", operatingDate: "2026-12-16" },
+  "checkout.completed": {
+    eventKey: "checkout.completed",
+    reservationId: "r-1",
+    buildingName: "Harbor A",
+    roomLabel: "201",
+    roomCount: 1,
+    checkOutDate: "2026-12-20",
+  },
+  "attendance.late": { eventKey: "attendance.late", dayKey: "2026-12-16", userId: "u1", personName: "Kim", startTime: "09:00" },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

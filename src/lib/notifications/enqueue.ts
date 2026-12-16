@@ -32,6 +32,8 @@ export type EnqueueInput = {
   recipientUserIds?: readonly string[];
   /** 카탈로그 후보 중 이 사람들만(겹치는 사람이 없으면 후보 그대로) — `RecipientEvent.restrictToUserIds`. */
   restrictToUserIds?: readonly string[];
+  /** 이 사람들은 뺀다 — `RecipientEvent.excludeUserIds`(새 예약 개인 조건). */
+  excludeUserIds?: readonly string[];
   buildingId?: string | null;
   /** `RecipientEvent.buildingUnknown` — 건물을 못 찾은 건물 사건. */
   buildingUnknown?: boolean;
@@ -208,6 +210,7 @@ export async function enqueueNotification(
       followerUserIds: input.followerUserIds,
       recipientUserIds: input.recipientUserIds,
       restrictToUserIds: input.restrictToUserIds,
+      excludeUserIds: input.excludeUserIds,
       buildingId: input.buildingId ?? null,
       buildingUnknown: input.buildingUnknown,
     },

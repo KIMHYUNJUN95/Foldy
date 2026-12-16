@@ -41,8 +41,15 @@ import {
 import {
   MAX_ESCALATION_MINUTES,
   ORG_URGENCIES,
+  DEFAULT_RETENTION_DAYS,
+  RESERVATION_FILTER_EVENT,
   TRIGGER_MINUTE_EVENTS,
+  companyTriggerOnly,
   effectiveLocked,
+  isEmptyReservationFilter,
+  isRetentionDays,
+  validateReservationFilter,
+  type RetentionDays,
   eventSource,
   isKnownSettingsEvent,
   orgFieldsForUrgency,
@@ -174,6 +181,38 @@ export async function saveNotificationPreferenceForSession(
     );
   if (error) {
     logFailure("preference save", error);
+    return fail("failed");
+  }
+  return { ok: true };
+}
+
+/**
+ * 새 예약 개인 조건(묶음 4-b) — 채널 여러 개 · 최소 숙박 수. 아무것도 안 고르면 칸을 비운다(모두 받음).
+ * 본인 줄만(세션 회사 · 세션 사람), 새 예약이 이 사람 개인 목록에 있을 때만. 받는 방법(mode)은 건드리지 않는다.
+ */
+export async function saveNotificationReservationFilterForSession(
+  rawSession: AppSession | null,
+  input: unknown,
+): Promise<NotificationSettingsResult> {
+  const gate = notificationMemberGate(rawSession);
+  if (!gate.ok) return gate;
+  const filter = validateReservationFilter(input);
+  if (!filter) return fail("invalid");
+  if (!(await inPersonalList(gate.session, RESERVATION_FILTER_EVENT))) return fail("invalid");
+  const { error } = await getSupabaseServiceClient()
+    .from("notification_preferences")
+    .upsert(
+      {
+        filters: isEmptyReservationFilter(filter) ? null : filter,
+        organization_id: gate.session.organization.id,
+        user_id: gate.session.user.id,
+        event_key: RESERVATION_FILTER_EVENT,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "organization_id,user_id,event_key" },
+    );
+  if (error) {
+    logFailure("reservation filter save", error);
     return fail("failed");
   }
   return { ok: true };
@@ -468,6 +507,8 @@ export type CompanyWidePatch = {
   workDayStart?: string | null;
   workDayEnd?: string | null;
   morningSummaryTime?: string | null;
+  /** 알림 보관 기간(일, 묶음 4-b) — 30 · 90 · 180 · 365. 90(기본)은 null 로 저장. */
+  retentionDays?: RetentionDays;
 };
 
 const MAX_COMPANY_PATCHES = 100;
@@ -557,6 +598,14 @@ export async function saveNotificationCompanySettingsForSession(
     if (patch.locked !== undefined && typeof patch.locked !== "boolean")
       return fail("invalid");
     if (patch.locked !== undefined && !isAdmin) return fail("forbidden");
+    // 3순위 줄(출근 늦음)은 「알리기 시작」만 — 받는 방법 · 잠금 · 끄기는 따라가기 · 개인 켜기 사건이라 회사 칸이 없다.
+    if (
+      companyTriggerOnly(entry) &&
+      (patch.enabled !== undefined || patch.locked !== undefined || patch.urgency !== undefined ||
+        patch.escalationMinutes !== undefined || patch.escalationMinutesFinal !== undefined ||
+        patch.referenceTime !== undefined || patch.osLevel !== undefined)
+    )
+      return fail("invalid");
     if (
       !validMinutes(patch.escalationMinutes) ||
       !validMinutes(patch.escalationMinutesFinal)
@@ -639,7 +688,9 @@ export async function saveNotificationCompanySettingsForSession(
       morningSummaryTime,
       previewLevel,
       previewLocked,
+      retentionDays,
     } = wide;
+    if (retentionDays !== undefined && !isRetentionDays(retentionDays)) return fail("invalid");
     if (previewLevel != null && !isPreviewLevel(previewLevel))
       return fail("invalid");
     if (previewLocked !== undefined && typeof previewLocked !== "boolean")
@@ -697,6 +748,16 @@ export async function saveNotificationCompanySettingsForSession(
               work_day_end: workDayEnd ?? null,
             }
           : {}),
+        updated_by: session.user.id,
+        updated_at: now,
+        organization_id: organizationId,
+        event_key: "*",
+      });
+    }
+    if (retentionDays !== undefined) {
+      // 따로 한 줄 — 같은 '*' 줄이지만 보낸 칸만 쓴다(위 줄과 섞으면 빠진 칸이 null 로 덮인다).
+      rows.push({
+        retention_days: retentionDays === DEFAULT_RETENTION_DAYS ? null : retentionDays,
         updated_by: session.user.id,
         updated_at: now,
         organization_id: organizationId,

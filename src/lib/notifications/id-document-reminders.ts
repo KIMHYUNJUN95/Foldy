@@ -9,6 +9,8 @@
 //   * 단계: 90일 전 · 30일 전 · 만료(만료일 다음 날부터) — `dueIdDocExpiryStage`. **건너간 뒤에도** 보낸다(크론이 빠진 날 다음 날 보냄),
 //     가장 급한 단계 하나만(이미 20일 남은 카드에 90일 알림을 뒤늦게 보내지 않는다).
 //   * 중복: notifications unique (recipient_user_id, dedupe_key), 키 `id_doc_expiring:<서류id>:<단계>` — 받는 사람마다 단계당 한 번.
+//     보관 기간이 알림 줄을 지워도 다시 가지 않게 `notification_sent_marks`(`idDocExpiryMarkKey` — 서류 · 만료일 · 단계)를 먼저 본다.
+//     쓰기 실패가 없으면(끔 · 중복 포함) 표시를 남긴다. 실패가 있으면 표시 없이 다음 날 다시(이미 간 사람은 dedupe 가 막는다).
 //   * 받는 사람: 카드 주인(→ `/account/id-card`, 본인 글) + 같은 조직에서 `staff_documents.view` 를 가진 활성 멤버(단계 표 · 운영자 뺌,
 //     `notificationRecipientIdsWithCapability` — N1)(→ `/mobile/users/<주인 멤버십 id>`, 「OOO님」 글). 주인이 그 권한을 가져도 본인 글 한 통만.
 //   * 주인의 멤버십이 active 가 아니면(퇴사 · 정지) 보내지 않는다.
@@ -19,7 +21,8 @@ import { notificationRecipientIdsWithCapability } from "@/lib/notifications/reci
 import { createNotification } from "@/lib/notifications/create";
 import { createRecipientContextCache } from "@/lib/notifications/context-cache";
 import type { IdDocumentExpiryNotificationPayload } from "@/lib/notifications/types";
-import { dueIdDocExpiryStage, idDocExpiryDedupeKey, ID_DOC_EXPIRY_THRESHOLDS } from "@/lib/staff-documents/expiry";
+import { loadSentMarks, recordSentMark } from "@/lib/notifications/sent-marks";
+import { dueIdDocExpiryStage, idDocExpiryDedupeKey, idDocExpiryMarkKey, ID_DOC_EXPIRY_THRESHOLDS } from "@/lib/staff-documents/expiry";
 import { daysUntil } from "@/lib/staff-documents/fields";
 import { ymdShift } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
@@ -94,11 +97,21 @@ export async function runIdDocumentExpiryReminders(
       if (row.status === "active") activeMembership.set(row.user_id, row.id);
     }
     const names = new Map(((profileRes.data ?? []) as { id: string; name: string | null }[]).map((row) => [row.id, row.name]));
+    const sent = await loadSentMarks(
+      service,
+      organizationId,
+      items
+        .filter(({ doc }) => activeMembership.has(doc.user_id))
+        .map(({ doc, stage }) => idDocExpiryMarkKey(doc.id, doc.expires_on, stage)),
+    );
 
     for (const { doc, stage, daysLeft } of items) {
       const membershipId = activeMembership.get(doc.user_id);
       if (!membershipId) continue;
+      const markKey = idDocExpiryMarkKey(doc.id, doc.expires_on, stage);
+      if (sent.has(markKey)) continue;
       due += 1;
+      let docFailed = false;
       const dedupeKey = idDocExpiryDedupeKey(doc.id, stage);
       const base: Omit<IdDocumentExpiryNotificationPayload, "audience"> = {
         documentId: doc.id,
@@ -118,7 +131,10 @@ export async function runIdDocumentExpiryReminders(
         payload: { ...base, audience: "holder" },
       }, { contextCache });
       if (holder.created) created += 1;
-      else if (holder.failed) failed += 1;
+      else if (holder.failed) {
+        failed += 1;
+        docFailed = true;
+      }
       for (const adminId of admins) {
         if (adminId === doc.user_id) continue;
         const result = await createNotification(service, {
@@ -132,8 +148,12 @@ export async function runIdDocumentExpiryReminders(
           payload: { ...base, audience: "admin" },
         }, { contextCache });
         if (result.created) created += 1;
-        else if (result.failed) failed += 1;
+        else if (result.failed) {
+          failed += 1;
+          docFailed = true;
+        }
       }
+      if (!docFailed) await recordSentMark(service, organizationId, markKey);
     }
   }
 

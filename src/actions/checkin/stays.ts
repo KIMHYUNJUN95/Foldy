@@ -18,6 +18,7 @@ import { loadCheckinArrivals, loadCheckinStayDetail, type CheckinStayDetail } fr
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { scheduleCheckinCompleted } from "@/lib/notifications/sources/checkin-stays";
+import { scheduleCheckoutConfirmed } from "@/lib/notifications/sources/checkout";
 
 /**
  * 셀프 체크인 직원 — 도착 목록 · 상세 · 파일 열람 · 확인함 · 체크인 코드 보기. docs/engineering/16 §4-1.
@@ -169,6 +170,61 @@ export async function markCheckinStayVerified(stayId: string): Promise<MarkCheck
     });
     revalidatePath("/admin/checkin");
     return { ok: true as const, verifiedAt: now, already: false };
+  });
+}
+
+export type MarkCheckinStayCheckedOutResult =
+  | { ok: true; checkedOutAt: string; already: boolean }
+  | CommonFailure
+  | { ok: false; errorKey: "not_found" | "not_checked_in" };
+
+/**
+ * 「체크아웃 확인함」 — 체크인이 끝난 건만(체크인 「확인함」과 같은 모양). 이미 표시된 건은 먼저 표시한 사람 · 시각 그대로 `already: true`.
+ * 권한 `checkin.view`: 서류를 보지 않는 표시라 숙박 목록을 보는 사람이면 된다. 처음 바뀔 때만 활동 로그 · 알림(`checkout.completed`).
+ */
+export async function markCheckinStayCheckedOut(stayId: string): Promise<MarkCheckinStayCheckedOutResult> {
+  const gate = await checkinGate("checkin.view");
+  if (!gate.ok) return gate;
+  if (!UUID_PATTERN.test(stayId)) return { ok: false, errorKey: "invalid" };
+  return runCheckinAction("checkout", async () => {
+    const db = checkinDb();
+    const now = new Date().toISOString();
+    const { data: updated, error } = await db
+      .from("stays")
+      .update({ checked_out_at: now, checked_out_by: gate.userId, updated_at: now })
+      .eq("organization_id", gate.organizationId)
+      .eq("id", stayId)
+      .eq("status", "checked_in")
+      .is("checked_out_at", null)
+      .select("id, property_key, check_out_date, reservation_group_key")
+      .maybeSingle();
+    throwOnCheckinError(error, "stays");
+
+    if (!updated) {
+      const { data: current, error: readError } = await db
+        .from("stays")
+        .select("status, checked_out_at")
+        .eq("organization_id", gate.organizationId)
+        .eq("id", stayId)
+        .maybeSingle();
+      throwOnCheckinError(readError, "stays");
+      if (!current) return { ok: false as const, errorKey: "not_found" as const };
+      if (current.checked_out_at) return { ok: true as const, checkedOutAt: current.checked_out_at, already: true };
+      return { ok: false as const, errorKey: "not_checked_in" as const };
+    }
+
+    await writeCheckinAuditAfterChange({ organizationId: gate.organizationId, userId: gate.userId, action: "stay_checked_out", stayId });
+    await logCheckinActivity(gate, "checkin.checkout_completed", { targetType: "checkin_stay", targetId: stayId, propertyKey: updated.property_key });
+    scheduleCheckoutConfirmed({
+      organizationId: gate.organizationId,
+      actorUserId: gate.userId,
+      stayId,
+      reservationGroupKey: updated.reservation_group_key,
+      propertyKey: updated.property_key,
+      checkOutDate: updated.check_out_date,
+    });
+    revalidatePath("/admin/checkin");
+    return { ok: true as const, checkedOutAt: now, already: false };
   });
 }
 

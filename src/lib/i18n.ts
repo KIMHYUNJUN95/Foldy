@@ -3155,6 +3155,7 @@ const FALLBACK_DICTIONARY = {
       "checkin.settings_update": "Check-in settings saved",
       "checkin.staff_call_setting": "Staff call setting changed",
       "checkin.stay_verified": "Check-in marked as checked",
+      "checkin.checkout_completed": "Check-out marked as done",
       "checkin.call_accept": "Staff call answered",
       "checkin.call_end": "Staff call ended",
       "checkin.device_code_issue": "Tablet sign-up code issued",
@@ -12766,6 +12767,44 @@ const FALLBACK_DICTIONARY = {
     disconnectBlockedTitle: "Disconnect guest messages first",
     disconnectBlockedBody: "The guest message connection runs on top of this main connection. Disconnect the guest message connection first, then you can disconnect the main one.",
   },
+  // 알림 묶음 4-b(2026-12-16) — 체크아웃 완료 · 출근 늦음 · 새 예약 개인 조건 · 알림 보관 기간. docs/planning/24 「기록」 · 24a
+  notificationBundle4b: {
+    events: {
+      "checkout.completed": "Check-out completed",
+      "attendance.late": "Late for work",
+    },
+    display: {
+      checkoutCompletedTitle: "Check-out confirmed",
+      attendanceLateTitle: "Not clocked in yet",
+      attendanceLateBody: "starts {time}",
+    },
+    lateHint: "Alerts when there is no clock-in {n} after the start time.",
+    triggerOnlyNote: "Goes to the person, and to managers who follow them or turn it on.",
+    reservationFilter: {
+      title: "Only these new bookings",
+      hint: "Leave everything off to get every new booking.",
+      channelsLabel: "Channels",
+      channelsAll: "All channels",
+      channels: { airbnb: "Airbnb", booking: "Booking.com", direct: "Direct", other: "Other" },
+      minNightsLabel: "Length of stay",
+      minNightsAny: "Any length",
+      minNightsN: "{n}+ nights",
+      saved: "Booking conditions saved",
+    },
+    retention: {
+      title: "Keep notifications for",
+      hint: "Older notifications are deleted automatically for everyone in the company.",
+      days: "{n} days",
+    },
+    checkout: {
+      button: "Mark checked out",
+      done: "Checked out {at} · {name}",
+      doneNoName: "Checked out {at}",
+      saved: "Marked as checked out",
+      already: "Already marked as checked out",
+      notCheckedIn: "You can mark check-out once check-in is complete",
+    },
+  },
   // 알림 설정 화면(N4, 2026-12-14) — /mobile/settings/notifications · /admin/settings/notifications. docs/planning/24 §8 N4 · 24a §3-5
   notificationSettings: {
     title: "Notifications",
@@ -16181,6 +16220,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       "checkin.settings_update": "체크인 설정 저장",
       "checkin.staff_call_setting": "직원 통화 설정 변경",
       "checkin.stay_verified": "체크인 확인함 표시",
+      "checkin.checkout_completed": "체크아웃 확인함 표시",
       "checkin.call_accept": "직원 통화 받음",
       "checkin.call_end": "직원 통화 끊음",
       "checkin.device_code_issue": "태블릿 등록 코드 발급",
@@ -25624,6 +25664,44 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       disconnectBlockedTitle: "손님 메시지 연결을 먼저 끊어 주세요",
       disconnectBlockedBody: "손님 메시지 연결이 이 메인 연결 위에서 돌아가요. 손님 메시지 연결을 먼저 끊은 뒤 메인 연결을 끊을 수 있어요.",
     },
+    // 알림 묶음 4-b(2026-12-16) — 체크아웃 완료 · 출근 늦음 · 새 예약 개인 조건 · 알림 보관 기간.
+    notificationBundle4b: {
+      events: {
+        "checkout.completed": "체크아웃 완료",
+        "attendance.late": "출근 늦음",
+      },
+      display: {
+        checkoutCompletedTitle: "체크아웃을 확인했어요",
+        attendanceLateTitle: "아직 출근 기록이 없어요",
+        attendanceLateBody: "{time} 시작",
+      },
+      lateHint: "근무 시작 뒤 {n} 동안 출근 기록이 없으면 알려요.",
+      triggerOnlyNote: "본인과, 그 사람을 따라가거나 켠 관리자에게 가요.",
+      reservationFilter: {
+        title: "이런 새 예약만 받기",
+        hint: "아무것도 고르지 않으면 새 예약을 모두 받아요.",
+        channelsLabel: "채널",
+        channelsAll: "모든 채널",
+        channels: { airbnb: "Airbnb", booking: "Booking.com", direct: "직접 예약", other: "기타" },
+        minNightsLabel: "숙박 일수",
+        minNightsAny: "상관없음",
+        minNightsN: "{n}박 이상",
+        saved: "새 예약 조건을 저장했어요",
+      },
+      retention: {
+        title: "알림 보관 기간",
+        hint: "기간이 지난 알림은 회사 모두에게서 자동으로 지워져요.",
+        days: "{n}일",
+      },
+      checkout: {
+        button: "체크아웃 확인함",
+        done: "{at} · {name} 체크아웃 확인함",
+        doneNoName: "{at} 체크아웃 확인함",
+        saved: "체크아웃 확인함으로 표시했어요",
+        already: "이미 체크아웃 확인된 예약이에요",
+        notCheckedIn: "체크인이 끝난 뒤에 체크아웃을 표시할 수 있어요",
+      },
+    },
     // 알림 설정 화면(N4, 2026-12-14) — /mobile/settings/notifications · /admin/settings/notifications. docs/planning/24 §8 N4 · 24a §3-5
     notificationSettings: {
       title: "알림",
@@ -29001,6 +29079,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       "checkin.settings_update": "チェックイン設定を保存",
       "checkin.staff_call_setting": "スタッフ通話の設定を変更",
       "checkin.stay_verified": "チェックインを確認済みに",
+      "checkin.checkout_completed": "チェックアウトを確認済みに",
       "checkin.call_accept": "スタッフ通話に応答",
       "checkin.call_end": "スタッフ通話を終了",
       "checkin.device_code_issue": "タブレット登録コードを発行",
@@ -38451,6 +38530,44 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       disconnectDone: "連携を解除しました",
       disconnectBlockedTitle: "先にゲストメッセージの連携を解除してください",
       disconnectBlockedBody: "ゲストメッセージの連携はこのメイン連携の上で動いています。先にゲストメッセージの連携を解除すると、メイン連携を解除できます。",
+    },
+    // 알림 묶음 4-b(2026-12-16) — 체크아웃 완료 · 출근 늦음 · 새 예약 개인 조건 · 알림 보관 기간.
+    notificationBundle4b: {
+      events: {
+        "checkout.completed": "チェックアウト完了",
+        "attendance.late": "出勤遅れ",
+      },
+      display: {
+        checkoutCompletedTitle: "チェックアウトを確認しました",
+        attendanceLateTitle: "まだ出勤記録がありません",
+        attendanceLateBody: "{time} 開始",
+      },
+      lateHint: "勤務開始から{n}出勤記録がないとお知らせします。",
+      triggerOnlyNote: "本人と、その人をフォローしているか通知をオンにした管理者に届きます。",
+      reservationFilter: {
+        title: "この条件の新規予約だけ受け取る",
+        hint: "何も選ばなければ新規予約をすべて受け取ります。",
+        channelsLabel: "チャネル",
+        channelsAll: "すべてのチャネル",
+        channels: { airbnb: "Airbnb", booking: "Booking.com", direct: "直接予約", other: "その他" },
+        minNightsLabel: "宿泊数",
+        minNightsAny: "指定なし",
+        minNightsN: "{n}泊以上",
+        saved: "新規予約の条件を保存しました",
+      },
+      retention: {
+        title: "通知の保存期間",
+        hint: "期間を過ぎた通知は会社全員分が自動で削除されます。",
+        days: "{n}日",
+      },
+      checkout: {
+        button: "チェックアウト確認済みにする",
+        done: "{at} ・ {name} がチェックアウト確認",
+        doneNoName: "{at} にチェックアウト確認済み",
+        saved: "チェックアウト確認済みにしました",
+        already: "すでにチェックアウト確認済みの予約です",
+        notCheckedIn: "チェックイン完了後にチェックアウトを記録できます",
+      },
     },
     // 알림 설정 화면(N4, 2026-12-14) — /mobile/settings/notifications · /admin/settings/notifications. docs/planning/24 §8 N4 · 24a §3-5
     notificationSettings: {

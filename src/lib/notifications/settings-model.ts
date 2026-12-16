@@ -50,8 +50,6 @@ export type EventSource = FeatureKey | "self_checkin" | "guest_ai" | "pending";
 const SOURCE: Readonly<Record<string, EventSource>> = {
   "guest_message.ai_handoff": "guest_ai",
   // 3순위 중 보내는 곳이 아직 없는 사건 — 개인 목록에 「켜면 받음」으로 두면 켜도 아무것도 안 온다. 연결하면 여기서 뺀다.
-  "attendance.late": "pending",
-  "checkout.completed": "pending",
   "daily_report.slack_result": "work_report",
   "suggestion.activity": "suggestions",
   "project.invited": "tasks",
@@ -83,9 +81,21 @@ export function hasHiddenOptionalSources(flags: SourceFlags): boolean {
 /** 화면 목록에서 빼는 사건 — 아침 요약은 「모든 알림 공통」 줄이 맡는다. */
 const NOT_LISTED = new Set(["summary.morning"]);
 
-/** 회사 설정 표에 나오는 사건(1 · 2순위, 기능 켜진 것). 3순위는 따라가기 · 개인 켜기만이라 회사 표에 없다. */
+/**
+ * 회사 설정 표에 나오는 사건(1 · 2순위, 기능 켜진 것). 3순위는 따라가기 · 개인 켜기만이라 회사 표에 없다 —
+ * 단 「알리기 시작」 기준 분이 있는 3순위(출근 늦음)는 그 칸만 있는 줄로 나온다(묶음 4-b, `companyTriggerOnly`).
+ */
 export function companyEventEntries(flags: SourceFlags): NotificationCatalogEntry[] {
-  return NOTIFICATION_CATALOG.filter((e) => e.priority !== 3 && !NOT_LISTED.has(e.key) && eventAvailable(e.key, flags));
+  return NOTIFICATION_CATALOG.filter((e) => companyListed(e) && eventAvailable(e.key, flags));
+}
+
+/** 회사 표의 3순위 줄 — 받는 방법 · 잠금은 없고 「알리기 시작」만 바꾼다(서버도 그 칸만 받는다). */
+export function companyTriggerOnly(entry: Pick<NotificationCatalogEntry, "key" | "priority">): boolean {
+  return entry.priority === 3 && Boolean(TRIGGER_MINUTE_EVENTS[entry.key]);
+}
+
+function companyListed(entry: NotificationCatalogEntry): boolean {
+  return !NOT_LISTED.has(entry.key) && (entry.priority !== 3 || companyTriggerOnly(entry));
 }
 
 // ── 회사 「얼마나 급한가요」 ──────────────────────────────────────────────
@@ -180,6 +190,8 @@ export type TriggerMinuteRule = {
 export const TRIGGER_MINUTE_EVENTS: Readonly<Record<string, TriggerMinuteRule>> = {
   "guest_message.stalled": { defaultMinutes: 10, unit: "minutes", options: [5, 10, 15, 30, 60] },
   "integration.inventory_webhook_missing": { defaultMinutes: 12 * 60, unit: "hours", options: [6 * 60, 12 * 60, 24 * 60, 48 * 60] },
+  // 출근 늦음 — 근무 시작 + N분까지 출근 기록이 없으면(묶음 4-b). DB 체크는 1~1440.
+  "attendance.late": { defaultMinutes: 10, unit: "minutes", options: [5, 10, 15, 30, 60] },
 };
 
 export function validTriggerMinutes(value: unknown): value is number {
@@ -335,6 +347,8 @@ export type PersonalSettingsView = {
   alwaysOn: string[];
   events: PersonalEventView[];
   followCount: number;
+  /** 새 예약 개인 조건(묶음 4-b) — 새 예약 줄이 개인 목록에 있을 때만. null = 칸 숨김(새 칸이 없는 DB · 줄 없음). */
+  reservationFilter: ReservationFilter | null;
 };
 
 export type CompanyEventView = {
@@ -371,6 +385,8 @@ export type CompanyWideView = {
   /** B1 잠금 화면 미리보기 회사 기본 + 잠금(24b §1-3). */
   previewLevel: "title_only" | "safe" | "full";
   previewLocked: boolean;
+  /** 알림 보관 기간(일, 묶음 4-b). null 이면 칸을 숨긴다(새 칸이 없는 DB). */
+  retentionDays: RetentionDays | null;
   changed: boolean;
 };
 
@@ -449,5 +465,86 @@ function triggerView(key: string, stored: number | null | undefined): CompanyEve
 /** 설정이 받는 사건 키. 회사 표는 1 · 2순위만, 개인은 3순위(기본 꺼짐 줄)도. */
 export function isKnownSettingsEvent(key: string, scope: "company" | "personal" = "company"): boolean {
   const entry = catalogEntry(key);
-  return Boolean(entry && (scope === "personal" || entry.priority !== 3) && !NOT_LISTED.has(key));
+  if (!entry || NOT_LISTED.has(key)) return false;
+  return scope === "personal" || companyListed(entry);
+}
+
+// ── 알림 보관 기간(회사, 묶음 4-b) ─────────────────────────────────────────
+
+/** DB 체크(202701100101)와 같은 값. 회사 값이 없으면(null) 90일 — 정리 함수의 coalesce 와 같다. */
+export const RETENTION_DAY_OPTIONS = [30, 90, 180, 365] as const;
+export type RetentionDays = (typeof RETENTION_DAY_OPTIONS)[number];
+export const DEFAULT_RETENTION_DAYS: RetentionDays = 90;
+
+export function isRetentionDays(value: unknown): value is RetentionDays {
+  return typeof value === "number" && (RETENTION_DAY_OPTIONS as readonly number[]).includes(value);
+}
+
+// ── 새 예약 개인 조건(묶음 4-b) ───────────────────────────────────────────
+
+export const RESERVATION_FILTER_EVENT = "reservation.new";
+export const RESERVATION_CHANNELS = ["airbnb", "booking", "direct", "other"] as const;
+export type ReservationChannel = (typeof RESERVATION_CHANNELS)[number];
+/** 「N박 이상」 고르기 칸. null = 상관없음. */
+export const RESERVATION_MIN_NIGHT_OPTIONS = [2, 3, 5, 7, 14, 30] as const;
+
+/** notification_preferences.filters(reservation.new 줄) — 아무것도 안 고르면 모두 받음. */
+export type ReservationFilter = { channels: ReservationChannel[]; minNights: number | null };
+export const EMPTY_RESERVATION_FILTER: ReservationFilter = { channels: [], minNights: null };
+
+/** 저장된 JSON → 조건(모르는 값은 버린다). 틀린 모양이면 빈 조건 = 모두 받음. */
+export function parseReservationFilter(raw: unknown): ReservationFilter {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return EMPTY_RESERVATION_FILTER;
+  const obj = raw as { channels?: unknown; minNights?: unknown };
+  const channels = Array.isArray(obj.channels)
+    ? RESERVATION_CHANNELS.filter((c) => (obj.channels as unknown[]).includes(c))
+    : [];
+  const minNights = typeof obj.minNights === "number" && Number.isInteger(obj.minNights) && obj.minNights >= 1 && obj.minNights <= 365 ? obj.minNights : null;
+  return { channels, minNights };
+}
+
+/** 서버 저장 검사 — 틀린 값이면 null(거절). 네 채널을 모두 고르면 고르지 않은 것과 같다. */
+export function validateReservationFilter(raw: unknown): ReservationFilter | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as { channels?: unknown; minNights?: unknown };
+  if (!Array.isArray(obj.channels) || obj.channels.length > RESERVATION_CHANNELS.length) return null;
+  if (!obj.channels.every((c) => (RESERVATION_CHANNELS as readonly unknown[]).includes(c))) return null;
+  if (obj.minNights !== null && !(RESERVATION_MIN_NIGHT_OPTIONS as readonly unknown[]).includes(obj.minNights)) return null;
+  const channels = RESERVATION_CHANNELS.filter((c) => (obj.channels as unknown[]).includes(c));
+  return { channels: channels.length === RESERVATION_CHANNELS.length ? [] : channels, minNights: (obj.minNights as number | null) ?? null };
+}
+
+export function isEmptyReservationFilter(filter: ReservationFilter): boolean {
+  return filter.channels.length === 0 && filter.minNights === null;
+}
+
+/** 예약 출처(`normalizeReservationSource` 결과 · 옛 원문) → 채널 네 갈래. 직접 · Beds24 · API · 수기 = 직접 예약. */
+export function reservationChannelOf(source: string | null | undefined): ReservationChannel {
+  const s = (source ?? "").trim().toLowerCase();
+  if (s.includes("airbnb")) return "airbnb";
+  if (s.includes("booking")) return "booking";
+  if (s === "" || s === "direct" || s === "beds24" || s === "api" || s === "manual" || s.includes("direct")) return "direct";
+  return "other";
+}
+
+/** 숙박 수 — 체크아웃 − 체크인(YYYY-MM-DD, 날짜 키끼리라 시간대와 무관). 읽을 수 없으면 null. */
+export function reservationNights(checkIn: string | null | undefined, checkOut: string | null | undefined): number | null {
+  if (!checkIn || !checkOut) return null;
+  const a = Date.parse(`${checkIn.slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${checkOut.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.round((b - a) / 86_400_000);
+}
+
+/** 이 예약이 개인 조건에 맞나(순수). 빈 조건 = 모두 맞음. 숙박 수를 모르면 「N박 이상」 조건은 통과시킨다(놓치지 않게). */
+export function reservationMatchesFilter(
+  filter: ReservationFilter,
+  reservation: { source: string | null | undefined; checkIn: string | null | undefined; checkOut: string | null | undefined },
+): boolean {
+  if (filter.channels.length && !filter.channels.includes(reservationChannelOf(reservation.source))) return false;
+  if (filter.minNights !== null) {
+    const nights = reservationNights(reservation.checkIn, reservation.checkOut);
+    if (nights !== null && nights < filter.minNights) return false;
+  }
+  return true;
 }

@@ -30,6 +30,15 @@ export function idDocExpiryDedupeKey(documentId: string, stage: IdDocExpiryStage
   return `id_doc_expiring:${documentId}:${stage}`;
 }
 
+/**
+ * 이미 보냄 표시 키(`notification_sent_marks`, 묶음 4-b) — 보관 기간과 상관없이 서류 · 만료일 · 단계마다 한 번.
+ * 서류 id 가 바뀌면(새 카드는 새 줄) 처음 단계부터 다시 센다 — 같은 서류 id 는 알림 dedupe 키(`id_doc_expiring:<id>:<단계>`)가 막는다.
+ * 「만료」도 카드를 바꾸기 전엔 다시 안 간다.
+ */
+export function idDocExpiryMarkKey(documentId: string, expiresOn: string, stage: IdDocExpiryStage): string {
+  return `id_doc_expiring:${documentId}:${expiresOn}:${stage}`;
+}
+
 export type ResidenceCardNotice = { kind: "expired" } | { kind: "expiring"; days: number };
 
 /** 본인 근태 화면 안내 — 만료면 「지났어요」, 30일 안이면 「N일 남았어요」(0 = 오늘까지). 그 밖은 없음. */

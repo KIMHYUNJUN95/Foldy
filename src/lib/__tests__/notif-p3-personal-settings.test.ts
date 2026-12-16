@@ -5,6 +5,7 @@ import { tierCan } from "@/config/capabilities";
 import { dictionaries, type Locale } from "@/lib/i18n";
 import { planRecipients, type RecipientContext, type RecipientMember } from "@/lib/notifications/recipients";
 import {
+  companyTriggerOnly,
   companyEventEntries,
   companyEventView,
   isKnownSettingsEvent,
@@ -38,10 +39,10 @@ describe("개인 목록에 3순위 — 단계가 볼 수 있는 것만", () => {
     }
   });
 
-  it("보내는 곳이 없는 3순위는 안 보인다(켜도 안 오니까)", () => {
+  it("보내는 곳이 없는 3순위는 안 보인다(켜도 안 오니까) — 묶음 4-b 로 늦음 · 체크아웃도 이어졌다", () => {
     const admin = personalEventEntries("admin", FLAGS_ALL).map((e) => e.key);
     for (const k of ["attendance.late", "checkout.completed"]) {
-      expect(admin).not.toContain(k);
+      expect(admin).toContain(k);
     }
     // 연결 묶음 3-c 로 연결된 사건은 보인다 — 단계 바뀜 · 수리 완료는 당사자 사건이라 스태프도.
     for (const k of ["maintenance.resolved", "lost_item.registered", "lost_item.returned", "member.tier_changed"]) {
@@ -59,8 +60,10 @@ describe("개인 목록에 3순위 — 단계가 볼 수 있는 것만", () => {
     expect(staff).toContain("maintenance.resolved");
   });
 
-  it("회사 표는 그대로 1 · 2순위만", () => {
-    expect(companyEventEntries(FLAGS_ALL).some((e) => e.priority === 3)).toBe(false);
+  it("회사 표는 1 · 2순위 + 「알리기 시작」만 고르는 3순위(출근 늦음)", () => {
+    const p3 = companyEventEntries(FLAGS_ALL).filter((e) => e.priority === 3);
+    expect(p3.map((e) => e.key)).toEqual(["attendance.late"]);
+    expect(p3.every(companyTriggerOnly)).toBe(true);
     expect(isKnownSettingsEvent("board.new_post")).toBe(false);
     expect(isKnownSettingsEvent("board.new_post", "personal")).toBe(true);
     expect(isKnownSettingsEvent("summary.morning", "personal")).toBe(false);
@@ -129,7 +132,10 @@ describe("엔진이 화면 뜻과 같다 — 3순위", () => {
 
 describe("이름 — 개인 목록의 모든 사건이 세 언어에 이름이 있다", () => {
   it.each(["ko", "ja", "en"] as Locale[])("%s", (locale) => {
-    const names = dictionaries[locale].notificationSettings.events as Record<string, string>;
+    const names = {
+      ...(dictionaries[locale].notificationBundle4b.events as Record<string, string>),
+      ...(dictionaries[locale].notificationSettings.events as Record<string, string>),
+    };
     for (const tier of ["admin", "manager", "staff"] as const) {
       for (const e of personalEventEntries(tier, FLAGS_ALL)) {
         expect(names[e.key], `${locale} ${e.key}`).toBeTruthy();

@@ -218,12 +218,13 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   // ── 3순위 · 따라가기 (24a §3-3) ──
   p3("attendance.clock_in", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }, { buildingScoped: true, legacyType: "attendance_activity" }),
   p3("attendance.clock_out", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }, { buildingScoped: true, legacyType: "attendance_activity" }),
-  p3("attendance.late", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
+  // 출근 늦음 — 늦은 본인은 따라가기 없이 받고(당사자 규칙), 관리자는 사람 따라가기 · 개인 켬(묶음 4-b).
+  p3("attendance.late", subjectAnd(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }, { legacyType: "attendance_activity" }),
   p3("cleaning.started", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("cleaning.completed", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("reservation.new", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true, legacyType: "reservation_activity" }),
   p3("checkin.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true, legacyType: "checkin_device_activity" }),
-  p3("checkout.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true }),
+  p3("checkout.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true, legacyType: "checkin_device_activity" }),
   // 수리 완료 — 신고자(당사자)는 따라가기 없이 받는다(엔진 3순위 당사자 규칙).
   p3("maintenance.resolved", subjectAnd(["maintenance_status_change"]), { target: "maintenance", view: ["maintenance_status_change"] }, { buildingScoped: true, legacyType: "maintenance_urgent" }),
   p3("lost_item.registered", cap(["lost_found.handle"]), { target: "building", view: ["lost_found.handle"] }, { buildingScoped: true, legacyType: "lost_item_activity" }),
@@ -319,7 +320,7 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       if (event === "correction_approved" || event === "correction_rejected") return "attendance.correction_decided";
       if (event === "abnormal_session") return "attendance.abnormal_session";
       if (event === "open_session_reminder") return "attendance.missing_clock_out";
-      return storedKey(payload, ["attendance.clock_in", "attendance.clock_out"], "attendance.correction_requested");
+      return storedKey(payload, ["attendance.clock_in", "attendance.clock_out", "attendance.late"], "attendance.correction_requested");
     case "board_activity":
       if (storedKey(payload, ["board.new_post"], "") === "board.new_post") return "board.new_post";
       return event === "mentioned" || event === "mention_all" ? "mention" : "board.comment_on_mine";
@@ -362,7 +363,7 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
     case "guest_message_activity":
       return storedKey(payload, GUEST_MESSAGE_STORED_KEYS, "guest_message.ai_handoff");
     case "checkin_device_activity":
-      return storedKey(payload, ["checkin.device_offline", "checkin.completed"], "checkin.device_offline");
+      return storedKey(payload, ["checkin.device_offline", "checkin.completed", "checkout.completed"], "checkin.device_offline");
     case "reservation_activity":
       return storedKey(payload, RESERVATION_STORED_KEYS, "reservation.same_day_new");
     case "cleaning_activity":

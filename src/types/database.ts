@@ -485,6 +485,8 @@ export type Database = {
           check_in_date: string
           check_out_date: string
           checked_in_at: string | null
+          checked_out_at: string | null
+          checked_out_by: string | null
           checkin_code: string | null
           created_at: string
           guest_count_expected: number
@@ -506,6 +508,8 @@ export type Database = {
           check_in_date: string
           check_out_date: string
           checked_in_at?: string | null
+          checked_out_at?: string | null
+          checked_out_by?: string | null
           checkin_code?: string | null
           created_at?: string
           guest_count_expected?: number
@@ -527,6 +531,8 @@ export type Database = {
           check_in_date?: string
           check_out_date?: string
           checked_in_at?: string | null
+          checked_out_at?: string | null
+          checked_out_by?: string | null
           checkin_code?: string | null
           created_at?: string
           guest_count_expected?: number
@@ -7436,6 +7442,7 @@ export type Database = {
           preview_locked: boolean | null
           os_level: string | null
           trigger_minutes: number | null
+          retention_days: number | null
         }
         Insert: {
           channels?: string[] | null
@@ -7458,6 +7465,7 @@ export type Database = {
           preview_locked?: boolean | null
           os_level?: string | null
           trigger_minutes?: number | null
+          retention_days?: number | null
         }
         Update: {
           channels?: string[] | null
@@ -7480,6 +7488,7 @@ export type Database = {
           preview_locked?: boolean | null
           os_level?: string | null
           trigger_minutes?: number | null
+          retention_days?: number | null
         }
         Relationships: []
       }
@@ -7498,6 +7507,7 @@ export type Database = {
           updated_at: string
           user_id: string
           muted_until: string | null
+          filters: Json | null
           badge_count: string | null
           preview_level: string | null
           sound_urgent: string | null
@@ -7520,6 +7530,7 @@ export type Database = {
           updated_at?: string
           user_id: string
           muted_until?: string | null
+          filters?: Json | null
           badge_count?: string | null
           preview_level?: string | null
           sound_urgent?: string | null
@@ -7542,6 +7553,7 @@ export type Database = {
           updated_at?: string
           user_id?: string
           muted_until?: string | null
+          filters?: Json | null
           badge_count?: string | null
           preview_level?: string | null
           sound_urgent?: string | null
@@ -7610,6 +7622,32 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      notification_sent_marks: {
+        Row: {
+          created_at: string
+          mark_key: string
+          organization_id: string
+        }
+        Insert: {
+          created_at?: string
+          mark_key: string
+          organization_id: string
+        }
+        Update: {
+          created_at?: string
+          mark_key?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_sent_marks_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       notification_slack_queue: {
         Row: {

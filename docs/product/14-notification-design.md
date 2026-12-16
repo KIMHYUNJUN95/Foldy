@@ -548,6 +548,29 @@ Engine path, migration `202701030101_notif_bundle2.sql`. Plan `docs/planning/24`
 
 Not wired yet: hold · release hold (paired with 5-second undo) and rooms that disappear because a booking moved room / date. Attendance abnormal / missing clock-out next day reach `attendance.manage` and, since 2026-12-16, the worker themself (self wording).
 
+
+## Bundle 4-b — check-out · late · new-booking filter · retention (2026-12-16, 커밋 전 · 운영 미적용, migration `202701100101_notif_bundle4b.sql`)
+
+Plan `docs/planning/24` 기록 · catalog rows `24a` §3-3.
+
+| Event / setting | Fires when / where | Stored type · key | Recipients |
+| --- | --- | --- | --- |
+| `checkout.completed` | staff press 「체크아웃 확인함」 in the admin check-in panel (checked-in stays only) **or** a Beds24 webhook moves an existing reservation to `checked_out` (no polling, self-checkin companies only) | `checkin_device_activity` (payload.eventKey) · `checkout_completed:<org>:<reservation group>` — first source wins | reservation + building followers and personal on, building scope, the confirmer excluded, no guest names |
+| `attendance.late` | the morning-summary cron (every 15 min): a person with a cleaning assignment on the attendance operating date (`attendanceOperatingClock` — the same date clock-ins are stored under) has no clock-in by start + N min. Companies with no clock-in in the last 30 days (`ATTENDANCE_LATE_ACTIVE_LOOKBACK_DAYS`) are skipped — they don't use attendance. Start = application time → assigner's per-person start → work conditions → 09:00. N = company 「알리기 시작」 5/10/15/30/60 (default 10) | `attendance_activity` (payload.eventKey) · `attendance_late:<day>:<user>` | the person + `attendance.manage` holders who follow them or turn it on |
+| New-booking filter | Settings › Notifications › per-event list, under 「새 예약」: channels (Airbnb · Booking.com · Direct · Other, multi) + minimum nights (2/3/5/7/14/30). Empty = everything | `notification_preferences.filters` (reservation.new row only) | engine drops non-matching people (`excludeUserIds`) — narrows only |
+| Retention | Company settings › wide block: 30/90/180/365 days (default 90) | `notification_org_settings.retention_days` (`'*'` row) | `notification_retention_cleanup()` uses each company's value |
+
+Gaps: no office / full-time schedule (cleaning assignments are the only "works today" record); the late check follows the attendance operating date (still Tokyo) — moving attendance to the company timezone is left in plan 24; mobile has no self-checkin screen, so the check-out button is admin-only.
+- A start time near the end of the day (e.g. 23:55 + 10 min) never fires — the check only compares minutes within the same company day.
+- If both check-out paths race (button and Beds24 webhook at the same moment), the Beds24 path may win the dedupe key and the person who pressed the button can receive the notification.
+- Before migration `202701100101` is applied, saving 「알리기 시작」 for `attendance.late` fails (the old trigger_minutes check rejects the key). The check-in list / detail still load (missing `checked_out_*` columns fall back to the old columns and the check-out button is hidden).
+
+Decisions (2026-12-16): late-check date = attendance operating date (assignment day, dedupe key and clock-in lookup all use it); check-out confirm permission — decision: view permission (`checkin.view`), different from document check (`checkin.documents`) — 2026-12-16; no late alerts for companies without recent clock-ins; stage notifications that re-scan daily (residence-card expiry stages, translation quota) keep a sent marker in `notification_sent_marks`, so retention cleanup cannot resend them — the "expired" stage stays sent until the card changes (a new card is a new document row, so a new id restarts the stages).
+
+Gap: the residence-card stage marker is one per document × stage — an admin who gains `staff_documents.view` after the marker was written does not receive that stage (intended, 2026-12-16). The late check's "now (minutes)" also follows the attendance operating clock (Tokyo), so non-Tokyo companies are off by the time difference until attendance moves to the company timezone (plan 24).
+
+Review fixes (same day): the morning-summary route gives the summary and the late check one shared deadline (45 s total); an assignment created at or after start + N min does not count as late; the Beds24 path skips when any stay of the reservation group is already confirmed.
+
 ## Open Questions
 
 - Should overdue alert go to Office Admin immediately or only after extra delay?

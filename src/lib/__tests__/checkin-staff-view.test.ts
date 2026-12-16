@@ -140,6 +140,9 @@ function row(patch: Partial<CheckinArrivalRow>): CheckinArrivalRow {
     route: null,
     verifiedAt: null,
     verifiedByName: null,
+    checkedOutAt: null,
+    checkedOutByName: null,
+    checkoutSupported: true,
     ...patch,
   };
 }

@@ -20,12 +20,14 @@ import {
 } from "./model";
 import { checkinDb, throwOnCheckinError } from "./server";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
+import { isMissingColumnError } from "@/lib/notifications/b1-schema-fallback";
 
 // 도착 목록(FR-S01) · 한 건 상세(FR-S02) 읽기. 권한은 부르는 액션이 본다.
 // 체크인 코드 · 여권 번호 원문 · mrz_raw · storage_path 는 select 하지 않는다 — 응답에 섞일 길을 처음부터 없앤다.
 
-const STAY_COLUMNS =
+const LEGACY_STAY_COLUMNS =
   "id, status, reservation_group_key, property_key, check_in_date, check_out_date, guest_count_expected, party_size, checked_in_at, verified_at, verified_by";
+const STAY_COLUMNS = `${LEGACY_STAY_COLUMNS}, checked_out_at, checked_out_by`;
 const GUEST_COLUMNS =
   "id, stay_id, stay_room_id, is_representative, guest_type, name_roman, nationality, has_japan_address, address, contact, age, gender, passport_number, prev_stay, next_dest, source, mrz_valid, no_passport_reason";
 const DOCUMENT_COLUMNS = "id, guest_id, kind, captured_at, captured_on, byte_size, width, height, duration_s";
@@ -98,7 +100,28 @@ type StayRow = {
   checked_in_at: string | null;
   verified_at: string | null;
   verified_by: string | null;
+  checked_out_at: string | null;
+  checked_out_by: string | null;
 };
+
+type MaybeError = { code?: string } | null;
+
+/**
+ * 배포 순서 방어 — 마이그레이션 202701100101(checked_out_*) 전에 코드가 먼저 나가도 도착 목록 · 상세가 깨지지 않게,
+ * 「칸 없음」이면 예전 칸으로 다시 읽고 checked_out_* 는 null, 체크아웃 버튼은 숨긴다(checkoutSupported=false).
+ */
+export async function selectStaysWithCheckoutFallback<D>(
+  run: (columns: string) => PromiseLike<{ data: D; error: MaybeError }>,
+): Promise<{ data: D; error: MaybeError; checkoutSupported: boolean }> {
+  const primary = await run(STAY_COLUMNS);
+  if (!isMissingColumnError(primary.error)) return { ...primary, checkoutSupported: true };
+  const legacy = await run(LEGACY_STAY_COLUMNS);
+  return { ...legacy, checkoutSupported: false };
+}
+
+function withCheckoutDefaults(row: Omit<StayRow, "checked_out_at" | "checked_out_by"> & Partial<StayRow>): StayRow {
+  return { ...row, checked_out_at: row.checked_out_at ?? null, checked_out_by: row.checked_out_by ?? null };
+}
 
 function channelOf(source: string | null | undefined): CheckinChannel {
   const normalized = normalizeReservationSource(source);
@@ -139,7 +162,7 @@ async function loadBundle(organizationId: string, stays: StayRow[]) {
     : { data: [], error: null };
   if (reservations.error) throw new Error(`reservations: ${reservations.error.code}`);
 
-  const verifierIds = [...new Set(stays.flatMap((stay) => (stay.verified_by ? [stay.verified_by] : [])))];
+  const verifierIds = [...new Set(stays.flatMap((stay) => [stay.verified_by, stay.checked_out_by].filter((id): id is string => Boolean(id))))];
   const profiles = verifierIds.length ? await service.from("profiles").select("id, name").in("id", verifierIds) : { data: [] };
 
   return {
@@ -170,7 +193,7 @@ function guestFacts(bundle: Bundle, guest: Bundle["guests"][number]) {
   };
 }
 
-function toArrivalRow(stay: StayRow, bundle: Bundle): CheckinArrivalRow {
+function toArrivalRow(stay: StayRow, bundle: Bundle, checkoutSupported: boolean): CheckinArrivalRow {
   const rooms = bundle.rooms.filter((room) => room.stay_id === stay.id);
   const guests = bundle.guests.filter((guest) => guest.stay_id === stay.id);
   const facts = guests.map((guest) => guestFacts(bundle, guest));
@@ -212,6 +235,9 @@ function toArrivalRow(stay: StayRow, bundle: Bundle): CheckinArrivalRow {
     route: status === "checked_in" || status === "in_progress" ? (preRegistered ? "pre_registered" : "tablet") : null,
     verifiedAt: stay.verified_at,
     verifiedByName: stay.verified_by ? (bundle.verifierNameById.get(stay.verified_by) ?? null) : null,
+    checkedOutAt: stay.checked_out_at,
+    checkedOutByName: stay.checked_out_by ? (bundle.verifierNameById.get(stay.checked_out_by) ?? null) : null,
+    checkoutSupported,
   };
 }
 
@@ -219,20 +245,22 @@ export async function loadCheckinArrivals(
   organizationId: string,
   filter: { date: string; propertyKey?: string | null },
 ): Promise<{ rows: CheckinArrivalRow[]; summary: CheckinArrivalSummary }> {
-  let query = checkinDb()
-    .from("stays")
-    .select(STAY_COLUMNS)
-    .eq("organization_id", organizationId)
-    .eq("check_in_date", filter.date)
-    .in("status", [...LISTED_STATUSES]);
-  if (filter.propertyKey) query = query.eq("property_key", filter.propertyKey);
-  const { data, error } = await query;
+  const { data, error, checkoutSupported } = await selectStaysWithCheckoutFallback((columns) => {
+    let query = checkinDb()
+      .from("stays")
+      .select(columns)
+      .eq("organization_id", organizationId)
+      .eq("check_in_date", filter.date)
+      .in("status", [...LISTED_STATUSES]);
+    if (filter.propertyKey) query = query.eq("property_key", filter.propertyKey);
+    return query;
+  });
   throwOnCheckinError(error, "stays");
-  const stays = data ?? [];
+  const stays = ((data ?? []) as unknown as StayRow[]).map(withCheckoutDefaults);
   if (stays.length === 0) return { rows: [], summary: summarizeArrivals([]) };
 
   const bundle = await loadBundle(organizationId, stays);
-  const rows = sortArrivalRows(stays.map((stay) => toArrivalRow(stay, bundle)));
+  const rows = sortArrivalRows(stays.map((stay) => toArrivalRow(stay, bundle, checkoutSupported)));
   return { rows, summary: summarizeArrivals(rows) };
 }
 
@@ -242,15 +270,18 @@ export async function loadCheckinStayDetail(
   stayId: string,
   options: { includeDocuments: boolean },
 ): Promise<CheckinStayDetail | null> {
-  const { data: stay, error } = await checkinDb()
-    .from("stays")
-    .select(STAY_COLUMNS)
-    .eq("organization_id", organizationId)
-    .eq("id", stayId)
-    .in("status", [...LISTED_STATUSES])
-    .maybeSingle();
+  const { data, error, checkoutSupported } = await selectStaysWithCheckoutFallback((columns) =>
+    checkinDb()
+      .from("stays")
+      .select(columns)
+      .eq("organization_id", organizationId)
+      .eq("id", stayId)
+      .in("status", [...LISTED_STATUSES])
+      .maybeSingle(),
+  );
   throwOnCheckinError(error, "stays");
-  if (!stay) return null;
+  if (!data) return null;
+  const stay = withCheckoutDefaults(data as unknown as StayRow);
 
   const bundle = await loadBundle(organizationId, [stay]);
   const roomLabelById = new Map(bundle.rooms.map((room) => [room.id, room.room_label]));
@@ -298,7 +329,7 @@ export async function loadCheckinStayDetail(
     });
 
   return {
-    stay: toArrivalRow(stay, bundle),
+    stay: toArrivalRow(stay, bundle, checkoutSupported),
     guests,
     consents: bundle.consents.map((consent) => ({
       guestId: consent.guest_id,

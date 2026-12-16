@@ -66,6 +66,7 @@ export type CheckinAuditEntry = {
     | "document_viewed"
     | "checkin_code_revealed"
     | "stay_verified"
+    | "stay_checked_out"
     | "enrollment_code_issued"
     | "enrollment_code_invalidated"
     | "device_renamed"

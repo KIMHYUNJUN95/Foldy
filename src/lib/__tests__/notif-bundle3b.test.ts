@@ -90,9 +90,10 @@ describe("카탈로그 · 저장 종류 — 새 enum 없이 있는 종류를 나
     expect(eventKeyFromLegacy("integration_activity", { eventKey: "daily_report.slack_result" })).toBe("daily_report.slack_result");
   });
 
-  it("체크아웃 완료는 보내는 곳이 없어 저장 종류도 없고 「준비 중」", () => {
-    expect(catalogEntry("checkout.completed")?.legacyType).toBeNull();
-    expect(eventSource("checkout.completed")).toBe("pending");
+  it("체크아웃 완료는 묶음 4-b 로 이어져 체크인 기기 종류에 eventKey 로 저장된다", () => {
+    expect(catalogEntry("checkout.completed")?.legacyType).toBe("checkin_device_activity");
+    expect(eventKeyFromLegacy("checkin_device_activity", { eventKey: "checkout.completed" })).toBe("checkout.completed");
+    expect(eventSource("checkout.completed")).toBe("self_checkin"); // 셀프 체크인을 켠 회사만
   });
 
   it("개인 목록 기준 — 새 예약은 늘, 체크인 완료는 셀프 체크인, 업무일지는 업무일지 기능", () => {

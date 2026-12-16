@@ -33,6 +33,7 @@ import {
   type ReservationNotice,
 } from "@/lib/notifications/sources/reservations";
 import { scheduleCleaningRoomCancelled } from "@/lib/notifications/sources/cleaning";
+import { scheduleReservationCheckedOut } from "@/lib/notifications/sources/checkout";
 import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/beds24/room-sync";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import type { Database } from "@/types/database";
@@ -638,7 +639,17 @@ export async function processBeds24WebhookBooking(params: ProcessWebhookBookingP
   if (notice?.kind === "cancelled" && !notice.pendingInquiry && notice.reservationId) {
     scheduleCleaningRoomCancelled({ organizationId: notice.organizationId, reservationId: notice.reservationId, actorUserId: notice.actorUserId ?? null });
   }
+  const checkedOut = checkedOutTransition(result);
+  if (checkedOut) scheduleReservationCheckedOut({ ...checkedOut, actorUserId: params.notificationActorUserId ?? null });
   return result;
+}
+
+/** 이번 배달이 저장돼 있던 예약의 상태를 체크아웃으로 바꿨을 때만(처음 저장 · 같은 상태 재배달은 아님) — 체크아웃 완료 알림 길 2. */
+export function checkedOutTransition(result: ProcessWebhookBookingResult): { organizationId: string; reservationId: string } | null {
+  if (!result.ok || result.mode !== "upserted" || result.mappedStatus !== "checked_out" || !result.reservationId) return null;
+  const activity = result.activity;
+  if (!activity || activity.kind !== "updated" || !activity.changes?.some((change) => change.field === "status")) return null;
+  return { organizationId: activity.organizationId, reservationId: result.reservationId };
 }
 
 async function storeBeds24WebhookBooking(params: ProcessWebhookBookingParams): Promise<ProcessWebhookBookingResult> {

@@ -146,6 +146,9 @@ button.ns-row, a.ns-row { cursor: pointer; }
 .ns-pgroup + .ns-pgroup { margin-top: 14px; }
 .ns-pgroup > h4 { margin: 0 2px 4px; font-size: 13px; font-weight: 600; color: #6b6878; }
 .ns-pgroup > .ns-hint { margin-bottom: 4px; }
+.ns-pfilter { flex: 1 1 100%; display: grid; gap: 8px; padding: 2px 0 4px; }
+.ns-pfilter__row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ns-pfilter__row > * { flex: 1 1 160px; min-width: 0; }
 .ns-pevent__note { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: #6b6878; }
 .ns-pevent { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 4px; }
 .ns-pevent + .ns-pevent::before { content: ""; position: absolute; top: 0; left: 2px; right: 2px; height: 0.5px; background: #e4e3e9; }

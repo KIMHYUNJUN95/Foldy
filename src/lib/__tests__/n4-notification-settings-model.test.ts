@@ -41,7 +41,8 @@ describe("묶음 · 기능 꺼진 알림 숨기기", () => {
     expect(keys).not.toContain("summary.morning");
     expect(keys).toContain("guest_message.new");
     expect(keys).toContain("maintenance.urgent");
-    expect(keys.every((k) => catalogEntry(k)!.priority !== 3)).toBe(true);
+    // 3순위는 「알리기 시작」만 고르는 줄(출근 늦음)뿐.
+    expect(keys.filter((k) => catalogEntry(k)!.priority === 3)).toEqual(["attendance.late"]);
   });
 
   it("켜면 나온다", () => {

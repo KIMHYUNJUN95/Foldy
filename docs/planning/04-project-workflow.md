@@ -2,6 +2,8 @@
 
 ## 모바일 화면 회귀 점검 (2026-12-16)
 
+- 입력 경로 분류는 `node scripts/dev/mobile-input-inventory.mjs --json`으로 확인한다. 조건부 화면을 포함한 정적 후보이며 실행 결과와 구분한다.
+- `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-keyboard-check.mjs`로 메시지 답장·메모·긴 초안·번역, 일반 폼과 분할 화면을 검사한다. 서버 액션과 AI 응답, 화면 키보드 높이는 모의 처리한다. 실기기에서 한국어·일본어 조합, 자동 완성, 회전과 키보드 닫힘을 따로 확인한다.
 - 예약 캘린더 지도는 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-building-map.mjs`로 모의 건물 8곳의 빈방 수 변경, 회전, 일시 숨김, 지도·목록 재진입, 동작 줄이기를 확인한다.
 - 청소 재진입은 `npx vitest run cleaning-timer-render`로 첫 HTML의 시간과 링을 확인한다. `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-cleaning-motion.mjs`로 빈 목록 두 곳의 SVG 유지, 두 바구니 테두리 픽셀, 회전·스크롤·동작 줄이기를 검사한다. 실제 iOS에서 화면 복귀 직후에도 별도로 확인한다.
 - 사진 전송 검사는 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-photo-check.mjs`로 실행한다. 390·700·1024px에서 A 실패 → B 전송 중 재시도 차단 → B 완료 뒤 A만 재전송을 확인한다. 저장소 요청은 모의 응답이다.

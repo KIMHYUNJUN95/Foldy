@@ -1,0 +1,208 @@
+// PLAYWRIGHT_PATH=/path/to/playwright-core node scripts/dev/mobile-keyboard-check.mjs
+// 실제 Composer와 키보드 동기화. 외부 전송 없이 VisualViewport 변화만 모의한다.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { build } from "vite";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright-core");
+const entry = `
+  import { createElement as h } from "react";
+  import { createRoot } from "react-dom/client";
+  import { getDictionary } from "@/lib/i18n";
+  import { KeyboardInsetSync } from "@/components/pwa/keyboard-inset-sync";
+  import { Composer } from "@/components/guest-messages/gm-parts";
+  import "@/components/guest-messages/guest-messages.css";
+  const d = getDictionary(window.lang);
+  const root = createRoot(document.querySelector("#root"));
+  window.form = () => root.render(h("div",null,h(KeyboardInsetSync),h("div",{style:{height:900}}),h("input",{type:"search"})));
+  window.draw = () => root.render(h("div", {className:"gm-root gm-mthread"},
+    h(KeyboardInsetSync),
+    h("div",{className:"gm-mthread__body",style:{minHeight:1200}}),
+    h("div",{className:"gm-mfoot"}, h("div",null,h(Composer, {
+      organizationId:"local", variant:"phone", locale:window.lang, canReply:true, canManageReplies:false,
+      copy:d.guestMessages, clockCopy:d.worldClock, notify:()=>{}, onSent:()=>{},
+      thread:{conversation:{id:"local",channel:"airbnb",guestLanguage:"ja"},messages:[],reservation:{}},
+      sendReply:window.unexpected,
+    })))));
+  window.draw();
+`;
+const mocks = {
+  "next/link": 'export default "a"',
+  "@/actions/guest-messages": `
+    export const translateGuestMessage=window.unexpected, prepareGuestReplyPhotoUpload=window.unexpected;
+    export const previewReplyTranslation=async()=>({ok:true,text:"Translation",language:"en"});
+  `,
+  "@/lib/haptics":"export const haptic=()=>{}",
+  "@/components/shared/building-names":"export const useBuildingName=()=>{}, useRoomPlaceLabel=()=>{}",
+  "@/components/admin/shared/adm-dropdown":"export const AdmDropdown=()=>null",
+  "@/components/shared/guest-local-time":"export const GuestNightNotice=()=>null",
+  "@/components/shell/split-list":"export const useIsTablet=()=>innerWidth>=1000",
+};
+for (const [name,code] of Object.entries({
+  "guest-writes":"export const guestWrites=new Proxy({},{get:()=>window.unexpected})",
+  "reply-send":"export const composerShowsQueuedToast=()=>false",
+  "composer-inserts":"export const InsertTools=()=>null",
+  "task-create":"export const TaskLinkLine=()=>null",
+  "ai-assist":`export const AssistFieldLayer=()=>null, AssistLine=()=>null,
+    useReplyAssist=()=>({state:{kind:window.ai?"draft":"idle"},fadeKey:0,discard:()=>{}})`,
+  "ai-state":"export const SourceChipsRow=()=>null, SourceFoot=()=>null",
+  "gm-common":"export const GmConfirm=()=>null, errorText=()=>''",
+  "message-body-view":"export const MessageBodyView=()=>null",
+  "reply-photo-parts":"export const PhotoAddButton=()=>null,ReplyPhotoStrip=()=>null,SentPhotoGroup=()=>null",
+  "use-reply-photos":"export const useReplyPhotos=()=>({items:[],max:5,compressing:false})",
+})) mocks["@/components/guest-messages/"+name]=code;
+
+const { output } = await build({
+  configFile:false, envFile:false, logLevel:"error",
+  resolve:{alias:{"@":resolve("src")}},
+  plugins:[{
+    name:"keyboard-test", enforce:"pre",
+    resolveId(id) {
+      if (id === "test-entry" || Object.hasOwn(mocks,id)) return "\0"+id;
+    },
+    load(id) {
+      if (id.startsWith(resolve("src")+"/")) {
+        const key="@"+id.slice(resolve("src").length).replace(/\.tsx?$/, "");
+        if (Object.hasOwn(mocks,key)) return mocks[key];
+      }
+      if (id === "\0test-entry") return entry;
+      if (id.startsWith("\0")) return mocks[id.slice(1)];
+    },
+  }],
+  build:{write:false,rollupOptions:{input:"test-entry",output:{format:"iife",codeSplitting:false}}},
+});
+const browser = await chromium.launch();
+try {
+  const failures = [];
+  for (const [width,height,inset,lang] of [[390,844,340,"ko"],[844,390,210,"ja"],[600,720,300,"en"],[1024,768,310,"ko"]]) {
+    const page = await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});
+    page.setDefaultTimeout(3000);
+    page.on("pageerror", e=>failures.push(e.message));
+    await page.route("**/*",route=>route.request().url()==="https://localhost/" ? route.fulfill({
+      contentType:"text/html",body:`<meta name="viewport" content="width=device-width,initial-scale=1">
+      <style>*{box-sizing:border-box}body{margin:0;--tabbar-h:80px;font:16px system-ui}
+      [data-shell-scroll]{height:100dvh;overflow:auto;padding:24px 20px 124px}
+      textarea,input,button,select{font:inherit}textarea:not([data-keep-font-size]){font-size:16px}</style>
+      <main data-shell-scroll><div id="root" data-shell-column></div></main>`,
+    }) : route.abort());
+    await page.goto("https://localhost/");
+    await page.evaluate(locale=>{
+      window.lang=locale;
+      window.sends=0;
+      window.unexpected=()=>{window.sends++;throw Error("unexpected write")};
+      window.keyboard=(px,offset=0)=>{
+        Object.defineProperties(visualViewport,{
+          height:{configurable:true,value:innerHeight-px-offset},
+          offsetTop:{configurable:true,value:offset},
+        });
+        visualViewport.dispatchEvent(new Event("resize"));
+      };
+    },lang);
+    for (const file of output) {
+      if (file.type==="chunk") await page.addScriptTag({content:file.code});
+      else if (file.fileName.endsWith(".css")) await page.addStyleTag({content:String(file.source)});
+    }
+    const field=page.locator(".gm-field__input");
+    await field.waitFor().catch(e=>{throw Error(failures.join(",")||e.message)});
+    await page.evaluate(()=>{const sc=document.querySelector("main");sc.scrollTop=sc.scrollHeight});
+    const check=async (kind,el)=>{
+      await el.focus();
+      await page.waitForTimeout(220);
+      await page.evaluate(px=>window.keyboard(px),inset);
+      await page.waitForTimeout(350);
+      const result=await el.evaluate(input=>{
+        const parent=input.closest(".gm-composer");
+        const area=parent?.getBoundingClientRect();
+        const r=input.getBoundingClientRect();
+        const send=document.querySelector(".gm-send-round")?.getBoundingClientRect();
+        const hit=document.elementFromPoint(r.left+20,Math.min(r.bottom,area?.bottom??r.bottom)-12);
+        const visible=input===hit;
+        return {visible,top:Math.round(r.top),bottom:Math.round(r.bottom),send:Math.round(send?.bottom||0),font:parseFloat(getComputedStyle(input).fontSize)};
+      });
+      console.log(width,kind,height-inset,result);
+      if (!result.visible || result.bottom>height-inset+1 || result.top<0 || result.send>height-inset+1 || result.font<16) failures.push([width,kind]);
+      await el.blur();
+      await page.evaluate(()=>window.keyboard(0));
+      await page.waitForTimeout(220);
+    };
+    await field.fill("한글 日本語 English");
+    await field.press("Enter");
+    await page.keyboard.insertText("Second line");
+    assert.equal(await field.inputValue(),"한글 日本語 English\nSecond line");
+    await field.evaluate(el=>el.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",isComposing:true,ctrlKey:true,bubbles:true})));
+    await check("reply",field);
+    await page.evaluate(()=>{window.ai=true;window.draw()});
+    const long="한국어 English 日本語 ".repeat(28);
+    await field.fill(long);
+    await check("long draft",field);
+    if (width === 390) {
+      await field.focus();
+      await page.evaluate(()=>window.keyboard(340));
+      await page.waitForTimeout(220);
+      await page.setViewportSize({width:844,height:390});
+      for (const [inset,offset] of [[210,0],[0,210]]) {
+        await page.evaluate(([px,top])=>window.keyboard(px,top),[inset,offset]);
+        await page.waitForTimeout(300);
+        const pos=await page.locator(".gm-send-round").evaluate(el=>{
+          const rect=el.getBoundingClientRect();
+          return {top:rect.top,bottom:rect.bottom,target:document.elementFromPoint(rect.left+18,rect.top+18)?.tagName,hit:el.contains(document.elementFromPoint(rect.left+18,rect.top+18))};
+        });
+        console.log("rotation",offset,pos);
+        if (!pos.hit || pos.bottom>390-inset+1 || pos.top<offset) failures.push(["rotate",offset]);
+      }
+      await page.setViewportSize({width,height});
+      await page.evaluate(()=>window.keyboard(0));
+      await page.waitForTimeout(220);
+    }
+    await page.evaluate(()=>{window.ai=false;window.draw()});
+    assert.equal(await field.inputValue(),long);
+    const toggle=page.locator(".gm-tools [aria-pressed]");
+    await toggle.click();
+    await field.fill("Memo");
+    await check("note",field);
+    await toggle.click();
+    await field.fill("Test");
+    await page.locator(".gm-select--target").selectOption({index:1});
+    await page.locator(".gm-send-round").click();
+    await check("preview",page.locator(".gm-preview textarea"));
+    await page.locator(".gm-preview textarea").focus();
+    await page.evaluate(px=>window.keyboard(px),inset);
+    await page.waitForTimeout(300);
+    const confirm=page.locator(".gm-preview .gm-btn--primary");
+    await confirm.scrollIntoViewIfNeeded();
+    const confirmBox=await confirm.boundingBox();
+    if (confirmBox.y+confirmBox.height>height-inset+1) failures.push([width,"confirm"]);
+    await page.evaluate(()=>window.keyboard(0));
+    assert.equal(await page.evaluate(()=>window.sends),0);
+    await page.evaluate(()=>window.form());
+    const search=page.locator('input[type="search"]');
+    await search.fill("Search");
+    await check("form",search);
+    assert.equal(await page.locator("[data-shell-column]").evaluate(el=>el.style.paddingBottom),"");
+    await page.close();
+  }
+  // 태블릿 오른쪽 상세 칸은 iframe 자체의 viewport가 줄어들지 않는다.
+  const outer=await browser.newPage({viewport:{width:1024,height:768},hasTouch:true});
+  await outer.setContent('<iframe style="position:fixed;inset:60px 0 auto auto;width:580px;height:688px;border:0"></iframe>');
+  const pane=outer.frames()[1];
+  await pane.setContent('<style>body{margin:0}*{box-sizing:border-box}[data-shell-scroll]{height:100dvh;overflow:auto;padding:18px 24px 32px!important}</style><main data-shell-scroll><div id="root" data-shell-column></div></main>');
+  await pane.evaluate(()=>{document.documentElement.dataset.pane="";window.lang="ko"});
+  for (const file of output) {
+    if (file.type==="chunk") await pane.addScriptTag({content:file.code});
+    else if (file.fileName.endsWith(".css")) await pane.addStyleTag({content:String(file.source)});
+  }
+  const input=pane.locator(".gm-field__input");
+  await input.waitFor({timeout:3000});
+  await input.focus();
+  await outer.evaluate(()=>{
+    Object.defineProperty(visualViewport,"height",{configurable:true,value:458});
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  await outer.waitForTimeout(350);
+  const box=await input.boundingBox();
+  console.log("pane bottom",box.y+box.height);
+  if (box.y+box.height>459) failures.push("pane");
+  await outer.close();
+  assert.deepEqual(failures,[]);
+} finally {await browser.close()}

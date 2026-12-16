@@ -220,7 +220,7 @@
 .gm-field__input:focus { outline: none; background: #fff; box-shadow: 0 0 0 1px var(--gm-input), 0 0 0 4px #f3effd; }
 .gm-field__input:disabled { background: var(--gm-fill); }
 /* 폰: 보내기 원이 입력 안 오른쪽 아래에 앉는다 — 글자가 원 밑으로 들어가지 않게 오른쪽 56. */
-.gm-composer--phone .gm-field__input { border-radius: 22px; font-size: 15px; line-height: 1.4; padding: 12px 56px 12px 16px; }
+.gm-composer--phone .gm-field__input { border-radius: 22px; font-size: 16px; line-height: 1.4; padding: 12px 56px 12px 16px; }
 /* 도구 줄은 가로로 넘기지 않는다 — 좁거나 글자가 크면 다음 줄로(번역 언어는 입력 칸 아래 줄, 2026-11-13 리뷰). */
 .gm-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 /* PC 번역 언어 드롭다운: 버튼은 칸 폭 안에서 줄이고, 메뉴는 긴 en/ja 이름도 한 줄로(줄바꿈 · 잘림 없이) 연다. */
@@ -266,7 +266,8 @@
 /* 비었을 땐 눌릴 듯한 옅은 보라 대신 회색 — 글자가 들어오면 보라로 150ms. */
 .gm-send-round:disabled { background: #ececf0; color: #9a98a6; }
 .gm-composer--phone .gm-composer__row { position: relative; }
-.gm-composer--phone .gm-send-round { position: absolute; right: 4px; bottom: 4px; width: 38px; height: 38px; }
+/* AI 강조용 입력칸(z-index 1)이 보내기 버튼의 탭을 가로채지 않도록 한다. */
+.gm-composer--phone .gm-send-round { position: absolute; z-index: 3; right: 4px; bottom: 4px; width: 38px; height: 38px; }
 /* 보이는 원은 38 — 누르는 자리는 44 로 넓힌다(HIG). */
 .gm-composer--phone .gm-send-round::before { content: ""; position: absolute; inset: -3px; }
 .gm-preview { display: flex; flex-direction: column; gap: 8px; }
@@ -632,13 +633,14 @@ button.gm-evchip:hover { background: var(--gm-select); }
 [data-shell-column]:has(> .gm-mthread) { min-height: 100%; display: flex; flex-direction: column; }
 /* 셸 본문의 아래 여백(탭바 + 여유 124px)은 이 화면에서 탭바 자리만 — 답장 칸이 탭바 바로 위에 붙고 그 밑에 빈 칸이 남지 않게.
    탭바 실제 높이는 `--tabbar-h` 보다 둥근 윗모서리 · 라벨 줄만큼 조금 크다(390 폭 실측 76 vs 67) → 12px 더. */
-[data-shell-scroll]:has(.gm-mthread) { padding-bottom: calc(var(--tabbar-h) + 12px); }
+/* 키보드가 탭 막대를 덮으므로 두 높이 중 큰 쪽만 비운다. */
+[data-shell-scroll]:has(.gm-mthread) { padding-bottom: max(calc(var(--tabbar-h) + 12px), var(--keyboard-inset, 0px)); }
 @media (min-width: 600px) {
-  [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0; }
+  [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--keyboard-inset, 0px); }
   /* 폴드 · 태블릿은 아래 탭 막대가 없어 답장 칸이 홈 막대와 겹쳤다 — 그만큼 띄운다(폰은 탭 막대가 안전 영역을 맡음). */
   .gm-mthread .gm-mfoot { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
-html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0 !important; }
+html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--keyboard-inset, 0px) !important; }
 .gm-mthread { flex: 1; display: flex; flex-direction: column; }
 .gm-mthread__head { display: flex; align-items: center; gap: 4px; padding-bottom: 10px; border-bottom: 0.5px solid var(--gm-sep); }
 .gm-mthread__who {
@@ -686,6 +688,16 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: 0 !import
   -webkit-backdrop-filter: blur(16px) saturate(1.6);
   backdrop-filter: blur(16px) saturate(1.6);
   border-top: 0.5px solid var(--gm-sep);
+}
+/* 위로 튀어나온 새 메시지 알림은 자르지 않고 답장 본문만 넘긴다. */
+.gm-mfoot .gm-composer--phone {
+  --gm-room: var(--keyboard-viewport-height, 100dvh - var(--keyboard-inset, 0px));
+  max-height: max(96px, calc(var(--gm-room) - 128px));
+  overflow-y: auto;
+  scroll-padding-block: 4px;
+}
+@media (max-height: 560px) {
+  .gm-mfoot .gm-composer--phone { max-height: max(96px, calc(var(--gm-room) - 56px)); }
 }
 .gm-sheet { display: flex; flex-direction: column; gap: 4px; padding: 4px 20px 20px; }
 .gm-sheet__title { margin: 0 0 6px; font-size: 16px; font-weight:600; }
@@ -1511,7 +1523,7 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
   word-break: normal;
   pointer-events: none;
 }
-.gm-composer--phone .ax-backdrop { border-radius: 22px; padding: 12px 56px 12px 16px; font-size: 15px; line-height: 1.4; }
+.gm-composer--phone .ax-backdrop { border-radius: 22px; padding: 12px 56px 12px 16px; font-size: 16px; line-height: 1.4; }
 .gm-field:focus-within .ax-backdrop { background: #fff; }
 .ax-tok {
   color: transparent;
@@ -1729,6 +1741,11 @@ body:has(.gm-cand-mbar) .toast-dock { bottom: calc(var(--tabbar-h) + var(--gm-mb
 @media (pointer: coarse) {
   .gm-cand-m:has(.gm-cand-notch__input:focus) .gm-cand-mbar { visibility: hidden; }
 }
+/* iOS 초점 확대 방지 */
+.gm-composer--phone .gm-input,
+.gm-tform--phone .gm-field__input,
+.gm-tform--phone .gm-tform__select,
+.gm-cand-m .gm-cand-notch__input { font-size: 16px; }
 /* 토스트 한국어가 한 글자만 다음 줄로 떨어지지 않게 — 낱말 단위로 끊는다. */
 body:has(.gm-cand-m) .toast-dock [role="status"],
 .gm-cand [role="status"] { word-break: keep-all; overflow-wrap: anywhere; }

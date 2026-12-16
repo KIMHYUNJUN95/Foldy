@@ -66,6 +66,7 @@ function isPasswordRecoveryState(request: NextRequest) {
 function buildLoginRedirect(request: NextRequest) {
   const redirectUrl = request.nextUrl.clone();
   redirectUrl.pathname = "/auth/login";
+  redirectUrl.search = "";
   redirectUrl.searchParams.set(
     "next",
     `${request.nextUrl.pathname}${request.nextUrl.search}`,
@@ -305,7 +306,16 @@ async function runMiddleware(request: NextRequest, event?: NextFetchEvent) {
   const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null;
 
   if (isProtectedPath(pathname) && !user) {
-    return NextResponse.redirect(buildLoginRedirect(request));
+    const login = buildLoginRedirect(request);
+    // Next 서버 액션은 Location을 따라 로그인 HTML을 받으면 응답을 읽지 못한다.
+    if (request.method === "POST" && request.headers.has("next-action")) {
+      return new NextResponse(null, {
+        status: 303,
+        headers: { "x-action-redirect": `${login.pathname}${login.search};replace` },
+      });
+    }
+    const read = request.method === "GET" || request.method === "HEAD";
+    return NextResponse.redirect(login, read ? 307 : 303);
   }
 
   // 0-G G3 지원 보기 화면 기록 — 관리자 · 모바일 화면을 열 때마다(미리 받기 제외) 서버에 다시 묻고, 맞으면 한 줄, 아니면 쿠키를 지운다.

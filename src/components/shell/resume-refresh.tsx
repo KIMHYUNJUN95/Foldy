@@ -12,6 +12,7 @@ function isEditing() {
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest('input, textarea, select, [contenteditable="true"]')) return true;
   if (hasOpenOverlay() || document.querySelector('[data-photo-draft="true"]')) return true;
+  if (document.querySelector('[data-unsaved-draft="true"]')) return true;
   // 포커스는 없어도 글이 든 칸이 있으면(작성 화면을 두고 나갔다 온 경우) 다시 불러오지 않는다 — 다음 복귀 때 다시 본다.
   // React 의 제어 입력칸은 value 속성까지 맞춰 써서 「바뀐 칸」을 가려낼 수 없어, 빈 칸이 아니면 다 쓰는 중으로 본다.
   const typed = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"], input[type="url"]';

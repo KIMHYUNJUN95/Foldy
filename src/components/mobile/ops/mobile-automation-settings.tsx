@@ -420,7 +420,7 @@ export function MobileAutomationSettings({
   const barRef = useStickyBar(bar.shown);
 
   return (
-    <div className={`maf maf-settings${view ? " is-view" : ""}`}>
+    <div className={`maf maf-settings${view ? " is-view" : ""}`} data-unsaved-draft={dirty || undefined}>
       {view ? <div className="maf-ro">{s.viewOnly}</div> : null}
 
       {timed ? (

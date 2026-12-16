@@ -10,6 +10,7 @@ const entry = `
   import React, { createElement as h } from "react";
   import { createRoot } from "react-dom/client";
   import { CleaningActionGroup, CleaningActionButton } from "@/components/cleaning/cleaning-action-group";
+  import { CleaningCompletionPanel } from "@/components/cleaning/cleaning-completion-panel";
   window.calls = [];
   const hold = data => new Promise(resolve => {
     window.calls.push(data.get("choice"));
@@ -22,15 +23,31 @@ const entry = `
         h(CleaningActionButton, { className: "cln-start" }, value))));
   }
   createRoot(document.querySelector("#root")).render(h(React.Fragment, {},
-    group(["101", "102"]), group(["yes", "no"])));
+    group(["101", "102"]), group(["yes", "no"]),
+    h(CleaningCompletionPanel, {
+      sessionId: "session-101", initialNowMs: Date.now(), startedAt: new Date().toISOString(),
+      labels: { cancelCleaning: "cancel", confirmCancelCleaning: "confirm" },
+    })));
 `;
+const mocks = {
+  "test-entry": entry,
+  "next/link": 'export default "a"',
+  [resolve("src/components/shell/bottom-sheet")]: "export const BottomSheet = p => p.children(() => {})",
+  [resolve("src/app/mobile/cleaning/actions")]: `
+    export const cancelCleaningSession = data => new Promise(resolve => {
+      window.calls.push(data.get("sessionId"));
+      window.finish = resolve;
+    });
+    export const completeCleaningSession = () => {};
+  `,
+};
 const { output } = await build({
   configFile: false, envFile: false, logLevel: "error",
   resolve: { alias: { "@": resolve("src") } },
   plugins: [{
-    name: "cleaning-test",
-    resolveId: id => id === "test-entry" ? "\0test-entry" : null,
-    load: id => id === "\0test-entry" ? entry : null,
+    name: "cleaning-test", enforce: "pre",
+    resolveId: id => Object.hasOwn(mocks, id) ? "\0" + id : null,
+    load: id => id.startsWith("\0") ? mocks[id.slice(1)] : null,
   }],
   build: { write: false, rollupOptions: {
     input: "test-entry", output: { format: "iife", codeSplitting: false },
@@ -73,6 +90,19 @@ try {
     await page.evaluate(() => { window.finish(); window.calls = []; });
     await page.waitForFunction(() => !document.querySelector("button:disabled"));
   }
+  await page.getByText("cancel", { exact: true }).tap();
+  const confirm = page.getByText("confirm", { exact: true });
+  await confirm.tap();
+  await page.waitForFunction(() => window.calls.length === 1);
+  assert(await confirm.isDisabled(), "청소 취소 응답 대기 중 잠금");
+  await confirm.evaluate(button => button.click());
+  await page.evaluate(() => window.finish());
+  await page.waitForFunction(() => !document.querySelector("button:disabled"));
+  assert.deepEqual(await page.evaluate(() => window.calls), ["session-101"]);
+  await confirm.tap();
+  await page.waitForFunction(() => window.calls.length === 2);
+  await page.evaluate(() => window.finish());
+  console.log("청소 취소 검사 통과");
   console.log("청소 시작·지난 청소 종료 중복 제출 방지 및 재시도 통과");
 } finally {
   await browser.close();

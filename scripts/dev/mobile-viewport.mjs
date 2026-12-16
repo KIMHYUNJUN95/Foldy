@@ -24,6 +24,21 @@ const entry = `
   import "@/components/attendance/attendance.css";
   import { getDictionary } from "@/lib/i18n";
   const root = createRoot(document.querySelector("#root"));
+  import { KeyboardInsetSync } from "@/components/pwa/keyboard-inset-sync";
+  window.nativeForm = ([surface, type]) => {
+    const h = React.createElement;
+    const field = type === "textarea" ? h("textarea") : h("input", { type });
+    const spacer = h("div", { style: { height: "85dvh", flexShrink: 0 } });
+    const form = surface === "sheet"
+      ? h(BottomSheet, { onClose() {} }, spacer, field)
+      : surface === "auth"
+        ? h("main", { className: "authw" }, spacer, field)
+        : h("main", { className: "obw-main flex min-h-dvh flex-col" },
+            h("section", { className: "obw-col flex flex-col" },
+              h("div", { className: "overflow-y-auto", style: { maxHeight: "80dvh" } }, spacer, field),
+              h("div", { className: "obw-cta", style: { height: "var(--keyboard-inset,0px)" } })));
+    root.render(h(React.Fragment, { key: surface + type }, h(KeyboardInsetSync), form));
+  };
   window.showPhoto = locale => {
     window.testLocale = locale;
     root.render(React.createElement(ImageLightbox, {
@@ -312,6 +327,34 @@ try {
     await page.locator("[data-photo-state]").waitFor({ state: "detached" });
   }
   console.log("지연 키보드 및 세 언어 사진 재시도 검사 통과");
+
+  // TestFlight의 resize=none처럼 visualViewport는 그대로 두고 iOS 신호만 보낸다.
+  await page.evaluate(() => {
+    window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "ios", isPluginAvailable: name => name === "Keyboard" };
+  });
+  for (const file of ["src/app/auth/login/auth-white.css", "src/app/onboarding/onboarding-wizard.css"]) {
+    await page.addStyleTag({ content: readFileSync(file, "utf8") });
+  }
+  for (const [width, height, inset] of [[430,932,320], ...keyboards]) {
+    await page.setViewportSize({ width, height });
+    for (const [surface, type] of [
+      ["sheet","textarea"], ["auth","password"], ["auth","email"], ["join","tel"],
+      ["join","text"], ["join","number"], ["join","search"], ["join","url"],
+    ]) {
+      await page.evaluate(args => { window.scrollTo(0, 0); window.nativeForm(args); }, [surface, type]);
+      const field = page.locator(type === "textarea" ? "[data-sheet] textarea" : 'main input[type="' + type + '"]');
+      await field.focus();
+      if (surface === "sheet") await page.waitForTimeout(650);
+      await page.evaluate(n => window.dispatchEvent(Object.assign(new Event("keyboardDidShow"), { keyboardHeight: n })), inset);
+      await page.waitForFunction(n => document.documentElement.style.getPropertyValue("--keyboard-inset") === n + "px", inset);
+      await page.waitForTimeout(surface === "sheet" ? 800 : 200);
+      const { top, bottom } = await field.evaluate(el => el.getBoundingClientRect().toJSON());
+      if (top < -1 || bottom > height - inset + 1) throw Error([surface,type,width,top,bottom,height-inset].join(" "));
+      await page.evaluate(() => window.dispatchEvent(new Event("keyboardDidHide")));
+      await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--keyboard-inset") === "0px");
+    }
+    console.log(width, "iOS 시트·로그인·초기 설정 입력 8종 통과");
+  }
 } finally {
   await browser.close();
 }

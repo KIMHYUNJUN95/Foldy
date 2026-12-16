@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOrderItemTextWithinLimits, normalizeOrderQuantity, ORDER_ITEM_LIMITS } from "@/lib/order-item-rules";
+import { totalOrderQuantity, isOrderItemTextWithinLimits, normalizeOrderQuantity, ORDER_ITEM_LIMITS } from "@/lib/order-item-rules";
 
 describe("주문 품목 수량 — 0보다 크고 9999 이하인 숫자(소수 허용)", () => {
   it.each([
@@ -51,4 +51,9 @@ describe("품목 수 한도 — 한 곳(서버 · PC 수정 창 · 모바일 등
     expect(i18n).not.toMatch(/(wItemsCount|wPhotosKept): "\{n\} \/ \d/);
     expect(i18n.match(/wItemsCount: "\{n\} \/ \{max\}"/g)).toHaveLength(3);
   });
+});
+
+it("모바일 확인 창은 입력한 소수 수량을 그대로 합한다", () => {
+  expect(totalOrderQuantity(["1.5", "0.1", "0.2"])).toBe(1.8);
+  expect(totalOrderQuantity(["0.1", "0.2"])).toBe(0.3);
 });

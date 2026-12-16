@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { submitRequest } from "./submit-request";
+
 // 주문 요청 폼. 화이트 리디자인(2026-10-14, 시안 OrderNew-Phone · OrderConfirm-Phone · Order-Fold): 상자 없이
 // 이름표 칸(건물 · 요청자 자동) → 품목 줄(「첫 품목 이름이 요청 제목이 돼요」) → 긴급도 · 사유 → [요청 보내기] →
 // 확인 시트(품목 · 수량 · 합계). 제목 칸은 없다 — 서버가 첫 품목 이름을 제목으로 쓴다(createOrderRequest).
@@ -21,7 +23,7 @@ import type { Dictionary } from "@/lib/i18n";
 import { localizePropertyName } from "@/lib/room-label-normalization";
 import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
-import { ORDER_ITEM_LIMITS } from "@/lib/order-item-rules";
+import { normalizeOrderQuantity, ORDER_ITEM_LIMITS, totalOrderQuantity } from "@/lib/order-item-rules";
 import "@/components/requests/order-form.css";
 
 type OrderCreateFormProps = {
@@ -99,6 +101,7 @@ export function OrderCreateForm({
   const [itemPhotos, setItemPhotos] = useState<Record<string, PreviewItem[]>>({});
 
   const buildingRef = useRef<HTMLDivElement>(null);
+  const [retryForm, setRetryForm] = useState<FormData | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -112,7 +115,7 @@ export function OrderCreateForm({
   }, []);
 
   const totalQuantity = useMemo(
-    () => items.reduce((sum, item) => sum + Number(item.quantity || "0"), 0),
+    () => totalOrderQuantity(items.map((item) => item.quantity)),
     [items],
   );
 
@@ -177,7 +180,7 @@ export function OrderCreateForm({
     for (const item of items) {
       const errors: string[] = [];
       if (!item.name.trim()) errors.push("name");
-      if (!item.quantity.trim() || Number(item.quantity) <= 0) errors.push("quantity");
+      if (normalizeOrderQuantity(item.quantity) === null) errors.push("quantity");
       if (errors.length > 0) nextErrors[item.id] = errors;
     }
     setItemErrors(nextErrors);
@@ -193,13 +196,18 @@ export function OrderCreateForm({
     }
     const nextErrors = validateItems();
     if (Object.keys(nextErrors).length > 0) {
-      setFormMessage(copy.confirmMissing);
+      setFormMessage(Object.values(nextErrors).some(errors => errors.includes("quantity")) ? copy.errors.invalid_item : copy.confirmMissing);
       return;
     }
     setConfirmOpen(true);
   }
 
+  function send(form: FormData) {
+    startTransition(() => submitRequest(createOrderRequest, form, setRetryForm));
+  }
+
   async function handleConfirmSubmit() {
+    if (retryForm) return send(retryForm);
     const form = formRef.current;
     if (!form) return;
     const nextErrors = validateItems();
@@ -225,9 +233,7 @@ export function OrderCreateForm({
       return mine.length > 0 ? { ...item, imageUrls: mine } : item;
     });
     formData.set("itemsJson", JSON.stringify(itemsWithPhotos));
-    startTransition(async () => {
-      await createOrderRequest(formData);
-    });
+    send(formData);
   }
 
   const urgencyLabel = urgency === "high" ? copy.urgencyHigh : copy.urgencyNormal;
@@ -235,7 +241,7 @@ export function OrderCreateForm({
 
   return (
     <>
-      <form className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
+      <form inert={retryForm !== null} className="ofw is-split" onSubmit={handleSubmit} ref={formRef}>
         <div className="ofw-col ofw-col-l">
           {sharedBannerKind !== null ? (
             <p className={cn("ofw-banner", sharedBannerKind === "error" && "is-err")}>
@@ -360,8 +366,10 @@ export function OrderCreateForm({
       {confirmOpen ? (
         <BottomSheet
           ariaLabel={copy.wConfirmTitle}
-          dismissDisabled={!canDismissConfirmSheet({ running: uploads.running, pending: isPending })}
+          dismissDisabled={!!retryForm || !canDismissConfirmSheet({ running: uploads.running, pending: isPending })}
           onClose={() => {
+            // 응답만 끊겼다면 이미 저장된 사진일 수 있다.
+            if (retryForm) return;
             uploads.abandon();
             setConfirmOpen(false);
           }}
@@ -386,6 +394,7 @@ export function OrderCreateForm({
                   <span>{copy.wTotalN.replace("{n}", String(totalQuantity))}</span>
                 </div>
               </div>
+              {retryForm ? <p className="ofw-err" role="alert">{copy.errors.save_failed}</p> : null}
               <PhotoUploadStrip
                 items={uploads.items}
                 states={uploads.states}
@@ -395,12 +404,12 @@ export function OrderCreateForm({
                 onRetry={handleConfirmSubmit}
               />
               <div className="ofw-sheet__btns">
-                <button className="ofw-btn is-gray" disabled={uploads.running || isPending} onClick={close} type="button">
-                  {copy.cancel}
+                <button className="ofw-btn is-gray" disabled={uploads.running || isPending} onClick={retryForm ? () => window.location.replace("/mobile/requests") : close} type="button">
+                  {retryForm ? copy.back : copy.cancel}
                 </button>
                 <button className="ofw-btn is-pri" disabled={isPending || uploads.running} onClick={handleConfirmSubmit} type="button">
                   {isPending || uploads.running ? <span className="ofw-spin" aria-hidden="true" /> : null}
-                  {copy.wSubmit}
+                  {retryForm ? imgCopy.uploadRetry : copy.wSubmit}
                 </button>
               </div>
             </div>

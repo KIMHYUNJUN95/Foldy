@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { startCaptureAttempt } from "@/lib/attendance-capture";
 import jsQR from "jsqr";
 import "./attendance.css";
 import "./clock-done.css";
@@ -160,9 +161,8 @@ export function AttendanceCapture({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const attemptRef = useRef<ReturnType<typeof startCaptureAttempt<Gps>> | null>(null);
   const rafRef = useRef<number | null>(null);
-  const gpsRef = useRef<Gps | null>(null);
   const submittedRef = useRef(false);
   // 최신 스캔 틱을 쥐고 있어, rAF 루프가 선언되기 전에 콜백을 참조하는 일이 없다.
   const scanTickRef = useRef<() => void>(() => {});
@@ -176,27 +176,32 @@ export function AttendanceCapture({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
+    attemptRef.current?.stop();
+    attemptRef.current = null;
   }, []);
+
+  const beginAttempt = useCallback(() => {
+    stopCamera();
+    const gps = getGpsOnce().catch((): Gps => ({ error: "unavailable" }));
+    const attempt = startCaptureAttempt(gps, g => {
+      setGpsStatus("lat" in g ? "ok" : g.error);
+    });
+    attemptRef.current = attempt;
+    return attempt;
+  }, [stopCamera]);
 
   const submit = useCallback(
     async (token: string | null, submitMode: AttendanceScanMode) => {
       if (submittedRef.current) return;
       submittedRef.current = true;
       setActiveMode(submitMode);
+      const gps = attemptRef.current?.gps;
       stopCamera();
       haptic("light");
       setPhase("submitting");
       let res: AttendanceScanResult;
       try {
-        let g = gpsRef.current;
-        if (!g) {
-          g = await getGpsOnce();
-          gpsRef.current = g;
-        }
+        const g = await (gps ?? getGpsOnce());
         const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : null;
         res = await submitAttendanceScan(
           "lat" in g
@@ -250,28 +255,23 @@ export function AttendanceCapture({
   }, [scanTick]);
 
   const startScanning = useCallback(async () => {
-    // 초기 상태는 이미 대기/오류 없음이고, retry() 가 이벤트 핸들러에서 리셋한다. 여기에
-    // 동기 setState 가 없어서 마운트 effect 에서 호출해도 안전하다.
-    // GPS 는 병렬로 돌며, 칩을 갱신하고 제출용으로 캐시된다.
-    void getGpsOnce().then((g) => {
-      gpsRef.current = g;
-      setGpsStatus("lat" in g ? "ok" : g.error);
-    });
+    const attempt = beginAttempt();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-      });
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (video) {
-        video.srcObject = stream;
-        await video.play().catch(() => {});
-      }
-      rafRef.current = requestAnimationFrame(() => scanTickRef.current());
+      await attempt.open(
+        () => navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }),
+        async stream => {
+          const video = videoRef.current;
+          if (video) {
+            video.srcObject = stream;
+            await video.play().catch(() => {});
+          }
+        },
+        () => { rafRef.current = requestAnimationFrame(() => scanTickRef.current()); },
+      );
     } catch {
-      setCameraError(true);
+      if (attemptRef.current === attempt) setCameraError(true);
     }
-  }, []);
+  }, [beginAttempt]);
 
   useEffect(() => {
     if (phase !== "scanning") return;
@@ -289,11 +289,9 @@ export function AttendanceCapture({
   useEffect(() => {
     if (phase !== "landing") return;
     submittedRef.current = false;
-    void getGpsOnce().then((g) => {
-      gpsRef.current = g;
-      setGpsStatus("lat" in g ? "ok" : g.error);
-    });
-  }, [phase]);
+    beginAttempt();
+    return stopCamera;
+  }, [phase, beginAttempt, stopCamera]);
 
   const goHome = useCallback(() => router.push("/mobile/attendance"), [router]);
   const leave = useCallback(() => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { createLiveChangeBatcher, createLiveRefreshScheduler } from "@/lib/live-refresh-schedule";
+import { createLiveChangeBatcher, createRouterLiveScheduler } from "@/lib/live-refresh-schedule";
 import { createPrivateTopicHub } from "@/lib/live-private-topic";
 import {
   LIVE_BROADCAST_EVENT,
@@ -165,7 +165,7 @@ function privateTopicHub() {
 
 /**
  * 신호만 받아 다시 읽는다. `onChange` 를 주면 `router.refresh()` 대신 그것을 부른다 — 서버 렌더가 아니라 스스로 불러오는
- * 부품(PC 알림 벨)용. 언제 다시 읽을지(디바운스 · 숨은 탭 · 끊김 따라잡기)는 `createLiveRefreshScheduler`.
+ * 부품(PC 알림 벨)용. 언제 다시 읽을지(디바운스 · 숨은 탭 · 끊김 따라잡기)는 `createRouterLiveScheduler`.
  */
 export function useLiveRefresh(sources: readonly LiveSource[], onChange?: () => void) {
   const router = useRouter();
@@ -173,11 +173,9 @@ export function useLiveRefresh(sources: readonly LiveSource[], onChange?: () => 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
-  const schedulerRef = useRef<ReturnType<typeof createLiveRefreshScheduler> | null>(null);
+  const schedulerRef = useRef<ReturnType<typeof createRouterLiveScheduler> | null>(null);
   useEffect(() => {
-    const scheduler = createLiveRefreshScheduler({
-      refresh: () => (onChangeRef.current ? onChangeRef.current() : router.refresh()),
-    });
+    const scheduler = createRouterLiveScheduler(router, () => onChangeRef.current);
     schedulerRef.current = scheduler;
     return () => {
       scheduler.dispose();

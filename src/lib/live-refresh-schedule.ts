@@ -20,6 +20,68 @@ export type LiveRefreshScheduler = {
   dispose(): void;
 };
 
+type RefreshRouter = { refresh(): void };
+const queuedRefreshes = new WeakMap<RefreshRouter, Set<LiveRefreshScheduler>>();
+
+function canRefreshRouter() {
+  return (typeof navigator === "undefined" || navigator.onLine !== false)
+    && (typeof document === "undefined" || document.visibilityState === "visible");
+}
+
+// 알림과 화면별 구독의 600ms 타이머가 함께 끝나면 다음 한 프레임 안에 한 번만 읽는다.
+// 각 구독의 신호 처리와 직접 갱신 콜백은 독립적으로 유지한다.
+export function createRouterLiveScheduler(
+  router: RefreshRouter,
+  getOnChange?: () => (() => void) | undefined,
+): LiveRefreshScheduler {
+  let hidden = false;
+  const scheduler = createLiveRefreshScheduler({
+    refresh() {
+      const onChange = getOnChange?.();
+      if (onChange) return onChange();
+      // 짧게 숨겼다 돌아오는 경우도 놓치지 않도록 기존 대기 신호를 재사용한다.
+      if (hidden || !canRefreshRouter()) {
+        scheduler.onSignal(false);
+        return;
+      }
+      const pending = queuedRefreshes.get(router);
+      if (pending) {
+        pending.add(scheduler);
+        return;
+      }
+      const owners = new Set([scheduler]);
+      queuedRefreshes.set(router, owners);
+      setTimeout(() => {
+        queuedRefreshes.delete(router);
+        if (!owners.size) return;
+        if (canRefreshRouter()) router.refresh();
+        else owners.forEach(owner => owner.onSignal(false));
+      }, 16);
+    },
+  });
+  return {
+    ...scheduler,
+    onHidden() {
+      hidden = true;
+      scheduler.onHidden();
+      if (queuedRefreshes.get(router)?.delete(scheduler)) scheduler.onSignal(false);
+    },
+    onVisible() {
+      hidden = false;
+      scheduler.onVisible();
+    },
+    onReconnect() {
+      // 합치는 동안 연결이 복구되면 기존 요청을 새 타이머에 포함한다.
+      queuedRefreshes.get(router)?.delete(scheduler);
+      scheduler.onReconnect();
+    },
+    dispose() {
+      scheduler.dispose();
+      queuedRefreshes.get(router)?.delete(scheduler);
+    },
+  };
+}
+
 export function createLiveRefreshScheduler({
   refresh,
   debounceMs = LIVE_REFRESH_DEBOUNCE_MS,

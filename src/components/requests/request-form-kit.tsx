@@ -153,6 +153,7 @@ export function ConfirmFormSheet({
   cancelLabel,
   confirmLabel,
   pending,
+  onExplicitExit,
   onCancel,
   onConfirm,
   children,
@@ -163,12 +164,13 @@ export function ConfirmFormSheet({
   cancelLabel: string;
   confirmLabel: string;
   pending: boolean;
+  onExplicitExit?: () => void;
   onCancel: () => void;
   onConfirm: () => void;
   children?: ReactNode;
 }) {
   return (
-    <BottomSheet ariaLabel={title} dismissDisabled={pending} onClose={onCancel}>
+    <BottomSheet ariaLabel={title} dismissDisabled={pending || !!onExplicitExit} onClose={onCancel}>
       {({ close }) => (
         <div className="ofw-sheet">
           <div className="ofw-sheet__h">
@@ -185,7 +187,7 @@ export function ConfirmFormSheet({
           </dl>
           {children}
           <div className="ofw-sheet__btns">
-            <button className="ofw-btn is-gray" disabled={pending} onClick={close} type="button">
+            <button className="ofw-btn is-gray" disabled={pending} onClick={onExplicitExit ?? close} type="button">
               {cancelLabel}
             </button>
             <button className="ofw-btn is-pri" disabled={pending} onClick={onConfirm} type="button">

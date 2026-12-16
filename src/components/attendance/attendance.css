@@ -1544,6 +1544,7 @@
 
 /* ── 시간 선택 시트 ───────────────────────────────────────────────────── */
 .att .tpick {
+  --wheel-height: 220px;
   padding-bottom: 4px;
 }
 .att .tpick__label {
@@ -1591,7 +1592,7 @@
 /* 마스크는 배경색을 맞추지 않아도 위/아래 항목이 흐려진다 */
 .att .tpick__cols {
   display: flex;
-  height: 220px;
+  height: var(--wheel-height);
   position: relative;
   z-index: 1;
   -webkit-mask-image: linear-gradient(
@@ -1611,12 +1612,16 @@
 }
 .att .drum {
   flex: 1;
-  height: 220px;
+  height: var(--wheel-height);
   overflow-y: scroll;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+}
+/* 스냅 간격은 TimePickerSheet의 ITEM_H와 동일하다. 회전해도 선택 행을 가운데 둔다. */
+.att .tpick .drum__pad {
+  height: calc((var(--wheel-height) - 44px) / 2);
 }
 .att .drum::-webkit-scrollbar {
   display: none;
@@ -1650,6 +1655,21 @@
 }
 .att .tpick__btn:active {
   opacity: 0.82;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .att .tpick { --wheel-height: 132px; padding-bottom: 0; }
+  .att .tpick__label { line-height: 16px; margin-bottom: 4px; }
+  .att .tpick__display { font-size: 30px; margin-bottom: 10px; }
+  .att .tpick__outer { margin-bottom: 10px; }
+  .att .tpick__btn { height: 48px; }
+}
+@media (orientation: landscape) and (max-height: 356px) {
+  .att .tpick { display: grid; grid-template-columns: auto auto; align-items: center; gap: 5px 12px; }
+  .att .tpick__label { text-align: right; margin: 0; }
+  .att .tpick__display { text-align: left; margin: 0; }
+  .att .tpick__outer, .att .tpick__btn { grid-column: 1 / -1; margin: 0; }
+  .att .tpick__btn { height: 44px; }
 }
 
 /* ── 정정 폼 연결 (Step 6) ───────────────────────────────────────── */

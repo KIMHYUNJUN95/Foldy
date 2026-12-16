@@ -1,5 +1,15 @@
 # Mobile Navigation
 
+## 2026-12-16 낮은 화면과 작은 폰
+
+- 가로 화면 폭 560px 이상, 높이 560px 이하에서는 공용 날짜·휴가·입사일 선택창이 달력과 조작부를 나란히 표시한다. 긴 내용은 창 안에서 넘긴다. 공용 창은 입력칸으로 스크롤할 때 키보드 높이와 8px 여백을 고려하며 태블릿에서도 키보드 여백을 유지한다.
+
+- 근태 정정 시각 선택 창은 가로 높이 560px 이하에서 3줄, 나머지 화면은 5줄로 표시한다. 높이 356px 이하 가로 화면에서는 제목과 시각을 한 줄에 둔다. 각 행은 44px로 유지하며 선택 행 위아래 여백을 함께 줄여 회전 전후에 같은 시각을 가리킨다.
+
+- 일반 BottomSheet는 화면 높이의 94% 안에서 넘친 내용을 세로로 스크롤한다. 태블릿 가운데 카드와 자체 본문 스크롤을 갖춘 flex 창은 기존 배치를 따른다. 창을 아래로 읽은 상태에서 손가락을 아래로 움직이면 맨 위로 돌아가며, 맨 위에서 새로 당길 때 닫을 수 있다.
+- 공용 날짜 선택은 요일과 날짜 모두 같은 너비의 7열로 둔다. 좁은 화면에서는 버튼 너비가 열 너비까지 줄어든다. 320px에서 토요일까지 보여야 한다.
+- 예약표는 15번, 판매표는 33번을 참고한다. 근태 홈은 배지와 근무 정보를 함께 읽고, 청소는 현황판과 접근 권한을 먼저 판정한 뒤 직접 청소 목록에 필요한 건물 정보를 다른 읽기와 함께 가져온다. 알림은 목록·건물·시간대·배지를 병렬로 읽고, 후속 조회는 각자 필요한 값이 준비되면 시작한다.
+
 ## 2026-12-15 메시지함 대화 머리 「AI 켜짐」 줄 · 근거 시트 (AI 손님 메시지 묶음 D ① · 커밋 전)
 
 - `/mobile/messages/[id]` 머리: 손님 이름 단추 **아래** 작은 줄 「● AI 켜짐 ▾」(보라 점 = 켜짐 · 회색 = 꺼짐). 이름 단추(예약 정보) 안에 넣지 않고 형제(`.gm-mthread__whocol`). 누르면 공용 `BottomSheet` — 「켜짐 / 이 대화 끄기」 + 아래 회색 「손님 답장 권한이 있는 사람이 켜고 끌 수 있어요」(실제 판정 = `guest_messages.reply` 하나 — 기본으로 매니저 · 어드민 · cs_staff, 끈 사람이 있으면 그 이름). 바꿀 권한이 없으면 같은 시트를 보기만.
@@ -398,8 +408,8 @@ Implementation note:
   gradually revealing the fixed indicator behind. The inner scroll div no longer holds a `translateY`
   or any inline PTR indicator/gradient curtain. Haptic feedback fires once at the pull threshold
   crossing and once when the refresh starts — both `haptic("light")` (2026-10-26: was a raw
-  `navigator.vibrate(10)` + `medium`, which skipped the native haptics bridge and broke the shared haptics rule). On release, the outer shell springs back with
-  `cubic-bezier(0.34,1.56,0.64,1)` while the indicator fades/scales out.
+  `navigator.vibrate(10)` + `medium`, which skipped the native haptics bridge and broke the shared haptics rule). On release, the outer shell returns without overshooting the bottom edge using
+  `cubic-bezier(0.22,1,0.36,1)` while the indicator fades/scales out.
   **로고 막대 표시(2026-10-15, 시안 Motion-C-Pull-Phone — 모든 `/mobile/*` 공용):** 위 패널의 글자(「놓아서 새로고침」 ·
   「새로고침 중…」)를 로고 세 막대로 바꿨다. 당긴 거리 ÷ 72px 에 따라 위(연보라) → 가운데(보라) → 아래(진보라) 순서로
   하나씩 나타나고(흐림 + 가로로 펴짐), 72px 을 넘어 다 모이면 묶음이 살짝 커졌다 돌아오며(「딸깍」) 진동 10ms. 놓으면

@@ -45,8 +45,6 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
     redirect("/mobile/unavailable");
   }
 
-  const navBadges = await navBadgesPromise;
-
   // 명시적 `?state=` 는 디자인 미리보기 전환기를 계속 동작하게 한다 (정적 화면, 실제 데이터 없음).
   const previewState = resolveAttendancePreviewState(params.state);
 
@@ -57,8 +55,8 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
 
   // 실제 상태: 휴게가 열린 세션 → 휴게 중, 열린 세션 → 근무 중, 그 외 → 출근 전.
   // 월간 급여 뷰를 병렬로 가져온다 (미리보기 모드에서는 생략, 오류는 조용히 처리).
-  const [openSession, monthlyPayView, abandonedSessions, weeklyLimit, idCardDaysLeft] = previewState
-    ? [null, null, [], null, null]
+  const [openSession, monthlyPayView, abandonedSessions, weeklyLimit, idCardDaysLeft, navBadges] = previewState
+    ? [null, null, [], null, null, await navBadgesPromise]
     : await Promise.all([
         getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
         getMonthlyPayView(
@@ -73,6 +71,7 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
         loadOwnWeeklyLimit(session.organization.id, session.user.id),
         // 본인 재류카드 만료 · 30일 안 안내(docs/product/41 「만료 표시」). 실패하면 null(안내 없음).
         loadOwnResidenceCardDaysLeft(session.organization.id, session.user.id),
+        navBadgesPromise,
       ]);
   const homeState =
     previewState ??

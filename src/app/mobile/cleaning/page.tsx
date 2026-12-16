@@ -388,8 +388,6 @@ export default async function MobileCleaningPage({
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const copy = dictionary.cleaning;
-  const buildingCatalog = await getSessionBuildingCatalog(session);
-  const buildings: CleaningBuildings = { catalog: buildingCatalog, names: buildingNamesFor(buildingCatalog.all, locale) };
   const assignCopy = getCleaningAssignCopy(locale);
 
   // 배정 담당(`cleaning.assign`)에게 「청소」는 현황판이다(2026-10-28, 시안 2riUcpk…) — 방마다 담당 · 대기 / 청소 중 / 끝남,
@@ -422,7 +420,7 @@ export default async function MobileCleaningPage({
   // 「이미 시작 · 완료한 방」은 서비스 키로 조직 전체를 읽는다(`getOrgProcessedCleaningRoomLabels`, 라벨 · 상태만, 2026-10-26) —
   // RLS 로 읽으면 `cleaning.read_all` 없는 직원에게 남이 맡은 방이 시작 가능한 채로 남았다. 지난 날 「누가 언제」 기록은
   // 담당자 · 시각이 필요해 RLS 조회(`getOrgTodayCleaningRoomLabels`)를 그대로 쓴다 — 지난 날짜일 때만.
-  const [sessions, activeSession, staffOptions, cleaningTargets, roomCatalog, orgProcessedSessions, orgDaySessions, navBadges] = await Promise.all([
+  const [sessions, activeSession, staffOptions, cleaningTargets, roomCatalog, orgProcessedSessions, orgDaySessions, navBadges, buildingCatalog] = await Promise.all([
     getMyTodayCleaningSessions(session),
     getMyActiveCleaningSession(session),
     isToday ? Promise.resolve([]) : getCleaningStaffOptions(session.organization.id).catch(() => []),
@@ -434,7 +432,10 @@ export default async function MobileCleaningPage({
     })),
     isToday ? Promise.resolve([]) : getOrgTodayCleaningRoomLabels(session.organization.id, viewDate).catch(() => []),
     getMobileNavBadges(),
+    getSessionBuildingCatalog(session),
   ]);
+  const buildings: CleaningBuildings = { catalog: buildingCatalog, names: buildingNamesFor(buildingCatalog.all, locale) };
+
   // 진행 중인 세션은 **오늘 목록이 아니라 날짜 무관 조회**로 잡는다. 유니크 인덱스가 날짜를 보지
   // 않으므로, 지난 날짜의 미완료 세션이 남아 있으면 그것이 새 시작을 막는다 — 화면에 안 보이면
   // 사용자가 풀 방법이 없어 교착이다(2026-08-04). 자세한 배경은 getMyActiveCleaningSession 참고.

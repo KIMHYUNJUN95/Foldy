@@ -18,19 +18,19 @@
 .dps-nav:disabled { opacity: .3; }
 
 .dps { padding-bottom: 6px; }
-.dps-dow { display: grid; grid-template-columns: repeat(7, 1fr); }
+.dps-dow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .dps-dow span { height: 32px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--text-done); }
 .dps-dow span.is-sun { color: #c5282e; }
 
 .dps-gridwrap { overflow: hidden; touch-action: pan-y; }
-.dps-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; }
+.dps-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
 .dps-grid.is-next { animation: dps-in-next 240ms cubic-bezier(0.23, 1, 0.32, 1); }
 .dps-grid.is-prev { animation: dps-in-prev 240ms cubic-bezier(0.23, 1, 0.32, 1); }
 @keyframes dps-in-next { from { opacity: 0; transform: translateX(28px); } }
 @keyframes dps-in-prev { from { opacity: 0; transform: translateX(-28px); } }
 
 .dps-day {
-  position: relative; width: 44px; height: 44px; margin: 0 auto; border: 0; border-radius: 50%; background: transparent;
+  position: relative; width: min(44px, 100%); height: 44px; margin: 0 auto; border: 0; border-radius: 50%; background: transparent;
   font: inherit; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; color: #16141f;
   display: flex; align-items: center; justify-content: center;
   transition: transform 140ms ease-out, background-color 160ms ease, color 160ms ease;
@@ -82,4 +82,24 @@
   .dps-grid.is-next, .dps-grid.is-prev, .dps-day.is-sel, .dps-years__grid { animation: none; }
   .dps-nav, .dps-day, .dps-today, .dps-clear, .dps-head__btn, .dps-head__chev, .dps-year { transition: none; }
   .dps-nav:active, .dps-day:active, .dps-today:active, .dps-clear:active, .dps-head__btn:active, .dps-year:active { transform: none; }
+}
+
+/* 가로 폰에서도 6주를 유지하도록 월 이동과 아래 단추를 달력 옆에 둔다. */
+@media (min-width: 560px) and (max-height: 560px) and (orientation: landscape) {
+  [data-sheet]:has(> .dps) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(308px, 60%);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 12px;
+  }
+  [data-sheet]:has(> .dps) > :first-child { grid-column: 1 / -1; }
+  .dps-head { flex-wrap: wrap; justify-content: center; }
+  .dps-head__m { flex-basis: 100%; text-align: center; }
+  .dps { display: contents; }
+  .dps-foot { grid-area: 3 / 1; align-self: start; flex-wrap: wrap; }
+  .dps-dow { grid-area: 2 / 2; align-self: start; }
+  .dps-dow span { height: 24px; }
+  .dps-gridwrap { grid-area: 2 / 2 / 4; margin-top: 24px; }
+  .dps-grid { row-gap: 0; }
+  .dps-years { grid-area: 2 / 2 / 4; height: min(308px, 72dvh); }
 }

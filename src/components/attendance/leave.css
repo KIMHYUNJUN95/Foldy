@@ -1290,3 +1290,32 @@
 }
 /* 공용 누름 규칙(globals.css)은 자기 가로 손짓 영역(data-swipe-back="off") 안을 빼므로 눌림을 여기서 직접 — scale 대신 살짝 어둡게(2026-12-01). */
 .lvw .lvw-offday:active { filter: brightness(0.94); }
+
+/* 가로 폰에서 날짜와 요약·확인을 나란히 둔다. 긴 문구는 시트 안에서 스크롤한다. */
+@media (min-width: 560px) and (max-height: 560px) and (orientation: landscape) {
+  .lv-sheet:has(> .dpick__nav) {
+    display: grid;
+    grid-template-columns: minmax(266px, 1fr) minmax(0, 40%);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 16px;
+    align-items: start;
+  }
+  .lv-sheet:has(> .dpick__nav) .lsheet__h { grid-area: 1 / 2 / 3; }
+  .lv-sheet .dpick__sum {
+    grid-area: 3 / 2;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 12px;
+    margin: 0;
+    gap: 6px;
+  }
+  .lv-sheet .dpick__sumar { display: none; }
+  .lv-sheet .dpick__sumv { white-space: normal; overflow-wrap: anywhere; }
+  .lv-sheet .dpick__sumd { margin: 0; align-self: start; }
+  .lv-sheet:has(> .dpick__nav) .lsheet__btns { grid-area: 4 / 2; flex-wrap: wrap; }
+  .lv-sheet .dpick__nav { grid-area: 1 / 1; margin: 0; }
+  .lv-sheet .dpick__wkrow, .lv-sheet .dpick__yrnav { grid-area: 2 / 1; }
+  .lv-sheet .dpick__grid, .lv-sheet .dpick__mgrid { grid-area: 3 / 1 / 5; }
+  .lv-sheet .dpick__wd { padding: 0; }
+  .lv-sheet .dpick__cell { height: clamp(38px, 10.4dvh, 44px); }
+}

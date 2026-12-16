@@ -3,9 +3,11 @@
 > 이 파일은 세션이 시작될 때 훅(`~/.claude/hooks/foldy-hook.sh start`)이 자동으로 넣는다. **짧게 유지한다(2KB 안팎).**
 > 진행 상황 · 열린 일은 여기 적지 않는다(낡는다) — 아래 「지금 상태」 두 문서가 기준이다.
 
+Codex는 AGENTS.md의 도구·모델 대응 규칙을 따른다. 공통 기준은 CLAUDE.md와 21번 상세판이다.
+
 ## 지금 상태 (필요할 때 열어 읽기)
 - `docs/planning/06-current-status.md` — **맨 위 「▶ 다음에 할 일」 부분만** 읽는다(파일이 960KB 넘음 — 통째로 읽지 않는다).
-- `docs/planning/19-open-tasks.md` — 결정 대기 · 개발 순서 · 사용자 할 일.
+- `docs/planning/19-open-tasks.md` — 결정 대기 · 사용자 할 일. 개발 순서는 `22-pms-productization-workflow.md`.
 
 ## 작업 종류별로 먼저 읽을 문서
 | 작업 | 먼저 읽기 |

@@ -2,3 +2,8 @@
 android/
 ios/
 capacitor-www/
+
+# Development assistants and local worktrees
+.claude/
+.codex/
+.agents/

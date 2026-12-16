@@ -37,8 +37,30 @@ supabase/.temp/
 tmp-cookies.txt
 cookies.txt
 
-# Claude Code local config
-.claude/
+# Share only Foldy roles, skill bundles and portable defaults. Keep sessions and credentials local.
+.claude/*
+!/.claude/agents/
+!/.claude/skills/
+!/.claude/settings.example.json
+/.claude/agents/*
+!/.claude/agents/*.md
+/.claude/skills/*
+!/.claude/skills/frontend-design/
+!/.claude/skills/handoff/
+!/.claude/skills/pdf/
+!/.claude/skills/unslop/
+!/.claude/skills/xlsx/
+**/__pycache__/
+*.pyc
+/.agents/skills/*
+!/.agents/skills/frontend-design
+!/.agents/skills/handoff
+!/.agents/skills/pdf
+!/.agents/skills/unslop
+!/.agents/skills/xlsx
+/.codex/*
+!/.codex/agents/
+!/.codex/hooks.json
 
 # local dev server logs
 .next-dev*.log

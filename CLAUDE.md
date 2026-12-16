@@ -8,6 +8,18 @@ operational risk. Keep docs and code aligned at all times.
 > full wording, history, incident notes and examples are in `docs/planning/21-claude-rules-detail.md` (same section
 > titles). **Open that section before working in its area.** When a rule changes, update both files.
 
+## Shared Codex workflow
+
+Claude와 Codex 모두 기획·디자인·구현·수정·디버깅·검증을 맡는다. 편집 전 작업 트리 루트에서
+`node scripts/dev/foldy-team.mjs list`로 겹침을 확인하고 `claim`으로 담당 경로를 등록한다.
+중요 변경은 상대 도구가 독립 검토한다. 인계·해제 및 도구가 없는 트리의 절차는
+`docs/planning/05-ai-collaboration-rules.md`의 「공동 작업 등록과 인계」를 따른다.
+
+Codex reads this contract through `AGENTS.md`. Claude model names, hooks and tool names apply to Claude only.
+See `docs/planning/05-ai-collaboration-rules.md` for the shared roles and Codex setup.
+Keep the current web shell through the PMS stage 0 completion check. The approved staff app transition to
+React Native (Expo) follows `docs/planning/23-mobile-native-rn-decision.md`.
+
 ## Highest Priority Rules
 
 1. Reply to the user in Korean by default.

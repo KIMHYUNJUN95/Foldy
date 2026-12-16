@@ -50,8 +50,6 @@ export type EventSource = FeatureKey | "self_checkin" | "guest_ai" | "pending";
 const SOURCE: Readonly<Record<string, EventSource>> = {
   "guest_message.ai_handoff": "guest_ai",
   // 3순위 중 보내는 곳이 아직 없는 사건 — 개인 목록에 「켜면 받음」으로 두면 켜도 아무것도 안 온다. 연결하면 여기서 뺀다.
-  "attendance.clock_in": "pending",
-  "attendance.clock_out": "pending",
   "attendance.late": "pending",
   "checkout.completed": "pending",
   "daily_report.slack_result": "work_report",

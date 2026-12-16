@@ -336,6 +336,15 @@ export type N3NotificationPayload =
   | { eventKey: "lost_item.registered" | "lost_item.returned"; itemId: string; itemName: string; buildingName: string; roomLabel: string }
   | { eventKey: "member.tier_changed"; tierFrom: NotificationTier; tierTo: NotificationTier }
   | {
+      eventKey: "attendance.clock_in" | "attendance.clock_out";
+      sessionId: string;
+      userId: string;
+      personName: string;
+      /** 회사 시간대 「HH:mm」 — 시간대를 못 읽으면 null(시각 없이). 위치 · 메모는 싣지 않는다. */
+      timeLabel: string | null;
+      operatingDate: string;
+    }
+  | {
       eventKey: "summary.morning";
       dayKey: string;
       checkins?: number;
@@ -399,6 +408,8 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "lost_item.registered",
   "lost_item.returned",
   "member.tier_changed",
+  "attendance.clock_in",
+  "attendance.clock_out",
   "summary.morning",
 ];
 
@@ -487,6 +498,15 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.itemId) && str(p.itemName) && str(p.buildingName) && str(p.roomLabel);
     case "member.tier_changed":
       return NOTIFICATION_TIERS.includes(p.tierFrom) && NOTIFICATION_TIERS.includes(p.tierTo);
+    case "attendance.clock_in":
+    case "attendance.clock_out":
+      return (
+        str(p.sessionId) &&
+        str(p.userId) &&
+        str(p.personName) &&
+        (p.timeLabel === null || (str(p.timeLabel) && /^\d{2}:\d{2}$/.test(p.timeLabel))) &&
+        str(p.operatingDate)
+      );
     case "summary.morning":
       return (
         str(p.dayKey) &&

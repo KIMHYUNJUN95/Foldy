@@ -265,6 +265,8 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "lost_item.registered": { eventKey: "lost_item.registered", itemId: "i", itemName: "Wallet", buildingName: "", roomLabel: "201" },
   "lost_item.returned": { eventKey: "lost_item.returned", itemId: "i", itemName: "Wallet", buildingName: "", roomLabel: "201" },
   "member.tier_changed": { eventKey: "member.tier_changed", tierFrom: "staff", tierTo: "manager" },
+  "attendance.clock_in": { eventKey: "attendance.clock_in", sessionId: "s1", userId: "u1", personName: "Kim", timeLabel: "09:02", operatingDate: "2026-12-16" },
+  "attendance.clock_out": { eventKey: "attendance.clock_out", sessionId: "s1", userId: "u1", personName: "Kim", timeLabel: "18:10", operatingDate: "2026-12-16" },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

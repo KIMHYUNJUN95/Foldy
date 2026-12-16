@@ -216,8 +216,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p2("summary.morning", SUBJECT, { legacyType: "notification_summary" }),
 
   // ── 3순위 · 따라가기 (24a §3-3) ──
-  p3("attendance.clock_in", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
-  p3("attendance.clock_out", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
+  p3("attendance.clock_in", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }, { buildingScoped: true, legacyType: "attendance_activity" }),
+  p3("attendance.clock_out", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }, { buildingScoped: true, legacyType: "attendance_activity" }),
   p3("attendance.late", cap(["attendance.manage"]), { target: "person", view: ["attendance.manage"] }),
   p3("cleaning.started", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("cleaning.completed", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
@@ -319,7 +319,7 @@ export function eventKeyFromLegacy(type: LegacyNotificationType, payload: unknow
       if (event === "correction_approved" || event === "correction_rejected") return "attendance.correction_decided";
       if (event === "abnormal_session") return "attendance.abnormal_session";
       if (event === "open_session_reminder") return "attendance.missing_clock_out";
-      return "attendance.correction_requested";
+      return storedKey(payload, ["attendance.clock_in", "attendance.clock_out"], "attendance.correction_requested");
     case "board_activity":
       if (storedKey(payload, ["board.new_post"], "") === "board.new_post") return "board.new_post";
       return event === "mentioned" || event === "mention_all" ? "mention" : "board.comment_on_mine";

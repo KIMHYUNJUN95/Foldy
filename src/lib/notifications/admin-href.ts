@@ -118,6 +118,13 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
       const announcementId = id("announcementId");
       return announcementId ? announcementPanelHref(announcementId) : "/admin/announcements";
     }
+    case "attendance.clock_in":
+    case "attendance.clock_out": {
+      const userId = id("userId");
+      const date = typeof record.operatingDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.operatingDate) ? record.operatingDate : null;
+      if (!userId) return "/admin/attendance/roster";
+      return date ? `/admin/attendance/staff/${userId}?ym=${date.slice(0, 7)}` : `/admin/attendance/staff/${userId}`;
+    }
     case "leave.decided":
     case "staff_document.reviewed":
     case "board.new_post":

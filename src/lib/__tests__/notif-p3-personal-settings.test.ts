@@ -40,14 +40,21 @@ describe("개인 목록에 3순위 — 단계가 볼 수 있는 것만", () => {
 
   it("보내는 곳이 없는 3순위는 안 보인다(켜도 안 오니까)", () => {
     const admin = personalEventEntries("admin", FLAGS_ALL).map((e) => e.key);
-    for (const k of ["attendance.clock_in", "checkout.completed"]) {
+    for (const k of ["attendance.late", "checkout.completed"]) {
       expect(admin).not.toContain(k);
     }
     // 연결 묶음 3-c 로 연결된 사건은 보인다 — 단계 바뀜 · 수리 완료는 당사자 사건이라 스태프도.
     for (const k of ["maintenance.resolved", "lost_item.registered", "lost_item.returned", "member.tier_changed"]) {
       expect(admin).toContain(k);
     }
+    // 3-d — 출근 · 퇴근은 attendance.manage(지금 어드민)만.
+    for (const k of ["attendance.clock_in", "attendance.clock_out"]) expect(admin).toContain(k);
     const staff = personalEventEntries("staff", FLAGS_ALL).map((e) => e.key);
+    const manager = personalEventEntries("manager", FLAGS_ALL).map((e) => e.key);
+    for (const k of ["attendance.clock_in", "attendance.clock_out"]) {
+      expect(staff).not.toContain(k);
+      expect(manager).not.toContain(k);
+    }
     expect(staff).toContain("member.tier_changed");
     expect(staff).toContain("maintenance.resolved");
   });

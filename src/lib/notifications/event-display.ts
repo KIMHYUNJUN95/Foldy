@@ -77,6 +77,8 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "lost_item.registered": "work",
   "lost_item.returned": "work",
   "member.tier_changed": "work",
+  "attendance.clock_in": "attendance",
+  "attendance.clock_out": "attendance",
   "summary.morning": "work",
 };
 
@@ -428,6 +430,18 @@ export function eventNotificationText(
         icon: "user",
         source: c.sAccount,
         event: `${payload.eventKey}:${payload.tierTo}`,
+      });
+    }
+    case "attendance.clock_in":
+    case "attendance.clock_out": {
+      // 이름이 비면 일반 이름(스태프) — 「 님 · 09:02」 처럼 빈 이름이 남지 않게.
+      const name = payload.personName.trim() || c.tierNames.staff;
+      return base({
+        title: payload.eventKey === "attendance.clock_in" ? c.clockInTitle : c.clockOutTitle,
+        object: payload.timeLabel ? fill(c.withName, { name, text: payload.timeLabel }) : name,
+        icon: "clock",
+        source: c.sAttendance,
+        event: payload.eventKey,
       });
     }
     case "daily_report.slack_result":

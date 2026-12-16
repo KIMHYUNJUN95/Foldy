@@ -22,6 +22,7 @@ import {
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getMemberIdsWithCapability } from "@/lib/attendance-review";
 import { notifyAttendanceAdmins } from "@/lib/notifications/create";
+import { scheduleAttendancePunch } from "@/lib/notifications/sources/attendance-punch";
 import { bestEffortWrite } from "@/lib/db-write-guard";
 import { storagePathFromPublicUrl } from "@/lib/storage-url-guard";
 import { requestImagesOwnedBy } from "@/lib/request-image-owners";
@@ -385,6 +386,7 @@ export async function submitAttendanceScan(
 
     await logAttempt({ success: true, failureReason: null, resolvedSiteId: site.id });
     await logPunch("attendance_clock_in", (insertRes.data as { id: string }).id, site.id);
+    scheduleAttendancePunch({ organizationId, sessionId: (insertRes.data as { id: string }).id, kind: "in" });
     // 打刻에 성공한 기기만 기억한다(또는 만료를 연장한다) — 실제로 현장에서 쓴 기기라는 증거가 있는 셈.
     await rememberTrustedDevice({ userId, organizationId, userAgent: input.userAgent ?? null });
     // 첫 출근 = 방금 넣은 것 말고 이 조직에 내 근무 기록이 없음. 세는 데 실패하면 평소 화면(false).
@@ -440,6 +442,7 @@ export async function submitAttendanceScan(
 
   await logAttempt({ success: true, failureReason: null, resolvedSiteId: site.id });
   await logPunch("attendance_clock_out", open.id, site.id);
+  scheduleAttendancePunch({ organizationId, sessionId: open.id, kind: "out" });
 
   await rememberTrustedDevice({ userId, organizationId, userAgent: input.userAgent ?? null });
   return {

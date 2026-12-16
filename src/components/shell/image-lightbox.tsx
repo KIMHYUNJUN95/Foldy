@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
@@ -31,6 +31,56 @@ const MAX_SCALE = 4;
 
 type Transform = { scale: number; tx: number; ty: number };
 const IDENTITY: Transform = { scale: 1, tx: 0, ty: 0 };
+
+function PhotoSlide({
+  src, active, copy, style, onDoubleClick,
+}: {
+  src: string;
+  active: boolean;
+  copy: Pick<ReturnType<typeof getDictionary>["guestMessages"], "loading" | "photoLoadFailed" | "retryLoad">;
+  style: CSSProperties;
+  onDoubleClick: () => void;
+}) {
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  return (
+    <div
+      className="relative flex h-full w-full shrink-0 snap-center items-center justify-center overflow-hidden px-3"
+      data-photo-state={state}
+    >
+      {/* 실패한 요소를 제거해 다시 시도할 때 서명 주소를 바꾸지 않고 새로 요청한다. */}
+      {state !== "failed" && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          alt=""
+          className={cn(
+            "max-h-full max-w-full select-none rounded-lg object-contain shadow-[0_24px_70px_-20px_rgba(0,0,0,0.7)]",
+            state === "loading" && "invisible",
+          )}
+          draggable={false}
+          onDoubleClick={onDoubleClick}
+          onLoad={() => setState("ready")}
+          onError={() => setState("failed")}
+          src={src}
+          style={style}
+        />
+      )}
+      {active && state !== "ready" && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-12 text-center text-sm text-white">
+          <span role="status">{state === "loading" ? copy.loading : copy.photoLoadFailed}</span>
+          {state === "failed" && (
+            <button
+              className="min-h-11 rounded-full bg-white px-5 font-semibold text-slate-950"
+              onClick={() => setState("loading")}
+              type="button"
+            >
+              {copy.retryLoad}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ImageLightbox({
   urls,
@@ -68,7 +118,7 @@ export function ImageLightbox({
 
   // 이전 · 다음 · 점 버튼 읽기 이름(2026-10-26 — 전엔 「←」 「→」 「1」 그대로 읽혔다). 관리자 · 모바일 모두 루트 SessionProvider 안이다.
   const { session } = useSession();
-  const copy = getDictionary(session?.user.preferredLanguage ?? "ko").common;
+  const { common: copy, guestMessages } = getDictionary(session?.user.preferredLanguage ?? "ko");
 
   // Esc closes — 맨 위 오버레이일 때만(시트 안에서 연 뷰어면 뷰어만 닫히고 시트는 남는다). 오버레이 쌓임은 BottomSheet 와 공용.
   useEffect(() => {
@@ -145,8 +195,14 @@ export function ImageLightbox({
       };
     };
 
+    const ready = (e: TouchEvent) => e.target instanceof Element && e.target.closest('[data-photo-state="ready"]');
     const onStart = (e: TouchEvent) => {
       const g = gesture.current;
+      if (!ready(e)) {
+        g.mode = "none";
+        g.lastTap = null;
+        return;
+      }
       if (e.touches.length === 2) {
         const { cx, cy } = center();
         g.mode = "pinch";
@@ -231,7 +287,7 @@ export function ImageLightbox({
       }
 
       // 더블탭 전환(제스처 중이 아닐 때만).
-      if (e.changedTouches.length === 1 && e.touches.length === 0) {
+      if (ready(e) && e.changedTouches.length === 1 && e.touches.length === 0) {
         const t = e.changedTouches[0];
         const now = Date.now();
         const last = g.lastTap;
@@ -316,31 +372,25 @@ export function ImageLightbox({
           const isActive = i === activeIndex;
           const t = isActive ? transform : IDENTITY;
           return (
-            <div
-              className="flex h-full w-full shrink-0 snap-center items-center justify-center overflow-hidden px-3"
-              key={i}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                alt=""
-                className="max-h-full max-w-full select-none rounded-lg object-contain shadow-[0_24px_70px_-20px_rgba(0,0,0,0.7)]"
-                draggable={false}
-                onDoubleClick={() => {
-                  // 더블탭과 같은 데스크톱 동작.
-                  setSmooth(true);
-                  if (isActive && transform.scale > 1.01) applyTransform(IDENTITY);
-                  else if (isActive) applyTransform({ scale: 2.5, tx: 0, ty: 0 });
-                }}
-                src={requestImageSrc(url)}
-                style={{
-                  transform: `translate(${t.tx}px, ${t.ty}px) scale(${t.scale})`,
-                  transformOrigin: "center center",
-                  transition: smooth ? "transform 0.18s ease-out" : "none",
-                  willChange: "transform",
-                  cursor: isActive && zoomed ? "grab" : "auto",
-                }}
-              />
-            </div>
+            <PhotoSlide
+              key={`${i}:${url}`}
+              active={isActive}
+              copy={guestMessages}
+              onDoubleClick={() => {
+                // 더블탭과 같은 데스크톱 동작.
+                setSmooth(true);
+                if (isActive && transform.scale > 1.01) applyTransform(IDENTITY);
+                else if (isActive) applyTransform({ scale: 2.5, tx: 0, ty: 0 });
+              }}
+              src={requestImageSrc(url)}
+              style={{
+                transform: `translate(${t.tx}px, ${t.ty}px) scale(${t.scale})`,
+                transformOrigin: "center center",
+                transition: smooth ? "transform 0.18s ease-out" : "none",
+                willChange: "transform",
+                cursor: isActive && zoomed ? "grab" : "auto",
+              }}
+            />
           );
         })}
       </div>

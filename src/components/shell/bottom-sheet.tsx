@@ -274,32 +274,41 @@ export function BottomSheet({
     return () => cancelAnimationFrame(id);
   }, []);
 
-  /*
-   * ── 키보드(2026-10-02 사용자 지시 「기기 키보드 그대로, 네이티브처럼」) ──
-   * 키보드가 가린 만큼은 바닥 여백(`--keyboard-inset`, `KeyboardInsetSync`)이 이미 시트 **안쪽**에서 받는다 — 최대 높이는
-   * 그대로라 내용 칸이 그만큼 줄어든다. 여기서는 입력칸에 들어가면 키보드가 다 올라온 뒤 그 칸이 시트 안에서 보이게
-   * 한 번 끌어온다(맨 아래 메모 칸이 키보드 밑에 숨던 것).
-   */
+  const [id] = useState(() => Symbol("sheet"));
+
+  // 키보드가 늦게 열리거나 높이가 바뀌면 여백 적용 뒤 맨 위 시트의 활성 입력칸만 다시 확인한다.
   useEffect(() => {
     const sheet = sheetRef.current;
-    if (!sheet) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const onFocusIn = (event: FocusEvent) => {
-      const field = event.target as HTMLElement | null;
-      if (!field?.matches("input, textarea, select, [contenteditable='true']")) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => field.scrollIntoView({ block: "nearest", behavior: "smooth" }), 320);
+    if (!sheet || closing) return;
+    const viewport = window.visualViewport;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = () => clearTimeout(timer);
+    const schedule = (delay: number) => {
+      cancel();
+      const field = document.activeElement;
+      if (!(field instanceof HTMLElement) || !sheet.contains(field) ||
+          !field.matches("input, textarea, select, [contenteditable='true']")) return;
+      timer = setTimeout(() => {
+        if (!isTopOverlay(id) || document.activeElement !== field || !sheet.contains(field)) return;
+        field.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }, delay);
     };
+    const onFocusIn = () => schedule(320);
+    const onResize = () => schedule(120);
     sheet.addEventListener("focusin", onFocusIn);
+    sheet.addEventListener("focusout", cancel);
+    viewport?.addEventListener("resize", onResize);
+    if (sheet.contains(document.activeElement)) onFocusIn();
     return () => {
-      if (timer) clearTimeout(timer);
+      cancel();
       sheet.removeEventListener("focusin", onFocusIn);
+      sheet.removeEventListener("focusout", cancel);
+      viewport?.removeEventListener("resize", onResize);
     };
-  }, []);
+  }, [closing, id]);
 
   // Body scroll lock + Esc-to-close while mounted (맨 위 시트만).
   useEffect(() => {
-    const id = Symbol("sheet");
     openSheets.push(id);
     lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
@@ -311,7 +320,7 @@ export function BottomSheet({
       unlockBodyScroll();
       window.removeEventListener("keydown", onKey);
     };
-  }, [close]);
+  }, [close, id]);
 
   if (typeof document === "undefined") return null;
 

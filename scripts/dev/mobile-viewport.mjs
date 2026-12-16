@@ -16,6 +16,7 @@ const entry = `
   import React from "react";
   import { createRoot } from "react-dom/client";
   import { BottomSheet } from "@/components/shell/bottom-sheet";
+  import { ImageLightbox } from "@/components/shell/image-lightbox";
   import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
   import { HireDatePicker } from "@/components/attendance/hire-date-picker";
   import { LeaveDatePicker } from "@/components/attendance/leave-date-picker";
@@ -23,6 +24,13 @@ const entry = `
   import "@/components/attendance/attendance.css";
   import { getDictionary } from "@/lib/i18n";
   const root = createRoot(document.querySelector("#root"));
+  window.showPhoto = locale => {
+    window.testLocale = locale;
+    root.render(React.createElement(ImageLightbox, {
+      key: locale, urls: ["/api/request-images/" + locale + ".jpg"], openIndex: 0,
+      closeLabel: getDictionary(locale).common.lightboxDialog, onClose: () => root.render(null),
+    }));
+  };
   window.showForm = key => {
     window.closedSheets = 0;
     root.render(React.createElement(BottomSheet, { key, onClose() { window.closedSheets++; } },
@@ -53,6 +61,9 @@ const { output } = await build({
       if (id === "picker-entry" || id === "@/lib/haptics") return "\0" + id;
     },
     load(id) {
+      if (id.endsWith("/providers/session-provider.tsx")) {
+        return "export const useSession = () => ({ session: { user: { preferredLanguage: window.testLocale } } })";
+      }
       if (id === "\0picker-entry") return entry;
       if (id === "\0@/lib/haptics") return "export const haptic = () => {}";
     },
@@ -67,7 +78,10 @@ try {
   const page = await browser.newPage({ hasTouch: true, reducedMotion: "reduce" });
   page.setDefaultTimeout(3000);
   await page.route("**/*", route => route.abort());
-  await page.setContent('<!doctype html><div id="root"></div>');
+  await page.route("https://foldy.invalid/", route => route.fulfill({
+    contentType: "text/html", body: '<!doctype html><div id="root"></div>',
+  }));
+  await page.goto("https://foldy.invalid/");
   await page.addStyleTag({ content: globals });
   for (const item of output) {
     if (item.fileName.endsWith(".css")) await page.addStyleTag({ content: item.source });
@@ -131,6 +145,25 @@ try {
     if (bottom > height - inset) throw Error(width + "×" + height + " 키보드가 입력란을 " + (bottom - height + inset) + "px 가림");
   }
   console.log(keyboards.length + "개 키보드 가림 검사 통과");
+
+  // 포커스 시점의 스크롤이 끝난 뒤에 키보드가 늦게 올라오는 경우.
+  await page.setViewportSize({ width: 390, height: 736 });
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--keyboard-inset");
+    window.showForm("late-keyboard");
+  });
+  await page.waitForTimeout(450);
+  const memo = sheet.locator("textarea");
+  await memo.focus();
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--keyboard-inset", "298px");
+    window.visualViewport.dispatchEvent(new Event("resize"));
+  });
+  await page.waitForTimeout(850);
+  if (await memo.evaluate(el => el.getBoundingClientRect().bottom > innerHeight - 298)) {
+    throw Error("뒤늦게 열린 키보드가 입력란을 가립니다.");
+  }
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -257,6 +290,28 @@ try {
     if (result.pulled < 100 || wrongEnd || result.stuck) failures.push(reason);
   }
   if (failures.length) throw Error("시트 드래그 검사 실패 " + failures.join(", "));
+
+  // 실제 파일을 받지 않고 첫 요청은 실패, 같은 주소의 재시도만 성공시킨다.
+  let attempts = 0;
+  await page.route("https://foldy.invalid/api/request-images/*.jpg", route => {
+    if (++attempts === 1) return route.abort();
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80"/></svg>',
+    });
+  });
+  for (const locale of ["ko", "ja", "en"]) {
+    console.log("photo", locale);
+    attempts = 0;
+    await page.evaluate(locale => window.showPhoto(locale), locale);
+    const failed = page.locator('[data-photo-state="failed"]');
+    await failed.locator("button").tap();
+    await page.locator('[data-photo-state="ready"] img').waitFor();
+    if (attempts !== 2) throw Error(locale + " 사진 재시도 요청 횟수 오류");
+    await page.keyboard.press("Escape");
+    await page.locator("[data-photo-state]").waitFor({ state: "detached" });
+  }
+  console.log("지연 키보드 및 세 언어 사진 재시도 검사 통과");
 } finally {
   await browser.close();
 }

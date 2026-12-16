@@ -1,6 +1,6 @@
 -- 알림 연결 묶음 2 — 현장 일(2026-12-15). 근거: docs/planning/24-notification-batch-plan.md §9 E7 · 24a §3-1.
 --
--- 1) notification_type 새 종류 3개 — checkin_device_activity(기기 끊김) · reservation_activity(당일 예약 새 · 취소 · 체크인 날짜 바뀜) ·
+-- 1) notification_type 새 종류 3개(202701030100 에서 추가) — checkin_device_activity(기기 끊김) · reservation_activity(당일 예약 새 · 취소 · 체크인 날짜 바뀜) ·
 --    cleaning_activity(청소 배정 바뀜 · 청소 넘김). 여러 사건이 한 종류를 나눠 쓰고, 화면은 payload.eventKey 로 가른다(묶음 1 과 같은 방식).
 -- 2) E7 직원 호출 · 직원 확인 즉시 푸시 — public.notification_push_now(회사, 사건 키, 원본 id):
 --      Vault 크론 토큰 + app_cron_base_url() 로 본 앱 /api/notifications/push-now 를 pg_net 으로 부른다(커밋 뒤 보냄 → 앱 안 줄이 먼저 있다).
@@ -24,9 +24,7 @@
 -- 적용 순서(권장): 이 마이그레이션 먼저 → 코드 푸시. 코드가 먼저 나가면 기기 점검 · 입양이 함수 없음으로 건너뛰고(로그만),
 -- 직원 호출은 지금처럼 앱 안 알림만 간다(DB 가 즉시 푸시를 부르지 않음).
 
-alter type public.notification_type add value if not exists 'checkin_device_activity';
-alter type public.notification_type add value if not exists 'reservation_activity';
-alter type public.notification_type add value if not exists 'cleaning_activity';
+-- 새 종류 3개는 202701030100_notif_bundle2_types.sql 에서 먼저 커밋한다(새 enum 값은 커밋 뒤에만 쓸 수 있음).
 
 begin;
 

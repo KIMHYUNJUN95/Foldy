@@ -94,9 +94,14 @@
 .bm-b.is-on .bm-b__fl { fill: #7a52e6; stroke: #7a52e6; }
 .bm-b.is-on .bm-b__fr { fill: #5b2bd6; stroke: #5b2bd6; }
 .bm-b.is-on .bm-b__rim { stroke: rgba(255, 255, 255, 0.55); }
+/* 빈방 수가 바뀌어도 첫 장면의 지연을 다시 적용하지 않도록 SVG의 표시만 바꾼다. */
+.bm-b:not(.is-vac) .bm-b__ring, .bm-b:not(.is-vac) .bm-b__beam { visibility: hidden; }
 .bm-b__ring { fill: none; stroke: #7a52e6; stroke-width: 1.4; opacity: 0; transform-box: fill-box; transform-origin: center; animation: bm-ring 2600ms var(--bm-out) calc(var(--d) + 1000ms) infinite; }
 @keyframes bm-ring { 0% { opacity: 0.7; transform: scale(0.5); } 45%, 100% { opacity: 0; transform: scale(2.6); } }
 .bm-b__beam rect { filter: blur(0.4px); transform-box: fill-box; transform-origin: 50% 100%; animation: bm-beam-in 700ms var(--bm-out) calc(var(--d) + 900ms) backwards, bm-beam 2600ms ease-in-out calc(var(--d) + 1600ms) infinite; }
+/* 만실일 때 첫 등장만 마치고 반복 효과는 멈춘다. */
+.bm-b:not(.is-vac) .bm-b__ring { animation-play-state: paused; }
+.bm-b:not(.is-vac) .bm-b__beam rect { animation-play-state: running, paused; }
 .bm-b__beam rect:first-child { filter: blur(2px); }
 @keyframes bm-beam-in { from { opacity: 0; transform: scaleY(0); } }
 @keyframes bm-beam { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }

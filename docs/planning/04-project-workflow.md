@@ -2,6 +2,8 @@
 
 ## 모바일 화면 회귀 점검 (2026-12-16)
 
+- 예약 캘린더 지도는 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-building-map.mjs`로 모의 건물 8곳의 빈방 수 변경, 회전, 일시 숨김, 지도·목록 재진입, 동작 줄이기를 확인한다.
+- 청소 재진입은 `npx vitest run cleaning-timer-render`로 첫 HTML의 시간과 링을 확인한다. `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-cleaning-motion.mjs`로 빈 목록 두 곳의 SVG 유지, 두 바구니 테두리 픽셀, 회전·스크롤·동작 줄이기를 검사한다. 실제 iOS에서 화면 복귀 직후에도 별도로 확인한다.
 - 사진 전송 검사는 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-photo-check.mjs`로 실행한다. 390·700·1024px에서 A 실패 → B 전송 중 재시도 차단 → B 완료 뒤 A만 재전송을 확인한다. 저장소 요청은 모의 응답이다.
 - `npx vitest run resume-refresh mobile-photo-retry mobile-load-parallel`로 복귀 중 입력·사진·재진입, 압축 한도와 취소, 조회 시작 순서를 확인한다. 실기기는 로그인 뒤 사진만 고른 상태에서 앱 복귀와 회전도 확인한다.
 

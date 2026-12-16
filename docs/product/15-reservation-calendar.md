@@ -1478,6 +1478,7 @@ PostgREST 는 한 번에 1,000행까지만 주고 초과분은 **오류 없이 �
   **다시 열 때(같은 탭에서 화면에 다시 들어오거나 목록 → 지도로 바꿀 때)는 짧은 장면(약 1.2초, 2026-10-16):** 판이 평평한 데서 눕으며
   두께 · 그림자가 내려오고 빛 한 줄기 → 블록이 솟고 → 이름표, 목록 판도 짧게 올라온다(`bm--short` · `is-short`). 지도가 떠날 때 결정을 잊어 다음 진입마다 짧은 장면.
   같은 박자로 아래 목록 판이 올라오고 요약 줄 · 건물 줄이 차례로 들어온다(`map-intro.ts` 가 지도와 목록 판에 같은 답을 준다). 움직임 줄이기 설정이면 장면 없이 바로.
+- 2026-12-16 · 회전 후에도 선택 건물이나 묶음의 중심을 새 화면 크기로 다시 계산한다. 크기가 잠시 0이 되면 마지막 배치를 유지한다. 빈방 수 변경 시 지도 이름표의 숫자만 갱신하고, 만실 건물의 빛과 고리는 감추고 반복 동작을 멈춘다. 관리자 지도 상태 배지의 알림 효과는 유지한다.
 - **넓은 화면:** 폰 = 지도 위(가장자리까지) · 목록이 아래에서 겹쳐 올라온 흰 판. 폴드 = 지도 카드 위 · 목록 아래. 태블릿 가로 = 지도 왼쪽 · 목록 오른쪽(360px).
 - 문구: `mobile.calendarW.viewMap/viewList/viewAria/mapAria/mapSummary/mapEmptyN/mapFull/mapRoomsN/mapOpen/mapMore/mapReset/stationShinjuku/stationYotsuya` (ko/ja/en).
 - 코드: `src/components/calendar/building-picker.tsx`(+css) · `building-map/building-map.tsx`(+css) · 연결은 `mobile-calendar-view.tsx` 의 건물 없는 분기 한 곳.

@@ -159,3 +159,24 @@ describe("미들웨어 — 서비스 점검", () => {
     expect(state.rpcCalls).toBe(2);
   });
 });
+
+describe("로그인이 만료된 보호 화면", () => {
+  const path = "/mobile/orders/new?error=save_failed&view=blocked&item=1&item=2";
+
+  it.each(["GET", "HEAD", "POST", "PUT", "DELETE"])("%s 요청은 원래 주소만 next로 전달한다", async (method) => {
+    const res = await middleware(req(path, { method }));
+    expect(res.status).toBe(["GET", "HEAD"].includes(method) ? 307 : 303);
+    const url = new URL(res.headers.get("location")!);
+    expect(url.pathname).toBe("/auth/login");
+    expect([...url.searchParams]).toEqual([["next", path]]);
+  });
+
+  it("서버 액션은 로그인 HTML을 응답으로 읽지 않고 로그인 화면으로 이동한다", async () => {
+    const res = await middleware(req(path, { method: "POST", headers: { "next-action": "test" } }));
+    expect(res.status).toBe(303);
+    expect(res.headers.has("location")).toBe(false);
+    expect(res.headers.get("x-action-redirect")).toBe(
+      "/auth/login?next=" + encodeURIComponent(path) + ";replace",
+    );
+  });
+});

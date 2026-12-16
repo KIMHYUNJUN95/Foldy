@@ -11,7 +11,83 @@ describe("createLiveRefreshScheduler", () => {
     vi.useFakeTimers();
     now = 0;
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("61초 뒤 오프라인 복귀는 직접 콜백만 실행하고 연결 뒤 기본 갱신을 한 번 합친다", () => {
+    const network = { onLine: false };
+    vi.stubGlobal("navigator", network);
+    const router = { refresh: vi.fn() };
+    const custom = vi.fn();
+    const defaults = [createRouterLiveScheduler(router), createRouterLiveScheduler(router)];
+    const all = [...defaults, createRouterLiveScheduler(router, () => custom)];
+    all.forEach(s => s.onHidden());
+    vi.advanceTimersByTime(61_000);
+    all.forEach(s => s.onVisible());
+    vi.advanceTimersByTime(650);
+    expect(custom).toHaveBeenCalledTimes(1);
+    expect(router.refresh).not.toHaveBeenCalled();
+    network.onLine = true;
+    defaults.forEach(s => s.onReconnect());
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    all.forEach(s => s.dispose());
+  });
+
+  it.each([300, 610])("%ims 대기 중 숨겨지면 짧은 복귀에도 갱신한다", delay => {
+    const router = { refresh: vi.fn() };
+    const s = createRouterLiveScheduler(router);
+    s.onSignal(true);
+    vi.advanceTimersByTime(delay);
+    s.onHidden();
+    vi.advanceTimersByTime(700);
+    expect(router.refresh).not.toHaveBeenCalled();
+    s.onVisible();
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    s.dispose();
+  });
+
+  it("합치는 도중 연결이 끊기고 숨은 동안 복구되면 표시할 때까지 기다린다", () => {
+    const network = { onLine: true };
+    vi.stubGlobal("navigator", network);
+    const router = { refresh: vi.fn() };
+    const s = createRouterLiveScheduler(router);
+    s.onSignal(true);
+    vi.advanceTimersByTime(610);
+    network.onLine = false;
+    vi.advanceTimersByTime(20);
+    expect(router.refresh).not.toHaveBeenCalled();
+    s.onHidden();
+    network.onLine = true;
+    s.onReconnect();
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).not.toHaveBeenCalled();
+    s.onVisible();
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    s.dispose();
+  });
+
+  it("합치는 동안 재연결 신호가 오면 다시 예약하고 해제한 구독은 실행하지 않는다", () => {
+    const router = { refresh: vi.fn() };
+    const s = createRouterLiveScheduler(router);
+    s.onSignal(true);
+    vi.advanceTimersByTime(610);
+    s.onReconnect();
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    s.onReconnect();
+    vi.advanceTimersByTime(610);
+    s.onHidden();
+    s.dispose();
+    s.onVisible();
+    s.onReconnect();
+    vi.advanceTimersByTime(650);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
 
   it("앱 복귀 때 같은 라우터만 합치고 직접 갱신과 다음 신호는 유지한다", () => {
     const router = { refresh: vi.fn() };

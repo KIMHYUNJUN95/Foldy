@@ -9,8 +9,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => state, usePathname: () => "
 vi.mock("@/lib/swipe-back/controller", () => ({ hasOpenOverlay: () => state.overlay }));
 
 const doc = Object.assign(new EventTarget(), {
-  photoDraft: false,
+  photoDraft: false, unsavedDraft: false,
   querySelector(selector: string) {
+    if (selector === '[data-unsaved-draft="true"]') return this.unsavedDraft ? {} : null;
     return this.photoDraft && selector === '[data-photo-draft="true"]' ? {} : null;
   },
   visibilityState: "visible", activeElement: null, querySelectorAll: () => [] as { value: string }[],
@@ -43,6 +44,7 @@ beforeEach(() => {
   state.overlay = false;
   doc.visibilityState = "visible";
   doc.photoDraft = false;
+  doc.unsavedDraft = false;
   doc.querySelectorAll = () => [];
   ResumeRefresh();
 });
@@ -143,6 +145,25 @@ it.each(["before", "during"])("사진만 첨부한 초안도 보호한다 (%s)",
   } else {
     expect(pending).not.toHaveBeenCalled();
   }
+  expect(state.reload).not.toHaveBeenCalled();
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("시각 변경 뒤 포커스와 저장 막대가 없어도 설정 화면의 초안을 지키고 저장 후 새 배포를 반영한다", async () => {
+  doc.unsavedDraft = true;
+  resume();
+  expect(pending).not.toHaveBeenCalled();
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+  doc.unsavedDraft = false;
+  resume();
+  await respond();
+  expect(state.reload).toHaveBeenCalledTimes(1);
+});
+
+it("배포 확인 중 버튼으로 변경한 설정도 보호한다", async () => {
+  resume();
+  doc.unsavedDraft = true;
+  await respond();
   expect(state.reload).not.toHaveBeenCalled();
   expect(state.refresh).toHaveBeenCalledTimes(1);
 });

@@ -194,6 +194,9 @@
   .itg-m .itg-hd h2 { font-size: 22px; }
   .itg-m .itg-actions .itg-btn { min-width: 120px; }
 
+  /* wide 셸의 양쪽 1.25rem만 상쇄하고 안전 영역은 남긴다. */
+  .split-list[data-split="on"]:has(> .split-list__list > .itg-m) { margin-inline: -1.25rem; }
+
   /* 태블릿 SplitList 목록 칸 — 폰 값으로(위 폴드 규칙을 칸 안에서만 되돌림). */
   .split-list[data-split="on"] .split-list__list .itg-m { width: auto; max-width: none; margin: 0; padding: 4px 16px 28px; gap: 22px; }
   .split-list[data-split="on"] .split-list__list .itg-m .itg-row { min-height: 64px; padding: 10px 12px; }

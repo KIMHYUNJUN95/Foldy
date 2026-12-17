@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { createLiveChangeBatcher, createRouterLiveScheduler } from "@/lib/live-refresh-schedule";
+import { createVisibleBatcher } from "@/lib/live-visible-batcher";
+import { createRouterLiveScheduler } from "@/lib/live-refresh-schedule";
 import { createPrivateTopicHub } from "@/lib/live-private-topic";
 import {
   LIVE_BROADCAST_EVENT,
@@ -208,10 +209,10 @@ export function useLiveChanges(
   useEffect(() => {
     handlersRef.current = handlers;
   });
-  const batcherRef = useRef<ReturnType<typeof createLiveChangeBatcher> | null>(null);
+  const batcherRef = useRef<ReturnType<typeof createVisibleBatcher> | null>(null);
   const { debounceMs, maxWaitMs, maxKeys } = options;
   useEffect(() => {
-    const batcher = createLiveChangeBatcher({
+    const batcher = createVisibleBatcher({
       flush: (keys) => handlersRef.current.onFlush(keys),
       catchUp: () => handlersRef.current.onCatchUp(),
       debounceMs,

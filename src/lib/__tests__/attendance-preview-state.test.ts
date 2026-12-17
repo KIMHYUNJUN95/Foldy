@@ -9,6 +9,7 @@ describe("resolveAttendancePreviewState", () => {
     expect(resolveAttendancePreviewState("open", "production")).toBeNull();
   });
   it("모르는 값은 무시", () => {
+    expect(resolveAttendancePreviewState("loading", "development")).toBeNull();
     expect(resolveAttendancePreviewState("weird", "development")).toBeNull();
     expect(resolveAttendancePreviewState(undefined, "development")).toBeNull();
   });

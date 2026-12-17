@@ -12,6 +12,10 @@ import {
 
 const SAVE_DELAY_MS = 400;
 
+export function remainingComposerText(current: string, submitted: string) {
+  return current === submitted ? "" : current;
+}
+
 /**
  * 답장 칸 글을 대화마다 탭 세션에 보관한다(보이는 것은 하나도 안 바뀐다).
  * - 열릴 때(효과 안 — 서버 그림과 어긋나지 않게) 보관된 글이 있으면 `onRestore` 로 한 번 돌려준다. 포커스는 건드리지 않는다.
@@ -116,11 +120,14 @@ export function useComposerDraft({
 
   /** 보내기가 받아들여졌을 때 — 화면이 이미 닫혔어도(상태로 못 비움) 저장소에서 바로 지운다. 밀린 저장도 취소. */
   return {
-    clearDraft: (sentText: string) => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      composerDrafts.clear(scope);
-      notifyDraftSent(scope, sentText, self.current);
+    clearDraft: () => {
+      if (latest.current.text === text && timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      // 전송을 시작한 렌더의 원문으로 비교한다. 번역문이나 다시 연 화면의 새 글과 구분한다.
+      composerDrafts.clearIfSame(scope, text);
+      notifyDraftSent(scope, text, self.current);
     },
     /** 내부 메모를 보냈을 때 — 저장된 답장 글이 방금 보낸 메모와 같을 때만 지운다(다른 글이면 둔다). */
     clearReplyDraftIfSame: (sentText: string) => {

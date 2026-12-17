@@ -161,7 +161,7 @@ export function LostFoundHandlingForm({
   // 화이트 리디자인(2026-10-14, 시안 LFDetail-Phone): 상자 없는 「현장 처리」 — 갈 수 있는 상태만 보이는 상태 토글 · 이름표 메모 · 증빙 사진 · 저장(체크 + 진동).
   return (
     <>
-      <section className="mdw-handle">
+      <section className="mdw-handle" inert={busy} aria-busy={busy}>
         <div className="mdw-handle__h">
           <b>{t.title}</b>
           <span>{t.hint}</span>

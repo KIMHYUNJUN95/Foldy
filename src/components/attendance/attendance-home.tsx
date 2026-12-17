@@ -31,7 +31,7 @@ function resolveBreakErrorMsg(reason: string, copy: AttendanceCopy): string {
   }
 }
 
-export type HomeState = "idle" | "open" | "break" | "loading";
+export type HomeState = "idle" | "open" | "break";
 
 // HIG 2차(2026-10-19): 링 240 · 두께 12 · 가운데 시간 34 — 숫자가 링에 닿지 않게.
 const RADIUS = 110;
@@ -121,10 +121,10 @@ function fmtMS(totalSec: number): string {
   return `${pad(m)}:${pad(s)}`;
 }
 
-function LiveOpenRing({ clockInAt, copy }: { clockInAt: string | null; copy: AttendanceCopy }) {
+function LiveOpenRing({ initialNow, clockInAt, copy }: { initialNow: number; clockInAt: string | null; copy: AttendanceCopy }) {
   const startMs = clockInAt ? new Date(clockInAt).getTime() : null;
   const [elapsed, setElapsed] = useState(() =>
-    startMs == null ? 0 : Math.floor((Date.now() - startMs) / 1000),
+    startMs == null ? 0 : Math.floor((initialNow - startMs) / 1000),
   );
   useEffect(() => {
     if (startMs == null) return;
@@ -137,6 +137,7 @@ function LiveOpenRing({ clockInAt, copy }: { clockInAt: string | null; copy: Att
 }
 
 function LiveBreakBody({
+  initialNow,
   clockInAt,
   openBreakStartedAt,
   closedBreakSeconds,
@@ -145,6 +146,7 @@ function LiveBreakBody({
   busy,
   copy,
 }: {
+  initialNow: number;
   clockInAt: string | null;
   openBreakStartedAt: string | null;
   closedBreakSeconds: number;
@@ -153,7 +155,7 @@ function LiveBreakBody({
   busy: boolean;
   copy: AttendanceCopy;
 }) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(initialNow);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -310,6 +312,7 @@ function TodayLog({ session, copy }: { session: OpenSessionView; copy: Attendanc
 }
 
 export type OpenSessionView = {
+  initialNow: number;
   clockInAt: string | null;
   clockInTimeLabel: string;
   siteName: string;
@@ -402,14 +405,6 @@ export function AttendanceHome({
     }
     haptic("success");
   }, [busy, copy]);
-
-  const [booting, setBooting] = useState(true);
-  useEffect(() => {
-    if (state === "loading") return;
-    const t = setTimeout(() => setBooting(false), 800);
-    return () => clearTimeout(t);
-  }, [state]);
-  const showLoading = state === "loading" || booting;
 
   // 인사 헤더 — 예전 상단 줄을 아바타/링크로 대체
   // 화이트 리디자인(2026-10-13): 인사말 대신 제목 「근태」 + 「10월 13일 화요일 · 김현준 님」.
@@ -536,22 +531,6 @@ export function AttendanceHome({
     </div>
   );
 
-  if (showLoading) {
-    return (
-      <div className="att att--home">
-        <div className="greet">
-          <div className="skel" style={{ width: "160px", height: "13px" }} />
-          <div className="skel" style={{ width: "140px", height: "22px", marginTop: "8px" }} />
-        </div>
-        <div style={{ display: "flex", justifyContent: "center", margin: "8px 0 18px" }}>
-          <div className="skel" style={{ width: "240px", height: "240px", borderRadius: "999px" }} />
-        </div>
-        <div className="skel" style={{ height: "60px", borderRadius: "18px", marginBottom: "11px" }} />
-        <div className="skel" style={{ height: "52px", borderRadius: "14px" }} />
-      </div>
-    );
-  }
-
   if (state === "open") {
     const siteName = openSession ? openSession.siteName : copy.previewSite;
     const clockInLabel = openSession ? openSession.clockInTimeLabel : "09:02";
@@ -562,7 +541,7 @@ export function AttendanceHome({
         <div className="att-main">
           <div className="att-gap" />
           {openSession ? (
-            <LiveOpenRing clockInAt={openSession.clockInAt} copy={copy} />
+            <LiveOpenRing initialNow={openSession.initialNow} clockInAt={openSession.clockInAt} copy={copy} />
           ) : (
             <Ring variant="open" cls="open" state={copy.ringWorking} big="04:38" sec="12" lbl={`${copy.ringAccumLabel} · ${copy.ringScaleNote}`} pct={0.58} />
           )}
@@ -614,6 +593,7 @@ export function AttendanceHome({
           <div className="att-gap" />
           {openSession ? (
             <LiveBreakBody
+              initialNow={openSession.initialNow}
               clockInAt={openSession.clockInAt}
               openBreakStartedAt={openSession.openBreakStartedAt}
               closedBreakSeconds={openSession.closedBreakSeconds}

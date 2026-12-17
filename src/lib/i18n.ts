@@ -39,7 +39,7 @@ export const localizedNavigationLabels = {
     opsCalendar: { ko: "판매 캘린더", ja: "販売カレンダー", en: "Sales Calendar" },
     opsOccupancy: { ko: "가동률", ja: "稼働率", en: "Occupancy" },
     opsRevenue: { ko: "매출", ja: "売上", en: "Revenue" },
-    opsCountries: { ko: "손님 나라", ja: "ゲストの国", en: "Guest countries" },
+    opsCountries: { ko: "국가별 예약", ja: "国別予約", en: "Bookings by country" },
     opsLedger: { ko: "전표", ja: "伝票", en: "Billing" },
     opsAutomation: { ko: "자동화", ja: "自動化", en: "Automation" },
     opsRoomLinks: { ko: "룸 링크", ja: "ルームリンク", en: "Room links" },
@@ -103,8 +103,8 @@ export const localizedNavigationLabels = {
     opsOccupancy: { ko: "가동률", ja: "稼働率", en: "Occupancy" },
     // 모바일 매출(2026-10-15) — 가동률처럼 짧아 축약형이 없다.
     opsRevenue: { ko: "매출", ja: "売上", en: "Revenue" },
-    opsCountries: { ko: "손님 나라", ja: "ゲストの国", en: "Guest countries" },
-    opsCountriesShort: { ko: "나라", ja: "国", en: "Countries" },
+    opsCountries: { ko: "국가별 예약", ja: "国別予約", en: "Bookings by country" },
+    opsCountriesShort: { ko: "국가별", ja: "国別", en: "Countries" },
     // 모바일 자동화(2026-10-15) — 짧아 축약형이 없다.
     opsAutomation: { ko: "자동화", ja: "自動化", en: "Automation" },
     roomLinks: { ko: "룸 링크", ja: "ルームリンク", en: "Room links" },
@@ -1544,9 +1544,9 @@ const FALLBACK_DICTIONARY = {
    * 가동률 화면(2026-10-07, 시안 A · B · C) — docs/product/34-metrics-and-automation.md 「가동률 화면」.
    * 기간 · 비교 · 건물 칩 · 정렬 문구는 `opsRevenue` 를 같이 쓴다. 함수 값을 두지 않는다(`{n}` + replace).
    */
-  /** 손님 나라(2026-12-17, 문서 59) — 함수 값 없음, `{x}` + replace. 나라 이름은 `Intl.DisplayNames` 로 만든다. */
+  /** 국가별 예약(2026-12-17, 문서 59) — 함수 값 없음, `{x}` + replace. 나라 이름은 `Intl.DisplayNames` 로 만든다. */
   opsCountries: {
-    title: "Guest countries",
+    title: "Bookings by country",
     basisLabel: "Based on",
     basisCheckin: "By check-in",
     basisBooking: "By booking date",
@@ -1647,7 +1647,7 @@ const FALLBACK_DICTIONARY = {
     colTotal: "Total",
     colUnknown: "Unknown",
     colMonth: "Month",
-    fileName: "guest_countries",
+    fileName: "bookings_by_country",
 
   },
   opsOccupancy: {
@@ -15266,9 +15266,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       includeAllOn: "모두 넣기",
     },
   },
-  /** 손님 나라(2026-12-17, 문서 59) — 함수 값 없음, `{x}` + replace. 나라 이름은 `Intl.DisplayNames` 로 만든다. */
+  /** 국가별 예약(2026-12-17, 문서 59) — 함수 값 없음, `{x}` + replace. 나라 이름은 `Intl.DisplayNames` 로 만든다. */
   opsCountries: {
-    title: "손님 나라",
+    title: "국가별 예약",
     basisLabel: "기준",
     basisCheckin: "체크인일 기준",
     basisBooking: "예약일 기준",
@@ -15287,8 +15287,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     kpiBookings: "예약",
     kpiNights: "숙박",
     kpiAvgStay: "평균 숙박",
-    kpiCountries: "나라",
-    kpiKnown: "나라를 아는 비율",
+    kpiCountries: "국가",
+    kpiKnown: "국가를 아는 비율",
     lastYear: "작년 {v}",
     noCompare: "비교 안 함",
     bookingsValue: "{v}건",
@@ -15296,12 +15296,12 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     countriesValue: "{n}개국",
     sourceLine: "확인 {a}% · 번호 {b}% · 추정 {c}%",
     sourceHint: "확인 = 여권 · 채널, 번호 = 전화번호 국가번호, 추정 = 예약 언어",
-    rankTitle: "나라별 비중",
-    rankHint: "나라를 누르면 오른쪽이 바뀌어요",
+    rankTitle: "국가별 비중",
+    rankHint: "국가를 누르면 오른쪽이 바뀌어요",
     compareLine: "비교 · {from}~{to}",
     compareLineOne: "비교 · {from}",
     shareUnderOne: "1% 미만",
-    colCountry: "나라",
+    colCountry: "국가",
     colShare: "비중",
     colBookings: "예약",
     colNights: "박수",
@@ -15325,9 +15325,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     monthNote: "{month}은 모름이 {v}%라 실제 비중보다 낮게 보일 수 있어요",
     monthNoteMany: "{months}은 모름이 10% 이상이라 실제 비중보다 낮게 보일 수 있어요",
     buildingsTitle: "건물별",
-    buildingsHint: "건물마다 가장 많은 나라 셋",
+    buildingsHint: "건물마다 가장 많은 국가 셋",
     buildingBookings: "{n}건",
-    heatTitle: "건물별 나라 분포",
+    heatTitle: "건물별 국가 분포",
     heatHint: "건물마다 예약을 100%로 본 비중",
     heatHintFew: " · 예약 {n}건 미만 건물은 색 없이 건수도 표시",
     heatTotal: "전체",
@@ -15335,7 +15335,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     detailSub: "예약 {n}건 · 평균 숙박 {stay}박",
     detailSubNoStay: "예약 {n}건",
     detailBuildings: "예약한 건물",
-    detailBuildingsHint: "이 나라 예약이 어느 건물에 들어왔는지",
+    detailBuildingsHint: "이 국가 예약이 어느 건물에 들어왔는지",
     compareAllTitle: "전체 건물과 비교",
     compareAllHint: "비중 차이(%p)",
     colDiff: "차이",
@@ -15346,9 +15346,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     periodLastYear: "작년",
     periodThisMonth: "이번 달",
     periodLastMonth: "지난달",
-    footnote: "비중은 나라를 모르는 예약까지 넣어 100%로 계산해요.",
+    footnote: "비중은 국가를 모르는 예약까지 넣어 100%로 계산해요.",
     footnoteUsCa: "미국과 캐나다는 전화 국가번호(+1)가 같아 함께 묶었어요.",
-    empty: "예약이 들어오면 여기에 나라별로 보여요",
+    empty: "예약이 들어오면 여기에 국가별로 보여요",
     emptySub: "예약 채널을 연결하면 지난 예약까지 보여요",
     emptySubMobile: "대시보드 설정에서 예약 채널을 연결하면 지난 예약까지 보여요",
     emptyCta: "채널 연결하기",
@@ -15357,19 +15357,19 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     periodLast12Short: "최근 12개월",
     buildingAllShort: "건물 전체",
     channelAllShort: "채널 전체",
-    allUnknownTitle: "이 기간 예약은 모두 나라를 몰라요",
-    allUnknownBody: "모름 100%로 보여요. 나라는 여권 · 채널 · 전화번호 · 예약 언어로 채워져요.",
-    errorTitle: "나라 정보를 불러오지 못했어요",
+    allUnknownTitle: "이 기간 예약은 모두 국가를 몰라요",
+    allUnknownBody: "모름 100%로 보여요. 국가는 여권 · 채널 · 전화번호 · 예약 언어로 채워져요.",
+    errorTitle: "국가 정보를 불러오지 못했어요",
     errorBody: "잠시 뒤 다시 시도해 주세요.",
     retry: "다시 시도",
-    sheetCountries: "나라별",
+    sheetCountries: "국가별",
     sheetBuildings: "건물별",
     sheetMonths: "달별",
     colBuilding: "건물",
     colTotal: "합계",
     colUnknown: "모름",
     colMonth: "달",
-    fileName: "guest_countries",
+    fileName: "bookings_by_country",
 
   },
   opsOccupancy: {
@@ -28769,9 +28769,9 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       includeAllOn: "すべて含める",
     },
   },
-  /** 손님 나라(2026-12-17, 문서 59) — 함수 값 없음, `{x}` + replace. 나라 이름은 `Intl.DisplayNames` 로 만든다. */
+  /** 국가별 예약(2026-12-17, 문서 59) — 함수 값 없음, `{x}` + replace. 나라 이름은 `Intl.DisplayNames` 로 만든다. */
   opsCountries: {
-    title: "ゲストの国",
+    title: "国別予約",
     basisLabel: "基準",
     basisCheckin: "チェックイン日",
     basisBooking: "予約日",
@@ -28872,7 +28872,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
     colTotal: "合計",
     colUnknown: "不明",
     colMonth: "月",
-    fileName: "guest_countries",
+    fileName: "bookings_by_country",
 
   },
   opsOccupancy: {

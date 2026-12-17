@@ -573,7 +573,7 @@ unique (organization_id, source, source_reservation_id)
 `organization_id` 조건으로 읽는다. **새 칸을 더하면** 사용자 클라이언트가 읽어야 할 때 `grant select (새칸) on public.reservations to authenticated;`
 를 같은 마이그레이션에 넣는다(안 주면 그 칸을 고르는 사용자 조회가 permission denied). 칸 목록 · 경로: `docs/engineering/05-rls-permissions.md` → reservations.
 
-**손님 나라 (2026-12-17, `202701160101` — 운영 적용 전).** 판정은 `src/lib/guest-country.ts` 의 `guestCountryColumns(raw_payload)` 하나가 하고, 예약을
+**손님 나라 (2026-12-17, `202701160101` — 운영 적용 2026-12-17).** 판정은 `src/lib/guest-country.ts` 의 `guestCountryColumns(raw_payload)` 하나가 하고, 예약을
 저장하는 두 길(웹훅 · 정합/백필)이 같이 쓴다. `BEFORE INSERT/UPDATE` 트리거 `reservations_zz_guest_country` 가 지킨다 — 약한 근거 · 빈 값은 저장된 나라를
 못 바꾸고, 같은 근거의 새 값은 바꾼다. 방을 옮겨 줄이 새로 생기면 같은 Beds24 예약의 옛 줄에서 더 센 나라를 이어받는다. 같은 줄에 다른 Beds24 예약이
 덮여 쓰이면 옛 나라를 버린다(나라 칸을 쓴 수정인지는 `reservations_zy_guest_country_named` 가 표시). 두 칸만 바뀌면 `updated_at` 은 그대로다.

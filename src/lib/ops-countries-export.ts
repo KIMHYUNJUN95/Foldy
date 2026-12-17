@@ -89,7 +89,7 @@ export function buildCountriesSheets(data: OpsCountriesData, meta: AdminExportMe
       stay: stayText(row),
     })),
     sheetName: t.sheetCountries,
-    title: `${t.title} · ${t.sheetCountries} · ${basisText}`,
+    title: `${t.title} · ${basisText}`,
     totalLabel: meta.shared.exportTotalLabel,
     totals: { bookings: n(current.count), name: "", nights: n(current.nights), share: pct(total, total), stay: stayText(current) },
   };

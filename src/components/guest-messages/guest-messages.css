@@ -1776,6 +1776,7 @@ body:has(.gm-cand-mbar) .toast-dock { bottom: calc(max(var(--tabbar-h, 0px), var
 /* 토스트 한국어가 한 글자만 다음 줄로 떨어지지 않게 — 낱말 단위로 끊는다. */
 body:has(.gm-cand-m) .toast-dock [role="status"],
 .gm-cand [role="status"] { word-break: keep-all; overflow-wrap: anywhere; }
+.gm-cand-state:lang(ko), .gm-cand__intro:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; } /* 모바일에는 .gm-cand 가 없다 */
 .gm-cand-inlinefoot { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px; box-shadow: inset 0 0.5px 0 var(--gm-sep); }
 .gm-cand-inlinefoot > .gm-btn--primary { margin-left: auto; }
 .gm-cand-inlinefoot .gm-btn { min-height: 44px; }

@@ -23,7 +23,7 @@ import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { resumePastImport } from "@/lib/ai/past-import-server";
 import { loadKbOrgContext, loadKbSecrets } from "@/lib/ai/kb-server";
 import { aiImportBlock, loadAiConsents, readOrgAiSwitch } from "@/lib/ai/org-settings-server";
-import { bothConsentsSigned } from "@/lib/ai/setup-model";
+import { consentAllows, type ConsentStates } from "@/lib/ai/setup-model";
 import { replaceSecretValues, type KbSecretValues } from "@/lib/ai/kb-model";
 import {
   BEDS24_TEXT_FIELDS,
@@ -603,15 +603,27 @@ export async function runKbImport(deps: KbImportDeps, input: KbImportInput): Pro
 }
 
 /**
- * 지금 가져오면 안 되는 이유. 매일 실행은 켜기 문(`readOrgAiSwitch`)과 지금 판의 동의 둘 다.
- * 사람이 누른 실행은 켜진 회사면 예전처럼 통과하고, 꺼진 회사는 세팅 중이고 동의했을 때만 통과(`aiImportBlock`, 51a §12-3).
+ * 지금 가져오면 안 되는 이유. 매일 실행은 켜기 문(`readOrgAiSwitch`)과 지금 판의 해외 처리 동의.
+ * 사람이 누른 실행은 켜진 회사면 해외 처리 동의를 거두지만 않았으면 통과하고(기록 없이 쓰던 회사 포함),
+ * 꺼진 회사는 세팅 중이고 동의했을 때만 통과(`aiImportBlock`, 51a §12-3 · §12-4).
  */
 async function importBlock(service: Service, input: KbImportInput): Promise<"ai_disabled" | "consent_required" | "failed" | null> {
+  if (input.trigger === "manual") return aiImportBlock(service, input.organizationId, "beds24");
   const orgSwitch = await readOrgAiSwitch(service, input.organizationId);
   if (orgSwitch === "unknown") return "failed";
-  if (input.trigger === "manual") return orgSwitch === "on" ? null : aiImportBlock(service, input.organizationId);
   if (orgSwitch !== "on") return "ai_disabled";
-  return bothConsentsSigned(await loadAiConsents(service, input.organizationId)) ? null : "consent_required";
+  const { overseas_processing } = await loadAiConsents(service, input.organizationId);
+  return consentAllows(overseas_processing, consentNeed(input.trigger)) ? null : "consent_required";
+}
+
+/** 매일 자동은 지금 판 서명이, 사람이 누른 실행은 거두지 않은 것이 조건 — 해외 처리 · 지난 답장에 같은 기준(51a §12-4). */
+function consentNeed(trigger: KbImportTrigger): Parameters<typeof consentAllows>[1] {
+  return trigger === "daily" ? "signed" : "not_withdrawn";
+}
+
+/** 지난 직원 답장 부분만의 문 — 안 되면 그 부분만 건너뛰고 Beds24 글은 그대로 가져온다. */
+function pastAllowed(states: ConsentStates, trigger: KbImportTrigger): boolean {
+  return consentAllows(states.past_conversation_use, consentNeed(trigger));
 }
 
 /**
@@ -719,7 +731,8 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
       counts.failed += 1;
     }
 
-    const pastRaw = await loadPastReplies(service, organizationId, now);
+    const readPast = pastAllowed(await loadAiConsents(service, organizationId), input.trigger);
+    const pastRaw = readPast ? await loadPastReplies(service, organizationId, now) : [];
     await heartbeat();
 
     // 저장 전 가리기 — Vault 값은 DB 안에서 한 번에. 실패하면 아무것도 저장하지 않는다(대체 가리기 금지).
@@ -877,7 +890,9 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
     const stoppedBeforePast = await stopIfBlocked();
     if (stoppedBeforePast) return stoppedBeforePast;
     // ── 지난 직원 답장: 비슷한 답 하나로 · 이미 있는 후보는 건너뜀 ──
-    const groups = groupSimilarReplies(maskedPast);
+    // 읽는 사이 지난 대화 동의를 거뒀으면 여기서 버린다. 이 뒤의 겹침은 DB 트리거가 막는다(저장한 줄이 없으면 건너뜀으로 센다).
+    const keepPast = maskedPast.length > 0 && pastAllowed(await loadAiConsents(service, organizationId), input.trigger);
+    const groups = groupSimilarReplies(keepPast ? maskedPast : []);
     let pastCapped = 0;
     for (const group of groups) {
       const sourceRef = pastSourceRef(group);
@@ -979,8 +994,8 @@ export async function runDueKbImports(
         out.push({ organizationId: row.organization_id, result: "date_mismatch" });
         continue;
       }
-      // 매일 자동으로 읽는 것은 지금 판의 동의 둘 다 있을 때만(§12). SQL 은 동의가 있는지만 보고 글 판은 여기서 — 읽기 실패는 아래 catch.
-      if (!bothConsentsSigned(await loadAiConsents(deps.service, row.organization_id))) {
+      // 매일 자동으로 읽는 것은 지금 판의 해외 처리 동의가 있을 때만(§12-4). SQL 은 동의가 있는지만 보고 글 판은 여기서 — 읽기 실패는 아래 catch.
+      if (!consentAllows((await loadAiConsents(deps.service, row.organization_id)).overseas_processing, "signed")) {
         await skip("consent_required");
         out.push({ organizationId: row.organization_id, result: "consent_required" });
         continue;

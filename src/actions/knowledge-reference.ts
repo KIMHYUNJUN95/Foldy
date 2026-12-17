@@ -48,6 +48,7 @@ import { checkUrl } from "@/lib/ai/safe-fetch";
 import { contentHash } from "@/lib/ai/kb-import-model";
 import { maskForModel } from "@/lib/ai/mask";
 import { embedTexts } from "@/lib/ai/providers/embeddings";
+import { overseasBlock } from "@/lib/ai/org-settings-server";
 import { toVectorLiteral } from "@/lib/guest-messages/ai-assist-model";
 import { activeEmbedModel } from "@/lib/guest-messages/ai-config";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -84,6 +85,12 @@ function logFailure(where: string, error: unknown) {
 
 type ScopeInput = { scope?: unknown; buildingId?: unknown; roomId?: unknown };
 type Target = { scope: "org" | "building" | "room"; buildingId: string | null; roomId: string | null };
+
+/** 자료를 해외 AI로 보내는 동작의 문 — 해외 처리 동의를 거둔 회사는 이유를 돌려준다(51a §12-4). 지우기 · 신고 닫기에는 쓰지 않는다. */
+async function overseasRefusal(service: Service, organizationId: string): Promise<ReferenceFailure | null> {
+  const blocked = await overseasBlock(service, organizationId);
+  return blocked ? fail(blocked) : null;
+}
 
 /** 범위 대상 확인 — 건물 · 방이 이 회사 것인지 · 방 자료는 그 방의 건물도 같이 저장. */
 async function resolveTarget(service: Service, organizationId: string, input: ScopeInput): Promise<Target | null> {
@@ -132,11 +139,12 @@ export async function listReferenceSources(): Promise<ReferenceListResult> {
   if (!auth.ok) return auth;
   try {
     const service = getSupabaseServiceClient();
-    const [rows, reports, usage, settings] = await Promise.all([
+    const [rows, reports, usage, settings, consent] = await Promise.all([
       service.from("knowledge_sources").select(SOURCE_COLUMNS).eq("organization_id", auth.organizationId).order("created_at", { ascending: false }).range(0, 999),
       service.from("knowledge_mask_reports").select("source_id").eq("organization_id", auth.organizationId).eq("status", "open").range(0, 9999),
       loadReferenceUsage(service, auth.organizationId),
       loadReferenceSettings(service, auth.organizationId),
+      overseasBlock(service, auth.organizationId),
     ]);
     if (rows.error) throw new Error(`sources read: ${rows.error.code ?? "unknown"}`);
     if (reports.error) throw new Error(`reports read: ${reports.error.code ?? "unknown"}`);
@@ -150,6 +158,7 @@ export async function listReferenceSources(): Promise<ReferenceListResult> {
       limits: settings.limits,
       canManage: canDoKbAction("referenceAdd", auth.capabilities, auth.supportView),
       canReport: canDoKbAction("referenceMaskReport", auth.capabilities, auth.supportView),
+      consentWithdrawn: consent === "consent_required",
     };
   } catch (error) {
     logFailure("list", error);
@@ -172,6 +181,8 @@ export async function createReferenceUploadUrl(input: CreateReferenceUploadInput
   if (!bytes || !title) return invalid;
   try {
     const service = getSupabaseServiceClient();
+    const blocked = await overseasRefusal(service, auth.organizationId);
+    if (blocked) return blocked;
     const target = await resolveTarget(service, auth.organizationId, input);
     if (!target) return invalid;
     const [usage, settings] = await Promise.all([loadReferenceUsage(service, auth.organizationId), loadReferenceSettings(service, auth.organizationId)]);
@@ -238,6 +249,10 @@ export async function finalizeReferenceUpload(sourceId: unknown): Promise<Refere
       await service.from("knowledge_sources").delete().eq("organization_id", auth.organizationId).eq("id", sourceId);
       return fail(error);
     };
+    // 올리는 사이 해외 처리 동의를 거뒀으면 읽지 않는다 — 올라온 파일 · 자료 줄도 지운다(고아 파일 없음).
+    const consent = await overseasBlock(service, auth.organizationId);
+    if (consent === "consent_required") return reject(consent);
+    if (consent) return failed;
     if (limitError) return reject(limitError);
     if (size !== Number(source.bytes)) {
       const { error } = await service.from("knowledge_sources").update({ bytes: size }).eq("organization_id", auth.organizationId).eq("id", sourceId);
@@ -276,6 +291,8 @@ export async function addReferenceLink(input: AddReferenceLinkInput): Promise<Re
   if (!title) return invalid;
   try {
     const service = getSupabaseServiceClient();
+    const blocked = await overseasRefusal(service, auth.organizationId);
+    if (blocked) return blocked;
     const target = await resolveTarget(service, auth.organizationId, input);
     if (!target) return invalid;
     const [usage, settings] = await Promise.all([loadReferenceUsage(service, auth.organizationId), loadReferenceSettings(service, auth.organizationId)]);
@@ -320,6 +337,8 @@ export async function refreshReferenceNow(sourceId: unknown): Promise<ReferenceS
   if (!isUuid(sourceId)) return invalid;
   try {
     const service = getSupabaseServiceClient();
+    const blocked = await overseasRefusal(service, auth.organizationId);
+    if (blocked) return blocked;
     const source = await loadSource(service, auth.organizationId, sourceId);
     if (!source) return notFound;
     if (source.last_tried_at && Date.now() - Date.parse(source.last_tried_at) < 120_000) return fail("busy");
@@ -448,6 +467,8 @@ export async function resolveReferenceMaskReport(input: ResolveReferenceMaskInpu
     if (row.status !== "open") return fail("busy");
     if (body !== null) {
       if (!row.chunk_id) return invalid;
+      const blocked = await overseasRefusal(service, auth.organizationId);
+      if (blocked) return blocked;
       const masked = await maskReferenceTexts(service, auth.organizationId, [body]);
       if (!masked) return failed;
       const vectors = await embedTexts([maskForModel(masked[0], { source: "org" })], "document");

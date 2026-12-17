@@ -5,7 +5,7 @@
  *
  * - 조직 id 는 언제나 세션에서. 권한은 `AI_SETUP_ACTION_CAPABILITY` 한 표(보기 · 답장 · 관리, 지원 보기는 읽기만),
  *   거부는 redirect 없이 `forbidden`.
- * - 쓰기는 service_role + 조직 조건. 멈추기 · 다시 켜기만 세션 클라이언트로 — DB 함수가 권한을 한 번 더 본다.
+ * - 쓰기는 service_role + 조직 조건. 멈추기 · 다시 켜기 · 동의 거두기만 세션 클라이언트로 — DB 함수가 권한을 한 번 더 본다.
  * - 손님 글 · 답 글은 로그에 남기지 않는다.
  */
 
@@ -31,6 +31,7 @@ import {
   finishBlocker,
   normalizeSetupProfile,
   resolvePastRange,
+  setupConsentsOk,
   stepBlocker,
   textMapOf,
   type AiSetupAction,
@@ -91,7 +92,7 @@ async function guarded<T>(action: AiSetupAction, where: string, run: (auth: Auth
   }
 }
 
-type LogAction = "consent_sign" | "profile_save" | "setup_finish" | "pause" | "resume" | "past_import_start" | "past_import_cancel";
+type LogAction = "consent_sign" | "consent_revoke" | "profile_save" | "setup_finish" | "pause" | "resume" | "past_import_start" | "past_import_cancel";
 async function log(auth: Auth, action: LogAction, targetLabel: string | null = null, targetId: string = auth.organizationId) {
   await logActivityAfterResponse({
     organizationId: auth.organizationId,
@@ -147,12 +148,12 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
   must(approved, "items count");
   const has = (result: { data: unknown[] | null; error: { code?: string } | null }, what: string) => (must(result, what).data ?? []).length > 0;
 
-  const signerIds = [...new Set(AI_SETUP_CONSENT_KINDS.flatMap((kind) => consents[kind].signedBy ?? []))];
+  const signerIds = [...new Set(AI_SETUP_CONSENT_KINDS.flatMap((kind) => [consents[kind].signedBy, consents[kind].revokedBy].filter((id) => id !== null)))];
   const signers = signerIds.length > 0 ? must(await service.from("profiles").select("id, name").in("id", signerIds), "signers read").data ?? [] : [];
   const nameOf = new Map(signers.map((signer) => [signer.id, signer.name]));
   const consentView = (kind: AiSetupConsentKind) => {
-    const { signed, outdated, signedAt, signedBy } = consents[kind];
-    return { signed, outdated, signedAt, signedByName: (signedBy && nameOf.get(signedBy)) || null };
+    const { signed, outdated, signedAt, signedBy, withdrawn, revokedAt, revokedBy } = consents[kind];
+    return { signed, outdated, signedAt, signedByName: (signedBy && nameOf.get(signedBy)) || null, withdrawn, revokedAt, revokedByName: (revokedBy && nameOf.get(revokedBy)) || null };
   };
   const oldest = conversations.data?.[0] ?? null;
   const completedAt = row?.setup_completed_at ?? null;
@@ -197,7 +198,7 @@ const stateResult = async (auth: Auth): Promise<AiSetupStateResult> => ({ ok: tr
 
 async function stepFacts(auth: Auth) {
   const [row, consents] = await Promise.all([readSettings(auth.service, auth.organizationId), loadAiConsents(auth.service, auth.organizationId)]);
-  return { row, facts: { current: row?.setup_step ?? 0, consentsOk: bothConsentsSigned(consents), profileSaved: Boolean(row?.profile_saved_at) } };
+  return { row, facts: { current: row?.setup_step ?? 0, consentsOk: setupConsentsOk(consents, Boolean(row?.setup_completed_at)), profileSaved: Boolean(row?.profile_saved_at) } };
 }
 
 export async function getAiSetupState(): Promise<AiSetupStateResult> {
@@ -221,6 +222,27 @@ export async function signAiConsents(kinds: AiSetupConsentKind[]): Promise<AiSet
       if (error || !data) throw new Error(`consent insert: ${error?.code ?? "unknown"}`);
       await log(auth, "consent_sign", AI_CONSENT_VERSIONS[kind], data.id);
     }
+    return stateResult(auth);
+  });
+}
+
+/**
+ * 동의 거두기(어드민만) — DB 함수 하나가 한 트랜잭션으로: 거둔 때 · 사람을 남기고, 해외 처리면 회사 AI 를 멈추고,
+ * 지난 대화면 거기서 만든 자료 · 승인 전 후보를 지우고 도는 가져오기를 닫는다(51a §12-4). 두 번 눌러도 같다.
+ */
+export async function revokeAiConsent(kind: AiSetupConsentKind): Promise<AiSetupStateResult> {
+  return guarded("manage", "consent revoke", async (auth) => {
+    if (!AI_SETUP_CONSENT_KINDS.includes(kind)) return fail("invalid");
+    const client = await getSessionSupabaseClient(auth.session);
+    const revoke = () => client.rpc("ai_consent_revoke", { p_organization_id: auth.organizationId, p_kind: kind });
+    let { data, error } = await revoke();
+    // 같은 순간의 「승인 되돌리기」와 서로 기다리다 DB 가 끊은 경우 — 통째로 취소된 뒤라 한 번 더 하면 된다.
+    if (error?.code === "40P01") ({ data, error } = await revoke());
+    if (error) {
+      if (error.code === "42501") return fail("forbidden");
+      throw new Error(`consent revoke rpc: ${error.code ?? "unknown"}`);
+    }
+    if (data?.[0]?.changed) await log(auth, "consent_revoke", AI_CONSENT_VERSIONS[kind]);
     return stateResult(auth);
   });
 }
@@ -269,22 +291,34 @@ export async function setAiSetupStep(step: AiSetupStep, outcome: "saved" | "skip
   });
 }
 
+/** 동의가 없어 켜지 못함 — 다른 어드민이 방금 거둔 경우라 화면의 옛 상태를 새 상태로 같이 바꿔 준다. */
+async function consentFailure(auth: Auth): Promise<AiSetupFailure> {
+  const current = await stateResult(auth);
+  return current.ok ? { ...fail("consent_required"), state: current.state } : fail("consent_required");
+}
+
 /** 세팅 끝내기 — 회사 AI 를 켠다(초안 모드). 자동 답장 정책은 건드리지 않는다. */
 export async function finishAiSetup(): Promise<AiSetupStateResult> {
   return guarded("manage", "finish", async (auth) => {
-    const { row, facts } = await stepFacts(auth);
+    const { facts } = await stepFacts(auth);
     const blocked = finishBlocker(facts);
+    if (blocked === "consent_required") return consentFailure(auth);
     if (blocked) return fail(blocked);
-    const { service, organizationId } = auth;
-    // 켜기와 끝낸 시각은 한 번에 — 하나만 저장된 상태가 생기지 않게. 다시 끝내도 처음 시각을 지킨다.
-    const completedAt = row?.setup_completed_at ?? new Date().toISOString();
-    must(await service.from("ai_org_settings").update({ enabled: true, setup_step: 6, setup_completed_at: completedAt }).eq("organization_id", organizationId), "finish");
-    if (!row?.enabled || !row.setup_completed_at) await log(auth, "setup_finish");
+    // 동의 확인과 켜기를 DB 함수 하나가 한 트랜잭션 · 동의 거두기와 같은 잠금으로 한다 — 검사와 켜기 사이에 거둔 동의로 켜지지 않게.
+    const client = await getSessionSupabaseClient(auth.session);
+    const { data: changed, error } = await client.rpc("ai_setup_finish", { p_organization_id: auth.organizationId });
+    if (error) {
+      if (error.code === "42501") return fail("forbidden");
+      if (error.code === "22023") return fail("invalid");
+      if (error.code === "55000") return consentFailure(auth);
+      throw new Error(`finish rpc: ${error.code ?? "unknown"}`);
+    }
+    if (changed) await log(auth, "setup_finish");
     return stateResult(auth);
   });
 }
 
-/** 회사 전체 멈추기(답장 권한) · 다시 켜기(어드민). */
+/** 회사 전체 멈추기(답장 권한) · 다시 켜기(어드민). 해외 처리 동의를 거둔 회사의 다시 켜기는 DB 가 거부한다(다시 동의 먼저). */
 export async function setAiPaused(paused: boolean): Promise<AiSetupStateResult> {
   return guarded(paused === false ? "resume" : "pause", "pause", async (auth) => {
     if (typeof paused !== "boolean") return fail("invalid");
@@ -293,6 +327,7 @@ export async function setAiPaused(paused: boolean): Promise<AiSetupStateResult> 
     const { error } = await client.rpc("ai_org_set_paused", { p_organization_id: auth.organizationId, p_paused: paused });
     if (error) {
       if (error.code === "42501") return fail("forbidden");
+      if (error.code === "55000") return consentFailure(auth);
       throw new Error(`pause rpc: ${error.code ?? "unknown"}`);
     }
     if (Boolean(before?.paused_at) !== paused) await log(auth, paused ? "pause" : "resume");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   approveKnowledgeCandidates,
@@ -66,6 +66,7 @@ export function KbConsole({
   timeZone,
   initialReferenceId = null,
   initialView = null,
+  headEnd = null,
 }: {
   copy: KbCopy;
   topicNames: Readonly<Record<string, string>>;
@@ -80,6 +81,8 @@ export function KbConsole({
   initialReferenceId?: string | null;
   /** 세팅 마법사의 「승인 대기 보기」에서 왔을 때 여는 보기. */
   initialView?: "queue" | "import" | null;
+  /** 요약 줄 오른쪽 끝 — 회사 AI 켜짐 · 멈추기. */
+  headEnd?: ReactNode;
 }) {
   const [grid, setGrid] = useState<KbGrid | null>(initialGrid);
   const [candidates, setCandidates] = useState<KbCandidate[]>(initialCandidates);
@@ -179,7 +182,7 @@ export function KbConsole({
       showToast(copy.undoDone);
     } else {
       const key = kbUndoFailKey(res);
-      showError(key === "expired" || key === "edited" || key === "used" ? copy.undoBlocked[key] : key === "gone" ? copy.undoGone : copy.undoFailed);
+      showError(key === "gone" ? copy.undoGone : key === "failed" ? copy.undoFailed : copy.undoBlocked[key]);
     }
     void refreshQuietly();
     router.refresh();
@@ -326,7 +329,7 @@ export function KbConsole({
 
   return (
     <div className="kb">
-      {grid ? <KbHead grid={grid} copy={copy} note={readOnlyNote} /> : null}
+      {grid ? <KbHead grid={grid} copy={copy} note={readOnlyNote} end={headEnd} /> : null}
 
       <div className="kb-views" role="group" aria-label={copy.viewsAria}>
         <button type="button" className="kb-view" aria-pressed={view === "table"} onClick={() => switchView("table")}>
@@ -480,7 +483,7 @@ export function KbConsole({
   );
 }
 
-function KbHead({ grid, copy, note }: { grid: KbGrid; copy: KbCopy; note: string | null }) {
+function KbHead({ grid, copy, note, end }: { grid: KbGrid; copy: KbCopy; note: string | null; end: ReactNode }) {
   const coverage = kbCoverage(grid);
   return (
     <div className="kb-head">
@@ -493,6 +496,7 @@ function KbHead({ grid, copy, note }: { grid: KbGrid; copy: KbCopy; note: string
       <span className="kb-head__stat">{copy.statsTopics.replace("{n}", String(grid.topics.length))}</span>
       <span className="kb-head__stat">{copy.statsBuildings.replace("{n}", String(grid.buildings.length))}</span>
       {note ? <span className="kb-head__note">{note}</span> : null}
+      {end}
     </div>
   );
 }

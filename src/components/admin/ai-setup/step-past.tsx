@@ -7,7 +7,7 @@ import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range
 import { haptic } from "@/lib/haptics";
 import type { AiPastEstimate, AiPastImport } from "@/lib/ai/setup-types";
 import { LinkButton, Note, Progress, Segmented, StepFrame, setupError, type AiSetupStepContext } from "./ai-setup-parts";
-import { consentsValid, formatUsd, pastOutcome, pastStartBlocked, pastWhyKey, pollBroken, pollFails, rangeReady, rangeTooLong, showsFourWeekNote, storePolls } from "./ai-setup-view";
+import { formatUsd, pastBlock, pastOutcome, pastStartBlocked, pastWhyKey, pollBroken, pollFails, rangeReady, rangeTooLong, showsFourWeekNote, storePolls } from "./ai-setup-view";
 
 const POLL_MS = 4000;
 
@@ -29,7 +29,10 @@ type BackfillStatus = Extract<Awaited<ReturnType<typeof getGuestMessageBackfillS
 export function StepPast({ ctx, rangeLabels, today }: { ctx: AiSetupStepContext; rangeLabels: AiSetupRangeLabels; today: string }) {
   const { state } = ctx;
   // 동의가 없거나 회사가 AI 를 멈춰 두면 서버가 시작을 막는다 — 누르기 전에 알려 준다. 이미 멈춘 가져오기의 결과는 그대로 보여 준다.
-  const block = !consentsValid(state) ? <NeedConsent ctx={ctx} /> : state.paused ? <Paused ctx={ctx} /> : null;
+  const reason = pastBlock(state);
+  // 동의를 거뒀으면 지난 결과도 이미 지워졌다 — 안내만 남긴다(51a §12-4).
+  if (reason === "withdrawn") return <Frame ctx={ctx}><NeedConsent ctx={ctx} withdrawn /></Frame>;
+  const block = reason === "paused" ? <Paused ctx={ctx} /> : reason ? <NeedConsent ctx={ctx} /> : null;
   if (state.hasStoredConversations) return <PastImport ctx={ctx} rangeLabels={rangeLabels} today={today} block={block} />;
   return block ? <Frame ctx={ctx}>{block}<FourWeeks ctx={ctx} /></Frame> : <StoreFirst ctx={ctx} />;
 }
@@ -62,13 +65,17 @@ function Frame({
   );
 }
 
-function NeedConsent({ ctx }: { ctx: AiSetupStepContext }) {
+/** 동의는 어드민만 한다 — 다른 사람에게는 버튼 대신 누구에게 말할지. */
+function NeedConsent({ ctx, withdrawn = false }: { ctx: AiSetupStepContext; withdrawn?: boolean }) {
   const c = ctx.copy.past;
   return (
-    <Note title={c.needConsent}>
-      <button type="button" className="gm-btn" onClick={() => ctx.go(1)}>
-        {c.goConsent}
-      </button>
+    <Note title={withdrawn ? c.withdrawnTitle : c.needConsent}>
+      {ctx.readOnly ? <p>{c.askAdmin}</p> : withdrawn ? <p>{ctx.state.enabled && !ctx.state.paused ? c.withdrawnBodyOn : c.withdrawnBody}</p> : null}
+      {ctx.readOnly ? null : (
+        <button type="button" className="gm-btn" onClick={() => ctx.go(1)}>
+          {withdrawn ? ctx.copy.consent.again : c.goConsent}
+        </button>
+      )}
     </Note>
   );
 }
@@ -302,7 +309,7 @@ function PastImport({
   const shown = estimate && estimate.key === rangeKey ? estimate : null;
   const e = shown?.value ?? null;
   const n = String(job?.candidates ?? 0);
-  const why = job ? pastWhyKey(job) : null;
+  const why = job ? pastWhyKey(job, [null, "paused"].includes(pastBlock(ctx.state))) : null;
   const outcomeTitle = { done: c.doneTitle, cap: c.capTitle, cancelled: c.cancelledTitle, failed: c.failedTitle, none: "", running: "" }[outcome];
 
   return (

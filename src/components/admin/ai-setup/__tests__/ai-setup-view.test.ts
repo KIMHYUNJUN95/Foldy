@@ -18,6 +18,7 @@ import {
   draftIsStale,
   draftKey,
   draftUntil,
+  enabledHintKey,
   filledTopics,
   finishBlock,
   firstAnswerId,
@@ -46,9 +47,13 @@ import {
   emptySteps,
   storePolls,
   orgColumn,
+  consentsValid,
+  managesConsent,
+  pastBlock,
+  showsPause,
 } from "../ai-setup-view";
 
-const consent = (signed: boolean, outdated = false) => ({ signed, signedAt: null, signedByName: null, outdated });
+const consent = (signed: boolean, outdated = false, withdrawn = false) => ({ signed, signedAt: null, signedByName: null, outdated, withdrawn, revokedAt: null, revokedByName: null });
 const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
   enabled: false,
   paused: false,
@@ -72,6 +77,9 @@ const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
 });
 const unsigned = { overseas_processing: consent(true), past_conversation_use: consent(false) };
 const outdated = { overseas_processing: consent(true, true), past_conversation_use: consent(true) };
+const overseasMissing = { overseas_processing: consent(false), past_conversation_use: consent(true) };
+const overseasWithdrawn = { overseas_processing: consent(false, false, true), past_conversation_use: consent(true) };
+const pastWithdrawn = { overseas_processing: consent(true), past_conversation_use: consent(false, false, true) };
 
 // DecisionReason 이 늘면 여기서 tsc 가 막는다 → 세 언어 문장도 같이 넣게.
 const REASONS: Record<DecisionReason, true> = {
@@ -146,7 +154,7 @@ describe("단계", () => {
     expect(initialScreen(state({ setupStep: 2 }), null, false)).toEqual({ kind: "resume" });
     expect(initialScreen(state({ setupStep: 2 }), 1, false)).toEqual({ kind: "step", step: 1 });
     expect(initialScreen(state({ setupStep: 2 }), 6, false)).toEqual({ kind: "resume" });
-    expect(initialScreen(state({ setupStep: 6, setupCompletedAt: "x", consents: unsigned }), null, false)).toEqual({ kind: "step", step: 1 });
+    expect(initialScreen(state({ setupStep: 6, setupCompletedAt: "x", consents: overseasMissing }), null, false)).toEqual({ kind: "step", step: 1 });
   });
 });
 
@@ -156,8 +164,48 @@ describe("띠", () => {
     expect(bandKind(state())).toBe("off");
     expect(bandKind(state({ setupStep: 2 }))).toBe("resume");
     expect(bandKind(state({ enabled: true }))).toBeNull();
-    expect(bandKind(state({ enabled: true, consents: unsigned }))).toBe("consent");
+    expect(bandKind(state({ enabled: true, consents: overseasMissing }))).toBe("consent");
     expect(bandKind(state({ enabled: true, consents: outdated }))).toBe("consent");
+  });
+});
+
+describe("동의 거두기(51a §12-4)", () => {
+  const done = { enabled: true, setupStep: 6, setupCompletedAt: "x" };
+  it("지난 대화 동의만 없거나 거뒀으면 띠가 없다(결정 7)", () => {
+    expect(bandKind(state({ ...done, consents: unsigned }))).toBeNull();
+    expect(bandKind(state({ ...done, consents: pastWithdrawn }))).toBeNull();
+  });
+  it("해외 처리 동의를 거둬 멈춘 회사 — 다시 동의하면 그냥 멈춤", () => {
+    expect(bandKind(state({ ...done, paused: true, consents: overseasWithdrawn }))).toBe("withdrawn");
+    expect(bandKind(state({ ...done, paused: true }))).toBe("paused");
+    expect(bandKind(state({ ...done, paused: true, consents: pastWithdrawn }))).toBe("paused");
+  });
+  it("켜 둔 회사만 멈추기가 보인다 — 동의 기록이 없는 회사도", () => {
+    expect(showsPause(state(done))).toBe(true);
+    expect(showsPause(state({ enabled: true, consents: overseasMissing }))).toBe(true);
+    expect(showsPause(state({ ...done, paused: true }))).toBe(false);
+    expect(showsPause(state({ setupStep: 3 }))).toBe(false);
+    expect(showsPause(null)).toBe(false);
+  });
+  it("세팅을 마친 회사는 해외 처리 동의만, 처음 세팅은 둘 다", () => {
+    expect(consentsValid(state({ ...done, consents: pastWithdrawn }))).toBe(true);
+    expect(consentsValid(state({ ...done, consents: overseasWithdrawn }))).toBe(false);
+    expect(consentsValid(state({ enabled: true, setupStep: 3, consents: pastWithdrawn }))).toBe(false);
+    expect(initialScreen(state({ ...done, consents: pastWithdrawn }), null, false)).toEqual({ kind: "step", step: 6 });
+  });
+  it("동의 화면 — 이미 쓰는 회사는 관리 화면, 처음 세팅은 서명 화면", () => {
+    expect(managesConsent(state(done))).toBe(true);
+    expect(managesConsent(state({ enabled: true }))).toBe(false);
+    expect(managesConsent(state({ setupStep: 4 }))).toBe(false);
+  });
+  it("지난 대화 가져오기 자리 — 지난 대화 동의 → 해외 처리 동의 → 멈춤 순서로 하나만", () => {
+    expect(pastBlock(state(done))).toBeNull();
+    expect(pastBlock(state({ ...done, consents: pastWithdrawn }))).toBe("withdrawn");
+    expect(pastBlock(state({ ...done, paused: true, consents: pastWithdrawn }))).toBe("withdrawn");
+    expect(pastBlock(state({ ...done, consents: unsigned }))).toBe("unsigned");
+    expect(pastBlock(state({ ...done, paused: true, consents: overseasWithdrawn }))).toBe("overseas");
+    expect(pastBlock(state({ ...done, paused: true }))).toBe("paused");
+    expect(pastBlock(state({ ...done, consents: overseasMissing }))).toBe("overseas");
   });
 });
 
@@ -225,6 +273,10 @@ describe("값", () => {
     expect(pastWhyKey({ status: "failed", errorCode: "new_code" })).toBe("whyFailed");
     expect(pastWhyKey({ status: "failed", errorCode: null })).toBe("whyFailed");
     expect(pastWhyKey({ status: "done", errorCode: null })).toBeNull();
+    // 다시 동의한 뒤에는 「1단계에서 동의한 뒤」라고 시키지 않는다 — 다른 이유는 그대로.
+    expect(pastWhyKey({ status: "cancelled", errorCode: "consent_required" }, true)).toBe("whyConsentBefore");
+    expect(pastWhyKey({ status: "cancelled", errorCode: "consent_required" }, false)).toBe("whyConsent_required");
+    expect(pastWhyKey({ status: "failed", errorCode: "stale" }, true)).toBe("whyStale");
     expect(draftUntil("2026-12-16", 4)).toBe("2027-01-13");
   });
 });
@@ -320,8 +372,8 @@ describe("작은 판정", () => {
 describe("마지막 고치기 — 멈춤 · 한도 · 충돌 · 개수", () => {
   it("멈춘 회사의 띠는 동의가 빠졌어도 멈춤을 먼저 말한다", () => {
     expect(bandKind(state({ enabled: true, paused: true, setupStep: 6 }))).toBe("paused");
-    expect(bandKind(state({ enabled: true, paused: true, setupStep: 6, consents: unsigned }))).toBe("paused");
-    expect(bandKind(state({ enabled: true, setupStep: 6, consents: unsigned }))).toBe("consent");
+    expect(bandKind(state({ enabled: true, paused: true, setupStep: 6, consents: overseasMissing }))).toBe("paused");
+    expect(bandKind(state({ enabled: true, setupStep: 6, consents: overseasMissing }))).toBe("consent");
     expect(bandKind(state({ paused: true, setupStep: 3 }))).toBe("resume");
   });
   it("직접 고른 기간의 한도가 서버 판정과 하루도 어긋나지 않는다", () => {
@@ -396,5 +448,16 @@ describe("mergeProfileForm — 다른 어드민이 먼저 저장한 2단계", ()
   it("적은 것이 있으면 적던 글과 옛 기준을 그대로 둔다", () => {
     const form = { draft: { ...before.profile, guestDisplayName: "Mine" }, base };
     expect(mergeProfileForm(form, after)).toBe(form);
+  });
+});
+
+describe("이미 켠 회사의 6단계 안내", () => {
+  const on = { enabled: true, setupCompletedAt: "x" };
+  const gone = { overseas_processing: consent(false, false, true), past_conversation_use: consent(true) };
+  it("동의가 빠져 시험 채팅이 막혔으면 써 볼 수 있다고 말하지 않는다", () => {
+    expect(enabledHintKey(state({ ...on, paused: true, consents: gone }))).toBe("pausedOnly");
+    expect(enabledHintKey(state({ ...on, paused: false, consents: gone }))).toBe("alreadyOnOnly");
+    expect(enabledHintKey(state({ ...on, paused: true }))).toBe("pausedOn");
+    expect(enabledHintKey(state({ ...on, paused: false }))).toBe("alreadyOn");
   });
 });

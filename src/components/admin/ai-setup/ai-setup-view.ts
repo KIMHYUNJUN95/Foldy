@@ -1,5 +1,5 @@
 import type { AiAction, DecisionReason } from "@/lib/ai/decide";
-import { AI_SETUP_SKIPPABLE_STEPS, AI_SETUP_TOPIC_KEYS, type AiPastRange, type AiSetupProfile, type AiSetupState, type AiSetupStep } from "@/lib/ai/setup-types";
+import { AI_SETUP_SKIPPABLE_STEPS, AI_SETUP_TOPIC_KEYS, type AiPastRange, type AiSetupConsentKind, type AiSetupProfile, type AiSetupState, type AiSetupStep } from "@/lib/ai/setup-types";
 import type { KbGrid, KbItemSummary } from "@/lib/ai/kb-types";
 import type { ReferenceStatus } from "@/lib/ai/reference-model";
 import type { Dictionary, Locale } from "@/lib/i18n";
@@ -16,9 +16,33 @@ export function isSkippable(step: AiSetupStep): boolean {
   return AI_SETUP_SKIPPABLE_STEPS.includes(step);
 }
 
-/** 두 동의가 모두 지금 판 글에 유효한가. */
-export function consentsValid(state: Pick<AiSetupState, "consents">): boolean {
-  return Object.values(state.consents).every((c) => c.signed && !c.outdated);
+/** 이 동의가 지금 판 글에 유효한가. */
+export function consentValid(state: Pick<AiSetupState, "consents">, kind: AiSetupConsentKind): boolean {
+  const consent = state.consents[kind];
+  return consent.signed && !consent.outdated;
+}
+
+/**
+ * 세팅에 필요한 동의가 다 있나 — 처음 세팅은 둘 다, 마친 회사는 해외 처리 하나(51a §12-4 결정 7).
+ * 서버의 `setupConsentsOk` 와 같은 규칙이다.
+ */
+export function consentsValid(state: Pick<AiSetupState, "consents" | "setupCompletedAt">): boolean {
+  return consentValid(state, "overseas_processing") && (Boolean(state.setupCompletedAt) || consentValid(state, "past_conversation_use"));
+}
+
+/** 1단계가 서명하고 넘어가는 화면이 아니라 동의를 보고 거두는 화면인가 — 세팅을 마친 회사. */
+export function managesConsent(state: Pick<AiSetupState, "setupCompletedAt">): boolean {
+  return Boolean(state.setupCompletedAt);
+}
+
+export type AiSetupPastBlock = "withdrawn" | "unsigned" | "overseas" | "paused" | null;
+
+/** 지난 대화 가져오기를 막는 첫 이유 — 동의가 멈춤보다 먼저다(다시 켜려면 동의부터 해야 한다). */
+export function pastBlock(state: Pick<AiSetupState, "consents" | "paused">): AiSetupPastBlock {
+  if (state.consents.past_conversation_use.withdrawn) return "withdrawn";
+  if (!consentValid(state, "past_conversation_use")) return "unsigned";
+  if (!consentValid(state, "overseas_processing")) return "overseas";
+  return state.paused ? "paused" : null;
 }
 
 /**
@@ -93,14 +117,19 @@ export function doneKind(state: Pick<AiSetupState, "paused" | "capBlocked">): Ai
   return state.capBlocked === "reached" ? "capReached" : "on";
 }
 
-export type AiSetupBandKind = "off" | "resume" | "consent" | "paused" | null;
+export type AiSetupBandKind = "off" | "resume" | "consent" | "withdrawn" | "paused" | null;
 
-/** 지식베이스 위 띠 — 꺼짐이 먼저, 켜졌으면 멈춤(초안이 안 생기는 까닭) → 동의 없음 순서로 하나만. */
+/** 지식베이스 위 띠 — 꺼짐이 먼저, 켜졌으면 멈춤(초안이 안 생기는 까닭) → 동의 없음 순서로 하나만. 지난 대화 동의만 없으면 띠가 없다(51a §12-4). */
 export function bandKind(state: AiSetupState | null): AiSetupBandKind {
   if (!state) return null;
-  if (state.enabled && state.paused) return "paused";
-  if (state.enabled) return consentsValid(state) ? null : "consent";
+  if (state.enabled && state.paused) return state.consents.overseas_processing.withdrawn ? "withdrawn" : "paused";
+  if (state.enabled) return consentValid(state, "overseas_processing") ? null : "consent";
   return state.setupStep > 0 ? "resume" : "off";
+}
+
+/** 지식베이스 요약 줄에 「켜져 있어요 · 멈추기」를 보이나 — 초안이 나가고 있는 회사. 동의 기록이 없어도 멈출 수 있다. */
+export function showsPause(state: Pick<AiSetupState, "enabled" | "paused"> | null): boolean {
+  return Boolean(state?.enabled && !state.paused);
 }
 
 /** 직접 확인해야 하는 질문 수 — 70%(올림). 질문이 없으면 0. */
@@ -125,6 +154,13 @@ export function finishBlock(input: {
   if (input.totalQuestions === 0 || input.askedQuestions < minChecks(input.totalQuestions)) return "checks";
   if (!input.checklistDone) return "checklist";
   return input.approved ? null : "approve";
+}
+
+/** 이미 켠 회사의 6단계 안내 — 동의가 빠져 시험 채팅이 막힌 동안에는 「써 볼 수 있어요」라고 말하지 않는다. */
+export function enabledHintKey(state: Pick<AiSetupState, "consents" | "setupCompletedAt" | "paused">): "alreadyOn" | "alreadyOnOnly" | "pausedOn" | "pausedOnly" {
+  const chat = consentsValid(state);
+  if (state.paused) return chat ? "pausedOn" : "pausedOnly";
+  return chat ? "alreadyOn" : "alreadyOnOnly";
 }
 
 export function reasonKey(reason: DecisionReason | string): keyof AiSetupCopy["reasons"] | null {
@@ -307,8 +343,10 @@ const PAST_WHY = {
   failed: "whyFailed",
 } as const;
 
-/** 지난 대화 가져오기가 멈춘 이유 문구 키. 모르는 코드는 일반 실패, 다 읽었거나 사람이 멈췄으면 없음. */
-export function pastWhyKey(job: { status: string; errorCode: string | null }): (typeof PAST_WHY)[keyof typeof PAST_WHY] | null {
+/**
+ * 지난 대화 가져오기가 멈춘 이유 문구 키. 동의 때문에 멈췄어도 그 뒤 다시 동의했으면(`consented`) 지난 일로만 말한다. 모르는 코드는 일반 실패, 다 읽었거나 사람이 멈췄으면 없음. */
+export function pastWhyKey(job: { status: string; errorCode: string | null }, consented = false): (typeof PAST_WHY)[keyof typeof PAST_WHY] | "whyConsentBefore" | null {
+  if (job.errorCode === "consent_required" && consented) return "whyConsentBefore";
   if (!job.errorCode) return job.status === "failed" ? PAST_WHY.failed : null;
   return Object.hasOwn(PAST_WHY, job.errorCode) ? PAST_WHY[job.errorCode as keyof typeof PAST_WHY] : PAST_WHY.failed;
 }

@@ -133,6 +133,12 @@ function deps(result: FetchPropertiesResult): KbImportDeps {
 const run = (d: KbImportDeps, org = ORG, trigger: "daily" | "manual" = "manual") =>
   runKbImport(d, { organizationId: org, trigger, runDate: "2026-12-15", actorUserId: null });
 
+const pastCandidates = () => candidates().filter((row) => row.source === "past_conversation");
+const pastReply = () =>
+  void service.tables.guest_messages.push(
+    { organization_id: ORG, conversation_id: CONV, direction: "guest", origin: "guest", body: "체크인 몇 시부터예요?", body_lang: "ko", sent_at: "2026-12-01T00:00:00Z" },
+    { organization_id: ORG, conversation_id: CONV, direction: "host", origin: "staff", body: "체크인은 오후 3시부터 가능합니다. 편하게 오세요.", body_lang: "ko", sent_at: "2026-12-01T00:10:00Z" },
+  );
 const candidates = (org = ORG) => service.tables.knowledge_candidates.filter((row) => row.organization_id === org);
 
 beforeEach(() => {
@@ -452,6 +458,22 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
     expect(service.tables.ai_import_jobs).toHaveLength(0);
   });
 
+  it("해외 처리 동의를 거둔 회사는 멈춰 있어도 동의를 먼저 말한다(동의 > 멈춤)", async () => {
+    Object.assign(service.tables.ai_org_settings[0], { paused_at: "2026-12-15T00:00:00.000Z", setup_completed_at: "2026-12-01T00:00:00.000Z" });
+    service.tables.ai_consents.find((row) => row.kind === "overseas_processing")!.revoked_at = NOW.toISOString();
+    expect(await run(deps({ ok: true, properties: [] }))).toEqual({ ok: false, error: "consent_required" });
+    expect(await runBeds24ImportNow()).toEqual({ ok: false, error: "ai_disabled", needsConsent: true });
+    // 누르기 전에도 화면이 이유를 안다.
+    expect(await getKnowledgeImportStatus()).toMatchObject({ ok: true, status: { needsConsent: true } });
+  });
+
+  it("동의 기록 없이 쓰던 회사가 멈췄으면 동의가 아니라 멈춤이 이유", async () => {
+    service.tables.ai_consents.length = 0;
+    Object.assign(service.tables.ai_org_settings[0], { paused_at: "2026-12-15T00:00:00.000Z", setup_completed_at: "2026-12-01T00:00:00.000Z" });
+    expect(await run(deps({ ok: true, properties: [] }))).toEqual({ ok: false, error: "ai_disabled" });
+    expect(await getKnowledgeImportStatus()).toMatchObject({ ok: true, status: { needsConsent: false } });
+  });
+
   it("세팅 중인 새 회사(동의 둘 다 · 아직 꺼짐)는 사람이 누르면 끝까지 돌고, 매일 실행은 그대로 막힌다", async () => {
     service.tables.ai_org_settings[0].enabled = false;
     const d = deps({ ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] });
@@ -473,9 +495,48 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
     expect(service.tables.ai_import_jobs).toHaveLength(0);
   });
 
-  it("이미 켜진 회사는 동의 줄이 없어도 예전처럼 「지금 가져오기」가 돈다", async () => {
-    service.tables.ai_consents[0].revoked_at = NOW.toISOString();
+  it("동의 기록이 없이 AI 를 쓰던 회사는 예전처럼 「지금 가져오기」가 돌고 지난 답장도 본다", async () => {
+    service.tables.ai_consents.splice(0, 2);
+    pastReply();
     expect(await run(deps({ ok: true, properties: [] }))).toMatchObject({ ok: true, status: "done" });
+    expect(pastCandidates()).toHaveLength(1);
+  });
+
+  it("해외 처리 동의를 거둔 회사는 켜져 있어도 「지금 가져오기」가 막힌다", async () => {
+    service.tables.ai_consents[0].revoked_at = NOW.toISOString();
+    const d = deps({ ok: true, properties: [] });
+    expect(await run(d)).toEqual({ ok: false, error: "consent_required" });
+    expect(d.fetchProperties).not.toHaveBeenCalled();
+  });
+
+  it.each(["daily", "manual"] as const)("지난 대화 동의만 거둠(%s) — Beds24 글은 가져오고 지난 답장 후보는 만들지 않는다", async (trigger) => {
+    service.tables.ai_consents[1].revoked_at = NOW.toISOString();
+    pastReply();
+    const d = deps({ ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] });
+    expect(await run(d, ORG, trigger)).toMatchObject({ ok: true, status: "done", counts: { created: 1, failed: 0 } });
+    expect(candidates().map((row) => row.source)).toEqual(["beds24_import"]);
+  });
+
+  it("매일 실행의 지난 답장은 지금 판 서명이 있을 때만(옛 판 · 없음이면 그 부분만 건너뜀)", async () => {
+    service.tables.ai_consents[1].text_version = "2000-01-01";
+    pastReply();
+    const due = [{ organization_id: ORG, run_date: "2026-12-15", timezone: "Asia/Tokyo" }];
+    expect(await runDueKbImports(deps({ ok: true, properties: [] }), due, Date.now() + 60_000)).toEqual([{ organizationId: ORG, result: "done" }]);
+    expect(pastCandidates()).toHaveLength(0);
+  });
+
+  it("Beds24 를 읽는 사이 지난 대화 동의를 거둠 — 지난 답장 후보만 만들지 않는다", async () => {
+    pastReply();
+    const pages: FetchPropertiesResult = { ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] };
+    const d = deps(pages);
+    const rpc = service.client.rpc.bind(service.client);
+    // 지난 답장을 이미 읽은 뒤(가리기 단계)에 거둔 경우.
+    service.client.rpc = ((name: string, args: never) => {
+      service.tables.ai_consents[1].revoked_at = NOW.toISOString();
+      return rpc(name as never, args);
+    }) as never;
+    expect(await run(d)).toMatchObject({ ok: true, status: "done" });
+    expect(candidates().map((row) => row.source)).toEqual(["beds24_import"]);
   });
 
   it.each([
@@ -556,7 +617,7 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
     });
   });
 
-  it("매일 가져오기는 지금 판의 동의 둘 다 있어야 돈다 — 없으면 그날 줄을 cancelled 로", async () => {
+  it("매일 가져오기는 지금 판의 해외 처리 동의가 있어야 돈다 — 없으면 그날 줄을 cancelled 로", async () => {
     const due = [{ organization_id: ORG, run_date: "2026-12-15", timezone: "Asia/Tokyo" }];
     const d = deps({ ok: true, properties: [] });
     service.tables.ai_consents[0].text_version = "2000-01-01";

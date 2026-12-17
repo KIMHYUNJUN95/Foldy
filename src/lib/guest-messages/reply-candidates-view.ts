@@ -16,7 +16,7 @@ export type CandidateFilter = (typeof CANDIDATE_FILTERS)[number];
 export type CandidateLoad =
   | { kind: "loading" }
   | { kind: "error" }
-  | { kind: "ready"; overview: CandidateOverview; kinds: readonly CandidateKind[]; canRun: boolean };
+  | { kind: "ready"; overview: CandidateOverview; kinds: readonly CandidateKind[]; canRun: boolean; runBlocked?: "consent_required" | "ai_disabled" | null };
 
 export type CandidateScreen =
   /** 처음 읽는 중 */
@@ -117,7 +117,8 @@ export function runFinished(before: Pick<CandidateRunView, "status"> | null | un
 /** 「다시 찾기」 — 서버가 준 `canRun`(정해 둔 문구 관리) + 키가 있을 때만. 돌고 있으면 버튼 대신 「찾는 중」. */
 export function runButton(load: CandidateLoad): "hidden" | "running" | "ready" {
   if (load.kind !== "ready" || !load.canRun || !load.overview.available) return "hidden";
-  return load.overview.lastRun?.status === "running" ? "running" : "ready";
+  if (load.overview.lastRun?.status === "running") return "running";
+  return load.runBlocked ? "hidden" : "ready";
 }
 
 /** 입구 줄 — 볼 수 있는 남은 후보 수(종류별). 둘 다 0 이면 입구를 숨긴다. */

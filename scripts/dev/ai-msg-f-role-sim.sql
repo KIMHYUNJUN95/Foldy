@@ -211,10 +211,11 @@ select pg_temp.expect('참고 자료: 멈춘 회사는 안 고름', pg_temp.ref_
 select pg_temp.expect('매일: 멈춘 회사는 안 고름', pg_temp.due(), '0');
 update public.ai_org_settings set paused_at = null where organization_id = pg_temp.v('orgC');
 update public.ai_consents set revoked_at = now() where organization_id = pg_temp.v('orgC') and kind = 'past_conversation_use';
-select pg_temp.expect('매일: 동의 하나가 없으면 안 고름', pg_temp.due(), '0');
+select pg_temp.expect('매일: 지난 대화 동의는 필요 없음(Beds24 숙소 정보는 해외 처리 동의만 봄)', pg_temp.due(), '1');
 select pg_temp.expect('참고 자료: 지난 대화 동의는 필요 없음', pg_temp.ref_due(), '1');
 update public.ai_consents set revoked_at = now() where organization_id = pg_temp.v('orgC') and kind = 'overseas_processing';
 select pg_temp.expect('참고 자료: 해외 처리 동의가 없으면 안 고름', pg_temp.ref_due(), '0');
+select pg_temp.expect('매일: 해외 처리 동의가 없으면 안 고름', pg_temp.due(), '0');
 
 select name, case when ok then 'PASS' else 'FAIL' end, seen from results order by n;
 select 'TOTAL', count(*) filter (where ok) || ' pass', count(*) filter (where not ok) || ' fail' from results;

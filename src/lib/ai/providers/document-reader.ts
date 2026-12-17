@@ -15,7 +15,7 @@ export type DocumentReaderInput = { kind: "image"; mime: "image/jpeg" | "image/p
 
 export type DocumentReaderResult =
   | ({ ok: true; pages: string[] } & ModelUsage)
-  | ({ ok: false; error: "reader_unavailable" | "reader_failed" | "reader_too_large" | "budget_exhausted" | "reader_deferred" } & ModelUsage);
+  | ({ ok: false; error: "reader_unavailable" | "reader_failed" | "reader_too_large" | "budget_exhausted" | "reader_deferred" | "consent_required" | "failed" } & ModelUsage);
 
 export type DocumentReader = (input: DocumentReaderInput) => Promise<DocumentReaderResult>;
 

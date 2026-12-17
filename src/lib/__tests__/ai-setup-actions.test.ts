@@ -78,7 +78,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const sign = () => actions.signAiConsents(["overseas_processing", "past_conversation_use"]);
+/** `ai_setup_finish` 흉내 — DB 는 동의 확인과 켜기를 한 트랜잭션으로 한다(진짜 거절 · 경합은 scripts/dev/ai-consent-revoke-role-sim.sql). */
+const fakeFinish = async (name: string, args: Record<string, unknown>) => {
+  if (name !== "ai_setup_finish") return { data: null, error: null };
+  const row = fake.tables.ai_org_settings.find((item) => item.organization_id === args.p_organization_id)!;
+  const changed = !row.enabled || !row.setup_completed_at;
+  Object.assign(row, { enabled: true, setup_step: 6, setup_completed_at: row.setup_completed_at ?? new Date().toISOString() });
+  return { data: changed, error: null };
+};
+
 async function finishSetup() {
+  mocks.setPaused.mockImplementation(fakeFinish);
+
   await sign();
   await actions.setAiSetupStep(1, "saved");
   await actions.saveAiSetupProfile(PROFILE, null);
@@ -97,6 +108,7 @@ const CALLS: Record<string, { run: () => Promise<{ ok: boolean; error?: string }
   pause: { run: () => actions.setAiPaused(true), need: "reply" },
   resume: { run: () => actions.setAiPaused(false), need: "manage" },
   signAiConsents: { run: sign, need: "manage" },
+  revokeAiConsent: { run: () => actions.revokeAiConsent("past_conversation_use"), need: "manage" },
   saveAiSetupProfile: { run: () => actions.saveAiSetupProfile(PROFILE, null), need: "manage" },
   setAiSetupStep: { run: () => actions.setAiSetupStep(1, "saved"), need: "manage" },
   finishAiSetup: { run: () => actions.finishAiSetup(), need: "manage" },
@@ -155,8 +167,102 @@ describe("상태 · 동의", () => {
     as("admin", ORG_B);
     expect(await actions.getAiSetupState()).toMatchObject({ state: { enabled: false, setupStep: 0, consents: { overseas_processing: { signed: false } }, profile: { guestDisplayName: "" } } });
     expect(await actions.askAiTest({ buildingId: null, lang: "en", text: "hi" })).toEqual({ ok: false, error: "consent_required" });
-    expect(await actions.finishAiSetup()).toEqual({ ok: false, error: "consent_required" });
+    expect(await actions.finishAiSetup()).toMatchObject({ ok: false, error: "consent_required" });
     expect(fake.tables.ai_org_settings.every((row) => row.organization_id === ORG)).toBe(true);
+  });
+});
+
+describe("동의 거두기(51a §12-4)", () => {
+  /** DB 함수 흉내 — 살아 있는 줄에 거둔 때 · 사람을 남기고, 거둘 게 없으면 changed=false. */
+  const fakeRevoke = () =>
+    mocks.setPaused.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name !== "ai_consent_revoke") return { data: null, error: null };
+      const rows = fake.tables.ai_consents.filter((row) => row.organization_id === args.p_organization_id && row.kind === args.p_kind && !row.revoked_at);
+      for (const row of rows) Object.assign(row, { revoked_at: "2026-12-17T00:20:00Z", revoked_by: USER });
+      return { data: [{ changed: rows.length > 0, revoked_at: "2026-12-17T00:20:00Z", deleted_pairs: 0, deleted_candidates: 0 }], error: null };
+    });
+
+  it("세션 권한으로 DB 함수를 부르고, 누가 · 언제 거뒀는지 돌려준다. 다시 눌러도 기록은 한 번", async () => {
+    await sign();
+    mocks.log.mockReset();
+    fakeRevoke();
+    const first = await actions.revokeAiConsent("overseas_processing");
+    expect(mocks.setPaused).toHaveBeenCalledWith("ai_consent_revoke", { p_organization_id: ORG, p_kind: "overseas_processing" });
+    expect(first).toMatchObject({
+      ok: true,
+      state: { consents: { overseas_processing: { signed: false, withdrawn: true, revokedAt: "2026-12-17T00:20:00Z", revokedByName: "Tester" }, past_conversation_use: { signed: true, withdrawn: false } } },
+    });
+    expect(await actions.revokeAiConsent("overseas_processing")).toMatchObject({ ok: true });
+    expect(mocks.log.mock.calls.map(([entry]) => entry.action)).toEqual(["guest_ai.consent_revoke"]);
+    expect(fake.tables.ai_consents).toHaveLength(2);
+  });
+
+  it("다시 동의하면 새 줄이 생기고 거둔 줄은 남는다 — 스스로 다시 켜지 않는다", async () => {
+    await sign();
+    fakeRevoke();
+    await actions.revokeAiConsent("overseas_processing");
+    mocks.setPaused.mockClear();
+    expect(await actions.signAiConsents(["overseas_processing"])).toMatchObject({ state: { consents: { overseas_processing: { signed: true, withdrawn: false } } } });
+    expect(fake.tables.ai_consents).toHaveLength(3);
+    expect(mocks.setPaused).not.toHaveBeenCalled();
+  });
+
+  it("모르는 종류는 invalid, DB 가 거부하면 forbidden, 그 밖의 오류는 failed(기록 없음)", async () => {
+    expect(await actions.revokeAiConsent("auto_send_terms" as never)).toEqual({ ok: false, error: "invalid" });
+    expect(mocks.setPaused).not.toHaveBeenCalled();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.setPaused.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
+    expect(await actions.revokeAiConsent("overseas_processing")).toEqual(forbidden);
+    mocks.setPaused.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+    expect(await actions.revokeAiConsent("overseas_processing")).toEqual({ ok: false, error: "failed" });
+    expect(mocks.log).not.toHaveBeenCalled();
+  });
+
+  it("거두기가 되돌리기와 겹쳐 DB 가 끊으면(40P01) 한 번만 다시 한다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const deadlock = { data: null, error: { code: "40P01" } };
+    mocks.setPaused.mockResolvedValueOnce(deadlock).mockResolvedValueOnce({ data: [{ changed: true }], error: null });
+    expect(await actions.revokeAiConsent("past_conversation_use")).toMatchObject({ ok: true });
+    expect(mocks.log).toHaveBeenCalledTimes(1);
+    mocks.setPaused.mockClear();
+    mocks.setPaused.mockResolvedValueOnce(deadlock).mockResolvedValueOnce(deadlock);
+    expect(await actions.revokeAiConsent("past_conversation_use")).toEqual({ ok: false, error: "failed" });
+    expect(mocks.setPaused).toHaveBeenCalledTimes(2);
+  });
+
+  it("해외 처리 동의를 거둔 채 다시 켜면 consent_required", async () => {
+    mocks.setPaused.mockResolvedValue({ data: null, error: { code: "55000" } });
+    expect(await actions.setAiPaused(false)).toMatchObject({ ok: false, error: "consent_required", state: { consents: { overseas_processing: { signed: false } } } });
+    expect(mocks.log).not.toHaveBeenCalled();
+  });
+
+  it("세팅을 마친 회사는 지난 대화 동의 없이도 단계를 저장한다 — 처음 세팅은 둘 다", async () => {
+    await finishSetup();
+    fakeRevoke();
+    await actions.revokeAiConsent("past_conversation_use");
+    expect(await actions.setAiSetupStep(2, "saved")).toMatchObject({ ok: true });
+    await actions.revokeAiConsent("overseas_processing");
+    expect(await actions.setAiSetupStep(2, "saved")).toEqual({ ok: false, error: "consent_required" });
+    as("admin", ORG_B);
+    await actions.signAiConsents(["overseas_processing"]);
+    expect(await actions.setAiSetupStep(1, "saved")).toEqual({ ok: false, error: "consent_required" });
+  });
+
+  it("세팅을 끝내는 순간 동의를 거두면 켜진 채로 남지 않는다", async () => {
+    await sign();
+    await actions.setAiSetupStep(1, "saved");
+    await actions.saveAiSetupProfile(PROFILE, null);
+    await actions.setAiSetupStep(2, "saved");
+    for (const step of [3, 4, 5] as const) await actions.setAiSetupStep(step, "skipped");
+    // 앱의 검사를 지난 뒤 다른 어드민의 거두기가 끝난 경우 — DB 함수가 거절하고, 화면이 바로 고쳐 그릴 새 상태를 같이 준다.
+    mocks.setPaused.mockImplementation(async (name: string) => {
+      expect(name).toBe("ai_setup_finish");
+      Object.assign(fake.tables.ai_consents[0], { revoked_at: "2026-12-17T00:20:00Z" });
+      return { data: null, error: { code: "55000" } };
+    });
+    const before = fake.writes.length;
+    expect(await actions.finishAiSetup()).toMatchObject({ ok: false, error: "consent_required", state: { enabled: false, consents: { overseas_processing: { signed: false, withdrawn: true } } } });
+    expect(fake.writes.slice(before).filter((write) => write.table === "ai_org_settings")).toHaveLength(0);
   });
 });
 
@@ -337,13 +443,16 @@ describe("단계 · 끝내기", () => {
     expect(await actions.saveAiSetupProfile({ ...PROFILE, tone: "rude" } as never, null)).toEqual({ ok: false, error: "invalid" });
   });
 
-  it("켜기와 끝낸 시각은 한 번에 저장한다 — 하나만 남는 상태가 없다", async () => {
+  it("켜기는 세션 권한의 DB 함수 하나로만 한다 — 거부 코드는 화면 오류로, 기록은 바뀐 때만", async () => {
     await finishSetup();
-    Object.assign(fake.tables.ai_org_settings[0], { enabled: false, setup_step: 5, setup_completed_at: null });
-    const before = fake.writes.length;
-    expect((await actions.finishAiSetup()).ok).toBe(true);
-    expect(fake.writes.slice(before).filter((write) => write.table === "ai_org_settings")).toHaveLength(1);
-    expect(fake.tables.ai_org_settings[0]).toMatchObject({ enabled: true, setup_step: 6, setup_completed_at: expect.any(String) });
+    expect(mocks.setPaused).toHaveBeenCalledWith("ai_setup_finish", { p_organization_id: ORG });
+    expect(mocks.log.mock.calls.filter(([entry]) => entry.action === "guest_ai.setup_finish")).toHaveLength(1);
+    await actions.finishAiSetup();
+    expect(mocks.log.mock.calls.filter(([entry]) => entry.action === "guest_ai.setup_finish")).toHaveLength(1);
+    mocks.setPaused.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
+    expect(await actions.finishAiSetup()).toEqual(forbidden);
+    mocks.setPaused.mockResolvedValueOnce({ data: null, error: { code: "22023" } });
+    expect(await actions.finishAiSetup()).toEqual({ ok: false, error: "invalid" });
   });
 
   it("멈추기는 세션 권한으로 도는 RPC 를 부르고, 거부 코드는 forbidden", async () => {

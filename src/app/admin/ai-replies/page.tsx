@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getAiSetupState } from "@/actions/ai-setup";
 import { listKnowledgeBase, listKnowledgeCandidates } from "@/actions/knowledge-base";
+import { AiOnLine, AiPauseProvider } from "@/components/admin/ai-setup/ai-pause";
 import { AiSetupBand } from "@/components/admin/ai-setup/ai-setup-band";
+import { showsPause } from "@/components/admin/ai-setup/ai-setup-view";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { KbConsole } from "@/components/admin/knowledge-base/kb-console";
@@ -54,6 +56,9 @@ export default async function AdminAiRepliesPage({
     getAiSetupState().catch(() => null),
   ]);
 
+  const setupState = setup?.ok ? setup.state : null;
+  const supportMode = Boolean(session.supportMode);
+
   return (
     <AdminShell activeItem="messages" title={title}>
       <div className="gm-root gm-page">
@@ -69,31 +74,38 @@ export default async function AdminAiRepliesPage({
           </Link>
         </nav>
         <div className="gm-tabpage">
-          <AiSetupBand copy={dict.aiSetup} state={setup?.ok ? setup.state : null} supportMode={Boolean(session.supportMode)} />
-          <KbConsole
-            copy={copy}
-            topicNames={dict.guestMessages.aiState.topics}
-            locale={locale}
-            initialGrid={grid.ok ? grid.grid : null}
-            initialCandidates={candidates.ok ? candidates.candidates : []}
-            supportMode={Boolean(session.supportMode)}
-            timeZone={orgLocale?.timezone ?? null}
-            initialReferenceId={source}
-            initialView={view}
-            shared={{
-              pickRange: dict.admin.shared.pickRange,
-              datePrevMonth: dict.admin.shared.datePrevMonth,
-              dateNextMonth: dict.admin.shared.dateNextMonth,
-              dateThisMonth: dict.admin.shared.dateThisMonth,
-              dateReset: dict.admin.shared.dateReset,
-              dateApply: dict.admin.shared.dateApply,
-              datePickYear: dict.admin.shared.datePickYear,
-              datePickMonth: dict.admin.shared.datePickMonth,
-              dateTypeStart: dict.admin.shared.dateTypeStart,
-              dateTypeEnd: dict.admin.shared.dateTypeEnd,
-              dateToday: dict.admin.shared.dateToday,
-            }}
-          />
+          <AiPauseProvider copy={{ on: dict.aiSetup.on, ask: dict.aiSetup.ask, errors: dict.aiSetup.errors }} paused={setupState?.paused ?? false}>
+            <AiSetupBand copy={dict.aiSetup} state={setupState} supportMode={supportMode} />
+            <KbConsole
+              copy={copy}
+              topicNames={dict.guestMessages.aiState.topics}
+              locale={locale}
+              initialGrid={grid.ok ? grid.grid : null}
+              initialCandidates={candidates.ok ? candidates.candidates : []}
+              supportMode={supportMode}
+              headEnd={
+                showsPause(setupState) ? (
+                  <AiOnLine key="ai-on" canView={Boolean(setupState?.canTest || setupState?.canManage)} canPause={Boolean(setupState?.canTest) && !supportMode} />
+                ) : null
+              }
+              timeZone={orgLocale?.timezone ?? null}
+              initialReferenceId={source}
+              initialView={view}
+              shared={{
+                pickRange: dict.admin.shared.pickRange,
+                datePrevMonth: dict.admin.shared.datePrevMonth,
+                dateNextMonth: dict.admin.shared.dateNextMonth,
+                dateThisMonth: dict.admin.shared.dateThisMonth,
+                dateReset: dict.admin.shared.dateReset,
+                dateApply: dict.admin.shared.dateApply,
+                datePickYear: dict.admin.shared.datePickYear,
+                datePickMonth: dict.admin.shared.datePickMonth,
+                dateTypeStart: dict.admin.shared.dateTypeStart,
+                dateTypeEnd: dict.admin.shared.dateTypeEnd,
+                dateToday: dict.admin.shared.dateToday,
+              }}
+            />
+          </AiPauseProvider>
         </div>
       </div>
     </AdminShell>

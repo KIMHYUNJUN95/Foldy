@@ -25,7 +25,9 @@ export type ExtractError =
   | "reader_too_large"
   | "too_large"
   | "budget_exhausted"
-  | "reader_deferred";
+  | "reader_deferred"
+  | "consent_required"
+  | "failed";
 
 export type ExtractResult =
   | { ok: true; pages: ReferencePage[]; pageCount: number; readBy: "parser" | "reader"; readerCostMicroUsd: number }

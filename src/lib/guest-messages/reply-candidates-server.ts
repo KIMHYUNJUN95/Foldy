@@ -11,7 +11,7 @@
 
 import "server-only";
 
-import { isOrgAiOn } from "@/lib/ai/org-settings-server";
+import { canUsePastConversations, pastUseBlock } from "@/lib/ai/org-settings-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -288,11 +288,13 @@ export async function countPendingCandidates(
 
 // ── 실행 시작 ─────────────────────────────────────────────────────────────────
 
-export type StartRunResult = { ok: true; runId: string } | { ok: false; error: "busy" | "cap" | "unavailable" | "failed" };
+export type StartRunResult = { ok: true; runId: string } | { ok: false; error: "busy" | "cap" | "unavailable" | "consent_required" | "failed" };
 
-/** 실행 줄 하나 잡기 — 조직마다 하나만, 한 달 상한 안에서 `runReserveMicroUsd` 를 먼저 잡는다(DB 함수, 잠금 안). */
+/** 실행 줄 하나 잡기 — 켜져 있고 지난 대화 동의를 거두지 않은 회사만(51a §12-4). 조직마다 하나만, 한 달 상한 안에서 `runReserveMicroUsd` 를 먼저 잡는다(DB 함수, 잠금 안). */
 export async function startCandidateRun(db: Client, organizationId: string, userId: string, now = new Date()): Promise<StartRunResult> {
-  if (!candidatesAvailable() || !(await isOrgAiOn(db, organizationId))) return { ok: false, error: "unavailable" };
+  if (!candidatesAvailable()) return { ok: false, error: "unavailable" };
+  const blocked = await pastUseBlock(db, organizationId);
+  if (blocked) return { ok: false, error: blocked === "consent_required" ? "consent_required" : "unavailable" };
   // 두 겹 한도(회사 · 플랫폼) — 문서 17a 「0-A ③」.
   const caps = await guestAiCapsFor(db, organizationId);
   const baseArgs = {
@@ -548,9 +550,9 @@ function budgetLeft(totals: RunTotals): boolean {
   return totals.costMicroUsd + GUEST_AI_CONFIG.draftReserveMicroUsd * 2 <= CANDIDATE_RULES.runReserveMicroUsd;
 }
 
-/** 묶음 · 건물마다 모델 바로 앞에서 — 도는 중에 끄거나 멈추면 남은 호출을 하지 않는다(이미 나간 호출은 끝까지). */
+/** 묶음 · 건물마다 모델 바로 앞에서 — 도는 중에 끄거나 멈추거나 지난 대화 동의를 거두면 남은 호출을 하지 않는다(이미 나간 호출은 끝까지). */
 async function stillOn(db: Client, organizationId: string, totals: RunTotals): Promise<boolean> {
-  if (!totals.stopped && !(await isOrgAiOn(db, organizationId))) totals.stopped = true;
+  if (!totals.stopped && !(await canUsePastConversations(db, organizationId))) totals.stopped = true;
   return !totals.stopped;
 }
 
@@ -689,9 +691,10 @@ async function extractSavedReplies(
       });
     }
     if (rows.length === 0) return;
-    const inserted = await db.from("guest_reply_candidates").insert(rows);
+    const inserted = await db.from("guest_reply_candidates").insert(rows).select("id");
     if (inserted.error) throw new Error(`candidate insert failed: ${inserted.error.code ?? "unknown"}`);
-    made += rows.length;
+    // 실제로 저장된 줄만 — 동의를 거두면 DB 가 넣기를 조용히 버린다(51a §12-4).
+    made += (inserted.data ?? []).length;
   });
   return made;
 }
@@ -808,9 +811,10 @@ async function extractGuestInfo(
       });
     }
     if (inserts.length === 0) return;
-    const inserted = await db.from("guest_reply_candidates").insert(inserts);
+    const inserted = await db.from("guest_reply_candidates").insert(inserts).select("id");
     if (inserted.error) throw new Error(`candidate insert failed: ${inserted.error.code ?? "unknown"}`);
-    made += inserts.length;
+    // 실제로 저장된 줄만 — 동의를 거두면 DB 가 넣기를 조용히 버린다(51a §12-4).
+    made += (inserted.data ?? []).length;
   });
   return made;
 }
@@ -921,7 +925,10 @@ export async function runCandidateExtraction(db: Client, organizationId: string,
 
 // ── 결정 ──────────────────────────────────────────────────────────────────────
 
-export type DecideResult = { ok: true; candidate: CandidateView } | { ok: false; error: "not_found" | "invalid_input" | "too_long" | "limit" | "conflict" | "changed" | "save_failed" };
+export type DecideResult = { ok: true; candidate: CandidateView } | { ok: false; error: "not_found" | "invalid_input" | "too_long" | "limit" | "conflict" | "changed" | "consent_required" | "save_failed" };
+
+/** DB 가 막음 — 지난 대화 동의를 거둔 회사의 후보는 남은 것으로 못 돌아간다(트리거 `guest_reply_candidates_past_reopen`, 55000). */
+class ReopenBlockedError extends Error {}
 
 async function claim(
   db: Client,
@@ -934,11 +941,44 @@ async function claim(
   let query = db.from("guest_reply_candidates").update(patch).eq("organization_id", organizationId).eq("id", id).eq("status", from);
   if (kind) query = query.eq("kind", kind);
   const { data, error } = await query.select(VIEW_COLUMNS).maybeSingle();
+  if (error?.code === "55000") throw new ReopenBlockedError("consent withdrawn");
   if (error) throw new Error(`candidate update failed: ${error.code ?? "unknown"}`);
   return (data as ViewRow | null) ?? null;
 }
 
 const BACK_TO_PENDING = { status: "pending", decided_at: null, decided_by: null, result_saved_reply_id: null, applied_previous: null } as const;
+
+/**
+ * 되돌리기 — 후보를 **먼저** 남은 것으로 돌려 잡는다. 지난 대화 동의를 거둔 회사면 DB 가 여기서 막으므로
+ * 승인한 답 · 건물 칸에는 손대지 않는다(확인과 지우기 사이에 거둬도 같음). 뒷일이 실패하면 `undoReopen` 으로 되돌린다.
+ */
+async function reopen(db: Client, organizationId: string, id: string, kind: "saved_reply" | "guest_info", from: "added" | "dismissed"): Promise<ViewRow | "consent_required" | null> {
+  try {
+    return await claim(db, organizationId, id, kind, from, BACK_TO_PENDING);
+  } catch (error) {
+    if (error instanceof ReopenBlockedError) return "consent_required";
+    throw error;
+  }
+}
+
+/** 추가 · 넣기의 저장이 실패했을 때 후보를 남은 것으로. 그 사이 동의를 거뒀으면 돌려놓을 수 없으니 그 후보를 지운다(거두기가 지웠을 줄). */
+async function releaseClaim(db: Client, organizationId: string, id: string, kind: "saved_reply" | "guest_info"): Promise<void> {
+  if ((await reopen(db, organizationId, id, kind, "added")) !== "consent_required") return;
+  const { error } = await db.from("guest_reply_candidates").delete().eq("organization_id", organizationId).eq("id", id).eq("status", "added").is("result_saved_reply_id", null);
+  if (error) console.error("[guest-candidates] orphan drop failed", { code: error.code });
+}
+
+type DecidedColumns = Pick<Database["public"]["Tables"]["guest_reply_candidates"]["Row"], "decided_at" | "decided_by" | "result_saved_reply_id" | "applied_previous">;
+
+async function undoReopen(db: Client, organizationId: string, id: string, kind: "saved_reply" | "guest_info", before: DecidedColumns): Promise<void> {
+  await claim(db, organizationId, id, kind, "pending", {
+    status: "added",
+    decided_at: before.decided_at,
+    decided_by: before.decided_by,
+    result_saved_reply_id: before.result_saved_reply_id,
+    applied_previous: before.applied_previous,
+  });
+}
 
 /** 문구 후보 → 정해 둔 문구(맨 아래). 먼저 후보를 잡고(두 사람이 동시에 눌러도 하나만), 만들기 실패면 되돌린다. */
 export async function addSavedReplyCandidate(db: Client, organizationId: string, userId: string, id: string, input: unknown): Promise<DecideResult> {
@@ -949,7 +989,7 @@ export async function addSavedReplyCandidate(db: Client, organizationId: string,
   if (!claimed) return { ok: false, error: "not_found" };
   const created = await createSavedReply(db, organizationId, userId, checked.value);
   if (!created.ok) {
-    await claim(db, organizationId, id, "saved_reply", "added", BACK_TO_PENDING);
+    await releaseClaim(db, organizationId, id, "saved_reply");
     return { ok: false, error: created.error === "limit" ? "limit" : "save_failed" };
   }
   const linked = await claim(db, organizationId, id, "saved_reply", "added", { result_saved_reply_id: created.reply.id });
@@ -960,15 +1000,16 @@ export async function addSavedReplyCandidate(db: Client, organizationId: string,
 export async function undoAddSavedReplyCandidate(db: Client, organizationId: string, id: string): Promise<DecideResult> {
   const { data, error } = await db
     .from("guest_reply_candidates")
-    .select("result_saved_reply_id")
+    .select("result_saved_reply_id, decided_at, decided_by, applied_previous")
     .eq("organization_id", organizationId)
     .eq("id", id)
     .eq("kind", "saved_reply")
     .eq("status", "added")
     .maybeSingle();
   if (error) return { ok: false, error: "save_failed" };
-  const replyId = (data as { result_saved_reply_id: string | null } | null)?.result_saved_reply_id;
-  if (!replyId) return { ok: false, error: "not_found" };
+  const before = data ? { ...(data as DecidedColumns) } : null;
+  const replyId = before?.result_saved_reply_id;
+  if (!before || !replyId) return { ok: false, error: "not_found" };
   const current = await db
     .from("guest_message_saved_replies")
     .select("created_at, updated_at")
@@ -977,9 +1018,12 @@ export async function undoAddSavedReplyCandidate(db: Client, organizationId: str
     .maybeSingle();
   if (current.error) return { ok: false, error: "save_failed" };
   const version = current.data as { created_at: string; updated_at: string } | null;
+  // 만든 뒤 글을 고쳤으면(updated_at 이 올라감) 지우지 않는다 — 시간 제한 대신 이 조건. 순서만 바꾸면 안 올라간다.
+  if (version && Date.parse(version.updated_at) > Date.parse(version.created_at)) return { ok: false, error: "changed" };
+  const back = await reopen(db, organizationId, id, "saved_reply", "added");
+  if (back === "consent_required") return { ok: false, error: "consent_required" };
+  if (!back) return { ok: false, error: "not_found" };
   if (version) {
-    // 만든 뒤 글을 고쳤으면(updated_at 이 올라감) 지우지 않는다 — 시간 제한 대신 이 조건. 순서만 바꾸면 안 올라간다.
-    if (Date.parse(version.updated_at) > Date.parse(version.created_at)) return { ok: false, error: "changed" };
     const removed = await db
       .from("guest_message_saved_replies")
       .delete()
@@ -987,11 +1031,12 @@ export async function undoAddSavedReplyCandidate(db: Client, organizationId: str
       .eq("id", replyId)
       .eq("updated_at", version.updated_at)
       .select("id");
-    if (removed.error) return { ok: false, error: "save_failed" };
-    if ((removed.data ?? []).length === 0) return { ok: false, error: "changed" };
+    if (removed.error || (removed.data ?? []).length === 0) {
+      await undoReopen(db, organizationId, id, "saved_reply", before);
+      return { ok: false, error: removed.error ? "save_failed" : "changed" };
+    }
   }
-  const back = await claim(db, organizationId, id, "saved_reply", "added", BACK_TO_PENDING);
-  return back ? { ok: true, candidate: toView(back) } : { ok: false, error: "not_found" };
+  return { ok: true, candidate: toView(back) };
 }
 
 /** 빼기 — 영영 숨김(다음 「다시 찾기」에도 같은 묶음 · 같은 값은 안 뜬다). */
@@ -1002,7 +1047,8 @@ export async function dismissCandidate(db: Client, organizationId: string, userI
 
 /** 빼기 되돌리기(5초 토스트 · 끝낸 것 탭). */
 export async function restoreDismissedCandidate(db: Client, organizationId: string, id: string, kind: "saved_reply" | "guest_info"): Promise<DecideResult> {
-  const row = await claim(db, organizationId, id, kind, "dismissed", BACK_TO_PENDING);
+  const row = await reopen(db, organizationId, id, kind, "dismissed");
+  if (row === "consent_required") return { ok: false, error: "consent_required" };
   return row ? { ok: true, candidate: toView(row) } : { ok: false, error: "not_found" };
 }
 
@@ -1050,7 +1096,7 @@ export async function applyGuestInfoCandidate(db: Client, organizationId: string
     expectedUpdatedAt: building.guestInfoUpdatedAt,
   });
   if (!saved.ok) {
-    await claim(db, organizationId, id, "guest_info", "added", BACK_TO_PENDING);
+    await releaseClaim(db, organizationId, id, "guest_info");
     if (saved.error === "conflict") return { ok: false, error: "conflict" };
     return { ok: false, error: saved.error === "too_long" ? "too_long" : saved.error === "invalid_input" ? "invalid_input" : "save_failed" };
   }
@@ -1061,28 +1107,33 @@ export async function applyGuestInfoCandidate(db: Client, organizationId: string
 export async function undoGuestInfoCandidate(db: Client, organizationId: string, id: string): Promise<DecideResult> {
   const { data, error } = await db
     .from("guest_reply_candidates")
-    .select("property_name, field, applied_previous")
+    .select("property_name, field, applied_previous, decided_at, decided_by, result_saved_reply_id")
     .eq("organization_id", organizationId)
     .eq("id", id)
     .eq("kind", "guest_info")
     .eq("status", "added")
     .maybeSingle();
   if (error) return { ok: false, error: "save_failed" };
-  const row = data as { property_name: string | null; field: string | null; applied_previous: unknown } | null;
-  const previous = row?.applied_previous as AppliedPrevious | null | undefined;
+  const row = data ? { ...(data as { property_name: string | null; field: string | null } & DecidedColumns) } : null;
+  const previous = row?.applied_previous as unknown as AppliedPrevious | null | undefined;
   if (!row?.property_name || !isCandidateField(row.field) || !previous?.value || !previous.applied) return { ok: false, error: "not_found" };
   const field = row.field;
   const building = await loadBuildingGuestInfo(db, organizationId, row.property_name);
   if (!building) return { ok: false, error: "not_found" };
   if (!sameLocalized(building.guestInfo[field], localized(previous.applied))) return { ok: false, error: "changed" };
+  const back = await reopen(db, organizationId, id, "guest_info", "added");
+  if (back === "consent_required") return { ok: false, error: "consent_required" };
+  if (!back) return { ok: false, error: "not_found" };
   const saved = await saveBuildingGuestInfo(db, organizationId, {
     canonicalName: building.canonicalName,
     guestInfo: { ...building.guestInfo, [field]: localized(previous.value) },
     expectedUpdatedAt: building.guestInfoUpdatedAt,
   });
-  if (!saved.ok) return { ok: false, error: saved.error === "conflict" ? "conflict" : "save_failed" };
-  const back = await claim(db, organizationId, id, "guest_info", "added", BACK_TO_PENDING);
-  return back ? { ok: true, candidate: toView(back) } : { ok: false, error: "not_found" };
+  if (!saved.ok) {
+    await undoReopen(db, organizationId, id, "guest_info", row);
+    return { ok: false, error: saved.error === "conflict" ? "conflict" : "save_failed" };
+  }
+  return { ok: true, candidate: toView(back) };
 }
 
 /**

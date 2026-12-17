@@ -9,6 +9,8 @@ import type { KbImportErrorKey, KbImportJob, KbImportJobItem, KbImportStatus } f
 export const KB_IMPORT_POLL_MS = 5_000;
 
 export type KbImportButton =
+  /** 동의가 빠졌다 — 버튼 대신 이유. 권한이 없는 사람에게도(누구에게 말할지) 보인다. */
+  | { kind: "consent"; staff: boolean }
   /** 버튼 자체를 그리지 않는다 — 관리 권한 없음 · 지원 보기. */
   | { kind: "hidden" }
   | { kind: "ready" }
@@ -16,7 +18,8 @@ export type KbImportButton =
   /** 직전 수동 실행 10분 쿨다운 — `retryAt` 뒤 다시 누를 수 있다. */
   | { kind: "cooldown"; retryAt: string };
 
-export function kbImportButton(status: Pick<KbImportStatus, "canRun" | "running" | "cooldownUntil">, now: Date, sending = false): KbImportButton {
+export function kbImportButton(status: Pick<KbImportStatus, "canRun" | "running" | "cooldownUntil" | "needsConsent">, now: Date, sending = false): KbImportButton {
+  if (status.needsConsent && !sending && !status.running) return { kind: "consent", staff: !status.canRun };
   if (!status.canRun) return { kind: "hidden" };
   if (sending || status.running) return { kind: "running" };
   if (status.cooldownUntil && Date.parse(status.cooldownUntil) > now.getTime()) return { kind: "cooldown", retryAt: status.cooldownUntil };
@@ -37,6 +40,7 @@ export function kbJobTone(job: Pick<KbImportJob, "status" | "errorCode" | "faile
 /** 실행 오류 코드 → `knowledgeBase.importJobErrors` 키. 모르는 코드는 `failed`. */
 export const KB_IMPORT_JOB_ERROR_KEYS = [
   "no_connection",
+  "consent_required",
   "beds24_unavailable",
   "mask_unavailable",
   "stale",

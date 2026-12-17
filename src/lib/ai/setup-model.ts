@@ -26,23 +26,76 @@ export function canDoAiSetupAction(action: AiSetupAction, capabilities: readonly
 
 export const AI_SETUP_CONSENT_KINDS = Object.keys(AI_CONSENT_VERSIONS) as AiSetupConsentKind[];
 
-export type ConsentRow = { id?: string; kind: string; text_version: string; signed_at: string; signed_by: string | null };
-export type ConsentState = { signed: boolean; outdated: boolean; signedAt: string | null; signedBy: string | null; id: string | null };
+export type ConsentRow = { id?: string; kind: string; text_version: string; signed_at: string; signed_by: string | null; revoked_at?: string | null; revoked_by?: string | null };
+export type ConsentState = {
+  signed: boolean;
+  outdated: boolean;
+  signedAt: string | null;
+  signedBy: string | null;
+  id: string | null;
+  /** 거둔 기록이 있고 살아 있는 동의가 하나도 없음. 한 번도 서명하지 않은 것과 다르다(51a §12-4). DB `ai_consent_withdrawn` 과 같은 조건. */
+  withdrawn: boolean;
+  revokedAt: string | null;
+  revokedBy: string | null;
+};
 export type ConsentStates = Record<AiSetupConsentKind, ConsentState>;
 
-/** 거두지 않은 동의 줄 → 종류별 상태. 지금 판이 있어야 signed, 옛 판만 있으면 outdated(다시 동의). */
+/**
+ * 사람이 누른 가져오기를 지금 하면 안 되는 이유 — **동의가 먼저, 그다음 멈춤 · 꺼짐**(동의를 거둔 회사에 「먼저 켜 주세요」라고 하지 않게).
+ * - 지난 대화: 늘 지금 판의 동의 둘 다.
+ * - Beds24: 세팅을 마친(또는 켜진 · 멈춘) 회사는 해외 처리 동의를 거두지만 않았으면(동의 기록 없이 쓰던 회사 포함), 세팅 중이면 둘 다.
+ * 마법사는 켜기 전에 가져오므로 꺼져 있다는 것만으로는 막지 않는다.
+ */
+export function importBlocker(
+  kind: "past" | "beds24",
+  consents: ConsentStates,
+  settings: { enabled: boolean; paused_at: string | null; setup_completed_at: string | null } | null,
+): "consent_required" | "ai_disabled" | null {
+  const stopped = Boolean(settings?.paused_at || (settings?.setup_completed_at && !settings.enabled));
+  const inUse = stopped || settings?.enabled === true;
+  const allowed = kind === "beds24" && inUse ? consentAllows(consents.overseas_processing, "not_withdrawn") : bothConsentsSigned(consents);
+  if (!allowed) return "consent_required";
+  return stopped ? "ai_disabled" : null;
+}
+
+/** 동의 줄(거둔 것 포함) → 종류별 상태. 지금 판이 있어야 signed, 옛 판만 있으면 outdated(다시 동의). */
 export function consentStates(rows: readonly ConsentRow[]): ConsentStates {
   const stateOf = (kind: AiSetupConsentKind): ConsentState => {
     const mine = rows.filter((row) => row.kind === kind);
-    const current = mine.find((row) => row.text_version === AI_CONSENT_VERSIONS[kind]);
-    const row = current ?? [...mine].sort((a, b) => (a.signed_at < b.signed_at ? 1 : -1))[0];
-    return { signed: Boolean(current), outdated: !current && Boolean(row), signedAt: row?.signed_at ?? null, signedBy: row?.signed_by ?? null, id: current?.id ?? null };
+    const active = mine.filter((row) => !row.revoked_at);
+    const current = active.find((row) => row.text_version === AI_CONSENT_VERSIONS[kind]);
+    const row = current ?? [...active].sort((a, b) => (a.signed_at < b.signed_at ? 1 : -1))[0];
+    const revoked = row ? undefined : [...mine].sort((a, b) => ((a.revoked_at ?? "") < (b.revoked_at ?? "") ? 1 : -1))[0];
+    return {
+      signed: Boolean(current),
+      outdated: !current && Boolean(row),
+      signedAt: row?.signed_at ?? null,
+      signedBy: row?.signed_by ?? null,
+      id: current?.id ?? null,
+      withdrawn: Boolean(revoked),
+      revokedAt: revoked?.revoked_at ?? null,
+      revokedBy: revoked?.revoked_by ?? null,
+    };
   };
   return { overseas_processing: stateOf("overseas_processing"), past_conversation_use: stateOf("past_conversation_use") };
 }
 
+/**
+ * 동의로 막을지 정하는 판정은 이것 하나(51a §12-4). 부르는 쪽은 어느 기준인지만 고른다.
+ * - `signed`: 지금 판 서명이 있어야 한다 — 매일 자동 가져오기 · 링크 새로 고침 · 시험 채팅.
+ * - `not_withdrawn`: 거두지만 않았으면 된다 — 동의 화면이 생기기 전부터 AI 를 쓰던 회사(기록 없음)가 그대로 쓰게.
+ */
+export function consentAllows(state: ConsentState, need: "signed" | "not_withdrawn"): boolean {
+  return need === "signed" ? state.signed : !state.withdrawn;
+}
+
 export function bothConsentsSigned(states: ConsentStates): boolean {
   return AI_SETUP_CONSENT_KINDS.every((kind) => states[kind].signed);
+}
+
+/** 세팅 단계를 저장해도 되는 동의. 처음 세팅은 둘 다, 세팅을 마친 회사는 해외 처리만(결정 7). */
+export function setupConsentsOk(states: ConsentStates, setupCompleted: boolean): boolean {
+  return setupCompleted ? consentAllows(states.overseas_processing, "signed") : bothConsentsSigned(states);
 }
 
 // ── 단계 ────────────────────────────────────────────────────────

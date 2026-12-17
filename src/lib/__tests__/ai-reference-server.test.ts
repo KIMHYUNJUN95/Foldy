@@ -499,7 +499,7 @@ describe("매일 다시 읽기(틱)", () => {
       if (down && table === "ai_consents") throw new Error("connection reset");
       return real(table as never);
     };
-    const out = await runDueReferenceRefreshes({ ...base, fetchUrl: async (url) => { down = true; return base.fetchUrl(url); } }, due, Date.now() + 60_000);
+    const out = await runDueReferenceRefreshes({ ...base, embed: async (texts) => { down = true; return base.embed(texts); } }, due, Date.now() + 60_000);
     expect(out).toEqual([{ organizationId: ORG, result: "failed" }]);
     expect(fake.tables.ai_import_jobs).toEqual([expect.objectContaining({ status: "failed", error_code: "start_failed", imported_count: 1, finished_at: NOW.toISOString() })]);
   });
@@ -949,5 +949,55 @@ describe("회사 비밀값이 바뀌면 다시 가리기(판정 ③)", () => {
     expect(decideBeds24Tick({ ...base, referenceRemasksDue: 1, kbImportsDue: 1, referenceRefreshesDue: 1 })).toBe("reference_remask");
     expect(decideBeds24Tick({ ...base, deferredRefreshes: 1, referenceRemasksDue: 1 })).toBe("refresh_deferred");
     expect(decideBeds24Tick({ ...base, pendingPriceJobs: true, referenceRemasksDue: 1 })).toBe("run_price_jobs");
+  });
+});
+
+describe("해외 처리 동의를 거둔 회사(51a §12-4)", () => {
+  const withdraw = () => Object.assign(fake.tables.ai_consents[0], { revoked_at: "2026-12-16T00:30:00Z", revoked_by: "u1" });
+
+  it("뒤에서 도는 첫 읽기 — 시작 전에 거뒀으면 내려받지도 보내지도 않고 이유를 적는다", async () => {
+    withdraw();
+    const fetchUrl = vi.fn(async () => fetchResult);
+    await runManualReference(deps({ fetchUrl }), { organizationId: ORG, sourceId: LINK, kind: "link", actorUserId: "u1" });
+    expect(fetchUrl).not.toHaveBeenCalled();
+    expect(embedCalls).toEqual([]);
+    expect(sourceRow(LINK)).toMatchObject({ status: "failed", last_error_key: "consent_required" });
+  });
+
+  it("읽어 둔 자료는 「확인 필요」로 바꾸지 않는다", async () => {
+    Object.assign(sourceRow(LINK), { status: "active", last_ok_at: "2026-12-15T00:00:00Z" });
+    withdraw();
+    await runManualReference(deps(), { organizationId: ORG, sourceId: LINK, kind: "link", actorUserId: "u1" });
+    expect(sourceRow(LINK)).toMatchObject({ status: "active", fail_since: null, last_error_key: null });
+  });
+
+  it("읽는 도중 거두면 임베딩 직전에 멈추고 대목을 저장하지 않는다", async () => {
+    await refreshLink(deps({ fetchUrl: async () => { withdraw(); return fetchResult; } }), ORG, LINK);
+    expect(embedCalls).toEqual([]);
+    expect(fake.tables.knowledge_source_chunks).toEqual([]);
+  });
+
+  it("문서 읽기(Claude)도 부르기 직전에 멈추고 비용을 잡지 않는다", async () => {
+    withdraw();
+    const reader = vi.fn();
+    const out = await meteredReader(deps({ reader: reader as unknown as DocumentReader }), ORG)({ base64: "eA==", mime: "application/pdf", pages: 1 } as never);
+    expect(out).toMatchObject({ ok: false, error: "consent_required" });
+    expect(reader).not.toHaveBeenCalled();
+    expect(reservations).toEqual([]);
+  });
+
+  it("다시 가리기 — 요청을 남겨 두고 건너뛴다", async () => {
+    Object.assign(sourceRow(LINK), { status: "active", remask_requested_at: "2026-12-16T00:00:00Z" });
+    withdraw();
+    await runDueReferenceRemasks(deps(), [{ organization_id: ORG }], Date.now() + 60_000);
+    expect(sourceRow(LINK)).toMatchObject({ remask_requested_at: "2026-12-16T00:00:00Z", last_tried_at: null });
+    expect(embedCalls).toEqual([]);
+  });
+
+  it("검색 — 질문을 보내지 않고 빈 결과", async () => {
+    const embed = vi.fn(async () => [[0.5]]);
+    withdraw();
+    expect(await searchReferences(fake.client as never, { organizationId: ORG, query: "체크인" } as never, embed as never)).toEqual([]);
+    expect(embed).not.toHaveBeenCalled();
   });
 });

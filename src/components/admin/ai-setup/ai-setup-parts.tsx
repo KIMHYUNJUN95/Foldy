@@ -128,6 +128,7 @@ export function StepFrame({
   primary,
   skipLabel,
   hint,
+  foot = true,
   children,
 }: {
   ctx: AiSetupStepContext;
@@ -139,6 +140,8 @@ export function StepFrame({
   /** `null` = 이번에는 건너뛰기를 숨긴다(적어 둔 글을 잃지 않게). */
   skipLabel?: string | null;
   hint?: string | null;
+  /** 앞뒤로 갈 일이 없는 화면(마친 회사의 동의 보기)은 바닥 줄을 뺀다. */
+  foot?: boolean;
   children: ReactNode;
 }) {
   const { copy, readOnly, saving } = ctx;
@@ -150,48 +153,50 @@ export function StepFrame({
       <h1 tabIndex={-1}>{title}</h1>
       <p className="as-lead">{lead}</p>
       <div className="as-body">{children}</div>
-      <div className="as-foot" data-yura-avoid="">
-        {step > 1 ? (
-          <button type="button" className="gm-btn gm-btn--lg gm-btn--ghost" disabled={saving} onClick={() => ctx.go((step - 1) as AiSetupStep)}>
-            {copy.prev}
-          </button>
-        ) : null}
-        <span className="as-foot__gap" />
-        {hint ? (
-          <span className="as-foot__hint" id="as-foot-hint">
-            {hint}
-          </span>
-        ) : null}
-        {readOnly ? (
-          last ? null : (
-            <button type="button" className="gm-btn gm-btn--lg gm-btn--primary" disabled={saving} onClick={() => ctx.go((step + 1) as AiSetupStep)}>
-              {copy.nextPlain}
+      {foot ? (
+        <div className="as-foot" data-yura-avoid="">
+          {step > 1 ? (
+            <button type="button" className="gm-btn gm-btn--lg gm-btn--ghost" disabled={saving} onClick={() => ctx.go((step - 1) as AiSetupStep)}>
+              {copy.prev}
             </button>
-          )
-        ) : (
-          <>
-            {isSkippable(step) && skipLabel !== null ? (
-              <button type="button" className="gm-btn gm-btn--lg" disabled={saving} onClick={() => void ctx.advance(step, "skipped")}>
-                {skipLabel ?? copy.skip}
+          ) : null}
+          <span className="as-foot__gap" />
+          {hint ? (
+            <span className="as-foot__hint" id="as-foot-hint">
+              {hint}
+            </span>
+          ) : null}
+          {readOnly ? (
+            last ? null : (
+              <button type="button" className="gm-btn gm-btn--lg gm-btn--primary" disabled={saving} onClick={() => ctx.go((step + 1) as AiSetupStep)}>
+                {copy.nextPlain}
               </button>
-            ) : null}
-            {action ? (
-              <button
-                type="button"
-                className="gm-btn gm-btn--lg gm-btn--primary"
-                disabled={action.disabled || saving}
-                aria-busy={saving || undefined}
-                aria-describedby={hint ? "as-foot-hint" : undefined}
-                onClick={action.onClick}
-              >
-                {action.label}
-              </button>
-            ) : (
-              (primary as ReactNode)
-            )}
-          </>
-        )}
-      </div>
+            )
+          ) : (
+            <>
+              {isSkippable(step) && skipLabel !== null ? (
+                <button type="button" className="gm-btn gm-btn--lg" disabled={saving} onClick={() => void ctx.advance(step, "skipped")}>
+                  {skipLabel ?? copy.skip}
+                </button>
+              ) : null}
+              {action ? (
+                <button
+                  type="button"
+                  className="gm-btn gm-btn--lg gm-btn--primary"
+                  disabled={action.disabled || saving}
+                  aria-busy={saving || undefined}
+                  aria-describedby={hint ? "as-foot-hint" : undefined}
+                  onClick={action.onClick}
+                >
+                  {action.label}
+                </button>
+              ) : (
+                (primary as ReactNode)
+              )}
+            </>
+          )}
+        </div>
+      ) : null}
     </>
   );
 }

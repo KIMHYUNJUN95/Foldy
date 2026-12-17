@@ -757,6 +757,9 @@ describe("승인 · 버리기 되돌리기(E0 후속)", () => {
       undoRpc = () => ({ data: [{ status, restored_item_id: null }], error: null });
       expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual(expected);
     }
+    // 지난 대화 동의를 거둔 회사 — DB 가 거절하고(지운 항목도 되살아난다) 화면은 이유를 말한다.
+    undoRpc = () => ({ data: null, error: { code: "55000" } });
+    expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual({ ok: false, error: "stale", undoBlocked: "consent" });
     undoRpc = () => ({ data: null, error: { code: "55P03" } });
     expect(await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_1] })).toEqual({ ok: false, error: "failed" });
     undoRpc = () => ({ data: [], error: null });

@@ -148,7 +148,8 @@ export type KbErrorKey =
   | "failed";
 
 /** 되돌리기가 막힌 이유(`stale` 과 같이) — 10분 지남 · 그 사이 고침(새 항목 · 바뀐 옛 항목) · AI 답장이 이미 근거로 씀. */
-export type KbUndoBlocked = "expired" | "edited" | "used";
+/** `consent` = 지난 대화 사용 동의를 거둔 회사 — 되돌리면 승인한 답까지 없어져서 DB 가 막는다(51a §12-4). */
+export type KbUndoBlocked = "expired" | "edited" | "used" | "consent";
 
 export type KbFailure = { ok: false; error: KbErrorKey; conflictItemId?: string; langs?: string[]; undoBlocked?: KbUndoBlocked };
 
@@ -273,6 +274,8 @@ export type KbImportStatus = {
   cooldownUntil: string | null;
   /** 이 사람이 「지금 가져오기」를 누를 수 있나(관리 권한 · 지원 보기 아님). */
   canRun: boolean;
+  /** 지금 누르면 동의가 빠져 거절되나 — 누르기 전에 이유를 보인다(판정은 가져오기와 같은 `aiImportBlock`). */
+  needsConsent: boolean;
   caps: { maxCandidatesPerRun: number; maxPending: number };
   pendingCandidates: number;
 };

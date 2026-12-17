@@ -747,6 +747,7 @@ export type Database = {
           kind: "overseas_processing" | "past_conversation_use" | "auto_send_terms"
           organization_id: string
           revoked_at: string | null
+          revoked_by: string | null
           signed_at: string
           signed_by: string | null
           text_version: string
@@ -756,6 +757,7 @@ export type Database = {
           kind: "overseas_processing" | "past_conversation_use" | "auto_send_terms"
           organization_id: string
           revoked_at?: string | null
+          revoked_by?: string | null
           signed_at?: string
           signed_by?: string | null
           text_version: string
@@ -765,6 +767,7 @@ export type Database = {
           kind?: "overseas_processing" | "past_conversation_use" | "auto_send_terms"
           organization_id?: string
           revoked_at?: string | null
+          revoked_by?: string | null
           signed_at?: string
           signed_by?: string | null
           text_version?: string
@@ -11241,6 +11244,18 @@ export type Database = {
       ai_kb_usage_counts: {
         Args: { p_item_ids?: string[]; p_organization_id: string; p_since: string }
         Returns: { item_id: string; uses: number }[]
+      }
+      ai_setup_finish: {
+        Args: { p_organization_id: string }
+        Returns: boolean
+      }
+      ai_consent_revoke: {
+        Args: { p_kind: string; p_organization_id: string }
+        Returns: { changed: boolean; deleted_candidates: number; deleted_pairs: number; revoked_at: string | null }[]
+      }
+      ai_consent_withdrawn: {
+        Args: { p_kind: string; p_organization_id: string }
+        Returns: boolean
       }
       ai_org_set_paused: {
         Args: { p_organization_id: string; p_paused: boolean }

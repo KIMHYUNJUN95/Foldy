@@ -22,7 +22,8 @@ import { maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { embedTexts } from "@/lib/ai/providers/embeddings";
 import { NO_USAGE, READER_LIMITS, readDocumentWithClaude, type DocumentReader, type DocumentReaderInput } from "@/lib/ai/providers/document-reader";
 import type { ModelUsage } from "@/lib/ai/providers/text-model";
-import { isOrgAiOn, loadAiConsents } from "@/lib/ai/org-settings-server";
+import { canSendOverseas, isOrgAiOn, loadAiConsents, overseasBlock } from "@/lib/ai/org-settings-server";
+import { consentAllows } from "@/lib/ai/setup-model";
 import { extractReferenceText, type ExtractMime } from "@/lib/ai/reference-extract";
 import {
   REFERENCE_RULES,
@@ -164,6 +165,9 @@ export function meteredReader(deps: ReferenceDeps, organizationId: string, deadl
       return { ok: false, error: "reader_deferred", ...NO_USAGE };
     }
     if (!(await deps.budget.allows(organizationId))) return { ok: false, error: "budget_exhausted", ...NO_USAGE };
+    // 자료가 해외 AI로 나가기 직전 — 도는 사이 동의를 거뒀으면 보내지 않는다(51a §12-4).
+    const blocked = await overseasBlock(deps.service, organizationId);
+    if (blocked) return { ok: false, error: blocked, ...NO_USAGE };
     const reservation = await deps.budget.reserve(organizationId, estimateReaderUsage(input));
     let result: Awaited<ReturnType<DocumentReader>>;
     try {
@@ -342,15 +346,20 @@ function sealChunk(text: string): MaskedText {
 
 // ── 대목 쓰기 ─────────────────────────────────────────────────────────────────
 
-async function embedChunks(deps: ReferenceDeps, chunks: readonly ReferenceChunk[]): Promise<number[][] | null> {
+type EmbedOutcome = { ok: true; vectors: number[][] } | { ok: false; errorKey: "embed_unavailable" | "consent_required" | "failed" };
+
+/** 묶음마다 보내기 직전에 해외 처리 동의를 다시 본다(51a §12-4). */
+async function embedChunks(deps: ReferenceDeps, organizationId: string, chunks: readonly ReferenceChunk[]): Promise<EmbedOutcome> {
   const out: number[][] = [];
   for (let i = 0; i < chunks.length; i += GUEST_AI_CONFIG.embedBatch) {
     const part = chunks.slice(i, i + GUEST_AI_CONFIG.embedBatch);
+    const blocked = await overseasBlock(deps.service, organizationId);
+    if (blocked) return { ok: false, errorKey: blocked };
     const vectors = await deps.embed(part.map((chunk) => sealChunk(chunk.text)));
-    if (!vectors || vectors.length !== part.length) return null;
+    if (!vectors || vectors.length !== part.length) return { ok: false, errorKey: "embed_unavailable" };
     out.push(...vectors);
   }
-  return out;
+  return { ok: true, vectors: out };
 }
 
 /**
@@ -431,9 +440,9 @@ async function storeContent(
     if (!count.error && (count.count ?? 0) > 0) return { ok: true, changed: false, written: false, hash, chunks: count.count ?? 0, fingerprint: mask.fingerprint };
   }
   const previousHash = source.content_hash;
-  const vectors = await embedChunks(deps, chunks);
-  if (!vectors) return { ok: false, errorKey: "embed_unavailable" };
-  const replaced = await replaceChunks(deps.service, organizationId, source, chunks, vectors, { hash, pages: pageCount, now: deps.now(), fingerprint: mask.fingerprint });
+  const embedded = await embedChunks(deps, organizationId, chunks);
+  if (!embedded.ok) return embedded;
+  const replaced = await replaceChunks(deps.service, organizationId, source, chunks, embedded.vectors, { hash, pages: pageCount, now: deps.now(), fingerprint: mask.fingerprint });
   if (!replaced.ok) return replaced;
   return { ok: true, changed: hash !== previousHash, written: true, hash, chunks: chunks.length, fingerprint: mask.fingerprint };
 }
@@ -461,6 +470,8 @@ async function writeState(
   source: SourceRow,
   outcome: { ok: true; hash: string; pages?: number; raw?: string } | { ok: false; errorKey: string },
 ): Promise<void> {
+  // 동의를 거둬서 안 읽은 것은 자료 탓이 아니다 — 읽어 둔 자료는 「확인 필요 · 7일 뒤 사용 안 함」으로 보내지 않는다(51a §12-4).
+  if (!outcome.ok && outcome.errorKey === "consent_required" && source.last_ok_at) return;
   const state = nextSourceState(source as SourceState, outcome.ok ? { ok: true } : outcome, deps.now());
   const patch: { content_hash?: string; pages?: number; raw_sha256?: string } & typeof state = { ...state };
   if (outcome.ok) {
@@ -527,14 +538,14 @@ async function remaskStoredChunks(
   const next: ReferenceChunk[] = rows.map((row, index) => ({ ord: row.ord, page: row.page, text: masked[index], hash: contentHash(masked[index]) }));
   const changed = next.map((chunk, index) => ({ chunk, row: rows[index] })).filter(({ chunk, row }) => chunk.text !== row.body);
   if (changed.length > 0) {
-    const vectors = await embedChunks(deps, changed.map(({ chunk }) => chunk));
-    if (!vectors) return { ok: false, errorKey: "embed_unavailable" };
+    const embedded = await embedChunks(deps, organizationId, changed.map(({ chunk }) => chunk));
+    if (!embedded.ok) return embedded;
     const model = activeEmbedModel();
     for (const [index, { chunk, row }] of changed.entries()) {
       // 읽어 둔 본문일 때만 고친다 — 그 사이 다른 읽기가 대목을 바꿨으면(0줄) 옛 본문으로 덮지 않고 실패.
       const updated = await deps.service
         .from("knowledge_source_chunks")
-        .update({ body: chunk.text, content_hash: chunk.hash, embedding: toVectorLiteral(vectors[index]), embed_model: model })
+        .update({ body: chunk.text, content_hash: chunk.hash, embedding: toVectorLiteral(embedded.vectors[index]), embed_model: model })
         .eq("organization_id", organizationId)
         .eq("id", row.id)
         .eq("content_hash", row.content_hash)
@@ -787,6 +798,13 @@ async function touchJob(service: Service, organizationId: string, jobId: string)
   if (error) console.error("[ai-reference] heartbeat failed", code(error));
 }
 
+/** 읽지 않기 — 처음 읽기였으면 「읽는 중」으로 남지 않게 이유를 적는다. */
+async function refuseManual(deps: ReferenceDeps, input: { organizationId: string; sourceId: string }, errorKey: string): Promise<IngestOutcome> {
+  const source = await loadSource(deps.service, input.organizationId, input.sourceId).catch(() => null);
+  if (source) await writeState(deps, input.organizationId, source, { ok: false, errorKey });
+  return { ok: false, errorKey };
+}
+
 /**
  * 사람이 시작한 읽기 한 번(파일 올림 · 「지금 다시 읽기」 · 링크 추가) — 실행 줄(kind file|link, trigger manual) + 항목 하나를 남긴다
  * (51a §4-6 「읽은 글은 출처 · 읽은 시각과 함께 ai_import_jobs 에」). 액션이 `after()` 로 부른다.
@@ -800,7 +818,13 @@ export async function runManualReference(deps: ReferenceDeps, input: { organizat
   const job = runDate
     ? await insertJob(deps.service, { organizationId: input.organizationId, kind: input.kind, trigger: "manual", runDate, attempt: 1, actorUserId: input.actorUserId, now })
     : ({ ok: false, conflict: false } as const);
-  const outcome = input.kind === "file" ? await ingestFile(deps, input.organizationId, input.sourceId) : await refreshLink(deps, input.organizationId, input.sourceId);
+  // 액션이 누른 순간에 봤어도 뒤에서 도는 사이 거뒀을 수 있다 — 내려받기 · 읽기 전에 다시(AI 호출 직전에도 또 본다, 51a §12-4).
+  const blocked = await overseasBlock(deps.service, input.organizationId);
+  const outcome: IngestOutcome = blocked
+    ? await refuseManual(deps, input, blocked)
+    : input.kind === "file"
+      ? await ingestFile(deps, input.organizationId, input.sourceId)
+      : await refreshLink(deps, input.organizationId, input.sourceId);
   if (job.ok) {
     const source = await loadSource(deps.service, input.organizationId, input.sourceId).catch(() => null);
     await finishJob(deps.service, input.organizationId, job.jobId, [{ sourceId: input.sourceId, kind: input.kind, outcome, hash: source?.content_hash ?? null }], {
@@ -1107,7 +1131,7 @@ export async function proposeFrequentReferenceCandidates(
 /** 매일 다시 읽기를 하면 안 되는 까닭 — 해외 처리 동의(지금 판)가 없거나 AI 가 꺼짐 · 멈춤. 동의 읽기 실패는 던진다. */
 async function refreshBlock(service: Service, organizationId: string): Promise<"consent_required" | "ai_disabled" | null> {
   const [consents, on] = await Promise.all([loadAiConsents(service, organizationId), isOrgAiOn(service, organizationId)]);
-  return !consents.overseas_processing.signed ? "consent_required" : on ? null : "ai_disabled";
+  return !consentAllows(consents.overseas_processing, "signed") ? "consent_required" : on ? null : "ai_disabled";
 }
 
 export async function runDueReferenceRefreshes(
@@ -1233,6 +1257,8 @@ export async function runDueReferenceRemasks(
   for (const row of rows.slice(0, REFERENCE_REMASKS_PER_TICK)) {
     if (Date.now() > deadline) break;
     const organizationId = row.organization_id;
+    // 해외 처리 동의를 거둔 회사 — 자료를 잡지 않고 요청을 남긴다(다시 동의하면 다음 틱이 이어서 한다, 51a §12-4). SQL 대상에서도 빠진다.
+    if (!(await canSendOverseas(deps.service, organizationId))) continue;
     const listed = await deps.service
       .from("knowledge_sources")
       .select(SOURCE_COLUMNS)
@@ -1286,6 +1312,7 @@ export async function searchReferences(
   input: { organizationId: string; buildingId: string | null; roomId: string | null; query: MaskedText; limit?: number; now?: Date },
   embed: (texts: readonly MaskedText[]) => Promise<number[][] | null> = (texts) => embedTexts(texts, "query"),
 ): Promise<ReferenceHit[]> {
+  if (!(await canSendOverseas(service, input.organizationId))) return [];
   const vectors = await embed([input.query]);
   if (!vectors || vectors.length !== 1) return [];
   const { data, error } = await service.rpc("ai_reference_search", {

@@ -329,7 +329,7 @@ export function KbImportView({
           )}
         </div>
         <div className="kb-imp__act">
-          {button.kind === "hidden" ? null : (
+          {button.kind === "hidden" || button.kind === "consent" ? null : (
             <button
               type="button"
               className="gm-btn gm-btn--primary gm-btn--lg"
@@ -352,6 +352,11 @@ export function KbImportView({
               {kbImportTime(button.retryAt, fmt.localeTag, fmt.timeZone, false) === "—"
                 ? copy.importErrors.cooldown
                 : copy.importCooldown.replace("{time}", kbImportTime(button.retryAt, fmt.localeTag, fmt.timeZone, false))}
+            </p>
+          ) : null}
+          {button.kind === "consent" ? (
+            <p className="kb-sec__line" role="status">
+              {button.staff ? copy.importConsentStaff : copy.importNeedsConsent}
             </p>
           ) : null}
           {button.kind === "hidden" ? <p className="kb-sec__line">{copy.importAdminOnly}</p> : null}

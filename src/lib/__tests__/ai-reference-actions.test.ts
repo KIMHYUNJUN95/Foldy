@@ -1,3 +1,5 @@
+import { embedTexts } from "@/lib/ai/providers/embeddings";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
@@ -389,5 +391,54 @@ describe("신고 처리 — 고친 줄 0개면 성공이라 말하지 않는다(
     service.tables.knowledge_source_chunks = [];
     expect(await resolveReferenceMaskReport({ reportId: REPORT, status: "fixed", chunkBody: "고친 글" })).toEqual({ ok: false, error: "not_found" });
     expect(service.tables.knowledge_mask_reports[0].status).toBe("open");
+  });
+});
+
+describe("해외 처리 동의를 거둔 회사(51a §12-4)", () => {
+  const V = AI_CONSENT_VERSIONS.overseas_processing;
+  const withdraw = () => {
+    service.tables.ai_consents = [
+      { id: "k1", organization_id: ORG, kind: "overseas_processing", text_version: V, signed_at: "2026-12-01T00:00:00Z", signed_by: "u1", revoked_at: "2026-12-16T00:00:00Z", revoked_by: "u1" },
+    ];
+  };
+
+  it("올리기 · 링크 · 다시 읽기를 이유와 함께 거절하고 아무것도 남기지 않는다", async () => {
+    withdraw();
+    const before = JSON.stringify(service.tables.knowledge_sources);
+    const refused = { ok: false, error: "consent_required" };
+    expect(await createReferenceUploadUrl({ fileName: "a.pdf", mime: "application/pdf", bytes: 500 })).toEqual(refused);
+    expect(await addReferenceLink({ url: "https://example.com/new", refreshMode: "manual", scope: "org" })).toEqual(refused);
+    expect(await refreshReferenceNow(LINK)).toEqual(refused);
+    expect(JSON.stringify(service.tables.knowledge_sources)).toBe(before);
+    expect(afterCallbacks).toHaveLength(0);
+  });
+
+  it("올리는 사이 거두면 마무리가 파일 · 자료 줄을 지운다(고아 파일 없음)", async () => {
+    const created = await createReferenceUploadUrl({ fileName: "a.pdf", mime: "application/pdf", bytes: 500 });
+    if (!created.ok) throw new Error("create failed");
+    objects.set(created.path, { size: 500, mimetype: "application/pdf" });
+    withdraw();
+    expect(await finalizeReferenceUpload(created.sourceId)).toEqual({ ok: false, error: "consent_required" });
+    expect(objects.has(created.path)).toBe(false);
+    expect(service.tables.knowledge_sources.some((row) => row.id === created.sourceId)).toBe(false);
+    expect(afterCallbacks).toHaveLength(0);
+  });
+
+  it("가리기 고치기는 막고(임베딩), 그대로 두기 · 지우기는 된다", async () => {
+    withdraw();
+    vi.mocked(embedTexts).mockClear();
+    expect(await resolveReferenceMaskReport({ reportId: REPORT, status: "fixed", chunkBody: "고친 글" })).toEqual({ ok: false, error: "consent_required" });
+    expect(service.tables.knowledge_source_chunks[0].body).toBe("와이파이 [Wi-Fi]");
+    expect(embedTexts).not.toHaveBeenCalled();
+    expect(await resolveReferenceMaskReport({ reportId: REPORT, status: "dismissed" })).toEqual({ ok: true });
+    expect(await deleteReferenceSource(SRC)).toEqual({ ok: true });
+  });
+
+  it("목록이 이유를 미리 알려 준다 — 동의 기록이 없는 회사는 그대로 쓴다", async () => {
+    expect(await listReferenceSources()).toMatchObject({ ok: true, consentWithdrawn: false });
+    withdraw();
+    expect(await listReferenceSources()).toMatchObject({ ok: true, consentWithdrawn: true });
+    service.tables.ai_consents.push({ id: "k2", organization_id: ORG, kind: "overseas_processing", text_version: V, signed_at: "2026-12-17T00:00:00Z", signed_by: "u1", revoked_at: null, revoked_by: null });
+    expect(await listReferenceSources()).toMatchObject({ ok: true, consentWithdrawn: false });
   });
 });

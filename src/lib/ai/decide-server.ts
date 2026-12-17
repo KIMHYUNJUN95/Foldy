@@ -39,6 +39,7 @@ import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { compareWithClaude, findDifferingReferences, type ComparePair, type ReferenceComparer } from "@/lib/ai/reference-compare";
 import { proposeFrequentReferenceCandidates, searchReferences, type ReferenceHit } from "@/lib/ai/reference-server";
+import { canSendOverseas } from "@/lib/ai/org-settings-server";
 import { hasAnthropicKey } from "@/lib/guest-messages/ai-config";
 import { assistCapReached } from "@/lib/guest-messages/ai-assist-server";
 import { envAllowsSend } from "@/lib/org-settings-model";
@@ -270,7 +271,7 @@ async function differingReferences(
       pairs,
       allows: async () => {
         try {
-          return !(await assistCapReached(service, input.organizationId, input.now));
+          return (await canSendOverseas(service, input.organizationId)) && !(await assistCapReached(service, input.organizationId, input.now));
         } catch {
           return false;
         }

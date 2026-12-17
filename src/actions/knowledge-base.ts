@@ -678,6 +678,8 @@ export async function dismissKnowledgeCandidates(candidateIds: string[]): Promis
 /** 승인 · 버리기를 되돌릴 수 있는 시간(서버가 본다) — 토스트보다 넉넉하게, 그 사이 AI 가 쓰기 전까지만. */
 const UNDO_WINDOW_MS = 10 * 60_000;
 
+/** DB 가 「동의를 거둬서 안 됨」으로 거절할 때의 코드(`ai_past_material_guard_reopen`). */
+const CONSENT_REQUIRED = "55000";
 const undoBlocked = (reason: KbUndoBlocked): KbFailure => ({ ok: false, error: "stale", undoBlocked: reason });
 
 const UNDO_APPROVE_RESULT: Record<string, KbFailure> = {
@@ -710,6 +712,7 @@ export async function undoApproveKnowledgeCandidates(input: { itemId: string; ca
       p_candidate_ids: ids,
       p_window_seconds: UNDO_WINDOW_MS / 1000,
     });
+    if (error?.code === CONSENT_REQUIRED) return undoBlocked("consent");
     if (error) throw new Error(`undo approve: ${error.code ?? "unknown"}`);
     const row = (data ?? [])[0];
     if (!row) throw new Error("undo approve: empty");

@@ -7,7 +7,7 @@ import type { AiTestQuestion } from "@/lib/ai/setup-types";
 import type { Locale } from "@/lib/i18n";
 import { haptic } from "@/lib/haptics";
 import { CheckRow, Segmented, StepFrame, languageName, setupError, type AiSetupStepContext } from "./ai-setup-parts";
-import { accessDaysKey, consentsValid, finishBlock, minChecks } from "./ai-setup-view";
+import { accessDaysKey, consentsValid, enabledHintKey, finishBlock, minChecks } from "./ai-setup-view";
 import { AiTestChat, type AiTestTurn } from "./ai-test-chat";
 import type { AiSetupSamples } from "./step-profile";
 
@@ -69,6 +69,8 @@ export function StepTest({
     setFinishing(true);
     await ctx.run(async () => {
       const result = await finishAiSetup().catch(() => null);
+      // 막혔을 때 서버가 준 지금 상태를 받는다 — 다른 사람이 그사이 동의를 거뒀으면 무엇이 남았는지 바로 보인다.
+      if (result && !result.ok && result.state) ctx.onState(result.state);
       if (!result?.ok) return ctx.toast(setupError(result?.error, copy.errors), "error");
       ctx.onState(result.state);
       haptic("success");
@@ -93,7 +95,7 @@ export function StepTest({
       step={6}
       title={c.h}
       lead={c.lead}
-      hint={readOnly ? null : state.enabled ? (state.paused ? c.pausedOn : c.alreadyOn) : hint}
+      hint={readOnly ? null : state.enabled ? c[enabledHintKey(state)] : hint}
       primary={state.enabled ? null : { label: finishing ? copy.finishing : copy.finish, onClick: () => void finish(), disabled: block !== null }}
     >
       <div className={state.enabled ? "as-test as-test--chat" : "as-test"}>

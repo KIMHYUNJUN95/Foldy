@@ -5,6 +5,7 @@ import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
 import {
   AI_DISCLOSURE_DEFAULTS,
   canDoAiSetupAction,
+  consentAllows,
   consentStates,
   finishBlocker,
   normalizeSetupProfile,
@@ -102,5 +103,31 @@ describe("시험 질문 · 주제", () => {
       for (const lang of ["ko", "ja", "en"]) expect(question.text[lang]?.trim()).toBeTruthy();
       expect(KB_DEFAULT_TOPIC_KEYS).toContain(question.topicKey);
     }
+  });
+});
+
+describe("거둔 동의", () => {
+  const version = AI_CONSENT_VERSIONS.overseas_processing;
+  const line = (over: Partial<Parameters<typeof consentStates>[0][number]> = {}) => ({ id: "c1", kind: "overseas_processing", text_version: version, signed_at: "2026-12-16T00:00:00Z", signed_by: "u1", revoked_at: null, revoked_by: null, ...over });
+  const revoked = line({ revoked_at: "2026-12-17T00:20:00Z", revoked_by: "u2" });
+
+  it("거둔 줄만 있으면 거둠 — 누가 · 언제가 남고 서명으로 세지 않는다", () => {
+    expect(consentStates([revoked]).overseas_processing).toMatchObject({ signed: false, outdated: false, withdrawn: true, revokedAt: "2026-12-17T00:20:00Z", revokedBy: "u2" });
+    expect(consentStates([revoked]).past_conversation_use).toMatchObject({ signed: false, withdrawn: false, revokedAt: null });
+  });
+  it("여러 번 거뒀으면 가장 늦은 것", () => {
+    const states = consentStates([revoked, line({ id: "c2", revoked_at: "2026-12-18T00:00:00Z", revoked_by: "u3" })]);
+    expect(states.overseas_processing.revokedBy).toBe("u3");
+  });
+  it("다시 동의하면 거둠이 아니다(옛 판 동의가 살아 있어도 거둠이 아니라 옛 판)", () => {
+    expect(consentStates([revoked, line({ id: "c2", signed_at: "2026-12-18T00:00:00Z" })]).overseas_processing).toMatchObject({ signed: true, withdrawn: false, revokedAt: null });
+    expect(consentStates([revoked, line({ id: "c2", text_version: "2020-01-01" })]).overseas_processing).toMatchObject({ signed: false, outdated: true, withdrawn: false });
+  });
+  it("판정 하나 — 밤 · 매일 자동은 서명이 있어야, 사람이 누른 일 · 이미 쓰던 AI 는 거두지만 않았으면", () => {
+    const none = consentStates([]).overseas_processing;
+    const signed = consentStates([line()]).overseas_processing;
+    const withdrawn = consentStates([revoked]).overseas_processing;
+    expect([none, signed, withdrawn].map((state) => consentAllows(state, "signed"))).toEqual([false, true, false]);
+    expect([none, signed, withdrawn].map((state) => consentAllows(state, "not_withdrawn"))).toEqual([true, true, false]);
   });
 });

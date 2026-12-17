@@ -210,3 +210,15 @@ describe("시험 질문", () => {
     expect(questions).toHaveLength(10);
   });
 });
+
+describe("묻는 사이 해외 처리 동의를 거두면(51a §12-4)", () => {
+  it("분류도 초안도 모델로 보내지 않는다", async () => {
+    service.tables.ai_consents = [
+      { id: "k1", organization_id: ORG, kind: "overseas_processing", text_version: "1", signed_at: "2026-12-01T00:00:00Z", signed_by: "u1", revoked_at: "2026-12-15T00:00:00Z", revoked_by: "u1" },
+    ];
+    expect(await ask({ topicKey: null })).toEqual({ ok: false, error: "consent_required" });
+    expect(await ask({})).toEqual({ ok: false, error: "consent_required" });
+    expect(classify).not.toHaveBeenCalled();
+    expect(draft).not.toHaveBeenCalled();
+  });
+});

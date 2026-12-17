@@ -150,7 +150,7 @@ export async function startPastImport(
   try {
     const [consents, blocked, ctx, caps] = await Promise.all([
       loadAiConsents(service, organizationId),
-      aiImportBlock(service, organizationId),
+      aiImportBlock(service, organizationId, "past"),
       loadKbOrgContext(service, organizationId, now),
       guestAiCapsFor(service, organizationId),
     ]);
@@ -337,7 +337,7 @@ export async function runPastImport(
     if (!row || (row.status !== "running" && row.status !== "queued") || !row.cursor_at || !row.range_from) return "stopped";
     counts.created = row.candidate_count;
     lease = jobLease(service, organizationId, jobId, row.updated_at);
-    const blocked = await aiImportBlock(service, organizationId);
+    const blocked = await aiImportBlock(service, organizationId, "past");
     if (blocked) {
       await finish("cancelled", blocked);
       return "stopped";
@@ -480,7 +480,7 @@ async function importWindow(deps: PastImportDeps, input: WindowInput): Promise<W
   for (let at = 0; at < fresh.length; ) {
     if (at > 0 && Date.now() + PAST_IMPORT.batchReserveMs > input.deadline) return { ...step, end: "paused" };
     const room = await pendingRoom(service, organizationId);
-    const blocked = await aiImportBlock(service, organizationId);
+    const blocked = await aiImportBlock(service, organizationId, "past");
     if (blocked) return { ...step, end: blocked };
     if (!(await lease())) return { ...step, end: "stopped" };
     const batch = fresh.slice(at, at + Math.min(TOPIC_CLASSIFY_BATCH, room));

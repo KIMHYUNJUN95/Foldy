@@ -3380,7 +3380,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_import_text_hashes`** (새 표): PK `(organization_id, item_key)` · `content_hash` · `seen_at` — 숙소 · 칸 · 언어별 지난번 해시(`beds24:<숙소>:<칸>:<언어>`).
 - **`knowledge_source_dismissals`** (새 표): `organization_id` · `item_id`(`(item_id, org) → knowledge_items`, cascade) · `content_hash` · `dismissed_by`(→ auth.users, set null) · 유일 `(organization_id, item_id, content_hash)` — 「자료가 틀림」 뒤 같은 내용 다시 묻지 않기.
 - **`ai_org_settings`**: `import_max_candidates_per_run int not null default 30`(0~200) · `import_max_pending int not null default 100`(0~1000).
-- 함수 **`ai_kb_import_due_organizations(p_limit int default 5)`** → `(organization_id, run_date, timezone)` — security definer · `search_path ''` · service_role 만. 활성 회사 · AI 켜짐(`ai_org_settings.enabled` — 묶음 F `202701110101` 부터 멈추지 않음 · 동의 둘 다도) · Beds24 숙소 있음 · 회사 시간 ≥ 06:00 · 15분 안 하트비트 있는 도는 줄 없음 · 오늘 수동 실행 성공(done · error_code null) 없음 · 오늘 daily 줄이 없거나 모든 줄이 일시 실패(`beds24_unavailable|mask_unavailable|stale|start_failed` 또는 하트비트 멈춘 running)이고 마지막이 30분 지났고 attempt < 3, limit 1~50. 반환 칸은 그대로지만 본문을 바꿔 `drop function` 뒤 다시 만든다(앱 `planDailyAttempt` 와 같은 판정).
+- 함수 **`ai_kb_import_due_organizations(p_limit int default 5)`** → `(organization_id, run_date, timezone)` — security definer · `search_path ''` · service_role 만. 활성 회사 · AI 켜짐(`ai_org_settings.enabled` — 묶음 F `202701110101` 부터 멈추지 않음 · 동의도 — `202701120101` 부터 해외 처리 동의만) · Beds24 숙소 있음 · 회사 시간 ≥ 06:00 · 15분 안 하트비트 있는 도는 줄 없음 · 오늘 수동 실행 성공(done · error_code null) 없음 · 오늘 daily 줄이 없거나 모든 줄이 일시 실패(`beds24_unavailable|mask_unavailable|stale|start_failed` 또는 하트비트 멈춘 running)이고 마지막이 30분 지났고 attempt < 3, limit 1~50. 반환 칸은 그대로지만 본문을 바꿔 `drop function` 뒤 다시 만든다(앱 `planDailyAttempt` 와 같은 판정).
 - **`beds24_tick_if_needed()`** 다시 정의: 위 함수에 대상이 있으면 할 일로 본다(나머지는 `202612030402` 그대로).
 - 서버 코드: `src/lib/ai/{kb-import-model,kb-import-server}.ts` · `src/actions/knowledge-import.ts` · 타입 `src/types/database.ts`. 역할 시험 `scripts/dev/ai-msg-e1-role-sim.sql`(45개).
 
@@ -3414,7 +3414,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **인덱스** `ai_runs_org_prompt_hash_idx (organization_id, prompt_hash) where prompt_hash is not null` — 「자료와 다름」 비교 결과 캐시(`prompt_version = 'reference_compare_v1'`)를 회사 · 프롬프트 해시로 찾기.
 - 버킷 `knowledge-sources` 의 사람 읽기 정책 drop — 사람 정책 0개. 역할 시험 `scripts/dev/ai-msg-e2-role-sim.sql` 189개.
 
-## 2026-12-16 AI 손님 메시지 묶음 F — 세팅 마법사 · 시험 채팅 (`202701110101_ai_setup`, **로컬만 적용 · 운영 미적용 · 커밋함 · 푸시 전**)
+## 2026-12-16 AI 손님 메시지 묶음 F — 세팅 마법사 · 시험 채팅 (`202701110101_ai_setup`, **운영 적용 2026-12-17 · 커밋함 · 푸시 전**)
 
 설명 · 액션 계약은 51a §12. **순서: 마이그레이션 먼저, 앱 배포는 그다음** — 코드가 먼저 나가면 새 칸 · 켜짐 줄이 없어 이미 쓰던 회사의 초안이 멈춘다.
 
@@ -3425,3 +3425,16 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_runs.kind`** + `test_chat`. 부분 인덱스 `ai_runs_reserved_cost_idx`(옛 `ai_runs_kb_extract_cost_idx` 대신). AI 비용 합 두 함수가 `kb_extract` · `test_chat` 을 센다.
 - **함수**(모두 service_role 만): `ai_run_reserve(org, kind, since, org_cap, platform_cap, reserve)` → 예약 줄 id, 한도를 넘으면 null(초안 예약과 같은 잠금) · `ai_past_conversation_counts(org, from, to)` → `(conversations, staff_replies)` · `ai_kb_import_due_organizations` 다시 정의(켜짐 · 안 멈춤 · 동의 둘 다 · `consent_required` · `ai_disabled` 다시 하기 + 2분 넘게 끊긴 지난 대화 이어 하기 — 이 줄은 `run_date` 가 null 이고 매일 가져오기로 넘어가지 않는다. 하루 넘은 줄도 돌려줘 앱이 닫는다) · `ai_reference_refresh_due_organizations` 다시 정의(안 멈춤 · 국외 처리 동의 추가, `ai_disabled` · `consent_required` 다시 하기).
 - `log_platform_access_view` 화면 종류 목록에 `ai`(`/admin/ai/…`).
+
+## 2026-12-17 AI 동의 거두기 · 멈추기 (`202701120101_ai_consent_revoke`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+
+규칙은 51a §12-4. **순서: 마이그레이션 먼저, 앱 배포는 그다음**(먼저 들어가도 지금 앱은 그대로 돈다).
+
+- **`ai_consents`** + `revoked_by uuid`(거둔 사람). 동의 줄은 지우지 않고 `revoked_at` · `revoked_by` 만 적는다.
+- **`ai_consent_withdrawn(p_organization_id, p_kind)`** → boolean: 거둔 줄이 있고 유효한 줄이 없음. 동의 기록이 한 번도 없는 회사는 false.
+- **`ai_consent_revoke(p_organization_id, p_kind)`** → `(changed, revoked_at, deleted_pairs, deleted_candidates)`. 회사별 advisory 잠금 안에서 거두기 + 해외 처리면 `paused_at` + 지난 대화면 `guest_reply_pairs` 전부와 승인 전 `knowledge_candidates`(`source = 'past_conversation'`) · 추가 전 `guest_reply_candidates`(출처 칸 없음) 지우기, 이미 승인 · 추가한 후보의 지난 대화 흔적 비우기(칸 목록은 51a §12-4) + 돌던 `ai_import_jobs` 닫기(`consent_required`).
+- **트리거** `ai_past_material_guard_insert()` · `ai_past_material_guard_reopen()`(위 세 표): 거둔 회사의 새 지난 대화 줄은 말없이 버린다(예외가 없어 옛 앱의 묶음 쓰기가 통째로 실패하지 않는다). 승인 · 추가를 되돌리는 것은 `55000 consent_required` 로 거절해 승인한 답을 지킨다.
+- **`ai_setup_finish(p_organization_id)`** → boolean: 동의 확인과 켜기를 거두기와 같은 advisory 잠금(shared) 안에서 한 번에.
+- **`ai_reference_remask_due_organizations`** 다시 정의: 해외 처리를 거둔 회사는 뺀다.
+- **`ai_org_set_paused`** 다시 정의: 해외 처리를 거둔 채면 다시 켜기를 `55000 consent_required` 로 거절.
+- **`ai_kb_import_due_organizations`** 다시 정의: 매일 가져오기는 해외 처리 동의만 본다(위 묶음 F 의 「동의 둘 다」를 대신함).

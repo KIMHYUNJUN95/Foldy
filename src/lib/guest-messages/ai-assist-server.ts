@@ -14,7 +14,7 @@
 
 import "server-only";
 
-import { isOrgAiOn, loadDraftProfile } from "@/lib/ai/org-settings-server";
+import { canSendOverseas, isOrgAiOn, loadDraftProfile } from "@/lib/ai/org-settings-server";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clipMasked, joinMasked, maskForModel, maskedPrompt, type MaskedText } from "@/lib/ai/mask";
@@ -156,10 +156,40 @@ export async function loadRecentThread(db: Client, organizationId: string, conve
 type PairEmbedding = { literal: string; vector: number[] };
 
 /**
+ * DB 에 남기지 못하는 질문 숫자의 짧은 기억 — 지난 대화 동의를 거둔 회사는 guest_reply_pairs 에 아무것도 남기지 않는다(51a §12-4).
+ * 열쇠는 회사 · 메시지 · 모델 · 글의 해시, 값은 숫자만(글은 들고 있지 않다). 이 서버 메모리에만 · 30분 · 200개.
+ */
+const QUESTION_CACHE_MAX = 200;
+const QUESTION_CACHE_TTL_MS = 30 * 60_000;
+const questionVectors = new Map<string, { vector: number[]; until: number }>();
+
+function questionCacheKey(organizationId: string, question: ThreadMessage): string {
+  return sha256([organizationId, question.id, activeEmbedModel(), question.body ?? ""].join("\n"));
+}
+
+function readQuestionVector(key: string): number[] | null {
+  const hit = questionVectors.get(key);
+  if (!hit) return null;
+  questionVectors.delete(key);
+  if (hit.until <= Date.now()) return null;
+  questionVectors.set(key, hit);
+  return hit.vector;
+}
+
+function rememberQuestionVector(key: string, vector: number[]): void {
+  questionVectors.set(key, { vector, until: Date.now() + QUESTION_CACHE_TTL_MS });
+  // Map 은 넣은 순서 — 맨 앞이 가장 오래 안 쓴 것.
+  for (const oldest of questionVectors.keys()) {
+    if (questionVectors.size <= QUESTION_CACHE_MAX) break;
+    questionVectors.delete(oldest);
+  }
+}
+
+/**
  * 질문 줄 준비 — 이미 같은 모델로 바꿔 둔 줄이 있으면 그 숫자, 없으면 바꿔서 저장(답은 비워 둠 — 보낼 때 · 백필이 채운다).
  * 저장 실패(표 없음 등)는 숫자만 돌려준다(검색은 계속).
  */
-async function ensureQuestionEmbedding(
+export async function ensureQuestionEmbedding(
   db: Client,
   organizationId: string,
   conversation: ConversationDbRow,
@@ -179,6 +209,11 @@ async function ensureQuestionEmbedding(
   const stored = row && row.embed_model === activeEmbedModel() ? parseVector(row.embedding) : null;
   if (stored && stored.length === GUEST_AI_CONFIG.embedDim) return { literal: toVectorLiteral(stored), vector: stored };
 
+  const cacheKey = questionCacheKey(organizationId, question);
+  const cached = readQuestionVector(cacheKey);
+  if (cached) return { literal: toVectorLiteral(cached), vector: cached };
+  if (!(await canSendOverseas(db, organizationId))) return null;
+
   const questionText = maskQuestion(assistTextOf(question.body), codes, [conversation.guest_name]);
   const vectors = await embedTexts(
     [maskForModel(questionText, { source: "guest", secrets: codes, names: [conversation.guest_name], reservationNumbers })],
@@ -187,6 +222,7 @@ async function ensureQuestionEmbedding(
   if (!vectors) return null;
   const vector = vectors[0];
   const literal = toVectorLiteral(vector);
+  // 지난 대화 동의를 거둔 회사면 DB 트리거(`ai_past_material_guard_insert`)가 이 줄을 조용히 버린다 — 이번 초안의 검색에만 쓰고 남기지 않는다(51a §12-4).
   const saved = await db.from("guest_reply_pairs").upsert(
     {
       organization_id: organizationId,
@@ -200,8 +236,10 @@ async function ensureQuestionEmbedding(
       updated_at: new Date().toISOString(),
     },
     { onConflict: "question_message_id" },
-  );
+  ).select("id");
   if (saved.error) console.error("[guest-ai] pair save failed", { code: saved.error.code });
+  // 남지 않았으면(위 트리거 · 저장 실패) 대화를 열 때마다 다시 Voyage 를 부르지 않게 잠깐만 기억한다.
+  if (saved.error || ((saved.data ?? []) as unknown[]).length === 0) rememberQuestionVector(cacheKey, vector);
   return { literal, vector };
 }
 
@@ -237,6 +275,8 @@ export async function savedReplyVectors(db: Client, organizationId: string, repl
   }
   for (let start = 0; start < stale.length; start += GUEST_AI_CONFIG.embedBatch) {
     const part = stale.slice(start, start + GUEST_AI_CONFIG.embedBatch);
+    // 해외 처리 동의를 거둔 회사 — 저장된 답장은 그대로 두고 숫자만 안 만든다. 다시 동의하면 다음 검색이 빠진 것부터 채운다(51a §12-4).
+    if (!(await canSendOverseas(db, organizationId))) break;
     const made = await embedTexts(part.map(savedReplyEmbedText), "document");
     if (!made) break;
     const rows = part.map((reply, index) => {
@@ -874,6 +914,11 @@ export async function buildAssistDraft(
 
   const [phrase, profile] = await Promise.all([getOrgAiBusinessPhrase(db, organizationId, orgSettings), loadDraftProfile(db, organizationId)]);
   const system = maskForModel(buildDraftSystemPrompt(phrase, profile), { source: "org" });
+  // 준비하는 사이 해외 처리 동의를 거뒀으면 부르지 않는다 — 잡아 둔 비용은 0 으로 정산(51a §12-4).
+  if (!(await canSendOverseas(db, organizationId))) {
+    await settleReserved(db, organizationId, draftId, { input_tokens: 0, output_tokens: 0, cost_micro_usd: 0, kind: "failed" });
+    return { ok: false, errorKey: "unavailable" };
+  }
   const call = await callDraftModel(system, user, viewer.lang);
   const usage = {
     model: call.model,

@@ -15,6 +15,7 @@ import type {
   KbScope,
   KbTextInput,
   KbTopic,
+  KbUndoBlocked,
 } from "@/lib/ai/kb-types";
 
 /** 칸 상태 — `approved` 승인 · `common` 회사 공통 답이 대신 · `empty` 질문이 왔는데 답 없음(빨강) · `none` — · `human` 사람이 답함 · `perBuilding` 회사 칸인데 건물마다 답. */
@@ -270,10 +271,10 @@ export function roomsWithKind(codes: readonly AccessCodeStatus[], buildingId: st
 // ── 되돌리기(서버 액션, 51a §10-10a) ──────────────────────────────────────────────
 
 /**
- * 되돌리기 실패 문구 키 — 막힌 이유(`undoBlocked`: 10분 지남 · 그 사이 고침 · AI 가 씀)가 있으면 그것,
+ * 되돌리기 실패 문구 키 — 막힌 이유(`undoBlocked`: 10분 지남 · 그 사이 고침 · AI 가 씀 · 지난 대화 동의를 거둠)가 있으면 그것,
  * 이미 처리됨 · 권한 없음(승인한 사람만) · 없어짐은 「되돌릴 수 없어요」 한 줄, 그 밖은 실패.
  */
-export function kbUndoFailKey(failure: KbFailure): "expired" | "edited" | "used" | "gone" | "failed" {
+export function kbUndoFailKey(failure: KbFailure): KbUndoBlocked | "gone" | "failed" {
   if (failure.undoBlocked) return failure.undoBlocked;
   if (failure.error === "already_decided" || failure.error === "forbidden" || failure.error === "not_found") return "gone";
   return "failed";

@@ -36,7 +36,6 @@ export function StepImport({ ctx, kbCopy, buildings }: { ctx: AiSetupStepContext
   // 연속으로 못 읽은 횟수 — 한 번은 그냥 다시 읽고, 거듭되면 오류 + 다시 시도.
   const [fails, setFails] = useState(0);
   const [sending, setSending] = useState(false);
-  const [needsConsent, setNeedsConsent] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(!state.hasBeds24);
   const alive = useRef(true);
 
@@ -66,7 +65,7 @@ export function StepImport({ ctx, kbCopy, buildings }: { ctx: AiSetupStepContext
   async function run() {
     setSending(true);
     const result = await runBeds24ImportNow().catch(() => null);
-    setNeedsConsent(Boolean(result && !result.ok && result.needsConsent));
+    // 동의가 빠진 거절은 아래 다시 읽기가 안내로 바꿔 보여 준다.
     if (!result?.ok && !result?.needsConsent) {
       const key = knownKey(result?.error ?? null, kbCopy.importErrors);
       ctx.toast(key ? kbCopy.importErrors[key] : setupError(result?.error, copy.errors), "error");
@@ -131,11 +130,13 @@ export function StepImport({ ctx, kbCopy, buildings }: { ctx: AiSetupStepContext
                   <p className="as__sub">{c.leave}</p>
                 </div>
               ) : null}
-              {needsConsent && !running ? (
-                <Note title={c.needConsent}>
-                  <button type="button" className="gm-btn" onClick={() => ctx.go(1)}>
-                    {copy.past.goConsent}
-                  </button>
+              {button?.kind === "consent" ? (
+                <Note title={readOnly ? kbCopy.importConsentStaff : c.needConsent}>
+                  {readOnly ? null : (
+                    <button type="button" className="gm-btn" onClick={() => ctx.go(1)}>
+                      {state.consents.overseas_processing.withdrawn ? copy.consent.again : copy.past.goConsent}
+                    </button>
+                  )}
                 </Note>
               ) : null}
               {broken && !running ? (
@@ -163,7 +164,7 @@ export function StepImport({ ctx, kbCopy, buildings }: { ctx: AiSetupStepContext
                   </ul>
                 </section>
               ) : null}
-              {!readOnly && !running && button && button.kind !== "hidden" ? (
+              {!readOnly && !running && button && button.kind !== "hidden" && button.kind !== "consent" ? (
                 <div className="as-actions">
                   <button type="button" className={job ? "gm-btn" : "gm-btn gm-btn--primary"} disabled={button.kind !== "ready"} onClick={() => void run()}>
                     {job ? c.runAgain : c.run}

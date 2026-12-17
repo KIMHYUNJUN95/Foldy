@@ -174,6 +174,7 @@ export type RefReason =
   | "deferred"
   | "unchanged"
   | "budget"
+  | "consent"
   | "linksFull"
   | "interrupted"
   | "waiting"
@@ -209,6 +210,8 @@ const REASONS: Readonly<Record<string, RefReason>> = {
   unchanged: "unchanged",
   // 회사 달 AI 예산을 다 씀 — 서버가 다시 하지 않는다.
   budget_exhausted: "budget",
+  // 해외 처리 동의를 거둔 회사(51a §12-4).
+  consent_required: "consent",
 };
 
 export function refReason(key: string | null): RefReason | null {

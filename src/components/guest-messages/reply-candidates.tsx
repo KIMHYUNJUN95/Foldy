@@ -26,6 +26,7 @@ import {
   undoAddReplyCandidate,
   undoGuestInfoReplyCandidate,
   type CandidateActionResult,
+  type RunCandidatesResult,
 } from "@/actions/guest-message-candidates";
 import { AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
 import { AdminUndoToast } from "@/components/admin/shared/admin-undo-toast";
@@ -110,6 +111,8 @@ function actionError(copy: GmCopy, key: Exclude<CandidateActionResult, { ok: tru
       return copy.candErrConflict;
     case "changed":
       return copy.candErrChanged;
+    case "consent_required":
+      return copy.candErrConsent;
     case "too_long":
       return copy.candErrTooLong;
     case "limit":
@@ -123,7 +126,15 @@ function actionError(copy: GmCopy, key: Exclude<CandidateActionResult, { ok: tru
   }
 }
 
-function runError(copy: GmCopy, key: "forbidden" | "unavailable" | "busy" | "cap" | "failed"): string {
+/** 새로 찾을 수 없는 이유 한 줄(동의를 거둠 · 멈춤). 다시 켤 수 없는 사람에게는 어드민에게 알려 달라고 한다. */
+function blockedText(copy: GmCopy, load: CandidateLoad): string | null {
+  if (load.kind !== "ready" || !load.runBlocked || !load.overview.available) return null;
+  if (load.runBlocked === "consent_required") return load.canRun ? copy.candBlockedConsent : copy.candBlockedConsentAsk;
+  return load.canRun ? copy.candBlockedOff : copy.candBlockedOffAsk;
+}
+
+function runError(copy: GmCopy, key: Exclude<RunCandidatesResult, { ok: true }>["errorKey"]): string {
+  if (key === "consent_required") return copy.candBlockedConsent;
   if (key === "forbidden") return copy.forbidden;
   if (key === "busy") return copy.candRunErrBusy;
   if (key === "cap") return copy.candRunErrCap;
@@ -180,7 +191,7 @@ function toLoad(result: Awaited<ReturnType<typeof getReplyCandidates>>): Candida
       ? { kind: "ready", overview: { available: false, lastRun: null, pending: [], decided: [] }, kinds: [], canRun: false }
       : { kind: "error" };
   }
-  return { kind: "ready", overview: { available: result.available, lastRun: result.lastRun, pending: result.pending, decided: result.decided }, kinds: result.kinds, canRun: result.canRun };
+  return { kind: "ready", overview: { available: result.available, lastRun: result.lastRun, pending: result.pending, decided: result.decided }, kinds: result.kinds, canRun: result.canRun, runBlocked: result.runBlocked };
 }
 
 /**
@@ -609,7 +620,7 @@ function PhraseDetail({
 
   return (
     <>
-      <AiLine text={`${copy.candFrom} · ${fill(copy.candAsked, { n: candidate.askCount })}`} position={position} />
+      <AiLine text={candidate.askCount > 0 ? `${copy.candFrom} · ${fill(copy.candAsked, { n: candidate.askCount })}` : copy.candFrom} position={position} />
       {editing ? (
         <label className="gm-cand-notch" data-draft={edited.title ? "" : undefined}>
           <span className="gm-cand-notch__label">{copy.candName}</span>
@@ -1207,6 +1218,7 @@ export function AdminReplyCandidates({
   // 건물 칸만 고치는 사람(관리 권한 없음)은 「정해 둔 문구」 탭이 없다 — 대화로 돌아간다.
   const backHref = kinds.includes("saved_reply") ? "/admin/messages?tab=replies" : "/admin/messages";
   const backLabel = kinds.includes("saved_reply") || load.kind !== "ready" ? copy.tabSavedReplies : copy.tabConversations;
+  const blocked = blockedText(copy, load);
   const intro =
     view === "phrase" ? (sourceCount > 0 ? fill(copy.candIntroPhrase, { n: sourceCount.toLocaleString(locale) }) : copy.candIntroPhraseNoCount) : copy.candIntroInfo;
   const filterItems: Array<{ id: CandidateFilter; label: string; count: number }> = [
@@ -1236,7 +1248,7 @@ export function AdminReplyCandidates({
     main = <StateBox icon={<Info size={22} />} title={copy.candUnavailableTitle} body={copy.candUnavailableBody} />;
   } else if (screen === "empty") {
     main = (
-      <StateBox icon={<PenLine size={22} />} title={copy.candEmptyTitle} body={runButton(load) === "ready" ? copy.candEmptyRunBody : copy.candEmptyBody}>
+      <StateBox icon={<PenLine size={22} />} title={copy.candEmptyTitle} body={blocked ?? (runButton(load) === "ready" ? copy.candEmptyRunBody : copy.candEmptyBody)}>
         {runButton(load) !== "hidden" ? (
           <button type="button" className="gm-btn gm-btn--primary" disabled={runner.running || runButton(load) === "running"} onClick={runner.start}>
             {runner.running || runButton(load) === "running" ? copy.candRunning : copy.candRun}
@@ -1281,7 +1293,7 @@ export function AdminReplyCandidates({
           <h1>{view === "phrase" ? copy.candTitlePhrase : copy.candTitleInfo}</h1>
           <RunButton load={load} copy={copy} onRun={runner.start} running={runner.running} />
         </div>
-        <p className="gm-cand__intro">{intro}</p>
+        {blocked && screen === "empty" ? null : <p className="gm-cand__intro">{blocked ?? intro}</p>}
         {note ? <p className="gm-cand__note">{note}</p> : null}
         {showList || screen === "done" ? (
           <Filters label={copy.candFiltersLabel} items={filterItems} value={filter} onChange={setFilter} trailing={view === "phrase" && filter === "pending" ? <span className="gm-cand-sort">{copy.candSortAsked}</span> : null} />
@@ -1573,6 +1585,7 @@ export function MobileReplyCandidates({ copy, locale, similarTitles }: { copy: G
 
   const screen = candidateScreen(load, activeFilter === "info" ? "guest_info" : "saved_reply", "pending");
   const sourceCount = overview?.lastRun?.sourceCount ?? 0;
+  const blocked = blockedText(copy, load);
   const runNoteLine = runButton(load) !== "hidden" ? runNoteText(copy, runNote(overview?.lastRun ?? null)) : null;
 
   const filterItems: Array<{ id: MobileFilter; label: string; count?: number }> = [];
@@ -1687,7 +1700,7 @@ export function MobileReplyCandidates({ copy, locale, similarTitles }: { copy: G
     listBody = <StateBox icon={<Info size={22} />} title={copy.candUnavailableTitle} body={copy.candUnavailableBody} />;
   } else if (screen === "empty") {
     listBody = (
-      <StateBox icon={<PenLine size={22} />} title={copy.candEmptyTitle} body={runButton(load) === "ready" ? copy.candEmptyRunBody : copy.candEmptyBody}>
+      <StateBox icon={<PenLine size={22} />} title={copy.candEmptyTitle} body={blocked ?? (runButton(load) === "ready" ? copy.candEmptyRunBody : copy.candEmptyBody)}>
         {runButton(load) !== "hidden" ? (
           <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" disabled={runner.running || runButton(load) === "running"} onClick={runner.start}>
             {runner.running || runButton(load) === "running" ? copy.candRunning : copy.candRun}
@@ -1728,7 +1741,7 @@ export function MobileReplyCandidates({ copy, locale, similarTitles }: { copy: G
                     <b>{pick(item.title, lang)}</b>
                     <span>{pick(item.question, lang) || pick(item.bodies, lang)}</span>
                   </span>
-                  <span className="gm-cand-row__count">{fill(copy.candTimes, { n: item.askCount })}</span>
+                  {item.askCount > 0 ? <span className="gm-cand-row__count">{fill(copy.candTimes, { n: item.askCount })}</span> : null}
                 </button>
               </div>
             </div>
@@ -1767,7 +1780,7 @@ export function MobileReplyCandidates({ copy, locale, similarTitles }: { copy: G
         <h1>{copy.candTitleMobile}</h1>
         <RunButton load={load} copy={copy} onRun={runner.start} running={runner.running} />
       </div>
-      <p className="gm-cand__intro">{sourceCount > 0 ? fill(copy.candIntroMobile, { n: sourceCount.toLocaleString(locale) }) : copy.candIntroMobileNoCount}</p>
+      {blocked && screen === "empty" ? null : <p className="gm-cand__intro">{blocked ?? (sourceCount > 0 ? fill(copy.candIntroMobile, { n: sourceCount.toLocaleString(locale) }) : copy.candIntroMobileNoCount)}</p>}
       {runNoteLine ? <p className="gm-cand__note">{runNoteLine}</p> : null}
       {load.kind === "ready" && kinds.length > 0 ? (
         <Filters

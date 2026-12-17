@@ -233,6 +233,7 @@ export const ACTIVITY_ACTIONS = [
   "reply_candidate.undo_apply",
   // AI 세팅 마법사(51a §12-3)
   "guest_ai.consent_sign",
+  "guest_ai.consent_revoke",
   "guest_ai.profile_save",
   "guest_ai.setup_finish",
   "guest_ai.pause",

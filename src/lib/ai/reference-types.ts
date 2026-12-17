@@ -6,6 +6,8 @@ export type ReferenceFailure = {
   ok: false;
   error:
     | "forbidden"
+    /** 해외 처리 동의를 거둔 회사 — 자료를 해외 AI로 보내지 않는다(51a §12-4). */
+    | "consent_required"
     | "invalid"
     | "not_found"
     | "failed"
@@ -50,7 +52,7 @@ export type ReferenceSource = {
 };
 
 export type ReferenceListResult =
-  | { ok: true; sources: ReferenceSource[]; usage: ReferenceUsage; limits: ReferenceLimits; canManage: boolean; canReport: boolean }
+  | { ok: true; sources: ReferenceSource[]; usage: ReferenceUsage; limits: ReferenceLimits; canManage: boolean; canReport: boolean; consentWithdrawn: boolean }
   | ReferenceFailure;
 
 export type ReferenceUploadUrlResult = { ok: true; sourceId: string; bucket: string; path: string; token: string } | ReferenceFailure;

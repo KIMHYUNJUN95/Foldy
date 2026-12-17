@@ -38,18 +38,25 @@ const NOW = new Date("2026-12-15T03:00:00Z");
 
 describe("「지금 가져오기」 버튼 상태", () => {
   it("권한 없음(매니저 · 지원 보기) → 숨김", () => {
-    expect(kbImportButton({ canRun: false, running: true, cooldownUntil: null }, NOW)).toEqual({ kind: "hidden" });
+    expect(kbImportButton({ canRun: false, running: true, cooldownUntil: null, needsConsent: false }, NOW)).toEqual({ kind: "hidden" });
   });
   it("도는 중 · 보내는 중 → running", () => {
-    expect(kbImportButton({ canRun: true, running: true, cooldownUntil: null }, NOW).kind).toBe("running");
-    expect(kbImportButton({ canRun: true, running: false, cooldownUntil: null }, NOW, true).kind).toBe("running");
+    expect(kbImportButton({ canRun: true, running: true, cooldownUntil: null, needsConsent: false }, NOW).kind).toBe("running");
+    expect(kbImportButton({ canRun: true, running: false, cooldownUntil: null, needsConsent: false }, NOW, true).kind).toBe("running");
+  });
+  it("동의가 빠졌으면 누르기 전에 이유 — 쉬는 시간보다 먼저, 권한 없는 사람에게는 어드민에게 알리라고", () => {
+    const status = { canRun: true, running: false, cooldownUntil: "2026-12-15T03:10:00Z", needsConsent: true };
+    expect(kbImportButton(status, NOW)).toEqual({ kind: "consent", staff: false });
+    expect(kbImportButton({ ...status, canRun: false }, NOW)).toEqual({ kind: "consent", staff: true });
+    expect(kbImportButton({ ...status, running: true }, NOW)).toEqual({ kind: "running" });
+    expect(kbJobErrorKey("consent_required")).toBe("consent_required");
   });
   it("쉬는 시간이 남았으면 cooldown, 지났으면 ready", () => {
-    expect(kbImportButton({ canRun: true, running: false, cooldownUntil: "2026-12-15T03:10:00Z" }, NOW)).toEqual({
+    expect(kbImportButton({ canRun: true, running: false, cooldownUntil: "2026-12-15T03:10:00Z", needsConsent: false }, NOW)).toEqual({
       kind: "cooldown",
       retryAt: "2026-12-15T03:10:00Z",
     });
-    expect(kbImportButton({ canRun: true, running: false, cooldownUntil: "2026-12-15T02:59:00Z" }, NOW).kind).toBe("ready");
+    expect(kbImportButton({ canRun: true, running: false, cooldownUntil: "2026-12-15T02:59:00Z", needsConsent: false }, NOW).kind).toBe("ready");
   });
 });
 

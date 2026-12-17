@@ -15,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 
 import { logActivityAfterResponse } from "@/lib/activity-log";
+import { pastUseBlock } from "@/lib/ai/org-settings-server";
 import { GUEST_PROPERTY_NAME_MAX } from "@/lib/guest-messages/limits";
 import { UUID_RE } from "@/lib/guest-messages/inbox-model";
 import {
@@ -97,7 +98,8 @@ function validKind(kind: unknown): kind is Kind {
 }
 
 export type CandidateOverviewResult =
-  | ({ ok: true; canRun: boolean; kinds: Kind[] } & CandidateOverview)
+  /** `runBlocked` — 지금 새로 찾을 수 없는 이유(동의를 거둠 > 멈춤 · 꺼짐). 화면은 「다시 찾기」 대신 이유를 보여 준다. */
+  | ({ ok: true; canRun: boolean; runBlocked: "consent_required" | "ai_disabled" | null; kinds: Kind[] } & CandidateOverview)
   | { ok: false; errorKey: "forbidden" | "failed" };
 
 /** 후보 화면 열기 — 권한 있는 종류만. 키가 없으면 `available: false`(화면은 「사용할 수 없음」). */
@@ -105,15 +107,16 @@ export async function getReplyCandidates(): Promise<CandidateOverviewResult> {
   const auth = await gate();
   if (!auth.ok) return { ok: false, errorKey: "forbidden" };
   try {
-    const overview = await loadCandidateOverview(getSupabaseServiceClient(), auth.organizationId, auth.kinds);
-    return { ok: true, canRun: auth.kinds.includes("saved_reply"), kinds: auth.kinds, ...overview };
+    const db = getSupabaseServiceClient();
+    const [overview, runBlocked] = await Promise.all([loadCandidateOverview(db, auth.organizationId, auth.kinds), pastUseBlock(db, auth.organizationId)]);
+    return { ok: true, canRun: auth.kinds.includes("saved_reply"), runBlocked, kinds: auth.kinds, ...overview };
   } catch (error) {
     logFailure("overview", error);
     return { ok: false, errorKey: "failed" };
   }
 }
 
-export type RunCandidatesResult = { ok: true } | { ok: false; errorKey: "forbidden" | "unavailable" | "busy" | "cap" | "failed" };
+export type RunCandidatesResult = { ok: true } | { ok: false; errorKey: "forbidden" | "unavailable" | "consent_required" | "busy" | "cap" | "failed" };
 
 /**
  * 「다시 찾기」 — 실행 줄을 잡고(조직마다 하나 · 한 달 상한 안) 뽑기는 응답 뒤 `after()` 에서. 화면은 `getReplyCandidates` 로 끝을 본다.
@@ -142,7 +145,7 @@ export async function runReplyCandidates(): Promise<RunCandidatesResult> {
 
 export type CandidateActionResult =
   | { ok: true; candidate: CandidateView }
-  | { ok: false; errorKey: "forbidden" | "invalid" | "not_found" | "too_long" | "limit" | "conflict" | "changed" | "failed" };
+  | { ok: false; errorKey: "forbidden" | "invalid" | "not_found" | "too_long" | "limit" | "conflict" | "changed" | "consent_required" | "failed" };
 
 function fromDecide(result: Awaited<ReturnType<typeof dismissCandidate>>): CandidateActionResult {
   if (result.ok) return result;

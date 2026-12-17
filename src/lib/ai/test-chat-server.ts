@@ -17,7 +17,7 @@ import { isUuid } from "@/lib/ai/kb-model";
 import { countKnowledgeItems, loadNeverAutoTopics } from "@/lib/ai/kb-search";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { joinMasked, MASK, maskedPrompt, maskForModel, type MaskedText } from "@/lib/ai/mask";
-import { loadDraftProfile } from "@/lib/ai/org-settings-server";
+import { canSendOverseas, loadDraftProfile } from "@/lib/ai/org-settings-server";
 import { NO_USAGE, type ModelUsage } from "@/lib/ai/providers/text-model";
 import { reserveAiRun, settleAiRun } from "@/lib/ai/run-budget";
 import type { AiTestAnswer, AiTestEvidence, AiTestInput, AiTestQuestion } from "@/lib/ai/setup-types";
@@ -47,7 +47,7 @@ const LANG_NAMES = { ko: "Korean", ja: "Japanese", en: "English" } as const;
 type Lang = keyof typeof LANG_NAMES;
 
 export type AiTestDeps = { service: Service; now: () => Date; classify?: TopicClassifier; draft?: typeof callDraftModel };
-export type AiTestOutcome = { ok: true; answer: AiTestAnswer } | { ok: false; error: "invalid" | "cap_reached" | "cap_zero" | "failed" };
+export type AiTestOutcome = { ok: true; answer: AiTestAnswer } | { ok: false; error: "invalid" | "cap_reached" | "cap_zero" | "consent_required" | "failed" };
 
 async function loadTestContext(service: Service, organizationId: string, buildingId: string | null, now: Date): Promise<DecisionContext> {
   const [org, settings, policies, neverAuto, kbCount] = await Promise.all([
@@ -208,6 +208,12 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
     const [cleanGuest] = await cleanAll([text]);
     const guestMasked = maskForModel(cleanGuest, { source: "guest", secrets: secretList });
 
+    // 묻는 사이 해외 처리 동의를 거뒀으면 모델을 부르지 않는다(51a §12-4).
+    const withdrawn = async (): Promise<AiTestOutcome> => {
+      await settle(["consent_required"]);
+      return { ok: false, error: "consent_required" };
+    };
+
     // 3) 근거 — 주제를 모르면 자료부터 찾고, 고를 주제가 있을 때만 모델로 고른다.
     let topicKey = givenTopic;
     let gathered = await gatherDecisionEvidence(service, context, { ...base, topicKey, lang });
@@ -218,6 +224,7 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
         if (isGuestAiFake()) {
           topicKey = fakeTopic(text, keys) ?? keywordTopic(text, topics);
         } else {
+          if (!(await canSendOverseas(service, organizationId))) return await withdrawn();
           const picked = await (deps.classify ?? classifyWithClaude)(buildClassifyPrompt([guestMasked], topics));
           usage = addUsage(usage, picked);
           if (!picked.ok) {
@@ -262,6 +269,7 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
     if (isGuestAiFake()) return await finish(await judge({ confident: true, checks: [], body: facts[0] ?? "" }), showMasked(facts[0] ?? ""));
 
     const prompt = await buildTestPrompt(service, organizationId, { lang, facts, guest: guestMasked, secrets: secretList });
+    if (!(await canSendOverseas(service, organizationId))) return await withdrawn();
     const draft = await (deps.draft ?? callDraftModel)(prompt.system, prompt.user, lang);
     usage = addUsage(usage, draft);
     if (!draft.ok) {

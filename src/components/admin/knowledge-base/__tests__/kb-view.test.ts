@@ -277,6 +277,7 @@ describe("되돌리기 실패 문구 (51a §10-10a)", () => {
     expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "expired" })).toBe("expired");
     expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "edited" })).toBe("edited");
     expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "used" })).toBe("used");
+    expect(kbUndoFailKey({ ok: false, error: "stale", undoBlocked: "consent" })).toBe("consent");
   });
   it("이미 처리됨 · 권한 없음 · 없어짐은 한 줄, 그 밖은 실패", () => {
     expect(kbUndoFailKey({ ok: false, error: "already_decided" })).toBe("gone");

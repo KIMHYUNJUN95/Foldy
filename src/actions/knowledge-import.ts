@@ -15,6 +15,7 @@ import { after } from "next/server";
 import { continueKbImport, defaultKbImportDeps, failKbImportJob, startKbImport } from "@/lib/ai/kb-import-server";
 import { loadKbOrgContext } from "@/lib/ai/kb-server";
 import { isUuid } from "@/lib/ai/kb-model";
+import { aiImportBlock } from "@/lib/ai/org-settings-server";
 import type {
   KbImportDismissResult,
   KbImportFailure,
@@ -130,7 +131,7 @@ export async function getKnowledgeImportStatus(): Promise<KbImportStatusResult> 
   if (!auth.ok) return auth;
   try {
     const service = getSupabaseServiceClient();
-    const [jobs, lastManual, settings, pending] = await Promise.all([
+    const [jobs, lastManual, settings, pending, block] = await Promise.all([
       loadJobs(service, auth.organizationId, 1),
       lastManualStart(service, auth.organizationId),
       service
@@ -143,6 +144,7 @@ export async function getKnowledgeImportStatus(): Promise<KbImportStatusResult> 
         .select("id", { count: "exact", head: true })
         .eq("organization_id", auth.organizationId)
         .eq("status", "pending"),
+      aiImportBlock(service, auth.organizationId, "beds24"),
     ]);
     if (settings.error) throw new Error(`settings read: ${settings.error.code ?? "unknown"}`);
     if (pending.error) throw new Error(`pending read: ${pending.error.code ?? "unknown"}`);
@@ -156,6 +158,7 @@ export async function getKnowledgeImportStatus(): Promise<KbImportStatusResult> 
         running: (last?.status === "running" || last?.status === "queued") && fresh,
         cooldownUntil: manualCooldownUntil(lastManual, new Date()),
         canRun: canDoKbImportAction("run", auth.capabilities, auth.supportView),
+        needsConsent: block === "consent_required",
         caps: importCaps(settings.data),
         pendingCandidates: pending.count ?? 0,
       },

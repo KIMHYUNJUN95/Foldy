@@ -79,7 +79,7 @@ function errorText(copy: RefCopy, key: RefErrorKey, limits: ReferenceLimits | nu
 
 /** 서버 실패 키 → 사전 키(모르는 키는 「저장하지 못했어요」). */
 const REF_ERROR_KEYS: ReadonlySet<string> = new Set<ReferenceFailure["error"]>([
-  "forbidden", "invalid", "not_found", "failed", "busy", "duplicate", "not_uploaded", "unsupported_type", "file_too_large",
+  "forbidden", "consent_required", "invalid", "not_found", "failed", "busy", "duplicate", "not_uploaded", "unsupported_type", "file_too_large",
   "file_too_many_pages", "files_full", "bytes_full", "pages_full", "links_full", "invalid_url", "not_https",
 ]);
 function failureKey(error: string): RefErrorKey {
@@ -200,7 +200,7 @@ export function KbReferenceView({
       <div className="kb-ref__top">
         <div className="kb-ref__intro">
           <p>{ref.intro}</p>
-          <p>{ref.introNote}</p>
+          {data.consentWithdrawn ? <p role="status">{canManage ? ref.consentNote : ref.consentNoteAsk}</p> : <p>{ref.introNote}</p>}
         </div>
         {canManage ? (
           <button type="button" className="gm-btn gm-btn--primary gm-btn--lg" onClick={() => openAdd("link")}>

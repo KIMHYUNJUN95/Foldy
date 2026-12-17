@@ -81,17 +81,46 @@ async function codesFor(organizationId: string, propertyName: string | null): Pr
   return codes;
 }
 
+/**
+ * 지난 대화 · 해외 처리 동의 중 하나라도 거둔 회사인가(51a §12-4) — 질문이 Voyage 로 나가므로 둘 다 본다.
+ * 읽지 못하면 거둔 것으로 본다. 저장 직전은 DB 트리거가 지난 대화 동의를 한 번 더 막는다.
+ */
+async function readWithdrawn(organizationId: string): Promise<boolean> {
+  for (const kind of ["past_conversation_use", "overseas_processing"] as const) {
+    const { data, error } = await db.rpc("ai_consent_withdrawn", { p_organization_id: organizationId, p_kind: kind });
+    if (!error && data !== true) continue;
+    console.error(`  회사 ${organizationId} — ${error ? `동의 확인 실패(${error.code})` : `동의를 거둠(${kind})`}, 건너뜀`);
+    return true;
+  }
+  return false;
+}
+const withdrawnCache = new Map<string, boolean>();
+async function consentWithdrawn(organizationId: string): Promise<boolean> {
+  const withdrawn = withdrawnCache.get(organizationId) ?? (await readWithdrawn(organizationId));
+  withdrawnCache.set(organizationId, withdrawn);
+  return withdrawn;
+}
+
 const stats = { conversations: 0, questions: 0, skipped: 0, remasked: 0, written: 0, failedBatches: 0 };
 let batch: PendingPair[] = [];
 
 async function flush() {
   if (batch.length === 0) return;
-  const part = batch;
+  let part = batch;
   batch = [];
   if (dryRun) {
     stats.written += part.length;
     return;
   }
+  // 모으는 사이 거둔 회사는 보내기 직전에 뺀다.
+  const blocked = new Set<string>();
+  for (const organizationId of new Set(part.map((pair) => pair.organization_id))) {
+    if (!(await readWithdrawn(organizationId))) continue;
+    blocked.add(organizationId);
+    withdrawnCache.set(organizationId, true);
+  }
+  part = part.filter((pair) => !blocked.has(pair.organization_id));
+  if (part.length === 0) return;
   const vectors = await embedTexts(part.map((pair) => maskForModel(pair.question_text, { source: "guest" })), "query");
   if (!vectors) {
     stats.failedBatches += 1;
@@ -210,6 +239,7 @@ async function main() {
     if (error) throw new Error(`conversations read failed: ${error.code ?? "unknown"}`);
     const page = (data ?? []) as Conversation[];
     for (const conversation of page) {
+      if (await consentWithdrawn(conversation.organization_id)) continue;
       stats.conversations += 1;
       await processConversation(conversation);
     }

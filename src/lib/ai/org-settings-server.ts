@@ -1,6 +1,6 @@
 import "server-only";
 
-import { bothConsentsSigned, consentStates, textMapOf, type ConsentStates } from "@/lib/ai/setup-model";
+import { consentAllows, consentStates, importBlocker, textMapOf, type ConsentStates } from "@/lib/ai/setup-model";
 import type { DraftProfile } from "@/lib/guest-messages/ai-business-context";
 import type { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -25,34 +25,64 @@ export async function isOrgAiOn(service: ServiceClient, organizationId: string):
   return (await readOrgAiSwitch(service, organizationId)) === "on";
 }
 
-/** 거두지 않은 동의를 읽어 지금 판 기준 상태로. 읽기 실패는 던진다(동의를 모르면 진행하지 않는다). */
+/** 동의 줄(거둔 것 포함)을 읽어 지금 판 기준 상태로. 읽기 실패는 던진다(동의를 모르면 진행하지 않는다). */
 export async function loadAiConsents(service: ServiceClient, organizationId: string): Promise<ConsentStates> {
   const { data, error } = await service
     .from("ai_consents")
-    .select("id, kind, text_version, signed_at, signed_by")
-    .eq("organization_id", organizationId)
-    .is("revoked_at", null);
+    .select("id, kind, text_version, signed_at, signed_by, revoked_at, revoked_by")
+    .eq("organization_id", organizationId);
   if (error) throw new Error(`ai consents read failed: ${error.code}`);
   return consentStates(data ?? []);
 }
 
 /**
- * 사람이 누른 가져오기를 지금 하면 안 되는 이유. 켜진 회사에서는 두 가져오기의 판정이 다르다:
- * 지난 대화는 켜져 있든 아니든 늘 이 판정(동의 둘 다 필요), Beds24 「지금 가져오기」는 켜지고 멈추지 않았으면 동의를 보지 않고 통과하며
- * 그렇지 않을 때만 이 판정을 쓴다(kb-import-server `importBlock`).
- * 마법사는 켜기 전(`enabled=false`)에 가져오므로 꺼져 있다는 것만으로는 막지 않는다 —
- * 멈춘 회사와 세팅을 끝낸 뒤 꺼진 회사는 `ai_disabled`, 나머지는 지금 판의 동의 둘 다 있어야 한다.
- * 읽기 실패는 던진다(모르면 진행하지 않는다).
+ * 지난 대화에서 새 자료(비슷한 답 짝 · 밤 답 후보)를 만들어도 되나 — AI 가 켜져 있고 지난 대화 동의를 거두지 않은 회사.
+ * 읽기 실패는 안 됨. 모델을 부르기 전에 돈 · 자료를 아끼는 문이고, 저장 직전의 마지막 문은 DB 트리거 `ai_past_material_guard_insert` 다.
  */
-export async function aiImportBlock(service: ServiceClient, organizationId: string): Promise<"consent_required" | "ai_disabled" | null> {
+export async function canUsePastConversations(service: ServiceClient, organizationId: string): Promise<boolean> {
+  try {
+    return (await pastUseBlock(service, organizationId)) === null;
+  } catch (error) {
+    console.error("[ai-org-settings]", error instanceof Error ? error.message : "consents read failed");
+    return false;
+  }
+}
+
+/** 지난 대화로 새 일을 못 하는 이유 — 동의를 거둠이 먼저, 그다음 멈춤 · 꺼짐. 화면이 이유를 보여 줄 때 쓴다. 동의 읽기 실패는 던진다. */
+export async function pastUseBlock(service: ServiceClient, organizationId: string): Promise<"consent_required" | "ai_disabled" | null> {
+  const [consents, on] = await Promise.all([loadAiConsents(service, organizationId), isOrgAiOn(service, organizationId)]);
+  if (!consentAllows(consents.past_conversation_use, "not_withdrawn") || !consentAllows(consents.overseas_processing, "not_withdrawn")) return "consent_required";
+  return on ? null : "ai_disabled";
+}
+
+/** 사람이 누른 가져오기를 지금 하면 안 되는 이유(판정은 `importBlocker` — 동의 > 멈춤). 읽기 실패는 던진다(모르면 진행하지 않는다). */
+export async function aiImportBlock(service: ServiceClient, organizationId: string, kind: "past" | "beds24"): Promise<"consent_required" | "ai_disabled" | null> {
   const [consents, settings] = await Promise.all([
     loadAiConsents(service, organizationId),
     service.from("ai_org_settings").select("enabled, paused_at, setup_completed_at").eq("organization_id", organizationId).maybeSingle(),
   ]);
   if (settings.error) throw new Error(`ai settings read failed: ${settings.error.code}`);
-  const row = settings.data;
-  if (row?.paused_at || (row?.setup_completed_at && !row.enabled)) return "ai_disabled";
-  return bothConsentsSigned(consents) ? null : "consent_required";
+  return importBlocker(kind, consents, settings.data);
+}
+
+/**
+ * 해외 AI(Claude · Voyage)로 **보내기 직전의 마지막 문** — 해외 처리 동의를 거둔 회사면 false(51a §12-4).
+ * 동의 기록이 없는 회사(세팅 마법사 전부터 쓰던 회사)는 통과. 읽기 실패는 보내지 않는다.
+ * 멈춤 · 꺼짐은 보지 않는다(멈춰도 사람이 누른 참고 자료 읽기 · 시험 채팅은 된다).
+ */
+export async function canSendOverseas(service: ServiceClient, organizationId: string): Promise<boolean> {
+  return (await overseasBlock(service, organizationId)) === null;
+}
+
+/** 같은 판정 + 이유 — 거둠(`consent_required`)과 읽기 실패(`failed`, 거뒀다고 말하지 않는다)를 나눈다. */
+export async function overseasBlock(service: ServiceClient, organizationId: string): Promise<"consent_required" | "failed" | null> {
+  try {
+    const { overseas_processing } = await loadAiConsents(service, organizationId);
+    return consentAllows(overseas_processing, "not_withdrawn") ? null : "consent_required";
+  } catch (error) {
+    console.error("[ai-org-settings]", error instanceof Error ? error.message : "consents read failed");
+    return "failed";
+  }
 }
 
 /** 초안 지시문에 넣을 회사 말투. 회사가 저장한 적 없거나 읽지 못하면 null(= 예전과 같은 지시문). */

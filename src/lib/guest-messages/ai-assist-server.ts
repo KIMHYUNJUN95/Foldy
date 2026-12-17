@@ -65,6 +65,7 @@ import {
   isGuestAiFake,
 } from "@/lib/guest-messages/ai-config";
 import { maskEntryCodes, MASKED_CODE } from "@/lib/guest-messages/auto-model";
+import { loadDraftKnowledge } from "@/lib/guest-messages/ai-draft-knowledge";
 import { buildGuestInserts, pickLocalized, type GuestLang } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo, type BuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import type { ConversationDbRow } from "@/lib/guest-messages/inbox-server";
@@ -538,6 +539,8 @@ type Prepared = {
   embedding: PairEmbedding | null;
   /** 방별 비밀번호 저장소 값(초안 만들 때만 — 꺼낼 때 기록이 남는다). 못 읽었으면 null(출입 번호는 채우지 않는다). */
   stored: GuestAccessValues | null;
+  /** 회사가 승인한 지식(초안 만들 때만). 없거나 못 읽었으면 null — 예전처럼 건물 안내만으로 쓴다. */
+  knowledge: MaskedText | null;
 };
 
 /** 그 대화의 Beds24 번호 + 예약의 채널 번호(`original_reservation_id` · 원본 `apiReference`) — 읽기 실패 · 예약 없음은 빈 칸(가리기는 모양 규칙이 받친다). */
@@ -595,7 +598,7 @@ async function prepare(
   db: Client,
   organizationId: string,
   conversation: ConversationDbRow,
-  draftFor: { actorId: string; canSeeCodes: boolean } | null = null,
+  draftFor: { actorId: string; canSeeCodes: boolean; lang: GuestLang; now: Date } | null = null,
 ): Promise<Prepared | null> {
   // 저장소(Vault) 값은 대화 글에서 DB 안에서 먼저 가린다(값은 안 받음) — Voyage · guest_reply_pairs · 모델 입력 모두 가린 글로.
   // 못 가리면 던진다(부르는 쪽이 unavailable / failed 로).
@@ -604,17 +607,20 @@ async function prepare(
   const thread = rawThread.map((message, i) => (message.body === null ? message : { ...message, body: maskedBodies[i] }));
   const question = pickAssistQuestion(thread);
   if (!question) return null;
-  const [building, replies, reservationNumbers, stored] = await Promise.all([
+  const [building, replies, reservationNumbers, stored, knowledge] = await Promise.all([
     loadBuildingGuestInfo(db, organizationId, conversation.property_name),
     loadSavedReplies(db, organizationId),
     loadReservationNumbers(db, organizationId, conversation),
     draftFor ? loadStoredAccess(db, organizationId, conversation, draftFor) : Promise.resolve(null),
+    draftFor
+      ? loadDraftKnowledge(db, { organizationId, conversation, question: assistTextOf(question.body), lang: draftFor.lang, now: draftFor.now })
+      : Promise.resolve(null),
   ]);
   const codes = secretsOf(building);
   const embedding = hasVoyageKey()
     ? await ensureQuestionEmbedding(db, organizationId, conversation, question, codes, reservationNumbers)
     : null;
-  return { question, thread, building, codes, reservationNumbers, replies, embedding, stored };
+  return { question, thread, building, codes, reservationNumbers, replies, embedding, stored, knowledge };
 }
 
 export async function buildAssistOverview(
@@ -780,10 +786,15 @@ function buildUserPrompt(args: {
       )
     : org("(none)");
   const question = clipMasked(guest(assistTextOf(prepared.question.body)), 2000);
+  // 지식은 「Building notes」 칸 안에 — 지시문이 사실로 쓰라고 한 칸이다. 지식이 없으면 이 칸은 예전과 같다.
+  const notes = [
+    ...(prepared.building || !prepared.knowledge ? [buildingNotes(prepared.building, lang, prepared.codes)] : []),
+    ...(prepared.knowledge ? [prepared.knowledge] : []),
+  ];
   const sections = [
     org(`Write the reply in ${LANG_NAMES[lang]}.`),
     reservation,
-    maskedPrompt`## Building notes\n${buildingNotes(prepared.building, lang, prepared.codes)}`,
+    maskedPrompt`## Building notes\n${joinMasked(notes, "\n")}`,
     maskedPrompt`## Saved replies (current wording the team uses)\n${saved}`,
     maskedPrompt`## Past replies (tone and structure only — never copy facts)\n${past}`,
     maskedPrompt`## Conversation (latest last)\n${thread}`,
@@ -857,7 +868,12 @@ export async function buildAssistDraft(
 ): Promise<AssistDraftResult> {
   if (assistBlocked(conversation)) return { ok: false, errorKey: "forbidden" };
   if (!hasAnthropicKey() || !(await isOrgAiOn(db, organizationId))) return { ok: false, errorKey: "unavailable" };
-  const prepared = await prepare(db, organizationId, conversation, { actorId: viewer.userId, canSeeCodes: viewer.canSeeCodes });
+  const prepared = await prepare(db, organizationId, conversation, {
+    actorId: viewer.userId,
+    canSeeCodes: viewer.canSeeCodes,
+    lang: viewer.lang,
+    now,
+  });
   if (!prepared) return { ok: false, errorKey: "invalid" };
 
   // 한도 확인 + 비용 잡아 두기를 DB 잠금 하나 안에서(동시에 눌러도 한도를 크게 넘지 않게). 부른 뒤 같은 줄을 실제 값으로 바꾼다.

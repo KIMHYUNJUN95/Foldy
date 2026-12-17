@@ -168,7 +168,7 @@
 .ofw-col { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .ofw-col-r > .ofw-sec:first-child { padding-top: 20px; border-top: 0.5px solid var(--separator); }
 .ofw-who { margin: 0 0 -10px; font-size: 13px; color: #6b6878; }
-.ofw-who b { margin-left: 6px; font-weight: 600; color: #16141f; }
+.ofw-who b { overflow-wrap: anywhere; margin-left: 6px; font-weight: 600; color: #16141f; }
 @media (min-width: 600px) { .ofw-page.is-split { max-width: 600px; } }
 @media (min-width: 1000px) and (min-height: 600px) {
   .ofw-page.is-split { max-width: 980px; margin: 0; padding: 8px 8px 40px; }

@@ -20,7 +20,10 @@ import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { resolveBeds24AccessToken } from "@/lib/beds24/access-token";
 import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
+import { resumePastImport } from "@/lib/ai/past-import-server";
 import { loadKbOrgContext, loadKbSecrets } from "@/lib/ai/kb-server";
+import { aiImportBlock, loadAiConsents, readOrgAiSwitch } from "@/lib/ai/org-settings-server";
+import { bothConsentsSigned } from "@/lib/ai/setup-model";
 import { replaceSecretValues, type KbSecretValues } from "@/lib/ai/kb-model";
 import {
   BEDS24_TEXT_FIELDS,
@@ -43,6 +46,7 @@ import {
   type KbImportField,
   type KbImportReasonKey,
   type DailyJobRow,
+  type PastReplyGroup,
   type PastReplyInput,
 } from "@/lib/ai/kb-import-model";
 import { maskPastReply } from "@/lib/guest-messages/ai-assist-model";
@@ -76,7 +80,7 @@ export type KbImportCounts = { created: number; skipped: number; failed: number;
 
 export type KbImportRunResult =
   | { ok: true; jobId: string; status: "done" | "cancelled"; errorCode: string | null; counts: KbImportCounts }
-  | { ok: false; error: "busy" | "already_ran" | "ai_disabled" | "failed"; jobId?: string };
+  | { ok: false; error: "busy" | "already_ran" | "ai_disabled" | "consent_required" | "failed"; jobId?: string };
 
 const JOB_KIND = "beds24_import";
 /** 한 실행에서 따라가는 Beds24 숙소 쪽 수 상한(쪽마다 크레딧). */
@@ -201,10 +205,19 @@ async function touchJob(service: Service, organizationId: string, jobId: string)
   if (error) console.error("[kb-import] heartbeat failed", code(error));
 }
 
-async function aiEnabled(service: Service, organizationId: string): Promise<boolean | null> {
-  const { data, error } = await service.from("ai_org_settings").select("enabled").eq("organization_id", organizationId).maybeSingle();
-  if (error) return null;
-  return (data as { enabled?: boolean } | null)?.enabled === true;
+/**
+ * 지난 대화 가져오기(§12 세팅 마법사)가 안 끝났나 — 둘이 같이 돌면 같은 답을 두 번 만든다(DB 유일 인덱스도 막는다).
+ * 조용해진 줄도 안 끝난 것으로 본다: 틱이 곧 잇거나 24시간이 지났으면 닫는다(`resumePastImport`). 읽기 실패는 null.
+ */
+async function pastImportActive(service: Service, organizationId: string): Promise<boolean | null> {
+  const { data, error } = await service
+    .from("ai_import_jobs")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("kind", "past_conversations")
+    .in("status", ["queued", "running"])
+    .limit(1);
+  return error ? null : (data ?? []).length > 0;
 }
 
 type StartFailure = "busy" | "already_ran" | "failed";
@@ -223,6 +236,9 @@ async function startJob(
     .limit(1);
   if (active.error) return { ok: false, error: "failed" };
   if ((active.data ?? []).length > 0) return { ok: false, error: "busy" };
+  const past = await pastImportActive(service, input.organizationId);
+  if (past === null) return { ok: false, error: "failed" };
+  if (past) return { ok: false, error: "busy" };
   let attempt = 1;
   if (input.trigger === "daily") {
     const [daily, manualDone] = await Promise.all([
@@ -276,54 +292,66 @@ async function startJob(
   return { ok: true, jobId: (inserted.data as { id: string }).id };
 }
 
-/** 매일 실행을 시작하지 못한 날 — 그날 줄을 cancelled 로 남겨 SQL 이 매분 다시 고르지 않게(다시 할 수 없는 오류 코드). */
-async function recordDailySkip(service: Service, organizationId: string, runDate: string, errorCode: string, now: Date): Promise<void> {
+/**
+ * 매일 실행을 시작하지 못한 날 — 그날 줄을 cancelled 로 남겨 SQL 이 매분 다시 고르지 않게.
+ * `consent_required` 는 같은 줄의 시각만 새로 쓴다: 30분마다 다시 보되 하루 3번 시도를 쓰지 않는다(동의하면 그날 이어서 돈다).
+ */
+export async function recordDailySkip(
+  service: Service,
+  input: { organizationId: string; kind: "beds24_import" | "reference_refresh"; runDate: string; errorCode: string; now: Date },
+): Promise<void> {
+  const { organizationId, kind, runDate, errorCode } = input;
+  const at = input.now.toISOString();
   const daily = await service
     .from("ai_import_jobs")
-    .select("attempt")
+    .select("id, attempt, status, error_code")
     .eq("organization_id", organizationId)
-    .eq("kind", JOB_KIND)
+    .eq("kind", kind)
     .eq("trigger", "daily")
     .eq("run_date", runDate);
   if (daily.error) {
-    console.error("[kb-import] daily skip read failed", code(daily.error));
+    console.error("[ai-daily] skip read failed", code(daily.error));
     return;
   }
-  const used = ((daily.data ?? []) as Array<{ attempt: number }>).map((row) => row.attempt);
-  const attempt = used.length === 0 ? 1 : Math.max(...used) + 1;
+  const last = [...((daily.data ?? []) as Array<{ id: string; attempt: number; status: string; error_code: string | null }>)].sort((a, b) => b.attempt - a.attempt)[0];
+  if (errorCode === "consent_required" && last?.status === "cancelled" && last.error_code === errorCode) {
+    const { error } = await service.from("ai_import_jobs").update({ finished_at: at }).eq("organization_id", organizationId).eq("id", last.id);
+    if (error) console.error("[ai-daily] skip update failed", code(error));
+    return;
+  }
+  const attempt = (last?.attempt ?? 0) + 1;
   if (attempt > KB_IMPORT_DEFAULTS.dailyMaxAttempts) return;
   const { error } = await service.from("ai_import_jobs").insert({
     organization_id: organizationId,
-    kind: JOB_KIND,
+    kind,
     status: "cancelled",
     trigger: "daily",
     run_date: runDate,
     attempt,
     error_code: errorCode,
-    started_at: now.toISOString(),
-    finished_at: now.toISOString(),
+    started_at: at,
+    finished_at: at,
   });
-  if (error && error.code !== "23505") console.error("[kb-import] daily skip insert failed", code(error));
+  if (error && error.code !== "23505") console.error("[ai-daily] skip insert failed", code(error));
 }
 
-async function finishJob(
-  service: Service,
-  organizationId: string,
-  jobId: string,
-  patch: { status: "done" | "failed" | "cancelled"; errorCode: string | null; counts: KbImportCounts; now: Date },
-): Promise<void> {
+type FinishPatch = { status: "done" | "failed" | "cancelled"; errorCode: string | null; counts: KbImportCounts; now: Date };
+/** 끝난 실행 줄에 쓰는 칸 — 두 가져오기가 같이 쓴다. */
+export const finishedJobPatch = (patch: FinishPatch) => ({
+  status: patch.status,
+  error_code: patch.errorCode,
+  imported_count: patch.counts.created,
+  candidate_count: patch.counts.created,
+  skipped_count: patch.counts.skipped,
+  failed_count: patch.counts.failed,
+  deferred_count: patch.counts.deferred,
+  finished_at: patch.now.toISOString(),
+});
+
+async function finishJob(service: Service, organizationId: string, jobId: string, patch: FinishPatch): Promise<void> {
   const { error } = await service
     .from("ai_import_jobs")
-    .update({
-      status: patch.status,
-      error_code: patch.errorCode,
-      imported_count: patch.counts.created,
-      candidate_count: patch.counts.created,
-      skipped_count: patch.counts.skipped,
-      failed_count: patch.counts.failed,
-      deferred_count: patch.counts.deferred,
-      finished_at: patch.now.toISOString(),
-    })
+    .update(finishedJobPatch(patch))
     .eq("organization_id", organizationId)
     .eq("id", jobId)
     // 멈춤(stale)으로 이미 닫힌 실행은 덮어쓰지 않는다.
@@ -331,7 +359,7 @@ async function finishJob(
   if (error) console.error("[kb-import] job finish failed", code(error));
 }
 
-async function insertJobItems(service: Service, organizationId: string, jobId: string, items: readonly JobItem[]): Promise<void> {
+export async function insertJobItems(service: Service, organizationId: string, jobId: string, items: readonly JobItem[]): Promise<void> {
   for (let i = 0; i < items.length; i += 200) {
     const rows = items.slice(i, i + 200).map((item) => ({ ...item, organization_id: organizationId, job_id: jobId }));
     const { error } = await service.from("ai_import_job_items").insert(rows);
@@ -376,11 +404,13 @@ async function loadCompareItems(service: Service, organizationId: string, today:
   return out;
 }
 
-async function loadPastReplies(
-  service: Service,
-  organizationId: string,
-  now: Date,
-): Promise<Array<PastReplyInput & { lang: string | null; guestName: string | null }>> {
+export type PastReply = PastReplyInput & { lang: string | null; guestName: string | null };
+type PastMessage = { conversation_id: string; direction: string; origin: string | null; body: string; body_lang: string | null; sent_at: string };
+
+const PAST_PAGE = 1_000;
+
+/** 매일 가져오기 — 지난 90일(새 글부터 `pastMessageLimit` 개). */
+async function loadPastReplies(service: Service, organizationId: string, now: Date): Promise<PastReply[]> {
   const since = new Date(now.getTime() - KB_IMPORT_DEFAULTS.pastDays * 86_400_000).toISOString();
   const messages = await service
     .from("guest_messages")
@@ -391,8 +421,42 @@ async function loadPastReplies(
     .order("sent_at", { ascending: false })
     .limit(KB_IMPORT_DEFAULTS.pastMessageLimit);
   if (messages.error) throw new Error(`kb-import messages read ${code(messages.error)}`);
-  type Msg = { conversation_id: string; direction: string; origin: string | null; body: string; body_lang: string | null; sent_at: string };
-  const rows = (messages.data ?? []) as Msg[];
+  return pairStaffReplies(service, organizationId, (messages.data ?? []) as PastMessage[]);
+}
+
+/**
+ * 지난 대화 가져오기(§12) — `[fromIso, toIso)` 안의 직원 답장 전부(1,000줄씩 끝까지). 앞의 손님 질문을 찾으려고
+ * `lookbackIso` 부터 읽되, 답은 구간 안의 것만 돌려준다(구간끼리 겹치지 않게).
+ */
+export async function loadPastRepliesBetween(
+  service: Service,
+  organizationId: string,
+  window: { lookbackIso: string; fromIso: string; toIso: string },
+): Promise<PastReply[]> {
+  const rows: PastMessage[] = [];
+  for (let from = 0; ; from += PAST_PAGE) {
+    const page = await service
+      .from("guest_messages")
+      .select("conversation_id, direction, origin, body, body_lang, sent_at")
+      .eq("organization_id", organizationId)
+      .in("direction", ["guest", "host"])
+      .gte("sent_at", window.lookbackIso)
+      .lt("sent_at", window.toIso)
+      .order("sent_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + PAST_PAGE - 1);
+    if (page.error) throw new Error(`past-import messages read ${code(page.error)}`);
+    const batch = (page.data ?? []) as PastMessage[];
+    rows.push(...batch);
+    if (batch.length < PAST_PAGE) break;
+  }
+  const from = Date.parse(window.fromIso);
+  return (await pairStaffReplies(service, organizationId, rows)).filter((reply) => Date.parse(reply.sentAt) >= from);
+}
+
+/** 직원 답장 + 바로 앞 손님 질문 — 최근 것부터. */
+async function pairStaffReplies(service: Service, organizationId: string, rows: readonly PastMessage[]): Promise<PastReply[]> {
+  type Msg = PastMessage;
   const byConversation = new Map<string, Msg[]>();
   for (const row of rows) {
     const list = byConversation.get(row.conversation_id) ?? [];
@@ -410,7 +474,7 @@ async function loadPastReplies(
     if (conv.error) throw new Error(`kb-import conversations read ${code(conv.error)}`);
     for (const row of (conv.data ?? []) as Array<{ id: string; guest_name: string | null }>) names.set(row.id, row.guest_name);
   }
-  const out: Array<PastReplyInput & { lang: string | null; guestName: string | null }> = [];
+  const out: PastReply[] = [];
   for (const [conversationId, list] of byConversation) {
     const ordered = [...list].sort((a, b) => a.sent_at.localeCompare(b.sent_at));
     let lastGuest: string | null = null;
@@ -432,9 +496,96 @@ async function loadPastReplies(
 }
 
 /** 비밀 값 → 자리 표시, 그래도 비밀 꼴이 남은 문장은 통째로 `[…]`. */
-function cleanSecrets(text: string, secrets: KbSecretValues): string {
+export function cleanSecrets(text: string, secrets: KbSecretValues): string {
   const replaced = replaceSecretValues(text, secrets);
   return replaced.secretLike ? scrubSecretSentences(replaced.body, [...secrets.wifi, ...secrets.entry]) : replaced.body;
+}
+
+/** 가린 지난 답장 — 질문도 답과 같은 기준(URL · 메일 · 금액 · 전화 · 방 번호 · 숫자 묶음)으로. 글은 `maskStoredAccessCodes` 를 이미 거친 것. */
+export function maskPastPair(
+  reply: PastReply,
+  vaultMasked: { answer: string; question: string },
+  secrets: KbSecretValues,
+): PastReplyInput & { lang: string | null } {
+  const secretList = [...secrets.entry, ...secrets.wifi];
+  const clean = (text: string) => cleanSecrets(maskPastReply(text, secretList, [reply.guestName]), secrets);
+  return { question: reply.question ? clean(vaultMasked.question) : null, answer: clean(vaultMasked.answer), sentAt: reply.sentAt, lang: reply.lang };
+}
+
+export type PastRefs = { refs: Set<string | null>; answers: string[] };
+
+/** 이미 있는 지난 대화 후보(상태 무관, 최근 1,000개) — 같은 답 · 비슷한 답을 다시 만들지 않게. */
+export async function loadPastRefs(service: Service, organizationId: string): Promise<PastRefs> {
+  const existing = await service
+    .from("knowledge_candidates")
+    .select("source_ref, draft_body")
+    .eq("organization_id", organizationId)
+    .eq("source", "past_conversation")
+    .like("source_ref", "past:%")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (existing.error) throw new Error(`kb-import past refs read ${code(existing.error)}`);
+  const rows = (existing.data ?? []) as Array<{ source_ref: string | null; draft_body: unknown }>;
+  return {
+    refs: new Set(rows.map((row) => row.source_ref)),
+    answers: rows
+      .map((row) => (row.draft_body && typeof row.draft_body === "object" ? (row.draft_body as { answer?: unknown }).answer : null))
+      .filter((answer): answer is string => typeof answer === "string" && answer.length > 0),
+  };
+}
+
+/**
+ * 준 source_ref 가운데 이미 후보가 있는 것 — `loadPastRefs` 의 1,000개 밖도 본다. 모델을 부르기 전에 써서 같은 묶음 비용을 다시 내지 않는다.
+ * 읽기 실패는 던진다(모르면 부르지 않는다).
+ */
+export async function loadExistingPastRefs(service: Service, organizationId: string, refs: readonly string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let at = 0; at < refs.length; at += PAST_REF_LOOKUP_BATCH) {
+    const { data, error } = await service
+      .from("knowledge_candidates")
+      .select("source_ref")
+      .eq("organization_id", organizationId)
+      .eq("source", "past_conversation")
+      .in("source_ref", refs.slice(at, at + PAST_REF_LOOKUP_BATCH));
+    if (error) throw new Error(`kb-import past refs lookup ${code(error)}`);
+    for (const row of data ?? []) if (row.source_ref) found.add(row.source_ref);
+  }
+  return found;
+}
+/** 한 번에 물을 source_ref 수 — 조회 주소가 너무 길어지지 않게. */
+const PAST_REF_LOOKUP_BATCH = 100;
+
+export const pastSourceRef = (group: PastReplyGroup) => `past:${group.hash.slice(0, 32)}`;
+
+export function isKnownPastGroup(group: PastReplyGroup, known: PastRefs): boolean {
+  return known.refs.has(pastSourceRef(group)) || known.answers.some((answer) => similarity(answer, group.answer) >= KB_IMPORT_DEFAULTS.similarity);
+}
+
+/** 지난 답장 후보 한 줄 — 같은 source_ref 가 이미 있으면 null. */
+export async function insertPastCandidate(
+  service: Service,
+  input: { organizationId: string; jobId: string; group: PastReplyGroup; lang: string | null; topicKey: string | null },
+): Promise<string | null> {
+  const { group } = input;
+  const created = await service
+    .from("knowledge_candidates")
+    .upsert(
+      {
+        organization_id: input.organizationId,
+        source: "past_conversation",
+        status: "pending",
+        source_ref: pastSourceRef(group),
+        topic_key: input.topicKey,
+        building_id: null,
+        draft_body: { kind: "past_reply", question: group.question, answer: group.answer, count: group.count, lang: input.lang, latest_at: group.latestAt },
+        content_hash: group.hash,
+        import_job_id: input.jobId,
+      },
+      { onConflict: "organization_id,source,source_ref", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (created.error) throw new Error(`kb-import past candidate insert ${code(created.error)}`);
+  return ((created.data ?? []) as Array<{ id: string }>)[0]?.id ?? null;
 }
 
 // ── 실행 ──────────────────────────────────────────────────────────────────────
@@ -452,16 +603,27 @@ export async function runKbImport(deps: KbImportDeps, input: KbImportInput): Pro
 }
 
 /**
- * 회사 AI 손님 메시지가 꺼져 있으면(`ai_org_settings.enabled`) 실행 줄 없이 `ai_disabled`.
+ * 지금 가져오면 안 되는 이유. 매일 실행은 켜기 문(`readOrgAiSwitch`)과 지금 판의 동의 둘 다.
+ * 사람이 누른 실행은 켜진 회사면 예전처럼 통과하고, 꺼진 회사는 세팅 중이고 동의했을 때만 통과(`aiImportBlock`, 51a §12-3).
+ */
+async function importBlock(service: Service, input: KbImportInput): Promise<"ai_disabled" | "consent_required" | "failed" | null> {
+  const orgSwitch = await readOrgAiSwitch(service, input.organizationId);
+  if (orgSwitch === "unknown") return "failed";
+  if (input.trigger === "manual") return orgSwitch === "on" ? null : aiImportBlock(service, input.organizationId);
+  if (orgSwitch !== "on") return "ai_disabled";
+  return bothConsentsSigned(await loadAiConsents(service, input.organizationId)) ? null : "consent_required";
+}
+
+/**
+ * 지금 가져오면 안 되는 회사(`importBlock`)는 실행 줄 없이 그 이유를 돌려준다.
  * 실행 줄을 잡지 못하면(이미 도는 중 · 오늘 매일 실행 끝 · 다시 하기 전) `ok:false`. 잡으면 running 줄의 id.
  */
 export async function startKbImport(
   deps: KbImportDeps,
   input: KbImportInput,
-): Promise<{ ok: true; jobId: string } | { ok: false; error: "busy" | "already_ran" | "ai_disabled" | "failed" }> {
-  const enabled = await aiEnabled(deps.service, input.organizationId);
-  if (enabled === null) return { ok: false, error: "failed" };
-  if (!enabled) return { ok: false, error: "ai_disabled" };
+): Promise<{ ok: true; jobId: string } | { ok: false; error: "busy" | "already_ran" | "ai_disabled" | "consent_required" | "failed" }> {
+  const block = await importBlock(deps.service, input).catch(() => "failed" as const);
+  if (block) return { ok: false, error: block };
   const started = await startJob(deps.service, { ...input, now: deps.now() });
   if (!started.ok) return { ok: false, error: started.error };
   return { ok: true, jobId: started.jobId };
@@ -482,12 +644,26 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
   const heartbeat = () => touchJob(service, organizationId, jobId);
   const counts: KbImportCounts = { created: 0, skipped: 0, failed: 0, deferred: 0 };
   const items: JobItem[] = [];
+  // 시작 줄을 잡은 뒤 멈추거나 동의를 거뒀으면 더 읽지도 저장하지도 않는다(사람이 누른 실행 · 매일 실행 모두 시작할 때와 같은 문).
+  // 매일 실행의 닫는 코드는 둘 다 같은 날 다시 하기 목록(`KB_IMPORT_RETRYABLE_ERRORS` · SQL)에 있다 — 30분 뒤 · 하루 3번까지.
+  const stopIfBlocked = async (): Promise<KbImportRunResult | null> => {
+    const block = await importBlock(service, input);
+    if (block === "failed") throw new Error("kb-import switch read");
+    if (!block) return null;
+    await insertJobItems(service, organizationId, jobId, items);
+    await finishJob(service, organizationId, jobId, { status: "cancelled", errorCode: block, counts, now: deps.now() });
+    return { ok: true, jobId, status: "cancelled", errorCode: block, counts };
+  };
   try {
+    const stoppedBefore = await stopIfBlocked();
+    if (stoppedBefore) return stoppedBefore;
     const fetched = await deps.fetchProperties(organizationId, {
       deadline: input.deadline === undefined ? null : input.deadline - AFTER_FETCH_RESERVE_MS,
       heartbeat,
     });
     await heartbeat();
+    const stoppedAfter = await stopIfBlocked();
+    if (stoppedAfter) return stoppedAfter;
     if (!fetched.ok && fetched.reason === "no_connection") {
       items.push({ source_kind: "beds24_property_texts", item_key: "beds24", outcome: "failed", reason_key: "no_connection", alt_key: "connect_beds24" });
       counts.failed += 1;
@@ -586,14 +762,10 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
       ...property,
       texts: property.texts.map((text) => ({ ...text, body: cleanSecrets(take(), secrets) })),
     }));
-    const secretList = [...secrets.entry, ...secrets.wifi];
     const maskedPast = pastRaw
       .map((reply) => {
-        const answer = cleanSecrets(maskPastReply(take(), secretList, [reply.guestName]), secrets);
-        const questionRaw = take();
-        // 질문도 답과 같은 기준(URL · 메일 · 금액 · 전화 · 방 번호 · 숫자 묶음)으로 — 승인 화면에 그대로 보인다.
-        const question = reply.question ? cleanSecrets(maskPastReply(questionRaw, secretList, [reply.guestName]), secrets) : null;
-        return { question, answer, sentAt: reply.sentAt, lang: reply.lang };
+        const answer = take();
+        return maskPastPair(reply, { answer, question: take() }, secrets);
       })
       .filter((reply) => isUsefulPastReply(reply.answer));
 
@@ -603,27 +775,16 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
         ? service.from("ai_import_text_hashes").select("item_key, content_hash").eq("organization_id", organizationId).like("item_key", "beds24:%")
         : Promise.resolve({ data: [], error: null }),
       service.from("knowledge_source_dismissals").select("item_id, content_hash").eq("organization_id", organizationId),
-      service
-        .from("knowledge_candidates")
-        .select("source_ref, draft_body")
-        .eq("organization_id", organizationId)
-        .eq("source", "past_conversation")
-        .like("source_ref", "past:%")
-        .order("created_at", { ascending: false })
-        .limit(1000),
+      loadPastRefs(service, organizationId),
     ]);
     if (hashRows.error) throw new Error(`kb-import hashes read ${code(hashRows.error)}`);
     if (dismissals.error) throw new Error(`kb-import dismissals read ${code(dismissals.error)}`);
-    if (existingPast.error) throw new Error(`kb-import past refs read ${code(existingPast.error)}`);
     await heartbeat();
+    const stoppedBeforeSave = await stopIfBlocked();
+    if (stoppedBeforeSave) return stoppedBeforeSave;
     const lastHash = new Map(((hashRows.data ?? []) as Array<{ item_key: string; content_hash: string }>).map((row) => [row.item_key, row.content_hash]));
     const dismissed = new Set(((dismissals.data ?? []) as Array<{ item_id: string; content_hash: string }>).map((row) => `${row.item_id}|${row.content_hash}`));
-    const pastRows = (existingPast.data ?? []) as Array<{ source_ref: string | null; draft_body: unknown }>;
-    const pastRefs = new Set(pastRows.map((row) => row.source_ref));
-    // 90일 창이 매일 밀리면 묶음 대표 답이 바뀌어 해시가 달라진다 — 이미 있는 후보와 비슷한 답이면 새로 만들지 않는다.
-    const pastAnswers = pastRows
-      .map((row) => (row.draft_body && typeof row.draft_body === "object" ? (row.draft_body as { answer?: unknown }).answer : null))
-      .filter((answer): answer is string => typeof answer === "string" && answer.length > 0);
+    // 90일 창이 매일 밀리면 묶음 대표 답이 바뀌어 해시가 달라진다 — 이미 있는 후보(`existingPast`)와 비슷한 답이면 새로 만들지 않는다.
     const hashUpdates: Array<{ organization_id: string; item_key: string; content_hash: string; seen_at: string }> = [];
     const seenAt = now.toISOString();
 
@@ -713,12 +874,14 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
     }
 
     await heartbeat();
+    const stoppedBeforePast = await stopIfBlocked();
+    if (stoppedBeforePast) return stoppedBeforePast;
     // ── 지난 직원 답장: 비슷한 답 하나로 · 이미 있는 후보는 건너뜀 ──
     const groups = groupSimilarReplies(maskedPast);
     let pastCapped = 0;
     for (const group of groups) {
-      const sourceRef = `past:${group.hash.slice(0, 32)}`;
-      if (pastRefs.has(sourceRef) || pastAnswers.some((answer) => similarity(answer, group.answer) >= KB_IMPORT_DEFAULTS.similarity)) {
+      const sourceRef = pastSourceRef(group);
+      if (isKnownPastGroup(group, existingPast)) {
         counts.skipped += 1;
         continue;
       }
@@ -727,26 +890,8 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
         continue;
       }
       const lang = maskedPast.find((reply) => reply.answer === group.answer)?.lang ?? null;
-      const created = await service
-        .from("knowledge_candidates")
-        .upsert(
-          {
-            organization_id: organizationId,
-            source: "past_conversation",
-            status: "pending",
-            source_ref: sourceRef,
-            topic_key: null,
-            building_id: null,
-            draft_body: { kind: "past_reply", question: group.question, answer: group.answer, count: group.count, lang, latest_at: group.latestAt },
-            content_hash: group.hash,
-            import_job_id: jobId,
-          },
-          { onConflict: "organization_id,source,source_ref", ignoreDuplicates: true },
-        )
-        .select("id");
-      if (created.error) throw new Error(`kb-import past candidate insert ${code(created.error)}`);
-      const candidateId = ((created.data ?? []) as Array<{ id: string }>)[0]?.id ?? null;
-      pastRefs.add(sourceRef);
+      const candidateId = await insertPastCandidate(service, { organizationId, jobId, group, lang, topicKey: null });
+      existingPast.refs.add(sourceRef);
       if (!candidateId) {
         counts.skipped += 1;
         continue;
@@ -780,7 +925,8 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
 /** 한 틱에 매일 가져오기를 도는 회사 수 — 한 회사가 틱 수명(60초)을 다 쓸 수 있어 1곳만. 남은 회사는 다음 틱(1분 뒤)이 이어받는다. */
 export const KB_IMPORTS_PER_TICK = 1;
 
-export type KbImportDueRow = { organization_id: string; run_date: string; timezone: string };
+/** `run_date` 가 null = 매일 가져오기가 아니라 끊긴 지난 대화 가져오기를 이을 회사. */
+export type KbImportDueRow = { organization_id: string; run_date: string | null; timezone: string };
 
 /** 오늘 06:00(회사 시간대)이 지나고 아직 매일 실행이 없는 회사 — SQL `ai_kb_import_due_organizations`. 읽기 실패는 빈 목록. */
 export async function loadDueKbImports(service: Service, limit: number): Promise<KbImportDueRow[]> {
@@ -808,23 +954,42 @@ export async function runDueKbImports(
   for (const row of rows.slice(0, KB_IMPORTS_PER_TICK)) {
     if (Date.now() > deadline) break;
     try {
+      // 끊긴 지난 대화 가져오기가 있으면 그것부터 잇는다(SQL 도 먼저 고른다) — 시각 · 매일 실행과 무관.
+      const resumed = await resumePastImport(deps.service, row.organization_id, { now: deps.now, deadline });
+      if (resumed) {
+        out.push({ organizationId: row.organization_id, result: `past_${resumed}` });
+        continue;
+      }
+      const runDate = row.run_date;
+      if (!runDate) {
+        // 고른 뒤 다른 실행이 이미 끝냈다 — 매일 조건을 통과한 회사가 아니라 여기서 끝.
+        out.push({ organizationId: row.organization_id, result: "past_none" });
+        continue;
+      }
+      const skip = (errorCode: string) => recordDailySkip(deps.service, { organizationId: row.organization_id, kind: JOB_KIND, runDate, errorCode, now: deps.now() });
       // SQL 이 고른 회사를 회사 시간대로 한 번 더 본다. 날짜가 다르면 그날 줄을 cancelled(date_mismatch)로 남겨 매분 다시 고르지 않게,
       // 날짜는 같고 06:00 전(경계의 몇 초 차이)이면 기록 없이 넘긴다 — 다음 틱이 다시 고른다.
       const check = dailyImportDue({ timezone: row.timezone, now: deps.now(), lastDailyRunDate: null });
-      if (check.runDate === row.run_date && !check.due) {
+      if (check.runDate === runDate && !check.due) {
         out.push({ organizationId: row.organization_id, result: "not_due" });
         continue;
       }
-      if (check.runDate !== row.run_date) {
-        await recordDailySkip(deps.service, row.organization_id, row.run_date, "date_mismatch", deps.now());
+      if (check.runDate !== runDate) {
+        await skip("date_mismatch");
         out.push({ organizationId: row.organization_id, result: "date_mismatch" });
         continue;
       }
-      const result = await runKbImport(deps, { organizationId: row.organization_id, trigger: "daily", runDate: row.run_date, actorUserId: null, deadline });
+      // 매일 자동으로 읽는 것은 지금 판의 동의 둘 다 있을 때만(§12). SQL 은 동의가 있는지만 보고 글 판은 여기서 — 읽기 실패는 아래 catch.
+      if (!bothConsentsSigned(await loadAiConsents(deps.service, row.organization_id))) {
+        await skip("consent_required");
+        out.push({ organizationId: row.organization_id, result: "consent_required" });
+        continue;
+      }
+      const result = await runKbImport(deps, { organizationId: row.organization_id, trigger: "daily", runDate, actorUserId: null, deadline });
       if (!result.ok && result.error === "failed" && !result.jobId) {
         // 실행 줄을 못 만든 오류(DB 읽기 · 23505 아닌 쓰기) — 그날 줄을 start_failed 로 남긴다. 일시 실패라 30분 뒤 다시(하루 3번 상한 안).
         // 실행 줄이 있었으면 이미 failed 로 닫혔다.
-        await recordDailySkip(deps.service, row.organization_id, row.run_date, "start_failed", deps.now());
+        await skip("start_failed");
       }
       out.push({ organizationId: row.organization_id, result: result.ok ? (result.errorCode ?? result.status) : result.error });
     } catch (error) {

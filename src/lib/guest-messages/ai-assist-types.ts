@@ -6,6 +6,9 @@
 
 import type { GuestLang } from "@/lib/guest-messages/guest-info-model";
 
+/** 지시문 안 회사 서명의 줄바꿈 표시. 허용 문자가 아니라서 회사 글이 흉내 낼 수 없다 — 서명은 늘 지시문 한 줄 안에 있다. 모델이 그대로 쓰면 `validateDraftOutput` 이 줄바꿈으로 바꾼다. */
+export const LINE_MARK = "\u23ce";
+
 /** 정해 둔 문구 추천 하나 — 넣을 글은 기존 넣기 목록과 같은 모양(언어마다, 변수 채운 뒤). */
 export type AssistSuggestion = {
   savedReplyId: string;

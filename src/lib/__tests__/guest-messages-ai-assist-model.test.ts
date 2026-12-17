@@ -202,6 +202,19 @@ describe("모델 출력 검사", () => {
       reason: null,
     });
   });
+
+  it("줄바꿈 표시 둘레의 공백 · 바로 뒤 줄바꿈을 같이 정리하고, 확인할 곳도 같은 글로 남긴다", () => {
+    const out = (text: string, checks: string[]) =>
+      validateDraftOutput({ kind: "draft", text, checks: checks.map((check) => ({ text: check, why: "w" })), needsHuman: false, reason: "" });
+    expect(out("Hello. ⏎ \nHana Stay ⏎+1 (415) 555-0142 ⏎", ["Hello.⏎Hana Stay", "Hana Stay ⏎ ", "⏎\n+1 (415) 555-0142"])).toMatchObject({
+      text: "Hello.\nHana Stay\n+1 (415) 555-0142",
+      checks: [{ text: "Hello.\nHana Stay" }, { text: "Hana Stay" }, { text: "+1 (415) 555-0142" }],
+    });
+    expect(out("A⏎\r\nB", ["A⏎B"])).toMatchObject({ text: "A\nB", checks: [{ text: "A\nB" }] });
+    expect(out("A ⏎ ⏎ B", ["A⏎⏎B"])).toMatchObject({ text: "A\n\nB", checks: [{ text: "A\n\nB" }] });
+    // 표시가 없는 글의 빈 줄 · 공백은 그대로.
+    expect(out("A\n\nB  C", ["B  C"])).toMatchObject({ text: "A\n\nB  C", checks: [{ text: "B  C" }] });
+  });
 });
 
 describe("비교 · 달 · 비용 · 숫자", () => {

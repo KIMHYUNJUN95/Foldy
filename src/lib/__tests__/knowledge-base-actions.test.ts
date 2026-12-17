@@ -363,13 +363,13 @@ describe("표 칸 · 쓰인 횟수 · 번역 표시", () => {
     expect(detail.ok && detail.item.usage30d).toBe(2);
   });
 
-  it("빠진 언어는 「번역」 · 기본 언어 · 기본 주제 20개 + 건물 · 방", async () => {
+  it("빠진 언어는 「번역」 · 기본 언어 · 기본 주제 21개 + 건물 · 방", async () => {
     const grid = await listKnowledgeBase();
     expect(grid.ok).toBe(true);
     if (!grid.ok) return;
     expect(grid.grid.baseLang).toBe("ko");
     expect(grid.grid.items[0].translatedLangs).toEqual(["ja", "en"]);
-    expect(grid.grid.topics.filter((topic) => !topic.custom)).toHaveLength(20);
+    expect(grid.grid.topics.filter((topic) => !topic.custom)).toHaveLength(21);
     expect(grid.grid.buildings.map((b) => [b.id, b.rooms.map((r) => r.id)])).toEqual([
       [BLD, [ROOM]],
       [BLD_2, []],
@@ -898,7 +898,7 @@ describe("넘긴 일 시트 — 범위 · 주제 · 추천", () => {
 });
 
 describe("기본 주제 한 번에 만들기", () => {
-  it("기본 주제 20개를 회사 주제 줄로(ko · ja · en 이름) — 두 번째는 새로 만들지 않음 · 표에 시작 표시", async () => {
+  it("기본 주제 21개를 회사 주제 줄로(ko · ja · en 이름) — 두 번째는 새로 만들지 않음 · 표에 시작 표시", async () => {
     asManager();
     const before = await listKnowledgeBase();
     expect(before.ok && before.grid.defaultTopicsStarted).toBe(false);

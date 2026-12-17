@@ -105,6 +105,10 @@ describe("「지금 가져오기」 토스트", () => {
     expect(kbRunErrorToast("cooldown")).toEqual({ kind: "import_error", key: "cooldown" });
     expect(kbRunErrorToast("forbidden")).toEqual({ kind: "error", key: "forbidden" });
   });
+  it("동의가 빠져 못 시작하면 「AI 꺼짐」이 아니라 동의 안내", () => {
+    expect(kbRunErrorToast("ai_disabled", true)).toEqual({ kind: "needs_consent" });
+    expect(kbRunErrorToast("ai_disabled")).toEqual({ kind: "import_error", key: "ai_disabled" });
+  });
   it("시작 직후(running · queued)는 아직 끝나지 않음 — 결과 토스트는 끝난 실행에서만", () => {
     expect(kbJobFinished(job({ status: "running" }))).toBe(false);
     expect(kbJobFinished(job({ status: "queued" }))).toBe(false);

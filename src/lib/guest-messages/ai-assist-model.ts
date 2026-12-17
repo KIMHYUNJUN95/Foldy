@@ -14,7 +14,7 @@ import { maskEntryCodes, MASKED_CODE } from "@/lib/guest-messages/auto-model";
 import type { GuestLang } from "@/lib/guest-messages/guest-info-model";
 import { messagePlainText } from "@/lib/guest-messages/message-body";
 import { MAX_REPLY_CHARS } from "@/lib/guest-messages/inbox-model";
-import { ASSIST_LIMITS, type AssistCheck } from "@/lib/guest-messages/ai-assist-types";
+import { ASSIST_LIMITS, LINE_MARK, type AssistCheck } from "@/lib/guest-messages/ai-assist-types";
 import { tokyoDateOf, tokyoDayStart } from "@/lib/tokyo-date";
 
 export const MIN_QUESTION_CHARS = 15;
@@ -420,6 +420,10 @@ function shortString(value: unknown, max: number): string | null {
   return trimmed ? Array.from(trimmed).slice(0, max).join("") : null;
 }
 
+/** 줄바꿈 표시 하나 = 줄바꿈 하나 — 둘레의 공백과 모델이 바로 뒤에 덧붙인 줄바꿈까지. 잇따른 표시는 빈 줄로 남는다. */
+const LINE_MARK_RUN = new RegExp(`[^\\S\\r\\n]*${LINE_MARK}[^\\S\\r\\n]*(?:\\r?\\n[^\\S\\r\\n]*)?`, "g");
+const restoreLineMarks = (value: string): string => value.replace(LINE_MARK_RUN, "\n").trim();
+
 /** 모델이 낸 JSON 검사 — 모양이 틀리면 null(초안 실패). */
 export function validateDraftOutput(raw: unknown): DraftOutput | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -428,7 +432,8 @@ export function validateDraftOutput(raw: unknown): DraftOutput | null {
   if (typeof record.needsHuman !== "boolean") return null;
   const reason = shortString(record.reason, 200);
   if (record.kind === "direct") return { kind: "direct", text: "", checks: [], needsHuman: true, reason };
-  const text = typeof record.text === "string" ? record.text.trim() : "";
+  // 서명의 줄바꿈 표시를 모델이 그대로 썼으면 줄바꿈으로 — 확인할 곳은 글과 글자까지 같아야 남으므로 둘을 같이 바꾼다.
+  const text = typeof record.text === "string" ? restoreLineMarks(record.text) : "";
   if (!text || charCount(text) > MAX_REPLY_CHARS) return null;
   const rawChecks = Array.isArray(record.checks) ? record.checks : [];
   const checks: AssistCheck[] = [];
@@ -437,7 +442,7 @@ export function validateDraftOutput(raw: unknown): DraftOutput | null {
     const part = (item as Record<string, unknown>).text;
     const why = shortString((item as Record<string, unknown>).why, 200);
     if (typeof part !== "string" || !why) continue;
-    checks.push({ text: part, why });
+    checks.push({ text: restoreLineMarks(part), why });
   }
   return { kind: "draft", text, checks: filterChecks(text, checks), needsHuman: record.needsHuman, reason };
 }

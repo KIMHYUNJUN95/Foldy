@@ -124,10 +124,11 @@ describe("보이기 — 단계 3개 · 회사 AI", () => {
     expect(canManageYura(TIER_CAPABILITIES.staff)).toBe(false);
   });
 
-  it("회사 AI 켜짐 = 도우미 키 AND 한 달 한도 > 0 (빈 회사 · 한도 0 은 꺼짐)", () => {
-    expect(orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: 5_000_000 })).toBe(true);
-    expect(orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: 0 })).toBe(false);
-    expect(orgGuestAiEnabled({ hasAssistKey: false, orgCapMicroUsd: 5_000_000 })).toBe(false);
+  it("회사 AI 켜짐 = 도우미 키 AND 한 달 한도 > 0 AND 회사 스위치(세팅을 안 마쳤거나 멈춘 회사는 꺼짐)", () => {
+    expect(orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: 5_000_000, orgSwitchOn: true })).toBe(true);
+    expect(orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: 5_000_000, orgSwitchOn: false })).toBe(false);
+    expect(orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: 0, orgSwitchOn: true })).toBe(false);
+    expect(orgGuestAiEnabled({ hasAssistKey: false, orgCapMicroUsd: 5_000_000, orgSwitchOn: true })).toBe(false);
   });
 });
 

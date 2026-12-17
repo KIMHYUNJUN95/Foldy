@@ -2,6 +2,7 @@
 
 import "server-only";
 
+import { isOrgAiOn } from "@/lib/ai/org-settings-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { YURA_HIDDEN_SNAPSHOT, type YuraSnapshot } from "@/components/ai/yura-float-model";
@@ -23,9 +24,9 @@ type AnyClient = SupabaseClient<any, any, any>;
 export async function isOrgGuestAiEnabled(service: AnyClient, organizationId: string): Promise<boolean> {
   if (!hasVoyageKey()) return false;
   try {
-    const settings = await getOrgSettings(service, organizationId);
+    const [settings, orgSwitchOn] = await Promise.all([getOrgSettings(service, organizationId), isOrgAiOn(service, organizationId)]);
     const caps = resolveGuestAiCaps(settings.guestAiMonthlyCapMicroUsd, guestAiMonthlyCapMicroUsd());
-    return orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: caps.orgCapMicroUsd });
+    return orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: caps.orgCapMicroUsd, orgSwitchOn });
   } catch {
     return false;
   }

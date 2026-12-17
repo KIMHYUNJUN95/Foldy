@@ -69,6 +69,7 @@ import {
   searchHitText,
   waitBadge,
   type GmCopy,
+  previewFailureText,
 } from "@/components/guest-messages/gm-format";
 import type { InboxSearchMatch } from "@/lib/guest-messages/inbox-search";
 import { InsertTools } from "@/components/guest-messages/composer-inserts";
@@ -845,7 +846,7 @@ type Preview =
   | { kind: "none" }
   | { kind: "loading" }
   | { kind: "ready"; text: string; language: string }
-  | { kind: "failed"; budget: boolean };
+  | { kind: "failed"; errorKey: string | undefined };
 
 type ComposerProps = {
   /** 쓰던 글 보관 칸을 조직별로 나눈다(같은 기기를 다른 조직이 쓸 때 섞이지 않게). */
@@ -1224,7 +1225,7 @@ function StaffComposer({
           haptic("error");
           setPreview({
             kind: "failed",
-            budget: result.errorKey === "translation_budget",
+            errorKey: result.errorKey,
           });
         }
       });
@@ -1489,9 +1490,7 @@ function StaffComposer({
           ) : (
             <>
               <b className="gm-preview__title">
-                {preview.budget
-                  ? copy.translateBudgetAsk
-                  : copy.translateFailedAsk}
+                {previewFailureText(preview.errorKey, copy, MAX_REPLY_CHARS)}
               </b>
               <div className="gm-actions">
                 <button

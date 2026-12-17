@@ -251,6 +251,7 @@ export async function runBeds24ImportNow(): Promise<KbImportRunNowResult> {
     const started = await startKbImport(deps, input);
     if (!started.ok) {
       if (started.error === "ai_disabled") return { ok: false, error: "ai_disabled" };
+      if (started.error === "consent_required") return { ok: false, error: "ai_disabled", needsConsent: true };
       return started.error === "failed" ? failed : { ok: false, error: "busy" };
     }
     const jobId = started.jobId;

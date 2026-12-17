@@ -178,6 +178,8 @@ beforeEach(() => {
   reveals = [];
   fake = createFakeSupabase(
     {
+      // 회사 AI 켜짐(51a §12) — 꺼진 회사는 ai-org-gate.test.ts 가 본다.
+      ai_org_settings: [ORG, OTHER_ORG].map((organization_id) => ({ organization_id, enabled: true, paused_at: null, profile_saved_at: null })),
       guest_conversations: [
         conversation({}),
         conversation({ id: FOREIGN, organization_id: OTHER_ORG }),
@@ -657,6 +659,24 @@ describe("와이파이 가리기 · 이름표 겹침(2026-11-18)", () => {
     expect(prompt).toContain("Message to answer");
     expect(prompt).not.toContain("wifi-pass");
     expect(prompt).not.toContain("Arakicho-A");
+  });
+
+  it("모델이 줄바꿈 표시 ⏎ 를 그대로 쓰면 글과 확인할 곳에서 함께 줄바꿈으로 바꾼다", async () => {
+    vi.stubEnv("GUEST_AI_FAKE", "");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    const { callDraftModel } = await import("@/lib/guest-messages/ai-assist-server");
+    const { maskForModel } = await import("@/lib/ai/mask");
+    const text = "Hello.⏎Hana Stay⏎+1 (415) 555-0142";
+    state.claude = () => ({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: JSON.stringify({ kind: "draft", text, checks: [{ text: "Hello.⏎Hana Stay", why: "signature" }], needsHuman: false, reason: "" }) }],
+      usage: { input_tokens: 10, output_tokens: 10 },
+    });
+    const ok = maskForModel("hello", { source: "org" });
+    expect(await callDraftModel(ok, ok, "en")).toMatchObject({
+      ok: true,
+      output: { text: "Hello.\nHana Stay\n+1 (415) 555-0142", checks: [{ text: "Hello.\nHana Stay" }] },
+    });
   });
 
   it("가짜 초안은 「와이파이: 와이파이:」 가 되지 않는다(ko · ja · en)", async () => {

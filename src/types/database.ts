@@ -1007,6 +1007,9 @@ export type Database = {
       }
       ai_import_jobs: {
         Row: {
+          cursor_at: string | null
+          processed_count: number
+          total_count: number
           attempt: number
           deferred_count: number
           failed_count: number
@@ -1032,6 +1035,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          cursor_at?: string | null
+          processed_count?: number
+          total_count?: number
           attempt?: number
           deferred_count?: number
           failed_count?: number
@@ -1057,6 +1063,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          cursor_at?: string | null
+          processed_count?: number
+          total_count?: number
           attempt?: number
           deferred_count?: number
           failed_count?: number
@@ -1106,6 +1115,9 @@ export type Database = {
       }
       ai_org_settings: {
         Row: {
+          profile_saved_at: string | null
+          setup_completed_at: string | null
+          setup_step: number
           import_max_candidates_per_run: number
           import_max_pending: number
           access_info_days_before: number
@@ -1137,6 +1149,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          profile_saved_at?: string | null
+          setup_completed_at?: string | null
+          setup_step?: number
           import_max_candidates_per_run?: number
           import_max_pending?: number
           access_info_days_before?: number
@@ -1168,6 +1183,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          profile_saved_at?: string | null
+          setup_completed_at?: string | null
+          setup_step?: number
           import_max_candidates_per_run?: number
           import_max_pending?: number
           access_info_days_before?: number
@@ -1214,7 +1232,7 @@ export type Database = {
           input_tokens: number
           kb_evidence: Json
           kb_item_ids: string[]
-          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
+          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat"
           message_id: string | null
           model: string | null
           organization_id: string
@@ -1240,7 +1258,7 @@ export type Database = {
           input_tokens?: number
           kb_evidence?: Json
           kb_item_ids?: string[]
-          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
+          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat"
           message_id?: string | null
           model?: string | null
           organization_id: string
@@ -1266,7 +1284,7 @@ export type Database = {
           input_tokens?: number
           kb_evidence?: Json
           kb_item_ids?: string[]
-          kind?: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval"
+          kind?: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat"
           message_id?: string | null
           model?: string | null
           organization_id?: string
@@ -11208,7 +11226,7 @@ export type Database = {
       }
       ai_kb_import_due_organizations: {
         Args: { p_limit?: number }
-        Returns: { organization_id: string; run_date: string; timezone: string }[]
+        Returns: { organization_id: string; run_date: string | null; timezone: string }[]
       }
       ai_kb_undo_approve: {
         Args: {
@@ -11226,6 +11244,21 @@ export type Database = {
       }
       ai_org_set_paused: {
         Args: { p_organization_id: string; p_paused: boolean }
+        Returns: string | null
+      }
+      ai_past_conversation_counts: {
+        Args: { p_from: string; p_organization_id: string; p_to: string }
+        Returns: { conversations: number; staff_replies: number }[]
+      }
+      ai_run_reserve: {
+        Args: {
+          p_kind: string
+          p_org_cap_micro_usd: number
+          p_organization_id: string
+          p_platform_cap_micro_usd: number
+          p_reserve_micro_usd: number
+          p_since: string
+        }
         Returns: string | null
       }
       ai_reference_finish_remask: {

@@ -48,6 +48,8 @@ function toastMessage(toast: KbRunToast, copy: KbCopy): string {
       return copy.importToastCreated.replace("{n}", String(toast.n));
     case "nothing_new":
       return copy.importToastNothing;
+    case "needs_consent":
+      return copy.importNeedsConsent;
     case "job_error":
       return copy.importJobErrors[toast.key];
     case "import_error":
@@ -253,7 +255,7 @@ export function KbImportView({
       setSending(false);
     }
     if (!result || !result.ok) {
-      const toast = kbRunErrorToast(result ? result.error : "failed");
+      const toast = kbRunErrorToast(result ? result.error : "failed", Boolean(result?.needsConsent));
       const retryAt = result && !result.ok ? result.retryAt : undefined;
       const time = toast.kind === "import_error" && toast.key === "cooldown" && retryAt ? kbImportTime(retryAt, fmt.localeTag, fmt.timeZone, false) : "—";
       onNotice({

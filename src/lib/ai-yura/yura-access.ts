@@ -15,9 +15,9 @@ export function canManageYura(capabilities: readonly Capability[]): boolean {
 }
 
 /**
- * 회사 AI 켜짐 — **바꿀 자리는 여기 한 곳.** 지금은 「AI 도우미가 돌 수 있나」(임베딩 키) AND 회사 한 달 한도가 0 보다 큼.
- * 51a 묶음 A 의 `ai_org_settings`(회사 스위치)가 생기면 그 칸을 이 함수 입력에 더한다.
+ * 회사 AI 켜짐 — **바꿀 자리는 여기 한 곳.** 「AI 도우미가 돌 수 있나」(임베딩 키) AND 회사 한 달 한도가 0 보다 큼
+ * AND 회사 스위치(`readOrgAiSwitch` — 세팅을 마쳤고 멈추지 않음, 51a §12-3).
  */
-export function orgGuestAiEnabled(input: { hasAssistKey: boolean; orgCapMicroUsd: number }): boolean {
-  return input.hasAssistKey && input.orgCapMicroUsd > 0;
+export function orgGuestAiEnabled(input: { hasAssistKey: boolean; orgCapMicroUsd: number; orgSwitchOn: boolean }): boolean {
+  return input.hasAssistKey && input.orgSwitchOn && input.orgCapMicroUsd > 0;
 }

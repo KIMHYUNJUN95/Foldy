@@ -15,12 +15,14 @@ import { createHash, createHmac, hkdfSync } from "node:crypto";
 
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { contentHash } from "@/lib/ai/kb-import-model";
+import { recordDailySkip } from "@/lib/ai/kb-import-server";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { KB_LIMITS, replaceSecretValues, type KbSecretValues } from "@/lib/ai/kb-model";
 import { maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { embedTexts } from "@/lib/ai/providers/embeddings";
 import { NO_USAGE, READER_LIMITS, readDocumentWithClaude, type DocumentReader, type DocumentReaderInput } from "@/lib/ai/providers/document-reader";
 import type { ModelUsage } from "@/lib/ai/providers/text-model";
+import { isOrgAiOn, loadAiConsents } from "@/lib/ai/org-settings-server";
 import { extractReferenceText, type ExtractMime } from "@/lib/ai/reference-extract";
 import {
   REFERENCE_RULES,
@@ -1102,6 +1104,12 @@ export async function proposeFrequentReferenceCandidates(
   return rows.length;
 }
 
+/** 매일 다시 읽기를 하면 안 되는 까닭 — 해외 처리 동의(지금 판)가 없거나 AI 가 꺼짐 · 멈춤. 동의 읽기 실패는 던진다. */
+async function refreshBlock(service: Service, organizationId: string): Promise<"consent_required" | "ai_disabled" | null> {
+  const [consents, on] = await Promise.all([loadAiConsents(service, organizationId), isOrgAiOn(service, organizationId)]);
+  return !consents.overseas_processing.signed ? "consent_required" : on ? null : "ai_disabled";
+}
+
 export async function runDueReferenceRefreshes(
   deps: ReferenceDeps,
   rows: readonly ReferenceDueRow[],
@@ -1111,10 +1119,19 @@ export async function runDueReferenceRefreshes(
   for (const row of rows.slice(0, REFERENCE_REFRESHES_PER_TICK)) {
     if (Date.now() > deadline) break;
     const organizationId = row.organization_id;
+    let jobId: string | null = null;
+    const items: JobItem[] = [];
     try {
       const window = dailyRefreshWindow(row.timezone, deps.now());
       if (window.runDate !== row.run_date || !window.open) {
         out.push({ organizationId, result: "not_due" });
+        continue;
+      }
+      const blocked = await refreshBlock(deps.service, organizationId);
+      if (blocked) {
+        // SQL 은 글 판을 모른다 — 옛 판 동의 회사가 매 틱 자리를 차지하지 않게 남긴다. 꺼짐 · 멈춤은 SQL 이 다음 틱부터 고르지 않는다.
+        if (blocked === "consent_required") await recordDailySkip(deps.service, { organizationId, kind: "reference_refresh", runDate: row.run_date, errorCode: blocked, now: deps.now() });
+        out.push({ organizationId, result: blocked });
         continue;
       }
       const job = await startDailyJob(deps.service, organizationId, row.run_date, deps.now());
@@ -1122,6 +1139,7 @@ export async function runDueReferenceRefreshes(
         out.push({ organizationId, result: job.error });
         continue;
       }
+      jobId = job.jobId;
       const listed = await deps.service
         .from("knowledge_sources")
         .select(SOURCE_COLUMNS)
@@ -1137,8 +1155,11 @@ export async function runDueReferenceRefreshes(
         continue;
       }
       const due = ((listed.data ?? []) as SourceRow[]).filter((source) => dueForDailyRefresh(source, row.timezone, deps.now()));
-      const items: JobItem[] = [];
+      let stopped: Awaited<ReturnType<typeof refreshBlock>> = null;
       for (const source of due) {
+        // 링크마다 다시 본다 — 도는 중에 멈추거나 동의를 거두면 남은 링크를 읽지 않는다.
+        stopped = await refreshBlock(deps.service, organizationId);
+        if (stopped) break;
         if (Date.now() + LINK_RESERVE_MS > deadline) {
           items.push({ sourceId: source.id, kind: "link", outcome: { ok: false, errorKey: "deferred" } });
           continue;
@@ -1147,6 +1168,12 @@ export async function runDueReferenceRefreshes(
         const outcome = await refreshLink(deps, organizationId, source.id, deadline);
         const after = await loadSource(deps.service, organizationId, source.id).catch(() => null);
         items.push({ sourceId: source.id, kind: "link", outcome, hash: after?.content_hash ?? null });
+      }
+      stopped ??= await refreshBlock(deps.service, organizationId);
+      if (stopped) {
+        await finishJob(deps.service, organizationId, job.jobId, items, { status: "cancelled", errorCode: stopped, now: deps.now() });
+        out.push({ organizationId, result: stopped });
+        continue;
       }
       if (Date.now() + LINK_RESERVE_MS <= deadline) {
         await proposeFrequentReferenceCandidates(deps.service, organizationId, deps.now()).catch((error: unknown) => {
@@ -1162,6 +1189,12 @@ export async function runDueReferenceRefreshes(
       out.push({ organizationId, result: errorCode ?? "done" });
     } catch (error) {
       console.error("[ai-reference] daily run threw", error instanceof Error ? error.name : "unknown");
+      // 잡은 실행 줄은 닫는다(읽은 링크 기록은 남김) — 하던 줄이 남아 다음 실행을 막지 않게. `start_failed` 는 30분 뒤 같은 날 다시 하는 코드.
+      if (jobId) {
+        await finishJob(deps.service, organizationId, jobId, items, { status: "failed", errorCode: "start_failed", now: deps.now() }).catch((closeError: unknown) => {
+          console.error("[ai-reference] job close failed", closeError instanceof Error ? closeError.name : "unknown");
+        });
+      }
       out.push({ organizationId, result: "failed" });
     }
   }

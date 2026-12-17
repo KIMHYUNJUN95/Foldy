@@ -231,6 +231,14 @@ export const ACTIVITY_ACTIONS = [
   "reply_candidate.undo_add",
   "reply_candidate.apply",
   "reply_candidate.undo_apply",
+  // AI 세팅 마법사(51a §12-3)
+  "guest_ai.consent_sign",
+  "guest_ai.profile_save",
+  "guest_ai.setup_finish",
+  "guest_ai.pause",
+  "guest_ai.resume",
+  "guest_ai.past_import_start",
+  "guest_ai.past_import_cancel",
   // 3단계 B — 근태 · 급여 · 시급 · 직원 서류 · 사용자 · 계정
   "attendance_correction_request",
   "attendance_correction_cancel",

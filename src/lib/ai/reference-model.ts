@@ -309,8 +309,8 @@ export function dueForDailyRefresh(source: RefreshableSource, timezone: string, 
   return zonedDate(timezone, tried) !== window.runDate || zonedMinutes(timezone, tried) < REFERENCE_RULES.dailyHour * 60;
 }
 
-/** SQL `ai_reference_refresh_due_organizations` 의 같은 날 다시 하기 코드와 같다. `budget_exhausted` 는 자료 줄만(다음 매일 읽기에 다시). */
-export const REFERENCE_RETRYABLE_ERRORS: readonly string[] = ["mask_unavailable", "embed_unavailable", "stale", "start_failed", "deferred"];
+/** SQL `ai_reference_refresh_due_organizations` 의 같은 날 다시 하기 코드와 같다. `budget_exhausted` 는 자료 줄만(다음 매일 읽기에 다시). `ai_disabled` · `consent_required` = 도는 중 멈춤 · 동의 거둠(다시 켜면 그날 이어서). */
+export const REFERENCE_RETRYABLE_ERRORS: readonly string[] = ["mask_unavailable", "embed_unavailable", "stale", "start_failed", "deferred", "ai_disabled", "consent_required"];
 
 export type ReferenceDailyJobRow = {
   attempt: number;

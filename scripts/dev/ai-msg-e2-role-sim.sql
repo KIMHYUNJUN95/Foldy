@@ -70,6 +70,10 @@ delete from public.ai_import_jobs where kind = 'reference_refresh' and organizat
 delete from public.knowledge_sources where organization_id in (pg_temp.v('orgA'), pg_temp.v('orgB'));
 insert into public.ai_org_settings (organization_id, enabled) values (pg_temp.v('orgA'), true)
 on conflict (organization_id) do update set enabled = true;
+-- 202701110101 부터 매일 실행은 멈추지 않음 · 유효한 동의가 있어야 한다.
+update public.ai_org_settings set paused_at = null where organization_id = pg_temp.v('orgA');
+insert into public.ai_consents (organization_id, kind, text_version)
+  select pg_temp.v('orgA'), k, 'sim' from unnest(array['overseas_processing', 'past_conversation_use']) k;
 
 insert into public.knowledge_sources (id, organization_id, kind, title, url, storage_path, mime, pages, bytes, scope, building_id, room_id, refresh_mode, status, last_ok_at, fail_since) values
   (pg_temp.v('srcFileA'), pg_temp.v('orgA'), 'file', '매뉴얼', null, pg_temp.v('orgA') || '/' || pg_temp.v('srcFileA') || '/manual.pdf', 'application/pdf', 3, 1000, 'org', null, null, 'manual', 'active', now(), null),

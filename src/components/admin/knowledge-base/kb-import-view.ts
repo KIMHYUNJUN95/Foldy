@@ -76,12 +76,14 @@ export function knownKey<T extends string>(key: string | null, dict: Readonly<Re
 export type KbRunToast =
   | { kind: "created"; n: number }
   | { kind: "nothing_new" }
+  | { kind: "needs_consent" }
   | { kind: "job_error"; key: KbImportJobErrorKey }
   | { kind: "import_error"; key: "cooldown" | "busy" | "no_connection" | "ai_disabled" }
   | { kind: "error"; key: Exclude<KbImportErrorKey, "cooldown" | "busy" | "no_connection" | "ai_disabled"> };
 
-/** 「지금 가져오기」가 시작하지 못함(거부 · 쿨다운 등). */
-export function kbRunErrorToast(error: KbImportErrorKey): KbRunToast {
+/** 「지금 가져오기」가 시작하지 못함(거부 · 쿨다운 등). `needsConsent` = 회사 AI 가 꺼진 게 아니라 동의가 빠짐. */
+export function kbRunErrorToast(error: KbImportErrorKey, needsConsent = false): KbRunToast {
+  if (needsConsent) return { kind: "needs_consent" };
   if (error === "cooldown" || error === "busy" || error === "no_connection" || error === "ai_disabled") return { kind: "import_error", key: error };
   return { kind: "error", key: error };
 }

@@ -65,6 +65,7 @@ export function KbConsole({
   shared,
   timeZone,
   initialReferenceId = null,
+  initialView = null,
 }: {
   copy: KbCopy;
   topicNames: Readonly<Record<string, string>>;
@@ -77,11 +78,13 @@ export function KbConsole({
   shared: KbSharedLabels;
   /** 메시지 근거 칩(참고 자료)에서 왔을 때 — 참고 자료 보기를 열고 그 자료 패널을 띄운다. */
   initialReferenceId?: string | null;
+  /** 세팅 마법사의 「승인 대기 보기」에서 왔을 때 여는 보기. */
+  initialView?: "queue" | "import" | null;
 }) {
   const [grid, setGrid] = useState<KbGrid | null>(initialGrid);
   const [candidates, setCandidates] = useState<KbCandidate[]>(initialCandidates);
   const [load, setLoad] = useState<LoadState>(initialGrid ? "ready" : "error");
-  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : "table");
+  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : (initialView ?? "table"));
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");

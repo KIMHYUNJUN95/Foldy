@@ -23,6 +23,7 @@ export const KB_DEFAULT_TOPIC_KEYS = [
   "kitchen",
   "extra_bed",
   "cancellation",
+  "nearby",
 ] as const;
 
 export type KbDefaultTopicKey = (typeof KB_DEFAULT_TOPIC_KEYS)[number];

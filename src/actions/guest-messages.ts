@@ -16,6 +16,8 @@
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { after } from "next/server";
 import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
+import { splitReplySignature } from "@/lib/guest-messages/reply-signature";
+import { loadDraftProfile } from "@/lib/ai/org-settings-server";
 import type { Capability } from "@/config/capabilities";
 import {
   MAX_NOTE_CHARS,
@@ -925,12 +927,28 @@ export async function previewReplyTranslation(input: {
     const target = deeplTargetFor(language);
     if (!target) return { ok: false, errorKey: "translation_unavailable" };
     const sourceLang = STAFF_DEEPL[auth.locale].slice(0, 2);
+    // 글 끝이 회사의 직원 언어 서명이면 본문만 번역하고 손님 언어 서명을 붙인다(51a §12). 말투를 못 읽으면 글 전체를 번역.
+    const profile = await loadDraftProfile(db(), auth.organizationId).catch((error) => {
+      logFailure("preview signature", error);
+      return null;
+    });
+    const signed = profile
+      ? splitReplySignature({ text, signature: profile.signature, staffLanguage: auth.locale, guestLanguage: language })
+      : null;
+    const finish = (translated: string): PreviewReplyTranslationResult => {
+      if (!signed) return { ok: true, text: translated, language };
+      const whole = `${translated.trimEnd()}${signed.gap}${signed.guestSignature}`;
+      return Array.from(whole).length > MAX_REPLY_CHARS ? { ok: false, errorKey: "too_long" } : { ok: true, text: whole, language };
+    };
+    const source = signed ? signed.body : text;
+    if (!source) return finish("");
+    // 캐시에는 본문 번역만 — 서명은 꺼낸 뒤 붙이므로 서명을 바꿔도 옛 서명이 나오지 않는다.
     // 같은 글 · 같은 언어의 다시 미리보기는 짧은 캐시(회사 id 가 키에 — 회사끼리 섞이지 않음). 캐시에서 나가면 사용량도 안 센다.
-    const cacheKey = replyPreviewKey({ organizationId: auth.organizationId, text, sourceLang, targetLang: target });
+    const cacheKey = replyPreviewKey({ organizationId: auth.organizationId, text: source, sourceLang, targetLang: target });
     const cached = readReplyPreview(cacheKey);
-    if (cached !== null) return { ok: true, text: cached, language };
+    if (cached !== null) return finish(cached);
     const result = await deeplTranslate({
-      text,
+      text: source,
       targetLang: target,
       sourceLang,
       budget: createTranslationBudget({ strict: true, organizationId: auth.organizationId }),
@@ -943,7 +961,7 @@ export async function previewReplyTranslation(input: {
     }
     await recordTranslationUsage(auth.organizationId, "guest_reply", result.chars);
     writeReplyPreview(cacheKey, result.text);
-    return { ok: true, text: result.text, language };
+    return finish(result.text);
   } catch (error) {
     logFailure("preview translate", error);
     return { ok: false, errorKey: "translation_unavailable" };

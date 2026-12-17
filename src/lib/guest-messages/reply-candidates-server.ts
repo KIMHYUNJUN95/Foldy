@@ -11,6 +11,7 @@
 
 import "server-only";
 
+import { isOrgAiOn } from "@/lib/ai/org-settings-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -291,7 +292,7 @@ export type StartRunResult = { ok: true; runId: string } | { ok: false; error: "
 
 /** 실행 줄 하나 잡기 — 조직마다 하나만, 한 달 상한 안에서 `runReserveMicroUsd` 를 먼저 잡는다(DB 함수, 잠금 안). */
 export async function startCandidateRun(db: Client, organizationId: string, userId: string, now = new Date()): Promise<StartRunResult> {
-  if (!candidatesAvailable()) return { ok: false, error: "unavailable" };
+  if (!candidatesAvailable() || !(await isOrgAiOn(db, organizationId))) return { ok: false, error: "unavailable" };
   // 두 겹 한도(회사 · 플랫폼) — 문서 17a 「0-A ③」.
   const caps = await guestAiCapsFor(db, organizationId);
   const baseArgs = {
@@ -530,7 +531,7 @@ function evidenceText(maskedReply: string, masker: Masker): string {
   return clipChars(scrubSecretSentences(maskedReply, masker.secrets), 200);
 }
 
-type RunTotals = { inputTokens: number; outputTokens: number; costMicroUsd: number; failedCalls: number; unavailable: boolean };
+type RunTotals = { inputTokens: number; outputTokens: number; costMicroUsd: number; failedCalls: number; unavailable: boolean; stopped: boolean };
 
 function addUsage(totals: RunTotals, call: JsonCall) {
   totals.inputTokens += call.inputTokens;
@@ -545,6 +546,12 @@ function addUsage(totals: RunTotals, call: JsonCall) {
 /** 비용 한도 — 실행마다 먼저 잡은 값 안에서만 부른다(다음 호출이 넘칠 것 같으면 그만). */
 function budgetLeft(totals: RunTotals): boolean {
   return totals.costMicroUsd + GUEST_AI_CONFIG.draftReserveMicroUsd * 2 <= CANDIDATE_RULES.runReserveMicroUsd;
+}
+
+/** 묶음 · 건물마다 모델 바로 앞에서 — 도는 중에 끄거나 멈추면 남은 호출을 하지 않는다(이미 나간 호출은 끝까지). */
+async function stillOn(db: Client, organizationId: string, totals: RunTotals): Promise<boolean> {
+  if (!totals.stopped && !(await isOrgAiOn(db, organizationId))) totals.stopped = true;
+  return !totals.stopped;
 }
 
 async function extractSavedReplies(
@@ -648,6 +655,7 @@ async function extractSavedReplies(
         ].join("\n"),
       )
       .join("\n\n");
+    if (!(await stillOn(db, organizationId, totals))) return;
     let parsed: unknown;
     if (isGuestAiFake()) parsed = fakeSavedReplyOutput(batch);
     else {
@@ -752,6 +760,7 @@ async function extractGuestInfo(
       "Staff replies, newest first:",
       ...replies.map((reply, index) => `${index}. [${tokyoDateOf(reply.at) ?? "?"}] ${reply.text}`),
     ].join("\n");
+    if (!(await stillOn(db, organizationId, totals))) return;
     let parsed: unknown;
     if (isGuestAiFake()) parsed = fakeGuestInfoOutput(replies, open);
     else {
@@ -813,7 +822,7 @@ async function extractGuestInfo(
  * 그 사이 시작 함수가 멈춤(stale)으로 닫았으면 그 줄에 실제 쓴 값을 적고, 이번 실행 후보는 지운다.
  */
 export async function runCandidateExtraction(db: Client, organizationId: string, runId: string, now = new Date()): Promise<void> {
-  const totals: RunTotals = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0, failedCalls: 0, unavailable: false };
+  const totals: RunTotals = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0, failedCalls: 0, unavailable: false, stopped: false };
   const notes: SkipNote[] = [];
   const since = tokyoMonthsAgoStart(now, CANDIDATE_RULES.sourceMonths);
   const usage = () => ({
@@ -891,6 +900,11 @@ export async function runCandidateExtraction(db: Client, organizationId: string,
       throw reason instanceof Error ? reason : new Error("extract failed");
     }
     const made = saved.value + info.value;
+    if (totals.stopped) {
+      // 도는 중 꺼짐 · 멈춤 — 이미 만든 후보도 예전 후보도 그대로 두고 닫는다(다음 「다시 찾기」가 정리).
+      if (!(await finish({ status: "failed", error_key: "unavailable", source_count: sourceCount }))) await dropOwn();
+      return;
+    }
     if (made === 0 && (totals.unavailable || totals.failedCalls > 0)) {
       await dropOwn();
       await finish({ status: "failed", error_key: totals.unavailable ? "unavailable" : "failed", source_count: sourceCount });

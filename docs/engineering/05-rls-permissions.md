@@ -3253,7 +3253,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `ai_kb_import_due_organizations` = service_role 만(authenticated · anon 실행 회수).
 - 액션 판정 한 곳 `KB_IMPORT_ACTION_CAPABILITY`(`src/config/ai-guest-policy.ts`): 보기 = `guest_messages.view`(지원 보기 포함) · 「지금 가져오기」 = `guest_messages.manage`(결정 6 — 어드민만) · 「자료가 틀림」 = `guest_messages.reply`(매니저도). 지원 보기는 보기만. 공용 액션이라 거부 = `forbidden`.
 - 가져온 글은 저장 전 `mask_access_codes`(Vault) + 회사 와이파이 · 출입 번호 바꾸기 + 비밀 문장 지우기. Vault 실패면 저장하지 않는다(대체 가리기로 저장 없음).
-- 회사별 AI 켜기: 판정 함수 · 실행기 모두 `ai_org_settings.enabled = true` 회사만(꺼지면 매일 실행 대상 아님 · 「지금 가져오기」 `ai_disabled`). 하루 매일 실행 상한 3번은 DB(`attempt` check + 고유 인덱스)가 보장.
+- 회사별 AI 켜기: 판정 함수 · 실행기 모두 `ai_org_settings.enabled = true` 회사만(꺼지면 매일 실행 대상 아님 · 「지금 가져오기」 `ai_disabled` — 단 묶음 F 부터 세팅을 끝낸 적 없고 · 안 멈췄고 · 동의 둘 다 있는 새 회사의 「지금 가져오기」는 됨). 하루 매일 실행 상한 3번은 DB(`attempt` check + 고유 인덱스)가 보장.
 - 시험: `scripts/dev/ai-msg-e1-role-sim.sql` 45개(어드민 · 매니저 · 지원 운영자 읽기 · 스태프 · 알바 0줄 · 다른 회사 0줄 · 해시 표 못 읽음 · 사람 쓰기 거부 · 고유 인덱스 · 시도 번호 상한 · skipped 결과 · 조직 외래 키 · 판정 함수 권한 · 06:00 전후 · 오늘 줄 · 도는 줄 · AI 꺼진 회사 · 일시 실패 30분 전/후 · 시도 3번 · 다시 못 하는 실패 · start_failed 다시 · 하트비트 멈춤 · 수동 성공/일시 실패 · Beds24 없는 회사).
 
 ## 2026-12-16 AI 손님 메시지 묶음 E2 — 참고 자료 (`202701050101`, 로컬만 · 운영 미적용 · 커밋 전)
@@ -3285,3 +3285,12 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 트리거 함수 `knowledge_sources_request_remask()` = security definer · `search_path ''` · 실행 권한 public · anon · authenticated 회수. 바뀐 원천 줄(`access_codes` · `property_operation_infos`)의 `organization_id` 회사만 찍는다 — 다른 회사 줄은 건드리지 않음(시험). 비밀값 재료 칸이 바뀔 때만(출입 코드는 값 · 회사, 건물 정보는 출입 칸 · 와이파이 키 · 건물 이름 · 회사) 찍고, 요청 시각은 뒤로 가지 않는다(`greatest(…, clock_timestamp())`).
 - 새 함수 `ai_reference_remask_due_organizations` · `ai_reference_finish_remask` · 바뀐 `ai_reference_replace_chunks`(10인자) = service_role 만, 호출자 권한(`search_path ''`). finish · replace 는 자료가 첫 인자 회사 것이 아니면 P0002.
 - 시험: `scripts/dev/ai-msg-e2-role-sim.sql` 189개(늦은 요청 안 덮음 · 먼저 본 시각으로 finish 하면 안 비움 · 와이파이 아닌 손님 키 · 출입 코드 값과 상관없는 칸은 안 찍힘 · 찍기는 updated_at 그대로 · 사람 원본 읽기 0 · 버킷 사람 정책 0 · service_role 은 봄 · 어드민/매니저 새 칸 쓰기 거절 · 메모만 바뀌면 안 찍힘 · 와이파이 · 출입 코드 넣기/고치기/지우기 → 그 회사만 · 다른 회사 안 찍힘 · 대상 판정(바로 · 30분 · 06:00 규칙 없음) · 틱 · replace/finish 비우기 규칙 · 함수 권한 · 한도 트리거 칸 목록).
+
+## 2026-12-16 AI 손님 메시지 묶음 F — 세팅 마법사 · 시험 채팅 (`202701110101`, 로컬만 · 운영 미적용 · 커밋함 · 푸시 전)
+
+- 새 표 · 새 정책 없음. `ai_org_settings` · `ai_consents` · `ai_import_jobs` 쓰기는 그대로 service_role 만(사람 INSERT · UPDATE · DELETE · TRUNCATE 없음), 읽기는 기존 「viewers can read」.
+- 새 · 바뀐 함수 `ai_run_reserve` · `ai_past_conversation_counts` · `ai_kb_import_due_organizations` · `ai_reference_refresh_due_organizations` · `guest_reply_assist_cost_since(_org)` 는 public · anon · authenticated 실행 회수, service_role 만.
+- 서버 액션 `src/actions/ai-setup.ts`: 회사는 세션에서만. 보기 = `guest_messages.view` · 시험 채팅과 멈추기 = `guest_messages.reply` · 나머지와 **다시 켜기** = `guest_messages.manage`. 지원 보기(운영자)는 읽기만. 멈추기는 세션 클라이언트로 `ai_org_set_paused` 를 불러 DB 가 한 번 더 막는다.
+- **켜기 문** 한 곳 `readOrgAiSwitch` · `isOrgAiOn`(`src/lib/ai/org-settings-server.ts`): `enabled` 이고 멈추지 않음. 읽기 실패는 한 번 더 읽고 그래도 실패면 꺼짐으로 본다. 저장해 둔 문구 고르기(모델 안 부름)는 이 문과 상관없이 된다.
+- 동의: 매일 Beds24 가져오기 · 지난 대화 가져오기 · 켜기 전 회사의 「지금 가져오기」 = 지금 판 동의 두 가지(뒤의 둘은 `aiImportBlock` 한 함수), 매일 참고 자료 다시 읽기 · 시험 채팅 = 국외 처리 동의. 가져오기 · 다시 읽기는 도는 중에도 다시 본다 — 지난 대화는 묶음마다, 참고 자료는 링크마다, Beds24(사람 · 매일 모두 시작할 때와 같은 문)는 읽기 전 · 뒤와 저장 전마다. 글 판 비교는 서버 상수.
+- 시험 `scripts/dev/ai-msg-f-role-sim.sql`(로컬 · rollback, 90/0): 새 빈 회사의 어드민 · 매니저 · 스태프 · 파트타임 + 다른 회사 어드민 — 읽기 범위 · 직접 쓰기 거절 · 함수 실행 거절 · 멈추기/다시 켜기, 한도 예약, 매일 · 이어 하기 · 참고 자료 고르기, 백필 두 번 · 대상 기준.

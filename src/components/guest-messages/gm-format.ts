@@ -349,3 +349,9 @@ export function reasonText(code: string | null, copy: GmCopy): string {
       return fill(copy.reasonOther, { code: code ?? "?" });
   }
 }
+
+/** 답장 번역 미리 보기가 안 됐을 때 물어볼 말 — 서명을 붙인 글이 한도를 넘으면(`too_long`) 번역 실패가 아니라 줄여야 한다고 말한다. */
+export function previewFailureText(errorKey: string | null | undefined, copy: Dictionary["guestMessages"], limit: number): string {
+  if (errorKey === "too_long") return fill(copy.previewTooLong, { n: limit });
+  return errorKey === "translation_budget" ? copy.translateBudgetAsk : copy.translateFailedAsk;
+}

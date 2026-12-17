@@ -282,18 +282,15 @@ async function differingReferences(
   }
 }
 
-export type RunAiDecisionResult = {
-  decision: AiDecision;
-  /** 판정이 근거로 쓴 항목만 — id · 주제 · 범위(원문은 돌려주지 않는다). */
-  evidence: KbEvidenceSnapshot[];
-  /** 기록한 참고 자료 대목(근거 또는 「자료와 다름」) — 제목 · 쪽만, 글은 없음. */
-  references: ReferenceEvidenceSnapshot[];
-  handoff: { id: string; created: boolean; count: number } | null;
-};
+export type GatheredEvidence = { hits: KbHit[]; referenceHits: ReferenceHit[] };
+type JudgeInput = { organizationId: string; guestText: string; topicKey: string | null; now: Date };
 
-export async function runAiDecision(service: Service, input: RunAiDecisionInput): Promise<RunAiDecisionResult> {
-  const now = input.now ?? new Date();
-  const context = await loadDecisionContext(service, { organizationId: input.organizationId, conversationId: input.conversationId, now });
+/** 근거 모으기 — 대화 초안 판정과 시험 채팅이 같은 길을 쓴다. `referenceHits` 를 주면 자료를 다시 검색하지 않는다. */
+export async function gatherDecisionEvidence(
+  service: Service,
+  context: DecisionContext,
+  input: JudgeInput & { lang: string | null; referenceHits?: ReferenceHit[] },
+): Promise<GatheredEvidence> {
   // 주제를 모르면 검색하지 않는다 — 관계없는 항목이 근거 · 기록에 남지 않게(판정은 topic_unknown 넘김).
   const hits: KbHit[] = input.topicKey
     ? await searchKnowledge(service, {
@@ -301,13 +298,22 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
         buildingId: context.buildingId,
         roomId: context.roomId,
         audience: context.audience,
-        lang: input.lang ?? null,
+        lang: input.lang,
         topicKeys: [input.topicKey],
-        now,
+        now: input.now,
       })
     : [];
-  const referenceHits = await referenceHitsFor(service, context, { organizationId: input.organizationId, guestText: input.guestText, now });
-  const decisionInput: DecisionInput = {
+  const referenceHits = input.referenceHits ?? (await referenceHitsFor(service, context, input));
+  return { hits, referenceHits };
+}
+
+/** 판정에 넣을 값 — 정책 고르기 · 근거 꼴을 한 곳에서. */
+export function decisionInputOf(
+  context: DecisionContext,
+  input: Pick<JudgeInput, "guestText" | "topicKey"> & { model: DecisionInput["model"] },
+  { hits, referenceHits }: GatheredEvidence,
+): DecisionInput {
+  return {
     ...context,
     guestText: input.guestText,
     topicKey: input.topicKey,
@@ -326,10 +332,21 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
     })),
     references: referenceHits.map((hit) => ({ id: hit.chunkId, similarity: hit.similarity })),
   };
+}
+
+/** 판정 — 「자료와 다름」 비교까지. 쓰기는 하지 않는다(비교의 캐시 · 비용 줄 말고). */
+export async function judgeDecision(
+  service: Service,
+  context: DecisionContext,
+  input: JudgeInput & { model: DecisionInput["model"]; compare?: ReferenceComparer },
+  gathered: GatheredEvidence,
+): Promise<{ decision: AiDecision; evidence: KbEvidenceSnapshot[]; references: ReferenceEvidenceSnapshot[] }> {
+  const { hits, referenceHits } = gathered;
+  const decisionInput = decisionInputOf(context, input, gathered);
   const firstPass = decideAiAction(decisionInput);
   const differing = await differingReferences(service, {
     organizationId: input.organizationId,
-    now,
+    now: input.now,
     compare: input.compare ?? compareWithClaude,
     decision: firstPass,
     hits,
@@ -342,7 +359,6 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
           references: referenceHits.map((hit) => ({ id: hit.chunkId, similarity: hit.similarity, differs: differing.has(hit.chunkId) })),
         })
       : firstPass;
-
   const evidence = evidenceSnapshot(hits, decision.evidenceIds);
   const byChunk = new Map(referenceHits.map((hit) => [hit.chunkId, hit]));
   const references: ReferenceEvidenceSnapshot[] = decision.referenceIds
@@ -353,6 +369,24 @@ export async function runAiDecision(service: Service, input: RunAiDecisionInput)
         ? [{ kind: "reference" as const, id: hit.chunkId, sourceId: hit.sourceId, title: hit.title, page: hit.page, scope: hit.scope, contentHash: hit.contentHash }]
         : [];
     });
+  return { decision, evidence, references };
+}
+
+export type RunAiDecisionResult = {
+  decision: AiDecision;
+  /** 판정이 근거로 쓴 항목만 — id · 주제 · 범위(원문은 돌려주지 않는다). */
+  evidence: KbEvidenceSnapshot[];
+  /** 기록한 참고 자료 대목(근거 또는 「자료와 다름」) — 제목 · 쪽만, 글은 없음. */
+  references: ReferenceEvidenceSnapshot[];
+  handoff: { id: string; created: boolean; count: number } | null;
+};
+
+export async function runAiDecision(service: Service, input: RunAiDecisionInput): Promise<RunAiDecisionResult> {
+  const now = input.now ?? new Date();
+  const context = await loadDecisionContext(service, { organizationId: input.organizationId, conversationId: input.conversationId, now });
+  const judged = { organizationId: input.organizationId, guestText: input.guestText, topicKey: input.topicKey, now };
+  const gathered = await gatherDecisionEvidence(service, context, { ...judged, lang: input.lang ?? null });
+  const { decision, evidence, references } = await judgeDecision(service, context, { ...judged, model: input.model, compare: input.compare }, gathered);
 
   // 넘김을 먼저 연다 — 기록의 outcome 이 실제로 일어난 일과 맞게(열기 실패 = failed 로 남기고 오류를 그대로 던짐).
   let handoff: RunAiDecisionResult["handoff"] = null;

@@ -254,8 +254,8 @@ export function dailyImportDue(input: { timezone: string; now: Date; lastDailyRu
   return { due, runDate: date };
 }
 
-/** 같은 날 다시 할 일시 실패(`start_failed` = 실행 시작 전 DB 순간 오류) — 그 밖의 오류(failed · no_connection · date_mismatch …)는 다시 하지 않는다. */
-export const KB_IMPORT_RETRYABLE_ERRORS: readonly string[] = ["beds24_unavailable", "mask_unavailable", "stale", "start_failed"];
+/** 같은 날 다시 할 일시 실패(`start_failed` = 실행 시작 전 DB 순간 오류) — 그 밖의 오류(failed · no_connection · date_mismatch …)는 다시 하지 않는다. `consent_required`(동의 없음 · 거둠) · `ai_disabled`(도는 중에 멈춤 · 끔)는 같은 날 되돌리면 그날 이어서 돈다. */
+export const KB_IMPORT_RETRYABLE_ERRORS: readonly string[] = ["beds24_unavailable", "mask_unavailable", "stale", "start_failed", "consent_required", "ai_disabled"];
 
 export type DailyJobRow = {
   attempt: number;
@@ -298,6 +298,7 @@ export const KB_IMPORT_REASON_KEYS = [
   "property_not_mapped",
   "mask_unavailable",
   "cap_reached",
+  "cap_zero",
   "beds24_unavailable",
   "no_connection",
   "dismissed_before",

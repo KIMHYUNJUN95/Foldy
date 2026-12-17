@@ -3380,7 +3380,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_import_text_hashes`** (새 표): PK `(organization_id, item_key)` · `content_hash` · `seen_at` — 숙소 · 칸 · 언어별 지난번 해시(`beds24:<숙소>:<칸>:<언어>`).
 - **`knowledge_source_dismissals`** (새 표): `organization_id` · `item_id`(`(item_id, org) → knowledge_items`, cascade) · `content_hash` · `dismissed_by`(→ auth.users, set null) · 유일 `(organization_id, item_id, content_hash)` — 「자료가 틀림」 뒤 같은 내용 다시 묻지 않기.
 - **`ai_org_settings`**: `import_max_candidates_per_run int not null default 30`(0~200) · `import_max_pending int not null default 100`(0~1000).
-- 함수 **`ai_kb_import_due_organizations(p_limit int default 5)`** → `(organization_id, run_date, timezone)` — security definer · `search_path ''` · service_role 만. 활성 회사 · AI 켜짐(`ai_org_settings.enabled`) · Beds24 숙소 있음 · 회사 시간 ≥ 06:00 · 15분 안 하트비트 있는 도는 줄 없음 · 오늘 수동 실행 성공(done · error_code null) 없음 · 오늘 daily 줄이 없거나 모든 줄이 일시 실패(`beds24_unavailable|mask_unavailable|stale|start_failed` 또는 하트비트 멈춘 running)이고 마지막이 30분 지났고 attempt < 3, limit 1~50. 반환 칸은 그대로지만 본문을 바꿔 `drop function` 뒤 다시 만든다(앱 `planDailyAttempt` 와 같은 판정).
+- 함수 **`ai_kb_import_due_organizations(p_limit int default 5)`** → `(organization_id, run_date, timezone)` — security definer · `search_path ''` · service_role 만. 활성 회사 · AI 켜짐(`ai_org_settings.enabled` — 묶음 F `202701110101` 부터 멈추지 않음 · 동의 둘 다도) · Beds24 숙소 있음 · 회사 시간 ≥ 06:00 · 15분 안 하트비트 있는 도는 줄 없음 · 오늘 수동 실행 성공(done · error_code null) 없음 · 오늘 daily 줄이 없거나 모든 줄이 일시 실패(`beds24_unavailable|mask_unavailable|stale|start_failed` 또는 하트비트 멈춘 running)이고 마지막이 30분 지났고 attempt < 3, limit 1~50. 반환 칸은 그대로지만 본문을 바꿔 `drop function` 뒤 다시 만든다(앱 `planDailyAttempt` 와 같은 판정).
 - **`beds24_tick_if_needed()`** 다시 정의: 위 함수에 대상이 있으면 할 일로 본다(나머지는 `202612030402` 그대로).
 - 서버 코드: `src/lib/ai/{kb-import-model,kb-import-server}.ts` · `src/actions/knowledge-import.ts` · 타입 `src/types/database.ts`. 역할 시험 `scripts/dev/ai-msg-e1-role-sim.sql`(45개).
 
@@ -3413,3 +3413,15 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **함수**: `ai_reference_remask_due_organizations(p_limit default 5)` → `(organization_id)` · `ai_reference_finish_remask(p_organization_id, p_source_id, p_mask_fingerprint, p_remask_requested_at)` → boolean · `ai_reference_replace_chunks` 에 `p_mask_fingerprint` · `p_remask_requested_at`(기본 null, 옛 8인자 판 drop) · `beds24_tick_if_needed()` 다시 정의(다시 가리기 대상 포함). 모두 service_role 만.
 - **인덱스** `ai_runs_org_prompt_hash_idx (organization_id, prompt_hash) where prompt_hash is not null` — 「자료와 다름」 비교 결과 캐시(`prompt_version = 'reference_compare_v1'`)를 회사 · 프롬프트 해시로 찾기.
 - 버킷 `knowledge-sources` 의 사람 읽기 정책 drop — 사람 정책 0개. 역할 시험 `scripts/dev/ai-msg-e2-role-sim.sql` 189개.
+
+## 2026-12-16 AI 손님 메시지 묶음 F — 세팅 마법사 · 시험 채팅 (`202701110101_ai_setup`, **로컬만 적용 · 운영 미적용 · 커밋함 · 푸시 전**)
+
+설명 · 액션 계약은 51a §12. **순서: 마이그레이션 먼저, 앱 배포는 그다음** — 코드가 먼저 나가면 새 칸 · 켜짐 줄이 없어 이미 쓰던 회사의 초안이 멈춘다.
+
+- **`ai_org_settings`** + `setup_step smallint not null default 0`(check 0~6) · `setup_completed_at` · `profile_saved_at`(null = 회사가 말투 · 서명을 정한 적 없음 → 초안 지시문에 아무 줄도 넣지 않는다. `tone` 기본값 polite 와 「골라서 polite」를 이 칸으로 가른다).
+- **백필**: 실제 모델 비용 · 토큰이 남은 초안 기록(`guest_reply_assist_events`) · 후보 추출 실행 · `ai_runs`(초안 · 자동 · 분류 · 번역, 평가 · `fake` 제외)가 있는 회사 → `enabled = true` · `setup_step = 6` · `setup_completed_at = now()`(세팅을 시작한 적 없는 줄만, `paused_at` · `profile_saved_at` 은 그대로). 동의 줄은 만들지 않는다. 지식 항목만 있는 회사는 빼고, 적용 전 대상 보기 SQL · 되돌리기 8단계는 마이그레이션 머리에 있다.
+- **`ai_consents`** 유일 `ai_consents_active_key (organization_id, kind, text_version) where revoked_at is null`.
+- **`ai_import_jobs`** + `total_count` · `processed_count` · `cursor_at`(최근 → 옛날로 읽는 자리). 지난 대화는 기간 필수(check `ai_import_jobs_past_range_check`), 지난 대화 · Beds24 가져오기를 합쳐 회사마다 도는 것 하나(유일 `ai_import_jobs_import_active_key`). 지난 대화 줄의 `failed_count` 는 진행 없이 잇따라 이은 횟수(새 칸 없음): 이을 때 +1, 묶음이나 구간이 나아가면 0, 5번을 쓰고도 못 나아가면 `failed`.
+- **`ai_runs.kind`** + `test_chat`. 부분 인덱스 `ai_runs_reserved_cost_idx`(옛 `ai_runs_kb_extract_cost_idx` 대신). AI 비용 합 두 함수가 `kb_extract` · `test_chat` 을 센다.
+- **함수**(모두 service_role 만): `ai_run_reserve(org, kind, since, org_cap, platform_cap, reserve)` → 예약 줄 id, 한도를 넘으면 null(초안 예약과 같은 잠금) · `ai_past_conversation_counts(org, from, to)` → `(conversations, staff_replies)` · `ai_kb_import_due_organizations` 다시 정의(켜짐 · 안 멈춤 · 동의 둘 다 · `consent_required` · `ai_disabled` 다시 하기 + 2분 넘게 끊긴 지난 대화 이어 하기 — 이 줄은 `run_date` 가 null 이고 매일 가져오기로 넘어가지 않는다. 하루 넘은 줄도 돌려줘 앱이 닫는다) · `ai_reference_refresh_due_organizations` 다시 정의(안 멈춤 · 국외 처리 동의 추가, `ai_disabled` · `consent_required` 다시 하기).
+- `log_platform_access_view` 화면 종류 목록에 `ai`(`/admin/ai/…`).

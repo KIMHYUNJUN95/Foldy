@@ -205,6 +205,8 @@ beforeEach(() => {
   runSeq = 0;
   fake = createFakeSupabase(
     {
+      // 회사 AI 켜짐(51a §12) — 꺼진 회사는 ai-org-gate.test.ts 가 본다.
+      ai_org_settings: [ORG, OTHER_ORG].map((organization_id) => ({ organization_id, enabled: true, paused_at: null, profile_saved_at: null })),
       guest_reply_pairs: pairs(),
       guest_conversations: [
         { id: CONV, organization_id: ORG, guest_name: "Emma" },

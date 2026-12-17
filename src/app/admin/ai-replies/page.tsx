@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { getAiSetupState } from "@/actions/ai-setup";
 import { listKnowledgeBase, listKnowledgeCandidates } from "@/actions/knowledge-base";
+import { AiSetupBand } from "@/components/admin/ai-setup/ai-setup-band";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { KbConsole } from "@/components/admin/knowledge-base/kb-console";
@@ -10,6 +12,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getOrgLocale } from "@/lib/org-locale";
 import "@/components/guest-messages/guest-messages.css";
 import "@/components/admin/knowledge-base/knowledge-base.css";
+import "@/components/admin/ai-setup/ai-setup.css";
 
 export const dynamic = "force-dynamic";
 // 이 페이지 서버 액션의 after() 가 페이지 함수 시간 안에서 돈다 — 「지금 가져오기」(Beds24 마감 45초) · 참고 자료 읽기
@@ -43,10 +46,12 @@ export default async function AdminAiRepliesPage({
   // 메시지 근거 칩(참고 자료) → `?view=reference&source=<id>` — 그 자료 패널을 연다(권한 · 회사는 목록 액션이 다시 거른다).
   const query = await searchParams;
   const source = query.view === "reference" && typeof query.source === "string" && UUID_RE.test(query.source) ? query.source : null;
-  const [grid, candidates, orgLocale] = await Promise.all([
+  const view = query.view === "queue" || query.view === "import" ? query.view : null;
+  const [grid, candidates, orgLocale, setup] = await Promise.all([
     listKnowledgeBase(),
     listKnowledgeCandidates(),
     getOrgLocale(session.organization.id).catch(() => null),
+    getAiSetupState().catch(() => null),
   ]);
 
   return (
@@ -64,6 +69,7 @@ export default async function AdminAiRepliesPage({
           </Link>
         </nav>
         <div className="gm-tabpage">
+          <AiSetupBand copy={dict.aiSetup} state={setup?.ok ? setup.state : null} supportMode={Boolean(session.supportMode)} />
           <KbConsole
             copy={copy}
             topicNames={dict.guestMessages.aiState.topics}
@@ -73,6 +79,7 @@ export default async function AdminAiRepliesPage({
             supportMode={Boolean(session.supportMode)}
             timeZone={orgLocale?.timezone ?? null}
             initialReferenceId={source}
+            initialView={view}
             shared={{
               pickRange: dict.admin.shared.pickRange,
               datePrevMonth: dict.admin.shared.datePrevMonth,

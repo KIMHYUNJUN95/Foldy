@@ -14,6 +14,7 @@
 
 import "server-only";
 
+import { isOrgAiOn, loadDraftProfile } from "@/lib/ai/org-settings-server";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clipMasked, joinMasked, maskForModel, maskedPrompt, type MaskedText } from "@/lib/ai/mask";
@@ -327,7 +328,7 @@ export async function monthlyCostMicroUsd(db: Client, now: Date): Promise<number
 }
 
 /** 이번 달(도쿄) 이 회사가 쓴 비용(micro USD). 읽지 못하면 던진다. */
-async function orgMonthlyCostMicroUsd(db: Client, organizationId: string, now: Date): Promise<number> {
+export async function orgMonthlyCostMicroUsd(db: Client, organizationId: string, now: Date): Promise<number> {
   const { data, error } = await db.rpc("guest_reply_assist_cost_since_org", {
     p_organization_id: organizationId,
     p_since: tokyoMonthBounds(now).start,
@@ -583,6 +584,8 @@ export async function buildAssistOverview(
   now: Date = new Date(),
 ): Promise<AssistOverview> {
   if (!hasVoyageKey() || assistBlocked(conversation)) return { kind: "unavailable" };
+  // 회사 AI 문(세팅 전 · 멈춤) — 손님 글이 임베딩 회사로 나가기 전에 본다.
+  if (!(await isOrgAiOn(db, organizationId))) return { kind: "unavailable" };
   const prepared = await prepare(db, organizationId, conversation);
   if (!prepared) return { kind: "none" };
   if (!prepared.embedding) return { kind: "unavailable" };
@@ -754,7 +757,7 @@ type ModelCall =
   | ({ ok: true; output: DraftOutput } & ModelUsage)
   | ({ ok: false; reason: "unavailable" | "failed" } & ModelUsage);
 
-async function callDraftModel(system: MaskedText, user: MaskedText, lang: GuestLang): Promise<ModelCall> {
+export async function callDraftModel(system: MaskedText, user: MaskedText, lang: GuestLang): Promise<ModelCall> {
   if (isGuestAiFake()) return { ok: true, output: FAKE_DRAFTS[lang], model: FAKE_DRAFT_MODEL, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   const call = await callGuestJsonModel({
     system,
@@ -813,7 +816,7 @@ export async function buildAssistDraft(
   now: Date = new Date(),
 ): Promise<AssistDraftResult> {
   if (assistBlocked(conversation)) return { ok: false, errorKey: "forbidden" };
-  if (!hasAnthropicKey()) return { ok: false, errorKey: "unavailable" };
+  if (!hasAnthropicKey() || !(await isOrgAiOn(db, organizationId))) return { ok: false, errorKey: "unavailable" };
   const prepared = await prepare(db, organizationId, conversation, { actorId: viewer.userId, canSeeCodes: viewer.canSeeCodes });
   if (!prepared) return { ok: false, errorKey: "invalid" };
 
@@ -869,7 +872,8 @@ export async function buildAssistDraft(
   const buildingNames = await getOrgBuildingNames(organizationId, viewer.lang);
   const user = buildUserPrompt({ lang: viewer.lang, conversation, counts, prepared, savedReplies: savedTexts, similar, buildingNames });
 
-  const system = maskForModel(buildDraftSystemPrompt(await getOrgAiBusinessPhrase(db, organizationId, orgSettings)), { source: "org" });
+  const [phrase, profile] = await Promise.all([getOrgAiBusinessPhrase(db, organizationId, orgSettings), loadDraftProfile(db, organizationId)]);
+  const system = maskForModel(buildDraftSystemPrompt(phrase, profile), { source: "org" });
   const call = await callDraftModel(system, user, viewer.lang);
   const usage = {
     model: call.model,

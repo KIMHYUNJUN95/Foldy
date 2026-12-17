@@ -71,6 +71,7 @@ import {
 } from "@/actions/guest-messages";
 import { outboundChannelRefusal } from "@/lib/guest-messages/beds24-adapter";
 import {
+  MAX_REPLY_CHARS,
   defaultReplyTarget,
   initialReplyTarget,
   replyKeyAction,
@@ -670,6 +671,127 @@ describe("번역 언어 고르기 — 2026-11-13", () => {
     expect(await previewReplyTranslation({ conversationId: AIRBNB, text: "안녕하세요", targetLang: "en" })).toMatchObject({
       ok: true,
       language: "en",
+    });
+  });
+
+  describe("회사 서명 — 본문만 번역하고 손님 언어 서명을 붙인다(51a §12)", () => {
+    const STAFF_SIGN = "하루 팀 드림\n☎ 03-0000-0000";
+    const GUEST_SIGN = "Team Haru\n☎ +81-3-0000-0000";
+    const saveProfile = (over: Record<string, unknown> = {}) => {
+      fake.tables.ai_org_settings = [
+        {
+          organization_id: ORG,
+          guest_display_name: "",
+          tone: "polite",
+          emoji: false,
+          languages: ["ko", "en"],
+          signature: { ko: STAFF_SIGN, en: GUEST_SIGN },
+          profile_saved_at: "2026-12-16T00:00:00.000Z",
+          ...over,
+        },
+      ];
+    };
+    const preview = (text: string, targetLang?: string) => previewReplyTranslation({ conversationId: AIRBNB, text, targetLang });
+    const sentTexts = () => state.deeplArgs.map((args) => (args as { text: string }).text);
+    /** 서명 처리를 하지 않는 예전 동작 — 글 전체가 DeepL 로 간다. */
+    const expectWholeText = async (text: string) => {
+      expect(await preview(text)).toEqual({ ok: true, text: "번역문", language: "en" });
+      expect(sentTexts()).toEqual([text]);
+    };
+
+    it("본문만 DeepL 로 보내고 서명 앞 줄바꿈을 그대로 둔다 — 사용량은 번역한 글자만", async () => {
+      saveProfile();
+      expect(await preview(`체크인은 3시\n\n\n${STAFF_SIGN}`)).toEqual({ ok: true, text: `번역문\n\n\n${GUEST_SIGN}`, language: "en" });
+      expect(sentTexts()).toEqual(["체크인은 3시"]);
+      expect(fake.tables.translation_usage).toHaveLength(1);
+      expect(fake.tables.translation_usage[0]).toMatchObject({ organization_id: ORG, feature: "guest_reply", char_count: 12 });
+    });
+
+    it("줄 끝 공백 · CRLF 만 다르면 같은 서명으로 본다", async () => {
+      saveProfile();
+      expect(await preview("체크인은 3시\r\n하루 팀 드림  \r\n☎ 03-0000-0000 ")).toMatchObject({ ok: true, text: `번역문\r\n${GUEST_SIGN}` });
+      expect(sentTexts()).toEqual(["체크인은 3시"]);
+    });
+
+    it("초안에는 다듬은 서명이 들어간다 — 저장한 글에 못 쓰는 문자가 있어도 알아보고, 붙일 때도 다듬은 모양", async () => {
+      saveProfile({ signature: { ko: "<하루 팀>  드림", en: "{Team}  Haru" } });
+      expect(await preview("체크인은 3시\n하루 팀 드림")).toMatchObject({ ok: true, text: "번역문\nTeam Haru" });
+    });
+
+    it("지역이 붙은 언어 코드로 저장한 서명도 찾는다", async () => {
+      saveProfile({ signature: { ko: STAFF_SIGN, "en-us": GUEST_SIGN } });
+      expect(await preview(`체크인은 3시\n${STAFF_SIGN}`)).toMatchObject({ text: `번역문\n${GUEST_SIGN}` });
+    });
+
+    it("직원이 서명을 고쳤거나 글 중간 · 줄 중간에 있으면 예전처럼 통째로 번역", async () => {
+      saveProfile({ signature: { ko: "감사합니다", en: "Thank you" } });
+      for (const text of ["체크인은 3시\n감사합니다!", "감사합니다\n체크인은 3시", "정말 감사합니다"]) {
+        state.deeplArgs = [];
+        await expectWholeText(text);
+      }
+    });
+
+    it("손님 언어 서명이 없으면 예전 그대로", async () => {
+      saveProfile({ signature: { ko: STAFF_SIGN, en: "  " } });
+      await expectWholeText(`체크인은 3시\n${STAFF_SIGN}`);
+    });
+
+    it("직원 언어 서명이 없으면 예전 그대로", async () => {
+      saveProfile({ signature: { en: GUEST_SIGN } });
+      await expectWholeText(`체크인은 3시\n${STAFF_SIGN}`);
+    });
+
+    it("말투를 저장한 적이 없으면 예전 그대로", async () => {
+      saveProfile({ profile_saved_at: null });
+      await expectWholeText(`체크인은 3시\n${STAFF_SIGN}`);
+    });
+
+    it("다른 회사 서명은 쓰지 않는다", async () => {
+      saveProfile({ organization_id: OTHER_ORG });
+      await expectWholeText(`체크인은 3시\n${STAFF_SIGN}`);
+    });
+
+    it("말투 읽기가 던져도 번역은 된다 — 예전 동작", async () => {
+      saveProfile();
+      const real = fake.client as unknown as { from: (table: string) => unknown };
+      state.db = {
+        ...real,
+        from: (table: string) => {
+          if (table === "ai_org_settings") throw new Error("down");
+          return real.from(table);
+        },
+      } as never;
+      await expectWholeText(`체크인은 3시\n${STAFF_SIGN}`);
+    });
+
+    it("서명뿐인 글은 DeepL · 사용량 없이 손님 언어 서명", async () => {
+      saveProfile();
+      expect(await preview(STAFF_SIGN)).toEqual({ ok: true, text: GUEST_SIGN, language: "en" });
+      expect(state.deeplCalls).toBe(0);
+      expect(fake.tables.translation_usage).toHaveLength(0);
+    });
+
+    it("서명을 바꾸면 다음 미리보기에 바로 새 서명 — 본문 번역은 캐시에서", async () => {
+      saveProfile();
+      const text = `체크인은 3시\n${STAFF_SIGN}`;
+      await preview(text);
+      saveProfile({ signature: { ko: STAFF_SIGN, en: "New Team" } });
+      expect(await preview(text)).toMatchObject({ ok: true, text: "번역문\nNew Team" });
+      expect(state.deeplCalls).toBe(1);
+      expect(fake.tables.translation_usage).toHaveLength(1);
+    });
+
+    it("고른 언어의 서명을 붙인다", async () => {
+      saveProfile({ signature: { ko: STAFF_SIGN, en: GUEST_SIGN, ja: "ハルチーム" } });
+      expect(await preview(`체크인은 3시\n${STAFF_SIGN}`, "ja")).toMatchObject({ text: "번역문\nハルチーム", language: "ja" });
+    });
+
+    it("붙인 결과가 길이 제한을 넘으면 too_long, 딱 맞으면 된다", async () => {
+      saveProfile({ signature: { ko: "하루", en: "Haru" } });
+      state.deepl = { status: "ok", text: "a".repeat(MAX_REPLY_CHARS - 5), detectedSourceLanguage: "KO", chars: 12 };
+      expect(await preview("가\n하루")).toMatchObject({ ok: true });
+      state.deepl = { status: "ok", text: "a".repeat(MAX_REPLY_CHARS - 4), detectedSourceLanguage: "KO", chars: 12 };
+      expect(await preview("나\n하루")).toEqual({ ok: false, errorKey: "too_long" });
     });
   });
 

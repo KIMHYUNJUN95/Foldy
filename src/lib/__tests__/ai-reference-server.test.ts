@@ -4,6 +4,7 @@ import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 import type { MaskedText } from "@/lib/ai/mask";
 import type { DocumentReader } from "@/lib/ai/providers/document-reader";
 import type { SafeFetchResult } from "@/lib/ai/safe-fetch";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 
 vi.mock("server-only", () => ({}));
 
@@ -205,7 +206,8 @@ beforeEach(() => {
         { id: ORG, timezone: "Asia/Tokyo" },
         { id: ORG_B, timezone: "Asia/Tokyo" },
       ],
-      ai_org_settings: [{ organization_id: ORG, enabled: true }],
+      ai_org_settings: [{ organization_id: ORG, enabled: true, paused_at: null }],
+      ai_consents: [{ id: "consent-1", organization_id: ORG, kind: "overseas_processing", text_version: AI_CONSENT_VERSIONS.overseas_processing, signed_at: "2026-12-01T00:00:00Z", signed_by: "u1", revoked_at: null }],
       knowledge_sources: [
         source({ id: FILE, kind: "file", storage_path: `${ORG}/${FILE}/guide.txt`, mime: "text/plain", bytes: 100 }),
         source({ id: LINK, kind: "link", url: "https://example.com/guide", refresh_mode: "daily" }),
@@ -454,6 +456,52 @@ describe("매일 다시 읽기(틱)", () => {
     const out = await runDueReferenceRefreshes(deps(), [{ organization_id: ORG, run_date: "2026-12-15", timezone: "Asia/Tokyo" }], Date.now() + 60_000);
     expect(out).toEqual([{ organizationId: ORG, result: "not_due" }]);
     expect(fake.tables.ai_import_jobs).toHaveLength(0);
+  });
+
+  const due = [{ organization_id: ORG, run_date: "2026-12-16", timezone: "Asia/Tokyo" }];
+
+  it.each([
+    ["멈춤", () => Object.assign(fake.tables.ai_org_settings[0], { paused_at: NOW.toISOString() }), "ai_disabled"],
+    ["끄기", () => Object.assign(fake.tables.ai_org_settings[0], { enabled: false }), "ai_disabled"],
+    ["동의 거둠", () => Object.assign(fake.tables.ai_consents[0], { revoked_at: NOW.toISOString() }), "consent_required"],
+  ])("도는 중 %s — 남은 링크를 읽지 않고 닫는다", async (_name, change, expected) => {
+    fake.tables.knowledge_sources.push(source({ id: "a7000000-0000-4000-8000-000000000007", kind: "link", url: "https://example.com/second", refresh_mode: "daily" }));
+    const base = deps();
+    const fetched = vi.fn(base.fetchUrl);
+    const out = await runDueReferenceRefreshes({ ...base, fetchUrl: async (url) => { const result = await fetched(url); change(); return result; } }, due, Date.now() + 60_000);
+    expect(out).toEqual([{ organizationId: ORG, result: expected }]);
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(fake.tables.ai_import_jobs[0]).toMatchObject({ status: "cancelled", error_code: expected });
+  });
+
+  it("멈춘 회사는 시작하지 않고, 옛 판 동의는 하루 줄 하나로 30분마다 다시 본다", async () => {
+    fake.tables.ai_org_settings[0].paused_at = NOW.toISOString();
+    expect(await runDueReferenceRefreshes(deps(), due, Date.now() + 60_000)).toEqual([{ organizationId: ORG, result: "ai_disabled" }]);
+    expect(fake.tables.ai_import_jobs).toHaveLength(0);
+    fake.tables.ai_org_settings[0].paused_at = null;
+    const version = fake.tables.ai_consents[0].text_version;
+    fake.tables.ai_consents[0].text_version = "2000-01-01";
+    for (const minutes of [0, 31, 62, 93]) {
+      const now = () => new Date(NOW.getTime() + minutes * 60_000);
+      expect(await runDueReferenceRefreshes({ ...deps(), now }, due, Date.now() + 60_000)).toEqual([{ organizationId: ORG, result: "consent_required" }]);
+    }
+    expect(fake.tables.ai_import_jobs).toEqual([expect.objectContaining({ kind: "reference_refresh", status: "cancelled", error_code: "consent_required", attempt: 1 })]);
+    fake.tables.ai_consents[0].text_version = version;
+    const later = () => new Date(NOW.getTime() + 130 * 60_000);
+    expect(await runDueReferenceRefreshes({ ...deps(), now: later }, due, Date.now() + 60_000)).toEqual([{ organizationId: ORG, result: "done" }]);
+  });
+
+  it("도는 중 오류를 던져도 실행 줄을 닫고 읽은 링크를 남긴다 — 같은 날 다시 할 수 있다", async () => {
+    const base = deps();
+    const real = fake.client.from.bind(fake.client);
+    let down = false;
+    (fake.client as { from: unknown }).from = (table: string) => {
+      if (down && table === "ai_consents") throw new Error("connection reset");
+      return real(table as never);
+    };
+    const out = await runDueReferenceRefreshes({ ...base, fetchUrl: async (url) => { down = true; return base.fetchUrl(url); } }, due, Date.now() + 60_000);
+    expect(out).toEqual([{ organizationId: ORG, result: "failed" }]);
+    expect(fake.tables.ai_import_jobs).toEqual([expect.objectContaining({ status: "failed", error_code: "start_failed", imported_count: 1, finished_at: NOW.toISOString() })]);
   });
 
   it("이미 돈 날은 다시 안 돈다", async () => {

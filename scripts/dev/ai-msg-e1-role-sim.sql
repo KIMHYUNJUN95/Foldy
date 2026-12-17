@@ -45,6 +45,10 @@ delete from public.ai_import_jobs where kind = 'beds24_import' and organization_
 -- A 는 AI 손님 메시지 켜짐(매일 판정의 전제). 꺼짐 판정은 아래에서 따로 본다.
 insert into public.ai_org_settings (organization_id, enabled) values (pg_temp.v('orgA'), true)
 on conflict (organization_id) do update set enabled = true;
+-- 202701110101 부터 매일 실행은 멈추지 않음 · 유효한 동의가 있어야 한다.
+update public.ai_org_settings set paused_at = null where organization_id = pg_temp.v('orgA');
+insert into public.ai_consents (organization_id, kind, text_version)
+  select pg_temp.v('orgA'), k, 'sim' from unnest(array['overseas_processing', 'past_conversation_use']) k;
 insert into public.ai_import_jobs (id, organization_id, kind, status, trigger, run_date, started_at) values
   (pg_temp.v('jobA'), pg_temp.v('orgA'), 'beds24_import', 'done', 'manual', current_date, now()),
   (pg_temp.v('jobB'), pg_temp.v('orgB'), 'beds24_import', 'done', 'manual', current_date, now());

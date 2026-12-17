@@ -263,7 +263,8 @@ export type KbImportJobItem = {
 };
 
 export type KbImportErrorKey = "forbidden" | "invalid" | "not_found" | "failed" | "cooldown" | "busy" | "no_connection" | "ai_disabled";
-export type KbImportFailure = { ok: false; error: KbImportErrorKey; retryAt?: string };
+/** `needsConsent` — `ai_disabled` 중에서 세팅 중인 회사가 동의를 마치지 않아 막힌 것(꺼짐 · 멈춤과 구분). */
+export type KbImportFailure = { ok: false; error: KbImportErrorKey; retryAt?: string; needsConsent?: true };
 
 export type KbImportStatus = {
   lastJob: KbImportJob | null;

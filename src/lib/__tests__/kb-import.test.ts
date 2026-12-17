@@ -73,7 +73,9 @@ vi.mock("@/lib/guest-messages/guest-info-server", () => ({
   ),
 }));
 
-import { fetchBeds24PropertyTexts, runKbImport, runDueKbImports, type FetchPropertiesResult, type KbImportDeps } from "@/lib/ai/kb-import-server";
+import { continueKbImport, fetchBeds24PropertyTexts, runKbImport, startKbImport, runDueKbImports, type FetchPropertiesResult, type KbImportDeps } from "@/lib/ai/kb-import-server";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 import { dismissImportedDifference, getKnowledgeImportStatus, runBeds24ImportNow } from "@/actions/knowledge-import";
 
 function property(id: number | string, texts: Record<string, Record<string, string>>) {
@@ -88,10 +90,13 @@ function baseTables() {
       { id: ORG_EMPTY, timezone: "America/New_York", default_locale: "en" },
     ],
     ai_org_settings: [
-      { organization_id: ORG, enabled: true },
-      { organization_id: ORG_B, enabled: true },
-      { organization_id: ORG_EMPTY, enabled: true },
+      { organization_id: ORG, enabled: true, paused_at: null },
+      { organization_id: ORG_B, enabled: true, paused_at: null },
+      { organization_id: ORG_EMPTY, enabled: true, paused_at: null },
     ] as Record<string, unknown>[],
+    ai_consents: [ORG, ORG_B, ORG_EMPTY].flatMap((org) =>
+      AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${org}-${kind}`, organization_id: org, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_by: USER, signed_at: "2026-12-01T00:00:00.000Z", revoked_at: null })),
+    ) as Record<string, unknown>[],
     properties: [
       { organization_id: ORG, external_provider: "beds24", external_property_id: "100", building_id: BLD },
       { organization_id: ORG_B, external_provider: "beds24", external_property_id: "900", building_id: BLD_B },
@@ -430,7 +435,7 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
   const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
   it("AI guest messaging off → no run row, ai_disabled (daily and 「지금 가져오기」)", async () => {
-    service.tables.ai_org_settings[0].enabled = false;
+    Object.assign(service.tables.ai_org_settings[0], { enabled: false, setup_completed_at: "2026-12-01T00:00:00.000Z" });
     const d = deps({ ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] });
     expect(await daily(d)).toEqual({ ok: false, error: "ai_disabled" });
     expect(await runBeds24ImportNow()).toEqual({ ok: false, error: "ai_disabled" });
@@ -439,6 +444,155 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
     // 설정 줄이 아예 없는 회사도 꺼짐.
     service.tables.ai_org_settings.splice(0, 1);
     expect(await daily(d)).toEqual({ ok: false, error: "ai_disabled" });
+  });
+
+  it("멈춘 회사는 켜져 있어도 가져오지 않는다", async () => {
+    Object.assign(service.tables.ai_org_settings[0], { paused_at: "2026-12-15T00:00:00.000Z" });
+    expect(await run(deps({ ok: true, properties: [] }))).toEqual({ ok: false, error: "ai_disabled" });
+    expect(service.tables.ai_import_jobs).toHaveLength(0);
+  });
+
+  it("세팅 중인 새 회사(동의 둘 다 · 아직 꺼짐)는 사람이 누르면 끝까지 돌고, 매일 실행은 그대로 막힌다", async () => {
+    service.tables.ai_org_settings[0].enabled = false;
+    const d = deps({ ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] });
+    expect(await daily(d)).toEqual({ ok: false, error: "ai_disabled" });
+    expect(await run(d)).toMatchObject({ ok: true, status: "done", counts: { created: 1 } });
+    expect(candidates()).toHaveLength(1);
+  });
+
+  it("설정 줄이 아직 없는 새 회사도 동의했으면 돈다", async () => {
+    service.tables.ai_org_settings.splice(0, 1);
+    expect(await run(deps({ ok: true, properties: [] }))).toMatchObject({ ok: true, status: "done" });
+  });
+
+  it("동의 없는 새 회사는 consent_required — 화면이 꺼짐과 구분한다", async () => {
+    service.tables.ai_org_settings[0].enabled = false;
+    service.tables.ai_consents[0].revoked_at = NOW.toISOString();
+    expect(await run(deps({ ok: true, properties: [] }))).toEqual({ ok: false, error: "consent_required" });
+    expect(await runBeds24ImportNow()).toEqual({ ok: false, error: "ai_disabled", needsConsent: true });
+    expect(service.tables.ai_import_jobs).toHaveLength(0);
+  });
+
+  it("이미 켜진 회사는 동의 줄이 없어도 예전처럼 「지금 가져오기」가 돈다", async () => {
+    service.tables.ai_consents[0].revoked_at = NOW.toISOString();
+    expect(await run(deps({ ok: true, properties: [] }))).toMatchObject({ ok: true, status: "done" });
+  });
+
+  it.each([
+    ["시작 뒤 동의를 거둠", "before", "consent_required"],
+    ["Beds24 를 읽는 사이 멈춤", "during", "ai_disabled"],
+  ] as const)("%s — 이어서 돌지 않고 cancelled 로 닫는다", async (_name, when, errorCode) => {
+    service.tables.ai_org_settings[0].enabled = false;
+    const block = () => {
+      if (errorCode === "ai_disabled") service.tables.ai_org_settings[0].paused_at = NOW.toISOString();
+      else service.tables.ai_consents[0].revoked_at = NOW.toISOString();
+    };
+    const d = deps({ ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] });
+    const read = d.fetchProperties;
+    d.fetchProperties = vi.fn(async (...args: Parameters<typeof read>) => {
+      if (when === "during") block();
+      return read(...args);
+    });
+    const input = { organizationId: ORG, trigger: "manual" as const, runDate: "2026-12-15", actorUserId: null };
+    const started = await startKbImport(d, input);
+    if (!started.ok) throw new Error(started.error);
+    if (when === "before") block();
+    expect(await continueKbImport(d, input, started.jobId)).toMatchObject({ ok: true, status: "cancelled", errorCode });
+    expect(d.fetchProperties).toHaveBeenCalledTimes(when === "before" ? 0 : 1);
+    expect(service.tables.ai_import_jobs).toEqual([expect.objectContaining({ status: "cancelled", error_code: errorCode })]);
+    expect(candidates()).toHaveLength(0);
+  });
+
+  describe("매일 실행이 도는 중에 멈춤 · 끔 · 동의 철회", () => {
+    const stops = [
+      ["멈춤", () => void (service.tables.ai_org_settings[0].paused_at = NOW.toISOString()), () => void (service.tables.ai_org_settings[0].paused_at = null), "ai_disabled"],
+      ["끔", () => void Object.assign(service.tables.ai_org_settings[0], { enabled: false }), () => void (service.tables.ai_org_settings[0].enabled = true), "ai_disabled"],
+      ["동의 철회", () => void (service.tables.ai_consents[0].revoked_at = NOW.toISOString()), () => void (service.tables.ai_consents[0].revoked_at = null), "consent_required"],
+    ] as const;
+    const due = [{ organization_id: ORG, run_date: "2026-12-15", timezone: "Asia/Tokyo" }];
+    const pages: FetchPropertiesResult = { ok: true, properties: [property(100, { en: { houseRules: "No pets" } })] };
+    const during = (stop: () => void) => {
+      const d = deps(pages);
+      d.fetchProperties = vi.fn(async () => {
+        stop();
+        return pages;
+      });
+      return d;
+    };
+
+    it.each(stops)("읽는 사이 %s — 저장하지 않고 닫고, 되돌리면 30분 뒤 같은 날 다시 돈다", async (_name, stop, undo, errorCode) => {
+      expect(await runDueKbImports(during(stop), due, Date.now() + 60_000)).toEqual([expect.objectContaining({ organizationId: ORG })]);
+      expect(service.tables.ai_import_jobs).toEqual([expect.objectContaining({ status: "cancelled", error_code: errorCode, attempt: 1 })]);
+      expect(candidates()).toHaveLength(0);
+      expect(service.tables.ai_import_text_hashes).toHaveLength(0);
+      undo();
+      expect(await daily(deps(pages))).toEqual({ ok: false, error: "already_ran" }); // 30분 전
+      service.tables.ai_import_jobs[0].finished_at = ago(31);
+      expect((await runDueKbImports(deps(pages), due, Date.now() + 60_000))[0].result).toBe("done");
+      expect(service.tables.ai_import_jobs.at(-1)).toMatchObject({ attempt: 2, status: "done", error_code: null });
+      expect(candidates()).toHaveLength(1);
+    });
+
+    it.each(stops)("가리는 사이(저장 바로 전) %s — 아무것도 저장하지 않는다", async (_name, stop, _undo, errorCode) => {
+      const d = deps(pages);
+      const rpc = service.client.rpc.bind(service.client) as (...args: unknown[]) => unknown;
+      (service.client as { rpc: unknown }).rpc = (name: string, args: unknown) => {
+        if (name === "mask_access_codes") stop();
+        return rpc(name, args);
+      };
+      expect(await daily(d)).toMatchObject({ ok: true, status: "cancelled", errorCode });
+      expect(candidates()).toHaveLength(0);
+      expect(service.tables.ai_import_text_hashes).toHaveLength(0);
+    });
+
+    it("되풀이해 멈춰도 하루 세 번까지만 읽는다", async () => {
+      const read = vi.fn();
+      for (let attempt = 1; attempt <= 4; attempt += 1) {
+        service.tables.ai_org_settings[0].paused_at = null;
+        for (const job of service.tables.ai_import_jobs) job.finished_at = ago(31);
+        await daily(during(() => (read(), stops[0][1]())));
+      }
+      expect(read).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("매일 가져오기는 지금 판의 동의 둘 다 있어야 돈다 — 없으면 그날 줄을 cancelled 로", async () => {
+    const due = [{ organization_id: ORG, run_date: "2026-12-15", timezone: "Asia/Tokyo" }];
+    const d = deps({ ok: true, properties: [] });
+    service.tables.ai_consents[0].text_version = "2000-01-01";
+    expect(await runDueKbImports(d, due, Date.now() + 60_000)).toEqual([{ organizationId: ORG, result: "consent_required" }]);
+    expect(d.fetchProperties).not.toHaveBeenCalled();
+    expect(service.tables.ai_import_jobs).toEqual([expect.objectContaining({ status: "cancelled", error_code: "consent_required", run_date: "2026-12-15" })]);
+  });
+
+  it("옛 판 동의 — 시도를 쓰지 않고 30분마다 다시 보고, 같은 날 동의하면 그날 이어서 돈다", async () => {
+    const due = [{ organization_id: ORG, run_date: "2026-12-15", timezone: "Asia/Tokyo" }];
+    const version = service.tables.ai_consents[0].text_version;
+    service.tables.ai_consents[0].text_version = "2000-01-01";
+    const at = (minutes: number) => ({ ...deps({ ok: true, properties: [] }), now: () => new Date(NOW.getTime() + minutes * 60_000) });
+    for (const minutes of [0, 31, 62, 93]) expect(await runDueKbImports(at(minutes), due, Date.now() + 60_000)).toEqual([{ organizationId: ORG, result: "consent_required" }]);
+    expect(service.tables.ai_import_jobs).toEqual([expect.objectContaining({ attempt: 1, error_code: "consent_required", finished_at: at(93).now().toISOString() })]);
+    service.tables.ai_consents[0].text_version = version;
+    expect((await runDueKbImports(at(130), due, Date.now() + 60_000))[0].result).toBe("done");
+    expect(service.tables.ai_import_jobs).toHaveLength(2);
+  });
+
+  it("이어받을 지난 대화 줄이 그 사이 끝났으면(run_date 없음) 매일 가져오기로 넘어가지 않는다", async () => {
+    const d = deps({ ok: true, properties: [] });
+    const ran = await runDueKbImports(d, [{ organization_id: ORG, run_date: null, timezone: "Asia/Tokyo" }], Date.now() + 60_000);
+    expect(ran).toEqual([{ organizationId: ORG, result: "past_none" }]);
+    expect(d.fetchProperties).not.toHaveBeenCalled();
+    expect(service.tables.ai_import_jobs).toHaveLength(0);
+  });
+
+  it("조용해진 지난 대화 줄도 틱이 잇거나 닫을 때까지는 도는 것으로 본다", async () => {
+    service.tables.ai_import_jobs.push({ id: "past-old", organization_id: ORG, kind: "past_conversations", status: "running", updated_at: "2026-12-14T00:00:00.000Z", created_at: "2026-12-14T00:00:00.000Z" });
+    expect(await run(deps({ ok: true, properties: [] }))).toEqual({ ok: false, error: "busy" });
+  });
+
+  it("지난 대화 가져오기가 도는 동안에는 busy", async () => {
+    service.tables.ai_import_jobs.push({ id: "past-1", organization_id: ORG, kind: "past_conversations", status: "running", updated_at: NOW.toISOString(), created_at: NOW.toISOString() });
+    expect(await run(deps({ ok: true, properties: [] }))).toEqual({ ok: false, error: "busy" });
   });
 
   it("same-day retry plan matches the SQL rule", () => {
@@ -453,6 +607,11 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
     expect(planDailyAttempt({ dailyRows: [], manualDoneToday: true, now: NOW })).toEqual({ ok: false, reason: "manual_done" });
     expect(planDailyAttempt({ dailyRows: [row(1, "beds24_unavailable", 31)], manualDoneToday: false, now: NOW })).toEqual({ ok: true, attempt: 2 });
     expect(planDailyAttempt({ dailyRows: [row(1, "mask_unavailable", 10)], manualDoneToday: false, now: NOW })).toEqual({ ok: false, reason: "retry_wait" });
+    // 도는 중 멈춤 · 끔 · 동의 철회 — 되돌린 뒤 같은 날 다시(세 번 안에서).
+    for (const code of ["ai_disabled", "consent_required"]) {
+      expect(planDailyAttempt({ dailyRows: [row(1, code, 31)], manualDoneToday: false, now: NOW })).toMatchObject({ ok: true });
+      expect(planDailyAttempt({ dailyRows: [row(1, code, 10)], manualDoneToday: false, now: NOW })).toEqual({ ok: false, reason: "retry_wait" });
+    }
     expect(planDailyAttempt({ dailyRows: [row(1, "failed", 60, "failed")], manualDoneToday: false, now: NOW })).toEqual({ ok: false, reason: "not_retryable" });
     expect(planDailyAttempt({ dailyRows: [row(1, null, 60)], manualDoneToday: false, now: NOW })).toEqual({ ok: false, reason: "not_retryable" });
     expect(

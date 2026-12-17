@@ -65,6 +65,23 @@ const { output } = await build({
   }],
   build: { write: false, rollupOptions: { input: "form-entry", output: { format: "iife", codeSplitting: false } } },
 });
+// 실제 CSS가 적용된 결과로 최소 누름 높이와 입력 안내 글자 대비를 확인한다.
+async function checkControls(page, selector, input, background) {
+  const sizes = await page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+  assert.ok(sizes.length && sizes.every(size => size >= 44), JSON.stringify({ selector, sizes }));
+  const colors = await page.locator(input).evaluateAll(nodes => nodes.map(node => getComputedStyle(node, "::placeholder").color));
+  assert.ok(colors.length);
+  const luminance = channels => channels.reduce((sum, value, i) => {
+    const c = value / 255;
+    return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  for (const color of colors) {
+    const rgb = color.match(/\d+/g).map(Number);
+    assert.equal(rgb.length, 3);
+    assert.ok((luminance(background) + 0.05) / (luminance(rgb) + 0.05) >= 4.5, color);
+  }
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ hasTouch: true });
@@ -80,6 +97,7 @@ try {
     for (const locale of ["ko","ja","en"]) {
       for (const kind of ["disposed", "returned"]) {
         await page.evaluate(args => window.archive(args), [locale,kind]);
+        await checkControls(page, ".lfa-search, .lfa-bar .rqw-filter", ".lfa-search input", [244, 244, 247]);
         const overflow = await page.locator(".lfa-bar").evaluate(bar =>
           bar.querySelector(".rqw-filter").getBoundingClientRect().right - bar.getBoundingClientRect().right);
         assert.ok(overflow <= 1, JSON.stringify({ width, locale, kind, overflow }));
@@ -88,6 +106,8 @@ try {
         await page.evaluate(args => window.draw(args), [locale,n]);
         const overflow = await page.locator(".ofw-who").evaluate(el => el.scrollWidth - el.clientWidth);
         assert.ok(overflow <= 1, JSON.stringify({ width, locale, n, overflow }));
+        await checkControls(page, ".ofw-submit, .ofw-seg button, .ofw-tiles button, .ofw-find a",
+          "input.ofw-nf__in, textarea.ofw-nf__in", [255, 255, 255]);
         assert.ok(await page.locator(".ofw-submit").isVisible());
       }
     }

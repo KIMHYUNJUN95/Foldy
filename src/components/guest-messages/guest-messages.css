@@ -1430,7 +1430,29 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
   .gm-search__ic { top: 22px; }
   .gm-search__clear { width: 40px; height: 40px; }
 }
-.gm-mlist-head .gm-search input { font-size: 16px; }
+/* 모바일 목록은 포인터 종류와 관계없이 지우기와 다시 시도를 44px로 유지한다. */
+.gm-mlist-head .gm-search input {
+  height: 44px;
+  border-radius: 12px;
+  padding-inline: 38px 44px;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+.gm-mlist-head .gm-search input::placeholder { color: var(--gm-muted); opacity: 1; }
+.gm-mlist-head .gm-search__ic { top: 22px; left: 13px; }
+.gm-mlist-head .gm-search__clear { top: 0; right: 0; width: 44px; height: 44px; border-radius: 12px; }
+.gm-mlist-head + .gm-empty { gap: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.gm-mlist-head + .gm-empty > .gm-btn {
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 14px;
+  color: var(--gm-pri-ink);
+  background: var(--gm-select);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: normal;
+}
 
 /* ── AI 답장 도우미(49 §8-5, 승인 시안) — 답장 칸 바로 위 한 줄. 테두리 · 색 알약 · 세로선 없음, 보라는 AI 것에만. ── */
 .ax-assist { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

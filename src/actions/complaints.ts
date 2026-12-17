@@ -342,7 +342,7 @@ export async function convertReviewToComplaintAction(
   }
 }
 
-export type TranslateReviewResult = { status: "ok"; text: string } | { status: "unavailable" };
+export type TranslateReviewResult = { status: "ok"; text: string } | { status: "unavailable"; reason?: "consent_required" };
 
 const TRANSLATION_PARTS: ReadonlySet<TranslationPart> = new Set([
   "review",
@@ -395,5 +395,5 @@ export async function translateReviewPartAction(
   });
 
   if (result.status === "ok") return { status: "ok", text: result.text };
-  return { status: "unavailable" };
+  return result.reason === "consent_required" ? { status: "unavailable", reason: "consent_required" } : { status: "unavailable" };
 }

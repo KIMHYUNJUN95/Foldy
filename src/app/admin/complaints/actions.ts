@@ -17,7 +17,7 @@ import { convertReviewToComplaint, getExternalReview } from "@/lib/external-revi
 import { createTranslationBudget, translateReviewPart, type TranslationPart } from "@/lib/review-translate";
 
 export type ConvertReviewResult = { ok: true; complaintId: string; alreadyLinked: boolean } | { error: string };
-export type TranslateReviewAllResult = { ok: true } | { error: "unavailable" | "forbidden" };
+export type TranslateReviewAllResult = { ok: true } | { error: "unavailable" | "forbidden" | "consent_required" };
 
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -209,6 +209,12 @@ export async function translateReviewAction(reviewId: string): Promise<Translate
   );
 
   // 하나라도 못 했으면 실패로 알린다 — 예전엔 조용히 원문만 보였다. 된 조각은 저장돼 있어 다시 누르면 빠르다.
+  // 동의를 거둔 회사는 다시 눌러도 같다 — 저장된 조각이 있으면 열어 보여 주고(나머지는 원문, 화면이 알린다), 하나도 없으면 까닭을 말한다.
+  if (results.some((result) => result.status !== "ok" && result.reason === "consent_required")) {
+    if (!results.some((result) => result.status === "ok")) return { error: "consent_required" };
+    revalidatePath("/admin/complaints");
+    return { ok: true };
+  }
   if (results.length === 0 || results.some((result) => result.status !== "ok")) return { error: "unavailable" };
   revalidatePath("/admin/complaints");
   return { ok: true };

@@ -70,7 +70,9 @@ import {
   waitBadge,
   type GmCopy,
   previewFailureText,
+  translationFailureText,
 } from "@/components/guest-messages/gm-format";
+import { consentNoteIds, runAutoTranslate, type TranslationState } from "@/components/guest-messages/translation-model";
 import type { InboxSearchMatch } from "@/lib/guest-messages/inbox-search";
 import { InsertTools } from "@/components/guest-messages/composer-inserts";
 import { AssistFieldLayer, AssistLine, useReplyAssist } from "@/components/guest-messages/ai-assist";
@@ -273,11 +275,6 @@ export function ThreadMetaLine({
 
 // ── 대화 ─────────────────────────────────────────────────────────────────────
 
-type TranslationState =
-  | { status: "loading" }
-  | { status: "ok"; text: string }
-  | { status: "error"; budget: boolean };
-
 export function ThreadMessages({
   thread,
   copy,
@@ -344,9 +341,9 @@ export function ThreadMessages({
 
   // 실패한 줄은 `requested` 에 남긴다 — 자동(「번역해서 보기」)으로는 다시 부르지 않고, 손님 말 옆 「번역」을 눌러야 다시 한다.
   const translate = useCallback(
-    async (id: string, manual = false): Promise<boolean> => {
+    async (id: string, manual = false): Promise<GuestMessageErrorKey | null> => {
       const key = `${lang}:${id}`;
-      if (requested.current.has(key) && !manual) return true;
+      if (requested.current.has(key) && !manual) return null;
       requested.current.add(key);
       setTranslations((prev) => ({ ...prev, [key]: { status: "loading" } }));
       const result = await translateGuestMessage(id, lang);
@@ -356,10 +353,11 @@ export function ThreadMessages({
           ? { status: "ok", text: result.text }
           : {
               status: "error",
-              budget: result.errorKey === "translation_budget",
+              errorKey: result.errorKey,
+              manual,
             },
       }));
-      return result.ok;
+      return result.ok ? null : result.errorKey;
     },
     [lang],
   );
@@ -367,25 +365,27 @@ export function ThreadMessages({
   useEffect(() => {
     if (!translateAll) return;
     let cancelled = false;
-    (async () => {
-      // 한 번에 하나씩 — 한도를 한꺼번에 잡지 않게. 한도 소진 · 오류가 나면 거기서 멈춘다(남은 줄을 줄줄이 부르지 않음).
-      for (const m of thread.messages) {
-        if (cancelled) return;
-        if (
-          m.direction !== "guest" ||
-          cached[m.id] ||
-          !messageTextForTranslation(m.body) ||
-          requested.current.has(`${lang}:${m.id}`)
-        )
-          continue;
-        const ok = await translate(m.id);
-        if (!ok) return;
-      }
-    })();
+    const waiting = thread.messages.filter(
+      (m) =>
+        m.direction === "guest" &&
+        !cached[m.id] &&
+        messageTextForTranslation(m.body) &&
+        !requested.current.has(`${lang}:${m.id}`),
+    );
+    void runAutoTranslate(
+      waiting.map((m) => m.id),
+      (id) => translate(id),
+      () => cancelled,
+    );
     return () => {
       cancelled = true;
     };
   }, [translateAll, thread.messages, cached, translate, lang]);
+
+  const consentNotes = consentNoteIds(
+    thread.messages.map((m) => m.id),
+    (id) => translations[tkey(id)],
+  );
 
   // 말 · 업무 링크 줄을 시각 순으로 한 줄에(링크는 만든 시각 자리, 6단계).
   const groups = useMemo(() => {
@@ -540,13 +540,11 @@ export function ThreadMessages({
                     {state?.status === "loading" ? (
                       <> · {copy.translating}</>
                     ) : null}
-                    {state?.status === "error" ? (
+                    {state?.status === "error" && (state.errorKey !== "translation_consent" || consentNotes.has(m.id)) ? (
                       <>
                         {" "}
                         ·{" "}
-                        {state.budget
-                          ? copy.translateBudget
-                          : copy.translateFailed}
+                        {translationFailureText(state.errorKey, copy)}
                       </>
                     ) : null}
                     {translated ? (

@@ -83,6 +83,15 @@ export function ReviewDetailPanel({
   const negativeText = textFor("negative", review.negativeReviewText, showTranslation, translations);
   const privateText = textFor("private", review.privateFeedback, showTranslation, translations);
 
+  // 일부만 번역된 리뷰 — 원문으로 남은 부분이 있다고 말한다(새 번역이 막힌 회사 등).
+  const partlyOriginal =
+    showTranslation &&
+    ((Boolean(review.headline?.trim()) && !translations.headline) ||
+      (Boolean(review.reviewText?.trim()) && !translations.review) ||
+      (Boolean(review.positiveReviewText?.trim()) && !translations.positive) ||
+      (Boolean(review.negativeReviewText?.trim()) && !translations.negative) ||
+      (Boolean(review.privateFeedback?.trim()) && !translations.private));
+
   const building = review.propertyName
     ? localizePropertyName(getCanonicalPropertyName(review.propertyName), buildingLabels)
     : "—";
@@ -181,9 +190,11 @@ export function ReviewDetailPanel({
                   label={copy.wTranslate}
                   pendingLabel={copy.translating}
                   failedLabel={copy.translateFailed}
+                  consentLabel={copy.translateConsent}
                 />
               )
             ) : null}
+            {partlyOriginal ? <p className="cxw-dim">{copy.translatePartial}</p> : null}
           </div>
 
           {/* 비공개 피드백 — Airbnb 전용. 공개 리뷰와 섞이지 않게 따로 이름을 단다(점수 · 위험도에는 넣지 않는다). */}

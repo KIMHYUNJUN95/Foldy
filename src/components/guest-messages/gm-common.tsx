@@ -32,6 +32,8 @@ export function errorText(key: GuestMessageErrorKey, copy: GmCopy): string {
       return copy.notFound;
     case "translation_budget":
       return copy.translateBudget;
+    case "translation_consent":
+      return copy.translateConsent;
     case "translation_unavailable":
       return copy.translateFailed;
     case "photo_channel":

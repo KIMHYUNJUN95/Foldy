@@ -68,6 +68,17 @@ describe("translateReviewAction", () => {
     state.translate.mockResolvedValue({ status: "unavailable", reason: "budget_exhausted" });
     await expect(translateReviewAction("r1")).resolves.toEqual({ error: "unavailable" });
   });
+  it("해외 처리 동의를 거둬서 못 하면 그 이유를 나눠 돌려준다", async () => {
+    state.translate.mockResolvedValue({ status: "unavailable", reason: "consent_required" });
+    await expect(translateReviewAction("r1")).resolves.toEqual({ error: "consent_required" });
+  });
+  it("동의를 거뒀어도 저장된 조각이 있으면 연다(나머지는 원문)", async () => {
+    state.review = { ...(state.review as object), headline: "old" } as typeof state.review;
+    state.translate.mockImplementation(async ({ part }: { part: string }) =>
+      part === "headline" ? { status: "ok", text: "t" } : { status: "unavailable", reason: "consent_required" },
+    );
+    await expect(translateReviewAction("r1")).resolves.toEqual({ ok: true });
+  });
 });
 
 describe("createManualComplaintAction — submission_id 를 넘긴다", () => {

@@ -84,7 +84,7 @@ export function ReviewDetail({
   const [translations, setTranslations] =
     useState<Partial<Record<TranslationPart, string>>>(initialTranslations);
   const [showTranslation, setShowTranslation] = useState(false);
-  const [translateError, setTranslateError] = useState(false);
+  const [translateError, setTranslateError] = useState<"failed" | "consent" | null>(null);
   const [isTranslating, startTranslating] = useTransition();
 
   function textFor(part: TranslationPart, original: string | null): string | null {
@@ -103,7 +103,7 @@ export function ReviewDetail({
       setShowTranslation(true);
       return;
     }
-    setTranslateError(false);
+    setTranslateError(null);
     startTranslating(async () => {
       const results = await Promise.all(
         missing.map(async (p) => ({
@@ -119,11 +119,16 @@ export function ReviewDetail({
         }
         return next;
       });
-      setShowTranslation(true);
-      if (results.every((r) => r.res.status !== "ok")) setTranslateError(true);
+      const allFailed = results.every((r) => r.res.status !== "ok");
+      // 보여 줄 번역이 하나도 없으면 원문 그대로 — 원문에 「번역됨」을 붙이지 않는다.
+      setShowTranslation(!allFailed || missing.length < parts.length);
+      const consent = results.some((r) => r.res.status !== "ok" && r.res.reason === "consent_required");
+      // 일부만 번역됐으면 아래 `partlyOriginal` 줄이 말한다.
+      if (allFailed && missing.length === parts.length) setTranslateError(consent ? "consent" : "failed");
     });
   }
 
+  const partlyOriginal = showTranslation && parts.some((p) => p.text.trim() && !translations[p.part]);
   const headlineText = textFor("headline", review.headline);
 
   const [showConvert, setShowConvert] = useState(false);
@@ -229,9 +234,10 @@ export function ReviewDetail({
           ) : null}
         </div>
         {showTranslation ? <span className="fbw-trnote">{t.translatedBadge}</span> : null}
+        {partlyOriginal ? <p className="fbw-p is-dim">{t.translatePartial}</p> : null}
         {translateError ? (
           <p className="fbw-err" role="alert">
-            {t.translateFailed}
+            {translateError === "consent" ? t.translateConsent : t.translateFailed}
           </p>
         ) : null}
         <div className={showTranslation ? "fbw-text is-tr" : "fbw-text"} key={showTranslation ? "tr" : "or"}>

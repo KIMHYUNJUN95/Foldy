@@ -9,12 +9,15 @@
 //   * DeepL API Free 는 월 500,000자를 허용하며 *입력* 길이로 센다. 새 번역은
 //     450,000자에서 멈춰 한 번에 몰려도 무료 한도를 넘지 않게 하며, 이미
 //     저장된 번역은 계속 렌더된다.
+//   * 해외 처리 동의를 거둔 회사는 DeepL 로 보내지 않는다(51a §12-4). 저장된 번역은 계속 보이고, AI 만 멈춘
+//     회사 · 동의 기록이 없는 회사는 그대로 번역한다.
 //   * API 키는 서버 환경 변수에만 둔다 — 브라우저, 로그, 문서에는 절대 두지 않는다.
 
 import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { overseasBlock } from "@/lib/ai/org-settings-server";
 import { orgMonthBounds, platformMonthBounds } from "@/lib/notifications/org-month";
 import { readOrgLocale } from "@/lib/org-locale";
 import { getOrgSettings } from "@/lib/org-settings";
@@ -68,7 +71,7 @@ function getDeepLEnv(): { url: string; key: string } | null {
 
 /** `limit` = 막은 한도(회사 · 공용) — 화면 문구는 같고, 기록 · 이후 알림용. */
 type TranslationUnavailable =
-  | { status: "unavailable"; reason: "not_configured" | "failed" }
+  | { status: "unavailable"; reason: "not_configured" | "failed" | "consent_required" }
   | { status: "unavailable"; reason: "budget_exhausted"; limit: TranslationLimit };
 
 export type TranslationResult =
@@ -219,10 +222,11 @@ export type DeepLResult =
   | TranslationUnavailable;
 
 /**
- * DeepL 한 번 부르기 — 키 확인 · 월 한도 잡기 · 실패하면 돌려놓기. 리뷰 번역과 손님 메시지 번역(docs/product/47 §9)이 같이 쓴다.
+ * DeepL 한 번 부르기 — 키 확인 · 해외 처리 동의 확인 · 월 한도 잡기 · 실패하면 돌려놓기. 리뷰 번역과 손님 메시지 번역(docs/product/47 §9)이 같이 쓴다.
  * `targetLang` 은 DeepL 코드(`KO` · `JA` · `EN-US` · `FR` …). `text` 는 호출부가 서버에서 읽었거나(손님 말) 길이를 제한한 글이어야 한다.
  */
 export async function deeplTranslate(input: {
+  organizationId: string;
   text: string;
   targetLang: string;
   sourceLang?: string | null;
@@ -232,6 +236,9 @@ export async function deeplTranslate(input: {
   if (!text) return { status: "unavailable", reason: "failed" };
   const env = getDeepLEnv();
   if (!env) return { status: "unavailable", reason: "not_configured" };
+  // 한도보다 먼저 — 거둔 회사에 「한도를 다 썼다」고 말하거나 한도 알림을 넣지 않는다.
+  const blocked = await overseasBlock(getSupabaseServiceClient(), input.organizationId);
+  if (blocked) return { status: "unavailable", reason: blocked };
 
   const chars = charCount(text);
   const blockedBy = await input.budget.reserve(chars);
@@ -335,6 +342,7 @@ export async function translateReviewPart(input: {
 
   const sourceLang = input.sourceLanguageCode?.trim().toUpperCase();
   const deepl = await deeplTranslate({
+    organizationId: input.organizationId,
     text: sourceText,
     targetLang: DEEPL_TARGET[targetLocale],
     sourceLang: sourceLang ? sourceLang.slice(0, 2) : null,

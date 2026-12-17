@@ -17,12 +17,15 @@ export function ReviewTranslateButton({
   label,
   pendingLabel,
   failedLabel,
+  consentLabel,
 }: {
   reviewId: string;
   translatedHref: string;
   label: string;
   pendingLabel: string;
   failedLabel: string;
+  /** 해외 처리 동의를 거둔 회사 — 고장이 아니라 설정 때문이라고 말한다. */
+  consentLabel: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -34,7 +37,7 @@ export function ReviewTranslateButton({
     startTransition(async () => {
       const result = await translateReviewAction(reviewId);
       if ("error" in result) {
-        setError(failedLabel);
+        setError(result.error === "consent_required" ? consentLabel : failedLabel);
         haptic("error");
         return;
       }

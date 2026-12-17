@@ -91,6 +91,7 @@ export type GuestMessageErrorKey =
   | "failed"
   | "translation_unavailable"
   | "translation_budget"
+  | "translation_consent"
   /** AI 초안의 채우지 않은 자리 표시(「[출입 비밀번호]」 등)가 남은 채 보내려 함 — 49 §4. */
   | "assist_placeholder"
   /** 사진 답장(47 §4-1): Airbnb · Booking.com 이 아님 · 취소된 예약 · 6장 이상 · 올린 사진이 없음 · 3MB 넘음 · JPEG/PNG 아님. */
@@ -178,6 +179,13 @@ function kickOutbox(organizationId: string) {
       console.error("[guest-messages] outbox run failed", error instanceof Error ? error.message : "unknown");
     }
   });
+}
+
+/** 번역을 못 한 까닭 → 화면 문구. 한도 · 동의 거둠은 고장이 아니라서 따로 말한다. */
+function translationErrorKey(reason: string): GuestMessageErrorKey {
+  if (reason === "budget_exhausted") return "translation_budget";
+  if (reason === "consent_required") return "translation_consent";
+  return "translation_unavailable";
 }
 
 function logFailure(where: string, error: unknown) {
@@ -872,6 +880,7 @@ export async function translateGuestMessage(messageId: string, lang?: string | n
     const text = messageTextForTranslation(message.body);
     if (!text) return { ok: false, errorKey: "invalid" };
     const result = await deeplTranslate({
+      organizationId: auth.organizationId,
       text,
       targetLang: STAFF_DEEPL[viewLang],
       budget: createTranslationBudget({ strict: true, organizationId: auth.organizationId }),
@@ -879,7 +888,7 @@ export async function translateGuestMessage(messageId: string, lang?: string | n
     if (result.status !== "ok") {
       return {
         ok: false,
-        errorKey: result.reason === "budget_exhausted" ? "translation_budget" : "translation_unavailable",
+        errorKey: translationErrorKey(result.reason),
       };
     }
     await recordTranslationUsage(auth.organizationId, "guest_message", result.chars);
@@ -948,6 +957,7 @@ export async function previewReplyTranslation(input: {
     const cached = readReplyPreview(cacheKey);
     if (cached !== null) return finish(cached);
     const result = await deeplTranslate({
+      organizationId: auth.organizationId,
       text: source,
       targetLang: target,
       sourceLang,
@@ -956,7 +966,7 @@ export async function previewReplyTranslation(input: {
     if (result.status !== "ok") {
       return {
         ok: false,
-        errorKey: result.reason === "budget_exhausted" ? "translation_budget" : "translation_unavailable",
+        errorKey: translationErrorKey(result.reason),
       };
     }
     await recordTranslationUsage(auth.organizationId, "guest_reply", result.chars);

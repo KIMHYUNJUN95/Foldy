@@ -350,8 +350,15 @@ export function reasonText(code: string | null, copy: GmCopy): string {
   }
 }
 
+/** 손님 말 번역이 안 됐을 때 줄 옆에 붙는 말 — 한도 · 동의 거둠만 따로, 나머지는 모두 번역 실패. */
+export function translationFailureText(errorKey: string, copy: Dictionary["guestMessages"]): string {
+  if (errorKey === "translation_consent") return copy.translateConsent;
+  return errorKey === "translation_budget" ? copy.translateBudget : copy.translateFailed;
+}
+
 /** 답장 번역 미리 보기가 안 됐을 때 물어볼 말 — 서명을 붙인 글이 한도를 넘으면(`too_long`) 번역 실패가 아니라 줄여야 한다고 말한다. */
 export function previewFailureText(errorKey: string | null | undefined, copy: Dictionary["guestMessages"], limit: number): string {
   if (errorKey === "too_long") return fill(copy.previewTooLong, { n: limit });
+  if (errorKey === "translation_consent") return copy.translateConsentAsk;
   return errorKey === "translation_budget" ? copy.translateBudgetAsk : copy.translateFailedAsk;
 }

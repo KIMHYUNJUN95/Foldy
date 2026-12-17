@@ -3440,7 +3440,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **함수**(모두 service_role 만): `ai_run_reserve(org, kind, since, org_cap, platform_cap, reserve)` → 예약 줄 id, 한도를 넘으면 null(초안 예약과 같은 잠금) · `ai_past_conversation_counts(org, from, to)` → `(conversations, staff_replies)` · `ai_kb_import_due_organizations` 다시 정의(켜짐 · 안 멈춤 · 동의 둘 다 · `consent_required` · `ai_disabled` 다시 하기 + 2분 넘게 끊긴 지난 대화 이어 하기 — 이 줄은 `run_date` 가 null 이고 매일 가져오기로 넘어가지 않는다. 하루 넘은 줄도 돌려줘 앱이 닫는다) · `ai_reference_refresh_due_organizations` 다시 정의(안 멈춤 · 국외 처리 동의 추가, `ai_disabled` · `consent_required` 다시 하기).
 - `log_platform_access_view` 화면 종류 목록에 `ai`(`/admin/ai/…`).
 
-## 2026-12-17 AI 동의 거두기 · 멈추기 (`202701120101_ai_consent_revoke`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+## 2026-12-17 AI 동의 거두기 · 멈추기 (`202701120101_ai_consent_revoke`, **운영 적용 2026-12-17**)
 
 규칙은 51a §12-4. **순서: 마이그레이션 먼저, 앱 배포는 그다음**(먼저 들어가도 지금 앱은 그대로 돈다).
 

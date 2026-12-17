@@ -73,7 +73,7 @@ export function StepConsent({ ctx }: { ctx: AiSetupStepContext }) {
   const ask = copy.ask;
   const askRows = {
     overseas_processing: [
-      { term: ask.stops, lines: [ask.seaStops] },
+      { term: ask.stops, lines: [ask.seaStops, ask.seaTranslate] },
       { term: ask.stays, lines: [ask.staysBody] },
       { term: ask.again, lines: [ask.againBody] },
     ],

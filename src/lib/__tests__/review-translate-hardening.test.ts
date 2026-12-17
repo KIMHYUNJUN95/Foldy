@@ -13,6 +13,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => state
 const quota = vi.hoisted(() => ({ schedule: vi.fn() }));
 vi.mock("@/lib/notifications/sources/integrations", () => ({ scheduleTranslationQuotaNotification: quota.schedule }));
 
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 import {
   createTranslationBudget,
   getStoredTranslations,
@@ -389,5 +390,84 @@ describe("번역 한도 두 겹 — 회사 한도(organization_settings) · PMS 
   it("회사 한도는 45만 자를 넘지 못한다", async () => {
     withDb([{ organization_id: ORG, translation_monthly_char_cap: 9_000_000 }], { translation_usage_since: 449_995 });
     expect(await createTranslationBudget({ organizationId: ORG }).reserve(10)).toBe("platform");
+  });
+});
+
+describe("해외 처리 동의를 거둔 회사는 DeepL 로 보내지 않는다 (51a §12-4 · 2026-12-17)", () => {
+  const OTHER = "00000000-0000-4000-8000-000000000901";
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    process.env.DEEPL_API_KEY = "k:fx";
+    quota.schedule.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ translations: [{ text: "안녕", detected_source_language: "EN" }] }) });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    delete process.env.DEEPL_API_KEY;
+    vi.unstubAllGlobals();
+  });
+
+  const consent = (id: string, organizationId: string, signedAt: string, revokedAt: string | null) => ({
+    id,
+    organization_id: organizationId,
+    kind: "overseas_processing",
+    text_version: AI_CONSENT_VERSIONS.overseas_processing,
+    signed_at: signedAt,
+    signed_by: "u1",
+    revoked_at: revokedAt,
+    revoked_by: revokedAt ? "u1" : null,
+  });
+  const withdrawn = (organizationId = ORG) => consent("c1", organizationId, "2026-12-01T00:00:00Z", "2026-12-10T00:00:00Z");
+
+  function setup(tables: Record<string, Record<string, unknown>[]>, failSelect?: (table: string) => { code: string; message: string } | null) {
+    state.db = createComplaintsFakeDb({
+      tables: { external_reviews: [reviewRow()], review_translations: [], ai_consents: [], ...tables },
+      ...(failSelect ? { failSelect } : {}),
+    }).client;
+  }
+  const translate = () =>
+    translateReviewPart({ organizationId: ORG, externalReviewId: REVIEW, part: "review", targetLocale: "ko", sourceText: "hello world" });
+
+  it("거두면 부르지 않고 이유를 돌려준다", async () => {
+    setup({ ai_consents: [withdrawn()] });
+    expect(await translate()).toEqual({ status: "unavailable", reason: "consent_required" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("한도까지 다 썼어도 이유는 동의 — 번역 한도 알림도 넣지 않는다", async () => {
+    setup({ ai_consents: [withdrawn()], organization_settings: [{ organization_id: ORG, translation_monthly_char_cap: 0 }] });
+    expect(await translate()).toEqual({ status: "unavailable", reason: "consent_required" });
+    expect(quota.schedule).not.toHaveBeenCalled();
+  });
+
+  it("거둬도 이미 저장된 번역은 그대로 보여 준다", async () => {
+    setup({
+      ai_consents: [withdrawn()],
+      review_translations: [
+        { id: "t1", organization_id: ORG, external_review_id: REVIEW, source_part: "review", target_locale: "ko", translated_text: "저장됨", source_locale: "EN", source_text_hash: hash("hello world"), translated_at: thisMonth },
+      ],
+    });
+    expect(await translate()).toMatchObject({ status: "ok", text: "저장됨", cached: true });
+  });
+
+  it("동의 기록을 못 읽으면 보내지 않는다 — 거뒀다고 말하지도 않는다", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    setup({}, (table) => (table === "ai_consents" ? { code: "XX000", message: "down" } : null));
+    expect(await translate()).toEqual({ status: "unavailable", reason: "failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it.each([
+    ["동의 기록이 없는 회사", { ai_consents: [] }],
+    ["AI 만 멈춘 회사", { ai_org_settings: [{ organization_id: ORG, enabled: true, paused_at: "2026-12-10T00:00:00Z" }] }],
+    ["다른 회사가 거둔 것", { ai_consents: [withdrawn(OTHER)] }],
+    ["지난 대화 동의만 거둔 회사", { ai_consents: [{ ...withdrawn(), kind: "past_conversation_use" }] }],
+    ["거뒀다가 다시 동의한 회사", { ai_consents: [withdrawn(), consent("c2", ORG, "2026-12-12T00:00:00Z", null)] }],
+  ])("%s — 번역한다", async (_name, tables) => {
+    setup(tables as Record<string, Record<string, unknown>[]>);
+    expect(await translate()).toMatchObject({ status: "ok", text: "안녕" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

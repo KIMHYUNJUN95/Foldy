@@ -378,6 +378,9 @@ describe("번역", () => {
     expect(await translateGuestMessage(MSG)).toEqual({ ok: false, errorKey: "translation_budget" });
     state.deepl = { status: "unavailable", reason: "failed" };
     expect(await translateGuestMessage(MSG)).toEqual({ ok: false, errorKey: "translation_unavailable" });
+    state.deepl = { status: "unavailable", reason: "consent_required" };
+    expect(await translateGuestMessage(MSG)).toEqual({ ok: false, errorKey: "translation_consent" });
+    expect(await previewReplyTranslation({ conversationId: AIRBNB, text: "체크인은 3시" })).toEqual({ ok: false, errorKey: "translation_consent" });
     expect(fake.tables.guest_messages[0].body_translated).toBeNull();
     expect(fake.tables.translation_usage).toHaveLength(0);
   });

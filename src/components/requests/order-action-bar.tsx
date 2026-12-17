@@ -5,7 +5,7 @@
 // 주문 처리됨 = [반려][배송일 수정], 종료 = 없음. 주문 처리 · 배송일 수정은 공용 BottomSheet 안 달력(하루/기간),
 // 반려는 사유를 받는 시트(되돌리기 어려운 동작이라 확인 — ui-ux-pro-max 점검). 승인은 바로 처리.
 // 성공하면 성공 진동 + 위에 한 줄 안내(체크가 그려짐).
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import {
@@ -178,6 +178,7 @@ export function OrderActionBar({
   const router = useRouter();
   const todayKey = useMemo(() => tokyoToday(), []);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const saving = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -188,7 +189,19 @@ export function OrderActionBar({
   const [end, setEnd] = useState("");
   const [reason, setReason] = useState("");
 
+  const [expectedDelivery, setExpectedDelivery] = useState<{
+    date: string | null;
+    start: string | null;
+    end: string | null;
+  } | null>(null);
+
   function openDelivery(kind: "ordered" | "edit-delivery") {
+    setDone(null);
+    setExpectedDelivery({
+      date: currentDeliveryDate ?? null,
+      start: currentDeliveryStartDate ?? null,
+      end: currentDeliveryEndDate ?? null,
+    });
     if (kind === "edit-delivery" && currentDeliveryStartDate && currentDeliveryEndDate) {
       setMode("range");
       setStart(currentDeliveryStartDate);
@@ -222,7 +235,9 @@ export function OrderActionBar({
   }
 
   async function run(kind: "approve" | Sheet, close?: () => void) {
-    if (pending) return;
+    if (saving.current || done) return;
+    if (kind === "edit-delivery" && !expectedDelivery) return;
+    saving.current = true;
     setPending(true);
     setError(null);
     const delivery =
@@ -233,7 +248,7 @@ export function OrderActionBar({
     try {
       result =
         kind === "edit-delivery"
-          ? await updateOrderDeliveryDate({ orderId, ...delivery })
+          ? await updateOrderDeliveryDate({ orderId, ...delivery, expectedDelivery: expectedDelivery ?? undefined })
           : await updateOrderRequestStatus({
               orderId,
               targetStatus: kind === "approve" ? "approved" : kind === "ordered" ? "ordered" : "closed",
@@ -242,12 +257,13 @@ export function OrderActionBar({
             });
     } catch {
       // 네트워크가 끊겨 서버 액션이 던져도 버튼이 영영 잠기지 않게 한다.
-      setPending(false);
       haptic("error");
       setError(labels.errorSaveFailed);
       return;
+    } finally {
+      saving.current = false;
+      setPending(false);
     }
-    setPending(false);
 
     if (!result.ok) {
       if (result.error === "unauthorized" || result.error === "forbidden") {
@@ -255,6 +271,7 @@ export function OrderActionBar({
         setPermissionDenied(true);
         return;
       }
+      if (kind === "edit-delivery" && result.error === "invalid_transition") router.refresh();
       haptic("error");
       setError(
         result.error === "invalid_transition"
@@ -317,11 +334,11 @@ export function OrderActionBar({
       {status !== "closed" && status !== "received" ? (
         <div className="odw-act">
           <div className="odw-act__btns">
-            <button type="button" className="odw-btn is-gray" disabled={pending} onClick={() => { setReason(""); setError(null); setSheet("reject"); }}>
+            <button type="button" className="odw-btn is-gray" disabled={pending} onClick={() => { setDone(null); setReason(""); setError(null); setSheet("reject"); }}>
               {labels.actionReject}
             </button>
             {status === "requested" ? (
-              <button type="button" className="odw-btn is-pri" disabled={pending} onClick={() => run("approve")}>
+              <button type="button" className="odw-btn is-pri" disabled={pending || !!done} onClick={() => run("approve")}>
                 {labels.actionApprove}
               </button>
             ) : status === "approved" ? (
@@ -339,9 +356,9 @@ export function OrderActionBar({
       ) : null}
 
       {sheet === "ordered" || sheet === "edit-delivery" ? (
-        <BottomSheet ariaLabel={sheet === "ordered" ? labels.actionMarkOrdered : labels.actionEditDelivery} onClose={() => setSheet(null)}>
+        <BottomSheet dismissDisabled={pending} ariaLabel={sheet === "ordered" ? labels.actionMarkOrdered : labels.actionEditDelivery} onClose={() => setSheet(null)}>
           {({ close }) => (
-            <div className="odw-sheet">
+            <div className="odw-sheet" inert={pending || !!done} aria-busy={pending}>
               <div className="odw-sheet__h">
                 <h3>{sheet === "ordered" ? labels.actionMarkOrdered : labels.actionEditDelivery}</h3>
                 <span>{summary}</span>
@@ -379,9 +396,9 @@ export function OrderActionBar({
       ) : null}
 
       {sheet === "reject" ? (
-        <BottomSheet ariaLabel={labels.wRejectTitle} onClose={() => setSheet(null)}>
+        <BottomSheet dismissDisabled={pending} ariaLabel={labels.wRejectTitle} onClose={() => setSheet(null)}>
           {({ close }) => (
-            <div className="odw-sheet">
+            <div className="odw-sheet" inert={pending || !!done} aria-busy={pending}>
               <div className="odw-sheet__h">
                 <h3>{labels.wRejectTitle}</h3>
                 <span>{summary}</span>

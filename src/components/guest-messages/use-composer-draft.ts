@@ -26,6 +26,7 @@ export function remainingComposerText(current: string, submitted: string) {
  */
 export function useComposerDraft({
   organizationId,
+  userId,
   conversationId,
   text,
   enabled,
@@ -34,6 +35,7 @@ export function useComposerDraft({
   onSentElsewhere,
 }: {
   organizationId: string;
+  userId: string;
   conversationId: string;
   text: string;
   enabled: boolean;
@@ -43,7 +45,8 @@ export function useComposerDraft({
   /** 보내는 중 나갔다 다시 연 화면 — 다른 화면에서 같은 글이 보내졌고 이 칸은 되살린 그대로면 비운다. */
   onSentElsewhere: () => void;
 }) {
-  const scope = draftScope(organizationId, conversationId);
+  // 작성자를 알 수 없는 예전 회사·대화 키는 읽지 않는다.
+  const scope = draftScope(organizationId, `${userId}:${conversationId}`);
   const latest = useRef({ scope, text, enabled, isUntouchedAuto, onRestore, onSentElsewhere });
   /** 되살린 글이 칸에 들어오기 전의 낡은 글로 보관을 지우지 않게 — 되살리는 중에는 저장을 건너뛴다. */
   const restoring = useRef<string | null>(null);

@@ -74,18 +74,29 @@ export function useReplyPhotos(
         batch.map(async (item, i) => {
           const slot = uploads[i];
           // 사진을 빼서 끊긴 올림은 그대로 둔다(줄이 이미 없다).
-          if (disposedRef.current || !slot || !itemsRef.current.some((current) => current.id === item.id)) return;
+          if (disposedRef.current || !itemsRef.current.some((current) => current.id === item.id)) return;
+          if (!slot) {
+            dispatch({ type: "failed", id: item.id });
+            return;
+          }
           const controller = new AbortController();
           aborts.current.set(item.id, controller);
-          const ok = await uploadReplyPhoto({
-            bucket,
-            path: slot.path,
-            token: slot.token,
-            blob: item.blob,
-            signal: controller.signal,
-            onProgress: (progress) => dispatch({ type: "progress", id: item.id, progress }),
-          });
-          aborts.current.delete(item.id);
+          let ok = false;
+          try {
+            ok = await uploadReplyPhoto({
+              bucket,
+              path: slot.path,
+              token: slot.token,
+              blob: item.blob,
+              signal: controller.signal,
+              onProgress: (progress) => dispatch({ type: "progress", id: item.id, progress }),
+            });
+          } catch {
+            // 요청 생성이나 전송 중 예외도 이 사진만 다시 올릴 수 있게 한다.
+            ok = false;
+          } finally {
+            aborts.current.delete(item.id);
+          }
           if (controller.signal.aborted || disposedRef.current) return;
           dispatch(ok ? { type: "uploaded", id: item.id, path: slot.path } : { type: "failed", id: item.id });
         }),

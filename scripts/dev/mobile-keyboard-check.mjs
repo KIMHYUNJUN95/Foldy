@@ -24,7 +24,7 @@ const entry = `
     h(KeyboardInsetSync),
     h("div",{className:"gm-mthread__body",style:{minHeight:1200}}, h("span",{id:"last",style:{marginTop:"auto"}},"Last message")),
     h("div",{className:"gm-mfoot"}, window.nativeTest && h("aside",{style:{height:80}},"Knowledge base"), h("div",null,h(Composer, {
-      organizationId:"local", variant:"phone", locale:window.lang, canReply:true, canManageReplies:false,
+      organizationId:"local", variant:"phone", locale:window.lang, canReply:!window.readOnly, canManageReplies:false,
       copy:d.guestMessages, clockCopy:d.worldClock, notify:()=>{}, onSent:()=>{},
       thread:{conversation:{id:"local",channel:"airbnb",guestLanguage:"ja"},messages:[],reservation:{}},
       sendReply:window.unexpected,
@@ -32,6 +32,7 @@ const entry = `
   window.draw();
 `;
 const mocks = {
+  "@/components/providers/session-provider":'export const useSession=()=>({session:{organization:{id:window.org||"local"},user:{id:window.writer||"writer"}}})',
   "next/link": 'export default "a"',
   "@/actions/guest-messages": `
     export const translateGuestMessage=window.unexpected, prepareGuestReplyPhotoUpload=window.unexpected;
@@ -121,6 +122,22 @@ try {
     }
     const field=page.locator(".gm-field__input");
     await field.waitFor().catch(e=>{throw Error(failures.join(",")||e.message)});
+    if (width === 390) {
+      await field.fill("작성 중");
+      await page.evaluate(()=>{ window.writer="colleague"; window.draw(); });
+      await page.waitForFunction(()=>document.querySelector(".gm-field__input")?.value==="");
+      await page.evaluate(()=>{ window.writer="writer"; window.draw(); });
+      await page.waitForFunction(()=>document.querySelector(".gm-field__input")?.value==="작성 중");
+      for (const flag of ["readOnly","org"]) {
+        await page.evaluate(key=>{ window[key]=key==="org"?"other":true; window.draw(); }, flag);
+        await page.locator(".gm-composer__readonly").waitFor();
+        assert.equal(await field.count(),0);
+        await page.evaluate(key=>{ delete window[key]; window.draw(); }, flag);
+        await page.waitForFunction(()=>document.querySelector(".gm-field__input")?.value==="작성 중");
+      }
+      await field.fill("");
+      console.log("같은 탭에서 작성자 전환·권한 회수·다른 회사 초안 보호 통과");
+    }
     await page.evaluate(()=>{const sc=document.querySelector("main");sc.scrollTop=sc.scrollHeight});
     const check=async (kind,el)=>{
       await el.focus();

@@ -263,15 +263,17 @@ export function AttendanceCapture({
           const video = videoRef.current;
           if (video) {
             video.srcObject = stream;
-            await video.play().catch(() => {});
+            await video.play();
           }
         },
         () => { rafRef.current = requestAnimationFrame(() => scanTickRef.current()); },
       );
     } catch {
-      if (attemptRef.current === attempt) setCameraError(true);
+      if (attemptRef.current !== attempt) return;
+      stopCamera();
+      setCameraError(true);
     }
-  }, [beginAttempt]);
+  }, [beginAttempt, stopCamera]);
 
   useEffect(() => {
     if (phase !== "scanning") return;

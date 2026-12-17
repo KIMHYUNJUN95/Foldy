@@ -18,7 +18,7 @@ export function orgKey(organizationId: string, key: string): string {
 
 /**
  * 회사 데이터인데 회사 이름 없이 저장되던(또는 짧게 살아 그대로 둔) 키 — 회사를 바꿀 때 지운다.
- * 손님 메시지 초안(`foldy:gm-drafts:v1`)은 안쪽 키가 이미 `회사 id : 대화 id` 라 섞이지 않아 지우지 않는다(돌아오면 이어 쓰기).
+ * 손님 메시지 초안(`foldy:gm-drafts:v1`)은 안쪽 키가 이미 `회사 id : 사용자 id : 대화 id` 라 섞이지 않아 지우지 않는다(돌아오면 이어 쓰기).
  */
 const ORG_BOUND_KEYS: readonly string[] = [
   "foldy.cleaning.manualBuilding",

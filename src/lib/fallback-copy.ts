@@ -22,6 +22,8 @@ export const FALLBACK_COPY: Record<
   {
     errorTitle: string;
     errorBody: string;
+    offlineTitle: string;
+    offlineBody: string;
     retry: string;
     home: string;
     notFoundTitle: string;
@@ -33,6 +35,8 @@ export const FALLBACK_COPY: Record<
   ko: {
     errorTitle: "문제가 생겼어요",
     errorBody: "화면을 표시하지 못했어요. 다시 시도해 주세요. 계속되면 소속 조직 관리자에게 알려 주세요.",
+    offlineTitle: "인터넷에 연결되어 있지 않아요",
+    offlineBody: "연결을 확인해 주세요. 연결이 돌아오면 자동으로 다시 불러옵니다.",
     retry: "다시 시도",
     home: "홈으로",
     notFoundTitle: "찾을 수 없어요",
@@ -42,6 +46,8 @@ export const FALLBACK_COPY: Record<
   ja: {
     errorTitle: "問題が発生しました",
     errorBody: "画面を表示できませんでした。もう一度お試しください。続く場合は所属組織の管理者にお知らせください。",
+    offlineTitle: "インターネットに接続されていません",
+    offlineBody: "接続を確認してください。接続が戻ると自動で再読み込みします。",
     retry: "再試行",
     home: "ホームへ",
     notFoundTitle: "見つかりませんでした",
@@ -51,6 +57,8 @@ export const FALLBACK_COPY: Record<
   en: {
     errorTitle: "Something went wrong",
     errorBody: "This screen couldn't be shown. Please try again. If it keeps happening, let your organization's administrator know.",
+    offlineTitle: "You're offline",
+    offlineBody: "Check your connection. We'll reload automatically once you're back online.",
     retry: "Try again",
     home: "Go to home",
     notFoundTitle: "Not found",

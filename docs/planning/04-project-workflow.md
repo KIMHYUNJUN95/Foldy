@@ -2,6 +2,7 @@
 
 ## 모바일 화면 회귀 점검 (2026-12-16)
 
+- `npx vitest run mobile-error-retry`로 모바일 오류 화면의 세 언어 오프라인 안내와 연결 복구·수동 재시도 때 서버 갱신 후 오류 경계 초기화를 확인한다. 화면 종료 후에는 복구 이벤트에 반응하지 않는다.
 - 입력 경로 분류는 `node scripts/dev/mobile-input-inventory.mjs --json`으로 확인한다. 조건부 화면을 포함한 정적 후보이며 실행 결과와 구분한다.
 - `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-keyboard-check.mjs`로 메시지 답장·메모·긴 초안·번역, 일반 폼과 분할 화면을 검사한다. 서버 액션과 AI 응답, 화면 키보드 높이는 모의 처리한다. 실기기에서 한국어·일본어 조합, 자동 완성, 회전과 키보드 닫힘을 따로 확인한다.
 - 예약 캘린더 지도는 `PLAYWRIGHT_PATH=/절대경로/playwright-core node scripts/dev/mobile-building-map.mjs`로 모의 건물 8곳의 빈방 수 변경, 회전, 일시 숨김, 지도·목록 재진입, 동작 줄이기를 확인한다.

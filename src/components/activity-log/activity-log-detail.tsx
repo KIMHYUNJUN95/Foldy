@@ -1,5 +1,7 @@
 "use client";
 
+import { FoldyLoader } from "@/components/shared/foldy-loader";
+
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -309,12 +311,8 @@ function ReservationBundle({ data, view }: { data: ActivityReservationExtras | n
   if (data === null) return null;
   if (data === "loading") {
     return (
-      <div aria-busy="true" aria-label={d.detail.reservationLoading} className="alg-rv" role="status">
-        <div className="alg-rv__skel">
-          <span />
-          <span />
-          <span />
-        </div>
+      <div aria-label={d.detail.reservationLoading} className="alg-rv" role="group">
+        <FoldyLoader />
       </div>
     );
   }
@@ -443,12 +441,8 @@ function ReplyBundle({
   if (data === null) return null;
   if (data === "loading") {
     return (
-      <div aria-busy="true" aria-label={d.detail.replyLoading} className="alg-rv alg-rp" role="status">
-        <div className="alg-rv__skel">
-          <span />
-          <span />
-          <span />
-        </div>
+      <div aria-label={d.detail.replyLoading} className="alg-rv alg-rp" role="group">
+        <FoldyLoader />
       </div>
     );
   }

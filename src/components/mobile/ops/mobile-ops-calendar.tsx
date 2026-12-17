@@ -14,6 +14,7 @@ import { reservationMoveErrorText, type MovedReservation } from "@/components/ad
 import { fetchOpsCellHistory, fetchOpsPriceConversions } from "@/components/admin/ops/ops-reads";
 import { MobileOpsBlockSheet } from "@/components/mobile/ops/mobile-ops-block-sheet";
 import { MobileOpsBookingSheet } from "@/components/mobile/ops/mobile-ops-booking-sheet";
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { MobileOpsReservationSheet } from "@/components/mobile/ops/mobile-ops-reservation-sheet";
 import { MobileOpsMinStaySheet } from "@/components/mobile/ops/mobile-ops-minstay-sheet";
 import { MobileOpsPriceSheet, type MobilePriceSubmitted } from "@/components/mobile/ops/mobile-ops-price-sheet";
@@ -2266,7 +2267,12 @@ export function MobileOpsCalendar({
         <BottomSheet ariaLabel={copy.hsTitle} className="flex h-[88dvh] flex-col" onClose={() => setOverlay(null)}>
           {({ close }) => (
           <div className="adm ops mops-panel mops-side">
-            <OpsHistoryPanel canWrite={canWrite} copy={copy} onClose={close} />
+            <OpsHistoryPanel
+              canWrite={canWrite}
+              copy={copy}
+              loadingFallback={<div className="msw-panel-loading"><FoldyLoader /></div>}
+              onClose={close}
+            />
           </div>
           )}
         </BottomSheet>
@@ -2302,6 +2308,7 @@ export function MobileOpsCalendar({
           {({ close }) => (
           <div className="adm ops mops-panel mops-side">
             <OpsPriceWinsPanel
+              loadingFallback={<div className="msw-panel-loading"><FoldyLoader /></div>}
               conversions={priceConversions}
               copy={copy}
               failed={conversionsFailed}

@@ -422,7 +422,7 @@ export function MobileShell({
     const saved = SCROLL_POSITIONS.get(routeKey());
     if (saved && saved > 0) {
       el.scrollTop = saved;
-      lastScrollYRef.current = saved; // 첫 스크롤 이벤트에서 큰 델타가 튀지 않게 한다
+      lastScrollYRef.current = el.scrollTop; // 첫 스크롤 이벤트에서 큰 델타가 튀지 않게 한다
     }
   }, [pathname, restoreScroll, routeKey]);
 
@@ -601,7 +601,6 @@ export function MobileShell({
       requestVisibilityUpdate(detail.detail.scrollTop);
     };
 
-    lastScrollYRef.current = 0;
     window.addEventListener("mobile-shell-scroll", onShellScroll as EventListener);
 
     return () => {

@@ -270,7 +270,7 @@ function applyChanges(
 }
 
 /** `canWrite` — 판매 캘린더를 바꿀 수 있나(`ops_calendar.write`). 없으면 되돌리기 · 지금 보내기를 숨긴다(기록은 본다, 서버도 막는다). */
-export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?: boolean; copy: HistoryPanelCopy; onClose: () => void }) {
+export function OpsHistoryPanel({ canWrite = true, copy, loadingFallback, onClose }: { canWrite?: boolean; copy: HistoryPanelCopy; loadingFallback?: React.ReactNode; onClose: () => void }) {
   const bRoom = useRoomPlaceLabel();
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { quietRestore: true });
   const [tab, setTab] = useState<"changes" | "send">("changes");
@@ -599,7 +599,7 @@ export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?:
                   {copy.hsEmptyWindow.replace("{from}", shortDate(changes.data.windowFrom.slice(0, 10)))}
                 </p>
               )}
-              {changes.status === "loading" && <ListSkeleton />}
+              {changes.status === "loading" && (loadingFallback ?? <ListSkeleton />)}
               {changes.status === "ready" && changes.data.nextBefore && (
                 <button className="stw-more" onClick={() => reloadChanges(changes.data.nextBefore)} type="button">
                   {copy.hsMore}
@@ -722,7 +722,7 @@ export function OpsHistoryPanel({ canWrite = true, copy, onClose }: { canWrite?:
                 })}
               </ol>
               {sends.status === "ready" && sends.data.entries.length === 0 && <p className="stw-empty">{copy.hsEmptySend}</p>}
-              {sends.status === "loading" && <ListSkeleton />}
+              {sends.status === "loading" && (loadingFallback ?? <ListSkeleton />)}
               {sends.status === "ready" && sends.data.nextBefore && (
                 <button
                   className="stw-more"

@@ -1,5 +1,6 @@
 "use client";
 
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { useEffect, useState, useTransition } from "react";
 import { CalendarDays, Check, ChevronRight, ChevronUp, TriangleAlert } from "lucide-react";
 import {
@@ -404,12 +405,8 @@ export function MobileOpsReservationSheet({
           <OpsReservationMessages copy={copy} localeTag={localeTag} reservationId={bar.id} variant="mobile" />
 
           {!detail && !loadFailed && (
-            // 최종 배치와 같은 자리표시 — 다 와도 튀지 않는다.
-            <div aria-busy="true" className="msw-sect">
-              <span className="msw-bone" style={{ height: 12, width: "24%", marginBottom: 10 }} />
-              <span className="msw-bone" style={{ height: 18, marginBottom: 10 }} />
-              <span className="msw-bone" style={{ height: 18, marginBottom: 10 }} />
-              <span className="msw-bone" style={{ height: 18, width: "70%" }} />
+            <div className="msw-sect msw-detail-loading">
+              <FoldyLoader />
             </div>
           )}
           {loadFailed && (
@@ -974,48 +971,46 @@ function MobileMoveForm({
             <>
               <div className="msw-mv-sec">
                 <span>{copy.mvRoomsHead}</span>
-                <span className={datesChanged && !checking ? "is-on" : undefined} role={checking ? "status" : undefined}>
+                <span className={datesChanged && !checking ? "is-on" : undefined}>
                   {(checking ? copy.mvListChecking : copy.mvListBasis).replace("{dates}", range(arrival, departure))}
                 </span>
               </div>
-              <div aria-busy={checking || pending} aria-label={copy.mvPick} className={`msw-mv-list${pending ? " is-sending" : ""}`} role="radiogroup">
-                {rooms.map((room, index) => {
-                  if (checking) {
-                    return (
-                      <div aria-hidden className="msw-mv-row is-skel" key={room.roomKey}>
+              {checking ? (
+                <div className="msw-mv-loading" style={{ minHeight: Math.max(0, rooms.length * 54 - 2) }}>
+                  <FoldyLoader />
+                </div>
+              ) : (
+                <div aria-busy={pending} aria-label={copy.mvPick} className={`msw-mv-list${pending ? " is-sending" : ""}`} role="radiogroup">
+                  {rooms.map((room) => {
+                    const target = targets?.get(room.roomKey);
+                    const free = target?.state === "free";
+                    const on = free && picked === room.roomKey;
+                    return free ? (
+                      <button
+                        aria-checked={on}
+                        className={`msw-mv-row is-free${on ? " on" : ""}`}
+                        disabled={pending}
+                        key={room.roomKey}
+                        onClick={() => {
+                          setPicked(room.roomKey);
+                          setError(null);
+                        }}
+                        role="radio"
+                        type="button"
+                      >
                         <b>{bName(room.label)}</b>
-                        <i style={{ width: 70 + (index % 3) * 24 }} />
+                        <span>{stateText(room, target)}</span>
+                        {on && <Check aria-hidden className="msw-mv-ck" />}
+                      </button>
+                    ) : (
+                      <div aria-disabled="true" className="msw-mv-row" key={room.roomKey}>
+                        <b>{bName(room.label)}</b>
+                        <span>{stateText(room, target)}</span>
                       </div>
                     );
-                  }
-                  const target = targets?.get(room.roomKey);
-                  const free = target?.state === "free";
-                  const on = free && picked === room.roomKey;
-                  return free ? (
-                    <button
-                      aria-checked={on}
-                      className={`msw-mv-row is-free${on ? " on" : ""}`}
-                      disabled={pending}
-                      key={room.roomKey}
-                      onClick={() => {
-                        setPicked(room.roomKey);
-                        setError(null);
-                      }}
-                      role="radio"
-                      type="button"
-                    >
-                      <b>{bName(room.label)}</b>
-                      <span>{stateText(room, target)}</span>
-                      {on && <Check aria-hidden className="msw-mv-ck" />}
-                    </button>
-                  ) : (
-                    <div aria-disabled="true" className="msw-mv-row" key={room.roomKey}>
-                      <b>{bName(room.label)}</b>
-                      <span>{stateText(room, target)}</span>
-                    </div>
-                  );
-                })}
-              </div>
+                  })}
+                </div>
+              )}
               {loadFailed && (
                 <div className="msw-alert" role="alert">
                   {copy.mvErrLoad}

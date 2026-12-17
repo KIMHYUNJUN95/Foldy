@@ -69,6 +69,7 @@ export function OpsPriceWinsPanel({
   copy,
   failed = false,
   localeTag,
+  loadingFallback,
   onClose,
   onRetry,
   onOpenReservation,
@@ -84,6 +85,7 @@ export function OpsPriceWinsPanel({
   /** 판정을 못 받았다(서버 읽기 실패) — 「불러오지 못했어요 · 다시 시도」. `conversions` 는 `null`. */
   failed?: boolean;
   localeTag: string;
+  loadingFallback?: React.ReactNode;
   onClose: () => void;
   onRetry?: () => void;
   onOpenReservation: (conversion: OpsPriceConversion) => void;
@@ -140,7 +142,7 @@ export function OpsPriceWinsPanel({
           {failed ? (
             <ListFailed label={copy.listLoadFailed} onRetry={onRetry} retryLabel={copy.listRetry} />
           ) : conversions === null ? (
-            <ListLoading label={copy.pwLoading} />
+            loadingFallback ?? <ListLoading label={copy.pwLoading} />
           ) : list.length === 0 ? (
             <p className="stw-empty">{copy.pwEmpty}</p>
           ) : (

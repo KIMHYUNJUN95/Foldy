@@ -232,11 +232,7 @@
 
 .maf-empty { padding: 28px 0 16px; font-size: 14px; color: var(--maf-faint); text-align: center; }
 .maf-foot { padding-top: 14px; }
-.maf-loading { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
-.maf-skel { display: block; height: 44px; border-radius: 12px; background: #f4f4f7; animation: maf-breathe 1200ms ease-in-out infinite; }
-.maf-skel:nth-child(3) { animation-delay: 120ms; }
-.maf-skel:nth-child(4) { animation-delay: 240ms; }
-@keyframes maf-breathe { 50% { opacity: .5; } }
+.maf-loading > .fldr { min-height: 190px; }
 
 /* ── 청소 객실 추가 시트(body 포털) ── */
 .maf-sheet { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 20px 8px; color: #16141f; }

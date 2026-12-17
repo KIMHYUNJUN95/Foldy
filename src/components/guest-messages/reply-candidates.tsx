@@ -13,6 +13,7 @@
 
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Copy, Info, Lock, PenLine } from "lucide-react";
 import Link from "next/link";
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import {
@@ -1625,16 +1626,7 @@ export function MobileReplyCandidates({ copy, locale, similarTitles }: { copy: G
   // ── 목록 ──
   let listBody: ReactNode;
   if (load.kind === "loading") {
-    listBody = (
-      <>
-        <LoadingBox copy={copy} />
-        <div className="gm-cand-skel" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
-      </>
-    );
+    listBody = <FoldyLoader />;
   } else if (load.kind === "error") {
     listBody = (
       <StateBox tone="err" icon={<AlertTriangle size={22} />} title={copy.candErrTitle} body={copy.candErrBody}>

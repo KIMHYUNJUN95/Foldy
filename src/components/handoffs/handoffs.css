@@ -179,7 +179,4 @@
 .hf-kbsheet .hf-mbar > .gm-btn { min-width: 0; flex-shrink: 0; }
 .hf-kbsheet .hf-mbar > .gm-btn--primary { flex: 1 1 0; white-space: normal; text-align: center; padding-block: 6px; overflow-wrap: anywhere; }
 .hf-kbsheet__hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--gm-muted); overflow-wrap: anywhere; }
-.hf-kbsheet__skel { display: flex; flex-direction: column; gap: 12px; }
-.hf-kbsheet__skelbar { display: block; height: 44px; border-radius: 12px; background: var(--gm-fill); animation: hf-kbsheet-pulse 1.2s ease-in-out infinite; }
-@keyframes hf-kbsheet-pulse { 50% { opacity: 0.55; } }
-@media (prefers-reduced-motion: reduce) { .hf-kbsheet__skelbar { animation: none; } }
+.hf-kbsheet > [role="group"] > .fldr { min-height: 100px; }

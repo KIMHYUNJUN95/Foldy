@@ -113,3 +113,9 @@ describe("consumeScreenEntrance — 화면 들어오는 움직임 (2026-10-21)",
     expect(nav.mount("/mobile", false).kind).toBe("same");
   });
 });
+
+it("뒤로 복원한 스크롤 기준을 이벤트 등록 때 덮어쓰지 않는다", () => {
+  const shell = readFileSync("src/components/shell/mobile-shell.tsx", "utf8");
+  expect(shell).not.toContain("lastScrollYRef.current = 0;");
+  expect(shell).toMatch(/el\.scrollTop = saved;\s+lastScrollYRef\.current = el\.scrollTop;/);
+});

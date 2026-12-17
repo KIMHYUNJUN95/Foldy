@@ -16,6 +16,8 @@ export function buildOpsScopeSummary(args: {
   /** `"외 {count}"`. */
   andMore: string;
   roomLimit?: number;
+  /** 모바일에서 선택한 방만 보는 사람의 언어로 표시한다. */
+  buildingName?: (raw: string) => string;
 }): OpsScopeSummary | null {
   const { selection, rooms, andMore } = args;
   if (selection.length === 0) return null;
@@ -24,9 +26,11 @@ export function buildOpsScopeSummary(args: {
   const byProperty = new Map<string, string[]>();
   for (const room of rooms) {
     if (!selectedKeys.has(room.key)) continue;
-    const list = byProperty.get(room.propertyName);
-    if (list) list.push(room.displayRoomLabel);
-    else byProperty.set(room.propertyName, [room.displayRoomLabel]);
+    const property = args.buildingName?.(room.propertyName) ?? room.propertyName;
+    const label = room.displayRoomLabel === room.propertyName ? property : room.displayRoomLabel;
+    const list = byProperty.get(property);
+    if (list) list.push(label);
+    else byProperty.set(property, [label]);
   }
   let shownCount = 0;
   const parts: string[] = [];

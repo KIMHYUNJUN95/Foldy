@@ -790,11 +790,10 @@ export function MobileOpsCalendar({
   /** 가격 · 최소숙박 시트에 넘기는 칸 — 팔린 밤은 뺀다(차단 시트는 `panelCells` 전부). */
   const editableCells = panelCells.filter((cell) => !soldCells.has(selectionCellKey(cell.roomKey, cell.date)));
   // 선택 요약 글자(「가부키초 301 · 302」)는 화면에 그대로 나간다 — 건물 · 독채 이름을 보는 사람 언어로 넘긴다.
-  const scopeSummary = buildOpsScopeSummary({
-    andMore: copy.andMore,
-    rooms: rooms.map((room) => ({ ...room, displayRoomLabel: roomName(room), propertyName: bName(room.propertyName) })),
-    selection,
-  });
+  const scopeSummary = useMemo(
+    () => buildOpsScopeSummary({ andMore: copy.andMore, buildingName: bName, rooms, selection }),
+    [bName, copy.andMore, rooms, selection],
+  );
   const gapContext = useMemo(
     () =>
       buildGapContext({

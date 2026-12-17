@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createResumeLiveScheduler } from "@/lib/resume-live-refresh";
 import { ResumeRefresh } from "@/components/shell/resume-refresh";
 
 const state = vi.hoisted(() => ({
@@ -166,4 +167,52 @@ it("배포 확인 중 버튼으로 변경한 설정도 보호한다", async () =
   await respond();
   expect(state.reload).not.toHaveBeenCalled();
   expect(state.refresh).toHaveBeenCalledTimes(1);
+});
+
+it.each([100, 1200])("5분 복귀와 실시간 갱신을 한 번만 실행한다 (배포 확인 %ims)", async delay => {
+  const subs = Array.from({ length: 2 }, () => createResumeLiveScheduler({ refresh: state.refresh }));
+  const sync = () => subs.forEach(s => doc.visibilityState === "hidden" ? s.onHidden() : s.onVisible());
+  doc.addEventListener("visibilitychange", sync);
+  try {
+    resume();
+    vi.advanceTimersByTime(delay);
+    await respond("old");
+    vi.advanceTimersByTime(1500);
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    doc.removeEventListener("visibilitychange", sync);
+    subs.forEach(s => s.dispose());
+  }
+});
+
+it.each(["change", "reconnect"])("복귀 직후 %s 신호는 새로 읽고 직접 갱신도 유지한다", async signal => {
+  const custom = vi.fn();
+  const live = createResumeLiveScheduler({ refresh: state.refresh });
+  const local = createResumeLiveScheduler({ refresh: state.refresh }, () => custom);
+  live.onHidden();
+  local.onHidden();
+  resume();
+  live.onVisible();
+  local.onVisible();
+  await respond("old");
+  if (signal === "change") live.onSignal(true);
+  else live.onReconnect();
+  vi.advanceTimersByTime(700);
+  expect(state.refresh).toHaveBeenCalledTimes(2);
+  expect(custom).toHaveBeenCalledOnce();
+  live.dispose();
+  local.dispose();
+});
+
+it("짧은 복귀에서도 같은 갱신 함수만 묶고 다른 라우터는 따로 읽는다", () => {
+  const other = vi.fn();
+  const subs = [state.refresh, state.refresh, other].map(refresh => createResumeLiveScheduler({ refresh }));
+  subs.forEach(sub => sub.onHidden());
+  resume(90_000);
+  subs.forEach(sub => sub.onVisible());
+  vi.advanceTimersByTime(700);
+  expect(pending).not.toHaveBeenCalled();
+  expect(state.refresh).toHaveBeenCalledOnce();
+  expect(other).toHaveBeenCalledOnce();
+  subs.forEach(sub => sub.dispose());
 });

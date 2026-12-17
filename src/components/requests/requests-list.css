@@ -90,7 +90,7 @@
 .lfa-stats b { font-size: 26px; font-weight: 600; letter-spacing: -0.03em; color: #16141f; font-variant-numeric: tabular-nums; }
 @keyframes lfa-up { from { opacity: 0; transform: translateY(6px); } }
 .lfa-bar { display: flex; align-items: center; gap: 8px; }
-.lfa-search { flex: 1; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 12px; background: #f4f4f7; color: var(--text-3); transition: box-shadow 150ms ease, background 150ms ease; }
+.lfa-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 12px; background: #f4f4f7; color: var(--text-3); transition: box-shadow 150ms ease, background 150ms ease; }
 .lfa-search:focus-within { background: #fff; box-shadow: 0 0 0 1px #7a52e6, 0 0 0 4px #eee8fc; }
 .lfa-search svg { width: 16px; height: 16px; flex: none; }
 .lfa-search input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 15px; color: #16141f; outline: none; }

@@ -1939,6 +1939,12 @@
 }
 
 /* ── 월 전환기 (이력 + 급여) ── */
+/* 긴 월 표시와 제목이 함께 들어가지 않으면 월 이동기를 다음 줄에 둔다. */
+.att .ptitle-row:has(> .msw) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.att .ptitle-row > .msw { margin-inline-start: auto; }
 .att .msw {
   position: relative;
   display: inline-flex;

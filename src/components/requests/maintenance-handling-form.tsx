@@ -128,7 +128,7 @@ export function MaintenanceHandlingForm({
 
   // 화이트 리디자인(2026-10-13, 시안 ReqDetail-Phone): 상자 없는 「현장 처리」 — 4칸 상태 토글 · 테두리 이름표 메모 · 사진 · 저장(저장되면 체크 + 진동).
   return (
-    <section className="mdw-handle">
+    <section className="mdw-handle" inert={busy} aria-busy={busy}>
       <div className="mdw-handle__h">
         <b>{t.title}</b>
         <span>{t.hint}</span>

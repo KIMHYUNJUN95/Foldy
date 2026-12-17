@@ -110,7 +110,8 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
   const canSeeRoster = canViewRoster();
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
-  const todayLabel = formatTokyoDateTitle(locale);
+  const now = new Date();
+  const todayLabel = formatTokyoDateTitle(locale, now);
 
   return (
     // 넓은 화면(2026-10-05): 태블릿 가로는 폭을 풀고 화면이 두 칸(링 · 버튼 | 바로가기)을 그린다(`attendance.css` `.att--home`).
@@ -122,6 +123,8 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
         openSession={
           openSession
             ? {
+                // 서버와 기기의 첫 렌더에서 같은 근무·휴게 시간을 표시한다.
+                initialNow: now.getTime(),
                 clockInAt: openSession.clockInAt,
                 clockInTimeLabel: openSession.clockInTimeLabel,
                 siteName: openSession.siteName,

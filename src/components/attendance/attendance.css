@@ -562,28 +562,7 @@
   font-size: 15px;
 }
 
-/* 스켈레톤 */
-.att .skel {
-  background: linear-gradient(
-    100deg,
-    var(--att-surface) 30%,
-    color-mix(in oklab, var(--att-surface) 55%, #fff) 50%,
-    var(--att-surface) 70%
-  );
-  background-size: 200% 100%;
-  animation: att-sh 1.3s infinite;
-  border-radius: 12px;
-}
-@keyframes att-sh {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .att .skel,
   .att .ring__state .pulse,
   .att .gpschip .dot {
     animation: none;

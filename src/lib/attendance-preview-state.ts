@@ -1,5 +1,5 @@
 /** 근태 홈 디자인 미리보기 상태(`?state=`). */
-export const ATTENDANCE_PREVIEW_STATES = ["idle", "open", "break", "loading"] as const;
+export const ATTENDANCE_PREVIEW_STATES = ["idle", "open", "break"] as const;
 export type AttendancePreviewState = (typeof ATTENDANCE_PREVIEW_STATES)[number];
 
 /**

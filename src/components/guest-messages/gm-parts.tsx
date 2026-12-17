@@ -75,7 +75,7 @@ import { InsertTools } from "@/components/guest-messages/composer-inserts";
 import { AssistFieldLayer, AssistLine, useReplyAssist } from "@/components/guest-messages/ai-assist";
 import { blockingSlots, fitFieldHeight, sendFailureView } from "@/components/guest-messages/ai-assist-model";
 import type { AssistSimilar } from "@/lib/guest-messages/ai-assist-types";
-import { useComposerDraft } from "@/components/guest-messages/use-composer-draft";
+import { remainingComposerText, useComposerDraft } from "@/components/guest-messages/use-composer-draft";
 import { MessageBodyView } from "@/components/guest-messages/message-body-view";
 import { messagePlainText, messageTextForTranslation } from "@/lib/guest-messages/message-body";
 import { TaskLinkLine } from "@/components/guest-messages/task-create";
@@ -1127,7 +1127,7 @@ export function Composer({
       keyRef.current = newIdempotencyKey();
     keyBodyRef.current = keyBody;
     startTransition(async () => {
-      const result = await sendReply({
+      const result = await settleWrite(() => sendReply({
         conversationId: row.id,
         body,
         idempotencyKey: keyRef.current,
@@ -1136,7 +1136,7 @@ export function Composer({
         // 초안에서 온 글이면 서버가 그대로 보냄 / 고쳐 보냄을 기록한다(D6).
         assistDraftId: assist.draftId ?? undefined,
         photos: sendPhotos.length > 0 ? sendPhotos : undefined,
-      });
+      }));
       if (result.ok) {
         // 성공 햅틱은 서버가 큐에 넣었다고 확인한 뒤에만(16 「햅틱 — 공용 규칙」).
         haptic("success");
@@ -1144,9 +1144,9 @@ export function Composer({
           notify(
             result.sendEnabled ? copy.queuedToast : copy.queuedDisabledToast,
           );
-        // 보내는 동안 화면을 떠났어도 상태로는 못 비우므로 보관을 직접 지운다.
-        clearDraft(body);
-        setText("");
+        // 보내는 동안 화면을 떠났어도 상태로는 못 비우므로 보낸 원문과 같은 보관 글만 지운다.
+        clearDraft();
+        setText((current) => remainingComposerText(current, text));
         // 나간 사진만 뺀다 — 막혀서 글만 나갔으면(취소된 예약) 사진은 그대로 남는다.
         photosApi.removeMany(sent.ids);
         setDraftText(null);
@@ -1162,7 +1162,7 @@ export function Composer({
         // 자리 표시로 막힘 — 번역 확인 창을 닫고 칸 아래에 바로 보인다(창 뒤에 숨은 토스트 대신).
         if (view.closePreview) setPreview({ kind: "none" });
         if (view.inline) setSendError({ text, message: errorText(result.errorKey, copy) });
-        else if (!result.toastShown) notify(errorText(result.errorKey, copy), "error");
+        else if (!("toastShown" in result && result.toastShown)) notify(errorText(result.errorKey, copy), "error");
       }
     });
   };
@@ -1173,15 +1173,15 @@ export function Composer({
     if (mode === "reply" && slotsLeft.length > 0) return;
     if (mode === "note") {
       startTransition(async () => {
-        const result = await guestWrites.addNote({
+        const result = await settleWrite(() => guestWrites.addNote({
           conversationId: row.id,
           body,
-        });
+        }));
         if (result.ok) {
           haptic("success");
           notify(copy.noteSaved);
           clearReplyDraftIfSame(body);
-          setText("");
+          setText((current) => remainingComposerText(current, text));
           onSent();
         } else {
           haptic("error");
@@ -1430,6 +1430,7 @@ export function Composer({
                 className="gm-input"
                 aria-label={copy.previewTitle}
                 value={translatedDraft}
+                readOnly={pending}
                 onChange={(event) => setTranslatedDraft(event.target.value)}
                 rows={variant === "pc" ? 3 : 4}
               />
@@ -1514,6 +1515,7 @@ export function Composer({
                 <button
                   type="button"
                   className="gm-chipbtn"
+                  disabled={pending}
                   aria-pressed={mode === "note"}
                   onClick={() => {
                     haptic("light");
@@ -1640,6 +1642,7 @@ export function Composer({
                 <button
                   type="button"
                   className="gm-btn"
+                  disabled={pending}
                   aria-pressed={mode === "note"}
                   onClick={() =>
                     setMode((m) => (m === "note" ? "reply" : "note"))

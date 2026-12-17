@@ -150,11 +150,12 @@ organization-scoped data.
 
 Screens:
 
-- `/mobile/attendance` — **home (ring hero)** → `attendance-home.tsx`. Renders the four designed
-  states: **출근 전 (idle)** · **근무 중 (open)** · **휴게 중 (break)** · **로딩 (skeleton)**. The live
+- `/mobile/attendance` — **home (ring hero)** → `attendance-home.tsx`. 공통 로딩이 끝나면 별도 대기 없이 곧바로 본문을 표시한다.
+  Renders the three
+  states: **출근 전 (idle)** · **근무 중 (open)** · **휴게 중 (break)**. The live
   ring (navy = working, amber = break), info strip (장소/시각, 휴게 합계/횟수), clock-in/out + break
   buttons, and method chips (GPS+QR / Wi-Fi 준비중). User name + today's date are real (from the
-  session); clock data is static placeholder. The clock button links to the capture flow. The **이력
+  session); the live clock starts at the server render time. The clock button links to the capture flow. The **이력
   (history)** and **급여 (pay)** shortcut entry rows appear below the primary action buttons in **all
   three active states** (idle, open, break) so users can navigate to those screens without clocking
   out. **교통비 제출** 백엔드 구현 완료 (2026-06-26) — DB schema, query layer, server actions, storage policy. UI 연결 진행 중.
@@ -1311,7 +1312,7 @@ QR 정책 · `authenticated` 실행 불가. 진짜 동시 실행은 PGlite 로 �
   지급 안 되는 검토 상태(`review_required` · `pending_correction` · `rejected_correction`)이고, 무효가 아니고, 열린 정정 요청이 걸리지
   않은 근무. 큐 「검토 필요」 탭 · 근태 탭 배지 · 개요 숫자가 같은 기준이다. 줄 상태: 반려 → 「정정 반려 · 마감 막음」, 요청 없이 남은
   정정 대기 → 「정정 대기(요청 없음) · 마감 막음」. 탭 구성은 그대로.
-- **가짜 미리보기는 개발 환경만.** 근태 홈 `?state=open|break|idle|loading` 은 운영에서 무시(`resolveAttendancePreviewState`).
+- **가짜 미리보기는 개발 환경만.** 근태 홈 `?state=open|break|idle` 은 운영에서 무시(`resolveAttendancePreviewState`).
 - **설정 · 근태:** 신뢰 기기 해제는 공용 `SettingsConfirm` 으로 한 번 묻는다. 새 근무지 저장이 실패하면 `?site=new` 로 돌아가 친 값을
   되살린다(`siteFormErrorHref` · `readSiteDraft`) — 전에는 첫 근무지 폼이 열리며 입력이 사라졌다. 새 근무지의 인쇄용 이름(`print_name`)이
   저장되지 않던 것도 고쳤다.

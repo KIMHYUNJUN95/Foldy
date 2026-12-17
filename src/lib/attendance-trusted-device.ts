@@ -18,6 +18,7 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 
@@ -84,6 +85,11 @@ export async function resolveTrustedDevice(): Promise<TrustedDeviceIdentity | nu
   const raw = jar.get(TRUSTED_DEVICE_COOKIE)?.value?.trim();
   if (!raw) return null;
 
+  // 회사 세션이 없는 로그인 계정(가입 대기·지원 보기 등)을 이전 직원 신원으로 바꾸지 않는다.
+  const client = await getSupabaseServerClient();
+  const auth = await client.auth.getClaims();
+  if (auth.error || auth.data) return null;
+
   const service = getSupabaseServiceClient();
   const { data, error } = await service
     .from("attendance_trusted_devices")
@@ -98,12 +104,12 @@ export async function resolveTrustedDevice(): Promise<TrustedDeviceIdentity | nu
   // 재직 중인 조직 멤버여야 한다. 퇴사/정지 처리된 사람의 기기는 즉시 무효가 된다.
   const membership = await service
     .from("memberships")
-    .select("status")
+    .select("status, organizations(status)")
     .eq("organization_id", device.organization_id)
     .eq("user_id", device.user_id)
     .maybeSingle();
-  const status = (membership.data as { status: string } | null)?.status;
-  if (membership.error || status !== "active") return null;
+  if (membership.error || membership.data?.status !== "active" ||
+      membership.data.organizations?.status !== "active") return null;
 
   // 진입 화면이 "○○○님으로 기록됩니다" 를 보여줘야 다른 사람으로 잘못 찍히는 걸 막을 수 있다.
   const { data: profile } = await service

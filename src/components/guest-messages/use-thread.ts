@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyInboxDenied, onInboxDenied } from "./read-denied";
+
 import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { getGuestConversation, type GuestMessageErrorKey } from "@/actions/guest-messages";
 import { guestWrites } from "@/components/guest-messages/guest-writes";
@@ -37,7 +39,7 @@ export function useThread(conversationId: string | null, initial: InboxThread | 
     setInitialCheck({ id: conversationId, initial, stale: staleInitial });
   }
   const fromInitial = initial && initial.conversation.id === conversationId && !staleInitial ? initial : null;
-  const thread = current?.thread ?? fromInitial;
+  const thread = current ? current.thread : fromInitial;
   const error = current && !current.thread ? current.error : null;
   const loading = Boolean(conversationId) && !thread && !error;
   const [pending, startTransition] = useTransition();
@@ -57,14 +59,26 @@ export function useThread(conversationId: string | null, initial: InboxThread | 
   });
   // 같은 대화 읽기는 하나로 — 진행 중에 또 부르면(실시간 신호 · 내 쓰기) 끝난 뒤 한 번 더 읽고 마지막 것만 반영한다.
   // 그래서 「처리 끝」의 전환은 최신 값이 들어온 뒤에 끝나고, `useOptimistic` 이 옛 상태로 잠깐 되돌아가지 않는다(47 §5-9).
+  const generation = useRef(0);
+  useEffect(() => onInboxDenied(() => {
+    generation.current++;
+    if (latest.current) setEntry({ id: latest.current, thread: null, error: "forbidden" });
+  }), []);
   const flight = useRef<((id: string) => Promise<void>) | null>(null);
   const load = useCallback((id: string) => {
     flight.current ??= createKeyedSingleFlight<string, Awaited<ReturnType<typeof getGuestConversation>>>(
       (id) => {
+        const before = generation.current;
         const at = beginNavBadgeRead();
         // 읽기만 — 태블릿 2분할 오른쪽 칸에서 왼쪽 목록에 「바뀜」을 보내지 않는다.
         return withPaneQuiet(() => getGuestConversation(id)).then((result) => {
           // 메뉴 숫자(탭바 · 서랍 · 레일 · 사이드바) — 서버 렌더를 다시 받지 않으니 대화 읽기가 같이 가져온 수로 고친다.
+          if (before !== generation.current) return { ok: false, errorKey: "forbidden" } as const;
+          // 연속 조회의 첫 결과도 거절이면 즉시 숨긴다.
+          if (!result.ok && latest.current === id) {
+            if (result.errorKey === "forbidden") notifyInboxDenied();
+            if (result.errorKey === "not_found") setEntry({ id, thread: null, error: "not_found" });
+          }
           if (result.ok) reportNavBadge("messages", result.navAwaitingCount, at);
           return result;
         });
@@ -78,8 +92,13 @@ export function useThread(conversationId: string | null, initial: InboxThread | 
             return prev?.id === id && prev.thread === merged ? prev : { id, thread: merged, error: null };
           });
         } else {
-          // 다시 읽다 실패하면 보던 대화를 그대로 둔다(처음 읽기면 오류 화면).
-          setEntry((prev) => (prev?.id === id && prev.thread ? prev : { id, thread: null, error: result.errorKey }));
+          // 권한이 없거나 사라진 대화는 초기 화면에서도 다시 꺼내지 않는다.
+          const denied = result.errorKey === "forbidden" || result.errorKey === "not_found";
+          const visible = shown.current?.conversation.id === id ? shown.current : null;
+          setEntry((prev) => {
+            if (!denied && prev?.id === id) return prev;
+            return { id, thread: denied ? null : visible, error: result.errorKey };
+          });
         }
       },
       (id) => latest.current === id,
@@ -89,10 +108,10 @@ export function useThread(conversationId: string | null, initial: InboxThread | 
 
   const hasThread = Boolean(thread);
   useEffect(() => {
-    if (!conversationId || hasThread) return;
+    if (!conversationId || hasThread || error) return;
     // 서버에서 읽어 오는 외부 동기화 — setState 는 응답이 온 뒤(await 뒤)에만 일어난다.
     void load(conversationId);
-  }, [conversationId, hasThread, load]);
+  }, [conversationId, hasThread, error, load]);
 
   // 서버가 준 대화를 받았다 — 받은 때 번호를 붙인다(읽어 둔 대화를 보이는 중에 온 새 initial 도).
   useEffect(() => {

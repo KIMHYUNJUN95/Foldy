@@ -82,3 +82,29 @@ describe("rememberTrustedDevice — 조직 범위", () => {
     expect(jar.get("stayops_att_device")).toBe(TOKEN);
   });
 });
+
+const claims = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/server", () => ({
+  getSupabaseServerClient: async () => ({ auth: { getClaims: claims } }),
+}));
+
+describe("resolveTrustedDevice — 회사와 로그인 상태", () => {
+  it.each([
+    ["활성 회사·로그아웃", "active", null, null, true],
+    ["정지 회사", "suspended", null, null, false],
+    ["회사 없음", null, null, null, false],
+    ["로그인된 다른 직원", "active", { claims: { sub: "u2" } }, null, false],
+    ["인증 확인 실패", "active", null, new Error("auth"), false],
+  ] as const)("%s", async (_, status, data, error, allowed) => {
+    claims.mockResolvedValue({ data, error });
+    db.tables.memberships = [{
+      user_id: "u1", organization_id: ORG_A, status: "active",
+      organizations: status ? { status } : null,
+    }];
+    db.tables.profiles = [{ id: "u1", name: "Staff" }];
+    const { resolveTrustedDevice } = await import("@/lib/attendance-trusted-device");
+    const result = await resolveTrustedDevice();
+    if (allowed) expect(result).toMatchObject({ userId: "u1", organizationId: ORG_A });
+    else expect(result).toBeNull();
+  });
+});

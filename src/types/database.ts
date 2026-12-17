@@ -8698,6 +8698,9 @@ export type Database = {
           actor_name: string | null
           created_at: string
           id: number
+          organization_id: string | null
+          organization_name: string | null
+          organization_slug: string | null
           target_email: string | null
           target_name: string | null
           target_user_id: string | null
@@ -8708,6 +8711,9 @@ export type Database = {
           actor_name?: string | null
           created_at?: string
           id?: never
+          organization_id?: string | null
+          organization_name?: string | null
+          organization_slug?: string | null
           target_email?: string | null
           target_name?: string | null
           target_user_id?: string | null
@@ -8718,6 +8724,9 @@ export type Database = {
           actor_name?: string | null
           created_at?: string
           id?: never
+          organization_id?: string | null
+          organization_name?: string | null
+          organization_slug?: string | null
           target_email?: string | null
           target_name?: string | null
           target_user_id?: string | null
@@ -12280,6 +12289,9 @@ export type Database = {
           actor_name: string | null
           created_at: string
           id: number
+          organization_id: string | null
+          organization_name: string | null
+          organization_slug: string | null
           target_email: string | null
           target_name: string | null
         }[]

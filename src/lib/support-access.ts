@@ -14,6 +14,8 @@ export type SupportAccessRow = {
   operator_name: string | null;
   reason: string;
   status: string;
+  /** DB 가 지금 시각으로 본 상태 — 답 없이 시간이 지난 요청 · 끝난 승인은 정리 작업 전이라도 `expired`(202701150101). */
+  display_status: string;
   requested_at: string;
   decided_at: string | null;
   expires_at: string | null;
@@ -65,8 +67,12 @@ export function supportAccessEndsAt(row: Pick<SupportAccessRow, "decided_at" | "
   return decided === null ? null : decided + row.duration_hours * 3_600_000;
 }
 
-/** 화면 상태 5개. 승인인데 끝 시각이 지났으면 「시간 끝남」. 모르는 값은 닫힌 것으로(잘못 열려 보이는 것보다 낫다). */
-export function supportAccessStatus(row: Pick<SupportAccessRow, "status" | "decided_at" | "expires_at" | "duration_hours">, now: number): SupportAccessStatus {
+/**
+ * 화면 상태 5개. DB 가 `display_status='expired'` 라고 하면 그대로(요청이 언제 닫히는지는 DB 한 곳만 안다), 승인인데 끝 시각이 지났으면
+ * 「시간 끝남」. 모르는 값은 닫힌 것으로(잘못 열려 보이는 것보다 낫다).
+ */
+export function supportAccessStatus(row: Pick<SupportAccessRow, "status" | "display_status" | "decided_at" | "expires_at" | "duration_hours">, now: number): SupportAccessStatus {
+  if (row.display_status === "expired") return "expired";
   switch (row.status) {
     case "requested":
     case "denied":

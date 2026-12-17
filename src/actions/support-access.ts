@@ -14,15 +14,16 @@ import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { canManageSupportAccess, SUPPORT_ACCESS_NOTE_MAX } from "@/lib/support-access";
 
-export type SupportAccessActionError = "unauthenticated" | "forbidden" | "invalid" | "stale" | "failed";
+export type SupportAccessActionError = "unauthenticated" | "forbidden" | "invalid" | "stale" | "expired" | "failed";
 export type SupportAccessActionResult = { ok: true } | { ok: false; error: SupportAccessActionError };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** DB 오류 → 코드. 42501 = 어드민 아님, 22023 = 이미 처리됨(요청 상태가 아님 — 202612270101 `request is not pending`). */
+/** DB 오류 → 코드. 42501 = 어드민 아님, 22023 = 이미 처리됨(요청 상태가 아님 — 202612270101 `request is not pending`), PA410 = 답 없이 시간이 지나 닫힘(202701150101). */
 function dbError(error: { code?: string }): SupportAccessActionError {
   if (error.code === "42501") return "forbidden";
   if (error.code === "22023") return "stale";
+  if (error.code === "PA410") return "expired";
   return "failed";
 }
 

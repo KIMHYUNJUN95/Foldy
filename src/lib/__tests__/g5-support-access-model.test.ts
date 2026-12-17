@@ -28,6 +28,7 @@ const row = (over: Partial<SupportAccessRow>): SupportAccessRow => ({
   operator_name: "Kim",
   reason: "예약 동기화 확인",
   status: "requested",
+  display_status: "requested",
   requested_at: "2026-12-14T05:00:00Z",
   decided_at: null,
   expires_at: null,
@@ -46,6 +47,20 @@ describe("상태 5개", () => {
     expect(supportAccessStatus(approved, NOW)).toBe("approved");
     expect(supportAccessStatus(approved, Date.parse("2026-12-14T09:30:00Z"))).toBe("expired");
     expect(supportAccessStatus(row({ status: "weird" }), NOW)).toBe("expired");
+  });
+
+  it("DB 가 시간 끝남이라고 한 요청은 대기가 아니라 기록으로(시간은 앱이 따로 세지 않는다)", () => {
+    const lapsed = row({ grant_id: "lapsed", display_status: "expired", requested_at: "2026-12-13T05:00:00Z" });
+    expect(supportAccessStatus(lapsed, NOW)).toBe("expired");
+    const view = buildSupportAccessView([lapsed, row({ grant_id: "fresh" })], {
+      now: NOW,
+      timeZone: "Australia/Sydney",
+      localeTag: "ko-KR",
+      cityTemplate: "{time} {city}",
+      city: "시드니",
+    });
+    expect(view.pending.map((i) => i.id)).toEqual(["fresh"]);
+    expect(view.history.map((i) => [i.id, i.status, i.approvedAtText, i.endsAtText])).toEqual([["lapsed", "expired", null, null]]);
   });
 
   it("끝 = 승인 시각 + 기간(expires_at 이 없을 때) · 있으면 그 값", () => {

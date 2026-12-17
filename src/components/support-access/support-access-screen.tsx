@@ -28,6 +28,7 @@ const STATUS_KEY = {
 function errorText(copy: Copy, error: SupportAccessActionError): string {
   if (error === "forbidden" || error === "unauthenticated") return copy.errForbidden;
   if (error === "stale") return copy.errStale;
+  if (error === "expired") return copy.errExpired;
   if (error === "invalid") return copy.errInvalid;
   return copy.errFailed;
 }
@@ -64,7 +65,7 @@ export function SupportAccessScreen({ copy, language, variant, view }: { copy: C
       } else {
         haptic("error");
         say(errorText(copy, result.error));
-        if (result.error === "stale") {
+        if (result.error === "stale" || result.error === "expired") {
           setRejecting(null);
           router.refresh();
         }

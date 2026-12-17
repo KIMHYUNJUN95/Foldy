@@ -3251,7 +3251,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 앱: 세션 · 사람 관리 · 청소 · 알림 · 초대가 역할 대신 단계로 고른다(`.in("role")` → `.in("tier")`, `src/types/database.ts` 의 `tier` not null).
 - 자세한 권한은 `05-rls-permissions.md` 「0-J J3」, 운영 순서는 `07-environment-setup.md` 「0-J J3」.
 
-## 2026-12-14 운영자 관리 기록 — `platform_admin_events` (`202612240201`, 커밋 전 · 로컬만 적용)
+## 2026-12-14 운영자 관리 기록 — `platform_admin_events` (`202612240201`, 운영 반영 끝 2026-12-14)
 
 - 새 표 **`platform_admin_events`**(플랫폼 감사 기록 — 활동 로그 `audit_logs` 는 회사 단위라 따로 둠): `id bigint identity` · `action`(`add` · `remove` CHECK) ·
   `target_user_id`(→ profiles, set null) · `target_name` · `target_email`(그때 값) · `actor_id`(→ profiles, set null — 없으면 시스템 · SQL) · `actor_name` · `created_at`. 인덱스 `created_at desc` · `(target_user_id, created_at desc)`.
@@ -3259,6 +3259,8 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `platform_admins` 자체는 2026-12-14 같은 마이그레이션에서 authenticated · anon 쓰기 권한 · 쓰기 정책을 걷었다(쓰기는 `ops_*` RPC · service role 만, 05 참고).
 - `platform_admins` 칸은 그대로. 해제는 `is_active = false`(지우지 않음), 다시 추가는 같은 줄(`unique (user_id, role)`)을 되살린다.
 - 화면 `/ops/operators` · RPC 는 05 「운영자 관리 RPC」.
+- **2026-12-17 삭제된 회사 기록**(`202701150101_g5b_access_autoclose_delete_log.sql`, **로컬 · 커밋 전 · 운영 미적용**): `action` CHECK 에 `organization_delete` 추가 · 칸 `organization_id uuid` · `organization_name text` · `organization_slug text`
+  (모두 null 허용, **외래 키 없음** — 회사가 지워진 뒤에도 남아야 한다). CHECK `platform_admin_events_organization_check`: `organization_delete` 면 id · 이름 필수. 이 줄은 `ops_delete_empty_organization` 만 쓴다(삭제와 같은 거래).
 
 ## 2026-12-14 서비스 점검 — Foldy 전체 스위치 (`202612240101`, 커밋 전 · 로컬만 적용)
 
@@ -3295,7 +3297,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_auto_policies`**(주제 × 건물 × 채널, nulls not distinct 유일) · **`ai_runs`**(대화 · 메시지 복합 외래키 set null(칸)) · **`ai_draft_outcomes`** · **`ai_handoffs`**(열린 · 맡은 것 부분 유일) · **`ai_consents`** · **`ai_import_jobs`** · **`ai_eval_sets`** · **`ai_eval_results`**(회사 null = 제품 공통 세트).
 - `202612260103`: `guest_reply_candidates` → `knowledge_candidates` 복사만(운영 0줄 — `draft_body.evidence` 는 원래 표에 저장된 가린 글(이름 · 연락처 · 숫자 · 비밀 문장 가림, 200자)이고 새로 가리지 않는다)(source `past_conversation` · source_ref `guest_reply_candidates:<id>` · 건물 칸 → `building.<snake>` · `added` → `approved` · `value_hashes` · `centroid` 는 옮기지 않음 · 다시 돌려도 같음). 코드는 아직 옛 표를 쓴다(묶음 E 에서 바꿈).
 
-## 2026-12-14 0-G G5 — 지원 접근 기간 · 거절 메모 · 운영자 콘솔 함수 (`202612270101_g5_ops_console.sql`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+## 2026-12-14 0-G G5 — 지원 접근 기간 · 거절 메모 · 운영자 콘솔 함수 (`202612270101_g5_ops_console.sql`, **운영 반영 끝 2026-12-14 `40fa0204`**)
 
 - **`platform_access_grants`** 칸 두 개:
   - `duration_hours smallint not null default 4` · check `platform_access_grants_duration_range`(1~24) — 운영자가 요청할 때 고르는 기간. **승인 시각부터** 센다(`expires_at = decided_at + duration_hours`). 기존 줄은 4 로 채워진다(예전 24시간 승인 줄의 `expires_at` 은 그대로 — 판정은 `expires_at`).
@@ -3312,6 +3314,8 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
   화면 이름(i18n `dictionary.activityLog.actions` · `ACTIVITY_ACTIONS`)은 화면 갈래가 더한다.
 - `beds24_sync_locks`: 칸 변화 없음. 정책 0 · anon/authenticated 표 권한 없음(service role 만 — 05 「0-G G5」 R6).
 - 타입: `src/types/database.ts`(칸 두 개 · 함수 일곱).
+- **2026-12-17 답 없는 요청 자동 닫기**(`202701150101_g5b_access_autoclose_delete_log.sql`, **로컬 · 커밋 전 · 운영 미적용**): 칸 변화 없음. `requested` 가 `requested_at + 24시간` 을 지나면 `expired`(이때 `decided_at` 은 비어 있다 — 끝난 승인 `expired` 는 `decided_at` 이 있다).
+  `display_status` 는 지난 요청에도 `'expired'`. 도우미 `platform_access_request_ttl()` · `platform_access_request_lapsed(status, requested_at)` · 정리 `platform_access_close_lapsed_requests() → integer`(닫은 줄 수) · pg_cron `platform-access-close-lapsed`(`4-59/10 * * * *`). 규칙은 17e §6-1.
 
 ## 2026-12-14 AI 손님 메시지 1단계 묶음 C — 넘긴 일 대기함 (`202612280101_ai_msg_c_handoffs`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
 

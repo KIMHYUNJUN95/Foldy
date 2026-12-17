@@ -75,21 +75,9 @@ export type OpsAccessGrantRow = {
   decision_note: string | null;
 };
 
-/**
- * 화면 상태 5개 — 승인 대기 · 승인됨 · 거절됨 · 시간 끝남 · 어드민이 닫음. DB 가 `display_status='expired'` 로 이미 끝났다고
- * 알려 주면 그대로, 아니면 회사 쪽 화면과 같은 규칙(승인 + 기간이 지나면 시간 끝남)으로 다시 본다.
- */
+/** 화면 상태 5개 — 승인 대기 · 승인됨 · 거절됨 · 시간 끝남 · 어드민이 닫음. 회사 쪽 화면과 같은 규칙 하나를 쓴다. */
 export function opsAccessStatus(row: OpsAccessGrantRow, now: number): SupportAccessStatus {
-  if (row.display_status === "expired") return "expired";
-  return supportAccessStatus(
-    {
-      status: row.status as SupportAccessStatus,
-      decided_at: row.decided_at,
-      expires_at: row.expires_at,
-      duration_hours: row.duration_hours,
-    },
-    now,
-  );
+  return supportAccessStatus(row, now);
 }
 
 /** 「끝」 = 승인 + 기간(어드민이 먼저 닫았으면 닫은 시각). 승인 전 · 거절은 null. */

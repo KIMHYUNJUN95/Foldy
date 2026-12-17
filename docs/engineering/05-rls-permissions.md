@@ -3122,7 +3122,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 시험: `scripts/dev/0j-j6b-role-sim.sql`(로컬 · rollback, `cases 29 | pass 29 | fail 0`) · `scripts/dev/0j-j6b-race-check.sh`(세션 셋, `cases 12 | pass 12`) ·
   글자 지킴이 `src/lib/__tests__/j6b-cleanup-migration.test.ts` · 되돌리기 `scripts/dev/0j-j6b-rollback.sql`. j2 role-sim 낡은 기대값 2건도 J3 근거로 고침(17f §5 「J6b 결과」).
 
-## 2026-12-14 운영자 관리 RPC · `platform_admin_events` (`202612240201`, 커밋 전 · 로컬만 적용)
+## 2026-12-14 운영자 관리 RPC · `platform_admin_events` (`202612240201`, 운영 반영 끝 2026-12-14)
 
 - `platform_admins` **직접 쓰기 막기**(2026-12-14 독립 검사 반영): 옛 정책 「platform admins can manage platform admins」(FOR ALL, `202605090001:274-278`) drop ·
   `revoke insert, update, delete, truncate on public.platform_admins from public, anon, authenticated`. 읽기 정책 · SELECT 는 그대로(신원 줄 · 운영자 확인이 씀).
@@ -3136,6 +3136,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   - `ops_remove_operator(p_user_id)` — 같은 잠금 → 활성 운영자 아니면 `not_operator` → 남는 사람이 1명 이하이면 `last_operator` → `is_active = false`(지우지 않음).
 - `platform_admin_events`: RLS 켬 · 정책 없음 · public · anon · authenticated 권한 모두 회수(읽기는 `ops_list_operator_events` 만). 쓰기는 `platform_admins` AFTER INSERT · UPDATE OF is_active, user_id · DELETE
   트리거(definer, 실행 권한 회수)만 — 활성 여부가 실제로 바뀔 때만 한 줄(활성 줄 DELETE 는 `remove`). 그래서 계정 삭제(`src/app/account/actions.ts` 의 service role 끄기)와 SQL 편집기로 바꾼 것도 남는다(행위자 없음 = 「시스템」).
+- **2026-12-17**(`202701150101_g5b_access_autoclose_delete_log.sql`, **로컬 · 커밋 전 · 운영 미적용**): `platform_admin_events` 는 **service_role 의 INSERT · UPDATE · DELETE · TRUNCATE 도 회수** — 쓰는 길은 definer 트리거와 `ops_delete_empty_organization` 뿐, 고치거나 지우는 길 없음.
+  `ops_list_operator_events` 는 끝에 `organization_id · organization_name · organization_slug` 를 붙여 다시 만듦(실행 권한 같음 — 활성 운영자만).
 - 계정 삭제의 운영자 끄기는 RPC 를 거치지 않는다(의도) — 마지막 운영자라도 본인 탈퇴는 막지 않는다. 그때는 07 의 SQL(첫 운영자) 절차로 다시 세운다.
 - 서버 두 겹: `src/app/ops/operators/actions.ts` 가 활성 운영자인지 확인(아니면 `forbidden`, redirect 없음) → 사용자 클라이언트로 RPC(service role 안 씀).
 - J-D7 「개발자」 표시용 읽기(`src/lib/platform-operator-flags.ts` `readActiveOperatorIds` · `activity-log-detail.ts`)는 서버 service role 로 **보이는 사람들의 user_id 목록만** 읽어 boolean 만 내린다. 못 읽으면 false(단계 이름).
@@ -3169,7 +3171,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 출처 트리거 함수(`guest_messages_fill_origin` · `guest_message_origin_for`)는 service_role 만 실행 — guest_messages 쓰기는 service_role · definer 함수뿐(authenticated 는 SELECT 만).
 - 시험 `scripts/dev/ai-msg-b-role-sim.sql`(로컬 · rollback, 2026-12-14 고치기 뒤 다시 돌림): service_role 실제 insert · update 의 출처 트리거 ai_auto · authenticated 의 출처 함수 거부 · 남의 회사 시험 세트 · 할 일 연결 거부, 어드민 · 매니저 = 자기 회사 1 · 남 0, 스태프 · 집주인(비소속) · 운영자 0, 기계 표 모두 거부, 매니저 끄기 O · 다시 켜기 X(51a §6 시험 6), 빈 회사 0행 · 끄기 때 기본 설정 줄(시험 9), 0-F `guest_reply_similar` 다른 회사 0.
 
-## 2026-12-14 0-G G5 — 지원 접근 승인 · 운영자 콘솔 함수 · R6 (`202612270101_g5_ops_console.sql`, **로컬만 적용 · 운영 미적용 · 커밋 전**)
+## 2026-12-14 0-G G5 — 지원 접근 승인 · 운영자 콘솔 함수 · R6 (`202612270101_g5_ops_console.sql`, **운영 반영 끝 2026-12-14 `40fa0204`**)
 
 모든 새 · 바뀐 함수: `security definer` · `search_path = ''` · 실행 권한 public · anon 회수, **authenticated 만**(판정은 함수 안). `platform_access_log` 는 아무 역할도 실행 못 함(그대로).
 
@@ -3179,7 +3181,11 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `org_support_access_grants(p_org)` → `grant_id · operator_name · status · display_status · reason · duration_hours · requested_at · decided_at · decided_by_name · expires_at · revoked_at · decision_note` — `is_organization_owner(p_org)` 만(아니면 42501). 운영자는 **이름만**(이메일 · 연락처 없음). 표 읽기 정책(Q11 — 운영자 본인 · 그 회사 어드민)은 그대로 — 이 함수는 이름을 붙이려고 둔다.
 - `ops_set_organization_feature(p_org, p_feature, p_enabled) → 'updated' | 'unchanged'` — 활성 운영자만(42501). `organization_features` upsert(`updated_by` = 운영자) + 그 회사 `audit_logs` 한 줄(`settings` · `foldy_support`). 모르는 키 23514(표 CHECK) · 회사 없음 P0002. 표 자체는 여전히 anon · authenticated 권한 없음(서비스 키 · 이 함수만 씀).
 - `ops_set_organization_locale(p_org, p_timezone, p_currency) → 'updated' | 'unchanged'` — 활성 운영자만(42501). `guard_org_locale_change` 트리거는 definer 안에서 `current_user` = 함수 주인이라 통과하므로(트리거 주석의 약속대로) **함수가 `is_platform_admin()` 을 직접 본다**. 시간대 `pg_timezone_names` · 통화 `^[A-Z]{3}$`(대문자로 바꿈) 아니면 22023. `assert_valid_timezone` 트리거도 그대로 지난다. 회사 사용자가 JWT 로 `organizations.timezone` 을 바꾸면 여전히 `org_locale_locked`(42501).
-- `ops_delete_empty_organization(p_org) → 'deleted' | 'org_not_empty' | 'not_found'` — 활성 운영자만(42501). 회사 줄 `FOR UPDATE` 잠금 → 멤버십(상태 무관) 0 일 때만 삭제 — 진행 중 멤버십 추가는 잠금을 기다리고, 뒤에 오는 추가는 FK 에서 실패하므로 CASCADE 로 직원 줄이 사라지는 틈이 없다. 회사 로그는 남지 않는다(`audit_logs` 가 회사와 같이 지워짐).
+- `ops_delete_empty_organization(p_org) → 'deleted' | 'org_not_empty' | 'not_found'` — 활성 운영자만(42501). 회사 줄 `FOR UPDATE` 잠금 → 멤버십(상태 무관) 0 일 때만 삭제 — 진행 중 멤버십 추가는 잠금을 기다리고, 뒤에 오는 추가는 FK 에서 실패하므로 CASCADE 로 직원 줄이 사라지는 틈이 없다. 회사 로그는 남지 않으므로(`audit_logs` 가 회사와 같이 지워짐) `platform_admin_events` 에 `organization_delete` 한 줄을 같은 거래에서 남긴다(`202701150101` — 기록 실패 = 삭제 실패, `not_found` · `org_not_empty` 는 기록 없음).
+- **2026-12-17 답 없는 요청 자동 닫기**(`202701150101_g5b_access_autoclose_delete_log.sql`, **로컬 · 커밋 전 · 운영 미적용**): `decide_platform_access` · `revoke_platform_access` 는 권한 확인과 줄 잠금 뒤, 24시간 지난 요청(또는 정리 작업이 이미 닫은 요청)이면 **`PA410`**. 권한 없으면 42501 이 먼저 · 그 밖의 이미 처리된 줄은 22023 그대로.
+  **잠금 순서**: 요청 · 결정 · 닫기는 회사 줄 `FOR KEY SHARE` → (요청만) 거래 잠금 → 요청 줄. `ops_delete_empty_organization` 이 회사 줄 → CASCADE 로 요청 줄 순서라 반대로 잡으면 교착(40P01)이 난다. 이 표를 잠그고 `audit_logs` 에 쓰는 새 함수도 같은 순서로. 정리 작업은 두 줄 모두 `SKIP LOCKED`.
+  도우미 `platform_access_request_ttl` · `platform_access_request_lapsed` 는 public · anon · authenticated 실행 불가, 정리 `platform_access_close_lapsed_requests` 는 service_role(과 크론)만.
+  역할 시험 `scripts/dev/0g-g5b-role-sim.sql`(로컬 · rollback) 75/75.
 - 회사 만들기 · 이름 바꾸기는 DB 함수가 아니다 — `/ops` 서버 액션(service role · `platformOperator` 확인 · 지원 보기 중이면 forbidden).
 - **R6 처리 — `beds24_sync_locks`**: 「platform admins can manage sync locks」(ALL) · 「platform admins can read sync locks」(SELECT) **둘 다 삭제** + anon · authenticated 표 권한 회수 → 정책 0 · RLS 켜짐 = service role 만(`beds24_webhook_events` 와 같음).
   근거: 읽기 정책도 grant 없이 모든 회사의 잠금 · 쿨다운 · 크레딧 줄(연결 id · `metadata`)을 보여 주는 회사 간 통과였다. 앱은 모두 service role(`sync-locks.ts` · `account-credit.ts` · `reviews-sync-manual.ts` · `price-job-worker.ts` · `credit-usage-read.ts` — 부르는 곳 모두 `getSupabaseServiceClient`, 2026-12-14 grep). 잠금 RPC(`beds24_try_lock` 등)는 원래 service_role 만 실행.

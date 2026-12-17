@@ -99,4 +99,12 @@ describe("지원 접근 승인 · 거절 · 닫기 — 어드민 단계만", () 
     state.rpcError = { code: "XX000" };
     expect(await closeSupportAccess(GRANT)).toEqual({ ok: false, error: "failed" });
   });
+
+  it("시간이 지나 닫힌 요청(PA410)은 이미 처리됨과 구별해 expired", async () => {
+    state.auth = auth();
+    state.rpcError = { code: "PA410" };
+    expect(await decideSupportAccess(GRANT, true)).toEqual({ ok: false, error: "expired" });
+    expect(await decideSupportAccess(GRANT, false, "늦은 거절")).toEqual({ ok: false, error: "expired" });
+    expect(await closeSupportAccess(GRANT)).toEqual({ ok: false, error: "expired" });
+  });
 });

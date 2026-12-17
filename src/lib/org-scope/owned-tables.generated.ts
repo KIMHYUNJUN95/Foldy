@@ -147,6 +147,7 @@ export const ORG_OWNED_TABLES = [
   "payroll_month_inputs", // public
   "payroll_payment_checks", // public
   "platform_access_grants", // public
+  "platform_admin_events", // public
   "price_change_logs", // public
   "projects", // public
   "properties", // public

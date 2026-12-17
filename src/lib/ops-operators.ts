@@ -15,12 +15,17 @@ export type OpsOperatorRow = {
   isSelf: boolean;
 };
 
+/** 기록 종류 — 운영자 추가 · 해제 · 회사 삭제(202701150101). 모르는 종류는 화면에 그리지 않는다. */
+const EVENT_ACTIONS = ["add", "remove", "organization_delete"] as const;
+
 export type OpsOperatorEvent = {
   id: number;
-  action: "add" | "remove";
+  action: (typeof EVENT_ACTIONS)[number];
   targetName: string | null;
   targetEmail: string | null;
   actorName: string | null;
+  /** 지운 회사의 그때 이름(회사 삭제 줄에만). */
+  organizationName: string | null;
   createdAt: string;
 };
 
@@ -43,13 +48,14 @@ export async function loadOpsOperators(): Promise<{ operators: OpsOperatorRow[];
     })),
     // 기록은 덤 — 못 읽으면 빈 기록으로(목록 · 추가 · 해제는 그대로 쓸 수 있게).
     events: (log.error || !log.data ? [] : log.data)
-      .filter((row) => row.action === "add" || row.action === "remove")
+      .filter((row) => (EVENT_ACTIONS as readonly string[]).includes(row.action))
       .map((row) => ({
         id: row.id,
-        action: row.action as "add" | "remove",
+        action: row.action as OpsOperatorEvent["action"],
         targetName: row.target_name,
         targetEmail: row.target_email,
         actorName: row.actor_name,
+        organizationName: row.organization_name ?? null,
         createdAt: row.created_at,
       })),
   };

@@ -240,16 +240,16 @@ export function OpsOperatorsConsole({ locale, copy, crumb, crumbHref, operators,
               {events.map((event) => {
                 // 행위자 없음(탈퇴 · SQL 편집기 · service role) = 「시스템에서 … 해제」 전용 문구 — 「시스템 님이」처럼 읽히지 않게.
                 const actor = event.actorName?.trim();
-                const template = actor
-                  ? event.action === "add"
-                    ? copy.historyAdd
-                    : copy.historyRemove
-                  : event.action === "add"
-                    ? copy.historySystemAdd
-                    : copy.historySystemRemove;
-                const text = template
-                  .replace("{actor}", actor ?? "")
-                  .replace("{target}", nameOf(event.targetName, event.targetEmail));
+                const [byActor, bySystem] = {
+                  add: [copy.historyAdd, copy.historySystemAdd],
+                  remove: [copy.historyRemove, copy.historySystemRemove],
+                  organization_delete: [copy.historyOrganizationDelete, copy.historySystemOrganizationDelete],
+                }[event.action];
+                // 이름은 남이 정한 글자라 함수로 바꿔 넣는다(`$&` 같은 글자가 특별한 뜻을 갖지 않게).
+                const text = (actor ? byActor : bySystem)
+                  .replace("{actor}", () => actor ?? "")
+                  .replace("{target}", () => nameOf(event.targetName, event.targetEmail))
+                  .replace("{name}", () => event.organizationName?.trim() || copy.unknownName);
                 return (
                   <li className="opo__log-row" key={event.id}>
                     <span className="opo__log-text">{text}</span>

@@ -168,7 +168,13 @@ export function OpsAccessConsole({
             </thead>
             <tbody>
               {grants.map((row) => {
-                const status = hydrated ? opsAccessStatus(row, now) : row.status === "approved" || row.status === "revoked" || row.status === "denied" ? row.status : "requested";
+                // 브라우저 시각을 알기 전에는 DB 가 본 상태 그대로(시간 끝남 포함) — 지난 요청이 잠깐 「승인 대기」로 보이지 않게.
+                const shown = row.display_status;
+                const status = hydrated
+                  ? opsAccessStatus(row, now)
+                  : shown === "approved" || shown === "revoked" || shown === "denied" || shown === "expired"
+                    ? shown
+                    : "requested";
                 return (
                   <tr key={row.grant_id}>
                     <td className="opc__strong wrap">

@@ -287,6 +287,8 @@ export async function updateOrderRequestStatus(
 }
 
 type UpdateDeliveryInput = {
+  /** 모바일 시트를 열 때 본 값. 이전 앱과 관리자 호출도 읽기 이후 변경은 아래 쓰기 조건으로 보호한다. */
+  expectedDelivery?: { date: string | null; start: string | null; end: string | null };
   orderId: string;
   deliveryMode?: "exact" | "range";
   deliveryDate?: string;
@@ -352,6 +354,14 @@ export async function updateOrderDeliveryDate(
     return { ok: false, error: "invalid_transition" };
   }
 
+  const expected = input.expectedDelivery;
+  if (expected !== undefined && (
+    !expected || expected.date !== current.delivery_date ||
+    expected.start !== current.delivery_start_date || expected.end !== current.delivery_end_date
+  )) {
+    return { ok: false, error: "invalid_transition" };
+  }
+
   const updatePayload: Database["public"]["Tables"]["order_requests"]["Update"] =
     mode === "range" && input.deliveryStartDate && input.deliveryEndDate
       ? {
@@ -361,14 +371,18 @@ export async function updateOrderDeliveryDate(
         }
       : { delivery_date: input.deliveryDate, delivery_start_date: null, delivery_end_date: null };
 
-  const { data: updatedRows, error: updateError } = await supabase
+  let update = supabase
     .from("order_requests")
     .update(updatePayload)
     .eq("id", input.orderId)
     .eq("organization_id", session.organization.id)
-    // 검증한 상태(ordered · received)일 때만 수정한다. 0행이면 그 사이에 바뀐 것이다.
-    .eq("status", current.status)
-    .select("id");
+    .eq("status", current.status);
+  // 상태가 그대로여도 다른 직원이 배송일을 먼저 저장했으면 덮어쓰지 않는다.
+  for (const column of ["delivery_date", "delivery_start_date", "delivery_end_date"] as const) {
+    const value = current[column];
+    update = value === null ? update.is(column, null) : update.eq(column, value);
+  }
+  const { data: updatedRows, error: updateError } = await update.select("id");
 
   if (updateError) {
     const msg = updateError.message.toLowerCase();

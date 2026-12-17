@@ -75,6 +75,7 @@ import { InsertTools } from "@/components/guest-messages/composer-inserts";
 import { AssistFieldLayer, AssistLine, useReplyAssist } from "@/components/guest-messages/ai-assist";
 import { blockingSlots, fitFieldHeight, sendFailureView } from "@/components/guest-messages/ai-assist-model";
 import type { AssistSimilar } from "@/lib/guest-messages/ai-assist-types";
+import { useSession } from "@/components/providers/session-provider";
 import { remainingComposerText, useComposerDraft } from "@/components/guest-messages/use-composer-draft";
 import { MessageBodyView } from "@/components/guest-messages/message-body-view";
 import { messagePlainText, messageTextForTranslation } from "@/lib/guest-messages/message-body";
@@ -846,23 +847,7 @@ type Preview =
   | { kind: "ready"; text: string; language: string }
   | { kind: "failed"; budget: boolean };
 
-export function Composer({
-  organizationId,
-  thread,
-  copy,
-  clockCopy,
-  locale,
-  canReply,
-  variant,
-  notify,
-  onSent,
-  canManageReplies = false,
-  onEditBuilding,
-  insertsRefreshKey = 0,
-  onAssistSimilar,
-  sendReply = guestWrites.sendReply,
-  sendLabel,
-}: {
+type ComposerProps = {
   /** 쓰던 글 보관 칸을 조직별로 나눈다(같은 기기를 다른 조직이 쓸 때 섞이지 않게). */
   organizationId: string;
   thread: InboxThread;
@@ -886,7 +871,36 @@ export function Composer({
   sendReply?: ReplySender;
   /** 보내기 버튼 글(기본 「보내기」). */
   sendLabel?: string;
-}) {
+};
+
+export function Composer(props: ComposerProps) {
+  const { session } = useSession();
+  if (!props.canReply || !session?.user.id || session.organization?.id !== props.organizationId) {
+    return <p className="gm-composer__readonly">{props.copy.readOnly}</p>;
+  }
+  // 같은 탭에서 직원이 바뀌어도 이전 입력과 첨부 상태를 이어받지 않는다.
+  const key = [props.organizationId, session.user.id, props.thread.conversation.id].join(":");
+  return <StaffComposer key={key} {...props} userId={session.user.id} />;
+}
+
+function StaffComposer({
+  userId,
+  organizationId,
+  thread,
+  copy,
+  clockCopy,
+  locale,
+  canReply,
+  variant,
+  notify,
+  onSent,
+  canManageReplies = false,
+  onEditBuilding,
+  insertsRefreshKey = 0,
+  onAssistSimilar,
+  sendReply = guestWrites.sendReply,
+  sendLabel,
+}: ComposerProps & { userId: string }) {
   const row = thread.conversation;
   // 답장이 막힌 대화(직접 예약 등)도 처음엔 「답장」 자리 — 막힘 안내(이메일 복사 · 내부 메모 쓰기)가 먼저 보인다(시안 States).
   const [mode, setMode] = useState<"reply" | "note">("reply");
@@ -989,6 +1003,7 @@ export function Composer({
   // 타이핑 · 정해 둔 문구 · AI 초안 · 번역 언어 바꿈 모두 `text` 하나로 모이므로 여기서 한 번에 다룬다(글만, 사진 제외).
   const { clearDraft, clearReplyDraftIfSame } = useComposerDraft({
     organizationId,
+    userId,
     conversationId: row.id,
     text,
     enabled: canReply && mode === "reply",
@@ -1096,10 +1111,6 @@ export function Composer({
       : {};
 
   // 대화가 바뀌면 칸을 비운다 — 부르는 쪽이 `key={대화 id}` 로 새로 그린다(효과 안 setState 대신).
-
-  if (!canReply) {
-    return <p className="gm-composer__readonly">{copy.readOnly}</p>;
-  }
 
   const limit = mode === "note" ? MAX_NOTE_CHARS : MAX_REPLY_CHARS;
   const tooLong = Array.from(text).length > limit;

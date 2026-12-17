@@ -9,6 +9,7 @@ const ADMIN = "admin-1";
 const REPORTER = "reporter-1";
 
 let orders: Row[] = [];
+let beforeWrite: (() => void) | undefined;
 let memberships: Row[] = [];
 let membershipsMode: "ok" | "error" | "throw" = "ok";
 
@@ -28,6 +29,9 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
     this.filters.push((row) => row[column] === value);
     return this;
   }
+  is(column: string, value: null) {
+    return this.eq(column, value);
+  }
   limit() {
     return this;
   }
@@ -41,6 +45,7 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
       if (membershipsMode === "error") return { data: null, error: { message: "read failed" } };
     }
     const source = this.table === "order_requests" ? orders : this.table === "memberships" ? memberships : [];
+    if (this.patch) beforeWrite?.();
     const rows = source.filter((row) => this.filters.every((filter) => filter(row)));
     if (this.patch) {
       for (const row of rows) Object.assign(row, this.patch);
@@ -104,6 +109,7 @@ const processOrder = () => updateOrderRequestStatus({ deliveryDate: "2026-11-25"
 const editDelivery = () => updateOrderDeliveryDate({ deliveryDate: "2026-11-26", orderId: "o1" });
 
 beforeEach(() => {
+  beforeWrite = undefined;
   processed.mockClear();
   deliveryUpdated.mockClear();
   rejected.mockClear();
@@ -153,5 +159,26 @@ describe("모바일 반려(closed) — 요청한 사람에게 order.rejected", (
     expect((await updateOrderRequestStatus({ orderId: "o1", targetStatus: "closed" })).ok).toBe(false);
     expect(rejected).toHaveBeenCalledTimes(1);
     expect(processed).not.toHaveBeenCalled();
+  });
+});
+
+describe("주문 상태가 같은 배송일 동시 수정", () => {
+  it("시트를 연 사이 배송 기간이 바뀌면 기존 직원의 저장을 유지한다", async () => {
+    orders = [{ ...order("ordered"), delivery_date: "2026-11-25", delivery_start_date: "2026-11-25", delivery_end_date: "2026-11-29" }];
+    const result = await updateOrderDeliveryDate({
+      orderId: "o1", deliveryDate: "2026-11-26",
+      expectedDelivery: { date: "2026-11-25", start: "2026-11-25", end: "2026-11-28" },
+    });
+    expect(result).toEqual({ ok: false, error: "invalid_transition" });
+    expect(orders[0].delivery_end_date).toBe("2026-11-29");
+    expect(deliveryUpdated).not.toHaveBeenCalled();
+  });
+
+  it("읽은 직후 다른 직원이 저장하면 쓰기 조건이 어긋나며 알림도 보내지 않는다", async () => {
+    orders = [order("ordered")];
+    beforeWrite = () => { orders[0].delivery_date = "2026-11-30"; };
+    expect(await editDelivery()).toEqual({ ok: false, error: "invalid_transition" });
+    expect(orders[0].delivery_date).toBe("2026-11-30");
+    expect(deliveryUpdated).not.toHaveBeenCalled();
   });
 });

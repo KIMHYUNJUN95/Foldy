@@ -1,9 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FALLBACK_PRIMARY, FALLBACK_SECONDARY, FallbackScreen } from "@/components/fallback-screen";
 import { FALLBACK_COPY, resolveFallbackLocale } from "@/lib/fallback-copy";
+
+function subscribeOnline(update: () => void) {
+  window.addEventListener("offline", update);
+  window.addEventListener("online", update);
+  return () => {
+    window.removeEventListener("offline", update);
+    window.removeEventListener("online", update);
+  };
+}
 
 /**
  * 모바일 에러 바운더리 — 밋밋한 흰색 루트 에러 페이지를 브랜드 화면으로 바꿔서, 어떤 /mobile/* 화면에서 에러가
@@ -28,14 +38,30 @@ export default function MobileError({
     resolveFallbackLocale(typeof document === "undefined" ? null : document.documentElement.lang),
   );
   const copy = FALLBACK_COPY[locale];
+  const router = useRouter();
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const wasOnline = useRef(online);
+  const [pending, startTransition] = useTransition();
+  const retry = useCallback(() => {
+    if (!online || pending) return;
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+  }, [online, pending, reset, router]);
+
+  useEffect(() => {
+    if (!wasOnline.current && online) retry();
+    wasOnline.current = online;
+  }, [online, retry]);
 
   useEffect(() => {
     console.error(error);
   }, [error]);
 
   return (
-    <FallbackScreen body={copy.errorBody} locale={locale} title={copy.errorTitle}>
-      <button className={FALLBACK_PRIMARY} onClick={reset} type="button">
+    <FallbackScreen body={online ? copy.errorBody : copy.offlineBody} locale={locale} title={online ? copy.errorTitle : copy.offlineTitle}>
+      <button className={FALLBACK_PRIMARY} disabled={!online || pending} onClick={retry} type="button">
         {copy.retry}
       </button>
       <Link className={FALLBACK_SECONDARY} href="/mobile">

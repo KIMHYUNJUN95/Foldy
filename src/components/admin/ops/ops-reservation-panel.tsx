@@ -123,6 +123,7 @@ export type ReservationCardCopy = ReservationEditCopy & ReservationMoveCopy & Re
   rpMobile: string;
   rpCountry: string;
   rpCountryFromPhone: string;
+  rpCountryFromLanguage: string;
   rpLanguage: string;
   rpAddress: string;
   rpSectionMessages: string;
@@ -539,9 +540,12 @@ export function OpsReservationPanel({
                       detail.countryCode ? (
                         <>
                           {regionName(detail.countryCode, localeTag)}
-                          {/* 채널이 안 준 국가는 전화번호로 추정한 것이다 — 국적과 다를 수 있다. */}
+                          {/* 채널이 안 준 국가는 전화번호나 언어로 추정한 것이다 — 국적과 다를 수 있다. */}
                           {detail.countrySource === "phone" && (
                             <span className="spw-muted"> · {copy.rpCountryFromPhone}</span>
+                          )}
+                          {detail.countrySource === "language" && (
+                            <span className="spw-muted"> · {copy.rpCountryFromLanguage}</span>
                           )}
                         </>
                       ) : (

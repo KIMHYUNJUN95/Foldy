@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countryFromPhone, resolveGuestCountry } from "@/lib/guest-country";
+import { countryFromPhone, guestCountryColumns, guestCountryFromPayload, resolveGuestCountry } from "@/lib/guest-country";
 
 /**
  * 손님 국가 추정.
@@ -74,8 +74,8 @@ describe("resolveGuestCountry", () => {
   });
 
   it("번호로 모르면 나라가 하나로 정해지는 언어만 나라로 읽는다", () => {
-    expect(resolveGuestCountry({ ...none, languageOrCountry: "KO", phones: [] })).toEqual({ code: "KR", source: "channel" });
-    expect(resolveGuestCountry({ ...none, languageOrCountry: "he", phones: ["09012345678"] })).toEqual({ code: "IL", source: "channel" });
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "KO", phones: [] })).toEqual({ code: "KR", source: "language" });
+    expect(resolveGuestCountry({ ...none, languageOrCountry: "he", phones: ["09012345678"] })).toEqual({ code: "IL", source: "language" });
     for (const [lang, code] of [["JA", "JP"], ["VI", "VN"], ["DA", "DK"], ["CS", "CZ"], ["EL", "GR"]]) {
       expect(resolveGuestCountry({ ...none, languageOrCountry: lang, phones: [] })?.code).toBe(code);
     }
@@ -91,5 +91,80 @@ describe("resolveGuestCountry", () => {
   it("ISO 에 없는 country2 는 믿지 않고 번호로 넘어간다", () => {
     expect(resolveGuestCountry({ ...none, isoCode: "XX", phones: ["61412345678"] })).toEqual({ code: "AU", source: "phone" });
     expect(resolveGuestCountry({ ...none, isoCode: "EN", phones: [] })).toBeNull();
+  });
+});
+
+describe("guestCountryFromPayload", () => {
+  it("Airbnb 의 country2 는 지역값이라 버린다 — 홍콩 번호가 이긴다", () => {
+    for (const channel of [{ referer: "Airbnb" }, { channel: "airbnb" }, { apiSource: "Airbnb" }]) {
+      expect(guestCountryFromPayload({ ...channel, country: "TW", country2: "TW", lang: "zh", phone: "+85251234567" })).toEqual({
+        code: "HK",
+        language: "zh",
+        source: "phone",
+      });
+    }
+  });
+
+  it("Airbnb — 번호가 없으면 지역값으로 짐작하지 않는다", () => {
+    expect(guestCountryFromPayload({ referer: "Airbnb", country: "GB", country2: "GB", lang: "en", phone: "" })).toEqual({
+      code: null,
+      language: "en",
+      source: null,
+    });
+    // country 의 DA 는 덴마크어가 아니라 지역값일 때 버려진다.
+    expect(guestCountryFromPayload({ referer: "Airbnb", country: "DA", country2: "DA", lang: "en" }).code).toBeNull();
+    // 이스라엘 지역 + 한국어 → 언어가 근거다.
+    expect(guestCountryFromPayload({ referer: "Airbnb", country: "IL", country2: "IL", lang: "ko" })).toEqual({
+      code: "KR",
+      language: "ko",
+      source: "language",
+    });
+  });
+
+  it("Airbnb — country2 가 비면 country 가 언어 코드다", () => {
+    expect(guestCountryFromPayload({ referer: "Airbnb", country: "JA", lang: "ja" })).toEqual({ code: "JP", language: "ja", source: "language" });
+    expect(guestCountryFromPayload({ referer: "Airbnb", country: "ZH" })).toEqual({ code: null, language: "zh", source: null });
+  });
+
+  it("다른 채널의 country2 는 그대로 먼저다", () => {
+    expect(guestCountryFromPayload({ referer: "Booking.com", country: "TW", country2: "TW", phone: "+85251234567" })).toEqual({
+      code: "TW",
+      language: null,
+      source: "channel",
+    });
+  });
+
+  it("채널을 모르면 country2 를 나라로 믿지 않는다 — Airbnb 지역값일 수 있다", () => {
+    const none = { code: null, language: null, source: null };
+    expect(guestCountryFromPayload({ country: "TW", country2: "TW" })).toEqual(none);
+    expect(guestCountryFromPayload({ referer: " ", channel: "", country: "KR", country2: "KR" })).toEqual(none);
+    // 번호 · 언어는 채널과 상관없이 같은 뜻이라 그대로 쓴다.
+    expect(guestCountryFromPayload({ country: "TW", country2: "TW", phone: "+85251234567" })).toMatchObject({ code: "HK", source: "phone" });
+    expect(guestCountryFromPayload({ country: "KO" })).toMatchObject({ code: "KR", source: "language" });
+  });
+
+  it("다른 채널의 lang 은 숙소 기본값일 수 있어 나라로 바꾸지 않는다", () => {
+    expect(guestCountryFromPayload({ referer: "Booking.com", lang: "ja" })).toEqual({ code: null, language: "ja", source: null });
+  });
+
+  it("빈 원본 · 원본이 아닌 값", () => {
+    for (const value of [null, undefined, {}, [], "x"]) {
+      expect(guestCountryFromPayload(value)).toEqual({ code: null, language: null, source: null });
+    }
+  });
+});
+
+describe("guestCountryColumns", () => {
+  it("모르면 두 칸 모두 null", () => {
+    expect(guestCountryColumns({ phone: "" })).toEqual({ guest_country: null, guest_country_source: null });
+  });
+
+  it("Beds24 에서 확인하지 못한 본문의 나라는 저장하지 않는다", () => {
+    const payload = { country2: "FR", referer: "Booking.com" };
+    expect(guestCountryColumns(payload)).toEqual({ guest_country: "FR", guest_country_source: "channel" });
+    expect(guestCountryColumns({ ...payload, _foldy_unverified_at: "2026-12-17T00:00:00Z" })).toEqual({
+      guest_country: null,
+      guest_country_source: null,
+    });
   });
 });

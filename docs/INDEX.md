@@ -104,6 +104,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Integrations Provider Scopes](./product/56a-integrations-provider-scopes.md) | 조사(2026-12-08) · 구현 전 | 56 부록 — 서비스별 읽기 · 쓰기 · 지우기 · 받기 권한 표 · 인증 · 제한 · 「최대 범위」 스코프(Beds24 · PriceLabs · Slack · Telegram · LINE WORKS · Teams · LINE · WhatsApp · 카카오 · Google Calendar · freee · RemoteLOCK · 원격 MCP) |
 | [Activity Log](./product/57-activity-log.md) | 구현(1~3단계 — 바닥 · 화면 · 기능별 기록, 운영 반영 2026-12-07) | 「로그」 — 직원 · 시스템 행동 기록 한 곳, `activity_log.view` + 민감 줄은 기능 권한, IP · 기기 대표 · 개발자만, 보관 7/2/1년 · 고칠 수 없음, 1분 묶기, Excel + PDF |
 | [Service Pause](./product/58-service-pause.md) | 구현(2026-12-14 · 커밋 전) | 서비스 점검 모드 — Foldy 전체 접속 막기 · 열린 화면 실시간 덮개 · 안내 문구(ko · ja · en · 추천 문구) · 운영자 통과 · 웹훅/크론 계속, `/ops/service-pause` |
+| [Guest Country](./product/59-guest-country.md) | 구현(1차 · 커밋 전 · 운영 적용 전) | 「손님 나라」 — 나라별 예약 · 박수 · 건물별 분포, 판정 근거(채널 · 번호 · 언어 추정) 저장 · 모름 항상 표시, 어드민, PC + 모바일, Excel + PDF |
 
 ## Design Docs
 

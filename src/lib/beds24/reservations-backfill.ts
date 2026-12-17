@@ -16,6 +16,7 @@ import {
 } from "@/lib/beds24/reservation-status";
 import { extractBeds24BookingCandidates } from "@/lib/beds24/booking-payload";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
+import { guestCountryColumns } from "@/lib/guest-country";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
 import { beds24DeadlinePassed, beds24DeadlineSignal } from "@/lib/beds24/sync-targets";
@@ -1005,6 +1006,8 @@ export async function backfillBeds24Reservations(
         check_out_date: booking.checkOutDate,
         status: booking.status,
         raw_payload: booking.rawPayload,
+        // 묶음 저장은 줄마다 칸이 같아야 한다 — 모르면 null 로 보내고, 아는 나라는 DB 트리거가 지킨다.
+        ...guestCountryColumns(booking.rawPayload),
       },
     });
   }

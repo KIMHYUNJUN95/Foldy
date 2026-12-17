@@ -97,7 +97,7 @@ describe("buildOpsReservationDetail", () => {
   });
 
   it("채널이 준 국가가 있으면 그걸 쓴다", () => {
-    const detail = buildOpsReservationDetail(row({ country2: "CA", phone: "61412345678" }));
+    const detail = buildOpsReservationDetail(row({ referer: "Booking.com", country2: "CA", phone: "61412345678" }));
     expect(detail.countryCode).toBe("CA");
     expect(detail.countrySource).toBe("channel");
   });
@@ -119,7 +119,7 @@ describe("buildOpsReservationDetail", () => {
   });
 
   it("country2 의 UK 는 영국(GB), country 칸의 UK 는 우크라이나어라 나라 모름", () => {
-    const iso = buildOpsReservationDetail(row({ country2: "UK", phone: "", mobile: "" }));
+    const iso = buildOpsReservationDetail(row({ referer: "Booking.com", country2: "UK", phone: "", mobile: "" }));
     expect(iso.countryCode).toBe("GB");
     const lang = buildOpsReservationDetail(row({ country: "UK", phone: "", mobile: "" }));
     expect(lang.countryCode).toBeNull();
@@ -178,12 +178,12 @@ describe("hasGuestContactDetails", () => {
 
 describe("guestCountryOfPayload — 손님 메시지 대화 머리도 같은 판정", () => {
   it("country2 는 믿고, country 는 언어 코드로 본다", () => {
-    expect(guestCountryOfPayload({ country2: "AR", phone: "+971501234567" })).toEqual({ code: "AR", source: "channel" });
+    expect(guestCountryOfPayload({ referer: "Booking.com", country2: "AR", phone: "+971501234567" })).toEqual({ code: "AR", source: "channel" });
     expect(guestCountryOfPayload({ country: "AR", phone: "971501234567" })).toEqual({ code: "AE", source: "phone" });
-    expect(guestCountryOfPayload({ country: "KO" })).toEqual({ code: "KR", source: "channel" });
+    expect(guestCountryOfPayload({ country: "KO" })).toEqual({ code: "KR", source: "language" });
     expect(guestCountryOfPayload({ country: "ZH", phone: "+886912345678" })).toEqual({ code: "TW", source: "phone" });
     expect(guestCountryOfPayload({ country: "PT", phone: "+5511987654321" })).toEqual({ code: "BR", source: "phone" });
-    expect(guestCountryOfPayload({ country2: "UK" })).toEqual({ code: "GB", source: "channel" });
+    expect(guestCountryOfPayload({ referer: "Booking.com", country2: "UK" })).toEqual({ code: "GB", source: "channel" });
     expect(guestCountryOfPayload({ country: "UK" })).toBeNull();
     expect(guestCountryOfPayload({ country: "SW" })).toBeNull();
     expect(guestCountryOfPayload({ country: "ZH", mobile: "+44 7400 123456" })).toEqual({ code: "GB", source: "phone" });

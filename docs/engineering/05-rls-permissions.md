@@ -351,7 +351,7 @@ Read:
 - **칸 단위 (2026-11-20, `202611200003` — 운영 적용 완료 2026-11-20).** `authenticated` 는 표 전체가 아니라 아래 13칸만 읽는다:
   `id · organization_id · source · source_reservation_id · original_reservation_id · property_name · room_label · guest_name ·
   check_in_date · check_out_date · status · created_at · updated_at`. **`raw_payload`(Beds24 원본 — 손님 연락처 · 금액 · 메모)와
-  `last_known_amount` 는 service_role 만** 읽는다. 예전엔 알바를 포함한 조직 구성원 누구나 브라우저에서 원본을 통째로 꺼낼 수 있었다.
+  `last_known_amount` 는 service_role 만** 읽는다. 손님 나라 두 칸(`guest_country` · `guest_country_source`, `202701160101` — 운영 적용 전)도 서버 전용이다. 예전엔 알바를 포함한 조직 구성원 누구나 브라우저에서 원본을 통째로 꺼낼 수 있었다.
   - `raw_payload` 를 고르거나(`raw_payload->키`) 거르는(`excludePendingInquiries`) 조회는 모두 **서버 키 + `organization_id` 조건**
     으로 읽는다: `src/lib/ops-calendar.ts`(캘린더 · 가격 전환 · 최근 예약) · `ops-sales-summary-server.ts` · `src/app/mobile/calendar/page.tsx`
     · `admin-building-map.ts` · `admin-calendar-dashboard.ts` · `cleaning-targets.ts`(클라이언트를 안 넘기면 서버 키) · `home.ts`.

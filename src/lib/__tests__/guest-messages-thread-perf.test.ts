@@ -5,6 +5,7 @@ vi.mock("@/lib/buildings/catalog", async () => (await import("./fixtures/buildin
 
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 import { loadInboxThread } from "@/lib/guest-messages/inbox-server";
+import { guestCountryOfPayload } from "@/lib/ops-reservation-detail";
 
 /**
  * 대화 하나 열기(`loadInboxThread`) 성능 — 2026-11-19. 읽기 단계 수 · 동시 실행 · 고른 칸 · 발송 줄 상한을 가짜 DB 로 잰다.
@@ -94,6 +95,7 @@ function fullTables(): Record<string, Row[]> {
           numInfant: 0,
           apiReference: "HM-123",
           email: " guest@example.com ",
+          referer: "Direct",
           country2: "TW",
           phone: "+81 90-1234-5678",
           infoItems: Array.from({ length: 50 }, (_, i) => ({ code: `X${i}`, text: "noise".repeat(20) })),
@@ -258,6 +260,26 @@ describe("대화 열기 — 결과는 바꾸기 전과 같다", () => {
     expect(thread?.reservation?.guestCountry).toEqual({ code: "TW", source: "channel" });
     expect(JSON.stringify(thread)).not.toContain("1234-5678");
     expect(thread?.messages.map((m) => m.authorName)).toEqual([null, "Kim", null, null, null, null]);
+  });
+
+  // 골라 받는 키가 빠지면 Airbnb 인 줄 몰라 지역값(country2)을 나라로 믿는다 — 예약 상세(원본 전체)와 답이 달라진다.
+  it.each([
+    ["홍콩 번호 + 대만 지역값", { country: "TW", country2: "TW", lang: "zh", phone: "+85251234567" }, { code: "HK", source: "phone" }],
+    ["번호 없는 영국 지역값 · 영어 → 모름", { country: "GB", country2: "GB", lang: "en", phone: "" }, null],
+    ["이스라엘 지역값 · 한국어 → 언어로 추정", { country: "IL", country2: "IL", lang: "ko" }, { code: "KR", source: "language" }],
+  ])("손님 나라는 예약 상세와 같다 — Airbnb %s", async (_name, extra, want) => {
+    for (const channel of [{ referer: "Airbnb" }, { channel: "airbnb" }, { apiSource: "Airbnb" }, { source: "Airbnb" }]) {
+      const tables = fullTables();
+      const raw = { numAdult: 2, email: "guest@example.com", address: "Private Street 1", ...channel, ...extra };
+      tables.reservations[0].raw_payload = raw;
+      tables.guest_conversations = [conversation({ channel: "airbnb" })];
+      const thread = await loadInboxThread(instrument(tables).client, ORG, CONV, OPTIONS);
+      expect(thread?.reservation?.guestCountry ?? null).toEqual(want);
+      expect(thread?.reservation?.guestCountry ?? null).toEqual(guestCountryOfPayload(raw));
+      // 판정에 쓰는 키는 서버에서 끝난다 — 번호 · 이메일 · 주소 · 원본은 화면으로 나가지 않는다.
+      const sent = JSON.stringify(thread);
+      for (const leak of ["5251234567", "guest@example.com", "Private Street", "country2", "raw_payload", "rp_"]) expect(sent).not.toContain(leak);
+    }
   });
 
   it("예약 없는 대화 · 메시지 0개", async () => {

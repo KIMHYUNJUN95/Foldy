@@ -443,6 +443,7 @@ export function MobileOpsReservationSheet({
                       <>
                         {countryText}
                         {detail.countrySource === "phone" && <small> · {copy.rpCountryFromPhone}</small>}
+                        {detail.countrySource === "language" && <small> · {copy.rpCountryFromLanguage}</small>}
                       </>
                     ) : null,
                   )}

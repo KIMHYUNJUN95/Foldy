@@ -36,6 +36,7 @@ import { loadBuildingGuestInfos, type BuildingGuestInfo } from "@/lib/guest-mess
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { GUEST_COUNTRY_PAYLOAD_KEYS } from "@/lib/guest-country";
 import { getReservationGuests } from "@/lib/reservation-guests";
 import { guestCountryOfPayload } from "@/lib/ops-reservation-detail";
 import { GUEST_PAYLOAD_KEYS, slimPayloadOf, slimPayloadSelect } from "@/lib/reservation-payload-slim";
@@ -761,17 +762,14 @@ async function loadTranslations(
  * 대화 하나에 읽는 예약 원본 키 — 인원(`getReservationGuests`) · 채널 예약 번호 · 손님 이메일(아래 `readString`).
  * 원본을 통째로 받지 않고 JSON 경로로 이 키만 받는다(2026-11-19 성능). **읽는 키가 늘면 여기에도 넣는다** — 빠진 키는 조용히 「값 없음」.
  */
-// 나라 · 전화는 손님 현지 시각(나라 추정)에만 쓰고 화면으로는 나라 코드만 나간다.
+// 나라 판정 키(채널 · 나라 · 언어 · 전화)는 손님 현지 시각에만 쓰고 화면으로는 나라 코드만 나간다.
 const THREAD_PAYLOAD_KEYS: readonly string[] = [
   ...GUEST_PAYLOAD_KEYS,
   "apiReference",
   "api_reference",
   "email",
   "guestEmail",
-  "country2",
-  "country",
-  "phone",
-  "mobile",
+  ...GUEST_COUNTRY_PAYLOAD_KEYS,
 ];
 const THREAD_RESERVATION_SELECT = slimPayloadSelect(THREAD_PAYLOAD_KEYS);
 

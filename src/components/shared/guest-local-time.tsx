@@ -75,6 +75,7 @@ export function GuestLocalTime({
   const notes = [
     plan.kind === "single" && plan.basisCity ? copy.cityBasis.replace("{city}", copy.cities[plan.basisCity]) : null,
     showSource && country.source === "phone" ? copy.fromPhone : null,
+    showSource && country.source === "language" ? copy.fromLanguage : null,
   ].filter((note): note is string => !!note);
   const parts = reading ? readingParts(reading, copy) : null;
   const text = parts ? parts.join(" · ") : null;

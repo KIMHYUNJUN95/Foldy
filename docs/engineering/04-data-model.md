@@ -560,6 +560,8 @@ status reservation_status not null
 raw_payload jsonb                  -- original Beds24 webhook payload for recovery/debugging
                                    -- raw_payload.status keeps the Beds24 status. inquiry/request (3/5) are stored as status='confirmed'
                                    -- and excluded from operational reads by excludePendingInquiries() (2026-11-19, src/lib/beds24/reservation-status.ts)
+guest_country text                 -- ISO 3166-1 alpha-2, upper-case. null = unknown (2026-12-17, 202701160101)
+guest_country_source text          -- 'passport' > 'channel' > 'phone' > 'language' (guess). both null or both set
 created_at timestamptz not null
 updated_at timestamptz not null
 unique (organization_id, source, source_reservation_id)
@@ -570,6 +572,14 @@ unique (organization_id, source, source_reservation_id)
 `last_known_amount` 는 **서버 전용**(service_role)이다. `raw_payload` 를 고르거나 `excludePendingInquiries()` 로 거르는 조회는 서버 키 +
 `organization_id` 조건으로 읽는다. **새 칸을 더하면** 사용자 클라이언트가 읽어야 할 때 `grant select (새칸) on public.reservations to authenticated;`
 를 같은 마이그레이션에 넣는다(안 주면 그 칸을 고르는 사용자 조회가 permission denied). 칸 목록 · 경로: `docs/engineering/05-rls-permissions.md` → reservations.
+
+**손님 나라 (2026-12-17, `202701160101` — 운영 적용 전).** 판정은 `src/lib/guest-country.ts` 의 `guestCountryColumns(raw_payload)` 하나가 하고, 예약을
+저장하는 두 길(웹훅 · 정합/백필)이 같이 쓴다. `BEFORE INSERT/UPDATE` 트리거 `reservations_zz_guest_country` 가 지킨다 — 약한 근거 · 빈 값은 저장된 나라를
+못 바꾸고, 같은 근거의 새 값은 바꾼다. 방을 옮겨 줄이 새로 생기면 같은 Beds24 예약의 옛 줄에서 더 센 나라를 이어받는다. 같은 줄에 다른 Beds24 예약이
+덮여 쓰이면 옛 나라를 버린다(나라 칸을 쓴 수정인지는 `reservations_zy_guest_country_named` 가 표시). 두 칸만 바뀌면 `updated_at` 은 그대로다.
+CHECK 제약 셋: `reservations_guest_country_iso2`(대문자 두 글자) · `reservations_guest_country_source_known`(`passport` · `channel` · `phone` · `language` 만) ·
+`reservations_guest_country_pair`(두 칸은 함께 비거나 함께 찬다).
+`authenticated` 에는 주지 않은 **서버 전용** 칸이다. 과거 채우기: `scripts/dev/guest-country-backfill.ts`. 규칙: `docs/product/59-guest-country.md` §3.
 같은 방식의 칸 권한: `job_applications`(2026-12-03 `202612030101` — `authenticated` 는 실시간 신호 칸 `id · organization_id · status · updated_at` 만,
 아래 「2026-12-03 채용 점검 수정」).
 

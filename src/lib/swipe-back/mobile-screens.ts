@@ -54,6 +54,7 @@ export const MOBILE_SCREENS: readonly string[] = [
   "/mobile/notifications",
   "/mobile/ops/automation",
   "/mobile/ops/calendar",
+  "/mobile/ops/countries",
   "/mobile/ops/occupancy",
   "/mobile/ops/revenue",
   "/mobile/ops/room-links",

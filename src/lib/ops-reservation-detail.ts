@@ -1,4 +1,4 @@
-import { resolveGuestCountry, type GuestCountry, type GuestCountrySource } from "@/lib/guest-country";
+import { guestCountryFromPayload, type GuestCountry, type GuestCountrySource } from "@/lib/guest-country";
 
 /**
  * 판매 캘린더 — 예약 상세 패널이 보여줄 값. **순수하다**(DB·네트워크를 모른다).
@@ -37,7 +37,7 @@ export type OpsReservationDetail = {
   mobile: string | null;
   /**
    * ISO 3166-1 alpha-2 대문자. 이름은 화면이 로캘로 바꾼다.
-   * 채널이 안 줬으면 **전화번호로 추정**한 값이다 — `countrySource` 로 가른다(`guest-country.ts`).
+   * 채널이 안 줬으면 **전화번호**로, 번호도 없으면 **언어**로 추정한 값이다 — `countrySource` 로 가른다(`guest-country.ts`).
    */
   countryCode: string | null;
   countrySource: GuestCountrySource | null;
@@ -125,16 +125,12 @@ function identifier(record: Record<string, unknown>, key: string): string | null
 }
 
 /**
- * 예약 원본(`raw_payload` 또는 같은 키의 작은 원본) → 손님 나라. 규칙은 `resolveGuestCountry` —
- * `country2` 는 ISO 코드로 믿고, `country` 는 언어 코드로 본다. 예약 상세와 손님 메시지 대화 머리가 같이 쓴다.
+ * 예약 원본(`raw_payload` 또는 같은 키의 작은 원본) → 손님 나라. 규칙은 `guestCountryFromPayload`
+ * (Airbnb 의 `country2` 는 지역값이라 버린다 — 작은 원본에도 `referer` · `lang` 이 있어야 알아본다). 예약 상세와 손님 메시지 대화 머리가 같이 쓴다.
  */
 export function guestCountryOfPayload(payload: unknown): GuestCountry | null {
-  const raw = asRecord(payload);
-  return resolveGuestCountry({
-    isoCode: text(raw, "country2"),
-    languageOrCountry: text(raw, "country"),
-    phones: [text(raw, "phone"), text(raw, "mobile")],
-  });
+  const { code, source } = guestCountryFromPayload(payload);
+  return code && source ? { code, source } : null;
 }
 
 export function buildOpsReservationDetail(row: ReservationDetailRow): OpsReservationDetail {

@@ -9438,6 +9438,8 @@ export type Database = {
           check_in_date: string
           check_out_date: string
           created_at: string
+          guest_country: string | null
+          guest_country_source: "passport" | "channel" | "phone" | "language" | null
           guest_name: string
           id: string
           last_known_amount: number | null
@@ -9455,6 +9457,8 @@ export type Database = {
           check_in_date: string
           check_out_date: string
           created_at?: string
+          guest_country?: string | null
+          guest_country_source?: "passport" | "channel" | "phone" | "language" | null
           guest_name: string
           id?: string
           last_known_amount?: number | null
@@ -9472,6 +9476,8 @@ export type Database = {
           check_in_date?: string
           check_out_date?: string
           created_at?: string
+          guest_country?: string | null
+          guest_country_source?: "passport" | "channel" | "phone" | "language" | null
           guest_name?: string
           id?: string
           last_known_amount?: number | null

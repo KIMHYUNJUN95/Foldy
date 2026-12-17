@@ -1,5 +1,6 @@
 import { parsePhoneNumberFromString, type MetadataJson } from "libphonenumber-js/core";
 import metadataModule from "libphonenumber-js/metadata.min";
+import { isUnverifiedMarker, UNVERIFIED_MARKER_KEY } from "@/lib/beds24/unverified-marker";
 
 /**
  * 메타데이터를 **직접 넘긴다.** 기본 진입점은 내부에서 JSON 을 `require` 하는데, tsx(우리
@@ -13,7 +14,8 @@ const METADATA = ((metadataModule as unknown as { default?: MetadataJson }).defa
 /**
  * 손님 국가 — 채널이 준 값이 없으면 **전화번호의 국가번호로 추정**한다.
  *
- * 도메인 계약: `docs/product/33-calendar-write-features.md` → 「예약 상세」 · 국가 추정
+ * 도메인 계약: `docs/product/59-guest-country.md` §3(판정 순서 · 저장) ·
+ *              `docs/product/33-calendar-write-features.md` → 「예약 상세」 · 국가 추정
  *              `docs/product/34-metrics-and-automation.md` → 국가별 지표
  *
  * ## 왜 필요한가 (2026-09-28 실측)
@@ -31,6 +33,12 @@ const METADATA = ((metadataModule as unknown as { default?: MetadataJson }).defa
  * 있으면 **그걸 먼저** 쓰고, 번호로 채운 것은 `source: "phone"` 으로 가른다. 화면은 「전화번호로
  * 추정」이라고 적고, 지표는 둘을 나눠 셀 수 있다.
  *
+ * ## Airbnb 의 `country2` 는 믿지 않는다 (2026-12-17 실측)
+ *
+ * Airbnb 예약의 `country2` 는 손님 앱 언어의 지역값으로 보인다 — 번호의 나라와 약 25% 어긋났다(Booking.com 은 약 2%).
+ * `country2` 가 있으면 `country` 에도 같은 지역값이 들어 있어 둘 다 버리고 전화번호 → 언어(`lang`) 순으로 본다.
+ * 다른 채널은 그대로 `country2` 가 먼저다.
+ *
  * ## `+1` 은 번호 앞자리만으로 못 가른다
  *
  * 미국·캐나다·카리브해가 `+1` 을 같이 쓴다 — 지역번호까지 봐야 한다. 그 표를 직접 들고 있지
@@ -43,7 +51,13 @@ const METADATA = ((metadataModule as unknown as { default?: MetadataJson }).defa
  *   맞춘 엉뚱한 나라가 붙는다.
  */
 
-export type GuestCountrySource = "channel" | "phone";
+/**
+ * 나라를 정한 근거 — **약한 것부터**. DB 트리거(`reservations_keep_guest_country`)와 같은 순서여야 한다.
+ * `language` 는 추정이라 화면이 사실처럼 보이면 안 된다. `passport` 는 셀프 체크인 운영 뒤 저장에만 쓴다(원본에서는 안 나온다).
+ */
+export const GUEST_COUNTRY_SOURCES = ["language", "phone", "channel", "passport"] as const;
+
+export type GuestCountrySource = (typeof GUEST_COUNTRY_SOURCES)[number];
 
 export type GuestCountry = {
   /** ISO 3166-1 alpha-2 대문자. */
@@ -120,9 +134,9 @@ export function countryFromLanguage(raw: string | null | undefined): string | nu
 /**
  * 손님 국가를 정한다.
  *
- * 1. `isoCode`(Beds24 `country2`)가 나라 코드면 그대로 — `channel`.
+ * 1. `isoCode`(Beds24 `country2`)가 나라 코드면 그대로 — `channel`. Airbnb · 채널을 모르는 원본의 값은 부르는 쪽(`guestCountryFromPayload`)이 뺀다.
  * 2. 아니면 전화번호(전화 → 휴대폰 순, 처음으로 나라가 나오는 것) — `phone`.
- * 3. 번호로도 모르면 `languageOrCountry`(Beds24 `country`, 대개 언어 코드)를 위 표로 — `channel`.
+ * 3. 번호로도 모르면 `languageOrCountry`(Beds24 `country`, 대개 언어 코드)를 위 표로 — `language`(추정).
  * 4. 그 밖에는 모른다.
  */
 export function resolveGuestCountry(args: {
@@ -139,5 +153,83 @@ export function resolveGuestCountry(args: {
   }
 
   const fromLanguage = countryFromLanguage(args.languageOrCountry);
-  return fromLanguage ? { code: fromLanguage, source: "channel" } : null;
+  return fromLanguage ? { code: fromLanguage, source: "language" } : null;
+}
+
+type PayloadRecord = Record<string, unknown>;
+
+function payloadText(record: PayloadRecord, key: string): string | null {
+  const value = record[key];
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+const CHANNEL_KEYS = ["referer", "channel", "apiSource", "source"] as const;
+
+/** 판정에 쓰는 원본 칸 전부 — 원본을 통째로 받지 않는 곳은 이 칸을 **모두** 골라 받아야 같은 답이 나온다. */
+export const GUEST_COUNTRY_PAYLOAD_KEYS = [...CHANNEL_KEYS, "country2", "country", "lang", "phone", "mobile"] as const;
+
+/** 예약 원본의 채널. 원본에 따라 채널 이름이 들어 있는 칸이 다르다. 네 칸이 모두 비면 `unknown`. */
+function payloadChannel(record: PayloadRecord): "airbnb" | "other" | "unknown" {
+  const names = CHANNEL_KEYS.flatMap((key) => payloadText(record, key) ?? []);
+  if (names.length === 0) return "unknown";
+  return names.some((name) => /airbnb/i.test(name)) ? "airbnb" : "other";
+}
+
+/** `ko` · `KO` · `zh-TW` → `ko` · `ko` · `zh`. 언어 코드 모양이 아니면 `null`. */
+function languageSubtag(raw: string | null): string | null {
+  const value = (raw ?? "").toLowerCase().split(/[-_]/)[0];
+  return /^[a-z]{2,3}$/.test(value) ? value : null;
+}
+
+export type PayloadGuestCountry = {
+  code: string | null;
+  source: GuestCountrySource | null;
+  /** 손님 언어(소문자 두세 글자). 나라를 모를 때 「영어 사용 · 나라 모름」으로 나눠 보는 데 쓴다. */
+  language: string | null;
+};
+
+/**
+ * Beds24 예약 원본 → 손님 나라 · 근거 · 언어. **원본을 읽는 곳은 모두 이 함수를 쓴다**(저장 길 둘 · 과거 채우기 ·
+ * 예약 상세 · 손님 메시지 · 현지 시간) — 화면마다 다른 나라가 나오지 않게.
+ */
+export function guestCountryFromPayload(payload: unknown): PayloadGuestCountry {
+  const raw = (payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {}) as PayloadRecord;
+  const region = payloadText(raw, "country2");
+  const countryField = payloadText(raw, "country");
+  const lang = payloadText(raw, "lang");
+  const channel = payloadChannel(raw);
+
+  // 채널을 모르면 `country2` 가 Airbnb 지역값일 수 있다 — 안 지워지는 강한 값(`channel`)으로 남기지 않는다.
+  const isoCode = channel === "other" ? region : null;
+  // `country` 는 `country2` 가 비었을 때만 언어 코드다. Airbnb 는 지역값이 있으면 `lang` 만 믿는다.
+  // 다른 채널의 `lang` 은 숙소 기본값일 수 있어 나라로 바꾸지 않는다.
+  const languageHint = channel === "airbnb" ? (region ? lang : (countryField ?? lang)) : region ? null : countryField;
+
+  const country = resolveGuestCountry({
+    isoCode,
+    languageOrCountry: languageHint,
+    phones: [payloadText(raw, "phone"), payloadText(raw, "mobile")],
+  });
+  return {
+    code: country?.code ?? null,
+    language: languageSubtag(lang) ?? (region ? null : languageSubtag(twoLetters(countryField))),
+    source: country?.source ?? null,
+  };
+}
+
+/**
+ * `reservations` 에 저장할 두 칸. 나라를 모르면 둘 다 `null` — DB 트리거가 이미 아는 나라를 지우지 않는다.
+ *
+ * Beds24 에서 확인하지 못한 본문(`_foldy_unverified_at`)으로는 나라를 남기지 않는다. 강한 값은 나중에 안 지워지므로
+ * 지어낸 배달의 값이 박히면 안 된다 — 확인된 읽기가 곧 채운다.
+ */
+export function guestCountryColumns(payload: unknown): {
+  guest_country: string | null;
+  guest_country_source: GuestCountrySource | null;
+} {
+  const unverified =
+    !!payload && typeof payload === "object" && isUnverifiedMarker((payload as PayloadRecord)[UNVERIFIED_MARKER_KEY]);
+  const { code, source } = unverified ? { code: null, source: null } : guestCountryFromPayload(payload);
+  return { guest_country: code, guest_country_source: source };
 }

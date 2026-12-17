@@ -1,0 +1,5 @@
+/* 모바일 손님 나라 — 화면 뼈대(부품 모양은 `components/ops/countries.css`). */
+.moc-c { padding-bottom: 24px; animation: moc-c-fade 280ms cubic-bezier(.23, 1, .32, 1) both; transition: opacity 180ms ease; }
+.moc-c.is-pending { opacity: .55; }
+@keyframes moc-c-fade { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .moc-c { animation: none; } }

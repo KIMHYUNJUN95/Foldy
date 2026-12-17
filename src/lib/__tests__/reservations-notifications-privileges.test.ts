@@ -43,7 +43,7 @@ function reservationRowColumns(): string[] {
   return out;
 }
 
-const SERVER_ONLY_COLUMNS = ["raw_payload", "last_known_amount"];
+const SERVER_ONLY_COLUMNS = ["raw_payload", "last_known_amount", "guest_country", "guest_country_source"];
 
 describe("202611200003 마이그레이션 내용", () => {
   it("reservations: anon · authenticated 표 권한을 모두 거두고, 원본 두 칸을 뺀 나머지 칸만 다시 준다", () => {

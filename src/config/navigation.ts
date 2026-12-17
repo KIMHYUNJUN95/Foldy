@@ -10,6 +10,7 @@ import {
   CalendarCog,
   CalendarDays,
   ChartPie,
+  Globe,
   CircleDollarSign,
   ClipboardCheck,
   Clock,
@@ -145,6 +146,16 @@ const mobileNavOpsRevenue = {
   label: localizedNavigationLabels.mobile.opsRevenue,
   href: "/mobile/ops/revenue",
   icon: TrendingUp,
+  capability: "ops_admin.access",
+} as const satisfies NavigationItem;
+
+// 손님 나라(운영 관리자) — 데스크톱 `/admin/ops/countries` 의 모바일판(2026-12-17, 문서 59). 권한은 가동률 · 매출과 같다.
+const mobileNavOpsCountries = {
+  id: "ops-countries",
+  label: localizedNavigationLabels.mobile.opsCountries,
+  shortLabel: localizedNavigationLabels.mobile.opsCountriesShort,
+  href: "/mobile/ops/countries",
+  icon: Globe,
   capability: "ops_admin.access",
 } as const satisfies NavigationItem;
 
@@ -370,6 +381,7 @@ export const mobileSidebarNavigation = [
 export const mobileOpsAdminNavigation = [
   mobileNavOpsOccupancy,
   mobileNavOpsRevenue,
+  mobileNavOpsCountries,
   mobileNavOpsAutomation,
   mobileNavOpsCalendar,
   mobileNavRoomLinks,
@@ -411,6 +423,7 @@ const MOBILE_ADMIN_WEB_ONLY_IDS: ReadonlySet<string> = new Set([
   "ops-calendar",
   "ops-occupancy",
   "ops-revenue",
+  "ops-countries",
   "ops-automation",
   "integrations",
 ]);
@@ -845,6 +858,13 @@ export const adminNavigation = [
     icon: CircleDollarSign,
   },
   {
+    id: "ops-countries",
+    capability: "ops_admin.access",
+    label: localizedNavigationLabels.admin.opsCountries,
+    href: "/admin/ops/countries",
+    icon: Globe,
+  },
+  {
     id: "ops-ledger",
     capability: "ops_admin.access",
     label: localizedNavigationLabels.admin.opsLedger,
@@ -872,6 +892,7 @@ export const adminNavGroupOf: Record<string, AdminNavGroupKey> = {
   "ops-calendar": "ops",
   "ops-occupancy": "ops",
   "ops-revenue": "ops",
+  "ops-countries": "ops",
   "ops-ledger": "ops",
   "ops-automation": "ops",
   // 맨 위 — 제목 없이 혼자 서는 줄(넘긴 일)

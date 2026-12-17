@@ -63,6 +63,7 @@ export const OPS_ADMIN_SCREENS = [
   "calendar",
   "occupancy",
   "revenue",
+  "countries",
   "ledger",
   "automation",
 ] as const;

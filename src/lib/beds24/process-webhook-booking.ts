@@ -36,6 +36,7 @@ import { scheduleCleaningRoomCancelled } from "@/lib/notifications/sources/clean
 import { scheduleReservationCheckedOut } from "@/lib/notifications/sources/checkout";
 import { extractBeds24RoomSyncFields, syncBeds24PropertyAndRoom } from "@/lib/beds24/room-sync";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
+import { guestCountryColumns } from "@/lib/guest-country";
 import type { Database } from "@/types/database";
 import { signalBeds24Change } from "@/lib/beds24/live-signal";
 import { reservationFieldChanges, type ActivityChange } from "@/lib/activity-log-model";
@@ -447,6 +448,8 @@ async function upsertReservationByBookingIdentity(params: {
     check_out_date: params.checkOutDate,
     status: params.status,
     raw_payload: params.rawPayload,
+    // 약한 근거 · 빈 값은 DB 트리거가 막는다. 방을 옮겨 줄이 새로 생기면 옛 줄의 나라도 트리거가 이어준다.
+    ...guestCountryColumns(params.rawPayload),
   };
 
   if (existing?.id) {

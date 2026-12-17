@@ -1,5 +1,6 @@
 "use client";
 
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { type CSSProperties, useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import {
@@ -257,11 +258,8 @@ export function MobileAutomationAssign({
       {view ? <div className="maf-ro">{a.viewOnly}</div> : null}
 
       {rooms === null ? (
-        <div className="maf-loading" aria-busy="true">
-          <span className="maf-muted">{copy.preview.loading}</span>
-          <i className="maf-skel" />
-          <i className="maf-skel" />
-          <i className="maf-skel" />
+        <div className="maf-loading">
+          <FoldyLoader />
         </div>
       ) : rooms.length === 0 ? (
         <>

@@ -8,11 +8,11 @@ import {
   ChevronRight,
   DoorOpen,
   Link2,
-  Loader2,
   Search,
   UserRound,
   X,
 } from "lucide-react";
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import type { Dictionary } from "@/lib/i18n";
 import { localizePropertyName } from "@/lib/room-label-normalization";
 import { BottomSheet, useBottomSheetClose, useBottomSheetDragHandle } from "@/components/shell/bottom-sheet";
@@ -415,6 +415,14 @@ export function ContextPickerSheet({ onClose, ...props }: ContextPickerProps) {
   );
 }
 
+function PickerLoading() {
+  return (
+    <div className="[&>.fldr]:min-h-[100px]!">
+      <FoldyLoader />
+    </div>
+  );
+}
+
 function ContextPickerBody({
   buildingLabels,
   copy,
@@ -743,9 +751,7 @@ function ContextPickerBody({
                 /* ── 검색 결과 모드 ── */
                 <>
                   {resSearchLoading ? (
-                    <div className="flex items-center justify-center py-10">
-                      <Loader2 className="size-5 animate-spin text-muted-foreground/40" aria-hidden="true" />
-                    </div>
+                    <PickerLoading />
                   ) : resSearchResults.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {resSearchResults.map((r) => (
@@ -791,9 +797,7 @@ function ContextPickerBody({
                 /* ── 건물 목록 모드 ── */
                 <>
                   {buildingsLoading ? (
-                    <div className="flex items-center justify-center py-10">
-                      <Loader2 className="size-5 animate-spin text-muted-foreground/40" aria-hidden="true" />
-                    </div>
+                    <PickerLoading />
                   ) : buildings.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {buildings.map((b) => (
@@ -832,9 +836,7 @@ function ContextPickerBody({
                 {copy.contextPickerRoom}
               </p>
               {roomsLoading ? (
-                <div className="mb-[6px] flex items-center justify-center py-8">
-                  <Loader2 className="size-5 animate-spin text-muted-foreground/40" aria-hidden="true" />
-                </div>
+                <PickerLoading />
               ) : buildingRooms.length > 0 ? (
                 <div className="mb-[6px] grid grid-cols-4 gap-2">
                   {buildingRooms.map((r) => (
@@ -873,9 +875,7 @@ function ContextPickerBody({
 
                   {/* 로딩 */}
                   {resLoading ? (
-                    <div className="flex items-center justify-center py-8">
-                      <Loader2 className="size-5 animate-spin text-muted-foreground/40" aria-hidden="true" />
-                    </div>
+                    <PickerLoading />
                   ) : roomReservations.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {roomReservations.map((res, idx) => (

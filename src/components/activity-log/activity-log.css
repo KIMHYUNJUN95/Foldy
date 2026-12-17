@@ -352,11 +352,9 @@
 .alg-rv__sm, .alg-rv__nights { color: var(--alg-muted); }
 .alg-rv dd { font-variant-numeric: tabular-nums; }
 .alg-rv__missing { margin: 0; padding: 0 0 10px; color: var(--alg-muted); }
-.alg-rv__skel { display: grid; gap: 8px; padding-bottom: 10px; }
-.alg-rv__skel span { display: block; height: 12px; border-radius: 6px; background: #eceaf2; }
-.alg-rv__skel span:nth-child(1) { width: 34%; }
-.alg-rv__skel span:nth-child(2) { width: 58%; height: 16px; }
-.alg-rv__skel span:nth-child(3) { width: 80%; }
+.alg-rv > .fldr { min-height: 100px; }
+/* 관리자 본문 전체 로더의 절대 위치를 상세 카드 안에서는 해제한다. */
+.adm .content .alg-rv > .fldr:not(.fldr--fill) { position: static; inset: auto; min-height: 100px; }
 .alg-d__num { font-variant-numeric: tabular-nums; }
 
 /* 자세히 — 묶인 기록. */

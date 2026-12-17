@@ -1697,8 +1697,6 @@ textarea.gm-cand-notch__input { resize: vertical; min-height: 160px; }
 .gm-cand-state__actions > * { min-height: 44px; text-decoration: none; }
 .gm-cand-spin { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid #eee8fc; border-top-color: var(--gm-primary); animation: gm-cand-spin 0.7s linear infinite; }
 @keyframes gm-cand-spin { to { transform: rotate(360deg); } }
-.gm-cand-skel { display: flex; flex-direction: column; gap: 8px; }
-.gm-cand-skel > span { height: 60px; border-radius: 12px; background: var(--gm-fill); }
 .gm-cand-pick { margin: auto; font-size: 13px; color: var(--gm-muted); text-align: center; }
 
 /* 건물 정보 칸 */

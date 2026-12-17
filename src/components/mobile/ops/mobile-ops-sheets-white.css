@@ -412,17 +412,9 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
   white-space: nowrap;
 }
 .msw-lead { font-size: 12px; color: var(--msw-faint); }
-.msw-bone {
-  display: block;
-  border-radius: 8px;
-  background: linear-gradient(90deg, #f3f3f6 0%, #fafafb 50%, #f3f3f6 100%);
-  background-size: 200% 100%;
-  animation: msw-shimmer 1.2s ease-in-out infinite;
-}
-@keyframes msw-shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
+.msw-detail-loading > .fldr { min-height: 96px; }
+/* 관리자와 공유하는 패널에서도 로더를 시트 본문 안에 둔다. */
+.adm.mops-side .msw-panel-loading > .fldr:not(.fldr--fill) { position: static; min-height: 184px; }
 .msw-lock { padding: 12px 14px; border-radius: 12px; background: var(--msw-fill2); font-size: 13px; line-height: 1.5; color: var(--msw-soft); }
 
 /* 취소 확인 */
@@ -610,10 +602,8 @@ details.msw-nightly[open] > summary::before { transform: rotate(90deg); }
 .msw-mv-sec span:first-child { font-size: 13px; font-weight: 600; color: #6b6878; }
 .msw-mv-sec span:last-child { font-size: 12px; color: #8b8898; font-variant-numeric: tabular-nums; }
 .msw-mv-sec span.is-on { color: #5a30cf; font-weight: 600; }
-/* 다시 확인하는 동안 — 최종 줄과 같은 높이의 자리표시(목록이 튀지 않게). */
-.msw-mv-row.is-skel b { color: #c9c7d1; }
-.msw-mv-row.is-skel i { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #f1f0f5, #e8e6ef, #f1f0f5); background-size: 200% 100%; animation: msw-skel 1.2s ease-in-out infinite; }
-@keyframes msw-skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+/* 객실 줄 52px + 간격 2px의 자리를 유지하며 긴 목록에서도 로더가 보이게 한다. */
+.msw-mv-loading > .fldr { position: sticky; top: 0; min-height: 112px; }
 /* 보내는 동안 — 목록을 잠그고 버튼 안에 스피너. */
 .msw-mv-list.is-sending { opacity: 0.55; pointer-events: none; transition: opacity 160ms ease; }
 .msw-mv-spin { width: 16px; height: 16px; margin-right: 8px; border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.35); border-top-color: #fff; animation: msw-spin 0.8s linear infinite; vertical-align: -3px; display: inline-block; }
@@ -662,7 +652,7 @@ details.msw-nightly[open] > summary::before { transform: rotate(90deg); }
 .msw-mc-legend b { font-size: 13px; font-weight: 500; color: #c9c7d1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .msw-mc-grid.is-next, .msw-mc-grid.is-prev, .msw-mc-day.is-in, .msw-mv-row.is-skel i { animation: none; }
+  .msw-mc-grid.is-next, .msw-mc-grid.is-prev, .msw-mc-day.is-in { animation: none; }
   .msw-mc-day, .msw-mc-nav, .msw-mv-date { transition: none; }
   .msw-mc-day:not(:disabled):active, .msw-mc-nav:active, button.msw-mv-date:active { transform: none; }
 }

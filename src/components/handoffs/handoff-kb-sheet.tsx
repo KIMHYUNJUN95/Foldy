@@ -1,5 +1,7 @@
 "use client";
 
+import { FoldyLoader } from "@/components/shared/foldy-loader";
+
 import { useEffect, useId, useState } from "react";
 import { createCandidateFromHandoff, getHandoffKbSuggestion } from "@/actions/knowledge-base";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
@@ -102,10 +104,7 @@ export function HandoffKbSheet({
           </figure>
 
           {loaded.state === "loading" ? (
-            <div className="hf-kbsheet__skel" role="status" aria-live="polite" aria-label={copy.loading}>
-              <span className="hf-kbsheet__skelbar" aria-hidden="true" />
-              <span className="hf-kbsheet__skelbar" aria-hidden="true" />
-            </div>
+            <div role="group" aria-label={copy.loading}><FoldyLoader /></div>
           ) : null}
 
           {suggestion ? (

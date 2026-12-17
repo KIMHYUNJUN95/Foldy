@@ -90,12 +90,12 @@
 .lfa-stats b { font-size: 26px; font-weight: 600; letter-spacing: -0.03em; color: #16141f; font-variant-numeric: tabular-nums; }
 @keyframes lfa-up { from { opacity: 0; transform: translateY(6px); } }
 .lfa-bar { display: flex; align-items: center; gap: 8px; }
-.lfa-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 12px; background: #f4f4f7; color: var(--text-3); transition: box-shadow 150ms ease, background 150ms ease; }
+.lfa-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 12px; background: #f4f4f7; color: var(--text-3); transition: box-shadow 150ms ease, background 150ms ease; }
 .lfa-search:focus-within { background: #fff; box-shadow: 0 0 0 1px #7a52e6, 0 0 0 4px #eee8fc; }
 .lfa-search svg { width: 16px; height: 16px; flex: none; }
 .lfa-search input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 15px; color: #16141f; outline: none; }
-.lfa-search input::placeholder { color: #b4b1bf; }
-.lfa-bar .rqw-filter { margin-left: 0; height: 42px; }
+.lfa-search input::placeholder { color: var(--text-3); }
+.lfa-bar .rqw-filter { margin-left: 0; }
 .lfa-row .rqw-row__b { gap: 2px; }
 .lfa-row + .lfa-row { border-image: linear-gradient(90deg, transparent 4px, var(--separator) 4px) 1; }
 .lfa-extra { font-size: 12px; color: #6b6878; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

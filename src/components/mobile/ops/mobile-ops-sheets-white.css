@@ -449,10 +449,10 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
 }
 .msw-btn:disabled { opacity: 0.38; }
 .msw-btn.ghost { background: var(--msw-fill); color: var(--msw-soft); font-size: 15px; }
-.msw-btn.red { background: var(--msw-red-btn); }
+.msw-btn.red { background: var(--msw-red); }
 .msw-btn.soft { background: var(--msw-violet-bg); color: var(--msw-violet-deep); font-size: 15px; height: 50px; }
 .msw-btn.soft-red { background: var(--msw-red-bg); color: var(--msw-red); font-size: 15px; height: 50px; }
-.msw-btn.text { background: transparent; color: var(--msw-muted); height: 44px; font-size: 15px; }
+.msw-foot .msw-btn.text { background: transparent; color: var(--msw-muted); height: 44px; font-size: 15px; }
 
 /* ── 인원 −/+ (한 줄) ── */
 .msw-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -714,7 +714,7 @@ details.msw-nightly > summary { font-size: 15px; }
 .msw-nightly table { font-size: 15px; }
 .msw-nightly th { font-size: 13px; }
 /* 바닥 버튼 — 50 · 17/600. 옅은 버튼도 17. */
-.msw-btn { height: 50px; font-size: 17px; }
+.msw-foot .msw-btn { height: 50px; font-size: 17px; font-weight: 600; }
 .msw-btn.ghost,
 .msw-btn.soft,
 .msw-btn.soft-red { font-size: 17px; }

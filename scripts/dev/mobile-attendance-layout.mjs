@@ -55,6 +55,16 @@ try {
       });
 
       if(geometry.overflow>0||geometry.right>1 || !geometry.hit) failures.push({kind,width,locale,geometry});
+      await page.locator(".msw__label").tap();
+      await page.waitForSelector(".msw__opt");
+      const targets = await page.locator(".msw button").evaluateAll(buttons =>
+        buttons.map(button => Math.min(button.offsetWidth, button.offsetHeight)),
+      );
+      if (targets.length !== 15 || Math.min(...targets) < 44) failures.push({kind,width,locale,targets});
+      if (process.env.ATT_MENU_SCREEN && kind === "history" && width === 390 && locale === "ko") {
+        await page.screenshot({path:process.env.ATT_MENU_SCREEN,clip:{x:0,y:0,width,height:470}});
+      }
+      await page.locator(".msw__backdrop").tap({position:{x:5,y:5}});
       if(process.env.ATT_SCREEN && locale==="en") await page.screenshot({path:process.env.ATT_SCREEN+kind+width+".png"});
     }
   }

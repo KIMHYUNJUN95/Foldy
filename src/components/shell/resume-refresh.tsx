@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { beginResume } from "@/lib/resume-live-refresh";
 import { hasOpenOverlay } from "@/lib/swipe-back/controller";
 
 /** 이만큼 넘게 나가 있다 돌아오면 새로 고친다. */
@@ -53,6 +54,7 @@ export function ResumeRefresh() {
   const pathname = usePathname();
   useEffect(() => {
     let hiddenAt = document.visibilityState === "hidden" ? Date.now() : null;
+    let resume: ReturnType<typeof beginResume> | undefined;
     let pending: AbortController | undefined;
     // 확인을 마치기 전에 다시 숨기면 같은 화면으로 복귀할 때만 재시도한다.
     let unfinishedHref: string | undefined;
@@ -63,6 +65,7 @@ export function ResumeRefresh() {
     }
 
     function onHide() {
+      resume?.dispose();
       cancel();
       hiddenAt ??= Date.now();
     }
@@ -79,8 +82,10 @@ export function ResumeRefresh() {
       const retry = unfinishedHref === href;
       unfinishedHref = undefined;
       if ((!retry && away < STALE_MS) || !navigator.onLine) return;
+      const cycle = beginResume(router);
+      resume = cycle;
       if (isEditing()) {
-        router.refresh();
+        cycle.refresh();
         return;
       }
 
@@ -100,7 +105,7 @@ export function ResumeRefresh() {
         cancel();
         if (document.visibilityState !== "visible" || !navigator.onLine || window.location.href !== href) return;
         if (changed && !edited && !isEditing()) window.location.reload();
-        else router.refresh();
+        else cycle.refresh();
       }
 
       const timer = setTimeout(() => finish(false), 5_000);
@@ -111,6 +116,7 @@ export function ResumeRefresh() {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onHide);
     return () => {
+      resume?.dispose();
       cancel();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);

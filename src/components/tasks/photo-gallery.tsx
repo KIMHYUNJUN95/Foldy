@@ -207,13 +207,16 @@ export function PhotoGallery({
                     className="flex h-full w-full shrink-0 snap-center items-center justify-center px-3"
                     key={keys[i]}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      alt=""
-                      className="max-h-full max-w-full select-none rounded-lg object-contain shadow-[0_24px_70px_-20px_rgba(0,0,0,0.7)]"
-                      draggable={false}
-                      src={requestImageSrc(url)}
-                    />
+                    {/* 스냅 위치는 모두 유지하고 전체 화면 사진만 현재 장과 양옆에 둔다. */}
+                    {Math.abs(i - activeIndex) <= 1 ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        alt=""
+                        className="max-h-full max-w-full select-none rounded-lg object-contain shadow-[0_24px_70px_-20px_rgba(0,0,0,0.7)]"
+                        draggable={false}
+                        src={requestImageSrc(url)}
+                      />
+                    ) : null}
                   </div>
                 ))}
               </div>

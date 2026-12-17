@@ -8,6 +8,7 @@
  * 태블릿 칸은 다른 문서(iframe)라 목록과 대화가 따로 구독한다.
  */
 
+import { MobileConversationRow } from "./mobile-conversation-row";
 import { GuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { haptic } from "@/lib/haptics";
 import Link from "next/link";
@@ -25,7 +26,6 @@ import { MobileCandidatesEntry } from "@/components/guest-messages/reply-candida
 import type { StallNotice } from "@/lib/guest-messages/channel-overview-server";
 import {
   Composer,
-  ConversationRowBody,
   InboxEmpty,
   InboxError,
   InboxMore,
@@ -275,7 +275,7 @@ export function MobileInbox({
                 <div className="row-collapse" key={row.id}>
                   <div>
                     <Link className="gm-row" href={`/mobile/messages/${row.id}`}>
-                      <ConversationRowBody row={row} copy={copy} locale={locale} now={now} withDates={false} match={match} />
+                      <MobileConversationRow row={row} copy={copy} locale={locale} now={now} withDates={false} match={match} />
                     </Link>
                   </div>
                 </div>
@@ -298,7 +298,7 @@ export function MobileInbox({
             >
               <div>
                 <Link className="gm-row" href={`/mobile/messages/${row.id}`}>
-                  <ConversationRowBody row={row} copy={copy} locale={locale} now={now} withDates={false} />
+                  <MobileConversationRow row={row} copy={copy} locale={locale} now={now} withDates={false} />
                 </Link>
               </div>
             </div>

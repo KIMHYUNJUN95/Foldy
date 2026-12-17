@@ -95,34 +95,37 @@ function getActivityLogIcon(event: HomeActivityEvent) {
   return <Sparkles aria-hidden="true" />;
 }
 
-/**
- * 스트리밍 경계 — 홈 화면에서 데이터가 많은 본문.
- *
- * 셸 + 인사말은 이미 확정된 세션만 필요하므로 바로 렌더되고, 이 컴포넌트의
- * Supabase 읽기(출퇴근 · 오늘 활동 · 진행 중 청소 · 공지 · 열린
- * 근태 세션)는 Suspense 스켈레톤 뒤에서 실행되어 스트리밍된다. 이렇게 하면 콜드 스타트의 첫
- * 페인트가 빠르면서도 데이터는 로드마다 새로 가져오므로 오래되지 않는다 — 다만 초기 바이트를
- * 막지 않는다. docs/planning/06-current-status.md → 2026-07-22 PWA 콜드 스타트 참고.
- */
+// 배지와 동시에 시작한다. 본문이 먼저 실패해도 Suspense 안에서 원래 오류를 전달한다.
+function loadHomeBody(session: AppSession) {
+  return Promise.all([
+    getHomeCheckInOutReservations(session),
+    getHomeTodayActivity(session, 10),
+    getHomeActiveCleaningSession(session),
+    getHomeImportantAnnouncement(session),
+    getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
+    getSessionBuildingCatalog(session),
+  ]).then(
+    rows => ({ rows }),
+    (error: unknown) => ({ error }),
+  );
+}
+
+// 배지가 준비되면 셸을 표시하고 본문만 Suspense 안에서 나머지 조회를 기다린다.
 async function HomeBody({
+  data,
   session,
   dictionary,
 }: {
+  data: ReturnType<typeof loadHomeBody>;
   session: AppSession;
   dictionary: Dictionary;
 }) {
   const m = dictionary.mobile;
   const a = dictionary.attendance;
 
-  const [checkInOut, todayActivity, activeSession, latestAnnouncement, openAttendanceSession, catalog] =
-    await Promise.all([
-      getHomeCheckInOutReservations(session),
-      getHomeTodayActivity(session, 10),
-      getHomeActiveCleaningSession(session),
-      getHomeImportantAnnouncement(session),
-      getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
-      getSessionBuildingCatalog(session),
-    ]);
+  const result = await data;
+  if ("error" in result) throw result.error;
+  const [checkInOut, todayActivity, activeSession, latestAnnouncement, openAttendanceSession, catalog] = result.rows;
 
   const buildingNames = catalog.all.length === 0 ? EMPTY_BUILDING_NAMES : buildingNamesFor(catalog.all, session.user.preferredLanguage);
   const buildingLabels = buildingNames;
@@ -393,7 +396,9 @@ export default async function MobileHomePage() {
   const m = dictionary.mobile;
   const bandsPromise = loadHomeBands(session);
 
-  const navBadges = await getMobileNotificationBadge();
+  const badges = getMobileNotificationBadge();
+  const data = loadHomeBody(session);
+  const navBadges = await badges;
 
   const dateTitle = formatTokyoDateTitle(locale);
 
@@ -414,9 +419,9 @@ export default async function MobileHomePage() {
           </h1>
         </div>
 
-        {/* 데이터가 많은 섹션은 스켈레톤 뒤에서 스트리밍되어 첫 페인트가 빠르게 유지된다. */}
+        {/* 데이터가 많은 섹션은 공통 로딩 뒤에서 스트리밍되어 첫 페인트가 빠르게 유지된다. */}
         <Suspense fallback={<FoldyLoader />}>
-          <HomeBody session={session} dictionary={dictionary} />
+          <HomeBody data={data} session={session} dictionary={dictionary} />
         </Suspense>
       </div>
 

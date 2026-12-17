@@ -168,6 +168,7 @@ export const ACTIVITY_ACTIONS = [
   "attendance_allowance_created",
   "attendance_allowance_cancelled",
   "attendance_trusted_device_revoke",
+  "attendance_early_clock_in_settings_save",
   "hourly_rate_set",
   "employment_type_set",
   // 옛 기록 — 급여
@@ -505,5 +506,8 @@ export const ACTIVITY_CHANGE_FIELDS = [
   "guest_messages_fallback",
   "slack_channel",
   "redacted_rows",
+  // 이른 출근 막기(24)
+  "open_minutes",
+  "late_grace_minutes",
 ] as const;
 export type ActivityChangeField = (typeof ACTIVITY_CHANGE_FIELDS)[number];

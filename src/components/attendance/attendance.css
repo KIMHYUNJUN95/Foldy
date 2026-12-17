@@ -3991,3 +3991,31 @@
 @media (prefers-reduced-motion: reduce) {
   .att .clockbtn:active, .att .breakbtn:active, .att .corrw-submit:active, .att .corrw-chip:active, .att.att--rosterw .ro-line__call:active { transform: none; }
 }
+
+/* ══ 이른 출근 막기(docs/product/24 맨 위 · 2026-12-17 시안 확정) ══
+   켠 회사의 출근 전 화면: 남은 시간 고리 → 잠긴 버튼 → 기준 시각 · 출처 → 안내 줄. */
+.att.att--home .cgate__arc { stroke-linecap: butt; transition: stroke-dashoffset 600ms cubic-bezier(.23,1,.32,1); }
+.att.att--home .cgate__num { display: inline-flex; align-items: baseline; gap: 6px; font-size: 40px; font-variant-numeric: tabular-nums; white-space: pre; }
+.att.att--home .cgate__num:has(> span + span) { font-size: 32px; }
+.att.att--home .cgate__unit { font-family: var(--font-sans); font-size: 18px; font-weight: 600; letter-spacing: 0; color: #6b6878; }
+.att.att--home .cgate__lock { width: 100%; background: #f0f0f4; color: #3a3746; cursor: default; }
+.att.att--home .cgate__lock.is-recheck { cursor: pointer; }
+.att .cgate__note { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 14px; text-align: center; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.att .cgate__note p { margin: 0; font-size: 13px; line-height: 19px; color: #6b6878; }
+.att .cgate__note .cgate__start { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.att .cgate__src { padding: 2px 8px; border-radius: 6px; background: #f0f0f4; font-size: 12px; line-height: 18px; font-weight: 600; color: #3a3746; }
+.att .cgate__note .cgate__late { margin-top: 4px; font-size: 14px; font-weight: 600; color: #a8590f; }
+.att.att--home .cgate + .att-warn, .att.att--home .cgate + .att-idcard { margin-top: 20px; }
+.att .cgate.is-opened .clockbtn--in, .att .cgate.is-opened .cgate__ring { animation: cgate-open 260ms cubic-bezier(.23,1,.32,1) both; }
+@keyframes cgate-open { from { opacity: 0; transform: scale(.97); } }
+.att .capr .capr__s--bal { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.att .capr .capw__link--pri { color: #5a30cf; font-weight: 600; }
+/* 정정 폼 — 기준보다 이른 출근 안내 */
+.att .corrw-early { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; padding: 14px; border-radius: 14px; background: #fdf3e6; color: #6b3f08; animation: cgate-open 200ms cubic-bezier(.23,1,.32,1) both; }
+.att .corrw-early svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.att .corrw-early p { margin: 0; font-size: 13px; line-height: 20px; word-break: keep-all; overflow-wrap: anywhere; }
+.att .corrw-early b { display: inline-block; margin-right: 4px; padding: 0 7px; border-radius: 6px; background: #f5dcbb; font-size: 12px; line-height: 20px; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .att.att--home .cgate__arc { transition: none; }
+  .att .cgate.is-opened .clockbtn--in, .att .cgate.is-opened .cgate__ring, .att .corrw-early { animation: none; }
+}

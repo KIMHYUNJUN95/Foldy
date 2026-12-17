@@ -12,6 +12,8 @@ import {
 } from "@/lib/attendance-sessions";
 import { getMonthlyPayView } from "@/lib/attendance-pay";
 import { loadOwnWeeklyLimit } from "@/lib/staff-documents/weekly-limit-server";
+import { loadMobileClockInGate } from "@/lib/attendance-first-start-server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getDictionary } from "@/lib/i18n";
 import { canViewRoster } from "@/config/roles";
 import { residenceCardNotice } from "@/lib/staff-documents/expiry";
@@ -55,8 +57,8 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
 
   // 실제 상태: 휴게가 열린 세션 → 휴게 중, 열린 세션 → 근무 중, 그 외 → 출근 전.
   // 월간 급여 뷰를 병렬로 가져온다 (미리보기 모드에서는 생략, 오류는 조용히 처리).
-  const [openSession, monthlyPayView, abandonedSessions, weeklyLimit, idCardDaysLeft, navBadges] = previewState
-    ? [null, null, [], null, null, await navBadgesPromise]
+  const [openSession, monthlyPayView, abandonedSessions, weeklyLimit, idCardDaysLeft, clockInGate, navBadges] = previewState
+    ? [null, null, [], null, null, null, await navBadgesPromise]
     : await Promise.all([
         getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
         getMonthlyPayView(
@@ -71,6 +73,8 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
         loadOwnWeeklyLimit(session.organization.id, session.user.id),
         // 본인 재류카드 만료 · 30일 안 안내(docs/product/41 「만료 표시」). 실패하면 null(안내 없음).
         loadOwnResidenceCardDaysLeft(session.organization.id, session.user.id),
+        // 「이른 출근 막기」(24) — 꺼진 회사 · 읽기 실패면 null(버튼이 평소대로).
+        loadMobileClockInGate(getSupabaseServiceClient(), session.organization.id, session.user.id),
         navBadgesPromise,
       ]);
   const homeState =
@@ -120,6 +124,7 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
         state={homeState}
         todayLabel={todayLabel}
         locale={locale}
+        clockInGate={homeState === "idle" ? clockInGate : null}
         openSession={
           openSession
             ? {

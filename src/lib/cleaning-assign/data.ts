@@ -10,6 +10,7 @@ import {
   timeToMinutes,
   type ShiftDayState,
 } from "@/lib/cleaning-assign/day-state";
+import { applicationStartOf, firstAssignments, resolveDayStart } from "@/lib/attendance-first-start";
 import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
 import { isTeamKind, NO_MEMBER_CONTEXT, resolveFirstStart, resolveFirstStartMinutes, type FirstStartSource, type TeamKind, type WorkConditions } from "@/lib/work-conditions";
 import { loadMemberWorkContexts, loadWorkConditions } from "@/lib/work-conditions-server";
@@ -913,12 +914,14 @@ export async function loadMyShift(
     if (row.userId === userId) mineBy.set(row.workDate, [...(mineBy.get(row.workDate) ?? []), row]);
   }
   // 기본 출근 시각은 배정 담당마다 따로 — 그날 내 방을 넣은 사람이 정한 값, 없으면 근무 조건(내 소속 지점 → 회사, 내 팀 종류) → 09:00(J3e).
-  const myOwners = [...new Set([...mineBy.values()].flat().map((row) => row.createdBy).filter((id): id is string => Boolean(id)))];
+  // 담당 · 신청 시각은 출근 막기 · 출근 늦음 알림과 같은 공용 판정 — 유령을 빼기 전 배정에서 고르고 **시각에만** 쓴다(방 · 상태는 위 `mineBy`).
+  const firstMine = firstAssignments(readAssign.filter((row) => row.userId === userId), (row) => ({ createdAt: row.createdAt, id: row.id, key: row.workDate }));
+  const myOwners = [...new Set([...firstMine.values()].map((row) => row.createdBy).filter((id): id is string => Boolean(id)))];
   const ownerProfiles = await loadProfilesByOwners(supabase, organizationId, myOwners, [userId]);
-  const baseOf = (date: string) => {
-    const owner = mineBy.get(date)?.[0]?.createdBy;
+  const startOf = (date: string) => {
+    const owner = firstMine.get(date)?.createdBy;
     const personMinutes = owner ? ownerProfiles.get(`${owner}|${userId}`)?.defaultStartMinutes : null;
-    return resolveFirstStartMinutes({ conditions, homeSiteId: myContext.homeSiteId, personMinutes, teamKind: myContext.teamKind });
+    return resolveDayStart({ applicationMinutes: applicationStartOf(appBy.get(date)), conditions, homeSiteId: myContext.homeSiteId, personMinutes, teamKind: myContext.teamKind }).minutes;
   };
   const stateOf = (date: string): ShiftDayState => {
     const app = appBy.get(date);
@@ -966,7 +969,7 @@ export async function loadMyShift(
           roomLabel: row.roomLabel,
         }))
         .sort(compareAssignRooms),
-      startMinutes: app?.startMinutes ?? baseOf(date),
+      startMinutes: startOf(date),
       state: stateOf(date),
     };
   };
@@ -1096,10 +1099,13 @@ export async function loadTodayRooms(
   const changed = mine.filter((row) => Date.parse(row.createdAt) >= cutoff && Date.parse(row.createdAt) < Date.parse(`${date}T06:00:00+09:00`));
   const app = apps.find((a) => a.workDate === date);
   const myContext = myContexts.get(userId) ?? NO_MEMBER_CONTEXT;
-  const base = resolveFirstStartMinutes({
+  // 내 일정 · 출근 막기 · 출근 늦음 알림과 같은 공용 판정.
+  const firstMine = firstAssignments(mine, (row) => ({ createdAt: row.createdAt, id: row.id, key: row.workDate })).get(date);
+  const start = resolveDayStart({
+    applicationMinutes: applicationStartOf(app),
     conditions,
     homeSiteId: myContext.homeSiteId,
-    personMinutes: profileBy(mine[0]?.createdBy ?? null, userId)?.defaultStartMinutes,
+    personMinutes: profileBy(firstMine?.createdBy ?? null, userId)?.defaultStartMinutes,
     teamKind: myContext.teamKind,
   });
   const todayTotal = dayRooms.length;
@@ -1118,7 +1124,7 @@ export async function loadTodayRooms(
     date,
     mates: [...matesMap.entries()].map(([id, list]) => ({ name: names.get(id) ?? "—", rooms: list })),
     rooms,
-    startMinutes: app?.startMinutes ?? base,
+    startMinutes: start.minutes,
     state: shiftDayState({ applied: Boolean(app), cancelled: Boolean(app?.cancelledAt), isPast: false, myRooms: myLive, openRooms: todayOpen, totalRooms: todayTotal }),
     cancelled: Boolean(app?.cancelledAt) && myLive === 0,
     tomorrow: {

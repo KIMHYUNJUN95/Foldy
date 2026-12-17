@@ -44,6 +44,8 @@ describe("abandoned attendance session contract", () => {
     );
     expect(src).toContain('status: "abandoned"');
     expect(src).toContain("isStaleOpenSession(openSession.operating_date, await attendanceOperatingDate(organizationId))");
+    // 이른 출근 막기를 켠 회사는 판정한 순간의 날짜로 다시 가린다(24).
+    expect(src).toContain("isStaleOpenSession(openSession.operating_date, clock.date)");
   });
 
   // 2026-10-21 — 근무는 자정을 넘기지 않는다. 지난 운영일 근무를 지금 시각으로 닫으면 866시간짜리 근무가 됐다.

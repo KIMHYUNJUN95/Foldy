@@ -2822,6 +2822,16 @@
 .adm .ro-w .ro-v--now { color: #5a30cf; }
 .adm .ro-tbl th.r, .adm .ro-tbl td.r { text-align: right; }
 .adm .ro-tbl td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.adm .ro-tbl .ro-src, .adm .ro-tbl .ro-late { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 400; color: #6b6878; }
+.adm .ro-tbl .ro-late { font-weight: 600; color: #a8590f; }
+/* 정정 — 요청한 출근이 그날 기준보다 이른 경우(24 「이른 출근 막기」) */
+.adm .early-tag { display: inline-block; padding: 1px 9px; border-radius: 999px; background: #fdebd3; font-size: 12px; line-height: 18px; font-weight: 600; color: #8a4508; white-space: nowrap; }
+.adm .early-diff { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 20px; line-height: 28px; font-variant-numeric: tabular-nums; color: #6b6878; }
+.adm .early-diff b { font-weight: 600; color: #17151f; }
+.adm .early-box { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: #fdf3e6; font-size: 13px; line-height: 19px; color: #6b3f08; word-break: keep-all; overflow-wrap: anywhere; }
+.adm .early-box__h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; }
+.adm .early-box__src { padding: 1px 8px; border-radius: 6px; background: #fff; font-size: 12px; line-height: 18px; }
+.adm .early-box p { margin: 4px 0 0; }
 .adm .ro-tbl .ro-st { font-weight: 600; white-space: nowrap; }
 .adm .ro-tbl .ro-st--work { color: #5a30cf; }
 .adm .ro-tbl .ro-st--rest { color: #a8641c; }

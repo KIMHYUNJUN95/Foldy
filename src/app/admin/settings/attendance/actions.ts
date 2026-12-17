@@ -14,6 +14,9 @@ import {
 } from "@/lib/attendance-sites";
 import { revokeTrustedDevice } from "@/lib/attendance-trusted-device";
 import { isValidSiteRadius } from "@/lib/attendance";
+import { EARLY_CLOCK_IN_OPEN_MINUTES_MAX, LATE_GRACE_MINUTES_MAX, type EarlyClockInSettings } from "@/lib/attendance-first-start";
+import { loadEarlyClockInSettings } from "@/lib/attendance-first-start-server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { requireAdminSession } from "@/lib/admin-session";
 import { hasOrganizationContext } from "@/lib/session";
 import { siteFormErrorHref } from "@/lib/attendance-site-form";
@@ -230,6 +233,65 @@ export async function setAttendanceSiteActiveAction(formData: FormData) {
   redirect(
     `/admin/settings/attendance?site=${encodeURIComponent(siteId)}&${activate ? "site_activated" : "site_deactivated"}=1`,
   );
+}
+
+/** 0 이상 정수 글자만(빈 값 · 소수 · 지수 표기 거절). 범위를 넘으면 null. */
+function parseMinutes(value: string, max: number): number | null {
+  if (!/^\d{1,3}$/.test(value)) return null;
+  const minutes = Number(value);
+  return minutes <= max ? minutes : null;
+}
+
+/**
+ * 이른 출근 막기 설정 저장(24). 폼 칸: `enabled`("1" | "0") · `openMinutes`(0~60) · `lateGraceMinutes`(0~120).
+ * 회사는 세션에서만. 성공 `?early_clock_in_saved=1`, 실패 `?error=early_clock_in_invalid | early_clock_in_save_failed`.
+ */
+export async function saveEarlyClockInSettings(formData: FormData) {
+  const session = await requireOwnerOrgSession();
+  const organizationId = session.organization.id;
+  const enabled = parseText(formData, "enabled");
+  const openMinutes = parseMinutes(parseText(formData, "openMinutes"), EARLY_CLOCK_IN_OPEN_MINUTES_MAX);
+  const graceMinutes = parseMinutes(parseText(formData, "lateGraceMinutes"), LATE_GRACE_MINUTES_MAX);
+  if ((enabled !== "0" && enabled !== "1") || openMinutes === null || graceMinutes === null) {
+    redirect("/admin/settings/attendance?error=early_clock_in_invalid");
+  }
+  const next: EarlyClockInSettings = { enabled: enabled === "1", graceMinutes, openMinutes };
+
+  const service = getSupabaseServiceClient();
+  let before: EarlyClockInSettings | null = null;
+  try {
+    before = await loadEarlyClockInSettings(service, organizationId);
+    const { error } = await service.from("attendance_org_settings").upsert(
+      {
+        organization_id: organizationId,
+        early_clock_in_block_enabled: next.enabled,
+        early_clock_in_open_minutes: next.openMinutes,
+        late_grace_minutes: next.graceMinutes,
+        updated_by: session.user.id,
+      },
+      { onConflict: "organization_id" },
+    );
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    console.error("[early-clock-in] settings save failed", { message: error instanceof Error ? error.message : "unknown", organizationId });
+    before = null;
+  }
+  if (!before) redirect("/admin/settings/attendance?error=early_clock_in_save_failed");
+
+  await logActivity({
+    organizationId,
+    actorUserId: session.user.id,
+    feature: "attendance",
+    action: "attendance_early_clock_in_settings_save",
+    targetType: "attendance_org_settings",
+    targetId: organizationId,
+    changes: [
+      { field: "enabled", before: before.enabled, after: next.enabled },
+      { field: "open_minutes", before: before.openMinutes, after: next.openMinutes },
+      { field: "late_grace_minutes", before: before.graceMinutes, after: next.graceMinutes },
+    ],
+  });
+  redirect("/admin/settings/attendance?early_clock_in_saved=1");
 }
 
 async function writeSiteAudit(

@@ -139,7 +139,9 @@ export type AttendanceFailureReason =
   | "wifi_not_matched"
   | "open_break_blocks_clock_out"
   | "midnight_crossing"
-  | "open_session_exists";
+  | "open_session_exists"
+  // 이른 출근 막기가 켜진 회사에서 기준 시각보다 이른 출근(24 「이른 출근 막기」).
+  | "too_early";
 
 export const ATTENDANCE_FAILURE_REASONS: readonly AttendanceFailureReason[] = [
   "gps_denied",
@@ -153,6 +155,7 @@ export const ATTENDANCE_FAILURE_REASONS: readonly AttendanceFailureReason[] = [
   "open_break_blocks_clock_out",
   "midnight_crossing",
   "open_session_exists",
+  "too_early",
 ];
 
 // ── 정정 / 예외 요청 ─────────────────────────────────────────────────

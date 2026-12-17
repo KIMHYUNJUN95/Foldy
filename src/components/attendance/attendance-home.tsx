@@ -11,6 +11,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import "./attendance.css";
 import { AIc, AttIcon, AttRingDefs } from "./att-icons";
+import type { ClockInGate } from "./clock-in-gate";
+import { ClockInGatePanel } from "./clock-in-gate-panel";
 import { startBreak, endBreak, respondOpenSessionReminder } from "@/app/mobile/attendance/actions";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
@@ -333,6 +335,7 @@ export function AttendanceHome({
   canSeeRoster = false,
   weeklyLimit = null,
   idCardNotice = null,
+  clockInGate = null,
   locale,
 }: {
   todayLabel: string;
@@ -353,6 +356,8 @@ export function AttendanceHome({
   weeklyLimit?: { status: "over" | "near"; minutes: number } | null;
   /** 본인 재류카드 만료 · 30일 안 안내(docs/product/41 「만료 표시」). null 이면 그리지 않는다. */
   idCardNotice?: ResidenceCardNotice | null;
+  /** 「이른 출근 막기」(24) — 출근 전 화면에서만. null = 꺼진 회사(화면이 예전 그대로). */
+  clockInGate?: ClockInGate | null;
   locale: string;
 }) {
   const fullDict = getDictionary(locale);
@@ -652,10 +657,16 @@ export function AttendanceHome({
       {greet}
       <div className="att-main">
         <div className="att-gap" />
-        <Ring variant="idle" lbl={copy.ringIdleLabel} />
-        <Link href="/mobile/attendance/capture" className="clockbtn clockbtn--in">
-          <AIc>{AttIcon.qr}</AIc>{copy.clockIn}
-        </Link>
+        {clockInGate ? (
+          <ClockInGatePanel gate={clockInGate} copy={copy} idleRing={<Ring variant="idle" lbl={copy.ringIdleLabel} />} />
+        ) : (
+          <>
+            <Ring variant="idle" lbl={copy.ringIdleLabel} />
+            <Link href="/mobile/attendance/capture" className="clockbtn clockbtn--in">
+              <AIc>{AttIcon.qr}</AIc>{copy.clockIn}
+            </Link>
+          </>
+        )}
         {/* 출근 전이 가장 쓸모 있는 때 — 출근하기 전에 최근 7일 시간을 본다. 퇴근 미기록 배너도 출근 전에
             보여야 한다(지난 운영일의 열린 근무는 출근 전 상태로 온다 — attendance-sessions getCurrentOpenSession). */}
         {notices}

@@ -1,6 +1,8 @@
 ﻿# Attendance / Clock-In-Out / Payroll Workflow
 
 > 기준 문서 안내 (2026-12-09): 근태 화면 · 정정 요청 · 휴게의 지금 기준은 `24-attendance-workflow.md`, 알바 급여는 `39` · `40`, 기술은 `docs/engineering/11-…`. 이 문서는 큰 그림 · 규칙 원문이다.
+>
+> 이른 출근 막기 · 늦음 표시(2026-12-17, 회사 설정 · 기본 꺼짐)는 24 「이른 출근 막기」가 기준이다. 표시와 출근 가능 여부만 바꾸고 급여 계산은 바꾸지 않는다.
 
 > 2026-06-29 dashboard note:
 > earlier "admin dashboard deferred" wording in this document reflects the old build order.

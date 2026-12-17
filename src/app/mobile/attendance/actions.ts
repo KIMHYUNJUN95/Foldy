@@ -27,7 +27,9 @@ import { bestEffortWrite } from "@/lib/db-write-guard";
 import { storagePathFromPublicUrl } from "@/lib/storage-url-guard";
 import { requestImagesOwnedBy } from "@/lib/request-image-owners";
 import { staffCorrectionTimesProblem, tokyoWallClockInstant } from "@/lib/attendance-clock";
-import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
+import { dayMinutesLabel, storedDayStart, type DayStartSource } from "@/lib/attendance-first-start";
+import { checkClockInGate, loadDayStart, loadEarlyClockInSettings, type ClockInGateResult } from "@/lib/attendance-first-start-server";
+import { attendanceOperatingClock, attendanceOperatingDate } from "@/lib/attendance-operating-date";
 import { getCurrentFinalizedSnapshot } from "@/lib/attendance-finalization";
 import { isPayrollMonthLocked } from "@/lib/payroll-approval-server";
 import {
@@ -89,13 +91,26 @@ export type AttendanceScanSuccess = {
 
 export type AttendanceScanFailure = {
   ok: false;
-  reason: "gps" | "radius" | "qr" | "open_session" | "no_session" | "open_break" | "stale_session" | "month_finalized" | "error";
+  reason: "gps" | "radius" | "qr" | "open_session" | "no_session" | "open_break" | "stale_session" | "month_finalized" | "too_early" | "error";
   siteName?: string;
   distanceMeters?: number;
   radiusMeters?: number;
   /** `stale_session` — 퇴근을 안 찍고 날짜가 넘어간 근무(이번 퇴근 시도에서 `abandoned` 로 넘어감). 정정 요청 링크용. */
   staleSessionId?: string;
   staleDate?: string;
+  /** `too_early` 일 때만 — 아직 출근이 열리지 않음(24 「이른 출근 막기」). */
+  tooEarly?: AttendanceTooEarly;
+};
+
+export type AttendanceTooEarly = {
+  /** 기준 시각(그날 00:00 부터 분)과 출처. */
+  startMinutes: number;
+  source: DayStartSource;
+  /** 여는 시각 `HH:MM` · 절대 시각. */
+  opensAtLabel: string;
+  opensAtIso: string;
+  /** 여는 시각까지 남은 분(1 이상). */
+  minutesLeft: number;
 };
 
 export type AttendanceScanResult = AttendanceScanSuccess | AttendanceScanFailure;
@@ -156,6 +171,8 @@ export async function submitAttendanceScan(
   const service = getSupabaseServiceClient();
   const actionType: AttendanceActionType = input.mode === "in" ? "clock_in" : "clock_out";
   const deviceInfo = { userAgent: input.userAgent ?? null };
+  // 요청을 받은 순간 — 여는 시각 판정 · 지난 근무 판정에 쓴다. 판정한 출근은 이 시각을 그대로 저장한다(분 경계에서 어긋나지 않게).
+  const now = new Date();
 
   async function logAttempt(args: {
     success: boolean;
@@ -252,8 +269,35 @@ export async function submitAttendanceScan(
   //
   // 퇴근도 같다(2026-10-21) — 근무는 자정을 넘기지 않으므로, 지난 운영일의 근무를 지금 시각으로 닫으면
   // 며칠짜리 근무가 된다(실제 866시간). 퇴근 시각은 정정 요청으로 받는다.
+  let isStaleSession = openSession !== null && isStaleOpenSession(openSession.operating_date, await attendanceOperatingDate(organizationId));
+
+  // 이른 출근 막기(24) — 출근에서만, 지난 근무를 `abandoned` 로 넘기는 일과 위치 확인보다 먼저. 거절이면 아무 근무도 안 바뀐다.
+  // 오늘 이미 열린 근무가 있으면 건너뛴다(아래 「이미 출근 중」 안내가 먼저).
+  let gate: ClockInGateResult = { kind: "off" };
+  if (input.mode === "in" && (!openSession || isStaleSession)) {
+    const clock = await attendanceOperatingClock(organizationId, now);
+    gate = await checkClockInGate(service, organizationId, userId, now, clock);
+    // 켜진 회사는 지난 근무도 판정한 그 순간의 날짜로 가린다 — 읽는 사이 자정을 넘겨도 저장할 날짜와 어긋나지 않는다.
+    if (openSession && gate.kind !== "off") isStaleSession = isStaleOpenSession(openSession.operating_date, clock.date);
+    if (gate.kind === "too_early" && (!openSession || isStaleSession)) {
+      await logAttempt({ success: false, failureReason: "too_early", resolvedSiteId: site.id });
+      return {
+        ok: false,
+        reason: "too_early",
+        siteName: localizedSiteName(site, locale),
+        tooEarly: {
+          startMinutes: gate.start.minutes,
+          source: gate.start.source,
+          opensAtLabel: dayMinutesLabel(gate.opensAtMinutes),
+          opensAtIso: gate.opensAtIso,
+          minutesLeft: gate.minutesLeft,
+        },
+      };
+    }
+  }
+
   let staleSession: AttendanceSessionRow | null = null;
-  if (openSession && isStaleOpenSession(openSession.operating_date, await attendanceOperatingDate(organizationId))) {
+  if (openSession && isStaleSession) {
     staleSession = openSession;
     const abandoned = await service
       .from("attendance_sessions")
@@ -306,7 +350,8 @@ export async function submitAttendanceScan(
   // 더 생기면 마감 금액과 기록이 어긋난다. 관리자가 마감을 풀어야 기록할 수 있다.
   // 출근만 막는다 — 이미 시작한 근무의 퇴근까지 막으면 그 근무가 다음 날 abandoned 로 남아 정정만 늘어난다.
   if (input.mode === "in") {
-    const ym = tokyoDate(new Date().toISOString()).slice(0, 7);
+    // 판정을 마친 출근은 저장할 그 순간의 달, 나머지는 지금의 달.
+    const ym = tokyoDate((gate.kind === "open" ? now : new Date()).toISOString()).slice(0, 7);
     const finalized = await service
       .from("attendance_month_snapshots")
       .select("id")
@@ -351,16 +396,20 @@ export async function submitAttendanceScan(
     };
   }
 
-  const nowIso = new Date().toISOString();
+  // 여는 시각을 실제로 판정한 출근만 그 순간을 저장한다. 꺼진 회사 · 읽기 실패로 허용한 출근 · 퇴근은 쓰기 직전 시각.
+  const savedAt = gate.kind === "open" ? now : new Date();
+  const nowIso = savedAt.toISOString();
 
   if (input.mode === "in") {
     // 열린 근무 검사는 위 3)에서 이미 끝났다.
     const insertRes = await service
       .from("attendance_sessions")
       .insert({
+        // 켜진 회사만 — 꺼진 회사는 키를 아예 넣지 않아 새 칸이 없는 DB 에서도 출근된다.
+        ...(gate.kind === "open" ? { first_start_minutes: gate.start.minutes, first_start_source: gate.start.source } : {}),
         organization_id: organizationId,
         user_id: userId,
-        operating_date: await attendanceOperatingDate(organizationId, new Date(nowIso)),
+        operating_date: await attendanceOperatingDate(organizationId, savedAt),
         status: "open",
         review_state: "normal",
         clock_in_at: nowIso,
@@ -705,6 +754,52 @@ function areOwnCorrectionImageUrls(urls: readonly string[], organizationId: stri
     folder = requestFolder;
   }
   return true;
+}
+
+export type CorrectionStartReferenceResult =
+  /** `start: null` = 이른 출근 막기가 꺼진 회사(안내를 보이지 않는다). */
+  | { ok: true; start: { date: string; startMinutes: number; source: DayStartSource } | null }
+  | { ok: false; reason: "invalid" | "forbidden" | "out_of_range" | "error" };
+
+/** 정정 폼 — 고른 근무(또는 날짜)의 **내** 기준 시각. 근무에 저장된 기준이 있으면 그 값. */
+export async function getCorrectionStartReference(input: { sessionId?: string | null; targetDate?: string | null }): Promise<CorrectionStartReferenceResult> {
+  const session = await getCurrentAppSession();
+  if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
+  const organizationId = session.organization.id;
+  const userId = session.user.id;
+  const service = getSupabaseServiceClient();
+  try {
+    if (!(await loadEarlyClockInSettings(service, organizationId)).enabled) return { ok: true, start: null };
+
+    let date: string;
+    if (input.sessionId) {
+      const { data, error } = await service
+        .from("attendance_sessions")
+        .select("user_id, operating_date, first_start_minutes, first_start_source")
+        .eq("organization_id", organizationId)
+        .eq("id", input.sessionId)
+        .maybeSingle();
+      if (error || !data || data.user_id !== userId) return { ok: false, reason: "forbidden" };
+      const stored = storedDayStart(data);
+      if (stored) return { ok: true, start: { date: data.operating_date, startMinutes: stored.minutes, source: stored.source } };
+      date = data.operating_date;
+    } else {
+      const today = await attendanceOperatingDate(organizationId);
+      date = input.targetDate?.trim() || today;
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+      // 2026-02-30 처럼 없는 날짜도 거른다.
+      if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return { ok: false, reason: "invalid" };
+      const ym = date.slice(0, 7);
+      const currentYm = tokyoYearMonthNow();
+      // 정정 요청과 같은 구간 — 오늘까지, 이번 달 · 지난달만.
+      if (date > today || (ym !== currentYm && ym !== previousYearMonth(currentYm))) return { ok: false, reason: "out_of_range" };
+    }
+    const start = await loadDayStart(service, organizationId, userId, date);
+    return { ok: true, start: { date, startMinutes: start.minutes, source: start.source } };
+  } catch (error) {
+    console.error("[early-clock-in] correction reference read failed", { message: error instanceof Error ? error.message : "unknown", organizationId });
+    return { ok: false, reason: "error" };
+  }
 }
 
 export async function createAttendanceCorrectionRequest(

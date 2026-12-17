@@ -142,6 +142,11 @@ describe("정정 요청 — 잠긴 달은 받지 않는다 (H1)", () => {
     await expect(createAttendanceCorrectionRequest(base)).resolves.toEqual({ ok: true, id: "req-1" });
   });
 
+  it("이른 출근 막기를 켠 회사도 기준보다 이른 출근 정정을 받는다(24)", async () => {
+    tables.attendance_org_settings = [{ organization_id: "org-1", early_clock_in_block_enabled: true, early_clock_in_open_minutes: 1, late_grace_minutes: 0 }];
+    await expect(createAttendanceCorrectionRequest({ ...base, desiredInTime: "05:00" })).resolves.toEqual({ ok: true, id: "req-1" });
+  });
+
   it("그 달이 근태 마감됐으면 month_locked", async () => {
     tables.attendance_month_snapshots.push({ organization_id: "org-1", user_id: "u-a", target_month: `${ym}-01`, status: "finalized" });
     await expect(createAttendanceCorrectionRequest(base)).resolves.toEqual({ ok: false, reason: "month_locked" });

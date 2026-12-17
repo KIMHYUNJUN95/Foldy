@@ -2155,6 +2155,51 @@ export type Database = {
           },
         ]
       }
+      attendance_org_settings: {
+        Row: {
+          created_at: string
+          early_clock_in_block_enabled: boolean
+          early_clock_in_open_minutes: number
+          late_grace_minutes: number
+          organization_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          early_clock_in_block_enabled?: boolean
+          early_clock_in_open_minutes?: number
+          late_grace_minutes?: number
+          organization_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          early_clock_in_block_enabled?: boolean
+          early_clock_in_open_minutes?: number
+          late_grace_minutes?: number
+          organization_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_org_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_org_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       attendance_pay_allowances: {
         Row: {
           allowance_type: string
@@ -2381,6 +2426,8 @@ export type Database = {
           clock_out_qr_token_id: string | null
           clock_out_site_id: string | null
           created_at: string
+          first_start_minutes: number | null
+          first_start_source: string | null
           id: string
           invalidated_at: string | null
           invalidated_by_user_id: string | null
@@ -2415,6 +2462,8 @@ export type Database = {
           clock_out_qr_token_id?: string | null
           clock_out_site_id?: string | null
           created_at?: string
+          first_start_minutes?: number | null
+          first_start_source?: string | null
           id?: string
           invalidated_at?: string | null
           invalidated_by_user_id?: string | null
@@ -2449,6 +2498,8 @@ export type Database = {
           clock_out_qr_token_id?: string | null
           clock_out_site_id?: string | null
           created_at?: string
+          first_start_minutes?: number | null
+          first_start_source?: string | null
           id?: string
           invalidated_at?: string | null
           invalidated_by_user_id?: string | null

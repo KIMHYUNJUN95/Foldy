@@ -45,6 +45,8 @@ import {
   correctionStatusForPay,
   type BreakInterval,
 } from "@/lib/attendance-pay-calculation";
+import { storedDayStart } from "@/lib/attendance-first-start";
+import { loadCorrectionStarts, type CorrectionStart } from "@/lib/attendance-first-start-server";
 import { requireRead } from "@/lib/attendance-read";
 import { resolveLocale } from "@/lib/i18n";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
@@ -390,6 +392,8 @@ export type AdminCorrectionRow = {
   reviewerName: string | null;
   submittedLabel: string;
   submittedIso: string;
+  /** 출근 시각을 바꾸는 요청만 — 그날 기준 · 출처 · 기준보다 이른 분(0 = 이르지 않음). 꺼진 회사는 null(24). */
+  clockInStart: CorrectionStart | null;
 };
 
 export type AdminAttendanceCorrectionsData = {
@@ -502,6 +506,22 @@ export async function getAdminAttendanceCorrections(
     }
   }
 
+  const clockInStarts = await loadCorrectionStarts(
+    service,
+    session.organization.id,
+    requests.map((r) => {
+      const linked = r.session_id ? sessionById.get(r.session_id) ?? null : null;
+      return {
+        id: r.id,
+        userId: r.requested_by_user_id,
+        date: linked?.operating_date ?? r.target_date ?? null,
+        desiredClockInAt: r.desired_clock_in_at,
+        recordedClockInAt: linked?.clock_in_at ?? null,
+        stored: linked ? storedDayStart(linked) : null,
+      };
+    }),
+  );
+
   const items: AdminCorrectionRow[] = requests.map((r) => {
       const linkedSession = r.session_id ? sessionById.get(r.session_id) ?? null : null;
       // 세션 없는 예외 요청은 직원이 고른 근무 날짜(`target_date`, 2026-10-01).
@@ -567,6 +587,7 @@ export async function getAdminAttendanceCorrections(
           : null,
         submittedLabel: tokyoSubmittedLabel(r.created_at, localeTag),
         submittedIso: r.created_at,
+        clockInStart: clockInStarts.get(r.id) ?? null,
       };
     });
 

@@ -17,6 +17,7 @@ import "server-only";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { applicationStartOf, firstAssignments, pickDayStartInputs, resolveDayStartWith, type DayStartMaps } from "@/lib/attendance-first-start";
 import { attendanceOperatingClock } from "@/lib/attendance-operating-date";
 import { createRecipientContextCache, type RecipientContextCache } from "@/lib/notifications/context-cache";
 import { enqueueNotification, type EnqueueResult } from "@/lib/notifications/enqueue";
@@ -62,21 +63,12 @@ export function assignedMinutesOn(dayKey: string, created: { date: string; minut
 const pad = (n: number) => String(n).padStart(2, "0");
 export const minutesLabel = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
-/** 순수 — 사람마다 그날 근무 시작(분). 신청 시각 → 배정 담당의 사람별 값 → 근무 조건 → 09:00. */
+/** 순수 — 사람마다 그날 근무 시작(분). 순서는 공용 판정(`attendance-first-start`) 그대로 — 신청 시각 → 배정 담당의 사람별 값 → 근무 조건 → 09:00. */
 export function startMinutesOf(
   userId: string,
-  input: {
-    applicationStart: ReadonlyMap<string, number>;
-    ownerOf: ReadonlyMap<string, string | null>;
-    ownerProfileStart: ReadonlyMap<string, number>;
-    resolve: (userId: string, personMinutes: number | null) => number;
-  },
+  input: DayStartMaps & { resolve: (userId: string, personMinutes: number | null) => number },
 ): number {
-  const applied = input.applicationStart.get(userId);
-  if (applied !== undefined) return applied;
-  const owner = input.ownerOf.get(userId);
-  const person = owner ? (input.ownerProfileStart.get(`${owner}|${userId}`) ?? null) : null;
-  return input.resolve(userId, person);
+  return resolveDayStartWith(pickDayStartInputs(userId, input), (minutes) => minutes, (personMinutes) => input.resolve(userId, personMinutes));
 }
 
 async function loadTriggerMinutes(service: Service, organizationId: string): Promise<number> {
@@ -99,19 +91,15 @@ export async function runAttendanceLateCheck(
 
   const assignments = await service
     .from("cleaning_assignments")
-    .select("user_id, created_by, created_at")
+    .select("id, user_id, created_by, created_at")
     .eq("organization_id", organizationId)
     .eq("work_date", dayKey)
-    .order("created_at");
+    .order("created_at")
+    .order("id");
   if (assignments.error) throw new Error(`cleaning_assignments_read_failed:${assignments.error.code ?? "unknown"}`);
-  // 배정 담당 = 그날 그 사람의 첫 배정을 넣은 사람(내 일정 화면과 같다).
-  const ownerOf = new Map<string, string | null>();
-  const firstAssignedAt = new Map<string, string | null>();
-  for (const row of assignments.data ?? []) {
-    if (ownerOf.has(row.user_id)) continue;
-    ownerOf.set(row.user_id, row.created_by);
-    firstAssignedAt.set(row.user_id, row.created_at);
-  }
+  // 배정 담당 = 그날 그 사람의 첫 배정을 넣은 사람 — 공용 판정(내 일정 · 출근 막기와 같다).
+  const firstRows = firstAssignments(assignments.data ?? [], (row) => ({ createdAt: row.created_at, id: row.id, key: row.user_id }));
+  const ownerOf = new Map([...firstRows].map(([userId, row]) => [userId, row.created_by]));
   const userIds = [...ownerOf.keys()];
   if (userIds.length === 0) return [];
 
@@ -142,7 +130,7 @@ export async function runAttendanceLateCheck(
   const applicationStart = new Map<string, number>();
   for (const row of applications.data ?? []) {
     if (row.cancelled_at) cancelled.add(row.user_id);
-    const minutes = timeToMinutes(row.start_time);
+    const minutes = applicationStartOf({ cancelledAt: row.cancelled_at, startMinutes: timeToMinutes(row.start_time) });
     if (minutes !== null) applicationStart.set(row.user_id, minutes);
   }
   const working = userIds.filter((id) => !cancelled.has(id));
@@ -166,7 +154,7 @@ export async function runAttendanceLateCheck(
 
   const createdClock = new Map<string, { date: string; minutes: number }>();
   for (const userId of working) {
-    const createdAt = firstAssignedAt.get(userId);
+    const createdAt = firstRows.get(userId)?.created_at;
     if (createdAt && !Number.isNaN(Date.parse(createdAt))) createdClock.set(userId, await attendanceOperatingClock(organizationId, new Date(createdAt)));
   }
   const people = working.map((userId): LatePerson => ({

@@ -1057,6 +1057,9 @@ Read (SELECT) policies — "own rows, or org-wide for privileged admins" unless 
 - `attendance_sessions`: own (`user_id = auth.uid()`) or privileged admin (review queue / dashboard).
 - `attendance_breaks`: session owner (resolved via the parent session) or privileged admin.
 - `attendance_attempt_logs`: **privileged admins only** (diagnostics; no payroll effect).
+- `attendance_org_settings` (2026-12-17, `202701170101`, 운영 미적용): select = 그 회사 활성 구성원 또는 승인된 지원 접근, 고른 회사 제한
+  (restrictive). `authenticated` 는 select 만, `anon` 은 권한 없음 — 쓰기는 `service_role` 서버 액션(`attendance.settings`)만.
+  검증: `scripts/dev/early-clock-in-role-sim.sql`.
 - `attendance_correction_requests`: requester (`requested_by_user_id`) or privileged admin.
 - `attendance_session_audits`: **privileged admins only** (manager-side trail).
 - `employment_type_history` / `hourly_rate_history`: own rows (the monthly pay view shows the user their

@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import "./attendance.css";
 import { AIc, AttIcon } from "./att-icons";
+import { EarlyStartNote, useCorrectionStart } from "./early-start-note";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import {
   TimePickerSheet,
@@ -107,6 +108,8 @@ export function AttendanceCorrectionForm({
   // 서버가 같은 범위(당월·전월, 오늘 이전)를 다시 검사한다.
   const [workDate, setWorkDate] = useState<string>(() => tokyoToday());
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+  // 그날 기준 시각(24 「이른 출근 막기」) — 안내만, 보내기는 막지 않는다.
+  const dayStartMinutes = useCorrectionStart(sessionId, sessionId ? null : workDate);
   const minWorkDate = useMemo(() => {
     const [y, m] = tokyoToday().split("-").map(Number);
     return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
@@ -295,6 +298,7 @@ export function AttendanceCorrectionForm({
             </button>
           </div>
         </div>
+        <EarlyStartNote startMinutes={dayStartMinutes} inTime={inTime} originalInTime={sessionContext?.clockInTime ?? null} copy={copy} />
 
         <div className="nf">
           <span className="nf__l">{copy.corrSiteField}</span>

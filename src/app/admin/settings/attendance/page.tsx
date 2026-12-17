@@ -6,10 +6,12 @@ import {
   issueAttendanceSiteQr,
   revokeAttendanceTrustedDevice,
   saveAttendanceSiteSettings,
+  saveEarlyClockInSettings,
 } from "@/app/admin/settings/attendance/actions";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
 import { DdFormSelect } from "@/components/admin/shared/dd-form-select";
+import { EarlyClockInSettings } from "@/components/admin/settings/early-clock-in-settings";
 import { SettingsConfirm } from "@/components/admin/settings/settings-confirm";
 import { SiteDangerActions } from "@/components/admin/settings/site-danger-actions";
 import { SiteGeoFields } from "@/components/admin/settings/site-geo-fields";
@@ -23,6 +25,8 @@ import {
   listAttendanceSiteProperties,
 } from "@/lib/attendance-sites";
 import { listTrustedDevices } from "@/lib/attendance-trusted-device";
+import { loadDefaultStartMembers, loadEarlyClockInSettings } from "@/lib/attendance-first-start-server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getDictionary } from "@/lib/i18n";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { hasOrganizationContext } from "@/lib/session";
@@ -92,13 +96,17 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
   const qrSvg = qrValue ? await QRCode.toString(qrValue, { type: "svg", margin: 1, width: 256 }) : null;
   const qrLinkState = qrValue ? attendanceQrLinkState(qrValue) : null;
 
-  const [history, trustedDevices, siteHasHistory, propertyOptions] = await Promise.all([
+  const service = getSupabaseServiceClient();
+  const [history, trustedDevices, siteHasHistory, propertyOptions, earlySettings, earlyMembers] = await Promise.all([
     selectedSite ? getQrTokenHistory(organizationId, selectedSite.id) : Promise.resolve([]),
     listTrustedDevices(organizationId),
     // 기록이 있으면 DB(FK restrict)가 삭제를 막는다 → 삭제 버튼 대신 비활성화만 노출한다.
     selectedSite ? attendanceSiteHasHistory(organizationId, selectedSite.id) : Promise.resolve(false),
     // 근무지를 어느 건물로 볼지 고르게 한다. 캘린더·교통비와 같은 건물 집합을 쓴다.
     listAttendanceSiteProperties(organizationId),
+    // 「이른 출근 막기」(24) — 못 읽어도 현장 · QR 관리는 그대로 쓴다. 상자 안에만 실패를 적는다.
+    loadEarlyClockInSettings(service, organizationId).catch(() => null),
+    loadDefaultStartMembers(service, organizationId).catch(() => null),
   ]);
 
   const saved = firstParam(params.saved) === "1";
@@ -116,6 +124,7 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
     (deviceRevoked && settings.success.attendanceDeviceRevoked) ||
     (siteDeleted && settings.success.attendanceSiteDeleted) ||
     (siteActivated && settings.success.attendanceSiteActivated) ||
+    (firstParam(params.early_clock_in_saved) === "1" && settings.success.earlyClockInSaved) ||
     (siteDeactivated && settings.success.attendanceSiteDeactivated) ||
     (errorKey ? settings.errors[errorKey] ?? settings.errors.save_failed : "");
   const flashIsError = Boolean(errorKey);
@@ -211,6 +220,14 @@ export default async function AdminAttendanceSettingsPage({ searchParams }: Page
                 </Link>
               </span>
             </div>
+
+            <EarlyClockInSettings
+              action={saveEarlyClockInSettings}
+              copy={settings.earlyClockIn}
+              settings={earlySettings}
+              members={earlyMembers}
+              canOpenWorkConditions={session.capabilities.includes("cleaning.assign")}
+            />
 
             {visibleRows.length === 0 ? (
               <div className="stw-empty">{settings.attendanceEmptySites}</div>

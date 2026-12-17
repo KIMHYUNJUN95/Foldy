@@ -120,7 +120,8 @@ export type ReviewActionResult =
       ok: false;
       /** `overlap` = 같은 사람의 다른 유효 세션과 근무 시간이 겹친다(이중 지급 방지). */
       /** `already_handled` = 그 사이 다른 관리자가 먼저 가져갔거나 직원이 취소했다(0행 갱신). */
-      reason: "forbidden" | "not_found" | "invalid" | "comment_required" | "overlap" | "already_handled" | "error";
+      /** `correction_site_required` = 근무가 없는 요청인데 출근 현장이 없어 근무를 만들 수 없다. */
+      reason: "forbidden" | "not_found" | "invalid" | "comment_required" | "overlap" | "already_handled" | "correction_site_required" | "error";
     };
 
 /** 승인 시 관리자가 확정한 최종 값 (생략하면 요청자의 제안 값이 기본값). */
@@ -414,12 +415,13 @@ async function runApproveCorrection(
       );
     };
   } else {
-    if (!finalInAt || !finalOutAt || !finalClockInSiteId) {
+    if (!finalInAt || !finalOutAt) {
       return { ok: false, reason: "invalid" };
     }
     if (!validClockOrder(finalInAt, finalOutAt) || exceedsMaxShift(finalInAt, finalOutAt)) {
       return { ok: false, reason: "invalid" };
     }
+    if (!finalClockInSiteId) return { ok: false, reason: "correction_site_required" };
     detail.clock = { before: { in: null, out: null }, after: { in: finalInAt, out: finalOutAt } };
     const siteIdsToValidate = Array.from(
       new Set(

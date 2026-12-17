@@ -1,6 +1,7 @@
 // Server-only helper — 출근자 명단 데이터 조회.
 // 매니저/오피스 권한 사용자의 일일 출근자 현황을 반환한다.
 
+import { loadRosterStarts, readRosterSettings, type RosterStart } from "@/lib/attendance-first-start-server";
 import "server-only";
 import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -42,6 +43,11 @@ export type RosterEntry = {
   openBreakStartedAt: string | null;
   statusKey: RosterStatusKey;
   isVoid: boolean;
+  /**
+   * 그날 이 사람의 첫 근무일 때만 — 기준 시각 · 출처 · 늦은 분(0 = 제시간). 이른 출근 막기가 꺼진 회사 · 두 번째 근무 ·
+   * 저장된 기준이 없는 지난날은 null(24).
+   */
+  firstStart: RosterStart | null;
 };
 
 export type RosterDay = {
@@ -133,7 +139,7 @@ export async function getAttendanceRoster(
   type SiteSnap = AttendanceSiteDisplayRow & { id: string };
   type BreakSnap = { session_id: string; started_at: string; ended_at: string | null };
 
-  const [profilesRes, membershipsRes, sitesRes, breaksRes, operatorIds] = await Promise.all([
+  const [profilesRes, membershipsRes, sitesRes, breaksRes, operatorIds, startSettings] = await Promise.all([
     supabase.from("profiles").select("id, name, phone_number").in("id", userIds),
     supabase.from("memberships").select("user_id, role").in("user_id", userIds).eq("organization_id", organizationId).eq("status", "active"),
     siteIds.length > 0
@@ -141,7 +147,10 @@ export async function getAttendanceRoster(
       : Promise.resolve({ data: [] as SiteSnap[], error: null }),
     supabase.from("attendance_breaks").select("session_id, started_at, ended_at").eq("organization_id", organizationId).in("session_id", sessionIds),
     readActiveOperatorIds(supabase, userIds),
+    readRosterSettings(supabase, organizationId),
   ]);
+
+  const firstStarts = await loadRosterStarts(supabase, organizationId, operatingDate, sessions, startSettings);
 
   const profiles = (profilesRes.data ?? []) as unknown as ProfileSnap[];
   const memberships = (membershipsRes.data ?? []) as unknown as MembershipSnap[];
@@ -205,6 +214,7 @@ export async function getAttendanceRoster(
       openBreakStartedAt: openBreak?.started_at ?? null,
       statusKey,
       isVoid: !!session.invalidated_at,
+      firstStart: firstStarts.get(session.id) ?? null,
     };
   });
 

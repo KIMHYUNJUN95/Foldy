@@ -7,6 +7,8 @@ import { Clock, Phone } from "lucide-react";
 import { AdmDropdown } from "../shared/adm-dropdown";
 import { loadAdminAttendanceRoster } from "@/app/admin/attendance/roster/actions";
 import type { RosterDay, RosterEntry, RosterStatusKey } from "@/lib/attendance-roster";
+import { dayMinutesLabel } from "@/lib/attendance-first-start";
+import { dayStartSourceLabel, minutesText } from "@/components/attendance/day-start-copy";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import type { WeeklyLimitChip } from "@/lib/staff-documents/weekly-limit";
 import { WeeklyLimitBadge } from "@/components/shared/weekly-limit-badge";
@@ -142,6 +144,8 @@ export function AttendanceRosterClient({
   }, [isToday, localeTag]);
 
   const empty = rosterDay.entries.length === 0;
+  // 「이른 출근 막기」(24)를 끈 회사는 기준 시각이 아예 안 온다 — 열도 그리지 않는다.
+  const showStart = rosterDay.entries.some((e) => e.firstStart);
   const sites = Array.from(new Set(rosterDay.entries.map((e) => e.siteName || c.rosterSiteUnknown))).sort();
   const rows = rosterDay.entries
     .filter((e) => siteFilter === "all" || (e.siteName || c.rosterSiteUnknown) === siteFilter)
@@ -251,6 +255,7 @@ export function AttendanceRosterClient({
                 <tr>
                   <th style={{ paddingLeft: 16 }}>{c.rosterColWho}</th>
                   <th>{c.rosterColSite}</th>
+                  {showStart ? <th className="r">{c.rosterColStart}</th> : null}
                   <th className="r">{c.rosterColIn}</th>
                   <th className="r">{c.rosterColOut}</th>
                   <th className="r">{c.rosterColBreak}</th>
@@ -292,7 +297,24 @@ export function AttendanceRosterClient({
                         </div>
                       </td>
                       <td>{site}</td>
-                      <td className="r num">{e.clockInTimeLabel}</td>
+                      {showStart ? (
+                        <td className="r num">
+                          {e.firstStart ? (
+                            <>
+                              {dayMinutesLabel(e.firstStart.startMinutes)}
+                              <span className="ro-src">{dayStartSourceLabel(e.firstStart.source, c)}</span>
+                            </>
+                          ) : (
+                            <span className="dim-cell">—</span>
+                          )}
+                        </td>
+                      ) : null}
+                      <td className="r num">
+                        {e.clockInTimeLabel}
+                        {e.firstStart && e.firstStart.lateMinutes > 0 ? (
+                          <span className="ro-late">{c.rosterLate.replace("{left}", minutesText(e.firstStart.lateMinutes, c))}</span>
+                        ) : null}
+                      </td>
                       <td className="r num">{e.clockOutTimeLabel ?? <span className="dim-cell">—</span>}</td>
                       <td className="r num">{breakCell(e, localeTag)}</td>
                       <td className="r">

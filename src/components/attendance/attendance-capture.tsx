@@ -27,6 +27,8 @@ import jsQR from "jsqr";
 import "./attendance.css";
 import "./clock-done.css";
 import { AIc, AttIcon } from "./att-icons";
+import { minutesText } from "./day-start-copy";
+import { dayMinutesLabel } from "@/lib/attendance-first-start";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import {
   submitAttendanceScan,
@@ -119,6 +121,11 @@ function useTokyoClock(enabled: boolean): string {
     };
   }, [enabled]);
   return text;
+}
+
+/** 결과 시트를 닫으면(끌기 · 바깥 · Esc) 홈으로 가는가 — 이른 출근은 다시 찍어도 같은 답이라 카메라를 다시 켜지 않는다. */
+export function dismissGoesHome(result: { ok: boolean; reason?: string | null } | null): boolean {
+  return result !== null && (result.ok || result.reason === "too_early");
 }
 
 export function AttendanceCapture({
@@ -321,7 +328,7 @@ export function AttendanceCapture({
     void startScanning();
   }, [startScanning]);
 
-  const onDismiss = result?.ok ? goHome : retry;
+  const onDismiss = dismissGoesHome(result) ? goHome : retry;
 
   const gpsText =
     gpsStatus === "ok"
@@ -332,7 +339,11 @@ export function AttendanceCapture({
           ? copy.gpsUnavailable
           : copy.gpsPending;
 
-  const scanHint = cameraError
+  // 「이른 출근 막기」(24) — QR 은 읽었고 시각만 이르다. 카메라 안내 대신 「현장 QR을 읽었어요」 한 줄만 남긴다.
+  const tooEarly = phase === "result" && result !== null && !result.ok && result.reason === "too_early";
+  const scanHint = tooEarly
+    ? copy.landingScanned
+    : cameraError
     ? copy.captureHintCamera
     : phase === "submitting"
       ? copy.captureHintSubmitting
@@ -348,7 +359,7 @@ export function AttendanceCapture({
       <ClockDone result={result} isOut={isOut} userName={userName} locale={locale} onHome={goHome} copy={copy} />
     ) : phase === "result" && result ? (
       // 스캔 화면(.att.capw, z-index 90) 위로 — 기본 z-[80] 이면 시트가 뒤에 깔려 실패가 안 보이고 꺼진 카메라 검은 화면에 멈춘다(2026-10-28).
-      <BottomSheet ariaLabel={isOut ? copy.resultOutTitle : copy.resultInTitle} className="att att__result-sheet capw-sheet" onClose={onDismiss} zIndexClassName="z-[100]">
+      <BottomSheet ariaLabel={result && !result.ok && result.reason === "too_early" ? copy.tooEarlyTitle : isOut ? copy.resultOutTitle : copy.resultInTitle} className="att att__result-sheet capw-sheet" onClose={onDismiss} zIndexClassName="z-[100]">
         <ResultSheet result={result} isOut={isOut} locale={locale} onHome={goHome} onRetry={retry} copy={copy} />
       </BottomSheet>
     ) : null;
@@ -435,7 +446,7 @@ export function AttendanceCapture({
       <video ref={videoRef} playsInline muted className="capw__video" />
       <canvas ref={canvasRef} style={{ display: "none" }} />
       <div className="capw__top">
-        <h1>{isOut ? copy.scanTitleOut : copy.scanTitleIn}</h1>
+        {tooEarly ? null : <h1>{isOut ? copy.scanTitleOut : copy.scanTitleIn}</h1>}
         <p>{scanHint}</p>
       </div>
       <div className={`capw__frame${locked ? " is-locked" : ""}${cameraError ? " is-idle" : ""}`} aria-hidden="true">
@@ -464,7 +475,7 @@ export function AttendanceCapture({
 }
 
 /** 결과 시트 — 아이콘 · 제목 · 한두 줄 · 버튼. 성공 체크는 그려지고, 실패 아이콘은 짧게 흔들린다. */
-function ResultSheet({
+export function ResultSheet({
   result,
   isOut,
   locale,
@@ -520,6 +531,35 @@ function ResultSheet({
     </div>
   );
   switch (result.reason) {
+    case "too_early": {
+      // 「이른 출근 막기」(24) — 남은 시간은 서버가 회사 시계로 센 값이다. 다시 찍어도 같으니 첫 단추는 「홈으로」.
+      const early = result.tooEarly;
+      return (
+        <div className="capr">
+          <span className="capr__ic is-warn" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="5" y="11" width="14" height="9" rx="2.5" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+            </svg>
+          </span>
+          <h3 className="capr__t">{copy.tooEarlyTitle}</h3>
+          {early ? (
+            <>
+              <p className="capr__s capr__s--bal">
+                {copy.tooEarlyOpens.replace("{time}", early.opensAtLabel).replace("{left}", minutesText(early.minutesLeft, copy))}
+              </p>
+              <p className="capr__s capr__s--bal">{copy.tooEarlyStart.replace("{time}", dayMinutesLabel(early.startMinutes))}</p>
+            </>
+          ) : null}
+          <button type="button" className="capw-btn" onClick={onHome}>
+            {copy.resultHomeButton}
+          </button>
+          <Link href="/mobile/attendance/correction" className="capw__link capw__link--pri">
+            {copy.tooEarlyCorrection}
+          </Link>
+        </div>
+      );
+    }
     case "radius":
       return fail(
         copy.resultRadiusTitle,

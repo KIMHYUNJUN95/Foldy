@@ -42,6 +42,7 @@ export const ORG_OWNED_TABLES = [
   "attendance_export_logs", // public
   "attendance_month_snapshots", // public
   "attendance_open_session_reminders", // public
+  "attendance_org_settings", // public
   "attendance_pay_allowances", // public
   "attendance_qr_tokens", // public
   "attendance_session_audits", // public

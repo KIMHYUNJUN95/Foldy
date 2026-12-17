@@ -29,6 +29,8 @@ import type { AdminCorrectionRow, AdminCorrectionField } from "@/lib/admin-atten
 import { attendanceMethodLabel as methodLabel } from "@/lib/attendance-console-labels";
 import { reviewReason, type ReviewReason } from "@/lib/attendance-review-reason";
 import { needsReviewRow, type AttendanceCorrectionStatus } from "@/lib/attendance";
+import { dayMinutesLabel } from "@/lib/attendance-first-start";
+import { dayStartSourceLabel, minutesText } from "@/components/attendance/day-start-copy";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import {
   approveCorrectionRequest,
@@ -838,6 +840,11 @@ export function AttendanceQueueClient({
                         >
                           {r.afterLabel}
                         </b>
+                        {r.clockInStart && r.clockInStart.earlyMinutes > 0 ? (
+                          <div style={{ marginTop: 4 }}>
+                            <span className="early-tag">{c.earlyStartBadge}</span>
+                          </div>
+                        ) : null}
                       </td>
                       <td style={{ maxWidth: 280 }}>
                         <div
@@ -1757,6 +1764,71 @@ function SessionPanel({
   );
 }
 
+/** 요청한 출근이 그날 기준보다 이르면 승인 전에 알린다(24 「이른 출근 막기」) — 막지는 않는다. */
+export function EarlyStartBox({ start, requested, c }: { start: AdminCorrectionRow["clockInStart"]; requested: string; c: Att }) {
+  if (!start || start.earlyMinutes <= 0) return null;
+  const time = dayMinutesLabel(start.startMinutes);
+  return (
+    <div className="early-box">
+      <div className="early-box__h">
+        <span>{c.earlyStartBadge}</span>
+        <span>{c.earlyStartDay.replace("{time}", time)}</span>
+        <span className="early-box__src">{dayStartSourceLabel(start.source, c)}</span>
+      </div>
+      <p>{c.earlyStartReview.replace("{time}", time).replace("{left}", minutesText(start.earlyMinutes, c)).replace("{in}", requested)}</p>
+    </div>
+  );
+}
+
+/** 전 → 후 한 칸. 기준보다 이른 출근 칸만 한 줄 모양 + 기준 안내, 나머지는 예전 모양 그대로(24 「이른 출근 막기」). */
+export function CorrectionDiff({ diff, start, c }: { diff: AdminCorrectionRow["diffs"][number]; start: AdminCorrectionRow["clockInStart"]; c: Att }) {
+  if (diff.field === "clock_in" && start && start.earlyMinutes > 0) {
+    return (
+      <>
+        <p className="early-diff">
+          <span className="sr-only">{c.corrPanelDiffBefore}</span>
+          <s>{diff.beforeLabel}</s>
+          <span aria-hidden="true">→</span>
+          <span className="sr-only">{c.corrPanelDiffAfter}</span>
+          <b>{diff.afterLabel}</b>
+        </p>
+        <EarlyStartBox start={start} requested={diff.afterLabel} c={c} />
+      </>
+    );
+  }
+  return (
+    <div className="diff">
+      <div className="diff__cell before">
+        <div className="diff__lbl">{c.corrPanelDiffBefore}</div>
+        <div className="diff__v strike">{diff.beforeLabel}</div>
+      </div>
+      <div className="diff__arrow">
+        <Ic>
+          <ChevronRight />
+        </Ic>
+      </div>
+      <div className="diff__cell after">
+        <div className="diff__lbl">{c.corrPanelDiffAfter}</div>
+        <div className="diff__v">{diff.afterLabel}</div>
+      </div>
+    </div>
+  );
+}
+
+/** 정정 승인이 안 된 이유. 이 패널에는 장소를 고르는 칸이 없어, 장소가 없으면 같은 화면의 「근무 추가」로 안내한다. */
+export function correctionApproveError(reason: string, c: Att): string {
+  switch (reason) {
+    case "forbidden":
+      return c.actionForbidden;
+    case "overlap":
+      return c.actionOverlap;
+    case "correction_site_required":
+      return c.corrActionSiteRequired;
+    default:
+      return c.actionFailed;
+  }
+}
+
 function CorrectionPanel({
   row,
   c,
@@ -1797,12 +1869,8 @@ function CorrectionPanel({
           c.corrActionDoneApprove,
         );
         onClose();
-      } else if (res.reason === "forbidden") {
-        setErr(c.actionForbidden);
-      } else if (res.reason === "overlap") {
-        setErr(c.actionOverlap);
       } else {
-        setErr(c.actionFailed);
+        setErr(correctionApproveError(res.reason, c));
       }
     });
   }
@@ -1889,21 +1957,7 @@ function CorrectionPanel({
           {row.diffs.map((d, i) => (
             <div className="pblock" key={i}>
               <div className="pblock__t">{c.corrPanelDiffSection(corrFieldLabel(d.field, c))}</div>
-              <div className="diff">
-                <div className="diff__cell before">
-                  <div className="diff__lbl">{c.corrPanelDiffBefore}</div>
-                  <div className="diff__v strike">{d.beforeLabel}</div>
-                </div>
-                <div className="diff__arrow">
-                  <Ic>
-                    <ChevronRight />
-                  </Ic>
-                </div>
-                <div className="diff__cell after">
-                  <div className="diff__lbl">{c.corrPanelDiffAfter}</div>
-                  <div className="diff__v">{d.afterLabel}</div>
-                </div>
-              </div>
+              <CorrectionDiff diff={d} start={row.clockInStart} c={c} />
             </div>
           ))}
 

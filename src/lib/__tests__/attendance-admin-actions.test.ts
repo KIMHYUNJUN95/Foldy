@@ -442,6 +442,33 @@ describe("정정 넘겨받기 · 자기 요청 (0-G G1 D2, 2026-12-09)", () => {
   });
 });
 
+describe("근무가 없는 정정 요청 승인 — 거절 이유 (24 「이른 출근 막기」, 2026-12-17)", () => {
+  const seed = (over: Partial<Row> = {}) => {
+    tables.attendance_sessions = [];
+    tables.profiles = [{ id: A, name: "가나" }];
+    tables.attendance_correction_requests = [{
+      id: "r1", organization_id: ORG, session_id: null, requested_by_user_id: A, status: "in_review", reviewed_by_user_id: "u-admin",
+      desired_clock_in_at: "2026-09-02T00:00:00.000Z", desired_clock_out_at: "2026-09-02T08:00:00.000Z", desired_clock_in_site_id: null, desired_clock_out_site_id: null, ...over,
+    }];
+  };
+
+  it("현장만 없으면 correction_site_required — 근무를 만들지 않는다", async () => {
+    seed();
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: false, reason: "correction_site_required" });
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it.each([["출근", { desired_clock_in_at: null }], ["퇴근", { desired_clock_out_at: null }]])("%s 시각이 없으면 지금처럼 invalid", async (_name, over) => {
+    seed(over);
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("시각 순서가 틀리면 현장이 없어도 invalid — 현장을 넣어도 승인되지 않는 요청이다", async () => {
+    seed({ desired_clock_out_at: "2026-09-01T08:00:00.000Z" });
+    await expect(approveCorrectionRequest({ requestId: "r1" })).resolves.toEqual({ ok: false, reason: "invalid" });
+  });
+});
+
 describe("수동 정정 자동 닫기 — 승인 · 반려와 같은 판정 (0-G G1 리뷰, 2026-12-09)", () => {
   const OTHER = "u-other";
   function seed(over: Partial<Row> = {}, sessionOver: Partial<Row> = {}) {

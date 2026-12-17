@@ -113,7 +113,8 @@ export async function loadNotificationActorNames(
   return names;
 }
 
-type Brief = { title: string; object: string; icon: NotificationIconKey; source: string; event: string };
+/** `unnamed` = `object` 가 이름이 아닌 문장 · 고정 글(묶음 줄에서 「외」를 붙이지 않는다). */
+type Brief = { title: string; object: string; unnamed?: boolean; icon: NotificationIconKey; source: string; event: string };
 
 function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, string>, buildings: NotificationBuildings): Brief {
   const dictionary = getDictionary(locale);
@@ -127,7 +128,7 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
 
   // N3 새 사건 — 저장 종류와 상관없이 `payload.eventKey` 로 먼저 본다.
   const event = eventNotificationText(payload, locale, buildings.names);
-  if (event) return { title: event.title, object: event.object, icon: event.icon, source: event.source, event: event.event };
+  if (event) return { title: event.title, object: event.object, unnamed: event.unnamed, icon: event.icon, source: event.source, event: event.event };
 
   if (
     (row.type === "task_shared" ||
@@ -256,16 +257,16 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
     const name = payload.subjectName ?? null;
     switch (payload.event) {
       case "correction_created":
-        return { title: copy.tCorrectionNew, object: name ?? copy.oShift, icon: "clock", source: src, event: payload.event };
+        return { title: copy.tCorrectionNew, object: name ?? copy.oShift, unnamed: !name, icon: "clock", source: src, event: payload.event };
       case "correction_approved":
-        return { title: copy.tCorrectionApproved, object: copy.oMyCorrection, icon: "check", source: src, event: payload.event };
+        return { title: copy.tCorrectionApproved, object: copy.oMyCorrection, unnamed: true, icon: "check", source: src, event: payload.event };
       case "correction_rejected":
-        return { title: copy.tCorrectionRejected, object: copy.oMyCorrection, icon: "clock", source: src, event: payload.event };
+        return { title: copy.tCorrectionRejected, object: copy.oMyCorrection, unnamed: true, icon: "clock", source: src, event: payload.event };
       case "abnormal_session":
-        if (payload.audience === "self") return { title: copy.tAbnormalSelf, object: copy.oMyOpenShift, icon: "clock", source: src, event: payload.event };
-        return { title: copy.tAbnormal, object: name ?? copy.oShift, icon: "clock", source: src, event: payload.event };
+        if (payload.audience === "self") return { title: copy.tAbnormalSelf, object: copy.oMyOpenShift, unnamed: true, icon: "clock", source: src, event: payload.event };
+        return { title: copy.tAbnormal, object: name ?? copy.oShift, unnamed: !name, icon: "clock", source: src, event: payload.event };
       default:
-        return { title: copy.tReminder, object: copy.oReminder, icon: "clock", source: src, event: payload.event };
+        return { title: copy.tReminder, object: copy.oReminder, unnamed: true, icon: "clock", source: src, event: payload.event };
     }
   }
 
@@ -280,6 +281,7 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
     return {
       title,
       object: admin ? copy.oIdDocCheck : copy.oIdDocRenew,
+      unnamed: true,
       icon: expired ? "flag" : "clock",
       source: copy.sIdDoc,
       event: `${payload.audience}:${payload.stage}`,
@@ -311,13 +313,20 @@ function briefOf(row: NotificationRow, locale: Locale, actorNames: Map<string, s
 
   // 모르는 종류 · 깨진 payload — 예전 긴 문장 그대로.
   const legacy = getNotificationDisplay(row, locale, buildings);
-  return { title: legacy.title, object: legacy.body, icon: "bell", source: legacy.kindLabel, event: "legacy" };
+  return { title: legacy.title, object: legacy.body, unnamed: true, icon: "bell", source: legacy.kindLabel, event: "legacy" };
 }
 
 /** 급한 알림이면 사건 id · 열쇠(N4). */
 function incidentFields(payload: unknown): Pick<NotificationView, "incidentId" | "incidentKey"> {
   const ref = incidentRefOf(payload);
   return ref ? { incidentId: ref.incidentId, incidentKey: ref.incidentKey } : {};
+}
+
+/** 손님 새 메시지(`guest_message.new`)면 대화별 합치기 열쇠 — 급한 사건 줄(답 없음 · AI 넘김)은 따로 남긴다(2026-12-17). */
+function guestMergeKey(row: NotificationRow): string | null {
+  const payload = (row.payload ?? {}) as { eventKey?: unknown; conversationId?: unknown };
+  if (payload.eventKey !== "guest_message.new" || typeof payload.conversationId !== "string" || !payload.conversationId) return null;
+  return `guest_message.new:${payload.conversationId}`;
 }
 
 /** 알림 행들 → 화면 줄(최근 순 그대로). `now` 는 테스트 · 같은 요청 안 일관성용. */
@@ -335,6 +344,7 @@ export function buildNotificationViews(
   const views = rows.map((row): NotificationView => {
     const brief = briefOf(row, options.locale, actorNames, options.buildings ?? EMPTY_NOTIFICATION_BUILDINGS);
     const incident = incidentFields(row.payload);
+    const mergeKey = incident.incidentId ? null : guestMergeKey(row);
     const checkinPayload =
       row.type === "checkin_staff_call" || row.type === "checkin_call_missed" || row.type === "checkin_staff_check"
         ? ((row.payload ?? {}) as { callId?: unknown })
@@ -351,11 +361,14 @@ export function buildNotificationViews(
       icon: brief.icon,
       title: brief.title,
       object: brief.object,
+      ...(brief.unnamed ? { unnamed: true as const } : {}),
       time: formatNotificationShortTime(row.created_at, todayKey, copy, timeZone),
       source: brief.source,
+      createdAt: row.created_at,
       dayKey: notificationDayKey(row.created_at, timeZone),
       // 급한 알림은 사건마다 따로 — 묶이면 두 번째 사건의 「맡기」가 숨는다(N4).
       groupKey: `${row.type}:${brief.event}${incident.incidentId ? `:${incident.incidentId}` : ""}`,
+      ...(mergeKey ? { mergeKey } : {}),
       ...incident,
     };
   });

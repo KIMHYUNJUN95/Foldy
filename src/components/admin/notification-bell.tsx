@@ -14,7 +14,7 @@ import { NotificationRowBody, rowLabelIds } from "@/components/notifications/not
 import { useLiveRefresh } from "@/components/shared/live-refresh";
 import { requestStaffCallReopen } from "@/lib/checkin/staff-call-events";
 import { notificationLiveSources } from "@/lib/live-sources";
-import { groupNotificationViews, type NotificationGroup } from "@/lib/notifications/grouping";
+import { groupNotificationViews, groupObjectText, notificationGroupId, type NotificationGroup } from "@/lib/notifications/grouping";
 import { AdminNotificationToasts } from "@/components/admin/notification-toasts";
 import { pushToasts, syncToastIncidents, takeNewToasts, type AdminToastItem } from "@/lib/notifications/admin-toasts";
 import { fillTemplate as fill } from "@/lib/notifications/urgent";
@@ -162,21 +162,22 @@ export function NotificationBell({
           ) : (
             <div className="nfw-pop__list">
               {groups.map((group) => {
+                const groupId = notificationGroupId(group);
                 const headDot = group.unread ? dotIndex++ : undefined;
                 const restDots = group.rest.map((item) => (item.unread ? dotIndex++ : undefined));
                 return (
                   <PopGroup
                     copy={copy}
-                    expanded={expanded.has(group.head.id)}
+                    expanded={expanded.has(groupId)}
                     group={group}
                     headDot={headDot}
-                    key={group.head.id}
+                    key={groupId}
                     onNavigate={() => setOpen(false)}
                     onToggle={() =>
                       setExpanded((prev) => {
                         const next = new Set(prev);
-                        if (next.has(group.head.id)) next.delete(group.head.id);
-                        else next.add(group.head.id);
+                        if (next.has(groupId)) next.delete(groupId);
+                        else next.add(groupId);
                         return next;
                       })
                     }
@@ -230,8 +231,7 @@ function PopGroup({
 }) {
   const restId = useId();
   const hasMore = group.rest.length > 0 && copy != null;
-  const object =
-    hasMore && !expanded && copy ? fill(copy.objectMore, { object: group.head.object }) : group.head.object;
+  const object = copy ? groupObjectText(group, expanded, copy.objectMore) : group.head.object;
   return (
     <>
       <PopRow

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition
 import type { ReactNode } from "react";
 import {
   deleteNotifications,
+  loadOlderNotifications,
   markAllNotificationsRead,
   markNotificationsAsRead,
 } from "@/actions/notifications";
@@ -21,11 +22,22 @@ import { requestStaffCallReopen } from "@/lib/checkin/staff-call-events";
 import { haptic } from "@/lib/haptics";
 import {
   groupNotificationViews,
+  groupObjectText,
+  idsReadByOpening,
+  notificationGroupId,
   sectionizeGroups,
   type NotificationGroup,
   type NotificationSection,
   type NotificationView,
 } from "@/lib/notifications/grouping";
+import {
+  appendOlderPage,
+  beginOlderPage,
+  firstInboxPage,
+  refreshInboxPages,
+  type InboxPage,
+} from "@/lib/notifications/inbox-pages";
+import { createReadAllRuns, runOptimisticChange } from "@/lib/notifications/optimistic-change";
 import type { FollowView } from "@/lib/notifications/follow-views";
 import {
   incidentRowStatus,
@@ -62,6 +74,8 @@ function prefersReducedMotion() {
 
 type NotificationListProps = {
   items: NotificationView[];
+  /** 첫 쪽보다 오래된 줄이 있으면 그 시작점 — 「더 보기」. */
+  nextCursor?: InboxPage["nextCursor"];
   todayKey: string;
   copy: Copy;
   /** N4 — 내가 받은 급한 알림 사건 상태(incidentId → 상태). 서버가 미리 읽는다. */
@@ -83,10 +97,11 @@ function filterListTab(views: NotificationView[], tab: ListTab): NotificationVie
 }
 
 export function NotificationList({
-  items,
+  items: firstItems,
+  nextCursor: firstCursor = null,
   todayKey,
   copy,
-  incidents = {},
+  incidents: firstIncidents = {},
   follows = [],
   viewerName = "",
   settingsHref = null,
@@ -110,6 +125,17 @@ export function NotificationList({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState("");
+  // 「더 보기」 — 서버가 새로 고치는 첫 쪽 + 이어 붙인 옛 쪽. 첫 쪽이 새로 오면 그리기 중에 맞춘다(`inbox-pages.ts`).
+  const firstPage: InboxPage = { items: firstItems, incidents: firstIncidents, nextCursor: firstCursor };
+  const [pages, setPages] = useState(() => firstInboxPage(firstPage));
+  const [seenItems, setSeenItems] = useState(firstItems);
+  if (seenItems !== firstItems) {
+    setSeenItems(firstItems);
+    setPages((prev) => refreshInboxPages(prev, firstPage));
+  }
+  const { items, incidents, nextCursor } = pages;
+  const [older, setOlder] = useState<"idle" | "loading" | "failed">("idle");
+  const [readAllRuns] = useState(createReadAllRuns);
 
   const views = useMemo(
     () =>
@@ -187,20 +213,19 @@ export function NotificationList({
       haptic("light"); // 지우기 = light(햅틱 공용 규칙 — medium 은 꾹 눌러 집기 전용)
       setOpenRow(null);
       setGone((prev) => new Set([...prev, ...ids]));
-      window.setTimeout(
-        () => setRemoved((prev) => new Set([...prev, ...ids])),
-        prefersReducedMotion() ? 0 : COLLAPSE_MS,
+      startTransition(() =>
+        runOptimisticChange({
+          delayMs: prefersReducedMotion() ? 0 : COLLAPSE_MS,
+          settle: () => setRemoved((prev) => new Set([...prev, ...ids])),
+          commit: () => inBatches(ids, deleteNotifications),
+          rollback: () => {
+            setGone((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+            setRemoved((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+            fail();
+          },
+          done: requestBadgeSync, // B1 — 앱 아이콘 숫자 · 탭 제목을 바로 다시 맞춘다
+        }),
       );
-      startTransition(async () => {
-        const result = await deleteNotifications(ids).catch(() => ({ ok: false as const }));
-        if (!result.ok) {
-          setGone((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
-          setRemoved((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
-          fail();
-          return;
-        }
-        requestBadgeSync(); // B1 — 앱 아이콘 숫자 · 탭 제목을 바로 다시 맞춘다
-      });
     },
     [fail],
   );
@@ -211,7 +236,7 @@ export function NotificationList({
       if (!unreadIds.length) return;
       setReadLocal((prev) => new Set([...prev, ...unreadIds]));
       startTransition(async () => {
-        const result = await markNotificationsAsRead(unreadIds).catch(() => ({ ok: false as const }));
+        const result = await inBatches(unreadIds, markNotificationsAsRead);
         if (!result.ok) {
           setReadLocal((prev) => new Set([...prev].filter((id) => !unreadIds.includes(id))));
           fail();
@@ -228,28 +253,51 @@ export function NotificationList({
     const unreadIds = views.filter((item) => item.unread).map((item) => item.id);
     haptic("light");
     setBusy(true);
+    const run = readAllRuns.begin();
     setReading(true); // 점이 차례로 사라진다
-    window.setTimeout(
-      () => {
-        setReadLocal((prev) => new Set([...prev, ...unreadIds]));
-        setReading(false);
-      },
-      prefersReducedMotion() ? 0 : READ_STAGGER_MS,
+    startTransition(() =>
+      runOptimisticChange({
+        delayMs: prefersReducedMotion() ? 0 : READ_STAGGER_MS,
+        settle: () => {
+          setReadLocal((prev) => new Set([...prev, ...unreadIds]));
+          setReading(false);
+        },
+        commit: markAllNotificationsRead,
+        rollback: () => {
+          setBusy(false);
+          setReading(false);
+          const undo = new Set([...unreadIds, ...run.fail()]); // 그 사이 「더 보기」로 온 줄도 같이
+          setReadLocal((prev) => new Set([...prev].filter((id) => !undo.has(id))));
+          fail();
+        },
+        done: () => {
+          run.done();
+          setBusy(false);
+          requestBadgeSync();
+        },
+      }),
     );
-    startTransition(async () => {
-      const result = await markAllNotificationsRead().catch(() => ({ ok: false as const }));
-      setBusy(false);
-      if (!result.ok) {
-        setReadLocal((prev) => new Set([...prev].filter((id) => !unreadIds.includes(id))));
-        fail();
-        return;
-      }
-      requestBadgeSync();
-    });
+  }
+
+  async function loadOlder() {
+    if (!nextCursor || older === "loading") return;
+    const coveredByReadAll = readAllRuns.watch();
+    setOlder("loading");
+    setPages(beginOlderPage);
+    const result = await loadOlderNotifications(nextCursor).catch(() => ({ ok: false as const }));
+    if (!result.ok) {
+      setOlder("failed");
+      return;
+    }
+    // 기다리는 동안 「모두 읽음」을 눌렀으면 그 전에 읽어 온 줄도 읽음으로 보인다(실패하면 같이 되돌린다).
+    const readNow = coveredByReadAll(result.items.filter((item) => item.unread).map((item) => item.id));
+    if (readNow.length) setReadLocal((prev) => new Set([...prev, ...readNow]));
+    setPages((prev) => appendOlderPage(prev, nextCursor, result));
+    setOlder("idle");
   }
 
   function openNotification(view: NotificationView) {
-    if (view.unread) markRead([view.id]);
+    markRead(idsReadByOpening(view, views));
     // N4: 급한 알림은 시트로 — 맡기 · 남은 시간 · 자세히(사건 상태를 못 읽었으면 보통 알림처럼 연다).
     if (view.incidentId && incidents[view.incidentId]) {
       setUrgentOpen(view);
@@ -299,6 +347,10 @@ export function NotificationList({
   }
 
   // ── 그리기 ──
+  // 탭은 불러온 줄만 거르므로, 탭이 비어 있어도 더 오래된 줄이 있으면 이어서 볼 수 있어야 한다.
+  const olderButton = nextCursor ? (
+    <OlderButton copy={copy} onLoad={() => void loadOlder()} state={older} />
+  ) : null;
   if (views.length === 0) {
     return (
       <div className="nfw">
@@ -309,6 +361,7 @@ export function NotificationList({
         ) : (
           <EmptyState body={copy.emptyBody} title={copy.empty} />
         )}
+        {olderButton}
       </div>
     );
   }
@@ -394,7 +447,8 @@ export function NotificationList({
             <SectionBlock key={section} label={sectionLabel[section]}>
               {groups.map((group) => {
                 const groupGone = group.ids.every((id) => gone.has(id));
-                const isOpen = expanded.has(group.head.id) && !selectMode;
+                const groupId = notificationGroupId(group);
+                const isOpen = expanded.has(groupId) && !selectMode;
                 const headDot = group.unread ? dotIndex++ : undefined;
                 const restDots = group.rest.map((item) => (item.unread ? dotIndex++ : undefined));
                 return (
@@ -406,7 +460,7 @@ export function NotificationList({
                     group={group}
                     groupGone={groupGone}
                     headDot={headDot}
-                    key={group.head.id}
+                    key={groupId}
                     onDelete={removeIds}
                     onOpen={openNotification}
                     onOpenRow={setOpenRow}
@@ -414,8 +468,8 @@ export function NotificationList({
                     onToggleExpand={() =>
                       setExpanded((prev) => {
                         const next = new Set(prev);
-                        if (next.has(group.head.id)) next.delete(group.head.id);
-                        else next.add(group.head.id);
+                        if (next.has(groupId)) next.delete(groupId);
+                        else next.add(groupId);
                         return next;
                       })
                     }
@@ -433,6 +487,8 @@ export function NotificationList({
           ))}
         </div>
       )}
+
+      {tab === "following" ? null : olderButton}
 
       {selectMode ? (
         <div className="nfw-bar">
@@ -455,7 +511,14 @@ export function NotificationList({
             if (isTablet) setActiveId(urgentOpen.id);
             splitPush(href);
           }}
-          onStale={() => router.refresh()}
+          onStale={(latest) => {
+            // 이어 붙인 옛 줄은 첫 쪽 새로 고침에 안 들어오므로 방금 본 상태를 바로 넣는다.
+            const incidentId = urgentOpen.incidentId;
+            if (incidentId) {
+              setPages((prev) => ({ ...prev, incidents: { ...prev.incidents, [incidentId]: latest } }));
+            }
+            router.refresh();
+          }}
           snapshot={incidents[urgentOpen.incidentId]}
           timeZone={timeZone}
           view={urgentOpen}
@@ -493,6 +556,31 @@ export function NotificationList({
           )}
         </BottomSheet>
       ) : null}
+    </div>
+  );
+}
+
+/** 서버가 한 번에 받는 만큼(1000건)씩 — 「더 보기」로 많이 불러온 뒤 한꺼번에 고르면 넘을 수 있다. */
+async function inBatches(ids: string[], run: (ids: string[]) => Promise<{ ok: boolean }>): Promise<{ ok: boolean }> {
+  for (let i = 0; i < ids.length; i += 1000) {
+    const result = await run(ids.slice(i, i + 1000)).catch(() => ({ ok: false }));
+    if (!result.ok) return { ok: false };
+  }
+  return { ok: true };
+}
+
+function OlderButton({ copy, state, onLoad }: { copy: Copy; state: "idle" | "loading" | "failed"; onLoad: () => void }) {
+  const loading = state === "loading";
+  return (
+    <div className="nfw-older">
+      {state === "failed" ? (
+        <p className="nfw-msg" role="alert">
+          {copy.loadMoreFailed}
+        </p>
+      ) : null}
+      <button aria-busy={loading} aria-disabled={loading} onClick={onLoad} type="button">
+        {loading ? copy.loadingMore : copy.loadMore}
+      </button>
     </div>
   );
 }
@@ -601,10 +689,10 @@ function GroupBlock(props: GroupBlockProps) {
   const restId = useId();
   const liveRest = group.rest.filter((item) => !gone.has(item.id));
   const hasMore = group.rest.length > 0;
-  // 묶음 줄 = 대표(가장 최근) + 나머지. 접혀 있으면 「‘대표’ 외」, 지우기 · 읽음 · 선택은 묶음 전부에.
+  // 묶음 줄 = 대표(가장 최근) + 나머지. 접혀 있으면 「‘대표’ 외」(`groupObjectText`), 지우기 · 읽음 · 선택은 묶음 전부에.
   const rowIds = expanded ? [group.head.id] : group.ids;
   const rowUnread = expanded ? group.head.unread : group.unread;
-  const object = hasMore && !expanded ? fill(copy.objectMore, { object: group.head.object }) : group.head.object;
+  const object = groupObjectText(group, expanded, copy.objectMore);
   const selectIds = group.ids;
 
   return (

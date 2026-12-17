@@ -11,21 +11,28 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { notificationBuildingsFor } from "@/lib/buildings/catalog";
 import { isMissingColumnError } from "@/lib/notifications/b1-schema-fallback";
+import { buildNotificationViews, loadNotificationActorNames } from "@/lib/notifications/brief";
 import type { FollowTarget } from "@/lib/notifications/catalog";
 import { loadFollowId } from "@/lib/notifications/follow-views";
-import { loadIncidentSnapshots } from "@/lib/notifications/incident-state";
+import { incidentIdsOf, loadIncidentSnapshots } from "@/lib/notifications/incident-state";
 import {
-  deleteNotifications as deleteNotificationsInDb,
+  deleteNotificationsInChunks,
+  listNotificationsPage,
+  parseNotificationCursor,
+  type NotificationCursor,
   markAllNotificationsRead as markAllNotificationsReadInOrg,
   markAllNotificationsReadReturningIds,
   markNotificationRead,
-  markNotificationsReadByIds,
+  markNotificationsReadInChunks,
   markNotificationsUnreadInChunks,
   MARK_ALL_UNDO_LIMIT,
   countUnreadNotifications,
 } from "@/lib/notifications/queries";
+import type { InboxPage } from "@/lib/notifications/inbox-pages";
 import { notificationScopeForSession } from "@/lib/notifications/session-gate";
+import { getOrgLocale } from "@/lib/org-locale";
 import type { AppSession } from "@/lib/session";
 import type { Database } from "@/types/database";
 
@@ -39,10 +46,58 @@ function same<R>(result: R): InboxOutcome<R> {
   return { result, changed: false };
 }
 
-/** 클라이언트가 보낸 id 목록 — 문자열 · 중복 제거 · 한 번에 `cap`건까지(기본 200). */
-function sanitizeIds(ids: unknown, cap = 200): string[] {
+/** 클라이언트가 보낸 id 목록 — 문자열 · 중복 제거 · 한 번에 `cap`건까지. */
+function sanitizeIds(ids: unknown, cap: number): string[] {
   if (!Array.isArray(ids)) return [];
   return Array.from(new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))).slice(0, cap);
+}
+
+/**
+ * 모바일 알림함 「더 보기」 — 커서보다 오래된 한 쪽. 첫 쪽(`/mobile/notifications`)과 같은 범위 · 같은 줄 만들기
+ * (회사 시간대 · 건물 이름 · 보낸 사람 · 사건 상태)를 쓴다. 읽기만 하므로 화면 캐시는 건드리지 않는다.
+ */
+export async function loadOlderNotificationsForSession(
+  session: AppSession | null,
+  db: () => Promise<Db>,
+  rawCursor: unknown,
+  /** 건물 이름 읽기 — 목록 캐시가 `next/cache` 를 쓰므로 core 가 직접 부르지 않고 호출부가 넘긴다. */
+  loadBuildings: typeof notificationBuildingsFor,
+): Promise<({ ok: true } & InboxPage) | { ok: false; error: "unauthorized" | "invalid" | "failed" }> {
+  const scope = notificationScopeForSession(session);
+  if (!session || !scope) return { ok: false, error: "unauthorized" };
+  const before: NotificationCursor | null = parseNotificationCursor(rawCursor);
+  if (!before) return { ok: false, error: "invalid" };
+  const locale = session.user.preferredLanguage;
+  try {
+    const client = await db();
+    const [feed, buildings, orgLocale] = await Promise.all([
+      listNotificationsPage(client, scope, { before }).then(async (page) => {
+        const [actorNames, incidents] = await Promise.all([
+          loadNotificationActorNames(client, page.items),
+          loadIncidentSnapshots({
+            organizationId: scope.organizationId,
+            userId: scope.userId,
+            incidentIds: incidentIdsOf(page.items),
+          }),
+        ]);
+        return { ...page, actorNames, incidents };
+      }),
+      loadBuildings(scope.organizationId, locale),
+      getOrgLocale(scope.organizationId),
+    ]);
+    if (feed.schemaUnavailable) return { ok: false, error: "failed" };
+    const { views } = buildNotificationViews(feed.items, {
+      locale,
+      timeZone: orgLocale.timezone,
+      actorNames: feed.actorNames,
+      buildings,
+      checkin: { surface: "mobile", canViewCheckin: session.capabilities.includes("checkin.view") },
+    });
+    return { ok: true, items: views, incidents: feed.incidents, nextCursor: feed.nextCursor };
+  } catch (error) {
+    console.error("[notifications] load older failed", error instanceof Error ? error.message : "unknown");
+    return { ok: false, error: "failed" };
+  }
 }
 
 export async function markNotificationAsReadForSession(session: AppSession | null, db: () => Promise<Db>, notificationId: string) {
@@ -57,9 +112,9 @@ export async function markNotificationAsReadForSession(session: AppSession | nul
 export async function markNotificationsAsReadForSession(session: AppSession | null, db: () => Promise<Db>, ids: string[]) {
   const scope = notificationScopeForSession(session);
   if (!scope) return same(UNAUTHORIZED);
-  const clean = sanitizeIds(ids);
+  const clean = sanitizeIds(ids, MARK_ALL_UNDO_LIMIT);
   if (!clean.length) return same({ ok: true as const });
-  const ok = await markNotificationsReadByIds(await db(), clean, scope);
+  const ok = await markNotificationsReadInChunks(await db(), clean, scope);
   if (!ok) return same({ ok: false as const, error: "save_failed" });
   return { result: { ok: true as const }, changed: true };
 }
@@ -81,9 +136,9 @@ export async function markNotificationsAsUnreadForSession(session: AppSession | 
 export async function deleteNotificationsForSession(session: AppSession | null, db: () => Promise<Db>, rawIds: string[]) {
   const scope = notificationScopeForSession(session);
   if (!scope) return same(UNAUTHORIZED);
-  const ids = sanitizeIds(rawIds);
+  const ids = sanitizeIds(rawIds, MARK_ALL_UNDO_LIMIT);
   if (!ids.length) return same({ ok: true as const });
-  const ok = await deleteNotificationsInDb(await db(), ids, scope);
+  const ok = await deleteNotificationsInChunks(await db(), ids, scope);
   if (!ok) return same({ ok: false as const, error: "delete_failed" });
   return { result: { ok: true as const }, changed: true };
 }

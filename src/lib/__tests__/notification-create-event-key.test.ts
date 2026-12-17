@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({ ma
 vi.mock("@/lib/notifications/enqueue", () => ({
   enqueueNotification: async (_s: unknown, input: Record<string, unknown>) => {
     state.enqueued.push(input);
-    return state.result ?? { status: "queued", created: 1, failed: 0, pushQueued: 0, pushFailed: 0, plan: {}, incidentKey: null };
+    return state.result ?? { status: "queued", created: 1, failed: 0, pushQueued: 0, pushFailed: 0, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null };
   },
 }));
 
@@ -63,7 +63,7 @@ describe("createNotification — 공용 엔진 어댑터(N3)", () => {
   });
 
   it("이미 보냄(중복, created 0)은 failed 아님", async () => {
-    state.result = { status: "queued", created: 0, failed: 0, pushQueued: 0, pushFailed: 0, plan: {}, incidentKey: null };
+    state.result = { status: "queued", created: 0, failed: 0, pushQueued: 0, pushFailed: 0, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null };
     expect(await createNotification(client, { ...base, type: "attendance_activity", payload: {} })).toEqual({
       created: false,
       id: null,
@@ -72,7 +72,7 @@ describe("createNotification — 공용 엔진 어댑터(N3)", () => {
   });
 
   it("쓰기 실패는 failed: true", async () => {
-    state.result = { status: "failed", reason: "insert_failed", failed: 1, plan: {}, incidentKey: null, incidentId: null };
+    state.result = { status: "failed", reason: "insert_failed", failed: 1, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null, incidentId: null };
     expect(await createNotification(client, { ...base, type: "attendance_activity", payload: {} })).toEqual({
       created: false,
       id: null,
@@ -130,9 +130,9 @@ describe("notifyBugReportCreated — 공용 엔진으로", () => {
 describe("notifyBugReportCreated — 보내기 결과를 버리지 않는다", () => {
   it("쓰기 실패(failed) · 푸시 대기열 실패면 키와 수만 남긴다(내용 · 사람 id 없음)", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    state.result = { status: "failed", reason: "insert_failed", failed: 2, plan: {}, incidentKey: null, incidentId: null };
+    state.result = { status: "failed", reason: "insert_failed", failed: 2, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null, incidentId: null };
     await notifyBugReportCreated({ reportId: "b-2", reportTitle: "비밀 제목", organizationId: "org-1", actorUserId: "u-actor" });
-    state.result = { status: "queued", created: 1, failed: 0, pushQueued: 0, pushFailed: 1, plan: {}, incidentKey: null };
+    state.result = { status: "queued", created: 1, failed: 0, pushQueued: 0, pushFailed: 1, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null };
     await notifyBugReportCreated({ reportId: "b-3", reportTitle: "비밀 제목", organizationId: "org-1", actorUserId: "u-actor" });
     state.result = null;
     expect(errors).toHaveBeenCalledTimes(2);
@@ -193,16 +193,16 @@ describe("여러 사람 알림(예전 직접 알림) — 공용 엔진으로(N3)
     });
 
   it("결과를 돌려준다 — 이미 보냄(dedupe, 만든 것 0 · 실패 0)은 실패 아님", async () => {
-    state.result = { status: "queued", created: 0, failed: 0, pushQueued: 0, pushFailed: 0, plan: {}, incidentKey: null };
-    expect(await fanOut()).toEqual({ created: 0, failed: false });
+    state.result = { status: "queued", created: 0, failed: 0, pushQueued: 0, pushFailed: 0, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null };
+    expect(await fanOut()).toEqual({ created: 0, failed: false, delivered: true });
   });
 
   it("엔진 실패 · 알림 줄 쓰기 실패는 failed true", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    state.result = { status: "failed", reason: "insert_failed", failed: 1, plan: {}, incidentKey: null, incidentId: null };
-    expect(await fanOut()).toEqual({ created: 0, failed: true });
-    state.result = { status: "queued", created: 1, failed: 1, pushQueued: 0, pushFailed: 0, plan: {}, incidentKey: null };
-    expect(await fanOut()).toEqual({ created: 1, failed: true });
+    state.result = { status: "failed", reason: "insert_failed", failed: 1, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null, incidentId: null };
+    expect(await fanOut()).toEqual({ created: 0, failed: true, delivered: false });
+    state.result = { status: "queued", created: 1, failed: 1, pushQueued: 0, pushFailed: 0, plan: { recipients: [{ userId: "u-1" }] }, incidentKey: null };
+    expect(await fanOut()).toEqual({ created: 1, failed: true, delivered: false });
     errors.mockRestore();
   });
 });

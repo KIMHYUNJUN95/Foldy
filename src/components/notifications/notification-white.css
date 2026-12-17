@@ -101,6 +101,11 @@
 .nfw-sec { padding: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-done); }
 .nfw-sec:first-child { padding-top: 0; }
 .nfw-msg { margin: 0; font-size: 13px; color: var(--nfw-red); }
+/* 「더 보기」 — 게시판(.bdw-more)과 같은 모양. 글자가 커지면 높이도 늘어난다. */
+.nfw-older { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; text-align: center; }
+.nfw-older button { width: 100%; min-height: 50px; padding: 8px 16px; border: 0; border-radius: 14px; background: var(--nfw-field); font-size: 15px; font-weight: 600; color: #3a3746; cursor: pointer; transition: transform 140ms var(--nfw-ease); }
+.nfw-older button:not([aria-disabled="true"]):active { transform: scale(.97); }
+.nfw-older button[aria-disabled="true"] { color: var(--nfw-soft); cursor: default; }
 .nfw-empty { padding: 48px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .nfw-empty b { font-size: 15px; font-weight: 600; color: var(--nfw-ink); }
 .nfw-empty span { font-size: 13px; color: var(--nfw-faint); }

@@ -288,12 +288,73 @@ describe("근무 외 시간(P1) · 스태프 단계(P2)", () => {
 
   it("P2: 스태프는 근무 중일 때만 푸시, 본인이 켜면 근무 밖에도", () => {
     const e = { entry: entry("cleaning.assignment_changed"), subjectUserIds: ["staff"] };
-    expect(of(planRecipients(e, ctx()), "staff")?.channels).toEqual(["in_app"]);
+    const othersOnDuty = { clockedIn: new Set(["mgr1"]), scheduled: new Set<string>() };
+    expect(of(planRecipients(e, ctx({ duty: othersOnDuty })), "staff")?.channels).toEqual(["in_app"]);
     expect(
       of(planRecipients(e, ctx({ duty: { clockedIn: new Set(), scheduled: new Set(["staff"]) } })), "staff")?.channels,
     ).toEqual(["in_app", "push"]);
     const prefs = new Map([["staff", { pushOutsideDuty: true }]]);
-    expect(of(planRecipients(e, ctx({ globalPrefs: prefs })), "staff")?.channels).toEqual(["in_app", "push"]);
+    expect(of(planRecipients(e, ctx({ duty: othersOnDuty, globalPrefs: prefs })), "staff")?.channels).toEqual(["in_app", "push"]);
+  });
+});
+
+describe("근무 중인 사람을 아무도 모를 때(2026-12-17) — 근무 시간 안이면 근무 중 조건을 걸지 않는다", () => {
+  const guest = { entry: entry("guest_message.new") };
+  const assigned = { entry: entry("cleaning.assignment_changed"), subjectUserIds: ["staff"] };
+  const PUSH = ["in_app", "push"];
+
+  it("손님 메시지 — 출근 0명 · 근무 시간 안이면 후보에게 푸시, 근무 중 표시는 사실대로 아님", () => {
+    const plan = planRecipients(guest, ctx());
+    expect(of(plan, "mgr1")).toMatchObject({ channels: PUSH, onDuty: false });
+  });
+
+  it("단계 기본 「근무 중에만」 스태프도 푸시", () => {
+    expect(of(planRecipients(assigned, ctx()), "staff")).toMatchObject({ channels: PUSH, onDuty: false });
+  });
+
+  it("본인이 직접 고른 「근무 중에만」은 그대로 — 안 울린다", () => {
+    const globalPrefs = new Map([
+      ["staff", { deliveryStyle: "on_duty" as const }],
+      ["mgr1", { deliveryStyle: "on_duty" as const }],
+    ]);
+    expect(of(planRecipients(assigned, ctx({ globalPrefs })), "staff")?.channels).toEqual(["in_app"]);
+    expect(of(planRecipients(guest, ctx({ globalPrefs })), "mgr1")?.channels).toEqual(["in_app"]);
+  });
+
+  it("근무 시간 밖이면 예전처럼 안 울린다", () => {
+    expect(of(planRecipients(guest, ctx({ nowMinutes: NIGHT })), "mgr1")?.channels).toEqual(["in_app"]);
+    expect(of(planRecipients(assigned, ctx({ nowMinutes: NIGHT })), "staff")?.channels).toEqual(["in_app"]);
+  });
+
+  it("한 명이라도 출근(또는 근무 예정)이면 그 사람만 — 예전과 같다", () => {
+    for (const duty of [
+      { clockedIn: new Set(["mgr1"]), scheduled: new Set<string>() },
+      { clockedIn: new Set<string>(), scheduled: new Set(["mgr1"]) },
+    ]) {
+      const plan = planRecipients(guest, ctx({ duty }));
+      expect(of(plan, "mgr1")).toMatchObject({ channels: PUSH, onDuty: true });
+      expect(of(plan, "mgr2")?.channels).toEqual(["in_app"]);
+    }
+  });
+
+  it("개인 끔 · 조용한 시간 · 잠깐 끄기 · 요약 · 회사 채널은 그대로 막는다", () => {
+    const blocked: Partial<RecipientContext>[] = [
+      { eventPrefs: new Map([["mgr1", { push: false }]]) },
+      { eventPrefs: new Map([["mgr1", { mode: "digest" as const }]]) },
+      { globalPrefs: new Map([["mgr1", { quietStartMinutes: NOON - 60, quietEndMinutes: NOON + 60 }]]) },
+      { globalPrefs: new Map([["mgr1", { mutedUntilMs: 2_000 }]]), nowMs: 1_000 },
+      { orgEvent: { channels: ["in_app"] } },
+      { orgEvent: { digest: true } },
+    ];
+    for (const over of blocked) expect(of(planRecipients(guest, ctx(over)), "mgr1")?.channels).toEqual(["in_app"]);
+  });
+
+  it("급함 ② 「닿는 사람」 — 단계 기본 스태프만 구독해 있어도 닿음으로 보고 ③ 까지 바로 넘기지 않는다", () => {
+    const stalled = { entry: entry("guest_message.stalled"), recipientUserIds: ["staff"] };
+    const plan = planRecipients(stalled, ctx({ pushReachable: new Set(["staff"]) }));
+    expect(ids(plan)).toEqual(["staff"]);
+    expect(of(plan, "staff")?.channels).toEqual(PUSH);
+    expect(plan.urgent?.step).toBe(2);
   });
 });
 

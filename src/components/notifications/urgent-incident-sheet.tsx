@@ -63,7 +63,7 @@ export function UrgentIncidentSheet({
   onClose: () => void;
   onOpenTarget: ((href: string) => void) | null;
   /** 닫을 때 사건 상태가 처음 받은 것과 달라졌으면(맡음 · 끝남) 부른다 — 목록 줄의 「아직 아무도 안 맡음」을 새로 읽게. */
-  onStale?: () => void;
+  onStale?: (latest: IncidentSnapshot) => void;
 }) {
   const { state, remaining, claim } = useIncidentClaim(snapshot, viewerName);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -81,7 +81,7 @@ export function UrgentIncidentSheet({
       dismissDisabled={pending}
       onClose={() => {
         onClose();
-        if (snap.status !== snapshot.status) onStale?.();
+        if (snap.status !== snapshot.status) onStale?.(snap);
       }}
     >
       {({ close }) => (

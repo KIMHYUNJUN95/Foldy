@@ -200,6 +200,7 @@ export async function notifyBoardPostAuthor(
  * 권한 있는 근태 관리자 경고(정정 생성 / 이상 세션)를 전달된
  * 수신자(owner + attendance_payroll_admin id — 해석은 호출자가 한다. 이 함수는 가시 범위를 절대 넓히지
  * 않는다)에게 팬아웃하고 작업자 본인은 제외한다. `dedupeBase` 는 이벤트마다 고유해야 하며 수신자 id 가 덧붙는다.
+ * 새로 들어간 줄 수와 실패 여부를 돌려준다(크론 셈에 쓴다).
  */
 export async function notifyAttendanceAdmins(
   supabase: SupabaseClient<Database>,
@@ -212,8 +213,8 @@ export async function notifyAttendanceAdmins(
     sourceId: string;
     payload: AttendanceNotificationPayload;
   },
-): Promise<void> {
-  await enqueueLegacyFanOut(supabase, {
+): Promise<{ created: number; failed: boolean; delivered: boolean }> {
+  return enqueueLegacyFanOut(supabase, {
     organizationId: params.organizationId,
     recipientUserIds: params.recipientUserIds,
     actorUserId: params.actorUserId,
@@ -258,12 +259,12 @@ export async function createAttendanceOpenSessionReminder(
 
 /**
  * 지난 날짜에 열린 채 남은 근무 — 당사자 본인 알림(카탈로그 `attendance.abnormal_session` = attendance.manage + 당사자).
- * 관리자 알림(`notifyAttendanceAdmins`)과 따로 본인용 글(이름 없음 — 잠금 화면에 남의 이름이 나오지 않는다). 근무 · 날짜마다 한 번.
+ * 관리자 알림(`notifyAttendanceAdmins`)과 따로 본인용 글(이름 없음 — 잠금 화면에 남의 이름이 나오지 않는다). 근무 · 단계(`staleSessionStage`)마다 한 번.
  */
 export async function createAttendanceStaleSessionSelfNotice(
   service: SupabaseClient<Database>,
-  params: { organizationId: string; userId: string; sessionId: string; dateKey: string },
-): Promise<{ created: boolean; failed: boolean }> {
+  params: { organizationId: string; userId: string; sessionId: string; dedupeKey: string },
+): Promise<{ created: boolean; failed: boolean; delivered: boolean }> {
   try {
     const result = await enqueueNotification(service, {
       organizationId: params.organizationId,
@@ -272,15 +273,15 @@ export async function createAttendanceStaleSessionSelfNotice(
       href: "/mobile/attendance",
       sourceType: "attendance",
       sourceId: params.sessionId,
-      dedupeKey: `attendance_stale_self:${params.sessionId}:${params.dateKey}`,
+      dedupeKey: params.dedupeKey,
       payload: { event: "abnormal_session", audience: "self", subjectUserId: params.userId, sessionId: params.sessionId },
     });
-    if (result.status === "failed") return { created: false, failed: true };
-    if (result.status === "skipped") return { created: false, failed: false };
-    return { created: result.created > 0, failed: result.failed > 0 };
+    if (result.status === "failed") return { created: false, failed: true, delivered: false };
+    if (result.status === "skipped") return { created: false, failed: false, delivered: false };
+    return { created: result.created > 0, failed: result.failed > 0, delivered: isDelivered(result) };
   } catch (error) {
     console.error("[notifications] stale session self notice failed", error instanceof Error ? error.message : "unknown");
-    return { created: false, failed: true };
+    return { created: false, failed: true, delivered: false };
   }
 }
 
@@ -461,6 +462,11 @@ function asPayloadObject(payload: CreateNotificationInput["payload"]): LegacyPay
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as LegacyPayload) : {};
 }
 
+/** 받는 사람이 있고 모두의 알림 줄이 있다(새로 들어갔거나 이미 있음 · 실패 0) — 이때만 「보냄 표시」(`sent-marks.ts`)를 남긴다. */
+function isDelivered(result: Extract<Awaited<ReturnType<typeof enqueueNotification>>, { status: "queued" }>): boolean {
+  return result.failed === 0 && result.plan.recipients.length > 0;
+}
+
 /**
  * 예전 종류 알림 → 공용 엔진(N3, 2026-12-13). 받는 사람은 부르는 쪽이 이미 정한 목록 그대로(엔진은 줄이기만 — 활성 멤버 ·
  * 회사 끔 · 개인 끔 · 「요약으로」 · 2순위 개인 푸시 켬). 사건 키는 `eventKeyFromLegacy`(24a §6), 저장 줄 모양(type · href ·
@@ -483,11 +489,11 @@ async function enqueueLegacy(
     payload: CreateNotificationInput["payload"];
   },
   options: { contextCache?: RecipientContextCache } = {},
-): Promise<{ created: number; failed: boolean }> {
+): Promise<{ created: number; failed: boolean; delivered: boolean }> {
   const payload = asPayloadObject(input.payload);
   const eventKey =
     typeof payload.eventKey === "string" ? payload.eventKey : eventKeyFromLegacy(input.type, payload);
-  if (!eventKey) return { created: 0, failed: true };
+  if (!eventKey) return { created: 0, failed: true, delivered: false };
   try {
     const result = await enqueueNotification(
       service,
@@ -509,11 +515,11 @@ async function enqueueLegacy(
     if (result.status === "skipped") {
       const failed = result.reason === "unknown_event" || result.reason === "no_storage";
       if (failed) console.error("[notifications] legacy enqueue skipped", { type: input.type, reason: result.reason });
-      return { created: 0, failed };
+      return { created: 0, failed, delivered: false };
     }
     if (result.status === "failed") {
       console.error("[notifications] legacy enqueue failed", { type: input.type, reason: result.reason, failed: result.failed });
-      return { created: 0, failed: true };
+      return { created: 0, failed: true, delivered: false };
     }
     if (result.failed > 0 || result.pushFailed > 0) {
       console.error("[notifications] legacy enqueue incomplete", {
@@ -522,14 +528,14 @@ async function enqueueLegacy(
         pushFailed: result.pushFailed,
       });
     }
-    return { created: result.created, failed: result.failed > 0 };
+    return { created: result.created, failed: result.failed > 0, delivered: isDelivered(result) };
   } catch (error) {
     // 로그에는 종류 · 오류 이름만 — dedupe 키(사용자 id 포함) · 내용은 남기지 않는다.
     console.error("[notifications] legacy enqueue failed", {
       type: input.type,
       error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
     });
-    return { created: 0, failed: true };
+    return { created: 0, failed: true, delivered: false };
   }
 }
 
@@ -551,9 +557,9 @@ async function enqueueLegacyFanOut(
     payload: CreateNotificationInput["payload"];
   },
   options: { contextCache?: RecipientContextCache } = {},
-): Promise<{ created: number; failed: boolean }> {
+): Promise<{ created: number; failed: boolean; delivered: boolean }> {
   const recipients = Array.from(new Set(input.recipientUserIds)).filter((id) => id && id !== input.actorUserId);
-  if (recipients.length === 0) return { created: 0, failed: false };
+  if (recipients.length === 0) return { created: 0, failed: false, delivered: false };
   return enqueueLegacy(
     service,
     {

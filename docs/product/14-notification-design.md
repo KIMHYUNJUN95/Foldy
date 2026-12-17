@@ -6,6 +6,9 @@
 
 - **카탈로그** `src/lib/notifications/catalog.ts` — 사건 키 · 우선순위(1~3) · 받는 사람(권한 키) · 기본 채널 · 잠금 · ★ 급함 · 건물별 · 따라가기.
 - **받는 사람** `recipients.ts`(순수 함수 `planRecipients` · `canFollow`) — 후보는 `notification_member_candidates`(활성 · 정지 아님 · 운영자 아님) 하나.
+  **근무 중인 사람이 아무도 없을 때(2026-12-17, main 반영)**: 회사 근무 시간 창 안인데 출근도 예정도 0명이면, 「근무 중만 푸시」 사건과 단계 기본 「근무 중에만」은
+  받는 사람 모두에게 푸시한다(출근을 안 찍는 회사에서 아무도 못 받던 것). 본인이 직접 고른 「근무 중에만」 · 끔 · 조용한 시간 · 잠깐 끄기 · 요약 · 회사 채널 설정 ·
+  근무 외 규칙은 그대로. 한 명이라도 출근하면 예전과 같다.
   회사 끔 · 개인 끔(잠금이면 무시) · 요약 · 조용한 시간(개인만) · 스태프는 근무 중에만 푸시 · 근무 외 급한 알림은 회사 설정(기본 앱 안 + 요약) ·
   ★ 급함 순서 ① 근무 중 ∩ 권한 → ② 권한 전원 → ③ 어드민 단계. 시각은 회사 시간대(`org-time.ts`).
   **근무 외 직원 호출 받는 사람(2026-12-16, 커밋 전)**: 직원 호출(`checkin.staff_call`, 카탈로그 `offHoursOnCall`)만은 근무 외(출근자 0명 AND 근무 시간 창 밖)에
@@ -127,15 +130,31 @@
 
 ### 묶음 · 구간 · 탭
 
-- **묶음**: 같은 도쿄 날짜 + 같은 종류(`type` + 사건)가 **이어지면** 한 줄 — 「‘가장 최근 것’ 외」 + 「N개 더 ⌄」, 누르면 그 자리에서
+- **묶음**: 같은 날짜(회사 시간대) + 같은 종류(`type` + 사건)가 **이어지면** 한 줄 — 「‘가장 최근 것’ 외」 + 「N개 더 ⌄」, 누르면 그 자리에서
   펼쳐진다(작은 아이콘 줄, 다시 「접기」). 사이에 다른 종류가 끼면 끊는다(시간 순서 유지). 순수 함수 `src/lib/notifications/grouping.ts`
   (`groupNotificationViews`), 테스트 `src/lib/__tests__/notification-grouping.test.ts`.
+  **「외」는 이름이 있을 때만(2026-12-17, main 반영)** — 같은 대화로 합친 줄과, 둘째 줄이 이름이 아닌 문장 · 고정 글인 알림(손님 메시지 · 연동 오류 · 본인
+  근무 안내 · 아직 출근 전 · 업무일지 Slack 결과 등, `NotificationView.unnamed`)은 글을 그대로 두고 개수는 「N개 더」만 말한다(`groupObjectText`, 모바일 · PC 종 공용).
+  끝이 이름 · 장소 · 날짜 · 시각이면 「외」를 붙인다. 내용에 따라 갈리는 것: 체크인 기기 신호 없음 · 청소 늦음은 건물이 있을 때만, 새 게시글은 제목이
+  있을 때만, 출근은 사람 이름이 있을 때만. 모든 N3 사건의 판정표는 `notification-group-object.test.ts` — 사건을 새로 넣으면 여기서 골라야 컴파일된다.
+- **손님 새 메시지는 대화별로 하루 한 줄(2026-12-17, main 반영)**: `guest_message.new` 는 사이에 다른 알림이 있어도 같은 날 · 같은 대화면 합친다
+  (`mergeKey`, 자리는 가장 최근 것의 자리). 다른 대화끼리는 안 합친다. 답 없음(`stalled`) · AI 넘김(`ai_handoff`) 줄은 그대로 따로. 위로 합쳐진 줄은
+  화면에서 사라지므로, 그 줄만 사이에 있던 같은 종류 두 줄은 이어진 것으로 본다. 줄을 누르면 같은 대화를 여는 것이라 그 묶음 모두 읽음. DB 줄은 그대로 —
+  모바일 알림 화면 · PC 종이 함께 쓴다(대시보드 알림 화면은 원래 묶지 않는 표).
 - 묶음 줄을 누르면 대표(가장 최근) 알림을 연다. 밀어서 읽음 · 지우기 · 선택은 **묶음 전부**(펼친 상태에선 각 줄 따로).
 - **구간**: 오늘 · 이번 주(오늘 뺀 최근 6일 — 오늘 포함 7일) · 이전. 도쿄 날짜 기준, 빈 구간은 안 보인다.
 - **종류 탭**: 전체 · 업무(작업 · 프로젝트 · 비품 주문 · 제안 · 버그) · 공지 · 게시판 · 근태. 탭 이름 옆 회색 숫자 = 그 탭의 안 읽은 수
-  (고른 탭이면 보라). 목록은 최근 50건.
+  (고른 탭이면 보라 · 불러온 줄 기준).
+- **더 보기(2026-12-17, main 반영)**: 첫 쪽 최근 50건, 목록 아래 「더 보기」로 50건씩 더 옛 것(`loadOlderNotifications` — 내 알림 · 세션 회사 · 회사가 끈 기능
+  제외, 커서 = 마지막 줄의 `(created_at, id)`, 시각은 DB 글자 그대로). 남은 줄이 없거나 「따라가는」 탭이면 안 보인다. 탭이 비어 있어도 남은 줄이 있으면 보인다.
+  불러오는 중 · 실패(같은 버튼으로 다시) 표시. 첫 쪽이 새로 고쳐지면 그 범위 안은 새 첫 쪽만 믿고
+  (다른 곳에서 지운 줄은 빠짐), 새 첫 쪽의 커서보다 오래된 줄만 남긴다 — 남는 줄이 없으면 커서도 새 것. 중복은 없다.
+  불러오는 사이에 새로 고쳐져도 목록이 이어져 있으면 붙인다(기준 줄이 지워졌어도). 새 첫 쪽이 예전 맨 윗줄까지 내려오지 못하면
+  첫 쪽부터 다시(`src/lib/notifications/inbox-pages.ts`). 묶음 · 구간은 합친 목록으로 다시 계산한다.
 - 머리: 「알림」 + 「안 읽은 알림 N개」(다 읽었으면 「모두 읽었어요」), 글자 버튼 「모두 읽음」(안 읽은 게 있을 때) · 「지우기」(선택 모드).
-- 「모두 읽음」 → 점이 위에서부터 빠르게 차례로 사라지고(30ms 간격) 아이콘 칸이 회색으로, 그 뒤 서버 반영(실패하면 되돌림).
+- 「모두 읽음」 → 점이 위에서부터 빠르게 차례로 사라지고(30ms 간격) 아이콘 칸이 회색으로, 그 뒤 서버 반영(실패하면 되돌림). 지우기 · 모두 읽음은 실패가 움직임보다
+  먼저 와도 줄이 남는다(`runOptimisticChange` 가 굳히기 예약을 취소, 2026-12-17).
+  「더 보기」를 기다리는 중에 눌렀으면 늦게 온 줄도 읽음으로 보이고, 실패하면 그 줄도 같이 안 읽음으로 돌아간다(`createReadAllRuns`).
 
 ### 알림 지우기
 
@@ -145,8 +164,8 @@
 | 선택 모드 | 머리 「N개 선택 · 전체 선택 · 취소」 + 「지울 알림을 눌러 고르세요」, 줄마다 동그란 체크(체크 표시가 그려짐), 고른 줄은 옅은 보라 면(#f4f1fd, 왼쪽 막대 없음). 폰은 하단 탭 바를 내리고 그 자리에 「모두 지우기」(회색) · 「🗑 N개 지우기」(빨강) 막대, 폴드 · 태블릿은 목록 바닥에 붙은 같은 막대 |
 | 골라서 지우기 | **확인 없이 바로 지운다.** N 은 지워질 알림 수(묶음 줄을 고르면 그 묶음 전부를 센다) |
 | 모두 지우기 | 되돌릴 수 없으므로 확인을 거친다(CLAUDE.md §9). **공용 `BottomSheet`** — 휴지통 동그라미 · 「알림을 모두 지울까요?」(탭이 전체가 아니면 「‘업무’ 알림을 모두 지울까요?」) · 「알림 N개가 지워져요. 되돌릴 수 없어요. / 알림을 눌러 연 원래 글 · 업무는 그대로 남아요.」 · 빨간 「N개 모두 지우기」 · 「취소」 |
-| 지우는 범위 | **내 알림 행만** 하드 삭제(`deleteNotifications` 서버 액션 → `recipient_user_id` · `organization_id` 를 다시 걸고, RLS 「Users can delete own notifications」(마이그레이션 `202606240004_notifications_delete_policy.sql`)가 본인 것만 허용). 원래 글 · 업무 · 주문은 그대로. 한 번에 200건까지 |
-| 종류 탭과의 관계 | 「모두 지우기」는 **지금 보고 있는 탭**의 알림만 지운다(지금 불러온 최근 50건 안에서) |
+| 지우는 범위 | **내 알림 행만** 하드 삭제(`deleteNotifications` 서버 액션 → `recipient_user_id` · `organization_id` 를 다시 걸고, RLS 「Users can delete own notifications」(마이그레이션 `202606240004_notifications_delete_policy.sql`)가 본인 것만 허용). 원래 글 · 업무 · 주문은 그대로. 한 번에 1000건까지(서버가 200건씩, 더 많으면 화면이 나눠 보냄) |
+| 종류 탭과의 관계 | 「모두 지우기」는 **지금 보고 있는 탭**의 알림만 지운다(지금 불러온 줄 안에서 — 「더 보기」로 부른 것 포함) |
 | 움직임 | 지운 줄은 높이가 접히며(grid-template-rows) 흐려져 사라진다. 서버가 실패하면 줄이 돌아오고 「처리하지 못했어요」 |
 | 되돌리기 | 없음(soft delete 아님 — 실행 취소 토스트를 넣으려면 §9 예외 승인이 필요) |
 
@@ -482,7 +501,7 @@ One discriminated type `attendance_activity` (migration `202606180001`) via `pay
 | `correction_created` | a worker submits a correction/exception request | owner + `attendance_payroll_admin` (never the requester) |
 | `correction_approved` | an attendance admin approves a correction request | the requester |
 | `correction_rejected` | an attendance admin rejects a correction request | the requester |
-| `abnormal_session` | a session crosses midnight (clock-out) or stays open from a prior Tokyo day (cron) | owner + `attendance_payroll_admin`; for the cron (prior-day open session) the worker also gets a self-worded row (`audience: "self"`, no name, `attendance_stale_self:<session>:<date>`) and is dropped from the admin list |
+| `abnormal_session` | a session crosses midnight (clock-out) or stays open from a prior Tokyo day (cron) | owner + `attendance_payroll_admin`; for the cron (prior-day open session) the worker also gets a self-worded row (`audience: "self"`, no name, `attendance_stale_self:<session>:<stage>`) and is dropped from the admin list. The cron alert fires **twice at most** per session (2026-12-17, main 반영): stage `first` when 1–3 calendar days lie between the shift's operating date and today's attendance operating date (`attendanceOperatingDate` — currently the Tokyo date for every company), `second` 4–6 days, none from day 7 (`staleSessionStage`; admin key `attendance_stale:<session>:<stage>`). Admin and self each keep a sent marker per session × stage in `notification_sent_marks`, written only when there was a recipient and every recipient's row exists — deleting the row from the inbox does not resend it, a failed insert is retried on the next tick; if the markers or the admin list cannot be read, only that company's stale alerts wait for the next tick |
 | `open_session_reminder` | worker still has an open session after 18:30 Tokyo (cron, once/day) | the worker themselves |
 
 `notifyAttendanceAdmins` / `createAttendanceOpenSessionReminder` (`src/lib/notifications/create.ts`);
@@ -565,7 +584,7 @@ Gaps: no office / full-time schedule (cleaning assignments are the only "works t
 - If both check-out paths race (button and Beds24 webhook at the same moment), the Beds24 path may win the dedupe key and the person who pressed the button can receive the notification.
 - Before migration `202701100101` is applied, saving 「알리기 시작」 for `attendance.late` fails (the old trigger_minutes check rejects the key). The check-in list / detail still load (missing `checked_out_*` columns fall back to the old columns and the check-out button is hidden).
 
-Decisions (2026-12-16): late-check date = attendance operating date (assignment day, dedupe key and clock-in lookup all use it); check-out confirm permission — decision: view permission (`checkin.view`), different from document check (`checkin.documents`) — 2026-12-16; no late alerts for companies without recent clock-ins; stage notifications that re-scan daily (residence-card expiry stages, translation quota) keep a sent marker in `notification_sent_marks`, so retention cleanup cannot resend them — the "expired" stage stays sent until the card changes (a new card is a new document row, so a new id restarts the stages).
+Decisions (2026-12-16): late-check date = attendance operating date (assignment day, dedupe key and clock-in lookup all use it); check-out confirm permission — decision: view permission (`checkin.view`), different from document check (`checkin.documents`) — 2026-12-16; no late alerts for companies without recent clock-ins; stage notifications that re-scan daily (residence-card expiry stages, translation quota, unclosed shifts) keep a sent marker in `notification_sent_marks`, so retention cleanup cannot resend them — the "expired" stage stays sent until the card changes (a new card is a new document row, so a new id restarts the stages).
 
 Gap: the residence-card stage marker is one per document × stage — an admin who gains `staff_documents.view` after the marker was written does not receive that stage (intended, 2026-12-16). The late check's "now (minutes)" also follows the attendance operating clock (Tokyo), so non-Tokyo companies are off by the time difference until attendance moves to the company timezone (plan 24).
 

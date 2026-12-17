@@ -70,7 +70,7 @@ beforeEach(() => {
   enqueue.mockReset();
   dayRooms.mockReset();
   dayRooms.mockResolvedValue([]);
-  enqueue.mockResolvedValue({ status: "queued", created: 1, failed: 0, pushQueued: 0 } as never);
+  enqueue.mockResolvedValue({ status: "queued", created: 1, failed: 0, pushQueued: 0, plan: { recipients: [{ userId: "u-1" }] } } as never);
 });
 
 describe("① 일괄 배정 → 사람마다 알림 하나", () => {
@@ -235,10 +235,10 @@ describe("① 예약 취소로 사라진 배정 방", () => {
 });
 
 describe("② 지난 날짜 열린 근무 — 당사자 본인 알림", () => {
-  it("엔진으로 당사자 한 사람에게, 이름 없이 · 근무 · 날짜마다 한 번", async () => {
+  it("엔진으로 당사자 한 사람에게, 이름 없이 · 근무 · 단계마다 한 번", async () => {
     const { service } = fakeService({});
-    const out = await createAttendanceStaleSessionSelfNotice(service, { organizationId: ORG, userId: "u-1", sessionId: "s-1", dateKey: "2026-12-16" });
-    expect(out).toEqual({ created: true, failed: false });
+    const out = await createAttendanceStaleSessionSelfNotice(service, { organizationId: ORG, userId: "u-1", sessionId: "s-1", dedupeKey: "attendance_stale_self:s-1:first" });
+    expect(out).toEqual({ created: true, failed: false, delivered: true });
     const input = enqueue.mock.calls[0]![1];
     expect(input).toMatchObject({
       eventKey: "attendance.abnormal_session",
@@ -246,7 +246,7 @@ describe("② 지난 날짜 열린 근무 — 당사자 본인 알림", () => {
       href: "/mobile/attendance",
       sourceType: "attendance",
       sourceId: "s-1",
-      dedupeKey: "attendance_stale_self:s-1:2026-12-16",
+      dedupeKey: "attendance_stale_self:s-1:first",
       payload: { event: "abnormal_session", audience: "self", sessionId: "s-1" },
     });
     expect(input.payload).not.toHaveProperty("subjectName");
@@ -256,7 +256,7 @@ describe("② 지난 날짜 열린 근무 — 당사자 본인 알림", () => {
     const { service } = fakeService({});
     enqueue.mockRejectedValueOnce(new Error("db down"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await createAttendanceStaleSessionSelfNotice(service, { organizationId: ORG, userId: "u-1", sessionId: "s-1", dateKey: "2026-12-16" })).toEqual({ created: false, failed: true });
+    expect(await createAttendanceStaleSessionSelfNotice(service, { organizationId: ORG, userId: "u-1", sessionId: "s-1", dedupeKey: "attendance_stale_self:s-1:first" })).toEqual({ created: false, failed: true, delivered: false });
     errors.mockRestore();
   });
 

@@ -32,10 +32,47 @@ function logNotificationsSchemaUnavailable(context: string, message: string) {
   );
 }
 
+/** 「더 보기」 커서 — 마지막으로 보여 준 줄의 (created_at, id). 시각은 DB 가 준 글자 그대로(마이크로초) — `Date` 로 바꾸면 줄을 잃는다. */
+export type NotificationCursor = { createdAt: string; id: string };
+
+const CURSOR_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:\d{2})?)$/;
+const CURSOR_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 클라이언트가 돌려준 커서 검사 — 필터 글자에 그대로 들어가므로 모양이 정확히 맞을 때만. */
+export function parseNotificationCursor(value: unknown): NotificationCursor | null {
+  const { createdAt, id } = (value ?? {}) as { createdAt?: unknown; id?: unknown };
+  if (typeof createdAt !== "string" || !CURSOR_TIME_RE.test(createdAt)) return null;
+  if (typeof id !== "string" || !CURSOR_ID_RE.test(id)) return null;
+  return { createdAt, id };
+}
+
+/** 모바일 알림함 한 쪽에 보이는 줄 수. */
+export const INBOX_PAGE_SIZE = 50;
+
+/** 알림함 한 쪽(최근 순) — 한 줄 더 읽어 남은 줄이 있을 때만 `nextCursor` 를 준다. `before` = 이 줄보다 오래된 것. */
+export async function listNotificationsPage(
+  supabase: SupabaseClient<Database>,
+  scope: NotificationScope,
+  options: { limit?: number; before?: NotificationCursor | null } = {},
+): Promise<NotificationsListResult & { nextCursor: NotificationCursor | null }> {
+  const limit = options.limit ?? INBOX_PAGE_SIZE;
+  const { items: rows, schemaUnavailable } = await listNotificationsForUser(supabase, scope, {
+    limit: limit + 1,
+    before: options.before,
+  });
+  const items = rows.slice(0, limit);
+  const last = items[items.length - 1];
+  return {
+    items,
+    schemaUnavailable,
+    nextCursor: rows.length > limit && last ? { createdAt: last.created_at, id: last.id } : null,
+  };
+}
+
 export async function listNotificationsForUser(
   supabase: SupabaseClient<Database>,
   scope: NotificationScope,
-  options?: { limit?: number; unreadOnly?: boolean },
+  options?: { limit?: number; unreadOnly?: boolean; before?: NotificationCursor | null },
 ): Promise<NotificationsListResult> {
   const limit = options?.limit ?? 50;
   let query = supabase
@@ -47,7 +84,15 @@ export async function listNotificationsForUser(
   if (options?.unreadOnly) query = query.is("read_at", null);
   const exclude = excludeSourceTypesFilter(scope.excludeSourceTypes);
   if (exclude) query = query.or(exclude);
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
+  const before = options?.before;
+  // 두 번째 `.or()` 는 앞의 것과 AND 로 걸린다. 같은 시각이면 id 로 이어 빠지거나 겹치지 않는다.
+  if (before) {
+    query = query.or(`created_at.lt."${before.createdAt}",and(created_at.eq."${before.createdAt}",id.lt.${before.id})`);
+  }
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit);
 
   if (error) {
     if (isNotificationsTableUnavailable(error.message)) {
@@ -253,6 +298,29 @@ export async function markAllNotificationsReadReturningIds(
     done.push(...chunk);
   }
   return done;
+}
+
+/** 여러 건 읽음 · 지우기 — 200건씩 나눈다(알림함 「더 보기」로 한 번에 200건이 넘을 수 있다). 하나라도 실패하면 false. */
+export async function markNotificationsReadInChunks(
+  supabase: SupabaseClient<Database>,
+  notificationIds: string[],
+  scope: NotificationScope,
+): Promise<boolean> {
+  for (let i = 0; i < notificationIds.length; i += ID_CHUNK) {
+    if (!(await markNotificationsReadByIds(supabase, notificationIds.slice(i, i + ID_CHUNK), scope))) return false;
+  }
+  return true;
+}
+
+export async function deleteNotificationsInChunks(
+  supabase: SupabaseClient<Database>,
+  notificationIds: string[],
+  scope: NotificationScope,
+): Promise<boolean> {
+  for (let i = 0; i < notificationIds.length; i += ID_CHUNK) {
+    if (!(await deleteNotifications(supabase, notificationIds.slice(i, i + ID_CHUNK), scope))) return false;
+  }
+  return true;
 }
 
 /** 여러 건 되돌리기 — 200건씩 나눠 `markNotificationsUnreadByIds` 를 부른다. 하나라도 실패하면 false. */

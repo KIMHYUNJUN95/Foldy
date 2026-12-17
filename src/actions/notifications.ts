@@ -6,12 +6,14 @@
 // (범위 · 검사 · 쿼리, 문서 23 §6-1)에 넘기고, 바뀐 게 있으면 화면을 다시 그린다.
 
 import { revalidatePath } from "next/cache";
+import { notificationBuildingsFor } from "@/lib/buildings/catalog";
 import type { FollowTarget } from "@/lib/notifications/catalog";
 import {
   deleteNotificationsForSession,
   getNotificationBadgeForSession,
   getNotificationFollowIdForSession,
   getNotificationIncidentForSession,
+  loadOlderNotificationsForSession,
   markAllNotificationsReadForSession,
   markAllNotificationsReadWithUndoForSession,
   markNotificationAsReadForSession,
@@ -19,6 +21,7 @@ import {
   markNotificationsAsUnreadForSession,
   type InboxOutcome,
 } from "@/lib/notifications/inbox-core";
+import type { NotificationCursor } from "@/lib/notifications/queries";
 import { getCurrentAppSession } from "@/lib/session";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -28,6 +31,11 @@ function revalidated<O extends InboxOutcome<unknown>>(outcome: O): O["result"] {
     revalidatePath("/admin/notifications");
   }
   return outcome.result;
+}
+
+/** 모바일 알림함 「더 보기」 — 커서보다 오래된 한 쪽(내 알림 · 세션 회사만). 읽기만 — 다시 그리지 않는다. */
+export async function loadOlderNotifications(cursor: NotificationCursor) {
+  return loadOlderNotificationsForSession(await getCurrentAppSession(), getSupabaseServerClient, cursor, notificationBuildingsFor);
 }
 
 export async function markNotificationAsRead(notificationId: string) {

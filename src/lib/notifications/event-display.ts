@@ -23,6 +23,8 @@ export type EventNotificationText = {
   /** 같은 종류 묶음 열쇠의 사건 부분. */
   event: string;
   locationLabel: string;
+  /** `object` 가 이름이 아닌 글(`NotificationView.unnamed`). */
+  unnamed: boolean;
 };
 
 const fill = (template: string, values: Record<string, string | number>) =>
@@ -84,6 +86,29 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "summary.morning": "work",
 };
 
+/**
+ * 줄의 「어느 것」(`object`)이 늘 문장 · 고정 글로 끝나는 사건 — 묶음 줄에서 뒤에 「외」를 붙이면 말이 안 된다.
+ * 끝이 이름 · 장소 · 날짜 · 시각이면 붙인다. payload 에 따라 갈리는 사건은 아래에서 `unnamed` 를 직접 넘긴다.
+ */
+const UNNAMED_OBJECT_EVENTS: ReadonlySet<N3EventKey> = new Set<N3EventKey>([
+  "staff_document.reviewed",
+  "board.reported",
+  "payroll.approval_overdue",
+  "integration.price_key_error",
+  "platform_access.requested",
+  "integration.disconnected",
+  "integration.inventory_webhook_missing",
+  "integration.translation_quota",
+  "integration.review_sync_failed",
+  "guest_message.new",
+  "guest_message.stalled",
+  "guest_message.ai_handoff",
+  "attendance.late",
+  "daily_report.slack_result",
+  "member.tier_changed",
+  "summary.morning",
+]);
+
 export function n3CategoryOf(payload: unknown): NotificationCategory | null {
   return isN3NotificationPayload(payload) ? CATEGORY_BY_EVENT[payload.eventKey] : null;
 }
@@ -109,12 +134,13 @@ export function eventNotificationText(
   const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
   const category = CATEGORY_BY_EVENT[payload.eventKey];
   const base = (
-    text: Omit<EventNotificationText, "body" | "locationLabel" | "category"> & { body?: string; locationLabel?: string },
+    text: Omit<EventNotificationText, "body" | "locationLabel" | "category" | "unnamed"> & { body?: string; locationLabel?: string; unnamed?: boolean },
   ): EventNotificationText => ({
     ...text,
     category,
     body: text.body ?? text.object,
     locationLabel: text.locationLabel ?? "",
+    unnamed: text.unnamed ?? UNNAMED_OBJECT_EVENTS.has(payload.eventKey),
   });
 
   switch (payload.eventKey) {
@@ -287,6 +313,7 @@ export function eventNotificationText(
       return base({
         title: c.deviceOfflineTitle,
         object: join(fill(c.deviceOfflineBody, { device: payload.deviceName }), place),
+        unnamed: !place,
         icon: "flag",
         source: c.sDevice,
         event: payload.eventKey,
@@ -345,6 +372,7 @@ export function eventNotificationText(
       return base({
         title: c.cleaningOverdueTitle,
         object: join(fill(c.cleaningOverdueBody, { n: Math.max(1, payload.roomCount) }), place),
+        unnamed: !place,
         icon: "clock",
         source: c.sCleaning,
         event: payload.eventKey,
@@ -375,6 +403,7 @@ export function eventNotificationText(
       return base({
         title: c.boardNewPostTitle,
         object: payload.postTitle ? quote(payload.postTitle) : c.boardNewPostUntitled,
+        unnamed: !payload.postTitle,
         icon: "comment",
         source: c.sBoard,
         event: payload.eventKey,
@@ -464,6 +493,7 @@ export function eventNotificationText(
       return base({
         title: payload.eventKey === "attendance.clock_in" ? c.clockInTitle : c.clockOutTitle,
         object: payload.timeLabel ? fill(c.withName, { name, text: payload.timeLabel }) : name,
+        unnamed: !payload.personName.trim(),
         icon: "clock",
         source: c.sAttendance,
         event: payload.eventKey,

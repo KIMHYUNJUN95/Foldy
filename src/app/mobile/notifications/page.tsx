@@ -5,7 +5,7 @@ import { SplitList } from "@/components/shell/split-list";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getDictionary } from "@/lib/i18n";
 import { buildNotificationViews, loadNotificationActorNames } from "@/lib/notifications/brief";
-import { listNotificationsForUser } from "@/lib/notifications/queries";
+import { listNotificationsPage } from "@/lib/notifications/queries";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -40,15 +40,15 @@ export default async function MobileNotificationsPage() {
   const scope = { organizationId: session.organization.id, userId: session.user.id };
   // 건물과 회사 시간대는 알림 목록을 기다리지 않는다. 목록과 건물별 후속 읽기도 따로 시작한다.
   const [feed, following, orgLocale, navBadges] = await Promise.all([
-    listNotificationsForUser(supabase, {
+    listNotificationsPage(supabase, {
       ...scope,
       excludeSourceTypes: hiddenNotificationSourceTypes(session),
-    }).then(async ({ items, schemaUnavailable }) => {
+    }).then(async ({ items, schemaUnavailable, nextCursor }) => {
       const [actorNames, incidents] = await Promise.all([
         loadNotificationActorNames(supabase, items),
         loadIncidentSnapshots({ ...scope, incidentIds: incidentIdsOf(items) }),
       ]);
-      return { items, schemaUnavailable, actorNames, incidents };
+      return { items, schemaUnavailable, nextCursor, actorNames, incidents };
     }),
     notificationBuildingsFor(session.organization.id, locale).then(async (buildings) => ({
       buildings,
@@ -57,7 +57,7 @@ export default async function MobileNotificationsPage() {
     getOrgLocale(session.organization.id),
     navBadgesPromise,
   ]);
-  const { items, schemaUnavailable, actorNames, incidents } = feed;
+  const { items, schemaUnavailable, nextCursor, actorNames, incidents } = feed;
   const { buildings, follows } = following;
   const { views, todayKey } = buildNotificationViews(items, {
     locale,
@@ -94,6 +94,7 @@ export default async function MobileNotificationsPage() {
             follows={follows}
             incidents={incidents}
             items={views}
+            nextCursor={nextCursor}
             settingsHref="/mobile/settings/notifications"
             todayKey={todayKey}
             viewerName={session.user.name}

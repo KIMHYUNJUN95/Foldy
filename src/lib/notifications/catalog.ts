@@ -42,7 +42,7 @@ export type NotificationCatalogEntry = {
   locked?: boolean;
   /** ★ 급함 — 확인 → 다음 사람(24a §2). escalationMinutes = ①→② 기본, escalationMinutesFinal = ②→③ 기본(없으면 같음). */
   urgent?: { escalationMinutes: number; escalationMinutesFinal?: number };
-  /** 받는 사람 중 근무 중인 사람에게만 푸시(손님 메시지 도착). */
+  /** 받는 사람 중 근무 중인 사람에게만 푸시(손님 메시지 도착). 근무 중인 사람을 아무도 모르면 근무 시간 안에는 모두(`planRecipients`). */
   onDutyPushOnly?: boolean;
   /**
    * 근무 외 당번(2026-12-16) — 근무 외(출근자 0명 AND 근무 시간 창 밖)에는 회사 `offHoursUrgent` 와 상관없이 회사가 고른 사람

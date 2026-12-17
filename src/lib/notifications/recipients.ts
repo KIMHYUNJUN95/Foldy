@@ -11,6 +11,9 @@
  * - 개인 「알림 받는 방식」 큰 선택(N4, `deliveryStyle`) → 사건별 푸시: 모두 바로 = 받는 알림 다 · 근무 중에만 = 근무 중일 때만
  *   (잠금 예외) · 중요한 것만 = 회사 「급해요」 · 잠금 · 내가 당사자인 알림만. 없으면 단계 기본(스태프 근무 중에만 · 그 밖 중요한 것만).
  *   회사 채널(push 포함 여부)이 상한 — 개인 방식 · 사건별 개인 푸시는 좁히기만(잠금은 끌 수 없음). 규칙 하나 = `resolveDeliveryStyle` + `pushFor`.
+ * - 근무 중인 사람을 아무도 모를 때(출근 · 근무 예정 모두 0명, 2026-12-17): 근무 시간 안이면 「근무 중인 사람에게만」 두 관문
+ *   (카탈로그 `onDutyPushOnly` · 단계 기본 「근무 중에만」)을 걸지 않는다 — 출퇴근을 안 쓰는 회사에서 아무도 못 받는 일을 막는다.
+ *   본인이 직접 고른 「근무 중에만」은 그대로 지키고, 한 명이라도 근무 중이면 이 예외는 없다. `onDuty` 표시는 사실대로 둔다.
  * - 회사 「아침에 한 번에」(N4, `orgEvent.digest`) → 받는 사람 모두 앱 안 + 요약(잠금 · ★ 급함은 무시).
  * - ★ 급함 · 🔒 잠금 사건이 근무 외 시간(P1)이면 회사 설정 `offHoursUrgent` 기본 = 푸시 안 함 · 앱 안 + 요약, 넘기기 없음.
  * - ★ 급함 순서: ① 근무 중 ∩ 권한 → 0명이면 ② 권한 전원 → (푸시 닿는 사람 0명이면 바로) ③ 어드민 단계.
@@ -331,6 +334,8 @@ export function planRecipients(
   // 잠금 알림이 조용한 시간 · 잠깐 끄기를 뚫는 때 — 근무 시간 안, 또는 근무 외 당번(회사가 그 시간에 받으라고 고른 사람).
   const lockedBreaksQuiet = locked && (inWorkHours || onCall);
   const onDutySet = ctx.duty.clockedIn.size > 0 ? ctx.duty.clockedIn : ctx.duty.scheduled;
+  // 근무 중인 사람을 아무도 모름 + 근무 시간 안 → 근무 중 조건을 걸지 않는다(머리말 규칙).
+  const nobodyOnDuty = inWorkHours && onDutySet.size === 0;
   const orgChannels = ctx.orgEvent?.channels ?? null;
   const isOnDuty = (m: RecipientMember) => onDutySet.has(m.userId) || ctx.duty.clockedIn.has(m.userId);
   const orgDigest = ctx.orgEvent?.digest === true && orgDigestAllowed(entry, locked);
@@ -344,6 +349,8 @@ export function planRecipients(
     const globalPref = ctx.globalPrefs?.get(m.userId);
     const onDuty = isOnDuty(m);
     const style = resolveDeliveryStyle(m.tier, globalPref);
+    // 직접 고른 「근무 중에만」(단계 기본이 아님)은 아무도 근무 중이 아니어도 지킨다.
+    const dutyOk = onDuty || (nobodyOnDuty && globalPref?.deliveryStyle !== "on_duty");
     // 회사 설정은 기본값이자 상한, 개인이 직접 켠 것만 넘는다(2026-12-14 리드 판정 — 24 §6 2순위 「푸시는 사람이 켬」과 같은 원리).
     // all = 회사 「급함」 · 「보통」 모두 언제든(개인 상향) · on_duty = 「급함」만, 근무 중에만(아래) · important = 「급함」만, 언제든.
     // 회사 「아침 요약」은 어떤 방식이어도 요약에만(아래 isDigest).
@@ -352,7 +359,7 @@ export function planRecipients(
     if (eventPref?.push === true) push = true;
     if (eventPref?.push === false && !locked) push = false;
     if (entry.inAppOnly) push = false;
-    if (entry.onDutyPushOnly && !onDuty) push = false;
+    if (entry.onDutyPushOnly && !dutyOk) push = false;
     if (isDigest(m)) push = false;
     if (offHoursQuiet) push = false;
 
@@ -363,7 +370,7 @@ export function planRecipients(
     const muted = globalPref?.mutedUntilMs != null && globalPref.mutedUntilMs > nowMs;
     if (muted && !lockedBreaksQuiet) push = false;
 
-    if (style === "on_duty" && !onDuty && !locked) push = false;
+    if (style === "on_duty" && !dutyOk && !locked) push = false;
     return push;
   };
 

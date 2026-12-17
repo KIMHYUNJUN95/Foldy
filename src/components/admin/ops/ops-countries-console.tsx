@@ -8,6 +8,7 @@ import { exportOpsCountriesReport, exportOpsCountriesWorkbook } from "@/app/admi
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
 import { AdminExportButtons } from "@/components/admin/shared/admin-export-buttons";
 import { AdminMonthPicker } from "@/components/admin/shared/admin-month-picker";
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { useBuildingName } from "@/components/shared/building-names";
 import {
   AllUnknownState,
@@ -28,10 +29,11 @@ import {
   periodState,
   type Ctx,
 } from "@/components/ops/countries-sections";
+import { useCountriesPick, type CountriesServerFilters } from "@/components/ops/use-countries-pick";
 import "@/components/ops/countries.css";
 import type { Dictionary } from "@/lib/i18n";
 import { COUNTRY_MODES, compareState, metricOf, rankCountries, shiftCountriesRange, type CountryMetric } from "@/lib/ops-countries";
-import type { CountriesFilters, OpsCountriesData } from "@/lib/ops-countries-server";
+import type { CountriesBase, CountriesFilters } from "@/lib/ops-countries-view";
 import { SALES_CHANNELS } from "@/lib/ops-sales-summary";
 import { fiscalPeriodNumber, type RevenueMode, type RevenueRange } from "@/lib/ops-revenue";
 import "./ops-occupancy-white.css";
@@ -66,7 +68,7 @@ function shiftToMode(mode: RevenueMode, range: RevenueRange, today: string): Rev
 }
 
 /** 도구 줄의 글자 버튼 + 드롭다운 — 가동률의 `.ocw-inc` 와 같은 모양. */
-function PickMenu({ title, summary, value, options, onPick }: { title: string; summary: string; value: string; options: Array<{ value: string; label: string }>; onPick: (value: string) => void }) {
+function PickMenu({ disabled, title, summary, value, options, onPick }: { disabled?: boolean; title: string; summary: string; value: string; options: Array<{ value: string; label: string }>; onPick: (value: string) => void }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -86,7 +88,7 @@ function PickMenu({ title, summary, value, options, onPick }: { title: string; s
   }, [open]);
   return (
     <div className={`ocw-inc${open ? " open" : ""}`} ref={rootRef}>
-      <button aria-expanded={open} aria-haspopup="dialog" className="ocw-inc__btn" onClick={() => setOpen((v) => !v)} title={title} type="button">
+      <button aria-expanded={open} aria-haspopup="dialog" className="ocw-inc__btn" disabled={disabled} onClick={() => setOpen((v) => !v)} title={title} type="button">
         <span className="t">{summary}</span>
         <ChevronDown aria-hidden="true" className="chev" />
       </button>
@@ -119,16 +121,20 @@ function PickMenu({ title, summary, value, options, onPick }: { title: string; s
 }
 
 export function OpsCountriesConsole({
-  data,
-  filters,
+  base,
+  loading = false,
+  filters: serverFilters,
   copy,
   rcopy,
   shared,
   localeTag,
   today,
 }: {
-  data: OpsCountriesData | null;
-  filters: CountriesFilters;
+  /** 건물 × 채널 합계. 읽는 중이거나 실패면 null. */
+  base: CountriesBase | null;
+  /** 숫자를 읽는 중 — 도구 줄만 먼저 보인다. */
+  loading?: boolean;
+  filters: CountriesServerFilters;
   copy: Copy;
   rcopy: RevenueCopy;
   shared: SharedCopy;
@@ -136,6 +142,7 @@ export function OpsCountriesConsole({
   /** 회사 시간대의 오늘(서버가 구해 준다) — 읽기가 실패해도 같은 값이라 「진행 중」 · 기수 이동이 흔들리지 않는다. */
   today: string;
 }) {
+  const { data, filters, pick } = useCountriesPick(base, serverFilters);
   const bName = useBuildingName();
   const router = useRouter();
   const [navPending, startNav] = useTransition();
@@ -169,8 +176,8 @@ export function OpsCountriesConsole({
     typeEnd: shared.dateTypeEnd,
     typeStart: shared.dateTypeStart,
   };
-  // 화면에 보이는 건물은 서버가 목록과 맞춘 값(`data.building`) — 주소에 없는 건물 이름이 그대로 보이지 않게.
-  const building = data ? data.building : filters.building;
+  // 화면에 보이는 건물은 목록과 맞춘 값(`data.building`) — 주소에 없는 건물 이름이 그대로 보이지 않게.
+  const building = data ? data.building : null;
   const monthLongText = (m: string) => new Intl.DateTimeFormat(localeTag, { month: "long", timeZone: "UTC", year: "numeric" }).format(new Date(`${m}-15T00:00:00Z`));
   const monthShort = (date: string) => new Intl.DateTimeFormat(localeTag, { month: "short", timeZone: "UTC", year: "numeric" }).format(new Date(`${date.slice(0, 7)}-15T00:00:00Z`));
   const dayLabel = (date: string, withYear: boolean) =>
@@ -205,7 +212,7 @@ export function OpsCountriesConsole({
       <div className="ocw-bar">
         <div aria-label={copy.metricLabel} className="ocw-seg" role="group">
           {(["bookings", "nights"] as const).map((key) => (
-            <button aria-pressed={metric === key} className={metric === key ? "on" : ""} key={key} onClick={() => setMetric(key)} type="button">
+            <button aria-pressed={metric === key} className={metric === key ? "on" : ""} disabled={loading} key={key} onClick={() => setMetric(key)} type="button">
               {key === "bookings" ? copy.metricBookings : copy.metricNights}
             </button>
           ))}
@@ -266,6 +273,7 @@ export function OpsCountriesConsole({
           {inProgress && <span className="ocw-phase">{copy.inProgress}</span>}
           <div className="ocw-tools">
             <PickMenu
+              disabled={loading}
               onPick={(v) => go(countriesHref(filters, { basis: v }))}
               options={[
                 { label: copy.basisCheckin, value: "checkin" },
@@ -276,15 +284,17 @@ export function OpsCountriesConsole({
               value={filters.basis}
             />
             <PickMenu
-              onPick={(v) => go(countriesHref(filters, { channel: v === "all" ? null : v }))}
+              disabled={loading}
+              onPick={(v) => pick(countriesHref(filters, { channel: v === "all" ? null : v }))}
               options={[{ label: copy.channelAll, value: "all" }, ...SALES_CHANNELS.map((c) => ({ label: channelName[c] ?? c, value: c }))]}
               summary={filters.channel ? (channelName[filters.channel] ?? filters.channel) : copy.channelAll}
               title={copy.channelLabel}
               value={filters.channel ?? "all"}
             />
+            {loading && <PickMenu disabled onPick={() => {}} options={[]} summary={filters.building ? copy.buildingLabel : copy.buildingAll} title={copy.buildingLabel} value="" />}
             {data && data.buildings.length > 0 && (
               <PickMenu
-                onPick={(v) => go(countriesHref(filters, { building: v === "all" ? null : v }))}
+                onPick={(v) => pick(countriesHref(filters, { building: v === "all" ? null : v }))}
                 options={[{ label: copy.buildingAll, value: "all" }, ...data.buildings.map((b) => ({ label: bName(b), value: b }))]}
                 summary={building ? bName(building) : copy.buildingAll}
                 title={copy.buildingLabel}
@@ -303,7 +313,9 @@ export function OpsCountriesConsole({
       </div>
 
       <div className="ocw-body">
-        {!data ? (
+        {loading ? (
+          <FoldyLoader />
+        ) : !data ? (
           <ErrorState copy={copy} onRetry={() => startNav(() => router.refresh())} />
         ) : state === "empty" ? (
           <EmptyState

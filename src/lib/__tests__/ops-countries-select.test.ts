@@ -1,3 +1,4 @@
+import type { OrganizationId } from "@/lib/org-scope/organization-id";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -55,7 +56,7 @@ const stay = (id: string, checkIn: string, checkOut: string, extra: object = {})
 const read = (db: ReturnType<typeof fakeDb>, window: { start: string; endExclusive: string }, splitUntil?: string) =>
   readOpsSalesInputs({
     concurrency: 6,
-    ...(splitUntil ? { countryColumns: { splitUntil } } : {}),
+    ...(splitUntil ? { countryColumns: { organizationId: "org-1" as OrganizationId, splitUntil } } : {}),
     organizationId: "org-1",
     properties: [],
     supabase: db.client,

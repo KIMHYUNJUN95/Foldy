@@ -113,7 +113,7 @@ type AggregateInput = {
 };
 
 /** 건물 · 채널 필터와 센 예약 판정을 통과한 예약만. 가동률과 같은 판정이다. */
-function eligible(input: AggregateInput): CountryReservation[] {
+export function eligibleReservations(input: Pick<AggregateInput, "reservations" | "building" | "excluded" | "channel">): CountryReservation[] {
   const out: CountryReservation[] = [];
   for (const r of input.reservations) {
     if (!isDate(r.checkIn) || !isDate(r.checkOut)) continue;
@@ -137,7 +137,7 @@ export function aggregateCountries(input: AggregateInput): CountryAgg {
   const agg = emptyAgg();
   const startDay = dayNumber(input.start);
   const endDay = dayNumber(input.endExclusive);
-  const list = eligible(input);
+  const list = eligibleReservations(input);
 
   const counted: CountryReservation[] = [];
   for (const r of list) {

@@ -1,29 +1,31 @@
 import "server-only";
 
+import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
 import { readOpsSalesInputs, type OpsReservationCountryColumns } from "@/lib/ops-calendar";
 import {
   COUNTRY_BASES,
   COUNTRY_MODES,
-  aggregateCountries,
-  compareState,
   lastTwelveFullMonths,
   lastTwelveMonths,
-  US_CA_KEY,
-  type CompareState,
-  type CountryAgg,
   type CountryBasis,
-  type CountryMonth,
   type CountryReservation,
   type CountrySourceDb,
 } from "@/lib/ops-countries";
+import {
+  buildCountriesBase,
+  parseChannel,
+  selectCountries,
+  type CountriesBase,
+  type CountriesFilters,
+  type OpsCountriesData,
+} from "@/lib/ops-countries-view";
+import { countryRangeCache } from "@/lib/ops-countries-cache";
 import { guestCountryFromPayload } from "@/lib/guest-country";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { isOpsDay, isOpsMonthKey, isOpsPeriod } from "@/lib/ops-export-labels";
 import { addDays, lastDayOfMonth, normalizeRange, previousYearRange, type RevenueMode, type RevenueRange } from "@/lib/ops-revenue";
 import {
   defaultSalesExcluded,
-  SALES_CHANNELS,
-  type SalesChannel,
   type SalesRawPayload,
   type SalesSummaryRoom,
 } from "@/lib/ops-sales-summary";
@@ -43,46 +45,10 @@ import { zonedDateOf, zonedToday } from "@/lib/zoned-date";
  * 회사 구분은 세션의 조직으로만 — 주소 · 본문의 조직 값은 보지 않는다.
  */
 
-export type CountriesFilters = {
-  mode: RevenueMode;
-  range: RevenueRange;
-  basis: CountryBasis;
-  channel: SalesChannel | null;
-  /** 고른 건물(정규 이름). null = 전체(회사 설정의 제외 건물은 뺀다). */
-  building: string | null;
-};
+export { parseChannel };
+export type { CountriesFilters, OpsCountriesData };
 
-export type OpsCountriesData = {
-  today: string;
-  mode: RevenueMode;
-  range: RevenueRange;
-  previousRange: RevenueRange;
-  basis: CountryBasis;
-  channel: SalesChannel | null;
-  building: string | null;
-  /** 고를 수 있는 건물(탭 순서). */
-  buildings: string[];
-  /** 합계에서 빼는 건물(회사 설정). */
-  excludedBuildings: string[];
-  /** 이 기간 집계에 「미국 · 캐나다」 칸이 있는가 — 화면 각주용(묶기는 항상 한다). */
-  mergeUsCa: boolean;
-  /** 이 회사에 예약이 하나라도 있나 — 빈 화면 문구를 가른다(기간 안에 예약이 있으면 항상 true). */
-  companyHasReservations: boolean;
-  current: CountryAgg;
-  previous: CountryAgg;
-  /** 건물을 하나 골랐을 때만 — 같은 기간 · 채널의 전체 건물 집계(「전체 건물과 비교」용). */
-  overall: CountryAgg | null;
-  /** **예약 수 기준** 판정(서버는 화면의 예약 수 | 박수 전환을 모른다). 전환이 있는 곳은 `compareState(current, previous, metric)` 를 쓴다. */
-  compare: CompareState;
-  /** 12달(기간의 마지막 달까지) — 나라 칸별 예약 수. */
-  monthsEnd: string;
-  months: CountryMonth[];
-};
-
-/** 주소 · 본문 값 → 안전한 필터. 모르는 값은 기본으로(채널 · 건물은 서버에서 한 번 더 목록과 맞춘다). */
-export function parseChannel(value: unknown): SalesChannel | null {
-  return typeof value === "string" && (SALES_CHANNELS as readonly string[]).includes(value) ? (value as SalesChannel) : null;
-}
+/** 주소 · 본문 값 → 안전한 기준. 모르는 값은 체크인일. */
 export function parseBasis(value: unknown): CountryBasis {
   return value === "booking" ? "booking" : "checkin";
 }
@@ -112,18 +78,22 @@ function bookingDateOf(row: OpsReservationCountryColumns, timezone: string): str
 const SOURCES: readonly CountrySourceDb[] = ["passport", "channel", "phone", "language"];
 
 /** 권한 문 — 서버 액션 · 읽기 모두 여기서. `ops_admin.access` 없으면 null. */
-export function countriesOrganizationId(session: AppSession): string | null {
-  return canAccessOpsAdmin(session) ? session.organization.id : null;
+export function countriesOrganizationId(session: AppSession): OrganizationId | null {
+  return canAccessOpsAdmin(session) ? sessionOrganizationId(session) : null;
 }
 
-export async function getOpsCountriesData(session: AppSession, filters: CountriesFilters): Promise<OpsCountriesData | null> {
+/**
+ * 한 기간 · 기준의 합계 묶음 — 건물 × 채널 조각까지 담아, 화면이 건물 · 채널을 바꿀 때 서버에 다시 묻지 않는다.
+ * 회사는 세션에서만 정한다. 권한이 없으면 null.
+ */
+export async function getOpsCountriesBase(session: AppSession, filters: Pick<CountriesFilters, "mode" | "range" | "basis">): Promise<CountriesBase | null> {
   const organizationId = countriesOrganizationId(session);
   if (!organizationId) return null;
   const supabase = getSupabaseServiceClient();
   const { timezone } = await getOrgLocale(organizationId);
   const today = zonedToday(timezone);
 
-  const { range, basis, channel } = filters;
+  const { range, basis } = filters;
   const previousRange = previousYearRange(range);
   const monthsEnd = range.to.slice(0, 7);
   const months = lastTwelveMonths(monthsEnd);
@@ -138,7 +108,11 @@ export async function getOpsCountriesData(session: AppSession, filters: Countrie
   const [inputs, rules] = await Promise.all([
     readOpsSalesInputs({
       concurrency: 6,
-      countryColumns: { splitUntil: addDays(windowEnd > today ? windowEnd : today, BOOKING_SPLIT_AHEAD_DAYS) },
+      countryColumns: {
+        organizationId,
+        rangeCache: countryRangeCache(organizationId, supabase),
+        splitUntil: addDays(windowEnd > today ? windowEnd : today, BOOKING_SPLIT_AHEAD_DAYS),
+      },
       organizationId,
       properties: [],
       supabase,
@@ -177,45 +151,38 @@ export async function getOpsCountriesData(session: AppSession, filters: Countrie
   const dropped = new Set(inputs.reservations.filter((r) => !isInWindow(r)).map((r) => r.propertyName));
   const shown = new Set([...rooms.map((room) => room.propertyName), ...inWindow.map((r) => r.propertyName)]);
   const buildings = inputs.properties.filter((name) => !dropped.has(name) || shown.has(name));
-  // 모르는 건물 이름은 전체로 — 다른 회사의 건물 이름을 넣어 봐야 이 회사 목록에 없다.
-  const building = filters.building && buildings.includes(filters.building) ? filters.building : null;
-  const common = { basis, building, channel, excluded: new Set(excluded), reservations, rooms };
 
-  const current = aggregateCountries({ ...common, endExclusive: addDays(range.to, 1), start: range.from });
-  const previous = aggregateCountries({ ...common, endExclusive: addDays(previousRange.to, 1), start: previousRange.from });
-  const overall = building ? aggregateCountries({ ...common, building: null, endExclusive: addDays(range.to, 1), start: range.from }) : null;
-  const monthRows: CountryMonth[] = months.map((month) => {
-    const agg = aggregateCountries({ ...common, endExclusive: addDays(lastDayOfMonth(month), 1), start: `${month}-01`, withNights: false });
-    return { groups: Object.fromEntries(Object.entries(agg.groups).map(([key, cell]) => [key, cell.count])), month, total: agg.count };
+  const { hasAny, ...base } = buildCountriesBase({
+    basis,
+    buildings,
+    endExclusive: addDays(range.to, 1),
+    excludedBuildings: excluded,
+    mode: filters.mode,
+    monthKeys: months,
+    monthsEnd,
+    previousEndExclusive: addDays(previousRange.to, 1),
+    previousRange,
+    range,
+    reservations,
+    rooms,
+    today,
   });
 
-  // 기간 · 조건에 예약도 박수도 없을 때만 「이 회사에 예약이 하나라도 있나」를 본다(회사로 나눠서, 한 줄만).
-  let companyHasReservations = current.count > 0 || current.nights > 0;
+  // 기간에 예약도 박수도 없을 때만 「이 회사에 예약이 하나라도 있나」를 본다(회사로 나눠서, 한 줄만).
+  let companyHasReservations = hasAny;
   if (!companyHasReservations) {
     const any = await supabase.from("reservations").select("id").eq("organization_id", organizationId).limit(1);
     if (any.error) throw new Error(any.error.message);
     companyHasReservations = (any.data?.length ?? 0) > 0;
   }
 
-  return {
-    basis,
-    building,
-    buildings,
-    channel,
-    companyHasReservations,
-    compare: compareState(current, previous, "bookings"),
-    current,
-    excludedBuildings: excluded,
-    mergeUsCa: US_CA_KEY in current.groups,
-    mode: filters.mode,
-    months: monthRows,
-    monthsEnd,
-    overall,
-    previous,
-    previousRange,
-    range,
-    today,
-  };
+  return { ...base, companyHasReservations };
+}
+
+/** 고른 건물 · 채널까지 적용한 값 — 내보내기용. 화면과 같은 함수(`selectCountries`)로 고르므로 숫자가 갈리지 않는다. */
+export async function getOpsCountriesData(session: AppSession, filters: CountriesFilters): Promise<OpsCountriesData | null> {
+  const base = await getOpsCountriesBase(session, filters);
+  return base ? selectCountries(base, filters) : null;
 }
 
 /** 다룰 수 있는 해 — 이 밖이면 작년 · 다음 날 계산이 날짜 모양을 벗어난다. */

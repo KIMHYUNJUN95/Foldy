@@ -24,12 +24,14 @@ import {
   type Ctx,
 } from "@/components/ops/countries-sections";
 import "@/components/ops/countries.css";
+import { useCountriesPick, type CountriesServerFilters } from "@/components/ops/use-countries-pick";
+import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useIsTablet } from "@/components/shell/split-list";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary } from "@/lib/i18n";
 import { lastTwelveFullMonths, type CountryMetric } from "@/lib/ops-countries";
-import type { CountriesFilters, OpsCountriesData } from "@/lib/ops-countries-server";
+import type { CountriesBase, CountriesFilters } from "@/lib/ops-countries-view";
 import { SALES_CHANNELS } from "@/lib/ops-sales-summary";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
 import "./mobile-countries.css";
@@ -64,21 +66,26 @@ function periodQuery(f: CountriesFilters): Record<string, string> {
 }
 
 export function MobileCountries({
-  data,
-  filters,
+  base,
+  loading = false,
+  filters: serverFilters,
   copy,
   localeTag,
   buildingLabels,
   today,
 }: {
-  data: OpsCountriesData | null;
-  filters: CountriesFilters;
+  /** 건물 × 채널 합계. 읽는 중이거나 실패면 null. */
+  base: CountriesBase | null;
+  /** 숫자를 읽는 중 — 제목과 필터 줄만 먼저 보인다. */
+  loading?: boolean;
+  filters: CountriesServerFilters;
   copy: Copy;
   localeTag: string;
   buildingLabels: Record<string, string>;
   /** 회사 시간대의 오늘(서버가 구한다) — 읽기가 실패해도 기간 끝으로 바뀌지 않는다. */
   today: string;
 }) {
+  const { data, filters, pick: pickHref } = useCountriesPick(base, serverFilters);
   const bName = (name: string) => localizeBuildingName(name, buildingLabels);
   const ctx: Ctx = { bName, copy, tag: localeTag };
   const router = useRouter();
@@ -90,8 +97,8 @@ export function MobileCountries({
   const [building, setBuilding] = useState<string | null>(null);
 
   const go = (to: string) => startNav(() => router.push(to));
-  // 보이는 건물은 서버가 목록과 맞춘 값(`data.building`) — 주소에 아무 이름이나 넣어도 그대로 보이지 않게.
-  const shownBuilding = data ? data.building : filters.building;
+  // 보이는 건물은 목록과 맞춘 값(`data.building`) — 주소에 아무 이름이나 넣어도 그대로 보이지 않게.
+  const shownBuilding = data ? data.building : null;
   const inProgress = filters.range.to >= today && filters.range.from <= today;
   const thisMonth = today.slice(0, 7);
   const lastMonth = shiftMonthKey(thisMonth, -1);
@@ -121,23 +128,23 @@ export function MobileCountries({
   const limit = isTablet ? 10 : 8;
   const buildings = data?.buildings ?? [];
 
-  const pick = (value: string | null, apply: (v: string | null) => string, close: () => void, current: string | null) => {
+  const pick = (value: string | null, apply: (v: string | null) => string, close: () => void, current: string | null, move: (to: string) => void) => {
     haptic("light");
     close();
-    if (value !== current) go(apply(value));
+    if (value !== current) move(apply(value));
   };
 
   const filterButton = (id: Exclude<Sheet, null>, label: string) => (
-    <button aria-haspopup="dialog" key={id} onClick={() => setSheet(id)} type="button">
+    <button aria-haspopup="dialog" disabled={loading} key={id} onClick={() => setSheet(id)} type="button">
       {label}
       <ChevronDown aria-hidden="true" />
     </button>
   );
 
-  const sheetOptions = (rows: Array<{ value: string | null; label: string }>, current: string | null, apply: (v: string | null) => string, close: () => void) => (
+  const sheetOptions = (rows: Array<{ value: string | null; label: string }>, current: string | null, apply: (v: string | null) => string, close: () => void, move: (to: string) => void) => (
     <div className="cty-sheet">
       {rows.map((o) => (
-        <button aria-pressed={o.value === current} className="cty-opt" key={o.value ?? "all"} onClick={() => pick(o.value, apply, close, current)} type="button">
+        <button aria-pressed={o.value === current} className="cty-opt" key={o.value ?? "all"} onClick={() => pick(o.value, apply, close, current, move)} type="button">
           <span>{o.label}</span>
           {o.value === current && <Check aria-hidden="true" />}
         </button>
@@ -186,15 +193,17 @@ export function MobileCountries({
   return (
     <div className={`cty cty-m moc-c${pending ? " is-pending" : ""}`}>
       <h1>{copy.title}</h1>
-      {data && (state !== "empty" || emptyKindOf(data) === "noMatch") && (
+      {(loading || (data && (state !== "empty" || emptyKindOf(data) === "noMatch"))) && (
         <div className="cty-mf">
           {filterButton("period", currentOption?.id === "last12" ? copy.periodLast12Short : periodText)}
-          {buildings.length > 0 && filterButton("building", shownBuilding ? bName(shownBuilding) : copy.buildingAllShort)}
+          {(loading || buildings.length > 0) && filterButton("building", shownBuilding ? bName(shownBuilding) : loading && filters.building ? copy.buildingLabel : copy.buildingAllShort)}
           {filterButton("channel", filters.channel ? (channelName[filters.channel] ?? filters.channel) : copy.channelAllShort)}
         </div>
       )}
       {data && state !== "empty" && inProgress && <p className="cty-mp">{copy.inProgress}</p>}
-      {!data ? (
+      {loading ? (
+        <FoldyLoader />
+      ) : !data ? (
         <ErrorState copy={copy} mobile onRetry={() => startNav(() => router.refresh())} />
       ) : state === "empty" ? (
         <EmptyState copy={copy} kind={emptyKindOf(data)!} mobile />
@@ -227,6 +236,7 @@ export function MobileCountries({
               currentOption?.id ?? null,
               (v) => href(filters, { period: options.find((o) => o.id === v)?.query ?? {} }),
               close,
+              go,
             )
           }
         </BottomSheet>
@@ -239,6 +249,7 @@ export function MobileCountries({
               shownBuilding,
               (v) => href(filters, { building: v }),
               close,
+              pickHref,
             )
           }
         </BottomSheet>
@@ -251,6 +262,7 @@ export function MobileCountries({
               filters.channel,
               (v) => href(filters, { channel: v }),
               close,
+              pickHref,
             )
           }
         </BottomSheet>

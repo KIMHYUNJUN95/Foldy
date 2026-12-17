@@ -120,7 +120,7 @@
 
 ### 2-5. 조직 바꾸기 ↔ 요청 사이 캐시
 
-- 0-B 는 바꾸기 = 전체 새로 불러오기 + SW 화면 캐시 삭제. 0-D 는 건물 카탈로그에 처음으로 요청 사이 캐시(`unstable_cache`)를 쓴다 — 지금 `src` 에 `unstable_cache` · `"use cache"` 사용은 **0곳**(확인함).
+- 0-B 는 바꾸기 = 전체 새로 불러오기 + SW 화면 캐시 삭제. 0-D 는 건물 카탈로그에 처음으로 요청 사이 캐시(`unstable_cache`)를 쓴다 — 지금 `src` 에 `unstable_cache` · `"use cache"` 사용은 **0곳**(확인함). (2026-12-17 추가: 「국가별 예약」의 예약 줄 보관 `src/lib/ops-countries-cache.ts` 도 쓴다 — 열쇠에 회사 id · 길어야 5분 · 예약이 바뀌면 버림.)
 - **정한 답 (요청 사이 캐시 규칙, 0-F 가드에 포함):**
   1. 캐시 함수는 `organizationId` 를 **필수 인자**로 받고 캐시 키 첫 칸에 넣는다(`['buildings', orgId]`). 태그도 `buildings:<orgId>`.
   2. `organizationId` 는 확인된 세션(`getCurrentAppSession`) 또는 연결(`ConnectionContext`)에서만 넘긴다 — 캐시 함수가 스스로 세션을 읽지 않는다(캐시 안에서는 쿠키를 못 읽는다).

@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyInboxDenied, onInboxDenied } from "./read-denied";
+
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { getGuestConversationRows, listGuestConversations, listMoreGuestConversations } from "@/actions/guest-messages";
 import { inboxLiveReducer, initialInboxLive, type InboxLiveState } from "@/lib/guest-messages/live-merge";
@@ -28,7 +30,11 @@ export function useInboxLive(
   data: InboxListData | null,
   filter: { status: InboxStatusFilter; building: string | null; channel: InboxChannelFilter },
 ) {
-  const [state, dispatch] = useReducer(inboxLiveReducer, data, initialInboxLive);
+  const [state, dispatch] = useReducer(
+    (prev: InboxLiveState, action: Parameters<typeof inboxLiveReducer>[1] | { type: "denied" }) =>
+      action.type === "denied" ? initialInboxLive(null) : inboxLiveReducer(prev, action),
+    data, initialInboxLive,
+  );
   // 더 불러오기 상태는 그 요청의 커서에 묶는다 — 목록이 갈아 끼워져 커서가 달라지면 저절로 「쉼」(효과에서 되돌리지 않는다).
   const [moreState, setMoreState] = useState<{ kind: "loading" | "error"; from: string } | null>(null);
   // 요청이 끝날 때마다 하나씩 — 화면의 끝 줄 관찰을 다시 건다(응답을 버렸는데 끝 줄이 계속 보이는 경우).
@@ -48,6 +54,22 @@ export function useInboxLive(
     return () => {
       alive.current = false;
     };
+  }, []);
+  // 권한 거절 전에 시작한 읽기가 늦게 끝나도 목록을 되살리지 않는다.
+  const deniedAt = useRef(0);
+  useEffect(() => onInboxDenied(() => {
+    deniedAt.current = seq.current;
+    listFilterKey.current = null;
+    setMoreState(null);
+    dispatch({ type: "denied" });
+  }), []);
+  const ignoreRead = useCallback((mine: number, result: { ok: true } | { ok: false; errorKey: string } | null) => {
+    if (!alive.current || mine <= deniedAt.current) return true;
+    if (result && !result.ok && result.errorKey === "forbidden") {
+      notifyInboxDenied();
+      return true;
+    }
+    return false;
   }, []);
   const filterRef = useRef(filter);
   useEffect(() => {
@@ -89,7 +111,7 @@ export function useInboxLive(
     const held = doneWindowOf(stateRef.current, listFilterKey.current, sent);
     const doneUntil = held && stateRef.current.paged ? held.doneCursor : null;
     const result = await listGuestConversations({ ...sent, doneUntil }).catch(() => null);
-    if (!result?.ok) return;
+    if (ignoreRead(mine, result) || !result?.ok) return;
     reportNavBadge("messages", result.navAwaitingCount, at);
     if (!alive.current) return;
     if (mine > listFilterSeq.current) {
@@ -108,7 +130,7 @@ export function useInboxLive(
         doneHasMore: result.doneHasMore,
       },
     });
-  }, []);
+  }, [ignoreRead]);
 
   const moreFlight = useRef(false);
   const loadMore = useCallback(async () => {
@@ -122,7 +144,7 @@ export function useInboxLive(
     const result = await listMoreGuestConversations({ ...filterRef.current, cursor: from }).catch(() => null);
     moreFlight.current = false;
     if (alive.current) setMoreRound((round) => round + 1);
-    if (!alive.current) return;
+    if (ignoreRead(mine, result)) return;
     if (!result?.ok) {
       setMoreState({ kind: "error", from });
       return;
@@ -135,7 +157,7 @@ export function useInboxLive(
       from,
       page: { rows: result.rows, doneCursor: result.doneCursor, doneHasMore: result.doneHasMore },
     });
-  }, []);
+  }, [ignoreRead]);
 
   // 받은 목록에 번호를 붙이고(처음일 때만), 받은 뒤 이 창에서 쓴 것이 있으면(캐시에서 되살아남) 한 번 통째로 다시 읽는다. 새 서버 렌더면 요청 없음.
   useEffect(() => {
@@ -157,12 +179,12 @@ export function useInboxLive(
       const at = beginNavBadgeRead();
       const held = doneWindowOf(stateRef.current, listFilterKey.current, filterRef.current);
       const result = await getGuestConversationRows({ ids, ...filterRef.current, ...held }).catch(() => null);
-      if (!result?.ok) return;
+      if (ignoreRead(mine, result) || !result?.ok) return;
       reportNavBadge("messages", result.navAwaitingCount, at);
       if (!alive.current) return;
       dispatch({ type: "rows", seq: mine, result });
     },
-    [reload],
+    [ignoreRead, reload],
   );
 
   const more: "idle" | "loading" | "error" =

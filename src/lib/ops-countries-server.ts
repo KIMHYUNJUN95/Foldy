@@ -1,6 +1,6 @@
 import "server-only";
 
-import { readOpsSalesInputs } from "@/lib/ops-calendar";
+import { readOpsSalesInputs, type OpsReservationCountryColumns } from "@/lib/ops-calendar";
 import {
   COUNTRY_BASES,
   COUNTRY_MODES,
@@ -30,7 +30,6 @@ import {
 import { getOrgLocale } from "@/lib/org-locale";
 import { readOrgBuildingRules } from "@/lib/org-building-rules";
 import type { AppSession } from "@/lib/session";
-import { readAllPages } from "@/lib/supabase/read-all-pages";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { zonedDateOf, zonedToday } from "@/lib/zoned-date";
 
@@ -40,7 +39,7 @@ import { zonedDateOf, zonedToday } from "@/lib/zoned-date";
  * 도메인 계약: docs/product/59-guest-country.md §4 · docs/product/34-metrics-and-automation.md 「손님 나라」
  *
  * 브라우저로 가는 것은 **합계뿐**이다 — 예약 id · 손님 이름 · 전화번호 · 이메일 · 원본은 이 모듈 밖으로 나가지 않는다
- * (나라 칸 `guest_country` / `guest_country_source` 와 언어 칸만 예약 한 줄에 붙여 읽고, 곧바로 합계로 접는다).
+ * (금액 · 손님 이름 대신 나라 칸 `guest_country` / `guest_country_source` 와 언어 칸을 **같은 읽기에** 붙여 받고, 곧바로 합계로 접는다).
  * 회사 구분은 세션의 조직으로만 — 주소 · 본문의 조직 값은 보지 않는다.
  */
 
@@ -90,24 +89,14 @@ export function parseBasis(value: unknown): CountryBasis {
 
 const FAR_FUTURE = "9999-12-31";
 
-type ExtraRow = {
-  id: string;
-  guest_country: string | null;
-  guest_country_source: string | null;
-  created_at: string | null;
-  bookingTime: string | null;
-  country: string | null;
-  country2: string | null;
-  lang: string | null;
-};
-
-// 전화번호는 읽지 않는다. 채널 칸은 공용 읽기의 `raw` 에 이미 있다.
-const EXTRA_COLUMNS =
-  "id, guest_country, guest_country_source, created_at, bookingTime:raw_payload->>bookingTime, country:raw_payload->>country, country2:raw_payload->>country2, lang:raw_payload->>lang";
-const ID_CHUNK = 200;
+/**
+ * 예약일 기준은 위쪽이 열려 있다 — 기간 끝(지난 기간이면 오늘) 뒤 이만큼까지는 체크인 달마다 나눠 읽고, 그 뒤(몇 건 안 되는 먼 예약)는 한 번에 읽는다.
+ * 결과는 같고 속도만 다르다.
+ */
+const BOOKING_SPLIT_AHEAD_DAYS = 180;
 
 /** 예약한 날 — `bookingTime` 이 날짜뿐이거나 이상하면(`zonedDateOf` 가 던지거나 null) `created_at`, 그것도 안 되면 null. */
-function bookingDateOf(row: ExtraRow, timezone: string): string | null {
+function bookingDateOf(row: OpsReservationCountryColumns, timezone: string): string | null {
   for (const instant of [row.bookingTime, row.created_at]) {
     if (!instant) continue;
     try {
@@ -143,12 +132,13 @@ export async function getOpsCountriesData(session: AppSession, filters: Countrie
   // 예약일 기준은 체크인이 기간 뒤일 수 있다 — 위쪽을 열어 둔다(체크인 ≥ 예약일 ≥ 기간 시작이라 아래쪽은 그대로 맞는다).
   const endExclusive = basis === "booking" ? FAR_FUTURE : addDays(windowEnd, 1);
 
-  // 두 읽기의 조건은 「체크아웃 > 시작」이라 창 첫날의 0박 예약이 빠진다 — 하루 앞에서 읽고, 창 앞에서 끝난 예약은 아래에서 버린다.
+  // 읽기 조건은 「체크아웃 > 시작」이라 창 첫날의 0박 예약이 빠진다 — 하루 앞에서 읽고, 창 앞에서 끝난 예약은 아래에서 버린다.
   const readStart = addDays(windowStart, -1);
 
   const [inputs, rules] = await Promise.all([
     readOpsSalesInputs({
-      concurrency: 4,
+      concurrency: 6,
+      countryColumns: { splitUntil: addDays(windowEnd > today ? windowEnd : today, BOOKING_SPLIT_AHEAD_DAYS) },
       organizationId,
       properties: [],
       supabase,
@@ -157,39 +147,13 @@ export async function getOpsCountriesData(session: AppSession, filters: Countrie
     }),
     readOrgBuildingRules(supabase, organizationId),
   ]);
-  const extra = await readAllPages<ExtraRow>(
-    (from, to) =>
-      supabase
-        .from("reservations")
-        .select(EXTRA_COLUMNS)
-        .eq("organization_id", organizationId)
-        .lt("check_in_date", endExclusive)
-        .gt("check_out_date", readStart)
-        .order("check_in_date", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to) as unknown as PromiseLike<{ data: ExtraRow[] | null; error: { message: string } | null }>,
-    { concurrency: 4 },
-  );
-  if (extra.error) throw new Error(extra.error.message);
-  const extraById = new Map(extra.data.map((row) => [row.id, row]));
 
   const isInWindow = (r: { checkIn: string; checkOut: string }) => r.checkOut > windowStart || r.checkIn >= windowStart;
   const inWindow = inputs.reservations.filter(isInWindow);
-  // 두 읽기 사이에 날짜가 옮겨졌거나 쪽 경계에서 밀린 예약 — 「모름」으로 세지 않게 id 로 다시 읽는다.
-  const missing = inWindow.filter((r) => !extraById.has(r.id)).map((r) => r.id);
-  for (let i = 0; i < missing.length; i += ID_CHUNK) {
-    const again = (await supabase
-      .from("reservations")
-      .select(EXTRA_COLUMNS)
-      .eq("organization_id", organizationId)
-      .in("id", missing.slice(i, i + ID_CHUNK))) as unknown as { data: ExtraRow[] | null; error: { message: string } | null };
-    if (again.error) throw new Error(again.error.message);
-    for (const row of again.data ?? []) extraById.set(row.id, row);
-  }
 
-  const reservations: CountryReservation[] = inWindow.flatMap((r) => {
-    const e = extraById.get(r.id);
-    if (!e) return []; // 그사이 지워진 예약.
+  const reservations: CountryReservation[] = inWindow.map((r) => {
+    const e = r.countryColumns;
+    if (!e) throw new Error("ops_countries_columns_missing");
     const country = e.guest_country && /^[A-Z]{2}$/.test(e.guest_country) ? e.guest_country : null;
     const source = SOURCES.find((s) => s === e.guest_country_source) ?? null;
     return {

@@ -62,7 +62,8 @@ describe("나라 판정 — 집계가 읽는 값", () => {
 });
 
 // ── 읽기(가짜 DB) ────────────────────────────────────────────────────
-// 가짜 DB 는 창 조건(체크인 · 체크아웃 · id)을 실제로 걸러 준다 — 창을 잘못 잡으면 행이 빠진다.
+// 공용 읽기(`readOpsSalesInputs`)는 가짜다 — 창 조건(체크인 · 체크아웃)은 실제로 걸러 준다(창을 잘못 잡으면 행이 빠진다).
+// 무엇을 어떻게 나눠 읽는지는 `ops-countries-select.test.ts`.
 
 type Row = {
   id: string;
@@ -77,8 +78,7 @@ type Row = {
 };
 const PHONE = "+16045550123";
 
-/** `late` 의 id 는 창 읽기에서 빠진다 — 두 읽기 사이에 날짜가 옮겨진 예약처럼. */
-function setup(rows: Row[], late: string[] = []) {
+function setup(rows: Row[]) {
   const selects: string[] = [];
   const raw = (r: Row): Record<string, unknown> => ({ channel: "booking", referer: "Booking.com", status: "confirmed", ...r.payload });
   readInputs.mockImplementation(async ({ window }: { window: { start: string; endExclusive: string } }) => {
@@ -88,37 +88,27 @@ function setup(rows: Row[], late: string[] = []) {
       properties: [...new Set(["A", ...inWindow.map((r) => r.building ?? "A")])],
       reservations: inWindow.map((r) => ({
         checkIn: r.checkIn, checkOut: r.checkOut, id: r.id, propertyName: r.building ?? "A", raw: raw(r), roomKey: r.roomKey ?? "A-101", status: "confirmed",
+        countryColumns: {
+          bookingTime: r.bookingTime ?? null,
+          country: raw(r).country ?? null,
+          country2: raw(r).country2 ?? null,
+          created_at: r.createdAt ?? null,
+          guest_country: r.country ?? null,
+          guest_country_source: r.country ? "channel" : null,
+          lang: raw(r).lang ?? null,
+        },
       })),
       rooms: [{ inCatalog: true, key: "A-101", label: "101", propertyName: "A" }],
     };
   });
+  // 이 모듈이 직접 하는 조회는 「회사에 예약이 있나」 한 줄뿐이다.
   serviceClient.mockImplementation(() => ({
     from: () => {
-      let list = rows;
-      let windowed = false;
       const q = {
         eq: () => q,
-        gt: (_c: string, v: string) => { windowed = true; list = list.filter((r) => r.checkOut > v); return q; },
-        in: (_c: string, ids: string[]) => { list = list.filter((r) => ids.includes(r.id)); return q; },
         limit: () => q,
-        lt: (_c: string, v: string) => { windowed = true; list = list.filter((r) => r.checkIn < v); return q; },
-        order: () => q,
-        range: () => q,
         select: (cols: string) => { selects.push(cols); return q; },
-        then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve({
-            data: list.filter((r) => !windowed || !late.includes(r.id)).map((r) => ({
-              bookingTime: r.bookingTime ?? null,
-              country: raw(r).country ?? null,
-              country2: raw(r).country2 ?? null,
-              created_at: r.createdAt ?? null,
-              guest_country: r.country ?? null,
-              guest_country_source: r.country ? "channel" : null,
-              id: r.id,
-              lang: raw(r).lang ?? null,
-            })),
-            error: null,
-          }).then(ok),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows.slice(0, 1).map((r) => ({ id: r.id })), error: null }).then(ok),
       };
       return q;
     },
@@ -133,9 +123,9 @@ describe("읽기", () => {
     serviceClient.mockReset();
   });
 
-  it("모름의 언어 — Airbnb 지역값은 언어가 아니다, 전화번호는 읽지도 내보내지도 않는다", async () => {
+  it("모름의 언어 — Airbnb 지역값은 언어가 아니다, 전화번호는 내보내지 않는다", async () => {
     const airbnb = { channel: "airbnb", phone: PHONE, referer: "Airbnb" };
-    const { selects } = setup([
+    setup([
       { checkIn: "2026-06-02", checkOut: "2026-06-03", id: "a", payload: { ...airbnb, country: "CA", country2: "CA" } },
       { checkIn: "2026-06-03", checkOut: "2026-06-04", id: "b", payload: { ...airbnb, country: "US", country2: "US", lang: "en-US" } },
       { checkIn: "2026-06-04", checkOut: "2026-06-05", id: "c", payload: { country: "fr" } },
@@ -143,7 +133,6 @@ describe("읽기", () => {
     const data = await read();
     expect(data.current.unknownLanguages).toEqual({ "": { count: 1, nights: 1 }, en: { count: 1, nights: 1 }, fr: { count: 1, nights: 1 } });
     expect(JSON.stringify(data)).not.toContain(PHONE);
-    expect(selects.join()).not.toMatch(/phone|mobile|guest_name|email/);
   });
 
   it("미국 · 캐나다 칸이 current 에 있을 때만 mergeUsCa", async () => {
@@ -179,9 +168,14 @@ describe("읽기", () => {
     expect((await read({ basis: "booking" })).previous.count).toBe(0);
   });
 
-  it("두 읽기 사이에 창을 벗어난 예약은 id 로 다시 읽는다 — 모름으로 세지 않는다", async () => {
-    setup([{ checkIn: "2026-06-02", checkOut: "2026-06-03", country: "KR", id: "a" }], ["a"]);
+  it("예약은 공용 읽기 한 번으로 끝난다 — 나라 칸을 따로 다시 읽지 않는다", async () => {
+    const { selects } = setup([{ checkIn: "2026-06-02", checkOut: "2026-06-03", country: "KR", id: "a" }]);
     expect((await read()).current.groups).toMatchObject({ KR: { count: 1 } });
+    expect(readInputs).toHaveBeenCalledTimes(1);
+    expect(readInputs.mock.calls[0][0]).toMatchObject({ countryColumns: { splitUntil: expect.any(String) }, organizationId: "org-1", withBlocks: false });
+    // 지난 기간도 오늘 뒤 180일까지 나눈다 — 그사이 예약이 마지막 한 구간에 몰려 차례로 읽히지 않게.
+    expect(readInputs.mock.calls[0][0].countryColumns.splitUntil > new Date(Date.now() + 178 * 86_400_000).toISOString().slice(0, 10)).toBe(true);
+    expect(selects).toHaveLength(0);
   });
 
   it("박수만 있는 기간 — 회사에 예약이 있다고 본다(추가 조회 없이)", async () => {
@@ -189,7 +183,7 @@ describe("읽기", () => {
     const data = await read();
     expect(data.current).toMatchObject({ count: 0, nights: 15 });
     expect(data.companyHasReservations).toBe(true);
-    expect(selects).toHaveLength(1);
+    expect(selects).toHaveLength(0);
   });
 });
 

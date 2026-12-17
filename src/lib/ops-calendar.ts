@@ -1,3 +1,4 @@
+import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import { readOrgBuildingRules } from "@/lib/org-building-rules";
 import {
@@ -1283,6 +1284,95 @@ const SALES_RESERVATION_SELECT = [
 ].join(", ");
 
 /**
+ * 「국가별 예약」이 예약 한 줄에서 더 쓰는 칸(2026-12-17 속도). 전화번호는 읽지 않는다.
+ * 도메인 계약: docs/product/59-guest-country.md §4
+ */
+export type OpsReservationCountryColumns = {
+  guest_country: string | null;
+  guest_country_source: string | null;
+  created_at: string | null;
+  bookingTime: string | null;
+  country: string | null;
+  country2: string | null;
+  lang: string | null;
+};
+
+/** 「국가별 예약」에 필요 없는 금액 키 — 손님 이름과 함께 읽지 않는다. */
+const MONEY_PAYLOAD_KEYS: ReadonlySet<string> = new Set(["price", "amount", "commission", "invoiceItems"]);
+
+const COUNTRY_RESERVATION_SELECT = [
+  "id, check_in_date, check_out_date, property_name, room_label, status, guest_country, guest_country_source, created_at",
+  ...["bookingTime", "country", "country2", "lang"].map((key) => `${key}:raw_payload->>${key}`),
+  // 방 매칭 키는 매출 읽기와 같아야 한다 — 다르면 같은 예약이 다른 방으로 세어진다.
+  ...SLIM_PAYLOAD_KEYS.filter((key) => key !== "bookingTime" && key !== "status").map((key) => `rp_${key}:raw_payload->${key}`),
+  ...SALES_PAYLOAD_KEYS.filter((key) => !MONEY_PAYLOAD_KEYS.has(key)).map((key) => `sp_${key}:raw_payload->${key}`),
+].join(", ");
+
+function toCountryColumns(raw: Record<string, unknown>): OpsReservationCountryColumns {
+  const text = (key: keyof OpsReservationCountryColumns) => (raw[key] as string | null | undefined) ?? null;
+  return {
+    bookingTime: text("bookingTime"),
+    country: text("country"),
+    country2: text("country2"),
+    created_at: text("created_at"),
+    guest_country: text("guest_country"),
+    guest_country_source: text("guest_country_source"),
+    lang: text("lang"),
+  };
+}
+
+type CheckInRange = { from: string | null; before: string };
+/** 나누는 달의 상한 — 아주 옛 기간을 열어도 조회가 수백 번으로 늘지 않게(3년 기간 + 작년 같은 기간 + 앞으로 6개월이 들어간다). */
+const MAX_SPLIT_MONTHS = 60;
+
+/**
+ * 예약 창을 **체크인 달마다** 겹치지 않는 구간으로 나눈다 — 첫 구간은 아래가 열려 있고(창 앞에 들어와 아직 있는 손님),
+ * `splitUntil` 뒤는 한 구간이다. 달이 `MAX_SPLIT_MONTHS` 를 넘으면 옛 달을 첫 구간에 합친다. 붙이면 창 전체와 같다.
+ */
+export function splitCheckInRanges(window: { start: string; endExclusive: string }, splitUntil: string): CheckInRange[] {
+  const ranges: CheckInRange[] = [];
+  const limit = splitUntil < window.endExclusive ? splitUntil : window.endExclusive;
+  let from: string | null = null;
+  const firstMonth = [shiftMonthKey(window.start.slice(0, 7), 1), shiftMonthKey(limit.slice(0, 7), -MAX_SPLIT_MONTHS)].sort()[1];
+  for (let month = firstMonth; `${month}-01` < limit; month = shiftMonthKey(month, 1)) {
+    ranges.push({ before: `${month}-01`, from });
+    from = `${month}-01`;
+  }
+  ranges.push({ before: window.endExclusive, from });
+  return ranges;
+}
+
+/**
+ * 체크인 달 구간을 몇 개씩 한꺼번에 읽어 순서대로 붙인다(2026-12-17 속도).
+ *
+ * 한 줄로 이어 1,000행씩 넘기면 뒤쪽 장일수록 앞의 행을 전부 다시 훑는다(원본 키를 꺼내면서) — 1만 2천 행에서 마지막 장이
+ * 첫 장의 6배 걸렸다(실측). 구간마다 처음부터 읽으면 장마다 자기 몫만 훑는다. 구간이 1,000행을 넘으면 그 안에서 장을 넘긴다.
+ * 읽는 사이 체크인이 옮겨진 예약은 두 구간에 걸릴 수 있어 id 로 한 번만 남긴다.
+ */
+async function readByCheckInRanges(
+  ranges: readonly CheckInRange[],
+  concurrency: number,
+  build: (range: CheckInRange, from: number, to: number) => SlimReservationPage,
+): Promise<{ data: Record<string, unknown>[]; error: { message: string } | null }> {
+  const results: { data: Record<string, unknown>[]; error: { message: string } | null }[] = new Array(ranges.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < ranges.length) {
+      const index = next++;
+      results[index] = await readAllPages((from, to) => build(ranges[index], from, to));
+      if (results[index].error) failed = true;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, ranges.length) }, worker));
+  const error = results.find((result) => result?.error)?.error ?? null;
+  if (error) return { data: [], error };
+  const byId = new Map<unknown, Record<string, unknown>>();
+  for (const row of results.flatMap((result) => result.data)) byId.set(row.id, row);
+  return { data: [...byId.values()], error: null };
+}
+
+/**
  * 「매출 요약」의 입력 — **격자와 같은 객실 축 · 같은 차단 판정**으로, 요약에 필요한 것만 읽는다(2026-09-30).
  *
  * 격자 읽기(`getOpsCalendarData`)를 통째로 부르면 가격·이력·신선도·건물 id 까지 읽는다(요약에는 필요 없다).
@@ -1305,23 +1395,37 @@ export async function readOpsSalesInputs(args: {
   withBlocks?: boolean;
   /** 예약 쪽 읽기를 몇 장씩 한꺼번에 — `readAllPages` 의 `concurrency`. 기본 1. */
   concurrency?: number;
+  /**
+   * 「국가별 예약」 읽기 — 금액 · 손님 이름 대신 나라 칸을 같은 읽기에 붙이고(`reservations[].countryColumns`), `splitUntil` 까지
+   * 체크인 달마다 나눠 읽는다(이때 `concurrency` 는 한꺼번에 읽는 달 수). 없으면 예전과 같다.
+   */
+  countryColumns?: { splitUntil: string };
 }) {
   const { organizationId, supabase, window } = args;
   const withBlocks = args.withBlocks ?? true;
   const roomRowsPromise = fetchRoomCatalogRows(organizationId, supabase);
-  const reservationsPromise = readAllPages<Record<string, unknown>>((from, to) =>
-    supabase
+  const { countryColumns } = args;
+  const reservationPage = (select: string, range: CheckInRange, from: number, to: number) => {
+    const query = supabase
       .from("reservations")
-      .select(SALES_RESERVATION_SELECT)
+      .select(select)
       .eq("organization_id", organizationId)
-      .lt("check_in_date", window.endExclusive)
+      .lt("check_in_date", range.before)
       // 창 첫날에 나가는 손님은 창 안에 밤이 없다 — 체크인 수에도 안 든다.
-      .gt("check_out_date", window.start)
+      .gt("check_out_date", window.start);
+    return (range.from === null ? query : query.gte("check_in_date", range.from))
       .order("check_in_date", { ascending: true })
       .order("id", { ascending: true })
-      .range(from, to) as unknown as SlimReservationPage,
-    { concurrency: args.concurrency },
-  );
+      .range(from, to) as unknown as SlimReservationPage;
+  };
+  const reservationsPromise = countryColumns
+    ? readByCheckInRanges(splitCheckInRanges(window, countryColumns.splitUntil), Math.max(1, args.concurrency ?? 1), (range, from, to) =>
+        reservationPage(COUNTRY_RESERVATION_SELECT, range, from, to),
+      )
+    : readAllPages<Record<string, unknown>>(
+        (from, to) => reservationPage(SALES_RESERVATION_SELECT, { before: window.endExclusive, from: null }, from, to),
+        { concurrency: args.concurrency },
+      );
   const none = <Row,>() => Promise.resolve({ data: [] as Row[], error: null as { message: string } | null });
   const blocksPromise = !withBlocks ? none<BlockRow>() : readAllPages<BlockRow>((from, to) =>
     supabase
@@ -1384,6 +1488,8 @@ export async function readOpsSalesInputs(args: {
     checkOut: string;
     status: string;
     raw: Record<string, unknown>;
+    /** `countryColumns` 를 준 읽기에만 있다. */
+    countryColumns?: OpsReservationCountryColumns;
   }> = [];
   for (const raw of reservationsResult.data) {
     const stored = toReservationRow(raw);
@@ -1413,6 +1519,7 @@ export async function readOpsSalesInputs(args: {
       raw: sales,
       roomKey,
       status: row.status,
+      ...(countryColumns ? { countryColumns: toCountryColumns(raw) } : {}),
     });
   }
 

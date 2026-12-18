@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
+import { canDoAiSetupAction } from "@/lib/ai/setup-model";
 import { canManageSupportAccess } from "@/lib/support-access";
 import type { AppSession } from "@/lib/session";
 
@@ -8,15 +9,20 @@ import type { AppSession } from "@/lib/session";
 // 초대코드는 2026-07-13 에 `/admin/users/invites` 로 옮겨져 여기 탭이 아니다.
 // 조직 설정 탭은 없어졌다(G5) — 회사 관리는 운영자 콘솔 /ops 에서.
 
-export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations" | "sales-calendar" | "properties" | "notifications" | "support-access";
+export type SettingsTab = "organization" | "attendance" | "payroll" | "integrations" | "sales-calendar" | "properties" | "notifications" | "ai" | "support-access";
 
 type Settings = Dictionary["admin"]["settings"];
 
-/** 「Foldy 지원 접근」 탭(0-G G5) — 어드민 단계에게만. 모든 설정 화면이 `{...supportAccessTabProps(session)}` 로 한 줄만 붙인다. 문구는 `dictionary.supportAccess`. */
-export function supportAccessTabProps(session: AppSession): { showSupportAccess: boolean; supportAccessLabel: string } {
+/**
+ * 세션으로 정하는 탭 — 모든 설정 화면이 `{...supportAccessTabProps(session)}` 로 한 줄만 붙인다.
+ * - 「Foldy 지원 접근」(0-G G5) — 어드민 단계에게만. 문구는 `dictionary.supportAccess`.
+ * - 「AI」(51a §12-1, 2026-12-18) — AI 세팅을 볼 수 있는 사람(어드민 · 매니저, 지원 보기 포함). 스태프는 없다.
+ */
+export function supportAccessTabProps(session: AppSession): { showSupportAccess: boolean; supportAccessLabel: string; showAi: boolean } {
   return {
     showSupportAccess: canManageSupportAccess(session),
     supportAccessLabel: getDictionary(session.user.preferredLanguage).supportAccess.title,
+    showAi: canDoAiSetupAction("read", session.capabilities, session.supportMode),
   };
 }
 
@@ -29,6 +35,7 @@ export function SettingsSubnav({
   showSalesCalendar = false,
   showProperties = false,
   showNotifications = false,
+  showAi = false,
   showSupportAccess = false,
   supportAccessLabel,
   payrollLabel,
@@ -49,6 +56,8 @@ export function SettingsSubnav({
   showProperties?: boolean;
   /** 알림 탭 노출 여부(N4) — 회사가 있는 관리자 모두(내 알림). 회사 알림 칸은 `automation.manage` 만 — 화면 데이터 · 액션이 따로 본다. 문서 24a. */
   showNotifications?: boolean;
+  /** AI 탭 노출 여부(51a §12-1) — `supportAccessTabProps` 가 채운다. */
+  showAi?: boolean;
   /** Foldy 지원 접근 탭 노출 여부(0-G G5) — 어드민 단계만(`supportAccessTabProps`). */
   showSupportAccess?: boolean;
   supportAccessLabel?: string;
@@ -57,7 +66,7 @@ export function SettingsSubnav({
   // 탭이 하나뿐이면 탭 줄 자체가 군더더기라 그리지 않는다.
   if (
     Number(showPayroll) + Number(showAttendance) + Number(showIntegrations) + Number(showSalesCalendar) +
-      Number(showProperties) + Number(showNotifications) + Number(showSupportAccess) <
+      Number(showProperties) + Number(showNotifications) + Number(showAi) + Number(showSupportAccess) <
     2
   ) {
     return null;
@@ -93,6 +102,11 @@ export function SettingsSubnav({
       {showNotifications ? (
         <Link className={active === "notifications" ? "on" : undefined} href="/admin/settings/notifications" aria-current={active === "notifications" ? "page" : undefined}>
           {w.tabNotifications}
+        </Link>
+      ) : null}
+      {showAi ? (
+        <Link className={active === "ai" ? "on" : undefined} href="/admin/settings/ai" aria-current={active === "ai" ? "page" : undefined}>
+          {w.tabAi}
         </Link>
       ) : null}
       {showSupportAccess ? (

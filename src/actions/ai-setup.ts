@@ -45,6 +45,7 @@ import {
   type AiSetupConsentKind,
   type AiSetupErrorKey,
   type AiSetupFailure,
+  type AiSettingsPageResult,
   type AiSetupProfile,
   type AiSetupState,
   type AiSetupStateResult,
@@ -54,6 +55,7 @@ import {
   type AiTestResult,
 } from "@/lib/ai/setup-types";
 import { aiCapBlocked } from "@/lib/ai/run-budget";
+import { loadAiUsageSummary } from "@/lib/ai/ai-usage-server";
 import { loadTestQuestions, runAiTest } from "@/lib/ai/test-chat-server";
 import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -115,7 +117,7 @@ async function readSettings(service: Service, organizationId: string) {
   const result = await service
     .from("ai_org_settings")
     .select(
-      "enabled, paused_at, setup_step, setup_completed_at, profile_saved_at, guest_display_name, tone, emoji, languages, signature, disclosure_text, access_info_days_before",
+      "enabled, paused_at, paused_by, setup_step, setup_completed_at, profile_saved_at, guest_display_name, tone, emoji, languages, signature, disclosure_text, access_info_days_before",
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -148,12 +150,24 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
   must(approved, "items count");
   const has = (result: { data: unknown[] | null; error: { code?: string } | null }, what: string) => (must(result, what).data ?? []).length > 0;
 
-  const signerIds = [...new Set(AI_SETUP_CONSENT_KINDS.flatMap((kind) => [consents[kind].signedBy, consents[kind].revokedBy].filter((id) => id !== null)))];
+  const pausedBy = row?.paused_at ? (row.paused_by ?? null) : null;
+  const signerIds = [
+    ...new Set([...AI_SETUP_CONSENT_KINDS.flatMap((kind) => [consents[kind].signedBy, consents[kind].revokedBy]), pausedBy].filter((id): id is string => id !== null)),
+  ];
   const signers = signerIds.length > 0 ? must(await service.from("profiles").select("id, name").in("id", signerIds), "signers read").data ?? [] : [];
   const nameOf = new Map(signers.map((signer) => [signer.id, signer.name]));
   const consentView = (kind: AiSetupConsentKind) => {
-    const { signed, outdated, signedAt, signedBy, withdrawn, revokedAt, revokedBy } = consents[kind];
-    return { signed, outdated, signedAt, signedByName: (signedBy && nameOf.get(signedBy)) || null, withdrawn, revokedAt, revokedByName: (revokedBy && nameOf.get(revokedBy)) || null };
+    const { signed, outdated, signedAt, signedBy, withdrawn, revokedAt, revokedBy, textVersion } = consents[kind];
+    return {
+      signed,
+      outdated,
+      signedAt,
+      signedByName: (signedBy && nameOf.get(signedBy)) || null,
+      withdrawn,
+      revokedAt,
+      revokedByName: (revokedBy && nameOf.get(revokedBy)) || null,
+      textVersion,
+    };
   };
   const oldest = conversations.data?.[0] ?? null;
   const completedAt = row?.setup_completed_at ?? null;
@@ -162,6 +176,8 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
   return {
     enabled: row?.enabled === true,
     paused: Boolean(row?.paused_at),
+    pausedAt: row?.paused_at ?? null,
+    pausedByName: (pausedBy && nameOf.get(pausedBy)) || null,
     setupStep: row?.setup_step ?? 0,
     setupCompletedAt: completedAt,
     consents: { overseas_processing: consentView("overseas_processing"), past_conversation_use: consentView("past_conversation_use") },
@@ -203,6 +219,15 @@ async function stepFacts(auth: Auth) {
 
 export async function getAiSetupState(): Promise<AiSetupStateResult> {
   return guarded("read", "state", stateResult);
+}
+
+/** 설정 › AI(51a §12-1) — 상태 + 이번 달 사용량. 사용량은 %와 횟수만(돈은 보내지 않는다), 못 읽으면 그 칸만 비운다. */
+export async function getAiSettingsPage(): Promise<AiSettingsPageResult> {
+  return guarded("read", "settings page", async (auth) => {
+    const state = await loadState(auth);
+    const usage = await loadAiUsageSummary(auth.service, auth.organizationId, state.capBlocked, new Date());
+    return { ok: true as const, state, usage };
+  });
 }
 
 /** 지금 판 글에 동의 — 판은 서버가 정한다. 이미 지금 판에 동의했으면 새 줄을 만들지 않는다. */

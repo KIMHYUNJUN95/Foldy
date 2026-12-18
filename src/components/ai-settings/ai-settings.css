@@ -1,0 +1,103 @@
+/* 설정 › AI(51a §12-1, 2026-12-18) — PC `/admin/settings/ai` · 모바일 `/mobile/settings/ai` 공용.
+   흰 바탕 · 카드 테두리 없음 · 세로 구분선 없음 · 가로 구분선은 공용 0.5px #E4E3E9.
+   색은 guest-messages.css 의 .gm-root 변수(보라 #7a52e6 · 회색 #6b6878 · 빨강 #c4364b)를 그대로 쓴다. */
+
+.ais { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 48px; align-items: start; max-width: 1120px; font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.ais-main { display: grid; gap: 32px; min-width: 0; }
+.ais .num { font-variant-numeric: tabular-nums; }
+
+/* 머리 — 상태 제목 · 설명 · 버튼 */
+.ais-head { display: flex; align-items: flex-start; gap: 24px; padding: 4px 0 24px; border-bottom: 0.5px solid var(--gm-sep); outline: none; }
+.ais-head__text { flex: 1; min-width: 0; }
+.ais-head h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.ais-head p { margin: 6px 0 0; color: var(--gm-muted); text-wrap: pretty; }
+.ais-head .ais-head__by { margin-top: 10px; font-size: 13px; }
+.ais-head__acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+/* 일본어는 띄어쓰기가 없어 keep-all 이면 줄이 안 바뀐다 — 일본어 줄바꿈 규칙으로 */
+:lang(ja) .ais, :lang(ja) .ais-sheet { word-break: normal; line-break: strict; }
+.ais-btn { min-height: 40px; padding: 0 18px; font-size: 14px; text-decoration: none; transition: transform 160ms var(--gm-ease), background-color 160ms ease; }
+.ais-btn:not(:disabled):active { transform: scale(0.97); }
+.ais-btn.gm-btn:not(.gm-btn--primary) { background: #f1f0f4; }
+
+/* 구역 — AI를 쓰는 곳 · 동의 */
+.ais-sec h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.ais-note { margin: 0 0 4px; color: var(--gm-muted); font-size: 13px; }
+.ais-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 24px; padding: 14px 0; }
+.ais-row + .ais-row { border-top: 0.5px solid var(--gm-sep); }
+.ais-row__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ais-row__text strong { font-weight: 600; }
+.ais-row__text > span { color: var(--gm-muted); font-size: 13px; text-wrap: pretty; }
+.ais-row__end { display: flex; align-items: center; gap: 16px; flex: none; font-size: 13px; }
+.ais-label { color: var(--gm-muted); }
+.ais-meta { display: inline; }
+.ais .ais-warn { color: var(--gm-urgent); }
+.ais-full { flex-basis: 100%; margin: 4px 0 0; padding: 12px 16px 12px 32px; border-radius: 12px; background: var(--gm-fill); font-size: 13px; }
+.ais-full li + li { margin-top: 6px; }
+.ais-row .gm-link { min-height: 32px; font-size: 13px; }
+
+/* 이번 달 사용량 — 옅은 바탕 칸(테두리 없음) */
+.ais-usage { display: grid; gap: 14px; padding: 20px; border-radius: 16px; background: var(--gm-pane); }
+.ais-usage__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ais-usage__head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.ais-usage__head span { color: var(--gm-muted); font-size: 13px; }
+.ais-usage__pct { display: grid; gap: 2px; }
+.ais-usage__pct strong { font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+.ais-usage__pct > span { color: var(--gm-muted); font-size: 13px; }
+.ais-bar { position: relative; height: 6px; margin-top: 10px; overflow: hidden; border-radius: 999px; background: #e9e7ef; }
+.ais-bar > span { position: absolute; inset: 0; border-radius: inherit; background: var(--gm-primary); transform-origin: left center; transition: transform 600ms var(--gm-ease); }
+.ais-bar.is-full > span { background: var(--gm-urgent); }
+.ais-counts { display: grid; margin: 0; }
+.ais-counts > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; }
+.ais-counts > div + div { border-top: 0.5px solid var(--gm-sep); }
+.ais-counts dt { color: var(--gm-muted); }
+.ais-counts dd { margin: 0; font-weight: 600; }
+.ais-usage__empty { margin: 0; color: var(--gm-muted); }
+.ais-usage__foot { margin: 0; color: var(--gm-muted); font-size: 12.5px; text-wrap: pretty; }
+
+/* 모바일 멈추기 되묻기 — 공용 BottomSheet 안 */
+.ais-sheet { padding: 4px 20px 20px; font-size: 14px; line-height: 1.55; word-break: keep-all; }
+.ais-sheet h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.ais-sheet dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 16px 0 0; }
+.ais-sheet dl > div { display: contents; }
+.ais-sheet dt { color: var(--gm-muted); white-space: nowrap; }
+.ais-sheet dd { margin: 0; text-wrap: pretty; }
+.ais-sheet__acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+.ais-sheet__acts .ais-btn { min-height: 48px; }
+
+/* 1180 아래 PC — 한 줄로(사용량은 머리 아래) */
+@media (max-width: 1180px) {
+  .ais--pc { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+}
+
+/* 모바일 — 폰은 한 줄: 머리 · 멈추기 · 사용량 · 쓰는 곳 · 동의 */
+.ais-m { display: grid; gap: 12px; padding: 4px 16px 32px; }
+.ais-m__title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.ais-loadfail { margin: 0; color: #6b6878; }
+.ais--mobile { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.ais--mobile .ais-main { display: contents; }
+.ais--mobile .ais-head { flex-direction: column; align-items: stretch; gap: 16px; padding-bottom: 20px; order: 0; }
+.ais--mobile .ais-head__acts { width: 100%; }
+.ais--mobile .ais-btn--wide, .ais--mobile .ais-head__acts .ais-btn { flex: 1; min-height: 48px; }
+.ais--mobile .ais-usage { order: 1; }
+.ais--mobile .ais-sec { order: 2; }
+.ais--mobile .ais-row { flex-direction: column; }
+.ais--mobile .ais-meta { display: grid; }
+.ais--mobile .ais-meta > span[aria-hidden] { display: none; }
+
+/* 폴드 — 가운데 읽기 칸 */
+@media (min-width: 600px) {
+  .ais-m { width: 100%; max-width: 640px; box-sizing: border-box; margin: 0 auto; padding: 20px 28px 48px; }
+}
+/* 태블릿 — 두 칸(왼쪽 머리 · 쓰는 곳 · 동의, 오른쪽 사용량) */
+@media (min-width: 1000px) and (min-height: 600px) {
+  .ais-m { max-width: 1080px; padding: 24px 32px 48px; }
+  .ais--mobile { grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; }
+  .ais--mobile .ais-main { display: grid; gap: 28px; }
+  .ais--mobile .ais-usage { grid-column: 2; grid-row: 1; }
+  .ais--mobile .ais-head { flex-direction: row; align-items: flex-start; }
+  .ais--mobile .ais-head__acts { width: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ais-bar > span, .ais-btn { transition: none; }
+}

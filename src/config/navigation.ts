@@ -26,6 +26,7 @@ import {
   Recycle,
   ScrollText,
   Plug,
+  Bot,
   Settings,
   Sparkles,
   SprayCan,
@@ -369,6 +370,16 @@ export const mobileSidebarNavigation = [
     href: "/mobile/settings/integrations",
     icon: Plug,
     capability: "integrations.read",
+  },
+  // AI(2026-12-18) — 회사 AI 켜짐 · 멈춤 · 이번 달 사용량 · 동의. 데스크톱 `/admin/settings/ai` 의 모바일판(세팅 마법사는 PC 만).
+  // 보기 키 `guest_messages.view`(어드민 · 매니저) — 멈추기 · 다시 켜기 · 동의 거두기는 서버 액션이 단계별로 다시 막는다.
+  // See docs/product/51a-ai-guest-messaging-stage1-design.md §12-1.
+  {
+    id: "ai-settings",
+    label: localizedNavigationLabels.mobile.aiSettings,
+    href: "/mobile/settings/ai",
+    icon: Bot,
+    capability: "guest_messages.view",
   },
 ] as const satisfies readonly NavigationItem[];
 

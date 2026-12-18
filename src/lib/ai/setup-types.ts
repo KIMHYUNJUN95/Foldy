@@ -43,13 +43,26 @@ export type AiSetupProfile = {
 export type AiSetupState = {
   enabled: boolean;
   paused: boolean;
+  /** 멈춘 때 · 멈춘 사람(설정 › AI 멈춤 머리글). 멈추지 않았거나 모르면 null. */
+  pausedAt: string | null;
+  pausedByName: string | null;
   /** 마지막으로 저장하거나 건너뛴 단계(0~6). */
   setupStep: number;
   setupCompletedAt: string | null;
   /** 지금 판 글에 유효한 동의가 있나. `withdrawn` = 거둔 기록이 있고 살아 있는 동의가 없음(한 번도 동의하지 않은 것과 다르다). */
   consents: Record<
     AiSetupConsentKind,
-    { signed: boolean; signedAt: string | null; signedByName: string | null; outdated: boolean; withdrawn: boolean; revokedAt: string | null; revokedByName: string | null }
+    {
+      signed: boolean;
+      signedAt: string | null;
+      signedByName: string | null;
+      outdated: boolean;
+      withdrawn: boolean;
+      revokedAt: string | null;
+      revokedByName: string | null;
+      /** 마지막 기록의 약관 판(설정 › AI 「약관 2026-12-16 · 누가 · 언제」). 기록이 없으면 null. */
+      textVersion: string | null;
+    }
   >;
   profile: AiSetupProfile;
   /** 말투 · 서명을 마지막으로 저장한 때. 저장할 때 그대로 돌려보내 그사이 바뀌었는지(`stale`) 본다. 저장한 적 없으면 null. */
@@ -88,6 +101,11 @@ export type AiSetupErrorKey =
 /** `state` = 막힌 뒤의 새 상태(동의가 그사이 거둬진 켜기 · 다시 켜기) — 화면이 다시 읽지 않고 바로 고쳐 그린다. */
 export type AiSetupFailure = { ok: false; error: AiSetupErrorKey; state?: AiSetupState };
 export type AiSetupStateResult = { ok: true; state: AiSetupState } | AiSetupFailure;
+
+/** 설정 › AI 한 번에 읽기 — 세팅 상태 + 이번 달 사용량(%와 횟수만, 돈 없음). */
+export type AiSettingsPageResult =
+  | { ok: true; state: AiSetupState; usage: { percent: number | null; counts: { drafts: number; kbCandidates: number; testChats: number } | null } }
+  | AiSetupFailure;
 
 export type AiPastRange = { kind: "90d" } | { kind: "1y" } | { kind: "custom"; from: string; to: string };
 

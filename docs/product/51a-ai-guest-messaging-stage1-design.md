@@ -1,6 +1,8 @@
 # 51a. AI 손님 메시지 — 1단계 상세 설계
 
 > 상태: **컨펌 (2026-12-14, D1 ~ D4 추천대로)**. **묶음 A · B 구현 · 운영 반영 끝(2026-12-14, 커밋 `e464d60b` · 운영 DB 적용 · main 배포)** — 마이그레이션 `202612260101` ~ `0103`, 시험 `scripts/dev/ai-msg-b-role-sim.sql`. **묶음 C(넘긴 일 대기함) 서버 · DB · 화면(PC `/admin/handoffs` · 모바일 `/mobile/handoffs`) 구현 · 운영 반영 끝(2e69b016)** — §9. **시안 ③ 지식베이스 결정 1~32 확정(2026-12-15 사용자 — 모두 추천안대로)** — 묶음 E 를 E1 Beds24 가져오기 · E2 참고 자료 · E3 브라우저 확장으로 나눔(§10). **묶음 D 서버 쪽(KB 검색 · 판정 · 근거/출처 계약 · 대화 하나 AI 끄기/켜기) · ① 화면 연결(근거 칩 · 출처 글 · 「AI 켜짐 ▾」 · 상태 줄) 구현 · 운영 반영 끝(2026-12-15, `4f5d8f4b` · `225934d8` · 운영 DB `202612290101` 적용)** — 시험 `scripts/dev/ai-msg-d-role-sim.sql` · §11 · 51 §6-2a. **묶음 E0 서버 · DB · 화면 — 운영 반영 끝(2026-12-15, `8d8f9098` main 푸시 · Vercel READY · 운영 마이그레이션 `202701010101` · `0102` 적용)** — 마이그레이션 `202701010101` · `0102`(방별 손님용 비밀번호 암호화 저장소), 시험 `scripts/dev/ai-msg-e0-role-sim.sql` · §10-8 · §10-9. **E0 결정 4개 확정(2026-12-15 사용자 — 모두 추천안)**: 비밀번호 저장 = 암호화 저장소(A) · KB 쓰기/승인 = 매니저도 · 번역 기준 = 회사 기본 언어 · 지원 보기 = 읽기만. **묶음 E1(Beds24 가져오기) 운영 반영 끝(`57c2e1ba`)** — E1 결정 4개 §10-7. **묶음 E2(참고 자료) 운영 반영 끝(`1f2d912a` · `beebd073`)**. **E0f(되돌리기 서버 · 보내고 닫기 범위/주제 · 기본 주제 · 방 손님용 비밀번호 화면) 운영 반영 끝(`a05dfc15`, 운영 마이그레이션 `202701080101`)** — §10-10a. **E0g(옛 `room_access` 칸 비우기 — 직원 화면 · 자동 안내도 저장소에서) 운영 반영 끝(2026-12-16, `ec5b52fc` main 푸시 · Vercel READY · 운영 마이그레이션 `202701090101` 적용 — 옛 칸 0줄 · 확인 필요 줄은 지식베이스에서 방 고르기)** — 마이그레이션 `202701090101`, 시험 `scripts/dev/ai-msg-e0g-role-sim.sql` · §10-9a. 나머지 E3 ~ H 는 구현 전 — **묶음 F(세팅 마법사 · 시험 채팅창) 결정 11 + 문서 충돌 4 확정(2026-12-16), 구현 · 검사 끝 — 커밋함 · 운영 DB 적용 2026-12-17 · 푸시 전(마이그레이션 `202701110101`, §12)**.
+>
+> **진행 요약 (2026-12-18):** 묶음 A · B · C · D · E(E0 · E1 · E2) · F(마법사 · 시험 채팅 · 동의 거두기 · F2 1번 · 설정 › AI 탭)는 구현 · 운영 반영 끝. **남은 것** — F2 2 · 3번(실제 데이터로 미리 계산 → 가져오기 · 승인 → 대화 20개 비교, 사용자와) · 묶음 G 자동 보내기(시안 ④, 문서 24 알림 일괄 뒤에만 켬) · 묶음 H 성과(시안 ⑤) · E3 브라우저 확장(시기 미정) · 51 §6-3 「유라에게 묻기」 · 51 §5-1 설정 › 연결 AI 묶음 · F20 운영 데이터 초안 · F26 여권 장수 · F29 빈칸 알림 · 지시문 · 모델 바꿀 때 채점 세트 다시 돌리기.
 > 기준: 문서 51(기능 · 법 · 결정 전부) · §12-13(2026-12-14 정리). 이 문서는 「무엇을 어떤 순서로 짓나」만 적는다 — 왜는 51 에 있다.
 > 제품 기준: 모든 표 · 함수 · 화면은 **빈 회사가 오늘 가입해도 동작**해야 한다(CLAUDE.md 규칙 11). 우리 회사(Haru)는 고객 1번 — 지시문 · 정책 · 건물은 데이터로만 들어간다.
 
@@ -153,7 +155,7 @@
 | **A. 바닥** | 가리기 함수 하나(51 §4-4) · 어댑터 한 겹(§5 — 지금 함수 옮기기만) · 0-F 두 조직 시험 끝내기 | 기존 초안 동작이 글자 하나 안 바뀜(스냅샷) · 가리기 표본 시험 · 두 조직 시험 | 없음 |
 | **B. 표 · 권한** | §3 마이그레이션 · RLS · DB 타입 · `origin` 채우기 | 역할 3단계 × 표 읽기/쓰기 실제 역할 시험 · 집주인 · 운영자 0줄 | 없음 |
 | **C. 대기함** | `ai_handoffs` 공용 · 알림 잇기(§4-3) · ② 화면 PC · 모바일 | 넘김 → 알림 → 맡기 = 넘김 멈춤 실제로 돌려 봄 | **② 시안** |
-| **D. 초안 + 근거 · 출처** | KB 검색 · 판정 함수 · ① 메시지함 근거 칩 · 출처 표시 · 대화 끄기 — **서버 쪽 구현 · 커밋 끝(2026-12-15, §11, 운영 마이그레이션 미적용)** | 상황표 시험(검사 7개 × 금지 목록 × 채널 규칙) · 지금 초안보다 나빠지지 않음(채점 세트) | **① 시안 확정(2026-12-15, 51 §6-2a)** — 화면 시작 가능 |
+| **D. 초안 + 근거 · 출처** | KB 검색 · 판정 함수 · ① 메시지함 근거 칩 · 출처 표시 · 대화 끄기 — **서버 · ① 화면 구현 · 운영 반영 끝(2026-12-15, §11, `4f5d8f4b` · `225934d8`)** | 상황표 시험(검사 7개 × 금지 목록 × 채널 규칙) · 지금 초안보다 나빠지지 않음(채점 세트) | **① 시안 확정(2026-12-15, 51 §6-2a)** — 화면 시작 가능 |
 | **E. 지식베이스** | KB 표 · 승인 대기 · 배움(§4-2) · 방별 손님용 비밀번호 칸 · **E1 Beds24 가져오기(중) → E2 참고 자료 · 파일 · 링크(중~대) → E3 브라우저 확장(대)** — §10-5 (2026-12-15 시안 ③ 확정으로 나눔) | 빈 회사(Beds24 없음)에서 파일 · 붙여 넣기로 항목 만들기 → 승인 → 초안 근거로 쓰임 · Beds24 회사는 가져오기 → 승인 대기 | **③ 시안 확정(2026-12-15)** |
 | **F. 세팅 · 시험 채팅창** | 마법사(51 §7-1) · 동의 · 가져오기 셋 · 시험 채팅창 · 우리 회사 옮기기(51 §7-2) | **빈 회사가 마법사만으로 첫 초안까지**(로컬 새 조직) · Haru 동작 그대로 | **⑥ 시안 — 결정 11 · 충돌 4 확정(2026-12-16), §12** |
 | **G. 자동 보내기 · 설정** | 주제별 켜기 · 그림자 모드 · 고지 문구 · 시간표 · 한도 알림 · 비상 스위치(0-G 화면 줄) | 그림자 모드 2주 기준(51-Q2) 넘은 주제만 켜짐 · 고지 문구 첫 답에만 | **④ 시안** |
@@ -184,7 +186,7 @@
 | D3 | `ai_org_settings` 를 따로 표로 | **따로**(칸 15개 · 권한이 다름) |
 | D4 | 기존 `guest_reply_candidates` 를 `knowledge_candidates` 로 옮김 | **옮김**(승인 대기 목록 하나) — 옛 표는 옮긴 뒤 다음 묶음에서 지움 |
 
-## 8. 화면 층 — 떠 있는 유라 (2026-12-14 구현 · 커밋 전)
+## 8. 화면 층 — 떠 있는 유라 (2026-12-14 구현 · 운영 배포 끝 — `981d5e65` · `f25cdb1b` · `48517565`)
 - 화면 층은 들어갔다. 데이터 줄은 묶음이 끝나는 대로 붙인다: 「넘긴 대화」 줄 = 묶음 D, 「초안」 줄 = 묶음 C, 「사용량」 줄 = 묶음 H. 지금 패널에는 「답을 기다리는 손님 N」 줄만 보인다.
 - 회사 AI 켜짐 판정은 `orgGuestAiEnabled()`(`src/lib/ai-yura/yura-access.ts`) 한 곳 — 지금은 「AI 키가 있고 회사 월 한도가 0 보다 큼」. `ai_org_settings` 스위치가 생기면 이 함수만 바꾼다. 보임 = 회사 AI 켜짐 + `guest_messages.view`.
 - 서버: GET `/api/yura/snapshot`(`src/app/api/yura/snapshot/route.ts`, `Cache-Control: private, no-store`) → `readYuraSnapshot()`(실패 · 권한 없음은 숨김 스냅숏 — redirect 없음). 화면은 200 + JSON 이 아니면(서비스 점검 503 등) 조용히 숨김(`readYuraSnapshotResponse`) — 오류 표시 · 추가 재시도 없음. 계정 · 회사가 바뀐 채 요청 중이면 새 주인으로 다시 묻는다 · `src/lib/ai-yura/yura-server.ts`(회사 설정은 서비스 클라이언트, 기다리는 대화 수 · 가장 오래/최근 기다림은 세션 RLS 클라이언트). 빈 회사에서도 「기다리는 손님 없음」으로 동작.
@@ -254,7 +256,7 @@
 - **아직 없는 것**: 넘긴 일을 여는 쪽(AI 판정 · 보내기 실패)은 묶음 D — 지금 `openOrMergeHandoff` 를 부르는 코드는 없다(시험 · 시험 데이터만).
 - 시험: `src/lib/__tests__/ai-handoffs.test.ts`(§6 시험 7 — 맡기 = 확인 · 닫기 = 사건 닫힘 · 묶임은 사건 하나, 다른 회사 · 빈 회사) · `src/lib/__tests__/ai-handoffs-actions.test.ts`(결정 1~3 · 메뉴 숫자 · 사진) · `scripts/dev/ai-msg-c-role-sim.sql`(27/0) · 시험 데이터 `scripts/dev/ai-msg-c-seed.sql`.
 
-## 10. 묶음 E — 지식베이스 (2026-12-15 시안 ③ 결정 1~32 확정 · E0 서버 · 화면 로컬 구현 · 커밋 전)
+## 10. 묶음 E — 지식베이스 (2026-12-15 시안 ③ 결정 1~32 확정 · E0 · E0f · E0g · E1 · E2 구현 · 운영 반영 끝, E3 브라우저 확장만 구현 전)
 
 시안 ③ 캔버스 「AI 지식베이스」(https://claude.ai/artifact/SgjJNV624YL56smskpGNBW)의 결정 1~32 를 사용자가 **모두 추천안대로** 확정했다(2026-12-15). 화면 규칙은 구현 때 문서 05 · 16 에 옮긴다.
 
@@ -293,7 +295,7 @@
 
 ### 10-3. 데이터 (처음엔 제안 — **E0 · E1 · E2 에서 실제로 지음**, 실제 이름 · 모양은 §10-8 · §10-11 · §10-13)
 
-> **2026-12-16 E2 구현(로컬만 · 운영 미적용 · 커밋 전):** `knowledge_sources` · `knowledge_source_chunks` · `knowledge_mask_reports` 는 위 제안 이름 그대로 지었다. 다른 점: `status` 에 `processing` · `failed` 를 더함 · `content_hash` 칸 · `last_error_key` 칸 · 신고 표에 `source_id` · `page` · `note` · `resolved_*` · 후보에 `reference_source_id` · `ai_runs.reference_chunk_ids/hashes`(30일 3번 판정용). 자세히 §10-13.
+> **2026-12-16 E2 구현(운영 반영 끝 — `1f2d912a`):** `knowledge_sources` · `knowledge_source_chunks` · `knowledge_mask_reports` 는 위 제안 이름 그대로 지었다. 다른 점: `status` 에 `processing` · `failed` 를 더함 · `content_hash` 칸 · `last_error_key` 칸 · 신고 표에 `source_id` · `page` · `note` · `resolved_*` · 후보에 `reference_source_id` · `ai_runs.reference_chunk_ids/hashes`(30일 3번 판정용). 자세히 §10-13.
 
 | 표 · 칸 (제안) | 칸 (핵심만) | 왜 |
 | --- | --- | --- |
@@ -394,7 +396,7 @@
 - **E1 결정 4개(2026-12-15 사용자 — 모두 추천안)**: ① 결정 29 고침 — 06:00 에 회사의 숙소 글을 한 번 읽고 숙소 · 칸 · 언어별 내용 해시가 지난번과 같으면 후보를 만들지 않음(하루 1번 · 잦은 폴링 없음) ② 지난 90일 직원 답장은 Beds24 를 다시 부르지 않고 우리 DB 에 이미 저장된 메시지에서 읽음(크레딧 0) ③ 가져오기 상한 — 비슷한 답은 하나로 묶고, 한 번 실행에 만드는 후보 수 · 승인 대기 총수에 상한(회사 설정 값, 기본값은 구현 때 정해 §10-11 에 적음) ④ 가져온 글은 저장 전 가리기를 꼭 거치고, 암호화 저장소 장애로 숫자만 가리는 대체 길로 떨어지면 **저장하지 않고 다음 실행에 다시 시도**.
 - **2026-12-14 결정과 바뀐 점**: F18 「공개 링크 한 번 읽기 · 바뀜 다시 읽기는 나중」 → 공개 링크의 매일 06:00 다시 읽기를 E2 에 넣음(01 2026-12-15 항목에 번복으로 적음). Beds24 숙소 글의 매일 06:00 읽기는 따로 E1 에 있다(E1 결정 ①).
 
-### 10-8. E0 서버 계약 (2026-12-15 로컬 구현 · 커밋 전)
+### 10-8. E0 서버 계약 (2026-12-15 구현 · 운영 반영 끝 — `8d8f9098`)
 
 화면(PC 「AI 답장 › 지식베이스」 · 모바일 「넘긴 일」 뒤 바텀시트)이 부르는 공용 서버 액션 — `src/actions/knowledge-base.ts`. 형식은 `src/lib/ai/kb-types.ts`(클라이언트도 가져다 씀), 순수 규칙은 `src/lib/ai/kb-model.ts`, 읽기 · 쓰기 도우미는 `src/lib/ai/kb-server.ts`.
 
@@ -431,7 +433,7 @@
 - 시험: `src/lib/__tests__/knowledge-base-actions.test.ts`(권한 · 지원 보기 · 조직 격리 · 합쳐 승인 · 경쟁 · 쓰인 횟수 · 범위 순서 · 비밀 값 · 바꾸기 · 방별 비밀번호) · `ai-msg-d-server.test.ts` · `ai-msg-d-view.test.ts`(지원 보기 읽기 열림 · 쓰기 거부) · `scripts/dev/ai-msg-e0-role-sim.sql`(로컬 DB, 50개).
 - 남은 것: 화면(PC 표 · 패널 · 방 칸 「손님용 비밀번호」 · 모바일 바텀시트).
 
-### 10-9. 방별 손님용 비밀번호 저장소 (결정 11 · 2026-12-15 A 확정 · 로컬 구현 · 커밋 전)
+### 10-9. 방별 손님용 비밀번호 저장소 (결정 11 · 2026-12-15 A 확정 · 구현 · 운영 반영 끝 — `8d8f9098`)
 
 문서 54 §5-1 · §5-2 와 **같은 구조**(셀프 체크인도 이 저장소를 쓴다). 마이그레이션 `202701010102_ai_msg_e0_access_codes.sql`.
 
@@ -465,7 +467,7 @@
 - **넘긴 일 후보의 답 확인**(`loadHandoffReplies` · `pickSentAnswer`, `src/lib/ai/kb-server.ts`): 화면이 보낸 글을 그대로 믿지 않는다 — 넘긴 뒤 그 대화에 보낸 우리 글(`guest_messages.body` 또는 직원 원문 `body_translated`, 최신 20개) 중 같은 글만 쓴다. `createCandidateFromHandoff` 는 없으면 `invalid`(`answer` 가 없으면 마지막 보낸 글), 「보내고 닫기」(`saveAsKbCandidate`)는 `original` › `body` 중 맞는 것만 — 없으면 후보 없이 성공.
 - **표 권한**: `access_codes` = service_role `select · insert · update · delete`(truncate 없음), `access_code_reveals` = service_role `select · insert` 만 — 보기 기록은 고치기 · 지우기 불가(코드 지울 때 `code_id` set null 은 외래 키 동작).
 
-### 10-9a. 옮긴 뒤 비우기 끝 — E0g (2026-12-16 사용자 결정 · 로컬 구현 · 커밋 전)
+### 10-9a. 옮긴 뒤 비우기 끝 — E0g (2026-12-16 사용자 결정 · 구현 · 운영 반영 끝 — `ec5b52fc`)
 
 옛 `property_operation_infos.room_access`(방 출입 번호 평문)를 **비웠다**. 마이그레이션 `202701090101_ai_msg_e0g_room_access_clear.sql`, 시험 `scripts/dev/ai-msg-e0g-role-sim.sql`(로컬 · rollback, 80개 PASS).
 
@@ -503,7 +505,7 @@
 - **가리기 목록**(메시지함 · 지식베이스 · 답장 도우미 · 예약 패널 최근 메시지 · 넘긴 일 후보)은 옛 칸에 기대지 않는다 — 방 번호는 `mask_access_codes`(DB 안)로만, 건물 정보 칸은 공용 번호 · 와이파이만. 답장 쌍 저장(`attachReplyToPairs`)도 저장소 가리기를 먼저(실패하면 저장 안 함).
 - 답장 채우기의 공용 번호 대신 쓰기: 그 건물에 방 출입 번호 줄이 하나라도 있으면 건물 정보 칸 공용 번호로 대신 채우지 않는다(다른 방 번호 위험 — `buildingHasRoomEntries`).
 
-### 10-10. E0 화면 (2026-12-15 로컬 구현 · 커밋 전)
+### 10-10. E0 화면 (2026-12-15 구현 · 운영 반영 끝 — `8d8f9098`)
 
 **PC 「손님 메시지」 › 「AI 답장」 탭 › 「지식베이스」** — `/admin/ai-replies`(`src/app/admin/ai-replies/page.tsx` · `src/components/admin/knowledge-base/*`). 권한 `guest_messages.view`. 탭 숫자 = 승인 대기 후보 수(`countPendingKbCandidates`, 0이면 없음) — **손님 메시지 줄 숫자에는 더하지 않는다**(`excludeFromBadge`).
 
@@ -517,7 +519,7 @@
 
 **계약에 없어 화면이 대신 한 것(다음 묶음 후보)**: 주제별 질문 수(「쓰임 30일」로 대신, 「비어 있음」 = 답 없음 + 대기 후보) · 안내문 가져오기 액션 · 요약에 답 글이 없어 찾기는 주제 이름 · 자리 표시만. (승인 · 버리기 되돌리기 · 시트 범위 · 주제 · 기본 주제 한 번에 만들기는 E0f 에서 서버 계약 — §10-10a — 과 화면 연결까지 끝남, 2026-12-16 로컬.)
 
-### 10-10a. E0f 서버 — 되돌리기 · 시트 범위 · 주제 추천 · 기본 주제 (2026-12-16 로컬 구현 · 커밋 전)
+### 10-10a. E0f 서버 — 되돌리기 · 시트 범위 · 주제 추천 · 기본 주제 (2026-12-16 구현 · 운영 반영 끝 — `a05dfc15`)
 
 `src/actions/knowledge-base.ts`, 형식 `src/lib/ai/kb-types.ts`. 권한은 모두 §10-8 과 같은 `canDoKbAction()`(쓰기 = `guest_messages.reply`, 지원 보기 = `forbidden`), 조직 id 는 세션에서만, 쓰기는 service_role + 조직 조건.
 
@@ -535,7 +537,7 @@
 - DB(`202701080101_ai_msg_e0f_kb_undo.sql`): 함수 `ai_kb_undo_approve`(security definer · `search_path ''` · service_role 만) · `knowledge_items.replaced_item_id`(+ (항목, 조직) 외래 키 · 옛 항목 지우면 이 칸만 null) · `replaced_valid_until date`. 승인 · 직접 쓰기에서 `replacesItemId` 로 옛 항목을 끝낼 때 같이 적는다. 표 권한 · RLS 는 그대로(읽기 = 같은 회사 보기 · 쓰기 = service_role).
 - 시험: `knowledge-base-actions.test.ts`(되돌리기 · 시트 범위 · 추천 · 기본 주제 — 권한 · 지원 보기 · 조직 격리 · 10분 · 고침 · 쓰임 · 두 번째 되돌리기) · `scripts/dev/ai-msg-e0f-role-sim.sql`(로컬 DB, 25개 — 다른 회사 항목 못 가리킴 · 로그인 사용자 수정 · 삭제 · 함수 실행 불가 · 되돌리기 함수 정상 · 두 번째 · 다른 사람 · 다른 회사 · 일부 후보 · 10분 · 고침 · 씀 · 시험 실행 제외 · 옛 항목 바뀜 · 겹침 · 옛 항목 없음 · 「자료와 다름」 다시 잇기(옛 항목 있음 · 없음) — 막힌 경우는 모두 「그대로」 확인).
 
-### 10-11. E1 Beds24 가져오기 — 서버 · DB (2026-12-15 로컬 구현 · 커밋 전)
+### 10-11. E1 Beds24 가져오기 — 서버 · DB (2026-12-15 구현 · 운영 반영 끝 — `57c2e1ba`)
 
 마이그레이션 `202701040101_ai_msg_e1_beds24_import.sql`(로컬만 적용) · 실행기 `src/lib/ai/kb-import-server.ts` · 순수 규칙 `src/lib/ai/kb-import-model.ts` · 액션 `src/actions/knowledge-import.ts` · 틱 `src/app/api/beds24/tick/route.ts`. 에어비앤비 리스팅 층은 이 묶음 밖(읽기 시험 호출 뒤).
 
@@ -573,7 +575,7 @@
 
 **아직 아닌 것**: 에어비앤비 리스팅 층. (「자료와 다름」 승인 연결 · 가져오기 화면은 §10-12.)
 
-### 10-12. E1 화면 — 가져오기 · 가져온 후보 (2026-12-15 로컬 구현 · 커밋 전)
+### 10-12. E1 화면 — 가져오기 · 가져온 후보 (2026-12-15 구현 · 운영 반영 끝 — `57c2e1ba`)
 
 PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은 없다**(§1 — 1단계에 넣지 않음), 모바일 변경 없음. 코드 `kb-import.tsx`(보기 · 실행 패널) · 순수 판정 `kb-import-view.ts` · 연결 `kb-console.tsx` · 후보 패널 `kb-panel.tsx`.
 
@@ -589,7 +591,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
 - **후보 읽기 모양**: `KbCandidate.importDraft`(`beds24_text` {externalPropertyId, field} · `past_reply` {count ≥ 1, lang, latestAt}) · `differsFromItemId`(`toKbCandidate` · `CANDIDATE_COLUMNS` 에 `differs_from_item_id`).
 - **시험**: `src/components/admin/knowledge-base/__tests__/kb-import-view.test.ts`(버튼 상태 · 결과 말 · 끝난 실행 토스트 · 시작 거부 토스트 · 끝남 판정 · 지켜보기 다음 걸음(끝남 · 기다림 · 죽은 실행 멈춤) · 회사 시간대 시각 · 시간대 없음/잘못됨 「—」 · 시작 칸 날짜 · 합쳐 승인 빼기 · 후보 모양 · 다시 열기 언어별 글).
 
-### 10-13. E2 참고 자료 — DB 계약 (2026-12-16 로컬 구현 · **운영 미적용 · 커밋 전**)
+### 10-13. E2 참고 자료 — DB 계약 (2026-12-16 구현 · 운영 반영 끝 — `1f2d912a`)
 
 마이그레이션 `supabase/migrations/202701050101_ai_msg_e2_reference_sources.sql` · 역할 시험 `scripts/dev/ai-msg-e2-role-sim.sql`(158개). 서버 코드(읽기 · 가리기 · 임베딩 · 틱 갈래)는 `src/lib/ai/reference-*` · `src/actions/knowledge-reference.ts`.
 
@@ -609,7 +611,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
 - **버킷 `knowledge-sources`**(마이그레이션이 만듦, 비공개 · 20MB · mime 5개): 경로 `<회사 id>/<자료 id>/<파일 이름>`(이름은 영문 · 숫자 · `._-` 1~160자 — 서버가 바꿔서 올림). 읽기 = `guest_messages.view` 또는 지원 보기(정책 하나). **사람 올리기 · 지우기 · 고치기 정책 없음** — 올리기는 서버가 한도 · 자료 줄을 먼저 만든 뒤 발급한 서명 올림 주소로만, 지우기는 서버(service_role)만. **자료 줄을 지워도 파일은 남는다**(건물 삭제 cascade 포함) — 서버 액션이 파일도 지운다.
 - 권한 요약은 §10-4 · 문서 05, 표 모양은 문서 04.
 
-**판정 반영 (`202701070101_ai_msg_e2_decisions`, 2026-12-16 로컬만 · 운영 미적용 · 커밋 전)**
+**판정 반영 (`202701070101_ai_msg_e2_decisions`, 2026-12-16 운영 반영 끝 — `beebd073`)**
 
 - **① 원본은 서버만**: 버킷 사람 읽기 정책 drop → 사람 storage 정책 0개. 읽기 · 지우기 service_role, 올리기는 서명 올림 주소. 화면은 가린 대목만 본다.
 - **③ 비밀값 바뀌면 다시 가리기**:
@@ -618,7 +620,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
   - 대상: `ai_reference_remask_due_organizations(p_limit)` — 요청이 있고 그 뒤 시도가 없거나 마지막 시도 30분 지남. 매일 읽기의 06:00 · 하루 3번 규칙을 따르지 않는다(비밀값이 다음 날까지 드러나지 않게). 다시 가리기는 저장된 대목만 다시 가림(다시 받기 · Claude 없음) → 30분 간격이라 하루 최대 48번. AI 꺼짐과 무관. 틱 판정 `beds24_tick_if_needed()` 가 이 대상도 본다.
   - 끝내기: 다시 가린 뒤 `ai_reference_finish_remask(org, source, fingerprint, 본 요청 시각)` — 그 사이 새 요청이 없을 때만 비움(boolean). 매일 읽기로 대목을 바꿀 때는 `ai_reference_replace_chunks(..., p_mask_fingerprint, p_remask_requested_at)` 이 같은 규칙으로 비운다. 상태 · 해시는 건드리지 않는다.
 
-### 10-14. E2 서버 — 읽기 · 안전 (2026-12-16 로컬 구현 · 커밋 전)
+### 10-14. E2 서버 — 읽기 · 안전 (2026-12-16 구현 · 운영 반영 끝 — `1f2d912a`)
 
 코드: `src/lib/ai/safe-fetch.ts` · `reference-model.ts`(순수) · `reference-extract.ts` · `providers/document-reader.ts` · `reference-server.ts` · 액션 `src/actions/knowledge-reference.ts`(PC · 모바일 공용). 화면 · 초안 연결 · 30일 3번 후보 작업은 E2-c.
 
@@ -636,7 +638,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
   - 지우기: 저장소 파일 → 대목 → 줄(하드 삭제). 파일 지우기가 실패하면 줄을 남긴다.
   - 가리기 고치기: 고친 글도 다시 가린 뒤 임베딩을 새로 만든다. 자료 내용 해시는 그대로(같은 원문이면 고친 대목 유지, 원문이 바뀌면 새로 꺼냄).
 - **Claude 읽기 비용(E2-c)**: 그림 · 스캔 PDF 를 Claude 로 읽기 전에 회사 AI 한도(`assistCapReached` — 회사 월 한도 + 플랫폼 한도, 읽기 실패 = 막음)를 본다. 다 썼으면 부르지 않고 `budget_exhausted`(자료 줄 오류 — 다시 하기 목록 아님, 다음 매일 읽기 · 「지금 다시 읽기」에). 부른 뒤엔 성공 · 실패 모두 `ai_runs` 한 줄(kind `kb_extract` · 토큰 · `cost_micro_usd`)로 기록. 한도 합계 RPC(`guest_reply_assist_cost_since[_org]`)가 `ai_runs` kind `kb_extract` 도 더한다 — `202701050101` 에서 반영(§10-13).
-- **2026-12-16 독립 검사 고치기(로컬 · 커밋 전)**:
+- **2026-12-16 독립 검사 고치기(`1f2d912a` 에 포함)**:
   - 비용 = **먼저 잡고 나중에 맞춤**: Claude 를 부르기 전에 쪽 수로 어림한 비용을 `ai_runs`(kind `kb_extract`) 한 줄로 먼저 넣고(동시 읽기가 한도를 같이 넘지 않게), 끝나면 실제 토큰 · 비용으로 고친다. 읽기가 던져도 0 으로 맞춘다.
   - **쪽 수를 먼저 DB 에 쓴다**: 스캔 PDF · 그림은 Claude 를 부르기 전에 자료 줄 `pages` 를 올려 DB 한도 트리거(P0001 · detail `ai_reference_limit`)가 판정하게 한다 — 넘으면 `pages_full` 등 한도 키로 실패, Claude · 임베딩을 부르지 않는다. 대목 바꾸기 RPC · 자료 넣기 · 링크 넣기 · 올림 마무리의 같은 오류도 한도 키로 바꾼다(`referenceLimitKey`). 마무리에서 한도에 걸리면 파일 · 줄을 지운다.
   - **틱 시간 안에서만 Claude 읽기**: 매일 다시 읽기는 남은 시간이 읽기 상한 + 15초보다 짧으면 부르지 않고 `reader_deferred`(상태를 바꾸지 않음 · 실행 항목 skipped) — 다음 틱에. 사람이 연 읽기(`after()`)는 상한 없이, `/admin/ai-replies` 의 `maxDuration` 300.
@@ -652,7 +654,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
   - 남은 것: 스캔 PDF 10쪽씩 나눠 읽기(PDF 나누기 의존성 승인 필요) · PDF 글자 꺼내기 시간 상한(같은 스레드라 타이머로 못 끊음 — worker 설계 필요).
 - **시험**: `ai-safe-fetch` · `ai-reference-model`(꺼내기 포함) · `ai-reference-server`(RPC 바꾸기 · 비용 · 한도 포함) · `ai-reference-actions`(권한 표 5역할 × 9액션).
 
-### 10-15. E2-c 판정 · 출처 · 「30일 3번」 (2026-12-16 로컬 구현 · 커밋 전)
+### 10-15. E2-c 판정 · 출처 · 「30일 3번」 (2026-12-16 구현 · 운영 반영 끝 — `beebd073`)
 
 코드: `src/lib/ai/decide.ts`(순수 판정) · `decide-server.ts` · `provenance-server.ts` · `provenance-types.ts` · `reference-server.ts`(`proposeFrequentReferenceCandidates`) · `src/components/guest-messages/ai-state-model.ts`(칩 이름).
 
@@ -671,7 +673,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
 - **한도 합계**: 한도 합계 RPC 2개가 `ai_runs`(kind `kb_extract` · `eval_set_id is null` · `cost_micro_usd > 0` · 기간 안)도 더한다 — `202701050101` 에서 반영(Claude 읽기 비용이 회사 · 플랫폼 한도에 들어감).
 - **시험**: `ai-msg-e2c-decide`(순서 · 초안 · 자동 켬 · 다름 · 주제 없음) · `ai-msg-e2c-server`(검색 · 기록 · 한도 · 실패) · `ai-msg-e2c-provenance`(칩 · 3개 언어) · `ai-msg-e2c-candidates`(기준 · 중복 · 남의 회사).
 
-### 10-16. E2 화면 — 참고 자료 (2026-12-16 로컬 구현 · 커밋 전)
+### 10-16. E2 화면 — 참고 자료 (2026-12-16 구현 · 운영 반영 끝 — `1f2d912a`)
 
 - **자리**: 지식베이스 보기 바꾸기 네 번째 「참고 자료」(새 페이지 아님, `kb-reference.tsx`). 보기를 바꾸면 답 · 후보 패널과 실행 패널이 닫힘. 메시지 근거 칩(자료)에서 `/admin/ai-replies?view=reference&source=<id>` 로 오면 이 보기 + 그 자료 패널이 열림.
 - **위**: 안내 두 줄 · 「자료 넣기」(관리 권한만, 매니저는 자물쇠 + 「보기만」 글). 회사 사용량 = 파일 x/한도 · 쪽 · MB 막대(`role="meter"`, 다 차면 빨강) + 링크는 개수만 + 요금제 안내. 카드 테두리 없음(옅은 회색 바탕).
@@ -723,7 +725,7 @@ PC `/admin/ai-replies` 지식베이스만. **모바일 지식베이스 화면은
 
 ### 11-6. 남은 것 (① 화면 · G 에서)
 
-- **① 화면 연결(2026-12-15, 커밋 전)** — 읽기 액션 두 개 추가(권한 규칙은 그대로): `getConversationAiView(conversationId)`(보기 권한 · 끔 여부 · 끈 사람 이름(이 회사 구성원만) · `canToggle`(끄기/켜기 액션과 같은 `canToggleConversationAi`) · KB 0개 · 직원 답장 중(판정과 같은 `human_active_minutes` 규칙, 보는 사람 자신이면 없음) · 열린 넘긴 일(답장 권한 있을 때만) · 출처 목록) · `getEvidenceText(itemId)`(이 회사 항목만 · 보는 사람 언어 › 영어). 화면 계약에 없어 **하지 않은 것**: 초안 줄 근거 칩 · 쓰인 구간 기록 · 「이 주제 자동 끄기」 · KB 항목 「틀렸어요」 표시 · 켠 사람/바꾼 시각 칸(`ai_paused_at` 등 마이그레이션 필요) · 「AI 초안 그대로」와 「고쳐 보냄」 구분(origin 은 둘 다 `ai_draft`). 직원이 누르는 「초안 만들기」는 대화 AI 가 꺼져도 그대로 둔다(서버 `draftGuestReply` 가 `ai_paused_until` 을 보지 않음). **판정(2026-12-15 사용자 확정)**: ① 대화 AI 끄기는 **자동 답장 · 자동 초안만** 멈춘다 — 직원이 직접 누르는 「초안 만들기」는 그대로. 그래서 판정 경로(`runAiDecision`)를 자동 흐름에 붙이는 묶음은 `conversation_paused` 일 때 **자동 초안도 만들지 않는다**(지금 `decideAiAction` 은 이때 `draft` 를 돌려줌 — 붙일 때 이 이유는 「아무것도 안 함」으로 접는다). ② KB 가 빈 회사(`kbEmpty`)도 「초안 만들기」는 남긴다(정해 둔 문구 · 건물 정보 · 과거 답으로 만듦) — KB 화면(묶음 E)이 나온 뒤 다시 본다.
+- **① 화면 연결(2026-12-15, 운영 배포 끝 `225934d8`)** — 읽기 액션 두 개 추가(권한 규칙은 그대로): `getConversationAiView(conversationId)`(보기 권한 · 끔 여부 · 끈 사람 이름(이 회사 구성원만) · `canToggle`(끄기/켜기 액션과 같은 `canToggleConversationAi`) · KB 0개 · 직원 답장 중(판정과 같은 `human_active_minutes` 규칙, 보는 사람 자신이면 없음) · 열린 넘긴 일(답장 권한 있을 때만) · 출처 목록) · `getEvidenceText(itemId)`(이 회사 항목만 · 보는 사람 언어 › 영어). 화면 계약에 없어 **하지 않은 것**: 초안 줄 근거 칩 · 쓰인 구간 기록 · 「이 주제 자동 끄기」 · KB 항목 「틀렸어요」 표시 · 켠 사람/바꾼 시각 칸(`ai_paused_at` 등 마이그레이션 필요) · 「AI 초안 그대로」와 「고쳐 보냄」 구분(origin 은 둘 다 `ai_draft`). 직원이 누르는 「초안 만들기」는 대화 AI 가 꺼져도 그대로 둔다(서버 `draftGuestReply` 가 `ai_paused_until` 을 보지 않음). **판정(2026-12-15 사용자 확정)**: ① 대화 AI 끄기는 **자동 답장 · 자동 초안만** 멈춘다 — 직원이 직접 누르는 「초안 만들기」는 그대로. 그래서 판정 경로(`runAiDecision`)를 자동 흐름에 붙이는 묶음은 `conversation_paused` 일 때 **자동 초안도 만들지 않는다**(지금 `decideAiAction` 은 이때 `draft` 를 돌려줌 — 붙일 때 이 이유는 「아무것도 안 함」으로 접는다). ② KB 가 빈 회사(`kbEmpty`)도 「초안 만들기」는 남긴다(정해 둔 문구 · 건물 정보 · 과거 답으로 만듦) — KB 화면(묶음 E)이 나온 뒤 다시 본다.
 - 지금 보내는 초안 경로(`sendGuestReply` · `recordAssistSent`)는 아직 `ai_runs` 줄을 만들지 않아 `linkMessageToRun` 을 잇지 않았다 — ① 화면 연결 때.
 - **주제를 모르면(`topicKey` null) 넘김** — 이유 `topic_unknown` + `no_evidence`, 대기함 코드 `no_evidence`, KB 를 검색하지 않고 근거도 기록하지 않는다. 고른 이유: §4-1 흐름은 분류 → 주제로 KB 검색 → 근거 칩 있는 초안이고, 51 §3-1 검사 2(근거 없으면 넘김)와 같다. 주제 없이 KB 전체를 뒤지면 관계없는 항목이 근거 칩에 붙고, 근거 없는 초안은 §4-1 의 「초안 = 근거 칩」과 어긋난다. 분류기가 들어오기 전엔 기존 초안 경로(묶음 A 안전망)가 그대로 돌아 메시지함은 나빠지지 않는다. **이 규칙은 자동 판정 경로의 것이다** — 직원이 누르는 초안은 주제를 몰라도 지식을 읽는다(§12-5).
 - **검사 4 「건물 · 채널에서 AI 꺼짐(F23)」 전용 데이터가 아직 없다** — 지금은 `ai_auto_policies` 에 주제 `*` · 건물/채널 `off` 줄로만 표현되고 그때 판정은 `topic_off` 넘김이다. F23 의 뜻(외부 AI 도구를 쓰는 곳 = Foldy 가 아예 끼지 않음 vs 넘김)은 G 의 켜고 끄기 화면과 함께 정한다.
@@ -867,7 +869,7 @@ AI 고지 한 줄은 **AI 가 자동으로 보낸 대화의 첫 답에만** 붙�
 - **횟수 세는 법(`src/lib/ai/ai-usage-server.ts`):** 답장 초안 = `guest_reply_assist_events` 의 `draft` · `direct`, 지식베이스 답 후보 = `guest_reply_candidate_runs` + `ai_runs.kind = kb_extract`, 시험 채팅 = `ai_runs.kind = test_chat`(평가 세트 `eval_set_id` 가 있는 줄은 뺌). 한도는 초안 예약과 같은 `guestAiCapsFor` 회사 한도(회사 칸 · 없으면 Foldy 기본 `GUEST_AI_MONTHLY_CAP_USD`), 쓴 값은 `orgMonthlyCostMicroUsd`. 쓰이지 않던 `ai_org_settings.monthly_budget_micro_usd` 는 2026-12-18 지웠다(아래 「남은 질문 4개」 1).
 - 코드: 화면 `src/components/ai-settings/*`(PC · 모바일 같은 화면, `variant`), 판정 `src/lib/ai/ai-settings-model.ts`, 액션 `getAiSettingsPage()`.
 
-**남은 질문 4개 (2026-12-18 사용자 — 모두 추천안대로) · 미리 계산 시간 초과 고치기 (로컬 구현 · 커밋 전)**
+**남은 질문 4개 (2026-12-18 사용자 — 모두 추천안대로) · 미리 계산 시간 초과 고치기 (구현 · 운영 반영 끝 — `1ab92dd7`, 색인 · 칸 지우기 운영 DB 적용 2026-12-18)**
 
 | # | 결정 |
 | --- | --- |

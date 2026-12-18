@@ -1,3 +1,4 @@
+import { handoffTerms } from "@/lib/navigation-terms";
 import type { HandoffQueue } from "@/lib/ai-handoffs/types";
 import { listHandoffs } from "@/actions/ai-handoffs";
 import { getGuestConversation } from "@/actions/guest-messages";
@@ -28,7 +29,7 @@ export default async function AdminHandoffsPage({ searchParams }: { searchParams
   const [session, params] = await Promise.all([requireAdminPageSession({ nextPath: "/admin/handoffs" }), searchParams]);
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
-  const copy = dict.handoffs;
+  const copy = { ...dict.handoffs, ...handoffTerms(locale) };
   const allowed = session.capabilities.includes("guest_messages.view") && session.capabilities.includes("guest_messages.reply");
   if (!allowed) {
     return (

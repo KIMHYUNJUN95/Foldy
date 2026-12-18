@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { RequestsFilterView } from "@/components/requests/requests-filter-view";
 import { RequestsSectionHead } from "@/components/requests/requests-section-head";
@@ -71,10 +72,10 @@ export default async function MobileRequestsPage({ searchParams }: PageProps) {
   const linenTab = resolveMobileSection("requests", session, locale).tabs.find((tab) => tab.id === "linen-return");
 
   return (
-    <MobileShell activeItem="requests" badges={navBadges} title={dictionary.mobile.requestsTitle} split>
+    <MobileShell activeItem="requests" badges={navBadges} title={navTerms.mobile.requests[locale]} split>
       <LiveRefresh sources={requestLiveSources(session.organization.id)} />
       <SplitList detail="requests">
-        <RequestsSectionHead copy={dictionary.mobile.requestsHead} />
+        <RequestsSectionHead copy={{ ...dictionary.mobile.requestsHead, title: navTerms.mobile.requests[locale] }} />
 
         <RequestsFilterView
           linenTab={linenTab}

@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -33,7 +34,7 @@ export default async function MobileShiftTodayPage() {
   if (!session.capabilities.includes("cleaning.work")) redirect("/mobile");
 
   const locale = session.user.preferredLanguage;
-  const copy = getCleaningAssignCopy(locale);
+  const copy = { ...getCleaningAssignCopy(locale), todayTitle: navTerms.mobile.myRooms[locale] };
   const today = getCleaningOperatingDateKey();
   const service = getSupabaseServiceClient();
   const [data, sessionsResult, staleResult] = await Promise.all([

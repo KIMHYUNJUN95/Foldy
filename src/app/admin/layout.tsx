@@ -66,12 +66,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (awaitingMessages > 0) navBadges.messages = awaitingMessages;
   if (unclaimedHandoffs > 0) navBadges.handoffs = unclaimedHandoffs;
   if (pendingKb > 0) navBadges["ai-replies"] = pendingKb;
+  // 고객 응대 메뉴는 개별 탭으로 분리되어 피드백 건수를 메시지에 합산하지 않는다.
+  const badges = { ...mergeAdminSectionBadges(navBadges, session), messages: navBadges.messages };
   return (
     <>
       <AdminEntry />
       {/* 건물 이름을 보는 사람 언어로(2026-10-23) — 모바일과 같은 공급자. 데이터는 한국어 정규 명칭이라 그릴 때 `useBuildingName()` 으로 바꾼다. */}
       {/* 합친 메뉴(0-H) 줄 숫자 = 이 사람에게 보이는 탭 숫자 합. */}
-      <AdminNavBadgesProvider badges={mergeAdminSectionBadges(navBadges, session)}>
+      <AdminNavBadgesProvider badges={badges}>
         <Beds24CreditProvider enabled={creditEnabled} initial={creditSnapshot} serverNow={nowMs()}>
           <BuildingNamesProvider catalog={buildingCatalog} locale={session?.user.preferredLanguage ?? "ko"}>
             {children}

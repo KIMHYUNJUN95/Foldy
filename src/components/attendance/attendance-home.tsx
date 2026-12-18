@@ -6,6 +6,7 @@
  * 근무 중/휴게 상태: 같은 인사 헤더 + 실시간 링 데이터 (변경 없음).
  */
 
+import { navTerms } from "@/lib/navigation-terms";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -15,7 +16,7 @@ import type { ClockInGate } from "./clock-in-gate";
 import { ClockInGatePanel } from "./clock-in-gate-panel";
 import { startBreak, endBreak, respondOpenSessionReminder } from "@/app/mobile/attendance/actions";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
-import { getDictionary, type Dictionary } from "@/lib/i18n";
+import { resolveLocale, getDictionary, type Dictionary } from "@/lib/i18n";
 import { usePersistentToggle } from "@/lib/use-persistent-toggle";
 import { haptic } from "@/lib/haptics";
 import { settleAction } from "@/lib/settle-action";
@@ -415,7 +416,7 @@ export function AttendanceHome({
   // 화이트 리디자인(2026-10-13): 인사말 대신 제목 「근태」 + 「10월 13일 화요일 · 김현준 님」.
   const greet = (
     <div className="greet greet--title">
-      <h1 className="greet__h">{copy.homeTitle}</h1>
+      <h1 className="greet__h">{navTerms.mobile.attendance[resolveLocale(locale)]}</h1>
       <div className="greet__d">
         {todayLabel}
       </div>

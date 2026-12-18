@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { MobileRevenue } from "@/components/mobile/ops/mobile-revenue";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
@@ -53,7 +54,7 @@ export default async function MobileRevenuePage({ searchParams }: { searchParams
 
   return (
     // `split` — 폴드는 가운데 760px(화면이 다시 540px 로 모은다), 태블릿 가로는 폭 전부를 화면 CSS 가 두 칸으로 나눈다.
-    <MobileShell activeItem="ops-revenue" badges={badges} split title={dictionary.opsRevenue.title}>
+    <MobileShell activeItem="ops-revenue" badges={badges} split title={navTerms.mobile.opsRevenue[locale]}>
       {/* 예약 웹훅이 들어오면 새로고침 없이 다시 읽는다 — 데스크톱과 같은 예약 신호만. */}
       <Beds24LiveRefresh kinds={LIVE_KINDS} organizationId={session.organization.id} />
       <MobileRevenue
@@ -62,7 +63,7 @@ export default async function MobileRevenuePage({ searchParams }: { searchParams
         buildingLabels={buildingNames}
         localeTag={adminLocaleTag(locale)}
         summary={summary}
-        title={dictionary.opsRevenue.title}
+        title={navTerms.mobile.opsRevenue[locale]}
       />
     </MobileShell>
   );

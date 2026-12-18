@@ -20,7 +20,7 @@ const partTimer = { capabilities: ["cleaning.view"] as string[], enabledFeatures
 const empty = { capabilities: [] as string[], enabledFeatures: [] };
 
 describe("메뉴 합치기 0-H 3/4 — 모바일 요청 | 리넨", () => {
-  it("리넨 반품 줄은 사이드 메뉴 · 탭 편집 후보에서 빠지고, 예전 하단 탭 linen-return 은 requests 로(DB 는 그대로)", () => {
+  it("리넨 반납 줄은 사이드 메뉴 · 탭 편집 후보에서 빠지고, 예전 하단 탭 linen-return 은 requests 로(DB 는 그대로)", () => {
     expect(LEGACY_BOTTOM_TAB_IDS["linen-return"]).toBe("requests");
     expect(ids(mobileSidebarNavigation)).not.toContain("linen-return");
     expect(ids(customizableBottomNavItems)).not.toContain("linen-return");
@@ -72,23 +72,23 @@ describe("메뉴 합치기 0-H 3/4 — 모바일 요청 | 리넨", () => {
   });
 });
 
-describe("메뉴 합치기 0-H 3/4 — PC 비품 · 리넨", () => {
-  it("사이드바 줄은 「비품 · 리넨」(ko · ja · en), 리넨 반품 줄은 없다", () => {
+describe("메뉴 합치기 0-H 3/4 — PC 비품·리넨 관리", () => {
+  it("사이드바 줄은 「비품·리넨 관리」(ko · ja · en), 리넨 반납 줄은 없다", () => {
     expect(ids(adminNavigation)).not.toContain("linen-return");
     const orders = adminNavigation.find((item) => item.id === "orders");
-    expect(orders?.label).toEqual({ ko: "비품 · 리넨", ja: "備品・リネン", en: "Supplies & linen" });
+    expect(orders?.label).toEqual({ ko: "비품·리넨 관리", ja: "備品・リネン管理", en: "Supplies & Linen" });
   });
 
-  it("주문 | 리넨 반품 탭 — 둘 다 권한 · 스위치 없이 보인다(ko · ja · en)", () => {
+  it("주문 | 리넨 반납 탭 — 둘 다 권한 · 스위치 없이 보인다(ko · ja · en)", () => {
     expect(resolveAdminSectionTabs("orders", empty, "ko")).toEqual([
       { id: "orders", href: "/admin/orders", label: "주문" },
-      { id: "linen-return", href: "/admin/linen-return", label: "리넨 반품" },
+      { id: "linen-return", href: "/admin/linen-return", label: "리넨 반납" },
     ]);
     expect(resolveAdminSectionTabs("orders", null, "ja").map((tab) => tab.label)).toEqual(["注文", "リネン返却"]);
-    expect(resolveAdminSectionTabs("orders", null, "en").map((tab) => tab.label)).toEqual(["Orders", "Linen Return"]);
+    expect(resolveAdminSectionTabs("orders", null, "en").map((tab) => tab.label)).toEqual(["Orders", "Linen Returns"]);
   });
 
-  it("두 주소 모두 「비품 · 리넨」 줄에 속한다", () => {
+  it("두 주소 모두 「비품·리넨 관리」 줄에 속한다", () => {
     expect(adminSectionMenuIdForPath("/admin/orders")).toBe("orders");
     expect(adminSectionMenuIdForPath("/admin/linen-return")).toBe("orders");
     expect(adminSectionMenuIdForPath("/admin/linen-returnx")).toBeNull();

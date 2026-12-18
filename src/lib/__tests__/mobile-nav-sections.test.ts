@@ -47,9 +47,9 @@ describe("메뉴 합치기 0-H — 예전 하단 탭 id", () => {
 });
 
 describe("메뉴 합치기 0-H — 화면 탭 줄", () => {
-  it("공지 · 게시판 둘 다 보이면 탭 줄 + 합친 이름(ko · ja · en)", () => {
+  it("공지사항·게시판 둘 다 보이면 탭 줄 + 합친 이름(ko · ja · en)", () => {
     const ko = resolveMobileSection("announcements", staff, "ko");
-    expect(ko.title).toBe("공지 · 게시판");
+    expect(ko.title).toBe("공지사항·게시판");
     expect(ko.tabs.map((tab) => [tab.id, tab.href, tab.label])).toEqual([
       ["announcements", "/mobile/announcements", "공지"],
       ["board", "/mobile/board", "게시판"],
@@ -58,11 +58,11 @@ describe("메뉴 합치기 0-H — 화면 탭 줄", () => {
     expect(resolveMobileSection("announcements", staff, "en").tabs.map((tab) => tab.label)).toEqual(["Notices", "Board"]);
   });
 
-  it("빈 새 회사(기능 스위치 · 권한 없음)에서도 탭 줄이 보인다 — 공지 · 게시판은 스위치 대상이 아님", () => {
+  it("빈 새 회사(기능 스위치 · 권한 없음)에서도 탭 줄이 보인다 — 공지사항·게시판은 스위치 대상이 아님", () => {
     expect(resolveMobileSection("announcements", null, "ko").tabs).toHaveLength(2);
   });
 
-  it("게시판 화면 주소는 「공지 · 게시판」 메뉴에 속한다", () => {
+  it("게시판 화면 주소는 「공지사항·게시판」 메뉴에 속한다", () => {
     expect(mobileSectionMenuIdForPath("/mobile/board")).toBe("announcements");
     expect(mobileSectionMenuIdForPath("/mobile/board/abc/edit")).toBe("announcements");
     expect(mobileSectionMenuIdForPath("/mobile/boardx")).toBeNull();
@@ -81,14 +81,14 @@ describe("메뉴 합치기 0-H — 화면 탭 줄", () => {
   });
 });
 
-// ── 2/4 손님 메시지 | 피드백 ──────────────────────────────────────────
+// ── 2/4 고객 메시지 | 피드백 ──────────────────────────────────────────
 const fullAccess = { capabilities: ["guest_messages.view", "guest_messages.manage"], enabledFeatures: [] };
-// 알바(손님 메시지 권한 없음) · 빈 새 회사(권한 · 켜진 기능 없음)는 같은 판정 — 피드백만.
+// 알바(고객 메시지 권한 없음) · 빈 새 회사(권한 · 켜진 기능 없음)는 같은 판정 — 피드백만.
 const partTimer = { capabilities: ["cleaning.view"] as string[], enabledFeatures: [] };
 const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
 const byId = (items: readonly NavigationItem[], id: string) => items.find((item) => item.id === id);
 
-describe("메뉴 합치기 0-H 2/4 — 손님 메시지 | 피드백", () => {
+describe("메뉴 합치기 0-H 2/4 — 고객 메시지 | 피드백", () => {
   it("피드백 줄은 사이드 메뉴 · 탭 편집 후보에서 빠지고, 예전 complaints 탭은 messages 로", () => {
     expect(ids(mobileSidebarNavigation)).not.toContain("complaints");
     expect(ids(customizableBottomNavItems)).not.toContain("complaints");
@@ -96,25 +96,25 @@ describe("메뉴 합치기 0-H 2/4 — 손님 메시지 | 피드백", () => {
     expect(sanitizeBottomNavTabIds(["home", "complaints"])).toEqual(["home", "messages"]);
   });
 
-  it("전체 권한 — 줄은 「손님 메시지」 → 메시지, 탭 줄 둘(ko · ja · en)", () => {
+  it("전체 권한 — 줄은 「고객 메시지」 → 메시지, 탭 줄 둘(ko · ja · en)", () => {
     const row = byId(presentMobileNavItems(mobileSidebarNavigation, fullAccess), "messages");
     expect(row?.href).toBe("/mobile/messages");
     expect(row?.glyph).toBeUndefined();
     const ko = resolveMobileSection("messages", fullAccess, "ko");
-    expect(ko.title).toBe("손님 메시지");
+    expect(ko.title).toBe("고객 메시지");
     expect(ko.tabs.map((tab) => [tab.id, tab.href, tab.label])).toEqual([
       ["messages", "/mobile/messages", "메시지"],
       ["complaints", "/mobile/complaints", "피드백"],
     ]);
     expect(resolveMobileSection("messages", fullAccess, "ja").tabs.map((tab) => tab.label)).toEqual(["メッセージ", "ゲストの声"]);
-    expect(resolveMobileSection("messages", fullAccess, "en").title).toBe("Guest messages");
+    expect(resolveMobileSection("messages", fullAccess, "en").title).toBe("Guest Messages");
   });
 
   it("알바(guest_messages.view 없음) — 줄은 남고 피드백으로 간다 · 탭 줄 숨김 · 제목은 화면 이름", () => {
     expect(canSeeMobileNavItem({ id: "messages" }, partTimer)).toBe(true);
     const row = byId(presentMobileNavItems(mobileSidebarNavigation, partTimer), "messages");
     expect(row?.href).toBe("/mobile/complaints");
-    expect(row?.label.ko).toBe("게스트 피드백");
+    expect(row?.label.ko).toBe("고객 피드백");
     expect(row?.shortLabel?.ko).toBe("피드백");
     expect(row?.glyph).toBe("complaints");
     expect(resolveMobileSection("messages", partTimer, "ko")).toEqual({ title: null, tabs: [] });
@@ -149,7 +149,7 @@ describe("메뉴 합치기 0-H 2/4 — 손님 메시지 | 피드백", () => {
     expect("messages" in mergeSectionBadges({ messages: 3 }, partTimer)).toBe(false);
   });
 
-  it("피드백 화면 주소는 「손님 메시지」 메뉴, 서랍 검색은 탭 이름으로도", () => {
+  it("피드백 화면 주소는 「고객 메시지」 메뉴, 서랍 검색은 탭 이름으로도", () => {
     expect(mobileSectionMenuIdForPath("/mobile/complaints")).toBe("messages");
     expect(mobileSectionMenuIdForPath("/mobile/complaints/reviews/abc")).toBe("messages");
     expect(mobileSectionMenuIdForPath("/mobile/messages/abc")).toBe("messages");

@@ -120,7 +120,15 @@
   border-radius: 4px;
   background: #7a52e6;
 }
+.mm__row-lbl {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .mm__row-count {
+  flex: none;
+  white-space: nowrap;
   margin-left: auto;
   background: #eee9ff;
   color: #6334ce;

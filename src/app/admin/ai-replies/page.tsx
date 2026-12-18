@@ -8,7 +8,8 @@ import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { KbConsole } from "@/components/admin/knowledge-base/kb-console";
 import { AdminShell } from "@/components/shell/admin-shell";
-import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation";
+import { navTerms } from "@/lib/navigation-terms";
+import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { getDictionary } from "@/lib/i18n";
 import { getOrgLocale } from "@/lib/org-locale";
@@ -35,7 +36,7 @@ export default async function AdminAiRepliesPage({
   const session = await requireAdminPageSession({ nextPath: "/admin/ai-replies" });
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
-  const title = adminSectionTitle("messages", session, locale);
+  const title = navTerms.admin.aiRepliesTab[locale];
   if (!session.capabilities.includes("guest_messages.view")) {
     return (
       <AdminShell activeItem="messages" title={title}>

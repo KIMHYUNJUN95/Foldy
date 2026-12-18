@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
@@ -30,7 +31,8 @@ export default async function MobileBugsPage() {
   }
 
   const isReviewer = isBugReportReviewer(session);
-  const copy = getDictionary(session.user.preferredLanguage).bugs;
+  const locale = session.user.preferredLanguage;
+  const copy = { ...getDictionary(locale).bugs, title: navTerms.mobile.bugs[locale] };
 
   const [{ reports, loadFailed }, navBadges] = await Promise.all([
     isReviewer ? getOrgBugReports(session) : getMyBugReports(session),

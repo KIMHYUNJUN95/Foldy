@@ -343,13 +343,21 @@ describe("N3 대시보드 주소", () => {
 describe("guest_message.ai_handoff — 「알림」이 아니라 손님 메시지로 보인다", () => {
   it("종류 이름 · 제목 · 넘긴 이유(3개 언어)", async () => {
     const { notificationTypeLabel } = await import("@/lib/notifications/display");
-    expect(notificationTypeLabel("guest_message_activity", "ko")).toBe("손님 메시지");
-    expect(notificationTypeLabel("guest_message_activity", "en")).toBe("Guest messages");
+    expect(notificationTypeLabel("guest_message_activity", "ko")).toBe("고객 메시지");
+    expect(notificationTypeLabel("guest_message_activity", "en")).toBe("Guest Messages");
     const ko = eventNotificationText(SAMPLES["guest_message.ai_handoff"], "ko", {})!;
-    expect(ko.title).toBe("AI가 손님 메시지를 넘겼어요");
+    expect(ko.title).toBe("AI 응대 이관");
     expect(ko.object).toBe("근거 없음");
     expect(ko.category).toBe("work");
     expect(eventNotificationText({ ...SAMPLES["guest_message.ai_handoff"], reasonCode: "zzz" }, "ja", {})!.object).toBeTruthy();
     expect(n3CategoryOf({ eventKey: "guest_message.ai_handoff" })).toBeNull();
   });
+});
+
+it.each(["ko", "ja", "en"] as const)("이관 알림과 설정에 같은 메뉴명 표시 (%s)", async (locale) => {
+  const { notificationSettingsCopy } = await import("@/lib/notifications/terms");
+  const { getDictionary } = await import("@/lib/i18n");
+  const settings = notificationSettingsCopy(getDictionary(locale), locale);
+  expect(eventNotificationText(SAMPLES["guest_message.ai_handoff"], locale, {})?.title)
+    .toBe(settings.events["guest_message.ai_handoff"]);
 });

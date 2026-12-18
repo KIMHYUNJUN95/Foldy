@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { MobileRoomLinks } from "@/components/mobile/ops/mobile-room-links";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -35,8 +36,8 @@ export default async function MobileRoomLinksPage() {
 
   return (
     // `split` — 폴드는 화면이 가운데 540px 로, 태블릿 가로는 폭 전부(왼쪽 건물 · 가운데 객실 · 오른쪽 상세 칸을 화면이 직접 그린다).
-    <MobileShell activeItem="ops-room-links" badges={badges} split title={dictionary.roomLinks.title}>
-      <MobileRoomLinks copy={dictionary.roomLinks} data={data} />
+    <MobileShell activeItem="ops-room-links" badges={badges} split title={navTerms.mobile.roomLinks[locale]}>
+      <MobileRoomLinks copy={{ ...dictionary.roomLinks, title: navTerms.mobile.roomLinks[locale] }} data={data} />
     </MobileShell>
   );
 }

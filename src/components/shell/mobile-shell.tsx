@@ -8,13 +8,13 @@ import type { ReactNode, UIEvent } from "react";
 import { Bell, Eye, Plus } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
-import { MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
+import { mobileDrawerItems, MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
 import { FALLBACK_GLYPH, NAV_GLYPHS } from "@/components/shell/nav-glyphs";
 import { MobileSideNav } from "@/components/shell/mobile-side-nav";
 import { OrgSwitchSheet, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 import { BottomTabEditContext } from "@/components/shell/bottom-tab-edit-context";
 import { QuickActions } from "@/components/shell/quick-actions";
-import { quickActionTabLabel } from "@/lib/sidebar-i18n";
+import { quickActionTabLabel, sidebarLabels } from "@/lib/sidebar-i18n";
 import "./quick-actions.css";
 import { TabEditor } from "@/components/shell/tab-editor";
 import { SPLIT_PANE_MESSAGE } from "@/lib/split-pane";
@@ -30,7 +30,8 @@ import {
   mobileNavActivityLog,
   mobileNavBugs,
   mobileOpsAdminNavigation,
-  mobileSidebarNavigation,
+  navigationPageTitle,
+  type mobileSidebarNavigation,
   presentMobileNavItems,
   resolveBottomNavItems,
 } from "@/config/navigation";
@@ -192,7 +193,7 @@ export function MobileShell({
   activeItem,
   appearance = "default",
   children,
-  title,
+  title: suppliedTitle,
   badges: serverBadges,
   hideBottomNav = false,
   wide = false,
@@ -280,6 +281,7 @@ export function MobileShell({
   // state setter 는 애니메이션 프레임당 최대 한 번만 호출한다(~120Hz 에서 전체 하위 트리 재렌더를 피한다).
   const pullRafRef = useRef(0);
   const { session } = useSession();
+  const title = (session && navigationPageTitle(pathname, session.user.preferredLanguage)) ?? suppliedTitle;
   // 합친 메뉴(0-H)는 품은 화면 중 이 사람에게 보이는 것의 숫자만 더해 한 줄에 보인다.
   const badges = useMemo(() => mergeSectionBadges(rawBadges, session), [rawBadges, session]);
 
@@ -788,7 +790,9 @@ export function MobileShell({
   // 합친 메뉴 줄(0-H)은 탭 하나라도 보이면 보이고, 첫 탭을 못 보면 보이는 탭 화면 모양으로(`presentMobileNavItems`).
   const opsNavItems = presentMobileNavItems(mobileOpsAdminNavigation, session);
   const bottomItems = presentMobileNavItems(resolveBottomNavItems(navTabIds), session);
-  const menuItems = presentMobileNavItems(mobileSidebarNavigation, session);
+  const menuItems = mobileDrawerItems(session);
+  const drawerActive = /^\/mobile\/complaints(?:\/|$)/.test(pathname) ? "complaints" : activeItem;
+  const drawerBadges = { ...badges, messages: rawBadges.messages, complaints: rawBadges.complaints };
   // 로그(2026-12-07) — 메뉴 서랍 맨 아래(계정 설정 · 문의 · 버그 신고 위) · 태블릿 사이드바 운영 묶음 뒤. 권한 없으면 빈 목록.
   const pinnedNavItems = presentMobileNavItems([mobileNavActivityLog], session);
   const splitAt = Math.ceil(bottomItems.length / 2);
@@ -951,9 +955,9 @@ export function MobileShell({
         >
           <MobileMenuPanel
             initialGroup=""
-            activeItem={activeItem}
+            activeItem={drawerActive}
             session={session}
-            badges={badges}
+            badges={drawerBadges}
             frequentItems={bottomItems}
             labels={{
               accountSettings: dictionary.common.accountSettings,
@@ -972,7 +976,7 @@ export function MobileShell({
             opsItems={opsNavItems}
             pinnedItems={pinnedNavItems}
             actionItems={yuraActionItems}
-            opsTitle={dictionary.admin.console.navGroupOpsAdmin}
+            opsTitle={sidebarLabels[locale].ops}
             orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             userName={session.user.name}
             userSub={[session.organization.name, dictionary.roles[displayRoleOf(session)]].filter(Boolean).join(" · ")}
@@ -983,8 +987,8 @@ export function MobileShell({
         <div className="reveal-page flex h-full w-full flex-col fold:flex-row" inert={sidebarOpen || tabSheet !== null}>
           <MobileSideNav
             session={session}
-            activeItem={activeItem}
-            badges={badges}
+            activeItem={drawerActive}
+            badges={drawerBadges}
             editIcon={EDIT_ICON}
             labels={{
               account: dictionary.common.account,
@@ -1003,9 +1007,11 @@ export function MobileShell({
             opsItems={opsNavItems}
             pinnedItems={pinnedNavItems}
             actionItems={yuraActionItems}
-            opsTitle={dictionary.admin.console.navGroupOpsAdmin}
+            opsTitle={sidebarLabels[locale].ops}
             orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
             tabItems={bottomItems}
+            tabActiveItem={activeItem}
+            tabBadges={badges}
             userName={session.user.name}
             userRole={dictionary.roles[displayRoleOf(session)]}
           />

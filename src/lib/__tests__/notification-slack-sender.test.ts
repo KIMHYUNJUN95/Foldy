@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeSlackDb, createSlackFetchMock } from "./slack-test-db";
@@ -221,7 +222,7 @@ describe("연결된 회사", () => {
     const form = slack.form(0);
     expect(form.channel).toBe("C0AAAA");
     const ko = getDictionary("ko");
-    expect(form.text).toContain(ko.mobile.notifications.events.handoffTitle);
+    expect(form.text).toContain(navTerms.mobile.handoffs.ko);
     expect(form.text).toContain(ko.handoffs.reasons.forbidden_topic);
     expect(form.blocks).toContain(`${BASE}/admin/handoffs?handoff=h-1`);
     expect(form.blocks).not.toContain("/mobile");
@@ -466,8 +467,8 @@ describe("회사 분리", () => {
     const byChannel = Object.fromEntries(slack.requests.map((r, i) => [slack.form(i).channel, { auth: r.headers.Authorization, text: slack.form(i).text }]));
     expect(byChannel.C0AAAA.auth).toBe(`Bearer ${TOKEN_A}`);
     expect(byChannel.C0BBBB.auth).toBe(`Bearer ${TOKEN_B}`);
-    expect(byChannel.C0AAAA.text).toContain(getDictionary("ko").mobile.notifications.events.handoffTitle);
-    expect(byChannel.C0BBBB.text).toContain(getDictionary("ja").mobile.notifications.events.handoffTitle);
+    expect(byChannel.C0AAAA.text).toContain(navTerms.mobile.handoffs.ko);
+    expect(byChannel.C0BBBB.text).toContain(navTerms.mobile.handoffs.ja);
   });
 
   it("넘김 상태는 줄의 회사로만 읽는다 — 다른 회사의 같은 id 넘김이 열려 있어도 skipped", async () => {
@@ -514,7 +515,7 @@ describe("글 — ko · ja · en", () => {
       BASE,
     );
     const reason = d.notificationSlack.reason.replace("{reason}", d.handoffs.reasons.strong_emotion);
-    expect(message.text).toBe(`${d.mobile.notifications.events.handoffTitle} · ${reason}`);
+    expect(message.text).toBe(`${navTerms.mobile.handoffs[locale]} · ${reason}`);
     const json = JSON.stringify(message.blocks);
     expect(json).toContain(`<${BASE}/admin/handoffs?handoff=h-1|${d.notificationSlack.openInDashboard}>`);
     expect(json).not.toContain("/mobile");

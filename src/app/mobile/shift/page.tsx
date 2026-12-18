@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { Beds24LiveRefresh } from "@/components/shared/beds24-live-refresh";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -29,7 +30,7 @@ export default async function MobileShiftPage({ searchParams }: { searchParams: 
   if (!session.capabilities.includes("cleaning.work")) redirect("/mobile");
 
   const locale = session.user.preferredLanguage;
-  const copy = getCleaningAssignCopy(locale);
+  const copy = { ...getCleaningAssignCopy(locale), myShiftTitle: navTerms.mobile.shift[locale] };
   const today = getCleaningOperatingDateKey();
   const thisMonth = monthOf(today);
   const ym = isMonthKey(params.ym) ? params.ym! : thisMonth;

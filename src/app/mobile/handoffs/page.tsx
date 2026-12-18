@@ -1,3 +1,4 @@
+import { handoffTerms } from "@/lib/navigation-terms";
 import type { HandoffQueue } from "@/lib/ai-handoffs/types";
 import { redirect } from "next/navigation";
 import { listHandoffs } from "@/actions/ai-handoffs";
@@ -29,6 +30,7 @@ export default async function MobileHandoffsPage() {
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const copy = { ...dict.handoffs, ...handoffTerms(locale) };
   const [badges, result, aiEnabled] = await Promise.all([
     getMobileNavBadges(),
     listHandoffs(),
@@ -37,10 +39,10 @@ export default async function MobileHandoffsPage() {
   const queue: HandoffQueue | null = result.ok ? result : null;
 
   return (
-    <MobileShell activeItem="handoffs" badges={badges} title={dict.handoffs.title} split>
+    <MobileShell activeItem="handoffs" badges={badges} title={copy.title} split>
       <SplitList detail="handoffs">
         <HandoffMobileList
-          copy={dict.handoffs}
+          copy={copy}
           gmCopy={dict.guestMessages}
           locale={locale}
           initial={queue}

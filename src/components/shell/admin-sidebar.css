@@ -42,6 +42,9 @@
 .asb-row[aria-current="page"]::before { content: ""; position: absolute; left: 1px; width: 3px; height: 18px; border-radius: 4px; background: #7a52e6; }
 .asb-row b { background: #f0ebff; color: #6038c5; margin-left: auto; border-radius: 14px; font-size: 12px; padding: 2px 8px; }
 .asb-row b:empty { position: absolute; right: 34px; width: 6px; height: 6px; padding: 0; background: #7a52e6; }
+.adm .asb-group:has(b:empty) span { padding-right: 10px; }
+.adm .asb-row span { min-width: 0; overflow-wrap: anywhere; }
+.adm .asb-row b { flex: none; }
 .asb-pinned { border-top: 1px solid #e8e8ef; padding-top: 5px; }
 .asb .osw-anchor { flex: none; }
 .asb .osw-pop { inset: auto auto calc(100% + 5px) 0; transform-origin: bottom left; max-height: calc(100dvh - 95px - var(--sp-band-offset, 0px)); overflow-y: auto; }

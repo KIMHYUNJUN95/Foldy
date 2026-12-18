@@ -12,6 +12,7 @@
  * 지금 값을 숨은 칸으로 함께 보낸다(서버는 바뀐 칸만 검사 · 저장). 언어 3칸만 결과를 돌려주는 `updateAccountLanguage` 를 쓴다(2026-11-11). See docs/product/17-user-profile-directory.md 「계정 화면 — 화이트 리디자인(모바일)」.
  */
 
+import { navTerms } from "@/lib/navigation-terms";
 import Link from "next/link";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { BottomTabEditContext } from "@/components/shell/bottom-tab-edit-context";
@@ -392,7 +393,7 @@ export function AccountMobile({ user, organization, bottomTabsLabel, blockedUser
       <section className="acw-grp" style={grp()}>
         <span className="acw-sec">{w.secHelp}</span>
         {help.map((h) => (
-          <Row href={h.href} key={h.href} label={h.label} />
+          <Row href={h.href} key={h.href} label={h.href === "/mobile/bugs" ? navTerms.mobile.bugs[locale] : h.href === "/mobile/suggestions" ? navTerms.mobile.suggestions[locale] : h.label} />
         ))}
       </section>
 

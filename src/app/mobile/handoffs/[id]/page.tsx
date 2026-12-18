@@ -1,3 +1,4 @@
+import { handoffTerms } from "@/lib/navigation-terms";
 import { notFound, redirect } from "next/navigation";
 import { getHandoff } from "@/actions/ai-handoffs";
 import { getGuestConversation } from "@/actions/guest-messages";
@@ -28,17 +29,18 @@ export default async function MobileHandoffPage({ params }: { params: Promise<{ 
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
+  const copy = { ...dict.handoffs, ...handoffTerms(locale) };
   const [badges, result] = await Promise.all([getMobileNavBadges(), getHandoff(id)]);
   if (!result.ok && result.error === "not_found") notFound();
   const threadResult = result.ok && result.item.conversationId ? await getGuestConversation(result.item.conversationId) : null;
 
   return (
-    <MobileShell activeItem="handoffs" badges={badges} title={dict.handoffs.title}>
+    <MobileShell activeItem="handoffs" badges={badges} title={copy.title}>
       {result.ok ? (
         <HandoffMobileDetail
           key={id}
           organizationId={session.organization.id}
-          copy={dict.handoffs}
+          copy={copy}
           gmCopy={dict.guestMessages}
           clockCopy={dict.worldClock}
           locale={locale}

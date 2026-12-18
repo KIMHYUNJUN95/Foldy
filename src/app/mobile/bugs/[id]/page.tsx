@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { notFound, redirect } from "next/navigation";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getMobileNavBadges } from "@/lib/nav-badges";
@@ -35,7 +36,8 @@ export default async function MobileBugDetailPage({ params }: PageProps) {
 
   const isReviewer = isBugReportReviewer(session);
   const viewerIsAuthor = bug.reportedByUserId === session.user.id;
-  const copy = getDictionary(session.user.preferredLanguage).bugs;
+  const locale = session.user.preferredLanguage;
+  const copy = { ...getDictionary(locale).bugs, title: navTerms.mobile.bugs[locale] };
 
   const navBadges = await navBadgesPromise;
 

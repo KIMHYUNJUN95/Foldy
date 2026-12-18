@@ -1,10 +1,11 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 
 import { ActivityLogMobile } from "@/components/mobile/activity-log/activity-log-mobile";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { listActivityLogs, loadActivityPeople } from "@/lib/activity-log-query";
 import { filtersFromSearchParams } from "@/lib/activity-log-ui";
-import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
+import { getDictionary, getLocalizedText } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { canViewOpsCalendar } from "@/lib/ops-admin";
@@ -36,7 +37,7 @@ export default async function MobileActivityLogPage({
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const buildingNames = await getSessionBuildingNames(session, locale);
-  const title = getLocalizedText(localizedNavigationLabels.mobile.activityLog, locale);
+  const title = getLocalizedText(navTerms.mobile.activityLog, locale);
 
   if (!session.capabilities.includes("activity_log.view")) {
     const navBadges = await navBadgesPromise;

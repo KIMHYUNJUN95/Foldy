@@ -30,7 +30,8 @@ import { getReviewSyncStatus } from "@/lib/beds24/reviews-sync-manual";
 import { reviewSyncLabels } from "@/lib/review-sync-labels";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
-import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation";
+import { navTerms } from "@/lib/navigation-terms";
+import { resolveAdminSectionTabs } from "@/config/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { REVIEW_LIST_STEP, defaultReviewRange } from "@/lib/external-review-pages";
 import { resolveDateRangeParams } from "@/lib/iso-date-param";
@@ -86,8 +87,7 @@ export default async function AdminComplaintsPage({
   const dictionary = getDictionary(session.user.preferredLanguage);
   const buildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
   const locale = session.user.preferredLanguage;
-  // 메뉴 합치기(0-H 4/4) — 「손님 메시지」 줄 안 피드백 탭. 메시지를 못 보는 사람에겐 탭 줄 없이 제목 「게스트 피드백」.
-  const title = adminSectionTitle("messages", session, locale);
+  const title = navTerms.admin.complaints[locale];
 
   // 기본 기간은 최근 90일(오늘 포함, 도쿄 날짜) — Beds24 초기 수집 범위 · 모바일과 같은 창.
   // 주소의 날짜는 실제로 있는 날(YYYY-MM-DD)만 받는다 — 틀린 쪽은 기본값, 시작이 끝보다 늦으면 둘 다 기본값

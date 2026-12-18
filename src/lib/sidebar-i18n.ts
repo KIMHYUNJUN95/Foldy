@@ -1,19 +1,19 @@
 import type { Locale } from "@/lib/i18n";
 
-type Group = "rooms" | "comms" | "people" | "settings" | "work" | "shifts";
+type Group = "rooms" | "guests" | "work" | "people" | "ops" | "settings" | "profile";
 
 export const sidebarLabels = {
   ko: {
-    rooms: "객실 · 현장", comms: "소통", people: "인력",
-    settings: "관리 · 설정", work: "소통 · 업무", shifts: "근무 · 급여",
+    rooms: "객실 운영", guests: "고객 응대", work: "업무·협업", people: "인사·급여",
+    ops: "운영 관리", settings: "시스템 관리", profile: "프로필",
   },
   ja: {
-    rooms: "客室・現場", comms: "連絡", people: "人事",
-    settings: "管理・設定", work: "連絡・業務", shifts: "勤務・給与",
+    rooms: "客室管理", guests: "ゲスト対応", work: "業務・情報共有", people: "人事・給与",
+    ops: "運営管理", settings: "システム管理", profile: "プロフィール",
   },
   en: {
-    rooms: "Rooms & operations", comms: "Communication", people: "People",
-    settings: "Management & settings", work: "Communication & tasks", shifts: "Work & pay",
+    rooms: "Room Operations", guests: "Guest Relations", work: "Team Collaboration", people: "HR & Payroll",
+    ops: "Operations", settings: "System Administration", profile: "Profile",
   },
 } satisfies Record<Locale, Record<Group, string>>;
 

@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
 import { IntegrationsList } from "@/components/integrations/integrations-list";
@@ -28,10 +29,10 @@ export default async function MobileIntegrationsPage() {
   const supportPending = support?.ok ? support.view.pending.length : 0;
 
   return (
-    <MobileShell activeItem="integrations" badges={navBadges} title={copy.title} split wide>
+    <MobileShell activeItem="integrations" badges={navBadges} title={navTerms.mobile.integrations[session.user.preferredLanguage]} split wide>
       <SplitList detail="integrations">
         <div className="itg itg-m">
-          <h1 className="itg-title" data-large-title="">{copy.title}</h1>
+          <h1 className="itg-title" data-large-title="">{navTerms.mobile.integrations[session.user.preferredLanguage]}</h1>
           <p className="itg-note">{copy.intro}</p>
           {data.slackFailed || data.beds24Failed ? <p className="itg-alert" role="status">{data.slackFailed && data.beds24Failed ? copy.loadFailed : copy.loadPartial}</p> : null}
           <IntegrationsList

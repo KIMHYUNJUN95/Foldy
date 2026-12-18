@@ -6,6 +6,7 @@ import { NotificationSettingsScreen } from "@/components/notification-settings/n
 import "@/components/notification-settings/notification-settings.css";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { requireAdminSession } from "@/lib/admin-session";
+import { notificationSettingsCopy } from "@/lib/notifications/terms";
 import { getDictionary } from "@/lib/i18n";
 import { readNativeNotificationSettingsForSession } from "@/lib/notifications/native-settings-core";
 import { loadNotificationSettingsView } from "@/lib/notifications/settings-view";
@@ -47,7 +48,7 @@ export default async function AdminNotificationSettingsPage() {
           showNotifications
           payrollLabel={getPayrollSettingsCopy(locale).tab}
         />
-        <NotificationSettingsScreen copy={{ ...dictionary.notificationSettings, b4: dictionary.notificationBundle4b }} locale={locale} native={native.settings} variant="admin" view={view} />
+        <NotificationSettingsScreen copy={notificationSettingsCopy(dictionary, session.user.preferredLanguage)} locale={locale} native={native.settings} variant="admin" view={view} />
       </div>
     </AdminShell>
   );

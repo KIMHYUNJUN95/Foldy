@@ -4,8 +4,10 @@ import { displayRoleOf, displaySwitchableOrganizations } from "@/lib/support-mod
 import { useRef, useState, type ReactNode } from "react";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   BedDouble,
+  BriefcaseBusiness,
   ChartColumn,
   ChevronRight,
   Eye,
@@ -29,30 +31,52 @@ import { useSession } from "@/components/providers/session-provider";
 import { YuraFloat } from "@/components/ai/yura-float";
 import { useYuraRestore } from "@/components/ai/yura-restore";
 import {
+  navigationPageTitle,
   adminNavigation,
-  adminNavGroupOf,
+  adminNavSections,
+  canSeeNavItem,
+  canSeeFeatureNavItem,
   mobileNavBugs,
   canSeeAdminNavItem,
   getNavigationLabel,
   presentAdminNavItem,
   type NavigationItem,
 } from "@/config/navigation";
-import { getDictionary } from "@/lib/i18n";
+import { navTerms } from "@/lib/navigation-terms";
+import { getDictionary, localizedNavigationLabels as legacy } from "@/lib/i18n";
 import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { OPS_HOME_PATH } from "@/components/ops/paths";
 import { sidebarLabels } from "@/lib/sidebar-i18n";
 import "./admin-sidebar.css";
 
 const sections = [
-  ["rooms", BedDouble, ["calendar", "cleaning", "cleaning-assign", "maintenance", "lost-found", "orders", "checkin"]],
-  ["work", MessagesSquare, ["messages", "announcements", "recurring-work"]],
-  ["people", Users, ["recruit", "attendance", "users"]],
-  ["settings", Settings, ["settings"]],
+  ["rooms", BedDouble, ["calendar", "checkin", "cleaning", "cleaning-assign", "maintenance", "lost-found", "orders"]],
+  ["guests", MessagesSquare, ["messages", "ai-replies", "complaints"]],
+  ["work", BriefcaseBusiness, ["recurring-work", "announcements"]],
+  ["people", Users, ["attendance", "recruit"]],
+  ["ops", ChartColumn, ["ops-calendar", "ops-occupancy", "ops-revenue", "ops-countries", "ops-ledger", "ops-automation"]],
+  ["settings", Settings, ["users", "settings"]],
 ] as const;
 
-function sectionFor(id: string) {
-  if (adminNavGroupOf[id] === "ops") return "ops";
-  return sections.find(([, , ids]) => ids.some((key) => key === id))?.[0] ?? "rooms";
+const oldNames: Record<string, keyof typeof legacy.admin> = {
+  "activity-log": "activityLog", "recurring-work": "recurringWork", "cleaning-assign": "cleaningAssign",
+  "lost-found": "lostFound", "ai-replies": "aiRepliesTab", "ops-calendar": "opsCalendar",
+  "ops-occupancy": "opsOccupancy", "ops-revenue": "opsRevenue", "ops-countries": "opsCountries",
+  "ops-ledger": "opsLedger", "ops-automation": "opsAutomation",
+};
+
+export function adminSidebarItems(session: Parameters<typeof canSeeAdminNavItem>[1]): NavigationItem[] {
+  return adminNavigation.filter(item => canSeeAdminNavItem(item, session)).flatMap<NavigationItem>(item => {
+    if (item.id !== "messages") return [presentAdminNavItem(item, session)];
+    // 기존 화면의 탭은 유지하되, 사이드바에서는 볼 수 있는 화면만 각각 연결한다.
+    return adminNavSections.messages
+      .filter(tab => canSeeNavItem(tab, session?.capabilities) && canSeeFeatureNavItem(tab, session))
+      .map(tab => ({
+        ...item, id: tab.id, href: tab.href,
+        label: tab.id === "ai-replies" ? navTerms.admin.aiRepliesTab
+          : tab.id === "complaints" ? navTerms.admin.complaints : navTerms.admin.messages,
+      }));
+  });
 }
 
 type AdminShellProps = {
@@ -61,9 +85,10 @@ type AdminShellProps = {
   title: ReactNode;
 };
 
-export function AdminShell({ activeItem, children, title }: AdminShellProps) {
+export function AdminShell({ activeItem, children, title: suppliedTitle }: AdminShellProps) {
   const { session, orgClock } = useSession();
   // 훅은 조기 반환보다 앞에 와야 한다(세션이 없으면 아래에서 null 을 돌려준다).
+  const pathname = usePathname();
   const navBadges = useAdminNavBadges();
   const [rail, setRail] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -74,6 +99,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
   }
 
   const locale = session.user.preferredLanguage;
+  const title = navigationPageTitle(pathname, locale) ?? suppliedTitle;
   const dictionary = getDictionary(locale);
   const c = dictionary.admin.console;
   const orgName = session.organization.name;
@@ -81,23 +107,23 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
   const switchable = displaySwitchableOrganizations(session);
   const isOperator = session.user.platformOperator;
   const labels = sidebarLabels[locale];
-  // 합친 메뉴는 권한이 있는 첫 탭의 이름과 경로를 검색에도 그대로 쓴다.
-  const items = adminNavigation
-    .filter((item) => canSeeAdminNavItem(item, session))
-    .map((item) => presentAdminNavItem(item, session));
-  const top = items.filter(({ id }) => id === "handoffs" || id === "dashboard");
+  const items = adminSidebarItems(session);
+  const currentId = activeItem === "messages"
+    ? adminNavSections.messages.find(tab => pathname === tab.href || pathname?.startsWith(tab.href + "/"))?.id ?? activeItem
+    : activeItem;
+  const top = ["dashboard", "handoffs"].flatMap(id => items.filter(item => item.id === id));
   const pinned = [...items.filter(({ id }) => id === "activity-log"), mobileNavBugs];
-  const groups = [...sections, ["ops", ChartColumn, []] as const]
-    .map(([key, Icon]) => ({
-      key,
-      Icon,
-      label: key === "ops" ? c.navGroupOpsAdmin : labels[key],
-      links: items.filter((item) => !top.includes(item) && item.id !== "activity-log" && sectionFor(item.id) === key),
-    }))
-    .filter(({ links }) => links.length);
+  const groups = sections.map(([key, Icon, ids]) => ({
+    key, Icon, label: labels[key],
+    links: ids.flatMap(id => items.filter(item => item.id === id)),
+  })).filter(({ links }) => links.length);
   const term = query?.trim().toLowerCase();
   const results = term
-    ? [...items, mobileNavBugs].filter((item) => getNavigationLabel(item, locale).toLowerCase().includes(term))
+    ? [...items, mobileNavBugs].filter(item => {
+        const previous = item.id === "bugs" ? legacy.mobile.bugs
+          : legacy.admin[oldNames[item.id] ?? (item.id as keyof typeof legacy.admin)];
+        return [getNavigationLabel(item, locale), previous?.[locale]].some(label => label?.toLowerCase().includes(term));
+      })
     : [];
   const link = (item: NavigationItem) => {
     const label = getNavigationLabel(item, locale);
@@ -108,7 +134,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
         key={item.id}
         className="asb-row"
         href={item.href}
-        aria-current={activeItem === item.id ? "page" : undefined}
+        aria-current={currentId === item.id ? "page" : undefined}
         aria-label={count ? `${label} (${count})` : label}
         title={rail ? label : undefined}
         onClick={() => setQuery(null)}
@@ -171,14 +197,17 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                 <div className="asb-space" />
                 {groups.map(({ Icon, key, label, links }) => {
                   const open = !rail && expanded === key;
-                  const here = !open && links.some((item) => item.id === activeItem);
-                  const pending = !open && links.some((item) => (navBadges[item.id] ?? 0) > 0);
+                  const here = !open && links.some((item) => item.id === currentId);
+                  const pending = open ? "" : links.flatMap(item => {
+                    const count = navBadges[item.id] ?? 0;
+                    return count > 0 ? [`${getNavigationLabel(item, locale)} (${count})`] : [];
+                  }).join(", ");
                   return (
                     <div key={key}>
                       <button
                         type="button"
                         className="asb-row asb-group"
-                        aria-label={label}
+                        aria-label={pending ? `${label}, ${pending}` : label}
                         title={rail ? label : undefined}
                         aria-expanded={open}
                         data-current={here}
@@ -226,7 +255,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
               logout: dictionary.common.logout,
               menuLabel: dictionary.orgSwitch.menuLabel,
               moreCount: dictionary.orgSwitch.moreCount,
-              myProfile: dictionary.orgSwitch.myProfile,
+              myProfile: labels.profile,
               opsConsole: dictionary.opsConsole.menuLink,
               switchCompany: dictionary.orgSwitch.switchCompany,
               switching: dictionary.orgSwitch.switching,

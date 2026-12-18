@@ -11,7 +11,8 @@ import { SavedRepliesManager } from "@/components/admin/messages/saved-replies-m
 import { AdminReplyCandidates, ReplyCandidatesEntryBand } from "@/components/guest-messages/reply-candidates";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { AdminShell } from "@/components/shell/admin-shell";
-import { adminSectionTitle, resolveAdminSectionTabs } from "@/config/navigation";
+import { navTerms } from "@/lib/navigation-terms";
+import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { loadChannelOverview, loadStallNotice } from "@/lib/guest-messages/channel-overview-server";
 import { inboxListKey, inboxSearchSlotKey, normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
@@ -52,7 +53,7 @@ export default async function AdminMessagesPage({
   const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.guestMessages;
   // 메뉴 합치기(0-H 4/4) — 「손님 메시지」 줄 안 메시지 탭. 피드백 탭은 전원이라 볼 권한이 있으면 늘 탭 줄이 있다.
-  const title = adminSectionTitle("messages", session, locale);
+  const title = navTerms.admin.messages[locale];
   const sectionTabs = resolveAdminSectionTabs("messages", session, locale);
 
   // 메시지 권한이 없으면 이 줄은 「게스트 피드백」(관리자 전원) — 주소로 들어와도 「권한 없음」 대신 피드백 화면으로.

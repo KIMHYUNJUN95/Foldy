@@ -1,10 +1,11 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { ActivityLogConsole } from "@/components/admin/activity-log/activity-log-console";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { listActivityLogs, loadActivityPeople } from "@/lib/activity-log-query";
 import { filtersFromSearchParams } from "@/lib/activity-log-ui";
-import { getDictionary, getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
+import { getDictionary, getLocalizedText } from "@/lib/i18n";
 import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
@@ -23,7 +24,7 @@ export default async function AdminActivityLogPage({
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const buildingNames = await getSessionBuildingNames(session, locale);
-  const title = getLocalizedText(localizedNavigationLabels.admin.activityLog, locale);
+  const title = getLocalizedText(navTerms.admin.activityLog, locale);
 
   if (!session.capabilities.includes("activity_log.view")) {
     return (

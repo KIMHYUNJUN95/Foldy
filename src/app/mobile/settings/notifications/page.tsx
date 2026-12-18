@@ -1,6 +1,7 @@
 import { NotificationSettingsScreen } from "@/components/notification-settings/notification-settings-screen";
 import "@/components/notification-settings/notification-settings.css";
 import { MobileShell } from "@/components/shell/mobile-shell";
+import { notificationSettingsCopy } from "@/lib/notifications/terms";
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { readNativeNotificationSettingsForSession } from "@/lib/notifications/native-settings-core";
@@ -16,7 +17,7 @@ export default async function MobileNotificationSettingsPage() {
   const navBadgesPromise = getMobileNavBadges();
   const session = await requireNotificationSettingsSession("/mobile/settings/notifications");
   const dictionary = getDictionary(session.user.preferredLanguage);
-  const copy = { ...dictionary.notificationSettings, b4: dictionary.notificationBundle4b };
+  const copy = notificationSettingsCopy(dictionary, session.user.preferredLanguage);
   const [navBadges, view, native] = await Promise.all([
     navBadgesPromise,
     loadNotificationSettingsView(session),

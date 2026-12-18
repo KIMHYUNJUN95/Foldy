@@ -6,7 +6,8 @@ import {
   mobileNavActivityLog,
 } from "@/config/navigation";
 import { MobileSideNav, useNavCollapsed } from "../mobile-side-nav";
-import { menuGroups, MobileMenuPanel } from "../mobile-menu-panel";
+import { sidebarLabels } from "@/lib/sidebar-i18n";
+import { mobileDrawerItems, matches, menuGroups, MobileMenuPanel } from "../mobile-menu-panel";
 
 vi.mock("@/app/auth/actions", () => ({ signOut: vi.fn() }));
 vi.mock("@/actions/organization-switch", () => ({
@@ -28,11 +29,13 @@ describe("2A 메뉴", () => {
       const menu = [...mobileSidebarNavigation],
         ops = [...mobileOpsAdminNavigation];
       const { top, groups } = menuGroups(menu, ops, locale, "ops");
-      expect(top.map((i) => i.id)).toEqual(["handoffs", "home"]);
+      expect(top.map((i) => i.id)).toEqual(["home", "handoffs"]);
       expect(
         [...top, ...groups.flatMap((g) => g.items)].map((i) => i.id).sort(),
       ).toEqual([...menu, ...ops].map((i) => i.id).sort());
-      expect(groups.at(-1)?.items).toEqual(ops);
+      expect(groups.map((g) => g.id)).toEqual(["rooms", "guests", "work", "people", "ops", "settings"]);
+      expect(groups.find((g) => g.id === "ops")?.items[0].id).toBe("ops-calendar");
+      expect(groups.find((g) => g.id === "work")?.items[0].id).toBe("tasks");
       const restricted = menuGroups(
         menu.filter((i) => i.id === "cleaning"),
         [],
@@ -43,6 +46,17 @@ describe("2A 메뉴", () => {
       expect(restricted.top).toEqual([]);
     },
   );
+  it("응대 권한에 따라 피드백만 보이거나 메시지와 별도 표시한다", () => {
+    for (const capabilities of [[], ["guest_messages.view"]]) {
+      const session = { capabilities };
+      const menu = mobileDrawerItems(session);
+      expect(menu.filter((i) => i.id === "complaints")).toHaveLength(1);
+      expect(menu.filter((i) => i.id === "messages")).toHaveLength(capabilities.length);
+      expect(menu.filter((i) => matches(i, "피드백", session)).map((i) => i.id)).toEqual(["complaints"]);
+      expect(menu.filter((i) => matches(i, "손님 메시지", session))).toHaveLength(capabilities.length);
+      expect(menu.some((i) => matches(i, "오늘 내 방", session))).toBe(menu.some((i) => i.id === "my-rooms"));
+    }
+  });
   function renderPanel(
     showLog: boolean,
     initialGroup?: string,
@@ -83,7 +97,7 @@ describe("2A 메뉴", () => {
     const badges = { cleaning: 1, requests: 3 };
     const collapsed = renderPanel(true, "", badges);
     expect(collapsed.match(/class="mm__dot"/g)).toHaveLength(1);
-    expect(collapsed).toContain('aria-label="객실 · 현장, 청소 1, 요청 3"');
+    expect(collapsed).toContain('aria-label="객실 운영, 객실 정비 1, 현장 업무 요청 3"');
     const expanded = renderPanel(true, "rooms", badges);
     expect(expanded).not.toContain("mm__dot");
     expect(expanded).toContain('class="mm__row-count">3');
@@ -91,7 +105,7 @@ describe("2A 메뉴", () => {
   it("권한 밖 항목과 0건은 점과 접근성 이름에 포함하지 않는다", () => {
     const html = renderPanel(true, "", { cleaning: 0, requests: 3 }, true);
     expect(html).not.toContain("mm__dot");
-    expect(html).not.toContain("요청 3");
+    expect(html).not.toContain("현장 업무 요청 3");
   });
   it.each([0, 3])(
     "태블릿 레일에서도 권한이 있는 항목만 표시한다 %s",
@@ -116,32 +130,34 @@ describe("2A 메뉴", () => {
           onEdit={() => {}}
           opsItems={[]}
           opsTitle="ops"
-          tabItems={[]}
+          tabItems={mobileSidebarNavigation.filter((i) => i.id === "requests")}
+          tabBadges={{ requests: 105 }}
           userName="Kim"
           userRole="staff"
         />,
       );
+      expect(html).toContain('aria-label="현장 업무 요청 (105)"');
       expect(html.includes("mm__dot--rail")).toBe(count > 0);
-      expect(html.includes('aria-label="객실 · 현장, 요청 3"')).toBe(count > 0);
-      expect(html).not.toContain("청소 1");
+      expect(html.includes('aria-label="객실 운영, 현장 업무 요청 3"')).toBe(count > 0);
+      expect(html).not.toContain("객실 정비 1");
     },
   );
   it("모바일 서랍은 활성 화면이 있어도 첫 열기에 모든 묶음을 접는다", () => {
     const html = renderPanel(true, "");
-    expect(html).toContain("근무 · 급여");
+    expect(html).toContain(sidebarLabels.ko.people);
     expect(html).not.toContain('aria-expanded="true"');
   });
   it("태블릿에서 고른 묶음은 활성 화면보다 우선한다", () => {
     const html = renderPanel(true, "rooms");
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
-    expect(html).toContain('aria-expanded="true">객실 · 현장');
+    expect(html).toContain('aria-expanded="true">객실 운영');
   });
   it.each([true, false])(
     "선택한 묶음만 펼치고 고정 로그 권한을 따른다 %s",
     (showLog) => {
       const html = renderPanel(showLog);
       expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
-      expect(html).toContain('aria-expanded="true">근무 · 급여');
+      expect(html).toContain(`aria-expanded="true">${sidebarLabels.ko.people}`);
       expect(html.includes("/mobile/activity-log")).toBe(showLog);
       expect(html).toContain("/mobile/bugs");
       expect(html).toContain("fill=identity");

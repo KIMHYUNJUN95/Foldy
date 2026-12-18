@@ -3,7 +3,7 @@ import { AdminShell } from "@/components/shell/admin-shell";
 import { AdminTasksConsole } from "@/components/admin/tasks/admin-tasks-console";
 import { LiveRefresh } from "@/components/shared/live-refresh";
 import { taskLiveSources } from "@/lib/live-sources";
-import { adminNavigation, getNavigationLabel } from "@/config/navigation";
+import { navTerms } from "@/lib/navigation-terms";
 import { getAdminTasksData } from "@/lib/admin-tasks";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { sessionHasFeature } from "@/config/features";
@@ -31,8 +31,7 @@ export default async function AdminTasksPage({
   const data = await getAdminTasksData(session);
   // 내가 볼 수 있는 작업이면 그 상세 칸을 열고 시작한다(아니면 무시).
   const initialTaskId = taskParam && data.tasks.some((t) => t.id === taskParam) ? taskParam : null;
-  const navItem = adminNavigation.find((item) => item.id === "recurring-work");
-  const title = navItem ? getNavigationLabel(navItem, locale) : "Todoist";
+  const title = navTerms.admin.recurringWork[locale];
 
   return (
     <AdminShell activeItem="recurring-work" title={title}>

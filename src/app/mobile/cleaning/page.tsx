@@ -1,4 +1,5 @@
-﻿import Link from "next/link";
+﻿import { navTerms } from "@/lib/navigation-terms";
+import Link from "next/link";
 import { LiveWash } from "@/components/shared/live-wash";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
@@ -388,8 +389,8 @@ export default async function MobileCleaningPage({
 
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
-  const copy = dictionary.cleaning;
-  const assignCopy = getCleaningAssignCopy(locale);
+  const copy = { ...dictionary.cleaning, mobileTitle: navTerms.mobile.cleaning[locale] };
+  const assignCopy = { ...getCleaningAssignCopy(locale), boardTitle: navTerms.mobile.cleaning[locale] };
 
   // 배정 담당(`cleaning.assign`)에게 「청소」는 현황판이다(2026-10-28, 시안 2riUcpk…) — 방마다 담당 · 대기 / 청소 중 / 끝남,
   // 담당 없는 방은 바로 넣기. 청소 시작 · 끝내기 결과로 돌아온 경우(started · completed · error …)와 「직접 청소」(work=1),

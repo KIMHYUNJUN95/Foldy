@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { Suspense, type ComponentProps } from "react";
 import { redirect } from "next/navigation";
 import { MobileCountries } from "@/components/mobile/ops/mobile-countries";
@@ -73,14 +74,14 @@ export default async function MobileCountriesPage({ searchParams }: { searchPara
   const badges = await navBadgesPromise;
   const view: ViewProps = {
     buildingLabels: buildingNames,
-    copy: dictionary.opsCountries,
+    copy: { ...dictionary.opsCountries, title: navTerms.mobile.opsCountries[locale] },
     filters,
     localeTag: adminLocaleTag(locale),
     today,
   };
 
   return (
-    <MobileShell activeItem="ops-countries" badges={badges} split title={dictionary.opsCountries.title}>
+    <MobileShell activeItem="ops-countries" badges={badges} split title={navTerms.mobile.opsCountries[locale]}>
       <Beds24LiveRefresh kinds={LIVE_KINDS} organizationId={session.organization.id} />
       <Suspense fallback={<MobileCountries {...view} base={null} loading />}>
         <CountriesNumbers failed={failed} session={session} view={view} />

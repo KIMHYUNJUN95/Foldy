@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { AdminSectionTabs } from "@/components/admin/shared/admin-section-tabs";
 import { AdminShell } from "@/components/shell/admin-shell";
 import { resolveAdminSectionTabs } from "@/config/navigation";
@@ -9,7 +10,7 @@ import {
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { clampLinenRange } from "@/lib/linen-return-rules";
 import { isValidIsoDate } from "@/lib/linen-returns";
-import { getLocalizedText, localizedNavigationLabels } from "@/lib/i18n";
+import { getLocalizedText } from "@/lib/i18n";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 // Admin · 리넨 반품 — 사이드바 「비품 · 리넨」 줄의 두 번째 탭(0-H 3/4, 주소 그대로) — 사무실 기록 관리 콘솔. 현장(모바일)에서 등록된 반품 기록을 확인하고
@@ -42,7 +43,7 @@ export default async function AdminLinenReturnPage({
     (await getSessionBuildingNames(session, locale)),
   );
 
-  const title = getLocalizedText(localizedNavigationLabels.admin.orders, locale);
+  const title = getLocalizedText(navTerms.admin.orders, locale);
 
   return (
     <AdminShell activeItem="orders" title={title}>

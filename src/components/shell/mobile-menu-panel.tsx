@@ -9,6 +9,7 @@ import {
   X,
   BedDouble,
   MessagesSquare,
+  BriefcaseBusiness,
   Users,
   Settings,
   ChartNoAxesCombined,
@@ -20,10 +21,13 @@ import {
 import {
   getNavigationLabel,
   mobileNavBugs,
+  mobileNavComplaints,
+  mobileSidebarNavigation,
+  presentMobileNavItems,
   mobileSectionTabLabels,
   type NavigationItem,
 } from "@/config/navigation";
-import { getDictionary, getLocalizedText, type Locale } from "@/lib/i18n";
+import { localizedNavigationLabels, getDictionary, getLocalizedText, type Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import "@/components/shell/mobile-menu.css";
 
@@ -32,7 +36,15 @@ import { FoldyMark } from "@/components/brand/foldy-mark";
 import { signOut } from "@/app/auth/actions";
 import { clearSwipeSnapshots } from "@/lib/swipe-back/snapshot-store";
 
-const TOP = ["handoffs", "home"];
+const TOP = ["home", "handoffs"];
+
+// 서랍만 메시지와 피드백을 분리한다. 하단 탭은 기존 병합 ID를 유지한다.
+export function mobileDrawerItems(session: Parameters<typeof presentMobileNavItems>[1]) {
+  return presentMobileNavItems(mobileSidebarNavigation, session).flatMap((item) => {
+    if (item.id !== "messages") return [item];
+    return item.href === mobileNavComplaints.href ? [mobileNavComplaints] : [item, mobileNavComplaints];
+  });
+}
 // Only visible destinations participate. The shell already merged tab badges.
 export function groupBadgeSummary(
   items: readonly NavigationItem[],
@@ -57,23 +69,28 @@ export function menuGroups(
       id: "rooms",
       label: l.rooms,
       icon: BedDouble,
-      ids: ["calendar", "cleaning", "my-rooms", "requests", "tasks"],
+      ids: ["calendar", "cleaning", "my-rooms", "requests"],
     },
     {
-      id: "comms",
-      label: l.comms,
+      id: "guests",
+      label: l.guests,
       icon: MessagesSquare,
+      ids: ["messages", "complaints"],
+    },
+    {
+      id: "work",
+      label: l.work,
+      icon: BriefcaseBusiness,
       ids: [
-        "messages",
-        "complaints",
+        "tasks",
         "announcements",
         "suggestions",
         "directory",
       ],
     },
     {
-      id: "shifts",
-      label: l.shifts,
+      id: "people",
+      label: l.people,
       icon: Users,
       ids: ["shift", "attendance", "payroll"],
     },
@@ -104,8 +121,10 @@ export function menuGroups(
       TOP,
     ),
     groups: [
-      ...groups,
-      { id: "ops", label: opsTitle, icon: ChartNoAxesCombined, items: ops },
+      ...groups.filter((g) => g.id !== "settings"),
+      { id: "ops", label: opsTitle, icon: ChartNoAxesCombined,
+        items: orderBy(ops, ["ops-calendar", "ops-occupancy", "ops-revenue", "ops-countries", "ops-automation", "ops-room-links"]) },
+      ...groups.filter((g) => g.id === "settings"),
     ].filter((g) => g.items.length),
   };
 }
@@ -119,22 +138,32 @@ function orderBy(items: NavigationItem[], order: readonly string[]) {
   return [...items].sort((a, b) => rank(a.id) - rank(b.id));
 }
 
-function matches(
+const legacyKeys: Record<string, string> = {
+  announcements: "announcementsBoard", "activity-log": "activityLog",
+  "my-rooms": "myRooms", "notification-settings": "notificationSettings",
+  "ops-room-links": "roomLinks",
+};
+
+export function matches(
   item: NavigationItem,
   q: string,
   session: Parameters<typeof mobileSectionTabLabels>[1],
 ) {
+  const key = legacyKeys[item.id] ?? item.id.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const legacy = localizedNavigationLabels.mobile;
+  const alias = Object.hasOwn(legacy, key) ? legacy[key as keyof typeof legacy] : undefined;
   return LOCALES.some((l) => {
     const label = getLocalizedText(item.label, l).toLowerCase();
     const short = item.shortLabel
       ? getLocalizedText(item.shortLabel, l).toLowerCase()
       : "";
     // 합친 메뉴 줄(0-H)은 보이는 탭 이름(「게시판」 · 「피드백」)으로도 찾는다.
-    const tabs = mobileSectionTabLabels(item.id, session).map((tab) =>
+    const tabs = item.id === "messages" ? [] : mobileSectionTabLabels(item.id, session).map((tab) =>
       getLocalizedText(tab, l).toLowerCase(),
     );
     return (
       label.includes(q) ||
+      (alias && getLocalizedText(alias, l).toLowerCase().includes(q)) ||
       short.includes(q) ||
       tabs.some((tab) => tab.includes(q))
     );
@@ -441,7 +470,7 @@ export function MobileMenuPanel({
             href="/account?mode=mobile&fill=identity"
             onClick={close}
           >
-            {dict.orgSwitch.myProfile}
+            {sidebarLabels[locale].profile}
           </Link>
           <Link className="mm__row" href="/account?mode=mobile" onClick={close}>
             {labels.accountSettings}

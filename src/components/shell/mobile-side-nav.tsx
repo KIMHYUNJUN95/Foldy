@@ -79,6 +79,8 @@ export function MobileSideNav({
   orgSwitch,
   pinnedItems = [],
   tabItems,
+  tabActiveItem = activeItem,
+  tabBadges = badges,
   userName,
   userRole,
   session = null,
@@ -120,6 +122,8 @@ export function MobileSideNav({
   pinnedItems?: NavItem[];
   /** 레일 — 하단 탭에서 고른 탭(권한으로 거른 것). */
   tabItems: NavItem[];
+  tabActiveItem?: string;
+  tabBadges?: Partial<Record<string, number>>;
   userName: string;
   userRole: string;
   session?:
@@ -134,10 +138,12 @@ export function MobileSideNav({
   const common = getDictionary(locale).common;
   const notifications = badges.notifications ?? 0;
 
-  const railLink = (item: NavItem) => {
+  const countedLabel = (label: string, count: number) => count > 0 ? `${label} (${count})` : label;
+
+  const railLink = (item: NavItem, tab = false) => {
     const Icon = item.icon;
-    const active = item.id === activeItem;
-    const count = badges[item.id] ?? 0;
+    const active = item.id === (tab ? tabActiveItem : activeItem);
+    const count = (tab ? tabBadges : badges)[item.id] ?? 0;
     return (
       <Link
         aria-current={active ? "page" : undefined}
@@ -148,7 +154,7 @@ export function MobileSideNav({
             : "text-[#6b6878]",
         )}
         title={getNavigationLabel(item, locale)}
-        aria-label={getNavigationLabel(item, locale)}
+        aria-label={countedLabel(getNavigationLabel(item, locale), count)}
         href={item.href}
         key={item.id}
       >
@@ -230,10 +236,10 @@ export function MobileSideNav({
           {editIcon}
         </button>
         <div className="flex flex-col gap-1 tablet:hidden">
-          {tabItems.map(railLink)}
+          {tabItems.map((item) => railLink(item, true))}
         </div>
         <div className="hidden flex-col gap-1 tablet:flex">
-          {top.map(railLink)}
+          {top.map((item) => railLink(item))}
           {groups.map((g) => {
             const summary = groupBadgeSummary(g.items, badges, locale);
             return (
@@ -263,12 +269,12 @@ export function MobileSideNav({
         </div>
         <span className="min-h-2 flex-1" />
         <div className="hidden flex-col tablet:flex">
-          {pinnedItems.map(railLink)}
+          {pinnedItems.map((item) => railLink(item))}
           {railLink(mobileNavBugs)}
         </div>
         <Link
           aria-current={activeItem === "notifications" ? "page" : undefined}
-          aria-label={labels.notifications}
+          aria-label={countedLabel(labels.notifications, notifications)}
           className="relative flex size-11 items-center justify-center text-[#3a3746]"
           href="/mobile/notifications"
         >
@@ -329,7 +335,7 @@ export function MobileSideNav({
           controls={
             <>
               <Link
-                aria-label={labels.notifications}
+                aria-label={countedLabel(labels.notifications, notifications)}
                 className="relative"
                 href="/mobile/notifications"
               >

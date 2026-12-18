@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/i18n";
+import { notificationCopy } from "./terms";
 import { getDictionary } from "@/lib/i18n";
 import { bugStatusLabel, type BugStatus } from "@/components/bugs/bug-types";
 import { checkinPropertyName } from "@/lib/checkin/model";
@@ -111,7 +112,7 @@ export function getNotificationDisplay(
   buildings: NotificationBuildings = EMPTY_NOTIFICATION_BUILDINGS,
 ): NotificationDisplay {
   const dictionary = getDictionary(locale);
-  const copy = dictionary.mobile.notifications;
+  const copy = notificationCopy(dictionary, locale);
   const statusLabels = dictionary.mobile.orderStatusLabels;
 
   // N3 새 사건 — 저장 종류와 상관없이 `payload.eventKey` 로 먼저 본다.
@@ -421,7 +422,7 @@ export function getNotificationDisplay(
 }
 
 export function notificationTypeLabel(type: NotificationType, locale: Locale) {
-  const copy = getDictionary(locale).mobile.notifications;
+  const copy = notificationCopy(getDictionary(locale), locale);
   switch (type) {
     case "order_processed":
       return copy.kindOrder;

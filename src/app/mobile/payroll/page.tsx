@@ -1,9 +1,9 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { redirect } from "next/navigation";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 import { MobilePayroll } from "@/components/mobile/payroll/mobile-payroll";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
-import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { payrollPrepStartYm } from "@/lib/payroll-prep";
@@ -51,12 +51,11 @@ export default async function MobilePayrollPage({ searchParams }: { searchParams
   if (!data.canView) redirect("/mobile");
 
   const locale = session.user.preferredLanguage;
-  const dictionary = getDictionary(locale);
   const settingsCopy = getPayrollSettingsCopy(locale);
 
   return (
     // `split` — 태블릿 가로는 본문 폭 제한을 풀고 화면이 목록 · 사람 칸으로 나눈다. 폴드는 가운데 칸(표)이 알아서 그린다.
-    <MobileShell activeItem="payroll" badges={badges} split title={dictionary.navigation.mobile.payroll}>
+    <MobileShell activeItem="payroll" badges={badges} split title={navTerms.mobile.payroll[locale]}>
       <MobilePayroll
         copy={getPayrollPrepCopy(locale)}
         bankCopy={getPayrollBankCopy(locale)}

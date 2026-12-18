@@ -44,10 +44,11 @@ import { sessionHasFeature, type FeatureKey } from "@/config/features";
 import type { Role } from "@/config/roles";
 import {
   getLocalizedText,
-  localizedNavigationLabels,
   type Locale,
   type LocalizedText,
 } from "@/lib/i18n";
+
+import { compactTabTerms, navTerms as localizedNavigationLabels } from "@/lib/navigation-terms";
 
 export type NavigationIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -280,7 +281,7 @@ const mobileNavPayroll = {
 
 // 게스트 피드백 — 수동 컴플레인 + 외부 리뷰. 메뉴 합치기 2/4(0-H)부터 따로 된 메뉴 줄이 아니라 「손님 메시지」 줄의 탭이다.
 // 손님 메시지를 못 보는 사람에게는 그 줄이 이 모양(이름 · 아이콘 · 주소)으로 보인다(`presentMobileNavItem`). 문서 25.
-const mobileNavComplaints = {
+export const mobileNavComplaints = {
   id: "complaints",
   label: localizedNavigationLabels.mobile.complaints,
   shortLabel: localizedNavigationLabels.mobile.complaintsShort,
@@ -964,7 +965,7 @@ export function getNavigationLabel(item: NavigationItem, locale: Locale) {
  * 좁다는 이유로 다른 자리의 이름까지 줄이면 안 된다.
  */
 export function getNavigationTabLabel(item: NavigationItem, locale: Locale) {
-  const short = item.shortLabel ? getLocalizedText(item.shortLabel, locale) : "";
+  const short = (item.shortLabel ?? compactTabTerms[item.id])?.[locale];
   return short || getNavigationLabel(item, locale);
 }
 
@@ -1108,4 +1109,23 @@ export function adminSectionMenuIdForPath(pathname: string): AdminSectionId | nu
     if (tabs.some((tab) => pathMatches(pathname, tab.href))) return menuId;
   }
   return null;
+}
+
+// 목록 첫 화면의 제목만 통일한다. 상세 경로와 월별 캘린더의 날짜 제목은 화면이 결정한다.
+const pageTitles = new Map<string, LocalizedText>();
+for (const item of [...adminNavigation, ...mobileSidebarNavigation, ...mobileOpsAdminNavigation,
+  mobileNavComplaints, mobileNavBugs, mobileNavActivityLog]) {
+  if (item.href !== "/admin/calendar" && item.href !== "/admin" && item.href !== "/mobile") {
+    pageTitles.set(item.href, item.label);
+  }
+}
+pageTitles.set("/admin/complaints", localizedNavigationLabels.admin.complaints);
+pageTitles.set("/admin/ai-replies", localizedNavigationLabels.admin.aiRepliesTab);
+
+pageTitles.set("/admin/settings/integrations", localizedNavigationLabels.mobile.integrations);
+pageTitles.set("/admin/settings/notifications", localizedNavigationLabels.mobile.notificationSettings);
+pageTitles.set("/admin/settings/properties/room-links", localizedNavigationLabels.admin.opsRoomLinks);
+
+export function navigationPageTitle(pathname: string, locale: Locale) {
+  return pageTitles.get(pathname)?.[locale];
 }

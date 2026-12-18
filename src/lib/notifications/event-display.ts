@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/i18n";
+import { notificationCopy } from "./terms";
 import { getDictionary } from "@/lib/i18n";
 import type { BuildingNames } from "@/lib/buildings/catalog-model";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
@@ -121,7 +122,7 @@ export function eventNotificationText(
 ): EventNotificationText | null {
   if (!isN3NotificationPayload(payload)) return null;
   const dictionary = getDictionary(locale);
-  const c = dictionary.mobile.notifications.events;
+  const c = notificationCopy(dictionary, locale).events;
   const b4 = dictionary.notificationBundle4b.display;
   const quote = (title: string) => fill(dictionary.mobile.notifications.w.quoted, { title });
   const range = (start: string, end: string) =>

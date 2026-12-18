@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 ﻿import { redirect } from "next/navigation";
 import type { CalendarReservationItem } from "@/components/calendar/mobile-calendar-view";
 import { MobileCalendarLiveView } from "@/components/calendar/mobile-calendar-live-view";
@@ -498,12 +499,12 @@ export default async function MobileCalendarPage({ searchParams }: MobileCalenda
       activeItem="calendar"
       appearance="cleaning"
       badges={navBadges}
-      title={dictionary.navigation.mobile.calendar}
+      title={navTerms.mobile.calendar[session.user.preferredLanguage]}
       wide
     >
       <MobileCalendarLiveView
         copy={{
-          calendar: dictionary.navigation.mobile.calendar,
+          calendar: navTerms.mobile.calendar[session.user.preferredLanguage],
           calendarBuildingChange: dictionary.mobile.calendarBuildingChange,
           calendarBuildingHotelLabel: dictionary.mobile.calendarBuildingHotelLabel,
           calendarBuildingHouseLabel: dictionary.mobile.calendarBuildingHouseLabel,

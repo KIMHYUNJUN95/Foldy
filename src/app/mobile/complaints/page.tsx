@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import { resolveDateRangeParams } from "@/lib/iso-date-param";
 import { redirect } from "next/navigation";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -16,7 +17,6 @@ import { ReviewRoomsBoard } from "@/components/complaints/review-rooms-board";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import { getDictionary } from "@/lib/i18n";
 import { getReviewSyncStatus } from "@/lib/beds24/reviews-sync-manual";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { listComplaints, canWriteComplaint } from "@/lib/complaints";
@@ -117,7 +117,6 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
 
   const view = params.view === "manual" || params.view === "rooms" ? params.view : "reviews";
   const locale = session.user.preferredLanguage;
-  const dict = getDictionary(locale);
   const buildingNames = await getSessionBuildingNames(session, locale);
   // 기본 기간 — 최근 90일(오늘 포함, 도쿄 날짜). 리뷰 · 건물 · 객실별 · PC 콘솔 공통.
   const fallback = defaultReviewRange();
@@ -142,7 +141,7 @@ export default async function MobileComplaintsPage({ searchParams }: PageProps) 
 
   // 「손님 메시지」 메뉴의 탭 줄(0-H 2/4) — 손님 메시지를 못 보면 탭 줄 없이 이 화면 이름 그대로.
   const section = resolveMobileSection("messages", session, locale);
-  const title = section.title ?? dict.complaints.pageTitle;
+  const title = navTerms.mobile.complaints[locale];
   const head = (openCount: number, baseParams: Record<string, string>, withRange: boolean) => (
     <FeedbackHead
       title={title}

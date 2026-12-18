@@ -1,3 +1,4 @@
+import { navTerms } from "@/lib/navigation-terms";
 import Link from "next/link";
 import { getDictionary, type Locale } from "@/lib/i18n";
 
@@ -25,10 +26,10 @@ export function MobileUsersHead({
   return (
     <>
       <header className="muw-head">
-        <h1>{dict.admin.users.title}</h1>
+        <h1>{navTerms.mobile.users[locale]}</h1>
         <p>{active === "documents" ? c.docsSub : c.mSub}</p>
       </header>
-      <nav className="muw-tabs" aria-label={dict.admin.users.title}>
+      <nav className="muw-tabs" aria-label={navTerms.mobile.users[locale]}>
         <Link href="/mobile/users" aria-current={active === "members" ? "page" : undefined} replace>
           {c.mTabMembers}
           {memberCount != null ? <i className="num">{memberCount}</i> : null}

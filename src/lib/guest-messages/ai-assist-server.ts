@@ -607,19 +607,32 @@ async function prepare(
   const thread = rawThread.map((message, i) => (message.body === null ? message : { ...message, body: maskedBodies[i] }));
   const question = pickAssistQuestion(thread);
   if (!question) return null;
-  const [building, replies, reservationNumbers, stored, knowledge] = await Promise.all([
+  const loaded = Promise.all([
     loadBuildingGuestInfo(db, organizationId, conversation.property_name),
     loadSavedReplies(db, organizationId),
     loadReservationNumbers(db, organizationId, conversation),
     draftFor ? loadStoredAccess(db, organizationId, conversation, draftFor) : Promise.resolve(null),
-    draftFor
-      ? loadDraftKnowledge(db, { organizationId, conversation, question: assistTextOf(question.body), lang: draftFor.lang, now: draftFor.now })
-      : Promise.resolve(null),
-  ]);
+  ] as const);
+  // 질문 숫자는 건물 비밀 값 · 예약 번호(가리기)가 필요해 그 뒤에. 지식은 검색 · 가리기를 먼저 하고 이 숫자를 기다려
+  // 질문과 가까운 것만 고른다(51a §12-5) — 숫자가 실패해도 지식은 예전처럼 전부로 이어 간다(질문 숫자 실패는 그대로 던진다).
+  const embeddingTask = loaded.then(([building, , reservationNumbers]) =>
+    hasVoyageKey() ? ensureQuestionEmbedding(db, organizationId, conversation, question, secretsOf(building), reservationNumbers) : null,
+  );
+  const knowledgeTask = draftFor
+    ? loadDraftKnowledge(db, {
+        organizationId,
+        conversation,
+        question: assistTextOf(question.body),
+        lang: draftFor.lang,
+        now: draftFor.now,
+        questionVector: embeddingTask.then(
+          (embedding) => embedding?.vector ?? null,
+          () => null,
+        ),
+      })
+    : Promise.resolve(null);
+  const [[building, replies, reservationNumbers, stored], embedding, knowledge] = await Promise.all([loaded, embeddingTask, knowledgeTask]);
   const codes = secretsOf(building);
-  const embedding = hasVoyageKey()
-    ? await ensureQuestionEmbedding(db, organizationId, conversation, question, codes, reservationNumbers)
-    : null;
   return { question, thread, building, codes, reservationNumbers, replies, embedding, stored, knowledge };
 }
 

@@ -24,19 +24,33 @@ vi.mock("@/lib/guest-messages/guest-info-server", async (load) => ({
   loadBuildingGuestInfo: async () => null,
   loadBuildingGuestInfos: async () => [{ guestInfo: { wifiName: "", wifiPassword: state.wifi }, sharedAccess: [] }],
 }));
-vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: vi.fn(async () => null) }));
+vi.mock("@/lib/ai/providers/embeddings", async (load) => ({ ...(await load<object>()), embedTexts: vi.fn(async () => null) }));
 vi.mock("@/lib/ai/providers/text-model", async (load) => ({ ...(await load<object>()), callGuestJsonModel: vi.fn() }));
 
+import { embedTexts } from "@/lib/ai/providers/embeddings";
 import { callGuestJsonModel } from "@/lib/ai/providers/text-model";
 import { buildAssistDraft } from "@/lib/guest-messages/ai-assist-server";
+import { DRAFT_KNOWLEDGE_EMBED_BUDGET_MS, loadDraftKnowledge } from "@/lib/guest-messages/ai-draft-knowledge";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const NOW = new Date("2026-12-17T03:00:00Z");
 type Fact = { id: string; body: string | null; topic_key?: string; scope?: string };
 const call = vi.mocked(callGuestJsonModel);
+const embed = vi.mocked(embedTexts);
 
-type Setup = { facts?: Fact[]; conversation?: Record<string, unknown>; row?: Record<string, unknown>; reservation?: Record<string, unknown>; question?: string; kbError?: boolean; topics?: Record<string, unknown>[]; lang?: string };
+type Setup = {
+  facts?: Fact[];
+  conversation?: Record<string, unknown>;
+  row?: Record<string, unknown>;
+  reservation?: Record<string, unknown>;
+  question?: string;
+  kbError?: boolean;
+  topics?: Record<string, unknown>[];
+  lang?: string;
+  /** knowledge_item_texts 줄 — 없으면 지식마다 숫자 없는 줄을 만든다. */
+  texts?: Record<string, unknown>[];
+};
 
 async function draft(setup: Setup = {}) {
   const fake = createFakeSupabase(
@@ -49,6 +63,8 @@ async function draft(setup: Setup = {}) {
       reservations: setup.reservation ? [{ id: "r1", organization_id: ORG, ...setup.reservation }] : [],
       guest_conversations: [{ id: "c1", organization_id: ORG, property_id: "p1", room_id: "room1", reservation_id: setup.reservation ? "r1" : null, ...setup.row }],
       guest_reply_pairs: [],
+      knowledge_item_texts:
+        setup.texts ?? (setup.facts ?? []).map((fact) => ({ organization_id: ORG, item_id: fact.id, lang: "en", body: fact.body, embedding: null, embed_model: null, content_hash: null })),
       guest_saved_reply_embeddings: [],
       guest_reply_assist_events: [],
       knowledge_topics_custom: setup.topics ?? [],
@@ -59,6 +75,7 @@ async function draft(setup: Setup = {}) {
         tables.guest_reply_assist_events.push({ organization_id: ORG, draft_id: args.p_draft_id, kind: "pending", cost_micro_usd: 9 });
         return { data: true, error: null };
       },
+      guest_reply_similar: () => ({ data: [], error: null }),
       ai_kb_search: () =>
         setup.kbError
           ? { data: null, error: { code: "XX000" } }
@@ -70,7 +87,8 @@ async function draft(setup: Setup = {}) {
   const prompt = call.mock.calls.at(-1)?.[0].user.text ?? "";
   const notes = /## Building notes\n([\s\S]*?)\n\n## Saved replies/.exec(prompt)?.[1] ?? "";
   const search = fake.rpcCalls.filter((item) => item.name === "ai_kb_search").map((item) => item.args as Record<string, unknown>);
-  return { result, prompt, notes, search };
+  const documents = embed.mock.calls.filter((args) => args[1] === "document").flatMap((args) => args[0].map((text) => text.text));
+  return { result, prompt, notes, search, documents, fake };
 }
 
 beforeEach(() => {
@@ -79,6 +97,8 @@ beforeEach(() => {
   vi.stubEnv("GUEST_AI_FAKE", "");
   state.wifi = "";
   call.mockReset();
+  embed.mockReset();
+  embed.mockResolvedValue(null);
   call.mockResolvedValue({ ok: true, parsed: { kind: "draft", text: "Hello.", checks: [], needsHuman: false, reason: "" }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 } as never);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -92,13 +112,13 @@ describe("초안에 들어가는 지식", () => {
     const { result, notes } = await draft({ facts: [{ id: "k1", body: "Two free spaces behind the building." }] });
     expect(result.ok).toBe(true);
     expect(notes).toContain("Two free spaces behind the building.");
-    expect(notes).toContain("[Parking]");
+    expect(notes).toContain("[Parking · this building]");
     expect(notes).not.toContain("no notes for this building");
   });
 
   it("주제 이름은 언어끼리 같은 글자여도 영어로 적는다", async () => {
     const { notes } = await draft({ facts: [{ id: "k1", topic_key: "custom_bbq", body: "On the roof." }], topics: [{ organization_id: ORG, key: "custom_bbq", name: { ko: "BBQ", ja: "バーベキュー", en: "BBQ" } }] });
-    expect(notes).toContain("- [BBQ] On the roof.");
+    expect(notes).toContain("- [BBQ · this building] On the roof.");
   });
 
   it("글자 한도를 넘어 빠진 지식이 있으면 개수를 서버 기록에 남긴다", async () => {
@@ -190,5 +210,296 @@ describe("분량", () => {
   it("긴 글 하나는 1,500자에서 자른다", async () => {
     const { notes } = await draft({ facts: [{ id: "k1", body: "y".repeat(4000) }] });
     expect(/y{10,}/.exec(notes)?.[0]).toHaveLength(1500);
+  });
+});
+
+// ── 질문과 가까운 지식만(51a §12-5) ──────────────────────────────────────────
+const DIM = 1024;
+/** 질문 숫자와의 cosine 이 정확히 score 인 숫자 — 축 0 이 질문, 축 n 이 지식마다 다른 방향. */
+function vectorWith(score: number, axis: number): number[] {
+  const vector = new Array<number>(DIM).fill(0);
+  vector[0] = score;
+  vector[axis] = Math.sqrt(Math.max(0, 1 - score * score));
+  return vector;
+}
+const QUESTION_VECTOR = vectorWith(1, 1);
+
+describe("질문과 가까운 지식만 고른다", () => {
+  /** 본문 첫 낱말 → 질문과의 점수. */
+  let scores: Record<string, number> = {};
+  beforeEach(() => {
+    vi.stubEnv("VOYAGE_API_KEY", "test");
+    scores = {};
+    embed.mockImplementation(async (texts, type) => {
+      if (type === "query") return texts.map(() => QUESTION_VECTOR);
+      return texts.map((text) => {
+        const key = Object.keys(scores).find((word) => text.text.includes(word));
+        return key ? vectorWith(scores[key], 2 + Object.keys(scores).indexOf(key)) : vectorWith(0, 900);
+      });
+    });
+  });
+  const fact = (word: string, score: number, extra: Partial<Fact> = {}): Fact => {
+    scores[word] = score;
+    return { id: `k-${word}`, topic_key: `custom_${word}`, body: `${word} fact body.`, ...extra };
+  };
+  const QUESTION = "Quick question, thanks";
+
+  it("가장 가까운 것과 차이가 크거나 바닥 점수보다 낮은 지식은 넣지 않는다", async () => {
+    const facts = [fact("alpha", 0.6), fact("bravo", 0.55), fact("charlie", 0.42), fact("delta", 0.15)];
+    const { notes } = await draft({ facts, question: QUESTION });
+    expect(notes).toContain("alpha fact body.");
+    expect(notes).toContain("bravo fact body.");
+    expect(notes).not.toContain("charlie");
+    expect(notes).not.toContain("delta");
+  });
+
+  it("점수가 높은 순서로 많아도 5개까지만", async () => {
+    const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"];
+    const facts = words.map((word, index) => fact(word, 0.7 - index * 0.01));
+    const { notes } = await draft({ facts, question: QUESTION });
+    for (const word of words.slice(0, 5)) expect(notes).toContain(`${word} fact body.`);
+    for (const word of words.slice(5)) expect(notes).not.toContain(word);
+    expect(notes.indexOf("alpha")).toBeLessThan(notes.indexOf("echo"));
+  });
+
+  it("질문에 이름이 나온 주제는 점수가 낮아도 늘 넣는다", async () => {
+    const facts = [fact("alpha", 0.7), fact("parkingword", 0.05, { topic_key: "parking", id: "k-parking" })];
+    const { notes } = await draft({ facts, question: "Is parking free?" });
+    expect(notes).toContain("parkingword fact body.");
+    expect(notes).toContain("alpha fact body.");
+    expect(notes.indexOf("parkingword")).toBeLessThan(notes.indexOf("alpha"));
+  });
+
+  it("이름이 나온 주제가 가장 가까우면 그보다 한참 먼 지식은 붙이지 않는다", async () => {
+    const facts = [fact("parkingword", 0.6, { topic_key: "parking", id: "k-parking" }), fact("alpha", 0.45), fact("bravo", 0.55)];
+    const { notes } = await draft({ facts, question: "Is parking free?" });
+    expect(notes).toContain("parkingword fact body.");
+    expect(notes).toContain("bravo fact body.");
+    expect(notes).not.toContain("alpha");
+  });
+
+  it("맞는 지식이 하나도 없으면 지식 칸을 넣지 않는다", async () => {
+    const { notes } = await draft({ facts: [fact("alpha", 0.12), fact("bravo", 0.1)], question: QUESTION });
+    expect(notes).toBe("(no notes for this building)");
+  });
+
+  it("질문 숫자가 없으면(임베딩 실패) 예전처럼 전부 넣는다", async () => {
+    embed.mockResolvedValue(null);
+    const facts = [fact("alpha", 0.6), fact("delta", 0.05)];
+    const { notes, documents } = await draft({ facts, question: QUESTION });
+    expect(notes).toContain("alpha fact body.");
+    expect(notes).toContain("delta fact body.");
+    expect(documents).toEqual([]);
+  });
+
+  it("만든 숫자는 회사 · 지식 · 언어 줄에 남기고, 글이 같으면 다시 만들지 않는다", async () => {
+    const facts = [fact("alpha", 0.6), fact("bravo", 0.58)];
+    const first = await draft({ facts, question: QUESTION });
+    expect(first.documents).toHaveLength(2);
+    const saved = first.fake.tables.knowledge_item_texts as Array<Record<string, unknown>>;
+    expect(saved.every((row) => row.embed_model === "voyage-4" && typeof row.content_hash === "string" && typeof row.embedding === "string")).toBe(true);
+    const updates = first.fake.writes.filter((write) => write.table === "knowledge_item_texts");
+    expect(updates.every((write) => write.op === "update")).toBe(true);
+
+    embed.mockClear();
+    const second = await draft({ facts, question: QUESTION, texts: saved });
+    expect(second.documents).toEqual([]);
+    expect(second.notes).toContain("bravo fact body.");
+
+    // 글이 바뀌면(해시 다름) 그 지식만 다시 만든다.
+    embed.mockClear();
+    const changed = saved.map((row) => (row.item_id === "k-bravo" ? { ...row, content_hash: "old" } : row));
+    const third = await draft({ facts, question: QUESTION, texts: changed });
+    expect(third.documents).toHaveLength(1);
+    expect(third.documents[0]).toContain("bravo");
+  });
+
+  it("다른 모델로 만든 숫자는 다시 만든다", async () => {
+    const facts = [fact("alpha", 0.6)];
+    const first = await draft({ facts, question: QUESTION });
+    embed.mockClear();
+    const texts = (first.fake.tables.knowledge_item_texts as Array<Record<string, unknown>>).map((row) => ({ ...row, embed_model: "voyage-3" }));
+    expect((await draft({ facts, question: QUESTION, texts })).documents).toHaveLength(1);
+  });
+
+  it("해외 처리 동의를 거둔 회사는 지식 글을 보내지 않고 예전처럼 전부 넣는다", async () => {
+    // 동의를 거두면 초안 자체가 멈추지만(51a §12-4), 지식 고르기도 혼자서 보내지 않아야 한다 — 함수를 바로 부른다.
+    const facts = [fact("alpha", 0.6), fact("delta", 0.05)];
+    const fake = createFakeSupabase(
+      {
+        ai_consents: [{ id: "c1", organization_id: ORG, kind: "overseas_processing", text_version: "1", signed_at: "2026-12-01T00:00:00Z", signed_by: "u1", revoked_at: "2026-12-15T00:00:00Z", revoked_by: "u1" }],
+        properties: [{ id: "p1", organization_id: ORG, building_id: "b1" }],
+        reservations: [],
+        guest_conversations: [{ id: "c1", organization_id: ORG, property_id: "p1", room_id: null, reservation_id: null }],
+        knowledge_topics_custom: [],
+        knowledge_item_texts: facts.map((item) => ({ organization_id: ORG, item_id: item.id, lang: "en", body: item.body, embedding: null, embed_model: null, content_hash: null })),
+      },
+      {
+        ai_kb_search: () => ({ data: facts.map((item) => ({ item_id: item.id, scope: "building", topic_key: item.topic_key, audience: "booked", lang: "en", body: item.body })), error: null }),
+      },
+    );
+    const conversation = { id: "c1", organization_id: ORG, reservation_id: null, property_name: null };
+    const knowledge = await loadDraftKnowledge(fake.client as never, {
+      organizationId: ORG,
+      conversation: conversation as never,
+      question: QUESTION,
+      lang: "en",
+      now: NOW,
+      questionVector: Promise.resolve(QUESTION_VECTOR),
+    });
+    expect(embed).not.toHaveBeenCalled();
+    expect(fake.writes.filter((write) => write.table === "knowledge_item_texts")).toEqual([]);
+    expect(knowledge?.text).toContain("alpha fact body.");
+    expect(knowledge?.text).toContain("delta fact body.");
+  });
+
+  it("숫자로 바꾸러 보내는 글에도 출입 번호 · 와이파이 값이 없다", async () => {
+    state.wifi = "sunny-day-77";
+    const facts = [fact("alpha", 0.6, { body: "alpha The door code is 7390." }), fact("bravo", 0.58, { body: "bravo Password sunny-day-77" })];
+    const { documents } = await draft({ facts, question: QUESTION });
+    expect(documents).toHaveLength(2);
+    for (const secret of ["7390", "sunny-day-77"]) expect(documents.join("\n")).not.toContain(secret);
+  });
+
+  it("숫자를 남길 줄이 없어도(저장 안 됨) 초안은 고른 지식으로 나온다", async () => {
+    const facts = [fact("alpha", 0.6), fact("delta", 0.05)];
+    const { result, notes } = await draft({ facts, question: QUESTION, texts: [] });
+    expect(result.ok).toBe(true);
+    expect(notes).toContain("alpha fact body.");
+    expect(notes).not.toContain("delta");
+  });
+
+  it("질문에 이름이 나온 주제가 둘이면 둘 다 넣는다(두 가지를 묻는 질문)", async () => {
+    const facts = [
+      fact("alpha", 0.7),
+      fact("parkingword", 0.3, { topic_key: "parking", id: "k-parking" }),
+      fact("laundryword", 0.1, { topic_key: "custom_laundry", id: "k-laundry" }),
+    ];
+    const topics = [{ organization_id: ORG, key: "custom_laundry", name: { ko: "세탁", ja: "洗濯", en: "Laundry" } }];
+    const { notes } = await draft({ facts, topics, question: "Is parking free and is there laundry?" });
+    expect(notes).toContain("parkingword fact body.");
+    expect(notes).toContain("laundryword fact body.");
+    expect(notes).toContain("alpha fact body.");
+  });
+
+  it("회사 전체 지식을 넣으면 그와 가까운 이 건물 · 방 지식도 넣는다(좁은 범위가 덮어쓰게)", async () => {
+    const facts = [
+      fact("rulesword", 0.6, { scope: "org" }),
+      fact("smokeword", 0.47, { scope: "building" }),
+      fact("roomword", 0.46, { scope: "room" }),
+      fact("farword", 0.4, { scope: "building" }),
+      fact("orgfar", 0.47, { scope: "org" }),
+    ];
+    const { notes } = await draft({ facts, question: QUESTION });
+    expect(notes).toContain("rulesword fact body.");
+    expect(notes).toContain("smokeword fact body.");
+    expect(notes).toContain("roomword fact body.");
+    expect(notes).not.toContain("farword");
+    expect(notes).not.toContain("orgfar");
+  });
+
+  it("좁은 범위 지식은 5개 안에서 가장 먼 회사 전체 지식 자리를 대신한다", async () => {
+    const words = ["alpha", "bravo", "charlie", "delta", "echo"];
+    const facts = [...words.map((word, index) => fact(word, 0.7 - index * 0.01, { scope: "org" })), fact("smokeword", 0.56, { scope: "building" })];
+    const { notes } = await draft({ facts, question: QUESTION });
+    for (const word of words.slice(0, 4)) expect(notes).toContain(`${word} fact body.`);
+    expect(notes).toContain("smokeword fact body.");
+    expect(notes).not.toContain("echo");
+  });
+
+  it("지식 숫자 만들기가 멈추면 짧은 시간 안에 예전처럼 전부 넣는다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      embed.mockImplementation(async (texts, type) => (type === "query" ? texts.map(() => QUESTION_VECTOR) : new Promise<never>(() => {})));
+      const facts = [fact("alpha", 0.6), fact("delta", 0.05)];
+      let done = false;
+      const pending = draft({ facts, question: QUESTION }).then((value) => {
+        done = true;
+        return value;
+      });
+      await vi.advanceTimersByTimeAsync(DRAFT_KNOWLEDGE_EMBED_BUDGET_MS - 500);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(DRAFT_KNOWLEDGE_EMBED_BUDGET_MS).toBeLessThanOrEqual(5_000);
+      const { notes } = await pending;
+      expect(notes).toContain("alpha fact body.");
+      expect(notes).toContain("delta fact body.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("처음 쓸 때 숫자 저장은 한 번에 10줄까지만 보낸다", async () => {
+    const words = Array.from({ length: 25 }, (_, index) => `word${String.fromCharCode(97 + index)}x`);
+    const facts = words.map((word) => fact(word, 0.5));
+    const fake = createFakeSupabase(
+      {
+        ai_consents: [],
+        properties: [{ id: "p1", organization_id: ORG, building_id: "b1" }],
+        reservations: [],
+        guest_conversations: [{ id: "c1", organization_id: ORG, property_id: "p1", room_id: null, reservation_id: null }],
+        knowledge_topics_custom: [],
+        knowledge_item_texts: facts.map((item) => ({ organization_id: ORG, item_id: item.id, lang: "en", body: item.body, embedding: null, embed_model: null, content_hash: null })),
+      },
+      {
+        ai_kb_search: () => ({ data: facts.map((item) => ({ item_id: item.id, scope: "building", topic_key: item.topic_key, audience: "booked", lang: "en", body: item.body })), error: null }),
+      },
+    );
+    let inFlight = 0;
+    let most = 0;
+    // 저장 줄마다 2ms 걸리게 해서 동시에 몇 줄이 나가는지 센다.
+    type Chain = { eq: (column: string, value: unknown) => Chain; then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => unknown };
+    const client = fake.client as unknown as { from: (table: string) => { update: (value: unknown) => Chain } };
+    const from = client.from.bind(client);
+    const wrap = (inner: Chain): Chain => ({
+      eq: (column, value) => wrap(inner.eq(column, value)),
+      then: (resolve, reject) => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        return new Promise((done) => setTimeout(done, 2))
+          .then(() => {
+            inFlight -= 1;
+            return new Promise((settle, fail) => inner.then(settle, fail));
+          })
+          .then(resolve, reject);
+      },
+    });
+    client.from = (table) => {
+      const builder = from(table);
+      if (table !== "knowledge_item_texts") return builder;
+      const update = builder.update.bind(builder);
+      builder.update = (value) => wrap(update(value));
+      return builder;
+    };
+    const knowledge = await loadDraftKnowledge(fake.client as never, {
+      organizationId: ORG,
+      conversation: { id: "c1", organization_id: ORG, reservation_id: null, property_name: null } as never,
+      question: QUESTION,
+      lang: "en",
+      now: NOW,
+      questionVector: QUESTION_VECTOR,
+    });
+    expect(knowledge).not.toBeNull();
+    const saved = (fake.tables.knowledge_item_texts as Array<Record<string, unknown>>).filter((row) => typeof row.embedding === "string");
+    expect(saved).toHaveLength(25);
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("범위 표시", () => {
+  it("방 · 건물 지식에 표시를 붙이고, 더 좁은 범위가 이긴다고 알린다", async () => {
+    const { notes, prompt } = await draft({
+      facts: [
+        { id: "k1", topic_key: "smoking", scope: "building", body: "Smoking on the terrace is OK." },
+        { id: "k2", topic_key: "custom_rules", scope: "org", body: "No smoking anywhere." },
+        { id: "k3", topic_key: "wifi", scope: "room", body: "Router is by the TV." },
+      ],
+    });
+    expect(notes).toContain("- [Smoking · this building] Smoking on the terrace is OK.");
+    expect(notes).toContain("- [custom_rules] No smoking anywhere.");
+    expect(notes).toContain("- [Wi-Fi · this room] Router is by the TV.");
+    expect(prompt).toMatch(/this room or this building .*over(rides)? .*company-wide/i);
+    expect(prompt).toMatch(/only .*relevant to the guest/i);
   });
 });

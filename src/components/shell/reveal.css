@@ -1,0 +1,51 @@
+/* 본문과 어두운 막은 같은 원점에서 함께 이동한다. 안쪽 PTR · 뒤로가기 변환은 그대로 둔다. */
+[data-reveal] {
+  --menu-width: min(79%, 306px);
+  --menu-progress: 0;
+  --menu-time: 280ms;
+  --menu-ease: cubic-bezier(.22, .8, .26, 1);
+  --menu-scale: .07;
+  --menu-shade: .3;
+}
+[data-reveal="open"] { --menu-progress: 1; --menu-time: 340ms; }
+[data-reveal][data-dragging-menu] { --menu-time: 0ms; }
+.reveal-menu {
+  z-index: 2;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--menu-width);
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-top: max(6px, env(safe-area-inset-top));
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+  visibility: hidden;
+  transform: translateX(calc(-14px + 14px * var(--menu-progress)));
+  transition: transform var(--menu-time) var(--menu-ease), visibility 0s var(--menu-time);
+}
+:is([data-reveal="open"], [data-dragging-menu]) > .reveal-menu {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.reveal-page, .reveal-shade {
+  transform-origin: left center;
+  transform: translateX(calc(var(--menu-width) * var(--menu-progress))) scale(calc(1 - var(--menu-scale) * var(--menu-progress)));
+  border-radius: calc(28px * var(--menu-progress));
+  transition: transform var(--menu-time) var(--menu-ease), border-radius var(--menu-time),
+    opacity var(--menu-time) var(--menu-ease), box-shadow var(--menu-time);
+}
+.reveal-page { position: relative; z-index: 2; overflow: hidden; }
+:is([data-reveal="open"], [data-dragging-menu]) > .reveal-page { box-shadow: -6px 6px 32px #26204226; }
+.reveal-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: #19172c;
+  opacity: calc(var(--menu-shade) * var(--menu-progress));
+}
+[data-reveal="open"] > .reveal-shade { pointer-events: auto; }
+@media (min-width: 600px) {
+  [data-reveal] { --menu-width: 306px; --menu-scale: .04; --menu-shade: .23; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal], [data-reveal="open"] { --menu-time: 0ms; }
+}

@@ -1,8 +1,12 @@
 # Mobile Navigation
 
+## 2026-12-18 · 왼쪽 메뉴 2A
+
+[2A 메뉴 구성과 기기별 동작](sidebar-2a.md)이 기존 전체 화면 서랍과 자주 쓰는 메뉴 구역 설명을 대체한다. 폰과 폴드는 본문이 오른쪽으로 밀리며 어두워지고, 태블릿은 글자를 숨기고 아이콘만 남도록 접는다. 메뉴 버튼에서만 밀어 열어 기존 본문 뒤로가기와 구분한다. 로그 권한과 하단 탭 편집은 유지한다. 접힌 묶음과 태블릿 묶음 아이콘에는 볼 수 있는 하위 메뉴의 건수가 있을 때만 점이 붙는다.
+
 ## 홈 진입과 앱 복귀 (2026-12-17)
 
-- 홈은 세션과 소속 회사를 확인한 뒤 알림 배지와 본문 조회 6건을 함께 시작한다. 배지가 준비되면 상단과 하단 메뉴를 먼저 보여 주고 본문은 준비되는 대로 표시한다. 다른 요청이나 회사와 결과를 공유하지 않는다.
+- 홈은 세션과 소속 회사를 확인한 뒤 업무별 메뉴 건수와 알림 배지, 본문 조회 6건을 함께 시작한다. 배지가 준비되면 상단과 하단 메뉴를 먼저 보여 주고 본문은 준비되는 대로 표시한다. 다른 요청이나 회사와 결과를 공유하지 않는다.
 - 5분 이상 앱을 가렸다가 같은 화면에 돌아오면 배포 확인과 실시간 구독의 기본 화면 갱신 중 먼저 실행한 쪽이 한 번 읽는다. 새 배포가 있으면 기존 입력 보호 규칙을 따른다. 새 변경 신호, 재연결, 직접 데이터를 읽는 콜백은 별도로 처리한다.
 
 
@@ -155,12 +159,12 @@ Shared mobile overlays and controls, including image-lightbox close actions, dat
 ## 2026-12-07 메뉴 서랍 — 「다른 회사로 이동」 (PMS 0-B UI)
 
 - 보이는 조건: 서버가 세션에 실어 준 `session.switchableOrganizations`(active 소속 · active 회사만, `listSwitchableOrganizations`)가 **2곳 이상**일 때만. 1곳이면 서랍은 예전 그대로(줄 없음). 클라이언트가 직접 조회하지 않는다.
-- 자리: 서랍 맨 위 「나」 줄(`mm__me`) 바로 아래 한 줄 `.osw-mrow`(44px · `#f7f7f9` · 아이콘 · 「다른 회사로 이동」 · 「N곳 더」 · 〉). `src/components/shell/mobile-menu-panel.tsx`.
+- 자리: 하단 프로필을 누르면 계정 설정 아래에 다른 회사로 이동이 나온다.
 - 누르면 **서랍을 먼저 닫고** 공용 `BottomSheet` 「회사 고르기」를 연다(서랍 Esc · 끌어 닫기와 시트가 겹치지 않게). X 단추 없음 · 끌어 닫기 · 스크림 · Esc, `tablet:` 에서는 규칙대로 가운데 카드.
 - 시트 줄 = PC 와 같은 `OrgSwitchList`(`src/components/shell/org-switch-list.tsx`): 회사 첫 글자 로고(id 로 정한 짙은 색) · 회사 이름 · 그 회사에서의 내 역할. 지금 회사 = 옅은 보라 `#f1ecfd` + 체크 + `aria-current`(왼쪽 막대 없음).
 - 고르기: 지금 회사 → 닫기만. 다른 회사 → 그 줄에 진행 표시(`role=status`) · 나머지 줄 흐리게 · 두 번 누르기 막음 · 시트 닫기 막음(`dismissDisabled`) → 서버가 받아 주면 성공 햅틱 → 화면 흰색 120ms → `finishOrgSwitch`(회사별 저장값 · 화면 저장본 지우고 전체 새로 불러오기). 실패 → 줄 되살리고 빨간(`#c4364b`) `role=alert` 한 줄.
 - 누름 반응은 globals.css 공용 규칙(`[data-sheet]`) 그대로. 줄임 동작 설정이면 투명도만.
-- 태블릿(`tablet:` 248px 사이드바 펼침)에서는 사이드바 아래 내 정보 줄 바로 위에 같은 줄이 선다(`mobile-side-nav.tsx`). 레일로 접었을 때는 햄버거 → 서랍 줄. 시트는 셸(`mobile-shell.tsx`)이 **하나만** 그리고 두 줄이 같이 연다(`org-switch-sheet.tsx` — `OrgSwitchRow` · `OrgSwitchSheet`).
+- 태블릿도 같은 프로필 메뉴와 회사 전환 시트를 쓴다. 접힌 레일에서는 펼치기 버튼으로 연다.
 - 줄 이름표는 1.35배 글자 · ja 좁은 폰에서 말줄임 없이 줄바꿈(줄 높이가 늘어남, ko 는 `keep-all` 로 어절 사이에서만), 「N곳 더」 · 〉는 줄지 않는다. 태블릿 사이드바 줄(`OrgSwitchRow compact`)은 「N곳 더」를 빼고 〉만 둔다 — 248px 에서 세 언어 모두 한 줄, 서랍 · 폰 줄은 그대로.
 - 이동 직전 흰 덮개는 `data-native-back-overlay`(스와이프 뒤로가기가 시작하지 않음) · 줄임 동작 설정이면 바로 흰색. 뒤로 가기로 bfcache 에서 되살아나면 새로 불러온다(`pageshow` persisted).
 - 서버가 `forbidden` · `invalid`(회사 정지 · 소속 빠짐 — 목록이 낡음)면 `router.refresh()` 로 목록을 다시 받고 「이 회사로 이동할 수 없어요. 목록을 새로 불러왔어요.」(`orgSwitch.unavailable`), 그 밖 오류는 「다시 눌러 주세요」. 실패 뒤 초점은 누른 줄로 돌아온다.
@@ -821,11 +825,7 @@ Current rules:
     경로면 주소로 메뉴를 찾고, `/new` · `/compose` · `/edit` 은 탭바를 숨긴다.
   - 자리 셸은 스와이프 뒤로가기 · 밑그림 · 스크롤 위치 저장을 하지 않는다(진짜 화면이 한다).
 - **Scroll restoration (2026-06-22)**: the shell scrolls an inner div (not the window), so Next's built-in restoration can't help. `MobileShell` saves the scroll container's `scrollTop` per pathname (module-scoped `SCROLL_POSITIONS`, survives the per-route remount) and restores it on mount — back-nav lands where you left off in long lists. **2026-10-21:** 복원은 뒤로 · 스와이프 · 탭 전환 · 같은 화면일 때만 — **앞으로 새로 연 화면은 맨 위에서** 시작한다(네이티브). 예전에는 링크로 다시 들어와도 지난번 위치로 내려가 있었다.
-- **메뉴 끌어 닫기 (2026-10-21 네이티브 점검)**: 열린 왼쪽 메뉴(서랍)를 왼쪽으로 밀면 손가락을 따라 밀리고(폴드 · 태블릿은 뒤 어둠도 같이
-  걷힘), 메뉴 폭의 30% 넘게 밀었거나 왼쪽으로 빠르게 튕기면 닫힌다(가벼운 햅틱) — 아니면 제자리로. `useDrawerDragClose`
-  (`src/components/shell/use-drawer-drag-close.ts`). 세로 · 오른쪽 손짓은 메뉴 목록 스크롤 몫, 메뉴 검색칸에서 시작한 손짓은 받지 않는다.
-  끄는 동안 `html[data-gesture]`(누름 반응 끔). 서랍의 `transform` · `transition` 은 React 가 쥔 값이라 끄는 동안만 덮고, 닫을 땐 전환을
-  되돌린 뒤 `closeSidebar` 로 React 가 -100% 를 쓴다(남은 거리를 원래 360ms 곡선으로). 로컬 빌드로 폰(390) · 폴드(700) 폭 확인.
+- **메뉴 끌어 열고 닫기 (2026-12-18)**: 폰과 폴드에서 메뉴 버튼을 오른쪽으로 밀거나 열린 메뉴와 어두워진 본문을 왼쪽으로 민다. 메뉴 폭 30% 이상 또는 빠른 튕김으로 전환한다. 세로 이동과 입력칸은 제외한다. `useDrawerDragClose`가 `--menu-progress`로 이동, 축소, 어둡기를 함께 조절한다. 열기 340ms, 닫기 280ms. 취소하면 기존 상태로 돌아간다.
 - **오프라인 표시 (2026-10-22 출시 점검 D2)**: 연결이 끊기면 셸 위쪽(폰: 위 줄 바로 아래 72px · 폴드/태블릿: 본문 위)에 작은 알약
   「오프라인 — 불러온 내용만 보여요」(`OfflinePill`, `common.offlineBanner` ko/ja/en)이 내려오고 돌아오면 걷힌다. 지금 화면은 그대로 둔다.
   앱에서는 OS 연결 상태(`@capacitor/network`, 2026-10-22)로 판정한다 — iOS WebView 의 `navigator.onLine` 은 늦거나 틀릴 때가 있다.
@@ -1055,20 +1055,10 @@ Current rules:
 - **Launch splash (2026-06-23, tuned 2026-07-17)**: `SplashScreen` (`src/components/pwa/splash-screen.tsx`, mounted in `layout.tsx`) shows the app icon centered on the white canvas (`#ffffff` — 2026-06-23 당시 ivory, 화이트 리디자인 뒤 흰색) — with the **"Foldy" wordmark** (shared `.wordmark` serif-italic) near the bottom center above the safe-area inset — only **briefly** on a real launch / refresh / standalone cold-start. The current timing is **~160ms hold + ~180ms fade** (previously ~850ms + ~420ms, which made cold launch feel sluggish on iPhone home-screen installs). It is server-rendered so it is visible at first paint with no blank flash, and it is now **non-interactive** (`pointer-events: none`) so it never blocks early touches while fading. `splash-pop` keyframe (icon scale-in) lives in `globals.css` and is neutralized under `prefers-reduced-motion`.
   - **Stuck-splash guard (2026-10-09)**: the splash only closes once React hydrates. Right after a deploy the service worker may serve the cached (stale) document whose `/_next/static` chunks no longer exist → no hydration → Safari stayed on the icon screen until a manual refresh. Two layers now: (1) `STALE_CHUNK_RECOVERY_SCRIPT` (`src/lib/stale-chunk-recovery.ts`, inline in `<head>`) catches a failed Next chunk load and reopens the page once with `?__fresh=` (misses the SW cache → fresh document), then strips the param before the app reads the URL; 10-second loop guard. (2) CSS `splash-failsafe` in `globals.css` hides `[data-splash]` after 2.5s even without JS.
 - **Home cold-start query trimming (2026-07-17)**: `/mobile` no longer does an extra `getOnboardingState()` round-trip after middleware has already gated unauthenticated users; the page now relies on `getCurrentAppSession()` only and sends missing/incomplete sessions straight to `/onboarding`. The home also fetches only the **latest important announcement** instead of the full published-announcement list with author/comment metadata, and its initial shell badges are trimmed to the **notification count only** so the installed PWA's first home render does not wait on the full advisory badge fan-out.
-- **Side menu**: tapping the menu button opens a left slide-in **full-screen navigation sheet** (`w-full`) rather than a partial-width drawer. The old 78% drawer + exposed dimmed right-side sliver repeatedly made iOS standalone/PWA status-bar and top-edge transitions look broken; the full-screen sheet makes the menu read as the current screen, closer to native app navigation patterns such as ChatGPT's mobile sidebar. Opening/closing uses a 360ms transform transition. Layout top→bottom:
-  - **Status-bar blend:** the full-screen sheet's top background starts from `var(--background)`, the same white used by `viewport.themeColor` / the root canvas (2026-06 당시 ivory 였고, 화이트 리디자인 뒤 시트 바탕은 `var(--background)` 한 색 — `mobile-shell.tsx:830`; 예전의 따뜻한 사이드바 그라데이션은 없다), which originally transitioned to a warmer sidebar gradient after `calc(env(safe-area-inset-top) + 64px)`. This avoids a fixed-height guess and keeps Dynamic Island / notched iPhones reading as one continuous menu surface.
-  - **Safari seam fixes (2026-06-23):** the sidebar no longer draws a bright `border-r` divider on its right edge, and the now-invisible old scrim layer was removed entirely. A full-width panel does not need a dimmed exposed region; removing the dead layer avoids extra iOS compositing/sampling work that could reintroduce status-bar or top/bottom seam flashes.
-  - **Shared chrome while open/closing:** when the side menu opens, the shared top bar and bottom tab bar temporarily slide/fade out. They stay locked hidden until the close transition finishes, so the header/tab bar cannot reappear underneath the sliding panel for a few frames.
-  - **내용 — 화이트 리디자인(2026-10-15, 시안 Menu-Phone)**: 서랍 안은 `MobileMenuPanel`(`src/components/shell/mobile-menu-panel.tsx` + `mobile-menu.css`)이 그린다. 서랍 자체(`<aside>` · 열고 닫는 움직임 · Esc · `data-native-back-overlay` · 폴드 360px)는 `MobileShell` 그대로. 위→아래:
-    - **닫기** — 오른쪽 위 44px `X`(시안에는 없지만 iOS 에서는 서랍을 닫을 다른 길이 없어 남겼다). 「Foldy」 워드마크 줄은 뺐다.
-    - **내 정보 줄** → `/account?mode=mobile`: 48px 이니셜 동그라미(#ede7fc / #5a30cf) · 이름 17px 굵게 · `조직 이름 · 역할` 13px 회색 · 옅은 `ChevronRight`. 상자 · 테두리 없음.
-    - **기능 검색** — 46px 옅은 회색(#f4f4f7) 칸, 16px 글자(iOS 확대 방지). 화면 안에서만 거른다: 보이는 메뉴(일반 + 운영 관리자) 중 ko · ja · en 이름이나 짧은 이름에 검색어가 들어간 것만 한 줄 목록으로. 검색 중엔 자주 쓰는 기능 · 묶음 제목을 숨기고, 없으면 `common.menuSearchEmpty`. 서랍이 닫히면 검색어를 비운다.
-    - **자주 쓰는 기능**(`common.menuFrequent`) = **내 하단 탭**(권한으로 거른 `bottomItems`) 4칸 — 56px 옅은 보라(#f4f1fd) 타일 + 짧은 이름. 아래 얇은 선.
-    - **묶음 목록** — 「업무」(`common.menuGroupWork`: 홈 · 예약 캘린더 · 청소 · 요청 · 투두이스트 · 근태 — 리넨 반품은 0-H 3/4 부터 「요청」 줄 안 탭) · 「소통」(`common.menuGroupComms`: 공지 · 게시판(2026-12-07 0-H 부터 한 줄) · 제안함 · 직원 목록 — 게스트 피드백은 0-H 2/4 부터 「업무」 끝 「손님 메시지」 줄 안 탭) · 「운영 관리자」(`mobileOpsAdminNavigation` — 가동률 · 매출 · 국가별 예약(`/mobile/ops/countries`, 2026-12-17: 폰 · 폴드 한 열(폴드는 위 숫자 4개 한 줄) · 태블릿 두 열, 나라 · 건물은 하단 시트) · 자동화 · 판매 캘린더 · 룸 링크, 권한 없으면 구역째 없음). 묶음은 패널의 `COMMS_IDS` / `WORK_ORDER` 로 나누고, 거기 없는 새 메뉴는 「업무」 끝에 붙는다. 한 줄 50px · 아이콘 21px 회색 · 16px 글자 · 오른쪽 갯수(회색 숫자). **고른 줄은 옅은 보라 바탕(#f4f1fd) + 보라 글자만** — 왼쪽 막대는 없앴다.
-    - **고정 줄(2026-12-07)** — 「로그」(`activity-log`, `activity_log.view` 있는 사람만)가 아래 줄 바로 위에 따로 놓인다(위에 얇은 선, 묶음 목록에 섞지 않음 — 셸이 `pinnedNavItems` 로 넘기고 패널이 `.mm__pinned` 로 그림). 태블릿 사이드바도 같은 자리(고정 줄 위 구분선은 공용 `var(--separator)`). 자리는 사용자 확인 대기. 로그 화면의 폴드 표는 4열 · 끌기 손잡이 없음 · `data-swipe-back="off"`. docs/product/57-activity-log.md §9.
-    - **아래 줄** — 「계정 설정」(`common.accountSettings`, 톱니) · 「문의 · 버그 신고」(`mobileNavBugs`, 2026-12-07 0-H 4/4 이름 바꿈 — 한 줄에 안 맞으면 둘째 줄로 내려감(`.mm__foot` `flex-wrap`), 아이디 · 주소 그대로) 두 개, 위에 얇은 선. **로그아웃은 메뉴에서 뺐다** — 계정 화면(`/account`)에 있다(시안 그대로). 태블릿 사이드바(`MobileSideNav`)의 로그아웃은 그대로.
-    - **움직임** — 줄 · 타일 · 아래 링크를 누르면 .97 로 살짝 눌림, `prefers-reduced-motion` 이면 끈다.
-  - The side menu lists Cleaning (in addition to the bottom-bar tabs) since Cleaning is not a bottom tab.
+- **Side menu**: [2A](sidebar-2a.md). The menu sits behind the page on a white surface. The header and tabs travel with the page. The dim layer covers only the page, keeping the top safe area white. Check the top seam in iOS Safari and standalone mode on a real device.
+  - Open from the menu button. The drawer is `min(79%, 306px)` on phones and 306px on foldables. The page scales to 93% or 96% respectively. Tap the exposed page, swipe left or press Escape to close.
+  - `MobileMenuPanel` shares one accordion layout with the expanded tablet sidebar. The search button reveals a 16px input. Results include authorized destinations, short labels and section tabs across ko, ja and en.
+  - The profile button opens personal details, account settings, company switching when available and sign-out. The log requires `activity_log.view`. The bug report link stays in the footer.
 - **Bottom navigation**: a bottom-attached `bg-surface` bar (`.tabbar` in `src/app/globals.css`) with rounded top corners (`border-radius: 22px 22px 0 0`) and a soft top shadow. Layout is four tabs split 2 / 2 around a raised central FAB. Active color `var(--primary)`, inactive `var(--muted-foreground)`. The bottom bar renders the user's customized tabs via `resolveBottomNavItems(session.user.bottomNavTabs)`, split left/right around the center FAB. The center FAB is a 52px **squircle** (rounded square, `border-radius: 18px`) with a navy gradient (`linear-gradient(160deg, hsl(223 50% 42%), hsl(223 54% 22%))`) (→ 화이트 리디자인 뒤 지금은 보라 한 색 `var(--primary)` `#7a52e6`, 그라데이션 없음), raised above the bar (`margin-top: -26px`, 4px border + shadow; 지금은 흰색 `#ffffff` 테두리 + 보라 그림자 — `globals.css:606-617`) per the "Bottom Bar (Squircle Edit)" design, labelled `dictionary.common.editBottomBar` ("하단바 편집") with an **app-grid icon** (2×2 squares); tapping it opens the bottom-bar editor sheet (`createOpen` state) where the user toggles which features (max 4) appear. **편집 시트 — 화이트 리디자인(2026-10-15, 시안 TabEdit-Phone)**: 본문은 `TabEditor`(`src/components/shell/tab-editor.tsx`, 스타일 `mobile-menu.css`). 머리(끌어내림 자리) = 제목 「하단 탭 편집」(`common.tabEditTitle`) + 「최대 4개 · 끌어서 순서를 바꾸고 「−」로 빼요」(`common.tabEditSub`). 위 **지금 탭** 줄(옅은 보라 #faf8ff 판, 4칸) — 타일을 **옆으로 끌면 순서가 바뀌고**(포인터, 6px 넘게 움직이면 시작 · 칸을 넘을 때마다 햅틱; 줄에 `data-swipe-back="off"` · `touch-action: none`), 오른쪽 위 **흰 「−」 동그라미**(흰 바탕 · 옅은 테두리 · 그림자 · 진한 빼기, 손가락 자리 44px)를 누르면 타일이 줄어들며 사라진다(180ms). 마지막 하나는 「−」가 없다. 아래 **더할 수 있는 기능**(`common.tabEditAddable`) 4열 격자 — 누르면 탭 끝에 들어가며 톡 튀어나온다(되돌아온 타일도 같다). 4개가 차면 격자가 흐려지고 안내가 `common.bottomBarFull` 로 바뀐다. 맨 아래 전폭 보라 「완료」(`common.tabEditDone`) = 시트 닫기. 아이콘은 사이드 메뉴와 같은 `item.icon`(lucide), 이름은 탭과 같은 짧은 이름. 예전 2열 체크 타일(`.add-tile`)은 이 시트에서 안 쓴다. Edits (추가 · 빼기 · **순서**) persist to `profiles.bottom_nav_tabs` on close (any close path — 완료 · 끌어내림 · 바깥 탭 · Esc), same as before. `env(safe-area-inset-bottom)` padding handles the iOS home indicator.
 - **Accessibility**: the `title` prop on `MobileShell` is used as `aria-label` on `<main>`. It is not rendered visually in the header. Page content provides its own visual hierarchy.
 - **Appearance prop**: `appearance` remains accepted for compatibility but currently does not change shell visuals. Do not rely on it for page tinting.
@@ -1091,11 +1081,11 @@ Current rules:
   레일 + 폴드 배치, 아이패드 가로(1133 · 1180 · 1366)만 태블릿 배치. JS 판정(`TABLET_QUERY`)과 화면 CSS 의 `@media` 도 같은 값.
   - 폰(< 600): 지금 그대로 — 430px 한 줄 · 위 머리(햄버거 · 워드마크 · 알림 · 내 정보, 스크롤하면 숨음) · 하단 탭 바 + 가운데 편집.
   - `fold:`: 셸이 폭 전부. **하단 탭 바 · 위 머리를 숨기고 왼쪽 레일**(`MobileSideNav`, 78px): 햄버거(전체 메뉴 서랍 —
-    넓은 화면에서는 왼쪽 360px + 뒤 어둡게) · 편집 버튼(하단 탭 편집 시트) · **하단 탭에서 고른 탭**(아이콘 + 짧은 이름 · 갯수) ·
+    왼쪽 306px + 본문 이동) · 편집 버튼(하단 탭 편집 시트) · **하단 탭에서 고른 탭**(아이콘 + 짧은 이름 · 갯수) ·
     알림(갯수) · 내 정보(이름 첫 글자). 키 낮은 가로 폰에서는 레일이 세로로 넘어간다. 스크롤해도 크롬을 숨기지 않는다.
-  - `tablet:`: 레일 대신 **펼친 사이드바**(248px): 워드마크 · 알림 · 접기 버튼, 전체 메뉴(갯수 — 알림 · 요청은 빨강) + 운영 관리자
-    구역, 아래 내 정보 · 버그 신고 · 로그아웃. **접기**를 누르면 레일로(기기에 기억 — `localStorage` `stayops.navCollapsed`),
-    레일 아래 펼치기 버튼으로 되돌린다.
+  - `tablet:`: 레일 대신 **펼칠 수 있는 사이드바**(248px): 워드마크 · 알림 · 접기 버튼, 전체 메뉴(갯수 — 알림 · 요청은 빨강) + 운영 관리자
+    구역, 아래 로그 · 문의와 버그 신고 · 프로필. 첫 진입과 새로고침 시 접힌 레일로 시작한다. 이전 기기 설정은 읽지 않는다.
+    레일 위 펼치기 버튼 또는 묶음 아이콘으로 되돌린다.
   - 본문: 아직 넓은 화면용으로 다듬지 않은 화면은 **가운데 760px 한 줄**(`fold:max-w-[760px]`) — 폰 화면이 끝없이 늘어나지
     않게. `wide` 를 켠 화면(판매 캘린더 · 홈)은 폭 전부를 쓰고 스스로 배치한다(홈 = 2열/3열 — `home-screen.css` `.hm__grid`).
     **홈 정렬(2026-10-06, 아이패드 실기기 지적 「수평이 안 맞는다」)**: 칸마다 제목이 같은 높이에서 시작하고 같은 줄 카드는 윗선 · 아랫선이
@@ -1398,7 +1388,7 @@ attendance capture result sheet also uses the shared bottom-sheet / drag-dismiss
 
 - This section records the 2026-05-28 shell and is superseded by "Global Mobile Shell (current contract)" above.
 - The current menu icon is three lines with a shorter middle line.
-- The current menu opens as a full-screen slide-in surface.
+- The current menu follows the 2A contract above.
 - The top header is scroll-aware: scroll down hides it, scroll up restores it.
 - The current bottom tab bar is bottom-attached, solid white (`#ffffff`, `globals.css:555`), and rounded only at the top, with a raised center squircle FAB.
 - The current mobile base is white (`--background` `#ffffff`) with white surfaces (`--surface` `#ffffff`). Liquid Glass remains selective.
@@ -1652,7 +1642,7 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 처음 자리(구석)에서만 글자 · 배지 위에 앉으면 반 칸씩 위로 비켜 앉음 — 사용자가 놓은 자리는 그대로(답장 칸 · 탭 바는 원래 칸에서 빠져 있음). 일반 입력 칸에 커서가 있으면 숨고, 답장 입력 칸이면 작아져 옆으로 비킴. 시트 · 대화 상자가 열려 있으면 숨음. 폰은 스크롤 내릴 때 숨음.
 - 누르면 공용 `BottomSheet`(X 없음): 「답을 기다리는 손님 N」 줄 · 유라 설정(말 거는 횟수) · 왼쪽 아래로 · 처음 자리로(그 자리가 아닐 때만) · 오늘은 숨기기. 말 거는 횟수 · 오늘 숨김은 사람마다 기기 localStorage(`foldy.yura.float.v1.mobile.<userId>`) — 자리는 저장 안 함.
 - 폰 탭 바 가운데 편집 버튼(탭 바 위로 26px 솟은 원)도 장애물 — 아래 가운데에 놓으면 그 원 위에 선다(`YURA_OBSTACLES`). 숨기기 표적 높이는 탭 바 기준 그대로.
-- 홈: 유라가 보이고 아래 구석 가까이(가로 · 세로 모두 유라 한 칸 안)에 있는 동안만 폰 빠른 실행 줄 오른쪽(또는 왼쪽 — 가까운 쪽)에 유라 크기만큼 빈 칸(`html[data-yura-float]`). 다른 곳에 놓았으면 빈 칸 없음.
+- 홈 빠른 실행은 유라 위치와 관계없이 네 칸을 같은 너비로 나누고 아이콘과 이름을 각 칸 가운데에 맞춘다. 제목은 왼쪽 정렬을 유지한다.
 - 셸에는 얇은 입구(`yura-float.tsx`)만 들어가고, 그림 · 움직임 층(`yura-float-layer.tsx`)은 볼 수 있을 때만 `next/dynamic`(ssr 끔)으로 불러온다.
 - 셸이 html 에 신호를 단다: `data-shell-chrome="shown|hidden"`(머리 막대가 숨을 때 유라도 숨음 — 따로 스크롤 기준 없음) · `data-shell-menu`(왼쪽 메뉴가 열려 있거나 닫히는 중). `[data-native-back-overlay]` · 대화 상자 · 시트가 화면 안에 보이면 숨음(화면 밖에 붙어만 있는 패널은 무시, 밀려 들어오는 움직임이 끝나면 다시 봄). 메뉴가 열리면 「오늘 숨김」 되돌리기 토스트는 닫힘 — 메뉴의 「유라 다시 보이기」 줄이 대신함.
 - 숨어 있는 동안(오늘 숨김 · 스크롤 · 메뉴/시트 · 패널 · 입력 중)은 말을 걸지 않고 기록도 안 한다 — 가장 최근 사건 하나만 들고 있다가 다시 보일 때 말한다(`yuraMustDefer` · `createYuraDeferQueue`).

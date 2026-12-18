@@ -35,6 +35,7 @@ import { clearNavDirection, commitScreenEntrance, consumeScreenEntrance, setNavD
 import { getDictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import "@/components/shell/pull-refresh.css";
+import "./reveal.css";
 import { useDrawerDragClose } from "@/components/shell/use-drawer-drag-close";
 import { OfflinePill } from "@/components/shell/offline-pill";
 import { AppBadgeSync } from "@/components/notifications/app-badge-sync";
@@ -103,7 +104,7 @@ const PULL_THRESHOLD = 72;
 const MAX_PULL = 120;
 const MAX_DISPLAY_H = 60;
 const REFRESH_DISPLAY_H = 52;
-const SIDEBAR_TRANSITION_MS = 360;
+const SIDEBAR_TRANSITION_MS = 280;
 /**
  * 넓은 화면(펼친 폴드 · 태블릿 · 가로 폰 — globals.css `fold:` 와 같은 600px). 여기서는 하단 탭 바 · 위 머리 대신 왼쪽
  * 레일 · 사이드바(`MobileSideNav`)가 메뉴라 **스크롤해도 숨기지 않는다**(숨길 크롬이 없다).
@@ -244,7 +245,7 @@ export function MobileShell({
   const mainRef = useRef<HTMLElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
-  const drawerBackdropRef = useRef<HTMLDivElement | null>(null);
+  const revealRef = useRef<HTMLDivElement | null>(null);
   const touchStartYRef = useRef(0);
   const touchStartXRef = useRef(0);
   const isPullingRef = useRef(false);
@@ -320,7 +321,18 @@ export function MobileShell({
     }
   }, []);
 
+  const menuTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (sidebarOpen) {
+      drawerRef.current?.focus({ preventScroll: true });
+    } else if (menuTrigger.current) {
+      menuTrigger.current.focus({ preventScroll: true });
+      menuTrigger.current = null;
+    }
+  }, [sidebarOpen]);
+
   const openSidebar = useCallback(() => {
+    menuTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearSidebarChromeTimer();
     setSidebarChromeLocked(true);
     setSidebarOpen(true);
@@ -609,20 +621,20 @@ export function MobileShell({
   }, [requestVisibilityUpdate]);
 
   // 열린 메뉴를 왼쪽으로 밀어 닫기(2026-10-21 네이티브 점검) — docs/product/16-mobile-navigation.md 「메뉴 끌어 닫기」.
-  useDrawerDragClose({ backdropRef: drawerBackdropRef, drawerRef, onClose: closeSidebar, open: sidebarOpen });
+  useDrawerDragClose({ revealRef, drawerRef, onOpen: openSidebar, onClose: closeSidebar, open: sidebarOpen });
 
   useEffect(() => {
     if (!sidebarOpen) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented && !orgSheetOpen) {
         closeSidebar();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeSidebar, sidebarOpen]);
+  }, [closeSidebar, sidebarOpen, orgSheetOpen]);
 
   useEffect(() => () => clearSidebarChromeTimer(), [clearSidebarChromeTimer]);
 
@@ -760,7 +772,7 @@ export function MobileShell({
   const splitAt = Math.ceil(bottomItems.length / 2);
   const leftTabs = bottomItems.slice(0, splitAt);
   const rightTabs = bottomItems.slice(splitAt);
-  const topChromeVisible = headerVisible && !sidebarChromeLocked;
+  const topChromeVisible = headerVisible;
 
   const renderTab = (item: (typeof bottomItems)[number]) => {
     const isActive = item.id === activeItem;
@@ -884,6 +896,8 @@ export function MobileShell({
       {/* 폰 = 430px 한 줄. 넓은 화면(`fold:`)은 폭 전부 — 왼쪽 레일/사이드바 + 본문(2026-10-05 태블릿 · 폴드 적응형). */}
       <div
         data-shell-frame=""
+        ref={revealRef}
+        data-reveal={sidebarOpen ? "open" : "closed"}
         // 탭바 · 사이드 메뉴 · 레일에서 고른 이동은 탭 전환 — 화면을 밀어 넣지 않고 내용만 바꾼다(네이티브 탭바).
         onClickCapture={(event) => {
           const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -896,16 +910,6 @@ export function MobileShell({
           wide ? "max-w-none" : "max-w-[430px]",
         )}
       >
-        {/* 넓은 화면에서 서랍(전체 메뉴)이 열리면 뒤를 어둡게 — 서랍이 화면 일부만 덮으므로. */}
-        <div
-          aria-hidden="true"
-          ref={drawerBackdropRef}
-          className={cn(
-            "absolute inset-0 z-[59] hidden bg-slate-950/30 transition-opacity duration-300 fold:block",
-            sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0",
-          )}
-          onClick={closeSidebar}
-        />
         <aside
           aria-label={dictionary.common.menu}
           // 열려 있을 때만 — 앱(Android) 뒤로가기 버튼이 먼저 메뉴를 닫게 한다(NativeShellBridge, 2026-10-06).
@@ -916,20 +920,11 @@ export function MobileShell({
           role={sidebarOpen ? "dialog" : undefined}
           aria-modal={sidebarOpen ? true : undefined}
           ref={drawerRef}
-          className={cn(
-            "absolute inset-y-0 left-0 z-[60] flex w-full flex-col overflow-hidden px-4 pb-[18px] pt-[max(24px,env(safe-area-inset-top))] text-foreground",
-            // 넓은 화면에서는 왼쪽 360px 서랍(화면 전체를 덮지 않는다).
-            "fold:w-[360px] fold:border-r fold:border-border",
-            sidebarOpen && "fold:shadow-[24px_0_60px_-30px_rgba(2,6,23,0.45)]",
-          )}
-          style={{
-            background: "var(--background)",
-            transform: sidebarOpen ? "translate3d(0, 0, 0)" : "translate3d(-100%, 0, 0)",
-            transition: `transform ${SIDEBAR_TRANSITION_MS}ms cubic-bezier(0.32, 0.72, 0, 1)`,
-            willChange: "transform",
-          }}
+          className="reveal-menu flex flex-col overflow-hidden bg-background px-4 text-foreground"
+          tabIndex={-1}
         >
           <MobileMenuPanel
+            initialGroup=""
             activeItem={activeItem}
             session={session}
             badges={badges}
@@ -937,7 +932,7 @@ export function MobileShell({
             labels={{
               accountSettings: dictionary.common.accountSettings,
               clear: dictionary.common.clear,
-              close: dictionary.common.menu,
+              close: dictionary.common.close,
               comms: dictionary.common.menuGroupComms,
               frequent: dictionary.common.menuFrequent,
               search: dictionary.common.menuSearch,
@@ -958,261 +953,268 @@ export function MobileShell({
           />
         </aside>
 
-        <MobileSideNav
-          activeItem={activeItem}
-          badges={badges}
-          editIcon={EDIT_ICON}
-          labels={{
-            account: dictionary.common.account,
-            collapse: dictionary.common.collapseMenu,
-            edit: dictionary.common.edit,
-            editBottomBar: dictionary.common.editBottomBar,
-            expand: dictionary.common.expandMenu,
-            logout: dictionary.common.logout,
-            menu: dictionary.common.menu,
-            notifications: dictionary.navigation.utility.notifications,
-          }}
-          locale={locale}
-          menuItems={menuItems}
-          onEdit={() => setCreateOpen(true)}
-          onMenu={openSidebar}
-          opsItems={opsNavItems}
-          pinnedItems={pinnedNavItems}
-          actionItems={yuraActionItems}
-          opsTitle={dictionary.admin.console.navGroupOpsAdmin}
-          orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
-          tabItems={bottomItems}
-          userName={session.user.name}
-          userRole={dictionary.roles[displayRoleOf(session)]}
-        />
+        <div className="reveal-shade" aria-hidden="true" onClick={closeSidebar} />
+        <div className="reveal-page flex h-full w-full flex-col fold:flex-row" inert={sidebarOpen}>
+          <MobileSideNav
+            session={session}
+            activeItem={activeItem}
+            badges={badges}
+            editIcon={EDIT_ICON}
+            labels={{
+              account: dictionary.common.account,
+              collapse: dictionary.common.collapseMenu,
+              edit: dictionary.common.edit,
+              editBottomBar: dictionary.common.editBottomBar,
+              expand: dictionary.common.expandMenu,
+              logout: dictionary.common.logout,
+              menu: dictionary.common.menu,
+              notifications: dictionary.navigation.utility.notifications,
+            }}
+            locale={locale}
+            menuItems={menuItems}
+            onEdit={() => setCreateOpen(true)}
+            onMenu={openSidebar}
+            opsItems={opsNavItems}
+            pinnedItems={pinnedNavItems}
+            actionItems={yuraActionItems}
+            opsTitle={dictionary.admin.console.navGroupOpsAdmin}
+            orgSwitch={{ ...orgSwitchData, onOpen: () => setOrgSheetOpen(true) }}
+            tabItems={bottomItems}
+            userName={session.user.name}
+            userRole={dictionary.roles[displayRoleOf(session)]}
+          />
 
-        <div
-          className="relative flex h-full w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] fold:min-w-0 fold:flex-1"
-          // 화면 스와이프 뒤로가기에서 손가락을 따라 움직이는 판(`translate` — PTR 의 `transform` 과 따로 논다).
-          data-swipe-surface=""
-          // 당겨서 새로고침이 판을 움직이는 동안 — 스와이프 뒤로가기가 시작하지 않는다(controller `canBegin`).
-          data-ptr-active={isPulling || isRefreshPending || pullDistanceState > 0 ? "" : undefined}
-          ref={surfaceRef}
-          style={{
-            // z-index: 2 로 이 쌓임 맥락을 고정 PTR 표시기(z-1) 위에 올려,
-            // contentOffset = 0 일 때 헤더가 가려지지 않게 한다. 당기는 동안에는 셸이
-            // 내려가며 맨 위 틈으로 표시기가 드러난다.
-            zIndex: 2,
-            transform: `translateY(${shellY})`,
-            // 새로고침 뒤 0px을 지나 위로 튀면 하단에 틈이 생기므로 제자리에서 멈춘다.
-            transition: isPulling
-              ? "none"
-              : "transform 420ms cubic-bezier(0.22,1,0.36,1)",
-            willChange: isPulling || isRefreshPending || contentOffset > 0 ? "transform" : "auto",
-          }}
-        >
-          {/* 상단 바 — OVERLAY(하단 탭 바와 같은 방식). 예전에는 흐름 안의 h-16
-              블록이었고 안쪽 내용만 스크롤하면 흐려져서 64px 자리가 계속 차지됐다.
-              이제는 절대 위치로 놓여 아래로 스크롤하면 완전히 위로 올라가고(위로 스크롤하면 다시 내려와),
-              콘텐츠가 그 공간을 되찾는다 — 하단 바와 똑같다. 스크롤
-              컨테이너는 이를 비키도록 항상 같은 위 패딩을 가지므로 레이아웃이 튀지
-              않는다(높이는 변하지 않고 오버레이만 움직인다). */}
           <div
-            data-shell-top=""
-            className={cn(
-              "absolute inset-x-0 top-[env(safe-area-inset-top)] z-30 h-16 overflow-hidden border-0 motion-reduce:transition-none",
-              // 넓은 화면은 레일 · 사이드바가 메뉴 · 알림 · 내 정보를 맡는다.
-              "fold:hidden",
-              !topChromeVisible && "pointer-events-none",
-            )}
+            className="relative flex h-full w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] fold:min-w-0 fold:flex-1"
+            // 화면 스와이프 뒤로가기에서 손가락을 따라 움직이는 판(`translate` — PTR 의 `transform` 과 따로 논다).
+            data-swipe-surface=""
+            // 당겨서 새로고침이 판을 움직이는 동안 — 스와이프 뒤로가기가 시작하지 않는다(controller `canBegin`).
+            data-ptr-active={isPulling || isRefreshPending || pullDistanceState > 0 ? "" : undefined}
+            ref={surfaceRef}
             style={{
-              transform: topChromeVisible
-                ? "translateY(0)"
-                : "translateY(calc(-100% - env(safe-area-inset-top)))",
-              // 숨김(아래로 스크롤): 빠른 ease-in — 바가 손가락을 빠르게 따라온다.
-              // 표시(위로 스크롤): 스프링 ease — 바가 자연스럽게 자리 잡는다.
-              transition: topChromeVisible
-                ? "transform 400ms cubic-bezier(0.22, 1, 0.36, 1)"
-                : "transform 200ms cubic-bezier(0.4, 0, 1, 1)",
+              // z-index: 2 로 이 쌓임 맥락을 고정 PTR 표시기(z-1) 위에 올려,
+              // contentOffset = 0 일 때 헤더가 가려지지 않게 한다. 당기는 동안에는 셸이
+              // 내려가며 맨 위 틈으로 표시기가 드러난다.
+              zIndex: 2,
+              transform: `translateY(${shellY})`,
+              // 새로고침 뒤 0px을 지나 위로 튀면 하단에 틈이 생기므로 제자리에서 멈춘다.
+              transition: isPulling
+                ? "none"
+                : "transform 420ms cubic-bezier(0.22,1,0.36,1)",
+              willChange: isPulling || isRefreshPending || contentOffset > 0 ? "transform" : "auto",
             }}
           >
+            {/* 상단 바 — OVERLAY(하단 탭 바와 같은 방식). 예전에는 흐름 안의 h-16
+                블록이었고 안쪽 내용만 스크롤하면 흐려져서 64px 자리가 계속 차지됐다.
+                이제는 절대 위치로 놓여 아래로 스크롤하면 완전히 위로 올라가고(위로 스크롤하면 다시 내려와),
+                콘텐츠가 그 공간을 되찾는다 — 하단 바와 똑같다. 스크롤
+                컨테이너는 이를 비키도록 항상 같은 위 패딩을 가지므로 레이아웃이 튀지
+                않는다(높이는 변하지 않고 오버레이만 움직인다). */}
             <div
-              className="relative h-16 bg-background px-4 pt-2"
-              // 넓은 모드는 가로 화면에서 노치 · 카메라 옆까지 간다 — 그 밑에 메뉴 버튼이 숨지 않게 안전 영역만큼 민다.
-              style={wide ? { paddingLeft: "calc(1rem + env(safe-area-inset-left))", paddingRight: "calc(1rem + env(safe-area-inset-right))" } : undefined}
-            >
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[linear-gradient(180deg,var(--background)_0%,color-mix(in_oklab,var(--background)_82%,transparent)_55%,transparent_100%)]"
-              />
-              {/* 세 줄 메뉴(가운데 짧게) · 가운데 작은 제목(큰 제목이 스크롤로 사라졌을 때만) · 알림 · 내 이니셜 동그라미.
-                  예전 왼쪽 「Foldy」 글자는 뺐다(HIG 다듬기 2차 — 위 줄에는 앱 이름 대신 화면 이름). */}
-              <span
-                aria-hidden={!largeTitleGone}
-                className={cn("shell-title", largeTitleGone && compactTitle && "is-on")}
-              >
-                {compactTitle}
-              </span>
-              <div className="relative flex h-12 w-full items-center justify-between pr-1">
-                <div className="relative z-10 flex items-center gap-1">
-                  <button
-                    aria-label={dictionary.common.menu}
-                    className="flex size-11 items-center justify-center rounded-[12px] text-foreground transition-colors hover:bg-black/[0.04]"
-                    onClick={openSidebar}
-                    type="button"
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M3 6h18M3 12h12M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                </div>
-
-                {/* 알림 벨 — 상단 바 바로가기, 프로필 왼쪽 */}
-                <div className="relative z-10 flex items-center gap-1.5">
-                  <Link
-                    aria-label={dictionary.navigation.utility.notifications}
-                    className="relative flex size-[38px] items-center justify-center text-[#3a3746] transition-colors hover:text-foreground"
-                    href="/mobile/notifications"
-                  >
-                    <Bell className="size-[21px]" aria-hidden="true" />
-                    {(badges.notifications ?? 0) > 0 ? (
-                      <span
-                        aria-label={String(badges.notifications)}
-                        className="absolute right-[6px] top-[6px] flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-[3px] text-[9px] font-semibold leading-[14px] text-white"
-                      >
-                        {(badges.notifications ?? 0) > 99 ? "99+" : badges.notifications}
-                      </span>
-                    ) : null}
-                  </Link>
-                  <Link
-                    aria-label={dictionary.onboarding.profileTitle}
-                    className="flex size-[38px] items-center justify-center"
-                    href="/account?mode=mobile"
-                  >
-                    <span className="flex size-[34px] items-center justify-center rounded-full bg-[#ede7fc] text-[13px] font-semibold text-[#5a30cf]">
-                      {Array.from(session.user.name?.trim() || "·")[0]}
-                    </span>
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Pull-to-refresh 래퍼 — 콘텐츠는 평소처럼 스크롤된다. 위의 바깥 셸 div 가
-              translateY 를 가지므로 크롬 전체(헤더 + 콘텐츠 + 하단 내비)가 함께
-              내려온다(Option-B 전체 화면 당기기). 맨 위의 고정 표시기는
-              셸이 내려가면서 드러난다. 여기에는 translateY 가 없고 그라디언트 커튼도 필요 없다. */}
-          <div className="relative flex-1 overflow-hidden">
-            <OfflinePill label={dictionary.common.offlineBanner} />
-            {/* B1 앱 아이콘 숫자 맞추기(문서 24b §8) — 그리는 것 없음 */}
-            {session ? <AppBadgeSync /> : null}
-            <div
-              data-shell-scroll=""
+              data-shell-top=""
               className={cn(
-                "h-full overflow-y-auto overscroll-y-contain bg-background px-5 pt-[84px] text-foreground fold:px-7 fold:pt-6",
-                // 가로 이동은 브라우저가 쓰지 않는다 — 화면 스와이프 뒤로가기의 touchmove 를 언제나 막을 수 있게(안쪽 가로 스크롤 영역은 그대로).
-                "touch-pan-y touch-pinch-zoom",
-                // 스크롤바를 숨긴다. 실제 기기에서는 쉴 때 보이지 않는 오버레이 스크롤바인데,
-                // 데스크톱(그리고 어드민의 아이폰 모양 미리보기)에서는 항상 자리를 차지하는 막대가
-                // 생겨 폭 390px 중 15px 을 먹고 기기처럼 보이지도 않는다.
-                // 같은 파일의 측면 메뉴 스크롤러가 이미 이렇게 하고 있다 — 그쪽에 맞춘다.
-                "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                hideBottomNav ? "pb-8" : "pb-[124px] fold:pb-10",
-              )}
-              onScroll={handleContentScroll}
-              // 넓은 모드(가로 · 폴드) — 본문도 노치 · 카메라 옆 안전 영역만큼 안쪽으로(세로에서는 0 이라 그대로).
-              style={wide ? { paddingLeft: "calc(1.25rem + env(safe-area-inset-left))", paddingRight: "calc(1.25rem + env(safe-area-inset-right))" } : undefined}
-              onTouchEnd={handleTouchEnd}
-              onTouchCancel={cancelPull}
-              onTouchMove={handleTouchMove}
-              onTouchStart={handleTouchStart}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerLeave={handlePointerUp}
-              onPointerCancel={handlePointerCancel}
-              onClickCapture={(e) => {
-                // 끌어내린 뒤 손을 뗀 자리가 링크여도 열리지 않게.
-                if (suppressClickRef.current) {
-                  suppressClickRef.current = false;
-                  e.preventDefault();
-                  e.stopPropagation();
-                }
-              }}
-              ref={scrollElRef}
-            >
-              {/* 아직 넓은 화면용으로 다듬지 않은 화면은 가운데 760px 한 줄로(폰 화면이 끝없이 늘어나지 않게). `wide` 화면은 폭 전부. */}
-              <div
-                className={cn(wide ? undefined : cn("fold:mx-auto fold:max-w-[760px]", split && "tablet:max-w-none"), entranceClass)}
-                data-shell-column=""
-                key={contentKey}
-                // 끝나면 클래스를 뗀다 — `animation-fill-mode: both` 가 남기는 transform 이 이 칸을 `position: fixed` 자손의
-                // 기준 상자로 만든다(스와이프 뒤로가기 · 시트 · 고정 막대).
-                onAnimationEnd={(event) => {
-                  if (event.target === event.currentTarget) setEntranceDone(true);
-                }}
-              >
-                {children}
-              </div>
-            </div>
-          </div>
-
-          {hideBottomNav ? null : (
-            <nav
-              aria-label={dictionary.common.tabBarLabel}
-              className={cn(
-                "tabbar absolute inset-x-0 bottom-0 z-20 motion-reduce:transition-none fold:hidden",
-                wide && "mx-auto max-w-[560px]",
+                "absolute inset-x-0 top-[env(safe-area-inset-top)] z-30 h-16 overflow-hidden border-0 motion-reduce:transition-none",
+                // 넓은 화면은 레일 · 사이드바가 메뉴 · 알림 · 내 정보를 맡는다.
+                "fold:hidden",
                 !topChromeVisible && "pointer-events-none",
               )}
               style={{
                 transform: topChromeVisible
                   ? "translateY(0)"
-                  : "translateY(calc(100% + 40px))",
+                  : "translateY(calc(-100% - env(safe-area-inset-top)))",
+                // 숨김(아래로 스크롤): 빠른 ease-in — 바가 손가락을 빠르게 따라온다.
+                // 표시(위로 스크롤): 스프링 ease — 바가 자연스럽게 자리 잡는다.
                 transition: topChromeVisible
                   ? "transform 400ms cubic-bezier(0.22, 1, 0.36, 1)"
                   : "transform 200ms cubic-bezier(0.4, 0, 1, 1)",
               }}
             >
-              {leftTabs.map(renderTab)}
-              <button
-                aria-label={dictionary.common.editBottomBar}
-                className="tabbar__fab"
-                onClick={() => setCreateOpen(true)}
-                type="button"
+              <div
+                className="relative h-16 bg-background px-4 pt-2"
+                // 넓은 모드는 가로 화면에서 노치 · 카메라 옆까지 간다 — 그 밑에 메뉴 버튼이 숨지 않게 안전 영역만큼 민다.
+                style={wide ? { paddingLeft: "calc(1rem + env(safe-area-inset-left))", paddingRight: "calc(1rem + env(safe-area-inset-right))" } : undefined}
               >
-                <span className="circle">{EDIT_ICON}</span>
-                <span className="lbl">{dictionary.common.edit}</span>
-              </button>
-              {rightTabs.map(renderTab)}
-            </nav>
-          )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[linear-gradient(180deg,var(--background)_0%,color-mix(in_oklab,var(--background)_82%,transparent)_55%,transparent_100%)]"
+                />
+                {/* 세 줄 메뉴(가운데 짧게) · 가운데 작은 제목(큰 제목이 스크롤로 사라졌을 때만) · 알림 · 내 이니셜 동그라미.
+                    예전 왼쪽 「Foldy」 글자는 뺐다(HIG 다듬기 2차 — 위 줄에는 앱 이름 대신 화면 이름). */}
+                <span
+                  aria-hidden={!largeTitleGone}
+                  className={cn("shell-title", largeTitleGone && compactTitle && "is-on")}
+                >
+                  {compactTitle}
+                </span>
+                <div className="relative flex h-12 w-full items-center justify-between pr-1">
+                  <div className="relative z-10 flex items-center gap-1">
+                    <button
+                      aria-label={dictionary.common.menu}
+                      className="flex size-11 items-center justify-center rounded-[12px] text-foreground transition-colors hover:bg-black/[0.04]"
+                      data-reveal-handle=""
+                      data-swipe-back="off"
+                      aria-expanded={sidebarOpen}
+                      onClick={openSidebar}
+                      type="button"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M3 6h18M3 12h12M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    </button>
+                  </div>
 
-          {/* 가운데 액션("추가") 시트 — 하단 바 편집기(탭 최대 4개 선택). */}
-          {createOpen ? (
-            <BottomSheet
-              ariaLabel={dictionary.common.editBottomBar}
-              header={
-                <div className="te-head">
-                  <p className="te-head__title">{dictionary.common.tabEditTitle}</p>
-                  <p className="te-head__sub">{dictionary.common.tabEditSub}</p>
+                  {/* 알림 벨 — 상단 바 바로가기, 프로필 왼쪽 */}
+                  <div className="relative z-10 flex items-center gap-1.5">
+                    <Link
+                      aria-label={dictionary.navigation.utility.notifications}
+                      className="relative flex size-[38px] items-center justify-center text-[#3a3746] transition-colors hover:text-foreground"
+                      href="/mobile/notifications"
+                    >
+                      <Bell className="size-[21px]" aria-hidden="true" />
+                      {(badges.notifications ?? 0) > 0 ? (
+                        <span
+                          aria-label={String(badges.notifications)}
+                          className="absolute right-[6px] top-[6px] flex min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-[3px] text-[9px] font-semibold leading-[14px] text-white"
+                        >
+                          {(badges.notifications ?? 0) > 99 ? "99+" : badges.notifications}
+                        </span>
+                      ) : null}
+                    </Link>
+                    <Link
+                      aria-label={dictionary.onboarding.profileTitle}
+                      className="flex size-[38px] items-center justify-center"
+                      href="/account?mode=mobile"
+                    >
+                      <span className="flex size-[34px] items-center justify-center rounded-full bg-[#ede7fc] text-[13px] font-semibold text-[#5a30cf]">
+                        {Array.from(session.user.name?.trim() || "·")[0]}
+                      </span>
+                    </Link>
+                  </div>
                 </div>
-              }
-              onClose={closeCreate}
-            >
-              <TabEditor
-                candidates={presentMobileNavItems(customizableBottomNavItems, session)}
-                ids={navTabIds}
-                labels={{
-                  addable: dictionary.common.tabEditAddable,
-                  done: dictionary.common.tabEditDone,
-                  full: dictionary.common.bottomBarFull,
-                  remove: dictionary.common.tabEditRemove,
+              </div>
+            </div>
+
+            {/* Pull-to-refresh 래퍼 — 콘텐츠는 평소처럼 스크롤된다. 위의 바깥 셸 div 가
+                translateY 를 가지므로 크롬 전체(헤더 + 콘텐츠 + 하단 내비)가 함께
+                내려온다(Option-B 전체 화면 당기기). 맨 위의 고정 표시기는
+                셸이 내려가면서 드러난다. 여기에는 translateY 가 없고 그라디언트 커튼도 필요 없다. */}
+            <div className="relative flex-1 overflow-hidden">
+              <OfflinePill label={dictionary.common.offlineBanner} />
+              {/* B1 앱 아이콘 숫자 맞추기(문서 24b §8) — 그리는 것 없음 */}
+              {session ? <AppBadgeSync /> : null}
+              <div
+                data-shell-scroll=""
+                className={cn(
+                  "h-full overflow-y-auto overscroll-y-contain bg-background px-5 pt-[84px] text-foreground fold:px-7 fold:pt-6",
+                  // 가로 이동은 브라우저가 쓰지 않는다 — 화면 스와이프 뒤로가기의 touchmove 를 언제나 막을 수 있게(안쪽 가로 스크롤 영역은 그대로).
+                  "touch-pan-y touch-pinch-zoom",
+                  // 스크롤바를 숨긴다. 실제 기기에서는 쉴 때 보이지 않는 오버레이 스크롤바인데,
+                  // 데스크톱(그리고 어드민의 아이폰 모양 미리보기)에서는 항상 자리를 차지하는 막대가
+                  // 생겨 폭 390px 중 15px 을 먹고 기기처럼 보이지도 않는다.
+                  // 같은 파일의 측면 메뉴 스크롤러가 이미 이렇게 하고 있다 — 그쪽에 맞춘다.
+                  "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                  hideBottomNav ? "pb-8" : "pb-[124px] fold:pb-10",
+                )}
+                onScroll={handleContentScroll}
+                // 넓은 모드(가로 · 폴드) — 본문도 노치 · 카메라 옆 안전 영역만큼 안쪽으로(세로에서는 0 이라 그대로).
+                style={wide ? { paddingLeft: "calc(1.25rem + env(safe-area-inset-left))", paddingRight: "calc(1.25rem + env(safe-area-inset-right))" } : undefined}
+                onTouchEnd={handleTouchEnd}
+                onTouchCancel={cancelPull}
+                onTouchMove={handleTouchMove}
+                onTouchStart={handleTouchStart}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={handlePointerUp}
+                onPointerCancel={handlePointerCancel}
+                onClickCapture={(e) => {
+                  // 끌어내린 뒤 손을 뗀 자리가 링크여도 열리지 않게.
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
                 }}
-                locale={locale}
-                setIds={setNavTabIds}
-              />
-            </BottomSheet>
-          ) : null}
+                ref={scrollElRef}
+              >
+                {/* 아직 넓은 화면용으로 다듬지 않은 화면은 가운데 760px 한 줄로(폰 화면이 끝없이 늘어나지 않게). `wide` 화면은 폭 전부. */}
+                <div
+                  className={cn(wide ? undefined : cn("fold:mx-auto fold:max-w-[760px]", split && "tablet:max-w-none"), entranceClass)}
+                  data-shell-column=""
+                  key={contentKey}
+                  // 끝나면 클래스를 뗀다 — `animation-fill-mode: both` 가 남기는 transform 이 이 칸을 `position: fixed` 자손의
+                  // 기준 상자로 만든다(스와이프 뒤로가기 · 시트 · 고정 막대).
+                  onAnimationEnd={(event) => {
+                    if (event.target === event.currentTarget) setEntranceDone(true);
+                  }}
+                >
+                  {children}
+                </div>
+              </div>
+            </div>
 
-          {/* 회사 고르기 시트 — 서랍 줄 · 태블릿 사이드바 줄이 함께 쓰는 하나. */}
-          <OrgSwitchSheet data={orgSwitchData} onClose={() => setOrgSheetOpen(false)} open={orgSheetOpen} />
+            {hideBottomNav ? null : (
+              <nav
+                aria-label={dictionary.common.tabBarLabel}
+                className={cn(
+                  "tabbar absolute inset-x-0 bottom-0 z-20 motion-reduce:transition-none fold:hidden",
+                  wide && "mx-auto max-w-[560px]",
+                  !topChromeVisible && "pointer-events-none",
+                )}
+                style={{
+                  transform: topChromeVisible
+                    ? "translateY(0)"
+                    : "translateY(calc(100% + 40px))",
+                  transition: topChromeVisible
+                    ? "transform 400ms cubic-bezier(0.22, 1, 0.36, 1)"
+                    : "transform 200ms cubic-bezier(0.4, 0, 1, 1)",
+                }}
+              >
+                {leftTabs.map(renderTab)}
+                <button
+                  aria-label={dictionary.common.editBottomBar}
+                  className="tabbar__fab"
+                  onClick={() => setCreateOpen(true)}
+                  type="button"
+                >
+                  <span className="circle">{EDIT_ICON}</span>
+                  <span className="lbl">{dictionary.common.edit}</span>
+                </button>
+                {rightTabs.map(renderTab)}
+              </nav>
+            )}
 
+            {/* 가운데 액션("추가") 시트 — 하단 바 편집기(탭 최대 4개 선택). */}
+            {createOpen ? (
+              <BottomSheet
+                ariaLabel={dictionary.common.editBottomBar}
+                header={
+                  <div className="te-head">
+                    <p className="te-head__title">{dictionary.common.tabEditTitle}</p>
+                    <p className="te-head__sub">{dictionary.common.tabEditSub}</p>
+                  </div>
+                }
+                onClose={closeCreate}
+              >
+                <TabEditor
+                  candidates={presentMobileNavItems(customizableBottomNavItems, session)}
+                  ids={navTabIds}
+                  labels={{
+                    addable: dictionary.common.tabEditAddable,
+                    done: dictionary.common.tabEditDone,
+                    full: dictionary.common.bottomBarFull,
+                    remove: dictionary.common.tabEditRemove,
+                  }}
+                  locale={locale}
+                  setIds={setNavTabIds}
+                />
+              </BottomSheet>
+            ) : null}
+
+            {/* 회사 고르기 시트 — 서랍 줄 · 태블릿 사이드바 줄이 함께 쓰는 하나. */}
+            <OrgSwitchSheet data={orgSwitchData} onClose={() => setOrgSheetOpen(false)} open={orgSheetOpen} />
+
+          </div>
         </div>
       </div>
     </main>

@@ -1,17 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { Bell, LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { signOut } from "@/app/auth/actions";
-import { getNavigationLabel, getNavigationTabLabel, mobileNavBugs, type NavigationItem } from "@/config/navigation";
-import type { Locale } from "@/lib/i18n";
-import { FoldyMark } from "@/components/brand/foldy-mark";
+import { Bell, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import {
+  MobileMenuPanel,
+  menuGroups,
+  groupBadgeSummary,
+} from "./mobile-menu-panel";
+import {
+  getNavigationLabel,
+  mobileSectionTabLabels,
+  mobileNavBugs,
+  type NavigationItem,
+} from "@/config/navigation";
+import { getDictionary, type Locale } from "@/lib/i18n";
+
 import { NAV_GLYPHS } from "@/components/shell/nav-glyphs";
 import { cn } from "@/lib/utils";
-import { clearSwipeSnapshots } from "@/lib/swipe-back/snapshot-store";
-import { OrgSwitchRow, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
+
+import { type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 
 /**
  * 넓은 화면 메뉴 — 태블릿 · 펼친 폴드(2026-10-05, Claude Design 시안 `6a 태블릿 · 폴드 적응형 v1` 의 6b · 6c).
@@ -22,30 +31,23 @@ import { OrgSwitchRow, type MobileOrgSwitchData } from "@/components/shell/org-s
  *   같다) · **하단 탭에서 고른 탭** · 알림 · 내 정보. 하단 탭 바와 같은 항목이라 폰 ↔ 태블릿을 오가도 손에 익은 그대로다.
  * - **사이드바**(`tablet:` ≥ 1000px 이면서 높이 ≥ 600px — 2026-10-06 840 에서 올림): 248px. 전체 메뉴 + 운영 관리자 구역 + 갯수 + 계정 · 버그 · 로그아웃.
  *   (전체 메뉴가 다 보이므로 하단 탭 편집 버튼은 두지 않는다 — 레일로 접으면 다시 보인다.)
- *   위쪽 버튼으로 레일로 접는다 — 접은 상태는 기기에 기억한다(`localStorage`). 키 낮은 가로 폰은 사이드바가 아니라 레일.
+ *   위쪽 버튼으로 레일로 접는다 — 선택한 상태는 새로고침 전까지만 유지한다. 키 낮은 가로 폰은 사이드바가 아니라 레일.
  *
  * 둘 다 **CSS 로만** 보이고 숨는다(처음 그릴 때 화면 폭을 몰라도 깜빡이지 않게). 폰 폭에서는 둘 다 숨고 하단 탭 바가 그대로다.
  */
 
 type NavItem = NavigationItem;
 
-const COLLAPSED_KEY = "stayops.navCollapsed";
+let sessionCollapsed = true;
 const listeners = new Set<() => void>();
 
 function readCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return sessionCollapsed;
 }
 
 function setCollapsed(next: boolean) {
-  try {
-    window.localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
-  } catch {
-    // 기억 못 해도 이번 화면은 바뀐다.
-  }
+  if (next === sessionCollapsed) return;
+  sessionCollapsed = next;
   for (const listener of listeners) listener();
 }
 
@@ -54,9 +56,9 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** 사이드바를 레일로 접었는가. 서버 렌더에서는 펼침(기본). */
+/** 사이드바를 레일로 접었는가. 서버와 새 페이지는 항상 아이콘으로 시작한다. */
 export function useNavCollapsed(): [boolean, (next: boolean) => void] {
-  const collapsed = useSyncExternalStore(subscribe, readCollapsed, () => false);
+  const collapsed = useSyncExternalStore(subscribe, readCollapsed, () => true);
   return [collapsed, setCollapsed];
 }
 
@@ -79,9 +81,18 @@ export function MobileSideNav({
   tabItems,
   userName,
   userRole,
+  session = null,
 }: {
   /** 링크가 아닌 한 번 누르기 줄(「유라 다시 보이기」) — 사이드바 고정 줄 묶음 안. 레일은 햄버거 서랍(`MobileMenuPanel`)이 같은 줄을 보여 준다. */
-  actionItems?: { id: string; label: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>; onSelect: () => void }[];
+  actionItems?: {
+    id: string;
+    label: string;
+    icon: ComponentType<{
+      className?: string;
+      "aria-hidden"?: boolean | "true";
+    }>;
+    onSelect: () => void;
+  }[];
   activeItem?: string;
   badges: Partial<Record<string, number>>;
   editIcon: ReactNode;
@@ -111,8 +122,16 @@ export function MobileSideNav({
   tabItems: NavItem[];
   userName: string;
   userRole: string;
+  session?:
+    | (Parameters<typeof mobileSectionTabLabels>[1] & {
+        organization?: { name: string } | null;
+      })
+    | null;
 }) {
   const [collapsed, setNavCollapsed] = useNavCollapsed();
+  const [chosen, setChosen] = useState<string>();
+  const { top, groups } = menuGroups(menuItems, opsItems, locale, opsTitle);
+  const common = getDictionary(locale).common;
   const notifications = badges.notifications ?? 0;
 
   const railLink = (item: NavItem) => {
@@ -123,9 +142,13 @@ export function MobileSideNav({
       <Link
         aria-current={active ? "page" : undefined}
         className={cn(
-          "relative flex w-[62px] shrink-0 flex-col items-center gap-1 rounded-[12px] py-2 text-[11px]",
-          active ? "bg-white font-semibold text-[#5a30cf] shadow-[0_1px_2px_rgba(22,20,31,0.08)]" : "text-[#6b6878]",
+          "relative flex size-11 justify-center shrink-0 flex-col items-center gap-1 rounded-[12px] py-2 text-[11px]",
+          active
+            ? "bg-[#f2edff] font-semibold text-[#5a30cf] shadow-[0_1px_2px_rgba(22,20,31,0.08)]"
+            : "text-[#6b6878]",
         )}
+        title={getNavigationLabel(item, locale)}
+        aria-label={getNavigationLabel(item, locale)}
         href={item.href}
         key={item.id}
       >
@@ -137,51 +160,16 @@ export function MobileSideNav({
         >
           {/* 하단 탭과 같은 그림(고르면 채운 모양) — 없으면 메뉴 아이콘 그대로. */}
           {NAV_GLYPHS[item.glyph ?? item.id] ? (
-            <span className="flex [&>svg]:size-[22px]">{NAV_GLYPHS[item.glyph ?? item.id]}</span>
+            <span className="flex [&>svg]:size-[22px]">
+              {NAV_GLYPHS[item.glyph ?? item.id]}
+            </span>
           ) : (
             <Icon aria-hidden="true" className="size-[21px]" />
           )}
         </span>
-        <span className="max-w-full truncate px-0.5">{getNavigationTabLabel(item, locale)}</span>
+
         {count > 0 && (
           <span className="absolute left-[37px] top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9.5px] font-semibold text-white ring-2 ring-[#f7f7f9]">
-            {badgeText(count)}
-          </span>
-        )}
-      </Link>
-    );
-  };
-
-  const sideLink = (item: NavItem) => {
-    const Icon = item.icon;
-    const active = item.id === activeItem;
-    const count = badges[item.id] ?? 0;
-    return (
-      <Link
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          // HIG 다듬기 2차: 줄 높이 44px(누르는 영역) · 글자 15px. 고른 줄의 채운 아이콘은 옅은 보라 바탕으로 비워 보인다(--knock).
-          "flex h-11 shrink-0 items-center gap-3 rounded-[10px] px-2.5 text-[15px] transition-colors",
-          active ? "bg-[#f1ecfd] font-semibold text-[#5a30cf] [--knock:#f1ecfd]" : "text-[#3a3746] hover:bg-[#f7f7f9]",
-        )}
-        href={item.href}
-        key={item.id}
-      >
-        {NAV_GLYPHS[item.glyph ?? item.id] ? (
-          <span className={cn("flex shrink-0 [&>svg]:size-5", active ? "text-[#7a52e6]" : "text-text-3")}>{NAV_GLYPHS[item.glyph ?? item.id]}</span>
-        ) : (
-          <Icon aria-hidden="true" className={cn("size-5 shrink-0", active ? "text-[#7a52e6]" : "text-text-3")} />
-        )}
-        <span className="min-w-0 flex-1 truncate">{getNavigationLabel(item, locale)}</span>
-        {count > 0 && (
-          <span
-            className={cn(
-              "flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10.5px] font-semibold tabular-nums",
-              item.id === "notifications" || item.id === "requests"
-                ? "bg-[#e5484d] text-white"
-                : "text-text-3",
-            )}
-          >
             {badgeText(count)}
           </span>
         )}
@@ -196,19 +184,41 @@ export function MobileSideNav({
         aria-label={labels.menu}
         data-shell-sidenav=""
         className={cn(
-          "relative z-[2] hidden w-[78px] shrink-0 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 bg-[#f7f7f9] pb-[max(14px,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pt-[max(14px,env(safe-area-inset-top))] fold:flex",
+          "relative z-[2] hidden w-[78px] shrink-0 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 bg-white border-r border-black/5 pb-[max(14px,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] pt-[max(14px,env(safe-area-inset-top))] fold:flex",
           collapsed ? "tablet:flex" : "tablet:hidden",
         )}
         style={{ boxSizing: "content-box" }}
       >
+        {collapsed && (
+          <button
+            aria-label={labels.expand}
+            className="hidden size-11 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted tablet:flex"
+            onClick={() => setNavCollapsed(false)}
+            type="button"
+          >
+            <PanelLeftOpen aria-hidden="true" className="size-[18px]" />
+          </button>
+        )}
         <button
           aria-label={labels.menu}
-          className="flex h-11 w-12 items-center justify-center rounded-[12px] text-foreground transition-colors hover:bg-black/[0.04]"
+          className="flex h-11 w-12 items-center justify-center rounded-[12px] text-foreground transition-colors hover:bg-black/[0.04] tablet:hidden"
+          data-reveal-handle=""
           onClick={onMenu}
           type="button"
         >
-          <svg aria-hidden="true" fill="none" height="19" viewBox="0 0 24 24" width="19">
-            <path d="M3 6h18M3 12h12M3 18h18" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+          <svg
+            aria-hidden="true"
+            fill="none"
+            height="19"
+            viewBox="0 0 24 24"
+            width="19"
+          >
+            <path
+              d="M3 6h18M3 12h12M3 18h18"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeWidth="2"
+            />
           </svg>
         </button>
         <button
@@ -219,8 +229,43 @@ export function MobileSideNav({
         >
           {editIcon}
         </button>
-        {tabItems.map(railLink)}
+        <div className="flex flex-col gap-1 tablet:hidden">
+          {tabItems.map(railLink)}
+        </div>
+        <div className="hidden flex-col gap-1 tablet:flex">
+          {top.map(railLink)}
+          {groups.map((g) => {
+            const summary = groupBadgeSummary(g.items, badges, locale);
+            return (
+              <button
+                type="button"
+                key={g.id}
+                title={g.label}
+                aria-label={summary ? `${g.label}, ${summary}` : g.label}
+                className={cn(
+                  "relative grid size-11 place-items-center rounded-xl",
+                  g.items.some((i) => i.id === activeItem)
+                    ? "bg-[#f2edff] text-[#6432cf]"
+                    : "text-[#6b6878]",
+                )}
+                onClick={() => {
+                  setChosen(g.id);
+                  setNavCollapsed(false);
+                }}
+              >
+                <g.icon size={21} aria-hidden="true" />
+                {summary && (
+                  <span aria-hidden="true" className="mm__dot mm__dot--rail" />
+                )}
+              </button>
+            );
+          })}
+        </div>
         <span className="min-h-2 flex-1" />
+        <div className="hidden flex-col tablet:flex">
+          {pinnedItems.map(railLink)}
+          {railLink(mobileNavBugs)}
+        </div>
         <Link
           aria-current={activeItem === "notifications" ? "page" : undefined}
           aria-label={labels.notifications}
@@ -243,16 +288,6 @@ export function MobileSideNav({
         >
           {userName.slice(0, 1)}
         </Link>
-        {collapsed && (
-          <button
-            aria-label={labels.expand}
-            className="mt-2 hidden size-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted tablet:flex"
-            onClick={() => setNavCollapsed(false)}
-            type="button"
-          >
-            <PanelLeftOpen aria-hidden="true" className="size-[18px]" />
-          </button>
-        )}
       </nav>
 
       {/* ── 사이드바: 태블릿 가로. 접으면 위 레일로. ── */}
@@ -264,97 +299,60 @@ export function MobileSideNav({
           collapsed ? "tablet:hidden" : "tablet:flex",
         )}
       >
-        <div className="flex items-center gap-2.5 px-2 pb-3 pt-1">
-          <Link className="flex items-center gap-2.5" href="/mobile">
-            <FoldyMark size={30} />
-            <span className="wordmark text-[19px] text-foreground">Foldy</span>
-          </Link>
-          <Link
-            aria-label={labels.notifications}
-            className="relative ml-auto flex size-[30px] items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted"
-            href="/mobile/notifications"
-          >
-            <Bell aria-hidden="true" className="size-[18px]" />
-            {notifications > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-semibold text-white ring-2 ring-background">
-                {badgeText(notifications)}
-              </span>
-            )}
-          </Link>
-          <button
-            aria-label={labels.collapse}
-            className="flex size-[30px] items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted"
-            onClick={() => setNavCollapsed(true)}
-            type="button"
-          >
-            <PanelLeftClose aria-hidden="true" className="size-[17px]" />
-          </button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {menuItems.map(sideLink)}
-          {opsItems.length > 0 && (
+        <MobileMenuPanel
+          key={chosen ?? "current"}
+          initialGroup={chosen ?? ""}
+          activeItem={activeItem}
+          actionItems={actionItems}
+          badges={badges}
+          session={session}
+          locale={locale}
+          menuItems={menuItems}
+          opsItems={opsItems}
+          opsTitle={opsTitle}
+          pinnedItems={pinnedItems}
+          orgSwitch={orgSwitch}
+          onClose={() => {}}
+          open={!collapsed}
+          userName={userName}
+          userSub={session?.organization?.name || userRole}
+          labels={{
+            accountSettings: common.accountSettings,
+            clear: common.clear,
+            close: labels.menu,
+            comms: common.menuGroupComms,
+            frequent: common.menuFrequent,
+            search: common.menuSearch,
+            searchEmpty: common.menuSearchEmpty,
+            work: common.menuGroupWork,
+          }}
+          controls={
             <>
-              <p className="px-2.5 pb-1 pt-3 text-[12px] font-semibold text-text-3">
-                {opsTitle}
-              </p>
-              {opsItems.map(sideLink)}
+              <Link
+                aria-label={labels.notifications}
+                className="relative"
+                href="/mobile/notifications"
+              >
+                <Bell />
+                {notifications > 0 && (
+                  <span className="absolute right-0 top-0 rounded-full bg-rose-600 px-1 text-[10px] text-white">
+                    {badgeText(notifications)}
+                  </span>
+                )}
+              </Link>
+              <button
+                aria-label={labels.collapse}
+                onClick={() => {
+                  setChosen(undefined);
+                  setNavCollapsed(true);
+                }}
+                type="button"
+              >
+                <PanelLeftClose />
+              </button>
             </>
-          )}
-          {pinnedItems.length > 0 || actionItems.length > 0 ? (
-            <div className="mt-2 flex flex-col gap-0.5 border-t-[0.5px] border-[var(--separator)] pt-2">
-              {pinnedItems.map(sideLink)}
-              {actionItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    className="flex h-11 shrink-0 items-center gap-3 rounded-[10px] px-2.5 text-left text-[15px] text-[#3a3746] transition-colors hover:bg-[#f7f7f9]"
-                    key={item.id}
-                    onClick={item.onSelect}
-                    type="button"
-                  >
-                    <Icon aria-hidden="true" className="size-5 shrink-0 text-text-3" />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-        {orgSwitch ? <OrgSwitchRow compact data={orgSwitch} onOpen={orgSwitch.onOpen} /> : null}
-        <div className="mt-2 flex items-center gap-1 pt-2.5">
-          <Link
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[11px] px-2 py-1.5 transition-colors hover:bg-muted"
-            href="/account?mode=mobile"
-          >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#ede7fc] text-[12.5px] font-semibold text-[#5a30cf]">
-              {userName.slice(0, 1)}
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold">{userName}</span>
-              <span className="block truncate text-[11px] font-semibold text-muted-foreground">{userRole}</span>
-            </span>
-          </Link>
-          <Link
-            aria-current={activeItem === mobileNavBugs.id ? "page" : undefined}
-            aria-label={getNavigationLabel(mobileNavBugs, locale)}
-            className="flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted"
-            href={mobileNavBugs.href}
-            title={getNavigationLabel(mobileNavBugs, locale)}
-          >
-            <mobileNavBugs.icon aria-hidden="true" className="size-4" />
-          </Link>
-          {/* 로그아웃 — 스와이프 뒤로가기 밑그림(화면 복제본 · 개인정보 포함)을 먼저 비운다. */}
-          <form action={signOut} className="shrink-0" onSubmit={clearSwipeSnapshots}>
-            <button
-              aria-label={labels.logout}
-              className="flex size-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted"
-              title={labels.logout}
-              type="submit"
-            >
-              <LogOut aria-hidden="true" className="size-4" />
-            </button>
-          </form>
-        </div>
+          }
+        />
       </nav>
     </>
   );

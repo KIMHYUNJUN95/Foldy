@@ -1,292 +1,195 @@
-/*
- * 전체 메뉴(폰 서랍 · 넓은 화면 360px 서랍) + 하단 탭 편집 시트 — 화이트 리디자인(2026-10-15, 시안 Menu-Phone · TabEdit-Phone).
- * 상자 · 테두리 없음, 고른 줄은 옅은 보라 바탕(#f4f1fd)만, 누르면 .97 로 살짝 눌림. 움직임 줄이기 설정이면 전부 끈다.
- * docs/product/16-mobile-navigation.md 「전체 메뉴 · 하단 탭 편집 — 화이트 리디자인」
- */
-
-/* ── 전체 메뉴 ─────────────────────────────────────────────────────────── */
+/* 2A — shared drawer and tablet navigation */
 .mm {
+  position: relative;
   display: flex;
-  min-height: 0;
   flex: 1;
   flex-direction: column;
-  color: #16141f;
+  min-height: 0;
+  min-width: 0;
+  color: #262636;
+  letter-spacing: -0.025em;
 }
-.mm__top {
-  display: flex;
-  height: 44px;
-  align-items: center;
-  justify-content: flex-end;
-}
-.mm__close {
-  display: flex;
-  width: 44px;
-  height: 44px;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text-3);
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
-}
-.mm__close:active {
-  transform: scale(0.94);
-  background: #f4f4f7;
-}
+.mm__top,
+.mm__brand,
+.mm__row,
 .mm__me {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 0 8px;
-  border-radius: 14px;
-  color: #16141f;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
+  gap: 10px;
 }
-.mm__me:active {
-  transform: scale(0.97);
-  background: #f7f7f9;
+.mm__top {
+  flex: none;
+  min-height: 60px;
+  gap: 0;
 }
-.mm__avatar {
-  display: flex;
-  width: 48px;
-  height: 48px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: #ede7fc;
-  color: #5a30cf;
-  font-size: 18px;
-  font-weight:600;
+.mm__brand {
+  margin-right: auto;
+  gap: 7px;
+  font-size: 21px;
 }
-.mm__me-name {
-  display: block;
-  overflow: hidden;
-  font-size: 17px;
-  font-weight:600;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mm__top > :not(.mm__brand, .sr-only) {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  color: #545568;
 }
-.mm__me-sub {
-  display: block;
-  overflow: hidden;
-  margin-top: 1px;
-  color: var(--text-3);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mm__top > :not(.mm__brand) svg {
+  width: 19px;
 }
 .mm__search {
-  display: flex;
-  height: 46px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding: 0 14px;
-  border-radius: 14px;
-  background: #f4f4f7;
-  color: var(--text-3);
-}
-.mm__search input {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: #16141f;
-  font: inherit;
-  /* 16px 아래면 iOS 가 입력할 때 화면을 확대한다. */
+  width: 100%;
+  flex: none;
+  background: #f5f5f8;
+  padding: 10px 12px;
+  border-radius: 12px;
   font-size: 16px;
-  outline: none;
-}
-.mm__search input::placeholder {
-  color: #8b8898;
-}
-.mm__search input::-webkit-search-cancel-button {
-  display: none;
-}
-.mm__clear {
-  display: flex;
-  width: 32px;
-  height: 32px;
-  margin-right: -8px;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-3);
 }
 .mm__scroll {
   min-height: 0;
   flex: 1;
-  margin: 0 -16px;
-  padding: 0 16px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-.mm__scroll::-webkit-scrollbar {
-  display: none;
-}
-.mm__label {
-  display: block;
-  padding: 14px 12px 4px;
-  color: var(--text-done);
-  font-size: 12px;
-  font-weight: 600;
-}
-.mm__freq {
-  padding-bottom: 16px;
-  border-bottom: 0.5px solid var(--separator);
-}
-.mm__freq .mm__label {
-  padding: 16px 8px 12px;
-}
-.mm__freq-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.mm__tile {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  color: #3a3746;
-  font-size: 12px;
-  font-weight: 500;
-}
-.mm__tile-ico {
-  display: flex;
-  width: 56px;
-  height: 56px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 18px;
-  background: #f4f1fd;
-  color: #7a52e6;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-.mm__tile:active .mm__tile-ico {
-  transform: scale(0.94);
-}
-.mm__tile-lbl {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mm__row,
+.mm__me {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .mm__row {
-  display: flex;
-  height: 50px;
-  align-items: center;
-  gap: 14px;
-  padding: 0 12px;
-  border-radius: 12px;
-  color: #16141f;
-  font-size: 16px;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
+  position: relative;
 }
-.mm__row:active {
-  transform: scale(0.97);
-  background: #f7f7f9;
+.mm__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: #7a52e6;
+  border-radius: 50%;
 }
-.mm__row-ico {
-  width: 21px;
-  height: 21px;
-  flex-shrink: 0;
-  color: var(--text-3);
-  stroke-width: 1.7;
+.mm__dot--rail {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px white;
 }
-.mm__row-lbl {
-  min-width: 0;
-  flex: 1;
+.mm__group svg {
+  margin-left: auto;
+  width: 16px;
+  color: #747689;
+  transition: transform 0.2s;
+}
+.mm__group[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.mm__sub {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.24s cubic-bezier(0.22, 0.8, 0.26, 1);
+}
+.mm__sub.is-open {
+  grid-template-rows: 1fr;
+}
+.mm__sub nav {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-height: 0;
+}
+.mm__sub .mm__row {
+  padding-left: 30px;
+  font-size: 15px;
+  font-weight: 450;
+  color: #49485b;
+}
+.mm .mm__row.is-active {
+  color: #6334ce;
+  font-weight: 700;
+}
+.mm__row.is-active:before {
+  position: absolute;
+  content: "";
+  left: 1px;
+  height: 18px;
+  width: 3px;
+  border-radius: 4px;
+  background: #7a52e6;
 }
 .mm__row-count {
-  color: var(--text-3);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.mm__row.is-active {
-  background: #f4f1fd;
-  color: #5a30cf;
-  font-weight: 600;
-}
-.mm__row.is-active .mm__row-ico,
-.mm__row.is-active .mm__row-count {
-  color: #7a52e6;
-}
-.mm__empty {
-  padding: 28px 12px;
-  color: var(--text-3);
-  font-size: 14px;
-  text-align: center;
+  margin-left: auto;
+  background: #eee9ff;
+  color: #6334ce;
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 20px;
 }
 .mm__pinned {
-  /* 로그(2026-12-07) — 묶음 밖 고정 줄. 위쪽 구분선 하나, 아래 「계정 설정 · 버그 신고」와는 그쪽 구분선을 지운다(선 한 줄만). */
-  display: flex;
-  flex-shrink: 0;
-  flex-direction: column;
-  margin: 0 -16px;
-  padding: 6px 16px;
-  border-top: 0.5px solid var(--separator);
+  border-top: 1px solid #ececf2;
+  max-height: 32%;
+  overflow-y: auto;
+  flex: none;
 }
-.mm__pinned + .mm__foot {
-  border-top: 0;
-  padding-top: 0;
+.mm__pinned .mm__row,
+.mm__popup .mm__row {
+  font-size: 15px;
+  font-weight: 500;
 }
-.mm__foot {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  gap: 0 6px;
-  margin: 0 -16px;
-  padding: 12px 16px 0;
-  border-top: 0.5px solid var(--separator);
+.mm__empty {
+  padding: 16px;
+  color: #656578;
 }
-.mm__foot-link {
-  display: flex;
-  height: 44px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border-radius: 12px;
-  color: #3a3746;
-  font-size: 14px;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
+.mm__me {
+  min-height: 60px;
+  font-size: 15px;
 }
-.mm__foot-link:first-child {
-  flex: 1 0 auto;
-  min-width: 0;
-  max-width: 100%;
+.mm__avatar {
+  display: grid;
+  place-items: center;
+  background: #ede9fc;
+  border-radius: 50%;
+  color: #6334ce;
+  width: 34px;
+  height: 34px;
 }
-/* 「문의 · 버그 신고」(0-H 4/4)가 ja · en 좁은 폭에서 계정 설정을 「ア…」로 밀어 버려 — 안 맞으면 다음 줄로, 그래도 길면 말줄임. */
-.mm__foot-link:last-child {
-  min-width: 0;
-  max-width: 100%;
+.mm__popup {
+  position: absolute;
+  bottom: 63px;
+  left: 0;
+  right: 0;
+  max-height: calc(100% - 65px);
+  overflow: auto;
+  background: white;
+  padding: 7px;
+  border-radius: 17px;
+  box-shadow:
+    0 8px 34px #1b153326,
+    0 1px 4px #1b15330d;
+  border: 1px solid #ededf2;
 }
-.mm__foot-link:active {
-  transform: scale(0.97);
-  background: #f7f7f9;
+.mm__popup form {
+  border-top: 1px solid #eee;
+  color: #ab3544;
 }
-.mm__foot-link.is-active {
-  color: #5a30cf;
-  font-weight: 600;
+.mm__row:hover,
+.mm__me[aria-expanded="true"] {
+  background: #f6f5fa;
 }
-.mm__foot-link svg {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  stroke-width: 1.7;
+.mm button:focus-visible,
+.mm a:focus-visible {
+  outline: 2px solid #7547de;
+  outline-offset: -2px;
 }
-
+@media (prefers-reduced-motion: reduce) {
+  .mm__sub,
+  .mm__group svg {
+    transition: none;
+  }
+}
 /* ── 하단 탭 편집 시트 ─────────────────────────────────────────────────── */
 .te-head {
   display: flex;
@@ -298,7 +201,7 @@
   margin: 0;
   color: #16141f;
   font-size: 20px;
-  font-weight:600;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 .te-head__sub {
@@ -351,7 +254,9 @@
   border-radius: 16px;
   background: #f1ecfd;
   color: #5a30cf;
-  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 180ms ease;
+  transition:
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms ease;
 }
 .te__lbl {
   max-width: 100%;
@@ -381,7 +286,9 @@
   justify-content: center;
   border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 0 0 1px #e4e2ea, 0 2px 6px -2px rgba(22, 20, 31, 0.25);
+  box-shadow:
+    0 0 0 1px #e4e2ea,
+    0 2px 6px -2px rgba(22, 20, 31, 0.25);
   color: #3a3746;
   transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }

@@ -23,7 +23,7 @@ import { getCurrentOpenSession } from "@/lib/attendance-sessions";
 import { cleanActivityPlace, getActivityWhat } from "@/lib/home-activity";
 import { formatTokyoDateTitle } from "@/lib/home-date-title";
 import { getDictionary } from "@/lib/i18n";
-import { getMobileNotificationBadge } from "@/lib/nav-badges";
+import { getMobileNavBadges } from "@/lib/nav-badges";
 import {
   formatActivityTimeJst,
   getHomeActiveCleaningSession,
@@ -396,7 +396,7 @@ export default async function MobileHomePage() {
   const m = dictionary.mobile;
   const bandsPromise = loadHomeBands(session);
 
-  const badges = getMobileNotificationBadge();
+  const badges = getMobileNavBadges();
   const data = loadHomeBody(session);
   const navBadges = await badges;
 

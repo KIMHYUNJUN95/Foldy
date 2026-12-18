@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronLeft, ChevronRight, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeftRight, ChevronLeft, ChevronRight, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { signOut } from "@/app/auth/actions";
 import { OrgSwitchList } from "@/components/shell/org-switch-list";
 import type { DisplayRole } from "@/lib/support-mode";
@@ -10,14 +10,7 @@ import type { SwitchableOrganization } from "@/lib/active-organization";
 import { otherOrganizationCount } from "@/lib/org-switch-view";
 import "@/components/shell/org-switch.css";
 
-/**
- * PC 오른쪽 위 내 메뉴(PMS 0-B UI, 2026-12-07) — 소속 회사 2곳 이상이거나 Foldy 운영자일 때 아바타가 이 메뉴를 연다(둘 다
- * 아니면 셸이 예전처럼 /account 링크를 그린다). 메뉴: 내 정보 · 다른 회사로 이동(N곳 더, 다른 회사가 있을 때만) · Foldy 운영자
- * 콘솔(운영자만, G5 결정 6) · 로그아웃. 「다른 회사로 이동」은 **같은 카드**
- * 안에서 회사 목록으로 바뀐다(폭 280 그대로). 키보드: ↑↓ 이동 · Esc(목록 → 메뉴 → 닫고 아바타로). 바깥 클릭으로 닫힘.
- * 시안 https://claude.ai/artifact/N6fEat82kRweqeYqgM1m9k · docs/product/05-admin-web-ia.md 「상단 줄 — 내 메뉴」
- */
-
+/** PC 사이드바 하단 계정 메뉴. 회사 목록과 로그인한 운영자 콘솔은 기존 권한을 따른다. */
 const CLOSE_MS = 120;
 
 type View = "menu" | "list";
@@ -35,6 +28,7 @@ export function AdminAccountMenu({
 }: {
   avatarLabel: string;
   copy: {
+    accountSettings?: string;
     back: string;
     opsConsole: string;
     chooseCompany: string;
@@ -176,12 +170,14 @@ export function AdminAccountMenu({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={avatarLabel}
-        className="top__av osw-av"
+        className="asb-account osw-av"
         onClick={toggle}
         ref={avatarRef}
         type="button"
       >
-        {initial}
+        <span className="asb-avatar">{initial}</span>
+        <span className="asb-name">{userName}<small>{orgName}</small></span>
+        <ChevronRight aria-hidden />
       </button>
 
       {open ? (
@@ -211,13 +207,20 @@ export function AdminAccountMenu({
               <Link
                 className="osw-item"
                 data-osw-item=""
-                href="/account?mode=admin"
+                href="/account?mode=admin#identity"
                 onClick={() => close(false)}
                 role="menuitem"
               >
                 <UserRound aria-hidden="true" />
                 <span className="osw-item__lbl">{copy.myProfile}</span>
               </Link>
+              {copy.accountSettings && (
+                <Link className="osw-item" data-osw-item="" href="/account?mode=admin"
+                  onClick={() => close(false)} role="menuitem">
+                  <Settings aria-hidden />
+                  <span className="osw-item__lbl">{copy.accountSettings}</span>
+                </Link>
+              )}
               {others > 0 ? (
                 <button
                   className="osw-item"

@@ -160,8 +160,8 @@ Member finds a Foldy problem
 
 ## Entry Points
 
-- mobile side-menu **footer**, next to Logout → "버그 신고" (`/mobile/bugs`). It is intentionally not in the side-menu nav list nor the pinnable bottom-bar pool — it is a low-frequency utility. See `docs/product/16-mobile-navigation.md` → Side menu → Footer.
-- optional: account/help entry (deferred)
+- The mobile and PC sidebars pin “문의 · 버그 신고” above the profile button. Both open `/mobile/bugs`. Sign-out is inside the profile menu. See [2A](sidebar-2a.md).
+- The account help section also links to `/mobile/bugs`.
 
 ## Main Fields
 

@@ -4,13 +4,13 @@ import MobileHomePage from "@/app/mobile/page";
 const mocks = vi.hoisted(() => ({
   allowed: vi.fn(() => true),
   read: vi.fn(() => new Promise(resolve => setTimeout(resolve, 120))),
-  badge: vi.fn(() => new Promise(resolve => setTimeout(() => resolve({}), 80))),
+  badge: vi.fn(() => new Promise(resolve => setTimeout(() => resolve({ cleaning: 2, notifications: 1 }), 80))),
 }));
 vi.mock("@/lib/session", () => ({
   getCurrentAppSession: () => ({ organization: { id: "company" }, user: { id: "viewer", preferredLanguage: "ko" } }),
   hasOrganizationContext: mocks.allowed,
 }));
-vi.mock("@/lib/nav-badges", () => ({ getMobileNotificationBadge: mocks.badge }));
+vi.mock("@/lib/nav-badges", () => ({ getMobileNavBadges: mocks.badge }));
 vi.mock("@/lib/home", () => ({
   getHomeActiveCleaningSession: mocks.read, getHomeCheckInOutReservations: mocks.read, getHomeTodayActivity: mocks.read,
 }));
@@ -33,7 +33,7 @@ it("홈은 배지보다 본문이 늦어도 본문 조회를 먼저 시작하고
   expect(mocks.badge).toHaveBeenCalledOnce();
   expect(mocks.read).toHaveBeenCalledTimes(6);
   await vi.advanceTimersByTimeAsync(80);
-  expect(await page).toBeTruthy();
+  expect((await page).props.badges).toEqual({ cleaning: 2, notifications: 1 });
   expect(vi.getTimerCount()).toBe(6);
   await vi.advanceTimersByTimeAsync(40);
   expect(vi.getTimerCount()).toBe(0);

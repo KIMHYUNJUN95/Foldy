@@ -1,159 +1,105 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
 import { haptic } from "@/lib/haptics";
 
-/**
- * 왼쪽 메뉴(서랍)를 손가락으로 끌어 닫기 (2026-10-21 네이티브급 움직임 점검).
- *
- * 전엔 열고 닫기가 버튼 · 바깥 탭 · Esc 뿐이었다. 이제 열린 메뉴를 왼쪽으로 밀면 손가락을 따라 밀리고(넓은 화면은 뒤 어둠도 같이 걷힘),
- * 메뉴 폭의 30% 넘게 밀었거나 왼쪽으로 빠르게 튕겼으면 닫힌다. 아니면 제자리로.
- * - 세로로 먼저 움직이면 그 손짓은 메뉴 목록 스크롤 몫. 입력칸(메뉴 검색)에서 시작한 손짓은 받지 않는다.
- * - 끄는 동안은 누름 반응을 끈다(`html[data-gesture]`, globals.css 「누름 반응」).
- * - 서랍의 `transform` · `transition` 은 React(셸)가 열림 상태로 쥐고 있다 — 끄는 동안만 인라인으로 덮고, 닫을 때는 전환을 되돌린 뒤
- *   `onClose` 로 React 가 -100% 를 쓰게 한다.
- */
-
 const SLOP = 8;
-const CLOSE_RATIO = 0.3;
 const FLICK = 0.4; // px/ms
 
+// 열기는 메뉴 손잡이만 사용한다. 본문 가로 손짓은 화면 뒤로가기와 각 화면에 맡긴다.
 export function useDrawerDragClose({
-  drawerRef,
-  backdropRef,
-  open,
-  onClose,
+  drawerRef, revealRef, open, onClose, onOpen,
 }: {
   drawerRef: RefObject<HTMLElement | null>;
-  backdropRef?: RefObject<HTMLElement | null>;
+  revealRef: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
+  onOpen: () => void;
 }) {
-  const openRef = useRef(open);
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    openRef.current = open;
-    onCloseRef.current = onClose;
-  });
-
   useEffect(() => {
     const drawer = drawerRef.current;
-    if (!drawer) return;
+    const frame = revealRef.current;
+    if (!drawer || !frame) return;
     let phase: "idle" | "pending" | "dragging" = "idle";
-    let startX = 0;
-    let startY = 0;
-    let width = 0;
-    let offset = 0;
-    let lastX = 0;
-    let lastT = 0;
-    let velocity = 0;
-    let baseTransition = "";
-    let frame = 0;
+    let startX = 0, startY = 0, width = 0, offset = 0;
+    let lastX = 0, lastT = 0, velocity = 0;
+    let raf = 0;
 
-    function render() {
-      frame = 0;
-      drawer!.style.transform = `translate3d(${offset}px, 0, 0)`;
-      const backdrop = backdropRef?.current;
-      if (backdrop && width > 0) backdrop.style.opacity = String(1 + offset / width);
-    }
-
-    function onTouchStart(event: TouchEvent) {
-      cancelDrag();
-      if (!openRef.current || event.touches.length !== 1) return;
+    const render = () => {
+      raf = 0;
+      const progress = Math.min(1, Math.max(0, Number(open) + offset / width));
+      frame.style.setProperty("--menu-progress", String(progress));
+    };
+    const finish = (released: boolean) => {
+      const dragging = phase === "dragging";
+      phase = "idle";
+      if (!dragging) return;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      document.documentElement.removeAttribute("data-gesture");
+      frame.removeAttribute("data-dragging-menu");
+      frame.style.removeProperty("--menu-progress");
+      const direction = open ? -1 : 1;
+      if (released && (offset * direction >= width * .3 || velocity * direction >= FLICK)) {
+        haptic("light");
+        if (open) onClose();
+        else onOpen();
+      }
+    };
+    const cancel = () => finish(false);
+    const start = (event: TouchEvent) => {
+      cancel();
+      if (event.touches.length !== 1) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [data-swipe-back="off"]')) return;
+      if (!open && !target?.closest("[data-reveal-handle]")) return;
+      if (open && target?.closest('input, textarea, select, [contenteditable="true"], [data-swipe-back="off"]')) return;
       phase = "pending";
       startX = lastX = event.touches[0].clientX;
       startY = event.touches[0].clientY;
       lastT = event.timeStamp;
-      velocity = 0;
-    }
-
-    function onTouchMove(event: TouchEvent) {
+      offset = velocity = 0;
+    };
+    const move = (event: TouchEvent) => {
       if (phase === "idle") return;
-      if (event.touches.length !== 1) return cancelDrag();
-      const touch = event.touches[0];
-      if (!touch) return;
-      const dx = touch.clientX - startX;
-      const dy = touch.clientY - startY;
+      if (event.touches.length !== 1) return cancel();
+      const { clientX: x, clientY: y } = event.touches[0];
       if (phase === "pending") {
+        const dx = x - startX, dy = y - startY;
         if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
-        // 왼쪽으로 뚜렷이 가로인 손짓만 — 세로 · 오른쪽은 목록 스크롤 몫.
-        if (dx >= 0 || Math.abs(dx) <= Math.abs(dy) * 1.2) {
-          phase = "idle";
-          return;
-        }
+        if ((open ? dx >= 0 : dx <= 0) || Math.abs(dx) <= Math.abs(dy) * 1.2) return cancel();
+        width = drawer.getBoundingClientRect().width;
+        if (!width) return cancel();
         phase = "dragging";
-        startX = touch.clientX; // 판정 거리만큼 튀지 않게
-        width = drawer!.getBoundingClientRect().width;
-        baseTransition = drawer!.style.transition;
-        drawer!.style.transition = "none";
-        if (backdropRef?.current) backdropRef.current.style.transition = "none";
+        startX = x;
+        frame.setAttribute("data-dragging-menu", "");
         document.documentElement.setAttribute("data-gesture", "");
       }
       if (event.cancelable) event.preventDefault();
-      const dt = event.timeStamp - lastT;
-      if (dt > 0) velocity = (touch.clientX - lastX) / dt;
-      lastX = touch.clientX;
+      if (event.timeStamp > lastT) velocity = (x - lastX) / (event.timeStamp - lastT);
+      lastX = x;
       lastT = event.timeStamp;
-      offset = Math.min(0, touch.clientX - startX);
-      if (!frame) frame = requestAnimationFrame(render);
-    }
-
-    function onTouchEnd(event: TouchEvent) {
-      finishDrag(event.touches.length === 0);
-    }
-
-    function cancelDrag() {
-      finishDrag(false);
-    }
-
-    function onVisibility() {
-      if (document.hidden) cancelDrag();
-    }
-
-    function finishDrag(released: boolean) {
-      if (phase !== "dragging") {
-        phase = "idle";
-        return;
-      }
-      phase = "idle";
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
-      document.documentElement.removeAttribute("data-gesture");
-      const close = released && openRef.current && (-offset >= width * CLOSE_RATIO || velocity <= -FLICK);
-      // 남은 거리를 원래 곡선으로 마저 간다(닫힘: React 가 -100% 를 쓴다 · 취소: 제자리).
-      drawer!.style.transition = baseTransition;
-      const backdrop = backdropRef?.current;
-      if (backdrop) {
-        // 지금 어둠에서 이어서 걷히거나(닫힘) 돌아온다(취소) — 클래스 값으로 바로 돌리면 한 번 번쩍인다.
-        backdrop.style.transition = "";
-        backdrop.style.opacity = close ? "0" : "";
-        if (close) window.setTimeout(() => (backdrop.style.opacity = ""), 400);
-      }
-      if (close) {
-        haptic("light");
-        onCloseRef.current();
-      } else {
-        drawer!.style.transform = openRef.current ? "translate3d(0, 0, 0)" : "translate3d(-100%, 0, 0)";
-      }
-      offset = 0;
-    }
-
-    drawer.addEventListener("touchstart", onTouchStart, { passive: true });
-    drawer.addEventListener("touchmove", onTouchMove, { passive: false });
-    drawer.addEventListener("touchend", onTouchEnd);
-    drawer.addEventListener("touchcancel", cancelDrag);
-    window.addEventListener("pagehide", cancelDrag);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      drawer.removeEventListener("touchstart", onTouchStart);
-      drawer.removeEventListener("touchmove", onTouchMove);
-      drawer.removeEventListener("touchend", onTouchEnd);
-      drawer.removeEventListener("touchcancel", cancelDrag);
-      window.removeEventListener("pagehide", cancelDrag);
-      document.removeEventListener("visibilitychange", onVisibility);
-      cancelDrag();
+      offset = x - startX;
+      if (!raf) raf = requestAnimationFrame(render);
     };
-  }, [drawerRef, backdropRef]);
+    const end = (event: TouchEvent) => {
+      if (event.timeStamp - lastT > 100) velocity = 0;
+      finish(event.touches.length === 0);
+    };
+    const visibility = () => { if (document.hidden) cancel(); };
+    frame.addEventListener("touchstart", start, { passive: true });
+    frame.addEventListener("touchmove", move, { passive: false });
+    frame.addEventListener("touchend", end);
+    frame.addEventListener("touchcancel", cancel);
+    window.addEventListener("pagehide", cancel);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      frame.removeEventListener("touchstart", start);
+      frame.removeEventListener("touchmove", move);
+      frame.removeEventListener("touchend", end);
+      frame.removeEventListener("touchcancel", cancel);
+      window.removeEventListener("pagehide", cancel);
+      document.removeEventListener("visibilitychange", visibility);
+      cancel();
+    };
+  }, [drawerRef, revealRef, open, onOpen, onClose]);
 }

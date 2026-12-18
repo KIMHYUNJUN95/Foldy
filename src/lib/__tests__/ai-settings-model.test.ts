@@ -102,6 +102,10 @@ describe("aiUsagePercent — 이번 달 한도 중 쓴 만큼(돈은 보여 주�
     expect(aiUsagePercent({ spentMicroUsd: 9_990_000, capMicroUsd: 10_000_000, capBlocked: "reached" })).toBe(100);
   });
 
+  it("Foldy 전체 한도에 닿아 막혔으면 회사는 덜 썼어도 100%(2026-12-18 결정 — 회사 화면은 막혔다는 것만 보인다)", () => {
+    expect(aiUsagePercent({ spentMicroUsd: 2_000_000, capMicroUsd: 10_000_000, capBlocked: "reached" })).toBe(100);
+  });
+
   it("한도를 모르면(null) % 없이", () => {
     expect(aiUsagePercent({ spentMicroUsd: 100, capMicroUsd: null, capBlocked: null })).toBeNull();
   });

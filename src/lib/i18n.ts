@@ -196,8 +196,6 @@ const FALLBACK_DICTIONARY = {
    */
   aiSetup: {
     on: {
-      title: "Company AI is on",
-      view: "View setup",
       pause: "Pause",
       resume: "Turn back on",
       pausedToast: "Company AI is paused",
@@ -14073,8 +14071,6 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
    */
   aiSetup: {
     on: {
-      title: "회사 AI가 켜져 있어요",
-      view: "세팅 보기",
       pause: "멈추기",
       resume: "다시 켜기",
       pausedToast: "회사 AI를 멈췄어요",
@@ -27710,8 +27706,6 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
    */
   aiSetup: {
     on: {
-      title: "会社のAIはオンです",
-      view: "設定を見る",
       pause: "停止する",
       resume: "再開する",
       pausedToast: "会社のAIを停止しました",

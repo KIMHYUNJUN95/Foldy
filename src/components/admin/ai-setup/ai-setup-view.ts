@@ -91,6 +91,11 @@ export function resumeStep(state: AiSetupState): AiSetupStep {
   return Math.min(6, Math.max(1, state.setupStep + 1)) as AiSetupStep;
 }
 
+/** Beds24 가 없을 때 「설정 › 연결」 링크 — 저장할 수 있고 연결 화면을 열 수 있는 사람에게만(매니저는 눌러도 권한 없음, 2026-12-18 결정). */
+export function showConnectLink(state: Pick<AiSetupState, "canOpenIntegrations">, readOnly: boolean): boolean {
+  return !readOnly && state.canOpenIntegrations;
+}
+
 /** 단계 목록에서 바로 갈 수 있나 — 저장한 데까지 + 그다음 하나. 보기만 하는 사람은 모두. */
 export function canOpenStep(step: AiSetupStep, state: AiSetupState, readOnly: boolean): boolean {
   if (readOnly || state.setupCompletedAt) return true;

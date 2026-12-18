@@ -57,7 +57,7 @@
 
 | 표 | 칸 (핵심만) | 51 §4-1 에서 바뀐 점 |
 | --- | --- | --- |
-| `ai_org_settings` | `organization_id` pk · `enabled` · `paused_at/by`(회사 전체 끔) · `guest_display_name` · `signature jsonb`(언어별) · `tone` · `emoji` · `languages text[]` · `disclosure_text jsonb`(언어별, 빈 값 불가) · `access_info_days_before` · `human_active_minutes` · `max_consecutive_auto` · `monthly_budget_micro_usd` · `retention_days` · `schedule jsonb`(시간표) | **따로 표로 확정**(`organization_settings` 칸이 이미 많음). 모델 고르기 칸 없앰(Foldy 가 고름, §5-1 A안) |
+| `ai_org_settings` | `organization_id` pk · `enabled` · `paused_at/by`(회사 전체 끔) · `guest_display_name` · `signature jsonb`(언어별) · `tone` · `emoji` · `languages text[]` · `disclosure_text jsonb`(언어별, 빈 값 불가) · `access_info_days_before` · `human_active_minutes` · `max_consecutive_auto` · `retention_days` · `schedule jsonb`(시간표) | **따로 표로 확정**(`organization_settings` 칸이 이미 많음). 모델 고르기 칸 없앰(Foldy 가 고름, §5-1 A안) |
 | `knowledge_items` | 51 그대로 + `use_count` · `last_used_at` | 근거로 쓰인 횟수(③ 화면) |
 | `knowledge_item_texts` | 51 그대로 | |
 | `knowledge_candidates` | `organization_id` · `source`(edited_reply/handoff/gap/manual_import/past_conversation) · `source_ref` · `topic_key` · `building_id` · `draft_body jsonb` · `status`(pending/approved/dismissed) · `item_id`(승인되면) | **「승인 대기」 목록 하나**(§12-13 #7). 기존 `guest_reply_candidates` 는 이 표로 옮기고 이름만 남겼다가 지움 |
@@ -848,7 +848,7 @@ AI 고지 한 줄은 **AI 가 자동으로 보낸 대화의 첫 답에만** 붙�
 
 우리 회사 지식 채우기는 마법사와 따로 **묶음 F2** 로 짓는다 — 순서는 51 §7-2(2026-12-17 다시 정함).
 
-### 12-6. 설정 › AI 탭 (2026-12-18 사용자 확정 — 정할 것 6개 추천안대로 · 로컬 구현 · 커밋 전)
+### 12-6. 설정 › AI 탭 (2026-12-18 사용자 확정 — 정할 것 6개 추천안대로 · 구현 · 운영 배포 `6e180262`)
 
 시안: https://claude.ai/artifact/9JNWk7QdcCnGUhiLTyt3uS. 회사 AI 의 **켜기 · 멈추기 · 동의 · 한도 · 사용량**은 이 탭 한 곳에서 본다(56 §12 와 맞춤). 마이그레이션 없음 · 새 한도 막기 없음.
 
@@ -864,8 +864,19 @@ AI 고지 한 줄은 **AI 가 자동으로 보낸 대화의 첫 답에만** 붙�
 - **머리 상태 차례:** 멈춤 > 한도(다 씀 · 0) > 동의(없음 · 옛 판) > 켜짐. 새 회사 = 「AI 세팅 시작하기」, 세팅 중 = 「이어서 하기」, 거둔 채 = 「다시 동의하기」. 멈췄으면 「이름 · 날짜 시각에 멈춤」(회사 시간대).
 - **PC** `/admin/settings/ai` — 설정 탭 「AI」 는 알림 뒤 · Foldy 지원 접근 앞. 왼쪽 = 머리 · 「AI를 쓰는 곳」(손님 메시지 답장 · 상태 글 · 「답장 세팅 보기」) · 「AI 사용 동의」(두 줄 · 전문 보기 · 거두기), 오른쪽 = 「이번 달 사용량」(%, 막대 — 다 쓰면 빨강, 답장 초안 · 지식베이스 답 후보 · 시험 채팅 횟수, 「N월 1일에 다시 채워져요」 / 다 쓰면 「한도를 늘리려면 Foldy에 문의해 주세요」). 새 회사는 「세팅 전」 · 「아직 쓴 기록이 없어요」. 멈추기 · 거두기는 가운데 확인 창.
 - **모바일** `/mobile/settings/ai` — 사이드바 「AI」(연결 뒤, `guest_messages.view`). 폰 한 줄: 머리 · 멈추기(가로 꽉) · 사용량 · 쓰는 곳 · 동의, 폴드는 가운데 칸, 태블릿은 두 칸(사용량 오른쪽). 멈추기 확인은 `BottomSheet` 「회사 AI를 멈출까요?」.
-- **횟수 세는 법(`src/lib/ai/ai-usage-server.ts`):** 답장 초안 = `guest_reply_assist_events` 의 `draft` · `direct`, 지식베이스 답 후보 = `guest_reply_candidate_runs` + `ai_runs.kind = kb_extract`, 시험 채팅 = `ai_runs.kind = test_chat`(평가 세트 `eval_set_id` 가 있는 줄은 뺌). 한도는 초안 예약과 같은 `guestAiCapsFor` 회사 한도(회사 칸 · 없으면 Foldy 기본 `GUEST_AI_MONTHLY_CAP_USD`), 쓴 값은 `orgMonthlyCostMicroUsd`. `ai_org_settings.monthly_budget_micro_usd` 는 지금 어디서도 쓰이지 않는다.
+- **횟수 세는 법(`src/lib/ai/ai-usage-server.ts`):** 답장 초안 = `guest_reply_assist_events` 의 `draft` · `direct`, 지식베이스 답 후보 = `guest_reply_candidate_runs` + `ai_runs.kind = kb_extract`, 시험 채팅 = `ai_runs.kind = test_chat`(평가 세트 `eval_set_id` 가 있는 줄은 뺌). 한도는 초안 예약과 같은 `guestAiCapsFor` 회사 한도(회사 칸 · 없으면 Foldy 기본 `GUEST_AI_MONTHLY_CAP_USD`), 쓴 값은 `orgMonthlyCostMicroUsd`. 쓰이지 않던 `ai_org_settings.monthly_budget_micro_usd` 는 2026-12-18 지웠다(아래 「남은 질문 4개」 1).
 - 코드: 화면 `src/components/ai-settings/*`(PC · 모바일 같은 화면, `variant`), 판정 `src/lib/ai/ai-settings-model.ts`, 액션 `getAiSettingsPage()`.
+
+**남은 질문 4개 (2026-12-18 사용자 — 모두 추천안대로) · 미리 계산 시간 초과 고치기 (로컬 구현 · 커밋 전)**
+
+| # | 결정 |
+| --- | --- |
+| 1 | 쓰지 않던 `ai_org_settings.monthly_budget_micro_usd` 를 지운다(마이그레이션 `202701190102`). 회사 한도는 `organization_settings.guest_ai_monthly_cap_micro_usd` 하나다 |
+| 2 | 세팅 3단계(Beds24 없음)의 「설정 › 연결」 링크는 **연결을 열 수 있는 사람에게만** 보인다(`AiSetupState.canOpenIntegrations` = `canOpenIntegrationsSettings`, 판정 `showConnectLink`). 매니저는 눌러도 「권한이 없습니다」였다 |
+| 3 | 쓰지 않던 문구 `aiSetup.on.title` · `aiSetup.on.view` 를 ko · ja · en 에서 지운다(`pause` · `resume` · 알림 문구는 설정 › AI 가 그대로 쓴다) |
+| 4 | **Foldy 전체 한도**에 닿아 막혀도 회사 화면은 100%(「다 씀」)로 보인다 — 회사는 막혔다는 것만 알면 된다. `aiCapBlocked` 가 회사 · 전체 한도를 함께 본다(`assistCapReached`) |
+
+- **미리 계산 시간 초과(57014):** 지난 대화 가져오기의 「미리 계산」이 부르는 `ai_past_conversation_counts` 가 손님 메시지가 많은 회사(운영 13만 줄)에서 회사 · 보낸 때 색인을 읽은 뒤 줄마다 본표를 다시 읽어 13.8초 걸렸다. 마이그레이션 `202701190101` 이 **직원 답만 담은 부분 색인** `guest_messages_org_staff_host_sent_idx (organization_id, sent_at) include (conversation_id) where direction = 'host' and (origin = 'staff' or origin is null)` 을 더해 색인만 읽고 끝나게 한다(함수 · 화면은 그대로). 운영 적용 뒤 `vacuum (analyze) public.guest_messages` 를 한 번 돌려 색인만 읽기가 바로 듣게 한다.
 
 ### 12-5. 묶음 F2 1번 — 직원 초안이 승인된 지식을 읽는다 (2026-12-17 사용자 승인 · 구현)
 

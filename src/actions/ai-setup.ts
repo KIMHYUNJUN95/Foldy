@@ -55,6 +55,7 @@ import {
   type AiTestResult,
 } from "@/lib/ai/setup-types";
 import { aiCapBlocked } from "@/lib/ai/run-budget";
+import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { loadAiUsageSummary } from "@/lib/ai/ai-usage-server";
 import { loadTestQuestions, runAiTest } from "@/lib/ai/test-chat-server";
 import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
@@ -195,6 +196,7 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
     capBlocked,
     disclosureDefaults: AI_DISCLOSURE_DEFAULTS,
     hasBeds24,
+    canOpenIntegrations: canOpenIntegrationsSettings(auth.session),
     hasStoredConversations: oldest !== null,
     pendingCandidates: pending.count ?? 0,
     approvedItems: approved.count ?? 0,

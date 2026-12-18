@@ -1134,7 +1134,6 @@ export type Database = {
           human_active_minutes: number
           languages: string[]
           max_consecutive_auto: number
-          monthly_budget_micro_usd: number | null
           organization_id: string
           paused_at: string | null
           paused_by: string | null
@@ -1168,7 +1167,6 @@ export type Database = {
           human_active_minutes?: number
           languages?: string[]
           max_consecutive_auto?: number
-          monthly_budget_micro_usd?: number | null
           organization_id: string
           paused_at?: string | null
           paused_by?: string | null
@@ -1202,7 +1200,6 @@ export type Database = {
           human_active_minutes?: number
           languages?: string[]
           max_consecutive_auto?: number
-          monthly_budget_micro_usd?: number | null
           organization_id?: string
           paused_at?: string | null
           paused_by?: string | null

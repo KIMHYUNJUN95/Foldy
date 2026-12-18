@@ -15,7 +15,7 @@ import {
 import type { KbBuilding, KbImportJob, KbImportJobItem, KbImportStatus } from "@/lib/ai/kb-types";
 import type { Dictionary } from "@/lib/i18n";
 import { LinkButton, Note, StepFrame, setupError, type AiSetupStepContext } from "./ai-setup-parts";
-import { importOutcome, pollBroken, usableReferences } from "./ai-setup-view";
+import { importOutcome, pollBroken, showConnectLink, usableReferences } from "./ai-setup-view";
 
 const KbReferenceView = dynamic(() => import("@/components/admin/knowledge-base/kb-reference").then((m) => m.KbReferenceView), { ssr: false });
 
@@ -107,7 +107,7 @@ export function StepImport({ ctx, kbCopy, buildings }: { ctx: AiSetupStepContext
           {!state.hasBeds24 ? (
             <Note title={c.noneTitle}>
               <p>{c.noneBody}</p>
-              {readOnly ? null : <LinkButton href="/admin/settings/integrations">{c.connect}</LinkButton>}
+              {showConnectLink(state, readOnly) ? <LinkButton href="/admin/settings/integrations">{c.connect}</LinkButton> : null}
             </Note>
           ) : broke ? (
             <Note title={c.statusFailed} error>

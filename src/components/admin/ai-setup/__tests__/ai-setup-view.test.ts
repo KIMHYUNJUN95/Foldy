@@ -34,6 +34,7 @@ import {
   pollFails,
   rangeTooLong,
   shortQuestion,
+  showConnectLink,
   usableReferences,
   SETUP_TEXT_MAX,
   profileDirty,
@@ -66,6 +67,7 @@ const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
   profileSavedAt: null,
   disclosureDefaults: { en: "AI wrote this" },
   hasBeds24: false,
+  canOpenIntegrations: true,
   hasStoredConversations: false,
   pendingCandidates: 0,
   approvedItems: 0,
@@ -461,5 +463,19 @@ describe("이미 켠 회사의 6단계 안내", () => {
     expect(enabledHintKey(state({ ...on, paused: false, consents: gone }))).toBe("alreadyOnOnly");
     expect(enabledHintKey(state({ ...on, paused: true }))).toBe("pausedOn");
     expect(enabledHintKey(state({ ...on, paused: false }))).toBe("alreadyOn");
+  });
+});
+
+describe("showConnectLink — Beds24 가 없을 때 「설정 › 연결」 링크(2026-12-18 결정: 열 수 있는 사람에게만)", () => {
+  it("관리하고 연결을 열 수 있으면 보인다", () => {
+    expect(showConnectLink(state({ canOpenIntegrations: true }), false)).toBe(true);
+  });
+
+  it("연결을 못 여는 사람(매니저)에게는 숨긴다 — 눌러도 「권한이 없습니다」만 나오므로", () => {
+    expect(showConnectLink(state({ canOpenIntegrations: false }), false)).toBe(false);
+  });
+
+  it("보기만(지원 모드 등)이면 숨긴다", () => {
+    expect(showConnectLink(state({ canOpenIntegrations: true }), true)).toBe(false);
   });
 });

@@ -71,6 +71,8 @@ export type AiSetupState = {
   capBlocked: "zero" | "reached" | null;
   disclosureDefaults: Record<string, string>;
   hasBeds24: boolean;
+  /** 이 사람이 설정 › 연결을 열 수 있나(`canOpenIntegrationsSettings`). 못 열면 「연결하기」 링크를 숨긴다(2026-12-18 결정). */
+  canOpenIntegrations: boolean;
   /** 우리 DB 에 저장된 손님 대화가 있나. */
   hasStoredConversations: boolean;
   pendingCandidates: number;

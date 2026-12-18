@@ -98,7 +98,7 @@ export function menuGroups(
       id: "settings",
       label: l.settings,
       icon: Settings,
-      ids: ["users", "notification-settings", "integrations"],
+      ids: ["users", "notification-settings", "integrations", "ai-settings"],
     },
   ];
   const groups = definitions.map(({ ids, ...group }) => ({

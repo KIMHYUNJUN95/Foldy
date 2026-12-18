@@ -52,7 +52,7 @@ beforeEach(() => {
       organizations: [ORG, ORG_B].map((id) => ({ id, name: "Org", timezone: "Asia/Tokyo" })),
       organization_settings: [], profiles: [{ id: USER, name: "Tester" }], buildings: [], ai_org_settings: [], ai_consents: [], ai_auto_policies: [],
       ai_import_jobs: [], ai_runs: [], knowledge_items: [], knowledge_candidates: [], knowledge_topics_custom: [], knowledge_sources: [], guest_conversations: [], guest_messages: [],
-      building_access_codes: [], guest_reply_assist_events: [],
+      building_access_codes: [], guest_reply_assist_events: [], guest_reply_candidate_runs: [],
     },
     {
       ai_kb_search: (args, tables) => ({
@@ -103,6 +103,7 @@ const range = { kind: "90d" } as const;
 const CALLS: Record<string, { run: () => Promise<{ ok: boolean; error?: string }>; need: "view" | "reply" | "manage" }> = {
   getAiSetupState: { run: () => actions.getAiSetupState(), need: "view" },
   getPastConversationImport: { run: () => actions.getPastConversationImport(), need: "view" },
+  getAiSettingsPage: { run: () => actions.getAiSettingsPage(), need: "view" },
   getAiTestQuestions: { run: () => actions.getAiTestQuestions(), need: "reply" },
   askAiTest: { run: () => actions.askAiTest({ buildingId: null, lang: "en", text: "hi" }), need: "reply" },
   pause: { run: () => actions.setAiPaused(true), need: "reply" },
@@ -358,6 +359,49 @@ describe("capBlocked — 예약과 같은 한도 규칙", () => {
     expect(JSON.stringify(state)).not.toMatch(/123457|9987653/);
     expect(fake.tables.ai_runs).toEqual([]);
     expect(fake.tables.guest_reply_assist_events).toEqual([]);
+  });
+});
+
+describe("설정 › AI 화면 값(51a §12-1)", () => {
+  const THIS_MONTH = new Date().toISOString();
+  it("빈 회사 — 횟수 0 · 한도 있으면 0%, 돈은 나가지 않는다", async () => {
+    vi.stubEnv("GUEST_AI_MONTHLY_CAP_USD", "10");
+    spent = { org: 0, platform: 0 };
+    const page = await actions.getAiSettingsPage();
+    if (!page.ok) throw new Error(page.error);
+    expect(page.usage).toEqual({ percent: 0, counts: { drafts: 0, kbCandidates: 0, testChats: 0 } });
+    expect(page.state.pausedAt).toBeNull();
+  });
+
+  it("이 회사 · 이번 달 것만 센다 — 다른 회사 · 시험셋 · 다른 종류는 빼고, 쓴 금액은 퍼센트로만", async () => {
+    vi.stubEnv("GUEST_AI_MONTHLY_CAP_USD", "10");
+    fake.tables.organization_settings.push({ organization_id: ORG, guest_ai_monthly_cap_micro_usd: 4_000_000 });
+    spent = { org: 1_234_567, platform: 1_234_567 };
+    const ev = (organization_id: string, kind: string) => ({ id: crypto.randomUUID(), organization_id, kind, created_at: THIS_MONTH });
+    fake.tables.guest_reply_assist_events.push(ev(ORG, "draft"), ev(ORG, "direct"), ev(ORG, "translate"), ev(ORG_B, "draft"));
+    fake.tables.guest_reply_assist_events.push({ ...ev(ORG, "draft"), created_at: "2000-01-15T00:00:00Z" });
+    fake.tables.guest_reply_candidate_runs.push({ id: "c1", organization_id: ORG, started_at: THIS_MONTH }, { id: "c2", organization_id: ORG_B, started_at: THIS_MONTH });
+    fake.tables.ai_runs.push(
+      { id: "r1", organization_id: ORG, kind: "kb_extract", eval_set_id: null, created_at: THIS_MONTH },
+      { id: "r2", organization_id: ORG, kind: "test_chat", eval_set_id: null, created_at: THIS_MONTH },
+      { id: "r3", organization_id: ORG, kind: "test_chat", eval_set_id: "set-1", created_at: THIS_MONTH },
+      { id: "r4", organization_id: ORG_B, kind: "test_chat", eval_set_id: null, created_at: THIS_MONTH },
+    );
+    const page = await actions.getAiSettingsPage();
+    if (!page.ok) throw new Error(page.error);
+    expect(page.usage.counts).toEqual({ drafts: 2, kbCandidates: 2, testChats: 1 });
+    expect(page.usage.percent).toBe(30); // 30.86% — 내림(다 차기 전에 100%로 보이지 않게)
+    expect(JSON.stringify(page)).not.toMatch(/1234567|4000000/);
+  });
+
+  it("횟수를 못 읽으면 그 칸만 비우고 화면은 열린다", async () => {
+    const real = fake.client;
+    const broken = { error: { code: "down" }, count: null, data: null };
+    const failing = { select: () => ({ eq: () => ({ gte: () => ({ lt: async () => broken }) }) }) };
+    mocks.service = { ...real, rpc: real.rpc.bind(real), from: (table: string) => (table === "guest_reply_candidate_runs" ? failing : real.from(table)) };
+    const page = await actions.getAiSettingsPage();
+    expect(page.ok).toBe(true);
+    if (page.ok) expect(page.usage.counts).toBeNull();
   });
 });
 

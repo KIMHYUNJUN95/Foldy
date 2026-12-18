@@ -37,6 +37,8 @@ export type ConsentState = {
   withdrawn: boolean;
   revokedAt: string | null;
   revokedBy: string | null;
+  /** 마지막 기록(살아 있는 동의, 없으면 거둔 동의)의 약관 판. 기록이 없으면 null. */
+  textVersion: string | null;
 };
 export type ConsentStates = Record<AiSetupConsentKind, ConsentState>;
 
@@ -75,6 +77,7 @@ export function consentStates(rows: readonly ConsentRow[]): ConsentStates {
       withdrawn: Boolean(revoked),
       revokedAt: revoked?.revoked_at ?? null,
       revokedBy: revoked?.revoked_by ?? null,
+      textVersion: (row ?? revoked)?.text_version ?? null,
     };
   };
   return { overseas_processing: stateOf("overseas_processing"), past_conversation_use: stateOf("past_conversation_use") };

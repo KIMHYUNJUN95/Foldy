@@ -1,10 +1,14 @@
 import Link from "next/link";
 import type { AiSetupState } from "@/lib/ai/setup-types";
-import { AiResumeButton } from "./ai-pause";
+import type { Dictionary } from "@/lib/i18n";
+import { AI_SETTINGS_PATH } from "./ai-pause";
 import { AI_SETUP_PATH, AI_SETUP_STEPS, bandKind, resumeStep, type AiSetupCopy } from "./ai-setup-view";
 
-/** 지식베이스 맨 위 띠 — AI 꺼짐 · 세팅 이어 하기 · 멈춤 · 동의를 거둬 멈춤 · 동의 필요. 할 일이 없으면 그리지 않는다. */
-export function AiSetupBand({ copy, state, supportMode }: { copy: AiSetupCopy; state: AiSetupState | null; supportMode: boolean }) {
+/**
+ * 지식베이스 맨 위 띠 — AI 꺼짐 · 세팅 이어 하기 · 멈춤 · 동의를 거둬 멈춤 · 동의 필요. 할 일이 없으면 그리지 않는다.
+ * 멈춤 띠의 다시 켜기는 설정 › AI 로 가는 링크(51a §12-1 · 결정 3) — 켜고 멈추기는 그 한 곳에서.
+ */
+export function AiSetupBand({ copy, settingsCopy, state, supportMode }: { copy: AiSetupCopy; settingsCopy: Pick<Dictionary["aiSettings"], "kbResume" | "viewSetup">; state: AiSetupState | null; supportMode: boolean }) {
   const kind = bandKind(state);
   if (!state || !kind) return null;
   const c = copy.band;
@@ -47,9 +51,13 @@ export function AiSetupBand({ copy, state, supportMode }: { copy: AiSetupCopy; s
       ) : kind !== "withdrawn" && (state.canTest || state.canManage) ? (
         <div className="as-band__acts">
           <Link className={kind === "paused" ? "gm-btn gm-btn--ghost" : "gm-btn"} href={AI_SETUP_PATH}>
-            {c.view}
+            {kind === "paused" ? settingsCopy.viewSetup : c.view}
           </Link>
-          {kind === "paused" && canManage ? <AiResumeButton /> : null}
+          {kind === "paused" && canManage ? (
+            <Link className="gm-btn gm-btn--primary" href={AI_SETTINGS_PATH}>
+              {settingsCopy.kbResume}
+            </Link>
+          ) : null}
         </div>
       ) : null}
     </section>

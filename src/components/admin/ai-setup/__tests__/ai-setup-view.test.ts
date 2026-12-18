@@ -53,10 +53,12 @@ import {
   showsPause,
 } from "../ai-setup-view";
 
-const consent = (signed: boolean, outdated = false, withdrawn = false) => ({ signed, signedAt: null, signedByName: null, outdated, withdrawn, revokedAt: null, revokedByName: null });
+const consent = (signed: boolean, outdated = false, withdrawn = false) => ({ signed, signedAt: null, signedByName: null, outdated, withdrawn, revokedAt: null, revokedByName: null, textVersion: null });
 const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
   enabled: false,
   paused: false,
+  pausedAt: null,
+  pausedByName: null,
   setupStep: 0,
   setupCompletedAt: null,
   consents: { overseas_processing: consent(true), past_conversation_use: consent(true) },

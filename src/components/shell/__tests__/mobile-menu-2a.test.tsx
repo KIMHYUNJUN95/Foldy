@@ -36,6 +36,7 @@ describe("2A 메뉴", () => {
       expect(groups.map((g) => g.id)).toEqual(["rooms", "guests", "work", "people", "ops", "settings"]);
       expect(groups.find((g) => g.id === "ops")?.items[0].id).toBe("ops-calendar");
       expect(groups.find((g) => g.id === "work")?.items[0].id).toBe("tasks");
+      expect(groups.find((g) => g.id === "settings")?.items.map((item) => item.id)).toContain("ai-settings");
       const restricted = menuGroups(
         menu.filter((i) => i.id === "cleaning"),
         [],

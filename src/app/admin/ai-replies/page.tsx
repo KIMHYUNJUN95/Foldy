@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAiSetupState } from "@/actions/ai-setup";
 import { listKnowledgeBase, listKnowledgeCandidates } from "@/actions/knowledge-base";
-import { AiOnLine, AiPauseProvider } from "@/components/admin/ai-setup/ai-pause";
+import { AiOnLine } from "@/components/admin/ai-setup/ai-pause";
 import { AiSetupBand } from "@/components/admin/ai-setup/ai-setup-band";
 import { showsPause } from "@/components/admin/ai-setup/ai-setup-view";
 import { AdminNoAccess } from "@/components/admin/shared/admin-no-access";
@@ -75,8 +75,7 @@ export default async function AdminAiRepliesPage({
           </Link>
         </nav>
         <div className="gm-tabpage">
-          <AiPauseProvider copy={{ on: dict.aiSetup.on, ask: dict.aiSetup.ask, errors: dict.aiSetup.errors }} paused={setupState?.paused ?? false}>
-            <AiSetupBand copy={dict.aiSetup} state={setupState} supportMode={supportMode} />
+          <AiSetupBand copy={dict.aiSetup} settingsCopy={dict.aiSettings} state={setupState} supportMode={supportMode} />
             <KbConsole
               copy={copy}
               topicNames={dict.guestMessages.aiState.topics}
@@ -86,7 +85,7 @@ export default async function AdminAiRepliesPage({
               supportMode={supportMode}
               headEnd={
                 showsPause(setupState) ? (
-                  <AiOnLine key="ai-on" canView={Boolean(setupState?.canTest || setupState?.canManage)} canPause={Boolean(setupState?.canTest) && !supportMode} />
+                  <AiOnLine key="ai-on" copy={dict.aiSettings} canView={Boolean(setupState?.canTest || setupState?.canManage)} />
                 ) : null
               }
               timeZone={orgLocale?.timezone ?? null}
@@ -106,7 +105,6 @@ export default async function AdminAiRepliesPage({
                 dateToday: dict.admin.shared.dateToday,
               }}
             />
-          </AiPauseProvider>
         </div>
       </div>
     </AdminShell>

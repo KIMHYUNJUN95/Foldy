@@ -14,7 +14,8 @@
 
 import Link from "next/link";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { BottomTabEditContext } from "@/components/shell/bottom-tab-edit-context";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { updateAccountLanguage, updateAccountProfile } from "@/app/account/actions";
 import { signOut } from "@/app/auth/actions";
@@ -221,11 +222,7 @@ export function AccountMobile({ user, organization, bottomTabsLabel, blockedUser
   // 실패면 고른 언어를 저장된 값으로 되돌린다(안 그러면 3칸이 잠긴 채 엉뚱한 언어가 선택돼 보인다). 성공이면 서버가 새 언어로 다시 그려
   // user.language 가 lang 과 같아져 그냥 풀린다.
 
-  // 하단 탭 편집 — 셸(MobileShell)의 가운데 편집 버튼이 여는 시트를 그대로 연다. 폴드 · 태블릿에선 탭 바가 CSS 로만 숨어 있어
-  // 버튼은 그대로 있다.
-  function openBottomTabs() {
-    document.querySelector<HTMLButtonElement>(".tabbar__fab")?.click();
-  }
+  const openBottomTabs = useContext(BottomTabEditContext);
 
   const labels: Record<Field, string> = {
     name: copy.name,

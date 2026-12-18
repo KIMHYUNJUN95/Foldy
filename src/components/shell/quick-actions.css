@@ -1,0 +1,43 @@
+.quick-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-block: 4px 22px;
+}
+.quick-actions__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.quick-actions__icon {
+  display: grid;
+  place-items: center;
+  width: min(100%, 56px);
+  aspect-ratio: 1;
+  border-radius: 17px;
+  color: var(--primary);
+  background: #f4f1fd;
+}
+.quick-actions__edit {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 17px 6px 6px;
+  min-height: 52px;
+  border-top: 1px solid var(--separator);
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 550;
+}
+.quick-actions__edit svg { width: 19px; height: 19px; color: var(--muted-foreground); }
+.quick-actions__edit svg:last-child { margin-left: auto; width: 16px; }

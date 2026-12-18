@@ -414,13 +414,13 @@ body:lang(ja) {
 /* ── 플로팅 토스트 도크(모바일) ─────────────────────────────────────────────
    토스트가 앉는 높이를 한 곳에서 계산한다. 예전에는 호출부마다 `bottom-[92px]` 를 하드코딩했는데,
    그 값은 `env(safe-area-inset-bottom)` 을 무시한다. 탭바는 아래 패딩이 `max(16px, safe)` 라
-   홈 인디케이터가 있는 기기에서 더 두꺼워지고, 중앙 스퀘어클 버튼은 탭바 위로 26px 더 솟는다.
-   그래서 노치 기기에서는 토스트가 탭바에 붙거나 스퀘어클과 겹쳤다.
+   홈 인디케이터가 있는 기기에서 더 두꺼워지고, 중앙 원형 버튼은 탭바 위로 솟는다.
+   그래서 노치 기기에서는 토스트가 탭바에 붙거나 원형 버튼과 겹쳤다.
 
-   --tabbar-h = 위 패딩 12 + 탭 항목(아이콘 22 + gap 4 + 라벨 13) + 아래 패딩 max(16, safe).
-   도크는 거기에 스퀘어클 돌출 26px + 숨 쉴 여백 14px 을 더한다. */
+   --tabbar-h = 위 패딩 12 + 가운데 버튼(54 - 28 + gap 6 + 라벨 14) + 아래 패딩 max(16, safe).
+   도크는 거기에 원형 버튼을 위한 여백 40px 을 더한다. */
 :root {
-  --tabbar-h: calc(51px + max(16px, env(safe-area-inset-bottom, 0px)));
+  --tabbar-h: calc(58px + max(16px, env(safe-area-inset-bottom, 0px)));
 }
 .toast-dock {
   bottom: calc(var(--tabbar-h) + 40px);
@@ -596,7 +596,7 @@ html[data-pane] [data-shell-frame] { max-width: none !important; }
 html[data-pane] [data-shell-scroll] { padding: 18px 24px 32px !important; }
 html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline: auto; }
 
-/* 하단 탭 바 — 가운데 액션("추가") 버튼 디자인(모든 모바일 페이지 공용). */
+/* 하단 탭 바 — 가운데 빠른 실행 버튼 디자인(모든 모바일 페이지 공용). */
 .tabbar {
   display: flex;
   align-items: flex-end;
@@ -608,6 +608,9 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
   box-shadow: 0 -12px 24px -20px rgba(22, 20, 31, 0.25);
 }
 .tabbar__item {
+  min-height: 44px;
+  justify-content: flex-end;
+  min-width: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -631,8 +634,13 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
     opacity: 0.6;
   }
 }
+.tabbar .lbl { line-height: 14px; }
 .tabbar__item .lbl {
-  font-size: 10.5px;
+  font-size: 11.5px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 .tabbar__item.is-active {
@@ -653,27 +661,43 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
   font: inherit;
 }
 .tabbar__fab .circle {
-  width: 52px;
-  height: 52px;
-  /* 스퀘어클(둥근 사각형) 중앙 버튼 — "Bottom Bar (Squircle Edit)" 디자인. */
-  border-radius: 18px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: -26px;
-  border: 4px solid #ffffff;
-  box-shadow: 0 8px 18px -8px rgba(122, 82, 230, 0.7);
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin-top: -28px;
+  border-radius: 50%;
+  background: #f1ecfd;
+  color: #7652ce;
   transition: transform var(--dur-fast) var(--ease-out);
 }
-.tabbar__fab:active .circle {
-  transform: scale(0.93);
-}
+.tabbar__fab:active .circle { transform: scale(.93); }
 .tabbar__fab .lbl {
-  font-size: 10.5px;
-  font-weight:600;
-  color: var(--primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #646578;
+}
+.tabbar__side {
+  display: flex;
+  flex: 2;
+  min-width: 0;
+  align-items: flex-end;
+}
+.tabbar__item .ico { position: relative; }
+.tabbar__item .ico svg { width: 24px; height: 24px; }
+.tabbar__dot {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px white;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabbar__fab .circle { transition: none; }
+  .tabbar__fab:active .circle { transform: none; opacity: .7; }
 }
 
 /* "추가" 런처 시트 — 색 카테고리 바로가기 그리드(하단 FAB 으로 열림). */

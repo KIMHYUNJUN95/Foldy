@@ -5,13 +5,17 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import type { ReactNode, UIEvent } from "react";
-import { Bell, Eye } from "lucide-react";
+import { Bell, Eye, Plus } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
 import { FALLBACK_GLYPH, NAV_GLYPHS } from "@/components/shell/nav-glyphs";
 import { MobileSideNav } from "@/components/shell/mobile-side-nav";
 import { OrgSwitchSheet, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
+import { BottomTabEditContext } from "@/components/shell/bottom-tab-edit-context";
+import { QuickActions } from "@/components/shell/quick-actions";
+import { quickActionTabLabel } from "@/lib/sidebar-i18n";
+import "./quick-actions.css";
 import { TabEditor } from "@/components/shell/tab-editor";
 import { SPLIT_PANE_MESSAGE } from "@/lib/split-pane";
 import { attachSwipeBack } from "@/lib/swipe-back/controller";
@@ -111,7 +115,7 @@ const SIDEBAR_TRANSITION_MS = 280;
  */
 const FOLD_QUERY = "(min-width: 600px)";
 
-// 가운데 FAB 아이콘 — 앱 그리드 스퀴클("Bottom Bar (Squircle Edit)" 디자인). 편집 시트를 연다.
+// 넓은 화면 레일은 기존 편집 버튼으로 바로 탭 편집기를 연다.
 const EDIT_ICON = (
   <svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" stroke="currentColor" strokeWidth="1.9" />
@@ -204,10 +208,28 @@ export function MobileShell({
   const [headerVisible, setHeaderVisible] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarChromeLocked, setSidebarChromeLocked] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [tabSheet, setTabSheet] = useState<"quick" | "edit" | null>(null);
+  const editingTabs = tabSheet === "edit";
+  const tabTrigger = useRef<HTMLElement | null>(null);
+  const tabTitle = useRef<HTMLParagraphElement>(null);
+  const openTabSheet = useCallback((mode: "quick" | "edit") => {
+    if (!tabTrigger.current && document.activeElement instanceof HTMLElement) {
+      tabTrigger.current = document.activeElement;
+    }
+    setTabSheet(mode);
+  }, []);
+  const openTabEditor = useCallback(() => openTabSheet("edit"), [openTabSheet]);
+  useEffect(() => {
+    if (tabSheet) {
+      tabTitle.current?.focus({ preventScroll: true });
+    } else {
+      tabTrigger.current?.focus({ preventScroll: true });
+      tabTrigger.current = null;
+    }
+  }, [tabSheet]);
+  const closeTabSheet = useCallback(() => setTabSheet(null), []);
   // 회사 바꾸기 시트 — 메뉴 서랍 줄 · 태블릿 사이드바 줄이 같은 시트 하나를 연다(PMS 0-B UI).
   const [orgSheetOpen, setOrgSheetOpen] = useState(false);
-  const closeCreate = useCallback(() => setCreateOpen(false), []);
   const [pullDistanceState, setPullDistanceState] = useState(0);
   const [isPulling, setIsPulling] = useState(false);
   const [isRefreshPending, startRefreshTransition] = useTransition();
@@ -678,7 +700,7 @@ export function MobileShell({
 
   // 시트가 닫힐 때(어떤 닫기 경로든) 바뀐 하단 바 편집을 저장한다.
   useEffect(() => {
-    if (createOpen) {
+    if (editingTabs) {
       sheetWasOpenRef.current = true;
       return;
     }
@@ -708,7 +730,7 @@ export function MobileShell({
       haptic("error");
       setNavSaveFailed(true);
     });
-  }, [createOpen, navTabIds, router, startNavSave]);
+  }, [editingTabs, navTabIds, router, startNavSave]);
 
   // 「유라 다시 보이기」 메뉴 줄 — 오늘 숨겼을 때만(볼 수 있는 사람 · 회사 AI 켜짐).
   const yuraRestore = useYuraRestore(
@@ -776,6 +798,7 @@ export function MobileShell({
 
   const renderTab = (item: (typeof bottomItems)[number]) => {
     const isActive = item.id === activeItem;
+    const count = badges[item.id] ?? 0;
     return (
       <Link
         key={item.id}
@@ -815,7 +838,10 @@ export function MobileShell({
           setContentKey((k) => k + 1);
         }}
       >
-        <span className="ico">{LAUNCHER_META[item.id]?.icon ?? FALLBACK_ICON}</span>
+        <span className="ico">
+          {LAUNCHER_META[item.id]?.icon ?? FALLBACK_ICON}
+          {count > 0 && <span className="tabbar__dot"><span className="sr-only">{count}</span></span>}
+        </span>
         {/* 탭바만 축약형을 쓴다 — 사이드 메뉴·편집 시트는 정식 이름 그대로. */}
         <span className="lbl">{getNavigationTabLabel(item, locale)}</span>
       </Link>
@@ -954,7 +980,7 @@ export function MobileShell({
         </aside>
 
         <div className="reveal-shade" aria-hidden="true" onClick={closeSidebar} />
-        <div className="reveal-page flex h-full w-full flex-col fold:flex-row" inert={sidebarOpen}>
+        <div className="reveal-page flex h-full w-full flex-col fold:flex-row" inert={sidebarOpen || tabSheet !== null}>
           <MobileSideNav
             session={session}
             activeItem={activeItem}
@@ -972,7 +998,7 @@ export function MobileShell({
             }}
             locale={locale}
             menuItems={menuItems}
-            onEdit={() => setCreateOpen(true)}
+            onEdit={openTabEditor}
             onMenu={openSidebar}
             opsItems={opsNavItems}
             pinnedItems={pinnedNavItems}
@@ -1148,7 +1174,7 @@ export function MobileShell({
                     if (event.target === event.currentTarget) setEntranceDone(true);
                   }}
                 >
-                  {children}
+                  <BottomTabEditContext.Provider value={openTabEditor}>{children}</BottomTabEditContext.Provider>
                 </div>
               </div>
             </div>
@@ -1170,46 +1196,58 @@ export function MobileShell({
                     : "transform 200ms cubic-bezier(0.4, 0, 1, 1)",
                 }}
               >
-                {leftTabs.map(renderTab)}
+                <div className="tabbar__side">{leftTabs.map(renderTab)}</div>
                 <button
-                  aria-label={dictionary.common.editBottomBar}
+                  aria-label={locale === "ja" ? `${quickActionTabLabel[locale]}（${dictionary.mobile.homeQuickActionsTitle}）` : dictionary.mobile.homeQuickActionsTitle}
+                  aria-haspopup="dialog"
+                  aria-expanded={tabSheet !== null}
                   className="tabbar__fab"
-                  onClick={() => setCreateOpen(true)}
+                  onClick={() => openTabSheet("quick")}
                   type="button"
                 >
-                  <span className="circle">{EDIT_ICON}</span>
-                  <span className="lbl">{dictionary.common.edit}</span>
+                  <span className="circle"><Plus aria-hidden="true" size={28} strokeWidth={1.8} /></span>
+                  <span className="lbl">{quickActionTabLabel[locale]}</span>
                 </button>
-                {rightTabs.map(renderTab)}
+                <div className="tabbar__side">{rightTabs.map(renderTab)}</div>
               </nav>
             )}
 
-            {/* 가운데 액션("추가") 시트 — 하단 바 편집기(탭 최대 4개 선택). */}
-            {createOpen ? (
+            {tabSheet && (
               <BottomSheet
-                ariaLabel={dictionary.common.editBottomBar}
+                ariaLabel={editingTabs ? dictionary.common.editBottomBar : dictionary.mobile.homeQuickActionsTitle}
                 header={
                   <div className="te-head">
-                    <p className="te-head__title">{dictionary.common.tabEditTitle}</p>
-                    <p className="te-head__sub">{dictionary.common.tabEditSub}</p>
+                    <p className="te-head__title" ref={tabTitle} tabIndex={-1}>
+                      {editingTabs ? dictionary.common.tabEditTitle : dictionary.mobile.homeQuickActionsTitle}
+                    </p>
+                    {editingTabs && <p className="te-head__sub">{dictionary.common.tabEditSub}</p>}
                   </div>
                 }
-                onClose={closeCreate}
+                onClose={closeTabSheet}
               >
-                <TabEditor
-                  candidates={presentMobileNavItems(customizableBottomNavItems, session)}
-                  ids={navTabIds}
-                  labels={{
-                    addable: dictionary.common.tabEditAddable,
-                    done: dictionary.common.tabEditDone,
-                    full: dictionary.common.bottomBarFull,
-                    remove: dictionary.common.tabEditRemove,
-                  }}
-                  locale={locale}
-                  setIds={setNavTabIds}
-                />
+                {editingTabs ? (
+                  <TabEditor
+                    candidates={presentMobileNavItems(customizableBottomNavItems, session)}
+                    ids={navTabIds}
+                    labels={{
+                      addable: dictionary.common.tabEditAddable,
+                      done: dictionary.common.tabEditDone,
+                      full: dictionary.common.bottomBarFull,
+                      remove: dictionary.common.tabEditRemove,
+                    }}
+                    locale={locale}
+                    setIds={setNavTabIds}
+                  />
+                ) : (
+                  <QuickActions
+                    locale={locale}
+                    capabilities={session.capabilities}
+                    onNavigate={closeTabSheet}
+                    onEdit={openTabEditor}
+                  />
+                )}
               </BottomSheet>
-            ) : null}
+            )}
 
             {/* 회사 고르기 시트 — 서랍 줄 · 태블릿 사이드바 줄이 함께 쓰는 하나. */}
             <OrgSwitchSheet data={orgSwitchData} onClose={() => setOrgSheetOpen(false)} open={orgSheetOpen} />

@@ -16,3 +16,10 @@ export const sidebarLabels = {
     settings: "Management & settings", work: "Communication & tasks", shifts: "Work & pay",
   },
 } satisfies Record<Locale, Record<Group, string>>;
+
+// 하단 바의 짧은 이름. 화면 읽기와 시트 제목은 mobile.homeQuickActionsTitle.
+export const quickActionTabLabel = {
+  ko: "실행",
+  ja: "実行",
+  en: "Actions",
+} satisfies Record<Locale, string>;

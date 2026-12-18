@@ -1,5 +1,10 @@
 # Mobile Navigation
 
+## 2026-12-18 · 폰 하단바 05A
+
+600px 미만에서는 흰색 하단바 중앙의 연보라 원(54px, #f1ecfd)에 더하기(28px, #7652ce)와 ‘실행’을 표시한다. 탭은 1~4개여도 버튼 중심을 고정하고 알림이 있으면 해당 아이콘에 점을 붙인다.
+홈과 같은 청소 시작·수리 요청·분실물 등록·비품 주문으로 연결한다. 시트의 청소 시작은 청소 작업 또는 배정 권한이 있을 때만 보인다. 하단바 편집은 마지막 줄에서 열고 계정 설정과 넓은 화면의 편집 버튼은 편집기로 바로 연결한다. 빠른 실행만 열고 닫으면 탭을 저장하지 않는다.
+
 ## 2026-12-18 · 왼쪽 메뉴 2A
 
 [2A 메뉴 구성과 기기별 동작](sidebar-2a.md)이 기존 전체 화면 서랍과 자주 쓰는 메뉴 구역 설명을 대체한다. 폰과 폴드는 본문이 오른쪽으로 밀리며 어두워지고, 태블릿은 글자를 숨기고 아이콘만 남도록 접는다. 메뉴 버튼에서만 밀어 열어 기존 본문 뒤로가기와 구분한다. 로그 권한과 하단 탭 편집은 유지한다. 접힌 묶음과 태블릿 묶음 아이콘에는 볼 수 있는 하위 메뉴의 건수가 있을 때만 점이 붙는다.
@@ -207,7 +212,7 @@ Home   Calendar   [ ✎ 편집 (center FAB) ]   Requests   Announcements
 ```
 
 - **The four side tabs are per-user customizable.** Each user picks which features sit in their bottom bar (all four slots are free to change). The chosen ids are persisted per user in `profiles.bottom_nav_tabs` (Supabase) and synced across devices. Defaults: Home, Calendar, Requests, Announcements.
-- **The center FAB ("편집", squircle button with an app-grid icon) opens the bottom-bar editor sheet**: a dark scrim + slide-up sheet with a 2-column colour-category tile grid listing every selectable feature (`customizableBottomNavItems` = the side-menu pool: Home, Calendar, Cleaning, Todoist, Suggestions, Attendance, Requests, Announcements, Directory, Linen Return). Tapping a tile adds/removes it from the bottom bar (max 4; a counter `n/4` and a "full" hint are shown; at least one tab must remain). Each tile uses a unified palette (`oklch` with fixed lightness/chroma, hue-only variation per `LAUNCHER_META`) and shows a check when selected. The grid scrolls vertically when it overflows, with the scrollbar hidden (`.add-sheet__scroll`). Edits are saved (via the `updateBottomNavTabs` server action) when the sheet closes by any path (drag-down / scrim tap / Escape).
+- **Quick actions** opens from the center plus button. The last row opens the tab editor described below. Changes save on close via `updateBottomNavTabs`.
 - **Cleaning** is not a default bottom tab but can be pinned via the editor. Since 2026-10-28 it is shown only to `cleaning.assign` holders (side menu and bottom tab both filtered) and opens the 청소 현황판; field staff start and finish rooms in 「오늘 내 방」 (`/mobile/shift/today`), whose 「목록에 없는 방 · 셋팅 청소」 link opens the old list (`/mobile/cleaning?work=1`). See `07-cleaning-workflow.md` 「2026-10-28 모바일 청소 현황판」.
 - Profile and user directory remain accessible from the top-right profile button / side menu rather than the bottom bar (Directory may also be pinned).
 - **Todoist** (`투두이스트` / `Todoist` / `Todoist`, id `tasks`, `/mobile/tasks`) is a side-menu entry + pinnable bottom-bar candidate. Internal chip-tab views (Today default · Tomorrow · Inbox(관리함) · **프로젝트** · **지시(받은/보낸)** · Completed(완료/기록) · Calendar); quick add + detailed create (`/new`), task detail (`/[id]`), core edit (`/[id]/edit`). Personal-by-default with shared participant tasks; task calendar is separate from the reservation calendar. 프로젝트 탭은 기능 구현 완료(2026-06-15, 첫 슬라이스); 마이그레이션 `202606150002_projects.sql` 적용 필요. User-facing naming is `Todoist`; route id remains `tasks`. See `docs/product/18-todo-task-workflow.md` and `docs/product/23-project-workflow.md`.
@@ -1059,7 +1064,7 @@ Current rules:
   - Open from the menu button. The drawer is `min(79%, 306px)` on phones and 306px on foldables. The page scales to 93% or 96% respectively. Tap the exposed page, swipe left or press Escape to close.
   - `MobileMenuPanel` shares one accordion layout with the expanded tablet sidebar. The search button reveals a 16px input. Results include authorized destinations, short labels and section tabs across ko, ja and en.
   - The profile button opens personal details, account settings, company switching when available and sign-out. The log requires `activity_log.view`. The bug report link stays in the footer.
-- **Bottom navigation**: a bottom-attached `bg-surface` bar (`.tabbar` in `src/app/globals.css`) with rounded top corners (`border-radius: 22px 22px 0 0`) and a soft top shadow. Layout is four tabs split 2 / 2 around a raised central FAB. Active color `var(--primary)`, inactive `var(--muted-foreground)`. The bottom bar renders the user's customized tabs via `resolveBottomNavItems(session.user.bottomNavTabs)`, split left/right around the center FAB. The center FAB is a 52px **squircle** (rounded square, `border-radius: 18px`) with a navy gradient (`linear-gradient(160deg, hsl(223 50% 42%), hsl(223 54% 22%))`) (→ 화이트 리디자인 뒤 지금은 보라 한 색 `var(--primary)` `#7a52e6`, 그라데이션 없음), raised above the bar (`margin-top: -26px`, 4px border + shadow; 지금은 흰색 `#ffffff` 테두리 + 보라 그림자 — `globals.css:606-617`) per the "Bottom Bar (Squircle Edit)" design, labelled `dictionary.common.editBottomBar` ("하단바 편집") with an **app-grid icon** (2×2 squares); tapping it opens the bottom-bar editor sheet (`createOpen` state) where the user toggles which features (max 4) appear. **편집 시트 — 화이트 리디자인(2026-10-15, 시안 TabEdit-Phone)**: 본문은 `TabEditor`(`src/components/shell/tab-editor.tsx`, 스타일 `mobile-menu.css`). 머리(끌어내림 자리) = 제목 「하단 탭 편집」(`common.tabEditTitle`) + 「최대 4개 · 끌어서 순서를 바꾸고 「−」로 빼요」(`common.tabEditSub`). 위 **지금 탭** 줄(옅은 보라 #faf8ff 판, 4칸) — 타일을 **옆으로 끌면 순서가 바뀌고**(포인터, 6px 넘게 움직이면 시작 · 칸을 넘을 때마다 햅틱; 줄에 `data-swipe-back="off"` · `touch-action: none`), 오른쪽 위 **흰 「−」 동그라미**(흰 바탕 · 옅은 테두리 · 그림자 · 진한 빼기, 손가락 자리 44px)를 누르면 타일이 줄어들며 사라진다(180ms). 마지막 하나는 「−」가 없다. 아래 **더할 수 있는 기능**(`common.tabEditAddable`) 4열 격자 — 누르면 탭 끝에 들어가며 톡 튀어나온다(되돌아온 타일도 같다). 4개가 차면 격자가 흐려지고 안내가 `common.bottomBarFull` 로 바뀐다. 맨 아래 전폭 보라 「완료」(`common.tabEditDone`) = 시트 닫기. 아이콘은 사이드 메뉴와 같은 `item.icon`(lucide), 이름은 탭과 같은 짧은 이름. 예전 2열 체크 타일(`.add-tile`)은 이 시트에서 안 쓴다. Edits (추가 · 빼기 · **순서**) persist to `profiles.bottom_nav_tabs` on close (any close path — 완료 · 끌어내림 · 바깥 탭 · Esc), same as before. `env(safe-area-inset-bottom)` padding handles the iOS home indicator.
+- **Bottom navigation**: a bottom-attached `bg-surface` bar (`.tabbar` in `src/app/globals.css`) with rounded top corners (`border-radius: 22px 22px 0 0`) and a soft top shadow. Layout is four tabs split 2 / 2 around a raised central FAB. Active color `var(--primary)`, inactive `var(--muted-foreground)`. The bottom bar renders the user's customized tabs via `resolveBottomNavItems(session.user.bottomNavTabs)`, split left/right around the center FAB. The 54px lavender circle opens quick actions. **편집 시트 — 화이트 리디자인(2026-10-15, 시안 TabEdit-Phone)**: 본문은 `TabEditor`(`src/components/shell/tab-editor.tsx`, 스타일 `mobile-menu.css`). 머리(끌어내림 자리) = 제목 「하단 탭 편집」(`common.tabEditTitle`) + 「최대 4개 · 끌어서 순서를 바꾸고 「−」로 빼요」(`common.tabEditSub`). 위 **지금 탭** 줄(옅은 보라 #faf8ff 판, 4칸) — 타일을 **옆으로 끌면 순서가 바뀌고**(포인터, 6px 넘게 움직이면 시작 · 칸을 넘을 때마다 햅틱; 줄에 `data-swipe-back="off"` · `touch-action: none`), 오른쪽 위 **흰 「−」 동그라미**(흰 바탕 · 옅은 테두리 · 그림자 · 진한 빼기, 손가락 자리 44px)를 누르면 타일이 줄어들며 사라진다(180ms). 마지막 하나는 「−」가 없다. 아래 **더할 수 있는 기능**(`common.tabEditAddable`) 4열 격자 — 누르면 탭 끝에 들어가며 톡 튀어나온다(되돌아온 타일도 같다). 4개가 차면 격자가 흐려지고 안내가 `common.bottomBarFull` 로 바뀐다. 맨 아래 전폭 보라 「완료」(`common.tabEditDone`) = 시트 닫기. 아이콘은 사이드 메뉴와 같은 `item.icon`(lucide), 이름은 탭과 같은 짧은 이름. 예전 2열 체크 타일(`.add-tile`)은 이 시트에서 안 쓴다. Edits (추가 · 빼기 · **순서**) persist to `profiles.bottom_nav_tabs` on close (any close path — 완료 · 끌어내림 · 바깥 탭 · Esc), same as before. `env(safe-area-inset-bottom)` padding handles the iOS home indicator.
 - **Accessibility**: the `title` prop on `MobileShell` is used as `aria-label` on `<main>`. It is not rendered visually in the header. Page content provides its own visual hierarchy.
 - **Appearance prop**: `appearance` remains accepted for compatibility but currently does not change shell visuals. Do not rely on it for page tinting.
 - `ModeSwitcher` (file removed 2026-11-25) is not part of the shell header. The notification `Bell` is part of the current header; there is no theme switcher because the app is light-mode-only.
@@ -1079,7 +1084,7 @@ Current rules:
   **2026-10-06 `tablet:` 을 840 → 1000 으로 올렸다(갤럭시 폴드 실측).** 펼친 폴드 가로는 841 × 673 이라 840 을 겨우 넘어 248px 사이드바 +
   태블릿 배치가 켜졌고, 본문 590px 남짓에서 홈 출근 제목이 한 글자씩 세로로 서고 청소 · 근태 · 2분할 칸이 짓눌렸다. 이제 폴드 가로는
   레일 + 폴드 배치, 아이패드 가로(1133 · 1180 · 1366)만 태블릿 배치. JS 판정(`TABLET_QUERY`)과 화면 CSS 의 `@media` 도 같은 값.
-  - 폰(< 600): 지금 그대로 — 430px 한 줄 · 위 머리(햄버거 · 워드마크 · 알림 · 내 정보, 스크롤하면 숨음) · 하단 탭 바 + 가운데 편집.
+  - 폰(< 600): 지금 그대로 — 430px 한 줄 · 위 머리(햄버거 · 워드마크 · 알림 · 내 정보, 스크롤하면 숨음) · 하단 탭 바 + 가운데 실행.
   - `fold:`: 셸이 폭 전부. **하단 탭 바 · 위 머리를 숨기고 왼쪽 레일**(`MobileSideNav`, 78px): 햄버거(전체 메뉴 서랍 —
     왼쪽 306px + 본문 이동) · 편집 버튼(하단 탭 편집 시트) · **하단 탭에서 고른 탭**(아이콘 + 짧은 이름 · 갯수) ·
     알림(갯수) · 내 정보(이름 첫 글자). 키 낮은 가로 폰에서는 레일이 세로로 넘어간다. 스크롤해도 크롬을 숨기지 않는다.
@@ -1362,7 +1367,7 @@ delete/leave/remove confirms (`task-detail-view`), maintenance/lost-found/order 
 delete confirm, announcement popup + delete + read-status, linen-return success + detail delete,
 cleaning completion + cancel confirms, cleaning targets sheet, the date-range and order-delivery
 calendars, the requests filter + delete sheets, and the **bottom-bar editor** (`mobile-shell` — the
-center-FAB "편집" sheet; converted 2026-06-17 so it drag-dims like the rest).
+tab editor sheet; converted 2026-06-17 so it drag-dims like the rest).
 
 Kept on their own markup but **normalized to the canonical values** (slate scrim, 24px radius,
 slate-200 handle, drag-dim — visually/behaviorally identical, migrate to `BottomSheet`
@@ -1390,7 +1395,7 @@ attendance capture result sheet also uses the shared bottom-sheet / drag-dismiss
 - The current menu icon is three lines with a shorter middle line.
 - The current menu follows the 2A contract above.
 - The top header is scroll-aware: scroll down hides it, scroll up restores it.
-- The current bottom tab bar is bottom-attached, solid white (`#ffffff`, `globals.css:555`), and rounded only at the top, with a raised center squircle FAB.
+- The current bottom tab bar is bottom-attached, solid white (`#ffffff`, `globals.css:555`), and rounded only at the top, with a raised circular quick-action button.
 - The current mobile base is white (`--background` `#ffffff`) with white surfaces (`--surface` `#ffffff`). Liquid Glass remains selective.
 
 ## 2026-05-22 Calendar Slice Update
@@ -1641,7 +1646,7 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 말풍선 자리(`placeNearYura`): 유라가 아래쪽 절반이면 위, 위쪽 절반이면 아래. 가로는 더 넓은 쪽으로 펼치고 화면 가운데 근처면 유라 위 가운데. 늘 화면 안 · 유라를 가리지 않고 꼬리가 유라 가운데를 가리킨다. 등장은 꼬리 쪽에서 투명도 + 0.95→1, 0.18초. 위 · 아래 어디에도 다 안 들어가면(낮은 창) 몸통을 덮지 않게 유라 옆(꼬리도 옆). 대시보드 판도 같은 규칙(위 · 아래에 다 안 들어가면 유라 옆, 판 내용이 바뀌면 높이를 다시 잼), 폰 · 폴드 · 태블릿 판은 공용 `BottomSheet` 그대로. 움직임 줄이기면 커지지 않고 옅게만, 칸 밖에 걸쳐 놓으면 날지 않고 사라졌다 나타나기, 숨기기 표적에 놓으면 작아지지 않고 그 자리에서 옅게 사라짐.
 - 처음 자리(구석)에서만 글자 · 배지 위에 앉으면 반 칸씩 위로 비켜 앉음 — 사용자가 놓은 자리는 그대로(답장 칸 · 탭 바는 원래 칸에서 빠져 있음). 일반 입력 칸에 커서가 있으면 숨고, 답장 입력 칸이면 작아져 옆으로 비킴. 시트 · 대화 상자가 열려 있으면 숨음. 폰은 스크롤 내릴 때 숨음.
 - 누르면 공용 `BottomSheet`(X 없음): 「답을 기다리는 손님 N」 줄 · 유라 설정(말 거는 횟수) · 왼쪽 아래로 · 처음 자리로(그 자리가 아닐 때만) · 오늘은 숨기기. 말 거는 횟수 · 오늘 숨김은 사람마다 기기 localStorage(`foldy.yura.float.v1.mobile.<userId>`) — 자리는 저장 안 함.
-- 폰 탭 바 가운데 편집 버튼(탭 바 위로 26px 솟은 원)도 장애물 — 아래 가운데에 놓으면 그 원 위에 선다(`YURA_OBSTACLES`). 숨기기 표적 높이는 탭 바 기준 그대로.
+- 폰 탭 바 가운데 실행 버튼(54px 원)도 장애물 — 아래 가운데에 놓으면 그 원 위에 선다(`YURA_OBSTACLES`). 숨기기 표적 높이는 탭 바 기준 그대로.
 - 홈 빠른 실행은 유라 위치와 관계없이 네 칸을 같은 너비로 나누고 아이콘과 이름을 각 칸 가운데에 맞춘다. 제목은 왼쪽 정렬을 유지한다.
 - 셸에는 얇은 입구(`yura-float.tsx`)만 들어가고, 그림 · 움직임 층(`yura-float-layer.tsx`)은 볼 수 있을 때만 `next/dynamic`(ssr 끔)으로 불러온다.
 - 셸이 html 에 신호를 단다: `data-shell-chrome="shown|hidden"`(머리 막대가 숨을 때 유라도 숨음 — 따로 스크롤 기준 없음) · `data-shell-menu`(왼쪽 메뉴가 열려 있거나 닫히는 중). `[data-native-back-overlay]` · 대화 상자 · 시트가 화면 안에 보이면 숨음(화면 밖에 붙어만 있는 패널은 무시, 밀려 들어오는 움직임이 끝나면 다시 봄). 메뉴가 열리면 「오늘 숨김」 되돌리기 토스트는 닫힘 — 메뉴의 「유라 다시 보이기」 줄이 대신함.

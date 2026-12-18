@@ -50,13 +50,7 @@ import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingNamesFor, buildingOrderOf, EMPTY_BUILDING_NAMES } from "@/lib/buildings/catalog-model";
 
-type QuickActionItem = {
-  colorClass: "a" | "b" | "c" | "d";
-  href: string;
-  Icon: typeof Sparkles;
-  id: string;
-  label: string;
-};
+import { homeQuickActions } from "@/components/shell/quick-actions";
 
 // 건물별로 묶는다(2026-10-22) — 시트에서 건물 머리줄 아래 객실 · 손님이 이어진다.
 function toReservationGroups(
@@ -130,37 +124,6 @@ async function HomeBody({
   const buildingNames = catalog.all.length === 0 ? EMPTY_BUILDING_NAMES : buildingNamesFor(catalog.all, session.user.preferredLanguage);
   const buildingLabels = buildingNames;
   const buildingOrder = buildingOrderOf(catalog);
-
-  const quickActionItems: QuickActionItem[] = [
-    {
-      id: "cleaning",
-      label: m.homeQuickLabels.cleaning,
-      href: "/mobile/cleaning",
-      Icon: Sparkles,
-      colorClass: "a",
-    },
-    {
-      id: "maintenance",
-      label: m.homeQuickLabels.maintenance,
-      href: "/mobile/maintenance/new",
-      Icon: Wrench,
-      colorClass: "b",
-    },
-    {
-      id: "lostItem",
-      label: m.homeQuickLabels.lostItem,
-      href: "/mobile/lost-found/new",
-      Icon: Search,
-      colorClass: "c",
-    },
-    {
-      id: "order",
-      label: m.homeQuickLabels.order,
-      href: "/mobile/orders/new",
-      Icon: Package,
-      colorClass: "d",
-    },
-  ];
 
   const announcementHref = latestAnnouncement
     ? `/mobile/announcements/${latestAnnouncement.id}`
@@ -306,12 +269,12 @@ async function HomeBody({
           <span className="hm__sectt">{m.homeQuickActionsTitle}</span>
         </div>
         <nav className="hm__qa" aria-label={m.homeQuickActionsTitle}>
-          {quickActionItems.map((action) => (
+          {homeQuickActions.map((action) => (
             <Link className="hm__qa-item" href={action.href} key={action.id}>
               <span className={`hm__qa-ic ${action.colorClass}`}>
                 <action.Icon aria-hidden="true" />
               </span>
-              <span className="hm__qa-lbl">{action.label}</span>
+              <span className="hm__qa-lbl">{m.homeQuickLabels[action.id]}</span>
             </Link>
           ))}
         </nav>

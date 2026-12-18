@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultTierForRole } from "@/config/capabilities";
-import type { OrganizationRole } from "@/config/roles";
+import type { OrgTier } from "@/config/capabilities";
 import type { IdentityMembershipRow, IdentityRows } from "@/lib/identity-rows";
 
 vi.mock("server-only", () => ({}));
@@ -51,16 +50,17 @@ const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
+// 0-J J6c — 멤버십은 단계 + 팀 종류. 어드민은 사무 팀, 스태프는 현장 팀(도착 판정 입력).
 function membership(
   organizationId: string,
-  role: IdentityMembershipRow["role"],
+  tier: OrgTier,
   status = "active",
   orgStatus = "active",
 ): IdentityMembershipRow {
   return {
     organization_id: organizationId,
-    role,
-    tier: defaultTierForRole(role as OrganizationRole),
+    tier,
+    teams: { kind: tier === "admin" ? "office" : "field" },
     status,
     joined_at: "2026-01-01T00:00:00Z",
     organizations: { id: organizationId, name: "Org", status: orgStatus },
@@ -96,7 +96,7 @@ beforeEach(() => {
   for (const level of ["log", "warn", "error", "info"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logs.push(JSON.stringify(args)));
   }
-  setMemberships([membership(A, "owner"), membership(B, "part_time_staff")]);
+  setMemberships([membership(A, "admin"), membership(B, "staff")]);
 });
 
 afterEach(() => {
@@ -136,21 +136,21 @@ describe("switchOrganization — 거절", () => {
   });
 
   it("정지된 소속 → forbidden", async () => {
-    setMemberships([membership(A, "owner"), membership(B, "staff", "suspended")]);
+    setMemberships([membership(A, "admin"), membership(B, "staff", "suspended")]);
     expect(await switchOrganization({ organizationId: B })).toEqual({ ok: false, error: "forbidden" });
     expectNoWrite();
   });
 
   it("회사가 정지 · 보관 → forbidden", async () => {
     for (const orgStatus of ["suspended", "archived"]) {
-      setMemberships([membership(A, "owner"), membership(B, "staff", "active", orgStatus)]);
+      setMemberships([membership(A, "admin"), membership(B, "staff", "active", orgStatus)]);
       expect(await switchOrganization({ organizationId: B })).toEqual({ ok: false, error: "forbidden" });
     }
     expectNoWrite();
   });
 
   it("플랫폼 운영자라도 소속 없는 회사는 forbidden(대리 보기는 0-G)", async () => {
-    setMemberships([membership(A, "owner")], "developer_super_admin");
+    setMemberships([membership(A, "admin")], "developer_super_admin");
     expect(await switchOrganization({ organizationId: C })).toEqual({ ok: false, error: "forbidden" });
     expectNoWrite();
   });
@@ -180,7 +180,7 @@ describe("switchOrganization — 정상", () => {
   });
 
   it("플랫폼 운영자도 바꾼 회사의 멤버십 역할로 도착한다(0-G G1 — 운영자 역할이 이기지 않음)", async () => {
-    setMemberships([membership(A, "owner"), membership(B, "part_time_staff")], "developer_super_admin");
+    setMemberships([membership(A, "admin"), membership(B, "staff")], "developer_super_admin");
     expect(await switchOrganization({ organizationId: B })).toEqual({ ok: true, landing: "/mobile" });
   });
 

@@ -20,7 +20,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
   const session = await requireAdminSession();
   // 문은 **보여 줄 명단의 조직(지금 세션 조직)** 기준으로 연다(2026-11-11) — 전에는 「어느 조직에서든 관리 가능」이면 열려,
   // B 조직 대표가 A 조직(세션 조직) 명단 · 패널을 봤다. 개발자는 그대로 전부.
-  if (!(await actorCanManageUsersInOrg(session.user.id, session.user.role, session.organization.id))) {
+  if (!(await actorCanManageUsersInOrg(session.user.id, session.organization.id))) {
     redirect("/admin");
   }
   const params = (await searchParams) ?? {};

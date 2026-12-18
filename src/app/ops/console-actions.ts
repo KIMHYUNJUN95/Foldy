@@ -12,7 +12,6 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { defaultTierForRole } from "@/config/capabilities";
 import { resolveOrgLocaleForNewOrganization, type OrgLocaleValues } from "@/config/country-presets";
 import { isFeatureKey } from "@/config/features";
 import { actionResult } from "@/lib/action-result";
@@ -115,7 +114,7 @@ function refresh() {
   revalidatePath("/ops", "layout");
 }
 
-/** 회사 만들기 — 나라 프리셋으로 시간대 · 통화 · 언어를 채운다(출시 나라가 하나일 때만 칸 없이). `addOwner` 면 만든 사람을 대표로. */
+/** 회사 만들기 — 나라 프리셋으로 시간대 · 통화 · 언어를 채운다(출시 나라가 하나일 때만 칸 없이). `addOwner` 면 만든 사람을 어드민 단계 멤버로. */
 export async function createOpsOrganization(input: { name: string; slug?: string; addOwner: boolean }): Promise<OpsConsoleActionResult & { id?: string }> {
   return actionResult(async () => {
     const ctx = await operatorContext();
@@ -150,9 +149,8 @@ export async function createOpsOrganization(input: { name: string; slug?: string
       const membership: MembershipInsert = {
         organization_id: data.id,
         user_id: ctx.userId,
-        role: "owner",
-        // 0-J J2 — 대표는 어드민 단계. 빠져도 DB 트리거가 같은 값으로 채우지만, 만드는 길에서 직접 넣는다.
-        tier: defaultTierForRole("owner"),
+        // 0-J J6c — 만든 사람은 어드민 단계(역할은 넣지 않는다 — 옛 칸은 DB 트리거가 채우고, 팀은 단계 기본 팀이 붙는다).
+        tier: "admin",
         status: "active",
         joined_at: new Date().toISOString(),
       };

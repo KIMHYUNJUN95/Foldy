@@ -4,8 +4,6 @@
 // 첫 개발자 등록 RPC · 초대 미리보기 일반 오류. 실제 DB 를 부르지 않는다(마이그레이션은 PGlite 로 따로 확인).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createComplaintsFakeDb } from "./complaints-fake-db";
-import { defaultTierForRole } from "@/config/capabilities";
-import type { OrganizationRole } from "@/config/roles";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -128,10 +126,17 @@ vi.mock("@/lib/supabase/service", () => ({
   }),
 }));
 
-/** DB 트리거(memberships_fill_tier) 흉내 — 단계가 비어 있는 줄은 역할 규칙으로 채운다(테스트가 단계 없이 줄을 넣어도 된다). */
+/** 시험 데이터의 옛 역할 칸 → 단계(17f §4) — 앱은 이 규칙을 더 갖지 않는다(0-J J6c). 테스트가 단계 없이 줄을 넣어도 되게 채운다. */
+const FIXTURE_TIER: Record<string, string> = {
+  owner: "admin",
+  senior_managing_director: "admin",
+  office_admin: "admin",
+  cs_staff: "manager",
+  field_manager: "manager",
+};
 function fillTiers() {
   for (const row of db.tables.memberships) {
-    if (row.tier == null) row.tier = defaultTierForRole(row.role as OrganizationRole);
+    if (row.tier == null) row.tier = FIXTURE_TIER[row.role as string] ?? "staff";
   }
 }
 
@@ -143,11 +148,12 @@ function simulateRpc(name: string, args: Record<string, unknown>) {
   const memberships = db.tables.memberships;
   const overrides = db.tables.membership_permission_overrides;
   const target = memberships.find((row) => row.id === args.p_membership_id);
-  const removesLastOwner = (next: { role?: unknown; status?: unknown; deleted?: boolean }) =>
-    target!.role === "owner" &&
+  // 0-J J3c — 마지막 실제 어드민(어드민 단계 · 활성) 막기.
+  const removesLastOwner = (next: { tier?: unknown; status?: unknown; deleted?: boolean }) =>
+    target!.tier === "admin" &&
     target!.status === "active" &&
-    (next.deleted || (next.role ?? "owner") !== "owner" || (next.status ?? "active") !== "active") &&
-    !memberships.some((row) => row !== target && row.organization_id === target!.organization_id && row.role === "owner" && row.status === "active");
+    (next.deleted || (next.tier ?? "admin") !== "admin" || (next.status ?? "active") !== "active") &&
+    !memberships.some((row) => row !== target && row.organization_id === target!.organization_id && row.tier === "admin" && row.status === "active");
   const revokeAll = () => {
     const hit = overrides.filter((row) => row.organization_id === target!.organization_id && row.user_id === target!.user_id && row.revoked_at === null);
     for (const row of hit) row.revoked_at = "now";
@@ -155,15 +161,16 @@ function simulateRpc(name: string, args: Record<string, unknown>) {
   };
   if (name === "apply_membership_change") {
     if (!target) return { data: { result: "not_found" }, error: null };
-    if (args.p_expected_role && target.role !== args.p_expected_role) return { data: { result: "stale" }, error: null };
-    if (removesLastOwner({ role: args.p_role ?? undefined, status: args.p_status ?? undefined })) return { data: { result: "last_owner" }, error: null };
-    // 0-J J3: tier = p_tier ?? (역할이 바뀌면 새 역할 규칙) ?? 그대로 — 다시 활성으로 바꿔도 tier 유지(R-J10). 개인 부여 · 차단은 회수하지 않는다.
-    const roleChanged = args.p_role != null && args.p_role !== target.role;
-    const nextTier = (args.p_tier as string | null | undefined) ?? (roleChanged ? defaultTierForRole(args.p_role as OrganizationRole) : target.tier);
+    // 0-J J6c — 앱은 옛 역할 인자를 보내지 않는다. 읽은 단계 · 상태가 지금과 다르면 stale.
+    if ("p_role" in args || "p_expected_role" in args) throw new Error("app must not send role args (J6c)");
+    if (args.p_expected_tier != null && target.tier !== args.p_expected_tier) return { data: { result: "stale" }, error: null };
+    if (args.p_expected_status != null && target.status !== args.p_expected_status) return { data: { result: "stale" }, error: null };
+    if (removesLastOwner({ tier: args.p_tier ?? undefined, status: args.p_status ?? undefined })) return { data: { result: "last_owner" }, error: null };
+    // tier = p_tier ?? 그대로 — 다시 활성으로 바꿔도 tier 유지(R-J10). 개인 부여 · 차단은 회수하지 않는다.
+    const nextTier = (args.p_tier as string | null | undefined) ?? target.tier;
     // 새 줄 객체로 바꾼다(실제 DB 처럼 — 앱이 먼저 읽어 둔 줄은 바뀌지 않는다).
     memberships[memberships.indexOf(target)] = {
       ...target,
-      role: args.p_role ?? target.role,
       status: args.p_status ?? target.status,
       tier: nextTier,
     };
@@ -243,76 +250,45 @@ beforeEach(() => {
 const membership = (id: string) => db.tables.memberships.find((row) => row.id === id)!;
 const activeOverride = (id: string) => db.tables.membership_permission_overrides.find((row) => row.id === id)!.revoked_at === null;
 
-describe("setMemberRole", () => {
-  it("expectedRole 이 지금 역할과 다르면 stale 을 돌려주고 아무것도 바꾸지 않는다", async () => {
-    const { setMemberRole } = await import("@/actions/users");
-    expect(await setMemberRole("m-staff", "field_manager", "part_time_staff")).toEqual({ ok: false, error: "stale" });
-    expect(membership("m-staff").role).toBe("staff");
-    expect(activeOverride("ov-staff")).toBe(true);
+describe("역할 바꾸기 없음(0-J J6c)", () => {
+  it("setMemberRole 은 지웠다", async () => {
+    const mod = await import("@/actions/users");
+    expect("setMemberRole" in mod).toBe(false);
   });
 
-  it("0-J J3: 활동 기록 member.role 에 역할 전 · 뒤와 단계 전 · 뒤(tier_from · tier_to)를 남긴다 — tier_to 는 DB 가 돌려준 값", async () => {
-    const { setMemberRole } = await import("@/actions/users");
-    expect(membership("m-staff").tier).toBe("staff");
-    expect(await setMemberRole("m-staff", "office_admin", "staff")).toEqual({ ok: true });
-    const entry = audit.calls.find((c) => c.action === "member.role") as unknown as { metadata: Record<string, unknown> } | undefined;
-    expect(entry?.metadata).toEqual({ from: "staff", to: "office_admin", tier_from: "staff", tier_to: "admin" });
-    expect(membership("m-staff").tier).toBe("admin");
+  it("상태 바꾸기는 읽은 단계 · 상태를 함께 보내고 옛 역할 인자는 보내지 않는다", async () => {
+    const { setMemberStatus } = await import("@/actions/users");
+    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: true });
+    const call = state.rpcCalls.find((c) => c.name === "apply_membership_change")!;
+    expect(call.args).toEqual({
+      p_membership_id: "m-staff",
+      p_actor_user_id: "actor",
+      p_status: "suspended",
+      p_expected_tier: "staff",
+      p_expected_status: "active",
+    });
   });
 
-  it("expectedRole 이 맞으면 바꾼다", async () => {
-    const { setMemberRole } = await import("@/actions/users");
-    expect(await setMemberRole("m-staff", "field_manager", "staff")).toEqual({ ok: true });
-    expect(membership("m-staff").role).toBe("field_manager");
-  });
-
-  it("역할 변경 + 권한 회수는 한 거래 RPC 로 — 실패하면 역할도 차단(deny)도 그대로, save_failed", async () => {
-    const { setMemberRole } = await import("@/actions/users");
-    db.tables.membership_permission_overrides.push({ id: "ov-deny", organization_id: ORG, user_id: "staff1", permission_key: "payroll.view", effect: "deny", revoked_at: null });
-    state.rpcFail = "apply_membership_change";
-    expect(await setMemberRole("m-staff", "field_manager")).toEqual({ ok: false, error: "save_failed" });
-    expect(membership("m-staff").role).toBe("staff");
-    expect(activeOverride("ov-deny")).toBe(true);
-    expect(db.writes.filter((w) => w.table === "membership_permission_overrides")).toHaveLength(0);
-  });
-
-  it("읽은 뒤 거래 전에 남이 역할을 바꿨으면 stale — 아무것도 회수하지 않는다", async () => {
-    const { setMemberRole } = await import("@/actions/users");
+  it("읽은 뒤 거래 전에 남이 단계를 바꿨으면 stale — 아무것도 바꾸지 않는다", async () => {
+    const { setMemberStatus } = await import("@/actions/users");
     state.beforeRpc = () => {
-      membership("m-staff").role = "part_time_staff";
+      membership("m-staff").tier = "manager";
     };
-    expect(await setMemberRole("m-staff", "field_manager")).toEqual({ ok: false, error: "stale" });
-    expect(membership("m-staff").role).toBe("part_time_staff");
-    expect(activeOverride("ov-staff")).toBe(true);
+    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: false, error: "stale" });
+    expect(membership("m-staff").status).toBe("active");
+    expect(state.authCalls).toHaveLength(0);
   });
 
-  it("거래가 last_owner 를 돌려주면 같은 오류 키(앱 확인 뒤 다른 대표가 정지된 경합)", async () => {
-    const { setMemberRole } = await import("@/actions/users");
-    state.beforeRpc = () => {
-      membership("m-actor").status = "suspended";
-    };
-    expect(await setMemberRole("m-owner2", "office_admin")).toEqual({ ok: false, error: "last_owner" });
-    expect(membership("m-owner2").role).toBe("owner");
-  });
-
-  it("대표 여부는 대상 조직의 역할로 본다 — 다른 조직 첫 멤버십 역할이 낮아도 막지 않는다", async () => {
-    const { setMemberRole } = await import("@/actions/users");
-    // 행위자: ORG_B 에서는 staff(먼저 나오는 줄), ORG 에서는 owner. 세션은 ORG.
-    db.tables.memberships.unshift({ id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "staff", status: "active" });
-    expect(await setMemberRole("m-staff", "senior_managing_director")).toEqual({ ok: true });
-  });
-
-  it("세션 조직이 아닌 회사의 멤버는 그 회사 대표여도 이 세션에서 바꾸지 않는다(invalid_member, PMS 0-F)", async () => {
-    const { setMemberRole } = await import("@/actions/users");
+  it("세션 조직이 아닌 회사의 멤버는 그 회사 어드민이어도 이 세션에서 바꾸지 않는다(invalid_member, PMS 0-F)", async () => {
+    const { setMemberStatus } = await import("@/actions/users");
     db.tables.memberships.push(
-      { id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "owner", status: "active" },
-      { id: "m-b-staff", organization_id: ORG_B, user_id: "bstaff", role: "staff", status: "active" },
+      { id: "m-actor-b", organization_id: ORG_B, user_id: "actor", role: "owner", tier: "admin", status: "active" },
+      { id: "m-b-staff", organization_id: ORG_B, user_id: "bstaff", role: "staff", tier: "staff", status: "active" },
     );
-    expect(await setMemberRole("m-b-staff", "office_admin")).toEqual({ ok: false, error: "invalid_member" });
-    expect(membership("m-b-staff").role).toBe("staff");
-    // 회사를 B 로 바꾸면 된다.
+    expect(await setMemberStatus("m-b-staff", "suspended")).toEqual({ ok: false, error: "invalid_member" });
+    expect(membership("m-b-staff").status).toBe("active");
     state.sessionOrg = ORG_B;
-    expect(await setMemberRole("m-b-staff", "office_admin")).toEqual({ ok: true });
+    expect(await setMemberStatus("m-b-staff", "suspended")).toEqual({ ok: true });
   });
 });
 
@@ -436,7 +412,7 @@ describe("unlockMemberLogin", () => {
 });
 
 describe("사용자 관리 — 운영자 + 그 회사 활성 멤버(0-G G1 항목 9, 안 C)", () => {
-  it("운영자 + office_admin 멤버는 사용자 관리 액션(역할 바꾸기)이 열린다", async () => {
+  it("운영자 + office_admin 멤버는 사용자 관리 액션(상태 바꾸기)이 열린다", async () => {
     db.tables.memberships.push({ id: "m-op", organization_id: ORG, user_id: "op", role: "office_admin", status: "active" });
     db.tables.platform_admins.push({ id: "pa-op", user_id: "op", role: "developer_super_admin", is_active: true });
     state.actor = "op";
@@ -489,15 +465,12 @@ describe("G2 — 권한 표 · 보호 대상 변경: 운영자 + 그 회사 활�
       { id: "m-fm2", organization_id: ORG, user_id: "fm2", role: "field_manager", tier: "manager", status: "active" },
     );
     state.actor = "fm";
-    const { setMemberStatus, setMemberRole } = await import("@/actions/users");
+    const { setMemberStatus } = await import("@/actions/users");
     expect((await setMemberStatus("m-oa", "suspended")).ok).toBe(false);
     expect((await setMemberStatus("m-fm2", "suspended")).ok).toBe(false);
     expect(membership("m-oa").status).toBe("active");
     expect(membership("m-fm2").status).toBe("active");
-    // 스태프를 매니저 역할로 올리지도 못한다 — 스태프 기본 역할만 줄 수 있다.
-    expect((await setMemberRole("m-staff", "field_manager")).ok).toBe(false);
-    expect(membership("m-staff").role).toBe("staff");
-    expect(await setMemberRole("m-staff", "part_time_staff")).toEqual({ ok: true });
+    expect(await setMemberStatus("m-staff", "suspended")).toEqual({ ok: true });
   });
 });
 
@@ -571,11 +544,11 @@ describe("deleteMember", () => {
 describe("invite codes", () => {
   const actor = { userId: "actor", role: "owner" as const, sessionOrganizationId: ORG };
 
-  it("매니저 단계는 어드민 단계 기본 역할 초대를 다시 켤 수 없다 — 어드민 단계(오피스 관리자 포함)는 켠다(0-J J3c)", async () => {
+  it("매니저 단계는 어드민 단계 초대를 다시 켤 수 없다 — 어드민 단계는 켠다(0-J J3c)", async () => {
     const { setInviteCodeActiveAs } = await import("@/lib/invite-codes-server");
     db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
     db.tables.memberships.push({ id: "m-oa", organization_id: ORG, user_id: "oa", role: "office_admin", tier: "admin", status: "active" });
-    db.tables.invite_codes.push({ id: "inv-1", organization_id: ORG, default_role: "office_admin", is_active: false });
+    db.tables.invite_codes.push({ id: "inv-1", organization_id: ORG, tier: "admin", is_active: false });
     const fm = { userId: "fm", role: "field_manager" as const, sessionOrganizationId: ORG };
     expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-1", organizationId: ORG, active: true })).toEqual({ ok: false, error: "forbidden" });
     expect(db.tables.invite_codes[0].is_active).toBe(false);
@@ -640,12 +613,14 @@ describe("invite codes", () => {
     expect(await createInviteCodeAs(fm, { organizationId: ORG, tier: "staff", employmentType: "hourly" })).toEqual({ ok: false, error: "forbidden" });
     expect(db.tables.invite_codes).toHaveLength(0);
     expect(await createInviteCodeAs(fm, { organizationId: ORG, tier: "staff", employmentType: "" })).toEqual({ ok: true });
-    expect(db.tables.invite_codes[0]).toMatchObject({ tier: "staff", employment_type: null, default_role: "staff" });
-    // 어드민: 고용 형태까지 — 시급이면 표시 역할은 알바.
+    expect(db.tables.invite_codes[0]).toMatchObject({ tier: "staff", employment_type: null });
+    // 어드민: 고용 형태까지.
     expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", employmentType: "hourly" })).toEqual({ ok: true });
-    expect(db.tables.invite_codes[1]).toMatchObject({ tier: "staff", employment_type: "hourly", default_role: "part_time_staff" });
+    expect(db.tables.invite_codes[1]).toMatchObject({ tier: "staff", employment_type: "hourly" });
     expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "admin" })).toEqual({ ok: true });
-    expect(db.tables.invite_codes[2]).toMatchObject({ tier: "admin", default_role: "office_admin" });
+    expect(db.tables.invite_codes[2]).toMatchObject({ tier: "admin" });
+    // 0-J J6c — 앱은 옛 역할 칸을 쓰지 않는다(DB 트리거가 단계 + 고용 형태로 채움).
+    for (const row of db.tables.invite_codes) expect("default_role" in row).toBe(false);
     // 모르는 값은 거절.
     expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "owner" })).toEqual({ ok: false, error: "invalid_invite" });
     expect(await createInviteCodeAs(actor, { organizationId: ORG, tier: "staff", employmentType: "contract" })).toEqual({ ok: false, error: "invalid_invite" });
@@ -658,8 +633,9 @@ describe("invite codes", () => {
     db.tables.invite_codes.push({ id: "inv-old", organization_id: ORG, default_role: "staff", tier: null, employment_type: null, is_active: false });
     const fm = { userId: "fm", role: "field_manager" as const, sessionOrganizationId: ORG };
     expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-e", organizationId: ORG, active: true })).toEqual({ ok: false, error: "employment_admin_only" });
-    // 예전 코드(단계 비어 있음)는 역할의 기본 단계(스태프)로 판정 — 매니저도 켠다.
-    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-old", organizationId: ORG, active: true })).toEqual({ ok: true });
+    // 0-J J6c 2단계 — 단계가 빈 예전 코드는 옛 역할을 읽지 않고 쓸 수 없는 코드로 본다 — 어드민도 다시 켜지 못한다(17g pms-plan 판정).
+    expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-old", organizationId: ORG, active: true })).toEqual({ ok: false, error: "forbidden" });
+    expect(await setInviteCodeActiveAs(actor, { inviteCodeId: "inv-old", organizationId: ORG, active: true })).toEqual({ ok: false, error: "forbidden" });
     expect(await setInviteCodeActiveAs(actor, { inviteCodeId: "inv-e", organizationId: ORG, active: true })).toEqual({ ok: true });
     expect(await setInviteCodeActiveAs(fm, { inviteCodeId: "inv-e", organizationId: ORG, active: false })).toEqual({ ok: true });
     // 감사 기록: 켜기는 새 책임자(하는 사람)를 남기고, 끄기는 남기지 않는다(고치기 4).
@@ -819,7 +795,7 @@ describe("onboarding", () => {
       { code: "OFF-111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: false },
       { code: "MAX-111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 1, used_count: 1, is_active: true },
       { code: "SUS-111", organization_id: ORG_B, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true },
-      { code: "OK-1111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: "iss" },
+      { code: "OK-1111", organization_id: ORG, default_role: "staff", tier: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: "iss" },
       // J5 ⑦ i35 ② — 책임자가 없거나(지워짐) 더는 그 단계를 줄 수 없으면 멈춘 코드. 밖에는 같은 오류로.
       { code: "ISS-111", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: null },
       { code: "DEM-111", organization_id: ORG, default_role: "office_admin", tier: "admin", expires_at: future, max_uses: 5, used_count: 0, is_active: true, issued_by_user_id: "iss-m" },
@@ -833,7 +809,7 @@ describe("onboarding", () => {
     }
     expect(await previewInviteCode("ok-1111")).toMatchObject({ ok: true, organizationName: "Haru" });
     // 배포 창(J5 앱 + 0103 전 DB) — 책임자 칸이 없는 줄은 책임자 확인 없이 예전처럼 합류(07 「J5 ⑦」 창 표).
-    db.tables.invite_codes.push({ code: "PRE-0103", organization_id: ORG, default_role: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true });
+    db.tables.invite_codes.push({ code: "PRE-0103", organization_id: ORG, default_role: "staff", tier: "staff", expires_at: future, max_uses: 5, used_count: 0, is_active: true });
     expect(await previewInviteCode("PRE-0103")).toMatchObject({ ok: true, organizationName: "Haru" });
     // 판정 순서 = 가입 RPC(회사 → 꺼짐 → 책임자 → 기한 → 횟수, 고치기 4): 기한 지났고 책임자도 멈춘 코드는 「멈춤」이 먼저.
     const { validateInviteCode } = await import("@/lib/auth-invite");

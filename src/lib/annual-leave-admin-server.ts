@@ -7,7 +7,8 @@
 import "server-only";
 import { shouldTrySoleAdminSelfApproval } from "@/lib/leave-sole-admin";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
+import { EMPTY_MEMBER_DESCRIPTOR, type MemberDescriptor } from "@/lib/member-descriptor";
+import { loadMemberDescriptors } from "@/lib/member-descriptor-server";
 import type { AppSession } from "@/lib/session";
 import {
   isSessionLeaveApprover,
@@ -40,8 +41,8 @@ import {
   tokyoToday,
 } from "@/lib/annual-leave";
 
-// 시급제는 연차 대상이 아니다(확정 정책). 0-J J3d 부터 역할이 아니라 고용 형태 이력의 그날 줄(`employment-type.ts` 의
-// `isHourlyOn` — 기본값 한 곳). 한 사람은 `isLeaveHourlyOn`(annual-leave-server.ts), 목록은 회사 이력을 한 번 읽어 같은 판정.
+// 시급제는 연차 대상이 아니다(확정 정책). 고용 형태 이력의 그날 줄(`employment-type.ts` 의
+// `isHourlyOn` — 이력 없으면 월급). 한 사람은 `isLeaveHourlyOn`(annual-leave-server.ts), 목록은 회사 이력을 한 번 읽어 같은 판정.
 
 // 곧 소멸하는 묶음을 잔여 표의 소멸 예정 열에 보여 주는 남은 일수 기준.
 const EXPIRING_SOON_DAYS = 180;
@@ -69,9 +70,8 @@ export type LeaveApplicantOption = { id: string; name: string };
 export type ApplicantLeaveSummary = {
   userId: string;
   name: string;
-  role: string | null;
-  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만). */
-  isDeveloper: boolean;
+  /** 「단계 · 팀」 표시용(17g §7-1). */
+  member: MemberDescriptor;
   hireDate: string | null;
   baseRemaining: number;
   bonusRemaining: number;
@@ -93,27 +93,26 @@ export async function getApplicantLeaveSummary(
 
   const { data: memData } = await service
     .from("memberships")
-    .select("role, status")
+    .select("status")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
     .maybeSingle();
-  const membership = memData as { role: string; status: string } | null;
+  const membership = memData as { status: string } | null;
   if (!membership || membership.status !== "active") return null;
 
-  const [{ data: profData }, operatorIds] = await Promise.all([
+  const [{ data: profData }, descriptors] = await Promise.all([
     service.from("profiles").select("name").eq("id", userId).maybeSingle(),
-    readActiveOperatorIds(service, [userId]),
+    loadMemberDescriptors(service, organizationId, [userId]),
   ]);
   const name = (profData as { name: string } | null)?.name ?? "";
-  const isDeveloper = operatorIds.has(userId);
+  const member = descriptors.get(userId) ?? EMPTY_MEMBER_DESCRIPTOR;
 
   const baseline = await getAnnualLeaveBaseline(service, organizationId, userId);
   if (!baseline) {
     return {
       userId,
       name,
-      role: membership.role,
-      isDeveloper,
+      member,
       hireDate: null,
       baseRemaining: 0,
       bonusRemaining: 0,
@@ -136,8 +135,7 @@ export async function getApplicantLeaveSummary(
   return {
     userId,
     name,
-    role: membership.role,
-    isDeveloper,
+    member,
     hireDate: baseline.hireDate,
     baseRemaining: summary.baseRemaining,
     bonusRemaining: summary.bonusRemaining,
@@ -185,9 +183,8 @@ export type AdminLeaveBalanceRow = {
   name: string;
   initial: string;
   bg: string;
-  role: string | null;
-  /** 0-J J-D7 — 표시만(시급 제외 판정은 role · 고용 형태 이력 그대로). */
-  isDeveloper: boolean;
+  /** 「단계 · 팀」 표시용(17g §7-1). 시급 제외 판정은 고용 형태 이력. */
+  member: MemberDescriptor;
   hireDate: string | null;
   grant: number; // 유급 풀 부여 합계 (= baseRemaining + usedBase)
   usedBase: number;
@@ -206,7 +203,7 @@ export type AdminLeaveBalanceRow = {
 
 /**
  * 모든 활성 정규직 직원의 잔여. 승인된 유급/특별 휴가는 computeAnnualLeaveSummary 로
- * 각 풀에서 차감하며, 오늘 시급인 사람(고용 형태 이력 · 없으면 결정 6 기본값)은 제외한다.
+ * 각 풀에서 차감하며, 오늘 시급인 사람(고용 형태 이력 · 없으면 월급)은 제외한다.
  * 조직 격리(service-role, 세션 조직으로 거름).
  */
 export async function listAdminLeaveBalances(session: AppSession): Promise<AdminLeaveBalanceRow[]> {
@@ -216,19 +213,18 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
 
   const { data: memData } = await service
     .from("memberships")
-    .select("user_id, role")
+    .select("user_id")
     .eq("organization_id", organizationId)
     .eq("status", "active");
   // 시급 판정 = 오늘 고용 형태(0-J J3d). 회사 이력을 한 번 읽는다(사람마다 읽지 않음). 읽기 실패는 던진다(H5).
   const history = await loadEmploymentHistoryByUser(service, organizationId);
-  const members = ((memData ?? []) as { user_id: string; role: string }[]).filter(
-    (m) => !isHourlyOn(history.get(m.user_id) ?? [], m.role, today),
+  const members = ((memData ?? []) as { user_id: string }[]).filter(
+    (m) => !isHourlyOn(history.get(m.user_id) ?? [], today),
   );
   const userIds = [...new Set(members.map((m) => m.user_id))];
   if (userIds.length === 0) return [];
-  const roleByUser = new Map(members.map((m) => [m.user_id, m.role]));
 
-  const [profRes, baseRes, reqData, operatorIds] = await Promise.all([
+  const [profRes, baseRes, reqData, descriptors] = await Promise.all([
     service.from("profiles").select("id, name, hire_date").in("id", userIds),
     service
       .from("annual_leave_baselines")
@@ -249,7 +245,7 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
           .order("id", { ascending: true })
           .range(from, to),
     ),
-    readActiveOperatorIds(service, userIds),
+    loadMemberDescriptors(service, organizationId, userIds),
   ]);
   if (profRes.error) throw new Error(`leave balances: profiles read failed: ${profRes.error.message}`);
   if (baseRes.error) throw new Error(`leave balances: baselines read failed: ${baseRes.error.message}`);
@@ -305,9 +301,7 @@ export async function listAdminLeaveBalances(session: AppSession): Promise<Admin
       name,
       initial: Array.from(name)[0] ?? "?",
       bg: avatarBgFor(userId),
-      // 역할 칸은 멤버십 역할 그대로, 글자만 활성 운영자면 「개발자」(0-J J-D7 — isDeveloper).
-      role: roleByUser.get(userId) ?? null,
-      isDeveloper: operatorIds.has(userId),
+      member: descriptors.get(userId) ?? EMPTY_MEMBER_DESCRIPTOR,
       hireDate,
       usedBase: used.base,
       usedBonus: used.bonus,
@@ -389,15 +383,15 @@ export async function saveEmployeeLeaveBaseline(
 
   const { data: memData } = await service
     .from("memberships")
-    .select("status, role")
+    .select("status")
     .eq("organization_id", organizationId)
     .eq("user_id", input.userId)
     .maybeSingle();
-  const membership = memData as { status: string; role: string } | null;
+  const membership = memData as { status: string } | null;
   if (!membership || membership.status !== "active") return { ok: false, error: "target_not_found" };
   // 시급 판정 = 오늘 고용 형태(날짜가 없는 곳, J3d). 아래 setAnnualLeaveBaselineForUser 도 다시 본다.
   try {
-    if (await isLeaveHourlyOn(service, organizationId, input.userId, membership.role, tokyoToday())) {
+    if (await isLeaveHourlyOn(service, organizationId, input.userId, tokyoToday())) {
       return { ok: false, error: "hourly_excluded" };
     }
   } catch (error) {
@@ -439,8 +433,7 @@ export async function confirmEmployeeLeaveBaseline(
   return { ok: true };
 }
 
-// 결재자 관리(예전 `leave_approver_role` 표시 + 승인자 목록 · 토글)는 권한 키 `leave.approve` 로 옮겨 지웠다(2026-10-21).
-// 사용자 화면의 개인 부여 · 차단으로 켜고 끈다. 판정: `annual-leave-approvals-server.ts` `getLeaveApproverRole`.
+// 결재 권한은 권한 키 `leave.approve`(단계). 판정: `annual-leave-approvals-server.ts` `isSessionLeaveApprover`.
 
 /** 休暇届 문서로 그려지는 승인된 휴가 신청 하나(문서 하위 탭용). */
 export type LeaveDocument = {
@@ -450,8 +443,8 @@ export type LeaveDocument = {
   applicantName: string;
   applicantInitial: string;
   applicantBg: string;
-  applicantRole: string | null; // 원본 조직 역할. 라벨은 클라이언트에서 붙인다
-  applicantIsDeveloper: boolean; // 0-J J-D7 — 표시만
+  /** 「단계 · 팀」 — 글자는 클라이언트에서 붙인다. */
+  applicant: MemberDescriptor;
   leaveType: LeaveType;
   startDate: string;
   endDate: string;
@@ -465,8 +458,7 @@ export type LeaveDocument = {
   /** 「本人」 칸 도장 글자 — `leaveStampChar(신청자 이름)`. */
   applicantStamp: string;
   /**
-   * 「承認」 칸 도장 글자 — 실제로 승인한 사람(`approved_by_user_id`) 이름의 첫 글자, `leaveStampChar` 하나로(0-J J3c). 예전엔
-   * `approved_role` 이 전무일 때만 특정 사람 글자를 박아 찍었다. 지난 승인도 저장된 `approved_by_user_id` 로 다시 그린다.
+   * 「承認」 칸 도장 글자 — 실제로 승인한 사람(`approved_by_user_id`) 이름의 첫 글자, `leaveStampChar` 하나로(0-J J3c).
    */
   approverStamp: string;
   /** 어드민 혼자인 회사의 본인 승인(0-J J3c, `approval_kind = 'sole_admin_self'`) — 承認 칸 아래 「본인 승인」 표시. */
@@ -546,14 +538,12 @@ export async function listLeaveDocuments(session: AppSession): Promise<LeaveDocu
 
   const applicantIds = [...new Set(rows.map((r) => r.user_id))];
   const approverIds = [...new Set(rows.map((r) => r.approved_by_user_id).filter((v): v is string => Boolean(v)))];
-  const [memRes, profRes, operatorIds] = await Promise.all([
-    service.from("memberships").select("user_id, role").eq("organization_id", organizationId).in("user_id", applicantIds),
+  const [descriptors, profRes] = await Promise.all([
+    loadMemberDescriptors(service, organizationId, applicantIds),
     approverIds.length > 0
       ? service.from("profiles").select("id, name").in("id", approverIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
-    readActiveOperatorIds(service, applicantIds),
   ]);
-  const roleByUser = new Map(((memRes.data ?? []) as { user_id: string; role: string }[]).map((m) => [m.user_id, m.role]));
   const nameById = new Map(((profRes.data ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
 
   return rows.map((r) => {
@@ -565,8 +555,7 @@ export async function listLeaveDocuments(session: AppSession): Promise<LeaveDocu
       applicantName: r.applicant_name,
       applicantInitial: Array.from(r.applicant_name)[0] ?? "?",
       applicantBg: avatarBgFor(r.user_id),
-      applicantRole: roleByUser.get(r.user_id) ?? null,
-      applicantIsDeveloper: operatorIds.has(r.user_id),
+      applicant: descriptors.get(r.user_id) ?? EMPTY_MEMBER_DESCRIPTOR,
       leaveType: r.leave_type as LeaveType,
       startDate: r.start_date,
       endDate: r.end_date,
@@ -608,8 +597,7 @@ export type LeaveLedgerEntry = {
   applicantName: string;
   applicantInitial: string;
   applicantBg: string;
-  applicantRole: string | null;
-  applicantIsDeveloper: boolean; // 0-J J-D7 — 표시만
+  applicant: MemberDescriptor;
   leaveType: LeaveType;
   startDate: string;
   endDate: string;
@@ -679,14 +667,12 @@ export async function listLeaveLedger(session: AppSession): Promise<LeaveLedgerE
         .filter((v): v is string => Boolean(v)),
     ),
   ];
-  const [memRes, profRes, operatorIds] = await Promise.all([
-    service.from("memberships").select("user_id, role").eq("organization_id", organizationId).in("user_id", applicantIds),
+  const [descriptors, profRes] = await Promise.all([
+    loadMemberDescriptors(service, organizationId, applicantIds),
     processorIds.length > 0
       ? service.from("profiles").select("id, name").in("id", processorIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
-    readActiveOperatorIds(service, applicantIds),
   ]);
-  const roleByUser = new Map(((memRes.data ?? []) as { user_id: string; role: string }[]).map((m) => [m.user_id, m.role]));
   const nameById = new Map(((profRes.data ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
 
   return rows.map((r) => {
@@ -718,8 +704,7 @@ export async function listLeaveLedger(session: AppSession): Promise<LeaveLedgerE
       applicantName: r.applicant_name,
       applicantInitial: Array.from(r.applicant_name)[0] ?? "?",
       applicantBg: avatarBgFor(r.user_id),
-      applicantRole: roleByUser.get(r.user_id) ?? null,
-      applicantIsDeveloper: operatorIds.has(r.user_id),
+      applicant: descriptors.get(r.user_id) ?? EMPTY_MEMBER_DESCRIPTOR,
       leaveType: r.leave_type as LeaveType,
       startDate: r.start_date,
       endDate: r.end_date,
@@ -755,11 +740,11 @@ export async function createAdminLeaveRequest(
 
   const membership = await service
     .from("memberships")
-    .select("status, role")
+    .select("status")
     .eq("organization_id", organizationId)
     .eq("user_id", input.targetUserId)
     .maybeSingle();
-  const member = membership.data as { status: string; role: string } | null;
+  const member = membership.data as { status: string } | null;
   if (member?.status !== "active") {
     return { ok: false, error: "target_not_found" };
   }
@@ -772,7 +757,7 @@ export async function createAdminLeaveRequest(
   // 시급 판정 = 휴가 시작일의 고용 형태(0-J J3d).
   if (input.leaveType === "paid" || input.leaveType === "special") {
     try {
-      if (await isLeaveHourlyOn(service, organizationId, input.targetUserId, member.role, normalized.startDate)) {
+      if (await isLeaveHourlyOn(service, organizationId, input.targetUserId, normalized.startDate)) {
         return { ok: false, error: "hourly_excluded" };
       }
     } catch (error) {

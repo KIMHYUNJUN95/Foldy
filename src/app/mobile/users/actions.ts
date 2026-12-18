@@ -13,7 +13,7 @@ import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 async function actor() {
   const session = await getCurrentAppSession();
   if (!session) return null;
-  return { userId: session.user.id, role: session.user.role, sessionOrganizationId: sessionOrganizationId(session) };
+  return { userId: session.user.id, sessionOrganizationId: sessionOrganizationId(session) };
 }
 
 function refresh() {

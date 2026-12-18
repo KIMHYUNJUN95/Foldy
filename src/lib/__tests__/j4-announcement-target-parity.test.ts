@@ -2,18 +2,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { organizationRoles } from "@/config/roles";
 import {
-  announcementTargetFromRoles,
   isAnnouncementTarget,
   type AnnouncementTarget,
 } from "@/lib/announcement-target";
 import { resolveEmploymentType, type EmploymentHistoryRow } from "@/lib/employment-type";
 
 /**
- * 0-J J4 리뷰 L7 — 공지 대상 판정 SQL ↔ TS 같은 답. 마이그레이션 글자 그대로의 함수(`member_employment_type` ·
- * `is_announcement_target` · 옛 역할 → 새 칸 두 함수)를 PGlite 에 올리고, 같은 멤버 · 같은 대상을 TS 함수(`isAnnouncementTarget` +
- * `resolveEmploymentType` · `announcementTargetFromRoles`)와 맞춘다. 빈 칸 · 이력 없음 · 이력이 역할을 덮음 · 팀 · 「전체」 · 활성 아님.
+ * 0-J J4 리뷰 L7 → J6c 2단계 — 공지 대상 판정 SQL ↔ TS 같은 답. 마이그레이션 글자 그대로의 함수(J6c `member_employment_type` ·
+ * J4 `is_announcement_target`)를 PGlite 에 올리고, 같은 멤버 · 같은 대상을 TS 함수(`isAnnouncementTarget` + `resolveEmploymentType`)와
+ * 맞춘다. 빈 칸 · 이력 없음(= 정직원) · 이력 · 팀 · 「전체」 · 활성 아님. 옛 역할 칸은 읽지 않는다.
  *
  * PGlite 는 이 저장소의 의존성이 아니다 — 설치한 폴더를 `FOLDY_PGLITE_DIR` 로 넘기면 돈다(없으면 건너뛰고 경고 줄을 남긴다).
  *   mkdir -p /tmp/pg && (cd /tmp/pg && npm i @electric-sql/pglite@0.3.14)
@@ -22,7 +20,7 @@ import { resolveEmploymentType, type EmploymentHistoryRow } from "@/lib/employme
 
 const MIGRATIONS = join(process.cwd(), "supabase/migrations");
 const J4 = readFileSync(join(MIGRATIONS, "202612170101_j4_rls_capabilities.sql"), "utf8");
-const J2 = readFileSync(join(MIGRATIONS, "202612130101_j2_tier_backfill.sql"), "utf8");
+const J6C = readFileSync(join(MIGRATIONS, "202701180201_j6c_role_free_functions.sql"), "utf8");
 const PGLITE_DIR = process.env.FOLDY_PGLITE_DIR;
 
 /** 마이그레이션에서 함수 하나를 글자 그대로 꺼낸다(`create or replace function public.<name>(` … `$function$;`). */
@@ -35,16 +33,11 @@ function functionDefinition(sql: string, name: string): string {
 }
 
 describe("J4 대상 판정 — 마이그레이션에서 꺼낼 함수", () => {
-  it("네 함수 · 단계 기본값 함수가 모두 있다", () => {
-    for (const name of [
-      "member_employment_type",
-      "is_announcement_target",
-      "announcement_target_tiers_from_roles",
-      "announcement_target_employment_from_roles",
-    ]) {
-      expect(functionDefinition(J4, name)).toContain("$function$");
-    }
-    expect(functionDefinition(J2, "default_tier_for_role")).toContain("$function$");
+  it("대상 판정 · 고용 형태 함수가 있고, 고용 형태 함수는 역할을 읽지 않는다", () => {
+    expect(functionDefinition(J4, "is_announcement_target")).toContain("$function$");
+    const employment = functionDefinition(J6C, "member_employment_type");
+    expect(employment).not.toMatch(/\brole\b/);
+    expect(employment).toContain("'salaried'");
   });
 });
 
@@ -60,7 +53,6 @@ const TZ = "Asia/Tokyo";
 
 type Member = {
   id: string;
-  role: (typeof organizationRoles)[number];
   tier: "admin" | "manager" | "staff";
   teamId: string | null;
   status: "active" | "suspended";
@@ -70,22 +62,22 @@ type Member = {
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const MEMBERS: Member[] = [
-  { id: uid(1), role: "owner", tier: "admin", teamId: null, status: "active", history: [] },
-  { id: uid(2), role: "cs_staff", tier: "manager", teamId: TEAM_A, status: "active", history: [] },
-  // 이력 없음 → 역할 기본값(아르바이트 = 시급, 그 밖 = 월급)
-  { id: uid(3), role: "part_time_staff", tier: "staff", teamId: TEAM_A, status: "active", history: [] },
-  { id: uid(4), role: "staff", tier: "staff", teamId: TEAM_B, status: "active", history: [] },
-  // 이력이 역할을 덮는다
-  { id: uid(5), role: "part_time_staff", tier: "staff", teamId: TEAM_B, status: "active", history: [{ type: "salaried", fromDays: -30, toDays: null }] },
-  { id: uid(6), role: "staff", tier: "staff", teamId: null, status: "active", history: [{ type: "hourly", fromDays: -10, toDays: 0 }] },
-  // 끝난 줄 · 앞으로 시작할 줄만 → 오늘은 역할 기본값
-  { id: uid(7), role: "staff", tier: "staff", teamId: TEAM_A, status: "active", history: [{ type: "hourly", fromDays: -40, toDays: -1 }, { type: "hourly", fromDays: 1, toDays: null }] },
+  { id: uid(1), tier: "admin", teamId: null, status: "active", history: [] },
+  { id: uid(2), tier: "manager", teamId: TEAM_A, status: "active", history: [] },
+  // 이력 없음 → 정직원(옛 역할과 관계없이)
+  { id: uid(3), tier: "staff", teamId: TEAM_A, status: "active", history: [] },
+  { id: uid(4), tier: "staff", teamId: TEAM_B, status: "active", history: [] },
+  // 이력이 있으면 그 줄
+  { id: uid(5), tier: "staff", teamId: TEAM_B, status: "active", history: [{ type: "salaried", fromDays: -30, toDays: null }] },
+  { id: uid(6), tier: "staff", teamId: null, status: "active", history: [{ type: "hourly", fromDays: -10, toDays: 0 }] },
+  // 끝난 줄 · 앞으로 시작할 줄만 → 오늘은 정직원
+  { id: uid(7), tier: "staff", teamId: TEAM_A, status: "active", history: [{ type: "hourly", fromDays: -40, toDays: -1 }, { type: "hourly", fromDays: 1, toDays: null }] },
   // 겹치는 줄 — 가장 늦게 시작한 줄
-  { id: uid(8), role: "field_manager", tier: "manager", teamId: TEAM_B, status: "active", history: [{ type: "salaried", fromDays: -60, toDays: null }, { type: "hourly", fromDays: -5, toDays: null }] },
-  // 단계가 역할 기본과 다름(단계 칸을 본다)
-  { id: uid(9), role: "part_time_staff", tier: "manager", teamId: null, status: "active", history: [] },
+  { id: uid(8), tier: "manager", teamId: TEAM_B, status: "active", history: [{ type: "salaried", fromDays: -60, toDays: null }, { type: "hourly", fromDays: -5, toDays: null }] },
+  // 매니저 단계 · 이력 없음
+  { id: uid(9), tier: "manager", teamId: null, status: "active", history: [] },
   // 활성 아님 → 언제나 대상 아님
-  { id: uid(10), role: "staff", tier: "staff", teamId: TEAM_A, status: "suspended", history: [] },
+  { id: uid(10), tier: "staff", teamId: TEAM_A, status: "suspended", history: [] },
 ];
 
 function targets(): AnnouncementTarget[] {
@@ -115,18 +107,16 @@ describe("J4 대상 판정 SQL ↔ TS — PGlite", () => {
     beforeAll(async () => {
       const mod = await import(pathToFileURL(join(PGLITE_DIR!, "node_modules/@electric-sql/pglite/dist/index.js")).href);
       db = new mod.PGlite() as Db;
-      const roles = organizationRoles.map((role) => `'${role}'`).join(", ");
       await db.exec(`
         create schema if not exists auth;
         create or replace function auth.uid() returns uuid language sql stable as
           $f$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $f$;
-        create type public.organization_role as enum (${roles});
         create type public.org_tier as enum ('admin', 'manager', 'staff');
         create type public.membership_status as enum ('invited', 'active', 'suspended', 'removed');
         create type public.announcement_target_scope as enum ('everyone', 'roles');
         create table public.organizations (id uuid primary key, timezone text not null);
         create table public.memberships (
-          organization_id uuid not null, user_id uuid not null, role public.organization_role not null,
+          organization_id uuid not null, user_id uuid not null,
           tier public.org_tier not null, team_id uuid, status public.membership_status not null,
           primary key (organization_id, user_id)
         );
@@ -135,17 +125,14 @@ describe("J4 대상 판정 SQL ↔ TS — PGlite", () => {
           employment_type text not null check (employment_type in ('hourly', 'salaried')),
           effective_from date not null, effective_to date
         );
-        ${functionDefinition(J2, "default_tier_for_role")}
-        ${functionDefinition(J4, "announcement_target_tiers_from_roles")}
-        ${functionDefinition(J4, "announcement_target_employment_from_roles")}
-        ${functionDefinition(J4, "member_employment_type")}
+        ${functionDefinition(J6C, "member_employment_type")}
         ${functionDefinition(J4, "is_announcement_target")}
       `);
       await db.query("insert into public.organizations values ($1, $2)", [ORG, TZ]);
       const { rows } = await db.query<{ today: string }>(`select ((now() at time zone '${TZ}')::date)::text as today`);
       today = rows[0].today;
       for (const m of MEMBERS) {
-        await db.query("insert into public.memberships values ($1, $2, $3, $4, $5, $6)", [ORG, m.id, m.role, m.tier, m.teamId, m.status]);
+        await db.query("insert into public.memberships values ($1, $2, $3, $4, $5)", [ORG, m.id, m.tier, m.teamId, m.status]);
         for (const h of m.history) {
           await db.query(
             `insert into public.employment_type_history (organization_id, user_id, employment_type, effective_from, effective_to)
@@ -171,7 +158,7 @@ describe("J4 대상 판정 SQL ↔ TS — PGlite", () => {
         effective_from: addDays(today, h.fromDays),
         effective_to: h.toDays === null ? null : addDays(today, h.toDays),
       }));
-      return resolveEmploymentType(rows, m.role, today);
+      return resolveEmploymentType(rows, today);
     }
 
     it("고용 형태 — member_employment_type 이 resolveEmploymentType 과 같다", async () => {
@@ -214,19 +201,6 @@ describe("J4 대상 판정 SQL ↔ TS — PGlite", () => {
           [ORG],
         );
         expect(rows[0].ok).toBe(false);
-      }
-    });
-
-    it("옛 역할 → 새 칸 — 역할 조합 128가지 모두 announcementTargetFromRoles 와 같다", async () => {
-      for (let mask = 0; mask < 1 << organizationRoles.length; mask += 1) {
-        const roles = organizationRoles.filter((_, i) => (mask & (1 << i)) !== 0);
-        const { rows } = await db.query<{ tiers: string[]; types: string[] }>(
-          `select public.announcement_target_tiers_from_roles($1::public.organization_role[])::text[] as tiers,
-                  public.announcement_target_employment_from_roles($1::public.organization_role[]) as types`,
-          [pgArray(roles)],
-        );
-        const ts = announcementTargetFromRoles(roles);
-        expect({ tiers: rows[0].tiers, types: rows[0].types }, roles.join()).toEqual({ tiers: ts.tiers, types: ts.employmentTypes });
       }
     });
   });

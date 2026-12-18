@@ -13,11 +13,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { AnnouncementConsoleDictionary } from "@/lib/announcement-i18n";
-import type { OrganizationRole } from "@/config/roles";
 import type { AdminAnnouncementVM } from "@/lib/admin-announcements";
 
 export type AnnCopy = AnnouncementConsoleDictionary;
-export type RoleLabel = (role: OrganizationRole) => string;
 export type AnnStatus = "draft" | "published" | "archived";
 
 const AVATAR_PALETTE = [

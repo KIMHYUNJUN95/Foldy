@@ -1,4 +1,3 @@
-import type { OrganizationRole } from "@/config/roles";
 import type { Locale } from "@/lib/i18n";
 import type { Database } from "@/types/database";
 
@@ -425,7 +424,6 @@ type AnnouncementDictionary = {
   errors: Record<string, string>;
   statuses: Record<AnnouncementStatus, string>;
   targetScopes: Record<AnnouncementTargetScope, string>;
-  targetRoles: Record<OrganizationRole, string>;
   maintenance: {
     button: string;
     deleted: string;
@@ -531,15 +529,6 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
     targetScopes: {
       everyone: "\uC804\uCCB4",
       roles: "\uC5ED\uD560\uBCC4",
-    },
-    targetRoles: {
-      cs_staff: "CS \uAD00\uB9AC\uC790",
-      field_manager: "\uD604\uC7A5 \uAD00\uB9AC\uC790",
-      office_admin: "\uC624\uD53C\uC2A4 \uAD00\uB9AC\uC790",
-      owner: "\uC5B4\uB4DC\uBBFC",
-      part_time_staff: "\uC544\uB974\uBC14\uC774\uD2B8",
-      senior_managing_director: "\uC5B4\uB4DC\uBBFC",
-      staff: "\uC544\uB974\uBC14\uC774\uD2B8 \uB9AC\uB354",
     },
     maintenance: {
       title: "\uC2A4\uD1A0\uB9AC\uC9C0 \uC815\uB9AC",
@@ -978,15 +967,6 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       everyone: "\u5168\u54E1",
       roles: "\u30ED\u30FC\u30EB\u5225",
     },
-    targetRoles: {
-      cs_staff: "CS\u7BA1\u7406\u8005",
-      field_manager: "\u73FE\u5834\u7BA1\u7406\u8005",
-      office_admin: "\u30AA\u30D5\u30A3\u30B9\u7BA1\u7406\u8005",
-      owner: "\u30A2\u30C9\u30DF\u30F3",
-      part_time_staff: "\u30A2\u30EB\u30D0\u30A4\u30C8",
-      senior_managing_director: "\u30A2\u30C9\u30DF\u30F3",
-      staff: "\u30A2\u30EB\u30D0\u30A4\u30C8\u30EA\u30FC\u30C0\u30FC",
-    },
     maintenance: {
       title: "\u30B9\u30C8\u30EC\u30FC\u30B8\u6574\u7406",
       description:
@@ -1409,15 +1389,6 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
     targetScopes: {
       everyone: "Everyone",
       roles: "By role",
-    },
-    targetRoles: {
-      cs_staff: "CS Manager",
-      field_manager: "Field Manager",
-      office_admin: "Office Admin",
-      owner: "Admin",
-      part_time_staff: "Part-timer",
-      senior_managing_director: "Admin",
-      staff: "Part-time Leader",
     },
     maintenance: {
       title: "Storage maintenance",

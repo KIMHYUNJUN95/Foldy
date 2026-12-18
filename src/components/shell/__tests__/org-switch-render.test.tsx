@@ -16,8 +16,8 @@ const { getDictionary } = await import("@/lib/i18n");
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const two = [
-  { id: A, name: "Alpha Stay", role: "owner" as const },
-  { id: B, name: "Beta Rooms", role: "part_time_staff" as const },
+  { id: A, name: "Alpha Stay", role: "owner" as const, tier: "admin" as const },
+  { id: B, name: "Beta Rooms", role: "part_time_staff" as const, tier: "staff" as const },
 ];
 
 describe("OrgSwitchList", () => {

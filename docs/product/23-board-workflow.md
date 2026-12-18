@@ -198,7 +198,7 @@ CREATE TABLE board_reactions (
 - **삭제**(`deleteBoardPost`): 같은 조직 + `deleted_at IS NULL` — 이미 지워진 글의 지운 시각을 덮지 않는다. 0줄(그 사이 다른 기기 ·
   관리자가 먼저 지움)은 지우려던 결과와 같으니 **성공**으로 돌려주고 화면을 새로 그린다 — 오류를 띄우지 않는다.
 - **고정 권한 — 2026-11-25 결정: 고정은 관리자만.** 고정 · 고정 해제(`setPinned`) · 글쓰기 · 글 수정이 모두 `canPinBoardPosts(session.capabilities)`(0-J J3 부터 역할 대신 `board.manage` 키)
-  (`src/config/roles.ts`, owner · 전무 · office_admin · 플랫폼 개발자) 하나를 쓴다. 작성자 본인이어도 관리자가 아니면 `forbidden`.
+  (`src/config/roles.ts` — `session.capabilities` 에 `board.manage` 가 있는지만 본다. 키는 단계 표 `TIER_CAPABILITIES` 로 정해진다, 0-J J6c 2단계) 하나를 쓴다. 작성자 본인이어도 관리자가 아니면 `forbidden`.
   화면도 같은 값(`canPin`)을 받아 글 상세 「⋯」 시트의 「고정 / 고정 해제」를 관리자에게만 보인다. 예전엔 고정 버튼만 「작성자 또는
   `board.manage`」라 글쓰기 · 수정과 판정이 달랐다.
 
@@ -576,7 +576,7 @@ UI 디자인 핸드오프 후 아래 순서로 진행:
   `suggestions-queries.ts` 분리 패턴을 따름.
   - `getBoardFeed({ session, category?, limit, before? })` → `{ posts: BoardPost[]; nextCursor }`.
     고정 글(`pinned_at` DESC, 첫 페이지에서만 전체) 먼저, 그 다음 일반 글(`created_at` DESC).
-    `deleted_at IS NOT NULL` 제외. 각 글에 작성자명·역할(로케일라이즈)·댓글 수·반응 배열·안읽음 여부
+    `deleted_at IS NOT NULL` 제외. 각 글에 작성자명·단계 이름(어드민 · 매니저 · 스태프 · 개발자, 0-J J6c 2단계부터 — 옛 역할 이름 아님)·댓글 수·반응 배열·안읽음 여부
     하이드레이션.
   - `getBoardTags(session)` → 조직 내 비삭제 글의 태그 distinct (빈도순, 최대 12개) — 필터 칩 목록.
   - `getBoardUnreadCount(session)` → 본인이 작성하지 않았고 읽음 레코드가 없는 글 수 (실패 시 0).

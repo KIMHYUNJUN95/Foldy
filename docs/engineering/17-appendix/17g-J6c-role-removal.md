@@ -1,6 +1,6 @@
 # 17g — J6c 옛 역할 구조 지우기 계획
 
-> 상태: **1단계(DB 준비) 구현 · 로컬 확인 끝 2026-12-18 — 커밋 · 운영 적용 전(사용자 허락 대기).** 2 · 3단계는 시작 전.
+> 상태: **1단계(DB 준비) 운영 반영 끝 — `dff0cf26` · 2026-12-18.** 2단계(앱) 구현 · 지킴이 0 확인 끝(feat/j6c-app, 커밋 전 — 컨펌 대기, 2026-12-18) · 3단계는 시작 전.
 > 결정 5개는 2026-12-17 모두 확정(사용자, 추천대로 · 시안 확정).
 > 상위 기준: `17f-0J-roles.md` §3-1(단계 3개) · §5(J6c 줄). 이 문서는 그 줄을 실제 순서로 푼 것이다.
 > 조사 근거: 코드는 `11ebddc4`, 운영 DB 는 2026-12-17 읽기 전용 조회. 구현 직전에 둘 다 다시 센다.
@@ -16,7 +16,7 @@
 
 | # | 하는 일 | 곳 | 바꿀 값 |
 | --- | --- | --- | --- |
-| 1 | 로그인 · 가입 · 회사 바꾸기 뒤 첫 화면 | `roles.ts` `defaultsToAdminSurface` · `onboarding-landing.ts` · `session.ts` · `onboarding/actions.ts` · `organization-switch.ts` | 팀 종류(사무 → 관리자, 현장 → 모바일). 팀이 없으면 단계(어드민 → 관리자, 나머지 → 모바일) |
+| 1 | 로그인 · 가입 · 회사 바꾸기 뒤 첫 화면 | `roles.ts` `defaultsToAdminSurface` · `onboarding-landing.ts` · `session.ts` · `onboarding/actions.ts` · `organization-switch.ts` | 단계 표(`TIER_CAPABILITIES`)에 `admin_web.access` 가 있는 단계만 대시보드 후보 → 사무 팀이면 관리자, 팀이 없으면 어드민만 관리자, 현장 팀 · 권한 없음 · 단계 모름 → 모바일(2026-12-18 2단계 검사에서 바로잡음 — 전엔 사무 팀 스태프도 대시보드로 보냄) |
 | 2 | 고용 이력이 없을 때 시급 · 월급 추정 | `employment-type.ts` · DB `member_employment_type` · `cleaning-assign/data.ts` | 월급. 역할로 추정하지 않음 |
 | 3 | 교육 담당 기본값(현장 관리자는 항상 켜짐) | `cleaning-assign/data.ts` `isTrainer` · `assign-settings.tsx` | `cleaning_staff_profiles.trainer` 만 |
 | 4 | 초대 · 가입 때 역할 채우기 | `invite-codes-server.ts` · `auth-invite.ts` · `onboarding/actions.ts` · DB `join_organization_with_invite_code` · `invite_codes_tier_guard` | 단계 + 고용 형태 |
@@ -78,20 +78,55 @@
 1. §2 를 새 값으로 바꾸고, 옛 칸을 읽기 · 쓰기 · 타입에서 모두 뺀다. 이 가운데 꼭 할 것(1단계 리뷰 2026-12-18):
    `defaultEmploymentTypeForRole`(`src/lib/employment-type.ts`) → 이력 없으면 **월급**(역할 안 봄 — DB `member_employment_type` 과 같게, 공지 미리보기
    `isAnnouncementTarget` 포함) · `isTrainer`(`cleaning-assign/data.ts`) → `cleaning_staff_profiles.trainer` 값만(현장 관리자 역할 기본값 지움).
-   - **2단계 전 확인할 것:** `setMemberRole`(부르는 곳 없음으로 적혀 있음)이나 다른 길로 사람을 아르바이트로 바꿀 때 고용 이력 줄이 생기는지.
+   - **2단계 전 확인할 것(확인 끝 — `setMemberRole` 은 2단계에서 삭제됨, 단계 변경은 `change_member_tier` / `apply_membership_change` 만, 2026-12-18):** `setMemberRole`(부르는 곳 없음으로 적혀 있음)이나 다른 길로 사람을 아르바이트로 바꿀 때 고용 이력 줄이 생기는지.
      안 생기면 그 사람은 1단계 뒤 DB 에서 월급으로 보인다 — 부르는 곳이 정말 0 인지 확인하고, 남아 있으면 이력 줄을 같이 쓰게 하거나 지운다.
    - **2단계 배포 바로 전:** `202701180101` 의 「1) 교육 담당」 덩어리를 대시보드에서 한 번 더 돌린다(다시 돌려도 안전 — 켜기만). 1단계와 2단계 사이에
      새로 생긴 배정하는 사람 · 현장 관리자 짝을 덮는다(2단계 앱은 역할 기본값 없이 값만 읽으므로). 머리 주석의 확인 SQL 로 `fm_pairs_off` 0 확인.
 2. 지킴이 테스트: `src/` · `apps/` 에 옛 칸 · 함수 · 역할 이름이 다시 들어오면 실패. 지난 기록용 이름 사전만 예외.
 3. 지난 전체 로그의 `member.role` 기록은 고치지 않는다. 옛 이름 사전으로 계속 읽힌다.
+   - **업무 데이터 묶음 기록(slice B, 2026-12-18, 커밋 전):** 사람 이름표는 `src/lib/member-descriptor.ts`(단계 · 팀 종류 · 고용 형태 · 개발자) 하나,
+     서버는 `loadMemberDescriptors`(`member-descriptor-server.ts` — memberships `tier, team_id` · teams kind · 고용 이력 · 운영자, 회사로 거름, 읽기 실패는 던짐).
+     바뀐 곳: 고용 형태(`resolveEmployment*` 역할 인자 없음, 이력 없음 = 정직원) · 연차(신청 · 승인 · 잔여, `p_approved_role` 안 보냄) ·
+     공지(`target_roles` 안 씀 — DB 기본값 `{}` · 대상은 단계 · 팀 · 고용 형태) · 청소 배정(교육 담당 = `cleaning_staff_profiles.trainer` 값만, 이름표 「단계 · 고용 형태」) ·
+     근태 콘솔 · 명단 · 직원 서류 명단 · 할 일 관리 대상(role 고르기 제거).
+     화면 표시 규칙(§7-1): 근태 = 「단계 · 고용 형태」(급여 · 시급 표는 단계만 + 그 달 고용 형태 칩), 연차 · 공지 읽음 = 「단계 · 팀」.
+     시급 표 거르기에 「고용 형태 미정」 칸 추가. 급여 계산(`attendance-pay*.ts` · `payroll-settings-server.ts`)은 고치지 않았다 — 원래 역할을 읽지 않고
+     `employment_type_history` 를 날짜별로(`resolveEffective`) 읽는다.
+   - **pms-plan 판정 반영(2026-12-18, 커밋 전):**
+     - **단계가 빈 옛 초대 코드 = 사용 불가**(어드민으로 보지 않음). 가입은 `inactive` 로 거절, 켜기 금지 · 끄기는 어드민만, 목록은 어드민에게만 「—」로 보임
+       (`effectiveInviteTier` · `auth-invite.ts`). 운영에서 단계를 채우는 SQL(옛 ③)은 **하지 않는다** — 배포 전 SQL 은 ①(확인) · ②(교육 담당 다시 켜기) · ④(뒤 확인)만.
+       운영 Haru 의 해당 코드 4개는 모두 만료 · 미사용이다(§9 표 5번, 3단계에서 삭제).
+     - **`permission.manage` 키 삭제** — 근거: 17f §3-1 표 「(없앰) `permission.manage` — 개인 부여가 없어 쓸 데가 없다 → J6 에서 키 삭제」.
+     - **주문 처리 권한:** `canProcessOrders` 판정은 그대로(안 쓰던 역할 인자만 뺌). 운영 Haru · Demo 활성 37명 변경 전 · 후 비교 — 바뀐 사람 0.
+     - **급여:** Haru 2026-11 운영 입력(읽기 전용)으로 origin/main 과 이번 코드의 `computePayrollMonth` 결과 전체를 비교 — 13명 모두 엔 단위까지 같음
+       (가상 시급 · 이력 없는 사람을 넣은 보강 시험도 같음). 실제 숫자 보강: Foldy Demo 2026-10(24명 · 세션 157 · 시급자 11명 급여 발생)도 결과 전체가 같음 — 합계 1,525,477엔 = 1,525,477엔.
 4. 배포 뒤 안정 기간 7일(제안). 이 동안은 이전 앱 재배포만으로 되돌린다.
 
 ### 3단계 — 지우기 (되돌리기 어려움, 따로 허락)
 
 1. **0 증명:** 코드 지킴이 통과 + 운영 함수 본문(`pg_proc`) · 정책 · 트리거 · 뷰에서 옛 이름 검색.
+   - **서버 · 권한 묶음 기록(slice A, 2026-12-18, 커밋 전):** 첫 화면은 §2 1번 규칙(단계 표에 `admin_web.access` 가 있을 때만, 그다음 팀 종류 · 팀 없으면 어드민 — 2026-12-18 바로잡음, `defaultModeForMembership` 한 곳) — 처음 기록: 팀 종류(office → `/admin`, field → `/mobile`), 팀이 없으면 단계(어드민 → `/admin`,
+     그 밖 → `/mobile`) · `setMemberRole` 삭제 · `apply_membership_change` 는 8인자(`p_expected_tier` / `p_expected_status`, 역할 인자 없음) ·
+     초대 만들기 · 켜기 · 목록은 `default_role` 을 쓰지도 읽지도 않음(DB 트리거가 채움) · 권한 판정은 단계 표 하나(`TIER_CAPABILITIES`),
+     `capability_roles` · `membership_permission_overrides` 는 앱이 안 읽음(`permission-overrides*.ts` · `capability-seed.ts` 삭제) ·
+     운영자 콘솔이 만든 회사의 첫 사람은 `tier: admin` 만 넣고 역할은 DB 트리거가 채움(`office_admin`, 표시만).
+     옛 역할 이름은 `src/lib/legacy-role-names.ts` 하나 — 과거 기록(`member.role` 감사 줄)과 셸이 아직 읽는 세션 `role` 값(`legacyRoleForTier`, 표시 전용)에만.
+   - **화면 글자 묶음 기록(2026-12-18, 커밋 전, §7-1):** 직원 목록(모바일) = 아르바이트 · 사무실 · 현장 정직원 · 팀 없음 묶음, 이름 옆은 어드민 · 매니저 · 개발자만(색 `#6b6878`),
+     묶음 안 나 → 단계(개발자 표시는 순서에 안 섞음), 검색 = 이름 · 단계 · 팀 · 고용 형태 · 전화, 태블릿 상세 「단계 · 고용 형태 · 팀」(`directory-role-tag.ts`).
+     계정 화면 · 셸 이름표(`dictionary.roles`) = 단계 이름(셸이 읽는 옛 키 → 단계 이름 표, 옛 역할 이름은 사전에서 뺌) · 온보딩 초대 미리보기 = 단계(+ 아르바이트) ·
+     게시판 작성자 · 멘션 · 버그 신고 · 활동 로그 행위자 = 단계 · 할 일 공유 · 제안 받는 사람 = 「단계 · 팀」 · 「미지정」 → 「팀 없음」 · 「정규직」 → 「정직원」.
+     없어진 표시: CS 담당 · 아르바이트 리더 · 이름 옆 「관리자」 · 「리더」 짧은 말.
+   - **셸 파일 5개(2단계에서 손대지 않음 — 다른 세션 담당, 2026-12-18 grep 기준):** DB `memberships.role` 은 안 읽고, 세션이 **단계에서 만든 옛 키**를 읽는다.
+     `mobile-shell`(`dictionary.roles[displayRoleOf(session)]` 952 · 984) · `admin-shell`(`displayRoleOf(session)` 239) · `admin-account-menu`(`roleLabels[role]` 202) ·
+     `org-switch-list`(회사 줄 `roleLabels[org.role]` 157 — 회사 항목의 `role`) · `org-switch-sheet`(`Role` 타입 · `roleLabels` 넘기기). 그 옛 키는 `legacyRoleForTier` 가
+     `src/lib/session.ts`(`SessionUser.role` · deprecated) · `src/lib/active-organization.ts`(회사 항목 `role`) · `src/lib/support-mode.ts`(`displayRoleOf`)에서 만든다.
+     사전 `dictionary.roles` 는 옛 키를 단계 이름으로 보여서 화면엔 옛 역할 이름이 안 나온다. 이 줄들은 지킴이 패턴 밖이라 예외 목록에 없다 —
+     지킴이 예외는 `legacy-role-names.ts` · `database.ts` · `owned-tables.generated.ts` 3개뿐. 3단계 전에 셸을 단계 · 이름표로 바꾸고 세션 `role` · `displayRoleOf` 를 지운다.
    ★ Postgres 는 함수 본문 속 참조를 추적하지 않아 enum · 칸은 그냥 지워지고 함수가 **실행할 때** 깨진다.
    17f R-J2 의 「지우면 드러난다」에 기대지 않는다. 마이그레이션 첫머리에서 남은 참조가 있으면 멈춘다.
 2. 멤버 역할 · 옛 칸 2개 · 초대 코드 역할 · `approved_role` 을 서버 전용 보관 표로 복사하고 줄 수를 확인한다.
+2-1. 가입 RPC `join_organization_with_invite_code` 도 단계 빈 코드를 거절한다(DB 쪽, `invite_inactive`). 2단계 앱은 RPC 앞에서 `validateInviteCode` 로
+   먼저 막지만(가입 3곳 — `joinInviteCode` · `joinWithInviteCode` · `submitOnboardingProfile`, 2026-12-18), RPC 는 아직 옛 역할 기본 단계로 받는다.
 3. 트리거 `memberships_enforce_last_owner` 를 `role` 없이 다시 만든다(`UPDATE OF role` 이라 그대로는 칸 지우기가 막힌다).
 4. 1단계의 호환 트리거 · 옛 함수 → 옛 칸 → `capability_roles` · 개인 부여 표 → `organization_role` enum 순서로 지운다. `CASCADE` 는 쓰지 않는다.
 5. DB 타입 다시 만들기 · 04 · 05 · 17f · 22 문서 갱신.
@@ -117,6 +152,12 @@
   첫 화면 팀 종류 · 단계 · 고용 형태 · 권한 키 모두 같고, 다른 것은 현장 관리자 교육 담당 켜짐 하나(의도). 이력 없던 아르바이트 2명은 데이터 마이그레이션이 시급 줄을 먼저 넣어 그대로 시급.
   DB 에서 `member_employment_type` 을 쓰는 곳은 공지 대상(`announcement_target_member_matches`) 하나 — 급여 DB 함수는 쓰지 않는다(급여 결과 비교는 2단계 앱 때).
   되돌리기 파일 적용 뒤 함수 정의 · 권한 · 설명이 적용 전 DB 와 글자 그대로 같음, 다시 적용 · 데이터 두 번 적용도 안전.
+- **2단계 업무 데이터 묶음(2026-12-18, 로컬 단위 시험):** 새 시험 `j6c-member-descriptor`(이름표 ko · ja · en · 빈 회사 · 다른 회사 거름 · 교육 담당 값만) ·
+  `j3d-employment-type`(이력 없음 = 정직원 · 옛 역할 기본값 함수 없음) · `annual-leave-approve-hardening`(이력으로 시급 거절 · 이력 없음 승인) ·
+  `j4-announcement-target-parity`(DB `member_employment_type` 과 같은 판정) 등 통과. 실제 DB 역할로 돌려 보기 · 급여 결과 비교는 아직.
+- **2단계 지킴이(2026-12-18):** `src/lib/__tests__/j6c-2-role-guard.test.ts` — `src/` · `apps/` 에 옛 역할 키 · 세션 `user.role` 읽기 · `default_role` ·
+  `OrganizationRole` · RPC 역할 인자 · memberships 에서 `role` 고르기 · `permission.manage` 가 다시 들어오면 실패. 예외는 `legacy-role-names.ts` · `database.ts` ·
+  `owned-tables.generated.ts` 뿐, **남은 목록(PENDING) 0**. 셸 5개 파일의 세션 `role` 읽기(`dictionary.roles[displayRoleOf(...)]` 등)는 패턴 밖 — 3단계 전에 단계로 옮긴다.
 
 ## 7. 결정 (확정 2026-12-17)
 

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { CAPABILITY_KEYS, ORG_TIERS, TIER_CAPABILITIES } from "@/config/capabilities";
+import { CAPABILITY_KEYS, ORG_TIERS, TIER_CAPABILITIES, type OrgTier } from "@/config/capabilities";
 
 /**
  * 0-J J1 가드 (J-D10 · docs/engineering/17-appendix/17f-0J-roles.md §5 J1).
@@ -135,6 +135,13 @@ const code = sql
   .replace(/\s+/g, " ")
   .toLowerCase();
 
+/**
+ * 0-J J6c 2단계 — 앱 권한 목록에서 빠졌지만 DB 표에는 3단계(지우기)까지 남는 키. DB 쪽 = 앱 목록 + 이것(어드민 줄만).
+ * 3단계 마이그레이션이 줄을 지우면 이 목록도 비운다.
+ */
+const DB_ONLY_UNTIL_STAGE3: Record<OrgTier, readonly string[]> = { admin: ["permission.manage"], manager: [], staff: [] };
+const dbKeysOf = (tier: OrgTier): string[] => [...TIER_CAPABILITIES[tier], ...DB_ONLY_UNTIL_STAGE3[tier]];
+
 describe("0-J J1 capability_tiers 시드(+ 뒤 덧붙임) = TIER_CAPABILITIES", () => {
   // 마이그레이션 전체를 번호 순서대로 적용한 최종 상태(TIER_MIGRATIONS_DIR 로 다른 폴더를 줄 수 있다 — 변형 시험용).
   const rows = simulateTierTable(scanTierDmlMigrations(process.env.TIER_MIGRATIONS_DIR ?? "supabase/migrations"));
@@ -148,13 +155,14 @@ describe("0-J J1 capability_tiers 시드(+ 뒤 덧붙임) = TIER_CAPABILITIES", 
     for (const tier of ORG_TIERS) {
       const seeded = rows.filter((r) => r.tier === tier).map((r) => r.capability);
       expect(new Set(seeded).size, `${tier} 중복`).toBe(seeded.length);
-      expect([...seeded].sort(), tier).toEqual([...TIER_CAPABILITIES[tier]].sort());
+      expect([...seeded].sort(), tier).toEqual(dbKeysOf(tier).sort());
     }
   });
 
-  it("개수: 어드민 = 모든 키 57 · 매니저 32 · 스태프 1 (J1 시드 56 · 31 · 1 + 핫픽스 ops_calendar.view 어드민 · 매니저)", () => {
+  it("개수: 앱 어드민 = 모든 키 56(J6c 2단계에서 permission.manage 빠짐) · 매니저 32 · 스태프 1, DB 는 3단계까지 어드민 57", () => {
     expect(TIER_CAPABILITIES.admin.length).toBe(CAPABILITY_KEYS.length);
-    expect(CAPABILITY_KEYS.length).toBe(57);
+    expect(CAPABILITY_KEYS.length).toBe(56);
+    expect((CAPABILITY_KEYS as readonly string[]).includes("permission.manage")).toBe(false);
     expect(TIER_CAPABILITIES.manager.length).toBe(32);
     expect([...TIER_CAPABILITIES.staff]).toEqual(["cleaning.work"]);
     expect(seedRows().length).toBe(56 + 31 + 1);
@@ -210,7 +218,7 @@ describe("운영 확인 SQL(scripts/dev/capability-tiers-check.sql) 기대값 = 
     const text = readFileSync("scripts/dev/capability-tiers-check.sql", "utf8");
     const expected = [...text.matchAll(/^-- expected: (\w+) (\d+) ([0-9a-f]{32})$/gm)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
     const actual = ORG_TIERS.map((tier) => {
-      const keys = [...TIER_CAPABILITIES[tier]].sort();
+      const keys = dbKeysOf(tier).sort();
       return `${tier} ${keys.length} ${createHash("md5").update(keys.join(",")).digest("hex")}`;
     });
     expect(expected).toEqual(actual);

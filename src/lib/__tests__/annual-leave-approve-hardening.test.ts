@@ -62,8 +62,8 @@ beforeEach(() => {
   fake = createFakeSupabase({
     platform_admins: [],
     memberships: [
-      { organization_id: ORG, user_id: APPLICANT, status: "active", role: "manager" },
-      { organization_id: ORG, user_id: APPROVER, status: "active", role: "senior_managing_director" },
+      { organization_id: ORG, user_id: APPLICANT, status: "active", tier: "manager" },
+      { organization_id: ORG, user_id: APPROVER, status: "active", tier: "admin" },
     ],
     profiles: [{ id: APPLICANT, hire_date: "2020-01-15" }],
     // 기준일 2026-11-01 잔여 5일(2026-07-15 부여분 소멸일 2028-07-15).
@@ -124,13 +124,13 @@ describe("approveLeaveRequestForApprover", () => {
   it.each([
     ["승인 조건 모두 통과 · 함수 ok", {}, ["ok"], true, null, 1],
     ["다른 결재자 있음 · 함수 not_sole", {}, ["not_sole"], false, "not_sole", 1],
-    ["시급 직원(역할 part_time_staff)", { role: "part_time_staff" }, [], false, "hourly_excluded", 0],
+    ["시급 직원(고용 형태 이력 hourly)", { hourly: true }, [], false, "hourly_excluded", 0],
     ["기준 잔여 없음", { noBaseline: true }, [], false, "baseline_required", 0],
     ["잔여 초과(10일 > 5일)", { days: 10 }, [], false, "over_balance", 0],
   ] as const)("trySoleAdminSelfApproval — %s", async (_label, opts, results, approved, reason, calls) => {
     const { trySoleAdminSelfApproval } = await import("../annual-leave-approvals-server");
-    const o = opts as { role?: string; noBaseline?: boolean; days?: number };
-    if (o.role) fake.tables.memberships[0].role = o.role;
+    const o = opts as { hourly?: boolean; noBaseline?: boolean; days?: number };
+    if (o.hourly) fake.tables.employment_type_history = [{ organization_id: ORG, user_id: APPLICANT, employment_type: "hourly", effective_from: "2020-01-01", effective_to: null }];
     if (o.noBaseline) fake.tables.annual_leave_baselines = [];
     if (o.days) {
       fake.tables.annual_leave_requests[0].days_count = o.days;
@@ -164,7 +164,6 @@ describe("approveLeaveRequestForApprover", () => {
           p_organization_id: ORG,
           p_request_id: "req-1",
           p_actor_user_id: APPROVER,
-          p_approved_role: null,
           p_override_reason: null,
           p_expected_used_days: 0,
         },
@@ -208,7 +207,7 @@ describe("approveLeaveRequestForApprover", () => {
     const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
     fake.tables.annual_leave_baselines = [];
     expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "baseline_required" });
-    fake.tables.memberships[0].role = "part_time_staff";
+    fake.tables.employment_type_history = [{ organization_id: ORG, user_id: APPLICANT, employment_type: "hourly", effective_from: "2020-01-01", effective_to: null }];
     expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: false, error: "hourly_excluded" });
   });
 
@@ -227,9 +226,8 @@ describe("approveLeaveRequestForApprover", () => {
     expect(await approveLeaveRequestForApprover(session(APPROVER), "before")).toEqual({ ok: true });
   });
 
-  it("J3d — 역할이 아르바이트여도 그날 정직원 이력이면 승인, 다른 회사 이력은 보지 않는다", async () => {
+  it("J3d — 그날 정직원 이력이면 승인, 다른 회사 이력은 보지 않는다", async () => {
     const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
-    fake.tables.memberships[0].role = "part_time_staff";
     fake.tables.employment_type_history = [
       { organization_id: "other-org", user_id: APPLICANT, employment_type: "hourly", effective_from: "2020-01-01", effective_to: null },
       { organization_id: ORG, user_id: APPLICANT, employment_type: "salaried", effective_from: "2026-01-01", effective_to: null },
@@ -252,11 +250,17 @@ describe("approveLeaveRequestForApprover", () => {
     expect(await approveLeaveRequestForApprover(session("dev-1"), "req-1")).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("LOW — leave.approve 로 승인하면 도장 칸이 비지 않는다", async () => {
+  it("J6c — leave.approve 로 승인하면 함수에 옛 역할 인자를 보내지 않는다(DB 기본값 null)", async () => {
     const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
     caps.value = ["leave.approve"];
     expect(await approveLeaveRequestForApprover(session("dev-1"), "req-1")).toEqual({ ok: true });
-    expect(fake.rpcCalls[0].args).toMatchObject({ p_approved_role: null });
+    expect(fake.rpcCalls[0].args).not.toHaveProperty("p_approved_role");
+  });
+
+  it("J6c — 이력이 없으면 정직원으로 보고 승인한다(옛 역할과 관계없이)", async () => {
+    const { approveLeaveRequestForApprover } = await import("../annual-leave-approvals-server");
+    fake.tables.employment_type_history = [];
+    expect(await approveLeaveRequestForApprover(session(APPROVER), "req-1")).toEqual({ ok: true });
   });
 });
 
@@ -300,7 +304,7 @@ describe("결재 큐 요약 — 대기 건마다 따로 읽지 않는다(성능)
   it("대기 3건이어도 기준 잔여 읽기 1번, 넘는 신청자 이름은 그대로 찾는다", async () => {
     const { getAdminLeaveQueue } = await import("../annual-leave-approvals-server");
     fake.tables.profiles.push({ id: "user-2", hire_date: "2020-01-15" });
-    fake.tables.memberships.push({ organization_id: ORG, user_id: "user-2", status: "active", role: "manager" });
+    fake.tables.memberships.push({ organization_id: ORG, user_id: "user-2", status: "active", tier: "manager" });
     fake.tables.annual_leave_baselines.push({
       organization_id: ORG, user_id: "user-2", base_amount: 1, bonus_amount: 0, baseline_date: "2026-11-01", confirmed_at: "x",
     });

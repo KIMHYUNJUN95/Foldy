@@ -35,7 +35,7 @@ export function SuggestionsUserPicker({
   onClose: () => void;
   mode: "single" | "multi";
   users: ShareableUser[];
-  roleLabel: (role: string, isDeveloper?: boolean) => string;
+  roleLabel: (user: ShareableUser) => string;
   groupLabel: string;
   title: string;
   sub: string;
@@ -65,7 +65,7 @@ export function SuggestionsUserPicker({
     const q = query.trim();
     return users
       .filter((u) => !excluded.has(u.id))
-      .filter((u) => !q || u.name.includes(q) || roleLabel(u.role, u.isDeveloper).includes(q));
+      .filter((u) => !q || u.name.includes(q) || roleLabel(u).includes(q));
   }, [users, excluded, query, roleLabel]);
 
   const toggle = (id: string) => {
@@ -133,7 +133,7 @@ export function SuggestionsUserPicker({
                         </span>
                         <span className="sgw-pk__b">
                           <span className="sgw-pk__n">{m.name}</span>
-                          <span className="sgw-pk__r">{roleLabel(m.role, m.isDeveloper)}</span>
+                          <span className="sgw-pk__r">{roleLabel(m)}</span>
                         </span>
                         <span aria-hidden="true" className="sgw-pk__radio">
                           {on ? SgIcon.check : null}

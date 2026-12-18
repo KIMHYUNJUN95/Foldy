@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultTierForRole } from "@/config/capabilities";
-import type { OrganizationRole } from "@/config/roles";
+import type { OrgTier } from "@/config/capabilities";
 import type { IdentityMembershipRow, IdentityRows } from "@/lib/identity-rows";
 
 vi.mock("server-only", () => ({}));
@@ -25,7 +24,7 @@ vi.mock("@/lib/identity-rows", async (importActual) => ({
 }));
 
 import { getCurrentAppSession } from "@/lib/session";
-import { getDefaultRouteForRole, getOnboardingState } from "@/lib/onboarding";
+import { getOnboardingState } from "@/lib/onboarding";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -33,13 +32,13 @@ const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 function membership(
   organizationId: string,
   joinedAt: string,
-  role: IdentityMembershipRow["role"],
+  tier: OrgTier,
   orgStatus = "active",
 ): IdentityMembershipRow {
   return {
     organization_id: organizationId,
-    role,
-    tier: defaultTierForRole(role as OrganizationRole),
+    tier,
+    teams: { kind: tier === "admin" ? "office" : "field" },
     status: "active",
     joined_at: joinedAt,
     organizations: { id: organizationId, name: `org-${organizationId.slice(0, 1)}`, status: orgStatus },
@@ -62,16 +61,16 @@ function setIdentity(lastUsed: string | null, memberships: IdentityMembershipRow
   };
 }
 
-// A: 오래된 소속(관리자 → /admin), B: 새 소속(알바 → /mobile)
-const oldA = () => membership(A, "2026-01-01T00:00:00Z", "owner");
-const newB = (orgStatus = "active") => membership(B, "2026-06-01T00:00:00Z", "part_time_staff", orgStatus);
+// A: 오래된 소속(어드민 · 사무 팀 → /admin), B: 새 소속(스태프 · 현장 팀 → /mobile)
+const oldA = () => membership(A, "2026-01-01T00:00:00Z", "admin");
+const newB = (orgStatus = "active") => membership(B, "2026-06-01T00:00:00Z", "staff", orgStatus);
 
 describe("세션 회사와 온보딩 도착이 같은 회사를 본다", () => {
   beforeEach(() => {
     h.identity = null as unknown as IdentityRows;
   });
 
-  // A(owner → /admin) · B(part_time_staff → /mobile) 역할이 달라서, 도착 주소로 온보딩이 고른 회사를 알 수 있다.
+  // A(사무 팀 → /admin) · B(현장 팀 → /mobile) 팀 종류가 달라서, 도착 주소로 온보딩이 고른 회사를 알 수 있다.
   const landingOf: Record<string, string> = { [A]: "/admin", [B]: "/mobile" };
 
   it.each([
@@ -88,13 +87,13 @@ describe("세션 회사와 온보딩 도착이 같은 회사를 본다", () => {
     expect(session?.organization.id).toBe(expectedOrg);
     expect(state.status).toBe("ready");
     const landing = state.status === "ready" ? state.redirectTo : null;
-    // 온보딩이 고른 회사 = 세션 회사(도착 주소가 그 회사 역할의 것).
+    // 온보딩이 고른 회사 = 세션 회사(도착 주소가 그 회사 멤버십의 것).
     expect(landing).toBe(landingOf[expectedOrg]);
-    expect(landing).toBe(getDefaultRouteForRole(session!.user.role));
+    expect(landing).toBe(`/${session!.user.preferredMode}`);
   });
 
   it("소속 회사가 전부 정지 · 보관이면 세션 없음 + 온보딩은 「팀 참여」(needs_membership)", async () => {
-    setIdentity(A, [membership(A, "2026-01-01T00:00:00Z", "owner", "suspended"), newB("archived")]);
+    setIdentity(A, [membership(A, "2026-01-01T00:00:00Z", "admin", "suspended"), newB("archived")]);
     expect(await getCurrentAppSession()).toBeNull();
     const state = await getOnboardingState();
     expect(state.status).toBe("needs_membership");

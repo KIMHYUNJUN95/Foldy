@@ -4,14 +4,15 @@ import { INVITE_CODE_MIN_LENGTH } from "@/lib/invite-code-gen";
 import { takeInviteAttempt } from "@/lib/invite-attempt-limiter";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { roleToInviteCategory } from "@/config/roles";
+import type { OrgTier } from "@/config/capabilities";
+import type { EmploymentType } from "@/lib/attendance";
 import { validateInviteCode } from "@/lib/auth-invite";
 import { getDeviceSurfaceFromHeaders, type DeviceSurface } from "@/lib/mobile-device";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
-  getDefaultRouteForRole,
   getOnboardingState,
+  membershipLandingRoute,
   isProfileGender,
   readyDestination,
   isValidBirthDate,
@@ -38,9 +39,9 @@ type ProfileInsert = Database["public"]["Tables"]["profiles"]["Insert"];
 // Database["public"] 이 GenericSchema 를 만족하지 못한다. service.from() 에는 타입 없는
 // 폴백 오버로드가 있어 그래도 동작하지만 service.rpc() 는 그렇지 않다. 이 인터페이스는
 // 우리가 호출하는 RPC 하나에 필요한 최소한의 타입만 제공한다.
+// 가입 RPC 는 아직 옛 역할 칸도 돌려주지만 읽지 않는다(0-J J6c) — 도착은 멤버십 줄의 팀 종류 · 단계(`membershipLandingRoute`).
 type JoinRpcRow = {
   organization_id: string;
-  role: Database["public"]["Enums"]["organization_role"];
   status: string;
 };
 type RpcClient = {
@@ -50,8 +51,8 @@ type RpcClient = {
   ): Promise<{ data: JoinRpcRow[] | null; error: { message: string } | null }>;
 };
 
-/** 초대 코드로 회사에 들어온 한 줄 — 회사 · 역할은 가입 RPC 가 돌려준 값(클라이언트 값 아님). 초대 코드는 넣지 않는다. */
-async function logMemberJoin(userId: string, organizationId: string, role: string) {
+/** 초대 코드로 회사에 들어온 한 줄 — 회사는 가입 RPC 가 돌려준 값(클라이언트 값 아님). 초대 코드 · 역할은 넣지 않는다(0-J J6c). */
+async function logMemberJoin(userId: string, organizationId: string) {
   await logActivity({
     organizationId,
     actorUserId: userId,
@@ -59,7 +60,6 @@ async function logMemberJoin(userId: string, organizationId: string, role: strin
     action: "member.join",
     targetType: "membership",
     targetId: userId,
-    metadata: { role },
   });
 }
 
@@ -98,16 +98,22 @@ async function getCurrentSurface() {
   return getDeviceSurfaceFromHeaders(await headers());
 }
 
+/** 미리보기 칸 이름 키(`onboarding.roleCategories`) — 단계 + 고용 형태(0-J J6c · 17g §7-1, 역할 없음). */
+function invitePreviewCategory(tier: OrgTier, employmentType: EmploymentType | null): string {
+  if (tier === "staff" && employmentType === "hourly") return "staffHourly";
+  return tier;
+}
+
 /**
  * 초대 코드를 소모하지 않고 검증하며 대상
- * 조직 이름 + 사용자에게 보이는 역할 카테고리를 풀어내, 온보딩이
+ * 조직 이름 + 사용자에게 보이는 단계 이름 키를 풀어내, 온보딩이
  * 가입을 확정하기 전에 "조직·역할 미리보기" 확인을 보여줄 수 있게 한다.
  *
  * 직렬화 가능한 데이터를 반환한다(클라이언트 컴포넌트에서 직접 호출 가능).
  * 에러 키는 `onboarding.errors.*` i18n 키에 대응한다.
  */
 type InvitePreviewResult =
-  | { ok: true; organizationName: string; roleCategory: string }
+  | { ok: true; organizationName: string; roleCategory: string; tier: OrgTier; employmentType: EmploymentType | null }
   | { ok: false; errorKey: string };
 
 export async function previewInviteCode(
@@ -141,21 +147,25 @@ export async function previewInviteCode(
     .maybeSingle();
 
   const organizationName = (org as { name: string } | null)?.name ?? "";
-  // 원시 DB 역할 슬러그가 아니라 사용자에게 보이는 초대 카테고리(예: "office_staff")를
-  // 노출한다. cs_staff(초대 카테고리 아님)는 슬러그로 대체된다.
-  const roleCategory =
-    roleToInviteCategory[validation.defaultRole] ?? validation.defaultRole;
-
-  return { ok: true, organizationName, roleCategory };
+  return {
+    ok: true,
+    organizationName,
+    roleCategory: invitePreviewCategory(validation.tier, validation.employmentType),
+    tier: validation.tier,
+    employmentType: validation.employmentType,
+  };
 }
 
-// attemptTaken: 부르는 쪽이 프로필 저장 전에 시도를 이미 셌다 — 두 번 세지 않는다(내부 도우미라 서버 액션 인자가 아니다).
-async function joinInviteCode(userId: string, code: string, next: string, attemptTaken = false) {
+// prechecked: 부르는 쪽이 프로필 저장 전에 시도를 세고 코드도 검증했다 — 두 번 하지 않는다(내부 도우미라 서버 액션 인자가 아니다).
+async function joinInviteCode(userId: string, code: string, next: string, prechecked = false) {
   if (!code) {
     return null;
   }
   if (code.length < INVITE_CODE_MIN_LENGTH) onboardingError("invalid_invite", next);
-  if (!attemptTaken && !(await takeInviteAttempt(userId))) onboardingError("invite_rate_limited", next);
+  if (!prechecked) {
+    if (!(await takeInviteAttempt(userId))) onboardingError("invite_rate_limited", next);
+    if (!(await validateInviteCode(code)).ok) onboardingError("invalid_invite", next);
+  }
 
   const service = getSupabaseServiceClient();
   const { data, error } = await (service as unknown as RpcClient).rpc(
@@ -205,8 +215,10 @@ export async function completeProfile(formData: FormData) {
   }
 
   // 초대 코드가 있으면 프로필을 쓰기 「전에」 시도를 센다 — 한도를 넘은 시도는 아무것도 저장하지 않는다.
-  if (inviteCode && inviteCode.length >= INVITE_CODE_MIN_LENGTH && !(await takeInviteAttempt(user.id))) {
-    onboardingError("invite_rate_limited", next);
+  if (inviteCode && inviteCode.length >= INVITE_CODE_MIN_LENGTH) {
+    if (!(await takeInviteAttempt(user.id))) onboardingError("invite_rate_limited", next);
+    // 가입 RPC 는 단계 빈 옛 코드를 3단계 전까지 옛 역할 기본 단계로 받는다 — 앱이 미리보기와 같은 검증으로 먼저 막는다(0-J J6c).
+    if (!(await validateInviteCode(inviteCode)).ok) onboardingError("invalid_invite", next);
   }
   const service = getSupabaseServiceClient();
   const profile: ProfileInsert = {
@@ -236,8 +248,8 @@ export async function completeProfile(formData: FormData) {
 
   if (membership) {
     await commitActiveOrganization(user.id, membership.organization_id, { audit: hadActive });
-    await logMemberJoin(user.id, membership.organization_id, membership.role);
-    redirect(next || normalizePathForSurface(getDefaultRouteForRole(membership.role), surface));
+    await logMemberJoin(user.id, membership.organization_id);
+    redirect(next || normalizePathForSurface(await membershipLandingRoute(user.id, membership.organization_id), surface));
   }
 
   // 초대 코드가 제출되지 않음 — 멤버십 단계가 필요하다. 가입 폼에서 쓸 next 를 보존한다.
@@ -258,11 +270,10 @@ export async function joinOrganizationWithInviteCode(formData: FormData) {
   const membership = await joinInviteCode(user.id, inviteCode, next);
   if (membership) {
     await commitActiveOrganization(user.id, membership.organization_id, { audit: hadActive });
-    await logMemberJoin(user.id, membership.organization_id, membership.role);
+    await logMemberJoin(user.id, membership.organization_id);
   }
-  redirect(
-    next || normalizePathForSurface(getDefaultRouteForRole(membership?.role ?? "staff"), surface),
-  );
+  const landing = membership ? await membershipLandingRoute(user.id, membership.organization_id) : "/mobile";
+  redirect(next || normalizePathForSurface(landing, surface));
 }
 
 
@@ -293,6 +304,7 @@ export async function joinWithInviteCode(input: {
 
   // 가입 「전」에 센다 — 가입 뒤에 세면 방금 생긴 소속이 섞인다.
   if (!(await takeInviteAttempt(user.id))) return { ok: false, errorKey: "invite_rate_limited" };
+  if (!(await validateInviteCode(code)).ok) return { ok: false, errorKey: "invalid_invite" };
   const hadActive = await hasActiveMembership(user.id);
   const service = getSupabaseServiceClient();
   const { data, error } = await (service as unknown as RpcClient).rpc(
@@ -303,10 +315,10 @@ export async function joinWithInviteCode(input: {
   const row = data?.[0];
   if (!row) return { ok: false, errorKey: "invite_join_failed" };
   await commitActiveOrganization(user.id, row.organization_id, { audit: hadActive });
-  await logMemberJoin(user.id, row.organization_id, row.role);
+  await logMemberJoin(user.id, row.organization_id);
   return {
     ok: true,
-    redirectTo: next || normalizePathForSurface(getDefaultRouteForRole(row.role), surface),
+    redirectTo: next || normalizePathForSurface(await membershipLandingRoute(user.id, row.organization_id), surface),
     ...(hadActive ? { orgChanged: true as const } : {}),
   };
 }
@@ -351,6 +363,7 @@ export async function submitOnboardingProfile(input: {
 
   // 초대 코드가 있으면 프로필을 쓰기 「전에」 시도를 센다 — 한도를 넘은 시도는 아무것도 저장하지 않는다.
   if (code && !(await takeInviteAttempt(user.id))) return { ok: false, errorKey: "invite_rate_limited" };
+  if (code && !(await validateInviteCode(code)).ok) return { ok: false, errorKey: "invalid_invite" };
   const service = getSupabaseServiceClient();
   const profile: ProfileInsert = {
     id: user.id,
@@ -387,10 +400,10 @@ export async function submitOnboardingProfile(input: {
     const row = data?.[0];
     if (!row) return { ok: false, errorKey: "invite_join_failed" };
     await commitActiveOrganization(user.id, row.organization_id, { audit: hadActive });
-    await logMemberJoin(user.id, row.organization_id, row.role);
+    await logMemberJoin(user.id, row.organization_id);
     return {
       ok: true,
-      redirectTo: next || normalizePathForSurface(getDefaultRouteForRole(row.role), surface),
+      redirectTo: next || normalizePathForSurface(await membershipLandingRoute(user.id, row.organization_id), surface),
       ...(hadActive ? { orgChanged: true as const } : {}),
     };
   }

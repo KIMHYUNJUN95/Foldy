@@ -16,7 +16,7 @@ function row(name: string, doc: { status: "pending" | "confirmed" | "returned"; 
   const d = doc
     ? { kind: "residence_card" as const, status: doc.status, residenceStatus: "留学", expiresOn: "2027-03-31", cardNumber: "AB12345678CD", days: doc.days, uploadedByAdmin: Boolean(doc.admin) }
     : null;
-  return { userId: name, name, nationalityName: "베트남", role: "part_time", joinedAt: null, kind: "residence_card", doc: d, bucket: rosterBucket(d), isSelf: false };
+  return { userId: name, name, nationalityName: "베트남", joinedAt: null, kind: "residence_card", doc: d, bucket: rosterBucket(d), isSelf: false };
 }
 
 const COPY = {

@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ORG_SWITCH_ENABLED } from "@/lib/active-organization";
+import { landingOfMembership, ORG_SWITCH_ENABLED } from "@/lib/active-organization";
 import { getIdentityRows } from "@/lib/identity-rows";
-import { getDefaultRouteForRole, getOnboardingState } from "@/lib/onboarding";
+import { defaultRouteForMembership, getOnboardingState } from "@/lib/onboarding";
 import { commitActiveOrganization } from "@/lib/organization-switch-server";
 import { getCurrentAppSession } from "@/lib/session";
 
@@ -44,6 +44,6 @@ export async function switchOrganization(input: { organizationId: string }): Pro
 
   revalidatePath("/", "layout");
 
-  // 세션 역할과 같게 — 늘 그 회사의 멤버십 역할(0-G G1: 운영자라도 플랫폼 역할이 이기지 않는다).
-  return { ok: true, landing: getDefaultRouteForRole(target.role) };
+  // 온보딩 도착과 같은 판정 — 그 회사 멤버십의 팀 종류 → 단계(0-J J6c · 0-G G1: 운영자라도 플랫폼 역할이 이기지 않는다).
+  return { ok: true, landing: defaultRouteForMembership(landingOfMembership(target)) };
 }

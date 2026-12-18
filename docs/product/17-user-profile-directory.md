@@ -146,6 +146,7 @@ Mobile directory (`/mobile/directory`) — 화이트 리디자인(2026-10-14, �
   - 「조직 · N명」 · 빈 화면 · 폴드 번호 15. 태블릿 프로필: 역할 줄 15 · 버튼 48 → 50 · 정보 줄 이름 15 / 값 16 · 안내 15.
 
 - **unslop 2차 (2026-11-27, 요청함 · 연락처 시안)** — 얼굴 동그라미 회색(#f1f0f5 · 글자 #4b4858 600), 나(`isSelf`)만 옅은 보라(#efe9fd · #5a30cf). 역할은 이름(+ 「나」) 옆 13/500 회색 글자(`roleTag`, `src/lib/directory-role-tag.ts`): 아르바이트는 묶음 이름과 같아 안 보임, 아르바이트 리더 → 「리더」, 현장 관리자 → 「관리자」, 관리 · 사무실 역할과 개발자 표시는 역할 이름 그대로 — 문자열 자르기가 아니라 역할 코드 기준(en 「Part-timer」 ↔ 묶음 「Part-time」이 깨지지 않게). 둘째 줄은 번호만(없으면 「전화번호 없음」), 폴드는 번호가 오른쪽 칸이라 둘째 줄 없음. 태블릿: 고른 줄 #f4f4f6(막대 없음), 프로필 정보 줄은 「가입」만(전화 · 역할은 머리 · 단추와 겹쳐 뺌), 안내는 칸 세로 · 가로 가운데. 전화 단추 보라 · 44px 그대로. 검색은 여전히 역할 이름 전체로 찾는다.
+  - **0-J J6c 2단계(2026-12-18, 17g §7-1)로 바뀜:** 묶음 = 「사무실 · 현장 정직원 · 아르바이트 · 팀 없음」(아르바이트는 팀과 상관없이, 고용 이력이 없으면 아르바이트로 짐작하지 않고 팀으로, 팀도 없으면 「팀 없음」). 이름 옆 글자(`nameTag`)는 어드민 · 매니저 · 개발자만 단계 이름, 색 `#6b6878`. 묶음 안은 나 → 단계(개발자 표시는 순서에 안 섞음). 검색 = 이름 · 단계 · 팀 · 고용 형태 · 전화(안내 「이름 · 팀 · 전화번호」). 태블릿 상세 = 「단계 · 고용 형태 · 팀」. 「리더」 · 「관리자」 짧은 말은 없어짐. 구현 `src/lib/directory-role-tag.ts`(`directoryGroupOf` · `directoryTierRank` · `directoryNameTag` · `directoryDetailLabel`).
 
 Admin user management (`/admin/users`) — 화이트 리디자인(2026-10-14, 시안 Users-PC · UsersGrant-PC · UsersDeact-PC):
 
@@ -240,7 +241,7 @@ Server rules (2026-11-11 사용자 관리 점검):
 
 - **문 = 세션 조직.** `/admin/users` · `/mobile/users/*` 는 「세션 조직(보여 줄 명단의 조직)에서 사용자 관리 가능」일 때만 열린다
   (`actorCanManageUsersInOrg(…, session.organization.id)`). 전에는 다른 조직에서의 관리 권한으로 세션 조직 명단이 열렸다.
-- **역할 경합:** `setMemberRole(membershipId, role, expectedRole?)` — 지금 역할이 `expectedRole` 과 다르거나 쓰는 순간 바뀌어 있으면 `stale`.
+- **역할 경합:** ~~`setMemberRole(membershipId, role, expectedRole?)`~~ — **0-J J6c 2단계(2026-12-18)에서 삭제.** 단계 변경은 `changeMemberTier` → RPC `change_member_tier` / `apply_membership_change`(8인자, `p_expected_tier` · `p_expected_status` 가 지금 값과 다르면 `stale`).
 - **대표 판정은 대상 조직의 역할로**(첫 멤버십 역할이 아님).
 - **0-J J3:** 역할 변경 · 정지 · 삭제가 개인 부여 · 차단을 더 회수하지 않는다(판정에 안 쓰임 · J6 에서 표 정리). 역할 바꾸기는 단계를 돌려주고 다시 활성이 되어도 단계는 그대로(R-J10). 매니저는 스태프 단계 사람만 바꾸고 스태프 · 아르바이트 역할만 줄 수 있다(J-D3 임시 문).
 - **변경 + 권한 회수는 한 거래:** 역할 변경 · 비활성/정지 · 삭제는 멤버십 변경과 개인 부여 · 차단 회수를 한 DB 거래로 한다(실패면 둘 다 안 됨,

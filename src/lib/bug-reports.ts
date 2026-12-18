@@ -11,6 +11,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
+import { memberTierLabel } from "@/lib/member-descriptor";
+import { tierDescriptor } from "@/lib/member-tier-descriptor";
 import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -191,12 +193,13 @@ async function fetchReporterInfo(
   const ids = Array.from(new Set(userIds)).filter(Boolean);
   if (ids.length === 0) return map;
 
-  const roles = getDictionary(locale).roles as Record<string, string>;
-  // 활성 운영자는 역할 글자만 「개발자」(0-J J-D7, 표시 전용 — service role 로 user_id 목록만, 실패하면 멤버십 역할 글자).
+  const copy = getDictionary(locale).admin.users.console;
+  // 활성 운영자는 단계 글자만 「개발자」(0-J J-D7, 표시 전용 — service role 로 user_id 목록만, 실패하면 멤버십 단계 글자).
+  // 0-J J6c: 옛 역할 대신 단계(17g §7-1).
   const [{ data, error }, operatorIds] = await Promise.all([
     supabase
       .from("memberships")
-      .select("user_id, role, profiles(name)")
+      .select("user_id, tier, profiles(name)")
       .eq("organization_id", organizationId)
       .in("user_id", ids),
     readActiveOperatorIds(getSupabaseServiceClient(), ids),
@@ -205,14 +208,13 @@ async function fetchReporterInfo(
 
   for (const m of (data ?? []) as Array<{
     user_id: string;
-    role: string;
+    tier: string | null;
     profiles: { name: string } | { name: string }[] | null;
   }>) {
     const profile = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
-    const role = m.role;
     map.set(m.user_id, {
       name: profile?.name ?? "",
-      roleLabel: operatorIds.has(m.user_id) ? roles.developer_super_admin : (roles[role] ?? role ?? null),
+      roleLabel: memberTierLabel(tierDescriptor(m.tier, { isDeveloper: operatorIds.has(m.user_id) }), copy) || null,
     });
   }
   return map;

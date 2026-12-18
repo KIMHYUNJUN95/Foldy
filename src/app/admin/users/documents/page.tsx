@@ -24,7 +24,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export default async function AdminStaffDocumentsPage({ searchParams }: PageProps) {
   const session = await requireAdminSession();
-  if (!(await actorCanManageUsersInOrg(session.user.id, session.user.role, session.organization.id))) redirect("/admin");
+  if (!(await actorCanManageUsersInOrg(session.user.id, session.organization.id))) redirect("/admin");
   if (!hasOrganizationContext(session) || !session.capabilities.includes("staff_documents.view")) redirect("/admin/users");
 
   const params = (await searchParams) ?? {};

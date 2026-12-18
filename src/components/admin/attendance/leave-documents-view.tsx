@@ -1,7 +1,7 @@
 /* i18n-ignore-file -- 정해진 일본 회사 휴가 양식; 고정된 도메인 문서이며 앱 UI 가 아님. */
 "use client";
 
-import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
+import { memberTierTeamLabel, type MemberDescriptor } from "@/lib/member-descriptor";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Download, FileText, Users } from "lucide-react";
 import type { LeaveDurationUnit, LeaveType } from "@/lib/annual-leave-approvals-server";
@@ -14,8 +14,8 @@ function Ic({ children }: { children: React.ReactNode }) {
   return <span className="ic">{children}</span>;
 }
 
-function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
-  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>, isDeveloper);
+function roleLabel(member: MemberDescriptor, dictionary: Dictionary): string {
+  return memberTierTeamLabel(member, dictionary.admin.users.console);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -267,7 +267,7 @@ export function LeaveDocumentsView({
                 <div className="demp__b">
                   <div className="demp__nm">{latest.applicantName}</div>
                   <div className="demp__s">
-                    {roleLabel(latest.applicantRole, dictionary, latest.applicantIsDeveloper)} · {lc.docsEmpLatest(fmtMd(latest.startDate))}
+                    {roleLabel(latest.applicant, dictionary)} · {lc.docsEmpLatest(fmtMd(latest.startDate))}
                   </div>
                 </div>
                 <span className="demp__cnt">{lc.docsEmpCount(docs.length)}</span>
@@ -284,7 +284,7 @@ export function LeaveDocumentsView({
           </span>
           <span className="dtop__t">{doc.applicantName}</span>
           <span className="dtop__s">
-            {roleLabel(doc.applicantRole, dictionary, doc.applicantIsDeveloper)} · {lc.docsCountLabel(empDocs.length)}
+            {roleLabel(doc.applicant, dictionary)} · {lc.docsCountLabel(empDocs.length)}
           </span>
           <span className="toolbar__spacer" />
           <button type="button" className="btn btn--pri btn--sm" onClick={() => window.print()}>

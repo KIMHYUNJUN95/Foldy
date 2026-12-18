@@ -1,10 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { OrganizationRole, Role } from "@/config/roles";
-import { organizationRoles } from "@/config/roles";
-import { defaultTierForRole } from "@/config/capabilities";
-import { rolesAssignableBy } from "@/lib/user-management-gate";
+import { ORG_TIERS, type OrgTier } from "@/config/capabilities";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getCurrentAppSession } from "@/lib/session";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
@@ -30,6 +27,10 @@ type MembershipStatus = Database["public"]["Enums"]["membership_status"];
 
 type ActionResult = { ok: boolean; error?: string };
 
+function asTier(value: string | null): OrgTier | null {
+  return value !== null && (ORG_TIERS as readonly string[]).includes(value) ? (value as OrgTier) : null;
+}
+
 // 'invited' 는 수동으로 고를 수 없다(2026-11-11) — 활성이 아닌 상태라 로그인 잠금이 걸리는데, 잠긴 사람은 초대 코드 가입(활성화)
 // 화면에 들어올 수 없어 관리자가 다시 「활성」으로 바꾸기 전까지 영영 잠긴다. 화면도 활성 · 정지만 고른다.
 const membershipStatuses = ["active", "removed", "suspended"] as const satisfies readonly MembershipStatus[];
@@ -39,7 +40,7 @@ function isLastOwnerDbError(error: { message?: string } | null | undefined): boo
   return Boolean(error?.message && error.message.includes("last_owner"));
 }
 
-type TargetMembership = Pick<MembershipRow, "id" | "organization_id" | "user_id" | "role" | "status"> & { tier: string | null };
+type TargetMembership = Pick<MembershipRow, "id" | "organization_id" | "user_id" | "status"> & { tier: string | null };
 
 /**
  * 대상 멤버십 — **세션 조직 안에서만** 찾는다(PMS 0-F, 2026-12-07). 두 회사에 속한 사람도 지금 고른 회사의 화면에서는 그 회사
@@ -50,7 +51,7 @@ async function getMembership(membershipId: string, organizationId: OrganizationI
   if (!organizationId) return null;
   const { data } = await getSupabaseServiceClient()
     .from("memberships")
-    .select("id, organization_id, user_id, role, status, tier")
+    .select("id, organization_id, user_id, status, tier")
     .eq("organization_id", organizationId)
     .eq("id", membershipId)
     .maybeSingle();
@@ -65,14 +66,8 @@ async function isAdminTierInOrg(actorUserId: string, organizationId: string) {
   return actorIsAdminTierInOrg(actorUserId, organizationId);
 }
 
-/** 줄 수 있는 역할인가 — 어드민 단계는 모두, 매니저는 스태프 단계 역할만(0-J J-D3 · J3c `rolesAssignableBy`). */
-async function canAssignRole(actorUserId: string, organizationId: string, nextRole: OrganizationRole) {
-  return rolesAssignableBy(await readActorRankInOrg(actorUserId, organizationId)).includes(nextRole);
-}
-
 type ResolvedActor = {
   actorUserId: string;
-  actorRole: Role;
   membership: TargetMembership;
 };
 
@@ -91,23 +86,19 @@ async function guardProtectedTarget(ctx: ResolvedActor): Promise<"protected_memb
 
 /**
  * 마지막 실제 어드민 막기(0-J J3c) — 그 조직에 활성 · 운영자 아닌 어드민 단계가 0 이 되는 변경(단계 내림 · 정지 · 제외 · 삭제)을 막는다.
- * 역할을 바꾸면 새 역할의 기본 단계가 된다(`apply_membership_change` 와 같은 규칙). 활성 플랫폼 운영자는 수에 넣지 않는다(DB 트리거와 같은 규칙,
+ * 활성 플랫폼 운영자는 수에 넣지 않는다(DB 트리거와 같은 규칙,
  * `removesLastOwner`). 읽기 실패는 닫는다(막음). 경합은 DB 트리거가 마지막으로 막는다.
  */
 async function guardLastOwner(
   membership: TargetMembership,
-  change: { role?: OrganizationRole; status?: string; delete?: boolean },
+  change: { status?: string; delete?: boolean },
 ): Promise<"last_owner" | null> {
   if (membership.tier !== "admin" || membership.status !== "active") return null;
   const admins = await readLastAdminInput(membership.organization_id, membership.user_id);
   if (!admins) return "last_owner";
   return removesLastOwner({
     target: { tier: membership.tier, status: membership.status, platformOperator: admins.targetPlatformOperator },
-    change: {
-      tier: change.role === undefined || change.role === membership.role ? undefined : defaultTierForRole(change.role),
-      status: change.status,
-      delete: change.delete,
-    },
+    change: { status: change.status, delete: change.delete },
     activeNonOperatorAdminCount: admins.activeNonOperatorAdminCount,
   })
     ? "last_owner"
@@ -131,8 +122,8 @@ const LIST_PATH = "/admin/users";
 
 /**
  * 행위자 + 대상 멤버십을 확인하고 재검증한다. 모든 액션이 공유한다.
- * 행위자 역할은 **세션 조직** 소속 역할(0-G G-D1 — 플랫폼 역할이 덮어쓰지 않는다).
- * 실제 권한 판단은 대상 조직의 소속 역할로 다시 한다(`actorCanManageUsersInOrg` · `isTopAdminInOrg`).
+ * 대상은 **세션 조직** 안에서만 찾는다(0-G G-D1). 실제 권한 판단은 대상 조직의 멤버십 단계로 다시 한다
+ * (`actorCanManageUsersInOrg` · `isAdminTierInOrg`).
  */
 async function resolveActor(
   membershipId: string,
@@ -140,11 +131,9 @@ async function resolveActor(
   const session = await getCurrentAppSession();
   if (!session) return { error: "unauthenticated" as const };
   const actorUserId = session.user.id;
-  const actorRole = session.user.role;
-  if (!actorRole) return { error: "forbidden" as const };
   const membership = await getMembership(membershipId, sessionOrganizationId(session));
   if (!membership) return { error: "invalid_member" as const };
-  return { actorUserId, actorRole, membership };
+  return { actorUserId, membership };
 }
 
 /** 모바일 사용자 관리(2026-10-20)도 같은 액션을 쓴다 — 두 화면을 같이 새로 그린다. */
@@ -171,17 +160,17 @@ type MembershipRpcClient = {
 };
 
 /**
- * 멤버십 변경(역할 · 상태 · 단계)을 **한 거래로** 한다(`apply_membership_change`). 거래 안에서 멤버십 줄을 잠그고 읽은
- * 역할(`expectedRole`)과 같은지 본다 — 다르면 `stale`. 0-J J3(202612140101): 단계 = 준 값 → 역할이 바뀌면 새 역할의 기본 단계 →
- * 그대로(다시 활성화해도 단계 유지, R-J10). 개인 부여 · 차단은 더 판정에 들지 않아 회수하지 않는다(`revoked` 는 늘 빈 목록).
- * 0-J J5(202612220101): 단계가 바뀌면 DB 가 행위자의 단계로 J-D3 규칙을 다시 본다 — 어긋나면 `forbidden`(서비스 키여도).
+ * 멤버십 상태 변경을 **한 거래로** 한다(`apply_membership_change`, 0-J J6c 판 — 역할 인자 없음). 거래 안에서 멤버십 줄을 잠그고
+ * 읽은 단계 · 상태(`expectedTier` · `expectedStatus`)와 같은지 본다 — 다르면 `stale`(두 관리자가 같은 사람을 동시에 고칠 때).
+ * 다시 활성화해도 단계는 그대로(R-J10). 개인 부여 · 차단은 판정에 들지 않아 회수하지 않는다(`revoked` 는 늘 빈 목록).
+ * 0-J J5(202612220101): 어드민 · 매니저 단계 대상의 상태 변경은 DB 도 행위자 단계를 다시 본다 — 어긋나면 `forbidden`(서비스 키여도).
  */
 async function applyMembershipChange(input: {
   membershipId: string;
   actorUserId: string;
-  expectedRole: string;
-  role?: OrganizationRole;
-  status?: MembershipStatus;
+  expectedTier: OrgTier | null;
+  expectedStatus: MembershipStatus;
+  status: MembershipStatus;
 }): Promise<
   | { ok: true; revoked: string[]; tier: string | null }
   | { ok: false; error: "stale" | "last_owner" | "forbidden" | "invalid_member" | "save_failed" }
@@ -189,9 +178,9 @@ async function applyMembershipChange(input: {
   const { data, error } = await (getSupabaseServiceClient() as unknown as MembershipRpcClient).rpc("apply_membership_change", {
     p_membership_id: input.membershipId,
     p_actor_user_id: input.actorUserId,
-    p_expected_role: input.expectedRole,
-    p_role: input.role ?? null,
-    p_status: input.status ?? null,
+    p_status: input.status,
+    p_expected_tier: input.expectedTier,
+    p_expected_status: input.expectedStatus,
   });
   if (error || !data) {
     if (error) console.error("[users] apply_membership_change failed", error.message);
@@ -204,45 +193,6 @@ async function applyMembershipChange(input: {
 }
 
 /**
- * 역할 바꾸기. `expectedRole` 을 주면 지금 역할이 그것일 때만 바꾼다 — 두 관리자가 같은 사람을 동시에 고칠 때 나중 것이 먼저 것을
- * 조용히 덮지 않게(2026-11-11). 다르면 `stale`. 거래 안에서도 「읽은 역할 그대로일 때만」 바꿔 읽기 ~ 쓰기 사이 경합도 `stale`.
- */
-export async function setMemberRole(membershipId: string, role: string, expectedRole?: string): Promise<ActionResult> {
-  const ctx = await resolveActor(membershipId);
-  if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(organizationRoles as readonly string[]).includes(role)) return { ok: false, error: "invalid_member" };
-  if (ctx.membership.user_id === ctx.actorUserId) return { ok: false, error: "self_update_blocked" };
-  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))) {
-    return { ok: false, error: "forbidden" };
-  }
-  if (expectedRole !== undefined && expectedRole !== ctx.membership.role) return { ok: false, error: "stale" };
-  if (!(await canAssignRole(ctx.actorUserId, ctx.membership.organization_id, role as OrganizationRole))) {
-    return { ok: false, error: "forbidden" };
-  }
-  const blocked = (await guardProtectedTarget(ctx)) ?? (await guardLastOwner(ctx.membership, { role: role as OrganizationRole }));
-  if (blocked) return { ok: false, error: blocked };
-  // 역할이 바뀌면 단계도 새 역할의 기본 단계로 바뀐다(0-J J2 · J3 — 직책은 표시용, 권한은 단계). 역할 · 단계 저장이 한 거래다.
-  const changed = await applyMembershipChange({
-    membershipId,
-    actorUserId: ctx.actorUserId,
-    expectedRole: ctx.membership.role,
-    role: role as OrganizationRole,
-  });
-  if (!changed.ok) return { ok: false, error: changed.error };
-  const audit = { organizationId: ctx.membership.organization_id, actorUserId: ctx.actorUserId, targetId: membershipId };
-  await logUserAudit({
-    ...audit,
-    action: "member.role",
-    metadata: { from: ctx.membership.role, to: role, tier_from: ctx.membership.tier, tier_to: changed.tier },
-  });
-  if (changed.revoked.length > 0) {
-    await logUserAudit({ ...audit, action: "member.permissions_auto_revoke", metadata: { keys: changed.revoked } });
-  }
-  revalidateMember(membershipId);
-  return { ok: true };
-}
-
-/**
  * 로그인 잠금 풀기(2026-12-02) — 같은 계정 10번 틀려 잠긴 사람(`auth_account_locks`). 사용자 관리 권한(`user.manage`) + 대상
  * 조직 확인 + 보호 대상 게이트는 다른 변경과 같다. 대상은 활성 · 정지 멤버만, 다른 조직에도 속한 사람은 이 조직 어드민 단계만(J3c).
  * 잠금은 이메일(해시) 기준이라 인증 이메일을 읽어 푼다. 누가 풀었는지는
@@ -251,7 +201,7 @@ export async function setMemberRole(membershipId: string, role: string, expected
 export async function unlockMemberLogin(membershipId: string): Promise<ActionResult> {
   const ctx = await resolveActor(membershipId);
   if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))) {
+  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.membership.organization_id))) {
     return { ok: false, error: "forbidden" };
   }
   // 제외된 멤버(이 조직과 더는 관계없음)는 풀지 않는다 — 활성 · 정지만.
@@ -302,7 +252,7 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
   if ("error" in ctx) return { ok: false, error: ctx.error };
   if (!(membershipStatuses as readonly string[]).includes(status)) return { ok: false, error: "invalid_member" };
   if (ctx.membership.user_id === ctx.actorUserId) return { ok: false, error: "self_update_blocked" };
-  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))) {
+  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.membership.organization_id))) {
     return { ok: false, error: "forbidden" };
   }
   const blocked = (await guardProtectedTarget(ctx)) ?? (await guardLastOwner(ctx.membership, { status }));
@@ -319,7 +269,8 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
     applyMembershipChange({
       membershipId,
       actorUserId: ctx.actorUserId,
-      expectedRole: ctx.membership.role,
+      expectedTier: asTier(ctx.membership.tier),
+      expectedStatus: ctx.membership.status,
       status: status as MembershipStatus,
     });
   const logged = async (revoked: string[], tier: string | null) => {
@@ -362,7 +313,7 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
   return { ok: true };
 }
 
-// 소속 팀 바꾸기(`setMemberTeam`)는 2026-10-28 지웠다 — 소속(현장 · 사무실)은 역할로 이미 정해져 화면에서 뺐다.
+// 소속 팀 바꾸기(`setMemberTeam`)는 2026-10-28 지웠다 — 화면에서 뺐다.
 // `memberships.team_id` 값과 지난 이력(`member.team`)은 그대로 남는다.
 
 /**
@@ -376,7 +327,7 @@ export async function setMemberStatus(membershipId: string, status: string): Pro
 export async function deleteMember(membershipId: string): Promise<ActionResult> {
   const ctx = await resolveActor(membershipId);
   if ("error" in ctx) return { ok: false, error: ctx.error };
-  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.actorRole, ctx.membership.organization_id))) {
+  if (!(await actorCanManageUsersInOrg(ctx.actorUserId, ctx.membership.organization_id))) {
     return { ok: false, error: "forbidden" };
   }
   if (ctx.membership.user_id === ctx.actorUserId) return { ok: false, error: "cannot_delete_self" };
@@ -471,7 +422,7 @@ export async function deleteMember(membershipId: string): Promise<ActionResult> 
     actorUserId: ctx.actorUserId,
     action: "member.delete",
     targetId: membershipId,
-    metadata: { user_id: userId, role: ctx.membership.role },
+    metadata: { user_id: userId, tier: ctx.membership.tier },
   });
 
   revalidatePath(LIST_PATH);

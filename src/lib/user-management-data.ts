@@ -2,7 +2,6 @@ import "server-only";
 
 import { nationalityName } from "@/lib/identity-names";
 import { loadCurrentIdDocument, loadIdDocumentBadges, type IdDocumentBadge, type IdDocumentView } from "@/lib/staff-documents/server";
-import type { OrganizationRole } from "@/config/roles";
 import { DEFAULT_ENABLED_FEATURES } from "@/config/features";
 import { asOrgTier } from "@/lib/capabilities-server";
 import { buildTierPermissionView, type TierPermissionView } from "@/lib/tier-permission-view";
@@ -20,7 +19,7 @@ import { EmploymentHistoryReadError, loadEmploymentHistoryByUser, type Employmen
 import type { EmploymentType } from "@/lib/attendance";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { canChangeTarget, removesLastOwner, targetLock } from "@/lib/user-management-guard";
-import { isOrgAdminTier, rolesAssignableBy } from "@/lib/user-management-gate";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 import { tierControlFor, type TierControl } from "@/lib/member-tier";
 import type { Database } from "@/types/database";
 
@@ -30,7 +29,8 @@ import type { Database } from "@/types/database";
  * docs/product/17-user-profile-directory.md
  */
 
-type MembershipRow = Database["public"]["Tables"]["memberships"]["Row"];
+/** 읽는 칸 — 옛 역할 칸(`role`)은 읽지 않는다(0-J J6c). */
+type MembershipRow = Omit<Database["public"]["Tables"]["memberships"]["Row"], "role">;
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 
 export type DirectoryMemberVM = {
@@ -39,7 +39,6 @@ export type DirectoryMemberVM = {
   name: string;
   email: string;
   phone: string;
-  role: string;
   status: string;
   joinedAt: string | null;
   isSelf: boolean;
@@ -65,8 +64,7 @@ export type MemberPanelVM = {
     phone: string;
     /** 국적 + 이름 세 가지(docs/product/41 §2) — 화면 언어로 만든 표시용 줄. 빈 값은 「—」. */
     identityRows: { label: string; value: string }[];
-    role: string;
-    /** 멤버십 단계(admin · manager · staff, 0-J) — 권한은 이것으로 정해진다. 역할은 직책 표시. */
+    /** 멤버십 단계(admin · manager · staff, 0-J) — 권한은 이것으로 정해진다. */
     tier: string | null;
     /** 활성 플랫폼 운영자(0-J J-D7) — 머리 · 요약 · 단계 줄에 단계 대신 「개발자」. 단계 바꾸기 · 권한 보기는 `tier` 그대로. */
     isDeveloper: boolean;
@@ -88,11 +86,6 @@ export type MemberPanelVM = {
    * 패널을 열 수 있는 사람(사람 관리 문을 지난 사람)이면 누구나 본다 — 사람 정보가 아니라 제품 공통 단계 표다. 다른 회사 멤버십이면 null.
    */
   tierView: TierPermissionView | null;
-  /**
-   * 역할 고르기에 보일 역할 — 서버 `canAssignRole` 과 같은 판정(`rolesAssignableBy`, 0-G G2). 운영자 여부는 서버가 읽은 세션 값으로만
-   * (화면이 actorRole 로 따로 계산하지 않는다).
-   */
-  assignableRoles: readonly OrganizationRole[];
   /** 이 사람을 바꿀 수 없는 이유 — `"tier"` 어드민 · 매니저 단계를 어드민이 아닌 사람이 볼 때(J-D3 · J3c). 바꿀 수 있으면 null. */
   lock: "tier" | null;
   /** 조직의 마지막 활성 · 운영자 아닌 어드민 단계 — 단계 내림 · 비활성 · 삭제가 막힌다(J3c). */
@@ -161,7 +154,7 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
   const service = getSupabaseServiceClient();
   const membershipQuery = service
     .from("memberships")
-    .select("id, organization_id, user_id, role, tier, status, joined_at, created_at, updated_at, team_id")
+    .select("id, organization_id, user_id, tier, status, joined_at, created_at, updated_at, team_id")
     .order("created_at", { ascending: false });
   const { data: membershipData } = await membershipQuery.eq("organization_id", session.organization.id);
   const memberships = (membershipData ?? []) as MembershipRow[];
@@ -199,7 +192,6 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
       name: profile?.name ?? "",
       email: emailMap.get(membership.user_id) ?? "",
       phone: profile?.phone_number ?? "",
-      role: membership.role,
       status: membership.status,
       joinedAt: membership.joined_at,
       isSelf: membership.user_id === session.user.id,
@@ -209,7 +201,7 @@ export async function loadUserDirectory(session: AppSession): Promise<UserDirect
       isDeveloper: developerIds.has(membership.user_id),
       teamId: membership.team_id ?? null,
       employment: employmentByUser
-        ? resolveEmploymentWithSince(employmentByUser.get(membership.user_id) ?? [], membership.role, today)
+        ? resolveEmploymentWithSince(employmentByUser.get(membership.user_id) ?? [], today)
         : null,
     };
   });
@@ -300,7 +292,6 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
         { label: dictionary.onboarding.identity.nameEnLabel, value: profile?.name_en ?? "" },
         { label: dictionary.onboarding.identity.nameKatakanaLabel, value: profile?.name_katakana ?? "" },
       ],
-      role: selected.role,
       tier: targetTier,
       isDeveloper: directory.members.find((m) => m.membershipId === selected.id)?.isDeveloper ?? false,
       status: selected.status,
@@ -314,7 +305,6 @@ export async function loadMemberPanel(session: AppSession, directory: UserDirect
     tierView,
     canViewEmployment: directory.canViewEmployment,
     canChangeEmployment: directory.canViewEmployment && isOrgAdminTier(session.user) && selected.organization_id === session.organization.id,
-    assignableRoles: rolesAssignableBy(actorRank),
     lock,
     lastOwner,
     tierControl: tierControlFor({ actorRank, targetTier, isSelf, lastOwner }),

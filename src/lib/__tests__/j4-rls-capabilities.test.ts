@@ -1,14 +1,9 @@
-import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { organizationRoles, type OrganizationRole } from "@/config/roles";
 import {
   announcementAudience,
-  announcementTargetCanonical,
   announcementTargetColumns,
-  announcementTargetFromPicker,
-  announcementTargetFromRoles,
   announcementTargetFromRow,
   isAnnouncementTarget,
   type AnnouncementAudienceMember,
@@ -17,7 +12,7 @@ import {
 /**
  * 0-J J4 가드 (17f §5 「J4 결과」).
  * ① 마이그레이션 모양 · ② 살아 있는 RLS 정책 중 역할을 보는 것 = 0 (모든 마이그레이션을 차례로 다시 돌려 본 마지막 상태) ·
- * ③ 공지 대상(단계 · 고용 형태 · 팀) 판정 · ④ 옛 역할 → 새 대상 옮김 규칙의 TS ↔ SQL 짝(md5 — SQL 쪽은 scripts/dev/0j-j4-guard-sim.sql).
+ * ③ 공지 대상(단계 · 고용 형태 · 팀) 판정 · ④ 저장 칸(J6c 2단계 — 옛 target_roles 는 앱이 더 쓰지 않는다).
  */
 const MIGRATION = "202612170101_j4_rls_capabilities.sql";
 const DIR = "supabase/migrations";
@@ -155,68 +150,27 @@ const m = (userId: string, tier: AnnouncementAudienceMember["tier"], employmentT
   teamId,
 });
 
-describe("옛 역할 → 새 대상 옮김 규칙", () => {
-  it("단계는 역할의 기본 단계를 모은다", () => {
-    expect(announcementTargetFromRoles(["owner", "office_admin"])).toEqual({ tiers: ["admin"], employmentTypes: [], teamIds: [] });
-    expect(announcementTargetFromRoles(["cs_staff", "owner"])).toEqual({ tiers: ["admin", "manager"], employmentTypes: [], teamIds: [] });
-  });
-
-  it("스태프 단계만 · 아르바이트만 → 시급", () => {
-    expect(announcementTargetFromRoles(["part_time_staff"])).toEqual({ tiers: ["staff"], employmentTypes: ["hourly"], teamIds: [] });
-  });
-
-  it("스태프 단계만 · 직원만 → 시급 아님", () => {
-    expect(announcementTargetFromRoles(["staff"])).toEqual({ tiers: ["staff"], employmentTypes: ["salaried"], teamIds: [] });
-  });
-
-  it("스태프 단계 두 역할 모두 → 고용 형태 제한 없음", () => {
-    expect(announcementTargetFromRoles(["staff", "part_time_staff"])).toEqual({ tiers: ["staff"], employmentTypes: [], teamIds: [] });
-  });
-
-  it("다른 단계가 섞이면 고용 형태 제한 없음", () => {
-    expect(announcementTargetFromRoles(["owner", "part_time_staff"])).toEqual({ tiers: ["admin", "staff"], employmentTypes: [], teamIds: [] });
-  });
-
-  it("빈 목록 · 모르는 값은 빈 대상", () => {
-    expect(announcementTargetFromRoles([])).toEqual({ tiers: [], employmentTypes: [], teamIds: [] });
-    expect(announcementTargetFromRoles(["nope" as OrganizationRole])).toEqual({ tiers: [], employmentTypes: [], teamIds: [] });
-  });
-
-  it("127가지 역할 조합 전체의 규칙 지문이 SQL 쪽과 같다(guard-sim 이 같은 md5 를 확인)", () => {
-    expect(organizationRoles.length).toBe(7);
-    const md5 = createHash("md5").update(announcementTargetCanonical()).digest("hex");
-    expect(md5).toBe(J4_ROLE_MAPPING_MD5);
-  });
-});
-
-describe("작성 창 저장 — 역할 칩(모양 그대로) → 새 대상 칸 + 옛 target_roles 같이(J6 까지)", () => {
-  it("전체 = 세 칸 · 역할 모두 비움(고른 칩이 남아 있어도)", () => {
-    const target = announcementTargetFromPicker("everyone", ["owner"]);
-    expect(target).toEqual({ scope: "everyone", tiers: [], employmentTypes: [], teamIds: [] });
-    expect(announcementTargetColumns(target, ["owner"])).toEqual({
+describe("작성 창 저장 — 새 대상 칸만(J6c 2단계, 옛 target_roles 는 쓰지 않는다)", () => {
+  it("전체 = 세 칸 비움", () => {
+    expect(announcementTargetColumns({ scope: "everyone", tiers: [], employmentTypes: [], teamIds: [] })).toEqual({
       target_scope: "everyone",
-      target_roles: [],
       target_tiers: [],
       target_employment_types: [],
       target_team_ids: [],
     });
   });
 
-  it("고른 사람 = 옮김 규칙 그대로 + 옛 역할도 저장(옛 앱 · 되돌리기용)", () => {
-    const target = announcementTargetFromPicker("roles", ["part_time_staff"]);
-    expect(target).toEqual({ scope: "roles", tiers: ["staff"], employmentTypes: ["hourly"], teamIds: [] });
-    expect(announcementTargetColumns(target, ["part_time_staff"])).toEqual({
+  it("고른 사람 = 단계 · 고용 형태 · 팀 그대로, target_roles 키 없음", () => {
+    const cols = announcementTargetColumns({ scope: "roles", tiers: ["staff"], employmentTypes: ["hourly"], teamIds: [] });
+    expect(cols).toEqual({
       target_scope: "roles",
-      target_roles: ["part_time_staff"],
       target_tiers: ["staff"],
       target_employment_types: ["hourly"],
       target_team_ids: [],
     });
+    expect(Object.keys(cols)).not.toContain("target_roles");
   });
 });
-
-/** SQL `announcement_target_*_from_roles` 와 같은 지문 — scripts/dev/0j-j4-guard-sim.sql 도 이 값을 확인한다. */
-const J4_ROLE_MAPPING_MD5 = "748a75387b063122968cbccf9a02af1a";
 
 describe("공지 대상 판정 — 한 칸 안은 OR, 칸끼리는 AND", () => {
   const everyone = announcementTargetFromRow({ target_scope: "everyone", target_tiers: [], target_employment_types: [], target_team_ids: [] });

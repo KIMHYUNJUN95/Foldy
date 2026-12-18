@@ -34,7 +34,6 @@ function room(roomKey: string, over: Partial<BoardRoom> = {}): BoardRoom {
 function person(userId: string, over: Partial<BoardPerson> = {}): BoardPerson {
   return {
     applied: true,
-    isDeveloper: false,
     notApplied: false,
     cancelRequestNote: null,
     cancelRequested: false,
@@ -47,7 +46,7 @@ function person(userId: string, over: Partial<BoardPerson> = {}): BoardPerson {
     name: userId,
     phone: "",
     priority: false,
-    role: "part_time_staff",
+    member: { tier: "staff", teamKind: "field", employmentType: "hourly", isDeveloper: false },
     rooms: [],
     source: "self",
     startException: false,

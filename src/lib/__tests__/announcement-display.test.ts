@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   announcementRecipientCount,
-  announcementTargetFromPicker,
+  type AnnouncementTarget,
 } from "@/lib/announcement-target";
 import {
   annDate,
@@ -141,7 +141,13 @@ describe("announcementRecipientCount — 받는 사람 수(쓴 사람 뺌, 패�
     { userId: "p2", tier: "staff", employmentType: "hourly", teamId: "t2" },
     { userId: "s1", tier: "staff", employmentType: "salaried", teamId: "t2" },
   ] as const;
-  const everyone = announcementTargetFromPicker("everyone", []);
+  const everyone: AnnouncementTarget = { scope: "everyone", tiers: [], employmentTypes: [], teamIds: [] };
+  const pick = (tiers: AnnouncementTarget["tiers"], employmentTypes: AnnouncementTarget["employmentTypes"] = []): AnnouncementTarget => ({
+    scope: "roles",
+    tiers,
+    employmentTypes,
+    teamIds: [],
+  });
   it("전체 공지 — 쓴 사람이 이 조직 활성 구성원이면 1 뺀다", () => {
     expect(announcementRecipientCount(everyone, members, "m1")).toBe(5);
   });
@@ -149,17 +155,17 @@ describe("announcementRecipientCount — 받는 사람 수(쓴 사람 뺌, 패�
     expect(announcementRecipientCount(everyone, members, null)).toBe(6);
     expect(announcementRecipientCount(everyone, members, "not-a-member")).toBe(6);
   });
-  it("고른 사람 공지 — 쓴 사람이 대상에 있으면 1 뺀다(매니저 + 아르바이트 = 매니저 · 스태프 단계, 고용 형태 제한 없음)", () => {
-    expect(announcementRecipientCount(announcementTargetFromPicker("roles", ["field_manager", "part_time_staff"]), members, "m1")).toBe(4);
+  it("고른 사람 공지 — 쓴 사람이 대상에 있으면 1 뺀다(매니저 · 스태프 단계, 고용 형태 제한 없음)", () => {
+    expect(announcementRecipientCount(pick(["manager", "staff"]), members, "m1")).toBe(4);
   });
-  it("고른 사람 공지 — 쓴 사람이 대상 밖이면 그대로 · 아르바이트 = 스태프 단계이면서 시급", () => {
-    expect(announcementRecipientCount(announcementTargetFromPicker("roles", ["part_time_staff"]), members, "m1")).toBe(2);
+  it("고른 사람 공지 — 쓴 사람이 대상 밖이면 그대로 · 스태프 단계이면서 시급", () => {
+    expect(announcementRecipientCount(pick(["staff"], ["hourly"]), members, "m1")).toBe(2);
   });
   it("팀 칸은 단계 · 고용 형태와 AND", () => {
     const target = { scope: "roles" as const, tiers: ["staff" as const], employmentTypes: [], teamIds: ["t2"] };
     expect(announcementRecipientCount(target, members, null)).toBe(2);
   });
   it("멤버가 없으면 0", () => {
-    expect(announcementRecipientCount(announcementTargetFromPicker("roles", ["staff"]), [], "a")).toBe(0);
+    expect(announcementRecipientCount(pick(["staff"]), [], "a")).toBe(0);
   });
 });

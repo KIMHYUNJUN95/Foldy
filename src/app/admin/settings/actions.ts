@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createInviteCodeAs, deleteInviteCodeAs, setInviteCodeActiveAs } from "@/lib/invite-codes-server";
-import type { Role } from "@/config/roles";
 import { getCurrentAppSession } from "@/lib/session";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -26,7 +25,7 @@ async function inviteActorOrRedirect() {
   const session = await getCurrentAppSession();
   if (!session || session.user.id !== userId) redirect("/admin/users/invites?error=forbidden");
   // 세션 조직도 함께 — 본체가 폼의 organizationId 가 세션 조직인지 다시 본다(PMS 0-F 3단계).
-  return { userId, role: session.user.role as Role, sessionOrganizationId: sessionOrganizationId(session) };
+  return { userId, sessionOrganizationId: sessionOrganizationId(session) };
 }
 
 /**

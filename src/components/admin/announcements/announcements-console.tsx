@@ -17,14 +17,14 @@ import { getAnnouncementDictionary, type AnnouncementWhiteCopy } from "@/lib/ann
 import { haptic } from "@/lib/haptics";
 import { dictionaries, type Locale } from "@/lib/i18n";
 import type { TargetLabelCopy } from "@/lib/announcement-target-label";
-import type { OrganizationRole } from "@/config/roles";
+import { memberTierTeamLabel, type MemberDescriptor, type MemberLabelCopy } from "@/lib/member-descriptor";
 import type { AdminAnnouncementVM, AdminAnnouncementsData } from "@/lib/admin-announcements";
 import {
   deleteAnnouncementConsole,
   getAnnouncementReadStatusConsole,
   setAnnouncementStatusConsole,
 } from "@/app/admin/announcements/actions";
-import { type AnnCopy, type RoleLabel, initial } from "./announcements-console-shared";
+import { type AnnCopy, initial } from "./announcements-console-shared";
 import { annDate, annDateTime, announcementPanelHref, readAnnouncementPanelId } from "@/lib/announcement-display";
 import { AnnouncementComposer } from "./announcement-composer";
 import "./announcements-white.css";
@@ -64,7 +64,7 @@ export function AnnouncementsConsole({
   const dictionary = getAnnouncementDictionary(locale);
   const t = dictionary.console;
   const w = dictionary.white;
-  const roleLabel: RoleLabel = (role: OrganizationRole) => dictionary.targetRoles[role];
+  const memberCopy: MemberLabelCopy = dictionaries[locale].admin.users.console;
   // 작성 창 대상 칸 글자 — 공지 사전 + 기본 팀 이름(목록 · 패널 대상 글자는 서버가 만들어 온다).
   const labelCopy: TargetLabelCopy = useMemo(() => {
     const users = dictionaries[locale].admin.users.console;
@@ -305,7 +305,7 @@ export function AnnouncementsConsole({
           item={selected}
           w={w}
           t={t}
-          roleLabel={roleLabel}
+          memberCopy={memberCopy}
           showOrg={multiOrg}
           onClose={closePanel}
           onEdit={() => setComposer(selected.id)}
@@ -318,13 +318,13 @@ export function AnnouncementsConsole({
   );
 }
 
-type Reader = { id: string; name: string; role: string; readAt: string | null };
+type Reader = { id: string; name: string; member: MemberDescriptor; readAt: string | null };
 
 function NoticePanel({
   item,
   w,
   t,
-  roleLabel,
+  memberCopy,
   showOrg,
   onClose,
   onEdit,
@@ -334,7 +334,7 @@ function NoticePanel({
   item: AdminAnnouncementVM;
   w: AnnouncementWhiteCopy;
   t: AnnCopy;
-  roleLabel: RoleLabel;
+  memberCopy: MemberLabelCopy;
   showOrg: boolean;
   onClose: () => void;
   onEdit: () => void;
@@ -386,7 +386,6 @@ function NoticePanel({
   const stamp = (iso: string | null) => annDateTime(iso) || "—";
   const statusText = item.status === "published" ? w.stPublished : item.status === "draft" ? w.stDraft : w.stArchived;
   const pop = popupText(item, w);
-  const roleName = (role: string) => roleLabel(role as OrganizationRole) ?? role;
 
   function run(kind: ConfirmKind) {
     startTransition(async () => {
@@ -496,7 +495,7 @@ function NoticePanel({
                           {initial(person.name)}
                         </span>
                         <span className="anw-people__n">{person.name}</span>
-                        <span className="anw-people__r">{listTab === "read" && person.readAt ? stamp(person.readAt) : roleName(person.role)}</span>
+                        <span className="anw-people__r">{listTab === "read" && person.readAt ? stamp(person.readAt) : memberTierTeamLabel(person.member, memberCopy)}</span>
                       </li>
                     ))}
                   </ul>

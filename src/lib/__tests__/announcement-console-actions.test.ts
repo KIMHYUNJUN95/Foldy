@@ -102,7 +102,6 @@ function existingRow(extra: Record<string, unknown> = {}) {
     content: "옛 본문",
     created_by_user_id: USER,
     target_scope: "everyone",
-    target_roles: [],
     status: "archived",
     is_important: false,
     is_pinned: false,
@@ -377,12 +376,13 @@ describe("J5 ⑤ saveAnnouncementConsole — 팀 대상", () => {
     expect(calls.find((c) => c.table === "teams")?.filters["organization_id"]).toBe(ORG);
   });
 
-  it("이 회사 팀이면 저장한다 — 새 저장은 target_roles 를 비운다", async () => {
+  it("이 회사 팀이면 저장한다 — 옛 target_roles 는 보내지 않는다(J6c, DB 기본값 '{}')", async () => {
     teamScenario(null);
     const result = await saveAnnouncementConsole(rolesInput([TEAM_OK]));
     expect(result.ok).toBe(true);
     const insert = calls.find((c) => c.table === "announcements" && c.op === "insert");
-    expect(insert?.payload).toMatchObject({ target_scope: "roles", target_team_ids: [TEAM_OK], target_roles: [] });
+    expect(insert?.payload).toMatchObject({ target_scope: "roles", target_team_ids: [TEAM_OK] });
+    expect(insert?.payload).not.toHaveProperty("target_roles");
   });
 
   it("지워진 팀이라도 이 공지에 이미 있던 팀이면 수정 저장이 통과한다", async () => {

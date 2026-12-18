@@ -12,6 +12,7 @@ import {
   type ActivityReplyExtras,
   type ActivityReservationExtras,
 } from "@/lib/activity-log-detail-model";
+import { ORG_TIERS, type OrgTier } from "@/config/capabilities";
 import { getActivityLog } from "@/lib/activity-log-query";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
 import { getDictionary } from "@/lib/i18n";
@@ -132,19 +133,20 @@ async function readReservation(deps: Deps, organizationId: string, id: string): 
   return (data as ReservationDetailSource | null) ?? null;
 }
 
-async function readActorRole(deps: Deps, organizationId: string, userId: string): Promise<string | null> {
+/** 한 사람의 표시 단계 — 「developer」(활성 플랫폼 운영자) · 멤버십 단계 · 없음(null). 0-J J6c: 옛 역할 칸은 읽지 않는다. */
+async function readActorTier(deps: Deps, organizationId: string, userId: string): Promise<OrgTier | "developer" | null> {
   const query = (deps.client().from("memberships") as SelectBuilder)
-    .select("role")
+    .select("tier")
     .eq("organization_id", organizationId)
     .eq("user_id", userId);
   const { data, error } = await query.maybeSingle();
   if (error) return null;
-  const role = data ? (data as { role?: unknown }).role : null;
-  // 0-J J-D7 — 활성 플랫폼 운영자는 역할 대신 「개발자」로만 보인다(표시만, **지금 기준** — 기록 당시가 아니라 여는 때의 운영자 여부).
+  const tier = data ? (data as { tier?: unknown }).tier : null;
+  // 0-J J-D7 — 활성 플랫폼 운영자는 단계 대신 「개발자」로만 보인다(표시만, **지금 기준** — 기록 당시가 아니라 여는 때의 운영자 여부).
   // 이 회사 멤버십 줄이 없어도(지원 접근으로 한 일 등) 운영자면 「개발자」. 로그 줄 자체가 이 회사 범위로 읽힌 것이라 범위는 그대로다.
-  // 운영자 여부를 못 읽으면 멤버십 역할 그대로(닫힘), 멤버십도 없으면 역할 줄을 숨긴다(null).
-  if (await isActiveOperator(deps, userId)) return "developer_super_admin";
-  return typeof role === "string" ? role : null;
+  // 운영자 여부를 못 읽으면 멤버십 단계 그대로(닫힘), 멤버십도 없으면 줄을 숨긴다(null).
+  if (await isActiveOperator(deps, userId)) return "developer";
+  return (ORG_TIERS as readonly unknown[]).includes(tier) ? (tier as OrgTier) : null;
 }
 
 async function isActiveOperator(deps: Deps, userId: string): Promise<boolean> {
@@ -266,13 +268,19 @@ export async function loadActivityDetailExtras(session: AppSession, logId: strin
   const wantsReply = isReplyActivityRow(row) && session.capabilities.includes("guest_messages.view");
   const [reservation, role, reply] = await Promise.all([
     reservationId ? readReservation(deps, organizationId, reservationId) : Promise.resolve(null),
-    row.actor_kind === "user" && row.actor_user_id ? readActorRole(deps, organizationId, row.actor_user_id) : Promise.resolve(null),
+    row.actor_kind === "user" && row.actor_user_id ? readActorTier(deps, organizationId, row.actor_user_id) : Promise.resolve(null),
     wantsReply ? readReply(deps, organizationId, row.target_id, row.metadata ?? {}) : Promise.resolve(null),
   ]);
   if (reservation === "error" || reply === "error") return { ok: false, reason: "error" };
-  const roles = getDictionary(session.user.preferredLanguage).roles as Record<string, string>;
+  const tierCopy = getDictionary(session.user.preferredLanguage).admin.users.console;
+  const tierLabel: Record<OrgTier | "developer", string> = {
+    admin: tierCopy.wTierAdmin,
+    manager: tierCopy.wTierManager,
+    staff: tierCopy.wTierStaff,
+    developer: tierCopy.wTierDeveloper,
+  };
   const extras: ActivityDetailExtras = {
-    actorRole: role ? (roles[role] ?? null) : null,
+    actorRole: role ? tierLabel[role] : null,
     reservation: !isReservation
       ? null
       : reservation

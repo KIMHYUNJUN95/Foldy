@@ -1,7 +1,7 @@
 "use server";
 
 // 연차 — 관리자 승인 액션(2단계 Phase 2). annual-leave-approvals-server.ts 를 얇게 감싼다.
-// 승인 권한(플랫폼 관리자 / leave_approver_role 이 null 이 아닌 조직 멤버십)은 그 lib 함수 안에서
+// 승인 권한(권한 키 `leave.approve`)은 그 lib 함수 안에서
 // 검사한다. 마이그레이션 202607060002 와
 // docs/product/26-annual-leave-workflow.md 참고.
 
@@ -38,6 +38,7 @@ import {
 } from "@/lib/annual-leave-admin-server";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
 import { filterLeaveLedger, type LeaveLedgerFilter } from "@/lib/annual-leave";
+import { memberTierTeamHeader, memberTierTeamLabel } from "@/lib/member-descriptor";
 
 const LEAVE_PATH = "/admin/attendance/leave";
 
@@ -228,14 +229,6 @@ function leaveStatusLabel(status: LeaveStatus, lc: Lc): string {
   return lc.statusCancelled;
 }
 
-/** 내보내기 역할 칸 — 화면과 같은 글자(활성 플랫폼 운영자면 「개발자」, 0-J J-D7 · 표시만). */
-function roleLabelOf(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
-  if (isDeveloper) return dictionary.roles.developer_super_admin;
-  const roles = dictionary.roles as Record<string, string>;
-  if (!role) return "";
-  if (!Object.hasOwn(roles, role)) return "—"; // 모르는 역할 코드는 내보내기에도 찍지 않는다(2026-11-29)
-  return roles[role] || "—";
-}
 
 function ledgerSheet(entries: LeaveLedgerEntry[], meta: AdminExportMeta): AdminTableSheet {
   const dictionary = getDictionary(meta.locale);
@@ -245,7 +238,7 @@ function ledgerSheet(entries: LeaveLedgerEntry[], meta: AdminExportMeta): AdminT
     { key: "processedAt", label: lc.ledgerColProcessedAt, width: 17, printWidth: 11 },
     { key: "docNo", label: lc.ledgerColDocNo, width: 15, printWidth: 10 },
     { key: "applicant", label: lc.ledgerColApplicant, width: 14, printWidth: 9 },
-    { key: "role", label: lc.approversColRole, width: 13, printWidth: 8 },
+    { key: "role", label: memberTierTeamHeader(dictionary.admin.users.console), width: 13, printWidth: 8 },
     { key: "type", label: lc.ledgerColType, width: 11, printWidth: 7 },
     { key: "start", label: lc.formStart, width: 12, printWidth: 8 },
     { key: "end", label: lc.formEnd, width: 12, printWidth: 8 },
@@ -268,7 +261,7 @@ function ledgerSheet(entries: LeaveLedgerEntry[], meta: AdminExportMeta): AdminT
       processedAt: e.processedAt,
       docNo: e.documentNumber ?? "",
       applicant: e.applicantName,
-      role: roleLabelOf(e.applicantRole, dictionary, e.applicantIsDeveloper),
+      role: memberTierTeamLabel(e.applicant, dictionary.admin.users.console),
       type: leaveTypeLabel(e.leaveType, lc),
       start: e.startDate,
       end: e.endDate,
@@ -363,7 +356,7 @@ async function balanceSheet(
 
   const columns: AdminTableColumn[] = [
     { key: "staff", label: lc.balanceColStaff, width: 16, printWidth: 14 },
-    { key: "role", label: lc.approversColRole, width: 14, printWidth: 12 },
+    { key: "role", label: memberTierTeamHeader(dictionary.admin.users.console), width: 14, printWidth: 12 },
     { key: "hire", label: lc.balanceColHire, width: 13, printWidth: 11 },
     { key: "paid", label: lc.balanceColPaidRemaining, width: 14, printWidth: 12, bold: true },
     { key: "special", label: lc.balanceColSpecialRemaining, width: 14, printWidth: 12 },
@@ -382,7 +375,7 @@ async function balanceSheet(
     columns,
     rows: rows.map((e) => ({
       staff: e.name,
-      role: roleLabelOf(e.role, dictionary, e.isDeveloper),
+      role: memberTierTeamLabel(e.member, dictionary.admin.users.console),
       hire: e.hireDate ?? "",
       paid: e.ineligible ? lc.balanceIneligiblePill : `${e.grant - e.usedBase} / ${e.grant}`,
       special: e.bonus ? `${e.bonus - e.usedBonus} / ${e.bonus}` : "",

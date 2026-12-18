@@ -37,7 +37,8 @@ import {
   needsReviewRow,
 } from "@/lib/attendance";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
+import { EMPTY_MEMBER_DESCRIPTOR, type MemberDescriptor } from "@/lib/member-descriptor";
+import { loadMemberDescriptors } from "@/lib/member-descriptor-server";
 import { signTransportReceiptPaths } from "@/lib/transport-receipt-storage";
 import {
   breakSecondsBySession,
@@ -373,9 +374,8 @@ export type AdminCorrectionRow = {
   diffs: { field: AdminCorrectionField; beforeLabel: string; afterLabel: string }[];
   requesterUserId: string;
   requesterName: string;
-  requesterRole: string | null;
-  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만). */
-  requesterIsDeveloper: boolean;
+  /** 「단계 · 고용 형태」 표시(17g §7-1). */
+  requester: MemberDescriptor;
   sessionId: string | null;
   operatingDate: string | null;
   dateLabel: string | null;
@@ -444,16 +444,12 @@ export async function getAdminAttendanceCorrections(
     new Set(requests.map((r) => r.session_id).filter(Boolean) as string[]),
   );
 
-  const [profilesRes, membershipsRes, sessionsRes] = await Promise.all([
+  const [profilesRes, requesterById, sessionsRes] = await Promise.all([
     service
       .from("profiles")
       .select("id, name")
       .in("id", Array.from(new Set([...requesterIds, ...reviewerIds]))),
-    service
-      .from("memberships")
-      .select("user_id, role")
-      .eq("organization_id", session.organization.id)
-      .in("user_id", requesterIds),
+    loadMemberDescriptors(service, session.organization.id, requesterIds, { employmentOn: todayTokyo() }),
     sessionIds.length > 0
       ? service
           .from("attendance_sessions")
@@ -467,12 +463,6 @@ export async function getAdminAttendanceCorrections(
   for (const row of (profilesRes.data ?? []) as { id: string; name: string }[]) {
     nameById.set(row.id, row.name);
   }
-  const roleById = new Map<string, string>();
-  for (const row of (membershipsRes.data ?? []) as { user_id: string; role: string }[]) {
-    roleById.set(row.user_id, row.role);
-  }
-  // 0-J J-D7 「개발자」 표시 — 목록 전체를 한 번에 읽는다(못 읽으면 빈 모음 = 역할 글자).
-  const operatorIds = await readActiveOperatorIds(service, requesterIds);
   const sessionById = new Map<string, AttendanceSessionRow>();
   for (const row of (sessionsRes.data ?? []) as AttendanceSessionRow[]) {
     sessionById.set(row.id, row);
@@ -572,8 +562,7 @@ export async function getAdminAttendanceCorrections(
         diffs,
         requesterUserId: r.requested_by_user_id,
         requesterName: nameById.get(r.requested_by_user_id) ?? "—",
-        requesterRole: roleById.get(r.requested_by_user_id) ?? null,
-        requesterIsDeveloper: operatorIds.has(r.requested_by_user_id),
+        requester: requesterById.get(r.requested_by_user_id) ?? EMPTY_MEMBER_DESCRIPTOR,
         sessionId: r.session_id,
         operatingDate,
         dateLabel,
@@ -609,9 +598,8 @@ export type AdminPayrollEmployment = "hourly" | "salaried" | "mixed" | "none";
 export type AdminPayrollRow = {
   userId: string;
   userName: string;
-  role: string | null;
-  /** 0-J J-D7 — 표시만(급여 계산 · 고용 형태 판정엔 쓰지 않는다). */
-  isDeveloper: boolean;
+  /** 「단계 · 고용 형태(오늘)」 표시만 — 급여 계산 · 고용 형태 판정엔 쓰지 않는다. */
+  member: MemberDescriptor;
   employment: AdminPayrollEmployment;
   /**
    * 이 달 근무 기록이 있는데 고용형태 이력이 없다 — 급여가 0 으로 계산된다. 전에는 「—」로만 보여 조용히 빠졌다
@@ -1112,7 +1100,7 @@ export async function getAdminAttendancePayroll(
 
   const firstDay = `${ym}-01`;
   const [membersRes, base, transportRes] = await Promise.all([
-    service.from("memberships").select("user_id, role, status").eq("organization_id", organizationId),
+    service.from("memberships").select("user_id, status").eq("organization_id", organizationId),
     loadPayrollMonthBase(service, organizationId, ym),
     // 구성원별 그 달 승인된 교통비 정산 합계 — 급여 내보내기와 같은 출처/필터
     // (승인 상태, target_month = 'YYYY-MM-01', total_amount_cached)를 써서 패널
@@ -1126,13 +1114,10 @@ export async function getAdminAttendancePayroll(
   ]);
   const membershipRows = (membersRes.data ?? []) as {
     user_id: string;
-    role: string;
     status: string;
   }[];
-  const roleByUser = new Map<string, string>();
   const candidateUserIds = new Set<string>();
   for (const m of membershipRows) {
-    if (!roleByUser.has(m.user_id)) roleByUser.set(m.user_id, m.role);
     if (m.status === "active") candidateUserIds.add(m.user_id);
   }
   const sessionUserIds = new Set<string>();
@@ -1144,10 +1129,11 @@ export async function getAdminAttendancePayroll(
   const userIds = Array.from(candidateUserIds);
   if (userIds.length === 0) return { ...empty, isPrivileged: true };
 
-  const [links, profilesRes, operatorIds] = await Promise.all([
+  const [links, profilesRes, memberById] = await Promise.all([
     loadPayrollMonthLinks(service, organizationId, base.sessions),
     service.from("profiles").select("id, name").in("id", userIds),
-    readActiveOperatorIds(service, userIds),
+    // 고용 형태는 그 달 기준 칩(`employment`)이 따로 있다 — 여기선 단계 · 개발자 표시만.
+    loadMemberDescriptors(service, organizationId, userIds),
   ]);
   const nameById = new Map<string, string>();
   for (const row of (profilesRes.data ?? []) as { id: string; name: string }[]) {
@@ -1170,8 +1156,7 @@ export async function getAdminAttendancePayroll(
     return {
       userId,
       userName: nameById.get(userId) ?? "—",
-      role: roleByUser.get(userId) ?? null,
-      isDeveloper: operatorIds.has(userId),
+      member: memberById.get(userId) ?? EMPTY_MEMBER_DESCRIPTOR,
       employment,
       employmentMissing: employment === "none" && sessionUserIds.has(userId),
       totalPaidMinutes: effectivePaidMinutes,
@@ -1459,9 +1444,9 @@ export async function getAdminAttendanceTransport(
   // 보고서가 없는 활성 구성원과, 이 달에 보고서가 있는 비활성 구성원을 포함한다.
   const membersRes = await service
     .from("memberships")
-    .select("user_id, role, status")
+    .select("user_id, status")
     .eq("organization_id", session.organization.id);
-  let membershipRows: { user_id: string; role: string; status: string }[];
+  let membershipRows: { user_id: string; status: string }[];
   try {
     membershipRows = requireRead("memberships", membersRes, []) as typeof membershipRows;
   } catch (error) {
@@ -1488,10 +1473,7 @@ export async function getAdminAttendanceTransport(
   }
   for (const s of summaries) candidateUserIds.add(s.userId);
   for (const userId of reportIdByUser.keys()) candidateUserIds.add(userId);
-  const members = Array.from(candidateUserIds).map((userId) => {
-    const membership = membershipRows.find((m) => m.user_id === userId);
-    return { user_id: userId, role: membership?.role ?? null };
-  });
+  const members = Array.from(candidateUserIds).map((userId) => ({ user_id: userId }));
   const profilesRes =
     members.length > 0
       ? await service
@@ -1641,7 +1623,7 @@ export async function getAdminTransportReceiptsForUser(
 /**
  * 6단계 — `/admin/attendance/staff/[userId]` 용 사용자별 월 상세.
  *
- * 사용자 헤더(아바타 + 이름 + 역할 + KPI 수치), 일별 세션 원장,
+ * 사용자 헤더(아바타 + 이름 + 단계 · 고용 형태 + KPI 수치), 일별 세션 원장,
  * 급여 요약, 교통비 요약 — 모두 기존 헬퍼에 연결됐다
  * (`getMonthlyPayView`, 근무지 join 을 포함한 attendance_sessions 읽기, 교통비
  * 보고서+항목). 호출자가 권한이 없거나 데이터가 없으면 솔직한 빈 값을 돌려준다.
@@ -1677,9 +1659,8 @@ export type AdminStaffDetailData = {
   user: {
     id: string;
     name: string;
-    role: string | null;
-    /** 0-J J-D7 — 표시만. */
-    isDeveloper: boolean;
+    /** 「단계 · 고용 형태(오늘)」 표시만. */
+    member: MemberDescriptor;
   };
   pay: {
     employment: AdminPayrollEmployment;
@@ -1778,7 +1759,7 @@ export async function getAdminStaffDetail(
     monthLabel,
     prevYm,
     nextYm,
-    user: { id: userId, name: "—", role: null, isDeveloper: false },
+    user: { id: userId, name: "—", member: EMPTY_MEMBER_DESCRIPTOR },
     pay: {
       employment: "none",
       recognizedLabel: "0:00",
@@ -1805,17 +1786,17 @@ export async function getAdminStaffDetail(
   const targetMonthDate = `${ym}-01`;
 
   // 권한 · 멤버 · 이름 · 그 달 급여 입력 · 교통비 신청서를 한 번에 시작한다. 결과는 권한 확인 뒤에만 쓴다.
-  const [caps, memberRes, profileRes, base, operatorIds, trReportRead] = await Promise.all([
+  const [caps, memberRes, profileRes, base, memberById, trReportRead] = await Promise.all([
     attendanceCapabilities(service, organizationId, session.user.id),
     service
       .from("memberships")
-      .select("role")
+      .select("user_id")
       .eq("organization_id", organizationId)
       .eq("user_id", userId)
       .maybeSingle(),
     service.from("profiles").select("name").eq("id", userId).maybeSingle(),
     loadPayrollMonthBase(service, organizationId, ym, userId),
-    readActiveOperatorIds(service, [userId]),
+    loadMemberDescriptors(service, organizationId, [userId], { employmentOn: todayTokyo() }),
     // 읽기 오류는 「없음」과 따로 표시한다(2026-11-25) — 예전엔 .catch(() => null) 로 「신청서 없음」이 됐다.
     getTransportReport(service, organizationId, userId, targetMonthDate).then(
       (report) => ({ report, failed: false as const }),
@@ -1831,7 +1812,7 @@ export async function getAdminStaffDetail(
   const canSeePay = caps.includes("payroll.view");
   const canSeeTransport = caps.includes("transport.manage");
   if (!caps.includes("attendance.manage") && !canSeePay) return baseEmpty;
-  const member = (memberRes.data as { role: string } | null) ?? null;
+  const member = (memberRes.data as { user_id: string } | null) ?? null;
   if (!member) return { ...baseEmpty, isPrivileged: true };
   const userName = (profileRes.data as { name: string } | null)?.name ?? "—";
 
@@ -1957,7 +1938,7 @@ export async function getAdminStaffDetail(
     monthLabel,
     prevYm,
     nextYm,
-    user: { id: userId, name: userName, role: member.role, isDeveloper: operatorIds.has(userId) },
+    user: { id: userId, name: userName, member: memberById.get(userId) ?? EMPTY_MEMBER_DESCRIPTOR },
     pay: canSeePay
       ? {
           employment: payrollEmploymentOf(payView),
@@ -2021,9 +2002,8 @@ export type EmploymentHistoryEntry = {
 export type AdminWageRow = {
   userId: string;
   userName: string;
-  role: string | null;
-  /** 0-J J-D7 — 표시만(시급 · 고용 형태 판정엔 쓰지 않는다). */
-  isDeveloper: boolean;
+  /** 단계 · 개발자 표시만(고용 형태는 `employment`). 시급 · 고용 형태 판정엔 쓰지 않는다. */
+  member: MemberDescriptor;
   employment: WageEmployment;
   currentRate: number | null;
   currentFrom: string | null;
@@ -2082,16 +2062,16 @@ export async function getAdminAttendanceWages(
 
   const membersRes = await service
     .from("memberships")
-    .select("user_id, role")
+    .select("user_id")
     .eq("organization_id", session.organization.id)
     .eq("status", "active");
-  const members = (membersRes.data ?? []) as { user_id: string; role: string }[];
+  const members = (membersRes.data ?? []) as { user_id: string }[];
   if (members.length === 0) {
     return { isPrivileged: true, defaultEffectiveFrom, minEffectiveFrom, gapFillMinFrom: gapMin, rows: [] };
   }
 
   const userIds = members.map((m) => m.user_id);
-  const [profilesRes, ratesRes, empRes, operatorIds] = await Promise.all([
+  const [profilesRes, ratesRes, empRes, memberById] = await Promise.all([
     service.from("profiles").select("id, name").in("id", userIds),
     service
       .from("hourly_rate_history")
@@ -2105,7 +2085,7 @@ export async function getAdminAttendanceWages(
       .eq("organization_id", session.organization.id)
       .in("user_id", userIds)
       .order("effective_from", { ascending: false }),
-    readActiveOperatorIds(service, userIds),
+    loadMemberDescriptors(service, session.organization.id, userIds),
   ]);
 
   // 변경 사유는 `audit_logs.metadata.note` 에 이력 행 id(`target_id`) 별로 저장돼 있다.
@@ -2216,8 +2196,7 @@ export async function getAdminAttendanceWages(
     return {
       userId: m.user_id,
       userName: nameById.get(m.user_id) ?? "—",
-      role: m.role,
-      isDeveloper: operatorIds.has(m.user_id),
+      member: memberById.get(m.user_id) ?? EMPTY_MEMBER_DESCRIPTOR,
       employment,
       currentRate: current?.hourly_rate ?? null,
       currentFrom: current?.effective_from ?? null,

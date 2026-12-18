@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { tiersWithCapability } from "@/config/capabilities";
+import { ORG_TIERS, tiersWithCapability, type OrgTier } from "@/config/capabilities";
 import {
   addDays,
   monthDays,
@@ -38,7 +38,8 @@ import { DEFAULT_FLAG_THRESHOLD, normalizeAssignRules, TRAINEE_FIRST_CHECK, type
 import { leftAfterSuggest, shortRoomKeys, suggestAssignments, type SuggestPerson, type SuggestRoom, type Suggestion } from "@/lib/cleaning-assign/suggest";
 import { buildSessionRoomLabel } from "@/lib/room-label-normalization";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
-import { isHourlyOnAllDates } from "@/lib/employment-type";
+import { isHourlyOnAllDates, resolveEmploymentType } from "@/lib/employment-type";
+import type { MemberDescriptor } from "@/lib/member-descriptor";
 import { loadEmploymentHistoryByUser } from "@/lib/employment-type-server";
 import type { Database } from "@/types/database";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
@@ -57,7 +58,7 @@ type Client = SupabaseClient<Database>;
 export type FieldMember = {
   userId: string;
   name: string;
-  role: string;
+  tier: OrgTier | null;
   phone: string;
   /** 소속 팀 종류가 현장(`teams.kind = field`)인가 — 근무 유형(17f §3-5). 「미신청」 목록 기준(0-J J3c, R-J14). */
   fieldTeam: boolean;
@@ -69,7 +70,7 @@ export type FieldMember = {
 
 /**
  * 청소 「미신청」 판정 — **이 한 곳만**(0-J J3c, R-J14 승인 2026-12-10). 신청하지 않은 사람 중 **소속 팀 종류가 현장**(`teams.kind = field`,
- * 근무 유형 17f §3-5)인 사람만. 예전엔 역할(아르바이트 · 스태프 · 현장 관리자)로 골랐다. **팀이 없는 멤버는 넣지 않는다.**
+ * 근무 유형 17f §3-5)인 사람만. **팀이 없는 멤버는 넣지 않는다.**
  * 근무 형태(정직원 · 아르바이트, J3d)는 보지 않는다 — 「청소를 하러 나가는 사람인가」는 팀 종류가 정한다.
  */
 export function isNotApplied(person: { applied: boolean; fieldTeam: boolean }): boolean {
@@ -80,7 +81,7 @@ export function isNotApplied(person: { applied: boolean; fieldTeam: boolean }): 
 export async function loadFieldMembers(supabase: Client, organizationId: string): Promise<FieldMember[]> {
   const memberships = await supabase
     .from("memberships")
-    .select("user_id, role, team_id, home_site_id")
+    .select("user_id, tier, team_id, home_site_id")
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .in("tier", tiersWithCapability("cleaning.work"));
@@ -101,7 +102,7 @@ export async function loadFieldMembers(supabase: Client, organizationId: string)
   return rows
     .map((row) => ({
       userId: row.user_id,
-      role: row.role as string,
+      tier: (ORG_TIERS as readonly string[]).includes(row.tier) ? (row.tier as OrgTier) : null,
       name: byId.get(row.user_id)?.name ?? "—",
       phone: byId.get(row.user_id)?.phone_number ?? "",
       fieldTeam: Boolean(row.team_id && kindByTeam.get(row.team_id) === "field"),
@@ -163,9 +164,9 @@ export function profileOf(profiles: Map<string, StaffProfile>, userId: string): 
   return profiles.get(userId) ?? EMPTY_PROFILE;
 }
 
-/** 견습 담당 — 현장 매니저이거나 「견습 담당」 표시. */
-export function isTrainer(member: { role: string }, profile: StaffProfile): boolean {
-  return profile.trainer || member.role === "field_manager";
+/** 견습 담당 — 배정 담당이 켠 「견습 담당」 표시만 본다(17g 결정 2). */
+export function isTrainer(profile: StaffProfile): boolean {
+  return profile.trainer;
 }
 
 // ── 설정 ─────────────────────────────────────────────────────────────────────────────────────────
@@ -396,12 +397,11 @@ export type BoardRoom = AssignRoom & {
 export type BoardPerson = {
   userId: string;
   name: string;
-  role: string;
-  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만 · 판정은 role 그대로). */
-  isDeveloper: boolean;
+  /** 표시용 — 고용 형태(그날) · 개발자 표시(J-D7). 화면에서만 읽는다(제안 다시 계산은 비어 있음). */
+  member: MemberDescriptor;
   /**
    * 「미신청」 목록에 넣나 — **서버가 여기(`isNotApplied`) 한 곳에서만** 정한다(0-J J3c, R-J14). 화면(`assign-day-board.tsx`)은 이 값만 보고
-   * 역할 · 팀을 다시 보지 않는다.
+   * 팀을 다시 보지 않는다.
    */
   notApplied: boolean;
   phone: string;
@@ -454,11 +454,11 @@ export async function loadDayBoard(supabase: Client, organizationId: string, dat
 
 /**
  * 제안 대상 사람 — 하루 · 월이 같은 값(출근 시각 · 견습 등). 대상은 `suggestCandidates` 로 먼저 거른 **현장 멤버만**(문서 45 A11) —
- * 예전엔 멤버가 아니면 알바 역할로 대신해, 비활성 · 조직에서 빠진 사람의 신청 줄에도 제안이 들어갔다(2026-11-09 점검).
+ * 멤버가 아니면(비활성 · 조직에서 빠진 사람) 신청 줄에 제안을 넣지 않는다(2026-11-09 점검).
  */
 function suggestPersonOf(
   app: ApplicationRow,
-  member: { role: string; teamKind: TeamKind | null; homeSiteId: string | null },
+  member: { teamKind: TeamKind | null; homeSiteId: string | null },
   profile: StaffProfile,
   monthWorkDays: number,
   conditions: WorkConditions,
@@ -468,7 +468,7 @@ function suggestPersonOf(
     priority: profile.priority,
     startMinutes: app.startMinutes ?? resolveFirstStartMinutes({ conditions, homeSiteId: member.homeSiteId, personMinutes: profile.defaultStartMinutes, teamKind: member.teamKind }),
     trainee: profile.trainee,
-    trainer: isTrainer(member, profile),
+    trainer: isTrainer(profile),
     userId: app.userId,
   };
 }
@@ -526,19 +526,19 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
     loadWorkConditions(supabase, organizationId),
   ]);
   const memberById = new Map(members.map((m) => [m.userId, m]));
-  // 신청자 · 배정자 중 현장 목록 밖(역할이 바뀐 사람 등)도 이름은 보여야 한다.
+  // 신청자 · 배정자 중 현장 목록 밖(단계 · 팀이 바뀐 사람 등)도 이름은 보여야 한다.
   const extraIds = [...new Set([...assignments.map((a) => a.userId), ...applications.map((a) => a.userId), ...assignments.map((a) => a.createdBy).filter((id): id is string => Boolean(id))])].filter((id) => !memberById.has(id));
   const names = new Map(members.map((m) => [m.userId, m.name]));
   // 목록 밖 사람의 팀 종류 · 소속 지점 — 처음 출근 시각만 같은 규칙으로(「미신청」 판정에는 넣지 않는다, R-J14).
   let extraContexts = new Map<string, { teamKind: TeamKind | null; homeSiteId: string | null }>();
-  // 「개발자」 표시(0-J J-D7) — 목록 밖 사람 읽기와 같은 왕복에서 한 번만. 화면용일 때만 · 못 읽으면 빈 모음(역할 글자 그대로).
-  const [extraRead, operatorIds] = await Promise.all([
+  // 「개발자」 표시(0-J J-D7) · 그날 고용 형태 — 목록 밖 사람 읽기와 같은 왕복에서 한 번만. 화면용일 때만.
+  const labelIds = [...new Set([...members.map((m) => m.userId), ...applications.map((a) => a.userId)])];
+  const [extraRead, operatorIds, employmentHistory] = await Promise.all([
     extraIds.length > 0
       ? Promise.all([supabase.from("profiles").select("id, name").in("id", extraIds), loadMemberWorkContexts(supabase, organizationId, extraIds)])
       : Promise.resolve(null),
-    opts.developerLabel
-      ? readActiveOperatorIds(supabase, [...new Set([...members.map((m) => m.userId), ...applications.map((a) => a.userId)])])
-      : Promise.resolve(new Set<string>()),
+    opts.developerLabel ? readActiveOperatorIds(supabase, labelIds) : Promise.resolve(new Set<string>()),
+    opts.developerLabel ? loadEmploymentHistoryByUser(supabase, organizationId, labelIds) : Promise.resolve(null),
   ]);
   if (extraRead) {
     const [extra, contexts] = extraRead;
@@ -608,7 +608,7 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
 
   const people: BoardPerson[] = allIds.map((userId) => {
     // 현장 인원 목록 밖(신청만 남은 사람 등)은 「미신청」에서 뺀다(R-J14). 처음 출근 시각은 그 사람 실제 팀 종류 · 소속 지점으로 같은 순서(J3e).
-    const member: FieldMember = memberById.get(userId) ?? { name: nameOf(userId) ?? "—", phone: "", role: "part_time_staff", userId, fieldTeam: false, ...(extraContexts.get(userId) ?? NO_MEMBER_CONTEXT) };
+    const member: FieldMember = memberById.get(userId) ?? { name: nameOf(userId) ?? "—", phone: "", tier: null, userId, fieldTeam: false, ...(extraContexts.get(userId) ?? NO_MEMBER_CONTEXT) };
     const app = appByUser.get(userId) ?? null;
     const profile = profileOf(profiles, userId);
     const counts = traineeByUser(userId);
@@ -631,8 +631,12 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
       name: member.name,
       phone: member.phone,
       priority: profile.priority,
-      role: member.role,
-      isDeveloper: operatorIds.has(userId),
+      member: {
+        employmentType: employmentHistory ? resolveEmploymentType(employmentHistory.get(userId) ?? [], date) : null,
+        isDeveloper: operatorIds.has(userId),
+        teamKind: member.teamKind,
+        tier: member.tier,
+      },
       notApplied: isNotApplied({ applied: Boolean(app), fieldTeam: member.fieldTeam }),
       rooms: mine
         .map((row) => ({ propertyName: row.propertyName, roomKey: row.roomKey, roomLabel: row.roomLabel, withOthers: (byRoom.get(row.roomKey)?.length ?? 1) - 1 }))
@@ -644,7 +648,7 @@ async function buildDay(supabase: Client, organizationId: string, date: string, 
       traineeAsk: profile.trainee && counts.total >= profile.traineeCheckAt,
       traineeByProperty: counts.byProperty,
       traineeCount: counts.total,
-      trainer: isTrainer(member, profile),
+      trainer: isTrainer(profile),
       userId,
     };
   });
@@ -1161,9 +1165,8 @@ export async function loadAssignedNamesByRoom(supabase: Client, organizationId: 
 export type SettingsPerson = {
   userId: string;
   name: string;
-  role: string;
-  /** 0-J J-D7 — 표시만. */
-  isDeveloper: boolean;
+  /** 「단계 · 고용 형태」 표시용(17g §7-1) — 고용 형태는 오늘 기준. */
+  member: MemberDescriptor;
   profile: StaffProfile;
   /** 보이는 처음 출근 시각(분) — `resolveFirstStart` 결과(J3e). */
   defaultStartMinutes: number;
@@ -1226,10 +1229,11 @@ export async function loadSettingsView(
       return { active: row.is_active, id: row.id, name: row.name, properties: property };
     });
   const ids = members.map((m) => m.userId);
-  const [trainee, activity, operatorIds] = await Promise.all([
+  const [trainee, activity, operatorIds, employmentHistory] = await Promise.all([
     loadTraineeCounts(supabase, organizationId, ids, today),
     loadAttendanceActivity(supabase, organizationId, ids, today),
     readActiveOperatorIds(supabase, ids),
+    loadEmploymentHistoryByUser(supabase, organizationId, ids),
   ]);
   const headcount = new Map((roomSettings.data ?? []).map((row) => [row.room_key, row.usual_headcount]));
   return {
@@ -1245,8 +1249,12 @@ export async function loadSettingsView(
         monthDays: activity.get(member.userId)?.monthDays ?? 0,
         name: member.name,
         profile,
-        role: member.role,
-        isDeveloper: operatorIds.has(member.userId),
+        member: {
+          employmentType: resolveEmploymentType(employmentHistory.get(member.userId) ?? [], today),
+          isDeveloper: operatorIds.has(member.userId),
+          teamKind: member.teamKind,
+          tier: member.tier,
+        },
         traineeCount: trainee.get(member.userId)?.total ?? 0,
         userId: member.userId,
       };
@@ -1266,10 +1274,9 @@ export async function loadSettingsView(
 export type CompareRow = {
   userId: string;
   name: string;
-  role: string;
   trainee: boolean;
   fixedTier: number | null;
-  /** 그달 일한 날이 모두 시급인가 — 고용 형태 이력(그날 줄, 없으면 결정 6 기본값). 비교표 「직원」 제외에 쓴다(0-J J3d). */
+  /** 그달 일한 날이 모두 시급인가 — 고용 형태 이력(그날 줄, 없으면 월급). 비교표 「직원」 제외에 쓴다(0-J J3d). */
   hourly: boolean;
   priority: boolean;
   days: number;
@@ -1336,7 +1343,6 @@ export async function loadCompareRows(
   ]);
   return userIds.map((userId, index) => {
     const mine = assignments.filter((row) => row.userId === userId);
-    const role = memberById.get(userId)?.role ?? "part_time_staff";
     const profile = profileOf(profiles, userId);
     const tiers = Object.values(fixedTiers).map((t) => t[userId]).filter((t): t is number => t !== undefined);
     return {
@@ -1344,12 +1350,11 @@ export async function loadCompareRows(
       cleaned: cleanedRoomCount(sessions.data ?? [], userId),
       days: new Set(mine.map((row) => row.workDate)).size,
       fixedTier: tiers.length ? Math.min(...tiers) : null,
-      hourly: isHourlyOnAllDates(history.get(userId) ?? [], role, [...new Set(mine.map((row) => row.workDate))]),
+      hourly: isHourlyOnAllDates(history.get(userId) ?? [], [...new Set(mine.map((row) => row.workDate))]),
       name: names.get(userId) ?? "—",
       paidMinutes: pays[index].totalPaidMinutes,
       pay: pays[index].finalizedGross ?? pays[index].expectedGross,
       priority: profile.priority,
-      role,
       trainee: profile.trainee,
       userId,
     };

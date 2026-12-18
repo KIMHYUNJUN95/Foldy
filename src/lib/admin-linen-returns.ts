@@ -10,7 +10,6 @@ import "server-only";
 // `registered_at` / `registered_by_user_id` 는 현장 증거라서 여기서는 절대 수정할 수 없다.
 // 참고: docs/product/19-linen-defect-workflow.md → "Admin Dashboard — Linen Return Record Management".
 
-import { organizationRoles, type Role } from "@/config/roles";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import { clampLinenRange } from "@/lib/linen-return-rules";
@@ -144,9 +143,6 @@ export function isAdminCapableRole(who: { capabilities: readonly string[] }): bo
   return who.capabilities.includes("linen.manage");
 }
 
-export function isOrganizationRole(role: Role): boolean {
-  return (organizationRoles as readonly string[]).includes(role);
-}
 
 /** Active linen catalog for the whole organization (필터 + 수정 폼 선택지). */
 export async function getOrgLinenItems(session: AppSession): Promise<AdminLinenItemOption[]> {

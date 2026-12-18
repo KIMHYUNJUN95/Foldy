@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { displayRoleOf } from "@/lib/support-mode";
+import { displayTierOf } from "@/lib/support-mode";
+import { displayTierLabel } from "@/lib/member-tier-descriptor";
 import { redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
   }
 
   const dictionary = getDictionary(session.user.preferredLanguage);
+  const myTierLabel = displayTierLabel(displayTierOf(session), dictionary.admin.users.console);
   const [blockedUsers, myReports] = await Promise.all([
     listMyBlockedUsers(session),
     listMyBoardReports(session),
@@ -135,7 +137,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             </p>
             <p className="mt-0.5 truncate text-[11.5px] font-semibold text-muted-foreground">
               {session.organization.name} ·{" "}
-              {dictionary.roles[displayRoleOf(session)] ?? session.user.role}
+              {myTierLabel}
             </p>
           </div>
         </div>
@@ -262,10 +264,10 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
         </div>
         <div className="flex items-center justify-between gap-4">
           <span className="text-sm font-semibold text-muted-foreground">
-            {dictionary.admin.users.role}
+            {dictionary.admin.users.console.colTier}
           </span>
           <span className="text-sm font-semibold">
-            {dictionary.roles[displayRoleOf(session)] ?? session.user.role}
+            {myTierLabel}
           </span>
         </div>
       </div>
@@ -462,7 +464,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
             language: dictionary.common.language,
             languages: dictionary.languages,
             organizationName: dictionary.admin.settings.organizationName,
-            role: dictionary.admin.users.role,
+            role: dictionary.admin.users.console.colTier,
             logout: dictionary.common.logout,
             saved: dictionary.onboarding.profileSaved,
             errorText: errorKey
@@ -521,7 +523,7 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
           myReports={reportRows}
           organization={{
             name: session.organization.name,
-            role: dictionary.roles[displayRoleOf(session)] ?? session.user.role,
+            role: myTierLabel,
           }}
           saved={Boolean(savedKey)}
           openIdentity={firstParam(params?.fill) === "identity" || errorKey === "identity_invalid"}

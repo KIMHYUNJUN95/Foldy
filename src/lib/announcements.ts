@@ -2,7 +2,8 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { AppSession } from "@/lib/session";
 import type { Database } from "@/types/database";
-import type { OrganizationRole } from "@/config/roles";
+import { EMPTY_MEMBER_DESCRIPTOR, type MemberDescriptor } from "@/lib/member-descriptor";
+import { loadMemberDescriptors } from "@/lib/member-descriptor-server";
 import { bestEffortWrite } from "@/lib/db-write-guard";
 import { selectPopupCandidates } from "@/lib/announcement-rules";
 import {
@@ -50,7 +51,6 @@ type AnnouncementRow = Pick<
   | "content"
   | "created_by_user_id"
   | "target_scope"
-  | "target_roles"
   | "target_tiers"
   | "target_employment_types"
   | "target_team_ids"
@@ -108,11 +108,12 @@ export type AnnouncementReadUser = {
   id: string;
   name: string;
   readAt: string | null;
-  role: OrganizationRole;
+  /** 「단계 · 팀」 표시용(17g §7-1). */
+  member: MemberDescriptor;
 };
 
 const announcementSelect =
-  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, target_team_snapshot, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+  "id, organization_id, title, content, created_by_user_id, target_scope, target_tiers, target_employment_types, target_team_ids, target_team_snapshot, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
 
 /** 대상 글자에 쓰는 문구(공지 사전 + 기본 팀 이름) — 목록 · 상세 · 모바일이 같은 묶음. */
 export function announcementTargetLabelCopy(locale: string | null | undefined): TargetLabelCopy {
@@ -414,8 +415,8 @@ export async function getAnnouncementReadSummary(
     announcementTargetFromRow(announcement),
     members,
     announcement.created_by_user_id,
-  ).map((member) => ({ user_id: member.userId, role: member.role }));
-  const userIds = memberships.map((membership) => membership.user_id);
+  );
+  const userIds = memberships.map((membership) => membership.userId);
 
   if (userIds.length === 0) {
     return {
@@ -426,7 +427,7 @@ export async function getAnnouncementReadSummary(
     };
   }
 
-  const [{ data: profileData }, { data: readData }] = await Promise.all([
+  const [{ data: profileData }, { data: readData }, descriptors] = await Promise.all([
     service.from("profiles").select("id, name").in("id", userIds),
     service
       .from("announcement_reads")
@@ -434,14 +435,12 @@ export async function getAnnouncementReadSummary(
       .eq("organization_id", announcement.organization_id)
       .eq("announcement_id", announcement.id)
       .in("user_id", userIds),
+    loadMemberDescriptors(service, announcement.organization_id, userIds),
   ]);
   const profiles = (profileData ?? []) as ProfileRow[];
   const reads = (readData ?? []) as AnnouncementReadRow[];
   const names = new Map(profiles.map((profile) => [profile.id, profile.name]));
   const readUserIds = new Set(reads.map((read) => read.user_id));
-  const membershipByUserId = new Map(
-    memberships.map((membership) => [membership.user_id, membership.role]),
-  );
   const readByUserId = new Map(reads.map((read) => [read.user_id, read.read_at]));
   const readers = userIds
     .filter((userId) => readUserIds.has(userId))
@@ -449,7 +448,7 @@ export async function getAnnouncementReadSummary(
       id: userId,
       name: names.get(userId) ?? "",
       readAt: readByUserId.get(userId) ?? null,
-      role: membershipByUserId.get(userId) ?? "staff",
+      member: descriptors.get(userId) ?? EMPTY_MEMBER_DESCRIPTOR,
     }))
     .filter((user) => user.name);
   const unreadUsers = userIds
@@ -458,7 +457,7 @@ export async function getAnnouncementReadSummary(
       id: userId,
       name: names.get(userId) ?? "",
       readAt: null,
-      role: membershipByUserId.get(userId) ?? "staff",
+      member: descriptors.get(userId) ?? EMPTY_MEMBER_DESCRIPTOR,
     }))
     .filter((user) => user.name);
 

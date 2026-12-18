@@ -9,6 +9,6 @@ export async function requireMobileUserManagement(next: string) {
   const session = await getCurrentAppSession();
   if (!session) redirect(`/auth/login?next=${encodeURIComponent(next)}`);
   // 보여 줄 명단의 조직(세션 조직) 기준(2026-11-11) — 다른 조직에서의 관리 권한으로 이 조직 명단이 열리지 않게.
-  if (!(await actorCanManageUsersInOrg(session.user.id, session.user.role, session.organization.id))) redirect("/mobile");
+  if (!(await actorCanManageUsersInOrg(session.user.id, session.organization.id))) redirect("/mobile");
   return session;
 }

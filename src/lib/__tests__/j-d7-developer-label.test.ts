@@ -77,15 +77,11 @@ describe("J-D7 개발자 표시", () => {
 describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제안함 받는 사람", () => {
   const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
   const SITES = [
-    "src/app/mobile/directory/page.tsx",
     "src/lib/board-queries.ts",
     "src/lib/bug-reports.ts",
-    "src/lib/tasks.ts",
-    // 근태 · 연차 · 급여 · 청소 배정(2026-12-14 사용자 지시 「근태 · 연차 · 급여 · 청소 배정도 개발자로 전부 다」)
-    "src/lib/admin-attendance.ts",
-    "src/lib/attendance-roster.ts",
-    "src/lib/annual-leave-admin-server.ts",
-    "src/lib/annual-leave-approvals-server.ts",
+    // 근태 · 연차 · 급여 · 청소 배정(2026-12-14 사용자 지시 「근태 · 연차 · 급여 · 청소 배정도 개발자로 전부 다」).
+    // 근태 · 연차는 J6c 2단계부터 사람 표시 공용 로더(member-descriptor-server)가 운영자 표를 읽는다 — 아래 DESCRIPTOR_SITES.
+    "src/lib/member-descriptor-server.ts",
     "src/lib/cleaning-assign/data.ts",
     "src/lib/cleaning-assign/person-shift.ts",
   ];
@@ -101,15 +97,35 @@ describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제�
     }
   });
 
-  it("연락처 정렬 · 묶음은 멤버십 역할 그대로", () => {
+  const DESCRIPTOR_SITES = [
+    // 연락처 · 할 일 공유(J6c 2단계 — 단계 · 팀 · 고용 형태 표시)
+    "src/app/mobile/directory/page.tsx",
+    "src/lib/tasks.ts",
+    "src/lib/admin-attendance.ts",
+    "src/lib/attendance-roster.ts",
+    "src/lib/annual-leave-admin-server.ts",
+    "src/lib/annual-leave-approvals-server.ts",
+  ];
+
+  it.each(DESCRIPTOR_SITES)("%s — 사람 표시(개발자 포함)는 loadMemberDescriptors 하나로, 운영자 표로 거르지 않는다", (path) => {
+    const src = read(path);
+    expect(src).toContain("loadMemberDescriptors(");
+    expect(src).not.toContain("operatorIds.has(");
+  });
+
+  it("연락처 정렬 · 묶음은 단계 · 팀 · 고용 형태(개발자 표시는 글자에만)", () => {
     const src = read("src/app/mobile/directory/page.tsx");
-    expect(src).toContain("(ROLE_ORDER[a.role] ?? 99) - (ROLE_ORDER[b.role] ?? 99)");
-    expect(src).toMatch(/role: m\.role,/);
+    expect(src).toContain("group: directoryGroupOf(d),");
+    expect(src).toContain("rank: isSelf ? -1 : directoryTierRank(d),");
+    const tag = read("src/lib/directory-role-tag.ts");
+    const body = (name: string) => tag.slice(tag.indexOf(`export function ${name}`), tag.indexOf("\n}\n", tag.indexOf(`export function ${name}`)));
+    expect(body("directoryGroupOf")).not.toContain("isDeveloper");
+    expect(body("directoryTierRank")).not.toContain("isDeveloper");
   });
 
   it("할 일 공유 고르기 — 역할 코드(u.role)를 그대로 찍지 않고 서버가 만든 roleLabel", () => {
     const tasks = read("src/lib/tasks.ts");
-    expect(tasks).toContain("isDeveloper ? roles.developer_super_admin");
+    expect(tasks).toContain("roleLabel: loaded ? memberTierTeamLabel(loaded, copy) : memberTierLabel(descriptor, copy),");
     for (const path of ["src/components/tasks/share-picker.tsx", "src/components/tasks/projects-board.tsx", "src/components/admin/tasks/admin-tasks-console.tsx"]) {
       const src = read(path);
       expect(src, path).toContain("u.roleLabel");
@@ -131,20 +147,21 @@ describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제�
 
   it("근태 · 연차 · 급여 · 청소 배정 화면 — 글자 함수에 개발자 표시를 넘긴다", () => {
     const expectations: Array<[string, string[]]> = [
-      ["src/components/admin/attendance/attendance-wages-client.tsx", ["r.isDeveloper", "row.isDeveloper"]],
-      ["src/components/admin/attendance/attendance-payroll-client.tsx", ["row.isDeveloper"]],
-      ["src/components/admin/attendance/attendance-queue-client.tsx", ["r.requesterIsDeveloper"]],
-      ["src/components/admin/attendance/attendance-staff-detail.tsx", ["data.user.isDeveloper"]],
-      ["src/components/admin/attendance/attendance-roster-client.tsx", ["attendanceRoleLabel(e.roleCode,", "e.isDeveloper)"]],
-      ["src/components/admin/attendance/leave-queue-client.tsx", ["item.applicantIsDeveloper"]],
-      ["src/components/admin/attendance/leave-request-modal.tsx", ["summary.isDeveloper"]],
-      ["src/components/admin/attendance/leave-documents-view.tsx", ["doc.applicantIsDeveloper"]],
-      ["src/components/admin/attendance/leave-ledger-view.tsx", ["e.applicantIsDeveloper"]],
-      ["src/components/admin/attendance/leave-balance-view.tsx", ["e.isDeveloper", "emp.isDeveloper"]],
-      ["src/app/admin/attendance/leave/actions.ts", ["e.applicantIsDeveloper", "e.isDeveloper"]],
-      ["src/components/admin/cleaning-assign/assign-day-board.tsx", ["roleLabel(p.role, copy, p.isDeveloper)"]],
-      ["src/components/admin/cleaning-assign/assign-settings.tsx", ["roleLabel(p.role, copy, p.isDeveloper)"]],
-      ["src/components/admin/cleaning-assign/person-shift-parts.tsx", ["roleLabel(person.role, copy, person.isDeveloper)"]],
+      // J6c 2단계 — 사람 값(MemberDescriptor, isDeveloper 포함)을 통째로 공용 글자 함수에 넘긴다.
+      ["src/components/admin/attendance/attendance-wages-client.tsx", ["memberTierLabel(r.member,", "memberTierLabel(row.member,"]],
+      ["src/components/admin/attendance/attendance-payroll-client.tsx", ["memberTierLabel(row.member,"]],
+      ["src/components/admin/attendance/attendance-queue-client.tsx", ["attendanceMemberLabel(r.requester,", "attendanceMemberLabel(row.requester,"]],
+      ["src/components/admin/attendance/attendance-staff-detail.tsx", ["attendanceMemberLabel(data.user.member,"]],
+      ["src/components/admin/attendance/attendance-roster-client.tsx", ["e.memberLabel"]],
+      ["src/components/admin/attendance/leave-queue-client.tsx", ["memberTierTeamLabel(member,"]],
+      ["src/components/admin/attendance/leave-request-modal.tsx", ["memberTierTeamLabel(member,"]],
+      ["src/components/admin/attendance/leave-documents-view.tsx", ["memberTierTeamLabel(member,"]],
+      ["src/components/admin/attendance/leave-ledger-view.tsx", ["memberTierTeamLabel(member,"]],
+      ["src/components/admin/attendance/leave-balance-view.tsx", ["memberTierTeamLabel(member,"]],
+      ["src/app/admin/attendance/leave/actions.ts", ["memberTierTeamLabel(e.applicant,", "memberTierTeamLabel(e.member,"]],
+      ["src/components/admin/cleaning-assign/assign-day-board.tsx", ["employmentLabel(p.member, copy)"]],
+      ["src/components/admin/cleaning-assign/assign-settings.tsx", ["tierEmploymentLabel(p.member, copy)"]],
+      ["src/components/admin/cleaning-assign/person-shift-parts.tsx", ["employmentLabel(person.member, copy)"]],
     ];
     for (const [path, needles] of expectations) {
       const src = read(path);
@@ -152,10 +169,10 @@ describe("J-D7 표시 범위 — 연락처 · 게시판 · 버그 신고 · 제�
     }
   });
 
-  it("제안함 받는 사람 — 글자만 개발자, 거르기 · 고르기는 role", () => {
+  it("제안함 받는 사람 — 서버가 만든 글자(단계 · 팀, 개발자 포함)를 그대로", () => {
     const compose = read("src/components/suggestions/suggestions-compose.tsx");
     const picker = read("src/components/suggestions/suggestions-user-picker.tsx");
-    expect(compose).toContain("roleLabel(recipient.role, recipient.isDeveloper)");
-    expect(picker).toContain("roleLabel(m.role, m.isDeveloper)");
+    expect(compose).toContain("user.roleLabel ?? \"\"");
+    expect(picker).toContain("roleLabel(m)");
   });
 });

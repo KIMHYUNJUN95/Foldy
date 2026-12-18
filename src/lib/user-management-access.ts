@@ -3,7 +3,7 @@
 // 판정 자체는 순수 함수 `src/lib/user-management-gate.ts` 하나 — 메뉴 · 화면 문 · 액션이 같이 쓴다(0-G G1 항목 9, 안 C).
 // 접근 = 그 회사 멤버십 단계가 `user.manage` 를 가짐(어드민 · 매니저, 0-J J3) + 그 회사 활성 멤버인 플랫폼 운영자(G-D1 · G2).
 // 바꿀 수 있는 대상 = 어드민 · 매니저 단계 대상은 어드민 단계만, 매니저는 스태프 단계까지(J-D3, `canChangeTarget`).
-// 순서(누구를 바꾸고 어떤 역할을 주나 · 어드민만 하는 일) = `actorRankInOrg` 하나(0-J J3c — 단계 그대로, 「대표 역할 없음」 2026-12-10).
+// 순서(누구를 바꾸고 어떤 단계를 주나 · 어드민만 하는 일) = `actorRankInOrg` 하나(0-J J3c — 단계 그대로, 「대표 역할 없음」 2026-12-10).
 // 마지막 어드민 막기 = 활성 운영자가 아닌 어드민 단계 수(`readLastAdminInput`, DB 트리거와 같은 규칙 — J3c).
 // 운영자 여부는 클라이언트 값이 아니라 `platform_admins.is_active` 를 다시 읽는다.
 // 설계: docs/engineering/14-permission-architecture.md
@@ -11,36 +11,34 @@
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { asOrgTier } from "@/lib/capabilities-server";
 import type { OrgTier } from "@/config/capabilities";
-import type { Role } from "@/config/roles";
 import { actorRankInOrg, canManageUsersInOrg, isOrgAdminTier, type ActorRank } from "@/lib/user-management-gate";
 
 export { actorRankInOrg, canManageUsersInOrg, isOrgAdminTier } from "@/lib/user-management-gate";
 
-/** 행위자의 실제 상태 — 그 조직의 활성 멤버십 역할 · 단계 + 활성 플랫폼 운영자인가. 읽기 실패는 닫는다(없음 · false). */
+/** 행위자의 실제 상태 — 그 조직의 활성 멤버십 단계 + 활성 플랫폼 운영자인가. 읽기 실패는 닫는다(없음 · false). */
 export async function readActorInOrg(
   actorUserId: string,
   organizationId: string,
-): Promise<{ orgRole: Role | null; orgTier: OrgTier | null; platformOperator: boolean }> {
+): Promise<{ orgTier: OrgTier | null; platformOperator: boolean }> {
   const service = getSupabaseServiceClient();
   const [membership, platform] = await Promise.all([
     service
       .from("memberships")
-      .select("role, tier")
+      .select("tier")
       .eq("user_id", actorUserId)
       .eq("organization_id", organizationId)
       .eq("status", "active")
       .maybeSingle(),
     service.from("platform_admins").select("id").eq("user_id", actorUserId).eq("is_active", true).maybeSingle(),
   ]);
-  const row = membership.error ? null : (membership.data as { role: Role; tier: string | null } | null);
+  const row = membership.error ? null : (membership.data as { tier: string | null } | null);
   const platformOperator = !platform.error && Boolean(platform.data);
-  return { orgRole: row?.role ?? null, orgTier: row ? asOrgTier(row.tier) : null, platformOperator };
+  return { orgTier: row ? asOrgTier(row.tier) : null, platformOperator };
 }
 
 /** 행위자가 특정 조직 안에서 사용자를 관리할 수 있는가? 판정은 `canManageUsersInOrg`. */
 export async function actorCanManageUsersInOrg(
   actorUserId: string,
-  _actorRole: Role,
   organizationId: string,
 ): Promise<boolean> {
   return canManageUsersInOrg(await readActorInOrg(actorUserId, organizationId));

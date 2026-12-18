@@ -22,18 +22,18 @@ describe("isNotApplied — 신청 안 한 현장 팀 사람", () => {
 
 const ROLES = "owner|senior_managing_director|office_admin|field_manager|cs_staff|staff|part_time_staff";
 const ROLE_COMPARE = new RegExp(`(role|Role)[A-Za-z_.?]*\\s*(===|!==)\\s*"(${ROLES})"|"(${ROLES})"\\s*(===|!==)|\\.includes\\(\\s*[A-Za-z_.]*role`, "g");
-/** 남는 역할 비교 — 「미신청」과 상관없는 곳만, 개수 고정. 교육 담당 기본값(현장 관리자)은 J3d 에서 근무 유형으로 바꾼다. */
-const KEPT: Record<string, number> = { "assign-settings.tsx": 2 };
+/** 남는 역할 비교 — J6c 2단계로 0개(교육 담당은 profile.trainer 하나만 본다). */
+const KEPT: Record<string, number> = {};
 
 describe("청소 배정 화면은 서버가 준 「미신청」만 그린다", () => {
   const dir = "src/components/admin/cleaning-assign";
   const files = readdirSync(dir).filter((name) => /\.(ts|tsx)$/.test(name));
 
-  it("화면 파일은 역할 값을 비교하지 않는다(표시 이름표 roleLabel · J3d 교육 담당 기본값만 예외)", () => {
+  it("화면 파일은 역할 값을 비교하지 않는다(J6c — 예외 없음)", () => {
     for (const name of files) {
       const src = readFileSync(join(dir, name), "utf8");
-      const withoutLabel = name === "format.ts" ? src.replace(/export function roleLabel[\s\S]*?\n}\n/, "") : src;
-      expect((withoutLabel.match(ROLE_COMPARE) ?? []).length, name).toBe(KEPT[name] ?? 0);
+      expect((src.match(ROLE_COMPARE) ?? []).length, name).toBe(KEPT[name] ?? 0);
+      expect(src, name).not.toMatch(/\broleLabel\(/);
     }
   });
 

@@ -58,7 +58,6 @@ export default async function MobileSuggestionsNewPage({ searchParams }: PagePro
         copy={dict.mobile.suggestions}
         organizationId={session.organization.id}
         pickerCopy={dict.tasks}
-        roleLabels={dict.roles}
         serverError={params.error ?? null}
         users={users}
       />

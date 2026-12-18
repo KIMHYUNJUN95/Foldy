@@ -57,9 +57,9 @@ export default async function MobileSuggestionEditPage({ params, searchParams }:
   const initial: SuggestionComposeInitial = {
     recipient:
       byId.get(detail.recipient.id) ??
-      { id: detail.recipient.id, name: detail.recipient.name, role: "" },
+      { id: detail.recipient.id, name: detail.recipient.name },
     references: detail.references.map(
-      (r) => byId.get(r.id) ?? { id: r.id, name: r.name, role: "" },
+      (r) => byId.get(r.id) ?? { id: r.id, name: r.name },
     ),
     title: detail.title,
     body: detail.body,
@@ -90,7 +90,6 @@ export default async function MobileSuggestionEditPage({ params, searchParams }:
         initial={initial}
         organizationId={session.organization.id}
         pickerCopy={dict.tasks}
-        roleLabels={dict.roles}
         serverError={sp.error ?? null}
         users={users}
       />

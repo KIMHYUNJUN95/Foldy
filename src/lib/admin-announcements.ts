@@ -21,7 +21,6 @@ import type { OrgTier } from "@/config/capabilities";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
 import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import type { OrganizationRole } from "@/config/roles";
 import type { Database } from "@/types/database";
 
 type AnnouncementRow = Database["public"]["Tables"]["announcements"]["Row"];
@@ -35,7 +34,7 @@ type ProfileRow = Pick<
 >;
 type MembershipRow = Pick<
   Database["public"]["Tables"]["memberships"]["Row"],
-  "organization_id" | "role" | "user_id"
+  "organization_id" | "user_id"
 >;
 
 export type AdminAnnouncementVM = {
@@ -86,7 +85,7 @@ export type AdminAnnouncementsData = {
   teams: { id: string; label: string }[];
   /** `teams` 가 속한 회사(지금 회사). 작성 창에서 다른 회사를 고르면 팀 칸을 막는다. */
   teamsOrganizationId: string | null;
-  me: { id: string; name: string; role: string };
+  me: { id: string; name: string };
   /**
    * 이 사용자가 공지를 만들 수 있는 조직 — 즉 서버 액션이
    * 실제로 insert 를 받아 주는 조직. 비어 있으면 작성창을
@@ -97,7 +96,7 @@ export type AdminAnnouncementsData = {
 };
 
 const announcementSelect =
-  "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, target_team_snapshot, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
+  "id, organization_id, title, content, created_by_user_id, target_scope, target_tiers, target_employment_types, target_team_ids, target_team_snapshot, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at";
 
 function splitBody(content: string): string[] {
   const paragraphs = content
@@ -137,7 +136,6 @@ export async function getAdminAnnouncements(
   const me = {
     id: session.user.id,
     name: session.user.name ?? "",
-    role: session.user.role,
   };
   const empty: AdminAnnouncementsData = {
     announcements: [],
@@ -150,30 +148,23 @@ export async function getAdminAnnouncements(
   };
 
   try {
-    // 1. 세션 조직 하나 + 이 사용자의 역할 — 여러 조직에 속해도 지금 고른 조직 것만 연다(PMS 0-F, 17d).
+    // 1. 세션 조직 하나 + 이 사용자의 멤버십 — 여러 조직에 속해도 지금 고른 조직 것만 연다(PMS 0-F, 17d).
     //    플랫폼 전용 세션(조직 없음)은 조직 데이터를 열지 않는다(플랫폼 운영 화면은 0-G).
     const sessionOrgId = sessionOrganizationId(session);
     if (!sessionOrgId) {
       return empty;
     }
     let organizations: OrganizationRow[] = [];
-    const membershipRoleByOrgId = new Map<string, OrganizationRole>();
 
     // 0-G G2: 운영자도 그 회사 활성 멤버십으로만 연다(운영자 따로 통과 없음 — 멤버 운영자는 권한 키로 모든 키를 받는다).
     {
       const { data: membershipData } = await service
         .from("memberships")
-        .select("organization_id, role, user_id")
+        .select("organization_id, user_id")
         .eq("user_id", me.id)
         .eq("organization_id", sessionOrgId)
         .eq("status", "active");
       const memberships = (membershipData ?? []) as MembershipRow[];
-      for (const membership of memberships) {
-        membershipRoleByOrgId.set(
-          membership.organization_id,
-          membership.role as OrganizationRole,
-        );
-      }
       if (memberships.length === 0) {
         return empty;
       }
@@ -185,7 +176,7 @@ export async function getAdminAnnouncements(
       organizations = (data ?? []) as OrganizationRow[];
     }
 
-    // 조직마다 이 사람의 권한(역할 기본 + 개인 부여 · 차단, 2026-10-21). 예전엔 역할만 봤다.
+    // 조직마다 이 사람의 권한(단계).
     const capsByOrg = new Map<string, readonly string[]>(
       await Promise.all(organizations.map(async (o) => [o.id, await memberCapabilities(o.id, me.id)] as const)),
     );

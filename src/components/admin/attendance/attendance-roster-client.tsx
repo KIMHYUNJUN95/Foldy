@@ -1,6 +1,5 @@
 "use client";
 
-import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { Clock, Phone } from "lucide-react";
@@ -291,8 +290,7 @@ export function AttendanceRosterClient({
                                 </span>
                               ) : null}
                             </div>
-                            {/* `e.role` 은 서버가 붙인 표시 글자(개발자 포함, J-D7) — 다시 사전에 넣으면 「—」가 됐다(2026-12-14 고침). */}
-                            <div className="who__sub">{attendanceRoleLabel(e.roleCode, getDictionary(locale).roles as Record<string, string>, e.isDeveloper)}</div>
+                            <div className="who__sub">{e.memberLabel}</div>
                           </div>
                         </div>
                       </td>

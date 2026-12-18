@@ -821,7 +821,7 @@ export function swapOverCapNames(
 // ── 점검 D(2026-11-09) — 같은 판단을 한 곳으로 ─────────────────────────────────────────────────────
 
 /**
- * 제안 대상(A11) — 그날 일정이 살아 있고 **지금 현장 멤버**(`loadFieldMembers` — 활성 · `cleaning.work` 역할)인 사람만.
+ * 제안 대상(A11) — 그날 일정이 살아 있고 **지금 현장 멤버**(`loadFieldMembers` — 활성 · 현장 팀)인 사람만.
  * 비활성 · 조직에서 빠진 사람의 신청 줄이 남아 있어도 제안하지 않는다(직접 넣기 `isFieldMember` 와 같은 기준). 하루 · 월 · 「고정 인력 먼저」 공용.
  */
 export function suggestCandidates<T extends { userId: string; cancelledAt: string | null }>(apps: readonly T[], memberIds: ReadonlySet<string>): T[] {

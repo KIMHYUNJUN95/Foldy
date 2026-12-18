@@ -1,7 +1,6 @@
 import "server-only";
 
 import { cache } from "react";
-import type { Role } from "@/config/roles";
 import type { Locale } from "@/lib/i18n";
 import type { ProfileGender } from "@/lib/onboarding";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -35,9 +34,10 @@ export type IdentityProfileRow = {
 
 export type IdentityMembershipRow = {
   organization_id: string;
-  role: Role;
-  /** 권한 단계(0-J) — J3 부터 not null. 권한 판정은 이 칸만 본다(역할은 직함). */
+  /** 권한 단계(0-J) — J3 부터 not null. 권한 판정 · 도착(팀이 없을 때)은 이 칸을 본다. */
   tier: string | null;
+  /** 소속 팀의 종류(0-J J6c) — 도착 화면을 정한다(사무 → 대시보드, 현장 → 모바일). 팀이 없으면 null. */
+  teams: { kind: string } | null;
   status: string;
   joined_at: string | null;
   /** 회사 `status` 는 「마지막에 쓴 회사」 판정용(`resolveActiveMembership`) — 세션 organization 에는 싣지 않는다. */
@@ -46,7 +46,8 @@ export type IdentityMembershipRow = {
 
 export type IdentityRows = {
   profile: IdentityProfileRow | null;
-  platformAdminRole: Role | null;
+  /** 활성 플랫폼 운영자 행의 `platform_admins.role` — 운영자가 아니면 null. 값은 운영자 여부로만 쓴다. */
+  platformAdminRole: string | null;
   /** `invited` 를 뺀 모든 멤버십. 정렬은 쓰는 쪽이 정한다. */
   memberships: IdentityMembershipRow[];
 };
@@ -68,7 +69,7 @@ export const getIdentityRows = cache(async (userId: string): Promise<IdentityRow
       .maybeSingle(),
     service
       .from("memberships")
-      .select("organization_id, role, tier, status, joined_at, organizations(id, name, status)")
+      .select("organization_id, tier, status, joined_at, organizations(id, name, status), teams(kind)")
       .eq("user_id", userId)
       .neq("status", "invited"),
   ]);
@@ -96,7 +97,7 @@ export const getIdentityRows = cache(async (userId: string): Promise<IdentityRow
 
   return {
     profile,
-    platformAdminRole: ((platformAdminRes.data as { role: Role } | null)?.role ?? null),
+    platformAdminRole: ((platformAdminRes.data as { role: string } | null)?.role ?? null),
     memberships: (membershipRes.data ?? []) as unknown as IdentityMembershipRow[],
   };
 });

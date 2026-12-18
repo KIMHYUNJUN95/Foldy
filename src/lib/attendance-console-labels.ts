@@ -1,4 +1,6 @@
-// 근태 콘솔 표기 — 인증 방식 · 역할 · 날짜(2026-11-13). 화면마다 코드값 · 서로 다른 날짜 모양이 새지 않게 한 곳에 둔다.
+// 근태 콘솔 표기 — 인증 방식 · 사람 · 날짜(2026-11-13). 화면마다 코드값 · 서로 다른 날짜 모양이 새지 않게 한 곳에 둔다.
+
+import { memberTierEmploymentLabel, type MemberDescriptor, type MemberLabelCopy } from "@/lib/member-descriptor";
 
 type MethodCopy = { methodGpsQr: string; methodGpsWifi: string; methodManual: string; methodFallback: string };
 
@@ -19,13 +21,10 @@ export function attendanceMethodLabel(method: string | null | undefined, c: Meth
 }
 
 /**
- * 역할 코드 → 사전 이름. 비어 있거나 사전에 없는 값은 「—」 — 역할 코드(`part_time_staff` 같은)는 화면에 찍지 않는다(2026-11-29).
- * `isDeveloper`(0-J J-D7) — 활성 플랫폼 운영자면 역할 대신 「개발자」. 표시만 — 서버가 `readActiveOperatorIds` 로 정한 boolean.
+ * 근태 화면의 사람 표시 — 「단계 · 고용 형태」(17g §7-1). 둘 다 모르면 「—」. 활성 플랫폼 운영자는 단계 대신 「개발자」(J-D7, 서버가 정한 값).
  */
-export function attendanceRoleLabel(role: string | null | undefined, roles: Record<string, string>, isDeveloper?: boolean): string {
-  if (isDeveloper && roles.developer_super_admin) return roles.developer_super_admin;
-  if (!role || !Object.hasOwn(roles, role)) return "—";
-  return roles[role] || "—";
+export function attendanceMemberLabel(member: MemberDescriptor, c: MemberLabelCopy): string {
+  return memberTierEmploymentLabel(member, c);
 }
 
 /** 직원 상세 날짜 행의 「출근 → 퇴근」 — 빠진 쪽마다 맞는 문구(출근이 없는데 퇴근 문구가 나오던 것 고침, 2026-11-29). */

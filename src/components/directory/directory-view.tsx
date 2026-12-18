@@ -7,11 +7,12 @@ import { useIsTablet } from "@/components/shell/split-list";
 import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
 import { countText } from "@/lib/count-text";
 import { haptic } from "@/lib/haptics";
+import { DIRECTORY_GROUP_ORDER, type DirectoryGroupId } from "@/lib/directory-role-tag";
 import { formatPhoneDisplay, phoneHref } from "@/lib/phone-format";
 
 /**
  * 직원 목록 — 화이트 리디자인(2026-10-14, 시안 Dir-Phone · Dir-Fold · Dir-Tablet).
- * 역할 묶음(관리 · 사무실 / 현장 / 아르바이트 · 아르바이트 리더) + 묶음마다 인원수. 전화번호가 없는 사람과 나에게는 전화 버튼을 그리지 않는다
+ * 묶음(사무실 / 현장 정직원 / 아르바이트 / 팀 없음 — 0-J J6c · 17g §7-1, 서버가 정함) + 묶음마다 인원수. 전화번호가 없는 사람과 나에게는 전화 버튼을 그리지 않는다
  * (회색으로 막힌 버튼은 고장으로 읽힌다). 폴드는 한 줄에 번호까지, 태블릿 가로는 목록 + 오른쪽 프로필 칸
  * (상세 주소가 없는 화면이라 `useIsTablet()` 으로 칸을 직접 그린다 — CLAUDE.md §3). docs/product/16-mobile-navigation.md
  */
@@ -19,10 +20,15 @@ import { formatPhoneDisplay, phoneHref } from "@/lib/phone-format";
 export type DirectoryPerson = {
   membershipId: string;
   name: string;
-  role: string;
-  roleLabel: string;
-  /** 이름 옆 작은 역할 글자 — 묶음 이름과 겹치는 말은 뺀 것(`directoryRoleTag`), 빈 문자열이면 안 그림. */
-  roleTag: string;
+  group: DirectoryGroupId;
+  /** 묶음 안 순서(나 먼저 → 단계) — 서버가 정렬해서 넘긴다. */
+  rank: number;
+  /** 이름 옆 작은 글자 — 어드민 · 매니저 · 개발자만(`directoryNameTag`), 빈 문자열이면 안 그림. */
+  nameTag: string;
+  /** 태블릿 상세 「단계 · 고용 형태 · 팀」. */
+  detailLabel: string;
+  /** 검색에 쓰는 단계 · 팀 · 고용 형태 글자. */
+  searchText: string;
   phone: string;
   joinedAt: string | null;
   isSelf: boolean;
@@ -34,10 +40,10 @@ export type DirectoryCopy = {
   empty: string;
   call: string;
   noPhoneLong: string;
-  groupLead: string;
+  groupOffice: string;
   groupField: string;
   groupPart: string;
-  groupOther: string;
+  groupNoTeam: string;
   me: string;
   copyNumber: string;
   copied: string;
@@ -48,31 +54,27 @@ export type DirectoryCopy = {
   countUnit: string;
 };
 
-const GROUPS: { id: "lead" | "field" | "part" | "other"; roles: string[] }[] = [
-  { id: "lead", roles: ["developer_super_admin", "owner", "senior_managing_director", "office_admin", "cs_staff"] },
-  { id: "field", roles: ["field_manager"] },
-  { id: "part", roles: ["staff", "part_time_staff"] },
-];
-
 export function DirectoryView({ people, orgName, locale, copy }: { people: DirectoryPerson[]; orgName: string; locale: string; copy: DirectoryCopy }) {
   const isTablet = useIsTablet();
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const groupLabel = { lead: copy.groupLead, field: copy.groupField, part: copy.groupPart, other: copy.groupOther };
+  const groupLabel: Record<DirectoryGroupId, string> = {
+    office: copy.groupOffice,
+    field: copy.groupField,
+    part: copy.groupPart,
+    noTeam: copy.groupNoTeam,
+  };
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const digits = q.replace(/\D/g, "");
     const match = (p: DirectoryPerson) =>
-      !q || `${p.name} ${p.roleLabel}`.toLowerCase().includes(q) || (digits.length >= 2 && p.phone.replace(/\D/g, "").includes(digits));
-    const known = new Set(GROUPS.flatMap((group) => group.roles));
-    const all = [...GROUPS, { id: "other" as const, roles: [] as string[] }];
-    return all
-      .map((group) => ({
-        id: group.id,
-        people: people.filter((p) => (group.id === "other" ? !known.has(p.role) : group.roles.includes(p.role))).filter(match),
-      }))
+      !q || `${p.name} ${p.searchText}`.toLowerCase().includes(q) || (digits.length >= 2 && p.phone.replace(/\D/g, "").includes(digits));
+    return DIRECTORY_GROUP_ORDER.map((id) => ({
+      id,
+      people: people.filter((p) => p.group === id).filter(match),
+    }))
       .filter((group) => group.people.length > 0);
   }, [people, query]);
 
@@ -121,7 +123,7 @@ export function DirectoryView({ people, orgName, locale, copy }: { people: Direc
                       <b>
                         {p.name}
                         {p.isSelf ? <span className="drw-me">{copy.me}</span> : null}
-                        {p.roleTag ? <span className="drw-rt">{p.roleTag}</span> : null}
+                        {p.nameTag ? <span className="drw-rt">{p.nameTag}</span> : null}
                       </b>
                       <span className="num drw-subph">{formatPhoneDisplay(p.phone) || copy.noPhoneLong}</span>
                     </span>
@@ -191,7 +193,7 @@ function Profile({ person, copy, locale }: { person: DirectoryPerson; copy: Dire
             {person.name}
             {person.isSelf ? <span className="drw-me">{copy.me}</span> : null}
           </h2>
-          <span>{person.roleLabel}</span>
+          <span>{person.detailLabel}</span>
         </div>
       </div>
       {person.phone && !person.isSelf ? (
@@ -206,7 +208,7 @@ function Profile({ person, copy, locale }: { person: DirectoryPerson; copy: Dire
           </button>
         </div>
       ) : null}
-      {/* 전화 · 역할은 위 머리 · 단추와 겹쳐 가입만 둔다(2026-11-27 unslop). */}
+      {/* 전화 · 단계는 위 머리 · 단추와 겹쳐 가입만 둔다(2026-11-27 unslop). */}
       <dl className="drw-dl">
         <dt>{copy.labelJoined}</dt>
         <dd className="num">{joined}</dd>

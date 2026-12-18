@@ -7,6 +7,9 @@ import {
   getDisplayRoomLabel,
 } from "@/lib/room-label-normalization";
 import type { AppSession } from "@/lib/session";
+import type { OrgTier } from "@/config/capabilities";
+import { memberTierLabel, memberTierTeamLabel, type MemberDescriptor } from "@/lib/member-descriptor";
+import { tierDescriptor } from "@/lib/member-tier-descriptor";
 import { getDictionary } from "@/lib/i18n";
 import { isOwnerOrCanManageAny } from "@/config/roles";
 // 커스텀 요일 규칙 형식의 파서는 정확히 하나이며 클라이언트 안전 쌍둥이에 있어서
@@ -108,7 +111,8 @@ export type TaskDetail = TaskRecord & { updates: TaskUpdateEntry[] };
  * `isDeveloper` = 활성 플랫폼 운영자(0-J J-D7) — 역할 글자만 「개발자」로 보이게 하는 표시 전용 표시. 거르기 · 판정은 `role`(멤버십).
  * `roleLabel` = 화면에 찍는 역할 글자(보는 사람 언어 · 운영자면 「개발자」). 화면은 `role` 코드를 그대로 찍지 않는다.
  */
-export type ShareableUser = { id: string; name: string; role: string; isDeveloper?: boolean; roleLabel?: string };
+/** 고를 수 있는 사람 — `roleLabel` 은 서버가 만든 단계 이름표(0-J J6c, 활성 운영자면 「개발자」). */
+export type ShareableUser = { id: string; name: string; tier?: OrgTier | null; isDeveloper?: boolean; roleLabel?: string };
 
 function isMissingTable(message: string): boolean {
   return message.includes("does not exist") || message.includes("schema cache");
@@ -1019,7 +1023,7 @@ export async function getShareableUsers(session: AppSession): Promise<ShareableU
   const supabase = await getSessionSupabaseClient(session);
   const { data, error } = await supabase
     .from("memberships")
-    .select("user_id, role, status, profiles(name)")
+    .select("user_id, tier, status, profiles(name)")
     .eq("organization_id", session.organization.id)
     .eq("status", "active");
   if (error) {
@@ -1028,29 +1032,35 @@ export async function getShareableUsers(session: AppSession): Promise<ShareableU
   }
   const rows = (data ?? []) as Array<{
     user_id: string;
-    role: string;
+    tier: string | null;
     profiles: { name: string } | { name: string }[] | null;
   }>;
-  // 활성 운영자 표시(0-J J-D7) — service role 로 user_id 목록만 읽는다. 실패하면 모두 false(멤버십 역할 글자).
+  // 「단계 · 팀」(0-J J6c · 17g §7-1) + 개발자 표시(J-D7) — service role 로 회사 안 사람만 읽는다. 실패하면 단계만(표시 전용).
   // 늦게 불러온다 — 이 파일은 할 일 화면 곳곳 · 테스트가 가져오는데, service 모듈(`server-only`)을 맨 위에서 끌어오지 않으려고.
-  let operatorIds = new Set<string>();
+  let descriptors = new Map<string, MemberDescriptor>();
   try {
-    const [{ getSupabaseServiceClient }, { readActiveOperatorIds }] = await Promise.all([
+    const [{ getSupabaseServiceClient }, { loadMemberDescriptors }] = await Promise.all([
       import("@/lib/supabase/service"),
-      import("@/lib/platform-operator-flags"),
+      import("@/lib/member-descriptor-server"),
     ]);
-    operatorIds = await readActiveOperatorIds(getSupabaseServiceClient(), rows.map((r) => r.user_id));
+    descriptors = await loadMemberDescriptors(getSupabaseServiceClient(), session.organization.id, rows.map((r) => r.user_id));
   } catch {
-    // 표시 전용 — 못 읽으면 멤버십 역할 글자(닫힘).
+    // 표시 전용 — 못 읽으면 멤버십 단계 글자(닫힘).
   }
-  const roles = getDictionary(session.user.preferredLanguage).roles as Record<string, string>;
+  const copy = getDictionary(session.user.preferredLanguage).admin.users.console;
   return rows
     .filter((r) => r.user_id !== session.user.id)
     .map((r) => {
       const profile = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
-      const isDeveloper = operatorIds.has(r.user_id);
-      const roleLabel = isDeveloper ? roles.developer_super_admin : Object.hasOwn(roles, r.role) ? roles[r.role] : "";
-      return { id: r.user_id, name: profile?.name ?? "", role: r.role, isDeveloper, roleLabel };
+      const loaded = descriptors.get(r.user_id);
+      const descriptor = loaded ?? tierDescriptor(r.tier, { isDeveloper: false });
+      return {
+        id: r.user_id,
+        name: profile?.name ?? "",
+        tier: descriptor.tier,
+        isDeveloper: descriptor.isDeveloper,
+        roleLabel: loaded ? memberTierTeamLabel(loaded, copy) : memberTierLabel(descriptor, copy),
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }

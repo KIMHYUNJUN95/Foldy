@@ -608,3 +608,9 @@ hourly-staff exclusion by real
 ## 알림 (N3, 2026-12-13)
 
 - 신청(임시 저장 · 어드민 혼자 본인 자동 승인 제외 — 대시보드 본인 신청 · 대신 신청 `admin_proxy` 도 보냄, 대신 신청은 낸 관리자가 빠짐) → `leave.approve` 권한자에게 `leave.requested`(대시보드 연차 결재 `?requestId=` 로), 승인 · 반려 → 신청한 사람에게 `leave.decided`. 원본 `src/lib/notifications/sources/leave.ts` (커밋 전 · 운영 미적용 — 저장 종류(enum)는 마이그레이션 `202612230101` 에 들어 있다. 그 마이그레이션 적용 → 코드 배포 순서, 24 N3 줄 참고).
+
+## 2026-12-18 0-J J6c 2단계 — 옛 역할 정리 (커밋 전)
+
+- 아르바이트(유급 · 특별 휴가 불가 · 연차 대상 아님) 판정은 고용 형태 이력만 본다. 이력 줄이 없으면 정직원 — 역할로 짐작하지 않는다.
+- 승인 RPC 에 `p_approved_role` 을 보내지 않는다(`approved_role` 은 null, 3단계에서 칸 지움).
+- 신청 · 잔여 · 원장 화면과 엑셀 · PDF 의 사람 칸은 「단계 · 팀」.

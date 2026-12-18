@@ -1,5 +1,6 @@
 import type { CleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import { fill } from "@/lib/cleaning-assign-i18n";
+import type { MemberDescriptor } from "@/lib/member-descriptor";
 
 /** 청소 배정 화면 공용 표시 함수 — 날짜 키(YYYY-MM-DD)만 다루므로 UTC 로 그린다(시각 없음 · 도쿄 날짜 그대로). */
 
@@ -74,13 +75,27 @@ export function agoText(iso: string, now: number, copy: CleaningAssignCopy): str
   return fill(copy.agoDay, { n: Math.round(minutes / 1440) });
 }
 
-/** 사람 역할 글자. `isDeveloper`(활성 플랫폼 운영자, 0-J J-D7)면 「개발자」 — 표시만, 판정은 role 그대로. */
-export function roleLabel(role: string, copy: CleaningAssignCopy, isDeveloper?: boolean): string {
-  if (isDeveloper) return copy.roleDeveloper;
-  if (role === "part_time_staff") return copy.rolePart;
-  if (role === "staff") return copy.roleLeader;
-  if (role === "field_manager") return copy.roleManager;
-  return copy.roleStaff;
+/** 고용 형태 글자(청소 배정 신청자, 17g §7-1). 개발자(J-D7)면 「개발자」. */
+export function employmentLabel(member: MemberDescriptor, copy: CleaningAssignCopy): string {
+  if (member.isDeveloper) return copy.roleDeveloper;
+  if (member.employmentType === "hourly") return copy.empHourly;
+  if (member.employmentType === "salaried") return copy.empSalaried;
+  return "";
+}
+
+/** 「단계 · 고용 형태」(배정 설정 사람별, 17g §7-1). */
+export function tierEmploymentLabel(member: MemberDescriptor, copy: CleaningAssignCopy): string {
+  const tier = member.isDeveloper
+    ? copy.roleDeveloper
+    : member.tier === "admin"
+      ? copy.tierAdmin
+      : member.tier === "manager"
+        ? copy.tierManager
+        : member.tier === "staff"
+          ? copy.tierStaff
+          : "";
+  const employment = member.employmentType === "hourly" ? copy.empHourly : member.employmentType === "salaried" ? copy.empSalaried : "";
+  return [tier, employment].filter(Boolean).join(" · ") || "—";
 }
 
 export function timeLabel(minutes: number): string {

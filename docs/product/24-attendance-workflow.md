@@ -1422,3 +1422,8 @@ QR 정책 · `authenticated` 실행 불가. 진짜 동시 실행은 PGlite 로 �
   (`src/lib/__tests__/transport-detail-reload.test.tsx`).
 - h. 직원 상세 날짜 패널 「출퇴근」 이 출근 없을 때 「—」 → 날짜 행과 같은 `sessionInOutText()`(「출근 기록 없음 → 18:00」).
 - 건물 이름 점검(2026-11-29): 명단 근무지 필터 · 직원 상세 세션 근무지 · 확인 대기 퇴근 지점 · 교통비 항목 장소는 **서버가 이미 보는 사람 언어로 바꿔 내려 준다**(`localizeAttendanceSiteName()` · `localizeStoredPlaceText()`, `src/lib/attendance-site-display.ts`) — 화면에서 `useBuildingName()` 을 또 씌우지 않는다. 교통비 Excel · PDF 도 서버가 세션 언어로 바꾼다. 시험: `admin-building-name-localize.test.ts`.
+
+## 2026-12-18 0-J J6c 2단계 — 옛 역할 정리 (커밋 전)
+
+- 근태 콘솔(정정 대기 · 직원 상세 · 명단)의 사람 이름표는 「단계 · 고용 형태」, 급여 · 시급 표는 단계만(그 달 고용 형태 칩은 따로). 옛 역할 이름은 보이지 않는다.
+- 시급 표 거르기에 「고용 형태 미정」 추가. 급여 계산은 바뀌지 않음(원래 고용 이력을 날짜별로 읽음).

@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TIER_FOR_ROLE, defaultTierForRole, ORG_TIERS } from "@/config/capabilities";
-import { organizationRoles } from "@/config/roles";
+import { ORG_TIERS } from "@/config/capabilities";
+import { LEGACY_ROLE_NAMES } from "@/lib/legacy-role-names";
+
+/** 옛 회사 역할 7개(개발자 표시 빼고) — 앱 규칙은 J6c 2단계에서 지웠고, 이 시험은 문서 ↔ 적용된 마이그레이션만 비교한다. */
+const organizationRoles = Object.keys(LEGACY_ROLE_NAMES.ko).filter((role) => role !== "developer_super_admin");
 
 /**
  * 0-J J2 가드 (J-D10 · docs/engineering/17-appendix/17f-0J-roles.md §4 · §5 J2).
  *
- * ① 역할 → 단계 규칙 = 17f §4(문서 표를 직접 읽음) = TS `DEFAULT_TIER_FOR_ROLE` = 마이그레이션 `default_tier_for_role` (셋이 정확히 같다).
+ * ① 역할 → 단계 규칙 = 17f §4(문서 표를 직접 읽음) = 마이그레이션 `default_tier_for_role` (둘이 정확히 같다 — TS 사본은 J6c 2단계에서 지움).
  * ② 마이그레이션 모양: 비어 있는 tier 만 채움 · 트리거(INSERT/UPDATE, invoker, search_path '') · tier not null 없음 ·
  *    개인 부여 · 막기 지우기 없음 · has_capability · 정책 · capability_roles 건드리지 않음 · 코드에 한글 없음.
  * ③ 앱 길: 회사 만들기(운영자 콘솔 createOpsOrganization)가 대표 멤버십에 tier 를 직접 넣는다.
@@ -71,19 +74,11 @@ describe("0-J J2 역할 → 단계 규칙", () => {
     expect(Object.keys(DOC_MAPPING).sort()).toEqual([...organizationRoles].sort());
   });
 
-  it("TS 규칙 = 17f §4", () => {
-    expect({ ...DEFAULT_TIER_FOR_ROLE }).toEqual(DOC_MAPPING);
-  });
-
   it("마이그레이션 규칙 = 17f §4 (역할 7개 모두 · 단계는 3개 중 하나)", () => {
     const mapping = migrationMapping();
     expect(mapping).toEqual(DOC_MAPPING);
     expect(Object.keys(mapping).sort()).toEqual([...organizationRoles].sort());
     for (const tier of Object.values(mapping)) expect(ORG_TIERS).toContain(tier);
-  });
-
-  it("defaultTierForRole 은 표를 그대로 돌려준다", () => {
-    for (const role of organizationRoles) expect(defaultTierForRole(role)).toBe(DOC_MAPPING[role]);
   });
 
   it("규칙 함수는 immutable · search_path '' · 빠진 역할이 있으면 멈춘다", () => {
@@ -175,15 +170,14 @@ describe("0-J J2 마이그레이션 모양", () => {
 describe("0-J J2 앱 길 — 회사 만들기", () => {
   const actions = readFileSync(process.env.J2_SETTINGS_ACTIONS ?? "src/app/ops/console-actions.ts", "utf8");
 
-  it("createOpsOrganization 의 대표 멤버십이 tier 를 직접 넣는다", () => {
+  it("createOpsOrganization 의 첫 멤버십은 어드민 단계만 넣는다(0-J J6c — 옛 역할은 DB 트리거가 채움)", () => {
     const start = actions.indexOf("export async function createOpsOrganization");
     expect(start).toBeGreaterThan(-1);
     const body = actions.slice(start, actions.indexOf("\n}\n", start));
-    // 대표 멤버십 객체 안에서 tier 는 정확히 defaultTierForRole("owner") 하나
     const membership = body.slice(body.indexOf("const membership: MembershipInsert = {"), body.indexOf("};", body.indexOf("const membership")));
-    expect(membership).toContain('role: "owner",');
+    expect(membership).not.toMatch(/\brole:/);
     expect(membership.match(/\btier:/g)?.length).toBe(1);
-    expect(membership).toMatch(/\btier: defaultTierForRole\("owner"\),/);
-    expect(actions).toMatch(/import \{[^}]*\bdefaultTierForRole\b[^}]*\} from "@\/config\/capabilities";/);
+    expect(membership).toMatch(/\btier: "admin",/);
+    expect(actions).not.toMatch(/defaultTierForRole/);
   });
 });

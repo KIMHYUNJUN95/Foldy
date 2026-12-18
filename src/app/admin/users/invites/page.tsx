@@ -41,7 +41,7 @@ function firstParam(value: string | string[] | undefined) {
 export default async function AdminUsersInvitesPage({ searchParams }: PageProps) {
   const session = await requireAdminSession();
   // /admin/users 와 같은 게이트 — 보여 줄 코드의 조직(세션 조직) 기준(2026-11-11). 「어느 조직에서든」이면 다른 조직 코드가 보였다.
-  if (!(await actorCanManageUsersInOrg(session.user.id, session.user.role, session.organization.id))) {
+  if (!(await actorCanManageUsersInOrg(session.user.id, session.organization.id))) {
     redirect("/admin");
   }
 
@@ -52,11 +52,11 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
 
   // 고를 수 있는 단계 · 고용 형태(0-J J5 ⑦) — 매니저는 스태프만, 고용 형태는 어드민만. 골랐다가 서버에서 거절되게 두지 않고 숨긴다.
   const formOptions = await inviteFormOptionsInOrg(
-    { userId: session.user.id, role: session.user.role, sessionOrganizationId: session.organization.id },
+    { userId: session.user.id, sessionOrganizationId: session.organization.id },
     session.organization.id,
   );
 
-  const manageable = await listManageableOrganizations(session.user.id, session.user.role);
+  const manageable = await listManageableOrganizations(session.user.id);
   // 만들기 폼 · 목록은 지금 세션 조직만(PMS 0-F 3단계) — 서버(`createInviteCodeAs`)도 세션 조직 밖은 거절한다.
   const organizations = manageable.filter((organization) => organization.id === session.organization.id);
   const organizationIds = organizations.map((organization) => organization.id);
@@ -125,8 +125,9 @@ export default async function AdminUsersInvitesPage({ searchParams }: PageProps)
           ? settings.success.inviteDeleted
           : null;
 
-  const tierText = (tier: "admin" | "manager" | "staff") =>
-    tier === "admin" ? tabs.wTierAdmin : tier === "manager" ? tabs.wTierManager : tabs.wTierStaff;
+  // 단계 없는 옛 코드(사용 불가 · 어드민에게만 보임)는 단계 칸을 비운다 — 어떤 단계로도 짐작하지 않는다(0-J J6c).
+  const tierText = (tier: "admin" | "manager" | "staff" | null) =>
+    tier === null ? "—" : tier === "admin" ? tabs.wTierAdmin : tier === "manager" ? tabs.wTierManager : tabs.wTierStaff;
 
   const renderRow = ({ invite, tier, state, issuerName, canActivate, until, leftText }: (typeof rows)[number]) => {
     // 꺼 둠 · 멈춤은 켜기(= 내가 책임자가 되는 보증). 멈췄어도 내가 켤 수 없는 코드(고용 형태 — 어드민만)는 끄기만.

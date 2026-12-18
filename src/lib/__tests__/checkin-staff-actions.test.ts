@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { capabilityAllowed, evaluateCapability } from "@/config/capabilities";
+import { capabilityAllowed } from "@/config/capabilities";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
 /**
@@ -219,19 +219,17 @@ describe("권한", () => {
     expect((await listCheckinDevices()).ok).toBe(false);
   });
 
-  it("기본은 대표 · 전무(운영자는 platformOperator 로), 사무실 직원은 개인 부여 뒤에만(AC-08)", () => {
+  it("명부 열람 · 서류 · 관리는 어드민 단계, 명부 보기는 매니저 단계도(0-J J6c — 단계 표 한 곳)", () => {
     for (const capability of ["checkin.view", "checkin.documents", "checkin.manage"] as const) {
-      for (const role of ["owner", "senior_managing_director"] as const) {
-        expect(evaluateCapability({ capability, role, granted: false, denied: false })).toBe(true);
-      }
+      expect(capabilityAllowed({ capability, orgTier: "admin", platformOperator: false })).toBe(true);
+      expect(capabilityAllowed({ capability, orgTier: "staff", platformOperator: false })).toBe(false);
       // 0-G G2: 운영자는 그 회사 활성 멤버일 때만 통과(capabilityAllowed). 멤버가 아니면 안 열린다.
       expect(capabilityAllowed({ capability, orgTier: "staff", platformOperator: true })).toBe(true);
       expect(capabilityAllowed({ capability, orgTier: null, platformOperator: true })).toBe(false);
-      for (const role of ["office_admin", "cs_staff", "field_manager", "staff", "part_time_staff"] as const) {
-        expect(evaluateCapability({ capability, role, granted: false, denied: false })).toBe(false);
-        expect(evaluateCapability({ capability, role, granted: true, denied: false })).toBe(true);
-      }
     }
+    expect(capabilityAllowed({ capability: "checkin.view", orgTier: "manager", platformOperator: false })).toBe(true);
+    expect(capabilityAllowed({ capability: "checkin.documents", orgTier: "manager", platformOperator: false })).toBe(false);
+    expect(capabilityAllowed({ capability: "checkin.manage", orgTier: "manager", platformOperator: false })).toBe(false);
   });
 });
 

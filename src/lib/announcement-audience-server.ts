@@ -2,7 +2,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import type { OrgTier } from "@/config/capabilities";
-import type { OrganizationRole } from "@/config/roles";
 import type { AnnouncementAudienceMember } from "@/lib/announcement-target";
 import { loadEmploymentHistoryByUser } from "@/lib/employment-type-server";
 import { resolveEmploymentType } from "@/lib/employment-type";
@@ -16,8 +15,6 @@ import { zonedToday } from "@/lib/zoned-date";
  */
 
 type Client = SupabaseClient<Database>;
-
-export type AnnouncementAudienceMemberWithRole = AnnouncementAudienceMember & { role: OrganizationRole };
 
 export class AnnouncementAudienceReadError extends Error {
   constructor(cause?: unknown) {
@@ -39,7 +36,7 @@ async function organizationToday(client: Client, organizationId: string, now: Da
   }
 }
 
-type MembershipAudienceRow = { user_id: string; role: string; tier: string; team_id: string | null };
+type MembershipAudienceRow = { user_id: string; tier: string; team_id: string | null };
 
 /** 한 번에 읽는 행 수 · `.in` 에 넣는 사람 수 — 1,000행 넘는 회사도 끝까지 읽는다(0-J J4 리뷰 L6). */
 const PAGE_SIZE = 1000;
@@ -62,7 +59,7 @@ async function loadActiveMemberships(
     for (let from = 0; ; from += PAGE_SIZE) {
       let query = client
         .from("memberships")
-        .select("user_id, role, tier, team_id")
+        .select("user_id, tier, team_id")
         .eq("organization_id", organizationId)
         .eq("status", "active");
       if (ids) query = query.in("user_id", [...ids]);
@@ -83,7 +80,7 @@ export async function loadAnnouncementAudienceMembers(
   client: Client,
   organizationId: string,
   options: { userIds?: readonly string[]; now?: Date } = {},
-): Promise<AnnouncementAudienceMemberWithRole[]> {
+): Promise<AnnouncementAudienceMember[]> {
   if (options.userIds && options.userIds.length === 0) return [];
   const [rows, today] = await Promise.all([
     loadActiveMemberships(client, organizationId, options.userIds),
@@ -100,9 +97,8 @@ export async function loadAnnouncementAudienceMembers(
   }
   return rows.map((row) => ({
     userId: row.user_id,
-    role: row.role as OrganizationRole,
     tier: row.tier as OrgTier,
     teamId: row.team_id,
-    employmentType: resolveEmploymentType(history.get(row.user_id) ?? [], row.role, today),
+    employmentType: resolveEmploymentType(history.get(row.user_id) ?? [], today),
   }));
 }

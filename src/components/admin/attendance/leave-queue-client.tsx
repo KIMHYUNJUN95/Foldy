@@ -56,6 +56,7 @@ import { LeaveDocumentsView } from "./leave-documents-view";
 import { LeaveLedgerView } from "./leave-ledger-view";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { formatExcludedDates } from "@/lib/annual-leave-copy";
+import { memberTierTeamLabel, type MemberDescriptor } from "@/lib/member-descriptor";
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
@@ -91,11 +92,8 @@ function fmtSubmitted(iso: string | null, localeTag: string): string {
   }).format(d);
 }
 
-function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
-  const map = dictionary.roles as Record<string, string>;
-  if (isDeveloper && map.developer_super_admin) return map.developer_super_admin; // 0-J J-D7 — 표시만
-  if (!role || !Object.hasOwn(map, role)) return "—"; // 역할 코드는 화면에 찍지 않는다(2026-11-29)
-  return map[role] || "—";
+function roleLabel(member: MemberDescriptor, dictionary: Dictionary): string {
+  return memberTierTeamLabel(member, dictionary.admin.users.console);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -198,7 +196,7 @@ function errLabel(reason: string | undefined, lc: Lc): string {
 type LeaveView = "review" | "calendar" | "balance" | "documents" | "ledger";
 
 // 보기 탭(핸드오프 .lviews): 아이콘 + 라벨, 선택됨 = 채운 남색. leave-views.js 의 순서/아이콘과 같다.
-// 승인자 관리는 사용자 화면(/admin/users)으로 옮겼다 — 모든 역할/권한 부여는
+// 승인자 관리는 사용자 화면(/admin/users)으로 옮겼다 — 모든 단계/권한 부여는
 // 거기로 통합되었으므로 예전 승인자 관리 하위 탭은 제거했다.
 const SUB_TABS: { view: LeaveView; key: keyof Lc; icon: React.ReactNode }[] = [
   { view: "review", key: "subTabReview", icon: <Clock /> },
@@ -629,7 +627,7 @@ export function LeaveQueueClient({
                         </span>
                         <div>
                           <div className="who__nm">{item.applicantName}</div>
-                          <div className="who__sub">{roleLabel(item.applicantRole, dictionary, item.applicantIsDeveloper)}</div>
+                          <div className="who__sub">{roleLabel(item.applicant, dictionary)}</div>
                         </div>
                       </div>
                     </td>
@@ -878,7 +876,7 @@ function LeavePanel({
                 >
                   {item.applicantName}
                 </span>
-                <span className="panel__sub">{roleLabel(item.applicantRole, dictionary, item.applicantIsDeveloper)}</span>
+                <span className="panel__sub">{roleLabel(item.applicant, dictionary)}</span>
               </span>
             </span>
           </div>

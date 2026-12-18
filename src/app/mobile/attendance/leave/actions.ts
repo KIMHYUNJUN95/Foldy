@@ -132,8 +132,8 @@ export async function submitLeaveRequestAction(input: {
   if (input.leaveType === "paid" || input.leaveType === "special") {
     let hasBaseline: boolean;
     try {
-      // 시급 판정 = 휴가 시작일의 고용 형태(0-J J3d — 역할이 아니라 employment_type_history).
-      if (await isLeaveHourlyOn(service, session.organization.id, session.user.id, session.user.role, normalized.startDate)) {
+      // 시급 판정 = 휴가 시작일의 고용 형태(employment_type_history).
+      if (await isLeaveHourlyOn(service, session.organization.id, session.user.id, normalized.startDate)) {
         return { ok: false, error: "hourly_excluded" };
       }
       hasBaseline = await hasAnnualLeaveBaselineRow(service, session.organization.id, session.user.id);

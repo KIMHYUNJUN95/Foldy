@@ -1,4 +1,6 @@
-import type { Role } from "@/config/roles";
+import { ORG_TIERS, type OrgTier } from "@/config/capabilities";
+import { legacyRoleForTier, type LegacyRoleKey } from "@/lib/legacy-role-names";
+import type { LandingMembership } from "@/lib/onboarding-landing";
 import {
   sortMembershipsByJoinedAt,
   type IdentityMembershipRow,
@@ -44,8 +46,21 @@ export function resolveActiveMembership(
   return null;
 }
 
-/** 회사 바꾸기 목록 한 줄 — 화면에 보낼 것만(id · 이름 · 그 회사에서의 내 역할). 회사 status 등 다른 칸은 싣지 않는다. */
-export type SwitchableOrganization = { id: string; name: string; role: Role };
+function asOrgTierValue(value: string | null): OrgTier | null {
+  return value !== null && (ORG_TIERS as readonly string[]).includes(value) ? (value as OrgTier) : null;
+}
+
+/** 멤버십 한 줄 → 도착 판정 입력(단계 + 팀 종류, 0-J J6c). 모르는 값은 null. */
+export function landingOfMembership(row: Pick<IdentityMembershipRow, "tier" | "teams">): LandingMembership {
+  const kind = row.teams?.kind;
+  return { tier: asOrgTierValue(row.tier), teamKind: kind === "office" || kind === "field" ? kind : null };
+}
+
+/**
+ * 회사 바꾸기 목록 한 줄 — 화면에 보낼 것만(id · 이름 · 그 회사에서의 내 단계). 회사 status 등 다른 칸은 싣지 않는다.
+ * `role` 은 @deprecated J6c-3 — 셸 회사 바꾸기 줄이 단계 이름으로 옮겨질 때까지 단계에서 만든 옛 키(판정에 안 씀).
+ */
+export type SwitchableOrganization = { id: string; name: string; tier: OrgTier | null; role: LegacyRoleKey };
 
 /**
  * 회사 바꾸기 화면에 보일 회사 목록(PMS 0-B UI, 2026-12-07). `resolveActiveMembership` 과 **같은 조건**(소속 active ·
@@ -62,9 +77,8 @@ export function listSwitchableOrganizations(
     (row) => row.status === "active" && row.organizations?.status === "active",
   );
   if (rows.length < 2) return [];
-  return rows.map((row) => ({
-    id: row.organization_id,
-    name: row.organizations?.name ?? "",
-    role: row.role,
-  }));
+  return rows.map((row) => {
+    const tier = asOrgTierValue(row.tier);
+    return { id: row.organization_id, name: row.organizations?.name ?? "", tier, role: legacyRoleForTier(tier) };
+  });
 }

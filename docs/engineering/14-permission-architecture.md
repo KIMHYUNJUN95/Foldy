@@ -1,5 +1,7 @@
 # 권한 아키텍처 — 역할과 개인 지정을 하나의 모델로
 
+> **0-J J6c 2단계 (2026-12-18, 커밋 전) — 지금 기준:** 앱 판정은 **단계 표 하나**(`TIER_CAPABILITIES` · `capabilityAllowed`, `src/config/capabilities.ts`). 역할 기본 표 `capability_roles` 와 개인 부여 · 차단 표 `membership_permission_overrides` 는 **앱이 읽지 않는다**(표 삭제는 3단계, 17g §4). `permission.manage` 키는 앱 목록에서 빠짐(DB 줄은 3단계). `src/lib/capability-seed.ts` · `src/config/permission-overrides.ts` · `src/lib/permission-overrides-server.ts` 는 삭제됐다. 아래의 역할 · 개인 지정 서술은 옛 동작 기록이다.
+
 > **0-G G1 (2026-12-08) 덧붙임:** 이 문서의 `developer_super_admin` · 「개발자」 갈래는 **옛 동작**이다. 이제 역할 이름 `developer_super_admin` 은
 > 회사 권한을 주지 않고, 플랫폼 운영자는 세션 `platformOperator`(`platform_admins`)로만 판정한다(`evaluateCapability` 의
 > `platformOperator && platformBypass` — G2 에서 DB 쪽도 정리). `developerOnly`(사용자 관리 위임)는 **그 회사 대표(owner)만** 주고 거둔다(Q4 2026-12-08 — 전무 · 위임받은 사람 불가, 운영자라는 사실은 힘 없음).
@@ -61,15 +63,15 @@
 - 상태: **5단계 진행 중** — 2026-09-10. 채용(`job_application.*`)·사용자 관리(`user.manage`) 전환 완료.
   남은 기능은 하나씩 옮긴다(§9).
 - 구현된 것: `src/config/capabilities.ts`(레지스트리·판정식) · `src/lib/capabilities-server.ts`
-  (서버 리졸버) · `src/lib/capability-seed.ts`(시드 생성) ·
+  (서버 리졸버) · ~~`src/lib/capability-seed.ts`(시드 생성)~~(J6c 2단계 삭제) ·
   `supabase/migrations/202609100001_capability_foundation.sql`(원격 적용 완료) ·
   `AppSession.capabilities` · `/admin/users/[id]` 권한 카드 ·
   `src/lib/__tests__/capability-registry.test.ts`(13건)
 - 사용자 방향 지시(2026-09-10): 「앞으로도 모든 기능은 역할 기반으로 나눠 쓰는 기능도 필요하지만,
   개개인을 특정해 권한을 세분화할 수 있도록도 설계해야 한다. 채용 기능만 중요한 게 아니라 설계
   자체를 그렇게 해야 한다. 차단 모델도 넣고, 사용자 기능에서 관리할 수 있어야 한다.」
-- 관련 코드: `src/config/roles.ts`, `src/config/permission-overrides.ts`,
-  `src/lib/permission-overrides-server.ts`, `src/lib/admin-session.ts`, `src/config/navigation.ts`
+- 관련 코드: `src/config/roles.ts`, `src/config/capabilities.ts`, `src/lib/admin-session.ts`, `src/config/navigation.ts`
+  (`src/config/permission-overrides.ts` · `src/lib/permission-overrides-server.ts` 는 0-J J6c 2단계에서 삭제)
 - 관련 문서: `docs/product/01-user-roles.md`, `docs/engineering/05-rls-permissions.md`,
   `docs/product/27-permission-override-workflow.md`
 
@@ -197,7 +199,7 @@ admin 페이지 14개의 게이트를 전수 확인한 결과:
 벌이 된다 — `actorCanOpenUserManagement` 가 `user.manage` 부여도 함께 인정한다. 레거시 플래그는
 위임 UI 를 권한 부여로 옮기는 5단계까지 남겨 둔다(0명이라 당장 문제는 없다).
 
-**대표 · 전무는 `user.manage` 를 역할로 받는다(2026-10-20 사용자 결정, 권한 정리 ②).** 권한을 바꾸는 자격(`permission.manage`)은
+**대표 · 전무는 `user.manage` 를 역할로 받는다(2026-10-20 사용자 결정, 권한 정리 ②, 옛 동작 — J6c 2단계부터 판정은 단계 표, `permission.manage` 는 앱에서 뺌).** 권한을 바꾸는 자격(`permission.manage`)은
 대표 · 전무에게 있는데 화면 입장권이 없어 개발자가 열어 줘야 했다. 레지스트리 `roles` + `capability_roles`(마이그레이션
 `202610200002`) + 입장 판정 `actorCanOpenUserManagement` · `actorCanManageUsersInOrg`(이제 그 조직의 멤버십 역할로 `evaluateCapability`
 — 예전엔 개인 부여만 봤다). 개인 부여(위임)는 그 회사 대표 또는 그 회사 활성 멤버인 운영자만(`developerOnly` 표시, Q4 2026-12-08 · G1 항목 9 — 예전엔 개발자만).
@@ -250,7 +252,7 @@ DB 헬퍼 `has_org_role` 이 「목록에 `owner` 가 있으면 `senior_managing
 현재 레지스트리(2026-09-10):
 
 ```txt
-permission.manage           권한 관리 (systemOnly — 개인 지정 불가)
+permission.manage           권한 관리 (systemOnly — 개인 지정 불가) — 0-J J6c 2단계에서 앱 키 목록에서 뺌, DB 줄은 3단계에서 지움
 job_application.read        지원서 열람
 job_application.triage      지원서 심사 상태 변경
 job_application.delete      지원서 삭제
@@ -382,7 +384,7 @@ can(user, cap) =
 | --- | --- |
 | `owner` · `senior_managing_director` 에게는 **차단을 걸 수 없다**(G2 — `developer_super_admin` 면역 없앰, DB `has_capability` 와 같음) | 소유자를 잠그면 되돌릴 사람이 없다 |
 | **자기 자신에게 부여·차단 불가** | 이미 DB 제약으로 존재(`no_self_grant`). 차단에도 같이 적용 |
-| 권한 관리 자체(`permission.manage`)는 **개인 부여·차단 대상이 아니다** | 관리 권한을 개인 지정으로 뺏고 주면 잠금 사고가 난다. 역할로만 결정 |
+| 권한 관리 자체(`permission.manage`)는 **개인 부여·차단 대상이 아니다**(옛 결정 — J6c 2단계에서 키 자체를 앱에서 뺌) | 관리 권한을 개인 지정으로 뺏고 주면 잠금 사고가 난다. 역할로만 결정 |
 
 ---
 

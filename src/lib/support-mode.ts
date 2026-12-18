@@ -1,4 +1,5 @@
 import type { AppSession } from "@/lib/session";
+import { legacyRoleForTier, type LegacyRoleKey } from "@/lib/legacy-role-names";
 
 /**
  * 0-G G3 지원 보기(break-glass, 읽기 전용) — 순수 판정 모음.
@@ -144,17 +145,28 @@ export function shouldSkipSideEffectWrite(session: Pick<AppSession, "supportMode
 }
 
 /**
- * 화면에 보이는 역할 — 판정용 역할(`user.role`)과 따로다(표시 전용).
+ * 화면에 보이는 단계(0-J J6c) — 표시 전용. 지원 보기면 「Foldy 지원」, 활성 플랫폼 운영자면 「개발자」(J-D7), 그 밖엔 멤버십 단계
+ * (모르면 null). 역할 이름은 쓰지 않는다.
+ */
+export type DisplayTier = NonNullable<AppSession["user"]["orgTier"]> | "developer" | "support";
+export function displayTierOf(session: Pick<AppSession, "user" | "supportMode">): DisplayTier | null {
+  if (session.supportMode) return "support";
+  if (session.user.platformOperator) return "developer";
+  return session.user.orgTier;
+}
+
+/**
+ * @deprecated J6c-3 — `displayTierOf` 로 옮긴다(셸 · 계정 화면이 아직 부름). 단계에서 만든 옛 이름표 키를 돌려준다(표시 전용).
  * - 지원 보기 세션이면 「Foldy 지원」(0-G Q2 — 운영자가 회사 대표로 보이지 않게).
  * - 활성 플랫폼 운영자면 「개발자」(0-J J-D7 — 계정 메뉴 · 프로필 · 회사 바꾸기 줄). 회사 안 권한은 멤버십 단계 그대로.
  */
-export type DisplayRole = AppSession["user"]["role"] | "support";
+export type DisplayRole = LegacyRoleKey | "support";
 export function displayRoleOf(session: Pick<AppSession, "user" | "supportMode">): DisplayRole {
   if (session.supportMode) return "support";
-  return session.user.platformOperator ? "developer_super_admin" : session.user.role;
+  return session.user.platformOperator ? "developer_super_admin" : legacyRoleForTier(session.user.orgTier);
 }
 
-/** 회사 바꾸기 목록의 표시용 줄 — 활성 운영자면 줄마다 역할을 「개발자」로(J-D7). 고르는 값(id)은 그대로. */
+/** 회사 바꾸기 목록의 표시용 줄 — 활성 운영자면 줄마다 역할을 「개발자」로(J-D7). 고르는 값(id) · 단계(tier)는 그대로. */
 export function displaySwitchableOrganizations(
   session: Pick<AppSession, "user" | "supportMode" | "switchableOrganizations">,
 ): NonNullable<AppSession["switchableOrganizations"]> {

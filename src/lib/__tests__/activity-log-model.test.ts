@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CAPABILITIES, roleCan } from "@/config/capabilities";
+import { CAPABILITIES, tiersWithCapability } from "@/config/capabilities";
 import { getDictionary } from "@/lib/i18n";
 import {
   ACTIVITY_ACTIONS,
@@ -167,12 +167,8 @@ describe("권한 거르기", () => {
     expect(redactActivityRow(full, true)).toMatchObject({ ip: "1.2.3.4", user_agent: "UA" });
   });
 
-  it("activity_log.view 기본 = 대표 · 전무(0-G G1 — 개발자 빠짐, 운영자는 회사 로그를 못 본다)", () => {
-    expect(roleCan("owner", "activity_log.view")).toBe(true);
-    expect(roleCan("senior_managing_director", "activity_log.view")).toBe(true);
-    expect(roleCan("developer_super_admin", "activity_log.view")).toBe(false);
-    expect(roleCan("office_admin", "activity_log.view")).toBe(false);
-    expect(roleCan("part_time_staff", "activity_log.view")).toBe(false);
+  it("activity_log.view = 어드민 단계만(0-J J6c — 단계 표 한 곳)", () => {
+    expect(tiersWithCapability("activity_log.view")).toEqual(["admin"]);
   });
 });
 

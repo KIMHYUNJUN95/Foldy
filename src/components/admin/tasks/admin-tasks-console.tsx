@@ -4423,7 +4423,7 @@ export function AdminTasksConsole({
 
   function SharePopover({ p }: { p: SharePop }) {
     const list = data.users.filter(
-      (u) => u.id !== meId && (!p.q || u.name.includes(p.q) || u.role.includes(p.q)),
+      (u) => u.id !== meId && (!p.q || u.name.includes(p.q) || (u.roleLabel ?? "").includes(p.q)),
     );
     /**
      * 참여자(비작성자)는 **부를 수만** 있다 — 서버가 제거분을 버리므로, 화면에서도 기존 참여자의
@@ -4994,7 +4994,7 @@ export function AdminTasksConsole({
   function NewProjectModal() {
     if (!newProj) return null;
     const list = data.users.filter(
-      (u) => u.id !== meId && (!newProj.q || u.name.includes(newProj.q) || u.role.includes(newProj.q)),
+      (u) => u.id !== meId && (!newProj.q || u.name.includes(newProj.q) || (u.roleLabel ?? "").includes(newProj.q)),
     );
     const toggle = (uid: string) =>
       setNewProj({

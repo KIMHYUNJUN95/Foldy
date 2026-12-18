@@ -18,10 +18,10 @@ export async function loadStaffDocumentRoster(session: AppSession): Promise<Staf
   const service = getSupabaseServiceClient();
   const { data: memberData } = await service
     .from("memberships")
-    .select("user_id, role, joined_at")
+    .select("user_id, joined_at")
     .eq("organization_id", orgId)
     .eq("status", "active");
-  const members = (memberData ?? []) as { user_id: string; role: string; joined_at: string | null }[];
+  const members = (memberData ?? []) as { user_id: string; joined_at: string | null }[];
   const userIds = [...new Set(members.map((m) => m.user_id))];
   if (userIds.length === 0) return [];
 
@@ -68,7 +68,6 @@ export async function loadStaffDocumentRoster(session: AppSession): Promise<Staf
       userId: member.user_id,
       name: profile?.name ?? "",
       nationalityName: nationality ? nationalityName(nationality, locale) : "",
-      role: member.role,
       joinedAt: member.joined_at,
       kind: nationality ? documentKindFor(nationality) : null,
       doc,

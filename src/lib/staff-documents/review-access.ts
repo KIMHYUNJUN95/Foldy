@@ -8,7 +8,7 @@ import { actorCanManageUsersInOrg } from "@/lib/user-management-access";
  */
 export async function canReviewStaffDocuments(session: Pick<AppSession, "capabilities" | "organization" | "user">): Promise<boolean> {
   if (!session.capabilities.includes("staff_documents.view")) return false;
-  return actorCanManageUsersInOrg(session.user.id, session.user.role, session.organization.id);
+  return actorCanManageUsersInOrg(session.user.id, session.organization.id);
 }
 
 /**

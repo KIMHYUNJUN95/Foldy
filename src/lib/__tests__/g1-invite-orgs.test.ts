@@ -10,7 +10,7 @@ vi.mock("@/lib/user-management-access", async () => {
   // 서버 판정 흉내 — 가짜 표에서 그 회사 멤버십 · platform_admins 를 읽어 **진짜 순수 판정** `canManageUsersInOrg` 에 넘긴다.
   const { canManageUsersInOrg } = await import("@/lib/user-management-gate");
   return {
-    actorCanManageUsersInOrg: async (userId: string, _role: string, orgId: string) => {
+    actorCanManageUsersInOrg: async (userId: string, orgId: string) => {
       const db = state.db as { __memberships: Array<Record<string, unknown>>; __platformAdmins: Array<Record<string, unknown>> };
       const membership = db.__memberships.find((m) => m.user_id === userId && m.organization_id === orgId && m.status === "active");
       const platformOperator = db.__platformAdmins.some((p) => p.user_id === userId && p.is_active);
@@ -54,15 +54,15 @@ beforeEach(() => {
 // 0-G G1 재검토 3(2026-12-09) — 운영자도 「모든 회사」가 아니라 **활성 멤버인 회사**만(메뉴 · 문 · 액션과 같은 `canManageUsersInOrg`).
 describe("listManageableOrganizations — 활성 멤버 회사만", () => {
   it("운영자 아닌 대표는 초대 코드 회사 목록이 자기 회사만", async () => {
-    const orgs = await listManageableOrganizations("boss", "owner");
+    const orgs = await listManageableOrganizations("boss");
     expect(orgs.map((o) => o.id)).toEqual([A]);
   });
   it("운영자는 활성 멤버인 회사만(멤버 아닌 B · 정지된 C 는 없음)", async () => {
-    const orgs = await listManageableOrganizations("op", "office_admin");
+    const orgs = await listManageableOrganizations("op");
     expect(orgs.map((o) => o.id)).toEqual([A]);
   });
   it("멤버십 없는 운영자는 빈 목록", async () => {
-    expect(await listManageableOrganizations("lone", "office_admin")).toEqual([]);
+    expect(await listManageableOrganizations("lone")).toEqual([]);
   });
 });
 

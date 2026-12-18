@@ -272,7 +272,7 @@ export async function getCleaningStaffOptions(
   // 청소 작업자 = 권한 키 `cleaning.work` 를 단계로 받는 멤버(0-J J3 — 권한은 멤버십 단계로 정해진다).
   const { data: membershipData, error } = await supabase
     .from("memberships")
-    .select("user_id, role, status")
+    .select("user_id")
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .in("tier", tiersWithCapability("cleaning.work"));

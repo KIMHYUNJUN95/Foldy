@@ -3,13 +3,12 @@
 // 세션 · cookies 에 묶이지 않고 값만 받는다(앱 Bearer API 재사용, docs/planning/23 §6-1).
 // 설계: docs/engineering/14-permission-architecture.md · docs/engineering/17-appendix/17e-0G.md (G-D1 고침)
 
-import { capabilityAllowed, defaultTierForRole, type OrgTier } from "@/config/capabilities";
-import { organizationRoles, type OrganizationRole } from "@/config/roles";
+import { capabilityAllowed, type OrgTier } from "@/config/capabilities";
 
 /**
  * 그 회사에서 사용자를 관리할 수 있나 — `user.manage` 를 권한 판정 하나(`capabilityAllowed`)로 본다: 그 회사 멤버십 **단계**(0-J J3 —
  * 어드민 · 매니저 단계가 키를 가짐) 또는 **그 회사 활성 멤버인 플랫폼 운영자**(G-D1). 멤버십이 없으면 운영자여도 false.
- * 누구를 바꿀 수 있는지(어드민 단계는 어드민도 · 매니저는 스태프 단계까지, J-D3)는 `canChangeTarget` · `rolesAssignableBy` 가 따로 본다.
+ * 누구를 바꿀 수 있는지(어드민 단계는 어드민도 · 매니저는 스태프 단계까지, J-D3)는 `canChangeTarget` 이 따로 본다.
  */
 export function canManageUsersInOrg(input: { orgTier: OrgTier | null; platformOperator: boolean }): boolean {
   return capabilityAllowed({ capability: "user.manage", orgTier: input.orgTier, platformOperator: input.platformOperator });
@@ -19,11 +18,11 @@ export function canManageUsersInOrg(input: { orgTier: OrgTier | null; platformOp
 export type OrgActor = { orgTier: OrgTier | null; platformOperator: boolean };
 
 /**
- * 그 회사 안에서 행위자의 순서(0-J J3c, 2026-12-10 사용자 결정 「대표 역할 없음 · 맨 위 = 어드민 단계」) — 누구를 바꾸고 어떤 역할을
+ * 그 회사 안에서 행위자의 순서(0-J J3c, 2026-12-10 사용자 결정 「대표 역할 없음 · 맨 위 = 어드민 단계」) — 누구를 바꾸고 어떤 단계를
  * 줄 수 있는지 · 어드민만 하는 일은 이 값 하나로 본다. 순서는 단계 그대로(어드민 > 매니저 > 스태프).
  * - 그 회사 활성 멤버인 플랫폼 운영자 = 어드민(J3 와 같은 규칙 — 운영자 + 멤버는 모든 키, `capabilityAllowed`).
  * - 멤버십이 없으면(지원 보기 세션 포함 — `orgTier` 가 null) null = 아무 순서도 없음.
- * 역할 이름(owner · 전무 등)은 보지 않는다 — 역할은 표시 · 기본 단계(`defaultTierForRole`)의 입력일 뿐이다.
+ * 역할 이름은 보지 않는다(0-J J6c — 앱은 옛 역할을 읽지 않는다).
  */
 export type ActorRank = OrgTier;
 
@@ -49,15 +48,4 @@ const TIER_ORDER: Record<OrgTier, number> = { staff: 1, manager: 2, admin: 3 };
 export function rankOutranksTier(actor: OrgTier | null, tier: OrgTier): boolean {
   if (actor === null) return false;
   return TIER_ORDER[actor] > TIER_ORDER[tier];
-}
-
-/**
- * 이 사람이 줄 수 있는 역할 — 서버 `canAssignRole`(src/actions/users.ts) · 역할 고르기 화면 · 초대 코드가 같이 쓴다(0-J J3c — 단계 순서).
- * - 어드민 단계: 모든 역할(어드민이 맨 위 — 다른 사람을 어드민으로 만들 수 있다).
- * - 매니저 단계: 기본 단계가 스태프인 역할만(J-D3 — 매니저는 스태프만 추가 · 수정).
- * - 스태프 단계 · 멤버십 없음: 없음.
- */
-export function rolesAssignableBy(actor: OrgTier | null): readonly OrganizationRole[] {
-  if (actor === "admin") return organizationRoles;
-  return organizationRoles.filter((role) => rankOutranksTier(actor, defaultTierForRole(role)));
 }

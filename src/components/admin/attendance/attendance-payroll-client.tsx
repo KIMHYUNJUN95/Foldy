@@ -1,6 +1,6 @@
 "use client";
 
-import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
+import { memberTierLabel, type MemberLabelCopy } from "@/lib/member-descriptor";
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import {
@@ -352,7 +352,7 @@ export function AttendancePayrollClient({
           weekly={weeklyLimit[panelRow.userId] ?? null}
           c={c}
           shared={shared}
-          roles={dictionary.roles as Record<string, string>}
+          memberCopy={dictionary.admin.users.console}
           localeTag={localeTag}
           advanced={advanced}
           onClose={() => openPanel(null)}
@@ -418,7 +418,7 @@ function PayrollPanel({
   weekly,
   c,
   shared,
-  roles,
+  memberCopy,
   localeTag,
   advanced,
   onClose,
@@ -430,7 +430,7 @@ function PayrollPanel({
   weekly: WeeklyLimitChip | null;
   c: Att;
   shared: AdminExportLabels;
-  roles: Record<string, string>;
+  memberCopy: MemberLabelCopy;
   localeTag: string;
   advanced: boolean;
   onClose: () => void;
@@ -552,7 +552,7 @@ function PayrollPanel({
                 >
                   {row.userName}
                 </span>
-                <span className="panel__sub">{attendanceRoleLabel(row.role, roles, row.isDeveloper)}</span>
+                <span className="panel__sub">{memberTierLabel(row.member, memberCopy) || "—"}</span>
               </span>
             </span>
           </div>

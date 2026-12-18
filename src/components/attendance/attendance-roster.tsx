@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * AttendanceRoster — 매니저/오피스 역할 전용 일일 출근자 명단.
+ * AttendanceRoster — 명단을 볼 권한(`canViewRoster`)이 있는 사람 전용 일일 출근자 명단.
  * 화이트 리디자인(2026-10-13, 시안 AttRosterM-Phone · Fold · Tablet): 제목 · 「오늘 n명 출근 · 실시간」 → ‹ 날짜 › · 오늘 →
- * 상태 막대 + 범례 → 줄(이름 · 역할 · 현장 · 출근 → 퇴근 · 상태 · 전화). 태블릿 가로는 왼쪽 달력 · 요약 | 오른쪽 줄.
+ * 상태 막대 + 범례 → 줄(이름 · 단계 · 고용 형태 · 현장 · 출근 → 퇴근 · 상태 · 전화). 태블릿 가로는 왼쪽 달력 · 요약 | 오른쪽 줄.
  * 날짜 변경 시 router.replace로 ?date= 파라미터를 업데이트해 서버 컴포넌트를 재실행.
  */
 
@@ -95,7 +95,7 @@ function RosterLine({
       <span className="ro-line__av">{entry.avatarInitial}</span>
       <span className="ro-line__b">
         <span className="ro-line__t">
-          {entry.name} <small>{entry.role}</small>
+          {entry.name} <small>{entry.memberLabel}</small>
           <WeeklyLimitBadge chip={weekly} copy={copy} />
         </span>
         <span className="ro-line__m">

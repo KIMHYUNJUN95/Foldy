@@ -31,8 +31,8 @@ export type MobileInviteRow = {
   code: string;
   name: string;
   organizationId: string;
-  /** 코드의 실제 단계 — 예전 코드(tier 비어 있음)는 역할의 기본 단계(서버가 계산, 결정 B). */
-  tier: OrgTier;
+  /** 코드의 단계 — null = 단계 없는 옛 코드(사용 불가 · 어드민에게만 보임, 0-J J6c). */
+  tier: OrgTier | null;
   /** 가입할 때 붙는 고용 형태 — null 이면 「나중에」. */
   employmentType: "hourly" | "salaried" | null;
   used: number;
@@ -94,7 +94,8 @@ export function MobileInvites({
   const dict = getDictionary(locale);
   const c = dict.admin.users.console;
   const settings = dict.admin.settings;
-  const tierName = (value: OrgTier) => (value === "admin" ? c.wTierAdmin : value === "manager" ? c.wTierManager : c.wTierStaff);
+  const tierName = (value: OrgTier | null) =>
+    value === null ? "—" : value === "admin" ? c.wTierAdmin : value === "manager" ? c.wTierManager : c.wTierStaff;
   const empName = (value: "hourly" | "salaried" | null) => (value === "hourly" ? c.empHourly : value === "salaried" ? c.empSalaried : c.wEmpLater);
   const rowTierText = (row: MobileInviteRow) => (row.employmentType ? `${tierName(row.tier)} · ${empName(row.employmentType)}` : tierName(row.tier));
   const [pending, startTransition] = useTransition();

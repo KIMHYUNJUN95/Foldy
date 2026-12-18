@@ -1,32 +1,10 @@
-export const platformRoles = ["developer_super_admin"] as const;
+import type { LegacyRoleKey } from "@/lib/legacy-role-names";
 
-export const organizationRoles = [
-  "owner",
-  "senior_managing_director",
-  "office_admin",
-  "cs_staff",
-  "field_manager",
-  "staff",
-  "part_time_staff",
-] as const;
-
-export const roles = [...platformRoles, ...organizationRoles] as const;
-
-export type PlatformRole = (typeof platformRoles)[number];
-export type OrganizationRole = (typeof organizationRoles)[number];
-export type Role = (typeof roles)[number];
-
-// 관리자 웹 접근 = part_time_staff 를 제외한 모두 (2026-07-13 확정). field_manager/staff 도
-// /admin/* 에 들어갈 수 있으며, 민감한 페이지(사용자, 설정, 급여)는 더 엄격한 페이지별 게이트를 따로 적용한다.
-export const adminWebRoles = [
-  "developer_super_admin",
-  "owner",
-  "senior_managing_director",
-  "office_admin",
-  "cs_staff",
-  "field_manager",
-  "staff",
-] as const satisfies readonly Role[];
+/**
+ * @deprecated J6c-3 — 옛 역할 키 타입. 사람은 단계(admin · manager · staff) · 팀 종류 · 고용 형태로만 정한다(0-J J6c).
+ * 아직 이 타입을 쓰는 화면(셸 회사 바꾸기 · 설정 액션 · 공지)이 단계로 옮겨지면 지운다. 키 목록은 `src/lib/legacy-role-names.ts` 한 곳.
+ */
+export type Role = LegacyRoleKey;
 
 /**
  * 게시판 글 고정 · 고정 해제 — 게시판 관리 권한(`board.manage`)만(2026-11-25 사용자 결정: 알바 작성자는 자기 글도 고정 못 한다).
@@ -40,7 +18,7 @@ export function canPinBoardPosts(capabilities: readonly string[] | null | undefi
 
 /**
  * 「주인(작성자 · 제보자 · 담당자)만」 게이트 — 주인 본인이거나, 그 기능의 「남의 것도」 회사 권한 키
- * (`task.manage_any` · `suggestion.manage_any` 등, 대표 · 전무 기본 · 개인 부여)를 가졌으면 통과.
+ * (`task.manage_any` · `suggestion.manage_any` 등)를 가졌으면 통과.
  * 0-G G1(2026-12-08)에서 `isOwnerOrPlatformDeveloper` 를 대신한다 — 세션 역할이 더는 개발자가 아니라서(17e §5-1).
  * `canManageAny` 는 서버가 `session.capabilities` 로 정한 값을 넘긴다.
  */
@@ -53,78 +31,10 @@ export function isOwnerOrCanManageAny(
   return !!ownerUserId && ownerUserId === viewerId;
 }
 
-export const fieldModeRoles = [
-  "field_manager",
-  "staff",
-  "part_time_staff",
-] as const satisfies readonly Role[];
-
-export const fieldOperationRoles = [
-  "owner",
-  "senior_managing_director",
-  ...fieldModeRoles,
-] as const satisfies readonly Role[];
-
-// 관리자 웹 진입 · 모드 전환은 권한 키 `admin_web.access` 로 옮겼다(2026-10-21, `hasAdminWebAccess`). `adminWebRoles` 는
-// 그 키의 역할 기본값과 같은 목록이고, 공지 대상 필터처럼 「역할 묶음」이 필요한 곳만 쓴다.
-
-/**
- * 역할이 기본으로 도착하는 화면 — 접근 *가능한* 곳과는 별개다. 현장 역할
- * (field_manager/staff/part_time)은 field_manager/staff 도 관리자 웹을 열 수 있지만
- * 기본은 모바일이고, 사무/개발 역할은 기본이 관리자다. 기본 라우팅 / 선호 모드에 쓰이므로
- * 현장 역할에 관리자 접근을 줘도 기본 도착 화면은 바뀌지 않는다.
- */
-export function defaultsToAdminSurface(role: Role) {
-  return !(fieldModeRoles as readonly Role[]).includes(role);
-}
-
-export function canAccessFieldOperations(role: Role) {
-  return (fieldOperationRoles as readonly Role[]).includes(role);
-}
-
-// 남의 청소 기록 보기(예전 `cleaningRecordViewerRoles` · `canViewOthersCleaning`)는 권한 키 `cleaning.read_all` 로 옮겼다(2026-10-20).
-
 /**
  * 모든 조직 멤버는 근태 현황(오늘 근무 중인 사람)을 볼 수 있다.
  * `cleaning.read_all` 과는 별개 — 현황은 권한이 필요한 뷰가 아니다.
  */
-export const rosterViewerRoles = roles as readonly Role[];
-
 export function canViewRoster(): boolean {
   return true;
 }
-
-// 일일 업무일지 생성은 권한 키 `can_generate_report` 로만 판정한다(2026-10-21) — 예전 `profiles.can_generate_report` 표시는
-// 마이그레이션에서 개인 부여로 옮겼다.
-
-/**
- * 온보딩에서 보여주는 사용자용 초대 카테고리 5개.
- * 각각 DB organization_role 슬러그 하나에 대응한다.
- * cs_staff 는 초대 카테고리로 직접 노출하지 않는다 (관리자 지정 전용).
- */
-export const INVITE_CATEGORIES = [
-  "part_time_staff",
-  "office_staff",
-  "field_staff",
-  "part_time_manager",
-  "owner",
-] as const;
-
-export type InviteCategory = (typeof INVITE_CATEGORIES)[number];
-
-export const inviteCategoryToRole: Record<InviteCategory, OrganizationRole> = {
-  part_time_staff: "part_time_staff",
-  office_staff: "office_admin",
-  field_staff: "staff",
-  part_time_manager: "field_manager",
-  owner: "owner",
-};
-
-export const roleToInviteCategory: Partial<Record<OrganizationRole, InviteCategory>> = {
-  part_time_staff: "part_time_staff",
-  office_admin: "office_staff",
-  staff: "field_staff",
-  field_manager: "part_time_manager",
-  owner: "owner",
-};
-

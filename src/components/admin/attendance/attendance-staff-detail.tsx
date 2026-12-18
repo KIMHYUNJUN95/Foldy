@@ -1,6 +1,6 @@
 "use client";
 
-import { attendanceRoleLabel, sessionInOutText, sessionTimeLabels } from "@/lib/attendance-console-labels";
+import { attendanceMemberLabel, sessionInOutText, sessionTimeLabels } from "@/lib/attendance-console-labels";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -143,7 +143,7 @@ export function AttendanceStaffDetail({
             ) : null}
           </div>
           <div className="uhead__sub">
-            {attendanceRoleLabel(data.user.role, dictionary.roles as Record<string, string>, data.user.isDeveloper)}
+            {attendanceMemberLabel(data.user.member, dictionary.admin.users.console)}
             <span className="sep" />
             {data.monthLabel}
           </div>

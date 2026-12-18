@@ -8,7 +8,8 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { AttendanceReviewState, AttendanceSessionRow } from "@/lib/attendance";
 import { localizeAttendanceSiteName, type AttendanceSiteDisplayRow } from "@/lib/attendance-site-display";
 import { getOrgBuildingNames } from "@/lib/buildings/catalog";
-import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
+import { EMPTY_MEMBER_DESCRIPTOR, memberTierEmploymentLabel, type MemberDescriptor } from "@/lib/member-descriptor";
+import { loadMemberDescriptors } from "@/lib/member-descriptor-server";
 
 // 문자열 리터럴이어야 타입 수준 파싱이 된다(배열 join 은 GenericStringError 로 떨어진다).
 const ROSTER_SESSION_SELECT = "id, user_id, clock_in_at, clock_out_at, clock_in_site_id, clock_out_site_id, review_state, invalidated_at" as const;
@@ -29,9 +30,8 @@ export type RosterEntry = {
   userId: string;
   name: string;
   avatarInitial: string;
-  role: string;        // 표시용 역할 라벨(활성 플랫폼 운영자면 「개발자」, 0-J J-D7)
-  roleCode: string;    // DB 의 원본 역할 enum 값
-  isDeveloper: boolean; // 0-J J-D7 — 표시만(거르기 · 판정은 roleCode)
+  memberLabel: string;      // 「단계 · 고용 형태(그날)」 표시 글자(개발자 포함, J-D7 · 17g §7-1)
+  member: MemberDescriptor;
   phoneNumber: string | null;
   siteName: string;         // 출근 사이트명
   clockOutSiteName: string; // 퇴근 사이트명
@@ -81,11 +81,6 @@ function resolveRosterLocale(locale: string): Locale {
   return "ko";
 }
 
-function roleDisplayLabel(roleCode: string, locale: string, isDeveloper = false): string {
-  const roles = getDictionary(resolveRosterLocale(locale)).roles as Record<string, string>;
-  if (isDeveloper && roles.developer_super_admin) return roles.developer_super_admin;
-  return roles[roleCode] ?? roleCode;
-}
 
 function deriveStatus(
   invalidatedAt: string | null,
@@ -135,29 +130,26 @@ export async function getAttendanceRoster(
 
   // 2. 프로필, 멤버십, 사이트 이름, 브레이크 병렬 조회
   type ProfileSnap = { id: string; name: string | null; phone_number: string | null };
-  type MembershipSnap = { user_id: string; role: string };
   type SiteSnap = AttendanceSiteDisplayRow & { id: string };
   type BreakSnap = { session_id: string; started_at: string; ended_at: string | null };
 
-  const [profilesRes, membershipsRes, sitesRes, breaksRes, operatorIds, startSettings] = await Promise.all([
+  const [profilesRes, memberById, sitesRes, breaksRes, startSettings] = await Promise.all([
     supabase.from("profiles").select("id, name, phone_number").in("id", userIds),
-    supabase.from("memberships").select("user_id, role").in("user_id", userIds).eq("organization_id", organizationId).eq("status", "active"),
+    loadMemberDescriptors(supabase, organizationId, userIds, { employmentOn: operatingDate }),
     siteIds.length > 0
       ? supabase.from("attendance_sites").select("id, name, properties(display_name_ko, display_name_ja, display_name_en)").eq("organization_id", organizationId).in("id", siteIds)
       : Promise.resolve({ data: [] as SiteSnap[], error: null }),
     supabase.from("attendance_breaks").select("session_id, started_at, ended_at").eq("organization_id", organizationId).in("session_id", sessionIds),
-    readActiveOperatorIds(supabase, userIds),
     readRosterSettings(supabase, organizationId),
   ]);
 
   const firstStarts = await loadRosterStarts(supabase, organizationId, operatingDate, sessions, startSettings);
 
   const profiles = (profilesRes.data ?? []) as unknown as ProfileSnap[];
-  const memberships = (membershipsRes.data ?? []) as unknown as MembershipSnap[];
   const sites = (sitesRes.data ?? []) as unknown as SiteSnap[];
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
-  const membershipMap = new Map(memberships.map((m) => [m.user_id, m.role]));
+  const memberCopy = getDictionary(resolveRosterLocale(locale)).admin.users.console;
   // 근무지 이름은 보는 사람 언어로(2026-10-22) — 전엔 저장된 이름(사무실 · 아라키초A)을 그대로 보였다.
   const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
   const siteMap = new Map(sites.map((s) => [s.id, localizeAttendanceSiteName(s, locale, siteBuildingNames)]));
@@ -174,7 +166,7 @@ export async function getAttendanceRoster(
   // 3. 엔트리 조합
   const allEntries: RosterEntry[] = sessions.map((session) => {
     const profile = profileMap.get(session.user_id);
-    const roleCode = membershipMap.get(session.user_id) ?? "";
+    const member = memberById.get(session.user_id) ?? EMPTY_MEMBER_DESCRIPTOR;
     const breaks = breaksBySession.get(session.id) ?? [];
     const openBreak = breaks.find((b) => !b.ended_at) ?? null;
     const closedBreaks = breaks.filter((b) => b.ended_at);
@@ -192,17 +184,14 @@ export async function getAttendanceRoster(
       hasOpenBreak,
     );
     const rawName = profile?.name?.trim() ?? "";
-    // 「개발자」 표시(0-J J-D7) — 글자만. roleCode(필터 · 정렬)는 멤버십 역할 그대로.
-    const isDeveloper = operatorIds.has(session.user_id);
 
     return {
       sessionId: session.id,
       userId: session.user_id,
       name: rawName || "?",
       avatarInitial: rawName ? rawName.slice(0, 1) : "?",
-      role: roleDisplayLabel(roleCode, locale, isDeveloper),
-      roleCode,
-      isDeveloper,
+      memberLabel: memberTierEmploymentLabel(member, memberCopy),
+      member,
       phoneNumber: profile?.phone_number ?? null,
       siteName: siteMap.get(session.clock_in_site_id ?? "") ?? "",
       clockOutSiteName: siteMap.get(session.clock_out_site_id ?? "") ?? "",

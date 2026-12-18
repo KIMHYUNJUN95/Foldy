@@ -301,9 +301,13 @@ async function legacyPayrollRows(userIds: string[], localeTag: string) {
     rows.push({
       userId,
       userName: (tables.profiles.find((p) => p.id === userId)?.name as string) ?? "—",
-      role: (membership?.role as string | undefined) ?? null,
-      // 0-J J-D7 표시 전용 — 활성 운영자(platform_admins)면 true. 급여 숫자와는 무관.
-      isDeveloper: (tables.platform_admins ?? []).some((p) => p.user_id === userId && p.is_active === true),
+      // 사람 표시(J6c) — 단계 · 개발자만. 고용 형태는 그 달 칩(`employment`)이 따로 있다. 급여 숫자와는 무관.
+      member: {
+        tier: (membership?.tier as "admin" | "manager" | "staff" | undefined) ?? null,
+        teamKind: null,
+        employmentType: null,
+        isDeveloper: (tables.platform_admins ?? []).some((p) => p.user_id === userId && p.is_active === true),
+      },
       employment,
       employmentMissing: employment === "none" && sessionUserIds.has(userId),
       totalPaidMinutes: effectivePaidMinutes,
@@ -380,7 +384,8 @@ describe("admin payroll batch = per-user pay view", () => {
     const batch = counter.queries;
     counter.queries = 0;
     await legacyPayrollRows([ADMIN, A, B, C, D, E], "ko-KR");
-    expect(batch).toBeLessThan(15);
+    // 16 = 사람 표시(단계 · 팀) 읽기 한 번 추가(J6c) — 사람 수와 무관한 고정 수.
+    expect(batch).toBeLessThan(16);
     expect(batch).toBeLessThan(counter.queries);
   });
 

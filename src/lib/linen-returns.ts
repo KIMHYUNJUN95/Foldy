@@ -1,5 +1,4 @@
 import { revalidatePath } from "next/cache";
-import { organizationRoles, type Role } from "@/config/roles";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { getActiveRoomCatalogServer } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
@@ -55,10 +54,6 @@ export function canManageLinenRecord(
 ): boolean {
   if (session.user.id === record.registeredByUserId) return true;
   return session.capabilities.includes("linen.manage");
-}
-
-function isOrganizationRole(role: Role): boolean {
-  return (organizationRoles as readonly string[]).includes(role);
 }
 
 // ── 도쿄 월 범위 ────────────────────────────────────────────
@@ -349,7 +344,7 @@ export async function isKnownBuilding(
 ): Promise<boolean> {
   if (!building) return false;
   const buildings = await getLinenBuildings(session);
-  // 비조직(플랫폼) 세션에서 카탈로그를 쓸 수 없으면 막지 않는다.
-  if (buildings.length === 0) return isOrganizationRole(session.user.role) ? false : true;
+  // 세션은 늘 회사 멤버십(또는 지원 보기)이라 카탈로그가 비면 막는다(0-J J6c — 예전 「비조직 세션」 갈래는 닿지 않았다).
+  if (buildings.length === 0) return false;
   return buildings.includes(building);
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { attendanceRoleLabel, formatAdminDate } from "@/lib/attendance-console-labels";
+import { formatAdminDate } from "@/lib/attendance-console-labels";
+import { memberTierLabel } from "@/lib/member-descriptor";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -50,7 +51,7 @@ import { formatOptionalAdminYen } from "../shared/admin-format";
 import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 
 type Att = Dictionary["admin"]["attendanceConsole"];
-type Filter = "all" | "hourly" | "salaried" | "check";
+type Filter = "all" | "hourly" | "salaried" | "unknown" | "check";
 
 function Ic({ children }: { children: React.ReactNode }) {
   return <span className="ic">{children}</span>;
@@ -181,6 +182,7 @@ export function AttendanceWagesClient({
       all: rows.length,
       hourly: rows.filter((r) => r.employment === "hourly").length,
       salaried: rows.filter((r) => r.employment === "salaried").length,
+      unknown: rows.filter((r) => r.employment === "unknown").length,
       check: rows.filter((r) => r.payroll.issues.length > 0).length,
     }),
     [rows],
@@ -191,9 +193,7 @@ export function AttendanceWagesClient({
         ? rows
         : filter === "check"
           ? rows.filter((r) => r.payroll.issues.length > 0 || leaving.has(r.userId))
-          : rows.filter((r) =>
-              filter === "hourly" ? r.employment === "hourly" : r.employment === "salaried",
-            ),
+          : rows.filter((r) => r.employment === filter),
     [rows, filter, leaving],
   );
 
@@ -230,6 +230,14 @@ export function AttendanceWagesClient({
           >
             {c.wageFilterSalaried}
             <span className="cnt">{counts.salaried}</span>
+          </button>
+          <button
+            type="button"
+            className={filter === "unknown" ? "on" : ""}
+            onClick={() => setFilter("unknown")}
+          >
+            {c.wageTagUnknown}
+            <span className="cnt">{counts.unknown}</span>
           </button>
           <button
             type="button"
@@ -296,7 +304,7 @@ export function AttendanceWagesClient({
                         <div>
                           <div className="who__nm">{r.userName}</div>
                           <div className="who__sub">
-                            {attendanceRoleLabel(r.role, dictionary.roles as Record<string, string>, r.isDeveloper)} ·{" "}
+                            {memberTierLabel(r.member, dictionary.admin.users.console) || "—"} ·{" "}
                             {/* 이력 줄이 없는 사람은 「시급」으로 보이지 않게 — 미정 표시(0-J J3d). 패널에서 첫 고용 형태를 저장한다. */}
                             {r.employment === "unknown" ? (
                               <span className="who__flag">{c.wageTagUnknown}</span>
@@ -596,7 +604,7 @@ function WagePanel({
                 >
                   {row.userName}
                 </span>
-                <span className="panel__sub">{attendanceRoleLabel(row.role, getDictionary(locale).roles as Record<string, string>, row.isDeveloper)}</span>
+                <span className="panel__sub">{memberTierLabel(row.member, getDictionary(locale).admin.users.console) || "—"}</span>
               </span>
             </span>
           </div>

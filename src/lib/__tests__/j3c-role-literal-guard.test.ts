@@ -22,32 +22,10 @@ const PATTERN = new RegExp(
 
 /**
  * 파일 → 허용 개수(정확히 이 수 — 줄어들면 목록도 줄인다). 「맨 위」는 어드민 단계(2026-12-10 — 대표 역할 없음)라 owner 역할 판정은 남기지 않는다.
- * 이유: 옛 역할 표(J6) · 표시 이름표만 · J3d 에서 남긴 ★(교육 담당 — 출근 시각 기본값은 J3e 에서 근무 조건으로) · 결정 6 기본값 한 곳 · 공지 대상(J4) · 프로젝트의 owner/member(조직 역할 아님).
+ * 0-J J6c 2단계에서 옛 역할 표 · 값 검사 · 기본값 · 공지 옮김 규칙을 모두 지웠다 — 남은 것은 표시 이름표 하나와 조직 역할이 아닌 프로젝트 owner/member 뿐.
+ * 옛 역할 키 자체의 출입은 `j6c-2-role-guard.test.ts` 가 따로 지킨다.
  */
 const ALLOWED: Record<string, number> = {
-  // 옛 역할 표(J6 에서 지움) — 전무가 owner 전용 키를 물려받는 규칙(판정에 안 쓰임, J3 부터 capability_tiers)
-  "src/config/capabilities.ts": 2,
-  // 표시 이름표만(권한 아님)
-  "src/components/admin/cleaning-assign/format.ts": 3,
-  "src/lib/directory-role-tag.ts": 3,
-  // ★ J3d 에서 남김 — 깨끗한 짝이 없다(17f §5 「J3d 결과」): 교육 담당 기본값(field_manager, J6). 처음 출근 시각 기본값은 J3e 에서
-  // 근무 조건 표(§3-5)로 옮겨 지웠다(day-state.ts 의 LATE_START_ROLES — j3e-work-conditions.test.ts 가 다시 못 들어오게 지킨다).
-  "src/components/admin/cleaning-assign/assign-settings.tsx": 2,
-  "src/lib/cleaning-assign/data.ts": 1,
-  // 결정 6 기본값(이력 줄 없을 때 아르바이트 → 시급) — 이 한 곳뿐(J3d, employment-type.ts)
-  "src/lib/employment-type.ts": 1,
-  // 공지 대상 — J4 에서 판정은 단계 · 고용 형태 · 팀으로 옮김(읽기 · 알림 · 사진 경로는 역할을 안 본다). 남은 것:
-  // 옛 역할 → 새 대상 옮김 규칙 한 곳(SQL 짝, J6 에서 작성 창이 바뀌면 지움). 작성기는 J5 ⑤ 에서 단계 · 고용 형태 · 팀 세 칸으로 바뀌어 빠짐.
-  "src/lib/announcement-target.ts": 2,
-  // 역할으로 묶은 표 — J6(옛 역할 표 지우기) 대상: 현장 모드 · 현장 업무 역할 · 지우기 면제 역할(DENY_IMMUNE_ROLES —
-  // J3 부터 판정에 안 쓰임). 시급 역할(hourlyRoles)은 J3d 에서 지움(고용 형태 판정으로).
-  "src/config/roles.ts": 2,
-  // 값 검사(들어온 문자열이 조직 역할인지) — 권한 판정 아님
-  "src/actions/users.ts": 1,
-  "src/lib/admin-linen-returns.ts": 1,
-  "src/lib/linen-returns.ts": 1,
-  // hasAnyRole 정의 + 안쪽 includes — 부르는 곳 없음(새로 부르면 이 수가 늘어 깨진다)
-  "src/lib/admin-session.ts": 2,
   // 프로젝트 · 할 일의 owner/member — 조직 역할이 아님
   "src/app/admin/tasks/actions.ts": 1,
   "src/app/mobile/tasks/projects/actions.ts": 2,

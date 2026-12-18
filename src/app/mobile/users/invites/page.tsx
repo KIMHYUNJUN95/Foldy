@@ -29,7 +29,7 @@ export default async function MobileInvitesPage() {
   const c = dict.admin.users.console;
   const service = getSupabaseServiceClient();
 
-  const manageable = await listManageableOrganizations(session.user.id, session.user.role);
+  const manageable = await listManageableOrganizations(session.user.id);
   // 만들기 폼 · 목록은 지금 세션 조직만(PMS 0-F 3단계) — 서버(`createInviteCodeAs`)도 세션 조직 밖은 거절한다.
   const organizations = manageable.filter((organization) => organization.id === session.organization.id);
   const organizationIds = organizations.map((organization) => organization.id);
@@ -87,7 +87,7 @@ export default async function MobileInvitesPage() {
 
   // 고를 수 있는 단계 · 고용 형태 — 그 회사 멤버십 단계로 서버 판정과 같은 함수(0-J J5 ⑦, J-D3 · 결정 5).
   const formOptions = await inviteFormOptionsInOrg(
-    { userId: session.user.id, role: session.user.role, sessionOrganizationId: session.organization.id },
+    { userId: session.user.id, sessionOrganizationId: session.organization.id },
     session.organization.id,
   );
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
+import { memberTierTeamLabel, type MemberDescriptor } from "@/lib/member-descriptor";
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { AdminDateRangePicker } from "@/components/admin/shared/admin-date-range-picker";
@@ -17,8 +17,8 @@ import { countLeaveLedgerByStatus, filterLeaveLedger, leaveLedgerProcessedKey, t
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
-function roleLabel(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
-  return attendanceRoleLabel(role, dictionary.roles as Record<string, string>, isDeveloper);
+function roleLabel(member: MemberDescriptor, dictionary: Dictionary): string {
+  return memberTierTeamLabel(member, dictionary.admin.users.console);
 }
 
 function typeBadgeClass(type: LeaveType): string {
@@ -224,7 +224,7 @@ export function LeaveLedgerView({
                           </span>
                           <div>
                             <div className="who__nm">{e.applicantName}</div>
-                            <div className="who__sub">{roleLabel(e.applicantRole, dictionary, e.applicantIsDeveloper)}</div>
+                            <div className="who__sub">{roleLabel(e.applicant, dictionary)}</div>
                           </div>
                         </div>
                       </td>

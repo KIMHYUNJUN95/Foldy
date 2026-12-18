@@ -1,9 +1,8 @@
-import { defaultTierForRole, ORG_TIERS, type OrgTier } from "@/config/capabilities";
-import { organizationRoles, type OrganizationRole } from "@/config/roles";
+import { ORG_TIERS, type OrgTier } from "@/config/capabilities";
 import type { EmploymentType } from "@/lib/attendance";
 
 /**
- * 공지 대상 — 0-J J4(17f §3-4). 대상은 역할 이름이 아니라 **단계 · 고용 형태 · 팀** 세 칸으로 고른다.
+ * 공지 대상 — 0-J J4(17f §3-4). 대상은 **단계 · 고용 형태 · 팀** 세 칸으로 고른다.
  * 한 칸 안은 OR(관리자 또는 매니저), 칸끼리는 AND(스태프 단계이면서 시급). 빈 칸은 제한 없음 — 세 칸이 모두 비면 아무도 아니다.
  * DB 쪽 같은 판정은 `public.is_announcement_target`(202612170101) — 공지 읽기 · 댓글 · 팝업 · 읽음 RLS 가 쓴다.
  * 순수 모듈 — 세션 · 쿠키 없이 데이터만 받는다(모바일 · 관리자 · 알림 · 사진 경로, 앞으로 RN API 가 같이 쓴다).
@@ -18,7 +17,7 @@ export type AnnouncementTargetSets = {
 };
 
 export type AnnouncementTarget = AnnouncementTargetSets & {
-  /** `roles` = 「고른 사람만」(J6 에서 이름을 바꾼다). */
+  /** `roles` = 「고른 사람만」(DB enum 값 그대로). */
   scope: "everyone" | "roles";
 };
 
@@ -40,57 +39,14 @@ export type AnnouncementTargetRow = {
 const isTier = (v: string): v is OrgTier => (ORG_TIERS as readonly string[]).includes(v);
 const isEmployment = (v: string): v is EmploymentType => (EMPLOYMENT_TYPES as readonly string[]).includes(v);
 
-/**
- * 옛 역할 고르기 → 새 대상(지난 공지 옮기기 · 작성 창 칩 저장). SQL `announcement_target_tiers_from_roles` ·
- * `announcement_target_employment_from_roles` 와 같은 규칙(짝 확인 = md5, j4 시험 · guard-sim):
- * 단계 = 고른 역할의 기본 단계 모음. 고용 형태 = 고른 역할이 모두 스태프 단계이고 그중 한쪽(아르바이트 / 직원)만일 때만
- * 시급 / 시급 아님, 그 밖엔 제한 없음. 팀 = 없음.
- */
-export function announcementTargetFromRoles(roles: readonly string[]): AnnouncementTargetSets {
-  const picked = organizationRoles.filter((role) => roles.includes(role));
-  const tierSet = new Set(picked.map((role) => defaultTierForRole(role)));
-  const tiers = ORG_TIERS.filter((tier) => tierSet.has(tier));
-  let employmentTypes: EmploymentType[] = [];
-  if (tiers.length === 1 && tiers[0] === "staff") {
-    const partTime = picked.includes("part_time_staff");
-    const other = picked.some((role) => role !== "part_time_staff");
-    if (partTime && !other) employmentTypes = ["hourly"];
-    else if (!partTime && other) employmentTypes = ["salaried"];
-  }
-  return { tiers, employmentTypes, teamIds: [] };
-}
-
-/** 작성 창(역할 칩 — 모양 그대로, J4)에서 고른 것 → 새 대상. 전체면 세 칸 모두 비움. */
-export function announcementTargetFromPicker(scope: "everyone" | "roles", roles: readonly string[]): AnnouncementTarget {
-  if (scope === "everyone") return { scope, tiers: [], employmentTypes: [], teamIds: [] };
-  return { scope, ...announcementTargetFromRoles(roles) };
-}
-
-/**
- * 저장할 칸 — 새 대상 세 칸 + 옛 `target_roles`. J5 ⑤ 작성 창은 `roles` 를 비워 보낸다(`target_roles = []`) — 역할로
- * 되돌릴 수 없는 대상(팀 · 단계)이라서. 그래서 J5 로 저장한 공지는 옛 칸만 읽는 코드(되돌린 J4 앱 ·
- * `scripts/dev/0j-j5-rollback.sql` 뒤)에서 대상 칸이 비고 · 모바일은 일반 글자 · J4 작성 창은 저장을 막거나 팀을 덮는다
- * (되돌리기 머리말 · 07 참고). 칸은 J6 에서 지운다. DB 트리거 `announcements_sync_target` 은 세 칸을 같이 보내면 덮어쓰지 않는다.
- */
-export function announcementTargetColumns(target: AnnouncementTarget, roles: readonly OrganizationRole[]) {
+/** 저장할 대상 칸 세 개 + 범위. */
+export function announcementTargetColumns(target: AnnouncementTarget) {
   return {
     target_scope: target.scope,
-    target_roles: target.scope === "roles" ? [...roles] : [],
     target_tiers: [...target.tiers],
     target_employment_types: [...target.employmentTypes],
     target_team_ids: [...target.teamIds],
   };
-}
-
-/** 127가지 역할 조합의 규칙 지문(시험 · SQL 짝 확인용). 줄 = `역할들>단계들|고용 형태들`. */
-export function announcementTargetCanonical(): string {
-  const lines: string[] = [];
-  for (let mask = 1; mask < 1 << organizationRoles.length; mask += 1) {
-    const roles = organizationRoles.filter((_, i) => (mask & (1 << i)) !== 0);
-    const target = announcementTargetFromRoles(roles);
-    lines.push(`${roles.join(",")}>${target.tiers.join(",")}|${target.employmentTypes.join(",")}`);
-  }
-  return lines.join("\n");
 }
 
 /** DB 줄 → 대상. 모르는 값은 버린다. */

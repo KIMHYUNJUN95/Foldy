@@ -14,7 +14,7 @@ import type { SettingsView } from "@/lib/cleaning-assign/data";
 import { DEFAULT_ASSIGN_RULES, type AssignRule, type AssignRuleKey } from "@/lib/cleaning-assign/rules";
 import { haptic } from "@/lib/haptics";
 import { TEAM_KINDS, type FirstStartSource, type KindMinutes, type TeamKind } from "@/lib/work-conditions";
-import { roleLabel, shortDate, timeValue, tokyoTime } from "./format";
+import { shortDate, tierEmploymentLabel, timeValue, tokyoTime } from "./format";
 import "./cleaning-assign.css";
 
 /**
@@ -296,7 +296,7 @@ function FixedTab({
                     ariaLabel={fill(copy.addToTier, { tier: tierText })}
                     disabled={busy}
                     onChange={(value) => value && commit([...entries.filter((e) => e.userId !== value), { tier, userId: value }])}
-                    options={view.people.filter((p) => !entries.some((e) => e.userId === p.userId)).map((p) => ({ label: `${p.name} · ${roleLabel(p.role, copy, p.isDeveloper)}`, value: p.userId }))}
+                    options={view.people.filter((p) => !entries.some((e) => e.userId === p.userId)).map((p) => ({ label: `${p.name} · ${tierEmploymentLabel(p.member, copy)}`, value: p.userId }))}
                   />
                 </div>
               </div>
@@ -368,7 +368,7 @@ function PeopleTab({
         {list.map((p) => (
           <div key={p.userId} className="cas-trow" role="row">
             <b>{p.name}</b>
-            <span className="cas-dim">{roleLabel(p.role, copy, p.isDeveloper)}</span>
+            <span className="cas-dim">{tierEmploymentLabel(p.member, copy)}</span>
             {canManageWorkConditions ? (
               <AdmDropdown
                 size="sm"
@@ -411,7 +411,7 @@ function PeopleTab({
               <button type="button" role="switch" aria-checked={p.profile.trainee} aria-label={`${p.name} ${copy.colTrainee}`} className="cas-switch" disabled={busy} onClick={() => toggle("trainee", p.userId, !p.profile.trainee)} />
               {p.profile.trainee ? <span className="cas-dim">{fill(copy.traineeNth, { n: p.traineeCount })}</span> : null}
             </span>
-            <button type="button" role="switch" aria-checked={p.profile.trainer || p.role === "field_manager"} aria-label={`${p.name} ${copy.colTrainer}`} className="cas-switch" disabled={busy || p.role === "field_manager"} onClick={() => toggle("trainer", p.userId, !p.profile.trainer)} />
+            <button type="button" role="switch" aria-checked={p.profile.trainer} aria-label={`${p.name} ${copy.colTrainer}`} className="cas-switch" disabled={busy} onClick={() => toggle("trainer", p.userId, !p.profile.trainer)} />
             <span className="cas-dim">{(fixedBy.get(p.userId) ?? []).join(" · ") || "—"}</span>
             <input
               className="cas-memo"

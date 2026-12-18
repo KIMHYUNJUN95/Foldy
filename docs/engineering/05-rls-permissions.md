@@ -270,7 +270,7 @@ Read / Create / Update / Delete (2026-11-11 사용자 관리 점검):
   켜진 채로 남는 고용 형태 코드는 어드민만, 고용 형태를 넣기 · 바꾸기 · 빼기는 켜짐 · 꺼짐 상관없이 어드민만, 회사 옮기기 포함(고치기 4). 켜기 · 끄기 RPC `set_invite_code_active` · 지우기 RPC `delete_invite_code` — **service_role 만**(anon · authenticated 회수),
   `{result: ok | forbidden | employment_admin_only | not_found | invalid}`. 목록은 서버가 단계로 거른다(`listInvitesForActor`, 코드 글자 안 나감).
   **책임자 `issued_by_user_id`**: 트리거가 만들기 · 다시 켜기 · 회사 옮기기 때 하는 사람으로 채우고 다른 값은 무시(`created_by_user_id` 도 덮어쓰기 무시). 합류는 책임자가 지금도 그 단계(+ 고용 형태면 어드민)를
-  줄 수 있어야 한다(i35 ②, 예전 역할 코드 포함) — 아니면 `invite_inactive`. 가입 화면에는 i35 로 멈춘 코드도 다른 쓸 수 없는 코드와 같은 `invalid_invite` 문구로 보인다(2026-11-11 합치기 그대로). 고용 이력은 책임자 이름으로, 좁은 길 `foldy.employment_join` 으로만. 예전 코드(tier null)는 역할 기본 단계(결정 B).
+  줄 수 있어야 한다(i35 ②, 예전 역할 코드 포함) — 아니면 `invite_inactive`. 가입 화면에는 i35 로 멈춘 코드도 다른 쓸 수 없는 코드와 같은 `invalid_invite` 문구로 보인다(2026-11-11 합치기 그대로). 고용 이력은 책임자 이름으로, 좁은 길 `foldy.employment_join` 으로만. 예전 코드(tier null)는 역할 기본 단계(결정 B). **J6c 2단계(2026-12-18, 커밋 전):** 앱은 단계가 빈 예전 코드를 **사용 불가**로 다룬다 — 가입 확인(`auth-invite.ts`)이 RPC 전에 `inactive` 로 거절, 켜기 금지 · 끄기는 어드민만, 목록은 어드민에게만 「—」. 어드민으로 보지 않는다. DB RPC 의 역할 기본 단계 경로는 3단계에서 코드와 함께 지운다(운영 Haru 해당 코드 4개는 모두 만료 · 미사용).
 
 Use:
 
@@ -3316,7 +3316,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 지난 대화를 거둔 뒤의 승인 취소 · 되돌리기는 service_role 이어도 트리거가 거절한다(`55000`).
 - 시험 `scripts/dev/ai-consent-revoke-role-sim.sql`(로컬 · rollback, 63/0).
 
-## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101` · `202701180201`, 로컬 확인만 · 운영 미적용 · 커밋 전)
+## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101` · `202701180201`, 운영 반영 끝 `dff0cf26` · 2026-12-18)
 
 - 권한 내용은 바뀌지 않는다 — 판정은 이미 단계(`has_capability` → `has_tier_capability`). 적용 전후 로컬 회사의 활성 멤버 전원 권한 키가 같음을 확인.
 - 새 함수 `default_role_for_tier` · `default_team_kind_for_tier` = `search_path ''`, public · anon · authenticated 실행 회수, service_role 만. 트리거 함수 `memberships_fill_role_tier` = security definer · `search_path ''`, 사람이 직접 못 부름.
@@ -3325,3 +3325,11 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 초대 코드 판정(하는 사람 · 단계 순서 · 고용 형태는 어드민만 · 책임자)은 J5 그대로, 역할이 비면 채우기만 더함.
 - 호환 트리거는 단계만 바뀐 고치기에서 맞지 않는 역할을 새 단계에 맞춘다(권한 판정은 단계라 권한은 그대로). 마지막 어드민 보호(`memberships_enforce_last_owner`, AFTER · 단계 기준)는 영향 없음 — 시험 `m10`.
 - 시험 `scripts/dev/j6c-1-role-sim.sql`(실제 DB 역할 · JWT · 로컬 · rollback, 62/62 통과): 초대(단계만 · 옛 모양) → 가입 · 단계 바꾸기 · 정지 · 되살리기 · 매니저 거절 · 마지막 어드민 · 연차 승인(역할 있음 · 없음 · 옛 6인자) · 빈 회사 만들기(옛 모양 · 역할 생략) · 로그인 사용자 직접 호출 42501.
+
+## 2026-12-18 0-J J6c 2단계 — 업무 데이터 서버 판정 (커밋 전)
+
+- 연차 · 공지 · 청소 배정 · 근태 서버 코드는 `memberships.role` 을 읽지 않는다. 시급 판정 = `employment_type_history`(없으면 정직원), 교육 담당 = `cleaning_staff_profiles.trainer`, 사람 이름표 = `loadMemberDescriptors`(service role · `organization_id` 로 거름 · 읽기 실패는 던져 화면이 「빈 사람」으로 잘못 보이지 않게).
+- 연차 승인 RPC 에 `p_approved_role` 을 넘기지 않는다(DB 기본 null). 공지 저장은 `target_roles` 를 쓰지 않는다 — 대상 판정은 J4 의 `is_announcement_target` 그대로.
+- 앱 권한 판정은 단계 표 하나(`TIER_CAPABILITIES` · `capabilityAllowed`) — `capability_roles` · `membership_permission_overrides` 는 앱이 읽지 않는다(`permission-overrides*.ts` 삭제). `permission.manage` 는 앱 키 목록에서 빠짐(DB 줄은 3단계에서 지움).
+- 주문 처리 판정 `canProcessOrders(orgId, userId)` 는 단계로(역할 인자 없음). 멤버 바꾸기 RPC `apply_membership_change` 는 8인자(`p_expected_tier` · `p_expected_status`), `setMemberRole` 삭제.
+- 사람 이름표(게시판 작성자 · 멘션 · 버그 신고 · 할 일 공유 · 직원 목록 · 활동 로그)는 service role 로 `organization_id` 를 직접 걸어 `tier` · 팀 종류만 읽는다 — `role` 은 고르지 않는다(지킴이 `j6c-2-role-guard`).

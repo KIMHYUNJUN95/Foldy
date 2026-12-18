@@ -17,6 +17,8 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import type { OrgTier } from "@/config/capabilities";
+import { asOrgTierOrNull } from "@/lib/member-tier-descriptor";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
 import { getSessionSupabaseClient, getSupabaseServerClient } from "@/lib/supabase/server";
@@ -57,7 +59,8 @@ export type Complaint = {
   organizationId: string;
   createdByUserId: string;
   authorName: string;
-  authorRole: string | null;
+  /** 작성자의 지금 단계(0-J J6c — 옛 역할 아님). */
+  authorTier: OrgTier | null;
   title: string;
   platform: ComplaintPlatform;
   platformRef: string | null;
@@ -83,7 +86,8 @@ export type ComplaintComment = {
   organizationId: string;
   createdByUserId: string;
   authorName: string;
-  authorRole: string | null;
+  /** 작성자의 지금 단계(0-J J6c — 옛 역할 아님). */
+  authorTier: OrgTier | null;
   content: string;
   imageUrls: string[];
   createdAt: string;
@@ -418,7 +422,7 @@ export async function uploadComplaintCommentImage(input: {
   return url;
 }
 
-type AuthorInfo = { name: string; role: string | null };
+type AuthorInfo = { name: string; tier: OrgTier | null };
 
 async function fetchAuthorInfo(
   organizationId: string,
@@ -432,18 +436,18 @@ async function fetchAuthorInfo(
   const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("memberships")
-    .select("user_id, role, profiles(name)")
+    .select("user_id, tier, profiles(name)")
     .eq("organization_id", organizationId)
     .in("user_id", ids);
   if (error) return map;
 
   for (const m of (data ?? []) as Array<{
     user_id: string;
-    role: string;
+    tier: string | null;
     profiles: { name: string } | { name: string }[] | null;
   }>) {
     const profile = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles;
-    map.set(m.user_id, { name: profile?.name ?? "", role: m.role ?? null });
+    map.set(m.user_id, { name: profile?.name ?? "", tier: asOrgTierOrNull(m.tier) });
   }
   return map;
 }
@@ -454,7 +458,7 @@ function mapComplaint(row: ComplaintRow, author: AuthorInfo | undefined): Compla
     organizationId: row.organization_id,
     createdByUserId: row.created_by_user_id,
     authorName: author?.name ?? "",
-    authorRole: author?.role ?? null,
+    authorTier: author?.tier ?? null,
     title: row.title,
     platform: row.platform,
     platformRef: row.platform_ref,
@@ -758,7 +762,7 @@ function mapComment(row: ComplaintCommentRow, author: AuthorInfo | undefined): C
     organizationId: row.organization_id,
     createdByUserId: row.created_by_user_id,
     authorName: author?.name ?? "",
-    authorRole: author?.role ?? null,
+    authorTier: author?.tier ?? null,
     content: row.content,
     imageUrls: row.image_urls ?? [],
     createdAt: row.created_at,

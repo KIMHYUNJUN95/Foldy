@@ -60,19 +60,10 @@ describe("task.manage_any — 남의 할 일 · 프로젝트", () => {
   });
 });
 
-describe("기본 역할 (사용자 결정 D1 · D2, 2026-12-09)", () => {
-  it("suggestion.manage_any 는 기본 역할 없이 개인 부여만", async () => {
-    const { roleCan, CAPABILITIES } = await import("@/config/capabilities");
-    expect(CAPABILITIES["suggestion.manage_any"].roles).toEqual([]);
-    expect(CAPABILITIES["suggestion.manage_any"].individualGrant).toBe(true);
-    expect(roleCan("owner", "suggestion.manage_any")).toBe(false);
-    expect(roleCan("senior_managing_director", "suggestion.manage_any")).toBe(false);
-  });
-  it("attendance.correction_takeover 는 대표 · 전무 기본, 사무 관리자는 아님", async () => {
-    const { roleCan, CAPABILITIES } = await import("@/config/capabilities");
-    expect(roleCan("owner", "attendance.correction_takeover")).toBe(true);
-    expect(roleCan("senior_managing_director", "attendance.correction_takeover")).toBe(true);
-    expect(roleCan("office_admin", "attendance.correction_takeover")).toBe(false);
-    expect(CAPABILITIES["attendance.correction_takeover"].individualDeny).toBe(false);
+describe("단계 기본 (사용자 결정 D1 · D2 → 0-J J6c 단계 표)", () => {
+  it("suggestion.manage_any · attendance.correction_takeover 는 어드민 단계만", async () => {
+    const { tiersWithCapability } = await import("@/config/capabilities");
+    expect(tiersWithCapability("suggestion.manage_any")).toEqual(["admin"]);
+    expect(tiersWithCapability("attendance.correction_takeover")).toEqual(["admin"]);
   });
 });

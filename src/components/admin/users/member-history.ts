@@ -1,4 +1,5 @@
-import type { getDictionary } from "@/lib/i18n";
+import { isLocale, type getDictionary } from "@/lib/i18n";
+import { legacyRoleName } from "@/lib/legacy-role-names";
 import type { MemberHistoryItem } from "@/lib/user-audit";
 import { dotDateOfIso } from "@/lib/users-display";
 import { resolveTeamName, type TeamNameInput } from "@/lib/team-name";
@@ -21,7 +22,8 @@ export function formatMemberHistory(
   }: { dict: Dict; locale: string; teams: (TeamNameInput & { id: string })[]; memberName?: string },
 ): MemberHistoryLine[] {
   const c = dict.admin.users.console;
-  const roleLabel = (role: unknown) => (dict.roles as Record<string, string>)[String(role)] ?? String(role ?? "—");
+  // 옛 「역할 바꿈」 기록(0-J J6c 전) — 역할 이름은 이 표에서만(legacy-role-names).
+  const roleLabel = (role: unknown) => legacyRoleName(role, isLocale(locale) ? locale : "ko");
   const statusLabel = (status: unknown) => (status === "active" ? c.statusActive : c.statusInactive);
   const teamLabel = (id: unknown) => {
     const team = teams.find((t) => t.id === id);

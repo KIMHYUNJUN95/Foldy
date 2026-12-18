@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { adminNavigation, canSeeAdminNavItem, canSeeMobileNavItem, mobileSidebarNavigation } from "@/config/navigation";
 import { readFileSync } from "node:fs";
-import { organizationRoles } from "@/config/roles";
-import { actorRankInOrg, canManageUsersInOrg, isOrgAdminTier, rolesAssignableBy } from "@/lib/user-management-gate";
+import * as gate from "@/lib/user-management-gate";
+import { actorRankInOrg, canManageUsersInOrg, isOrgAdminTier } from "@/lib/user-management-gate";
 
 // 0-J J3 — 사용자 관리 문은 단계 판정 하나: 메뉴 = 화면 문 = 서버 액션. 어드민 · 매니저 단계는 user.manage 를 가지고, 스태프는 없다.
 // 운영자는 **활성 멤버인 회사 안에서** 모든 키(G-D1). 멤버십(단계)이 없으면 운영자여도 false. 개인 부여 · 차단은 더 이상 보지 않는다.
@@ -58,19 +58,15 @@ describe("메뉴도 같은 판정 — 사용자 관리 항목", () => {
   });
 });
 
-describe("역할 고르기 — 서버 canAssignRole 과 같은 판정(0-G G2 · 0-J J3c 단계 순서)", () => {
-  it("어드민 단계(그 회사 멤버인 운영자 포함) → 모든 역할(맨 위 = 어드민 단계)", () => {
-    expect(rolesAssignableBy(actorRankInOrg({ orgTier: "admin", platformOperator: false }))).toEqual(organizationRoles);
-    expect(rolesAssignableBy(actorRankInOrg({ orgTier: "staff", platformOperator: true }))).toEqual(organizationRoles);
+describe("역할 고르기는 없다(0-J J6c — 단계 + 고용 형태만)", () => {
+  it("줄 수 있는 역할 목록 함수가 없어졌다", () => {
+    expect("rolesAssignableBy" in gate).toBe(false);
   });
 
-  it("매니저 단계(J-D3) → 기본 단계가 스태프인 역할만(staff · part_time_staff)", () => {
-    expect(rolesAssignableBy("manager")).toEqual(["staff", "part_time_staff"]);
-  });
-
-  it("스태프 단계 · 멤버십 없음 → 없음(J3c — 예전엔 매니저와 같은 목록, user.manage 가 없어 닿지 않던 길)", () => {
-    expect(rolesAssignableBy("staff")).toEqual([]);
-    expect(rolesAssignableBy(null)).toEqual([]);
+  it("어드민 단계(그 회사 멤버인 운영자 포함) 순서는 그대로", () => {
+    expect(actorRankInOrg({ orgTier: "admin", platformOperator: false })).toBe("admin");
+    expect(actorRankInOrg({ orgTier: "staff", platformOperator: true })).toBe("admin");
+    expect(actorRankInOrg({ orgTier: null, platformOperator: true })).toBeNull();
   });
 
   it("화면은 actorRole 로 따로 계산하지 않고, 역할 고르기도 없다(J5 결정 1 — 단계는 보여 주기만, 바꾸기는 ③)", () => {
@@ -78,7 +74,7 @@ describe("역할 고르기 — 서버 canAssignRole 과 같은 판정(0-G G2 · 
       const src = readFileSync(file, "utf8");
       expect(src, file).not.toMatch(/isOrgTopAdmin\(actorRole/);
       expect(src, file).not.toMatch(/setMemberRole/);
-      expect(src, file).not.toMatch(/panel\.assignableRoles/);
+      expect(src, file).not.toMatch(/assignableRoles/);
     }
   });
 });

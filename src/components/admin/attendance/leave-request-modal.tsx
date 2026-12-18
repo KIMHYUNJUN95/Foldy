@@ -25,6 +25,7 @@ import type { Dictionary, Locale } from "@/lib/i18n";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { effectiveExcludedDates, leaveRangeDates, pruneExcludedDates, toggleExcludedDate } from "@/lib/annual-leave";
 import { adminLeaveFormErrorText } from "@/lib/annual-leave-copy";
+import { memberTierTeamLabel, type MemberDescriptor } from "@/lib/member-descriptor";
 
 type Lc = Dictionary["admin"]["leaveConsole"];
 
@@ -68,11 +69,8 @@ function calcDays(start: string, end: string, dur: LeaveDurationUnit): number {
   return (dur === "am" || dur === "pm") && n === 1 ? 0.5 : n;
 }
 
-function roleLabelOf(role: string | null, dictionary: Dictionary, isDeveloper?: boolean): string {
-  const map = dictionary.roles as Record<string, string>;
-  if (isDeveloper && map.developer_super_admin) return map.developer_super_admin; // 0-J J-D7 — 표시만
-  if (!role) return "";
-  return map[role] ?? "";
+function roleLabelOf(member: MemberDescriptor, dictionary: Dictionary): string {
+  return memberTierTeamLabel(member, dictionary.admin.users.console);
 }
 
 function initialOf(name: string): string {
@@ -373,8 +371,9 @@ export function LeaveRequestModal({
               <div>
                 <div className="fpill__nm">{summary.name || currentUserName}</div>
                 <div className="fpill__s">
-                  {roleLabelOf(summary.role, dictionary, summary.isDeveloper) ? `${roleLabelOf(summary.role, dictionary, summary.isDeveloper)} · ` : ""}
-                  {summary.hireDate ? `${lc.fpillHirePrefix} ${summary.hireDate.replace(/-/g, "/")}` : ""}
+                  {[roleLabelOf(summary.member, dictionary), summary.hireDate ? `${lc.fpillHirePrefix} ${summary.hireDate.replace(/-/g, "/")}` : ""]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </div>
               </div>
               <div className="fpill__bal">

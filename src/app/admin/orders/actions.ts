@@ -218,7 +218,7 @@ async function logOrderAction(
 // 예외 개입의 공통 진입 가드: 세션 · 역할 게이트 · UUID.
 async function requireOrderAction(orderId: string) {
   const session = await requireAdminSession();
-  if (!(await canProcessOrders(session.organization.id, session.user.id, session.user.role))) {
+  if (!(await canProcessOrders(session.organization.id, session.user.id))) {
     return { ok: false as const, result: { ok: false, reason: "forbidden" } as OrderActionResult };
   }
   if (!isValidUUID(orderId)) {

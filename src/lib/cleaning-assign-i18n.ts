@@ -147,11 +147,12 @@ export type CleaningAssignCopy = {
   lastWorked: string; // "최근 출근 {date} · 이번 달 {n}일"
   neverWorked: string;
   putInstead: string; // "대신 넣기"
-  roleStaff: string;
-  rolePart: string;
-  roleManager: string;
-  roleLeader: string;
-  /** 0-J J-D7 — 활성 플랫폼 운영자의 역할 글자(표시만). */
+  tierAdmin: string;
+  tierManager: string;
+  tierStaff: string;
+  empHourly: string;
+  empSalaried: string;
+  /** 0-J J-D7 — 활성 플랫폼 운영자의 단계 글자(표시만). */
   roleDeveloper: string;
   more: string; // "{n}명 더 보기"
   conflict: string;
@@ -242,7 +243,7 @@ export type CleaningAssignCopy = {
   addTier: string;
   removePerson: string; // "{name} 빼기"
   fixedMonth: string; // "이번 달 {n}일 · 최근 {date}"
-  peopleTitle: string; // "현장 {n}명"
+  peopleTitle: string; // "직원 {n}명"
   colName: string;
   colRole: string;
   colStart: string;
@@ -713,10 +714,11 @@ const ko: CleaningAssignCopy = {
   lastWorked: "최근 출근 {date} · 이번 달 {n}일",
   neverWorked: "아직 출근 기록 없음",
   putInstead: "대신 넣기",
-  roleStaff: "직원",
-  rolePart: "알바",
-  roleManager: "현장 관리자",
-  roleLeader: "알바 리더",
+  tierAdmin: "어드민",
+  tierManager: "매니저",
+  tierStaff: "스태프",
+  empHourly: "아르바이트",
+  empSalaried: "정직원",
   roleDeveloper: "개발자",
   more: "{n}명 더 보기",
   conflict: "방금 다른 담당자가 바꿔서 새로 불러왔어요",
@@ -803,9 +805,9 @@ const ko: CleaningAssignCopy = {
   addTier: "+ 순위 추가",
   removePerson: "{name} 빼기",
   fixedMonth: "이번 달 {n}일 · 최근 {date}",
-  peopleTitle: "현장 {n}명",
+  peopleTitle: "직원 {n}명",
   colName: "이름",
-  colRole: "구분",
+  colRole: "단계 · 고용 형태",
   colStart: "기본 출근",
   wcTitle: "근무 조건 — 처음 출근 시각",
   wcSub: "사람별 시각이 없으면 소속 지점 → 회사 기본 순서로 그 사람 팀 종류(현장 · 사무)의 시각을 씁니다. 아무것도 없으면 9:00.",
@@ -1258,10 +1260,11 @@ const ja: CleaningAssignCopy = {
   lastWorked: "最近の出勤 {date} · 今月{n}日",
   neverWorked: "まだ出勤記録なし",
   putInstead: "代わりに入れる",
-  roleStaff: "社員",
-  rolePart: "アルバイト",
-  roleManager: "現場管理者",
-  roleLeader: "バイトリーダー",
+  tierAdmin: "アドミン",
+  tierManager: "マネージャー",
+  tierStaff: "スタッフ",
+  empHourly: "アルバイト",
+  empSalaried: "正社員",
   roleDeveloper: "開発者",
   more: "あと{n}人を表示",
   conflict: "ほかの担当者が変更したため再読み込みしました",
@@ -1348,9 +1351,9 @@ const ja: CleaningAssignCopy = {
   addTier: "+ 順位を追加",
   removePerson: "{name}を外す",
   fixedMonth: "今月{n}日 · 最近 {date}",
-  peopleTitle: "現場{n}人",
+  peopleTitle: "メンバー{n}人",
   colName: "名前",
-  colRole: "区分",
+  colRole: "段階 · 雇用形態",
   colStart: "基本の出勤",
   wcTitle: "勤務条件 — 最初の出勤時刻",
   wcSub: "個人の時刻がなければ、所属拠点 → 会社の基本の順に、その人のチームの種類（現場・事務）の時刻を使います。どれもなければ9:00。",
@@ -1803,10 +1806,11 @@ const en: CleaningAssignCopy = {
   lastWorked: "Last worked {date} · {n} days this month",
   neverWorked: "No shifts yet",
   putInstead: "Add on their behalf",
-  roleStaff: "Staff",
-  rolePart: "Part-time",
-  roleManager: "Field manager",
-  roleLeader: "Part-time leader",
+  tierAdmin: "Admin",
+  tierManager: "Manager",
+  tierStaff: "Staff",
+  empHourly: "Part-time",
+  empSalaried: "Full-time",
   roleDeveloper: "Developer",
   more: "Show {n} more",
   conflict: "Another manager just changed this — reloaded",
@@ -1893,9 +1897,9 @@ const en: CleaningAssignCopy = {
   addTier: "+ Add tier",
   removePerson: "Remove {name}",
   fixedMonth: "{n} days this month · last {date}",
-  peopleTitle: "{n} field staff",
+  peopleTitle: "{n} members",
   colName: "Name",
-  colRole: "Type",
+  colRole: "Tier · Employment",
   colStart: "Default start",
   wcTitle: "Work conditions — first start time",
   wcSub: "When a person has no own time, the home site's time for their team type (field · office) is used, then the company default. Nothing set: 9:00.",

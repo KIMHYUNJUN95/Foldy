@@ -74,7 +74,6 @@ function Glyph({ children }: { children: React.ReactNode }) {
 export function SuggestionsCompose({
   organizationId,
   users,
-  roleLabels,
   buildingLabels,
   pickerCopy,
   copy,
@@ -84,7 +83,6 @@ export function SuggestionsCompose({
 }: {
   organizationId: string;
   users: ShareableUser[];
-  roleLabels: Record<string, string>;
   buildingLabels: Record<string, string>;
   pickerCopy: Dictionary["tasks"];
   copy: Dictionary["mobile"]["suggestions"];
@@ -145,9 +143,8 @@ export function SuggestionsCompose({
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const photosRef = useRef<HTMLDivElement>(null);
 
-  // 활성 운영자는 글자만 「개발자」(0-J J-D7) — 받는 사람 고르기 · 거르기는 멤버십 역할 그대로.
-  const roleLabel = (role: string, isDeveloper?: boolean) =>
-    (isDeveloper ? roleLabels.developer_super_admin : undefined) ?? roleLabels[role] ?? role;
+  // 이름 옆 글자 = 서버가 만든 단계 이름표(0-J J6c · 활성 운영자면 「개발자」, J-D7).
+  const roleLabel = (user: ShareableUser) => user.roleLabel ?? "";
   const msg = (key: ComposeErrorKey) => copy.errors[key] ?? copy.errors.save_failed;
   const announce = (key: ComposeErrorKey) =>
     setAnnouncement((a) => ({ text: msg(key), n: a.n + 1 }));
@@ -336,7 +333,7 @@ export function SuggestionsCompose({
             </span>
             <div className="sgw-c__rb">
               <div className="sgw-c__rn">{recipient.name}</div>
-              <div className="sgw-c__rr">{roleLabel(recipient.role, recipient.isDeveloper)}</div>
+              <div className="sgw-c__rr">{roleLabel(recipient)}</div>
             </div>
             <button
               className="sgw-c__chg"

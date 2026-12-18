@@ -17,7 +17,7 @@ import {
   type LinenExportQuery,
   type LinenItemExportRow,
 } from "@/components/admin/linen-return/linen-console-data";
-import { getAdminLinenReturns, isAdminCapableRole, isOrganizationRole } from "@/lib/admin-linen-returns";
+import { getAdminLinenReturns, isAdminCapableRole } from "@/lib/admin-linen-returns";
 import { requireAdminSession } from "@/lib/admin-session";
 import {
   buildAdminExportMeta,
@@ -111,8 +111,8 @@ async function isKnownBuilding(session: AppSession, building: string): Promise<b
   if (!building) return false;
   const catalog = (await getActiveRoomCatalogServer(session.organization.id)) ?? [];
   const names = new Set(catalog.map((item) => item.propertyName));
-  // 마스터를 읽을 수 없는 비조직(플랫폼) 세션은 막지 않는다 — 모바일 isKnownBuilding 과 동일 규칙.
-  if (names.size === 0) return !isOrganizationRole(session.user.role);
+  // 마스터가 비면 막는다 — 모바일 isKnownBuilding 과 같은 규칙(세션은 늘 회사 멤버십).
+  if (names.size === 0) return false;
   return names.has(building);
 }
 

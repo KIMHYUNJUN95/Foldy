@@ -32,7 +32,7 @@ import { canAddPerson, canHoldRoom, canRemovePerson, canSwapPerson, carryBadgeDa
 import { DAILY_CAP, roomWeight } from "@/lib/cleaning-assign/suggest";
 import { OverfillConfirm } from "./overfill-confirm";
 import { haptic } from "@/lib/haptics";
-import { agoText, checkInText, dayLabel, roleLabel, shortDate, timeLabel, timeValue, tokyoTime } from "./format";
+import { agoText, checkInText, dayLabel, employmentLabel, shortDate, timeLabel, timeValue, tokyoTime } from "./format";
 import { SwapDialog } from "./swap-dialog";
 import "./cleaning-assign.css";
 
@@ -575,7 +575,7 @@ export function AssignDayBoard({ board, copy, locale, today, shared, propertyLab
   // ── 사람 목록 ──
   const applied = people.filter((p) => p.applied && !p.cancelled);
   const waiting = applied.filter((p) => p.rooms.length === 0);
-  // 「미신청」은 서버(src/lib/cleaning-assign/data.ts)가 정한 값만 쓴다 — 여기서 역할 · 팀을 다시 보지 않는다(0-J J3c).
+  // 「미신청」은 서버(src/lib/cleaning-assign/data.ts)가 정한 값만 쓴다 — 여기서 단계 · 팀을 다시 보지 않는다(0-J J3c).
   const notApplied = people.filter((p) => p.notApplied);
   const q = query.trim().toLowerCase();
   const matches = (p: BoardPerson) => !q || p.name.toLowerCase().includes(q) || p.phone.replace(/\D/g, "").endsWith(q.replace(/\D/g, "") || "_");
@@ -855,7 +855,7 @@ export function AssignDayBoard({ board, copy, locale, today, shared, propertyLab
                 <div className="cas-person__main">
                   <span className="cas-person__name">
                     {p.name}
-                    <small className="is-muted">{roleLabel(p.role, copy, p.isDeveloper)}</small>
+                    <small className="is-muted">{employmentLabel(p.member, copy)}</small>
                     {cardChip(p.userId)}
                     {p.priority ? <small>{copy.prio}</small> : null}
                   </span>

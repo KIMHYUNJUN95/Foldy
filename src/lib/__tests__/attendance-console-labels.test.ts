@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   attendanceMethodLabel,
-  attendanceRoleLabel,
+  attendanceMemberLabel,
   formatAdminDate,
   formatLeaveRange,
   sessionInOutText,
@@ -10,6 +10,7 @@ import {
 } from "@/lib/attendance-console-labels";
 import { LONG_SHIFT_SEC, reviewReason, type ReviewReasonInput } from "@/lib/attendance-review-reason";
 import { getDictionary, locales } from "@/lib/i18n";
+import { EMPTY_MEMBER_DESCRIPTOR, type MemberDescriptor } from "@/lib/member-descriptor";
 
 const base: ReviewReasonInput = {
   status: "completed",
@@ -59,28 +60,28 @@ describe("attendanceMethodLabel", () => {
   });
 });
 
-describe("attendanceRoleLabel", () => {
-  it("코드는 사전 이름으로, 비면 대시, 모르는 값도 코드를 찍지 않고 대시", () => {
-    const roles = getDictionary("ko").roles as Record<string, string>;
-    expect(attendanceRoleLabel("part_time_staff", roles)).toBe("아르바이트");
-    expect(attendanceRoleLabel(null, roles)).toBe("—");
-    expect(attendanceRoleLabel("brand_new", roles)).toBe("—");
-    expect(attendanceRoleLabel("Role_X", roles)).toBe("—");
+describe("attendanceMemberLabel — 「단계 · 고용 형태」(17g §7-1)", () => {
+  const member = (over: Partial<MemberDescriptor> = {}): MemberDescriptor => ({ ...EMPTY_MEMBER_DESCRIPTOR, ...over });
+  it("단계 · 고용 형태, 둘 다 모르면 대시", () => {
+    const c = getDictionary("ko").admin.users.console;
+    expect(attendanceMemberLabel(member({ tier: "staff", employmentType: "hourly" }), c)).toBe("스태프 · 아르바이트");
+    expect(attendanceMemberLabel(member({ tier: "manager", employmentType: "salaried" }), c)).toBe("매니저 · 정직원");
+    expect(attendanceMemberLabel(member({ tier: "admin" }), c)).toBe("어드민");
+    expect(attendanceMemberLabel(member(), c)).toBe("—");
   });
-  it("모든 로캘에서 알려진 역할은 코드가 아니다", () => {
+  it("모든 로캘에서 코드(`_`)를 찍지 않는다", () => {
     for (const locale of locales) {
-      const roles = getDictionary(locale).roles as Record<string, string>;
-      for (const r of ["owner", "cs_staff", "part_time_staff"]) expect(attendanceRoleLabel(r, roles)).not.toContain("_");
+      const c = getDictionary(locale).admin.users.console;
+      for (const tier of ["admin", "manager", "staff"] as const) {
+        expect(attendanceMemberLabel(member({ tier, employmentType: "hourly" }), c)).not.toContain("_");
+      }
     }
   });
-  it("활성 플랫폼 운영자(isDeveloper)면 역할과 관계없이 「개발자」 — 세 언어(0-J J-D7)", () => {
+  it("활성 플랫폼 운영자(isDeveloper)면 단계 대신 「개발자」 — 세 언어(0-J J-D7)", () => {
     for (const [locale, word] of [["ko", "개발자"], ["ja", "開発者"], ["en", "Developer"]] as const) {
-      const roles = getDictionary(locale).roles as Record<string, string>;
-      expect(attendanceRoleLabel("owner", roles, true)).toBe(word);
-      expect(attendanceRoleLabel(null, roles, true)).toBe(word);
+      const c = getDictionary(locale).admin.users.console;
+      expect(attendanceMemberLabel(member({ tier: "admin", isDeveloper: true }), c)).toBe(word);
     }
-    const ko = getDictionary("ko").roles as Record<string, string>;
-    expect(attendanceRoleLabel("part_time_staff", ko, false)).toBe("아르바이트");
   });
 });
 

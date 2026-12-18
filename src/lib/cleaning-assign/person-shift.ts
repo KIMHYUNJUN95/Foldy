@@ -11,6 +11,9 @@ import type { Database } from "@/types/database";
 import { resolveFirstStartMinutes } from "@/lib/work-conditions";
 import { loadWorkConditions } from "@/lib/work-conditions-server";
 import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
+import { resolveEmploymentType } from "@/lib/employment-type";
+import { loadEmploymentHistoryByUser } from "@/lib/employment-type-server";
+import type { MemberDescriptor } from "@/lib/member-descriptor";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingOrderOf } from "@/lib/buildings/catalog-model";
 
@@ -61,7 +64,7 @@ export type PersonShiftDetail = {
 };
 
 export type PersonShift = {
-  person: { userId: string; name: string; role: string; isDeveloper: boolean; phone: string; startMinutes: number; priority: boolean; trainee: boolean };
+  person: { userId: string; name: string; member: MemberDescriptor; phone: string; startMinutes: number; priority: boolean; trainee: boolean };
   ym: string;
   days: PersonShiftDay[];
   details: PersonShiftDetail[];
@@ -84,7 +87,7 @@ export async function loadPersonShift(
   const from = days[0];
   const to = days.at(-1)!;
   const shared = createSharedRoomReads(supabase, organizationId, from, to);
-  const [plans, apps, readAssign, sessions, viewerProfiles, records, conditions, operatorIds] = await Promise.all([
+  const [plans, apps, readAssign, sessions, viewerProfiles, records, conditions, operatorIds, employmentHistory] = await Promise.all([
     loadRangeDayRooms(supabase, organizationId, from, to, null, shared),
     loadApplications(supabase, organizationId, from, to, userId),
     loadAssignments(supabase, organizationId, from, to),
@@ -104,6 +107,7 @@ export async function loadPersonShift(
     loadWorkConditions(supabase, organizationId),
     // 「개발자」 표시(0-J J-D7) — 이 사람 한 명만, 표시 전용.
     readActiveOperatorIds(supabase, [userId]),
+    loadEmploymentHistoryByUser(supabase, organizationId, [userId]),
   ]);
   if (sessions.error) throw new Error(sessions.error.message);
   // 유령 배정(그날 청소할 방 목록에 없는 배정 — 예약 취소 · 날짜 변경, 문서 45 C14)은 배정으로 세지 않는다. 그 달 전체 목록을 읽었다.
@@ -209,8 +213,12 @@ export async function loadPersonShift(
       name: member.name,
       phone: member.phone,
       priority: viewerProfile.priority,
-      role: member.role,
-      isDeveloper: operatorIds.has(userId),
+      member: {
+        employmentType: resolveEmploymentType(employmentHistory.get(userId) ?? [], today),
+        isDeveloper: operatorIds.has(userId),
+        teamKind: member.teamKind,
+        tier: member.tier,
+      },
       startMinutes: baseStart,
       trainee: viewerProfile.trainee,
       userId,

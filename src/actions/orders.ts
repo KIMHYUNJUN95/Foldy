@@ -72,7 +72,7 @@ type UpdateOrderStatusResult =
 export async function canCurrentUserProcessOrders(): Promise<boolean> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return false;
-  return canProcessOrders(session.organization.id, session.user.id, session.user.role);
+  return canProcessOrders(session.organization.id, session.user.id);
 }
 
 /** 배송일 한 칸 값 — 하루면 그 날, 범위면 「시작 → 끝」(화면이 날짜를 보는 사람 언어로 바꾼다). */
@@ -117,7 +117,7 @@ export async function updateOrderRequestStatus(
   }
 
   // 역할 기반 권한: 사무 이상 역할(또는 `order_processor` 예외)만 상태를 바꿀 수 있다.
-  if (!(await canProcessOrders(session.organization.id, session.user.id, session.user.role))) {
+  if (!(await canProcessOrders(session.organization.id, session.user.id))) {
     return { ok: false, error: "forbidden" };
   }
 
@@ -307,7 +307,7 @@ export async function updateOrderDeliveryDate(
     return { ok: false, error: "unauthorized" };
   }
 
-  if (!(await canProcessOrders(session.organization.id, session.user.id, session.user.role))) {
+  if (!(await canProcessOrders(session.organization.id, session.user.id))) {
     return { ok: false, error: "forbidden" };
   }
 

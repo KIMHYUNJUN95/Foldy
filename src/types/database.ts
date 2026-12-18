@@ -5916,7 +5916,7 @@ export type Database = {
           code: string
           created_at?: string
           created_by_user_id?: string | null
-          default_role: Database["public"]["Enums"]["organization_role"]
+          default_role?: Database["public"]["Enums"]["organization_role"]
           employment_type?: string | null
           expires_at: string
           id?: string
@@ -7237,7 +7237,7 @@ export type Database = {
           leave_approver_role?: string | null
           left_at?: string | null
           organization_id: string
-          role: Database["public"]["Enums"]["organization_role"]
+          role?: Database["public"]["Enums"]["organization_role"]
           status?: Database["public"]["Enums"]["membership_status"]
           team_id?: string | null
           tier?: Database["public"]["Enums"]["org_tier"] | null
@@ -11444,7 +11444,9 @@ export type Database = {
       apply_membership_change: {
         Args: {
           p_actor_user_id: string
-          p_expected_role: Database["public"]["Enums"]["organization_role"]
+          p_expected_role?: Database["public"]["Enums"]["organization_role"]
+          p_expected_status?: Database["public"]["Enums"]["membership_status"]
+          p_expected_tier?: Database["public"]["Enums"]["org_tier"]
           p_membership_id: string
           p_role?: Database["public"]["Enums"]["organization_role"]
           p_status?: Database["public"]["Enums"]["membership_status"]
@@ -11455,10 +11457,10 @@ export type Database = {
       approve_annual_leave_request_atomic: {
         Args: {
           p_actor_user_id: string
-          p_approved_role: string | null
-          p_expected_used_days: number | null
+          p_approved_role?: string | null
+          p_expected_used_days?: number | null
           p_organization_id: string
-          p_override_reason: string | null
+          p_override_reason?: string | null
           p_request_id: string
         }
         Returns: string
@@ -11743,6 +11745,17 @@ export type Database = {
       decide_platform_access: {
         Args: { approve: boolean; grant_id: string; p_note?: string | null }
         Returns: string
+      }
+      default_role_for_tier: {
+        Args: {
+          p_employment_type: string
+          p_tier: Database["public"]["Enums"]["org_tier"]
+        }
+        Returns: Database["public"]["Enums"]["organization_role"]
+      }
+      default_team_kind_for_tier: {
+        Args: { p_tier: Database["public"]["Enums"]["org_tier"] }
+        Returns: Database["public"]["Enums"]["team_kind"]
       }
       default_tier_for_role: {
         Args: { p_role: Database["public"]["Enums"]["organization_role"] }

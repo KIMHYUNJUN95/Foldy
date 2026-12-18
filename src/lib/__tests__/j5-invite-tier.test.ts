@@ -43,7 +43,6 @@ import {
   canSetInviteEmployment,
   deleteInviteCodeAs,
   effectiveInviteTier,
-  inviteRoleForTier,
   listInvitesForActor,
   selectableInviteTiers,
   setInviteCodeActiveAs,
@@ -69,18 +68,16 @@ describe("invite tier rules", () => {
     expect(canSetInviteEmployment(null)).toBe(false);
   });
 
-  it("단계 → 표시 역할(서버가 정함)", () => {
-    expect(inviteRoleForTier("admin", null)).toBe("office_admin");
-    expect(inviteRoleForTier("manager", "hourly")).toBe("field_manager");
-    expect(inviteRoleForTier("staff", null)).toBe("staff");
-    expect(inviteRoleForTier("staff", "salaried")).toBe("staff");
-    expect(inviteRoleForTier("staff", "hourly")).toBe("part_time_staff");
+  // 0-J J6c — 역할 칸은 앱이 쓰지 않는다(DB 트리거가 단계 + 고용 형태로 채움).
+  it("단계 → 표시 역할 함수는 없어졌다", async () => {
+    const mod = await import("@/lib/invite-codes-server");
+    expect("inviteRoleForTier" in mod).toBe(false);
   });
 
-  it("결정 B — 단계가 비어 있는 예전 코드는 역할의 기본 단계", () => {
-    expect(effectiveInviteTier({ tier: null, default_role: "office_admin" })).toBe("admin");
-    expect(effectiveInviteTier({ tier: null, default_role: "part_time_staff" })).toBe("staff");
-    expect(effectiveInviteTier({ tier: "manager", default_role: "staff" })).toBe("manager");
+  it("단계가 비어 있는 예전 코드는 어떤 단계로도 짐작하지 않는다 — 「옛 코드」(null)(0-J J6c · 빈 값이 어드민이 되면 안 됨)", () => {
+    expect(effectiveInviteTier({ tier: null })).toBeNull();
+    expect(effectiveInviteTier({ tier: "manager" })).toBe("manager");
+    expect(effectiveInviteTier({ tier: "staff" })).toBe("staff");
   });
 });
 
@@ -156,7 +153,7 @@ function seed() {
     ],
   };
 }
-const actor = (userId: string) => ({ userId, role: "staff" as const, sessionOrganizationId: ORG });
+const actor = (userId: string) => ({ userId, sessionOrganizationId: ORG });
 
 describe("책임자 판정(i35 ②) · 상태", () => {
   it("issuerCanStillIssue — 순위 · 단계 · 고용 형태", () => {
@@ -215,6 +212,37 @@ describe("목록은 서버가 단계로 거른다(고치기 1 A)", () => {
     const hourly = rows.find((row) => row.invite.code === "STAFF-HOURLY-MGR");
     expect(hourly?.state).toBe("stopped");
     expect(hourly?.canActivate).toBe(false);
+  });
+});
+
+describe("단계 없는 옛 코드 — 사용 불가(0-J J6c 2단계)", () => {
+  it("어드민 목록에만 보이고, 켜져 있어도 「멈춤」 · 켜기 없음 · 단계 칸 비움", async () => {
+    seed();
+    const rows = await listInvitesForActor("adm", ORG, 0);
+    const legacy = rows.find((row) => row.invite.code === "OLD-ADMIN-ROLE");
+    expect(legacy).toBeDefined();
+    expect(legacy?.tier).toBeNull();
+    expect(legacy?.canActivate).toBe(false);
+    expect(["stopped", "off", "used", "expired"]).toContain(legacy?.state);
+    expect(legacy?.state).not.toBe("live");
+  });
+
+  it("어드민도 켤 수 없다(RPC 안 감) · 끄기는 어드민만", async () => {
+    seed();
+    const on = await setInviteCodeActiveAs(actor("adm"), { inviteCodeId: "id-OLD-ADMIN-ROLE", organizationId: ORG, active: true });
+    expect(on).toEqual({ ok: false, error: "forbidden" });
+    expect(fake.state.rpcCalls).toEqual([]);
+    const off = await setInviteCodeActiveAs(actor("adm"), { inviteCodeId: "id-OLD-ADMIN-ROLE", organizationId: ORG, active: false });
+    expect(off).toEqual({ ok: true });
+  });
+
+  it("지우기도 어드민만 — 매니저는 id 로 지워도 forbidden(RPC 안 감)", async () => {
+    seed();
+    const denied = await deleteInviteCodeAs(actor("mgr"), { inviteCodeId: "id-OLD-ADMIN-ROLE", organizationId: ORG });
+    expect(denied).toEqual({ ok: false, error: "forbidden" });
+    expect(fake.state.rpcCalls).toEqual([]);
+    expect(await deleteInviteCodeAs(actor("adm"), { inviteCodeId: "id-OLD-ADMIN-ROLE", organizationId: ORG })).toEqual({ ok: true });
+    expect(fake.state.rpcCalls).toHaveLength(1);
   });
 });
 

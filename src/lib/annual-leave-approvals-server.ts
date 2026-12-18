@@ -1,13 +1,12 @@
 // 연차 — 승인 검토 대기열(Phase 2, 2단계). 관리자/승인자 범위: 모든 쿼리/쓰기가
-// service-role 클라이언트로 실행되며 현재 조직 id 로 필터링된다. 승인 권한은
-// 여기서 서버 측으로 검증한다(플랫폼 관리자, 또는 null 이 아닌
-// `leave_approver_role` 이 있는 활성 조직 멤버십) — SQL `is_leave_approver()` 헬퍼는 인증 컨텍스트가 필요해 쓰지
-// 않는다(이 service-role 경로에서는). 본인 범위 신청 제출은 annual-leave-requests-server.ts 에 있다.
+// service-role 클라이언트로 실행되며 현재 조직 id 로 필터링된다. 승인 권한(권한 키 `leave.approve`)은
+// 여기서 서버 측으로 검증한다. 본인 범위 신청 제출은 annual-leave-requests-server.ts 에 있다.
 // 참고: 마이그레이션 202607060002 와 docs/product/26-annual-leave-workflow.md.
 
 import "server-only";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { readActiveOperatorIds } from "@/lib/platform-operator-flags";
+import { EMPTY_MEMBER_DESCRIPTOR, type MemberDescriptor } from "@/lib/member-descriptor";
+import { loadMemberDescriptors } from "@/lib/member-descriptor-server";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { escapeIlikeFragment } from "@/lib/guest-search";
 import { leaveApprovalRoute, soleAdminResultToError } from "@/lib/leave-sole-admin";
@@ -40,9 +39,8 @@ export type LeaveStatusGroup = "pending" | "approved" | "rejectedCancelled" | "a
 export type LeaveQueueItem = {
   id: string;
   applicantName: string;
-  applicantRole: string | null;
-  /** 0-J J-D7 — 활성 플랫폼 운영자면 역할 글자 대신 「개발자」(표시만). */
-  applicantIsDeveloper: boolean;
+  /** 「단계 · 팀」 표시용(17g §7-1). */
+  applicant: MemberDescriptor;
   avatarInitial: string;
   leaveType: LeaveType;
   startDate: string;
@@ -132,36 +130,28 @@ function statusesForGroup(group: LeaveStatusGroup): LeaveStatus[] {
   }
 }
 
-async function getLeaveApproverRole(
-  service: Service,
+async function getLeaveApprover(
   organizationId: string,
   userId: string,
-): Promise<{ isApprover: boolean; approverRole: null }> {
+): Promise<{ isApprover: boolean }> {
   // 0-G G1: 운영자도 따로 열지 않는다 — 그 회사 멤버십 + `leave.approve`(운영자 + 그 회사 활성 멤버면 `memberCapabilities` 가 모든 키를 준다, G2).
-  // 결재 권한은 권한 키 `leave.approve`(단계로 받음, 0-J J3). 예전 표시 `memberships.leave_approver_role` 은 권한을 주지 않는다.
-  // `approved_role` 은 0-J J3c 부터 **쓰지 않는다(null)** — 예전엔 누가 승인해도 「전무」를 적어 휴가계에 특정 사람 도장을 찍었다.
   // 휴가계 「承認」 도장은 `approved_by_user_id`(실제 승인자) 이름으로 그린다(`leaveStampChar`, src/lib/leave-document-stamp.ts).
-  if (!(await memberCapabilities(organizationId, userId)).includes("leave.approve")) {
-    return { isApprover: false, approverRole: null };
-  }
-  return { isApprover: true, approverRole: null };
+  return { isApprover: (await memberCapabilities(organizationId, userId)).includes("leave.approve") };
 }
 
 /** 공개 승인자 확인(`leave.approve`).
  *  승인자 전용 콘솔 뒤에 있는 관리 쓰기(잔여 수정, 승인자 토글)를 막는 데 쓰지만
  *  서버에서 다시 검증해야 한다. */
 export async function isSessionLeaveApprover(session: AppSession): Promise<boolean> {
-  const service = getSupabaseServiceClient();
-  const { isApprover } = await getLeaveApproverRole(service, session.organization.id, session.user.id);
+  const { isApprover } = await getLeaveApprover(session.organization.id, session.user.id);
   return isApprover;
 }
 
-function toQueueItem(row: RequestRow, who: ApplicantDisplay): LeaveQueueItem {
+function toQueueItem(row: RequestRow, who: Map<string, MemberDescriptor>): LeaveQueueItem {
   return {
     id: row.id,
     applicantName: row.applicant_name,
-    applicantRole: who.roleByUser.get(row.user_id) ?? null,
-    applicantIsDeveloper: who.operatorIds.has(row.user_id),
+    applicant: who.get(row.user_id) ?? EMPTY_MEMBER_DESCRIPTOR,
     avatarInitial: avatarInitialOf(row.applicant_name),
     leaveType: row.leave_type as LeaveType,
     startDate: row.start_date,
@@ -172,26 +162,6 @@ function toQueueItem(row: RequestRow, who: ApplicantDisplay): LeaveQueueItem {
     submittedAt: row.submitted_at,
     status: row.status as LeaveStatus,
   };
-}
-
-type ApplicantDisplay = { roleByUser: Map<string, string>; operatorIds: Set<string> };
-
-async function rolesByUser(
-  service: Service,
-  organizationId: string,
-  userIds: string[],
-): Promise<ApplicantDisplay> {
-  const map = new Map<string, string>();
-  if (userIds.length === 0) return { roleByUser: map, operatorIds: new Set() };
-  const ids = Array.from(new Set(userIds));
-  const [{ data }, operatorIds] = await Promise.all([
-    service.from("memberships").select("user_id, role").eq("organization_id", organizationId).in("user_id", ids),
-    readActiveOperatorIds(service, ids),
-  ]);
-  const rows = (data ?? []) as { user_id: string; role: string }[];
-  // 화면 표시용(연차 큐의 역할 글자) — 멤버십 역할 + 활성 운영자면 「개발자」(0-J J-D7, 글자만).
-  rows.forEach((r) => map.set(r.user_id, r.role));
-  return { roleByUser: map, operatorIds };
 }
 
 /** `today`(YYYY-MM-DD)가 속한 도쿄 주(월–일), 양끝 포함 날짜 문자열로 반환. */
@@ -365,7 +335,7 @@ export async function getAdminLeaveQueue(
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
 
-  const { isApprover } = await getLeaveApproverRole(service, organizationId, session.user.id);
+  const { isApprover } = await getLeaveApprover(organizationId, session.user.id);
   if (!isApprover) {
     return {
       isApprover: false,
@@ -397,8 +367,8 @@ export async function getAdminLeaveQueue(
       .order("id", { ascending: true })
       .range(from, to);
   });
-  const roleByUser = await rolesByUser(service, organizationId, rows.map((r) => r.user_id));
-  const items = rows.map((r) => toQueueItem(r, roleByUser));
+  const who = await loadMemberDescriptors(service, organizationId, rows.map((r) => r.user_id));
+  const items = rows.map((r) => toQueueItem(r, who));
 
   const summary = await buildSummary(service, organizationId);
 
@@ -412,7 +382,7 @@ export async function getAdminLeaveApprovalDetail(
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
 
-  const { isApprover } = await getLeaveApproverRole(service, organizationId, session.user.id);
+  const { isApprover } = await getLeaveApprover(organizationId, session.user.id);
   if (!isApprover) return null;
 
   const { data, error: rowError } = await service
@@ -433,8 +403,8 @@ export async function getAdminLeaveApprovalDetail(
     | null;
   if (!row) return null;
 
-  const roleByUser = await rolesByUser(service, organizationId, [row.user_id]);
-  const item = toQueueItem(row, roleByUser);
+  const who = await loadMemberDescriptors(service, organizationId, [row.user_id]);
+  const item = toQueueItem(row, who);
 
   const balancePool = poolForType(item.leaveType);
   let balanceBefore: number | null = null;
@@ -529,7 +499,7 @@ async function legacyApproveWithoutRpc(
   organizationId: string,
   requestId: string,
   row: { user_id: string; start_date: string; end_date: string; duration_unit: string },
-  actor: { userId: string; approverRole: string | null },
+  actorUserId: string,
   overrideReason: string | null,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const span: LeaveSpan = {
@@ -561,8 +531,7 @@ async function legacyApproveWithoutRpc(
     .from("annual_leave_requests")
     .update({
       status: "approved",
-      approved_by_user_id: actor.userId,
-      approved_role: actor.approverRole,
+      approved_by_user_id: actorUserId,
       approved_at: new Date().toISOString(),
       balance_override_reason: overrideReason,
     })
@@ -656,15 +625,15 @@ async function runApproval(
     if (pool !== "none") {
       const { data: memData, error: memError } = await service
         .from("memberships")
-        .select("status, role")
+        .select("status")
         .eq("organization_id", organizationId)
         .eq("user_id", row.user_id)
         .maybeSingle();
       if (memError) return { ok: false, error: "approve_failed" };
-      const membership = memData as { status: string; role: string } | null;
+      const membership = memData as { status: string } | null;
       if (!membership || membership.status !== "active") return { ok: false, error: "not_found" };
       // 시급 판정 = 휴가 시작일의 고용 형태(0-J J3d). 읽기 실패는 아래 catch 가 approve_failed 로.
-      if (await isLeaveHourlyOn(service, organizationId, row.user_id, membership.role, row.start_date)) {
+      if (await isLeaveHourlyOn(service, organizationId, row.user_id, row.start_date)) {
         return { ok: false, error: "hourly_excluded" };
       }
       baseline = await getAnnualLeaveBaseline(service, organizationId, row.user_id);
@@ -777,11 +746,7 @@ export async function approveLeaveRequestForApprover(
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
 
-  const { isApprover, approverRole } = await getLeaveApproverRole(
-    service,
-    organizationId,
-    session.user.id,
-  );
+  const { isApprover } = await getLeaveApprover(organizationId, session.user.id);
   if (!isApprover) return { ok: false, error: "forbidden" };
 
   const read = await readApprovalRow(service, organizationId, requestId);
@@ -799,7 +764,6 @@ export async function approveLeaveRequestForApprover(
       p_organization_id: organizationId,
       p_request_id: requestId,
       p_actor_user_id: session.user.id,
-      p_approved_role: approverRole,
       p_override_reason: over ? overrideReason : null,
       p_expected_used_days: expectedUsed,
     });
@@ -814,7 +778,7 @@ export async function approveLeaveRequestForApprover(
       organizationId,
       requestId,
       row,
-      { userId: session.user.id, approverRole },
+      session.user.id,
       over ? overrideReason : null,
     );
   }
@@ -829,7 +793,7 @@ export async function rejectLeaveRequestForApprover(
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
 
-  const { isApprover } = await getLeaveApproverRole(service, organizationId, session.user.id);
+  const { isApprover } = await getLeaveApprover(organizationId, session.user.id);
   if (!isApprover) return { ok: false, error: "forbidden" };
 
   const { data: existing } = await service
@@ -874,7 +838,7 @@ export async function cancelApprovedLeaveForApprover(
   const service = getSupabaseServiceClient();
   const organizationId = session.organization.id;
 
-  const { isApprover } = await getLeaveApproverRole(service, organizationId, session.user.id);
+  const { isApprover } = await getLeaveApprover(organizationId, session.user.id);
   if (!isApprover) return { ok: false, error: "forbidden" };
 
   const { data: existing } = await service

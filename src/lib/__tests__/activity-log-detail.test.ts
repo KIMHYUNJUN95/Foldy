@@ -177,7 +177,7 @@ describe("loadActivityDetailExtras — 권한 · 회사 범위", () => {
       client: fakeClient(
         {
           reservations: { ...reservation, organization_id: "99999999-9999-4999-8999-999999999999" },
-          memberships: { role: "owner", organization_id: ORG },
+          memberships: { tier: "admin", organization_id: ORG },
         },
         calls,
       ),
@@ -189,7 +189,7 @@ describe("loadActivityDetailExtras — 권한 · 회사 범위", () => {
 
   it("J-D7 — 활성 플랫폼 운영자는 역할 대신 「개발자」, 운영자 표를 못 읽으면 멤버십 역할(닫힘)", async () => {
     const actorRow = () => logRow({ feature: "users", actor_kind: "user", actor_user_id: USER_ID, system_source: null });
-    const member = { role: "owner", organization_id: ORG };
+    const member = { tier: "admin", organization_id: ORG };
     const dev = await loadActivityDetailExtras(session(["activity_log.view"]), LOG_ID, {
       getLog: async () => actorRow(),
       client: fakeClient({ memberships: member, platform_admins: [{ user_id: USER_ID, is_active: true }] }, []),

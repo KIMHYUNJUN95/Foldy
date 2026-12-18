@@ -237,8 +237,8 @@ describe("명단 · 정정 상세", () => {
           entries: [
             {
               avatarInitial: "T", breakCount: 0, clockInTimeLabel: "09:04", clockOutSiteName: "", clockOutTimeLabel: null, closedBreakSeconds: 0,
-              firstStart, hasOpenBreak: false, isDeveloper: false, isVoid: false, name: "T", openBreakStartedAt: null, phoneNumber: null,
-              role: "-", roleCode: "part_time_staff", sessionId: "s", siteName: "A", statusKey: "working", userId: "u",
+              firstStart, hasOpenBreak: false, isVoid: false, member: { tier: "staff", teamKind: null, employmentType: "hourly", isDeveloper: false },
+              memberLabel: "스태프 · 아르바이트", name: "T", openBreakStartedAt: null, phoneNumber: null, sessionId: "s", siteName: "A", statusKey: "working", userId: "u",
             },
           ],
           operatingDate: "2026-12-17",

@@ -461,12 +461,12 @@ const CAP_FILE = "202612020010_integration_capabilities.sql";
 const INTEGRATION_CAPS = ["integrations.read", "integrations.manage"] as const;
 
 describe("0010 권한 키 — 파일 · 레지스트리", () => {
-  it("레지스트리: 대표 · 전무 기본, 개인 부여 o · 차단 x · 기한 x · 개발자 통과", async () => {
-    const { CAPABILITIES } = await import("@/config/capabilities");
+  it("레지스트리: 어드민 단계만(0-J J6c — 역할 줄 없음), 개인 부여 o · 차단 x · 기한 x · 개발자 통과", async () => {
+    const { CAPABILITIES, tiersWithCapability } = await import("@/config/capabilities");
     for (const key of INTEGRATION_CAPS) {
+      expect(tiersWithCapability(key), key).toEqual(["admin"]);
       const policy = (CAPABILITIES as Record<string, unknown>)[key];
       expect(policy, key).toEqual({
-        roles: ["owner", "senior_managing_director"],
         individualGrant: true,
         individualDeny: false,
         asksExpiry: false,

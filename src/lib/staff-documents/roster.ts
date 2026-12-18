@@ -18,7 +18,6 @@ export type StaffDocRosterRow = {
   name: string;
   /** 국적 표시 이름(화면 언어). 국적을 아직 안 넣었으면 빈 값. */
   nationalityName: string;
-  role: string;
   joinedAt: string | null;
   /** 국적으로 정한 서류 종류. 국적이 없으면 null(대신 올리기를 못 한다 — 카드 종류를 모른다). */
   kind: IdDocumentKind | null;

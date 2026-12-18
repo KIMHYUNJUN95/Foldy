@@ -211,7 +211,7 @@ Fields:
 id uuid primary key
 organization_id uuid not null references organizations(id)
 user_id uuid not null references profiles(id)
-role text not null
+role text not null              -- 0-J J6c 2단계부터 앱이 읽지도 쓰지도 않음(1단계 트리거가 단계에서 채움) · 3단계에서 지움
 status text not null
 team_id uuid references teams(id) on delete set null  -- added migration 202607140001; nullable = 미지정
 -- 2026-10-23 (202610230007): trigger memberships_default_team fills an empty team_id on insert from the role
@@ -312,8 +312,8 @@ id uuid primary key
 organization_id uuid not null references organizations(id)
 code text unique not null
 name text not null
-default_role text not null      -- 0-J J5 ⑦ 부터 서버가 tier 에서 고른 표시 역할
-tier org_tier                    -- 0-J J5 ⑦ (null = 예전 코드 → default_tier_for_role(default_role))
+default_role text not null      -- 0-J J5 ⑦ 부터 서버가 tier 에서 고른 표시 역할 · J6c 2단계부터 앱이 안 씀(DB 트리거가 채움) · 3단계에서 지움
+tier org_tier                    -- 0-J J5 ⑦ (null = 예전 코드 → DB 는 default_tier_for_role(default_role), J6c 2단계 앱은 사용 불가로 다룸)
 employment_type text             -- 0-J J5 ⑦ hourly | salaried | null(나중에), 합류 때 책임자 이름으로 고용 이력
 issued_by_user_id uuid references profiles(id) on delete set null  -- 0-J J5 ⑦ 책임자: 만든 사람 → 다시 켠 사람 · 회사 옮긴 사람(null = 멈춤)
 expires_at timestamptz not null
@@ -996,7 +996,7 @@ content text not null
 created_by_user_id uuid not null references profiles(id)
 target_scope text not null
 target_property_ids uuid[]
-target_roles text[]                    -- 0-J J4(2026-12-11)부터 판정에 안 씀 · 옛 앱 호환 · J6 에서 지움
+target_roles text[]                    -- 0-J J4(2026-12-11)부터 판정에 안 씀 · J6c 2단계부터 앱이 읽지도 쓰지도 않음(기본값 '{}') · 3단계에서 지움
 target_tiers org_tier[] not null default '{}'               -- 0-J J4: 대상 단계(칸 안은 OR)
 target_employment_types text[] not null default '{}'        -- 0-J J4: hourly | salaried(회사 시간대 오늘의 고용 형태 이력)
 target_team_ids uuid[] not null default '{}'                -- 0-J J4: 같은 회사 팀(트리거가 확인 — J5 부터 이번에 새로 더한 id 만)
@@ -3454,7 +3454,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_org_set_paused`** 다시 정의: 해외 처리를 거둔 채면 다시 켜기를 `55000 consent_required` 로 거절.
 - **`ai_kb_import_due_organizations`** 다시 정의: 매일 가져오기는 해외 처리 동의만 본다(위 묶음 F 의 「동의 둘 다」를 대신함).
 
-## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101_j6c_trainer_employment_data` · `202701180201_j6c_role_free_functions`, **로컬 확인만 · 운영 미적용 · 커밋 전**)
+## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101_j6c_trainer_employment_data` · `202701180201_j6c_role_free_functions`, **운영 반영 끝 `dff0cf26` · 2026-12-18**)
 
 계획 · 진행은 `17-appendix/17g-J6c-role-removal.md` §4 1단계. **아무것도 지우지 않는다** — 표 · 칸 · enum 그대로(`memberships.role` · `invite_codes.default_role` 은 NOT NULL 그대로, 지우기는 3단계). 적용 순서 0101 → 0201, 앱보다 먼저.
 
@@ -3474,3 +3474,11 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`apply_membership_change`** 인자 8개: `p_expected_role` 생략 가능(기본 null) · `p_expected_tier` · `p_expected_status` 추가(다르면 `stale`). 옛 6인자 판 삭제.
 - **`approve_annual_leave_request_atomic`**: `p_approved_role` · `p_override_reason` · `p_expected_used_days` 기본 null(인자 목록 · 판 그대로).
 - 되돌리기 `scripts/dev/j6c-1-rollback.sql`(데이터는 그대로) · 시험 `scripts/dev/j6c-1-role-sim.sql`(로컬 · rollback). `src/types/database.ts` 는 2단계에서 다시 만든다(지금 앱이 쓰는 인자는 그대로라 타입 영향 없음).
+
+## 2026-12-18 0-J J6c 2단계 — 앱이 옛 역할을 읽지 않음 (업무 데이터 묶음, 스키마 변경 없음 · 커밋 전)
+
+- 사람 이름표 · 판정은 `memberships.tier` · `team_id → teams.kind` · `employment_type_history`(날짜별) · `platform_admins`(개발자 표시)만 읽는다 — `src/lib/member-descriptor-server.ts` `loadMemberDescriptors`. `memberships.role` 은 앱이 고르지 않는다(값은 1단계 호환 트리거가 단계에서 채움).
+- 고용 형태: 이력 줄이 없으면 `salaried`(DB `member_employment_type` 과 같음). 연차 · 공지 대상 · 청소 배정 비교표 모두 같은 규칙.
+- `cleaning_staff_profiles.trainer` 값만이 교육 담당(현장 관리자 역할 기본값 없음).
+- `announcements.target_roles` 는 앱이 쓰지 않는다(DB 기본값 `'{}'`). `annual_leave_requests.approved_role` 은 승인 RPC 에 `p_approved_role` 을 넘기지 않아 null.
+- 서버 · 권한(slice A): `memberships.role` · `invite_codes.default_role` 은 앱이 고르지도 쓰지도 않는다(트리거가 채움). `capability_roles` · `membership_permission_overrides` 는 앱이 읽지 않는다 — 3단계에서 지움.

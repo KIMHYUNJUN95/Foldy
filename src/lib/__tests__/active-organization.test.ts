@@ -17,8 +17,8 @@ function membership(
   const { orgStatus = "active", ...rest } = overrides;
   return {
     organization_id: organizationId,
-    role: "office_admin",
     tier: "admin",
+    teams: { kind: "office" },
     status: "active",
     joined_at: joinedAt,
     organizations: { id: organizationId, name: `org-${organizationId.slice(0, 1)}`, status: orgStatus },
@@ -46,8 +46,8 @@ function identity(input: {
   };
 }
 
-const oldA = () => membership(A, "2026-01-01T00:00:00Z", { role: "owner", tier: "admin" });
-const newB = () => membership(B, "2026-06-01T00:00:00Z", { role: "part_time_staff", tier: "staff" });
+const oldA = () => membership(A, "2026-01-01T00:00:00Z", { tier: "admin" });
+const newB = () => membership(B, "2026-06-01T00:00:00Z", { tier: "staff", teams: { kind: "field" } });
 
 describe("resolveActiveMembership — 결정 순서", () => {
   it("1. last_used 가 active 소속 · active 회사면 그 회사(B)", () => {
@@ -151,11 +151,11 @@ describe("지금 사용자(회사 하나) — 동작 변화 없음", () => {
 });
 
 describe("listSwitchableOrganizations — 회사 바꾸기 목록(0-B UI)", () => {
-  it("active 소속 · active 회사 2곳 → 가입 순서로 id · 이름 · 그 회사 역할만", () => {
+  it("active 소속 · active 회사 2곳 → 가입 순서로 id · 이름 · 그 회사 단계(+ 셸이 옮겨질 때까지 단계에서 만든 옛 키)", () => {
     const list = listSwitchableOrganizations(identity({ memberships: [newB(), oldA()] }));
     expect(list).toEqual([
-      { id: A, name: "org-a", role: "owner" },
-      { id: B, name: "org-b", role: "part_time_staff" },
+      { id: A, name: "org-a", tier: "admin", role: "office_admin" },
+      { id: B, name: "org-b", tier: "staff", role: "staff" },
     ]);
   });
 

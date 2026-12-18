@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { hasAdminWebAccess } from "@/config/capabilities";
-import type { Role } from "@/config/roles";
 import { getOnboardingState } from "@/lib/onboarding";
 import type { AppSession } from "@/lib/session";
 import { getCurrentAppSession } from "@/lib/session";
@@ -49,8 +48,4 @@ export async function requireAdminSession() {
   }
 
   return session;
-}
-
-export function hasAnyRole(role: Role, allowedRoles: readonly Role[]) {
-  return allowedRoles.includes(role);
 }

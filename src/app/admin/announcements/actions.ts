@@ -6,6 +6,7 @@ import type { ActivityChange } from "@/lib/activity-log-model";
 import { memberCapabilities } from "@/lib/capabilities-server";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { getAnnouncementReadSummary } from "@/lib/announcements";
+import type { MemberDescriptor } from "@/lib/member-descriptor";
 import { nextPublishedAtOnEdit } from "@/lib/announcement-rules";
 import {
   announcementTargetColumns,
@@ -92,7 +93,7 @@ async function canCreateInOrganization(
   }
 
   // 권한 키 `announcement.create` — 운영자 따로 통과 없음(0-G G2): 그 회사 활성 멤버인 운영자는 memberCapabilities 가 모든 키를 준다.
-  // 권한 키 `announcement.create` — 역할 기본(아르바이트 빼고) + 개인 부여 · 차단(2026-10-21).
+  // 권한 키 `announcement.create` — 단계별 키 묶음(17f §3-1).
   return (await memberCapabilities(organizationId, userId)).includes("announcement.create");
 }
 
@@ -103,7 +104,7 @@ async function getAnnouncement(announcementId: string) {
   const { data } = await getSupabaseServiceClient()
     .from("announcements")
     .select(
-      "id, organization_id, title, content, created_by_user_id, target_scope, target_roles, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at",
+      "id, organization_id, title, content, created_by_user_id, target_scope, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at",
     )
     .eq("id", announcementId)
     .eq("organization_id", sessionOrgId)
@@ -128,7 +129,7 @@ async function canManageAnnouncement(
   announcement: AnnouncementRow,
 ) {
   // 운영자 따로 통과 없음(0-G G2, DB 공지 정책과 같음) — 그 회사 활성 멤버인 운영자는 아래 권한 키로 통과한다.
-  // 권한 키로 판정(2026-10-21) — 남의 공지까지 = `announcement.manage`(역할 기본 대표 · 전무 · 오피스),
+  // 권한 키로 판정(2026-10-21) — 남의 공지까지 = `announcement.manage`(단계별 키 묶음),
   // 내 공지 = 작성 권한 `announcement.create` 이 아직 있을 때. 비활성 · 멤버 아님이면 빈 목록이라 false.
   const caps = await memberCapabilities(announcement.organization_id, userId);
   if (caps.includes("announcement.manage")) return true;
@@ -485,7 +486,6 @@ export async function saveAnnouncementConsole(
   const content = input.content.trim();
   const status = input.status;
   // J5 ⑤: 작성 창이 단계 · 고용 형태 · 팀을 바로 보낸다. 모양 검사는 여기, 팀이 이 회사 것인지는 아래 경로마다.
-  // 새 저장은 옛 target_roles 를 비운다(J6 에서 칸을 지운다 — 옛 앱 · 되돌리기 스크립트는 새 대상의 역할 정보를 잃는다).
   const target = announcementTargetFromInput({
     scope: input.targetScope,
     tiers: input.targetTiers ?? [],
@@ -602,7 +602,7 @@ export async function saveAnnouncementConsole(
         published_at: nextPublishedAtOnEdit(existing, status, now),
         show_popup_on_app_open: input.showPopup,
         status,
-        ...announcementTargetColumns(target, []),
+        ...announcementTargetColumns(target),
         title,
       })
       .eq("id", announcementId)
@@ -710,7 +710,7 @@ export async function saveAnnouncementConsole(
 
   const { error } = await service.from("announcements").insert({
     // 대상 칸을 먼저 펼친다 — organization_id 뒤에 펼침이 오면 조직 조건 가드가 확인하지 못한다.
-    ...announcementTargetColumns(target, []),
+    ...announcementTargetColumns(target),
     allow_comments: false,
     content,
     created_by_user_id: userId,
@@ -894,8 +894,8 @@ export async function deleteAnnouncementConsole(
 export type AnnouncementReadStatusResult =
   | {
       ok: true;
-      readers: { id: string; name: string; readAt: string | null; role: string }[];
-      unreadUsers: { id: string; name: string; role: string }[];
+      readers: { id: string; name: string; readAt: string | null; member: MemberDescriptor }[];
+      unreadUsers: { id: string; name: string; member: MemberDescriptor }[];
     }
   | { ok: false; error: string };
 
@@ -921,12 +921,12 @@ export async function getAnnouncementReadStatusConsole(
       id: reader.id,
       name: reader.name,
       readAt: reader.readAt,
-      role: reader.role,
+      member: reader.member,
     })),
     unreadUsers: summary.unreadUsers.map((user) => ({
       id: user.id,
       name: user.name,
-      role: user.role,
+      member: user.member,
     })),
   };
 }

@@ -2,20 +2,27 @@ import { describe, expect, it } from "vitest";
 
 import { getDictionary } from "@/lib/i18n";
 
-/** 2026-12-09 (0-J 첫 조각): owner · senior_managing_director 는 화면에서 「어드민」 하나로만 보인다. DB 코드는 그대로. */
+/**
+ * 2026-12-09 (0-J 첫 조각): owner · senior_managing_director 는 화면에서 「어드민」 하나로만 보인다.
+ * 0-J J6c 2단계(17g §7-1): 셸이 아직 읽는 옛 역할 키도 **단계 이름**으로만 보인다 — 옛 역할 이름은 legacy-role-names.ts(과거 기록)에만.
+ */
 describe("역할 표시 이름 (roles 사전)", () => {
   const expected = {
-    ko: { owner: "어드민", senior_managing_director: "어드민", office_admin: "오피스 관리자", cs_staff: "CS 관리자", field_manager: "현장 관리자", staff: "아르바이트 리더", part_time_staff: "아르바이트", developer_super_admin: "개발자" },
-    ja: { owner: "アドミン", senior_managing_director: "アドミン", office_admin: "オフィス管理者", field_manager: "現場管理者", staff: "アルバイトリーダー", part_time_staff: "アルバイト", developer_super_admin: "開発者" },
-    en: { owner: "Admin", senior_managing_director: "Admin", office_admin: "Office Admin", cs_staff: "CS Manager", field_manager: "Field Manager", staff: "Part-time Leader", part_time_staff: "Part-timer", developer_super_admin: "Developer" },
+    ko: { owner: "어드민", senior_managing_director: "어드민", office_admin: "어드민", cs_staff: "스태프", field_manager: "매니저", staff: "스태프", part_time_staff: "스태프", developer_super_admin: "개발자" },
+    ja: { owner: "アドミン", senior_managing_director: "アドミン", office_admin: "アドミン", cs_staff: "スタッフ", field_manager: "マネージャー", staff: "スタッフ", part_time_staff: "スタッフ", developer_super_admin: "開発者" },
+    en: { owner: "Admin", senior_managing_director: "Admin", office_admin: "Admin", cs_staff: "Staff", field_manager: "Manager", staff: "Staff", part_time_staff: "Staff", developer_super_admin: "Developer" },
   } as const;
 
   for (const locale of ["ko", "ja", "en"] as const) {
-    it(`${locale}: owner 와 전무 코드는 어드민으로, 나머지는 그대로`, () => {
+    it(`${locale}: 옛 역할 키는 단계 이름(단계 이름표와 같은 글자)으로`, () => {
       const roles = getDictionary(locale).roles as Record<string, string>;
       for (const [code, label] of Object.entries(expected[locale])) {
         expect(roles[code], `${locale}.${code}`).toBe(label);
       }
+      const c = getDictionary(locale).admin.users.console;
+      expect(roles.office_admin).toBe(c.wTierAdmin);
+      expect(roles.field_manager).toBe(c.wTierManager);
+      expect(roles.staff).toBe(c.wTierStaff);
     });
   }
 

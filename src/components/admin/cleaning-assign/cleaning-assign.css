@@ -238,8 +238,8 @@
 .adm .cas-tierp b { min-width: 96px; font-size: 15px; font-weight: 600; }
 .adm .cas-tierp span { flex: 1; font-size: 13px; color: #6b6878; }
 .adm .cas-table { display: flex; flex-direction: column; overflow-x: auto; }
-/* 열 합 = 132+88+140+150+76+108+76+140+120 = 1030 + 간격 12×8 = 1126px — 1280 화면 본문(약 1152px)에 가로 스크롤 없이 들어간다. min-width = 실제 합(줄 구분선이 끝까지). */
-.adm .cas-trow { display: grid; grid-template-columns: 132px 88px 140px 150px 76px 108px 76px 140px minmax(120px, 1fr); gap: 12px; align-items: center; min-height: 52px; min-width: 1126px; border-bottom: .5px solid #e4e3e9; }
+/* 열 합 = 132+124+140+150+76+88+76+124+120 = 1030 + 간격 12×8 = 1126px — 1280 화면 본문(약 1152px)에 가로 스크롤 없이 들어간다. min-width = 실제 합(줄 구분선이 끝까지). */
+.adm .cas-trow { display: grid; grid-template-columns: 132px 124px 140px 150px 76px 88px 76px 124px minmax(120px, 1fr); gap: 12px; align-items: center; min-height: 52px; min-width: 1126px; border-bottom: .5px solid #e4e3e9; }
 .adm .cas-trow.is-head { min-height: 36px; font-size: 12px; color: #6b6878; }
 /* 소속 지점 — 긴 지점 이름은 칸 안에서 말줄임(옆 칸으로 넘치지 않게) */
 .adm .cas-trow > .dd { min-width: 0; max-width: 100%; }

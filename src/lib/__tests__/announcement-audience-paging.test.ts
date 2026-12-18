@@ -49,7 +49,6 @@ function members(count: number): Row[] {
     organization_id: ORG,
     status: "active",
     user_id: `u${String(i).padStart(5, "0")}`,
-    role: i % 2 === 0 ? "part_time_staff" : "staff",
     tier: "staff",
     team_id: null,
   }));
@@ -70,8 +69,8 @@ describe("loadAnnouncementAudienceMembers — 페이지 나눠 읽기", () => {
       [1000, 1999],
       [2000, 2999],
     ]);
-    // 이력이 없으면 역할로 — 아르바이트 = 시급, 그 밖 = 월급.
-    expect(result.filter((member) => member.employmentType === "hourly")).toHaveLength(1173);
+    // 이력이 없으면 모두 정직원(J6c — 옛 역할로 정하지 않는다). 받는 사람 미리보기 수도 이 값으로 센다.
+    expect(result.every((member) => member.employmentType === "salaried")).toBe(true);
   });
 
   it("사람 목록이 길면 `.in` 을 200명씩 나눠 묻고, 이력은 회사 전체로 읽는다", async () => {
@@ -85,5 +84,18 @@ describe("loadAnnouncementAudienceMembers — 페이지 나눠 읽기", () => {
     expect(result).toHaveLength(450);
     expect(calls.filter((call) => call.table === "memberships").map((call) => call.inCount)).toEqual([200, 200, 50]);
     expect(calls.filter((call) => call.table === "employment_type_history").every((call) => call.inCount === null)).toBe(true);
+  });
+
+  it("이력이 있는 사람만 시급 — 미리보기 수(시급 대상)는 이력 줄로만 정해진다", async () => {
+    const all = members(4);
+    const { client } = fakeClient({
+      organizations: [{ id: ORG, timezone: "Asia/Tokyo" }],
+      memberships: all,
+      employment_type_history: [
+        { organization_id: ORG, user_id: "u00001", employment_type: "hourly", effective_from: "2026-01-01", effective_to: null },
+      ],
+    });
+    const result = await loadAnnouncementAudienceMembers(client, ORG, { now: new Date("2026-12-11T00:00:00Z") });
+    expect(result.filter((member) => member.employmentType === "hourly").map((member) => member.userId)).toEqual(["u00001"]);
   });
 });

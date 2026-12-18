@@ -2,19 +2,19 @@
 // 공개 서버 액션이 된다(2026-10-28 보안 점검). 호출은 onboarding 서버 액션에서만.
 import "server-only";
 
-import type { OrganizationRole } from "@/config/roles";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { defaultTierForRole, type OrgTier } from "@/config/capabilities";
+import type { OrgTier } from "@/config/capabilities";
+import type { EmploymentType } from "@/lib/attendance";
 import { issuerCanStillIssue } from "@/lib/invite-list";
-import { readIssuerRanks } from "@/lib/invite-codes-server";
+import { effectiveInviteTier, readIssuerRanks } from "@/lib/invite-codes-server";
 
 export type InviteValidationResult =
-  | { ok: true; organizationId: string; defaultRole: OrganizationRole }
+  | { ok: true; organizationId: string; tier: OrgTier; employmentType: EmploymentType | null }
   | { ok: false; error: "invalid" | "expired" | "inactive" | "maxed_out" };
 
 /**
  * 초대 코드를 소비하지 않고 검증한다.
- * 코드가 쓸 수 있으면 대상 조직과 기본 역할을 돌려준다.
+ * 코드가 쓸 수 있으면 대상 조직 · 단계 · 고용 형태(비면 null — 가입 뒤 「나중에」)를 돌려준다(0-J J6c — 역할 없음).
  */
 export async function validateInviteCode(
   code: string,
@@ -23,7 +23,6 @@ export async function validateInviteCode(
 
   type InviteRow = {
     organization_id: string;
-    default_role: string;
     expires_at: string;
     max_uses: number;
     used_count: number;
@@ -52,14 +51,16 @@ export async function validateInviteCode(
     .maybeSingle();
   if (orgError || (org as { status: string } | null)?.status !== "active") return { ok: false, error: "invalid" };
   if (!data.is_active) return { ok: false, error: "inactive" };
+  // 단계가 빈 옛 코드는 사용 불가(0-J J6c) — 빈 값을 어떤 단계로도 짐작하지 않는다.
+  const inviteTier = effectiveInviteTier(data);
+  if (inviteTier === null) return { ok: false, error: "inactive" };
   // 표시 전용 — 실제 허용/거절은 DB(가입 RPC). 여기는 미리보기 화면에 미리 알려 줄 뿐이다.
   // 책임자(issued_by)가 지금도 이 단계 · 고용 형태를 줄 수 있어야 한다(0-J J5 ⑦ i35 ②) — 가입 RPC 가 같은 규칙으로 다시 막는다(invite_inactive).
   // 칸이 없는 DB(0103 전 — 배포 창)에는 책임자 개념이 없다: 확인을 건너뛰어 예전 가입 RPC 로 합류가 계속 되게 한다(07 「J5 ⑦」 창 표).
   if ("issued_by_user_id" in (rawData as object)) {
-    const tier = data.tier ?? defaultTierForRole(data.default_role as OrganizationRole);
     const issuerRanks = data.issued_by_user_id ? await readIssuerRanks(data.organization_id, [data.issued_by_user_id]) : new Map();
     const issuerRank = data.issued_by_user_id ? (issuerRanks.get(data.issued_by_user_id) ?? null) : null;
-    if (!issuerCanStillIssue(issuerRank, tier, data.employment_type)) return { ok: false, error: "inactive" };
+    if (!issuerCanStillIssue(issuerRank, inviteTier, data.employment_type)) return { ok: false, error: "inactive" };
   }
   if (data.expires_at && new Date(data.expires_at) < new Date()) {
     return { ok: false, error: "expired" };
@@ -70,7 +71,8 @@ export async function validateInviteCode(
 
   return {
     ok: true,
-    organizationId: data.organization_id as string,
-    defaultRole: data.default_role as OrganizationRole,
+    organizationId: data.organization_id,
+    tier: inviteTier,
+    employmentType: data.employment_type === "hourly" || data.employment_type === "salaried" ? data.employment_type : null,
   };
 }

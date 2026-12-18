@@ -13,11 +13,21 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   attempts: 0,
   upserts: 0,
+  inviteOk: true,
 }));
 
 vi.mock("@/lib/invite-attempt-limiter", () => ({
   // 사용자당 10번까지만 허용 — 11번째부터 false(실제 한도와 같은 모양).
   takeInviteAttempt: async () => ++h.attempts <= 10,
+}));
+// 단계 없는 옛 코드 등 쓸 수 없는 코드 — 미리보기와 같은 검증을 가입 RPC 앞에서도 한다(0-J J6c).
+vi.mock("@/lib/auth-invite", () => ({
+  validateInviteCode: async () => {
+    h.order.push("validate");
+    return h.inviteOk
+      ? { ok: true, organizationId: NEW_ORG, tier: "staff", employmentType: null }
+      : { ok: false, error: "inactive" };
+  },
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "iPhone" }) }));
 vi.mock("next/navigation", () => ({
@@ -40,10 +50,14 @@ vi.mock("@/lib/supabase/service", () => ({
     from: (table: string) => ({
       select: () => ({
         eq: () => ({
-          eq: async () => {
-            h.order.push(`count:${table}`);
-            return { count: h.existingActive, error: null };
-          },
+          eq: () => ({
+            then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => {
+              h.order.push(`count:${table}`);
+              return Promise.resolve({ count: h.existingActive, error: null }).then(resolve, reject);
+            },
+            // 가입 뒤 도착 화면 — 멤버십 줄의 단계 · 팀 종류(0-J J6c, 역할 아님)
+            maybeSingle: async () => ({ data: { tier: "staff", teams: { kind: "field" } }, error: null }),
+          }),
         }),
       }),
       upsert: async () => {
@@ -77,6 +91,7 @@ beforeEach(() => {
   h.order = [];
   h.attempts = 0;
   h.upserts = 0;
+  h.inviteOk = true;
 });
 
 describe("초대 코드로 다른 회사에 들어가기 = 회사 바꾸기", () => {
@@ -94,7 +109,7 @@ describe("초대 코드로 다른 회사에 들어가기 = 회사 바꾸기", ()
     const result = await joinWithInviteCode({ inviteCode: "ABCD2345", next: "" });
     expect(result).toEqual({ ok: true, redirectTo: "/mobile", orgChanged: true });
     // 가입 전에 센다 — 가입 뒤에 세면 방금 생긴 소속이 섞인다.
-    expect(h.order).toEqual(["count:memberships", "rpc"]);
+    expect(h.order).toEqual(["validate", "count:memberships", "rpc"]);
     expect(h.profileUpdates).toEqual([{ last_used_organization_id: NEW_ORG }]);
     expect(h.audits).toEqual([
       expect.objectContaining({
@@ -182,5 +197,64 @@ describe("초대 코드 시도 제한 — 11번째 시도부터 막힘", () => {
     await completeProfile(profileForm()).catch(() => {});
     expect(h.attempts).toBe(1);
     expect(h.upserts).toBe(1);
+  });
+});
+
+describe("쓸 수 없는 초대 코드(단계 빈 옛 코드 등) — 가입 RPC 를 부르지 않는다(0-J J6c)", () => {
+  const submitInput = {
+    identity: { nationality: "KR", nameKo: "홍길동", nameJa: "ホン", nameEn: "Hong", nameKatakana: "ホン" },
+    birthDate: "1990-01-01",
+    gender: "male",
+    phoneNumber: "010-1234-5678",
+    preferredLanguage: "ko",
+    inviteCode: "ABCD2345",
+    next: "",
+  };
+  const profileForm = () => {
+    const fd = new FormData();
+    fd.set("name", "홍길동");
+    fd.set("birthDate", "1990-01-01");
+    fd.set("gender", "male");
+    fd.set("phoneNumber", "010-1234-5678");
+    fd.set("preferredLanguage", "ko");
+    fd.set("inviteCode", "ABCD2345");
+    return fd;
+  };
+
+  it("joinWithInviteCode: invalid_invite · RPC 0회 · 시도는 센다", async () => {
+    h.inviteOk = false;
+    expect(await joinWithInviteCode({ inviteCode: "ABCD2345", next: "" })).toEqual({ ok: false, errorKey: "invalid_invite" });
+    expect(h.order).not.toContain("rpc");
+    expect(h.attempts).toBe(1);
+  });
+
+  it("submitOnboardingProfile: invalid_invite · 프로필 저장 안 함 · RPC 0회", async () => {
+    h.inviteOk = false;
+    expect(await submitOnboardingProfile(submitInput)).toEqual({ ok: false, errorKey: "invalid_invite" });
+    expect(h.upserts).toBe(0);
+    expect(h.order).not.toContain("rpc");
+    expect(h.attempts).toBe(1);
+  });
+
+  it("joinOrganizationWithInviteCode(폼): ?error=invalid_invite · RPC 0회", async () => {
+    h.inviteOk = false;
+    const fd = new FormData();
+    fd.set("inviteCode", "ABCD2345");
+    await expect(joinOrganizationWithInviteCode(fd)).rejects.toThrow("redirect:/onboarding?error=invalid_invite");
+    expect(h.order).not.toContain("rpc");
+  });
+
+  it("completeProfile(폼): ?error=invalid_invite · 프로필 저장 안 함 · RPC 0회", async () => {
+    h.inviteOk = false;
+    await expect(completeProfile(profileForm())).rejects.toThrow("redirect:/onboarding?error=invalid_invite");
+    expect(h.upserts).toBe(0);
+    expect(h.order).not.toContain("rpc");
+  });
+
+  it("쓸 수 있는 코드는 그대로 — 검증 뒤 RPC", async () => {
+    await joinWithInviteCode({ inviteCode: "ABCD2345", next: "" });
+    await submitOnboardingProfile(submitInput);
+    expect(h.order.filter((x) => x === "validate")).toHaveLength(2);
+    expect(h.order.filter((x) => x === "rpc")).toHaveLength(2);
   });
 });

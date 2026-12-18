@@ -4,11 +4,13 @@ import type { Capability, OrgTier } from "@/config/capabilities";
 import { FEATURE_KEYS, type FeatureKey } from "@/config/features";
 import { defaultBottomNavTabIds } from "@/config/navigation";
 import type { AppMode } from "@/config/routes";
-import { defaultsToAdminSurface } from "@/config/roles";
 import type { Role } from "@/config/roles";
+import { legacyRoleForTier } from "@/lib/legacy-role-names";
+import { defaultModeForMembership } from "@/lib/onboarding-landing";
 import { asOrgTier, computeCapabilities } from "@/lib/capabilities-server";
 import type { Locale } from "@/lib/i18n";
 import {
+  landingOfMembership,
   listSwitchableOrganizations,
   resolveActiveMembership,
   type SwitchableOrganization,
@@ -47,7 +49,10 @@ export type SessionUser = {
   gender: ProfileGender | null;
   phoneNumber: string;
   preferredLanguage: Locale;
-  /** 이 회사에서의 **멤버십 역할** — 플랫폼 운영자라도 늘 멤버십 역할이다(0-G G1, 2026-12-08). 운영자 여부는 `platformOperator`. */
+  /**
+   * @deprecated J6c-3 — 옛 역할 칸. 0-J J6c 2단계부터 DB 역할을 읽지 않고 **단계에서 만든 옛 키**(`legacyRoleForTier`)를 채운다.
+   * 판정 · 새 코드에 쓰지 않는다 — 단계는 `orgTier`, 운영자는 `platformOperator`. 아직 읽는 화면(셸 · 계정 · 설정 액션)이 옮겨지면 지운다.
+   */
   role: Role;
   /**
    * 활성 플랫폼 운영자(`platform_admins.is_active`)인가 — 0-G G1 에서 역할과 떼어 낸 칸. 회사 권한이 아니라 플랫폼 일
@@ -60,6 +65,7 @@ export type SessionUser = {
    * 이 값으로 본다(`isOrgAdminTier(session.user)`). 지원 보기 세션은 멤버십이 없어 null — 어드민 전용 읽기가 열리지 않는다(R-J23).
    */
   orgTier: OrgTier | null;
+  /** 기본 도착 화면 — 소속 팀 종류 → 단계(0-J J6c, `defaultModeForMembership`). 지원 보기는 대시보드. */
   preferredMode: AppMode;
   bottomNavTabs: string[];
   // 일일 보고서 생성기용 사용자별 오버라이드. 역할 확인과 결합됨
@@ -108,9 +114,10 @@ export { hasOrganizationContext } from "@/lib/session-context";
 
 type ActiveMembership = {
   organization_id: string;
-  role: Role;
   /** 권한 단계(0-J J3) — 권한 판정은 이 칸만 본다. */
   tier: string | null;
+  /** 소속 팀 종류(0-J J6c) — 기본 도착 화면. */
+  teams: { kind: string } | null;
   /** 임베드로 함께 읽는다 — 별도 왕복을 없애려는 것이다. */
   organizations: { id: string; name: string; status: string } | null;
 };
@@ -133,7 +140,7 @@ export const mockSession: AppSession = {
     phoneNumber: "+81 90-0000-0000",
     gender: "female",
     preferredLanguage: "ko",
-    role: "office_admin",
+    role: legacyRoleForTier("admin"),
     platformOperator: false,
     orgTier: "admin",
     preferredMode: "admin",
@@ -224,10 +231,7 @@ export const getCurrentAppSession = cache(
     // 2026-10-19: 온보딩 판정(`getOnboardingState`)과 **같은 배치를 함께 쓴다**(`getIdentityRows`, 요청당 한 번 —
     // service 로 읽는다. 이유는 그 파일 머리). 예전에는 같은 표를 세션은 사용자 클라이언트로, 온보딩은 service 로
     // 따로 읽어 페이지마다 profiles 2~3 · platform_admins 2~3 · memberships 2번이 나갔다.
-    //
-    // 개인 부여·차단 표는 RLS 는 켜져 있고 정책이 없어 **service-role 로만 읽힌다**(2026-09-11 회귀 — 사용자
-    // 클라이언트로 읽으면 조용히 0행). 부여 자체는 서버 액션이 권한을 확인하고 쓰므로, 여기서 service 로 읽는 것은
-    // 「내 세션의 내 권한을 계산한다」는 용도에 한정된다.
+
     const identity = await getIdentityRows(user.id);
     const profile = identity.profile;
 
@@ -269,15 +273,14 @@ export const getCurrentAppSession = cache(
     // 멤버십에 임베드해 함께 읽어 둔 조직. 별도 왕복이 없다. 회사 status 등 다른 칸은 싣지 않는다.
     const organization: CurrentOrganization = { id: embedded.id, name: embedded.name };
 
-    // 역할은 늘 멤버십 역할(0-G G1) — 예전엔 운영자 역할(developer_super_admin)이 멤버십 역할을 덮어썼다.
-    const role = membership.role;
+    const orgTier = asOrgTier(membership.tier);
 
     // 유효 권한 — 멤버십 단계(tier)의 키 묶음(0-J J3, 개인 부여 · 막기 없음). 클라이언트가 스스로 계산하지 않도록 서버가
     // 한 번 계산해 실어 보낸다(`docs/engineering/14-permission-architecture.md` §5).
     //
     // 운영자는 이 회사 활성 멤버라(위에서 멤버십 확인) 모든 키를 갖는다 — DB `has_capability` 와 같은 규칙(0-G G2, `capabilityAllowed`).
     // 모르는 tier 값은 단계 없음 = 권한 없음(잘못 열어 주는 것보다 낫다).
-    const capabilities = computeCapabilities(asOrgTier(membership.tier), platformOperator);
+    const capabilities = computeCapabilities(orgTier, platformOperator);
 
     // 컬럼이 없는 프로젝트(마이그레이션 전)에서는 기본값으로 둔다.
     const bottomNavTabs =
@@ -298,11 +301,11 @@ export const getCurrentAppSession = cache(
         gender: profile.gender,
         phoneNumber: profile.phone_number,
         preferredLanguage: profile.preferred_language,
-        role,
+        role: legacyRoleForTier(orgTier),
         platformOperator,
-        orgTier: asOrgTier(membership.tier),
-        // 기본 도착 화면(현장 역할 → mobile, admin 에도 접근 가능하더라도).
-        preferredMode: defaultsToAdminSurface(role) ? "admin" : "mobile",
+        orgTier,
+        // 기본 도착 화면(팀 종류 → 단계, 0-J J6c) — 대시보드에 들어갈 수 *있는지*는 권한 키 `admin_web.access` 가 따로 정한다.
+        preferredMode: defaultModeForMembership(landingOfMembership(membership)),
         bottomNavTabs,
         canGenerateReport,
         identity: normalizeIdentityNames({
@@ -339,9 +342,8 @@ type IdentityProfile = NonNullable<Awaited<ReturnType<typeof getIdentityRows>>["
 
 /**
  * 지원 보기 세션 — 승인된 회사, 운영자 본인 프로필, 회사 바꾸기 없음. 권한 키 = **어드민 단계 − 민감 키**(Q2 · 0-J J3 — 운영자 통과 없음,
- * `capabilityAllowed` 의 `supportMode` 갈래 하나에서 정한다). `user.role` 은 판정용으로 `owner`(역할로 여닫는 화면 63곳을 그대로 쓰려고 —
- * 새 역할 값을 넣으면 역할 게이트 전부를 다시 봐야 한다). **표시 역할은 `displayRoleOf(session)` = 「Foldy 지원」**(화면 · 기록에서 대표로
- * 안 보이게). 쓰기는 미들웨어가 막는다. 회사 이름은 접근이 확인된 뒤 service 로 한 줄 읽는다.
+ * `capabilityAllowed` 의 `supportMode` 갈래 하나에서 정한다). 단계는 없음(멤버십이 없다 — 어드민 전용 판정은 모두 false).
+ * **표시는 `displayTierOf(session)` = 「Foldy 지원」**(화면 · 기록에서 회사 사람으로 안 보이게). 쓰기는 미들웨어가 막는다. 회사 이름은 접근이 확인된 뒤 service 로 한 줄 읽는다.
  */
 async function buildSupportSession(
   supportMode: SupportMode,
@@ -354,7 +356,6 @@ async function buildSupportSession(
     .eq("id", supportMode.organizationId)
     .maybeSingle();
   if (!org) return null;
-  const role: Role = "owner";
   const enabledFeatures = await getOrganizationFeatures(org.id);
   return {
     organization: { id: org.id, name: org.name },
@@ -366,7 +367,7 @@ async function buildSupportSession(
       gender: profile.gender,
       phoneNumber: profile.phone_number,
       preferredLanguage: profile.preferred_language,
-      role,
+      role: legacyRoleForTier("admin"),
       platformOperator: true,
       // 지원 보기는 그 회사 멤버십이 없다 — 단계 없음(어드민 전용 판정은 모두 false, R-J23).
       orgTier: null,

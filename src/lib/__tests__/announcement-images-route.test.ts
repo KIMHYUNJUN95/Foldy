@@ -7,7 +7,6 @@ type AnnRow = {
   organization_id: string;
   status: "draft" | "published" | "archived";
   target_scope: "everyone" | "roles";
-  target_roles: string[];
   target_tiers: string[];
   target_employment_types: string[];
   target_team_ids: string[];
@@ -23,8 +22,8 @@ const state = vi.hoisted(() => ({
   signFails: false,
   announcements: [] as AnnRow[],
   annQueryFails: false,
-  /** 받는 사람 후보 — null 이면 세션 역할의 기본값(단계 · 고용 형태)으로 만든다. [] = 활성 멤버 아님. */
-  members: null as null | { userId: string; role: string; tier: string; employmentType: string; teamId: string | null }[],
+  /** 받는 사람 후보 — null 이면 로그인할 때 고른 단계 · 정직원(이력 없음)으로 만든다. [] = 활성 멤버 아님. */
+  members: null as null | { userId: string; tier: string; employmentType: string; teamId: string | null }[],
   audienceFails: false,
 }));
 
@@ -33,8 +32,7 @@ vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: async () => (
 vi.mock("@/lib/capabilities-server", () => ({ memberCapabilities: async () => [] }));
 vi.mock("@/lib/session", () => ({ getCurrentAppSession: async () => state.session }));
 vi.mock("@/lib/announcement-audience-server", async () => {
-  const { defaultTierForRole } = await import("@/config/capabilities");
-  const { defaultEmploymentTypeForRole } = await import("@/lib/employment-type");
+  const testTier: Record<string, string> = { office_admin: "admin", staff: "staff", part_time_staff: "staff" };
   return {
     loadAnnouncementAudienceMembers: async (_client: unknown, _org: string, options: { userIds?: string[] }) => {
       if (state.audienceFails) throw new Error("audience read failed");
@@ -42,9 +40,8 @@ vi.mock("@/lib/announcement-audience-server", async () => {
       const members = state.members ?? [
         {
           userId: session.user.id,
-          role: session.user.role,
-          tier: defaultTierForRole(session.user.role as never),
-          employmentType: defaultEmploymentTypeForRole(session.user.role),
+          tier: testTier[session.user.role] ?? "staff",
+          employmentType: "salaried",
           teamId: null,
         },
       ];
@@ -108,7 +105,6 @@ function announcement(patch: Partial<AnnRow> = {}): AnnRow {
     organization_id: ORG,
     status: "published",
     target_scope: "everyone",
-    target_roles: [],
     target_tiers: [],
     target_employment_types: [],
     target_team_ids: [],
@@ -159,8 +155,7 @@ describe("GET /api/announcement-images/[...path]", () => {
   });
 
   describe("공지 읽기 판정(공지 목록 · 상세 · RLS 와 같은 규칙)", () => {
-    // 옛 역할 칩 {office_admin} = 0-J J4 단계 admin(트리거 · 옮기기 규칙과 같음).
-    const rolesOnly = () => announcement({ target_scope: "roles", target_roles: ["office_admin"], target_tiers: ["admin"] });
+    const rolesOnly = () => announcement({ target_scope: "roles", target_tiers: ["admin"] });
 
     it("역할 대상 공지 — 대상 밖 알바 403 · 서명하지 않음, 대상 역할 302", async () => {
       state.announcements = [rolesOnly()];
@@ -186,11 +181,11 @@ describe("GET /api/announcement-images/[...path]", () => {
       state.announcements = [announcement({ target_scope: "roles", target_tiers: ["staff"], target_employment_types: ["hourly"] })];
       login(ORG, "staff");
       expect((await get(PATH)).status).toBe(403);
-      state.members = [{ userId: "u1", role: "staff", tier: "staff", employmentType: "hourly", teamId: null }];
+      state.members = [{ userId: "u1", tier: "staff", employmentType: "hourly", teamId: null }];
       expect((await get(PATH)).status).toBe(302);
       state.announcements = [announcement({ target_scope: "roles", target_team_ids: ["team-a"] })];
       expect((await get(PATH)).status).toBe(403);
-      state.members = [{ userId: "u1", role: "staff", tier: "staff", employmentType: "hourly", teamId: "team-a" }];
+      state.members = [{ userId: "u1", tier: "staff", employmentType: "hourly", teamId: "team-a" }];
       expect((await get(PATH)).status).toBe(302);
     });
 
@@ -252,7 +247,7 @@ describe("GET /api/announcement-images/[...path]", () => {
     const operator = (caps: string[] = []) => {
       state.session = { organization: { id: ORG }, user: { id: "op", role: "part_time_staff", platformOperator: true }, capabilities: caps };
     };
-    state.announcements = [announcement({ target_scope: "roles", target_roles: ["office_admin"], target_tiers: ["admin"] })];
+    state.announcements = [announcement({ target_scope: "roles", target_tiers: ["admin"] })];
     operator();
     expect((await get(PATH)).status).toBe(403);
     state.announcements = [announcement({ status: "draft" })];

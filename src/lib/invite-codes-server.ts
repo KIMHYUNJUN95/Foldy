@@ -1,7 +1,6 @@
 import "server-only";
 
-import type { OrganizationRole, Role } from "@/config/roles";
-import { ORG_TIERS, defaultTierForRole, type OrgTier } from "@/config/capabilities";
+import { ORG_TIERS, type OrgTier } from "@/config/capabilities";
 import { EMPLOYMENT_TYPES } from "@/lib/announcement-target";
 import type { EmploymentType } from "@/lib/attendance";
 import { actorRankInOrg, type ActorRank } from "@/lib/user-management-gate";
@@ -28,7 +27,10 @@ import type { Database } from "@/types/database";
  * — 여러 회사를 관리하는 사람도 지금 고른 회사 밖의 코드는 만들거나 건드리지 못한다(폼 값 `organizationId` 를 믿지 않음).
  * 조직 없는 플랫폼(개발자) 세션만 고른 조직으로 할 수 있고, 그때도 `actorCanManageUsersInOrg` 를 다시 거친다.
  */
-export type InviteActor = { userId: string; role: Role; sessionOrganizationId: string | null };
+export type InviteActor = {
+  userId: string;
+  sessionOrganizationId: string | null;
+};
 /** `invalid_code` — 직접 넣은 코드가 형식(6~32자 · 영문 대문자 · 숫자 · 하이픈)에 맞지 않음(2026-11-11). */
 /** `employment_admin_only` — 고용 형태가 든 코드를 켜기 · 다시 켜기는 어드민 단계만(J5 ⑦ — 매니저에게 따로 알린다). */
 export type InviteError =
@@ -65,19 +67,13 @@ export function canSetInviteEmployment(actor: ActorRank | null): boolean {
 }
 
 /**
- * 단계 → 가입할 때 붙는 표시 역할(서버만 정함). 역할은 이제 표시 · 기본 단계의 입력일 뿐이라(17f §3-1) 단계마다 대표 역할 하나:
- * 어드민 → 오피스 관리자, 매니저 → 현장 매니저, 스태프 → 고용 형태가 아르바이트면 파트타임, 아니면 스태프.
- * 가입 RPC 는 코드의 `tier` 를 그대로 멤버십 단계로 쓴다(역할 규칙으로 다시 계산하지 않음).
+ * 코드의 실제 단계 — 초대 = 단계 + 고용 형태(0-J J6c). 가입 RPC 는 코드의 `tier` 를 그대로 멤버십 단계로 쓴다.
+ * 단계가 빈 아주 옛 코드는 **「옛 코드」(null)** — 빈 값을 어떤 단계로도 짐작하지 않는다(빈 값이 가장 높은 권한이 되면 안 된다, 17g §4).
+ * 옛 코드는 사용 불가: 목록에는 어드민 단계에게만 「멈춤」으로 보이고(켜기 없음 · 끄기 · 지우기만), 켜기 · 가입 미리보기는 막는다.
+ * 옛 역할 칸은 읽지 않는다. 남은 옛 코드는 3단계(칸 삭제)에서 지운다(17g 결정 5).
  */
-export function inviteRoleForTier(tier: OrgTier, employmentType: EmploymentType | null): OrganizationRole {
-  if (tier === "admin") return "office_admin";
-  if (tier === "manager") return "field_manager";
-  return employmentType === "hourly" ? "part_time_staff" : "staff";
-}
-
-/** 코드의 실제 단계 — 예전 코드(tier 비어 있음)는 역할의 기본 단계(결정 B, DB 와 같은 `coalesce(tier, default_tier_for_role(default_role))`). */
-export function effectiveInviteTier(row: { tier: OrgTier | null; default_role: OrganizationRole }): OrgTier {
-  return row.tier ?? defaultTierForRole(row.default_role);
+export function effectiveInviteTier(row: { tier: OrgTier | null }): OrgTier | null {
+  return row.tier ?? null;
 }
 
 /**
@@ -157,14 +153,13 @@ export async function createInviteCodeAs(
   const tier: OrgTier = rawTier;
   const employmentType: EmploymentType | null = rawEmployment === "" ? null : (rawEmployment as EmploymentType);
   if (!inviteOrgAllowed(actor, organizationId)) return { ok: false, error: "forbidden" };
-  if (!(await actorCanManageUsersInOrg(actor.userId, actor.role, organizationId))) {
+  if (!(await actorCanManageUsersInOrg(actor.userId, organizationId))) {
     return { ok: false, error: "forbidden" };
   }
   // 판정은 **그 조직의 멤버십 단계**로(세션 역할 아님). DB 트리거(invite_codes_tier_guard)가 같은 규칙을 한 번 더 본다.
   const rank = await readActorRankInOrg(actor.userId, organizationId);
   if (!selectableInviteTiers(rank).includes(tier)) return { ok: false, error: "invalid_invite" };
   if (employmentType !== null && !canSetInviteEmployment(rank)) return { ok: false, error: "forbidden" };
-  const defaultRole = inviteRoleForTier(tier, employmentType);
 
   const service = getSupabaseServiceClient();
   const { data: organizationResult } = await service.from("organizations").select("name, slug").eq("id", organizationId).maybeSingle();
@@ -194,7 +189,6 @@ export async function createInviteCodeAs(
     const invite: InviteInsert = {
       code,
       created_by_user_id: actor.userId,
-      default_role: defaultRole,
       tier,
       employment_type: employmentType,
       expires_at: dateToExpiry(expiresAt),
@@ -210,7 +204,7 @@ export async function createInviteCodeAs(
         action: "invite.create",
         targetType: INVITE_AUDIT_TARGET,
         targetId: (created as { id: string } | null)?.id ?? null,
-        metadata: { code, role: defaultRole, tier, employment: employmentType, expires: expiresAt, max_uses: maxUses },
+        metadata: { code, tier, employment: employmentType, expires: expiresAt, max_uses: maxUses },
       });
       return { ok: true };
     }
@@ -231,7 +225,7 @@ export async function setInviteCodeActiveAs(
 ): Promise<InviteResult> {
   if (!input.inviteCodeId || !input.organizationId) return { ok: false, error: "forbidden" };
   if (!inviteOrgAllowed(actor, input.organizationId)) return { ok: false, error: "forbidden" };
-  if (!(await actorCanManageUsersInOrg(actor.userId, actor.role, input.organizationId))) {
+  if (!(await actorCanManageUsersInOrg(actor.userId, input.organizationId))) {
     return { ok: false, error: "forbidden" };
   }
   const service = getSupabaseServiceClient();
@@ -240,15 +234,19 @@ export async function setInviteCodeActiveAs(
   // 같은 판정을 DB(`set_invite_code_active` → 트리거 invite_codes_tier_guard)가 다시 본다 — 여기는 먼저 알려 주는 자리.
   const { data: invite, error: readError } = await service
     .from("invite_codes")
-    .select("default_role, tier, employment_type")
+    .select("id, tier, employment_type")
     .eq("id", input.inviteCodeId)
     .eq("organization_id", input.organizationId)
     .maybeSingle();
   if (readError) return { ok: false, error: "save_failed" };
-  const row = invite as { default_role: OrganizationRole; tier: OrgTier | null; employment_type: string | null } | null;
-  if (!row?.default_role) return { ok: false, error: "invalid_invite" };
+  const row = invite as { id: string; tier: OrgTier | null; employment_type: string | null } | null;
+  if (!row) return { ok: false, error: "invalid_invite" };
   const rank = await readActorRankInOrg(actor.userId, input.organizationId);
-  if (!selectableInviteTiers(rank).includes(effectiveInviteTier(row))) return { ok: false, error: "forbidden" };
+  const rowTier = effectiveInviteTier(row);
+  // 옛 코드(단계 없음)는 켤 수 없고, 끄기는 어드민 단계만.
+  if (rowTier === null ? input.active || rank !== "admin" : !selectableInviteTiers(rank).includes(rowTier)) {
+    return { ok: false, error: "forbidden" };
+  }
   if (input.active && row.employment_type !== null && !canSetInviteEmployment(rank)) {
     return { ok: false, error: "employment_admin_only" };
   }
@@ -283,13 +281,26 @@ export async function deleteInviteCodeAs(
 ): Promise<InviteResult> {
   if (!input.inviteCodeId || !input.organizationId) return { ok: false, error: "forbidden" };
   if (!inviteOrgAllowed(actor, input.organizationId)) return { ok: false, error: "forbidden" };
-  if (!(await actorCanManageUsersInOrg(actor.userId, actor.role, input.organizationId))) {
+  if (!(await actorCanManageUsersInOrg(actor.userId, input.organizationId))) {
+    return { ok: false, error: "forbidden" };
+  }
+  // 단계 없는 옛 코드는 끄기와 같게 어드민 단계만 지운다 — DB 트리거는 3단계 전까지 옛 역할로 판정해 매니저가 지울 수 있다(0-J J6c).
+  const service = getSupabaseServiceClient();
+  const { data: invite, error: readError } = await service
+    .from("invite_codes")
+    .select("tier")
+    .eq("id", input.inviteCodeId)
+    .eq("organization_id", input.organizationId)
+    .maybeSingle();
+  if (readError) return { ok: false, error: "save_failed" };
+  const row = invite as { tier: OrgTier | null } | null;
+  if (row && effectiveInviteTier(row) === null && (await readActorRankInOrg(actor.userId, input.organizationId)) !== "admin") {
     return { ok: false, error: "forbidden" };
   }
   // 완전 삭제(MVP 삭제 정책). 조직 범위. 이 코드로 이미 가입한 구성원은 멤버십을 그대로 유지하며, 코드 레코드만 지워진다.
   // 줄 수 있는 단계의 코드만(J5 ⑦ 고치기 1 A) — 판정은 DB(`delete_invite_code` → 트리거)가 한다: 하는 사람을 넘겨 지우고,
   // 단계가 안 맞으면 forbidden, 없는 코드 · 다른 조직은 not_found.
-  const { data: rpcData, error } = await getSupabaseServiceClient().rpc("delete_invite_code", {
+  const { data: rpcData, error } = await service.rpc("delete_invite_code", {
     p_actor_user_id: actor.userId,
     p_invite_code_id: input.inviteCodeId,
     p_organization_id: input.organizationId,
@@ -308,12 +319,29 @@ export async function deleteInviteCodeAs(
   return { ok: true };
 }
 
-type InviteCodeRow = Database["public"]["Tables"]["invite_codes"]["Row"];
+/** 목록에 싣는 칸 — 옛 역할 칸은 읽지 않는다(0-J J6c). */
+type InviteCodeRow = Pick<
+  Database["public"]["Tables"]["invite_codes"]["Row"],
+  | "id"
+  | "code"
+  | "name"
+  | "organization_id"
+  | "tier"
+  | "employment_type"
+  | "expires_at"
+  | "max_uses"
+  | "used_count"
+  | "is_active"
+  | "created_by_user_id"
+  | "issued_by_user_id"
+  | "created_at"
+  | "updated_at"
+>;
 
 /** 목록 한 줄 — 코드 + 실제 단계 · 상태 · 책임자 이름 · 이 사람이 켜기/끄기 할 수 있는지(서버가 정함). */
 export type InviteListRow = {
   invite: InviteCodeRow;
-  tier: OrgTier;
+  tier: OrgTier | null;
   state: InviteState;
   issuerName: string | null;
   /** 켜기(다시 켜기 · 보증) 가능 — 고용 형태가 든 코드는 어드민 단계만. 끄기 · 지우기는 목록에 보이면 늘 가능(단계 거르기 뒤라). */
@@ -354,12 +382,16 @@ export async function listInvitesForActor(actorUserId: string, organizationId: s
   const { data, error } = await service
     .from("invite_codes")
     .select(
-      "id, code, name, organization_id, default_role, tier, employment_type, expires_at, max_uses, used_count, is_active, created_by_user_id, issued_by_user_id, created_at, updated_at",
+      "id, code, name, organization_id, tier, employment_type, expires_at, max_uses, used_count, is_active, created_by_user_id, issued_by_user_id, created_at, updated_at",
     )
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: false });
   if (error) return [];
-  const invites = ((data ?? []) as InviteCodeRow[]).filter((invite) => allowed.includes(effectiveInviteTier(invite)));
+  // 옛 코드(단계 없음)는 어드민 단계에게만 보인다 — 끄기 · 지우기용.
+  const invites = ((data ?? []) as InviteCodeRow[]).filter((invite) => {
+    const tier = effectiveInviteTier(invite);
+    return tier === null ? rank === "admin" : allowed.includes(tier);
+  });
   const issuerIds = invites.map((invite) => invite.issued_by_user_id).filter((id): id is string => Boolean(id));
   const [issuerRanks, names] = await Promise.all([
     readIssuerRanks(organizationId, issuerIds),
@@ -374,9 +406,10 @@ export async function listInvitesForActor(actorUserId: string, organizationId: s
     return {
       invite,
       tier,
-      state: inviteState(invite, nowMs, issuerCanStillIssue(issuerRank, tier, invite.employment_type)),
+      // 옛 코드는 사용 불가 — 켜져 있어도 「멈춤」, 켜기 없음.
+      state: inviteState(invite, nowMs, tier !== null && issuerCanStillIssue(issuerRank, tier, invite.employment_type)),
       issuerName: invite.issued_by_user_id ? (nameById.get(invite.issued_by_user_id) ?? null) : null,
-      canActivate: invite.employment_type === null || canSetInviteEmployment(rank),
+      canActivate: tier !== null && (invite.employment_type === null || canSetInviteEmployment(rank)),
     };
   });
 }
@@ -389,12 +422,12 @@ type OrganizationRow = Database["public"]["Tables"]["organizations"]["Row"];
  * 판정은 `actorCanManageUsersInOrg`(멤버십 · `platform_admins` 를 서버에서 읽어 `canManageUsersInOrg`) — 메뉴 · 페이지 문 ·
  * 서버 액션과 같은 함수라 서로 어긋나지 않는다. 멤버십 없는 운영자는 빈 목록.
  */
-export async function listManageableOrganizations(userId: string, role: string): Promise<OrganizationRow[]> {
+export async function listManageableOrganizations(userId: string): Promise<OrganizationRow[]> {
   const service = getSupabaseServiceClient();
   const { data: membershipData } = await service.from("memberships").select("organization_id").eq("user_id", userId).eq("status", "active");
   const organizationIds: string[] = [];
   for (const membership of (membershipData ?? []) as { organization_id: string }[]) {
-    if (await actorCanManageUsersInOrg(userId, role as Role, membership.organization_id)) organizationIds.push(membership.organization_id);
+    if (await actorCanManageUsersInOrg(userId, membership.organization_id)) organizationIds.push(membership.organization_id);
   }
   if (organizationIds.length === 0) return [];
   const { data } = await service

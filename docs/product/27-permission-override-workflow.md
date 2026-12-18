@@ -1,5 +1,7 @@
 # Permission Override / 사용자별 권한 예외 부여
 
+> **0-J J6c 2단계 (2026-12-18, 커밋 전):** 앱은 개인 부여 표(`membership_permission_overrides`)와 역할 기본 표(`capability_roles`)를 **읽지 않는다** — 권한 판정은 단계 표 하나(`TIER_CAPABILITIES`). `src/config/permission-overrides.ts` · `src/lib/permission-overrides-server.ts` 삭제, `permission.manage` 키도 앱에서 뺌. 표 · 키 삭제는 3단계(17g §4). 아래 내용은 모두 **옛 동작 기록**이다.
+
 > 기준 문서 안내 (2026-12-09): 권한 구조의 기준은 `docs/engineering/14-permission-architecture.md`. 이 문서는 개인 권한 예외 화면 흐름만 다룬다.
 
 > **0-G G1 (2026-12-08) 덧붙임:** 이 문서의 `developer_super_admin` · 「개발자」 갈래는 **옛 동작**이다. 이제 역할 이름 `developer_super_admin` 은
@@ -193,7 +195,7 @@ that already handles role/status changes.
 
 - **결정(사용자):** 각자 역할에 맞는 기본 기능만 켜져 있고, 그 밖의 권한(개인 부여 · 차단, 급여 담당, 연차 결재자)은 어드민 · 개발자만 바꾼다.
   개인 권한 · 급여 담당 · 연차 결재자 토글은 원래부터 `canManagePermissions`(어드민 · 개발자) 게이트였다 — 그대로.
-- **바뀐 것:** `setMemberRole` 이 역할이 실제로 바뀌면 개인 부여 · 차단을 전부 회수(`revokeAllMemberOverrides`, 감사 `member.permissions_auto_revoke`)하고
+- **바뀐 것(옛 동작 — `setMemberRole` 은 0-J J6c 2단계에서 삭제, J3 부터 회수도 안 함):** `setMemberRole` 이 역할이 실제로 바뀌면 개인 부여 · 차단을 전부 회수(`revokeAllMemberOverrides`, 감사 `member.permissions_auto_revoke`)하고
   `attendance_payroll_admin = false` · `leave_approver_role = null` 로 되돌린다. 계기: 오피스 관리자 → 아르바이트 리더로 바꾼 사람에게 연차 결재자 ·
   급여 담당이 그대로 남아 있었다. 토스트가 「개인 권한 초기화」를 알린다(ko/ja/en). 실행 취소는 역할만 되돌린다(회수된 권한은 다시 줘야 함).
 - **(2026-12-02) 감사 동작 추가:** `member.login_unlock` — 관리자가 멤버의 로그인 잠금을 풀었을 때(`unlockMemberLogin`). 메타 없음. 문서 17 「로그인 잠김 표시 · 잠금 풀기」.

@@ -1,9 +1,8 @@
 import type { User } from "@supabase/supabase-js";
 import { cache } from "react";
-import type { Role } from "@/config/roles";
 import { isLocale, type Locale } from "@/lib/i18n";
-import { resolveActiveMembership } from "@/lib/active-organization";
-import { decideMembershipLanding, OPS_HOME_PATH } from "@/lib/onboarding-landing";
+import { landingOfMembership, resolveActiveMembership } from "@/lib/active-organization";
+import { decideMembershipLanding, defaultRouteForMembership, OPS_HOME_PATH } from "@/lib/onboarding-landing";
 import { getIdentityRows, sortMembershipsByJoinedAt } from "@/lib/identity-rows";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -19,11 +18,6 @@ export type ProfileSnapshot = {
   gender: ProfileGender | null;
   phoneNumber: string;
   preferredLanguage: Locale;
-};
-
-export type MembershipSnapshot = {
-  organizationId: string;
-  role: Role;
 };
 
 export type OnboardingState =
@@ -67,10 +61,10 @@ export type OnboardingState =
     };
 
 /** 멤버십 없는 운영자의 자리(0-G G1 빈 자리 · G5 에서 운영 콘솔) — 판정과 함께 `onboarding-landing.ts` 에 산다. */
-export { OPS_HOME_PATH, getDefaultRouteForRole } from "@/lib/onboarding-landing";
+export { OPS_HOME_PATH, defaultRouteForMembership } from "@/lib/onboarding-landing";
 
 /**
- * 「준비됨」 상태에서 갈 곳 — 온보딩 · 로그인 · 콜백이 같이 쓴다. 회사 멤버는 `next`(안전한 경로) 먼저, 없으면 역할 기본 화면.
+ * 「준비됨」 상태에서 갈 곳 — 온보딩 · 로그인 · 콜백이 같이 쓴다. 회사 멤버는 `next`(안전한 경로) 먼저, 없으면 팀 종류 · 단계 기본 화면.
  * 멤버십 없는 운영자는 `/ops` 밖으로 보내지 않는다.
  */
 export function readyDestination(
@@ -173,11 +167,11 @@ export const getOnboardingState = cache(async (): Promise<OnboardingState> => {
   }
 
   // 세션과 같은 함수로 회사를 고른다(PMS 0-B) — 예전엔 여기만 마지막에 쓴 회사 · 가장 새 소속을 봐서
-  // 도착 역할(B 회사)과 세션 데이터(A 회사)가 갈릴 수 있었다. 어디로 들어갈지는 순수 판정 `decideMembershipLanding`
+  // 도착 화면(B 회사)과 세션 데이터(A 회사)가 갈릴 수 있었다. 어디로 들어갈지는 순수 판정 `decideMembershipLanding`
   // (앱 Bearer API 와 같이 씀, planning/23 §6-1) — 여기는 I/O 만.
   const resolved = resolveActiveMembership(identity);
   const landing = decideMembershipLanding({
-    activeMembershipRole: resolved?.kind === "membership" ? resolved.membership.role : null,
+    activeMembership: resolved?.kind === "membership" ? landingOfMembership(resolved.membership) : null,
     isPlatformOperator,
     hasSuspendedMembership: memberships.some((m) => m.status === "suspended"),
     hasRemovedMembership: memberships.some((m) => m.status === "removed"),
@@ -207,4 +201,19 @@ export async function setLastUsedOrganization(
     .update({ last_used_organization_id: organizationId })
     .eq("id", userId);
   return !error;
+}
+
+/**
+ * 방금 가입한(또는 고른) 회사 멤버십의 기본 도착 화면(0-J J6c) — 가입 RPC 결과의 역할 대신 멤버십 줄의 단계 · 팀 종류를
+ * 다시 읽는다(`user_id` + `organization_id` 로만 거름). 읽기 실패 · 줄 없음이면 단계 모름 = 모바일(어드민 화면을 잘못 열지 않는 쪽).
+ */
+export async function membershipLandingRoute(userId: string, organizationId: string): Promise<"/admin" | "/mobile"> {
+  const { data } = await getSupabaseServiceClient()
+    .from("memberships")
+    .select("tier, teams(kind)")
+    .eq("user_id", userId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  const row = data as { tier: string | null; teams: { kind: string } | null } | null;
+  return defaultRouteForMembership(landingOfMembership({ tier: row?.tier ?? null, teams: row?.teams ?? null }));
 }

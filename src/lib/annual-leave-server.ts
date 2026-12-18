@@ -192,15 +192,14 @@ function isRealIsoDate(ymd: string): boolean {
 export const MAX_LEAVE_GRANT = 40;
 export const MAX_LEAVE_BONUS = 8;
 /**
- * 시급제는 연차 대상이 아니다(확정 정책). 0-J J3d(2026-12-10)부터 「시급이냐」는 역할이 아니라 고용 형태 이력
- * (`employment_type_history`)의 **`date` 에 유효한 줄**로 정한다 — 줄이 없으면 결정 6 기본값(`defaultEmploymentTypeForRole`).
+ * 시급제는 연차 대상이 아니다(확정 정책). 「시급이냐」는 고용 형태 이력
+ * (`employment_type_history`)의 **`date` 에 유효한 줄**로 정한다 — 줄이 없으면 월급(`employment-type.ts`).
  * `date` = 휴가 시작일(신청 · 승인) 또는 오늘(기준 잔여 저장처럼 날짜가 없는 곳). 읽기 실패는 `LeaveReadError`.
  */
 export async function isLeaveHourlyOn(
   service: Service,
   organizationId: string,
   userId: string,
-  role: string,
   date: string,
 ): Promise<boolean> {
   let history: Awaited<ReturnType<typeof loadEmploymentHistoryByUser>>;
@@ -209,7 +208,7 @@ export async function isLeaveHourlyOn(
   } catch (error) {
     throw new LeaveReadError("employment_type_history", error);
   }
-  return isHourlyOn(history.get(userId) ?? [], role, date);
+  return isHourlyOn(history.get(userId) ?? [], date);
 }
 
 /**
@@ -260,16 +259,16 @@ export async function setAnnualLeaveBaselineForUser(
   // 활성 멤버십 + 시급직 제외. 조직 스코프로 조회하므로 남의 조직 사용자에게는 쓸 수 없다.
   const { data: memData } = await service
     .from("memberships")
-    .select("status, role")
+    .select("status")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
     .maybeSingle();
-  const membership = memData as { status: string; role: string } | null;
+  const membership = memData as { status: string } | null;
   if (!membership || membership.status !== "active") return { ok: false, error: "target_not_found" };
   const baselineDate = tokyoToday();
   // 시급 판정 = 오늘 고용 형태(날짜가 없는 곳, J3d). 읽기 실패는 결과로.
   try {
-    if (await isLeaveHourlyOn(service, organizationId, userId, membership.role, baselineDate)) {
+    if (await isLeaveHourlyOn(service, organizationId, userId, baselineDate)) {
       return { ok: false, error: "hourly_excluded" };
     }
   } catch (error) {

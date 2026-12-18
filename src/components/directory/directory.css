@@ -107,4 +107,4 @@
    태블릿 고른 줄은 옅은 회색 바탕(선택 표시 규칙 — 막대 없음). 전화 단추 보라 · 누르는 자리 44 그대로. */
 .drw-av { background: #f1f0f5; color: #4b4858; font-weight: 600; }
 .drw-r.is-self .drw-av, .drw-av.is-self { background: #efe9fd; color: #5a30cf; }
-.drw-rt { margin-left: 6px; font-size: 13px; font-weight: 500; color: #8a8796; }
+.drw-rt { margin-left: 6px; font-size: 13px; font-weight: 500; color: #6b6878; }

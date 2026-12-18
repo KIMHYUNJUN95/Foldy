@@ -95,7 +95,9 @@ describe("가입 미리보기(auth-invite.ts) — 같은 판정 함수만 쓴다
   it("미리보기가 자기만의 책임자 판정을 두지 않고 issuerCanStillIssue 를 부른다(진짜 허용 · 거절은 가입 RPC)", () => {
     const src = readFileSync(join(process.cwd(), "src/lib/auth-invite.ts"), "utf8");
     expect(src).toContain('import { issuerCanStillIssue } from "@/lib/invite-list"');
-    expect(src).toContain("issuerCanStillIssue(issuerRank, tier, data.employment_type)");
+    expect(src).toContain("issuerCanStillIssue(issuerRank, inviteTier, data.employment_type)");
+    // 단계 없는 옛 코드는 미리보기에서 사용 불가(0-J J6c) — 어떤 단계로도 짐작하지 않는다.
+    expect(src).toMatch(/inviteTier === null\) return \{ ok: false, error: "inactive" \}/);
     expect(src).not.toMatch(/inviteTiersFor|rankOutranksTier/);
   });
 

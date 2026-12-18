@@ -642,3 +642,8 @@ Haru 어드민이 배포 뒤 근무 조건 · 소속 지점 · 사람별 시각�
   빈 건물은 안내 한 줄 + 1순위만, 사람별 메모 예시 문구 비움 · 출근 시각 본문 글꼴, 큰 방 「보통 1명」 → 「1명」 · 1명이면 − 옅게.
 - 문구 키(ko · ja · en): 새 `chartX` · `chartY` · `chartAvg` · `legHigh` · `legLow` · `legIn` · `legOut` · `offCount` · `colDiff` · `diffHigh` · `diffLow` · `tierEmpty`,
   값 바뀜 `chartCaption` · `readGuide` · `attendanceLink` · `showAll` · `showFlagged` · `headcount`, 지움 `payNote` · `memoPlaceholder`(청소 배정 문구만).
+
+## 2026-12-18 0-J J6c 2단계 — 옛 역할 정리 (커밋 전)
+
+- 교육 담당은 담당 설정 `cleaning_staff_profiles.trainer` 값만 본다 — 현장 관리자 역할 기본값은 없앴다(1단계 `202701180101` 이 기존 짝을 켜 둠). 위 「교육 담당 기본값(현장 관리자)은 역할 그대로」(J3d 줄)는 이것으로 대신한다.
+- 사람 이름표(설정 표 · 하루 보기 · 사람 카드)는 「단계 · 고용 형태」, 설정 표 머리는 「직원 {n}명」. 월 비교표의 시급 판정은 고용 이력(없으면 정직원).

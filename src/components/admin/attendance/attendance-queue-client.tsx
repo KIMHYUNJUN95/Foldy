@@ -1,6 +1,7 @@
 "use client";
 
-import { attendanceRoleLabel } from "@/lib/attendance-console-labels";
+import { attendanceMemberLabel } from "@/lib/attendance-console-labels";
+import type { MemberLabelCopy } from "@/lib/member-descriptor";
 import { LiveWash } from "@/components/shared/live-wash";
 import { RequestImage } from "@/components/request-image";
 import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
@@ -322,7 +323,7 @@ export function AttendanceQueueClient({
   locale: Locale;
 }) {
   const c = getDictionary(locale).admin.attendanceConsole;
-  const roleNames = getDictionary(locale).roles as Record<string, string>;
+  const memberCopy = getDictionary(locale).admin.users.console;
   const localeTag = locale === "ko" ? "ko-KR" : locale === "ja" ? "ja-JP" : "en-US";
   const router = useRouter();
   const [manualOpen, setManualOpen] = useState(false);
@@ -808,7 +809,7 @@ export function AttendanceQueueClient({
                           </span>
                           <div>
                             <div className="who__nm">{r.requesterName}</div>
-                            <div className="who__sub">{attendanceRoleLabel(r.requesterRole, roleNames, r.requesterIsDeveloper)}</div>
+                            <div className="who__sub">{attendanceMemberLabel(r.requester, memberCopy)}</div>
                           </div>
                         </div>
                       </td>
@@ -1042,6 +1043,7 @@ export function AttendanceQueueClient({
         <CorrectionPanel
           row={panelCorrection}
           c={c}
+          memberCopy={memberCopy}
           onClose={() => setPanel(null)}
           onUpdated={(updated, msg) => {
             updateCorrection(updated);
@@ -1832,12 +1834,14 @@ export function correctionApproveError(reason: string, c: Att): string {
 function CorrectionPanel({
   row,
   c,
+  memberCopy,
   onClose,
   onUpdated,
   onOpenSession,
 }: {
   row: AdminCorrectionRow;
   c: Att;
+  memberCopy: MemberLabelCopy;
   onClose: () => void;
   onUpdated: (updated: AdminCorrectionRow, toast: string) => void;
   onOpenSession: (sessionId: string) => void;
@@ -1938,7 +1942,7 @@ function CorrectionPanel({
                 </span>
                 <span className="panel__sub">
                   {row.dateLabel ? row.dateLabel : "—"}
-                  {row.requesterRole ? ` · ${row.requesterRole}` : ""}
+                  {` · ${attendanceMemberLabel(row.requester, memberCopy)}`}
                 </span>
               </span>
             </span>

@@ -129,6 +129,10 @@
    단 수는 폭이 정한다(한 단 최소 360px — 1440 은 3단, 1280 은 2단). 묶음은 단을 넘어 쪼개지지 않는다. 세로선 없음. */
 .adm .dh-ch--next { margin-top: 28px; }
 .adm .dh-more { display: block; padding: 12px 0; border-top: 0.5px solid var(--separator); font-size: 13px; font-weight: 500; color: var(--adm-primary); text-decoration: none; }
+.adm #dashboard-requests { scroll-margin-top: 16px; }
+.adm .dh-extra > summary { cursor: pointer; }
+.adm .dh-extra:not([open]) > summary span:last-child,
+.adm .dh-extra[open] > summary span:first-child { display: none; }
 .adm .dh-more:hover { color: var(--primary-ink); }
 .adm .dh-turns { columns: 3 360px; column-gap: 48px; }
 .adm .dh-turn { break-inside: avoid; padding-bottom: 24px; }

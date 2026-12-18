@@ -978,13 +978,17 @@ function LinkEditor({
   // 폼을 연 순간의 버전 — 그 사이 화면이 새로 읽혀도 이 값으로 보낸다(본 적 없는 내용을 덮지 않게, 2026-12-03).
   const [seenUpdatedAt] = useState<string | null>(() => link?.updatedAt ?? null);
   const [error, setError] = useState<string | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const [pending, startTransition] = useTransition();
   const hostLabel = channel === "airbnb" ? copy.host : copy.extranet;
 
   const save = () => {
+    if (pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await submit({ ...form, expectedUpdatedAt: seenUpdatedAt });
+      const result = await submit({ ...form, expectedUpdatedAt: seenUpdatedAt }).catch(() => ({ ok: false, error: "save_failed" } as const));
+      // 다른 편집창으로 이동했다면 이전 응답으로 새 창을 닫지 않는다.
+      if (!editorRef.current) return;
       if (!result.ok) {
         setError(errorText(copy, result.error));
         return;
@@ -995,10 +999,11 @@ function LinkEditor({
   };
 
   return (
-    <div className={`rlw-form is-${channel}`}>
+    <div ref={editorRef} className={`rlw-form is-${channel}`}>
       <label className="rlw-field">
         <span>{hostLabel}</span>
         <input
+          disabled={pending}
           autoFocus
           className="rlw-mono"
           onChange={(event) => setForm({ ...form, host: event.target.value })}
@@ -1009,6 +1014,7 @@ function LinkEditor({
       <label className="rlw-field">
         <span>{copy.guest}</span>
         <input
+          disabled={pending}
           className="rlw-mono"
           onChange={(event) => setForm({ ...form, guest: event.target.value })}
           placeholder={channel === "airbnb" ? copy.guestHintAirbnb : copy.guestHintBooking}
@@ -1020,6 +1026,7 @@ function LinkEditor({
           {copy.memo} <em>({copy.optional})</em>
         </span>
         <input
+          disabled={pending}
           maxLength={200}
           onChange={(event) => setForm({ ...form, memo: event.target.value })}
           placeholder={copy.memoPlaceholder}
@@ -1077,12 +1084,14 @@ function NameForm({
 }) {
   const [name, setName] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  const editorRef = useRef<HTMLFormElement>(null);
   const [pending, startTransition] = useTransition();
   const send = () => {
     if (!name.trim() || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await submit(name);
+      const result = await submit(name).catch(() => ({ ok: false, error: "save_failed" } as const));
+      if (!editorRef.current) return;
       if (!result.ok) {
         setError(errorText(copy, result.error));
         return;
@@ -1092,6 +1101,7 @@ function NameForm({
   };
   return (
     <form
+      ref={editorRef}
       className={`rlw-nform is-${variant}`}
       onSubmit={(event) => {
         event.preventDefault();
@@ -1101,11 +1111,12 @@ function NameForm({
       <label className="rlw-field">
         <span>{label}</span>
         <input
+          disabled={pending}
           autoFocus
           maxLength={ROOM_LINK_NAME_MAX}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") onCancel();
+            if (!pending && event.key === "Escape") onCancel();
           }}
           value={name}
         />
@@ -1139,6 +1150,7 @@ function RoomAddForm({
   const w = copy.white;
   const [form, setForm] = useState({ guest: "", host: "", name: "" });
   const [error, setError] = useState<string | null>(null);
+  const editorRef = useRef<HTMLFormElement>(null);
   const [pending, startTransition] = useTransition();
   const send = () => {
     if (!form.name.trim() || pending) return;
@@ -1150,7 +1162,8 @@ function RoomAddForm({
         host: form.host,
         manualBuildingId: building.manualId,
         name: form.name,
-      });
+      }).catch(() => ({ ok: false, error: "save_failed" } as const));
+      if (!editorRef.current) return;
       if (!result.ok) {
         setError(errorText(copy, result.error));
         return;
@@ -1160,9 +1173,10 @@ function RoomAddForm({
   };
   return (
     <form
+      ref={editorRef}
       className="rlw-radd"
       onKeyDown={(event) => {
-        if (event.key === "Escape") onCancel();
+        if (!pending && event.key === "Escape") onCancel();
       }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -1174,6 +1188,7 @@ function RoomAddForm({
         <label className="rlw-field is-name">
           <span>{w.roomName}</span>
           <input
+            disabled={pending}
             autoFocus
             className="rlw-mono"
             maxLength={ROOM_LINK_NAME_MAX}
@@ -1184,6 +1199,7 @@ function RoomAddForm({
         <label className="rlw-field">
           <span>{w.guestOptional}</span>
           <input
+            disabled={pending}
             onChange={(event) => setForm({ ...form, guest: event.target.value })}
             placeholder={w.guestHint}
             value={form.guest}
@@ -1192,6 +1208,7 @@ function RoomAddForm({
         <label className="rlw-field">
           <span>{w.hostOptional}</span>
           <input
+            disabled={pending}
             onChange={(event) => setForm({ ...form, host: event.target.value })}
             placeholder={w.hostIdHint}
             value={form.host}

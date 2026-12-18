@@ -1,5 +1,9 @@
 # User Profile and Directory
 
+## PC 직원 관리 검색 (2026-12-17)
+
+이름과 이메일은 대소문자 구분 없이 일부만 입력해도 찾는다. 전화번호는 숫자 두 자리 이상으로 찾으며 앞의 +와 공백, 괄호, 마침표, 붙임표는 무시한다. 이메일이나 이름에 포함된 숫자만으로 다른 직원의 전화번호를 찾지 않는다.
+
 ## Purpose
 
 Foldy needs personal profile management and a company user directory.

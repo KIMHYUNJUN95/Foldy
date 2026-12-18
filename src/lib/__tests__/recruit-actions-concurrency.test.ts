@@ -235,6 +235,20 @@ describe("deleteApplication — 이력서 폴더 통째로", () => {
 });
 
 describe("메모 저장 줄(화면) — 저장 중에 또 저장", () => {
+  it.each(["원래 메모", ""])("저장 중 원래 값(%s)으로 돌려도 마지막 변경을 보낸다", async (original) => {
+    const fake = setup([row(A, { review_note: original || null })]);
+    const queue = createNoteSaveQueue((value, expected) => saveApplicationNote(A, value, expected), original);
+    expect(queue.needsSave(original, original)).toBe(false);
+    const first = queue.enqueue("중간");
+    expect(queue.needsSave(original, original)).toBe(true);
+    const last = queue.enqueue(original);
+    expect(queue.needsSave(original, original)).toBe(false);
+    expect(queue.needsSave("중간", "중간")).toBe(true);
+    expect(await first).toEqual({ ok: true });
+    expect(await last).toEqual({ ok: true });
+    expect(fake.tables.job_applications[0].review_note).toBe(original || null);
+  });
+
   it("앞 저장이 끝난 뒤 그 결과를 본 메모로 삼아 보낸다 — 내 메모끼리 stale 나지 않는다", async () => {
     const fake = setup([row(A)]);
     const queue = createNoteSaveQueue((value, expected) => saveApplicationNote(A, value, expected), "");

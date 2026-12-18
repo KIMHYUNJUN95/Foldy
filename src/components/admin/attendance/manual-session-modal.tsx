@@ -141,7 +141,7 @@ export function ManualSessionModal({
           </div>
         </div>
 
-        <div className="msmodal__body">
+        <div className="msmodal__body" inert={pending}>
           <div className="wreason">
             <div className="wfield__l">{c.manualFieldStaff}</div>
             <AdmDropdown

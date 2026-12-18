@@ -1846,3 +1846,7 @@ Important:
 - transportation reimbursement is now planned as a later attendance/payroll-adjacent module: per-user
   monthly ledger, mandatory photo evidence per item, linked + manual entry, clean Excel export, and
   separate totals from wages
+
+### PC 수기 근무 저장
+
+제출한 내용과 화면이 달라지지 않도록 저장 중에는 입력 영역을 inert로 잠근다. 저장에 실패하면 입력한 값을 그대로 두고 다시 수정할 수 있게 한다. 급여 입력과 함께 scripts/dev/admin-pending-check.mjs에서 응답 지연과 실패를 검증한다.

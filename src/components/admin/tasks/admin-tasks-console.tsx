@@ -7,6 +7,7 @@
 // + admin-tasks-console.css(팝오버·모달·업로더 — 예전 그대로 쓰는 부분).
 // 서버 액션(@/app/admin/tasks/actions)이 모든 쓰기를 처리하고, revalidatePath 로 갱신한다(성공 뒤 router.refresh() 를 더 부르지 않는다 — 이중 렌더).
 // 참고: docs/product/28-admin-todoist-console.md.
+import { InlineRecovery } from "./inline-recovery";
 import { RequestImage } from "@/components/request-image";
 import {
   Fragment,
@@ -408,7 +409,12 @@ export function AdminTasksConsole({
   const [odMode, setOdMode] = useState<"reschedule" | "delete" | null>(null);
   /** 상세 칸에서 긴 설명을 펼친 작업. */
   const [descOpen, setDescOpen] = useState<string | null>(null);
-  const [add, setAdd] = useState<AddDraft | null>(null);
+  const [recovery] = useState(() => new InlineRecovery());
+  const [add, updateAdd] = useState<AddDraft | null>(null);
+  const setAdd = useCallback((next: Parameters<typeof updateAdd>[0]) => {
+    recovery.changed();
+    updateAdd(next);
+  }, [recovery]);
   // 인라인 추가 저장의 동기 재진입 가드 — `saveInlineAdd` 참고.
   /**
    * 인라인 추가의 **텍스트 입력은 비제어(uncontrolled)** 다 — 값은 이 참조가 들고 화면은 DOM 이 맡는다.
@@ -765,7 +771,7 @@ export function AdminTasksConsole({
       setPrioFilter("");
       setDateFilter(null);
     }
-  }, []);
+  }, [setAdd]);
   // 반복 작업이면 "다음: {date}" (오늘 이후 다음 회차), 아니면 undefined.
   const recurringNextLabel = useCallback(
     (t: TaskRecord): string | undefined => {
@@ -1025,7 +1031,7 @@ export function AdminTasksConsole({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirm, pop, rptWhenOpen, report, newProj, recurDel, sel, add, odMode, closePanel]);
+  }, [confirm, pop, rptWhenOpen, report, newProj, recurDel, sel, add, odMode, closePanel, setAdd]);
 
   // ── 도쿄 운영 날짜를 실시간으로 유지 (새로고침 없이 도쿄 자정에 넘김) ──────
   useEffect(() => {
@@ -1441,6 +1447,8 @@ export function AdminTasksConsole({
         : prev,
     );
 
+    const canRestore = recovery.afterReset();
+
     // 낙관적으로 목록에 얹을 행. 서버가 만들 값과 같은 규칙으로 조립한다(단일 날짜 모델: `due_at`).
     const nowIso = new Date().toISOString();
     const optimisticTask: TaskRecord = {
@@ -1512,6 +1520,7 @@ export function AdminTasksConsole({
           // 저장에 실패했으면 사용자가 친 글을 돌려준다 — 가장 아까운 것은 본문이다.
           // 칩(시간·반복·우선순위·태그)까지 되살리지는 않는다. 드문 경로이고, 되살리면 어느 시점
           // 값인지 모호해진다.
+          if (!canRestore()) return;
           addTextRef.current = text;
           if (addTitleEl.current) addTitleEl.current.value = text.title;
           if (addDescEl.current) addDescEl.current.value = text.desc;
@@ -1550,6 +1559,7 @@ export function AdminTasksConsole({
           defaultValue=""
           placeholder={dict.iaTitle}
           onChange={(e) => {
+            recovery.changed();
             addTextRef.current.title = e.target.value;
             // 「비었다↔찼다」가 뒤집힐 때만 상태를 건드린다 — 저장 버튼 활성화에만 쓰인다.
             const filled = e.target.value.trim().length > 0;
@@ -1568,6 +1578,7 @@ export function AdminTasksConsole({
           ref={addDescEl}
           defaultValue=""
           onChange={(e) => {
+            recovery.changed();
             addTextRef.current.desc = e.target.value;
           }}
         />
@@ -1614,7 +1625,10 @@ export function AdminTasksConsole({
             pending={addPhotos}
             maxImages={add.ctx === "project" && projectId ? 20 : 5}
             copy={photoCopy}
-            onChange={(next) => setAddPhotos(next.pending)}
+            onChange={(next) => {
+              recovery.changed();
+              setAddPhotos(next.pending);
+            }}
           />
           {/* 태그는 칩 순서상 마지막(사진 바로 오른쪽). 사진 썸네일은 `order: 99` 라 아래 줄로
               빠지므로 그 사이를 끊지 않는다. 10개 상한은 서버(slice 10)와 동일. */}
@@ -1638,6 +1652,7 @@ export function AdminTasksConsole({
                 defaultValue=""
                 placeholder={dict.dpTagAdd}
                 onChange={(e) => {
+                  recovery.changed();
                   addTextRef.current.tagInput = e.target.value;
                 }}
                 onKeyDown={(e) => {

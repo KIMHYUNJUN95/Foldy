@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { X } from "lucide-react";
 import { AdminMonthPicker, type AdminMonthPickerLabels } from "../../shared/admin-month-picker";
 import { shiftMonthKey } from "../../shared/admin-month-key";
@@ -24,6 +24,25 @@ function parseYen(text: string, allowNegative: boolean): number | null {
   return !allowNegative && n < 0 ? null : n;
 }
 
+// 서버 값이 늦게 갱신돼도 편집 중인 초안은 유지한다. 저장 중에는 해당 칸만 잠근다.
+function usePayrollDraft(value: string) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  function commit(next: string, write: () => Promise<boolean>) {
+    if (draft === null || saving) return;
+    if (next === value) return setDraft(null);
+    setDraft(next);
+    startSaving(async () => {
+      await write();
+      // 새로고침과 함께 초안을 해제해 실패나 되돌리기에도 서버 값을 따른다.
+      startSaving(() => setDraft(null));
+    });
+  }
+
+  return { text: draft ?? value, editing: draft !== null, setText: setDraft, saving, commit };
+}
+
 function MoneyField({
   id,
   label,
@@ -44,21 +63,21 @@ function MoneyField({
   sign?: { negative: boolean; label: string; onToggle: () => void };
 }) {
   const fmt = (n: number) => new Intl.NumberFormat("en-US").format(n);
-  const [text, setText] = useState(fmt(value));
+  const [focused, setFocused] = useState(false);
+  const { text, editing, setText, saving, commit } = usePayrollDraft(fmt(value));
 
-  async function commit() {
+  function blur() {
+    setFocused(false);
     const n = parseYen(text, allowNegative);
-    if (n == null) return setText(fmt(value));
-    setText(fmt(n));
-    if (n === value) return;
-    if (!(await onCommit(n))) setText(fmt(value));
+    if (n == null) return setText(null);
+    void commit(fmt(n), () => onCommit(n));
   }
 
   return (
     <span className={`ppr-fl${sign ? " has-sign" : ""}`}>
       <label htmlFor={id}>{label}</label>
       {sign ? (
-        <button type="button" className="sign" aria-label={sign.label} onClick={sign.onToggle} disabled={readOnly}>
+        <button type="button" className="sign" aria-label={sign.label} onClick={sign.onToggle} disabled={readOnly || saving}>
           {sign.negative ? "−" : "+"}
         </button>
       ) : null}
@@ -66,15 +85,16 @@ function MoneyField({
         id={id}
         inputMode="numeric"
         autoComplete="off"
-        value={text}
+        value={focused && !editing ? (text === "0" ? "" : text.replaceAll(",", "")) : text}
         readOnly={readOnly}
+        disabled={saving}
         onFocus={(e) => {
-          if (readOnly) return;
-          setText(value === 0 ? "" : String(value));
+          if (readOnly || saving) return;
+          setFocused(true);
           e.currentTarget.select();
         }}
         onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
+        onBlur={blur}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
@@ -99,7 +119,7 @@ function TextField({
   readOnly: boolean;
   placeholder?: string;
 }) {
-  const [text, setText] = useState(value);
+  const { text, setText, saving, commit } = usePayrollDraft(value);
   return (
     <span className="ppr-fl">
       <label htmlFor={id}>{label}</label>
@@ -110,11 +130,9 @@ function TextField({
         maxLength={200}
         placeholder={placeholder}
         readOnly={readOnly}
+        disabled={saving}
         onChange={(e) => setText(e.target.value)}
-        onBlur={async () => {
-          if (text.trim() === value.trim()) return;
-          if (!(await onCommit(text))) setText(value);
-        }}
+        onBlur={() => void commit(text.trim(), () => onCommit(text.trim()))}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
@@ -298,7 +316,7 @@ export function PayrollPrepPanel({
       <h3 className="ppr-h4">{copy.secAdjust}</h3>
       <div className="ppr-g2">
         <MoneyField
-          key={`special-${row.special}`}
+          key={`special-${ym}`}
           id={id("special")}
           label={copy.special}
           value={row.special}
@@ -307,7 +325,7 @@ export function PayrollPrepPanel({
           onCommit={total("special", copy.special)}
         />
         <MoneyField
-          key={`adj-${m.prevAdjustment}-${negative}`}
+          key={`adj-${ym}`}
           id={id("adj")}
           label={copy.prevAdjust}
           value={adjAbs}
@@ -363,7 +381,7 @@ export function PayrollPrepPanel({
         <>
           <div className="ppr-g2">
             <MoneyField
-              key={`ot-${row.overtime}`}
+              key={`ot-${ym}`}
               id={id("ot")}
               label={copy.overtime}
               value={row.overtime}
@@ -372,7 +390,7 @@ export function PayrollPrepPanel({
               onCommit={total("overtime", copy.overtime)}
             />
             <MoneyField
-              key={`wk-${row.weekend}`}
+              key={`wk-${ym}`}
               id={id("wk")}
               label={copy.weekend}
               value={row.weekend}
@@ -381,7 +399,7 @@ export function PayrollPrepPanel({
               onCommit={total("weekend", copy.weekend)}
             />
             <MoneyField
-              key={`ye-${m.yearEndAdjustment}`}
+              key={`ye-${ym}`}
               id={id("ye")}
               label={copy.yearEnd}
               value={m.yearEndAdjustment}
@@ -390,7 +408,7 @@ export function PayrollPrepPanel({
             />
             {overriding ? (
               <MoneyField
-                key={`wo-${m.withholdingOverride}`}
+                key={`wo-${ym}`}
                 id={id("wo")}
                 label={copy.withholdingOverride}
                 value={m.withholdingOverride ?? row.withholding ?? 0}
@@ -407,7 +425,7 @@ export function PayrollPrepPanel({
           {overriding ? (
             <div className="ppr-g1">
               <TextField
-                key={`wr-${m.withholdingOverrideReason ?? ""}`}
+                key={`wr-${ym}`}
                 id={id("wr")}
                 label={copy.overrideReason}
                 value={m.withholdingOverrideReason ?? ""}
@@ -432,7 +450,7 @@ export function PayrollPrepPanel({
           ) : null}
           <div className="ppr-g1">
             <TextField
-              key={`memo-${m.memo ?? ""}`}
+              key={`memo-${ym}`}
               id={id("memo")}
               label={copy.memo}
               value={m.memo ?? ""}

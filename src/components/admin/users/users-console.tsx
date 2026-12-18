@@ -11,6 +11,7 @@ import { SegmentedControl } from "@/components/shared/segmented-control";
 import { AdminToast, useAdminToast } from "../shared/admin-toast";
 import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 import { UsersSectionTabs } from "./users-section-tabs";
+import { memberSearch } from "./member-search";
 import { formatMemberHistory } from "./member-history";
 import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
 import { AdminConfirmDialog, TierChangeConfirm } from "./tier-change-confirm";
@@ -141,17 +142,14 @@ export function UsersConsole({
 
   // 검색 · 거르기를 바꾸면 안 보이는 사람은 인쇄에서 뺀다(고른 줄이 화면에 다 보이게, 2026-10-23 점검) — 아래 filtered 다음에 계산.
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const digits = q.replace(/\D/g, "");
+    const matchesQuery = memberSearch(query);
     return members.filter((m) => {
-      const hay = [m.name, m.email].join(" ").toLowerCase();
-      const matchesQuery = !q || hay.includes(q) || (digits.length >= 2 && m.phone.replace(/\D/g, "").includes(digits));
       const matchesTier = !fTier || m.tier === fTier;
       const matchesEmp = !fEmp || m.employment?.type === fEmp;
       const matchesTeam = !fTeam || (fTeam === "none" ? !m.teamId : m.teamId === fTeam);
       const matchesStatus = !fStatus || (fStatus === "active" ? m.status === "active" : m.status !== "active");
       const matchesDoc = !fDoc || m.idDoc?.status === "pending";
-      return matchesQuery && matchesTier && matchesEmp && matchesTeam && matchesStatus && matchesDoc;
+      return matchesQuery(m) && matchesTier && matchesEmp && matchesTeam && matchesStatus && matchesDoc;
     });
   }, [members, query, fTier, fEmp, fTeam, fStatus, fDoc]);
   const visibleIds = useMemo(() => new Set(filtered.map((m) => m.userId)), [filtered]);

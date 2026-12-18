@@ -177,8 +177,9 @@ export function OrdersConsole({ deleteAccess, locale, orders, loadError, todayKe
         const result =
           kind === "process"
             ? await updateOrderRequestStatus({ orderId: id, targetStatus: "ordered", ...delivery })
-            : await updateOrderDeliveryDate({ orderId: id, ...delivery });
+            : await updateOrderDeliveryDate({ orderId: id, ...delivery, expectedDelivery: payload.expectedDelivery });
         if (!result.ok) {
+          if (kind === "editdeliv" && result.error === "invalid_transition") router.refresh();
           showToast(adminActionErrorMessage(result.error, shared));
           return;
         }
@@ -525,6 +526,7 @@ export function OrdersConsole({ deleteAccess, locale, orders, loadError, todayKe
 
       {confirm && confirmOrder ? (
         <OrdersActionModal
+          key={`${confirm.id}:${confirm.kind}`}
           kind={confirm.kind}
           order={confirmOrder}
           t={t}

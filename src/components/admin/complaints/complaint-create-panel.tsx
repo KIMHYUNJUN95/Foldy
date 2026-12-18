@@ -93,7 +93,9 @@ function platformLabel(plat: ComplaintPlatform, labels: CreatePanelLabels): stri
 }
 
 export function ComplaintCreatePanel({ labels, reservations, places, initialReservationId = null, onClose }: Props) {
-  const [isPending, startTransition] = useTransition();
+  const [uploading, startUpload] = useTransition();
+  const [submitting, startSubmit] = useTransition();
+  const isPending = uploading || submitting;
   const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: isPending });
 
   const [platform, setPlatform] = useState<ComplaintPlatform>("direct");
@@ -164,7 +166,7 @@ export function ComplaintCreatePanel({ labels, reservations, places, initialRese
     event.target.value = "";
     if (!file || images.length >= MAX_IMAGES) return;
 
-    startTransition(async () => {
+    startUpload(async () => {
       // 서버 액션 본문 상한(1MB)을 넘지 않도록 업로드 전에 압축한다 (CLAUDE.md §8).
       const formData = new FormData();
       formData.append("file", await compressImageFile(file).catch(() => file));
@@ -217,8 +219,8 @@ export function ComplaintCreatePanel({ labels, reservations, places, initialRese
     }
     formData.append("submission_id", submissionRef.current.id);
 
-    startTransition(async () => {
-      const result = await createManualComplaintAction(formData);
+    startSubmit(async () => {
+      const result = await createManualComplaintAction(formData).catch(() => ({ error: "save_failed" }));
       if ("id" in result) {
         submissionRef.current = null;
         onClose();
@@ -243,12 +245,12 @@ export function ComplaintCreatePanel({ labels, reservations, places, initialRese
             <h2 className="cxw-ph__title is-lg">{labels.createTitle}</h2>
             <span className="cxw-ph__ctx">{labels.createSub}</span>
           </div>
-          <button type="button" className="cxw-ph__x" aria-label={labels.close} onClick={onClose}>
+          <button type="button" className="cxw-ph__x" disabled={submitting} aria-label={labels.close} onClick={onClose}>
             <X aria-hidden="true" />
           </button>
         </div>
 
-        <div className="panel__body cxw-pb cxw-form">
+        <div className="panel__body cxw-pb cxw-form" inert={submitting}>
           <label className="cxw-nf">
             <span className="cxw-nf__l">
               {labels.fieldTitle}{" "}

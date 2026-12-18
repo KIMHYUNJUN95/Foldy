@@ -300,6 +300,7 @@ export type AnnouncementWhiteCopy = {
   save: string;
   cancel: string;
   saving: string;
+  preparingPhotos: string;
   uploading: string;
   leaveT: string;
   leaveS: string;
@@ -826,6 +827,7 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       save: "저장",
       cancel: "취소",
       saving: "저장하는 중…",
+      preparingPhotos: "사진 준비 중…",
       uploading: "사진 올리는 중…",
       leaveT: "작성 중인 내용을 버릴까요?",
       leaveS: "지금 나가면 저장하지 않은 내용이 사라져요.",
@@ -1271,6 +1273,7 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       save: "保存",
       cancel: "キャンセル",
       saving: "保存中…",
+      preparingPhotos: "写真を準備中…",
       uploading: "写真をアップロード中…",
       leaveT: "入力中の内容を破棄しますか？",
       leaveS: "今離れると保存していない内容は消えます。",
@@ -1701,6 +1704,7 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       save: "Save",
       cancel: "Cancel",
       saving: "Saving…",
+      preparingPhotos: "Preparing photos…",
       uploading: "Uploading photos…",
       leaveT: "Discard what you wrote?",
       leaveS: "Unsaved changes will be lost if you leave now.",

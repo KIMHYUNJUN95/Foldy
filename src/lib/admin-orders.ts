@@ -69,6 +69,8 @@ export type AdminOrderVM = {
   hasLink: boolean;
   /** delivery_start&&end → range; else delivery_date → point; else null. */
   deliv: OrderDeliv | null;
+  /** 표시용 deliv로는 기간의 delivery_date를 되살릴 수 없어 원본 세 값을 함께 보낸다. */
+  deliverySnapshot: { date: string | null; start: string | null; end: string | null };
 };
 
 export type AdminOrdersData = {
@@ -201,6 +203,11 @@ export async function getAdminOrders(
       totalQty,
       hasLink: items.some((item) => item.domain != null),
       deliv,
+      deliverySnapshot: {
+        date: row.delivery_date,
+        start: row.delivery_start_date,
+        end: row.delivery_end_date,
+      },
     };
   });
 

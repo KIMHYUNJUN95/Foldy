@@ -87,6 +87,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       {/* Foldy 안내 띠(0-G G4) + 지원 접근 요청 띠(G5, 어드민만) — 서버가 첫 그림부터 그려 자리를 잡는다. */}
       <HomeNoticeBands bands={bandsPromise} locale={locale} supportHref="/admin/settings/support-access" />
       <DashboardHome
+        collapseLabel={dictionary.admin.notificationsPage.collapse}
         buildingLabels={buildingNames}
         buildingOrder={buildingOrderOf(buildingCatalog)}
         hasMapPlaces={hasMapPlaces}

@@ -30,6 +30,7 @@ export type OrdActionPayload = {
   items?: { name: string; qty: string; link: string; memo: string }[];
   /** 요청 수정 — 창을 연 때 본 주문의 `updated_at`(그 사이 바뀌었으면 서버가 stale). */
   expectedUpdatedAt?: string;
+  expectedDelivery?: AdminOrderVM["deliverySnapshot"];
 };
 
 type ActionModalProps = {
@@ -72,6 +73,8 @@ export function OrdersActionModal({
   const meta = KIND_META[kind];
   const isDeliv = kind === "process" || kind === "editdeliv";
 
+  // 실시간 갱신으로 order가 바뀌어도 입력과 비교 기준은 함께 열린 시점에 둔다.
+  const [expectedDelivery] = useState(order.deliverySnapshot);
   const [memo, setMemo] = useState("");
   const [mode, setMode] = useState<"point" | "range">(
     kind === "editdeliv" && order.deliv?.mode === "range" ? "range" : "point",
@@ -132,6 +135,7 @@ export function OrdersActionModal({
       }
       onConfirm(kind, order.id, {
         mode,
+        expectedDelivery: kind === "editdeliv" ? expectedDelivery : undefined,
         date: date ?? undefined,
         start: start ?? undefined,
         end: end ?? undefined,

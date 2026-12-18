@@ -24,6 +24,8 @@ export type NoteSaveQueue = {
   readonly expected: string | null;
   /** 줄 선 저장 중 마지막 값(없으면 null). 같은 값을 두 번 보내지 않으려고 본다. */
   readonly pending: string | null;
+  /** 저장 중에는 마지막으로 줄에 넣은 값과 비교한다. 원래 값으로 되돌린 경우도 저장해야 한다. */
+  needsSave(value: string, saved: string): boolean;
   /**
    * 바깥 서버 값을 따라갔다. 저장이 줄 서 있으면 지금 바꾸지 않고 기억해 뒀다가, 줄이 다 비면(waiting 0) 기준으로 삼는다 —
    * 단, 그 사이 내 저장이 성공했으면 그쪽이 더 새 값이라 버린다. (예전엔 줄 서 있는 동안 온 값을 버려서, stale 뒤 다시
@@ -49,6 +51,9 @@ export function createNoteSaveQueue(
     },
     get pending() {
       return pending;
+    },
+    needsSave(value, saved) {
+      return value !== (pending ?? saved);
     },
     adopt(serverValue) {
       if (waiting === 0) {

@@ -4,7 +4,7 @@ import { displayRoleOf, displaySwitchableOrganizations } from "@/lib/support-mod
 import type { ReactNode } from "react";
 
 import Link from "next/link";
-import { Eye, Search } from "lucide-react";
+import { Eye } from "lucide-react";
 import { AdminAccountMenu } from "@/components/shell/admin-account-menu";
 import { AdminGuestSearch } from "@/components/shell/admin-guest-search";
 import "@/components/admin/admin-console.css";
@@ -100,7 +100,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
             </Link>
           </div>
 
-          <div className="side__scroll">
+          <nav className="side__scroll" aria-label={c.brandRole}>
             {adminNavGroupOrder.map((groupKey) => {
               // 권한 키 · 회사별 기능 스위치(D11) · 합친 메뉴(0-H — 탭 하나라도 보이면)로 거르고, 첫 탭을 못 보는 합친 줄은
               // 그 사람이 들어갈 수 있는 탭 화면 이름 · 주소로(손님 메시지 → 게스트 피드백). 판정은 서버가 실은
@@ -117,6 +117,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                     const count = navBadges[item.id] ?? 0;
                     return (
                       <Link
+                        aria-current={item.id === activeItem ? "page" : undefined}
                         className={`navi${item.id === activeItem ? " on" : ""}`}
                         href={item.href}
                         key={item.id}
@@ -140,7 +141,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
               canView={session.capabilities.includes("guest_messages.view")}
               label={dictionary.guestMessages.assist.yura.float.showAgain}
             />
-          </div>
+          </nav>
         </aside>
 
         {/* ── 메인 ── */}
@@ -153,8 +154,6 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
             {/* 세계 시각 — 회사 시간대 칩, 누르면 손님이 많은 12곳(회사 기준 시차). 검색칸 왼쪽에 서서 오른쪽 묶음을 민다(world-clock.css).
                 회사 시간대를 못 읽었으면 그리지 않는다(도쿄로 떨어지지 않음). */}
             {orgClock ? <WorldClockChip copy={dictionary.worldClock} orgClock={orgClock} /> : null}
-            {/* 판매 캘린더 권한이 있으면 예약 검색(고객명 · 예약번호 · 전화번호 → 예약 상세 패널).
-                없으면 예전 자리 표시 입력 그대로 — 그 사람에게 열어 줄 패널이 없다. */}
             {canViewOpsCalendar(session) ? (
               <AdminGuestSearch
                 copy={{
@@ -169,12 +168,7 @@ export function AdminShell({ activeItem, children, title }: AdminShellProps) {
                   resultCount: c.searchResultCount,
                 }}
               />
-            ) : (
-              <div className="search">
-                <span className="ic"><Search /></span>
-                <input placeholder={c.searchPlaceholder} type="search" />
-              </div>
-            )}
+            ) : null}
             {/* Beds24 크레딧 — 레이아웃이 `ops_admin.access` 가진 사람에게만 첫 값을 준다(없으면 그리지 않는다). */}
             <Beds24CreditGauge copy={dictionary.beds24Credit} />
             <div className="top__actions">

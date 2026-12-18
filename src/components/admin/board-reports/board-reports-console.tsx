@@ -46,7 +46,9 @@ export function BoardReportsConsole({
   w: W;
 }) {
   const { toast, showToast, dismiss } = useAdminToast();
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // 같은 신고를 다시 열어도 이전 처리 응답이 새 패널을 닫지 않도록 열 때마다 구분한다.
+  const [selection, setSelection] = useState<{ key: string } | null>(null);
+  const selectedKey = selection?.key;
   const selected = reports.find((r) => r.key === selectedKey) ?? null;
 
   return (
@@ -80,7 +82,7 @@ export function BoardReportsConsole({
                 type="button"
                 className={`brw-tr${selectedKey === r.key ? " on" : ""}`}
                 aria-current={selectedKey === r.key ? "true" : undefined}
-                onClick={() => setSelectedKey(r.key)}
+                onClick={() => setSelection({ key: r.key })}
               >
                 <span className="brw-c is-soft">{r.targetType === "post" ? w.kindPost : w.kindComment}</span>
                 <span className="brw-ttl">
@@ -102,12 +104,12 @@ export function BoardReportsConsole({
           report={selected}
           copy={copy}
           w={w}
-          onClose={() => setSelectedKey(null)}
+          onClose={() => setSelection(null)}
           onDone={(message, ok) => {
             haptic(ok ? "success" : "error");
             showToast(message);
             if (ok) {
-              setSelectedKey(null);
+              setSelection((current) => (current === selection ? null : current));
             }
           }}
         />

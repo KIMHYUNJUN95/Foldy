@@ -10,6 +10,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
@@ -83,6 +84,12 @@ export function useReplyAssist({
   const [noQuestionFor, setNoQuestionFor] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const requestRef = useRef(0);
+  // 이미 표시된 글은 유지한다. 생성 도중 질문이 바뀐 경우만 늦은 결과를 적용하지 않는다.
+  const questionVersion = useRef(0);
+  useLayoutEffect(() => {
+    questionVersion.current += 1;
+    return () => { questionVersion.current += 1; };
+  }, [conversationId, latestGuestMessageId, enabled]);
   const onSimilarRef = useRef(onSimilar);
   useEffect(() => {
     onSimilarRef.current = onSimilar;
@@ -136,8 +143,9 @@ export function useReplyAssist({
 
   const makeDraft = () => {
     // 앞 초안은 새 초안이 올 때까지 버리지 않는다 — 실패하면 되살려야 한다(칸에 앞 AI 글이 그대로 있으므로).
-    const prev: AssistDraft | null = state.kind === "draft" ? state : null;
+    const prev = state.kind === "draft" ? state : null;
     const ticket = ++requestRef.current;
+    const version = questionVersion.current;
     setState({ kind: "loading" });
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof draftGuestReply>>;
@@ -146,7 +154,13 @@ export function useReplyAssist({
       } catch {
         result = { ok: false, errorKey: "failed" };
       }
-      if (ticket !== requestRef.current) return;
+      if (ticket !== requestRef.current || version !== questionVersion.current) {
+        if (result.ok && result.kind === "draft") {
+          void markAssistDiscarded(result.draftId).catch(() => undefined);
+        }
+        if (ticket === requestRef.current) setState(prev ?? { kind: "idle" });
+        return;
+      }
       const next = resolveDraftResult(prev, result);
       if (next.discardId)
         void markAssistDiscarded(next.discardId).catch(() => undefined);

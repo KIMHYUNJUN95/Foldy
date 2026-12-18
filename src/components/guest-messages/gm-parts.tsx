@@ -903,7 +903,10 @@ function StaffComposer({
   const row = thread.conversation;
   // 답장이 막힌 대화(직접 예약 등)도 처음엔 「답장」 자리 — 막힘 안내(이메일 복사 · 내부 메모 쓰기)가 먼저 보인다(시안 States).
   const [mode, setMode] = useState<"reply" | "note">("reply");
-  const [text, setText] = useState("");
+  // 메모는 이 작성기에만 남긴다. 자동 초안·복원·번역은 항상 답장만 다룬다.
+  const [replyText, setReplyText] = useState("");
+  const [noteText, setNoteText] = useState("");
+  const text = mode === "note" ? noteText : replyText;
   const [preview, setPreview] = useState<Preview>({ kind: "none" });
   const [translatedDraft, setTranslatedDraft] = useState("");
   const [pending, startTransition] = useTransition();
@@ -917,6 +920,11 @@ function StaffComposer({
   const targets = replyTranslationTargets(locale, row.guestLanguage);
   const guestTarget = defaultReplyTarget(locale, row.guestLanguage);
   const [target, setTarget] = useState<string | null>(initialReplyTarget());
+  // 대기 중 원문이나 언어가 바뀐 번역은 미리 보기와 전송에 쓰지 않는다.
+  const translationVersion = useRef(0);
+  useLayoutEffect(() => {
+    translationVersion.current += 1;
+  }, [replyText, target, mode]);
   const targetName = target ? languageName(target, locale) : null;
 
   // 「해결됐어요」 초안(6단계, 시안 R2PhoneThread) — 이어진 업무가 끝났고 그 뒤 답장이 없으면 빈 답장 칸에 띄운다. **보내지 않는다** —
@@ -928,9 +936,9 @@ function StaffComposer({
   const [seenDraft, setSeenDraft] = useState<string | null>(null);
   if (draft && seenDraft !== draft.linkId) {
     setSeenDraft(draft.linkId);
-    if (!text.trim()) {
+    if (!replyText.trim()) {
       const next = draftTextFor(target);
-      setText(next);
+      setReplyText(next);
       setDraftText(next);
     }
   }
@@ -952,7 +960,7 @@ function StaffComposer({
     enabled: canReply && !row.replyBlock,
     onDraftText: (next) => {
       aiTextRef.current = next;
-      setText(next);
+      setReplyText(next);
       setDraftText(null);
       setPreview({ kind: "none" });
     },
@@ -964,7 +972,7 @@ function StaffComposer({
   const [fading, setFading] = useState(false);
   /** 서버가 보내기를 막은 이유(칸 아래 빨간 줄) — 그 뒤 글을 고치면 사라진다. */
   const [sendError, setSendError] = useState<{ text: string; message: string } | null>(null);
-  const sendErrorText = sendError && sendError.text === text ? sendError.message : null;
+  const sendErrorText = mode === "reply" && sendError && sendError.text === text ? sendError.message : null;
   if (seenFade !== assist.fadeKey) {
     setSeenFade(assist.fadeKey);
     setFading(true);
@@ -1004,16 +1012,16 @@ function StaffComposer({
     organizationId,
     userId,
     conversationId: row.id,
-    text,
-    enabled: canReply && mode === "reply",
+    text: replyText,
+    enabled: canReply,
     // 자동으로 들어온 글(「해결됐어요」 초안 · AI 초안)은 직원이 고치기 전까지 보관하지 않는다.
     isUntouchedAuto: (value) => (draftText !== null && value === draftText) || (aiTextRef.current !== null && value === aiTextRef.current),
     onRestore: (saved) => {
-      setText(saved);
+      setReplyText(saved);
       setDraftText(null);
     },
     onSentElsewhere: () => {
-      setText("");
+      setReplyText("");
       setDraftText(null);
     },
   });
@@ -1156,7 +1164,7 @@ function StaffComposer({
           );
         // 보내는 동안 화면을 떠났어도 상태로는 못 비우므로 보낸 원문과 같은 보관 글만 지운다.
         clearDraft();
-        setText((current) => remainingComposerText(current, text));
+        setReplyText((current) => remainingComposerText(current, text));
         // 나간 사진만 뺀다 — 막혀서 글만 나갔으면(취소된 예약) 사진은 그대로 남는다.
         photosApi.removeMany(sent.ids);
         setDraftText(null);
@@ -1191,7 +1199,7 @@ function StaffComposer({
           haptic("success");
           notify(copy.noteSaved);
           clearReplyDraftIfSame(body);
-          setText((current) => remainingComposerText(current, text));
+          setNoteText((current) => remainingComposerText(current, text));
           onSent();
         } else {
           haptic("error");
@@ -1202,6 +1210,7 @@ function StaffComposer({
     }
     // 사진만 보낼 때는 번역할 글이 없다.
     if (target && body) {
+      const version = translationVersion.current;
       setPreview({ kind: "loading" });
       startTransition(async () => {
         const result = await settleWrite(() =>
@@ -1211,6 +1220,10 @@ function StaffComposer({
             targetLang: target,
           }),
         );
+        if (version !== translationVersion.current) {
+          setPreview({ kind: "none" });
+          return;
+        }
         if (result.ok) {
           setTranslatedDraft(result.text);
           setPreview({
@@ -1242,7 +1255,7 @@ function StaffComposer({
     const gap = before && !/\s$/.test(before) ? " " : "";
     const next = `${before}${gap}${insert}${after}`;
     const caret = before.length + gap.length + insert.length;
-    setText(next);
+    setReplyText(next);
     setPreview({ kind: "none" });
     requestAnimationFrame(() => {
       const node = inputRef.current;
@@ -1279,7 +1292,7 @@ function StaffComposer({
   };
   const clearAiDraft = () => {
     haptic("light");
-    setText("");
+    setReplyText("");
     aiTextRef.current = null;
     assist.discard();
   };
@@ -1364,7 +1377,7 @@ function StaffComposer({
     // 손대지 않은 초안은 넣는 언어가 바뀌면 그 언어 글로 바꾼다(번역해서 보낼 때 두 번 번역되지 않게).
     if (draft && draftText !== null && text === draftText) {
       const swapped = draftTextFor(next);
-      setText(swapped);
+      setReplyText(swapped);
       setDraftText(swapped);
     }
   };
@@ -1559,7 +1572,11 @@ function StaffComposer({
                 }
                 onChange={(event) => {
                   const next = event.target.value;
-                  setText(next);
+                  if (mode === "note") {
+                    setNoteText(next);
+                    return;
+                  }
+                  setReplyText(next);
                   // 초안을 다 지우면 버림으로 기록하고 처음 상태(추천 칩)로.
                   if (aiDraft && !next.trim()) {
                     aiTextRef.current = null;

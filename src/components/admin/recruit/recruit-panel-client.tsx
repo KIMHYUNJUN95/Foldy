@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, MoveRight, Printer, Trash2, X } from "lucide-react";
@@ -135,9 +135,10 @@ export function RecruitNoteField({
   // 렌더 중 상태 맞추기(React 문서의 「이전 prop 저장」 방식) — effect 로 하면 한 번 옛 값이 그려진다.
   const [seenServerNote, setSeenServerNote] = useState(serverNote);
   const [syncedServerNote, setSyncedServerNote] = useState(serverNote);
-  if (seenServerNote !== serverNote) {
+  // 저장 중에 이미 도착한 서버 값도 충돌 뒤 채택한다. 새로고침이 같은 값을 돌려줄 수 있다.
+  if (seenServerNote !== serverNote || (adoptNext && syncedServerNote !== serverNote)) {
     setSeenServerNote(serverNote);
-    if (note === saved || adoptNext) {
+    if ((note === saved && state !== "saving") || adoptNext) {
       setNote(serverNote);
       setSaved(serverNote);
       setSyncedServerNote(serverNote);
@@ -149,11 +150,13 @@ export function RecruitNoteField({
     queue.adopt(syncedServerNote);
   }, [queue, syncedServerNote]);
 
+  // pagehide 뒤에도 뒤로 가기로 같은 화면이 돌아올 수 있어 저장 결과를 반영한다.
+  const saveOnHide = useEffectEvent(() => persist());
   useEffect(() => {
     /** 화면이 사라질 때 — 결과를 기다릴 곳이 없으니 줄에 세우고 잊는다. 실패해도 서버가 남의 메모는 지킨다. */
     const flush = () => {
       const { note: value, saved: done } = latest.current;
-      if (value === done || value === queue.pending) return;
+      if (!queue.needsSave(value, done)) return;
       void queue
         .enqueue(value)
         .then((result) => {
@@ -161,15 +164,16 @@ export function RecruitNoteField({
         })
         .catch(() => undefined);
     };
-    window.addEventListener("pagehide", flush);
+    const onHide = () => saveOnHide();
+    window.addEventListener("pagehide", onHide);
     return () => {
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", onHide);
       flush();
     };
   }, [queue]);
 
   function persist() {
-    if (note === saved || note === queue.pending) return;
+    if (!queue.needsSave(note, saved)) return;
     const value = note;
     setState("saving");
     startTransition(async () => {
@@ -182,6 +186,8 @@ export function RecruitNoteField({
           setState(queue.pending === null ? "saved" : "saving");
           return;
         }
+        // 뒤에 대기 중인 요청까지 끝나야 마지막 결과를 기준으로 충돌을 해소할 수 있다.
+        if (queue.pending !== null) return;
         haptic("error");
         if (result.error === "stale" || result.error === "not_found") {
           setState("stale");
@@ -200,7 +206,7 @@ export function RecruitNoteField({
   const statusText =
     state === "saving"
       ? copy.wNoteSaving
-      : state === "saved"
+      : state === "saved" && note === saved
         ? copy.wNoteSavedShort
         : state === "failed"
           ? copy.noteSaveFailed
@@ -221,6 +227,7 @@ export function RecruitNoteField({
         maxLength={2000}
         placeholder={copy.wNotePh}
         onChange={(event) => {
+          setAdoptNext(false);
           setNote(event.target.value);
           if (state !== "saving") setState("idle");
         }}

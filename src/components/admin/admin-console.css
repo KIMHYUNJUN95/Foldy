@@ -796,6 +796,8 @@
   align-items: center;
   gap: 8px;
 }
+/* 세계 시각과 예약 검색이 모두 없을 때도 계정과 알림은 오른쪽에 둔다. */
+.adm .top__title + .top__actions { margin-left: auto; }
 .adm .tbtn {
   width: 40px;
   height: 40px;

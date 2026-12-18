@@ -461,23 +461,34 @@ describe.skipIf(!RUN)("N5 알림 받기 시험(로컬 DB)", () => {
     await clearOrg("*");
   });
 
-  it("★ guest_message.stalled — 단계별 분 5 → 10(받는 사람 계산), 저장 종류 없음은 건너뜀(원본 기능 전)", async () => {
+  it("★ guest_message.stalled — 손님 메시지 알림 저장 · 근무 중 수신자 · 단계별 대기 5분 → 10분", async () => {
     await clockOutAll();
     await clockIn([m.m_on_duty_on.id]);
-    const ev = event("guest_message.stalled");
-    const skipped = await mods.enqueueNotification(mods.db, { ...ev.input, now: NOON });
-    expect(skipped).toMatchObject({ status: "skipped", reason: "no_storage" });
-    // 저장 종류만 빌려 엔진 경로 그대로(받는 사람 · 사건 줄) 확인
-    const ev2 = event("guest_message.stalled");
-    const res = await mods.enqueueNotification(mods.db, { ...ev2.input, storageType: "checkin_staff_check", now: NOON });
+    const ev = event("guest_message.stalled", { payload: { conversationId: randomUUID(), minutes: 10 } });
+    const res = await mods.enqueueNotification(mods.db, { ...ev.input, now: NOON });
     if (res.status !== "queued") throw new Error(`not queued ${JSON.stringify(res)}`);
     expect(res.plan.urgent).toMatchObject({ step: 1, nextStep: 2, escalateAfterMinutes: 5, escalationMinutes: 5, escalationMinutesFinal: 10 });
     const ack = (await mods.db.from("notification_acks").select("*").eq("organization_id", ORG_R).eq("incident_key", res.incidentKey!).single()).data!;
-    expect(ack).toMatchObject({ escalation_minutes: 5, escalation_minutes_final: 10 });
-    const w2 = await mods.db.rpc("notification_step_wait_minutes", { p_current_step: 2, p_escalation_minutes: 5, p_escalation_minutes_final: 10 });
-    expect(w2.data).toBe(10);
+    expect(ack).toMatchObject({ current_step: 1, next_step: 2, escalation_minutes: 5, escalation_minutes_final: 10 });
+    if (ack.escalation_minutes == null || ack.escalation_minutes_final == null) throw new Error("missing escalation minutes");
+    for (const [step, minutes] of [[1, 5], [2, 10]] as const) {
+      const wait = await mods.db.rpc("notification_step_wait_minutes", {
+        p_current_step: step,
+        p_escalation_minutes: ack.escalation_minutes,
+        p_escalation_minutes_final: ack.escalation_minutes_final,
+      });
+      expect(wait.error).toBeNull();
+      expect(wait.data).toBe(minutes);
+    }
+    const saved = await mods.db
+      .from("notifications")
+      .select("type, recipient_user_id")
+      .eq("organization_id", ORG_R)
+      .eq("source_id", ev.sourceId);
+    expect(saved.error).toBeNull();
+    expect(saved.data).toEqual([{ type: "guest_message_activity", recipient_user_id: m.m_on_duty_on.id }]);
     // 받는 사람 = 근무 중 ∩ guest_messages.reply+view(매니저) — 스태프 · 어드민(출근 안 함)은 ①에 없음
-    expect([...(await deliveredFor(ev2.sourceId)).keys()]).toEqual([m.m_on_duty_on.id]);
+    expect([...(await deliveredFor(ev.sourceId)).keys()]).toEqual([m.m_on_duty_on.id]);
     await mods.db.from("notification_acks").update({ next_step: null }).eq("id", ack.id);
   });
 

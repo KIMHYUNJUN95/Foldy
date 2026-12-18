@@ -105,6 +105,7 @@ export function AnnouncementComposer({
   };
   const clearError = () => fail("");
   const [savingAs, setSavingAs] = useState<"draft" | "published" | null>(null);
+  const [compressing, setCompressing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [pending, startServerTransition] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -112,12 +113,13 @@ export function AnnouncementComposer({
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [leaving, setLeaving] = useState(false);
   const busy = pending || uploading;
+  const photosBusy = busy || compressing;
   const totalImages = existingImages.length + newImages.length;
   // 처음 값에서 하나라도 바뀌었으면 나갈 때 묻는다.
   const dirty =
     title !== (item?.title ?? "") ||
     body !== (item?.content ?? "") ||
-    newImages.length > 0 ||
+    compressing || newImages.length > 0 ||
     existingImages.length !== (item?.images.length ?? 0) ||
     scope !== (item?.targetScope ?? "everyone") ||
     tiers.join() !== (item?.targetTiers ?? []).join() ||
@@ -142,11 +144,17 @@ export function AnnouncementComposer({
   }, [isNew]);
 
   // 미리보기 주소는 화면을 떠날 때 돌려준다.
-  const previewsRef = useRef(newImages);
+  const previews = useRef(new Set<string>());
+  const mounted = useRef(false);
   useEffect(() => {
-    previewsRef.current = newImages;
-  }, [newImages]);
-  useEffect(() => () => previewsRef.current.forEach((image) => URL.revokeObjectURL(image.previewUrl)), []);
+    mounted.current = true;
+    const urls = previews.current;
+    return () => {
+      mounted.current = false;
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
 
   // 팀 칸 메뉴 — 지금 회사의 팀 + 이 공지에 이미 걸린 지워진 팀(다시 고를 수 없어 「빼기」만). 다른 회사를 고르면 팀 칸을 막는다.
   const teamsUsable = org !== "" && org === teamsOrganizationId;
@@ -227,34 +235,39 @@ export function AnnouncementComposer({
 
   const orgOptions: AdmOption[] = organizations.map((o) => ({ value: o.id, label: o.name }));
 
-  function handlePick(event: React.ChangeEvent<HTMLInputElement>) {
+  async function handlePick(event: React.ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (picked.length === 0) return;
+    if (photosBusy || picked.length === 0) return;
     if (picked.some((f) => !ALLOWED_TYPES.includes(f.type))) return fail(t.fImgBadType);
     if (totalImages + picked.length > MAX_IMAGES) return fail(t.fImgTooMany);
     if (picked.some((f) => f.size > MAX_BYTES)) return fail(t.fImgTooLarge);
     clearError();
-    void Promise.all(
-      picked.map(async (file) => {
-        const compressed = await compressImageFile(file);
-        return { id: crypto.randomUUID(), file: compressed, previewUrl: URL.createObjectURL(compressed) };
-      }),
-    )
-      .then((items) => setNewImages((prev) => [...prev, ...items]))
-      // 압축 실패(읽을 수 없는 그림 등)는 「지원하지 않는 형식」으로 알린다(2026-11-12).
-      .catch(() => setError(t.fImgBadType));
+    setCompressing(true);
+    try {
+      const files = await Promise.all(picked.map((file) => compressImageFile(file)));
+      if (!mounted.current) return;
+      const items = files.map((file) => {
+        const previewUrl = URL.createObjectURL(file);
+        previews.current.add(previewUrl);
+        return { id: crypto.randomUUID(), file, previewUrl };
+      });
+      setNewImages((prev) => [...prev, ...items]);
+    } catch {
+      if (mounted.current) fail(t.fImgBadType);
+    } finally {
+      if (mounted.current) setCompressing(false);
+    }
   }
 
   function removeNew(id: string) {
-    setNewImages((prev) => {
-      const target = prev.find((i) => i.id === id);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      return prev.filter((i) => i.id !== id);
-    });
+    const target = newImages.find((image) => image.id === id);
+    if (target && previews.current.delete(target.previewUrl)) URL.revokeObjectURL(target.previewUrl);
+    setNewImages((prev) => prev.filter((image) => image.id !== id));
   }
 
   async function submit(status: "draft" | "published") {
+    if (photosBusy) return;
     const trimmedTitle = title.trim();
     const trimmedBody = body.trim();
     if (isNew && !org) return fail(t.vOrgRequired, "org");
@@ -366,7 +379,7 @@ export function AnnouncementComposer({
     </div>
   );
 
-  const busyLabel = uploading ? w.uploading : w.saving;
+  const busyLabel = compressing ? w.preparingPhotos : uploading ? w.uploading : w.saving;
   const fieldError = (field: "org" | "title" | "body") =>
     error && errorField === field ? (
       <span className="anw-err" id={`anw-err-${field}`} role="alert">
@@ -459,12 +472,12 @@ export function AnnouncementComposer({
             </div>
           ))}
           {totalImages < MAX_IMAGES ? (
-            <button type="button" className="anw-pic is-add" onClick={() => fileRef.current?.click()} aria-label={w.photoAdd} disabled={busy}>
+            <button type="button" className="anw-pic is-add" onClick={() => fileRef.current?.click()} aria-label={w.photoAdd} disabled={photosBusy}>
               <Plus aria-hidden="true" />
             </button>
           ) : null}
           <span className="anw-photos__n num">{w.photoCount.replace("{n}", String(totalImages))}</span>
-          <input ref={fileRef} type="file" accept="image/gif,image/jpeg,image/png,image/webp" multiple className="sr-only" onChange={handlePick} tabIndex={-1} aria-hidden="true" />
+          <input ref={fileRef} type="file" accept="image/gif,image/jpeg,image/png,image/webp" multiple disabled={photosBusy} className="sr-only" onChange={handlePick} tabIndex={-1} aria-hidden="true" />
         </div>
 
         {error && !errorField ? (
@@ -546,23 +559,23 @@ export function AnnouncementComposer({
 
         <div className="anw-cmp__foot">
           <span className="anw-soft" aria-live="polite">
-            {busy ? busyLabel : nothingPicked ? w.tgtNeedOne : w.publishHint}
+            {photosBusy ? busyLabel : nothingPicked ? w.tgtNeedOne : w.publishHint}
           </span>
           {editingLive ? (
             <div className="anw-two">
               <button type="button" className="anw-btn is-gray" onClick={leave} disabled={busy}>
                 {w.cancel}
               </button>
-              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={busy || publishBlocked} aria-busy={savingAs === "published"}>
+              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={photosBusy || publishBlocked} aria-busy={savingAs === "published"}>
                 {w.save}
               </button>
             </div>
           ) : (
             <div className="anw-two">
-              <button type="button" className="anw-btn is-gray" onClick={() => submit("draft")} disabled={busy} aria-busy={savingAs === "draft"}>
+              <button type="button" className="anw-btn is-gray" onClick={() => submit("draft")} disabled={photosBusy} aria-busy={savingAs === "draft"}>
                 {w.saveDraft}
               </button>
-              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={busy || publishBlocked} aria-busy={savingAs === "published"}>
+              <button type="button" className="anw-btn is-pri" onClick={() => submit("published")} disabled={photosBusy || publishBlocked} aria-busy={savingAs === "published"}>
                 {w.publish}
               </button>
             </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarViewTabs } from "./calendar-view-tabs";
 import { BuildingGuestInfoPanel } from "@/components/admin/messages/building-guest-info-panel";
 import Link from "next/link";
 import {
@@ -92,6 +93,7 @@ export type AdminReservationConsoleProps = {
   buildingInfos: PropertyMapMeta[];
   /** 건물 정보 편집 권한 — 서버(`canEditPropertyOperationInfo`)가 정한다. UI 게이트일 뿐, 서버 액션이 다시 막는다. */
   canEditBuildingInfo: boolean;
+  canViewKnowledgeBase: boolean;
   currentMonth: string;
   dates: string[];
   initialLocale: Locale;
@@ -353,6 +355,7 @@ export function AdminReservationConsole({
   blockedProperties,
   buildingInfos,
   canEditBuildingInfo,
+  canViewKnowledgeBase,
   currentMonth,
   dates,
   initialLocale,
@@ -376,22 +379,34 @@ export function AdminReservationConsole({
 
   const [activeView, setActiveView] = useState<ViewMode>("month");
   const [channelFilter, setChannelFilter] = useState<ReservationChannel | "all">("all");
-  const [editingBuilding, setEditingBuilding] = useState<string | null>(null);
+  const [editDenied, setEditDenied] = useState(false);
+  const mayEdit = canEditBuildingInfo && !editDenied;
+  const [buildingSaves] = useState(() => new NoteSaveTracker());
   const [isPanelVisible, setIsPanelVisible] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [savingBuilding, setSavingBuilding] = useState<string | null>(null);
   const [panelSelection, setPanelSelection] = useState<CalendarSelection>(null);
   const [propertyDrafts, setPropertyDrafts] = useState(() => cloneBuildingInfos(buildingInfos));
-  // 고치기 시작할 때 본 버전 — 저장은 이 버전일 때만(그사이 남이 저장했으면 충돌, 2026-11-12).
-  const [editingBaseVersion, setEditingBaseVersion] = useState<string | null>(null);
-  // 새 건물 정보가 오면(새로고침 · 저장 뒤) 고치는 중이 아닌 건물은 새 값으로 — 예전엔 처음 받은 값을 계속 들고 있었다.
+  // 건물마다 편집을 시작한 버전과 초안을 함께 유지한다. 저장·취소는 해당 건물만 끝낸다.
+  const [versions, setVersions] = useState<Record<string, string | null>>({});
   const [buildingInfosSource, setBuildingInfosSource] = useState(buildingInfos);
-  if (buildingInfosSource !== buildingInfos) {
+  const [guestInfoBuilding, setGuestInfoBuilding] = useState<string | null>(null);
+  if (!canEditBuildingInfo && editDenied) setEditDenied(false);
+  if (!mayEdit && guestInfoBuilding) setGuestInfoBuilding(null);
+  if (buildingInfosSource !== buildingInfos || (!mayEdit && Object.keys(versions).length)) {
     setBuildingInfosSource(buildingInfos);
     const fresh = cloneBuildingInfos(buildingInfos);
-    setPropertyDrafts((current) =>
-      editingBuilding && current[editingBuilding] ? { ...fresh, [editingBuilding]: current[editingBuilding] } : fresh,
-    );
+    const retained: typeof versions = {};
+    if (mayEdit) {
+      for (const name of Object.keys(versions)) {
+        // 읽기 실패로 빈 배열이 와도 편집 중인 값은 다음 정상 조회까지 둔다.
+        if (!buildingInfoLoadFailed && !Object.hasOwn(fresh, name)) continue;
+        fresh[name] = propertyDrafts[name];
+        retained[name] = versions[name];
+      }
+    }
+    setVersions(retained);
+    setPropertyDrafts(fresh);
   }
 
   // 내부 메모(2026-11-12): 서버 값(props) + 이 화면이 저장한 값 중 새것 · 고치는 중인 칸(drafts) · 칸별 상태.
@@ -413,8 +428,6 @@ export function AdminReservationConsole({
 
   const uiLocale = initialLocale;
   const dictionary = getDictionary(uiLocale);
-  // 「손님용 정보」 옆 패널 — 손님 메시지 끼워 넣기에 쓰는 건물 안내(47 §6-3). 열린 건물의 정식 이름.
-  const [guestInfoBuilding, setGuestInfoBuilding] = useState<string | null>(null);
   const copy = dictionary.admin.calendar;
   const statusLabels = dictionary.admin.reservationStatusLabels;
   const buildingLabels = useBuildingLabels();
@@ -759,8 +772,9 @@ export function AdminReservationConsole({
   };
 
   const startEditingBuilding = (propertyName: string) => {
-    setEditingBuilding(propertyName);
-    setEditingBaseVersion(buildingInfos.find((item) => item.canonicalName === propertyName)?.updatedAt ?? null);
+    if (!mayEdit || Object.hasOwn(versions, propertyName)) return;
+    const version = buildingInfos.find((item) => item.canonicalName === propertyName)?.updatedAt ?? null;
+    setVersions((current) => ({ ...current, [propertyName]: version }));
     // 고치기 시작할 때 지금 서버 값에서 시작한다.
     const fresh = cloneBuildingInfos(buildingInfos);
     setPropertyDrafts((current) => (fresh[propertyName] ? { ...current, [propertyName]: fresh[propertyName] } : current));
@@ -768,49 +782,56 @@ export function AdminReservationConsole({
 
   const handleSaveBuildingInfo = async (propertyName: string) => {
     const draft = propertyDrafts[propertyName];
-    if (!draft || savingBuilding) return;
+    if (!mayEdit || !Object.hasOwn(versions, propertyName) || !draft) return;
+    if (!buildingSaves.begin("building")) return;
 
     setSavingBuilding(propertyName);
-    const result = await savePropertyOperationInfoAction({
-      expectedUpdatedAt: editingBaseVersion,
-      canonicalName: propertyName,
-      data: {
-        address: draft.address,
-        note: draft.note,
-        sharedAccess: draft.sharedAccess.map((entry) => {
-          const { id, ...access } = entry;
-          void id;
-          return access;
-        }),
-      },
-    });
-    setSavingBuilding(null);
+    let result: Awaited<ReturnType<typeof savePropertyOperationInfoAction>>;
+    try {
+      result = await savePropertyOperationInfoAction({
+        expectedUpdatedAt: versions[propertyName],
+        canonicalName: propertyName,
+        data: {
+          address: draft.address,
+          note: draft.note,
+          sharedAccess: draft.sharedAccess.map((entry) => {
+            const { id, ...access } = entry;
+            void id;
+            return access;
+          }),
+        },
+      });
+    } catch {
+      showToast(copy.buildingInfoSaveFailedToast, true);
+      return;
+    } finally {
+      buildingSaves.end("building");
+      setSavingBuilding(null);
+    }
+
+    if (!result.ok && result.error === "forbidden") {
+      setEditDenied(true);
+      showToast(copy.buildingInfoForbidden, true);
+      router.refresh();
+      return;
+    }
 
     if (!result.ok) {
       if (result.error === "conflict") {
         // 남이 먼저 저장했다 — 덮어쓰지 않고 최신 값을 보여 준 뒤 고치기를 끝낸다(다시 고치면 새 버전에서 시작).
         const latest = cloneBuildingInfos([result.current]);
         setPropertyDrafts((current) => ({ ...current, ...latest }));
-        setEditingBuilding(null);
-        setEditingBaseVersion(null);
+        setVersions((current) => withoutKey(current, propertyName));
         showToast(copy.buildingInfoConflict, true);
         router.refresh();
         return;
       }
-      showToast(
-        result.error === "forbidden"
-          ? copy.buildingInfoForbidden
-          : result.error === "too_long"
-            ? copy.buildingInfoTooLong
-            : copy.buildingInfoSaveFailedToast,
-        true,
-      );
+      showToast(result.error === "too_long" ? copy.buildingInfoTooLong : copy.buildingInfoSaveFailedToast, true);
       return;
     }
 
     setPropertyDrafts((current) => ({ ...current, ...cloneBuildingInfos([result.info]) }));
-    setEditingBuilding(null);
-    setEditingBaseVersion(null);
+    setVersions((current) => withoutKey(current, propertyName));
     showToast(copy.sessionSavedToast);
     router.refresh();
   };
@@ -1356,7 +1377,8 @@ export function AdminReservationConsole({
       <>
         <div className="acw-infos">
           {cards.map((card) => {
-            const isEditing = editingBuilding === card.propertyName;
+            const isEditing = mayEdit && Object.hasOwn(versions, card.propertyName);
+            const isSaving = savingBuilding === card.propertyName;
             if (card.blocked || !card.info || !card.meta) {
               return (
                 <section className="admcal__info-card is-blocked" key={card.propertyName}>
@@ -1374,13 +1396,14 @@ export function AdminReservationConsole({
               );
             }
 
+            const meta = card.meta;
             return (
               <section className="acw-info" key={card.propertyName}>
                 <div className="acw-info__a">
                   <b>{localizedPropertyName(card.propertyName)}</b>
                   {isEditing ? (
                     <input
-                      aria-label={copy.address}
+                      disabled={isSaving} aria-label={copy.address}
                       className="admcal__input"
                       onChange={(event) =>
                         setPropertyDrafts((current) => ({
@@ -1405,10 +1428,10 @@ export function AdminReservationConsole({
                       <>
                         <button
                           className="acw-link is-soft"
+                          disabled={isSaving}
                           onClick={() => {
-                            setEditingBuilding(null);
-                            setEditingBaseVersion(null);
-                            setPropertyDrafts(cloneBuildingInfos(buildingInfos));
+                            setVersions((current) => withoutKey(current, card.propertyName));
+                            setPropertyDrafts((current) => ({ ...current, ...cloneBuildingInfos([meta]) }));
                           }}
                           type="button"
                         >
@@ -1416,15 +1439,15 @@ export function AdminReservationConsole({
                         </button>
                         <button
                           className="acw-btn is-pri"
-                          disabled={savingBuilding === card.propertyName}
+                          disabled={savingBuilding !== null}
                           onClick={() => void handleSaveBuildingInfo(card.propertyName)}
                           type="button"
                         >
-                          {savingBuilding === card.propertyName ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                          {isSaving ? <LoaderCircle className="size-4 animate-spin" /> : null}
                           {dictionary.common.save}
                         </button>
                       </>
-                    ) : canEditBuildingInfo ? (
+                    ) : mayEdit ? (
                       <>
                         <button className="acw-link is-soft" onClick={() => startEditingBuilding(card.propertyName)} type="button">
                           {copy.wEdit}
@@ -1448,7 +1471,7 @@ export function AdminReservationConsole({
                         </span>
                         {isEditing ? (
                           <input
-                            aria-label={labels.label}
+                            disabled={isSaving} aria-label={labels.label}
                             className="admcal__code-input"
                             onChange={(event) =>
                               setPropertyDrafts((current) => ({
@@ -1481,7 +1504,7 @@ export function AdminReservationConsole({
                     <span className="acw-k">{copy.opsNote}</span>
                     {isEditing ? (
                       <textarea
-                        aria-label={copy.opsNote}
+                        disabled={isSaving} aria-label={copy.opsNote}
                         className="admcal__textarea"
                         onChange={(event) =>
                           setPropertyDrafts((current) => ({
@@ -1501,9 +1524,11 @@ export function AdminReservationConsole({
                   <span className="acw-k">{copy.wRoomCodes}</span>
                   {/* 방 출입 번호는 지식베이스(저장소)에서만 보고 고친다 — 여기는 그쪽으로 가는 길만(51a §10-9). */}
                   <span className="acw-note is-dim">{copy.wRoomCodesInKbHint}</span>
-                  <Link className="acw-link" href="/admin/ai-replies">
-                    {copy.wRoomCodesInKb}
-                  </Link>
+                  {canViewKnowledgeBase ? (
+                    <Link className="acw-link" href="/admin/ai-replies">
+                      {copy.wRoomCodesInKb}
+                    </Link>
+                  ) : null}
                 </div>
               </section>
             );
@@ -1518,25 +1543,17 @@ export function AdminReservationConsole({
       {/* 화이트 리디자인(2026-10-14, 시안 Cal-PC · CalOps-PC · CalRooms-PC · CalInfo-PC · CalDetail-PC):
           위 숫자 카드 다섯은 「오늘 운영」 보기 맨 위로 옮겼다. 한 줄 = 보기 탭 · (월간) 달 이동 · 건물 · (월간) 채널 · 인쇄 · 방금 갱신. */}
       <div className="acw-bar">
-        <div className="lviews" role="tablist" aria-label={copy.monthView} style={{ margin: 0 }}>
-          {viewTabs.map((tab) => (
-            <button
-              aria-selected={activeView === tab.key}
-              className={activeView === tab.key ? "on" : ""}
-              key={tab.key}
-              onClick={() => {
-                flushOpenNote();
-                setActiveView(tab.key);
-                setIsPanelVisible(false);
-                setPanelSelection(null);
-              }}
-              role="tab"
-              type="button"
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <CalendarViewTabs
+          activeView={activeView}
+          label={copy.monthView}
+          tabs={viewTabs}
+          onSelect={(view) => {
+            flushOpenNote();
+            setActiveView(view);
+            setIsPanelVisible(false);
+            setPanelSelection(null);
+          }}
+        />
 
         {activeView === "month" ? (
           <div className="acw-month">
@@ -1620,11 +1637,13 @@ export function AdminReservationConsole({
         </p>
       ) : null}
 
-      {activeView === "month" && renderMonthView()}
-      {activeView === "today" && renderTodayBoard()}
-      {activeView === "rooms" && renderRoomStatusBoard()}
-      {activeView === "info" && renderBuildingInfoBoard()}
-      {guestInfoBuilding ? (
+      <div id="calendar-view-panel" role="tabpanel" aria-labelledby={`calendar-tab-${activeView}`} tabIndex={0}>
+        {activeView === "month" && renderMonthView()}
+        {activeView === "today" && renderTodayBoard()}
+        {activeView === "rooms" && renderRoomStatusBoard()}
+        {activeView === "info" && renderBuildingInfoBoard()}
+      </div>
+      {mayEdit && guestInfoBuilding ? (
         <BuildingGuestInfoPanel
           canonicalName={guestInfoBuilding}
           copy={dictionary.guestMessages}

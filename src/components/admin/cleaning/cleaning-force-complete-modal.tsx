@@ -80,18 +80,18 @@ export function CleaningForceCompleteModal({
 
   return (
     <>
-      <div className="modal-scrim on" onClick={onCancel} />
+      <div className="modal-scrim on" onClick={pending ? undefined : onCancel} />
       <div className="modal on" style={{ width: 520 }}>
         <div className="modal__h">
           <div>
             <div className="modal__kicker">{t.mKicker}</div>
             <div className="modal__t">{t.mTitle}</div>
           </div>
-          <button type="button" className="panel__x" onClick={onCancel} aria-label={t.mCancel}>
+          <button type="button" className="panel__x" disabled={pending} onClick={onCancel} aria-label={t.mCancel}>
             <X />
           </button>
         </div>
-        <div className="modal__body">
+        <div className="modal__body" inert={pending}>
           <div className="mrow">
             <span className="mrow__rm">{bRoom(task.room)}</span>
             <div className="mrow__b">

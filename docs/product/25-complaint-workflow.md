@@ -1108,3 +1108,7 @@ FBManual-Phone · FBCx-Phone · FBNew-Phone · FBNewConfirm-Phone · FBRooms-Pho
 - **CSS 정리**: `complaints-console.css` 1116 → 544줄, `complaints.css` 3111 → 682줄(안 쓰이는 규칙 삭제, 쓰이는 규칙 굵기 600 이하). 보라 직접 값은 `--primary-ink` · `--primary-tint` · `--primary-ring` · `--primary-hover`(`globals.css`)로.
 - **Excel · PDF**: `complaint.manage` 권한자에게만 보이는 건 의도다(위 「Excel · PDF 내보내기」 권한 줄 — 파일에 게스트 이름 · 예약 번호가 담김). 바꾸지 않았다.
 - 테스트: `src/lib/__tests__/complaints-unslop.test.ts`.
+
+### PC 수동 접수 저장 중 입력 보호
+
+접수 요청을 보낸 뒤에는 응답이 올 때까지 입력과 닫기(×, Esc, 바깥 클릭)를 잠근다. 성공하면 접수창을 닫고, 실패하면 기존 입력을 유지해 다시 시도할 수 있게 한다. 사진만 올리는 동안에는 제목과 내용을 계속 작성할 수 있다.

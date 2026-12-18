@@ -3,7 +3,7 @@
 // Admin 분실물 console — 처리 창 6종(반환 · 폐기 · 보관 연장 · 상태 정정 · 복원 · 삭제). 화이트 리디자인(2026-10-14,
 // 시안 LFAct-PC): 제목 · 품목 한 줄, 설명 한 줄, 이름표 칸(송장번호 · 메모 · 새 예정일), 아래 [취소][확인] 두 개.
 // 닫기는 「취소」 하나뿐(× 없음) · Esc · 바깥 누르기도 취소.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import type { AdminLostItemVM } from "@/lib/admin-lost-found";
@@ -47,6 +47,7 @@ function addDaysISO(iso: string, delta: number): string {
 }
 
 export function LostFoundActionModal({ kind, item, t, locale, sharedLabels, pending, onCancel, onConfirm }: ActionModalProps) {
+  const modalRef = useRef<HTMLDivElement>(null);
   const meta = KIND_META[kind];
   const [memo, setMemo] = useState("");
   const [method, setMethod] = useState<LostReturnMethod>("pickup");
@@ -65,10 +66,17 @@ export function LostFoundActionModal({ kind, item, t, locale, sharedLabels, pend
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !pending) onCancel();
+      if (e.key !== "Escape" || e.isComposing || e.repeat || pending) return;
+      // 날짜 선택기가 document에서 닫히기 전에 확인한다. 첫 Esc는 날짜만 닫는다.
+      const picker = modalRef.current?.querySelector<HTMLButtonElement>('.adp__trigger[aria-expanded="true"]');
+      if (picker) {
+        picker.focus({ preventScroll: true });
+        return;
+      }
+      onCancel();
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onCancel, pending]);
 
   function handleConfirm() {
@@ -81,7 +89,7 @@ export function LostFoundActionModal({ kind, item, t, locale, sharedLabels, pend
   return (
     <>
       <div className="modal-scrim on" onClick={pending ? undefined : onCancel} />
-      <div className="modal on lfm" role="dialog" aria-modal="true" aria-labelledby="lfm-title">
+      <div ref={modalRef} className="modal on lfm" role="dialog" aria-modal="true" aria-labelledby="lfm-title">
         <div className="lfm__h">
           <h2 id="lfm-title">{copyOf(t, meta.title)}</h2>
           <span>

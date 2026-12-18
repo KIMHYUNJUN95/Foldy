@@ -26,6 +26,8 @@ export default async function AdminCalendarPage({ searchParams }: PageProps) {
     <AdminShell activeItem="calendar" title={buildMonthLabel(data.selectedMonth, data.locale)}>
       <Beds24LiveRefresh kinds={LIVE_KINDS} organizationId={session.organization.id} />
       <AdminReservationConsole
+        key={`${session.organization.id}:${session.user.id}`}
+        canViewKnowledgeBase={session.capabilities.includes("guest_messages.view")}
         beds24SyncPaused={data.beds24SyncPaused}
         blocksLoadFailed={data.blocksLoadFailed}
         buildingInfoLoadFailed={data.buildingInfoLoadFailed}

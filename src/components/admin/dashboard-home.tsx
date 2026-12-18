@@ -72,6 +72,7 @@ export type DashboardOpsBlock = {
  */
 export function DashboardHome({
   data,
+  collapseLabel,
   c,
   locale,
   ops,
@@ -81,6 +82,7 @@ export function DashboardHome({
   hasMapPlaces = false,
 }: {
   data: AdminDashboardData;
+  collapseLabel: string;
   c: Console;
   locale: string;
   ops?: DashboardOpsBlock | null;
@@ -107,7 +109,7 @@ export function DashboardHome({
     { href: "/admin/calendar", label: c.opsCheckOut, value: data.ops.checkOuts },
     { href: "/admin/cleaning", label: c.opsCleaning, value: data.ops.cleaningInProgress },
     {
-      href: "/admin/maintenance",
+      href: "#dashboard-requests",
       label: c.opsRequests,
       value: data.ops.openRequests,
       detail: `${c.kindMaintenanceShort} ${mCount} · ${c.kindLostShort} ${lCount} · ${c.kindOrderShort} ${oCount}`,
@@ -147,7 +149,7 @@ export function DashboardHome({
           </div>
         </>
       ) : null}
-      <QueueBlock buildingLabels={buildingLabels} buildingOrder={buildingOrder} c={c} data={data} divided={Boolean(ops) || showMap} locale={locale} turnRows={turnRows} turnovers={turnovers} />
+      <QueueBlock collapseLabel={collapseLabel} buildingLabels={buildingLabels} buildingOrder={buildingOrder} c={c} data={data} divided={Boolean(ops) || showMap} locale={locale} turnRows={turnRows} turnovers={turnovers} />
     </div>
   );
 }
@@ -327,6 +329,7 @@ function GuestCell({ row }: { row: HomeReservationRow | null }) {
 
 function QueueBlock({
   data,
+  collapseLabel,
   c,
   locale,
   divided,
@@ -336,6 +339,7 @@ function QueueBlock({
   turnovers,
 }: {
   data: AdminDashboardData;
+  collapseLabel: string;
   c: Console;
   locale: string;
   divided: boolean;
@@ -346,6 +350,22 @@ function QueueBlock({
 }) {
   const resvGroups = groupByBuilding(turnRows, (x) => x.propertyName, (x) => x.roomLabel, buildingLabels, buildingOrder);
   const now = new Date();
+  function requestRow(q: AdminDashboardData["queue"][number]) {
+    const href = QUEUE_HREF[q.kind];
+    const kindLabel = q.kind === "maintenance" ? c.kindMaintenance : q.kind === "lost" ? c.kindLost : c.kindOrder;
+    return (
+      <Link className="dh-row" data-live={`${q.kind}-${q.id}`} href={href} key={`${q.kind}-${q.id}`}>
+        <span className="dh-qic"><Ic>{QUEUE_ICON[q.kind]}</Ic></span>
+        <div className="dh-rb">
+          <div className="dh-rt">{q.title}</div>
+          <div className="dh-rs">{kindLabel}{q.location ? ` · ${q.location}` : ""}</div>
+        </div>
+        {q.urgent ? <span className="dh-urgent">{c.urgentTag}</span> : null}
+        <span className="dh-cc">{formatRequestDate(q.createdAt, now, { today: c.dhDateToday, yesterday: c.dhDateYesterday })}</span>
+      </Link>
+    );
+  }
+
   const hiddenRequests = Math.max(0, data.queue.length - 5);
 
   return (
@@ -372,7 +392,7 @@ function QueueBlock({
           />
           ) : null}
         </CleaningLiveCard>
-        <div className="dh-col5">
+        <div className="dh-col5" id="dashboard-requests" tabIndex={-1}>
           <div className="dh-ch">
             <span className="dh-ct">{c.queueTitle}</span>
             <span className="dh-cc">{data.queue.length}</span>
@@ -381,26 +401,18 @@ function QueueBlock({
             <div className="dh-empty">{c.queueEmpty}</div>
           ) : (
             <LiveWash sig={data.queue.slice(0, 5).map((q) => `${q.kind}-${q.id}`).join(",")}>
-            {data.queue.slice(0, 5).map((q) => {
-              const href = QUEUE_HREF[q.kind];
-              const kindLabel = q.kind === "maintenance" ? c.kindMaintenance : q.kind === "lost" ? c.kindLost : c.kindOrder;
-              return (
-                <Link className="dh-row" data-live={`${q.kind}-${q.id}`} href={href} key={`${q.kind}-${q.id}`}>
-                  <span className="dh-qic"><Ic>{QUEUE_ICON[q.kind]}</Ic></span>
-                  <div className="dh-rb">
-                    <div className="dh-rt">{q.title}</div>
-                    <div className="dh-rs">{kindLabel}{q.location ? ` · ${q.location}` : ""}</div>
-                  </div>
-                  {q.urgent ? <span className="dh-urgent">{c.urgentTag}</span> : null}
-                  <span className="dh-cc">{formatRequestDate(q.createdAt, now, { today: c.dhDateToday, yesterday: c.dhDateYesterday })}</span>
-                </Link>
-              );
-            })}
+              {data.queue.slice(0, 5).map(requestRow)}
             </LiveWash>
           )}
 
           {hiddenRequests > 0 ? (
-            <Link className="dh-more" href={QUEUE_HREF[data.queue[5].kind]}>{c.dhMoreN.replace("{n}", String(hiddenRequests))}</Link>
+            <details className="dh-extra">
+              <summary className="dh-more">
+                <span>{c.dhMoreN.replace("{n}", String(hiddenRequests))}</span>
+                <span>{collapseLabel}</span>
+              </summary>
+              {data.queue.slice(5).map(requestRow)}
+            </details>
           ) : null}
         </div>
       </div>

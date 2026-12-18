@@ -487,6 +487,7 @@ Current implementation:
 - 옛 FormData 액션 `createAnnouncement` · `updateAnnouncementStatus` · `announcementPickerRecipientCounts` · `announcementPickerTargets` 는 **삭제**(0-J J6a, 2026-12-14 — 부르는 곳 0 확인).
 - **동시 수정 잠금(J6a)**: 공지 수정 저장에 `expectedUpdatedAt` 이 없거나 빈 값이면 `invalid_announcement` 로 거절(올린 사진은 정리). 새로 만들 때는 필요 없다. 모바일은 공지를 읽기만 한다.
 - 받는 사람 판정 TS 짝 `isAnnouncementTarget` 은 **표시 전용** — 실제 허용/거절은 DB. 표 시험: `src/lib/__tests__/j6-ts-sql-parity-table.test.ts`.
+- **0-J J6c 1단계(2026-12-18 · 운영 미적용 `202701180101` → `0201`)**: DB 고용 형태 대상 판정(`member_employment_type`)은 이력 줄이 없으면 **월급**으로 본다(역할로 짐작하지 않음). 그래서 `0101` 이 이력 없는 아르바이트(활성 · 초대됨 · 정지)에 시급 줄을 먼저 넣는다. 앱 미리보기(`isAnnouncementTarget`)의 같은 기본값은 2단계에서 맞춘다 — 그때까지 이력 없는 사람은 미리보기와 실제가 다를 수 있다(0101 뒤엔 아르바이트는 없음). 17g §2 #2.
 
 ## Comments Policy For Dashboard
 

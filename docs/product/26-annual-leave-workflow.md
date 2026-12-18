@@ -531,6 +531,7 @@ hourly-staff exclusion by real
 - **M8 · 한 거래 승인.** DB 함수 `approve_annual_leave_request_atomic`(service_role 전용) — 행 잠금 · 같은 사람 잠금 · 반차까지 본 겹침 ·
   계산 뒤 다른 승인이 들어왔는지(`stale`, 한 번 다시 계산해 재시도) · 문서 번호(숫자 최대 + 1, 1000번 넘어도 잘리지 않음)를 한 번에 한다.
   함수가 아직 없으면 예전 순서(겹침 확인 → 상태 조건 갱신)로 승인한다.
+  **0-J J6c 1단계(2026-12-18 · 운영 미적용 `202701180201`)**: `p_approved_role` 은 생략할 수 있다(기본 null — 뒤 두 인자 `p_override_reason` · `p_expected_used_days` 도 기본 null). 지금 앱은 그대로 셋 다 보낸다. 17g §4.
 - **승인 때 자격 다시 확인** — 시급직(`hourly_excluded`, 그 신청 시작일의 고용 형태 — J3d) · 기준 잔여 없음(`baseline_required`). 플랫폼 관리자가 승인해도 도장 칸이 비지 않는다.
 - 결재 상세에 `overBalance` · `otherPendingDays`(같은 사람 대기 중 일수) · `baselineProvisional` · `submittedVia` 가 온다.
 

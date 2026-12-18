@@ -3030,7 +3030,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   - `storage.objects` request-images 올리기 · 지우기: `request_image_folder_allows(폴더, m.role)` → `request_image_folder_open(폴더)`(역할 인자 원래 안 쓰임 — 차이 0).
   - `organizations` 「owners can update organization」 **지움** — 회사 정보는 서비스 키 서버 액션으로만 고친다(01 결정 2026-12-11).
 - **새 함수**(모두 `set search_path = ''`): `is_announcement_target`(SECURITY DEFINER · stable — 지금 사용자 `auth.uid()` 의 활성 멤버십만 봄, 실행 authenticated · service_role —
-  anon 실행 없음: 공지 정책은 J4 전에도 anon 이 못 부르는 함수를 불러 anon 의 공지 읽기는 42501, 그대로) · `member_employment_type`(DEFINER · API 역할 실행 없음 — 정책 함수 안에서만) · `announcement_target_tiers_from_roles` ·
+  anon 실행 없음: 공지 정책은 J4 전에도 anon 이 못 부르는 함수를 불러 anon 의 공지 읽기는 42501, 그대로) · `member_employment_type`(INVOKER — 부른 쪽 권한으로 실행 · API 역할 실행 없음 — DEFINER 정책 함수 안에서만, 2026-12-18 문서 바로잡음) · `announcement_target_tiers_from_roles` ·
   `announcement_target_employment_from_roles`(immutable, 옛 공지 옮김 · 호환 트리거용 — 실행 authenticated · service_role, public · anon 회수) · `request_image_folder_open`(immutable, authenticated · service_role).
   `public` · `anon` 기본 실행은 회수. 새 TRUNCATE 권한 없음.
 - **호환 트리거** `announcements_sync_target`: 예전 앱이 `target_roles` 만 쓰면 새 칸을 채움 · 다른 회사 팀 · 잘못된 고용 형태 · 빈 대상은 23514.
@@ -3315,3 +3315,13 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `ai_setup_finish` = security definer · `search_path ''`, authenticated · service_role 만, 본문에서 그 회사 manage 확인(`42501`). `ai_reference_remask_due_organizations` 는 여전히 service_role 만.
 - 지난 대화를 거둔 뒤의 승인 취소 · 되돌리기는 service_role 이어도 트리거가 거절한다(`55000`).
 - 시험 `scripts/dev/ai-consent-revoke-role-sim.sql`(로컬 · rollback, 63/0).
+
+## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101` · `202701180201`, 로컬 확인만 · 운영 미적용 · 커밋 전)
+
+- 권한 내용은 바뀌지 않는다 — 판정은 이미 단계(`has_capability` → `has_tier_capability`). 적용 전후 로컬 회사의 활성 멤버 전원 권한 키가 같음을 확인.
+- 새 함수 `default_role_for_tier` · `default_team_kind_for_tier` = `search_path ''`, public · anon · authenticated 실행 회수, service_role 만. 트리거 함수 `memberships_fill_role_tier` = security definer · `search_path ''`, 사람이 직접 못 부름.
+- 다시 정의한 `member_employment_type` · `memberships_default_team` · `invite_codes_tier_guard` · `join_organization_with_invite_code` · `apply_membership_change` · `approve_annual_leave_request_atomic` 은 security · `search_path` · 실행 권한이 이전과 같다(가입 · 연차 승인은 `public`, 나머지 `''` · 서비스 키만). 마이그레이션 끝 확인 블록이 어긋나면 멈춘다.
+- `apply_membership_change` 동시 수정 확인 = 단계 · 상태(`p_expected_tier` · `p_expected_status`), 옛 `p_expected_role` 은 보내면 그대로 확인. 판정(J-D3 단계 규칙 · 스태프 아닌 사람 상태는 어드민만 · 마지막 어드민 `last_owner`)은 그대로.
+- 초대 코드 판정(하는 사람 · 단계 순서 · 고용 형태는 어드민만 · 책임자)은 J5 그대로, 역할이 비면 채우기만 더함.
+- 호환 트리거는 단계만 바뀐 고치기에서 맞지 않는 역할을 새 단계에 맞춘다(권한 판정은 단계라 권한은 그대로). 마지막 어드민 보호(`memberships_enforce_last_owner`, AFTER · 단계 기준)는 영향 없음 — 시험 `m10`.
+- 시험 `scripts/dev/j6c-1-role-sim.sql`(실제 DB 역할 · JWT · 로컬 · rollback, 62/62 통과): 초대(단계만 · 옛 모양) → 가입 · 단계 바꾸기 · 정지 · 되살리기 · 매니저 거절 · 마지막 어드민 · 연차 승인(역할 있음 · 없음 · 옛 6인자) · 빈 회사 만들기(옛 모양 · 역할 생략) · 로그인 사용자 직접 호출 42501.

@@ -3453,3 +3453,24 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_reference_remask_due_organizations`** 다시 정의: 해외 처리를 거둔 회사는 뺀다.
 - **`ai_org_set_paused`** 다시 정의: 해외 처리를 거둔 채면 다시 켜기를 `55000 consent_required` 로 거절.
 - **`ai_kb_import_due_organizations`** 다시 정의: 매일 가져오기는 해외 처리 동의만 본다(위 묶음 F 의 「동의 둘 다」를 대신함).
+
+## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101_j6c_trainer_employment_data` · `202701180201_j6c_role_free_functions`, **로컬 확인만 · 운영 미적용 · 커밋 전**)
+
+계획 · 진행은 `17-appendix/17g-J6c-role-removal.md` §4 1단계. **아무것도 지우지 않는다** — 표 · 칸 · enum 그대로(`memberships.role` · `invite_codes.default_role` 은 NOT NULL 그대로, 지우기는 3단계). 적용 순서 0101 → 0201, 앱보다 먼저.
+
+- **데이터(0101):** 활성 현장 관리자(`field_manager`)를 교육 담당으로 — `cleaning_staff_profiles` 는 (회사, 배정하는 사람 `owner_id`, 직원) 한 줄이라
+  배정할 수 있는 사람(`cleaning.assign`) + 이미 설정 줄이 있는 배정자마다 `trainer = true`(`on conflict … do update … where trainer is distinct from true`).
+  이력이 하나도 없는 아르바이트(활성 · 초대됨 · 정지)에게 `employment_type_history` 시급 열린 줄 하나(시작 = 합류일, 회사 시간대 날짜 · 기록자 = 그 회사에서 고용 형태를 바꿀 수 있는 활성 멤버).
+  끝에서 세 상태의 아르바이트 중 「회사 날짜 오늘을 덮는 이력 줄」이 없는 사람이 남으면 멈춘다(raise exception — 기록자가 없는 회사 등).
+- **0201 처음 확인:** 같은 조건을 먼저 보고 남은 사람이 있으면 멈춘다(`apply 202701180101_… first`) — 0101 없이 0201 만 올라가지 않는다.
+- **`default_role_for_tier(org_tier, text)`** → `organization_role`(새, immutable): 어드민 → `office_admin` · 매니저 → `field_manager` · 스태프 → 시급이면 `part_time_staff`, 아니면 `staff`.
+- **`default_team_kind_for_tier(org_tier)`** → `team_kind`(새): 어드민 → 사무, 나머지 → 현장. 옛 `default_team_kind_for_role` 은 남김(부르는 곳 없음).
+- **트리거 `memberships_a_fill_role_tier`**(BEFORE INSERT OR UPDATE, `memberships_fill_role_tier()`): 역할이 비면 단계 + 그 사람의 가장 최근 고용 이력에서,
+  단계가 비면 역할에서 채운다. 고치기(UPDATE)에서 단계만 바뀌고 역할이 그대로인데 그 역할의 기본 단계(`default_tier_for_role`)가 새 단계와 다르면
+  역할을 새 단계 + 고용 이력에 맞춘다(아르바이트 → 매니저 단계 = `field_manager`). 새 단계와 이미 맞는 역할(어드민 단계 `owner` 등)은 그대로. 이름 순으로 `memberships_default_team` · `memberships_fill_tier` 보다 먼저 돈다(Postgres 는 같은 시점 BEFORE 트리거를 이름 순으로 부른다 — 마이그레이션 끝 확인이 켜진 BEFORE ROW 트리거를 실제 순서로 늘어놓고 세 트리거의 앞뒤를 본다).
+- **`memberships_default_team()`**: 기본 팀 종류 = 단계(위 도우미). 매니저 단계의 옛 CS 담당 새 멤버는 사무 → 현장.
+- **`member_employment_type`**: 그날 유효한 이력이 없으면 `salaried`(역할로 짐작하지 않음).
+- **`invite_codes_tier_guard`** · **`join_organization_with_invite_code`**: 역할 없이 만든 코드는 단계 + 고용 형태로 `default_role` 을 채운다(단계도 없으면 `invite_tier_required`). 합류 역할 = 코드 역할, 비면 단계에서.
+- **`apply_membership_change`** 인자 8개: `p_expected_role` 생략 가능(기본 null) · `p_expected_tier` · `p_expected_status` 추가(다르면 `stale`). 옛 6인자 판 삭제.
+- **`approve_annual_leave_request_atomic`**: `p_approved_role` · `p_override_reason` · `p_expected_used_days` 기본 null(인자 목록 · 판 그대로).
+- 되돌리기 `scripts/dev/j6c-1-rollback.sql`(데이터는 그대로) · 시험 `scripts/dev/j6c-1-role-sim.sql`(로컬 · rollback). `src/types/database.ts` 는 2단계에서 다시 만든다(지금 앱이 쓰는 인자는 그대로라 타입 영향 없음).

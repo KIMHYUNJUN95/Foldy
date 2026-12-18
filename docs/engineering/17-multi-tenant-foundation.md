@@ -12,6 +12,7 @@
 > - 부록 [17d — 조직 범위 목록(0-F)](17-appendix/17d-org-scope-inventory.md)
 > - 부록 [17e — 0-G 플랫폼 운영자 분리](17-appendix/17e-0G.md)
 > - 부록 [17f — 0-J 역할 구조 제품화](17-appendix/17f-0J-roles.md)
+> - 부록 [17g — J6c 옛 역할 구조 지우기 계획](17-appendix/17g-J6c-role-removal.md)
 >
 > 부록과 이 문서가 다르면 **이 문서가 맞다**(§2 에서 고친 결정이 부록보다 앞선다). 구현할 때 부록의 해당 줄을 함께 고친다.
 

@@ -153,6 +153,7 @@ Admin user management (`/admin/users`) — 화이트 리디자인(2026-10-14, �
 > 패널 머리 「역할 · 소속」의 소속 · 소속 바꾸기 칸, 모바일 거르기 시트의 소속 줄 · 목록 줄 · 상세의 소속 칸(개발자 본인 줄 포함),
 > 직원 목록(`/mobile/directory`) 프로필의 소속을 모두 뺐다. 거르기 이름은 「역할 · 상태」. 서버 액션 `setMemberTeam` 도 지웠다.
 > DB `memberships.team_id` · `teams` 표와 지난 이력(「소속 A → B」)은 그대로 남는다(마이그레이션 없음 — 되돌릴 수 있다).
+> **0-J J6c 1단계(2026-12-18 · 운영 미적용 `202701180201`)**: 새 멤버의 기본 팀은 역할이 아니라 **단계**로 정한다 — 어드민 단계 = 사무, 매니저 · 스태프 단계 = 현장(매니저 단계의 옛 CS 담당 새 멤버도 현장). 이미 있는 멤버의 팀은 그대로. 17g §4.
 > 아래 글에서 「소속」이 나오는 곳은 이 날 이전 설명이다.
 
 - Tabs 「멤버 N · 초대 N · 서류 N」(2026-11-19; shared `.lviews`; invite count = codes usable now) + search (name · email · phone digits) on one line; filters 역할 · 상태 below (소속 뺌 2026-10-28).

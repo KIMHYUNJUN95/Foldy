@@ -27,10 +27,10 @@ import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoDayEndExclusive, tokyoDayStart } from "@/lib/tokyo-date";
 import type { Database } from "@/types/database";
-import { isArchivedBuildingName, type BuildingCatalog } from "@/lib/buildings/catalog-model";
+import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
 
 /**
- * 대시보드 홈 「오늘의 건물」 지도 카드(2026-10-16, 시안 Motion-D-MapDash-PC) — 건물마다 오늘 상태.
+ * 대시보드 홈 「오늘의 건물」 모형 단지 — 건물마다 오늘 상태.
  *
  * 예약 → 객실은 홈 체크인 · 아웃 목록(`getHomeCheckInOutReservations`)과 같은 방식으로 풀고(객실 마스터가 기준),
  * 청소 세션 라벨(`아라키초A 402` · `오쿠보A`)은 객실 마스터로 같은 객실에 붙인다.
@@ -154,7 +154,10 @@ export function buildDashboardBuildingMap(
   buildingCatalog: Pick<BuildingCatalog, "list" | "lookup">,
 ): DashboardBuildingMap {
   const catalog = (source.catalog ?? []).filter(
-    (item) => !isExcludedOperationalProperty(item.propertyName) && !isExcludedOperationalRoom(item.propertyName, item.roomLabel),
+    (item) =>
+      buildingCatalog.lookup(item.propertyName)?.status === "active" &&
+      !isExcludedOperationalProperty(item.propertyName) &&
+      !isExcludedOperationalRoom(item.propertyName, item.roomLabel),
   );
   const lookups = buildPropertyRoomLookups(source.catalog ?? []);
   const globalExternalRoomToCanonical = buildGlobalExternalRoomToCanonical(source.catalog ?? []);
@@ -187,13 +190,15 @@ export function buildDashboardBuildingMap(
       room: item.displayRoomLabel,
     });
   }
-  const propertyNames = [...roomsByProperty.keys()].sort((a, b) => b.length - a.length);
+  // 보관 건물도 이름 비교에 포함해야 더 짧은 활성 건물 이름으로 잘못 묶이지 않는다.
+  const propertyNames = [...new Set((source.catalog ?? []).map((item) => item.propertyName))]
+    .sort((a, b) => b.length - a.length);
   const sessionPlace = (label: string) => {
     const hit = bySessionLabel.get(norm(label));
     if (hit) return hit;
     const trimmed = label.trim();
     const property = propertyNames.find((p) => trimmed === p || trimmed.startsWith(`${p} `));
-    if (!property) return null;
+    if (!property || !roomsByProperty.has(property)) return null;
     const rest = trimmed.slice(property.length).trim();
     return { property, room: rest ? getDisplayRoomLabel(property, getCanonicalRoomLabel(property, rest)) : property };
   };
@@ -261,7 +266,7 @@ export function buildDashboardBuildingMap(
     else a.cleaning.add(g.at.room);
   }
 
-  const buildings: DashBuilding[] = sortBuildings([...roomsByProperty.keys()].filter((name) => !isArchivedBuildingName(buildingCatalog, name)), buildingCatalog).map((property) => {
+  const buildings: DashBuilding[] = sortBuildings([...roomsByProperty.keys()], buildingCatalog).map((property) => {
     const a = get(property);
     const labels = [...(roomsByProperty.get(property) ?? [])].sort(compareRoomLabel);
     const rooms = labels.map((label) => ({

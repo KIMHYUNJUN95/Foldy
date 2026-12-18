@@ -16,7 +16,6 @@ import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { getDashboardOpsSummary } from "@/lib/ops-revenue-server";
 import { getSessionBuildingCatalog, getSessionBuildingNames } from "@/lib/buildings/catalog";
 import { buildingOrderOf } from "@/lib/buildings/catalog-model";
-import { hasBuildingMapPlaces } from "@/components/calendar/building-map/map-places-model";
 
 // 홈은 예약에서 나온 숫자만 보인다 — 요금 · 차단 신호마다 홈 전체(36쿼리)를 다시 읽지 않는다(2026-10-19).
 const LIVE_KINDS = ["reservations"] as const;
@@ -64,8 +63,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   ]);
   const shared = dictionary.admin.shared;
   const buildingCatalog = await getSessionBuildingCatalog(session);
-  // 지도 카드 판정은 서버에서(대시보드 홈은 서버 컴포넌트 — 클라이언트 훅을 못 부른다, 0-D ②).
-  const hasMapPlaces = hasBuildingMapPlaces(buildingCatalog, data.buildingMap?.buildings.map((b) => b.property) ?? []);
+  const hasMapPlaces = Boolean(data.buildingMap?.buildings.length);
 
   return (
     <AdminShell

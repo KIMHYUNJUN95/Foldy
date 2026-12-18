@@ -1,7 +1,6 @@
 import { hasAdminWebAccess } from "@/config/capabilities";
 import { DashboardBuildingMap } from "@/components/admin/dashboard-building-map";
 import { buildingMapCopy, pickMapCardCopy } from "@/components/admin/building-map-copy";
-import { buildingMapPlaces, hasBuildingMapPlaces } from "@/components/calendar/building-map/map-places-model";
 import { buildDashboardBuildingMap, fetchBuildingMapSource } from "@/lib/admin-building-map";
 import type { BuildingCatalog } from "@/lib/buildings/catalog-model";
 import { getCleaningOperatingDateKey, getCleaningSessionsForDate } from "@/lib/cleaning";
@@ -18,7 +17,7 @@ type Props = {
 // 예약 원본과 정비 배정은 PC 대시보드와 같은 권한을 확인한 뒤에만 읽는다.
 export async function HomeBuildingMap({ session, catalog, buildingLabels }: Props) {
   if (!hasOrganizationContext(session) || !hasAdminWebAccess(session)) return null;
-  if (!buildingMapPlaces(catalog.all).size) return null;
+  if (!catalog.list.length) return null;
 
   const today = getCleaningOperatingDateKey();
   let data;
@@ -33,7 +32,7 @@ export async function HomeBuildingMap({ session, catalog, buildingLabels }: Prop
     console.warn("[mobile-home] building map unavailable");
     return null;
   }
-  if (!hasBuildingMapPlaces(catalog, data.buildings.map((b) => b.property))) return null;
+  if (!data.buildings.length) return null;
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   const c = dictionary.admin.console;

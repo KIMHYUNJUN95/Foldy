@@ -1,18 +1,15 @@
 "use client";
 
 import { getMapTerms } from "@/lib/dashboard-map-terms";
-import dynamic from "next/dynamic";
+import { VillageModel } from "./village-model";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { BuildingMapCopy, MapBadge, MapBuilding, MapPulse } from "@/components/calendar/building-map/building-map";
+import type { BuildingMapCopy, MapBadge } from "@/components/calendar/building-map/building-map";
 import type { DashboardBuildingMap as MapData, DashBuilding, DashFeedItem } from "@/lib/admin-building-map";
 import type { Dictionary } from "@/lib/i18n";
-import { useBuildingMapPlaces, type MapPlace } from "@/components/calendar/building-map/map-places";
+import { useBuildingCatalog } from "@/components/shared/building-names";
 import "./dashboard-building-map.css";
-
-// 지도(신주쿠구 경계 데이터 포함)는 카드가 그려질 때 따로 받는다 — 홈의 다른 칸은 먼저 뜬다.
-const BuildingMap = dynamic(() => import("@/components/calendar/building-map/building-map").then((m) => m.BuildingMap), { ssr: false });
 
 type ConsoleCopy = Dictionary["admin"]["console"];
 type MapKey = Extract<keyof ConsoleCopy, `dhMap${string}`> | "dhRealtime" | "dhCleaningLink";
@@ -21,27 +18,34 @@ export type MapCardCopy = Pick<ConsoleCopy, MapKey>;
 type Console = MapCardCopy;
 type Filter = "status" | "cleaning" | "inout";
 
-const PANEL_W = 344;
-const PANEL_GAP = 18;
-/** 왼쪽 위 제목 · 필터 자리 — 이름표가 피한다. */
-const HEAD_BOX: [number, number, number, number] = [0, 0, 470, 150];
-
-/** 모바일 홈과 관리자 대시보드가 같은 좌표·운영 데이터를 사용한다. */
-export function DashboardBuildingMap({ data, c: original, mapCopy: originalMap, locale, mobile = false }: {
-  data: MapData; c: Console; mapCopy: BuildingMapCopy; locale: string; mobile?: boolean;
+export function DashboardBuildingMap({
+  data,
+  c: original,
+  mapCopy: originalMap,
+  locale,
+  mobile = false,
+}: {
+  data: MapData;
+  c: Console;
+  mapCopy: BuildingMapCopy;
+  locale: string;
+  mobile?: boolean;
 }) {
   const terms = getMapTerms(locale);
-  const c = useMemo(() => ({
-    ...original,
-    dhMapCleaning: terms.cleaning,
-    dhMapSchClean: terms.pending,
-    dhMapLegClean: terms.inProgress,
-    dhMapLegVacant: terms.vacant,
-    dhMapStatEmpty: terms.vacant,
-    dhMapCleanN: terms.cleanN,
-    dhMapCleanDone: terms.cleanDone,
-    dhCleaningLink: terms.openCleaning,
-  }), [original, terms]);
+  const c = useMemo(
+    () => ({
+      ...original,
+      dhMapCleaning: terms.cleaning,
+      dhMapSchClean: terms.pending,
+      dhMapLegClean: terms.inProgress,
+      dhMapLegVacant: terms.vacant,
+      dhMapStatEmpty: terms.vacant,
+      dhMapCleanN: terms.cleanN,
+      dhMapCleanDone: terms.cleanDone,
+      dhCleaningLink: terms.openCleaning,
+    }),
+    [original, terms],
+  );
   const mapCopy = useMemo(() => ({ ...originalMap, emptyN: terms.emptyN }), [originalMap, terms]);
   const [compact, setCompact] = useState(mobile);
   const base = mobile ? "/mobile" : "/admin";
@@ -53,63 +57,65 @@ export function DashboardBuildingMap({ data, c: original, mapCopy: originalMap, 
     observer.observe(rootRef.current);
     return () => observer.disconnect();
   }, []);
-  const [shown, setShown] = useState(false);
-  const [motion, setMotion] = useState<"full" | "none">("full");
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setMotion("none");
-      setShown(true);
-      return;
-    }
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setShown(true);
+    const io = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
         io.disconnect();
-      },
-      { threshold: 0.45 },
-    );
+      }
+    });
     io.observe(el);
     return () => io.disconnect();
   }, []);
   const [selected, setSelected] = useState<string | null>(null);
 
-  // 지도 자리 · 이름표 보정은 회사 건물 카탈로그(`buildings.lat/lng/map_style`, 0-D ②).
-  const { placeOf, nudges } = useBuildingMapPlaces();
+  const catalog = useBuildingCatalog();
+  const panel = useRef<HTMLElement>(null);
+  const lastButton = useRef<HTMLButtonElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const byProperty = useMemo(() => new Map(data.buildings.map((b) => [b.property, b])), [data.buildings]);
-  const mapBuildings = useMemo<MapBuilding[]>(
+  const shortName = (property: string) =>
+    catalog.lookup(property)?.mapStyle.mapLabel ?? byProperty.get(property)?.label ?? property;
+  const lots = useMemo(
     () =>
-      data.buildings.flatMap((b) => {
-        const loc = placeOf(b.property);
-        return loc
-          ? [{ id: b.property, label: loc.mapLabel ?? b.label, rooms: b.rooms.length, empty: b.empty, lat: loc.lat, lng: loc.lng, floors: loc.floors, size: loc.size, area: loc.area, adjoin: loc.adjoin }]
-          : [];
-      }),
-    [data.buildings, placeOf],
+      data.buildings
+        .map((b) => ({ b, record: catalog.lookup(b.property) }))
+        .sort(
+          (a, b) =>
+            Number(a.record?.kind === "house") - Number(b.record?.kind === "house") ||
+            (b.record?.mapStyle.floors ?? 0) - (a.record?.mapStyle.floors ?? 0),
+        ),
+    [data.buildings, catalog],
   );
-  const shortName = (property: string) => placeOf(property)?.mapLabel ?? byProperty.get(property)?.label ?? "";
+  const firstHouse = lots.findIndex((lot) => lot.record?.kind === "house");
+  useEffect(() => {
+    if (selected) panel.current?.focus();
+  }, [selected]);
 
   // ── 늘어난 것만 한 번 움직인다(처음 그릴 땐 안 움직임). 이전 값과 비교는 렌더 중에(React 권장: 바뀐 props 로 상태 고치기).
   const [prev, setPrev] = useState(data);
-  const [pulses, setPulses] = useState<Record<string, MapPulse>>({});
+  const [pulses, setPulses] = useState(new Map<string, number>());
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   if (prev !== data) {
     const before = new Map(prev.buildings.map((b) => [b.property, b]));
-    const next = { ...pulses };
+    const next = new Map(pulses);
+    const seen = new Set(prev.feed.map((f) => f.id));
+    const changed = new Set(data.feed.filter((f) => !seen.has(f.id)).map((f) => f.property));
     for (const b of data.buildings) {
       const old = before.get(b.property);
-      if (!old) continue;
-      const n = (next[b.property]?.n ?? 0) + 1;
-      if (b.cleanDone > old.cleanDone) next[b.property] = { kind: "clean", n };
-      else if (b.checkIns > old.checkIns) next[b.property] = { kind: "in", n };
-    }
-    const seen = new Set(prev.feed.map((f) => f.id));
-    for (const f of data.feed) {
-      if (f.kind === "booking" && !seen.has(f.id) && next[f.property] === pulses[f.property]) {
-        next[f.property] = { kind: "in", n: (next[f.property]?.n ?? 0) + 1 };
+      if (
+        old &&
+        (changed.has(b.property) ||
+          b.cleanDone !== old.cleanDone ||
+          b.cleanTotal !== old.cleanTotal ||
+          b.empty !== old.empty ||
+          b.checkIns !== old.checkIns ||
+          b.checkOuts !== old.checkOuts)
+      ) {
+        next.set(b.property, (next.get(b.property) ?? 0) + 1);
       }
     }
     setPrev(data);
@@ -117,16 +123,10 @@ export function DashboardBuildingMap({ data, c: original, mapCopy: originalMap, 
     setFresh(new Set(data.feed.filter((f) => !seen.has(f.id)).map((f) => f.id)));
   }
 
-  const badges = useMemo(() => {
-    const out: Record<string, MapBadge | null> = {};
-    for (const b of data.buildings) out[b.property] = badgeFor(b, filter, c, mapCopy);
-    return out;
-  }, [data.buildings, filter, c, mapCopy]);
-
   const totalRooms = data.buildings.reduce((a, b) => a + b.rooms.length, 0);
   const totalEmpty = data.buildings.reduce((a, b) => a + b.empty, 0);
 
-  const sel = selected ? byProperty.get(selected) ?? null : null;
+  const sel = selected ? (byProperty.get(selected) ?? null) : null;
 
   // 지금 시각 — 소식의 「방금」 판단용. 서버 그림과 어긋나지 않게 칠한 뒤 · 데이터가 바뀔 때만 잡는다.
   const [nowAt, setNowAt] = useState(0);
@@ -137,63 +137,131 @@ export function DashboardBuildingMap({ data, c: original, mapCopy: originalMap, 
 
   return (
     <div className="dhm" data-compact={compact} ref={rootRef}>
-      {shown ? (
-        <>
-          <div className="dhm-map">
-            <BuildingMap
-              avoid={compact ? undefined : [HEAD_BOX]}
-              badges={badges}
-              blockScale={compact ? 0.82 : 1.4}
-              buildings={mapBuildings}
-              copy={mapCopy}
-              cta={false}
-              focusZoom={1.5}
-              insetRight={compact ? 0 : PANEL_W + PANEL_GAP * 2}
-              insetTop={compact ? 115 : 152}
-              introMode={motion}
-              nudge={compact ? undefined : nudges}
-              onOpen={() => {}}
-              onSelect={setSelected}
-              pulses={pulses}
-              selectedId={selected}
+      <div className="dhm-hd">
+        <span className="dhm-live">
+          <i aria-hidden="true" />
+          {c.dhRealtime}
+        </span>
+        <h3 className="dhm-sum">
+          <span>
+            {terms.buildings} <b>{data.buildings.length}</b>
+          </span>
+          <span>
+            {terms.rooms} <b>{totalRooms}</b>
+          </span>
+          <span>
+            {terms.vacant} <b>{totalEmpty}</b>
+          </span>
+        </h3>
+        <MapOccupancy rooms={totalRooms} empty={totalEmpty} locale={locale} />
+      </div>
+      <div aria-label={c.dhMapFilterAria} className="dhm-flt" role="group">
+        {(
+          [
+            ["status", terms.today],
+            ["cleaning", terms.cleaning],
+            ["inout", c.dhMapFilterInOut],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            aria-pressed={filter === key}
+            className={filter === key ? "on" : undefined}
+            key={key}
+            onClick={() => setFilter(key)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="dhm-village" data-visible={visible}>
+        {lots.map(({ b, record }, i) => {
+          const house = record?.kind === "house";
+          const style = record?.mapStyle;
+          const badge = badgeFor(b, filter, c, mapCopy);
+          const pulse = pulses.get(b.property);
+          return (
+            <button
+              type="button"
+              key={b.property}
+              className="dhm-lot"
+              style={{ "--delay": Math.min(i, 7) * 45 + "ms" } as CSSProperties}
+              aria-pressed={sel?.property === b.property}
+              onClick={(e) => {
+                lastButton.current = e.currentTarget;
+                setSelected(sel?.property === b.property ? null : b.property);
+              }}
+            >
+              <span className="dhm-model">
+                <VillageModel
+                  house={house}
+                  floors={style?.floors ?? (house ? 2 : 3)}
+                  wide={(style?.size?.[0] ?? 1) > 1.5}
+                  variant={house ? (i - firstHouse) % 3 : i % 3}
+                />
+              </span>
+              <span className="dhm-label">
+                <span>{shortName(b.property)}</span>
+                <span key={pulse ?? 0} className="dhm-badge" data-tone={badge?.tone ?? "quiet"} data-pulse={!!pulse}>
+                  {badge?.text ?? "—"}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {!sel && (
+        <button type="button" className="dhm-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <span>
+            {terms.cleaning}{" "}
+            <b>
+              {data.buildings.reduce((n, b) => n + b.cleanDone, 0)} / {data.buildings.reduce((n, b) => n + b.cleanTotal, 0)}
+            </b>
+          </span>
+          <span>
+            {c.dhMapInOutN
+              .replace("{in}", String(data.buildings.reduce((n, b) => n + b.checkIns, 0)))
+              .replace("{out}", String(data.buildings.reduce((n, b) => n + b.checkOuts, 0)))}
+          </span>
+          <span>
+            {terms.activity} <ChevronRight size={15} aria-hidden="true" />
+          </span>
+        </button>
+      )}
+      {(sel || expanded) && (
+        <aside className="dhm-panel" tabIndex={-1} ref={panel}>
+          {sel ? (
+            <BuildingDetail
+              base={base}
+              locale={locale}
+              b={sel}
+              c={c}
+              key={sel.property}
+              floors={catalog.lookup(sel.property)?.mapStyle.floors}
+              name={shortName(sel.property)}
+              onBack={() => {
+                setSelected(null);
+                if (lastButton.current) lastButton.current.focus();
+                else requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(".dhm-toggle")?.focus());
+              }}
             />
-          </div>
-
-          <div className="dhm-hd">
-            <span className="dhm-live">
-              <i aria-hidden="true" />
-              {c.dhRealtime}
-            </span>
-            <h3 className="dhm-sum">
-              <span>{terms.buildings} <b>{data.buildings.length}</b></span>
-              <span>{terms.rooms} <b>{totalRooms}</b></span>
-              <span>{terms.vacant} <b>{totalEmpty}</b></span>
-            </h3>
-            <div aria-label={c.dhMapFilterAria} className="dhm-flt" role="group">
-              {(
-                [
-                  ["status", terms.today],
-                  ["cleaning", terms.cleaning],
-                  ["inout", c.dhMapFilterInOut],
-                ] as const
-              ).map(([key, label]) => (
-                <button aria-pressed={filter === key} className={filter === key ? "on" : undefined} key={key} onClick={() => setFilter(key)} type="button">
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <aside className="dhm-panel" style={compact ? undefined : { width: PANEL_W, top: PANEL_GAP, right: PANEL_GAP, bottom: PANEL_GAP }}>
-            {sel ? (
-              <BuildingDetail base={base} b={sel} c={c} key={sel.property} loc={placeOf(sel.property)} name={shortName(sel.property)} onBack={() => setSelected(null)} />
-            ) : (
-              <Feed base={base} c={c} feed={data.feed} fresh={fresh} locale={locale} name={shortName} nowAt={nowAt} onPick={(p) => setSelected(p)} />
-            )}
-            <MapOccupancy rooms={sel?.rooms.length ?? totalRooms} empty={sel?.empty ?? totalEmpty} locale={locale} />
-          </aside>
-        </>
-      ) : null}
+          ) : (
+            <Feed
+              base={base}
+              c={c}
+              feed={data.feed}
+              fresh={fresh}
+              locale={locale}
+              name={shortName}
+              nowAt={nowAt}
+              onPick={(p) => {
+                lastButton.current = null;
+                setSelected(p);
+              }}
+            />
+          )}
+        </aside>
+      )}
     </div>
   );
 }
@@ -207,7 +275,9 @@ function badgeFor(b: DashBuilding, filter: Filter, c: Console, m: BuildingMapCop
     : null;
   if (filter === "cleaning") return clean;
   if (filter === "inout") {
-    return b.checkIns || b.checkOuts ? { text: c.dhMapInOutN.replace("{in}", String(b.checkIns)).replace("{out}", String(b.checkOuts)), tone: "in" } : null;
+    return b.checkIns || b.checkOuts
+      ? { text: c.dhMapInOutN.replace("{in}", String(b.checkIns)).replace("{out}", String(b.checkOuts)), tone: "in" }
+      : null;
   }
   if (b.empty > 0) return { text: m.emptyN.replace("{n}", String(b.empty)), tone: "v" };
   if (b.checkIns > 0) return { text: c.dhMapInN.replace("{n}", String(b.checkIns)), tone: "in" };
@@ -274,7 +344,13 @@ function Feed({
             const place = [name(f.property), f.room && f.room !== f.property ? f.room : ""].filter(Boolean).join(" ");
             const sub =
               f.kind === "booking" && f.checkIn && f.checkOut
-                ? [`${md(f.checkIn)} → ${md(f.checkOut)}`, c.dhMapNights.replace("{n}", String(nights(f.checkIn, f.checkOut))), f.source ? sourceName(f.source) : ""].filter(Boolean).join(" · ")
+                ? [
+                    `${md(f.checkIn)} → ${md(f.checkOut)}`,
+                    c.dhMapNights.replace("{n}", String(nights(f.checkIn, f.checkOut))),
+                    f.source ? sourceName(f.source) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
                 : f.who;
             const just = nowAt > 0 && nowAt - Date.parse(f.at) < 120_000;
             return (
@@ -300,7 +376,23 @@ function Feed({
   );
 }
 
-function BuildingDetail({ base, b, c, loc, name, onBack }: { base: string; b: DashBuilding; c: Console; loc: MapPlace | null; name: string; onBack: () => void }) {
+function BuildingDetail({
+  locale,
+  base,
+  b,
+  c,
+  floors,
+  name,
+  onBack,
+}: {
+  locale: string;
+  base: string;
+  b: DashBuilding;
+  c: Console;
+  floors?: number;
+  name: string;
+  onBack: () => void;
+}) {
   const roomName = (label: string) => (label === b.property ? name : label);
   const pct = b.cleanTotal ? (b.cleanDone / b.cleanTotal) * 100 : 0;
   const plan: Array<[string, string, string[]]> = [
@@ -310,87 +402,93 @@ function BuildingDetail({ base, b, c, loc, name, onBack }: { base: string; b: Da
   ];
   const planned = plan.filter(([, , rooms]) => rooms.length > 0);
   return (
-    <div className="dhm-pane dhm-bd">
-      <button className="dhm-back" onClick={onBack} type="button">
-        <ChevronRight aria-hidden="true" />
-        {c.dhMapBack}
-      </button>
-      <div className="dhm-bh">
-        {loc ? <small>{c.dhMapFloors.replace("{n}", String(loc.floors))}</small> : null}
-        <b>{b.label}</b>
-      </div>
-      <div className="dhm-bst">
-        <span>
-          <small>{c.dhMapStatIn}</small>
-          <b>{b.checkIns}</b>
-        </span>
-        <span>
-          <small>{c.dhMapStatOut}</small>
-          <b>{b.checkOuts}</b>
-        </span>
-        <span className={b.empty > 0 ? "v" : undefined}>
-          <small>{c.dhMapStatEmpty}</small>
-          <b>{b.empty}</b>
-        </span>
-      </div>
-      <div className="dhm-sec">
-        <b>{c.dhMapRoomsN.replace("{n}", String(b.rooms.length))}</b>
-        <span className="dhm-lg">
-          <i className="stay" />
-          {c.dhMapLegStay}
-          <i className="in" />
-          {c.dhMapLegIn}
-          <i className="clean" />
-          {c.dhMapLegClean}
-          <i className="vacant" />
-          {c.dhMapLegVacant}
-        </span>
-      </div>
-      <div className="dhm-rms">
-        {b.rooms.map((r, i) => (
-          <span className={`dhm-rm ${r.state}`} key={r.label} style={{ "--i": i } as CSSProperties}>
-            {roomName(r.label)}
+    <div className="dhm-bd">
+      <div className="dhm-overview">
+        <div className="dhm-heading">
+          <button className="dhm-back" onClick={onBack} type="button">
+            <ChevronRight aria-hidden="true" />
+            {c.dhMapBack}
+          </button>
+          <div className="dhm-bh">
+            <b>{b.label}</b>
+            {floors ? <small>{c.dhMapFloors.replace("{n}", String(floors))}</small> : null}
+          </div>
+        </div>
+        <div className="dhm-bst">
+          <span>
+            <small>{c.dhMapStatIn}</small>
+            <b>{b.checkIns}</b>
           </span>
-        ))}
-      </div>
-      {b.cleanTotal ? (
-        <>
-          <div className="dhm-sec">
-            <b>{c.dhMapCleaning}</b>
-            <span className="num">
-              {b.cleanDone} / {b.cleanTotal}
+          <span>
+            <small>{c.dhMapStatOut}</small>
+            <b>{b.checkOuts}</b>
+          </span>
+          <span className={b.empty > 0 ? "v" : undefined}>
+            <small>{c.dhMapStatEmpty}</small>
+            <b>{b.empty}</b>
+          </span>
+          <MapOccupancy rooms={b.rooms.length} empty={b.empty} locale={locale} />
+        </div>
+        <div className="dhm-sec">
+          <b>{c.dhMapRoomsN.replace("{n}", String(b.rooms.length))}</b>
+          <span className="dhm-lg">
+            <i className="stay" />
+            {c.dhMapLegStay}
+            <i className="in" />
+            {c.dhMapLegIn}
+            <i className="clean" />
+            {c.dhMapLegClean}
+            <i className="vacant" />
+            {c.dhMapLegVacant}
+          </span>
+        </div>
+        <div className="dhm-rms">
+          {b.rooms.map((r, i) => (
+            <span className={`dhm-rm ${r.state}`} key={r.label} style={{ "--i": i } as CSSProperties}>
+              {roomName(r.label)}
             </span>
-          </div>
-          <div className="dhm-bar">
-            <i style={{ transform: `scaleX(${pct / 100})` }} />
-          </div>
-        </>
-      ) : null}
-      <div className="dhm-sec">
-        <b>{c.dhMapSchedule}</b>
-      </div>
-      {planned.length ? (
-        <ul className="dhm-tl">
-          {planned.map(([tone, label, rooms]) => (
-            <li key={tone}>
-              <i className={tone} aria-hidden="true" />
-              <span>{label}</span>
-              <em className="num">{rooms.map(roomName).join(" · ")}</em>
-            </li>
           ))}
-        </ul>
-      ) : (
-        <p className="dhm-empty">{c.dhMapSchNone}</p>
-      )}
-      <div className="dhm-act">
-        <Link className="dhm-go" href={`${base}/calendar?property=${encodeURIComponent(b.property)}`}>
-          {c.dhMapOpenCal}
-          <ChevronRight aria-hidden="true" />
-        </Link>
-        <Link className="dhm-ln" href={`${base}/cleaning`}>
-          {c.dhCleaningLink}
-          <ChevronRight aria-hidden="true" />
-        </Link>
+        </div>
+      </div>
+      <div className="dhm-plans">
+        <div className="dhm-sec">
+          <b>{c.dhMapSchedule}</b>
+          {!planned.length && <span className="dhm-empty">{c.dhMapSchNone}</span>}
+        </div>
+        {planned.length > 0 && (
+          <ul className="dhm-tl">
+            {planned.map(([tone, label, rooms]) => (
+              <li key={tone}>
+                <i className={tone} aria-hidden="true" />
+                <span>{label}</span>
+                <em className="num">{rooms.map(roomName).join(" · ")}</em>
+              </li>
+            ))}
+          </ul>
+        )}
+        {b.cleanTotal ? (
+          <>
+            <div className="dhm-sec">
+              <b>{c.dhMapCleaning}</b>
+              <span className="num">
+                {b.cleanDone} / {b.cleanTotal}
+              </span>
+            </div>
+            <div className="dhm-bar">
+              <i style={{ transform: `scaleX(${pct / 100})` }} />
+            </div>
+          </>
+        ) : null}
+        <div className="dhm-act">
+          <Link className="dhm-go" href={`${base}/calendar?property=${encodeURIComponent(b.property)}`}>
+            {c.dhMapOpenCal}
+            <ChevronRight aria-hidden="true" />
+          </Link>
+          <Link className="dhm-ln" href={`${base}/cleaning`}>
+            {c.dhCleaningLink}
+            <ChevronRight aria-hidden="true" />
+          </Link>
+        </div>
       </div>
     </div>
   );

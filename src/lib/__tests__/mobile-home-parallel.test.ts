@@ -21,6 +21,7 @@ vi.mock("@/components/shared/platform-notice-slot", () => ({ HomeNoticeBands: ()
 vi.mock("@/components/shell/mobile-shell", () => ({ MobileShell: () => null }));
 vi.mock("@/components/shared/beds24-live-refresh", () => ({ Beds24LiveRefresh: () => null }));
 vi.mock("@/components/shared/live-refresh", () => ({ LiveRefresh: () => null }));
+vi.mock("@/components/mobile/home-building-map", () => ({ HomeBuildingMap: () => null }));
 vi.mock("@/components/mobile/home-checkinout", () => ({ HomeCheckInOut: () => null }));
 vi.mock("@/components/announcements/announcement-popup", () => ({ AnnouncementPopup: () => null }));
 

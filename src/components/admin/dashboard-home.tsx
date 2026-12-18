@@ -5,7 +5,8 @@ import "./shared/adm-dropdown.css";
 import "./dashboard-home.css";
 import { CleaningLiveCard } from "./cleaning-live-card";
 import { DashboardTodos } from "./dashboard-todos";
-import { DashboardBuildingMap, type MapCardCopy } from "./dashboard-building-map";
+import { pickMapCardCopy } from "./building-map-copy";
+import { DashboardBuildingMap } from "./dashboard-building-map";
 import type { BuildingMapCopy } from "@/components/calendar/building-map/building-map";
 import { groupByBuilding, pairByRoom, type RoomTurnRow } from "@/lib/home-reservation-groups";
 import { normalizeReservationSource } from "@/lib/beds24/source-normalization";
@@ -47,13 +48,6 @@ const pct = (value: number) => `${Math.round(value)}%`;
 function monthLabel(key: string, localeTag: string): string {
   const [y, m] = key.split("-").map(Number);
   return new Intl.DateTimeFormat(localeTag, { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
-}
-
-/** 지도 카드에 넘길 문구만 — 콘솔 사전엔 함수 값(`occupancyRate`)이 있어 통째로 클라이언트에 못 넘긴다. */
-function pickMapCardCopy(c: Console): MapCardCopy {
-  return Object.fromEntries(
-    Object.entries(c).filter(([k, v]) => typeof v === "string" && (k.startsWith("dhMap") || k === "dhRealtime" || k === "dhCleaningLink")),
-  ) as MapCardCopy;
 }
 
 export type DashboardOpsBlock = {

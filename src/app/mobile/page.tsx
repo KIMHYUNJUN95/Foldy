@@ -16,6 +16,7 @@ import {
   type HomeReservationGroup,
 } from "@/components/mobile/home-checkinout";
 import { groupByBuilding } from "@/lib/home-reservation-groups";
+import { HomeBuildingMap } from "@/components/mobile/home-building-map";
 import { HomeElapsedTimer } from "@/components/mobile/home-elapsed-timer";
 import { HomeRefreshButton } from "@/components/mobile/home-refresh-button";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -280,6 +281,9 @@ async function HomeBody({
         </nav>
 
       </div>
+      <Suspense fallback={null}>
+        <HomeBuildingMap session={session} catalog={catalog} buildingLabels={buildingLabels} />
+      </Suspense>
       <div className="hm__blk hm__blk--log">
         {/* 오늘 활동 타임라인 */}
         <div className="hm__sectt-row">

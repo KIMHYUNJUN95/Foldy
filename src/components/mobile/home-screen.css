@@ -622,6 +622,7 @@
       "notice notice"
       "hero stats"
       "qa task"
+      "map map"
       "log log";
     column-gap: 56px;
     align-items: start;
@@ -668,7 +669,8 @@
       "hero log"
       "stats log"
       "qa log"
-      "task log";
+      "task log"
+      "map map";
     grid-template-rows: auto auto auto 1fr;
     column-gap: 56px;
   }
@@ -723,3 +725,9 @@
   white-space: nowrap;
 }
 .hm__ch-meta-v { font-size: 15px; font-weight: 600; }
+
+
+.hm .hm__blk--map { min-width: 0; }
+@media (min-width: 600px) {
+  .hm .hm__blk--map { grid-area: map; }
+}

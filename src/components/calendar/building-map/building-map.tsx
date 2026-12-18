@@ -16,7 +16,7 @@ import "./building-map.css";
  *
  * 누름: 겹친 건물 이름표 → 갈라질 만큼 다가감 · 건물 하나 → 고름(보라 · 이름표에 「달력 보기」) → 한 번 더 → 그 건물 달력.
  * 더 다가가도 안 갈라지는 건물(같은 자리 오쿠보 A·B)은 이름표가 세로 목록으로 펼쳐진다. 빈 곳 → 처음 화면.
- * 처음 그리는 장면(경계선 → 판이 눕고 → 건물이 솟음)은 탭(세션)마다 한 번만, 그 뒤엔 짧게.
+ * 처음 그리는 장면(지도 등장 → 건물이 솟고 → 이름표 표시)은 탭(세션)마다 한 번만, 그 뒤엔 짧게.
  *
  * PC 대시보드 홈 「오늘의 건물」(2026-10-16, 시안 Motion-D-MapDash-PC)도 이 지도를 쓴다 — 바깥에서 주는 것:
  * `badges`(이름표 오른쪽 오늘 상태) · `pulses`(그 건물 자리에서 한 번 움직임 — 청소 완료 초록 물결 · 새 예약 보라 빛기둥) ·
@@ -48,7 +48,7 @@ const RAD = (ROT * Math.PI) / 180;
 const COS = Math.cos(RAD);
 const SIN = Math.sin(RAD);
 const MAX_ZOOM = 9;
-const CHIP_H = 28;
+const CHIP_H = 32;
 
 type Vec = [number, number];
 type BadgeOut = { text: string; vac: boolean; tone?: MapBadge["tone"] };
@@ -180,15 +180,13 @@ export function BuildingMap({
       const v = lay(p[0] - F[0], p[1] - F[1]);
       return [C[0] + v[0] * s, C[1] + v[1] * s];
     };
-    const s0 = Math.min((VW * 0.9) / G.box[0], (H * 0.86) / G.box[1]);
-    const flat = `translate(${VW / 2}px, ${H / 2}px) scale(${s0}) scaleY(1) rotate(0deg) translate(${-G.box[0] / 2}px, ${-G.box[1] / 2}px)`;
     const tilt = `translate(${C[0]}px, ${C[1]}px) scale(${s}) scaleY(${KY}) rotate(${ROT}deg) translate(${-F[0]}px, ${-F[1]}px)`;
     // 화면에서 「똑바로 아래」 d px 이 되는 판 좌표 벡터(두께 · 바닥 그림자)
     const down = (d: number): Vec => {
       const w = d / (s * KY);
       return [w * SIN, w * COS];
     };
-    return { F, C, s, world, flat, tilt, down };
+    return { F, C, s, world, tilt, down };
   }, [W, H, buildings, insetRight, insetTop]);
 
   // ── 건물 블록 모양(화면 px · 확대와 무관)
@@ -207,8 +205,8 @@ export function BuildingMap({
         const p2 = base[(j + 1) % 4];
         if ((p1[1] + p2[1]) / 2 <= 0) continue;
         const floors: string[] = [];
-        for (let f = 1; f < floorsN; f++) {
-          const yy = (f * Hh) / floorsN;
+        for (let f = 0; f < floorsN; f++) {
+          const yy = ((f + 0.5) * Hh) / floorsN;
           floors.push(`M${p1[0].toFixed(1)} ${(p1[1] - yy).toFixed(1)}L${p2[0].toFixed(1)} ${(p2[1] - yy).toFixed(1)}`);
         }
         faces.push({
@@ -336,9 +334,10 @@ export function BuildingMap({
     return { text: copy.roomsN.replace("{n}", String(ids.reduce((a, id) => a + (byId.get(id)?.rooms ?? 0), 0))), vac: false };
   };
   const chipWidth = (label: string, badge: string, cta: boolean) =>
-    Math.ceil(textWidth(label, 12) + textWidth(badge, 11) + 36 + (cta ? textWidth(copy.open, 11.5) + 34 : 0));
+    Math.ceil(textWidth(label, 12) + textWidth(badge, 11) + 39 + (cta ? textWidth(copy.open, 11.5) + 34 : 0));
 
   // ── 이름표: 블록마다 하나, 겹치면 콜아웃처럼 옆 · 위 · 아래로 뺀다
+  const headerHeight = insetRight ? 0 : insetTop;
   const clusters = useMemo(() => {
     if (!layout) return [] as Array<{ key: string; ids: string[]; x: number; y: number; lift: number; dx: number; by: number; w: number; label: string; badge: BadgeOut | null }>;
     type Cl = { ids: string[]; bx: number; by: number; top: number; compact?: boolean };
@@ -363,6 +362,9 @@ export function BuildingMap({
       return o(a[0], a[1], a[2], a[3], b[0], b[1]) * o(a[0], a[1], a[2], a[3], b[2], b[3]) < 0 && o(b[0], b[1], b[2], b[3], a[0], a[1]) * o(b[0], b[1], b[2], b[3], a[2], a[3]) < 0;
     };
     const hit = (a: Placed["r"], b: Placed["r"]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const crossesLabel = (segment: Placed["seg"], [l, t, r, b]: Placed["r"]) =>
+      cross(segment, [l, t, r, t]) || cross(segment, [r, t, r, b]) ||
+      cross(segment, [r, b, l, b]) || cross(segment, [l, b, l, t]);
     const placed: Placed[] = [];
     const sorted = [...list].sort((a, b) => {
       const sa = a.ids.length === 1 && a.ids[0] === selectedId ? 1 : 0;
@@ -370,7 +372,7 @@ export function BuildingMap({
       return sb - sa || a.top - b.top;
     });
     // 다른 건물 블록을 가리지 않게 블록 자리도 장애물로 · 오른쪽 위 「전체 보기」 · 나침반 자리도 비워 둔다
-    const toolsBox = { owner: null as Cl | null, r: [W - insetRight - (cam.s > 1.01 ? 170 : 64), 0, W - insetRight, 96] as Placed["r"] };
+    const toolsBox = { owner: null as Cl | null, r: [W - insetRight - (cam.s > 1.01 ? 170 : 64), headerHeight, W - insetRight, headerHeight + 52] as Placed["r"] };
     const extra = (avoid ?? []).map((r) => ({ owner: null as Cl | null, r: r as Placed["r"] }));
     const blocks = [toolsBox, ...extra, ...list.flatMap((c) =>
       c.ids.map((id) => {
@@ -381,7 +383,7 @@ export function BuildingMap({
     for (const cl of sorted) {
       // 겹치지 않는 자리 가운데 지시선이 가장 짧은 곳(위쪽을 조금 더 좋아함). 없으면 배지를 뺀 짧은 이름표로 다시,
       // 그래도 없으면 제자리에 둔다. 건물은 묶지 않는다 — 블록마다 이름표 하나.
-      const pick = (w: number) => {
+      const pick = (w: number, searchEdges = false) => {
         const side = w / 2 + 16;
         const far = side + w / 2 + 12;
         const down = cl.top - 12 - (cl.by + 18 + CHIP_H);
@@ -390,6 +392,13 @@ export function BuildingMap({
           [0, down], [-side, down], [side, down], [-side, 90], [side, 90], [-far, 56], [far, 56], [0, down - 34], [-side, down - 34], [side, down - 34], [0, 102],
           [-far, down], [far, down], [-far, 90], [far, 90], [-far, down - 34], [far, down - 34], [0, down - 68], [-side, 124], [side, 124], [0, 136],
         ];
+        // 좁은 화면에서는 상태를 숨기기 전에 양쪽 가장자리의 빈 칸도 확인한다.
+        if (searchEdges) {
+          for (let y = CHIP_H + 10; y < H - 8; y += 10) {
+            const lift = cl.top - 12 - y;
+            tries.push([-W, lift], [W, lift], [0, lift]);
+          }
+        }
         let best: Placed | null = null;
         let bestCost = Infinity;
         for (const [dx, lift] of tries) {
@@ -397,12 +406,14 @@ export function BuildingMap({
           // 가장자리에선 자리를 버리지 않고 이름표만 안쪽으로 민다(지시선은 건물을 그대로 가리킨다).
           const cx = Math.min(Math.max(cl.bx + dx, w / 2 + 8), W - insetRight - w / 2 - 8);
           const r: Placed["r"] = [cx - w / 2 - 4, y1 - CHIP_H - 3, cx + w / 2 + 4, y1 + 3];
-          if (r[1] < 6) continue;
+          if (r[1] < headerHeight + 6 || r[3] > H - 4) continue;
           if (placed.some((p) => hit(p.r, r))) continue;
           if (blocks.some((b) => b.owner !== cl && hit(b.r, r))) continue;
           const below = lift < 0 && y1 - CHIP_H > cl.by;
           const seg: Placed["seg"] = [cl.bx, below ? cl.by : cl.top, Math.min(Math.max(cl.bx, cx - w / 2 + 14), cx + w / 2 - 14), below ? y1 - CHIP_H : y1];
-          const crossings = placed.filter((p) => cross(p.seg, seg)).length;
+          const crossings = placed.filter((p) =>
+            cross(p.seg, seg) || crossesLabel(seg, p.r) || crossesLabel(p.seg, r),
+          ).length;
           const cost = Math.hypot(cx - cl.bx, lift < 0 ? -lift * 1.25 : lift) + crossings * 160;
           if (cost < bestCost) {
             bestCost = cost;
@@ -412,14 +423,15 @@ export function BuildingMap({
         return { best };
       };
       let { best } = pick(widthOf(cl));
+      if (!best && list.length <= 24) ({ best } = pick(widthOf(cl), true));
       if (!best) {
         cl.compact = true;
-        ({ best } = pick(widthOf(cl)));
+        ({ best } = pick(widthOf(cl), list.length <= 24));
       }
       if (!best) {
         const w = widthOf(cl);
-        const y1 = cl.top - 12;
-        best = { cl, lift: 0, dx: 0, r: [cl.bx - w / 2 - 4, y1 - CHIP_H - 3, cl.bx + w / 2 + 4, y1 + 3], seg: [cl.bx, cl.top, cl.bx, y1] };
+        const y1 = Math.max(headerHeight + CHIP_H + 9, Math.min(H - 7, cl.top - 12));
+        best = { cl, lift: cl.top - 12 - y1, dx: 0, r: [cl.bx - w / 2 - 4, y1 - CHIP_H - 3, cl.bx + w / 2 + 4, y1 + 3], seg: [cl.bx, cl.top, cl.bx, y1] };
       }
       placed.push(best);
     }
@@ -436,7 +448,7 @@ export function BuildingMap({
       badge: c.compact ? null : badgeOf(c.ids),
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, cam, selectedId, worldOf, heightOf, byId, buildings, copy, badges, insetRight, avoid, ctaOn]);
+  }, [layout, cam, selectedId, worldOf, heightOf, byId, buildings, copy, badges, insetRight, headerHeight, avoid, ctaOn]);
 
   function reset() {
     setExpanded(null);
@@ -493,8 +505,10 @@ export function BuildingMap({
   const zoomed = cam.s > 1.01 || cam.tx !== 0 || cam.ty !== 0;
   const focusIds = expanded ?? (selectedId ? [selectedId] : null);
   const order = [...buildings].filter((b) => worldOf.has(b.id)).sort((a, b) => posOf(a.id)[1] - posOf(b.id)[1]);
-  const riseDelay = (i: number) => (intro === "full" ? 2500 + i * 95 : intro === "short" ? 420 + i * 55 : 60 + i * 45);
-  const chipBase = intro === "full" ? 2900 : intro === "short" ? 730 : 260;
+  // 건물 수와 상관없이 2초 안에 등장한다.
+  const stagger = (i: number) => Math.min(i, 7) * (intro === "full" ? 90 : 35);
+  const riseDelay = (i: number) => (intro === "full" ? 220 : 60) + stagger(i);
+  const chipBase = intro === "full" ? 800 : 390;
   const ready = layout && intro !== null;
 
   const rootStyle = { "--bm-cam": `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.s})` } as CSSProperties;
@@ -518,55 +532,33 @@ export function BuildingMap({
                 </clipPath>
                 <linearGradient id={`${uid}s`} x1="0" x2="1" y1="0" y2="1">
                   <stop offset="0" stopColor="#FFFFFF" />
-                  <stop offset=".55" stopColor="#F8F5FF" />
-                  <stop offset="1" stopColor="#EEE7FE" />
-                </linearGradient>
-                <linearGradient id={`${uid}h`} x1="0" x2="1">
-                  <stop offset="0" stopColor="#fff" stopOpacity="0" />
-                  <stop offset=".5" stopColor="#fff" stopOpacity=".85" />
-                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                  <stop offset=".55" stopColor="#F9FAFF" />
+                  <stop offset="1" stopColor="#EFF2FB" />
                 </linearGradient>
                 <radialGradient cx="50%" cy="40%" id={`${uid}p`} r="70%">
                   <stop offset="0" stopColor="#E6F3EA" />
                   <stop offset="1" stopColor="#D6EBDD" />
                 </radialGradient>
-                <mask id={`${uid}m`}>
-                  <circle className="bm-reveal" cx={layout.F[0]} cy={layout.F[1]} fill="#fff" r="420" style={{ transformOrigin: `${layout.F[0]}px ${layout.F[1]}px` }} />
-                </mask>
               </defs>
-              <g className="bm-g" style={{ "--bm-flat": layout.flat, "--bm-tilt": layout.tilt } as CSSProperties}>
-                <path
-                  className="bm-gshadow"
-                  d={G.ward}
-                  transform={`translate(${layout.down(26)[0].toFixed(2)} ${layout.down(26)[1].toFixed(2)})`}
-                />
-                <g className="bm-wall">
-                  {Array.from({ length: 22 }, (_, k) => 22 - k).map((i) => {
-                    const v = layout.down((11 * i) / 22);
-                    const t = i / 22;
-                    const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
-                    return <path d={G.ward} fill={`rgb(${mix(0xe4, 0xb9)},${mix(0xda, 0xa4)},${mix(0xfc, 0xf2)})`} key={i} transform={`translate(${v[0].toFixed(2)} ${v[1].toFixed(2)})`} />;
-                  })}
-                </g>
+              <g className="bm-g" style={{ "--bm-tilt": layout.tilt } as CSSProperties}>
+                <path d={G.ward} fill="#c8cfe3" transform={`translate(${layout.down(8).join(" ")})`} />
                 <g className="bm-surf">
                   <path d={G.ward} fill={`url(#${uid}s)`} />
-                  <g clipPath={`url(#${uid}c)`} fill="none" mask={`url(#${uid}m)`} strokeLinecap="round" strokeLinejoin="round">
+                  <g clipPath={`url(#${uid}c)`} fill="none" strokeLinecap="round" strokeLinejoin="round">
                     <path d={G.park} fill={`url(#${uid}p)`} stroke="#CFE6D6" strokeWidth=".6" />
-                    <path d={G.primary} stroke="#ECE5FC" strokeWidth=".8" />
-                    <path d={G.trunk} stroke="#E3D9FB" strokeWidth="1.5" />
-                    <path d={G.river} stroke="#CFE2F7" strokeWidth="2.6" />
+                    <path d={G.primary} stroke="#dfe4f1" strokeWidth=".8" />
+                    <path d={G.trunk} stroke="#d3daec" strokeWidth="1.5" />
+                    <path d={G.river} stroke="#acd1ef" strokeWidth="2.6" />
                     <path d={G.river} stroke="#E6F0FB" strokeWidth="1" />
                     <g className="bm-rails">
-                      <path d={G.seibu} stroke="#C9C3D8" strokeWidth="1.5" />
-                      <path d={G.chuo} stroke="#B7AFCA" strokeWidth="1.8" />
-                      <path d={G.yama} stroke="#B7AFCA" strokeWidth="1.8" />
+                      <path d={G.seibu} stroke="#c3cadf" strokeWidth="1.5" />
+                      <path d={G.chuo} stroke="#c3cadf" strokeWidth="1.8" />
+                      <path d={G.yama} stroke="#c3cadf" strokeWidth="1.8" />
                       <path d={`${G.chuo} ${G.yama} ${G.seibu}`} stroke="#fff" strokeDasharray="2.2 2.6" strokeWidth=".7" />
                     </g>
-                    <rect className="bm-sheen" fill={`url(#${uid}h)`} height="480" width="72" x="-40" y="-70" />
                   </g>
                 </g>
                 <path className="bm-outline" d={G.ward} fill="none" pathLength={1} strokeDasharray="1 1" strokeLinejoin="round" />
-                <path className="bm-ohead" d={G.ward} fill="none" pathLength={1} strokeDasharray=".03 1" strokeLinecap="round" />
               </g>
             </svg>
           </div>
@@ -605,8 +597,6 @@ export function BuildingMap({
               <div className={`bm-b${on ? " is-on" : ""}${focus ? " is-focus" : ""}${b.empty > 0 ? " is-vac" : ""}`} key={b.id} style={style}>
                 <svg aria-hidden="true" className="bm-b__svg" height="1" width="1">
                   <ellipse className="bm-b__shadow" cx="7" cy="3" rx={shape.h * 2.4 + 5} ry={shape.h * 1.1 + 2.5} />
-                  <ellipse className="bm-b__ripple" rx={shape.h * 2.2} ry={shape.h * 1.1} />
-                  <ellipse className="bm-b__ring" rx="13" ry="6.5" />
                   {pulse?.kind === "clean" ? (
                     <g className="bm-b__pulse is-clean" key={`c${pulse.n}`}>
                       <ellipse rx={shape.h * 2.2} ry={shape.h * 1.1} />
@@ -640,8 +630,6 @@ export function BuildingMap({
                     </g>
                   ) : null}
                   <g className="bm-b__beam" style={{ transform: `translateY(${-shape.H}px)` }}>
-                    <rect fill={`url(#${uid}b)`} height="64" width="8" x="-4" y="-64" />
-                    <rect fill={`url(#${uid}b)`} height="56" width="1.2" x="-.6" y="-56" />
                     <circle className="bm-b__dot" r="3.2" />
                   </g>
                 </svg>
@@ -676,7 +664,7 @@ export function BuildingMap({
                 aria-hidden="true"
                 className={`bm-lead${focusIds && !c.ids.some((id) => focusIds.includes(id)) ? " is-dim" : ""}`}
                 key={`lead-${c.key}`}
-                style={{ transform: `translate3d(${sx}px, ${sy}px, 0) rotate(${ang}rad)`, width: len, "--d": `${chipBase + i * 40}ms` } as CSSProperties}
+                style={{ transform: `translate3d(${sx}px, ${sy}px, 0) rotate(${ang}rad)`, width: len, "--d": `${chipBase + stagger(i)}ms` } as CSSProperties}
               />
             );
           })}
@@ -690,7 +678,7 @@ export function BuildingMap({
             const style = {
               transform: `translate3d(${left}px, ${c.y - 12 - c.lift - CHIP_H}px, 0)`,
               width: c.w,
-              "--d": `${chipBase + i * 40}ms`,
+              "--d": `${chipBase + stagger(i)}ms`,
             } as CSSProperties;
             if (isOpen) {
               return (
@@ -738,7 +726,7 @@ export function BuildingMap({
             );
           })}
 
-          <div className="bm-tools" style={insetRight ? { right: 12 + insetRight } : undefined}>
+          <div className="bm-tools" style={{ right: 12 + insetRight, top: 12 + headerHeight }}>
             {zoomed ? (
               <button className="bm-reset" onClick={reset} type="button">
                 {copy.reset}

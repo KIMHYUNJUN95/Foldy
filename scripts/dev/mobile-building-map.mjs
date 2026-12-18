@@ -44,7 +44,7 @@ const { output } = await build({
   }],
   build:{write:false,rollupOptions:{input:"map-entry",output:{format:"iife",codeSplitting:false}}},
 });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL });
 try {
   const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
   page.on("pageerror", e=>console.error(e.message));
@@ -59,6 +59,7 @@ try {
   await page.waitForSelector(".bm-chip");
   await page.waitForFunction(()=>document.getAnimations().every(a=>a.effect.getTiming().iterations===Infinity));
   assert.equal(await page.locator(".bm-b").count(),8);
+  assert.equal(await page.locator(".bm").evaluate(el=>el.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations===Infinity).length),0);
   const building = page.locator(".bm-b").filter({has:page.locator('[aria-label^="건물0"]')});
   assert.equal(await building.evaluate(el=>el.getAnimations({subtree:true})
     .filter(a=>a.effect.getTiming().iterations===Infinity && a.playState==="running").length),0);

@@ -1,5 +1,7 @@
 ﻿# Project Workflow
 
+- 2026-12-18 · [건축 모형 지도](../product/building-map-motion.md) PC 대시보드와 관리자 권한이 있는 모바일 홈에 적용. 캘린더 건물 선택 지도도 같은 모형 사용. 로컬 구현, 배포 전.
+
 ## 2026-12-18 · 관리자 사이드바 확인
 
 [2A 메뉴](../product/sidebar-2a.md)의 마우스 진입·재진입·이탈, Esc, 핀 고정과 본문 위치는 `scripts/dev/admin-sidebar-check.mjs`의 `checkAdminSidebar(page)`로 확인한다. 터치와 동작 줄이기는 별도 확인한다.

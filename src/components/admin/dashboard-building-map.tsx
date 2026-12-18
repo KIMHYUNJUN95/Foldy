@@ -1,5 +1,6 @@
 "use client";
 
+import { getMapTerms } from "@/lib/dashboard-map-terms";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -25,20 +26,33 @@ const PANEL_GAP = 18;
 /** 왼쪽 위 제목 · 필터 자리 — 이름표가 피한다. */
 const HEAD_BOX: [number, number, number, number] = [0, 0, 470, 150];
 
-/**
- * 대시보드 홈 「오늘의 건물」(2026-10-16, 시안 Motion-D-MapDash-PC).
- *
- * 예약 캘린더와 같은 모형 지도(`BuildingMap`)에 건물마다 오늘 상태를 이름표로 단다(필터: 오늘 상태 · 청소 · 체크인 · 아웃).
- * 오른쪽 유리 패널은 평소 「지금 일어나는 일」(오늘 청소 시작 · 완료 · 새 예약), 건물을 누르면 그 건물 상세(체크인 · 체크아웃 ·
- * 빈 방 · 객실 칸 · 청소 진행 · 오늘 일정 · 달력 보기)로 바뀐다. 화면이 새 데이터를 받으면(예약 웹훅 신호 · 다시 열기) 늘어난
- * 것만 그 건물 자리에서 한 번 움직인다 — 청소가 끝나면 초록 물결, 체크인 · 새 예약이 늘면 보라 빛기둥. 처음 그릴 땐 안 움직인다.
- * 문서: docs/product/05-admin-web-ia.md → 「오늘의 건물」.
- */
-export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapData; c: Console; mapCopy: BuildingMapCopy; locale: string }) {
+/** 모바일 홈과 관리자 대시보드가 같은 좌표·운영 데이터를 사용한다. */
+export function DashboardBuildingMap({ data, c: original, mapCopy: originalMap, locale, mobile = false }: {
+  data: MapData; c: Console; mapCopy: BuildingMapCopy; locale: string; mobile?: boolean;
+}) {
+  const terms = getMapTerms(locale);
+  const c = useMemo(() => ({
+    ...original,
+    dhMapCleaning: terms.cleaning,
+    dhMapSchClean: terms.pending,
+    dhMapLegClean: terms.inProgress,
+    dhMapLegVacant: terms.vacant,
+    dhMapStatEmpty: terms.vacant,
+    dhMapCleanN: terms.cleanN,
+    dhMapCleanDone: terms.cleanDone,
+    dhCleaningLink: terms.openCleaning,
+  }), [original, terms]);
+  const mapCopy = useMemo(() => ({ ...originalMap, emptyN: terms.emptyN }), [originalMap, terms]);
+  const [compact, setCompact] = useState(mobile);
+  const base = mobile ? "/mobile" : "/admin";
   const [filter, setFilter] = useState<Filter>("status");
-  // 홈 아래쪽 카드라 열자마자 그리면 처음 장면이 안 보는 사이에 끝난다(2026-10-16 사용자 「모션이 너무 빠름」) —
-  // 카드가 화면에 들어올 때 지도 · 제목 · 패널을 마운트하고, 그때마다 긴 장면(경계선 → 판이 눕고 → 건물이 솟음)을 보여 준다.
   const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!rootRef.current) return;
+    const observer = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 940));
+    observer.observe(rootRef.current);
+    return () => observer.disconnect();
+  }, []);
   const [shown, setShown] = useState(false);
   const [motion, setMotion] = useState<"full" | "none">("full");
   useEffect(() => {
@@ -61,13 +75,7 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  const [selected, setSelectedRaw] = useState<string | null>(null);
-  // 처음 소식 줄은 지도 장면 뒤에 차례로, 건물 상세 ↔ 소식을 오갈 땐 바로.
-  const [swapped, setSwapped] = useState(false);
-  const setSelected = (id: string | null) => {
-    setSwapped(true);
-    setSelectedRaw(id);
-  };
+  const [selected, setSelected] = useState<string | null>(null);
 
   // 지도 자리 · 이름표 보정은 회사 건물 카탈로그(`buildings.lat/lng/map_style`, 0-D ②).
   const { placeOf, nudges } = useBuildingMapPlaces();
@@ -82,7 +90,7 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
       }),
     [data.buildings, placeOf],
   );
-  const shortName = (property: string) => placeOf(property)?.mapLabel ?? byProperty.get(property)?.label ?? property;
+  const shortName = (property: string) => placeOf(property)?.mapLabel ?? byProperty.get(property)?.label ?? "";
 
   // ── 늘어난 것만 한 번 움직인다(처음 그릴 땐 안 움직임). 이전 값과 비교는 렌더 중에(React 권장: 바뀐 props 로 상태 고치기).
   const [prev, setPrev] = useState(data);
@@ -100,7 +108,7 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
     }
     const seen = new Set(prev.feed.map((f) => f.id));
     for (const f of data.feed) {
-      if (f.kind === "booking" && !seen.has(f.id) && next[f.property]?.kind !== "clean") {
+      if (f.kind === "booking" && !seen.has(f.id) && next[f.property] === pulses[f.property]) {
         next[f.property] = { kind: "in", n: (next[f.property]?.n ?? 0) + 1 };
       }
     }
@@ -117,7 +125,7 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
 
   const totalRooms = data.buildings.reduce((a, b) => a + b.rooms.length, 0);
   const totalEmpty = data.buildings.reduce((a, b) => a + b.empty, 0);
-  const [sumA, sumB] = c.dhMapSummary.replace("{n}", String(data.buildings.length)).replace("{rooms}", String(totalRooms)).split("{empty}");
+
   const sel = selected ? byProperty.get(selected) ?? null : null;
 
   // 지금 시각 — 소식의 「방금」 판단용. 서버 그림과 어긋나지 않게 칠한 뒤 · 데이터가 바뀔 때만 잡는다.
@@ -128,22 +136,22 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
   }, [data]);
 
   return (
-    <div className="dhm" ref={rootRef}>
+    <div className="dhm" data-compact={compact} ref={rootRef}>
       {shown ? (
         <>
           <div className="dhm-map">
             <BuildingMap
-              avoid={[HEAD_BOX]}
+              avoid={compact ? undefined : [HEAD_BOX]}
               badges={badges}
-              blockScale={1.4}
+              blockScale={compact ? 0.82 : 1.4}
               buildings={mapBuildings}
               copy={mapCopy}
               cta={false}
               focusZoom={1.5}
-              insetRight={PANEL_W + PANEL_GAP * 2}
-              insetTop={110}
+              insetRight={compact ? 0 : PANEL_W + PANEL_GAP * 2}
+              insetTop={compact ? 115 : 152}
               introMode={motion}
-              nudge={nudges}
+              nudge={compact ? undefined : nudges}
               onOpen={() => {}}
               onSelect={setSelected}
               pulses={pulses}
@@ -157,31 +165,32 @@ export function DashboardBuildingMap({ data, c, mapCopy, locale }: { data: MapDa
               {c.dhRealtime}
             </span>
             <h3 className="dhm-sum">
-              {sumA}
-              <em>{totalEmpty}</em>
-              {sumB}
+              <span>{terms.buildings} <b>{data.buildings.length}</b></span>
+              <span>{terms.rooms} <b>{totalRooms}</b></span>
+              <span>{terms.vacant} <b>{totalEmpty}</b></span>
             </h3>
-            <div aria-label={c.dhMapFilterAria} className="dhm-flt" role="radiogroup">
+            <div aria-label={c.dhMapFilterAria} className="dhm-flt" role="group">
               {(
                 [
-                  ["status", c.dhMapFilterStatus],
-                  ["cleaning", c.dhMapFilterCleaning],
+                  ["status", terms.today],
+                  ["cleaning", terms.cleaning],
                   ["inout", c.dhMapFilterInOut],
                 ] as const
               ).map(([key, label]) => (
-                <button aria-checked={filter === key} className={filter === key ? "on" : undefined} key={key} onClick={() => setFilter(key)} role="radio" type="button">
+                <button aria-pressed={filter === key} className={filter === key ? "on" : undefined} key={key} onClick={() => setFilter(key)} type="button">
                   {label}
                 </button>
               ))}
             </div>
           </div>
 
-          <aside className={`dhm-panel${swapped ? " is-swapped" : ""}`} style={{ width: PANEL_W, top: PANEL_GAP, right: PANEL_GAP, bottom: PANEL_GAP }}>
+          <aside className="dhm-panel" style={compact ? undefined : { width: PANEL_W, top: PANEL_GAP, right: PANEL_GAP, bottom: PANEL_GAP }}>
             {sel ? (
-              <BuildingDetail b={sel} c={c} key={sel.property} loc={placeOf(sel.property)} name={shortName(sel.property)} onBack={() => setSelected(null)} />
+              <BuildingDetail base={base} b={sel} c={c} key={sel.property} loc={placeOf(sel.property)} name={shortName(sel.property)} onBack={() => setSelected(null)} />
             ) : (
-              <Feed c={c} feed={data.feed} fresh={fresh} locale={locale} name={shortName} nowAt={nowAt} onPick={(p) => setSelected(p)} />
+              <Feed base={base} c={c} feed={data.feed} fresh={fresh} locale={locale} name={shortName} nowAt={nowAt} onPick={(p) => setSelected(p)} />
             )}
+            <MapOccupancy rooms={sel?.rooms.length ?? totalRooms} empty={sel?.empty ?? totalEmpty} locale={locale} />
           </aside>
         </>
       ) : null}
@@ -207,7 +216,15 @@ function badgeFor(b: DashBuilding, filter: Filter, c: Console, m: BuildingMapCop
   return { text: m.full };
 }
 
-const DOT: Record<DashFeedItem["kind"], string> = { cleanDone: "#2bb673", cleanStart: "#e8a13a", booking: "#7a52e6" };
+export function MapOccupancy({ rooms, empty, locale }: { rooms: number; empty: number; locale: string }) {
+  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
+  return (
+    <div className="dhm-occupancy">
+      {getMapTerms(locale).occupancy}
+      <b>{rooms ? percent.format((rooms - empty) / rooms) : "—"}</b>
+    </div>
+  );
+}
 
 function sourceName(source: string) {
   const s = source.toLowerCase();
@@ -218,6 +235,7 @@ function sourceName(source: string) {
 }
 
 function Feed({
+  base,
   feed,
   c,
   locale,
@@ -226,6 +244,7 @@ function Feed({
   nowAt,
   onPick,
 }: {
+  base: string;
   feed: DashFeedItem[];
   c: Console;
   locale: string;
@@ -234,13 +253,14 @@ function Feed({
   nowAt: number;
   onPick: (property: string) => void;
 }) {
+  const terms = getMapTerms(locale);
   const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Tokyo" });
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
   const nights = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000));
   return (
     <div className="dhm-pane">
       <div className="dhm-ph">
-        <b>{c.dhMapFeedTitle}</b>
+        <b>{terms.activity}</b>
         <span className="dhm-live">
           <i aria-hidden="true" />
           {c.dhRealtime}
@@ -250,20 +270,19 @@ function Feed({
         <p className="dhm-empty">{c.dhMapFeedEmpty}</p>
       ) : (
         <ul className="dhm-feed">
-          {feed.map((f, i) => {
+          {feed.map((f) => {
             const place = [name(f.property), f.room && f.room !== f.property ? f.room : ""].filter(Boolean).join(" ");
-            const title = (f.kind === "cleanDone" ? c.dhMapEvCleanDone : f.kind === "cleanStart" ? c.dhMapEvCleanStart : c.dhMapEvBooking).replace("{place}", place);
             const sub =
               f.kind === "booking" && f.checkIn && f.checkOut
                 ? [`${md(f.checkIn)} → ${md(f.checkOut)}`, c.dhMapNights.replace("{n}", String(nights(f.checkIn, f.checkOut))), f.source ? sourceName(f.source) : ""].filter(Boolean).join(" · ")
                 : f.who;
             const just = nowAt > 0 && nowAt - Date.parse(f.at) < 120_000;
             return (
-              <li key={f.id} style={{ "--i": i } as CSSProperties}>
+              <li key={f.id}>
                 <button className={`dhm-fd${fresh.has(f.id) ? " is-new" : ""}`} onClick={() => onPick(f.property)} type="button">
-                  <i aria-hidden="true" style={{ background: DOT[f.kind] }} />
                   <span>
-                    <b>{title}</b>
+                    <strong data-kind={f.kind}>{terms[f.kind]}</strong>
+                    <b>{place}</b>
                     {sub ? <small>{sub}</small> : null}
                   </span>
                   <time dateTime={f.at}>{just ? c.dhMapEvNow : time.format(new Date(f.at))}</time>
@@ -273,7 +292,7 @@ function Feed({
           })}
         </ul>
       )}
-      <Link className="dhm-foot" href="/admin/cleaning">
+      <Link className="dhm-foot" href={`${base}/cleaning`}>
         {c.dhCleaningLink}
         <ChevronRight aria-hidden="true" />
       </Link>
@@ -281,7 +300,7 @@ function Feed({
   );
 }
 
-function BuildingDetail({ b, c, loc, name, onBack }: { b: DashBuilding; c: Console; loc: MapPlace | null; name: string; onBack: () => void }) {
+function BuildingDetail({ base, b, c, loc, name, onBack }: { base: string; b: DashBuilding; c: Console; loc: MapPlace | null; name: string; onBack: () => void }) {
   const roomName = (label: string) => (label === b.property ? name : label);
   const pct = b.cleanTotal ? (b.cleanDone / b.cleanTotal) * 100 : 0;
   const plan: Array<[string, string, string[]]> = [
@@ -364,11 +383,11 @@ function BuildingDetail({ b, c, loc, name, onBack }: { b: DashBuilding; c: Conso
         <p className="dhm-empty">{c.dhMapSchNone}</p>
       )}
       <div className="dhm-act">
-        <Link className="dhm-go" href={`/admin/calendar?property=${encodeURIComponent(b.property)}`}>
+        <Link className="dhm-go" href={`${base}/calendar?property=${encodeURIComponent(b.property)}`}>
           {c.dhMapOpenCal}
           <ChevronRight aria-hidden="true" />
         </Link>
-        <Link className="dhm-ln" href="/admin/cleaning">
+        <Link className="dhm-ln" href={`${base}/cleaning`}>
           {c.dhCleaningLink}
           <ChevronRight aria-hidden="true" />
         </Link>

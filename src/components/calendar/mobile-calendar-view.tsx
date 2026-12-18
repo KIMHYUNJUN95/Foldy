@@ -801,41 +801,10 @@ export function MobileCalendarView({
     return { property, rooms: propertyRooms.length, empty: splitVacantRooms(propertyRooms, occupied, blocked).vacant.length };
   });
 
-  const buildingList = (onPick?: () => void) => (
-    <div className="mcw-blist">
-      {buildingRows.map((row) => {
-        const on = row.property === selectedProperty;
-        return (
-          <Link
-            aria-current={on ? "true" : undefined}
-            className={`mcw-brow${on ? " on" : ""}`}
-            href={getPropertyCalendarHref(row.property)}
-            key={row.property}
-            onClick={() => onPick?.()}
-          >
-            <span className="mcw-brow__t">
-              <b>{propertyName(row.property)}</b>
-              <span className="num">
-                {w.roomsToday.replace("{n}", String(row.rooms)).replace("{e}", row.empty ? String(row.empty) : w.noneEmpty)}
-              </span>
-            </span>
-            {on ? <Check aria-hidden="true" className="mcw-brow__ck" /> : <ChevronRight aria-hidden="true" className="mcw-brow__go" />}
-          </Link>
-        );
-      })}
-    </div>
-  );
-
-  // 건물을 아직 안 고른 첫 화면 — 지난번에 본 건물이 있으면 그리로 바로 간다(시안 CalPick-Phone: 카드 첫 화면 대신 건물 고르기).
-  // 지도 | 목록(2026-10-15, 시안 Motion-D-Map-Phone) — `building-picker.tsx`.
-  if (!selectedProperty) {
-    return (
-      <BuildingPicker
-        rows={buildingRows.map((row) => ({ ...row, label: propertyName(row.property), href: getPropertyCalendarHref(row.property) }))}
-        w={w}
-      />
-    );
-  }
+  const pickerRows = buildingRows.map((row) => ({
+    ...row, label: propertyName(row.property), href: getPropertyCalendarHref(row.property),
+  }));
+  if (!selectedProperty) return <BuildingPicker blocksLoadFailed={blocksLoadFailed} rows={pickerRows} w={w} />;
 
   const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
 
@@ -1488,7 +1457,9 @@ export function MobileCalendarView({
             </div>
           }
         >
-          <div className="mcw -mx-1 max-h-[65vh] overflow-y-auto px-1 pb-2">{buildingList(() => setIsBuildingSheetOpen(false))}</div>
+          <div className="-mx-1 max-h-[65vh] overflow-y-auto px-1 pb-2">
+            <BuildingPicker blocksLoadFailed={blocksLoadFailed} rows={pickerRows} w={w} current={selectedProperty} onPick={() => setIsBuildingSheetOpen(false)} />
+          </div>
         </BottomSheet>
       ) : null}
 

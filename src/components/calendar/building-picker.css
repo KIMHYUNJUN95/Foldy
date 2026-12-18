@@ -1,63 +1,38 @@
-/* 예약 캘린더 「건물 고르기」 지도 | 목록 (2026-10-15). 폰: 지도 위 · 목록 아래 / 폴드 · 태블릿: 지도 왼쪽 · 목록 오른쪽. */
-
-.bpk-seg { flex: none; display: flex; height: 32px; padding: 3px; border-radius: 10px; background: #f3f2f6; box-sizing: border-box; }
-.bpk-seg button { display: flex; align-items: center; gap: 4px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-3); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 140ms ease; }
-.bpk-seg button svg { width: 13px; height: 13px; }
-.bpk-seg button.on { background: #fff; color: #16141f; box-shadow: 0 1px 3px rgba(20, 10, 60, 0.12); }
-.bpk-seg button:focus-visible { outline: 2px solid #7a52e6; outline-offset: 1px; }
-
-.bpk.is-map { gap: 0; }
-.bpk.is-map > .mcw-h { position: relative; z-index: 3; padding-bottom: 6px; }
-.bpk-body { position: relative; display: flex; flex-direction: column; }
-.bpk-map { position: relative; height: clamp(330px, 50dvh, 450px); margin: 0 -20px; }
-/* 지도 윗부분이 제목 밑으로 자연스럽게 사라지게 */
-.bpk-map::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 48px; z-index: 20; pointer-events: none; background: linear-gradient(var(--background, #fff), rgba(255, 255, 255, 0)); }
-/* 「전체 보기」 · 나침반이 위쪽 흰 그라데이션에 덮이지 않게(폰만 — 폴드 · 태블릿은 그라데이션 없음) */
-.bpk-map .bm-tools { top: 50px; right: 16px; }
-@media (min-width: 600px) { .bpk-map .bm-tools { top: 12px; right: 12px; } }
-.bpk-sheet { position: relative; z-index: 4; margin: -30px -20px 0; padding: 16px 20px 0; border-radius: 24px 24px 0 0; background: var(--surface, #fff); box-shadow: 0 -14px 34px -22px rgba(40, 20, 90, 0.32), 0 -1px 0 rgba(40, 20, 90, 0.05); }
-.bpk-sum { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 12.5px; color: var(--mcw-soft); }
-.bpk-sum i { width: 6px; height: 6px; border-radius: 50%; background: var(--mcw-pri); box-shadow: 0 0 0 3px #efe8ff; }
-.bpk-go { display: inline-flex; align-items: center; gap: 1px; height: 28px; padding: 0 8px 0 12px; border-radius: 14px; background: var(--mcw-pri-ink, #5a30cf); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; animation: bpk-in 360ms cubic-bezier(0.23, 1, 0.32, 1) backwards; }
-.bpk-go svg { width: 14px; height: 14px; }
-@keyframes bpk-in { from { opacity: 0; transform: scale(0.85); filter: blur(3px); } }
-
-/* 처음 장면(지도와 같은 박자): 목록 판이 아래에서 올라오고 줄이 차례로 */
-.bpk.is-map .mcw-brow { transition: opacity 320ms cubic-bezier(0.23, 1, 0.32, 1), background 150ms ease, transform 140ms ease; }
-.bpk.has-sel .mcw-brow:not(.on) { opacity: 0.45; }
-.bpk.is-intro .bpk-sheet { animation: bpk-sheet 800ms cubic-bezier(0.22, 1, 0.36, 1) 2600ms backwards; }
-.bpk.is-intro .bpk-sum { animation: bpk-fade 450ms ease 2950ms backwards; }
-.bpk.is-intro .bpk-sheet .mcw-brow { animation: bpk-row 600ms cubic-bezier(0.22, 1, 0.36, 1) calc(3000ms + var(--i, 0) * 70ms) backwards; }
-.bpk.is-short .bpk-sheet { animation: bpk-sheet 680ms cubic-bezier(0.22, 1, 0.36, 1) 340ms backwards; }
-.bpk.is-short .bpk-sum { animation: bpk-fade 390ms ease 570ms backwards; }
-.bpk.is-short .bpk-sheet .mcw-brow { animation: bpk-row 550ms cubic-bezier(0.22, 1, 0.36, 1) calc(600ms + var(--i, 0) * 50ms) backwards; }
-@keyframes bpk-sheet { from { transform: translateY(70px); opacity: 0; } }
-@keyframes bpk-row { from { transform: translateY(14px); opacity: 0; } }
-@keyframes bpk-fade { from { opacity: 0; } }
-
-/* 폴드: 지도 카드 위 · 목록 아래 */
-@media (min-width: 600px) {
-  .bpk-map { height: clamp(380px, 54dvh, 560px); margin: 0; border-radius: 24px; overflow: hidden; background: linear-gradient(180deg, #fbfaff, #f5f2fe); box-shadow: inset 0 0 0 1px rgba(122, 82, 230, 0.06); }
-  .bpk-map::before { display: none; }
-  .bpk-sheet { margin: 18px 0 0; padding: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.mcw.bpk { container-type:inline-size; gap:12px; }
+.bpk .mcw-h.is-row { align-items:center; flex-wrap:wrap; }
+.bpk .mcw-h__t { font-size:22px; line-height:1.25; }
+.bpk .mcw-h__k, .bpk-sum { font-size:13px; color:var(--mcw-soft); }
+.bpk-seg { display:flex; padding:3px; border-radius:12px; background:#f3f2f7; }
+.bpk-seg:only-child { flex:1; }
+.bpk-seg button { flex:1; display:flex; align-items:center; justify-content:center; gap:5px; padding:0 10px; min-height:40px; border:0; border-radius:9px; background:none; font:inherit; font-size:13px; color:var(--mcw-soft); cursor:pointer; }
+.bpk-seg svg { width:15px; height:15px; }
+.bpk-seg button[aria-pressed=true] { font-weight:650; color:var(--mcw-pri-ink); background:white; box-shadow:0 1px 4px #31205816; }
+.bpk-sum { margin:0; border-bottom:1px solid #eceaf4; padding-bottom:12px; font-variant-numeric:tabular-nums; }
+.bpk-village { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 6px; background:linear-gradient(white,#faf9ff); padding-bottom:20px; border-radius:20px; }
+.bpk-lot { display:flex; flex-direction:column; align-items:center; justify-content:end; min-width:0; color:inherit; text-align:center; text-decoration:none; border-radius:12px; }
+.bpk-lot:only-child { grid-column:1/-1; }
+.bpk-model { width:min(100%,230px); display:block; }
+.bpk-model svg { width:100%; height:auto; display:block; }
+.bpk-label { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; max-width:100%; box-sizing:border-box; padding:5px 6px; gap:5px; background:white; border:1px solid #e6e3f1; border-radius:11px; box-shadow:0 4px 10px #48357908; }
+.bpk-label b { font-size:13px; font-weight:650; overflow-wrap:anywhere; }
+.bpk-badge { color:#646679; background:#f3f4f8; padding:4px 6px; border-radius:7px; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+.bpk-badge[data-vacant=true] { color:var(--mcw-pri-ink); background:var(--mcw-tint); }
+.bpk-lot[aria-current=true] .bpk-label { border-color:#916cee; box-shadow:0 0 0 3px #ede6ff; }
+.bpk :is(button,a):focus-visible { outline:2px solid var(--mcw-pri); outline-offset:1px; }
+.bpk .mcw-brow { margin:0; overflow-wrap:anywhere; }
+@container(max-width:335px) {
+  .bpk-seg { flex:1 0 100%; }
+  .bpk-label { flex-direction:column; width:100%; }
 }
-/* 태블릿 가로: 지도 왼쪽 · 목록 오른쪽 */
-@media (min-width: 1000px) and (min-height: 600px) {
-  .bpk-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; height: max(460px, calc(100dvh - 170px)); }
-  .bpk-map { height: auto; }
-  .bpk-sheet { margin: 0; padding-top: 4px; overflow-y: auto; scrollbar-width: none; }
-  .bpk-sheet::-webkit-scrollbar { display: none; }
+@container(min-width:550px) { .bpk-village { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@container(min-width:850px) {
+  .bpk-village { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .bpk-label b { font-size:15px; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .bpk-go, .bpk-sheet, .bpk-sum, .bpk .mcw-brow { animation: none !important; }
+@media(prefers-reduced-motion:no-preference) {
+  .bpk-model { animation:bpk-rise 480ms cubic-bezier(.23,1,.32,1) var(--delay) backwards; }
+  .bpk-model svg { transition:transform 220ms cubic-bezier(.23,1,.32,1); }
+  @media(hover:hover) { .bpk-lot:hover svg { transform:translateY(-5px); } }
+  .bpk-lot:active svg { transform:scale(.97); }
 }
-
-/* HIG 다듬기 2차(2026-10-20): 지도|목록 나눔 버튼 36/15(누르는 자리 44) · 요약 · 「보기」 13 · 제목 34 가 길면 버튼이 아래 줄로. */
-.bpk > .mcw-h.is-row { flex-wrap: wrap; align-items: center; }
-.bpk-seg { height: 40px; }
-.bpk-seg button { position: relative; font-size: 15px; }
-.bpk-seg button::before { content: ""; position: absolute; inset: -5px 0; }
-.bpk-seg button svg { width: 15px; height: 15px; }
-.bpk-sum { font-size: 13px; }
-.bpk-go { height: 32px; font-size: 13px; }
+@keyframes bpk-rise { from { transform:translateY(9px); } }

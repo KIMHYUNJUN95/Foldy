@@ -1,6 +1,6 @@
 ﻿# Project Workflow
 
-- 2026-12-18 · 홈 [모형 단지](../product/building-map-motion.md) 로컬 구현. 관리자 권한이 있는 모바일 홈과 PC에서 좌표 없이 건물 유형·층수를 표시한다. 캘린더 지도 유지. 배포 전.
+- 2026-12-18 · 홈 [모형 단지](../product/building-map-motion.md) 배포 완료(ba69b45e). [예약 캘린더](../product/15-reservation-calendar.md) 건물 선택·변경에 모형과 목록 적용, 로컬 검증 단계.
 
 ## 2026-12-18 · 관리자 사이드바 확인
 

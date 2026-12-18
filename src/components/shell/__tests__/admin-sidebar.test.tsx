@@ -38,6 +38,8 @@ it.each(["ko", "ja", "en"] as const)("2A — 처음에는 아이콘만 보이고
   expect(current).toContain(`aria-label="${sidebarLabels[locale].rooms.replaceAll("&", "&amp;")}"`);
   expect(current).toContain('aria-expanded="false"');
   expect(html).toContain('data-rail="true"');
+  expect(html).not.toContain('class="asb-tools"');
+  expect(html).not.toContain('lucide-menu"');
   expect(html).not.toContain('data-open="true"');
   expect(html).not.toContain('href="/admin/cleaning"');
   const pins = html.split('class="asb-pinned"')[1].split("</aside>")[0];

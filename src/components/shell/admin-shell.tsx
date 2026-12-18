@@ -11,7 +11,9 @@ import {
   ChartColumn,
   ChevronRight,
   Eye,
-  Menu,
+  PanelLeftOpen,
+  Pin,
+  PinOff,
   MessagesSquare,
   Search,
   Settings,
@@ -46,7 +48,8 @@ import { navTerms } from "@/lib/navigation-terms";
 import { getDictionary, localizedNavigationLabels as legacy } from "@/lib/i18n";
 import { canViewOpsCalendar } from "@/lib/ops-admin";
 import { OPS_HOME_PATH } from "@/components/ops/paths";
-import { sidebarLabels } from "@/lib/sidebar-i18n";
+import { useAdminSidebar } from "./use-admin-sidebar";
+import { sidebarLabels, sidebarPin } from "@/lib/sidebar-i18n";
 import "./admin-sidebar.css";
 
 const sections = [
@@ -90,9 +93,9 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
   // 훅은 조기 반환보다 앞에 와야 한다(세션이 없으면 아래에서 null 을 돌려준다).
   const pathname = usePathname();
   const navBadges = useAdminNavBadges();
-  const [rail, setRail] = useState(true);
+  const scope = session ? JSON.stringify([session.user.id, session.organization.id]) : "";
+  const { rail, pinned, togglePin, query, setQuery, aside, handlers, reveal } = useAdminSidebar(scope);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [query, setQuery] = useState<string | null>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
   if (!session) {
     return null;
@@ -107,12 +110,13 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
   const switchable = displaySwitchableOrganizations(session);
   const isOperator = session.user.platformOperator;
   const labels = sidebarLabels[locale];
+  const pinLabel = pinned ? sidebarPin[locale].unpin : sidebarPin[locale].pin;
   const items = adminSidebarItems(session);
   const currentId = activeItem === "messages"
     ? adminNavSections.messages.find(tab => pathname === tab.href || pathname?.startsWith(tab.href + "/"))?.id ?? activeItem
     : activeItem;
   const top = ["dashboard", "handoffs"].flatMap(id => items.filter(item => item.id === id));
-  const pinned = [...items.filter(({ id }) => id === "activity-log"), mobileNavBugs];
+  const footerItems = [...items.filter(({ id }) => id === "activity-log"), mobileNavBugs];
   const groups = sections.map(([key, Icon, ids]) => ({
     key, Icon, label: labels[key],
     links: ids.flatMap(id => items.filter(item => item.id === id)),
@@ -153,22 +157,27 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
     <main className="adm">
       <AdminTabBadge />
       <div className="app asb-layout" data-rail={rail}>
-        <aside className="side asb">
+        <aside className="side asb" ref={aside} {...handlers}>
           <div className="asb-brand">
             <Link href="/admin" aria-label="Foldy">
               <span className="side__mark" aria-hidden />
               {!rail && "Foldy"}
             </Link>
             {!rail && (
-              <button
-                ref={searchRef}
-                type="button"
-                aria-expanded={query !== null}
-                aria-label={query === null ? dictionary.common.menuSearch : dictionary.common.close}
-                onClick={() => (query === null ? setQuery("") : closeSearch())}
-              >
-                {query === null ? <Search /> : <X />}
-              </button>
+              <div className="asb-tools">
+                <button type="button" aria-label={pinLabel} title={pinLabel} aria-pressed={pinned} onClick={togglePin}>
+                  {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                </button>
+                <button
+                  ref={searchRef}
+                  type="button"
+                  aria-expanded={query !== null}
+                  aria-label={query === null ? dictionary.common.menuSearch : dictionary.common.close}
+                  onClick={() => (query === null ? setQuery("") : closeSearch())}
+                >
+                  {query === null ? <Search /> : <X />}
+                </button>
+              </div>
             )}
           </div>
           {query !== null && (
@@ -180,7 +189,10 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Escape") closeSearch();
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  closeSearch();
+                }
               }}
             />
           )}
@@ -212,7 +224,7 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
                         aria-expanded={open}
                         data-current={here}
                         onClick={() => {
-                          setRail(false);
+                          reveal();
                           setExpanded(open ? null : key);
                         }}
                       >
@@ -244,7 +256,7 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
               label={dictionary.guestMessages.assist.yura.float.showAgain}
             />
           </nav>
-          {!term && <div className="asb-pinned">{pinned.map(link)}</div>}
+          {!term && <div className="asb-pinned">{footerItems.map(link)}</div>}
           <AdminAccountMenu
             avatarLabel={c.account}
             copy={{
@@ -278,13 +290,10 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
               type="button"
               className="asb-toggle"
               aria-expanded={!rail}
-              aria-label={rail ? dictionary.common.expandMenu : dictionary.common.collapseMenu}
-              onClick={() => {
-                setQuery(null);
-                setRail(!rail);
-              }}
+              aria-label={dictionary.common.expandMenu}
+              onClick={reveal}
             >
-              <Menu />
+              <PanelLeftOpen aria-hidden />
             </button>
             <div className="top__title">
               <div className="top__crumb">

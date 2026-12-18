@@ -1,5 +1,9 @@
 ﻿# Project Workflow
 
+## 2026-12-18 · 관리자 사이드바 확인
+
+[2A 메뉴](../product/sidebar-2a.md)의 마우스 진입·재진입·이탈, Esc, 핀 고정과 본문 위치는 `scripts/dev/admin-sidebar-check.mjs`의 `checkAdminSidebar(page)`로 확인한다. 터치와 동작 줄이기는 별도 확인한다.
+
 ## 2026-12-18 · 메뉴 용어 및 분류 확인
 
 [사이드바 메뉴표](../product/sidebar-2a.md)를 기준으로 기존 이름 검색, 세 언어 제목과 축약어, 고객 응대 권한별 노출 및 개별 알림 수를 확인한다. 하단 탭 저장값과 화면 안 탭은 기존 동작을 유지한다.

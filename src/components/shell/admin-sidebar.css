@@ -1,6 +1,11 @@
-/* 2A — 폭이 바뀌면 본문도 같이 움직인다. 호버로 열던 .side 스타일은 덮어쓴다. */
-.adm .asb-layout { --adm-side-w: 252px; }
-.adm .asb-layout[data-rail="true"] { --adm-side-w: 72px; }
+/* 본문 열은 고정하고 펼친 부분만 본문 위로 올린다. */
+.adm .asb-layout { --adm-side-w: 72px; }
+.adm .asb-layout[data-rail="false"] .side.asb {
+  width: 252px;
+  box-shadow: 12px 0 32px -14px rgba(32, 29, 53, .18);
+}
+.asb-tools { display: flex; }
+.adm .asb-tools button[aria-pressed="true"] { background: #f1ecfd; color: #6843c7; }
 .adm .asb-layout .side.asb {
   width: var(--adm-side-w);
   height: calc(100dvh - var(--sp-band-offset, 0px));
@@ -62,6 +67,15 @@
 .asb-layout[data-rail="false"] .asb-restore .ic { display: none; }
 .adm .asb :focus-visible, .adm .asb-toggle:focus-visible { outline: 2px solid #7a52e6; outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
+  .adm .asb-layout .side.asb { transition: width 220ms ease-out, box-shadow 220ms ease-out; }
+  .adm .asb-layout .side.asb:not(:has(.osw-pop)) { overflow: clip; }
+  .asb-layout[data-rail="false"] .side.asb > * { width: 223px; }
+  .asb-layout[data-rail="true"] .side.asb > * { width: 43px; }
   .asb-stack { transition: grid-template-rows 220ms ease-out, visibility 220ms; }
   .asb-group svg { transition: transform 180ms ease-out; }
+}
+
+.adm .asb-layout .asb-toggle { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .adm .asb-layout[data-rail="true"] .asb-toggle { display: grid; }
 }

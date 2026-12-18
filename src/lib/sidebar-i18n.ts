@@ -23,3 +23,9 @@ export const quickActionTabLabel = {
   ja: "実行",
   en: "Actions",
 } satisfies Record<Locale, string>;
+
+export const sidebarPin = {
+  ko: { pin: "사이드바 고정", unpin: "사이드바 고정 해제" },
+  ja: { pin: "サイドバーを固定", unpin: "サイドバーの固定を解除" },
+  en: { pin: "Pin sidebar", unpin: "Unpin sidebar" },
+} satisfies Record<Locale, { pin: string; unpin: string }>;

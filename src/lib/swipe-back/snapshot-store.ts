@@ -317,7 +317,10 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
       idleHandle = idle(
         () => {
           idleHandle = 0;
-          if (stale && root.isConnected) build();
+          if (!stale || !root.isConnected) return;
+          // 미는 중에는 움직인 화면을 복제하지 않는다. 취소 뒤 다시 시도하고, 떠나면 dispose에서 취소한다.
+          if (document.documentElement.hasAttribute("data-gesture")) schedule();
+          else build();
         },
         { timeout: 1500 },
       );

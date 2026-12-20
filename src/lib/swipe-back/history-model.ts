@@ -101,17 +101,9 @@ export function decideCommit(offset: number, velocity: number, width: number): b
   return velocity > 0.35 && offset > 16;
 }
 
-/** 손가락이 움직이기 시작한 뒤 이만큼(px) 더 가는 동안 방향 판정에 쓴 거리를 따라잡는다. */
-export const CATCH_UP_PX = 48;
-
-/**
- * 미는 동안 판이 갈 자리. 방향 판정(10px) 동안 판은 멈춰 있으므로, 잠근 뒤 판을 손가락 자리로 바로 옮기면 튀고, 판정 거리를 계속
- * 빼면 판이 손가락보다 늘 그만큼 늦는다(2026-10-20 점검). 그래서 다음 `CATCH_UP_PX` 동안 조금씩 따라잡아 손가락 밑에 붙인다.
- */
-export function followOffset(dx: number, lockDx: number): number {
-  const moved = dx - lockDx;
-  if (moved <= 0) return 0;
-  return moved + lockDx * Math.min(1, moved / CATCH_UP_PX);
+/** 방향 판정에 쓴 첫 움직임도 포함한다. 한 번만 전달된 빠른 손짓도 같은 거리로 판정한다. */
+export function followOffset(dx: number, width: number): number {
+  return Math.max(0, Math.min(width, dx));
 }
 
 export type Curve = readonly [x1: number, y1: number, x2: number, y2: number];

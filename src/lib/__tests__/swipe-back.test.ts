@@ -3,7 +3,6 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  CATCH_UP_PX,
   decideCommit,
   decideLock,
   findBackTarget,
@@ -109,19 +108,16 @@ describe("decideCommit on wide panes", () => {
 });
 
 describe("followOffset", () => {
-  it("starts at the lock point without a jump and catches up with the finger", () => {
-    expect(followOffset(12, 12)).toBe(0);
-    expect(followOffset(13, 12)).toBeCloseTo(1.25, 2);
-    expect(followOffset(12 + CATCH_UP_PX, 12)).toBe(12 + CATCH_UP_PX);
-    expect(followOffset(200, 12)).toBe(200);
+  it("counts a single coalesced move, including the distance used to lock", () => {
+    expect(decideLock(235, 0)).toBe("accept");
+    expect(decideCommit(followOffset(235, 390), 0, 390)).toBe(true);
+    expect(decideCommit(followOffset(35, 390), 0.7, 390)).toBe(true);
+    expect(decideCommit(followOffset(12, 390), 1, 390)).toBe(false);
   });
-  it("never moves backwards while the finger moves right", () => {
-    let last = 0;
-    for (let dx = 12; dx < 120; dx += 1) {
-      const next = followOffset(dx, 12);
-      expect(next).toBeGreaterThanOrEqual(last);
-      last = next;
-    }
+  it.each([390, 640, 1024])("tracks the finger within a %ipx surface", (width) => {
+    for (const dx of [10, 12, 48, 122, width]) expect(followOffset(dx, width)).toBe(dx);
+    expect(followOffset(-1, width)).toBe(0);
+    expect(followOffset(width + 10, width)).toBe(width);
   });
 });
 
@@ -190,7 +186,7 @@ describe("MOBILE_SCREENS", () => {
 
 vi.mock("@/lib/swipe-back/history-tracker", () => ({ getBackTarget: () => null }));
 
-it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange"])("밀던 중 %s가 오면 원위치로 돌아온다", (reason) => {
+it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse"])("밀던 중 %s가 오면 원위치로 돌아온다", (reason) => {
   vi.useFakeTimers();
   const node = () => Object.assign(new EventTarget(), {
     style: { transform: "translateY(0px)" }, hasAttribute: () => false, setAttribute: vi.fn(),
@@ -212,18 +208,21 @@ it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange"])("밀던 �
   vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "28" }));
   const replace = vi.fn();
   const detach = attachSwipeBack({ main: doc as unknown as HTMLElement, surface: surface as unknown as HTMLElement, replace, isSwipeScreen: () => true });
-  const touch = (type: string, ...xs: number[]) => surface.dispatchEvent(Object.assign(new Event(type), {
+  const touch = (type: string, ...xs: number[]) => surface.dispatchEvent(Object.assign(
+    Object.defineProperty(new Event(type), "timeStamp", { value: performance.now() }), {
     touches: xs.map(clientX => ({ clientX, clientY: 30 })),
   }));
   try {
     touch("touchstart", 50);
-    touch("touchmove", 80);
-    touch("touchmove", 290);
+    vi.advanceTimersByTime(40);
+    touch("touchmove", reason === "reverse" ? 150 : 80);
+    vi.advanceTimersByTime(20);
+    touch("touchmove", reason === "reverse" ? 90 : 290);
     vi.advanceTimersByTime(30);
     expect(surface.style.transform).toContain("translate3d");
     if (reason === "pagehide") win.dispatchEvent(new Event(reason));
     else if (reason === "visibilitychange") doc.dispatchEvent(new Event(reason));
-    else touch(reason, 290, 320);
+    else if (reason !== "reverse") touch(reason, 290, 320);
     touch("touchend");
     vi.advanceTimersByTime(1000);
     expect(surface.style.transform).toBe("translateY(0px)");

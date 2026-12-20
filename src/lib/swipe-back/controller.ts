@@ -20,8 +20,8 @@
  * 앱 안 이전 기록이 없으면(알림 · 링크로 바로 들어옴) **위 화면**(`parentScreen` — 상세 → 목록 → 메뉴 첫 화면 → 홈)으로 간다.
  * 2026-10-20 다듬기: 미는 동안 판 모서리를 화면 모서리처럼 둥글게(인스타그램), 놓은 뒤엔 손가락 속도를 이어받아(`settleMotion`)
  * 튀지 않게, 넘어가는 움직임이 거의 끝날 때 이동을 시작해 새 화면이 빨리 살아나게.
- * 2026-10-21 120Hz 점검: 판은 `transform` 으로 민다(전엔 `translate` 속성). iOS Safari · 홈 화면 PWA 는 JS 가 그리는 움직임을
- * 60Hz 로 돌리므로, 놓은 뒤의 움직임만이라도 시스템 합성기(Core Animation)가 돌게 — 합성기 가속이 확실한 `transform` 전환이고,
+ * 2026-12-20: 입력을 다음 requestAnimationFrame까지 미루지 않는다. iOS 앱에서는 고주사율을 요청하고,
+ * 손을 놓은 뒤에는 합성기가 처리할 수 있는 transform 전환을 쓴다.
  * 그동안 메인 스레드가 새 화면을 그리느라 바빠도(도착 직전 이동) 끊기지 않는다. 판의 원래 `transform`(당겨서 새로고침이 쓰는
  * `translateY`)은 뒤에 이어 붙이고 끝나면 그대로 돌려놓는다.
  */
@@ -40,6 +40,7 @@ import {
   timeForProgress,
 } from "./history-model";
 import { MOBILE_SCREENS } from "./mobile-screens";
+import { requestSwipeRate } from "./refresh-rate";
 import { swipeDebug } from "./debug";
 import { getSnapshot, getSnapshotByUrl, restoreSnapshotScroll } from "./snapshot-store";
 
@@ -165,12 +166,15 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   let dirty = false;
   let startX = 0;
   let startY = 0;
-  let lockDx = 0;
+  let touchStartedAt: number | null = null;
   let offset = 0;
   let width = 0;
   let samples: { t: number; x: number }[] = [];
   let layer: Layer | null = null;
-  let frame = 0;
+  let stopRate: (() => void) | null = null;
+  let firstMove = 0;
+  let lastMove = 0;
+  let moveCount = 0;
   let settleTimer = 0;
   let navigationTimer = 0;
   let observer: MutationObserver | null = null;
@@ -185,12 +189,12 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   function reset() {
     phase = "idle";
     samples = [];
+    touchStartedAt = null;
     target = null;
     direction = 1;
   }
 
   function render() {
-    frame = 0;
     if (!layer) return;
     const progress = width > 0 ? Math.min(1, offset / width) : 0;
     surface.style.transform = `translate3d(${direction * offset}px, 0, 0) ${surfaceBase?.transform ?? ""}`;
@@ -198,8 +202,9 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     layer.dim.style.opacity = String(DIM_MAX * (1 - progress));
   }
 
-  function scheduleRender() {
-    if (!frame) frame = window.requestAnimationFrame(render);
+  function releaseRate() {
+    stopRate?.();
+    stopRate = null;
   }
 
   /**
@@ -219,12 +224,20 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     root.style.cssText =
       "position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;contain:strict;visibility:hidden;background:var(--background);";
 
-    let content: HTMLElement | null = null;
     const snapshot = destination.replace ? getSnapshotByUrl(destination.url) : getSnapshot(destination.index, destination.url);
-    if (snapshot) {
-      content = snapshot.node;
-      root.appendChild(content);
+    const content = snapshot?.node ?? document.createElement("div");
+    if (!snapshot) {
+      // 바로 들어온 상세 화면에는 이전 화면이 없다. 실제 내용 대신 가벼운 로딩 윤곽만 표시한다.
+      content.setAttribute("data-swipe-placeholder", "");
+      content.style.cssText =
+        "position:absolute;inset:0;background:var(--background);padding:calc(env(safe-area-inset-top, 0px) + 24px) 22px;";
+      for (const width of ["34%", "84%", "65%", "75%"]) {
+        const line = document.createElement("div");
+        line.style.cssText = `width:${width};height:14px;margin-bottom:34px;border-radius:7px;background:currentColor;opacity:.07`;
+        content.appendChild(line);
+      }
     }
+    root.appendChild(content);
     const dim = document.createElement("div");
     dim.style.cssText = "position:absolute;inset:0;background:#0f172a;opacity:0;";
     root.appendChild(dim);
@@ -256,6 +269,8 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
 
   function beginDrag() {
     const startedAt = performance.now();
+    stopRate = requestSwipeRate(window);
+    moveCount = 0;
     width = surface.getBoundingClientRect().width;
     if (!target) return;
     corner = screenCorner();
@@ -289,8 +304,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
 
   /** 제스처를 끝내고 화면을 원래대로. `keepLayer` 면 밑그림 층은 다음 스와이프를 위해 숨겨서 남긴다. */
   function teardown(keepLayer = false) {
-    if (frame) window.cancelAnimationFrame(frame);
-    frame = 0;
+    releaseRate();
     window.clearTimeout(settleTimer);
     window.clearTimeout(navigationTimer);
     observer?.disconnect();
@@ -336,12 +350,12 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     if (layer?.content) layer.content.style.transition = `transform ${duration}ms ${easing}`;
     if (layer) layer.dim.style.transition = `opacity ${duration}ms ${easing}`;
     offset = to;
-    if (frame) window.cancelAnimationFrame(frame);
     render();
     settleTimer = window.setTimeout(done, doneAt >= 1 ? duration + 20 : duration * timeForProgress(curve, doneAt));
   }
 
   function navigate() {
+    releaseRate();
     const destination = target;
     if (!destination) {
       teardown();
@@ -372,9 +386,12 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     else window.history.go(destination.delta);
   }
 
-  function velocity(): number {
-    const now = performance.now();
+  function velocity(now = performance.now()): number {
     const recent = samples.filter((sample) => now - sample.t <= 100);
+    // 이동이 한 번으로 합쳐졌을 때만 시작점으로 보완한다. 되돌릴 때는 이동 표본끼리 비교한다.
+    if (samples.length === 1 && recent.length === 1 && touchStartedAt !== null && now - touchStartedAt <= 100) {
+      recent.unshift({ t: touchStartedAt, x: 0 });
+    }
     if (recent.length < 2) return 0;
     const first = recent[0];
     const last = recent[recent.length - 1];
@@ -437,6 +454,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     if (touch.clientX < SAFARI_EDGE && isIosSafariTab()) return swipeDebug("start: skip — safari edge");
     target = pickDestination();
     if (!target) return;
+    touchStartedAt = event.timeStamp;
     startX = touch.clientX;
     startY = touch.clientY;
     phase = "pending";
@@ -471,17 +489,19 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
       }
       // 막을 수 없는 touchmove(브라우저가 이미 팬을 시작)여도 가로로 잠갔으면 간다 — 세로로는 거의 안 움직인 상태다.
       phase = "dragging";
-      lockDx = dx;
+      offset = 0;
       beginDrag();
       swipeDebug(`move: drag (cancelable ${event.cancelable}, layer ${layer ? "yes" : "no"})`);
     }
 
     if (event.cancelable) event.preventDefault();
-    offset = followOffset(dx, lockDx);
-    const now = performance.now();
-    samples.push({ t: now, x: offset });
+    offset = followOffset(dx, width);
+    if (moveCount++ === 0) firstMove = event.timeStamp;
+    lastMove = event.timeStamp;
+    samples.push({ t: event.timeStamp, x: offset });
     if (samples.length > 12) samples.shift();
-    scheduleRender();
+    // 입력 자체가 화면 갱신보다 자주 올 수 있다. 레이아웃을 읽지 않고 합성 속성만 즉시 갱신한다.
+    render();
   }
 
   function onTouchEnd(event: TouchEvent) {
@@ -491,7 +511,10 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
       return;
     }
     if (phase !== "dragging") return;
-    const speed = velocity();
+    if (moveCount > 2 && lastMove > firstMove) {
+      swipeDebug(`input: ${Math.round(((moveCount - 1) * 1000) / (lastMove - firstMove))} Hz (touchmove, not FPS)`);
+    }
+    const speed = velocity(event.timeStamp);
     const commit = event.type === "touchend" && decideCommit(offset, speed, width);
     swipeDebug(`${event.type}: offset ${Math.round(offset)}/${Math.round(width)} v ${speed.toFixed(2)} → ${commit ? "back" : "cancel"}`);
     if (commit) {
@@ -510,15 +533,15 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     dirty = true;
   }
 
-  // 화면이 뜨고 한가해지면 밑그림을 미리 깐다(받을 화면이고, 갈 곳의 복제본이 있을 때만).
+  // 화면이 뜨고 한가해지면 밑그림을 미리 깐다(갈 곳의 복제본이 없으면 로딩 윤곽).
   let idleHandle = 0;
   const idle = window.requestIdleCallback ?? ((callback: () => void) => window.setTimeout(callback, 200));
   const cancelIdle = window.cancelIdleCallback ?? window.clearTimeout;
   idleHandle = idle(() => {
     idleHandle = 0;
     if (phase !== "idle" || !isSwipeScreen()) return;
-    const destination = getBackTarget();
-    if (destination && isSwipeBackScreen(destination.url) && getSnapshot(destination.index, destination.url)) prepareLayer(destination);
+    const destination = pickDestination();
+    if (destination) prepareLayer(destination);
   });
 
   const external: ExternalBackGesture = {
@@ -540,7 +563,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
       offset = Math.max(0, distance);
       samples.push({ t: performance.now(), x: offset });
       if (samples.length > 12) samples.shift();
-      scheduleRender();
+      render();
     },
     cancel() {
       if (phase !== "dragging") return;

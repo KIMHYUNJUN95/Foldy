@@ -8218,6 +8218,8 @@ const FALLBACK_DICTIONARY = {
     splitEmpty: "Pick an item from the list to open it here",
     collapseMenu: "Collapse menu",
     expandMenu: "Expand menu",
+    historyBack: "Go back",
+    historyForward: "Go forward",
     bottomBarFull: "You can pin up to 4. Remove one first.",
     // 전체 메뉴 · 하단 탭 편집 화이트 리디자인(2026-10-15)
     menuSearch: "Search features",
@@ -22007,6 +22009,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       splitEmpty: "목록에서 고르면 여기에 열려요",
       collapseMenu: "메뉴 접기",
       expandMenu: "메뉴 펼치기",
+      historyBack: "뒤로 가기",
+      historyForward: "앞으로 가기",
       bottomBarFull: "최대 4개까지 넣을 수 있어요. 먼저 하나를 빼주세요.",
       // 전체 메뉴 · 하단 탭 편집 화이트 리디자인(2026-10-15)
       menuSearch: "기능 검색",
@@ -35644,6 +35648,8 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       splitEmpty: "一覧から選ぶとここに開きます",
       collapseMenu: "メニューを折りたたむ",
       expandMenu: "メニューを展開",
+      historyBack: "戻る",
+      historyForward: "進む",
       bottomBarFull: "最大4つまでです。先に1つ外してください。",
       // 전체 메뉴 · 하단 탭 편집 화이트 리디자인(2026-10-15)
       menuSearch: "機能を検索",

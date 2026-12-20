@@ -17,7 +17,7 @@
   box-shadow: none;
   transition: none;
 }
-.asb > nav { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.asb > nav { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
 .asb > nav p { padding: 12px; font-size: 14px; }
 .asb > input { margin: 0 0 8px; padding: 10px; border-radius: 10px; background: #f5f5f8; min-width: 0; font-size: 14px; }
 .asb-brand, .asb-brand a, .asb-account, .asb-row { display: flex; align-items: center; gap: 9px; }
@@ -99,3 +99,21 @@
 @media (hover: none), (pointer: coarse) {
   .adm .asb-layout[data-rail="true"] .asb-toggle { display: grid; }
 }
+
+/* 설치한 관리자 앱의 브라우저 기록 탐색 */
+.adm .asb-history { display: flex; flex: none; gap: 2px; }
+.adm .asb-history button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #42445a;
+  cursor: pointer;
+}
+.adm .asb-history svg { width: 19px; height: 19px; stroke-width: 1.8; }
+.adm .asb-history button:disabled { color: #b5b6c4; cursor: default; }
+.adm .asb-history button:enabled:hover { background: #f4f1fd; color: #6540bd; }
+.adm .asb-history button:focus-visible { outline: 2px solid #7a52e6; outline-offset: -2px; }

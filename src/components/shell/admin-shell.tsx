@@ -20,6 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { AdminHistory } from "./admin-history";
 import { AdminAccountMenu } from "@/components/shell/admin-account-menu";
 import { AdminGuestSearch } from "@/components/shell/admin-guest-search";
 import "@/components/admin/admin-console.css";
@@ -295,6 +296,7 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
             >
               <PanelLeftOpen aria-hidden />
             </button>
+            <AdminHistory back={dictionary.common.historyBack} forward={dictionary.common.historyForward} />
             <div className="top__title">
               <div className="top__crumb">
                 {orgName} · {c.crumbOps}

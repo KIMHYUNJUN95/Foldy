@@ -300,6 +300,7 @@
 
 .adm .admcal__grid-wrap {
   overflow: auto;
+  overscroll-behavior-x: contain;
   max-height: calc(100vh - 320px - var(--sp-band-offset, 0px));
 }
 

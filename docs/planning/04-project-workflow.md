@@ -1,5 +1,6 @@
 ﻿# Project Workflow
 
+- 2026-12-20 · [관리자 웹 탐색](../product/sidebar-2a.md) 가로 제스처 허용, 예약표 스크롤 분리 및 설치 앱 탐색 버튼 추가. 로컬 구현, 배포 전.
 - 2026-12-20 · [관리자 사이드바](../product/sidebar-2a.md) 화면 높이에 맞춰 상·하단 간격 통일. 메뉴를 펼칠 때 행 높이 유지. 로컬 구현, 배포 전.
 - 2026-12-18 · 홈 [모형 단지](../product/building-map-motion.md) 배포 완료(ba69b45e). [예약 캘린더](../product/15-reservation-calendar.md) 건물 선택·변경에 모형과 목록 적용, 로컬 검증 단계.
 

@@ -82,6 +82,12 @@ body {
   background: #ffffff;
   background: var(--background);
 }
+/* 관리자 웹에서만 가로 탐색을 브라우저에 맡긴다. 모바일 셸과 세로 바운스 차단은 유지한다. */
+@media (any-pointer: fine) {
+  :is(html, body):has(.adm > .asb-layout) {
+    overscroll-behavior-x: auto;
+  }
+}
 button,
 a,
 label,

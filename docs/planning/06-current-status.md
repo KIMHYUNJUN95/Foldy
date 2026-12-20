@@ -1,6 +1,7 @@
 ﻿# Current Status
 
 ## ▶ 다음에 할 일 (최신이 위)
+- 2026-12-20 · [관리자 사이드바](../product/sidebar-2a.md) 화면 높이에 맞춰 상·하단 간격 통일. 메뉴를 펼칠 때 행 높이 유지. 로컬 구현, 배포 전.
 - 2026-12-18 · 홈 [모형 단지](../product/building-map-motion.md) 배포 완료(ba69b45e). [예약 캘린더](../product/15-reservation-calendar.md) 건물 선택·변경에 모형과 목록 적용, 로컬 검증 단계.
 - 2026-12-18 · [PC 사이드바](../product/sidebar-2a.md) 마우스 자동 확장 및 핀 고정 로컬 구현. 배포 전.
 - 2026-12-18 · [숙박 운영 메뉴 6개 분류](../product/sidebar-2a.md) 및 세 언어 용어 적용. 로컬 작업이며 배포 전.

@@ -35,14 +35,23 @@
   color: #404352; text-align: start; font-size: 15px; font-weight: 500;
   letter-spacing: -.02em; border-radius: 10px; cursor: pointer; line-height: 1.35;
 }
-.asb-space { height: 10px; }
+/* 펼친 하위 메뉴 높이에 따라 상위 버튼이 마우스 아래에서 움직이지 않게 한다. */
+.asb {
+  --asb-row-height: clamp(40px, calc(4dvh + 15px), 60px);
+  --asb-room: clamp(0px, calc(6dvh - 42px), 30px);
+}
+.asb > nav:has(> .asb-space) { padding-top: var(--asb-room); }
+.adm .asb > nav:has(> .asb-space) > .asb-row,
+.adm .asb .asb-group,
+.adm .asb-pinned .asb-row { min-height: var(--asb-row-height); }
+.asb-space { height: clamp(10px, var(--asb-room), 20px); }
 .adm .asb-group { color: #232634; font-weight: 600; }
 .adm .asb-group svg, .adm .asb-account svg { width: 16px; height: 16px; color: #74798a; margin-left: auto; flex: none; }
 .adm .asb-group[aria-expanded="true"] svg { transform: rotate(90deg); }
 .asb-stack { display: grid; grid-template-rows: 0fr; visibility: hidden; }
 .asb-stack[data-open="true"] { grid-template-rows: 1fr; visibility: visible; }
 .asb-stack > div { overflow: hidden; }
-.adm .asb-stack .asb-row { padding-left: 30px; min-height: 36px; font-size: 14px; }
+.adm .asb-stack .asb-row { padding-left: 30px; min-height: clamp(38px, 4dvh, 40px); font-size: 14px; }
 .adm .asb-row:is([aria-current="page"],[data-current="true"]) { color: #6434cd; font-weight: 650; }
 .asb-row[aria-current="page"]::before { content: ""; position: absolute; left: 1px; width: 3px; height: 18px; border-radius: 4px; background: #7a52e6; }
 .asb-row b { background: #f0ebff; color: #6038c5; margin-left: auto; border-radius: 14px; font-size: 12px; padding: 2px 8px; }
@@ -61,8 +70,19 @@
 .adm .asb-layout[data-rail="true"] :is(.asb-brand,.asb-account,.asb-row) { justify-content: center; padding-inline: 0; gap: 0; }
 .adm .asb-layout[data-rail="true"] .asb-row svg { margin: 0; width: 21px; height: 21px; color: inherit; }
 .asb-layout[data-rail="true"] :is(.asb-name,.asb-account svg,.asb-restore-label,.asb-row::before) { display: none; }
-.asb-layout[data-rail="true"] .asb-row b:empty { top: 5px; right: 6px; }
-.asb-layout[data-rail="true"] .asb-row:is([aria-current="page"],[data-current="true"]) { background: #f0ebff; }
+.asb-layout[data-rail="true"] .asb-row b:empty { top: calc(50% - 15px); right: 6px; }
+.asb-layout[data-rail="true"] .asb-row { isolation: isolate; }
+.asb-layout[data-rail="true"] .asb-row:hover { background: transparent; }
+.asb-layout[data-rail="true"] .asb-row:is(:hover,[aria-current="page"],[data-current="true"])::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f6f5fb;
+}
+.asb-layout[data-rail="true"] .asb-row:is([aria-current="page"],[data-current="true"])::after { background: #f0ebff; }
 .asb-layout[data-rail="true"] .asb-row[aria-current="page"]::before { display: none; }
 .asb-layout[data-rail="false"] .asb-restore .ic { display: none; }
 .adm .asb :focus-visible, .adm .asb-toggle:focus-visible { outline: 2px solid #7a52e6; outline-offset: -2px; }

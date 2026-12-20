@@ -48,3 +48,54 @@ export async function checkAdminSidebar(page) {
   assert.equal(await width(), 72);
   assert.deepEqual(await main.boundingBox(), before);
 }
+
+// 전체 메뉴가 보이는 관리자 셸에서 실행. 끝날 때 원래 뷰포트와 접힌 상태를 복원한다.
+export async function checkSidebarSpacing(page) {
+  const original = page.viewportSize();
+  const side = page.locator(".asb-layout > aside");
+  const nav = side.locator("nav");
+  const group = nav.locator(".asb-group").first();
+  const centers = () => nav.locator(".asb-group").evaluateAll(nodes => nodes.map(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  }));
+  try {
+    for (const height of [1152, 820, 600]) {
+      await page.setViewportSize({width: 1440, height});
+      await page.mouse.move(650, 150);
+      await page.waitForTimeout(620);
+      const closed = await centers();
+      await page.mouse.move(36, 150);
+      await page.waitForTimeout(460);
+      const open = await centers();
+      assert.ok(open.every((y, i) => Math.abs(y - closed[i]) < 2));
+      const row = (await group.boundingBox()).height;
+      assert.ok(row >= 40 && row <= 60);
+      if (height === 1152) assert.ok(row >= 60);
+      const footer = side.locator(".asb-pinned .asb-row").last();
+      assert.ok(Math.abs((await footer.boundingBox()).height - row) < 1);
+      for (const index of [0, open.length - 2, open.length - 1]) {
+        const button = nav.locator(".asb-group").nth(index);
+        const rect = await button.boundingBox();
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(300);
+        assert.equal(await button.getAttribute("aria-expanded"), "true");
+        assert.ok(Math.abs((await centers())[index] - y) < 1);
+        assert.ok(await button.evaluate((el, point) =>
+          el.contains(document.elementFromPoint(point.x, point.y)), {x, y}));
+        assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth));
+        const bottom = await side.locator(".asb-account").boundingBox();
+        assert.ok(bottom.y + bottom.height <= height);
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(300);
+        assert.equal(await button.getAttribute("aria-expanded"), "false");
+      }
+    }
+  } finally {
+    await page.mouse.move(650, 150);
+    await page.setViewportSize(original);
+    await page.waitForTimeout(620);
+  }
+}

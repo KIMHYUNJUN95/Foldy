@@ -1,0 +1,329 @@
+// npm run build 후 PLAYWRIGHT_PATH=/path/to/playwright-core CHROME_CHANNEL=chrome node scripts/dev/mobile-gestures-check.mjs
+// 실제 모바일 셸과 시트, 빌드한 CSS를 쓴다. 서버·세션·라우터는 테스트 대역이다.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { build } from "vite";
+import { readFileSync, readdirSync } from "node:fs";
+const mocks = {
+  "next/navigation":
+    'const r={refresh:()=>{window.refreshes=true},replace:()=>{window.backs=true},push:()=>{}};export const usePathname=()=>"/mobile/announcements/1",useRouter=()=>r',
+  "next/link": 'export default "a"',
+  "@/components/providers/session-provider":
+    'const session={user:{id:"qa",name:"Test",preferredLanguage:"ko",role:"admin"},organization:{id:"qa",name:"QA"},capabilities:[],switchableOrganizations:[]};export const useSession=()=>({session})',
+  "@/components/shell/org-switch-sheet": "export const OrgSwitchSheet=()=>null,OrgSwitchRow=()=>null",
+  "@/components/shell/tab-editor": "export const TabEditor=()=>null",
+  "@/components/ai/yura-float": "export const YuraFloat=()=>null",
+  "@/components/ai/yura-restore": "export const useYuraRestore=()=>({visible:false})",
+  "@/components/shared/nav-badge-overrides": "export const useNavBadges=x=>x||{}",
+  "@/components/shell/offline-pill": "export const OfflinePill=()=>null",
+  "@/components/notifications/app-badge-sync": "export const AppBadgeSync=()=>null",
+  "@/app/auth/actions": "export const signOut=()=>{}",
+  "@/app/account/actions": "export const updateBottomNavTabs=()=>{}",
+  "@/lib/haptics": "export const haptic=()=>{}",
+  probe: `import React,{createElement as h} from 'react';import {createRoot} from 'react-dom/client';import {MobileShell} from '@/components/shell/mobile-shell';window.mount=n=>createRoot(document.querySelector('#root')).render(h(MobileShell,{title:'QA',activeItem:'home'},h('div',{},Array.from({length:n},(_,i)=>h('article',{key:i,style:{height:68,padding:12,borderBottom:'1px solid #eee'}},h('b',{},i+' 호실'),h('button',{style:{padding:10}},'처리하기'))))))`,
+};
+const { output } = await build({
+  configFile: false,
+  envFile: false,
+  logLevel: "error",
+  resolve: { alias: { "@": resolve("src") } },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    "process.env.NEXT_PUBLIC_BUILD_SHA": '"qa"',
+    "process.env.NEXT_PUBLIC_SWIPE_DEBUG": '"0"',
+  },
+  plugins: [
+    {
+      name: "probe",
+      enforce: "pre",
+      resolveId(id) {
+        id = id.replace(resolve("src") + "/", "@/");
+        if (mocks[id]) return "\0" + id;
+      },
+      load(id) {
+        if (id.startsWith("\0")) return mocks[id.slice(1)];
+      },
+    },
+  ],
+  build: { write: false, rollupOptions: { input: "probe", output: { format: "iife", codeSplitting: false } } },
+});
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright-core"),
+  b = await chromium.launch({ channel: process.env.CHROME_CHANNEL });
+const css =
+  readdirSync(".next/static/chunks")
+    .filter((x) => x.endsWith(".css"))
+    .map((x) => readFileSync(".next/static/chunks/" + x, "utf8"))
+    .filter((x) => x.includes("tabbar__fab"))
+    .join("") +
+  output
+    .filter((x) => x.type === "asset" && x.fileName.endsWith(".css"))
+    .map((x) => x.source)
+    .join("");
+try {
+  for (const [width, rate, n] of [
+    [390, 1, 40],
+    [390, 4, 500],
+    [640, 4, 500],
+    [1024, 4, 500],
+  ]) {
+    const p = await b.newPage({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    const c = await p.context().newCDPSession(p);
+    await p.route("**/*", (r) =>
+      r.fulfill({
+        contentType: "text/html",
+        body: '<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>',
+      }),
+    );
+    const wait = (ms) => p.waitForTimeout(ms);
+    async function loadShell() {
+      await p.goto("https://example.test/mobile/announcements/1");
+      await p.addStyleTag({ content: css });
+      await p.addScriptTag({ content: 'window.process={env:{NODE_ENV:"production"}};' + output[0].code });
+      await p.evaluate((n) => mount(n), n);
+      await wait(700);
+    }
+    await loadShell();
+    await c.send("Emulation.setCPUThrottlingRate", { rate });
+    const touch = (type, x, y) =>
+      c.send("Input.dispatchTouchEvent", { type: "touch" + type, touchPoints: x ? [{ x, y }] : [] });
+    const pos = () => p.evaluate(() => document.querySelector(".reveal-page").getBoundingClientRect().x);
+    const state = () =>
+      p.evaluate(() => ({
+        refresh: !!window.refreshes,
+        back: !!window.backs,
+        ptr: !!document.querySelector("[data-ptr-active]"),
+      }));
+    const idle = { refresh: false, back: false, ptr: false };
+    // 브라우저의 전환을 중간 지점에 멈춰 두면 CPU 속도와 무관하게 같은 위치에서 다시 잡는다.
+    const pauseTransition = async (selector, property) => {
+      await p.waitForFunction(
+        ([selector, property]) =>
+          document
+            .querySelector(selector)
+            ?.getAnimations()
+            .some((a) => a.transitionProperty === property),
+        [selector, property],
+        { timeout: 1500 },
+      );
+      return p.locator(selector).evaluate((el, property) => {
+        const transition = el.getAnimations().find((a) => a.transitionProperty === property);
+        transition.pause();
+        transition.currentTime = 75;
+        const { x, y } = el.getBoundingClientRect();
+        return { x, y };
+      }, property);
+    };
+    if (width === 390 && rate === 1) {
+      await p.evaluate(() => {
+        const field = document.createElement("textarea");
+        field.style.cssText = "width:230px;height:160px;position:relative;z-index:1";
+        document.querySelector("article").prepend(field);
+      });
+      const field = p.locator("textarea");
+      await field.fill("draft");
+      for (const x of [130, 348]) {
+        await field.focus();
+        await touch("Start", x, 140);
+        await touch("Move", x, 260);
+        await wait(70);
+        assert.deepEqual(await state(), idle);
+        await touch("End");
+        await wait(100);
+        assert.deepEqual(await state(), idle);
+        assert.equal(await field.inputValue(), "draft");
+      }
+      await loadShell();
+      await touch("Start", 60, 410);
+      await touch("Move", 215, 410);
+      await wait(80);
+      const active = () => p.evaluate(() => document.documentElement.hasAttribute("data-gesture"));
+      assert.ok(await active());
+      await p.setViewportSize({ width: 1024, height: 768 });
+      await wait(180);
+      assert.equal(await active(), false);
+      await touch("End");
+      await wait(470);
+      assert.deepEqual(await state(), idle);
+      const panel = p.locator("[data-swipe-surface]").first();
+      assert.equal(await panel.evaluate(el => el.style.transform), "");
+      // 155px exceeds the old phone threshold but not the new tablet threshold.
+      await touch("Start", 240, 350);
+      await touch("Move", 395, 350);
+      await wait(170);
+      assert.ok(await active());
+      await touch("End");
+      await wait(500);
+      assert.deepEqual(await state(), idle);
+      await p.setViewportSize({width, height:844});
+      await wait(350);
+    }
+    if (width === 390) {
+      await p.locator("[data-reveal-handle]:visible").tap();
+      const pageAtGrab = await pauseTransition(".reveal-page", "transform");
+      assert.ok(pageAtGrab.x > 50 && pageAtGrab.x < 290);
+      await touch("Start", 100, 420);
+      await touch("Move", 78, 420);
+      await wait(50);
+      assert.ok(Math.abs((await pos()) - (pageAtGrab.x - 22)) < 3, "drawer must follow the visible position");
+      await touch("Cancel");
+      await wait(550);
+      const opened = await pos();
+      assert.ok(opened > 300);
+      await touch("Start", 235, 430);
+      await touch("Move", 65, 430);
+      await touch("Move", 115, 430);
+      await touch("End");
+      await wait(550);
+      assert.ok(Math.abs(opened - (await pos())) < 2, "drawer reversal should cancel");
+      await touch("Start", 235, 430);
+      await touch("Move", 60, 430);
+      await wait(150);
+      assert.ok(Math.abs(opened - (await pos()) - 175) < 2);
+      await touch("End");
+      await wait(550);
+      assert.ok(Math.abs(await pos()) < 1);
+      await p.locator(".tabbar__fab").tap();
+      const sheet = p.locator("[role=dialog]");
+      const sheetAtGrab = await pauseTransition("[data-sheet]", "translate");
+      const grabY = Math.round(sheetAtGrab.y + 58);
+      await touch("Start", 40, grabY);
+      await touch("Move", 40, grabY + 20);
+      await wait(65);
+      assert.ok(
+        Math.abs((await sheet.boundingBox()).y - sheetAtGrab.y - 20) < 3,
+        "sheet must follow the visible position",
+      );
+      await touch("Cancel");
+      await wait(650);
+      const top = (await sheet.boundingBox()).y;
+      // 본문에서 12ms 동안 8px 흔들린 경우 닫지 않아야 한다.
+      await sheet.evaluate((el) => {
+        for (const [type, y, time] of [
+          ["touchstart", 500, 1],
+          ["touchmove", 508, 13],
+          ["touchend", 0, 14],
+        ]) {
+          const e = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(e, "timeStamp", { value: time });
+          el.dispatchEvent(Object.assign(e, { touches: y ? [{ clientX: 50, clientY: y }] : [] }));
+        }
+      });
+      await wait(500);
+      assert.equal(await sheet.count(), 1);
+      const y = Math.round(top + 74);
+      await touch("Start", 40, y);
+      await touch("Move", 40, y + 140);
+      await touch("Move", 40, y + 90);
+      await touch("End");
+      await wait(580);
+      assert.equal(await sheet.count(), 1, "sheet reversal should cancel");
+      await touch("Start", 40, y);
+      await touch("Move", 40, y + 110);
+      await wait(100);
+      assert.ok(Math.abs((await sheet.boundingBox()).y - top - 110) < 2);
+      await touch("Cancel");
+      await wait(600);
+      assert.ok(Math.abs((await sheet.boundingBox()).y - top) < 2);
+      await touch("Start", 40, y);
+      await touch("Move", 40, y + 110);
+      await touch("End");
+      await wait(620);
+      assert.equal(await sheet.count(), 0);
+      const captures = await p.evaluate(() => {
+        document.querySelector("article b").textContent = "updated";
+        performance.clearMeasures();
+        const link = document.querySelector(".tabbar__item");
+        link.addEventListener("click", (e) => e.preventDefault(), { once: true });
+        link.click();
+        return performance.getEntriesByName("swipe-back:capture").length;
+      });
+      assert.equal(captures, 0);
+    }
+    const x = Math.floor(width * 0.42);
+    const inner = p.locator("article").first();
+    await inner.evaluate((el) => {
+      const list = document.createElement("div");
+      list.id = "nested";
+      list.style.cssText =
+        "height:320px; overflow-y:auto; overscroll-behavior:contain; position:relative; z-index:1";
+      list.innerHTML = '<div style="height:1200px">list</div>';
+      el.prepend(list);
+      list.scrollTop = 450;
+    });
+    await touch("Start", x, 170);
+    await touch("Move", x, 200);
+    await touch("Move", x, 280);
+    await wait(90);
+    assert.deepEqual(await state(), idle);
+    await touch("End");
+    await wait(120);
+    assert.deepEqual(await state(), idle);
+    assert.ok(await p.locator("#nested").evaluate((el) => el.scrollTop < 450));
+    const nested = p.locator("#nested");
+    await nested.evaluate((el) => {
+      el.scrollTop = 0;
+      el.style.overscrollBehavior = "auto";
+    });
+    await touch("Start", x, 170);
+    await touch("Move", x, 280);
+    await touch("End");
+    await wait(100);
+    assert.deepEqual(await state(), idle);
+    await nested.evaluate(el => el.setAttribute("data-pull-refresh-at-top", ""));
+    await touch("Start", x, 170);
+    await touch("Move", x, 280);
+    await wait(70);
+    assert.ok((await state()).ptr);
+    await touch("Cancel");
+    await wait(500);
+    await nested.evaluate((el) => el.remove());
+    // 복귀 도중 가로 손짓이 시작돼도 세로 전환을 취소하지 않는다.
+    await touch("Start", x, 180);
+    await touch("Move", x, 245);
+    await wait(70);
+    await touch("End");
+    const returning = await pauseTransition("[data-swipe-surface]", "translate");
+    assert.ok(returning.y > 2);
+    await touch("Start", x, 220);
+    await touch("Move", x + 65, 220);
+    const surface = p.locator("[data-swipe-surface]").first();
+    const moving = await surface.boundingBox();
+    assert.ok(Math.abs(moving.x - returning.x - 65) < 3);
+    assert.ok(Math.abs(moving.y - returning.y) < 2);
+    await surface.evaluate((el) => el.getAnimations().forEach((a) => a.play()));
+    await touch("Cancel");
+    await wait(580);
+    assert.ok(Math.abs((await surface.boundingBox()).y) < 1);
+    assert.deepEqual(await state(), idle);
+    await touch("Start", x, 180);
+    await touch("Move", x, 290);
+    await wait(80);
+    assert.ok((await state()).ptr);
+    await touch("Cancel");
+    await wait(500);
+    assert.deepEqual(await state(), idle);
+    await touch("Start", x, 180);
+    await touch("Move", x, 295);
+    await touch("End");
+    await wait(500);
+    assert.deepEqual(await state(), { ...idle, refresh: true });
+    await p.evaluate(() => {
+      window.refreshes = false;
+    });
+    await touch("Start", x, 180);
+    await touch("Move", x + 155, 184);
+    await touch("Move", x + 220, 430);
+    assert.deepEqual(await state(), idle);
+    await touch("End");
+    await wait(600);
+    assert.deepEqual(await state(), { ...idle, back: true });
+    assert.deepEqual(errors, []);
+    console.log(width, rate, n, "gesture checks passed");
+    await p.close();
+  }
+} finally {
+  await b.close();
+}

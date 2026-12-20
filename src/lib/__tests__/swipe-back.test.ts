@@ -1,4 +1,4 @@
-import { attachSwipeBack } from "@/lib/swipe-back/controller";
+import { attachSwipeBack, getExternalBackGesture } from "@/lib/swipe-back/controller";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -186,7 +186,7 @@ describe("MOBILE_SCREENS", () => {
 
 vi.mock("@/lib/swipe-back/history-tracker", () => ({ getBackTarget: () => null }));
 
-it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse"])("밀던 중 %s가 오면 원위치로 돌아온다", (reason) => {
+it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse", "resize", "settle-resize", "external-resize", "external-hide", "external-cancel"])("밀던 중 %s가 오면 원위치로 돌아온다", (reason) => {
   vi.useFakeTimers();
   const node = () => Object.assign(new EventTarget(), {
     style: { transform: "translateY(0px)" }, hasAttribute: () => false, setAttribute: vi.fn(),
@@ -199,7 +199,7 @@ it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse"]
     visibilityState: "hidden",
   });
   const win = Object.assign(new EventTarget(), {
-    setTimeout, clearTimeout, location: { pathname: "/mobile/cleaning/records" },
+    innerWidth: 390, setTimeout, clearTimeout, location: { pathname: "/mobile/cleaning/records" },
     requestAnimationFrame: (fn: () => void) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout,
   });
   vi.stubGlobal("window", win);
@@ -213,6 +213,27 @@ it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse"]
     touches: xs.map(clientX => ({ clientX, clientY: 30 })),
   }));
   try {
+    if (reason.startsWith("external-")) {
+      const gesture = getExternalBackGesture()!;
+      expect(gesture.begin(1)).toBe(true);
+      gesture.move(235);
+      if (reason === "external-hide") win.dispatchEvent(new Event("pagehide"));
+      win.innerWidth = 1024;
+      win.dispatchEvent(new Event("resize"));
+      touch("touchstart", 50);
+      touch("touchmove", 100);
+      gesture.move(280);
+      expect(surface.style.transform).toContain("translate3d(50px");
+      if (reason === "external-cancel") gesture.cancel();
+      else expect(gesture.commit()).toBe(true);
+      touch("touchmove", 115);
+      expect(surface.style.transform).toContain("translate3d(65px");
+      touch("touchcancel");
+      vi.advanceTimersByTime(1000);
+      expect(replace).not.toHaveBeenCalled();
+      expect(surface.style.transform).toBe("translateY(0px)");
+      return;
+    }
     touch("touchstart", 50);
     vi.advanceTimersByTime(40);
     touch("touchmove", reason === "reverse" ? 150 : 80);
@@ -220,7 +241,11 @@ it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse"]
     touch("touchmove", reason === "reverse" ? 90 : 290);
     vi.advanceTimersByTime(30);
     expect(surface.style.transform).toContain("translate3d");
-    if (reason === "pagehide") win.dispatchEvent(new Event(reason));
+    if (reason === "resize" || reason === "settle-resize") {
+      if (reason === "settle-resize") touch("touchend");
+      win.innerWidth = 1024;
+      win.dispatchEvent(new Event("resize"));
+    } else if (reason === "pagehide") win.dispatchEvent(new Event(reason));
     else if (reason === "visibilitychange") doc.dispatchEvent(new Event(reason));
     else if (reason !== "reverse") touch(reason, 290, 320);
     touch("touchend");

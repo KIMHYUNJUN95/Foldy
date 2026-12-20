@@ -48,18 +48,26 @@ type Options = {
 
 /** 콘텐츠 터치가 스크롤인지 시트 드래그인지 판정하기 전의 이동량. */
 const CONTENT_SLOP = 6;
+const FLICK_MIN_DISTANCE = 16;
 const CONTENT_BLOCKED = '[data-sheet-drag="off"], [role="slider"], input[type="range"], [data-swipe-back="off"]';
 
+// offsetTop은 변환 전 자리다. 열리는 중의 translate와 복귀 중의 transform을 함께 반영한다.
+function displayedPosition(sheet: HTMLElement | null) {
+  const scrim = sheet?.parentElement;
+  if (!sheet || !scrim) return { offset: 0, alpha: 1 };
+  const offset = sheet.getBoundingClientRect().top - scrim.getBoundingClientRect().top - sheet.offsetTop;
+  return { offset: offset > 0.5 ? offset : 0, alpha: Number(getComputedStyle(scrim).opacity) };
+}
+
 export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
-  const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [height, setHeight] = useState(0); // 드래그 시작 시 캡처한 시트 높이 (스크림 흐림용)
 
   // 실시간 값을 window 리스너용으로 비춰 둔다.
   const pointerRef = useRef<number | null>(null);
   const candidateRef = useRef(false);
   const draggingRef = useRef(false);
   const dragYRef = useRef(0);
+  const originRef = useRef({ offset: 0, alpha: 1 });
   const startYRef = useRef(0);
   const lastYRef = useRef(0);
   const lastTRef = useRef(0);
@@ -67,8 +75,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
   const heightRef = useRef(0);
   const shownRef = useRef(shown);
   const onDismissRef = useRef(onDismiss);
-  const dragRafRef = useRef(0);
-  const pendingDragYRef = useRef(0);
+  const activeSheet = useRef<HTMLElement | null>(null);
   /** 실시간 드래그를 구동하는 입력 — 핸들(pointer 이벤트) 또는 콘텐츠(touch 이벤트). */
   const sourceRef = useRef<"handle" | "content" | null>(null);
 
@@ -84,57 +91,57 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     if (shown) return;
     candidateRef.current = false;
     pointerRef.current = null;
+    sourceRef.current = null;
     if (dragYRef.current === 0 && !draggingRef.current) return;
     if (draggingRef.current) document.documentElement.removeAttribute("data-gesture");
     draggingRef.current = false;
     dragYRef.current = 0;
-    pendingDragYRef.current = 0;
-    if (dragRafRef.current) {
-      cancelAnimationFrame(dragRafRef.current);
-      dragRafRef.current = 0;
-    }
+    activeSheet.current = null;
     setDragging(false);
-    setDragY(0);
   }, [shown]);
 
   /** 실시간 드래그 단계 — 핸들(pointer)과 콘텐츠(touch) 경로가 공유한다. */
   function follow(y: number, t: number) {
     const dy = y - startYRef.current;
-    const clamped = dy > 0 ? dy : 0; // 아래 방향만
+    const { offset, alpha } = originRef.current;
+    const clamped = Math.max(0, offset + dy);
     const dt = t - lastTRef.current;
     if (dt > 0) velRef.current = (y - lastYRef.current) / dt;
     lastYRef.current = y;
     lastTRef.current = t;
-    dragYRef.current = clamped;
-    pendingDragYRef.current = clamped;
-    if (!dragRafRef.current) {
-      dragRafRef.current = requestAnimationFrame(() => {
-        dragRafRef.current = 0;
-        setDragY(pendingDragYRef.current);
-      });
-    }
+    dragYRef.current = Math.max(0, dy); // 닫기 거리는 이번 손짓만 센다.
+    // 이동마다 React 트리를 갱신하지 않고 판과 배경의 합성 속성만 바꾼다.
+    const sheet = activeSheet.current;
+    const height = heightRef.current;
+    const change = dy < 0 && offset > 0
+      ? (1 - alpha) * (clamped / offset - 1)
+      : alpha * SCRIM_DIM * Math.min(1, Math.max(0, dy) / (height || 1));
+    sheet?.style.setProperty("--foldy-sheet-y", clamped + "px");
+    sheet?.parentElement?.style.setProperty("--foldy-sheet-alpha", String(alpha - change));
   }
 
   /** `y` 에서 실시간 드래그를 시작한다 — 스크림 흐림과 거리 임계값을 위해 시트 높이를 캡처한다. */
   function begin(sheet: HTMLElement | null, y: number, t: number, source: "handle" | "content") {
+    const origin = displayedPosition(sheet);
     const h = sheet?.getBoundingClientRect().height ?? 0;
     heightRef.current = h;
-    setHeight(h);
+    activeSheet.current = sheet;
+    originRef.current = origin;
+    sheet?.style.setProperty("--foldy-sheet-y", origin.offset + "px");
+    sheet?.parentElement?.style.setProperty("--foldy-sheet-alpha", String(origin.alpha));
     startYRef.current = y;
     lastYRef.current = y;
     lastTRef.current = t;
     velRef.current = 0;
     dragYRef.current = 0;
-    pendingDragYRef.current = 0;
     sourceRef.current = source;
     draggingRef.current = true;
     // 끄는 동안은 누름 반응(globals.css 「누름 반응」)을 끈다 — 손가락 아래 줄이 옅어진 채 내려가지 않게.
     document.documentElement.setAttribute("data-gesture", "");
     setDragging(true);
-    setDragY(0);
   }
 
-  function release(cancelled: boolean) {
+  function release(cancelled: boolean, time = 0) {
     pointerRef.current = null;
     draggingRef.current = false;
     document.documentElement.removeAttribute("data-gesture");
@@ -143,13 +150,10 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     const dy = dragYRef.current;
     const threshold = Math.max(DISTANCE_FLOOR, heightRef.current * DISTANCE_RATIO);
     dragYRef.current = 0;
-    pendingDragYRef.current = 0;
-    if (dragRafRef.current) {
-      cancelAnimationFrame(dragRafRef.current);
-      dragRafRef.current = 0;
-    }
-    setDragY(0);
-    if (!cancelled && (dy >= threshold || velRef.current >= VELOCITY_CLOSE)) {
+    activeSheet.current = null;
+    const speed = time - lastTRef.current <= 100 ? velRef.current : 0;
+    const flick = dy >= FLICK_MIN_DISTANCE && speed >= VELOCITY_CLOSE;
+    if (!cancelled && speed > -VELOCITY_CLOSE && (dy >= threshold || flick)) {
       onDismissRef.current();
     }
   }
@@ -162,7 +166,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     }
     function onUp(e: PointerEvent) {
       if (sourceRef.current !== "handle" || pointerRef.current !== e.pointerId) return;
-      release(e.type === "pointercancel");
+      release(e.type === "pointercancel", e.timeStamp);
     }
     // 시스템이 손짓을 중단하면 거리나 속도와 관계없이 제자리로 돌린다.
     function cancel() {
@@ -189,12 +193,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      if (dragRafRef.current) {
-        cancelAnimationFrame(dragRafRef.current);
-        dragRafRef.current = 0;
-      }
     };
-     
   }, []);
 
   // 콘텐츠 드래그 (iOS 시트): 시트 자체에 붙이는 touch 리스너 — 우리가 가져온
@@ -204,6 +203,16 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     if (!sheet) return;
     let startX = 0;
     let startY = 0;
+    let startTime = 0;
+    const held: Animation[] = [];
+    function resume() {
+      for (const animation of held.splice(0)) {
+        if (animation.playState === "paused") animation.play();
+      }
+    }
+    function onHidden() {
+      if (document.hidden) resume();
+    }
     let scroller: HTMLElement | null = null;
 
     function scrollerFor(target: Element | null): HTMLElement | null {
@@ -216,6 +225,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     }
 
     function onTouchStart(e: TouchEvent) {
+      resume();
       candidateRef.current = false;
       if (!shownRef.current || draggingRef.current || e.touches.length !== 1) return;
       // 시트 자체가 스크롤될 때 처음으로 돌아가는 동작을 닫기로 처리하지 않는다.
@@ -230,7 +240,23 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       candidateRef.current = true;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
+      startTime = e.timeStamp;
       scroller = scrollerFor(target);
+      if (scroller && scroller.scrollTop > 0) {
+        candidateRef.current = false;
+        return;
+      }
+      // 방향을 정하기 전에도 손가락 아래에서 열림·복귀 전환이 계속 움직이지 않게 한다.
+      for (const el of [sheet, sheet?.parentElement]) {
+        for (const animation of el?.getAnimations?.() ?? []) {
+          if (!("transitionProperty" in animation) || animation.playState !== "running") continue;
+          if (!["translate", "transform", "opacity"].includes(String(animation.transitionProperty))) continue;
+          const time = animation.currentTime;
+          animation.pause();
+          if (time !== null) animation.currentTime = time;
+          held.push(animation);
+        }
+      }
     }
 
     function onTouchMove(e: TouchEvent) {
@@ -246,23 +272,32 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
       const dy = touch.clientY - startY;
       if (Math.abs(dx) < CONTENT_SLOP && Math.abs(dy) < CONTENT_SLOP) return;
       candidateRef.current = false;
+      resume();
       if (dy <= 0 || Math.abs(dy) <= Math.abs(dx)) return;
       if (sheet!.scrollTop > 0 || (scroller && scroller.scrollTop > 0)) return;
       if (e.cancelable) e.preventDefault();
-      // 터치 시작 지점이 아니라 여기서부터 시작 — 슬롭 거리만큼 튀지 않는다
-      begin(sheet!, touch.clientY, e.timeStamp, "content");
+      begin(sheet!, startY, startTime, "content");
+      follow(touch.clientY, e.timeStamp);
     }
 
     function onTouchEnd(e: TouchEvent) {
+      resume();
       candidateRef.current = false;
-      if (draggingRef.current && sourceRef.current === "content") release(e.type === "touchcancel" || e.touches.length > 0);
+      if (draggingRef.current && sourceRef.current === "content") release(e.type === "touchcancel" || e.touches.length > 0, e.timeStamp);
     }
 
+    window.addEventListener("pagehide", resume);
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("touchstart", resume, { capture: true, passive: true });
     sheet.addEventListener("touchstart", onTouchStart, { passive: true });
     sheet.addEventListener("touchmove", onTouchMove, { passive: false });
     sheet.addEventListener("touchend", onTouchEnd);
     sheet.addEventListener("touchcancel", onTouchEnd);
     return () => {
+      resume();
+      window.removeEventListener("pagehide", resume);
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("touchstart", resume, true);
       sheet.removeEventListener("touchstart", onTouchStart);
       sheet.removeEventListener("touchmove", onTouchMove);
       sheet.removeEventListener("touchend", onTouchEnd);
@@ -281,7 +316,6 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
      
   }, []);
 
-  const dim = height > 0 ? Math.min(1, dragY / height) : 0;
 
   return {
     /** 손가락이 닿아 드래그하는 동안에만 true. */
@@ -291,12 +325,12 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
      * 아니면 undefined 여서 시트 자체의 `translate-y-0 / translate-y-full` 클래스가 슬라이드를 구동한다.
      */
     sheetStyle: {
-      transform: dragging ? `translateY(${dragY}px)` : undefined,
+      transform: dragging ? "translate3d(0, var(--foldy-sheet-y, 0px), 0)" : undefined,
       transition: dragging ? "none" : undefined,
     } as React.CSSProperties,
     /** 스크림/백드롭의 인라인 스타일 — 드래그에 따라 흐려지고, 아니면 클래스가 구동한다. */
     scrimStyle: {
-      opacity: dragging ? 1 - dim * SCRIM_DIM : undefined,
+      opacity: dragging ? "var(--foldy-sheet-alpha, 1)" : undefined,
       transition: dragging ? "none" : undefined,
     } as React.CSSProperties,
     /** 그랩 핸들(선택적으로 헤더 블록)에 펼쳐 넣는다. */

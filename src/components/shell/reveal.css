@@ -1,13 +1,20 @@
 /* 본문과 어두운 막은 같은 원점에서 함께 이동한다. 안쪽 PTR · 뒤로가기 변환은 그대로 둔다. */
+/* 진행률이 긴 본문 목록의 자손에게 전파되지 않게 한다. */
+@property --menu-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+[data-reveal] > :is(.reveal-menu, .reveal-page, .reveal-shade) { --menu-progress: 0; }
+[data-reveal="open"] > :is(.reveal-menu, .reveal-page, .reveal-shade) { --menu-progress: 1; }
 [data-reveal] {
   --menu-width: min(79%, 306px);
-  --menu-progress: 0;
   --menu-time: 280ms;
   --menu-ease: cubic-bezier(.22, .8, .26, 1);
   --menu-scale: .07;
   --menu-shade: .3;
 }
-[data-reveal="open"] { --menu-progress: 1; --menu-time: 340ms; }
+[data-reveal="open"] { --menu-time: 340ms; }
 [data-reveal][data-dragging-menu] { --menu-time: 0ms; }
 .reveal-menu {
   z-index: 2;
@@ -48,4 +55,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-reveal], [data-reveal="open"] { --menu-time: 0ms; }
+}
+
+/* 가로 끌기는 서랍이 맡는다. 스크롤 경계 안쪽에도 지정해 세로 스크롤과 확대는 브라우저에 남긴다. */
+.reveal-menu, .reveal-menu .mm__scroll, .reveal-shade, [data-reveal-handle] {
+  touch-action: pan-y pinch-zoom;
 }

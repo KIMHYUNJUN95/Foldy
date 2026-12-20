@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, type RefObject } from "react";
+import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
 import { haptic } from "@/lib/haptics";
 
 const SLOP = 8;
+const FLICK_MIN_DISTANCE = 16;
 const FLICK = 0.4; // px/ms
 
 // 열기는 메뉴 손잡이만 사용한다. 본문 가로 손짓은 화면 뒤로가기와 각 화면에 맡긴다.
@@ -16,31 +18,68 @@ export function useDrawerDragClose({
   onClose: () => void;
   onOpen: () => void;
 }) {
+  // 버튼으로 전환하거나 당기기를 취소한 뒤 돌아올 때도 실제 전환 구간만 요청한다.
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+    let release: (() => void) | undefined;
+    const stop = () => {
+      release?.();
+      release = undefined;
+    };
+    const handle = (event: TransitionEvent) => {
+      if (event.target !== drawer || event.propertyName !== "transform") return;
+      if (event.type === "transitionrun") release ??= requestSwipeRate(window);
+      else stop();
+    };
+    drawer.addEventListener("transitionrun", handle);
+    drawer.addEventListener("transitionend", handle);
+    drawer.addEventListener("transitioncancel", handle);
+    window.addEventListener("pagehide", stop);
+    return () => {
+      drawer.removeEventListener("transitionrun", handle);
+      drawer.removeEventListener("transitionend", handle);
+      drawer.removeEventListener("transitioncancel", handle);
+      window.removeEventListener("pagehide", stop);
+      stop();
+    };
+  }, [drawerRef]);
+
   useEffect(() => {
     const drawer = drawerRef.current;
     const frame = revealRef.current;
     if (!drawer || !frame) return;
     let phase: "idle" | "pending" | "dragging" = "idle";
     let startX = 0, startY = 0, width = 0, offset = 0;
+    const direction = open ? -1 : 1;
+    const page = frame.querySelector<HTMLElement>(":scope > .reveal-page");
+    let origin = 0, peak = 0, frozen = false;
     let lastX = 0, lastT = 0, velocity = 0;
-    let raf = 0;
+    let release: (() => void) | undefined;
+    const panels = frame.querySelectorAll<HTMLElement>(":scope > :is(.reveal-menu, .reveal-shade, .reveal-page)");
 
     const render = () => {
-      raf = 0;
-      const progress = Math.min(1, Math.max(0, Number(open) + offset / width));
-      frame.style.setProperty("--menu-progress", String(progress));
+      const progress = Math.min(1, Math.max(0, (origin + offset) / width));
+      for (const panel of panels) panel.style.setProperty("--menu-progress", String(progress));
     };
     const finish = (released: boolean) => {
       const dragging = phase === "dragging";
       phase = "idle";
+      if (frozen || dragging) {
+        frozen = false;
+        frame.removeAttribute("data-dragging-menu");
+        for (const panel of panels) panel.style.removeProperty("--menu-progress");
+      }
       if (!dragging) return;
-      cancelAnimationFrame(raf);
-      raf = 0;
+      release?.();
+      release = undefined;
       document.documentElement.removeAttribute("data-gesture");
-      frame.removeAttribute("data-dragging-menu");
-      frame.style.removeProperty("--menu-progress");
-      const direction = open ? -1 : 1;
-      if (released && (offset * direction >= width * .3 || velocity * direction >= FLICK)) {
+      const travel = offset * direction;
+      const reversed = peak - travel >= FLICK_MIN_DISTANCE && velocity * direction <= -FLICK;
+      const remaining = open ? origin : width - origin;
+      const reachedEdge = travel >= FLICK_MIN_DISTANCE && travel >= remaining - 1;
+      const flick = travel >= FLICK_MIN_DISTANCE && velocity * direction >= FLICK;
+      if (released && !reversed && (travel >= width * .3 || reachedEdge || flick)) {
         haptic("light");
         if (open) onClose();
         else onOpen();
@@ -53,6 +92,16 @@ export function useDrawerDragClose({
       const target = event.target instanceof Element ? event.target : null;
       if (!open && !target?.closest("[data-reveal-handle]")) return;
       if (open && target?.closest('input, textarea, select, [contenteditable="true"], [data-swipe-back="off"]')) return;
+      // 전환 중 다시 잡으면 목표 위치가 아닌 현재 보이는 판의 왼쪽을 기준으로 삼는다.
+      width = drawer.getBoundingClientRect().width;
+      if (!width || !page) return;
+      origin = Math.max(0, Math.min(width, page.getBoundingClientRect().left - frame.getBoundingClientRect().left));
+      peak = offset = 0;
+      if (origin > 0 && origin < width) {
+        frozen = true;
+        frame.setAttribute("data-dragging-menu", "");
+        render();
+      }
       phase = "pending";
       startX = lastX = event.touches[0].clientX;
       startY = event.touches[0].clientY;
@@ -67,10 +116,8 @@ export function useDrawerDragClose({
         const dx = x - startX, dy = y - startY;
         if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
         if ((open ? dx >= 0 : dx <= 0) || Math.abs(dx) <= Math.abs(dy) * 1.2) return cancel();
-        width = drawer.getBoundingClientRect().width;
-        if (!width) return cancel();
         phase = "dragging";
-        startX = x;
+        release = requestSwipeRate(window);
         frame.setAttribute("data-dragging-menu", "");
         document.documentElement.setAttribute("data-gesture", "");
       }
@@ -79,7 +126,8 @@ export function useDrawerDragClose({
       lastX = x;
       lastT = event.timeStamp;
       offset = x - startX;
-      if (!raf) raf = requestAnimationFrame(render);
+      peak = Math.max(peak, offset * direction);
+      render();
     };
     const end = (event: TouchEvent) => {
       if (event.timeStamp - lastT > 100) velocity = 0;

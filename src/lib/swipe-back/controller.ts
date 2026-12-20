@@ -22,8 +22,7 @@
  * 튀지 않게, 넘어가는 움직임이 거의 끝날 때 이동을 시작해 새 화면이 빨리 살아나게.
  * 2026-12-20: 입력을 다음 requestAnimationFrame까지 미루지 않는다. iOS 앱에서는 고주사율을 요청하고,
  * 손을 놓은 뒤에는 합성기가 처리할 수 있는 transform 전환을 쓴다.
- * 그동안 메인 스레드가 새 화면을 그리느라 바빠도(도착 직전 이동) 끊기지 않는다. 판의 원래 `transform`(당겨서 새로고침이 쓰는
- * `translateY`)은 뒤에 이어 붙이고 끝나면 그대로 돌려놓는다.
+ * 가로 이동은 transform, 새로고침 뒤 세로 복귀는 translate로 나눠 두 전환이 서로를 끊지 않게 한다.
  */
 
 import { clearNavDirection, setNavDirection } from "@/lib/nav-direction";
@@ -169,6 +168,10 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   let touchStartedAt: number | null = null;
   let offset = 0;
   let width = 0;
+  // 모바일에서는 화면을 옆으로 밀면 넘친 영역까지 innerWidth에 포함될 수 있다.
+  const layoutWidth = () => document.documentElement.clientWidth || window.innerWidth;
+  let viewportWidth = layoutWidth();
+  let interruptedExternal = false;
   let samples: { t: number; x: number }[] = [];
   let layer: Layer | null = null;
   let stopRate: (() => void) | null = null;
@@ -259,10 +262,18 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     layer = null;
   }
 
+  // 방향을 바꿔도 아직 끝나지 않은 세로 복귀는 유지한다.
+  function pullTransition() {
+    const transition = surfaceBase?.transition;
+    return transition?.startsWith("translate ") ? transition : "";
+  }
+
   function showLayer(current: Layer) {
     const rect = surface.getBoundingClientRect();
+    // 세로 복귀 도중에는 움직이는 판 대신 고정된 부모의 위아래 경계를 쓴다.
+    const bounds = surface.parentElement?.getBoundingClientRect() ?? rect;
     // 판(본문) 자리만 보이게 자른다 — 폴드 · 태블릿에서 레일 · 사이드바는 진짜가 그 자리에 그대로 있다.
-    current.root.style.clipPath = `inset(${Math.max(0, rect.top)}px ${Math.max(0, window.innerWidth - rect.right)}px ${Math.max(0, window.innerHeight - rect.bottom)}px ${Math.max(0, rect.left)}px round ${corner}px)`;
+    current.root.style.clipPath = `inset(${Math.max(0, bounds.top)}px ${Math.max(0, window.innerWidth - rect.right)}px ${Math.max(0, window.innerHeight - bounds.bottom)}px ${Math.max(0, rect.left)}px round ${corner}px)`;
     current.root.style.visibility = "visible";
     if (current.content) current.content.style.willChange = "transform";
   }
@@ -271,6 +282,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     const startedAt = performance.now();
     stopRate = requestSwipeRate(window);
     moveCount = 0;
+    viewportWidth = layoutWidth();
     width = surface.getBoundingClientRect().width;
     if (!target) return;
     corner = screenCorner();
@@ -289,7 +301,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
       transition: surface.style.transition,
       willChange: surface.style.willChange,
     };
-    surface.style.transition = "none";
+    surface.style.transition = pullTransition() || "none";
     surface.style.willChange = "transform";
     // 미는 동안은 누름 반응(globals.css 「누름 반응」)을 끈다 — 손가락 아래 줄이 옅어진 채 밀리지 않게.
     document.documentElement.setAttribute("data-gesture", "");
@@ -327,7 +339,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     for (const element of hidden.splice(0)) element.style.visibility = "";
     if (surfaceBase) {
       // 전환을 끈 채 원래 값으로 돌려놓고 스타일을 한 번 확정한 뒤 전환을 되살린다 — 안 그러면 원래 전환(420ms)이 헛돈다.
-      surface.style.transition = "none";
+      surface.style.transition = pullTransition() || "none";
       surface.style.transform = surfaceBase.transform;
       void getComputedStyle(surface).transform;
       surface.style.willChange = surfaceBase.willChange;
@@ -346,7 +358,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   function settle(to: number, velocity: number, done: () => void, doneAt = 1) {
     phase = "settling";
     const { curve, duration, easing } = settleMotion(to - offset, velocity);
-    surface.style.transition = `transform ${duration}ms ${easing}`;
+    surface.style.transition = [pullTransition(), `transform ${duration}ms ${easing}`].filter(Boolean).join(", ");
     if (layer?.content) layer.content.style.transition = `transform ${duration}ms ${easing}`;
     if (layer) layer.dim.style.transition = `opacity ${duration}ms ${easing}`;
     offset = to;
@@ -355,6 +367,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   }
 
   function navigate() {
+    if (cancelIfResized()) return;
     releaseRate();
     const destination = target;
     if (!destination) {
@@ -419,17 +432,28 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
           ? "split pane"
           : hasOpenOverlay()
             ? "overlay open"
-            : // 당겨서 새로고침 중(당기는 중 · 새로고침 중 · 되돌아가는 중) — 판의 transform 을 PTR 이 쥐고 있다. 여기서 밀기를
-              // 시작하면 끝날 때 그때의 transform 을 되돌려 놓아 판이 내려간 채 멈췄다(2026-10-26).
-              surface.hasAttribute("data-ptr-active")
+            : surface.hasAttribute("data-ptr-active")
               ? "pull-to-refresh active"
               : null;
     if (why) swipeDebug(`start: skip — ${why}`);
     return why === null;
   }
 
+  // 회전·폴드 펼침·분할 창 너비 변경 시 옛 거리 기준으로 이동하지 않는다.
+  // 키보드나 주소 표시줄로 높이만 변할 때와 이미 기록 이동을 실행한 뒤에는 개입하지 않는다.
+  function cancelIfResized() {
+    if (phase !== "pending" && phase !== "dragging" && phase !== "settling") return false;
+    if (viewportWidth === layoutWidth() &&
+        (phase === "pending" || Math.abs(surface.getBoundingClientRect().width - width) < 1)) return false;
+    if (phase === "dragging" && touchStartedAt === null) interruptedExternal = true;
+    if (phase === "pending") reset();
+    else teardown();
+    return true;
+  }
+
   function onPageHide() {
     // 숨겨진 화면에서는 전환 타이머가 멎을 수 있어 즉시 복구한다. 이미 시작한 이동은 그대로 둔다.
+    if (phase === "dragging" && touchStartedAt === null) interruptedExternal = true;
     if (phase === "pending") reset();
     else if (phase === "dragging" || phase === "settling") teardown(true);
   }
@@ -454,6 +478,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
     if (touch.clientX < SAFARI_EDGE && isIosSafariTab()) return swipeDebug("start: skip — safari edge");
     target = pickDestination();
     if (!target) return;
+    viewportWidth = layoutWidth();
     touchStartedAt = event.timeStamp;
     startX = touch.clientX;
     startY = touch.clientY;
@@ -463,6 +488,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
 
   function onTouchMove(event: TouchEvent) {
     if (phase !== "pending" && phase !== "dragging") return;
+    if (phase === "pending" && viewportWidth !== layoutWidth() && cancelIfResized()) return;
     if (event.touches.length !== 1) {
       if (phase === "dragging") settle(0, 0, () => teardown(true));
       else reset();
@@ -546,6 +572,7 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
 
   const external: ExternalBackGesture = {
     begin(nextDirection) {
+      interruptedExternal = false;
       if (phase === "settling" || phase === "navigating") return false;
       reset();
       if (!canBegin()) return false;
@@ -559,19 +586,25 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
       return true;
     },
     move(distance) {
-      if (phase !== "dragging") return;
+      if (phase !== "dragging" || touchStartedAt !== null) return;
       offset = Math.max(0, distance);
       samples.push({ t: performance.now(), x: offset });
       if (samples.length > 12) samples.shift();
       render();
     },
     cancel() {
-      if (phase !== "dragging") return;
+      interruptedExternal = false;
+      if (phase !== "dragging" || touchStartedAt !== null) return;
       swipeDebug("external: cancel");
       settle(0, 0, () => teardown(true));
     },
     commit() {
-      if (phase !== "dragging") return false;
+      // 취소된 Android 예측 손짓의 늦은 완료는 일반 뒤로가기 버튼으로 다시 처리하지 않는다.
+      if (interruptedExternal) {
+        interruptedExternal = false;
+        return true;
+      }
+      if (phase !== "dragging" || touchStartedAt !== null) return false;
       swipeDebug(`external: commit at ${Math.round(offset)}/${Math.round(width)}`);
       settle(width, Math.max(0, velocity()), navigate, NAVIGATE_AT_PROGRESS);
       return true;
@@ -579,6 +612,9 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   };
   externalGesture = external;
 
+  const sizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(cancelIfResized);
+  sizeObserver?.observe(surface);
+  window.addEventListener("resize", cancelIfResized);
   window.addEventListener("pagehide", onPageHide);
   document.addEventListener("visibilitychange", onVisibilityChange);
   surface.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -588,6 +624,8 @@ export function attachSwipeBack({ main, surface, isSwipeScreen, replace }: Swipe
   surface.addEventListener("input", onInput, true);
 
   return () => {
+    sizeObserver?.disconnect();
+    window.removeEventListener("resize", cancelIfResized);
     window.removeEventListener("pagehide", onPageHide);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     surface.removeEventListener("touchstart", onTouchStart);

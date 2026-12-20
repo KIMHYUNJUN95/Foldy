@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
 import { useSheetDragDismiss } from "@/components/shell/use-sheet-drag-dismiss";
 import { decideSheetDismiss } from "@/lib/sheet-dismiss-gate";
 
@@ -225,6 +226,19 @@ export function BottomSheet({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const drag = useSheetDragDismiss({ shown, onDismiss: close, sheetRef });
 
+  // 끄는 중에는 계속 유지하고, 열림·취소 복귀·닫힘 때는 전환 시간만 요청한다.
+  useEffect(() => {
+    if (!shown && !closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const release = requestSwipeRate(window);
+    if (drag.dragging) return release;
+    const timer = window.setTimeout(release, closing ? SHEET_CLOSE_MS : SHEET_OPEN_MS);
+    return () => {
+      window.clearTimeout(timer);
+      release();
+    };
+  }, [shown, closing, drag.dragging]);
+
   // 스크림 탭으로 닫으려면 **포인터가 스크림 위에서 눌렸어야** 한다.
   //
   // 시트는 <body> 로 포털되어 화면 전체를 덮는다. 모바일에서 한 번의 탭은
@@ -241,7 +255,7 @@ export function BottomSheet({
    */
   useEffect(() => {
     const sheet = sheetRef.current;
-    if (!sheet || typeof ResizeObserver === "undefined" || typeof sheet.animate !== "function") return;
+    if (drag.dragging || !sheet || typeof ResizeObserver === "undefined" || typeof sheet.animate !== "function") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let last = sheet.offsetHeight;
     let grow: Animation | null = null;
@@ -266,13 +280,16 @@ export function BottomSheet({
       observer.disconnect();
       grow?.cancel();
     };
-  }, []);
+  }, [drag.dragging]);
 
   // 마운트 시 슬라이드 인 (초기 translate-y-full 이 먼저 그려지도록 rAF 두 번).
   useEffect(() => {
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
+    if (closing) return;
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => setShown(true));
+    });
     return () => cancelAnimationFrame(id);
-  }, []);
+  }, [closing]);
 
   const [id] = useState(() => Symbol("sheet"));
 

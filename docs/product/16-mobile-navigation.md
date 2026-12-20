@@ -307,8 +307,8 @@ Implementation note:
     약 170프레임 중 늦은 프레임 1~3개).
   - **판은 `transform` 으로 민다**(전엔 `translate` 속성) — 놓은 뒤의 움직임은 CSS 전환이라 시스템 합성기가 돌릴 수 있는데, 합성기 가속이
     확실한 `transform` 으로 바꿨다. 도착 직전 새 화면을 그리느라 메인 스레드가 바빠도(실측 4배 감속 64~93ms) 움직임은 끊기지 않는다.
-    판의 원래 `transform`(당겨서 새로고침의 `translateY`) · `transition` · `will-change` 는 시작 때 기억해 뒤에 이어 붙이고, 끝나면 전환을 끈 채
-    돌려놓는다(원래 420ms 전환이 헛돌지 않게).
+    뒤로가기는 가로 `transform`, 새로고침은 세로 `translate`로 나눈다. 손을 놓고 본문이 올라오는 도중에
+    뒤로가기를 시작해도 원래 세로 복귀 동작을 끝까지 이어간다.
   - **미는 동안 다시 복제 안 함** — 엔진이 당겨서 새로고침 띠(`[data-ptr-indicator]`)를 숨기는 것을 「내용이 바뀜」으로 세어, 놓은 뒤 움직임
     한가운데서 복제가 메인 스레드를 잡았다. 이제 그 스타일 변경은 세지 않는다(`snapshot-store.ts`).
   - **앱(iOS)** — `Info.plist` 에 `CADisableMinimumFrameDurationOnPhone`(ProMotion 아이폰에서 앱 애니메이션 60Hz 제한 해제). 새 앱 빌드부터.
@@ -319,6 +319,14 @@ Implementation note:
     회귀 검사 — scripts/dev/mobile-swipe-check.mjs, scripts/dev/ios-swipe-rate-test.swift.
   - **손가락에 붙기 (2026-12-20)** — 방향 판정 뒤 첫 이동 거리부터 실제 손가락 위치에 맞춘다. 이동 알림이 한 번이어도 시작점부터 거리와 속도를 잰다.
     미는 중과 놓은 뒤 전환 중에는 예약된 화면 복제를 미룬다. 이전 화면이 없는 바로가기에서는 내용 대신 옅은 로딩 윤곽을 보여 준다.
+  - **모바일 손짓과 전환 (2026-12-20)** — 10px 이상 움직인 첫 방향으로 뒤로가기와 당겨서 새로고침을 구분한다.
+    가로로 밀다 아래로 꺾어도 새로고침이 함께 실행되지 않는다. 사이드바·하단 시트는 처음 인식한 이동량부터 반영하고,
+    16px 미만의 짧은 흔들림은 속도만으로 열거나 닫지 않는다. 시트와 당김은 매번 React 상태를 바꾸지 않고 위치를 바로 갱신한다.
+    열리는 중인 사이드바와 시트를 다시 잡으면 그때 보이는 위치에서 시작한다. 닫는 거리 기준을 넘었더라도
+    손을 떼기 직전 반대 방향으로 빠르게 되밀면 취소한다. 사이드바는 최소 16px 되밀고 0.4px/ms 이상일 때 취소한다.
+    앱은 화면 진입·상하단 바 전환·당김·서랍·시트에도 같은 주사율 요청을 쓴다. 겹친 요청은 마지막 동작에서 해제하고,
+    시스템 스크롤은 브라우저에 맡긴다. 운영 웹 변경만으로 이전 iOS 앱에 네이티브 연결이 생기지는 않는다.
+    `npm run build` 후 `scripts/dev/mobile-gestures-check.mjs`로 방향 전환·취소·첫 이동·중복 실행을 확인한다.
   - 폰: 화면 전체(상단 바 · 탭 바 포함)가 움직인다.
   - 폴드 · 태블릿: 레일 · 사이드바는 제자리, **오른쪽 본문만** 움직이고 이전 화면도 그 칸 안에만 보인다(아이패드 앱처럼).
   - **예외 — 화면 전체를 덮는 위층 화면**(사진 뷰어 · 출근 QR 스캔, 2026-10-13): 셸 밖 `<body>` 에 떠서 스와이프가 닿지 않으므로 `data-native-back-overlay` 를 달고 **왼쪽 위 ×** · Esc · 안드로이드 뒤로가기로 닫는다.
@@ -361,7 +369,8 @@ Implementation note:
     한 화면 60만 자 이하) 두어, 새로고침 · 앱 재시작 뒤나 5단계보다 깊이 갔다 돌아와도 아래에 이전 화면이 깔린다(전에는 빈 회색 판).
     스크롤 위치는 복제본 요소의 `data-sb-scroll` 에 적어 HTML 로 되살려도 맞춘다. 이미지가 아니라 같은 DOM · CSS 라 선명하고 네이티브 빌드가 필요 없다. 화면 밖 요소는
     같은 크기의 빈 칸으로(연달아 밖인 형제는 칸 하나로) 바꿔 노드 1만 2천 개 화면도 350개 남짓이 된다. 복제는 **한가할 때 미리**
-    (화면이 뜬 뒤 · 스크롤 · 내용이 바뀐 뒤) 하고, 떠날 때는 맡기기만 한다 — 떠나는 커밋 안에서 복제하면 반쯤 바뀐 DOM 을 통째로
+    (화면이 뜬 뒤 · 스크롤 종료 250ms 뒤 · 내용이 바뀐 뒤) 한다. 링크 클릭 중에는 복제하지 않고 다른 주소면 유휴 작업을 앞당긴다.
+    떠나기 전에 준비되지 않았다면 최신 상태를 남기기 위해 그때만 동기로 복제한다. 떠나는 커밋 안에서 복제하면 반쯤 바뀐 DOM 을 통째로
     다시 배치해 긴 목록에서 200ms 가 들었다(CPU 4배 감속 측정, 미리 복제로 5~35ms). id 는 지운다.
     **개인정보 · 다시 찍기 (2026-10-26)**: 복제본엔 게스트 이름 · 연락처 같은 화면 내용이 그대로 들어 있다 — 로그아웃 버튼(사이드바 ·
     계정 화면 `<form action={signOut} onSubmit={clearSwipeSnapshots}>`)이 메모리 · sessionStorage(`stayops:swipe-snapshots`)를 비우고
@@ -373,9 +382,12 @@ Implementation note:
     층은 `body` 맨 끝 `position: fixed; z-index: -1; contain: strict` 로 **한가할 때 미리 깔아 두고**(보이지 않게) 밀 때 보이게만 한다
     (드래그 시작 1ms). 미는 동안만 `<main>` · `<body>` 바탕을 투명하게 해 판 뒤로 이 층이 보인다. 이동은 `history.go(-n)`, 옛 판이
     DOM 에서 빠지는 순간(MutationObserver — 그리기 전) 층을 걷는다. 4초 안에 이동이 안 되면 제자리로.
-    **당겨서 새로고침 중엔 시작하지 않는다 (2026-10-26)**: 판의 `transform` 을 PTR 이 쥐고 있는 동안(당기는 중 · 새로고침 중 · 띠가
-    남은 동안) 셸이 판에 `data-ptr-active` 를 달고 `canBegin` 이 거절한다. 전엔 새로고침 중에 밀면 끝날 때 그때의 transform 을 되돌려
-    놓아 판이 내려간 채 멈출 수 있었다.
+    **당기는 동안과 새로고침 요청 중에는** 판의 `data-ptr-active` 표시로 뒤로가기를 막는다. 안쪽 목록을 스크롤한 상태에서 시작하면
+    그 손짓으로 바깥 화면을 새로고침하지 않는다. 세로로 더 넘길 수 있는 내부 목록은 맨 위에서도 같은 규칙을 적용한다.
+    입력칸과 편집 영역 위에서 시작하거나 해당 칸에 포커스가 있는 동안에는 본문을 당겨도 새로고침하지 않는다.
+    뒤로가기 도중 회전·폴드 펼침 등으로 너비가 달라지면 이동을 실행하기 전까지는 손짓을 취소하고 다음 손짓에서 새 너비를 잰다.
+    키보드로 높이만 바뀌는 경우는 유지한다. 이미 시작된 기록 이동은 다시 실행하지 않는다.
+    예약 격자는 `data-pull-refresh-at-top`을 달아 맨 위에서만 당겨서 새로고침할 수 있다. 복귀 중 다시 당기면 새로 당긴 거리만 기준에 넣는다.
   - **iOS(WebKit) 팬 선점 (2026-10-08 `c5cdf12`)**: iOS 는 방향 판정(10px) 전에 스크롤 팬을 시작해, 그 뒤 touchmove 를 막을 수 없어
     아이폰에서 제스처가 통째로 무시됐다(Chromium 은 `touch-action` 이 막아 재현 안 됨). 판정 전이라도 오른쪽으로 뚜렷이 가로인 움직임
     (dx > 1.5|dy|)이면 첫 touchmove 부터 막고, 막을 수 없는 touchmove 여도 가로로 잠갔으면 계속 간다.
@@ -488,7 +500,7 @@ Implementation note:
   **Option B — full-screen pull-to-refresh (2026-06-24):** The PTR indicator is now a `position:fixed`
   panel at the very top of the viewport (`z-[58]`, `bg-background`, height = `safe-area-inset-top +
   52px`). The outer shell wrapper div (header + content + bottom nav combined) carries a
-  `translateY(${contentOffset}px)` so the entire chrome slides down together as the user pulls,
+  `translate: 0 ${contentOffset}px` so the entire chrome slides down together as the user pulls,
   gradually revealing the fixed indicator behind. The inner scroll div no longer holds a `translateY`
   or any inline PTR indicator/gradient curtain. Haptic feedback fires once at the pull threshold
   crossing and once when the refresh starts — both `haptic("light")` (2026-10-26: was a raw
@@ -1250,10 +1262,10 @@ contract so they behave like native iOS sheets.
   `useSheetDragDismiss` 의 `sheetRef` 옵션(시트에 직접 붙인 touch 리스너 — 받은 뒤 `touchmove` 를 막아 목록 고무줄 · 스크롤이 같이
   움직이지 않게). `BottomSheet` 는 늘 켠다. **새 시트 규칙:** 시트 안에 세로로 끄는 자기 제스처를 만들면 `data-sheet-drag="off"`.
 - **Touch target size**: the upper drag area must stay broad and easy to catch. Do not shrink it into a tiny, hard-to-grab strip.
-- **Follow + dim**: while dragging, the sheet follows the finger downward (`translateY`, clamped at 0
+- **Follow + dim**: while dragging, the sheet follows the finger downward (`translate3d`, clamped at 0
   — no upward drag), and the scrim dims in proportion to the drag distance.
 - **Release**: dismiss when pulled past **max(80px, 25% of sheet height)** OR flicked down fast
-  (release velocity ≥ **0.5 px/ms**); otherwise the sheet snaps back to rest. Dismiss reuses the
+  (at least 16px with release velocity ≥ **0.5 px/ms**). An upward flick of at least 0.5 px/ms cancels dismissal even after crossing the distance threshold. Dismiss reuses the
   sheet's existing slide-out + `onClose`, so drag, scrim tap, and Esc all share one exit path.
 - **No header close (X) button**: now that drag-down (plus scrim tap / Esc) dismisses, bottom sheets
   do **not** show a top-right X close button — the slide gesture replaces it. (X icons that serve

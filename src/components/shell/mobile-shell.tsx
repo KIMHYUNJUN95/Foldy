@@ -19,7 +19,8 @@ import "./quick-actions.css";
 import { TabEditor } from "@/components/shell/tab-editor";
 import { SPLIT_PANE_MESSAGE } from "@/lib/split-pane";
 import { attachSwipeBack } from "@/lib/swipe-back/controller";
-import { canStartSwipeBack } from "@/lib/swipe-back/history-model";
+import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
+import { LOCK_DISTANCE, canStartSwipeBack } from "@/lib/swipe-back/history-model";
 import { getHistoryIndex, getHistoryUrl } from "@/lib/swipe-back/history-tracker";
 import { trackScreen } from "@/lib/swipe-back/snapshot-store";
 import { updateBottomNavTabs } from "@/app/account/actions";
@@ -176,6 +177,54 @@ function computeContentOffset(raw: number): number {
   return MAX_DISPLAY_H * raw / (raw + MAX_PULL * 0.4);
 }
 
+// 입력칸을 누르는 순간은 포커스가 옮겨지기 전일 수 있다. 작성 중에는 주변을 당겨도 보호한다.
+function isEditingField(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  return Boolean(target.closest(
+    'textarea, select, [role="textbox"], [role="searchbox"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])',
+  ));
+}
+
+// 안쪽 목록에서 시작한 손짓은 바깥 본문까지 전파돼도 새로고침으로 바꾸지 않는다.
+// 맨 위에서만 셸 당김을 허용하는 격자는 data-pull-refresh-at-top으로 표시한다.
+function innerScrollOwnsPull(target: EventTarget | null, outer: HTMLElement) {
+  if (!(target instanceof Element) || !outer.contains(target)) return true;
+  for (let node: Element | null = target; node && node !== outer; node = node.parentElement) {
+    if (node.scrollTop !== 0) return true;
+    if (node.hasAttribute("data-pull-refresh-at-top") || node.scrollHeight <= node.clientHeight) continue;
+    const style = getComputedStyle(node);
+    if (style.overflowY === "auto" || style.overflowY === "scroll") return true;
+  }
+  return false;
+}
+
+const PULL_RETURN = "translate 420ms cubic-bezier(0.22,1,0.36,1)";
+const LOGO_RETURN = "translate 260ms cubic-bezier(.23, 1, .32, 1)";
+const BAR_RETURN = "opacity 220ms ease, transform 260ms cubic-bezier(.23, 1, .32, 1)";
+const barTransform = (v: number) => `translateY(${(v - 1) * 6}px) scaleX(${0.3 + 0.7 * v})`;
+
+function paintPull(surface: HTMLElement | null, logo: HTMLElement | null, distance: number, dragging: boolean, origin = 0) {
+  if (!surface || !logo) return;
+  const offset = origin + computeContentOffset(distance) * Math.max(0, 1 - origin / MAX_DISPLAY_H);
+  surface.toggleAttribute("data-ptr-active", dragging);
+  surface.style.transition = dragging ? "none" : PULL_RETURN;
+  surface.style.willChange = dragging ? "transform" : "auto";
+  surface.style.translate = `0 ${offset}px`;
+  logo.style.transition = dragging ? "none" : LOGO_RETURN;
+  logo.style.translate = `0 ${Math.max(0, offset / 2 - 25)}px`;
+  const progress = Math.min(1, distance / PULL_THRESHOLD);
+  const bars = logo.firstElementChild?.children;
+  if (!bars) return;
+  for (let k = 0; k < bars.length; k++) {
+    const style = (bars[k] as HTMLElement).style;
+    const v = Math.max(0, Math.min(1, (progress - k * 0.28) / 0.44));
+    style.transition = dragging ? "none" : BAR_RETURN;
+    style.opacity = String(v);
+    style.transform = barTransform(v);
+  }
+}
+
 // 라우트별 스크롤 복원. 앱은 창이 아니라 안쪽 div 를 스크롤하는데, Next 의
 // 기본 스크롤 복원은 이를 추적하지 못해서 뒤로 가면 긴 목록에서 보던 위치를
 // 항상 잃었다. 경로 기준 키이고 모듈 범위라 라우트별 셸 재마운트 사이에도 유지된다
@@ -205,7 +254,7 @@ export function MobileShell({
   const lastScrollYRef = useRef(0);
   const hideAccumRef = useRef(0);
   const showAccumRef = useRef(0);
-  const tickingRef = useRef(false);
+  const scrollFrame = useRef<number | null>(null);
   const [headerVisible, setHeaderVisible] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarChromeLocked, setSidebarChromeLocked] = useState(false);
@@ -231,8 +280,7 @@ export function MobileShell({
   const closeTabSheet = useCallback(() => setTabSheet(null), []);
   // 회사 바꾸기 시트 — 메뉴 서랍 줄 · 태블릿 사이드바 줄이 같은 시트 하나를 연다(PMS 0-B UI).
   const [orgSheetOpen, setOrgSheetOpen] = useState(false);
-  const [pullDistanceState, setPullDistanceState] = useState(0);
-  const [isPulling, setIsPulling] = useState(false);
+  const [isReadyToRefresh, setReadyToRefresh] = useState(false);
   const [isRefreshPending, startRefreshTransition] = useTransition();
   const router = useRouter();
   /**
@@ -257,6 +305,29 @@ export function MobileShell({
   }, []);
   const [entranceDone, setEntranceDone] = useState(false);
   const entranceClass = entranceDone ? undefined : ENTRANCE_CLASS[entrance.kind];
+  useLayoutEffect(() => {
+    if (!entranceClass || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const release = requestSwipeRate(window);
+    const timer = window.setTimeout(release, 350);
+    return () => {
+      window.clearTimeout(timer);
+      release();
+    };
+  }, [entranceClass]);
+  // 네이티브 스크롤은 브라우저에 맡기고, 상하단 바 및 새로고침 복귀 전환 동안만 요청한다.
+  const previousChrome = useRef({ headerVisible, isRefreshPending });
+  useLayoutEffect(() => {
+    const previous = previousChrome.current;
+    previousChrome.current = { headerVisible, isRefreshPending };
+    if (previous.headerVisible === headerVisible && previous.isRefreshPending === isRefreshPending) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const release = requestSwipeRate(window);
+    const timer = window.setTimeout(release, 420);
+    return () => {
+      window.clearTimeout(timer);
+      release();
+    };
+  }, [headerVisible, isRefreshPending]);
   const scrollElRef = useRef<HTMLDivElement | null>(null);
   /**
    * 위 줄 작은 제목(HIG 다듬기 2차, 2026-10-19 — iOS Large Title). 화면의 큰 제목(`[data-large-title]` 또는 첫 `h1`)이
@@ -273,13 +344,14 @@ export function MobileShell({
   const touchStartXRef = useRef(0);
   const isPullingRef = useRef(false);
   const pullDistanceRef = useRef(0);
+  const pullOrigin = useRef(0);
   // PTR 은 맨 위에서 시작한 제스처에서만 켤 수 있다. scrollTop 이 0보다 커지는 순간 해제하여,
   // 손가락을 댄 채 관성/고무줄로 0까지 돌아와도 오래된 기준점으로 PTR 이 켜지지 않는다.
   const ptrEligibleRef = useRef(false);
   const sidebarChromeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // rAF 로 모은 touchmove → setState: ref 는 샘플마다 동기적으로 갱신하지만, 화면에 보이는 React
-  // state setter 는 애니메이션 프레임당 최대 한 번만 호출한다(~120Hz 에서 전체 하위 트리 재렌더를 피한다).
-  const pullRafRef = useRef(0);
+  const pullIndicator = useRef<HTMLSpanElement>(null);
+  const pullRate = useRef<(() => void) | null>(null);
+  const pullTimer = useRef<number | null>(null);
   const { session } = useSession();
   const title = (session && navigationPageTitle(pathname, session.user.preferredLanguage)) ?? suppliedTitle;
   // 합친 메뉴(0-H)는 품은 화면 중 이 사람에게 보이는 것의 숫자만 더해 한 줄에 보인다.
@@ -395,27 +467,32 @@ export function MobileShell({
       showAccumRef.current = 0;
     }
 
-    if (currentY <= 8) {
-      setHeaderVisible(true);
-    }
-
     lastScrollYRef.current = currentY;
-    tickingRef.current = false;
   }, []);
 
   // 스크롤 이벤트마다 새로 만들지 않는다 — 한 번 만든 MediaQueryList 의 `matches` 는 화면 폭이 바뀌면 저절로 갱신된다.
   const foldMqlRef = useRef<MediaQueryList | null>(null);
+  const latestScrollY = useRef(0);
+  useEffect(() => () => {
+    if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = null;
+  }, []);
   const requestVisibilityUpdate = useCallback(
     (currentY: number) => {
       foldMqlRef.current ??= window.matchMedia(FOLD_QUERY);
       if (foldMqlRef.current.matches) {
+        if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
+        scrollFrame.current = null;
         lastScrollYRef.current = currentY;
         setHeaderVisible(true);
         return;
       }
-      if (tickingRef.current) return;
-      tickingRef.current = true;
-      window.requestAnimationFrame(() => updateVisibility(currentY));
+      latestScrollY.current = currentY;
+      if (scrollFrame.current !== null) return;
+      scrollFrame.current = window.requestAnimationFrame(() => {
+        scrollFrame.current = null;
+        updateVisibility(latestScrollY.current);
+      });
     },
     [updateVisibility],
   );
@@ -469,60 +546,54 @@ export function MobileShell({
     lastBadges = rawBadges;
   }, [activeItem, rawBadges, hideBottomNav, pathname, placeholder, split, title, wide]);
 
-  function syncPullDistance(v: number) {
-    pullDistanceRef.current = v;
-    if (pullRafRef.current) return;
-    pullRafRef.current = window.requestAnimationFrame(() => {
-      pullRafRef.current = 0;
-      setPullDistanceState(pullDistanceRef.current);
-    });
-  }
-
-  // 숫자 오프셋 — 표시기의 불투명도/크기 애니메이션에 쓴다(0..REFRESH_DISPLAY_H 범위).
-  const contentOffset = isRefreshPending
-    ? REFRESH_DISPLAY_H
-    : computeContentOffset(pullDistanceState);
-  // 셸 translateY 용 CSS 값. 새로 고치는 중에는 env(safe-area-inset-top)를 더해
-  // 표시기 내용이 노치/상태 바 뒤에 숨지 않고 완전히 그 아래에 놓이게 한다.
-  const shellY = isRefreshPending
-    ? `calc(env(safe-area-inset-top, 0px) + ${REFRESH_DISPLAY_H}px)`
-    : `${computeContentOffset(pullDistanceState)}px`;
-  const isReadyToRefresh = pullDistanceState >= PULL_THRESHOLD;
+  // 연속 입력은 화면과 로고에 바로 반영한다. React에는 안내 문구가 바뀔 때만 알린다.
+  const stopPullRate = useCallback(() => {
+    if (pullTimer.current !== null) window.clearTimeout(pullTimer.current);
+    pullTimer.current = null;
+    pullRate.current?.();
+    pullRate.current = null;
+  }, []);
 
   const mouseDragRef = useRef(false);
   const suppressClickRef = useRef(false);
-  // 시스템이 손짓을 가로채면 touchend가 오지 않으므로 대기 중인 프레임도 함께 거둔다.
   const cancelPull = useCallback(() => {
     mouseDragRef.current = false;
     suppressClickRef.current = false;
     ptrEligibleRef.current = false;
+    if (!isPullingRef.current) return;
     isPullingRef.current = false;
     pullDistanceRef.current = 0;
-    if (pullRafRef.current) {
-      cancelAnimationFrame(pullRafRef.current);
-      pullRafRef.current = 0;
-    }
-    setIsPulling(false);
-    setPullDistanceState(0);
-  }, []);
+    setReadyToRefresh(false);
+    paintPull(surfaceRef.current, pullIndicator.current, 0, false);
+    pullTimer.current = window.setTimeout(stopPullRate, 420);
+  }, [stopPullRate]);
 
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) cancelPull();
+    const onHide = () => {
+      cancelPull();
+      stopPullRate();
     };
-    window.addEventListener("pagehide", cancelPull);
+    const onVisibility = () => {
+      if (document.hidden) onHide();
+    };
+    window.addEventListener("pagehide", onHide);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("pagehide", cancelPull);
+      window.removeEventListener("pagehide", onHide);
       document.removeEventListener("visibilitychange", onVisibility);
-      if (pullRafRef.current) cancelAnimationFrame(pullRafRef.current);
+      stopPullRate();
     };
-  }, [cancelPull]);
+  }, [cancelPull, stopPullRate]);
+
+  const shellY = isRefreshPending
+    ? `calc(env(safe-area-inset-top, 0px) + ${REFRESH_DISPLAY_H}px)`
+    : "0px";
 
   function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
     if (e.touches.length !== 1) return cancelPull();
-    if (sidebarOpen || isRefreshPending) return;
-    ptrEligibleRef.current = e.currentTarget.scrollTop <= 0;
+    if (sidebarOpen || isRefreshPending || document.documentElement.hasAttribute("data-gesture")) return cancelPull();
+    if (isEditingField(e.target) || isEditingField(document.activeElement)) return cancelPull();
+    ptrEligibleRef.current = e.currentTarget.scrollTop <= 0 && !innerScrollOwnsPull(e.target, e.currentTarget);
     if (!ptrEligibleRef.current) return;
     touchStartYRef.current = e.touches[0].clientY;
     touchStartXRef.current = e.touches[0].clientX;
@@ -531,45 +602,33 @@ export function MobileShell({
 
   function handleTouchMove(e: React.TouchEvent<HTMLDivElement>) {
     if (e.touches.length !== 1) return cancelPull();
-    if (isRefreshPending) return;
-    if (e.currentTarget.scrollTop > 0) {
-      // 부적격으로 표시하고 기준점을 다시 잡아, 나중에 0으로 돌아와도 오래된 Y 와 비교하지 않게 한다.
-      ptrEligibleRef.current = false;
-      touchStartYRef.current = e.touches[0].clientY;
-      touchStartXRef.current = e.touches[0].clientX;
-      if (isPullingRef.current) {
-        isPullingRef.current = false;
-        setIsPulling(false);
-        syncPullDistance(0);
-      }
-      return;
-    }
-    if (!ptrEligibleRef.current) {
-      // 맨 위이지만 이 제스처가 scrollTop>0 에서 시작했거나 지나갔다 — PTR 을 켜지 않는다. 기준점은 최신으로 유지한다.
-      touchStartYRef.current = e.touches[0].clientY;
-      touchStartXRef.current = e.touches[0].clientX;
-      return;
+    if (isRefreshPending || !ptrEligibleRef.current) return;
+    // 한 손짓은 한 동작만 맡는다. 뒤로가기의 네이티브 리스너가 React보다 먼저 방향을 정한다.
+    if (document.documentElement.hasAttribute("data-gesture") || e.currentTarget.scrollTop > 0 || isEditingField(document.activeElement)) {
+      return cancelPull();
     }
     const deltaY = e.touches[0].clientY - touchStartYRef.current;
     const deltaX = Math.abs(e.touches[0].clientX - touchStartXRef.current);
-    if (deltaX > Math.abs(deltaY) || deltaY <= 0) {
-      if (isPullingRef.current) {
-        isPullingRef.current = false;
-        setIsPulling(false);
-        syncPullDistance(0);
-      }
-      return;
-    }
     if (!isPullingRef.current) {
+      if (Math.hypot(deltaX, deltaY) < LOCK_DISTANCE) return;
+      if (deltaY <= deltaX) return cancelPull();
+      // 놓은 직후 다시 당겨도 보이는 위치에서 시작한다. 새로고침 기준 거리는 새 손짓만 센다.
+      const surface = surfaceRef.current;
+      const parent = surface?.parentElement;
+      const y = surface && parent ? surface.getBoundingClientRect().top - parent.getBoundingClientRect().top : 0;
+      pullOrigin.current = Math.max(0, y);
       isPullingRef.current = true;
-      setIsPulling(true);
+      if (pullTimer.current !== null) window.clearTimeout(pullTimer.current);
+      pullTimer.current = null;
+      pullRate.current ??= requestSwipeRate(window);
     }
-    // 확정 임계값에서 햅틱 한 번 — 사용자가 72px 를 넘을 때 제스처당 한 번만 울린다.
-    const wasBelowThreshold = pullDistanceRef.current < PULL_THRESHOLD;
-    syncPullDistance(deltaY);
-    if (wasBelowThreshold && deltaY >= PULL_THRESHOLD) {
-      haptic("light");
+    const ready = deltaY >= PULL_THRESHOLD;
+    if (ready !== (pullDistanceRef.current >= PULL_THRESHOLD)) {
+      setReadyToRefresh(ready);
+      if (ready) haptic("light");
     }
+    pullDistanceRef.current = Math.max(0, deltaY);
+    paintPull(surfaceRef.current, pullIndicator.current, pullDistanceRef.current, true, pullOrigin.current);
   }
 
   // PC 「모바일 보기」(iframe) 안에서는 마우스로 끌어내려도 당겨서 새로고침(2026-10-15 사용자 지적 — 마우스는 터치 이벤트가 없어
@@ -583,7 +642,7 @@ export function MobileShell({
     }
   }, []);
   const asTouch = (e: React.PointerEvent<HTMLDivElement>) =>
-    ({ currentTarget: e.currentTarget, touches: [{ clientX: e.clientX, clientY: e.clientY }] }) as unknown as React.TouchEvent<HTMLDivElement>;
+    ({ target: e.target, currentTarget: e.currentTarget, touches: [{ clientX: e.clientX, clientY: e.clientY }] }) as unknown as React.TouchEvent<HTMLDivElement>;
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.pointerType !== "mouse" || e.button !== 0 || !inPreviewRef.current) return;
     mouseDragRef.current = true;
@@ -617,7 +676,7 @@ export function MobileShell({
     const suppressClick = suppressClickRef.current;
     cancelPull();
     suppressClickRef.current = suppressClick;
-    if (dist >= PULL_THRESHOLD) {
+    if (dist >= PULL_THRESHOLD && !isEditingField(document.activeElement)) {
       haptic("light");
       startRefreshTransition(() => { router.refresh(); });
     }
@@ -891,23 +950,23 @@ export function MobileShell({
             새로고침 중엔 공용 로더처럼 숨 쉼. 막대 묶음은 벌어진 틈의 가운데에 둔다. */}
         <span
           aria-hidden="true"
+          ref={pullIndicator}
           className={cn("ptrb-w", isReadyToRefresh && !isRefreshPending && "is-ready")}
           style={{
-            translate: `0 ${Math.max(0, contentOffset / 2 - 25)}px`,
-            transition: isPulling ? "none" : "translate 260ms cubic-bezier(.23, 1, .32, 1)",
+            translate: `0 ${isRefreshPending ? REFRESH_DISPLAY_H / 2 - 25 : 0}px`,
+            transition: LOGO_RETURN,
           }}
         >
           <span className={cn("ptrb", isRefreshPending && "is-busy")}>
             {[0, 1, 2].map((k) => {
-              const p = Math.min(1, pullDistanceState / PULL_THRESHOLD);
-              const v = isRefreshPending ? 1 : Math.max(0, Math.min(1, (p - k * 0.28) / 0.44));
+              const v = isRefreshPending ? 1 : 0;
               return (
                 <i
                   key={k}
                   style={{
                     opacity: v,
-                    transform: `translateY(${(v - 1) * 6}px) scaleX(${0.3 + 0.7 * v})`,
-                    transition: isPulling ? "none" : "opacity 220ms ease, transform 260ms cubic-bezier(.23, 1, .32, 1)",
+                    transform: barTransform(v),
+                    transition: BAR_RETURN,
                   }}
                 />
               );
@@ -1018,22 +1077,20 @@ export function MobileShell({
 
           <div
             className="relative flex h-full w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] fold:min-w-0 fold:flex-1"
-            // 화면 스와이프 뒤로가기에서 손가락을 따라 움직이는 판(`translate` — PTR 의 `transform` 과 따로 논다).
+            // 뒤로가기와 당겨서 새로고침이 방향에 따라 번갈아 맡는 판.
             data-swipe-surface=""
             // 당겨서 새로고침이 판을 움직이는 동안 — 스와이프 뒤로가기가 시작하지 않는다(controller `canBegin`).
-            data-ptr-active={isPulling || isRefreshPending || pullDistanceState > 0 ? "" : undefined}
+            data-ptr-active={isRefreshPending ? "" : undefined}
             ref={surfaceRef}
             style={{
               // z-index: 2 로 이 쌓임 맥락을 고정 PTR 표시기(z-1) 위에 올려,
               // contentOffset = 0 일 때 헤더가 가려지지 않게 한다. 당기는 동안에는 셸이
               // 내려가며 맨 위 틈으로 표시기가 드러난다.
               zIndex: 2,
-              transform: `translateY(${shellY})`,
+              translate: `0 ${shellY}`,
               // 새로고침 뒤 0px을 지나 위로 튀면 하단에 틈이 생기므로 제자리에서 멈춘다.
-              transition: isPulling
-                ? "none"
-                : "transform 420ms cubic-bezier(0.22,1,0.36,1)",
-              willChange: isPulling || isRefreshPending || contentOffset > 0 ? "transform" : "auto",
+              transition: PULL_RETURN,
+              willChange: isRefreshPending ? "transform" : "auto",
             }}
           >
             {/* 상단 바 — OVERLAY(하단 탭 바와 같은 방식). 예전에는 흐름 안의 h-16

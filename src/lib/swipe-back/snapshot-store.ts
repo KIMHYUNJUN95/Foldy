@@ -193,7 +193,7 @@ export type ScreenCapture = {
  * 떠나는 순간(이동 커밋 안)에 복제하면 DOM 이 반쯤 바뀐 상태라 화면 전체를 다시 배치하게 된다 — 긴 목록에서 복제 자체는
  * 27ms 인데 강제 배치가 155ms 를 더했다(CPU 4배 감속). 그래서:
  * - 화면이 뜬 뒤 · 스크롤이 멈춘 뒤 · 내용이 바뀐 뒤 한가할 때(requestIdleCallback) 복제해 둔다.
- * - 링크를 누르는 순간(클릭 capture — 아직 배치가 깨끗하다) 복제본이 오래됐으면 그때 복제한다.
+ * - 다른 화면 링크는 클릭 처리를 막지 않고 다음 유휴 시간에 먼저 복제한다. 같은 탭을 다시 누르면 기존 예약을 유지한다.
  * - 떠날 때는 만들어 둔 것을 맡기기만 한다. 그래도 오래됐으면(버튼으로 이동 직전에 내용이 바뀐 경우) 그 자리에서 복제한다.
  */
 type StoredSnapshot = { index: number; url: string; owner: string; html: string };
@@ -293,7 +293,8 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
   adoptOwner(ownerId);
   let latest: Omit<ScreenSnapshot, "url"> | null = null;
   let stale = true;
-  let lastBuiltAt = 0;
+  let lastBuiltAt = -Infinity;
+  let lastScrollAt = -Infinity;
   let timer = 0;
   let idleHandle = 0;
   const idle = window.requestIdleCallback ?? ((callback: () => void) => window.setTimeout(callback, 50));
@@ -309,22 +310,28 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
     lastBuiltAt = performance.now();
   }
 
+  function scheduleIdle() {
+    timer = 0;
+    idleHandle = idle(() => {
+      idleHandle = 0;
+      if (!stale || !root.isConnected || suspended || owner !== ownerId) return;
+      // 관성 스크롤이 이어지거나 손짓으로 판이 움직이는 동안은 마지막 위치를 기다린다.
+      if (
+        performance.now() - lastScrollAt < RECAPTURE_DELAY_MS ||
+        document.documentElement.hasAttribute("data-gesture") ||
+        root.querySelector("[data-ptr-active]")
+      ) {
+        schedule();
+        return;
+      }
+      build();
+    }, { timeout: 1500 });
+  }
+
   function schedule() {
     if (timer || idleHandle) return;
     const wait = Math.max(RECAPTURE_DELAY_MS, RECAPTURE_MIN_INTERVAL_MS - (performance.now() - lastBuiltAt));
-    timer = window.setTimeout(() => {
-      timer = 0;
-      idleHandle = idle(
-        () => {
-          idleHandle = 0;
-          if (!stale || !root.isConnected) return;
-          // 미는 중에는 움직인 화면을 복제하지 않는다. 취소 뒤 다시 시도하고, 떠나면 dispose에서 취소한다.
-          if (document.documentElement.hasAttribute("data-gesture")) schedule();
-          else build();
-        },
-        { timeout: 1500 },
-      );
-    }, wait);
+    timer = window.setTimeout(scheduleIdle, wait);
   }
 
   function markStale() {
@@ -355,14 +362,19 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
   });
   observer.observe(root, { attributes: true, characterData: true, childList: true, subtree: true });
 
-  const onScroll = () => markStale();
+  const onScroll = () => {
+    lastScrollAt = performance.now();
+    markStale();
+  };
   root.addEventListener("scroll", onScroll, { capture: true, passive: true });
   window.addEventListener("resize", onScroll, { passive: true });
 
   const onClick = (event: MouseEvent) => {
-    if (!stale) return;
-    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-    if (anchor) build();
+    if (!stale || idleHandle || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    if (!anchor || anchor.href === window.location.href || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+    window.clearTimeout(timer);
+    scheduleIdle();
   };
   root.addEventListener("click", onClick, true);
 
@@ -371,7 +383,7 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
   return {
     commit(index, url) {
       // 로그아웃 중 — 떠나는 화면을 맡기지 않는다.
-      if (suspended) return;
+      if (suspended || owner !== ownerId) return;
       // 아직 전달 안 된 변경(같은 커밋 직전의 것)도 센다.
       if (isContentChange(observer.takeRecords())) stale = true;
       if (stale || !latest) build();

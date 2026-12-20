@@ -42,16 +42,17 @@ it("시간 선택 휠은 회전해도 44px 단위와 선택 행의 중심을 유
   expect(wheel.match(/className="drum__pad"/g)).toHaveLength(2);
 });
 
-it("당김 도중 입력 취소와 앱 숨김은 대기 프레임을 해제하고 새로고침하지 않는다", () => {
+it("당김 도중 입력 취소와 앱 숨김은 당김을 해제하고 새로고침하지 않는다", () => {
   const shell = source("shell/mobile-shell.tsx");
   expect(shell.includes("onTouchCancel={cancelPull}")).toBe(true);
   expect(shell).toContain('onPointerCancel={handlePointerCancel}');
-  expect(shell).toContain('window.addEventListener("pagehide", cancelPull)');
+  expect(shell).toContain('window.addEventListener("pagehide", onHide)');
   expect(shell).toContain('document.addEventListener("visibilitychange", onVisibility)');
   expect(shell).toContain("if (e.touches.length !== 1) return cancelPull()");
   const reset = shell.slice(shell.indexOf("const cancelPull ="), shell.indexOf("function handleTouchStart"));
-  expect(reset).toContain("cancelAnimationFrame(pullRafRef.current)");
+  expect(reset).toContain("paintPull(surfaceRef.current, pullIndicator.current, 0, false)");
   expect(reset).toContain("pullDistanceRef.current = 0");
-  expect(reset).toContain("setPullDistanceState(0)");
+  expect(reset).toContain("setReadyToRefresh(false)")
+  expect(reset).toContain("stopPullRate()");
   expect(reset).not.toContain("router.refresh()");
 });

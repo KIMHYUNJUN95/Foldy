@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { BUILDING_KEYS, isBuildingKey } from "../building-key";
 import { COUNTRIES, isCountryCode } from "../guest/countries";
 import { guestInputSchema, missingFields, nameRomanOf, type StoredGuest } from "../guest/fields";
 import { sniffImageType, sniffVideoType } from "../guest/image";
@@ -165,12 +164,6 @@ describe("나머지 도우미", () => {
     expect(token.hash).toBe(hashGuestToken(token.raw));
     expect(token.hash).not.toContain(token.raw);
     expect(isTokenShaped("../etc")).toBe(false);
-  });
-
-  it("건물 키", () => {
-    expect(BUILDING_KEYS).toContain("kabukicho");
-    expect(isBuildingKey("kabukicho")).toBe(true);
-    expect(isBuildingKey("Kabukicho")).toBe(false);
   });
 });
 

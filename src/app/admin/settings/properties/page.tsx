@@ -8,6 +8,7 @@ import { getDictionary } from "@/lib/i18n";
 import { orgScoped } from "@/lib/org-scope/org-scoped";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 
 import { PropertiesConsole, type ConsoleProperty } from "./properties-console";
 import { PropertyTabsFrame } from "./property-tabs";
@@ -30,7 +31,15 @@ function loadCompanyRows(organizationId: OrganizationId) {
     db.from("buildings").select(BUILDING_COLUMNS).order("sort_order", { ascending: true }).order("canonical_name", { ascending: true }),
     db.from("properties").select("id, name, building_id, external_property_id").neq("status", "archived").order("name", { ascending: true }),
     db.from("rooms").select("property_id").eq("status", "active"),
+    // 손님 체크인 링크 id — 따로 읽는다(못 읽어도 건물 화면은 그대로, 링크 구역만 숨긴다).
+    db.from("buildings").select("id, guest_link_id"),
   ]);
+}
+
+/** 체크인 앱 주소(env `CHECKIN_APP_URL`, 서버 전용) — http(s) 주소일 때만, 끝의 `/` 는 뗀다. 없으면 화면은 경로만 보여 준다. */
+function checkinAppUrl(): string | null {
+  const raw = process.env.CHECKIN_APP_URL?.trim().replace(/\/+$/, "") ?? "";
+  return /^https?:\/\/[^\s/]+/.test(raw) ? raw : null;
 }
 
 export default async function PropertiesSettingsPage({ searchParams }: PageProps) {
@@ -52,9 +61,9 @@ export default async function PropertiesSettingsPage({ searchParams }: PageProps
   // 플랫폼 가상 조직(운영자 화면)은 회사 데이터가 없다 — 읽지 않고 빈 회사처럼 보인다.
   const organizationId = sessionOrganizationId(session);
   const empty = { data: [], error: null } as const;
-  const [buildingsResult, propertiesResult, roomsResult] = organizationId
+  const [buildingsResult, propertiesResult, roomsResult, linksResult] = organizationId
     ? await loadCompanyRows(organizationId)
-    : [empty, empty, empty];
+    : [empty, empty, empty, empty];
   const loadFailed = Boolean(buildingsResult.error || propertiesResult.error || roomsResult.error);
   if (loadFailed) {
     console.error(
@@ -68,6 +77,11 @@ export default async function PropertiesSettingsPage({ searchParams }: PageProps
   const buildings: BuildingRecord[] = loadFailed
     ? []
     : ((buildingsResult.data ?? []) as unknown as BuildingRow[]).map(buildingRowToRecord);
+  if (linksResult.error) console.error("[settings/properties] guest link read failed", linksResult.error.code);
+  const guestLinks: Record<string, string> = {};
+  for (const row of (linksResult.data ?? []) as { id: string; guest_link_id: string | null }[]) {
+    if (row.guest_link_id) guestLinks[row.id] = row.guest_link_id;
+  }
   const roomCount = new Map<string, number>();
   for (const room of (roomsResult.data ?? []) as { property_id: string }[]) {
     roomCount.set(room.property_id, (roomCount.get(room.property_id) ?? 0) + 1);
@@ -105,6 +119,9 @@ export default async function PropertiesSettingsPage({ searchParams }: PageProps
           buildings={buildings}
           properties={properties}
           initialKey={initialKey}
+          guestLinks={loadFailed ? {} : guestLinks}
+          checkinBaseUrl={checkinAppUrl()}
+          canRegenerateLink={canEdit && isOrgAdminTier(session.user)}
         />
       )}
     </PropertyTabsFrame>

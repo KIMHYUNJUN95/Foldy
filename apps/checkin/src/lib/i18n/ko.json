@@ -48,6 +48,12 @@
     "pageTitle": "페이지를 찾을 수 없어요",
     "pageBody": "예약 메시지의 링크로 다시 열어 주세요."
   },
+  "linkClosed": {
+    "title": "이 링크는 더 이상 쓸 수 없어요",
+    "body": "숙소에서 받은 새 링크로 열거나, 예약 메시지로 직원에게 문의해 주세요.",
+    "busyTitle": "잠시 뒤 다시 열어 주세요",
+    "busyBody": "짧은 시간에 여러 번 열려서 잠시 멈췄어요. 10분쯤 뒤에 다시 열어 주세요."
+  },
   "locked": {
     "title": "잠깐 멈췄어요",
     "body": "여러 번 맞지 않아서 잠시 찾기를 막았어요. 다른 사람이 예약을 엿보지 못하게 하려는 거예요.",
@@ -210,17 +216,6 @@
     "companion": "동행",
     "child": "어린이",
     "note": "체크인이 끝나서 명부는 더 고칠 수 없어요. 고칠 곳이 있으면 직원에게 알려 주세요."
-  },
-  "buildings": {
-    "arakicho_a": "아라키초A",
-    "arakicho_b": "아라키초B",
-    "kabukicho": "가부키초",
-    "takadanobaba": "다카다노바바",
-    "okubo_a": "오쿠보A",
-    "okubo_b": "오쿠보B",
-    "okubo_c": "오쿠보C",
-    "stay_ari": "STAY ARI Apartment Hotel",
-    "sano": "사노"
   },
   "fields": {
     "name_roman": "이름(로마자)",

@@ -30,6 +30,20 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 닫힌 링크 안내(`/p/<링크 id>`) 본문만 — 일본어 · 중국어는 띄어쓰기가 없어 keep-all 이면 「、」 뒤에서만 끊겨 마지막 줄에
+   「。」 한 글자가 남는다. 앱 전체에 걸면 다른 화면에 새 한 글자 줄이 생겨서 이 본문에만 건다(제목은 keep-all + balance 그대로). */
+html:lang(ja) .link-notice-body,
+html:lang(zh-Hans) .link-notice-body {
+  word-break: normal;
+}
+/* 제목은 일본어만, 문절 단위 줄바꿈을 아는 브라우저에서만 — 모르는 브라우저는 keep-all 그대로(normal 로 떨어뜨리면 단어 가운데서 끊긴다). */
+@supports (word-break: auto-phrase) {
+  html:lang(ja) .link-notice-body,
+  html:lang(ja) .link-notice-title {
+    word-break: auto-phrase;
+  }
+}
+
 html:lang(ja) body {
   font-family: "Inter Tight", "Noto Sans JP", system-ui, sans-serif;
 }

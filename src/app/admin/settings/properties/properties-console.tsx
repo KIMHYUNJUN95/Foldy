@@ -19,6 +19,7 @@ import {
   setBuildingArchivedAction,
   type PropertiesActionError,
 } from "./actions";
+import { GuestLinkSection } from "./guest-link-section";
 import {
   BUILDING_CODE_MAX,
   BUILDING_CODE_RE,
@@ -139,6 +140,9 @@ export function PropertiesConsole({
   buildings,
   properties,
   initialKey,
+  guestLinks,
+  checkinBaseUrl,
+  canRegenerateLink,
 }: {
   copy: Copy;
   locale: Locale;
@@ -148,6 +152,12 @@ export function PropertiesConsole({
   buildings: ConsoleBuilding[];
   properties: ConsoleProperty[];
   initialKey: string | null;
+  /** 건물 id → 손님 체크인 링크 id. 못 읽었으면 빈 객체(링크 구역을 그리지 않는다). */
+  guestLinks: Record<string, string>;
+  /** 체크인 앱 주소(서버 env `CHECKIN_APP_URL`). 없으면 경로만 보여 준다. */
+  checkinBaseUrl: string | null;
+  /** 링크 다시 만들기 = 어드민 단계만(액션이 다시 본다). */
+  canRegenerateLink: boolean;
 }) {
   const active = useMemo(() => buildings.filter((b) => b.status === "active").sort((a, b) => a.sortOrder - b.sortOrder), [buildings]);
   const archived = useMemo(() => buildings.filter((b) => b.status === "archived"), [buildings]);
@@ -167,7 +177,8 @@ export function PropertiesConsole({
   const [order, setOptimisticOrder] = useOptimistic(serverOrder);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  const { toast, showActionToast, dismiss: dismissToast, setPaused: setToastPaused } = useAdminToast();
+  const { toast, showToast, showActionToast, dismiss: dismissToast, setPaused: setToastPaused } = useAdminToast();
+  const [modalHost, setModalHost] = useState<HTMLDivElement | null>(null);
   /** 그사이 누가 순서 · 연결을 바꿨다 — 화면을 고치지 않고 다시 불러오기를 권한다(서버가 `stale` 로 알려 준다). */
   function askReload() {
     showActionToast(copy.staleToast, { label: copy.reload, onAction: () => router.refresh() }, ADMIN_TOAST_ACTION_MS);
@@ -1146,6 +1157,19 @@ export function PropertiesConsole({
 
                 </>
               )}
+              {selection.mode === "building" && selectedBuilding && guestLinks[selectedBuilding.id] ? (
+                <GuestLinkSection
+                  key={selectedBuilding.id}
+                  copy={copy}
+                  buildingId={selectedBuilding.id}
+                  guestLinkId={guestLinks[selectedBuilding.id]}
+                  baseUrl={checkinBaseUrl}
+                  checkinEnabled={selectedBuilding.checkinEnabled && selectedBuilding.status === "active"}
+                  canRegenerate={canRegenerateLink}
+                  modalHost={modalHost}
+                  onToast={(message) => showToast(message)}
+                />
+              ) : null}
               {error ? (
                 <p className="stw-err" role="alert">
                   {error}
@@ -1244,6 +1268,7 @@ export function PropertiesConsole({
         </>
       ) : null}
 
+      <div ref={setModalHost} />
       {toast ? <AdminToast message={toast.message} action={toast.action} onDismiss={dismissToast} onPauseChange={setToastPaused} /> : null}
     </>
   );

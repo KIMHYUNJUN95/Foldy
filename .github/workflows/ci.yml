@@ -66,3 +66,33 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # 2026-12-21(0-D ⑤ S3-3): 셀프 체크인 앱(apps/checkin)은 자기 package.json · lock 을 가진 별도 앱이라 위 작업이 돌리지 않는다.
+  # 같은 검증(테스트 · lint · build)을 따로, 나란히 돌린다. 비밀값은 쓰지 않는다 — build 는 env 없이 끝까지 돈다(화면이 모두 요청 때 그려진다).
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/checkin
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/checkin/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build

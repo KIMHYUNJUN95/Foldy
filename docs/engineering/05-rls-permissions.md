@@ -2793,6 +2793,10 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 - **2026-12-21 새 칸 6개(`202701210101`, 0-D ⑤ S2, 운영 적용 대기)**: `operational_excluded` · `checkin_enabled` · `room_code_style` · `room_code_prefix` · `payroll_summary_code` · `name_aliases`. 정책 · GRANT 변화 없음 — 표 단위 GRANT 만 있어(칸 단위 GRANT 없음) 새 칸도 조직 멤버 읽기 · 서비스 키 쓰기 그대로. 설정 화면 저장은 `property_info.edit`(서버 액션에서 다시 확인) + 조직 범위.
 - **2026-12-21 체크인 칸 4개(`202701230101`, 0-D ⑤ S3-1, 운영 적용 대기)**: `guest_link_id` · `whole_unit` · `room_label_aliases` · `extra_names`. 정책 · GRANT 변화 없음(표 단위 GRANT 만 — 조직 멤버 읽기 · 서비스 키 쓰기 그대로, anon 은 못 읽음). `guest_link_id` 는 모든 회사를 통틀어 unique — 주소 `/p/<id>` 만으로 회사 · 건물을 정하려는 것이고, 체크인 앱은 서비스 키로 읽은 뒤 그 줄의 `organization_id` 로만 범위를 정한다(S3-2 · S3-3). 남의 id 를 넣으면 23505 로 쓰이고 있다는 것만 드러난다(공개 값). 로컬 역할 확인: 멤버는 자기 회사 줄만 읽음 · 멤버/anon UPDATE 42501 · anon SELECT 42501(`scripts/dev/0d5-s3-apply-check.sql`).
+- **2026-12-21 버린 손님 링크 id(`202701240101`, 0-D ⑤ S3-3, 운영 적용 대기)**: 새 표 `buildings_retired_guest_links` — RLS 켬 · **정책 없음** · anon · authenticated 는 아무 권한도 없음(SELECT · 쓰기 · TRUNCATE 모두 42501) · **service_role 은 SELECT 만**(INSERT · UPDATE · DELETE · TRUNCATE 42501). 줄은 `buildings` 의 security definer 트리거(`buildings_guard_guest_link`, 빈 search_path, 실행 권한 public · anon · authenticated 회수)만 넣는다 → 앱 코드 · 서비스 키로도 기록을 지우거나 고칠 수 없다. 표가 회사에 걸쳐 있지만(버린 id 는 모든 회사가 못 쓴다) 읽는 쪽은 체크인 앱 서버 하나이고 「이 id 가 버린 것인가」만 본다 — 회사 · 건물 칸은 화면에 내보내지 않는다.
+  - 링크 다시 만들기 액션(`regenerateGuestLinkAction`): `property_info.edit` **그리고 어드민 단계**(`isOrgAdminTier` — 플랫폼 운영자 · 지원 보기 세션 제외). 매니저는 건물을 고칠 수 있어도 링크는 다시 못 만든다(인쇄한 QR 이 끊기는 일). 서비스 키 + `orgScoped()` — 다른 회사 건물 id 는 `not_found`.
+  - 체크인 앱: 주소 · 예약 찾기 요청은 회사를 고르지 못한다 — 링크 id 한 줄(`buildings.guest_link_id`)이 정한 `organization_id` 로 `stays` · `stay_rooms` · `reservations` · `stay_tokens` 읽기 · 쓰기를 모두 좁히고, 잠금 · 횟수 키(HMAC)에도 회사 id 가 들어간다(같은 건물 키를 쓰는 두 회사가 잠금을 같이 쓰지 않는다). 문서 16.
+  - 확인(PGlite, 실제 역할): `src/lib/__tests__/buildings-guest-link-retired.test.ts`.
 
 ## 2026-12-08 저장소 정리 · announcement-images 비공개 버킷 (`202612080301_announcement_images_private.sql`, **로컬만 적용 · 운영 적용 대기**, PMS 0-F)
 

@@ -69,6 +69,7 @@ export const ORG_OWNED_TABLES = [
   "bug_reports", // public
   "building_listing_links", // public
   "buildings", // public
+  "buildings_retired_guest_links", // public
   "cleaning_assign_setting_logs", // public
   "cleaning_assign_settings", // public
   "cleaning_assignments", // public

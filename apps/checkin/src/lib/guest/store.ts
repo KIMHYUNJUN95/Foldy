@@ -57,15 +57,17 @@ function firstPhone(row: Phoneish): string | null {
   return row.phone || row.mobile || row.guest_phone || row.guestPhone || null;
 }
 
-/** 「예약 찾기」 후보 — 그 건물 · 그 날짜에 체크인하는 열린 stay 와 예약 줄(이름 · 번호 · 전화만). */
+/** 「예약 찾기」 후보 — 그 회사 · 그 건물 · 그 날짜에 체크인하는 열린 stay 와 예약 줄(이름 · 번호 · 전화만). 모든 읽기를 회사 id 로 좁힌다. */
 export async function readClaimCandidates(
   db: CheckinServiceClient,
+  organizationId: string,
   propertyKey: string,
   checkInDate: string,
 ): Promise<ClaimCandidate[]> {
   const { data: stays, error } = await db
     .from("stays")
     .select("id, check_in_date")
+    .eq("organization_id", organizationId)
     .eq("property_key", propertyKey)
     .eq("check_in_date", checkInDate)
     .in("status", [...CLAIMABLE]);
@@ -75,6 +77,7 @@ export async function readClaimCandidates(
   const { data: rooms, error: roomError } = await db
     .from("stay_rooms")
     .select("stay_id, reservation_id")
+    .eq("organization_id", organizationId)
     .in("stay_id", stays.map((stay) => stay.id));
   if (roomError) throw new Error(`stay_rooms 읽기 실패: ${roomError.message}`);
   const reservationIds = (rooms ?? []).map((room) => room.reservation_id as string);
@@ -86,6 +89,7 @@ export async function readClaimCandidates(
     .select(
       "id, guest_name, api_reference:raw_payload->>apiReference, phone:raw_payload->>phone, mobile:raw_payload->>mobile, guest_phone:raw_payload->>guest_phone, guestPhone:raw_payload->>guestPhone",
     )
+    .eq("organization_id", organizationId)
     .in("id", reservationIds);
   if (resError) throw new Error(`reservations 읽기 실패: ${resError.message}`);
 

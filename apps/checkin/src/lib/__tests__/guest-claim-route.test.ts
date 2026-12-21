@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BUILDING_HOUR_ALERT_FAILURES, MAX_FAILURES } from "../guest/limits";
 import { fakeCheckinDb, type FakeDb } from "./fake-checkin-db";
+import { buildingRow } from "./fixtures/buildings";
 
 // POST /api/guest/claim — IP 를 바꿔 가며 전화 뒤 4자리를 넣어 보는 것을 막는지. DB 는 가짜.
 const state = vi.hoisted(() => ({ db: null as unknown }));
@@ -25,7 +26,7 @@ function claim(body: Record<string, unknown>, ip = `203.0.113.${++ipCounter}`) {
     new Request("https://checkin.example/api/guest/claim", {
       method: "POST",
       headers: { "x-forwarded-for": ip },
-      body: JSON.stringify({ building: "stay_ari", lastName: "Tanaka", firstName: "Yuki", checkInDate: "2026-11-13", ...body }),
+      body: JSON.stringify({ link: "tower-link", lastName: "Tanaka", firstName: "Yuki", checkInDate: "2026-11-13", ...body }),
     }),
   );
 }
@@ -34,7 +35,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   vi.stubEnv("CHECKIN_HASH_SECRET", "test-secret");
-  db = fakeCheckinDb({ stays: [{ id: "stay-1", organization_id: "org-1" }] });
+  db = fakeCheckinDb({
+    stays: [{ id: "stay-1", organization_id: "org-1" }],
+    buildings: [buildingRow("org-1", "tower", { guest_link_id: "tower-link" })],
+  });
   state.db = db;
 });
 

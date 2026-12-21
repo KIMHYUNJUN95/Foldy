@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  attemptKeys,
   claimBuildingKey,
   claimLock,
   claimNameKey,
+  linkMissKey,
   NAME_DAY_MAX_FAILURES,
   windowLock,
   type AttemptRow,
 } from "../guest/limits";
 
 const SECRET = "test-secret";
+const ORG = "org-1";
+const OTHER_ORG = "org-2";
 const now = new Date("2026-11-13T03:00:00Z");
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
 const fails = (n: number, stepMs: number, startMs = 0): AttemptRow[] =>
@@ -17,19 +21,44 @@ const fails = (n: number, stepMs: number, startMs = 0): AttemptRow[] =>
 
 describe("예약 찾기 — IP 와 무관한 이름 키", () => {
   it("성 · 이름 순서 · 띄어쓰기 · 대소문자 · 악센트가 달라도 같은 키", () => {
-    const base = claimNameKey("stay_ari", "2026-11-13", "Tanaka", "Yuki", SECRET);
-    expect(claimNameKey("stay_ari", "2026-11-13", "YUKI", "TANAKA", SECRET)).toBe(base);
-    expect(claimNameKey("stay_ari", "2026-11-13", "tana", "kayuki", SECRET)).toBe(base);
-    expect(claimNameKey("stay_ari", "2026-11-13", "Tanaka-Yuki", "x", SECRET)).not.toBe(base);
-    expect(claimNameKey("stay_ari", "2026-11-13", "Tánaka", "Yuki", SECRET)).toBe(base);
+    const base = claimNameKey(ORG, "tower", "2026-11-13", "Tanaka", "Yuki", SECRET);
+    expect(claimNameKey(ORG, "tower", "2026-11-13", "YUKI", "TANAKA", SECRET)).toBe(base);
+    expect(claimNameKey(ORG, "tower", "2026-11-13", "tana", "kayuki", SECRET)).toBe(base);
+    expect(claimNameKey(ORG, "tower", "2026-11-13", "Tanaka-Yuki", "x", SECRET)).not.toBe(base);
+    expect(claimNameKey(ORG, "tower", "2026-11-13", "Tánaka", "Yuki", SECRET)).toBe(base);
   });
 
   it("건물 · 날짜가 다르면 다른 키, 원문 이름은 키에 없다", () => {
-    const base = claimNameKey("stay_ari", "2026-11-13", "Tanaka", "Yuki", SECRET);
-    expect(claimNameKey("okubo_a", "2026-11-13", "Tanaka", "Yuki", SECRET)).not.toBe(base);
-    expect(claimNameKey("stay_ari", "2026-11-14", "Tanaka", "Yuki", SECRET)).not.toBe(base);
+    const base = claimNameKey(ORG, "tower", "2026-11-13", "Tanaka", "Yuki", SECRET);
+    expect(claimNameKey(ORG, "annex", "2026-11-13", "Tanaka", "Yuki", SECRET)).not.toBe(base);
+    expect(claimNameKey(ORG, "tower", "2026-11-14", "Tanaka", "Yuki", SECRET)).not.toBe(base);
     expect(base).not.toMatch(/TANAKA|YUKI/i);
-    expect(claimBuildingKey("stay_ari", SECRET)).not.toBe(claimBuildingKey("okubo_a", SECRET));
+    expect(claimBuildingKey(ORG, "tower", SECRET)).not.toBe(claimBuildingKey(ORG, "annex", SECRET));
+  });
+});
+
+describe("예약 찾기 — 키는 회사마다 다르다", () => {
+  it("같은 건물 키를 쓰는 두 회사가 잠금 · 횟수를 같이 쓰지 않는다", () => {
+    const ip = "203.0.113.7";
+    expect(attemptKeys(ip, ORG, "tower", SECRET).keyHash).not.toBe(attemptKeys(ip, OTHER_ORG, "tower", SECRET).keyHash);
+    expect(claimNameKey(ORG, "tower", "2026-11-13", "Tanaka", "Yuki", SECRET)).not.toBe(
+      claimNameKey(OTHER_ORG, "tower", "2026-11-13", "Tanaka", "Yuki", SECRET),
+    );
+    expect(claimBuildingKey(ORG, "tower", SECRET)).not.toBe(claimBuildingKey(OTHER_ORG, "tower", SECRET));
+  });
+
+  it("IP 분당 횟수 키는 회사와 무관하다(한 IP 의 전체 요청 수)", () => {
+    expect(attemptKeys("203.0.113.7", ORG, "tower", SECRET).ipHash).toBe(attemptKeys("203.0.113.7", OTHER_ORG, "annex", SECRET).ipHash);
+  });
+
+  it("회사 id · 건물 키의 경계가 섞이지 않는다", () => {
+    expect(claimBuildingKey("a|b", "c", SECRET)).not.toBe(claimBuildingKey("a", "b|c", SECRET));
+  });
+
+  it("주소 찾기 실패 키는 IP 마다 다르고 IP 원문이 없다", () => {
+    expect(linkMissKey("203.0.113.7", SECRET)).not.toBe(linkMissKey("203.0.113.8", SECRET));
+    expect(linkMissKey("203.0.113.7", SECRET)).not.toContain("203.0.113.7");
+    expect(linkMissKey("203.0.113.7", SECRET)).not.toBe(attemptKeys("203.0.113.7", ORG, "tower", SECRET).ipHash);
   });
 });
 

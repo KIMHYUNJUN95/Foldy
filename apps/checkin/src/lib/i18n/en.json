@@ -48,6 +48,12 @@
     "pageTitle": "Page not found",
     "pageBody": "Please open the link from your booking message again."
   },
+  "linkClosed": {
+    "title": "This link is no longer valid",
+    "body": "Please open the new link from your accommodation, or ask the staff through your booking message.",
+    "busyTitle": "Please try again shortly",
+    "busyBody": "This page was opened too many times in a short while, so it is paused. Please try again in about 10 minutes."
+  },
   "locked": {
     "title": "Paused for a moment",
     "body": "Several tries didn't match, so finding is paused for a while. This keeps others from peeking at bookings.",
@@ -210,17 +216,6 @@
     "companion": "Guest",
     "child": "Child",
     "note": "Check-in is finished, so the register can't be changed. Tell the staff if anything needs fixing."
-  },
-  "buildings": {
-    "arakicho_a": "Arakicho A",
-    "arakicho_b": "Arakicho B",
-    "kabukicho": "Kabukicho",
-    "takadanobaba": "Takadanobaba",
-    "okubo_a": "Okubo A",
-    "okubo_b": "Okubo B",
-    "okubo_c": "Okubo C",
-    "stay_ari": "STAY ARI Apartment Hotel",
-    "sano": "Sano"
   },
   "fields": {
     "name_roman": "Name (as in passport)",

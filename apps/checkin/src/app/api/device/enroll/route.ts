@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { discardAttempts, markSucceeded, priorCount, recordPending } from "@/lib/guest/attempts";
-import { attemptKeys, ENROLL_GLOBAL_MAX_FAILURES, ENROLL_GLOBAL_WINDOW_MS, NO_IP_HASH, scopeKey } from "@/lib/guest/limits";
+import { ENROLL_GLOBAL_MAX_FAILURES, ENROLL_GLOBAL_WINDOW_MS, NO_IP_HASH, scopeAttemptKeys, scopeKey } from "@/lib/guest/limits";
 import { clientIp, json, readJson, serverError } from "@/lib/guest/request";
 import { newGuestToken } from "@/lib/guest/token";
 import { createCheckinServiceClient } from "@/lib/supabase/service";
@@ -30,8 +30,8 @@ export async function POST(request: Request) {
   try {
     const db = createCheckinServiceClient();
     const now = new Date();
-    // 시도 기록은 「예약 찾기」와 같은 표 — 키 자리에 건물 대신 "device-enroll".
-    const { keyHash, ipHash } = attemptKeys(clientIp(request), "device-enroll", secret);
+    // 시도 기록은 「예약 찾기」와 같은 표 — 등록 전이라 회사가 없어 고정 이름 "device-enroll" 로 만든 키.
+    const { keyHash, ipHash } = scopeAttemptKeys(clientIp(request), "device-enroll", secret);
     const globalKey = scopeKey("device-enroll", secret);
     const own = await recordPending(db, [
       { key_hash: keyHash, ip_hash: ipHash },

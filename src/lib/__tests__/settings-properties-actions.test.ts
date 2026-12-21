@@ -98,19 +98,22 @@ class FakeQuery implements PromiseLike<Result> {
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({ from: (t: string) => new FakeQuery(t) }) }));
-vi.mock("@/lib/activity-log", () => ({ logActivityAfterResponse: vi.fn(async () => undefined) }));
+const logActivity = vi.hoisted(() => vi.fn<(entry: Record<string, unknown>) => Promise<undefined>>(async () => undefined));
+vi.mock("@/lib/activity-log", () => ({ logActivityAfterResponse: logActivity }));
 vi.mock("@/lib/buildings/catalog", () => ({ revalidateBuildingCatalog: vi.fn() }));
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
 const ORG_B = "00000000-0000-4000-8000-00000000000b";
 let capabilities: string[] = ["property_info.edit"];
 let organizationId: string | null = ORG_A;
+let orgTier: "admin" | "manager" | "staff" | null = "admin";
+let platformOperator = false;
 
 vi.mock("@/lib/admin-session", () => ({
   getAdminSessionForApi: vi.fn(async () => ({
     ok: true,
     session: {
-      user: { id: "11111111-1111-4111-8111-111111111111", name: "Tester" },
+      user: { id: "11111111-1111-4111-8111-111111111111", name: "Tester", orgTier, platformOperator },
       organization: { id: organizationId },
       capabilities,
     },
@@ -165,6 +168,8 @@ beforeEach(() => {
   hook = null;
   capabilities = ["property_info.edit"];
   organizationId = ORG_A;
+  orgTier = "admin";
+  platformOperator = false;
   tables.buildings = [buildingRow(A1, ORG_A, "maple", "Maple House", "active", 10), buildingRow(A2, ORG_A, "cedar", "Cedar Hotel", "active", 20), buildingRow(B1, ORG_B, "other", "Other Co Inn")];
   tables.properties = [
     { id: PA, organization_id: ORG_A, name: "Maple House", building_id: null, status: "active" },
@@ -413,5 +418,92 @@ describe("운영 설정 칸 저장", () => {
     const created = tables.buildings.find((r) => r.building_key === "birch")!;
     expect(created.organization_id).toBe(ORG_A);
     expect(created.room_code_prefix).toBe("MP");
+  });
+});
+
+describe("손님 체크인 링크 다시 만들기(0-D ⑤ S3-3)", () => {
+  const LINK_RE = /^[0-9a-f]{10}$/;
+  const linkOf = (id: string) => tables.buildings.find((r) => r.id === id)!.guest_link_id as string;
+  beforeEach(() => {
+    logActivity.mockClear();
+    for (const row of tables.buildings) row.guest_link_id = `${row.building_key as string}-link`;
+  });
+
+  it("어드민이 다시 만들면 무작위 16진수 10자로 바뀌고 새 id 를 돌려준다 · 다른 건물은 그대로", async () => {
+    const result = await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.guestLinkId).toMatch(LINK_RE);
+    expect(linkOf(A1)).toBe(result.guestLinkId);
+    expect(linkOf(A2)).toBe("cedar-link");
+    expect(linkOf(B1)).toBe("other-link");
+    expect(logActivity).toHaveBeenCalledTimes(1);
+    expect(logActivity.mock.calls[0][0]).toMatchObject({ organizationId: ORG_A, action: "settings.building_guest_link_regenerate", targetId: A1 });
+  });
+
+  it("직접 고른 id 는 받지 않는다 — 입력에 값이 있어도 무작위로만 만든다", async () => {
+    const result = await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link", guestLinkId: "my-hotel" } as never);
+    expect(result.ok).toBe(true);
+    expect(linkOf(A1)).toMatch(LINK_RE);
+  });
+
+  it("어드민 단계가 아니면 forbidden — 건물 고치기 권한이 있는 매니저 · 플랫폼 운영자 · 단계 없는 세션도", async () => {
+    const before = JSON.stringify(tables);
+    for (const actor of [
+      { orgTier: "manager" as const, platformOperator: false },
+      { orgTier: "staff" as const, platformOperator: false },
+      { orgTier: "admin" as const, platformOperator: true },
+      { orgTier: null, platformOperator: false },
+    ]) {
+      orgTier = actor.orgTier;
+      platformOperator = actor.platformOperator;
+      expect(await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" }), JSON.stringify(actor)).toEqual({ ok: false, error: "forbidden" });
+    }
+    orgTier = "admin";
+    platformOperator = false;
+    capabilities = [];
+    expect(await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" })).toEqual({ ok: false, error: "forbidden" });
+    organizationId = null;
+    capabilities = ["property_info.edit"];
+    expect(await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" })).toEqual({ ok: false, error: "forbidden" });
+    expect(JSON.stringify(tables)).toBe(before);
+    expect(logActivity).not.toHaveBeenCalled();
+  });
+
+  it("다른 회사 건물은 not_found — 그 건물의 링크는 그대로", async () => {
+    expect(await actions.regenerateGuestLinkAction({ id: B1, expected: "other-link" })).toEqual({ ok: false, error: "not_found" });
+    expect(linkOf(B1)).toBe("other-link");
+    expect(await actions.regenerateGuestLinkAction({ id: "nope", expected: "x" })).toEqual({ ok: false, error: "invalid" });
+    expect(await actions.regenerateGuestLinkAction({ id: A1, expected: 3 } as never)).toEqual({ ok: false, error: "invalid" });
+  });
+
+  it("화면이 본 링크가 이미 바뀌었으면 stale — 두 번 누르거나 두 사람이 같이 눌러도 한 번만 바뀐다", async () => {
+    const first = await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" });
+    expect(first.ok).toBe(true);
+    const after = linkOf(A1);
+    expect(await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" })).toEqual({ ok: false, error: "stale" });
+    expect(linkOf(A1)).toBe(after);
+  });
+
+  it("만든 id 가 이미 쓰이거나 버린 id 면(23505) 다른 id 로 다시 한다", async () => {
+    const tried: string[] = [];
+    hook = (table, op, values) => {
+      if (table !== "buildings" || op !== "update") return;
+      tried.push(values!.guest_link_id as string);
+      if (tried.length < 3) return { code: "23505" };
+    };
+    const result = await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" });
+    expect(result.ok).toBe(true);
+    expect(new Set(tried).size).toBe(3);
+    expect(linkOf(A1)).toBe(tried[2]);
+  });
+
+  it("계속 겹치거나 DB 오류면 save_failed — 링크는 그대로, 기록 없음", async () => {
+    hook = (table, op) => (table === "buildings" && op === "update" ? { code: "23505" } : undefined);
+    expect(await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" })).toEqual({ ok: false, error: "save_failed" });
+    hook = (table, op) => (table === "buildings" && op === "update" ? { code: "XX000" } : undefined);
+    expect(await actions.regenerateGuestLinkAction({ id: A1, expected: "maple-link" })).toEqual({ ok: false, error: "save_failed" });
+    expect(linkOf(A1)).toBe("maple-link");
+    expect(logActivity).not.toHaveBeenCalled();
   });
 });

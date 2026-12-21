@@ -12,9 +12,13 @@ export function json(body: Record<string, unknown>, status = 200) {
   );
 }
 
+export function clientIpOf(headers: Pick<Headers, "get">): string {
+  const forwarded = headers.get("x-forwarded-for");
+  return forwarded?.split(",")[0]?.trim() || headers.get("x-real-ip") || "unknown";
+}
+
 export function clientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  return forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  return clientIpOf(request.headers);
 }
 
 export async function readJson(request: Request): Promise<unknown> {

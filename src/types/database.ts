@@ -3883,6 +3883,42 @@ export type Database = {
           },
         ]
       }
+      buildings_retired_guest_links: {
+        Row: {
+          building_id: string | null
+          guest_link_id: string
+          organization_id: string | null
+          retired_at: string
+        }
+        Insert: {
+          building_id?: string | null
+          guest_link_id: string
+          organization_id?: string | null
+          retired_at?: string
+        }
+        Update: {
+          building_id?: string | null
+          guest_link_id?: string
+          organization_id?: string | null
+          retired_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "buildings_retired_guest_links_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "buildings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "buildings_retired_guest_links_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bug_reports: {
         Row: {
           closed_at: string | null

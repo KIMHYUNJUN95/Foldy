@@ -17,27 +17,53 @@ export const BUILDING_HOUR_MS = 60 * 60_000;
 // 10분 100번이면 맞힐 확률은 무시할 만하다.
 export const ENROLL_GLOBAL_MAX_FAILURES = 100;
 export const ENROLL_GLOBAL_WINDOW_MS = 10 * 60_000;
+// 손님 주소 찾기: 한 IP 가 10분 안에 없는 · 닫힌 주소를 20번 열면 그 IP 는 창이 지날 때까지 어떤 주소도 못 연다(맞는 주소는 세지 않는다).
+// 무작위 링크 id 는 16진수 10자(약 1조 개)라 이 속도로는 맞힐 수 없다.
+export const LINK_MISS_MAX = 20;
+export const LINK_MISS_WINDOW_MS = 10 * 60_000;
 /** IP 와 무관한 줄의 `ip_hash` 자리 — 실제 HMAC 과 겹치지 않아 IP 분당 횟수에 섞이지 않는다. */
 export const NO_IP_HASH = "-";
 
 const hmacOf = (secret: string) => (value: string) => createHmac("sha256", secret).update(value).digest("hex");
 
-export function attemptKeys(ip: string, building: string, secret: string) {
+// 키는 모두 회사 id 를 넣어 만든다 — 같은 건물 키를 쓰는 두 회사가 잠금 · 횟수를 같이 쓰지 않게(0-D ⑤ S3-3).
+// 칸은 JSON 배열로 이어 붙인다(회사 id · 건물 키 안의 글자로 경계가 섞이지 않게).
+const joined = (...parts: string[]) => JSON.stringify(parts);
+
+export function attemptKeys(ip: string, organizationId: string, building: string, secret: string) {
   const hmac = hmacOf(secret);
-  return { keyHash: hmac(`claim|${building}|${ip}`), ipHash: hmac(`ip|${ip}`) };
+  return { keyHash: hmac(joined("claim", organizationId, building, ip)), ipHash: hmac(`ip|${ip}`) };
+}
+
+/** 회사가 아직 정해지지 않은 입구(기기 등록)의 IP 키 — `scope` 는 코드에 적힌 고정 이름. */
+export function scopeAttemptKeys(ip: string, scope: string, secret: string) {
+  const hmac = hmacOf(secret);
+  return { keyHash: hmac(joined("scope", scope, ip)), ipHash: hmac(`ip|${ip}`) };
 }
 
 /**
  * 이름 키 — `sameName` 이 같은 예약으로 맞춰 주는 입력(순서 · 띄어쓰기 · 대소문자 · 악센트만 다름)은 모두 같은 키가 되도록
  * 이름 글자를 정렬해 쓴다. 이름 원문은 HMAC 안에만 있다.
  */
-export function claimNameKey(building: string, checkInDate: string, lastName: string, firstName: string, secret: string): string {
+export function claimNameKey(
+  organizationId: string,
+  building: string,
+  checkInDate: string,
+  lastName: string,
+  firstName: string,
+  secret: string,
+): string {
   const letters = [...[...nameTokens(lastName), ...nameTokens(firstName)].join("")].sort().join("");
-  return hmacOf(secret)(`claim-name|${building}|${checkInDate}|${letters}`);
+  return hmacOf(secret)(joined("claim-name", organizationId, building, checkInDate, letters));
 }
 
-export function claimBuildingKey(building: string, secret: string): string {
-  return hmacOf(secret)(`claim-building|${building}`);
+export function claimBuildingKey(organizationId: string, building: string, secret: string): string {
+  return hmacOf(secret)(joined("claim-building", organizationId, building));
+}
+
+/** 손님 주소(`/p/<링크 id>`) 찾기 실패 키 — IP 마다. 링크 id 를 넣어 보며 맞히기를 막는다. IP 원문은 HMAC 안에만 있다. */
+export function linkMissKey(ip: string, secret: string): string {
+  return hmacOf(secret)(joined("link-miss", ip));
 }
 
 /** 이름 · 건물이 없는 전체 키(기기 등록 코드 전체 실패 상한 등). */

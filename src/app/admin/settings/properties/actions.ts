@@ -1,5 +1,7 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 
 import { logActivityAfterResponse } from "@/lib/activity-log";
@@ -10,6 +12,7 @@ import { orgScoped } from "@/lib/org-scope/org-scoped";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
 import { hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { isOrgAdminTier } from "@/lib/user-management-gate";
 import type { Json } from "@/types/database";
 
 import {
@@ -53,6 +56,7 @@ export type PropertiesActionError =
 export type PropertiesActionResult = { ok: true } | { ok: false; error: PropertiesActionError };
 /** `linkFailed` = 건물은 만들었지만 「건물로 만들기」의 숙소 붙이기만 못 했다(화면이 따로 알린다). */
 export type CreateBuildingResult = { ok: true; key: string; linkFailed?: boolean } | { ok: false; error: PropertiesActionError };
+export type RegenerateGuestLinkResult = { ok: true; guestLinkId: string } | { ok: false; error: PropertiesActionError };
 /** 자동 연결 — `linked` 는 실제로 바뀐 숙소 줄 수(그사이 누가 먼저 붙인 줄은 빠진다). */
 export type AutoLinkResult = { ok: true; linked: number } | { ok: false; error: PropertiesActionError };
 
@@ -71,6 +75,7 @@ async function writeContext() {
     organizationId,
     actorUserId: session.user.id,
     actorName: session.user.name,
+    adminTier: isOrgAdminTier(session.user),
   };
 }
 
@@ -433,4 +438,49 @@ export async function applyAutoLinkAction(input: { pairs: { propertyId: string; 
   }
   afterWrite(ctx.organizationId);
   return { ok: true, linked };
+}
+
+const GUEST_LINK_TRIES = 3;
+
+/**
+ * 손님 체크인 링크 다시 만들기(0-D ⑤ S3-3) — 건물의 `guest_link_id` 를 새 무작위 id(16진수 10자)로 바꾼다.
+ * - 어드민 단계만(`property_info.edit` 에 더해). 인쇄한 QR · 보낸 메시지가 모두 끊기는 일이라 건물 고치기보다 좁다.
+ * - id 는 서버가 만든다 — 직접 고른 값은 받지 않는다.
+ * - 옛 id 는 DB 트리거가 버린 목록(buildings_retired_guest_links)에 넣고, 버린 id · 쓰는 id 는 DB 가 23505 로 거절한다 → 다른 id 로 다시.
+ * - `expected` = 화면이 본 지금 id. 그사이 바뀌었으면 `stale`(두 번 눌러 새 주소를 또 끊지 않는다).
+ */
+export async function regenerateGuestLinkAction(input: { id: string; expected: string }): Promise<RegenerateGuestLinkResult> {
+  const ctx = await writeContext();
+  if (!ctx || !ctx.adminTier) return { ok: false, error: "forbidden" };
+  if (!isUuid(input?.id) || typeof input.expected !== "string" || !input.expected) return { ok: false, error: "invalid" };
+
+  for (let attempt = 0; attempt < GUEST_LINK_TRIES; attempt++) {
+    const guestLinkId = randomBytes(5).toString("hex");
+    const { data, error } = await scopedDb(ctx)
+      .from("buildings")
+      .update({ guest_link_id: guestLinkId })
+      .eq("id", input.id)
+      .eq("guest_link_id", input.expected)
+      .select("id, canonical_name");
+    if (error?.code === "23505") continue;
+    if (error) {
+      console.error("[settings/properties] guest link regenerate failed", error.code);
+      return { ok: false, error: "save_failed" };
+    }
+    if (!data?.length) {
+      const { data: current } = await scopedDb(ctx).from("buildings").select("id").eq("id", input.id).maybeSingle();
+      return { ok: false, error: current ? "stale" : "not_found" };
+    }
+    await log(ctx, {
+      action: "settings.building_guest_link_regenerate",
+      targetType: "building",
+      targetId: input.id,
+      targetLabel: data[0].canonical_name,
+      metadata: { previousGuestLinkId: input.expected },
+    });
+    afterWrite(ctx.organizationId);
+    return { ok: true, guestLinkId };
+  }
+  console.error("[settings/properties] guest link regenerate failed", "23505");
+  return { ok: false, error: "save_failed" };
 }

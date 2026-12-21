@@ -13,7 +13,8 @@ type Step = "start" | "language" | "find" | "notFound" | "locked";
 type Mode = "reference" | "phone";
 
 type Props = {
-  building: string;
+  /** 손님 링크 id(주소 `/p/<링크 id>`) — 서버가 이 값으로 회사와 건물을 정한다. */
+  link: string;
   buildingName: string;
   locale: Locale;
   dict: Dictionary;
@@ -24,7 +25,7 @@ type Props = {
 
 const WELCOME_ORDER: Locale[] = ["ja", "zh-Hans", "ko"];
 
-export function StartFlow({ building, buildingName, locale, dict, langPrompts, welcomes, today }: Props) {
+export function StartFlow({ link, buildingName, locale, dict, langPrompts, welcomes, today }: Props) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("start");
   const [mode, setMode] = useState<Mode>("reference");
@@ -52,7 +53,7 @@ export function StartFlow({ building, buildingName, locale, dict, langPrompts, w
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            building,
+            link,
             lastName: form.lastName,
             firstName: form.firstName,
             checkInDate: form.checkInDate,

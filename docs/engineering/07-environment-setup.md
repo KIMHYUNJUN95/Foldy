@@ -101,6 +101,17 @@ Required variables:
 NEXT_PUBLIC_APP_URL=
 ```
 
+Guest check-in app origin (2026-12-21, PMS 0-D ⑤ S3-3):
+
+```txt
+CHECKIN_APP_URL=https://checkin.example.com
+```
+
+- 서버 전용. 손님 체크인 앱(`apps/checkin`)이 배포된 주소 — `http(s)://` 로 시작, 끝의 `/` 없이.
+- **메인 앱 Vercel 프로젝트에 넣는다**(체크인 앱 프로젝트가 아니다). 「설정 › 숙소 정보」 건물 패널이 이 값으로 손님 체크인 링크 `<주소>/p/<링크 id>` 를 만든다(`src/app/admin/settings/properties/page.tsx`).
+- 비어 있으면 화면은 경로(`/p/<링크 id>`)만 보여 주고 「복사」 버튼을 숨긴 채 「손님 링크 주소가 아직 준비되지 않아 복사할 수 없어요. Foldy 지원팀에 문의해 주세요.」 안내를 띄운다(Foldy 운영 쪽 설정이라 고객 어드민에게 설정하라고 하지 않는다). 링크 다시 만들기 · 체크인 앱 동작에는 영향 없음.
+- 플랫폼 값 하나(모든 회사 공통). 회사별 도메인이 생기면 회사 설정으로 옮긴다.
+
 Examples:
 
 ```txt

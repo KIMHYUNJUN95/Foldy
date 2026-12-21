@@ -20,8 +20,6 @@
 /* ── 보기 탭 — 글자 탭(상자 · 칩 없음), 가로로 넘어감 ── */
 .tkw-tabs { display: flex; gap: 18px; margin: 0 -20px 14px; padding: 0 20px; overflow-x: auto; scrollbar-width: none; }
 .tkw-tabs::-webkit-scrollbar { display: none; }
-/* 넘칠 때만(끝이 아닐 때) 오른쪽 끝을 흐리게 — 잘린 탭이 더 있다는 단서 */
-.tkw-tabs.is-fade { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); }
 @media (min-width: 1000px) and (min-height: 600px) { .tkw-tabs { gap: 8px; } .tkw-tab { font-size: 14px; } }
 .tkw-tab { display: inline-flex; align-items: center; gap: 5px; height: 44px; padding: 0 2px; flex: none; border: 0; background: transparent; font: inherit; font-size: 15px; color: var(--text-3); white-space: nowrap; cursor: pointer; transition: color 150ms ease; }
 .tkw-tab b { font-weight: 500; color: var(--text-done); font-variant-numeric: tabular-nums; }

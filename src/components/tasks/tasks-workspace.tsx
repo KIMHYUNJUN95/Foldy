@@ -1,5 +1,7 @@
 "use client";
 
+import { watchMobileTabs } from "@/components/shared/watch-mobile-tabs";
+
 import {
   useCallback,
   useDeferredValue,
@@ -242,34 +244,6 @@ export function TasksWorkspace({
   }, []);
 
   const [view, setView] = useState<View>(initialView);
-  // 고른 보기 탭이 가로 띠 밖에 있으면(캘린더 · 완료) 띠만 옆으로 밀어 보이게 한다 — 화면은 세로로 움직이지 않게.
-  const tabsRef = useRef<HTMLDivElement | null>(null);
-  const tabsMountedRef = useRef(false);
-  // 띠가 넘칠 때만(그리고 끝이 아닐 때만) 오른쪽 끝을 흐리게 — 잘린 글자가 «더 있다» 는 단서. 넘치는 동안은 뒤로가기 스와이프를 막는다.
-  const [tabsFade, setTabsFade] = useState(false);
-  const [tabsScrollable, setTabsScrollable] = useState(false);
-  const measureTabs = useCallback(() => {
-    const strip = tabsRef.current;
-    if (!strip) return;
-    const over = strip.scrollWidth - strip.clientWidth > 2;
-    setTabsScrollable(over);
-    setTabsFade(over && strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
-  }, []);
-  useEffect(() => {
-    const strip = tabsRef.current;
-    const on = strip?.querySelector<HTMLElement>(".tkw-tab.is-on");
-    if (strip && on) {
-      // 띠만 가로로 — scrollIntoView 는 세로 조상 스크롤까지 움직인다. 처음엔 즉시, 이후엔 부드럽게.
-      const left = on.offsetLeft - strip.offsetLeft;
-      const right = left + on.offsetWidth;
-      const behavior: ScrollBehavior = tabsMountedRef.current ? "smooth" : "instant";
-      if (left < strip.scrollLeft + 8) strip.scrollTo({ left: Math.max(0, left - 20), behavior });
-      else if (right > strip.scrollLeft + strip.clientWidth - 8)
-        strip.scrollTo({ left: right - strip.clientWidth + 20, behavior });
-    }
-    tabsMountedRef.current = true;
-    measureTabs();
-  }, [view, measureTabs]);
   /** 지시 탭 안의 받은/보낸 세그먼트. */
   const [instrTab, setInstrTab] = useState<"recv" | "sent">("recv");
   /**
@@ -401,13 +375,6 @@ export function TasksWorkspace({
   }, [moveNotice]);
 
   const [selectMode, setSelectMode] = useState(false);
-  useEffect(() => {
-    const strip = tabsRef.current;
-    if (!strip || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measureTabs);
-    ro.observe(strip);
-    return () => ro.disconnect();
-  }, [measureTabs, selectMode]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
   const [deleting, startDelete] = useTransition();
@@ -2125,10 +2092,8 @@ export function TasksWorkspace({
       ) : (
         <div
           aria-label={w.views}
-          className={cn("tkw-tabs", tabsFade && "is-fade")}
-          data-swipe-back={tabsScrollable ? "off" : undefined}
-          onScroll={measureTabs}
-          ref={tabsRef}
+          className="tkw-tabs"
+          ref={watchMobileTabs}
           role="tablist"
         >
           {tabs.map((t) => {

@@ -1,0 +1,9 @@
+/* 선택 탭을 드러내는 watchMobileTabs의 여유 폭과 맞춘다. */
+:is([data-tab-start], [data-tab-end]) {
+  scroll-padding-inline: 32px;
+  --tabs-mask: linear-gradient(to right, var(--tabs-left, #000), #000 32px, #000 calc(100% - 32px), var(--tabs-right, #000));
+  -webkit-mask-image: var(--tabs-mask);
+  mask-image: var(--tabs-mask);
+}
+[data-tab-start] { --tabs-left: transparent; }
+[data-tab-end] { --tabs-right: transparent; }

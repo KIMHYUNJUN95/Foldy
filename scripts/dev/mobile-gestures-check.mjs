@@ -394,6 +394,21 @@ try {
     await touch("End");
     const returning = await pauseTransition("[data-swipe-surface]", "translate");
     assert.ok(returning.y > 2);
+    // 실제 셸에서 실행 중인 복귀 전환을 검사한다. CSS 문자열이나 시간 상수에 의존하지 않는다.
+    const positions = await p.locator("[data-swipe-surface]").first().evaluate(el => {
+      const animation = el.getAnimations().find(a => a.transitionProperty === "translate");
+      const duration = Number(animation.effect.getComputedTiming().duration);
+      const saved = animation.currentTime;
+      const samples = Array.from({length: 21}, (_, i) => {
+        animation.currentTime = duration * i / 20;
+        return el.getBoundingClientRect().top;
+      });
+      animation.currentTime = saved;
+      return samples;
+    });
+    assert.ok(positions[0] > 2 && Math.abs(positions.at(-1)) < 1);
+    assert.ok(positions.every((y, i) => y >= -0.5 && (!i || y <= positions[i - 1] + 0.5)),
+      "새로고침 복귀 중 화면 위로 튀거나 방향이 바뀜");
     await touch("Start", x, 220);
     await touch("Move", x + 65, 220);
     const surface = p.locator("[data-swipe-surface]").first();

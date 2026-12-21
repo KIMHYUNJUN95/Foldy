@@ -320,3 +320,8 @@
   .bdw-row, .bdw-dot, .bdw-ph, .bdw-rx, .bdw-rx.is-add svg, .bdw-gal__ph, .bdw-file, .bdw-btn, .bdw-compose, .bdw-more, .bdw-rd, .bdw-sw, .bdw-sw i, .bdw-tg, .bdw-tile.is-add, .bdw-cmp__btn, .bdw-cmp__in { transition: none; }
   .bdw-spin { animation-duration: 2s; }
 }
+
+@media (max-width: 389px) {
+  .bdw-head { flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .bdw-head h1 { font-size: clamp(23px, 7.2vw, 28px); line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
+}

@@ -229,33 +229,9 @@ try {
     return { ...window.motion, end: el.getBoundingClientRect().bottom - innerHeight };
   });
 
-  // 셸을 부팅하지 않고 실제 복귀 곡선을 별도 판에 적용한다.
-  const shell = readFileSync("src/components/shell/mobile-shell.tsx", "utf8");
-  const transition = shell.match(/data-swipe-surface=""[\s\S]*?"(transform 420ms [^"]+)"/)?.[1];
-  if (!transition) throw Error("당겨서 새로고침 복귀 전환을 찾지 못했습니다.");
-  const refresh = await page.evaluate(async transition => {
-    const surface = document.createElement("div");
-    surface.style.cssText = "position:fixed;inset:0;transform:translateY(80px)";
-    document.body.append(surface);
-    const start = surface.getBoundingClientRect().top;
-    surface.style.transition = transition;
-    surface.style.transform = "translateY(0px)";
-    let min = start;
-    let frames = 0;
-    const begin = performance.now();
-    do {
-      await new Promise(requestAnimationFrame);
-      const top = surface.getBoundingClientRect().top;
-      if (top > 0 && top < start) frames++;
-      min = Math.min(min, top);
-    } while (performance.now() - begin < 550);
-    const end = surface.getBoundingClientRect().top;
-    surface.remove();
-    return { start, min, end, frames };
-  }, transition);
-  console.log({ motion, refresh });
+  // 당겨서 새로고침 복귀는 mobile-gestures-check.mjs에서 실제 셸로 검사한다.
+  console.log({ motion });
   if (motion.gap > 1 || Math.abs(motion.end) > 1) throw Error("시트 하단 이탈");
-  if (refresh.start !== 80 || refresh.min < -1 || Math.abs(refresh.end) > 1 || !refresh.frames) throw Error("당겨서 새로고침 복귀 이탈");
 
   // 브라우저가 입력을 취소하거나 페이지가 가려지면 닫기 거리 이상 당겨도 복귀해야 한다.
   const failures = [];

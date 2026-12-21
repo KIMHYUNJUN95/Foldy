@@ -1,5 +1,7 @@
 "use client";
 
+import { watchMobileTabs } from "@/components/shared/watch-mobile-tabs";
+
 /** 태그 거르기 — 글자 탭(상자 · 칩 없음). 고른 태그만 굵은 먹색. 「전체」 말고는 앞에 #. */
 export function BoardTagFilter({
   tags,
@@ -15,7 +17,7 @@ export function BoardTagFilter({
   onSelect: (tag: string) => void;
 }) {
   return (
-    <div aria-label={ariaLabel} className="bdw-tabs" role="tablist">
+    <div aria-label={ariaLabel} className="bdw-tabs" ref={watchMobileTabs} role="tablist">
       {tags.map((tag) => {
         const isActive = tag === selected;
         return (

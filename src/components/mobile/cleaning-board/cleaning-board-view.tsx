@@ -1,5 +1,7 @@
 "use client";
 
+import { watchMobileTabs } from "@/components/shared/watch-mobile-tabs";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useState, useTransition } from "react";
@@ -60,21 +62,6 @@ function WhoNames({ names }: { names: string[] }) {
       </span>
     </>
   );
-}
-
-/** 가로로 넘치는 거르기 — 오른쪽에 더 있을 때만 끝을 흐린다(끝까지 밀면 사라진다). ref 콜백이라 방이 나중에 생겨도 붙는다. */
-function watchMoreToRight(el: HTMLElement | null) {
-  if (!el) return;
-  const sync = () => void el.toggleAttribute("data-more", el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
-  sync();
-  el.addEventListener("scroll", sync, { passive: true });
-  const observer = new ResizeObserver(sync);
-  observer.observe(el);
-  for (const child of el.children) observer.observe(child);
-  return () => {
-    el.removeEventListener("scroll", sync);
-    observer.disconnect();
-  };
 }
 
 /** `brief` = 목록의 짧은 체크인 글(손님 이름 없음), `info` = 담당 넣기 · 화면 읽기용 전체 글(손님 이름까지). */
@@ -371,7 +358,7 @@ export function CleaningBoardView({
                 {summary.waiting > 0 ? <i className="is-waiting" style={{ flexGrow: summary.waiting }} /> : null}
                 {summary.open > 0 ? <i className="is-open" style={{ flexGrow: summary.open }} /> : null}
               </div>
-              <div ref={watchMoreToRight} className="cbd-filters" data-swipe-back="off" role="group" aria-label={copy.boardFilterLabel}>
+              <div ref={watchMobileTabs} className="cbd-filters" data-swipe-back="off" role="group" aria-label={copy.boardFilterLabel}>
                 {FILTERS.map((f) => (
                   <button
                     key={f}

@@ -25,17 +25,23 @@ export function GuestMessageBackLink({
   surface: LinkSurface;
   locale: string;
 }) {
-  const [found, setFound] = useState<{ id: string; conversationId: string; guestName: string | null } | null>(null);
+  const [found, setFound] = useState<{ type: LinkTargetType; id: string; conversationId: string; guestName: string | null } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void getGuestMessageLinkForTarget(targetType, targetId).then((result) => {
-      if (!cancelled) setFound(result.ok ? { id: targetId, conversationId: result.conversationId, guestName: result.guestName } : null);
-    });
+    // 부가 링크를 조회하지 못해도 업무 상세는 계속 사용할 수 있어야 한다.
+    void getGuestMessageLinkForTarget(targetType, targetId)
+      .catch(() => null)
+      .then((result) => {
+        if (cancelled) return;
+        setFound(result?.ok
+          ? { type: targetType, id: targetId, conversationId: result.conversationId, guestName: result.guestName }
+          : null);
+      });
     return () => {
       cancelled = true;
     };
   }, [targetType, targetId]);
-  if (!found || found.id !== targetId) return null;
+  if (!found || found.type !== targetType || found.id !== targetId) return null;
   const copy = getDictionary(locale === "ja" || locale === "en" ? locale : "ko").guestMessages;
   return (
     <Link className="gm-backlink" href={conversationHref(found.conversationId, surface)}>

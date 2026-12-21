@@ -6,13 +6,12 @@ import "server-only";
  * - 세션에 묶지 않는다: 부르는 쪽(서버 액션 · 웹훅 저장)이 서버가 정한 회사 id 를 넘긴다.
  * - 알림 잇기(§4-3): 열림 → `enqueueNotification("guest_message.ai_handoff")`, 묶임 → 새 사건 없음, 맡기 → 사건 확인(넘김 멈춤),
  *   닫기 → 사건 닫기. 알림이 실패해도 대기함 줄은 남긴다(로그만 — 오류 코드만, 내용 · 사람 id 없음).
- * - 새로 열리면 앱 안 알림 결과와 상관없이 회사 Slack 「운영 알림」 대기열에도 한 줄(`queueSlackNotification` — 연결 안 한 회사는 건너뜀,
- *   쓰기 실패는 dispatch 크론이 다시 채운다).
+ * - 새로 열리면 그 사건을 건 알림 채널마다 대기열 한 줄 — `enqueueNotification` 안에서 넣는다(받는 직원 0명이어도). 쓰기 실패는
+ *   dispatch 크론이 다시 채운다(`refillHandoffSlackQueue`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { closeNotificationIncident, enqueueNotification } from "@/lib/notifications/enqueue";
-import { handoffSlackQueueInput, queueSlackNotification } from "@/lib/notifications/slack-sender";
 import {
   canUndoClose,
   handoffDueAt,
@@ -339,19 +338,6 @@ export async function openOrMergeHandoff(service: Service, input: OpenHandoffInp
     if (sent.status === "queued" || sent.status === "failed") incidentKey = sent.incidentKey;
   } catch (error) {
     logFailure("enqueue", error);
-  }
-  try {
-    await queueSlackNotification(
-      service,
-      handoffSlackQueueInput({
-        id: row.id,
-        organization_id: input.organizationId,
-        reason_code: input.reasonCode,
-        conversation_id: input.conversationId ?? null,
-      }),
-    );
-  } catch (error) {
-    logFailure("slack queue", error);
   }
   if (incidentKey) {
     const saved = await service

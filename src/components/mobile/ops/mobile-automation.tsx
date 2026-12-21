@@ -1,5 +1,6 @@
 "use client";
 
+import { zonedHhmm, zonedTimeFormat } from "@/lib/automation/preview-stamp";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -9,7 +10,6 @@ import {
   dayLabel,
   destLineOf,
   errorTextOf,
-  eventLineOf,
   fill,
   FoldyMark,
   gateLine,
@@ -50,6 +50,7 @@ import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import { actionResult } from "@/lib/action-result";
 import { haptic } from "@/lib/haptics";
 import type { Beds24CreditCopy } from "@/lib/beds24-credit-view";
+import Link from "next/link";
 import "./mobile-automation.css";
 import { TaskToast } from "@/components/tasks/task-toast";
 import { useAutomationLive } from "@/components/admin/ops/use-automation-live";
@@ -232,17 +233,13 @@ function ListView({
             <i />
             {validChannels > 0 ? fill(w.channels, { n: validChannels }) : w.channelsNone}
           </span>
-          <span className={`mat-hp ${data.opsAlertConfigured ? "is-ok" : "is-warn"}`}>
-            <i />
-            {data.opsAlertConfigured ? w.alertOn : w.alertOff}
-          </span>
         </div>
       </header>
 
       <TodayLine copy={copy} data={data} localeTag={localeTag} now={now} />
 
       <div className="mat-list">
-        <div className="mat-group">{m.slackGroup}</div>
+        <div className="mat-group">{w.reportsGroup}</div>
         {data.jobs.map((item, index) => {
           const last = lastLineOf(item, copy, data.today);
           const on = item.jobKey === selected;
@@ -275,6 +272,14 @@ function ListView({
       <MobileCreditSection copy={creditCopy} detail={data.credit} localeTag={localeTag} serverNow={data.renderedAt} />
 
       <div className="mat-foot">
+        <span>{w.eventsMoved}</span>
+        {data.canOpenChannels ? (
+          <Link className="mat-foot__link" href="/mobile/settings/integrations">
+            {w.openChannels}
+          </Link>
+        ) : (
+          <span>{w.channelsNoAccess}</span>
+        )}
         <span>{copy.footTz}</span>
       </div>
     </>
@@ -393,7 +398,7 @@ function DetailView({
     const guard = canEnableAutomation(job.destinations, channelKeys);
     if (!guard.ok) warnings.push(copy.errors.no_destination);
     // 발송 시간대 안에서 켜면 다음 틱(1분 안)에 바로 나간다 — 미리 알린다.
-    if (job.kind === "scheduled" && guard.ok && isScheduledSendDue({ ...job, enabled: true }, new Date())) {
+    if (guard.ok && isScheduledSendDue({ ...job, enabled: true }, new Date())) {
       warnings.push(fill(copy.sendsNowWarning, { until: job.retryUntil }));
     }
     onConfirm({
@@ -401,7 +406,7 @@ function DetailView({
         m: messageCount,
         n: guard.count,
         name,
-        when: job.kind === "scheduled" ? fill(copy.confirmWhenDaily, { time: job.sendTime }) : copy.confirmWhenEvent,
+        when: fill(copy.confirmWhenDaily, { time: job.sendTime }),
       }),
       blocked: !guard.ok,
       ok: copy.confirmOk,
@@ -451,7 +456,7 @@ function DetailView({
         <div className="mat-dh__t">
           <h2>{name}</h2>
           <p>
-            {job.kind === "scheduled" ? fill(copy.whenDaily, { time: job.sendTime }) : eventLineOf(job.jobKey, w)}
+            {fill(copy.whenDaily, { time: job.sendTime })}
             {" · "}
             {destLineOf(job, w, channelKeys)}
           </p>
@@ -553,13 +558,13 @@ function PreviewPane({
   const [done, setDone] = useState(false);
   const [picking, setPicking] = useState(false);
   const onPreviewError = useCallback((code: string) => flash(errorText(code)), [errorText, flash]);
-  const { loading, text, card } = useAutomationPreview(job.jobKey, date, lang, onPreviewError);
-  const { timed, asCorrection } = previewSendState(job, date);
+  const { loading, text } = useAutomationPreview(job.jobKey, date, lang, onPreviewError);
+  const { asCorrection } = previewSendState(job, date);
   const hydrated = useHydrated();
 
-  const timeFormat = new Intl.DateTimeFormat(localeTag, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" });
-  const stampAt = previewStampAt(job, date, data.today);
-  const stamp = stampAt ? (hydrated ? timeFormat.format(stampAt) : hhmmOf(stampAt)) : null;
+  const timeFormat = zonedTimeFormat(localeTag, data.timezone);
+  const stampAt = previewStampAt(job, date, data.today, data.timezone);
+  const stamp = stampAt ? (hydrated ? timeFormat.format(stampAt) : zonedHhmm(stampAt, data.timezone)) : null;
   const dateText = hydrated ? dayLabel(date, localeTag) : mdOf(date);
 
   useEffect(() => {
@@ -617,14 +622,10 @@ function PreviewPane({
         />
       ) : null}
       <div className="mat-tool">
-        {timed ? (
-          <button aria-label={m.pickDate} className="mat-date" onClick={() => setPicking(true)} type="button">
-            <span className="mat-date__t">{dateText}</span>
-            <ChevronDown aria-hidden="true" />
-          </button>
-        ) : (
-          <span className="mat-tool__sp" />
-        )}
+        <button aria-label={m.pickDate} className="mat-date" onClick={() => setPicking(true)} type="button">
+          <span className="mat-date__t">{dateText}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
         <div aria-label={w.langSeg} className="mat-seg" role="tablist">
           {AUTOMATION_LOCALES.map((item) => (
             <button
@@ -656,24 +657,6 @@ function PreviewPane({
           <div className={`mat-slack__c${loading ? "" : " is-in"}`} key={`${date}|${lang}|${loading ? "l" : "r"}`}>
             {loading ? (
               <div className="mat-slack__note">{copy.preview.loading}</div>
-            ) : card ? (
-              <div className="mat-card">
-                <div className="mat-card__h">{card.header}</div>
-                <div className="mat-card__f">
-                  {card.rows.map((row, index) => (
-                    <div key={index}>
-                      {row.map((cell) => (
-                        <span key={cell.label}>
-                          <b>{cell.label}</b>
-                          {cell.value}
-                        </span>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-                <div className="mat-card__c">{card.context}</div>
-                {card.link ? <div className="mat-card__l">{card.link.label}</div> : null}
-              </div>
             ) : text ? (
               <div className="mat-slack__msg">
                 {text.split("\n").map((line, index) => (

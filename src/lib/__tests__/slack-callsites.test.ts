@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFak
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => h.db.client }));
 vi.mock("@/lib/capabilities-server", () => ({ memberCapabilities: async () => [] }));
 
-import { hasOpsAlertRoute, isCardRejection, postOpsAlert, postToAutomationChannel } from "@/lib/automation/channels";
+import { isCardRejection, postOpsAlert, postToAutomationChannel } from "@/lib/automation/channels";
 import { postDailyReportToSlack } from "@/lib/daily-report-slack";
 import { resetPlatformHomeWarningForTests } from "@/lib/platform-home";
 
@@ -114,23 +114,20 @@ describe("자동화 채널 보내기(postToAutomationChannel)", () => {
   });
 });
 
-describe("운영 경보(postOpsAlert · hasOpsAlertRoute)", () => {
+describe("운영 경보(postOpsAlert)", () => {
   it("Haru — 지금처럼 SLACK_OPS_ALERT_WEBHOOK_URL 로 글 한 줄", async () => {
-    expect(await hasOpsAlertRoute(HOME)).toBe(true);
     expect(await postOpsAlert(HOME, "경보")).toEqual({ ok: true });
     expect(slack.requests[0].url).toBe(HOOK_OPS);
     expect(JSON.parse(slack.requests[0].body)).toEqual({ text: "경보" });
   });
 
   it("다른 회사 — 받는 곳 없음(no route), 보내기는 not_configured", async () => {
-    expect(await hasOpsAlertRoute(OTHER)).toBe(false);
     expect(await postOpsAlert(OTHER, "경보")).toEqual({ ok: false, reason: "not_configured" });
     expect(slack.requests).toHaveLength(0);
   });
 
   it("다른 회사 — 회사 웹훅을 넣으면 거기로", async () => {
     h.db.putSecret(OTHER, "slack.webhook.ops_alert", HOOK_ORG);
-    expect(await hasOpsAlertRoute(OTHER)).toBe(true);
     expect(await postOpsAlert(OTHER, "경보")).toEqual({ ok: true });
     expect(slack.requests[0].url).toBe(HOOK_ORG);
   });

@@ -1,14 +1,19 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Plus } from "lucide-react";
 
 import { AdminShell } from "@/components/shell/admin-shell";
 import { SettingsSubnav, supportAccessTabProps } from "@/components/admin/settings/settings-subnav";
+import { AddChannelFlow } from "@/components/integrations/add-channel-flow";
 import { Beds24Panel } from "@/components/integrations/beds24-panel";
+import { ChannelPanel } from "@/components/integrations/channel-panel";
 import { IntegrationsList, type IntegrationItem } from "@/components/integrations/integrations-list";
 import { SlackPanel } from "@/components/integrations/slack-panel";
 import "@/components/admin/settings/settings-white.css";
 import "@/components/integrations/integrations.css";
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
+import { channelListRows, channelPanelData, loadChannelScreen } from "@/lib/integrations/channel-screen";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { parseSlackFocus } from "@/lib/integrations/status-rules";
@@ -26,6 +31,7 @@ function firstParam(value: string | string[] | undefined) {
 
 // Admin · 설정 › 연결(PMS 0-C-3, 문서 56) — 왼쪽 목록(알림 보내기 · 예약 · 가격) + 오른쪽 패널(Slack / Beds24 상세).
 // 보기 = integrations.read(없으면 설정 첫 화면으로), 바꾸기 = integrations.manage(없으면 단추 없이 읽기만 — 액션도 다시 막는다).
+// 알림 채널(0-I ①): `?item=channel&id=<채널>` = 채널 상세(받을 알림 · 조건 · 범위 · 언어), `?item=add` = 채널 추가.
 // Slack 설치가 끝나면 콜백이 `?slack=<code>` 로 돌려보낸다 → Slack 패널을 열고 그 결과 한 줄을 보인다.
 export default async function AdminIntegrationsSettingsPage({ searchParams }: PageProps) {
   const session = await requireAdminSession();
@@ -47,6 +53,11 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
   const canManage = session.capabilities.includes("integrations.manage");
 
   const data = await loadIntegrationsScreen(session.organization.id);
+  const channelData = await loadChannelScreen(session, data.slack, data.slackFailed);
+  const channelId = itemParam === "channel" ? firstParam(params.id) ?? null : null;
+  const panel = channelPanelData(channelData, channelId);
+  const adding = itemParam === "add" && canManage && channelData.settings !== null;
+  const BASE = "/admin/settings/integrations";
 
   return (
     <AdminShell activeItem="settings" title={settings.settingsTitle}>
@@ -80,10 +91,38 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
               hrefFor={{ slack: "/admin/settings/integrations?item=slack", beds24: "/admin/settings/integrations?item=beds24" }}
               selected={selected}
               focus={focus}
+              channels={{
+                rows: channelListRows(channelData),
+                hrefBase: `${BASE}?item=channel&id=`,
+                selectedId: panel?.channel.id ?? null,
+                failed: channelData.settings === null,
+                addSlot:
+                  canManage && channelData.settings ? (
+                    <Link className="itg-btn is-pri" href={`${BASE}?item=add`} aria-current={adding ? "true" : undefined}>
+                      <Plus aria-hidden="true" />
+                      {copy.channels.add}
+                    </Link>
+                  ) : null,
+              }}
             />
           </div>
-          <aside className="stw-panel" key={`${selected ?? "none"}:${focus ?? ""}`}>
-            {selected === "slack" ? (
+          <aside className="stw-panel" key={`${selected ?? itemParam ?? "none"}:${focus ?? ""}:${channelId ?? ""}`}>
+            {panel ? (
+              <ChannelPanel {...panel} copy={copy} listHref={BASE} variant="pc" />
+            ) : channelId ? (
+              <p className="itg-note">{copy.channels.notFound}</p>
+            ) : adding && channelData.settings ? (
+              <AddChannelFlow
+                targets={channelData.targetRows}
+                takenSlackIds={channelData.takenSlackIds}
+                bundles={channelData.settings.bundles}
+                copy={copy}
+                detailBase={`${BASE}?item=channel&id=`}
+                eventTitles={channelData.eventTitles}
+                slackHref={`${BASE}?item=slack`}
+                slackLive={channelData.slackLive}
+              />
+            ) : selected === "slack" ? (
               <SlackPanel
                 copy={copy}
                 status={data.slack}

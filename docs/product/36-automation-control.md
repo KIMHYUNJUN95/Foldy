@@ -1168,3 +1168,36 @@ Beds24 는 **5분마다 200 크레딧**을 준다. 다 쓰면 Foldy 가 Beds24 �
 - **`daily_report` 이름 나누기**: 업무일지 Slack 자리(D11 자사 전용)는 `work_journal`(예정)로, 자동화 일 `daily_report` 는 화면 이름 「일일 운영 리포트」. 일 키 자체를 바꿀지는 구현 때(확인 필요).
 - **막힘 고치기(팔기 전 필수)**: 지금 새 회사는 첫 자동화 받는 곳을 못 만든다 — 연결 목록의 자동화 줄은 `automation_destinations.channel_key` 가 있어야 생기고, 여기 받는 곳 고르기는 이미 있는 Slack 자리(`listOrgAutomationChannels`)만 보여 준다. 고친 뒤: 받는 곳은 자동화와 상관없이 연결에서 만들고, 여기 받는 곳 칸이 비면 「연결에서 받는 곳 더하기」 바로 가기(관리 권한 없으면 안내 한 줄).
 - **옛 안내 바꾸기(구현 할 일)**: `settings.channelHint`(「채널은 Vercel 환경변수 `SLACK_AUTOMATION_<KEY>_WEBHOOK_URL` 로 늘립니다」, `src/lib/i18n.ts` ko · ja · en) → 「받는 곳은 설정 › 연결에서 만들어요」 같은 문구로. 이 문서의 「Slack 연결 (2026-10-07)」 · 「시스템 경보」 의 Vercel 변수 절차는 기본 회사 기록으로만 남긴다.
+
+## 알림 채널로 옮김 (2026-12-21 · 0-I ① S1 · S2 서버 · S3 화면 구현, 운영 적용 전)
+
+설계는 문서 56 §9 · §10. 자동화 쪽에서 실제로 바뀐 것:
+
+- **자동화 = 정시 발송 두 가지만.** 실행기(`src/lib/automation/runner.ts`)가 도는 일은 `daily_report`(일일 운영 리포트) · `cleaning_list`(청소 · 셋팅 명단)뿐이다(`SCHEDULED_AUTOMATION_JOB_KEYS`). 받는 곳 · 언어 · 시각은 지금처럼 `automation_jobs` · `automation_destinations`.
+- **취소 · 당일예약 · 실패 알림은 사건이 됐다.** `cancel_alert` · `same_day_alert` · `failure_alert` 는 실행기가 더 훑지 않는다(틱에서 `channel_event` 로 넘어감). 예약이 바뀌는 순간 알림 엔진(`enqueueNotification`)이 사건을 받고, 그 사건을 건 채널마다 한 줄을 대기열에 넣는다.
+
+  | 예전 자동화 | 지금 사건 |
+  | --- | --- |
+  | 취소 알림 | `reservation.same_day_cancel`(오늘 체크인인 취소) · `reservation.cancelled`(그 밖의 취소 — 새 사건). 한 취소는 둘 중 하나만 난다 |
+  | 당일예약 알림 | `reservation.same_day_new` |
+  | 실패 알림 · 시스템 경보 | `system.automation_failed` · `system.health_alert`(새 사건, 묶음 「기타」) |
+
+- **자동화 받는 곳 목록에는 알림 채널 자리가 나오지 않는다.** 설정 › 연결의 「채널 추가」가 만드는 자리(`automation.ch_<Slack 채널 id>`)는 알림 채널 것이라 `listOrgAutomationChannels` 가 뺀다 — `CH_C0123…` 같은 키가 받는 곳 고르기에 보이지 않는다.
+- **받는 곳은 회사 데이터.** 채널(`notification_channels`) × 사건(`notification_channel_subscriptions`) — 건물 범위 · 언어 · 조건(예약 경로 · 박 수 · 금액)을 채널마다. 코드의 고정 경로 표(`SLACK_NOTIFICATION_ROUTES`)와 넘김의 직접 Slack 넣기는 없앴다. 있던 설정은 `202701220103` 이 옮긴다(04 「알림 채널」).
+- **실패 알림 보내기**: 정시 발송이 실패 · 결과 모름 · 오늘 보내지 못함이면 실행기가 `system.automation_failed` 사건을 낸다(같은 실패는 같은 키라 채널마다 한 번). 상태 점검 경보는 `system.health_alert`(경보 키마다 한 번). 예전의 「실패 알림 받는 곳이 없으면 운영 알림 자리로」 되돌림 길(`sendOpsFallback`)은 없다 — 회사가 채널에 그 사건을 걸어야 받는다(옮기기 ②가 지금 받던 회사를 이어 준다).
+- **채널 글이 바뀐다.** 취소 · 당일예약의 Slack 카드(손님 이름 · 금액 · 예약 링크, 위 「취소 · 당일예약 = Slack 카드」)는 채널 알림에서는 나가지 않는다 — 고정 제목(알림 설정 화면의 사건 이름) + 건물 · 방 코드 · 날짜 + 대시보드 링크뿐이다(손님 글 · 이름 없음, 문서 56 §10). 언어는 구독 언어 → 회사 기본 언어 하나. 한 채널에 여러 언어로 보내던 설정은 한 언어가 된다.
+- **중복 방지**: (회사, 채널, 사건, 키) 고유. 「예약 × 채널은 언어와 상관없이 한 번」 규칙이 그대로 DB 키가 됐다. 켠 뒤에 생긴 일만 간다(대기열에 넣는 시점이 사건이 일어난 때라, 구독 전 사건은 줄이 없다).
+- **일일 리포트의 예약 경로 묶음**: `DAILY_REPORT_CHANNELS` 고정 목록을 없애고 알림 엔진과 같은 네 묶음(`airbnb` · `booking` · `direct` · `other`)을 쓴다. 기본값은 그대로 `airbnb` · `booking` 두 묶음(`DEFAULT_DAILY_REPORT_CHANNELS`)이라 위 「신규: 채널 Airbnb · Booking.com 만」 규칙은 같다. **달라지는 한 가지**: 묶음 판정이 원문 정확히 일치(`Airbnb` · `Booking.com`)에서 공용 판정(`reservationChannelOf` — 대소문자 무시 · 글자 포함)으로 바뀌어, 원문이 `airbnb` · `Airbnb (…)` · `booking.com` 처럼 조금 다른 예약도 같은 묶음으로 센다. 원문이 정확히 `Airbnb` · `Booking.com` 인 예약만 있는 회사는 숫자가 같다. 직접 예약(`direct` — 원문 없음 · `direct` · `beds24` · `api` · `manual`) · 그 밖(`other`)은 회사가 골랐을 때만 센다.
+- **틱**: `automation_tick_if_needed` 가 이벤트형 때문에 매 분 깨우지 않는다(정시 발송의 `next_wake_at` + 10분마다 상태 점검).
+- **채널 글 — 시스템 사건**: `system.automation_failed` · `system.health_alert` 는 **고정 제목 한 줄 + 대시보드 링크**만 나간다(자동화 이름 · 건수 같은 코드 라벨까지). 오류 원문 · 「지금 보내기」를 누른 직원 이름 · 예약 번호 목록은 채널로 내보내지 않는다 — 자세한 것은 링크로 연 관제실에서 본다.
+- **env 웹훅은 알림 채널에 쓰지 않는다.** 서버 환경변수 웹훅(`SLACK_*_WEBHOOK_URL`)은 기본 회사에도 채널 알림 길이 아니다 — 회사가 DB 에 등록한 채널(봇 연결 · 회사 웹훅 비밀)로만 간다. 연결이 없는 채널은 대기열 줄을 만들지 않고 `skipped_not_connected` 로 남긴다. **배포 뒤 고객 1번(우리 회사)은 설정 › 연결에서 운영 알림 채널을 한 번 골라야 한다** — 고르기 전에는 시스템 경보 · 넘김이 Slack 으로 가지 않는다.
+- **예약 취소(`reservation.cancelled`)는 예전 취소 알림 규칙 그대로**: 취소 시각(원본 `cancelTime`, 없으면 수정 시각)이 24시간 안일 때만 · 시각을 모르면 알리지 않는다 · 체크인이 오늘(회사 시간대)보다 앞인 예약은 알리지 않는다. 직원이 방금 누른 수기 취소는 지금 일어난 일로 본다. **당일 취소(`reservation.same_day_cancel`)는 채널에만 같은 「방금 취소(24시간)」 규칙** — 오래전 취소가 다시 확인 길로 늦게 지나가도 채널에 올라가지 않는다(시각 모름 · 읽기 오류도 채널에 안 감, 직원이 누른 취소는 바로). **직원 앱 알림은 예전 그대로 시각을 보지 않는다**(원본이 `skipChannels` 로 채널만 뺀다). 취소 알림에서 빼 두었던 건물(`excludedProperties`)은 옮기기가 구독의 건물 범위(뺀 건물을 제외한 지금 건물)로 이어 준다.
+- **같은 사건이 다시 오면**: 이미 보낸 줄은 그대로(한 번만). 되살리는 것은 출처가 닫혀서 건너뛴 줄뿐(다시 열린 넘김이 채널에 다시 간다). 보내기에 실패한 줄 · 받는 곳이 없어 건너뛴 줄은 같은 키가 다시 와도 그대로 둔다 — 계속되는 경보가 10분마다 고장 난 채널을 두드리지 않게. 다시 알릴 때는 새 알림 칸이 새 줄을 만든다. 사람마다 한 번씩 나는 같은 글(청소 늦음 · 지각)은 채널에 회사 · 하루(건물이 있으면 건물마다) 한 줄, 본인에게 가는 사본(`audience: self`)은 채널에 넣지 않는다.
+- **화면(S3, 2026-12-21)**: 관제실(`/admin/ops/automation`) · 모바일 자동화 화면은 **정시 발송 두 줄만** 그린다(일일 운영 리포트 · 청소 · 셋팅 명단). 이벤트형 세 줄과 그 미리보기 · 「지금 보내기」 · 설정 길은 지웠다.
+  - 목록 아래 안내 한 줄: 「취소 · 당일 예약 · 시스템 오류처럼 일이 생길 때 보내는 알림은 설정 › 연결의 알림 채널에서 고릅니다」 + 「채널 열기」 링크(PC = `/admin/settings/integrations`, 모바일 = `/mobile/settings/integrations` — 서로 건너가지 않는다). 링크는 연결 화면을 볼 수 있는 사람(`integrations.read` 또는 `integrations.manage`, `canOpenChannels`)에게만 — 없으면 링크 대신 안내 한 줄(`automation.white.channelsNoAccess`, 문서 56 §9-2). 네 곳(PC 목록 · PC 설정 · 모바일 목록 · 모바일 설정) 모두 같다.
+  - 시각 옆 꼬리는 「회사 시간대 기준」(고정 「도쿄」 글자 없음). 미리보기 말풍선의 시각도 회사 시간대(`getOrgLocale().timezone` → `AutomationPageData.timezone`, 규칙 `src/lib/automation/preview-stamp.ts`)로 찍는다 — 실행기가 도는 시계 자체는 아직 바꾸지 않았다(발송 쪽 일).
+  - 받는 채널 `MultiPick` 은 잠긴 상태면 열리지 않는다(`is-disabled` + `aria-disabled`), 이름표에 고른 값이 같이 읽힌다.
+  - 받는 채널 · 리포트에 넣을 예약 경로는 칩 대신 여러 개 고르기 선택 상자(`MultiPick`, `automation-shared.tsx`).
+  - **서버도 같이 막는다**: `src/actions/ops-automation.ts` 의 저장 · 켜기/끄기 · 지금 보내기는 정시 발송 두 키만 받는다 — 이벤트형 키(`cancel_alert` · `same_day_alert` · `failure_alert`)는 거절한다(이제 발송을 움직이지 않는 설정이라, 받아 주면 켜도 아무 일도 안 일어난다).
+  - 사건 알림을 받는 곳은 설정 › 연결의 알림 채널 화면(문서 56 §9 · 05 「연결」)에서 정한다.
+

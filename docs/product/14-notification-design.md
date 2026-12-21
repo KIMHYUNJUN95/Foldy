@@ -33,6 +33,13 @@
 
 ### Slack 보내기 (2026-12-15 — 커밋 전)
 
+> **2026-12-21 0-I ① 로 바뀐 것(`202701220101` ~ `0103`, 운영 적용 전)** — 아래의 고정 경로 표(`SLACK_NOTIFICATION_ROUTES`) · `queueSlackNotification()` 은 없어졌다. 어떤 사건이 어디로 가는지는 회사 데이터(채널 `notification_channels` × 사건 `notification_channel_subscriptions`)이고, 알림 엔진 입구(`enqueueNotification`)가 사건을 건 채널마다 한 줄을 넣는다(`fanOutToChannels`).
+> **대기열 고유 키 = (회사, 채널, 사건, 키)** — `(organization_id, channel_id, event_key, dedupe_key)`, 채널마다 한 번. 이미 보낸 줄은 다시 가지 않는다. 같은 키가 다시 왔을 때 되살리는 것은 **출처가 닫혀서 건너뛴 줄(`slack_source_closed`)뿐** — 닫혔다 다시 열린 넘김. 보내기에 실패한 줄(`failed`) · 받는 곳이 없어 건너뛴 줄(`slack_not_configured`)은 되살리지 않는다. 대기열 쓰기가 실패하면 한 번 더 하고, 그래도 안 되면 로그만 남긴다(넘김은 다시 채우기가 이어 준다). 끝내기(`notification_slack_finish`)가 실패하면 한 번 더 하고, 그래도 안 되면 줄 id 를 남긴다.
+> 당일 취소(`reservation.same_day_cancel`)는 채널에만 「방금 취소(24시간)」 규칙이 걸린다 — 직원 앱 알림은 예전 그대로. `reservation.cancelled` 는 엔진 앞에서 걸러 직원 · 채널 모두 같은 규칙.
+> 예약 취소(`reservation.cancelled`): 직원 앱은 3순위 선택형이다 — 기본으로는 아무에게도 가지 않고, 그 건물을 따라가기한 사람 · 개인 설정에서 켠 사람만 받는다(`reservation.new` 와 같은 꼴, 권한 `ops_calendar.write` · 건물 범위).
+> 서버 env 웹훅은 어느 회사에도 채널 알림 길이 아니다. 자세히 `docs/engineering/04-data-model.md` 「알림 채널 = 받는 사람」 · `docs/product/36-automation-control.md` 「알림 채널로 옮김」.
+> **채널 설정 서버 규칙(2026-12-21 추가, `202701220104`)** — 같은 Slack 채널은 회사 안에서 알림 채널 하나(올리기 · 「채널 바꾸기」 모두 `already_added`). 사건 켜기는 건물 범위 · 언어와 한 번에(`enableChannelEvent`), 채널의 건물 · 언어 저장도 한 번에(`saveChannelOptions`) — 중간 실패로 반쯤 저장되지 않는다. 채널 이름은 적은 이름 → `#채널이름` → 고정 키(`presetKey`) 번역 순서이고 자리 키는 화면에 내지 않는다. 「채널 추가」를 그만두거나 채널을 지우면 그때 만든 빈 자리도 지운다(알림 설정이 걸린 채널 · 자동화가 쓰는 자리는 남김). 자세히: 04 · 05 「알림 채널」.
+
 - **무엇을**: 사건 하나를 **회사가 고른 Slack 채널 한 곳**에 한 번(사람마다 아님). 어떤 사건이 어느 자리로 가는지는 `src/lib/notifications/slack-sender.ts` 의 `SLACK_NOTIFICATION_ROUTES` 한 곳 —
   지금은 `guest_message.ai_handoff`(AI 가 넘긴 손님 메시지) → 자리 `ops_alert`(설정 › 연결 › Slack 「운영 알림」). 다른 사건은 이 표에 한 줄 더하면 같은 길로 간다.
 - **받는 곳**: 회사가 직접 연결한 것만 — ① 봇(OAuth 연결 + 「운영 알림」 채널 고름 + 봇이 채널에 있음 + 봇 토큰 비밀) ② 회사 웹훅 비밀. 기본 회사 env 웹훅(`SLACK_OPS_ALERT_WEBHOOK_URL`)은 알림에 쓰지 않는다.

@@ -122,6 +122,8 @@ export const ORG_OWNED_TABLES = [
   "membership_permission_overrides_j3_archive", // public
   "memberships", // public
   "notification_acks", // public
+  "notification_channel_subscriptions", // public
+  "notification_channels", // public
   "notification_deliveries", // public
   "notification_follows", // public
   "notification_off_hours_recipients", // public

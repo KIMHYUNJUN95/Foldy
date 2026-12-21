@@ -3340,3 +3340,27 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 앱 권한 판정은 단계 표 하나(`TIER_CAPABILITIES` · `capabilityAllowed`) — `capability_roles` · `membership_permission_overrides` 는 앱이 읽지 않는다(`permission-overrides*.ts` 삭제). `permission.manage` 는 앱 키 목록에서 빠짐(DB 줄은 3단계에서 지움).
 - 주문 처리 판정 `canProcessOrders(orgId, userId)` 는 단계로(역할 인자 없음). 멤버 바꾸기 RPC `apply_membership_change` 는 8인자(`p_expected_tier` · `p_expected_status`), `setMemberRole` 삭제.
 - 사람 이름표(게시판 작성자 · 멘션 · 버그 신고 · 할 일 공유 · 직원 목록 · 활동 로그)는 service role 로 `organization_id` 를 직접 걸어 `tier` · 팀 종류만 읽는다 — `role` 은 고르지 않는다(지킴이 `j6c-2-role-guard`).
+
+## 2026-12-21 알림 채널 (0-I ①) — `notification_channels` · `notification_channel_subscriptions` (`202701220101` · 저장 함수 `202701220104`, **운영 적용 전**)
+
+| 표 | authenticated | service_role | 정책 |
+| --- | --- | --- | --- |
+| `notification_channels` | SELECT 만 | SELECT · INSERT · UPDATE · DELETE | `notification_channels_select` — `organization_id = any(capability_organization_ids('integrations.read'))` |
+| `notification_channel_subscriptions` | SELECT 만 | SELECT · INSERT · UPDATE · DELETE | `notification_channel_subscriptions_select` — 같은 조건 |
+
+- 두 표 모두 RLS 켬 · `public` · `anon` 권한 없음. **쓰기 정책 없음 + authenticated 에 쓰기 GRANT 없음** — 쓰기는 서버 액션(`src/actions/notification-channels.ts`)이 `integrations.manage` 를 확인한 뒤 service role 로 하고, 모든 쿼리에 `organization_id` 를 직접 건다. 읽기 액션은 `integrations.read`. 공용 액션이라 권한이 없으면 `redirect()` 가 아니라 `forbidden` 을 돌려준다(`getAdminSessionForApi`).
+- 채널 한 곳의 건물 범위 · 언어 저장은 `saveChannelOptions(channelId, { buildingIds, locale })` — 같은 권한(`integrations.manage`) · 같은 회사 조건으로 그 채널의 구독 전부를 **DB 함수 한 번(거래 하나)**으로 고친다: `notification_channel_save_options(p_organization_id, p_channel_id, p_building_ids, p_scoped_event_keys, p_locale)`(`202701220104`). 중간 실패로 일부만 바뀌지 않는다. 건물 id 는 그 회사 건물과 대조하고, 건물이 없는 사건의 구독에는 건물 범위를 넣지 않는다. 조건은 건드리지 않는다.
+- 사건 켜기는 `enableChannelEvent({ channelId, eventKey, buildingIds, locale })` — 켜기와 건물 범위 · 언어를 한 번에 넣는 DB 함수 `notification_channel_enable_event(p_organization_id, p_channel_id, p_event_key, p_building_ids, p_locale)`. 「켜진 뒤 범위 저장이 실패해 전체 건물로 남는」 일이 없다.
+- **두 저장 함수의 권한**: `security invoker` · `set search_path = ''` · EXECUTE 는 `service_role` 만(`public` · `anon` · `authenticated` 회수) — 로그인한 사용자는 자기 회사 채널이어도 직접 부를 수 없다. 권한(`integrations.manage`) · 회사 확인은 서버 액션이 하고, 함수는 넘겨받은 `p_organization_id` 안에서만 움직인다: 채널이 그 회사 것이 아니면 `channel_not_found`(P0002), 건물 id 하나라도 그 회사 건물이 아니면 `invalid_buildings`(22023), 고치는 문장은 `organization_id` + `channel_id` 로 건다. definer 가 아니라서 권한을 올려 주지 않는다. 확인: PGlite 시험 「저장 함수(0104)」 · 역할 시험 `rpc save` · `rpc enable` 줄.
+- **같은 바깥 채널은 회사 안에서 하나.** `notification_channels.external_id`(그 자리가 가리키는 Slack 채널 id) 에 부분 고유 색인 `notification_channels_external_key` (`organization_id`, `provider`, `external_id`). 값은 서버가 넣지 않고 트리거가 따라오게 한다 — 채널을 올릴 때 `notification_channels_bind_slot`(BEFORE INSERT, 자리 줄을 `for share` 로 잠금), 자리의 채널이 바뀌거나 지워질 때 `organization_slack_targets_sync_channel`(AFTER INSERT · UPDATE OF `channel_id`, `channel_name` · DELETE). 둘 다 `security invoker` — 쓰는 역할(service role)의 권한으로 돌고, 로그인한 사용자는 두 표 모두 쓰기 GRANT 가 없어 트리거를 건드릴 길이 없다. 「채널 바꾸기」로 이미 다른 알림 채널이 쓰는 Slack 채널을 고르면 자리 쓰기 전체가 23505 로 되돌아간다 → `setSlackTargetChannel` 이 `already_added`, 올리기(`registerNotificationChannel`)도 `already_added`.
+- **남는 자리 지우기**: 「채널 추가」가 만든 자리(`automation.ch_<Slack 채널 id>`, `isSlackChannelSlot`)만 지운다 — 그만둘 때 `discardChannelSlot(providerRef)`, 채널을 지울 때 `removeNotificationChannel`. 그 자리로 올린 알림 채널이 있거나(알림 설정이 걸린 채널) 자동화 받는 곳이 쓰면 지우지 않는다(`in_use`). 모든 쿼리에 `organization_id`. 제품이 정한 자리(`ops_alert` · `daily_report`) · 자동화 받는 곳 자리는 손대지 않는다.
+- 구독 · 대기열 줄은 (`channel_id`, `organization_id`) 외래 키라 다른 회사의 채널 id 를 넣을 수 없다(DB 가 막음).
+- 건물 범위(`building_ids`)는 서버 액션이 그 회사의 건물 목록과 대조한 것만 저장한다. 조건 키는 DB 체크(`notification_channel_conditions_ok`)와 앱 검사가 같이 막는다.
+- 함수 실행 권한: `notification_channel_conditions_ok(jsonb)`(조건 체크 — immutable · 표를 읽지 않음)는 `authenticated` · `service_role` 에 EXECUTE(`public` · `anon` 회수). 체크 제약이 부르는 함수라 표를 읽는 역할에 필요하고, 데이터는 돌려주지 않는다.
+- `202701220103` 은 `automation_tick_if_needed()` 를 다시 만든다 — `security definer` · `set search_path = ''` 그대로, 실행 권한도 그대로(크론 전용 · `public` · `anon` · `authenticated` 회수). 바뀐 것은 깨우는 조건뿐이다(정시 발송 두 가지 + 10분 점검).
+- 보내기 쪽 회사 분리: 서버 env 웹훅은 채널 알림에 쓰지 않는다(기본 회사 포함, `sendSlackMessage(..., { allowEnv: false })`) — 한 회사의 env 받는 곳으로 다른 사건이 새는 길이 없다. 퍼뜨리기(`fanOutToChannels`)의 연결 확인 · 기능 켬 확인 · 줄 되살리기도 모두 `organization_id` 를 직접 건다.
+- `notification_slack_queue`(`202701220102`): 권한은 그대로 service role 만. `notification_slack_handoff_refill(integer)` 은 돌려주는 모양이 바뀌어 다시 만들었고 실행 권한은 service role 만(`public` · `anon` · `authenticated` 회수).
+- 보내기(`runSlackQueue`)는 대기열 줄의 `organization_id` · `channel_id` 만 쓴다 — 채널 · 구독 · 출처(넘김 상태)를 모두 그 회사 조건으로 다시 읽고, 구독이 사라졌으면 보내지 않는다.
+- 채널로 가는 글에는 손님 글 · 손님 이름 · 직원 개인 정보를 넣지 않는다(고정 문구 + 건물 · 방 코드 · 날짜). 그래서 채널에는 따로 「볼 권한」 검사가 없다 — 채널에 누가 있는지는 회사가 메신저에서 정한다. 링크는 대시보드(`/admin`)만이고 열 때 권한을 다시 본다.
+- 실제 DB 시험: `src/lib/__tests__/notification-channels-sql.test.ts`(PGlite — 권한 있는 구성원은 자기 회사만, 권한 없는 구성원 0줄, authenticated 쓰기 거부, anon 읽기 거부, 다시 채우기 함수 authenticated 거부). 서버 액션: `notification-channel-actions.test.ts`(권한 없음 forbidden · 다른 회사 채널 id not_found · env 웹훅만으로는 연결 아님). 역할 시험 SQL `scripts/dev/notif-slack-queue-role-sim.sql` 도 새 키 모양으로 고쳤다(로컬 Supabase 전용 · rollback).
+

@@ -1,7 +1,9 @@
 "use client";
 
+import { zonedHhmm, zonedTimeFormat } from "@/lib/automation/preview-stamp";
 import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Check, Plus, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   addCleaningExtraRoom,
@@ -47,7 +49,7 @@ import {
   useAutomationPreview,
   useHydrated,
   useNowMinute,
-  eventLineOf,
+  MultiPick,
 } from "@/components/admin/ops/automation-shared";
 import type { AutomationJobView, AutomationPageData } from "@/lib/automation/console-data";
 import {
@@ -326,10 +328,6 @@ export function AutomationConsole({
           <i />
           {validChannels > 0 ? fill(w.channels, { n: validChannels }) : w.channelsNone}
         </span>
-        <span className={`atw-hp ${data.opsAlertConfigured ? "is-ok" : "is-warn"}`}>
-          <i />
-          {data.opsAlertConfigured ? w.alertOn : w.alertOff}
-        </span>
         <span className="atw-role">{view ? w.viewOnlyNote : w.manageNote}</span>
       </div>
 
@@ -337,7 +335,7 @@ export function AutomationConsole({
 
       <div className="atw-body">
         <aside className="atw-list">
-          <div className="atw-group">Slack</div>
+          <div className="atw-group">{w.reportsGroup}</div>
           {data.jobs.map((item) => {
             const last = lastLine(item);
             return (
@@ -362,6 +360,14 @@ export function AutomationConsole({
             );
           })}
           <div className="atw-later">
+            <span className="atw-later__tz">{w.eventsMoved}</span>
+            {data.canOpenChannels ? (
+              <Link className="atw-later__link" href="/admin/settings/integrations">
+                {w.openChannels}
+              </Link>
+            ) : (
+              <span className="atw-later__tz">{w.channelsNoAccess}</span>
+            )}
             <span className="atw-later__tz">{copy.footTz}</span>
           </div>
         </aside>
@@ -371,7 +377,7 @@ export function AutomationConsole({
             <div className="atw-dh__t">
               <h2>{jobName(job.jobKey)}</h2>
               <p>
-                {job.kind === "scheduled" ? fill(copy.whenDaily, { time: job.sendTime }) : eventLineOf(job.jobKey, w)}
+                {fill(copy.whenDaily, { time: job.sendTime })}
                 {" · "}
                 {destLine}
               </p>
@@ -453,7 +459,7 @@ export function AutomationConsole({
             m: messageCount,
             n: enableGuard.count,
             name: jobName(job.jobKey),
-            when: job.kind === "scheduled" ? fill(copy.confirmWhenDaily, { time: job.sendTime }) : copy.confirmWhenEvent,
+            when: fill(copy.confirmWhenDaily, { time: job.sendTime }),
           })}
           cancelLabel={copy.cancel}
           confirmLabel={copy.confirmOk}
@@ -465,7 +471,7 @@ export function AutomationConsole({
           warn={
             !enableGuard.ok
               ? copy.errors.no_destination
-              : job.kind === "scheduled" && isScheduledSendDue({ ...job, enabled: true }, new Date())
+              : isScheduledSendDue({ ...job, enabled: true }, new Date())
                 ? fill(copy.sendsNowWarning, { until: job.retryUntil })
                 : null
           }
@@ -585,9 +591,8 @@ function PreviewPane({
   const [sending, startSend] = useTransition();
   const [done, setDone] = useState(false);
   const onPreviewError = useCallback((code: string) => flash(errorText(code)), [errorText, flash]);
-  // 취소 · 당일예약은 Slack 카드 — 미리보기도 카드로(제목 · 2열 칸 · 회색 줄 · 링크).
-  const { loading, text, card } = useAutomationPreview(job.jobKey, date, lang, onPreviewError);
-  const { timed, asCorrection } = previewSendState(job, date);
+  const { loading, text } = useAutomationPreview(job.jobKey, date, lang, onPreviewError);
+  const { asCorrection } = previewSendState(job, date);
 
   const [confirmSend, setConfirmSend] = useState(false);
   const sendNow = () => {
@@ -609,9 +614,9 @@ function PreviewPane({
 
   const channel = job.destinations.find((item) => item.locales.includes(lang)) ?? job.destinations[0] ?? null;
   const hydrated = useHydrated();
-  const timeFormat = new Intl.DateTimeFormat(localeTag, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Tokyo" });
-  const stampOf = (at: Date) => (hydrated ? timeFormat.format(at) : hhmmOf(at));
-  const stampAt = previewStampAt(job, date, data.today);
+  const timeFormat = zonedTimeFormat(localeTag, data.timezone);
+  const stampOf = (at: Date) => (hydrated ? timeFormat.format(at) : zonedHhmm(at, data.timezone));
+  const stampAt = previewStampAt(job, date, data.today, data.timezone);
   const stamp = stampAt ? stampOf(stampAt) : null;
 
   const footText = previewFootText(job, date, copy, data.today);
@@ -619,18 +624,16 @@ function PreviewPane({
   return (
     <div className="atw-preview">
       <div className="atw-tool">
-        {timed ? (
-          <div className="atw-date">
-            <AdminDatePicker
-              ariaLabel={copy.preview.date}
-              display={hydrated ? dayLabel(date, localeTag) : mdOf(date)}
-              labels={{ nextMonth: shared.dateNextMonth, prevMonth: shared.datePrevMonth, today: shared.dateToday }}
-              localeTag={localeTag}
-              onChange={setDate}
-              value={date}
-            />
-          </div>
-        ) : null}
+        <div className="atw-date">
+          <AdminDatePicker
+            ariaLabel={copy.preview.date}
+            display={hydrated ? dayLabel(date, localeTag) : mdOf(date)}
+            labels={{ nextMonth: shared.dateNextMonth, prevMonth: shared.datePrevMonth, today: shared.dateToday }}
+            localeTag={localeTag}
+            onChange={setDate}
+            value={date}
+          />
+        </div>
         <div aria-label={w.langSeg} className="atw-seg" role="tablist">
           {AUTOMATION_LOCALES.map((item) => (
             <button aria-selected={lang === item} className={lang === item ? "on" : ""} key={item} onClick={() => setLang(item)} role="tab" type="button">
@@ -665,24 +668,6 @@ function PreviewPane({
           </div>
           {loading ? (
             <div className="atw-slack__note">{copy.preview.loading}</div>
-          ) : card ? (
-            <div className="atw-card">
-              <div className="atw-card__h">{card.header}</div>
-              <div className="atw-card__f">
-                {card.rows.map((row, index) => (
-                  <div key={index}>
-                    {row.map((cell) => (
-                      <span key={cell.label}>
-                        <b>{cell.label}</b>
-                        {cell.value}
-                      </span>
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <div className="atw-card__c">{card.context}</div>
-              {card.link ? <div className="atw-card__l">{card.link.label}</div> : null}
-            </div>
           ) : text ? (
             <div className="atw-slack__msg">
               {text.split("\n").map((line, index) => (
@@ -1125,8 +1110,6 @@ function SettingsPane({
   const [saving, startSave] = useTransition();
   const [confirmSave, setConfirmSave] = useState(false);
   const weekdayLabels = copy.settings.weekdayShort.split(",");
-  const timed = job.kind === "scheduled";
-
   const channelKeys = useMemo(() => data.channels.map((channel) => channel.key), [data.channels]);
   const orphans = orphanDestinations(draft.destinations, channelKeys);
   const draftGuard = canEnableAutomation(draft.destinations, channelKeys);
@@ -1181,7 +1164,6 @@ function SettingsPane({
     }
     // 켜져 있고 바꾼 시각 · 받는 곳으로 지금이 발송 시간대면, 저장 직후 틱이 바로 보낸다 — 한 번 묻는다.
     const sendsNow =
-      timed &&
       job.enabled &&
       draftGuard.ok &&
       isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn }, new Date());
@@ -1293,111 +1275,82 @@ function SettingsPane({
       {view ? <div className="atw-ro">{copy.settings.viewOnly}</div> : null}
 
       <div className="atw-form">
-        {timed ? (
-          <>
-            <span className="atw-fl">{copy.settings.sendTime}</span>
-            <div className="atw-fv">
-              {view ? (
-                <b className="atw-mono">{draft.sendTime}</b>
-              ) : (
-                <span className="atw-time">
-                  <AdminTimePicker ariaLabel={copy.settings.sendTime} onChange={(value) => setDraft((c) => ({ ...c, sendTime: value }))} value={draft.sendTime} />
-                </span>
-              )}
-              <span className="atw-fv__note">
-                {copy.settings.tokyo} · {copy.settings.sendTimeNote}
-              </span>
-            </div>
+        <span className="atw-fl">{copy.settings.sendTime}</span>
+        <div className="atw-fv">
+          {view ? (
+            <b className="atw-mono">{draft.sendTime}</b>
+          ) : (
+            <span className="atw-time">
+              <AdminTimePicker ariaLabel={copy.settings.sendTime} onChange={(value) => setDraft((c) => ({ ...c, sendTime: value }))} value={draft.sendTime} />
+            </span>
+          )}
+          <span className="atw-fv__note">
+            {copy.settings.tokyo} · {copy.settings.sendTimeNote}
+          </span>
+        </div>
 
-            <span className="atw-fl">{copy.settings.weekdays}</span>
-            <div className="atw-fv atw-days">
-              {[1, 2, 3, 4, 5, 6, 7].map((day) => (
-                <button
-                  aria-pressed={draft.weekdays.includes(day)}
-                  className={`atw-day${draft.weekdays.includes(day) ? " is-on" : ""}`}
-                  disabled={view}
-                  key={day}
-                  onClick={() => toggleWeekday(day)}
-                  type="button"
-                >
-                  {weekdayLabels[day - 1] ?? day}
-                </button>
-              ))}
-            </div>
+        <span className="atw-fl">{copy.settings.weekdays}</span>
+        <div className="atw-fv atw-days">
+          {[1, 2, 3, 4, 5, 6, 7].map((day) => (
+            <button
+              aria-pressed={draft.weekdays.includes(day)}
+              className={`atw-day${draft.weekdays.includes(day) ? " is-on" : ""}`}
+              disabled={view}
+              key={day}
+              onClick={() => toggleWeekday(day)}
+              type="button"
+            >
+              {weekdayLabels[day - 1] ?? day}
+            </button>
+          ))}
+        </div>
 
-            <span className="atw-fl">{copy.settings.retryUntil}</span>
-            <div className="atw-fv">
-              {view ? (
-                <b className="atw-mono">{draft.retryUntil}</b>
-              ) : (
-                <span className="atw-time">
-                  <AdminTimePicker ariaLabel={copy.settings.retryUntil} onChange={(value) => setDraft((c) => ({ ...c, retryUntil: value }))} value={draft.retryUntil} />
-                </span>
-              )}
-              <span className="atw-fv__note">{copy.settings.retryNote}</span>
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="atw-fl">{copy.settings.eventWhen}</span>
-            <div className="atw-fv">
-              <span className="atw-fv__txt">{fill(copy.settings.eventNote, { trigger: copy.triggers[job.jobKey as keyof Copy["triggers"]] ?? "" })}</span>
-            </div>
-          </>
-        )}
+        <span className="atw-fl">{copy.settings.retryUntil}</span>
+        <div className="atw-fv">
+          {view ? (
+            <b className="atw-mono">{draft.retryUntil}</b>
+          ) : (
+            <span className="atw-time">
+              <AdminTimePicker ariaLabel={copy.settings.retryUntil} onChange={(value) => setDraft((c) => ({ ...c, retryUntil: value }))} value={draft.retryUntil} />
+            </span>
+          )}
+          <span className="atw-fv__note">{copy.settings.retryNote}</span>
+        </div>
 
         {job.jobKey === "cleaning_list" ? resendRow(copy.settings.resendCleaningLabel, copy.settings.resendCleaning) : null}
 
         {job.jobKey === "daily_report" ? (
           <>
             <span className="atw-fl">{copy.settings.channelsRule}</span>
-            <div className="atw-fv atw-chips">
-              {DAILY_REPORT_CHANNELS.map((channel) => (
-                <button
-                  aria-pressed={draft.settings.channels.includes(channel)}
-                  className={`atw-chip${draft.settings.channels.includes(channel) ? " is-on" : ""}`}
-                  disabled={view}
-                  key={channel}
-                  onClick={() => toggleChannel(channel)}
-                  type="button"
-                >
-                  {copy.settings.channelNames[channel]}
-                </button>
-              ))}
+            <div className="atw-fv">
+              <MultiPick
+                ariaLabel={copy.settings.channelsRule}
+                cls="atw-msel"
+                disabled={view}
+                emptyLabel={w.pickNone}
+                onToggle={(value) => toggleChannel(value as (typeof DAILY_REPORT_CHANNELS)[number])}
+                options={DAILY_REPORT_CHANNELS.map((channel) => ({ label: copy.settings.channelNames[channel], value: channel }))}
+                selected={draft.settings.channels}
+              />
             </div>
           </>
         ) : null}
 
-        {job.jobKey !== "failure_alert" && job.jobKey !== "cancel_alert" ? (
-          <>
-            <span className="atw-fl">{copy.settings.excluded}</span>
-            <div className="atw-fv atw-chips">
-              {data.buildings.map((building) => (
-                <button
-                  aria-pressed={draft.settings.excludedProperties.includes(building.name)}
-                  className={`atw-chip${draft.settings.excludedProperties.includes(building.name) ? " is-on" : ""}`}
-                  disabled={view}
-                  key={building.name}
-                  onClick={() => toggleExcluded(building.name)}
-                  type="button"
-                >
-                  {building.label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : null}
+        <span className="atw-fl">{copy.settings.excluded}</span>
+        <div className="atw-fv">
+          <MultiPick
+            ariaLabel={copy.settings.excluded}
+            cls="atw-msel"
+            disabled={view}
+            emptyLabel={w.excludedNone}
+            onToggle={toggleExcluded}
+            options={data.buildings.map((building) => ({ label: building.label, value: building.name }))}
+            selected={draft.settings.excludedProperties}
+          />
+        </div>
 
         {job.jobKey === "daily_report" ? resendRow(copy.settings.resendDailyLabel, copy.settings.resendDaily) : null}
 
-        {job.jobKey === "cancel_alert" || job.jobKey === "same_day_alert" || job.jobKey === "failure_alert" ? (
-          <>
-            <span className="atw-fl">{copy.settings.scopeLabel}</span>
-            <div className="atw-fv">
-              <span className="atw-fv__txt">{copy.settings.scope[job.jobKey]}</span>
-            </div>
-          </>
-        ) : null}
         {job.jobKey === "cleaning_list" ? (
           <>
             <span className="atw-fl">{copy.settings.roomCodesLabel}</span>
@@ -1470,6 +1423,16 @@ function SettingsPane({
           </div>
         ))}
         {data.envChannelsAllowed ? <span className="atw-note">{copy.settings.channelHint}</span> : null}
+        <span className="atw-note">
+          {w.destGuide}{" "}
+          {data.canOpenChannels ? (
+            <Link className="atw-later__link" href="/admin/settings/integrations">
+              {w.openChannels}
+            </Link>
+          ) : (
+            w.channelsNoAccess
+          )}
+        </span>
       </div>
 
       <div className="atw-sec">

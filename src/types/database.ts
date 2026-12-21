@@ -7453,6 +7453,98 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_channel_subscriptions: {
+        Row: {
+          building_ids: string[]
+          channel_id: string
+          conditions: Json
+          created_at: string
+          event_key: string
+          id: string
+          locale: string | null
+          organization_id: string
+          updated_at: string
+        }
+        Insert: {
+          building_ids?: string[]
+          channel_id: string
+          conditions?: Json
+          created_at?: string
+          event_key: string
+          id?: string
+          locale?: string | null
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          building_ids?: string[]
+          channel_id?: string
+          conditions?: Json
+          created_at?: string
+          event_key?: string
+          id?: string
+          locale?: string | null
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_channel_subscriptions_channel_fkey"
+            columns: ["channel_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "notification_channels"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "notification_channel_subscriptions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_channels: {
+        Row: {
+          created_at: string
+          display_name: string | null
+          external_id: string | null
+          id: string
+          organization_id: string
+          provider: string
+          provider_ref: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          display_name?: string | null
+          external_id?: string | null
+          id?: string
+          organization_id: string
+          provider: string
+          provider_ref: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          display_name?: string | null
+          external_id?: string | null
+          id?: string
+          organization_id?: string
+          provider?: string
+          provider_ref?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_channels_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notification_deliveries: {
         Row: {
           attempts: number
@@ -7787,7 +7879,9 @@ export type Database = {
       notification_slack_queue: {
         Row: {
           attempts: number
+          channel_id: string
           created_at: string
+          dedupe_key: string
           event_key: string
           href: string | null
           id: string
@@ -7797,14 +7891,16 @@ export type Database = {
           organization_id: string
           payload: Json
           sent_at: string | null
-          source_id: string
+          source_id: string | null
           source_type: string
           status: string
-          target: string
+          target: string | null
         }
         Insert: {
           attempts?: number
+          channel_id: string
           created_at?: string
+          dedupe_key: string
           event_key: string
           href?: string | null
           id?: string
@@ -7814,14 +7910,16 @@ export type Database = {
           organization_id: string
           payload?: Json
           sent_at?: string | null
-          source_id: string
+          source_id?: string | null
           source_type: string
           status?: string
-          target: string
+          target?: string | null
         }
         Update: {
           attempts?: number
+          channel_id?: string
           created_at?: string
+          dedupe_key?: string
           event_key?: string
           href?: string | null
           id?: string
@@ -7831,12 +7929,19 @@ export type Database = {
           organization_id?: string
           payload?: Json
           sent_at?: string | null
-          source_id?: string
+          source_id?: string | null
           source_type?: string
           status?: string
-          target?: string
+          target?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "notification_slack_queue_channel_fkey"
+            columns: ["channel_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "notification_channels"
+            referencedColumns: ["id", "organization_id"]
+          },
           {
             foreignKeyName: "notification_slack_queue_organization_id_fkey"
             columns: ["organization_id"]
@@ -12311,6 +12416,7 @@ export type Database = {
         Args: { p_organization_id: string; p_id: string; p_from: number }
         Returns: number
       }
+      notification_channel_conditions_ok: { Args: { value: Json }; Returns: boolean }
       notification_event_key_ok: { Args: { value: string }; Returns: boolean }
       notification_finish_delivery: {
         Args: { p_error?: string | null; p_id: string; p_ok: boolean; p_permanent?: boolean }
@@ -12382,9 +12488,29 @@ export type Database = {
           trigger_minutes: number
         }[]
       }
+      notification_channel_enable_event: {
+        Args: {
+          p_building_ids: string[]
+          p_channel_id: string
+          p_event_key: string
+          p_locale: string | null
+          p_organization_id: string
+        }
+        Returns: boolean
+      }
+      notification_channel_save_options: {
+        Args: {
+          p_building_ids: string[]
+          p_channel_id: string
+          p_locale: string | null
+          p_organization_id: string
+          p_scoped_event_keys: string[]
+        }
+        Returns: number
+      }
       notification_slack_handoff_refill: {
         Args: { p_limit?: number }
-        Returns: { conversation_id: string | null; id: string; organization_id: string; reason_code: string }[]
+        Returns: { channel_id: string; conversation_id: string | null; id: string; organization_id: string; reason_code: string }[]
       }
       notification_slack_release: { Args: { p_ids: string[] }; Returns: number }
       ops_add_operator: {

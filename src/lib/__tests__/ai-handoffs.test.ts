@@ -9,6 +9,7 @@ vi.mock("@/lib/notifications/enqueue", () => ({
   enqueueNotification: vi.fn(async (_service: unknown, input: { eventKey: string; sourceId: string }) => {
     const incidentKey = `${input.eventKey}:${input.sourceId}`;
     enqueueCalls.push({ eventKey: input.eventKey, sourceId: input.sourceId, incidentKey });
+    enqueueInputs.push(input as unknown as Record<string, unknown>);
     if (enqueueMode.status === "throw") throw new Error("enqueue boom");
     if (enqueueMode.status === "skipped") return { status: "skipped", reason: "no_recipients" };
     return { status: enqueueMode.status, created: 1, failed: 0, pushQueued: 0, pushFailed: 0, plan: {}, incidentKey, incidentId: "inc" };
@@ -19,19 +20,7 @@ vi.mock("@/lib/notifications/enqueue", () => ({
   }),
 }));
 
-const slackQueued: Array<{ organizationId: string; eventKey: string; sourceType: string; sourceId: string; payload?: unknown; href?: string | null }> = [];
-const slackMode = { throws: false };
-vi.mock("@/lib/notifications/slack-sender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/notifications/slack-sender")>();
-  return {
-    handoffSlackQueueInput: actual.handoffSlackQueueInput,
-    queueSlackNotification: vi.fn(async (_service: unknown, input: (typeof slackQueued)[number]) => {
-      if (slackMode.throws) throw new Error("slack queue boom");
-      slackQueued.push(input);
-      return "queued";
-    }),
-  };
-});
+const enqueueInputs: Array<Record<string, unknown>> = [];
 
 import {
   canUndoClose,
@@ -215,9 +204,8 @@ describe("대기함 ↔ 알림 (51a §6 시험 7)", () => {
   beforeEach(() => {
     enqueueCalls.length = 0;
     closedIncidents.length = 0;
-    slackQueued.length = 0;
+    enqueueInputs.length = 0;
     enqueueMode.status = "queued";
-    slackMode.throws = false;
   });
 
   it("묶임은 사건 하나: 같은 대화에 세 번 넘겨도 줄 하나 · count 3 · 알림 한 번", async () => {
@@ -230,29 +218,20 @@ describe("대기함 ↔ 알림 (51a §6 시험 7)", () => {
     expect(tables.ai_handoffs).toHaveLength(1);
     expect(enqueueCalls).toEqual([{ eventKey: "guest_message.ai_handoff", sourceId: first.id, incidentKey: `guest_message.ai_handoff:${first.id}` }]);
     expect(tables.ai_handoffs[0].notification_incident_key).toBe(`guest_message.ai_handoff:${first.id}`);
-    // Slack 도 새로 열릴 때 한 번만(묶임은 새 사건 없음).
-    expect(slackQueued).toEqual([
-      {
-        organizationId: ORG,
-        eventKey: "guest_message.ai_handoff",
-        sourceType: "ai_handoff",
-        sourceId: first.id,
-        payload: { handoffId: first.id, reasonCode: "no_evidence", conversationId: expect.any(String) },
-        href: `/mobile/handoffs/${first.id}`,
-      },
-    ]);
+    // 알림 채널 대기열은 enqueueNotification 안에서 넣는다(0-I ①) — 넘김은 그 재료(출처 · 키 · 링크 · 이유 코드)를 한 번 넘긴다.
+    expect(enqueueInputs).toHaveLength(1);
+    expect(enqueueInputs[0]).toMatchObject({
+      organizationId: ORG,
+      sourceType: "ai_handoff",
+      sourceId: first.id,
+      dedupeKey: `ai_handoff:${first.id}`,
+      href: `/mobile/handoffs/${first.id}`,
+      payload: { handoffId: first.id, reasonCode: "no_evidence", conversationId: expect.any(String) },
+    });
   });
 
-  it.each(["failed", "skipped", "throw"] as const)("앱 안 알림이 %s 여도 Slack 대기열에는 들어간다(회사 단위)", async (mode) => {
+  it.each(["failed", "skipped", "throw"] as const)("앱 안 알림이 %s 여도 넘김은 열린 채 남는다(채널 줄은 크론이 다시 채운다)", async (mode) => {
     enqueueMode.status = mode;
-    const { service } = fakeDb();
-    const first = await open(service);
-    expect(first.created).toBe(true);
-    expect(slackQueued.map((q) => q.sourceId)).toEqual([first.id]);
-  });
-
-  it("Slack 대기열 쓰기가 던져도 넘김은 열린 채 남는다", async () => {
-    slackMode.throws = true;
     const { service, tables } = fakeDb();
     const first = await open(service);
     expect(first.created).toBe(true);

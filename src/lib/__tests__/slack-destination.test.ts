@@ -443,6 +443,13 @@ describe("자동화 채널 목록 — 회사별", () => {
     expect(channels).toEqual([{ key: "FAILURE_ALERT", last4: "OOK1", valid: true }]);
   });
 
+  it("「채널 추가」가 만든 자리(automation.ch_<Slack 채널 id>)는 알림 채널 것이라 목록에 내지 않는다 — CH_… 키가 화면에 보이지 않게", async () => {
+    connectBot(OTHER);
+    setTarget(OTHER, "automation.ch_c0123abcd");
+    setTarget(OTHER, "automation.same_day");
+    expect((await listOrgAutomationChannels(OTHER)).map((c) => c.key)).toEqual(["SAME_DAY"]);
+  });
+
   it("봇이 다시 연결 필요면 봇 채널은 목록에서 뺀다", async () => {
     connectBot(OTHER, "needs_reconnect");
     setTarget(OTHER, "automation.same_day");

@@ -150,16 +150,16 @@ describe("saveAutomationJob — 읽은 버전일 때만 쓴다", () => {
   });
 });
 
-describe("setAutomationEnabled — 이벤트형 읽은 자리", () => {
-  it("꺼짐 → 켜짐이면 event_cursor 를 지금으로", async () => {
+describe("setAutomationEnabled — 사건형 키는 받지 않는다(0-I ① — 알림 채널이 맡는다)", () => {
+  it.each(["cancel_alert", "same_day_alert", "failure_alert"])("%s 는 invalid — 아무것도 쓰지 않는다", async (jobKey) => {
     state.jobs = [baseJob({ enabled: false })];
-    expect((await setAutomationEnabled("cancel_alert", true)).ok).toBe(true);
-    expect(jobWrites()[0].payload).toHaveProperty("event_cursor");
+    expect(await setAutomationEnabled(jobKey, true)).toEqual({ error: "invalid", ok: false });
+    expect(jobWrites()).toEqual([]);
   });
 
-  it("이미 켜진 것을 다시 켜면 event_cursor 를 건드리지 않는다(그 사이 생긴 취소를 건너뛰지 않게)", async () => {
-    state.jobs = [baseJob({ enabled: true })];
-    expect((await setAutomationEnabled("cancel_alert", true)).ok).toBe(true);
+  it("시각형은 켜도 event_cursor 를 쓰지 않는다", async () => {
+    state.jobs = [baseJob({ enabled: false })];
+    expect((await setAutomationEnabled("cleaning_list", true)).ok).toBe(true);
     expect(jobWrites()[0].payload).not.toHaveProperty("event_cursor");
   });
 });

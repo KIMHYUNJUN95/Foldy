@@ -4,10 +4,21 @@ import { createFakeSlackDb, createSlackFetchMock } from "./slack-test-db";
 
 vi.mock("server-only", () => ({}));
 
-const h = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeSlackDb> }));
+const h = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof createFakeSlackDb>,
+  enqueued: [] as Array<Record<string, unknown>>,
+  enqueueThrows: false,
+}));
 
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => h.db.client }));
 vi.mock("@/lib/capabilities-server", () => ({ memberCapabilities: async () => [] }));
+vi.mock("@/lib/notifications/enqueue", () => ({
+  enqueueNotification: async (_service: unknown, input: Record<string, unknown>) => {
+    if (h.enqueueThrows) throw new Error("db down");
+    h.enqueued.push(input);
+    return { status: "skipped", reason: "suppressed" };
+  },
+}));
 
 import { postToAutomationChannel } from "@/lib/automation/channels";
 import { notifyAutomationFailure } from "@/lib/automation/runner";
@@ -63,6 +74,8 @@ const automationClient = () => h.db.client as never;
 
 beforeEach(() => {
   h.db = createFakeSlackDb();
+  h.enqueued = [];
+  h.enqueueThrows = false;
   // 자동화 표(실패 알림 경로 시험용) — 가짜 DB 는 표 이름만 있으면 읽고 쓴다.
   h.db.tables.automation_jobs = [];
   h.db.tables.automation_destinations = [];
@@ -102,56 +115,26 @@ describe("A2 봇 보내기 실패 → 기록 · 다시 연결 · 운영 경보(�
     expect(h.db.tables.organization_slack_targets[0]).toMatchObject({ last_error_code: "token_revoked", last_error_at: expect.any(String) });
   });
 
-  it("실패 알림은 운영 경보(ops_alert)로 한 번 — 끊긴 봇은 건너뛰고, 갈 곳이 없으면 조용히 끝(다시 보내기 · 새 알림 없음)", async () => {
+  it("실패 알림은 직접 보내지 않는다 — 알림 엔진 사건 한 건으로 넣을 뿐(다시 보내기 · 운영 경보 자리 대신 보내기 없음)", async () => {
     connectBot(ORG);
     setTarget(ORG, "automation.cancel_alert", "C0CANCEL");
     setTarget(ORG, "ops_alert", "C0OPS");
-    slack.api("chat.postMessage", { ok: false, error: "token_revoked" });
+    slack.api("chat.postMessage", { ok: false, error: "channel_not_found" });
     await postToAutomationChannel(ORG, "CANCEL_ALERT", "x");
-    await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "cancel_alert", kind: "send_failed", sent: 0 });
-    // 연결이 needs_reconnect 라 ops_alert 는 봇을 타지 않는다 — 같은 끊긴 토큰으로 두 번째 요청이 나가지 않는다.
+    await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "daily_report", kind: "send_failed", sent: 0 });
+    // 원래 한 통뿐 — 실패 알림은 그 사건을 건 알림 채널이 dispatch 크론에서 보낸다.
     expect(postMessages()).toHaveLength(1);
-    // 갈 곳이 없으면 「받을 곳 없음」 건너뜀 줄 하나만(관제실 기록용) — 보내기 · 새 알림은 없다.
-    expect(h.db.tables.automation_runs).toHaveLength(1);
-    expect(h.db.tables.automation_runs[0]).toMatchObject({ job_key: "failure_alert", reason: "no_route", status: "skipped" });
+    expect(h.db.tables.automation_runs).toHaveLength(0);
+    expect(h.enqueued).toHaveLength(1);
+    expect(h.enqueued[0]).toMatchObject({ eventKey: "system.automation_failed", organizationId: ORG, payload: { kind: "send_failed" } });
   });
 
-  it("자리만 문제(channel_not_found)면 실패 알림이 같은 봇의 ops_alert 채널로 나간다", async () => {
-    connectBot(ORG);
-    setTarget(ORG, "automation.cancel_alert", "C0CANCEL");
-    setTarget(ORG, "ops_alert", "C0OPS");
-    slack.api("chat.postMessage", { ok: false, error: "channel_not_found" });
-    slack.api("chat.postMessage", { ok: true });
-    await postToAutomationChannel(ORG, "CANCEL_ALERT", "x");
-    await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "cancel_alert", kind: "send_failed", sent: 0 });
-    expect(postMessages()).toHaveLength(2);
-    expect(slack.form(1).channel).toBe("C0OPS");
-  });
-
-  it("ops_alert 보내기 자체가 실패하면 새 알림을 만들지 않는다(고리 없음)", async () => {
-    connectBot(ORG);
-    setTarget(ORG, "automation.cancel_alert", "C0CANCEL");
-    setTarget(ORG, "ops_alert", "C0OPS");
-    slack.api("chat.postMessage", { ok: false, error: "channel_not_found" });
-    await postToAutomationChannel(ORG, "CANCEL_ALERT", "x");
-    await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "cancel_alert", kind: "send_failed", sent: 0 });
-    expect(postMessages()).toHaveLength(2); // 원래 한 통 + 경보 한 통, 그 뒤로 없음
-    expect(h.db.tables.organization_slack_targets.find((r) => r.target === "ops_alert")).toMatchObject({ status: "channel_not_found" });
-    // 잡아 둔 줄 하나가 실패로 남을 뿐 — 그 실패로 또 다른 알림 줄이 생기지 않는다.
-    expect(h.db.tables.automation_runs).toHaveLength(1);
-    expect(h.db.tables.automation_runs[0]).toMatchObject({ job_key: "failure_alert", status: "failed" });
-  });
-
-  it("실패 알림 받는 곳(failure_alert)으로 보내다 실패해도 실패 알림을 또 만들지 않는다", async () => {
-    connectBot(ORG);
-    setTarget(ORG, "automation.ops", "C0FAIL");
-    h.db.tables.automation_jobs.push({ organization_id: ORG, job_key: "failure_alert", enabled: true, settings: {}, weekdays: null, send_time: null, retry_until: null });
-    h.db.tables.automation_destinations.push({ organization_id: ORG, job_key: "failure_alert", channel_key: "OPS", locales: ["ko"] });
-    slack.api("chat.postMessage", { ok: false, error: "channel_not_found" });
-    await notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "cancel_alert", kind: "send_failed", sent: 0 });
-    expect(postMessages()).toHaveLength(1);
-    expect(h.db.tables.automation_runs).toHaveLength(1);
-    expect(h.db.tables.automation_runs[0]).toMatchObject({ job_key: "failure_alert", status: "failed", reason: "channel_not_found" });
+  it("사건 넣기가 실패해도 던지지 않는다(고리 없음)", async () => {
+    h.enqueueThrows = true;
+    await expect(
+      notifyAutomationFailure(automationClient(), ORG, { date: null, failed: 1, jobKey: "daily_report", kind: "send_failed", sent: 0 }),
+    ).resolves.toBeUndefined();
+    expect(postMessages()).toHaveLength(0);
   });
 });
 

@@ -1,19 +1,18 @@
 import "server-only";
 
-import { hasOpsAlertRoute, listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
+import { listAutomationChannels, type AutomationChannel } from "@/lib/automation/channels";
 import { checkReservationGate, loadDestinations, loadJobs, loadPropertyLabeler, loadAutomationBuildings } from "@/lib/automation/data";
 import {
   AUTOMATION_JOB_KEYS,
-  AUTOMATION_JOB_KIND,
   type AutomationDestination,
   type AutomationJobKey,
-  type AutomationJobKind,
   type AutomationSettings,
 } from "@/lib/automation/jobs";
 import { getBeds24CreditDetail } from "@/lib/beds24/credit-usage-read";
 import type { Beds24CreditDetail } from "@/lib/beds24/credit-usage-types";
 import type { Locale } from "@/lib/i18n";
 import type { AppSession } from "@/lib/session";
+import { getOrgLocale } from "@/lib/org-locale";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { tokyoToday, ymdShift } from "@/lib/tokyo-date";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
@@ -46,7 +45,6 @@ export type AutomationLogView = {
 
 export type AutomationJobView = {
   jobKey: AutomationJobKey;
-  kind: AutomationJobKind;
   enabled: boolean;
   sendTime: string;
   retryUntil: string;
@@ -64,12 +62,15 @@ export type AutomationJobView = {
 
 export type AutomationPageData = {
   canManage: boolean;
+  /** 설정 › 연결(알림 채널)을 열 수 있나 — 없으면 화면이 링크 대신 안내 한 줄을 보인다(문서 56 §9-2). */
+  canOpenChannels: boolean;
+  /** 회사 시간대(비어 있으면 공용 기본값) — 미리보기 시각을 이 시간대로 보인다. */
+  timezone: string;
   today: string;
   yesterday: string;
   jobs: AutomationJobView[];
   channels: AutomationChannel[];
   gate: { ok: boolean; ageMinutes: number | null };
-  opsAlertConfigured: boolean;
   /** 이 회사가 환경변수 Slack 채널을 쓸 수 있나 — 「Vercel 환경변수로 채널 추가」 안내는 이때만(다른 회사엔 의미 없는 운영자 안내). */
   envChannelsAllowed: boolean;
   buildings: Array<{ name: string; label: string }>;
@@ -97,7 +98,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
   const now = new Date();
-  const [jobs, destinations, runs, logs, gate, labeler, buildingNames, channels, opsAlertRoute] = await Promise.all([
+  const [jobs, destinations, runs, logs, gate, labeler, buildingNames, channels, orgLocale] = await Promise.all([
     loadJobs(supabase, organizationId),
     loadDestinations(supabase, organizationId),
     supabase
@@ -115,9 +116,9 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
     checkReservationGate(supabase, now, organizationId),
     loadPropertyLabeler(supabase, organizationId),
     loadAutomationBuildings(supabase, organizationId, { includeNonOperational: true }),
-    // 받는 곳 이름 목록 · 운영 경보 자리 — 회사별(봇 채널 · 회사 웹훅, Haru 만 env). 바깥 호출 없음(DB · Vault 읽기만).
+    // 받는 곳 이름 목록 — 회사별(봇 채널 · 회사 웹훅, 플랫폼 기본 회사만 env). 바깥 호출 없음(DB · Vault 읽기만).
     listAutomationChannels(organizationId),
-    hasOpsAlertRoute(organizationId),
+    getOrgLocale(organizationId),
   ]);
 
   const actorIds = [...new Set((logs.data ?? []).map((row) => row.actor_id).filter((id): id is string => !!id))];
@@ -159,6 +160,8 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
   return {
     buildings: buildingNames.map((name) => ({ label: labeler(name, locale), name })),
     canManage: session.capabilities.includes("automation.manage"),
+    canOpenChannels: session.capabilities.includes("integrations.read") || session.capabilities.includes("integrations.manage"),
+    timezone: orgLocale.timezone,
     channels,
     envChannelsAllowed: isPlatformHomeOrganization(organizationId),
     gate: { ageMinutes: gate.ageMinutes, ok: gate.ok },
@@ -168,7 +171,6 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
         destinations: destinations[jobKey],
         enabled: job.enabled,
         jobKey,
-        kind: AUTOMATION_JOB_KIND[jobKey],
         lastDoneOn: job.lastDoneOn,
         logs: logsByJob.get(jobKey) ?? [],
         nextWakeAt: job.nextWakeAt,
@@ -180,8 +182,6 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
         weekdays: job.weekdays,
       };
     }),
-    // 실패 알림이 어디로든 갈 수 있나 — 「실패 알림」 자동화가 켜져 있고 받는 곳이 있거나, 그 회사의 운영 경보 자리(ops_alert)가 있으면.
-    opsAlertConfigured: (jobs.failure_alert.enabled && destinations.failure_alert.length > 0) || opsAlertRoute,
     today,
     yesterday: ymdShift(today, -1),
   };

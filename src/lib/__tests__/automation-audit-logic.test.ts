@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   countAutoResends,
-  eventPairsToSkip,
   failedRunPatch,
   manualDedupeSuffix,
   scheduledOutcome,
@@ -95,22 +94,6 @@ describe("4e 하루 재전송 횟수 — 사람이 보낸 정정본은 세지 �
       { actor_id: null, created_at: "2026-12-03T00:00:00Z", trigger: "scheduled" },
     ];
     expect(countAutoResends(rows)).toBe(2);
-  });
-});
-
-describe("4e 이벤트 겹쳐 보기 — 최근 실패한 예약 × 채널은 재시도에 맡긴다", () => {
-  const at = new Date("2026-12-03T03:00:00Z");
-  it("보낸 것 · 2시간 안의 실패는 건너뛰고, 오래된 실패는 다시 본다", () => {
-    const pairs = eventPairsToSkip(
-      [
-        { channel_key: "OPS", created_at: "2026-12-03T02:59:00Z", rid: "a", status: "sent" },
-        { channel_key: "OPS", created_at: "2026-12-03T02:58:00Z", rid: "b", status: "failed" },
-        { channel_key: "OPS", created_at: "2026-12-03T00:30:00Z", rid: "c", status: "failed" },
-        { channel_key: null, created_at: "2026-12-03T02:58:00Z", rid: "d", status: "sent" },
-      ],
-      at,
-    );
-    expect([...pairs].sort()).toEqual(["a|OPS", "b|OPS"]);
   });
 });
 

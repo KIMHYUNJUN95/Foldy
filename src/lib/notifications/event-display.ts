@@ -74,6 +74,9 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "announcement.published": "notice",
   "board.new_post": "board",
   "reservation.new": "work",
+  "reservation.cancelled": "work",
+  "system.automation_failed": "work",
+  "system.health_alert": "work",
   "checkin.completed": "work",
   "checkout.completed": "work",
   "attendance.late": "attendance",
@@ -106,6 +109,8 @@ const UNNAMED_OBJECT_EVENTS: ReadonlySet<N3EventKey> = new Set<N3EventKey>([
   "guest_message.ai_handoff",
   "attendance.late",
   "daily_report.slack_result",
+  "system.automation_failed",
+  "system.health_alert",
   "member.tier_changed",
   "summary.morning",
 ]);
@@ -409,12 +414,22 @@ export function eventNotificationText(
         source: c.sBoard,
         event: payload.eventKey,
       });
-    case "reservation.new": {
+    case "system.automation_failed":
+    case "system.health_alert":
+      return base({
+        title: payload.eventKey === "system.automation_failed" ? c.automationFailedTitle : c.healthAlertTitle,
+        object: payload.eventKey === "system.automation_failed" ? c.automationFailedBody : c.healthAlertBody,
+        icon: "flag",
+        source: c.sAutomation,
+        event: `${payload.eventKey}:${payload.kind}`,
+      });
+    case "reservation.new":
+    case "reservation.cancelled": {
       const place = placeOf(payload.buildingName, payload.roomLabel);
       return base({
-        title: c.reservationNewTitle,
+        title: payload.eventKey === "reservation.new" ? c.reservationNewTitle : c.reservationCancelledTitle,
         object: join(place, dateLabel(payload.checkInDate, locale)),
-        icon: "bell",
+        icon: payload.eventKey === "reservation.new" ? "bell" : "flag",
         source: c.sReservation,
         event: payload.eventKey,
         locationLabel: place,

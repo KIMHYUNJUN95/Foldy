@@ -45,6 +45,9 @@ describe("split pane detail patterns", () => {
     expect(matchesDetail(P.integrations, "/mobile/settings/integrations/beds24?slack=connected")).toBe(true);
     expect(matchesDetail(P.integrations, "/mobile/settings/integrations")).toBe(false);
     expect(matchesDetail(P.integrations, "/mobile/settings/integrations/pricelabs")).toBe(false);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/channels/0b0e9c1e-1111-4222-8333-444455556666")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/channels/0b0e9c1e-1111-4222-8333-444455556666/events")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/channels")).toBe(false);
   });
 
   it("notifications open any feature detail in the pane, nothing else (2026-10-05)", () => {

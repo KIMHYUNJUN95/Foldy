@@ -57,6 +57,11 @@ export type NotificationCatalogEntry = {
   follow?: { target: FollowTarget; view: readonly Capability[] | "member" };
   /** P4 — 회사가 같은 소식의 Slack 채널을 연결했으면 푸시 기본 끔(0-I 뒤 적용). */
   slackOverlap?: boolean;
+  /**
+   * 0-I ① — 회사가 이 사건을 알림 채널(Slack 등)에 걸 수 있다. 본인에게만 가는 사건 · 받는 사람을 부르는 쪽이 정하는 사건은 뺀다
+   * (`CHANNEL_EXCLUDED_KEYS`). 채널 글은 고정 문구 + 코드 라벨뿐이라 민감 사건도 걸 수 있다.
+   */
+  channelEligible: boolean;
   legacyType: LegacyNotificationType | null;
   /** B1 울림 단계(24b §2) — 기본은 ★ 급함이면 urgent, 아니면 순위로(1 = immediate · 2 = normal · 3 = quiet). 회사는 내리기만. */
   osLevel: NotificationOsLevel;
@@ -117,23 +122,57 @@ const cap = (anyOf: readonly Capability[], allOf?: readonly Capability[]): Recip
 const subjectAnd = (anyOf: readonly Capability[]): RecipientSpec => ({ kind: "subject_and_capability", anyOf });
 const SUBJECT: RecipientSpec = { kind: "subject" };
 
-type EntryDraft = Omit<NotificationCatalogEntry, "osLevel" | "actions"> & Partial<Pick<NotificationCatalogEntry, "osLevel" | "actions">>;
+type EntryDraft = Omit<NotificationCatalogEntry, "osLevel" | "actions" | "channelEligible"> &
+  Partial<Pick<NotificationCatalogEntry, "osLevel" | "actions">>;
+
+/**
+ * 채널에 걸 수 없는 사건 — 본인 일(결과 통지 · 내 할 일 · 내 서류), 받는 사람을 원본이 고르는 사건(공지 · 급여 결재 · 아침 요약),
+ * 개인을 가리키는 사건(멘션 · 단계 변경), 플랫폼 접속 요청. 새 사건은 기본으로 걸 수 있다 — 본인 전용이면 여기 더한다.
+ */
+const CHANNEL_EXCLUDED_KEYS: ReadonlySet<string> = new Set([
+  "attendance.missing_clock_out",
+  "leave.decided",
+  "order.processed",
+  "order.delivery_changed",
+  "order.rejected",
+  "attendance.correction_decided",
+  "staff_document.reviewed",
+  "bug_report.status_changed",
+  "task.assigned",
+  "task.updated",
+  "task.comment",
+  "task.due_soon",
+  "task.overdue",
+  "project.invited",
+  "suggestion.activity",
+  "mention",
+  "board.comment_on_mine",
+  "residence_card.expiring",
+  "payroll.approval_overdue",
+  "summary.morning",
+  "member.tier_changed",
+  "platform_access.requested",
+  "announcement.important",
+  "announcement.published",
+]);
 
 function withNativeDefaults(draft: EntryDraft): NotificationCatalogEntry {
   const osLevel: NotificationOsLevel =
     draft.osLevel ?? (draft.urgent ? "urgent" : draft.priority === 1 ? "immediate" : draft.priority === 2 ? "normal" : "quiet");
-  return { ...draft, osLevel, actions: draft.actions ?? defaultActions(osLevel) };
+  return { ...draft, osLevel, actions: draft.actions ?? defaultActions(osLevel), channelEligible: !CHANNEL_EXCLUDED_KEYS.has(draft.key) };
 }
 
-const p1 = (key: string, recipients: RecipientSpec, extra: Partial<NotificationCatalogEntry> = {}): NotificationCatalogEntry =>
+type EntryExtra = Partial<Omit<NotificationCatalogEntry, "channelEligible">>;
+
+const p1 = (key: string, recipients: RecipientSpec, extra: EntryExtra = {}): NotificationCatalogEntry =>
   withNativeDefaults({ key, priority: 1, recipients, defaultChannels: PUSH, legacyType: null, ...extra });
-const p2 = (key: string, recipients: RecipientSpec, extra: Partial<NotificationCatalogEntry> = {}): NotificationCatalogEntry =>
+const p2 = (key: string, recipients: RecipientSpec, extra: EntryExtra = {}): NotificationCatalogEntry =>
   withNativeDefaults({ key, priority: 2, recipients, defaultChannels: IN_APP, legacyType: null, ...extra });
 const p3 = (
   key: string,
   recipients: RecipientSpec,
   follow: NotificationCatalogEntry["follow"],
-  extra: Partial<NotificationCatalogEntry> = {},
+  extra: EntryExtra = {},
 ): NotificationCatalogEntry =>
   withNativeDefaults({ key, priority: 3, recipients, defaultChannels: IN_APP, follow, legacyType: null, ...extra });
 
@@ -212,6 +251,9 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p2("integration.translation_quota", cap(["guest_messages.manage"]), { legacyType: "integration_activity" }),
   p2("integration.review_sync_failed", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
   p2("platform_access.requested", { kind: "admin_tier" }, { locked: true, legacyType: "platform_access_activity" }),
+  // 0-I ① — 예약 동기화 · 자동화 실패와 연결 상태 경고. 앱 안 알림은 잠금 기본(개인이 못 끔), 채널로도 걸 수 있다.
+  p2("system.automation_failed", cap(["automation.manage"]), { locked: true, legacyType: "integration_activity" }),
+  p2("system.health_alert", cap(["automation.manage"]), { locked: true, legacyType: "integration_activity" }),
   /** 아침 요약(24a §3-4) — 「요약으로」 · 근무 외 급한 알림을 모아 한 번. 받는 사람 = 쌓인 사람 본인. */
   p2("summary.morning", SUBJECT, { legacyType: "notification_summary" }),
 
@@ -223,6 +265,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p3("cleaning.started", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("cleaning.completed", cap(["cleaning.read_all"]), { target: "building", view: ["cleaning.read_all"] }, { buildingScoped: true, legacyType: "cleaning_activity" }),
   p3("reservation.new", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true, legacyType: "reservation_activity" }),
+  // 오늘 체크인이 아닌 예약 취소(오늘 체크인 취소는 1순위 same_day_cancel).
+  p3("reservation.cancelled", cap(["ops_calendar.write"]), { target: "building", view: ["ops_calendar.write"] }, { buildingScoped: true, legacyType: "reservation_activity" }),
   p3("checkin.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true, legacyType: "checkin_device_activity" }),
   p3("checkout.completed", cap(["checkin.view"]), { target: "reservation", view: ["checkin.view"] }, { buildingScoped: true, legacyType: "checkin_device_activity" }),
   // 수리 완료 — 신고자(당사자)는 따라가기 없이 받는다(엔진 3순위 당사자 규칙).
@@ -245,7 +289,7 @@ export function isNotificationEventKey(key: string): boolean {
   return BY_KEY.has(key);
 }
 
-/** N3 — 잠금 기본 4종. 회사 설정 `locked = false` 로 풀 수 있다. */
+/** N3 — 잠금 기본(직원 호출 · 긴급 수리 · 급여 결재 · 플랫폼 접속 요청 · 시스템 경고 2종). 회사 설정 `locked = false` 로 풀 수 있다. */
 export const LOCKED_EVENT_KEYS: readonly string[] = NOTIFICATION_CATALOG.filter((e) => e.locked).map((e) => e.key);
 
 export function recipientCapabilities(entry: NotificationCatalogEntry): readonly Capability[] {
@@ -273,6 +317,8 @@ const INTEGRATION_STORED_KEYS = [
   "integration.translation_quota",
   "integration.review_sync_failed",
   "daily_report.slack_result",
+  "system.automation_failed",
+  "system.health_alert",
 ] as const;
 const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled"] as const;
 const RESERVATION_STORED_KEYS = [
@@ -280,6 +326,7 @@ const RESERVATION_STORED_KEYS = [
   "reservation.same_day_cancel",
   "reservation.checkin_date_changed",
   "reservation.new",
+  "reservation.cancelled",
 ] as const;
 const CLEANING_STORED_KEYS = ["cleaning.assignment_changed", "cleaning.overdue", "cleaning.started", "cleaning.completed"] as const;
 

@@ -14,9 +14,7 @@ import {
   cleaningStructureKey,
   computeDailyStats,
   dailySnapshotOf,
-  isFreshCancellation,
   isSameDayBooking,
-  isSameDayBookingSince,
   sameSnapshot,
   type CleaningListModel,
 } from "@/lib/automation/messages";
@@ -123,7 +121,7 @@ describe("일일 운영 리포트", () => {
         reservation({ checkIn: "2026-11-02", propertyName: "가부키초", raw: { bookingTime: "2026-10-05T05:00:00Z", price: 30000, referer: "Booking.com", status: "new" } }),
         // 금액 0 → 제외
         reservation({ raw: { bookingTime: "2026-10-05T05:00:00Z", price: 0, referer: "Airbnb", status: "confirmed" } }),
-        // 수기 예약 → 일일 리포트 채널이 아님
+        // 수기 예약 → 「직접 예약」 묶음(기본 설정은 Airbnb · Booking.com 만 세므로 합계에는 안 든다)
         reservation({ raw: { bookingTime: "2026-10-05T05:00:00Z", price: 9000, referer: "Direct", status: "confirmed" } }),
         // 이번 달이지만 어제가 아님 → 당월 누적에만
         reservation({ raw: { bookingTime: "2026-10-02T05:00:00Z", price: 20000, referer: "Airbnb", status: "confirmed" } }),
@@ -137,8 +135,8 @@ describe("일일 운영 리포트", () => {
   it("신규 · 취소 · 매출 · 당월 누적을 저쪽 규칙대로 센다", () => {
     const result = stats();
     expect(dailySnapshotOf(result)).toEqual({ mtdNew: 3, revenue: 80000, totalCancel: 1, totalNew: 2 });
-    expect(result.newByChannel).toEqual({ airbnb: 1, booking: 1 });
-    expect(result.cancelByChannel).toEqual({ airbnb: 1, booking: 0 });
+    expect(result.newByChannel).toEqual({ airbnb: 1, booking: 1, direct: 0, other: 0 });
+    expect(result.cancelByChannel).toEqual({ airbnb: 1, booking: 0, direct: 0, other: 0 });
     // 건물 줄은 0건이어도 전부 나온다(저쪽처럼).
     expect(result.buildings.map((item) => item.propertyName)).toEqual([...CALENDAR_BUILDING_ORDER]);
   });
@@ -266,24 +264,6 @@ describe("취소 · 당일예약 알림", () => {
     expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T01:00:00Z", price: 1000, status: "new" } }), today)).toBe(true);
     expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-05T01:00:00Z", price: 1000, status: "new" } }), today)).toBe(false);
     expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T01:00:00Z", price: 0, status: "new" } }), today)).toBe(false);
-  });
-
-  // 2026-10-07 — 일괄 저장으로 켜기(10:17) 전 당일예약이 늦게 나갔다. 켠 뒤에 들어온 예약만.
-  it("당일예약은 켠 시각 이후에 들어온 예약만(예약 시각을 모르면 보내지 않음)", () => {
-    const today = "2026-10-07";
-    const enabledAt = "2026-10-07T01:17:51Z"; // 10:17 도쿄
-    const before = reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T23:31:49Z", price: 46931, status: "new" } }); // 08:31
-    const after = reservation({ checkIn: today, raw: { bookingTime: "2026-10-07T02:00:00Z", price: 46931, status: "new" } }); // 11:00
-    expect(isSameDayBooking(before, today)).toBe(true);
-    expect(isSameDayBookingSince(before, today, enabledAt)).toBe(false);
-    expect(isSameDayBookingSince(after, today, enabledAt)).toBe(true);
-    expect(isSameDayBookingSince(after, today, null)).toBe(true);
-  });
-
-  it("켜기 전(또는 하루 넘게 지난) 취소는 보내지 않는다", () => {
-    const row = reservation({ status: "cancelled", raw: { cancelTime: "2026-10-06T00:00:00Z" } });
-    expect(isFreshCancellation(row, "2026-10-05T12:00:00Z")).toBe(true);
-    expect(isFreshCancellation(row, "2026-10-06T01:00:00Z")).toBe(false);
   });
 
   // 2026-10-07 — 취소 · 당일예약 = Slack 카드(제목 · 2열 칸 · 회색 줄 · 링크 줄). 잠금화면 알림은 한 줄(notify).

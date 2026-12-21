@@ -18,6 +18,7 @@ import { catalogEntry, type NotificationCatalogEntry } from "@/lib/notifications
 import { loadPushChannels, loadRecipientContext, type LoadedRecipientContext } from "@/lib/notifications/engine-server";
 import type { RecipientContextCache } from "@/lib/notifications/context-cache";
 import { planRecipients, type RecipientPlan, type UrgentStep } from "@/lib/notifications/recipients";
+import { fanOutToChannels } from "@/lib/notification-channels/fan-out";
 
 type Service = SupabaseClient<Database>;
 
@@ -48,6 +49,8 @@ export type EnqueueInput = {
    */
   dedupeKeyExact?: boolean;
   payload: { [key: string]: Json | undefined };
+  /** true 면 알림 채널에는 넣지 않는다(직원 알림은 그대로) — 채널에만 걸리는 판정(당일 취소의 「방금 취소」)을 원본이 넘긴다. */
+  skipChannels?: boolean;
   /** ★ 급한 사건의 고유 키. 없으면 `${eventKey}:${sourceId}`. */
   incidentKey?: string;
   /**
@@ -63,7 +66,12 @@ export type EnqueueInput = {
   now?: Date;
 };
 
-export type EnqueueResult =
+export type EnqueueResult = EnqueueStaffResult & {
+  /** 이번 호출로 알림 채널 대기열에 들어간 줄 수(새 줄 + 다시 살린 줄) — 0이면 칸이 없다. 직원 알림 결과와 따로다. */
+  channelQueued?: number;
+};
+
+type EnqueueStaffResult =
   | { status: "skipped"; reason: "unknown_event" | "no_storage" | "suppressed" | "duplicate_incident" }
   /**
    * 받는 사람 누구에게도 알림 줄이 들어가지 않았다 — DB 쓰기 오류(중복 아님). 「끔(suppressed)」과 다르다:
@@ -182,18 +190,50 @@ async function adoptExistingRow(
   return data ?? null;
 }
 
-export async function enqueueNotification(
-  service: Service,
-  input: EnqueueInput,
-  options: {
-    step?: UrgentStep;
-    incidentId?: string;
-    /** 한 번의 실행(크론 · 일괄) 안에서 회사 · 사건별 받는 사람 재료를 한 번만 읽는다. */
-    contextCache?: RecipientContextCache;
-  } = {},
-): Promise<EnqueueResult> {
+type EnqueueOptions = {
+  step?: UrgentStep;
+  incidentId?: string;
+  /** 한 번의 실행(크론 · 일괄) 안에서 회사 · 사건별 받는 사람 재료를 한 번만 읽는다. */
+  contextCache?: RecipientContextCache;
+};
+
+export async function enqueueNotification(service: Service, input: EnqueueInput, options: EnqueueOptions = {}): Promise<EnqueueResult> {
   const entry: NotificationCatalogEntry | undefined = catalogEntry(input.eventKey);
   if (!entry) return { status: "skipped", reason: "unknown_event" };
+  // 알림 채널(0-I ①) — 받는 직원 · 회사의 앱 안 알림 설정과 상관없이 넣는다. 넘기기(②·③ 단계)는 같은 사건이라 다시 넣지 않는다.
+  // 같은 사건의 본인용 사본(payload.audience = "self")은 채널에 다시 올리지 않는다 — 관리자용 한 번만.
+  // 직원 알림과 같이 달린다(채널 쪽 읽기 · 쓰기가 직원 알림을 늦추지 않게). 직원 쪽이 어디서 끝나든 · 던지든 채널 넣기는 끝까지 기다린다.
+  const channels =
+    entry.channelEligible && options.step === undefined && options.incidentId === undefined && input.payload.audience !== "self" && !input.skipChannels
+      ? fanOutToChannels(service, {
+          organizationId: input.organizationId,
+          eventKey: input.eventKey,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          dedupeKey: input.dedupeKey,
+          dedupeKeyExact: input.dedupeKeyExact,
+          recipientUserIds: input.recipientUserIds,
+          buildingId: input.buildingId ?? null,
+          href: input.href,
+          payload: input.payload,
+        })
+      : null;
+  try {
+    const result = await enqueueForStaff(service, input, options, entry);
+    const fanOut = channels ? await channels : null;
+    return fanOut && fanOut.queued > 0 ? { ...result, channelQueued: fanOut.queued } : result;
+  } catch (error) {
+    if (channels) await channels;
+    throw error;
+  }
+}
+
+async function enqueueForStaff(
+  service: Service,
+  input: EnqueueInput,
+  options: EnqueueOptions,
+  entry: NotificationCatalogEntry,
+): Promise<EnqueueStaffResult> {
   const storageType = input.storageType ?? entry.legacyType;
   if (!storageType) return { status: "skipped", reason: "no_storage" };
 

@@ -433,6 +433,11 @@ export const ACTIVITY_ACTIONS = [
   "integration.slack_webhook_clear",
   "integration.slack_channel_create",
   "integration.slack_target_channel",
+  // 알림 채널(0-I ①) — 받는 곳 올리기 · 지우기 · 사건 켜고 끄기(범위 · 언어 · 조건) · 추천 묶음.
+  "integration.channel_add",
+  "integration.channel_remove",
+  "integration.channel_event_update",
+  "integration.channel_bundle_apply",
   // G5 운영자 콘솔 — Foldy 운영자가 회사 기능 스위치 · 시간대 · 통화를 바꿈(202612270101 RPC 가 그 회사 로그에 남긴다).
   "organization_feature.update",
   "organization_locale.update",

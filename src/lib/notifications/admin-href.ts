@@ -88,7 +88,11 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
     case "reservation.same_day_cancel":
     case "reservation.checkin_date_changed":
     case "reservation.new":
+    case "reservation.cancelled":
       return "/admin/calendar";
+    case "system.automation_failed":
+    case "system.health_alert":
+      return "/admin/ops/automation";
     case "checkin.completed": {
       const day = record.checkInDate;
       return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/checkin?date=${day}` : "/admin/checkin";

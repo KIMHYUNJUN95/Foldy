@@ -9,10 +9,13 @@ const h = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFak
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => h.db.client }));
 
 import { getDictionary, type Locale } from "@/lib/i18n";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { fanOutToChannels } from "@/lib/notification-channels/fan-out";
+import { QUEUE_SKIP_SOURCE_CLOSED } from "@/lib/notification-channels/model";
 import {
-  buildSlackNotificationMessage,
-  handoffSlackQueueInput,
-  queueSlackNotification,
+  buildChannelNotificationMessage,
   refillHandoffSlackQueue,
   SLACK_CALL_BUDGET_MS,
   runSlackQueue,
@@ -20,11 +23,10 @@ import {
 import { resetPlatformHomeWarningForTests } from "@/lib/platform-home";
 
 /**
- * 알림 Slack 보내기 — 회사 단위 대기열(`notification_slack_queue`). 회사마다 자기 연결 · 채널로 한 번,
- * 연결 안 한 회사는 줄을 만들지 않음, 사람 알림 줄과 상관없음, 맡김 · 닫힘은 skipped, 쓰기 실패는 다시 채움,
- * 오류 표대로 다시 시도 / 영구 실패, 다른 회사로 새지 않음, 회사 기본 언어 세 개.
- * claim · finish · handoff_refill rpc 는 마이그레이션 202612310101 의 SQL 과 같은 규칙으로 흉내 낸다
- * (실제 SQL 판정은 scripts/dev/notif-slack-queue-role-sim.sql 이 로컬 DB 에서 본다).
+ * 알림 채널 보내기(0-I ①) — 회사 단위 대기열(`notification_slack_queue`, (회사, 채널, 사건, 키) 고유).
+ * 사건을 건 채널마다 한 번 · 구독 언어(없으면 회사 기본 언어) · 구독이 없으면 줄을 만들지 않음 · 사람 알림 줄과 상관없음 ·
+ * 맡김 · 닫힘 · 구독 끔 · 연결 끊김은 skipped · 쓰기 실패는 다시 채움 · 오류 표대로 다시 시도 / 영구 실패 · 다른 회사로 새지 않음.
+ * claim · finish · release · handoff_refill rpc 는 마이그레이션 202612310101 · 202701220102 의 SQL 과 같은 규칙으로 흉내 낸다.
  */
 
 const ORG_A = "aaaaaaaa-0000-4000-8000-0000000000a1";
@@ -88,33 +90,38 @@ function installQueueRpc() {
   });
 }
 
-function orgHasOpsAlert(org: unknown): boolean {
-  const bot = h.db.tables.organization_integrations.some(
-    (i) =>
-      i.organization_id === org && i.provider === "slack" && i.purpose === "workspace" && i.status === "connected" && i.method === "oauth" &&
-      h.db.tables.organization_slack_targets.some(
-        (t) =>
-          t.organization_id === org && t.target === "ops_alert" && t.enabled && t.channel_id != null &&
-          !["not_in_channel", "channel_not_found", "archived"].includes(String(t.status)),
-      ) &&
-      h.db.tables.organization_secret_refs.some((r) => r.organization_id === org && r.purpose === "slack.bot_token"),
-  );
-  return bot || h.db.tables.organization_secret_refs.some((r) => r.organization_id === org && r.purpose === "slack.webhook.ops_alert");
-}
+const HANDOFF_EVENT = "guest_message.ai_handoff";
+const subscriptions = () => h.db.tables.notification_channel_subscriptions as Row[];
 
 function installRefillRpc() {
   h.db.rpcHandlers.set("notification_slack_handoff_refill", (args) => {
     const rows = (h.db.tables.ai_handoffs as Row[])
-      .filter(
-        (hf) =>
-          hf.status === "open" &&
-          String(hf.created_at) > iso(NOW - 15 * 60_000) &&
-          String(hf.created_at) <= iso(NOW - 60_000) &&
-          !queueRows().some((q) => q.organization_id === hf.organization_id && q.event_key === "guest_message.ai_handoff" && q.source_id === hf.id) &&
-          orgHasOpsAlert(hf.organization_id),
+      .filter((hf) => hf.status === "open" && String(hf.created_at) > iso(NOW - 15 * 60_000) && String(hf.created_at) <= iso(NOW - 60_000))
+      .flatMap((hf) =>
+        subscriptions()
+          .filter((sub) => sub.organization_id === hf.organization_id && sub.event_key === HANDOFF_EVENT)
+          .filter((sub) => (sub.building_ids as string[]).length === 0 || (sub.building_ids as unknown[]).includes(hf.building_id))
+          .filter((sub) => Object.keys((sub.conditions as object) ?? {}).length === 0)
+          .filter(
+            (sub) =>
+              !queueRows().some(
+                (q) =>
+                  q.organization_id === hf.organization_id &&
+                  q.channel_id === sub.channel_id &&
+                  q.event_key === HANDOFF_EVENT &&
+                  q.dedupe_key === `ai_handoff:${hf.id}` &&
+                  !(q.status === "skipped" && q.last_error === QUEUE_SKIP_SOURCE_CLOSED),
+              ),
+          )
+          .map((sub) => ({
+            id: hf.id,
+            organization_id: hf.organization_id,
+            reason_code: hf.reason_code,
+            conversation_id: hf.conversation_id,
+            channel_id: sub.channel_id,
+          })),
       )
-      .slice(0, Number(args.p_limit ?? 200))
-      .map((hf) => ({ id: hf.id, organization_id: hf.organization_id, reason_code: hf.reason_code, conversation_id: hf.conversation_id }));
+      .slice(0, Number(args.p_limit ?? 200));
     return { data: rows, error: null };
   });
 }
@@ -123,7 +130,7 @@ function addOrg(id: string, locale: Locale) {
   h.db.tables.organizations.push({ id, timezone: "Asia/Tokyo", currency_code: "JPY", country_code: "JP", default_locale: locale });
 }
 
-function connect(org: string, token: string, channelId: string) {
+function connect(org: string, token: string, channelId: string, target = "ops_alert", subscribed = true) {
   h.db.tables.organization_integrations.push({
     id: `int-${org}`,
     organization_id: org,
@@ -134,9 +141,10 @@ function connect(org: string, token: string, channelId: string) {
     external_account_id: `T${org.slice(0, 4)}`,
   });
   h.db.putSecret(org, "slack.bot_token", token);
+  if (subscribed) subscribe(org, target);
   h.db.tables.organization_slack_targets.push({
     organization_id: org,
-    target: "ops_alert",
+    target,
     channel_id: channelId,
     enabled: true,
     status: "ok",
@@ -144,6 +152,26 @@ function connect(org: string, token: string, channelId: string) {
     last_error_at: null,
     last_error_code: null,
   });
+}
+
+/** 회사가 그 받는 곳(채널)에 넘김 사건을 걸어 둔 상태. */
+function subscribe(org: string, ref = "ops_alert", options: { locale?: Locale | null; eventKey?: string; buildingIds?: string[] } = {}) {
+  const channels = h.db.tables.notification_channels as Row[];
+  let channel = channels.find((c) => c.organization_id === org && c.provider_ref === ref);
+  if (!channel) {
+    channel = { id: `ch-${org.slice(0, 2)}-${ref}`, organization_id: org, provider: "slack", provider_ref: ref, display_name: null };
+    channels.push(channel);
+  }
+  subscriptions().push({
+    id: `sub-${subscriptions().length + 1}`,
+    organization_id: org,
+    channel_id: channel.id,
+    event_key: options.eventKey ?? HANDOFF_EVENT,
+    building_ids: options.buildingIds ?? [],
+    locale: options.locale ?? null,
+    conditions: {},
+  });
+  return String(channel.id);
 }
 
 function addHandoff(org: string, id: string, options: { status?: string; reasonCode?: string; ageMs?: number } = {}) {
@@ -159,17 +187,33 @@ function addHandoff(org: string, id: string, options: { status?: string; reasonC
   return row;
 }
 
-/** 넘김 열기와 같은 모양으로 대기열에 넣기. */
-const queue = (org: string, handoffId: string, reasonCode = "forbidden_topic") =>
-  queueSlackNotification(
-    service(),
-    handoffSlackQueueInput({ id: handoffId, organization_id: org, reason_code: reasonCode, conversation_id: "c-1" }),
-  );
+/** 넘김 열기 알림이 엔진에 들어올 때와 같은 모양으로 채널에 퍼뜨린다. 돌려주는 값 = 새로 생긴 줄 수. */
+const queue = async (org: string, handoffId: string, reasonCode = "forbidden_topic") =>
+  (
+    await fanOutToChannels(service(), {
+      organizationId: org,
+      eventKey: HANDOFF_EVENT,
+      sourceType: "ai_handoff",
+      sourceId: handoffId,
+      dedupeKey: `ai_handoff:${handoffId}`,
+      dedupeKeyExact: true,
+      href: `/mobile/handoffs/${handoffId}`,
+      payload: { handoffId, reasonCode, conversationId: "c-1" },
+    })
+  ).queued;
+const handoffTitle = (locale: Locale) => navTerms.mobile.handoffs[locale];
 const run = (deadline = NOW + 30_000) => runSlackQueue(service(), { deadline, clock: () => NOW, baseUrl: BASE });
 
 beforeEach(() => {
   h.db = createFakeSlackDb();
-  Object.assign(h.db.tables, { organizations: [], ai_handoffs: [], notification_slack_queue: [], notifications: [] });
+  Object.assign(h.db.tables, {
+    organizations: [],
+    ai_handoffs: [],
+    notification_slack_queue: [],
+    notifications: [],
+    notification_channels: [],
+    notification_channel_subscriptions: [],
+  });
   installQueueRpc();
   installRefillRpc();
   usage.length = 0;
@@ -202,15 +246,16 @@ describe("연결된 회사", () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-1");
 
-    expect(await queue(ORG_A, "h-1")).toBe("queued");
-    expect(await queue(ORG_A, "h-1")).toBe("queued");
+    expect(await queue(ORG_A, "h-1")).toBe(1);
+    expect(await queue(ORG_A, "h-1")).toBe(0);
     expect(queueRows()).toHaveLength(1);
     expect(queueRows()[0]).toMatchObject({
       organization_id: ORG_A,
       event_key: "guest_message.ai_handoff",
       source_type: "ai_handoff",
-      source_id: "h-1",
-      target: "ops_alert",
+      source_id: null,
+      channel_id: "ch-aa-ops_alert",
+      dedupe_key: "ai_handoff:h-1",
       href: "/mobile/handoffs/h-1",
       payload: { eventKey: "guest_message.ai_handoff", handoffId: "h-1", reasonCode: "forbidden_topic", conversationId: "c-1" },
     });
@@ -222,7 +267,7 @@ describe("연결된 회사", () => {
     const form = slack.form(0);
     expect(form.channel).toBe("C0AAAA");
     const ko = getDictionary("ko");
-    expect(form.text).toContain(navTerms.mobile.handoffs.ko);
+    expect(form.text).toContain(handoffTitle("ko"));
     expect(form.text).toContain(ko.handoffs.reasons.forbidden_topic);
     expect(form.blocks).toContain(`${BASE}/admin/handoffs?handoff=h-1`);
     expect(form.blocks).not.toContain("/mobile");
@@ -235,8 +280,9 @@ describe("연결된 회사", () => {
 
   it("회사 웹훅 비밀만 있어도 보낸다", async () => {
     h.db.putSecret(ORG_A, "slack.webhook.ops_alert", HOOK_ORG);
+    subscribe(ORG_A);
     addHandoff(ORG_A, "h-2");
-    expect(await queue(ORG_A, "h-2")).toBe("queued");
+    expect(await queue(ORG_A, "h-2")).toBe(1);
     expect(await run()).toMatchObject({ sent: 1 });
     expect(slack.requests[0].url).toBe(HOOK_ORG);
   });
@@ -245,43 +291,117 @@ describe("연결된 회사", () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-3");
     expect(h.db.tables.notifications).toHaveLength(0);
-    expect(await queue(ORG_A, "h-3")).toBe("queued");
+    expect(await queue(ORG_A, "h-3")).toBe(1);
     expect(await run()).toMatchObject({ sent: 1 });
     expect(h.db.calls.some((c) => c.startsWith("notifications."))).toBe(false);
   });
 });
 
-describe("연결 안 한 회사", () => {
-  it("대기열 줄을 만들지 않는다(실패가 쌓이지 않음) · fetch 없음", async () => {
+describe("채널마다 한 번 · 구독 언어", () => {
+  it("같은 사건을 건 채널이 둘이면 채널마다 한 줄 · 각자 자기 자리로, 구독 언어가 회사 언어를 이긴다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    h.db.tables.organization_slack_targets.push({
+      organization_id: ORG_A, target: "automation.managers", channel_id: "C0MGRS", enabled: true, status: "ok",
+      last_success_at: null, last_error_at: null, last_error_code: null,
+    });
+    subscribe(ORG_A, "automation.managers", { locale: "en" });
+    addHandoff(ORG_A, "h-two");
+
+    expect(await queue(ORG_A, "h-two")).toBe(2);
+    expect(await queue(ORG_A, "h-two")).toBe(0);
+    expect(await run()).toMatchObject({ claimed: 2, sent: 2 });
+    const byChannel = Object.fromEntries(slack.requests.map((_, i) => [slack.form(i).channel, slack.form(i).text]));
+    expect(byChannel.C0AAAA).toContain(handoffTitle("ko"));
+    expect(byChannel.C0MGRS).toContain(handoffTitle("en"));
+  });
+
+  it("건물 범위가 걸린 구독은 건물을 모르는 사건을 받지 않는다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA", "ops_alert", false);
+    subscribe(ORG_A, "ops_alert", { buildingIds: ["11111111-1111-4111-8111-111111111111"] });
+    addHandoff(ORG_A, "h-scope");
+    expect(await queue(ORG_A, "h-scope")).toBe(0);
+    expect(queueRows()).toHaveLength(0);
+  });
+});
+
+describe("구독 · 연결이 없는 회사", () => {
+  it("그 사건을 건 채널이 없으면 대기열 줄을 만들지 않는다(실패가 쌓이지 않음) · fetch 없음", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA", "ops_alert", false);
     addHandoff(ORG_A, "h-4");
-    expect(await queue(ORG_A, "h-4")).toBe("skipped");
+    expect(await queue(ORG_A, "h-4")).toBe(0);
     expect(queueRows()).toHaveLength(0);
     expect(await run()).toMatchObject({ claimed: 0, refilled: 0 });
     expect(slack.requests).toHaveLength(0);
   });
 
-  it("기본 회사도 env 웹훅은 타지 않는다 — 알림은 회사가 직접 연결해야", async () => {
-    addHandoff(HOME, "h-5");
-    expect(await queue(HOME, "h-5")).toBe("skipped");
-    expect(await run()).toMatchObject({ claimed: 0 });
+  it("채널은 골랐는데 받는 곳이 연결돼 있지 않으면 줄을 만들지 않고 남긴다(skipped_not_connected)", async () => {
+    subscribe(ORG_A);
+    addHandoff(ORG_A, "h-5");
+    expect(await queue(ORG_A, "h-5")).toBe(0);
+    expect(queueRows()).toHaveLength(0);
+    expect(logged.some((line) => line.includes("skipped_not_connected"))).toBe(true);
+    // 열린 넘김은 다시 채우기가 줄 하나를 만들지만 연결이 없어 skipped — 그 줄은 다시 살리지 않는다(한 번으로 끝).
+    expect(await run()).toMatchObject({ refilled: 1, skipped: 1, sent: 0 });
+    expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "slack_not_configured", attempts: 1 });
+    expect(await refillHandoffSlackQueue(service())).toBe(0);
+    expect(await queue(ORG_A, "h-5")).toBe(0);
+    expect(queueRows()).toHaveLength(1);
+    expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "slack_not_configured", attempts: 1 });
+    expect(slack.requests).toHaveLength(0);
+  });
+
+  it("env 웹훅은 어느 회사도 타지 않는다 — 플랫폼 기본 회사도 등록한 채널로만", async () => {
+    subscribe(ORG_A);
+    subscribe(HOME);
+    addHandoff(ORG_A, "h-env-a");
+    addHandoff(HOME, "h-env-home");
+    expect(await queue(ORG_A, "h-env-a")).toBe(0);
+    expect(await queue(HOME, "h-env-home")).toBe(0);
+    expect(queueRows()).toHaveLength(0);
+    expect(await run()).toMatchObject({ sent: 0 });
+    expect(queueRows().every((r) => r.status === "skipped" && r.last_error === "slack_not_configured")).toBe(true);
+    expect(slack.requests).toHaveLength(0);
+  });
+
+  it("플랫폼 기본 회사: 줄이 생긴 뒤 봇 연결 · 비밀이 없어지면 env 웹훅이 있어도 skipped(slack_not_configured)", async () => {
+    connect(HOME, TOKEN_A, "C0HOME");
+    addHandoff(HOME, "h-home");
+    expect(await queue(HOME, "h-home")).toBe(1);
+    h.db.tables.organization_integrations[0].status = "disconnected";
+    h.db.secrets.clear();
+    h.db.tables.organization_secret_refs = [];
+    expect(await run()).toMatchObject({ skipped: 1, sent: 0 });
+    expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "slack_not_configured" });
     expect(slack.requests).toHaveLength(0);
   });
 
   it("줄이 생긴 뒤 연결을 끊었으면 한 번에 skipped(다시 시도 없음)", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-6");
-    expect(await queue(ORG_A, "h-6")).toBe("queued");
+    expect(await queue(ORG_A, "h-6")).toBe(1);
     h.db.tables.organization_integrations[0].status = "disconnected";
     expect(await run()).toMatchObject({ skipped: 1 });
     expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "slack_not_configured" });
     expect(slack.requests).toHaveLength(0);
   });
 
-  it("Slack 길이 없는 사건은 건너뛴다", async () => {
+  it("줄이 생긴 뒤 회사가 그 사건을 껐으면 보내지 않고 skipped", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
-    expect(
-      await queueSlackNotification(service(), { organizationId: ORG_A, eventKey: "guest_message.new", sourceType: "x", sourceId: "s-1" }),
-    ).toBe("skipped");
+    addHandoff(ORG_A, "h-off");
+    expect(await queue(ORG_A, "h-off")).toBe(1);
+    h.db.tables.notification_channel_subscriptions = [];
+    expect(await run()).toMatchObject({ skipped: 1 });
+    expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "channel_unsubscribed" });
+    expect(slack.requests).toHaveLength(0);
+  });
+
+  it("채널로 내보내지 않는 사건(본인에게만 가는 알림)은 구독 줄이 있어도 퍼뜨리지 않는다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA", "ops_alert", false);
+    subscribe(ORG_A, "ops_alert", { eventKey: "leave.decided" });
+    const result = await fanOutToChannels(service(), {
+      organizationId: ORG_A, eventKey: "leave.decided", sourceType: "leave_request", sourceId: "s-1", dedupeKey: "leave:s-1", href: "/mobile/leave", payload: {},
+    });
+    expect(result).toEqual({ queued: 0, matched: 0, failed: false });
     expect(queueRows()).toHaveLength(0);
   });
 });
@@ -290,7 +410,7 @@ describe("보낼 때 출처 확인 (L2)", () => {
   it.each(["claimed", "resolved", "dismissed"])("넘김이 %s 이면 보내지 않고 skipped", async (status) => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     const handoff = addHandoff(ORG_A, "h-7");
-    expect(await queue(ORG_A, "h-7")).toBe("queued");
+    expect(await queue(ORG_A, "h-7")).toBe(1);
     handoff.status = status;
     expect(await run()).toMatchObject({ skipped: 1, sent: 0 });
     expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "slack_source_closed" });
@@ -300,10 +420,180 @@ describe("보낼 때 출처 확인 (L2)", () => {
   it("넘김 읽기 오류는 다시 시도", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-8");
-    expect(await queue(ORG_A, "h-8")).toBe("queued");
+    expect(await queue(ORG_A, "h-8")).toBe(1);
     h.db.failTables.add("ai_handoffs");
     expect(await run()).toMatchObject({ retried: 1 });
     expect(queueRows()[0].status).toBe("queued");
+  });
+});
+
+describe("끝난 줄 되살리기 (H1)", () => {
+  it("닫혀서 건너뛴 줄: 같은 사건이 다시 오면 queued · 시도 0 으로 되살려 보낸다 · 이미 보낸 줄은 그대로", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    const handoff = addHandoff(ORG_A, "h-re");
+    expect(await queue(ORG_A, "h-re")).toBe(1);
+    handoff.status = "claimed";
+    expect(await run()).toMatchObject({ skipped: 1 });
+    expect(queueRows()[0]).toMatchObject({ status: "skipped", last_error: "slack_source_closed", attempts: 1 });
+
+    handoff.status = "open";
+    expect(await queue(ORG_A, "h-re")).toBe(1);
+    expect(queueRows()).toHaveLength(1);
+    expect(queueRows()[0]).toMatchObject({ status: "queued", attempts: 0, last_error: null, locked_at: null });
+    queueRows()[0].next_attempt_at = iso(NOW);
+    expect(await run()).toMatchObject({ sent: 1 });
+
+    expect(await queue(ORG_A, "h-re")).toBe(0);
+    expect(queueRows()[0].status).toBe("sent");
+    expect(slack.requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["failed", "slack:channel_not_found"],
+    ["failed", "slack:not_in_channel"],
+    ["skipped", "slack_not_configured"],
+    ["skipped", "channel_unsubscribed"],
+    ["sending", null],
+    ["sent", null],
+  ])("같은 사건이 다시 와도 %s(%s) 줄은 그대로 — 되살리는 것은 닫혀서 건너뛴 줄뿐", async (status, lastError) => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    addHandoff(ORG_A, "h-keep");
+    expect(await queue(ORG_A, "h-keep")).toBe(1);
+    Object.assign(queueRows()[0], { status, attempts: 5, last_error: lastError, locked_at: status === "sending" ? iso(NOW) : null });
+    const before = { ...queueRows()[0] };
+    expect(await queue(ORG_A, "h-keep")).toBe(0);
+    expect(await refillHandoffSlackQueue(service())).toBe(0);
+    expect(queueRows()).toHaveLength(1);
+    expect(queueRows()[0]).toEqual(before);
+    expect(await run()).toMatchObject({ sent: 0 });
+    expect(slack.requests).toHaveLength(0);
+  });
+
+  // 상태 점검은 10분마다 같은 경보를 다시 올린다. 알림 칸이 없는 키(정합 실패 · 가격 실패 · 가격 멈춤)는 같은 키가 끝없이 온다.
+  it.each([
+    ["system.health_alert", "system:health:reconcile_failed:evt-1"],
+    ["system.health_alert", "system:health:price_failed:batch-1"],
+    ["system.health_alert", "system:health:price_stuck:batch-2"],
+    ["system.health_alert", "system:health:reconcile_stale:2026-12-14T00:00:00.000Z:3"],
+    ["system.automation_failed", "system:automation_failed:daily_report:2026-12-15"],
+  ])("10분마다 같은 키로 다시 오는 %s(%s): 실패 · 받는 곳 없음 줄을 되살리지 않고 바깥 호출도 0", async (eventKey, dedupeKey) => {
+    connect(ORG_A, TOKEN_A, "C0AAAA", "ops_alert", false);
+    subscribe(ORG_A, "ops_alert", { eventKey });
+    const again = async () =>
+      (
+        await fanOutToChannels(service(), {
+          organizationId: ORG_A,
+          eventKey,
+          sourceType: "automation",
+          sourceId: dedupeKey,
+          dedupeKey,
+          dedupeKeyExact: true,
+          href: "/admin/ops/automation",
+          payload: { eventKey, kind: "reconcile_failed" },
+        })
+      ).queued;
+    expect(await again()).toBe(1);
+    expect(queueRows()).toHaveLength(1);
+    for (const [status, lastError] of [
+      ["failed", "slack:channel_not_found"],
+      ["failed", "slack:is_archived"],
+      ["skipped", "slack_not_configured"],
+    ] as const) {
+      Object.assign(queueRows()[0], { status, attempts: 5, last_error: lastError, locked_at: null });
+      const before = { ...queueRows()[0] };
+      for (let tick = 0; tick < 6; tick += 1) {
+        expect(await again()).toBe(0);
+        expect(await run()).toMatchObject({ claimed: 0, sent: 0 });
+      }
+      expect(queueRows()).toHaveLength(1);
+      expect(queueRows()[0]).toEqual(before);
+    }
+    expect(slack.requests).toHaveLength(0);
+  });
+
+  it("되살리는 표시는 한 곳의 값 — 다시 채우기 SQL 의 글자와 같다", () => {
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/202701220102_notification_queue_channel_key.sql"), "utf8");
+    expect(QUEUE_SKIP_SOURCE_CLOSED).toBe("slack_source_closed");
+    expect(sql).toContain(`and not (q.status = 'skipped' and q.last_error = '${QUEUE_SKIP_SOURCE_CLOSED}')`);
+    expect(sql).not.toContain("slack_not_configured");
+  });
+
+  it("다시 채우기도 닫혀서 건너뛴 줄을 되살린다 — 실패 줄은 다시 채우지 않는다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    const handoff = addHandoff(ORG_A, "h-reopen");
+    expect(await queue(ORG_A, "h-reopen")).toBe(1);
+    handoff.status = "claimed";
+    expect(await run()).toMatchObject({ skipped: 1 });
+    handoff.status = "open";
+    expect(await refillHandoffSlackQueue(service())).toBe(1);
+    expect(queueRows()).toHaveLength(1);
+    expect(queueRows()[0]).toMatchObject({ status: "queued", attempts: 0, last_error: null });
+
+    for (const [status, lastError] of [["failed", "slack:channel_not_found"], ["skipped", "slack_not_configured"], ["skipped", "channel_unsubscribed"]]) {
+      Object.assign(queueRows()[0], { status, last_error: lastError });
+      expect(await refillHandoffSlackQueue(service())).toBe(0);
+      expect(queueRows()[0]).toMatchObject({ status, last_error: lastError });
+    }
+  });
+
+  it("조건이 걸린 구독은 다시 채우지 않는다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    subscriptions()[0].conditions = { minNights: 2 };
+    addHandoff(ORG_A, "h-cond");
+    expect(await refillHandoffSlackQueue(service())).toBe(0);
+    expect(queueRows()).toHaveLength(0);
+  });
+});
+
+describe("쓰기 · 끝내기 실패", () => {
+  const failOnce = (name: string) => {
+    const original = h.db.rpcHandlers.get(name)!;
+    let failures = 0;
+    h.db.rpcHandlers.set(name, (args) => (failures++ === 0 ? { data: null, error: { code: "XX000", message: "boom" } } : original(args)));
+  };
+
+  it("대기열 쓰기가 한 번 실패하면 바로 한 번 더 해서 넣는다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    addHandoff(ORG_A, "h-w1");
+    const from = h.db.client.from;
+    let writes = 0;
+    h.db.client.from = (table: string) => {
+      if (table === "notification_slack_queue") {
+        if (writes++ === 0) h.db.failWrites.add(table);
+        else h.db.failWrites.clear();
+      }
+      return from(table);
+    };
+    expect(await queue(ORG_A, "h-w1")).toBe(1);
+    expect(queueRows()).toHaveLength(1);
+  });
+
+  it("두 번 다 실패하면 키 · 채널 수를 남긴다(조용히 잃지 않는다)", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    addHandoff(ORG_A, "h-w2");
+    h.db.failWrites.add("notification_slack_queue");
+    expect(await queue(ORG_A, "h-w2")).toBe(0);
+    expect(logged.some((line) => line.includes("queue write failed") && line.includes("ai_handoff:h-w2"))).toBe(true);
+  });
+
+  it("보낸 뒤 끝내기가 한 번 실패하면 한 번 더 해서 sent 로 닫는다(같은 글이 또 나가지 않게)", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    addHandoff(ORG_A, "h-f1");
+    expect(await queue(ORG_A, "h-f1")).toBe(1);
+    failOnce("notification_slack_finish");
+    expect(await run()).toMatchObject({ sent: 1 });
+    expect(queueRows()[0].status).toBe("sent");
+    expect(slack.requests).toHaveLength(1);
+  });
+
+  it("끝내기가 두 번 다 실패하면 줄 id 를 남긴다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    addHandoff(ORG_A, "h-f2");
+    expect(await queue(ORG_A, "h-f2")).toBe(1);
+    h.db.failRpc.add("notification_slack_finish");
+    expect(await run()).toMatchObject({ sent: 0 });
+    const id = String(queueRows()[0].id);
+    expect(logged.some((line) => line.includes("slack finish failed after retry") && line.includes(id))).toBe(true);
   });
 });
 
@@ -312,7 +602,7 @@ describe("다시 채우기 (M2)", () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-9");
     h.db.failWrites.add("notification_slack_queue");
-    expect(await queue(ORG_A, "h-9")).toBe("failed");
+    expect(await queue(ORG_A, "h-9")).toBe(0);
     expect(queueRows()).toHaveLength(0);
     h.db.failWrites.clear();
 
@@ -322,7 +612,7 @@ describe("다시 채우기 (M2)", () => {
     expect(slack.requests).toHaveLength(1);
   });
 
-  it("맡긴 넘김 · 15분보다 오래된 넘김 · 1분 안 된 넘김 · 연결 안 한 회사는 채우지 않는다", async () => {
+  it("맡긴 넘김 · 15분보다 오래된 넘김 · 1분 안 된 넘김 · 사건을 걸지 않은 회사는 채우지 않는다", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-claimed", { status: "claimed" });
     addHandoff(ORG_A, "h-old", { ageMs: 16 * 60_000 });
@@ -332,18 +622,21 @@ describe("다시 채우기 (M2)", () => {
     expect(queueRows()).toHaveLength(0);
   });
 
-  it("봇 연결 · 자리는 있는데 봇 토큰 비밀이 없으면 다시 채우지 않는다", async () => {
+  it("채널이 둘이면 빠진 채널만 채운다", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
-    h.db.tables.organization_secret_refs = h.db.tables.organization_secret_refs.filter((r) => r.purpose !== "slack.bot_token");
-    addHandoff(ORG_A, "h-notoken");
+    addHandoff(ORG_A, "h-part");
+    expect(await queue(ORG_A, "h-part")).toBe(1);
+    subscribe(ORG_A, "automation.managers");
+    expect(await refillHandoffSlackQueue(service())).toBe(1);
     expect(await refillHandoffSlackQueue(service())).toBe(0);
-    expect(queueRows()).toHaveLength(0);
+    expect(queueRows().map((r) => r.channel_id).sort()).toEqual(["ch-aa-automation.managers", "ch-aa-ops_alert"]);
+    expect(new Set(queueRows().map((r) => r.dedupe_key))).toEqual(new Set(["ai_handoff:h-part"]));
   });
 
   it("후보 읽기 오류는 0 · 보내기 단계는 계속", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-ok");
-    expect(await queue(ORG_A, "h-ok")).toBe("queued");
+    expect(await queue(ORG_A, "h-ok")).toBe(1);
     h.db.failRpc.add("notification_slack_handoff_refill");
     expect(await run()).toMatchObject({ refilled: 0, sent: 1 });
   });
@@ -352,7 +645,7 @@ describe("다시 채우기 (M2)", () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     connect(ORG_B, TOKEN_B, "C0BBBB");
     addHandoff(ORG_A, "h-same");
-    expect(await queue(ORG_B, "h-same")).toBe("queued");
+    expect(await queue(ORG_B, "h-same")).toBe(1);
     expect(await refillHandoffSlackQueue(service())).toBe(1);
     expect(queueRows().map((r) => r.organization_id).sort()).toEqual([ORG_A, ORG_B].sort());
   });
@@ -362,17 +655,18 @@ describe("오류 표(slackErrorEffect)", () => {
   async function failOnce(setup: () => void) {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-err");
-    expect(await queue(ORG_A, "h-err")).toBe("queued");
+    expect(await queue(ORG_A, "h-err")).toBe(1);
     setup();
     return run();
   }
 
-  it("토큰 취소 → 영구 실패 + 연결 needs_reconnect → 다음 사건은 줄을 안 만든다", async () => {
+  it("토큰 취소 → 영구 실패 + 연결 needs_reconnect → 다음 사건은 보내지 않고 skipped", async () => {
     expect(await failOnce(() => slack.api("chat.postMessage", { ok: false, error: "token_revoked" }))).toMatchObject({ failed: 1 });
     expect(queueRows()[0]).toMatchObject({ status: "failed", last_error: "slack:token_revoked" });
     expect(h.db.tables.organization_integrations[0].status).toBe("needs_reconnect");
     addHandoff(ORG_A, "h-next");
-    expect(await queue(ORG_A, "h-next")).toBe("skipped");
+    expect(await queue(ORG_A, "h-next")).toBe(1);
+    expect(await run()).toMatchObject({ skipped: 1, sent: 0 });
   });
 
   it("채널 없음 → 영구 실패 + 자리 상태 channel_not_found", async () => {
@@ -400,8 +694,9 @@ describe("오류 표(slackErrorEffect)", () => {
 
   it.each([404, 410])("웹훅 %s 는 영구 실패", async (status) => {
     h.db.putSecret(ORG_A, "slack.webhook.ops_alert", HOOK_ORG);
+    subscribe(ORG_A);
     addHandoff(ORG_A, "h-hook");
-    expect(await queue(ORG_A, "h-hook")).toBe("queued");
+    expect(await queue(ORG_A, "h-hook")).toBe(1);
     slack.webhook(status);
     expect(await run()).toMatchObject({ failed: 1 });
     expect(queueRows()[0].last_error).toBe(`slack:http_${status}`);
@@ -410,7 +705,7 @@ describe("오류 표(slackErrorEffect)", () => {
   it("다시 시도는 5번째에서 멈춘다", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-5x");
-    expect(await queue(ORG_A, "h-5x")).toBe("queued");
+    expect(await queue(ORG_A, "h-5x")).toBe(1);
     slack.api("chat.postMessage", {}, 503);
     queueRows()[0].attempts = 4;
     expect(await run()).toMatchObject({ failed: 1 });
@@ -419,7 +714,7 @@ describe("오류 표(slackErrorEffect)", () => {
   it("남은 시간이 호출 하나(10초)에 모자라면 아예 집지 않는다 — 줄은 queued · 시도 0 그대로", async () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     addHandoff(ORG_A, "h-late");
-    expect(await queue(ORG_A, "h-late")).toBe("queued");
+    expect(await queue(ORG_A, "h-late")).toBe(1);
     expect(await run(NOW + SLACK_CALL_BUDGET_MS - 1)).toMatchObject({ claimed: 0, sent: 0, deferred: true });
     expect(slack.requests).toHaveLength(0);
     expect(h.db.calls).not.toContain("rpc.notification_slack_claim");
@@ -430,7 +725,7 @@ describe("오류 표(slackErrorEffect)", () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     for (const id of ["h-1", "h-2", "h-3"]) {
       addHandoff(ORG_A, id);
-      expect(await queue(ORG_A, id)).toBe("queued");
+      expect(await queue(ORG_A, id)).toBe(1);
     }
     let ticks = 0;
     const clock = () => (++ticks <= 2 ? NOW : NOW + 25_000);
@@ -447,7 +742,7 @@ describe("오류 표(slackErrorEffect)", () => {
     connect(ORG_A, TOKEN_A, "C0AAAA");
     for (let i = 0; i < 7; i += 1) {
       addHandoff(ORG_A, `h-b${i}`);
-      expect(await queue(ORG_A, `h-b${i}`)).toBe("queued");
+      expect(await queue(ORG_A, `h-b${i}`)).toBe(1);
     }
     expect(await run()).toMatchObject({ claimed: 7, sent: 7, deferred: false });
     expect(h.db.calls.filter((c) => c === "rpc.notification_slack_claim")).toHaveLength(2);
@@ -461,14 +756,14 @@ describe("회사 분리", () => {
     connect(ORG_B, TOKEN_B, "C0BBBB");
     addHandoff(ORG_A, "h-a");
     addHandoff(ORG_B, "h-b");
-    expect(await queue(ORG_A, "h-a")).toBe("queued");
-    expect(await queue(ORG_B, "h-b")).toBe("queued");
+    expect(await queue(ORG_A, "h-a")).toBe(1);
+    expect(await queue(ORG_B, "h-b")).toBe(1);
     expect(await run()).toMatchObject({ sent: 2 });
     const byChannel = Object.fromEntries(slack.requests.map((r, i) => [slack.form(i).channel, { auth: r.headers.Authorization, text: slack.form(i).text }]));
     expect(byChannel.C0AAAA.auth).toBe(`Bearer ${TOKEN_A}`);
     expect(byChannel.C0BBBB.auth).toBe(`Bearer ${TOKEN_B}`);
-    expect(byChannel.C0AAAA.text).toContain(navTerms.mobile.handoffs.ko);
-    expect(byChannel.C0BBBB.text).toContain(navTerms.mobile.handoffs.ja);
+    expect(byChannel.C0AAAA.text).toContain(handoffTitle("ko"));
+    expect(byChannel.C0BBBB.text).toContain(handoffTitle("ja"));
   });
 
   it("넘김 상태는 줄의 회사로만 읽는다 — 다른 회사의 같은 id 넘김이 열려 있어도 skipped", async () => {
@@ -479,8 +774,9 @@ describe("회사 분리", () => {
       organization_id: ORG_A,
       event_key: "guest_message.ai_handoff",
       source_type: "ai_handoff",
-      source_id: "h-x",
-      target: "ops_alert",
+      source_id: null,
+      channel_id: "ch-aa-ops_alert",
+      dedupe_key: "ai_handoff:h-x",
       payload: { eventKey: "guest_message.ai_handoff", handoffId: "h-x" },
       href: "/mobile/handoffs/h-x",
       status: "queued",
@@ -492,30 +788,70 @@ describe("회사 분리", () => {
     expect(slack.requests).toHaveLength(0);
   });
 
-  it("줄의 자리가 사건 길과 다르면 보내지 않는다(영구 실패)", async () => {
-    connect(ORG_A, TOKEN_A, "C0AAAA");
+  it("줄의 채널이 다른 회사 것이면 보내지 않는다 — 채널 · 구독은 줄의 회사로만 읽는다", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA", "ops_alert", false);
+    connect(ORG_B, TOKEN_B, "C0BBBB");
     addHandoff(ORG_A, "h-t");
-    expect(await queue(ORG_A, "h-t")).toBe("queued");
-    queueRows()[0].target = "daily_report";
+    h.db.tables.notification_slack_queue.push({
+      id: "q-t",
+      organization_id: ORG_A,
+      event_key: HANDOFF_EVENT,
+      source_type: "ai_handoff",
+      source_id: null,
+      channel_id: "ch-bb-ops_alert",
+      dedupe_key: "ai_handoff:h-t",
+      payload: { eventKey: HANDOFF_EVENT, handoffId: "h-t" },
+      href: "/mobile/handoffs/h-t",
+      status: "queued",
+      attempts: 0,
+      next_attempt_at: iso(NOW - 1000),
+      locked_at: null,
+    });
+    expect(await run()).toMatchObject({ skipped: 1, sent: 0 });
+    expect(queueRows()[0].last_error).toBe("channel_unsubscribed");
+    expect(slack.requests).toHaveLength(0);
+  });
+
+  it("채널로 내보내지 않는 사건의 줄은 영구 실패", async () => {
+    connect(ORG_A, TOKEN_A, "C0AAAA");
+    h.db.tables.notification_slack_queue.push({
+      id: "q-n",
+      organization_id: ORG_A,
+      event_key: "leave.decided",
+      source_type: "leave_request",
+      source_id: null,
+      channel_id: "ch-aa-ops_alert",
+      dedupe_key: "leave:1",
+      payload: { eventKey: "leave.decided" },
+      href: "/mobile/leave",
+      status: "queued",
+      attempts: 0,
+      next_attempt_at: iso(NOW - 1000),
+      locked_at: null,
+    });
     expect(await run()).toMatchObject({ failed: 1 });
+    expect(queueRows()[0].last_error).toBe("channel_event_not_eligible");
     expect(slack.requests).toHaveLength(0);
   });
 });
 
 describe("글 — ko · ja · en", () => {
+  const TODAY = "2026-12-15";
+
   it.each(["ko", "ja", "en"] as const)("%s: 제목 · 이유 · 대시보드 링크 글", (locale) => {
     const d = getDictionary(locale);
-    const message = buildSlackNotificationMessage(
+    const message = buildChannelNotificationMessage(
       {
         type: "guest_message_activity",
         href: "/mobile/handoffs/h-1",
-        payload: { eventKey: "guest_message.ai_handoff", handoffId: "h-1", reasonCode: "strong_emotion", conversationId: null },
+        payload: { eventKey: HANDOFF_EVENT, handoffId: "h-1", reasonCode: "strong_emotion", conversationId: null },
       },
       locale,
       BASE,
+      { today: TODAY },
     );
     const reason = d.notificationSlack.reason.replace("{reason}", d.handoffs.reasons.strong_emotion);
-    expect(message.text).toBe(`${navTerms.mobile.handoffs[locale]} · ${reason}`);
+    expect(message.text).toBe(`${handoffTitle(locale)} · ${reason}`);
     const json = JSON.stringify(message.blocks);
     expect(json).toContain(`<${BASE}/admin/handoffs?handoff=h-1|${d.notificationSlack.openInDashboard}>`);
     expect(json).not.toContain("/mobile");
@@ -523,12 +859,44 @@ describe("글 — ko · ja · en", () => {
 
   it("모르는 이유 코드는 「사람이 필요해요」 · 기준 주소가 없으면 링크 없이", () => {
     const d = getDictionary("en");
-    const message = buildSlackNotificationMessage(
-      { type: "guest_message_activity", href: "/mobile/handoffs/h-1", payload: { eventKey: "guest_message.ai_handoff", handoffId: "h-1", reasonCode: "zzz" } },
+    const message = buildChannelNotificationMessage(
+      { type: "guest_message_activity", href: "/mobile/handoffs/h-1", payload: { eventKey: HANDOFF_EVENT, handoffId: "h-1", reasonCode: "zzz" } },
       "en",
       null,
+      { today: TODAY },
     );
     expect(message.text).toContain(d.handoffs.reasons.other);
     expect(message.blocks).toHaveLength(1);
+  });
+
+  it.each(["ko", "ja", "en"] as const)("%s: 덧붙임이 없는 사건은 고정 제목 + 방 코드 · 날짜만 — 손님 이름 · 글은 넣지 않는다", (locale) => {
+    const message = buildChannelNotificationMessage(
+      {
+        type: "reservation_activity",
+        href: "/mobile/calendar",
+        payload: {
+          eventKey: "reservation.cancelled",
+          roomLabel: "A-201",
+          checkInDate: "2026-12-20",
+          guestName: "SECRET GUEST",
+          body: "SECRET BODY",
+          title: "SECRET TITLE",
+        },
+      },
+      locale,
+      BASE,
+      { today: TODAY },
+    );
+    const title = (getDictionary(locale).notificationSettings.events as Record<string, string>)["reservation.cancelled"];
+    expect(title).toBeTruthy();
+    expect(message.text).toBe(`${title} · A-201 · 2026-12-20`);
+    const json = JSON.stringify(message);
+    expect(json).not.toContain("SECRET");
+    expect(json).not.toContain("/mobile");
+  });
+
+  it("모르는 사건 키는 일반 제목", () => {
+    const message = buildChannelNotificationMessage({ type: "integration_activity", href: "", payload: { eventKey: "zzz.unknown" } }, "ko", BASE, { today: TODAY });
+    expect(message.text).toBe(getDictionary("ko").notificationSlack.fallbackTitle);
   });
 });

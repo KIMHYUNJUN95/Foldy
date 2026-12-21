@@ -3,7 +3,6 @@ import "server-only";
 import { CHANNEL_KEY_PATTERN } from "@/lib/automation/jobs";
 import { automationSlackTarget } from "@/lib/org-integration-rules";
 import {
-  hasSlackDestination,
   listOrgAutomationChannels,
   sendSlackMessage,
   type AutomationChannelEntry,
@@ -54,11 +53,6 @@ export async function postToAutomationChannel(
   if (sent.ok) return { ok: true };
   // 받는 곳 없음은 예전 이름 그대로(실행 기록 reason · 화면이 이 값을 쓴다).
   return { ok: false, reason: sent.reason === "not_configured" ? "channel_missing" : sent.reason };
-}
-
-/** 운영 경보 자리(`ops_alert`)로 갈 곳이 있나 — Haru 는 env `SLACK_OPS_ALERT_WEBHOOK_URL`, 다른 회사는 봇 · 회사 웹훅. */
-export async function hasOpsAlertRoute(organizationId: string): Promise<boolean> {
-  return hasSlackDestination(organizationId, "ops_alert");
 }
 
 /** 운영 경보 한 줄 — 없으면 not_configured. 던지지 않는다. */

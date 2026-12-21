@@ -294,3 +294,4 @@
   .mat-tabs__bar[data-ready="1"] { transition: none; }
   .mat-job:active, .mat-switch:active, .mat-btn:active, .mat-link:active, .mat-date:active, .mat-seg > button:active { transform: none !important; }
 }
+.mat-foot__link { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; color: var(--primary); font-weight: 600; text-decoration: none; }

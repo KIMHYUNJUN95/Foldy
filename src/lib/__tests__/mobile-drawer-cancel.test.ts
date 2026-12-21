@@ -35,10 +35,14 @@ function fixture(open = true, handle = false) {
   vi.stubGlobal("requestAnimationFrame", (fn: () => void) => { frames.set(1, fn); return 1; });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
   const css = new Map<string, string>();
+  const timing = new Map<string, string>();
   const drawer = Object.assign(new EventTarget(), {
     closest: (selector: string) => handle && selector === "[data-reveal-handle]",
     setAttribute: vi.fn(), removeAttribute: vi.fn(),
-    style: { setProperty: css.set.bind(css), removeProperty: css.delete.bind(css) },
+    style: {
+      setProperty: (key: string, value: string) => (key.startsWith("--release-") ? timing : css).set(key, value),
+      removeProperty: (key: string) => (key.startsWith("--release-") ? timing : css).delete(key),
+    },
     getBoundingClientRect: () => ({ width: 300, left: 0 }),
   });
   const page = { getBoundingClientRect: () => ({ left: open ? 300 : 0 }) };
@@ -50,7 +54,7 @@ function fixture(open = true, handle = false) {
   function touch(type: string, ...xs: number[]) {
     drawer.dispatchEvent(Object.assign(new Event(type), { touches: xs.map(clientX => ({ clientX, clientY: 0 })) }));
   }
-  const state = { touch, css, frames, onClose, onOpen, root, postMessage, drawer, page };
+  const state = { touch, css, timing, frames, onClose, onOpen, root, postMessage, drawer, page };
   if (!open) return state;
   touch("touchstart", 250);
   touch("touchmove", 230);
@@ -164,4 +168,14 @@ it("열리는 중 보이는 60px만 끝까지 닫고 잠깐 멈춰도 다시 열
   const end = Object.defineProperty(new Event("touchend"), "timeStamp", { value: performance.now() + 200 });
   drawer.dispatchEvent(Object.assign(end, { touches: [] }));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("끌다가 멈추고 놓으면 정지 상태에서 시작하고 다음 탭에 곡선을 남기지 않는다", () => {
+  const { drawer, timing, frames } = fixture();
+  const end = Object.defineProperty(new Event("touchend"), "timeStamp", { value: performance.now() + 200 });
+  drawer.dispatchEvent(Object.assign(end, { touches: [] }));
+  expect(timing.get("--release-ease")).toBe("cubic-bezier(0.28, 0, 0.38, 1)");
+  frames.get(1)?.();
+  frames.get(1)?.();
+  expect(timing.size).toBe(0);
 });

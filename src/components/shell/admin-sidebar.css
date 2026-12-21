@@ -100,22 +100,26 @@
 .asb-layout[data-rail="true"] .asb > nav .asb-row { width: 43px; }
 @media (prefers-reduced-motion: no-preference) {
   .adm .asb-layout .asb-row :is(.asb-label,.asb-rail-icon) {
-    transition: opacity 100ms ease-out, visibility 100ms;
+    transition: opacity 200ms ease-in-out, visibility 200ms;
   }
   .adm .asb-layout[data-rail="false"] .asb-row .asb-label,
-  .adm .asb-layout[data-rail="true"] .asb-row .asb-rail-icon { transition-delay: 80ms; }
+  .adm .asb-layout[data-rail="true"] .asb-row .asb-rail-icon { transition-delay: 128ms; }
   .adm .asb-layout[data-rail="true"] .asb-row .asb-label {
-    transition: opacity 100ms ease-out, visibility 100ms, max-width 0s 100ms;
+    transition: opacity 200ms ease-in-out, visibility 200ms, max-width 0s 200ms;
   }
-  .asb-layout[data-rail="true"] .side.asb > nav { transition: width 0s 100ms; }
+  .asb-layout[data-rail="true"] .side.asb > nav { transition: width 0s 200ms; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .adm .asb-layout .side.asb { transition: width 220ms ease-out, box-shadow 220ms ease-out; }
+  .adm .asb-layout .side.asb {
+    --asb-time: 420ms;
+    transition: width var(--asb-time) var(--ease-panel, cubic-bezier(.25,.48,.3,1)), box-shadow var(--asb-time) var(--ease-panel, cubic-bezier(.25,.48,.3,1));
+  }
+  .adm .asb-layout[data-rail="true"] .side.asb { --asb-time: 380ms; }
   .adm .asb-layout .side.asb:not(:has(.osw-pop)) { overflow: clip; }
   .asb-layout[data-rail="false"] .side.asb > * { width: 223px; }
   .asb-layout[data-rail="true"] .side.asb > * { width: 43px; }
-  .asb-stack { transition: grid-template-rows 220ms ease-out, visibility 220ms; }
-  .asb-group svg { transition: transform 180ms ease-out; }
+  .asb-stack { transition: grid-template-rows 300ms var(--ease-panel, cubic-bezier(.25,.48,.3,1)), visibility 300ms; }
+  .asb-group svg { transition: transform 300ms var(--ease-panel, cubic-bezier(.25,.48,.3,1)); }
 }
 
 .adm .asb-layout .asb-toggle { display: none; }

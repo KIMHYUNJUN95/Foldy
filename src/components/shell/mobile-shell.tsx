@@ -110,7 +110,7 @@ const PULL_THRESHOLD = 72;
 const MAX_PULL = 120;
 const MAX_DISPLAY_H = 60;
 const REFRESH_DISPLAY_H = 52;
-const SIDEBAR_TRANSITION_MS = 280;
+const SIDEBAR_TRANSITION_MS = 400;
 /**
  * 넓은 화면(펼친 폴드 · 태블릿 · 가로 폰 — globals.css `fold:` 와 같은 600px). 여기서는 하단 탭 바 · 위 머리 대신 왼쪽
  * 레일 · 사이드바(`MobileSideNav`)가 메뉴라 **스크롤해도 숨기지 않는다**(숨길 크롬이 없다).
@@ -199,9 +199,9 @@ function innerScrollOwnsPull(target: EventTarget | null, outer: HTMLElement) {
   return false;
 }
 
-const PULL_RETURN = "translate 420ms cubic-bezier(0.22,1,0.36,1)";
-const LOGO_RETURN = "translate 260ms cubic-bezier(.23, 1, .32, 1)";
-const BAR_RETURN = "opacity 220ms ease, transform 260ms cubic-bezier(.23, 1, .32, 1)";
+const PULL_RETURN = "translate var(--dur-panel) var(--ease-panel)";
+const LOGO_RETURN = "translate var(--dur-panel) var(--ease-panel)";
+const BAR_RETURN = "opacity var(--dur-expand) ease, transform var(--dur-panel) var(--ease-panel)";
 const barTransform = (v: number) => `translateY(${(v - 1) * 6}px) scaleX(${0.3 + 0.7 * v})`;
 
 function paintPull(surface: HTMLElement | null, logo: HTMLElement | null, distance: number, dragging: boolean, origin = 0) {
@@ -308,7 +308,7 @@ export function MobileShell({
   useLayoutEffect(() => {
     if (!entranceClass || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const release = requestSwipeRate(window);
-    const timer = window.setTimeout(release, 350);
+    const timer = window.setTimeout(release, 380);
     return () => {
       window.clearTimeout(timer);
       release();
@@ -1102,7 +1102,7 @@ export function MobileShell({
             <div
               data-shell-top=""
               className={cn(
-                "absolute inset-x-0 top-[env(safe-area-inset-top)] z-30 h-16 overflow-hidden border-0 motion-reduce:transition-none",
+                "absolute inset-x-0 top-[env(safe-area-inset-top)] z-30 h-16 overflow-hidden border-0 motion-reduce:transition-none!",
                 // 넓은 화면은 레일 · 사이드바가 메뉴 · 알림 · 내 정보를 맡는다.
                 "fold:hidden",
                 !topChromeVisible && "pointer-events-none",
@@ -1111,11 +1111,8 @@ export function MobileShell({
                 transform: topChromeVisible
                   ? "translateY(0)"
                   : "translateY(calc(-100% - env(safe-area-inset-top)))",
-                // 숨김(아래로 스크롤): 빠른 ease-in — 바가 손가락을 빠르게 따라온다.
-                // 표시(위로 스크롤): 스프링 ease — 바가 자연스럽게 자리 잡는다.
-                transition: topChromeVisible
-                  ? "transform 400ms cubic-bezier(0.22, 1, 0.36, 1)"
-                  : "transform 200ms cubic-bezier(0.4, 0, 1, 1)",
+                // 상단과 하단은 나타날 때와 사라질 때 같은 속도로 움직인다.
+                transition: "transform var(--dur-chrome) var(--ease-panel)",
               }}
             >
               <div
@@ -1246,7 +1243,7 @@ export function MobileShell({
               <nav
                 aria-label={dictionary.common.tabBarLabel}
                 className={cn(
-                  "tabbar absolute inset-x-0 bottom-0 z-20 motion-reduce:transition-none fold:hidden",
+                  "tabbar absolute inset-x-0 bottom-0 z-20 motion-reduce:transition-none! fold:hidden",
                   wide && "mx-auto max-w-[560px]",
                   !topChromeVisible && "pointer-events-none",
                 )}
@@ -1254,9 +1251,7 @@ export function MobileShell({
                   transform: topChromeVisible
                     ? "translateY(0)"
                     : "translateY(calc(100% + 40px))",
-                  transition: topChromeVisible
-                    ? "transform 400ms cubic-bezier(0.22, 1, 0.36, 1)"
-                    : "transform 200ms cubic-bezier(0.4, 0, 1, 1)",
+                  transition: "transform var(--dur-chrome) var(--ease-panel)",
                 }}
               >
                 <div className="tabbar__side">{leftTabs.map(renderTab)}</div>

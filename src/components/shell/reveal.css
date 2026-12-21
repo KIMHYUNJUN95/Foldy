@@ -9,12 +9,12 @@
 [data-reveal="open"] > :is(.reveal-menu, .reveal-page, .reveal-shade) { --menu-progress: 1; }
 [data-reveal] {
   --menu-width: min(79%, 306px);
-  --menu-time: 280ms;
-  --menu-ease: cubic-bezier(.22, .8, .26, 1);
+  --menu-time: var(--release-time, var(--dur-dismiss));
+  --menu-ease: var(--release-ease, var(--ease-panel));
   --menu-scale: .07;
   --menu-shade: .3;
 }
-[data-reveal="open"] { --menu-time: 340ms; }
+[data-reveal="open"] { --menu-time: var(--release-time, var(--dur-panel)); }
 [data-reveal][data-dragging-menu] { --menu-time: 0ms; }
 .reveal-menu {
   z-index: 2;
@@ -36,8 +36,8 @@
   transform-origin: left center;
   transform: translateX(calc(var(--menu-width) * var(--menu-progress))) scale(calc(1 - var(--menu-scale) * var(--menu-progress)));
   border-radius: calc(28px * var(--menu-progress));
-  transition: transform var(--menu-time) var(--menu-ease), border-radius var(--menu-time),
-    opacity var(--menu-time) var(--menu-ease), box-shadow var(--menu-time);
+  transition: transform var(--menu-time) var(--menu-ease), border-radius var(--menu-time) var(--menu-ease),
+    opacity var(--menu-time) var(--menu-ease), box-shadow var(--menu-time) var(--menu-ease);
 }
 .reveal-page { position: relative; z-index: 2; overflow: hidden; }
 :is([data-reveal="open"], [data-dragging-menu]) > .reveal-page { box-shadow: -6px 6px 32px #26204226; }

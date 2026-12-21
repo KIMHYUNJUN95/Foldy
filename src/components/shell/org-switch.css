@@ -34,12 +34,12 @@
     0 12px 32px rgba(22, 20, 31, 0.14),
     0 0 0 0.5px rgba(22, 20, 31, 0.12);
   transform-origin: top right;
-  animation: osw-pop-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  animation: osw-pop-in var(--dur-popup) var(--ease-panel);
   text-align: left;
   overflow: hidden;
 }
 .osw-pop[data-state="closing"] {
-  animation: osw-pop-out 120ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  animation: osw-pop-out var(--dur-popup) var(--ease-panel) forwards;
   pointer-events: none;
 }
 /* 키보드로 연 메뉴는 움직이지 않는다 — 자주 쓰는 동작은 바로 떠야 한다. */

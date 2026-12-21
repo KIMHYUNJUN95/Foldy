@@ -10,9 +10,10 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { PANEL_EASE, panelMotion } from "@/lib/panel-motion";
 import { cn } from "@/lib/utils";
 import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
-import { useSheetDragDismiss } from "@/components/shell/use-sheet-drag-dismiss";
+import { sheetMotionForRequest, useSheetDragDismiss, type SheetCloseSource } from "@/components/shell/use-sheet-drag-dismiss";
 import { decideSheetDismiss } from "@/lib/sheet-dismiss-gate";
 
 /**
@@ -40,14 +41,9 @@ import { decideSheetDismiss } from "@/lib/sheet-dismiss-gate";
 
 type HandleProps = ReturnType<typeof useSheetDragDismiss>["handleProps"];
 
-/*
- * ── 움직임 — 모든 하단 시트가 같은 곡선 · 같은 길이(2026-10-02 사용자 지시 「물 흐르듯이, 너무 빠르지 않게, 닫을 때도」) ──
- * iOS 시트 곡선(빠르게 출발 → 길게 감속). 여는 쪽이 조금 더 길다 — 닫힘은 손을 뗀 뒤라 기다리게 하지 않는다.
- * 내용이 늦게 와서 시트가 **커지면** 위 끝이 툭 튀지 않고 같은 곡선으로 미끄러져 올라간다(아래 FLIP).
- */
-const SHEET_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+// 직접 끌지 않은 경우의 기본 시간. 손을 놓으면 남은 거리와 속도로 조정한다.
 const SHEET_OPEN_MS = 480;
-const SHEET_CLOSE_MS = 380;
+const SHEET_CLOSE_MS = 420;
 const SHEET_GROW_MS = 420;
 
 /*
@@ -192,39 +188,49 @@ export function BottomSheet({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  // 닫기 막기(`dismissDisabled`) — close 는 고정 함수로 남아야 해서 「요청 번호」만 올리고, 막혔는지는 렌더에서 최신 prop 으로
+  // 닫기 막기(`dismissDisabled`) — close 는 고정 함수로 남아야 해서 요청 경로만 기록하고, 막혔는지는 렌더에서 최신 prop 으로
   // 판정한다(ref 를 close 에서 읽으면 render-prop 으로 넘길 때 react-hooks/refs 에 걸린다). 타이머 쪽은 ref 로 읽는다.
   const dismissDisabledRef = useRef(dismissDisabled);
   useEffect(() => {
     dismissDisabledRef.current = dismissDisabled;
   }, [dismissDisabled]);
-  const [closing, setClosing] = useState(false);
-  const [closeRequest, setCloseRequest] = useState(0);
-  const [handledCloseRequest, setHandledCloseRequest] = useState(0);
-  const close = useCallback(() => setCloseRequest((n) => n + 1), []);
-  if (closeRequest !== handledCloseRequest) {
-    setHandledCloseRequest(closeRequest);
-    if (decideSheetDismiss("request", dismissDisabled) === "slideOut") {
-      setClosing(true);
+  const [closing, setClosing] = useState<SheetCloseSource | null>(null);
+  const [closeRequest, setCloseRequest] = useState<SheetCloseSource | null>(null);
+  const close = useCallback(() => setCloseRequest("tap"), []);
+  const closeFromDrag = useCallback(() => setCloseRequest("drag"), []);
+  if (closeRequest) {
+    setCloseRequest(null);
+    if (!closing && decideSheetDismiss("request", dismissDisabled) === "slideOut") {
+      setClosing(closeRequest);
       setShown(false);
     }
   }
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const drag = useSheetDragDismiss({ shown, onDismiss: closeFromDrag, sheetRef });
+
+  const settle = sheetMotionForRequest(drag.settle, closing);
+  const dragClose = closing === "drag";
+  const { duration, easing } = settle
+    ? panelMotion(
+        closing ? Math.max(0, settle.height - settle.offset) : settle.offset,
+        closing ? settle.velocity : -settle.velocity,
+        SHEET_CLOSE_MS,
+      )
+    : { duration: shown ? SHEET_OPEN_MS : SHEET_CLOSE_MS, easing: PANEL_EASE };
+
   useEffect(() => {
     if (!closing) return;
     const timer = setTimeout(() => {
       // 나가는 도중에 막혔으면(저장 시작) onClose 를 부르지 않고 다시 올린다.
       if (decideSheetDismiss("finish", dismissDisabledRef.current) === "reopen") {
-        setClosing(false);
+        setClosing(null);
         setShown(true);
         return;
       }
       onCloseRef.current();
-    }, SHEET_CLOSE_MS); // 슬라이드 아웃 전환 시간과 일치
+    }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration); // 슬라이드 아웃 전환 시간과 일치
     return () => clearTimeout(timer);
-  }, [closing]);
-
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const drag = useSheetDragDismiss({ shown, onDismiss: close, sheetRef });
+  }, [closing, duration]);
 
   // 끄는 중에는 계속 유지하고, 열림·취소 복귀·닫힘 때는 전환 시간만 요청한다.
   useEffect(() => {
@@ -232,12 +238,12 @@ export function BottomSheet({
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const release = requestSwipeRate(window);
     if (drag.dragging) return release;
-    const timer = window.setTimeout(release, closing ? SHEET_CLOSE_MS : SHEET_OPEN_MS);
+    const timer = window.setTimeout(release, duration);
     return () => {
       window.clearTimeout(timer);
       release();
     };
-  }, [shown, closing, drag.dragging]);
+  }, [shown, closing, drag.dragging, duration]);
 
   // 스크림 탭으로 닫으려면 **포인터가 스크림 위에서 눌렸어야** 한다.
   //
@@ -272,7 +278,7 @@ export function BottomSheet({
       }
       grow = sheet.animate([{ translate: `0 ${delta + carry}px` }, { translate: "0 0" }], {
         duration: SHEET_GROW_MS,
-        easing: SHEET_EASE,
+        easing: PANEL_EASE,
       });
     });
     observer.observe(sheet);
@@ -370,7 +376,7 @@ export function BottomSheet({
             ...drag.scrimStyle,
             transition: drag.dragging
               ? "none"
-              : `opacity ${shown ? SHEET_OPEN_MS : SHEET_CLOSE_MS}ms ${SHEET_EASE}`,
+              : `opacity ${duration}ms ${easing}`,
           }}
         >
           <div
@@ -389,7 +395,7 @@ export function BottomSheet({
               "fold:max-w-[560px]",
               tabletCard && "tablet:max-h-[86dvh] tablet:rounded-[24px] tablet:shadow-[0_30px_80px_-30px_rgba(2,6,23,0.6)]",
               // 가운데 카드는 아래에서 조금만 올라오며 나타난다(바닥 시트처럼 화면 밖에서 오면 거리가 너무 길다).
-              shown ? "translate-y-0" : tabletCard ? "translate-y-full tablet:translate-y-10" : "translate-y-full",
+              shown ? "translate-y-0" : tabletCard && !dragClose ? "translate-y-full tablet:translate-y-10" : "translate-y-full",
               className,
             )}
             data-sheet
@@ -412,7 +418,7 @@ export function BottomSheet({
               // 툭 나타났다 툭 사라졌다(스크림만 서서히). `transform` 은 끌기(`drag.sheetStyle`)가 쓴다.
               transition: drag.dragging
                 ? "none"
-                : `transform ${shown ? SHEET_OPEN_MS : SHEET_CLOSE_MS}ms ${SHEET_EASE}, translate ${shown ? SHEET_OPEN_MS : SHEET_CLOSE_MS}ms ${SHEET_EASE}`,
+                : `transform ${duration}ms ${easing}, translate ${duration}ms ${easing}`,
               willChange: "transform, translate",
             }}
           >

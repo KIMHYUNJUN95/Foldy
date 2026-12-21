@@ -51,6 +51,10 @@
 
 앱을 1분 넘게 가렸다가 열면 공용 알림과 현재 화면의 실시간 구독이 함께 갱신될 수 있다. 같은 라우터에서 600ms 대기가 끝난 뒤 16ms 안에 모인 기본 갱신은 한 번만 실행한다. 사라진 화면의 요청은 제외한다. 직접 데이터를 읽는 콜백과 5분 뒤 배포 버전 확인은 따로 유지한다.
 
+## 공통 움직임 (2026-12-21)
+- 화면 이동은 360ms, 상·하단바는 양방향 340ms, 메뉴 펼침은 300ms, 공통 팝업은 260ms다. 탭과 버튼의 누름 피드백은 짧게 유지한다.
+- 메뉴와 하단 시트는 끌다가 멈춘 채 100ms 넘게 기다리면 정지 상태에서 출발한다. 그 외에는 남은 거리와 목적지 방향 속도로 시간과 첫 기울기를 정한다(`panelMotion`). 시트는 탭으로 열 때 480ms, 닫을 때 420ms다. 동작 줄이기를 켜면 공통 이동을 생략한다.
+
 ## 메뉴를 끌다가 화면 크기가 바뀌는 경우 (2026-12-21)
 - 화면 폭이 바뀌면 끌기를 취소하고 시작 전의 열림·닫힘 상태로 돌아간다. 키보드 등으로 높이만 바뀌면 유지한다.
 - 너비 1000px 이상이고 높이 600px 이상인 태블릿 배치로 넘어가면 서랍을 닫고 본문 조작을 복구한다. 폰으로 돌아와도 자동으로 열리지 않는다.
@@ -828,7 +832,7 @@ Current rules:
   (`[data-shell-column]`)에만** 건다(예전 `src/app/mobile/template.tsx` 는 셸 통째로 — 탭바 · 위 줄까지 — 밀었고, 섹션이 바뀔 때만 돌아
   목록 → 상세에는 전환이 없었다. 지웠다). 셸은 화면마다 다시 그려지지만 탭바 · 위 줄은 같은 자리 같은 모양이라, 본문만 움직이면 네이티브
   탭바처럼 고정돼 보인다. 방향은 `src/lib/nav-direction.ts` `consumeScreenEntrance(path, placeholder)`(셸이 처음 그려질 때 한 번):
-  - **앞으로**(링크 · 버튼) `.screen-push` — 오른쪽 14% 에서 반투명으로 밀려 들어옴(280ms). **뒤로**(브라우저 · Android 뒤로) `.screen-pop`.
+  - **앞으로**(링크 · 버튼) `.screen-push` — 오른쪽 14% 에서 반투명으로 밀려 들어옴(360ms). **뒤로**(브라우저 · Android 뒤로) `.screen-pop`.
   - **탭 전환**(아래 탭바 · 사이드 메뉴 · 레일의 링크 — 셸 틀이 `onClickCapture` 로 `"tab"`) `.screen-tab` — 밀지 않고 160ms 짧게 나타남.
   - **스와이프 뒤로가기** · Safari 가 이미 그린 뒤로 = 움직임 없음. **같은 경로 다시 그림** = 없음.
   - **로딩 자리 셸**(아래)이 먼저 민 경로의 진짜 화면은 `.screen-reveal`(200ms 나타남)만 — 방향은 이어받는다.
@@ -855,7 +859,7 @@ Current rules:
     경로면 주소로 메뉴를 찾고, `/new` · `/compose` · `/edit` 은 탭바를 숨긴다.
   - 자리 셸은 스와이프 뒤로가기 · 밑그림 · 스크롤 위치 저장을 하지 않는다(진짜 화면이 한다).
 - **Scroll restoration (2026-06-22)**: the shell scrolls an inner div (not the window), so Next's built-in restoration can't help. `MobileShell` saves the scroll container's `scrollTop` per pathname (module-scoped `SCROLL_POSITIONS`, survives the per-route remount) and restores it on mount — back-nav lands where you left off in long lists. **2026-10-21:** 복원은 뒤로 · 스와이프 · 탭 전환 · 같은 화면일 때만 — **앞으로 새로 연 화면은 맨 위에서** 시작한다(네이티브). 예전에는 링크로 다시 들어와도 지난번 위치로 내려가 있었다.
-- **메뉴 끌어 열고 닫기 (2026-12-18)**: 폰과 폴드에서 메뉴 버튼을 오른쪽으로 밀거나 열린 메뉴와 어두워진 본문을 왼쪽으로 민다. 메뉴 폭 30% 이상 또는 빠른 튕김으로 전환한다. 세로 이동과 입력칸은 제외한다. `useDrawerDragClose`가 `--menu-progress`로 이동, 축소, 어둡기를 함께 조절한다. 열기 340ms, 닫기 280ms. 취소하면 기존 상태로 돌아간다.
+- **메뉴 끌어 열고 닫기 (2026-12-18)**: 폰과 폴드에서 메뉴 버튼을 오른쪽으로 밀거나 열린 메뉴와 어두워진 본문을 왼쪽으로 민다. 메뉴 폭 30% 이상 또는 빠른 튕김으로 전환한다. 세로 이동과 입력칸은 제외한다. `useDrawerDragClose`가 `--menu-progress`로 이동, 축소, 어둡기를 함께 조절한다. 탭 열기 420ms, 닫기 400ms. 끌다가 놓으면 남은 거리와 속도를 적용한다. 취소하면 기존 상태로 돌아간다.
 - **오프라인 표시 (2026-10-22 출시 점검 D2)**: 연결이 끊기면 셸 위쪽(폰: 위 줄 바로 아래 72px · 폴드/태블릿: 본문 위)에 작은 알약
   「오프라인 — 불러온 내용만 보여요」(`OfflinePill`, `common.offlineBanner` ko/ja/en)이 내려오고 돌아오면 걷힌다. 지금 화면은 그대로 둔다.
   앱에서는 OS 연결 상태(`@capacitor/network`, 2026-10-22)로 판정한다 — iOS WebView 의 `navigator.onLine` 은 늦거나 틀릴 때가 있다.
@@ -1328,8 +1332,8 @@ bottom sheet looks identical. The reference design is the home check-in/out shee
 - **Surface**: `bg-surface` (white), `rounded-t-[24px]`, `max-w-[460px]`, centered, bottom-anchored.
 - **Padding**: `px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]`.
 - **Grab handle**: `mx-auto mb-3 h-1 w-[38px] rounded-full bg-slate-200` (slate-200, 38×4).
-- **Animation**: slide-in/out `translate-y-full → translate-y-0`, curve `cubic-bezier(0.32,0.72,0,1)`.
-  **2026-10-02 (사용자 지시 「물 흐르듯이, 너무 빠르지 않게, 닫을 때도」)**: open **480ms**, close **380ms**, scrim fades on
+- **Animation**: slide-in/out `translate-y-full → translate-y-0`, curve `cubic-bezier(0.25,0.48,0.3,1)`.
+  **2026-10-02 (사용자 지시 「물 흐르듯이, 너무 빠르지 않게, 닫을 때도」)**: open **480ms**, close **420ms**, scrim fades on
   the same timing (`SHEET_OPEN_MS` / `SHEET_CLOSE_MS` in `bottom-sheet.tsx`, inline transition so drag stays `none`).
   **Content growth glides** — when content arrives late (loading → loaded) and the sheet gets taller, a `ResizeObserver`
   FLIPs the `translate` property (compositor-only, independent of the drag/slide `transform`) so the top edge slides up

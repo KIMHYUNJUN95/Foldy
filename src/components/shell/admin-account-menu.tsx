@@ -11,7 +11,7 @@ import { otherOrganizationCount } from "@/lib/org-switch-view";
 import "@/components/shell/org-switch.css";
 
 /** PC 사이드바 하단 계정 메뉴. 회사 목록과 로그인한 운영자 콘솔은 기존 권한을 따른다. */
-const CLOSE_MS = 120;
+const CLOSE_MS = 260; // --dur-popup
 
 type View = "menu" | "list";
 

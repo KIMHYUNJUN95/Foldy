@@ -84,7 +84,7 @@
   margin-left: auto;
   width: 16px;
   color: #747689;
-  transition: transform 0.2s;
+  transition: transform var(--dur-expand) var(--ease-panel);
 }
 .mm__group[aria-expanded="true"] svg {
   transform: rotate(90deg);
@@ -92,7 +92,7 @@
 .mm__sub {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.24s cubic-bezier(0.22, 0.8, 0.26, 1);
+  transition: grid-template-rows var(--dur-expand) var(--ease-panel);
 }
 .mm__sub.is-open {
   grid-template-rows: 1fr;

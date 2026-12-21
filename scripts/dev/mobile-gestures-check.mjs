@@ -202,6 +202,14 @@ try {
       await wait(150);
       assert.ok(Math.abs(opened - (await pos()) - 175) < 2);
       await touch("End");
+      if (rate === 1) {
+        // 멈춰 놓은 뒤 75ms에 남은 거리의 절반 이상이 한 번에 사라지면 안 된다.
+        const held = await pauseTransition(".reveal-page", "transform");
+        assert.ok(held.x > (opened - 175) / 2 && held.x < opened - 175);
+        await p.locator(".reveal-page").evaluate(el => {
+          el.getAnimations().find(a => a.transitionProperty === "transform").play();
+        });
+      }
       await wait(550);
       assert.ok(Math.abs(await pos()) < 1);
       await p.locator(".tabbar__fab").tap();

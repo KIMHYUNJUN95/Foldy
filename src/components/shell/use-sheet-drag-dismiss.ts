@@ -59,7 +59,28 @@ function displayedPosition(sheet: HTMLElement | null) {
   return { offset: offset > 0.5 ? offset : 0, alpha: Number(getComputedStyle(scrim).opacity) };
 }
 
+export function sheetRelease(height: number, origin: number, dy: number, speed: number, idleMs: number, cancelled: boolean) {
+  const velocity = cancelled || idleMs > 100 ? 0 : speed;
+  const threshold = Math.max(DISTANCE_FLOOR, height * DISTANCE_RATIO);
+  const flick = dy >= FLICK_MIN_DISTANCE && velocity >= VELOCITY_CLOSE;
+  const dismiss = !cancelled && velocity > -VELOCITY_CLOSE && (dy >= threshold || flick);
+  return { dismiss, velocity, offset: Math.max(0, origin + dy), height };
+}
+
+export type SheetCloseSource = "tap" | "drag";
+
+export function sheetMotionForRequest(
+  settle: ReturnType<typeof sheetRelease> | null,
+  closing: SheetCloseSource | null,
+) {
+  // 닫기가 막혀 복귀한 손짓의 속도를 다음 버튼·배경·Esc 닫기에 쓰지 않는다.
+  if (!settle || closing === "tap") return null;
+  if (closing === "drag") return settle.dismiss ? settle : null;
+  return settle.dismiss ? { ...settle, dismiss: false, velocity: 0 } : settle;
+}
+
 export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
+  const [settle, setSettle] = useState<ReturnType<typeof sheetRelease> | null>(null);
   const [dragging, setDragging] = useState(false);
 
   // 실시간 값을 window 리스너용으로 비춰 둔다.
@@ -138,6 +159,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     draggingRef.current = true;
     // 끄는 동안은 누름 반응(globals.css 「누름 반응」)을 끈다 — 손가락 아래 줄이 옅어진 채 내려가지 않게.
     document.documentElement.setAttribute("data-gesture", "");
+    setSettle(null);
     setDragging(true);
   }
 
@@ -147,15 +169,14 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
     document.documentElement.removeAttribute("data-gesture");
     sourceRef.current = null;
     setDragging(false);
-    const dy = dragYRef.current;
-    const threshold = Math.max(DISTANCE_FLOOR, heightRef.current * DISTANCE_RATIO);
+    const motion = sheetRelease(
+      heightRef.current, originRef.current.offset, lastYRef.current - startYRef.current,
+      velRef.current, time - lastTRef.current, cancelled,
+    );
     dragYRef.current = 0;
     activeSheet.current = null;
-    const speed = time - lastTRef.current <= 100 ? velRef.current : 0;
-    const flick = dy >= FLICK_MIN_DISTANCE && speed >= VELOCITY_CLOSE;
-    if (!cancelled && speed > -VELOCITY_CLOSE && (dy >= threshold || flick)) {
-      onDismissRef.current();
-    }
+    setSettle(motion);
+    if (motion.dismiss) onDismissRef.current();
   }
 
   useEffect(() => {
@@ -320,6 +341,7 @@ export function useSheetDragDismiss({ shown, onDismiss, sheetRef }: Options) {
   return {
     /** 손가락이 닿아 드래그하는 동안에만 true. */
     dragging,
+    settle,
     /**
      * 시트 컨테이너의 인라인 스타일 (`data-sheet` 도 붙인다). 드래그 중에만 설정되고
      * 아니면 undefined 여서 시트 자체의 `translate-y-0 / translate-y-full` 클래스가 슬라이드를 구동한다.

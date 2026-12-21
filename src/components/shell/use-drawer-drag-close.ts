@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
+import { panelMotion } from "@/lib/panel-motion";
 import { TABLET_QUERY } from "@/lib/split-pane";
 import { haptic } from "@/lib/haptics";
 
@@ -19,6 +20,8 @@ export function useDrawerDragClose({
   onClose: () => void;
   onOpen: () => void;
 }) {
+  // 같은 프레임에서 다시 잡아도 앞선 정리가 새 전환을 덮어쓰지 않게 한다.
+  const clearMotion = useRef<(() => void) | null>(null);
   // 버튼으로 전환하거나 당기기를 취소한 뒤 돌아올 때도 실제 전환 구간만 요청한다.
   useEffect(() => {
     const drawer = drawerRef.current;
@@ -38,6 +41,7 @@ export function useDrawerDragClose({
     drawer.addEventListener("transitioncancel", handle);
     window.addEventListener("pagehide", stop);
     return () => {
+      clearMotion.current?.();
       drawer.removeEventListener("transitionrun", handle);
       drawer.removeEventListener("transitionend", handle);
       drawer.removeEventListener("transitioncancel", handle);
@@ -80,7 +84,27 @@ export function useDrawerDragClose({
       const remaining = open ? origin : width - origin;
       const reachedEdge = travel >= FLICK_MIN_DISTANCE && travel >= remaining - 1;
       const flick = travel >= FLICK_MIN_DISTANCE && velocity * direction >= FLICK;
-      if (released && !reversed && (travel >= width * .3 || reachedEdge || flick)) {
+      const commit = released && !reversed && (travel >= width * .3 || reachedEdge || flick);
+      if (released) {
+        const opening = commit ? !open : open;
+        const x = Math.min(width, Math.max(0, origin + offset));
+        const motion = panelMotion(opening ? width - x : x, opening ? velocity : -velocity, opening ? 420 : 400);
+        // 이번 전환의 시작 시점에만 덮어쓴다. 다음 탭은 기본 곡선을 쓴다.
+        clearMotion.current?.();
+        frame.style.setProperty("--release-time", motion.duration + "ms");
+        frame.style.setProperty("--release-ease", motion.easing);
+        let raf = requestAnimationFrame(() => {
+          raf = requestAnimationFrame(clear);
+        });
+        function clear() {
+          cancelAnimationFrame(raf);
+          clearMotion.current = null;
+          frame?.style.removeProperty("--release-time");
+          frame?.style.removeProperty("--release-ease");
+        }
+        clearMotion.current = clear;
+      }
+      if (commit) {
         haptic("light");
         if (open) onClose();
         else onOpen();
@@ -105,6 +129,7 @@ export function useDrawerDragClose({
       if (!open && !target?.closest("[data-reveal-handle]")) return;
       if (open && target?.closest('input, textarea, select, [contenteditable="true"], [data-swipe-back="off"]')) return;
       // 전환 중 다시 잡으면 목표 위치가 아닌 현재 보이는 판의 왼쪽을 기준으로 삼는다.
+      clearMotion.current?.();
       startWidth = layoutWidth();
       width = drawer.getBoundingClientRect().width;
       if (!width || !page) return;

@@ -726,7 +726,7 @@
   border-radius: 13px;
   box-shadow: var(--sh-pop);
   padding: 6px;
-  animation: ddIn 0.14s ease;
+  animation: ddIn var(--dur-popup) var(--ease-panel);
 }
 .adm .gsearch__head {
   display: flex;
@@ -1261,7 +1261,7 @@
   box-shadow: var(--sh-pop);
   overflow: hidden;
   z-index: 50;
-  animation: adm-pop-in 0.16s ease;
+  animation: adm-pop-in var(--dur-popup) var(--ease-panel);
 }
 @keyframes adm-pop-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.98); }
@@ -1365,7 +1365,7 @@
   z-index: 60;
   border: none;
   padding: 0;
-  animation: adm-scrim-in 0.2s ease;
+  animation: adm-scrim-in var(--dur-panel) var(--ease-panel);
 }
 @keyframes adm-scrim-in {
   from { opacity: 0; }
@@ -1384,7 +1384,7 @@
   z-index: 61;
   display: flex;
   flex-direction: column;
-  animation: adm-panel-in 0.26s cubic-bezier(0.4, 0, 0.1, 1);
+  animation: adm-panel-in var(--dur-panel) var(--ease-panel);
 }
 @keyframes adm-panel-in {
   from { transform: translateX(100%); }

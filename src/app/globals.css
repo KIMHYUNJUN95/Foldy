@@ -214,11 +214,11 @@ summary,
   }
 }
 .screen-push {
-  animation: screen-push-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: screen-push-in var(--dur-screen) var(--ease-panel) both;
   will-change: transform, opacity;
 }
 .screen-pop {
-  animation: screen-pop-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: screen-pop-in var(--dur-screen) var(--ease-panel) both;
   will-change: transform, opacity;
 }
 .screen-tab {
@@ -277,7 +277,14 @@ summary,
        --ease-out     경쾌한 ease-out  — 등장, 탭 눌림 복귀
        --ease-spring  완만한 오버슈트 — 장난스러운 안착(당겨서 새로고침, 팝)
      지속 시간은 의도적으로 짧다. 네이티브 탭은 즉각적으로 느껴진다. */
-  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-panel: cubic-bezier(0.25, 0.48, 0.3, 1);
+  --ease-ios: var(--ease-panel);
+  --dur-popup: 260ms;
+  --dur-screen: 360ms;
+  --dur-panel: 420ms;
+  --dur-dismiss: 400ms;
+  --dur-expand: 300ms;
+  --dur-chrome: 340ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --dur-press: 0.14s;
@@ -494,7 +501,7 @@ body:lang(ja) {
   display: grid;
   grid-template-rows: 1fr;
   transition:
-    grid-template-rows 260ms var(--ease-out),
+    grid-template-rows var(--dur-expand) var(--ease-panel),
     opacity 200ms ease;
 }
 .row-collapse > * {
@@ -1022,4 +1029,15 @@ h1.tpv__title { font-size: 22px; }
 .seg > button.on .seg__n { color: #6b6878; }
 @media (prefers-reduced-motion: reduce) {
   .seg > button { transition: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-popup: 0ms;
+    --dur-screen: 0ms;
+    --dur-panel: 0ms;
+    --dur-dismiss: 0ms;
+    --dur-expand: 0ms;
+    --dur-chrome: 0ms;
+  }
 }
